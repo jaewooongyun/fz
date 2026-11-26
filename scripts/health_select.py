@@ -37,6 +37,18 @@
 usage: health_select.py [--ship] [--from-file FILE] [--] [PATH ...]  ·  --self-test
   --from-file : 한 줄에 경로 하나(빈 줄 무시) — `git diff --name-only` 출력을 그대로 받는다
 exit: 0 선택 출력 · 2 사용법 오류(알 수 없는 옵션 · 읽지 못한 --from-file · 플러그인 루트 아님)
+
+통과 기록 — 같은 트리에 health-check 전체를 두 번 돌리지 않는다
+  왜: 커밋 묶음의 끝 커밋 `--ship` · 출하 게이트 ④ 가 같은 트리에 전체를 따로 돌려, 한 출하에 전체가 세 번 돌았다(부하가 높으면 한 번에 30분).
+  usage: health_select.py --record-pass ROOT [--via 표지]  ·  --plan-reuse ROOT --out FILE
+  · --record-pass — health-check 전체가 exit 0 으로 끝날 때 health-check 가 부른다. 작업 트리가 깨끗할 때만
+    `${FZ_RUN_STATE:-~/.fz/runs}/health-pass/<HEAD 트리 해시>` 를 쓴다(내용이 같은 트리는 clone 이 달라도 같은 기록이다)
+  · --plan-reuse — 출하 게이트 ④ 가 부른다. 한 줄로 답한다:
+      `PLAN reuse …` HEAD 트리의 기록이 있다 — 다시 돌지 않는다
+      `PLAN delta base=<sha> … file=<FILE>` 기록 있는 조상(first-parent 50개 안) — FILE 에 `git diff --name-status` 를 쓴다.
+        게이트는 그 파일로 `health-check.sh --changed-from` 을 돈다(선택기가 전체를 고르면 전체다)
+      `PLAN full reason=…` 기록 없음 · 작업 트리가 더럽다 · FZ_HEALTH_FRESH 가 섰다
+  ⛔ 기록은 트리만 묶는다 — 트리 밖 환경(claude CLI · python 판)이 바뀌면 같은 트리도 결과가 다를 수 있어 24시간 안의 기록만 쓴다
 """
 from __future__ import annotations
 
@@ -44,8 +56,10 @@ import fnmatch
 import functools
 import os
 import re
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루트
@@ -274,6 +288,125 @@ def decide(paths: list[str], ship: bool, root: Path):
     return "subset", f"doc-only:{len(docs)}", checks
 
 
+PASS_MAX_AGE_S = 24 * 3600   # ponytail: 트리 밖 환경은 기록에 묶지 않고 하루 안 기록만 쓴다 — 묶어야 하면 env 지문을 기록에 더한다
+DELTA_DEPTH = 50
+
+
+def _git(root, *args):
+    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _pass_dir() -> Path:
+    return Path(os.environ.get("FZ_RUN_STATE") or Path.home() / ".fz" / "runs") / "health-pass"
+
+
+def _clean(root) -> bool:
+    return _git(root, "status", "--porcelain=v1", "--untracked-files=normal") == ""   # git 실패(None)도 깨끗하지 않다
+
+
+def record_pass(root, via: str) -> int:
+    tree = _git(root, "rev-parse", "HEAD^{tree}") if _clean(root) else None
+    if not tree:
+        print("HEALTH-PASS skip — 작업 트리가 깨끗하지 않거나 git 저장소가 아니다(기록은 커밋된 트리에만 둔다)")
+        return 0
+    d = _pass_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / tree).write_text(f"head={_git(root, 'rev-parse', 'HEAD')} at={int(time.time())} via={via}\n", encoding="utf-8")
+    print(f"HEALTH-PASS recorded tree={tree[:12]} via={via}")
+    return 0
+
+
+def _record(tree, now):
+    try:
+        kv = dict(x.split("=", 1) for x in (_pass_dir() / tree).read_text(encoding="utf-8").split())
+        age = now - int(kv["at"])
+    except (OSError, ValueError, KeyError):
+        return None
+    return (kv, age) if 0 <= age <= PASS_MAX_AGE_S else None
+
+
+def plan_reuse(root, out) -> int:
+    if os.environ.get("FZ_HEALTH_FRESH"):
+        print("PLAN full reason=fresh")
+        return 0
+    if not _clean(root):
+        print("PLAN full reason=dirty")
+        return 0
+    now = int(time.time())
+    for i, rev in enumerate((_git(root, "rev-list", "--first-parent", f"--max-count={DELTA_DEPTH}", "HEAD") or "").split()):
+        tree = _git(root, "rev-parse", f"{rev}^{{tree}}")
+        hit = tree and _record(tree, now)
+        if not hit:
+            continue
+        kv, age = hit
+        if i == 0:
+            print(f"PLAN reuse tree={tree[:12]} via={kv.get('via', '?')} age={age // 60}m")
+            return 0
+        diff = _git(root, "diff", "--name-status", rev, "HEAD")
+        if diff is None:
+            break
+        Path(out).write_text(diff + "\n", encoding="utf-8")
+        print(f"PLAN delta base={rev[:12]} paths={len(diff.splitlines())} file={out}")
+        return 0
+    print("PLAN full reason=no-record")
+    return 0
+
+
+def pass_cells() -> list[str]:
+    """통과 기록 셀 — 임시 git 저장소 · 임시 FZ_RUN_STATE 만 쓴다. 실패 이름 목록을 돌려준다."""
+    fails, old = [], os.environ.get("FZ_RUN_STATE")
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["FZ_RUN_STATE"] = str(Path(d) / "state")
+        repo, out = Path(d) / "repo", str(Path(d) / "delta.txt")
+        repo.mkdir()
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
+                                      capture_output=True, text=True, check=True)
+        g("init", "-q")
+        (repo / "a.py").write_text("x\n")
+        g("add", "-A"); g("commit", "-qm", "c1")
+
+        def plan():
+            import io, contextlib
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                plan_reuse(repo, out)
+            return buf.getvalue().strip()
+
+        def check(name, ok):
+            if not ok:
+                fails.append(name)
+            elif os.environ.get("FZ_SELFTEST_LIST"):
+                print(f"  ok   {name}")
+
+        check("pass-no-record-full", plan().startswith("PLAN full reason=no-record"))
+        (repo / "dirty.txt").write_text("d\n")
+        record_pass(repo, "full")
+        check("pass-dirty-not-recorded", not (_pass_dir().exists() and any(_pass_dir().iterdir())))
+        check("pass-dirty-plans-full", plan().startswith("PLAN full reason=dirty"))
+        (repo / "dirty.txt").unlink()
+        record_pass(repo, "full")
+        check("pass-same-tree-reuse", plan().startswith("PLAN reuse "))
+        os.environ["FZ_HEALTH_FRESH"] = "1"
+        check("pass-fresh-forces-full", plan().startswith("PLAN full reason=fresh"))
+        del os.environ["FZ_HEALTH_FRESH"]
+        (repo / "README.md").write_text("doc\n")
+        g("add", "-A"); g("commit", "-qm", "c2")
+        p = plan()
+        check("pass-delta-from-recorded-parent", p.startswith("PLAN delta ") and Path(out).read_text().strip() == "A\tREADME.md")
+        for f in _pass_dir().iterdir():   # 기록을 25시간 전으로 — 하루 넘은 기록은 쓰지 않는다
+            f.write_text(re.sub(r"at=\d+", f"at={int(time.time()) - 25 * 3600}", f.read_text()))
+        check("pass-stale-record-ignored", plan().startswith("PLAN full reason=no-record"))
+    if old is None:
+        os.environ.pop("FZ_RUN_STATE", None)
+    else:
+        os.environ["FZ_RUN_STATE"] = old
+    return fails
+
+
+PASS_CELLS = 7
+
+
 def self_test() -> int:
     """임시 트리만 쓴다 — 트리 사본에서 러너를 지우고 health-check 를 도는 fixture(unrun-classification)에서도 같은 결과여야 한다."""
     T = "modules"   # 문서 폴더 이름은 실행 중에만 조립한다 — 이 파일 원문이 실제 러너의 의존으로 읽히지 않게
@@ -364,15 +497,24 @@ def self_test() -> int:
                 fails.append(f"{name}: " + " · ".join(bad))
             elif os.environ.get("FZ_SELFTEST_LIST"):
                 print(f"  ok   {name}")
+    fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
+    total = len(cases) + PASS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
-    print(f"self-test {len(cases) - len(fails)}/{len(cases)} passed")
+    print(f"self-test {total - len(fails)}/{total} passed")
     return 0 if not fails else 1
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--self-test"]:
         return self_test()
+    if argv[:1] == ["--record-pass"] and len(argv) in (2, 4) and (len(argv) == 2 or argv[2] == "--via"):
+        return record_pass(argv[1], argv[3] if len(argv) == 4 else "full")
+    if argv[:1] == ["--plan-reuse"] and len(argv) == 4 and argv[2] == "--out":
+        return plan_reuse(argv[1], argv[3])
+    if argv[:1] in (["--record-pass"], ["--plan-reuse"]):
+        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE", file=sys.stderr)
+        return 2
     ship, paths, i = False, [], 0
     while i < len(argv):
         a = argv[i]

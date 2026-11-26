@@ -317,6 +317,8 @@ report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행�
     exit 1
   fi
   echo "✅ 전 검사 통과 (exit 0)"
+  # 전체 실행 통과만 기록한다($1 부분 실행 표지가 빌 때) — 출하 게이트 ④ 가 같은 트리에 전체를 다시 돌지 않게(health_select.py 통과 기록)
+  if [ -z "${1:-}" ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" || true; fi
   exit 0
 }
 

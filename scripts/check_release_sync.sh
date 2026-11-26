@@ -17,7 +17,7 @@
 # diff-parse: not-a-diff — 이 스크립트는 diff 를 읽지 않는다. ⑦ · ⑧ 의 추가 줄 해석은 누수 규칙 정본(scripts/leak_rules.py)이 한다
 #
 # 모드(모드 다음의 옵션은 순서와 무관하게 받는다 · 모르는 인자는 exit 2):
-#   (없음)      ①~④ — 수동·CI 용. health-check 포함이라 health-check 전체 실행만큼 걸린다 — 초 수는 러너가 늘 때마다 낡아 적지 않는다(그 실행의 기계 부하는 health-check 출력 시작 · 끝의 MACHINE-LOAD 줄 · ④ 로그는 실패 때만 남는다)
+#   (없음)      ①~④ — 수동·CI 용. health-check 포함이라 health-check 전체 실행만큼 걸린다(같은 트리의 전체 통과 기록이 있으면 ④ 는 다시 돌지 않고, 기록 있는 조상과 차이만 있으면 그 차이만 돈다 — ④ 주석) — 초 수는 러너가 늘 때마다 낡아 적지 않는다(그 실행의 기계 부하는 health-check 출력 시작 · 끝의 MACHINE-LOAD 줄 · ④ 로그는 실패 때만 남는다)
 #   --release --rules <파일>
 #               ①~④ + ⑤ **커밋 축** + ⑥ **findings 축**(노트가 닫은 finding 을 밝혔는가) + ⑦ · ⑧ **누수 축**. 릴리즈 직전 게이트.
 #               ⛔ 비공개 규칙 파일을 명시로 요구한다 — 인자 없음 · 파일 없음은 exit 2, 빈 파일은 '내장 규칙만' 이라는 명시다.
@@ -1205,13 +1205,26 @@ else
   note "CHANGELOG v$CV finding 표에 빈 칸이 있다 (로그: $NLOG)"
 fi
 
-# ④ health-check — 이번 변경이 기존 계약을 깨지 않았는가
-if bash scripts/health-check.sh >"$HLOG" 2>&1; then
-  rm -f "$HLOG"
-  echo "  ✅ health-check exit 0"
-else
-  note "health-check 실패 (로그: $HLOG)"
-fi
+# ④ health-check — 이번 변경이 기존 계약을 깨지 않았는가. 같은 트리를 health-check 전체가 통과한 기록(health_select.py
+#    --record-pass)이 있으면 다시 돌지 않는다 · 기록 있는 조상과의 차이만 있으면 그 차이로 고른 검사만 돈다(선택기가 전체를
+#    고르면 전체) · 기록이 없거나 작업 트리가 더럽거나 FZ_HEALTH_FRESH 가 서면 전체다
+HPLAN="$(python3 scripts/health_select.py --plan-reuse "$ROOT_DIR" --out "$HLOG.delta" 2>/dev/null)" || HPLAN=""
+HARGS=()
+case "$HPLAN" in
+  "PLAN delta "*) HARGS=(--changed-from "$HLOG.delta"); echo "  health-check 차이만 — ${HPLAN#PLAN delta }" ;;
+esac
+case "$HPLAN" in
+  "PLAN reuse "*) rm -f "$HLOG"; echo "  ✅ health-check 재사용 — 같은 트리의 전체 통과 기록(${HPLAN#PLAN reuse })" ;;
+  *) if bash scripts/health-check.sh ${HARGS[@]+"${HARGS[@]}"} >"$HLOG" 2>&1; then
+       rm -f "$HLOG"
+       echo "  ✅ health-check exit 0"
+       # 차이만 돈 통과도 기록한다 — 기록 있는 조상(전체 통과) + 차이 검사 통과 = 이 트리의 통과다
+       [ "${#HARGS[@]}" -eq 0 ] || python3 scripts/health_select.py --record-pass "$ROOT_DIR" --via delta >/dev/null 2>&1 || true
+     else
+       note "health-check 실패 (로그: $HLOG)"
+     fi ;;
+esac
+rm -f "$HLOG.delta"
 
 # ⑤ 커밋 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않고, 목록 추출 실패(3)는 판정 불가다(axis_note)
 if [ "$MODE" = "release" ]; then

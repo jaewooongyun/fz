@@ -52,7 +52,7 @@ done
 [ -n "$TREE" ] || { echo "UNRUN: 플러그인 트리를 정하지 못했다"; exit 2; }
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || { echo "UNRUN: $c 부재 — 픽스처를 만들 수 없다"; exit 2; }; done
 # 사본으로 돌릴 것 — 출하 게이트 · 누수 규칙 정본 · ③-b 노트 표 검사기와 그것이 import 하는 형제 모듈
-SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py"
+SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py health_select.py"
 for s in $SRCS; do [ -f "$TREE/scripts/$s" ] || { echo "UNRUN: 대상 부재 — scripts/$s"; exit 2; }; done
 # SRCS 가 진입점의 실제 의존과 맞는가 — 진입점 코드 줄이 부르는 `scripts/<이름>.py|sh` 와 사본 모듈이 import 하는 형제 모듈이
 #    SRCS(+ ④ 스텁) 밖이면 준비 실패다. 진입점이 새 도우미를 부르게 되면 여기서 멈춘다(SRCS 에 더한다). 실제 health-check 는
