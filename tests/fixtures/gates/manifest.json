@@ -2460,6 +2460,57 @@
       "why": "새 원장은 기준선을 요구한다 — 헤더를 쓰는 곳이 없으면 --finalize 의 기준선 대조는 한 번도 발화하지 않는다(발급처 없는 계약)"
     },
     {
+      "id": "f773-baseline-fail-records-stop",
+      "category": "baseline",
+      "ledger": "baseline/chain.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE C1 FAIL",
+          "TRACE C1: 멈춘 명령: test(추적 3번째 · 인자 생략)",
+          "BASELINE C2 FAIL",
+          "exit=0 · EXPECT 불일치 · 출력 끝 줄: partial-output",
+          "TRACE C3: 멈춘 명령 미측정(추적 실행 exit 3 ≠ 첫 실행 1",
+          "BASELINE C4 FAIL",
+          "BASELINE C5 FAIL",
+          "TRACE C4: 멈춘 명령 미측정(이름이 CHECK 원문에 없다",
+          "TRACE C5: 멈춘 명령 미측정(이름이 CHECK 원문에 없다"
+        ],
+        "expect_stdout_absent": [
+          "멈춘 명령: echo",
+          "fz-sec-7731",
+          "TRACE C2"
+        ],
+        "expect_sidecar_absent": [
+          "fz-sec-7731"
+        ]
+      },
+      "why": "F-773 — 기준선 FAIL 이 빈 사유면 '구현 전 실패' 와 '사슬 앞에서 멈춰 뒤 명령을 재지 않음' 을 가르지 못한다. exit ≠ 0 이면 추적 재실행으로 멈춘 명령을, exit 0 이면 EXPECT 불일치와 출력 끝 줄을 남긴다 · 추적 줄의 펼친 값(비밀일 수 있다)은 적지 않고 명령 이름 · 추적 순번만 남긴다 · 추적 실행이 다른 exit 로 끝나면 다른 실행을 묘사하므로 적지 않는다 · 공백 · 여러 줄 대입값도 stdout · 기준선 옆 파일에 남지 않는다(이름은 CHECK 원문에 글자 그대로 있을 때만 — bash · dash 어느 xtrace 꼴이든 같다)"
+    },
+    {
+      "id": "f773-baseline-trace-after-budget",
+      "category": "baseline",
+      "ledger": "baseline/trace-budget.md",
+      "args": [
+        "--baseline-probe",
+        "--budget",
+        "3"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE T1 FAIL",
+          "TRACE T1: 멈춘 명령 미측정(남은 예산"
+        ]
+      },
+      "why": "F-773 — 추적 재실행은 모든 게이트를 잰 뒤 남은 예산으로만 돈다. 남은 예산이 상한(2 × 첫 실행 + 하한 · 최소 5초)보다 작으면 돌리지 않고 그렇게 적는다 — 추적이 뒤 게이트의 예산을 먹어 UNRUN 을 만들지 않는다"
+    },
+    {
       "id": "pin-finalize-then-edit-run-refused",
       "category": "pin",
       "ledger": "pin/pinned.md",

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# diff-parse: not-a-diff — `startswith("+")` 는 기준선 추적 재실행의 셸 xtrace 줄(PS4 `+ `) 판별이다(F-773). diff 를 파싱하지 않는다
 """fz 완료 게이트 판정기 — 완료를 선언이 아니라 프로세스 결과로 증명한다.
 
 ⛔ 본 스크립트가 **실행 문법·exit·한계값의 SSOT**다. `modules/gates.md`는 수명주기·배선을
@@ -44,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import time
 from pathlib import Path
 
@@ -891,6 +893,55 @@ def broken_command(result) -> str:
         return "command-not-found:" + (m.group(1) or m.group(2))
     m = PARAM_UNSET_RE.search(out)
     return "param-unset:" + m.group(1) if m else ""
+
+
+BASELINE_TRACE_MAX_S = 30.0   # F-773 — 기준선 FAIL 을 추적으로 다시 돌리는 상한(첫 실행 소요) — 긴 게이트는 두 번 돌리지 않는다
+
+
+def _last_line(text: str) -> str:
+    return next((ln.strip() for ln in reversed((text or "").splitlines()) if ln.strip() and not ln.startswith("+")), "")[:100]
+
+
+def fail_reason(result) -> str:
+    """F-773 — 기준선 FAIL 의 사유 앞부분: exit · 출력 끝 줄. 빈 사유는 '구현 전 실패' 와 '명령이 깨짐' 을 가르지 못한다.
+    exit 0 이면 끝까지 돌고 EXPECT 만 어긋난 것이다. exit ≠ 0 이면 baseline_probe 가 모든 게이트를 잰 뒤 trace_stop 으로 멈춘 명령을 덧붙인다."""
+    if result.exit_code == 0:
+        return f"exit=0 · EXPECT 불일치 · 출력 끝 줄: {_last_line(result.output) or '없음'}"
+    return f"exit={result.exit_code} · 출력 끝 줄: {_last_line(result.output) or '없음'}"
+
+
+def trace_stop(gate, cwd: str, result, elapsed: float, remaining: float, env=None) -> str:
+    """F-773 — exit ≠ 0 인 기준선 FAIL 을 셸 추적(`set -x`)으로 한 번 더 돌려 마지막으로 실행된 명령을 적는다 —
+    `&&` 사슬이 앞 조각에서 멈추면 뒤 조각(깨진 명령일 수 있다)은 기준선이 재지 않았다는 뜻이다.
+    ⛔ 다시 돌리는 것은 기준선이 이미 돌린 게이트(SIDE_EFFECTS none · tmp)뿐이다 · 첫 실행이 BASELINE_TRACE_MAX_S 를 넘으면 돌리지 않는다.
+    ⛔ 호출자는 모든 게이트를 잰 뒤 남은 예산으로 부른다 — 추적이 뒤 게이트의 예산을 먹어 UNRUN 을 만들지 않는다(셋째 검증 #2).
+       재실행 상한은 max(2 × 첫 실행 소요 + MIN_PER_CHECK_S, 5초)다.
+    ⛔ 추적 실행의 exit 가 첫 실행과 다르면 다른 실행을 묘사한 것이라 적지 않는다(셋째 검증 #3 — 멱등이 아닌 CHECK · 불안정 게이트).
+    ⛔ 추적 줄은 펼친 값을 담는다(`test "$TOKEN" = x` → 토큰 원문) — 명령 이름과 추적 순번만 적고 인자 · 대입 값은 적지 않는다(GPT review P1).
+       이름은 CHECK 원문에 글자 그대로 있을 때만 적는다 — 원장에 이미 있는 낱말이라 펼친 값(공백이 든 대입값의 조각 · 여러 줄 값의
+       `+` 줄 · `$CMD` 꼴 명령 자리)이 나갈 길이 없다(GPT validate — P1 부분 해결 지적). xtrace 꼴은 셸마다 달라(bash 는 따옴표 · dash 는
+       맨 글자) 줄을 셸 낱말로 해석하지 않는다.
+    ponytail: 순번은 xtrace 줄 순서다 — 사슬 모양을 파싱하지 않는다(파이프 · 복합 명령이면 조각 번호와 어긋난다)."""
+    if elapsed > BASELINE_TRACE_MAX_S:
+        return f"멈춘 명령 미측정(첫 실행 {elapsed:.0f}초 > {BASELINE_TRACE_MAX_S:g}초 — 두 번 돌리지 않는다)"
+    cap = max(2 * elapsed + MIN_PER_CHECK_S, 5.0)
+    if remaining < cap:
+        return f"멈춘 명령 미측정(남은 예산 {max(remaining, 0):.0f}초 < 추적 상한 {cap:.0f}초)"
+    traced = run_check(types.SimpleNamespace(attrs=dict(gate.attrs, CHECK="set -x\n" + gate.attrs["CHECK"], EXPECT="FZ-TRACE-NO-EXPECT-7f3a",
+                                                        TIMEOUT=f"{cap:g}")), cwd, remaining, env)
+    if traced.exit_code != result.exit_code:
+        return f"멈춘 명령 미측정(추적 실행 exit {traced.exit_code} ≠ 첫 실행 {result.exit_code} — 다른 실행을 묘사한다)"
+    trace = [ln for ln in (traced.output or "").splitlines() if ln.startswith("+")]
+    words = trace[-1].lstrip("+").split() if trace else []
+    if not words:
+        return "멈춘 명령 미측정(추적 줄 없음)"
+    name = next((w for w in words if not re.match(r"[A-Za-z_][A-Za-z0-9_]*=", w)), None)
+    if name is None:
+        return f"멈춘 명령: 대입(추적 {len(trace)}번째 · 값 생략)"
+    base = os.path.basename(name)
+    if not re.fullmatch(r"[A-Za-z0-9_.+:\[-]{1,40}", base) or base not in gate.attrs["CHECK"]:
+        return "멈춘 명령 미측정(이름이 CHECK 원문에 없다 — 펼친 값일 수 있어 적지 않는다)"
+    return f"멈춘 명령: {base}(추적 {len(trace)}번째 · 인자 생략)"
 
 
 def shell_trace(result) -> str:
@@ -1841,6 +1892,12 @@ def self_test() -> int:
                     reasons.append(f"{rel} 가 없다 (존재 기대)")
             if want.get("expect_sidecar") is not None:
                 reasons.extend(_sidecar_reasons(ledger_path, want["expect_sidecar"]))
+            for needle in (want.get("expect_sidecar_absent") or []):   # 기준선 옆 파일 원문에 없어야 할 낱말(펼친 비밀 등 · F-773)
+                side = baseline_path(ledger_path)
+                if not side.is_file():
+                    reasons.append(f"기준선 옆 파일이 없다 — {needle!r} 부재를 잴 수 없다")
+                elif needle in side.read_text(encoding="utf-8"):
+                    reasons.append(f"기준선 옆 파일에 {needle!r} 가 있다 (부재 기대)")
             # ⛔ finalize 는 **도장이 자기 게이트 블록 안에** 박혔는지가 판별 축이다.
             #    개수만 세면 밀린 도장도 통과한다 — 삽입 한 줄마다 뒤쪽 스팬이 밀리는
             #    결함은 블록이 그 폭을 흡수하는 동안 exit·건수 어느 축에도 나타나지
@@ -2476,7 +2533,7 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
     if unknown:
         raise InfraError(f"--allow-pass 에 없는 게이트 id: {', '.join(sorted(unknown))}")
     started = time.monotonic()
-    rows, counts, bad_pass = {}, {}, []
+    rows, counts, bad_pass, traces = {}, {}, [], []
     for gate in ledger.gates:
         if gate_state(gate, ledger) in ("abandoned", "deferred"):
             continue
@@ -2513,6 +2570,10 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
                 elif res == "FAIL" and broken_command(result):
                     # F-656 — 셸이 낸 명령 부재(경로 없는 이름) · 변수 미설정의 실패는 RED 증명이 아니다
                     res, reason = "UNRUN", "broken:" + broken_command(result)
+                elif res == "FAIL":   # F-773 — 멈춘 자리를 남긴다(사슬 앞에서 멈췄으면 뒤 조각은 재지 않았다) · 추적은 모든 게이트 뒤
+                    reason = fail_reason(result)
+                    if result.exit_code != 0:
+                        traces.append((gate, cwd, result, elapsed))
         counts[res] = counts.get(res, 0) + 1
         rows[gate.id] = {"result": res, "oracle_hash": h, "elapsed_s": round(elapsed, 3),
                          "timeout_s": timeout, "reason": reason}
@@ -2528,6 +2589,10 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
         if res == "PASS" and gate.id not in allowed:
             bad_pass.append(gate.id)
             print(f"  PASS-ON-UNCHANGED {gate.id}: 구현 전 트리에서 이미 통과 — 변경을 재지 않는다(F-245). 의도면 --allow-pass {gate.id}")
+    for gate, cwd, result, elapsed in traces:   # F-773 — 남은 예산으로만(뒤 게이트의 예산을 먹지 않는다)
+        seg = trace_stop(gate, cwd, result, elapsed, budget_s - (time.monotonic() - started), impl_env(ledger))
+        rows[gate.id]["reason"] += " · " + seg
+        print(f"  TRACE {gate.id}: {seg}")
     out = baseline_path(ledger.path)
     write_atomic(out, json.dumps({"schema": 1, "allow_pass": sorted(allowed), "gates": rows},
                                  ensure_ascii=False, indent=1) + "\n")
