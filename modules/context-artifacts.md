@@ -356,6 +356,7 @@ auto-compact는 맥락 손실을 수반한다. 그래서 컨텍스트를 덜 채
 compact 후 복원은 context summary보다 **파일 Read가 더 정확**하다. 따라서:
 - L3(파일)가 canonical — 위치는 `index.md` 가 가리킨다
 - compact 발생 시: `index.md` 읽기 → L3 파일 경로 파악 → L3 Read로 상세 복원
+- 압축 요약에서 온 문장은 근거가 아니다 — Active Recall 에 적은 메모리는 요약의 회상 줄로 대신하지 않고 그 턴에 본문을 Read 하고(F-632), 게시 · 보고의 사실 문장은 파일:줄이나 측정 출력과 짝짓고 짝이 없으면 다시 재거나 뺀다(F-752)
 
 ### Context Decay 방어 (4유형 — 프로젝트 자체 분류)
 

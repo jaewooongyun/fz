@@ -431,7 +431,7 @@ Pattern-Consistency 이슈: 패턴 불일치가 functional difference를 만드�
    ├─ Novel (0 모듈) → confidence 유지
    └─ [관례 이탈] 이번 변경만 형제 관례와 다르다(evidence-convention.md 의 '형제가 모두 가진 guard 조건 없음' ·
       convention-samples 다수 형태의 반대) → **발견 근거로 쓴다** — 빠진 조건이 동작을 바꾸면 bug, 의도를 모르면
-      intent-question. measure 에 형제 N:M 을 적는다. ⛔ 관례는 지적을 깎는 데만 쓰지 않는다(F-516 · F-115 S2)
+      intent-question. measure 에 형제 N:M 을 적는다. ⛔ 관례는 지적을 깎는 데만 쓰지 않는다(F-516 · F-115 S2) · 같은 주어를 판정하는 조건식이 형제 다수보다 넓거나 좁아진 분기도 관례 이탈이다(F-516)
 
 3. 복합 판정:
    ├─ caller 역효과 + convention → EXCLUDE (이슈 DROP)

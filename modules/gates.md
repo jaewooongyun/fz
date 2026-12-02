@@ -302,7 +302,7 @@ light 모드도 원장을 만든다(모드 게이트 — `modules/mode-gate.md` 
 
 ### 2. fz-code — Step 판정
 
-Step 완료 선언 전 `--only {StepID}`로 **해당 Step 게이트만** 실행한다. 선택자 없이 전체를 돌리면 미래 Step 게이트가 실패해 첫 Step에서 영구 정지한다. 실패면 다음 Step으로 진행하지 않는다. 전 Step 충족 시 `--set-state ready_for_review`. 이번 Step 이 앞 Step 게이트의 근거 파일을 고쳤으면 그 게이트도 `--only` 에 넣고(F-668), 전체 재실행은 편집이 다 끝난 뒤 한 번이다 — Step · 수정마다 전체를 다시 돌리지 않는다(F-609).
+Step 완료 선언 전 `--only {StepID}`로 **해당 Step 게이트만** 실행한다. 선택자 없이 전체를 돌리면 미래 Step 게이트가 실패해 첫 Step에서 영구 정지한다. 실패면 다음 Step으로 진행하지 않는다. 전 Step 충족 시 `--set-state ready_for_review`. 이번 Step 이 앞 Step 게이트의 근거 파일을 고쳤으면 그 게이트도 `--only` 에 넣고(F-668 · 레지스트리 파일을 옮기는 배출 · 분리 명령도 근거를 바꾼다 — 다시 돌린 단언만 통과로 적는다 · F-743), 전체 재실행은 편집이 다 끝난 뒤 한 번이다 — Step · 수정마다 전체를 다시 돌리지 않는다(F-609).
 
 ⛔ **전진은 인접 단계만** — `active → closed` 직행은 fz-review 재검증을 통째로 건너뛰므로 거부된다.
 
