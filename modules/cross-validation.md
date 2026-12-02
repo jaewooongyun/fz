@@ -231,6 +231,11 @@ Claude + GPT 교차 검증:
 - ⛔ 적용일 전 기록(experiment-log 의 과거 Rate 행)은 전체 분모다 — 두 시기를 비교할 때는 분모가 바뀐 것을 함께 적는다
 - R-C 한 Wave 동안은 **두 분모를 함께** 적는다(`결함 N · Rate` / `전체 N · Rate`) — 한정이 판정을 바꾼 사례가 보이게 한다
 
+**분모 한정 2 — 두 모델이 함께 거둔 지적 (2026-11-26 · 사용자 결정)**: Lead 가 코드 근거로 고치지 않기로 한 GPT 지적은 validate 프롬프트의 '근거를 갖춘 기각' 칸에 `path:line` · 사유와 함께 싣는다. 원 지적자 GPT 가 그 코드를 읽고 지적을 거두면(`withdrawn`) 분모에서 빠지고, 근거가 성립하지 않으면 `unresolved` 로 남는다.
+- 왜: 기각을 분모에 두면 옳은 기각도 Rate 를 깎아 결함이 아닌 것을 고치는 압력이 생기고, Lead 단독으로 빼면 Lead 가 기각만으로 Rate 를 올린다 — 빼는 결정에 두 모델이 모두 필요하다
+- ⛔ 계산은 `scripts/reflection_rate.py` 가 상태 칸으로 다시 센다 — GPT 가 적은 숫자를 쓰지 않는다 · 기각 목록(`rejections.json`) 밖이거나 근거(`path:line` · 사유)가 없는 행의 withdrawn 은 unresolved 로 센다
+- 적용 뒤 첫 Wave 동안은 withdrawn 수를 Rate 옆에 함께 적는다 — 철회가 많은 run 은 GPT 지적 품질 신호다(분모만 보면 감춰진다)
+
 ### Reflection Rate threshold (Sample Size Confidence Gate)
 
 | Sample N | Status | Verdict 가능 |

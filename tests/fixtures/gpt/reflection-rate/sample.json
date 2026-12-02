@@ -1,0 +1,17 @@
+{
+  "verification_id": "VER-001",
+  "timestamp": "2026-11-26T00:00:00Z",
+  "original_review_id": "REV-001",
+  "iteration": null,
+  "issue_resolutions": [
+    {"issue_id": "ISSUE-001", "resolution_status": "resolved", "verification_notes": "src/a.swift:12 고침", "remaining_work": null},
+    {"issue_id": "ISSUE-002", "resolution_status": "partially_resolved", "verification_notes": "한쪽 분기만", "remaining_work": "else 분기"},
+    {"issue_id": "ISSUE-003", "resolution_status": "withdrawn", "verification_notes": "src/b.swift:40 이 이미 막는다 — 원 지적 성립 안 함", "remaining_work": null},
+    {"issue_id": "ISSUE-004", "resolution_status": "withdrawn", "verification_notes": "목록 밖 철회", "remaining_work": null}
+  ],
+  "new_issues_found": null,
+  "feedback_reflection_rate": 0.75,
+  "verdict": "needs_work",
+  "verification_summary": "fixture",
+  "recommendations": null
+}

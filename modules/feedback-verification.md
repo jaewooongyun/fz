@@ -14,10 +14,10 @@
 ```
 
 `/fz-gpt validate`가 수행하는 작업:
-- 이전 이슈 목록 + Claude 수정 내용 → GPT에 전송
-- 이슈별 해결 상태 검증 (`resolved` / `partially_resolved` / `unresolved` / `regressed`)
-- Reflection Rate 계산 (계산식 canonical: `schemas/gpt_verification_schema.json`; threshold/gating 정책: `modules/cross-validation.md § Reflection Rate`):
-  `(resolved × 1.0 + partially_resolved × 0.5) / total_issues`
+- 이전 이슈 목록 + Claude 수정 내용 + 근거를 갖춘 기각(`path:line` · 사유) → GPT에 전송
+- 이슈별 해결 상태 검증 (`resolved` / `partially_resolved` / `unresolved` / `regressed` / `withdrawn` — withdrawn 은 기각 목록의 이슈를 GPT 가 거둔 것)
+- Reflection Rate 계산 (계산식 canonical: `schemas/gpt_verification_schema.json`; 계산기: `scripts/reflection_rate.py`; threshold/gating 정책: `modules/cross-validation.md § Reflection Rate`):
+  `(resolved × 1.0 + partially_resolved × 0.5) / (total_issues − withdrawn)`
 - Issue Tracker 상태 업데이트
 
 ---

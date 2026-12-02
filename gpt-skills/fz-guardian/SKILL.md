@@ -28,7 +28,8 @@ Rules come from the target repository at run time — never from this skill.
 ### Feedback Completeness
 - Every review comment or requested change is addressed.
 - No feedback item is partially applied or skipped.
-- Mark each feedback item: resolved | partially_resolved | unresolved | regressed.
+- Mark each feedback item: resolved | partially_resolved | unresolved | regressed | withdrawn.
+- `withdrawn` is only for items listed under "Evidence-backed rejections" in the task. Open the cited code yourself; use `withdrawn` only when that code shows the original item does not hold, and cite the line in the notes. If the counter-evidence does not hold, mark `unresolved` and say why. You raised the item — do not withdraw it to be agreeable.
 
 ### Original Issue Resolution
 - The root cause identified in the original issue is fixed.
@@ -67,13 +68,13 @@ Rules come from the target repository at run time — never from this skill.
 ## Output Format
 
 ⛔ **The call's format wins.** When the call gives an output schema or the task names a format, output exactly that; the template below applies only when neither is given. Key enum values (as in the verification schema):
-- `resolution_status`: `resolved` | `partially_resolved` | `unresolved` | `regressed`
+- `resolution_status`: `resolved` | `partially_resolved` | `unresolved` | `regressed` | `withdrawn`
 - `verdict`: `pass` | `needs_work` | `fail`
-- Feedback reflection rate: `(resolved*1.0 + partially_resolved*0.5) / total_issues`
+- Feedback reflection rate: `(resolved*1.0 + partially_resolved*0.5) / (total_issues - withdrawn)` (0 when the denominator is 0)
 
 ```
 ### Feedback Item: "description"
-- Status: resolved|partially_resolved|unresolved|regressed
+- Status: resolved|partially_resolved|unresolved|regressed|withdrawn
 - Evidence: file:line or explanation
 - Risk: none|low|medium|high
 ```

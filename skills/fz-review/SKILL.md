@@ -339,7 +339,7 @@ View 파일 패턴: *View.swift, *Screen.swift, *Cell.swift
 >
 > 상세 절차·Gate 4.5·판정 기준: `modules/feedback-verification.md` 참조
 >
-> 요약: 직전 `gpt-choice.sh decide`(`skip` 이면 `[GPT 미사용 — 사유]` · Reflection Rate N/A) → `/fz-gpt validate "피드백 반영 검증"` 실행(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 작업 폴더가 없으면 `WORK_DIR=` 빈 값 — `modules/fz-gpt-subcommands-core.md` § validate 호출자) → Reflection Rate 계산 → N≥10에서만 threshold gating (참조: `modules/cross-validation.md` § Reflection Rate threshold).
+> 요약: 직전 `gpt-choice.sh decide`(`skip` 이면 `[GPT 미사용 — 사유]` · Reflection Rate N/A) → `/fz-gpt validate "피드백 반영 검증"` 실행(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 작업 폴더가 없으면 `WORK_DIR=` 빈 값 — `modules/fz-gpt-subcommands-core.md` § validate 호출자) → Reflection Rate 계산(`scripts/reflection_rate.py` — GPT 가 적은 숫자 대신 상태 칸을 다시 센다 · 고치지 않기로 한 GPT 지적은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다 — GPT 가 거두면 분모에서 빠진다 · `modules/cross-validation.md` § Reflection Rate 분모 한정 2) → N≥10에서만 threshold gating (참조: `modules/cross-validation.md` § Reflection Rate threshold).
 >
 > **validate 생략 (지적 0 · 적용 수정 0)** — 다섯이 모두 확인될 때만 validate 를 부르지 않는다: ① 직전 GPT 리뷰(Phase 5 검증 2 · 2.5 를 띄운 run 은 4.5 가 병합한 독립 첫 패스)가 exit 0 으로 끝났고 ② 그 산출이 유효하며(출력 파일이 비어 있지 않고 지적 · 판정을 읽을 수 있다 · 2.5 경로는 `review_merge.py` 가 받아들였다) ③ 그 리뷰의 지적이 0 이고 ④ 그 뒤 적용한 수정이 0 이며 ⑤ 리뷰가 본 입력이 그대로다 — 실행 절차 1 의 diff 를 같은 방법으로 다시 뜨되 기록한 `diff.patch` 옆의 `diff.recheck.patch` 에 쓰고(기록한 파일은 덮어쓰지 않는다) 둘을 `cmp -s` 로 대조한다. 그러면 그 자리에 `[validate 생략 — 지적 0 · 적용 수정 0]` 과 Reflection Rate N/A(`modules/cross-validation.md` § Reflection Rate — N=0)를 적는다. 하나라도 확인하지 못하면(기록한 diff 가 없거나 대조가 실패하면 포함) validate 를 부른다. 원장 재검증(`--reverify`)과 `verify-gates` 는 이 생략과 상관없이 그대로 돈다. 근거: 지적 0 · 수정 0 이면 validate 는 Phase 5 가 본 같은 입력을 다시 묻는 호출이다.
 

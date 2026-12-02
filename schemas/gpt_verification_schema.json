@@ -66,9 +66,10 @@
               "resolved",
               "partially_resolved",
               "unresolved",
-              "regressed"
+              "regressed",
+              "withdrawn"
             ],
-            "description": "해결 상태: resolved(완전 해결), partially_resolved(부분 해결), unresolved(미해결), regressed(악화)"
+            "description": "해결 상태: resolved(완전 해결), partially_resolved(부분 해결), unresolved(미해결), regressed(악화), withdrawn(원 지적 철회 — 프롬프트 '근거를 갖춘 기각' 에 든 이슈만 · 반박 근거를 코드에서 확인했을 때만 · 분모에서 빠진다)"
           },
           "verification_notes": {
             "type": [
@@ -170,7 +171,7 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1,
-      "description": "피드백 반영률 (0.0 ~ 1.0). 계산식: (resolved×1.0 + partially_resolved×0.5) / total_issues"
+      "description": "피드백 반영률 (0.0 ~ 1.0). 계산식: (resolved×1.0 + partially_resolved×0.5) / (total_issues − withdrawn) · 분모 0 이면 0 — 판정은 scripts/reflection_rate.py 가 상태 칸으로 다시 센 값을 쓴다"
     },
     "verdict": {
       "type": "string",

@@ -1,0 +1,1 @@
+{"rejections": [{"issue_id": "ISSUE-003", "evidence": "src/b.swift:40", "reason": "같은 입력을 앞 guard 가 이미 거른다"}]}

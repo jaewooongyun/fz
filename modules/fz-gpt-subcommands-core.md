@@ -181,9 +181,16 @@ $FIXES_APPLIED
 
 ## 같은 기제의 다른 상태
 원본 이슈가 지적한 함수 · 분기에서, 수정이 다루지 않은 다른 상태(같은 진입 경로가 읽는 다른 변수 · 낡은 값)에 같은 결함이 남았는지도 본다 — 지적된 이름만 고치고 이웃 값을 두면 같은 경로가 다시 깨진다.
+
+## 근거를 갖춘 기각 (Evidence-backed rejections)
+${REJECTIONS:-없음}
+여기 든 이슈는 고치지 않았다. 적힌 path:line 을 직접 열어 원 지적이 성립하지 않으면 withdrawn, 근거가 성립하지 않으면 unresolved 로 판정하고 그 줄을 notes 에 인용한다.
 EOF
 FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" validate --cd "$GIT_ROOT" --out "$VERIFICATION_FILE" --prompt-file "$P_VALIDATE"
+python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION_FILE" ${REJECTIONS_FILE:+--rejections "$REJECTIONS_FILE"}
 ```
+
+> **근거를 갖춘 기각**(`modules/cross-validation.md` § Reflection Rate 분모 한정 2): Lead 가 고치지 않기로 한 GPT 지적은 `REJECTIONS_FILE`(`{WORK_DIR}/review/rejections.json` — `{"rejections": [{issue_id, evidence: "path:line", reason}]}`)에 쓰고 같은 내용을 `REJECTIONS` 로 프롬프트에 싣는다. Rate 는 마지막 줄 `reflection_rate.py` 의 첫 줄을 쓴다 — GPT 가 적은 `feedback_reflection_rate` 는 쓰지 않는다(다르면 WARN) · 임계 판정은 `R=` 숫자가 아니라 `gate=` 칸(반올림 전 값 · vacuous · preliminary · pass · fail)을 읽는다 · exit 2 는 판정 불가다(통과 아님)
 
 ## check -- 커밋 전 빠른 검증
 
