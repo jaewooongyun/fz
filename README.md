@@ -132,7 +132,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.60.0
+## What's New — v0.60.1
 
-피어 리뷰의 GPT 와 Claude 가 같은 요청 관점 · 목표 구조를 받고, 병합기가 근거를 base · head 트리와 근거 문서까지 다시 잰다. GPT 가 찾지 않은 카드는 GPT 가 다시 판정하고, PR 리뷰는 CI 신호를 싣는다. Reflection Rate 는 판정 칸으로 다시 세고, 측정 게이트는 첫 측정 전 검토를 요구한다.
+피어 리뷰의 독립 발견 표는 Curate 의 중복 판정(E5)으로 짝을 짓고, 근처 줄만 맞은 후보는 따로 센다. 원장 기준선은 FAIL 행에 멈춘 자리를 적고, 출하 게이트는 커밋 · push 훅의 비공개 규칙 설정을 확인한다. fz-guard 0.6.1 은 셸 함정 경고 세 꼴을 더했다.
 → [CHANGELOG](CHANGELOG.md)
