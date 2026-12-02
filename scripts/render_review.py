@@ -75,7 +75,8 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
   둘 다 파일을 쓰지 않는다. 통과하면 리포트는 ① 이번 PR 버그 ② 구조·품질 제안(non-blocking) ③ 의도 확인 질문 → ④ 참고(E4) → 제외 후보 표 →
   기존 스레드 대조 줄 → 기존 스레드 대비 독립 발견 표 → 답글 초안(E5 reply) 순이고, pr-comments.md 끝에 답글 초안을 붙인다(payload 밖 — 기존 스레드 답글은 따로 단다).
   독립 발견 표(F-643): review.json 폴더의 existing-threads.json(status ok) diff 줄 스레드(첫 코멘트 · line 이 없으면 original_line)마다
-  merged-prethread.json(review_merge.py 가 스레드를 읽기 전 첫 병합본으로 고정)의 같은 path ±3줄 후보를 찾아 `사전 후보 id | 관찰 id | 없음`
+  merged-prethread.json(review_merge.py 가 스레드를 읽기 전 첫 병합본으로 고정)에서 Curate 가 E5(duplicateOf = 그 스레드)로 적은 후보를 찾아
+  `사전 후보 id | 관찰 id | 근접만 id | 없음`(근접만 = 같은 path ±3줄이지만 E5 짝이 없다 · 독립 발견으로 세지 않는다 · F-776)
   (관찰 = observation 표시 후보 · Lead 가 후보 전에 기각한 것)과 집계 줄을 그린다. 스레드 0개 · 스레드를 못 읽음이면 절이 없다 ·
   병합본이 없거나 읽지 못하면 '셀 수 없음' 한 줄이다(없음 행으로 그리지 않는다). 이 절은 리포트에만 있고 payload.body 에서는 빠진다(내부 측정 — 게시하지 않는다)
   추가 키: target{kind, ref, sha}(gather 의 target.json) · candidates(후보 원본 상대 경로) · issue.kind · evidence · repro · measure · refute · covers ·
@@ -520,10 +521,14 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
     return "\n".join(lines).rstrip() + "\n"
 
 
-def prethread_info(base: Path, ccw, diff: Path | None = None) -> dict | None:
+def prethread_info(base: Path, ccw, diff: Path | None = None, excluded=None) -> dict | None:
     """'기존 스레드 대비 독립 발견' 재료(F-643) — diff 줄 스레드(첫 코멘트 · 답글은 같은 스레드)마다 스레드를 읽기 전 첫 병합본
-    (review_merge.py 가 고정한 merged-prethread.json)에 같은 path ±NEAR 줄 후보 · 관찰이 있었나. 스레드를 못 읽었거나 diff 줄 스레드가
-    0개면 None(절 없음). 병합본이 없거나 읽지 못하면 rows None + 사유 — ⛔ '없음' 행으로 그리지 않는다(셀 수 없음 ≠ 독립으로 못 봄)."""
+    (review_merge.py 가 고정한 merged-prethread.json)에 그 스레드와 같은 지적이 있었나. 스레드를 못 읽었거나 diff 줄 스레드가
+    0개면 None(절 없음). 병합본이 없거나 읽지 못하면 rows None + 사유 — ⛔ '없음' 행으로 그리지 않는다(셀 수 없음 ≠ 독립으로 못 봄).
+
+    같은 지적 = Curate 가 excluded 에 E5(duplicateOf = 그 스레드 id)로 적은 항목의 id ∪ covers(check_comment_worthy 의 소유 규약).
+    ⛔ 같은 path ±NEAR 줄은 짝이 아니다(F-776) — 같은 hunk 의 다른 결함도 붙는다. E5 짝이 없는 근접 후보는 near 로 따로 둔다.
+    E5 가 가리킨 후보가 첫 병합본에 없으면 late 로 둔다(스레드를 읽은 뒤 생긴 지적 — 독립 발견이 아니다)."""
     import review_merge   # 줄 범위 의미(spans)는 병합기 한 곳에 둔다 — run_render 가 scripts 폴더를 sys.path 에 넣었다
     threads, _ = ccw.threads_of(base)
     roots = []
@@ -550,34 +555,59 @@ def prethread_info(base: Path, ccw, diff: Path | None = None) -> dict | None:
         return dict(pt, why=f"{PRETHREAD} 없음 — 스레드를 읽기 전 병합본이 없는 경로다(병합 없이 Curate · 병합 출력이 merged.json 이 아님)")
     except (OSError, ValueError) as e:
         return dict(pt, why=f"{PRETHREAD} 를 읽지 못했다({type(e).__name__})")
+    def tid(v):   # 스레드 id 표기(`104` · `"104"` · `"#<id>"` · `104.0`)를 한 꼴로
+        k = str(v).strip().lstrip("#")
+        try:
+            return str(int(float(k)))
+        except ValueError:
+            return k
+    root = {}   # 답글 id → 루트 스레드 id — Curate 가 답글 id 를 duplicateOf 로 적어도 그 스레드 행에 센다(셋째 검증 #12)
+    for c in threads or []:
+        if c.get("id") is not None:
+            root[tid(c["id"])] = tid(c["in_reply_to_id"]) if c.get("in_reply_to_id") else tid(c["id"])
+    same, owned = {}, {}
+    for x in excluded or []:
+        if isinstance(x, dict) and x.get("code") == "E5" and x.get("duplicateOf") not in (None, ""):
+            cov = [str(c) for c in x.get("covers") or []]
+            key = root.get(tid(x["duplicateOf"]), tid(x["duplicateOf"]))
+            same.setdefault(key, set()).update([str(x.get("id"))] + cov)
+            owned.setdefault(key, set()).update(cov or [str(x.get("id"))])
+    ids = {str(c.get("id")) for c in cands}
     rows = []
     for t in roots:
-        hit = [c for c in cands if c.get("file") == t["path"]
-               and any(a - pt["near"] <= t["line"] <= b + pt["near"] for a, b in review_merge.spans(c.get("line_range")))]
+        dup = same.get(tid(t["id"]), set())
+        hit = [c for c in cands if str(c.get("id")) in dup]
+        near = [str(c.get("id")) for c in cands if str(c.get("id")) not in dup and c.get("file") == t["path"]
+                and any(a - pt["near"] <= t["line"] <= b + pt["near"] for a, b in review_merge.spans(c.get("line_range")))]
         rows.append(dict(t, candidates=[str(c.get("id")) for c in hit if not c.get("observation")],
-                         observations=[str(c.get("id")) for c in hit if c.get("observation")]))
+                         observations=[str(c.get("id")) for c in hit if c.get("observation")],
+                         near=near, late=sorted(owned.get(tid(t["id"]), set()) - ids)))
     return dict(pt, rows=rows)
 
 
 def prethread_lines(info: dict) -> list:
-    """`## 기존 스레드 대비 독립 발견` — 스레드 id → 사전 후보 id | 관찰 id | 없음(F-643 · 외부 리뷰어 스레드 대비 독립 커버리지)."""
+    """`## 기존 스레드 대비 독립 발견` — 스레드 id → 사전 후보 id | 관찰 id | 근접만 id | 없음(F-643 · F-776 · 외부 리뷰어 스레드 대비 독립 커버리지)."""
     pt = info.get("prethread")
     if not pt:
         return []
     out = ["## 기존 스레드 대비 독립 발견", ""]
     if pt["rows"] is None:
         return out + [f"셀 수 없음 — {pt['why']} · diff 줄 스레드 {pt['threads']}개", ""]
-    n = {"후보": 0, "관찰": 0, "없음": 0}
+    n = {"후보": 0, "관찰": 0, "근접만": 0, "없음": 0}
     rows = []
     for r in pt["rows"]:
-        cell = [f"사전 후보 {', '.join(f'`{i}`' for i in r['candidates'])}"] if r["candidates"] else []
-        cell += [f"관찰 {', '.join(f'`{i}`' for i in r['observations'])}"] if r["observations"] else []
-        n["후보" if r["candidates"] else "관찰" if r["observations"] else "없음"] += 1
+        ids = lambda xs: ", ".join(f"`{i}`" for i in xs)
+        cell = [f"사전 후보 {ids(r['candidates'])}"] if r["candidates"] else []
+        cell += [f"관찰 {ids(r['observations'])}"] if r["observations"] else []
+        cell += [f"근접만 {ids(r.get('near') or [])}"] if r.get("near") else []
+        cell += [f"E5 {ids(r.get('late') or [])}(첫 병합본 밖)"] if r.get("late") else []
+        n["후보" if r["candidates"] else "관찰" if r["observations"] else "근접만" if r.get("near") else "없음"] += 1
         where = _cell(f"`{r['path']}:{r['line']}`")
         rows.append(f"| {_cell(r['id'])} | {where} | {' · '.join(cell) or '없음'} |")
-    return out + [f"스레드를 읽기 전 첫 병합본(`{PRETHREAD}`)에 같은 path ±{pt['near']}줄 후보 · 관찰이 있었는지다 — "
-                  "없음은 fz 가 그 자리를 스레드보다 먼저 보지 못했다는 뜻이다.", "",
-                  f"diff 줄 스레드 {len(rows)}개 — 사전 후보 {n['후보']} · 관찰만 {n['관찰']} · 없음 {n['없음']}", "",
+    return out + [f"스레드를 읽기 전 첫 병합본(`{PRETHREAD}`)의 후보 · 관찰 가운데 Curate 가 E5(duplicateOf)로 그 스레드와 같은 지적이라고 "
+                  f"적은 것이다 — 근접만은 같은 path ±{pt['near']}줄이지만 E5 짝이 없는 후보다(주제가 다르거나 대조하지 않았다 · "
+                  "독립 발견으로 세지 않는다). 없음은 fz 가 그 자리를 스레드보다 먼저 보지 못했다는 뜻이다.", "",
+                  f"diff 줄 스레드 {len(rows)}개 — 사전 후보 {n['후보']} · 관찰만 {n['관찰']} · 근접만 {n['근접만']} · 없음 {n['없음']}", "",
                   "| 스레드 | 위치 | 사전 판 |", "|---|---|---|", *rows, ""]
 
 
@@ -826,7 +856,7 @@ def run_render(a) -> int:
             return fail(REJECT if code == ccw.VIOLATION else UNRUN,
                         ("REJECT" if code == ccw.VIOLATION else "UNRUN") + ": 코멘트 가치 검사 — " + " · ".join(bad[:5]))
         try:
-            curation["prethread"] = prethread_info(Path(a.review).resolve().parent, ccw, Path(a.diff))
+            curation["prethread"] = prethread_info(Path(a.review).resolve().parent, ccw, Path(a.diff), review.get("excluded"))
         except Exception as e:   # noqa: BLE001 — 실패도 fail() 로 — 이전 실행의 산출물이 지금 리뷰로 남지 않게
             return fail(UNRUN, f"UNRUN: 기존 스레드 대비 독립 발견 계산 예외 — {type(e).__name__}: {e}")
     want = getattr(a, "head_sha", None)
@@ -1543,10 +1573,39 @@ def self_test() -> int:
         r, rep = rend("pre-ok", th, pin)
         case("f643-prethread-table — 스레드마다 사전 후보 id | 관찰 id | 없음(병합기가 고정한 merged-prethread.json) · 답글은 행이 아니다 · "
              "line 이 없으면 original_line · 집계 줄 · 기존 스레드 대조 뒤",
-             m.returncode == 0 and r.returncode == 0 and "diff 줄 스레드 3개 — 사전 후보 1 · 관찰만 1 · 없음 1" in rep
-             and "| 104 | `src/b.swift:2` | 사전 후보 `claude:C1` |" in rep and "| 102 | `src/a.swift:33` | 관찰 `claude:O1` |" in rep
+             m.returncode == 0 and r.returncode == 0 and "diff 줄 스레드 3개 — 사전 후보 0 · 관찰만 0 · 근접만 2 · 없음 1" in rep
+             and "| 104 | `src/b.swift:2` | 근접만 `claude:C1` |" in rep and "| 102 | `src/a.swift:33` | 근접만 `claude:O1` |" in rep
              and "| 105 | `src/a.swift:40` | 없음 |" in rep and "| 103 |" not in rep
              and rep.find("## 기존 스레드 대조") < rep.find("## 기존 스레드 대비 독립 발견"), (m.returncode, m.stderr[-200:], r.returncode, r.stderr[-200:], rep[-600:]))
+        rv = json.loads((ex / "review.json").read_text(encoding="utf-8"))
+        rv["excluded"] = [dict(x, code="E5", duplicateOf="#0104", reason="같은 스레드의 같은 지적", reply="답글 초안")
+                          if x.get("id") == "gpt:G2" else x for x in rv.get("excluded", [])]
+        (ex / "review-e5.json").write_text(json.dumps(rv, ensure_ascii=False), encoding="utf-8")
+        r5, rep5 = rend("pre-e5r", th, pin, review="review-e5.json")
+        case("f776-prethread-render-wires-excluded — 렌더 경로가 review.json 의 excluded(E5)를 표까지 넘긴다(첫 병합본 밖 짝 표시)",
+             r5.returncode == 0 and "| 104 | `src/b.swift:2` | 근접만 `claude:C1` · E5 `gpt:G2`(첫 병합본 밖) |" in rep5,
+             (r5.returncode, r5.stderr[-300:], rep5[-500:]))
+        import check_comment_worthy as ccw
+        bdir = tmp / "pre-e5"
+        bdir.mkdir()
+        (bdir / "existing-threads.json").write_text(json.dumps(th, ensure_ascii=False), encoding="utf-8")
+        (bdir / PRETHREAD).write_bytes(pin)
+        info = prethread_info(bdir, ccw, diff, [
+            {"id": "claude:C1", "code": "E5", "duplicateOf": 104},                       # 근접 + E5 = 같은 지적
+            {"id": "claude:O1", "code": "E5", "duplicateOf": 105},                       # 7줄 떨어져도 E5 면 같은 지적(근접은 기준이 아니다)
+            {"id": "X9", "code": "E5", "duplicateOf": 102, "covers": ["claude:O9"]},     # 첫 병합본에 없는 지적 — 스레드 뒤에 생겼다
+            {"id": "claude:C1", "code": "E8", "duplicateOf": 102}]) or {}                # E5 가 아니면 짝이 아니다
+        e5 = "\n".join(prethread_lines({"prethread": info}))
+        case("f776-prethread-pairs-by-e5-not-proximity — 짝은 Curate 의 E5(duplicateOf) · 근접만 맞은 후보는 '근접만' 으로 따로 센다 · "
+             "E5 가 가리킨 후보가 첫 병합본 밖이면 그렇게 적는다(독립 발견 아님)",
+             "diff 줄 스레드 3개 — 사전 후보 1 · 관찰만 1 · 근접만 1 · 없음 0" in e5
+             and "| 104 | `src/b.swift:2` | 사전 후보 `claude:C1` |" in e5 and "| 105 | `src/a.swift:40` | 관찰 `claude:O1` |" in e5
+             and "| 102 | `src/a.swift:33` | 근접만 `claude:O1` · E5 `claude:O9`(첫 병합본 밖) |" in e5, e5[-700:])
+        e5b = "\n".join(prethread_lines({"prethread": prethread_info(bdir, ccw, diff, [
+            {"id": "claude:C1", "code": "E5", "duplicateOf": "#0104"},    # '#' · 앞 0 표기
+            {"id": "claude:O1", "code": "E5", "duplicateOf": 103}]) or {}}))   # 답글 id → 루트 102
+        case("f776-prethread-dup-of-reply-and-hash-normalized — E5 duplicateOf 가 답글 id 면 루트 스레드 행에 · `#<id>` · 앞 0 꼴도 같은 스레드로 센다",
+             "| 104 | `src/b.swift:2` | 사전 후보 `claude:C1` |" in e5b and "| 102 | `src/a.swift:33` | 관찰 `claude:O1` |" in e5b, e5b[-500:])
         pay = json.loads((tmp / "pre-ok" / "payload.json").read_text(encoding="utf-8")) if r.returncode == 0 else {"body": "## 기존 스레드 대비"}
         case("f643-prethread-not-posted — 독립 발견 절은 리포트에만 있고 payload.body 에는 없다(내부 측정 · 나머지 본문은 같다)",
              "## 기존 스레드 대비 독립 발견" in rep and "## 기존 스레드 대비" not in pay["body"]
