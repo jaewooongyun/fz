@@ -134,6 +134,8 @@ base_repo() {   # $1=셀 — 전역 R 에 v1.0.0 산출물 전부를 커밋한 �
   gi -c init.defaultBranch=main init -q "$R"
   [ -d "$R/.git" ] || die "$1 저장소가 만들어지지 않았다"
   gi -C "$R" config core.fileMode true
+  gi -C "$R" config fz.neutralizeRules "$RULES_CORP"   # ⑨ 훅 규칙 축(F-784) — 출하 저장소는 커밋 · push 훅이 비공개 규칙을 본다
+  gi -C "$R" config fz.maintainer true
   mkdir -p "$R/scripts" || die "mkdir $1/scripts"
   # 셔뱅 파일은 실행 비트를 준다 — 태그 없는 저장소의 모드 축이 추적 셔뱅 파일의 실행 비트(인덱스 · 작업 트리)를 절대 기준으로 본다
   for s in $SRCS; do cp "$TREE/scripts/$s" "$R/scripts/$s" && chmod 755 "$R/scripts/$s" || die "사본 scripts/$s"; done
@@ -220,6 +222,13 @@ gate "$R" rel-clean --release --rules "$RULES_CORP"
 want 0 "  누수 축 기준: v1.0.0" "LEAK_CLEAN range:HEAD files=" "LEAK_CLEAN commits:v1.0.0..HEAD commits=1 annotated=1 lightweight=0 files=" \
   "  ✅ health-check exit 0" "RELEASE_SYNC_OK ("
 verdict rel-clean
+
+# ⑨ 훅 규칙 축(F-784) — 같은 깨끗한 저장소에서 훅 설정만 뺀다(돌린 뒤 되돌린다 — 아래 인자 셀이 이 저장소를 그대로 쓴다)
+gi -C "$RCLEAN" config --unset fz.neutralizeRules
+gate "$RCLEAN" rel-hook-rules-unwired --release --rules "$RULES_CORP"
+want 1 "  ❌ 훅 규칙 축: 비공개 규칙이 없다"
+verdict rel-hook-rules-unwired
+gi -C "$RCLEAN" config fz.neutralizeRules "$RULES_CORP"
 
 # 태그 없는 첫 출하 — 루트부터 커밋마다 + 작업 트리 전문(⑦ 은 돌지 않는다) · 실행 비트는 절대 기준
 base_repo rel-no-tag-clean-exit0; version_files 1.1.0; commit "v1.1.0"

@@ -596,6 +596,30 @@ release_leak() {   # $1=리포 · $2=기준 태그(빈 값 = 태그 없는 첫 �
   leak_note "커밋마다 축" leak_axis "$repo" "$base" "$rules" ${1+"$@"}
 }
 
+# ⑨ 훅 규칙 축(F-784) — 출하 사이의 커밋 · push 훅은 비공개 규칙 파일과 유지관리자 표지(git 설정 fz.maintainer — 규칙이 없으면 판정
+#    불가로 막는다)로 돈다. 규칙이 없고 표지도 없으면 훅은 내장 규칙(꼴)만 보고 NOTE 한 줄로 통과시킨다 — 출하 게이트만 --rules 로 비공개
+#    이름을 보고 그 사이 커밋은 보지 않는다. 규칙을 찾는 순서는 훅(leak_rules.resolve_rules)과 같다: env FZ_NEUTRALIZE_RULES → git 설정
+#    fz.neutralizeRules(모든 범위 · `--path` 로 `~` 를 푼다 · 상대 경로는 저장소 기준). 표지도 모든 범위에서 읽는다(셋째 검증 #5).
+hook_rules_axis() {   # $1=리포 디렉토리 → 0 연결됨 · 1 빠짐(사유 줄)
+  local repo="$1" rules src maint
+  rules="${FZ_NEUTRALIZE_RULES:-}"; src="env FZ_NEUTRALIZE_RULES"
+  if [ -z "$rules" ]; then
+    rules="$(git -C "$repo" config --path --get fz.neutralizeRules 2>/dev/null)"; src="git 설정 fz.neutralizeRules"
+  fi
+  maint="$(git -C "$repo" config --bool --get fz.maintainer 2>/dev/null)"
+  if [ -z "$rules" ]; then
+    echo "  ❌ 훅 규칙 축: 비공개 규칙이 없다(env FZ_NEUTRALIZE_RULES · git 설정 fz.neutralizeRules) — 커밋 · push 훅이 내장 규칙만 본다(F-784)"; return 1
+  fi
+  case "$rules" in /*) ;; *) rules="$repo/$rules" ;; esac
+  if [ ! -f "$rules" ]; then
+    echo "  ❌ 훅 규칙 축: $src 가 가리키는 파일이 없다($rules)"; return 1
+  fi
+  if [ "$maint" != "true" ]; then
+    echo "  ❌ 훅 규칙 축: fz.maintainer 가 true 가 아니다 — 규칙 파일이 사라지면 훅이 조용히 내장 규칙으로 돈다(F-784)"; return 1
+  fi
+  return 0
+}
+
 # 축 판정 줄 — `축 함수 || { 2 → 미판정 note · 3 → 목록 추출 실패(판정 불가) · 그 밖 → 불일치 +1 }`. 2(판정 불가)는 통과가 아니다:
 #    미판정 note 를 남겨 최종 판정(finish)이 0 을 내지 못하게 한다. 3 은 목록(기준 태그 · 변경 목록 · git status · git ls-files)을 뽑지
 #    못했거나 직전 태그의 하위 plugin.json 을 읽지 못한 것이라 unrun 으로 올린다(최종 exit 2). ⛔ 2 · 3 을 적중(1)과 한 칸으로 접지 않는다 — 고칠 것과 돌리지 못한 검사는 사유가 다르다
@@ -928,6 +952,27 @@ if [ "$MODE" = "self-test" ]; then
     gi -C "$REPO" init -q; gi -C "$REPO" add -A; gi -C "$REPO" commit -qm "v$1"
   }
 
+  # ⑨ 훅 규칙 축(F-784) — 규칙 없음 · 표지 없음 · 파일 없음은 1 · 셋 다 있으면 0 · env · 전역 설정 · `~` 경로도 훅과 같이 푼다
+  #    hra = 전역 · 시스템 git 설정과 env 를 끊고 축을 부른다(HRA_GLOBAL · HRA_ENV 로만 준다) — 시험이 돌리는 머신의 설정에 흔들리지 않는다
+  hra() { GIT_CONFIG_GLOBAL="${HRA_GLOBAL:-/dev/null}" GIT_CONFIG_NOSYSTEM=1 FZ_NEUTRALIZE_RULES="${HRA_ENV:-}" hook_rules_axis "$@"; }
+  mki 1.0.0; R="$REPO"; RF="$(mktemp "${TMPDIR:-/tmp}/fz-relsync-rules.XXXXXX")" || { echo "⛔ 픽스처 준비 실패 (mktemp)" >&2; exit 2; }
+  case_ax "f784-hook-rules-unset" 1 hra "$R"
+  gi -C "$R" config fz.neutralizeRules "$RF"
+  case_ax "f784-hook-rules-no-maintainer" 1 hra "$R"
+  gi -C "$R" config fz.maintainer true
+  case_ax "f784-hook-rules-wired" 0 hra "$R"
+  gi -C "$R" config fz.neutralizeRules "$RF.gone"
+  case_ax "f784-hook-rules-file-missing" 1 hra "$R"
+  RH="$(mktemp -d "${TMPDIR:-/tmp}/fz-relsync-home.XXXXXX")" || { echo "⛔ 픽스처 준비 실패 (mktemp)" >&2; exit 2; }
+  : > "$RH/rules.txt"; gi -C "$R" config fz.neutralizeRules "~/rules.txt"   # 훅이 푸는 `~` 경로를 게이트도 같은 파일로 푼다
+  HOME="$RH" case_ax "f784-hook-rules-tilde-path" 0 hra "$R"
+  gi -C "$R" config --unset fz.neutralizeRules
+  HRA_ENV="$RF" case_ax "f784-hook-rules-env" 0 hra "$R"                # env 규칙 + 로컬 표지
+  gi -C "$R" config --unset fz.maintainer
+  printf '[fz]\n\tneutralizeRules = %s\n\tmaintainer = true\n' "$RF" > "$RH/global.cfg"
+  HRA_GLOBAL="$RH/global.cfg" case_ax "f784-hook-rules-global-scope" 0 hra "$R"   # 사용자 전역 설정만으로도 훅은 비공개 규칙으로 돈다
+  rm -rf "$R" "$RF" "$RH"
+
   # ②-c 기준 태그 — HEAD 에 붙은 v* 태그(v1.1.0)는 빼고 직전 태그(v1.0.0)와 비교한다(태그를 단 뒤 다시 돌려도 자기 자신과 비교하지
   #    않는다). 직전 태그 대비 경로의 허용 목록 분기 · 모드 변경 없음도 여기서 본다 — 위 f427 셀은 직전 태그가 없어 그 경로를 돌지 않는다
   mki 1.0.0; R="$REPO"; printf '#!/bin/bash\n' > "$R/run.sh"; chmod 755 "$R/run.sh"
@@ -1229,6 +1274,7 @@ rm -f "$HLOG.delta"
 # ⑤ 커밋 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않고, 목록 추출 실패(3)는 판정 불가다(axis_note)
 if [ "$MODE" = "release" ]; then
   axis_note "커밋 축" commit_axis "$ROOT_DIR" "$PV"
+  axis_note "훅 규칙 축" hook_rules_axis "$ROOT_DIR"   # ⑨ F-784
 fi
 # ⑦ · ⑧ 누수 축 — `--release` 에서만(release_leak). 기준 = 직전 출하 태그(release_base) · 볼 태그 = 로컬 태그 전부(release_tags).
 #    직전 v* 태그가 없으면 첫 출하다 — 루트부터 커밋마다 + 작업 트리 전문으로 대신한다(미판정으로 끝내지 않는다).
