@@ -32,6 +32,7 @@ Python 3.9+ (macOS 시스템 python3 기준). 표준 라이브러리 전용.
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import io
 import json
@@ -162,11 +163,19 @@ KNOWN_ATTRS = {
     # ⛔ `ONCE: <사유>` — 1회성 게이트(동결 기준선 쓰기 등). 충족 뒤 `--reverify` 가 다시 돌리지 않는다(F-235 — 다시 돌려
     #    동결 기준선을 덮어쓰고 그 오염이 다른 게이트 판정을 느슨하게 했다). `--only` 로 이름을 대면 돈다. 선언은 승인 해시 안이다
     "ONCE",
+    # ⛔ `INSTRUMENT_REVIEW: <검토 산출 파일> before <첫 측정 산출 glob>` — 이 CHECK 가 결론을 내는 측정 도구(A/B 계측 등)는 측정 전에
+    #    이종 모델 적대 검토를 받았는가(F-779 · harness-engineering §5.6). 검토 파일 시각이 glob 에 맞는 가장 이른 측정 산출보다 앞서야
+    #    CHECK 를 돈다 — 없거나 늦으면 FAIL. 경로는 게이트 CWD 기준. 선언은 승인 해시 안이다(ENV 선례)
+    "INSTRUMENT_REVIEW",
 }
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 PIN_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}/(.+)\Z")
 DIGEST_RE = re.compile(r"[0-9a-f]{12}\Z")
 SIDE_EFFECTS_RE = re.compile(r"(none|tmp)\Z|writes[ \t]*[—-][ \t]*\S")
+INSTRUMENT_RE = re.compile(r"(\S+)[ \t]+before[ \t]+(\S+)\Z")
+# ponytail: 측정 원장 판별은 `A/B` 낱말 하나다 — 다른 낱말로 적은 측정 원장은 --finalize 가 못 잡는다(선언은 저자 몫 · 낱말 목록을 넓히면 오탐)
+#   · 반대로 측정이 아닌 게이트가 기능 이름으로 A/B 를 적으면 걸린다(2026-11-27 이 규칙을 시험하는 게이트 제목) — 낱말을 바꾼다 · 면제 칸은 두지 않는다
+AB_WORD_RE = re.compile(r"(?<![\w/])A/B(?![\w/])")
 BASELINE_HEADER = "BASELINE"
 BASELINE_REQUIRED = "required"
 BASELINE_SKIPPED = "skipped"
@@ -228,6 +237,12 @@ class Gate:
             if not SIDE_EFFECTS_RE.match(self.attrs["SIDE_EFFECTS"].strip()):
                 raise LedgerError(f"{self.id}: SIDE_EFFECTS 는 none · tmp · 'writes — <사유>' 중 하나 — "
                                   f"{self.attrs['SIDE_EFFECTS']!r}")
+        if "INSTRUMENT_REVIEW" in self.attrs:
+            if not has_check:
+                raise LedgerError(f"{self.id}: INSTRUMENT_REVIEW 는 CHECK 가 있어야 의미가 있다 — 수동 게이트는 명령을 돌리지 않는다")
+            if not INSTRUMENT_RE.match(self.attrs["INSTRUMENT_REVIEW"].strip()):
+                raise LedgerError(f"{self.id}: INSTRUMENT_REVIEW 는 '<검토 산출 파일> before <첫 측정 산출 glob>' 꼴이다 — "
+                                  f"{self.attrs['INSTRUMENT_REVIEW']!r}")
         if "PIN" in self.attrs:
             if not has_check:
                 raise LedgerError(f"{self.id}: PIN 은 CHECK 가 있어야 의미가 있다 — 수동 게이트는 명령을 돌리지 않는다")
@@ -668,6 +683,9 @@ def oracle_hash(gate: Gate, cwd: str) -> str:
     # 같은 축 — `--reverify` 를 건너뛰는 선언(F-235)이다. 승인 뒤 더하면 재검증에서 빠져나간다
     if "ONCE" in gate.attrs:
         fields["once"] = gate.attrs["ONCE"].strip()
+    # 같은 축 — 측정 전 검토 선언(F-779)이다. 승인 뒤 지우면 검토 없는 측정이 통과한다 · 선언이 없으면 키가 없어 종전 도장 그대로
+    if "INSTRUMENT_REVIEW" in gate.attrs:
+        fields["instrument_review"] = gate.attrs["INSTRUMENT_REVIEW"].strip()
     if "PIN" in gate.attrs or "PIN_DIGEST" in gate.attrs:
         fields["pin"] = ",".join(pin_items(gate))
         fields["pin_digest"] = gate.attrs.get("PIN_DIGEST", "").strip()
@@ -890,6 +908,27 @@ def shell_trace(result) -> str:
     if m:
         return m.group(0).strip()[:120]
     return "exit 127" if result.exit_code == 127 else ""
+
+
+def instrument_review_problem(gate: Gate, cwd: str):
+    """F-779 — INSTRUMENT_REVIEW 선언이 있으면 검토 산출 파일이 첫 측정 산출보다 먼저 있어야 한다. 문제 문구 | None(선언 없음 · 충족).
+    시각은 파일 mtime 이다 — 덮어쓴 산출은 마지막 쓰기 시각이라 '결론에 쓰는 지금 산출이 검토 뒤에 만들어졌는가' 를 본다.
+    ponytail: 복사 · 체크아웃이 시각을 바꾸면 순서가 흐려진다(측정 산출을 옮기지 않고 그 자리에서 쓴다)"""
+    raw = gate.attrs.get("INSTRUMENT_REVIEW")
+    if raw is None:
+        return None
+    review, pattern = INSTRUMENT_RE.match(raw.strip()).groups()
+    try:
+        reviewed = os.stat(os.path.join(cwd, os.path.expanduser(review))).st_mtime
+    except OSError:
+        return f"측정 도구 검토 산출 {review} 이 없다 — 측정 전에 이종 모델 적대 검토를 받는다(F-779)"
+    runs = [p for p in glob.glob(os.path.join(cwd, os.path.expanduser(pattern))) if os.path.isfile(p)]
+    if not runs:
+        return f"첫 측정 산출 {pattern} 에 맞는 파일이 없다 — 측정 결과 없이 이 게이트의 결론을 낼 수 없다"
+    first = min(runs, key=lambda p: os.stat(p).st_mtime)
+    if reviewed >= os.stat(first).st_mtime:
+        return f"측정 도구 검토({review})가 첫 측정 산출({os.path.relpath(first, cwd)})보다 늦다 — 검토를 먼저 받고 다시 잰다(F-779)"
+    return None
 
 
 def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
@@ -1395,7 +1434,8 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             continue
 
         baseline = gate_block_hash(load(ledger.path), gate.id)
-        result = run_check(gate, cwd, remaining, run_env)
+        why = instrument_review_problem(gate, cwd)   # 측정 전 검토가 없으면 CHECK 를 돌리지 않고 FAIL(F-779)
+        result = Result(False, None, "", f"INSTRUMENT_REVIEW — {why}") if why else run_check(gate, cwd, remaining, run_env)
         ran += 1
 
         env_digest = env_fingerprint()
@@ -1668,6 +1708,9 @@ def self_test() -> int:
             for rel, text in (case.get("write_files") or {}).items() if pre_reason is None else []:
                 (sandbox / rel).parent.mkdir(parents=True, exist_ok=True)
                 (sandbox / rel).write_text(text, encoding="utf-8")
+            # `mtimes` — 그 파일들의 시각(epoch 초) — 체크아웃 시각에 기대지 않고 순서를 정한다(INSTRUMENT_REVIEW · F-779)
+            for rel, t in (case.get("mtimes") or {}).items() if pre_reason is None else []:
+                os.utime(sandbox / rel, (t, t))
             before = ledger_path.read_text(encoding="utf-8") if ledger_path.exists() else None
 
             if case.get("git_repo"):
@@ -1909,7 +1952,7 @@ def pin_of(verify: dict, gid: str, envs: list) -> list:
     return out
 
 
-VERIFY_KEYS = frozenset(("kind", "criterion", "command", "expect", "cwd", "tools", "env", "timeout", "side_effects", "pin"))
+VERIFY_KEYS = frozenset(("kind", "criterion", "command", "expect", "cwd", "tools", "env", "timeout", "side_effects", "pin", "instrument_review"))
 
 
 def render_ledger(steps, root: str, scope: str, title: str, impl_root: str = "", release_procedure: str = "") -> str:
@@ -2007,6 +2050,11 @@ def render_ledger(steps, root: str, scope: str, title: str, impl_root: str = "",
             pins = pin_of(verify, gid, envs)
             if pins:
                 lines.append(f"  PIN: {', '.join(pins)}")
+            ir = verify.get("instrument_review")   # F-779 — 플랜이 적은 측정 전 검토 선언을 버리지 않는다
+            if ir is not None:
+                if not isinstance(ir, str) or "\n" in ir or "\r" in ir or not INSTRUMENT_RE.match(ir.strip()):
+                    raise InfraError(f"{gid}: verify.instrument_review 는 '<검토 산출 파일> before <첫 측정 산출 glob>' 꼴이다 — 받은 값 {ir!r}")
+                lines.append(f"  INSTRUMENT_REVIEW: {ir.strip()}")
         else:
             if verify.get("pin") not in (None, []):
                 raise InfraError(f"{gid}: verify.pin 은 kind=command 에서만 — 수동 게이트는 명령을 돌리지 않는다")
@@ -2451,6 +2499,8 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
                 reason = "env-missing:" + ",".join(missing_env(gate, impl_env(ledger)))
             elif not Path(cwd).is_dir():
                 reason = "cwd-missing"
+            elif instrument_review_problem(gate, cwd):   # 검토 전 측정을 기준선이 먼저 돌리지 않는다(GPT check P2 · F-779)
+                reason = "instrument-review:" + instrument_review_problem(gate, cwd)
             elif remaining <= MIN_PER_CHECK_S:
                 reason = "budget"
             else:
@@ -2566,6 +2616,12 @@ def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
             raise LedgerError(
                 f"확정 보강 거부 — --only 밖에 도장 없는 게이트 {naked} · 계약이 바뀐 게이트 {changed}. "
                 "바꾼 게이트를 재승인하려면 --only 에 명시한다(다른 게이트를 몰래 재승인하지 않는다)")
+    # F-779 — A/B 측정으로 결론을 내는 게이트는 승인 때 측정 전 검토(INSTRUMENT_REVIEW)를 선언한다 — 문서 규칙(§5.6)만으로는 순서가 뒤집혔다
+    ab = sorted(g.id for g in ledger.gates if g.is_runnable and (wanted is None or g.id in wanted) and "INSTRUMENT_REVIEW" not in g.attrs
+                and AB_WORD_RE.search(" ".join((g.title, g.attrs.get("CRITERION", ""), g.attrs.get("CHECK", "")))))
+    if ab:
+        raise LedgerError(f"확정 거부 — A/B 측정 게이트 {ab} 에 INSTRUMENT_REVIEW 가 없다: 측정 도구의 이종 모델 검토 산출과 첫 측정 산출 glob 을 "
+                          "'<검토 파일> before <glob>' 으로 적는다(F-779)")
     # ⛔ 기준선은 전체 확정의 전제다. `--only` 보강은 착수 뒤라 무변경 트리가 없다 — 대조하지 않는다
     required = ledger.headers.get(BASELINE_HEADER) == BASELINE_REQUIRED
     if no_baseline is not None:
@@ -2918,6 +2974,7 @@ ORACLE_FIELD_PROBES = (
     ("PIN", "probe/other-table.txt"),
     ("PIN_DIGEST", "000000000000"),
     ("ONCE", "승인 뒤 더한 1회성 선언"),
+    ("INSTRUMENT_REVIEW", "probe/review.md before probe/runs/*"),
 )
 
 

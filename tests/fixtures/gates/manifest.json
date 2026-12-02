@@ -3493,6 +3493,138 @@
         ]
       },
       "why": "F-526 — 탭 · 페이지 복귀만 돈 관측에서 push → background → pop 누락을 잡고, 승인 뒤 manifest 를 바꾸면 통과하지 못한다. 사전 단계 = 전체 관측 · 승인 sha 는 exit 0(대조)"
+    },
+    {
+      "id": "instrument-review-missing",
+      "category": "instrument",
+      "ledger": "instrument/review-gate.md",
+      "write_files": {
+        "instrument/work/runs/r1.json": "{}\n"
+      },
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "측정 도구 검토 산출 instrument/work/review.md 이 없다"
+        ]
+      },
+      "why": "F-779 — 측정 도구 검토 산출이 없으면 CHECK 를 돌리지 않고 FAIL 이다(문서 규칙 §5.6 만으로는 측정 뒤 검토가 통과했다) · 첫 실행 FAIL 은 원장을 바꾸지 않는다(pending 그대로)"
+    },
+    {
+      "id": "instrument-review-after-first-run",
+      "category": "instrument",
+      "ledger": "instrument/review-gate.md",
+      "write_files": {
+        "instrument/work/review.md": "검토\n",
+        "instrument/work/runs/r1.json": "{}\n",
+        "instrument/work/runs/r2.json": "{}\n"
+      },
+      "mtimes": {
+        "instrument/work/runs/r1.json": 1700000000,
+        "instrument/work/review.md": 1700000500,
+        "instrument/work/runs/r2.json": 1700001000
+      },
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "첫 측정 산출(instrument/work/runs/r1.json)보다 늦다"
+        ]
+      },
+      "why": "F-779 — 검토가 가장 이른 측정 산출보다 뒤면 FAIL(뒤의 run 하나보다 앞선 것으로는 통과하지 않는다) · 첫 실행 FAIL 은 원장을 바꾸지 않는다(pending 그대로)"
+    },
+    {
+      "id": "instrument-review-before-first-run",
+      "category": "instrument",
+      "ledger": "instrument/review-gate.md",
+      "write_files": {
+        "instrument/work/review.md": "검토\n",
+        "instrument/work/runs/r1.json": "{}\n"
+      },
+      "mtimes": {
+        "instrument/work/review.md": 1700000000,
+        "instrument/work/runs/r1.json": 1700000500
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": true
+      },
+      "why": "F-779 — 검토가 첫 측정보다 앞이면 CHECK 를 돌아 PASS(위 두 사례와 같은 원장 · 시각만 다르다)"
+    },
+    {
+      "id": "instrument-review-finalize-ab-refused",
+      "category": "instrument",
+      "ledger": "instrument/ab-draft.md",
+      "mode": "finalize",
+      "expect": {
+        "exit": 3,
+        "mutates": false,
+        "expect_stderr": [
+          "INSTRUMENT_REVIEW 가 없다"
+        ]
+      },
+      "why": "F-779 — A/B 측정 게이트를 INSTRUMENT_REVIEW 없이 승인하지 않는다(승인 때 선언을 강제)"
+    },
+    {
+      "id": "instrument-review-finalize-declared-ok",
+      "category": "instrument",
+      "ledger": "instrument/ab-draft.md",
+      "mode": "finalize",
+      "edits": [
+        {
+          "replace": [
+            "  EXPECT: metric ok\n",
+            "  EXPECT: metric ok\n  INSTRUMENT_REVIEW: instrument/work/review.md before instrument/work/runs/*.json\n"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_contains": {
+          "APPROVED_ORACLE_HASH: ": 1
+        }
+      },
+      "why": "F-779 — 같은 초안에 선언을 더하면 도장이 찍힌다(거부 사례의 대조군)"
+    },
+    {
+      "id": "fromplan-instrument-review-carried",
+      "category": "fromplan",
+      "ledger": "fromplan/plan-instrument.json",
+      "mode": "from-plan",
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 10,
+        "expect_contains": {
+          "INSTRUMENT_REVIEW: ab/review.md before ab/runs/*.json": 1,
+          "INSTRUMENT_REVIEW:": 1
+        }
+      },
+      "why": "F-779 — 플랜의 verify.instrument_review 를 원장으로 옮긴다(선언한 게이트에만 · 총 1회). 버리면 승인 경로에서 측정 전 검토 선언이 사라진다(GPT verify ISSUE-006)"
+    },
+    {
+      "id": "instrument-review-baseline-probe-skipped",
+      "category": "instrument",
+      "ledger": "instrument/baseline.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "write_files": {
+        "instrument/work/runs/r1.json": "{}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE G1 UNRUN",
+          "reason=instrument-review:"
+        ],
+        "expect_absent": [
+          "instrument/work/baseline-ran"
+        ]
+      },
+      "why": "F-779 — 기준선 프로브도 측정 전 검토가 없으면 CHECK 를 돌리지 않는다(UNRUN · 표지 파일 없음). FAIL 로 적으면 '변경 전 실패' 증거로 읽힌다(GPT check P2)"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

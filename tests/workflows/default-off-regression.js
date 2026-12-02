@@ -193,6 +193,24 @@ function addPin(node, hit) {
   }
   return out
 }
+// F-779: VerifySpec 에 instrument_review — 위 변환이 넣은 `pin` 바로 뒤에 넣는다. 새 모양의 정본은 workflows/plan-lean2.js VerifySpec 이다
+//   (설명 문구가 어긋나면 이 비교가 실패한다). pin 이 없거나 instrument_review 가 이미 있으면 던진다.
+const INSTRUMENT_PROP = { type: 'string',
+  description: 'A/B 등 측정 도구로 결론을 내는 command 면 "<검토 산출 파일> before <첫 측정 산출 glob>" — 측정 전 이종 모델 적대 검토 기록. 원장 INSTRUMENT_REVIEW 로 옮겨져 검토가 없거나 측정보다 늦으면 게이트가 FAIL 한다(F-779)' }
+function addInstrument(node, hit) {
+  if (Array.isArray(node)) return node.map(n => addInstrument(n, hit))
+  if (!node || typeof node !== 'object') return node
+  const out = {}
+  for (const [k, v] of Object.entries(node)) {
+    out[k] = addInstrument(v, hit)
+    if (k === 'pin' && v && v.type === 'array' && v.description === PIN_PROP.description) {
+      if ('instrument_review' in node) throw new Error('기준 VerifySpec 에 이미 instrument_review 가 있다 — 기준 트리가 F-779 이후인지 본다')
+      out.instrument_review = INSTRUMENT_PROP
+      hit.n++
+    }
+  }
+  return out
+}
 const INTENDED = {
   'plan-lean2': {
     'lean2-full': c => {
@@ -202,7 +220,10 @@ const INTENDED = {
       const pinHit = { n: 0 }
       const pinned = addPin(schema, pinHit)
       if (pinHit.n < 1) throw new Error('기준 lean2-full 스키마에 VerifySpec env 가 없다 — F-622 변환 전제와 다르다')
-      return Object.assign({}, c, { schema: JSON.stringify(pinned) })
+      const irHit = { n: 0 }
+      const reviewed = addInstrument(pinned, irHit)
+      if (irHit.n < 1) throw new Error('기준 lean2-full 스키마에 VerifySpec pin 이 없다 — F-779 변환 전제와 다르다')
+      return Object.assign({}, c, { schema: JSON.stringify(reviewed) })
     },
     'lean2-merge': c => {
       if (c.agentType !== 'fz:plan-structure' || c.prompt.split(MERGE_AT).length !== 2 || c.prompt.includes(MERGE_CONTRACT)) {

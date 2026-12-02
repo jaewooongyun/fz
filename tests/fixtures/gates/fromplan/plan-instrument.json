@@ -1,0 +1,27 @@
+{
+  "title": "INSTRUMENT_REVIEW 발급",
+  "scope": "VerifySpec 의 instrument_review 가 원장 INSTRUMENT_REVIEW 로 옮겨진다(F-779) — 버리면 측정 전 검토 선언이 승인 경로에서 사라진다",
+  "steps": [
+    {
+      "id": "G1",
+      "title": "A/B 계측 결과",
+      "verify": {
+        "kind": "command",
+        "criterion": "처치 팔의 인용 실패율이 대조 팔보다 낮다",
+        "command": "printf ok",
+        "expect": "ok",
+        "instrument_review": "ab/review.md before ab/runs/*.json"
+      }
+    },
+    {
+      "id": "G2",
+      "title": "선언 없음",
+      "verify": {
+        "kind": "command",
+        "criterion": "짧은 검사가 통과한다",
+        "command": "printf ok",
+        "expect": "ok"
+      }
+    }
+  ]
+}

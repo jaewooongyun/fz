@@ -65,6 +65,8 @@ const VerifySpec = {
                description: 'command 가 ${NAME:?} 등으로 요구하는 환경 변수 이름 (예: ["FZ_IMPL_ROOT"]). 없거나 비면 게이트를 돌리지 않고 미판정으로 남긴다 — 통과 증거를 강등하지 않기 위함(F-342)' },
         pin: { type: 'array', items: { type: 'string' },
                description: '판정이 기대는 입력 파일(command 가 부르는 러너의 단언 표 · fixture) — ROOT 기준 · 절대 · ${env 변수}/… 경로, 항목 하나 = 경로 하나. 원장 PIN 으로 옮겨져 승인 뒤 그 파일이 바뀌면 게이트가 재승인을 요구한다(F-622)' },
+        instrument_review: { type: 'string',
+               description: 'A/B 등 측정 도구로 결론을 내는 command 면 "<검토 산출 파일> before <첫 측정 산출 glob>" — 측정 전 이종 모델 적대 검토 기록. 원장 INSTRUMENT_REVIEW 로 옮겨져 검토가 없거나 측정보다 늦으면 게이트가 FAIL 한다(F-779)' },
       },
       additionalProperties: false,
     },
