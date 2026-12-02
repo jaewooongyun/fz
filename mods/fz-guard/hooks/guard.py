@@ -23,10 +23,11 @@
       판별식은 그 저장소의 scripts/check_gpt_surface.py 를 불러 그대로 쓴다(못 부르면 이 판정만 건너뛴다).
       /fz 창이 연 prompt 에서 skills/fz-review/SKILL.md 를 Read 해 도는 fz-review 도 리뷰 턴이다(PostToolUse Read ·
       다른 경로 Read 는 상태를 열기 전에 돌아간다 — 모든 Read 에 훅이 붙는 비용을 잠금 · 저장 0 으로 둔다).
+      하위 에이전트(입력에 agent_id)의 Read 는 분석 대상을 읽은 것이라 세지 않는다(F-769).
   보호 경로 F-024 — env FZ_GUARD_PROTECTED(os.pathsep 구분) · <상태 폴더>/protected(줄마다 경로 · # 주석) 가 있으면 그 아래에서
       도는 Bash(cwd · `git -C` · 경로 인자)와 대상을 모르는 Bash(못 읽는 명령 · 확장이 든 cd · pushd · git -C 대상)를 ask 한다
       (거부 아님 · 사유 표시 · P4 deny 를 덮지 않는다). 기본은 비어 있어 아무 일도 하지 않는다 · 상태 파일을 열지 않는다.
-  T-pitfall F-610 · F-654 · F-673 · F-727 — 적어 둔 셸 함정 꼴이 든 Bash 에 경고한다(systemMessage · 막지 않는다 · prompt · 꼴마다 1회):
+  T-pitfall F-610 · F-654 · F-673 · F-727 · F-735 · F-772 · F-782 — 적어 둔 셸 함정 꼴이 든 Bash 에 경고한다(systemMessage · 막지 않는다 · prompt · 꼴마다 1회):
       근거 명령(grep 류 · rg · find · git grep) 뒤 칸의 `| head` · 지금 아무것도 맞추지 않거나 펼침을 품은 따옴표 밖 글롭(zsh 는 무매칭이면
       명령 전체를 끊는다) · 서브셸 밖 `cd X &&`(세션 작업 폴더가 바뀐다). 꼴 판정(pitfall_hits)은 상태 · 잠금 없이 읽기 Bash 조기 반환 앞에서
       돌고, 맞은 명령만 끄기 판정 · 잠금 · 상태 경로로 간다. 규칙 이름이 따로 없다 — FZ_GUARD_DISABLE=all(네 규칙 전부)일 때 꺼진다.
@@ -136,10 +137,21 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "shared-rm": "`rm … %s` 는 공용 임시 폴더를 글롭으로 지운다 — 다른 세션이 쓰는 같은 이름 폴더까지 지운다 · 내가 만든 경로(mktemp 가 돌려준 값)만 지우고, GPT 격리 폴더는 `gpt_independent.sh cleanup --iso <폴더>` 로 지운다(F-640)",
     "tracked-census": "`%s` 의 개수 · 파일 목록은 추적 파일만 센다 — 커밋하지 않은 새 파일이 있는 트리면 `--untracked` 를 붙이고, 수를 알릴 때 센 집합(추적만 · 미추적 포함)을 함께 적는다(F-611)",
     "subscript": "zsh 는 `%s[` 를 배열 첨자로 읽는다(`\"$f[^0-9]\"` → bad math expression · 0건처럼 보인다) — 변수 뒤에 글자를 붙일 때는 `${…}` 로 감싼다(F-745 ①)",
+    "zsh-modifier": "zsh 는 `%s` 를 변수 수식어로 푼다(`\"$SHA:refs/…\"` 의 `:r` = 확장자 떼기 → refspec 이 깨진다) — 변수 뒤에 `:` 를 붙일 때는 `${…}` 로 감싼다(F-772)",
+    "zsh-nosplit": "zsh 는 따옴표 없는 `%s` 도 낱말로 나누지 않는다(`for a in $L` 가 한 번만 돌고 · `$G --opt` 가 exit 127) — 목록은 배열 · `${=L}` 로, 명령은 함수 · `bash -c` 로 쓴다(F-735)",
+    "runner-tail": "`%s … | tail` 은 러너 판정을 끝 줄에 맡긴다 — 파이프 끝 exit 가 러너 실패를 가리고 끝 줄은 다른 셀의 PASS 일 수 있다 · 출력은 파일로 받고 rc 와 FAIL 수로 판정한다(F-782)",
 }
 SHARED_TMP = re.compile(r"""^["']?(?:/tmp/|/private/tmp/|/var/folders/|\$\{?TMPDIR\}?/?)""")   # F-640 — 여러 세션이 함께 쓰는 임시 폴더
 # F-745 ① — 작은따옴표 밖 `$이름[` (중괄호 없는 변수 바로 뒤 `[`) — zsh 배열 첨자. `${이름}[` · `${a[1]}` · `$((…))` 는 걸리지 않는다
 ZSH_SUBSCRIPT = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*\[")
+# F-772 — 작은따옴표 밖 `$이름:` 바로 뒤 글자가 zsh 수식어(h t r e l u q Q a A c P x s S)면 zsh 가 수식어로 푼다. `${이름}:` · `$이름:/` · `$이름:8080` 은 걸리지 않는다
+ZSH_MODIFIER = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*:[htrelquQaAcPsgf&]")   # zsh 5.9 실측: x · S 는 적용 안 됨 · g · f · & 는 적용됨
+# F-782 — 러너(fixture run.sh · --self-test) 출력을 tail 로 잘라 판정하는 꼴. 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 있으면 rc 를 따로 잡은 것으로 본다
+# F-735 — zsh 가 나누지 않는 자리: 명령 자리의 맨 변수(`$G --x`) · `set -- $a` · `for x in $L`(목록이 맨 변수 하나). 원문 그대로(따옴표 · 중괄호 수식 없음)만 본다
+ZSH_BARE_VAR = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})")
+ZSH_FOR_BARE = re.compile(r"(?:^|[;&|({\s])for\s+[A-Za-z_][A-Za-z0-9_]*\s+in\s+(\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}))\s*(?:;|\n|do\b)")
+PIPEFAIL_SET = re.compile(r"\bset\s+(?:-\w+\s+)*-o\s+pipefail\b|\bsetopt\s+pipe_?fail\b", re.I)   # runner-tail — tail 앞에서만 센다
+PIPESTATUS_READ = re.compile(r"pipestatus|PIPESTATUS")                                                  # runner-tail — tail 뒤에서만 센다
 P4_DENY = ("fz-guard P4 (F-368): this session ran /fz and the Phase 4 approval has not been given. Show the pipeline and ask "
            "the user with AskUserQuestion (header 'Phase 4') before writing files or starting a Workflow. Writes to the "
            "fz-findings registry entries/ are allowed. Autonomous runs start the CLI with FZ_AUTONOMY=autonomous.")
@@ -1386,7 +1398,7 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             cur.append(t)
     if cur:
         segs.append((cur, "", at))
-    hits, pipe, moved = [], [], False
+    hits, pipe, moved, runners = [], [], False, []
     for ts, op, at in segs:
         top = [c for c in shell_tokens.commands(ts) if c.depth == 0][:1]
         c = top[0] if top and top[0].name is not None and not top[0].unsure else None
@@ -1394,8 +1406,15 @@ def _pitfall_hits(cmd: str, cwd) -> list:
         pipe.append("git grep" if name == "git" and _git_sub(c.args) == "grep" else name if name in PITFALL_EVIDENCE else "")
         if name == "head" and any(pipe[:-1]):
             hits.append(("head", next(x for x in pipe[:-1] if x)))
+        args = [a.text for a in c.args] if c else []
+        # 러너 = `./run.sh` · `bash|sh|zsh …/run.sh` · `--self-test` 인자 — `cat dry-run.sh` 같은 낱말 끝 일치는 러너가 아니다(셋째 검증 #10)
+        runners.append(name if name == "run.sh" else args[0] if name in ("bash", "sh", "zsh") and args and os.path.basename(args[0]) == "run.sh"
+                       else "--self-test" if "--self-test" in args else "")
+        at_tail = c.name.start if c and name == "tail" and isinstance(c.name.start, int) else None
+        if at_tail is not None and any(runners[:-1]) and not (PIPEFAIL_SET.search(cmd[:at_tail]) or PIPESTATUS_READ.search(cmd[at_tail:])):
+            hits.append(("runner-tail", next(x for x in runners[:-1] if x)))
         if op not in ("|", "|&"):
-            pipe = []
+            pipe, runners = [], []
         if name == "rm":                           # F-640 — 공용 임시 폴더 아래 따옴표 밖 글롭(펼침 앞머리 포함)
             for a in c.args:
                 raw = cmd[a.start:a.end] if isinstance(a.start, int) and isinstance(a.end, int) else a.text
@@ -1432,6 +1451,30 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             if m:
                 hits.append(("subscript", m.group(0)[:-1]))
                 break
+    zsh = os.path.basename(os.environ.get("SHELL") or "") == "zsh"   # F-735 · F-772 — bash 에서는 맞는 코드다(셋째 검증 #8)
+    arrays = set(re.findall(r"(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=\(", cmd))   # `L=(a b)` — zsh 배열은 원소로 펼친다(셋째 검증 #9)
+    for x in (shell_tokens.commands(toks) if zsh else []):   # F-735 — 모든 깊이(치환 안 포함)
+        if x.unsure or x.name is None:
+            continue
+        raw = lambda w: cmd[w.start:w.end] if isinstance(w.start, int) and isinstance(w.end, int) else ""
+        if x.name.expands and ZSH_BARE_VAR.fullmatch(raw(x.name)) and raw(x.name).strip("${}") not in arrays:
+            hits.append(("zsh-nosplit", raw(x.name)))
+            break
+        if x.name.text == "set" and x.args and x.args[0].text == "--":
+            w = next((a for a in x.args[1:] if ZSH_BARE_VAR.fullmatch(raw(a)) and raw(a).strip("${}") not in arrays), None)
+            if w is not None:
+                hits.append(("zsh-nosplit", raw(w)))
+                break
+    if zsh and not any(k == "zsh-nosplit" for k, _ in hits):
+        m = ZSH_FOR_BARE.search(re.sub(r"'[^']*'", "''", cmd))
+        if m and m.group(1).strip("${}") not in arrays:
+            hits.append(("zsh-nosplit", m.group(1)))
+    for t in (_deep(toks) if zsh else []):         # F-772 — 같은 방식(작은따옴표 밖 원문)으로 zsh 수식어
+        if isinstance(t, shell_tokens.Word) and isinstance(t.start, int) and isinstance(t.end, int):
+            m = ZSH_MODIFIER.search(re.sub(r"'[^']*'", "", cmd[t.start:t.end]))
+            if m:
+                hits.append(("zsh-modifier", m.group(0)))
+                break
     return hits
 
 
@@ -1440,7 +1483,9 @@ def pitfall_hits(cmd, cwd) -> list:
     꼴: head — 맨 바깥 파이프라인에서 근거 명령 뒤 칸의 head(치환 안 `$(… | head -1)` 은 고르기라 보지 않는다) ·
         glob — 따옴표 밖 글롭이 지금 아무것도 맞추지 않거나 펼침을 품었다 · cd — 서브셸 밖 cd · pushd 바로 뒤 `&&` ·
         shared-rm — 맨 바깥 rm 이 공용 임시 폴더(/tmp · /private/tmp · /var/folders · $TMPDIR) 아래를 따옴표 밖 글롭으로 지운다(F-640) ·
-        tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611).
+        tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611) ·
+        zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
+        tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782).
     ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(이 판정은 무엇도 막지 않는다)."""
     if shell_tokens is None or not isinstance(cmd, str):
         return []
@@ -1875,6 +1920,8 @@ def run(stdin_text: str, env) -> tuple:
         ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
         if not (isinstance(ti.get("file_path"), str) and (REVIEW_SKILL_FILE.search(ti["file_path"]) or PEER_SKILL_FILE.search(ti["file_path"]))):
             return "", ""                          # ⛔ 다른 Read 는 상태를 열지 않는다 — 모든 Read 에 훅이 붙는다
+        if isinstance(inp.get("agent_id"), str) and inp["agent_id"]:
+            return "", ""                          # F-769 — 하위 에이전트의 Read 는 분석 대상을 읽은 것이다(리뷰 실행은 Lead 가 스킬 지침을 읽을 때)
     if inp.get("hook_event_name") == "PreToolUse" and inp.get("tool_name") == "Bash":
         ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
         cmd = ti.get("command")
@@ -2615,6 +2662,52 @@ def self_test() -> int:
              and all(not any(k == "subscript" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
 
     @cell
+    def tpit_zsh_modifier():
+        # F-772 — 엔트리의 실제 꼴(push refspec) · 음성은 중괄호 · 작은따옴표 · 경로 · 포트 · 수식어 아닌 글자
+        pos = ['git push origin "$SHA:refs/heads/main"', 'docker pull "$NAME:latest"', 'echo $f:t', 'echo "$HOST:gateway"']
+        neg = ['git push origin "${SHA}:refs/heads/main"', "echo '$SHA:refs'", 'export PATH="$HOME:/usr/bin"',
+               'curl "http://$HOST:8080/x"', 'echo "$a:1"', 'echo "${f}:t"', 'echo $X:x', 'echo "$X:Sx"']
+        with login_shell("/bin/zsh"):
+            got_pos = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
+            got_neg = [(c, pitfall_hits(c, str(tp_root))) for c in neg]
+        with login_shell("/bin/bash"):
+            got_bash = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
+        case("t-pitfall-zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>` 는 zsh 가 수식어로 풀어 경고한다 · `${…}` · 작은따옴표 · 경로 · 포트 · "
+             "zsh 가 적용하지 않는 글자(x · S)는 조용하다 · 세션 셸이 bash 면 조용하다(F-772)",
+             all(any(k == "zsh-modifier" for k, _ in h) for _, h in got_pos)
+             and all(not any(k == "zsh-modifier" for k, _ in h) for _, h in got_neg + got_bash), (got_pos, got_neg, got_bash))
+
+    @cell
+    def tpit_zsh_nosplit():
+        # F-735 — 엔트리의 실제 꼴(⑧ `$G --baseline-probe` · ⑤ 목록 변수 for 루프) + 이번 재발(`set -- $a`) · 음성은 따옴표 · 인자 자리 · `"$@"` · `${=L}`
+        pos = ['$G --baseline-probe', 'for a in $L; do echo $a; done', 'set -- $a', 'x=$(${CMD} --x)', 'for f in ${FILES}\ndo :; done']
+        neg = ['"$G" --x', 'python3 $G --self-test', 'for a in "$@"; do :; done', 'for a in ${=L}; do :; done',
+               'for a in $L $M; do :; done', "echo 'for a in $L; do'", 'set -- "$a"', 'echo $X',
+               'L=(a b c); for x in $L; do :; done', 'G=(printf "%s|"); $G x y']
+        with login_shell("/bin/zsh"):
+            got_pos = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
+            got_neg = [(c, pitfall_hits(c, str(tp_root))) for c in neg]
+        with login_shell("/bin/bash"):
+            got_neg += [(c, pitfall_hits(c, str(tp_root))) for c in pos]   # bash 는 나눈다 — 맞는 코드다
+        case("t-pitfall-zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록은 zsh 가 나누지 않아 경고한다 · 따옴표 · 인자 자리 · `\"$@\"` · `${=…}` 는 조용하다(F-735)",
+             all(any(k == "zsh-nosplit" for k, _ in h) for _, h in got_pos)
+             and all(not any(k == "zsh-nosplit" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
+
+    @cell
+    def tpit_runner_tail():
+        # F-782 — 엔트리의 실제 꼴(fixture 러너 · self-test 출력을 tail 로 판정) · 음성은 rc 를 따로 잡은 꼴 · 파일로 받은 꼴 · 러너 아닌 명령
+        pos = ["bash tests/fixtures/gpt/reflection-rate/run.sh 2>&1 | tail -1", "python3 scripts/x.py --self-test | tail -3",
+               "bash run.sh | grep -v x | tail -1", "grep -n pipefail notes.md; bash run.sh | tail -1"]
+        neg = ["cat dry-run.sh | tail", "grep x scripts/run.sh | tail -3", "git diff HEAD -- tests/fixtures/x/run.sh | tail -20",
+               "bash run.sh 2>&1 | tail -1; echo rc=${pipestatus[1]}", "set -o pipefail; bash run.sh | tail -1",
+               "bash run.sh > log 2>&1; tail -1 log", "git log --oneline | tail -3", "python3 scripts/x.py --self-test > log; echo rc=$?"]
+        got_pos = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
+        got_neg = [(c, pitfall_hits(c, str(tp_root))) for c in neg]
+        case("t-pitfall-runner-tail — 러너(run.sh · --self-test) 출력을 tail 로 잘라 판정하면 경고한다 · rc 를 따로 잡거나 파일로 받으면 조용하다(F-782)",
+             all(any(k == "runner-tail" for k, _ in h) for _, h in got_pos)
+             and all(not any(k == "runner-tail" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
+
+    @cell
     def tpit_shared_rm():
         # F-640 — 엔트리의 실제 꼴(`/tmp/fz-gpt-iso.*`) · 음성은 정확한 경로 · 변수 하나 · 공용 밖 글롭 · rm 아닌 명령 · 따옴표 친 글롭
         pos = ["rm -rf /tmp/fz-gpt-iso.*", "rm -rf $TMPDIR/fz-gpt-iso.*", "rm -f /private/tmp/claude-*/scratch*"]
@@ -2683,6 +2776,16 @@ def self_test() -> int:
         out = s.stop(msg="리뷰 끝")
         case("r3-f094-skill-read-marks-review — /fz 창 안에서 fz-review SKILL.md 를 읽으면 리뷰 턴이다(GPT 리뷰 없이 끝내면 Stop 차단)",
              blocked(out) and "fz-guard GP" in out.get("reason", ""), out)
+
+    @cell
+    def r3_read_subagent():
+        s = fz("r3sa")
+        answered(s, "full (Recommended)")             # P4 를 닫아 GP 만 남긴다
+        s.send("PostToolUse", tool_name="Read", tool_input=SKILL_READ, tool_response={"type": "text"}, tool_use_id="t",
+               agent_id="a1b2c3", agent_type="general-purpose")
+        out = s.stop(msg="분석 끝")
+        case("f769-subagent-skill-read-not-review — 하위 에이전트(agent_id)가 fz-review SKILL.md 를 읽어도 Lead 의 리뷰 턴이 아니다"
+             "(같은 Read 를 Lead 가 하면 막는 셀은 r3-f094-skill-read-marks-review)", not blocked(out), out)
 
     @cell
     def r3_read_outside():
