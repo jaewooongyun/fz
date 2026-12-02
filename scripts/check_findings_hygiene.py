@@ -9,7 +9,7 @@ README §0 이 불변식을 이 폴더의 존재 이유로 못 박는다 — *"e
 스스로 fail-open 이 된다(F-216 계통).
 
 기본 모드가 F-373 축까지 본다(E1-7 승격 — 전에는 `--strict` 전용) — 고아 행 · 등재율 100% · status 줄 · 대기열 절 밖 행 ·
-APPLIED/live 번호 충돌 · title·H1·본문 중복 · 펜스 밖 INDEX 덤프. 축 정의는 `_strict_axes`. `--strict` 는 같은 판정의 별칭이다.
+링크 없는 대기열 행(F-771) · APPLIED/live 번호 충돌 · title·H1·본문 중복 · 펜스 밖 INDEX 덤프. 축 정의는 `_strict_axes`. `--strict` 는 같은 판정의 별칭이다.
 배출 감사 `eject_findings.py --audit ROOT` 가 같은 ROOT 에 이 기본 모드를 부른다(실 레지스트리 소비자).
 
 exit 0  불변식 충족
@@ -35,6 +35,9 @@ STATUS = re.compile(r"^status:\s*(\S+)", re.M)
 # ⛔ 이름·뜻(문서 어디서든 첫 칸이 ID 인 표 행)을 바꾸지 않는다 — `eject_findings.py` 가 importlib 로 빌려
 #    문서 전체에서 배출분 행을 지운다. 절 구분은 `index_rows` · `queue_rows` 가 이 위에 얹는다.
 IDX_ROW = re.compile(r"^\|\s*\*{0,2}(F-\d{3}[a-z]?)\*{0,2}\s*\|", re.M)
+# F-771 — 대기열 행의 엔트리 링크(`[F-NNN](entries/F-NNN-<slug>.md)` · `./entries/` 허용). 링크가 없는 행은 배출 · prune 이
+#   slug 로 짝짓지 못해 배출 뒤 고아로 남는다 — 쓰는 시점(기본 모드)에 위반으로 센다
+ROW_ENTRY_LINK = re.compile(r"\]\((?:\./)?entries/((F-\d{3}[a-z]?)-[^)\s/]+)\.md\)")   # (slug, ID) — slug 문자 집합은 배출 INDEX_LINK 와 같다
 QUEUE_HEAD = re.compile(r"^##\s+대기열(\s|$)")
 SECTION_HEAD = re.compile(r"^#{1,2}\s")       # 대기열 절은 다음 `#`·`##` 제목에서 끝난다(`###` 는 안쪽)
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -347,6 +350,13 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
             print("  [--strict] ⛔ INDEX 에 `## 대기열` 절이 없다 — 모든 표 행이 대기열 밖이다")
         show("INDEX 대기열 밖 행(## 대기열 절 밖 표 행)", outside, lambda r: f"{r[1]} (INDEX.md:{r[0]} · 절 {r[2] or '없음'})")
         counts["대기열 밖"] = len(outside)
+        lines = idx_text.splitlines()
+        # ⛔ 링크의 ID 접두만 보지 않는다 — 옛 이름(slug)을 가리키는 링크도 배출이 '변형 의심' 으로 남긴다(셋째 검증 #6)
+        nolink = [r for r in idx_rows_all if r[3] and r[1] in live_ids
+                  and not any(sl in live_slugs and i == r[1] for sl, i in ROW_ENTRY_LINK.findall(lines[r[0] - 1]))]
+        show("INDEX 링크 없는 대기열 행(live 엔트리 파일을 가리키는 `[F-NNN](entries/F-NNN-<slug>.md)` 없음 — 배출이 지우지 못한다 · F-771)", nolink,
+             lambda r: f"{r[1]} (INDEX.md:{r[0]})")
+        counts["링크 없는 행"] = len(nolink)
 
     # APPLIED/live 번호 충돌
     ap = root / "APPLIED.md"
@@ -877,8 +887,13 @@ def self_test():
 
     passed, failed, cases = [], [], 0
 
-    def mk(tmp, entries, arc=(), idx_rows="", idx=True):
+    def mk(tmp, entries, arc=(), idx_rows="", idx=True, link=True):
         root = pathlib.Path(tmp) / "reg"
+        if link:   # F-771 — 대기열 행은 엔트리 링크를 든다(기본 모드 위반 축). 링크 없는 행은 그 축의 셀만 link=False 로 만든다
+            by = {sl[:5]: sl for sl, _ in entries}
+            idx_rows = "".join(f"{ln} [{ln[2:7]}](entries/{by[ln[2:7]]}.md) |\n"
+                               if re.match(r"^\| F-\d{3} \|", ln) and ln[2:7] in by and "entries/" not in ln else ln + "\n"
+                               for ln in idx_rows.splitlines())
         (root / "entries").mkdir(parents=True)
         for slug, status in entries:
             # 출구 축(조건 · 기한 · 소유자)을 채운 정상 엔트리 — 출구 셀은 아래 `c_exit_*` 가 이 줄을 지우거나 바꾼다
@@ -912,6 +927,22 @@ def self_test():
     def c_ok(tmp):
         r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "proposed")], idx_rows="| F-001 | x |\n| F-002 | x |\n")
         assert check(r, False) == OK, "정상인데 OK 가 아니다"
+
+    def c_row_without_link(tmp):
+        """F-771 — live 엔트리의 대기열 행에 엔트리 링크가 없으면 기본 모드 위반(배출이 그 행을 지우지 못한다) · 링크가 있으면 정상."""
+        import io
+        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open")], idx_rows="| F-001 | x |\n| F-002 | x |\n", link=False)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = check(r, False)
+        out = buf.getvalue()
+        assert rc == VIOLATION and "링크 없는 대기열 행" in out and "링크 없는 행 2" in out, f"⛔ 링크 없는 행을 놓쳤다 rc={rc}\n{out}"
+        r2 = mk(pathlib.Path(tmp) / "linked", [("F-001-a", "open")], idx_rows="| F-001 | x | [F-001](./entries/F-001-a.md) |\n", link=False)
+        assert check(r2, False) == OK, "⛔ `./entries/` 링크 행을 링크 없음으로 셌다"
+        r3 = mk(pathlib.Path(tmp) / "stale", [("F-002-b", "open")], idx_rows="| F-002 | x | [F-002](entries/F-002-old-name.md) |\n", link=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc3 = check(r3, False)
+        assert rc3 == VIOLATION, "⛔ 옛 이름(slug)을 가리키는 링크를 live 링크로 셌다 — 배출은 이 행을 지우지 못한다"
 
     def c_resolved(tmp):
         # ⛔ 등재 행을 넣어 등재율 100% — 없으면 기본 모드의 등재율 위반이 단언을 대신 통과시킨다(E1-7 리뷰)
@@ -1259,7 +1290,7 @@ def self_test():
         rc, out = strict(r)
         assert rc == OK and "INDEX 한 줄 ↔ 남의 title(F-449): 0" in out, f"⛔ 자기 title 한 줄을 위반으로 셌다 rc={rc}\n{out}"
 
-    for n, f in [("ok", c_ok), ("resolved-remains", c_resolved), ("dup-id", c_dup),
+    for n, f in [("ok", c_ok), ("row-without-link", c_row_without_link), ("resolved-remains", c_resolved), ("dup-id", c_dup),
                  ("archive-id-reuse", c_reuse), ("empty-denominator-unrun", c_unrun),
                  ("strict-no-index-unrun", c_strict_no_index),
                  ("index-orphan-row", c_index_orphan),
