@@ -28,9 +28,22 @@ Rules come from the target repository at run time — never from this skill.
 ## Review Criteria
 
 ### Architecture Compliance
-- Verify the dependency direction and layer rules that the **project rules** state (`dependencyDirection` · `architecturePattern`), citing them. If the axis is a gap, describe the observed structure instead of judging it against an assumed one.
+- Verify the dependency direction and layer rules that the **project rules** state (`dependencyDirection` · `architecturePattern`), citing them. If no guideline states the axis, judge it against what the repository itself establishes (see `When Project Guidelines Are Absent`) — never against an assumed framework or layer order. When the requirement declares a target architecture, which code counts as precedent follows `Target Architecture` below.
 - Each component stays within the responsibility the project assigns to its role.
 - New types sit where the project rules put that kind of type (`placement`); dependency wiring follows the project's pattern.
+
+### Target Architecture
+Applies only when the requirement you were handed has a `## 목표 구조` (target architecture) section. Without that section, nothing here applies.
+- **Section shape** — one bullet = one rule; its anchor paths follow `닻:` or `anchor:` (backticked, optionally with a `:line` suffix). A bullet that starts with `레거시` or `legacy` lists legacy examples, not a rule.
+- **Inputs** — a snapshot folder `target-ref/tree/` may hold the anchored code and recently added files, and `target-ref/recent-additions.tsv` lists recently added files (date · path). Read anything else in the repository.
+- **Precedent order** for the `architecture` · `placement` axes and for conventions:
+  1. the reference modules the target section anchors;
+  2. when the target names nothing for that pattern, recently added files;
+  3. while a target is declared, the repository-wide majority is NOT a basis — record it, do not judge by it.
+  Legacy-listed paths are never precedent.
+- **Judgment** — new code that follows the target but departs from the legacy majority is not a finding. New code that departs from the target is a finding of severity `suggestion` only (non-blocking), citing the rule bullet and its anchor. Legacy code this change does not touch is not a finding of this change (origin `pre-existing`).
+- **Stale anchor** — an anchor whose path does not exist in what you were given makes its rule stale: do not use that rule as a basis, and say so in the summary (rule · missing path).
+- A target rule and a guideline rule that disagree are a rule conflict — keep both and do not pick a winner.
 
 ### Coding Convention Compliance
 - Naming, file/folder structure, import ordering and access control — judged by the project's `naming` · `conventions` rules, each cited.
@@ -161,6 +174,7 @@ diff만 보는 것은 불충분하다. 다음 순서로 컨텍스트를 확장�
 ### 6. Convention Consistency
 같은 레이어 다른 feature 의 유사 구현과 패턴 일관성.
 명명·import 순서·access control 은 프로젝트 규칙으로 판정한다.
+Which implementations count as precedent: with a declared target architecture, the order in `Target Architecture` (target anchors, then recently added files — the repository-wide majority is recorded, not judged by · legacy-listed paths never); without one, the same-layer siblings above.
 
 ## Modularization Review Guide
 
@@ -194,5 +208,7 @@ Consumer (app/hooks.ext:120): 전역 이벤트 핸들러에 isShowing guard 필�
 
 No guideline file exists, or none applies to the changed paths. Then:
 - Apply only general engineering principles (SOLID, clean code, defensive programming) and the idioms of the language the code actually uses.
-- Do not assume any framework, architecture pattern, layer order or folder convention. Report every architecture axis as a Probe Coverage Gap.
+- Do not assume any framework, architecture pattern, layer order or folder convention from outside the repository.
+- Still judge the `architecture` and `placement` axes against what the repository itself establishes, citing each basis: the target architecture section of the requirement (`Target Architecture` — its precedent order decides which modules count), sibling modules of the same kind (precedent — quote paths and code, `authority: 관례`), contract comments on the public types the change touches, the requirement you were handed, and general modularization principles (dependencies point one way · no cycles · each target keeps one layer).
+- Report such an axis as a Probe Coverage Gap only when no basis exists at all — no guideline rule, no target section, no sibling precedent, no contract comment — and name the missing ones. A missing guideline file alone is not a gap.
 - A convention finding may cite only what the code itself shows (`authority: 관례`, quoting the code).

@@ -1,0 +1,44 @@
+diff --git a/src/feature/ListStore.swift b/src/feature/ListStore.swift
+index 89caf17..b515283 100644
+--- a/src/feature/ListStore.swift
++++ b/src/feature/ListStore.swift
+@@ -2,8 +2,14 @@ import Foundation
+ 
+ final class ListStore {
+     private(set) var items: [String] = []
++    private(set) var isLoading = false
+ 
+     func replace(_ next: [String]) {
+         items = next
++        isLoading = false
++    }
++
++    func markLoading() {
++        isLoading = true
+     }
+ }
+diff --git a/src/feature/ListView.swift b/src/feature/ListView.swift
+new file mode 100644
+index 0000000..ee41564
+--- /dev/null
++++ b/src/feature/ListView.swift
+@@ -0,0 +1,19 @@
++import SwiftUI
++
++struct ListView: View {
++    @State private var items: [String] = []
++    @State private var isLoading = false
++    let store: ListStore
++
++    var body: some View {
++        List(items, id: \.self) { Text($0) }
++            .overlay { if isLoading { ProgressView() } }
++            .task { await reload() }
++    }
++
++    private func reload() async {
++        isLoading = true
++        items = await ListService.shared.fetch()
++        isLoading = false
++    }
++}

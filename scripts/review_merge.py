@@ -7,16 +7,45 @@ Lead 가 손으로 하던 기계 작업만 한다 — 판정(`include`·`observa
 Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래 Lead 관찰).
 
   dedup 키     파일 + line_range 겹침 + 축(§3). 축이 다르면 같은 자리라도 별건. craft 항목은 결함과 섞지 않는다
-  경로         후보 경로를 diff 경로로 푼다(basename · `./` · git 따옴표 · 탭 꼬리) — 경로 의미는 diff_anchors.py 한 곳이다
+  경로         후보 경로를 diff 경로로 푼다(basename · `./` · git 따옴표 · 탭 꼬리) — 경로 의미는 diff_anchors.py 한 곳이다.
+               절대 경로(F-765 — 렌즈 입력의 절대 경로가 같은 자리 그룹을 갈랐다)는 먼저 저장소 상대로 벗긴다: (a) 트리 루트(--repo 의
+               realpath · --tree 폴더) 접두 (b) 아니면 diff 경로 중 **경로 구간 단위로** 끝이 맞는 것이 하나뿐일 때 그 경로. 못 벗기면
+               그대로 두고 summary.pathWarnings 에 센다(stderr `PATH WARN`) — 같은 basename · 다른 폴더는 합치지 않는다
   보존         ⛔ 후보를 지우지 않는다 — 입력 후보 수 = 출력 후보 수(AC-4). 같은 키는 그룹으로 묶을 뿐이다
   귀속         그룹마다 both · claude_only · gpt_only (GPT 독립 첫 패스와 Claude 렌즈 중 누가 찾았나)
   근거 재실측   증거 속 인용(백틱 구간, 없으면 전문 · 심볼 도구 보고 줄은 뺀다)이 그 파일 hunk 에 공백 정규화 후 **전부** 있으면 evidenceVerified.
-               file 이 없거나 diff 에서 경로를 못 푼 후보는 false(hold) + 사유 — 전 파일을 뒤지지 않는다
+               file 이 없거나 diff 에서 경로를 못 푼 후보는 false(hold) + 사유 — 전 파일을 뒤지지 않는다.
+               인용 다듬기(F-765): 백틱 `path:line` 은 위치 표기라 인용으로 대조하지 않는다 · 인용은 원문으로 먼저 대조하고, 없으면 줄마다
+               앞의 diff 표지 한 글자(`+` · `-`)를 벗긴 꼴, 그래도 없으면 `…` · `...` 로 나눈 조각(3자 이상)이 **순서대로** 모두 있는지 본다.
+               트리(--repo R --sha S | --tree DIR — review_brief.open_tree 와 같은 읽기)가 있으면 hunk 에 없는 인용을 (a) 인용 옆 백틱
+               `path:line` 이 가리키는 파일 (b) 없으면 후보 파일의 head 원문 전체에서 찾는다 — 찾으면 true · evidenceNote 'head 트리에서 확인(hunk 밖)'.
+               트리 인자를 줬는데 열지 못하면 판정 불가(exit 2 — `--tree` 로 다시 부르거나 트리 인자를 빼서 hunk 만 대조를 고른다) ·
+               읽다가 트리 밖 symlink 를 만나면 그 인용은 hunk 만 본다(stderr `MERGE WARN` · inputs.headTree.warnings).
+               ⛔ 그 두 파일 밖은 보지 않는다(전 트리를 뒤지면 다른 파일의 같은 문자열이 확인으로 오인된다)
+  hold 사유     summary.holdReasons — 근거 hold(evidenceVerified false) 후보 하나를 정확히 한 키에 센다(합 = summary.evidenceUnverified ·
+               후보의 holdReason 칸). 확신도 hold · question(GPT 뒤집기)은 근거 사유가 아니라 grade 칸이 센다. 위에서부터 첫 해당:
+                 pathUnresolved   file 없음 · diff 경로 여럿에 맞음(같은 basename) · 벗기지 못한 절대 경로 — 어느 파일인지 모른다
+                 pathNotInDiff    diff 밖 파일 · 트리 없음(또는 못 엶) — head 를 보지 못했다
+                 noQuote          3자 이상의 인용이 없다(빈 근거 · 보고 줄뿐 · `path:line` 위치 표기뿐)
+                 이하 맞지 않은 첫 인용 하나로 정한다
+                 notInHunk        트리 없이 hunk 만 봤는데 없다(트리를 주면 hunk 밖에서 풀릴 수 있다)
+                 headFileMissing  트리에서 찾을 파일(인용 옆 `path:line` 의 파일 또는 후보 파일)이 head 에 없다
+                 baseQuoteMismatch 인용 옆 출처가 --base-tree 아래 절대 경로인데 그 base 파일 원문에 없다(head 로 풀어 대조하지 않는다 · F-778)
+                 evidenceDocQuote 맞지 않은 인용이 --evidence-dir 의 근거 문서에만 있다(코드 근거가 아니다 · 확인으로 바꾸지 않고 따로 센다 · F-778)
+                 headLineMismatch 인용 옆 `path:line` 이 가리키는 head 파일은 있는데 인용이 그 원문에 없다
+                 quoteMismatch    `path:line` 없는 인용이 hunk 에도 후보 파일 head 원문 전체에도 없다(인용이 코드와 맞지 않는다)
+  전제 운반     Claude 입력 최상위 unverifiedPremises 와 reviews[].unverifiedPremises(렌즈 = 그 review 의 agent, 없으면 lens)를 병합본
+               최상위 unverifiedPremises[{lens, …원래 칸 전부}] 로 옮긴다(F-763 — 렌즈의 재지 않은 전제가 병합에서 사라졌다). 어디에도 키가
+               없으면 병합본에도 키가 없다(0행과 '입력 없음' 을 가른다 — axisCoverage 와 같다) · 배열 아님 · claim 없는 행은 exit 2
+  rule-unsourced 후보 설명 · 근거의 산문(백틱 밖)이 규칙 · 지침 · 컨벤션(rule · guideline · convention)을 들면서 저장소 상대 `path:line`
+               인용도 ruleRef 도 없으면 limits 에 rule-unsourced 를 더한다(F-768 — 저장소 밖 개인 지침을 프로젝트 규칙으로 든 후보).
+               `~` · 절대 경로 인용은 출처로 세지 않는다(저장소 안 파일인지 후보만으로는 모른다). limits 이므로 아래 한정 문구와 같이 cap 된다
   게시 등급     post · hold · suggestion — 미확인 근거는 hold(삭제 아님) · craft 는 ruleRef 가 있고 confidence 80 이상일
                때만 post(확신도가 낮으면 suggestion 채널) · pre-existing 은 suggestion 으로 cap(§7) · confidence 80 미만 결함은 hold
   한정 문구     후보의 limits[{kind, note}] 가 하나라도 있으면 severity 를 suggestion 으로 cap 한다(F-178 — 원 발견자가 단 '최종 상태는
                정상' · '확인 안 한 전제 위' · '근거 약함' 이 통합에서 떨어지고 severity 만 남았다). 원본 severity 는 남고 severityCap 에
-               사유를 적는다 · kind 는 final-state-ok · premise-island · weak-evidence — 모르는 kind 는 거부(건너뛰면 cap 이 조용히 빠진다)
+               사유를 적는다 · kind 는 final-state-ok · premise-island · weak-evidence · rule-unsourced(병합이 단다) — 모르는 kind 는 거부
+               (건너뛰면 cap 이 조용히 빠진다)
   GPT verdict  reverse → disposition question + oracle(§6 — 이종 검증에 삭제 권한을 주지 않는다). 등급은 hold 이고
                보고서에는 question 에만 싣는다 · challenge → Lead 확인 · abstain(판정 보류 — F-153) → reverse 와 같이 question
                (보류는 근거 부족 신호다 — 유지(agree)로 올리지 않는다)
@@ -38,7 +67,8 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
                렌더러(render_review.py)가 existing-threads.json 과 대조해 '기존 스레드 대비 독립 발견' 표를 그린다
 
 모드
-  --claude FILE (--gpt FILE | --gpt-unavailable 사유) --diff FILE [--out FILE]   병합
+  --claude FILE (--gpt FILE | --gpt-unavailable 사유) --diff FILE [--out FILE] [--repo R --sha S | --tree DIR]   병합
+                        (트리를 주면 hunk 밖 인용을 head 에서 대조한다 · 없으면 hunk 만)
   --check-fixture DIR   tests/fixtures/peer-review/tier2-merge — 전건 보존 · 입력 순서가 바뀌어도 같은 그룹 ·
                         후보 수와 그룹 수가 그 폴더의 merge-expect.json 과 같다
   --self-test
@@ -57,8 +87,10 @@ import io
 import json
 import os
 import pathlib
+import posixpath
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,7 +103,35 @@ CONFIDENCE_FLOOR = 80                      # OVERRIDE 의 보고 하한과 같�
 CRAFT_AXES = ("idiom", "naming", "architecture", "ui_structure", "placement", "design_alternative")   # workflows/peer-review.js 와 같다
 AXIS_RANK = {"finding": 3, "found": 3, "gap": 2, "none": 1, "not_applicable": 0}
 AXIS_NAME = {3: "finding", 2: "gap", 1: "none", 0: "not_applicable"}
-LIMIT_KINDS = ("final-state-ok", "premise-island", "weak-evidence")   # 하나라도 있으면 severity 상한 suggestion(F-178 · 워크플로 judgmentSlots 의 limits)
+RULE_UNSOURCED = "rule-unsourced"         # 병합이 다는 한정(F-768) — 렌즈 스키마(workflows/peer-review.js LIMITS_PROP)에는 없다
+LIMIT_KINDS = ("final-state-ok", "premise-island", "weak-evidence", RULE_UNSOURCED)   # 하나라도 있으면 severity 상한 suggestion(F-178 · 워크플로 judgmentSlots 의 limits)
+# 근거 hold 사유(C-8 summary.holdReasons) — 정의는 머리말 'hold 사유'
+HOLD_REASONS = ("notInHunk", "pathNotInDiff", "pathUnresolved", "quoteMismatch", "headFileMissing", "headLineMismatch", "baseQuoteMismatch",
+                "evidenceDocQuote", "noQuote")
+HOLD_TEXT = {"notInHunk": "그 파일 hunk 에 없다(트리 없이 hunk 만 봤다)",
+             "pathNotInDiff": "diff 밖 파일이라 head 를 보지 못했다(트리 없음)",
+             "headFileMissing": "찾을 파일이 head 트리에 없다",
+             "headLineMismatch": "인용 옆 `path:line` 이 가리키는 head 파일 원문에 없다",
+             "quoteMismatch": "hunk 에도 후보 파일 head 원문 전체에도 없다",
+             "baseQuoteMismatch": "인용 옆 출처가 가리키는 base 사본 파일 원문에 없다",
+             "evidenceDocQuote": "코드가 아니라 근거 문서(evidence/)에만 있는 글이다"}
+HEAD_NOTE = "head 트리에서 확인(hunk 밖)"
+BASE_NOTE = "base 사본에서 확인(출처가 base 사본)"
+ABS_WHY = "absolute_path_unresolved"      # resolve_file 사유 — 저장소 루트 · diff 경로로 벗기지 못한 절대 경로(diff_anchors 사유와 같은 자리)
+ELLIPSIS_RE = re.compile(r"…|\.\.\.")
+# 백틱 구간 전체가 `path:line[-line][@sha]` 이면 위치 표기다(인용이 아니다). 경로는 확장자가 있는 파일 꼴 또는 확장자 없는 대문자 머리 이름
+# (`Dockerfile` · `Makefile` · `docker/Dockerfile`) — `~` · 절대 경로도 위치 표기로 받는다
+# ponytail: 공백 든 경로(`src/My View.swift:1`)는 위치 표기로 못 읽는다 — 인용으로 남아 hold(fail-closed). 공백 경로 출처가 실측되면 넓힌다
+CITE_SPAN_RE = re.compile(r"(?P<path>~?(?:[\w./+-]*\w\.[A-Za-z]\w*|(?:[\w./+-]*/)?[A-Z][A-Za-z]+)):(?P<a>\d+)(?:-\d+)?(?:@[0-9a-f]{7,40})?")
+# 백틱 밖 출처 — 렌즈 실입력은 `이름.swift:118 \`코드\`` 처럼 위치를 맨 글로 적는다(A8 PR 사본 실측) · URL 의 host:port 는 앞 `/` 로 걸러진다
+PLAIN_CITE_RE = re.compile(r"(?<![\w./+~-])(?P<path>[\w./+-]*\w\.[A-Za-z]\w*):(?P<a>\d+)")
+# 규칙 출처로 세는 산문 속 `path:line` — 저장소 상대만(맨 앞 `/` · `~` 는 앞 글자 검사로 막는다 · `..` 는 정규화 뒤 거른다)
+SOURCE_CITE_RE = re.compile(r"(?<![\w./+~-])(?!/)(?P<path>[\w./+-]*\w\.[A-Za-z]\w*):\d+")
+RULE_WORD_RE = re.compile(r"규칙|지침|컨벤션|(?i:\b(?:rules?|guidelines?|conventions?)\b)")
+# 영역 규칙(업무 · 검증 규칙)은 코드가 구현하는 동작이지 프로젝트 규칙 주장이 아니다 — 지우고 RULE_WORD_RE 를 본다(GPT check P2)
+# ponytail: 한정어 목록이 상한이다 — 목록 밖 영역 규칙("the limit rule")은 여전히 rule-unsourced(cap suggestion · fail-closed 쪽)
+DOMAIN_RULE_RE = re.compile(r"(?i:\b(?:business|validation|domain|pricing|billing|matching|routing|parsing|retry|access|firewall)\s+rules?\b)"
+                            r"|(?:업무|비즈니스|검증|도메인|정산|요금|과금|매칭|라우팅|파싱|재시도|접근)\s*규칙")
 OBS_FIELDS = ("id", "file", "line_range", "what", "reason")   # Lead 관찰(F-643) — 위치가 없으면 기존 스레드와 대조하지 못한다
 MERGED_NAME, PRETHREAD_NAME = "merged.json", "merged-prethread.json"   # 피어 리뷰 병합본 고정 경로 · 그 옆 사전 병합본(F-643)
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -102,9 +162,57 @@ def anchors():
     return mod
 
 
+@functools.lru_cache(maxsize=None)
+def brief():
+    """트리 읽기(open_tree · TreeUnavailable)는 review_brief.py(잎 모듈) 한 곳에 둔다 — 여기서 다시 짜지 않는다. 트리를 줄 때만 부른다.
+    - Note: TreeUnavailable 은 review_brief.Unrun 의 하위 클래스다(이 파일의 Unrun 이 아니다) — 받는 곳에서 따로 잡는다."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    try:
+        import review_brief
+    except ImportError as e:
+        raise Unrun(f"review_brief.py 를 불러오지 못했다 — 근거 대조 트리를 열 수 없다: {e}")
+    return review_brief
+
+
 # ── diff → 파일별 hunk 텍스트 ──────────────────────────────────────
+SIDE = "\x00"       # hunk 글의 old · new 쪽 구분자 — norm 이 접지 않고 인용 글에 나오지 않는다
+
+
+class HunkText(str):
+    """hunk 글(str 그대로 쓴다) + `.sides` = (old 쪽 줄 norm 목록, new 쪽 줄 norm 목록) — 표지를 벗긴 인용의 줄 머리 대조(F-780 m1)."""
+    sides = ((), ())
+
+
+class MarkedForm(list):
+    """diff 표지(`+` · `-`)를 벗긴 대조 꼴 — `.lines` = [(표지 | None, 벗긴 줄 norm)]. hunk 에서만 쓰고, 표지가 붙은 줄은 그 쪽 hunk 줄의
+    머리와 맞아야 한다 — 연산자로 시작하는 코드(`-= 2`)가 벗긴 꼴(`= 2`)로 아무 줄에나 맞던 거짓 확인을 막는다(F-780 m1)."""
+    lines = ()
+
+
+def _marked(q: str, pieces: list) -> MarkedForm:
+    f = MarkedForm(pieces)
+    f.lines = tuple((l[:1] if l[:1] in ("+", "-") else None, norm(l[1:] if l[:1] in ("+", "-") else l)) for l in q.split("\n") if norm(l))
+    return f
+
+
+def _marked_ok(form: MarkedForm, text) -> bool:
+    """표지가 붙은 줄마다 그 쪽(`-` old · `+` new) hunk 줄 하나가 그 줄의 말줄임 앞 머리로 시작한다. head 원문(HunkText 아님)이면 거짓."""
+    if not isinstance(text, HunkText):
+        return False
+    old, new = text.sides
+    for mark, body in form.lines:
+        if mark is None:
+            continue
+        head = norm(ELLIPSIS_RE.split(body)[0])
+        if head and not any(l.startswith(head) for l in (old if mark == "-" else new)):
+            return False
+    return True
+
+
 def hunk_text(diff: str) -> dict:
-    """파일 경로 → hunk 안 모든 행(문맥 · 추가 · 삭제)의 내용. 삭제된 파일은 `--- a/` 경로로 귀속한다.
+    """파일 경로 → hunk 의 old 쪽(문맥 · 삭제) 글 + `SIDE` + new 쪽(문맥 · 추가) 글. 삭제된 파일은 `--- a/` 경로로 귀속한다.
+    두 쪽을 나눠 두는 이유: 삭제 줄과 추가 줄을 diff 순서대로 이으면 어느 판에도 없는 글(두 판에 걸친 인용)이 맞는다 — `quote_found` 는 쪽마다 대조한다.
     헤더 경로는 diff_anchors 와 같게 푼다 — git 은 공백 경로 끝에 탭을 붙이고 비ASCII 경로를 따옴표 8진으로 쓴다."""
     da = anchors()
     files: dict = {}
@@ -119,7 +227,11 @@ def hunk_text(diff: str) -> dict:
                 if tag in ("+", " "):
                     rem_new -= 1
                 if cur is not None:
-                    files.setdefault(cur, []).append(line[1:])
+                    old, new = files.setdefault(cur, ([], []))
+                    if tag in ("-", " "):
+                        old.append(line[1:])
+                    if tag in ("+", " "):
+                        new.append(line[1:])
             continue                                 # '\ No newline at end of file' 는 세지 않는다
         if line.startswith("diff --git "):
             cur = old_path = None
@@ -136,39 +248,260 @@ def hunk_text(diff: str) -> dict:
         if m and cur is not None:
             rem_old = int(m.group(2)) if m.group(2) is not None else 1
             rem_new = int(m.group(4)) if m.group(4) is not None else 1
-    return {f: norm("\n".join(v)) for f, v in files.items()}
+    out = {}
+    for f, (o, n) in files.items():
+        out[f] = HunkText(norm("\n".join(o)) + SIDE + norm("\n".join(n)))
+        out[f].sides = (tuple(norm(x) for x in o), tuple(norm(x) for x in n))
+    return out
 
 
 def norm(s) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()
 
 
-def resolve_file(c: dict, texts) -> str | None:
-    """후보 경로를 diff 경로로 푼다 — §3 그룹 키와 근거 재실측이 같은 경로를 본다. 못 풀면 diff_anchors 의 사유를 돌려준다."""
+def strip_abs(path: str, root, texts, index=None) -> str | None:
+    """절대 경로 → 저장소 상대(F-765). (a) 트리 루트 접두(양쪽 realpath — macOS $TMPDIR 의 /var → /private/var) (b) 아니면 diff 경로 중
+    경로 구간 단위로 끝이 맞는 것이 **하나뿐**이고 색인에 더 긴 끝 맞춤이 없을 때 그 경로 — 루트 바로 아래 diff 경로(`Package.swift`)는 색인이
+    있을 때만(색인이 더 깊은 같은 이름 파일이 없음을 보였다) (c) 아니면 트리 색인(index) 중 구간 단위로 끝이 맞는 가장 긴 것(폴더 한 구간 이상 —
+    다른 워크트리 접두가 붙은 파일).
+    못 벗기면 None — 같은 basename · 다른 폴더를 합치지 않는다."""
+    if root:
+        base = os.path.realpath(root).rstrip("/") + "/"
+        for p in dict.fromkeys((path, os.path.realpath(path))):
+            if p.startswith(base):
+                rel = posixpath.normpath(p[len(base):])
+                if rel not in (".", "..") and not rel.startswith("../"):
+                    return rel
+    full = [f for f in index or () if "/" in f and path.endswith("/" + f)]   # 트리 상대 경로 전체가 끝에 붙어 있다(폴더 한 구간 이상) — 가장 긴 것이 그 파일
+    hits = [d for d in texts or () if path.endswith("/" + d)]   # ⛔ "/" + d — 구간 단위(`mysrc/a.swift` 가 `src/a.swift` 로 풀리지 않는다)
+    if len(hits) == 1 and ("/" in hits[0] or index) and not any(len(f) > len(hits[0]) for f in full):
+        return hits[0]
+    if len(hits) > 1:   # 끝 맞춤 후보는 서로의 꼬리다 — 가장 긴 것을 색인이 정확히 담고 더 긴 색인 맞춤이 없을 때만 그것(색인 없으면 모호 · F-780 GPT 008)
+        top = max(hits, key=len)
+        longer = any(len(f) > len(top) for f in full)
+        if not longer:
+            return top if top in full else None
+    return max(full, key=len) if full else None   # 더 긴 색인 맞춤 — 후보가 하나일 때(위)와 같은 규칙
+
+
+def resolve_file(c: dict, texts, root=None, index=None) -> str | None:
+    """후보 경로를 diff 경로로 푼다 — §3 그룹 키와 근거 재실측이 같은 경로를 본다. 못 풀면 diff_anchors 의 사유를 돌려준다.
+    절대 경로는 먼저 strip_abs 로 벗긴다(root = 트리 루트 · 없으면 diff 경로 끝 맞춤만) — 못 벗기면 ABS_WHY(경로는 그대로 둔다).
+    fileAsGiven 은 받은 원래 경로다(벗긴 뒤 다시 풀어도 원래 값을 둔다)."""
     if texts is None or not c.get("file"):
         return None
+    given = c["file"]
+    if isinstance(given, str) and given.startswith("/"):
+        rel = strip_abs(given, root, texts, index)
+        if rel is None:
+            return ABS_WHY
+        c["fileAsGiven"], c["file"] = given, rel
     path, why = anchors().resolve_path(c["file"], texts)
     if path is not None and path != c["file"]:
-        c["fileAsGiven"], c["file"] = c["file"], path
+        c.setdefault("fileAsGiven", c["file"])
+        c["file"] = path
     return why
 
 
-def evidence_check(cand: dict, texts, path_why) -> tuple:
-    """(판정, 사유). 판정 None = 재실측하지 않았다(fixture). 인용 구간이 모두 **그 파일** hunk 에 있어야 true.
-    ⛔ file 이 없으면 false — 전 파일을 뒤지면 다른 파일의 같은 문자열이 확인으로 오인된다."""
+def strip_markers(q: str) -> str:
+    """줄마다 앞의 diff 표지 한 글자(`+` · `-`)를 벗긴다 — 렌즈가 diff 줄을 접두째 인용한다(F-765).
+    벗긴 꼴은 quote_forms 가 MarkedForm 으로 싸서 hunk 의 그 쪽 줄 머리와 맞을 때만 받는다(F-780 m1 — 연산자 머리 코드 `-= 2` 의 거짓 확인)"""
+    return "\n".join(l[1:] if l[:1] in ("+", "-") else l for l in q.split("\n"))
+
+
+def quote_forms(q: str) -> list:
+    """인용 하나의 대조 꼴 — [조각 목록, …]. 원문 → diff 표지를 벗긴 꼴 → 각각을 말줄임(`…` · `...`)으로 나눈 조각(3자 이상)의 순서.
+    하나라도 맞으면 맞음. 원문이 먼저다(코드 자체가 `+`·`-` 로 시작하거나 `...` 를 담는다). 빈 꼴은 넣지 않는다(빈 목록은 늘 맞는다)."""
+    forms = []
+    bases = list(dict.fromkeys((q, strip_markers(q))))
+    wrap = lambda base, pieces: _marked(q, pieces) if base != q else pieces   # noqa: E731 — 벗긴 꼴은 표지 줄 머리 대조를 함께 든다(F-780 m1)
+    for base in bases:
+        whole = norm(base)
+        if len(whole) >= 3 and [whole] not in forms:
+            forms.append(wrap(base, [whole]))
+    for base in bases:
+        if ELLIPSIS_RE.search(base):
+            pieces = [p for p in (norm(x) for x in ELLIPSIS_RE.split(base)) if p]
+            short = [p for p in pieces if len(p) < 3]   # 기호만인 짧은 조각(`}` · `)`)은 버린다 · 글자 · 숫자가 든 짧은 조각(`qq`)이 있으면 조각 꼴을 만들지 않는다
+            parts = None if any(re.search(r"\w", p) for p in short) else [p for p in pieces if len(p) >= 3] or None
+            if parts and parts not in forms:
+                forms.append(wrap(base, parts))
+    return forms
+
+
+def in_order(parts: list, text: str) -> bool:
+    pos = 0
+    for p in parts:
+        i = text.find(p, pos)
+        if i < 0:
+            return False
+        pos = i + len(p)
+    return True
+
+
+def quote_found(forms: list, text) -> bool:
+    return text is not None and any(f and (not isinstance(f, MarkedForm) or _marked_ok(f, text)) and any(in_order(f, side) for side in text.split(SIDE))
+                                    for f in forms)
+
+
+def quote_spans(evidence, hunk=None) -> list:
+    """[(대조 꼴, 옆 `path:line` 경로 | None, 맨 글 여부, 앞 줄에서 물려받았나)]. 백틱 구간이 없으면 전문 하나 · 백틱 `path:line` 은 위치 표기다(인용이 아니다) —
+    단 그 글자가 후보 파일 hunk 에 그대로 있으면 인용이다(원문 먼저 — `host.name:8080` 같은 코드 · 문서 줄).
+    백틱 밖 `이름.확장자:줄` 도 위치 표기로 센다(맨 글 — 약한 표지: 트리에서 파일로 못 풀면 쓰지 않는다).
+    인용 옆 = 같은 줄에서 가장 가까운 위치 표기(앞뒤 · 거리가 같으면 앞 — 근거 꼴은 인용 바로 앞에 출처를 적는다) · 없으면 그 앞 줄들의
+    위치상 마지막 위치 표기(백틱 · 맨 글을 위치순으로 섞어 고른다)."""
+    ev = "\n".join(l for l in str(evidence or "").split("\n") if not REPORT_LINE_RE.match(l))
+    ticks = list(QUOTE_RE.finditer(ev))
+    if not ticks:
+        forms = quote_forms(ev)
+        return [(forms, None, False, False)] if forms else []
+    cites, out, cite_ids = [], [], set()
+    for m in ticks:
+        cm = CITE_SPAN_RE.fullmatch(m.group(1).strip())
+        if cm and not (hunk is not None and norm(m.group(1)) in hunk):
+            cites.append((m.start(), m.end(), ev.count("\n", 0, m.start()), cm.group("path"), False))
+            cite_ids.add(m.start())
+    spans_at = [(m.start(), m.end()) for m in ticks]
+    for pm in PLAIN_CITE_RE.finditer(ev):           # 백틱 밖 맨 글 출처 — 백틱 안(코드 · 위치 표기)은 위에서 다뤘다
+        if not any(s <= pm.start() < e for s, e in spans_at):
+            cites.append((pm.start(), pm.end(), ev.count("\n", 0, pm.start()), pm.group("path"), True))
+    cites.sort()
+    for m in ticks:
+        if m.start() in cite_ids:
+            continue
+        forms = quote_forms(m.group(1))
+        if not forms:
+            continue
+        line = ev.count("\n", 0, m.start())
+        same = [(max(s - m.end(), m.start() - e), e > m.start(), p, w) for s, e, ln, p, w in cites if ln == line]
+        before = [(p, w) for s, e, ln, p, w in cites if ln < line]
+        near = (*min(same)[2:], False) if same else ((*before[-1], True) if before else (None, False, False))
+        out.append((forms, *near))
+    return out
+
+
+_UNAVAILABLE = object()
+
+
+def head_text(tree, rel, ctx, space="head"):
+    """트리 파일 원문(공백 정규화) · 없으면 None · 트리 밖 symlink 등 TreeUnavailable 이면 _UNAVAILABLE(ctx warns 에 사유). 경로마다 한 번 읽는다.
+    space = 캐시 칸 — base 사본은 "base"(같은 상대 경로의 head 원문과 섞이지 않는다)."""
+    cache = ctx.setdefault("cache", {})
+    key = rel if space == "head" else (space, rel)
+    if key not in cache:
+        try:
+            raw = tree.read_text(rel) if rel else None
+            cache[key] = None if raw is None else norm(raw)
+        except brief().TreeUnavailable as e:
+            ctx.setdefault("warns", []).append(str(e))
+            cache[key] = _UNAVAILABLE
+    return cache[key]
+
+
+def under_root(path: str, root) -> str | None:
+    """절대 경로가 root 아래면 root 상대 경로(양쪽 realpath — macOS /var → /private/var) · 아니면 None."""
+    if not root or not path.startswith("/"):
+        return None
+    base = os.path.realpath(root).rstrip("/") + "/"
+    for p in dict.fromkeys((path, os.path.realpath(path))):
+        if p.startswith(base):
+            rel = posixpath.normpath(p[len(base):])
+            if rel not in (".", "..") and not rel.startswith("../"):
+                return rel
+    return None
+
+
+def cite_target(cite: str, tree, texts, ctx):
+    """인용 옆 `path:line` 의 경로 → 트리 상대 경로 | None(못 푼다). 절대 경로는 strip_abs · 트리에 없는 상대 경로는 diff 경로로 한 번 푼다."""
+    if cite.startswith("~"):
+        return None
+    if cite.startswith("/"):
+        return strip_abs(cite, tree.root, texts, ctx.get("index"))
+    rel = posixpath.normpath(cite)
+    if rel in (".", "..") or rel.startswith("../"):
+        return None
+    try:
+        if tree.exists(rel):
+            return rel
+    except brief().TreeUnavailable as e:
+        ctx.setdefault("warns", []).append(str(e))
+        return rel
+    hit, _ = anchors().resolve_path(rel, texts or {})
+    if hit:
+        return hit
+    same = [f for f in ctx.get("index") or () if f.endswith("/" + rel)]   # 이름 · 경로 끝만 적은 출처 — 트리에 하나뿐일 때만(여럿이면 풀지 않는다)
+    return same[0] if len(same) == 1 else rel
+
+
+def check_quote(forms, cite, plain, file, hunk, texts, tree, ctx, carried=False) -> tuple:
+    """인용 하나 → (hold 키 | None, head 원문으로 확인했나, 대조한 파일 | None). evidence_verdict 와 계측이 같은 규칙을 쓴다.
+    출처가 후보 파일 밖의 파일로 풀리면 **그 파일**(hunk · head)만 본다 — 후보 파일 hunk 에 같은 글자가 있어도 다른 파일을 가리킨
+    인용을 확인하지 않는다(적힌 자리에서 찾았을 때만 확인) — 단 같은 줄 출처일 때다. 앞 줄에서 물려받은 출처(carried)는 추정한 귀속이라
+    후보 파일 hunk 를 먼저 본다(`출처 a:7 `코드`` 다음 줄 `이 PR: `코드`` 꼴). 트리가 없으면 출처를 풀 수 없어 후보 파일 hunk 만 본다."""
+    if carried and quote_found(forms, hunk):
+        return None, False, file
+    base = ctx.get("base")
+    brel = under_root(cite, base.root) if base is not None and cite else None
+    if brel is not None:   # 출처가 base 사본 — 그 원문만 본다(같은 상대 경로의 head 로 풀지 않는다 · F-778)
+        text = head_text(base, brel, ctx, "base")
+        if text not in (None, _UNAVAILABLE) and quote_found(forms, text):
+            return None, "base", "base:" + brel
+        return "baseQuoteMismatch", False, "base:" + brel
+    rel = None
+    if tree is not None and cite is not None:
+        rel = cite_target(cite, tree, texts, ctx)
+        if plain and (rel is None or head_text(tree, rel, ctx) in (None, _UNAVAILABLE)):
+            rel = None                                 # 맨 글(`host.name:8080` 등)이 파일로 안 풀리면 출처로 쓰지 않는다
+    own = tree is None or (rel is None and (cite is None or plain))
+    target = file if own else rel
+    if quote_found(forms, hunk if target == file else (texts or {}).get(target)):
+        return None, False, target
+    if tree is None:
+        return "notInHunk", False, target
+    text = head_text(tree, target, ctx)
+    if text is _UNAVAILABLE:                           # 트리를 못 읽었다 — hunk 만 본 것과 같다
+        return ("notInHunk" if hunk is not None else "pathNotInDiff"), False, target
+    if text is None:
+        return "headFileMissing", False, target
+    if quote_found(forms, text):
+        return None, True, target
+    return ("quoteMismatch" if own else "headLineMismatch"), False, target
+
+
+def evidence_verdict(cand: dict, texts, path_why, tree=None, ctx=None) -> tuple:
+    """(판정, 사유, hold 키). 판정 None = 재실측하지 않았다(fixture). hold 키는 판정이 false 일 때만 — 머리말 'hold 사유' 의 순서로 하나.
+    트리가 없으면 인용 구간이 모두 **그 파일** hunk 에 있어야 true. 트리가 있으면 hunk 에 없는 인용을 인용 옆 `path:line` 파일 ·
+    없으면 후보 파일의 head 원문에서 찾는다. ⛔ file 이 없으면 false — 전 파일을 뒤지면 다른 파일의 같은 문자열이 확인으로 오인된다."""
     if texts is None:
-        return None, None
+        return None, None, None
     if not cand.get("file"):
-        return False, "file 없음 — 어느 hunk 인지 몰라 재실측하지 않았다"
-    if path_why:
-        return False, f"경로를 diff 에서 풀지 못했다 — {path_why}"
-    ev = "\n".join(l for l in (cand.get("evidence") or "").split("\n") if not REPORT_LINE_RE.match(l))
-    spans = [norm(q) for q in QUOTE_RE.findall(ev)] or [norm(ev)]
-    spans = [s for s in spans if len(s) >= 3]
-    if not spans:
-        return False, "3자 이상의 인용이 없다"
-    missing = sum(1 for s in spans if s not in texts[cand["file"]])
-    return missing == 0, (f"인용 {missing}/{len(spans)} 구간이 그 파일 hunk 에 없다" if missing else None)
+        return False, "file 없음 — 어느 hunk 인지 몰라 재실측하지 않았다", "pathUnresolved"
+    if path_why and (path_why != "path_not_in_diff" or tree is None):
+        return False, f"경로를 diff 에서 풀지 못했다 — {path_why}", "pathNotInDiff" if path_why == "path_not_in_diff" else "pathUnresolved"
+    hunk = None if path_why else texts[cand["file"]]
+    quotes = quote_spans(cand.get("evidence"), hunk)
+    if not quotes:
+        return False, "3자 이상의 인용이 없다", "noQuote"
+    ctx = {} if ctx is None else ctx
+    fails, via = [], set()
+    for forms, cite, plain, carried in quotes:
+        key, head, _ = check_quote(forms, cite, plain, cand["file"], hunk, texts, tree, ctx, carried)
+        if head:
+            via.add(head)
+        if key and key != "baseQuoteMismatch" and any(quote_found(forms, d) for d in (ctx.get("docs") or {}).values()):
+            key = "evidenceDocQuote"   # 근거 문서의 글 — 코드 근거가 아니다(따로 센다 · F-778)
+        if key:
+            fails.append(key)
+    if not fails:
+        return True, (" · ".join(n for v, n in ((True, HEAD_NOTE), ("base", BASE_NOTE)) if v in via) or None), None
+    if all(f == "notInHunk" for f in fails):
+        return False, f"인용 {len(fails)}/{len(quotes)} 구간이 그 파일 hunk 에 없다", "notInHunk"
+    return False, f"인용 {len(fails)}/{len(quotes)} 구간을 확인하지 못했다 — 첫 구간: {HOLD_TEXT[fails[0]]}", fails[0]
+
+
+def evidence_check(cand: dict, texts, path_why, tree=None) -> tuple:
+    """(판정, 사유) — evidence_verdict 의 앞 둘(gpt_merge.py 가 이 꼴로 부른다)."""
+    return evidence_verdict(cand, texts, path_why, tree)[:2]
 
 
 # ── 입력 정규화 ────────────────────────────────────────────────────
@@ -203,6 +536,10 @@ def candidate(item: dict, source: str, lens) -> dict:
     lim = item.get("limits")
     if lim is not None and (not isinstance(lim, list) or any(not isinstance(x, dict) or x.get("kind") not in LIMIT_KINDS for x in lim)):
         raise Reject(f"{cid} — limits 는 [{{kind: {' · '.join(LIMIT_KINDS)}, note}}] 배열이다(모르는 kind 를 건너뛰면 severity cap 이 조용히 빠진다) — {str(lim)[:80]}")
+    ru = rule_unsourced(item)
+    if ru is True and not any(x.get("kind") == RULE_UNSOURCED for x in lim or ()):
+        lim = list(lim or ()) + [{"kind": RULE_UNSOURCED, "note": "규칙 · 지침 · 컨벤션 위반을 주장하는데 저장소 상대 `path:line` 출처 인용도 "
+                                  "ruleRef 도 없다 — 저장소 밖 개인 지침일 수 있다(F-768)"}]   # 새 목록 — 입력 항목을 고치지 않는다
     return {
         "id": cid, "source": source, "lens": lens,
         "file": gpt_path(item.get("file")) if source == "gpt" else item.get("file"),
@@ -216,7 +553,61 @@ def candidate(item: dict, source: str, lens) -> dict:
         "crossVerdict": item.get("crossVerdict"), "crossVerdicts": item.get("crossVerdicts"),
         "counterVerdict": item.get("counterVerdict"),
         **({"limits": lim} if lim else {}),
+        **({"_ruleCites": ru} if isinstance(ru, list) else {}),   # merge 가 색인과 대조하고 지운다(출력에 남지 않는다)
     }
+
+
+def _same_file(a: str, b) -> bool:
+    """같은 파일 — 같거나 한쪽이 다른 쪽의 경로 구간 단위 끝이다(후보 file 이 벗기기 전 절대 경로 · 이름만이어도). 다른 폴더의 같은 이름도
+    같다고 보지만 그 쪽은 rule-unsourced 를 다는 방향(cap suggestion · fail-closed)이다."""
+    return bool(b) and (a == b or b.endswith("/" + a) or a.endswith("/" + b))
+
+
+def rule_unsourced(item: dict) -> bool:
+    """F-768 — 원본 항목(제목 · 설명 · detail · 근거)의 산문(백틱 밖)이 규칙 · 지침 · 컨벤션을 드는데 출처가 없는가.
+    출처 = ruleRef(검증된 규칙 레코드 id) 또는 저장소 상대 `path:line`(백틱 안팎 · `..` 로 루트 밖이 되면 세지 않는다).
+    후보 자기 파일을 가리키는 `path:line` 은 위반 자리(근거 꼴 F-775 가 인용마다 앞에 두는 표기)라 출처로 세지 않는다.
+    돌려주는 값: True = 출처 없음 · False = 출처 없음 아님(주장 아님 · ruleRef) · 경로 목록 = 그 경로들을 출처로 셌다 — 트리 색인이 있으면
+    merge 가 그 경로가 색인에 있는지 다시 본다(F-780 M1 — A/B 대조 팔 3건: head 에 없는 .swift 경로가 출처로 셌다)"""
+    if str(item.get("ruleRef") or "").strip():
+        return False
+    own = posixpath.normpath(str(item["file"])) if item.get("file") else None   # 벗기기 전 값(절대 · 이름만)일 수 있다 — _same_file 이 끝 맞춤으로 본다
+    body = "\n".join(str(item.get(k)) for k in ("title", "description", "detail", "evidence") if item.get(k))
+    if not RULE_WORD_RE.search(DOMAIN_RULE_RE.sub(" ", QUOTE_RE.sub(" ", body))):    # 백틱 안의 코드 낱말(`let rule = …`) · 영역 규칙은 주장이 아니다
+        return False
+    cites = []
+    for m in SOURCE_CITE_RE.finditer(body):
+        rel = posixpath.normpath(m.group("path"))
+        if rel not in (".", "..") and not rel.startswith("../") and not _same_file(rel, own):
+            cites.append(rel)
+    return list(dict.fromkeys(cites)) or True
+
+
+def _in_index(rel: str, index) -> bool:
+    """출처 경로가 트리 색인에 있나 — 저장소 상대 그대로 · 이름만이면 구간 단위 끝 맞춤."""
+    return rel in index or any(f.endswith("/" + rel) for f in index)
+
+
+def premises(doc) -> list | None:
+    """렌즈의 재지 않은 전제(F-763) — 최상위 unverifiedPremises 와 reviews[].unverifiedPremises 를 [{lens, …원래 칸}] 로.
+    lens = 그 review 의 agent, 없으면 그 review 의 lens, 없으면 행의 lens(최상위 행 · review-live 꼴) · 그래도 없으면 None(키는 늘 있다 —
+    limits_preserved 가 (lens, claim) 으로 대조한다). 어디에도 키가 없으면 None — 0행과 구분한다(axis_rows 와 같다)."""
+    if not isinstance(doc, dict):
+        return None
+    rows, seen = [], False
+    parts = [(doc, None)] + [(r, r.get("agent") or r.get("lens")) for r in doc.get("reviews") or [] if isinstance(r, dict)]
+    for part, lens in parts:
+        raw = part.get("unverifiedPremises")
+        if raw is None:
+            continue
+        if not isinstance(raw, list):
+            raise Unrun("unverifiedPremises 가 배열이 아니다 — 전제를 0건으로 세지 않는다")
+        seen = True
+        for p in raw:
+            if not isinstance(p, dict) or not isinstance(p.get("claim"), str) or not p["claim"].strip():
+                raise Unrun(f"unverifiedPremises 행 형식 오류 — claim 문자열을 가진 객체다: {str(p)[:80]}")
+            rows.append({"lens": lens or p.get("lens"), **{k: v for k, v in p.items() if k != "lens"}})
+    return rows if seen else None
 
 
 def observations(doc) -> list:
@@ -396,24 +787,43 @@ def grade(c: dict) -> str:
     return "hold" if low else "post"
 
 
-def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=None, obs=()) -> dict:
+def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=None, obs=(), tree=None, premises=None, base=None, docs=None) -> dict:
+    """tree = review_brief.open_tree 의 Tree(근거 대조 · 절대 경로의 루트) · premises = premises(Claude 문서) — 둘 다 없으면 예전 그대로.
+    base = review_brief.open_partial_tree(gather base/ 사본) · docs = {경로: 근거 문서 글} — 없으면 예전 그대로(F-778)."""
     cands = [dict(c) for c in claude + gpt]
     notes = [dict(o) for o in obs]                   # Lead 관찰 — 판정이 끝났다(exclude). 경로만 풀고 등급 · 그룹 · 귀속에 넣지 않는다
     dup = sorted(i for i, k in collections.Counter(c["id"] for c in cands + notes).items() if k > 1)
     if dup:
         raise Reject(f"관찰 id 가 후보 id 와 겹친다 — {dup}(observations 의 id 는 issues 와 다르게 단다)")
+    root = getattr(tree, "root", None) or None
+    ctx = {"cache": {}, "warns": [], "base": base, "docs": {k: norm(v) for k, v in (docs or {}).items()}}
+    try:
+        ctx["index"] = tree.all_files() if tree is not None else None   # 이름 · 경로 끝으로 파일을 찾는 색인(출처 · 절대 경로)
+    except brief().TreeUnavailable as e:
+        ctx["index"] = None
+        ctx["warns"].append(f"트리 색인 실패 — {e}")
+    path_warn = 0
     for o in notes:
-        why = resolve_file(o, texts)
+        why = resolve_file(o, texts, root, ctx["index"])
+        path_warn += why == ABS_WHY
         if why:   # 거부하지 않는다(diff 밖 파일의 관찰도 기각 흔적이다) — 그 경로는 스레드 path 와 맞지 않아 대조에서 빠진다는 것을 남긴다
             o["pathNote"] = f"경로를 diff 에서 풀지 못했다({why}) — 기존 스레드 대조에서 빠진다"
     by_id = {c["id"]: c for c in cands}
     for c in cands:
-        path_why = resolve_file(c, texts)
+        path_why = resolve_file(c, texts, root, ctx["index"])
+        path_warn += path_why == ABS_WHY
+        cites = c.pop("_ruleCites", None)
+        if cites and ctx["index"] is not None and not any(_in_index(r, ctx["index"]) for r in cites) \
+                and not any(x.get("kind") == RULE_UNSOURCED for x in c.get("limits") or ()):
+            c["limits"] = list(c.get("limits") or ()) + [{"kind": RULE_UNSOURCED, "note": f"출처로 든 경로가 리뷰 대상 트리에 없다({', '.join(cites[:3])}) — "
+                                                           "저장소 밖 개인 지침일 수 있다(F-768 · F-780)"}]
         c["effectiveSeverity"] = "suggestion" if c.get("origin") == "pre-existing" or c.get("limits") else c.get("severity")
         if c.get("limits"):
             c["severityCap"] = "limits:" + ",".join(sorted({x["kind"] for x in c["limits"]}))
         c["nonBlocking"] = c.get("origin") == "improvement"
-        c["evidenceVerified"], c["evidenceNote"] = evidence_check(c, texts, path_why)
+        c["evidenceVerified"], c["evidenceNote"], hold_key = evidence_verdict(c, texts, path_why, tree, ctx)
+        if c["evidenceVerified"] is False:
+            c["holdReason"] = hold_key
         c["disposition"] = None                      # ⛔ exclude 는 매기지 않는다 — include·observation 도 Lead 판정
         c["leadCheck"] = c.get("crossVerdict") == "contested"
         c["foundBy"] = [c["source"]]
@@ -464,10 +874,14 @@ def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=
     out = graded + notes                             # AC-4 — 관찰도 후보로 남는다(Curate 커버리지가 처분을 요구한다)
     if notes:
         report["exclude"] = [o["id"] for o in notes]
+    held = collections.Counter(c["holdReason"] for c in graded if c["evidenceVerified"] is False)
     result = {
         "schemaVersion": 1,
         "inputs": {"claude": len(claude), "gpt": len(gpt), "gptVerdicts": len(verdicts), "gptUnavailable": gpt_unavailable,
-                   "evidenceChecked": texts is not None, **({"observations": len(notes)} if notes else {})},
+                   "evidenceChecked": texts is not None, **({"observations": len(notes)} if notes else {}),
+                   **({"headTree": {"sha": tree.sha, **({"warnings": list(dict.fromkeys(ctx["warns"]))} if ctx["warns"] else {})}}
+                      if tree is not None else {}),
+                   **({"baseTree": True} if base is not None else {}), **({"evidenceDocs": len(docs)} if docs else {})},
         "candidates": out,
         "groups": gsum,
         "report": report,
@@ -476,10 +890,14 @@ def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=
                     "grade": {k: len(report[k]) for k in (*GRADES, "question")},
                     "contested": sum(1 for c in graded if c.get("crossVerdict") == "contested"),
                     "evidenceUnverified": sum(1 for c in graded if c["evidenceVerified"] is False),
+                    "holdReasons": {k: held.get(k, 0) for k in HOLD_REASONS},   # 합 = evidenceUnverified(근거 hold 만 — 머리말 'hold 사유')
+                    "pathWarnings": path_warn,
                     **({"observations": len(notes)} if notes else {})},
     }
     if axes is not None:
         result["axisCoverage"] = axes
+    if premises is not None:
+        result["unverifiedPremises"] = premises
     return result
 
 
@@ -505,8 +923,15 @@ def run_merge(a) -> int:
         texts = hunk_text(pathlib.Path(a.diff).read_text(encoding="utf-8", errors="replace"))
     except OSError as e:
         raise Unrun(f"diff 를 읽을 수 없다 — {e}")
+    tree = open_head_tree(a)
+    base, docs = open_base_side(a)
     result = merge(claude_candidates(claude_doc), gpt, verdicts, texts, None if a.gpt else a.gpt_unavailable.strip(), axes,
-                   observations(claude_doc))
+                   observations(claude_doc), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
+    for w in (result["inputs"].get("headTree") or {}).get("warnings") or []:
+        print(f"MERGE WARN — 근거 대조 트리를 읽다 멈췄다 · 그 인용은 hunk 만 본다: {w}", file=sys.stderr)
+    for c in result["candidates"]:
+        if isinstance(c.get("file"), str) and c["file"].startswith("/"):   # resolve_file 이 벗기지 못한 절대 경로만 남는다(= pathWarnings)
+            print(f"PATH WARN — {c['id']} `{c['file']}`: 저장소 루트 · diff 경로로 벗기지 못한 절대 경로 — 그룹 · 근거 대조에서 따로 논다", file=sys.stderr)
     text = json.dumps(result, ensure_ascii=False, indent=1) + "\n"
     pin = None
     if a.out:
@@ -523,6 +948,41 @@ def run_merge(a) -> int:
     if pin:
         print(pin, file=sys.stderr)
     return OK
+
+
+def open_head_tree(a):
+    """Tree | None. 트리 인자가 하나도 없으면 None — hunk 만 본다(Lead 가 고른 길).
+    - Important: 트리 인자를 줬는데 열지 못하면(조합 오류 · 커밋 없음 · 받지 않는 폴더) Unrun — 조용히 hunk 만 보면 다른 파일 출처의 인용을
+      후보 hunk 가 대신 확인해, 트리를 연 판정보다 느슨해진다(fail-open)."""
+    repo, sha, tree = (getattr(a, k, None) for k in ("repo", "sha", "tree"))
+    if repo is None and sha is None and tree is None:
+        return None
+    rb = brief()
+    try:
+        return rb.open_tree(repo=repo, sha=sha, tree=tree)
+    except rb.TreeUnavailable as e:
+        raise Unrun(f"근거 대조 트리를 열지 못했다 — {e} · `--tree` 로 다시 부르거나 트리 인자를 빼서 hunk 만 대조한다")
+
+
+def open_base_side(a):
+    """(base Tree | None, {경로: 글} | None) — --base-tree(gather base/ 사본) · --evidence-dir(근거 문서 폴더의 *.md · 한 단계).
+    - Important: 줬는데 못 열면 Unrun — 조용히 빼면 base 인용이 head 로 풀려 대조된다(F-778)."""
+    base = docs = None
+    if getattr(a, "base_tree", None):
+        rb = brief()
+        try:
+            base = rb.open_partial_tree(a.base_tree)
+        except rb.TreeUnavailable as e:
+            raise Unrun(f"base 사본을 열지 못했다 — {e}")
+    if getattr(a, "evidence_dir", None):
+        d = pathlib.Path(a.evidence_dir)
+        if not d.is_dir():
+            raise Unrun(f"근거 문서 폴더(--evidence-dir)가 폴더가 아니다: {d}")
+        try:
+            docs = {str(p): p.read_text(encoding="utf-8", errors="replace") for p in sorted(d.glob("*.md")) if p.is_file()}
+        except OSError as e:
+            raise Unrun(f"근거 문서 폴더를 읽지 못했다 — {e}")
+    return base, docs
 
 
 def pin_prethread(out: pathlib.Path, result: dict, diff_path: str):
@@ -598,9 +1058,13 @@ def issue(i, file="src/a.swift", lr="10-12", axis="structure", sev="major", orig
 
 
 def self_test() -> int:
-    results = []
+    results, not_run = [], []
 
     def case(name, ok, got=""):
+        if ok is None:   # 환경이 없어 돌리지 못한 셀 — 통과로 세지 않는다(F-780 m8)
+            not_run.append(name)
+            print(f"NOT-RUN  {name} — {got}")
+            return
         results.append(ok)
         print(f"{'PASS' if ok else 'FAIL'}  {name}{'' if ok else f' — {got}'}")
 
@@ -909,6 +1373,7 @@ def self_test() -> int:
         with tempfile.TemporaryDirectory(prefix="fz-review-merge-obs-") as tmp:
             t = pathlib.Path(tmp)
             (t / "diff.patch").write_text(DIFF, encoding="utf-8")
+            (t / "tier.txt").write_text("TIER=1 (fixture)\n", encoding="utf-8")   # 검사기는 tier.txt 가 없으면 판정 불가(exit 2)다 — 위반(exit 1)을 보려면 Tier 가 있어야 한다
             (t / "lead.json").write_text(json.dumps({"issues": [issue("L1", ev="`let x = 2`")], "observations": obs_in[:1]}), encoding="utf-8")
             p = subprocess.run([sys.executable, str(me), "--claude", str(t / "lead.json"), "--diff", str(t / "diff.patch"),
                                 "--gpt-unavailable", "tier1 시험", "--out", str(t / "merged.json")], capture_output=True, text=True)
@@ -967,14 +1432,422 @@ def self_test() -> int:
             case("f643-prethread-unreadable-kept — 읽지 못하는 고정본은 두고 경고한다(지금 병합을 스레드 전 판으로 세지 않는다)",
                  p6.returncode == OK and pin.read_text(encoding="utf-8") == "{깨짐" and "PRETHREAD WARN" in p6.stderr, (p6.returncode, p6.stderr[-200:]))
 
+    # F-765 — 절대 경로 · 말줄임 · diff 접두 · 다른 파일 줄 인용 · hold 사유. 트리는 git_prep.py tree 꼴 폴더(git 없이 만든다)
+    tree_sha = "a" * 40
+    head_files = {"src/a.swift": "import Foundation\n\nlet helper = makeHelper()\n" + "\n" * 6
+                  + "let service = APIClient.shared\nlet  x =   2\n+++ literal plus line\nfunc load() { service.fetch() }\n",
+                  "src/b.swift": "new\n", "src/c.swift": "struct Cache {\n    func purge() { store.removeAll() }\n}\n"}
+
+    def head_dir(tmp) -> pathlib.Path:
+        d = pathlib.Path(tmp) / f"swarm-tree-{tree_sha}"
+        for rel, body in head_files.items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text(body, encoding="utf-8")
+        return d
+
+    def T(claude, tree, t=texts, verdicts=()):
+        return merge([candidate(c, "claude", "l") for c in claude], [], list(verdicts), t, None, tree=tree)
+
+    def by(r, k):
+        return next(c for c in r["candidates"] if c["id"] == f"claude:{k}")
+
+    def ev_of(r, *ks):
+        return [(by(r, k)["evidenceVerified"], by(r, k).get("holdReason")) for k in ks]
+
+    def t_f765_paths():
+        absp = "/home/someone/work/repo/src/a.swift"
+        r = M([issue("P1"), issue("P2", file=absp, lr="11")])
+        p2 = by(r, "P2")
+        rel_ok = (r["summary"]["groups"] == 1 and p2["file"] == "src/a.swift" and p2.get("fileAsGiven") == absp
+                  and p2["evidenceVerified"] is True and r["summary"]["pathWarnings"] == 0)
+        # (a) 트리 루트 접두 — diff 끝 맞춤이 둘(a.swift · src/a.swift)이라 (b) 로는 못 푸는 경로 · 후보 경로는 realpath 전 $TMPDIR 꼴
+        amb = hunk_text(DIFF + "diff --git a/a.swift b/a.swift\n--- a/a.swift\n+++ b/a.swift\n@@ -1 +1 @@\n-old\n+top\n")
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-tree-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            under = str(pathlib.Path(tmp) / f"swarm-tree-{tree_sha}" / "src" / "a.swift")
+            ra = T([issue("P3"), issue("P4", file=under, lr="11")], tree, t=amb)
+            rn = T([issue("P3"), issue("P4", file=under, lr="11")], None, t=amb)
+        root_ok = (ra["summary"]["groups"] == 1 and by(ra, "P4")["file"] == "src/a.swift" and ra["summary"]["pathWarnings"] == 0
+                   and rn["summary"]["groups"] == 2 and by(rn, "P4")["file"] == under and rn["summary"]["pathWarnings"] == 1)
+        case("f765-abs-rel-one-group — 절대 경로를 diff 경로 끝 맞춤(구간 단위 · 하나뿐) · 트리 루트 접두로 벗겨 같은 자리 상대 경로 후보와 한 그룹 · 받은 경로 보존",
+             rel_ok and root_ok, (r["groups"], p2, ra["groups"], rn["summary"]["pathWarnings"]))
+        r = M([issue("S1"), issue("S2", file="/home/someone/work/mysrc/a.swift"), issue("S3", file="/home/someone/other/a.swift")])
+        me = pathlib.Path(__file__).resolve()
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-pw-") as tmp:
+            t = pathlib.Path(tmp)
+            (t / "diff.patch").write_text(DIFF, encoding="utf-8")
+            (t / "c.json").write_text(json.dumps({"issues": [issue("S1"), issue("S2", file="/home/someone/work/mysrc/a.swift"),
+                                                            issue("S3", file="/home/someone/other/a.swift")]}), encoding="utf-8")
+            p = subprocess.run([sys.executable, str(me), "--claude", str(t / "c.json"), "--diff", str(t / "diff.patch"), "--gpt-unavailable", "시험"],
+                               capture_output=True, text=True)
+        case("f765-same-basename-not-merged — 같은 basename · 다른 폴더 절대 경로(`mysrc/a.swift` 포함)는 합치지 않고 그대로 · pathWarnings · stderr PATH WARN",
+             r["summary"]["groups"] == 3 and by(r, "S2")["file"] == "/home/someone/work/mysrc/a.swift" and by(r, "S3")["file"] == "/home/someone/other/a.swift"
+             and ev_of(r, "S2", "S3") == [(False, "pathUnresolved")] * 2 and r["summary"]["pathWarnings"] == 2
+             and p.returncode == OK and p.stderr.count("PATH WARN") == 2, (r["groups"], r["summary"]["pathWarnings"], p.stderr[-300:]))
+
+    def t_f780_rule_cite_in_tree():
+        kinds = lambda r, k: [x["kind"] for x in by(r, k).get("limits") or ()]   # noqa: E731
+        rows = [issue("RC1", description="팀 컨벤션 위반 — `docs/missing-rules.md:3`"), issue("RC2", description="팀 컨벤션 위반 — `src/c.swift:2`")]
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-rc-") as tmp:
+            r = T(rows, brief().open_tree(tree=str(head_dir(tmp))))
+        r0 = M(rows)
+        got = (kinds(r, "RC1"), kinds(r, "RC2"), kinds(r0, "RC1"), any("_ruleCites" in c for c in r["candidates"] + r0["candidates"]))
+        case("f780-rule-cite-must-exist-in-tree — 규칙 주장의 출처 경로가 리뷰 대상 트리 색인에 없으면 rule-unsourced · 있으면 없음 · 트리가 없으면 예전처럼 출처로 센다 · "
+             "임시 칸은 출력에 남지 않는다(F-780 M1)",
+             got == ([RULE_UNSOURCED], [], [], False), got)
+
+    def t_f780_nested_diff_paths():
+        nested = hunk_text("".join(f"diff --git a/{d} b/{d}\n--- a/{d}\n+++ b/{d}\n@@ -1 +1 @@\n-o\n+let q = 1\n" for d in ("src/a.swift", "vendor/src/a.swift")))
+        idx = ["src/a.swift", "vendor/src/a.swift"]
+        got = (strip_abs("/wt/vendor/src/a.swift", None, nested, idx), strip_abs("/wt/src/a.swift", None, nested, idx),
+               strip_abs("/wt/vendor/src/a.swift", None, nested, None), strip_abs("/wt/x/vendor/src/a.swift", None, nested, idx + ["x/vendor/src/a.swift"]))
+        case("f780-nested-diff-paths-longest-index-match — diff 경로가 서로의 꼬리(src/a.swift · vendor/src/a.swift)면 색인이 정확히 담은 가장 긴 것 · "
+             "색인이 없으면 모호(None) · 더 긴 색인 맞춤이 있으면 그것(F-780 GPT 008)",
+             got == ("vendor/src/a.swift", "src/a.swift", None, "x/vendor/src/a.swift"), got)
+
+    def t_f778_base_side():
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-base-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            bdir = pathlib.Path(tmp) / "base"
+            (bdir / "src").mkdir(parents=True)
+            (bdir / "src" / "a.swift").write_text("let old = legacy()\nlet service = APIClient.shared\n", encoding="utf-8")
+            base = brief().open_partial_tree(str(bdir))
+            docs = {"evidence/base-patterns.md": "- 기존 관례: `helper.register(cache)` 를 먼저 부른다\n"}
+            bcite = f"`{bdir}/src/a.swift:1` `let old = legacy()`"
+            mis = f"`{bdir}/src/a.swift:1` `func load() {{ service.fetch() }}`"   # head 에만 있는 글 — base 출처로 적었다
+            rows = [issue("B1", ev=bcite), issue("B2", ev=mis), issue("B3", ev="`helper.register(cache)`")]
+            BT = lambda b=None, d=None: merge([candidate(c, "claude", "l") for c in rows], [], [], texts, None, tree=tree, base=b, docs=d)   # noqa: E731
+            r_on, r_off = BT(base, docs), BT()
+        on = [(by(r_on, k)["evidenceVerified"], by(r_on, k).get("holdReason") or by(r_on, k).get("evidenceNote")) for k in ("B1", "B2", "B3")]
+        off = [(by(r_off, k)["evidenceVerified"], by(r_off, k).get("holdReason")) for k in ("B1", "B2", "B3")]
+        case("f778-base-copy-cite — 출처가 --base-tree 아래 절대 경로면 그 base 원문으로 확인(note) · base 에 없으면 baseQuoteMismatch(같은 상대 경로의 head 로 풀지 않는다) · "
+             "근거 문서에만 있는 인용은 evidenceDocQuote(확인 아님) · 둘 다 없으면 예전 그대로(F-778)",
+             on == [(True, BASE_NOTE), (False, "baseQuoteMismatch"), (False, "evidenceDocQuote")]
+             and off == [(False, "headLineMismatch"), (True, None), (False, "quoteMismatch")]
+             and r_on["inputs"].get("baseTree") is True and r_on["inputs"].get("evidenceDocs") == 1
+             and r_on["summary"]["holdReasons"]["baseQuoteMismatch"] == 1 and r_on["summary"]["holdReasons"]["evidenceDocQuote"] == 1,
+             (on, off))
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-bcli-") as tmp:
+            t2 = pathlib.Path(tmp)
+            (t2 / "c.json").write_text(json.dumps({"issues": [issue("C1")]}), encoding="utf-8")
+            (t2 / "d.patch").write_text(DIFF, encoding="utf-8")
+            argv = [sys.executable, __file__, "--claude", str(t2 / "c.json"), "--gpt-unavailable", "시험", "--diff", str(t2 / "d.patch")]
+            pb = subprocess.run(argv + ["--base-tree", str(t2 / "no-such-base")], capture_output=True, text=True)
+            pd = subprocess.run(argv + ["--evidence-dir", str(t2 / "no-such-evidence")], capture_output=True, text=True)
+        case("f778-base-side-cli-unrun — --base-tree · --evidence-dir 를 줬는데 못 열면 판정 불가(exit 2 — 빼고 병합하지 않는다)",
+             pb.returncode == UNRUN and pd.returncode == UNRUN and "base 사본" in pb.stderr and "근거 문서 폴더" in pd.stderr,
+             (pb.returncode, pb.stderr[-160:], pd.returncode, pd.stderr[-160:]))
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-bok-") as tmp:
+            t3 = pathlib.Path(tmp)
+            (t3 / "base" / "src").mkdir(parents=True)
+            (t3 / "base" / "src" / "a.swift").write_text("let old = legacy()\n", encoding="utf-8")
+            (t3 / "ev").mkdir()
+            (t3 / "ev" / "base-patterns.md").write_text("- 기존 관례: `helper.register(cache)` 를 먼저 부른다\n", encoding="utf-8")
+            rows = [issue("S1", ev=f"`{t3}/base/src/a.swift:1` `let old = legacy()`"), issue("S2", ev="`helper.register(cache)`")]
+            (t3 / "c.json").write_text(json.dumps({"issues": rows}), encoding="utf-8")
+            (t3 / "d.patch").write_text(DIFF, encoding="utf-8")
+            argv = [sys.executable, __file__, "--claude", str(t3 / "c.json"), "--gpt-unavailable", "시험", "--diff", str(t3 / "d.patch"), "--out", str(t3 / "o.json")]
+
+            def cli(*extra):   # 성공 경로 — 인자가 merge() 까지 가야 판정이 바뀐다
+                p = subprocess.run(argv + list(extra), capture_output=True, text=True)
+                doc = json.loads((t3 / "o.json").read_text(encoding="utf-8")) if p.returncode == OK else {"candidates": []}
+                got = [(c.get("evidenceVerified"), c.get("holdReason") or c.get("evidenceNote"))
+                       for k in ("S1", "S2") for c in doc["candidates"] if c.get("id") == f"claude:{k}"]
+                inp = doc.get("inputs") or {}
+                return p.returncode, got, inp.get("baseTree"), inp.get("evidenceDocs")
+            on, off = cli("--base-tree", str(t3 / "base"), "--evidence-dir", str(t3 / "ev")), cli()
+        case("f778-base-side-cli-wired — CLI 성공 경로: --base-tree · --evidence-dir 를 주면 base 사본 출처 인용이 base 원문으로 확인(note)되고 근거 문서 전용 인용은 "
+             "evidenceDocQuote · 빼면 둘 다 그 판정이 아니다(인자를 merge 로 넘기지 않는 CLI 를 잡는다 · verify-gates C3)",
+             on[0] == OK and on[1] == [(True, BASE_NOTE), (False, "evidenceDocQuote")] and on[2] is True and on[3] == 1
+             and off[0] == OK and len(off[1]) == 2 and off[1] != on[1] and not off[2], (on, off))
+
+    def t_f780_marked():
+        r = M([issue("K1", ev="`-= 2`"), issue("K2", ev="`+let x = 2`"), issue("K3", ev="`-let x = 1`"), issue("K4", ev="`+let x = 1`")])
+        got = [by(r, k).get("evidenceVerified") for k in ("K1", "K2", "K3", "K4")]
+        case("f780-marked-quote-line-head — 표지를 벗긴 인용은 그 쪽 hunk 줄 머리와 맞아야 한다: 연산자 머리 코드(`-= 2`) · 쪽이 틀린 줄(`+` 인데 삭제 줄)은 "
+             "확인 아님 · `+`/`-` 줄 그대로 인용은 확인(F-780 m1)",
+             got == [False, True, True, False], got)
+
+    def t_f765_quotes():
+        r = M([issue("E1", ev="`let service = APIClient.shared … service.fetch() }`"),
+               issue("E2", ev="`service.fetch() … let service = APIClient.shared`"),
+               issue("E3", ev="`let service ... func load()`")])
+        case("f765-ellipsis-ordered — 말줄임(… · ...)으로 나눈 조각이 순서대로 다 있으면 verified · 순서가 뒤집히면 hold(notInHunk)",
+             ev_of(r, "E1", "E2", "E3") == [(True, None), (False, "notInHunk"), (True, None)], ev_of(r, "E1", "E2", "E3"))
+        r = M([issue("E4", ev="`let service = APIClient.shared … qq`"), issue("E5", ev="`let service = APIClient.shared … }`")])
+        case("f765-ellipsis-short-piece — 말줄임 조각 중 글자 · 숫자가 든 3자 미만 조각이 있으면 조각 꼴을 만들지 않는다 · 기호만인 짧은 조각(`}`)은 버린다"
+             "(실입력 PR 사본의 짧은 조각 9 모두 기호)",
+             ev_of(r, "E4", "E5") == [(False, "notInHunk"), (True, None)], ev_of(r, "E4", "E5"))
+        tx = {"Package.swift": "x", "src/a.swift": "y"}
+        ix = ["Package.swift", "Packages/Foo/Package.swift", "src/a.swift"]
+        got = [strip_abs("/home/someone/wt/Packages/Foo/Package.swift", None, tx, ix), strip_abs("/home/someone/wt/Package.swift", None, tx, ix),
+               strip_abs("/home/someone/wt/Packages/Foo/Package.swift", None, tx, None), strip_abs("/home/someone/wt/src/a.swift", None, tx, None)]
+        case("f765-abs-root-basename — 색인이 있으면 더 깊은 같은 이름 파일이 먼저 · 색인 없이 루트 바로 아래 diff 경로로 basename 을 합치지 않는다",
+             got == ["Packages/Foo/Package.swift", "Package.swift", None, "src/a.swift"], got)
+        r = M([issue("D1", ev="`+func load() { service.fetch() }`"), issue("D2", ev="`-let x = 1`"),
+               issue("D3", ev="+let  x =   2\n++++ literal plus line"), issue("D4", ev="`+let x = 3`")])
+        case("f765-diff-prefix-stripped — 줄 앞 diff 표지(+ · -) 한 글자를 벗겨 대조한다(백틱 인용 · 여러 줄 전문) · 벗겨도 없는 인용은 hold",
+             ev_of(r, "D1", "D2", "D3", "D4") == [(True, None)] * 3 + [(False, "notInHunk")], ev_of(r, "D1", "D2", "D3", "D4"))
+
+    def t_f765_tree():
+        cite_ev = "`src/c.swift:2` `func purge() { store.removeAll() }`"
+        amb2 = hunk_text("".join(f"diff --git a/{d}/a.swift b/{d}/a.swift\n--- a/{d}/a.swift\n+++ b/{d}/a.swift\n@@ -1 +1 @@\n-o\n+let q = 1\n"
+                                 for d in ("x", "y")))
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-head-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            under = str(pathlib.Path(tmp) / f"swarm-tree-{tree_sha}" / "src" / "c.swift")
+            ro = T([issue("O1", ev=cite_ev), issue("O2", axis="correctness", ev="`func purge() { store.removeAll() }` (`src/c.swift:2`)")], tree)
+            ru = T([issue("U1", file="src/c.swift", lr="2", ev="`store.removeAll()`"),
+                    issue("U2", file=under, lr="2", axis="correctness", ev="`store.removeAll()`")], tree)
+            rp = T([issue("N1", file=None), issue("N2", file="a.swift", lr="1", ev="`let q = 1`"),
+                    issue("N3", file="/elsewhere/z/a.swift", lr="1", ev="`let q = 1`")], tree, t=amb2)
+            rg = T([issue("G1", file="src/gone.swift", lr="3", ev="`let ghost = 1`"), issue("G2", ev="`src/gone.swift:3` `let ghost = 1`")], tree)
+            rl = T([issue("L1", ev="`src/c.swift:2` `func purge() { store.clear() }`"),
+                    issue("L2", axis="correctness", ev="`func purge() { store.clear() }`")], tree)
+            rq = T([issue("Q1", ev=""), issue("Q2", ev="`ab`"), issue("Q3", ev="`src/c.swift:2`"),
+                    issue("Q4", ev="[symbol tools: unavailable]")], tree)
+        rno = M([issue("O1", ev=cite_ev), issue("U1", file="src/c.swift", lr="2", ev="`store.removeAll()`")])
+        o1 = by(ro, "O1")
+        case("f765-other-file-cite-verified — hunk 에 없는 인용을 옆 백틱 `path:line` 이 가리키는 다른 파일 head 원문에서 찾으면 verified · note(트리 없으면 hold)",
+             o1["evidenceVerified"] is True and o1["evidenceNote"] == HEAD_NOTE and by(ro, "O2")["evidenceVerified"] is True
+             and o1["grade"] == "post" and ro["inputs"].get("headTree") == {"sha": tree_sha} and ev_of(rno, "O1") == [(False, "notInHunk")],
+             (o1, ev_of(rno, "O1")))
+        u1, u2 = by(ru, "U1"), by(ru, "U2")
+        case("f765-unchanged-file-cite-via-tree — diff 밖(바뀌지 않은) 파일 후보는 트리가 있으면 그 파일 head 원문에서 대조(트리 루트 절대 경로도 벗긴다) · 없으면 pathNotInDiff",
+             u1["evidenceVerified"] is True and u1["evidenceNote"] == HEAD_NOTE and u2["evidenceVerified"] is True and u2["file"] == "src/c.swift"
+             and u2.get("fileAsGiven") == under and ev_of(rno, "U1") == [(False, "pathNotInDiff")], (u1, u2, ev_of(rno, "U1")))
+        case("f765-path-unresolved-hold — file 없음 · diff 경로 여럿에 맞음 · 벗기지 못한 절대 경로는 트리가 있어도 head 를 뒤지지 않고 pathUnresolved",
+             ev_of(rp, "N1", "N2", "N3") == [(False, "pathUnresolved")] * 3 and rp["summary"]["holdReasons"]["pathUnresolved"] == 3,
+             ev_of(rp, "N1", "N2", "N3"))
+        case("f765-head-file-missing-hold — 찾을 파일(후보 파일 · 인용 옆 `path:line` 파일)이 head 트리에 없으면 headFileMissing",
+             ev_of(rg, "G1", "G2") == [(False, "headFileMissing")] * 2, ev_of(rg, "G1", "G2"))
+        case("f765-head-line-mismatch-hold — 인용 옆 `path:line` 파일은 head 에 있는데 인용이 그 원문에 없으면 headLineMismatch(옆 표기 없는 같은 인용은 quoteMismatch)",
+             ev_of(rl, "L1", "L2") == [(False, "headLineMismatch"), (False, "quoteMismatch")], ev_of(rl, "L1", "L2"))
+        # 위치 표기 꼴이라도 그 글자가 후보 파일 hunk 에 그대로 있으면 코드 인용이다(원문 먼저 — 예전처럼 verified)
+        cfg = hunk_text("diff --git a/src/cfg.py b/src/cfg.py\n--- a/src/cfg.py\n+++ b/src/cfg.py\n@@ -1 +1 @@\n-HOST = 1\n+HOST = example.com:8080\n")
+        rc = M([issue("C1", file="src/cfg.py", lr="1", ev="`example.com:8080`")], t=cfg)
+        case("f765-no-quote-hold — 빈 근거 · 3자 미만 · `path:line` 위치 표기뿐 · 보고 줄뿐이면 noQuote(트리가 있어도) · 위치 표기 꼴이 hunk 에 그대로 있으면 인용(verified)",
+             ev_of(rq, "Q1", "Q2", "Q3", "Q4") == [(False, "noQuote")] * 4 and ev_of(rc, "C1") == [(True, None)]
+             and all(by(rq, k)["evidenceNote"] == "3자 이상의 인용이 없다" for k in ("Q1", "Q2", "Q3", "Q4")),
+             (ev_of(rq, "Q1", "Q2", "Q3", "Q4"), ev_of(rc, "C1")))
+
+        # 실입력 꼴(A8 PR 사본 실측) — 렌즈는 출처를 백틱 밖 맨 글(`이름.swift:118 \`코드\``)로 · 다른 워크트리 절대 경로로 적는다
+        purge = "`func purge() { store.removeAll() }`"
+        other = "/Users/someone/wt-other"
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-plain-") as tmp:
+            d = head_dir(tmp)
+            for rel, body in {"x/d.swift": "let dup = 1\n", "y/d.swift": "let dup = 1\n", "top.swift": "let top = 1\n"}.items():
+                (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                (d / rel).write_text(body, encoding="utf-8")
+            tree = brief().open_tree(tree=str(d))
+            rpl = T([issue("P1", ev=f"c.swift:2 {purge}"), issue("P2", axis="correctness", ev=f"see src/c.swift:2 — {purge}"),
+                     issue("P3", file="src/c.swift", lr="2", axis="quality", ev="example.com:8080 `store.removeAll()`"),
+                     issue("P4", file="src/c.swift", lr="2", axis="tests", ev="https://example.com:8080/x `store.removeAll()`")], tree)
+            ram = T([issue("D1", file="src/c.swift", lr="2", ev="d.swift:1 `let dup = 1`"),
+                     issue("D2", file="src/c.swift", lr="2", axis="correctness", ev="`d.swift:1` `let dup = 1`")], tree)
+            rab = T([issue("A1", file=f"{other}/src/c.swift", lr="2", ev="`store.removeAll()`"),
+                     issue("A2", axis="correctness", ev=f"`{other}/src/c.swift:2` {purge}"),
+                     issue("A3", file="/elsewhere/top.swift", lr="1", axis="quality", ev="`let top = 1`")], tree)
+        rpn = M([issue("P1", ev=f"c.swift:2 {purge}")])
+        case("f765-plain-basename-cite-via-tree — 백틱 밖 `이름.확장자:줄` · `경로:줄` 출처를 트리 색인으로 풀어 그 파일 head 에서 대조(verified · note) · "
+             "파일로 안 풀리는 맨 글(host:port · URL)은 출처로 쓰지 않고 자기 파일 · 트리 없으면 notInHunk",
+             ev_of(rpl, "P1", "P2", "P3", "P4") == [(True, None)] * 4 and by(rpl, "P1")["evidenceNote"] == HEAD_NOTE
+             and ev_of(rpn, "P1") == [(False, "notInHunk")], (ev_of(rpl, "P1", "P2", "P3", "P4"), ev_of(rpn, "P1")))
+        case("f765-basename-ambiguous-not-resolved — 같은 이름 파일이 트리에 둘이면 출처를 풀지 않는다(맨 글은 자기 파일 quoteMismatch · 백틱은 headFileMissing · verified 아님)",
+             ev_of(ram, "D1", "D2") == [(False, "quoteMismatch"), (False, "headFileMissing")], ev_of(ram, "D1", "D2"))
+        a1 = by(rab, "A1")
+        case("f765-abs-path-tree-suffix — 트리 루트 밖 · diff 밖 절대 경로(다른 워크트리)는 트리 상대 경로 전체가 끝에 붙으면 벗긴다(후보 file · 인용 옆 출처) · "
+             "루트 basename 하나만 겹치면 벗기지 않는다(pathUnresolved)",
+             a1["file"] == "src/c.swift" and a1.get("fileAsGiven") == f"{other}/src/c.swift"
+             and ev_of(rab, "A1", "A2", "A3") == [(True, None), (True, None), (False, "pathUnresolved")], (a1, ev_of(rab, "A1", "A2", "A3")))
+
+        # hold 사유 합 — 트리 없음 · 있음 두 병합으로 일곱 키를 모두 지난다. 확신도 hold · question 은 근거 사유가 아니다
+        def sums(r):
+            held = [c for c in r["candidates"] if c.get("evidenceVerified") is False]
+            hr = r["summary"]["holdReasons"]
+            return (sum(hr.values()) == r["summary"]["evidenceUnverified"] == len(held)
+                    and dict(collections.Counter(c["holdReason"] for c in held)) == {k: v for k, v in hr.items() if v})
+        rn = M([issue("H1", ev="`not in any hunk`"), issue("H2", file="src/c.swift", lr="2", ev="`store.removeAll()`"), issue("H3", file=None),
+                issue("H4", ev=""), issue("H5", conf=70), issue("H6", axis="correctness")],
+               verdicts=[{"target": "H6", "verdict": "reverse", "oracle": "o"}])
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-sum-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            rt = T([issue("G1", file="src/gone.swift", lr="3", ev="`let ghost = 1`"), issue("L1", ev="`src/c.swift:2` `func purge() { store.clear() }`"),
+                    issue("L2", axis="correctness", ev="`func purge() { store.clear() }`"), issue("N3", file="/elsewhere/z/a.swift"),
+                    issue("Q1", ev=""), issue("O1", ev=cite_ev), issue("H5", conf=70)], tree)
+        zero = {k: 0 for k in HOLD_REASONS}
+        want_n = dict(zero, notInHunk=1, pathNotInDiff=1, pathUnresolved=1, noQuote=1)
+        want_t = dict(zero, headFileMissing=1, headLineMismatch=1, quoteMismatch=1, pathUnresolved=1, noQuote=1)
+        hold_n = len(rn["report"]["hold"]) + len(rn["report"]["question"])
+        case("f765-hold-reasons-sum — 근거 hold 하나는 정확히 한 키(합 = evidenceUnverified · 후보 holdReason 과 같다) · 일곱 키 전부 도달 · 확신도 hold · question 은 세지 않는다",
+             rn["summary"]["holdReasons"] == want_n and rt["summary"]["holdReasons"] == want_t and sums(rn) and sums(rt)
+             and hold_n == sum(want_n.values()) + 2 and by(rn, "H5").get("holdReason") is None,
+             (rn["summary"]["holdReasons"], rt["summary"]["holdReasons"], hold_n))
+
+    def t_f775_adversarial():
+        # F-775 적대 검토(GPT) 지적 — 출처 짝짓기 · 다른 파일 출처 · hunk 두 판
+        ev = "`src/a.swift:10` 앞 줄\nOther.swift:3 도 봤다 · `src/b.swift:1`\n`let x = 9`"
+        got = [q[1] for q in quote_spans(ev)]
+        case("f765-cite-position-order — 앞 줄들의 출처는 위치상 마지막 것(백틱 · 맨 글 섞임) — 목록에 넣은 순서가 아니다", got == ["src/b.swift"], got)
+        tie = "`src/z.swift:1` — `let alpha = 1` — `src/b.swift:2` `let beta = 2`"
+        got = [q[1] for q in quote_spans(tie)]
+        case("f765-same-line-tie-preceding — 같은 줄 앞뒤 출처가 같은 거리면 앞 출처(이름순이 아니다)", got == ["src/z.swift", "src/b.swift"], got)
+        dock = hunk_text("diff --git a/Dockerfile b/Dockerfile\n--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1 +1 @@\n-FROM a\n+RUN make build\n")
+        rd = M([issue("K1", file="Dockerfile", lr="1", ev="`Dockerfile:1` `RUN make build`")], t=dock)
+        case("f765-extensionless-cite — 확장자 없는 파일 출처(`Dockerfile:1`)는 위치 표기다 — 인용으로 읽어 hold 하지 않는다",
+             ev_of(rd, "K1") == [(True, None)] and [q[1] for q in quote_spans("`Dockerfile:1` `RUN make build`")] == ["Dockerfile"], ev_of(rd, "K1"))
+        sides = hunk_text("diff --git a/src/s.swift b/src/s.swift\n--- a/src/s.swift\n+++ b/src/s.swift\n@@ -1 +1 @@\n-let old = 1\n+let new = 2\n")
+        rs = M([issue("H1", file="src/s.swift", lr="1", ev="`let old = 1 let new = 2`"),
+                issue("H2", file="src/s.swift", lr="1", axis="correctness", ev="`let old … let new`"),
+                issue("H3", file="src/s.swift", lr="1", axis="quality", ev="`let old = 1`")], t=sides)
+        case("f765-hunk-sides-not-joined — 삭제 줄과 추가 줄에 걸친 인용(말줄임 조각 포함)은 hunk 에 없다 · 삭제 줄 하나는 있다",
+             ev_of(rs, "H1", "H2", "H3") == [(False, "notInHunk"), (False, "notInHunk"), (True, None)], ev_of(rs, "H1", "H2", "H3"))
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-adv-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            rx = T([issue("X1", ev="`src/c.swift:2` `APIClient.shared`"),
+                    issue("X2", axis="correctness", ev="`src/a.swift:10` `APIClient.shared`"),
+                    issue("X3", axis="quality", ev="`src/b.swift:1` `new`"),
+                    issue("X4", axis="tests", ev="`src/c.swift:2` `func purge() { store.removeAll() }`\n이 PR: `APIClient.shared`")], tree)
+        case("f765-other-file-cite-not-rescued — 같은 줄에서 다른 실재 파일을 가리킨 인용은 후보 파일 hunk 에 같은 글자가 있어도 확인하지 않는다(headLineMismatch) · "
+             "제 파일 출처 · 다른 diff 파일 hunk 는 확인 · 앞 줄에서 물려받은 출처는 후보 파일 hunk 를 먼저 본다(X4)",
+             ev_of(rx, "X1", "X2", "X3", "X4") == [(False, "headLineMismatch"), (True, None), (True, None), (True, None)], ev_of(rx, "X1", "X2", "X3", "X4"))
+
+    def t_f775_producer_form():
+        # 생산자(렌즈 스키마) 문구가 이 병합기가 대조하는 꼴을 적고 있는가 — 소비자 계약을 생산자 쪽에서 읽어 대조한다(F-775 · F-774 꼴)
+        src = (pathlib.Path(__file__).resolve().parent.parent / "workflows" / "peer-review.js")
+        js = src.read_text(encoding="utf-8") if src.is_file() else ""
+        m = re.search(r"const EVIDENCE_FORM = ((?:'[^']*'\s*\+?\s*)+)", js)
+        form = "".join(re.findall(r"'([^']*)'", m.group(1))) if m else ""
+        sample = "`src/a.swift:10` `let service = APIClient.shared`"
+        case("f775-producer-evidence-form-stated — 렌즈 스키마 evidence 설명(EVIDENCE_FORM)이 병합기가 읽는 꼴(인용 앞 `path:line` · 백틱 안 원문 그대로 · "
+             "심볼 · 패턴은 백틱 밖)을 적고, 그 꼴로 쓴 근거를 병합기가 출처 · 인용으로 나눈다",
+             all(k in form for k in ("`path:line`", "원문 그대로", "백틱 밖")) and quote_spans(sample, None)[0][1] == "src/a.swift",
+             (src.is_file(), form[:80], quote_spans(sample, None)))
+
+    def t_f765_tree_io():
+        me = pathlib.Path(__file__).resolve()
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-tio-") as tmp:
+            t = pathlib.Path(tmp)
+            good = head_dir(tmp)
+            bad = t / "head"
+            bad.mkdir()
+            (t / "diff.patch").write_text(DIFF, encoding="utf-8")
+            (t / "c.json").write_text(json.dumps({"issues": [issue("O1", ev="`src/c.swift:2` `store.removeAll()`")]}), encoding="utf-8")
+            argv = [sys.executable, str(me), "--claude", str(t / "c.json"), "--diff", str(t / "diff.patch"), "--gpt-unavailable", "시험"]
+
+            def run(*extra):
+                p = subprocess.run(argv + ["--out", str(t / "o.json"), *extra], capture_output=True, text=True)
+                doc = json.loads((t / "o.json").read_text(encoding="utf-8")) if p.returncode == OK else {}
+                c = (doc.get("candidates") or [{}])[0]
+                return p, c.get("evidenceVerified"), (doc.get("inputs") or {}).get("headTree")
+            p1, v1, h1 = run("--tree", str(good))
+            p2, v2, h2 = run("--tree", str(bad))
+            p3, v3, h3 = run("--repo", str(t))                       # --sha 없음 — 조합 오류도 TreeUnavailable(판정 불가)
+            rows = [(p1.returncode, v1, h1), (p2.returncode, v2, h2), (p3.returncode, v3, h3)]
+            git = shutil.which("git")
+            repo_ok = None
+            if git:   # --repo R --sha S — 같은 내용의 커밋에서 읽는다(git 이 없으면 아래 셀이 미실행)
+                g = t / "repo"
+                for rel, body in head_files.items():
+                    (g / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (g / rel).write_text(body, encoding="utf-8")
+                env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")
+                for cmd in (["init", "-q"], ["add", "-A"], ["-c", "commit.gpgsign=false", "commit", "-qm", "t"]):
+                    subprocess.run([git, "-C", str(g), *cmd], capture_output=True, env=env)
+                sha = subprocess.run([git, "-C", str(g), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+                p4, v4, h4 = run("--repo", str(g), "--sha", sha)
+                repo_ok = p4.returncode == OK and v4 is True and (h4 or {}).get("sha") == sha
+                rows.append((p4.returncode, v4, h4))
+        case("f765-tree-cli-wired — --tree · --repo/--sha 를 주면 head 대조(inputs.headTree.sha) · 트리 인자를 줬는데 못 열면 판정 불가(exit 2 · hunk 만으로 낮추지 않는다)",
+             rows[0] == (OK, True, {"sha": tree_sha}) and rows[1] == (UNRUN, None, None) and rows[2] == (UNRUN, None, None)
+             and all("근거 대조 트리를 열지 못했다" in x.stderr for x in (p2, p3)) and "MERGE WARN" not in p1.stderr, (rows, p2.stderr[-200:]))
+        case("f765-repo-sha-cli-wired — --repo R --sha S 로 같은 내용 커밋을 열면 head 대조(headTree.sha = S) · git 이 없으면 미실행(통과로 세지 않는다)",
+             repo_ok, "git 없음" if repo_ok is None else rows[3:])
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-esc-") as tmp:
+            d = head_dir(tmp)
+            (pathlib.Path(tmp) / "outside.swift").write_text("let leaked = 1\n", encoding="utf-8")
+            (d / "src" / "esc.swift").symlink_to(pathlib.Path(tmp) / "outside.swift")
+            tree = brief().open_tree(tree=str(d))
+            r = T([issue("X1", file="src/esc.swift", lr="1", ev="`let leaked = 1`"), issue("X2", ev="`src/esc.swift:1` `let leaked = 1`")], tree)
+        case("f765-tree-read-unavailable-fallback — 읽다가 트리 밖 symlink(TreeUnavailable)면 그 인용은 hunk 만 본 것과 같다(통과로 바꾸지 않는다) · headTree.warnings",
+             ev_of(r, "X1", "X2") == [(False, "pathNotInDiff"), (False, "notInHunk")] and len((r["inputs"]["headTree"]).get("warnings") or []) >= 1,
+             (ev_of(r, "X1", "X2"), r["inputs"].get("headTree")))
+
+    def t_f763():
+        prem = {"unverifiedPremises": [{"lens": "lead", "claim": "top claim", "why": "w0", "howToMeasure": "h0"}],
+                "reviews": [{"agent": "arch", "issues": [issue("A1")],
+                             "unverifiedPremises": [{"claim": "c1", "why": "w1", "howToMeasure": "h1", "affects": ["A1"], "source": "comment"}]},
+                            {"lens": "quality", "issues": [issue("Q1", lr="40")], "unverifiedPremises": [{"claim": "c2", "why": "w2", "howToMeasure": "h2"}]},
+                            {"agent": "ux", "issues": []}]}
+        want = [{"lens": "lead", "claim": "top claim", "why": "w0", "howToMeasure": "h0"},
+                {"lens": "arch", "claim": "c1", "why": "w1", "howToMeasure": "h1", "affects": ["A1"], "source": "comment"},
+                {"lens": "quality", "claim": "c2", "why": "w2", "howToMeasure": "h2"}]
+        me = pathlib.Path(__file__).resolve()
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-prem-") as tmp:
+            t = pathlib.Path(tmp)
+            (t / "diff.patch").write_text(DIFF, encoding="utf-8")
+
+            def run(doc, out):
+                (t / "c.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+                p = subprocess.run([sys.executable, str(me), "--claude", str(t / "c.json"), "--diff", str(t / "diff.patch"),
+                                    "--gpt-unavailable", "시험", "--out", str(t / out)], capture_output=True, text=True)
+                return p.returncode, (json.loads((t / out).read_text(encoding="utf-8")) if p.returncode == OK else {})
+            rc, got = run(prem, "merged.json")
+            rc0, none = run({"reviews": [{"agent": "arch", "issues": [issue("A1")]}]}, "none.json")
+            rce, empty = run({"reviews": [{"agent": "arch", "issues": [issue("A1")], "unverifiedPremises": []}]}, "empty.json")
+            rows = got.get("unverifiedPremises") or []
+            rv = {"candidates": ["merged.json"], "unverifiedPremises": [{"lens": x["lens"], "claim": x["claim"]} for x in rows]}
+            kept = brief().limits_preserved(rv, t)
+            lost = brief().limits_preserved(dict(rv, unverifiedPremises=rv["unverifiedPremises"][1:]), t)
+        bad = [{"unverifiedPremises": {"claim": "x"}, "issues": []}, {"reviews": [{"agent": "a", "issues": [], "unverifiedPremises": [{"why": "no claim"}]}]}]
+        case("f763-premises-carried — Claude 최상위 · reviews[] 전제를 병합본 unverifiedPremises 로(lens = agent → review lens → 행 lens) · 키 없음 = 키 없음 · "
+             "빈 배열 = 빈 배열 · limits_preserved 로 대조된다",
+             rc == rc0 == rce == OK and [(x.get("lens"), x.get("claim")) for x in rows] == [("lead", "top claim"), ("arch", "c1"), ("quality", "c2")]
+             and "unverifiedPremises" not in none and empty.get("unverifiedPremises") == [] and kept == [] and len(lost) == 1
+             and all(raises(lambda b=b: premises(b), Unrun) for b in bad), (rc, rows, list(none), kept, lost))
+        case("f763-premise-fields-preserved — 전제 행의 원래 칸(claim · why · howToMeasure · affects · 모르는 칸)이 그대로 + lens",
+             rows == want, rows)
+
+    def t_f768():
+        items = [issue("R1", description="프로젝트 규칙 위반 — 강제 언래핑 금지", ev="`let x = 2`"),
+                 issue("R2", description="violates the naming convention", ev="`let x = 2` — see `docs/style.md:12`"),
+                 issue("R3", description="team guideline says so", ev="`let x = 2`", craftAxis="naming", ruleRef="R3"),
+                 issue("R4", description="the `rules` local shadows a field", ev="`let x = 2`"),
+                 issue("R5", description="개인 지침 위반", ev="`let x = 2` · `~/notes/rules.md:3`"),
+                 issue("R6", description="Rules say no", ev="`let x = 2` (/Users/someone/notes/style.md:3)"),
+                 issue("R7", title="컨벤션 위반", description="d", ev="`let x = 2` · ../outside/rules.md:4")]
+        r = M(items)
+        got = {k: ([x["kind"] for x in by(r, k).get("limits") or []], by(r, k)["effectiveSeverity"], by(r, k)["grade"])
+               for k in ("R1", "R2", "R3", "R4", "R5", "R6", "R7")}
+        mark = ([RULE_UNSOURCED], "suggestion", "suggestion")
+        want = {"R1": mark, "R2": ([], "major", "post"), "R3": ([], "major", "post"), "R4": ([], "major", "post"), "R5": mark, "R6": mark, "R7": mark}
+        own = M([issue("R9", description="프로젝트 규칙 위반 — 강제 언래핑 금지", ev="`src/a.swift:11` `let x = 2`"),
+                 issue("R10", file="/home/someone/wt/src/a.swift", description="프로젝트 규칙 위반", ev="`src/a.swift:11` `let x = 2`"),
+                 issue("R11", file="a.swift", description="프로젝트 규칙 위반", ev="`src/a.swift:11` `let x = 2`")])
+        gown = [[x["kind"] for x in by(own, k).get("limits") or []] for k in ("R9", "R10", "R11")]
+        dom = M([issue("R12", description="This reverses the business rule and accepts charges above the limit", ev="`src/a.swift:11` `let x = 2`"),
+                 issue("R13", description="업무 규칙이 뒤집혀 한도를 넘는 결제를 받는다", ev="`src/a.swift:11` `let x = 2`"),
+                 issue("R14", description="violates the team convention and the business rule", ev="`src/a.swift:11` `let x = 2`")])
+        gdom = [[x["kind"] for x in by(dom, k).get("limits") or []] for k in ("R12", "R13", "R14")]
+        case("f768-domain-rule-not-project-rule — 업무 · 검증 규칙(business rule · 업무 규칙)을 말하는 correctness 지적은 규칙 출처 없음으로 깎지 않는다 · "
+             "같은 문장에 팀 컨벤션 주장이 있으면 그대로 단다(GPT check P2)",
+             gdom == [[], [], [RULE_UNSOURCED]], gdom)
+        case("f768-own-file-cite-not-source — 근거 꼴의 위반 자리 표기(후보 자기 파일 `path:line` — 후보 file 이 벗기기 전 절대 · 이름만이어도)는 규칙 출처가 아니다",
+             gown == [[RULE_UNSOURCED]] * 3, gown)
+        pre = candidate(issue("R8", description="규칙", limits=[{"kind": RULE_UNSOURCED, "note": "x"}]), "claude", "l")
+        case("f768-rule-unsourced — 규칙 · 지침 · 컨벤션(rule · guideline · convention) 주장 + 저장소 상대 `path:line` · ruleRef 없음 → limits rule-unsourced(cap suggestion) · "
+             "백틱 안 코드 낱말 · ruleRef · 상대 인용은 표시 안 함 · `~` · 절대 · 루트 밖 인용은 출처 아님",
+             got == want and by(r, "R1")["severityCap"] == "limits:rule-unsourced" and "limits" not in items[0]
+             and [x["kind"] for x in pre["limits"]] == [RULE_UNSOURCED], got)
+
     for t in (t_group, t_evidence, t_paths, t_verdicts, t_attribution, t_grades, t_limits, t_inputs, t_fixture, t_cli, t_axes,
-              t_observations, t_observation_curate, t_prethread):
+              t_observations, t_observation_curate, t_prethread, t_f765_paths, t_f778_base_side, t_f780_nested_diff_paths, t_f780_marked, t_f780_rule_cite_in_tree, t_f765_quotes, t_f765_tree, t_f765_tree_io, t_f775_adversarial, t_f775_producer_form, t_f763, t_f768):
         try:
             t()
         except Exception as e:   # ⛔ 케이스 안의 예외는 FAIL 로 센다 — 크래시로 끝나면 몇 건이 안 돌았는지 모른다
             case(f"{t.__name__} — 예외", False, repr(e))
-    print(f"self-test {sum(results)}/{len(results)} passed")
-    return OK if all(results) else REJECT
+    print(f"self-test {sum(results)}/{len(results)} passed" + (f" · 미실행 {len(not_run)}" if not_run else ""))
+    return REJECT if not all(results) else UNRUN if not_run else OK
 
 
 def main() -> int:
@@ -984,6 +1857,11 @@ def main() -> int:
     ap.add_argument("--gpt-unavailable", metavar="사유")
     ap.add_argument("--diff")
     ap.add_argument("--out")
+    ap.add_argument("--repo", metavar="R", help="근거 대조 트리 — 저장소(git 루트) · --sha 와 함께")
+    ap.add_argument("--sha", metavar="S", help="근거 대조 트리 — 리뷰 대상 커밋")
+    ap.add_argument("--tree", metavar="DIR", help="근거 대조 트리 — git_prep.py tree 산출 폴더(swarm-tree-<40hex>)")
+    ap.add_argument("--base-tree", metavar="DIR", help="base 사본(gather base/) — 출처가 이 폴더 아래 절대 경로인 인용을 base 원문으로 대조한다(F-778)")
+    ap.add_argument("--evidence-dir", metavar="DIR", help="근거 문서 폴더(evidence/) — 그 문서에만 있는 인용을 evidenceDocQuote 로 따로 센다(F-778)")
     ap.add_argument("--check-fixture", metavar="DIR")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()

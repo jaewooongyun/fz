@@ -1,0 +1,5 @@
+{
+ "challenges": [
+  {"target_issue_id": "A2", "action": "abstain", "reason": "호출부를 다 보지 못해 판정을 보류한다", "compiler_verifiable": null, "ruleSource": null}
+ ]
+}

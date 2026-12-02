@@ -1,0 +1,11 @@
+{
+ "mode": "verify",
+ "table": [
+  {"id": "S1", "status": "done", "sha": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12", "method": "read",
+   "findings": [
+    {"title": "A1: upheld — 저장소에도 같은 items 가 있다", "file": "src/feature/ListView.swift", "severity": "suggestion", "detail": "화면 상태와 저장소 상태가 두 벌이다"},
+    {"title": "A2: upheld — 전이가 두 메서드에 나뉜다", "file": "src/feature/ListStore.swift", "severity": "minor", "detail": "호출부가 하나뿐이다"}
+   ]}
+ ],
+ "metrics": {}
+}

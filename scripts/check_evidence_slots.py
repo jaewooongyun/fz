@@ -22,6 +22,10 @@
   ⑤ `evidence/error-paths.md` 가 있으면 에러 전파 주장(`## 주장: …`)마다 체인의 층(`- 층 N <심볼>: <파일>:<줄> \`코드\``)이
      전부 코드 인용을 갖는다. `catch` 층은 catch 본문까지 인용한다 — 중간 층을 읽지 않고 '전파 확정' 을 적으면 catch 의 부수효과
      (nil 반환 · 다른 에러로 정규화)가 결론을 뒤집는다(F-009 · 승격 원장 D-1).
+  ⑥ 브리프 결속 — `review_brief.brief_status(WORK_DIR, Tier)` 가 ok 가 아니면 위반(C-4 · F-768). `review-perspective.md` 에 `## 목표 구조` 절이
+     있거나 Tier ≥ 2 면 `evidence/brief-check.json`(review_brief.py check — verdict ok · 지금 관점 · 의도 글 해시)이 있어야 하고, Tier ≥ 2 는
+     `intent-context.md` 도 있어야 한다. 목표 절 없는 Tier 0 · 1 은 브리프 파일 없이 지금처럼 통과한다. GPT 정문이 GPT 전에 이 검사를 돌리므로
+     거부 = GPT 호출 0. ⛔ Workflow 반환 대조(intent_echo_ok)는 여기서 하지 않는다 — 이 시점엔 Workflow 가 아직 돌지 않았다(Curate 검사기 · render 몫).
 
 PR 테스트 기록(`--test-run` · Deliver 앞 — F-580): Tier ≥ 1 이고 `risk.json` 의 `pr_tests`(diff 가 더하거나 고친 테스트 파일)가 비지 않으면
   `review.json` 의 `testRun`(실행 결과 · 실패 · 미실행 사유 한 줄)이 있거나 `evidence/skipped.md` 에 `- test-run: <사유>` 가 있어야 한다.
@@ -69,6 +73,9 @@ OK, VIOLATION, UNRUN, UNDETERMINED = 0, 1, 2, 3
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TIERS_DOC = os.path.join(SCRIPT_DIR, "..", "modules", "peer-review-tiers.md")
 RUN_METRICS = os.path.join(SCRIPT_DIR, "run_metrics.py")
+if SCRIPT_DIR not in sys.path:   # gpt_kinds 가 이 파일을 경로로 불러온다(spec) — 형제 모듈은 자기 위치에서 찾는다
+    sys.path.insert(0, SCRIPT_DIR)
+import review_brief  # noqa: E402 — 브리프 결속을 세 소비자(이 정문 슬롯 · Curate 검사기 · render)가 같은 함수로 잰다(C-4)
 
 # tier.txt 실측 6형식(2026-11-05 저장본 38개): `TIER=2 (…)` · `tier=0 (auto) · …` · `Tier 0 (user: …)` · 첫 줄 숫자만(`2` + rationale 줄)
 # · 둘째 줄 `tier=1` · 한 줄 `tier=1 mode=light …`. `tier_delta=1` 같은 이웃 키는 `\btier` 뒤 `_` 때문에 걸리지 않는다
@@ -346,6 +353,8 @@ def check(work: str, tier_arg, doc_path: str = TIERS_DOC, profile: str = "peer-r
             elif "TODO" in body:
                 bad.append(f"caller-analysis.md: `## {name}` 에 TODO 자리표시 — Lead 가 채운다")
     bad += error_path_problems(work)
+    _, brief_ok, why = review_brief.brief_status(work, tier)   # ⑥ — tier 는 int 그대로(문자열 · bool 은 TypeError)
+    bad += [] if brief_ok else [f"브리프 결속 — {w}" for w in why]
 
     print(f"근거 슬롯 검사 — Tier {tier} · 요구 {len(req)}종 · skipped {len(skip)}")
     for b in bad:
@@ -504,13 +513,32 @@ def self_test() -> int:
     # 셀마다 자기 임시 FZ_RUN_STATE(⛔ 없으면 통과한 실행이 사용자의 ~/.fz/runs 에 표지를 쓴다) · 세션 id 는 sid 를 준 호출만 넘긴다
     with tempfile.TemporaryDirectory() as t:
         env0 = {k: v for k, v in os.environ.items() if k not in ("FZ_RUN_STATE", "CLAUDE_CODE_SESSION_ID")}
+        # ⑥ 브리프 — 실제 review_brief.py check 를 swarm-tree-<40hex> 폴더로 돌려 만든다(해시가 그 폴더의 관점 · 의도 글 바이트에 결속된다)
+        swt = os.path.join(t, "swarm-tree-" + "7" * 40)
+        os.makedirs(os.path.join(swt, "src"))
+        open(os.path.join(swt, "src", "a.ts"), "w").write("export const a = 1\n")
+        pers0, tgt = "## 요청 원문\nfixture 요청\n", "\n## 목표 구조\n- 새 모듈은 한 폴더에 모은다 — 닻: `src/a.ts`\n"
 
-        def slots(name, tier=0, tools="[Serena 미사용 — 시험]" + tail + "\n"):
+        def brief(d, pers=pers0, intent="fixture 의도 글\n", run_check=True):
+            open(os.path.join(d, "review-perspective.md"), "w", encoding="utf-8").write(pers)
+            json.dump({"root": "/r", "sha": "7" * 40}, open(os.path.join(d, "target.json"), "w"))   # gather 산출물 — 브리프 필수면 대상 sha 대조(F-780 M5)
+            argv = [sys.executable, "-B", os.path.join(SCRIPT_DIR, "review_brief.py"), "check", "--perspective", os.path.join(d, "review-perspective.md"),
+                    "--tree", swt, "--out", os.path.join(d, "evidence", "brief-check.json")]
+            if intent is not None:
+                open(os.path.join(d, "intent-context.md"), "w", encoding="utf-8").write(intent)
+                argv += ["--intent", os.path.join(d, "intent-context.md")]
+            if run_check:
+                subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL)
+            return d
+
+        def slots(name, tier=0, tools="[Serena 미사용 — 시험]" + tail + "\n", with_brief=None):   # with_brief 기본 = Tier ≥ 2(⑥ 의무)
             d = os.path.join(t, name)
             os.makedirs(os.path.join(d, "evidence"))
             for i in required_slots(TIERS_DOC, tier) or []:
                 open(os.path.join(d, "evidence", f"{i}.md"), "w").write("x\n")
             open(os.path.join(d, "evidence", "tools.md"), "w").write(tools)
+            if with_brief or (with_brief is None and tier >= 2):
+                brief(d)
             return d
 
         def run(state, *args, sid=None):   # sid = 이 호출의 CLAUDE_CODE_SESSION_ID · None 이면 세션을 넘기지 않는다
@@ -597,6 +625,29 @@ def self_test() -> int:
         got["file"] = check(d, 2)
         case("f105-open-observations-slot-enforced",
              got == {"req": (False, False, True, True), "miss": VIOLATION, "skip": OK, "file": OK}, got)
+
+        # ⑥ 브리프 결속(C-4 · F-768) — 목표 절이 있거나 Tier ≥ 2 면 brief-check.json 필수 · 목표 절 없는 Tier 0 · 1 은 지금과 같다
+        d = slots("brief-target", tier=1)
+        open(os.path.join(d, "review-perspective.md"), "w", encoding="utf-8").write(pers0 + tgt)
+        got = {"none": check(d, 1)}
+        brief(d, pers=pers0 + tgt, intent=None)
+        got["ok"] = check(d, 1)
+        open(os.path.join(d, "review-perspective.md"), "a", encoding="utf-8").write("- 검사 뒤 덧붙인 규칙 — 닻: `src/a.ts`\n")
+        got["stale"] = check(d, 1)
+        case("slots-brief-required — 목표 절이 있는 관점이면 Tier 1 에도 brief-check.json 필수 · 검사 뒤 관점이 바뀌면(해시) 위반",
+             got == {"none": VIOLATION, "ok": OK, "stale": VIOLATION}, got)
+        got = {"t0": check(slots("brief-t0", tier=0), 0), "t1": check(slots("brief-t1", tier=1), 1),
+               "t1-perspective-no-target": check(brief(slots("brief-t1p", tier=1), intent=None, run_check=False), 1),
+               "t1-left-intent": check(brief(slots("brief-t1i", tier=1), run_check=False), 1)}
+        case("slots-brief-tier01-no-target-regression — 목표 절 없는 Tier 0 · 1 은 brief-check.json 없이 지금처럼 통과(남은 관점 · 의도 글 파일도 보지 않는다)",
+             got == {"t0": OK, "t1": OK, "t1-perspective-no-target": OK, "t1-left-intent": OK}, got)
+        st = os.path.join(t, "s-brief2")
+        bare, full = slots("brief-t2-bare", tier=2, with_brief=False), slots("brief-t2-full", tier=2)
+        no_intent = slots("brief-t2-nointent", tier=2)
+        os.remove(os.path.join(no_intent, "intent-context.md"))
+        got = {"bare": check(bare, 2), "full": check(full, 2), "no-intent": check(no_intent, 2), "cli-bare": run(st, bare, "--tier", "2")[0]}
+        case("slots-brief-tier2-missing-reject — Tier 2 는 브리프 파일(brief-check.json · intent-context.md)이 없으면 거부(정문 CLI 도 · 실행 기록 없음) · 있으면 통과",
+             got == {"bare": VIOLATION, "full": OK, "no-intent": VIOLATION, "cli-bare": VIOLATION} and runs(st) == ([], []), (got, runs(st)))
 
         # F-580 — PR 테스트 기록: 기본 검사(Gather 5.5 · GPT 정문)는 보지 않고 --test-run(Deliver 앞)만 본다 · 판정 불가는 2
         def tr(name, tier=1, tests=({"path": "Tests/ATests.swift", "suites": ["ATests"]},), review=None, skip=None, risk=True):

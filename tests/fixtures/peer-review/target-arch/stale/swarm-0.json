@@ -1,0 +1,10 @@
+{
+ "mode": "verify",
+ "table": [
+  {"id": "S1", "status": "done", "sha": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12", "method": "read",
+   "findings": [
+    {"title": "A2: upheld — 지난 실행의 판정", "file": "src/feature/ListStore.swift", "severity": "minor", "detail": "지난 실행"}
+   ]}
+ ],
+ "metrics": {}
+}

@@ -1,0 +1,15 @@
+{
+  "commit_id": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+  "event": "COMMENT",
+  "body": "# PR #1 리뷰\n\n**판정**: 제안 1건 — 머지를 막을 결함은 없다\n\n## 코멘트 1건 — ① 0 · ② 1 · ③ 0\n\n### ② 구조·품질 제안 (non-blocking)\n\n<!-- fz-review:B1 -->\n#### [minor] B1\n\n| File:line | Origin | Confidence | Found-by |\n|---|---|---|---|\n| `src/feature/ListView.swift:4-5` | improvement | 85 | claude |\n\n**What** — 새 화면이 목록 상태를 @State 로 직접 들고 있다(WHY — 저장소의 items 와 두 벌이 된다)\n\n**Suggestion** — 목록 상태를 저장소로 옮기고 화면은 저장소를 읽기만 한다\n\n**측정** — 관례 표본 2:1 — 저장소를 읽는 화면 2 : 상태를 든 화면 1\n\n**반박 시도** — 반박 시도 — 이 화면만 쓰는 임시 상태인지 보았다 · 저장소에도 같은 items 가 있어 반박 실패\n\n## 제외 후보 1건\n\n| id | 한 줄 | 코드 | 근거 |\n|---|---|---|---|\n| `claude:C2` | isLoading 전이를 두 메서드가 나눠 맡는다 | E3 | 호출부가 하나뿐이라 동작 차이가 없다 |\n\n## 기존 스레드 대조\n\n기존 스레드 대조 불가 — existing-threads.json 없음\n\n## 발견 축 집계\n\n| 축 | 건수 | 비고 |\n|---|---:|---|\n| code_quality | 0 |  |\n| structure | 1 |  |\n| correctness | 0 |  |\n| runtime_safety | 0 |  |\n| direction | 0 |  |\n| other | 0 | 어디에도 안 맞은 것 · axis 없음 포함 |\n",
+  "comments": [
+    {
+      "path": "src/feature/ListView.swift",
+      "start_line": 4,
+      "start_side": "RIGHT",
+      "line": 5,
+      "side": "RIGHT",
+      "body": "<!-- fz-review:B1 -->\n목록 상태를 화면이 따로 들고 있어 저장소의 items 와 두 벌이 됩니다.\n저장소로 모으는 쪽을 검토 부탁드립니다."
+    }
+  ]
+}

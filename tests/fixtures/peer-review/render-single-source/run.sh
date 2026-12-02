@@ -100,6 +100,7 @@ def fixture():
             p = os.path.join(tmp, name)
             open(p, "w", encoding="utf-8").write(text)
             return p
+        write("tier.txt", "TIER=0 (fixture)\n")   # 작업 폴더 = review.json 폴더 — tier.txt 가 없으면 위반 판정 전에 판정 불가(exit 2)로 멈춘다
         nopick = json.loads(json.dumps(review))
         next(i for i in nopick["issues"] if i["id"] == "C1")["sites"][0].pop("pick")
         for name, path, want in [("pick 없는 겹침", write("nopick.json", json.dumps(nopick, ensure_ascii=False)), 1),

@@ -1,4 +1,5 @@
 #!/bin/bash
+# diff-parse: not-a-diff — `^- ` grep 은 evidence/ci-status.md(markdown 목록 줄)를 본다. diff 줄은 gather.sh · numstat_fallback.awk 소관이다.
 # gather.sh PR 모드 회귀 판정 — 합성 fork 저장소 + 공용 gh shim(`tests/fixtures/peer-review/_shim/gh`)으로 오프라인 재생한다.
 #
 # ⛔ 네트워크 0 (EC-31): 원격은 로컬 bare 저장소 **경로** · GIT_ALLOW_PROTOCOL=file · shim 을 PATH 맨 앞 · GH_* env 제거 ·
@@ -54,9 +55,20 @@
 #   existing-threads-unavailable    pulls/comments 응답이 없다(shim 거부) → gather exit 0 · status unavailable · GATHER-WARN · comments 0
 #   existing-threads-paginate       2페이지 · 겹친 id 1 → 평탄화 · id 로 중복 제거(3건)
 #   existing-threads-midpage-fail   첫 페이지만 내고 exit 1 → 부분 결과를 버린다(status unavailable · comments 0)
+# 셀 (--cells ci) — F-766: gather PR 모드가 evidence/ci-status.md(ci_status.py)를 쓴다. 다른 묶음의 고정 응답은 빈 rollup 을 낸다
+#   배치: W = P 위에 .github/workflows 3개(CI: pull_request · Lint: [push, pull_request] · Deploy: push 만) — 배관 명령으로 만든다.
+#         PR 번호 N_W(무충돌) · refs/pull/<N_W>/head = W · 클론 pr-<N_W> = W. rollup = CI 의 CheckRun(잡 이름 ≠ 워크플로 이름) + StatusContext
+#   ci-gather-unrun          head 의 Lint 가 rollup 에 없다 → 첫 줄 '미실행 1 · 확인 불가 0 · cross-repo true' · Lint 줄 · Deploy 줄 없음 ·
+#                            rollup 은 별도 `pr view --json statusCheckRollup,isCrossRepository` 호출(shim 거부 0)
+#   ci-gather-evidence-kept  같은 실행 — Lead 가 먼저 둔 evidence/ 의 다른 파일이 그대로 남는다(이동 루프는 이름 통째 교체라 evidence/ 를 싣지 않는다)
+#   ci-gather-no-workflows   head(P)에 .github/workflows 가 없다 → '확인 불가 1'('미실행 0' 의 깨끗한 꼴이 아니다) · GATHER-NOTE · exit 0
+#   ci-gather-gh-fail        rollup 응답이 없다(shim 거부) → gather exit 0 · '확인 불가' · cross-repo unknown · GATHER-NOTE
+#   ci-branch-clears-stale   브랜치 모드는 rollup 이 없다 — 같은 WORK_DIR 에 남은 옛 ci-status.md 를 지운다
+#   rerun-clears-cross-results 같은 WORK_DIR 재수집 — 앞 실행의 gpt-crossmodel-result.json · gpt-da-result.json(+ sidecar)을 치운다 · 다른 파일은 그대로(GPT check P2)
+#   ci-gather-ls-tree-fail   head 에 워크플로가 있는데 목록 읽기(git ls-tree)가 실패 → '확인 불가 1'(빈 기대 집합의 '미실행 0' 아님) · GATHER-NOTE · exit 0(F-780 m5)
 # exit: 0 전건 통과 · 1 단언 실패(판정 줄 뒤에만) · 3 준비 실패(인자 · 도구 · 저장소 · 전제)
 #   ⛔ 판정 줄 없이 끝나면(셸 오류 · 중간 종료) 1 이 아니라 3 으로 낸다 — 1 은 단언 실패만 뜻한다.
-# usage: run.sh [--tree <플러그인 트리>] [--cells numstat,base,shim-fields,freshness,threads]   (기본: 이 fixture 가 든 트리 · 전 셀 — health-check 는 인자 없이 부른다)
+# usage: run.sh [--tree <플러그인 트리>] [--cells numstat,base,shim-fields,freshness,threads,ci]   (기본: 이 fixture 가 든 트리 · 전 셀 — health-check 는 인자 없이 부른다)
 set -u
 
 DONE=0 fail=0 TMP=""
@@ -74,7 +86,7 @@ setup_fail() { echo "SETUP $*"; exit 3; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || setup_fail "fixture 경로 해석 실패"
 TREE="$(cd "$HERE/../../../.." && pwd)" || setup_fail "기본 트리 해석 실패"
-ALL_GROUPS="numstat base shim-fields freshness threads"
+ALL_GROUPS="numstat base shim-fields freshness threads ci"
 CELLS="$(printf '%s' "$ALL_GROUPS" | tr ' ' ',')"   # ⛔ 쉼표로 잇는다 — want() 가 `,<묶음>,` 으로 찾는다(공백으로 이으면 인자 없는 실행이 0셀)
 # 묶음마다 판정해야 하는 셀 — 끝에서 RAN 과 대조한다(원장 CHECK 는 exit 만 보므로 셀 하나를 지워도 통과하던 구멍 · F-408)
 expect_of() {
@@ -84,6 +96,7 @@ expect_of() {
     shim-fields) echo "shim-fields-real shim-fields-unknown shim-fields-absent shim-fields-gather" ;;
     freshness) echo "stale-in-surface stale-in-behavior head-mismatch-stops remote-rule-aligned head-refspec-forced" ;;
     threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail" ;;
+    ci) echo "ci-gather-unrun ci-gather-evidence-kept ci-gather-no-workflows ci-gather-gh-fail ci-branch-clears-stale ci-gather-ls-tree-fail rerun-clears-cross-results" ;;
   esac
 }
 while [ $# -gt 0 ]; do
@@ -222,13 +235,14 @@ sum_of() { awk -F'\t' '{a+=$1; d+=$2} END{print a+0, d+0}' "$1" 2>/dev/null || e
 # $1=셀 $2=PR 번호 $3=메타 additions $4=메타 deletions — 셀 폴더에 고정 응답을 쓰고 gather PR 모드를 부른다
 run_pr() {
   D="$TMP/cells/$1"
-  mkdir -p "$D" && cp "$TMP/pr.diff" "$D/pr.diff" || setup_fail "$1 응답 폴더 실패"
-  python3 - "$D/pr.json" "$2" "$3" "$4" "$C2" "$P" <<'PY' || setup_fail "$1 pr.json 실패"
+  # PR_DIFF · HEAD_OID · CI_ROLLUP — ci 묶음이 다른 head(W)와 rollup 을 줄 자리(없으면 P · 빈 rollup)
+  mkdir -p "$D" && cp "${PR_DIFF:-$TMP/pr.diff}" "$D/pr.diff" || setup_fail "$1 응답 폴더 실패"
+  python3 - "$D/pr.json" "$2" "$3" "$4" "$C2" "${HEAD_OID:-$P}" "${CI_ROLLUP:-[]}" <<'PY' || setup_fail "$1 pr.json 실패"
 import json, sys
 out, n, add, dele, base_oid, head_oid = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5], sys.argv[6]
 json.dump({
     "number": n, "title": "fixture PR %d" % n, "body": "fixture", "baseRefName": "main", "baseRefOid": base_oid,
-    "headRefName": "feature/pr", "headRefOid": head_oid, "isCrossRepository": True,
+    "headRefName": "feature/pr", "headRefOid": head_oid, "isCrossRepository": True, "statusCheckRollup": json.loads(sys.argv[7]),
     "headRepositoryOwner": {"login": "fork-owner"}, "url": "https://github.com/base-owner/base-repo/pull/%d" % n,
     "additions": add, "deletions": dele,
     "files": [
@@ -349,7 +363,7 @@ import json, sys
 out, n, url, base_oid, head_oid = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
 json.dump({
     "number": n, "title": "fixture PR %d" % n, "body": "fixture", "baseRefName": "main", "baseRefOid": base_oid,
-    "headRefName": "feature/pr", "headRefOid": head_oid, "isCrossRepository": True,
+    "headRefName": "feature/pr", "headRefOid": head_oid, "isCrossRepository": True, "statusCheckRollup": [],
     "headRepositoryOwner": {"login": "fork-owner"}, "url": url, "additions": 3, "deletions": 5, "files": [],
     "reviews": [], "comments": [], "latestReviews": [], "reviewDecision": "",
 }, open(out, "w", encoding="utf-8"))
@@ -612,6 +626,118 @@ PY
     no "existing-threads-midpage-fail: 부분 결과 버림" "exit $RC · $(th 'd')"
   fi
   RUN_PR_HOOK=""
+fi
+
+if want ci; then
+  # ── ci 묶음 setup — W = P 위에 워크플로 3개. 배관 명령으로 만든다(SEED 의 index · 작업 트리 불변) · PR 번호 N_W ──
+  blob() { printf '%s' "$1" | g "$SEED" hash-object -w --stdin; }
+  WF_JOB=$'jobs:\n  build:\n    name: build (ubuntu)\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n'
+  { b_ci=$(blob $'name: CI\non: pull_request\n'"$WF_JOB") \
+    && b_lint=$(blob $'name: Lint\non: [push, pull_request]\n'"$WF_JOB") \
+    && b_dep=$(blob $'name: Deploy\non:\n  push:\n    branches: [main]\n'"$WF_JOB") \
+    && t_wf=$(printf '100644 blob %s\tci.yml\n100644 blob %s\tdeploy.yml\n100644 blob %s\tlint.yml\n' "$b_ci" "$b_dep" "$b_lint" | g "$SEED" mktree) \
+    && t_gh=$(printf '040000 tree %s\tworkflows\n' "$t_wf" | g "$SEED" mktree) \
+    && t_w=$({ g "$SEED" ls-tree "$P" && printf '040000 tree %s\t.github\n' "$t_gh"; } | g "$SEED" mktree) \
+    && W=$(printf 'W\n' | g "$SEED" commit-tree "$t_w" -p "$P"); } || setup_fail "W(워크플로 head) 준비 실패"
+  N_W=""
+  for n in 9989 9988 9987 9986 9985 9984 9983 9982 9981 9980; do
+    [ "$n" != "$N_U" ] && [ -z "$(g "$CL" rev-parse --disambiguate="$n" 2>/dev/null)" ] && { N_W=$n; break; }
+  done
+  [ -n "$N_W" ] || setup_fail "ci 묶음의 충돌 없는 PR 번호를 못 찾았다"
+  { g "$SEED" push -q "$BASEG" "$W:refs/pull/$N_W/head" && g "$CL" fetch -q upstream "refs/pull/$N_W/head:pr-$N_W"; } \
+    || setup_fail "PR $N_W ref 준비 실패"
+  g "$SEED" diff "$C2" "$W" > "$TMP/pr-w.diff" || setup_fail "pr-w.diff 생성 실패"
+  ws=$(g "$SEED" diff --numstat "$C2" "$W" | awk -F'\t' '{a+=$1; d+=$2} END{print a+0, d+0}') || setup_fail "W numstat 실패"
+  # 전제 — 워크플로는 W 에만 있다(P 에는 .github 가 없다)
+  [ "$(g "$CL" cat-file -t "pr-$N_W:.github/workflows" 2>/dev/null)" = tree ] && ! g "$CL" cat-file -e "pr-$N_U:.github" 2>/dev/null \
+    || setup_fail "전제 불성립: .github/workflows 가 W 에만 있어야 한다"
+  ci_line() { head -1 "$D/wd/evidence/ci-status.md" 2>/dev/null; }
+  ci_seed() { mkdir -p "$1/wd/evidence" && printf 'lead note\n' > "$1/wd/evidence/lead-note.md"; }   # Lead 가 먼저 채운 evidence/
+  ci_norollup() {   # rollup 필드를 뺀다 — shim 이 그 요청을 거부한다(gh 실패 재생)
+    python3 - "$1/pr.json" <<'PY' || setup_fail "rollup 없는 pr.json 실패"
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d.pop("statusCheckRollup", None)
+json.dump(d, open(sys.argv[1], "w", encoding="utf-8"))
+PY
+  }
+
+  # CI 는 돌았다(잡 이름 'build (ubuntu)' ≠ 워크플로 이름) · Lint 는 없다 · Deploy 는 push 전용 · StatusContext 는 대조 밖
+  CI_ROLLUP='[{"__typename":"CheckRun","name":"build (ubuntu)","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"ci/external","state":"SUCCESS"}]'
+  PR_DIFF="$TMP/pr-w.diff" HEAD_OID="$W" RUN_PR_HOOK=ci_seed
+  run_pr ci-gather-unrun "$N_W" "${ws% *}" "${ws#* }"
+  unset PR_DIFF HEAD_OID CI_ROLLUP; RUN_PR_HOOK=""
+  want_line="CI 신호: 미실행 1 · 확인 불가 0 · cross-repo true"
+  if [ "$RC" -eq 0 ] && [ "$(ci_line)" = "$want_line" ] \
+     && grep -qxF -- "- Lint (.github/workflows/lint.yml) — 미실행(사유 후보: fork · 경로 필터 · 조건)" "$D/wd/evidence/ci-status.md" \
+     && ! grep -qE '^- (CI|Deploy) ' "$D/wd/evidence/ci-status.md" \
+     && grep -qxF "CALL pr view $N_W --json statusCheckRollup,isCrossRepository" "$D/gh-calls.log"; then
+    ok "ci-gather-unrun: head 의 Lint 가 rollup 에 없다 → '$want_line' · Lint 줄 · CI · Deploy 줄 없음 · rollup 은 별도 pr view 호출"
+  else
+    no "ci-gather-unrun: evidence/ci-status.md 에 미실행 Lint" "exit $RC · 첫 줄 '$(ci_line)' · $(grep -m1 'GATHER-' "$D/err" | cut -c1-100)"
+  fi
+  assert_shim ci-gather-unrun
+  if [ "$RC" -eq 0 ] && [ "$(cat "$D/wd/evidence/lead-note.md" 2>/dev/null)" = "lead note" ] \
+     && [ "$(ls -A "$D/wd/evidence" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')" = "ci-status.md lead-note.md " ]; then
+    ok "ci-gather-evidence-kept: Lead 가 먼저 둔 evidence/lead-note.md 그대로 · evidence/ = ci-status.md · lead-note.md (임시 파일 0)"
+  else
+    no "ci-gather-evidence-kept: evidence/ 의 다른 파일 보존" "exit $RC · evidence/ = $(ls -A "$D/wd/evidence" 2>/dev/null | tr '\n' ' ')"
+  fi
+
+  run_pr ci-gather-no-workflows "$N_U" 3 5
+  if [ "$RC" -eq 0 ] && [ "$(ci_line)" = "CI 신호: 미실행 0 · 확인 불가 1 · cross-repo true" ] \
+     && grep -q '^- 워크플로 폴더 없음' "$D/wd/evidence/ci-status.md" && grep -q '^GATHER-NOTE: CI 신호 확인 불가' "$D/err"; then
+    ok "ci-gather-no-workflows: head 에 워크플로 없음 → '확인 불가 1' · GATHER-NOTE · exit 0"
+  else
+    no "ci-gather-no-workflows: 확인 불가(미실행 0 아님)" "exit $RC · 첫 줄 '$(ci_line)' · $(grep -m1 'GATHER-NOTE: CI' "$D/err" | cut -c1-100)"
+  fi
+  assert_shim ci-gather-no-workflows
+
+  RUN_PR_HOOK=ci_norollup; run_pr ci-gather-gh-fail "$N_U" 3 5; RUN_PR_HOOK=""
+  first=$(ci_line)
+  case "$first" in "CI 신호: 미실행 0 · 확인 불가 "[1-9]*" · cross-repo unknown") shape=1 ;; *) shape=0 ;; esac
+  if [ "$RC" -eq 0 ] && [ "$shape" -eq 1 ] && grep -q '^GATHER-NOTE: gh pr view statusCheckRollup 실패' "$D/err" && [ -s "$D/wd/numstat.txt" ]; then
+    ok "ci-gather-gh-fail: rollup 응답 없음 → gather exit 0 · '$first' · GATHER-NOTE"
+  else
+    no "ci-gather-gh-fail: gather 계속 · 확인 불가" "exit $RC · 첫 줄 '${first:-없음}' · $(grep -m1 'GATHER-' "$D/err" | cut -c1-100)"
+  fi
+
+  cur_seed() { mkdir -p "$1/wd" && for f in gpt-crossmodel-result.json gpt-da-result.json; do printf '{"challenges":[]}\n' > "$1/wd/$f" && printf 's\n' > "$1/wd/$f.session"; done \
+    && printf 'keep\n' > "$1/wd/review.json"; }   # 앞 실행의 Curate 결과 + Lead 산출(남아야 한다)
+  RUN_PR_HOOK=cur_seed; run_pr rerun-clears-cross-results "$N_U" 3 5; RUN_PR_HOOK=""
+  left=$(ls -A "$D/wd" 2>/dev/null | grep -E '^gpt-(crossmodel|da)-result' | tr '\n' ' ')
+  if [ "$RC" -eq 0 ] && [ -z "$left" ] && [ "$(cat "$D/wd/review.json" 2>/dev/null)" = keep ]; then
+    ok "rerun-clears-cross-results: 재수집이 앞 실행 교차 판정 결과 · sidecar 를 치운다 · review.json 은 그대로 · exit 0"
+  else
+    no "rerun-clears-cross-results: 앞 실행 결과 정리" "exit $RC · 남음 [${left}] · review.json '$(cat "$D/wd/review.json" 2>/dev/null)'"
+  fi
+
+  # git ls-tree 만 거부하는 래퍼(나머지는 진짜 git) — head 에 워크플로가 있어도 목록을 못 읽은 자리
+  GW="$TMP/gitwrap"; REAL_GIT="$(command -v git)"
+  { mkdir -p "$GW" && printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = ls-tree ] && { echo "fatal: shim ls-tree" >&2; exit 128; }; done\nexec "%s" "$@"\n' "$REAL_GIT" > "$GW/git" \
+    && chmod +x "$GW/git"; } || setup_fail "ci-gather-ls-tree-fail 래퍼 준비 실패"
+  CI_ROLLUP='[]' PR_DIFF="$TMP/pr-w.diff" HEAD_OID="$W"; OLD_PATH="$PATH"; PATH="$GW:$PATH"
+  run_pr ci-gather-ls-tree-fail "$N_W" "${ws% *}" "${ws#* }"
+  PATH="$OLD_PATH"; unset PR_DIFF HEAD_OID CI_ROLLUP
+  first=$(ci_line)
+  case "$first" in "CI 신호: 미실행 0 · 확인 불가 "[1-9]*) shape=1 ;; *) shape=0 ;; esac
+  if [ "$RC" -eq 0 ] && [ "$shape" -eq 1 ] && grep -q '^GATHER-NOTE: head 워크플로 목록 읽기 실패(git ls-tree)' "$D/err"; then
+    ok "ci-gather-ls-tree-fail: 목록 읽기 실패 → '$first' · GATHER-NOTE · exit 0"
+  else
+    no "ci-gather-ls-tree-fail: 확인 불가(빈 기대 집합 아님)" "exit $RC · 첫 줄 '${first:-없음}' · $(grep -m1 'GATHER-' "$D/err" | cut -c1-100)"
+  fi
+
+  # 브랜치 모드 — rollup 이 없다. 같은 WORK_DIR 에 남은 옛 PR 실행의 ci-status.md 를 이번 결과로 남기지 않는다
+  D="$TMP/cells/ci-branch-clears-stale"
+  { mkdir -p "$D/wd/evidence" && printf 'CI 신호: 미실행 9 · 확인 불가 0 · cross-repo true\n' > "$D/wd/evidence/ci-status.md" \
+    && g "$CL" branch -q -f feature/pr "$P"; } || setup_fail "ci-branch-clears-stale 준비 실패"
+  (cd "$CL" && bash "$GATHER" --work-dir "$D/wd" --target feature/pr --base main) > "$D/out" 2> "$D/err"
+  RC=$?
+  if [ "$RC" -eq 0 ] && [ ! -e "$D/wd/evidence/ci-status.md" ]; then
+    ok "ci-branch-clears-stale: 브랜치 모드 → 옛 evidence/ci-status.md 제거 · exit 0"
+  else
+    no "ci-branch-clears-stale: 옛 ci-status.md 제거" "exit $RC · $(head -1 "$D/wd/evidence/ci-status.md" 2>/dev/null)"
+  fi
 fi
 
 [ -n "$RAN" ] || setup_fail "판정한 셀이 0개 — 셀 선택이 아무것도 고르지 않았다(통과로 읽지 않는다)"

@@ -38,6 +38,19 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
               affects 가 배열이 아니면(문자열 포함) 입력 불가(F-584 — 문자열은 글자로 쪼개져 렌더됐다)
               dismissed[{id, what, reason}] — Lead 가 판단으로 뺀 관찰 · `## Lead 기각 — 의도 확인 후보` · synthesized-issues.json 에
               disposition exclude + disposition_reason(F-517 — 기각이 산출물에 흔적 없이 사라졌다). 큐레이션 excluded 의 reason 도 같은 칸에 싣는다
+    판정 줄    축 행이 있으면(review.json 이든 아래 병합본이든) 판정 바로 아래 `결함 N · 판정 안 한 축 M (축 이름)` — N = intent-question 밖
+              이슈 수 · M = status 가 gap(모르는 값 포함)이거나 한 모델이라도 gap 인 축 행 수(F-763 — '결함 0' 이 전 축 통과로 읽혔다)
+    issue 선택 crossModel{verdict, note, disposition?, source?} — 이슈 아래 `**교차 모델 판정**` 한 줄(F-764 · 칸 계약 정본은 check_comment_worthy.py)
+  작업 폴더 입력(C-9 — 작업 폴더 = review.json 폴더 · 큐레이션 여부 무관 · `--no-curate` 렌더도 같다)
+    공통 입력 단계 — 렌더 전에 · 거부면 exit 1 · 파일 0(공용 판정은 review_brief.py — 검사기 · 정문 슬롯 검사와 같은 함수)
+      판정 한계 보존  limits_preserved — review.json 에 axisCoverage · unverifiedPremises 키가 있으면 병합본 행을 빠짐없이(빈 배열 · 일부 누락 = 거부 · REV2-007)
+      브리프 결속     brief_status(작업 폴더, tier.txt) — 목표 절이 있거나 Tier ≥ 2 면 evidence/brief-check.json ok · 해시 일치 · Tier ≥ 2 면
+                     intent_echo_ok(workflow-result.json inputEcho) 도. tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 큐레이션 여부 무관)
+    병합본(F-763 · ISSUE-007)  candidates 가 가리키는 JSON 중 `groups` 키가 있는 것만 — 목록 밖에 남은 옛 merged*.json 은 보지 않는다.
+              review.json 에 axisCoverage · unverifiedPremises 키가 없으면 그 행으로 `## 축 판정` · `## 재지 않은 전제` 를 그린다(키가 있으면 review 행)
+    evidence/ci-status.md       있으면 첫 줄을 판정 머리에 그대로(F-766 · ci_status.py 가 쓴다)
+    evidence/brief-check.json   stale 이 있으면 `## 목표 구조 노트` 에 낡은 닻 줄(G5) — 브리프가 필수이고 결속이 맞을 때만 읽는다
+    ⛔ 축 행 · 병합본 축 · 전제 · 목표 절 · ci · brief 파일이 없고 tier.txt 가 0/1 이면 출력은 이 입력들이 생기기 전과 바이트 같다
 
 게시 대상 줄 검증(Gate 4.5 · F-069) — payload 를 만들면(pr.headSha) 앵커가 붙는 코멘트 **전건**(minor · suggestion 포함)의 site 에
   expect 가 있어야 하고, 그 문구가 앵커 구간의 diff 줄 중 하나에 들어 있어야 한다. 앵커 가능 판정은 줄이 hunk 안인지만 본다 —
@@ -100,6 +113,8 @@ LANG_MIN = 0.3                            # --lang ko — 한글 / (한글 + 라
 INDEX_BEGIN, INDEX_END = "<!-- fz-render:begin -->", "<!-- fz-render:end -->"
 STATUS_KO = {"finding": "발견", "found": "발견", "gap": "판정 안 함", "none": "위반 없음", "not_applicable": "해당 없음"}   # Claude · GPT 두 어휘(F-559)
 PRETHREAD = "merged-prethread.json"       # review_merge.py 가 --out merged.json 옆에 고정한 첫 병합본 — 스레드를 읽기 전 판(F-643)
+JUDGED = ("finding", "found", "none", "not_applicable")   # 이 밖의 축 status(gap · 모르는 값)는 판정 안 한 축으로 센다
+CI_STATUS, BRIEF_CHECK = Path("evidence") / "ci-status.md", Path("evidence") / "brief-check.json"
 
 
 class InputError(Exception):
@@ -170,6 +185,9 @@ def validate(r) -> None:
             labels = [a["label"].strip() for a in alts or []]
             if not isinstance(i["recommended"], str) or i["recommended"].strip() not in labels:
                 raise InputError(f"{iid}: recommended 는 alternatives 의 label 중 하나 그대로다 — {i['recommended']!r} ∉ {labels}(재서술하지 않는다 · F-115)")
+        cm = i.get("crossModel")
+        if "crossModel" in i and not (isinstance(cm, dict) and isinstance(cm.get("verdict"), str) and cm["verdict"].strip()):
+            raise InputError(f"{iid}: crossModel 은 verdict 문자열이 있는 객체다(F-764) — {str(cm)[:60]!r}")
     for key, need in (("unverifiedPremises", ("claim",)), ("axisCoverage", ("axis", "status")), ("dismissed", ("id", "what", "reason"))):
         if key not in r:
             continue
@@ -260,10 +278,10 @@ def inline(us: list) -> tuple:
     return comments, rows
 
 
-def report(r: dict, plans: list, cost: dict | None = None) -> str:
+def report(r: dict, plans: list, cost: dict | None = None, ctx: dict | None = None) -> str:
     pr = r.get("pr") or {}
     lines = [f"# PR #{pr['number']} 리뷰" if pr.get("number") is not None else "# 리뷰 보고서", "",
-             f"**판정**: {r['verdict'].strip()}", ""]
+             f"**판정**: {r['verdict'].strip()}", ""] + head_lines(r, plans, ctx)
     if r.get("launchSmoke"):   # launch_smoke.py 요약 줄 — 리포트 · payload body 에 같이 실린다(손으로 리포트를 고치지 않는다 · F-366)
         lines += [r["launchSmoke"].strip(), ""]
     if r.get("matrix"):
@@ -284,11 +302,51 @@ def report(r: dict, plans: list, cost: dict | None = None) -> str:
                   f"**What** — {i['what'].strip()}", ""]
         if i.get("suggestion"):
             lines += [f"**Suggestion** — {i['suggestion'].strip()}", ""]
-        lines += alt_lines(i)
+        lines += alt_lines(i) + cross_lines(i, ctx)
     if r.get("severityNote"):
         lines += ["## Severity 보정 근거", "", r["severityNote"].strip(), ""]
-    lines += strength_lines(r) + judgment_lines(r) + axes_lines(r, plans) + cost_lines(cost, r.get("costLog"))
+    lines += strength_lines(r) + target_note_lines(ctx) + judgment_lines(r) + axes_lines(r, plans) + cost_lines(cost, r.get("costLog"))
     return "\n".join(lines).rstrip() + "\n"
+
+
+def axis_unjudged(row: dict) -> bool:
+    """판정 안 한 축 — 정본은 review_brief.axis_unjudged(검사기 limits_preserved 와 같은 함수)."""
+    import review_brief as rb   # 잎 모듈 — run_render 가 scripts 폴더를 sys.path 에 넣었다
+    return rb.axis_unjudged(row)
+
+
+def head_lines(r: dict, plans: list, ctx: dict | None) -> list:
+    """판정 바로 아래 — 판정 줄 `결함 N · 판정 안 한 축 M`(F-763 · 축 행이 있을 때) · CI 신호 첫 줄(F-766 · ci-status.md 가 있을 때).
+    둘 다 없으면 빈 목록 — 옛 바이트 그대로. ⛔ 게시 body(ctx posted)에는 싣지 않는다 — 리뷰어 내부 판정 기록이다(리포트 · 로컬에만)."""
+    out = []
+    if (ctx or {}).get("posted"):
+        return out
+    rows = [x for x in r.get("axisCoverage") or [] if isinstance(x, dict)]
+    if rows:
+        gaps = [str(x.get("axis")) for x in rows if axis_unjudged(x)]
+        n = sum(p["issue"].get("kind") != "intent-question" for p in plans)
+        out += [f"결함 {n} · 판정 안 한 축 {len(gaps)}" + (f" ({' · '.join(gaps)})" if gaps else ""), ""]
+    if (ctx or {}).get("ci"):
+        out += [ctx["ci"], ""]
+    return out
+
+
+def cross_lines(i: dict, ctx: dict | None = None) -> list:
+    """이슈 아래 교차 모델 판정 한 줄(F-764) — verdict · note · disposition. crossModel 이 없으면 빈 목록 · 게시 body 에는 싣지 않는다."""
+    cm = i.get("crossModel")
+    if not isinstance(cm, dict) or (ctx or {}).get("posted"):
+        return []
+    one = [str(cm.get(k) or "").strip().replace("\n", " ") for k in ("verdict", "note", "disposition")]
+    return [f"**교차 모델 판정** — {one[0]} · {one[1] or '—'}" + (f" · 처분: {one[2]}" if one[2] else ""), ""]
+
+
+def target_note_lines(ctx: dict | None) -> list:
+    """`## 목표 구조 노트` — brief-check.json 의 낡은 닻(리뷰 대상 커밋에 없는 경로 · G5). 그 규칙은 판정 근거가 아니다."""
+    stale = (ctx or {}).get("stale") or []
+    if not stale or (ctx or {}).get("posted"):
+        return []
+    return (["## 목표 구조 노트", "", f"낡은 닻 {len(stale)}개 — 리뷰 대상 커밋에 없는 경로라 그 규칙은 판정 근거로 쓰지 않았다(노트를 고친다).", ""]
+            + [f"- 낡은 닻 `{p}`" for p in stale] + [""])
 
 
 def alt_lines(i: dict) -> list:
@@ -328,7 +386,10 @@ def coverage_lines(r: dict) -> list:
             notes += [f"{side} {x.get('status')}: {x.get('note') or '—'}" for x in row.get(side) or [] if isinstance(x, dict)]
         if not notes and ("claude" in row or "gpt" in row):
             notes = ["어느 입력도 이 축을 보지 않았다"]
-        out.append(f"| {_cell(row['axis'])} | {STATUS_KO.get(st, f'{st}(모르는 값 — 판정 안 함으로 본다)')} | {_cell(' / '.join(notes))} |")
+        # 병합 status 는 높은 쪽이라(finding > gap) 한 모델의 gap 이 가려진다 — 판정 줄의 '판정 안 한 축' 과 같은 기준으로 표에도 적는다(F-763)
+        part = [s for s in ("claude", "gpt") if st in JUDGED and any(isinstance(x, dict) and x.get("status") not in JUDGED for x in row.get(s) or [])]
+        label = STATUS_KO.get(st, f"{st}(모르는 값 — 판정 안 함으로 본다)") + (f"({' · '.join(part)} 판정 안 함)" if part else "")
+        out.append(f"| {_cell(row['axis'])} | {label} | {_cell(' / '.join(notes))} |")
     return out + [""]
 
 
@@ -400,10 +461,10 @@ def _cell(v) -> str:
     return str(v or "—").replace("|", "\\|").replace("\n", " ").strip()
 
 
-def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, posted: bool = False) -> str:
+def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, posted: bool = False, ctx: dict | None = None) -> str:
     pr = r.get("pr") or {}
     lines = [f"# PR #{pr['number']} 리뷰" if pr.get("number") is not None else "# 리뷰 보고서", "",
-             f"**판정**: {r['verdict'].strip()}", ""]
+             f"**판정**: {r['verdict'].strip()}", ""] + head_lines(r, plans, ctx)
     if r.get("launchSmoke"):
         lines += [r["launchSmoke"].strip(), ""]
     if r.get("matrix"):
@@ -436,6 +497,7 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
                 lines += [f"**측정** — {str(i['measure']).strip()}", ""]
             if i.get("refute"):
                 lines += [f"**반박 시도** — {str(i['refute']).strip()}", ""]
+            lines += cross_lines(i, ctx)
     ex = [x for x in r.get("excluded") or [] if isinstance(x, dict)]
     e4 = [x for x in ex if x.get("code") == "E4"]
     if e4:
@@ -454,7 +516,7 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
         lines += [f"답글 초안 {len(replies)}건 — pr-comments.md 끝(게시 payload 밖 · 기존 스레드에 따로 단다)", ""]
     if r.get("severityNote"):
         lines += ["## Severity 보정 근거", "", r["severityNote"].strip(), ""]
-    lines += strength_lines(r) + judgment_lines(r) + axes_lines(r, plans) + cost_lines(cost, r.get("costLog"))
+    lines += strength_lines(r) + target_note_lines(ctx) + judgment_lines(r) + axes_lines(r, plans) + cost_lines(cost, r.get("costLog"))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -555,7 +617,8 @@ def pr_comments(r: dict, us: list) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render(review, diff_text: str, curation: dict | None = None, cost: dict | None = None) -> dict:
+def render(review, diff_text: str, curation: dict | None = None, cost: dict | None = None, ctx: dict | None = None) -> dict:
+    """ctx = input_stage 의 반환(fill · ci · stale) — None 이면 review 만으로 그린다(셀 · 옛 직접 호출)."""
     validate(review)
     if not re.search(r"^diff --git ", diff_text, re.M):
         raise InputError("diff 에 `diff --git` 헤더가 없다 — 파일 경계를 가를 수 없어 모든 지점이 앵커 불가로 조용히 떨어진다(git diff 출력만 받는다)")
@@ -572,8 +635,10 @@ def render(review, diff_text: str, curation: dict | None = None, cost: dict | No
         plans.append({"issue": i, "sites": xs})
     plans.sort(key=lambda p: SEVERITIES.index(p["issue"]["severity"]))   # 안정 정렬 — 같은 severity 는 JSON 순서
     us = [u for p in plans for u in units(p["issue"], p["sites"])]
-    rep = curated_report(review, plans, curation or {}, cost) if "excluded" in review else report(review, plans, cost)
-    body = curated_report(review, plans, curation or {}, cost, posted=True) if "excluded" in review else rep
+    view = {**review, **((ctx or {}).get("fill") or {})}   # 판정 한계 키가 없을 때만 병합본 행으로 채운 렌더 전용 사본(review 원본은 그대로)
+    rep = curated_report(view, plans, curation or {}, cost, ctx=ctx) if "excluded" in review else report(view, plans, cost, ctx)
+    pctx = {**(ctx or {}), "posted": True}   # 게시 body — 판정 줄 · CI 신호 · 교차 모델 판정 · 목표 구조 노트는 리포트(로컬)에만
+    body = curated_report(view, plans, curation or {}, cost, posted=True, ctx=pctx) if "excluded" in review else report(view, plans, cost, pctx)
     comments, rows = inline(us)
     pr = review.get("pr") or {}
     if pr.get("headSha"):
@@ -607,6 +672,111 @@ def render(review, diff_text: str, curation: dict | None = None, cost: dict | No
     return {"review-report.md": rep, "pr-comments.md": pr_comments(review, us), "payload": payload, "preview": preview}
 
 
+def merged_fill(review: dict, base: Path) -> dict:
+    """review.json 에 없는 판정 한계 키 → 이번 실행 병합본의 행(F-763). 병합본 = `candidates`(작업 폴더 상대)가 가리키는 JSON 중
+    `groups` 키가 있는 것만 — 목록 밖에 남은 옛 merged*.json 은 보지 않는다(ISSUE-007). 후보 해석은 review_brief.merged_docs 하나(검사기와 같은 함수).
+    - Important: 읽지 못한 후보 · 배열 아닌 값 · 행 모양 오류는 InputError(판정 불가) — 조용히 빼면 축 · 전제가 리포트에서 사라진다."""
+    import review_brief as rb   # 잎 모듈 — run_render 가 scripts 폴더를 sys.path 에 넣었다
+    need = [(k, f) for k, f in rb.LIMIT_KEYS if k not in review]
+    if not need or not isinstance(review.get("candidates"), list):
+        return {}
+    docs, unread = rb.merged_docs(review, base)
+    if unread:
+        raise InputError(f"후보 원본 {' · '.join(unread)} 를 읽지 못했다 — 판정 한계(축 · 전제)를 병합본에서 읽을 수 없다")
+    fill = {}
+    for key, fields in need:
+        rows, seen = [], {}
+        for rel, doc in docs:
+            got = doc.get(key)
+            if got is None:
+                continue
+            if not isinstance(got, list):
+                raise InputError(f"병합본 {rel} 의 {key} 가 배열이 아니다")
+            for row in got:
+                ident = json.dumps([row.get(f) for f in fields], ensure_ascii=False) if isinstance(row, dict) else json.dumps(row, ensure_ascii=False)
+                if ident not in seen:
+                    seen[ident] = len(rows)
+                    rows.append(row)
+                elif key == "axisCoverage" and isinstance(row, dict) and rb.axis_unjudged(row) and not rb.axis_unjudged(rows[seen[ident]]):
+                    rows[seen[ident]] = row   # 병합본이 여럿이면 판정 안 한 축 행을 남긴다 — 앞 병합본의 판정이 뒤 병합본의 gap 을 가리지 않는다
+        if rows:
+            fill[key] = rows
+    if fill:
+        try:   # review.json 칸과 같은 모양 검사(F-584 affects 포함) — 병합본에서 온 행도 같은 렌더러를 탄다
+            validate({"verdict": "-", "issues": [], **fill})
+        except InputError as e:
+            raise InputError(f"병합본({' · '.join(rel for rel, _ in docs)}) 행 — {e}")
+    return fill
+
+
+PEER_MARKERS = ("target.json", "base-sha.txt")   # 피어 리뷰 gather 산출물 — 이 폴더는 Tier 가 정해진 리뷰다(--no-tier 거부)
+PEER_KEYS = ("gptPass", "curate", "candidates", "excluded", "target", "premiseChecks", "runtimeAxes", "pluginRefsRead")   # fz-review 최소 꼴(--example)에 없는 피어 리뷰 칸
+
+
+def no_tier_refusal(review: dict, base: Path) -> list:
+    """--no-tier 를 받지 않을 사유 — 이 폴더의 tier.txt · 피어 리뷰 표지 · 상위 3단계의 tier.txt(하위 폴더 사본 재렌더) · 피어 리뷰 전용 칸.
+    ponytail: 상위는 3단계까지만 본다 — 더 깊은 사본은 피어 리뷰 칸 검사가 잡는다(사본은 review.json 을 그대로 옮긴다)."""
+    marks = [n for n in ("tier.txt",) + PEER_MARKERS if (base / n).exists()]
+    marks += [f"{up.name}/tier.txt(상위)" for up in list(base.parents)[:3] if (up / "tier.txt").exists()]
+    marks += [f"review.{k}" for k in PEER_KEYS if k in review]
+    return marks
+
+
+def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
+    """공통 입력 단계(C-9 · REV2-007) — 큐레이션 여부와 무관하게 렌더 전에 부른다(`--no-curate` 렌더도). (ctx, WARN 목록).
+
+    판정 한계 보존 → 브리프 결속(brief_status · Tier ≥ 2 면 intent_echo_ok) 순 — 위반은 Reject(exit 1), 읽지 못함은 InputError(exit 2).
+    통과하면 ctx = {fill: 병합본에서 채울 판정 한계 행, ci: ci-status.md 첫 줄, stale: 낡은 닻}. 판정은 review_brief(검사기 · 정문 슬롯
+    검사와 같은 함수)에 맡긴다. tier 는 check_evidence_slots.tier_file(int | None)을 그대로 넘긴다."""
+    try:
+        import review_brief as rb   # 잎 모듈 — run_render 가 scripts 폴더를 sys.path 에 넣었다
+        from check_evidence_slots import tier_file
+    except Exception as e:   # noqa: BLE001 — 공용 판정을 못 부르면 통과가 아니라 판정 불가다
+        raise InputError(f"공용 판정 모듈을 불러오지 못했다 — {type(e).__name__}: {e}")
+    try:
+        bad = rb.limits_preserved(review, str(base))
+    except rb.Unrun as e:   # 못 읽음 = 판정 불가 — merged_fill 과 같은 exit 2(F-780 m10)
+        raise InputError(f"판정 한계 보존(C-7) — {e}")
+    if bad:
+        raise Reject("판정 한계 보존(C-7) — " + " · ".join(bad[:3]) + " (키를 빼면 렌더러가 병합본에서 읽는다)")
+    if no_tier is not None:   # Tier 가 없는 호출자(fz-review --render)의 명시 면제 — 피어 리뷰 폴더에서는 받지 않는다(F-764 abstain 구멍)
+        marks = no_tier_refusal(review, base)
+        if not no_tier.strip() or marks:
+            raise InputError("--no-tier 는 Tier 가 없는 리뷰(fz-review)의 면제다 — 사유가 비었거나 피어 리뷰 작업 폴더 표지가 있다"
+                             f"({' · '.join(marks) or '사유 없음'}) · 피어 리뷰는 tier.txt 로 Tier 의무를 판정한다")
+        tier = 0   # Tier 의무 없음 — 브리프는 목표 절이 있을 때만(brief_status 와 같은 규칙)
+    else:
+        try:
+            tier = tier_file(str(base))
+        except OSError as e:
+            raise InputError(f"tier.txt 를 읽지 못했다 — {e}")
+    if tier is None:
+        raise InputError("tier.txt 가 없거나 Tier 를 읽지 못했다(형식 밖 · 값이 엇갈림) — Tier 의무를 판정할 수 없다(검사기와 같은 규칙 · 하위 폴더 사본(vN · post-N)에서 다시 돌리면 작업 폴더의 tier.txt 를 함께 복사한다)")
+    required, ok, why = rb.brief_status(str(base), tier)
+    if not ok:
+        raise Reject("브리프 결속 — " + " · ".join(why[:3]))
+    if tier >= 2:
+        eok, ewhy = rb.intent_echo_ok(str(base))
+        if not eok:
+            raise Reject(f"의도 글 결속(Tier {tier}) — " + " · ".join(ewhy[:3]))
+    warn = []
+    ctx = {"fill": merged_fill(review, base), "ci": None, "stale": []}
+    cp = base / CI_STATUS
+    if cp.is_file():
+        try:
+            first = cp.read_text(encoding="utf-8").split("\n", 1)[0].rstrip()
+        except (OSError, ValueError) as e:
+            first = f"CI 신호: 확인 불가 — {CI_STATUS} 를 읽지 못했다({type(e).__name__})"
+        ctx["ci"] = first or f"CI 신호: 확인 불가 — {CI_STATUS} 첫 줄이 비었다"
+    elif (lambda t: isinstance(t, dict) and t.get("kind") == "pr")(rb.load_json(str(base / "target.json"))):   # 알리기만 한다(F-780 m6) · 객체 아니면 건너뛴다
+        warn.append(f"리뷰 대상이 PR 인데 {CI_STATUS} 가 없다 — 리포트에 CI 신호 줄이 빠진다(gather 를 PR 로 다시 돌리면 생긴다)")
+    if required:   # ⛔ 필수 · 결속 확인된 brief 만 — 목표 절이 없는 리뷰에 남은 옛 brief-check 의 낡은 닻을 싣지 않는다
+        doc = rb.load_json(str(base / BRIEF_CHECK))
+        stale = doc.get("stale") if isinstance(doc, dict) else None
+        ctx["stale"] = [s for s in stale if isinstance(s, str) and s] if isinstance(stale, list) else []
+    return ctx, warn
+
+
 def run_render(a) -> int:
     d = Path(a.out_dir)
 
@@ -622,15 +792,29 @@ def run_render(a) -> int:
     except (OSError, ValueError) as e:
         return fail(UNRUN, f"UNRUN: 입력을 읽지 못했다 — {e}")
     curated = isinstance(review, dict) and "excluded" in review
+    if getattr(a, "require_curation", False) and getattr(a, "no_tier", None) is not None:
+        return fail(UNRUN, "UNRUN: --no-tier 는 --require-curation(피어 리뷰 큐레이션 경로)과 함께 쓰지 않는다 — Tier 의무를 건너뛰는 길이 된다(F-764)")
     if getattr(a, "require_curation", False) and not curated:
         return fail(REJECT, "REJECT: --require-curation — excluded 키가 없다(Curate 를 건너뛴 리뷰다 · --no-curate 면 이 플래그 없이 렌더한다)")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    ctx = None
+    if isinstance(review, dict):   # 객체가 아닌 입력은 render 의 validate 가 입력 불가(exit 2)로 거른다
+        try:
+            ctx, warn = input_stage(review, Path(a.review).resolve().parent, getattr(a, "no_tier", None))
+        except Reject as e:
+            return fail(REJECT, f"REJECT: {e}")
+        except InputError as e:
+            return fail(UNRUN, f"UNRUN: {e}")
+        except Exception as e:   # noqa: BLE001 — 예외도 fail() 로 — 이전 실행의 payload · 리포트가 지금 리뷰로 남으면 게시된다
+            return fail(UNRUN, f"UNRUN: 공통 입력 단계 예외 — {type(e).__name__}: {e}")
+        for w in warn:
+            print(f"WARN {w}", file=sys.stderr)
     curation = None
     if curated:
         try:
             validate(review)   # 공통 계약 먼저 — 깨진 site 가 큐레이션 검사 안에서 예외로 터지지 않게
         except InputError as e:
             return fail(UNRUN, f"UNRUN: {e}")
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check_comment_worthy as ccw   # 렌더 전에 코멘트 가치 계약 — 위반 · 판정 불가면 파일을 쓰지 않는다
         try:
             code, bad, warn, curation = ccw.check_review(review, Path(a.review).resolve().parent)
@@ -668,7 +852,7 @@ def run_render(a) -> int:
         except (OSError, ValueError) as e:
             return fail(UNRUN, f"UNRUN: costLog {cp} 를 읽지 못했다 — {e} · `## 실측 비용` 절을 그릴 수 없다(⛔ 통과 아님 · F-212)")
     try:
-        out = render(review, diff_text, curation, cost)
+        out = render(review, diff_text, curation, cost, ctx)
     except InputError as e:
         return fail(UNRUN, f"UNRUN: {e}")
     except Reject as e:
@@ -854,6 +1038,7 @@ def self_test() -> int:
         return [c for c in out["payload"]["comments"] if MARK.format(iid) in c["body"]]
 
     tmp = Path(tempfile.mkdtemp(prefix="render-review-"))
+    (tmp / "tier.txt").write_text("TIER=0 (fixture)\n", encoding="utf-8")   # 기본 Tier 0 — tier.txt 없음 = 판정 불가
     diff = tmp / "d.patch"
     diff.write_text(SELF_DIFF, encoding="utf-8")
 
@@ -1147,6 +1332,7 @@ def self_test() -> int:
         # F-201 — 재평가 뒤 파생 산출물(인덱스 · 구조화 JSON)도 같은 판정으로
         d = tmp / "reeval"
         d.mkdir()
+        (d / "tier.txt").write_text("TIER=0 (fixture)\n", encoding="utf-8")
         (d / "review-index.md").write_text("# review-index\n\n- Phase: Deliver\n", encoding="utf-8")
         (d / "synthesized-issues.json").write_text(json.dumps({"issues": [{"id": "A1", "severity": "major", "disposition": "include"},
                                                                           {"id": "Z9", "severity": "minor", "disposition": "include"}]}),
@@ -1269,6 +1455,7 @@ def self_test() -> int:
         rep = render(review(base, dismissed=dis), SELF_DIFF)["review-report.md"]
         d = tmp / "dismiss"
         d.mkdir()
+        (d / "tier.txt").write_text("TIER=0 (fixture)\n", encoding="utf-8")
         (d / "synthesized-issues.json").write_text(json.dumps({"issues": [{"id": "L9", "severity": "minor", "disposition": "include"},
                                                                           {"id": "Z8", "severity": "minor", "disposition": "include"}]}),
                                                    encoding="utf-8")
@@ -1285,6 +1472,7 @@ def self_test() -> int:
         # F-201 — 파생 산출물 동기화: Lead 별칭 모양(severity_raw + severity=최종) · 묶음 excluded 카드의 covers
         d = tmp / "synth-sync"
         d.mkdir()
+        (d / "tier.txt").write_text("TIER=0 (fixture)\n", encoding="utf-8")
         f = d / "synthesized-issues.json"
         f.write_text(json.dumps({"issues": [{"id": "A1", "severity_raw": "major", "severity": "minor", "disposition": "include"},
                                             {"id": "E1", "severity": "minor", "disposition": "include"},
@@ -1327,6 +1515,7 @@ def self_test() -> int:
         subprocess.run([sys.executable, __file__, "--example-curated-dir", str(ex)], capture_output=True, text=True)
         pdir = tmp / "pre-merge"
         pdir.mkdir()
+        (pdir / "tier.txt").write_text("TIER=0 (fixture)\n", encoding="utf-8")
         (pdir / "lead.json").write_text(json.dumps({
             "issues": [{"id": "C1", "severity": "minor", "file": "src/b.swift", "line_range": "2", "discoveryAxis": "correctness",
                         "title": "t", "evidence": "`k2`"}],
@@ -1393,8 +1582,268 @@ def self_test() -> int:
              lost.returncode == 1 and "claude:O1" in lost.stderr and files_in("pre-obs-lost") == [] and ok.returncode == 0
              and "## 제외 후보 3건" in rep and "| `claude:O1` | 33행 경계 값 | E1 | 도달 경로 없음 |" in rep, (lost.returncode, lost.stderr[-200:], ok.stderr[-200:]))
 
+    # ── C-9 작업 폴더 입력(F-763 · F-764 · F-766 · G5 · REV2-007) — 셀마다 하위 폴더(tmp 바로 아래 tier.txt · evidence/ 는 다른 CLI 셀의 작업 폴더다)
+    rb_py = Path(__file__).resolve().parent / "review_brief.py"
+    tree_sha = "c0de" * 10
+    block = "## 목표 구조\n\n- 새 화면은 참조 모듈 모양을 따른다 — 닻: `src/feature/Ref.swift`"
+    merged_doc = {"schemaVersion": 1, "candidates": [], "groups": [], "summary": {},
+                  "axisCoverage": [
+                      {"axis": "architecture", "status": "gap", "claude": [{"status": "none", "note": "레이어 위반 없음"}],
+                       "gpt": [{"status": "gap", "note": "지침 없음"}]},
+                      {"axis": "naming", "status": "finding", "claude": [{"status": "finding", "note": "접미사 불일치"}],
+                       "gpt": [{"status": "gap", "note": "판정 근거 없음"}]},
+                      {"axis": "placement", "status": "none", "claude": [{"status": "none", "note": "형제 폴더와 같다"}],
+                       "gpt": [{"status": "none", "note": "같은 위치"}]}],
+                  "unverifiedPremises": [{"lens": "arch", "claim": "SDK 콜백은 메인 스레드다", "why": "SDK 소스 없음",
+                                          "howToMeasure": "콜백에서 Thread.isMainThread 로그", "affects": ["A1"]},
+                                         {"lens": "runtime", "claim": "재진입 때 캐시가 비어 있다", "why": "실행 안 함", "howToMeasure": "재진입 로그"}]}
+
+    def work(name, rv, *, tier=0, target=False, stale=False, brief=False, intent=False, echo=None, files=None):   # 기본 Tier 0 · tier=None = tier.txt 없음
+        """작업 폴더 — review.json · 관점 · 의도 글 · tier.txt · 실제 `review_brief.py check --tree swarm-tree-<40hex>` 로 만든 brief-check.json."""
+        w = tmp / name
+        w.mkdir()
+        blk = block + (" · `src/old/Gone.swift`" if stale else "")
+        itext = "리뷰 의도 — 목록 화면 구조 변경\n" + (f"\n{blk}\n" if target else "")
+        if target or brief or intent:
+            (w / "review-perspective.md").write_text("## 요청 원문\n\n이 PR 리뷰 부탁\n" + (f"\n{blk}\n" if target else ""), encoding="utf-8")
+        if intent:
+            (w / "intent-context.md").write_text(itext, encoding="utf-8")
+        if echo is not None:   # True = 의도 글 그대로 · 문자열 = 그 글
+            (w / "workflow-result.json").write_text(json.dumps({"reviews": [], "inputEcho": {"intentContext": itext if echo is True else echo}},
+                                                               ensure_ascii=False), encoding="utf-8")
+        if tier is not None:
+            (w / "tier.txt").write_text(f"tier={tier}\n", encoding="utf-8")
+        if brief:
+            tree = w / f"swarm-tree-{tree_sha}"
+            (tree / "src" / "feature").mkdir(parents=True)
+            (tree / "src" / "feature" / "Ref.swift").write_text("struct Ref {}\n", encoding="utf-8")
+            cmd = [sys.executable, str(rb_py), "check", "--perspective", str(w / "review-perspective.md"), "--tree", str(tree),
+                   "--out", str(w / "evidence" / "brief-check.json")] + (["--intent", str(w / "intent-context.md")] if intent else [])
+            subprocess.run(cmd, capture_output=True, text=True)
+            (w / "target.json").write_text(json.dumps({"root": "/r", "sha": tree_sha}), encoding="utf-8")   # gather 산출물(F-780 M5)
+        for rel, obj in (files or {}).items():
+            (w / rel).parent.mkdir(parents=True, exist_ok=True)
+            (w / rel).write_text(obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+        (w / "review.json").write_text(json.dumps(rv, ensure_ascii=False), encoding="utf-8")
+        return w
+
+    def go(w, *extra):
+        r = subprocess.run([sys.executable, __file__, "--review", str(w / "review.json"), "--diff", str(diff), "--out-dir", str(w / "out"), *extra],
+                           capture_output=True, text=True)
+        return r, (w / "out" / "review-report.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+
+    def nfiles(w):
+        return sorted(q.name for q in (w / "out").glob("*")) if (w / "out").is_dir() else []
+
+    def t_merged_limits():
+        w = work("f763", review(base, candidates=["merged.json"]), files={"merged.json": merged_doc})
+        r, rep = go(w)
+        case("f763-axis-from-merged — review.json 에 axisCoverage 가 없으면 candidates 병합본의 축 행으로 `## 축 판정`(gap = 판정 안 함 · 양쪽 근거)",
+             r.returncode == 0 and "## 축 판정" in rep and "| architecture | 판정 안 함 | claude none: 레이어 위반 없음 / gpt gap: 지침 없음 |" in rep
+             and "| placement | 위반 없음 |" in rep, (r.returncode, r.stderr[-200:], rep[-600:]))
+        case("f763-premises-from-merged — unverifiedPremises 가 없으면 병합본의 렌즈 전제로 `## 재지 않은 전제`(렌즈 · 판별 방법 · 기댄 판정)",
+             "## 재지 않은 전제 2건" in rep and "- SDK 콜백은 메인 스레드다 — 못 잰 이유: SDK 소스 없음 · 판별: 콜백에서 Thread.isMainThread 로그 · "
+             "기댄 판정: A1 · 렌즈: arch" in rep and "- 재진입 때 캐시가 비어 있다 — 못 잰 이유: 실행 안 함 · 판별: 재진입 로그 · 렌즈: runtime" in rep, rep[-600:])
+        rl = rep.splitlines()
+        at = next((k for k, x in enumerate(rl) if x.startswith("**판정**")), -9)
+        q = json.loads(json.dumps(base))
+        q[2]["kind"] = "intent-question"
+        own = render(review(q, axisCoverage=[{"axis": "naming", "status": "none", "note": "규칙 준수"}]), SELF_DIFF)["review-report.md"].splitlines()
+        case("f763-gap-count-judgment — 판정 바로 아래 `결함 N · 판정 안 한 축 M` — 한 모델만 gap 인 축(병합 status finding)도 센다 · "
+             "review.json 축 행도 같은 줄 · N 은 의도 질문 밖",
+             rl[at + 2:at + 3] == ["결함 3 · 판정 안 한 축 2 (architecture · naming)"] and "| naming | 발견(gpt 판정 안 함) |" in rep
+             and own[own.index(next(x for x in own if x.startswith("**판정**"))) + 2] == "결함 2 · 판정 안 한 축 0", (rl[at:at + 4], own[2:6]))
+        old = dict(merged_doc, axisCoverage=[{"axis": "legacy-axis", "status": "gap", "claude": [], "gpt": []}],
+                   unverifiedPremises=[{"lens": "arch", "claim": "옛 실행 전제", "why": "-", "howToMeasure": "-"}])
+        nogroups = {k: v for k, v in old.items() if k != "groups"}
+        w = work("cand-only", review(base, candidates=["merged.json", "synthesized-issues.json"]),
+                 files={"merged.json": dict(merged_doc, unverifiedPremises=[]), "merged-old.json": old, "merged-prethread.json": old,
+                        "synthesized-issues.json": dict(nogroups, issues=[])})
+        r, rep = go(w)
+        case("merged-from-candidates-only — candidates 의 `groups` 병합본만 읽는다(목록 밖 merged-old · prethread · groups 없는 후보 원본은 무시)",
+             r.returncode == 0 and "| architecture | 판정 안 함 |" in rep and "legacy-axis" not in rep and "옛 실행 전제" not in rep
+             and "재지 않은 전제" not in rep, (r.returncode, r.stderr[-200:], rep[-500:]))
+        axes = [dict(x, note=f"Lead 확인 {x['axis']}") for x in merged_doc["axisCoverage"]]   # 모델별 행(claude · gpt)은 그대로 — 판정 안 한 축 보존
+        w = work("key-full", review(base, candidates=["merged.json"], axisCoverage=axes), files={"merged.json": merged_doc})
+        r2, rep2 = go(w)
+        cut = [{"axis": x["axis"], "status": x["status"], "note": "줄임"} for x in merged_doc["axisCoverage"]]
+        w = work("key-cut", review(base, candidates=["merged.json"], axisCoverage=cut), files={"merged.json": merged_doc})
+        r3, _ = go(w)
+        w = work("key-absent", review(base, candidates=["merged.json"]), files={"merged.json": merged_doc})
+        r1, rep1 = go(w)
+        case("render-key-absent-fallback — 키가 없으면 위반 아님 · 병합본 행으로 그리고, 키가 있으면(행 전부 · 모델별 행 그대로) review.json 행을 그린다 · 모델별 gap 을 지운 행은 거부",
+             r1.returncode == 0 and "claude none: 레이어 위반 없음" in rep1 and r2.returncode == 0
+             and any(l.startswith("| architecture |") and "판정 안 함" in l and "Lead 확인 architecture" in l for l in rep2.splitlines())
+             and "## 재지 않은 전제 2건" in rep2 and r3.returncode != 0 and "판정 안 한 축" in r3.stderr,
+             (r1.returncode, r2.returncode, r3.returncode, r1.stderr[-160:], r2.stderr[-160:], r3.stderr[-160:]))
+        w = work("tier-garbage", review(base, candidates=["merged.json"]), tier="garbage", files={"merged.json": merged_doc})
+        rg, _ = go(w)
+        ra, _ = go(work("tier-absent", review(base, candidates=["merged.json"]), tier=None, files={"merged.json": merged_doc}))
+        wn = Path(tempfile.mkdtemp(prefix="render-no-tier-")) / "review"   # tmp 밖 — tmp 의 기본 tier.txt 가 '상위 tier.txt' 로 걸리지 않게
+        shutil.move(str(work("no-tier-ok", review(base), tier=None)), str(wn))
+        rn, _ = go(wn, "--no-tier", "fz-review — Tier 없음")
+        shutil.rmtree(wn.parent, ignore_errors=True)
+        wp = work("no-tier-peer", review(base), tier=None, files={"base-sha.txt": "a" * 40 + "\n"})
+        rp, _ = go(wp, "--no-tier", "fz-review — Tier 없음")
+        rc_, _ = go(work("no-tier-cur", review(base), tier=None), "--no-tier", "x", "--require-curation")
+        rt, _ = go(work("no-tier-with-tier", review(base), tier=1), "--no-tier", "x")
+        up = work("no-tier-parent", review(base), tier=1)
+        (up / "v2").mkdir()
+        (up / "v2" / "review.json").write_text((up / "review.json").read_text(encoding="utf-8"), encoding="utf-8")
+        rsub, _ = go(up / "v2", "--no-tier", "x")
+        rkey, _ = go(work("no-tier-peer-key", dict(review(base), gptPass="independent"), tier=None), "--no-tier", "x")
+        case("render-no-tier-exemption — Tier 없는 호출자(fz-review --render)는 --no-tier 사유로 렌더 · 피어 리뷰 표지(base-sha.txt) · tier.txt · "
+             "--require-curation 과 함께면 거부 · 상위 폴더 tier.txt(하위 사본) · 피어 리뷰 칸(gptPass 등)이 있어도 거부(exit 2 · F-764)",
+             rn.returncode == 0 and rp.returncode == 2 and "--no-tier" in rp.stderr and rc_.returncode == 2 and rt.returncode == 2
+             and rsub.returncode == 2 and "상위" in rsub.stderr and rkey.returncode == 2 and "review.gptPass" in rkey.stderr,
+             (rn.returncode, rn.stderr[-160:], rp.returncode, rc_.returncode, rt.returncode, rsub.returncode, rkey.returncode))
+        case("render-tier-unreadable-unrun — tier.txt 가 없거나 못 읽으면 비큐레이션 렌더도 판정 불가(exit 2 · 검사기와 같은 규칙)",
+             rg.returncode == 2 and "tier.txt" in rg.stderr and ra.returncode == 2 and "tier.txt" in ra.stderr,
+             (rg.returncode, ra.returncode, rg.stderr[-160:], ra.stderr[-160:]))
+        judged = {"axis": "placement", "status": "none", "claude": [{"status": "none", "note": "a"}], "gpt": [{"status": "none", "note": "b"}]}
+        gapped = {"axis": "placement", "status": "gap", "claude": [{"status": "none", "note": "a"}], "gpt": [{"status": "gap", "note": "없음"}]}
+        ma, mb = dict(merged_doc, axisCoverage=[judged], unverifiedPremises=[]), dict(merged_doc, axisCoverage=[gapped], unverifiedPremises=[])
+        counts = []
+        for order, nm in ((["ma.json", "mb.json"], "dup-ab"), (["mb.json", "ma.json"], "dup-ba")):
+            rd, rep = go(work(nm, review(base, candidates=order), files={"ma.json": ma, "mb.json": mb}))
+            mt = re.search(r"판정 안 한 축 (\d+)", rep)
+            counts.append((rd.returncode, mt.group(1) if mt else None))
+        case("merged-dup-axis-keeps-gap — 병합본 여럿에 같은 축이 있으면 판정 안 한 축 행을 남긴다(순서를 바꿔도 머리 줄 수가 같다)",
+             counts == [(0, "1"), (0, "1")], counts)
+        w = work("nc-empty-axis", review(base, candidates=["merged.json"], axisCoverage=[]), files={"merged.json": merged_doc})
+        r, _ = go(w)
+        case("render-no-curate-empty-axis-reject — 큐레이션 없는 렌더도 빈 axisCoverage 가 병합본 행을 지우면 exit 1 · 파일 0(REV2-007)",
+             r.returncode == 1 and "axisCoverage" in r.stderr and nfiles(w) == [] and r2.returncode == 0, (r.returncode, r.stderr[-200:]))
+        part = merged_doc["unverifiedPremises"][:1]
+        w = work("nc-part-prem", review(base, candidates=["merged.json"], unverifiedPremises=part), files={"merged.json": merged_doc})
+        r, _ = go(w)
+        w = work("nc-full-prem", review(base, candidates=["merged.json"], unverifiedPremises=merged_doc["unverifiedPremises"]),
+                 files={"merged.json": merged_doc})
+        rf, _ = go(w)
+        case("render-no-curate-partial-premise-reject — 병합본 전제 일부만 옮긴 review.json 은 exit 1 · 파일 0 · 전부 옮기면 렌더",
+             r.returncode == 1 and "unverifiedPremises" in r.stderr and "일부 누락" in r.stderr and nfiles(tmp / "nc-part-prem") == []
+             and rf.returncode == 0, (r.returncode, rf.returncode, r.stderr[-200:], rf.stderr[-200:]))
+
+    def t_signals():
+        cm = {"verdict": "challenge", "note": "GPT 는 nil 이 상위에서 걸러진다고 본다", "disposition": "호출부 3곳 확인 — 걸러지지 않는다 · 유지",
+              "source": {"file": "gpt-crossmodel-result.json", "targetId": "A1"}}
+        iss = json.loads(json.dumps(base))
+        iss[0]["crossModel"] = cm
+        iss[0]["kind"] = "bug"
+        line = "**교차 모델 판정** — challenge · GPT 는 nil 이 상위에서 걸러진다고 본다 · 처분: 호출부 3곳 확인 — 걸러지지 않는다 · 유지"
+        plain = render(review(iss), SELF_DIFF)["review-report.md"]
+        cur = render(review(iss, excluded=[]), SELF_DIFF)["review-report.md"]
+        blk = plain.split("### [major] A1", 1)[-1].split("### [", 1)[0]
+        case("f764-crossmodel-line — crossModel 이 있는 이슈 아래 한 줄(verdict · note · 처분) · 두 리포트 모두 · 없는 이슈엔 없다",
+             line in blk and plain.count("교차 모델 판정") == 1 and line in cur.split("#### [major] A1", 1)[-1] and cur.count("교차 모델 판정") == 1,
+             (blk[-300:], cur[-300:]))
+        ci = "CI 신호: 미실행 1 · 확인 불가 0 · cross-repo true"
+        w = work("ci", review(base), files={"evidence/ci-status.md": f"{ci}\n\n## 미실행\n\n- lint (.github/workflows/lint.yml) — 미실행(사유 후보: fork)\n"})
+        r, rep = go(w)
+        rl = rep.splitlines()
+        pay = json.loads((w / "out" / "payload.json").read_text(encoding="utf-8")) if r.returncode == 0 else {}
+        case("f766-ci-line — evidence/ci-status.md 첫 줄을 판정 바로 아래 그대로(본문 절은 싣지 않는다 · 게시 body 에는 CI 줄이 없고 나머지는 리포트와 같다)",
+             r.returncode == 0 and rl[rl.index(next(x for x in rl if x.startswith("**판정**"))) + 2] == ci and "## 미실행" not in rep
+             and pay.get("body") == rep.replace(ci + "\n\n", "", 1) and ci not in pay.get("body", ""), (r.returncode, r.stderr[-200:], rl[:6]))
+        w = work("m10-unread", dict(review(base), candidates=["gone-merged.json"], axisCoverage=[], unverifiedPremises=[]))
+        r, _ = go(w)
+        case("f780-limits-source-unread-unrun — 판정 한계 키가 있는데 후보 원본을 못 읽으면 판정 불가(exit 2 · 파일 0) — 위반 exit 1 과 섞지 않는다(F-780 m10)",
+             r.returncode == UNRUN and nfiles(w) == [] and "판정 한계 보존" in r.stderr, (r.returncode, r.stderr[-200:]))
+        outs = {}
+        for kind in ("pr", "branch"):
+            w = work(f"ci-missing-{kind}", review(base), files={"target.json": {"kind": kind, "ref": "x", "sha": "abc1234"}})
+            rr, rep_k = go(w)
+            outs[kind] = (rr.returncode, rep_k, (w / "out" / "payload.json").read_text(encoding="utf-8") if rr.returncode == 0 else "",
+                          "리뷰 대상이 PR 인데" in rr.stderr)
+        w = work("ci-target-not-object", review(base), files={"target.json": "[1]"})
+        rr, _ = go(w)
+        case("target-json-not-object-renders — target.json 이 객체가 아닌 JSON 이어도 CI WARN 줄이 렌더를 멈추지 않는다(exit 0 · sc-analyze SA-1)",
+             rr.returncode == 0, (rr.returncode, rr.stderr[-200:]))
+        case("f780-pr-without-ci-status-warns — PR 대상인데 evidence/ci-status.md 가 없으면 stderr WARN · 리포트 · payload 바이트는 브랜치 대상과 같다(F-780 m6)",
+             outs["pr"][0] == 0 and outs["pr"][3] and not outs["branch"][3] and outs["pr"][1:3] == outs["branch"][1:3],
+             {k: (v[0], v[3]) for k, v in outs.items()})
+        w = work("g5", review(base), tier=1, target=True, stale=True, brief=True, intent=True)
+        r, rep = go(w)
+        w = work("g5-fresh", review(base), tier=1, target=True, brief=True, intent=True)
+        rf, repf = go(w)
+        note = rep.split("## 목표 구조 노트", 1)[-1].split("\n## ", 1)[0]
+        case("g5-stale-anchor-line — brief-check.json stale 이 있으면 `## 목표 구조 노트` 에 낡은 닻 줄(있는 닻은 싣지 않는다) · 낡은 닻이 없으면 절 없음",
+             r.returncode == 0 and "## 목표 구조 노트" in rep and "- 낡은 닻 `src/old/Gone.swift`" in note and "Ref.swift" not in note
+             and rf.returncode == 0 and "목표 구조 노트" not in repf, (r.returncode, r.stderr[-200:], rf.stderr[-200:], rep[-400:]))
+        gcm = json.loads(json.dumps(review(base)))   # 깊은 사본 — review(base) 의 이슈 객체는 다른 셀과 공유된다
+        gcm["issues"][0]["crossModel"] = {"verdict": "agree", "note": "반증 못 함"}
+        gcm["axisCoverage"] = [{"axis": "architecture", "status": "gap"}]
+        w2 = work("posted", gcm, tier=1, target=True, stale=True, brief=True, intent=True)
+        r2, rep2 = go(w2)
+        body2 = json.loads((w2 / "out" / "payload.json").read_text(encoding="utf-8")).get("body", "") if r2.returncode == 0 else ""
+        case("posted-body-excludes-internal-lines — 판정 줄 · 교차 모델 판정 · 목표 구조 노트는 리포트에만 있고 게시 body 에는 없다(리뷰어 내부 판정 기록)",
+             r2.returncode == 0 and all(k in rep2 for k in ("판정 안 한 축", "교차 모델 판정", "## 목표 구조 노트"))
+             and not any(k in body2 for k in ("판정 안 한 축", "교차 모델 판정", "## 목표 구조 노트")) and "## 축 판정" in body2,
+             (r2.returncode, r2.stderr[-200:], body2[:300]))
+
+    def t_brief():
+        cases = {"no-brief": dict(tier=1, target=True), "hash": dict(tier=1, target=True, brief=True, intent=True),
+                 "tier2": dict(tier=2), "ok": dict(tier=1, target=True, brief=True, intent=True), "no-tier": dict(tier=None, target=False, brief=False, intent=True)}
+        got, first = {}, None
+        for k, kw in cases.items():
+            w = work(f"brief-{k}", review(base), **kw)
+            if k == "hash":   # 결속이 맞는 첫 렌더(산출물 넷) 뒤 관점 파일이 바뀌었다 — 같은 out-dir 재렌더는 이전 산출물까지 지운다(fail 경로)
+                first = (go(w)[0].returncode, nfiles(w))
+                (w / "review-perspective.md").write_text((w / "review-perspective.md").read_text(encoding="utf-8") + "\n- 덧붙인 규칙\n", encoding="utf-8")
+            r, _ = go(w)
+            got[k] = (r.returncode, nfiles(w), r.stderr)
+        refused = all(got[k][0] == 1 and got[k][1] == [] and "브리프 결속" in got[k][2] for k in ("no-brief", "hash", "tier2"))
+        case("brief-not-ok-render-refused — 목표 절인데 brief 없음 · 검사 뒤 관점 파일 바뀜(이전 산출물도 지움) · Tier 2 인데 brief 없음이면 큐레이션 없는 렌더도 "
+             "exit 1 · 파일 0 · 결속이 맞으면 렌더 · tier.txt 없이 관점 파일만 있으면 판정 불가(exit 2 · 파일 0 — WARN 으로 통과하지 않는다)",
+             refused and first == (0, sorted(OUTPUTS)) and got["ok"][0] == 0
+             and got["no-tier"][0] == 2 and got["no-tier"][1] == [] and "tier.txt" in got["no-tier"][2],
+             (first, {k: (v[0], v[1], v[2][-160:]) for k, v in got.items()}))
+        res = {}
+        for k, echo in (("none", None), ("diff", "다른 의도 글\n"), ("same", True)):
+            w = work(f"echo-{k}", review(base), tier=2, brief=True, intent=True, echo=echo)
+            if echo is None:
+                (w / "workflow-result.json").write_text(json.dumps({"reviews": []}), encoding="utf-8")   # inputEcho 없는 옛 실행
+            r, _ = go(w)
+            res[k] = (r.returncode, nfiles(w), r.stderr)
+        case("render-tier2-intent-echo-refused — Tier 2 는 workflow-result.json inputEcho.intentContext 가 의도 글과 바이트로 같아야 렌더(없음 · 다름 = exit 1 · 파일 0)",
+             all(res[k][0] == 1 and res[k][1] == [] and "의도 글 결속" in res[k][2] for k in ("none", "diff")) and res["same"][0] == 0,
+             {k: (v[0], v[1], v[2][-160:]) for k, v in res.items()})
+
+    def t_unchanged():
+        # 이 입력들(축 행 · 병합본 · 목표 절 · ci · 결속 brief 없음)을 이 기능 전 렌더러로 그린 산출물 넷의 sha256 — 전후 바이트 대조
+        golden = {"plain": "4c96fcc984b92d7471a117e6bcbb911733db3dbfe2407adbe159a085466b4f47",
+                  "limits": "dc0f68657d141cd57a6868b033183c15592718aade9fa470e54a65a2bd6eaaec",
+                  "curated": "f1de6553a86fe3de98499bcffae05e216791f063ab024c4d6c00932960ab3e2f"}
+        prem = [{"claim": "새 결제 SDK 에서도 같은 취소 알림이 온다", "why": "렌즈는 옛 SDK 코드만 읽었다", "howToMeasure": "새 SDK 빌드에서 취소 로그",
+                 "affects": ["A1"], "lens": "arch"}]
+        dis = [{"id": "L9", "what": "상품 클릭 로그가 상품 노출 로그와 같은 키로 두 번 나간다", "reason": "기존 상품 노출 파이프라인 관례와 같다"}]
+        leftover = {"tier.txt": "tier=1\n", "review-perspective.md": "## 요청 원문\n\n리뷰 부탁\n",
+                    "evidence/brief-check.json": {"verdict": "reject", "stale": ["src/old/Gone.swift"], "inputs": {}}}
+
+        def digest(w):
+            h = hashlib.sha256()
+            for f in OUTPUTS:
+                p = w / "out" / f
+                h.update(f.encode() + b"\0" + (p.read_bytes() if p.is_file() else b"<absent>") + b"\0")
+            return h.hexdigest()
+        got = {}
+        for name, rv in (("plain", review(base)), ("limits", review(base, unverifiedPremises=prem, dismissed=dis))):
+            for v, files in (("v0", None), ("v1", leftover)):
+                w = work(f"nn-{name}-{v}", rv, files=files)
+                got[f"{name}-{v}"] = (go(w)[0].returncode, digest(w))
+        # 큐레이션 경로는 Tier 0 — Tier ≥ 1 은 검사기 계약(suggestionVerdict 등)이 예시 묶음에 칸을 더 요구한다(렌더 바이트와 별개 축)
+        for v, files in (("v0", {}), ("v1", dict(leftover, **{"tier.txt": "tier=0\n"}))):
+            w = tmp / f"nn-curated-{v}"
+            subprocess.run([sys.executable, __file__, "--example-curated-dir", str(w)], capture_output=True, text=True)
+            for rel, obj in files.items():
+                (w / rel).parent.mkdir(parents=True, exist_ok=True)
+                (w / rel).write_text(obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+            got[f"curated-{v}"] = (go(w, "--require-curation")[0].returncode, digest(w))
+        case("no-new-inputs-unchanged — 새 입력이 없으면(Tier 1 tier.txt · 목표 절 없는 관점 · 남은 옛 brief-check 포함) 산출물 넷이 이 기능 전 렌더와 바이트 같다",
+             all(rc == 0 and dg == golden[k.rsplit("-", 1)[0]] for k, (rc, dg) in got.items()), got)
+
     tests = [t_ids, t_anchor, t_lines, t_body, t_na, t_pick, t_event, t_split, t_carry, t_nodiff, t_empty, t_nopr, t_det, t_limit, t_cli,
-             t_example, t_curated, t_s8, t_round2, t_judgment, t_synth_sync, t_prethread]
+             t_example, t_curated, t_s8, t_round2, t_judgment, t_synth_sync, t_prethread, t_merged_limits, t_signals, t_brief, t_unchanged]
     try:
         for t in tests:
             try:
@@ -1463,6 +1912,7 @@ def main() -> int:
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--example", action="store_true")
     ap.add_argument("--require-curation", action="store_true")
+    ap.add_argument("--no-tier", metavar="REASON", help="Tier 가 없는 리뷰(fz-review)의 명시 면제 — 피어 리뷰 폴더 · --require-curation 과 함께 쓰면 거부")
     ap.add_argument("--example-curated-dir", metavar="DIR")
     ap.add_argument("--head-sha", metavar="SHA")
     ap.add_argument("--lang", choices=("ko",))
@@ -1478,6 +1928,7 @@ def main() -> int:
         for name, obj in EXAMPLE_CURATED.items():
             (d / name).write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (d / "base-sha.txt").write_text(CURATED_BASE_SHA + "\n", encoding="utf-8")   # gather 산출물 자리 — regression 근거 대조 기준
+        (d / "tier.txt").write_text("TIER=0 (example)\n", encoding="utf-8")   # gather 5.5 산출물 자리 — 없으면 Tier 의무를 판정할 수 없다
         print(f"→ {d}/  " + " · ".join(EXAMPLE_CURATED))
         return OK
     if not (a.review and a.diff and a.out_dir):

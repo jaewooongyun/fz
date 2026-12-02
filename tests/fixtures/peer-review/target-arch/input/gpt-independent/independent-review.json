@@ -1,0 +1,20 @@
+{
+ "verdict": "needs_revision",
+ "summary": "새 화면의 상태 위치 1건",
+ "issues": [
+  {"id": "G1", "severity": "minor", "confidence": 80, "file": "head/src/feature/ListView.swift", "line_range": "4-6",
+   "discoveryAxis": "structure", "origin": "improvement",
+   "title": "화면이 저장소와 같은 상태를 따로 들고 있다",
+   "detail": "items · isLoading 이 ListStore 에도 있다",
+   "evidence": "`@State private var isLoading = false`",
+   "suggestion": "화면은 저장소를 읽기만 한다", "ruleSource": null}
+ ],
+ "craft": [],
+ "axis_coverage": [
+  {"axis": "architecture", "status": "found", "note": "상태 위치"},
+  {"axis": "naming", "status": "gap", "note": "판정 근거 없음"}
+ ],
+ "projectRules": [],
+ "catalogHits": [],
+ "verdicts": []
+}

@@ -61,6 +61,8 @@ const OPTIONS = {
     defaultOn: PEER_ON },
   // peer-review 만 — 이슈 항목 스키마에 oracle(판별 방법) 필수 필드(F-072). 프롬프트는 그대로, 스키마 사본만 바뀐다
   oracleField: { workflows: ['peer-review'], on: { oracleField: true }, off: { oracleField: false }, defaultOn: PEER_ON },
+  // peer-review 만 — 이슈 항목 evidence 설명에 근거 꼴(F-775). 프롬프트는 그대로, 스키마 사본만 바뀐다
+  evidenceForm: { workflows: ['peer-review'], on: { evidenceForm: true }, off: { evidenceForm: false }, defaultOn: PEER_ON },
   // 두 워크플로 — 판정 한계 칸(axisCoverage gap · unverifiedPremises · limits · 동적 축 질문 · F-559 · F-448 · F-178 · F-117).
   //   Stage 1 프롬프트 · 렌즈 스키마 사본이 바뀐다. review-live 는 기본 off(S25 판정 전 · default-arms.js decided off)
   judgmentSlots: { workflows: ['peer-review', 'review-live'], on: { judgmentSlots: true }, off: { judgmentSlots: false }, defaultOn: PEER_ON },

@@ -16,7 +16,14 @@
 #   peer-independent-gate fz-peer-review Tier 경로의 정문 kind peer-independent-review(F-646) — 실제 정문 · 런처를 가짜 CLI(../_shim)로 돌린다.
 #                         Tier 0 ~ 3 마다 유효 폴더 → exit 0 · CLI 1회 / 슬롯 부재 → 10 · CLI 0회. Tier 1 에서 결속 불일치(다른 리뷰의 diff ·
 #                         이전 Tier 폴더 · tier.txt 없음) · 검사기 실패(tools.md 없음 → 10 · 표를 못 읽는 사본 → 11) · 폴더 없음 → CLI 0회.
-#                         유효 run 은 근거 폴더를 런처 --deny 로 받는다(격리 config 의 deny 줄) · 통과 표식 파일을 남기지 않는다
+#                         유효 run 은 근거 폴더를 런처 --deny 로 받는다(격리 config 의 deny 줄) · 통과 표식 파일을 남기지 않는다.
+#                         호출마다 --requirement = 그 폴더의 review-perspective.md(C-12 — 정문이 바이트로 결속한다)
+#                         Tier 2 · 3 폴더는 브리프 파일도 든다(C-4 — 정문 슬롯 검사가 요구한다): intent-context.md · 그 폴더의 관점 · 의도 글로
+#                         실제 `review_brief.py check --tree swarm-tree-<40hex>` 를 돌린 evidence/brief-check.json · target.json sha = 그 40hex
+#   peer-independent-requirement-mismatch  C-12 — 다른 것은 다 유효한 Tier 1 폴더에 --requirement 바이트가 폴더의 review-perspective.md 와
+#                         다르면 10 · CLI 0회(GPT 를 띄우지 않는다) · 폴더에 review-perspective.md 가 없어도 10 · CLI 0회
+#   peer-independent-brief-reject  C-4 — 슬롯은 다 찬 Tier 2 폴더에 브리프 파일(intent-context.md · brief-check.json)이 없으면 정문 슬롯 검사가
+#                         거부 → 10 · CLI 0회 · stderr 에 브리프 결속 사유
 # 출력: 셀마다 `<셀>: PASS|FAIL <이유>` · 끝에 `kinds-callers: PASS|FAIL`
 # exit: 0 전건 통과 · 1 단언 실패 · 2 준비 실패(python3 · 파일 부재)
 set -u
@@ -194,15 +201,24 @@ TIER_SLOTS[3] = TIER_SLOTS[2] + ["caller-analysis", "semantic-mapping", "deletio
 TOOLS = "[Serena 미사용 — fixture] · context7 목록✓ · sc 목록✓ · seq 목록✓ · pr-review 목록✓ · 스택 스킬 없음\n"
 DA = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n"
 DB = "diff --git a/src/z.ts b/src/z.ts\n--- a/src/z.ts\n+++ b/src/z.ts\n@@ -1 +1 @@\n-y\n+z\n"
-T = os.path.realpath(tempfile.mkdtemp(prefix="kinds-callers-pir-"))
+PERSPECTIVE = "## 요청 원문\nfixture 요청\n"
+T =os.path.realpath(tempfile.mkdtemp(prefix="kinds-callers-pir-"))
 H = os.path.join(T, "home")
 os.makedirs(os.path.join(H, ".codex"))
 open(os.path.join(H, ".codex", "auth.json"), "w").write('{"fake":"auth"}\n')
+# C-4 — Tier ≥ 2 폴더의 브리프는 git_prep.py tree 산출 꼴(swarm-tree-<40hex>) 폴더로 검사한다 · 그 40hex 가 target.json sha 다(brief_status 가 같음으로 대조)
+BRIEF_SHA = "abc1234def5678" + "0" * 26
+BRIEF_TREE = os.path.join(T, "swarm-tree-" + BRIEF_SHA)
+os.makedirs(os.path.join(BRIEF_TREE, "src"))
+open(os.path.join(BRIEF_TREE, "src", "a.ts"), "w").write("b\n")
+INTENT = "fixture 의도 글\n"
 
 
-def evdir(name, tier, slots, diff=DA, tier_txt=True, tools=True):
+def evdir(name, tier, slots, diff=DA, tier_txt=True, tools=True, perspective=True, brief=True):
     d = os.path.join(T, name)
     os.makedirs(os.path.join(d, "evidence"))
+    if perspective:   # C-12 — gate() 의 기본 --requirement 가 이 파일이다(런처는 빈 입력 파일을 거부한다)
+        open(os.path.join(d, "review-perspective.md"), "w", encoding="utf-8").write(PERSPECTIVE)
     if tier_txt:
         open(os.path.join(d, "tier.txt"), "w").write(f"{tier}\nrationale: fixture\n")   # 실제 기록 꼴(peer-review-tiers.md — 첫 줄 숫자)
     for sl in slots:
@@ -210,8 +226,13 @@ def evdir(name, tier, slots, diff=DA, tier_txt=True, tools=True):
         open(os.path.join(d, "requirements.md" if sl == "requirements" else os.path.join("evidence", sl + ".md")), "w").write(body)
     if tools:
         open(os.path.join(d, "evidence", "tools.md"), "w").write(TOOLS)
-    json.dump({"kind": "pr", "ref": "pr-1", "sha": "abc1234def5678"}, open(os.path.join(d, "target.json"), "w"))
+    json.dump({"kind": "pr", "ref": "pr-1", "sha": BRIEF_SHA if tier >= 2 else "abc1234def5678"}, open(os.path.join(d, "target.json"), "w"))
     open(os.path.join(d, "diff.patch"), "w").write(diff)
+    if tier >= 2 and brief:   # C-4 — 그 폴더의 관점 · 의도 글로 실제 review_brief.py check(해시 결속)
+        open(os.path.join(d, "intent-context.md"), "w", encoding="utf-8").write(INTENT)
+        subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "review_brief.py"), "check", "--perspective", os.path.join(d, "review-perspective.md"),
+                        "--intent", os.path.join(d, "intent-context.md"), "--tree", BRIEF_TREE, "--out", os.path.join(d, "evidence", "brief-check.json")],
+                       capture_output=True, stdin=subprocess.DEVNULL)
     return d
 
 
@@ -224,8 +245,10 @@ open(roll, "w").write("\n".join(json.dumps(r) for r in rows) + "\n")
 open(os.path.join(T, "current.patch"), "w").write(DA)
 
 
-def gate(cell, root, tier, diff, tree=ROOT, stem_of=None):
-    """정문 peer-independent-review 한 번 → (exit, CLI 호출 수, stderr, 격리 config 사본 · 없으면 ''). stem_of = 다른 셀의 --out-dir · --run-id 를 다시 쓴다."""
+def gate(cell, root, tier, diff, tree=ROOT, stem_of=None, requirement=None):
+    """정문 peer-independent-review 한 번 → (exit, CLI 호출 수, stderr, 격리 config 사본 · 없으면 ''). stem_of = 다른 셀의 --out-dir · --run-id 를 다시 쓴다.
+    requirement = --requirement 파일(기본: 그 폴더의 review-perspective.md — 정본 호출과 같은 꼴)."""
+    requirement = requirement or os.path.join(root, "review-perspective.md")
     out = os.path.join(T, "out-" + (stem_of or cell))
     os.makedirs(out, exist_ok=True)
     cap, cfg_copy = os.path.join(T, f"argv-{cell}.json"), os.path.join(T, f"cfg-{cell}.toml")
@@ -242,7 +265,8 @@ def gate(cell, root, tier, diff, tree=ROOT, stem_of=None):
                FZ_SHIM_ROLLOUT=roll, PIR_SHIM=SHIM, PIR_CFG=cfg_copy, PYTHONDONTWRITEBYTECODE="1")
     os.makedirs(env["TMPDIR"], exist_ok=True)
     r = subprocess.run(["bash", os.path.join(tree, "scripts", "gpt-call.sh"), "peer-independent-review", "--evidence-root", root, "--tier", str(tier),
-                        "--diff", diff, "--arm", "A", "--run-id", stem_of or cell, "--out-dir", out], env=env, capture_output=True, text=True, timeout=300)
+                        "--diff", diff, "--requirement", requirement, "--arm", "A", "--run-id", stem_of or cell, "--out-dir", out],
+                       env=env, capture_output=True, text=True, timeout=300)
     n = 1 if os.path.isfile(cap) and os.path.getsize(cap) else 0
     return r.returncode, n, r.stderr, (open(cfg_copy, encoding="utf-8").read() if os.path.isfile(cfg_copy) else "")
 
@@ -265,7 +289,7 @@ def proxy_tree():
     return px
 
 
-problems = []
+problems, req_problems, brief_problems = [], [], []
 try:
     for tier in (0, 1, 2, 3):
         v = evdir(f"t{tier}-valid", tier, TIER_SLOTS[tier])
@@ -301,12 +325,28 @@ try:
         rc, n, err, _ = gate(cell, root, tier, diff, tree=proxy_tree() if cell == "checker-unrun" else ROOT)
         if rc != want_rc or n != 0 or want_msg not in err:
             problems.append(f"{cell}: rc={rc}(want {want_rc}) cli={n} msg={'yes' if want_msg in err else 'no'}")
-    marks = [os.path.join(dp, f) for dp, _, fs in os.walk(T) for f in fs if "slots-ok" in f]
+    # C-12 — 폴더 · Tier · diff · 슬롯이 t1-valid 와 같고(그 셀은 exit 0 · CLI 1회) --requirement 만 다르다 → 정문이 GPT 전에 거부
+    other = os.path.join(T, "other-perspective.md")
+    open(other, "w", encoding="utf-8").write(PERSPECTIVE + "\n## 리뷰 요청 관점\nLead 가 덧붙인 가설\n")
+    for cell, kw, want_msg in (("requirement-mismatch", {}, "differs from"),
+                               ("requirement-no-perspective", {"perspective": False}, "has no review-perspective.md")):
+        rd = evdir(cell, 1, TIER_SLOTS[1], **kw)
+        rc, n, err, _ = gate(cell, rd, 1, os.path.join(rd, "diff.patch"), requirement=other)
+        if rc != 10 or n != 0 or want_msg not in err:
+            req_problems.append(f"{cell}: rc={rc}(want 10) cli={n}(want 0) msg={'yes' if want_msg in err else 'no'} {err.strip().splitlines()[-1:] if err.strip() else ''}")
+    # C-4 — 슬롯 · Tier · diff · requirement 가 t2-valid 와 같고(그 셀은 exit 0 · CLI 1회) 브리프 파일만 없다 → 정문 슬롯 검사가 GPT 전에 거부
+    nb = evdir("t2-no-brief", 2, TIER_SLOTS[2], brief=False)
+    rc, n, err, _ = gate("t2-no-brief", nb, 2, os.path.join(nb, "diff.patch"))
+    if rc != 10 or n != 0 or "evidence slots" not in err or "브리프 결속" not in err:
+        brief_problems.append(f"t2-no-brief: rc={rc}(want 10) cli={n}(want 0) brief-msg={'yes' if '브리프 결속' in err else 'no'}")
+    marks =[os.path.join(dp, f) for dp, _, fs in os.walk(T) for f in fs if "slots-ok" in f]
     if marks:
         problems.append(f"a pass marker file was written: {marks[:2]}")
 finally:
     shutil.rmtree(T, ignore_errors=True)
 case("peer-independent-gate", not problems, "; ".join(problems))
+case("peer-independent-requirement-mismatch", not req_problems, "; ".join(req_problems))
+case("peer-independent-brief-reject", not brief_problems, "; ".join(brief_problems))
 
 print(f"kinds-callers: {'PASS' if not fails else 'FAIL'}")
 sys.exit(0 if not fails else 1)

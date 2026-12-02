@@ -4,6 +4,8 @@
 //   review-schemas-loaded      peer-review 의 Stage 1 세 콜 스키마를 잡았다(0 이면 아래 셀이 공허하게 통과한다)
 //   f072-oracle-required       기본 args — Stage 1 세 콜 · craft 사본의 이슈 항목 required 에 oracle 이 있고 properties.oracle 이 문자열이다
 //   f072-oracle-off-absent     oracleField:false — 이슈 항목에 oracle 이 없다(롤백 경로 · 기준 바이트 동일은 default-off-regression.js)
+//   f775-evidence-form         기본 args — Stage 1 세 콜 · deep 교차 · counter 의 이슈 항목 evidence 설명이 근거 꼴(`path:line` · 원문 그대로)이고
+//                              evidenceForm:false 면 원 설명 그대로(롤백 — 기준 바이트 동일은 default-off-regression.js)
 //   f072-oracle-deep-all-calls deep — 교차 additions · counter missedIssues 의 이슈 항목에도 oracle 이 필수다(사본이 네 곳에 퍼져 있다)
 //   f559-gap-in-enum           peer-review 기본 · review-live(craftAxes+judgmentSlots) 의 arch axisCoverage status 에 gap 이 있고 craft 줄이 gap 을
 //                              설명한다 · judgmentSlots:false 면 gap 이 없다(롤백)
@@ -118,6 +120,13 @@ async function capture(wf, extra, resp) {
   const later = LATER_P.filter(k => deep[k])
   check('f072-oracle-deep-all-calls', later.length === 3 && later.every(k => issueItems(deep[k]).length > 0 && issueItems(deep[k]).every(hasOracle)),
     later.map(k => `${k}:${issueItems(deep[k]).map(hasOracle)}`).join(' ') || '교차 · counter 콜 0')
+
+  // ── F-775 · 근거 꼴 ──
+  const evOff = (await capture('peer-review', { evidenceForm: false }, PEER_RESP)).schemas
+  const formed = it => /`path:line`/.test(it.properties.evidence.description) && /원문 그대로/.test(it.properties.evidence.description)
+  check('f775-evidence-form', s1.length === 3 && s1.every(k => issueItems(def[k]).every(formed)) && later.length === 3
+    && later.every(k => issueItems(deep[k]).every(formed)) && S1P.every(k => evOff[k] && issueItems(evOff[k]).every(it => !formed(it))),
+    s1.map(k => `${k}:${issueItems(def[k]).map(formed)}`).join(' ') + ' · off ' + S1P.map(k => evOff[k] && issueItems(evOff[k]).map(formed)).join(' '))
 
   // ── S9 · 판정 한계 칸 ──
   const peerDef = await capture('peer-review', {}, PEER_RESP)

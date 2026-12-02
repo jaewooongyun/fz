@@ -11,7 +11,7 @@
 //   reviewSurfacePath: `review-surface.md`(진단 산문). patch 와 함께 넘기면 렌즈가 부풀림 규모를 안다.
 //   structuralContext: 구조 축 브리프(modules/review-structural-axes.md §3+§4를 Lead가 Read해 전달).
 //     ⛔ arch 렌즈에만 주입된다 — quality/correctness는 결함 축 유지(회귀 방어) + A/B 검증 범위 일치.
-//   ⛔ 아래 여섯 옵션(craftAxes · crossRequiredFields · crossOutput · preserveLowConfidence · oracleField · judgmentSlots)은 **기본 on**이다(v4.42.0 — S25p peer-review
+//   ⛔ 아래 일곱 옵션(craftAxes · crossRequiredFields · crossOutput · preserveLowConfidence · oracleField · judgmentSlots · evidenceForm)은 **기본 on**이다(v4.42.0 — S25p peer-review
 //     판정 PASS). 끄는 값(false · crossOutput 'full')을 주고 structuralContext 에서 §6 을 빼면 모든 콜의 프롬프트·스키마가 기준(v4.39.1)과
 //     바이트 단위로 같다 — 롤백 경로(브리프는 Lead 가 조립한다 — 이 스크립트는 §6 을 거르지 못한다).
 //     review-live 의 같은 이름 옵션은 기본 off 다(S25 미달). 워크플로별 기본값: tests/workflows/default-off-regression.js 의 defaultOn.
@@ -22,6 +22,8 @@
 //   oracleField: 켜지면 이슈 항목 스키마(Stage 1 · craft · 교차 additions · counter missedIssues)에 `oracle`(판별 방법) 필수 필드가 붙는다
 //     (F-072 — SKILL.md Gather 2.5 가 oracle 을 요구했는데 스키마에 자리가 없어 description 산문 끝에 섞이고 누락도 통과했다 ·
 //     tests/workflows/review-schemas.js). 사본에만 붙인다 — 끄면 스키마가 기준과 바이트 단위로 같다.
+//   evidenceForm: 켜지면 이슈 항목 스키마 사본의 evidence 설명에 근거 꼴을 싣는다 — 인용마다 그 글자가 든 파일 `path:line` 을 앞에 · 백틱 안은 원문 그대로 ·
+//     심볼 이름 · 검색 패턴 · 요약은 백틱 밖(scripts/review_merge.py 근거 재실측이 글자 그대로 대조하는 꼴 · F-775). 끄면 스키마가 기준과 바이트 단위로 같다.
 //   judgmentSlots: 켜지면 판정 한계 칸이 생긴다 — axisCoverage gap · Stage 1 결과 unverifiedPremises(반환 reviews[] 에 그대로 실린다) ·
 //     이슈 limits · Stage 1 동적 축 질문 블록(F-559 · F-448 · F-178 · F-117 · tests/workflows/review-schemas.js). 사본에만 붙인다.
 //   catalogHits: 켜지면(Tier 3) counter 프롬프트에 [점검 카탈로그] 1줄 · 스키마 사본에 catalogHits(catalogId · target · verdict) 필수 칸 —
@@ -36,6 +38,9 @@
 //   반환(Tier 3): { mode:'workflow', tier, reviews:[...], issues, crossAdjustments:{archOnPeers,qualityOnPeers},
 //                  strengthChallenges, distribution, metrics }  또는 { mode:'fallback', reason, metrics }.
 //     ⛔ `counter` 키는 없다 — counter DA 산출은 `strengthChallenges`로 반환된다.
+//   inputEcho: mode:'workflow' 반환 셋(Tier 2 미발화 · Tier 2 교차 · Tier 3)에 { intentContext } — 받은 글 그대로(Workflow JS 엔 해시가 없다).
+//     Lead 가 반환을 workflow-result.json 에 저장하면 Tier ≥ 2 Curate 검사기 · render 가 scripts/review_brief.py intent_echo_ok 로
+//     intent-context.md 바이트와 대조한다(tests/workflows/target-arch-arch-lens.js). fallback 반환에는 없다.
 //   Workflow 외부(Lead 책임 유지): Confidence Matrix 계산(독립성 가중=판단) / origin severity 보정 /
 //     GPT DA(스크립트 밖 — Lead가 /fz-gpt, cross-provider 스폰 금지 — 마이그레이션 결정) / dedup+투표 / wall-clock.
 //   base 원본은 Lead가 Gather에서 prefetch하여 basePath로 전달 (LB1 — 에이전트가 SendMessage로 요청하지 않음).
@@ -433,7 +438,7 @@ if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(EFFORT)) {
   fallbackCount += 1
   return { mode: 'fallback', reason: `args invalid: effort=${JSON.stringify(input.effort)}`, metrics: metrics(0) }
 }
-const badOpts = ['craftAxes', 'crossRequiredFields', 'preserveLowConfidence', 'oracleField', 'judgmentSlots', 'catalogHits']
+const badOpts = ['craftAxes', 'crossRequiredFields', 'preserveLowConfidence', 'oracleField', 'judgmentSlots', 'catalogHits', 'evidenceForm']
   .filter(k => input[k] != null && ![true, false, 'true', 'false'].includes(input[k]))
   .concat(input.crossOutput != null && !['delta', 'full'].includes(input.crossOutput) ? ['crossOutput'] : [])
   .map(k => `${k}=${JSON.stringify(input[k])}`)
@@ -465,6 +470,15 @@ const TARGET = `[리뷰 대상] diff 파일: ${primaryDiff} (Read로 로드)\n[�
 // 구조 축 브리프 — arch 렌즈에만 주입 (modules/review-structural-axes.md §2).
 // quality/correctness는 결함 축을 유지해야 하고, A/B 검증도 review-arch 1개로만 이뤄졌다.
 const structuralLine = input.structuralContext ? `\n[구조 축 — 이 렌즈 전용] ${input.structuralContext}` : ''
+// 목표 구조 선례 우선순위 (G2) — intentContext 에 `## 목표 구조` 절이 있을 때만 arch 렌즈(Stage 1)에 한 줄. 절 판정은 제목 줄 전체 일치로
+//    scripts/review_brief.py parse_target 과 같은 꼴이다(`## 목표 구조 메모` · `### 목표 구조` 는 다른 절). CRLF 를 LF 로 바꾼 뒤 '\n' 로만 나눈다 —
+//    JS m 플래그는 '\r' 도 줄 끝으로 봐서 Python re.M 과 갈리고, CRLF 관점 파일은 Python 이 정규화한다(F-780 m4). ⛔ 절이 없으면 빈 문자열 — 모든 콜의 프롬프트가 이 줄을 넣기 전과 바이트 같다
+//    (tests/workflows/target-arch-arch-lens.js). 판정 규칙(G4)은 이 줄에 싣지 않는다.
+const TARGET_ARCH_H = /^##[ \t]+목표 구조[ \t]*$/
+const targetArchLine = typeof input.intentContext === 'string' && input.intentContext.replace(/\r\n/g, '\n').split('\n').some(l => TARGET_ARCH_H.test(l))
+  ? '\n[목표 구조 — 이 렌즈 전용] architecture · placement 축과 관례 판단의 선례 우선순위: ① [변경 의도] `## 목표 구조` 절의 닻이 가리키는 참조 모듈 → ' +
+    '② 그 패턴을 목표가 말하지 않으면 최근 추가 파일 → ③ 목표가 선언된 저장소에서 저장소 전체 다수는 기준이 아니다(기록만). 레거시 줄의 경로는 선례가 아니다.'
+  : ''
 // craft 축 — arch 렌즈에만(structuralLine 과 같은 이유 — modules/review-structural-axes.md §2·§6). ⛔ 기본 on — false 로 끄면 빈 문자열이다.
 // ⛔ projectRulesPath 는 craftAxes 의 하위 옵션이다 — craftAxes:false 와 함께 넘겨도 경로를 바꾸지 않는다.
 const craftOn = !(input.craftAxes === false || input.craftAxes === 'false')
@@ -547,6 +561,23 @@ function withOracle(schema) {
   })(copy)
   return copy
 }
+// 근거 꼴 (F-775) — ⛔ 기본 on(false 로 끈다). 이슈 항목 evidence 설명을 병합기가 대조하는 꼴로 바꾼 **사본**을 만든다(원 설명은 앞에 그대로 둔다).
+//    렌즈가 출처를 '이야기하는 파일' 로 적거나 코드를 줄여 적으면 병합기는 글자를 못 찾아 hold 한다(PR 사본 재생: 근거 hold 23/32).
+const evidenceFormOn = !(input.evidenceForm === false || input.evidenceForm === 'false')
+const EVIDENCE_FORM = '실제 diff/파일 인용 — 추측 금지. 병합기가 글자 그대로 대조한다: 인용마다 바로 앞에 그 글자가 든 파일의 `path:line`' +
+  '(diff 줄 번호나 이야기하는 다른 파일이 아니다) · 백틱 안은 그 파일 원문 그대로(한 줄이나 붙은 줄 — 줄이거나 합치거나 고치지 않는다 · ' +
+  '떨어진 두 조각은 … 로 순서대로). 심볼 이름 · 검색 패턴 · 요약은 백틱 밖 맨 글로'
+function withEvidenceForm(schema) {
+  if (!evidenceFormOn) return schema
+  const copy = JSON.parse(JSON.stringify(schema))
+  ;(function walk(n) {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n.required) && n.required.includes('discoveryAxis') && n.properties && n.properties.evidence)
+      n.properties.evidence = Object.assign({}, n.properties.evidence, { description: EVIDENCE_FORM })
+    for (const v of Object.values(n)) walk(v)
+  })(copy)
+  return copy
+}
 // 재고지 줄의 키 목록 — withOracle 과 같은 규칙(이슈 항목이면 oracle 을 더한다 · 동치는 tests/workflows/cross-required-fields.js 가 보낸 스키마와 대조)
 const oracleKeys = keys => oracleOn && keys.includes('discoveryAxis') && !keys.includes('oracle') ? [...keys, 'oracle'] : keys
 // 교차 스테이지 필수 필드 재고지 (S17) — ⛔ 기본 on(false 로 끈다). 켜면 Stage 2 프롬프트에 additions 항목의 required 키를 **스키마에서 읽어** 적는다.
@@ -569,8 +600,8 @@ const lowConfOn = !(input.preserveLowConfidence === false || input.preserveLowCo
 const EARLY_FILTER_DESC = PeerReviewSchema.properties.issues.items.properties.confidence.description
 const LENS_OVERRIDE = !lowConfOn ? OVERRIDE : OVERRIDE.replace('confidence 80 미만은 보고하지 않는다. ',
   '[후보 보존] confidence 는 0-100 값으로 달되 낮다고 빼지 않는다 — 게시 여부는 병합이 정한다. ')
-const lensSchema = schema => withSlots(withOracle(!lowConfOn ? schema :
-  JSON.parse(JSON.stringify(schema).split(EARLY_FILTER_DESC).join('0-100 — 낮아도 보고한다(게시 등급은 병합이 정한다)'))))
+const lensSchema = schema => withSlots(withEvidenceForm(withOracle(!lowConfOn ? schema :
+  JSON.parse(JSON.stringify(schema).split(EARLY_FILTER_DESC).join('0-100 — 낮아도 보고한다(게시 등급은 병합이 정한다)')))))
 // 점검 카탈로그 (round 2 S19) — 기본 on(이 워크플로의 옵션 묶음). 카탈로그 본문은 agents/review-counter.md(매 spawn 주입)에 있고 여기는
 //    적용 결과 칸만 counter 스키마 **사본**에 붙인다 — false 면 콜 입력이 기준과 바이트 단위로 같다. 항목에 severity · evidence 를 두지 않는다
 const catalogOn = !(input.catalogHits === false || input.catalogHits === 'false')
@@ -590,7 +621,7 @@ const catalogLine = !catalogOn ? '' :
 phase('Stage 1: arch/quality/correctness 독립 리뷰')
 const [arch, quality, correctness] = await parallelWithRetry([
   () => callAgent(
-    `${LENS_OVERRIDE}\n[역할] 아키텍처 리뷰어(review-arch 렌즈) — 설계 결정·레이어 위반·확장성\n${TARGET}${structuralLine}${craftLine}\n` +
+    `${LENS_OVERRIDE}\n[역할] 아키텍처 리뷰어(review-arch 렌즈) — 설계 결정·레이어 위반·확장성\n${TARGET}${structuralLine}${craftLine}${targetArchLine}\n` +
     `[목표] 아키텍처 관점 issues (id는 A1, A2...) + strengths(max3) + overall_assessment. 각 issue에 evidence 인용 + origin.${slotsLine}`,
     { label: 'stage1-arch', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: lensSchema(craftOn ? ArchCraftSchema : PeerReviewSchema) }),
   () => callAgent(
@@ -630,6 +661,7 @@ if (!deep && !trigger.fire) {
     mode: 'workflow', tier: 2, reviews, issues: allIssues,
     stage2Ran: false, stage2Trigger: trigger,
     ...(craftOn ? { craftAxes: craftSummary(allIssues, arch) } : {}),
+    inputEcho: { intentContext: input.intentContext },
     metrics: metrics(reviews.length === 3 ? 1 : 0),
   }
 }
@@ -706,6 +738,7 @@ if (!deep) {
     stage2Ran: stage2Actually, stage2Trigger: trigger,
     ...(crossDeltaOn ? { crossCoverage } : {}),   // ⛔ 기본(delta)은 crossCoverage 를 더한다 — 'full'(롤백)이면 반환 모양이 기준과 같다
     ...(craftOn ? { craftAxes: craftSummary(tier2Issues, arch) } : {}),
+    inputEcho: { intentContext: input.intentContext },
     // ⛔ 완주 = 완전 완주 stage 수(Tier 3 의 s1full 과 같은 식) — Stage 1 은 세 렌즈가 모두 있을 때만 완주다.
     //    이전 판은 Stage 1 을 항상 1 로 셌다 — correctness 가 죽어도 교차가 돌면 "완주 2/2" 를 냈다(S24a 실패 주입 재현).
     metrics: metrics((reviews.length === 3 ? 1 : 0) + (archOnPeers && qualityOnPeers ? 1 : 0)),
@@ -787,5 +820,6 @@ return {
   strengthChallenges,  // counter의 strength 반례 (Lead 판정 입력)
   ...(catalogOn ? { catalogHits: counter && Array.isArray(counter.catalogHits) ? counter.catalogHits : [] } : {}),   // false 면 반환 모양이 기준과 같다
   distribution: dist,
+  inputEcho: { intentContext: input.intentContext },   // 받은 글 그대로 — Tier ≥ 2 Curate · render 의 intent_echo_ok 입력
   metrics: metrics(stagesCompleted),  // Lead가 experiment-log §5.7 fz-peer-review 테이블 기록
 }

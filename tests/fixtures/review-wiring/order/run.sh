@@ -38,6 +38,8 @@ done
 nohas modules/fz-gpt-subcommands-aux.md '런처 `--rules-index` 에 **같은 파일**' '규칙 레코드와 원문 색인을 같은 파일로 주지 않는다'
 has modules/fz-gpt-subcommands-aux.md '--deny "$WORK_DIR"' '정본 호출이 작업 폴더를 deny 로 넘긴다'
 has skills/fz-peer-review/SKILL.md '--deny "${WORK_DIR}"' '기본 호출이 작업 폴더를 deny 로 넘긴다'
+# 요청 관점 — 정문이 --requirement 바이트를 근거 폴더의 review-perspective.md 와 결속한다(C-12) · 정본 호출이 그 파일을 넘겨야 거부되지 않는다(F-762)
+has skills/fz-peer-review/SKILL.md '--requirement "${WORK_DIR}/review-perspective.md"' '기본 호출이 요청 관점 파일을 --requirement 로 넘긴다'
 has skills/fz-review/SKILL.md '--deny {WORK_DIR}' 'opt-in 호출이 작업 폴더를 deny 로 넘긴다'
 has skills/fz-plan/SKILL.md '--deny {WORK_DIR}' 'plan 호출이 작업 폴더를 deny 로 넘긴다'
 has skills/fz-review/SKILL.md 'locatedFindings: true' '--gpt-independent 면 위치 필드를 켠다'

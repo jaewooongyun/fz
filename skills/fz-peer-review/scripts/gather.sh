@@ -616,6 +616,72 @@ for a in "$INCOMING"/*; do
   moved=$((moved+1))
 done
 [ "$moved" -gt 0 ] || die 4 "옮길 산출물이 없다 — 수집이 비었다"
+# 새 수집 = 새 실행 — 앞 실행의 하류 교차 판정 결과(Curate peer-da · Tier 3 DA · WORK_DIR 바로 아래)를 치운다. 남기면 검사기가 같은 이슈 id 의
+#   옛 판정을 지금 카드의 출처로 받고, 이번에 건너뛴 정당한 unavailable 을 옛 판정과 대조해 막는다(GPT check P2 · F-764 · 회귀: gather-pr-mode --cells ci)
+for f in gpt-crossmodel-result.json gpt-da-result.json; do
+  rm -f "$WORK_DIR/$f" "$WORK_DIR/$f.session" "$WORK_DIR/$f.stream.log"
+done
+
+# ── CI 신호 (F-766 · PR 만) ──────────────────────────────────
+# fork PR 은 pull_request 워크플로가 조용히 돌지 않을 수 있다 — 검사 목록에 실패가 없어 리뷰가 'CI 통과' 로 읽혔다.
+#   판정은 ci_status.py 가 한다(기대 = head 의 pull_request 워크플로 · 관측 = statusCheckRollup CheckRun 의 workflowName).
+#   여기는 입력만 모은다 — rollup 은 따로 부른다(위 pr-meta.json 요청 · 산출물을 바꾸지 않는다) · 워크플로는 head/ 와 같은
+#   `git show <head ref>:<경로>` 로 임시 폴더에 꺼낸다(head/ 스냅샷 · 그 수에 섞지 않는다).
+# ⛔ 어떤 실패도 gather 를 멈추지 않는다 — '확인 불가' 꼴을 쓰고 GATHER-NOTE 를 남긴다('미실행 0' 으로 쓰지 않는다).
+#    입력이 없으면 ci_status.py 가 스스로 '확인 불가' 로 적는다. 이 블록이 직접 쓰는 꼴은 ci_status.py 자체가 실패했을 때뿐이다.
+# ⛔ 워크플로 일부만 꺼냈으면 폴더째 버린다 — 줄어든 기대 집합은 '미실행 0' 을 거짓으로 만든다.
+# ⛔ evidence/ 는 Lead 가 채우는 폴더다 — 위 이동 루프(이름 통째 교체)에 싣지 않고 이 파일 하나만 임시 이름 → mv 로 바꾼다.
+#    회귀: tests/fixtures/peer-review/gather-pr-mode/ (--cells ci)
+CI_OUT="$WORK_DIR/evidence/ci-status.md"
+if $is_pr; then
+  CI_WHY="" CI_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-ci.XXXXXX")" || CI_TMP=""
+  if [ -n "$CI_TMP" ]; then
+    gh pr view "$TARGET" --json statusCheckRollup,isCrossRepository > "$CI_TMP/pr.json" 2>/dev/null \
+      || { rm -f "$CI_TMP/pr.json"; echo "GATHER-NOTE: gh pr view statusCheckRollup 실패 — CI 신호는 '확인 불가' 로 적는다" >&2; }
+    if [ -n "$HEAD_REF" ] && [ "$(git cat-file -t "${HEAD_REF}:.github/workflows" 2>/dev/null)" = "tree" ]; then
+      mkdir -p "$CI_TMP/workflows"
+      # 목록을 파일로 받고 종료 코드를 본다 — 프로세스 치환은 ls-tree 실패를 빈 목록으로 삼켜 빈 폴더(기대 0 · '미실행 0')를 남겼다(F-780 m5)
+      git ls-tree -z "${HEAD_REF}:.github/workflows" > "$CI_TMP/ls-tree" 2>/dev/null || {
+        rm -rf "$CI_TMP/workflows" "$CI_TMP/ls-tree"
+        echo "GATHER-NOTE: head 워크플로 목록 읽기 실패(git ls-tree) — 기대 집합을 모른다(CI 신호 '확인 불가')" >&2; }
+      [ -f "$CI_TMP/ls-tree" ] && while IFS= read -r -d '' ent; do
+        wf="${ent#*$'\t'}"
+        case "${ent%%$'\t'*}" in "100644 blob "*|"100755 blob "*) ;; *) continue ;; esac
+        case "$wf" in *.yml|*.yaml) ;; *) continue ;; esac
+        git show "${HEAD_REF}:.github/workflows/${wf}" > "$CI_TMP/workflows/$wf" 2>/dev/null && continue
+        rm -rf "$CI_TMP/workflows"
+        echo "GATHER-NOTE: head 워크플로 읽기 실패(${wf}) — 일부만으로 대조하지 않는다(CI 신호 '확인 불가')" >&2
+        break
+      done < "$CI_TMP/ls-tree"
+    fi
+    python3 "$HERE/ci_status.py" --pr-json "$CI_TMP/pr.json" --workflows "$CI_TMP/workflows" --out "$CI_TMP/ci-status.md" \
+      >/dev/null 2>"$CI_TMP/err" || CI_WHY="ci_status.py exit $? — $(head -1 "$CI_TMP/err" 2>/dev/null | cut -c1-120)"
+    [ -n "$CI_WHY" ] || [ -s "$CI_TMP/ci-status.md" ] || CI_WHY="ci_status.py 가 산출물을 쓰지 않았다"
+  else
+    CI_WHY="임시 폴더 생성 실패"
+  fi
+  mkdir -p "$WORK_DIR/evidence" 2>/dev/null
+  if [ -z "$CI_WHY" ]; then
+    cp "$CI_TMP/ci-status.md" "$CI_OUT.$$" 2>/dev/null || CI_WHY="evidence/ 로 복사 실패"
+  fi
+  if [ -n "$CI_WHY" ]; then
+    printf 'CI 신호: 미실행 0 · 확인 불가 1 · cross-repo unknown\n\n기준: 대조하지 않았다(판정기 실패)\n\n## 미실행\n\n(없음)\n\n## 확인 불가\n\n- ci_status.py — 확인 불가(%s)\n' \
+      "$CI_WHY" > "$CI_OUT.$$" 2>/dev/null
+  fi
+  if mv "$CI_OUT.$$" "$CI_OUT" 2>/dev/null; then
+    ci_head="$(head -1 "$CI_OUT")"
+    case "$ci_head" in
+      *"확인 불가 0 ·"*) ;;
+      *) echo "GATHER-NOTE: CI 신호 확인 불가 — '${ci_head}'${CI_WHY:+ · $CI_WHY} (evidence/ci-status.md · gather 는 계속한다)" >&2 ;;
+    esac
+  else
+    rm -f "$CI_OUT.$$" "$CI_OUT"
+    echo "GATHER-NOTE: evidence/ci-status.md 를 쓰지 못했다 — CI 신호 없음(gather 는 계속한다)" >&2
+  fi
+  [ -n "$CI_TMP" ] && rm -rf "$CI_TMP"
+else
+  rm -f "$CI_OUT"   # 브랜치 대상 — rollup 이 없다. 같은 WORK_DIR 에 남은 옛 PR 실행의 CI 신호를 이번 결과로 읽지 않게
+fi
 
 # ⛔ base 원본 **전건 실패**는 exit 0 으로 넘기지 않는다. origin(regression vs pre-existing)
 #    판정 근거가 통째로 없는데 스크립트가 성공을 반환하면, 리뷰는 근거 없이 진행된다.
@@ -633,8 +699,9 @@ rm -rf "$STAGE_DIR"
 added=$(awk '{a+=$1} END{print a+0}' "$WORK_DIR/numstat.txt")
 deleted=$(awk '{d+=$2} END{print d+0}' "$WORK_DIR/numstat.txt")
 echo "수집 완료 — base=$BASE / +$added −$deleted / base 원본 ${saved}/${expected}개 · head 원본 ${hsaved}/${hexpected}개"
-echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · existing-threads.json · target.json · base-sha.txt"
+echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR)"
 [ -f "$WORK_DIR/evidence-move-drift.md" ] && echo "  ⭐ evidence-move-drift.md — 이동 리팩토링 감지. 동등성과 **별개 축**이다"
+$is_pr && [ -f "$WORK_DIR/evidence/ci-status.md" ] && echo "  $(head -1 "$WORK_DIR/evidence/ci-status.md") — evidence/ci-status.md"
 grep -q '⛔ \*\*head 커밋' "$WORK_DIR/review-surface.md" 2>/dev/null && \
   echo "⚠️  중복 커밋 감지 — review-surface.md 를 먼저 읽어라. Tier 판정이 부풀려져 있다"
 echo "⛔ Lead 가 채울 것: old-new-pairs · producer-consumer · caller-analysis · convention-samples · semantic-mapping · open-observations(Tier 2/3) (Tier 별 canonical set 참조)"

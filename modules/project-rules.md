@@ -25,8 +25,10 @@
    - 지침 파일은 이름이 `CLAUDE.md` · `CLAUDE.local.md` · `AGENTS.md` · `GEMINI.md` 인 파일(하위 폴더 포함)과 `.github/copilot-instructions.md` 다. `.git` · `node_modules` 같은 산출물 폴더는 건너뛴다
    - 지침이 없으면 `absent: true` 로 끝난다(exit 0). ⛔ exit 2 는 폴더를 읽지 못한 것이다 — 통과가 아니다
    - absent 인데 저장소 밖 지침이 저장소 안 문서를 가리키면 `candidates: [{path, via}]` 가 붙는다(F-513). 링크 출처는 상위 폴더의 고정 이름 지침(`--ancestor-stop DIR` 까지 · 기본 `$HOME`)과 `--link-source FILE` 이다. 추출기는 링크 경로만 뽑고, 출처 본문과 후보 문서는 색인에 넣지 않는다
-   - ⛔ **absent + candidates → architecture 행 gap(사유)**. 지침이 있을 수 있는데 색인에 없다는 뜻이다. '지침 없음'을 '위반 없음'으로 읽지 않는다. 사유에 후보 경로를 적는다. 후보 문서를 규칙 근거로 쓰려면 사용자가 그 문서를 지침으로 확정해야 한다
-   - ⛔ **absent + dropped_outside(N) → architecture 행 gap(사유: 저장소 밖으로 풀린 지침 링크 N개)**. 링크 출처가 저장소 밖 실재 문서를 가리켜 버렸다는 뜻이다 — 다른 경로의 워크트리를 `--project` 로 주면 상위 지침 링크가 메인 체크아웃으로 풀린다. '지침 없음'으로 읽지 않는다(F-560)
+   - ⛔ **absent + candidates → 후보 문서를 규칙 근거로 쓰지 않는다**(쓰려면 사용자가 그 문서를 지침으로 확정해야 한다). 지침이 있을 수 있는데 색인에 없다는 뜻이다 — '지침 없음'을 '위반 없음'으로 읽지 않고 architecture 행 사유에 후보 경로를 적는다
+   - ⛔ **규칙 원문이 없어도 구조 축(architecture · placement)은 판정한다**(F-762) — 저장소 안 근거(같은 종류 선례 모듈 · 바뀐 공용 타입의 계약 주석 · 요청 관점 · 일반 모듈화 원칙)로 판정하고 근거를 인용한다. 그 근거가 하나도 없을 때만 gap(사유에 없는 근거를 적는다). GPT 쪽 같은 기준은 리뷰어 역할 스킬의 `When Project Guidelines Are Absent` 절
+   - ⛔ **목표 구조 노트는 규칙 레코드가 아니다** — 피어 리뷰 요청 관점의 `## 목표 구조` 절은 색인 · 검증(§2 3)을 거치지 않으므로 `ruleRef` 로 인용하지 않고 H(아키텍처 규칙)를 그것으로 지적하지 않는다. 목표가 선언되면 위 줄의 '같은 종류 선례 모듈' 은 목표 참조 모듈 → 최근 추가 파일 순이고 저장소 전체 다수는 기준이 아니다 — 선례 순서 · 판정 규칙은 `modules/review-structural-axes.md` § E
+   - ⛔ **absent + dropped_outside(N) → architecture 행 사유에 '저장소 밖으로 풀린 지침 링크 N개'**(구조 축 판정은 위 줄과 같다). 링크 출처가 저장소 밖 실재 문서를 가리켜 버렸다는 뜻이다 — 다른 경로의 워크트리를 `--project` 로 주면 상위 지침 링크가 메인 체크아웃으로 풀린다. '지침 없음'으로 읽지 않는다(F-560)
    - ⛔ 한계: 다른 경로의 워크트리를 `--project` 로 주면 상위 지침의 링크가 저장소 밖으로 풀려 후보가 0건이 된다
 2. **규칙 레코드** — 모델이 색인(필요하면 코드)을 읽고 §3 형식으로 쓴다
 3. **검증** — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_project_rules.py" --check rules.json --index index.json --project {대상 저장소}`. **exit 0 인 레코드만** 쓴다

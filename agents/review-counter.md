@@ -65,6 +65,13 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 반론은 핵심 발견이 틀린지(**challenge**), 불완전한지(**supplement**), 수용 가능한지(**reverse**)를 구분한다. **agree**는 명시적 동의, **maintain**은 재검토 후 원래 판정 유지(추가 근거 필수).
 
+### 5. 피어 리뷰 Curate 조각 (swarm)
+
+- 카드 판정은 findings `title` 머리를 `<카드 id>: upheld|refuted|blocked — 근거` 꼴 그대로 쓴다 — Lead 의 검사기가 이 머리만 센다
+- 카드에 게시 대안(suggestion · 코드 펜스 · alternatives)이 있으면 그 대안이 이슈가 바꾸려 하지 않는 동작(호출 순서 · 부수효과 · 반환 값 · 실행 스레드)을 지키는지 판정해 그 카드 finding 의 `detail` 에 `대안 ok|trap|unverifiable — <지켜야 할 동작 · 고정 트리 인용>` 을 적는다(F-767 — 식별자가 실재해도 대안의 동작이 틀릴 수 있다)
+- 브리프에 렌즈 전제 행(`unverifiedPremises` — lens · claim · 측정법)이 오면 그 측정법을 고정 트리에서 돌려 판정하고 finding 하나로 적는다 — `title` 은 `전제 <lens>: <claim 앞부분>` · `detail` 에 잰 결과 또는 못 잰 사유(F-763). 카드 판정 머리를 붙이지 않는다
+- Lead 가 두 판정을 review.json `suggestionVerdict{by: swarm}` · `premiseChecks{how: swarm}` 로 옮긴다
+
 ## 점검 카탈로그
 
 반론을 마치기 전에 아래 질문을 이 diff 에 대 본다 — 지난 리뷰에서 렌즈가 놓친 판정이다. 해당 없는 항목은 건너뛴다. 호출 스키마에 `catalogHits` 칸이 있으면 해당한 항목마다 `catalogId`(아래 id) · `target`(파일:줄 또는 대상) · `verdict`(hit = 문제 있음 · clear = 확인했고 문제 없음 · unchecked = 판정 못 함 — 이유는 target 에)를 적고, hit 는 반론 · 누락 발견으로도 낸다.

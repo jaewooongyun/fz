@@ -103,6 +103,20 @@ def cells(env, tag0):
             os.symlink(w, f"{nopy}/{tool}")
     p = subprocess.run(["/bin/bash", env.GC, "check", "--cd", env.REPO, "--out", f"{kd}/o"], env={"PATH": nopy, "HOME": env.H}, capture_output=True, text=True)
     check("(c) python3 missing -> 11", p.returncode == 11, f"rc={p.returncode} {p.stderr[-120:]}")
+    # F-762 — peer-independent-review needs --requirement (the perspective both models get): without it the resolver refuses 10 before
+    #   any adapter. Control: the same folder with --requirement gets past the resolver (refused later by the slot check — CLI still 0)
+    kd = env.kdir("pir-req")
+    os.makedirs(f"{kd}/ev/evidence")
+    open(f"{kd}/ev/tier.txt", "w").write("1\nrationale: fixture\n")
+    open(f"{kd}/ev/diff.patch", "w").write("diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n")
+    open(f"{kd}/ev/review-perspective.md", "w", encoding="utf-8").write("## 요청 원문\nfixture\n")
+    pir = 'peer-independent-review --evidence-root "$K/ev" --tier 1 --diff "$K/ev/diff.patch" --arm A --run-id r --out-dir "$K/out"'
+    p, entry, cli = gate(env, kd, pir)
+    pc, entry_c, cli_c = gate(env, kd, pir + ' --requirement "$K/ev/review-perspective.md"')
+    check("peer-independent-review-requires-requirement: no --requirement -> 10 · nothing run",
+          p.returncode == 10 and not entry and not cli and "needs --requirement" in p.stderr
+          and pc.returncode == 10 and not entry_c and not cli_c and "needs --requirement" not in pc.stderr and "evidence slots" in pc.stderr,
+          f"rc={p.returncode} {p.stderr.strip()[-160:]} · control rc={pc.returncode} {pc.stderr.strip()[-160:]}")
 
     # (d) cleanup only by the lock owner; the --session-file input survives (same file and symlink alias)
     kd = env.kdir("d", "final")

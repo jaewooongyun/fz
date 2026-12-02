@@ -193,6 +193,11 @@ PR의 핵심 패턴과 **같은 패턴의 다른 모듈** 코드를 수집한다
 | Pattern | PR Code | Module A | Module B | Module C | Convention? |
 |---------|---------|----------|----------|----------|------------|
 
+⛔ 목표 구조가 선언된 리뷰(`review-perspective.md` 의 `## 목표 구조` — § h)는 표본을 목표 · 최근 추가 · 레거시로 나눠 센다. 판정 기준 = `목표`(목표 절 닻이 가리킨 참조 모듈) · `최근 추가`(목표 참조가 그 패턴을 담지 않을 때 — `target-ref/recent-additions.tsv`) — 레거시 다수는 기록만 하고 기준으로 쓰지 않는다. 최근 창을 못 재면(`review_brief.py` recent 판정 불가) 판정 기준은 `목표` 만이고, 이슈 `conventionBasis` 는 `recent: "unavailable"` + `note` 에 그 도구 줄(`review_brief: 판정 불가 — …`) 원문이다. 이슈의 `conventionBasis` 가 이 행을 옮긴다(`scripts/check_comment_worthy.py` 머리말 '목표 구조'):
+
+| Pattern | PR Code | 목표 N:M | 최근 추가 N:M | 레거시 N:M | 판정 기준 |
+|---------|---------|----------|---------------|------------|-----------|
+
 ### g. Lead 미판정 관찰 → `evidence/open-observations.md`
 
 > 관측 사례(F-105): Lead 가 Gather 중 `suspend()` 는 `pauseAd()` + `pause()` 둘 다, `resume()` 은 `resumeAd()` 만 부르는 비대칭을 직접 보고 "확인 필요" 로 자기 TODO 에 두었다. evidence 어디에도 적지 않아 렌즈 3개와 GPT challenger 가 모두 그 지점을 보고하지 않았다 — 관측 사실은 InputHygiene 이 허용하는데 수집 절차가 시키지 않았다.
@@ -203,7 +208,24 @@ Gather 중 Lead 가 눈으로 본 이상 신호 가운데 그 자리에서 판�
 - 판정 요청 문장을 붙이지 않는다 — 렌즈가 스스로 보게 두고, 렌즈가 보지 않으면 Lead 가 직접 판정한다.
 - 어느 Tier 에서 요구하는지와 skip 표기는 `modules/peer-review-tiers.md` § Tier-Adaptive Evidence 의 `open-observations` 행이 정한다.
 
+### h. 목표 구조 → `evidence/brief-check.json` · `target-ref/`
+
+사용자가 목표 구조 노트 파일을 지정하면 Lead 가 그 본문을 `review-perspective.md` 의 `## 목표 구조` 절로 **그대로** 복사한다(요약 · 보충 금지 — 두 모델이 같은 원천을 받는다). 절차 · 명령은 아래 **브리프 절차**다(SKILL Gather 5.5 가 순서만 두고 이 절을 가리킨다).
+
+- 줄 꼴 — 글머리 한 줄 = 한 규칙: ``- <규칙> — 닻: `<저장소 상대 경로>[:줄]`[ · `…`]``(닻 키는 `닻:` 또는 `anchor:`). `레거시` · `legacy` 로 시작하는 줄은 레거시 목록이다(닻 = 레거시 예시 경로 — 선례로 쓰지 않는다)
+- 닻 검사 — `scripts/review_brief.py` check 가 리뷰 대상 SHA 의 **전체 트리**에서 닻마다 실재를 본다(Gather 의 `head/` 는 부분 집합이라 쓰지 않는다)
+- ⛔ 낡은 닻(그 SHA 에 없는 경로) · 닻 없는 줄은 stderr `NOTE-STALE` 이고 `brief-check.json` 의 `stale` · `unanchored` 에 남는다 — **그 줄을 판정 근거로 쓰지 않는다**. 렌더가 리포트 `## 목표 구조 노트` 에 낡은 닻 줄을 그린다(게시 body 에는 없다)
+- 목표 절의 닻 코드와 최근 추가 본문은 `review_brief.py` snapshot 이 `target-ref/tree/` 로 꺼낸다(상한을 넘으면 `target-ref/TRUNCATED`) — 선례 순서 · 판정은 `modules/review-structural-axes.md` § E
+
 ---
+
+**브리프 절차** (Gather 5.5 — tier.txt 뒤 · 근거 슬롯 검사 전 · SKILL 에서 옮긴 원문)
+
+tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 목표 절이 있거나 Tier ≥ 2 면 슬롯 검사가 `brief-check.json` 을 요구한다(목표 절 없는 Tier 0/1 은 1 만 쓰고 2 ~ 4 를 건너뛴다 — 지금과 같다). 저장소 = 리뷰 대상 저장소의 git 루트(절대) · SHA = `target.json` 의 `sha` — 저장소를 못 읽으면 `scripts/git_prep.py` tree 산출 `swarm-tree-<sha>` 를 `--tree` 로:
+1. `${WORK_DIR}/review-perspective.md` — GPT 독립 첫 패스면 Tier 와 무관하게 필수(정문 `--requirement` 결속 — 없으면 10) · 원문 복사 절만: `## 요청 원문` · `## 수용 기준`(티켓 · PR 본문 원문 · 선택) · `## 리뷰 요청 관점`(사용자가 지정한 축 원문 · 선택) · `## 목표 구조`(사용자가 지정한 목표 구조 노트 파일 복사 · 선택 · 줄 꼴 `modules/evidence-collection.md` § h). ⛔ Lead 요약 · 가설 · 발견 · 예상 결함 · `requirements.md` 전문은 넣지 않는다
+2. (Tier ≥ 2) `${WORK_DIR}/intent-context.md` — Workflow `args.intentContext` 로 넘길 글을 먼저 이 파일에 쓰고, 넘길 때 파일 내용을 바이트 그대로 쓴다(목표 절이 있으면 그 절을 글자 그대로 포함 · 허용 · 금지는 `modules/evidence-collection.md` § InputHygiene)
+3. `review_brief.py check` — `python3 "${FZ_PLUGIN_ROOT}/scripts/review_brief.py" check --perspective "${WORK_DIR}/review-perspective.md" [--intent "${WORK_DIR}/intent-context.md"(Tier ≥ 2 필수)] --repo {git 루트} --sha {target sha} --out "${WORK_DIR}/evidence/brief-check.json"` — exit 0 ok(stderr `NOTE-STALE` = 낡은 닻 · 닻 없는 줄 — 그 규칙은 근거로 쓰지 않는다) · 1 reject(의도 글의 저장소 밖 경로 · 목표 절 대칭 누락 — 고쳐 다시) · 2 판정 불가(⛔ 통과 아님). 관점 · 의도 글을 고치면 다시 돈다(해시 결속)
+4. `review_brief.py recent --repo {git 루트} --base "$(cat "${WORK_DIR}/base-sha.txt")" --out "${WORK_DIR}/target-ref/recent-additions.tsv"`(base 커밋 시각 기준 6개월 창 · exit 2 = 얕은 이력 · git 실패 — 0건이 아니다) → `review_brief.py snapshot --perspective … --repo … --sha … [--recent …] --diff {review-surface.patch — 없으면 diff.patch} --out "${WORK_DIR}/target-ref"`(목표 절의 닻 · 최근 추가 본문 — 목표 절이 없으면 본문을 꺼내지 않는다). `target-ref/` 는 GPT `--snapshot` 과 Claude 렌즈 `evidencePaths` 가 함께 받는다(입력 대칭)
 
 ## 참조 스킬
 
@@ -232,7 +254,7 @@ Gather 중 Lead 가 눈으로 본 이상 신호 가운데 그 자리에서 판�
 |---|---|
 | PR 제목·본문·티켓 수용 기준 | 결함 가설 ("~가 빠진 것 같다") |
 | 변경 대상과 대체 관계 (무엇이 무엇을 대체하는가) | 예상 영향 파일·화면 목록 |
-| 참조할 가이드·컨벤션 경로 | 심각도 예단 ("이건 major 일 것") |
+| 참조할 가이드·컨벤션 경로(리뷰 대상 저장소 안 경로만 — 밖의 개인 지침 경로는 `review_brief.py` check 가 거부 · F-768) | 심각도 예단 ("이건 major 일 것") |
 
 ⛔ **가운데 열이 가장 새기 쉽다.** 영향 범위를 목록으로 적어 주면 렌즈가 그 목록을 되돌려주고, Lead 는 그것을 합의로 읽는다. 관측에서 렌즈 둘이 브리프에 있던 후보를 그대로 반환했고 3렌즈 동의처럼 집계될 뻔했다.
 

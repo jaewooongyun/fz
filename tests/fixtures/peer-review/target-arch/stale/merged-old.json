@@ -1,0 +1,12 @@
+{
+ "schemaVersion": 1,
+ "inputs": {"claude": 1, "gpt": 0, "gptVerdicts": 0, "gptUnavailable": "지난 실행", "evidenceChecked": true},
+ "candidates": [
+  {"id": "claude:OLD1", "source": "claude", "lens": "review-arch", "file": "src/feature/ListView.swift", "line_range": "9",
+   "discoveryAxis": "structure", "severity": "minor", "title": "지난 실행의 후보", "group": 1, "attribution": "claude_only",
+   "evidenceVerified": true, "grade": "post"}
+ ],
+ "groups": [{"group": 1, "file": "src/feature/ListView.swift", "axis": ["defect", "structure"], "attribution": "claude_only", "members": ["claude:OLD1"]}],
+ "axisCoverage": [{"axis": "legacy-axis", "status": "gap", "claude": [], "gpt": []}],
+ "summary": {"candidatesIn": 1, "candidatesOut": 1, "groups": 1}
+}

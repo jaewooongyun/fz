@@ -1,0 +1,24 @@
+{
+  "event": "COMMENT",
+  "issues": 1,
+  "inline": [
+    {
+      "id": "B1",
+      "part": null,
+      "site": 0,
+      "path": "src/feature/ListView.swift",
+      "start_line": 4,
+      "line": 5,
+      "side": "RIGHT"
+    }
+  ],
+  "byFile": {
+    "src/feature/ListView.swift": 1
+  },
+  "nonAnchorable": [],
+  "reportOnly": [],
+  "picked": [],
+  "confirmRequired": false,
+  "reasons": [],
+  "payload": "payload.json"
+}

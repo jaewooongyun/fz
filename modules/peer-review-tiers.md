@@ -27,15 +27,15 @@ diff 크기에 따라 구성과 비용을 자동 조절하는 티어 시스템.
 | Tier | review-arch | review-quality/correctness | GPT | Cross-Critique | 기본 agent call |
 |------|------------|----------------|-------|---------------|-----------|
 | **0 (Solo)** | Orchestrator 직접 | — | — | None | 0 |
-| **1 (Solo+GPT)** | Orchestrator 직접 | — | Lead ×1 (§ GPT Analyze 호출) | None | 0 (+GPT 1) |
-| **2 (Lite)** | peer-review.js Stage1 (**opus**) | Stage1 (**opus** ×2) | Lead ×1 (§ GPT Analyze 호출) | 미투표 (Lead 병합) · **Stage2 조건부** | **3 또는 5** (트리거 발화 시 5) |
-| **3 (Full)** | Stage1 + Stage2 (**opus**) | Stage1 (**opus** ×2) | Lead ×2 (§ GPT Analyze 호출 + DA) | Workflow Stage2 교차 + Stage3 counter DA | **6** (전부 opus) |
+| **1 (Solo+GPT)** | Orchestrator 직접 | — | Lead ×1 (§ GPT Analyze 호출) · 독립 첫 패스면 ×2(+ Curate 교차 판정 peer-da — `gpt-crossmodel-result.json`) | None | 0 (+GPT 1 · 독립 첫 패스면 2) |
+| **2 (Lite)** | peer-review.js Stage1 (**opus**) | Stage1 (**opus** ×2) | Lead ×2 (독립 첫 패스 + Curate 교차 판정 peer-da — F-764) | 미투표 (Lead 병합) · **Stage2 조건부** | **3 또는 5** (트리거 발화 시 5) |
+| **3 (Full)** | Stage1 + Stage2 (**opus**) | Stage1 (**opus** ×2) | Lead ×2 (§ GPT Analyze 호출 + DA — Curate 교차 판정은 이 DA 로 채우고 뒤에 생긴 카드만 peer-da 1회 더) | Workflow Stage2 교차 + Stage3 counter DA | **6** (전부 opus) |
 
 > ⊕ **Curate**(Synthesize 뒤 · Deliver 앞 · 기본 — `--no-curate` 로 끈다): Tier 0/1 = Lead 카드 · Tier 2/3 = swarm 1조각(카드 ≤ 8)마다 `fz:review-counter` — 절차 SKILL.md § Step: Curate · 계약 `scripts/check_comment_worthy.py`
 >
 > ⛔ **모드 게이트**(2026-10-19): light = **Tier 1** · full = **Tier 2** · `--deep` = Tier 3. Tier 0(GPT 없음)은 `--tier 0` 을 명시할 때만이다 — 계약 `modules/mode-gate.md`
 >
-> ⊕ **GPT 독립 첫 패스(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 면 challenger)**: GPT 슬롯 1 = **독립 리뷰어** — kind `peer-independent-review`(`gpt-call.sh peer-independent-review` — 정문이 GPT 전에 `--evidence-root` 근거 폴더의 결속(tier.txt Tier · diff 바이트)과 슬롯을 본다) 를 Workflow 와 **병렬**로 띄우고 `review_merge.py` 로 합친다(Tier 1 은 challenger 자리 — Lead 발견을 JSON 으로 써서 병합한다). Tier 3 의 GPT DA(슬롯 2)는 **두 패스가 끝난 뒤**다. 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
+> ⊕ **GPT 독립 첫 패스(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 면 challenger)**: GPT 슬롯 1 = **독립 리뷰어** — kind `peer-independent-review`(`gpt-call.sh peer-independent-review` — 정문이 GPT 전에 `--evidence-root` 근거 폴더의 결속(tier.txt Tier · diff 바이트 · `--requirement` 바이트 == 폴더의 `review-perspective.md`)과 슬롯(브리프 결속 포함)을 본다) 를 Workflow 와 **병렬**로 띄우고 `review_merge.py` 로 합친다(Tier 1 은 challenger 자리 — Lead 발견을 JSON 으로 써서 병합한다). Tier 3 의 GPT DA(슬롯 2)는 **두 패스가 끝난 뒤**다. 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 >
 > ⛔ **모델은 스크립트가 single source** — `peer-review.js`의 `label: 'stage1-arch'`·`'stage1-quality'`·`'stage1-correctness'`(Stage1) · `'stage2-arch-on-quality'`·`'stage2-quality-on-arch'`(Stage2) · `'stage3-counter'`(Stage3) 전 호출이 `model:'opus'`다. 에이전트 frontmatter(`review-quality`·`review-correctness`·`review-counter` = `sonnet`)와 `skills/code-auditor/SKILL.md` `main: sonnet`은 **스크립트에 의해 override된다** — 실행 경로는 스크립트다.
 > ⛔ **재시도 포함 실제 호출 수는 더 클 수 있다** — `parallelWithRetry`가 Stage1 null 항목마다 1회 재호출하므로 **Tier 2는 3~6, Tier 3는 6~9**다(`peer-review.js`의 `parallelWithRetry`). 부분 실패로 Stage2가 생략되면 Tier 3가 6보다 적을 수도 있다. **권위 있는 수치는 반환값 `metrics.agentCalls`뿐이다.**
@@ -336,7 +336,7 @@ Single-reviewer mode. Confidence Matrix 대신 simple checklist:
 
 Origin 보정(R/P/I), PR Intent Alignment Check는 그대로 적용 (SKILL.md Synthesize §2-§2.5 참조).
 
-Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/lead-findings.json` 에 쓰고 GPT 없이 병합한다 — `review_merge.py --claude … --gpt-unavailable "Tier 0 — GPT 없음" --out "${WORK_DIR}/merged.json"`. 기존 스레드를 읽기 전에 병합해야 첫 병합본(`merged-prethread.json`)이 독립 발견을 가른다 (F-643)
+Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/lead-findings.json` 에 쓰고 GPT 없이 병합한다 — `review_merge.py --claude … --gpt-unavailable "Tier 0 — GPT 없음" --repo {git 루트} --sha {target sha} --base-tree "${WORK_DIR}/base" --evidence-dir "${WORK_DIR}/evidence" --out "${WORK_DIR}/merged.json"`(저장소를 못 읽으면 `--tree` — SKILL.md § GPT 독립 첫 패스의 병합 줄 · base 쪽 두 인자는 F-778 — `modules/peer-review-workflow.md` 병합 줄과 같다). 기존 스레드를 읽기 전에 병합해야 첫 병합본(`merged-prethread.json`)이 독립 발견을 가른다 (F-643)
 
 ### Deliver
 - `${WORK_DIR}/review-report.md` 작성 (의무)
@@ -372,7 +372,7 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 - Lead 단독 분석 (Tier 0와 동일 — 상시 5 + 조건부 2 + 형제 대조 1)
 - + GPT challenger 1회 — 호출은 § GPT Analyze 호출 한 형태다(래퍼 exec · `gpt_peer_review_schema` · 산출 `${WORK_DIR}/gpt-challenger-result.json`)
 - ⛔ 래퍼 exit 10~14 는 전부 측정 실패다(스키마 계약 위반 14 포함 — "이슈 0건" 아님). 선택 관련 실패(래퍼 stderr 의 `CHOICE-UNREADABLE` · `CHOICE-SCRIPT-ERROR` 태그, 모델·effort 거부 12)는 먼저 `modules/gpt-strategy.md` § 모델·effort 선택의 처방을 따른다. 그 밖이거나 처방 뒤에도 실패면 `skills/fz-peer-review/SKILL.md` § 에러 대응의 Tier 1 GPT 실패 규칙(`solo (gpt 실패)` — 실질 Tier 0 강등)으로 간다 · ⛔ exit 18(`GPT-OFF` — 사용자 선택 · CLI 없음)은 실패가 아니다 — GPT 칸 `[GPT 미사용 — 사유]` · 병합 `--gpt-unavailable` · 강등 · 감쇠 없음(`modules/gpt-strategy.md` § GPT 미사용)
-- ⊕ 기본으로(`--no-gpt-independent` 면 위 challenger) 위 challenger 대신 `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh peer-independent-review --evidence-root "${WORK_DIR}" --tier 1` 을 쓴다 — 허용 입력만 격리 폴더로 들어가 Lead 요약 · 가설이 GPT 에 닿지 않는다. Synthesize 에서 Lead 발견 · 기각 관찰을 `{"issues": […], "observations": […]}` 로 써서 `review_merge.py --claude … --out "${WORK_DIR}/merged.json"` 로 합친다(병합본 고정 경로 — Curate 후보 원본 · 모양 · 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서 4)
+- ⊕ 기본으로(`--no-gpt-independent` 면 위 challenger) 위 challenger 대신 `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh peer-independent-review --evidence-root "${WORK_DIR}" --tier 1 --requirement "${WORK_DIR}/review-perspective.md" [--snapshot "${WORK_DIR}/target-ref"(있을 때)]` 을 쓴다(나머지 인자 · 브리프는 SKILL.md § GPT 독립 첫 패스 · Gather 5.5) — 허용 입력만 격리 폴더로 들어가 Lead 요약 · 가설이 GPT 에 닿지 않는다. Synthesize 에서 Lead 발견 · 기각 관찰을 `{"issues": […], "observations": […]}` 로 써서 `review_merge.py --claude … --repo {git 루트} --sha {target sha} --out "${WORK_DIR}/merged.json"` 로 합친다(병합본 고정 경로 — Curate 후보 원본 · 모양 · 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서 4)
 - GPT prompt는 압축 형태 (~5K input). evidence를 *인라인 embed* (자율 read 방지)
 - ⛔ **실행 필요 표면 — launch smoke** (F-366: 루트 화면을 바꾼 PR 의 검은 화면을 정적 리뷰만으로 놓쳤다): `python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/launch_smoke.py" --risk "${WORK_DIR}/risk.json" --rule "${WORK_DIR}/rules/rules.json" --repo {리뷰 대상 head 를 체크아웃한 트리} --expect-head {PR headRefOid · 브랜치면 그 팁} --out "${WORK_DIR}/launch-smoke.md"` — `risk.json` 의 `launch_surface.flag` 가 false 면 '대상 아님' 만 쓴다. 실행 방법(`launchSmoke` 레코드 — `modules/project-rules.md` §3)이 없거나 HEAD 가 다르면 실행하지 않고 '⛔ 실행 미검증' 배너다. 첫 줄이 리포트에 들어갈 요약 줄이다 — 기본(렌더) 경로면 `review.json` 의 `launchSmoke` 에 그 줄을 넣는다(`scripts/render_review.py` 가 리포트 · payload body 에 같이 싣는다)
 - ⛔ **PR 테스트 실행** (F-580: PR 이 더한 테스트 17건 중 1건이 결정적으로 실패했는데 정적 렌즈 · GPT 독립 패스(격리 샌드박스라 실행 불가) · Curate 가 모두 통과시켰다): `risk.json` 의 `pr_tests`(diff 가 더하거나 고친 테스트 파일 · 스위트)가 비지 않으면 리뷰 대상 head 트리에서 그 스위트만 돌린다 — 패키지 스킴 `-only-testing` 부터(앱 타깃 테스트는 앱 전체 빌드라 비용 축이 다르다). 결과 한 줄(통과 · 실패 건수와 실패 이름 · 미실행 사유 — 어떤 스킴에서도 돌지 않는 테스트 포함)을 `review.json` 의 `testRun` 에 넣는다. 실패는 bug 카드 `repro.status = reproduced` 의 근거다. 돌리지 않으면 `evidence/skipped.md` 에 `- test-run: <사유>`. ⚠️ 렌더러는 아직 `testRun` 을 리포트에 싣지 않는다(launchSmoke 와 달리 미배선)

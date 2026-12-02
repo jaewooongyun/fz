@@ -145,10 +145,10 @@ metadata:
 | **final-da** | 래퍼 exec | final 의 DA 패스 | 명시 호출 전용(`/fz-gpt final-da`) |
 | **verify-cross** | 래퍼 resume | 독립 플래너 세션을 이어 같은 틀로 교차 검증 | /fz-plan Phase 2 (2.7 독립 플랜 뒤) |
 | **peer-challenger** | 래퍼 exec | PR 리뷰 challenger (Tier 1-3) | /fz-peer-review |
-| **peer-da** | 래퍼 exec | PR 리뷰 DA (Tier 3) | /fz-peer-review Tier 3 |
+| **peer-da** | 래퍼 exec | PR 리뷰 DA (Tier 3 Challenge · Tier 2/3 Curate 교차 판정) | /fz-peer-review Tier 3 · /fz-peer-review Curate (Tier 2/3) |
 | **modernize-verify** | 래퍼 exec | 현대화 계획 검증 | /fz-modernize Phase 4 |
 | **availability-probe** | 래퍼 exec | GPT 가용성 확인 (호출 직전 1회 — quota · 네트워크) | /fz-review 에러 대응 (fz-gpt 불능 판별) |
-| **peer-independent-review** | 런처 review | 피어 리뷰 격리 첫 패스 — 정문이 GPT 전에 근거 폴더 결속(tier.txt Tier · diff 바이트)과 근거 슬롯(check_evidence_slots.py)을 본다 · 폴더는 런처 deny(라운드 미계수) | /fz-peer-review (기본 · Tier 1-3) |
+| **peer-independent-review** | 런처 review | 피어 리뷰 격리 첫 패스 — 정문이 GPT 전에 근거 폴더 결속(tier.txt Tier · diff 바이트 · requirement == review-perspective.md 바이트)과 근거 슬롯(check_evidence_slots.py)을 본다 · 폴더는 런처 deny(라운드 미계수) | /fz-peer-review (기본 · Tier 1-3) |
 | **sprint-contract-record** | 래퍼 exec | Sprint Contract 녹화 fixture 재녹화 — 격리 홈(gpt_independent.sh iso) 권한 프로필로 돈다(--config-permissions 는 레지스트리가 넣는다 · 라운드 미계수) | tests/fixtures/gpt/sprint-contract-format/run.sh --live (사람 호출) |
 <!-- /gpt-kinds:kinds -->
 

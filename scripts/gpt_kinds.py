@@ -42,8 +42,9 @@ usage:
 
 exit: 0 ok · 10 usage (unknown kind, removed kind — the message names the kind to use instead (registry removed_kinds),
       removed input — the message names it and why (registry removed_inputs), missing / unknown / forbidden input,
-      experimental kind without --experimental, bad audit) · 11 registry or dependency failure (unreadable registry,
-      missing schema, internal error).
+      experimental kind without --experimental, bad audit, an evidence-slots kind whose --requirement is not its
+      --evidence-root's review-perspective.md — C-12) · 11 registry or dependency failure (unreadable registry,
+      missing schema, unreadable --requirement of an evidence-slots kind, internal error).
       ⛔ never 1 or 2 — those mean something else elsewhere in fz (XE-02).
 """
 import ast
@@ -97,8 +98,11 @@ INDEP_KEYS = {"required", "optional", "repeatable", "flags", "experimental_only"
 # launcher argv and hands them to the gate in meta (EVIDENCE_*). evidence-slots = peer-independent-review: before the adapter, the gate binds
 # the evidence folder to this request (tier.txt Tier == --tier · --diff bytes == the folder's review-surface.patch, else diff.patch) and runs
 # check_evidence_slots.py on it. ⛔ No marker file — the check runs on every call, so a resumed session cannot ride an old approval.
+# C-12 — the --requirement bytes must equal the folder's review-perspective.md (the perspective the Claude lenses get): resolve refuses
+# a different or missing file (10) before the gate reaches the adapter, since the gate hands evidence-check only root · tier · diff · stem.
 PRE_CHECKS = {"evidence-slots": ("evidence-root", "tier")}
 EVIDENCE_PATCHES = ("review-surface.patch", "diff.patch")
+EVIDENCE_PERSPECTIVE = "review-perspective.md"
 CORE13 = {"review", "check", "verify", "verify-gates", "validate", "final", "adversarial", "drift", "plan", "micro-eval",
           "sprint-contract", "independent-plan", "independent-review"}
 
@@ -395,8 +399,9 @@ def _independent_tokens(kind, k, tokens, removed=None):
 
 def _evidence_inputs(kind, k, toks):
     """F-646 — take the pre-check inputs out of the launcher tokens (the launcher does not know them). -> (launcher tokens, evidence).
-    --evidence-root must be a folder and --tier 0-3. The gate isolates the folder: it goes to the launcher as one more --deny (its
-    evidence/*.md are Claude's analysis) unless the caller already denied the same real path."""
+    --evidence-root must be a folder and --tier 0-3, and --requirement must be the folder's review-perspective.md byte for byte (C-12 ·
+    requirement_binding — refused here, before the gate reaches the adapter). The gate isolates the folder: it goes to the launcher as
+    one more --deny (its evidence/*.md are Claude's analysis) unless the caller already denied the same real path."""
     keys = PRE_CHECKS.get(k.get("pre_check"))
     if not keys:
         raise Broken(f"kind {kind}: pre_check {k.get('pre_check')!r} is not one of {sorted(PRE_CHECKS)}")
@@ -426,6 +431,12 @@ def _evidence_inputs(kind, k, toks):
     if not os.path.isdir(root):
         _reject_stem(stem, 10)
         raise Usage(f"--evidence-root is not a folder: {root} — pass the peer-review WORK_DIR that holds tier.txt · evidence/ · the diff")
+    req = val("--requirement")
+    if req:
+        rc, probs = requirement_binding(root, req)
+        if rc:
+            _reject_stem(stem, rc)
+            raise (Usage if rc == 10 else Broken)(probs[0])
     denied = {os.path.realpath(out[j + 1]) for j in range(len(out) - 1) if out[j] == "--deny"}
     if os.path.realpath(root) not in denied:
         out += ["--deny", root]
@@ -433,11 +444,28 @@ def _evidence_inputs(kind, k, toks):
     return out, {"root": root, "tier": tier, "diff": diff, "stem": stem}
 
 
-def evidence_binding(root, tier, diff):
+def requirement_binding(root, requirement):
+    """C-12 — is --requirement the perspective this review folder was written with? -> (exit, problems): 0 bound · 10 not bound ·
+    11 unreadable. Bound = the --requirement bytes equal ROOT/review-perspective.md (the same source the Claude lenses get — F-762).
+    A missing perspective file is not bound: the GPT pass would read a perspective nobody recorded for this review."""
+    own = os.path.join(root, EVIDENCE_PERSPECTIVE)
+    try:
+        req = open(requirement, "rb").read()
+    except OSError as e:
+        return 11, [f"evidence binding: --requirement unreadable: {requirement}: {e}"]
+    if not os.path.isfile(own):
+        return 10, [f"{root} has no {EVIDENCE_PERSPECTIVE} — --requirement cannot be bound to this review's perspective (C-12)"]
+    if open(own, "rb").read() != req:
+        return 10, [f"--requirement {requirement} differs from {own} — the GPT pass would get another perspective than the Claude lenses (C-12)"]
+    return 0, []
+
+
+def evidence_binding(root, tier, diff, requirement=None):
     """F-646 — is this evidence folder the one gathered for this request? -> (exit, problems): 0 bound · 10 not bound · 11 unreadable.
     Bound = tier.txt's Tier (check_evidence_slots.tier_from_text — the checker's own six forms) equals --tier, and the --diff bytes equal
     the folder's review-surface.patch (else diff.patch). Serena or not, target.json or not — a complete folder of another review and a
-    folder gathered for another Tier are both refused."""
+    folder gathered for another Tier are both refused. With REQUIREMENT, the --requirement bytes must also equal the folder's
+    review-perspective.md (C-12 · requirement_binding — resolve runs the same check, the gate's evidence-check argv carries no requirement)."""
     probs = []
     try:
         spec = importlib.util.spec_from_file_location("check_evidence_slots", os.path.join(HERE, "check_evidence_slots.py"))
@@ -459,6 +487,11 @@ def evidence_binding(root, tier, diff):
         probs.append(f"{root} has no {' / '.join(EVIDENCE_PATCHES)} — the folder cannot be bound to this --diff")
     elif open(own, "rb").read() != req:
         probs.append(f"--diff {diff} differs from {own} — the evidence folder belongs to another review")
+    if requirement is not None:
+        rc, more = requirement_binding(root, requirement)
+        if rc == 11:
+            return 11, probs + more
+        probs += more
     return (10 if probs else 0), probs
 
 
@@ -1111,6 +1144,7 @@ def self_test():
         os.makedirs(os.path.join(t, "fz-gpt-iso.ABCDEF", "gpt-home"))
         json.dump({"iso": os.path.join(t, "fz-gpt-iso.ABCDEF"), "sessionFile": os.path.join(t, "s")}, open(sample["audit"], "w"))
         ev = os.path.join(t, "ev"); os.makedirs(ev)
+        shutil.copy(pf, os.path.join(ev, EVIDENCE_PERSPECTIVE))   # C-12 — the folder's perspective is the --requirement the calls below pass
         ind = {"diff": pf, "requirement": pf, "arm": "a", "run-id": "r", "out-dir": os.path.join(t, "od"), "evidence-root": ev, "tier": "1"}
         for name, k in reg["kinds"].items():
             if k["launcher"] == "independent":
@@ -1156,7 +1190,7 @@ def self_test():
         expect("repeatable --deny", lambda: resolve("independent-review", ir + ["--deny", cwd, "--deny", t], env, cwd, reg=reg), ("ok", lambda p: p["argv"].count("--deny") == 2))
         expect("plan has no --frame", lambda: resolve("independent-plan", ["--requirement", pf, "--arm", "a", "--run-id", "r", "--out-dir", t, "--frame", "repro", "--experimental"], env, cwd, reg=reg), ("usage",))
         # F-646 — peer-independent-review: the gate's inputs never reach the launcher · the folder is denied once · tier 0-3 · a folder only
-        pir = ["--evidence-root", ev, "--tier", "2", "--diff", pf, "--deny", ev, "--arm", "a", "--run-id", "r", "--out-dir", os.path.join(t, "od")]
+        pir = ["--evidence-root", ev, "--tier", "2", "--diff", pf, "--requirement", pf, "--deny", ev, "--arm", "a", "--run-id", "r", "--out-dir", os.path.join(t, "od")]
         expect("r4-f646-gate-inputs-out-of-argv", lambda: resolve("peer-independent-review", pir, env, cwd, reg=reg),
                ("ok", lambda p: "--evidence-root" not in p["argv"] and "--tier" not in p["argv"] and p["argv"].count("--deny") == 1
                 and p["evidence"] == {"root": ev, "tier": "2", "diff": pf, "stem": os.path.join(os.path.realpath(t), "od", "a-r")}))
@@ -1178,6 +1212,17 @@ def self_test():
         os.remove(os.path.join(bd, "tier.txt"))
         expect("r4-f646-no-tier-file", lambda: evidence_binding(bd, "2", dp), ("ok", lambda r: r[0] == 10 and "no readable Tier" in r[1][0]))
         expect("r4-f646-diff-unreadable", lambda: evidence_binding(bd, "2", os.path.join(t, "none.patch")), ("ok", lambda r: r[0] == 11))
+        # C-12 — --requirement bytes == the folder's review-perspective.md (the Claude lenses' perspective) · no file · other bytes = not bound
+        open(os.path.join(bd, "tier.txt"), "w").write("2\n")   # bound on Tier and diff — only the requirement can fail below
+        rq = os.path.join(t, "perspective.md"); open(rq, "w").write("## request\nR\n")
+        expect("c12-requirement-no-perspective", lambda: evidence_binding(bd, "2", dp, rq),
+               ("ok", lambda r: r[0] == 10 and len(r[1]) == 1 and f"has no {EVIDENCE_PERSPECTIVE}" in r[1][0]))
+        shutil.copy(rq, os.path.join(bd, EVIDENCE_PERSPECTIVE))
+        expect("c12-requirement-match", lambda: evidence_binding(bd, "2", dp, rq), ("ok", lambda r: r == (0, [])))
+        open(rq, "a").write("lead hypothesis\n")
+        expect("c12-requirement-mismatch", lambda: evidence_binding(bd, "2", dp, rq),
+               ("ok", lambda r: r[0] == 10 and len(r[1]) == 1 and "differs from" in r[1][0] and EVIDENCE_PERSPECTIVE in r[1][0]))
+        expect("c12-requirement-unreadable", lambda: evidence_binding(bd, "2", dp, os.path.join(t, "none.md")), ("ok", lambda r: r[0] == 11))
         # a refused pre-check invalidates an earlier successful audit of the same stem · a held lock leaves it (GPT check 8.5 P2)
         so = os.path.join(t, "stem-out"); os.makedirs(so); st = os.path.join(so, "a-r")
         ok_audit = '{"exit": 0, "isolationApplied": true}\n'
@@ -1203,6 +1248,20 @@ def self_test():
                 return json.load(open(st + ".audit.json")).get("exit")
             return "no refusal"
         expect("r4-f646-root-refusal-invalidates-stem", _root_refused, ("ok", lambda r: r == 10))
+        # C-12 at resolve — the gate hands evidence-check no requirement, so resolve refuses (10 · the adapter never runs) and invalidates the stem
+        expect("c12-requirement-required", lambda: resolve("peer-independent-review", pir[:6] + pir[8:], env, cwd, reg=reg),
+               ("usage", lambda m: "needs --requirement" in m))
+        open(st + ".audit.json", "w").write(ok_audit)
+        def _requirement_refused():
+            try:
+                resolve("peer-independent-review", pir_so[:7] + [rq] + pir_so[8:], env, cwd, reg=reg)
+            except Usage as e:
+                return "differs from" in str(e), json.load(open(st + ".audit.json")).get("exit")
+            return "no refusal"
+        expect("c12-resolve-mismatch-refused", _requirement_refused, ("ok", lambda r: r == (True, 10)))
+        ev_np = os.path.join(t, "ev-no-perspective"); os.makedirs(ev_np)
+        expect("c12-resolve-no-perspective-refused", lambda: resolve("peer-independent-review", [(ev_np if x == ev else x) for x in pir], env, cwd, reg=reg),
+               ("usage", lambda m: f"has no {EVIDENCE_PERSPECTIVE}" in m))
         pir_k = reg["kinds"]["peer-independent-review"]
         no_gate_in = {"kinds": dict(reg["kinds"], **{"peer-independent-review": dict(pir_k, inputs=dict(pir_k["inputs"], required=["diff", "arm", "run-id", "out-dir"]))})}
         expect("r4-f646-lint-pre-check-inputs", lambda: lint(no_gate_in), ("ok", lambda v: any("pre_check" in x for x in v)))

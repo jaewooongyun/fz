@@ -1,0 +1,43 @@
+{
+ "verdict": "제안 2건 — 머지를 막을 결함은 없다",
+ "event": "COMMENT",
+ "pr": {"number": 1, "headSha": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"},
+ "target": {"kind": "pr", "ref": "pr-1", "sha": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"},
+ "meta": {"base_sha": "cd34cd34cd34cd34cd34cd34cd34cd34cd34cd34"},
+ "candidates": ["merged.json"],
+ "gptPass": "independent",
+ "curate": {"swarmFiles": ["curate/swarm-1.json"]},
+ "issues": [
+  {"id": "A1", "kind": "structure", "severity": "suggestion", "origin": "improvement", "axis": "structure", "confidence": 85,
+   "covers": ["claude:C1", "gpt:G1"], "foundBy": ["claude", "gpt"],
+   "what": "새 화면이 목록 상태를 @State 로 직접 들고 있다(WHY — 목표 구조는 화면 상태를 저장소 하나에 모으고 화면은 읽기만 한다)",
+   "evidence": ["src/feature/ListView.swift:4-5@ab12ab1"],
+   "measure": "관례 표본 1:2 — 목표 참조 1 : 레거시 화면 2",
+   "targetFit": "deviates",
+   "conventionBasis": {"basis": "target", "target": "1:0", "recent": "unavailable", "legacy": "0:1", "note": "@RECENT_UNRUN_LINE@"},
+   "suggestion": "목록 상태를 저장소로 옮기고 화면은 저장소를 읽기만 한다",
+   "refute": "반박 시도 — 이 화면만 쓰는 임시 상태인지 보았다 · 저장소에도 같은 items 가 있어 반박 실패",
+   "comment": "목록 상태를 화면이 따로 들고 있어 저장소의 items 와 두 벌이 됩니다.\n저장소로 모으는 쪽을 검토 부탁드립니다.",
+   "sites": [{"path": "src/feature/ListView.swift", "start": 4, "end": 5, "expect": "@State private var items"}],
+   "suggestionVerdict": {"verdict": "ok", "by": "swarm", "note": "화면이 읽는 값은 그대로다 — 저장소가 갱신을 맡는다", "suggestionSha": "b977e2e3a3c6"}},
+  {"id": "A2", "kind": "quality", "severity": "minor", "origin": "improvement", "axis": "code_quality", "confidence": 85,
+   "covers": ["claude:Q1"], "foundBy": ["claude"],
+   "what": "isLoading 전이를 두 메서드가 나눠 맡는다(WHY — 전이를 한 메서드에서 읽을 수 없어 빠진 갈래가 보이지 않는다)",
+   "evidence": ["src/feature/ListStore.swift:12-14@ab12ab1"],
+   "measure": "관례 표본 3:1 — 전이를 한 메서드에 둔 저장소 3 : 나눈 저장소 1",
+   "targetFit": "n/a",
+   "suggestion": "isLoading 전이를 한 메서드로 모은다",
+   "refute": "반박 시도 — 두 메서드를 늘 함께 부르는지 보았다 · 호출부가 하나뿐이라 반박 실패",
+   "comment": "isLoading 을 두 메서드가 따로 바꿔 전이를 한곳에서 읽기 어렵습니다.\n한 메서드로 모으는 쪽을 검토 부탁드립니다.",
+   "sites": [{"path": "src/feature/ListStore.swift", "start": 12, "end": 14, "expect": "func markLoading()"}],
+   "crossModel": {"verdict": "abstain", "note": "GPT 가 근거가 모자라 판정을 보류했다",
+                  "disposition": "Lead 가 호출부를 읽고 유지 — 전이가 두 메서드에 나뉜다",
+                  "source": {"file": "gpt-crossmodel-result.json", "targetId": "A2"}},
+   "suggestionVerdict": {"verdict": "ok", "by": "swarm", "note": "모은 메서드도 같은 순서로 값을 바꾼다", "suggestionSha": "899e05b37983"}}
+ ],
+ "excluded": [
+  {"id": "claude:C2", "what": "reload 가 서비스를 직접 부른다", "code": "E3", "reason": "동작 차이가 없고 목표 절은 호출 경로를 다루지 않는다"},
+  {"id": "claude:C3", "what": "실패 경로에서 목록을 비우지 않는다", "code": "E8", "reason": "근거 인용이 코드와 맞지 않는다",
+   "refute": "목록을 비우는 호출은 base 에도 없었다 — 이번 변경이 뺀 것이 아니다"}
+ ]
+}

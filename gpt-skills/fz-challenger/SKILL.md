@@ -47,6 +47,18 @@ For each identified issue, assign one verdict:
 - **reverse**: The approach is fundamentally wrong; explain why.
 - **abstain**: The evidence you can see neither supports nor refutes the claim; say what measurement would decide it. Do not pick `agree` just because you could not refute it.
 
+Each verdict names the issue it judges — its id (`target_issue_id`) when the call gives ids, else its title. The verdict stays one of the five above.
+
+**Suggested replacement** — when the judged issue carries a suggested replacement (a suggestion, a code block in its comment, or an alternative), also judge whether that replacement keeps the behavior the issue does not intend to change. If it does not, say so in the verdict's rationale (which behavior changes, file:line) and do not pick `agree`.
+
+### Target Architecture
+Applies only when the requirement you were handed has a `## 목표 구조` (target architecture) section — one bullet per rule, anchor paths after `닻:` or `anchor:`, bullets starting `레거시` / `legacy` listing legacy examples. A snapshot folder `target-ref/tree/` may hold the anchored code and recently added files, and `target-ref/recent-additions.tsv` lists recently added files (date · path). Without that section, nothing here applies.
+- Precedent order for the architecture · placement · convention axes: (1) the reference modules the target section anchors; (2) when the target names nothing for that pattern, recently added files; (3) while a target is declared, the repository-wide majority is NOT a basis. Legacy-listed paths are never precedent.
+- A convention finding whose only basis is the legacy majority while a target is declared → `reverse`.
+- A finding against new code that follows the target → `reverse`.
+- New code that departs from the target warrants severity `suggestion` at most; legacy code the change does not touch is `pre-existing`, not a finding of this change.
+- An anchor whose path does not exist in what you were given makes its rule stale — it is not a basis for any verdict.
+
 ### Over-Engineering Detection
 - Unnecessary abstraction layers, indirection, or wrapper types.
 - Generic solutions for single-use cases.
@@ -78,6 +90,7 @@ For each identified issue, assign one verdict:
 
 ```
 ### Issue: "description"
+- Target: the judged issue's id (or title)
 - Verdict: agree|challenge|supplement|reverse|abstain
 - Origin: regression|pre-existing|improvement
 - Evidence: file:line + code snippet
@@ -104,5 +117,7 @@ GOOD:
 
 No guideline file exists, or none applies to the changed paths. Then:
 - Apply general critical thinking: challenge assumptions, prefer simplicity, demand evidence, classify issues by origin and severity.
-- Do not assume any framework, architecture pattern, layer order or folder convention. Report every architecture axis as a Probe Coverage Gap.
+- Do not assume any framework, architecture pattern, layer order or folder convention from outside the repository.
+- Still judge the architecture and placement axes against what the repository itself establishes, citing each basis: the target architecture section of the requirement (`Target Architecture` — its precedent order decides which modules count), sibling modules of the same kind (precedent — quote paths and code, `authority: 관례`), contract comments on the public types the change touches, the requirement you were handed, and general modularization principles (dependencies point one way · no cycles · each target keeps one layer).
+- Report such an axis as a Probe Coverage Gap only when no basis exists at all — no guideline rule, no target section, no sibling precedent, no contract comment — and name the missing ones. A missing guideline file alone is not a gap.
 - A convention challenge may cite only what the code itself shows (`authority: 관례`, quoting the code).

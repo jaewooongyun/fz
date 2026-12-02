@@ -49,6 +49,40 @@ risk.json 슬롯   review.json 폴더 risk.json(gather)의 plugin_refs 가 비�
                  excluded 의 covers 는 묶음 제외다(대상 id 를 모두 적는다)
 GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 패스가 돌았다) merged.json 이 candidates 에 없으면 판정 불가 —
                  review.json `gptPass` 가 있으면 폴더보다 선언이 먼저다 — `independent` 면 merged.json 필수 · `challenger` · `none` 이면 묻지 않는다
+교차 판정        Tier(review.json 폴더 tier.txt) ≥ 1 이고 gptPass=independent 면 GPT 가 찾지 않은 이슈마다 crossModel{verdict: agree | challenge |
+                 supplement | reverse | abstain | unavailable, note, disposition, source{file, targetId}}(F-764 · T1 — GPT 가 찾은 것만 Claude 가
+                 검증하고 Claude 가 찾은 것은 GPT 가 보지 않았다). GPT 발견 = 병합본 귀속 — 이슈 id · covers 가 병합본의 source gpt 후보이거나
+                 gpt 후보가 든 그룹(groups[].members)의 멤버다. ⛔ issue.foundBy 만으로는 면제하지 않는다(Lead 가 적는 칸이다).
+                 note 는 비지 않는다 · challenge · reverse · abstain 은 disposition(Lead 처분)도 · unavailable 밖은 source 필수 — file 은
+                 `gpt-crossmodel-result.json`(Curate peer-da) · `gpt-da-result.json`(Tier 3 DA) 둘 중 하나(WORK_DIR 상대 — 다른 이름 · 절대 경로 ·
+                 `..` 은 위반)이고 그 파일 challenges[] 에 target_issue_id == targetId · action == verdict 가 있어야 하며 targetId ∈ {이슈 id} ∪ covers
+                 (다른 카드의 판정 인용 거부 · REV2-005). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이 있어야 한다.
+                 Tier 0 · challenger · none 경로는 묻지 않는다 · tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 의무를 건너뛰고 통과하지 않는다) ·
+                 gptPass 선언이 없고 gpt-independent/ 가 있으면 independent 로 본다(병합본 요구와 같은 규칙)
+목표 구조        review-perspective.md 에 `## 목표 구조` 절이 있으면(review_brief.parse_target — 낡을 수 있는 brief-check.json 의 targetDeclared 가 아니다)
+                 structure · quality 이슈마다 targetFit(follows | deviates |
+                 n/a) — follows · deviates 는 conventionBasis{basis: target | recent, target: "N:M", recent: "N:M", legacy: "N:M"}(목표 · 최근 추가 ·
+                 레거시 표본을 따로 센 수 — 레거시 다수는 기준이 아니다 · G3)도. n/a(관례 · 선례에 기대지 않는 지적 — 죽은 코드 · 결함 위험)는
+                 conventionBasis 없이 통과. 최근 창을 못 재면(review_brief recent 판정 불가) basis target 일 때만 recent "unavailable" + note 에
+                 그 도구 줄 원문. follows = 위반(목표를 따른 새 코드는 지적하지 않는다 — E3 · G4) · deviates 는 severity suggestion 만.
+                 선언이 없으면 새 칸을 묻지 않는다(지금과 같다) · measure N:M(F-053)은 선언과 무관하게 그대로
+렌즈 전제        병합본(candidates 중 `groups` 키가 있는 JSON — review_brief.limits_preserved 와 같은 해석)에 unverifiedPremises 가 있으면
+                 review.json premiseChecks[{lens, claim, how: measured | swarm | unmeasured, note}] 가 그 (lens, claim) 전부를 덮는다 · note 빈 값 위반
+                 (F-763 — 이슈별 premiseCheck(F-644)와 다른 칸 · 서로 대신하지 않는다)
+swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swarmFiles(이번 실행 swarm 반환 — WORK_DIR 상대 경로 목록)의 파일 table[] 행 중
+                 sha 가 review target.sha 인 행의 findings[].title 머리 `<이슈 id>: upheld` 가 있어야 한다. 목록 밖 파일(옛 실행) · sha 가 없거나 다른
+                 행은 세지 않는다(mtime 은 보지 않는다). 같은 id 에 upheld 와 refuted · blocked 가 함께면 상충 위반 · refuted · blocked 뿐이면
+                 include 금지(질문 · E1 · E8 로 — F-764 · REV2-006)
+대안 판정        Tier ≥ 2 · Tier 1 독립 패스면 게시 대안(suggestion · comment 코드 펜스 본문 · alternatives[].description)이 있는 include 이슈마다
+                 suggestionVerdict{verdict: ok | trap | unverifiable, by: swarm | gpt | lead, note, suggestionSha} — trap 은 위반(대안을 고치거나 뺀다).
+                 suggestionSha = 위 순서(suggestion → 펜스 차례 → alternatives 차례)로 조각마다 앞뒤 공백을 지우고 빈 조각은 빼고 `\n---\n` 로 이은
+                 UTF-8 sha256 앞 12자 — 지금 값과 다르면 낡은 판정 위반(F-767 — 식별자는 실재해도 대안의 동작이 틀렸다). Tier 0 · Tier 1
+                 challenger · none 경로는 묻지 않는다
+브리프 결속      review_brief.brief_status(폴더, Tier) 가 ok 가 아니면 위반 — 목표 절이 있거나 Tier ≥ 2 면 brief-check.json(verdict ok · 지금 관점 ·
+                 의도 글 해시) 필수 · Tier ≥ 2 면 intent_echo_ok(Workflow 가 받은 intentContext == intent-context.md 바이트)도(C-4 · REV2-002).
+                 tier.txt 가 없거나 못 읽으면 위 Tier 의무 전체가 판정 불가(exit 2 · 하위 폴더 사본(vN · post-N)에서 다시 돌리면 작업 폴더의 tier.txt 를 함께 복사한다)
+                 '브리프 결속 미검증'(입력이 하나도 없는 폴더는 WARN 없이 지금과 같다)
+판정 한계 보존   review.json 에 axisCoverage · unverifiedPremises 키가 있으면 병합본 행 전부(review_brief.limits_preserved — 빈 배열 · 일부 누락 위반 · C-7)
 
 사용: check_comment_worthy.py REVIEW_JSON   (렌더러 render_review.py 가 `check_review()` 를 import 한다)
 exit: 0 PASS · 1 VIOLATION · 2 UNRUN(파일 · target · 후보 원본 부재 — ⛔ 통과 아님)
@@ -57,6 +91,7 @@ Python 3.9 stdlib 전용.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
@@ -70,6 +105,8 @@ OK, VIOLATION, UNRUN = 0, 1, 2
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from check_synthesized import normalize  # noqa: E402 — 두 생산자 모양을 같은 규칙으로 읽는다(F-530)
+from check_evidence_slots import tier_file  # noqa: E402 — tier.txt 실측 형식을 한 파서로 읽는다(F-764)
+import review_brief  # noqa: E402 — 브리프 결속 · 판정 한계 보존을 세 소비자(정문 슬롯 · 이 검사기 · render)가 같은 함수로 잰다(C-4 · C-7)
 try:                                                       # 공용 토크나이저(F-458) — JS 템플릿 보간식 경계를 정한다
     import shell_tokens  # noqa: E402
 except Exception:                                          # noqa: BLE001 — 권한 · 구문 오류도 같다
@@ -432,6 +469,267 @@ def risk_slots(review: dict, base: pathlib.Path, info: dict) -> list:
     return out
 
 
+CROSS_VERDICTS = ("agree", "challenge", "supplement", "reverse", "abstain", "unavailable")
+CROSS_DISPOSE = ("challenge", "reverse", "abstain")                     # Lead 처분(disposition)이 필요한 판정
+CROSS_SOURCES = ("gpt-crossmodel-result.json", "gpt-da-result.json")    # Curate peer-da · Tier 3 DA 결과(WORK_DIR 바로 아래 · C-11)
+RECENT_OFF_LINE = re.compile(r"(?m)^[ \t]*review_brief: 판정 불가 — \S")   # recent 창을 못 쟀을 때(얕은 이력 · git 실패) 도구가 찍은 줄 그대로
+CROSS_OFF_LINE = re.compile(r"(?m)^[ \t]*(?:GPT-DECIDE skip\b|GPT-OFF:[ \t]*\S)")   # GPT 를 못 돌린 사유 — 도구가 찍은 줄 그대로
+TARGET_FITS = ("follows", "deviates", "n/a")
+BASIS_SOURCES = ("target", "recent")
+PREMISE_HOW = ("measured", "swarm", "unmeasured")
+SWARM_MARKS = ("upheld", "refuted", "blocked")
+SUGGEST_VERDICTS = ("ok", "trap", "unverifiable")
+SUGGEST_BY = ("swarm", "gpt", "lead")
+FENCE_BODY = re.compile(r"```(?:[^\n`]*\n)?(.*?)```", re.S)            # 코드 펜스 본문 — 여는 줄의 언어 표시는 뺀다
+BRIEF_INPUTS = (review_brief.PERSPECTIVE, review_brief.INTENT, review_brief.BRIEF_CHECK)
+
+
+def merged_docs(review: dict, base: pathlib.Path) -> list:
+    """[(rel, 병합본)] — review `candidates` 중 `groups` 키가 있는 JSON 객체(review_brief.limits_preserved · render 와 같은 해석 · C-9)."""
+    out = []
+    for rel in review.get("candidates") or []:
+        doc = review_brief.load_json(str(base / rel)) if isinstance(rel, str) and rel else None
+        if isinstance(doc, dict) and "groups" in doc:
+            out.append((rel, doc))
+    return out
+
+
+def gpt_found(merged: list) -> set:
+    """병합본 귀속으로 GPT 가 찾은 후보 id — source gpt 후보와, gpt 후보가 든 그룹의 멤버 전부(F-764)."""
+    ids = set()
+    for _, doc in merged:
+        gpt = {str(c.get("id")) for c in doc.get("candidates") or [] if isinstance(c, dict) and c.get("source") == "gpt"}
+        ids |= gpt
+        for g in doc.get("groups") or []:
+            mem = {str(m) for m in g.get("members") or []} if isinstance(g, dict) and isinstance(g.get("members"), list) else set()
+            if mem & gpt:
+                ids |= mem
+    return ids
+
+
+def gpt_pass(review: dict, base: pathlib.Path):
+    """이번 실행의 GPT 경로 — review.json gptPass 선언이 먼저 · 선언이 없고 gpt-independent/ 가 있으면 independent(load_candidates 와 같은 규칙 —
+    선언을 빼서 교차 판정 · 게시 대안 의무를 끄지 못한다)."""
+    gp = review.get("gptPass")
+    if gp in ("challenger", "none", "independent"):
+        return gp
+    return "independent" if (base / "gpt-independent").is_dir() else gp
+
+
+def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list, tier, merged: list) -> list:
+    """Tier ≥ 1 + GPT 독립 패스 — GPT 가 찾지 않은 이슈(병합본 귀속)마다 교차 모델 판정 칸과 그 원본 결속(F-764 · T1 · REV2-005)."""
+    if gpt_pass(review, base) != "independent":
+        return []
+    if tier is None or tier < 1:
+        return []
+    found, results, out = gpt_found(merged), {}, []   # 앞 실행의 결과 파일은 gather 가 치운다(재사용 작업 폴더 · GPT check P2)
+
+    def challenges(f):
+        if f not in results:
+            doc = review_brief.load_json(str(base / f))
+            results[f] = doc.get("challenges") if isinstance(doc, dict) and isinstance(doc.get("challenges"), list) else None
+        return results[f]
+
+    def acts_in(f, ids):
+        return {str(c.get("action")) for c in challenges(f) or [] if isinstance(c, dict) and str(c.get("target_issue_id")) in ids}
+    for i in issues:
+        iid = str(i.get("id"))
+        own = list(dict.fromkeys([iid] + [str(c) for c in i.get("covers") or []]))
+        if found & set(own):
+            continue
+        cm = i.get("crossModel") if isinstance(i.get("crossModel"), dict) else {}
+        v = cm.get("verdict")
+        if v not in CROSS_VERDICTS or not _txt(cm.get("note")):
+            out.append(f"{iid}: Tier {tier} 에서 GPT 가 찾지 않은 이슈(병합본 귀속 — foundBy 아님)는 crossModel{{verdict: {' | '.join(CROSS_VERDICTS)}, "
+                       "note}} 가 필요하다(note 는 비지 않는다) — Curate 의 peer-da 교차 판정(F-764)")
+            continue
+        if v == "unavailable":
+            if not CROSS_OFF_LINE.search(cm["note"]):
+                out.append(f"{iid}: crossModel unavailable 의 note 에 `GPT-DECIDE skip …` 또는 `GPT-OFF: …` 원문 줄이 없다 — GPT 를 못 돌린 사유를 "
+                           "도구가 찍은 줄 그대로 옮긴다(F-764)")
+            judged = [f for f in CROSS_SOURCES if acts_in(f, set(own))]
+            if judged:   # 판정 원본이 있는데 '못 돌렸다' — note 를 믿지 않고 원본과 대조한다(F-780 M3 · Tier 3 DA 원본 포함)
+                out.append(f"{iid}: crossModel unavailable 인데 {' · '.join(judged)} 에 이 이슈({', '.join(own)}) 판정이 있다 — 결과 파일의 판정을 옮긴다(F-780)")
+            continue
+        if v in CROSS_DISPOSE and not _txt(cm.get("disposition")):
+            out.append(f"{iid}: crossModel {v} 는 disposition(Lead 가 코드 근거로 처분한 결과)이 필요하다(F-764)")
+        src = cm.get("source") if isinstance(cm.get("source"), dict) else {}
+        f, tid = src.get("file"), _txt(str(src["targetId"]) if isinstance(src.get("targetId"), (str, int)) else None)
+        if f not in CROSS_SOURCES or not tid:
+            out.append(f"{iid}: crossModel {v} 는 source{{file: {' | '.join(CROSS_SOURCES)}, targetId}} 가 필요하다 — WORK_DIR 의 GPT 결과 파일과 "
+                       f"그 안의 판정 대상(지금 file {f!r} · targetId {tid!r} · F-764)")
+            continue
+        if tid not in own:
+            out.append(f"{iid}: crossModel.source.targetId {tid} 는 이 이슈의 id · covers({', '.join(own)}) 밖이다 — 다른 카드의 판정을 인용하지 않는다(REV2-005)")
+            continue
+        if challenges(f) is None:
+            out.append(f"{iid}: crossModel.source {f} 가 없거나 challenges[] 를 못 읽었다 — 판정 원본과 대조할 수 없다(F-764)")
+            continue
+        acts = sorted({str(c.get("action")) for c in results[f] if isinstance(c, dict) and str(c.get("target_issue_id")) == tid})
+        if not acts:
+            out.append(f"{iid}: {f} challenges[] 에 target_issue_id {tid} 가 없다 — 그 파일이 판정하지 않은 대상이다(F-764)")
+        elif v not in acts:
+            out.append(f"{iid}: crossModel verdict {v} ≠ {f} 의 {tid} 판정 {' · '.join(acts)} — 결과 파일의 action 을 그대로 옮긴다(F-764)")
+        else:
+            every = set().union(*(acts_in(s, set(own)) for s in CROSS_SOURCES))
+            if "agree" in every and every & set(CROSS_DISPOSE) and not _txt(cm.get("disposition")):
+                out.append(f"{iid}: 같은 이슈에 판정이 엇갈린다({' · '.join(sorted(every))} — 두 원본 포함) — 고른 쪽과 상관없이 disposition 에 "
+                           "어느 판정을 왜 따랐는지 적는다(F-780 m3)")
+    return out
+
+
+def target_fit_problems(i: dict) -> list:
+    """목표 구조가 선언된 리뷰의 structure · quality 이슈 — targetFit · conventionBasis(G3) · 판정 규칙(G4)."""
+    iid, fit = i.get("id"), i.get("targetFit")
+    if fit not in TARGET_FITS:
+        return [f"{iid}: 목표 구조가 선언된 리뷰의 {i.get('kind')} 이슈는 targetFit({' | '.join(TARGET_FITS)})이 필요하다 — 목표 참조와 대조한 결과(G4) · "
+                f"지금 {fit!r}"]
+    out = []
+    if fit != "n/a":
+        cb = i.get("conventionBasis") if isinstance(i.get("conventionBasis"), dict) else {}
+        rec_off = cb.get("recent") == "unavailable" and cb.get("basis") != "recent"   # 기준이 아닌 최근 칸만 — 못 잰 값을 기준으로 삼지 않는다
+        need = ("target", "legacy") if rec_off else ("target", "recent", "legacy")
+        if cb.get("basis") not in BASIS_SOURCES or not all(NM_RE.fullmatch(_txt(cb.get(k))) for k in need) \
+                or sum(map(int, re.findall(r"\d+", _txt(cb.get(cb.get("basis")))))) == 0:   # 기준 칸 표본 0:0 은 근거가 아니다(F-780 m7)
+            out.append(f"{iid}: targetFit {fit} 은 conventionBasis{{basis: target | recent, target: \"N:M\", recent: \"N:M\", legacy: \"N:M\"}} 가 필요하다 — "
+                       "목표 · 최근 추가 · 레거시 표본을 따로 센다(레거시 다수는 기준이 아니다 · G3) · 최근 창을 못 재면 basis target 일 때만 "
+                       "recent: \"unavailable\" + note 에 `review_brief: 판정 불가 — …` 줄")
+        elif rec_off and not RECENT_OFF_LINE.search(_txt(cb.get("note"))):
+            out.append(f"{iid}: conventionBasis recent unavailable 의 note 에 `review_brief: 판정 불가 — …` 원문 줄이 없다 — "
+                       "최근 창을 못 잰 사유를 도구가 찍은 줄 그대로 옮긴다(숫자를 지어내지 않는다 · G3)")
+    if fit == "follows":
+        out.append(f"{iid}: targetFit follows — 목표 구조를 따른 새 코드는 지적하지 않는다(E3 로 제외 · G4)")
+    elif fit == "deviates" and i.get("severity") != "suggestion":
+        out.append(f"{iid}: targetFit deviates 는 severity suggestion 만이다 — 지금 {i.get('severity')!r}(G4)")
+    return out
+
+
+def premise_check_slots(review: dict, merged: list) -> list:
+    """병합본 unverifiedPremises 의 (lens, claim) 전부를 review.json premiseChecks 가 덮는가(F-763)."""
+    key = lambda r: json.dumps([r.get("lens"), r.get("claim")], ensure_ascii=False)   # noqa: E731 — limits_preserved 와 같은 행 열쇠
+    want = []
+    for _, doc in merged:
+        rows = doc.get("unverifiedPremises")
+        for r in rows if isinstance(rows, list) else []:
+            if isinstance(r, dict) and key(r) not in want:
+                want.append(key(r))
+    if not want:
+        return []
+    pcs = review.get("premiseChecks")
+    if not isinstance(pcs, list):
+        return [f"병합본 렌즈 전제 {len(want)}건 — review.json premiseChecks[{{lens, claim, how: {' | '.join(PREMISE_HOW)}, note}}] 가 없다"
+                "(F-763 · 이슈별 premiseCheck 와 다른 칸)"]
+    done, out = set(), []
+    for p in pcs:
+        if not isinstance(p, dict):
+            out.append("premiseChecks 항목이 객체가 아니다")
+        elif p.get("how") not in PREMISE_HOW:
+            out.append(f"premiseChecks {str(p.get('claim'))[:40]!r}: how 는 {' · '.join(PREMISE_HOW)} 중 하나다 — {p.get('how')!r}(F-763)")
+        elif not _txt(p.get("note")):
+            out.append(f"premiseChecks {str(p.get('claim'))[:40]!r}: note 가 비었다 — 잰 결과 · 못 잰 사유를 적는다(F-763)")
+        else:
+            done.add(key(p))
+    miss = [k for k in want if k not in done]
+    if miss:
+        out.append(f"병합본 렌즈 전제 {len(want)}건 중 {len(miss)}건이 premiseChecks 에 없다 — 예: {miss[0][:120]} · (lens, claim) 마다 판정 기록(F-763)")
+    return out
+
+
+def swarm_slots(review: dict, base: pathlib.Path, issues: list, tier, sha: str) -> list:
+    """Tier ≥ 2 — include 이슈마다 이번 실행 swarm(curate.swarmFiles 목록 파일만)의 upheld · 상충 · 반박만 있는 이슈(F-764 · REV2-006).
+    include 이슈가 없으면(전부 제외) 셀 것이 없다 — swarmFiles 도 묻지 않는다. 질문(kind intent-question)은 upheld 를 묻지 않고 blocked 뿐도
+    받는다 — SKILL Curate 가 누락 · BLOCKED 카드를 질문으로 보낸다. refuted(반례)는 질문으로 돌려도 위반이다(상충 · refuted 뿐).
+    판정은 이슈 id 와 covers 의 카드 id(후보 id) 어느 쪽 머리로 와도 그 이슈에 센다."""
+    issues = list(issues or [])
+    if tier is None or tier < 2 or not issues:
+        return []
+    cur = review.get("curate")
+    files = cur.get("swarmFiles") if isinstance(cur, dict) else None
+    out, marks = [], {}
+    if not isinstance(files, list) or not all(isinstance(x, str) and x.strip() for x in files):
+        out.append(f"Tier {tier} 인데 curate.swarmFiles(이번 실행 swarm 반환 — WORK_DIR 상대 경로 목록)가 없거나 문자열 배열이 아니다 — 커버리지를 셀 수 없다(F-764)")
+        files = []
+    for rel in files:
+        rp = pathlib.PurePosixPath(rel)
+        if rp.is_absolute() or ".." in rp.parts:
+            out.append(f"curate.swarmFiles {rel} — WORK_DIR 상대 경로가 아니다")
+            continue
+        doc = review_brief.load_json(str(base / rel))
+        table = doc.get("table") if isinstance(doc, dict) else None
+        if not isinstance(table, list):
+            out.append(f"curate.swarmFiles {rel} 가 없거나 table[] 을 못 읽었다 — 그 swarm 판정을 셀 수 없다(F-764)")
+            continue
+        for row in table:
+            rs = row.get("sha") if isinstance(row, dict) else None
+            if not (isinstance(rs, str) and SHA_RE.match(rs.strip().lower()) and _same_sha(rs.strip().lower(), sha)):
+                continue                                   # 다른 커밋 · sha 없는 행은 세지 않는다
+            for fd in row.get("findings") or []:
+                title = _txt(fd.get("title")) if isinstance(fd, dict) else ""
+                for i in issues:
+                    iid = str(i.get("id"))
+                    for cid in dict.fromkeys([iid] + [str(c) for c in i.get("covers") or []]):
+                        m = re.match(re.escape(cid) + r": (" + "|".join(SWARM_MARKS) + r")\b", title)
+                        if m:
+                            marks.setdefault(iid, set()).add(m.group(1))
+    for i in issues:
+        iid = str(i.get("id"))
+        got = marks.get(iid, set())
+        neg = sorted(got - {"upheld"})
+        question = i.get("kind") == "intent-question"
+        if "upheld" in got and neg:
+            out.append(f"{iid}: swarm 판정 상충 — upheld 와 {' · '.join(neg)} 가 함께 있다 · 반례를 처분하고 다시 판정한다(F-764)")
+        elif "refuted" in got:
+            out.append(f"{iid}: swarm 판정이 {' · '.join(neg)} 뿐이다 — include 금지(반례가 있다 · E1 · E8 로 — 질문으로 돌리지 않는다 · F-764)")
+        elif neg and not question:
+            out.append(f"{iid}: swarm 판정이 {' · '.join(neg)} 뿐이다 — include 금지(질문 · E1 로 · F-764)")
+        elif "upheld" not in got and not question:
+            out.append(f"{iid}: Tier {tier} include 이슈인데 이번 실행 swarm(curate.swarmFiles · 대상 sha 행)에 `{iid}: upheld` 가 없다 — swarm 커버리지(F-764)")
+    return out
+
+
+def suggestion_sha(i: dict) -> str | None:
+    """게시 대안 결합 해시 — suggestion → comment 코드 펜스 본문 차례 → alternatives[].description 차례. 조각마다 앞뒤 공백을 지우고
+    빈 조각은 뺀 뒤 `\\n---\\n` 로 이어 UTF-8 sha256 앞 12자. 대안이 없으면 None(F-767 · 세 표면 중 하나만 바뀌어도 낡은 판정이다)."""
+    alts = i.get("alternatives")
+    parts = [_txt(i.get("suggestion"))] + [m.group(1).strip() for m in FENCE_BODY.finditer(_txt(i.get("comment")))] \
+        + [_txt(a.get("description")) for a in (alts if isinstance(alts, list) else []) if isinstance(a, dict)]
+    parts = [p for p in parts if p]
+    return hashlib.sha256("\n---\n".join(parts).encode("utf-8")).hexdigest()[:12] if parts else None
+
+
+def suggestion_slots(issues: list, tier, gpt_pass=None) -> list:
+    """Tier ≥ 2 · Tier 1 independent — 게시 대안이 있는 include 이슈마다 suggestionVerdict(대안의 동작 판정 · F-767).
+    Tier 1 challenger · none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는 옛 경로는 지금과 같다."""
+    if tier is None or tier < 1 or (tier < 2 and gpt_pass != "independent"):
+        return []
+    out = []
+    for i in issues:
+        want = suggestion_sha(i)
+        if want is None:
+            continue
+        iid, sv = i.get("id"), i.get("suggestionVerdict") if isinstance(i.get("suggestionVerdict"), dict) else {}
+        if sv.get("verdict") not in SUGGEST_VERDICTS or sv.get("by") not in SUGGEST_BY or not _txt(sv.get("note")):
+            out.append(f"{iid}: 게시 대안이 있는 이슈는 suggestionVerdict{{verdict: {' | '.join(SUGGEST_VERDICTS)}, by: {' | '.join(SUGGEST_BY)}, note, "
+                       f"suggestionSha: {want}}} 가 필요하다 — 대안이 바꾸지 않아야 할 동작을 지키는지 판정한다(F-767)")
+        elif _txt(sv.get("suggestionSha")) != want:
+            out.append(f"{iid}: suggestionVerdict 가 낡았다 — suggestionSha {_txt(sv.get('suggestionSha'))!r} ≠ 지금 대안 {want} "
+                       "(suggestion · 코드 펜스 · alternatives 가 판정 뒤 바뀌었다 — 다시 판정한다 · F-767)")
+        elif sv["verdict"] == "trap":
+            out.append(f"{iid}: suggestionVerdict trap — 대안이 동작을 깨뜨린다 · 대안을 고치거나 뺀다(F-767)")
+    return out
+
+
+def brief_slots(review: dict, base: pathlib.Path, tier, warn: list) -> list:
+    """브리프 결속(brief_status · Tier ≥ 2 는 intent_echo_ok)과 판정 한계 보존(limits_preserved) — review_brief 의 공용 판정(C-4 · C-7)."""
+    _, ok, reasons = review_brief.brief_status(base, tier)
+    out = [] if ok else [f"브리프 결속 — {r}" for r in reasons]
+    if tier is not None and tier >= 2:
+        eok, er = review_brief.intent_echo_ok(base)
+        out += [] if eok else [f"의도 글 결속 — {r}" for r in er]
+    out += [f"판정 한계 보존 — {m}" for m in review_brief.limits_preserved(review, base)]
+    return out
+
+
 def check_review(review: dict, base: pathlib.Path):
     """(code, 위반 목록, WARN 목록, 정보 {thread_line, candidates})."""
     bad, warn = [], []
@@ -449,6 +747,32 @@ def check_review(review: dict, base: pathlib.Path):
     tree = tree_idents(base)
     bad.extend(risk_slots(review, base, info))
     issues = [i for i in review.get("issues") or [] if isinstance(i, dict)]
+    try:
+        tier = tier_file(str(base))
+    except OSError as e:
+        return UNRUN, [f"tier.txt 를 읽지 못했다 — {e} · Tier 의무를 대조할 수 없다(F-764)"], warn, info
+    merged = merged_docs(review, base)
+    for rel, doc in merged:   # 병합기가 대조한 head 트리가 리뷰 대상인가(F-780 M7 — --tree 폴더 이름의 sha 는 기록만 됐다)
+        hs = _txt(((doc.get("inputs") or {}).get("headTree") or {}).get("sha")).lower()
+        if hs and sha and not (hs.startswith(sha) or sha.startswith(hs)):
+            bad.append(f"{rel}: 병합기가 근거를 대조한 트리 {hs[:12]} ≠ 리뷰 대상 {sha[:12]} — 대상 SHA 의 트리로 다시 병합한다(F-780)")
+    if tier is None:
+        return UNRUN, ["tier.txt 가 없거나 Tier 를 읽지 못했다(형식 밖 · 값이 엇갈림) — Tier 의무(교차 판정 · swarm · 게시 대안 · 브리프)를 대조할 수 없다 "
+                       "(check_evidence_slots 와 같은 규칙 · 하위 폴더 사본(vN · post-N)에서 다시 돌리면 작업 폴더의 tier.txt 를 함께 복사한다 · F-764)"], warn, info
+    try:
+        bad.extend(brief_slots(review, base, tier, warn))
+    except review_brief.Unrun as e:   # 못 읽음은 판정 불가(F-780 m10 — 렌더러와 같은 분류)
+        return UNRUN, [f"판정 한계 보존 — {e}"], warn, info
+    bad.extend(premise_check_slots(review, merged))
+    bad.extend(cross_model_slots(review, base, issues, warn, tier, merged))
+    bad.extend(swarm_slots(review, base, issues, tier, sha))
+    bad.extend(suggestion_slots(issues, tier, gpt_pass(review, base)))
+    # 목표 구조 선언은 지금 관점 파일에서 읽는다 — 재사용 폴더에 남은 brief-check.json 의 targetDeclared 는 낡을 수 있다(GPT check P2 ·
+    # 선언이 있으면 brief_slots 가 그 brief 의 결속을 이미 요구한다 · 없으면 새 칸을 묻지 않는다 — G3 · G4)
+    try:
+        declared = review_brief.parse_target((base / review_brief.PERSPECTIVE).read_text(encoding="utf-8", errors="replace"))["declared"]
+    except OSError:
+        declared = False
     excluded = review.get("excluded")
     if not isinstance(excluded, list):
         return VIOLATION, ["excluded 가 배열이 아니다"], warn, info
@@ -543,6 +867,20 @@ def check_review(review: dict, base: pathlib.Path):
             bad.append(f"{iid}: {k} 제안은 measure(관례 표본 N:M · 중복 줄 수 · 결함 위험)가 필요하다 — 없으면 E3")
         elif k in ("structure", "quality") and not NM_RE.search(_txt(i.get("measure"))):
             bad.append(f"{iid}: measure 에 관례 표본 N:M 이 없다 — 이번 형태와 다른 형태를 센 수(N : M)를 적는다. 어느 쪽이 관례인지 세지 않은 비대칭 지적이다(F-053)")
+        if declared and k in ("structure", "quality"):
+            bad.extend(target_fit_problems(i))
+            cb = i.get("conventionBasis") if isinstance(i.get("conventionBasis"), dict) else {}
+            if cb.get("recent") == "unavailable":   # note 를 믿지 않고 recent 가 남긴 판정 불가 줄과 대조한다(F-780 M3)
+                up = base / (review_brief.RECENT_TSV + review_brief.UNRUN_SUFFIX)
+                try:
+                    line = up.read_text(encoding="utf-8").strip().splitlines()[0]
+                except (OSError, IndexError):
+                    line = None
+                if not line:
+                    bad.append(f"{iid}: conventionBasis recent unavailable 인데 {review_brief.RECENT_TSV}{review_brief.UNRUN_SUFFIX}(review_brief recent 실패 표지)가 없다 — "
+                               "recent 를 돌려 실패를 기록하거나 재서 숫자를 적는다(F-780)")
+                elif line not in _txt(cb.get("note")):
+                    bad.append(f"{iid}: conventionBasis recent unavailable 의 note 가 recent 실패 표지 줄과 다르다 — 그 파일의 줄을 그대로 옮긴다(F-780)")
         if i.get("severity") in MAJOR_UP:
             chain = i.get("chain")
             steps = [c for c in chain if isinstance(c, dict)] if isinstance(chain, list) else []
@@ -666,13 +1004,15 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as t:
         seq = [0]
 
-        def run(review, merged=MERGED, threads=None, gpt_dir=False, extra=None, base_sha=BSHA, cli=False, trees=None):
+        def run(review, merged=MERGED, threads=None, gpt_dir=False, extra=None, base_sha=BSHA, cli=False, trees=None, no_tier=False):
             seq[0] += 1
             d = pathlib.Path(t) / f"c{seq[0]}"
             d.mkdir()
             for rel, text in (trees or {}).items():   # {"head/src/a.swift": "…"} — gather 스냅샷 모양
                 (d / rel).parent.mkdir(parents=True, exist_ok=True)
                 (d / rel).write_text(text, encoding="utf-8")
+            if not no_tier and not (d / "tier.txt").exists():   # 기본 Tier 0 — 새 Tier 의무가 켜지지 않는다 · tier 없음은 no_tier=True 로만
+                (d / "tier.txt").write_text("TIER=0 (fixture)\n", encoding="utf-8")
             if base_sha is not None:
                 (d / BASE_SHA_FILE).write_text(base_sha + "\n", encoding="utf-8")
             for name, obj in (extra or {}).items():
@@ -839,6 +1179,346 @@ def self_test() -> int:
         case("declared-independent-without-merged-unrun", run(mod(candidates=["syn.json"], gptPass="independent"), merged=None, extra={"syn.json": MERGED})[0] == UNRUN)
         case("stale-gpt-dir-undeclared-unrun", run(mod(candidates=["syn.json"]), merged=None, gpt_dir=True, extra={"syn.json": MERGED})[0] == UNRUN)
         case("gpt-ran-without-merged-unrun", run(mod(candidates=["syn.json"]), merged=None, gpt_dir=True)[0] == UNRUN)
+        # F-764 · T1 · F-763 · F-767 · G3 · G4 · C-4 — 교차 판정 · swarm 커버리지 · 대안 판정 · 렌즈 전제 · 목표 구조 · 브리프 결속.
+        # 완전한 Tier N 리뷰(ctx)를 양성 대조로 두고 셀마다 칸 하나만 바꿔 그 위반 문구를 본다(다른 위반 덕에 통과하지 않게)
+        T2 = {"tier.txt": "TIER=2 (full)\n"}
+
+        def xm(**kw):
+            return dict(mi(**kw), gptPass="independent")
+
+        r = run(xm(), trees=T2)
+        case("f764-claude-only-needs-cross-model", r[0] == VIOLATION and any("crossModel" in b for b in r[1]), r[1])
+        # 브리프 — 실제 review_brief.py check 를 swarm-tree-<40hex> 폴더로 돌려 만든다(해시가 관점 · 의도 글 바이트에 결속된다)
+        swt = pathlib.Path(t) / ("swarm-tree-" + "5" * 40)
+        (swt / "src").mkdir(parents=True)
+        (swt / "src" / "a.swift").write_text("func rollStep() {}\n", encoding="utf-8")
+        PERS = "## 요청 원문\nfixture 요청\n"
+        TGT = "## 목표 구조\n- 새 화면 상태는 단일 저장소로 모은다 — 닻: `src/a.swift`\n"
+        INTENT = "fixture 의도 글\n"
+
+        def brief(pers, intent=None):
+            """{상대 경로: 글} — 관점 · 의도 글 · 그 둘로 돌린 brief-check.json · 의도 글이 있으면 Workflow 반환의 inputEcho 도."""
+            g = pathlib.Path(tempfile.mkdtemp(prefix="ccw-brief-", dir=t))
+            (g / "p.md").write_text(pers, encoding="utf-8")
+            argv = [sys.executable, os.path.join(SCRIPT_DIR, "review_brief.py"), "check", "--perspective", str(g / "p.md"),
+                    "--tree", str(swt), "--out", str(g / "b.json")]
+            if intent is not None:
+                (g / "i.md").write_text(intent, encoding="utf-8")
+                argv += ["--intent", str(g / "i.md")]
+            subprocess.run(argv, capture_output=True)
+            out = {"review-perspective.md": pers, review_brief.BRIEF_CHECK: (g / "b.json").read_text(encoding="utf-8") if (g / "b.json").is_file() else "",
+                   "target.json": json.dumps({"root": "/r", "sha": "5" * 40})}   # gather 산출물 — 브리프가 필수면 대상 sha 대조가 필요하다(F-780 M5)
+            if intent is not None:
+                out.update({"intent-context.md": intent, "workflow-result.json": json.dumps({"inputEcho": {"intentContext": intent}}, ensure_ascii=False)})
+            return out
+        B2, BD, BN = brief(PERS, INTENT), brief(PERS + "\n" + TGT), brief(PERS)
+        BR = brief(PERS + "\n" + TGT, TGT + "\n참고 노트: ~/notes/private.md\n")   # 의도 글에 저장소 밖 경로 → verdict reject(F-768)
+        MG = dict(MERGED, groups=[{"group": n, "members": [c["id"]], "attribution": c["source"] + "_only"} for n, c in enumerate(MERGED["candidates"], 1)])
+        MGG = dict(MERGED, groups=[{"group": 1, "members": ["claude:C1", "gpt:G1"], "attribution": "both"},
+                                   {"group": 2, "members": ["claude:C2"], "attribution": "claude_only"}])   # claude:C1 이 GPT 후보와 한 그룹
+        CM = {"verdict": "agree", "note": "반박 실패 — 호출 1곳", "source": {"file": "gpt-crossmodel-result.json", "targetId": "A1"}}
+        SV = {"verdict": "ok", "by": "swarm", "note": "대안이 바꾸지 않아야 할 동작을 지킨다", "suggestionSha": suggestion_sha(ISSUE)}
+
+        def xres(*pairs):   # peer-da 결과 — gpt_peer_review_schema challenges[]
+            return json.dumps({"challenges": [{"target_issue_id": a, "action": b, "reason": "r", "compiler_verifiable": None, "ruleSource": None}
+                                              for a, b in pairs]})
+
+        def swarm(*titles, sha=SHA):   # Curate swarm 반환 — table[] 행 findings 제목 머리가 `<이슈 id>: upheld | refuted | blocked`
+            return json.dumps({"mode": "verify", "table": [{"id": "S1", "status": "done", "sha": sha, "method": "read",
+                                                              "findings": [{"title": x, "file": "src/a.swift", "severity": "minor", "detail": "d"} for x in titles]}],
+                               "metrics": {}}, ensure_ascii=False)
+
+        def patch(obj, kw):   # None 값은 칸을 지운다
+            for k, v in (kw or {}).items():
+                if v is None:
+                    obj.pop(k, None)
+                else:
+                    obj[k] = v
+            return obj
+
+        def ctx(tier=2, gpt="independent", issue=None, review=None, files=None, drop=(), merged=MG):
+            """완전한 Tier N 리뷰 — run(**ctx()) 는 위반 0. issue · review = 덮을 칸 · files = 덧붙이거나 덮을 파일 · drop = 뺄 파일."""
+            rv = patch(dict(json.loads(json.dumps(BASE)), issues=[patch(dict(ISSUE, crossModel=CM, suggestionVerdict=SV), issue)], gptPass=gpt,
+                            **({"curate": {"swarmFiles": ["curate/swarm-1.json"]}} if tier >= 2 else {})), review)
+            trees = {"tier.txt": f"TIER={tier} (fixture)\n", "gpt-crossmodel-result.json": xres(("A1", "agree"))}
+            if tier >= 2:
+                trees.update(B2)
+                trees["curate/swarm-1.json"] = swarm("A1: upheld — 반박 실패")
+            trees.update(files or {})
+            for k in drop:
+                trees.pop(k, None)
+            return {"review": rv, "trees": trees, "merged": merged}
+
+        full = [run(**ctx(k)) for k in (1, 2, 3)]
+        # 전부 제외한 Tier 2 리뷰 — include 이슈가 없으면 swarm 커버리지 · curate.swarmFiles 를 묻지 않는다
+        full.append(run(**ctx(2, review={"issues": [], "curate": None, "excluded": BASE["excluded"] + [
+            {"id": "claude:C1", "what": "도달 경로 미확인", "code": "E1", "reason": "호출 경로를 재지 못했다"}]})))
+        case("cross-tier-complete-fixture-ok — Tier 1 · 2 · 3 의 완전한 리뷰(교차 판정 원본 · 대안 판정 · Tier ≥ 2 브리프 · echo · swarm)와 "
+             "전부 제외한 Tier 2 리뷰(swarmFiles 없음)는 위반 0",
+             all(x[0] == OK and not x[1] for x in full), [x[1] for x in full])
+        r = run(**ctx())
+        case("f764-agree-ok", r[0] == OK, r[1])
+        r = run(**ctx(issue={"crossModel": None, "foundBy": ["claude", "gpt"]}, merged=MGG))
+        case("f764-gpt-found-exempt", r[0] == OK, r[1])
+        chal, cfile = dict(CM, verdict="challenge", note="과장"), {"gpt-crossmodel-result.json": xres(("A1", "challenge"))}
+        r = run(**ctx(issue={"crossModel": chal}, files=cfile))
+        ok_ = run(**ctx(issue={"crossModel": dict(chal, disposition="범위 축소")}, files=cfile))
+        case("f764-challenge-needs-disposition", r[0] == VIOLATION and r[1] and all("disposition" in b for b in r[1]) and ok_[0] == OK, (r[1], ok_[1]))
+        r = run(**ctx(issue={"crossModel": dict(CM, verdict="maybe")}))
+        case("f764-unknown-verdict", r[0] == VIOLATION and r[1] and all("crossModel" in b for b in r[1]), r[1])
+        got = [run(**ctx(issue={"crossModel": {"verdict": "unavailable", "note": n}}, drop=("gpt-crossmodel-result.json",)))
+               for n in ("GPT-DECIDE skip reason=off-user", "사유:\nGPT-OFF: 인증 없음 — 격리 폴더를 만들지 않았다")]
+        case("f764-unavailable-with-reason-ok", all(x[0] == OK for x in got), [x[1] for x in got])
+        UN = {"crossModel": {"verdict": "unavailable", "note": "GPT-DECIDE skip reason=off-user"}}
+        got = [run(**ctx(issue=UN)),
+               run(**ctx(3, issue=UN, drop=("gpt-crossmodel-result.json",), files={"gpt-da-result.json": xres(("claude:C1", "reverse"))}))]
+        case("f780-unavailable-but-judged — 결과 원본(peer-da · Tier 3 DA 둘 다)에 그 이슈 판정이 있는데 crossModel unavailable 이면 위반(F-780 M3)",
+             all(x[0] == VIOLATION and any("unavailable 인데" in b for b in x[1]) for x in got), [x[1] for x in got])
+        mixed = {"gpt-crossmodel-result.json": xres(("A1", "agree"), ("A1", "reverse"))}
+        cross_da = {"gpt-da-result.json": xres(("A1", "challenge"))}
+        got = [run(**ctx(files=mixed)), run(**ctx(files=cross_da)),
+               run(**ctx(files=mixed, issue={"crossModel": dict(CM, disposition="reverse 근거 줄이 head 에 없어 agree 를 따랐다")}))]
+        case("f780-conflicting-verdicts-need-disposition — 같은 이슈에 agree 와 reverse · challenge 가 함께면(한 원본 · 두 원본) 고른 쪽과 상관없이 "
+             "disposition 필수 · 적으면 통과(F-780 m3)",
+             got[0][0] == VIOLATION and got[1][0] == VIOLATION and all(any("엇갈린다" in b for b in x[1]) for x in got[:2]) and got[2][0] == OK,
+             [x[:2] for x in got])
+        other = dict(MG, inputs={"headTree": {"sha": "f" * 40}})
+        r, ok_ = run(**ctx(merged=other)), run(**ctx(merged=dict(MG, inputs={"headTree": {"sha": SHA}})))
+        case("f780-merged-head-tree-sha — 병합본이 대조한 head 트리 sha 가 리뷰 대상과 다르면 위반 · 같으면 통과(F-780 M7)",
+             r[0] == VIOLATION and any("다시 병합" in b for b in r[1]) and ok_[0] == OK, (r[:2], ok_[:2]))
+        r = run(**ctx(gpt="challenger", issue={"crossModel": None}))
+        case("f764-challenger-path-exempt", r[0] == OK, r[1])
+        r, t2 = run(xm(), no_tier=True), run(**ctx(issue={"crossModel": CM}))
+        case("f764-no-tier-unrun — tier.txt 가 없으면 교차 판정 의무를 건너뛰고 통과하지 않는다(판정 불가 · abstain 구멍) · Tier 가 있으면 그대로 판정",
+             r[0] == UNRUN and any("tier.txt" in b for b in r[1]) and t2[0] == OK, (r[:2], t2[:2]))
+        # T1 — Tier 1 independent 도 GPT 가 찾지 않은 이슈는 교차 판정(peer-da)을 받는다
+        r = run(**ctx(1, issue={"crossModel": None}))
+        case("t1-tier1-crossmodel — Tier 1 independent 에서 교차 판정 없는 Claude 단독 이슈는 위반 · 판정이 있으면 통과",
+             r[0] == VIOLATION and r[1] and all("crossModel" in b for b in r[1]) and run(**ctx(1))[0] == OK, r[1])
+        ch = run(**ctx(1, gpt="challenger", issue={"crossModel": None}))
+        case("f764-challenger-path-unchanged — challenger 경로는 교차 판정을 묻지 않는다(같은 리뷰를 independent 로 밝히면 위반)",
+             ch[0] == OK and r[0] == VIOLATION, (ch[1], r[1]))
+        r = run(xm(), merged=MG, trees={"tier.txt": "TIER=0 (auto)\n"})
+        r1 = run(xm(), merged=MG, trees={"tier.txt": "TIER=1 (light)\n"})
+        case("tier0-unchanged — Tier 0 independent 리뷰는 crossModel · suggestionVerdict · swarm · 브리프 없이 지금처럼 통과(같은 리뷰가 Tier 1 이면 위반)",
+             r[0] == OK and not r[1] and not r[2] and r1[0] == VIOLATION and any("crossModel" in b for b in r1[1])
+             and any("suggestionVerdict" in b for b in r1[1]), (r, r1[1]))
+        # 교차 판정의 원본 결속(F-764 · REV2-005)
+        other = run(**ctx(files={"gpt-crossmodel-result.json": xres(("A1", "challenge"))}))
+        gone = run(**ctx(drop=("gpt-crossmodel-result.json",)))
+        absent = run(**ctx(files={"gpt-crossmodel-result.json": xres(("B9", "agree"))}))
+        case("f764-result-file-mismatch — crossModel verdict 가 결과 파일 action 과 다르면 · 파일이 없으면 · 그 대상 판정이 없으면 위반",
+             other[0] == VIOLATION and any("≠" in b and "challenge" in b for b in other[1]) and gone[0] == VIOLATION
+             and any("challenges" in b for b in gone[1]) and absent[0] == VIOLATION and any("target_issue_id A1" in b for b in absent[1]),
+             (other[1], gone[1], absent[1]))
+        ab, afile = dict(CM, verdict="abstain", note="근거가 모자라 판정 보류"), {"gpt-crossmodel-result.json": xres(("A1", "abstain"))}
+        r = run(**ctx(issue={"crossModel": dict(ab, disposition="질문으로 내린다")}, files=afile))
+        nd = run(**ctx(issue={"crossModel": ab}, files=afile))
+        case("f764-abstain-disposition — abstain 은 정본 판정이고 disposition 이 있으면 통과 · 없으면 위반",
+             r[0] == OK and nd[0] == VIOLATION and any("abstain" in b and "disposition" in b for b in nd[1]), (r[1], nd[1]))
+        r = run(**ctx(issue={"crossModel": None, "foundBy": ["claude", "gpt"]}))
+        case("f764-foundby-forged — foundBy 에 gpt 를 적어도 병합본 귀속이 Claude 단독이면 교차 판정이 필요하다(병합본 귀속이 gpt 면 면제)",
+             r[0] == VIOLATION and r[1] and all("crossModel" in b for b in r[1]) and run(**ctx(issue={"crossModel": None}, merged=MGG))[0] == OK, r[1])
+        got = [run(**ctx(issue={"crossModel": dict(CM, note=" ")})), run(**ctx(issue={"crossModel": {"verdict": "unavailable", "note": ""}})),
+               run(**ctx(issue={"crossModel": {"verdict": "unavailable", "note": "decide skip — 한도"}}))]
+        case("f764-empty-note-violation — 빈 note · unavailable 의 빈 note · 도구 줄 없는 unavailable 사유는 위반",
+             all(x[0] == VIOLATION for x in got) and any("note" in b for b in got[0][1]) and any("GPT-DECIDE" in b for b in got[2][1]), [x[1] for x in got])
+        got = [run(**ctx(issue={"crossModel": dict(CM, source=s)})) for s in
+               (None, {"file": "/tmp/gpt-crossmodel-result.json", "targetId": "A1"}, {"file": "../gpt-crossmodel-result.json", "targetId": "A1"},
+                {"file": "gpt-crossmodel-result.json"})]
+        case("f764-source-required — unavailable 밖 판정은 source{file(두 결과 파일 중 하나 · WORK_DIR 상대), targetId} 필수(없음 · 절대 · `..` · targetId 없음 위반)",
+             all(x[0] == VIOLATION and any("source{file" in b for b in x[1]) for x in got), [x[1] for x in got])
+        da = dict(CM, source={"file": "gpt-da-result.json", "targetId": "A1"})
+        r = run(**ctx(3, issue={"crossModel": da}, files={"gpt-da-result.json": xres(("A1", "agree"))}, drop=("gpt-crossmodel-result.json",)))
+        miss = run(**ctx(3, issue={"crossModel": da}))
+        case("f764-source-batch-da — Tier 3 Challenge DA 결과(gpt-da-result.json)를 원본으로 가리켜도 된다(그 파일이 없으면 위반)",
+             r[0] == OK and miss[0] == VIOLATION and any("gpt-da-result.json" in b for b in miss[1]), (r[1], miss[1]))
+        r = run(**ctx(issue={"crossModel": dict(CM, source={"file": "gpt-crossmodel-result.json", "targetId": "B9"})},
+                      files={"gpt-crossmodel-result.json": xres(("B9", "agree"), ("A1", "challenge"))}))
+        case("crossmodel-other-card-reject — 결과 파일에 있어도 이 이슈 id · covers 밖 대상(다른 카드)의 판정 인용은 위반",
+             r[0] == VIOLATION and any("B9" in b and "밖" in b for b in r[1]), r[1])
+
+        def cov(tid):
+            return run(**ctx(issue={"crossModel": dict(CM, source={"file": "gpt-crossmodel-result.json", "targetId": tid})},
+                             files={"gpt-crossmodel-result.json": xres((tid, "agree"))}))
+        r, no = cov("claude:C1"), cov("claude:C2")
+        case("crossmodel-covers-ok — targetId 가 이 이슈의 covers 후보면 통과(covers 밖 후보면 위반)",
+             r[0] == OK and no[0] == VIOLATION and any("claude:C2" in b for b in no[1]), (r[1], no[1]))
+        # F-763 — 렌즈 전제 장부 · 판정 한계 보존(C-7)
+        MP = dict(MG, unverifiedPremises=[{"lens": "arch", "claim": "호출 순서가 고정이다", "howToMeasure": "로그", "why": "w", "affects": ["A1"]},
+                                          {"lens": "concurrency", "claim": "메인 스레드에서만 부른다", "howToMeasure": "단언", "why": "w", "affects": []}])
+        P1 = {"lens": "arch", "claim": "호출 순서가 고정이다", "how": "measured", "note": "순서 로그로 쟀다"}
+        P2 = {"lens": "concurrency", "claim": "메인 스레드에서만 부른다", "how": "unmeasured", "note": "재현 환경 없음"}
+        got = [run(BASE, merged=MP)[0], run(mod(premiseChecks=[P1]), merged=MP)[0], run(mod(premiseChecks=[P1, dict(P2, note=" ")]), merged=MP)[0],
+               run(mod(premiseChecks=[P1, dict(P2, how="guessed")]), merged=MP)[0], run(mod(premiseChecks=[P1, dict(P2, lens="arch")]), merged=MP)[0],
+               run(mod(premiseChecks=[P1, P2]), merged=MP)[0], run(BASE, merged=MG)[0]]
+        case("f763-premise-checks-required — 병합본 렌즈 전제(lens, claim)마다 premiseChecks{how, note} — 없음 · 일부 · 빈 note · 모르는 how · 다른 렌즈는 위반",
+             got == [VIOLATION] * 5 + [OK, OK], got)
+        MA = dict(MG, axisCoverage=[{"axis": "naming", "status": "gap", "claude": [], "gpt": []}, {"axis": "placement", "status": "found", "claude": ["C1"], "gpt": []}])
+        r = run(mod(axisCoverage=[]), merged=MA)
+        got = [run(mod(axisCoverage=[{"axis": "naming", "status": "gap"}]), merged=MA)[0],
+               run(mod(axisCoverage=[{"axis": "naming", "status": "gap"}, {"axis": "placement", "status": "found"}]), merged=MA)[0], run(BASE, merged=MA)[0]]
+        case("f763-axis-rows-dropped-violation — review.json axisCoverage 가 병합본 행을 빼면(빈 배열 · 일부) 위반 · 전부 · 키 없음(render 가 병합본에서 읽는다)은 통과",
+             r[0] == VIOLATION and any("axisCoverage" in b for b in r[1]) and got == [VIOLATION, OK, OK], (r[1], got))
+        MG2 = dict(MG, axisCoverage=[{"axis": "placement", "status": "finding", "claude": [{"status": "finding"}], "gpt": [{"status": "gap"}]}])
+        erased = run(mod(axisCoverage=[{"axis": "placement", "status": "finding"}]), merged=MG2)
+        kept = run(mod(axisCoverage=MG2["axisCoverage"]), merged=MG2)
+        case("f763-axis-gap-not-erased — 병합본에서 한 모델이 gap 인 축을 review.json 이 모델별 행 없이 판정한 축으로 줄이면 위반 · 그대로 두면 통과",
+             erased[0] == VIOLATION and any("판정 안 한 축" in b for b in erased[1]) and kept[0] == OK, (erased[1], kept[1]))
+        # F-764 · REV2-006 — swarm 커버리지(curate.swarmFiles 목록 파일 · 대상 sha 행만)
+
+        def sw(*titles, sha=SHA, more=None, listed=None):
+            files = dict({"curate/swarm-1.json": swarm(*titles, sha=sha)}, **(more or {}))
+            return run(**ctx(files=files, review={"curate": {"swarmFiles": listed}} if listed is not None else None))
+        r, none_ = sw("B9: upheld — 다른 카드"), run(**ctx(review={"curate": None}))
+        case("f764-swarm-coverage — Tier 2 include 이슈에 이번 실행 swarm 의 `<id>: upheld` 가 없으면 위반(swarmFiles 없음도)",
+             r[0] == VIOLATION and any("A1" in b and "upheld" in b for b in r[1]) and none_[0] == VIOLATION and any("swarmFiles" in b for b in none_[1]),
+             (r[1], none_[1]))
+        r = sw("A1: blocked — 재현 환경 없음")
+        case("f764-swarm-blocked-not-included — swarm 판정이 blocked 뿐인 이슈는 include 금지", r[0] == VIOLATION and any("include 금지" in b for b in r[1]), r[1])
+        r, nosha = sw("A1: upheld — 반박 실패", sha="fff0000aaaa1111"), sw("A1: upheld — 반박 실패", sha=None)
+        case("f764-swarm-sha-mismatch — 대상 sha 가 아니거나 sha 없는 행의 upheld 는 세지 않는다(커버리지 위반)",
+             all(x[0] == VIOLATION and any("A1" in b and "upheld" in b for b in x[1]) for x in (r, nosha)), (r[1], nosha[1]))
+        r = sw("A1: upheld — 반박 실패", more={"curate/swarm-0.json": swarm("A1: refuted — 옛 실행의 반례")})
+        stale = sw("B9: upheld — 다른 카드", more={"curate/swarm-0.json": swarm("A1: upheld — 옛 실행")})
+        case("swarm-unlisted-old-ignored — curate.swarmFiles 밖 파일(옛 실행)은 세지 않는다 — 옛 refuted 는 상충이 아니고 옛 upheld 는 커버리지가 아니다",
+             r[0] == OK and stale[0] == VIOLATION and any("A1" in b and "upheld" in b for b in stale[1]), (r[1], stale[1]))
+        r, cov, conflict = sw("claude:C1: upheld — 반박 실패"), None, sw("A1: upheld — 반박 실패", "claude:C1: refuted — 반례")
+        case("swarm-verdict-via-covers — 카드 id(covers 의 후보 id) 머리 판정도 그 이슈에 센다 · 이슈 id 판정과 섞이면 상충",
+             r[0] == OK and conflict[0] == VIOLATION and any("상충" in b for b in conflict[1]), (r[1], conflict[1]))
+        QI = {"kind": "intent-question", "suggestion": None, "comment": "의도가 X 인지 여쭙습니다"}
+        q = run(**ctx(issue=QI, files={"curate/swarm-1.json": swarm("A1: blocked — 재현 환경 없음")}))
+        qn = run(**ctx(issue=QI, files={"curate/swarm-1.json": swarm("B9: upheld — 다른 카드")}))
+        qr = run(**ctx(issue=QI, files={"curate/swarm-1.json": swarm("A1: refuted — 반례 있음")}))
+        case("swarm-question-scope — 질문(intent-question)은 upheld 를 묻지 않고 blocked 뿐도 받는다(SKILL Curate — 누락 · BLOCKED 카드 → 질문) · "
+             "refuted 카드는 질문으로 돌려도 위반",
+             not any("swarm" in b for b in q[1] + qn[1]) and any("refuted" in b and "include 금지" in b for b in qr[1]), (q[1], qn[1], qr[1]))
+        g = run(**ctx(files={"tier.txt": "garbage\n"}))
+        nt = run(**ctx(drop=("tier.txt",)), no_tier=True)
+        case("tier-unreadable-unrun — tier.txt 가 없거나 못 읽으면 판정 불가(Tier 2 리뷰의 의무를 건너뛰고 통과하지 않는다 — abstain 구멍 · F-764)",
+             g[0] == UNRUN and nt[0] == UNRUN and any("tier.txt" in b for b in nt[1]), (g[:2], nt[:2]))
+        kw = ctx(tier=1, gpt=None, issue={"crossModel": None})
+        imp, plain = run(**kw, gpt_dir=True), run(**kw)
+        case("gptpass-implicit-independent — gptPass 선언이 없어도 gpt-independent/ 가 있으면 independent — 교차 판정 의무가 꺼지지 않는다",
+             imp[0] == VIOLATION and any("crossModel" in b for b in imp[1]) and not any("crossModel" in b for b in plain[1]), (imp[1], plain[1]))
+        orig_tf = tier_file
+
+        def denied(_):
+            raise PermissionError("denied")
+        globals()["tier_file"] = denied
+        try:
+            pe = run(**ctx())
+        finally:
+            globals()["tier_file"] = orig_tf
+        case("tier-read-error-unrun — tier.txt 를 읽다 OSError 면 판정 불가(exit 2 — traceback · exit 1 위반과 섞지 않는다)", pe[0] == UNRUN, pe[:2])
+        r = sw("A1: refuted — 반례 있음")
+        case("swarm-refuted-only-not-included — swarm 판정이 refuted 뿐인 이슈는 include 금지",
+             r[0] == VIOLATION and any("refuted" in b and "include 금지" in b for b in r[1]), r[1])
+        r = sw("A1: upheld — 반박 실패", "A1: refuted — 반례 있음")
+        two = sw("A1: upheld — 반박 실패", more={"curate/swarm-2.json": swarm("A1: blocked — 못 읽음")}, listed=["curate/swarm-1.json", "curate/swarm-2.json"])
+        case("swarm-conflict-violation — 같은 id 에 upheld 와 refuted · blocked 가 함께면(한 파일 · 두 목록 파일) 상충 위반",
+             all(x[0] == VIOLATION and any("상충" in b for b in x[1]) for x in (r, two)), (r[1], two[1]))
+        # F-767 — 게시 대안의 동작 판정(Tier ≥ 1)
+
+        def sv(**kw):
+            return run(**ctx(1, issue=kw))
+        r, bad_by = sv(suggestionVerdict=None), sv(suggestionVerdict=dict(SV, by="someone"))
+        case("f767-suggestion-verdict-required — Tier ≥ 1 에서 게시 대안이 있는 이슈는 suggestionVerdict{verdict, by, note, suggestionSha} 필수(모르는 by 위반)",
+             r[0] == VIOLATION and any("suggestionVerdict" in b for b in r[1]) and bad_by[0] == VIOLATION and run(**ctx(1))[0] == OK, (r[1], bad_by[1]))
+        r1c = run(**ctx(1, gpt="challenger", issue={"suggestionVerdict": None, "crossModel": None}))
+        r2c = run(**ctx(2, gpt="challenger", issue={"suggestionVerdict": None}))
+        case("f767-tier1-challenger-unchanged — Tier 1 challenger 는 suggestionVerdict 를 묻지 않는다(옛 경로 그대로) · Tier 2 는 challenger 여도 묻는다",
+             not any("suggestionVerdict" in b for b in r1c[1]) and any("suggestionVerdict" in b for b in r2c[1]), (r1c[1], r2c[1]))
+        chal = pathlib.Path(SCRIPT_DIR).parent / "gpt-skills" / "fz-challenger" / "SKILL.md"
+        enum_line = next((ln for ln in (chal.read_text(encoding="utf-8").splitlines() if chal.is_file() else []) if "`action` (challenge verdict)" in ln), "")
+        produced = set(re.findall(r"`(\w+)`", enum_line.split(":", 1)[-1]))
+        case("cross-verdicts-cover-challenger-enum — challenger 역할 스킬이 내는 action 열거 ⊆ CROSS_VERDICTS(생산자 · 소비자 따로 적은 목록의 어긋남 · F-774)",
+             len(produced) >= 5 and produced <= set(CROSS_VERDICTS), (sorted(produced), CROSS_VERDICTS, str(chal)))
+        r = sv(suggestionVerdict=dict(SV, verdict="trap", note="주입 없는 호스트에서 크래시"))
+        case("f767-trap-violation — trap 판정 대안은 위반(고치거나 뺀다)", r[0] == VIOLATION and any("trap" in b for b in r[1]), r[1])
+        new = dict(ISSUE, suggestion="guard 와 빈 상태 표시를 추가")
+        r = sv(suggestion=new["suggestion"])
+        ok_ = sv(suggestion=new["suggestion"], suggestionVerdict=dict(SV, suggestionSha=suggestion_sha(new)))
+        case("f767-sha-stale — 판정 뒤 suggestion 이 바뀌면 낡은 판정 위반(지금 sha 를 문구에 싣는다 · 다시 판정하면 통과)",
+             r[0] == VIOLATION and any("낡았다" in b and suggestion_sha(new) in b for b in r[1]) and ok_[0] == OK, (r[1], ok_[1]))
+
+        def fence(body):
+            return f"nil 이면 목록이 비어 보입니다.\n```swift\n{body}\n```\n확인 부탁드립니다."
+        f1 = dict(ISSUE, comment=fence("guard let items else { return }"))
+        r = sv(comment=fence("guard let items else { return [] }"), suggestionVerdict=dict(SV, suggestionSha=suggestion_sha(f1)))
+        ok_ = sv(comment=f1["comment"], suggestionVerdict=dict(SV, suggestionSha=suggestion_sha(f1)))
+        case("f767-fence-change-stale — comment 코드 펜스 본문만 바뀌어도 낡은 판정 위반",
+             r[0] == VIOLATION and any("낡았다" in b for b in r[1]) and ok_[0] == OK and suggestion_sha(f1) != suggestion_sha(ISSUE), (r[1], ok_[1]))
+        a1 = dict(ISSUE, alternatives=[{"description": "캐시를 먼저 비운다"}])
+        r = sv(alternatives=[{"description": "캐시를 나중에 비운다"}], suggestionVerdict=dict(SV, suggestionSha=suggestion_sha(a1)))
+        ok_ = sv(alternatives=a1["alternatives"], suggestionVerdict=dict(SV, suggestionSha=suggestion_sha(a1)))
+        case("f767-alternatives-change-stale — alternatives[].description 만 바뀌어도 낡은 판정 위반",
+             r[0] == VIOLATION and any("낡았다" in b for b in r[1]) and ok_[0] == OK, (r[1], ok_[1]))
+        # G3 · G4 — 목표 구조 선언(brief-check targetDeclared)일 때 structure · quality 이슈의 targetFit · conventionBasis
+        TD = dict(BD, **{"tier.txt": "TIER=0 (auto)\n"})
+        CB = {"basis": "target", "target": "3:0", "recent": "2:1", "legacy": "1:9"}
+
+        def st(**kw):
+            return run(mi(**dict({"kind": "structure", "repro": None, "measure": "관례 4:1", "severity": "suggestion"}, **kw)), trees=TD)
+        r, ok_ = st(targetFit="follows", conventionBasis=CB), st(targetFit="deviates", conventionBasis=CB)
+        case("g4-follows-violation — 목표 구조가 선언된 리뷰에서 목표를 따른 새 코드(targetFit follows)를 지적하면 위반(E3)",
+             r[0] == VIOLATION and any("follows" in b for b in r[1]) and ok_[0] == OK, (r[1], ok_[1]))
+        got = [st(targetFit="deviates", conventionBasis=CB, severity=s) for s in ("major", "minor")]
+        case("g4-deviates-major-violation — 목표 이탈(deviates)은 severity suggestion 만(major · minor 위반)",
+             all(x[0] == VIOLATION and any("deviates" in b and "suggestion" in b for b in x[1]) for x in got), [x[1] for x in got])
+        nofit, bare_ = st(conventionBasis=CB), st()
+        case("g4-deviates-suggestion-ok — deviates + suggestion + conventionBasis 는 통과(같은 이슈에 targetFit 이 없으면 위반)",
+             ok_[0] == OK and nofit[0] == VIOLATION and any("targetFit(" in b for b in nofit[1]), (ok_[1], nofit[1]))
+        got = [st(targetFit="deviates"), st(targetFit="deviates", conventionBasis=dict(CB, basis="legacy")),
+               st(targetFit="deviates", conventionBasis=dict(CB, legacy="다수"))]
+        case("g3-basis-required — 목표 선언 시 follows · deviates 는 conventionBasis{basis: target | recent, 목표 · 최근 · 레거시 N:M} 필수(없음 · 레거시 기준 · N:M 아님 위반)",
+             all(x[0] == VIOLATION and any("conventionBasis" in b for b in x[1]) for x in got), [x[1] for x in got])
+        off = dict(CB, recent="unavailable", note="review_brief: 판정 불가 — 얕은 이력(shallow) 저장소다 — 창 안 추가 파일을 다 볼 수 없다")
+        TD[review_brief.RECENT_TSV + review_brief.UNRUN_SUFFIX] = off["note"] + "\n"   # recent 실패 표지(F-780 M3)
+        got = [st(targetFit="deviates", conventionBasis=dict(CB, target="0:0")),
+               st(targetFit="deviates", conventionBasis=dict(CB, basis="recent", target="0:0", recent="2:1"))]
+        case("f780-basis-zero-sample — 기준 칸 표본이 0:0 이면 위반 · 기준이 아닌 칸의 0:0 은 사실 기록이라 통과(F-780 m7)",
+             got[0][0] == VIOLATION and any("conventionBasis" in b for b in got[0][1]) and got[1][0] == OK, [x[:2] for x in got])
+        r = st(targetFit="deviates", conventionBasis=off)
+        case("g3-recent-unavailable-tool-line-ok — 최근 창을 못 재면(review_brief recent 판정 불가) basis target 일 때 recent unavailable + note 에 도구 줄 원문이면 통과",
+             r[0] == OK, r[1])
+        got = [st(targetFit="deviates", conventionBasis=dict(off, note="이력이 없어 못 셈")),
+               st(targetFit="deviates", conventionBasis=dict(off, basis="recent")),
+               st(targetFit="deviates", conventionBasis=dict(off, target="unavailable"))]
+        case("g3-recent-unavailable-needs-line — recent unavailable 은 도구 줄 원문 없으면 · basis recent 면 · 목표 · 레거시 칸이면 위반",
+             all(x[0] == VIOLATION and any("conventionBasis" in b for b in x[1]) for x in got), [x[1] for x in got])
+        forged = st(targetFit="deviates", conventionBasis=dict(off, note="review_brief: 판정 불가 — 지어낸 사유"))
+        del TD[review_brief.RECENT_TSV + review_brief.UNRUN_SUFFIX]
+        nomark = st(targetFit="deviates", conventionBasis=off)
+        case("f780-recent-unavailable-bound-to-marker — recent unavailable note 는 recent 실패 표지(.unrun) 줄과 같아야 한다 · 다른 줄 · 표지 없음은 위반(F-780 M3)",
+             forged[0] == VIOLATION and any("표지 줄과 다르다" in b for b in forged[1]) and nomark[0] == VIOLATION and any("실패 표지)가 없다" in b for b in nomark[1]),
+             (forged[1], nomark[1]))
+        r = st(targetFit="n/a")
+        case("g3-na-without-basis-ok — targetFit n/a(관례 · 선례에 기대지 않는 지적)는 conventionBasis 없이 통과(targetFit 이 없으면 위반)",
+             r[0] == OK and bare_[0] == VIOLATION, (r[1], bare_[1]))
+        plain = mi(kind="structure", repro=None, measure="관례 4:1")
+        got = [run(plain)[0], run(plain, trees=dict(BN, **{"tier.txt": "TIER=0 (auto)\n"}))[0], run(plain, trees=TD)[0]]
+        case("no-target-unchanged — 목표 구조 선언이 없으면(brief-check 없음 · targetDeclared false) structure 이슈는 새 칸 없이 지금처럼 통과(선언하면 위반)",
+             got == [OK, OK, VIOLATION], got)
+        stale = dict(TD, **{"review-perspective.md": BN["review-perspective.md"]})   # 재사용 폴더 — 옛 brief 는 선언 · 지금 관점 파일은 목표 절 없음
+        r = run(plain, trees=stale)
+        case("target-declared-from-current-perspective — 낡은 brief-check(targetDeclared true)가 남아도 지금 관점 파일에 목표 절이 없으면 새 칸을 묻지 않는다(GPT check P2)",
+             r[0] == OK, r[:2])
+        # C-4 · REV2-002 — 브리프 결속(brief_status · Tier ≥ 2 intent_echo_ok)
+        r = run(BASE, trees=dict(BR, **{"tier.txt": "TIER=0 (auto)\n"}))
+        ok_ = run(BASE, trees=dict(BD, **{"tier.txt": "TIER=0 (auto)\n"}))
+        case("f768-brief-reject — brief-check verdict reject(의도 글에 저장소 밖 경로)인 목표 선언 리뷰는 위반 · ok 브리프는 통과",
+             r[0] == VIOLATION and any("브리프 결속" in b and "reject" in b for b in r[1]) and ok_[0] == OK, (r[1], ok_[1]))
+        got = [run(**ctx(files={"workflow-result.json": json.dumps({"inputEcho": {"intentContext": "다른 의도 글\n"}})})),
+               run(**ctx(drop=("workflow-result.json",))), run(**ctx(drop=(review_brief.BRIEF_CHECK,)))]
+        case("brief-tier2-intent-echo-violation — Tier 2 는 Workflow 가 받은 intentContext 가 intent-context.md 와 바이트로 같아야 한다(다름 · 반환 없음 위반) · "
+             "brief-check 없음도 위반",
+             all(x[0] == VIOLATION for x in got) and any("의도 글 결속" in b for b in got[0][1]) and any("의도 글 결속" in b for b in got[1][1])
+             and any("브리프 결속" in b for b in got[2][1]), [x[1] for x in got])
+        r = run(BASE, trees={"review-perspective.md": PERS}, no_tier=True)
+        t0 = run(BASE, trees={"review-perspective.md": PERS, "tier.txt": "TIER=0 (auto)\n"})
+        case("brief-tier-absent-unrun(원장 A5 고정 이름 brief-tier-unknown-warn — 2026-11-26 사용자 결정으로 WARN 에서 판정 불가로 바뀜) — tier.txt 가 없고 브리프 입력이 있으면 판정 불가(WARN 으로 통과하지 않는다) · Tier 0 을 읽으면 그대로 판정",
+             r[0] == UNRUN and any("tier.txt" in b for b in r[1]) and t0[0] == OK, (r[:2], t0[:2]))
         # F-037 — regression 의 base 근거
         case("regression-without-base-evidence", run(mi(base_evidence=None))[0] == VIOLATION)
         case("regression-base-evidence-head-sha-rejected", run(mi(base_evidence=f"src/a.swift:11@{SHA[:7]}"))[0] == VIOLATION)

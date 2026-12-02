@@ -1,0 +1,136 @@
+{
+ "schemaVersion": 1,
+ "inputs": {
+  "claude": 2,
+  "gpt": 0,
+  "gptVerdicts": 0,
+  "gptUnavailable": "Tier 0 — GPT 독립 패스 없음",
+  "evidenceChecked": true
+ },
+ "candidates": [
+  {
+   "id": "claude:C2",
+   "source": "claude",
+   "lens": "C2",
+   "file": "src/feature/ListStore.swift",
+   "line_range": "12-14",
+   "discoveryAxis": "code_quality",
+   "craftAxis": null,
+   "ruleRef": null,
+   "severity": "minor",
+   "origin": "improvement",
+   "confidence": 80,
+   "evidence": "`func markLoading() {`",
+   "title": "isLoading 전이를 두 메서드가 나눠 맡는다",
+   "crossVerdict": null,
+   "crossVerdicts": null,
+   "counterVerdict": null,
+   "effectiveSeverity": "minor",
+   "nonBlocking": true,
+   "evidenceVerified": true,
+   "evidenceNote": null,
+   "disposition": null,
+   "leadCheck": false,
+   "foundBy": [
+    "claude"
+   ],
+   "grade": "post",
+   "group": 1,
+   "attribution": "claude_only"
+  },
+  {
+   "id": "claude:C1",
+   "source": "claude",
+   "lens": "C1",
+   "file": "src/feature/ListView.swift",
+   "line_range": "4-5",
+   "discoveryAxis": "structure",
+   "craftAxis": null,
+   "ruleRef": null,
+   "severity": "minor",
+   "origin": "improvement",
+   "confidence": 85,
+   "evidence": "`@State private var items: [String] = []`",
+   "title": "새 화면이 목록 상태를 @State 로 직접 들고 있다",
+   "crossVerdict": null,
+   "crossVerdicts": null,
+   "counterVerdict": null,
+   "effectiveSeverity": "minor",
+   "nonBlocking": true,
+   "evidenceVerified": true,
+   "evidenceNote": null,
+   "disposition": null,
+   "leadCheck": false,
+   "foundBy": [
+    "claude"
+   ],
+   "grade": "post",
+   "group": 2,
+   "attribution": "claude_only"
+  }
+ ],
+ "groups": [
+  {
+   "group": 1,
+   "file": "src/feature/ListStore.swift",
+   "axis": [
+    "defect",
+    "code_quality"
+   ],
+   "attribution": "claude_only",
+   "members": [
+    "claude:C2"
+   ]
+  },
+  {
+   "group": 2,
+   "file": "src/feature/ListView.swift",
+   "axis": [
+    "defect",
+    "structure"
+   ],
+   "attribution": "claude_only",
+   "members": [
+    "claude:C1"
+   ]
+  }
+ ],
+ "report": {
+  "post": [
+   "claude:C2",
+   "claude:C1"
+  ],
+  "hold": [],
+  "suggestion": [],
+  "question": [],
+  "leadCheck": []
+ },
+ "summary": {
+  "candidatesIn": 2,
+  "candidatesOut": 2,
+  "groups": 2,
+  "attribution": {
+   "both": 0,
+   "claude_only": 2,
+   "gpt_only": 0
+  },
+  "grade": {
+   "post": 2,
+   "hold": 0,
+   "suggestion": 0,
+   "question": 0
+  },
+  "contested": 0,
+  "evidenceUnverified": 0,
+  "holdReasons": {
+   "notInHunk": 0,
+   "pathNotInDiff": 0,
+   "pathUnresolved": 0,
+   "quoteMismatch": 0,
+   "headFileMissing": 0,
+   "headLineMismatch": 0,
+   "noQuote": 0
+  },
+  "pathWarnings": 0
+ }
+}
