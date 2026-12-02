@@ -132,7 +132,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.59.0
+## What's New — v0.60.0
 
-finding 엔트리마다 출구(조건 · 기한 · 소유자)를 요구하고, 쌓여 있던 관측을 검사기 · 가드 · 훅 · 문서에서 고쳤다. fz-guard 0.6.0 은 PR 코멘트를 읽고 기록 없이 끝난 fz 턴을 막고, fz-compact 0.1.2 는 훅이 답하지 못한 세션에 더 줄 세우지 않는다.
+피어 리뷰의 GPT 와 Claude 가 같은 요청 관점 · 목표 구조를 받고, 병합기가 근거를 base · head 트리와 근거 문서까지 다시 잰다. GPT 가 찾지 않은 카드는 GPT 가 다시 판정하고, PR 리뷰는 CI 신호를 싣는다. Reflection Rate 는 판정 칸으로 다시 세고, 측정 게이트는 첫 측정 전 검토를 요구한다.
 → [CHANGELOG](CHANGELOG.md)
