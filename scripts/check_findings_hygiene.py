@@ -9,7 +9,7 @@ README §0 이 불변식을 이 폴더의 존재 이유로 못 박는다 — *"e
 스스로 fail-open 이 된다(F-216 계통).
 
 기본 모드가 F-373 축까지 본다(E1-7 승격 — 전에는 `--strict` 전용) — 고아 행 · 등재율 100% · status 줄 · 대기열 절 밖 행 ·
-링크 없는 대기열 행(F-771) · APPLIED/live 번호 충돌 · title·H1·본문 중복 · 펜스 밖 INDEX 덤프. 축 정의는 `_strict_axes`. `--strict` 는 같은 판정의 별칭이다.
+링크 없는 대기열 행(F-771) · APPLIED/live 번호 충돌 · title·H1·본문 중복 · 펜스 밖 INDEX 덤프. 축 정의는 `_strict_axes`. `--strict` 는 같은 판정에 id ↔ 파일 이름 번호 어긋남(live · .archive) 하나만 위반으로 더한다(기본 모드는 보고 줄만).
 배출 감사 `eject_findings.py --audit ROOT` 가 같은 ROOT 에 이 기본 모드를 부른다(실 레지스트리 소비자).
 
 exit 0  불변식 충족
@@ -79,6 +79,13 @@ BOILER_MIN = 5   # 같은 열어 둠 사유가 이만큼이면 엔트리마다 �
 # 출구 축(README §0 — live 엔트리마다 조건 · 기한 · 소유자). 기한 계산은 `report_stale_findings.deadline_of` 한 곳이다
 EXIT_LINE = re.compile(r"^exit_condition:[ \t]*(.*?)[ \t]*$", re.M)
 OWNER_LINE = re.compile(r"^owner:[ \t]*(.*?)[ \t]*$", re.M)
+# frontmatter id ↔ 파일 이름 번호(`SLUG` 의 ID · 접미 포함) — 어긋남은 `--strict` 에서만 위반이다(기본 모드는 보고 줄만)
+ID_LINE = re.compile(r"^id:[ \t]*(.*?)[ \t]*$", re.M)
+# gap_type 값 표 — 정본은 레지스트리 README §4 표이고 이것은 그 사본이다(동기화 검사 없음 · README 표를 바꾸면 여기도 고친다).
+# 표 밖 값은 [INFO] 로만 센다 — 위반 아님 · exit 무관
+GAP_TYPES = {"absent", "scope-gap", "not-fired", "tradeoff", "overcost", "low-yield", "false-block", "conflict", "misplaced",
+             "serial", "undiscoverable", "stale-premise"}
+GAP_TYPE_LINE = re.compile(r"^gap_type:[ \t]*([^#\n]*?)[ \t]*(?:#.*)?$", re.M)   # 값 전체(주석 앞까지) — 첫 낱말만 보면 `serial retry` 가 정규값이 된다
 
 
 
@@ -190,7 +197,8 @@ def exit_gaps(text: str, st, days: int):
         why.append("조건(exit_condition)")
     due, src = st.deadline_of(text, days)
     if due is None:
-        why.append({"deadline-invalid": "기한(deadline 형식 틀림)", "clock-invalid": "기한(date · last_observed 형식 틀림)"}
+        why.append({"deadline-invalid": "기한(deadline 형식 틀림)", "clock-invalid": "기한(date · last_observed 형식 틀림)",
+                    "recheck-invalid": "기한(recheck_on 은 class obsolescence 전용 · 꼴 model-generation/<공급자>/<기준>)"}
                    .get(src, "기한(date · last_observed · deadline 없음)"))
     o = OWNER_LINE.search(fm)
     if o and _blank(o.group(1)):
@@ -326,6 +334,7 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
       · APPLIED/live 번호 충돌 — 대장 행 판정은 `eject_findings.applied_records` 를 빌린다(배출 4열 행 · 레거시
         날짜 우선 행을 둘 다 읽는다). 번호 행 ∩ live 번호 · slug 행의 번호 ∩ live 번호. APPLIED.md 부재 = 미판정
       · entries+.archive 의 frontmatter title · 번호 접두를 뗀 H1 · 본문 4-gram 포함도 중복
+      · entries+.archive 의 frontmatter id ↔ 파일 이름 번호 — 키 "id 어긋남" 은 호출자가 `--strict` 일 때만 위반으로 남긴다
       · 펜스 밖 INDEX 덤프 잔재(`^=== ` · `^NN:| F-NNN`) — entries · .archive · APPLIED.md · INDEX.md
     호출자 판정: 위반이 하나라도 있으면 exit 1, 없고 미판정 축이 있으면 exit 2(줄 맨 앞 `UNRUN:`).
     texts: {"entries/<slug>": 본문} — 이미 읽은 live 엔트리. archive 본문은 여기서 읽는다.
@@ -421,6 +430,18 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
     show("H1 중복(번호 접두 제거)", h_pairs, pair)
     show(f"본문 근접 중복(4-gram 포함도 ≥{CONTAIN_MIN})", b_pairs, pair)
     counts.update({"title 중복": len(t_pairs), "H1 중복": len(h_pairs), "본문 중복": len(b_pairs)})
+
+    # frontmatter id ↔ 파일 이름 번호 — entries + .archive. id 줄이 없는 문서는 대조하지 않는다.
+    # ⛔ 키 "id 어긋남" 은 호출자가 `--strict` 일 때만 위반으로 남긴다 — 기본 모드는 이 보고 줄만(다른 설치자 레지스트리 갱신 경로)
+    id_bad = []
+    for d in sorted(docs):
+        m = FM.match(docs[d])
+        im = ID_LINE.search(m.group(1)) if m else None
+        fid = SLUG.match(d.split("/", 1)[1]).group(1)
+        if im and im.group(1) != fid:
+            id_bad.append(f"{d}: id={im.group(1) or '(빈 값)'} · 파일 이름 {fid}")
+    show("id ↔ 파일 이름 번호 어긋남(live · .archive — --strict 에서만 위반)", id_bad)
+    counts["id 어긋남"] = len(id_bad)
 
     # 측정 필드 — live 엔트리만 본다(archive 는 배출 당시 규약)
     known = {SLUG.match(d.split("/", 1)[1]).group(1) for d in docs if SLUG.match(d.split("/", 1)[1])}
@@ -656,9 +677,33 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
          sorted(f"{len(v)}건 '{k[:48]}' — {', '.join(sorted(v)[:6])}" for k, v in reasons.items() if len(v) >= BOILER_MIN))
 
 
+def _gap_type_info(texts: dict):
+    """gap_type 값이 값 표(`GAP_TYPES`) 밖인 live 엔트리 수 — [INFO] 한 줄(값별 수). 위반 아님 · exit 무관.
+
+    빈칸(`gap_type:` 뒤 값 없음 · 주석만)과 `-` 는 표 밖으로 세지 않고 따로 센다. gap_type 줄이 없는 엔트리는 세지 않는다.
+    """
+    outside, blank, dash = {}, 0, 0
+    for d in sorted(texts):
+        m = FM.match(texts[d])
+        g = GAP_TYPE_LINE.search(m.group(1)) if m else None
+        if not g:
+            continue
+        v = g.group(1)
+        if not v:
+            blank += 1
+        elif v == "-":
+            dash += 1
+        elif v not in GAP_TYPES:
+            outside[v] = outside.get(v, 0) + 1
+    vals = " · ".join(f"{k} {n}" for k, n in sorted(outside.items(), key=lambda kv: (-kv[1], kv[0])))
+    print(f"  [INFO] gap_type 값 표 밖(live · 값 표 {len(GAP_TYPES)}개 외): {sum(outside.values())}"
+          + (f" — {vals}" if vals else "") + f" · 따로: 빈칸 {blank} · '-' {dash}")
+
+
 def check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
           deadline_days: int | None = None, today: datetime.date | None = None):
-    """`strict` 는 판정을 바꾸지 않는다(E1-7 — 기본 모드 = 옛 `--strict`). 호출부(`--strict` · self-test) 호환용으로 받는다.
+    """`strict` 는 id ↔ 파일 이름 번호 어긋남 축 하나만 위반으로 더한다 — 나머지 판정은 같다(E1-7 — 기본 모드 = 옛 `--strict`).
+    두 모드의 출력은 그 축의 판정 줄 말고는 같다(보고 줄은 두 모드 다 낸다).
     deadline_days · today — 출구 축의 기한 계산(None 이면 `report_stale_findings.DEFAULT_DAYS` · 오늘)."""
     try:
         return _check(root, strict, ledger, deadline_days, today or datetime.date.today())
@@ -813,8 +858,12 @@ def _check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
             print(f"      {u}: {', '.join(p_ids[u][:3])}")
         bad_pid += [f"원장 미등재 p_id {u}" for u in unknown]
     _drain_axes(arc, texts, lt)
+    _gap_type_info(texts)
 
     sx, unjudged = _strict_axes(root, texts, {p.stem for p in files}, set(by_id), rows_all, idx_text)
+    id_mismatch = sx.pop("id 어긋남", 0)     # ⛔ 기본 모드 위반에 넣지 않는다 — `--strict` 에서만(다른 설치자 레지스트리 갱신 경로)
+    if strict and id_mismatch:
+        sx["id 어긋남"] = id_mismatch
     nx, ux = _exit_axis(texts, deadline_days, today or datetime.date.today())
     if nx is None:
         unjudged += ux
@@ -1683,6 +1732,107 @@ def self_test():
         cases += 1
         case(n, f)
 
+    # ── 세대 시계(recheck_on — 기한 계산은 report_stale_findings.deadline_of) · id ↔ 파일 이름(--strict 축) · gap_type 값 표 밖([INFO]) ──
+    RECHECK_WHY = "기한(recheck_on 은 class obsolescence 전용 · 꼴 model-generation/<공급자>/<기준>)"
+
+    def c_exit_recheck_on_ok(tmp):
+        """obsolescence 의 유효 recheck_on — 등록일이 90일보다 오래돼도 출구 있음 · '기한 지남' 에 오르지 않는다(세대 sweep 이 출구)."""
+        r = full(tmp)
+        fm_add(r, "F-002-beta", "date: 2026-01-01\nclass: obsolescence\nrecheck_on: model-generation/acme/model-a\n")
+        rc, out = run_exit(r, today="2026-12-15")
+        assert rc == OK and f"{EXIT_AX}0\n" in out and "[INFO] 기한 지남: 0 (" in out, f"⛔ 세대 시계 엔트리를 기한 지남 · 출구 없음으로 셌다 rc={rc}\n{out}"
+
+    def c_exit_recheck_invalid(tmp):
+        """다른 class · 형식 틀림의 recheck_on 은 출구 없음 — 사유는 recheck_on 문구(기본 '기한 없음' 문구가 아니다)."""
+        for sub, extra in (("class", "class: hole\nrecheck_on: model-generation/acme/model-a\n"),
+                           ("format", "class: obsolescence\nrecheck_on: acme/model-a\n")):
+            exit_bad("status: open\n", "status: open\n" + extra, RECHECK_WHY)(pathlib.Path(tmp) / sub)
+
+    ID_AX = "[--strict] id ↔ 파일 이름 번호 어긋남(live · .archive — --strict 에서만 위반): "
+
+    def modes(root):
+        """기본 · --strict 를 따로 돌린다 — id 어긋남은 두 모드의 판정이 갈리는 유일한 축이다."""
+        got = []
+        for s_ in (False, True):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = check(root, s_)
+            got.append((rc, buf.getvalue()))
+        return got
+
+    def c_id_mismatch_live(tmp):
+        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open")], idx_rows="| F-001 | x |\n| F-002 | x |\n")
+        edit(r / "entries" / "F-002-b.md", "id: F-002\n", "id: F-020\n")
+        (rc0, out0), (rc1, out1) = modes(r)
+        assert rc0 == OK and f"{ID_AX}1\n" in out0, f"⛔ 기본 모드가 live 어긋남을 위반으로 셌거나 보고 줄이 없다 rc={rc0}\n{out0}"
+        assert rc1 == VIOLATION and f"{ID_AX}1\n" in out1 and "entries/F-002-b: id=F-020 · 파일 이름 F-002" in out1 \
+            and "id 어긋남 1" in out1, f"⛔ --strict 가 live 어긋남을 놓쳤다 rc={rc1}\n{out1}"
+
+    def c_id_mismatch_archive(tmp):
+        r = mk(tmp, [("F-001-a", "open")], arc=("F-090-gone",), idx_rows="| F-001 | x |\n")
+        (r / ".archive" / "F-090-gone.md").write_text("---\nid: F-091\nstatus: open\n---\n\n# F-090 — 배출\n", encoding="utf-8")
+        (rc0, out0), (rc1, out1) = modes(r)
+        assert rc0 == OK and f"{ID_AX}1\n" in out0, f"⛔ 기본 모드가 archive 어긋남을 위반으로 셌거나 보고 줄이 없다 rc={rc0}\n{out0}"
+        assert rc1 == VIOLATION and ".archive/F-090-gone: id=F-091 · 파일 이름 F-090" in out1 and "id 어긋남 1" in out1, \
+            f"⛔ --strict 가 archive 어긋남을 놓쳤다 rc={rc1}\n{out1}"
+
+    def c_id_mismatch_default_unaffected(tmp):
+        """어긋남만 있는 레지스트리(live · archive) — 기본 모드 출력이 그 축 줄 말고는 어긋남 없는 같은 레지스트리와 같다(위반 합 · 판정 불변)."""
+        def build(sub, bad):
+            r = mk(pathlib.Path(tmp) / sub, [("F-001-a", "open"), ("F-002-b", "open")], arc=("F-090-gone",),
+                   idx_rows="| F-001 | x |\n| F-002 | x |\n")
+            (r / ".archive" / "F-090-gone.md").write_text(f"---\nid: {'F-091' if bad else 'F-090'}\nstatus: open\n---\n\n# F-090 — 배출\n",
+                                                          encoding="utf-8")
+            if bad:
+                edit(r / "entries" / "F-002-b.md", "id: F-002\n", "id: F-020\n")
+            return r
+
+        def rest(out, root):
+            lines, skip = [], False
+            for ln in out.replace(str(root), "R").splitlines():
+                if ln.startswith("  " + ID_AX):
+                    skip = True
+                    continue
+                if skip and ln.startswith("      "):
+                    continue
+                skip = False
+                lines.append(ln)
+            return lines
+        clean, bad = build("clean", False), build("bad", True)
+        (rc_c, out_c), _ = modes(clean)
+        (rc_b, out_b), _ = modes(bad)
+        assert rc_c == rc_b == OK and f"{ID_AX}2\n" in out_b, f"⛔ 기본 모드 판정이 어긋남으로 바뀌었다 rc={rc_c}/{rc_b}\n{out_b}"
+        assert rest(out_b, bad) == rest(out_c, clean), f"⛔ 기본 모드 출력이 id 축 밖에서 바뀌었다\n{out_b}\n---\n{out_c}"
+
+    GAP_INFO = "[INFO] gap_type 값 표 밖(live · 값 표 12개 외): "
+
+    def c_gap_type_outside(tmp):
+        """표 밖 값만 값별로 센다 — 정규값 · `-` · 빈칸(값 없음 · 주석만)은 표 밖으로 세지 않는다(빈칸 · `-` 는 따로)."""
+        vals = {"F-001-a": "bogus", "F-002-b": "bogus", "F-003-c": "old-x", "F-004-d": "scope-gap", "F-005-e": "stale-premise",
+                "F-006-f": "-", "F-007-g": "", "F-008-h": "# 나중에", "F-009-i": "serial retry"}
+        r = mk(tmp, [(s, "open") for s in vals], idx_rows="".join(f"| {s[:5]} | x |\n" for s in vals))
+        for s, v in vals.items():
+            edit(r / "entries" / f"{s}.md", "status: open\n", f"status: open\ngap_type: {v}\n")
+        (rc0, out0), (rc1, out1) = modes(r)
+        want = f"{GAP_INFO}4 — bogus 2 · old-x 1 · serial retry 1 · 따로: 빈칸 2 · '-' 1\n"
+        assert rc0 == rc1 == OK and want in out0 and want in out1, f"⛔ gap_type 표 밖 계수가 어긋났다 rc={rc0}/{rc1}\n{out0}"
+
+    def c_gap_type_exit0(tmp):
+        """표 밖 값만 있는 레지스트리 — [INFO] 줄은 나지만 기본 · --strict 둘 다 exit 0."""
+        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open")], idx_rows="| F-001 | x |\n| F-002 | x |\n")
+        for s in ("F-001-a", "F-002-b"):
+            edit(r / "entries" / f"{s}.md", "status: open\n", "status: open\ngap_type: bogus\n")
+        (rc0, out0), (rc1, out1) = modes(r)
+        assert rc0 == OK and rc1 == OK and f"{GAP_INFO}2 — bogus 2 · " in out1 and "OK: 불변식 충족" in out1, \
+            f"⛔ 표 밖 gap_type 이 판정을 바꿨거나 INFO 줄이 없다 rc={rc0}/{rc1}\n{out1}"
+
+    for n, f in [("exit-recheck-on-ok", c_exit_recheck_on_ok), ("exit-recheck-invalid", c_exit_recheck_invalid),
+                 ("strict-id-mismatch-live", c_id_mismatch_live), ("strict-id-mismatch-archive", c_id_mismatch_archive),
+                 ("id-mismatch-default-unaffected", c_id_mismatch_default_unaffected),
+                 ("gap-type-info-outside-table", c_gap_type_outside), ("gap-type-info-exit0", c_gap_type_exit0)]:
+        cases += 1
+        case(n, f)
+
     # ⛔ 분모는 세어서 인쇄한다 (상수로 적으면 케이스 증설 시 거짓이 된다)
     print(f"self-test {len(passed)}/{cases} 통과")
     for p in passed:
@@ -1695,7 +1845,8 @@ def self_test():
 def main():
     ap = argparse.ArgumentParser(description="fz-findings 불변식 검사")
     ap.add_argument("--root", type=pathlib.Path)
-    ap.add_argument("--strict", action="store_true", help="등재율 100%% 미달도 위반으로 본다")   # %% — 단독 % 는 Python 3.14 argparse 가 거부한다(F-343)
+    ap.add_argument("--strict", action="store_true",
+                    help="frontmatter id ↔ 파일 이름 번호 어긋남(live · .archive)도 위반으로 본다 — 나머지 축은 기본 모드와 같다(등재율 100%% 미달 등)")   # %% — 단독 % 는 Python 3.14 argparse 가 거부한다(F-343)
     ap.add_argument("--ledger", type=pathlib.Path,
                     help="promotion-ledger.md — p_id 소속 대조 (미지정 시 그 축은 **미판정**)")
     ap.add_argument("--deadline-days", type=int, default=None,

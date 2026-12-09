@@ -15,6 +15,12 @@
                     없으면 기한 = 시계 + 임계. 지남 = 기준일이 기한을 **넘은** 날(기한 당일은 지나지 않음).
                     ⛔ 기한 계산은 `deadline_of` 한 곳이다 — 위생 검사(`check_findings_hygiene.py`)가 이 함수를
                     빌려 '기한 지남' · '기한 계산 불가(출구 없음)' 를 낸다. 두 CLI 가 같은 엔트리에 다른 기한을 내지 않는다.
+  ⑤ 세대 시계    : `deadline:` 이 없고 class `obsolescence` 에 `recheck_on: model-generation/<공급자>/<기준>` 이 있으면
+                    90일 시계 **대신** 세대 sweep 이 출구다 — 기한 = 끝 날짜(시계로는 지나지 않는다 · 출처 "recheck-on").
+                    ⛔ 형식이 틀리거나 class 가 obsolescence 가 아닌 recheck_on 은 기한 계산 불가(출처 "recheck-invalid" · 출구 없음) —
+                    시계로 물러나지 않는다. 기본 출력 `recheck-on N` 이 시계를 끈 엔트리 수를 늘 낸다.
+                    `--current-model <공급자>/<모델 id>` 를 주면 같은 공급자에서 기준이 현재 id 와 다른 엔트리를
+                    '기준과 다름 — 재측정 검토' 로 낸다(세대 순서는 모른다 — 이전 세대라고 쓰지 않는다 · 다른 공급자는 건너뛴다).
 
 ⛔ **이 스크립트는 파일을 옮기지 않는다.** 이동은 `entries/` 집합을 바꿔
    `check_findings_hygiene.py` 의 「INDEX 고아 행」 불변식을 깨뜨리고, 목적지 의미가
@@ -22,7 +28,7 @@
    **D4(candidate 만료)** 와 `fz-findings/` 쓰기 소유자에게 속한다.
    여기서는 **무엇이 대상인가**만 기계로 답한다.
 
-exit: 0=stale 0건 · 1=stale 있음(--strict 일 때만) · 2=측정 실패(⛔ 통과 아님)
+exit: 0=stale 0건 · 1=stale 또는 재측정 검토(--current-model) 있음(--strict 일 때만) · 2=측정 실패 · 입력 오류(⛔ 통과 아님)
 """
 from __future__ import annotations
 
@@ -39,6 +45,11 @@ DAY_FIELD = re.compile(r"^(date|last_observed|deadline):[ \t]*(.*?)[ \t]*$", re.
 ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 STATUS_RE = re.compile(r"^status:\s*(\S+)\s*$", re.M)
 FRONT_LIMIT = 4000   # status 줄만 앞부분에서 찾는다 — 기한 · 시계는 frontmatter 전체를 본다(길이로 자르면 닫는 `---` 를 잃는다)
+# 세대 시계(정책 ⑤) — recheck_on 은 obsolescence 의 출구 시계다(레지스트리 README §4). 공급자 · 기준(모델 id)은 --current-model 과 같은 문자 집합
+RECHECK_FIELD = re.compile(r"^recheck_on:[ \t]*(.*?)[ \t]*$", re.M)
+CLASS_FIELD = re.compile(r"^class:[ \t]*([^#\n]*?)[ \t]*(?:#.*)?$", re.M)   # 값 = `#` 앞까지 — census · telemetry 와 같은 규칙
+RECHECK_VALUE = re.compile(r"^model-generation/([a-z0-9-]+)/([A-Za-z0-9._:@\[\]-]+)$")   # 모델 id 문자 = run_metrics.MODEL_CHARS 에서 `/` 만 뺀다(마디 구분자)
+CURRENT_MODEL = re.compile(r"^([a-z0-9-]+)/([A-Za-z0-9._:@\[\]-]+)$")
 
 
 def _day(v: str):
@@ -75,11 +86,30 @@ def clock_of(text: str):
     return None, None
 
 
-def deadline_of(text: str, days: int = DEFAULT_DAYS):
-    """(기한, 출처) — 기한 계산의 한 곳(정책 ④). 위생 검사도 이 함수를 쓴다.
+def recheck_of(front: str):
+    """frontmatter 의 `recheck_on:`(정책 ⑤) — (출처, 공급자, 기준).
 
-    frontmatter `deadline:` 이 있으면 그 날짜 · 출처 "deadline" — 시계보다 우선한다.
+    줄이 없으면 (None, None, None). class `obsolescence` 이고 값이 `model-generation/<공급자>/<기준>` 이면
+    ("recheck-on", 공급자, 기준). 그 밖(형식 틀림 · 빈 값 · 다른 class · class 없음)은 ("recheck-invalid", None, None).
+    ⛔ 다른 class 에 적은 recheck_on 은 시계를 끄지 않는다 — 아무 엔트리나 기한을 피하는 길이 된다.
+    """
+    m = RECHECK_FIELD.search(front)
+    if m is None:
+        return None, None, None
+    c = CLASS_FIELD.search(front)
+    v = RECHECK_VALUE.match(m.group(1))
+    if c and c.group(1).strip('"').strip() == "obsolescence" and v:   # 따옴표는 벗긴다 — census · telemetry 와 같은 규칙(F-847 ⑥)
+        return "recheck-on", v.group(1), v.group(2)
+    return "recheck-invalid", None, None
+
+
+def deadline_of(text: str, days: int = DEFAULT_DAYS):
+    """(기한, 출처) — 기한 계산의 한 곳(정책 ④ · ⑤). 위생 검사도 이 함수를 쓴다.
+
+    frontmatter `deadline:` 이 있으면 그 날짜 · 출처 "deadline" — 시계보다 우선한다(recheck_on 보다도).
     ⛔ `deadline:` 값이 날짜가 아니면 (None, "deadline-invalid") — 시계로 물러나지 않는다(틀린 명시값을 조용히 덮지 않는다).
+    `deadline:` 이 없고 `recheck_on:` 이 있으면(`recheck_of`) 유효할 때 (끝 날짜, "recheck-on") — 90일 시계 대신 세대 sweep 이
+    출구다(넘침 경로와 같은 값 · 소비처는 `today > 기한` 비교만 한다). 유효하지 않으면 (None, "recheck-invalid") — 시계로 물러나지 않는다.
     없으면 시계(`clock_of`) + days · 출처 = 시계 필드 이름. 둘 다 없으면 (None, None) · 시계가 날짜가 아니면 (None, "clock-invalid").
     기한이 날짜 표현 범위를 넘으면(`date: 9999-12-31` · 큰 days) 끝 날짜 — 넘지 않는 먼 날짜와 같이 지나지 않는다.
     """
@@ -89,6 +119,11 @@ def deadline_of(text: str, days: int = DEFAULT_DAYS):
     if dl is not None:
         d = _day(dl)
         return (d, "deadline") if d else (None, "deadline-invalid")
+    rsrc, _, _ = recheck_of(front)
+    if rsrc == "recheck-on":
+        return datetime.date.max, rsrc
+    if rsrc is not None:
+        return None, rsrc
     when, src = clock_of(front)
     if when is None:
         return None, src
@@ -98,12 +133,14 @@ def deadline_of(text: str, days: int = DEFAULT_DAYS):
         return (datetime.date.max if days > 0 else datetime.date.min), src
 
 
-INVALID_NOTE = {"deadline-invalid": " (deadline 형식 틀림)", "clock-invalid": " (date · last_observed 형식 틀림)"}
+INVALID_NOTE = {"deadline-invalid": " (deadline 형식 틀림)", "clock-invalid": " (date · last_observed 형식 틀림)",
+                "recheck-invalid": " (recheck_on 은 class obsolescence 전용 · 꼴 model-generation/<공급자>/<기준>)"}
 
 
 def audit(root: pathlib.Path, days: int, today: datetime.date) -> dict:
+    """반환의 `recheck` — 세대 시계를 쓰는 엔트리(출처 "recheck-on") [{file, provider, base}]. 이 엔트리는 신선에도 센다(기한이 끝 날짜)."""
     entries = list_entries(root / "entries")
-    stale, fresh, undated = [], 0, []
+    stale, fresh, undated, recheck = [], 0, [], []
     for p in entries:
         text = p.read_text(encoding="utf-8", errors="replace")
         due, src = deadline_of(text, days)
@@ -111,6 +148,9 @@ def audit(root: pathlib.Path, days: int, today: datetime.date) -> dict:
             # ⛔ 날짜 없음 · 형식 틀림은 "신선" 이 아니다 — 판정 불가로 따로 센다
             undated.append(p.name + INVALID_NOTE.get(src, ""))
             continue
+        if src == "recheck-on":
+            _, prov, base = recheck_of(FM_BLOCK.match(text).group(1))
+            recheck.append({"file": p.name, "provider": prov, "base": base})
         if today > due:
             sm = STATUS_RE.search(text[:FRONT_LIMIT])
             stale.append({"file": p.name, "over": (today - due).days, "due": due, "clock": src,
@@ -118,7 +158,7 @@ def audit(root: pathlib.Path, days: int, today: datetime.date) -> dict:
         else:
             fresh += 1
     stale.sort(key=lambda r: -r["over"])
-    return {"total": len(entries), "stale": stale, "fresh": fresh, "undated": undated, "days": days}
+    return {"total": len(entries), "stale": stale, "fresh": fresh, "undated": undated, "days": days, "recheck": recheck}
 
 
 def main() -> int:
@@ -126,7 +166,9 @@ def main() -> int:
     ap.add_argument("--root", type=pathlib.Path, help="레지스트리 루트 (entries/ 보유)")
     ap.add_argument("--days", type=int, default=DEFAULT_DAYS, help=f"임계 일수 (기본 {DEFAULT_DAYS})")
     ap.add_argument("--today", help="기준일 YYYY-MM-DD (시험용 — 없으면 오늘)")
-    ap.add_argument("--strict", action="store_true", help="stale 이 있으면 exit 1")
+    ap.add_argument("--strict", action="store_true", help="stale 이나 재측정 검토(--current-model)가 있으면 exit 1")
+    ap.add_argument("--current-model", help="현재 모델 <공급자>/<모델 id> — 같은 공급자에서 recheck_on 기준이 이 id 와 다른 "
+                                            "엔트리를 '기준과 다름 — 재측정 검토' 로 낸다(세대 sweep · 다른 공급자는 건너뛴다)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
@@ -141,6 +183,12 @@ def main() -> int:
     except ValueError:
         print(f"❌ --today 형식 오류: {args.today}", file=sys.stderr)
         return UNRUN
+    cur = None
+    if args.current_model is not None:
+        cur = CURRENT_MODEL.match(args.current_model)
+        if cur is None:
+            print(f"❌ --current-model 형식 오류: {args.current_model} (꼴 <공급자>/<모델 id>)", file=sys.stderr)
+            return UNRUN
     try:
         r = audit(args.root, args.days, today)
     except (OSError, FileNotFoundError) as e:
@@ -156,15 +204,27 @@ def main() -> int:
         # ⛔ 판정 불가를 신선으로 세지 않는다 — 셋을 함께 인쇄해야 분모가 맞는다
         print(f"  ⚠️ 날짜 없어 판정 불가 {len(r['undated'])}건: {', '.join(r['undated'][:5])}"
               + (" …" if len(r["undated"]) > 5 else ""))
-    if not r["stale"]:
+    # ⛔ 0 이어도 낸다 — 시계를 끈 엔트리는 stale 목록에 다시 뜨지 않는다. 이 줄과 세대 sweep(--current-model)이 그것을 꺼낸다
+    print(f"  recheck-on {len(r['recheck'])} (90일 시계 대신 세대 sweep · 신선에 포함 — --current-model <공급자>/<모델 id> 로 꺼낸다)")
+    review = []
+    if cur is not None:
+        review = [x for x in r["recheck"] if x["provider"] == cur.group(1) and x["base"] != cur.group(2)]
+        other = sum(1 for x in r["recheck"] if x["provider"] != cur.group(1))
+        print(f"  기준과 다름 — 재측정 검토 {len(review)}건 (현재 {args.current_model} · 다른 공급자 건너뜀 {other})")
+        for x in review:
+            print(f"    {x['file']} — 기준 {x['provider']}/{x['base']}")
+    if not r["stale"] and not review:
         if r["undated"] and args.strict:
             # ⛔ 판정 불가가 남았는데 '0건' 으로 끝내지 않는다 — --strict 는 판정을 요구한 모드다
             print(f"UNRUN: 판정 불가 {len(r['undated'])}건 — stale 0건이 아니다 (⛔ 통과 아님)")
             return UNRUN
         print("STALE_NONE (임계 초과 0건)")
         return OK
-    print(f"STALE_FOUND {len(r['stale'])}건 — ⛔ 이동은 이 스크립트가 하지 않는다 "
-          "(D4 · fz-findings 쓰기 소유자 소관)")
+    if r["stale"]:
+        print(f"STALE_FOUND {len(r['stale'])}건 — ⛔ 이동은 이 스크립트가 하지 않는다 "
+              "(D4 · fz-findings 쓰기 소유자 소관)")
+    if review:
+        print(f"RECHECK_FOUND {len(review)}건 — 기준과 다름 · 재측정 검토 (⛔ 측정 · 기록은 이 스크립트가 하지 않는다)")
     return FOUND if args.strict else OK
 
 
@@ -181,7 +241,9 @@ def self_test() -> int:
             (d / "entries" / name).write_text("---\n" + front + "---\n\n# x\n", encoding="utf-8")
         return d
 
-    def case(name, rows, days, today, want_stale, want_undated=0, want_exit=OK, strict=False):
+    def case(name, rows, days, today, want_stale, want_undated=0, want_exit=OK, strict=False,
+             want_note=None, want_recheck=None, cli=None, want_lines=()):
+        """cli 를 주면(빈 목록 포함) 같은 fixture 에 실제 CLI 를 돌려 exit(want_exit · strict) · 출력 줄(want_lines 정규식)도 본다."""
         nonlocal passed
         d = mk(rows)
         try:
@@ -191,6 +253,18 @@ def self_test() -> int:
                 why.append(f"stale {len(r['stale'])} (기대 {want_stale})")
             if len(r["undated"]) != want_undated:
                 why.append(f"undated {len(r['undated'])} (기대 {want_undated})")
+            if want_note is not None and not all(want_note in u for u in r["undated"]):
+                why.append(f"undated 사유 {r['undated']} (기대 {want_note!r} 포함)")
+            if want_recheck is not None and len(r["recheck"]) != want_recheck:
+                why.append(f"recheck-on {len(r['recheck'])} (기대 {want_recheck})")
+            if cli is not None:
+                import subprocess
+                p = subprocess.run([sys.executable, "-B", str(pathlib.Path(__file__).resolve()), "--root", str(d), "--today", today,
+                                    "--days", str(days), *(["--strict"] if strict else []), *cli],
+                                   capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                if p.returncode != want_exit:
+                    why.append(f"rc {p.returncode} (기대 {want_exit})")
+                why += [f"출력에 {pat!r} 없음 — {p.stdout.strip()[-300:]}" for pat in want_lines if not re.search(pat, p.stdout, re.M)]
             if why:
                 fails.append(f"{name}: " + " · ".join(why))
             else:
@@ -279,6 +353,52 @@ def self_test() -> int:
                 fails.append(f"strict-{tag}: rc {rc} (기대 {want})")
         finally:
             shutil.rmtree(d, ignore_errors=True)
+    # ⑲ 세대 시계(정책 ⑤) — obsolescence 의 유효 recheck_on 은 90일 시계 대신 세대 sweep 이 출구다. 등록일은 모두 임계(90일)보다 오래됐다
+    OBS = "class: obsolescence\nrecheck_on: model-generation/acme/model-a\n"
+    RECHECK_NOTE = "recheck_on 은 class obsolescence 전용"
+    # deadline 이 recheck_on 을 이긴다 — 연장 기록이 지났으면 stale (세대 시계로 숨지 않는다)
+    case("recheck-deadline-wins", [("F-030-a.md", "id: F-030\ndate: 2026-01-01\ndeadline: 2026-09-21\n" + OBS + "status: open\n")],
+         90, T, 1, want_recheck=0)
+    # ⛔ 시계를 대신한다 — 오래된 등록일이어도 stale 도 undated 도 아니다
+    case("recheck-clock-replaced", [("F-031-b.md", "id: F-031\ndate: 2026-01-01\n" + OBS + "status: open\n")], 90, T, 0, want_recheck=1)
+    # ⛔ 형식 틀림 · 다른 class 는 시계로 물러나지 않는다 — 판정 불가(출구 없음) + 사유 문구
+    case("recheck-invalid-format", [("F-032-c.md", "id: F-032\ndate: 2026-01-01\nclass: obsolescence\nrecheck_on: acme/model-a\nstatus: open\n")],
+         90, T, 0, want_undated=1, want_note=RECHECK_NOTE, want_recheck=0)
+    for tag, bad in (("empty", ""), ("upper-provider", "model-generation/Acme/model-a"),
+                     ("extra-segment", "model-generation/acme/model-a/x"), ("comment", "model-generation/acme/model-a  # 주석")):
+        case(f"recheck-invalid-format-{tag}", [("F-033-d.md", f"id: F-033\ndate: 2026-01-01\nclass: obsolescence\nrecheck_on: {bad}\nstatus: open\n")],
+             90, T, 0, want_undated=1, want_note=RECHECK_NOTE)
+    case("recheck-invalid-class", [("F-034-e.md", "id: F-034\ndate: 2026-01-01\nclass: hole\nrecheck_on: model-generation/acme/model-a\nstatus: open\n")],
+         90, T, 0, want_undated=1, want_note=RECHECK_NOTE, want_recheck=0)
+    case("recheck-invalid-class-absent", [("F-035-f.md", "id: F-035\ndate: 2026-01-01\nrecheck_on: model-generation/acme/model-a\nstatus: open\n")],
+         90, T, 0, want_undated=1, want_note=RECHECK_NOTE)
+    # --current-model — 같은 공급자 · 기준 ≠ 현재만 '재측정 검토'. 다른 공급자는 건너뛴다
+    obs_row = [("F-036-g.md", "id: F-036\ndate: 2026-01-01\n" + OBS + "status: open\n")]
+    case("recheck-current-model-same", obs_row, 90, T, 0, want_recheck=1, cli=["--current-model", "acme/model-a"],
+         want_lines=(r"^  기준과 다름 — 재측정 검토 0건 \(현재 acme/model-a · 다른 공급자 건너뜀 0\)$",))
+    case("recheck-current-model-differs", obs_row, 90, T, 0, want_recheck=1, cli=["--current-model", "acme/model-b"],
+         want_lines=(r"^  기준과 다름 — 재측정 검토 1건 ", r"^    F-036-g\.md — 기준 acme/model-a$", r"^RECHECK_FOUND 1건"))
+    case("recheck-other-provider-skipped", obs_row, 90, T, 0, want_recheck=1, cli=["--current-model", "other/model-b"],
+         want_lines=(r"^  기준과 다름 — 재측정 검토 0건 \(현재 other/model-b · 다른 공급자 건너뜀 1\)$", r"^STALE_NONE"))
+    case("recheck-class-comment", [("F-038-i.md", "id: F-038\ndate: 2026-01-01\nclass: obsolescence  # 메모\n"
+                                    "recheck_on: model-generation/acme/model-a\nstatus: open\n")], 90, T, 0, want_recheck=1)
+    case("recheck-class-quoted", [("F-039-j.md", 'id: F-039\ndate: 2026-01-01\nclass: "obsolescence"\n'
+                                   "recheck_on: model-generation/acme/model-a\nstatus: open\n")], 90, T, 0, want_recheck=1)
+    colon_row = [("F-037-h.md", "id: F-037\ndate: 2026-01-01\nclass: obsolescence\nrecheck_on: model-generation/acme/model-a:1@v2\nstatus: open\n")]
+    case("recheck-current-model-colon-id", colon_row, 90, T, 0, want_recheck=1, cli=["--current-model", "acme/model-a:1@v2"],
+         want_lines=(r"^  기준과 다름 — 재측정 검토 0건 \(현재 acme/model-a:1@v2 · 다른 공급자 건너뜀 0\)$",))
+    case("recheck-strict-found", obs_row, 90, T, 0, want_exit=FOUND, strict=True, cli=["--current-model", "acme/model-b"],
+         want_lines=(r"^RECHECK_FOUND 1건",))
+    case("recheck-strict-same-ok", obs_row, 90, T, 0, want_exit=OK, strict=True, cli=["--current-model", "acme/model-a"],
+         want_lines=(r"^STALE_NONE",))
+    case("recheck-current-model-invalid", obs_row, 90, T, 0, want_exit=UNRUN, cli=["--current-model", "model-a"])
+    # 기본 출력 `recheck-on N` — 0 이어도 낸다(무효 recheck_on 은 세지 않는다)
+    for n, undated, rows in ((0, 1, [("F-037-h.md", "id: F-037\ndate: 2026-09-01\nstatus: open\n"),
+                                     ("F-038-i.md", "id: F-038\ndate: 2026-09-01\nclass: hole\nrecheck_on: model-generation/acme/model-a\nstatus: open\n")]),
+                             (2, 0, [("F-037-h.md", "id: F-037\ndate: 2026-01-01\n" + OBS + "status: open\n"),
+                                     ("F-038-i.md", "id: F-038\ndate: 2026-02-01\nclass: obsolescence\nrecheck_on: model-generation/other/model-x\nstatus: open\n")])):
+        case("recheck-count-line", rows, 90, T, 0, want_undated=undated, want_recheck=n, cli=[],
+             want_lines=(rf"^  recheck-on {n} \(",))
     # ⑦ ⛔ 열거 실패를 0건으로 인쇄하지 않는다
     d = pathlib.Path(tempfile.mkdtemp(prefix="fz-stale-noent-"))
     try:

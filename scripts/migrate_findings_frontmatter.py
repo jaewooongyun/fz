@@ -16,7 +16,9 @@ frontmatter 자체가 없거나 필수 필드가 빠져 있다 — 그 엔트리
 | `date` | 본문 `관측일:`·`관측:` → 없으면 첫 `YYYY-MM-DD` | **비워 둔다** |
 | `class` | 본문 `분류:` 의 **동의어 표** (아래) | **비워 두고 보고** |
 
-⛔ `class` 는 정본 5값(`hole|miss|works|retired|추가`) 뿐이고 본문은 자유 문장이다.
+⛔ `class` 는 정본 7값(`hole|miss|works|retired|drag|affordance|obsolescence`) 뿐이고 본문은 자유 문장이다.
+   옛 `추가` 는 0.60.x 까지 정본이었다 — 레거시 별칭(`추가` → `affordance`)으로 받아 census 에서
+   비정규가 아니라 별칭으로 따로 세고, 별칭만으로 엔트리를 다시 쓰지 않는다.
    "규칙 미발화"·"하네스 홀"·"게이트 미발화" 는 `hole` 의 정의를 그대로 되풀이한 말이라
    **동의어**로 본다. 그 밖은 판단이 들어가므로 채우지 않고 목록으로 남긴다.
    유도한 값에는 `# 유도: 분류 "<원문>"` 주석을 붙여 **감사 가능**하게 한다.
@@ -47,7 +49,10 @@ OBS = re.compile(r"^[-\s]*\**\s*관측일?\s*\**\s*[:：]\s*\**\s*(\d{4}-\d{2}-\
 ANYDATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 CLSLINE = re.compile(r"^[-\s]*\**\s*분류\s*\**\s*[:：]\s*(.+)$", re.M)
 REQUIRED = ("id", "title", "date", "class", "failure_class", "status")
-CANON_CLASS = ("hole", "miss", "works", "retired", "추가")
+CANON_CLASS = ("hole", "miss", "works", "retired", "drag", "affordance", "obsolescence")
+# 레거시 별칭 — 0.60.x 까지 정본이던 값. 다른 설치자 레지스트리에 남아 있을 수 있다(갱신 경로).
+#   ⛔ census 는 비정규가 아니라 별칭으로 따로 세고, 별칭만으로 엔트리를 다시 쓰지 않는다
+LEGACY_CLASS_ALIASES = {"추가": "affordance"}
 
 # ⛔ **동의어 표** — 추측이 아니라 정본 정의를 되풀이한 말만 담는다.
 #    `hole` = "하네스가 잡았어야 하는데 못 잡음". 아래 말들은 전부 그 뜻이다.
@@ -164,7 +169,7 @@ def census(root: pathlib.Path, verbose=True):
         log("UNRUN: 엔트리가 0건 — 측정 실패를 먼저 의심한다")
         return UNRUN, []
 
-    incomplete, nofm, badclass = [], 0, []
+    incomplete, nofm, badclass, legacy = [], 0, [], 0
     for q in files:
         t = q.read_text(encoding="utf-8")
         fmm = FM.match(t)
@@ -173,17 +178,23 @@ def census(root: pathlib.Path, verbose=True):
             incomplete.append((q.name, ["frontmatter 블록 없음"]))
             continue
         fmb = fmm.group(1)
-        miss = [k for k in REQUIRED if not re.search(rf"^{k}:\s*\S", fmb, re.M)]
-        cm = re.search(r"^class:\s*(\S+)", fmb, re.M)
-        if cm and cm.group(1).split("#")[0].strip() not in CANON_CLASS:
-            badclass.append(f"{q.name}: class={cm.group(1)}")
+        # 값은 같은 줄 · `#` 주석 앞이다 — `\s*\S` 는 줄바꿈을 건너 다음 줄 첫 글자나 주석 `#` 을 값으로 받았다(F-847 ④)
+        miss = [k for k in REQUIRED if not re.search(rf"^{k}:[ \t]*[^#\s]", fmb, re.M)]
+        cm = re.search(r"^class:[ \t]*([^#\n]*?)[ \t]*(?:#.*)?$", fmb, re.M)   # 값 전체 — 첫 토막만 보면 `drag retry` 가 정규값이 된다
+        cv = cm.group(1).strip('"').strip() if cm else None   # 따옴표는 벗긴다 — telemetry · 세대 시계와 같은 규칙(F-847 ⑥)
+        if cv in LEGACY_CLASS_ALIASES:
+            legacy += 1
+        elif cm and cv not in CANON_CLASS:   # 빈 값(`class:` · `class: # 메모`)도 비정규다
+            badclass.append(f"{q.name}: class={cv}")
         if miss:
             incomplete.append((q.name, miss))
     done = len(files) - len(incomplete)
     if verbose:
         print(f"census: {done}/{len(files)} 완전 ({100*done//len(files)}%)"
               f" · frontmatter 없음 {nofm} · 필드 누락 {len(incomplete)-nofm}")
-        print(f"  ⛔ class 비정규(정본 {'|'.join(CANON_CLASS)} 외): {len(badclass)}")
+        print(f"  ⛔ class 비정규(정본 {'|'.join(CANON_CLASS)} · 레거시 별칭 외): {len(badclass)}")
+        print(f"  class 레거시 별칭({' · '.join(f'{k}→{v}' for k, v in LEGACY_CLASS_ALIASES.items())}"
+              f" — 비정규 아님 · 재작성 안 함): {legacy}")
         for b in badclass[:5]:
             print(f"      {b}")
         if len(badclass) > 5:
@@ -239,7 +250,8 @@ def apply(root: pathlib.Path, dry: bool):
 
 def self_test():
     """fixture — 전필드유도 · class동의어 · class불가 · date부재 · 기존보존 · 본문보존
-    · 빈분모UNRUN · 디렉토리부재UNRUN · 열거실패UNRUN · dry-run무변경.
+    · 빈분모UNRUN · 디렉토리부재UNRUN · 열거실패UNRUN · dry-run무변경
+    · class 새 값 정본 · 레거시 별칭 따로 셈 · 미지 값 비정규 · 별칭 무재작성.
     """
     import tempfile
     passed, failed, cases = [], [], 0
@@ -320,6 +332,31 @@ def self_test():
         assert rc == INCOMPLETE, "미완이 있는데 OK"
         assert len(inc) == 1 and inc[0][0] == "F-008-b.md", f"census 오집계: {inc}"
 
+    def c_census_class_full(tmp):
+        """class 값 전체를 본다 — `drag retry` · `추가 설명` · 빈 값 둘은 비정규, `drag # 메모` 는 정규, `추가` 만 별칭."""
+        import contextlib
+        import io
+        r = tmp / "reg"
+        head = "---\nid: F-0{n}\ntitle: t\ndate: 2026-01-01\nclass: {c}\nfailure_class: a\nstatus: open\n---\n본문\n"
+        for n, c in ((11, "drag retry"), (12, "추가 설명"), (13, "drag # 메모"), (14, "추가"), (15, "# 메모"), (16, "")):
+            mk(r, f"F-0{n}-a.md", head.format(n=n, c=c))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            census(r, verbose=True)
+        out = buf.getvalue()
+        assert "레거시 별칭 외): 4\n" in out and "재작성 안 함): 1\n" in out, f"⛔ class 값 전체 판독이 어긋났다:\n{out}"
+
+    def c_census_required_value(tmp):
+        """필수 값은 같은 줄 · `#` 주석 앞이다 — `class: # 메모` · 빈 `class:` 는 누락, 따옴표 정규값은 정규(F-847 ④ ⑥)."""
+        r = tmp / "reg"
+        head = "---\nid: F-0{n}\ntitle: t\ndate: 2026-01-01\nclass: {c}\nfailure_class: a\nstatus: open\n---\n본문\n"
+        for n, c in ((21, "# 메모"), (22, ""), (23, '"obsolescence"'), (24, '"drag retry"')):
+            mk(r, f"F-0{n}-a.md", head.format(n=n, c=c))
+        _rc, bad, _ali, out = census_counts(r)
+        got = sorted((name, tuple(miss)) for name, miss in census(r, verbose=False)[1])
+        assert got == [("F-021-a.md", ("class",)), ("F-022-a.md", ("class",))] and bad == 3, \
+            f"⛔ 필수 값 · 따옴표 class 판독이 어긋났다: {got} · 비정규 {bad}\n{out}"
+
     def c_empty_unrun(tmp):
         r = tmp / "reg"
         (r / "entries").mkdir(parents=True)
@@ -354,6 +391,66 @@ def self_test():
         #    같은 UNRUN 이 나므로 rc 만 보면 이 축이 검사되지 않는다(실측 헛돌이)
         assert "열거 실패" in err, f"⛔ '0건' 으로 보고됐다 — 못 세는 것과 셀 게 없는 것은 다르다: {err!r}"
 
+    def full_fm(fid, slug, cls):
+        return (f"---\nid: {fid}\ntitle: t\ndate: 2026-01-01\nclass: {cls}\n"
+                f"failure_class: {slug}\nstatus: open\n---\n본문\n")
+
+    def census_counts(r):
+        """census 를 실제 출력(verbose)으로 돌려 요약 줄의 수를 읽는다 — (rc, 비정규 수, 별칭 수, 출력)."""
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = census(r, verbose=True)[0]
+        out = buf.getvalue()
+        bad = re.search(r"class 비정규\(.*\): (\d+)$", out, re.M)
+        ali = re.search(r"class 레거시 별칭\(.*\): (\d+)$", out, re.M)
+        assert bad and ali, f"⛔ census 요약 줄(비정규 · 레거시 별칭)이 없다: {out!r}"
+        return rc, int(bad.group(1)), int(ali.group(1)), out
+
+    def c_class_new_values_canonical(tmp):
+        r = tmp / "reg"
+        for i, cls in enumerate(("drag", "affordance", "obsolescence"), start=21):
+            mk(r, f"F-0{i}-new-{cls}.md", full_fm(f"F-0{i}", f"new-{cls}", cls))
+        rc, bad, ali, out = census_counts(r)
+        assert rc == OK, f"완전한 엔트리인데 rc={rc}"
+        assert bad == 0, f"⛔ 새 class 값(drag · affordance · obsolescence)을 비정규로 셌다 — {bad}건\n{out}"
+        assert ali == 0, f"⛔ 새 값을 레거시 별칭으로 셌다 — {ali}건"
+
+    def c_class_legacy_alias_counted(tmp):
+        r = tmp / "reg"
+        mk(r, "F-031-legacy.md", full_fm("F-031", "legacy", "추가"))
+        mk(r, "F-032-canon.md", full_fm("F-032", "canon", "hole"))
+        rc, bad, ali, out = census_counts(r)
+        assert rc == OK, f"완전한 엔트리인데 rc={rc}"
+        assert ali == 1, f"⛔ 옛 '추가' 가 레거시 별칭 1건으로 안 셌다 — {ali}건\n{out}"
+        assert bad == 0 and "class=추가" not in out, f"⛔ 옛 '추가' 를 비정규로 셌다 — {bad}건\n{out}"
+
+    def c_class_unknown_noncanonical(tmp):
+        r = tmp / "reg"
+        mk(r, "F-041-unknown.md", full_fm("F-041", "unknown", "mystery"))
+        mk(r, "F-042-canon.md", full_fm("F-042", "canon", "works"))
+        rc, bad, ali, out = census_counts(r)
+        assert bad == 1 and "F-041-unknown.md: class=mystery" in out, f"⛔ 미지 값이 비정규 1건이 아니다 — {bad}건\n{out}"
+        assert ali == 0, f"⛔ 미지 값을 레거시 별칭으로 셌다 — {ali}건"
+
+    def c_class_alias_not_rewritten(tmp):
+        r = tmp / "reg"
+        # 완전한 엔트리 — 필드 순서가 render() 정규 순서와 달라, 다시 쓰면 바이트가 바뀐다
+        a = mk(r, "F-051-alias-done.md",
+               "---\nid: F-051\nclass: 추가\ntitle: t\ndate: 2026-01-01\nfailure_class: alias-done\nstatus: open\n---\n본문\n")
+        # 미완 엔트리 — status 를 채우는 실제 적용 경로를 타도 class 값은 그대로여야 한다
+        b = mk(r, "F-052-alias-open.md",
+               "---\nid: F-052\ntitle: t\ndate: 2026-01-01\nclass: 추가\nfailure_class: alias-open\n---\n본문\n")
+        before_a = a.read_bytes()
+        assert apply(r, False) == OK
+        assert a.read_bytes() == before_a, "⛔ 별칭만 가진 완전한 엔트리를 다시 썼다(바이트 다름)"
+        tb = b.read_text(encoding="utf-8")
+        assert "status: open" in tb, f"적용 경로가 미완 엔트리를 채우지 않았다 — 셀 전제 불성립\n{tb}"
+        assert re.search(r"^class: 추가$", tb, re.M) and "affordance" not in tb, \
+            f"⛔ 별칭 '추가' 를 다른 값으로 재작성했다\n{tb}"
+        rc, bad, ali, _out = census_counts(r)
+        assert ali == 2 and bad == 0, f"적용 뒤 census — 별칭 {ali} · 비정규 {bad}"
+
     for n, f in [("full-derivation", c_full_derivation),
                  ("class-synonym-audited", c_class_synonym_audited),
                  ("class-unmappable-blank", c_class_unmappable_left_blank),
@@ -361,9 +458,15 @@ def self_test():
                  ("existing-preserved", c_existing_fields_preserved),
                  ("dry-run-no-write", c_dry_run_no_write),
                  ("census-counts", c_census_counts),
+                 ("census-class-full-value", c_census_class_full),
+                 ("census-required-value-same-line", c_census_required_value),
                  ("empty-denominator-unrun", c_empty_unrun),
                  ("no-dir-unrun", c_no_dir_unrun),
-                 ("enumeration-failure-unrun", c_enumeration_failure_unrun)]:
+                 ("enumeration-failure-unrun", c_enumeration_failure_unrun),
+                 ("class-new-values-canonical", c_class_new_values_canonical),
+                 ("class-legacy-alias-counted", c_class_legacy_alias_counted),
+                 ("class-unknown-noncanonical", c_class_unknown_noncanonical),
+                 ("class-alias-not-rewritten", c_class_alias_not_rewritten)]:
         case(n, f)
 
     print(f"self-test {len(passed)}/{cases} 통과")

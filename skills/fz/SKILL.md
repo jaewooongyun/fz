@@ -386,12 +386,14 @@ Gate 실패 시:
 1. **세션 저장** (모든 파이프라인):
    - 티켓 폴더가 있으면 `index.md` Essential Context 를 갱신한다 — 다음 세션은 이것으로 복원한다
 
+⛔ **Workflow 를 한 번 이상 돈 파이프라인이면** 완료 보고 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" --wf <runId>…`(지금 세션 · 이 파이프라인이 띄운 run 마다 `--wf`)로 하네스 비용 후보(T11 · T12 · T14)를 본다 — 읽기 전용이다. 엔트리는 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3 · 보고 칸: `references/details.md` § 파이프라인 완료 보고)
+
 2. **상황별 안내**:
    - 코드 변경 있음 → `/fz-commit` 제안
    - 리뷰 완료 → `/fz-commit` → `/fz-pr` 제안
    - 탐색만 완료 → `/fz-fix` 또는 `/fz-plan` 제안
    - 풍경 탐색 완료 → `/fz-plan` 제안 (landscape-map + trade-off table 기반)
    - 스킬 생성/수정 완료 → `/fz-skill eval` + `/fz-skill optimize` 제안
-   - 생태계 점검 필요 → `/fz-manage benchmark` 제안. ⛔ **모델 세대가 바뀐 뒤 첫 Workflow 실행이면** `scripts/fz_wf_metrics.py --sweep-row --wf {runId}` 로 sweep 행을 만든다 — 손으로 옮기지 않는다(기록 위치 · 근거: `references/details.md` § 세대 교체 sweep 행)
+   - 생태계 점검 필요 → `/fz-manage benchmark` 제안. ⛔ **모델 세대가 바뀐 뒤 첫 Workflow 실행이면** `scripts/fz_wf_metrics.py --sweep-row --wf {runId}` 로 sweep 행을 만든다 — 손으로 옮기지 않는다(기록 위치 · 근거: `references/details.md` § 세대 교체 sweep 행). 이어서 `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" sweep --ledger <규칙 원장> --current-gen <모델 id> --rules-file <규칙 파일>` 로 규칙 제거 시험 후보를, `python3 "${FZ_PLUGIN_ROOT}/scripts/report_stale_findings.py" --root <레지스트리 루트> --current-model <공급자>/<모델 id>` 로 기준 세대가 다른 엔트리(재측정 검토)를 본다 — 둘 다 읽기 전용
    - 전체 사이클 완료 → 완료 보고서 출력
 > 모듈 참조: `references/details.md` § 모듈 참조

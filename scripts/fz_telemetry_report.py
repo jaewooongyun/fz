@@ -849,13 +849,68 @@ def count_judgments(stage, result):
 
 # ── 3. fz-findings frontmatter ──────────────────────────────────────────────
 OWNER_DEFAULT = "plugin"   # 머리말 owner 가 없는 엔트리의 귀속(레지스트리 README §4 — 없으면 플러그인 귀속)
+CLASS_ALIAS = {"추가": "affordance"}   # 옛 class 이름 → 정규값(0.60.x 까지 `추가` 가 정규값이었다 — 갱신 안 한 엔트리를 같은 칸으로 센다)
+# cost 첫 토막 — 숫자 + 단위(레지스트리 README §4 · 분 · 초 · 턴 · K토큰 · 회 · 개입). 못 읽으면 0 이 아니라 unparsed 다.
+RE_COST_HEAD = re.compile(r"^\s*(\d{1,9}(?:\.\d+)?)\s*(분|초|턴|K토큰|회|개입)")   # 정수부 9자리까지 — 넘으면 못 읽은 cost(합이 넘칠 수 없다)
+
+
+def _entry_class(meta):
+    """frontmatter `class:`(hole · miss · works · retired · drag · affordance · obsolescence) — 없으면 `-` · 옛 별칭은 정규값으로."""
+    value = str(meta.get("class") or "").split("#")[0].strip().strip('"').strip() or "-"   # 값 = `#` 앞까지 · 따옴표 벗김 — census · recheck_of 와 같은 규칙
+    return CLASS_ALIAS.get(value, value)
+
+
+def _num(value):
+    """합계 표기 — 정수면 int, 아니면 소수 둘째 자리까지(JSON · Markdown 이 같은 값을 쓴다)."""
+    return int(value) if value == int(value) else round(value, 2)
+
+
+def _cost_summary(rows):
+    """창 안 `cost:` 행 → (owner, gap_type, 단위)별 합 · 건수 + 하네스 마찰 분 · 포인터 충돌 · unparsed.
+
+    rows = [(엔트리 id, owner, gap_type, cost 값)] — **파일 이름 순**이어야 한다(같은 포인터의 대표 = 첫 토막을 읽은 행 중 첫 엔트리).
+    ⛔ `@` 뒤 실행 포인터가 같은 행은 한 번만 센다(같은 run 을 두 엔트리가 세는 경우 — README §4). 대표와 owner · gap_type ·
+       값 · 단위 중 하나라도 다르면 `conflicts` 에 (포인터, 엔트리 id 목록)으로 남긴다 — 어느 쪽이 맞는지 정하지 않는다.
+    ⛔ 첫 토막을 못 읽은 cost 는 0 으로 더하지 않고 `unparsed` 로 센다. `harness_minutes` = 분 합 + 초 합 ÷ 60(다른 단위는 섞지 않는다).
+    """
+    groups, by_pointer, unparsed = {}, {}, 0
+    for fid, owner, gap, raw in rows:
+        head = RE_COST_HEAD.match(raw)
+        if not head:
+            unparsed += 1
+            continue
+        value, unit = float(head.group(1)), head.group(2)
+        pointer = " ".join(raw.partition("@")[2].split())   # 공백 정리 — 줄 맞춤 공백 차이로 같은 run 이 둘로 갈리지 않는다
+        sig = (owner, gap, value, unit)
+        if pointer:
+            seen = by_pointer.get(pointer)
+            if seen is not None:
+                seen["ids"].append(fid)
+                if sig != seen["sig"]:
+                    seen["conflict"] = True
+                continue
+            by_pointer[pointer] = {"sig": sig, "ids": [fid], "conflict": False}
+        group = groups.setdefault((owner, gap, unit), [0.0, 0])
+        group[0] += value
+        group[1] += 1
+    minutes = sum(s for (_, _, unit), (s, _) in groups.items() if unit == "분")
+    seconds = sum(s for (_, _, unit), (s, _) in groups.items() if unit == "초")
+    return {
+        "groups": [{"owner": o, "gap_type": g, "unit": u, "sum": _num(s), "n": n}
+                   for (o, g, u), (s, n) in sorted(groups.items(), key=lambda kv: (kv[0][0] != OWNER_DEFAULT,) + kv[0])],
+        "harness_minutes": _num(minutes + seconds / 60.0),
+        "conflicts": [{"pointer": p, "ids": s["ids"]} for p, s in sorted(by_pointer.items()) if s["conflict"]],
+        "unparsed": unparsed,
+    }
 
 
 def collect_findings(findings_dir, since, until, ledger_path=None):
-    """`---` 블록에서 date·detector·stage·status·gap_type·harness_verdict·owner 만 읽는다.
+    """`---` 블록에서 date·detector·stage·status·gap_type·harness_verdict·owner·class·cost 만 읽는다.
 
-    owner 는 대기열 스냅샷을 귀속별로 나눌 때만 쓴다(`backlog["owner"]` — 없으면 OWNER_DEFAULT · 합 = backlog n).
+    owner 는 대기열 스냅샷을 귀속별로 나눌 때와 cost 합의 귀속에만 쓴다(`backlog["owner"]` — 없으면 OWNER_DEFAULT · 합 = backlog n).
     ⛔ 재발 간선 · 뿌리 · 트랙 D 후보(failure_class)는 owner 와 무관하게 센다 — 귀속이 달라도 같은 재발이다.
+    ⛔ frontmatter `class:` 의 분포 키는 `entry_class` 다 — 이 파일의 `class` 는 재발 계열(failure_class) 뜻이다(트랙 D).
+       창 안 → `entry_class` · 대기열 → `backlog["entry_class"]`. cost 는 창 안 엔트리만 `_cost_summary` 로 합한다(`cost`).
 
     ⛔ harness_verdict 는 **읽기만** 한다. 없으면 detector 로 추정:
        user→missed · self→caught · 그 외→external. 추정치는 표에 `(추정)` 로 표기한다.
@@ -873,13 +928,15 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
         "verdict": collections.Counter(),
         "verdict_estimated": 0,
         "axis": collections.Counter(),
+        "entry_class": collections.Counter(),   # frontmatter class 분포(창 안) — 옛 `추가` 는 affordance
         # 대기열 스냅샷 — 기간 창과 무관하게 entries 전체(미반영 재고). 나이는 until 기준.
         "backlog": {"n": 0, "weighted": 0, "axis": collections.Counter(), "axis_age60": collections.Counter(),
                     "age": collections.Counter(), "recurs_edges": 0, "recurs_roots": collections.Counter(),
-                    "owner": collections.Counter()},   # 귀속별 대기 — 값은 건수만(합 = n)
+                    "owner": collections.Counter(),   # 귀속별 대기 — 값은 건수만(합 = n)
+                    "entry_class": collections.Counter()},
         "enumeration_error": None,
     }
-    names = []
+    names, cost_rows, cost_undated = [], [], 0
     if not findings_dir:
         # ⛔ 빈 경로를 그대로 열거하면 현재 폴더를 훑는다(옛 glob("F-*.md") 가 그랬다) — 미설정으로 밝힌다
         out["enumeration_error"] = "미설정 (--findings-dir · FZ_FINDINGS_DIR 비어 있음)"
@@ -908,6 +965,7 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
         backlog = out["backlog"]
         backlog["n"] += 1
         backlog["owner"][str(meta.get("owner") or OWNER_DEFAULT)] += 1
+        backlog["entry_class"][_entry_class(meta)] += 1
         bundle = str(meta.get("bundle_size") or "")
         backlog["weighted"] += int(bundle) if bundle.isdigit() else 1
         backlog["axis"][axis] += 1
@@ -926,6 +984,13 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
             continue
         out["n"] += 1
         out["axis"][axis] += 1
+        out["entry_class"][_entry_class(meta)] += 1
+        cost = str(meta.get("cost") or "").strip()
+        if cost and stamp is None:   # 날짜 없는 cost 는 어느 창 합에도 넣지 않는다 — 같은 포인터의 날짜 있는 cost 를 밀어내지 않게 따로 센다
+            cost_undated += 1
+        elif cost:   # 칸 없음 · 빈 칸은 cost 없음이다(unparsed 아님)
+            cost_rows.append((str(meta.get("id") or name[:-3]), str(meta.get("owner") or OWNER_DEFAULT),
+                              str(meta.get("gap_type") or "-"), cost))
         if stamp is not None:
             out["by_month"][str(day)[:7]] += 1
         else:
@@ -948,6 +1013,8 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
                 out["verdict"]["caught(추정)"] += 1
             else:
                 out["verdict"]["external(추정)"] += 1
+    out["cost"] = _cost_summary(cost_rows)
+    out["cost"]["undated"] = cost_undated
     # 열거가 실패했으면 배출도 재지 않는다 — 부모 폴더 추정이 엉뚱한 APPLIED.md 를 읽는다
     root = None if out["enumeration_error"] else os.path.dirname(os.path.normpath(findings_dir))
     out["outflow"] = _collect_outflow(root, since, until)
@@ -1113,8 +1180,9 @@ def normalize_findings_dir(path):
 
 
 # APPLIED 4열 행(배출 · 수동)의 넷째 칸 머리 → 처리 값. 레거시 6열 대장은 다섯째 칸(`applied` 등)을 그대로 쓴다.
+# ⛔ 앞에서부터 접두 매칭이다 — `applied-outside`(사용자가 CLAUDE.md · 메모리에 반영)는 `applied` **앞**에 둔다. 뒤에 두면 `applied` 로 센다.
 OUTFLOW_KIND = (("works", "works"), ("subsumed", "subsumed"), ("rejected", "rejected"), ("expired", "expired"),
-                ("applied", "applied"),
+                ("applied-outside", "applied-outside"), ("applied", "applied"),
                 ("릴리즈", "closes"), ("CORRECTION", "correction"))
 
 
@@ -1917,6 +1985,8 @@ def build_payload(args, agg, wf_rows, unknown, findings, static_rows, static_err
             "harness_verdict": dict(findings["verdict"]),
             "harness_verdict_estimated": findings["verdict_estimated"],
             "axis": dict(findings["axis"]),
+            "entry_class": dict(findings["entry_class"]),
+            "cost": findings["cost"],
             "backlog": {k: (dict(v) if isinstance(v, collections.Counter) else v) for k, v in findings["backlog"].items()},
             "outflow": {k: (dict(v) if isinstance(v, collections.Counter) else v) for k, v in findings["outflow"].items()},
             "track_d": findings["track_d"],
@@ -2086,6 +2156,20 @@ def render_markdown(payload):
     for label, key in (("detector", "detector"), ("stage", "stage"), ("status", "status"), ("gap_type", "gap_type"), ("harness_verdict", "harness_verdict"), ("axis", "axis")):
         dist = findings[key]
         lines.append("| %s | %s |" % (label, " · ".join("%s %d" % kv for kv in sorted(dist.items(), key=lambda kv: -kv[1])) or "-"))
+    lines.append("")
+    if findings.get("enumeration_error"):   # 레지스트리를 못 읽었으면 0 분 · 0 건이 아니라 미측정이다
+        lines.append("class 분포 · cost: 미측정 — entries 열거 실패(%s)" % findings["enumeration_error"])
+    else:
+        class_dist = lambda d: " · ".join("%s %d" % kv for kv in sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))) or "-"  # noqa: E731
+        lines.append("class 분포(`entry_class` · 옛 `추가` = affordance): 창 안 %s — 대기열 %s" % (
+            class_dist(findings["entry_class"]), class_dist(findings["backlog"]["entry_class"])))
+        cost = findings["cost"]
+        lines.append("하네스 마찰 분 %s(`cost` 첫 토막 · 분 + 초÷60 · 같은 실행 포인터는 한 번) · 포인터 충돌 %d · 못 읽은 cost %d" % (
+            cost["harness_minutes"], len(cost["conflicts"]), cost["unparsed"]))
+        lines.append("cost 묶음(owner/gap_type/단위 합(건수)): %s" % (
+            " · ".join("%s/%s/%s %s(%d)" % (g["owner"], g["gap_type"], g["unit"], g["sum"], g["n"]) for g in cost["groups"]) or "-"))
+        if cost.get("undated"):
+            lines.append("date 없는 cost %d건 — 어느 창 합에도 넣지 않는다" % cost["undated"])
     lines.append("")
     lines.append(
         "> `harness_verdict` 는 frontmatter 에 있으면 그대로 쓰고, 없으면 detector 로 추정한다"
@@ -2769,6 +2853,152 @@ def self_test():
         check("d1-owner-split-keeps-recurrence — owner 는 귀속 칸만 바꾼다(트랙 D 후보 · 재발 계수 불변 · 합 = 대기)",
               (cut(owned) == cut(bare), dict(bare["backlog"]["owner"]), dict(owned["backlog"]["owner"])),
               (True, {OWNER_DEFAULT: 9}, {OWNER_DEFAULT: 7, "wave-kit": 2}))
+
+    # S4 — 처분 값 applied-outside(고칠 곳이 CLAUDE.md · 메모리라 사용자가 반영) · eject 처분 종류와 배출 머리 교차
+    with tempfile.TemporaryDirectory() as t:
+        window_o = (parse_day("2026-10-01"), parse_day("2026-11-01"))
+
+        def applied_rows(kinds):
+            with open(os.path.join(t, "APPLIED.md"), "w", encoding="utf-8") as h:
+                h.write("# APPLIED\n\n" + "".join("| 2026-10-%02d | F-%03d-x | 근거 | %s — 수동 처분(--dispose) |\n" % (i + 2, 301 + i, k)
+                                                  for i, k in enumerate(kinds)))
+            return _collect_outflow(t, *window_o)
+
+        flow = applied_rows(["applied-outside"])
+        check("outflow-applied-outside — 4열 `applied-outside — …` 행은 제 이름으로 센다 · applied 0(접두 매칭 순서)",
+              (dict(flow["kind"]), dict(flow["kind_in_window"]), flow["kind"].get("applied", 0)),
+              ({"applied-outside": 1}, {"applied-outside": 1}, 0))
+        kinds = ()
+        try:
+            import importlib.util
+            sys.dont_write_bytecode = True   # 형제 모듈을 읽어도 플러그인 트리에 __pycache__ 를 남기지 않는다
+            spec = importlib.util.spec_from_file_location(
+                "fz_findings_eject", os.path.join(os.path.dirname(os.path.realpath(__file__)), "eject_findings.py"))
+            eject = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(eject)
+            kinds = tuple(eject.DISPOSE_KINDS)
+        except (ImportError, OSError, AttributeError, SyntaxError) as e:
+            print("eject_findings.py 읽기 실패 — %s: %s" % (type(e).__name__, e))
+        flow = applied_rows(kinds)
+        check("outflow-dispose-kinds-cross — eject DISPOSE_KINDS 값마다 그 값으로 시작하는 넷째 칸 행이 그 값 자체로 분류된다",
+              (len(kinds) > 0, dict(flow["kind"])), (True, {k: 1 for k in kinds}))
+
+    # S5 — finding class 분포(entry_class) · cost 첫 토막 합(하네스 마찰 분) — 고정 창 2026-10-01 ~ 2026-10-31
+    window_c = (parse_day("2026-10-01"), parse_day("2026-11-01"))
+
+    def entry_tree(root, rows):
+        """rows = [(id, date, 추가 frontmatter 줄)] → <root>/entries/F-NNN-x.md"""
+        ent = os.path.join(root, "entries")
+        os.makedirs(ent, exist_ok=True)
+        for fid, day, extra in rows:
+            with open(os.path.join(ent, "%s-x.md" % fid), "w", encoding="utf-8") as h:
+                h.write("---\nid: %s\ndate: %s\nstatus: open\n%s---\n\n# %s\n" % (fid, day, extra, fid))
+        return ent
+
+    def cost_groups(found):
+        return {(g["owner"], g["gap_type"], g["unit"]): (g["sum"], g["n"]) for g in found["cost"]["groups"]}
+
+    with tempfile.TemporaryDirectory() as t:
+        got = collect_findings(entry_tree(t, [
+            ("F-201", "2026-10-02", "class: drag\n"), ("F-202", "2026-10-03", "class: affordance\n"),
+            ("F-203", "2026-10-04", "class: obsolescence\n"), ("F-204", "2026-10-05", "class: 추가\n"),
+            ("F-205", "2026-10-06", "class: hole\n"), ("F-206", "2026-09-01", "class: drag\n"),   # F-206 창 밖 — 대기열에만
+            ("F-207", "2026-10-07", "")]), *window_c)
+        check("findings-class-counts-alias — 새 class 셋 · 옛 `추가`→affordance · 창 밖 제외 · 대기열은 전체",
+              (dict(got["entry_class"]), dict(got["backlog"]["entry_class"])),
+              ({"drag": 1, "affordance": 2, "obsolescence": 1, "hole": 1, "-": 1},
+               {"drag": 2, "affordance": 2, "obsolescence": 1, "hole": 1, "-": 1}))
+    with tempfile.TemporaryDirectory() as t:
+        got = collect_findings(entry_tree(t, [
+            ("F-211", "2026-10-02", "cost: 12분 · 3턴 @ wf_a\n"), ("F-212", "2026-10-03", "cost: 90초\n"),
+            ("F-213", "2026-10-04", "cost: 30초 @ wf_b\n"), ("F-214", "2026-10-05", "cost: 1.5분\n"),
+            ("F-215", "2026-10-06", "cost: 2턴 @ wf_c\n"), ("F-216", "2026-10-07", "cost: 4K토큰\n"),
+            ("F-217", "2026-09-15", "cost: 100분\n")]), *window_c)   # F-217 창 밖 — 합에 들지 않는다
+        check("findings-cost-units — 단위별 합 · 분 · 초 섞임 · harness_minutes = 분 + 초/60(턴 · K토큰은 섞지 않는다) · 창 밖 제외",
+              (cost_groups(got), got["cost"]["harness_minutes"], got["cost"]["unparsed"]),
+              ({("plugin", "-", "분"): (13.5, 2), ("plugin", "-", "초"): (120, 2), ("plugin", "-", "턴"): (2, 1),
+                ("plugin", "-", "K토큰"): (4, 1)}, 15.5, 0))
+    with tempfile.TemporaryDirectory() as t:
+        same = "owner: user-claude-md\ngap_type: overcost\n"
+        got = collect_findings(entry_tree(t, [
+            ("F-221", "2026-10-02", same + "cost: 7분 @ run 2871 / S3\n"),
+            ("F-222", "2026-10-03", same + "cost: 7분 @  run 2871   /  S3\n"),   # 공백만 다른 같은 포인터
+            ("F-223", "2026-10-04", same + "cost: 7분\n"), ("F-224", "2026-10-05", same + "cost: 7분\n")]), *window_c)
+        check("findings-cost-pointer-dedupe — 같은 포인터 · 같은 귀속 · 같은 값은 한 번 · 포인터 없는 cost 는 엔트리마다",
+              (cost_groups(got), got["cost"]["conflicts"], got["cost"]["harness_minutes"]),
+              ({("user-claude-md", "overcost", "분"): (21, 3)}, [], 21))
+    with tempfile.TemporaryDirectory() as t:
+        by_owner = collect_findings(entry_tree(os.path.join(t, "owner"), [
+            ("F-230", "2026-10-02", "cost: 많음 @ wf_x\n"),                    # 첫 토막을 못 읽은 행은 대표가 아니다
+            ("F-231", "2026-10-03", "owner: memory\ncost: 5분 @ wf_x\n"), ("F-232", "2026-10-04", "cost: 5분 @ wf_x\n")]), *window_c)
+        by_value = collect_findings(entry_tree(os.path.join(t, "value"), [
+            ("F-241", "2026-10-02", "cost: 5분 @ wf_y\n"), ("F-242", "2026-10-03", "cost: 6분 @ wf_y\n")]), *window_c)
+        check("findings-cost-conflict — 같은 포인터 다른 owner → 충돌 1 · 같은 포인터 다른 값 → 충돌 1 · 대표(첫 토막 읽은 첫 파일)만 합",
+              (by_owner["cost"]["conflicts"], cost_groups(by_owner), by_value["cost"]["conflicts"], cost_groups(by_value)),
+              ([{"pointer": "wf_x", "ids": ["F-231", "F-232"]}], {("memory", "-", "분"): (5, 1)},
+               [{"pointer": "wf_y", "ids": ["F-241", "F-242"]}], {("plugin", "-", "분"): (5, 1)}))
+    with tempfile.TemporaryDirectory() as t:
+        got = collect_findings(entry_tree(t, [
+            ("F-251", "2026-10-02", "cost: 미측정 — 행마다 다르다\n"), ("F-252", "2026-10-03", "cost: 10 minutes @ wf_z\n"),
+            ("F-253", "2026-10-04", ""), ("F-254", "2026-10-05", "cost:\n"), ("F-255", "2026-10-06", "cost: 3분\n")]), *window_c)
+        check("findings-cost-unparsed — 못 읽은 cost 는 unparsed(합에 0 으로 들지 않는다) · cost 없음 · 빈 칸은 unparsed 아님",
+              (got["cost"]["unparsed"], cost_groups(got), got["cost"]["harness_minutes"]), (2, {("plugin", "-", "분"): (3, 1)}, 3))
+    with tempfile.TemporaryDirectory() as t:
+        got = collect_findings(entry_tree(t, [
+            ("F-261", "2026-10-02", "cost: 4분\n"), ("F-262", "2026-10-03", "owner: cc\ngap_type: serial\ncost: 6분\n"),
+            ("F-263", "2026-10-04", "gap_type: overcost\ncost: 1회\n")]), *window_c)
+        check("findings-cost-owner-default — owner 없음 → plugin · gap_type 없음 → `-`",
+              cost_groups(got), {("plugin", "-", "분"): (4, 1), ("plugin", "overcost", "회"): (1, 1), ("cc", "serial", "분"): (6, 1)})
+    with tempfile.TemporaryDirectory() as t:
+        got = collect_findings(entry_tree(t, [
+            ("F-280", "", "cost: 9분 @ wf_u\n"), ("F-281", "2026-10-02", "cost: 4분 @ wf_u\n"),
+            ("F-282", "2026-10-03", "cost: %s분\n" % ("9" * 400)), ("F-283", "2026-10-04", "cost: 1234567890분\n"),
+            ("F-284", "2026-10-05", "class: obsolescence  # 메모\n"), ("F-285", "2026-10-06", "class: # 메모\n")]), *window_c)
+        check("findings-cost-undated-overflow — date 없는 cost 는 창 합 밖 · 같은 포인터의 날짜 있는 cost 가 대표 · 정수부 10자리 이상은 unparsed"
+              " · class 는 `#` 앞까지",
+              (cost_groups(got), got["cost"]["conflicts"], got["cost"]["undated"], got["cost"]["unparsed"],
+               got["entry_class"].get("obsolescence"), got["entry_class"].get("-")),
+              ({("plugin", "-", "분"): (4, 1)}, [], 1, 2, 1, 5))
+    # 실제 리포트 생성 경로(main → run_report) — JSON findings.entry_class · findings.cost · Markdown 두 줄 · 기존 대기열 · 재발 키 불변
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        ent = entry_tree(t, [
+            ("F-271", "2026-10-02", "class: drag\nowner: user-claude-md\ngap_type: overcost\ncost: 12분 @ wf_r\n"),
+            ("F-272", "2026-10-03", "class: 추가\ncost: 30초 @ wf_r\nrecurs_of: F-271\n"),   # 같은 포인터 다른 귀속 · 값 → 충돌
+            ("F-273", "2026-10-04", "class: obsolescence\ncost: 90초\n"), ("F-274", "2026-10-05", "cost: 약 3분\n"),
+            ("F-275", "2026-09-01", "class: hole\ncost: 50분\n")])
+        cli = ["--findings-dir", ent, "--projects-root", os.path.join(t, "proj"), "--plugin-root", os.path.join(t, "no-plugin"),
+               "--telemetry-dir", os.path.join(t, "telemetry"), "--runs-root", os.path.join(t, "runs"),
+               "--since", "2026-10-01", "--until", "2026-10-31"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            codes = (main(cli + ["--json", "--out", os.path.join(t, "r.json")]), main(cli + ["--out", os.path.join(t, "r.md")]))
+        with open(os.path.join(t, "r.json"), encoding="utf-8") as h:
+            fj = json.load(h)["findings"]
+        with open(os.path.join(t, "r.md"), encoding="utf-8") as h:
+            md_lines = h.read().split("\n")
+        check("findings-report-json-md — 실제 리포트의 JSON entry_class · cost · Markdown 두 줄 · 기존 대기열 · 재발 키 불변",
+              (codes, fj["entry_class"], fj["backlog"]["entry_class"],
+               fj["cost"], sorted(fj["backlog"]),
+               (fj["backlog"]["recurs_edges"], fj["backlog"]["recurs_roots"], fj["backlog"]["owner"], fj["n"]),
+               "class 분포(`entry_class` · 옛 `추가` = affordance): 창 안 - 1 · affordance 1 · drag 1 · obsolescence 1"
+               " — 대기열 - 1 · affordance 1 · drag 1 · hole 1 · obsolescence 1" in md_lines,
+               "하네스 마찰 분 13.5(`cost` 첫 토막 · 분 + 초÷60 · 같은 실행 포인터는 한 번) · 포인터 충돌 1 · 못 읽은 cost 1" in md_lines,
+               "cost 묶음(owner/gap_type/단위 합(건수)): plugin/-/초 90(1) · user-claude-md/overcost/분 12(1)" in md_lines),
+              ((0, 0), {"drag": 1, "affordance": 1, "obsolescence": 1, "-": 1},
+               {"drag": 1, "affordance": 1, "obsolescence": 1, "-": 1, "hole": 1},
+               {"groups": [{"owner": "plugin", "gap_type": "-", "unit": "초", "sum": 90, "n": 1},
+                           {"owner": "user-claude-md", "gap_type": "overcost", "unit": "분", "sum": 12, "n": 1}],
+                "harness_minutes": 13.5, "conflicts": [{"pointer": "wf_r", "ids": ["F-271", "F-272"]}], "unparsed": 1, "undated": 0},
+               ["age", "axis", "axis_age60", "entry_class", "n", "owner", "recurs_edges", "recurs_roots", "weighted"],
+               (1, {"F-271": 1}, {"user-claude-md": 1, OWNER_DEFAULT: 4}, 4), True, True, True))
+        miss = [os.path.join(t, "no-entries") if x == ent else x for x in cli]
+        main(miss + ["--out", os.path.join(t, "miss.md")])
+        with open(os.path.join(t, "miss.md"), encoding="utf-8") as h:
+            miss_lines = h.read().split("\n")
+        check("findings-md-unmeasured — 레지스트리를 못 읽으면 class · cost 줄은 미측정(0 분 · 0 건으로 쓰지 않는다)",
+              (any(ln.startswith("class 분포 · cost: 미측정") for ln in miss_lines), any(ln.startswith("하네스 마찰 분") for ln in miss_lines)),
+              (True, False))
 
     # F-148 — 도달 경로 열 · auto 가 아닌 경로의 0 은 미사용 판정 불가
     with tempfile.TemporaryDirectory() as t:

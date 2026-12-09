@@ -758,7 +758,8 @@ def _applied_value(path: pathlib.Path):
     return a.group(1) if a else None
 
 
-DISPOSE_KINDS = ("works", "subsumed", "rejected", "expired")   # APPLIED 넷째 칸 머리어 = telemetry OUTFLOW_KIND 어휘 · expired = 기한 출구(README §1 정기 처분)
+# APPLIED 넷째 칸 머리어 = telemetry OUTFLOW_KIND 어휘 · expired = 기한 출구(README §1 정기 처분) · applied-outside = 플러그인 밖에서 반영
+DISPOSE_KINDS = ("works", "subsumed", "rejected", "expired", "applied-outside")
 
 
 class _InjectedCrash(Exception):
@@ -777,7 +778,7 @@ def _warn_absence(text: str, where: str) -> None:
 
 
 def dispose(root: pathlib.Path, kind: str, fid: str, reason: str, _crash_at: str | None = None) -> int:
-    """`--dispose` — README §1 수동 처분(works · subsumed · rejected · expired)을 잠금 아래 한 번에 한다.
+    """`--dispose` — README §1 수동 처분(works · subsumed · rejected · expired · applied-outside)을 잠금 아래 한 번에 한다.
 
     순서: archive 로 복사 → 내용 대조 → 원본 삭제 → APPLIED 1행 → INDEX 대기열 행 제거.
     ⛔ 각 단계는 앞 단계의 흔적을 보고 이어 간다 — 어디서 끊겨도 같은 명령을 다시 돌리면 중복 없이 수렴한다.
@@ -861,12 +862,99 @@ def _applied_row(applied: pathlib.Path, slug: str):
 
 NEW_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NUM_OF = re.compile(r"^F-(\d{3})[a-z]?-")
+# F-834 — `--new-entry` 가 배정 ID 로 바꾸는 자리표시. `F-000` 은 옛 템플릿의 자리표시다
+ID_PLACEHOLDERS = ("F-NNN", "F-000")
+FM_ID_LINE = re.compile(r"^id:[ \t]*(.*?)[ \t]*$", re.M)   # 값 전체 — 첫 토막만 보면 `F-NNN 꼬리` 가 자리표시로 읽힌다
+H1_LINE = re.compile(r"^ {0,3}#(?:[ \t]|$)")
+H1_HEAD = re.compile(rf"^ {{0,3}}#[ \t]+({'|'.join(map(re.escape, ID_PLACEHOLDERS))})(?![A-Za-z0-9_-])")
+OBSERVED_FIELD = re.compile(r"^observed_with:", re.M)
+UNREAD = "미상"
+# observed_with 판독 기본값(⑥) — env None = os.environ · projects 루트 None = run_metrics.DEFAULT_PROJECTS(같은 기본값을 다시 적지 않는다).
+# ⛔ self-test 는 시작할 때 셋을 가짜로 바꾸고 끝나면 되돌린다 — 인자 없이 `new_entry` 를 부르는 셀도 실제 `claude` · 실제 대화록에 닿지 않는다
+OBSERVED_ENV = None
+OBSERVED_PROJECTS = None
+OBSERVED_CLAUDE = "claude"
+CC_VERSION_TIMEOUT = 5.0
 
 
-def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path) -> int:
+def _id_slots(body: str):
+    """`--new-entry` 가 배정 ID 로 바꿀 자리 — ([(시작, 끝)…], 거부 사유 | None) (F-834).
+
+    바꾸는 자리는 둘뿐이다: frontmatter `id:` 값 · frontmatter 뒤 코드 울타리 밖 **첫** H1 의 머리 토막(`# F-NNN`).
+    ⛔ 본문의 다른 `F-NNN`(설명 낱말 · 울타리 안 예시 · `recurs_of: F-NNN` 안내)은 그대로 둔다 — 본문 전체 치환이 그것까지 번호로 바꿨다.
+    `id:` 줄이 없거나 값이 자리표시가 아니면(이미 번호 포함) 거부 사유. H1 이 없거나 머리가 자리표시가 아니면 id 만 바꾼다.
+    """
+    m = FM_BLOCK.match(body)
+    got = FM_ID_LINE.search(m.group(1)) if m else None
+    if not got:
+        return [], "frontmatter 에 `id:` 줄이 없다 — 자리표시 `id: F-NNN` 을 둔다"
+    n_id = len(FM_ID_LINE.findall(m.group(1)))
+    if n_id > 1:   # 첫 줄만 바꾸면 뒤 자리표시가 남고, 마지막 값을 읽는 판독기는 F-NNN 을 id 로 읽는다
+        return [], f"frontmatter 에 `id:` 줄이 {n_id}개다 — 하나만 둔다"
+    if got.group(1) not in ID_PLACEHOLDERS:
+        what = "이미 번호다" if ID.match(got.group(1)) else "자리표시가 아니다"
+        return [], f"frontmatter `id: {got.group(1)}` 가 {what} — 번호는 생성기가 잠금 아래 배정한다(`id: F-NNN` 으로 둔다)"
+    slots = [(m.start(1) + got.start(1), m.start(1) + got.end(1))]
+    rest, at = body[m.end():], m.end()
+    for raw, seen in zip(rest.split("\n"), _outside_fences(rest).split("\n")):   # 울타리 안 줄은 빈 줄로 읽힌다 — 예시 `# …` 는 H1 이 아니다
+        if H1_LINE.match(seen):
+            head = H1_HEAD.match(raw)
+            if head:
+                slots.append((at + head.start(1), at + head.end(1)))
+            break
+        at += len(raw) + 1
+    return slots, None
+
+
+def _observed_with(env=None, projects_root=None, claude=None, timeout=None) -> str:
+    """`observed_with:` 값 `<모델> · cc <판> · fz <판>` — 못 읽은 칸은 `미상`(추측하지 않는다 · 생성을 막지 않는다).
+
+    모델 = run_metrics.model_and_effort(세션 대화록 최신 assistant model) · cc = `<claude> --version` stdout 첫 토막(timeout 초 상한 ·
+    없음 · 시간 초과 · 비0 · 빈 출력은 미상) · fz = 이 스크립트가 든 플러그인의 `.claude-plugin/plugin.json` version.
+    """
+    env = env if env is not None else (OBSERVED_ENV if OBSERVED_ENV is not None else os.environ)
+    claude = claude or OBSERVED_CLAUDE
+    timeout = CC_VERSION_TIMEOUT if timeout is None else timeout
+    model = cc = fz = UNREAD
+    try:
+        sys.dont_write_bytecode = True        # 형제 모듈 적재가 플러그인 트리에 __pycache__ 를 남기지 않는다
+        rm = _load("run_metrics")
+        got, _ = rm.model_and_effort(env, rm.session_of(env), str(projects_root or OBSERVED_PROJECTS or rm.DEFAULT_PROJECTS))
+        if got and got != rm.UNKNOWN:
+            model = got
+    except Exception as e:  # noqa: BLE001 — 모델 판독 실패는 미상이다 · 생성을 막지 않는다
+        log(f"NOTE: observed_with 모델을 읽지 못했다 — {type(e).__name__}: {e} (미상으로 적는다)")
+    try:
+        p = subprocess.run([str(claude), "--version"], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        head = p.stdout.split()[:1] if p.returncode == 0 else []
+        if head:
+            cc = head[0]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    try:
+        v = json.loads((pathlib.Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
+        if isinstance(v, str) and v.strip():
+            fz = v.strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return f"{model} · cc {cc} · fz {fz}"
+
+
+def _with_observed(body: str, env=None, projects_root=None, claude=None, timeout=None) -> str:
+    """frontmatter 에 `observed_with:` 키가 없을 때만 닫는 `---` 바로 앞에 한 줄을 넣는다 — 있으면 본문 그대로(⑥)."""
+    m = FM_BLOCK.match(body)
+    if not m or OBSERVED_FIELD.search(m.group(1)):
+        return body
+    cut = m.end(1) + 1                        # 닫는 `---` 줄 머리
+    return f"{body[:cut]}observed_with: {_observed_with(env, projects_root, claude, timeout)}\n{body[cut:]}"
+
+
+def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projects_root=None, claude=None, timeout=None) -> int:
     """`--new-entry ROOT --slug S --from FILE` — 잠금 아래에서 다음 ID 를 재고 그 ID 로 엔트리를 쓴다(F-398).
 
-    다음 ID = entries · .archive 의 F-NNN 최대 + 1(`INDEX.md` § 다음 ID 의 측정과 같다). 원본의 `F-NNN` 자리표시를 그 ID 로 바꾼다.
+    다음 ID = entries · .archive 의 F-NNN 최대 + 1(`INDEX.md` § 다음 ID 의 측정과 같다). frontmatter `id:` 와 첫 H1 머리의
+    자리표시(`F-NNN` · 옛 `F-000`)만 그 ID 로 바꾼다(F-834 · `_id_slots`). frontmatter 에 `observed_with:` 가 없으면 한 줄을 채운다
+    (⑥ · env · projects_root · claude · timeout 은 그 판독의 인자 — None 이면 모듈 기본값 OBSERVED_* · CC_VERSION_TIMEOUT).
     ⛔ 정리 도구가 잠금을 쥐고 있으면(`--with-lock` 아래 정리) 상한까지 기다린 뒤 **아무것도 쓰지 않고** UNRUN — 정리 중 기록이
        그 단계 차이에 섞이지 않는다. 잴 때와 쓸 때 사이에 다른 협조 writer 가 끼지 않는다.
     ⛔ 대상 파일이 이미 있으면 덮지 않고 REJECT(`os.link` 는 있으면 실패한다 · 반쯤 쓴 파일이 엔트리 이름으로 남지 않는다).
@@ -898,6 +986,12 @@ def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path) -> int:
     if gaps:
         log(f"REJECT: 출구 정의(README §0)를 어긴 본문 — 빠진 요소: {' · '.join(gaps)} (아무것도 쓰지 않았다 · README §4 exit_condition)")
         return REJECT
+    _, why = _id_slots(body)
+    if why:
+        log(f"REJECT: ID 자리표시(F-834) — {why} (아무것도 쓰지 않았다)")
+        return REJECT
+    body = _with_observed(body, env, projects_root, claude, timeout)   # 검증 뒤 · 잠금 전 — `claude --version` 상한을 잠금 안에서 기다리지 않는다
+    slots, _ = _id_slots(body)                # observed_with 줄이 frontmatter 끝에 들어가 H1 자리가 밀렸다 — 다시 잰다
     with registry_lock(root) as held:
         if not held:
             return UNRUN
@@ -906,7 +1000,10 @@ def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path) -> int:
         fid = f"F-{max(nums, default=0) + 1:03d}"
         dst = entries / f"{fid}-{slug}.md"
         tmp = entries / f".{fid}-{slug}.md.tmp"
-        tmp.write_text(body.replace("F-NNN", fid), encoding="utf-8")
+        text = body
+        for a, b in reversed(slots):          # 뒤 자리부터 — 앞 자리 길이가 바뀌어도 뒤 자리 위치가 밀리지 않는다
+            text = text[:a] + fid + text[b:]
+        tmp.write_text(text, encoding="utf-8")
         try:
             os.link(tmp, dst)
         except FileExistsError:
@@ -1065,7 +1162,40 @@ def audit_cli(root: pathlib.Path, mani_path: pathlib.Path):
     return final
 
 
+def _fake_observed(base: pathlib.Path, model: str, version: str) -> dict:
+    """self-test 가짜 — projects 루트(세션 대화록 1개 · assistant model) · `claude`(부른 argv 를 log 에 적고 판을 찍는다) · 세션 env."""
+    sid = "selftest-session-0001"
+    projects = base / "projects"
+    (projects / "-selftest").mkdir(parents=True)
+    (projects / "-selftest" / f"{sid}.jsonl").write_text(json.dumps({"type": "assistant", "message": {"model": model}}) + "\n",
+                                                          encoding="utf-8")
+    calls = base / "claude-calls.log"
+    claude = base / "claude"
+    claude.write_text(f'#!/bin/sh\necho "$0 $*" >> {shlex.quote(str(calls))}\necho "{version} (Claude Code)"\n', encoding="utf-8")
+    claude.chmod(0o755)
+    return {"env": {"CLAUDE_CODE_SESSION_ID": sid}, "projects": projects, "claude": claude, "calls": calls,
+            "model": model, "version": version}
+
+
 def self_test():
+    """self-test 진입 — observed_with 판독 기본값(OBSERVED_*)을 가짜로 바꾸고 셀을 돌린 뒤 되돌린다(⑥).
+
+    ⛔ 인자 없이 `new_entry` 를 부르는 셀도 `claude --version` 과 projects 루트를 읽는다 — 가짜가 기본이라야 실제 실행 파일 ·
+       실제 대화록에 닿는 셀이 0 이다.
+    """
+    import tempfile
+    g = globals()
+    saved = {k: g[k] for k in ("OBSERVED_ENV", "OBSERVED_PROJECTS", "OBSERVED_CLAUDE")}
+    with tempfile.TemporaryDirectory() as tmp:
+        fake = _fake_observed(pathlib.Path(tmp), "selftest-default-model", "0.0.0-selftest-default")
+        g.update(OBSERVED_ENV=fake["env"], OBSERVED_PROJECTS=str(fake["projects"]), OBSERVED_CLAUDE=str(fake["claude"]))
+        try:
+            return _self_test_cases(fake)
+        finally:
+            g.update(saved)
+
+
+def _self_test_cases(fake: dict):
     """fixture — 정상·없는ID·이미배출·ID충돌거부·중단후재실행·산문언급·모호비skip
     + 중복토큰·충돌시전무이동·같은번호다른slug·빈Closes (뒤 4종 = fz-gpt review #1/#3/#8 회귀)
     + INDEX 대기열 행 정리·잠금·감사 잔존(index-* · prune-index-keep · lock-busy-unrun · audit-reports-index-residual)."""
@@ -2164,6 +2294,204 @@ def self_test():
         cases += 1
         case(n, f)
 
+    # ── F-834 자리표시 좁히기 · ⑥ observed_with · ④ applied-outside 처분 ──
+    head = "---\nid: F-NNN\ndate: 2026-11-25\nstatus: open\nexit_condition: 시험 조건\n---\n"
+
+    def draft(tmp, text):
+        s = pathlib.Path(tmp) / "draft.md"
+        s.write_text(text, encoding="utf-8")
+        return s
+
+    def saved(root, name="F-002-fresh.md"):
+        return (root / "entries" / name).read_text(encoding="utf-8")
+
+    def without_observed(text):
+        return "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("observed_with:"))
+
+    def fz_version():
+        """셀이 직접 읽은 이 플러그인의 판 — 판 리터럴을 셀에 적지 않는다."""
+        return json.loads((pathlib.Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+
+    def observed_line(text):
+        fm = FM_BLOCK.match(text).group(1).split("\n")
+        got = [ln for ln in fm if ln.startswith("observed_with:")]
+        assert len(got) == 1 and fm[-1] == got[0], f"⛔ observed_with 줄이 닫는 --- 바로 앞 한 줄이 아니다 — {fm!r}"
+        return got[0]
+
+    def c_body_placeholder(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        body = "# F-NNN — 새 결함\n\n재발이면 recurs_of: F-NNN 을 단다 — 설명 낱말 F-NNN 은 그대로 둔다.\n"
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, head + body)))
+        text = saved(root)
+        assert rc == OK, f"⛔ rc={rc} — {err!r}"
+        assert without_observed(text) == head.replace("id: F-NNN", "id: F-002") + body.replace("# F-NNN —", "# F-002 —", 1), \
+            f"⛔ id 줄 · H1 머리 밖의 F-NNN 이 바뀌었거나 둘이 안 바뀌었다 — {text!r}"
+
+    def c_fenced_example(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        fence = "예시:\n\n```yaml\nid: F-NNN\n```\n\n```\n# F-NNN 예시 제목\n```\n\n"
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, head + fence + "# F-NNN — 진짜 제목\n")))
+        text = without_observed(saved(root))
+        assert rc == OK, f"⛔ rc={rc} — {err!r}"
+        assert text == head.replace("id: F-NNN", "id: F-002") + fence + "# F-002 — 진짜 제목\n", f"⛔ 울타리 안 예시가 바뀌었거나 H1 이 안 바뀌었다 — {text!r}"
+
+    def c_legacy_f000(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, head.replace("F-NNN", "F-000") + "# F-000 — 옛 자리표시\n")))
+        assert rc == OK, f"⛔ 옛 자리표시 F-000 을 거부했다 rc={rc} — {err!r}"
+        text = without_observed(saved(root))
+        assert text == head.replace("id: F-NNN", "id: F-002") + "# F-002 — 옛 자리표시\n", f"⛔ F-000 이 배정 번호로 안 바뀌었다 — {text!r}"
+
+    def c_h1_missing(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        body = "## F-NNN 아래 절\n\n본문의 F-NNN 낱말\n"
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, head + body)))
+        assert rc == OK, f"⛔ H1 없는 초안을 거부했다 rc={rc} — {err!r}"
+        text = without_observed(saved(root))
+        assert text == head.replace("id: F-NNN", "id: F-002") + body, f"⛔ id 밖이 바뀌었다 — {text!r}"
+
+    def rejects_id(old, new, why):
+        """id 줄이 없거나 이미 번호 → REJECT · 사유 · 무기록(entries · INDEX · 다음 ID 그대로)."""
+        def fn(tmp):
+            root, _ = mk(tmp, ["F-001-alpha"])
+            ix(root, ["F-001-alpha"])
+            before = snap(root)
+            rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, head.replace(old, new) + "# F-NNN — 새 결함\n")))
+            after = {k: v for k, v in snap(root).items() if k != LOCK_NAME}
+            assert rc == REJECT and why in err and "아무것도 쓰지 않았다" in err, f"⛔ rc={rc} · 사유 {err!r}"
+            assert after == {k: v for k, v in before.items() if k != LOCK_NAME}, f"⛔ 거부인데 레지스트리가 바뀌었다 — {sorted(after)}"
+            assert run_out(lambda: new_entry(root, "next", entry_src(tmp)))[0] == OK and (root / "entries" / "F-002-next.md").is_file(), \
+                "⛔ 거부 뒤 다음 ID 가 F-002 가 아니다"
+        return fn
+
+    def fake_claude(tmp, script):
+        p = pathlib.Path(tmp) / "fake-claude"
+        p.write_text(script, encoding="utf-8")
+        p.chmod(0o755)
+        return str(p)
+
+    def c_observed_filled(tmp):
+        mine = _fake_observed(pathlib.Path(tmp) / "obs", "fake-model-filled", "9.8.7-fake")
+        root, _ = mk(tmp, ["F-001-alpha"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", entry_src(tmp), env=mine["env"], projects_root=str(mine["projects"]),
+                                                claude=str(mine["claude"]), timeout=5))
+        assert rc == OK, f"⛔ rc={rc} — {err!r}"
+        want = f"observed_with: fake-model-filled · cc 9.8.7-fake · fz {fz_version()}"
+        assert observed_line(saved(root)) == want, f"⛔ {observed_line(saved(root))!r} ≠ {want!r}"
+
+    def c_observed_kept(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        mine = "observed_with: 손으로 적은 모델 · cc 1.0.0 · fz 0.1.0"
+        s = draft(tmp, head.replace("status: open\n", f"status: open\n{mine}\n") + "# F-NNN — 새 결함\n")
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", s, env=fake["env"], projects_root=str(fake["projects"]), claude=str(fake["claude"])))
+        assert rc == OK, f"⛔ rc={rc} — {err!r}"
+        text = saved(root)
+        assert text.encode("utf-8") == s.read_text(encoding="utf-8").replace("F-NNN", "F-002").encode("utf-8"), \
+            f"⛔ 있는 observed_with 를 건드렸다 — {text!r}"
+        assert [ln for ln in text.splitlines() if ln.startswith("observed_with:")] == [mine], "⛔ observed_with 줄이 하나가 아니다"
+
+    def c_observed_no_claude(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", entry_src(tmp), env=fake["env"], projects_root=str(fake["projects"]),
+                                                claude=str(pathlib.Path(tmp) / "no-such-claude")))
+        assert rc == OK, f"⛔ 실행 파일 없음이 생성을 막았다 rc={rc} — {err!r}"
+        want = f"observed_with: {fake['model']} · cc 미상 · fz {fz_version()}"
+        assert observed_line(saved(root)) == want, f"⛔ {observed_line(saved(root))!r} ≠ {want!r}"
+
+    def c_observed_timeout(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        late = fake_claude(tmp, f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c \"import time; time.sleep(3); print('7.7.7-late')\"\n")
+        t0 = time.monotonic()
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", entry_src(tmp), env=fake["env"], projects_root=str(fake["projects"]),
+                                                claude=late, timeout=0.3))
+        took = time.monotonic() - t0
+        assert rc == OK, f"⛔ 시간 초과가 생성을 막았다 rc={rc} — {err!r}"
+        want = f"observed_with: {fake['model']} · cc 미상 · fz {fz_version()}"
+        assert observed_line(saved(root)) == want and took < 2.5, f"⛔ {observed_line(saved(root))!r} ≠ {want!r} · {took:.1f}초"
+
+    def c_observed_no_session(tmp):
+        root, _ = mk(tmp, ["F-001-alpha"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", entry_src(tmp), env={}, projects_root=str(fake["projects"]),
+                                                claude=str(fake["claude"])))
+        assert rc == OK, f"⛔ 세션 id 없음이 생성을 막았다 rc={rc} — {err!r}"
+        want = f"observed_with: 미상 · cc {fake['version']} · fz {fz_version()}"
+        assert observed_line(saved(root)) == want, f"⛔ {observed_line(saved(root))!r} ≠ {want!r}"
+
+    def c_observed_isolated(tmp):
+        """인자 없이 부른 `new_entry` 가 부른 실행 파일 · 읽은 projects 루트가 가짜뿐이다 — 가짜 밖은 실행 · 열거하지 않고 기록만 한다."""
+        root, _ = mk(tmp, ["F-001-alpha"])
+        runs, roots = [], []
+        real_run, real_glob = subprocess.run, pathlib.Path.glob
+        fake_root = fake["projects"].resolve()
+
+        def spy_run(argv, *a, **kw):
+            runs.append([str(x) for x in argv])
+            if str(argv[0]) != str(fake["claude"]):
+                raise OSError("self-test: 가짜 밖 실행 파일은 돌리지 않는다")
+            return real_run(argv, *a, **kw)
+
+        def spy_glob(self, pattern):
+            if pattern.endswith(".jsonl"):
+                roots.append(self.resolve())
+                if self.resolve() != fake_root and fake_root not in self.resolve().parents:
+                    return iter(())
+            return real_glob(self, pattern)
+
+        n0 = len(fake["calls"].read_text(encoding="utf-8").splitlines()) if fake["calls"].exists() else 0
+        subprocess.run, pathlib.Path.glob = spy_run, spy_glob
+        try:
+            rc, _o, err = run_out(lambda: new_entry(root, "fresh", entry_src(tmp)))
+        finally:
+            subprocess.run, pathlib.Path.glob = real_run, real_glob
+        assert rc == OK, f"⛔ rc={rc} — {err!r}"
+        assert runs == [[str(fake["claude"]), "--version"]], f"⛔ 가짜 밖 실행 파일을 불렀다 — {runs!r}"
+        assert roots and all(r == fake_root or fake_root in r.parents for r in roots), f"⛔ 가짜 밖 projects 루트를 읽었다 — {roots!r}"
+        assert len(fake["calls"].read_text(encoding="utf-8").splitlines()) == n0 + 1, "⛔ 가짜 claude 가 한 번 불리지 않았다"
+        want = f"observed_with: {fake['model']} · cc {fake['version']} · fz {fz_version()}"
+        assert observed_line(saved(root)) == want, f"⛔ {observed_line(saved(root))!r} ≠ {want!r}"
+
+    def c_dispose_applied_outside(tmp):
+        """④ — 실제 CLI `--dispose applied-outside` → archive 이동 · APPLIED 넷째 칸 `applied-outside — 수동 처분(--dispose)` · INDEX 행 정리."""
+        root, _ = mk(tmp, ["F-001-alpha", "F-002-beta"])
+        ix(root, ["F-001-alpha", "F-002-beta"])
+        r = subprocess.run([sys.executable, "-B", str(pathlib.Path(__file__).resolve()), "--root", str(root), "--dispose", "applied-outside",
+                            "--id", "F-001", "--reason", "플러그인 밖에서 반영"], capture_output=True, text=True,
+                           env=dict(os.environ, **{TEST_HOOK_ENV: ""}))
+        assert r.returncode == OK, f"⛔ --dispose applied-outside rc={r.returncode} — {r.stderr[-300:]!r}"
+        assert disposed(root, "applied-outside") == (True, False, 1, True, False), f"⛔ 처분 상태 {disposed(root, 'applied-outside')}"
+        rows = [ln for ln in (root / "APPLIED.md").read_text(encoding="utf-8").splitlines() if "| F-001-alpha |" in ln]
+        assert rows[0].split("|")[4].strip() == "applied-outside — 수동 처분(--dispose)", f"⛔ 넷째 칸 {rows[0]!r}"
+        assert row("F-002-beta") in (root / "INDEX.md").read_text(encoding="utf-8"), "⛔ 무관한 INDEX 행이 지워졌다"
+
+    def c_dispose_applied_outside_twice(tmp):
+        """④ — 같은 처분 재실행은 기존 이어 가기 경로(무변경 수렴) · 다른 처분은 기존 거부 경로 · 어느 쪽이든 APPLIED 의 그 ID 행은 1개."""
+        root, _ = mk(tmp, ["F-001-alpha", "F-002-beta"])
+        ix(root, ["F-001-alpha", "F-002-beta"])
+        assert dispose(root, "applied-outside", "F-001", "x") == OK, "⛔ 첫 처분 실패"
+        ap1 = (root / "APPLIED.md").read_text(encoding="utf-8")
+        rc2, _o, err2 = run_out(lambda: dispose(root, "applied-outside", "F-001", "x"))
+        assert rc2 == OK and (root / "APPLIED.md").read_text(encoding="utf-8") == ap1, f"⛔ 같은 처분 재실행 rc={rc2} 또는 APPLIED 가 바뀌었다 — {err2!r}"
+        rc3, _o, err3 = run_out(lambda: dispose(root, "rejected", "F-001", "y"))
+        assert rc3 == REJECT and "이미 처분됐다" in err3 and (root / "APPLIED.md").read_text(encoding="utf-8") == ap1, f"⛔ 다른 처분 rc={rc3} — {err3!r}"
+        assert disposed(root, "applied-outside") == (True, False, 1, True, False), f"⛔ 처분 상태 {disposed(root, 'applied-outside')}"
+        assert dispose(root, "rejected", "F-002", "z") == OK, "⛔ F-002 처분 실패"
+        rc4, _o, err4 = run_out(lambda: dispose(root, "applied-outside", "F-002", "w"))
+        assert rc4 == REJECT and "이미 처분됐다" in err4 and disposed(root, "rejected", "F-002-beta")[2] == 1, \
+            f"⛔ rejected 뒤 applied-outside rc={rc4} — {err4!r}"
+
+    for n, f in [("new-entry-keeps-body-placeholder", c_body_placeholder), ("new-entry-keeps-fenced-example", c_fenced_example),
+                 ("new-entry-legacy-f000", c_legacy_f000), ("new-entry-h1-missing-ok", c_h1_missing),
+                 ("new-entry-rejects-missing-id", rejects_id("id: F-NNN\n", "", "`id:` 줄이 없다")),
+                 ("new-entry-rejects-numbered-id", rejects_id("id: F-NNN\n", "id: F-123\n", "이미 번호다")),
+                 ("new-entry-rejects-id-tail", rejects_id("id: F-NNN\n", "id: F-NNN extra\n", "자리표시가 아니다")),
+                 ("new-entry-rejects-duplicate-id", rejects_id("id: F-NNN\n", "id: F-NNN\nid: F-NNN\n", "줄이 2개다")),
+                 ("observed-with-filled", c_observed_filled), ("observed-with-kept", c_observed_kept),
+                 ("observed-with-no-claude", c_observed_no_claude), ("observed-with-timeout", c_observed_timeout),
+                 ("observed-with-no-session", c_observed_no_session), ("observed-with-selftest-isolated", c_observed_isolated),
+                 ("dispose-applied-outside", c_dispose_applied_outside), ("dispose-applied-outside-twice", c_dispose_applied_outside_twice)]:
+        cases += 1
+        case(n, f)
+
     # ⛔ 분모를 세어서 인쇄한다 — 상수로 적으면 케이스를 늘렸을 때 문구가 거짓이 된다
     print(f"self-test {len(passed)}/{cases} 통과")
     for p in passed:
@@ -2193,7 +2521,9 @@ def main():
     ap.add_argument("--new-entry", type=pathlib.Path, metavar="ROOT",
                     help="잠금 아래 다음 ID 로 새 엔트리를 쓴다 — --slug · --from 과 함께 (F-398)")
     ap.add_argument("--slug", default="")
-    ap.add_argument("--from", dest="src", type=pathlib.Path, metavar="FILE", help="--new-entry 본문 — `F-NNN` 자리표시를 배정 ID 로 바꾼다")
+    ap.add_argument("--from", dest="src", type=pathlib.Path, metavar="FILE",
+                    help="--new-entry 본문 — frontmatter `id:` · 첫 H1 머리의 `F-NNN`(옛 `F-000`) 자리표시만 배정 ID 로 바꾼다 · "
+                         "`observed_with:` 가 없으면 채운다")
     ap.add_argument("--self-test", action="store_true")
     argv = sys.argv[1:]
     if argv[:1] == ["--with-lock"]:          # `--with-lock ROOT -- 명령…` — 명령 인자를 argparse 가 먹지 않게 먼저 가른다

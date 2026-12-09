@@ -1,0 +1,1184 @@
+#!/usr/bin/env python3
+# lint:no-root-anchor — 입력은 `--projects-root` · `--ledger` · `--rules-file` 인자로만 받는다. 이 파일 위치는 형제 모듈 import 에만 쓴다
+"""findings_candidates.py — fz-findings 엔트리 **후보**를 읽기 전용으로 낸다. 엔트리를 쓰지 않는다 — 엔트리로 올릴지는 Lead 가
+레지스트리 README §3 의 C1 · C2 를 채울 수 있을 때만 정한다.
+
+⛔ **어떤 경로로도 파일을 쓰지 않는다**(self-test 의 임시 폴더 제외). 후보는 stdout 에만 낸다.
+
+하위 명령
+  friction  세션 하나의 하네스 비용 후보 — 대화록(T11 · T12 · T14 반복) + `--wf` 로 준 Workflow run 의 실행 지표(T14 순차)
+  sweep     규칙 원장의 세대 교체 제거 시험 후보 — 출처 · 관측 세대 · 상태 · 강한 말투
+
+공통 출력 — 후보 한 줄:
+  후보 | <범위> | <트리거> | <원인 키> | <비용 값> <단위> | <증거> | <규칙 위치>
+  범위      friction: `session` · `run <runId>` / sweep: `R<n>`
+  트리거    friction: `T11` · `T12` · `T14` · `T12+T14` / sweep: 사유들을 ` · ` 로
+            (출처 미상 · 관측 세대 미상 · 현 세대와 다름 · 의심 상태 · 강한 말투 · 줄 판독 불가)
+  원인 키   T11 은 맞은 낱말 · T12 는 `<도구> · <거부 글 첫 마디>` · T14 반복은 명령 앞 80자 · T14 순차는 쌍 수와 stage · sweep 은 요지 앞 60자
+  비용      friction: 횟수(`회`) 또는 초(`초`) / sweep: `-`
+  증거      대화록 줄 번호(`L<n>` · 여럿은 ` · `) · run 의 에이전트 라벨과 시각(UTC 시:분:초) · sweep 은 칸 값과 규칙 파일 줄
+  규칙 위치 T12 는 훅 거부 글의 첫 마디(예 `fz-guard P4`) · sweep 은 `줄 <줄 칸>` · 나머지는 `미확인 — Lead 가 채운다`
+  후보가 없으면 `후보 0` 한 줄. 칸 안의 `|` 는 `\\|` 로 적는다.
+  friction 은 끝에 T13 줄을 늘 낸다 — `T13 미측정 — …`(같은 게이트의 반복은 run 여러 개에 걸친다 · 이 도구는 세션 하나를 본다).
+
+friction 판정
+  사람 프롬프트 = type user(tool_result 아님) 와 작업 중 끼어든 attachment queued_command — 둘 다 isMeta · isCompactSummary 아님 ·
+            origin 이 없거나 kind human(task-notification · peer 는 하네스 · 다른 에이전트). 글이 `<` 로 시작하면 빼되
+            슬래시 명령 줄은 `<command-args>` 안만 사람 글이다(현행 대화록은 사람 프롬프트에 origin.kind human 을 단다)
+  T11  사람 프롬프트의 비용 낱말(T11_WORDS) — 낱말 하나 = 후보 하나 · 비용 = 맞은 프롬프트 수
+  T12  도구 결과가 `PreToolUse:<도구> hook error:` 로 시작하고, 그 호출 **다음**의 같은 도구 · 같은 입력(키 정렬 JSON · 공백 정규화)
+       호출이 오류 없는 결과로 돈 경우. 원인 키 = (도구, 거부 글 첫 마디 — 앞의 `[훅 명령]` 은 건너뛴다). 증거 = 거부 줄 · 재실행 줄.
+       재실행 없음 · 다른 도구나 다른 입력의 재시도 · 다음 같은 호출도 실패면 후보 아님
+  T14  반복 — Bash 명령(공백 정규화)이 같은 것 3회 이상 · 비용 = 횟수
+       순차 — `--wf` run 마다 현재 시도(attempt None · last) 에이전트 중 10분 이상 돈 것을 같은 stage 끼리 시작 순으로 놓고, 뒤 것이
+       앞 것이 끝난 뒤 시작한 이웃 쌍. 비용 = 쌍마다 min(두 길이) 초의 합(병렬이었다면 아꼈을 상한 — 둘이 독립인지는 모른다).
+       stage 를 모르면(`?`) journal 라벨의 앞 토막(`:` 앞 · 없으면 첫 `-` 앞)까지 같아야 묶는다 — `stage1-impl` → `stage3-revise`
+       같은 의존 순차를 빼려는 것이다(실측: 한 세션 run 18 후보 중 10 이 그 꼴)
+       run 하나 = 후보 하나. run 폴더는 fz_wf_metrics.resolve 와 같은 glob 식으로 찾는다 — 0 · 둘 이상이면 미판정
+  T12+T14  T12 의 재실행이 Bash 이고 그 명령이 T14 반복 명령과 같으면 한 후보(증거 합집합 · 비용 = 반복 횟수)
+
+sweep 판정 — 머리 칸이 정확히 `R | 줄 | 규칙 요지 | 출처 | 들어온 날 | 관측 세대 | 층 | 상태 | 근거` 인 표의 행마다 사유를 모은다
+  출처 미상       출처 칸이 비었거나 `-` 거나 `미상` 을 담음
+  관측 세대 미상  관측 세대 칸이 비었거나 `-` 거나 `미상` · `미측정` 을 담음
+  현 세대와 다름  위가 아니고 `--current-gen` 을 줬는데 칸에 그 id 가 없음(이전 세대라고 쓰지 않는다 — 순서를 모른다)
+  의심 상태       상태 칸에 `잘못된 하네스 의심`
+  강한 말투       `--rules-file` 을 줬을 때 줄 칸(`16` · `17-22` · 쉼표나 ` · ` 로 여럿)의 줄들에 STRONG_WORDS 중 하나
+  줄 판독 불가    `--rules-file` 을 줬는데 줄 칸을 줄 번호로 못 읽거나 파일 밖 줄을 가리킴(강한 말투를 재지 못했다)
+  사유가 하나라도 있는 행만 원장 순서대로 낸다.
+
+사용
+  findings_candidates.py friction --session <세션 id> [--projects-root R] [--wf <runId>]...
+  findings_candidates.py sweep --ledger <원장.md> [--current-gen <모델 id>] [--rules-file <규칙 파일>]
+  findings_candidates.py --self-test
+  --projects-root 기본값은 run_metrics.DEFAULT_PROJECTS — 대화록은 run_metrics.transcript_of 로 찾는다
+
+exit: 0 판정(후보 0 포함) · 1 self-test 실패 · 2 판정 불가(대화록 없음 · run 폴더 0 또는 둘 이상 · run 의 에이전트 0 · 시도 경계 모호 ·
+      원장 머리 불일치 · 원장 행 칸 수 다름 · 원장 · 규칙 파일을 못 읽음 · 인자 오류 — ⛔ 후보 0 이 아니다)
+Python 3.9 stdlib 전용.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+OK, FAIL, UNRUN = 0, 1, 2
+
+# ── friction ────────────────────────────────────────────────────────────────
+# T11 비용 낱말 — (원인 키, 정규식). 정규식 합은 `오래|몇 ?시간|과한|과하|느려|또 |왜 이렇게` 다
+T11_WORDS = (("오래", re.compile(r"오래")), ("몇 시간", re.compile(r"몇 ?시간")), ("과한", re.compile(r"과한")),
+             ("과하", re.compile(r"과하")), ("느려", re.compile(r"느려")), ("또", re.compile(r"또 ")),
+             ("왜 이렇게", re.compile(r"왜 이렇게")))
+COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+HOOK_ERROR = re.compile(r"PreToolUse:(\S+) hook error:[ \t]*(.*)", re.S)
+HOOK_NODE = re.compile(r"(.+?)(?:\s+\(|:|\n|$)")   # 첫 마디 — ` (` · `:` · 줄 끝 앞까지(`fz-guard P4 (…): …` → `fz-guard P4`)
+REPEAT_MIN = 3
+KEY_SHOWN = 80
+NODE_SHOWN = 60
+LONG_AGENT_SEC = 600
+UNCHECKED = "미확인 — Lead 가 채운다"
+T14_NO_WF_LINE = "T14 순차 미측정 — --wf 없음(Workflow 를 돌린 세션이면 run 마다 --wf 를 준다)"
+T13_LINE = "T13 미측정 — 같은 게이트의 반복은 run 여러 개에 걸친다(run_metrics 행의 gate_issues) · 이 도구는 세션 하나를 본다"
+
+# ── sweep ───────────────────────────────────────────────────────────────────
+LEDGER_HEADER = ("R", "줄", "규칙 요지", "출처", "들어온 날", "관측 세대", "층", "상태", "근거")
+FENCE_LINE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")   # 들여쓰기 제한 없음 — 목록 안 울타리는 네 칸 넘게 들여 쓴다(F-847 ③)
+STRONG_WORDS = ("⛔", "반드시", "금지", "CRITICAL", "MUST")
+SUSPECT_STATE = "잘못된 하네스 의심"
+GIST_SHOWN = 60
+LINE_PART = re.compile(r"(\d+)(?:\s*[-–]\s*(\d+))?")
+RULE_CELL = re.compile(r":?-+:?")
+
+
+def _siblings():
+    """형제 모듈(run_metrics · fz_wf_metrics) — 대화록 · run 판독을 다시 짓지 않고 빌려 쓴다.
+    ⛔ import 가 플러그인 트리에 __pycache__ 를 쓰지 않게 먼저 막는다(run_metrics.py · gpt_rounds.py 관례)."""
+    sys.dont_write_bytecode = True
+    if str(SCRIPT_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPT_DIR))
+    import fz_wf_metrics
+    import run_metrics
+    return run_metrics, fz_wf_metrics
+
+
+def _cell(value) -> str:
+    return " ".join(str(value).split()).replace("|", "\\|")
+
+
+def emit(cands) -> None:
+    """공통 출력 — 후보 한 줄씩, 없으면 `후보 0`."""
+    if not cands:
+        print("후보 0")
+        return
+    for c in cands:
+        print("후보 | " + " | ".join(_cell(x) for x in c))
+
+
+def _lines(numbers) -> str:
+    return " · ".join(f"L{n}" for n in sorted(set(numbers)))
+
+
+def _text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+QUOTED = re.compile(r"['\"`\\]")
+
+
+def squash_command(cmd: str) -> str:
+    """셸 명령 비교 키 — 줄마다 가로 공백만 하나로 줄이고 빈 줄을 뺀다. 줄바꿈은 명령 구분자라 남긴다(`echo 1⏎pwd` ≠ `echo 1 pwd`).
+    따옴표 · 백슬래시가 하나라도 든 명령은 그대로 비교한다 — 그 공백은 인자를 가를 수 있고(`echo "a  b"` ≠ `echo "a b"`),
+    여러 줄 인용의 가운데 줄 · 줄 끝 이스케이프 공백(`a\\ ` ≠ 줄 이음 `a\\`)은 그 줄만 보고는 인용 안인지 모른다(F-847 ①)."""
+    if QUOTED.search(cmd):
+        return cmd
+    return "\n".join(" ".join(ln.split()) for ln in cmd.splitlines() if ln.strip())
+
+
+def norm_input(value) -> str:
+    """같은 입력인가의 비교 키 — 키 정렬 JSON. `command` 문자열만 공백을 정규화한다(T14 반복 키와 같은 규칙) —
+    다른 값(Write 내용의 들여쓰기 등)의 공백은 뜻이 있어 그대로 비교한다."""
+    if isinstance(value, dict) and isinstance(value.get("command"), str):
+        value = dict(value, command=squash_command(value["command"]))
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def bash_command(name, inp):
+    if name == "Bash" and isinstance(inp, dict) and isinstance(inp.get("command"), str):
+        return squash_command(inp["command"]) or None
+    return None
+
+
+def is_human(ev) -> bool:
+    """사람이 친 프롬프트인가(tool_result · `<` 시작은 호출자가 뺀다). 술어 근거: fz_stop_telemetry(isMeta · tool_result) ∪
+    ab_ledger_transcript.queued_followups(isMeta · origin · `<`). ⛔ 현행 대화록은 사람 프롬프트에도 `origin: {kind: human}` 을 단다 —
+    origin 이 있다고 다 빼면 사람 프롬프트가 사라진다(실측: 최근 대화록 40개의 `<` 아닌 사람 글 255건 전부 origin.kind human ·
+    origin 없는 것은 중단 표지 10건과 압축 요약 102건뿐). 압축 요약(isCompactSummary)은 하네스가 쓴 글이다."""
+    if ev.get("type") != "user" or ev.get("isMeta") or ev.get("isCompactSummary"):
+        return False
+    return human_origin(ev)
+
+
+def human_origin(obj) -> bool:
+    origin = obj.get("origin")
+    return origin is None or (isinstance(origin, dict) and origin.get("kind") == "human")
+
+
+PASTED = re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content>", re.S)
+
+
+def human_text(text: str) -> str:
+    """사람이 친 글만 — 슬래시 명령 줄은 `<command-args>` 안, 붙여 넣은 글(`<pasted_content …>` 블록)은 빼고 그 밖,
+    그 밖의 `<` 시작 글(하네스 태그)은 빈 글. 붙여 넣은 블록을 **명령 인자보다 먼저** 걷는다 — 블록으로 시작하는 사람 글이
+    통째로 빠지지 않고(F-838), 블록 안에 인용된 `<command-args>` 가 명령 인자로 읽히지 않고, 명령 인자 안에 붙여 넣은 블록의
+    낱말도 세지 않는다(F-847 ⑤). 실측(최근 대화록 40개): human origin 의 `<command-message>` 줄 84건이 전부 command-name ·
+    command-args 를 함께 든다."""
+    text = PASTED.sub("", text)
+    m = COMMAND_ARGS.search(text)
+    if m:
+        return m.group(1)
+    return "" if text.lstrip().startswith("<") else text
+
+
+def read_transcript(path):
+    """대화록 → (사람 프롬프트 [(줄, 글)], 도구 호출 [(줄, id, 이름, 입력)], 도구 결과 {id: (줄, 오류인가, 글)}). 줄 번호는 1부터.
+    같은 id 의 호출 · 결과가 두 번 적히면 처음 것만 센다. 못 읽으면 OSError 를, 판독 불가 줄이 하나라도 있거나 읽은 줄이 0 이면
+    ValueError 를 올린다(호출자가 exit 2 — 빠진 줄에 유일한 프롬프트 · 결과가 있었을 수 있어 깨끗한 0 과 가른다)."""
+    prompts, uses, results, seen = [], [], {}, set()
+    bad = parsed = 0
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                ev = None
+            if not isinstance(ev, dict):
+                bad += 1
+                continue
+            parsed += 1
+            msg = ev.get("message")
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if ev.get("type") == "assistant" and isinstance(content, list):
+                for k, b in enumerate(content):
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        uid = b.get("id") or f"anon-{n}-{k}"
+                        if uid not in seen:
+                            seen.add(uid)
+                            uses.append((n, uid, b.get("name"), b.get("input")))
+            elif ev.get("type") == "user":
+                blocks = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
+                    if isinstance(content, list) else []
+                for b in blocks:
+                    tid = b.get("tool_use_id")
+                    if tid not in results:
+                        results[tid] = (n, b.get("is_error") is True, _text(b.get("content")))
+                if not blocks and is_human(ev):
+                    text = human_text(_text(content))
+                    if text.strip():
+                        prompts.append((n, text))
+            elif ev.get("type") == "attachment":
+                att = ev.get("attachment")   # 모델이 일하는 중에 사람이 친 프롬프트 — 작업 알림도 같은 꼴로 오므로 origin 으로 가른다
+                if isinstance(att, dict) and att.get("type") == "queued_command" and not att.get("isMeta") and human_origin(att):
+                    text = human_text(_text(att.get("prompt")))
+                    if text.strip():
+                        prompts.append((n, text))
+    if bad or not parsed:
+        raise ValueError(f"판독 불가 줄 {bad}건 · 읽은 줄 {parsed}건")
+    return prompts, uses, results
+
+
+def hook_node(rest: str) -> str:
+    """훅 거부 글의 첫 마디. `[<훅 명령>]: <글>` 꼴이면 명령(경로)은 마디가 아니라 건너뛴다."""
+    rest = rest.strip()
+    if rest.startswith("["):
+        end = rest.find("]")
+        if end >= 0:
+            rest = rest[end + 1:].lstrip(" \t:")
+    m = HOOK_NODE.match(rest)
+    node = m.group(1).strip() if m else ""
+    return node[:NODE_SHOWN] or "미상"
+
+
+def friction_candidates(prompts, uses, results) -> list:
+    """세션 신호(T11 · T12 · T14 반복 · T12+T14) → 후보 튜플(범위, 트리거, 원인 키, 비용, 증거, 규칙 위치) 목록."""
+    cands = []
+    # T11 — 낱말마다 맞은 프롬프트 줄
+    t11 = collections.OrderedDict((label, []) for label, _ in T11_WORDS)
+    for n, text in prompts:
+        for label, rx in T11_WORDS:
+            if rx.search(text):
+                t11[label].append(n)
+    for label, lines in t11.items():
+        if lines:
+            cands.append(("session", "T11", label, f"{len(lines)} 회", _lines(lines), UNCHECKED))
+    # T14 반복 — 정규화 Bash 명령 → 호출 줄
+    norms = [norm_input(inp) for _, _, _, inp in uses]
+    bash = collections.OrderedDict()
+    for n, _, name, inp in uses:
+        cmd = bash_command(name, inp)
+        if cmd:
+            bash.setdefault(cmd, []).append(n)
+    repeats = collections.OrderedDict((c, ls) for c, ls in bash.items() if len(ls) >= REPEAT_MIN)
+    # T12 — 훅 거부 뒤 **다음** 같은 도구 · 같은 입력 호출이 오류 없이 돌았다
+    t12 = collections.OrderedDict()   # (도구, 마디) → [[거부 줄, 재실행 줄]]
+    merged = {}                       # 반복 명령 → (증거 줄, [마디]) — T12+T14
+    for i, (_, uid, name, inp) in enumerate(uses):
+        r = results.get(uid)
+        m = HOOK_ERROR.match(r[2].lstrip()) if r else None
+        if not m:
+            continue
+        j = next((k for k in range(i + 1, len(uses))
+                  if uses[k][0] > r[0] and uses[k][2] == name and norms[k] == norms[i]), None)
+        if j is None:
+            continue
+        rr = results.get(uses[j][1])
+        if rr is None or rr[1] or HOOK_ERROR.match(rr[2].lstrip()):
+            continue
+        node = hook_node(m.group(2))
+        pair = [r[0], uses[j][0]]
+        cmd = bash_command(name, inp)
+        if cmd in repeats:
+            lines, nodes = merged.setdefault(cmd, (set(), []))
+            lines.update(pair)
+            if node not in nodes:
+                nodes.append(node)
+        else:
+            t12.setdefault((name, node), []).append(pair)
+    for (name, node), pairs in t12.items():
+        cands.append(("session", "T12", f"{name} · {node}", f"{len(pairs)} 회",
+                      _lines(x for p in pairs for x in p), node))
+    for cmd, lines in repeats.items():
+        if cmd in merged:
+            more, nodes = merged[cmd]
+            cands.append(("session", "T12+T14", cmd[:KEY_SHOWN], f"{len(lines)} 회", _lines(set(lines) | more),
+                          " · ".join(nodes)))
+        else:
+            cands.append(("session", "T14", cmd[:KEY_SHOWN], f"{len(lines)} 회", _lines(lines), UNCHECKED))
+    return cands
+
+
+def _agent(a) -> str:
+    label = a.get("label") or a["file"][:-len(".jsonl")]
+    return f"{label} {a['first']:%H:%M:%S}–{a['last']:%H:%M:%S} {int(a['dur'])}초"
+
+
+def _family(a) -> str:
+    """stage 를 모르는 에이전트의 묶음 키 — 라벨 앞 토막. 라벨이 없으면 파일 이름 통째라 다른 에이전트와 묶이지 않는다."""
+    label = a.get("label")
+    if not label:
+        return a["file"]
+    return label.split(":", 1)[0] if ":" in label else label.split("-", 1)[0]
+
+
+def serial_candidate(wf_id: str, wf: dict):
+    """T14 순차 — 같은 stage · 현재 시도 · 10분 이상 에이전트의 이웃 순차 쌍. 쌍이 없으면 None."""
+    groups = collections.defaultdict(list)
+    for a in wf["agents"]:
+        if a.get("attempt") in (None, "last") and a.get("dur") is not None and a["dur"] >= LONG_AGENT_SEC:
+            groups[a["stage"] if a["stage"] != "?" else "?:" + _family(a)].append(a)
+    pairs = []
+    for stage in sorted(groups):
+        xs = sorted(groups[stage], key=lambda a: a["first"])
+        pairs += [(stage, p, q) for p, q in zip(xs, xs[1:]) if q["first"] >= p["last"]]
+    if not pairs:
+        return None
+    cost = sum(min(p["dur"], q["dur"]) for _, p, q in pairs)
+    stages = sorted({s for s, _, _ in pairs})
+    return (f"run {wf_id}", "T14", f"같은 stage 순차 쌍 {len(pairs)}개({', '.join(stages)}) · 독립 여부 미상",
+            f"{int(round(cost))} 초", " · ".join(f"{s} {_agent(p)} → {_agent(q)}" for s, p, q in pairs), UNCHECKED)
+
+
+# fz_wf_metrics.read_wf 오류 중 T14 순차 판정(에이전트 · 시각 · 시도)과 무관한 것 — 그 밖의 오류는 run 을 미측정으로 낸다
+WF_TIMING_IRRELEVANT = ("토큰 unavailable",)
+
+
+def journal_order(events):
+    """journal 을 적힌 순서로 따라가 (미반환 수, 순서 결손 사유 목록) — 시작과 결과 · 실패를 (key, agentId) 쌍으로 맞춘다(F-847 ②).
+    fz_wf_metrics 의 journal_pending 은 agentId 집합의 차라 key 가 다른 결과 · 시작보다 앞선 결과 · 재시도의 앞 시도 결과가
+    지금 시도의 미반환을 가린다. 그 값은 다른 도구(ab_ledger · sweep 행)도 쓰므로 바꾸지 않고 여기서 따로 잰다."""
+    started, bad = collections.Counter(), []
+    for kind, key, aid in events:
+        if kind == "started":
+            started[(key, aid)] += 1
+        elif started[(key, aid)] > 0:
+            started[(key, aid)] -= 1
+        else:
+            bad.append(f"{aid} 의 {kind}(key {key}) 앞에 같은 key 의 시작이 없다")
+    return sum(started.values()), bad
+
+
+def cmd_friction(args) -> int:
+    try:
+        rm, wfm = _siblings()
+    except ImportError as exc:
+        print(f"UNRUN: 형제 모듈 import 실패 — {exc} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    root = os.path.expanduser(args.projects_root or rm.DEFAULT_PROJECTS)
+    if not rm.SID_RE.fullmatch(args.session or ""):
+        print(f"UNRUN: 세션 id 꼴이 아니다 — {args.session!r} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    path = rm.transcript_of(args.session, root)
+    if path is None:
+        print(f"UNRUN: 대화록 없음 — 세션 {args.session} · 루트 {root} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    try:
+        prompts, uses, results = read_transcript(path)
+    except OSError as exc:
+        print(f"UNRUN: 대화록을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    except ValueError as exc:
+        print(f"UNRUN: 대화록 판독 불완전 — {exc} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    runs = []
+    for wf_id in dict.fromkeys(args.wf):
+        if not rm.WF_RE.fullmatch(wf_id):
+            print(f"UNRUN: runId 꼴이 아니다 — {wf_id!r} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        # fz_wf_metrics.resolve 와 같은 glob 식 — 그 함수는 첫 결과만 돌려주므로 후보 수를 먼저 센다(0 · 둘 이상 = 미판정)
+        hits = [h for h in glob.glob(os.path.join(root, "*", args.session, "subagents", "workflows", wf_id)) if os.path.isdir(h)]
+        if len(hits) != 1:
+            why = "없다" if not hits else f"{len(hits)}개 — 모호"
+            print(f"UNRUN: run 폴더 {wf_id} 가 {why} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        folder = wfm.resolve(root, args.session, wf_id)
+        wf = wfm.read_wf(folder)
+        if not wf["agents"]:
+            print(f"UNRUN: run {wf_id} 의 에이전트 기록 0건 (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        if wf["attempt_ambiguous"]:   # read_wf 의 errors 도 같은 판정을 내지만 사유를 먼저 분명히 보인다
+            print(f"UNRUN: run {wf_id} 시도 경계 모호 — {wf['attempt_ambiguous']} · 현재 시도를 못 가른다 (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        broken = [e for e in wf["errors"] if not e.startswith(WF_TIMING_IRRELEVANT) and not e.endswith(".meta.json 파싱 실패")]
+        broken += [f"{a['file']} 시각 없음" for a in wf["agents"] if a.get("attempt") in (None, "last") and a.get("dur") is None]
+        events = wfm.read_journal(folder)["events"]
+        pending, disorder = journal_order(events) if events is not None else (0, [])
+        if disorder:   # 시작 · 결과가 짝지어지지 않으면 어느 에이전트가 돌아왔는지부터 모른다
+            more = f" … 외 {len(disorder) - 3}건" if len(disorder) > 3 else ""
+            print(f"UNRUN: run {wf_id} journal 순서 결손 — {' · '.join(disorder[:3])}{more} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        if pending:   # 돌아오지 않은 에이전트가 쌍 사이에 끼면 지금 잡힌 쌍도 사라진다 — 후보도 0 도 말할 수 없다
+            print(f"UNRUN: run {wf_id} 미반환 에이전트 {pending}개 — 돌아온 뒤의 순서를 모른다 (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        if not wf.get("journal_ids_match") and all(a.get("attempt") is None for a in wf["agents"]):
+            broken.append("journal 의 시작 · 결과 행이 에이전트 기록과 1:1 이 아니다")   # 재시도 run 은 위 시도 경계 판정이 본다
+        if broken:
+            print(f"UNRUN: run {wf_id} 시각 비교 증거 결손 — {' · '.join(broken)} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        runs.append((wf_id, wf))
+    cands = friction_candidates(prompts, uses, results)
+    for wf_id, wf in runs:
+        c = serial_candidate(wf_id, wf)
+        if c:
+            cands.append(c)
+    emit(cands)
+    if not args.wf:
+        print(T14_NO_WF_LINE)
+    print(T13_LINE)
+    return OK
+
+
+# ── sweep ───────────────────────────────────────────────────────────────────
+
+def _row_cells(line: str):
+    s = line.strip()
+    if not s.startswith("|"):
+        return None
+    s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [p.strip().replace("\\|", "|") for p in re.split(r"(?<!\\)\|", s)]
+
+
+def read_ledger(text: str) -> list:
+    """원장 → [(줄 번호, 칸 9개)] 원장 순서. 머리 칸이 LEDGER_HEADER 와 정확히 같은 표만 읽는다.
+    그런 표가 없거나 행의 칸 수가 다르면 ValueError(호출자가 exit 2)."""
+    lines, fence = [], None
+    for ln in text.splitlines():   # 코드 울타리 안 줄은 빈 줄로 읽는다 — 울타리 안 예시 표는 원장이 아니다
+        f = FENCE_LINE.match(ln)
+        if fence is None and f and not (f.group(1)[0] == "`" and "`" in f.group(2)):   # 백틱 울타리의 정보 문자열엔 백틱이 없다 — ```코드``` 는 인라인(CommonMark)
+            fence = f.group(1)
+            lines.append("")
+        elif fence is not None:   # 닫는 줄 = 같은 문자 · 같거나 긴 길이 · 뒤에 정보 문자열 없음(CommonMark)
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
+                fence = None
+            lines.append("")
+        else:
+            lines.append(ln)
+    rows, found, i = [], False, 0
+    while i < len(lines):
+        head = _row_cells(lines[i])
+        rule = _row_cells(lines[i + 1]) if i + 1 < len(lines) else None
+        if head is not None and tuple(head) == LEDGER_HEADER and rule and all(RULE_CELL.fullmatch(c) for c in rule):
+            found, i = True, i + 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = _row_cells(lines[i])
+                if len(cells) != len(LEDGER_HEADER):
+                    raise ValueError(f"{i + 1}행 칸 수 {len(cells)} ≠ {len(LEDGER_HEADER)}")
+                rows.append((i + 1, cells))
+                i += 1
+            continue
+        i += 1
+    if not found:
+        raise ValueError("머리 칸이 `" + " | ".join(LEDGER_HEADER) + "` 인 표가 없다")
+    return rows
+
+
+def _unknown(value: str, extra=()) -> bool:
+    return value in ("", "-") or "미상" in value or any(x in value for x in extra)
+
+
+def line_numbers(cell: str, total: int):
+    """줄 칸 → 줄 번호 목록. 못 읽거나 파일 밖이면 None."""
+    out = []
+    for part in re.split(r"\s*(?:,|·)\s*", cell.strip()):
+        m = LINE_PART.fullmatch(part)
+        if not m:
+            return None
+        lo = int(m.group(1))
+        hi = int(m.group(2) or lo)
+        if not 1 <= lo <= hi <= total:
+            return None
+        out += range(lo, hi + 1)
+    return out or None
+
+
+MODEL_TOKEN = re.compile(r"[\w.\-/:@\[\]]+")   # run_metrics.MODEL_CHARS 와 같은 문자(`:` · `@` · `[]` 포함)
+
+
+def row_reasons(cells, current_gen, rules):
+    """행 하나 → (사유 목록, 증거 목록)."""
+    _, line_cell, _, src, _, gen, _, state, _ = cells
+    reasons, evidence = [], []
+    if _unknown(src):
+        reasons.append("출처 미상")
+        evidence.append(f"출처={src or '빈칸'}")
+    if _unknown(gen, extra=("미측정",)):
+        reasons.append("관측 세대 미상")
+        evidence.append(f"관측 세대={gen or '빈칸'}")
+    elif current_gen is not None and current_gen not in MODEL_TOKEN.findall(gen):
+        reasons.append("현 세대와 다름")
+        evidence.append(f"관측 세대={gen} · 현 세대={current_gen}")
+    if SUSPECT_STATE in state:
+        reasons.append("의심 상태")
+        evidence.append(f"상태={state}")
+    if rules is not None:
+        nums = line_numbers(line_cell, len(rules))
+        if nums is None:
+            reasons.append("줄 판독 불가")
+            evidence.append(f"줄={line_cell or '빈칸'}")
+        else:
+            hits = [(n, [w for w in STRONG_WORDS if w in rules[n - 1]]) for n in nums]
+            hits = [(n, ws) for n, ws in hits if ws]
+            if hits:
+                reasons.append("강한 말투")
+                evidence.append(" · ".join(f"L{n} {' '.join(ws)}" for n, ws in hits))
+    return reasons, evidence
+
+
+def cmd_sweep(args) -> int:
+    if args.current_gen is not None and not args.current_gen.strip():
+        print("UNRUN: --current-gen 이 비었다 (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    try:
+        text = Path(args.ledger).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"UNRUN: 원장을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    rules = None
+    if args.rules_file is not None:
+        try:
+            rules = Path(args.rules_file).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"UNRUN: 규칙 파일을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+    try:
+        rows = read_ledger(text)
+    except ValueError as exc:
+        print(f"UNRUN: 원장 표 판독 불가 — {exc} (⛔ 후보 0 이 아니다)")
+        return UNRUN
+    cands = []
+    for _, cells in rows:
+        reasons, evidence = row_reasons(cells, args.current_gen, rules)
+        if reasons:
+            r = cells[0] if cells[0].startswith("R") else f"R{cells[0]}"
+            cands.append((r, " · ".join(reasons), cells[2][:GIST_SHOWN], "-", " · ".join(evidence), f"줄 {cells[1]}"))
+    emit(cands)
+    return OK
+
+
+# ── self-test ───────────────────────────────────────────────────────────────
+
+def self_test() -> int:
+    """셀마다 `  ok   <이름>` · 실패는 `  FAIL <이름>: <사유>` · 끝에 `self-test N/M passed`. CLI 는 subprocess 로 실제로 돌린다."""
+    import datetime
+    import tempfile
+
+    passed, failed = [], []
+    sid = "sess-probe"
+    hook = "PreToolUse:Bash hook error: guard-x P1 (rule-a): 이 명령은 막혔다"
+    t0 = datetime.datetime(2026, 9, 11, tzinfo=datetime.timezone.utc)
+
+    def put(path, text):   # ⛔ 이 도구의 유일한 쓰기 — self-test 의 임시 폴더에 fixture 를 합성한다
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def jl(rows):
+        return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+    def ts(sec):
+        return (t0 + datetime.timedelta(seconds=sec)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def human(text, **kw):
+        return dict({"type": "user", "message": {"role": "user", "content": text}}, **kw)
+
+    def use(uid, name, inp):
+        return {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": uid, "name": name, "input": inp}]}}
+
+    def res(uid, text, err=False):
+        return {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": uid, "content": text, "is_error": err}]}}
+
+    def transcript(tmp, rows, proj="proj-a"):
+        put(os.path.join(tmp, proj, sid + ".jsonl"), jl(rows))
+
+    def wf(tmp, wf_id, agents, journal=None, proj="proj-a"):
+        """agents = [(agentId, 역할, 시작 초, 끝 초, 라벨)] — read_agent 가 읽는 agent-*.jsonl · read_journal 이 읽는 journal.jsonl."""
+        folder = os.path.join(tmp, proj, sid, "subagents", "workflows", wf_id)
+        for aid, role, a, b, _ in agents:
+            put(os.path.join(folder, f"agent-{aid}.jsonl"), jl([
+                {"type": "user", "timestamp": ts(a), "message": {"role": "user", "content": f"[역할] {role}"}},
+                {"type": "assistant", "timestamp": ts(b), "message": {
+                    "role": "assistant", "id": f"m-{aid}", "stop_reason": "end_turn",
+                    "content": [{"type": "text", "text": "끝"}], "usage": {"output_tokens": 1}}}]))
+        if journal is None:
+            journal = [ev for aid, _, _, _, lab in agents for ev in (
+                {"type": "started", "key": f"k-{aid}", "agentId": aid, "label": lab},
+                {"type": "result", "key": f"k-{aid}", "agentId": aid, "result": {"ok": True}})]
+        put(os.path.join(folder, "journal.jsonl"), jl(journal))
+
+    def run(args, env=None, pyc_prefix=None):
+        """pyc_prefix 를 주면 바이트코드 환경 변수를 빼고 캐시 자리를 그 폴더로 돌린다 — 이 도구 스스로 막는지 본다."""
+        e = dict(os.environ if env is None else env)
+        if pyc_prefix is None:
+            e["PYTHONDONTWRITEBYTECODE"] = "1"
+        else:
+            e.pop("PYTHONDONTWRITEBYTECODE", None)
+            e["PYTHONPYCACHEPREFIX"] = pyc_prefix
+        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), *args], capture_output=True, text=True,
+                           env=e, timeout=120)
+        return p.returncode, p.stdout + p.stderr
+
+    def friction(tmp, *extra, env=None):
+        return run(["friction", "--session", sid, "--projects-root", tmp, *extra], env)
+
+    def cands_of(out):
+        return [line.split(" | ")[1:] for line in out.splitlines() if line.startswith("후보 | ")]
+
+    def no_verdict(out):   # 판정 불가 — 후보 줄도 `후보 0` 도 없다(⛔ 후보 0 으로 읽히지 않게)
+        return not cands_of(out) and "후보 0" not in out.splitlines()
+
+    def expect(cond, why):
+        if not cond:
+            raise AssertionError(why)
+
+    def snapshot(root):
+        snap = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            for name in dirnames + filenames:
+                p = os.path.join(dirpath, name)
+                st = os.stat(p)
+                snap.append((os.path.relpath(p, root), st.st_size, st.st_mtime_ns))
+        return sorted(snap)
+
+    impact = "영향 범위 분석가(plan-impact 렌즈)"   # fz_wf_metrics stage S2-impact
+    edge = "경계 케이스 발굴자(plan-edge-case 렌즈)"  # stage S2-edge
+
+    # ── friction 셀 ──
+    def c_t11(tmp):
+        transcript(tmp, [human("왜 이리 오래 걸려", origin={"kind": "human"}),
+                         {"type": "assistant", "message": {"content": [{"type": "text", "text": "오래 걸렸다"}]}},
+                         human("또 오래 걸리네 오래")])
+        code, out = friction(tmp)
+        got = [c for c in cands_of(out) if c[1] == "T11"]
+        expect(code == 0, f"exit {code}: {out[-200:]}")
+        expect(["session", "T11", "오래", "2 회", "L1 · L3", UNCHECKED] in got, f"오래 후보 없음/다름: {got}")
+        expect(["session", "T11", "또", "1 회", "L3", UNCHECKED] in got and len(got) == 2, f"T11 후보 {got}")
+
+    def c_meta_excluded(tmp):
+        transcript(tmp, [human("오래 걸린다", isMeta=True),
+                         human("과한 알림", origin={"kind": "task-notification"}),
+                         human("<command-message>왜 이렇게 느려</command-message>"),
+                         human("오래 걸린 이전 대화 요약", isCompactSummary=True),
+                         use("t1", "Bash", {"command": "ls"}), res("t1", "또 오래 걸림"),
+                         human("조금 느려", origin={"kind": "human"})])
+        code, out = friction(tmp)
+        got = [c[2] for c in cands_of(out) if c[1] == "T11"]
+        expect(code == 0 and got == ["느려"], f"T11 원인 키 {got} (기대 ['느려'] — 메타 · 알림 · 태그 · 요약 · 도구 결과 제외)")
+        expect([c[4] for c in cands_of(out) if c[1] == "T11"] == ["L7"], f"증거 줄 {out}")
+
+    def c_queued_human(tmp):   # F-838 — 작업 중 끼어든 사람 프롬프트는 attachment queued_command 로 온다
+        def queued(text, kind):
+            return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}
+        transcript(tmp, [queued("왜 이렇게 느려", "human"),
+                         queued("<task-notification>오래 걸린 작업 끝</task-notification>", "task-notification"),
+                         queued("또 오래 걸려", "peer")])
+        code, out = friction(tmp)
+        got = sorted((c[2], c[4]) for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == [("느려", "L1"), ("왜 이렇게", "L1")], f"queued T11 {got} (기대 사람 queued 만)")
+
+    def c_command_args(tmp):   # F-838 — 슬래시 명령 인자는 `<command-args>` 안이 사람 글이다
+        transcript(tmp, [human("<command-message>fz:fz</command-message>\n<command-name>/fz:fz</command-name>\n"
+                               "<command-args>또 오래 걸리면 안 돼</command-args>", origin={"kind": "human"}),
+                         human("<command-message>오래</command-message>", origin={"kind": "human"})])
+        code, out = friction(tmp)
+        got = sorted((c[2], c[4]) for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == [("또", "L1"), ("오래", "L1")], f"command-args T11 {got} (기대 인자 안만)")
+
+    def c_t12(tmp):
+        transcript(tmp, [human("시작"),
+                         use("t1", "Bash", {"command": "ls  -la", "description": "목록"}), res("t1", hook, True),
+                         use("t2", "Bash", {"description": "목록", "command": "ls -la"}), res("t2", "ok"),
+                         use("t3", "Write", {"file_path": "a.txt", "content": "x"}),
+                         res("t3", "PreToolUse:Write hook error: [python3 hook.py]: BLOCK(guard_y): 막힘", True),
+                         use("t4", "Write", {"file_path": "a.txt", "content": "x"}), res("t4", "ok")])
+        code, out = friction(tmp)
+        got = [c for c in cands_of(out) if c[1] == "T12"]
+        expect(code == 0, f"exit {code}")
+        expect(["session", "T12", "Bash · guard-x P1", "1 회", "L3 · L4", "guard-x P1"] in got, f"Bash 후보 {got}")
+        expect(["session", "T12", "Write · BLOCK(guard_y)", "1 회", "L7 · L8", "BLOCK(guard_y)"] in got, f"Write 후보 {got}")
+
+    def c_t12_no_rerun(tmp):
+        transcript(tmp, [use("t1", "Bash", {"command": "rm x"}), res("t1", hook, True), human("알겠다"),
+                         use("t2", "Bash", {"command": "ls"}), res("t2", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and cands_of(out) == [] and "후보 0" in out.splitlines(), f"후보가 나왔다: {out}")
+
+    def c_t12_other_input(tmp):
+        transcript(tmp, [use("t1", "Bash", {"command": "ls"}), res("t1", hook, True),
+                         use("t2", "Bash", {"command": "ls -a"}), res("t2", "ok"),
+                         use("t3", "Write", {"file_path": "a", "content": "x"}),
+                         res("t3", "PreToolUse:Write hook error: guard-x P2: 막힘", True),
+                         use("t4", "Edit", {"file_path": "a", "content": "x"}), res("t4", "ok"),
+                         use("t5", "Bash", {"command": "pwd"}), res("t5", hook, True),
+                         use("t6", "Bash", {"command": "pwd"}), res("t6", "Exit code 1", True)])
+        code, out = friction(tmp)
+        expect(code == 0 and [c for c in cands_of(out) if c[1].startswith("T12")] == [],
+               f"다른 입력 · 다른 도구 · 실패 재실행이 후보가 됐다: {out}")
+
+    def c_t14_repeat(tmp):
+        transcript(tmp, [use("b1", "Bash", {"command": "git  status"}), res("b1", "ok"),
+                         use("b2", "Bash", {"command": "git status"}), res("b2", "ok"),
+                         use("b3", "Bash", {"command": " git status\n"}), res("b3", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and cands_of(out) == [["session", "T14", "git status", "3 회", "L1 · L3 · L5", UNCHECKED]],
+               f"T14 반복 후보 {cands_of(out)}")
+
+    def c_t14_twice(tmp):
+        transcript(tmp, [use("b1", "Bash", {"command": "git status"}), res("b1", "ok"),
+                         use("b2", "Bash", {"command": "git  status"}), res("b2", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and cands_of(out) == [] and "후보 0" in out.splitlines(), f"2회가 후보가 됐다: {out}")
+
+    def c_t12_t14_merged(tmp):
+        transcript(tmp, [use("m1", "Bash", {"command": "make test"}), res("m1", hook, True),
+                         use("m2", "Bash", {"command": "make test"}), res("m2", "ok"),
+                         use("m3", "Bash", {"command": "make  test"}), res("m3", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and cands_of(out) == [["session", "T12+T14", "make test", "3 회", "L1 · L2 · L3 · L5", "guard-x P1"]],
+               f"합친 후보 {cands_of(out)}")
+
+    def c_t14_serial(tmp):
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_alpha", [("a1", impact, 0, 600, "탐색 1"), ("a2", impact, 600, 1500, "탐색 2"),
+                             ("a3", impact, 1800, 2700, "탐색 3")])
+        code, out = friction(tmp, "--wf", "wf_alpha")
+        got = [c for c in cands_of(out) if c[0].startswith("run ")]
+        expect(code == 0 and len(got) == 1 and T14_NO_WF_LINE not in out, f"exit {code} · run 후보 {got} · {out[-300:]}")
+        c = got[0]
+        expect(c[:2] == ["run wf_alpha", "T14"] and c[2].startswith("같은 stage 순차 쌍 2개(S2-impact)"), f"칸 {c}")
+        expect(c[3] == "1500 초", f"비용 {c[3]} (기대 min(600,900)+min(900,900)=1500 초)")
+        expect(all(x in c[4] for x in ("탐색 1", "탐색 2", "탐색 3", "600초", "900초")) and c[5] == UNCHECKED, f"증거 {c}")
+
+    def c_t14_overlap(tmp):
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_over", [("a1", impact, 0, 900, "x1"), ("a2", impact, 600, 1500, "x2")])
+        wf(tmp, "wf_b599", [("a1", impact, 0, 599, "y1"), ("a2", impact, 600, 1200, "y2")])
+        wf(tmp, "wf_b600", [("a1", impact, 0, 600, "z1"), ("a2", impact, 600, 1200, "z2")])
+        code, out = friction(tmp, "--wf", "wf_over", "--wf", "wf_b599", "--wf", "wf_b600")
+        got = [(c[0], c[3]) for c in cands_of(out) if c[0].startswith("run ")]
+        expect(code == 0 and got == [("run wf_b600", "600 초")], f"run 후보 {got} (기대 wf_b600 600 초만)")
+
+    def c_t14_other_stage(tmp):
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_stage", [("a1", impact, 0, 600, "s1"), ("a2", edge, 700, 1300, "s2")])
+        wf(tmp, "wf_retry", [("a1", impact, 0, 600, "r1"), ("a2", impact, 700, 1300, "r2")], journal=[
+            {"type": "started", "key": "k1", "agentId": "a1", "label": "r1"},
+            {"type": "failed", "key": "k1", "agentId": "a1"},
+            {"type": "started", "key": "k1", "agentId": "a2", "label": "r2"},
+            {"type": "result", "key": "k1", "agentId": "a2", "result": {"ok": True}}])
+        code, out = friction(tmp, "--wf", "wf_stage", "--wf", "wf_retry")
+        expect(code == 0 and [c for c in cands_of(out) if c[0].startswith("run ")] == [],
+               f"다른 stage · 이전 시도 쌍이 후보가 됐다: {out}")
+
+    def c_t14_unknown_stage_family(tmp):   # stage 미상(`?`) — 의존 순차(stage1-impl → stage3-revise)는 빼고 같은 라벨 앞 토막만 묶는다
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_chain", [("a1", "구현자", 0, 600, "stage1-impl"), ("a2", "수정자", 700, 1300, "stage3-revise")])
+        wf(tmp, "wf_items", [("b1", "구현자", 0, 600, "convert:in-1"), ("b2", "구현자", 700, 1300, "convert:in-2")])
+        code, out = friction(tmp, "--wf", "wf_chain", "--wf", "wf_items")
+        runs = [c for c in cands_of(out) if c[0].startswith("run ")]
+        expect(code == 0 and [c[0] for c in runs] == ["run wf_items"], f"stage 미상 묶음 {runs}")
+        expect("?:convert" in runs[0][2] and runs[0][3] == "600 초", f"원인 키 · 비용 {runs}")
+
+    def c_t14_ambiguous_attempt(tmp):
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_amb", [("a1", impact, 0, 600, "m1")], journal=[
+            {"type": "started", "key": "k1", "agentId": "a1", "label": "m1"},
+            {"type": "failed", "key": "k1", "agentId": "a1"}])
+        code, out = friction(tmp, "--wf", "wf_amb")
+        expect(code == 2 and no_verdict(out) and "시도 경계 모호" in out, f"exit {code}: {out}")
+
+    def c_t13_unmeasured(tmp):
+        transcript(tmp, [human("시작")])
+        code, out = friction(tmp)
+        expect(code == 0 and out.splitlines()[-1] == T13_LINE and "후보 0" in out.splitlines(), f"후보 0 때 T13 줄: {out}")
+        expect(T14_NO_WF_LINE in out.splitlines(), f"--wf 없는데 T14 순차 미측정 줄이 없다: {out}")
+        transcript(tmp, [human("오래 걸린다")])
+        code, out = friction(tmp)
+        expect(code == 0 and cands_of(out) and out.splitlines()[-1] == T13_LINE, f"후보 있을 때 T13 줄: {out}")
+
+    def c_no_transcript(tmp):
+        put(os.path.join(tmp, "proj-a", "other-session.jsonl"), jl([human("오래")]))
+        code, out = friction(tmp)
+        expect(code == 2 and no_verdict(out) and "대화록 없음" in out, f"exit {code}: {out}")
+        code, out = run(["friction", "--session", "../proj-a/other-session", "--projects-root", tmp])
+        expect(code == 2 and no_verdict(out), f"세션 id 꼴 아님 exit {code}: {out}")
+
+    def c_wf_ambiguous(tmp):
+        transcript(tmp, [human("시작")])
+        for proj in ("proj-a", "proj-b"):
+            wf(tmp, "wf_dup", [("a1", impact, 0, 600, "d1")], proj=proj)
+        code, out = friction(tmp, "--wf", "wf_dup")
+        expect(code == 2 and no_verdict(out) and "2개 — 모호" in out, f"두 프로젝트 exit {code}: {out}")
+        code, out = friction(tmp, "--wf", "wf_none")
+        expect(code == 2 and no_verdict(out) and "없다" in out, f"없는 run exit {code}: {out}")
+
+    def c_no_writes(tmp):
+        transcript(tmp, [human("오래"), use("b1", "Bash", {"command": "ls"}), res("b1", hook, True),
+                         use("b2", "Bash", {"command": "ls"}), res("b2", "ok")])
+        wf(tmp, "wf_alpha", [("a1", impact, 0, 600, "w1"), ("a2", impact, 600, 1500, "w2")])
+        put(os.path.join(tmp, "ledger.md"), LEDGER_FIXTURE)
+        put(os.path.join(tmp, "rules.md"), RULES_FIXTURE)
+        cache = SCRIPT_DIR / "__pycache__"
+        before = (snapshot(tmp), snapshot(cache) if cache.is_dir() else [])
+        # 바이트코드 막기도 이 도구가 한다 — 환경 변수 없이 돌리고 캐시 자리(PYTHONPYCACHEPREFIX)를 따로 둔 폴더로 돌려,
+        # 형제 모듈(run_metrics · fz_wf_metrics · fz_wf_view)의 .pyc 가 어디에도 안 생기는지 본다(표준 라이브러리 .pyc 는 셈 밖)
+        with tempfile.TemporaryDirectory(prefix="fzcand-pyc-") as pyc:
+            code1, out1 = run(["friction", "--session", sid, "--projects-root", tmp, "--wf", "wf_alpha"], pyc_prefix=pyc)
+            code2, out2 = run(["sweep", "--ledger", os.path.join(tmp, "ledger.md"), "--current-gen", "model-b",
+                               "--rules-file", os.path.join(tmp, "rules.md")], pyc_prefix=pyc)
+            sibling_pyc = sorted(f for _, _, fs in os.walk(pyc) for f in fs
+                                 if f.startswith(("run_metrics.", "fz_wf_metrics.", "fz_wf_view.", "findings_candidates.")))
+        after = (snapshot(tmp), snapshot(cache) if cache.is_dir() else [])
+        expect(code1 == 0 and cands_of(out1) and code2 == 0 and cands_of(out2), f"후보가 나와야 한다: {out1} {out2}")
+        expect(before[0] == after[0], f"임시 폴더가 바뀌었다: {sorted(set(after[0]) ^ set(before[0]))}")
+        expect(before[1] == after[1], f"scripts/__pycache__ 가 바뀌었다: {sorted(set(after[1]) ^ set(before[1]))}")
+        expect(not sibling_pyc, f"형제 모듈 바이트코드가 쓰였다: {sibling_pyc}")
+
+    def c_projects_root(tmp):
+        home = os.path.join(tmp, "home")
+        alt = os.path.join(tmp, "alt")
+        put(os.path.join(home, ".claude", "projects", "proj-h", sid + ".jsonl"), jl([human("조금 느려")]))
+        put(os.path.join(alt, "proj-x", sid + ".jsonl"), jl([human("오래 걸린다")]))
+        env = dict(os.environ, HOME=home)
+        code, out = run(["friction", "--session", sid, "--projects-root", alt], env)
+        keys = [c[2] for c in cands_of(out) if c[1] == "T11"]
+        expect(code == 0 and keys == ["오래"], f"--projects-root 루트를 안 읽었다: {keys} · {out}")
+        code, out = run(["friction", "--session", sid], env)
+        keys = [c[2] for c in cands_of(out) if c[1] == "T11"]
+        expect(code == 0 and keys == ["느려"], f"기본 루트(~/.claude/projects)를 안 읽었다: {keys} · {out}")
+
+    # ── sweep 셀 ──
+    def sweep(tmp, ledger, *extra):
+        put(os.path.join(tmp, "ledger.md"), ledger)
+        return run(["sweep", "--ledger", os.path.join(tmp, "ledger.md"), *extra])
+
+    def c_header_mismatch(tmp):
+        code, out = sweep(tmp, LEDGER_FIXTURE.replace("| 규칙 요지 |", "| 규칙 요약 |", 1))
+        expect(code == 2 and no_verdict(out), f"머리 칸 다름 exit {code}: {out}")
+        code, out = sweep(tmp, LEDGER_FIXTURE.replace(" 근거 |", "", 1))
+        expect(code == 2 and no_verdict(out), f"머리 칸 하나 빠짐 exit {code}: {out}")
+        code, out = sweep(tmp, "# 빈 원장\n\n표가 없다.\n")
+        expect(code == 2, f"표 없음 exit {code}")
+        code, out = sweep(tmp, LEDGER_FIXTURE)
+        expect(code == 0 and cands_of(out), f"대조(맞는 머리) exit {code}: {out}")
+
+    def c_multi_reason(tmp):
+        code, out = sweep(tmp, LEDGER_FIXTURE)
+        got = [c for c in cands_of(out) if c[0] == "R2"]
+        expect(code == 0 and len(got) == 1, f"R2 줄 {got}")
+        expect(got[0][1] == "출처 미상 · 관측 세대 미상 · 의심 상태" and got[0][2] == "사유 여럿인 규칙"
+               and got[0][3] == "-" and got[0][5] == "줄 2", f"R2 칸 {got[0]}")
+
+    def c_state_only(tmp):
+        code, out = sweep(tmp, LEDGER_FIXTURE)
+        got = [c for c in cands_of(out) if c[0] == "R3"]
+        expect(code == 0 and len(got) == 1 and got[0][1] == "의심 상태" and "상태=잘못된 하네스 의심" in got[0][4],
+               f"R3 {got}")
+
+    def c_current_gen(tmp):
+        def reasons(*extra):
+            code, out = sweep(tmp, LEDGER_FIXTURE, *extra)
+            expect(code == 0, f"exit {code}: {out}")
+            return {c[0]: c[1] for c in cands_of(out)}
+        none, same, other = reasons(), reasons("--current-gen", "model-a"), reasons("--current-gen", "model-b")
+        expect("R1" not in none and "R1" not in same, f"세대 미지정 · 일치인데 R1 이 나왔다: {none} {same}")
+        expect(other.get("R1") == "현 세대와 다름", f"불일치 R1 {other}")
+        prefix = reasons("--current-gen", "model")   # 앞머리만 같은 id(`model` ⊂ `model-a`)는 일치가 아니다
+        expect(prefix.get("R1") == "현 세대와 다름", f"앞머리 일치 R1 {prefix}")
+        code, out = sweep(tmp, LEDGER_FIXTURE.replace("| model-a | 전역 | 유지 | 근거 a |", "| model-a:1@v2 | 전역 | 유지 | 근거 a |", 1),
+                          "--current-gen", "model-a:1@v2")   # `:` · `@` 든 id 는 통째로 같다
+        expect(code == 0 and "R1" not in {c[0] for c in cands_of(out)}, f"`:`·`@` id 가 다르게 읽혔다: {out}")
+        expect(none.get("R5") == same.get("R5") == other.get("R5") == "관측 세대 미상", f"미측정 R5 {none} {same} {other}")
+
+    def c_strong_words(tmp):
+        code, out = sweep(tmp, LEDGER_FIXTURE)
+        expect(code == 0 and not [c for c in cands_of(out) if "강한 말투" in c[1]], f"--rules-file 없이 강한 말투: {out}")
+        put(os.path.join(tmp, "rules.md"), RULES_FIXTURE)
+        code, out = sweep(tmp, LEDGER_FIXTURE, "--rules-file", os.path.join(tmp, "rules.md"))
+        got = {c[0]: (c[1], c[4]) for c in cands_of(out) if "강한 말투" in c[1]}
+        expect(code == 0 and set(got) == {"R6", "R7"}, f"강한 말투 행 {got} (기대 R6 · R7 — 줄 범위 밖 낱말은 세지 않는다)")
+        expect(got["R6"] == ("강한 말투", "L3 ⛔") and got["R7"] == ("강한 말투", "L5 MUST"), f"증거 {got}")
+
+    def c_strong_each(tmp):   # 강한 말투 낱말 다섯 — 낱말마다 한 줄 · 한 행. ⛔ 낱말은 STRONG_WORDS 에서 가져오지 않는다(빼면 기대값도 같이 줄어 셀이 못 잡는다)
+        words = ("⛔", "반드시", "금지", "CRITICAL", "MUST")
+        put(os.path.join(tmp, "rules5.md"), "".join(f"{w} 줄\n" for w in words))
+        head = LEDGER_FIXTURE.split("| R1 |")[0]
+        rows = "".join(f"| R{20 + n} | {n} | 낱말 {n} | 기록 | 2026-01-01 | model-a | 전역 | 유지 | 근거 |\n" for n in range(1, len(words) + 1))
+        code, out = sweep(tmp, head + rows, "--rules-file", os.path.join(tmp, "rules5.md"))
+        got = {c[0]: c[4] for c in cands_of(out) if "강한 말투" in c[1]}
+        want = {f"R{20 + n}": f"L{n} {w}" for n, w in enumerate(words, 1)}
+        expect(code == 0 and got == want, f"강한 말투 낱말별 {got} (기대 {want})")
+
+    def c_control_row(tmp):
+        code, out = sweep(tmp, LEDGER_FIXTURE)
+        expect(code == 0 and "R1" not in [c[0] for c in cands_of(out)], f"사유 없는 R1 이 나왔다: {out}")
+        clean = "\n".join(ln for ln in LEDGER_FIXTURE.splitlines() if not ln.startswith("| R") or ln.startswith("| R |")
+                          or ln.startswith("| R1 "))
+        code, out = sweep(tmp, clean + "\n")
+        expect(code == 0 and out.splitlines() == ["후보 0"], f"깨끗한 원장 출력 {out!r}")
+
+    def c_ledger_unchanged(tmp):
+        put(os.path.join(tmp, "ledger.md"), LEDGER_FIXTURE)
+        put(os.path.join(tmp, "rules.md"), RULES_FIXTURE)
+        paths = [os.path.join(tmp, "ledger.md"), os.path.join(tmp, "rules.md")]
+        before = [Path(p).read_bytes() for p in paths]
+        code, out = run(["sweep", "--ledger", paths[0], "--current-gen", "model-b", "--rules-file", paths[1]])
+        expect(code == 0 and cands_of(out), f"exit {code}: {out}")
+        expect([Path(p).read_bytes() for p in paths] == before, "원장 · 규칙 파일 바이트가 바뀌었다")
+
+    def c_row_unreadable(tmp):
+        put(os.path.join(tmp, "rules.md"), RULES_FIXTURE)
+        bad_line = LEDGER_FIXTURE.replace("| R1 | 1 |", "| R1 | - |", 1).replace("| R7 | 5 |", "| R7 | 99 |", 1)
+        code, out = sweep(tmp, bad_line, "--rules-file", os.path.join(tmp, "rules.md"))
+        got = {c[0]: c[1] for c in cands_of(out)}
+        expect(code == 0 and got.get("R1") == "줄 판독 불가" and got.get("R7") == "줄 판독 불가", f"줄 판독 불가 {got}")
+        code, out = sweep(tmp, LEDGER_FIXTURE.replace("| R1 | 1 |", "| R1 | 1 | 칸 하나 더 |", 1))
+        expect(code == 2 and no_verdict(out), f"칸 수 다른 행 exit {code}: {out}")
+
+    def c_ledger_fenced(tmp):   # 코드 울타리 안 예시 표뿐인 파일은 원장이 아니다(판정 불가) · 울타리 밖 표는 그대로 읽는다
+        code, out = sweep(tmp, "예시:\n\n```markdown\n" + LEDGER_FIXTURE + "```\n")
+        expect(code == 2 and no_verdict(out), f"울타리 안 표가 원장으로 읽혔다 exit {code}: {out}")
+        code, out = sweep(tmp, "````markdown\n```\n" + LEDGER_FIXTURE + "```\n````\n")   # 긴 울타리 안의 짧은 울타리 줄은 닫지 않는다
+        expect(code == 2 and no_verdict(out), f"긴 울타리 안 표가 원장으로 읽혔다 exit {code}: {out}")
+        code, out = sweep(tmp, "~~~\n| 예시 | 아님 |\n~~~\n\n" + LEDGER_FIXTURE)
+        expect(code == 0 and cands_of(out), f"울타리 밖 원장을 못 읽었다 exit {code}: {out}")
+        indented = "".join("    " + ln + "\n" for ln in LEDGER_FIXTURE.splitlines())
+        code, out = sweep(tmp, "1. 예시:\n\n    ```markdown\n" + indented + "    ```\n")   # 목록 안 네 칸 들여쓴 울타리(F-847 ③)
+        expect(code == 2 and no_verdict(out), f"목록 안 울타리 표가 원장으로 읽혔다 exit {code}: {out}")
+        code, out = sweep(tmp, "```인라인``` 코드는 울타리가 아니다\n\n" + LEDGER_FIXTURE)   # 정보 문자열에 백틱 — 여는 줄이 아니다
+        expect(code == 0 and cands_of(out), f"줄 첫머리 인라인 코드 뒤 원장을 못 읽었다 exit {code}: {out}")
+
+    def c_malformed_transcript(tmp):   # 판독 불가 줄 · 빈 대화록은 깨끗한 0 이 아니다
+        put(os.path.join(tmp, "proj-a", sid + ".jsonl"), jl([human("시작")]) + "{깨진 줄\n")
+        code, out = friction(tmp)
+        expect(code == 2 and no_verdict(out) and "판독 불완전" in out, f"깨진 줄 exit {code}: {out}")
+        put(os.path.join(tmp, "proj-a", sid + ".jsonl"), "")
+        code, out = friction(tmp)
+        expect(code == 2 and no_verdict(out), f"빈 대화록 exit {code}: {out}")
+
+    def c_t12_parallel(tmp):   # 같은 응답의 병렬 호출은 거부 결과를 보기 전에 나갔다 — 재실행이 아니다
+        both = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "make"}},
+            {"type": "tool_use", "id": "p2", "name": "Bash", "input": {"command": "make"}}]}}
+        transcript(tmp, [both, res("p1", hook, True), res("p2", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and [c for c in cands_of(out) if c[1].startswith("T12")] == [], f"병렬 호출이 재실행이 됐다: {out}")
+
+    def c_t12_write_whitespace(tmp):   # Write 내용의 들여쓰기만 달라도 다른 입력이다
+        transcript(tmp, [use("w1", "Write", {"file_path": "a.py", "content": "if x:\n    y\n"}),
+                         res("w1", "PreToolUse:Write hook error: guard-x P2: 막힘", True),
+                         use("w2", "Write", {"file_path": "a.py", "content": "if x:\n  y\n"}), res("w2", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and [c for c in cands_of(out) if c[1].startswith("T12")] == [],
+               f"들여쓰기만 다른 Write 가 같은 입력이 됐다: {out}")
+
+    def c_t14_unlabeled(tmp):   # 라벨 없는 stage 미상 에이전트끼리 파일 이름 앞 토막(`agent`)으로 묶이지 않는다
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_nolab", [("c1", "구현자", 0, 600, None), ("c2", "수정자", 700, 1300, None)])
+        code, out = friction(tmp, "--wf", "wf_nolab")
+        expect(code == 0 and [c for c in cands_of(out) if c[0].startswith("run ")] == [], f"라벨 없는 에이전트가 묶였다: {out}")
+
+    def c_wf_untimed(tmp):   # 현재 시도 에이전트의 시각이 없으면 run 은 미측정이다(그 에이전트를 빼고 0 을 내지 않는다)
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_untimed", [("a1", impact, 0, 600, "u1"), ("a2", impact, 600, 1500, "u2"), ("a3", impact, 1600, 2300, "u3")])
+        folder = os.path.join(tmp, "proj-a", sid, "subagents", "workflows", "wf_untimed")
+        put(os.path.join(folder, "agent-a2.jsonl"), "")   # 빈 파일 — read_wf 는 토큰 unavailable 만 낸다(형식 위반 없음)
+        code, out = friction(tmp, "--wf", "wf_untimed")
+        expect(code == 2 and no_verdict(out) and "agent-a2.jsonl 시각 없음" in out, f"시각 없는 run exit {code}: {out}")
+
+    def c_t12_newline(tmp):   # 줄바꿈은 셸 명령 구분자다 — `echo 1⏎pwd` 와 `echo 1 pwd` 는 다른 명령
+        transcript(tmp, [use("n1", "Bash", {"command": "echo 1\npwd"}), res("n1", hook, True),
+                         use("n2", "Bash", {"command": "echo 1 pwd"}), res("n2", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and [c for c in cands_of(out) if c[1].startswith("T12")] == [], f"줄바꿈만 다른 명령이 재실행이 됐다: {out}")
+
+    def c_t12_quoted(tmp):   # 따옴표 안 공백은 인자를 가른다 — 공백만 다른 따옴표 명령은 재실행이 아니다
+        transcript(tmp, [use("q1", "Bash", {"command": 'echo "a  b"'}), res("q1", hook, True),
+                         use("q2", "Bash", {"command": 'echo "a b"'}), res("q2", "ok")])
+        code, out = friction(tmp)
+        expect(code == 0 and [c for c in cands_of(out) if c[1].startswith("T12")] == [], f"따옴표 공백만 다른 명령이 재실행이 됐다: {out}")
+
+    def c_t11_pasted(tmp):   # 붙여 넣은 블록으로 시작하는 사람 글 — 블록 밖 글은 읽고 블록 안 글은 읽지 않는다
+        transcript(tmp, [{"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "human"},
+                          "prompt": '<pasted_content id="p1">이 작업은 오래 걸렸다</pasted_content> 왜 이렇게 느려'}}])
+        code, out = friction(tmp)
+        got = sorted(c[2] for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == ["느려", "왜 이렇게"], f"붙여 넣은 글 밖 T11 {got} (기대 블록 밖 낱말만)")
+
+    def c_wf_pending(tmp):   # 미반환 에이전트가 있으면 쌍이 잡혔어도 미측정 · 재시도 없는데 journal 이 1:1 이 아니어도 미측정
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_pend", [("a1", impact, 0, 300, "p1")], journal=[{"type": "started", "key": "k1", "agentId": "a1", "label": "p1"}])
+        code, out = friction(tmp, "--wf", "wf_pend")
+        expect(code == 2 and no_verdict(out) and "미반환 에이전트 1개" in out, f"미반환 run exit {code}: {out}")
+        wf(tmp, "wf_pend2", [("b1", impact, 0, 600, "q1"), ("b2", impact, 600, 1300, "q2")], journal=[
+            {"type": "started", "key": "k1", "agentId": "b1", "label": "q1"}, {"type": "result", "key": "k1", "agentId": "b1", "result": {"ok": True}},
+            {"type": "started", "key": "k2", "agentId": "b2", "label": "q2"}])
+        code, out = friction(tmp, "--wf", "wf_pend2")
+        expect(code == 2 and no_verdict(out) and "미반환 에이전트 1개" in out, f"쌍이 잡힌 미반환 run exit {code}: {out}")
+        wf(tmp, "wf_nojn", [("c1", impact, 0, 600, "r1"), ("c2", impact, 600, 1300, "r2")], journal=[])
+        code, out = friction(tmp, "--wf", "wf_nojn")
+        expect(code == 2 and no_verdict(out) and "1:1 이 아니다" in out, f"빈 journal run exit {code}: {out}")
+
+    def c_t12_multiline_quoted(tmp):   # F-847 ① — 여러 줄 인용의 가운데 줄 · 줄 끝 이스케이프 공백만 다른 명령은 다른 명령이다
+        for a, b in (('echo "a\n  x  y\nb"', 'echo "a\nx y\nb"'), ("cat a\\ \nls", "cat a\\\nls")):
+            transcript(tmp, [use("m1", "Bash", {"command": a}), res("m1", hook, True),
+                             use("m2", "Bash", {"command": b}), res("m2", "ok")])
+            code, out = friction(tmp)
+            expect(code == 0 and [c for c in cands_of(out) if c[1].startswith("T12")] == [],
+                   f"공백만 다른 여러 줄 명령이 재실행이 됐다 {a!r}: {out}")
+
+    def c_t11_pasted_args(tmp):   # F-847 ⑤ — 블록 안에 인용된 `<command-args>` 는 명령 인자가 아니고 · 명령 인자 안 블록 낱말은 세지 않는다
+        transcript(tmp, [{"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "human"},
+                          "prompt": '<pasted_content id="p2">로그 <command-args>오래</command-args></pasted_content> 왜 이렇게 느려'}}])
+        code, out = friction(tmp)
+        got = sorted(c[2] for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == ["느려", "왜 이렇게"], f"블록 안 명령 인자 인용 T11 {got} (기대 블록 밖 낱말만)")
+        transcript(tmp, [human("<command-message>fz:fz</command-message>\n<command-name>/fz:fz</command-name>\n"
+                               '<command-args>또 <pasted_content id="p3">이 작업은 오래 걸렸다</pasted_content></command-args>',
+                               origin={"kind": "human"})])
+        code, out = friction(tmp)
+        got = sorted(c[2] for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == ["또"], f"명령 인자 안 블록 T11 {got} (기대 블록 밖 인자 낱말만)")
+
+    def c_journal_order(tmp):   # F-847 ② — 시작과 결과를 (key, agentId) 쌍으로 적힌 순서대로 맞춘다
+        got = [journal_order(ev) for ev in (
+            [("started", "k1", "a"), ("result", "k1", "a"), ("started", "k2", "b"), ("failed", "k2", "b")],
+            [("started", "k1", "a"), ("result", "k1", "a"), ("started", "k1", "a")],   # 재시도의 앞 결과가 지금 미반환을 가리지 않는다
+            [("started", "k1", "a"), ("result", "k9", "a")],                          # key 가 다른 결과
+            [("result", "k1", "a"), ("started", "k1", "a")])]                         # 결과가 시작보다 앞선다
+        expect([(p, len(b)) for p, b in got] == [(0, 0), (1, 0), (1, 1), (1, 1)], f"journal 순서 판정 {got}")
+
+    def c_wf_journal_disorder(tmp):   # F-847 ② 배선 — agentId 집합은 맞아도 key 가 다르거나 결과가 시작보다 앞서면 미측정
+        transcript(tmp, [human("시작")])
+        for wf_id, seq in (("wf_keyx", [("started", "k1", "d1"), ("result", "k9", "d1"), ("started", "k2", "d2"), ("result", "k2", "d2")]),
+                           ("wf_early", [("result", "k1", "d1"), ("started", "k1", "d1"), ("started", "k2", "d2"), ("result", "k2", "d2")])):
+            wf(tmp, wf_id, [("d1", impact, 0, 600, "j1"), ("d2", impact, 600, 1300, "j2")], journal=[
+                dict({"type": t, "key": k, "agentId": a}, **({"result": {"ok": True}} if t == "result" else {"label": "j1" if a == "d1" else "j2"}))
+                for t, k, a in seq])
+            code, out = friction(tmp, "--wf", wf_id)
+            expect(code == 2 and no_verdict(out) and "같은 key 의 시작이 없다" in out, f"순서 결손 run {wf_id} exit {code}: {out}")
+
+    def c_wf_token_unavailable(tmp):   # 토큰만 못 읽은 run(반환은 있고 완결 턴 usage 없음)은 시각 비교와 무관 — 판정을 낸다
+        transcript(tmp, [human("시작")])
+        wf(tmp, "wf_tok", [("a1", impact, 0, 600, "t1"), ("a2", impact, 600, 1300, "t2")])
+        folder = os.path.join(tmp, "proj-a", sid, "subagents", "workflows", "wf_tok")
+        put(os.path.join(folder, "agent-a2.jsonl"), jl([
+            {"type": "user", "timestamp": ts(600), "message": {"role": "user", "content": f"[역할] {impact}"}},
+            {"type": "user", "timestamp": ts(1300), "message": {"role": "user", "content": "계속"}}]))
+        code, out = friction(tmp, "--wf", "wf_tok")
+        expect(code == 0 and [c[0] for c in cands_of(out) if c[0].startswith("run ")] == ["run wf_tok"], f"토큰 unavailable run exit {code}: {out}")
+
+    for name, fn in (("friction-t11", c_t11),
+                     ("friction-meta-excluded", c_meta_excluded),
+                     ("friction-queued-human", c_queued_human),
+                     ("friction-command-args", c_command_args),
+                     ("friction-t12", c_t12),
+                     ("friction-t12-no-rerun", c_t12_no_rerun),
+                     ("friction-t12-other-input", c_t12_other_input),
+                     ("friction-t14-repeat", c_t14_repeat),
+                     ("friction-t14-twice", c_t14_twice),
+                     ("friction-t12-t14-merged", c_t12_t14_merged),
+                     ("friction-t14-serial", c_t14_serial),
+                     ("friction-t14-overlap", c_t14_overlap),
+                     ("friction-t14-other-stage", c_t14_other_stage),
+                     ("friction-t14-unknown-stage-family", c_t14_unknown_stage_family),
+                     ("friction-t14-ambiguous-attempt", c_t14_ambiguous_attempt),
+                     ("friction-malformed-transcript", c_malformed_transcript),
+                     ("friction-t12-parallel", c_t12_parallel),
+                     ("friction-t12-write-whitespace", c_t12_write_whitespace),
+                     ("friction-t14-unlabeled", c_t14_unlabeled),
+                     ("friction-wf-untimed", c_wf_untimed),
+                     ("friction-t12-newline", c_t12_newline),
+                     ("friction-t12-quoted", c_t12_quoted),
+                     ("friction-t11-pasted", c_t11_pasted),
+                     ("friction-t11-pasted-args", c_t11_pasted_args),
+                     ("friction-t12-multiline-quoted", c_t12_multiline_quoted),
+                     ("friction-journal-order", c_journal_order),
+                     ("friction-wf-journal-disorder", c_wf_journal_disorder),
+                     ("sweep-strong-each-word", c_strong_each),
+                     ("friction-wf-pending", c_wf_pending),
+                     ("friction-wf-token-unavailable", c_wf_token_unavailable),
+                     ("sweep-ledger-fenced", c_ledger_fenced),
+                     ("friction-t13-unmeasured", c_t13_unmeasured),
+                     ("friction-no-transcript", c_no_transcript),
+                     ("friction-wf-ambiguous", c_wf_ambiguous),
+                     ("friction-no-writes", c_no_writes),
+                     ("friction-projects-root", c_projects_root),
+                     ("sweep-header-mismatch", c_header_mismatch),
+                     ("sweep-multi-reason", c_multi_reason),
+                     ("sweep-state-only", c_state_only),
+                     ("sweep-current-gen", c_current_gen),
+                     ("sweep-strong-words", c_strong_words),
+                     ("sweep-control-row", c_control_row),
+                     ("sweep-ledger-unchanged", c_ledger_unchanged),
+                     ("sweep-row-unreadable", c_row_unreadable)):
+        with tempfile.TemporaryDirectory(prefix="fzcand-") as tmp:
+            try:
+                fn(tmp)
+                passed.append(name)
+                print(f"  ok   {name}")
+            except AssertionError as exc:
+                failed.append(name)
+                print(f"  FAIL {name}: {exc}")
+            except Exception as exc:  # noqa: BLE001 — fixture 하나가 터져도 뒤 셀을 돌리고 그 셀은 실패로 센다
+                failed.append(name)
+                print(f"  FAIL {name}: ⛔ 예외 {type(exc).__name__}: {exc}")
+    total = len(passed) + len(failed)
+    print(f"self-test {len(passed)}/{total} passed")
+    return OK if not failed else FAIL
+
+
+# 합성 원장 — R1 깨끗 · R2 사유 여럿 · R3 상태만 · R5 관측 세대 미측정 · R6 · R7 강한 말투(규칙 파일 줄 3 · 5) · R8 줄 범위 밖 낱말
+LEDGER_FIXTURE = """# 규칙 원장 (합성)
+
+머리말 문단.
+
+| R | 줄 | 규칙 요지 | 출처 | 들어온 날 | 관측 세대 | 층 | 상태 | 근거 |
+|---|---|---|---|---|---|---|---|---|
+| R1 | 1 | 깨끗한 규칙 | 기록 a | 2026-01-01 | model-a | 전역 | 유지 | 근거 a |
+| R2 | 2 | 사유 여럿인 규칙 | - | 2026-01-02 | 미상 | 전역 | 잘못된 하네스 의심 | 근거 b |
+| R3 | 1 | 상태만 의심인 규칙 | 기록 c | 2026-01-03 | model-a | 전역 | 잘못된 하네스 의심 | 근거 c |
+| R5 | 2 | 세대를 안 잰 규칙 | 기록 e | 2026-01-05 | 미측정 | 전역 | 유지 | 근거 e |
+| R6 | 3 | 금지 꼴 규칙 | 기록 f | 2026-01-06 | model-a | 전역 | 유지 | 근거 f |
+| R7 | 5 | 영어 강조 규칙 | 기록 g | 2026-01-07 | model-a | 전역 | 유지 | 근거 g |
+| R8 | 1-2 | 범위 밖 낱말 규칙 | 기록 h | 2026-01-08 | model-a | 전역 | 유지 | 근거 h |
+
+꼬리 문단.
+"""
+RULES_FIXTURE = "평범한 줄 하나\n평범한 줄 둘\n⛔ 이렇게 하지 않는다\n여기는 보통\nYou MUST do it\n이 줄은 반드시 금지 낱말을 담는다\n"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="fz-findings 엔트리 후보(읽기 전용) — friction · sweep")
+    ap.add_argument("--self-test", action="store_true")
+    sub = ap.add_subparsers(dest="cmd")
+    f = sub.add_parser("friction", help="세션 하나의 하네스 비용 후보(T11 · T12 · T14)")
+    f.add_argument("--session", required=True, help="세션 id — 대화록 <루트>/*/<세션 id>.jsonl")
+    f.add_argument("--projects-root", default=None, help="대화록 루트 — 기본 run_metrics.DEFAULT_PROJECTS")
+    f.add_argument("--wf", action="append", default=[], metavar="RUN_ID", help="이 세션의 Workflow run(wf_*) — 여러 번 준다")
+    s = sub.add_parser("sweep", help="규칙 원장의 세대 교체 제거 시험 후보")
+    s.add_argument("--ledger", required=True, help="규칙 원장 Markdown")
+    s.add_argument("--current-gen", default=None, help="현 세대 모델 id — 관측 세대 칸에 없으면 `현 세대와 다름`")
+    s.add_argument("--rules-file", default=None, help="규칙 파일 — 줄 칸의 줄들에서 강한 말투를 본다")
+    return ap
+
+
+def main() -> int:
+    ap = build_parser()
+    args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    if args.cmd == "friction":
+        return cmd_friction(args)
+    if args.cmd == "sweep":
+        return cmd_sweep(args)
+    ap.print_usage()
+    return UNRUN
+
+
+if __name__ == "__main__":
+    sys.exit(main())

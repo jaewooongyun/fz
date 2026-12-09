@@ -5,7 +5,7 @@ description: >-
   예: 스킬 목록 보여줘, 건강 체크해줘, 벤치마크 돌려줘 (비사용: 개별 스킬 생성·수정 →fz-skill)
 user-invocable: true
 disable-model-invocation: true
-argument-hint: "[list|info|deps|check|benchmark|reflect-to-module|create|edit|delete] [대상]"
+argument-hint: "[list|info|deps|check|benchmark|reflect-to-module|create|edit|delete|findings] [대상]"
 allowed-tools: >-
   Read, Grep, Glob, Bash, Edit, Write
 metadata:
@@ -23,7 +23,7 @@ metadata:
 
 ## 개요
 
-> 서브커맨드: list | info | deps | check | benchmark | create | edit | delete
+> 서브커맨드: list | info | deps | check | benchmark | create | edit | delete | findings
 
 - fz- 스킬 인벤토리, 의존성, 건강 체크
 - 전체 스킬 일괄 품질 평가 (benchmark)
@@ -45,6 +45,7 @@ metadata:
 /fz-manage create fz-test   # 새 스킬 생성
 /fz-manage edit fz-plan     # 스킬 편집
 /fz-manage delete fz-test   # 스킬 삭제
+/fz-manage findings         # 발견 레지스트리 명령 (위생 · 기한 · 새 엔트리 · 처분 · 배출 집계 · 후보)
 ```
 
 ### 다른 스킬로 라우팅
@@ -400,6 +401,40 @@ verdict: agree / disagree / partial / needs_verification
 
 ---
 
+## findings
+
+발견 레지스트리(fz-findings)를 다루는 명령을 모은다. 이 절은 명령만 가리킨다 — 형식(class · gap_type · 처분 규칙)의 정본은 레지스트리 README 다.
+
+- **레지스트리 루트**: 셸 환경 변수 `FZ_FINDINGS_ROOT` 또는 각 명령의 루트 인자(`--root` · `--new-entry <루트>` · `--findings-dir <루트>/entries`)로만 준다. ⛔ 개인 경로를 문서 · 명령에 박지 않는다 — 비어 있으면 사용자에게 묻는다
+- 위생 · 기한 · 새 엔트리 · 처분의 판정은 exit 로 한다 — `2` 는 판정 불가다(⛔ 통과 아님) · 기한(`report_stale_findings.py`)은 `--strict` 를 줄 때만 기한 넘김 · 재측정 검토를 exit 1 로 낸다(없으면 exit 0 이고 출력 줄로 본다)
+- **플러그인 루트**: 아래 명령의 `FZ_PLUGIN_ROOT` 는 먼저 `scripts/resolve-plugin-root.sh` 로 해석한다(usage 는 그 파일 머리) — ⛔ 비어 있으면 `/scripts/…` 를 불러 명령이 시작도 못 한다
+
+```bash
+# 위생 — 레지스트리 불변식 (0 충족 · 1 위반 · 2 판정 불가) · --strict 는 frontmatter id 와 파일 이름 번호 어긋남도 위반으로 센다
+python3 "${FZ_PLUGIN_ROOT}/scripts/check_findings_hygiene.py" --root "$FZ_FINDINGS_ROOT" [--strict]
+# 기한과 세대 — 기본 출력에 recheck-on N · 세대 교체 때 --current-model 이 기준과 다른 엔트리를 '재측정 검토' 로 낸다
+python3 "${FZ_PLUGIN_ROOT}/scripts/report_stale_findings.py" --root "$FZ_FINDINGS_ROOT" [--current-model <공급자>/<모델 id>] [--strict]
+# 새 엔트리 — 잠금 아래 다음 ID · id 줄과 첫 H1 의 F-NNN 자리표시만 번호로 · observed_with(모델 · cc 판 · fz 판) 자동 — 못 읽은 칸은 미상
+python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --new-entry "$FZ_FINDINGS_ROOT" --slug <kebab-slug> --from <초안 파일>
+# 배출 집계 — 보고서의 findings 절(처분 흐름 · 대기열 · class · cost) · --findings-dir 는 entries/ 폴더를 받는다 · 레지스트리는 쓰지 않는다
+python3 "${FZ_PLUGIN_ROOT}/scripts/fz_telemetry_report.py" --findings-dir "$FZ_FINDINGS_ROOT/entries" [--since YYYY-MM-DD] [--until YYYY-MM-DD]
+# 후보 — 읽기 전용(파일을 쓰지 않는다) · friction = 세션의 하네스 비용(T11 · T12 · T14) · sweep = 규칙 원장의 제거 시험 후보
+# 세션 id = 환경 변수 CLAUDE_CODE_SESSION_ID(지금 세션) 또는 대화록 파일 이름 · --wf 가 없으면 T14 순차는 미측정 줄로 낸다
+python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" [--wf <runId>]…
+python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" sweep --ledger <원장> [--current-gen <모델 id>] [--rules-file <규칙 파일>]
+```
+
+**처분** — ⛔ archive 이동 · APPLIED 행 · INDEX 대기열 행 정리를 **바로 쓰는** 명령이다(dry-run 없음). 대상 엔트리를 먼저 읽고 **사용자 확인 뒤** 부른다.
+
+```bash
+python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|rejected|expired|applied-outside> --root "$FZ_FINDINGS_ROOT" --id F-NNN --reason "<사유>"
+```
+
+- `applied-outside` — 고칠 곳이 CLAUDE.md · 메모리처럼 플러그인 밖이라 사용자가 반영한 것. 배출 집계는 `applied`(플러그인 반영)와 따로 센다
+- 후보(`friction` · `sweep`) 출력은 엔트리가 아니다 — C1 · C2(레지스트리 README §3)를 채울 수 있을 때만 `--new-entry` 로 쓴다
+
+---
+
 ## create / edit / delete — `/fz-skill`로 이관
 
 > 스킬/에이전트 CRUD 기능은 `/fz-skill`로 이관되었습니다.
@@ -430,6 +465,7 @@ verdict: agree / disagree / partial / needs_verification
 - 전체 스킬 일괄 품질 평가 (benchmark)
 - 거버넌스 프레임워크 (`modules/governance.md`)
 - 메모리 교훈 → fz 모듈 자동 반영 (`reflect-to-module`, Lessons-to-Module Pipeline)
+- 발견 레지스트리 명령 안내 (`findings` — 처분처럼 바로 쓰는 명령은 사용자 확인 뒤)
 
 **Will Not**:
 - 개별 스킬 품질 평가 (→ `/fz-skill eval`)
