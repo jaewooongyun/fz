@@ -1,5 +1,13 @@
 # Changelog
 
+### v0.61.0 (2026-12-10) — finding 레지스트리가 하네스 비용 · 빠진 자산 · 낡을 지침도 세고, 흩어진 판독을 한 모듈로 모은다 [MINOR]
+
+finding 레지스트리가 class 세 값(drag · affordance · obsolescence)을 받고, 생성기 · 집계 · 기한 검사가 그 값을 다룬다. 하네스 비용 후보를 꺼내는 읽기 전용 `findings_candidates.py` 를 더했다. frontmatter · 코드 울타리 · 사람이 친 프롬프트 · journal 판독은 공용 `fz_readers.py` 한 곳으로 모았고, 손으로 짠 판독은 `lint_readers.py` 가 health-check 에서 막는다. A/B 계측기 지문이 바뀌고, 에이전트 `tools:` 는 키 줄에 적어야 계약 lint 를 통과한다.
+
+→ [릴리즈 노트](docs/releases/v0.61.0.md)
+
+닫은 finding 없음.
+
 ### v0.60.1 (2026-12-02) — 독립 발견 표 · 기준선 · 출하 게이트가 잘못 세거나 말없이 넘기던 자리를 고친다 [PATCH]
 
 피어 리뷰의 독립 발견 표는 Curate 의 중복 판정(E5)으로 짝을 짓고, 근처 줄만 맞은 후보는 `근접만` 으로 따로 센다. 원장 기준선은 FAIL 행에 멈춘 명령과 출력 끝 줄을 적고, 출하 게이트는 커밋 · push 훅의 비공개 규칙 설정을 확인한다. fz-guard 0.6.1 은 하위 에이전트의 스킬 문서 읽기를 리뷰 턴으로 세지 않고 셸 함정 세 꼴을 더 경고한다.
