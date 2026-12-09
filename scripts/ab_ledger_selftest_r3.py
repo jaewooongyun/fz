@@ -16,12 +16,12 @@ import sys
 import tempfile
 
 import fz_wf_metrics as wfm
-from ab_ledger_base import CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, INSTRUMENTS, PASS, UNRUN, instrument_sha
+from ab_ledger_base import CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, INSTRUMENTS, PASS, UNRUN, instrument_sha, sha_text
 from ab_ledger_collect import external_mcp_merge, launcher_unmeasured, sleep_count, wf_summary
 from ab_ledger_gpt import RULE_FIXTURES, agents_record, judge_gpt
 from ab_ledger_judge import VERIFY_FIELDS, freeze_corpus, row_invalid
 from ab_ledger_transcript import mcp_summary, parse_transcript
-from ab_ledger_selftest import _judge, _mk
+from ab_ledger_selftest import _judge, _mk, _write_lines
 
 
 def _repo_files(root):
@@ -44,6 +44,26 @@ def register(reg, base):
     # ── round 3 S14 — 계측기 신원 · 코퍼스 동결 · 외부 MCP 워커 · 수면 증거 · 규칙 fixture 감사 ─────────────
     here = os.path.dirname(os.path.abspath(__file__))
     cli = lambda *a: subprocess.run([sys.executable, os.path.join(here, "ab_ledger.py"), *a], capture_output=True, text=True, timeout=120)
+
+    @reg
+    def prompt_sha_raw_human_only():
+        # F-838 · F-847 — 프롬프트 목록은 공용 사람 판별 · 해시는 원문. 압축 요약 · 로컬 명령 출력은 첫 프롬프트가 아니고,
+        #   붙여 넣은 내용만 다른 두 입력은 해시가 다르다(사람이 친 글로 해시하면 A/B 팔 대조가 무너진다)
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            def tp_of(name, *rows):
+                p = os.path.join(td, name)
+                _write_lines(p, [dict({"timestamp": "2026-01-01T00:00:0%dZ" % i}, **r) for i, r in enumerate(rows)])
+                return parse_transcript(p)
+            human = lambda c: {"type": "user", "origin": {"kind": "human"}, "message": {"content": c}}   # noqa: E731
+            first = "<pasted_content>로그 A</pasted_content> 봐줘"
+            a = tp_of("a.jsonl", {"type": "user", "isCompactSummary": True, "message": {"content": "This session is being continued"}},
+                      {"type": "user", "message": {"content": "<local-command-stdout>x</local-command-stdout>"}}, human(first))
+            b = tp_of("b.jsonl", human("<pasted_content>로그 B</pasted_content> 봐줘"))
+            ok = a["prompt_sha"] == sha_text(first) and a["prompt_sha"] != b["prompt_sha"] and a["lead"]["followup_prompts"] == 0
+            return ok, [a["prompt_sha"], b["prompt_sha"], a["lead"]["followup_prompts"]]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
 
     @reg
     def r3_ab_instrument_hash_separates_baseline():

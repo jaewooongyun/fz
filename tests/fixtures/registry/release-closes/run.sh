@@ -11,10 +11,10 @@
 #   dispose-cli-moves            --dispose rejected → .archive 이동 · APPLIED 넷째 칸 'rejected' · INDEX 행 제거
 #   with-lock-cli-nested         --with-lock ROOT -- eject --dispose … → 자식이 같은 잠금을 이어 써서 exit 0
 #   closes-dup-id-unrun          같은 ID 의 live 엔트리 둘 → exit 2(slug 를 ID 로 접으면 형제가 숨는다)
-#   closes-unknown-applied-violation  applied: "full"(따옴표) → exit 1 · '(g) F-007'
+#   closes-unknown-applied-violation  applied: done(모르는 값 — 따옴표 한 쌍은 공용 판독기가 벗긴다) → exit 1 · '(g) F-007'
 #   closes-four-digit-id-flagged F-1000-slug 를 Closes 에 넣어도 통과하지 않는다 → exit 1 · '(g) F-1000-big.md'(배출기도 거부하는 입력)
 #   closes-odd-name-violation    slug 없는 F-551.md → exit 1 · '(g) F-551.md'(조용히 건너뛰지 않는다)
-#   eject-unknown-applied-refused-cli  Closes 엔트리의 applied: "partial"(따옴표) → eject exit 1 · 레지스트리 불변
+#   eject-unknown-applied-refused-cli  Closes 엔트리의 applied: partly(모르는 값) → eject exit 1 · 레지스트리 불변
 #   closes-pre-rewrite-absent-skipped  applied_ref_era: pre-rewrite 이고 이 저장소에 없는 SHA → exit 0 · 'NOTE F-011'(건너뜀을 드러낸다)
 #   closes-pre-rewrite-present-checked 표시가 있어도 객체가 있으면 그대로 본다 — 브랜치 밖 커밋 → exit 1 · 'HEAD 의 조상이 아니다'
 #   closes-pre-rewrite-unknown-era     모르는 표시 값 → exit 1 · '(g) F-013' · 없는 SHA 도 건너뛰지 않는다('커밋이 없다')
@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     rc, out = closes(registry("d", [("F-006-one", full), ("F-006-two", full)]), "Closes: F-006-one")
     check("closes-dup-id-unrun", rc == 2 and "같은 ID" in out and "RELEASE_CLOSES_OK" not in out, f"rc={rc} · {out.strip()[-160:]!r}")
-    rc, out = closes(registry("e", [("F-007-quoted", f'applied: "full"\napplied_ref: {sha[:7]}\n')]), "Closes: F-007")
+    rc, out = closes(registry("e", [("F-007-unknown", f'applied: done\napplied_ref: {sha[:7]}\n')]), "Closes: F-007")
     check("closes-unknown-applied-violation", rc == 1 and "(g) F-007" in out, f"rc={rc} · {out.strip()[-160:]!r}")
     rc, out = closes(registry("f", [("F-1000-big", full), ("F-010-small", "")]), "Closes: F-1000-big")
     check("closes-four-digit-id-flagged", rc == 1 and "(g) F-1000-big.md" in out and "RELEASE_CLOSES_OK" not in out,
@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out = closes(root, "Closes: F-008")
     check("closes-odd-name-violation", rc == 1 and "(g) F-551.md" in out, f"rc={rc} · {out.strip()[-160:]!r}")
 
-    root = registry("h", [("F-009-quoted", 'applied: "partial"\napplied_ref: pending\n')])
+    root = registry("h", [("F-009-unknown", 'applied: partly\napplied_ref: pending\n')])
     before = {p.name: p.read_bytes() for p in root.rglob("*") if p.is_file()}
     note.write_text("Closes: F-009\n", encoding="utf-8")
     rc, out = run(EJECT, "--root", root, "--note", note, "--version", "v9")

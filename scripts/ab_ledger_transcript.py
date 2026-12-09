@@ -15,6 +15,7 @@ import pathlib
 import re
 import shlex
 
+import fz_readers             # noqa: E402 — 형제 모듈(사람 프롬프트 · 도구 결과 판별의 한 곳 — 계측기 지문에 든다)
 import fz_wf_metrics as wfm   # noqa: E402 — 형제 모듈(Workflow 폴더 집계)
 try:
     import shell_tokens          # 공용 셸 토크나이저 — 명령 자리 판정(런처 · Phase 2 호출). 계측기 지문에 든다(INSTRUMENTS)
@@ -584,14 +585,14 @@ def queued_followups(evs, first_prompt):
     plan 2건은 그 '승인' 을 받고 Phase 2 를 건너뛰었다. ⛔ 러너의 유휴 판정과 독립된 원천(transcript)으로 센다."""
     n = 0
     for ev in evs:
-        a = ev.get("attachment") if ev.get("type") == "attachment" else None
-        if isinstance(a, dict) and a.get("type") == "queued_command":
-            pr = str(a.get("prompt") or "").strip()
-            # ⛔ 하네스 내부 메시지(작업 알림 · 하위 에이전트 보고 — isMeta · origin · `<…>` 태그로 시작)는 사람 프롬프트가 아니다
-            if a.get("isMeta") or a.get("origin") or pr.startswith("<"):
-                continue
-            if pr and pr != (first_prompt or "").strip():
-                n += 1
+        if ev.get("type") != "attachment":
+            continue
+        # ⛔ 하네스 내부 메시지(작업 알림 · 하위 에이전트 보고)도 같은 queued_command 꼴로 온다 — 사람 판별은 공용 판독기가
+        #    origin 으로 가른다(origin 이 없는 옛 꼴만 `<…>` 태그로). origin 이 있다고 빼면 끼어듦을 0 으로 센다(F-838)
+        hp = fz_readers.human_prompt(ev)
+        pr = hp[0].strip() if hp else ""
+        if pr and pr != (first_prompt or "").strip():
+            n += 1
     return n
 
 
@@ -850,27 +851,20 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
                         fmt["tool_use.input"] += 1
                     tool_uses.append({"ts": t, "id": b.get("id"), "name": b.get("name"),
                                       "input": b.get("input") or {}, "cwd": ev.get("cwd") or "", "session": ev.get("sessionId") or ""})
-        text = None
-        if ev.get("type") == "user" and not ev.get("isMeta"):
-            if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-                for b in content:
-                    if isinstance(b, dict) and b.get("type") == "tool_result":
-                        c = b.get("content")
-                        body = c if isinstance(c, str) else " ".join(
-                            x.get("text") or "" for x in (c or []) if isinstance(x, dict))
-                        results[b.get("tool_use_id")] = {"ts": t, "is_error": bool(b.get("is_error")),
-                                                         "tur": ev.get("toolUseResult"), "text": body}
-                        mcp_results[(ev.get("sessionId") or "", b.get("tool_use_id"))] = wfm.mcp_result_kind(b.get("is_error"), c)
-            elif isinstance(content, str):
-                text = content
-            elif isinstance(content, list):
-                text = "\n".join(b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
-        elif att.get("type") == "queued_command" and att.get("humanTurn") and isinstance(att.get("prompt"), str):
-            text = att["prompt"]
-        if text and text.strip() and "<task-notification>" not in text and "Base directory for this skill" not in text \
-                and not text.lstrip().startswith("<system-reminder>"):
-            if not prompts or prompts[-1][1] != text:
-                prompts.append((t, text))
+        if ev.get("type") == "user" and fz_readers.is_tool_result(content):   # 도구 결과 판별은 공용 한 곳(isMeta 조건 없음 — 실데이터 94편 0건)
+            for b in content:
+                if isinstance(b, dict) and b.get("type") == "tool_result":
+                    c = b.get("content")
+                    body = c if isinstance(c, str) else " ".join(
+                        x.get("text") or "" for x in (c or []) if isinstance(x, dict))
+                    results[b.get("tool_use_id")] = {"ts": t, "is_error": bool(b.get("is_error")),
+                                                     "tur": ev.get("toolUseResult"), "text": body}
+                    mcp_results[(ev.get("sessionId") or "", b.get("tool_use_id"))] = wfm.mcp_result_kind(b.get("is_error"), c)
+        # 사람 프롬프트 = 공용 판별(fz_readers.human_prompt). ⛔ 목록 · prompt_sha 는 **원문**(hp[0])이다 — 사람이 친 글만 쓰면
+        #    붙여 넣은 내용만 다른 두 과제 입력이 같은 해시가 되어 A/B 팔 대조가 무너진다
+        hp = fz_readers.human_prompt(ev)
+        if hp and (not prompts or prompts[-1][1] != hp[0]):
+            prompts.append((t, hp[0]))
 
     fmt.update(wfm.file_format(uuids, parents, present))
     use_ids = {u["id"] for u in tool_uses}

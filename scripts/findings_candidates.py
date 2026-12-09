@@ -22,9 +22,8 @@
   friction 은 끝에 T13 줄을 늘 낸다 — `T13 미측정 — …`(같은 게이트의 반복은 run 여러 개에 걸친다 · 이 도구는 세션 하나를 본다).
 
 friction 판정
-  사람 프롬프트 = type user(tool_result 아님) 와 작업 중 끼어든 attachment queued_command — 둘 다 isMeta · isCompactSummary 아님 ·
-            origin 이 없거나 kind human(task-notification · peer 는 하네스 · 다른 에이전트). 글이 `<` 로 시작하면 빼되
-            슬래시 명령 줄은 `<command-args>` 안만 사람 글이다(현행 대화록은 사람 프롬프트에 origin.kind human 을 단다)
+  사람 프롬프트 = 공용 판별 fz_readers.human_prompt 가 돌려준 사람이 친 글 — user 메시지와 작업 중 끼어든 queued_command 첨부를
+            origin 으로 가른다(작업 알림 · peer 는 하네스 · 압축 요약 · 스킬 본문 주입은 사람 글 아님 · 슬래시 명령은 인자만)
   T11  사람 프롬프트의 비용 낱말(T11_WORDS) — 낱말 하나 = 후보 하나 · 비용 = 맞은 프롬프트 수
   T12  도구 결과가 `PreToolUse:<도구> hook error:` 로 시작하고, 그 호출 **다음**의 같은 도구 · 같은 입력(키 정렬 JSON · 공백 정규화)
        호출이 오류 없는 결과로 돈 경우. 원인 키 = (도구, 거부 글 첫 마디 — 앞의 `[훅 명령]` 은 건너뛴다). 증거 = 거부 줄 · 재실행 줄.
@@ -76,7 +75,6 @@ OK, FAIL, UNRUN = 0, 1, 2
 T11_WORDS = (("오래", re.compile(r"오래")), ("몇 시간", re.compile(r"몇 ?시간")), ("과한", re.compile(r"과한")),
              ("과하", re.compile(r"과하")), ("느려", re.compile(r"느려")), ("또", re.compile(r"또 ")),
              ("왜 이렇게", re.compile(r"왜 이렇게")))
-COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 HOOK_ERROR = re.compile(r"PreToolUse:(\S+) hook error:[ \t]*(.*)", re.S)
 HOOK_NODE = re.compile(r"(.+?)(?:\s+\(|:|\n|$)")   # 첫 마디 — ` (` · `:` · 줄 끝 앞까지(`fz-guard P4 (…): …` → `fz-guard P4`)
 REPEAT_MIN = 3
@@ -89,7 +87,6 @@ T13_LINE = "T13 미측정 — 같은 게이트의 반복은 run 여러 개에 �
 
 # ── sweep ───────────────────────────────────────────────────────────────────
 LEDGER_HEADER = ("R", "줄", "규칙 요지", "출처", "들어온 날", "관측 세대", "층", "상태", "근거")
-FENCE_LINE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")   # 들여쓰기 제한 없음 — 목록 안 울타리는 네 칸 넘게 들여 쓴다(F-847 ③)
 STRONG_WORDS = ("⛔", "반드시", "금지", "CRITICAL", "MUST")
 SUSPECT_STATE = "잘못된 하네스 의심"
 GIST_SHOWN = 60
@@ -106,6 +103,15 @@ def _siblings():
     import fz_wf_metrics
     import run_metrics
     return run_metrics, fz_wf_metrics
+
+
+def _readers():
+    """형제 모듈 fz_readers — 울타리 · 사람 글 · journal 판독의 한 곳(`_siblings` 와 같은 바이트코드 보호)."""
+    sys.dont_write_bytecode = True
+    if str(SCRIPT_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPT_DIR))
+    import fz_readers
+    return fz_readers
 
 
 def _cell(value) -> str:
@@ -133,61 +139,18 @@ def _text(content) -> str:
     return ""
 
 
-QUOTED = re.compile(r"['\"`\\]")
-
-
-def squash_command(cmd: str) -> str:
-    """셸 명령 비교 키 — 줄마다 가로 공백만 하나로 줄이고 빈 줄을 뺀다. 줄바꿈은 명령 구분자라 남긴다(`echo 1⏎pwd` ≠ `echo 1 pwd`).
-    따옴표 · 백슬래시가 하나라도 든 명령은 그대로 비교한다 — 그 공백은 인자를 가를 수 있고(`echo "a  b"` ≠ `echo "a b"`),
-    여러 줄 인용의 가운데 줄 · 줄 끝 이스케이프 공백(`a\\ ` ≠ 줄 이음 `a\\`)은 그 줄만 보고는 인용 안인지 모른다(F-847 ①)."""
-    if QUOTED.search(cmd):
-        return cmd
-    return "\n".join(" ".join(ln.split()) for ln in cmd.splitlines() if ln.strip())
-
-
 def norm_input(value) -> str:
     """같은 입력인가의 비교 키 — 키 정렬 JSON. `command` 문자열만 공백을 정규화한다(T14 반복 키와 같은 규칙) —
     다른 값(Write 내용의 들여쓰기 등)의 공백은 뜻이 있어 그대로 비교한다."""
     if isinstance(value, dict) and isinstance(value.get("command"), str):
-        value = dict(value, command=squash_command(value["command"]))
+        value = dict(value, command=_readers().squash_command(value["command"]))   # 셸 명령 비교 키 — 공용 판독기(F-847 ①)
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
 def bash_command(name, inp):
     if name == "Bash" and isinstance(inp, dict) and isinstance(inp.get("command"), str):
-        return squash_command(inp["command"]) or None
+        return _readers().squash_command(inp["command"]) or None
     return None
-
-
-def is_human(ev) -> bool:
-    """사람이 친 프롬프트인가(tool_result · `<` 시작은 호출자가 뺀다). 술어 근거: fz_stop_telemetry(isMeta · tool_result) ∪
-    ab_ledger_transcript.queued_followups(isMeta · origin · `<`). ⛔ 현행 대화록은 사람 프롬프트에도 `origin: {kind: human}` 을 단다 —
-    origin 이 있다고 다 빼면 사람 프롬프트가 사라진다(실측: 최근 대화록 40개의 `<` 아닌 사람 글 255건 전부 origin.kind human ·
-    origin 없는 것은 중단 표지 10건과 압축 요약 102건뿐). 압축 요약(isCompactSummary)은 하네스가 쓴 글이다."""
-    if ev.get("type") != "user" or ev.get("isMeta") or ev.get("isCompactSummary"):
-        return False
-    return human_origin(ev)
-
-
-def human_origin(obj) -> bool:
-    origin = obj.get("origin")
-    return origin is None or (isinstance(origin, dict) and origin.get("kind") == "human")
-
-
-PASTED = re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content>", re.S)
-
-
-def human_text(text: str) -> str:
-    """사람이 친 글만 — 슬래시 명령 줄은 `<command-args>` 안, 붙여 넣은 글(`<pasted_content …>` 블록)은 빼고 그 밖,
-    그 밖의 `<` 시작 글(하네스 태그)은 빈 글. 붙여 넣은 블록을 **명령 인자보다 먼저** 걷는다 — 블록으로 시작하는 사람 글이
-    통째로 빠지지 않고(F-838), 블록 안에 인용된 `<command-args>` 가 명령 인자로 읽히지 않고, 명령 인자 안에 붙여 넣은 블록의
-    낱말도 세지 않는다(F-847 ⑤). 실측(최근 대화록 40개): human origin 의 `<command-message>` 줄 84건이 전부 command-name ·
-    command-args 를 함께 든다."""
-    text = PASTED.sub("", text)
-    m = COMMAND_ARGS.search(text)
-    if m:
-        return m.group(1)
-    return "" if text.lstrip().startswith("<") else text
 
 
 def read_transcript(path):
@@ -196,6 +159,7 @@ def read_transcript(path):
     ValueError 를 올린다(호출자가 exit 2 — 빠진 줄에 유일한 프롬프트 · 결과가 있었을 수 있어 깨끗한 0 과 가른다)."""
     prompts, uses, results, seen = [], [], {}, set()
     bad = parsed = 0
+    human_prompt = _readers().human_prompt
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for n, line in enumerate(fh, 1):
             if not line.strip():
@@ -224,16 +188,9 @@ def read_transcript(path):
                     tid = b.get("tool_use_id")
                     if tid not in results:
                         results[tid] = (n, b.get("is_error") is True, _text(b.get("content")))
-                if not blocks and is_human(ev):
-                    text = human_text(_text(content))
-                    if text.strip():
-                        prompts.append((n, text))
-            elif ev.get("type") == "attachment":
-                att = ev.get("attachment")   # 모델이 일하는 중에 사람이 친 프롬프트 — 작업 알림도 같은 꼴로 오므로 origin 으로 가른다
-                if isinstance(att, dict) and att.get("type") == "queued_command" and not att.get("isMeta") and human_origin(att):
-                    text = human_text(_text(att.get("prompt")))
-                    if text.strip():
-                        prompts.append((n, text))
+            hp = human_prompt(ev)   # user 메시지 · 작업 중 끼어든 queued_command 첨부 — 작업 알림도 같은 꼴로 오므로 origin 으로 가른다
+            if hp and hp[1].strip():
+                prompts.append((n, hp[1]))
     if bad or not parsed:
         raise ValueError(f"판독 불가 줄 {bad}건 · 읽은 줄 {parsed}건")
     return prompts, uses, results
@@ -344,21 +301,6 @@ def serial_candidate(wf_id: str, wf: dict):
 WF_TIMING_IRRELEVANT = ("토큰 unavailable",)
 
 
-def journal_order(events):
-    """journal 을 적힌 순서로 따라가 (미반환 수, 순서 결손 사유 목록) — 시작과 결과 · 실패를 (key, agentId) 쌍으로 맞춘다(F-847 ②).
-    fz_wf_metrics 의 journal_pending 은 agentId 집합의 차라 key 가 다른 결과 · 시작보다 앞선 결과 · 재시도의 앞 시도 결과가
-    지금 시도의 미반환을 가린다. 그 값은 다른 도구(ab_ledger · sweep 행)도 쓰므로 바꾸지 않고 여기서 따로 잰다."""
-    started, bad = collections.Counter(), []
-    for kind, key, aid in events:
-        if kind == "started":
-            started[(key, aid)] += 1
-        elif started[(key, aid)] > 0:
-            started[(key, aid)] -= 1
-        else:
-            bad.append(f"{aid} 의 {kind}(key {key}) 앞에 같은 key 의 시작이 없다")
-    return sum(started.values()), bad
-
-
 def cmd_friction(args) -> int:
     try:
         rm, wfm = _siblings()
@@ -402,8 +344,8 @@ def cmd_friction(args) -> int:
             return UNRUN
         broken = [e for e in wf["errors"] if not e.startswith(WF_TIMING_IRRELEVANT) and not e.endswith(".meta.json 파싱 실패")]
         broken += [f"{a['file']} 시각 없음" for a in wf["agents"] if a.get("attempt") in (None, "last") and a.get("dur") is None]
-        events = wfm.read_journal(folder)["events"]
-        pending, disorder = journal_order(events) if events is not None else (0, [])
+        # 미반환 · 순서 결손은 read_wf 가 journal 을 한 번 읽어 공용 판독기(fz_readers.journal_order)로 낸 값이다
+        pending, disorder = wf["journal_pending"] or 0, wf["journal_disorder"] or []
         if disorder:   # 시작 · 결과가 짝지어지지 않으면 어느 에이전트가 돌아왔는지부터 모른다
             more = f" … 외 {len(disorder) - 3}건" if len(disorder) > 3 else ""
             print(f"UNRUN: run {wf_id} journal 순서 결손 — {' · '.join(disorder[:3])}{more} (⛔ 후보 0 이 아니다)")
@@ -444,18 +386,8 @@ def _row_cells(line: str):
 def read_ledger(text: str) -> list:
     """원장 → [(줄 번호, 칸 9개)] 원장 순서. 머리 칸이 LEDGER_HEADER 와 정확히 같은 표만 읽는다.
     그런 표가 없거나 행의 칸 수가 다르면 ValueError(호출자가 exit 2)."""
-    lines, fence = [], None
-    for ln in text.splitlines():   # 코드 울타리 안 줄은 빈 줄로 읽는다 — 울타리 안 예시 표는 원장이 아니다
-        f = FENCE_LINE.match(ln)
-        if fence is None and f and not (f.group(1)[0] == "`" and "`" in f.group(2)):   # 백틱 울타리의 정보 문자열엔 백틱이 없다 — ```코드``` 는 인라인(CommonMark)
-            fence = f.group(1)
-            lines.append("")
-        elif fence is not None:   # 닫는 줄 = 같은 문자 · 같거나 긴 길이 · 뒤에 정보 문자열 없음(CommonMark)
-            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
-                fence = None
-            lines.append("")
-        else:
-            lines.append(ln)
+    raw = text.splitlines()   # 코드 울타리 안 줄은 빈 줄로 읽는다 — 울타리 안 예시 표는 원장이 아니다(판독 = fz_readers.fence_mask)
+    lines = ["" if inside else ln for ln, inside in zip(raw, _readers().fence_mask(raw))]
     rows, found, i = [], False, 0
     while i < len(lines):
         head = _row_cells(lines[i])
@@ -679,6 +611,13 @@ def self_test() -> int:
         code, out = friction(tmp)
         got = sorted((c[2], c[4]) for c in cands_of(out) if c[1] == "T11")
         expect(code == 0 and got == [("느려", "L1"), ("왜 이렇게", "L1")], f"queued T11 {got} (기대 사람 queued 만)")
+
+    def c_skill_base_excluded(tmp):   # F-847 — origin 없는 스킬 본문 주입(옛 CLI)은 사람 글이 아니다 · 공용 판별과 같은 규칙
+        transcript(tmp, [human("Base directory for this skill: /x\n\n# 스킬\n또 오래 걸리는 단계를 건너뛴다"),
+                         human("조금 느려")])
+        code, out = friction(tmp)
+        got = sorted(c[2] for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == ["느려"], f"스킬 본문 T11 {got} (기대 ['느려'] — 스킬 본문의 낱말은 세지 않는다)")
 
     def c_command_args(tmp):   # F-838 — 슬래시 명령 인자는 `<command-args>` 안이 사람 글이다
         transcript(tmp, [human("<command-message>fz:fz</command-message>\n<command-name>/fz:fz</command-name>\n"
@@ -1044,14 +983,6 @@ def self_test() -> int:
         got = sorted(c[2] for c in cands_of(out) if c[1] == "T11")
         expect(code == 0 and got == ["또"], f"명령 인자 안 블록 T11 {got} (기대 블록 밖 인자 낱말만)")
 
-    def c_journal_order(tmp):   # F-847 ② — 시작과 결과를 (key, agentId) 쌍으로 적힌 순서대로 맞춘다
-        got = [journal_order(ev) for ev in (
-            [("started", "k1", "a"), ("result", "k1", "a"), ("started", "k2", "b"), ("failed", "k2", "b")],
-            [("started", "k1", "a"), ("result", "k1", "a"), ("started", "k1", "a")],   # 재시도의 앞 결과가 지금 미반환을 가리지 않는다
-            [("started", "k1", "a"), ("result", "k9", "a")],                          # key 가 다른 결과
-            [("result", "k1", "a"), ("started", "k1", "a")])]                         # 결과가 시작보다 앞선다
-        expect([(p, len(b)) for p, b in got] == [(0, 0), (1, 0), (1, 1), (1, 1)], f"journal 순서 판정 {got}")
-
     def c_wf_journal_disorder(tmp):   # F-847 ② 배선 — agentId 집합은 맞아도 key 가 다르거나 결과가 시작보다 앞서면 미측정
         transcript(tmp, [human("시작")])
         for wf_id, seq in (("wf_keyx", [("started", "k1", "d1"), ("result", "k9", "d1"), ("started", "k2", "d2"), ("result", "k2", "d2")]),
@@ -1076,6 +1007,7 @@ def self_test() -> int:
                      ("friction-meta-excluded", c_meta_excluded),
                      ("friction-queued-human", c_queued_human),
                      ("friction-command-args", c_command_args),
+                     ("friction-skill-base-excluded", c_skill_base_excluded),
                      ("friction-t12", c_t12),
                      ("friction-t12-no-rerun", c_t12_no_rerun),
                      ("friction-t12-other-input", c_t12_other_input),
@@ -1097,7 +1029,6 @@ def self_test() -> int:
                      ("friction-t11-pasted", c_t11_pasted),
                      ("friction-t11-pasted-args", c_t11_pasted_args),
                      ("friction-t12-multiline-quoted", c_t12_multiline_quoted),
-                     ("friction-journal-order", c_journal_order),
                      ("friction-wf-journal-disorder", c_wf_journal_disorder),
                      ("sweep-strong-each-word", c_strong_each),
                      ("friction-wf-pending", c_wf_pending),

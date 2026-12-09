@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived frontmatter — diff 파서 판별 시험 입력에 YAML 머리 정규식 꼴 표본이 있다(파서가 아니라는 판정 셀)
 """diff 라인 접두사로 판정하는 파일이 hunk 상태를 선언했는지 검사한다.
 
 ⛔ 신설 근거 (2026-08-25): 같은 결함이 **한 세션에 4번** 나왔다.

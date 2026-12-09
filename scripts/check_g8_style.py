@@ -32,7 +32,7 @@
 #
 # 사용: check_g8_style.py [--self-test] [--fixture-check] [파일...]
 # exit: 0 위반 0 / 1 위반 있음 / 2 실행 오류(파일 없음·읽기 실패)
-
+# fz-readers: waived fence — 모듈 문서의 문단을 코드펜스 밖에서 나눈다(문체 검사 · 레지스트리 · 릴리즈 노트 밖 문서)
 import io
 import os
 import re

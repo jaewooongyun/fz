@@ -590,7 +590,7 @@ GPT_EXIT=$?
 #    ⛔ exit 열은 **gpt 종료코드**다 — 사후 게이트 12~14(측정 실패)는 반영되지 않는다.
 #    9열 end = 진행 감시가 CLI 를 끝냈으면 `idle`, 아니면 `-` — exit 열(143 · 137 같은 신호값)만으로는 CLI 스스로의 실패와 가를 수 없다.
 #    ⛔ 로그 실패는 exit 계약(10~14)을 바꾸지 않는다. 디렉토리 부재 시 조용히 건너뛴다.
-TELEMETRY_DIR="${FZ_TELEMETRY_DIR:-${HOME:-}/.fz/telemetry}"   # 기본값 출처: scripts/fz_stop_telemetry.py:32
+TELEMETRY_DIR="${FZ_TELEMETRY_DIR:-${HOME:-}/.fz/telemetry}"   # 기본값 출처: scripts/fz_stop_telemetry.py:34
 if { [ -n "$GPT_SKILL" ] || [ -n "$SKILL_SRC" ]; } && [ -d "$TELEMETRY_DIR" ]; then
   # ⛔ 필드 안의 탭·개행은 공백으로 — 한 호출이 9열이 아니게 되거나 여러 행으로 갈라지지 않게(검토 012)
   tsv() { printf '%s' "$1" | tr '\t\n\r' '   '; }

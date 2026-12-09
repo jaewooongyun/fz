@@ -24,7 +24,7 @@
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
-
+# fz-readers: waived journal — _read_journal 이 이벤트 종류로 단계 라벨 · 결과 줄을 모은다(시작 · 결과 짝 순서 판정은 fz_readers.journal_order · 이 종류의 재발 방어는 셀)
 import argparse
 import collections
 import datetime
@@ -36,6 +36,9 @@ import statistics
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter · 울타리 판독의 한 곳)
 
 # ── 단가 $/M: (input, cache_write_1h, cache_read, output, cache_write_5m) ─────
 # 출처: platform.claude.com/docs/en/about-claude/pricing (2026-09-06 확인 · 2026-11-06 재대조:
@@ -867,7 +870,7 @@ RE_COST_HEAD = re.compile(r"^\s*(\d{1,9}(?:\.\d+)?)\s*(분|초|턴|K토큰|회|�
 
 def _entry_class(meta):
     """frontmatter `class:`(hole · miss · works · retired · drag · affordance · obsolescence) — 없으면 `-` · 옛 별칭은 정규값으로."""
-    value = str(meta.get("class") or "").split("#")[0].strip().strip('"').strip() or "-"   # 값 = `#` 앞까지 · 따옴표 벗김 — census · recheck_of 와 같은 규칙
+    value = meta.get("class") or "-"   # 값 = 주석 · 감싼 따옴표를 걷은 전체(fz_readers — census · recheck_of 와 같은 판독)
     return CLASS_ALIAS.get(value, value)
 
 
@@ -962,7 +965,7 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
         path = os.path.join(findings_dir, name)
         out["total_files"] += 1
         try:
-            meta = _parse_frontmatter(open(path, encoding="utf-8", errors="replace").read().splitlines(keepends=True))
+            meta = fz_readers.frontmatter(open(path, encoding="utf-8", errors="replace").read())
         except OSError as e:
             out["unreadable"].append("%s %s" % (name, type(e).__name__))
             continue
@@ -1056,17 +1059,9 @@ def _calendar_day(s):
 
 def _reobs_days(body):
     """(본문 `## 재관측 … YYYY-MM-DD …` 절 머리의 날짜 집합, 달력에 없는 날짜 목록) — 펜스 밖 머리 줄만(인용한 예시는 관측이 아니다)."""
-    days, bad, fence = set(), [], None    # 여는 펜스(문자 · 길이) — 같은 문자 · 같거나 긴 줄만 닫는다(CommonMark · 위생 `_fence_free` 와 같다)
-    for line in body.splitlines():
-        m = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
-        if m:
-            run = m.group(1)
-            if fence is None:
-                fence = run
-            elif run[0] == fence[0] and len(run) >= len(fence) and not m.group(2).strip():
-                fence = None
-            continue
-        if fence is None and RE_REOBS_HEAD.match(line):
+    days, bad = set(), []
+    for _, line in fz_readers.unfenced_lines(body):   # 울타리 판독 = fz_readers 한 곳(위생 검사 · 노트 검사와 같다)
+        if RE_REOBS_HEAD.match(line):
             for d in RE_DAY.findall(line):
                 if _calendar_day(d):
                     days.add(d)
@@ -1105,13 +1100,13 @@ def _collect_track_d(findings_dir):
             except OSError as e:
                 out["unmeasured"].append("%s %s" % (name, type(e).__name__))
                 continue
-            meta = _parse_frontmatter(text.splitlines(keepends=True))
+            meta = fz_readers.frontmatter(text)
             if meta is None:
                 continue
             fid = re.match(r"^F-\d{3}[a-z]?", name).group(0)
             if archived and fid in members:
                 continue                   # 같은 번호가 live 에도 있으면 live 가 이긴다 — archive 가 덮으면 live 묶음이 사라진다
-            body = text.split("\n---\n", 1)[1] if "\n---\n" in text else ""
+            body = fz_readers.frontmatter_body(text)
             day = str(meta.get("date") or "")
             reobs, bad = _reobs_days(body)
             if day and not _calendar_day(day):
@@ -1221,8 +1216,7 @@ def _collect_outflow(root, since, until):
         for name in names:
             out["archived"] += 1
             try:
-                meta = _parse_frontmatter(open(os.path.join(arc, name), encoding="utf-8", errors="replace")
-                                          .read().splitlines(keepends=True)) or {}
+                meta = fz_readers.frontmatter(open(os.path.join(arc, name), encoding="utf-8", errors="replace").read()) or {}
             except OSError as e:
                 out["unreadable"].append("archive %s %s" % (name, type(e).__name__))   # axis 를 '-' 로 지어내지 않는다
                 continue
@@ -1232,7 +1226,7 @@ def _collect_outflow(root, since, until):
         text = open(applied, encoding="utf-8").read()
     except OSError:
         return out
-    for line in text.splitlines():
+    for _, line in fz_readers.unfenced_lines(text):   # 울타리 안 예시 행은 대장 행이 아니다
         cells = [c.strip() for c in line.split("|")]
         if len(cells) < 6 or not re.match(r"^\*{0,2}F-\d{3}", cells[2]):
             continue
@@ -1260,29 +1254,14 @@ def _as_list(value):
 
 
 def _read_frontmatter(path):
+    """엔트리 파일 → frontmatter dict 또는 None(못 읽음 · frontmatter 없음 · 안 닫힘). 판독 규칙은 fz_readers 한 곳이다.
+
+    ⛔ 템플릿 시절 `class: hole   # hole | miss …` 꼴 주석이 값에 섞여 있었다(2026-10-29 실측 51줄) — 주석은 공용 판독이 걷는다."""
     try:
-        handle = open(path, "r", errors="replace")
+        with open(path, "r", errors="replace") as handle:
+            return fz_readers.frontmatter(handle.read())
     except OSError:
         return None
-    with handle:
-        return _parse_frontmatter(handle)
-
-
-def _parse_frontmatter(lines):
-    """줄 묶음(파일 핸들 · 리스트) → frontmatter dict. 첫 줄이 `---` 가 아니면 None."""
-    lines = iter(lines)
-    if next(lines, "").strip() != "---":
-        return None
-    meta = {}
-    for line in lines:
-        if line.rstrip("\n") == "---":   # 열 0 의 `---` 만 끝이다 — 위생 검사기 FM 정규식과 같은 규칙(들여쓴 `  ---` 는 끝이 아니다)
-            break
-        match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line.rstrip("\n"))
-        if match:
-            # ⛔ 템플릿 시절 `class: hole   # hole | miss …` 꼴 주석이 값에 섞여 있었다(2026-10-29 실측 51줄)
-            value = re.sub(r"\s{2,}#\s.*$", "", match.group(2))
-            meta[match.group(1)] = value.strip().strip('"')
-    return meta
 
 
 # ── 4. 정적 부하 (measure_constraint_load.py 표1 파싱) ───────────────────────
@@ -1395,21 +1374,23 @@ def skill_routes(plugin_root=None):
     preload = set()
     for f in sorted(glob.glob(os.path.join(root, "agents", "*.md"))):
         try:
-            head = open(f, encoding="utf-8").read().split("\n---", 1)[0]
+            text = open(f, encoding="utf-8").read()
         except OSError:
             continue
+        close = fz_readers.frontmatter_close(text)   # 목록 값(`skills:` 아래 `- 항목`)은 머리 범위 안에서 읽는다
+        head = text[:close[0]] if close else ""
         m = re.search(r"^skills:\s*\n((?:\s+-\s*\S+\s*\n?)+)", head, re.M)
         preload |= {x.split(":")[-1] for x in re.findall(r"-\s*(\S+)", m.group(1))} if m else set()
     out = {}
     for f in sorted(glob.glob(os.path.join(root, "skills", "*", "SKILL.md"))):
         name = os.path.basename(os.path.dirname(f))
         try:
-            head = open(f, encoding="utf-8").read().split("\n---", 1)[0]
+            fm = fz_readers.frontmatter(open(f, encoding="utf-8").read()) or {}
         except OSError:
             continue
-        if re.search(r"^disable-model-invocation:\s*true\b", head, re.M):
+        if fm.get("disable-model-invocation") == "true":
             out[name] = "manual-only"
-        elif re.search(r"^user-invocable:\s*false\b", head, re.M) or name in preload:
+        elif fm.get("user-invocable") == "false" or name in preload:
             out[name] = "agent-preload"
         else:
             out[name] = "auto"
@@ -1796,10 +1777,9 @@ def declared_tools(plugin_root):
                 text = fh.read()
         except OSError:
             continue
-        m = re.match(r"---\n(.*?)\n---", text, re.S)
-        t = re.search(r"^tools:\s*(.+)$", m.group(1), re.M) if m else None
+        t = (fz_readers.frontmatter(text) or {}).get("tools")
         if t:
-            out["fz:" + os.path.basename(f)[:-3]] = {_tool_key(x.strip()) for x in t.group(1).split(",") if x.strip()}
+            out["fz:" + os.path.basename(f)[:-3]] = {_tool_key(x.strip()) for x in t.split(",") if x.strip()}
     return out
 
 
@@ -2690,6 +2670,11 @@ def self_test():
     check("harness_verdict 읽기", findings["verdict"]["caught"], 1)
     check("harness_verdict 추정", findings["verdict"]["missed(추정)"], 1)
     check("주석 섞인 값 정리", _read_frontmatter(os.path.join(findings_dir, "F-003-z.md"))["class"], "hole")
+    with tempfile.TemporaryDirectory() as d_fm:   # F-847 ④ ⑥ — 한 칸 주석 · 짝이 아닌 양끝 따옴표 · 빈 값(공용 판독)
+        p_fm = os.path.join(d_fm, "F-099-q.md")
+        with open(p_fm, "w", encoding="utf-8") as fh:
+            fh.write('---\nclass: hole # 메모\ntitle: "A" 와 "B"\nstatus:\n---\n')
+        check("값 규칙 — 한 칸 주석 · 짝 아닌 따옴표 · 빈 값", _read_frontmatter(p_fm), {"class": "hole", "title": '"A" 와 "B"', "status": ""})
     check("창 안 axis", (findings["axis"]["tool"], findings["axis"]["-"]), (1, 1))
     backlog, outflow = findings["backlog"], findings["outflow"]
     check("스냅샷은 창 밖도 센다", backlog["n"], 3)
@@ -2831,10 +2816,13 @@ def self_test():
         with open(os.path.join(ent, "F-113-x.md"), "a", encoding="utf-8") as h:
             # 네 백틱 펜스 안에 세 백틱 예시 — 안쪽 ``` 는 펜스를 닫지 않는다
             h.write("\n```\n## 재관측 2026-10-09\n```\n\n````markdown\n```\n## 재관측 2026-10-10\n```\n## 재관측 2026-10-11\n````\n")
+        put("entries", "F-114", "2026-10-08", "reobs-inline-tick", "")   # F-847 ③ — 인라인 ```코드``` 줄은 울타리를 열지 않는다
+        with open(os.path.join(ent, "F-114-x.md"), "a", encoding="utf-8") as h:
+            h.write("\n```cfg``` 는 인라인 코드다 — 울타리가 아니다\n\n## 재관측 2 (2026-10-09)\n")
         got = {c["class"]: c["days"] for c in _collect_track_d(ent)["candidates"]}
-        check("track-d-reobs-section-adds-day — 절 날짜 = 관측일 · 같은 날 · 펜스 안은 더하지 않는다",
-              (got.get("reobs-one"), got.get("reobs-same-day"), got.get("reobs-fenced")), (2, None, None))
-        for fid in ("F-111", "F-112", "F-113"):
+        check("track-d-reobs-section-adds-day — 절 날짜 = 관측일 · 같은 날 · 펜스 안은 더하지 않는다 · 인라인 백틱 뒤 절은 센다",
+              (got.get("reobs-one"), got.get("reobs-same-day"), got.get("reobs-fenced"), got.get("reobs-inline-tick")), (2, None, None, 2))
+        for fid in ("F-111", "F-112", "F-113", "F-114"):
             os.remove(os.path.join(ent, "%s-x.md" % fid))
         # 달력에 없는 날짜(ISSUE-1241) — 재관측 절 · frontmatter date 어느 쪽이든 관측일로 세지 않고 미측정으로 알린다
         put("entries", "F-114", "2026-10-08", "reobs-bad-day", "")
@@ -3054,6 +3042,13 @@ def self_test():
         check("r3-f148-route-annotated — 사용 표에 도달 경로 열 · manual-only · agent-preload 의 0 은 미사용 판정 불가로 적는다",
               (routes, "| auto | 0 |" in tbl["a"], "| manual-only | 0 (이 경로의 0 — 미사용 판정 불가) |" in tbl["b"], "| agent-preload | 3 |" in tbl["c"]),
               ({"a": "auto", "b": "manual-only", "c": "agent-preload", "d": "agent-preload"}, True, True, True))
+    # F-847 — 머리 값은 공용 판독(fz_readers.frontmatter) — 따옴표 · 주석을 걷고, 닫히지 않은 머리는 머리가 아니다
+    with tempfile.TemporaryDirectory() as t:
+        for name, doc in (("q", '---\nname: q\ndisable-model-invocation: "true"  # 수동 전용\n---\n'), ("u", "---\nname: u\nuser-invocable: false\n")):
+            os.makedirs(os.path.join(t, "skills", name))
+            with open(os.path.join(t, "skills", name, "SKILL.md"), "w", encoding="utf-8") as fh:
+                fh.write(doc)
+        check("f847-route-shared-frontmatter — 따옴표 · 주석 값 · 닫히지 않은 머리", skill_routes(t), {"q": "manual-only", "u": "auto"})
 
     # F-598 — 명명 산출물 생산률. s1 = 섞인 폴더 · s2 = 실행 기록 없음 · s3 = work_dir 없음 + 사라진 폴더 · s4 = 대조 없는 0% · s5 = 폴더 2
     import contextlib

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived fence,human — 리뷰 코멘트 본문의 코드 펜스 본문 추출(게시 대안 해시 · suggestion) · `origin` 은 리뷰 이슈의 출처 칸(regression · pre-existing)이다 — 대화록의 사람 글 판별이 아니다
 """check_comment_worthy.py — 큐레이션한 리뷰(review.json 에 `excluded` 키)의 코멘트 가치 계약 검사 (Curate · D1~D4).
 
 왜: 피어 리뷰가 후보를 거의 다 코멘트로 올렸다 — 도달 경로 없는 추론 · SDK 내부 가정 · 이미 달린 스레드 중복 · 원래 있던 문제까지.

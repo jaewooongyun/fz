@@ -26,7 +26,7 @@ exit code:
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
-
+# fz-readers: waived fence — 스킬 · 모듈 문서의 ```bash 블록 본문을 명령으로 추출한다(본문 추출 — fz_readers 는 안팎 판정만)
 import argparse
 import os
 import pathlib

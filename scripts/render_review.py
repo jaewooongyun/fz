@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived human — `origin` 은 리뷰 이슈의 출처 칸(regression · pre-existing)이다 — 대화록의 사람 글 판별이 아니다
 # diff-parse: not-a-diff — 줄 앵커는 skills/fz-peer-review/scripts/diff_anchors.py 가 계산한다. 이 파일은 diff 줄을 직접 읽지 않고,
 #   self-test 의 합성 diff 는 그 스크립트에 넘기는 입력일 뿐이다.
 """리뷰 산출물 단일 출처 렌더러 (S20b) — review JSON 하나에서 review-report.md · pr-comments.md · 게시 payload 를 만든다.

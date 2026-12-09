@@ -30,6 +30,7 @@ operative(게이트/체크리스트/절차) vs justification(근거/인용/서�
   python3 scripts/measure_constraint_load.py --sections modules/foo.md
   python3 scripts/measure_constraint_load.py [ROOT] --ceiling tests/fixtures/constraint-ceiling.json   # 동결값 대조
   python3 scripts/measure_constraint_load.py [ROOT] --freeze  tests/fixtures/constraint-ceiling.json   # 지금 값으로 동결
+  python3 scripts/measure_constraint_load.py [ROOT] --freeze  tests/fixtures/constraint-ceiling.json --only skills_body/fz   # 그 항목만
 
 상한(F-139 — floor 를 잰 뒤 6주 만에 +19~89% 자랐는데 측정만 하는 도구라 아무 게이트도 울리지 않았다):
   --ceiling FILE 은 네 범위를 동결값과 대조한다 — 스킬별 floor · 스킬 본문(SKILL.md 전문 — 줄 수 게이트는 긴 한 줄로
@@ -341,9 +342,29 @@ def load_scopes(root: Path, skill_load: dict) -> dict:
     }
 
 
-def cmd_freeze(scopes: dict, path: Path) -> int:
-    """지금 값을 동결한다. 기존 파일의 headroom_pct 는 보존한다."""
+def cmd_freeze(scopes: dict, path: Path, only: str | None = None) -> int:
+    """지금 값을 동결한다. 기존 파일의 headroom_pct 는 보존한다.
+    `only` = `범위/이름,…` — 그 항목만 지금 값으로 바꾸고 나머지는 파일 값 그대로 둔다(의도한 항목만 올린다). 파일을 못 읽거나
+    모르는 항목 · 꼴이 틀린 항목이 있으면 아무것도 쓰지 않고 2."""
     head = 10
+    if only is not None:
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            assert all(isinstance(body[k], dict) for k in scopes)
+        except (OSError, ValueError, KeyError, TypeError, AssertionError) as e:
+            print(f"UNRUN: --only 는 기존 동결 파일이 있어야 한다 — {path}: {type(e).__name__}: {e}")
+            return 2
+        items = [x.strip() for x in only.split(",")]   # 빈 조각도 남겨 아래에서 함께 거부한다(`a,,b` 를 조용히 줄이지 않는다)
+        bad = [x for x in items if x.count("/") != 1 or x.split("/")[0] not in scopes or x.split("/")[1] not in scopes[x.split("/")[0]]]
+        if bad or not items:
+            print(f"UNRUN: --only 에 모르는 항목 {bad or '(빈 목록)'} — 범위/이름(범위: {' · '.join(scopes)})")
+            return 2
+        for x in items:
+            scope, name = x.split("/")
+            print(f"FROZEN {scope}/{name}: {body[scope].get(name)} → {scopes[scope][name]}")
+            body[scope][name] = scopes[scope][name]
+        path.write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return 0
     if path.is_file():
         try:
             head = json.loads(path.read_text(encoding="utf-8")).get("headroom_pct", head)
@@ -471,6 +492,26 @@ def self_test() -> int:
         ok = len(lines) >= 8 and all("글자÷4" in ln and "tok" not in ln for ln in lines)
         case("r3-unit-wording — --refs · --diff-refs · 상한 FAIL · 표3 의 값 줄이 정의 줄과 같은 단위 글자÷4 를 적는다", ok,
              [ln for ln in lines if "글자÷4" not in ln or "tok" in ln][:4] or lines[:2])
+        # --only — 지정한 항목만 지금 값으로 · 나머지 · headroom 은 파일 값 그대로 · 모르는 항목 · 파일 없음은 아무것도 쓰지 않고 2
+        fz = root / "only.json"
+        fz.write_text(json.dumps({"headroom_pct": 7, "agents": {"a": 1, "b": 2}, "workflows": {"w": 3}}), encoding="utf-8")
+        cur = {"agents": {"a": 50, "b": 60}, "workflows": {"w": 70}}
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc1 = cmd_freeze(cur, fz, "agents/a")
+            after1 = json.loads(fz.read_text(encoding="utf-8"))
+            rc2 = cmd_freeze(cur, fz, "agents/zz,workflows/w")
+            rc3 = cmd_freeze(cur, fz, "agents")
+            rc4 = cmd_freeze(cur, root / "absent.json", "agents/a")
+            rc5 = cmd_freeze(cur, fz, "agents/a,,workflows/w")
+        after2 = json.loads(fz.read_text(encoding="utf-8"))
+        case("only-freezes-listed-items — --only 는 그 항목만 올리고 나머지 · headroom 은 파일 값 · 모르는 항목 · 꼴 틀림 · 빈 조각 · 파일 없음은 2(쓰지 않는다)",
+             (rc1, after1, rc2, rc3, rc4, rc5, after2 == after1, (root / "absent.json").exists())
+             == (0, {"headroom_pct": 7, "agents": {"a": 50, "b": 2}, "workflows": {"w": 3}}, 2, 2, 2, 2, True, False),
+             (rc1, after1, rc2, rc3, rc4, rc5))
+        before = fz.read_text(encoding="utf-8")
+        eq = subprocess.run([sys.executable, "-B", __file__, "--freeze", str(fz), "--only=agents/a"], capture_output=True, text=True)
+        case("only-equals-form-rejected — `--only=항목` 은 읽지 않는 꼴이라 2 로 멈추고 파일을 쓰지 않는다(전체 재동결로 새지 않는다)",
+             (eq.returncode, fz.read_text(encoding="utf-8") == before) == (2, True), (eq.returncode, eq.stdout[-160:]))
     print(f"self-test {sum(results)}/{len(results)} passed (measure_constraint_load)")
     return 0 if all(results) else 1
 
@@ -492,6 +533,13 @@ def main() -> None:
     if "--self-test" in sys.argv:
         sys.exit(self_test())
     ceiling_path, freeze_path, diff_path = _take_opt("--ceiling"), _take_opt("--freeze"), _take_opt("--diff-refs")
+    only = _take_opt("--only")
+    if any(a.startswith("--only=") for a in sys.argv):   # = 꼴은 읽지 않는다 — 그대로 두면 아래 인자 거르기가 버려 전체 재동결로 샌다
+        print("UNRUN: --only 는 '--only 범위/이름,…' 꼴로 쓴다(--only= 꼴은 읽지 않는다)")
+        sys.exit(2)
+    if only is not None and not freeze_path:
+        print("UNRUN: --only 는 --freeze 와 함께 쓴다")
+        sys.exit(2)
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     as_json = "--json" in sys.argv
     root = Path(__file__).resolve().parent.parent
@@ -531,7 +579,7 @@ def main() -> None:
     scopes = load_scopes(root, skill_load)
 
     if freeze_path or ceiling_path:
-        sys.exit(cmd_freeze(scopes, Path(freeze_path)) if freeze_path else cmd_ceiling(scopes, Path(ceiling_path)))
+        sys.exit(cmd_freeze(scopes, Path(freeze_path), only) if freeze_path else cmd_ceiling(scopes, Path(ceiling_path)))
     if as_json:
         print(json.dumps({"skills": skill_load, "docs": docs, "agents": scopes["agents"],
                           "workflows": scopes["workflows"]}, ensure_ascii=False, indent=2))

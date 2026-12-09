@@ -33,6 +33,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter · 울타리 판독의 한 곳)
+
 OK, REJECT, UNRUN = 0, 1, 2
 # ⛔ `\s*` 는 개행을 먹는다 — `Closes:` 다음 줄의 제목이 토큰으로 읽혔다(exit 1).
 #    수평 공백만 허용해 **빈 선언**이 빈 선언으로 남게 한다 [외부: fz-gpt review #8].
@@ -54,17 +57,12 @@ def _load(name: str):
     return mod
 
 
-def _outside_fences(text: str) -> str:
-    """코드 울타리 밖 줄만 — 판독은 check_release_notes.outside_fences 한 곳이다(F-606: 울타리 안 예시 Closes 를 배출 선언으로 읽었다)."""
-    return _load("check_release_notes").outside_fences(text)
-
-
 def parse_closes(note: pathlib.Path):
     """릴리즈 노트에서 Closes: 토큰을 뽑는다. 여러 줄·쉼표 구분 허용 · 코드 울타리 안 줄은 선언이 아니다(F-606)."""
     if not note.is_file():
         return None, f"릴리즈 노트 없음: {note}"
     toks = []
-    for m in CLOSES.finditer(_outside_fences(note.read_text(encoding="utf-8"))):
+    for m in CLOSES.finditer(fz_readers.outside_fences(note.read_text(encoding="utf-8"))):   # F-606 — 울타리 안 예시 Closes 는 배출 선언이 아니다
         for t in re.split(r"[,\s]+", m.group(1).strip()):
             if t:
                 toks.append(t)
@@ -744,18 +742,15 @@ def _eject(root: pathlib.Path, note: pathlib.Path, version: str, dry: bool, touc
     return OK
 
 
-FM_BLOCK = re.compile(r"\A---\n(.*?)\n---", re.S)
-APPLIED_FIELD = re.compile(r"^applied:[ \t]*([^\s#]*)", re.M)
 
 
 def _applied_value(path: pathlib.Path):
     """엔트리 frontmatter 의 `applied` 값(없으면 None). 못 읽으면 None — 배출 판정은 기존 경로가 맡는다."""
     try:
-        m = FM_BLOCK.match(path.read_text(encoding="utf-8"))
+        fm = fz_readers.frontmatter(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return None
-    a = APPLIED_FIELD.search(m.group(1)) if m else None
-    return a.group(1) if a else None
+    return (fm or {}).get("applied")
 
 
 # APPLIED 넷째 칸 머리어 = telemetry OUTFLOW_KIND 어휘 · expired = 기한 출구(README §1 정기 처분) · applied-outside = 플러그인 밖에서 반영
@@ -864,10 +859,8 @@ NEW_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NUM_OF = re.compile(r"^F-(\d{3})[a-z]?-")
 # F-834 — `--new-entry` 가 배정 ID 로 바꾸는 자리표시. `F-000` 은 옛 템플릿의 자리표시다
 ID_PLACEHOLDERS = ("F-NNN", "F-000")
-FM_ID_LINE = re.compile(r"^id:[ \t]*(.*?)[ \t]*$", re.M)   # 값 전체 — 첫 토막만 보면 `F-NNN 꼬리` 가 자리표시로 읽힌다
 H1_LINE = re.compile(r"^ {0,3}#(?:[ \t]|$)")
 H1_HEAD = re.compile(rf"^ {{0,3}}#[ \t]+({'|'.join(map(re.escape, ID_PLACEHOLDERS))})(?![A-Za-z0-9_-])")
-OBSERVED_FIELD = re.compile(r"^observed_with:", re.M)
 UNREAD = "미상"
 # observed_with 판독 기본값(⑥) — env None = os.environ · projects 루트 None = run_metrics.DEFAULT_PROJECTS(같은 기본값을 다시 적지 않는다).
 # ⛔ self-test 는 시작할 때 셋을 가짜로 바꾸고 끝나면 되돌린다 — 인자 없이 `new_entry` 를 부르는 셀도 실제 `claude` · 실제 대화록에 닿지 않는다
@@ -884,19 +877,23 @@ def _id_slots(body: str):
     ⛔ 본문의 다른 `F-NNN`(설명 낱말 · 울타리 안 예시 · `recurs_of: F-NNN` 안내)은 그대로 둔다 — 본문 전체 치환이 그것까지 번호로 바꿨다.
     `id:` 줄이 없거나 값이 자리표시가 아니면(이미 번호 포함) 거부 사유. H1 이 없거나 머리가 자리표시가 아니면 id 만 바꾼다.
     """
-    m = FM_BLOCK.match(body)
-    got = FM_ID_LINE.search(m.group(1)) if m else None
-    if not got:
+    got = fz_readers.split_frontmatter(body)
+    ids = [(v, n) for k, v, n in got[0] if k == "id"] if got else []
+    if not ids:
         return [], "frontmatter 에 `id:` 줄이 없다 — 자리표시 `id: F-NNN` 을 둔다"
-    n_id = len(FM_ID_LINE.findall(m.group(1)))
-    if n_id > 1:   # 첫 줄만 바꾸면 뒤 자리표시가 남고, 마지막 값을 읽는 판독기는 F-NNN 을 id 로 읽는다
-        return [], f"frontmatter 에 `id:` 줄이 {n_id}개다 — 하나만 둔다"
-    if got.group(1) not in ID_PLACEHOLDERS:
-        what = "이미 번호다" if ID.match(got.group(1)) else "자리표시가 아니다"
-        return [], f"frontmatter `id: {got.group(1)}` 가 {what} — 번호는 생성기가 잠금 아래 배정한다(`id: F-NNN` 으로 둔다)"
-    slots = [(m.start(1) + got.start(1), m.start(1) + got.end(1))]
-    rest, at = body[m.end():], m.end()
-    for raw, seen in zip(rest.split("\n"), _outside_fences(rest).split("\n")):   # 울타리 안 줄은 빈 줄로 읽힌다 — 예시 `# …` 는 H1 이 아니다
+    if len(ids) > 1:   # 첫 줄만 바꾸면 뒤 자리표시가 남고, 마지막 값을 읽는 판독기는 F-NNN 을 id 로 읽는다
+        return [], f"frontmatter 에 `id:` 줄이 {len(ids)}개다 — 하나만 둔다"
+    val, n = ids[0]   # 값 전체(주석 · 감싼 따옴표를 걷은 것) — 첫 토막만 보면 `F-NNN 꼬리` 가 자리표시로 읽힌다
+    if val not in ID_PLACEHOLDERS:
+        what = "이미 번호다" if ID.match(val) else "자리표시가 아니다"
+        return [], f"frontmatter `id: {val}` 가 {what} — 번호는 생성기가 잠금 아래 배정한다(`id: F-NNN` 으로 둔다)"
+    lines = body.split("\n")
+    line_at = sum(len(ln) + 1 for ln in lines[:n - 1])
+    col = lines[n - 1].index(val, lines[n - 1].index(":") + 1)   # 값은 `:` 뒤 줄 원문에 그대로 있다(따옴표 안 · 주석 앞)
+    slots = [(line_at + col, line_at + col + len(val))]
+    at = fz_readers.frontmatter_close(body)[1]
+    rest = body[at:]
+    for raw, seen in zip(rest.split("\n"), fz_readers.outside_fences(rest).split("\n")):   # 울타리 안 줄은 빈 줄로 읽힌다 — 예시 `# …` 는 H1 이 아니다
         if H1_LINE.match(seen):
             head = H1_HEAD.match(raw)
             if head:
@@ -942,10 +939,10 @@ def _observed_with(env=None, projects_root=None, claude=None, timeout=None) -> s
 
 def _with_observed(body: str, env=None, projects_root=None, claude=None, timeout=None) -> str:
     """frontmatter 에 `observed_with:` 키가 없을 때만 닫는 `---` 바로 앞에 한 줄을 넣는다 — 있으면 본문 그대로(⑥)."""
-    m = FM_BLOCK.match(body)
-    if not m or OBSERVED_FIELD.search(m.group(1)):
+    got = fz_readers.split_frontmatter(body)
+    if not got or any(k == "observed_with" for k, _, _ in got[0]):
         return body
-    cut = m.end(1) + 1                        # 닫는 `---` 줄 머리
+    cut = fz_readers.frontmatter_close(body)[0]   # 닫는 `---` 줄 머리
     return f"{body[:cut]}observed_with: {_observed_with(env, projects_root, claude, timeout)}\n{body[cut:]}"
 
 
@@ -2313,7 +2310,7 @@ def _self_test_cases(fake: dict):
         return json.loads((pathlib.Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 
     def observed_line(text):
-        fm = FM_BLOCK.match(text).group(1).split("\n")
+        fm = text[:fz_readers.frontmatter_close(text)[0]].split("\n")[1:-1]   # 여는 줄 · 닫는 줄 사이
         got = [ln for ln in fm if ln.startswith("observed_with:")]
         assert len(got) == 1 and fm[-1] == got[0], f"⛔ observed_with 줄이 닫는 --- 바로 앞 한 줄이 아니다 — {fm!r}"
         return got[0]
@@ -2326,6 +2323,21 @@ def _self_test_cases(fake: dict):
         assert rc == OK, f"⛔ rc={rc} — {err!r}"
         assert without_observed(text) == head.replace("id: F-NNN", "id: F-002") + body.replace("# F-NNN —", "# F-002 —", 1), \
             f"⛔ id 줄 · H1 머리 밖의 F-NNN 이 바뀌었거나 둘이 안 바뀌었다 — {text!r}"
+
+    def c_quoted_commented_id(tmp):
+        # F-847 ④ ⑥ — 따옴표 · 주석이 달린 자리표시도 자리표시다(공용 판독) · 바꾸는 것은 따옴표 안 값뿐이다
+        root, _ = mk(tmp, ["F-001-alpha"])
+        src = head.replace("id: F-NNN", 'id: "F-NNN"  # 자리표시')
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, src + "# F-NNN — 새 결함\n")))
+        text = saved(root)
+        assert rc == OK and without_observed(text).startswith('---\nid: "F-002"  # 자리표시\n'), f"⛔ rc={rc} — {err!r} {text!r}"
+
+    def c_inline_tick_h1(tmp):
+        # F-847 ③ — 인라인 ```코드``` 줄은 울타리를 열지 않는다 · 그 뒤 첫 H1 자리표시도 바꾼다
+        root, _ = mk(tmp, ["F-001-alpha"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft(tmp, head + "```cfg``` 는 인라인 코드다 — 울타리가 아니다\n\n# F-NNN — 새 결함\n")))
+        text = saved(root)
+        assert rc == OK and "\n# F-002 — 새 결함\n" in text, f"⛔ rc={rc} — {err!r} {text!r}"
 
     def c_fenced_example(tmp):
         root, _ = mk(tmp, ["F-001-alpha"])
@@ -2479,7 +2491,9 @@ def _self_test_cases(fake: dict):
         assert rc4 == REJECT and "이미 처분됐다" in err4 and disposed(root, "rejected", "F-002-beta")[2] == 1, \
             f"⛔ rejected 뒤 applied-outside rc={rc4} — {err4!r}"
 
-    for n, f in [("new-entry-keeps-body-placeholder", c_body_placeholder), ("new-entry-keeps-fenced-example", c_fenced_example),
+    for n, f in [("new-entry-keeps-body-placeholder", c_body_placeholder), ("new-entry-quoted-commented-id", c_quoted_commented_id),
+                 ("new-entry-inline-tick-h1", c_inline_tick_h1),
+                 ("new-entry-keeps-fenced-example", c_fenced_example),
                  ("new-entry-legacy-f000", c_legacy_f000), ("new-entry-h1-missing-ok", c_h1_missing),
                  ("new-entry-rejects-missing-id", rejects_id("id: F-NNN\n", "", "`id:` 줄이 없다")),
                  ("new-entry-rejects-numbered-id", rejects_id("id: F-NNN\n", "id: F-123\n", "이미 번호다")),

@@ -24,7 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
-
+# fz-readers: waived fence — A/B 작업 로그의 실행 표를 울타리 밖에서 센다(GFM 3칸 들여쓰기 규칙 · 레지스트리 · 릴리즈 노트 밖 문서)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import md_section  # noqa: E402 — 형제 모듈(절 추출 공용 · F-335 ⑰)
 

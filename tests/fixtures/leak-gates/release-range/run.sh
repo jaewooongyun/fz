@@ -53,6 +53,8 @@ done
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || { echo "UNRUN: $c 부재 — 픽스처를 만들 수 없다"; exit 2; }; done
 # 사본으로 돌릴 것 — 출하 게이트 · 누수 규칙 정본 · ③-b 노트 표 검사기와 그것이 import 하는 형제 모듈
 SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py health_select.py"
+# 형제 모듈은 있으면 복사한다 — 공용 판독기가 생기기 전 옛 트리(--tree)엔 없다. 필요한지는 아래 의존 대조가 가른다
+for s in fz_readers.py fz_readers_selftest.py; do [ -f "$TREE/scripts/$s" ] && SRCS="$SRCS $s"; done
 for s in $SRCS; do [ -f "$TREE/scripts/$s" ] || { echo "UNRUN: 대상 부재 — scripts/$s"; exit 2; }; done
 # SRCS 가 진입점의 실제 의존과 맞는가 — 진입점 코드 줄이 부르는 `scripts/<이름>.py|sh` 와 사본 모듈이 import 하는 형제 모듈이
 #    SRCS(+ ④ 스텁) 밖이면 준비 실패다. 진입점이 새 도우미를 부르게 되면 여기서 멈춘다(SRCS 에 더한다). 실제 health-check 는

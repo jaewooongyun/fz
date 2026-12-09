@@ -551,7 +551,8 @@ def self_test() -> int:
                 os.makedirs(os.path.join(r, "plug", "scripts"))
                 os.makedirs(os.path.join(r, "plug", ".claude-plugin"))
                 script = shutil.copy(me, os.path.join(r, "plug", "scripts"))
-                shutil.copy(os.path.join(os.path.dirname(me), "fz_wf_view.py"), os.path.join(r, "plug", "scripts"))   # 형제 모듈(출력)
+                for sib in ("fz_wf_view.py", "fz_readers.py"):   # 형제 모듈(출력 · 판독)
+                    shutil.copy(os.path.join(os.path.dirname(me), sib), os.path.join(r, "plug", "scripts"))
                 manifest = os.path.join(r, "plug", ".claude-plugin", "plugin.json")
                 with open(manifest, "w", encoding="utf-8") as fh:
                     fh.write('{"name": "example-plugin", "version": "0.0.1"}\n')
@@ -644,6 +645,20 @@ def self_test() -> int:
         (state, unfinish, "used=1 suspect=0 fallback=0 undecided=0 n/a=1",
          lambda lines, keys: None if sorted(keys or {}) == ["sess/agent-d1", "sess/wf_sw1"] else f"끝나지 않은 실행의 열쇠: {keys}"),
         (state, finish, "MCP_SWEEP runs=2 used=0 suspect=2 ", None)])
+
+    def disorder(sess):   # F-847 ② — 결과 줄의 key 만 바꾼다: agentId 집합은 맞아도 어느 시작의 결과인지 모른다(끝남이 아니다)
+        p = os.path.join(sess, "subagents", "workflows", "wf_sw2", "journal.jsonl")
+        with open(p, "r", encoding="utf-8") as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+        with open(p, "w", encoding="utf-8") as fh:
+            for ev in rows:
+                if ev.get("type") == "result":
+                    ev["key"] = "%s-x" % ev.get("key")
+                fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+
+    sweep_cell("journal-disorder", "mcp-sweep", [
+        (state, disorder, None, lambda lines, keys: None if "sess/wf_sw2" not in (keys or {}) and "sess/wf_sw1" in (keys or {})
+         else f"순서 결손 실행의 열쇠: {keys}")])
 
     def main_log(sess):   # 본 대화 기록(세션 폴더와 같은 이름의 형제 파일)의 Skill 호출 — fz 밖 하나 · fz 하나
         call = lambda i, name: {"type": "tool_use", "id": f"m{i}", "name": "Skill", "input": {"skill": name}}
@@ -791,11 +806,13 @@ def self_test() -> int:
     r8 = tempfile.mkdtemp(prefix="fzwf-hold-")
     try:
         write_agents(os.path.join(r8, "agents"))
+        with open(os.path.join(r8, "agents", "quoted.md"), "w", encoding="utf-8") as fh:   # F-847 ⑥ — 감싼 따옴표 · 주석은 값이 아니다(공용 판독)
+            fh.write('---\nname: quoted\ntools: "mcp__plugin_fz_serena__find_symbol, Read"  # 메모\n---\n')
         got = wfm.symbol_holders(os.path.join(r8, "agents")) if hasattr(wfm, "symbol_holders") else "symbol_holders 없음"
-        if got =={"fz:plan-structure", "fz:plan-impact", "fz:review-quality"}:
+        if got == {"fz:plan-structure", "fz:plan-impact", "fz:review-quality", "fz:quoted"}:
             passed += 1
         else:
-            fails.append(f"mcp-sweep/holders: {got} (기대 심볼 도구 선언이 있는 세 종류 — 본문 줄 · 큐레이터 제외)")
+            fails.append(f"mcp-sweep/holders: {got} (기대 심볼 도구 선언이 있는 네 종류 — 본문 줄 · 큐레이터 제외 · 따옴표 값 포함)")
     finally:
         shutil.rmtree(r8, ignore_errors=True)
     # 일반 모드(--wf · --only-agent 없음)는 정의 폴더에 정의돼 있고 심볼 도구가 없는 종류의 워커를 세지 않는다 — 남는 워커가 없으면 해당 없음.
@@ -979,7 +996,7 @@ def self_test() -> int:
             fails.append(f"낱말-표 짝: 원문 낱말 {len(words)}개 · 어긋남 {gaps or '없음'} · 못 잡은 표 변이 {missed or '없음'}")
 
     # 요약 줄의 묶음 수는 손으로 적는다 — 묶음 합이 총수와 다르면 셀을 더하고 묶음 수를 고치지 않은 것이다(요약이 셀 수를 속이지 않게)
-    groups = (("양성", 1), ("음성", 7), ("mcp-audit", 53), ("심볼 결과 판독", 3), ("mcp-sweep", 22), ("sweep-row", 3),
+    groups = (("양성", 1), ("음성", 7), ("mcp-audit", 53), ("심볼 결과 판독", 3), ("mcp-sweep", 23), ("sweep-row", 3),
               ("stage 규칙", 1), ("usage 중복", 1), ("advisor 스톨", 3), ("시도 구분", 1), ("낱말-표 짝", 1),
               ("전달 요청", 1))
     total = passed + len(fails)

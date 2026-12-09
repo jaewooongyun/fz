@@ -35,7 +35,7 @@ Claude 문서 모드(`--claude-docs`) — Swift 기준 줄에 프로젝트 조�
 exit: 0=충족 · 1=위반 · 2=측정 실패(⛔ 통과 아님 — 스킬 0개 · 기준값을 읽지 못함)
 """
 from __future__ import annotations
-
+# fz-readers: waived fence — GPT 스킬 · 에이전트 문서의 Project Rules 절을 울타리 밖에서 찾는다(레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import os
 import pathlib

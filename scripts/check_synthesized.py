@@ -21,7 +21,7 @@ exit: 0 PASS · 1 VIOLATION(별칭 충돌 · id 없음 · 모르는 severity) ·
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
-
+# fz-readers: waived human — `origin` 은 리뷰 이슈의 출처 칸(regression · pre-existing)이다 — 대화록의 사람 글 판별이 아니다
 import argparse
 import json
 import os

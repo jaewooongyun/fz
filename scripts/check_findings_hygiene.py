@@ -25,12 +25,13 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter · 울타리 · 사람 글 판독의 한 곳)
+
 OK, VIOLATION, UNRUN = 0, 1, 2
 # ⛔ 캡처에 접미 문자를 포함한다 — `F-123a` 를 `F-123` 으로 접으면 서로 다른 발견이 중복으로
 #    보이고, INDEX 대조에서도 키가 어긋난다(이전 판은 `i[:5]` 로 잘라 맞추고 있었다).
 SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
-FM = re.compile(r"\A---\n(.*?)\n---", re.S)
-STATUS = re.compile(r"^status:\s*(\S+)", re.M)
 # INDEX 등재 판정 단위 = 표 행(규약 8). 산문 언급은 등재가 아니다.
 # ⛔ 이름·뜻(문서 어디서든 첫 칸이 ID 인 표 행)을 바꾸지 않는다 — `eject_findings.py` 가 importlib 로 빌려
 #    문서 전체에서 배출분 행을 지운다. 절 구분은 `index_rows` · `queue_rows` 가 이 위에 얹는다.
@@ -40,31 +41,21 @@ IDX_ROW = re.compile(r"^\|\s*\*{0,2}(F-\d{3}[a-z]?)\*{0,2}\s*\|", re.M)
 ROW_ENTRY_LINK = re.compile(r"\]\((?:\./)?entries/((F-\d{3}[a-z]?)-[^)\s/]+)\.md\)")   # (slug, ID) — slug 문자 집합은 배출 INDEX_LINK 와 같다
 QUEUE_HEAD = re.compile(r"^##\s+대기열(\s|$)")
 SECTION_HEAD = re.compile(r"^#{1,2}\s")       # 대기열 절은 다음 `#`·`##` 제목에서 끝난다(`###` 는 안쪽)
-FENCE = re.compile(r"^\s*(```|~~~)")
-FENCE_RUN = re.compile(r"^\s*(`{3,}|~{3,})")    # `_fence_free` — 여는 펜스의 문자 · 길이를 기억한다
 DUMP_LINE = re.compile(r"^(=== |\d+:\| F-\d{3})")
-TITLE_LINE = re.compile(r"^title:\s*(.*?)\s*$", re.M)
 H1_ID = re.compile(r"^F-\d{3}[a-z]?\s*[—·:\-]*\s*")
 SHINGLE_MIN, CONTAIN_MIN = 40, 0.8            # 본문 근접 중복: 4-gram ≥40 개 · 포함도 ≥0.8 (M1 실측 오탐 0)
 CANON_STATUS = {"open", "proposed"}
 # ⛔ `p_id` 는 **선택** 필드다(A5 계약) — 없는 것은 위반이 아니라 *미분류* 다.
 #    형식은 실측 규약 `P{tier}-{letter}` 를 따른다(`P1-B`·`P2-A` — slug 가 아니다).
-P_ID_LINE = re.compile(r"^p_id:\s*(\S+)", re.M)
 P_ID_OK = re.compile(r"^P[0-9]-[A-Z]$")
 # 측정 필드(README §4 — 2026-10-29). 셋 다 선택 필드다 — 없는 것은 위반이 아니다.
 AXES = {"tool", "measure", "review", "reasoning", "false-green", "plan", "not-fired", "doc", "registry", "works"}
-AXIS_LINE = re.compile(r"^axis:\s*(\S+)", re.M)
-RECURS_LINE = re.compile(r"^recurs_of:\s*\[?\s*(F-\d{3}[a-z]?)", re.M)
-CANON_LINE = re.compile(r"^canonical:\s*(\S+)", re.M)
+RECURS_ID = re.compile(r"\[?\s*(F-\d{3}[a-z]?)")   # `recurs_of:` 값(`F-NNN` · `[F-NNN, …]`)의 첫 ID
 # INDEX 한 줄이 자기 title 보다 남의 title 에 가까운가(F-449). 2026-10-29 실 레지스트리 교정 전 7행 · 뒤 0행에서 정한 값.
 ONELINER_OTHER_MIN, ONELINER_MARGIN, ONELINER_HEAD = 0.6, 0.15, 120
 # 배출 축(README §4 applied · applied_ref · distinct_cause). 셋 다 선택 필드다.
 # ⛔ 이 축들은 [WARN] · [INFO] 표지 줄만 낸다 — 위반 계수와 exit 를 바꾸지 않는다(기존 레지스트리 일괄 위반 방지).
-APPLIED_LINE = re.compile(r"^applied:[ \t]*([^\s#]*)", re.M)
-APPLIED_REF_LINE = re.compile(r"^applied_ref:[ \t]*([^\s#]*)", re.M)
-DISTINCT_LINE = re.compile(r"^distinct_cause:[ \t]*\S", re.M)
-FCLASS_LINE = re.compile(r"^failure_class:[ \t]*([^\s#]+)", re.M)
-DATE_LINE = re.compile(r"^date:[ \t]*(\d{4}-\d{2}-\d{2})", re.M)
+ISO_DAY_HEAD = re.compile(r"\d{4}-\d{2}-\d{2}")   # `date:` 값 앞머리의 날짜 — 클래스 불일치 계수의 기준일
 # 재발 사슬 관측이 이만큼 쌓이고 live 가 남았으면 apply-now 후보로 낸다(F-071 — 관측 3개든 1개든 대기열의 같은 줄에 있었다)
 APPLY_NOW_MIN = 3
 APPLIED_VALUES = ("full", "partial", "none")
@@ -77,15 +68,11 @@ OPEN_DISP = re.compile(r"^- 열어 둠:\s*(.+?)\s*$", re.M)
 NO_OBS = re.compile(r"관측이 없다|관측 없음|관측이 없었다")
 BOILER_MIN = 5   # 같은 열어 둠 사유가 이만큼이면 엔트리마다 판정하지 않고 일괄로 적은 흔적이다(round 2: 28건이 한 문구)
 # 출구 축(README §0 — live 엔트리마다 조건 · 기한 · 소유자). 기한 계산은 `report_stale_findings.deadline_of` 한 곳이다
-EXIT_LINE = re.compile(r"^exit_condition:[ \t]*(.*?)[ \t]*$", re.M)
-OWNER_LINE = re.compile(r"^owner:[ \t]*(.*?)[ \t]*$", re.M)
 # frontmatter id ↔ 파일 이름 번호(`SLUG` 의 ID · 접미 포함) — 어긋남은 `--strict` 에서만 위반이다(기본 모드는 보고 줄만)
-ID_LINE = re.compile(r"^id:[ \t]*(.*?)[ \t]*$", re.M)
 # gap_type 값 표 — 정본은 레지스트리 README §4 표이고 이것은 그 사본이다(동기화 검사 없음 · README 표를 바꾸면 여기도 고친다).
 # 표 밖 값은 [INFO] 로만 센다 — 위반 아님 · exit 무관
 GAP_TYPES = {"absent", "scope-gap", "not-fired", "tradeoff", "overcost", "low-yield", "false-block", "conflict", "misplaced",
              "serial", "undiscoverable", "stale-premise"}
-GAP_TYPE_LINE = re.compile(r"^gap_type:[ \t]*([^#\n]*?)[ \t]*(?:#.*)?$", re.M)   # 값 전체(주석 앞까지) — 첫 낱말만 보면 `serial retry` 가 정규값이 된다
 
 
 
@@ -125,13 +112,8 @@ def index_rows(text: str):
 
     ⛔ 펜스 안 줄은 제목도 행도 아니다 — `## 다음 ID` 의 bash 예시처럼 코드 블록 속 `#`·`|` 를 읽으면 절이 갈린다.
     """
-    out, sec, inq, fence = [], None, False, False
-    for n, line in enumerate(text.splitlines(), 1):
-        if FENCE.match(line):
-            fence = not fence
-            continue
-        if fence:
-            continue
+    out, sec, inq = [], None, False
+    for n, line in fz_readers.unfenced_lines(text):   # 여닫는 줄 · 안쪽 줄은 빠진다(CommonMark — 같은 글자 · 같거나 긴 닫는 줄)
         if SECTION_HEAD.match(line):
             sec, inq = line.strip(), bool(QUEUE_HEAD.match(line))
             continue
@@ -178,30 +160,22 @@ def _stale_module():
     return mod
 
 
-def _blank(v: str) -> bool:
-    """값이 비었는가 — 공백 · 따옴표만 · 주석만(`# TODO`)은 빈 값이다(YAML 주석은 줄 첫머리나 공백 뒤 `#`)."""
-    return not re.sub(r"(^|\s)#.*$", "", v).strip().strip("\"'").strip()
-
-
 def exit_gaps(text: str, st, days: int):
     """출구 정의(README §0) 한 곳 — (어긴 요소 목록, 기한, 기한 출처). 빈 목록이면 출구 있음.
 
     ① frontmatter `exit_condition:` 이 비지 않았다 ② 기한을 계산할 수 있다(`st.deadline_of` — st 는 report_stale_findings 모듈)
     ③ `owner:` 가 없으면 플러그인 소유 · 있으면 비지 않은 값. 위생 출구 축과 배출 `--new-entry` 가 같이 쓴다.
     """
-    m = FM.match(text)
-    fm = m.group(1) if m else ""
+    fm = fz_readers.frontmatter(text) or {}   # 값 = 주석 · 따옴표를 걷은 것 — 공백 · `""` · `# TODO` 만 있으면 빈 값
     why = []
-    c = EXIT_LINE.search(fm)
-    if not c or _blank(c.group(1)):
+    if fz_readers.value_blank(fm.get("exit_condition")):   # 따옴표 안 공백만도 빈 값
         why.append("조건(exit_condition)")
     due, src = st.deadline_of(text, days)
     if due is None:
         why.append({"deadline-invalid": "기한(deadline 형식 틀림)", "clock-invalid": "기한(date · last_observed 형식 틀림)",
                     "recheck-invalid": "기한(recheck_on 은 class obsolescence 전용 · 꼴 model-generation/<공급자>/<기준>)"}
                    .get(src, "기한(date · last_observed · deadline 없음)"))
-    o = OWNER_LINE.search(fm)
-    if o and _blank(o.group(1)):
+    if "owner" in fm and fz_readers.value_blank(fm["owner"]):
         why.append("소유자(owner: 빈 값)")
     return why, due, src
 
@@ -264,7 +238,7 @@ def _writer_leak(text: str):
     남았을 때 잔재다 — `EOF` · 빈 줄 · `cat > "$FD/F-077-…"`(다음 엔트리) 와 본문 끝의 `EOF` 가 실제 레지스트리 꼴이다(리뷰 R1).
     """
     raw = text.splitlines()
-    free = list(_fence_free(text))
+    free = list(fz_readers.unfenced_lines(text))
     for k, (n, line) in enumerate(free):
         if WRITER_LINE.match(line):
             return n, line
@@ -278,36 +252,18 @@ def _writer_leak(text: str):
     return None
 
 
-def _fence_free(text: str):
-    """(줄 번호, 줄) — 펜스 밖 줄만.
-
-    닫는 펜스는 여는 펜스와 같은 문자 · 같거나 긴 길이 · 뒤가 공백뿐일 때만이다(CommonMark). 네 백틱 펜스 안에 인용한 세 백틱
-    예시를 경계로 읽으면 인용한 명령이 펜스 밖으로 나와 정상 엔트리가 위반이 된다(리뷰 R3).
-    """
-    fence = None
-    for n, line in enumerate(text.splitlines(), 1):
-        m = FENCE_RUN.match(line)
-        if fence is None:
-            if m:
-                fence = m.group(1)
-                continue
-            yield n, line
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line[m.end():].strip():
-            fence = None
+def _recurs(fm: dict):
+    """frontmatter 사전의 `recurs_of:` 첫 ID — 없거나 ID 가 아니면 None."""
+    m = RECURS_ID.match(fm.get("recurs_of") or "")
+    return m.group(1) if m else None
 
 
 def _doc_keys(text: str):
     """엔트리 한 편의 (frontmatter title, 정규화 H1, 본문 4-gram 집합)."""
-    m = FM.match(text)
-    title = ""
-    if m:
-        tm = TITLE_LINE.search(m.group(1))
-        if tm:
-            title = tm.group(1).split("  #")[0].strip()
-            if len(title) >= 2 and title[0] == title[-1] and title[0] in "\"'":
-                title = title[1:-1].strip()
-    body = text[m.end():] if m else text
-    h1 = next((H1_ID.sub("", line[2:].strip()).strip() for _, line in _fence_free(body) if line.startswith("# ")), "")
+    fm = fz_readers.frontmatter(text)
+    title = (fm or {}).get("title") or ""
+    body = text if fm is None else fz_readers.frontmatter_body(text)
+    h1 = next((H1_ID.sub("", line[2:].strip()).strip() for _, line in fz_readers.unfenced_lines(body) if line.startswith("# ")), "")
     b2 = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     b2 = re.sub(r"^# F-\d{3}[a-z]?", "#", b2, flags=re.M)
     w = re.findall(r"\w+", b2)
@@ -355,7 +311,7 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
         print("  [--strict] INDEX 대기열 밖 행: 미판정 (INDEX.md 없음)")
     else:
         outside = [r for r in idx_rows_all if not r[3]]
-        if not any(QUEUE_HEAD.match(line) for _, line in _fence_free(idx_text)):
+        if not any(QUEUE_HEAD.match(line) for _, line in fz_readers.unfenced_lines(idx_text)):
             print("  [--strict] ⛔ INDEX 에 `## 대기열` 절이 없다 — 모든 표 행이 대기열 밖이다")
         show("INDEX 대기열 밖 행(## 대기열 절 밖 표 행)", outside, lambda r: f"{r[1]} (INDEX.md:{r[0]} · 절 {r[2] or '없음'})")
         counts["대기열 밖"] = len(outside)
@@ -435,11 +391,10 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
     # ⛔ 키 "id 어긋남" 은 호출자가 `--strict` 일 때만 위반으로 남긴다 — 기본 모드는 이 보고 줄만(다른 설치자 레지스트리 갱신 경로)
     id_bad = []
     for d in sorted(docs):
-        m = FM.match(docs[d])
-        im = ID_LINE.search(m.group(1)) if m else None
+        im = (fz_readers.frontmatter(docs[d]) or {}).get("id")
         fid = SLUG.match(d.split("/", 1)[1]).group(1)
-        if im and im.group(1) != fid:
-            id_bad.append(f"{d}: id={im.group(1) or '(빈 값)'} · 파일 이름 {fid}")
+        if im is not None and im != fid:
+            id_bad.append(f"{d}: id={im or '(빈 값)'} · 파일 이름 {fid}")
     show("id ↔ 파일 이름 번호 어긋남(live · .archive — --strict 에서만 위반)", id_bad)
     counts["id 어긋남"] = len(id_bad)
 
@@ -447,17 +402,16 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
     known = {SLUG.match(d.split("/", 1)[1]).group(1) for d in docs if SLUG.match(d.split("/", 1)[1])}
     bad_axis, bad_rec, bad_canon = [], [], []
     for d in sorted(texts):
-        m = FM.match(texts[d])
-        fm = m.group(1) if m else ""
-        a = AXIS_LINE.search(fm)
-        if a and a.group(1) not in AXES:
-            bad_axis.append(f"{d}: axis={a.group(1)}")
-        r = RECURS_LINE.search(fm)
-        if r and r.group(1) not in known:
-            bad_rec.append(f"{d}: recurs_of={r.group(1)} — entries · .archive 어디에도 없다")
-        c = CANON_LINE.search(fm)
+        fm = fz_readers.frontmatter(texts[d]) or {}
+        a = fm.get("axis")
+        if a and a not in AXES:
+            bad_axis.append(f"{d}: axis={a}")
+        r = _recurs(fm)
+        if r and r not in known:
+            bad_rec.append(f"{d}: recurs_of={r} — entries · .archive 어디에도 없다")
+        c = fm.get("canonical")
         if c:
-            p = c.group(1).strip("`'\"")
+            p = c.strip("`'\"")
             if p.startswith(("/", "~")):
                 bad_canon.append(f"{d}: canonical={p} — 레지스트리 밖이다(작업 폴더 정리로 함께 사라진다 · F-450)")
             elif not (root / p).exists():
@@ -510,7 +464,7 @@ def _strict_axes(root: pathlib.Path, texts: dict, live_slugs: set, live_ids: set
         targets["INDEX.md"] = idx_text
     dumps = []
     for d in sorted(targets):
-        lines = [(n, line) for n, line in _fence_free(targets[d]) if DUMP_LINE.match(line)]
+        lines = [(n, line) for n, line in fz_readers.unfenced_lines(targets[d]) if DUMP_LINE.match(line)]
         if lines:
             dumps.append(f"{d}: {len(lines)}줄 · 첫 줄 :{lines[0][0]} `{lines[0][1][:60]}`")
     show("펜스 밖 INDEX 덤프(^=== · ^NN:| F-NNN)", dumps)
@@ -545,13 +499,10 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
     """
     fm_of, applied_of, fclass_of = {}, {}, {}
     for d, t in texts.items():
-        m = FM.match(t)
-        fm_of[d] = m.group(1) if m else ""
+        fm_of[d] = fz_readers.frontmatter(t) or {}
         sid = SLUG.match(d.split("/", 1)[1]).group(1)
-        a = APPLIED_LINE.search(fm_of[d])
-        applied_of[sid] = a.group(1) if a else None
-        c = FCLASS_LINE.search(fm_of[d])
-        fclass_of[sid] = c.group(1) if c else None
+        applied_of[sid] = fm_of[d].get("applied")
+        fclass_of[sid] = fm_of[d].get("failure_class") or None
     arc_paths = {}
     if arc.is_dir():
         for p in list_md(arc):
@@ -566,30 +517,27 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
         if p is None:
             return None
         try:
-            m = FM.match(read_or_raise(p))
+            return (fz_readers.frontmatter(read_or_raise(p)) or {}).get("failure_class") or None
         except Unreadable:
             return None
-        c = FCLASS_LINE.search(m.group(1)) if m else None
-        return c.group(1) if c else None
 
     bad_val, no_ref, mismatch, legacy = [], [], [], []
     for d in sorted(fm_of):
         fm = fm_of[d]
         sid = SLUG.match(d.split("/", 1)[1]).group(1)
         val = applied_of[sid]
-        if APPLIED_LINE.search(fm) and val not in APPLIED_VALUES:
+        if "applied" in fm and val not in APPLIED_VALUES:
             bad_val.append(f"{d}: applied={val or '(빈 값)'}")
-        r = APPLIED_REF_LINE.search(fm)
-        if val in ("full", "partial") and not (r and r.group(1)):
+        if val in ("full", "partial") and not fm.get("applied_ref"):
             no_ref.append(f"{d}: applied={val} 인데 applied_ref 가 없다")
-        rec = RECURS_LINE.search(fm)
-        if not rec or DISTINCT_LINE.search(fm):
+        rec = _recurs(fm)
+        if not rec or fm.get("distinct_cause"):
             continue
-        mine, theirs = fclass_of[sid], fclass(rec.group(1))
+        mine, theirs = fclass_of[sid], fclass(rec)
         if mine and theirs and mine != theirs:
-            dt = DATE_LINE.search(fm)
-            row = f"{d}: recurs_of={rec.group(1)} · {mine} ≠ {theirs}"
-            (mismatch if dt and dt.group(1) >= RECURS_ALIGN_FROM else legacy).append(row)
+            dt = ISO_DAY_HEAD.match(fm.get("date") or "")
+            row = f"{d}: recurs_of={rec} · {mine} ≠ {theirs}"
+            (mismatch if dt and dt.group(0) >= RECURS_ALIGN_FROM else legacy).append(row)
 
     def show(label, items):
         print(f"  [WARN] {label}: {len(items)}")
@@ -612,19 +560,18 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
     # apply-now 후보 — recurs_of 를 끝까지 따라간 사슬 하나 = 같은 실패의 관측들. archive 를 지난 사슬도 센다(재관측 절은 live 본문만)
     rec_of = {}
     for d, fm in fm_of.items():
-        rec = RECURS_LINE.search(fm)
+        rec = _recurs(fm)
         if rec:
-            rec_of[SLUG.match(d.split("/", 1)[1]).group(1)] = rec.group(1)
+            rec_of[SLUG.match(d.split("/", 1)[1]).group(1)] = rec
     for aid, ap in arc_paths.items():
         if aid in applied_of:
             continue
         try:
-            m = FM.match(read_or_raise(ap))
+            rec = _recurs(fz_readers.frontmatter(read_or_raise(ap)) or {})
         except Unreadable:
             continue
-        rec = RECURS_LINE.search(m.group(1)) if m else None
         if rec:
-            rec_of[aid] = rec.group(1)
+            rec_of[aid] = rec
 
     def chain_root(x):
         seen = set()
@@ -637,7 +584,7 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
     # 후보 계수가 굶지 않는다. 사슬 3 ID 와 엔트리 1 + 재관측 절 2 는 같은 관측 3 이다
     reobs = {}
     for d, t in texts.items():
-        k = len(REOBS_HEAD.findall("\n".join(ln for _, ln in _fence_free(t))))
+        k = len(REOBS_HEAD.findall("\n".join(ln for _, ln in fz_readers.unfenced_lines(t))))
         if k:
             reobs[SLUG.match(d.split("/", 1)[1]).group(1)] = k
     groups = {}
@@ -661,7 +608,7 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
     contra, reasons = [], {}
     for d in sorted(texts):
         sid = SLUG.match(d.split("/", 1)[1]).group(1)
-        text = "\n".join(ln for _, ln in _fence_free(texts[d]))
+        text = "\n".join(ln for _, ln in fz_readers.unfenced_lines(texts[d]))
         disp = OPEN_DISP.findall(text)
         if not disp:
             continue
@@ -684,11 +631,9 @@ def _gap_type_info(texts: dict):
     """
     outside, blank, dash = {}, 0, 0
     for d in sorted(texts):
-        m = FM.match(texts[d])
-        g = GAP_TYPE_LINE.search(m.group(1)) if m else None
-        if not g:
+        v = (fz_readers.frontmatter(texts[d]) or {}).get("gap_type")   # 값 전체(주석 앞까지) — 첫 낱말만 보면 `serial retry` 가 정규값이 된다
+        if v is None:
             continue
-        v = g.group(1)
         if not v:
             blank += 1
         elif v == "-":
@@ -738,11 +683,10 @@ def _check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
             unread.append(str(e))
             continue
         texts[f"entries/{p.stem}"] = t
-        m = FM.match(t)
-        if m:
-            sm = STATUS.search(m.group(1))
-            if sm:
-                val = sm.group(1).split("#")[0].strip()
+        fm = fz_readers.frontmatter(t)
+        if fm is not None:
+            if "status" in fm:
+                val = fm["status"]
                 if val not in CANON_STATUS:
                     resolved.append(f"{p.name}: status={val}")
             else:
@@ -751,14 +695,12 @@ def _check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
                 no_status.append(f"{p.name}: frontmatter 에 status 줄 없음")
         else:
             no_status.append(f"{p.name}: frontmatter 블록 자체가 없음")
-        if m:
-            pm = P_ID_LINE.search(m.group(1))
-            if pm:
-                v = pm.group(1).split("#")[0].strip()
-                if P_ID_OK.match(v):
-                    p_ids.setdefault(v, []).append(p.name)
-                else:
-                    bad_pid.append(f"{p.name}: p_id={v} (형식 `P{{tier}}-{{letter}}` 아님)")
+        if fm is not None and "p_id" in fm:
+            v = fm["p_id"]
+            if P_ID_OK.match(v):
+                p_ids.setdefault(v, []).append(p.name)
+            else:
+                bad_pid.append(f"{p.name}: p_id={v} (형식 `P{{tier}}-{{letter}}` 아님)")
         by_id.setdefault(SLUG.match(p.stem).group(1), []).append(p.name)
 
     if unread:
@@ -910,18 +852,16 @@ def drain(root: pathlib.Path) -> int:
         return UNRUN
     todo, pending = [], []
     for p in files:
-        m = FM.match(read_or_raise(p))
-        fm = m.group(1) if m else ""
-        c = EXIT_LINE.search(fm)
-        if not (c and REPAIR_EXIT.match(c.group(1))):
+        fm = fz_readers.frontmatter(read_or_raise(p)) or {}
+        c = fm.get("exit_condition") or ""
+        if not REPAIR_EXIT.match(c):
             continue
-        a = APPLIED_LINE.search(fm)
-        if a and a.group(1) == "full":
-            r = APPLIED_REF_LINE.search(fm)
-            if r and r.group(1) == "pending":
+        a = fm.get("applied")
+        if a == "full":
+            if fm.get("applied_ref") == "pending":
                 pending.append(p.stem[:5])
         else:
-            todo.append(f"{p.stem[:5]} ({a.group(1) if a else 'applied 없음'}) — {c.group(1)[:60]}")
+            todo.append(f"{p.stem[:5]} ({'applied 없음' if a is None else a}) — {c[:60]}")
     for t in todo:
         print(f"  미수리 {t}")
     print(f"[INFO] 수리됨 · 커밋 대기(applied_ref: pending): {len(pending)}" + (f" — {' '.join(pending)}" if pending else ""))
@@ -1398,6 +1338,23 @@ def self_test():
         rc, out = both(r)
         assert rc == OK and "[WARN] applied_ref 누락: 0" in out and "[WARN] applied 값 위반: 0" in out, f"⛔ pending 을 위반으로 셌다\n{out}"
 
+    def c_fm_value_rule(tmp):
+        # F-847 ④ ⑥ — 빈 `axis:` 는 다음 줄을 값으로 읽지 않는다 · 따옴표 · 주석은 값이 아니다(공용 판독 fz_readers)
+        r = full(tmp)
+        fm_add(r, "F-002-beta", 'axis:\napplied: "full"  # 메모\napplied_ref: abc1234\n')
+        rc, out = both(r)
+        axis = next((ln for ln in out.splitlines() if "axis 값 비정규" in ln), "")
+        assert rc == OK and "[WARN] applied 값 위반: 0" in out and "[WARN] applied_ref 누락: 0" in out and axis.endswith(": 0"), \
+            f"⛔ 따옴표 · 주석 applied 나 빈 axis 다음 줄을 값으로 읽었다 rc={rc}\n{out}"
+
+    def c_index_inline_backticks(tmp):
+        # F-847 ③ — INDEX 의 인라인 ```코드``` 줄은 울타리를 열지 않는다(옛 토글 판독은 뒤 표 행을 전부 숨겨 미등재로 셌다)
+        r = full(tmp)
+        idx = r / "INDEX.md"
+        idx.write_text(idx.read_text(encoding="utf-8").replace("\n", "\n```cfg``` 는 인라인 코드다 — 울타리가 아니다\n", 1), encoding="utf-8")
+        rc, out = both(r)
+        assert rc == OK, f"⛔ 인라인 백틱 줄 뒤 INDEX 행을 못 읽었다 rc={rc}\n{out}"
+
     def c_reflect_heading_only(tmp):
         r = full(tmp)
         p = r / "entries" / "F-002-beta.md"
@@ -1545,7 +1502,9 @@ def self_test():
         case(n, f)
 
     for n, f in [("applied-value-invalid-warn", c_applied_value_invalid), ("applied-ref-missing-warn", c_applied_ref_missing),
-                 ("applied-ref-pending-ok", c_applied_ref_pending), ("reflect-heading-only-no-warn", c_reflect_heading_only),
+                 ("applied-ref-pending-ok", c_applied_ref_pending), ("fm-value-rule-quoted-comment-empty", c_fm_value_rule),
+                 ("index-inline-backticks-not-fence", c_index_inline_backticks),
+                 ("reflect-heading-only-no-warn", c_reflect_heading_only),
                  ("promoted-evidence-live", c_promoted_live), ("promoted-evidence-applied-ok", c_promoted_applied_ok),
                  ("promoted-evidence-no-ledger-unjudged", c_promoted_no_ledger), ("recurs-class-mismatch-new", c_recurs_mismatch_new),
                  ("recurs-class-mismatch-legacy-info", c_recurs_mismatch_legacy), ("recurs-distinct-cause-ok", c_recurs_distinct_ok),
@@ -1710,14 +1669,17 @@ def self_test():
                  ("exit-spaces-only", exit_bad("exit_condition: 시험 조건\n", "exit_condition:    \n", "조건(exit_condition)")),
                  ("exit-quotes-only", exit_bad("exit_condition: 시험 조건\n", 'exit_condition: ""\n', "조건(exit_condition)")),
                  ("exit-comment-only", exit_bad("exit_condition: 시험 조건\n", "exit_condition: # TODO\n", "조건(exit_condition)")),
+                 ("exit-comment-no-space", exit_bad("exit_condition: 시험 조건\n", "exit_condition: #TODO\n", "조건(exit_condition)")),
                  ("exit-owner-comment-only", exit_bad("status: open\n", "status: open\nowner: # 나중에\n", "소유자(owner: 빈 값)")),
                  ("exit-invalid-date-no-crash", exit_bad("date: 2026-11-01\n", "date: 2026-02-30\n", "기한(date · last_observed 형식 틀림)")),
-                 ("exit-observed-comment-no-fallback", exit_bad("date: 2026-11-01\n", "date: 2026-11-01\nlast_observed: 2026-11-20  # 재관측\n",
+                 ("exit-observed-invalid-no-fallback", exit_bad("date: 2026-11-01\n", "date: 2026-11-01\nlast_observed: 2026-11-20 재관측\n",
                                                                "기한(date · last_observed 형식 틀림)")),
                  ("exit-body-only", c_exit_body_only),
                  ("exit-no-clock", exit_bad("date: 2026-11-01\n", "", "기한(date · last_observed · deadline 없음)")),
                  ("exit-deadline-invalid", exit_bad("date: 2026-11-01\n", "date: 2026-11-01\ndeadline: soon\n", "기한(deadline 형식 틀림)")),
                  ("exit-owner-empty", exit_bad("status: open\n", "status: open\nowner:\n", "소유자(owner: 빈 값)")),
+                 ("exit-quoted-blank", exit_bad("exit_condition: 시험 조건\n", 'exit_condition: "   "\n', "조건(exit_condition)")),
+                 ("exit-owner-quoted-blank", exit_bad("status: open\n", 'status: open\nowner: " "\n', "소유자(owner: 빈 값)")),
                  ("exit-deadline-only-ok", exit_ok([("F-002-beta", "date: 2026-11-01\n", "deadline: 2027-01-01\n")], "deadline 만 있는 엔트리")),
                  ("exit-owner-all-wave-kit-ok", exit_ok([(x, "status: open\n", "status: open\nowner: wave-kit\n") for x in LIVE],
                                                          "전부 owner: wave-kit")),

@@ -32,6 +32,8 @@ import re
 import sys
 import tempfile
 
+import fz_readers   # 형제 모듈 — 머리 범위 판정
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 LINTS = ("copies", "project-rules", "team-residue", "head-declaration", "module-size", "broken-refs", "count-mismatch", "catalog-required",
@@ -257,11 +259,13 @@ def _symbol_sections(text):
 
 def _agent_tools(text):
     """frontmatter `tools:` 값(같은 줄 · 아래 `- 항목` 줄) — 주석 줄은 보지 않는다. frontmatter 가 없으면 빈 문자열 ·
-    frontmatter 는 있는데 `tools:` 줄이 없으면 None(본문의 `tools:` 줄은 선언이 아니다)."""
-    lines = text.split("\n")
-    if not lines or lines[0].strip() != "---":
+    frontmatter 는 있는데 `tools:` 줄이 없으면 None(본문의 `tools:` 줄은 선언이 아니다). 머리 범위 = 공용 판독 fz_readers
+    (닫는 줄은 열 0 의 `---` · 닫히지 않은 머리는 머리가 아니다)."""
+    close = fz_readers.frontmatter_close(text)
+    if close is None:
         return ""
-    end = next((k for k in range(1, len(lines)) if lines[k].strip() == "---"), len(lines))
+    lines = text[:close[0]].split("\n")
+    end = len(lines)
     vals = []
     for i in range(1, end):
         if lines[i].startswith("tools:"):
@@ -451,6 +455,9 @@ def self_test():
         case("module-501-warn", st == "WARN", f"state {st}")
         res = run(d, only="no-such-lint")
         case("unknown-only-unrun", summary(res)[1] == 2, f"{ {k: r[0] for k, r in res.items()} } exit {summary(res)[1]}")
+    # 머리 범위 = 공용 판독 — 들여쓴 `  ---` 는 닫는 줄이 아니다 · 닫히지 않은 머리는 머리가 아니다
+    got = (_agent_tools("---\nname: a\ndescription: |\n  ---\ntools: Read\n---\n"), _agent_tools("---\nname: a\ntools: Read\n"))
+    case("agent-tools-shared-frontmatter-span", got == (" Read", ""), f"{got}")
     print("\n".join(cases))
     print(f"lint_recurrence self-test: {'PASS' if not fails else 'FAIL'} ({len(cases) - len(fails)}/{len(cases)})")
     return 0 if not fails else 1

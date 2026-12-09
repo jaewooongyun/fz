@@ -24,6 +24,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -70,6 +72,7 @@ def _has_human_prompt(prompt_id):
     """
     if not prompt_id:
         return lambda text: True
+    import fz_readers   # ⛔ 늦은 import — 보호 구간(run_hook) 안에서만 돈다. 모듈이 없어도 세션을 막지 않는다
     needle = '"promptId": "%s"' % prompt_id
     needle2 = '"promptId":"%s"' % prompt_id
 
@@ -83,11 +86,7 @@ def _has_human_prompt(prompt_id):
                 continue
             if obj.get("type") != "user":
                 continue
-            content = (obj.get("message") or {}).get("content")
-            is_tool_result = isinstance(content, list) and any(
-                isinstance(b, dict) and b.get("type") == "tool_result" for b in content
-            )
-            if not is_tool_result:
+            if not fz_readers.is_tool_result((obj.get("message") or {}).get("content")):
                 return True
         return False
 
@@ -113,6 +112,7 @@ def scan_transcript(path, prompt_id):
         "last_user_text": "",
         "matched": 0,
     }
+    import fz_readers   # ⛔ 늦은 import — 보호 구간(run_hook) 안에서만 돈다. 모듈이 없어도 세션을 막지 않는다
     seen_msg_ids = set()
     current_prompt = None  # 가장 최근 user 엔트리의 promptId — assistant 귀속 키
     for line in tail_text(path, needle=_has_human_prompt(prompt_id)).splitlines():
@@ -124,25 +124,16 @@ def scan_transcript(path, prompt_id):
             continue
         kind = obj.get("type")
         if kind == "user":
+            # 경계 = 턴을 연 줄(도구 결과 아닌 user 줄) — 사람 판별로 좁히지 않는다. 작업 알림 · 예약 · peer 로 연 턴은
+            #   사람 줄이 없어 경계를 영영 못 찾는다(실측 대화록 42 · 턴 1044 중 570)
             if obj.get("promptId"):
                 current_prompt = obj.get("promptId")
-                if prompt_id and current_prompt == prompt_id:
-                    content_probe = (obj.get("message") or {}).get("content")
-                    if not (isinstance(content_probe, list) and any(
-                            isinstance(b, dict) and b.get("type") == "tool_result" for b in content_probe)):
-                        out["boundary_found"] = True
-            content = (obj.get("message") or {}).get("content")
-            is_tool_result = isinstance(content, list) and any(
-                isinstance(b, dict) and b.get("type") == "tool_result" for b in content
-            )
-            # 사람이 친 프롬프트만 정정 신호 대상 — tool_result 는 도구 출력이고, 주입된 스킬 본문(isMeta)도 사람 글이 아니다
-            if not is_tool_result and not obj.get("isMeta") and (not prompt_id or current_prompt == prompt_id):
-                if isinstance(content, str):
-                    out["last_user_text"] = content
-                elif isinstance(content, list):
-                    texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
-                    if texts:
-                        out["last_user_text"] = "\n".join(texts)
+                if prompt_id and current_prompt == prompt_id and not fz_readers.is_tool_result((obj.get("message") or {}).get("content")):
+                    out["boundary_found"] = True
+            # 정정 신호는 사람이 친 글만 — 도구 결과 · 스킬 본문(isMeta) · 작업 알림 · 압축 요약 · 붙여 넣은 글 · 명령 태그는 아니다
+            hp = fz_readers.human_prompt(obj)
+            if hp and (not prompt_id or current_prompt == prompt_id):
+                out["last_user_text"] = hp[1]
             continue
         if kind != "assistant":
             continue
@@ -265,7 +256,8 @@ def run_hook(stream, telemetry_dir):
             payload = {}
         append_event(build_event(payload), telemetry_dir)
     except Exception as exc:  # noqa: BLE001 — 세션 감금 금지가 최우선 계약
-        sys.stderr.write("fz_stop_telemetry: %s: %s\n" % (type(exc).__name__, exc))
+        # 한 줄로 — 오류 글에 개행이 들어도(파일 경로 · 여러 줄 메시지) stderr 는 한 줄이다
+        sys.stderr.write("fz_stop_telemetry: %s\n" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()))
     return 0
 
 
@@ -402,6 +394,44 @@ def self_test():
         return build_event({"session_id": "s3", "prompt_id": prompt_id, "transcript_path": path})["user_correction_signal"]
 
     check("isMeta 스킬 본문 — 정정 신호 False", meta_signal("p3", "계획 세워줘", "다시 확인한다"), False)
+
+    # F-847 · F-838 — 정정 신호 = 공용 사람 판별의 사람이 친 글. 붙여 넣은 로그 · 작업 알림의 낱말은 정정이 아니다.
+    #   작업 알림으로 연 턴도 경계는 찾는다(경계 = 턴을 연 줄)
+    def turn(prompt_id, first):
+        path = os.path.join(base, "turn-%s.jsonl" % prompt_id)
+        with open(path, "w") as handle:
+            for entry in (dict(first, type="user", promptId=prompt_id),   # 턴을 연 줄 하나 — 사람 줄은 따로 두지 않는다
+                          {"type": "assistant", "message": {"id": "m%s" % prompt_id, "content": [{"type": "text", "text": "t"}]}}):
+                handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        ev = build_event({"session_id": "s5", "prompt_id": prompt_id, "transcript_path": path})
+        return ev["user_correction_signal"], ev["measurement"]
+    check("붙여 넣은 로그의 '아니' — 정정 신호 False",
+          turn("p5", {"origin": {"kind": "human"}, "message": {"content": "<pasted_content>아니 틀렸다는 로그</pasted_content> 계속해"}}),
+          (False, "complete"))
+    check("작업 알림으로 연 턴 — 정정 신호 False · 경계는 찾는다",
+          turn("p6", {"origin": {"kind": "task-notification"}, "message": {"content": "<task-notification>다시 시도</task-notification>"}}),
+          (False, "complete"))
+
+    # ⛔ 늦은 import — 공용 판독기가 없는 사본에서도 exit 0 · stdout 0 · stderr 한 줄(세션 감금 금지)
+    lone = tempfile.mkdtemp(prefix="fz-stop-lone-")
+    shutil.copy(os.path.abspath(__file__), lone)
+    env = dict((k, v) for k, v in os.environ.items() if k != "PYTHONPATH")
+    proc = subprocess.run([sys.executable, os.path.join(lone, os.path.basename(__file__)), "--telemetry-dir", os.path.join(lone, "tel")],
+                          input=json.dumps({"session_id": "s1", "prompt_id": "p1", "transcript_path": transcript}),
+                          capture_output=True, text=True, env=env, timeout=60)
+    shutil.rmtree(lone, ignore_errors=True)
+    check("공용 판독기 없음 — exit 0 · stdout 0 · stderr 한 줄", (proc.returncode, proc.stdout, len(proc.stderr.splitlines())), (0, "", 1))
+
+    class _Raiser(object):
+        def read(self):
+            raise ValueError("줄1\n줄2")
+    err, real_err = _CaptureOut(), sys.stderr
+    sys.stderr = err
+    try:
+        code = run_hook(_Raiser(), telemetry)
+    finally:
+        sys.stderr = real_err
+    check("개행 든 오류 — exit 0 · stderr 한 줄", (code, len(err.buf.splitlines())), (0, 1))
     check("사람 정정 뒤 isMeta — 정정 신호 True", meta_signal("p4", [{"type": "text", "text": "아니 다시 해줘"}], "범위를 정한다"), True)
 
     # ⛔ Stop 재호출(gate block 후 이어가기) — 같은 (session, prompt) 3회 → attempt 1,2,3 (GPT 리뷰 2026-09-06)

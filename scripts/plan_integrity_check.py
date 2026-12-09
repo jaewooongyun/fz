@@ -32,7 +32,7 @@ exit: 0=전부 충족 / 1=위반 또는 입력 결함(측정 실패) / 2=사용�
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
-
+# fz-readers: waived fence — 계획 문서의 수치 주장 · 절을 울타리 밖에서 센다(gate_check 와 같은 계획 문서 규칙 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import glob
 import json

@@ -4,7 +4,7 @@
 진입점 · 설계 · 측정 규약은 ab_ledger.py 머리말에 있다(이 파일은 그 실행 코드를 나눠 담는다).
 """
 from __future__ import annotations
-
+# fz-readers: waived human — `origin` 은 A/B 원장 행의 수집 출처 칸이다(대화록 아님 — 대화록 사람 글 판별은 ab_ledger_transcript 가 fz_readers 로 한다)
 import argparse
 import collections
 import contextlib

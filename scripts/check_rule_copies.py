@@ -2,7 +2,7 @@
 """check_rule_copies.py — 같은 규칙을 여러 벌 둔 자리가 서로 같은지 대조한다.
 
 왜: 규칙 사본 하나만 고치면 나머지는 옛 규칙으로 계속 돈다 — 아무 검사도 말하지 않았다.
-  F-563 applied 정규식 세 벌 · fz-guard 쓰기 도구 집합과 hooks.json matcher 가 따로 적혀 있다
+  F-563 applied 정규식 세 벌(→ 공용 판독 fz_readers 로 합쳐 검사 은퇴 · 새 사본은 lint_readers 가 막는다) · fz-guard 쓰기 도구 집합과 hooks.json matcher 가 따로 적혀 있다
   F-557 리뷰 수정이 check_release_closes 만 네 자리 ID 를 받게 넓혀 배출기 · 위생 검사(세 자리)와 갈렸다
   F-476 pr-digest 가 정본 목차를 베끼며 절 하나를 빠뜨렸다 — 스킬 간 같은 긴 줄 사본이 여럿이다
   F-481 Serena 키 정책표 범주와 실제 write_memory 생산자가 갈렸다
@@ -10,7 +10,6 @@
         경로를 출하 게이트가 막거나, 커밋에서 막던 경로를 출하 게이트가 놓친다
 
 검사 (위반마다 `VIOLATION <검사>: …`)
-  applied-regex   scripts 의 `^applied:` · `^applied_ref:` 정규식 사본이 각각 한 글자열
   guard-matcher   guard.py 의 쓰기 · agent 도구 이름이 hooks.json PreToolUse matcher 에 걸린다 · 쓰기 도구는 PostToolUse 에도
   id-grammar      scripts · skills/*/scripts · mods/*/hooks 의 `F-\\d{` 정규식 리터럴이 같은 자릿수({3}) ·
                   ID 를 끝까지 읽는 자리(뒤가 \\Z · $ · \\b · - · \\s · \\*)는 접미 `[a-z]?` 까지 같은 문법
@@ -43,7 +42,6 @@ from pathlib import Path
 
 OK, VIOLATION, UNRUN = 0, 1, 2
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-APPLIED_FILES = ("scripts/check_findings_hygiene.py", "scripts/eject_findings.py", "scripts/check_release_closes.py")
 GUARD, HOOKS = "mods/fz-guard/hooks/guard.py", "mods/fz-guard/hooks/hooks.json"
 ID_GLOBS = ("scripts/*.py", "skills/*/scripts/*.py", "mods/*/hooks/*.py")
 DUP_ALLOW = "tests/fixtures/lint/skill-dup-allow.tsv"
@@ -71,23 +69,6 @@ def _consts(src: str, rel: str):
     except SyntaxError as e:
         raise Unrun(f"{rel} 파싱 실패: {e}")
     return [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
-
-
-def check_applied(root: Path) -> list[str]:
-    seen: dict[str, dict[str, list[str]]] = {"^applied:": {}, "^applied_ref:": {}}
-    for rel in APPLIED_FILES:
-        for c in _consts(_read(root, rel), rel):
-            for key in seen:
-                if c.value.startswith(key):
-                    seen[key].setdefault(c.value, []).append(f"{rel}:{c.lineno}")
-    out = []
-    if not seen["^applied:"]:
-        raise Unrun("^applied: 정규식 사본을 하나도 찾지 못했다")
-    for key, vals in seen.items():
-        if len(vals) > 1:
-            out.append(f"applied-regex: `{key}` 사본이 {len(vals)}가지 — " +
-                       " / ".join(f"{v!r} ({', '.join(locs)})" for v, locs in vals.items()))
-    return out
 
 
 def _expand(pattern: str) -> list[str]:
@@ -320,7 +301,7 @@ def check_home_names(root: Path) -> list[str]:
     return out
 
 
-CHECKS = (("applied-regex", check_applied), ("guard-matcher", check_guard), ("id-grammar", check_id_grammar),
+CHECKS = (("guard-matcher", check_guard), ("id-grammar", check_id_grammar),
           ("skill-dup", check_skill_dup), ("serena-census", check_serena), ("home-allow-names", check_home_names))
 
 
@@ -369,11 +350,6 @@ def self_test() -> int:
                 print(f"PASS {name}")
         else:
             fails.append(f"{name}: 위반 {got} (기대 {want})")
-
-    ap_ok = {f: f'A = re.compile(r"^applied:[ \\t]*([^\\s#]*)", re.M)\n' for f in APPLIED_FILES}
-    ap_bad = dict(ap_ok, **{APPLIED_FILES[2]: 'A = re.compile(r"^applied:\\s*(\\S*)", re.M)\n'})
-    case("f563-applied-regex-copies", ap_bad, check_applied, True)
-    case("f563-applied-regex-same-ok", ap_ok, check_applied, False)
 
     g = ('WRITE_EXACT = {"Write", "Edit"}\nSERENA_WRITE = re.compile(r"^mcp__.*serena__(replace_content|rename_symbol)$")\n'
          'XCODE_WRITE = re.compile(r"^mcp__xcode__Xcode(Write)$")\nAGENT_TOOLS = {"Agent"}\n')

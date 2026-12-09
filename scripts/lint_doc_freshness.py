@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived fence — 모델명 낡음 검사의 제목 판정이 lint_contracts.iter_headings 와 같은 GFM 울타리를 쓴다(가이드 · 모듈 · 스킬 문서)
 """lint_doc_freshness.py — fz 문서 최신성 lint (탐지 자동화).
 
 배경: 2026-07-25 전수 감사에서 `last audited` 보유 파일이 105개 중 4개뿐임이 드러났다.

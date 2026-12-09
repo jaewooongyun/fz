@@ -38,12 +38,14 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter 판독의 한 곳)
+
 OK, INCOMPLETE, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치해야 한다
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 SLUG = re.compile(r"^(F-\d{3}[a-z]?)-([a-z0-9-]+)$")
-FM = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
 H1 = re.compile(r"^#\s+(?:F-\d{3}[a-z]?\s*[—–-]\s*)?(.+)$", re.M)
 OBS = re.compile(r"^[-\s]*\**\s*관측일?\s*\**\s*[:：]\s*\**\s*(\d{4}-\d{2}-\d{2})", re.M)
 ANYDATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
@@ -99,14 +101,15 @@ def derive(path: pathlib.Path):
         return None, None, ["파일명이 규약에 맞지 않는다"], []
     fid, slug = m.group(1), m.group(2)
     text = path.read_text(encoding="utf-8")
-    fmm = FM.match(text)
+    got = fz_readers.split_frontmatter(text)
     existing, body = ({}, text)
-    if fmm:
-        for line in fmm.group(1).splitlines():
-            km = re.match(r"^([a-z_]+):\s*(.*)$", line)
-            if km and km.group(2).split("#")[0].strip():
-                existing[km.group(1)] = km.group(2).rstrip()
-        body = text[fmm.end():]
+    if got:
+        pairs, body = got
+        lines = text.split("\n")
+        for k, _, n in pairs:
+            raw = lines[n - 1].split(":", 1)[1].strip()   # 다시 쓸 때는 원문 그대로(주석 · 따옴표 보존)
+            if fz_readers.value_written(raw) and k not in existing:   # `""` 도 적은 값 · 빈 칸 · 주석만은 아니다 · 같은 키는 첫 줄
+                existing[k] = raw
 
     f, unresolved, added = dict(existing), [], []
     _mark(f, added, "id", fid)
@@ -172,19 +175,17 @@ def census(root: pathlib.Path, verbose=True):
     incomplete, nofm, badclass, legacy = [], 0, [], 0
     for q in files:
         t = q.read_text(encoding="utf-8")
-        fmm = FM.match(t)
-        if not fmm:
+        fm = fz_readers.frontmatter(t)
+        if fm is None:
             nofm += 1
             incomplete.append((q.name, ["frontmatter 블록 없음"]))
             continue
-        fmb = fmm.group(1)
-        # 값은 같은 줄 · `#` 주석 앞이다 — `\s*\S` 는 줄바꿈을 건너 다음 줄 첫 글자나 주석 `#` 을 값으로 받았다(F-847 ④)
-        miss = [k for k in REQUIRED if not re.search(rf"^{k}:[ \t]*[^#\s]", fmb, re.M)]
-        cm = re.search(r"^class:[ \t]*([^#\n]*?)[ \t]*(?:#.*)?$", fmb, re.M)   # 값 전체 — 첫 토막만 보면 `drag retry` 가 정규값이 된다
-        cv = cm.group(1).strip('"').strip() if cm else None   # 따옴표는 벗긴다 — telemetry · 세대 시계와 같은 규칙(F-847 ⑥)
+        # 값 = 같은 줄 · 주석 · 감싼 따옴표를 걷은 전체(fz_readers — F-847 ④ ⑥). 첫 토막만 보면 `drag retry` 가 정규값이 된다
+        miss = [k for k in REQUIRED if not fm.get(k)]
+        cv = fm.get("class")
         if cv in LEGACY_CLASS_ALIASES:
             legacy += 1
-        elif cm and cv not in CANON_CLASS:   # 빈 값(`class:` · `class: # 메모`)도 비정규다
+        elif cv is not None and cv not in CANON_CLASS:   # 빈 값(`class:` · `class: # 메모`)도 비정규다
             badclass.append(f"{q.name}: class={cv}")
         if miss:
             incomplete.append((q.name, miss))
@@ -317,6 +318,14 @@ def self_test():
         assert "class: works" in t, "⛔ 기존 class 를 덮어썼다"
         assert "date: 2026-08-15" in t and "status: open" in t, "빠진 필드를 안 채웠다"
 
+    def c_explicit_empty_preserved(tmp):
+        r = tmp / "reg"
+        q = mk(r, "F-095-blank.md", '---\nid: F-095\ndeadline: ""\nowner: # 나중에\n---\n\n# F-095 — 제목\n\n- 관측일: 2026-08-17\n')
+        apply(r, False)
+        t = q.read_text(encoding="utf-8")
+        assert 'deadline: ""' in t, "⛔ 따옴표로 적은 빈 값을 지웠다(빈 deadline 이 날짜 폴백으로 바뀐다)"
+        assert "owner:" not in t, "⛔ 주석만 있는 칸을 값으로 남겼다"
+
     def c_dry_run_no_write(tmp):
         r = tmp / "reg"
         q = mk(r, "F-006-dry.md", "# F-006 — 제목\n\n- 관측일: 2026-08-16\n- 분류: 규칙 미발화\n")
@@ -333,18 +342,18 @@ def self_test():
         assert len(inc) == 1 and inc[0][0] == "F-008-b.md", f"census 오집계: {inc}"
 
     def c_census_class_full(tmp):
-        """class 값 전체를 본다 — `drag retry` · `추가 설명` · 빈 값 둘은 비정규, `drag # 메모` 는 정규, `추가` 만 별칭."""
+        """class 값 전체를 본다 — `drag retry` · `추가 설명` · 빈 값 둘 · `drag#x`(공백 없는 `#` 은 주석이 아니다) 는 비정규, `drag # 메모` 는 정규, `추가` 만 별칭."""
         import contextlib
         import io
         r = tmp / "reg"
         head = "---\nid: F-0{n}\ntitle: t\ndate: 2026-01-01\nclass: {c}\nfailure_class: a\nstatus: open\n---\n본문\n"
-        for n, c in ((11, "drag retry"), (12, "추가 설명"), (13, "drag # 메모"), (14, "추가"), (15, "# 메모"), (16, "")):
+        for n, c in ((11, "drag retry"), (12, "추가 설명"), (13, "drag # 메모"), (14, "추가"), (15, "# 메모"), (16, ""), (17, "drag#x")):
             mk(r, f"F-0{n}-a.md", head.format(n=n, c=c))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             census(r, verbose=True)
         out = buf.getvalue()
-        assert "레거시 별칭 외): 4\n" in out and "재작성 안 함): 1\n" in out, f"⛔ class 값 전체 판독이 어긋났다:\n{out}"
+        assert "레거시 별칭 외): 5\n" in out and "재작성 안 함): 1\n" in out, f"⛔ class 값 전체 판독이 어긋났다:\n{out}"
 
     def c_census_required_value(tmp):
         """필수 값은 같은 줄 · `#` 주석 앞이다 — `class: # 메모` · 빈 `class:` 는 누락, 따옴표 정규값은 정규(F-847 ④ ⑥)."""
@@ -456,6 +465,7 @@ def self_test():
                  ("class-unmappable-blank", c_class_unmappable_left_blank),
                  ("missing-date-blank", c_missing_date_left_blank),
                  ("existing-preserved", c_existing_fields_preserved),
+                 ("explicit-empty-preserved", c_explicit_empty_preserved),
                  ("dry-run-no-write", c_dry_run_no_write),
                  ("census-counts", c_census_counts),
                  ("census-class-full-value", c_census_class_full),

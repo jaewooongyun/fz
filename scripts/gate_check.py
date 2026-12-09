@@ -31,7 +31,7 @@ Python 3.9+ (macOS 시스템 python3 기준). 표준 라이브러리 전용.
 루트는 자기 위치에서 해석한다(CWD 비의존).
 """
 from __future__ import annotations
-
+# fz-readers: waived fence — 계획 문서(plan.md)의 게이트 블록을 울타리 밖에서 읽는다(모든 계획의 완료 판정기 — 규칙 변경은 별도 범위 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import glob
 import hashlib

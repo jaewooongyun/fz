@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived frontmatter — `^<셀>: PASS$` 는 다른 도구 self-test 출력 줄의 정규식이다(문서 머리 판독 아님)
 # lint:no-root-anchor — 판정 루트는 --root 인자로 받는다(파일 위치로 플러그인 루트를 추론하지 않는다)
 """적대 재검토 기록 판정 — 고친 검사기를 믿기 전에 GPT 적대 재검토를 받았는가(F-329 · guides/harness-engineering.md §5.6).
 

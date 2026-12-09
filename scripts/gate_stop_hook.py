@@ -287,7 +287,7 @@ def load_checker_module():
 
     ⛔ 자체 구현을 두지 않는다. 두 곳이 각자 원장을 찾으면 한쪽이 놓치는 배치가
        생긴다 — 깊이 2만 보던 결함이 정확히 그것이었다. 린터의 선례와 같은 원칙이다
-       (`lint_contracts.py:804` "chk_N6 와 self-test 가 **같은 함수**를 쓴다").
+       (`lint_contracts.py` 의 `n6_ok` "chk_N6 와 self-test 가 **같은 함수**를 쓴다").
 
     ⛔ 판정은 여전히 subprocess 다(격리). import 는 부작용 없는 **탐색 함수** 하나만
        빌리기 위한 것이고, 실패하면 통과한다 — hook 은 어떤 오류로도 세션을 감금하지

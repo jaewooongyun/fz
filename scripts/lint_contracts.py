@@ -25,7 +25,9 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
-
+# fz-readers: waived frontmatter,fence — 템플릿 ```yaml 예시 머리(문서 머리가 아니라 본문 울타리 안 예시) · GitHub 앵커 재현용 GFM 울타리(3칸 들여쓰기 · setext) · ```bash 블록 추출
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # 형제 모듈 — importlib 로 이 파일만 실어도(lint fixture) 찾는다
+import fz_readers   # 스킬 · 에이전트 머리(경계 · 같은 줄 값 · 이어진 줄 접기 · metadata 하위 칸) — 같은 칸을 읽는 소비자(tools · 스킬 플래그 · gpt_kinds)와 같은 규칙으로
 ROOT = Path(__file__).resolve().parent.parent   # scripts/ → 플러그인 루트
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -39,7 +41,7 @@ ITEMS = [
     ("4",  "DETERMINISTIC", "fz-*",      "intent-triggers 겹침 · 누수 — 합성 corpus(tests/fixtures/routing/intent-corpus/cases.tsv)의 필수 · 금지 라벨을 scripts/intent_route_probe.py 로 판정(F-528 — 임계를 문장 단언으로 정했다)"),
     ("5",  "DETERMINISTIC", "fz-*",      "SKILL.md ≤500줄"),
     ("6",  "DETERMINISTIC", "all",       "깨진 파일 참조 — 백틱 경로(.md · .js · .py) + 비백틱 경로(.md 의 표 칸 · 산문 · 코드블록 — .py/.js 문자열은 범위 밖) + 루트 변수 경로(.md — `${FZ_PLUGIN_ROOT}/경로` · `$PLUGIN_ROOT/경로`, 중괄호 유무 무관 · 저장소 루트 기준만 · 다른 변수는 보지 않는다) · `skills/<이름>/` 안 파일은 루트에서 못 찾으면 그 스킬 폴더 기준으로도 푼다 · Markdown 링크 목적지는 #N15 소관(두 번 세지 않는다)"),
-    ("7",  "DETERMINISTIC", "agents",    "에이전트 파일 필드 (name/description/model/tools)"),
+    ("7",  "DETERMINISTIC", "agents",    "에이전트 파일 필드 (name/description/model/tools · tools 는 키 줄에)"),
     ("12", "DETERMINISTIC", "agents",    "MCP 도구명 — **4축**: 2형식 문법 + retired 접두 재등장 + 인벤토리 선언 정합 + 본문 Primary ↔ frontmatter 서버 정합 (⛔ 실제 **가용성**(서버가 떠 있는가)만 #2 SEMANTIC 소관 — 정적으로 닫히지 않는다. 선언 여부는 여기서 닫는다)"),
     ("14", "DETERMINISTIC", "modules",   "100줄+ 모듈의 목차 존재"),
     ("16", "DETERMINISTIC", "agents",    "team-registry ↔ agents/ 양방향 일치"),
@@ -153,7 +155,6 @@ def read(p: Path) -> str:
 
 
 NESTED_KEY = "_metadata"   # ⛔ `_` 시작 — frontmatter 키 정규식(`[A-Za-z]…`)과 충돌 불가
-NESTED_SUB = re.compile(r"^ {2,}([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$")
 
 
 def frontmatter(p: Path):
@@ -165,27 +166,12 @@ def frontmatter(p: Path):
     ⛔ 분기는 **`metadata` 블록 안에서만** 갈린다 — 그 밖의 연속행 접기는 종전과 같은 경로를
        탄다(REQ_L1·REQ_L1_FZ·에이전트 frontmatter·#N* 검사의 입력 불변).
     """
-    lines = read(p).split("\n")
-    if not lines or lines[0].strip() != "---":
+    text = read(p)
+    lines = text.split("\n")
+    got = fz_readers.folded_frontmatter(text)   # 경계 · 같은 줄 값 · 이어진 줄 접기 · metadata 하위 칸 = 공용 판독기(열 0 의 --- 만 경계)
+    if got is None:
         return None, len(lines)
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None:
-        return None, len(lines)
-    d, key = {}, None
-    nested, nkey = {}, None
-    for l in lines[1:end]:
-        m = re.match(r"^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$", l)
-        sub = NESTED_SUB.match(l) if key == "metadata" else None
-        if m:
-            key, nkey = m.group(1), None
-            d[key] = m.group(2).strip()
-        elif sub:
-            nkey = sub.group(1)
-            nested[nkey] = sub.group(2).strip()
-        elif key == "metadata" and nkey and l.strip():
-            nested[nkey] += " " + l.strip()
-        elif key and l.strip():
-            d[key] += " " + l.strip()
+    d, nested = got
     if nested:
         d[NESTED_KEY] = nested
     n = len(lines) - (1 if lines and lines[-1] == "" else 0)
@@ -410,6 +396,12 @@ def chk_6(root: Path | None = None):
     return v, seen
 
 
+def _tools_off_key_line(text: str) -> bool:
+    """에이전트 `tools:` 가 키 줄 아래로 이어지는가 — 같은 줄만 읽는 소비자(declared_tools · _agent_tools · fz_wf_metrics)와 답이 갈린다."""
+    got = fz_readers.folded_frontmatter(text)
+    return bool(got) and "tools" in got[0] and got[0]["tools"] != (fz_readers.frontmatter(text) or {}).get("tools")
+
+
 def chk_7():
     v, seen = [], 0
     for p in AGENTS:
@@ -420,6 +412,8 @@ def chk_7():
         miss = [f for f in ("name", "description", "model", "tools") if f not in fm]
         if miss:
             v.append(f"agents/{p.name}: 필드 누락 {miss}")
+        if _tools_off_key_line(read(p)):
+            v.append(f"agents/{p.name}: tools 는 키 줄에 쉼표로 적는다 — 아래로 이어 쓰면 같은 줄만 읽는 소비자가 다른 목록을 읽는다")
     return v, seen
 
 
@@ -602,9 +596,10 @@ def chk_N13():
 def _frontmatter_span(lines, template=False):
     """frontmatter 줄 범위(0 기준) — 맨 앞 `---`~`---` 만 본다(본문의 예시 코드는 필드가 아니다 — GPT R-A 2라운드 001).
     템플릿은 1행이 제목이고 frontmatter 예시가 ```yaml 펜스 안에 있다 — 펜스 안 `---`~`---` 를 본다."""
-    if lines and lines[0].strip() == "---":
-        end = next((j for j in range(1, len(lines)) if lines[j].strip() == "---"), None)
-        return range(1, end) if end else range(0)
+    text = "\n".join(lines)
+    close = fz_readers.frontmatter_close(text)   # 맨 앞 머리 — 경계는 frontmatter() 와 같은 공용 규칙
+    if close is not None:
+        return range(1, text.count("\n", 0, close[0]))
     if template:
         f0 = next((j for j, l in enumerate(lines) if l.strip().startswith("```yaml")), None)
         a0 = next((j for j in range(f0 + 1, len(lines)) if lines[j].strip() == "---"), None) if f0 is not None else None
@@ -1268,10 +1263,12 @@ class ParseError(Exception):
 # ─────────────────────────────────────────────────────────────────────────────
 SELF_TESTS: list[tuple[str, str, bool, str]] = [
     # (항목, 입력, 매칭 기대, 설명)
+    ("7",   "TOOLS_ONE_LINE",                 True,  "tools-key-line — 에이전트 tools 를 키 줄 아래로 이어 쓰면 위반 · 키 줄에 쉼표로 적으면 통과 · 뒤 주석 줄은 값이 아니다"),
     ("N13", "memory: project",                True,  "frontmatter 의 memory 필드"),
     ("N13", '"memory": project',              True,  "따옴표 키도 같은 필드"),
     ("N13", "# memory: 필드를 넣지 않는다",       False, "주석은 필드가 아니다(템플릿의 금지 안내)"),
     ("N13", "TEMPLATE_FENCE",                 True,  "템플릿 ```yaml 펜스 안 frontmatter 의 memory 필드도 잡는다"),
+    ("N13", "SHARED_FM",                      True,  "fm-shared-boundary-value — 머리 경계 · 같은 줄 값은 공용 판독기 규칙(들여 쓴 --- 는 닫는 줄이 아니다 · # 주석 · 따옴표)"),
     ("N13", "TEMPLATE_NO_FM",                 False, "frontmatter 없는 파일은 검사 구간이 0줄 — 분모에 넣지 않는다"),
     ("N4", 'grep -E "^(a\\|b)" f',           True,  "ERE에서 `\\|`는 alternation 아님"),
     ("N4", 'grep -E "^(a|b)" f',             False, "정상 ERE"),
@@ -1606,12 +1603,26 @@ def run_self_tests() -> list[str]:
                 enum, err = resolve_ref("other.json#/$defs/severity",
                                         base_doc, "gpt_base_issue_schema.json")
                 got = enum is None and err is not None
+        elif item == "7":
+            bad = "---\nname: a\ndescription: d\nmodel: opus\ntools: >-\n  Read, Grep\n---\n본문\n"
+            ok = "---\nname: a\ndescription: d\nmodel: opus\ntools: Read, Grep\n---\n본문\n"
+            noted = "---\nname: a\ndescription: d\nmodel: opus\ntools: Read, Grep\n# 주석 줄은 값이 아니다\n---\n본문\n"
+            got = (_tools_off_key_line(bad), _tools_off_key_line(ok), _tools_off_key_line(noted)) == (True, False, False)
         elif item == "N13":
             if src == "TEMPLATE_FENCE":
                 ls = "# T\n\n```yaml\n---\nname: x\nmemory: user\n---\n```\n".split("\n")
                 got = any(MEMORY_FIELD.match(ls[i]) for i in _frontmatter_span(ls, template=True))
             elif src == "TEMPLATE_NO_FM":
                 got = bool(_frontmatter_span("# T\n\n본문 memory: user\n".split("\n"), template=True))
+            elif src == "SHARED_FM":
+                import tempfile
+                doc = '---\nname: "x"\ndescription: >-\n  설명\n  ---\ntools: Read  # 주석\n---\n본문\n'   # 들여 쓴 --- 는 접히는 값의 줄
+                with tempfile.TemporaryDirectory() as td:
+                    fp = Path(td, "a.md")
+                    fp.write_text(doc, encoding="utf-8")
+                    fm, _ = frontmatter(fp)
+                got = (fm is not None and (fm.get("name"), fm.get("description"), fm.get("tools")) == ("x", ">- 설명 ---", "Read")
+                       and list(_frontmatter_span(doc.split("\n"))) == [1, 2, 3, 4, 5])
             else:
                 got = bool(MEMORY_FIELD.search(src))
         elif item == "N4":

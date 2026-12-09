@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived fence — 스킬 · 모듈 문서의 ```bash 블록 본문과 종류 참조 줄을 추출한다(본문 추출 — fz_readers 는 안팎 판정만)
 """GPT call-kind resolver — the single implementation behind scripts/gpt-call.sh.
 
 The registry (scripts/gpt-kinds.json) says HOW each kind runs; callers say WHAT (kind + inputs). This module turns
@@ -853,13 +854,15 @@ def lint_allowed_tools(root=ROOT):
     """A skill that may call GPT — its allowed-tools grant the wrapper or the launcher, or its body calls the gate — must grant
     the gate too. -> (violations, GPT-calling skills checked)."""
     v, n = [], 0
+    # 스킬 머리 = 공용 판독기(이어진 줄 접기 포함) — 여기서만 싣는다: GPT 호출 경로는 이 모듈 없이도 돈다
+    spec = importlib.util.spec_from_file_location("fz_readers", os.path.join(HERE, "fz_readers.py"))
+    readers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(readers)
     for f in sorted(glob.glob(os.path.join(root, "skills", "*", "SKILL.md"))):
         text = open(f, encoding="utf-8", errors="replace").read()
-        m = re.match(r"---\n(.*?)\n---\n", text, re.S)
-        fm = m.group(1) if m else ""
-        tools = re.search(r"(?ms)^allowed-tools:(.*?)(?=^[A-Za-z_-]+:|\Z)", fm)
-        tools = tools.group(1) if tools else ""
-        body = text[m.end():] if m else text
+        head, split = readers.folded_frontmatter(text), readers.split_frontmatter(text)
+        tools = (head[0].get("allowed-tools") or "") if head else ""   # 스킬 다수가 `>-` 로 여러 줄에 적는다
+        body = split[1] if split else text
         if "gpt-exec.sh" in tools or "gpt_independent.sh" in tools or "scripts/gpt-call.sh" in body:
             n += 1
             if GATE_PERM not in tools:

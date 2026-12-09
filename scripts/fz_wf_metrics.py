@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived journal — read_journal(이벤트 추출 · started · 라벨 집계)과 재시도 경계 판정이 이벤트 종류를 읽는다(미반환 · 순서 결손은 fz_readers.journal_order · 이 종류의 재발 방어는 셀)
 # lint:no-root-anchor — 플러그인 루트(이 파일의 `scripts/` 위 폴더)는 기본 에이전트 정의 폴더와 훑기의 설치 시각에만 쓰고, 못 읽으면
 #   그 규칙 없이 센다. 트랜스크립트 루트는 `--root`(기본 `~/.claude/projects`),
 #   fixture 경로는 호출자가 넘긴다. 문서 경로 인용은 주석뿐이며 파일을 열지 않는다 (lint #N6 면제 형태 c). 에이전트 정의 폴더는
@@ -63,6 +64,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fz_wf_view import _secs, fmt, print_detail, print_row  # noqa: E402 — 형제 모듈(사람용 출력 · 1500줄 상한으로 나눴다)
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter · journal 판독의 한 곳)
 
 DEFAULT_ROOT = os.path.expanduser("~/.claude/projects")
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 이 파일이 든 플러그인의 루트(`scripts/` 위)
@@ -588,6 +590,7 @@ def read_wf(folder: str) -> dict:
     if jn["bad_lines"]:
         errors.append(f"journal 파싱 불가 · 형식 위반 줄 {jn['bad_lines']}건")
     jr = jn["result_chars"]
+    order = None if jn["events"] is None else fz_readers.journal_order(jn["events"])   # (미반환 수, 순서 결손 사유)
     for a in agents:
         aid = a["file"].replace("agent-", "").replace(".jsonl", "")
         a["result_chars"] = jr.get(aid)
@@ -690,9 +693,11 @@ def read_wf(folder: str) -> dict:
         # agentId 대응 — started · result 이벤트의 agentId 가 로그 파일 agent 집합과 각각 한 번씩 같은가. 건수만 보면 같은 agent 의
         # 중복 result 가 다른 agent 의 누락을 메운다(S14 2차 ISSUE-003). journal 을 못 읽으면 False(대응을 모른다)
         "journal_ids_match": _journal_ids_match(jn["events"], agents),
-        # 끝나지 않은 워커 수 — 시작했으나 결과도 실패도 없는 agentId(종료 훅 훑기는 0 인 실행만 판정한다) · journal 을 못 읽으면 None
-        "journal_pending": None if jn["events"] is None else len(
-            {e[2] for e in jn["events"] if e[0] == "started"} - {e[2] for e in jn["events"] if e[0] in ("result", "failed")}),
+        # 끝나지 않은 워커 수 — 시작과 결과 · 실패를 (key, agentId) 쌍으로 적힌 순서대로 맞춘다(공용 fz_readers.journal_order).
+        #   agentId 집합의 차는 key 가 다른 결과 · 시작보다 앞선 결과 · 재시도의 앞 시도 결과가 미반환을 가렸다(F-847 ②).
+        #   종료 훅 훑기는 0 이고 결손이 없는 실행만 판정한다 · journal 을 못 읽으면 None
+        "journal_pending": None if order is None else order[0],
+        "journal_disorder": None if order is None else order[1],   # 짝 없는 결과 · 손상 줄 사유 — 있으면 어느 워커가 돌아왔는지 모른다
         # --sweep-row 의 effort 칸 — agent 트랜스크립트 raw 줄의 `"effort"` 계수 · 파일 수(못 연 파일 포함)
         "effort_raw": {"counts": effort_raw, "files": len(files)},
         "tokens_partial": bool(unavail),
@@ -1131,8 +1136,7 @@ def symbol_holders(agents_dir):
                 text = fh.read()
         except (OSError, UnicodeDecodeError):
             return None
-        m = re.search(r"^tools:(.*)$", text.split("\n---", 1)[0] if text.startswith("---") else "", re.M)
-        tools = {t.strip() for t in m.group(1).split(",")} if m else set()
+        tools = {t.strip() for t in ((fz_readers.frontmatter(text) or {}).get("tools") or "").split(",")}
         if n[:-3] not in SWEEP_SKIP_AGENTS and any(p + t in tools for p in MCP_PREFIXES for t in SYMBOL_READ_TOOLS):
             out.add("fz:" + n[:-3])
     return out if names else None
@@ -1277,7 +1281,7 @@ def _sweep_session(args) -> int:
         seen += 1
         if os.path.isdir(path):
             wf = read_wf(path)
-            agents, done = wf["agents"], wf["journal_pending"] == 0 and bool(wf["agents"])
+            agents, done = wf["agents"], wf["journal_pending"] == 0 and not wf["journal_disorder"] and bool(wf["agents"])   # 결손 run 은 끝남이 아니다
         else:
             a = read_agent(path)
             try:

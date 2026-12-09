@@ -22,7 +22,7 @@
 exit: 0=충족 · 1=위반 · 2=측정 실패(⛔ 통과 아님 — 관례 레코드인데 --project 가 없을 때 포함)
 """
 from __future__ import annotations
-
+# fz-readers: waived fence — 프로젝트 CLAUDE.md 규칙 줄을 울타리 밖에서 읽는다(extract_project_rules 와 같은 GFM 규칙 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import fnmatch
 import json

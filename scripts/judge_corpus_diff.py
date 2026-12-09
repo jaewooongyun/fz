@@ -21,7 +21,7 @@
 """
 # lint:no-root-anchor — 판정할 두 트리는 --old-root · --new-root 인자로 받는다(파일 위치로 플러그인 루트를 추론하지 않는다)
 from __future__ import annotations
-
+# fz-readers: waived fence — 판정 말뭉치 글의 펜스 본문을 언어별로 추출한다(본문 추출 — fz_readers 는 안팎 판정만)
 import argparse
 import collections
 import hashlib

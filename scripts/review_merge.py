@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived human — `origin` 은 리뷰 이슈의 출처 칸(regression · pre-existing)이다 — 대화록의 사람 글 판별이 아니다
 # diff-parse: hunk-state — `@@ -a,b +c,d @@` 헤더로 hunk 범위를 추적하고, hunk 안에서는 남은 줄 수를 세어
 #   `+++`·`---` 로 시작하는 소스 행을 파일 헤더로 오인하지 않는다(증거 재실측의 대상 텍스트를 모은다).
 """리뷰 발견의 결정론 병합 (S20 · 정본 `modules/peer-review-gates.md` § MergeContract).

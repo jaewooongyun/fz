@@ -312,13 +312,14 @@ PY
 #    ⛔ 노트 제목을 고친 뒤 옛 제목을 가리키는 요약이 남던 실패(F-421 — README:154 · CHANGELOG 두 곳)를 잡는다
 #    반환: 0=충족 · 1=끊긴 참조(사유를 stdout 에) · 2=CHANGELOG 부재
 note_ref_axis() {   # $1=리포 디렉토리
-  python3 - "$1" <<'PY'
+  python3 - "$1" "$SELF_DIR" <<'PY'
 import os, re, sys
 repo = sys.argv[1]
+sys.path.insert(0, sys.argv[2])   # 울타리 판정은 스크립트 자신의 폴더의 공용 판독기로(--tree 옛 트리에도 같은 판독)
+import fz_readers
 SEC_RE = re.compile(r"(?:릴리[즈스]\s*노트|docs/releases/v(\d+\.\d+\.\d+)\.md`?)\s*§\s*(\S.*)")
 QUO_RE = re.compile(r"(?:노트(?:의)?|docs/releases/v(\d+\.\d+\.\d+)\.md`?)\s*'([^'\n]+)'\s*절")
 VER_RE = re.compile(r"^###\s+v(\d+\.\d+\.\d+)")
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 def norm(s):
     return re.sub(r"[`*]", "", s).strip()
@@ -333,15 +334,9 @@ def heads(ver):
         if not os.path.isfile(p):
             cache[ver] = None
         else:
-            out, fence = [], False
-            for ln in open(p, encoding="utf-8"):
-                if FENCE_RE.match(ln):
-                    fence = not fence
-                    continue
-                m = re.match(r"^#{1,6}\s+(.*)", ln)
-                if m and not fence:
-                    out.append(norm(m.group(1)))
-            cache[ver] = out
+            lines = open(p, encoding="utf-8").read().split("\n")
+            cache[ver] = [norm(m.group(1)) for ln, inside in zip(lines, fz_readers.fence_mask(lines)) if not inside
+                          for m in [re.match(r"^#{1,6}\s+(.*)", ln)] if m]
     return cache[ver]
 
 def sec_ok(hs, rest):
@@ -366,12 +361,10 @@ for rel in ("README.md", "CHANGELOG.md"):
     p = os.path.join(repo, rel)
     if not os.path.isfile(p):
         continue
-    cur, fence = (top if rel == "README.md" else None), False
-    for i, ln in enumerate(open(p, encoding="utf-8").read().split("\n"), 1):
-        if FENCE_RE.match(ln):
-            fence = not fence
-            continue
-        if fence:
+    cur = top if rel == "README.md" else None
+    lines = open(p, encoding="utf-8").read().split("\n")
+    for i, (ln, inside) in enumerate(zip(lines, fz_readers.fence_mask(lines)), 1):
+        if inside:
             continue
         vm = VER_RE.match(ln)
         if vm and rel == "CHANGELOG.md":
@@ -845,6 +838,9 @@ if [ "$MODE" = "self-test" ]; then
   nr "결과는 릴리즈 노트 §2 표"; case_ax "f421-note-section-number-ok" 0 note_ref_axis "$R"; rm -rf "$R"
   nr "근거: docs/releases/v1.0.0.md 'Closes 줄 규약' 절"; case_ax "f421-quoted-section-missing" 1 note_ref_axis "$R"; rm -rf "$R"
   nr "근거: docs/releases/v2.0.0.md '무엇이 바뀌었나' 절"; case_ax "f421-note-file-missing" 1 note_ref_axis "$R"; rm -rf "$R"
+  #    줄 첫머리 인라인 백틱 코드는 울타리가 아니다 — 그 뒤 제목도 노트 절이다(공용 판독 fz_readers.fence_mask)
+  nr "자세한 표는 릴리즈 노트 § 뒤 절 에 있다"; printf '\n```cfg``` 는 인라인 코드다\n\n## 뒤 절\n' >> "$R/docs/releases/v1.0.0.md"
+  case_ax "note-heading-after-inline-backticks-ok" 0 note_ref_axis "$R"; rm -rf "$R"
   # 실제 트리 — 지금 README · CHANGELOG 의 참조가 모두 풀린다(이 검사가 막을 회귀의 출발점)
   case_ax "f421-real-tree-refs-ok" 0 note_ref_axis "$ROOT_DIR"
 

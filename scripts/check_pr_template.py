@@ -24,7 +24,7 @@ import os
 import re
 import sys
 import tempfile
-
+# fz-readers: waived fence — PR 템플릿의 제목 · 구분선을 울타리 밖에서 읽는다(GFM 3칸 들여쓰기 · 레지스트리 · 릴리즈 노트 밖 문서)
 ATX = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 RULE = re.compile(r"^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$")
 FENCE = re.compile(r"^ {0,3}(```|~~~)")

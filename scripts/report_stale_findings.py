@@ -38,23 +38,20 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter 값 판독의 한 곳 — 주석 · 따옴표 · 빈 값 규칙)
+
 OK, FOUND, UNRUN = 0, 1, 2
 DEFAULT_DAYS = 90
-FM_BLOCK = re.compile(r"\A---\n(.*?)\n---", re.S)
-DAY_FIELD = re.compile(r"^(date|last_observed|deadline):[ \t]*(.*?)[ \t]*$", re.M)
 ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-STATUS_RE = re.compile(r"^status:\s*(\S+)\s*$", re.M)
-FRONT_LIMIT = 4000   # status 줄만 앞부분에서 찾는다 — 기한 · 시계는 frontmatter 전체를 본다(길이로 자르면 닫는 `---` 를 잃는다)
 # 세대 시계(정책 ⑤) — recheck_on 은 obsolescence 의 출구 시계다(레지스트리 README §4). 공급자 · 기준(모델 id)은 --current-model 과 같은 문자 집합
-RECHECK_FIELD = re.compile(r"^recheck_on:[ \t]*(.*?)[ \t]*$", re.M)
-CLASS_FIELD = re.compile(r"^class:[ \t]*([^#\n]*?)[ \t]*(?:#.*)?$", re.M)   # 값 = `#` 앞까지 — census · telemetry 와 같은 규칙
 RECHECK_VALUE = re.compile(r"^model-generation/([a-z0-9-]+)/([A-Za-z0-9._:@\[\]-]+)$")   # 모델 id 문자 = run_metrics.MODEL_CHARS 에서 `/` 만 뺀다(마디 구분자)
 CURRENT_MODEL = re.compile(r"^([a-z0-9-]+)/([A-Za-z0-9._:@\[\]-]+)$")
 
 
 def _day(v: str):
     """값이 달력에 있는 `YYYY-MM-DD` 면 date, 아니면 None.
-    ⛔ 따옴표 · 줄 끝 `# 주석` 이 붙은 값도 날짜가 아니다 — frontmatter 값에 주석을 달지 않는다(레지스트리 `_TEMPLATE.md`)."""
+    값은 공용 판독(`fz_readers.field_value`)이 YAML 주석 · 감싼 따옴표를 걷은 것이다 — 날짜 뒤에 다른 글이 남으면 날짜가 아니다."""
     if not ISO_DAY.fullmatch(v):
         return None
     try:
@@ -71,34 +68,28 @@ def list_entries(d: pathlib.Path):
     return sorted(q for q in d.iterdir() if q.suffix == ".md" and q.name.startswith("F-"))
 
 
-def clock_of(text: str):
+def clock_of(fm: dict):
     """(기준일, 출처) — `last_observed:` 가 `date:` 를 이긴다. 둘 다 없으면 (None, None).
-    ⛔ 적었는데 날짜가 아니면(달력에 없는 날 · 주석 · 따옴표 포함) (None, "clock-invalid") — `date:` 로 물러나지 않는다.
+    ⛔ 적었는데 날짜가 아니면(달력에 없는 날 · 날짜 뒤에 남은 글) (None, "clock-invalid") — `date:` 로 물러나지 않는다.
        물러나면 재관측을 적은 엔트리가 등록일 기준으로 늙어 정기 처분에 일찍 올라온다(틀린 명시값을 조용히 덮지 않는다 · deadline 과 같다)."""
-    found = {}
-    for key, v in DAY_FIELD.findall(text):
-        if key != "deadline":
-            found.setdefault(key, v)      # 첫 등장만
-    for key in ("last_observed", "date"):
-        if key in found:
-            d = _day(found[key])
+    for key in ("last_observed", "date"):   # 같은 키가 두 줄이면 첫 값(fz_readers.frontmatter)
+        if key in fm:
+            d = _day(fm[key])
             return (d, key) if d else (None, "clock-invalid")
     return None, None
 
 
-def recheck_of(front: str):
+def recheck_of(fm: dict):
     """frontmatter 의 `recheck_on:`(정책 ⑤) — (출처, 공급자, 기준).
 
     줄이 없으면 (None, None, None). class `obsolescence` 이고 값이 `model-generation/<공급자>/<기준>` 이면
     ("recheck-on", 공급자, 기준). 그 밖(형식 틀림 · 빈 값 · 다른 class · class 없음)은 ("recheck-invalid", None, None).
     ⛔ 다른 class 에 적은 recheck_on 은 시계를 끄지 않는다 — 아무 엔트리나 기한을 피하는 길이 된다.
     """
-    m = RECHECK_FIELD.search(front)
-    if m is None:
+    if "recheck_on" not in fm:
         return None, None, None
-    c = CLASS_FIELD.search(front)
-    v = RECHECK_VALUE.match(m.group(1))
-    if c and c.group(1).strip('"').strip() == "obsolescence" and v:   # 따옴표는 벗긴다 — census · telemetry 와 같은 규칙(F-847 ⑥)
+    v = RECHECK_VALUE.match(fm["recheck_on"])
+    if fm.get("class") == "obsolescence" and v:   # 주석 · 따옴표는 공용 판독이 걷었다(F-847 ④ ⑥)
         return "recheck-on", v.group(1), v.group(2)
     return "recheck-invalid", None, None
 
@@ -113,9 +104,8 @@ def deadline_of(text: str, days: int = DEFAULT_DAYS):
     없으면 시계(`clock_of`) + days · 출처 = 시계 필드 이름. 둘 다 없으면 (None, None) · 시계가 날짜가 아니면 (None, "clock-invalid").
     기한이 날짜 표현 범위를 넘으면(`date: 9999-12-31` · 큰 days) 끝 날짜 — 넘지 않는 먼 날짜와 같이 지나지 않는다.
     """
-    fm = FM_BLOCK.match(text)
-    front = fm.group(1) if fm else ""     # 기한 · 시계는 frontmatter 만 본다 — 본문 예시의 `date:` 줄은 시계가 아니다
-    dl = next((v for k, v in DAY_FIELD.findall(front) if k == "deadline"), None)
+    front = fz_readers.frontmatter(text) or {}     # 기한 · 시계는 frontmatter 만 본다 — 본문 예시의 `date:` 줄은 시계가 아니다
+    dl = front.get("deadline")
     if dl is not None:
         d = _day(dl)
         return (d, "deadline") if d else (None, "deadline-invalid")
@@ -149,12 +139,11 @@ def audit(root: pathlib.Path, days: int, today: datetime.date) -> dict:
             undated.append(p.name + INVALID_NOTE.get(src, ""))
             continue
         if src == "recheck-on":
-            _, prov, base = recheck_of(FM_BLOCK.match(text).group(1))
+            _, prov, base = recheck_of(fz_readers.frontmatter(text))
             recheck.append({"file": p.name, "provider": prov, "base": base})
         if today > due:
-            sm = STATUS_RE.search(text[:FRONT_LIMIT])
             stale.append({"file": p.name, "over": (today - due).days, "due": due, "clock": src,
-                          "status": sm.group(1) if sm else "(없음)"})
+                          "status": (fz_readers.frontmatter(text) or {}).get("status") or "(없음)"})
         else:
             fresh += 1
     stale.sort(key=lambda r: -r["over"])
@@ -329,12 +318,15 @@ def self_test() -> int:
             fails.append(f"body-deadline-ignored: stale {len(r['stale'])} (기대 1)")
     finally:
         shutil.rmtree(d, ignore_errors=True)
-    # ⑮ ⛔ 적었는데 날짜가 아닌 last_observed 는 date 로 물러나지 않는다 — 판정 불가(달력 밖 · 줄 끝 주석)
-    for tag, bad in (("no-day", "2026-11-31"), ("comment", "2026-09-10  # 재관측")):
+    # ⑮ ⛔ 적었는데 날짜가 아닌 last_observed 는 date 로 물러나지 않는다 — 판정 불가(달력 밖 · 날짜 뒤에 남은 글)
+    for tag, bad in (("no-day", "2026-11-31"), ("trailing-text", "2026-09-10 재관측")):
         case(f"observed-invalid-{tag}", [("F-016-p.md", f"id: F-016\ndate: 2026-01-01\nlast_observed: {bad}\nstatus: open\n")],
              90, T, 0, want_undated=1)
-    # ⑯ frontmatter 가 status 탐색 한도(FRONT_LIMIT)보다 길어도 시계를 읽는다
-    case("long-frontmatter", [("F-017-q.md", "id: F-017\ndate: 2026-01-01\nnote: " + "x" * (FRONT_LIMIT + 100) + "\nstatus: open\n")],
+    # ⑮-b 줄 끝 `# 주석` 은 YAML 주석이다(F-847 ④) — 날짜는 유효 · date 로 물러나지 않고 재관측 시계를 쓴다(옛 판독은 판정 불가로 셌다)
+    case("observed-comment-is-yaml-comment", [("F-016-p.md", "id: F-016\ndate: 2026-01-01\nlast_observed: 2026-09-10  # 재관측\nstatus: open\n")],
+         90, T, 0)
+    # ⑯ frontmatter 가 4000자보다 길어도 시계를 읽는다
+    case("long-frontmatter", [("F-017-q.md", "id: F-017\ndate: 2026-01-01\nnote: " + "x" * 4100 + "\nstatus: open\n")],
          90, T, 1)
     # ⑰ 기한이 날짜 표현 범위를 넘어도 죽지 않는다 — 지나지 않는다
     case("clock-overflow", [("F-018-r.md", "id: F-018\ndate: 9999-12-31\nstatus: open\n")], 90, T, 0)
@@ -365,9 +357,12 @@ def self_test() -> int:
     case("recheck-invalid-format", [("F-032-c.md", "id: F-032\ndate: 2026-01-01\nclass: obsolescence\nrecheck_on: acme/model-a\nstatus: open\n")],
          90, T, 0, want_undated=1, want_note=RECHECK_NOTE, want_recheck=0)
     for tag, bad in (("empty", ""), ("upper-provider", "model-generation/Acme/model-a"),
-                     ("extra-segment", "model-generation/acme/model-a/x"), ("comment", "model-generation/acme/model-a  # 주석")):
+                     ("extra-segment", "model-generation/acme/model-a/x"), ("trailing-text", "model-generation/acme/model-a 메모")):
         case(f"recheck-invalid-format-{tag}", [("F-033-d.md", f"id: F-033\ndate: 2026-01-01\nclass: obsolescence\nrecheck_on: {bad}\nstatus: open\n")],
              90, T, 0, want_undated=1, want_note=RECHECK_NOTE)
+    # 줄 끝 `# 주석` 은 YAML 주석이다(F-847 ④) — 세대 시계는 유효하다(옛 판독은 형식 틀림으로 셌다)
+    case("recheck-comment-is-yaml-comment", [("F-033-d.md", "id: F-033\ndate: 2026-01-01\nclass: obsolescence\n"
+                                             "recheck_on: model-generation/acme/model-a  # 주석\nstatus: open\n")], 90, T, 0, want_recheck=1)
     case("recheck-invalid-class", [("F-034-e.md", "id: F-034\ndate: 2026-01-01\nclass: hole\nrecheck_on: model-generation/acme/model-a\nstatus: open\n")],
          90, T, 0, want_undated=1, want_note=RECHECK_NOTE, want_recheck=0)
     case("recheck-invalid-class-absent", [("F-035-f.md", "id: F-035\ndate: 2026-01-01\nrecheck_on: model-generation/acme/model-a\nstatus: open\n")],

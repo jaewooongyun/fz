@@ -319,8 +319,21 @@ def self_test(case=None):
         mk = lambda pr: {"type": "attachment", "attachment": {"type": "queued_command", "prompt": pr}}
         evs = [mk(first), {"type": "user", "message": {"content": "x"}}, mk("Gate 2 승인·확정 — 추가 질문 없이 plan-final.md 를 기록해줘"),
                mk("<task-notification>\n<task-id>b1</task-id>…"), {"type": "attachment", "attachment": {"type": "hook_success"}},
-               {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "<agent-message from=\"a1\">…", "isMeta": True, "origin": "x"}}]
-        return (queued_followups(evs, first) == 1 and queued_followups(evs[:2], first) == 0), [queued_followups(evs, first)]
+               {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "<agent-message from=\"a1\">…", "isMeta": True, "origin": "x"}},
+               {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "더 짧게 해줘", "origin": {"kind": "human"}}},   # F-838
+               {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "<pasted_content id=\"p1\">노트</pasted_content> 참고해줘", "origin": {"kind": "human"}}},
+               {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "작업 끝", "origin": {"kind": "task-notification"}}}]
+        return (queued_followups(evs, first) == 3 and queued_followups(evs[:2], first) == 0), [queued_followups(evs, first)]
+
+    @reg
+    def queued_followups_pasted_skill_base():
+        # origin 없는 옛 꼴 — 붙여 넣은 블록으로 시작해도 뒤에 사람이 친 글이 있으면 끼어듦이고, 스킬 본문 주입은 `<` 로 시작하지 않아도
+        #   끼어듦이 아니다(태그 머리만 보던 판독은 둘 다 거꾸로 센다)
+        first = "/fz:fz-plan ABT-2001 …"
+        mk = lambda pr: {"type": "attachment", "attachment": {"type": "queued_command", "prompt": pr}}   # noqa: E731
+        pasted = queued_followups([mk(first), mk("<pasted_content id=\"p1\">로그</pasted_content> 이거 봐줘")], first)
+        skill = queued_followups([mk(first), mk("Base directory for this skill: /x\n\n# 스킬 본문")], first)
+        return (pasted, skill) == (1, 0), [pasted, skill]
 
     @reg
     def script_file_argv_write():
@@ -1473,6 +1486,6 @@ def self_test(case=None):
             fails.append(n)
             print(f"  FAIL {n}")
             for x in out[:6]:
-                print(f"       {x[:220]}")
+                print(f"       {str(x)[:220]}")   # 셀이 돌려준 값이 정수여도 보고가 죽지 않는다(죽으면 뒤 셀이 안 돈다)
     print(f"self-test {passed}/{len(names)} passed")
     return PASS if not fails else FAIL

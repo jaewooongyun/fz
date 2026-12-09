@@ -55,6 +55,7 @@ OK, MISSING, UNRUN = 0, 1, 2
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 import md_section  # noqa: E402 — 형제 모듈(절 추출 공용 · F-335 ⑰)
+import fz_readers  # noqa: E402 — 형제 모듈(코드 울타리 판독의 한 곳 — 배출 · 릴리즈 Closes 도 같은 함수)
 
 NEXT_VERSION = re.compile(r"^### v\d", re.M)
 COLUMN = {"verdict": "판정", "evidence": "근거", "procedure": "검증 절차"}
@@ -72,27 +73,6 @@ NO_FINDING = re.compile(r"^ {0,3}(?:[-*+][ \t]+)?닫은 finding (?:이 )?없(?:�
 # F-759 — 공개 노트 · CHANGELOG 에는 내부 추적 번호를 적지 않는다(v0.57.0 규약). Closes 와 근거는 관리자 메모(공개 저장소 밖 · `--note`)로 간다
 INTERNAL_ID = re.compile(r"(?<![\w-])F-\d{3}(?!\d)")
 CLOSES_DECL = re.compile(r"^Closes:(?:[^\n]*[, \t])?F-\d{3}[a-z]?(?:-[a-z0-9-]+)?(?=[, \t\r]|$)", re.M)
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-
-
-def outside_fences(text: str) -> str:
-    """코드 울타리(``` · ~~~) 밖의 줄만 남긴다 — 울타리 안의 예시 표 · 예시 표지는 선언이 아니다. 줄 수는 그대로 둔다(빈 줄로 바꾼다).
-    닫는 줄은 여는 줄과 같은 글자 · 그 이상 길이 · 뒤에 다른 글자가 없는 줄뿐이다 — 네 개 백틱 블록 안의 세 개 백틱이나 백틱 블록
-    안의 물결표 줄은 블록을 닫지 않는다(닫힌 것으로 읽으면 블록 안의 예시가 선언으로 샌다). 닫히지 않은 블록은 끝까지 안이다."""
-    out, fence = [], None   # fence = (여는 글자, 길이)
-    for ln in text.split("\n"):
-        m = FENCE.match(ln)
-        if fence is not None:
-            run = m.group(1) if m else ""
-            if run and run[0] == fence[0] and len(run) >= fence[1] and not ln.strip()[len(run):].strip():
-                fence = None
-            out.append("")
-        elif m:
-            fence = (m.group(1)[0], len(m.group(1)))
-            out.append("")
-        else:
-            out.append(ln)
-    return "\n".join(out)
 
 
 def section(text, version):
@@ -172,12 +152,12 @@ def findings_decl(note):
         # 코드 블록 안도 센다 — 공개 노트에 번호를 적지 않는다는 규약은 위치를 가리지 않는다
         for l in ids[:3]:
             print(f"  INTERNAL-ID {l[:120]}")
-        what = "`Closes:` 줄과 근거는" if CLOSES_DECL.search(outside_fences(text)) else "번호가 필요한 설명은"
+        what = "`Closes:` 줄과 근거는" if CLOSES_DECL.search(fz_readers.outside_fences(text)) else "번호가 필요한 설명은"
         print(f"  공개 노트에 내부 추적 번호(F- + 세 자리) {len(ids)}줄 — {what} 관리자 메모로 옮기고"
               " `check_release_closes.py --note <관리자 메모>` 로 넘긴다 · 노트에는 '닫은 finding 없음.' 표지(v0.57.0 · F-759)")
         print("FINDINGS_DECL internal-id")
         return MISSING
-    kind = "marker" if NO_FINDING.search(outside_fences(text)) else "none"
+    kind = "marker" if NO_FINDING.search(fz_readers.outside_fences(text)) else "none"
     absence_warn(text)
     print(f"FINDINGS_DECL {kind}")
     return MISSING if kind == "none" else OK
@@ -203,7 +183,7 @@ def check(changelog, version, ids, require, table_complete=False, require_table=
                   " '닫은 finding 없음.' 표지를 두고 Closes 와 근거는 관리자 메모로(check_release_closes.py --note <관리자 메모>)")
             print(f"release-notes: v{version} · 내부 추적 번호 {len(hits)}줄")
             return MISSING
-    sec = outside_fences(sec)
+    sec = fz_readers.outside_fences(sec)
     want = [COLUMN[k] for k in require]
     lines = sec.split("\n")
     head = next((i for i, l in enumerate(lines) if l.lstrip().startswith("|") and all(w in cells(l) for w in want) and "ID" in cells(l)), None)
@@ -314,6 +294,8 @@ def self_test():
           ("findings-decl-midline-marker-exit1", "# v9.9.9\n\n이 릴리즈는 " + "닫은 finding 이 없다.\n", MISSING),
           ("findings-decl-fenced-marker-exit1", "# v9.9.9\n\n```\n닫은 finding 없음\n```\n", MISSING),
           ("findings-decl-fenced-closes-exit1", "# v9.9.9\n\n```\nCloses: F-001\n```\n", MISSING),
+          # F-847 ③ — 줄 머리의 인라인 ```코드``` 는 여는 울타리가 아니다(옛 판독은 뒤를 전부 숨겨 표지를 못 봤다)
+          ("findings-decl-marker-after-inline-backticks-ok", "# v9.9.9\n\n```cfg``` 는 인라인 코드다 — 울타리가 아니다\n\n- 닫은 finding 없음\n", OK),
           ("findings-decl-empty-closes-exit1", "# v9.9.9\n\nCloses:\n", MISSING),
           # 자리표시 값은 선언이 아니다 — finding 번호가 하나는 있어야 한다(slug 가 붙은 꼴 · 쉼표로 이은 꼴은 선언이다)
           ("findings-decl-closes-placeholder-exit1", "# v9.9.9\n\nCloses: TBD\n", MISSING),

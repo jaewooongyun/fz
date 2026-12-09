@@ -23,7 +23,7 @@
 exit: 0=추출(지침이 없어도 0 — absent:true) · 2=측정 실패(프로젝트 폴더 · 링크 출처를 읽을 수 없다)
 """
 from __future__ import annotations
-
+# fz-readers: waived fence — 프로젝트 CLAUDE.md 의 제목 · 링크를 울타리 밖에서 뽑는다(check_project_rules 와 같은 GFM 규칙 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import json
 import os

@@ -38,17 +38,16 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fz_readers  # noqa: E402 — 형제 모듈(frontmatter 값 판독의 한 곳)
+
 OK, VIOLATION, UNRUN = 0, 1, 2
 HERE = pathlib.Path(__file__).resolve().parent
 SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
 ID = re.compile(r"^F-\d{3}[a-z]?$")
 APPLIED_VALUES = (None, "full", "partial")
-FM = re.compile(r"\A---\n(.*?)\n---", re.S)
-APPLIED = re.compile(r"^applied:[ \t]*([^\s#]*)", re.M)
-APPLIED_REF = re.compile(r"^applied_ref:[ \t]*([^\s#]*)", re.M)
-# 재작성 전 표시 — applied_ref 가 이력을 다시 쓰기 전의 커밋이라는 머리말 키. 값은 PRE_REWRITE 하나다
+# 재작성 전 표시 — applied_ref 가 이력을 다시 쓰기 전의 커밋이라는 머리말 키 `applied_ref_era:`. 값은 PRE_REWRITE 하나다
 # (모르는 값 · 빈 값은 (g) 위반 — 표시를 단 뜻이 조용히 사라지지 않게)
-APPLIED_REF_ERA = re.compile(r"^applied_ref_era:[ \t]*([^\s#]*)", re.M)
 PRE_REWRITE = "pre-rewrite"
 ERA_VALUES = (None, PRE_REWRITE)
 HEX_REF = re.compile(r"^[0-9a-f]{7,40}$")
@@ -73,11 +72,9 @@ def read_entries(entries: pathlib.Path):
         if p.suffix != ".md" or not m:
             continue
         text = p.read_text(encoding="utf-8")
-        fm = FM.match(text)
-        fm = fm.group(1) if fm else ""
-        a, r, e = APPLIED.search(fm), APPLIED_REF.search(fm), APPLIED_REF_ERA.search(fm)
-        rows.append({"id": m.group(1), "slug": p.stem, "applied": a.group(1) if a else None,
-                     "ref": r.group(1) if r and r.group(1) else None, "era": e.group(1) if e else None,
+        fm = fz_readers.frontmatter(text) or {}   # 값 = 주석 · 감싼 따옴표를 걷은 전체(F-847 ④ ⑥)
+        rows.append({"id": m.group(1), "slug": p.stem, "applied": fm.get("applied"),
+                     "ref": fm.get("applied_ref") or None, "era": fm.get("applied_ref_era"),
                      "reflect": bool(REFLECT.search(text))})
     return rows
 
@@ -90,7 +87,7 @@ def odd_names(entries: pathlib.Path) -> list:
 def closes_tokens(note_text: str):
     """(정상 토큰, 거부 토큰). ⛔ eject 의 parse_closes 를 완화하지 않는다 — ID · slug 가 아니면 사유와 함께 거부한다."""
     good, bad = [], []
-    for m in CLOSES.finditer(_load("check_release_notes").outside_fences(note_text)):   # F-606 — 울타리 안 예시는 선언이 아니다
+    for m in CLOSES.finditer(fz_readers.outside_fences(note_text)):   # F-606 — 울타리 안 예시는 선언이 아니다
         for t in re.split(r"[,\s]+", m.group(1).strip()):
             if t:
                 (good if ID.match(t) or SLUG.match(t) else bad).append(t)
@@ -233,7 +230,7 @@ def check(root: pathlib.Path, note: pathlib.Path, repo: pathlib.Path, ledger: pa
         if i in by_id and by_id[i]["applied"] != "full":
             viol.append(f"(d) {i}: 원장 승격 완료 절의 관측인데 live · applied: full 아님")
     declared = set()
-    for m in TRACK_D.finditer(_load("check_release_notes").outside_fences(note_text)):
+    for m in TRACK_D.finditer(fz_readers.outside_fences(note_text)):
         declared.update(t.strip("`") for t in re.split(r"[,\s]+", m.group(1)) if t)
     for c in unreg:
         if c["class"] not in declared and not any(mm["id"] in declared for mm in c["members"]):
@@ -322,6 +319,8 @@ def self_test() -> int:
             assert rc == rc_want and needle in out, f"rc={rc} want={rc_want} · {needle!r} 없음\n{out}"
 
         case("applied-full-not-closed", lambda: expect(VIOLATION, "(a) F-050", base_rows, "# v\n\nCloses: F-051\n"))
+        case("applied-quoted-commented-is-full", lambda: expect(VIOLATION, "(a) F-054",
+                                                                base_rows + [("F-054", f'applied: "full"  # 메모\napplied_ref: {anc[:7]}\n')], "Closes: F-050\n"))
         case("partial-in-closes", lambda: expect(VIOLATION, "(b) F-052", base_rows + [("F-052", f"applied: partial\napplied_ref: {anc[:7]}\n")],
                                                  "Closes: F-050, F-052\n"))
         case("applied-ref-pending-at-release", lambda: expect(VIOLATION, "(c) F-053: applied_ref 가 pending",
@@ -341,6 +340,12 @@ def self_test() -> int:
             ok = rc == OK and "RELEASE_CLOSES_OK" in out and "NOTE F-050" in out and "(c)" not in out
             assert ok, f"표시가 있고 객체가 없는 SHA 를 NOTE 와 함께 건너뛰지 않았다 rc={rc}\n{out}"
         case("pre-rewrite-ref-skipped", pre_rewrite_skipped)
+
+        def inline_tick_closes():   # F-847 ③ — 인라인 ```코드``` 줄 뒤 Closes 도 선언이다(옛 판독은 울타리로 읽어 숨겼다)
+            root, n = reg(base_rows, "# v\n\n```cfg``` 는 인라인 코드다 — 울타리가 아니다\n\nCloses: F-050\n")
+            rc, out = run(root, n)
+            assert rc == OK, f"rc={rc}\n{out}"
+        case("closes-after-inline-backticks", inline_tick_closes)
 
         def pre_rewrite_lookup_error():
             # 조회 실패는 '없음' 이 아니다 — cat-file 만 128 로 죽는 git 대역으로 부른다(다른 하위 명령은 그대로 넘긴다)
