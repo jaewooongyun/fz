@@ -92,6 +92,17 @@ def parse_day(s):
     return datetime.datetime(y, m, d, tzinfo=datetime.timezone.utc)
 
 
+def safe_day(s):
+    """`YYYY-MM-DD` 이고 달력에 있는 날만 datetime — 아니면 None(날짜 없음으로 센다). 형식만 보고 넘기면 2026-02-30 한 건이
+    리포트를 ValueError 로 통째 멈췄다(F-843)."""
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", str(s or "")):
+        return None
+    try:
+        return parse_day(s)
+    except ValueError:
+        return None
+
+
 def parse_ts(value):
     if not isinstance(value, str):
         return None
@@ -960,7 +971,7 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
             out["skipped_no_frontmatter"] += 1
             continue
         day = meta.get("date")
-        stamp = parse_day(day) if re.match(r"^\d{4}-\d{2}-\d{2}$", str(day or "")) else None
+        stamp = safe_day(day)
         axis = str(meta.get("axis") or "-")
         backlog = out["backlog"]
         backlog["n"] += 1
@@ -1172,10 +1183,13 @@ def normalize_findings_dir(path):
     try:
         if not path or any(is_entry(e) for e in os.scandir(path)) or not os.path.isdir(sub):
             return path, None
+    except OSError:
+        return path, None   # 받은 폴더를 못 읽으면 collect_findings 가 같은 오류로 열거 실패(미측정)를 낸다
+    try:
         if not any(is_entry(e) for e in os.scandir(sub)):
             return path, None
     except OSError:
-        return path, None
+        pass   # entries/ 를 못 읽으면 그쪽을 넘긴다 — 루트를 열면 엔트리 0 이 '마찰 0 분' 으로 찍혔다(F-844)
     return sub, "NOTE findings-dir → entries/ (%s)" % sub
 
 
@@ -1227,8 +1241,9 @@ def _collect_outflow(root, since, until):
         else:                            # 레거시 대장: 날짜 | ID | class | 한 줄 | 처리 | 반영처
             kind = cells[5].strip("`") if len(cells) > 6 else "other"
         out["kind"][kind] += 1
-        if re.match(r"^\d{4}-\d{2}-\d{2}$", cells[1]):
-            if since <= parse_day(cells[1]) < until:
+        day = safe_day(cells[1])
+        if day is not None:
+            if since <= day < until:
                 out["kind_in_window"][kind] += 1
         else:
             out["undated_rows"] += 1
@@ -2959,6 +2974,29 @@ def self_test():
               (cost_groups(got), got["cost"]["conflicts"], got["cost"]["undated"], got["cost"]["unparsed"],
                got["entry_class"].get("obsolescence"), got["entry_class"].get("-")),
               ({("plugin", "-", "분"): (4, 1)}, [], 1, 2, 1, 5))
+    with tempfile.TemporaryDirectory() as t:
+        got = collect_findings(entry_tree(t, [
+            ("F-290", "2026-02-30", "cost: 7분 @ wf_v\n"), ("F-291", "2026-10-02", 'class: "obsolescence" # 메모\n')]), *window_c)
+        with open(os.path.join(t, "APPLIED.md"), "w", encoding="utf-8") as h:
+            h.write("# APPLIED\n\n| 2026-02-30 | F-292-x | 근거 | applied — 수동 |\n")
+        flow = _collect_outflow(t, *window_c)
+        check("findings-bad-calendar-date — 달력에 없는 date 는 날짜 없음으로 센다(리포트가 멈추지 않는다 · F-843) · class 따옴표는 벗긴다",
+              (got["backlog"]["age"].get("(date 없음)"), got["cost"]["undated"], got["entry_class"].get("obsolescence"), flow["undated_rows"]),
+              (1, 1, 1, 1))
+    if os.geteuid() != 0:   # root 는 권한 0 폴더도 읽는다 — 이 경우를 만들 수 없다
+        with tempfile.TemporaryDirectory() as t:
+            reg, ent = os.path.join(t, "reg"), os.path.join(t, "reg", "entries")
+            os.makedirs(ent)
+            with open(os.path.join(ent, "F-001-x.md"), "w", encoding="utf-8") as h:
+                h.write("---\nid: F-001\ndate: 2026-10-02\nstatus: open\n---\n")
+            os.chmod(ent, 0)
+            try:
+                path, note = normalize_findings_dir(reg)
+                err = collect_findings(path, *window_c)["enumeration_error"]
+            finally:
+                os.chmod(ent, 0o700)
+            check("findings-dir-root-entries-unreadable — entries/ 를 못 읽으면 entries/ 를 넘겨 열거 실패(미측정)로 낸다 · 루트를 열어 0 을 쓰지 않는다(F-844)",
+                  (path, note is not None, err is not None), (ent, True, True))
     # 실제 리포트 생성 경로(main → run_report) — JSON findings.entry_class · findings.cost · Markdown 두 줄 · 기존 대기열 · 재발 키 불변
     import contextlib
     import io
