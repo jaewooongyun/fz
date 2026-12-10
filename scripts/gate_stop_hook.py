@@ -822,6 +822,8 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
 
     ⛔ 소유의 정의는 "경로가 등장했다"가 아니라 "그 경로에 썼다"다. 진단 세션이
        `grep` 결과나 hook 피드백으로 남의 원장 경로를 출력하는 것은 흔하다.
+    - Note: transcript 해석(`_scan_writes` — 원장과 무관한 쓰기 사건)과 원장 대조를 나눈다. 대조는 원장마다 집합 조회 · 폴더 접두
+      비교뿐이다 — 원장마다 명령을 다시 토큰화하던 판은 원장 55 × 미상 쓰기 1,000 에서 Stop 하나가 58초였다(F-904).
     """
     if not transcript_path:
         return None, "transcript_path 없음 — 소유 판정 불가, 전 원장 판정"
@@ -834,62 +836,30 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
             resolved[led] = led.resolve()
         except (OSError, RuntimeError):
             resolved[led] = led
-    owned, unknown, done_at = set(), [], {}
     try:
-        with tp.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                m_ts = EVENT_TS.search(line) if '"tool_result"' in line else None   # F-757 — 결과 줄 시각(tool_use id 짝)
-                if m_ts:
-                    t_ev = _event_time(m_ts.group(1))
-                    if t_ev is not None:                # 병렬 도구 결과가 먼저 와도 그 쓰기의 짝 결과로 끝 시각을 찾는다(GPT 리뷰 P2)
-                        for tid in TOOL_RESULT_ID.findall(line):
-                            done_at.setdefault(tid, t_ev)
-                if not _line_may_write(line):
-                    continue
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(ev, dict) or ev.get("type") != "assistant":
-                    continue
-                msg = ev.get("message") or {}
-                content = msg.get("content") if isinstance(msg, dict) else None
-                if not isinstance(content, list):
-                    continue
-                # F-554 — 상대 경로는 그 명령이 돌던 폴더(transcript 줄의 `cwd` — Bash 작업 폴더는 호출 사이에 이어진다)로 푼다.
-                #    훅이 받은 cwd 로 풀면 앞 호출에서 `cd` 한 뒤의 `gates/plan.md` 가 엉뚱한 원장을 가리킨다
-                ev_cwd = ev.get("cwd")
-                base = Path(ev_cwd) if isinstance(ev_cwd, str) and ev_cwd.startswith("/") else cwd
-                ev_ts = _event_time(ev.get("timestamp"))   # 대상 미상 쓰기의 후보를 그 쓰기 뒤에 고쳐진 원장으로 좁힌다(못 읽으면 None)
-                for blk in content:
-                    if not (isinstance(blk, dict) and blk.get("type") == "tool_use"):
-                        continue
-                    name = blk.get("name")
-                    inp = blk.get("input") or {}
-                    if not isinstance(inp, dict):
-                        continue
-                    if name in WRITE_TOOLS:
-                        target = str(inp.get("file_path") or "")
-                        for led, res in resolved.items():
-                            if _same_ledger(target, res, base):
-                                owned.add(led)
-                    elif name == "Bash":
-                        unk, cmd_s = [], str(inp.get("command") or "")
-                        tokens = _bash_write_targets(cmd_s, base, unk)
-                        for t, d, *lits in unk:
-                            # 같은 명령의 cd 를 반영한 폴더를 기준에 더한다(원래 폴더는 남긴다 — 후보를 줄이지 않는다).
-                            # cd 대상을 못 풀었으면 그 쓰기가 어디서 돌았는지 모른다 — None 은 전 원장(fail-closed)
-                            bs = (base,) if d is None else None if re.search(r"[$`*?\[]", d) else \
-                                (base, Path(d) if d.startswith("/") else base / d)
-                            unknown.append((t, bs, cmd_s, lits[0] if lits else None, ev_ts, inp.get("run_in_background") is True,
-                                            blk.get("id")))
-                        for led, res in resolved.items():
-                            if any(_same_ledger(t, res, base) for t in tokens):
-                                owned.add(led)
-                if len(owned) == len(ledgers):
-                    break
+        direct, unknown, done_at = _scan_writes(tp, cwd)
     except OSError as exc:
         return None, f"transcript 읽기 실패({type(exc).__name__}) — 전 원장 판정"
+    seen = {}
+
+    def rs(p: Path):
+        """`p.resolve()` — 실패는 None. 이 호출 안에서만 기억한다(다음 Stop 에는 심볼릭 링크가 바뀌었을 수 있다)."""
+        if p not in seen:
+            try:
+                seen[p] = p.resolve()
+            except (OSError, RuntimeError, ValueError):
+                seen[p] = None
+        return seen[p]
+
+    def at(tok: str, base):
+        """`_same_ledger(tok, 원장, base)` 의 왼쪽 — 해석한 후보 경로(빈 글자 · 못 푼 경로는 None: 어느 원장과도 같지 않다)."""
+        if not tok:
+            return None
+        cand = Path(tok)
+        return rs(cand if cand.is_absolute() else Path(base) / cand)
+
+    hit = {at(t, b) for t, b in direct}
+    owned = {led for led, res in resolved.items() if res in hit}
     if unknown and len(owned) < len(ledgers):
         # ⛔ 원장을 쓰는 판정기 호출인데 어느 원장인지 모른다 — 조용히 '다른 세션의 원장' 으로 보내면 그 쓰기의 미충족이
         #    통과한다(F-377 · F-422 — fail-open 의 비용은 한도가 없고, fail-closed 의 비용은 루프 방어가 1회로 묶는다).
@@ -900,8 +870,12 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
         #    (`..` · 절대 · `~/` — `$(find ../w …)` · `$(find /abs/w …)`) 아래 원장도 후보다(`./../w` 도 — 정규화한 경로). 폴더를 변수로만 넘긴 검색(`$(find "$X" …)`)은 전 원장 후보다(F-554 r3)
         #    쓰기 시각 — 그 쓰기가 적힌 줄의 시각(여유 UNKNOWN_WRITE_SLACK_S 를 뺀 값) 뒤에 한 번도 고쳐지지 않은 원장은 그 쓰기가 쓴
         #    원장일 수 없다 — 후보에서 뺀다. 같은 원장을 가리키는 미상 쓰기 중 하나라도 '그 뒤 고침' 이거나 시각을 모르면 후보다(fail-closed)
-        hits = [(led, ts, bg, done_at.get(tid)) for led, res in resolved.items() for _t, bs, c, lits, ts, bg, tid in unknown
-                if _unknown_hits(res, bs, c, lits)]
+        pre, hits = {}, []
+        for _t, bs, c, lits, ts, bg, tid in unknown:
+            k = (bs, c, lits)                   # 같은 명령 · 폴더면 후보도 같다 — 한 번만 만든다
+            if k not in pre:
+                pre[k] = _unknown_matcher(bs, c, lits, at, rs)
+            hits.extend((led, ts, bg, done_at.get(tid)) for led, res in resolved.items() if _matcher_hits(pre[k], res, rs))
         touched = {led for led, ts, _bg, _d in hits if _touched_since(resolved[led], ts)}
         cand = {led for led, ts, bg, done in hits if _touched_since(resolved[led], ts) and _explained(resolved[led], ts, bg, done)}
         stale = len({led for led, _ts, _bg, _d in hits} - touched - owned)
@@ -915,19 +889,81 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
     return owned, ""
 
 
+def _scan_writes(tp: Path, cwd: Path):
+    """transcript 의 쓰기 사건 — `(직접 쓰기 {(경로 글자, 그 쓰기의 폴더)}, 대상 미상 쓰기 [(인자, 폴더들 | None, 명령, 원장 글자 | None,
+    시각, 백그라운드, tool_use id)], 결과 줄 시각 {tool_use id: epoch})`. 원장 목록과 무관하다 — 원장 대조는 `owned_ledgers` 가 한다.
+    `OSError` 는 그대로 올린다(호출부가 '읽기 실패 — 전 원장 판정' 으로 받는다)."""
+    acc = (set(), [], {})
+    with tp.open("rb") as fh:
+        for raw in fh:
+            if b'"tool_use"' in raw or b'"tool_result"' in raw:   # 둘 다 없는 줄은 `_scan_line` 이 아무 일도 하지 않는다 — 디코드를 건너뛴다
+                _scan_line(raw.decode("utf-8", "replace"), cwd, acc)
+    return acc
+
+
+def _scan_line(line: str, cwd: Path, acc) -> None:
+    """transcript 한 줄의 쓰기 사건을 `acc`(`_scan_writes` 의 세 칸)에 더한다."""
+    direct, unknown, done_at = acc
+    m_ts = EVENT_TS.search(line) if '"tool_result"' in line else None   # F-757 — 결과 줄 시각(tool_use id 짝)
+    if m_ts:
+        t_ev = _event_time(m_ts.group(1))
+        if t_ev is not None:                # 병렬 도구 결과가 먼저 와도 그 쓰기의 짝 결과로 끝 시각을 찾는다(GPT 리뷰 P2)
+            for tid in TOOL_RESULT_ID.findall(line):
+                done_at.setdefault(tid, t_ev)
+    if not _line_may_write(line):
+        return
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(ev, dict) or ev.get("type") != "assistant":
+        return
+    msg = ev.get("message") or {}
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if not isinstance(content, list):
+        return
+    # F-554 — 상대 경로는 그 명령이 돌던 폴더(transcript 줄의 `cwd` — Bash 작업 폴더는 호출 사이에 이어진다)로 푼다.
+    #    훅이 받은 cwd 로 풀면 앞 호출에서 `cd` 한 뒤의 `gates/plan.md` 가 엉뚱한 원장을 가리킨다
+    ev_cwd = ev.get("cwd")
+    base = Path(ev_cwd) if isinstance(ev_cwd, str) and ev_cwd.startswith("/") else cwd
+    ev_ts = _event_time(ev.get("timestamp"))   # 대상 미상 쓰기의 후보를 그 쓰기 뒤에 고쳐진 원장으로 좁힌다(못 읽으면 None)
+    for blk in content:
+        if not (isinstance(blk, dict) and blk.get("type") == "tool_use"):
+            continue
+        name = blk.get("name")
+        inp = blk.get("input") or {}
+        if not isinstance(inp, dict):
+            continue
+        if name in WRITE_TOOLS:
+            direct.add((str(inp.get("file_path") or ""), str(base)))
+        elif name == "Bash":
+            unk, cmd_s = [], str(inp.get("command") or "")
+            for t in _bash_write_targets(cmd_s, base, unk):
+                direct.add((t, str(base)))
+            for t, d, *lits in unk:
+                # 같은 명령의 cd 를 반영한 폴더를 기준에 더한다(원래 폴더는 남긴다 — 후보를 줄이지 않는다).
+                # cd 대상을 못 풀었으면 그 쓰기가 어디서 돌았는지 모른다 — None 은 전 원장(fail-closed)
+                bs = (base,) if d is None else None if re.search(r"[$`*?\[]", d) else \
+                    (base, Path(d) if d.startswith("/") else base / d)
+                unknown.append((t, None if bs is None else tuple(str(b) for b in bs), cmd_s,
+                                tuple(lits[0]) if lits else None, ev_ts, inp.get("run_in_background") is True, blk.get("id")))
+
+
 # 명령 글자 속 원장 경로 리터럴 — 변수 · 따옴표 · 명령 치환 경계에서 끊는다(`$D/gates/plan.md` 의 `$D` 는 들어오지 않는다)
 LEDGER_LITERAL = re.compile(r"[^\s'\"=;&|()<>`$]*plan(?:\.draft)?\.md")
 
 
-def _unknown_hits(res: Path, bases, cmd: str, lits=None) -> bool:
-    """미상 쓰기 한 건이 원장 `res` 를 후보로 만드는가 — `bases` None 은 어디서 돌았는지 모르는 쓰기(전 원장).
+def _unknown_matcher(bases, cmd: str, lits, at, rs):
+    """미상 쓰기 한 건이 후보로 만드는 원장 — 원장과 무관한 몫을 한 번 계산한다. None 은 전 원장 · 아니면 `(해석한 원장 경로 집합,
+    해석한 폴더들)` 이고 원장은 `_matcher_hits` 가 대조한다. `bases` None 은 어디서 돌았는지 모르는 쓰기다. `at` · `rs` 는
+    `owned_ledgers` 한 호출의 해석 캐시다(`at(글자, 폴더)` = `_same_ledger` 의 후보 경로 · `rs(경로)` = 해석).
 
     폴더 후보는 명령의 모든 깊이 단어(공용 토크나이저 — 치환 안 포함 · `--root=../w` 의 `=` 뒤 포함 · 단어 안 절대 · `..` 조각 —
     `bash -c 'cd /tmp; …'`)를 정규화한 경로가 `..` 로 시작하거나 절대 · `~/` 인 것이다 — `./../w` 처럼 `..` 이 첫 마디가 아니어도
     같다(ISSUE-202601). 치환 안 단어가 풀리지 않은 변수 · 치환이면(`$(find "$X" …)`) 그 폴더를 모르므로 전 원장이 후보다. 명령을
     못 읽어도 전 원장이다(fail-closed · F-458).
     `lits` 가 있으면 이름 미상 쓰기(읽기 표 밖 명령 — 인터프리터 · 표 밖 명령)다 — 폴더 아래 전부가 아니라 원장 경로 글자(`lits` ·
-    리터럴)를 그 쓰기의 폴더(cwd · cd 대상 · 명령에 적힌 폴더)에 붙여 `res` 와 같아질 때만 후보다. 폴더 아래 전부로 넓히면 작업 폴더의
+    리터럴)를 그 쓰기의 폴더(cwd · cd 대상 · 명령에 적힌 폴더)에 붙여 원장과 같아질 때만 후보다. 폴더 아래 전부로 넓히면 작업 폴더의
     부모에서 도는 세션이 무관한 원장 전부에 막힌다(소유 재생 실측 — 17세션 중 5세션이 원장 31개 전부).
     ponytail: 같은 명령의 대입(`X=../w; $(find "$X" …)`)은 따라가지 않는다 — 전 원장 쪽으로 넓게 막는다 · 이름 미상 쓰기가 원장 경로를
     글자로 쓰지 않으면(스크립트 안에서 조립) 후보가 없다
@@ -935,15 +971,16 @@ def _unknown_hits(res: Path, bases, cmd: str, lits=None) -> bool:
     named = lits is not None
     if bases is None:
         if not named or any(not os.path.isabs(x) for x in lits):
-            return True                            # 어디서 돌았는지 모르는데 상대 원장 글자가 있다 — 어느 원장인지 모른다
+            return None                            # 어디서 돌았는지 모르는데 상대 원장 글자가 있다 — 어느 원장인지 모른다
         bases = ()
+    bases = tuple(Path(b) for b in bases)
     ws = shell_tokens.all_words(cmd) if shell_tokens is not None else None
     if ws is None or shell_tokens.is_unknown(ws):
-        return True
+        return None
     ups = []
     for text, depth in ws:
         if depth and re.search(r"[$`]", _expand(text, {})) and not named:
-            return True
+            return None
         parts = {text, text.split("=", 1)[-1]} | set(re.findall(r"(?:^|[\s;&|(=:'\"])((?:/|\.\./|~/)[^\s;&|()<>'\"]*)", text))
         for part in parts:
             p = os.path.normpath(os.path.expanduser(part)) if part else ""
@@ -951,9 +988,20 @@ def _unknown_hits(res: Path, bases, cmd: str, lits=None) -> bool:
                 ups.append(p)
     all_lits = LEDGER_LITERAL.findall(cmd) + list(lits or ())
     if named:
-        return any(_same_ledger(x, res, f) for x in all_lits for f in list(bases) + [b / u for b in bases or (Path("/"),) for u in ups])
-    return any(_under(res, b) or any(_same_ledger(x, res, b) for x in all_lits) or any(_under(res, b / u) for u in ups)
-               for b in bases)
+        return {at(x, f) for x in all_lits for f in list(bases) + [b / u for b in bases or (Path("/"),) for u in ups]}, ()
+    dirs = (rs(d) for d in list(bases) + [b / u for b in bases for u in ups])
+    return {at(x, b) for b in bases for x in all_lits}, tuple(d for d in dirs if d is not None)
+
+
+def _matcher_hits(m, res: Path, rs) -> bool:
+    """`_unknown_matcher` 의 결과가 원장 `res` 를 후보로 만드는가 — 폴더 비교는 `_under` 와 같다(해석한 경로의 마디 접두)."""
+    if m is None:
+        return True
+    exact, dirs = m
+    if res in exact:
+        return True
+    r = rs(res) if dirs else None
+    return r is not None and any(r.parts[:len(d.parts)] == d.parts for d in dirs)
 
 
 def _event_time(raw) -> float | None:
