@@ -1874,6 +1874,38 @@ def on_stop(inp: dict, env, st: dict, pid, off: set, sid: str):
     return out or None
 
 
+SKILL_BASE = re.compile(r"Base directory for this skill: (/\S+/skills/(fz[\w-]*))\s")
+COMPACT_TAIL = 16 << 20                             # compact 직후 재주입 · 최근 호출만 본다 — 큰 세션도 끝 16MB 만 읽는다
+
+
+def compact_reread(inp: dict) -> str:
+    """F-800 — compact 뒤 진행 중이던 fz 스킬의 SKILL.md 를 다시 읽으라는 한 줄(SessionStart · source=compact).
+    transcript 끝에서 마지막 fz 스킬 주입(user 메시지의 text — 도구 결과 안 인용은 아니다)을 찾는다. 못 찾으면 조용하다."""
+    tp = inp.get("transcript_path")
+    if not isinstance(tp, str) or not tp:
+        return ""
+    with open(tp, "rb") as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - COMPACT_TAIL))
+        data = f.read()
+    for line in reversed(data.splitlines()):
+        if b"Base directory for this skill: " not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        c = (rec.get("message") or {}).get("content") if rec.get("type") == "user" else None
+        texts = [c] if isinstance(c, str) else [b.get("text") for b in c if isinstance(b, dict) and b.get("type") == "text"] if isinstance(c, list) else []
+        for t in texts:
+            m = SKILL_BASE.match(t or "")
+            if m and os.path.isfile(os.path.join(m.group(1), "SKILL.md")):
+                ctx = (f"fz-guard: compact 뒤 — 진행 중이던 fz 스킬 `{m.group(2)}` 의 본문은 요약에서 잘렸을 수 있다. 산출물(계획 · 원장 · 코드)을 "
+                       f"쓰기 전에 `{m.group(1)}/SKILL.md` 를 다시 Read 한다(F-800)")
+                return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": ctx}}, ensure_ascii=False)
+    return ""
+
+
 def handle(inp: dict, env, st: dict, off: set, sid: str):
     ev, pid = inp.get("hook_event_name"), inp.get("prompt_id")
     name = inp.get("tool_name") if isinstance(inp.get("tool_name"), str) else ""
@@ -1972,6 +2004,13 @@ def run(stdin_text: str, env) -> tuple:
     if not sid:
         return "", "fz-guard diag: session_id 가 없다 — 통과(fail-open)"
     pp, diag, tp, fast = None, "", [], None
+    if inp.get("hook_event_name") == "SessionStart":   # F-800 — 상태를 열지 않는다 · 끄기 플래그(all)만 본다
+        try:
+            if inp.get("source") != "compact" or disabled_rules(env, state_dir(env))[0] >= set(RULES):
+                return "", ""
+            return compact_reread(inp), ""
+        except Exception as e:                     # noqa: BLE001 — 훅은 세션을 막지 않는다
+            return "", f"fz-guard diag: compact 재독 안내 오류 {type(e).__name__} — 통과(fail-open)"
     if inp.get("hook_event_name") == "PostToolUse" and inp.get("tool_name") == "Read":
         ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
         if not (isinstance(ti.get("file_path"), str) and (REVIEW_SKILL_FILE.search(ti["file_path"]) or PEER_SKILL_FILE.search(ti["file_path"]))):
@@ -2762,6 +2801,28 @@ def self_test() -> int:
         case("t-pitfall-runner-tail — 러너(run.sh · --self-test) 출력을 tail 로 잘라 판정하면 경고한다 · rc 를 따로 잡거나 파일로 받으면 조용하다(F-782)",
              all(any(k == "runner-tail" for k, _ in h) for _, h in got_pos)
              and all(not any(k == "runner-tail" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
+
+    @cell
+    def f800_compact_reread():
+        sk = tmp / "f800" / "plug" / "skills"
+        for n in ("fz-plan", "other"):
+            (sk / n).mkdir(parents=True)
+            (sk / n / "SKILL.md").write_text("# x\n", encoding="utf-8")
+        def tr(name, recs):
+            p = tmp / "f800" / f"{name}.jsonl"
+            p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n", encoding="utf-8")
+            return str(p)
+        inj = lambda n: {"type": "user", "isMeta": True, "message": {"role": "user", "content": [
+            {"type": "text", "text": f"Base directory for this skill: {sk / n}\n\n# body"}]}}
+        quoted = {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t",
+                  "content": f"Base directory for this skill: {sk / 'fz-plan'}\n"}]}}
+        ev = lambda t, src="compact": run(json.dumps({"session_id": "s1", "transcript_path": t, "hook_event_name": "SessionStart", "source": src}),
+                                          env_for("f800"))[0]
+        pos = ev(tr("pos", [inj("fz-plan"), {"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}]}}]))
+        negs = [ev(tr("startup", [inj("fz-plan")]), "startup"), ev(tr("other", [inj("other")])), ev(tr("quoted", [quoted])),
+                ev(str(tmp / "f800" / "none.jsonl"))]
+        case("f800-compact-reread — compact 뒤 마지막 fz 스킬 주입의 SKILL.md 재독 한 줄을 낸다 · startup · fz 밖 스킬 · 도구 결과 인용 · 없는 transcript 는 조용하다",
+             f"{sk / 'fz-plan'}/SKILL.md" in pos and '"SessionStart"' in pos and negs == ["", "", "", ""], (pos[:160], negs))
 
     @cell
     def reg_cwd_process():
