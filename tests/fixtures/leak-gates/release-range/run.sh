@@ -125,7 +125,7 @@ version_files() {   # $1=1.0.0|1.1.0 — 버전 3곳 · CHANGELOG(최상단 절 
   local v="$1"
   put .claude-plugin/plugin.json "{\"name\": \"relfix\", \"version\": \"$v\"}"
   put .claude-plugin/marketplace.json "{\"name\": \"relfix\", \"plugins\": [{\"name\": \"relfix\", \"source\": \"./\", \"version\": \"$v\"}]}"
-  put "docs/releases/v$v.md" "# v$v — 출하 노트" '' "닫은 finding 없음."   # 공개 노트에는 내부 추적 번호를 적지 않는다(F-759 규약 — Closes 는 관리자 메모)
+  put "docs/releases/v$v.md" "# v$v — 출하 노트" '' "닫은 finding 없음." '' '| 항목 | 종류 | 무엇 | 유지 지표 | 재검토일 |' '|---|---|---|---|---|'    # 공개 노트에는 내부 추적 번호를 적지 않는다(F-759 규약 — Closes 는 관리자 메모)
   { printf '# Changelog\n\n'
     [ "$v" = 1.0.0 ] || cl_section 1.1.0 2026-01-02
     cl_section 1.0.0 2026-01-01; } > "$R/CHANGELOG.md" || die "쓰기 CHANGELOG.md"
@@ -147,7 +147,8 @@ base_repo() {   # $1=셀 — 전역 R 에 v1.0.0 산출물 전부를 커밋한 �
   put README.md '# relfix' '' '출하 게이트 회귀 픽스처다.'
   put guides/skill-authoring.md '# 스킬 작성' '' 'sweep 결과는 experiment-log 의 §5.8 ⑥ 표에 적는다.'
   put guides/model-guide.md '# 모델 가이드' '' 'sweep 결과는 experiment-log 의 §5.8 ⑥ 표에 적는다.'
-  put experiment-log.md '# 실험 로그' '' '### ⑥ 세션 effort sweep' '' '## §5.9 구조 ablation'
+  put experiment-log.md '# 실험 로그' '' '## 등록 실험' '' '| 실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유 |' '|---|---|---|---|---|---|' \
+    '| EXP-1 | §5.9 | 중단 | - | 2026-01-01 | 시험용 |' '' '### ⑥ 세션 effort sweep' '' '## §5.9 구조 ablation'
   put docs/releases/_TEMPLATE.md '# v{버전} — {한 줄 요약}' '' '닫은 finding 은 Closes: 줄로 적는다.'
   version_files 1.0.0
   gi -C "$R" add -A

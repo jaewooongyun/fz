@@ -23,6 +23,7 @@ usage: check_release_notes.py --ids A1-04,A2-02 [--require verdict,evidence,proc
        check_release_notes.py --table-complete --require-table [...]               # 표 필수 — 표도 '닫은 finding 없음' 표지도 없으면 1
        check_release_notes.py --judge-summary JUDGE_OUT --notes docs/releases/vX.Y.Z.md   # A/B 조건부 arm 생략 N/M 대조(F-506)
        check_release_notes.py --findings-decl NOTE   # 릴리즈 노트가 닫은 finding 을 밝혔는가(출하 게이트 ⑥ 이 부른다)
+       check_release_notes.py --keep-metrics NOTE    # 새 도구 · 규칙 · 게이트 표의 행마다 유지 지표와 재검토일이 찼는가(출하 게이트 ⑥ 옆)
        check_release_notes.py --self-test
 --judge-summary: ab_ledger.py judge 출력의 조건부 arm 줄(`처치 발동 <라벨>: 조건부 생략 N/M` · `UNRUN <라벨>: 처치 미발동 — 판정 불가
   (조건부 생략 0/M)`)마다 노트가 그 라벨과 같은 `생략 N/M` 을 한 줄에 적었는가 · 0/M arm 을 언급한 줄은 모두 `판정 불가` 로 적었는가.
@@ -34,6 +35,10 @@ usage: check_release_notes.py --ids A1-04,A2-02 [--require verdict,evidence,proc
   --release)만 이 모드로 부른다 — 기본 모드의 동작은 그대로다.
 --findings-decl: 노트의 코드 블록 밖에 `Closes:` 줄(finding id 토큰 — `F-` + 숫자 3자리 · 소문자 접미와 slug 는 선택 — 이 하나 이상)이나 위 표지 줄이 있는가. 끝 줄 `FINDINGS_DECL closes|marker|none` ·
   exit 0=밝혔다 · 1=밝히지 않았다 · 2=노트를 읽지 못했다. 표지의 정의는 여기 한 벌이다 — 출하 게이트 ⑥ 은 사본 없이 이 모드를 부른다.
+--keep-metrics: 노트의 코드 블록 밖에서 머리행에 `유지 지표` 와 `재검토일` 칸이 함께 있는 표를 찾는다. 행마다 두 칸이 차 있어야 하고(`-` · `TBD` 는 빈 칸)
+  재검토일은 YYYY-MM-DD 다. 끝 줄 `KEEP_METRICS ok N|missing|no-table` · exit 0=통과(머리만 있는 빈 표 포함 — 새 항목이 없는 판) · 1=빈 칸 · 날짜 아님 · 표 없음
+  (옛 서식으로 쓴 이번 판 노트) · 2=노트를 읽지 못했다. 표에 적힌 항목만 본다 — 노트가 빠뜨린 새 규칙은 찾지 못한다(출하 전 리뷰 몫).
+  이미 나간 노트는 부르지 않는다 — 출하 경로가 이번 판의 노트만 넘긴다.
 exit: 0=충족(--table-complete 는 finding 표가 없는 절도 0 — --require-table 이면 표지가 있을 때만) · 1=누락 ·
       2=판정 불가(파일·버전 절 부재 · --ids 모드의 표 부재 · ID 머리행의 요구 열 누락 · --require-table 을 --table-complete 없이 줌)
 
@@ -43,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -137,6 +143,60 @@ def absence_warn(text: str) -> None:
         return
     for n, ln in hits[:3]:
         print(f"  WARN {n}행 대조값 없는 부재 주장 — `{ln[:80]}` · 같은 줄에 [대조: 양성 대조 · 저장소 전체 수](F-741)")
+
+
+KEEP_COLS = ("유지 지표", "재검토일")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+
+
+def _calendar_date(v):
+    if not DATE.match(v):
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
+def keep_metrics(note):
+    """새 도구 · 규칙 · 게이트 표의 행마다 유지 지표 · 재검토일이 찼는가 — 0 통과 · 1 빈 칸 · 표 없음 · 2 읽기 실패."""
+    try:
+        text = fz_readers.outside_fences(open(note, encoding="utf-8").read())
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"UNRUN: {note} 을 읽지 못했다 — {e.__class__.__name__}")
+        print("KEEP_METRICS unrun")
+        return UNRUN
+    lines, rows, found = text.split("\n"), 0, False
+    bad = []
+    for i, ln in enumerate(lines):
+        if not ln.lstrip().startswith("|"):
+            continue
+        head = cells(ln)
+        if not all(c in head for c in KEEP_COLS) or i + 1 >= len(lines) or not re.fullmatch(r"[\s|:-]+", lines[i + 1]):
+            continue
+        found = True
+        at = {c: head.index(c) for c in KEEP_COLS}
+        for row in lines[i + 2:]:
+            if not row.lstrip().startswith("|"):
+                break
+            cs = cells(row)
+            rows += 1
+            name = cs[0] if cs else "?"
+            for col, j in at.items():
+                v = cs[j] if j < len(cs) else ""
+                if v in ("", "-", "TBD"):
+                    bad.append(f"{name}: {col} 칸이 비었다")
+                elif col == "재검토일" and not _calendar_date(v):
+                    bad.append(f"{name}: 재검토일 '{v}' 이 달력에 있는 YYYY-MM-DD 가 아니다")
+    if not found:
+        print(f"  ❌ {note} 에 '유지 지표' · '재검토일' 칸이 함께 있는 표가 없다 — 서식(docs/releases/_TEMPLATE.md)의 새 도구 · 규칙 · 게이트 표를 둔다")
+        print("KEEP_METRICS no-table")
+        return MISSING
+    for b in bad:
+        print(f"  ❌ {b}")
+    print("KEEP_METRICS missing" if bad else f"KEEP_METRICS ok {rows}")
+    return MISSING if bad else OK
 
 
 def findings_decl(note):
@@ -407,6 +467,36 @@ def self_test():
                 print("PASS changelog-not-utf8-exit2")
         else:
             fails.append(f"changelog-not-utf8-exit2: got {got}")
+    # 새 도구 · 규칙 · 게이트 표 — 행마다 유지 지표 · 재검토일(--keep-metrics)
+    head = "# v9.9.9\n\n## 새 도구 · 규칙 · 게이트\n\n| 항목 | 종류 | 무엇 | 유지 지표 | 재검토일 |\n|---|---|---|---|---|\n"
+    km = (("keep-metric-filled-pass", head + "| a.py | 도구 | 잰다 | 거부 1회 이상 | 2027-03-31 |\n", OK),
+          ("keep-metric-missing-fail", head + "| a.py | 도구 | 잰다 |  | 2027-03-31 |\n", MISSING),
+          ("review-date-missing-fail", head + "| a.py | 도구 | 잰다 | 거부 1회 이상 | - |\n", MISSING),
+          ("review-date-not-date-fail", head + "| a.py | 도구 | 잰다 | 거부 1회 이상 | 다음 분기 |\n", MISSING),
+          ("review-date-not-calendar-fail", head + "| a.py | 도구 | 잰다 | 거부 1회 이상 | 2027-02-30 |\n", MISSING),
+          ("keep-table-empty-pass", head, OK),
+          ("keep-table-absent-fail", "# v9.9.9\n\n## 새 도구\n\n| 스크립트 | 무엇 |\n|---|---|\n| a.py | 잰다 |\n", MISSING),
+          ("keep-table-in-fence-ignored", "# v9.9.9\n\n```\n" + head + "| a.py | 도구 | 잰다 | 거부 | 2027-03-31 |\n```\n", MISSING))
+    with tempfile.TemporaryDirectory() as d:
+        for name, text, want in km:
+            p = os.path.join(d, "note.md")
+            open(p, "w", encoding="utf-8").write(text)
+            with contextlib.redirect_stdout(io.StringIO()):
+                got = keep_metrics(p)
+            if got == want:
+                passed += 1
+                if listing:
+                    print(f"PASS {name}")
+            else:
+                fails.append(f"{name}: got {got} (기대 {want})")
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = keep_metrics(os.path.join(d, "absent.md"))
+        if got == UNRUN:
+            passed += 1
+            if listing:
+                print("PASS keep-note-unreadable-unrun")
+        else:
+            fails.append(f"keep-note-unreadable-unrun: got {got}")
     judge = ("UNRUN fz-review[pr-a]: 처치 미발동 — 판정 불가 (조건부 생략 0/6) — 생략이 일어난 run 이 없다\n"
              "  INVALID r9 — 입력 해시 불일치\n  처치 발동 fz-plan[feature]: 조건부 생략 3/6\n")
     arms = judge_arms(judge)
@@ -424,7 +514,7 @@ def self_test():
         fails.append("r3-f506-notes-match-judge-summary")
     for f in fails:
         print(f"  FAIL {f}")
-    print(f"self-test {passed + ok}/{len(cases) + len(tc) + len(rt) + len(fd) + 2 + 2} passed")   # + 2 = 부재 주장 경고 셀(F-741)
+    print(f"self-test {passed + ok}/{len(cases) + len(tc) + len(rt) + len(fd) + 2 + 2 + len(km) + 1} passed")   # + 2 = 부재 주장 경고 셀(F-741) · km + 1 = 유지 지표 셀
     return OK if not fails else MISSING
 
 
@@ -440,9 +530,12 @@ def main():
     ap.add_argument("--judge-summary")
     ap.add_argument("--notes")
     ap.add_argument("--findings-decl", metavar="NOTE")
+    ap.add_argument("--keep-metrics", metavar="NOTE")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
+    if a.keep_metrics:
+        return keep_metrics(a.keep_metrics)
     if a.findings_decl:
         return findings_decl(a.findings_decl)
     if a.judge_summary or a.notes:

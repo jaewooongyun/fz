@@ -19,8 +19,9 @@
 출력: `재평가필요` · `유지` · `판정불가`
 
 규칙 (위에서부터):
+  ⓪ `state == REMOVED` → **유지**(폐기 완료 — 재평가 대상이 아니다 · 날짜가 없어도 된다)
+  ⓪' 처분 줄의 새 기한(`due`)이 있으면 그 날짜가 시계다 — 지나면 재평가필요 · 아니면 유지
   ① `base_date` 없음 → **판정불가**. ⛔ 날짜 부재는 *유지* 가 아니다 — 시계가 없으면 셀 수 없다.
-  ② `state == REMOVED` → **유지**(폐기 완료 — 재평가 대상이 아니다)
   ③ `state == implemented` → **재평가필요**. ⛔ 실측 선례(2026-08-24): 5건 중 **3건이 이미 구현돼**
      있었고 원장이 현실을 반영하지 못했다. 처분(종결)은 사용자 결정이다.
   ④ `state == DEFERRED` → 기준일 + **6개월** 경과 시 재평가필요
@@ -38,6 +39,11 @@
   기준일 = 가장 이른 관측일 · 마지막 유효 관측일 = 카운트 보류 · 제외 · 관측 후보가 아닌 관측 중 가장 늦은 날.
   ⛔ 같은 OBS 세션은 1회로 센다 — 나중에 다시 적어도 그 세션의 첫 날짜만 쓴다(재기록이 시계를 되돌리지 않는다).
   ⛔ 보고만 한다 — 원장을 쓰거나 지우지 않는다. 처분(종결 · 연장)은 사용자 결정이다.
+  `--dispositions` 를 더하면 재평가필요 · 판정불가 항목마다 기본 처분 제안을 한 줄 더 낸다 — 관측 0회는 제거,
+  관측이 있으면 보류와 새 기한. 새 기한은 원장의 정책 줄 `기본 처분 새 기한: YYYY-MM-DD` 에서 읽는다(값의 정본은 원장 한 곳).
+  그 줄이 없으면 기한을 지어내지 않고 '새 기한 미정' 으로 낸다. 제안일 뿐 원장은 쓰지 않고 종료 코드도 바꾸지 않는다.
+  사람이 적은 처분은 항목 안의 `- **처분 (YYYY-MM-DD)**: 제거 …` · `… 보류 · 새 기한 YYYY-MM-DD …` 줄로 읽는다 —
+  제거는 REMOVED · 보류는 DEFERRED 이고 그 새 기한이 시계다(6개월 계산을 덮는다).
 
 exit: 0=재평가 0건 · 1=재평가 필요 있음 · 2=판정 불가 있음(⛔ 통과 아님)
 """
@@ -45,9 +51,13 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import contextlib
 import datetime
+import io
+import os
 import re
 import sys
+import tempfile
 
 RE_EVAL, KEEP, UNDECIDABLE = "재평가필요", "유지", "판정불가"
 EXIT = {RE_EVAL: 1, KEEP: 0, UNDECIDABLE: 2}
@@ -63,14 +73,18 @@ def add_months(d: datetime.date, n: int) -> datetime.date:
     return datetime.date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def decide(track, state, base_date, last_eligible, now) -> tuple:
-    """(판정, 사유). ⛔ 순서를 바꾸면 날짜 부재가 유지로 새어 나간다."""
+def decide(track, state, base_date, last_eligible, now, due=None) -> tuple:
+    """(판정, 사유). ⛔ 순서를 바꾸면 날짜 부재가 유지로 새어 나간다 — 폐기와 사람이 적은 새 기한만 날짜 검사보다 앞이다."""
     if state not in KNOWN_STATES:
         return UNDECIDABLE, f"상태 `{state}` 를 모른다 (아는 값: {'·'.join(KNOWN_STATES)})"
-    if base_date is None:
-        return UNDECIDABLE, "기준일이 없다 — 시계가 없으면 셀 수 없다(⛔ 유지 아님)"
     if state == "REMOVED":
         return KEEP, "폐기 완료 — 재평가 대상이 아니다"
+    if due is not None:
+        if now >= due:
+            return RE_EVAL, f"처분 줄의 새 기한 {due} 경과 (now {now})"
+        return KEEP, f"처분 줄의 새 기한 {due} 미도달 (now {now})"
+    if base_date is None:
+        return UNDECIDABLE, "기준일이 없다 — 시계가 없으면 셀 수 없다(⛔ 유지 아님)"
     if state == "implemented":
         return RE_EVAL, "이미 구현됨 — 원장이 현실과 어긋난다(처분은 사용자 결정)"
     clock = max(d for d in (base_date, last_eligible) if d is not None)
@@ -86,6 +100,9 @@ ENTRY_RE = re.compile(r"^### (L-\d+):")
 OBS_HEAD_RE = re.compile(r"^### (L-\d+) 관측")
 DATE_RE = re.compile(r"(?:Date:\s*|,\s*)(\d{4}-\d{2}-\d{2})")
 NOT_COUNTED = ("카운트 보류", "카운트 제외", "카운트 미반영", "관측 후보")
+DISP_RE = re.compile(r"^\s*-\s*\**처분[^:：\n]*[:：]\s*\**\s*(보류|제거)[^\n]*", re.M)   # 사람이 적은 처분 줄
+DUE_RE = re.compile(r"새 기한\s*(\d{4}-\d{2}-\d{2})")
+NEW_DUE_RE = re.compile(r"기본 처분 새 기한\s*[:：]\s*(\d{4}-\d{2}-\d{2})")   # 원장 정책 줄 — 처분 제안의 새 기한
 NOTE_RE = re.compile(r"^\s*-\s")                      # 관측 아래 하위 글머리 — 날짜 없는 제외 표지가 앞 관측을 세지 않게 한다
 STATE_RE = re.compile(r"^\s*-\s*\**상태\**\s*[:：]\s*\**DEFERRED", re.M)   # 항목 상태 줄만 — 하위 조치 문장의 DEFERRED 는 상태가 아니다
 
@@ -101,8 +118,10 @@ def parse_ledger(text):
         if m or mo:
             cur = (m or mo).group(1)
             if cur not in entries:
-                entries[cur] = {"id": cur, "text": [], "recs": []}
+                entries[cur] = {"id": cur, "text": [], "recs": [], "noted": 0}
                 order.append(cur)
+            if mo:
+                entries[cur]["noted"] += 1                   # 관측 절 머리 — 날짜가 없어도 관측 기록이다
             cur_counted = not (mo and any(k in line for k in NOT_COUNTED))
             last = _add_obs(entries[cur], line, cur_counted) if mo else None
             entries[cur]["text"].append(line)
@@ -110,6 +129,8 @@ def parse_ledger(text):
         if cur is None:
             continue
         entries[cur]["text"].append(line)
+        if "관측 #" in line:
+            entries[cur]["noted"] += 1                       # 관측 줄 — 날짜가 없어 시계에 못 들어가도 기록은 있다
         dated = DATE_RE.search(line)
         if "관측 #" in line and dated:
             last = _add_obs(entries[cur], line, cur_counted and not any(k in line for k in NOT_COUNTED))
@@ -127,9 +148,21 @@ def parse_ledger(text):
         state = ("REMOVED" if re.search(r"^### ~~", body, re.M) or "폐기" in body.splitlines()[0]
                  else "implemented" if "구현됨" in body
                  else "DEFERRED" if STATE_RE.search(body) else "candidate")
+        due, disp = None, DISP_RE.findall(body)
+        if disp:                                         # 사람이 적은 처분이 상태를 정한다(마지막 처분 줄)
+            line = [m.group(0) for m in DISP_RE.finditer(body)][-1]
+            if disp[-1] == "제거":
+                state = "REMOVED"
+            else:
+                state = "DEFERRED"
+                dm = DUE_RE.search(line)
+                try:
+                    due = datetime.date.fromisoformat(dm.group(1)) if dm else None
+                except ValueError:  # 달력에 없는 새 기한 — 미지 상태라 판정불가로 나오고 행에 state=BAD-DUE 가 고칠 자리를 가리킨다
+                    state, due = "BAD-DUE", None
         out.append({"id": k, "track": tm.group(1) if tm else "A", "state": state,
                     "base": min(dates) if dates else None, "last": max(counted) if counted else None,
-                    "n_obs": len(e["obs"]), "n_counted": len(counted)})
+                    "n_obs": len(e["obs"]), "n_counted": len(counted), "n_noted": e["noted"], "due": due})
     return out
 
 
@@ -139,7 +172,11 @@ def _add_obs(entry, line, counted):
     if not dm:
         return None
     sm = re.search(r"OBS-\d+", line)
-    rec = [sm.group(0) if sm else f"line:{len(entry['recs'])}", datetime.date.fromisoformat(dm.group(1)), counted]
+    try:
+        when = datetime.date.fromisoformat(dm.group(1))
+    except ValueError:      # 달력에 없는 날짜(2026-02-30) — 날짜 없는 관측으로 둔다(보고 전체를 멈추지 않는다)
+        return None
+    rec = [sm.group(0) if sm else f"line:{len(entry['recs'])}", when, counted]
     entry["recs"].append(rec)
     return rec
 
@@ -153,7 +190,17 @@ def _merge(recs):
     return obs
 
 
-def report_ledger(path, now):
+def disposition(row, new_due):
+    """재평가필요 · 판정불가 항목의 기본 처분 제안 — 관측 0회는 제거 · 관측이 있으면 보류와 새 기한(원장 정책 줄의 값)."""
+    noted = row.get("n_noted", 0)
+    if row["n_obs"] == 0 and noted == 0:
+        return "제거 · 관측 0회"
+    due = new_due.isoformat() if new_due else "미정(원장에 '기본 처분 새 기한' 줄 없음)"
+    undated = f" · 날짜 없는 관측 기록 {noted}줄" if row["n_obs"] == 0 else ""
+    return f"보류 · 새 기한 {due} · 관측 {row['n_obs']}회{undated}"
+
+
+def report_ledger(path, now, dispositions=False):
     try:
         text = open(path, encoding="utf-8").read()
     except OSError as e:
@@ -164,11 +211,19 @@ def report_ledger(path, now):
         print("❌ 원장에 `### L-N:` 항목이 없다 — 판정 불가", file=sys.stderr)
         return 2
     n = dict.fromkeys(EXIT, 0)
+    dm = NEW_DUE_RE.search(text)
+    try:
+        new_due = datetime.date.fromisoformat(dm.group(1)) if dm else None
+    except ValueError:
+        print(f"⚠️ 정책 줄 '기본 처분 새 기한: {dm.group(1)}' 이 달력에 없는 날짜다 — 정책 줄을 고친다(새 기한 미정으로 본다)", file=sys.stderr)
+        new_due = None
     for r in rows:
-        verdict, why = decide(r["track"], r["state"], r["base"], r["last"], now)
+        verdict, why = decide(r["track"], r["state"], r["base"], r["last"], now, r.get("due"))
         n[verdict] += 1
         print(f"{r['id']}\ttrack={r['track']}\tstate={r['state']}\tbase={r['base']}\tlast={r['last']}\t"
               f"obs={r['n_obs']}(counted {r['n_counted']})\t→ {verdict} · {why}")
+        if dispositions and verdict != KEEP:
+            print(f"{r['id']}\t기본 처분 제안: {disposition(r, new_due)}")
     print(f"ledger: {len(rows)} entries · {RE_EVAL} {n[RE_EVAL]} · {UNDECIDABLE} {n[UNDECIDABLE]} · {KEEP} {n[KEEP]} (보고만 — 원장은 바꾸지 않는다)")
     return 2 if n[UNDECIDABLE] else 1 if n[RE_EVAL] else 0
 
@@ -181,6 +236,8 @@ def main() -> int:
     ap.add_argument("--last-eligible")
     ap.add_argument("--now", help="고정 시각 YYYY-MM-DD (미지정 시 오늘)")
     ap.add_argument("--ledger", help="승격 원장 파일 — 항목 전부를 판정해 보고(쓰지 않는다)")
+    ap.add_argument("--dispositions", action="store_true",
+                    help="--ledger 와 함께 — 재평가필요 · 판정불가 항목마다 기본 처분 제안 한 줄(제안만 · 원장 무변경 · exit 불변)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -197,7 +254,7 @@ def main() -> int:
 
     now = pd(args.now) or datetime.date.today()
     if args.ledger:
-        return report_ledger(args.ledger, now)
+        return report_ledger(args.ledger, now, args.dispositions)
     verdict, why = decide(args.track, args.state, pd(args.base_date), pd(args.last_eligible), now)
     print(f"track={args.track} state={args.state} → {verdict}")
     print(f"  {why}")
@@ -207,7 +264,7 @@ def main() -> int:
 # ── self-test — 계획이 요구한 5종 + 경계 ────────────────────────────────────
 def self_test() -> int:
     D = datetime.date.fromisoformat
-    passed, fails = 0, []
+    passed, fails, done = 0, [], []
 
     def case(name, want, track="A", state="candidate", base=None, last=None, now="2026-09-22", needle=None):
         nonlocal passed
@@ -219,6 +276,7 @@ def self_test() -> int:
             fails.append(f"{name}: 사유에 {needle!r} 없음 — {why}")
         else:
             passed += 1
+            done.append(name)
 
     # ① 경계 날짜 — 3개월 되는 날은 **경과**로 본다(>=)
     case("boundary-exact", RE_EVAL, base="2026-06-22", now="2026-09-22")
@@ -243,6 +301,73 @@ def self_test() -> int:
     case("removed-keeps", KEEP, state="REMOVED", base="2020-01-01")
     case("unknown-state", UNDECIDABLE, state="보류", base="2026-01-01", needle="모른다")
 
+    # ⑥ 기본 처분 제안(--dispositions) — 재평가 · 판정불가 항목마다 한 줄 · 옵션 없으면 0줄 · exit 불변
+    ledger = ("# 원장\n\n기본 처분 새 기한: 2027-03-31\n\n"
+              "### L-1: 관측 1회 · 기한 지남\n- 관측 #1 OBS-1 Date: 2026-01-10\n\n"
+              "### L-2: 관측 0회 · 날짜 없음\n- 설명만 있다\n\n"
+              "### L-3: 최근 관측 · 유지\n- 관측 #1 OBS-3 Date: 2026-09-01\n")
+
+    def run_ledger(text, disp):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "ledger.md")
+            open(p, "w", encoding="utf-8").write(text)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = report_ledger(p, D("2026-09-22"), disp)
+        return rc, [l for l in out.getvalue().splitlines() if "기본 처분 제안" in l]
+
+    def cell(name, ok, why):
+        nonlocal passed
+        if ok:
+            passed += 1
+            done.append(name)
+        else:
+            fails.append(f"{name}: {why}")
+
+    rc_on, on = run_ledger(ledger, True)
+    rc_off, off = run_ledger(ledger, False)
+    want = ["L-1\t기본 처분 제안: 보류 · 새 기한 2027-03-31 · 관측 1회", "L-2\t기본 처분 제안: 제거 · 관측 0회"]
+    cell("disp-overdue-each-line", on == want, f"got {on}")
+    cell("disp-off-no-output", off == [], f"got {off}")
+    cell("disp-exit-code", rc_on == rc_off == 2, f"rc on={rc_on} off={rc_off}")
+    _, nodue = run_ledger(ledger.replace("기본 처분 새 기한: 2027-03-31\n", ""), True)
+    _, und = run_ledger(ledger + "\n### L-4: 날짜 없는 관측만\n- 관측 #1: OBS-9 (설명만)\n", True)
+    cell("disp-undated-observation-holds", any(l.startswith("L-4\t") and "보류" in l and "날짜 없는 관측 기록 1줄" in l for l in und), f"got {und}")
+    cell("disp-no-policy-line-undecided", any("새 기한 미정" in l for l in nodue) and not any("2027" in l for l in nodue), f"got {nodue}")
+
+    # ⑦ 사람이 적은 처분 줄 — 제거는 날짜가 없어도 유지 · 보류의 새 기한이 시계
+    D2 = D("2026-12-31")
+    cell("removed-without-date-keeps", decide("A", "REMOVED", None, None, D2)[0] == KEEP, "폐기 항목이 날짜 검사에 걸렸다")
+    cell("due-before-keeps", decide("A", "DEFERRED", D("2026-01-01"), None, D2, D("2027-03-31"))[0] == KEEP, "새 기한 전인데 재평가")
+    cell("due-passed-reeval", decide("A", "DEFERRED", D("2026-01-01"), None, D("2027-04-01"), D("2027-03-31"))[0] == RE_EVAL, "새 기한이 지났는데 유지")
+    disposed = ("### L-1: 관측 1회\n- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 — 기본 처분(관측 1회)\n- 관측 #1 OBS-1 Date: 2026-01-10\n\n"
+                "### L-2: 관측 0회\n- **처분 (2026-12-09)**: 제거 — 기본 처분(관측 0회)\n")
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "ledger.md")
+        open(p, "w", encoding="utf-8").write(disposed)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = report_ledger(p, D2)
+    rows = {l.split("\t")[0]: l for l in out.getvalue().splitlines() if l.startswith("L-")}
+    bad = disposed.replace("새 기한 2027-03-31", "새 기한 2027-02-30") + "- 관측 #2 OBS-2 Date: 2026-02-30\n"
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "ledger.md")
+            open(p, "w", encoding="utf-8").write(bad + "\n기본 처분 새 기한: 2027-02-31\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                report_ledger(p, D2, True)
+        bad_lines = [l for l in out.getvalue().splitlines() if l.startswith("L-1\t")]
+        bad_ok = any("state=BAD-DUE" in l and UNDECIDABLE in l for l in bad_lines)
+    except ValueError as e:
+        bad_ok, bad_lines = False, [f"ValueError {e}"]
+    cell("bad-dates-undecidable-not-abort", bad_ok, f"got {bad_lines}")
+    cell("ledger-disposition-parsed", rc == 0 and "state=DEFERRED" in rows.get("L-1", "") and "새 기한 2027-03-31 미도달" in rows.get("L-1", "")
+         and "state=REMOVED" in rows.get("L-2", ""), f"rc={rc} rows={rows}")
+
+    if os.environ.get("FZ_SELFTEST_LIST"):
+        for name in done:
+            print(f"PASS  {name}")
     for f in fails:
         print(f"  FAIL {f}")
     total = passed + len(fails)

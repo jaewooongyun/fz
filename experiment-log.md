@@ -9,6 +9,40 @@
 
 ---
 
+## 등록 실험 (출하 게이트가 읽는 정본)
+
+> 사전 등록 임계를 가진 실험은 모두 이 표에 오른다. 상태는 진행 · 중단 · 판정 셋이다. 진행은 결정 기한이 있어야 하고, 그 기한이 지나면 출하 게이트(`scripts/check_release_sync.sh` ③ · `--check-experiments`)가 막는다 — 판정 · 중단으로 닫거나 기한을 다시 정한다. 자료 행이 있어도 판정 전이면 진행이다.
+> 실험 절에는 `> 등록: <ID>` 줄을 둔다. 결과와 판정 근거는 저장소 밖 로그의 같은 절에 쓰고, 이 표에는 상태 · 날짜 · 사유만 둔다.
+> 2026-12-09 정리: 자료 0~1행에서 멈춘 10개 가운데 ③ 은 결정 기한 2027-02-28, §5.11 은 판정(2026-10-15 ROLLBACK), 나머지 8개는 중단(소유자 결정). 큰 목표 대 쪼갠 목표 비교를 새로 올렸다. 그 밖의 진행 행(자료 2행 이상 · 11개)도 결정 기한 2027-02-28 이다(소유자 결정 2026-12-09).
+
+| 실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유 |
+|---|---|---|---|---|---|
+| EXP-5.1 | §5.1 JSON Plan 실험 | 진행 | 2027-02-28 | - | - |
+| EXP-5.2 | §5.2 에이전트 턴 수 관찰(절 삭제) | 중단 | - | 2026-12-09 | 측정 대상 소멸(TEAM 일몰) · 2026-07-18 결정대로 절 삭제 |
+| EXP-5.3 | §5.3 Gate 증거 동작 관찰 | 진행 | 2027-02-28 | - | - |
+| EXP-5.4 | §5.4 Harness Metrics 누적 | 중단 | - | 2026-12-09 | 실행 기록의 gate_issues · findings 로 대체(modules/memory-guide.md) |
+| EXP-5.5 | §5.5 Agent Teams Tracing | 진행 | 2027-02-28 | - | - |
+| EXP-5.6 | §5.6 Plugin Trigger Activation | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
+| EXP-5.7-discover | §5.7 확산 판정 임계(fz-discover) | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-search | §5.7 fz-search | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
+| EXP-5.7-review | §5.7 fz-review | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-plan | §5.7 fz-plan | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-code-full | §5.7 fz-code(full) | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-fix | §5.7 fz-fix | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
+| EXP-5.7-code | §5.7 fz-code(2026-07-10) | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-peer-review | §5.7 fz-peer-review | 진행 | 2027-02-28 | - | - |
+| EXP-5.8-1 | §5.8 ① effort frontmatter | 중단 | - | 2026-06-14 | 철회 — 세션 effort 운용으로 대체 |
+| EXP-5.8-2 | §5.8 ② fresh-context 검증자 | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
+| EXP-5.8-3 | §5.8 ③ 절차 밀도 A/B | 진행 | 2027-02-28 | - | - |
+| EXP-5.8-4 | §5.8 ④ synthesis fable vs opus | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
+| EXP-5.8-5 | §5.8 ⑤ direction verdict | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
+| EXP-5.8-6 | §5.8 ⑥ 세션 effort sweep | 진행 | 2027-02-28 | - | - |
+| EXP-5.9 | §5.9 구조 ablation | 진행 | 2027-02-28 | - | - |
+| EXP-5.11 | §5.11 GPT 다각도 원장 프로토콜 | 판정 | - | 2026-10-15 | ROLLBACK(저장소 밖 로그 결과 행) |
+| EXP-goal-slicing | guides/skill-testing.md §8 큰 목표 대 쪼갠 목표 | 진행 | 2027-02-28 | - | - |
+
+---
+
 ## Phase B 시작점 정의 (cross-experiment 통합 표)
 
 > 모든 §5.X 실험의 Phase B 진입 N 값을 단일 표로 명시. UC-17 fz v4.7.0 통일.
@@ -17,7 +51,6 @@
 | 실험 | Phase B 진입 N | 표현 (본문에서 사용) | 출처 모듈 정합 |
 |------|:---:|---|---|
 | §5.1 JSON Plan 무결성 | 3건 (1 기준선 + 2 실험) | "3건 누적" | (자체 정의) |
-| §5.2 에이전트 턴 수 | 5건 | "5 sessions 누적" | (자체 정의) |
 | §5.3 Gate 증거 동작 | 5건 + 60% catch rate | "5건 누적, 60%+" | (자체 정의) |
 | §5.4 Harness Metrics (Severity Calibration) | 5 sprint | "5 sprint 누적" | (자체 정의) |
 | §5.5 Agent Teams Tracing (Reflection Rate) | **N≥10** | "N≥10 (preliminary if N<10)" | **cross-validation.md `§ Reflection Rate threshold`** |
@@ -35,6 +68,8 @@
 
 ## 5.1 JSON Plan 실험
 
+> 등록: EXP-5.1
+
 > 목표: plan-final.json이 Markdown 대비 plan 무결성을 개선하는지 확인
 > 판단 기준: 3건 (1 기준선 + 2 실험) 후 비교
 > ⏸️ **DEFERRED (2026-07-18 사용자 결정)**: 측정 대상이 의도적 A/B 실험 필요(자연 발생 없음)라 0행. 2027-01 재평가 + Codex 복구 후 재확인. H5(JSON feature list) 연동 근거 보존 — 삭제 아님.
@@ -47,19 +82,9 @@
 
 ---
 
-## 5.2 에이전트 턴 수 관찰
-
-> 목표: Supporting 에이전트의 적정 maxTurns 값 결정
-> 판단 기준: 5건 수집 → 평균의 1.5배를 maxTurns로 설정
-> 🗑️ **Wave 4 릴리스 시 REMOVED 예정 (2026-07-18 사용자 결정)**: 측정 대상(TEAM Supporting maxTurns)이 TEAM 일몰(Workflow one-shot 전환)로 소멸 — 릴리스 전까지 동결, 릴리스 시 본 섹션 삭제.
-
-| # | 날짜 | 스킬 | 에이전트 | 턴 수 | 비고 |
-|---|------|------|---------|:-----:|------|
-| | | | | | |
-
----
-
 ## 5.3 Gate 증거 동작 관찰
+
+> 등록: EXP-5.3
 
 > 목표: fz-plan Gate 1의 Evidence 패턴이 실제로 유용한지 확인
 > 판단 기준: 5건 → Evidence 유용 비율 60%+ 이면 다른 Gate로 확대
@@ -72,6 +97,8 @@
 ---
 
 ## 5.4 Harness Metrics 누적
+
+> 등록: EXP-5.4
 
 > 목표: Gate별 이슈 발견 수 → Load-bearing / Neutral 분류
 > 판단 기준: 10건 → 이슈 0건 Gate = Neutral 후보
@@ -134,6 +161,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 ---
 
 ## §5.5 Agent Teams Tracing (T1-B)
+
+> 등록: EXP-5.5
 
 > Reflection Rate 기준선 + 에이전트 턴 수 자동 수집. T1-B-1 schema 신설 (2026-04-25).
 > Hook auto-collection: `~/.claude/hooks/agent-teams.sh` (T1-B-2).
@@ -210,6 +239,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 ---
 
 ## §5.6 Plugin Trigger Activation (Phase A 효과 측정)
+
+> 등록: EXP-5.6
 
 > 신설: 2026-04-26 (fz-ios-utilization Plan v2.2 M-2)
 > 목표: SwiftUI Expert + Swift Concurrency 플러그인의 자동 감지 트리거 + v3.6 역방향 트리거가 실제 iOS 코드 세션에서 발동되는 빈도 + 효과 측정
@@ -299,6 +330,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### 확산 판정 임계 (사전 등록 — 변경 금지, 확증 편향 방어)
 
+> 등록: EXP-5.7-discover
+
 - **신뢰성 (확산 판정 유일 기준)**: fz-discover 5건 전수 null률 0% + 완주율 100% + fallback 0건. 미달 → rollback 트리거.
 - **다양성 (--deep fan-out 유지/제거 판정 전용)**: **정의 (b) — mergedFrom 원천 렌즈 경로 수 > default lean 최종 경로 수** (탐색 폭 기준. 2026-06-05 사용자 확정 — invoke #4가 발견한 양의적 문구의 *명확화*이며 임계 이동 아님. 보조 질적 확인: lean 미발견 신규 경로 계열 ≥1). 미충족 → --deep도 lean 회귀 (확산 판정엔 불사용).
 - **확산 3게이트**: G1 패턴별 적합성 (adversarial 성공 ≠ 타 패턴 자동 확산 — collaborative/pair-programming 개별 검토) / G2 Landscape 품질 관찰 (비정량 기록, 게이트 아님) / G3 TEAM 폴백 일몰 명시 결정.
@@ -320,6 +353,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### fz-search (cross-verify) — Wave 1 전환 (시작: 2026-06-05)
 
+> 등록: EXP-5.7-search
+
 > 임계 (사전 등록): 3건 전수 null률 0% + stage 완주 + fallback 0건. G2-search 품질 관찰 = 등급 분포 합리성 / FP 제거 실증 / 누락 보완 실증.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
 
@@ -327,6 +362,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 |---|------|-----------|-----------|--------|----------|-----------|----------------------------------|
 
 ### fz-review (live-review) — Wave 1 전환 (시작: 2026-06-05)
+
+> 등록: EXP-5.7-review
 
 > 임계 (사전 등록): 3건 전수 null률 0% + stage 완주 + fallback 0건. G2-review 품질 관찰 = finding 유효성 / counter 조정 실증 / severity 근거 충실.
 > `stage2: 'conditional'` 로 돈 행은 stages 칸에 `3(S2 생략)` 처럼 적는다 — 반환에 `stage2Skipped` 가 있으면 트리거 생략(완주로 센다), 없는데 2 면 교차 콜 결손이다.
@@ -337,6 +374,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### fz-plan (collaborative) — Wave 2 전환 (시작: 2026-06-05)
 
+> 등록: EXP-5.7-plan
+
 > 임계 (사전 등록): 3건 전수 null률 0% + stage 완주(5/5 또는 direction_escalation 정상 반환) + fallback 0건. G2-plan 품질 관찰 = direction 판정 합리성 / CC 교차 신규 발견 / steps verify 존재 / §Y writeScope가 §X 자동 복사 아님 / Lead 이관 책임(stress-test·RTM) 실수행 여부.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
 
@@ -345,6 +384,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### fz-code (pair-programming full) — Wave 3 전환 (시작: 2026-06-05)
 
+> 등록: EXP-5.7-code-full
+
 > 임계 (사전 등록): 3세션 전수 — changeset 적용 성공률 100%(의사코드/생략 0건) + 빌드 통과(Lead 검증) + fallback 0. **행 단위 = 세션당 1행 (N-Step 누적 집계 — invoke당 N행 발산 방지)**. G2-code = changeset exact syntax 충실도 / review 이슈 유효성 / residualIssues 처리.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
 
@@ -352,6 +393,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 |---|------|-------|---------|----------------|-----------|----------|-------------------|---------|
 
 ### fz-fix (pair-programming light) — Wave 3 전환 (시작: 2026-06-05)
+
+> 등록: EXP-5.7-fix
 
 > 임계 (사전 등록): 3세션 전수 동일. complexity 계약(Lead 재평가) 작동 여부를 G2에 포함.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
@@ -363,6 +406,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### fz-code (pair-programming) — Wave 3 전환 (시작: 2026-07-10)
 
+> 등록: EXP-5.7-code
+
 > 임계 (사전 등록): 3건 전수 null률 0% + stage 완주 + fallback 0건(입력 오류 제외). G2-code 품질 관찰 = changeset 적용성(anchor 정합) / 리뷰 실효성 / 빌드 1회 통과율. 세션당 1행(N-Step 누적).
 > ⚠️ **승계 노트 (2026-07-18, 리뷰 C-1 반영)**: 본 표는 위 2026-06-05 표(pair-programming full)의 **신규 시리즈 재기준선**이다 — v4.21.0 H5 크기 가드(2026-07-09) 도입으로 fallback 의미론이 변경(입력 오류 fail-fast = 설계된 가드 정상 동작, 워크플로 실패 아님)되어 '입력 오류 제외'는 그 반영이지 구 frozen 임계의 사후 완화가 아님. 구 표(2/3 세션)의 행은 저장소 밖 로그에 사료로 보존. fz-code SKILL 지표 라우팅은 본 표(현행)를 가리킨다.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
@@ -371,6 +416,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 |---|------|-------|---------|-----------|-----------|----------|--------------|--------------|
 
 ### fz-peer-review (live-review) — Wave 4 전환 (시작: 2026-08-09)
+
+> 등록: EXP-5.7-peer-review
 
 > ⛔ **신설 사유**: `skills/fz-peer-review/SKILL.md`가 *"metrics는 Lead가 `experiment-log.md` §5.7 fz-peer-review 테이블에 기록"* 이라 지시하는데 **테이블이 존재하지 않았다**(F-12). 지시가 없는 대상을 가리키고 있었다.
 > ⛔ 기존 §5.7 freeze 블록(확산 판정 임계)은 **불가침** — `experiment-log.md` §5.8 "freeze 범위 주석" 선례대로 **신설만** 허용한다.
@@ -406,6 +453,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### ① effort frontmatter 효과 — **철회 (2026-06-14 fable 제재 롤백)**
 
+> 등록: EXP-5.8-1
+
 > **철회 사유 (2026-06-14)**: 사용자 effort 운용 = 세션 레벨 max(기본)/ultracode 확정 → 4스킬 `effort: xhigh` frontmatter 제거(B1). 측정 대상(frontmatter 효과)이 소멸하여 철회 — 동결 아님(fable 복귀와 무관, 세션 운용 방식이라 frontmatter 재도입 없음). 아래는 철회 전 설계 — 사료 보존.
 
 > `[미검증: 스킬 frontmatter→Workflow agent() 전파 여부 — 공식 docs 미기술]` → 첫 측정에서 적용 범위(스킬 Lead 단계 한정 vs Workflow 단계 포함) 판별 기록.
@@ -417,6 +466,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### ② fresh-context 검증자 catch (S3 배선: fz-review 검증 2 불능 분기)
 
+> 등록: EXP-5.8-2
+
 > 임계 (사전등록): N=5 누적 — Lead self-review 미발견 이슈 평균 ≥1건/세션 → 유지 (Codex 회복 후 병행 검토). 0건 수렴 → Codex 회복 시 원경로 단독 복귀.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
 
@@ -425,6 +476,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### ③ 절차 밀도(de-prescription) A/B — R8 확산 게이트 (fz-search 384줄 pilot)
 
+> 등록: EXP-5.8-3
+
 > 방법: 작업 폴더에 슬림 변형(절차 지시 축약 — **Gate·Few-shot·⛔ 가드레일 보존**) → 동일 쿼리 스킬 파일 swap 2-invoke → G2 + 토큰 비교.
 > 임계 (사전등록): 품질 비저하(G2 동등) AND 토큰 ≥10% 절감 → R8 확산 게이트 오픈 (fz-review·fz-plan 절차 슬림, 별도 사이클). 미달 → 현행 유지 + Fable de-prescription 가설("too prescriptive → degrade")의 fz 반례로 기록.
 
@@ -432,6 +485,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 |---|------|---------|---------------|------|---------|------|
 
 ### ④ synthesis fable vs opus — **재개 (2026-07-06 제재 해제 — pilot 복원: search-cross-verify.js:166 fable)**
+
+> 등록: EXP-5.8-4
 
 > **동결 사유 (2026-06-14)**: Fable 5가 미국 제재로 외국인 사용 금지 → 세션 모델 opus 4.8 운용. synthesis pilot은 `model: 'opus'`로 롤백(search-cross-verify.js:166 — `model` 생략 시 agent 정의 `model: sonnet` 강등 위험이라 explicit opus). 측정 동결 — **사전등록 임계/baseline 설계 보존**, 제재 해제 + fable 세션 재개 시 `'opus'→'fable'` 1줄 전환으로 측정 재개. 아래는 동결 전 활성 근거 — 사료.
 > 활성 근거(사료): 사용자 발화 "생각이 깊어야 되는 부분은 plan, review, discover, search 이런 부분은 fable5로 하면 좋고" + A/B probe 정상 작동 확인. pilot 1차 자동 적용 권한 거부(06-12) → "반영해줘" 인가 적용(06-13) → 06-14 제재로 롤백.
@@ -443,6 +498,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 |---|------|------|-----------|------|----------|------|
 
 ### ⑥ 세션 effort sweep — plan Workflow (신설 2026-09-11)
+
+> 등록: EXP-5.8-6
 
 > ⛔ **① 과 별개다.** ①(effort frontmatter)은 2026-06-14 **철회된 사료**이며 임계도 N=5·토큰 ≤30% 로 다르다 — 새 실험을 그 표에 쓰면 철회 기록을 덮는다 (GPT verify #2 지적).
 > 배선 근거: `plan-collaborative.js` 11콜이 `effort: 'xhigh'` 고정. 공식 default 는 `high` 이고 *"run a fresh effort sweep"* 을 요구한다 [verified: platform.claude.com/docs/en/build-with-claude/effort]. ⛔ arm 은 **세션 레벨**로 설정한다 (`guides/skill-testing.md` §8.1 — per-call `opts.effort` 수정 금지, 실효는 `[미검증]`).
@@ -457,6 +514,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ## §5.9 구조 ablation — plan Workflow (신설 2026-09-11)
 
+> 등록: EXP-5.9
+
 > ⛔ `§5.7` freeze 와 `§5.8` ①~⑤ 는 불가침 — 본 절은 **신설만** 이다(`§5.8` 신설 선례 계승).
 > 측정 계약: `modules/peer-review-tiers.md` § 수집 축소의 검증 계약(ablation) 준용 — 같은 입력 2회(전량 control + 변형), 사전등록 기준, 사후 변경 금지.
 > ⛔ **S8a(모델)와 S8b(구조)를 분리 평가한다** (GPT verify #4·#13): 한 번에 바꾸면 어느 것이 효과인지 갈리지 않는다. S8b 는 (i) S3 CC 제거와 (ii) S5→fresh-context refute 교체를 **다시 분리**한다.
@@ -467,6 +526,8 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 |---|------|------|---------|--------|------------------------|------------|------------|-----------|------|
 
 ### ⑤ direction verdict fable vs opus (신설 2026-07-06)
+
+> 등록: EXP-5.8-5
 
 > 배선 근거: `plan-collaborative.js:241` stage0-direction · `:254` stage0-final을 fable로 승격(판정문 출력 — 생산 스테이지 대비 출력량 작아 비용 할증 최소). rebuttal·draft·integrate 등 생산 스테이지는 opus 유지.
 > 주 측정 대상: **stage0-direction**(상시 실행) · **stage0-final**은 비-PROCEED 시만 보너스 기록.
@@ -573,6 +634,8 @@ python3 scripts/ab_ledger.py show --ledger <ab>/ledger.jsonl
 |---|---|---|---|
 
 ## §5.11 GPT 다각도 원장 프로토콜 (R-G2 S9 — 신설 2026-10-13)
+
+> 등록: EXP-5.11
 
 > GPT 를 질문 틀이 다른 별도 호출(frame)로 더 부르는 것이 결함을 더 찾는지 재는 절차다. 정본 계획: fz GPT 다각도·통합 플랜 rev2(R-G3 S11~S13).
 > ⛔ 이 절은 측정 **전** 동결된다 — 임계 · 표본 · 예산은 사용자가 승인하고(S11) 그 prereg sha256 을 저장소 밖 로그의 같은 절 동결 행에 적은 뒤에만 첫 run 을 돈다.

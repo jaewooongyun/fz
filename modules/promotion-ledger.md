@@ -109,6 +109,7 @@
 > - **트랙 C (외부 리뷰어 catch, 2026-06-18 신설)**: 외부 도구(CodeRabbit/팀원/GPT)가 fz 미탐 이슈를 발견 → ledger 관측 진입. finding-source: external. 입구 = `pipelines.md` #19 pr-comment-review 절차 4(import-to-ledger). 활성(active) 전환은 트랙 A 기준(5 sessions) 준용 + 4-classify 통과분만 카운트.
 
 ### L-1: figma 토큰 테이블 exhaustiveness (23차 강화)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 2회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-08 (catch #1,2,4,8,17,19,20 — figma 토큰 7건)
 - 관측 #2: OBS-09, 2026-06-02 (catch #1~#9 + self-catch — figma 측정 미실시·color/style-run/정렬·data>render). 트랙 A 2/5 (figma 작업 세션, memory-guide). active 미전환: 5세션 미달 + GPT 활성 게이트 PENDING. 근거: [verified: 그 세션 회고 + ledger:81 트랙 A 카운트 기준]. Lead/GPT 일치 여부: user_decided (cross-model PENDING — 2026-06-01 한도초과)
 - 관측 #3: OBS-23 | Date: 2026-07-29 | finding-source: internal (사용자 시각확인)
@@ -128,6 +129,7 @@
 - 승격 목표 (트랙 A): figma 작업 세션 5회 관측 후 신호 활성 (memory-guide line 43). GPT verify = 활성 전 권장 게이트. **현재 3/5 — 2건 남음.** ⛔ **활성 전 필수**: 회귀 fixture 1개(`parent gap 12 + child padding 24 → effective 36` 검출 / direct property는 직접 비교 / raw 미표현 축은 render-required / external 관측에 4-classify 없으면 lint 실패) — `harness-engineering.md § 5.5 자기진화 하네스와 회귀 게이트` 규율1(회귀·반증 게이트 통과분만 수용). 현재 **oracle 0개** [외부: GPT review].
 
 ### L-2: fz-code 구현시점 reuse 게이트 (41차 enforcement plan→code 이동)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 0회 · 날짜 없는 관측 기록 2줄 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-08 (catch #3,6,7 — helper 중복 작성)
 - 내용: fz-code 구현 *전* **공유 인프라 영역**(`CLAUDE.md ## Shared Modules`) grep 게이트 (현재 41차는 fz-plan에만 enforce)
 - generalize: **broad** (모든 helper 작성) | 과적합 위험: 低 (기존 방어 이동, 신규 규칙 아님)
@@ -136,6 +138,7 @@
 - 승격 목표 (트랙 A): 5 sessions 관측 후 신호 활성 (memory-guide line 43). GPT verify = 활성 전 권장 게이트.
 
 ### L-3: analysis-deferred-churning (31/33/40차 복합 신규 트리거)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 0회 · 날짜 없는 관측 기록 3줄 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-08 (catch #13 — 위치 정렬 11-iteration churn)
 - 내용: 단일 UI/설계 문제 *2회+ 변경* 시 self-stop + trade-off table 먼저 + 사용자 결정 후 1회 구현
 - generalize: **broad (강)** (모든 반복 수정 상황) | 과적합 위험: 低
@@ -144,6 +147,7 @@
 - 승격 목표 (트랙 A): 5 sessions 관측 후 신호 활성 (memory-guide line 43). GPT verify = 활성 전 권장 게이트.
 
 ### L-4: skill-procedure-default (team-core 보강)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 0회 · 날짜 없는 관측 기록 1줄 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-08 (catch #9,11 — 프로젝트 커밋 스킬 미사용 + index 갱신 누락)
 - 내용: 스킬 호출 시 본문 절차 따르기 + CLAUDE.md 권장 프로젝트 스킬(커밋·PR 등) 우선
 - generalize: **broad** | 과적합 위험: 中
@@ -151,6 +155,7 @@
 - 승격 목표 (트랙 B, ledger-only — friction 신호 없음): P2→P1 = 세션 1건 + GPT verify + 사용자 승인.
 
 ### L-5: 대칭/짝 경로 동시 수정 (③ OBS-16 메타패턴)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-16 (Date: 2026-06-27, fz 환류 세션) | finding-source: internal (사용자 catch)
 - 내용: fz-code/fz-plan에서 상보적 연산 쌍(expand↔collapse, add↔remove, open↔close 등) 중 한쪽만 수정 시 짝 경로 누락 — friction 신호 후보. 자동 grep 불가(설계 지식 필요)라 "짝 경로 확인했나?" 체크리스트 *질문* 형태로만.
 - generalize: broad (상보 연산 쌍은 SW 편재) | 과적합 위험: 中 (자동 grep 불가 → 질문 형태 한정, 과탐 피로 주의)
@@ -173,6 +178,7 @@
 > ⛔ **소급 카운트 불인정**: 회고 §5 "45차 근접"은 과거 세션 소급 아님 — L-6~L-10 전부 관측 #1부터 보수 시작.
 
 ### L-6: DTO/Entity 미러링 시 서버 실필드 검증 (G1)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-11 | Date: 2026-07-02 | finding-source: internal (사용자 catch)
 - 내용: 형제 DTO/Entity 미러링·필드 추가/제거 시 "이 필드를 서버가 실제 payload로 주는가?(apidog/실 응답)" 미확인. (a) 형제 필드 이식(#3 stored `id` — 서버 payload에 없음) (b) 서버 실필드 제거(#6 `lastOrderedAt`).
 - generalize: narrow (DTO/Entity 미러링) | 과적합 위험: 中
@@ -181,6 +187,7 @@
 - 승격 목표 (Track A): 5 sessions + GPT verify.
 
 ### L-7: canonical 값-매핑 전량 복사 (G2)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-11 | Date: 2026-07-02 | finding-source: internal (사용자 catch)
 - 내용: canonical/형제의 값 매핑(코드접두→타입 등) 통째 복사 → 미확정·불일치 값을 사실화(#4 orderType A/B/C). 각 항목이 현 도메인에서 실제 발생하는지·소스 일치하는지 미검증. 규칙: 미확정 값은 default(nil/else)로 확장점만.
 - generalize: narrow (값 매핑 복사) | 과적합 위험: 中 | 트리거=축1(복사 감지 코드판정)/해소=축2(값 유효성 도메인 지식) 하이브리드
@@ -189,6 +196,7 @@
 - 승격 목표 (Track A): 5 sessions + GPT verify.
 
 ### L-8: 도메인 심볼에 API 버전/transport (G3)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-11 | Date: 2026-07-02 | finding-source: internal (사용자 catch)
 - 내용: 도메인 타입/메서드/주석에 API 버전(v2/v3) 또는 transport 세부가 박힘(#1 `OrderHistoryV3Response`·`orderHistoryV3Page`·"v3" 주석). 버전 공존은 파라미터 오버로드로, 도메인 심볼은 무버전.
 - generalize: narrow (Swift 심볼 네이밍) | 과적합 위험: 中 (grep FP — 버전 토큰 정교화)
@@ -197,6 +205,7 @@
 - 승격 목표 (Track A): 5 sessions + GPT verify.
 
 ### L-9: DTO(계약 미러) vs Entity(사용분) 레이어 책임 (G4)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-11 | Date: 2026-07-02 | finding-source: internal (사용자 catch)
 - 내용: "미사용/dead" 판정을 레이어별로 구분: DTO(Decodable payload 미러)에서 서버 실필드 제거 = 갭(#6 lastOrderedAt), Entity(화면 사용분)에서 미사용 필드 제거 = OK. 한 레이어 판정을 다른 레이어에 오투영.
 - generalize: narrow (DTO/Entity 레이어) | 과적합 위험: 中 | 트리거=축1(레이어 식별)/해소=축2(서버 계약) 하이브리드. G1(#6)과 관점 공유.
@@ -205,6 +214,7 @@
 - 승격 목표 (Track A): 5 sessions + GPT verify.
 
 ### L-10: 신규 엔드포인트 prefix/컨벤션 사전 체크 (G5)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-11 | Date: 2026-07-02 | finding-source: internal (사용자 런타임 catch)
 - 내용: 새 Repository 메서드 작성 시 동일 host 형제 엔드포인트의 path prefix(`/api/shop` 등) 실측 대조 없이 apidog 경로만 사용 → 실기기 404(#5). apidog 경로 ≠ 앱 게이트웨이 경로.
 - generalize: narrow (신규 엔드포인트) | 과적합 위험: 中 | 축2(계약 지식). 13차 server-contract 강화.
@@ -234,6 +244,7 @@
 ## OBS-19 + fz-improvement 회고 후보 (2026-07-18)
 
 ### L-11: 검증자 premise-challenge (전제 도전 지시)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 3회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-19 (Date: 2026-07-15~16) | finding-source: internal (사용자 catch → 회고 E3/INC-9 — 미포함 실패 관측)
 - 관측 #2: fz-improvement-strategy plan 검증 (Date: 2026-07-18) | finding-source: internal (포함 실효 관측 — 지시가 작동)
 - 관측 #3: OBS-24 R8 (Date: 2026-08-10) | finding-source: internal (사용자 catch) — **발동 지점이 다름**: #1·#2는 *검증자 프롬프트*, 본 관측은 **Lead의 외부 피드백 수용 시점**. GPT가 "plan Descope 위반"(자작 초안 문서 근거)을 지적하자 Lead가 코드 근거(같은 switch 내 형제 비대칭)보다 **문서 권위를 위에 두고** 수용 → 국소 되돌리기로 결함 유발. 처방은 provenance 랭킹((i)코드/런타임 (ii)사용자·팀 승인(권한) > (iii)자작 문서 > (iv)선호)이며 `fz-code` External Feedback Gate 행 + `harness-engineering` §12 R8-A 파생규율에 반영 [[L-13]]
@@ -244,6 +255,7 @@
 - 승격 목표 (트랙 A): 5 sessions 관측 후 fz-review 검증 2 불능 분기(fresh-context 폴백) + cross-validation 검증자 지시에 활성 반영 판정.
 
 ### L-12: 규칙/패턴 이식 시 근거(레이아웃/정책/데이터) 태깅 (OBS-20 H-P2)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-20 | Date: 2026-07-20 | finding-source: external(CodeRabbit) — 4-classify: **valid-suggestion** (CodeRabbit #2/#3 로컬라이즈·규칙 지적이 실제 유효, 사용자 통찰이 근거 축 정교화). track-C(외부 catch) 카운트 대상 분류.
 - 내용: 규칙/패턴을 A화면→B화면 이식 시 "그 규칙의 근거가 레이아웃 제약/콘텐츠 정책/서버 데이터 중 무엇인가" 미검증 → 레이아웃 제약을 정책으로 오인해 이식(#1 목록 셀 좌상단 겹침 규칙을 인라인 헤더에 이식 후 철회). 규칙: 이식 전 근거 태그(레이아웃/정책/데이터) 명시 — 근거가 레이아웃이면 다른 레이아웃엔 미적용.
 - generalize: narrow (규칙 이식) | 과적합 위험: 中 | 트리거=이식 감지(코드)/해소=근거 분류(도메인 지식) 하이브리드
@@ -253,6 +265,7 @@
 - 승격 목표 (Track A): 5 sessions + GPT verify.
 
 ### L-13: post-state 일관성 (peer slot 비대칭 — OBS-24 R8)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 - 관측 #1: OBS-24 | Date: 2026-08-10 | finding-source: **internal(사용자 catch)** — "상수로 해야지 거기만 하드코딩으로 하면 어떻게 해"
 - 내용: fz 검증이 **diff 안**(3중 리뷰)·**diff 밖**(검증 4·4-I) 두 축뿐이고, **"편집 라인이 놓인 자리가 일관적인가"(post-state)** 를 묻는 축이 부재. 편집한 라인이 peer slot 집합(같은 switch case 절·리터럴 컬렉션·초기화 목록·같은 레벨 분기)에 속하면 형제 슬롯을 읽고 표현 방식(상수 vs 리터럴·헬퍼 vs 인라인·네이밍) 대조 필요. ⛔ **빌드·테스트가 원리적으로 침묵**(문법 정상 + 값 동일)하는 구간이라 절차로만 검출.
 - 발현: `Style` enum 계산 프로퍼티 switch에서 `.thumbnail`/`.promo`는 `Metric` 상수, `.summary`만 리터럴 15/4/3. 외부 리뷰(GPT)의 "plan Descope 위반" 지적을 수용해 국소 되돌리기를 하며 발생.
@@ -270,6 +283,7 @@
 - ⚠️ **등재 절차 하자 (자기고발)**: 본 항목은 `fz-plan` 미경유 즉시 구현으로 작성됐다(`설계 답변 ≠ 구현 승인 교훈` "설계 결정 답변 ≠ 구현 승인" 위반). 사용자에게 "전체 재설계" 선택지를 제시할 때 **§5.5 규율 3("현행 유지가 정답 — 재설계 유발 금지")과 충돌한다는 사실을 고지하지 않았다.** 내용 자체의 타당성과 별개로 절차 하자를 기록에 남긴다.
 
 ### L-14: Decision-Type + Boundary (구조/경계 포크 결단 — 구 F5·F6)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 0회 · 날짜 없는 관측 기록 1줄 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 
 - 관측 #1·#2: 구 `F5`(Decision-Type)·`F6`(Boundary-Sizing) | finding-source: **internal(사용자 catch)** — 구조/경계 포크에서 (가) 코드로 좁혀지는 엔지니어링 판단을 (나) 제품·팀 소유처럼 과잉 위임 · plan 분할 제안을 경계 권위로 답습
 - 내용: 구조/경계 결단 시 유형 분류가 없어 두 방향으로 어긋난다 — (가) `read`/`grep` 으로 정답이 1개로 좁혀지는 엔지니어링 판단인데 옵션 메뉴로 위임(확신 권고+근거+"이의 없으면 진행"이 맞음) (나) 제품·디자인·팀 컨벤션 소유인데 임의 결정. 경계(PR/커밋)에서는 **plan 분할 제안 = 판단 입력이지 경계 권위가 아니다**(1커밋 = 1관심사 + 컴파일 + 1결정 trace)
@@ -289,6 +303,7 @@
 - ⚠️ **카운트 보류**: L-1은 이미 evidence 3 sessions이며 본 관측은 *발동 시점* 갭으로 기존 내용(측정 정확도)과 축이 다름 → 별도 항목 승격 vs L-1 확장 축 편입 판정을 Wave 재평가로 이월.
 
 ### L-15: 반복 집합의 형태 판단 — **양방향** (F-031 ↔ F-286)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 3회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 
 ⛔ **한쪽만 고치면 시계추가 반대로 간다.** 두 관측이 같은 뿌리의 반대 극이다.
 
@@ -331,6 +346,7 @@ candidate 신설. `peer slot 비대칭` **바로 뒤**에 두어 두 방향이 �
   같이 만들지 않으면 그 규칙은 영원히 활성화되지 않는다(L-2 가 올바른 선례).
 
 ### L-16: 같은 사실의 선언처 전수 (F-287 ↔ F-289)
+- **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 1회 — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
 
 같은 사실이 **여러 자리에 적히는** 구조에서, 검사와 수정은 한 자리만 본다.
 
@@ -672,28 +688,36 @@ eligible session 없이 3개월 경과 시:
 - 사용자 문의 → DEFERRED 또는 REMOVED
 - DEFERRED는 6개월 후 재평가. REMOVED는 제안 폐기.
 
+**기본 처분 (2026-12-09 소유자 결정)** — 기한이 지난 후보는 갱신 답이 없으면 아래를 따른다. 날짜 계산은 `scripts/candidate_expiry.py` 가 하고, `--ledger <이 파일> --dispositions` 가 항목마다 제안을 한 줄로 낸다(원장은 쓰지 않는다 · 적용은 사람이 처분 줄로 적는다).
+- 관측 0회 → 제거. 줄은 지우지 않고 처분과 날짜를 적는다
+- 관측 1회 이상 → 보류와 새 기한
+
+기본 처분 새 기한: 2027-03-31
+
 #### T-old 재평가 (Wave 4)
 
 측정일: 2026-11-23 · 기한 = 기록일 + 3개월 · 처분(DEFERRED / REMOVED)은 사용자 결정 — 미구현은 DEFERRED 권장
 
+2026-12-09 레지스트리 대조: 19건 모두 레지스트리를 떠났다(보관). 상태 칸을 레지스트리의 현재 상태로 바꿨다 — 반영 12(0.59.0) · 처분 7(기한 지남 · 2026-11-25 · 2026-12-02). 근거 칸은 측정일 당시 기록이다.
+
 | id | 기한 | 상태 | 근거 |
 |---|---|---|---|
-| F-014 | 2026-11-13 | 미구현 | 4-I 수량 주석 대조 없음('수량 주장' 0 · '4-I' 9) · F-173 행 일부 겹침 |
-| F-018 | 2026-11-14 | 미구현 | Negative-Report Gate 0 · 'Negative-Result' 36 |
-| F-048 | 2026-11-25 | 예정 | |
-| F-049 | 2026-11-26 | 예정 | |
-| F-062 | 2026-11-26 | 예정 | |
-| F-083 | 2026-11-28 | 예정 | |
-| F-086 | 2026-11-28 | 예정 | |
-| F-105 | 2026-12-01 | 예정 | |
-| F-113 | 2026-12-01 | 예정 | |
-| F-131 | 2026-12-04 | 예정 | |
-| F-132 | 2026-12-04 | 예정 | |
-| F-137 | 2026-12-06 | 예정 | |
-| F-153 | 2026-12-07 | 예정 | |
-| F-154 | 2026-12-07 | 예정 | |
-| F-172 | 2026-12-10 | 예정 | |
-| F-196 | 2026-12-11 | 예정 | |
-| F-276 | 2026-12-06 | 예정 | |
-| F-304 | 2026-12-25 | 예정 | |
-| F-352 | 2026-12-30 | 예정 | |
+| F-014 | 2026-11-13 | 처분(2026-11-25 · 기한 지남 · 레지스트리 보관) | 4-I 수량 주석 대조 없음('수량 주장' 0 · '4-I' 9) · F-173 행 일부 겹침 |
+| F-018 | 2026-11-14 | 처분(2026-11-25 · 기한 지남 · 레지스트리 보관) | Negative-Report Gate 0 · 'Negative-Result' 36 |
+| F-048 | 2026-11-25 | 처분(2026-11-25 · 기한 지남 · 레지스트리 보관) | |
+| F-049 | 2026-11-26 | 처분(2026-11-25 · 기한 지남 · 레지스트리 보관) | |
+| F-062 | 2026-11-26 | 처분(2026-11-25 · 기한 지남 · 레지스트리 보관) | |
+| F-083 | 2026-11-28 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-086 | 2026-11-28 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-105 | 2026-12-01 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-113 | 2026-12-01 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-131 | 2026-12-04 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-132 | 2026-12-04 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-137 | 2026-12-06 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-153 | 2026-12-07 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-154 | 2026-12-07 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-172 | 2026-12-10 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-196 | 2026-12-11 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-276 | 2026-12-06 | 처분(2026-12-02 · 기한 지남 · 레지스트리 보관) | |
+| F-304 | 2026-12-25 | 반영(0.59.0 · 레지스트리 보관) | |
+| F-352 | 2026-12-30 | 처분(2026-12-02 · 기한 지남 · 레지스트리 보관) | |

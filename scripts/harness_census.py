@@ -23,7 +23,9 @@ exit: 0 차이 0 · 1 차이 있음 · 2 입력 오류
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import io
 import json
 import os
 import sys
@@ -95,7 +97,7 @@ def init_ledger(root, path):
         raise FileExistsError(path)
     pop = census(root)
     comps = [{"id": i, "load": "unmeasured", "cost_tokens": cost_tokens(root, rel), "unique_findings": "unmeasured",
-              "verdict": "keep", "note": ""} for i, rel in sorted(pop.items())]
+              "verdict": "unmeasured", "note": ""} for i, rel in sorted(pop.items())]   # 부하 · 고유 발견을 재기 전에는 유지도 판정이 아니다
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     json.dump({"schema": LEDGER_SCHEMA, "components": comps}, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return len(comps)
@@ -119,6 +121,13 @@ def self_test():
         n = init_ledger(d, led)
         m, e = check(d, led)
         case("clean", n == 6 and not m and not e, f"n={n} missing={m} extra={e}")
+        # 기본 판정 — 새 뼈대의 판정은 전부 unmeasured 다. 원장 대조 옵션은 그 값을 그대로 받는다(차이 0 · exit 0)
+        verdicts = {c.get("verdict") for c in json.load(open(led, encoding="utf-8"))["components"]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = main(["--root", d, "--check-ledger", led])
+        case("unmeasured-verdict-accepted", verdicts == {"unmeasured"} and rc == 0,
+             f"verdicts={sorted(map(str, verdicts))} rc={rc} out={out.getvalue()!r}")
         open(os.path.join(d, "modules", "new.md"), "w").write("y")
         m, e = check(d, led)
         case("missing-component", m == ["module:new"] and not e, f"missing={m} extra={e}")

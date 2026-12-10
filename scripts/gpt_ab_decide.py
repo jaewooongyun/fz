@@ -25,7 +25,8 @@ verdicts: gpt_merge --blind-unpack output (schema gpt-merge-judged/1) — one fi
 
 Decision (Z-14): 0 INVALID — prereg or instrument SHA differs from the runs. Per task, arms whose model · effort · CLI ·
   normalized config differ make that task invalid (excluded, counted — DEVIATION: Z-14 0 names this INVALID). 1 n_valid <
-  n_min -> DEFER. 2 ROLLBACK if meanΔ <= 0 or FP_F - FP_A0 > fp_rollback. 3 KEEP if meanΔ >= delta_keep · positive tasks
+  n_min -> DEFER, or STOP when the prereg's optional decide_by (YYYY-MM-DD) has passed — samples that never came in by the
+  deadline close the experiment instead of deferring it forever (a prereg without decide_by keeps the old DEFER). 2 ROLLBACK if meanΔ <= 0 or FP_F - FP_A0 > fp_rollback. 3 KEEP if meanΔ >= delta_keep · positive tasks
   >= ceil(positive_share x n_valid) · FP_F - FP_A0 <= fp_keep · median tokens_F <= tokens_ratio x A0 · failure_F <=
   fail_max · merge loss 0 · critical regressions 0. 4 otherwise DEFER. Δ(t,F) = mean_r |V(A0,r) ∪ V(F,r)| - |V(A0,1) ∪
   V(A0,2)| over verified critical/major. FP compares only the tasks that were compared. A threshold is a number or an
@@ -34,8 +35,10 @@ exit: 0 decided / freeze ok · 1 rejected input (unapproved or constant-noise pr
   incomplete verdicts, more tasks than n_max) · 2 usage
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
+import io
 import json
 import math
 import os
@@ -85,6 +88,11 @@ def load_prereg(p):
             raise Bad(f"threshold {k} is not user-approved (status approved with a number or 'a/b') — no measurement before the freeze")
     if not isinstance(d.get("n_min"), int) or not isinstance(d.get("n_max"), int):
         raise Bad("prereg needs integer n_min and n_max")
+    if "decide_by" in d:
+        try:
+            datetime.date.fromisoformat(str(d["decide_by"]))
+        except ValueError:
+            raise Bad(f"prereg decide_by {d['decide_by']!r} is not a date (YYYY-MM-DD)")
     if not re.fullmatch(r"[0-9a-f]{7,40}", str(d.get("instrument_sha") or "")):
         raise Bad("prereg needs instrument_sha (the user's commit of the instruments) — without it the SHA guard compares nothing")
     return d, out
@@ -224,11 +232,13 @@ def compute(prereg_path, runs, verdicts, frame_arm="A2"):
     return m, th, pre
 
 
-def decide_metrics(m, th, n_min):
+def decide_metrics(m, th, n_min, decide_by=None, today=None):
     if m.get("decision") == "INVALID":
         return "INVALID", [m["reason"]]
     n = m["n_valid"]
     if n < n_min:
+        if decide_by is not None and today is not None and today > decide_by:
+            return "STOP", [f"n_valid {n} < n_min {n_min}", f"decide_by {decide_by} passed (today {today}) — close the experiment"]
         return "DEFER", [f"n_valid {n} < n_min {n_min}"]
     if m["mean_delta"] <= 0 or m["fp_diff"] > th["fp_rollback"] + 1e-12:
         return "ROLLBACK", [f"meanΔ {m['mean_delta']:.3f} <= 0" if m["mean_delta"] <= 0 else f"FP diff {m['fp_diff']:.3f} > {float(th['fp_rollback'])}"]
@@ -289,8 +299,10 @@ def main(argv):
     d = sub.add_parser("decide")
     for k in ("--prereg", "--log", "--runs", "--out"):
         d.add_argument(k, required=True)
-    d.add_argument("--verdicts", required=True, action="append")
+    d.add_argument("--verdicts", action="append", default=[],
+                   help="gpt_merge --blind-unpack output — may be omitted only when no ok run has candidates to judge (e.g. an overdue experiment with no samples)")
     d.add_argument("--frame-arm", default="A2", choices=("A2", "A3", "A4"))
+    d.add_argument("--today", help="fixed date YYYY-MM-DD for the decide_by check (default: today)")
     f = sub.add_parser("verify-freeze")
     f.add_argument("--prereg", required=True)
     f.add_argument("--log", required=True)
@@ -306,7 +318,8 @@ def main(argv):
             verify_freeze(a.prereg, a.log, runs)
             verdicts = load_verdicts([json.load(open(p, encoding="utf-8")) for p in a.verdicts])
             m, th, pre = compute(a.prereg, runs, verdicts, a.frame_arm)
-            dec, why = decide_metrics(m, th, pre["n_min"])
+            dby = datetime.date.fromisoformat(str(pre["decide_by"])) if pre.get("decide_by") else None
+            dec, why = decide_metrics(m, th, pre["n_min"], dby, datetime.date.fromisoformat(a.today) if a.today else datetime.date.today())
             json.dump({"decision": dec, "reasons": why, "metrics": m, "thresholds": {k: pre["thresholds"][k]["value"] for k in THRESH},
                        "prereg_sha256": sha(a.prereg)}, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             print(f"GPT-AB-DECISION {dec} ({a.frame_arm}) — {'; '.join(why)}")
@@ -350,6 +363,14 @@ def self_test():
                          ("z14-tokens-1.51", M(tok=1.51), "DEFER"), ("z14-fail-0.11", M(fail=0.11), "DEFER")):
         got = decide_metrics(m, th, 6)[0]
         cell(cid, got == want, f"{got} (want {want})")
+    # decide_by — an undersampled experiment past its deadline closes (STOP) · on the day and without the field it still DEFERs
+    D = datetime.date.fromisoformat
+    cell("decide-by-overdue", decide_metrics(M(n=3), th, 6, D("2027-02-28"), D("2027-03-01"))[0] == "STOP", "n 3 < 6 · past decide_by -> STOP")
+    cell("decide-by-boundary", decide_metrics(M(n=3), th, 6, D("2027-02-28"), D("2027-02-28"))[0] == "DEFER", "on decide_by -> DEFER")
+    cell("decide-by-missing-legacy", decide_metrics(M(n=3), th, 6, None, D("2030-01-01"))[0] == "DEFER", "no decide_by -> DEFER")
+    cell("decide-by-keeps-invalid", decide_metrics({"decision": "INVALID", "reason": "sha"}, th, 6, D("2020-01-01"), D("2030-01-01"))[0] == "INVALID",
+         "INVALID wins over decide_by")
+    cell("decide-by-enough-samples-unaffected", decide_metrics(M(), th, 6, D("2020-01-01"), D("2030-01-01"))[0] == "KEEP", "n >= n_min ignores decide_by")
     d, why = decide_metrics(M(loss=1), th, 6)
     cell("z14-merge-loss", d == "DEFER" and any("defect" in w for w in why), f"{d} · {why[-1]}")
     exact = dict(th, positive_share=Fraction(2, 3))
@@ -450,6 +471,18 @@ def self_test():
     norow = rejects(lambda: verify_freeze(pp, log))
     cell("verify-freeze", ok1 and early and zone and nozone and norow,
          f"ok={ok1} early={early} +09:00-early={zone} no-zone={nozone} no-row={norow}")
+    # 표본 0 인 채 기한이 지난 실험 — 판정 파일 없이도 CLI 가 STOP 에 닿는다(채점할 후보가 없다)
+    pd = os.path.join(t, "prereg-due.json")
+    json.dump(dict(pre, decide_by="2027-02-28"), open(pd, "w"))
+    open(log, "w").write("## GPT 다각도 원장 프로토콜\n\n| prereg_sha256 | approved_by | time | instrument |\n|---|---|---|---|\n"
+                         f"| {sha(pd)} | user | 2026-10-20T00:00:00Z | abc1234 |\n")
+    empty = os.path.join(t, "runs-empty.jsonl")
+    open(empty, "w").close()
+    od = os.path.join(t, "o-due.json")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = main(["decide", "--prereg", pd, "--log", log, "--runs", empty, "--out", od, "--today", "2027-03-01"])
+    got = json.load(open(od)).get("decision") if rc == 0 and os.path.exists(od) else None
+    cell("decide-by-no-samples-cli", rc == 0 and got == "STOP", f"exit {rc} decision {got}")
     shutil.rmtree(t, ignore_errors=True)
     print(f"self-test gpt_ab_decide: {'OK' if not bad else 'FAIL'} ({n} checks, {len(bad)} failed)")
     return 0 if not bad else 1

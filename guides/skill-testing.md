@@ -405,6 +405,10 @@ A/B 비교 시 `/skill-creator`의 제안을 B 버전으로 테스트하면 효�
 
 ## 8. Task-Outcome Benchmark (실제 repo·실행 검증)
 
+> 등록: EXP-goal-slicing
+>
+> 큰 목표 대 쪼갠 목표 비교 — 결정 기한 · 상태는 `experiment-log.md` 등록 표
+
 스킬이 트리거되느냐(§1)·description이 정확하냐(§7)를 넘어, **스킬이 실제 코딩 결과를 개선하는가**(VALUE 축)를 측정하는 프로토콜. §0의 두 원칙(객관 oracle + fresh-context 검증자)을 실제 과제에 적용한다.
 
 ### 왜 별도 절차인가

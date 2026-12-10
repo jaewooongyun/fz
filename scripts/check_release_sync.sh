@@ -33,6 +33,10 @@
 #               판정은 누수 규칙 정본(scripts/leak_rules.py --range · 문서 정책)이 한다. 내장 규칙은 프로젝트를 드러내지 않는 모양만
 #               본다(개인 홈 · 작업 폴더 경로 · 허용 밖 메일 도메인 · 예약 번호 밖 자리표시자 · 티켓 키 꼴 · PR 번호 꼴 · 합성 목록 밖 워크플로 실행 ID).
 #               조직 · 제품 이름 같은 비공개 규칙은 공개 트리에 두지 않는다 — `--rules`(또는 FZ_NEUTRALIZE_RULES) 파일에 한 줄 한 정규식
+#   --check-experiments [--today YYYY-MM-DD]
+#               실험 기록(experiment-log.md)의 등록 표만 본다 — 상태 진행인데 결정 기한이 지났거나 없으면 · 행이 틀렸으면(상태 · 날짜 · 사유 ·
+#               겹친 ID) · 사전 등록 임계가 있는 절에 `> 등록: <ID>` 줄이 없거나 그 ID 가 표에 없으면 exit 1. 표가 없거나 비면 exit 2(판정 불가).
+#               기준일은 --today(없으면 오늘). 기본 · --release 모드의 ③ 도 같은 판정을 오늘 날짜로 돈다
 #   --self-test 임시 git 리포로 ⑤의 실패/통과 쌍 · 축 함수 · 판정 불가 전파(최종 exit 2)를 확인
 #
 # ⛔ **커밋 축을 기본 모드에 넣지 않는 이유**: pre-commit 은 *커밋하려는 중* 이라
@@ -42,12 +46,13 @@
 #    이것이 원래 실패 모드(v4.33.0 "적용은 했는데 커밋하지 않았다")의 정확한 오라클이다.
 set -uo pipefail
 
-MODE="" NREF="" NRULES="${FZ_NEUTRALIZE_RULES:-}" RULES_GIVEN=0
-USAGE="사용: [--release --rules <파일>|--staged|--self-test|--neutralize-diff <ref> [--rules <파일>]]"
+MODE="" NREF="" NRULES="${FZ_NEUTRALIZE_RULES:-}" RULES_GIVEN=0 TODAY=""
+USAGE="사용: [--release --rules <파일>|--staged|--self-test|--neutralize-diff <ref> [--rules <파일>]|--check-experiments [--today YYYY-MM-DD]]"
 case "${1:-}" in
   --release)   MODE="release" ;;
   --staged)    MODE="staged" ;;
   --self-test) MODE="self-test" ;;
+  --check-experiments) MODE="experiments" ;;
   --neutralize-diff)
     MODE="neutralize"; NREF="${2:-}"
     case "$NREF" in ""|-*) echo "❌ --neutralize-diff 에 기준 ref 가 없다 ($USAGE)"; exit 2 ;; esac ;;
@@ -68,6 +73,10 @@ while [ $# -gt 0 ]; do
       # 아래에서 자기 루트로 옮겨 간다 — 상대 경로는 지금 폴더 기준으로 고정한다(정본 모듈은 상대 경로를 -C 기준으로 푼다)
       case "$NRULES" in /*) ;; *) NRULES="$PWD/$NRULES" ;; esac
       shift 2 ;;
+    --today)
+      [ "$MODE" = "experiments" ] || { echo "❌ --today 는 --check-experiments 에서만 받는다 ($USAGE)"; exit 2; }
+      [ $# -ge 2 ] || { echo "❌ --today 에 날짜가 없다 ($USAGE)"; exit 2; }
+      TODAY="$2"; shift 2 ;;
     *) echo "❌ 알 수 없는 인자: $1 ($USAGE)"; exit 2 ;;
   esac
 done
@@ -94,6 +103,93 @@ try: d=json.load(open(sys.argv[1]))
 except Exception: sys.exit(0)
 p=d["plugins"][0] if isinstance(d.get("plugins"),list) and d["plugins"] else d
 print(p.get("version",""))' "$1" 2>/dev/null
+}
+
+experiments_axis() {   # $1=루트 · $2=기준일(YYYY-MM-DD) · exit 0 통과 · 1 막음 · 2 판정 불가(표 없음 · 빈 표 · 읽기 실패 · 날짜 인자 오류)
+  python3 - "$1/experiment-log.md" "$2" <<'PY'
+import datetime, os, re, sys
+STATES = ("진행", "중단", "판정")
+MARK = re.compile(r"임계\s*\(\s*사전\s*등록|^#{2,3} .*사전\s*등록\s*템플릿", re.M)   # 사전 등록 임계 · 템플릿을 가진 절 — 등록 표에 올라야 한다
+REG = re.compile(r"^> 등록: (\S+)\s*$", re.M)
+def date(v):
+    try:
+        return datetime.date.fromisoformat(v)
+    except ValueError:
+        return None
+try:
+    text = open(sys.argv[1], encoding="utf-8").read()
+except OSError as e:
+    print(f"  ⚠️ 실험 기록을 읽지 못했다: {e}"); sys.exit(2)
+today = date(sys.argv[2])
+if today is None:
+    print(f"  ⚠️ 기준일 '{sys.argv[2]}' 이 날짜가 아니다"); sys.exit(2)
+m = re.search(r"^## 등록 실험\b.*$", text, re.M)
+if not m:
+    print("  ⚠️ '## 등록 실험' 표가 없다"); sys.exit(2)
+body = text[m.end():]
+nxt = re.search(r"^## ", body, re.M)
+body = body[:nxt.start()] if nxt else body
+lines = [l for l in body.splitlines() if l.lstrip().startswith("|")]
+head = [c.strip() for c in lines[0].strip().strip("|").split("|")] if lines else []
+if head[:6] != ["실험", "절", "상태", "결정 기한", "닫은 날", "사유"]:
+    print("  ⚠️ 등록 표 머리가 '실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유' 가 아니다"); sys.exit(2)
+rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in lines[1:]]
+rows = [r for r in rows if not all(re.fullmatch(r":?-+:?", c) for c in r)]
+if not rows:
+    print("  ⚠️ 등록 표에 행이 없다"); sys.exit(2)
+errs, ids, n = [], set(), dict.fromkeys(STATES, 0)
+for r in rows:
+    rid, sec, st, due, closed, why = (r + [""] * 6)[:6]
+    if not re.fullmatch(r"EXP-[A-Za-z0-9.\-]+", rid):
+        errs.append(f"실험 ID '{rid}' 꼴이 EXP-… 가 아니다"); continue
+    if rid in ids:
+        errs.append(f"{rid}: ID 가 겹친다")
+    ids.add(rid)
+    if st not in STATES:
+        errs.append(f"{rid}: 상태 '{st}' 를 모른다(진행 · 중단 · 판정)"); continue
+    n[st] += 1
+    if st == "진행":
+        d = date(due)
+        if d is None:
+            errs.append(f"{rid}: 진행인데 결정 기한이 날짜가 아니다('{due}') — 자료가 있어도 판정 전이면 진행이고 기한이 필요하다")
+        elif today > d:
+            errs.append(f"{rid}: 결정 기한 {d} 이 지났다(기준일 {today}) — 판정 · 중단으로 닫거나 기한을 다시 정한다")
+    elif date(closed) is None:
+        errs.append(f"{rid}: {st} 인데 닫은 날이 날짜가 아니다('{closed}')")
+    elif st == "중단" and why in ("", "-"):
+        errs.append(f"{rid}: 중단 사유가 비었다")
+regs = REG.findall(text)
+for rid in regs:
+    if rid not in ids:
+        errs.append(f"'> 등록: {rid}' 줄의 실험이 등록 표에 없다")
+for r in rows:                           # 진행 행은 자기 절이 있어야 한다 — 등록 줄을 지운 진행 실험이 조용히 남지 않게
+    if (r + [""] * 3)[2] != "진행" or r[0] in regs:
+        continue
+    doc = re.search(r"([\w./-]+\.md)\b", (r + [""] * 2)[1])   # 절 칸이 다른 문서를 가리키면 그 문서의 등록 줄도 본다
+    other = os.path.join(os.path.dirname(sys.argv[1]), doc.group(1)) if doc else None
+    try:
+        found = bool(other) and r[0] in REG.findall(open(other, encoding="utf-8").read())
+    except OSError:
+        found = False
+    if not found:
+        errs.append(f"{r[0]}: 진행인데 '> 등록: {r[0]}' 줄이 없다(실험 기록 · 절 칸이 가리키는 문서) — 그 실험 절에 등록 줄을 둔다")
+parts = re.split(r"^(#{2,3} .*)$", text, flags=re.M)
+parent_reg = False                       # 템플릿 머리의 ### 절만 바로 위 ## 절의 등록 줄로 충족된다 — 인라인 임계 절은 자기 줄이 있어야 한다
+TEMPLATE_HEAD = re.compile(r"^### .*사전\s*등록\s*템플릿")
+for i in range(1, len(parts) - 1, 2):
+    h, sec_body = parts[i], parts[i + 1]
+    if h.startswith("## "):
+        parent_reg = bool(REG.search(sec_body))
+    if h.startswith("## 등록 실험"):
+        continue
+    if MARK.search(h + "\n" + sec_body) and not REG.search(sec_body) and not (parent_reg and TEMPLATE_HEAD.match(h)):
+        errs.append(f"사전 등록 임계 · 템플릿이 있는 절에 '> 등록:' 줄이 없다 — {h.strip()[:60]}")
+for e in errs:
+    print(f"  ❌ {e}")
+if errs:
+    sys.exit(1)
+print(f"EXPERIMENTS_OK ({len(rows)}행 · 진행 {n['진행']} · 중단 {n['중단']} · 판정 {n['판정']} · 기준일 {today})")
+PY
 }
 
 git_show_version() {   # $1=리포 · $2=ref:path · stdout=version (소비처: --staged 전용)
@@ -213,6 +309,20 @@ findings_axis() {   # $1=노트 경로
   esac
   echo "  ❌ $n 에 Closes: 줄도 '닫은 finding 없음' 표지도 없다 — 닫은 것을 적거나 없음을 밝힌다(표지는 줄 머리에 둔다 · 코드 블록 안은 세지 않는다)"
   return 1
+}
+
+# ⑥-b 유지 지표 축 — 이번 판 노트의 새 도구 · 규칙 · 게이트 표가 행마다 유지 지표와 재검토일을 적었는가. 판정은 노트 검사기
+#    (check_release_notes.py --keep-metrics) 한 곳이 한다. 반환: 0=통과 · 1=빈 칸 · 날짜 아님 · 표 없음 · 2=노트 부재 · 판정 실패(미판정)
+keep_metrics_axis() {   # $1=노트 경로
+  local n="$1" out rc
+  [ -f "$n" ] || { echo "  ⚠️ $n 없음 — 유지 지표 축 미판정(⛔ 통과 아님)"; return 2; }
+  out="$(python3 "$SELF_DIR/check_release_notes.py" --keep-metrics "$n" 2>&1)"; rc=$?
+  case "$rc:${out##*$'\n'}" in
+    0:"KEEP_METRICS ok "*) return 0 ;;
+    "1:KEEP_METRICS missing"|"1:KEEP_METRICS no-table") printf '%s\n' "$out" | grep -v '^KEEP_METRICS' | head -5; return 1 ;;
+    *) echo "  ⚠️ $n 의 유지 지표 판정을 하지 못했다(노트 검사기 exit $rc · $(printf '%s' "${out##*$'\n'}" | cut -c1-120)) — 미판정(⛔ 통과 아님)"
+       return 2 ;;
+  esac
 }
 
 # ①-b 하위 플러그인 — marketplace 두 번째 항목부터, source 가 이 리포 안 폴더(`./…`)인 것마다 둘을 본다.
@@ -1159,9 +1269,70 @@ if [ "$MODE" = "self-test" ]; then
   rm -rf "$R"
   rm -f "$RULES0" "$BADENC" "$BADRX"
 
+  # ⑥-b 유지 지표 축 — 이번 판 노트를 노트 검사기에 넘기고, 출하(--release) 경로가 그 판의 노트로 부른다
+  KMD="$(mktemp -d "${TMPDIR:-/tmp}/fz-keep-selftest.XXXXXX")" || { echo "⛔ 임시 폴더 실패"; exit 2; }
+  KMH=$'# v9.9.9\n\n| 항목 | 종류 | 무엇 | 유지 지표 | 재검토일 |\n|---|---|---|---|---|\n'
+  printf '%s' "${KMH}| a.py | 도구 | 잰다 | 거부 1회 이상 | 2027-03-31 |"$'\n' > "$KMD/ok.md"
+  printf '%s' "${KMH}| a.py | 도구 | 잰다 |  | 2027-03-31 |"$'\n' > "$KMD/bad.md"
+  k1=0; k2=0; k3=0
+  keep_metrics_axis "$KMD/ok.md" >/dev/null || k1=$?
+  keep_metrics_axis "$KMD/bad.md" >/dev/null || k2=$?
+  keep_metrics_axis "$KMD/absent.md" >/dev/null || k3=$?
+  rm -rf "$KMD"
+  kcall=$(grep -n '^  keep_metrics_axis "\$ROOT_DIR/docs/releases/v\${PV}.md"' "${BASH_SOURCE[0]}" | cut -d: -f1)
+  kguard=0
+  if [ "$(printf '%s\n' "$kcall" | grep -c .)" = 1 ]; then
+    sed -n "$((kcall - 2)),$((kcall - 1))p" "${BASH_SOURCE[0]}" | grep -q 'MODE" = "release"' && kguard=1
+  fi
+  if [ "$k1:$k2:$k3:$kguard" = "0:1:2:1" ]; then ok_ "note-keep-metric-in-release-path"
+  else failed=$((failed+1)); echo "  FAIL note-keep-metric-in-release-path: 찬 노트 $k1 · 빈 칸 $k2 · 노트 없음 $k3 · release 경로 호출 $kguard (기대 0:1:2:1)"; fi
+
+  # ⑨ 실험 등록 표(--check-experiments · ③) — 기한 · 행 꼴 · 등록 줄
+  EXD="$(mktemp -d "${TMPDIR:-/tmp}/fz-exp-selftest.XXXXXX")" || { echo "⛔ 임시 폴더 실패"; exit 2; }
+  exp_case() {   # $1=셀 · $2=기대 반환 · $3=기준일 · $4=실험 기록 본문
+    local rc out
+    printf '%s' "$4" > "$EXD/experiment-log.md"
+    out=$(experiments_axis "$EXD" "$3"); rc=$?
+    if [ "$rc" = "$2" ]; then ok_ "$1"
+    else failed=$((failed+1)); echo "  FAIL $1: 반환 $rc (기대 $2)"; echo "$out" | sed 's/^/        /'; fi
+  }
+  EHEAD=$'# 실험\n\n## 등록 실험\n\n| 실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유 |\n|---|---|---|---|---|---|\n'
+  ESEC=$'\n## 1 실험 가\n\n> 등록: EXP-1\n> 임계 (사전 등록): N=3\n'
+  exp_case "exp-dated-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
+  exp_case "exp-overdue-blocked" 1 2027-03-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
+  t1=0; t2=0
+  printf '%s' "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC" > "$EXD/experiment-log.md"
+  experiments_axis "$EXD" 2027-02-28 >/dev/null || t1=$?
+  experiments_axis "$EXD" 2027-03-01 >/dev/null || t2=$?
+  if [ "$t1:$t2" = "0:1" ]; then ok_ "exp-today-honored"; else failed=$((failed+1)); echo "  FAIL exp-today-honored: 기한 당일 $t1 · 다음 날 $t2 (기대 0:1)"; fi
+  exp_case "exp-stopped-pass" 0 2030-01-01 "${EHEAD}| EXP-1 | §1 | 중단 | - | 2026-12-09 | 재는 주체가 없음 |"$'\n'"$ESEC"
+  exp_case "exp-rows-without-verdict-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | - | - | - |"$'\n'"$ESEC"
+  exp_case "exp-table-missing-unrun" 2 2027-01-01 $'# 실험\n\n본문만\n'
+  exp_case "exp-table-empty-unrun" 2 2027-01-01 "${EHEAD}"
+  exp_case "exp-bad-row-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 보류 | 2027-02-28 | - | - |"$'\n'"$ESEC"
+  exp_case "exp-bad-date-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-30 | - | - |"$'\n'"$ESEC"
+  exp_case "exp-duplicate-id-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-1 | §1 | 중단 | - | 2026-12-09 | 사유 |"$'\n'"$ESEC"
+  exp_case "exp-template-unregistered-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 프로토콜\n\n### 사전등록 템플릿 (prereg.json)\n'
+  exp_case "exp-template-parent-registered-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-2 | §2 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 프로토콜\n\n> 등록: EXP-2\n\n### 사전등록 템플릿 (prereg.json)\n'
+  exp_case "exp-inline-under-registered-parent-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n### 1-가 하위 실험\n\n> 임계 (사전등록): N=3\n'
+  exp_case "exp-progress-row-without-section-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-9 | §9 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
+  printf '%s\n' '# 가이드' '' '## 8 비교' '' '> 등록: EXP-9' > "$EXD/guide.md"
+  exp_case "exp-progress-row-in-other-doc-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-9 | guide.md §8 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
+  exp_case "exp-unregistered-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 실험 나\n\n> 임계 (사전 등록): N=5\n'
+  rm -rf "$EXD"
+  # 출하 경로(기본 · --release 의 ③)가 같은 판정을 부르는가 — 본 흐름의 호출 줄이 정확히 하나
+  ncall=$(grep -c '^experiments_axis "\$ROOT_DIR" "\$(date +%F)"' "${BASH_SOURCE[0]}")
+  if [ "$ncall" = 1 ]; then ok_ "exp-release-path-calls-check"; else failed=$((failed+1)); echo "  FAIL exp-release-path-calls-check: 본 흐름 호출 줄 $ncall 개(기대 1)"; fi
+
   echo "self-test $pass/$((pass+failed)) passed"
   [ "$failed" = 0 ] || exit 1
   exit 0
+fi
+
+# ── --check-experiments — 실험 등록 표만 ─────────────────────────────────────
+if [ "$MODE" = "experiments" ]; then
+  experiments_axis "$ROOT_DIR" "${TODAY:-$(date +%F)}"
+  exit $?
 fi
 
 # ── --staged — pre-commit 용. 버전 선언 파일이 staged 일 때만, 값싸게 ──────────
@@ -1225,6 +1396,8 @@ grep -q '§5.8 ⑥' guides/skill-authoring.md || note "skill-authoring.md 가 sw
 grep -q '§5.8 ⑥' guides/model-guide.md || note "model-guide.md 가 sweep 기록 위치(§5.8 ⑥)를 가리키지 않는다"
 grep -q '### ⑥ 세션 effort sweep' experiment-log.md || note "experiment-log.md 에 §5.8 ⑥ 표가 없다 (가이드가 없는 곳을 가리킨다)"
 grep -q '## §5.9 구조 ablation' experiment-log.md || note "experiment-log.md 에 §5.9 표가 없다"
+#    등록한 실험이 결정 기한 안에 있는가 — 기한이 지난 '진행' 은 판정 · 중단으로 닫거나 기한을 다시 정해야 출하된다(표 없음 · 빈 표도 막는다)
+experiments_axis "$ROOT_DIR" "$(date +%F)" || note "실험 등록 표 — 위 ❌ · ⚠️ 줄(기한 지남 · 틀린 행 · 등록 누락 · 표 없음)"
 
 # 로그는 실행마다 새 임시 파일이다 — 고정 경로는 함께 도는 실행(사본 저장소에서 --release 를 도는 러너 등)끼리 덮어써 실패 사유가
 #    엇갈린다. 통과한 검사의 로그는 지운다 — 실패 note 가 가리키는 로그만 남긴다
@@ -1287,6 +1460,7 @@ fi
 # ⑥ findings 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않는다
 if [ "$MODE" = "release" ]; then
   findings_axis "$ROOT_DIR/docs/releases/v${PV}.md" || { rc=$?; [ "$rc" = 2 ] && note "findings 축 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
+  keep_metrics_axis "$ROOT_DIR/docs/releases/v${PV}.md" || { rc=$?; [ "$rc" = 2 ] && note "유지 지표 축 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
 fi
 
 finish
