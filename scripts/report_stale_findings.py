@@ -43,6 +43,8 @@ import fz_readers  # noqa: E402 — 형제 모듈(frontmatter 값 판독의 한 
 
 OK, FOUND, UNRUN = 0, 1, 2
 DEFAULT_DAYS = 90
+# 출구 문언의 관찰 창(`30일 안 같은 꼴이 …`) — `deadline:` 이 없으면 시계 + 창이 기한이다(시계 + 90일보다 앞선다 · 레지스트리 README §4)
+WINDOW = re.compile(r"(\d+)일 안")
 ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # 세대 시계(정책 ⑤) — recheck_on 은 obsolescence 의 출구 시계다(레지스트리 README §4). 공급자 · 기준(모델 id)은 --current-model 과 같은 문자 집합
 RECHECK_VALUE = re.compile(r"^model-generation/([a-z0-9-]+)/([A-Za-z0-9._:@\[\]-]+)$")   # 모델 id 문자 = run_metrics.MODEL_CHARS 에서 `/` 만 뺀다(마디 구분자)
@@ -117,6 +119,9 @@ def deadline_of(text: str, days: int = DEFAULT_DAYS):
     when, src = clock_of(front)
     if when is None:
         return None, src
+    w = WINDOW.search(front.get("exit_condition") or "")
+    if w:
+        days = int(w.group(1))
     try:
         return when + datetime.timedelta(days=days), src
     except OverflowError:
@@ -268,6 +273,8 @@ def self_test() -> int:
     case("fresh", [("F-001-a.md", "id: F-001\ndate: 2026-09-01\nstatus: open\n")], 90, T, 0)
     # ② 임계 초과 → stale 1
     case("aged", [("F-002-b.md", "id: F-002\ndate: 2026-01-01\nstatus: open\n")], 90, T, 1)
+    # ②' 출구가 관찰 창(`30일 안`)을 적으면 시계 + 창이 기한 — 90일 시계로는 신선한 날짜(52일 전)가 30일 창으로는 지났다
+    case("window-in-exit", [("F-002-w.md", "id: F-002\ndate: 2026-08-01\nexit_condition: 30일 안 같은 꼴이 다시 없으면 expired\nstatus: open\n")], 90, T, 1)
     # ③ ⛔ last_observed 가 date 를 이긴다 — 관측이 쌓인 엔트리는 늙지 않는다
     case("observed-resets", [("F-003-c.md",
          "id: F-003\ndate: 2026-01-01\nlast_observed: 2026-09-10\nstatus: open\n")], 90, T, 0)

@@ -983,6 +983,10 @@ def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projec
     if gaps:
         log(f"REJECT: 출구 정의(README §0)를 어긴 본문 — 빠진 요소: {' · '.join(gaps)} (아무것도 쓰지 않았다 · README §4 exit_condition)")
         return REJECT
+    ex = (fz_readers.frontmatter(body) or {}).get("exit_condition") or ""
+    if not (hyg.REPAIR_EXIT.match(ex) or hyg.JUDGE_EXIT.match(ex) or hyg.OBSERVE_EXIT.match(ex)):
+        log("REJECT: 출구 종류가 없다 — exit_condition 을 `반영:`(수리) · `판별 …`(바꾸지 않는다) · `관측:`(관찰 창) 중 하나로 시작한다(README §4 · 아무것도 쓰지 않았다)")
+        return REJECT
     _, why = _id_slots(body)
     if why:
         log(f"REJECT: ID 자리표시(F-834) — {why} (아무것도 쓰지 않았다)")
@@ -2150,7 +2154,7 @@ def _self_test_cases(fake: dict):
 
     def entry_src(tmp):
         s = pathlib.Path(tmp) / "draft.md"
-        s.write_text("---\nid: F-NNN\ndate: 2026-11-25\nstatus: open\nexit_condition: 시험 조건\n---\n# F-NNN — 새 결함\n", encoding="utf-8")
+        s.write_text("---\nid: F-NNN\ndate: 2026-11-25\nstatus: open\nexit_condition: 반영: 시험 조건\n---\n# F-NNN — 새 결함\n", encoding="utf-8")
         return s
 
     def new_entry_gap(old, new, why):
@@ -2163,6 +2167,18 @@ def _self_test_cases(fake: dict):
             assert rc == REJECT and why in err and "아무것도 쓰지 않았다" in err, f"⛔ 출구 없는 본문 rc={rc} · 사유 {err!r}"
             assert sorted(q.name for q in (root / "entries").iterdir()) == ["F-001-alpha.md"], "⛔ 거부인데 썼다"
         return fn
+
+    def c_new_entry_exit_kind(tmp):
+        """2026-12-10 — 출구 종류(`반영:` · `판별` · `관측`)가 없는 본문은 REJECT · 무기록. 셋은 통과한다(접두 없는 수리 출구 32건이 --drain 밖이었다)."""
+        new_entry_gap("exit_condition: 반영: 시험 조건", "exit_condition: 검사기가 꼴을 잡으면 나간다", "출구 종류가 없다")(tmp)
+        for i, ex in enumerate(("판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected", "관측: 30일 안 같은 꼴이 다시 없으면 expired")):
+            sub = pathlib.Path(tmp) / f"k{i}"
+            sub.mkdir()
+            root, _ = mk(sub, ["F-001-alpha"])
+            s = entry_src(sub)
+            s.write_text(s.read_text(encoding="utf-8").replace("반영: 시험 조건", ex, 1), encoding="utf-8")
+            rc, _o, err = run_out(lambda: new_entry(root, f"kind{i}", s))
+            assert rc == OK, f"⛔ 종류가 있는 출구({ex[:6]})를 거부했다 rc={rc} — {err!r}"
 
     def c_new_entry_judge_api_missing(tmp):
         """⛔ 판정기 모듈에 공개 함수가 없으면(deadline_of=None) 판정 불가 · 무기록 — 트레이스백(rc 1 = REJECT)이 아니다."""
@@ -2225,13 +2241,14 @@ def _self_test_cases(fake: dict):
                  ("f561-closed-id-dispose-rejected", c_dispose_closed_id_rejected),
                  ("f398-new-entry-locked-id", c_new_entry_locked_id), ("f398-new-entry-lock-busy-unrun", c_new_entry_lock_busy),
                  ("f398-new-entry-bad-slug-rejected", c_new_entry_bad_slug),
-                 ("new-entry-no-exit-condition-rejected", new_entry_gap("exit_condition: 시험 조건\n", "", "조건(exit_condition)")),
-                 ("new-entry-blank-exit-condition-rejected", new_entry_gap("exit_condition: 시험 조건\n", "exit_condition:  \n", "조건(exit_condition)")),
+                 ("new-entry-no-exit-condition-rejected", new_entry_gap("exit_condition: 반영: 시험 조건\n", "", "조건(exit_condition)")),
+                 ("new-entry-blank-exit-condition-rejected", new_entry_gap("exit_condition: 반영: 시험 조건\n", "exit_condition:  \n", "조건(exit_condition)")),
                  ("new-entry-no-clock-rejected", new_entry_gap("date: 2026-11-25\n", "", "기한(date · last_observed · deadline 없음)")),
                  ("new-entry-bad-deadline-rejected", new_entry_gap("date: 2026-11-25\n", "date: 2026-11-25\ndeadline: 다음 달\n", "기한(deadline 형식 틀림)")),
                  ("new-entry-empty-owner-rejected", new_entry_gap("status: open\n", "status: open\nowner:\n", "소유자(owner: 빈 값)")),
                  ("new-entry-deadline-only-ok", c_new_entry_deadline_only_ok),
-                 ("new-entry-judge-api-missing-unrun", c_new_entry_judge_api_missing)]:
+                 ("new-entry-judge-api-missing-unrun", c_new_entry_judge_api_missing),
+                 ("new-entry-exit-kind", c_new_entry_exit_kind)]:
         cases += 1
         case(n, f)
 
@@ -2292,7 +2309,7 @@ def _self_test_cases(fake: dict):
         case(n, f)
 
     # ── F-834 자리표시 좁히기 · ⑥ observed_with · ④ applied-outside 처분 ──
-    head = "---\nid: F-NNN\ndate: 2026-11-25\nstatus: open\nexit_condition: 시험 조건\n---\n"
+    head = "---\nid: F-NNN\ndate: 2026-11-25\nstatus: open\nexit_condition: 반영: 시험 조건\n---\n"
 
     def draft(tmp, text):
         s = pathlib.Path(tmp) / "draft.md"

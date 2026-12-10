@@ -837,11 +837,15 @@ def _check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
 
 
 REPAIR_EXIT = re.compile(r"^(반영:|apply-now)")   # `반영 완료 주장…` 같은 관측형 문장은 수리 출구가 아니다
+# 출구 종류(README §4) — 수리 `반영:` · `apply-now` / 판별 `판별 …`(작성 규칙 ② — 다음 세션에서 처분) / 관찰 `관측…` · `트랙 D:`.
+# 셋 다 아닌 문장은 종류를 모른다 — 수리인지 관찰인지 기계가 가리지 못하니 배출 미완으로 센다(2026-12-10 실측: 접두 없는 수리 출구 32건이 --drain 밖이었다)
+JUDGE_EXIT = re.compile(r"^판별")
+OBSERVE_EXIT = re.compile(r"^(관측|트랙 D:)")
 
 
 def drain(root: pathlib.Path) -> int:
-    """배출 작업의 완료 판정(F-761) — 출구 조건이 수리를 적은(`반영:` · `apply-now`) live 엔트리 가운데
-    `applied: full` 이 아닌 것을 센다. 0 이 아니면 VIOLATION — 출구를 단 것만으로는 배출이 아니다.
+    """배출 작업의 완료 판정(F-761) — `applied: full` 이 아닌 live 엔트리 가운데 관찰 출구(`관측` · `트랙 D:` · recheck_on) 밖을
+    센다: 수리 출구 미수리 · 판별 출구(처분 대기) · 종류 없는 출구. 0 이 아니면 VIOLATION — 출구를 단 것만으로는 배출이 아니다.
 
     `applied: full` 이지만 `applied_ref: pending` 인 엔트리는 수리됨으로 세고 '커밋 대기' 로 따로 인쇄한다.
     """
@@ -850,22 +854,27 @@ def drain(root: pathlib.Path) -> int:
     if not files:
         print(f"UNRUN: 읽을 엔트리가 없다 — {d}")
         return UNRUN
-    todo, pending = [], []
+    todo, pending, observe = [], [], 0
     for p in files:
         fm = fz_readers.frontmatter(read_or_raise(p)) or {}
         c = fm.get("exit_condition") or ""
-        if not REPAIR_EXIT.match(c):
+        if OBSERVE_EXIT.match(c) or fm.get("recheck_on"):    # recheck_on = 세대 교체 sweep 에서 다시 잰다 — 지금 배출할 일이 아니다
+            observe += 1
             continue
         a = fm.get("applied")
-        if a == "full":
+        if a == "full":      # 고쳐졌으면 출구 종류와 무관하게 수리됨 — 접두 없는 출구도 고친 뒤 '종류 없음' 으로 남지 않는다
             if fm.get("applied_ref") == "pending":
                 pending.append(p.stem[:5])
+        elif not REPAIR_EXIT.match(c):
+            kind = "처분 대기 — 판별" if JUDGE_EXIT.match(c) else "종류 없음 — 수리면 `반영:` · 관찰이면 `관측:` 을 앞에"
+            todo.append(f"{p.stem[:5]} ({kind}) — {c[:60]}")
         else:
             todo.append(f"{p.stem[:5]} ({'applied 없음' if a is None else a}) — {c[:60]}")
     for t in todo:
         print(f"  미수리 {t}")
     print(f"[INFO] 수리됨 · 커밋 대기(applied_ref: pending): {len(pending)}" + (f" — {' '.join(pending)}" if pending else ""))
-    print(f"{'DRAIN_OK' if not todo else 'DRAIN_UNFIXED'}: 수리를 적은 출구 가운데 미수리 {len(todo)}건 (읽은 엔트리 {len(files)})")
+    print(f"[INFO] 관찰 대기(관측 · 트랙 D: · recheck_on — 배출 작업 밖): {observe}")
+    print(f"{'DRAIN_OK' if not todo else 'DRAIN_UNFIXED'}: 관찰 출구 밖 미처리 {len(todo)}건 — 미수리 · 판별 처분 대기 · 종류 없음 (읽은 엔트리 {len(files)})")
     return OK if not todo else VIOLATION
 
 
@@ -1637,12 +1646,17 @@ def self_test():
         return fn
 
     def c_drain(tmp):
-        """F-761 — 수리를 적은 출구가 미수리면 DRAIN_UNFIXED(exit 1) · applied: full 이면 DRAIN_OK · 관측형 출구는 세지 않는다."""
-        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open"), ("F-003-c", "open")])
+        """F-761 — 수리를 적은 출구가 미수리면 DRAIN_UNFIXED(exit 1) · applied: full 이면 DRAIN_OK · 관찰 출구(`관측`)는 세지 않는다.
+        2026-12-10 — 판별 출구는 처분 대기 · 종류 없는 출구는 종류 없음으로 센다(접두 없는 수리 출구 32건이 밖에 있었다)."""
+        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open"), ("F-003-c", "open"), ("F-004-d", "open"), ("F-005-e", "open")])
         edit(r / "entries" / "F-001-a.md", "exit_condition: 시험 조건\n", "exit_condition: 반영: 검사 수리 → applied: full\n")
         edit(r / "entries" / "F-002-b.md", "exit_condition: 시험 조건\n", "exit_condition: apply-now(재발 ≥3): 수리\napplied: partial\n")
-        edit(r / "entries" / "F-003-c.md", "exit_condition: 시험 조건\n", "exit_condition: 반영 완료 주장마다 재실행을 확보한다\n")
+        edit(r / "entries" / "F-003-c.md", "exit_condition: 시험 조건\n", "exit_condition: 관측: 반영 완료 주장마다 재실행을 확보한다\n")
+        edit(r / "entries" / "F-004-d.md", "exit_condition: 시험 조건\n", "exit_condition: 검사기가 꼴을 잡으면 나간다\n")
+        edit(r / "entries" / "F-005-e.md", "exit_condition: 시험 조건\n", "exit_condition: 판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected\n")
         (r / "entries" / "_TEMPLATE.md").write_text("---\nexit_condition: 반영: <고칠 곳>\n---\n", encoding="utf-8")
+        (r / "entries" / "F-006-f.md").write_text("---\nid: F-006\nstatus: open\nrecheck_on: model-generation/acme/m1\n"
+                                                  "exit_condition: 반영: 세대 교체 sweep 에서 제거 시험\n---\n", encoding="utf-8")
 
         def run():
             buf = io.StringIO()
@@ -1652,12 +1666,16 @@ def self_test():
         rc, out = run()
         assert rc == VIOLATION and "미수리 F-001" in out and "미수리 F-002" in out and "F-003" not in out and "_TEMP" not in out, \
             f"⛔ 미수리 둘(반영 · apply-now partial)을 잡고 관측형은 빼야 한다\n{out}"
+        assert "미수리 F-004 (종류 없음" in out and "미수리 F-005 (처분 대기" in out and "관찰 대기(관측 · 트랙 D: · recheck_on — 배출 작업 밖): 2" in out and "F-006" not in out, \
+            f"⛔ 종류 없는 출구 · 판별 출구를 배출 미완으로 세고 관찰 2건(관측 · recheck_on)을 따로 내야 한다\n{out}"
+        edit(r / "entries" / "F-004-d.md", "status: open\n", "status: open\napplied: full\napplied_ref: abc1234\n")   # 접두 없는 출구도 고치면 수리됨
+        (r / "entries" / "F-005-e.md").unlink()
         for f in ("F-001-a", "F-002-b"):
             edit(r / "entries" / f"{f}.md", "status: open\n", "status: open\napplied: full\napplied_ref: pending\n")
         edit(r / "entries" / "F-002-b.md", "applied: partial\n", "")
         rc, out = run()
         assert rc == OK and "DRAIN_OK" in out and "커밋 대기(applied_ref: pending): 2" in out, f"⛔ 둘 다 full 인데 OK 가 아니다\n{out}"
-        (r / "entries" / "F-001-a.md").unlink(); (r / "entries" / "F-002-b.md").unlink(); (r / "entries" / "F-003-c.md").unlink()
+        (r / "entries" / "F-001-a.md").unlink(); (r / "entries" / "F-002-b.md").unlink(); (r / "entries" / "F-003-c.md").unlink(); (r / "entries" / "F-004-d.md").unlink(); (r / "entries" / "F-006-f.md").unlink()
         (r / "entries" / "_TEMPLATE.md").unlink()
         rc, out = run()
         assert rc == UNRUN, f"⛔ 엔트리 0 을 판정했다\n{out}"
@@ -1815,7 +1833,7 @@ def main():
                     help="출구 축 기한 = 시계 + N일 (deadline: 이 없을 때 · 기본 report_stale_findings.DEFAULT_DAYS)")
     ap.add_argument("--today", help="기준일 YYYY-MM-DD (시험용 — 없으면 오늘)")
     ap.add_argument("--drain", action="store_true",
-                    help="배출 완료 판정 — 수리를 적은 출구(반영: · apply-now) 가운데 applied: full 아닌 엔트리가 있으면 exit 1 (F-761)")
+                    help="배출 완료 판정 — applied: full 아닌 엔트리 가운데 관찰 출구(관측 · 트랙 D: · recheck_on) 밖이 있으면 exit 1 (F-761)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
