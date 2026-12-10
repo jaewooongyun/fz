@@ -14,6 +14,7 @@ fz 규칙 넷을 문장 대신 도구 호출 자리에서 강제한다(AG 는 �
 
 ## 구조
 - `hooks/hooks.json` — classic command 훅 넷(UserPromptSubmit · PreToolUse · PostToolUse · Stop) · 전부 `timeout` 10초. PreToolUse 는 Bash 도 받는다 — 쓰지도 GPT 리뷰를 부르지도 않는 Bash 는 상태를 열기 전에 빠져나간다(T-pitfall 꼴이 맞은 읽기만 상태 경로로 간다)(보호 경로 ask 는 상태 없이 그 앞에서 판정한다). PostToolUse 는 Read 도 받는다 — fz-review SKILL.md 가 아닌 Read 는 상태를 열기 전에 빠져나간다. 시간이 넘으면 호스트가 결정 없이 넘어간다(fail-open)
+- `hooks/guard_launcher.py` — 등록 명령 넷의 진입점. guard.py 를 모듈로 불러 바이트코드 캐시를 쓴다(플러그인 트리 밖 · 접두 경로가 없으면 `~/.fz/pycache`) · import 가 실패하면 guard.py 를 소스로 돌린다
 - `hooks/guard.py` — 판정 전부(표준 라이브러리만). matcher 는 거친 필터이고 판정은 guard.py 의 정확한 도구 이름 집합으로 한다
 - `tests/fixtures/*.jsonl` — self-test 의 합성 transcript(entrypoint cli · sdk-cli · 없음)
 
