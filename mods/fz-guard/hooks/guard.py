@@ -139,8 +139,23 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "subscript": "zsh 는 `%s[` 를 배열 첨자로 읽는다(`\"$f[^0-9]\"` → bad math expression · 0건처럼 보인다) — 변수 뒤에 글자를 붙일 때는 `${…}` 로 감싼다(F-745 ①)",
     "zsh-modifier": "zsh 는 `%s` 를 변수 수식어로 푼다(`\"$SHA:refs/…\"` 의 `:r` = 확장자 떼기 → refspec 이 깨진다) — 변수 뒤에 `:` 를 붙일 때는 `${…}` 로 감싼다(F-772)",
     "zsh-nosplit": "zsh 는 따옴표 없는 `%s` 도 낱말로 나누지 않는다(`for a in $L` 가 한 번만 돌고 · `$G --opt` 가 exit 127) — 목록은 배열 · `${=L}` 로, 명령은 함수 · `bash -c` 로 쓴다(F-735)",
+    "py-long-utf8": "`%s` 소스에 1000바이트가 넘는 비 ASCII 줄이 있는데 coding 선언이 없다 — macOS python3 3.9 는 그 줄을 읽다 멀티바이트를 갈라 `SyntaxError: Non-UTF-8 code` 를 낸다(파일 · `-X utf8` 도 같다) · 첫 줄에 `# -*- coding: utf-8 -*-` 를 둔다(F-791 ②)",
+    "silent-count": "`%s … 2>/dev/null` 을 개수로만 읽으면 실패(없는 경로 · 문법 오류 · 권한)도 0건으로 읽힌다 — `; echo rc=$?` 로 exit 를 함께 찍거나 있다고 아는 대조 하나를 같은 명령으로 센다(F-799)",
+    "uniq-locale": "`%s` 는 macOS 기본 로캘에서 서로 다른 한글 줄을 같은 줄로 합친다 — 한글 · CJK 줄을 세거나 중복을 지울 때는 `LC_ALL=C` 를 앞에 붙인다(F-821)",
+    "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
     "runner-tail": "`%s … | tail` 은 러너 판정을 끝 줄에 맡긴다 — 파이프 끝 exit 가 러너 실패를 가리고 끝 줄은 다른 셀의 PASS 일 수 있다 · 출력은 파일로 받고 rc 와 FAIL 수로 판정한다(F-782)",
 }
+# F-857 — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(2026-12-10 실측: zsh 는 `"$v한글"` 을 빈 값 · bash 3.2 는 깨진 바이트로 낸다)
+VAR_NONASCII = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]")
+# F-791 ② — python 명령 · coding 선언 · 1000바이트 넘는 비 ASCII 줄(3.9.6 실측: 848바이트 통과 · 1028바이트 SyntaxError)
+PY_CMD = re.compile(r"(?:^|[\s;&|(])(?:/usr/bin/)?python3?(?:\.\d+)?(?=\s)")
+CODING_DECL = re.compile(r"coding[:=]\s*[-\w.]+")
+PY_LONG_LINE = 1000
+# F-799 — 근거 명령의 stderr 를 버리고 개수만 읽는 꼴(`… 2>/dev/null | wc -l` · `grep -c … 2>/dev/null`) · exit 를 함께 찍으면 조용하다
+SILENT_COUNT = re.compile(r"\b(grep|egrep|fgrep|rg|find)\b[^|;&\n]*2>\s*/dev/null[^;&\n]*\|\s*wc\s+-l"
+                          r"|\b(grep|egrep|fgrep|rg)\s(?:[^|;&\n]*\s)?-[A-Za-z]*c[A-Za-z]*\s[^|;&\n]*2>\s*/dev/null")
+RC_SEEN = re.compile(r"\$\?|pipestatus|PIPESTATUS|\brc=")
+C_LOCALE = re.compile(r"\bLC_(?:ALL|COLLATE)=C\b")
 SHARED_TMP = re.compile(r"""^["']?(?:/tmp/|/private/tmp/|/var/folders/|\$\{?TMPDIR\}?/?)""")   # F-640 — 여러 세션이 함께 쓰는 임시 폴더
 # F-745 ① — 작은따옴표 밖 `$이름[` (중괄호 없는 변수 바로 뒤 `[`) — zsh 배열 첨자. `${이름}[` · `${a[1]}` · `$((…))` 는 걸리지 않는다
 ZSH_SUBSCRIPT = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*\[")
@@ -1407,6 +1422,9 @@ def _pitfall_hits(cmd: str, cwd) -> list:
         if name == "head" and any(pipe[:-1]):
             hits.append(("head", next(x for x in pipe[:-1] if x)))
         args = [a.text for a in c.args] if c else []
+        if (name == "uniq" or name == "sort" and any(re.fullmatch(r"-[A-Za-z]*u[A-Za-z]*", a) for a in args)) \
+                and not C_LOCALE.search(cmd) and not any(k == "uniq-locale" for k, _ in hits):
+            hits.append(("uniq-locale", " ".join([name] + args[:1])))   # F-821
         # 러너 = `./run.sh` · `bash|sh|zsh …/run.sh` · `--self-test` 인자 — `cat dry-run.sh` 같은 낱말 끝 일치는 러너가 아니다(셋째 검증 #10)
         runners.append(name if name == "run.sh" else args[0] if name in ("bash", "sh", "zsh") and args and os.path.basename(args[0]) == "run.sh"
                        else "--self-test" if "--self-test" in args else "")
@@ -1430,8 +1448,10 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             bare = _EXPANSION.sub("", w.text)
             raw = cmd[w.start:w.end] if isinstance(w.start, int) and isinstance(w.end, int) else w.text
             pat = _glob_pattern(_EXPANSION.sub("", raw))
-            if pat is None or "{" in bare or w.text.startswith("~"):
-                continue                           # 따옴표 · 이스케이프 안 글롭 · 중괄호 펼침 · 물결은 보지 않는다(셸이 다르게 푼다)
+            if pat is None or "{" in bare or w.text.startswith("~") and not (pat.startswith("~/") and not w.expands):
+                continue                           # 따옴표 · 이스케이프 안 글롭 · 중괄호 펼침 · `~user` 는 보지 않는다(셸이 다르게 푼다)
+            if pat.startswith("~/"):
+                pat = os.path.join(os.path.expanduser("~"), pat[2:])   # F-791 — `~/…` 는 HOME 아래로 펴서 잰다
             if w.expands:
                 hits.append(("glob", w.text))      # 펼친 값을 모른다 — 맞출 파일이 있는지 잴 수 없다
                 continue
@@ -1475,6 +1495,32 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             if m:
                 hits.append(("zsh-modifier", m.group(0)))
                 break
+    m = VAR_NONASCII.search(re.sub(r"'[^']*'", "", cmd))                    # F-857 — 셸 둘 다 깨진다
+    if m:
+        hits.append(("var-nonascii", m.group(0)))
+    else:                                                                   # `bash|sh X.sh` 로 도는 스크립트 본문(주석 줄 · 작은따옴표 안 제외)
+        for x in shell_tokens.commands(toks):
+            if x.unsure or x.name is None or os.path.basename(x.name.text) not in ("bash", "sh") or not x.args:
+                continue
+            a = x.args[0]
+            if a.expands or not a.text.endswith(".sh"):
+                continue
+            f = a.text if a.text.startswith("/") else os.path.join(cwd, a.text) if isinstance(cwd, str) and cwd.startswith("/") else None
+            try:
+                body = open(f, encoding="utf-8", errors="replace").read(262144) if f else ""
+            except OSError:
+                continue
+            for i, line in enumerate(body.splitlines(), 1):
+                mm = None if line.lstrip().startswith("#") else VAR_NONASCII.search(re.sub(r"'[^']*'", "", line))
+                if mm:
+                    hits.append(("var-nonascii", f"{os.path.basename(f)}:{i} {mm.group(0)}"))
+                    break
+    if PY_CMD.search(cmd) and ("<<" in cmd or " -c " in cmd) and not CODING_DECL.search(cmd) and any(
+            len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in cmd.splitlines()):
+        hits.append(("py-long-utf8", "python3"))                            # F-791 ②
+    m = SILENT_COUNT.search(cmd)
+    if m and not RC_SEEN.search(cmd):
+        hits.append(("silent-count", m.group(1) or m.group(2)))             # F-799
     return hits
 
 
@@ -1485,7 +1531,9 @@ def pitfall_hits(cmd, cwd) -> list:
         shared-rm — 맨 바깥 rm 이 공용 임시 폴더(/tmp · /private/tmp · /var/folders · $TMPDIR) 아래를 따옴표 밖 글롭으로 지운다(F-640) ·
         tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611) ·
         zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
-        tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782).
+        tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
+        var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · `bash|sh X.sh` 스크립트 본문 — F-857) · py-long-utf8 — python heredoc · -c 소스에
+        coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
     ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(이 판정은 무엇도 막지 않는다)."""
     if shell_tokens is None or not isinstance(cmd, str):
         return []
@@ -2706,6 +2754,28 @@ def self_test() -> int:
         case("t-pitfall-runner-tail — 러너(run.sh · --self-test) 출력을 tail 로 잘라 판정하면 경고한다 · rc 를 따로 잡거나 파일로 받으면 조용하다(F-782)",
              all(any(k == "runner-tail" for k, _ in h) for _, h in got_pos)
              and all(not any(k == "runner-tail" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
+
+    @cell
+    def tpit_drain_1211():
+        # F-791 ①(물결) · ② · F-799 · F-821 · F-857 — 엔트리의 실제 꼴 · 음성은 처방대로 고친 꼴
+        long_ko = "x = \"" + "가" * 340 + "\""
+        (tp_root / "g.sh").write_text('#!/bin/bash\n# 주석 $v한글 은 본다 아님\necho "$v한글"\n', encoding="utf-8")
+        (tp_root / "ok.sh").write_text('#!/bin/bash\necho "${v}한글" \'$v한글\'\n', encoding="utf-8")
+        table = {
+            "glob": (["command ls -d ~/.fz-none-zz9/b0173d*"], ["ls ~/*", "ls ~nobody/x*"]),
+            "py-long-utf8": ([f"python3 - <<'PY'\n{long_ko}\nPY"], [f"python3 - <<'PY'\n# -*- coding: utf-8 -*-\n{long_ko}\nPY",
+                                                                    "python3 - <<'PY'\nx = \"가나다\"\nPY"]),
+            "silent-count": (["grep -rn foo /nonexist 2>/dev/null | wc -l", "grep -c foo a.txt 2>/dev/null"],
+                             ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
+            "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u"], ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a"]),
+            "var-nonascii": (['echo "$v한글"', "bash g.sh"], ['echo "${v}한글"', "echo '$v한글'", "bash ok.sh", 'echo "$v 한글"']),
+        }
+        bad = []
+        for k, (pos, neg) in table.items():
+            bad += [("놓침", k, c) for c in pos if not any(kk == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+            bad += [("오탐", k, c) for c in neg if any(kk == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+        case("t-pitfall-drain-1211 — 물결 무매칭 글롭 · coding 없는 긴 한글 python 줄 · stderr 버린 개수 · 로캘 uniq · 변수 뒤 한글(명령 · 스크립트)을 "
+             "경고하고 처방대로 고친 꼴은 조용하다(F-791 · F-799 · F-821 · F-857)", not bad, bad)
 
     @cell
     def tpit_shared_rm():
