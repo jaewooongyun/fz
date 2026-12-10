@@ -83,7 +83,7 @@ def _judge(rows_scores, **opt):
     opts = {"model": DEFAULT_MODEL, "effort": DEFAULT_EFFORT, "phase": opt.get("phase"), "arm": opt.get("arm", "C"),
             "release": opt.get("release"), "workflows": ["fz-review"], "min_runs": opt.get("min_runs", 2),
             "runs": opt.get("runs", 1), "plugin_sha": opt.get("plugin_sha"), "require": opt.get("require", []),
-            "envs": opt.get("envs"), "options_on": False, "require_passed": None, "formal": opt.get("formal", False)}
+            "envs": opt.get("envs"), "formal": opt.get("formal", False)}
     return judge_rows(runs, scores, opts)
 
 
@@ -159,7 +159,7 @@ def self_test(case=None):
             return judge_rows({r["run_id"]: r for r, _ in rs}, {s["run_id"]: s for _, s in rs},
                               dict(model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, phase=None, arm="C", release=None,
                                    workflows=["fz-plan"], min_runs=2, runs=1, plugin_sha=None, require=["SC-5"],
-                                   envs=None, options_on=False, require_passed=None))
+                                   envs=None))
         ok_rc, a = j(grp("feat", FEAT, FEAT) + grp("rem", REM, REM))
         miss_rc, b = j(grp("feat", FEAT, FEAT) + grp("rem", REM, ["RC1", "Q1a", "L1", "CU1"]))
         only_rc, c = j(grp("feat", FEAT, FEAT))
@@ -258,10 +258,10 @@ def self_test(case=None):
         sprint = _plan_phase2(*mk('nohup "$R/scripts/gpt-exec.sh" exec --out "$W/plan/sprint-contract-gpt.md" --prompt-file p &'))
         doc = _plan_phase2(*mk("python3 - <<'EOF'\nx = 'gpt-exec.sh exec --schema gpt_review_schema'\nEOF"))
         fail = _plan_phase2(*mk('"$R/scripts/gpt-exec.sh" resume --session-file s', err=True))
-        # 정문 형태 — verify · verify-cross 는 Phase 2, 실험 kind(verify-falsify) · verify-gates · sprint-contract 는 아니다(XE-17)
+        # 정문 형태 — verify · verify-cross 는 Phase 2, 실험 kind(review-repro) · verify-gates · sprint-contract 는 아니다(XE-17)
         g_v = _plan_phase2(*mk('"$R/scripts/gpt-call.sh" verify --cd "$G" --out "$W/plan/gpt-verify.json" --prompt-file p'))
         g_c = _plan_phase2(*mk('"$R/scripts/gpt-call.sh" verify-cross --audit a --cd "$G" --out o --prompt-file p --prompt-out q'))
-        g_x = _plan_phase2(*mk('"$R/scripts/gpt-call.sh" verify-falsify --experimental --cd "$G" --out o --prompt-file p'))
+        g_x = _plan_phase2(*mk('"$R/scripts/gpt-call.sh" review-repro --experimental --cd "$G" --out o --prompt-file p'))
         g_g = _plan_phase2(*mk('"$R/scripts/gpt-call.sh" verify-gates --cd "$G" --out o --prompt-file p'))
         g_s = _plan_phase2(*mk('"$R/scripts/gpt-call.sh" sprint-contract --cd "$G" --out o --prompt-file p'))
         return (v and r_ and not sprint and not doc and not fail and g_v and g_c and not g_x and not g_g and not g_s), [v, r_, sprint, doc, fail, g_v, g_c, g_x, g_g, g_s]
@@ -760,7 +760,7 @@ def self_test(case=None):
         scores = {s["run_id"]: s for _, s in rows}
         opts = {"model": DEFAULT_MODEL, "effort": DEFAULT_EFFORT, "phase": "baseline", "arm": "C", "release": None,
                 "workflows": ["fz-review", "fz-plan"], "min_runs": 2, "runs": 1, "plugin_sha": None,
-                "require": [], "envs": None, "options_on": False, "require_passed": None}
+                "require": [], "envs": None}
         rc, out = judge_rows(runs, scores, opts)
         return rc == FAIL and any("P1" in x and "재사용" in x for x in out), out
 

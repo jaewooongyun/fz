@@ -25,7 +25,7 @@ SEQ = itertools.count()
 GOLD = {k: json.load(open(os.path.join(HERE, "..", "kinds-resolve", "golden", f"independent-{k}.json"), encoding="utf-8"))
         for k in ("review", "plan")}
 FRAME = {n: open(os.path.join(R, "templates", "gpt-frames", f"{n}.md"), encoding="utf-8").read()
-         for n in ("repro-review", "falsify-plan")}
+         for n in ("repro-review",)}
 REC = capture.RECIPES
 NO_SPAWN = gpt_kinds.SPAWN_LINES["forbid-prompt"]
 REVIEW_OK = capture.shim_body("REVIEW_IND_OK")
@@ -162,16 +162,11 @@ def wrapper_frames(env):
     comp = read(f"{d}/repro-review/o.json.frame-prompt.txt")
     check("experimental-no-policy-flags", bool(a) and a[0] == "gpt-exec.sh" and not bad and comp.startswith(FRAME["repro-review"]),
           f"adapter={a[:2]} policy_flags={bad} frame_first={comp.startswith(FRAME['repro-review'])}")
-    d = kd(env, "verify")
+    d = kd(env, "verify")   # frame 종류는 자기 출력 폴더(<frame 이름>/) 밖으로 쓰지 못한다 — 남은 실험 종류로 잰다
+    p, entry, _ = env.run(d, capture.GC_CALL + 'review-repro --cd "$GIT_ROOT" --out "$K/o.json" --prompt-file "$K/p.txt" --experimental\n')
+    check("frame-kind-own-outdir", p.returncode == 10 and not entry, f"outside={p.returncode}")
     p, entry, _ = env.run(d, capture.GC_CALL + 'verify-falsify --cd "$GIT_ROOT" --out "$K/o.json" --prompt-file "$K/p.txt" --experimental\n')
-    outside = p.returncode == 10 and not entry
-    d = kd(env, "verify")
-    os.makedirs(f"{d}/falsify-plan")
-    p2, entry2, _ = env.run(d, capture.GC_CALL + 'verify-falsify --cd "$GIT_ROOT" --out "$K/falsify-plan/o.json" --prompt-file "$K/p.txt" --experimental\n')
-    check("verify-falsify-own-outdir", outside and p2.returncode != 10 and bool(entry2), f"outside={p.returncode} inside={p2.returncode}")
-    comp = read(f"{d}/falsify-plan/o.json.frame-prompt.txt")
-    adapters = [e[0] for e in entry2 if e]
-    check("verify-falsify-not-launcher", adapters == ["gpt-exec.sh"] and comp.startswith(FRAME["falsify-plan"]), f"adapters={adapters}")
+    check("removed-kind-names-replacement", p.returncode == 10 and not entry, f"rc={p.returncode}")
 
 
 def registry_driven():

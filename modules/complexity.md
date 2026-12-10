@@ -24,7 +24,7 @@
 | 4+ | TEAM | Lead(fable) + Primary(opus) + 워커 opus/sonnet (동시 opus ≤3) |
 
 > **SOLO + Supporting 하이브리드**: SOLO 모드(0-3)에서도 특정 스킬은 조건부 Supporting 에이전트를 1명 추가할 수 있다.
-> 이 경우 TeamCreate는 사용하지 않고, Lead가 Supporting을 Agent로 직접 스폰한다.
+> 이 경우 Lead가 Supporting을 Agent로 직접 스폰한다.
 > 예: fz-fix (복잡도 3+) → impl-correctness + review-arch (team-registry.md 참조)
 
 ## Parallelizable 판별 (TEAM 진입 시 modifier — 별도 게이트 아님)

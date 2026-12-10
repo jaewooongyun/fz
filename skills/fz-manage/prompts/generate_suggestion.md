@@ -143,8 +143,7 @@ confidence: 0.92
 ```bash
 # Apply suggestions:
 # 1. Read each diff above and review
-# 2. Apply manually OR
-# 3. Pipe to fz-manage apply: cat suggestions.yaml | fz-manage apply --review
+# 2. Apply manually (적용 명령은 없다 — diff 를 보고 손으로 고친다)
 ```
 
 ⛔ **자동 적용 금지** — GPT micro-eval (D+5 Reviewer) 검증 통과 + 사용자 명시 승인 필수.

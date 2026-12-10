@@ -537,7 +537,7 @@ runs, scores = m.load(ARGS[0])
 def opts(phase, release, req):
     return {"model": m.DEFAULT_MODEL, "effort": m.DEFAULT_EFFORT, "phase": phase, "arm": "C", "release": release,
             "workflows": ["fz-review"], "min_runs": 2, "runs": 1, "plugin_sha": None, "require": req, "envs": None,
-            "options_on": False, "require_passed": None}
+            }
 o1, o2 = opts(None, None, ["SC-3"]), opts("release-smoke", "R-A", ["SC-3-smoke"])
 real1, real2 = m.judge_rows(runs, scores, o1)[0], m.judge_rows(runs, scores, o2)[0]
 if not hasattr(m, "CRITERIA"):

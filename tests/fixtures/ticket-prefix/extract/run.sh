@@ -170,19 +170,19 @@ else:
 #     계약 ④ 는 코드가 아니라 문장이 정본이다. 순서가 보존되는지를 원문에서 잰다.
 #     ⛔ 접두 비의존: 리터럴이 아니라 **등장 순서**만 본다.
 ctx = open(os.environ["FZ_CTX"], encoding="utf-8").read()
-prio = [ln for ln in ctx.splitlines() if "우선순위" in ln and "fallback" in ln]
+prio = [ln for ln in ctx.splitlines() if "우선순위" in ln and "기본 저장" in ln]
 if not prio:
     no("8 WORK_DIR 우선순위 4단계 순서 보존",
-       "'우선순위'+'fallback' 행 미발견 — 측정 실패 (0건을 통과로 읽지 않는다)")
+       "'우선순위'+'기본 저장' 행 미발견 — 측정 실패 (0건을 통과로 읽지 않는다)")
 else:
     line = prio[0]
-    marks = ["인자", "브랜치", "AskUserQuestion", "fallback"]
+    marks = ["인자", "브랜치", "기본 저장", "저장 없이 진행"]
     at = [line.find(m) for m in marks]
     if -1 in at:
         no("8 WORK_DIR 우선순위 4단계 순서 보존",
            "단계 어휘 누락 %r — 행 원문 [%s]" % ([m for m, i in zip(marks, at) if i == -1], line.strip()))
     elif at == sorted(at):
-        ok("8 WORK_DIR 우선순위 4단계 순서 보존 (명시 인자 > 브랜치 > 질문 > fallback)")
+        ok("8 WORK_DIR 우선순위 4단계 순서 보존 (명시 인자 > 브랜치 > 기본 저장 > 저장 없이 진행)")
     else:
         no("8 WORK_DIR 우선순위 4단계 순서 보존",
            "순서가 뒤바뀌었다 %r — 행 원문 [%s]" % (at, line.strip()))

@@ -80,7 +80,7 @@ metadata:
 3. **Work Dir 초기화** (6+ 스텝 또는 context-heavy 스킬 포함 시):
    - Ticket ID 해석 (참조: `modules/context-artifacts.md`)
    - 티켓 패턴 → `{CWD}/{TICKET}/` 자동 생성
-   - 패턴 없음 → AskUserQuestion(저장 여부) → 예: `{CWD}/NOTASK-{YYYYMMDD}/` / 아니오: 저장 없이 진행(이어받기 없음)
+   - 패턴 없음 → 기본 저장(날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 선점 · 한 줄 알림 — 정본 `modules/context-artifacts.md` § Work Dir Resolution)
    - context-heavy 스킬: discover, search --deep, peer-review <!-- 기존: 4+ 스텝 -->
 
 4. **교훈 사전 로드** (강제, 모든 파이프라인):

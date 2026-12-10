@@ -25,7 +25,7 @@
 
 | # | 금지 패턴 | 이유 | 검증 grep/스크립트 |
 |---|----------|-----|------|
-| AC1 | 본문 재구성 | 모듈 참조 깨짐 | git diff LOC > 200 → 알림 |
+| AC1 | 본문 재구성 | 모듈 참조 깨짐 | git diff 변경 LOC > `min(200, 가이드 줄수 × 0.2)` → 알림 |
 | AC2 | 기존 verified 태그 변경 | 사실 보호 | `grep -nE "verified: <protected>"` 비교 |
 | AC3 | 임의 deprecation 추가 | 사용자 명시 신호 없음 | Deprecated 목록 변경 0 |
 | AC4 | 출처 표기 통일성 위반 | 가독성 | 한 가이드 안 일관성 |

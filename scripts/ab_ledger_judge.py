@@ -784,9 +784,8 @@ def judge_rows(runs, scores, opts, source_check=None):
         return UNRUN, [f"UNRUN: 미구현 기준 {unknown} — 구현 스텝(S25~S27)에서 추가한다. ⛔ 받고 무시하지 않는다"]
     if opts["phase"] == "baseline" and set(req) - {"baseline-runs"}:
         return UNRUN, [f"UNRUN: baseline phase 는 baseline-runs 만 판정한다 — 받은 기준 {req}. ⛔ 받고 무시하지 않는다"]
-    for flag in ("envs", "options_on", "require_passed"):
-        if opts.get(flag):
-            return UNRUN, [f"UNRUN: --{flag.replace('_', '-')} 미구현 — ⛔ 받고 무시하지 않는다"]
+    if opts.get("envs"):
+        return UNRUN, ["UNRUN: --envs 는 gpt-pass 행 기준과 함께만 쓴다(run 판정에는 미구현) — ⛔ 받고 무시하지 않는다"]
     if not runs:
         return UNRUN, ["UNRUN: 원장에 run 행이 없다 — 측정 실패를 먼저 의심한다"]
     # ⛔ 기준선 행이 있는 워크플로만 보면 C 행만 있는 워크플로가 조용히 빠진다 — 전체 행에서 도출한다(v4.40.0 리뷰)

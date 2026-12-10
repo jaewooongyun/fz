@@ -1385,7 +1385,7 @@ def self_test():
                ("profile in fixed_args (XE-10)", mut("review", fixed_args=["-p", "fast"]), "fixed_args"),
                ("review mode with injected role", mut("review", skill_delivery="inject"), "implicit"),
                ("launcher frame on plan (XE-11)", mut("independent-plan", frame="scripts/gpt-kinds.json"), "XE-11"),
-               ("verify kind on the launcher (XE-11)", mut("verify-falsify", launcher="independent", mode="review", skill_delivery="iso-copy"), "XE-11"),
+               ("verify kind on the launcher (XE-11)", mut("verify", launcher="independent", mode="review", skill_delivery="iso-copy"), "XE-11"),
                ("experimental kind with a default-flow caller", mut("review-repro", callers=["skills/fz-review/SKILL.md"]), "experimental"),
                ("experimental kind without evidence", mut("review-repro", evidence=[]), "experimental"),
                ("independent passthrough (D6)", mut("independent-review", inputs={"passthrough": True}), "passthrough"),

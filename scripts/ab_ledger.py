@@ -354,7 +354,7 @@ def cmd_judge(a):
         return rc
     opts = {"model": a.model, "effort": a.effort, "phase": a.phase, "arm": a.arm, "release": a.release,
             "workflows": wfs, "min_runs": a.min_runs, "runs": a.runs, "plugin_sha": a.plugin_sha,
-            "require": req, "envs": a.envs, "options_on": a.options_on, "require_passed": a.require_passed, "formal": a.formal}
+            "require": req, "envs": a.envs, "formal": a.formal}
     rc, lines = judge_rows(runs, scores, opts, (lambda r: verify_sources(r, kinds)) if kinds else None)
     for x in lines:
         print(x)
@@ -587,8 +587,6 @@ def main() -> int:
     p.add_argument("--require", help=",".join(IMPLEMENTED))
     p.add_argument("--envs", help="S27 gpt-pass 매트릭스 환경(isolated,installed) — SC-1 · AC-2")
     p.add_argument("--fixtures-root", default=os.path.join(os.path.dirname(SCRIPT_DIR), "tests", "fixtures", "quality"))
-    p.add_argument("--options-on", action="store_true", help="(미구현 — S28b)")
-    p.add_argument("--require-passed", help="(미구현 — S28c)")
     p.add_argument("--formal", action="store_true",
                    help="정식 비교 — --verify-sources 필수 · 원장에 B 행이 있으면 --plugin-sha 필수(없으면 UNRUN exit 2)")
     p.set_defaults(func=cmd_judge)

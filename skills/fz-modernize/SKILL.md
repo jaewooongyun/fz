@@ -299,7 +299,7 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 
 ### Gate 4: Cross-Verify Complete
 - [ ] GPT verify 1+ 회 실행?
-- [ ] 누적 카운터 한도 미초과 (≤3)?
+- [ ] GPT 재검증 라운드 상한 안인가? (횟수 정본 `modules/cross-validation.md` § 재검증 라운드 상한)
 - [ ] approved 또는 사용자 에스컬레이션?
 
 ---

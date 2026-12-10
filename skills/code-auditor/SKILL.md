@@ -276,12 +276,12 @@ class SomeInteractor {
 1. diff에서 새로 도입된 심볼 식별 → 커밋 메시지/diff 패턴으로 "대체 의도" 추론
 2. 대체 대상 심볼의 사용처 역추적 (`find_referencing_symbols`)
 3. `@available(*, deprecated)` 코드 검색 (`Grep`)
-4. 사용처 0인 deprecated 코드 → severity: major "삭제 대상"
+4. 사용처 0 은 `find_referencing_symbols`(호출) ∪ `find_implementations`(구현) ∪ `Grep` 전수를 교차한 뒤에만 낸다 — 참조 조회만 비었으면 삭제 대상이 아니다(LSP 의 호출 조회는 conformance 구현을 주지 않는다 · 근거 `modules/cross-validation.md` § Negative-Result Gate). 교차 뒤에도 사용처 0 인 deprecated 코드 → severity: major "삭제 대상"
 5. 관련 의존 코드(fallback 분기 등) 정리 여부 확인
 
 ### 체크리스트
 
-- [ ] 새 심볼이 대체하는 이전 심볼의 사용처 = 0? → 삭제 대상
+- [ ] 새 심볼이 대체하는 이전 심볼의 사용처 = 0?(호출 ∪ 구현 ∪ Grep 교차) → 삭제 대상
 - [ ] `@available(*, deprecated)` 중 사용처 0? → 삭제 대상
 - [ ] deprecated init/메서드 미호출? → 삭제 대상
 - [ ] 삭제 대상의 의존 코드도 정리되었는가?

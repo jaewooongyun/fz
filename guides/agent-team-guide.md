@@ -144,18 +144,6 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 > ⛔ **역사적 의미론 — 실행 처방 아님.** `TeamCreate`/`TeamDelete` 도구는 v2.1.178부터 존재하지 않고 fz 실행 경로 호출부도 0건이다. 현행 실행 = `workflows/*.js` `agent()` (`guides/skill-authoring.md` §12).
 
 
-### TeamCreate 패턴
-
-```
-TeamCreate("{skill}-{feature}")
-+-- Lead (Opus): 오케스트레이션 + 게이트 실행 + 중재
-+-- Primary Worker (Opus): 핵심 생산 (plan-structure 또는 impl-correctness)
-+-- Supporting N (Sonnet): 검증/비평 (review-arch, review-quality 등)
-+-- GPT CLI: cross-model 검증 (Lead가 fz-gpt 실행)
-```
-
-팀 이름은 `{skill}-{feature}` 형식을 따른다 (예: `plan-auth-refactor`, `code-checkout-fix`).
-
 ### 핵심 원칙: Mesh Topology (Hub-and-Spoke 아님)
 
 ```
@@ -308,7 +296,6 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 
 | Anti-Pattern | 이유 | 대안 |
 |-------------|------|------|
-| Hub-and-Spoke | 병목 + 컨텍스트 손실 | Mesh (Peer-to-Peer) |
 | 단순 작업에 서브에이전트 과다 | coordination 오버헤드 (이력 — Opus 4.8 당시 기준: 4.8은 breadth엔 수백 parallel subagent 지원하나 단순작업엔 비효율 [verified: anthropic.com/news/claude-opus-4-8]). **Opus 5에서 위험도 상승** — 모델이 위임을 *과다* 시도한다(4.8은 반대로 under-reach) [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5] | SOLO for simple tasks + **명시 캡**. 하네스측 상한: **동시 20**(`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, v2.1.217)·**depth 3**(`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, v2.1.219) — 이 20·3 은 **Agent 도구 풀** 상한이다. Workflow 에이전트는 여기 포함되지 않고 자체 상한(**동시 16·실행당 1,000**)을 따르며, fz 실행 경로는 이 Workflow 풀이다 [verified: https://code.claude.com/docs/en/sub-agents] [verified: https://code.claude.com/docs/en/workflows] — fz governance(**opus 동시 ≤3** — 정본 `guides/model-guide.md` §5)는 이보다 보수적. ⛔ 세션 생애 200 캡(`…MAX_SUBAGENTS_PER_SESSION`)은 **v2.1.224에서 제거**됐다 — 누적 스폰 제약은 더 이상 없고 **동시·depth만 남는다** |
 | ↳ Opus 5.5 (현행 워커) | 5.5 프롬프팅 페이지에는 subagent 캡 절이 없지만 Opus 5 패턴을 상속한다 — *"the patterns in Prompting Claude Opus 5 remain a reasonable starting point"* → **캡 절 부재는 캡 폐기 근거가 아니다**. 장기 자율 런에는 시간 예산 신호를 권한다 — *"give the model a time budget: have your harness add a short line at the end of each message … giving the elapsed time"* [verified: prompting-claude-opus-5-5] | 위 명시 캡 유지 + elapsed 시간 신호 |
 | coupled 작업 fan-out | tightly-coupled 구현/리팩토링은 병렬 분해 시 MAST 실패(inter-agent misalignment·task verification 범주) [verified: https://arxiv.org/abs/2503.13657v3 "Why Do Multi-Agent LLM Systems Fail?" — 14 modes / 3 범주, Cemri Berkeley, v3, NeurIPS 2025]. 추론 토큰을 같게 두면 단일 에이전트가 멀티에이전트와 같거나 낫다는 결과는 다중 홉 추론 과제에서 나왔다 [arxiv preprint, 2026-04: 2604.02460 — 다중 홉 추론, 코딩 과제 아님 · vN 미기록]. (이력 — 구판은 "동일 토큰예산서 우위 소멸"을 MAST 태그 하나로 묶었으나 MAST v1~v3 에 동일 예산 주장은 없다) | single-thread 구성 + fan-out 시 prior-agent trace 공유 (task blurb 아님) |

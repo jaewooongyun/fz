@@ -575,7 +575,7 @@ def _cmd_views(cmd):
     return out
 
 
-# 정문 형태는 kind 로 센다 — verify(B) · verify-cross(C). ⛔ 실험 kind(verify-falsify)와 verify-gates 는 Phase 2 실행이 아니다(XE-17)
+# 정문 형태는 kind 로 센다 — verify(B) · verify-cross(C). ⛔ 실험 kind(review-repro)와 verify-gates 는 Phase 2 실행이 아니다(XE-17)
 PHASE2_RE = re.compile(r"gpt-exec\.sh[\"']?\s+(?:exec\b[^\n]*gpt_review_schema|resume\b)|gpt-call\.sh[\"']?\s+verify(?:-cross)?(?![\w-])")
 
 

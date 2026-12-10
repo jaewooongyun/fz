@@ -83,7 +83,7 @@ fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용:
 
 ## Work Dir 결정
 
-우선순위: 명시적 인자 {TICKET} > 브랜치명 (`[A-Z]{2,6}-\d{2,5}` 추출) > AskUserQuestion(저장 여부) > fallback: 저장 없이 진행(이어받기 없음)
+우선순위: 명시적 인자 {TICKET} > 브랜치명 (`[A-Z]{2,6}-\d{2,5}` 추출) > 기본 저장(날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` — 묻지 않고 한 줄로 알린다) > 저장 없이 진행(사용자가 저장하지 말라고 했거나 쓰기가 안 되는 폴더 — 이어받기 없음)
 
 ## index.md 프로토콜
 
@@ -91,6 +91,7 @@ index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `##
 
 ```markdown
 # {TICKET} Context Index
+세션: {세션 id — 환경 변수 CLAUDE_CODE_SESSION_ID · 없으면 `모름`(소유 판정 불가 — 최근 수정 순으로 고른다)}
 
 ## Active Phase: code
 
@@ -123,7 +124,7 @@ index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `##
 
 ## Compact Recovery Protocol
 
-1. WORK_DIR 를 찾는다 — 인자 · 브랜치의 티켓, 없으면 `Glob("**/{TICKET_PREFIX}-*/index.md")` · `Glob("**/NOTASK-*/index.md")`. 후보가 여럿이면(같은 날 NOTASK 폴더가 여럿이면 접미 이름으로 가른다 · 티켓 폴더 여럿) Active Phase 가 끝나지 않은 폴더 가운데 `index.md` 를 가장 최근에 고친 것을 고르고, 그래도 하나로 좁혀지지 않으면 사용자에게 묻는다
+1. WORK_DIR 를 찾는다 — 인자 · 브랜치의 티켓, 없으면 `Glob("**/{TICKET_PREFIX}-*/index.md")` · `Glob("**/NOTASK-*/index.md")`. 후보가 여럿이면(같은 날 NOTASK 폴더가 여럿이면 접미 이름으로 가른다 · 티켓 폴더 여럿) 먼저 `index.md` 머리의 `세션:` 이 이 세션인 폴더를 고른다(같은 날 NOTASK 폴더 · 번호 폴더가 여럿이어도 소유가 먼저다). 그런 폴더가 없을 때만 Active Phase 가 끝나지 않은 폴더 가운데 `index.md` 를 가장 최근에 고친 것을 고르고, 그래도 하나로 좁혀지지 않으면 사용자에게 묻는다
 2. `{WORK_DIR}/index.md` 읽기 → `## Essential Context` 섹션으로 상세 복원
 3. Active Phase의 최신 아티팩트 로드
 4. 상위 Phase 핵심 산출물 로드 (discover→discover-journal.md Current State, plan→plan-final.md)
@@ -300,8 +301,8 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 | 상황 | 대응 |
 |------|------|
 | 세션 전환 | 다음 세션은 `index.md` 로 복원 — 위치는 인자 · 브랜치의 티켓, 없으면 직접 검색 (`Glob("**/{TICKET_PREFIX}-*/index.md")` — 예: `TKT-*` — 또는 `Glob("**/NOTASK-*/index.md")`) |
-| /fz 없이 직접 스킬 호출 | ⛔ Work Dir Resolution 실행: 티켓 패턴 → 자동 생성, 없으면 → 사용자 질문 |
-| 단일 티켓 제약 | 동시 작업은 1개 티켓만 허용 |
+| /fz 없이 직접 스킬 호출 | ⛔ Work Dir Resolution 실행: 티켓 패턴 → 자동 생성, 없으면 → 기본 저장(날짜 폴더 선점 · 한 줄 알림) |
+| 같은 티켓을 두 세션이 함께 씀 | 지원하지 않는다 — 원장은 세션마다 소유를 가르지만(종료 훅은 이 세션이 쓴 원장만 막는다) 같은 폴더를 함께 쓰는 충돌은 사용자 책임이다. 같은 날 티켓 없는 두 작업의 폴더는 아래 Work Dir Resolution 이 가른다 |
 | Compact 중 파일 쓰기 | Write 완료 후 index.md 업데이트 (atomic ordering) |
 
 ## 참조 스킬
@@ -329,15 +330,20 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
    c. WORK_DIR = {CWD}/{TICKET}/
 3. 패턴 없으면:
    a. 브랜치명에서 [A-Z]{2,6}-\d{2,5} 추출 시도 → 있으면 2번과 동일
-   b. 없으면 → AskUserQuestion: "이 작업의 산출물을 파일로 저장할까요?"
-      - 예 → {CWD}/NOTASK-{YYYYMMDD}/ 폴더 생성 + index.md + WORK_DIR 설정(같은 날 다른 작업이면 `NOTASK-{YYYYMMDD}-{짧은 이름}`)
-      - 아니오 → 저장 없이 진행(이어받기 없음) — 선택지에 "이 세션 밖으로 계획 · 탐색을 넘기지 못한다" 를 적는다
+   b. 없으면 → 기본 저장(묻지 않는다): {CWD}/NOTASK-{YYYYMMDD}/ 를 선점해 index.md(머리에 `세션: <세션 id>`) + WORK_DIR 설정 ·
+      "작업 폴더 NOTASK-… 에 저장한다 — 저장하지 않으려면 말한다" 한 줄로 알린다
+      - 선점 = 없을 때만 만들기(이미 있으면 실패하는 mkdir) — 두 세션이 동시에 와도 하나만 얻는다
+      - 같은 날짜 폴더가 이미 있으면 그 index.md 의 세션이 이 세션일 때만 쓴다. 아니면 NOTASK-{YYYYMMDD}-2 · -3 … 순서로
+        다시 선점한다. 복원할 때도 최근 수정 순이 아니라 index.md 에 적힌 세션으로 고른다
+      - 저장하지 말라는 답 → 저장 없이 진행(이어받기 없음). 그 답은 이 세션의 대화에만 남아 compact 뒤에는 확인하지 못한다 —
+        다시 저장될 수 있다(그것이 싫으면 소유자가 '세션당 한 번 묻기' 로 돌린다)
+      - 쓰기가 안 되는 폴더 → 저장 없이 진행하고 그 사실을 알린다
 ```
 
 **Gate 0 (Work Dir Resolution):**
 - [ ] 인자/브랜치에서 티켓 패턴 체크 완료?
 - [ ] 티켓 패턴 있으면 폴더 자동 생성 완료?
-- [ ] 패턴 없으면 사용자에게 저장 여부 질문 완료?
+- [ ] 패턴 없으면 기본 저장 날짜 폴더를 선점했는가? (같은 날짜 폴더가 남의 세션 것이면 번호를 올렸는가)
 - [ ] WORK_DIR 결정됨? (티켓 폴더 경로 / NOTASK 경로 / 저장 없이 진행)
 
 ## 사전 예방적 Context 관리

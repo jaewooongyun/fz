@@ -35,6 +35,7 @@
 
 | Reflection Rate | Verdict | 다음 단계 |
 |-----------------|---------|----------|
+| N < 10 | `preliminary`(판정 보류) | 임계로 가르지 않고 표본을 더 모은다 — `modules/cross-validation.md § Reflection Rate threshold` |
 | >= 80% | `pass` | Gate 5 통과 → Phase 7 완료 |
 | 60% - 79% | `needs_work` | Phase 6 (재수정) |
 | < 60% | `fail` | Phase 6 (재수정, 2회 후 에스컬레이션) |
