@@ -1,5 +1,13 @@
 # Changelog
 
+### v0.62.0 (2026-12-10) — fz 가 자기 효과를 잴 기록을 남기고, 밀린 결정에 기한을 둔다 [MINOR]
+
+리포트가 질문(유형 · 대기 · 첫 선택지 · 실행 귀속 · 정지 발동) · 일의 크기 · Lead 심볼 도구 대조 · 결과 신호를 낸다. 원장 판정은 `gate-events.jsonl` 에 사건을 덧붙이고, 실행 기록은 계획 크기와 리뷰 Gate 표를 받는다. 등록 실험에 결정 기한을, 기한 지난 후보에 기본 처분 제안을 두고, 릴리스 노트는 새 항목마다 유지 지표와 재검토일을 적는다. 저장 여부는 묻지 않고 기본 저장한다.
+
+→ [릴리즈 노트](docs/releases/v0.62.0.md)
+
+닫은 finding 없음.
+
 ### v0.61.0 (2026-12-10) — finding 레지스트리가 하네스 비용 · 빠진 자산 · 낡을 지침도 세고, 흩어진 판독을 한 모듈로 모은다 [MINOR]
 
 finding 레지스트리가 class 세 값(drag · affordance · obsolescence)을 받고, 생성기 · 집계 · 기한 검사가 그 값을 다룬다. 하네스 비용 후보를 꺼내는 읽기 전용 `findings_candidates.py` 를 더했다. frontmatter · 코드 울타리 · 사람이 친 프롬프트 · journal 판독은 공용 `fz_readers.py` 한 곳으로 모았고, 손으로 짠 판독은 `lint_readers.py` 가 health-check 에서 막는다. A/B 계측기 지문이 바뀌고, 에이전트 `tools:` 는 키 줄에 적어야 계약 lint 를 통과한다.

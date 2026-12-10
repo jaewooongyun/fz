@@ -132,7 +132,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.61.0
+## What's New — v0.62.0
 
-finding 레지스트리가 실수 · 홀 말고도 하네스 비용(drag) · 빠진 자산(affordance) · 모델이 좋아지면 낡을 지침(obsolescence)을 센다. 읽기 전용 `findings_candidates.py` 가 대화록과 Workflow 지표에서 하네스 비용 후보를 꺼낸다. 스크립트마다 따로 하던 frontmatter · 코드 울타리 · 사람 프롬프트 · journal 판독은 공용 `fz_readers.py` 로 모았고, 손으로 짠 판독이 다시 생기면 health-check 가 막는다.
+리포트가 질문 수 · 대기 · 첫 선택지 비율 · 정지 질문 발동, 일의 크기, 게이트 첫 시도 통과율 같은 결과 신호를 실행 기록에서 센다. 원장 판정은 사건 기록을 남기고, 등록 실험에는 결정 기한이, 기한 지난 후보에는 기본 처분 제안이 붙는다. 릴리스 노트는 새 도구 · 규칙 · 게이트마다 유지 지표와 재검토일을 적는다.
 → [CHANGELOG](CHANGELOG.md)
