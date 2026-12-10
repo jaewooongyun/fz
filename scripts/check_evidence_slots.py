@@ -22,6 +22,9 @@
   ⑤ `evidence/error-paths.md` 가 있으면 에러 전파 주장(`## 주장: …`)마다 체인의 층(`- 층 N <심볼>: <파일>:<줄> \`코드\``)이
      전부 코드 인용을 갖는다. `catch` 층은 catch 본문까지 인용한다 — 중간 층을 읽지 않고 '전파 확정' 을 적으면 catch 의 부수효과
      (nil 반환 · 다른 에러로 정규화)가 결론을 뒤집는다(F-009 · 승격 원장 D-1).
+  ⑦ (profile plan) `evidence/impact-scan.md` 가 있으면 영향 스캔 대조 표의 꼴만 본다 — 머리 `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`,
+     행마다 다섯 칸 · 숫자 칸은 음이 아닌 정수 · 한쪽에만 있는 자리 수는 그쪽 건수를 넘지 않는다. 두 결과가 다른지는 판정하지 않는다(다름이 자료다).
+     파일이 없으면 통과하고 한 줄로 알린다(fz-plan Gate 1 의 Grep 대 참조 조회 증거 줄을 산문에서 파일로 옮긴 자리).
   ⑥ 브리프 결속 — `review_brief.brief_status(WORK_DIR, Tier)` 가 ok 가 아니면 위반(C-4 · F-768). `review-perspective.md` 에 `## 목표 구조` 절이
      있거나 Tier ≥ 2 면 `evidence/brief-check.json`(review_brief.py check — verdict ok · 지금 관점 · 의도 글 해시)이 있어야 하고, Tier ≥ 2 는
      `intent-context.md` 도 있어야 한다. 목표 절 없는 Tier 0 · 1 은 브리프 파일 없이 지금처럼 통과한다. GPT 정문이 GPT 전에 이 검사를 돌리므로
@@ -36,6 +39,14 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
   code · review 는 plan 과 같은 검사다(구현 · 리뷰 스킬의 첫 단계 기록 — 워커 심볼 도구 점검이 이 기록으로 미사용 환경과 배선 고장을 가른다).
   plan · discover · fix · code · review 의 ③ 대상 = `target.json` 의 `root`(세션 대상 트리 — 같은 경로여야 한다) · `sha`(있으면 앞부분 일치).
   `[Serena 미사용 — 사유]`(+ 꼬리)는 통과 · 기록 없음 · 다른 트리 활성 · 빈 언어 목록 · 꼬리 없음은 위반이다.
+
+언어 덮임(`--lang-cover` · fz-plan 이 범위 파일을 쓴 직후와 Gate 1 에 부른다): `evidence/tools.md` 첫 줄의 켜진 언어와 계획의 범위를 대조한다.
+  범위 = `plan/read-scope.txt` ∪ `plan/write-scope.txt`(한 줄 1경로 · 줄 뒤 설명 `— …` · `(…)` 와 `:줄` 은 뗀다) — 읽기만 하는 코드 파일도 든다.
+  경로의 언어는 워커 점검(fz_wf_metrics.py)의 확장자 표 `LANG_EXTS` · 대상 판정 `target_side` 로 정한다(표를 여기 베끼지 않는다) — 표에 없는
+  확장자 · 문서 · 자료 파일은 보지 않는다. 표의 언어인데 켜진 언어 목록에 없으면 위반이다. 푸는 길은 둘 — 언어를 켜고 첫 줄을 다시 적거나,
+  둘째 줄 이후에 따로 `[Serena 미덮임 <언어, …> — <사유>]` 한 줄(UNCOVERED_MARK · fz-plan 1.2). ⛔ 첫 줄의 꼴은 그대로다(워커 점검 · 종료 훅이 읽는다).
+  첫 줄을 못 읽으면 판정 불가(2) · 범위 파일이 없거나 경로가 한 줄도 없으면 미판정(3 — 통과 아님) · 범위가 있고 `[Serena 미사용 — 사유]` 면 통과(이미 사유를 적었다).
+  실행 기록을 남기지 않는다.
 
 실행 기록(profile peer-review 이고 판정이 PASS 일 때만 — 명령줄 실행만 · check() 를 직접 부르는 self-test 셀은 쓰지 않는다):
   `run_metrics.py start --skill fz-peer-review --work-dir <WORK_DIR> --reuse-open` 을 부른다. mode = Tier 0·1 light · 2·3 full ·
@@ -52,15 +63,17 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
 
 exit code:
   0  PASS (`--third-path` 는 경로를 찍었다)
-  1  VIOLATION — 빠진 슬롯 · 형식 위반 · 대상 불일치
+  1  VIOLATION — 빠진 슬롯 · 형식 위반 · 대상 불일치 · 범위 언어 미덮임(`--lang-cover`)
   2  UNRUN — WORK_DIR 부재 · Tier 미상 · 표 파싱 실패 · 인자 오류. ⛔ 통과로 읽지 않는다
-  3  UNDETERMINED — `--third-path` 에 `--skills` 가 없다(목록을 모르면 경로를 정하지 않는다)
+  3  UNDETERMINED — `--third-path` 에 `--skills` 가 없다(목록을 모르면 경로를 정하지 않는다) · `--lang-cover` 에 범위가 아직 없다
 
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -96,6 +109,8 @@ LAYER = re.compile(r"^-\s*층\s*(\d+)\b([^:]*):\s*(.*)$")
 CITE = re.compile(r"\S+:\d+\s+`([^`]+)`")
 CATCH_BODY = re.compile(r"\bcatch\b[^{}]*\{\s*[^}\s]")   # catch 뒤 블록의 본문 — 앞 do 블록의 본문은 catch 본문이 아니다(r3 8.5 2차)
 SKIP_LINE = re.compile(r"^\s*-\s*([a-z-]+)\s*:\s*(\S.*)$")
+SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), os.path.join("plan", "write-scope.txt"))   # 계획의 읽는 범위 · 쓰는 범위(한 줄 1경로)
+UNCOVERED_MARK = re.compile(r"^\[Serena 미덮임 (\w+(?:, \w+)*) — ([^\s\]][^\]]*)\]\s*$")   # 미덮임 표지 — 한 줄 전체(첫 줄은 상태 줄이라 걸리지 않는다)
 
 
 def log(*a):
@@ -235,6 +250,61 @@ def tools_problems(work: str, profile: str) -> list:
     return bad
 
 
+def scope_paths(work: str):
+    """계획의 범위(읽기 ∪ 쓰기) 경로 목록 — 범위 파일이 하나도 없으면 None. 줄 뒤 설명(`— …` · `(…)`) · `:줄` · 백틱을 뗀다."""
+    out, seen = [], False
+    for rel in SCOPE_FILES:
+        p = os.path.join(work, rel)
+        if not os.path.isfile(p):
+            continue
+        seen = True
+        for ln in open(p, encoding="utf-8", errors="replace"):
+            t = re.split(r"\s+[—–-]\s+|\s+\(", ln.strip())[0].strip().strip("`")
+            t = re.sub(r":\d+(?:[-–]\d+)?$", "", t)
+            if t:
+                out.append(t)
+    return out if seen else None
+
+
+def lang_cover_check(work: str) -> int:
+    """계획 범위의 코드 언어가 상태 기록 첫 줄의 켜진 언어 목록에 드는가 — fz-plan 이 범위 파일을 쓴 직후와 Gate 1 에 부른다.
+
+    - Important: 확장자 → 언어는 워커 점검의 `LANG_EXTS` · `target_side` 를 그대로 쓴다(표가 둘이 되면 두 판정이 어긋난다).
+      첫 줄도 워커 점검의 판독기(`read_tools_md`)로 읽는다 — 미덮임 표지는 첫 줄 밖 한 줄로만 받는다(첫 줄의 꼴을 바꾸지 않는다).
+    - Returns: OK · VIOLATION(미덮임 언어가 남았다) · UNRUN(첫 줄을 못 읽었다 — 폴더 · 파일 없음 포함) · UNDETERMINED(범위가 아직 없다 — 통과 아님).
+    """
+    import fz_wf_metrics as wfm   # 여기서만 싣는다 — 이 파일을 import 하는 소비자(정문 · render)에 계측기를 들이지 않는다
+    tools = os.path.join(work, "evidence", "tools.md")
+    state = wfm.read_tools_md(tools)
+    if state is None:
+        log(f"UNRUN: {tools} 첫 줄을 못 읽었다(폴더 · 파일 없음 · 두 꼴 밖) — `--profile plan` 검사부터 통과시킨다")
+        return UNRUN
+    paths = scope_paths(work)
+    if not paths:
+        print("언어 덮임 검사 — 미판정: 범위가 아직 없다 — plan/read-scope.txt · plan/write-scope.txt(한 줄 1경로)를 쓴 뒤 다시 부른다 (⛔ 통과 아님)")
+        return UNDETERMINED
+    if state["state"] == "unused":
+        print(f"언어 덮임 검사 — Serena 미사용 기록(사유: {state['reason']}) · 대조할 켜진 언어가 없다")
+        return OK
+    exts = {e for x in state["langs"] if x in wfm.LANG_EXTS for e in wfm.LANG_EXTS[x]}
+    miss = {}
+    for p in paths:
+        if wfm.target_side(p, exts) == "uncovered":
+            ext = os.path.splitext(p)[1].lower()
+            miss.setdefault(next(x for x, es in wfm.LANG_EXTS.items() if ext in es), []).append(p)
+    marked = set()
+    for ln in open(tools, encoding="utf-8", errors="replace").read().splitlines():
+        m = UNCOVERED_MARK.match(ln)
+        if m:
+            marked |= {x.lower() for x in m.group(1).split(", ")}
+    left = {x: ps for x, ps in miss.items() if x not in marked}
+    print(f"언어 덮임 검사 — 켜진 언어 {', '.join(state['langs']) or '없음'} · 범위 {len(paths)}줄 · 미덮임 {len(miss)}종(표지 {len(miss) - len(left)})")
+    for x, ps in sorted(left.items()):
+        print(f"  ✗ {x} 파일이 범위에 있는데 켜진 언어 목록에 없다({', '.join(ps[:3])}) — 그 언어를 켜고 첫 줄을 다시 적거나 "
+              f"첫 줄은 그대로 두고 둘째 줄 이후에 `[Serena 미덮임 {x} — <사유>]` 한 줄")
+    return VIOLATION if left else OK
+
+
 def error_path_problems(work: str) -> list:
     """⑤ 에러 전파 주장 — 층마다 코드 인용 · catch 층은 본문까지(F-009). 파일이 없으면 주장이 없는 것이다."""
     p = os.path.join(work, "evidence", "error-paths.md")
@@ -267,6 +337,40 @@ def error_path_problems(work: str) -> list:
         if m and claim is not None:
             layers.append((m.group(1), m.group(2).rstrip(), m.group(3)))
     close()
+    return bad
+
+
+IMPACT_HEAD = ("심볼", "글자 검색", "심볼 도구", "글자 검색에만", "심볼 도구에만")
+
+
+def impact_scan_problems(work: str) -> list:
+    """⑦ 영향 스캔 대조 표(evidence/impact-scan.md)의 꼴 — 칸 수 · 숫자 · 한쪽에만 ≤ 그쪽 건수. 파일이 없으면 [] 와 알림 한 줄."""
+    p = os.path.join(work, "evidence", "impact-scan.md")
+    if not os.path.isfile(p):
+        print("  영향 스캔 표(evidence/impact-scan.md) 없음 — 꼴 검사를 건너뛴다(통과)")
+        return []
+    rows = [[c.strip() for c in ln.strip().strip("|").split("|")]
+            for ln in open(p, encoding="utf-8").read().split("\n") if ln.lstrip().startswith("|")]
+    if not rows or tuple(rows[0]) != IMPACT_HEAD:
+        return ["impact-scan: 머리가 `| " + " | ".join(IMPACT_HEAD) + " |` 가 아니다"]
+    body = [r for r in rows[1:] if not all(set(c) <= set("-: ") for c in r)]
+    if not body:
+        return ["impact-scan: 행이 없다 — 심볼마다 한 행을 적거나 파일을 지운다"]
+    bad = []
+    for r in body:
+        name = r[0] if r else "?"
+        if len(r) != len(IMPACT_HEAD) or not name:
+            bad.append(f"impact-scan: '{name}' 행의 칸이 {len(r)}개다(5개 · 심볼 이름 필요)")
+            continue
+        if not all(re.fullmatch(r"\d+", c) for c in r[1:]):
+            bad.append(f"impact-scan: '{name}' 행의 건수 칸이 음이 아닌 정수가 아니다 — {r[1:]}")
+            continue
+        grep_n, sym_n, grep_only, sym_only = (int(c) for c in r[1:])
+        if grep_only > grep_n or sym_only > sym_n:
+            bad.append(f"impact-scan: '{name}' 행의 한쪽에만 있는 수가 그쪽 건수보다 크다 — 칸 순서를 확인한다")
+        elif grep_n - grep_only != sym_n - sym_only:
+            bad.append(f"impact-scan: '{name}' 행의 두 쪽이 가리키는 공통 자리 수가 다르다({grep_n - grep_only} ≠ {sym_n - sym_only}) — 두 집합의 수가 아니다")
+    print(f"  영향 스캔 표: {len(body)}행")
     return bad
 
 
@@ -314,7 +418,7 @@ def check(work: str, tier_arg, doc_path: str = TIERS_DOC, profile: str = "peer-r
         log(f"UNRUN: WORK_DIR 없음 — {work}")
         return UNRUN
     if profile != "peer-review":
-        bad = tools_problems(work, profile) + error_path_problems(work)
+        bad = tools_problems(work, profile) + error_path_problems(work) + (impact_scan_problems(work) if profile == "plan" else [])
         print(f"근거 검사 — profile {profile}")
         for b in bad:
             print(f"  ✗ {b}")
@@ -396,6 +500,34 @@ def self_test() -> int:
             open(os.path.join(d, rel), "w").write(body)
 
         case("complete", check(mk("ok"), None) == OK)
+        # ⑦ 영향 스캔 대조 표 — 꼴만 본다(plan 프로필)
+        ihead = "| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |\n|---|---|---|---|---|\n"
+        d = mk("impact")
+        json.dump({"root": "/x", "sha": "abc1234def0"}, open(os.path.join(d, "target.json"), "w"))   # plan · code 프로필의 대상 = root — 표 없을 때 OK 가 기준
+        quiet = lambda: check(d, None, profile="plan")
+        with contextlib.redirect_stdout(io.StringIO()):
+            pairs = [quiet()]
+            w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 9 | 3 | 0 |\n| `Baz` | 0 | 4 | 0 | 4 |\n")
+            pairs.append(quiet())
+            w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 9 |\n")
+            pairs.append(quiet())
+            w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 아홉 | 3 | 0 |\n")
+            pairs.append(quiet())
+            w(d, "evidence/impact-scan.md", ihead)
+            pairs.append(quiet())
+        case("impact-scan-pairs", pairs == [OK, OK, VIOLATION, VIOLATION, VIOLATION], pairs)
+        with contextlib.redirect_stdout(io.StringIO()):
+            sd = []
+            w(d, "evidence/impact-scan.md", "| 심볼 | 글자 검색 | 심볼 도구 |\n|---|---|---|\n| `Foo.bar` | 12 | 9 |\n")
+            sd.append(quiet())
+            w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 9 | 13 | 0 |\n")
+            sd.append(quiet())
+            w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 12 | 2 | 2 |\n")   # 건수는 같아도 자리가 다르다 — 통과(판정하지 않는다)
+            sd.append(quiet())
+            w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 9 | 0 | 0 |\n")   # 공통 자리 12 ≠ 9 — 두 집합이 될 수 없다
+            sd.append(quiet())
+            sd.append(check(d, None, profile="code"))                                       # plan 밖 프로필은 표를 보지 않는다
+        case("impact-scan-setdiff", sd == [VIOLATION, VIOLATION, OK, VIOLATION, OK], sd)
         d = mk("miss")
         os.remove(os.path.join(d, "evidence", "base-patterns.md"))
         case("always-slot-missing", check(d, None) == VIOLATION)
@@ -492,6 +624,60 @@ def self_test() -> int:
         got = {k: check(prof(f"tail-{k}", line + "\n", tree), None, profile="discover") for k, (line, _) in grammar.items()}
         case("toolstate-tail-grammar", all(got[k] == want for k, (_, want) in grammar.items()),
              {k: v for k, v in got.items() if v != grammar[k][1]})
+
+        # 언어 덮임(--lang-cover) — 범위(읽기 ∪ 쓰기)의 코드 언어가 켜진 언어에 없으면 거부 · 첫 줄 밖 표지 한 줄로 풀린다 · 범위가 없으면 미판정
+        import fz_wf_metrics as wfm
+        bash1 = f"Serena: active {tree} @abc1234 (languages: bash){tail}\n"
+        mark = "[Serena 미덮임 python — 이 계획은 Python 을 글자 검색으로 본다]\n"
+
+        def lc(name, tools=bash1, read=None, write=None):
+            d = prof(f"lc-{name}", tools, tree)
+            os.makedirs(os.path.join(d, "plan"))
+            for rel, body in ((SCOPE_FILES[0], read), (SCOPE_FILES[1], write)):
+                if body is not None:
+                    open(os.path.join(d, rel), "w", encoding="utf-8").write(body)
+            return d
+
+        def lc_cli(d):
+            return subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "--lang-cover", d], capture_output=True, text=True).returncode
+
+        d = lc("miss", read="scripts/a.py\n")
+        got = {"plain": lang_cover_check(d), "cli": lc_cli(d),
+               "described": lang_cover_check(lc("described", read="`scripts/a.py:12` — 진입점\n")),
+               "described-paren": lang_cover_check(lc("described-paren", read="scripts/a.py (진입점)\n")),
+               "unlisted-name": lang_cover_check(lc("unlisted", tools=f"Serena: active {tree} @abc1234 (languages: bash, markdown){tail}\n", read="scripts/a.py\n")),
+               "covered": lang_cover_check(lc("covered", tools=f"Serena: active {tree} @abc1234 (languages: bash, python){tail}\n", read="scripts/a.py\n")),
+               "docs-data": lang_cover_check(lc("docs", read="docs/a.md\nREADME\ndata/x.json\nscripts/\n")),
+               "unused": lang_cover_check(lc("unused", tools=f"[Serena 미사용 — 비 git 작업 폴더]{tail}\n", read="scripts/a.py\n"))}
+        want = {"plain": VIOLATION, "cli": VIOLATION, "described": VIOLATION, "described-paren": VIOLATION, "unlisted-name": VIOLATION,
+                "covered": OK, "docs-data": OK, "unused": OK}
+        case("lang-cover-miss", got == want, {k: v for k, v in got.items() if v != want[k]})
+        two = "scripts/a.py\nweb/b.ts\n"
+        got = {"tagged": lang_cover_check(lc("tagged", tools=bash1 + mark, read="scripts/a.py\n")),
+               "upper-name": lang_cover_check(lc("upper", tools=bash1 + mark.replace("python —", "Python —"), read="scripts/a.py\n")),
+               "no-reason": lang_cover_check(lc("noreason", tools=bash1 + "[Serena 미덮임 python — ]\n", read="scripts/a.py\n")),
+               "other-lang": lang_cover_check(lc("otherlang", tools=bash1 + "[Serena 미덮임 go — 이 계획은 Go 를 글자 검색으로 본다]\n", read="scripts/a.py\n")),
+               "partial": lang_cover_check(lc("partial", tools=bash1 + mark, read=two)),
+               "both": lang_cover_check(lc("both", tools=bash1 + "[Serena 미덮임 python, typescript — 언어 서버를 켜지 않는다]\n", read=two))}
+        want = {"tagged": OK, "upper-name": OK, "no-reason": VIOLATION, "other-lang": VIOLATION, "partial": VIOLATION, "both": OK}
+        case("lang-cover-tagged", got == want, {k: v for k, v in got.items() if v != want[k]})
+        d = lc("noscope")
+        got = {"none": lang_cover_check(d), "cli": lc_cli(d), "blank": lang_cover_check(lc("blank", read="\n  \n", write="")),
+               "unused-none": lang_cover_check(lc("unused-none", tools=f"[Serena 미사용 — 비 git 작업 폴더]{tail}\n"))}
+        want = {"none": UNDETERMINED, "cli": UNDETERMINED, "blank": UNDETERMINED, "unused-none": UNDETERMINED}
+        case("lang-cover-no-scope", got == want, {k: v for k, v in got.items() if v != want[k]})
+        got = {"read-code-write-docs": lang_cover_check(lc("rcode", read="scripts/a.py\ndocs/x.md\n", write="docs/x.md\n")),
+               "write-code-read-docs": lang_cover_check(lc("wcode", read="docs/x.md\n", write="scripts/a.py\n"))}
+        case("lang-cover-read-only-code", got == {"read-code-write-docs": VIOLATION, "write-code-read-docs": VIOLATION}, got)
+        # 표지는 첫 줄 밖 한 줄 — 첫 줄은 그대로라 근거 검사(--profile plan) · 워커 점검 판독이 같다. 첫 줄에 붙이거나 첫 줄 자리에 쓰면 풀리지 않는다
+        sep, one = lc("sep", tools=bash1 + mark, read="scripts/a.py\n"), lc("one", read="scripts/a.py\n")
+        same, top = lc("same", tools=bash1.rstrip("\n") + " " + mark, read="scripts/a.py\n"), lc("top", tools=mark + bash1, read="scripts/a.py\n")
+        got = {"separate-line": (lang_cover_check(sep), check(sep, None, profile="plan"),
+                                 wfm.read_tools_md(os.path.join(sep, "evidence", "tools.md")) == wfm.read_tools_md(os.path.join(one, "evidence", "tools.md"))),
+               "same-line": (lang_cover_check(same), check(same, None, profile="plan")),
+               "marker-first": (lang_cover_check(top), check(top, None, profile="plan"))}
+        want = {"separate-line": (OK, OK, True), "same-line": (VIOLATION, VIOLATION), "marker-first": (UNRUN, VIOLATION)}
+        case("lang-cover-first-line-unchanged", got == want, {k: v for k, v in got.items() if v != want[k]})
 
     # 리뷰 셋째 검증의 경로 — sc-analyze(별칭 sc:analyze)가 목록에 있을 때만 sc-analyze · 형제 명령만 · 빈 목록 · 비슷한 이름은
     # fresh-context · 목록을 넘기지 않으면 undetermined
@@ -697,6 +883,8 @@ def main() -> int:
     ap.add_argument("--skills", help="--third-path 의 입력 — Lead 스킬 목록의 sc: 이름들(쉼표 구분 · sc: 스킬이 없으면 빈 값)")
     ap.add_argument("--test-run", action="store_true",
                     help="Deliver 앞 PR 테스트 기록만 본다 — risk.json pr_tests ↔ review.json testRun · skipped test-run(F-580 · 실행 기록 없음)")
+    ap.add_argument("--lang-cover", action="store_true",
+                    help="계획 범위(plan/read-scope.txt ∪ plan/write-scope.txt)의 코드 언어 ↔ tools.md 첫 줄의 켜진 언어 · 미덮임 표지(실행 기록 없음)")
     ap.add_argument("--recommended", choices=RECOMMENDS, default="none",
                     help="실행 기록의 추천(mode_gate.py 결과의 recommend — modules/mode-gate.md § 기록) · profile peer-review 만")
     ap.add_argument("--source", choices=SOURCES, help="실행 기록의 선택 출처(modules/mode-gate.md § 기록) · profile peer-review 만")
@@ -715,6 +903,8 @@ def main() -> int:
         return UNRUN
     if a.test_run:
         return test_run_check(a.work_dir, a.tier)   # Deliver 검사 — 실행 기록을 열지 않는다(시작은 5.5 검사가 이미 남겼다)
+    if a.lang_cover:
+        return lang_cover_check(a.work_dir)
     rc = check(a.work_dir, a.tier, profile=a.profile)
     if rc == OK and a.profile == "peer-review":
         record_start(a.work_dir, a.tier if a.tier is not None else tier_file(a.work_dir), a.recommended, a.source)

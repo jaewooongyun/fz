@@ -87,6 +87,7 @@ metadata:
 > ⛔ **Workflow 먼저 기동** — Workflow 는 백그라운드로 돈다. args(1 ~ 2.5)가 확정되면 곧바로 띄우고, 입력이 아닌 일(외부 자문 · 추가 탐색 · 문서 조회)은 Workflow 가 도는 동안 한다 — 방향이 아직 정해지지 않았을 때만 자문을 먼저 한다. GPT 독립 플랜(2.7)은 백그라운드 한 줄이라 그대로 직전에 둔다(S23). Sprint Contract 는 Workflow 입력이 아니다(plan-lean2 args 에 자리가 없다) — Phase 1 을 마친 잠정 플랜 뒤에 돈다. 실측(R-C 18 run): 기동 앞 자문이 16 run 에서 102~283s 를 Workflow 앞에 붙였다. **full 순서**: ① 2.7 ∥ 3 → ② 4 잠정 플랜 · 방향 정지 → ③ 4.5 합치기 → 5 · Gate 1 · 1.5(Lead 의 Phase 1 몫) → ④ 5.5 Sprint Contract → ⑤ 5.7 재생성 → ⑥ Phase 2 verify ∥ verify-gates
 1. **codeContext 선행 기록**: 심볼 탐색 산출 요약을 `{WORK_DIR}/plan/code-context.md`로 기록 (대형 입력은 파일 경로 전달 — §12)
 1.2. **모드 게이트** (`modules/mode-gate.md` — 명시 인자 · 신호어 · `/fz` 에서 명시로 고른 모드면 재지 않는다): readScope 를 `{WORK_DIR}/plan/read-scope.txt`(한 줄 1경로)로 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" plan --read-scope {그 파일} --new-arch yes|no --estimate plan-lean2` 로 잰다 — 추천 full 일 때만 묻는다(그 밖은 묻지 않고 light + 통보 — `modules/mode-gate.md` § 언제 묻나 5 · 6). **light** 면 2~4.5 를 건너뛰고 Phase 1 을 Lead 가 수행한 뒤 Phase 2·3·원장으로 간다(위 light 모드) · **full** 이면 이어간다 · 모드가 정해지면(묻지 않은 경로 포함) 기록 `run_metrics.py start`(`modules/mode-gate.md` § 기록)
+   - ⛔ **언어 덮임** (범위 파일을 쓴 직후 · Workflow 기동 전): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` — exit 1(범위의 코드 언어가 상태 기록 첫 줄의 켜진 언어 목록에 없다)이면 그 언어를 켜고 첫 줄을 다시 적거나, 첫 줄은 그대로 두고 둘째 줄 이후에 미덮임 표지 `[Serena 미덮임 <언어, …> — <사유>]` 한 줄을 적은 뒤 다시 부른다 · 3 = 미판정(범위 없음 — 통과 아님). 모드 게이트를 건너뛴 경로는 Gate 1 이 잰다 · WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다
 1.5. **아키텍처 제약 추출** (아키텍처 민감 과제 해당 시 — args 조립보다 **먼저**) — ⛔ 정본은 `modules/project-rules.md` 다(절차 · 레코드 형식 · 검증기):
    원문 색인(`extract_project_rules.py`) → 규칙 레코드(모델이 각자) → `check_project_rules.py --check` 통과본만 쓴다. `archConstraints` 는 그 **호환 투영**이다(`--project-arch` — 4축 `architecturePattern` / `uiStack` / `dependencyDirection` / `naming` + 그 축의 `conflicts`).
    - 미확정 축 → `null` + `gaps`(Probe Coverage Gap). 코드 실측(grep) 1회로 보완을 시도하고(`authority: 관례` — 코드를 인용), 실패하면 **null 유지 + 그 축 제약 미적용** (중단·재질문 아님)
@@ -237,9 +238,11 @@ metadata:
 > **Why (H1)**: 영향 범위가 불완전하면 구현 시 예상 외 파일을 건드리게 되고, 리뷰에서도 범위 밖 변경을 놓친다.
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?
 - [ ] 영향 범위 분석 완료?
+- [ ] ⛔ 범위의 코드 언어를 심볼 도구가 덮는가? — 최종 readScope · writeScope 를 `{WORK_DIR}/plan/read-scope.txt` · `{WORK_DIR}/plan/write-scope.txt`(한 줄 1경로)로 다시 쓴 뒤 잰다(모드를 명시해 1.2 를 건너뛴 경로도 여기서 걸린다 · WORK_DIR 없는 세션은 건너뜀을 보고)
+      Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` → exit 0 (1 = 언어를 켜거나 미덮임 표지 · 3 = 미판정, 통과 아님)
 - [ ] ⛔ Exhaustive Impact Scan 4단계 수행 완료? (반성 5차)
   - [ ] 텍스트 전수 검색(Grep)으로 심볼 기반 결과와 대조했는가?
-        Evidence: Grep("{타입명}") → {N}건 vs find_referencing_symbols → {M}건
+        Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · find_referencing_symbols ∪ find_implementations 건수 · 한쪽에서만 찾은 자리 수). 표를 쓴 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile plan {WORK_DIR}` → exit 0 (꼴 위반이면 1)
   - [ ] 각 진입점의 런타임 도달성을 검증했는가? (latent 표기 포함)
   - [ ] 기존 액션 패턴의 사이드이펙트/순서 의존성을 분석했는가?
   - [ ] 관련 파일의 dead code를 감지했는가?
