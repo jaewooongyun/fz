@@ -263,13 +263,24 @@ class TranscriptAgg(object):
         self.adv_call_ids = set()
         self.adv_result_ids = set()
         self.adv_iters = {}
+        # 질문(1b) — 호출 id(전역 고유)로 한 번만 센다. 원문은 담지 않는다(유형 · 시각 · 문항별 답 종류만)
+        self.q_calls = {}                              # 호출 id → {session, at, types, bad, in_window, dups}
+        self.q_results = {}                            # 호출 id → {at, kinds} — 먼저 읽은 답 하나
+        self.q_prompts = collections.defaultdict(set)  # 세션 → 사용자 입력 줄 시각(턴 경계 · 메인 줄만)
+        self.q_sessions = set()                        # 기간 안 메인 줄이 있는 세션 — 비면 자료 없음(관측된 0 과 가른다)
+        self.unreadable_files = 0                      # 열지 못한 기록 파일
+        # Lead(메인 줄)의 MCP 호출(9b 확장) — 호출 id 로 한 번만 · 이름 · 세션 · 시각 · 결과 종류만(본문은 담지 않는다)
+        self.mcp_calls = {}                            # 호출 id → {session, at, name, in_window}
+        self.mcp_results = {}                          # 호출 id → success | empty | error — 결과가 없는 호출은 판독 불가
 
     def add_file(self, path, since, until):
         self.n_files += 1
         entries = []
+        session = os.path.splitext(os.path.basename(path))[0]   # 줄에 sessionId 가 없을 때만 쓴다
         try:
             handle = open(path, "r", errors="replace")
         except OSError:
+            self.unreadable_files += 1
             return
         with handle:
             for line in handle:
@@ -282,6 +293,9 @@ class TranscriptAgg(object):
                 if obj.get("type") not in ("user", "assistant"):
                     continue
                 stamp = parse_ts(obj.get("timestamp"))
+                if stamp is not None:   # 질문은 기간 밖 줄도 본다 — 기간은 호출 시각으로 자르고, 기간 안 질문의 답 · 턴 경계는 그 밖에 있을 수 있다
+                    self._scan_questions(obj, stamp, since <= stamp < until, session)
+                    self._scan_mcp(obj, stamp, since <= stamp < until, session)
                 if stamp is None or stamp < since or stamp >= until:
                     continue
                 entries.append((stamp, obj))
@@ -342,6 +356,61 @@ class TranscriptAgg(object):
         # 같은 요청의 줄마다 iterations 가 반복된다 — 요청 키로 한 번만, 가장 긴 목록을 남긴다
         if iters and key is not None and len(iters) > len(self.adv_iters.get(key, ())):
             self.adv_iters[key] = iters
+
+    def _scan_questions(self, obj, stamp, in_window, fallback_session):
+        """질문 도구 호출 · 그 답 · 사용자 입력 줄(턴 경계)을 모은다(1b).
+
+        ⛔ 같은 호출 id 의 두 번째 이후 기록(세션 재개 · compact 뒤 재기록)은 dups 로만 센다 — 호출 · 세션 · 시각은 처음 읽은 것이다.
+           답도 처음 읽은 것 하나다. 서브에이전트 줄(isSidechain)의 입력은 그 워커의 작업 지시라 턴 경계가 아니다.
+        """
+        session = obj.get("sessionId") or fallback_session
+        main = not obj.get("isSidechain")
+        if in_window and main:
+            self.q_sessions.add(session)
+        content = (obj.get("message") or {}).get("content")
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        if main and fz_readers.human_prompt(obj) is not None:   # 턴 경계 = 사람이 친 입력 — 작업 알림 · 하네스 감싸개는 아니다(판독 = fz_readers 한 곳)
+            self.q_prompts[session].add(stamp)
+        if obj.get("type") == "user":
+            for block in blocks:
+                call_id = block.get("tool_use_id")
+                if (block.get("type") == "tool_result" and isinstance(call_id, str) and call_id in self.q_calls
+                        and call_id not in self.q_results):
+                    self.q_results[call_id] = {"at": stamp, "kinds": answer_kinds(
+                        obj.get("toolUseResult"), block.get("is_error"), len(self.q_calls[call_id]["types"]))}
+            return
+        for block in blocks:
+            call_id = block.get("id")
+            if block.get("type") != "tool_use" or block.get("name") != QUESTION_TOOL or not isinstance(call_id, str):
+                continue
+            if call_id in self.q_calls:
+                self.q_calls[call_id]["dups"] += 1
+                continue
+            payload = block.get("input")
+            items = payload.get("questions") if isinstance(payload, dict) else None
+            bad = not (isinstance(items, list) and items and all(isinstance(item, dict) for item in items))
+            self.q_calls[call_id] = {"session": session, "at": stamp, "types": ["other"] if bad else [question_type(i) for i in items],
+                                     "bad": bad, "in_window": in_window, "dups": 0}
+
+    def _scan_mcp(self, obj, stamp, in_window, fallback_session):
+        """Lead(메인 줄)의 `mcp__` 호출과 그 결과 종류. 서브에이전트 줄은 워커 점검(fz_wf_metrics --mcp-audit)의 몫이라 세지 않는다."""
+        if obj.get("isSidechain"):
+            return
+        content = (obj.get("message") or {}).get("content")
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        if obj.get("type") == "user":
+            for block in blocks:
+                call_id = block.get("tool_use_id")
+                if (block.get("type") == "tool_result" and isinstance(call_id, str) and call_id in self.mcp_calls
+                        and call_id not in self.mcp_results):
+                    self.mcp_results[call_id] = lead_mcp_kind(self.mcp_calls[call_id]["name"], block.get("is_error"), block.get("content"))
+            return
+        for block in blocks:
+            call_id, name = block.get("id"), block.get("name")
+            if (block.get("type") == "tool_use" and isinstance(call_id, str) and isinstance(name, str) and name.startswith("mcp__")
+                    and call_id not in self.mcp_calls):
+                self.mcp_calls[call_id] = {"session": obj.get("sessionId") or fallback_session, "at": stamp, "name": name,
+                                           "in_window": in_window}
 
     def _accumulate(self, model, side, obj, usage, stamp, prev_user):
         tin = usage.get("input_tokens", 0) or 0
@@ -449,6 +518,329 @@ def collect_transcripts(projects_root, since, until):
     for path in sorted(glob.glob(pattern, recursive=True)):
         agg.add_file(path, since, until)
     return agg
+
+
+# ── 1b. 질문 (AskUserQuestion 호출 · 답 짝) ─────────────────────────────────
+# 위 트랜스크립트 훑기에서 질문 도구 호출과 그 답(tool_result)의 짝을 읽는다 — 실행 행에 칸을 더하지 않아 이미 쌓인 기록에도 그대로 쓴다.
+# ⛔ 질문 · 답 · 선택지 문구는 담지 않는다 — 호출마다 유형 · 시각 · 문항별 답 종류만 남기고, 리포트에는 유형 · 수 · 분만 낸다.
+# 유형 표(머리표 → 유형)는 이 한 곳이 정본이다. 머리표는 질문 도구 header 칸의 글자 그대로이고, 정한 줄은 아래다:
+#   승인 `Phase 4`       modules/fz-pipeline-proposal.md § AskUserQuestion 선택지
+#   모드 `모드`          modules/mode-gate.md § 질문 형식
+#   작업 폴더 `작업 폴더`  modules/context-artifacts.md § Work Dir Resolution
+# 표에 없는 머리표는 other(그 밖)다. 문항은 제 머리표를 따르고, 호출은 표에 있는 첫 문항의 유형을 따른다(승인 · 모드 질문에 GPT 질문이 붙는다).
+QUESTION_TOOL = "AskUserQuestion"
+QUESTION_HEADERS = {"Phase 4": "approval", "모드": "mode", "작업 폴더": "work_dir",
+                    # 정지 질문 — 질문으로 끝나는 정지 규칙의 정본 머리표(modules/fz-pipeline-proposal.md · lead-action-default.md ·
+                    #   skills/fz-modernize · skills/fz-code). 크기 정지 = 승인된 범위 안에서 크기만 넘음 · 범위 이탈 = 범위도 벗어남
+                    "범위 확인": "scope", "크기 정지": "size_stop", "범위 이탈": "scope_exit", "마찰 정지": "friction"}
+QUESTION_TYPES = ("approval", "mode", "work_dir", "scope", "size_stop", "scope_exit", "friction", "other")
+QUESTION_TYPE_TEXT = {"approval": "승인", "mode": "모드", "work_dir": "작업 폴더", "scope": "범위 확인", "size_stop": "크기 정지",
+                      "scope_exit": "범위 이탈", "friction": "마찰 정지", "other": "그 밖"}
+STOP_TYPES = ("scope", "size_stop", "scope_exit", "friction")
+# 문항별 답 종류 — 첫 선택지 비율의 분모는 first + other_option(단일 선택이고 답이 선택지 라벨 하나로 복원된 문항)뿐이다
+ANSWER_KINDS = ("first", "other_option", "multi", "custom", "unanswered", "unreadable")
+ANSWER_KIND_TEXT = {"first": "첫 선택지", "other_option": "다른 선택지", "multi": "다중 선택", "custom": "직접 입력",
+                    "unanswered": "미응답", "unreadable": "판독 실패"}
+# 실행에 넣지 못한 질문 — 실행 밖 = 실행 사이 · 마지막 실행 뒤 · 실행 기록이 없는 세션
+UNATTRIBUTED = ("overlap", "open_end", "before_first", "outside")
+UNATTRIBUTED_TEXT = {"overlap": "겹친 실행", "open_end": "끝 없는 중단 행", "before_first": "첫 실행 앞", "outside": "실행 밖"}
+
+
+def question_type(item):
+    header = item.get("header") if isinstance(item, dict) else None
+    return QUESTION_HEADERS.get(header.strip(), "other") if isinstance(header, str) else "other"
+
+
+def call_type(types):
+    return next((t for t in types if t != "other"), "other")
+
+
+def answer_kinds(result, is_error, n):
+    """답 기록 하나 → 문항별 답 종류 n 개. 원문은 여기서 버린다 — 돌려주는 것은 종류 이름뿐이다.
+
+    답은 tool_result 줄의 `toolUseResult` 다(questions 와 answers — answers 는 질문 본문 → 고른 라벨 · 다중 선택은 라벨을 `, ` 로 잇는다).
+    거부 · 오류(is_error)는 미응답이고, 꼴을 알아보지 못한 답(문자열 본문뿐인 기록 · 문항 수가 다른 답)은 판독 실패다.
+    """
+    if not isinstance(result, dict):
+        return ["unanswered" if is_error else "unreadable"] * n
+    answers, items = result.get("answers"), result.get("questions")
+    if not isinstance(answers, dict) or not isinstance(items, list) or len(items) != n:
+        return ["unreadable"] * n
+    kinds = []
+    for item in items:
+        if not isinstance(item, dict):
+            kinds.append("unreadable")
+            continue
+        text = item.get("question")
+        answer = answers.get(text) if isinstance(text, str) else None
+        labels = [o.get("label") for o in item.get("options") or [] if isinstance(o, dict)]
+        if answer is not None and not isinstance(answer, str):
+            kinds.append("unreadable")
+        elif answer is None:
+            kinds.append("unanswered")
+        elif item.get("multiSelect"):
+            kinds.append("multi")
+        elif answer in labels:
+            kinds.append("first" if answer == labels[0] else "other_option")
+        else:
+            kinds.append("custom")
+    return kinds
+
+
+def _first_ratio(answers):
+    den = answers["first"] + answers["other_option"]
+    return round(answers["first"] / den, 3) if den else None
+
+
+def _wait_stats(waits):
+    waits = sorted(waits)
+    return {"waits_n": len(waits), "wait_median_min": round(med(waits), 1) if waits else None,
+            "wait_p90_min": round(pct(waits, 0.9), 1) if waits else None, "wait_total_min": round(sum(waits), 1) if waits else None}
+
+
+def run_spans(rows):
+    """실행 키 (run_id, attempt) → (시작, 끝 | None, 열린 한도 | None).
+
+    끝 없는 중단 행(ended_at 없음)은 같은 run_id 의 다음 시도가 시작할 때까지 열려 있다고 본다(그 start 가 앞 시도를 닫는다) —
+    다음 시도가 없으면 한도도 None(끝을 모른다). 질문 귀속과 게이트 사건 귀속이 이 한 벌을 쓴다."""
+    starts = collections.defaultdict(list)
+    for row in rows:
+        starts[row.get("run_id")].append(_run_ts(row.get("started_at")))
+    out = {}
+    for row in rows:
+        start, end = _run_ts(row.get("started_at")), _run_ts(row.get("ended_at"))
+        if end is not None and end < start:
+            end = None
+        bound = None if end is not None else min((s for s in starts[row.get("run_id")] if s > start), default=None)
+        out[(row.get("run_id"), row.get("attempt"))] = (start, end, bound)
+    return out
+
+
+def span_covers(span, at):
+    start, end, bound = span[:3]
+    return start <= at and (at <= end if end is not None else (bound is None or at < bound))
+
+
+def attribute_questions(calls, prompts, rows):
+    """호출 id → (귀속, 실행 키). 실행 키 = (run_id, attempt) · 귀속이 아니면 None.
+
+    귀속은 둘뿐이다: run — 그 세션에서 정확히 한 실행의 started_at ~ ended_at 안 · mode_turn — 모드 질문 뒤 그 세션의 첫 실행 시작이
+    같은 턴이다(사이에 사용자 입력 줄이 없다 · 모드 질문은 시작 기록보다 먼저 온다). 나머지는 UNATTRIBUTED 넷 가운데 하나다.
+    끝 없는 중단 행(ended_at 없음)은 같은 run_id 의 다음 시도가 시작할 때까지 열려 있다고 본다(그 start 가 앞 시도를 닫는다) —
+    다음 시도가 없으면 끝을 모른다. 그런 행이 덮는 질문은 끝 없는 중단 행으로, 두 실행이 덮는 질문은 겹친 실행으로 센다.
+    """
+    span_of = run_spans(rows)
+    spans = collections.defaultdict(list)   # 세션 → [(시작, 끝 | None, 열린 한도 | None, 실행 키)]
+    for row in rows:
+        sid = row.get("session_id")
+        if not isinstance(sid, str) or not sid:
+            continue
+        key = (row.get("run_id"), row.get("attempt"))
+        spans[sid].append(span_of[key] + (key,))
+    out = {}
+    for call_id, call in calls.items():
+        at, mine = call["at"], spans.get(call["session"], [])
+        if call_type(call["types"]) == "mode":
+            nxt = min((sp for sp in mine if sp[0] >= at), key=lambda sp: sp[0], default=None)
+            if nxt is not None and not any(at < p <= nxt[0] for p in prompts.get(call["session"], ())):
+                out[call_id] = ("mode_turn", nxt[3])
+                continue
+        hits = [sp for sp in mine if span_covers(sp, at)]
+        if len(hits) > 1:
+            out[call_id] = ("overlap", None)
+        elif hits:
+            out[call_id] = ("run", hits[0][3]) if hits[0][1] is not None else ("open_end", None)
+        elif mine and at < min(sp[0] for sp in mine):
+            out[call_id] = ("before_first", None)
+        else:
+            out[call_id] = ("outside", None)
+    return out
+
+
+def fix_to_code(rows):
+    """같은 세션에서 fz-fix 실행 뒤에 fz-code 실행이 시작된 수 — 질문이 아니라 실행 행으로 세는 전환(3개 파일 규칙). 세션 없는 행은 세지 않는다."""
+    by_session = collections.defaultdict(list)
+    for row in rows:
+        if isinstance(row.get("session_id"), str) and row["session_id"] and _run_ts(row.get("started_at")) is not None:
+            by_session[row["session_id"]].append(row)
+    n = 0
+    for mine in by_session.values():
+        mine.sort(key=lambda r: _run_ts(r["started_at"]))
+        n += sum(1 for a, b in zip(mine, mine[1:]) if a.get("skill") == "fz-fix" and b.get("skill") == "fz-code")
+    return n
+
+
+def stop_rule_counts(q, rows):
+    """정지 규칙 발동 — 정지 질문 유형별 호출 수(정본 머리표) · 수정에서 구현으로 전환 수. 세션 기록이 없으면 질문 수는 None."""
+    by_type = q.get("by_type") if isinstance(q, dict) else None
+    out = {t: (by_type[t]["calls"] if by_type else None) for t in STOP_TYPES}
+    out["fix_to_code"] = fix_to_code(rows) if rows is not None else None
+    return out
+
+
+def mode_question_rows(rows, mode_keys, sessions):
+    """추천 light · 출처 질문(`source=gate`)인 행 → {confirmed, none, undetermined}. 행에 칸을 더하지 않고 질문 귀속과 대조한다.
+
+    confirmed = 그 실행에 모드 질문이 귀속됐다 · none = 그 세션 기록을 읽었는데 귀속된 모드 질문이 없다 · undetermined = 세션 id 가
+    없거나 그 세션 기록을 이번 기간에 읽지 않았다."""
+    out = {"confirmed": 0, "none": 0, "undetermined": 0}
+    for row in rows:
+        if row.get("recommended") != "light" or not str(row.get("reason") or "").startswith("source=gate"):
+            continue
+        sid = row.get("session_id")
+        if (row.get("run_id"), row.get("attempt")) in mode_keys:
+            out["confirmed"] += 1
+        elif isinstance(sid, str) and sid and sid in sessions:
+            out["none"] += 1
+        else:
+            out["undetermined"] += 1
+    return out
+
+
+def summarize_questions(agg, rows=None, window_rows=None):
+    """1b 의 호출 · 답 → 유형별 호출 · 문항 · 대기(분) · 답 종류와 실행 귀속. 원문은 없다 — 유형 · 수 · 분만 낸다.
+
+    세션 수준의 수와 대기는 귀속 없이 낸다(기간은 호출 시각). 대기 = 호출 시각 → 답 기록 시각이고 답이 없는 호출은 대기 밖이다.
+    ⛔ 기간 안 세션 기록이 없으면 measured False · 수는 None 이다 — 관측된 0 과 가른다.
+    rows 는 실행 기록 행(기간 무관 — 기간 앞에 시작한 실행도 귀속 대상이다)이고, None 이면 실행 기록이 없어 귀속은 None(미측정)이다.
+    """
+    out = {"measured": bool(agg.q_sessions), "sessions": len(agg.q_sessions), "unreadable_files": agg.unreadable_files}
+    if not agg.q_sessions:
+        out.update(dict.fromkeys(("sessions_with_questions", "calls", "items", "duplicates", "waits", "by_type", "answers",
+                                  "first_ratio", "attribution")))
+        return out
+    calls = {call_id: call for call_id, call in agg.q_calls.items() if call["in_window"]}
+    by_type = {t: {"calls": 0, "items": 0, "waits": [], "answers": dict.fromkeys(ANSWER_KINDS, 0)} for t in QUESTION_TYPES}
+    waits = []
+    for call_id, call in calls.items():
+        result = agg.q_results.get(call_id)
+        kinds = ["unreadable"] if call["bad"] else (result["kinds"] if result else ["unanswered"] * len(call["types"]))
+        slot = by_type[call_type(call["types"])]
+        slot["calls"] += 1
+        if result is not None and result["at"] >= call["at"]:
+            wait = (result["at"] - call["at"]).total_seconds() / 60.0
+            slot["waits"].append(wait)
+            waits.append(wait)
+        for item_type, kind in zip(call["types"], kinds):
+            by_type[item_type]["items"] += 1
+            by_type[item_type]["answers"][kind] += 1
+    for slot in by_type.values():
+        slot.update(_wait_stats(slot.pop("waits")))
+        slot["first_ratio"] = _first_ratio(slot["answers"])
+    answers = {kind: sum(by_type[t]["answers"][kind] for t in QUESTION_TYPES) for kind in ANSWER_KINDS}
+    out.update({
+        "sessions_with_questions": len({call["session"] for call in calls.values()}),
+        "calls": len(calls),
+        "items": sum(slot["items"] for slot in by_type.values()),
+        "duplicates": sum(call["dups"] for call in calls.values()),
+        "waits": _wait_stats(waits),
+        "by_type": by_type,
+        "answers": answers,
+        "first_ratio": _first_ratio(answers),
+        "attribution": None,
+    })
+    if rows is None:
+        return out
+    attributed = attribute_questions(calls, agg.q_prompts, rows)
+    counts = collections.Counter(kind for kind, _ in attributed.values())
+    row_of = {(row.get("run_id"), row.get("attempt")): row for row in rows}
+    groups = {}
+    for call_id, (kind, key) in attributed.items():
+        if key is None:
+            continue
+        row = row_of[key]
+        group = groups.setdefault((str(row.get("skill")), str(row.get("mode"))),
+                                  {"runs": set(), "calls": 0, "types": dict.fromkeys(QUESTION_TYPES, 0)})
+        group["runs"].add(key)
+        group["calls"] += 1
+        group["types"][call_type(calls[call_id]["types"])] += 1
+    mode_keys = {key for call_id, (kind, key) in attributed.items()
+                 if key is not None and call_type(calls[call_id]["types"]) == "mode"}
+    window = rows if window_rows is None else window_rows   # 귀속은 기간 무관 행으로 · 수는 기간 안 행으로(옛 실행을 세지 않는다)
+    out["mode_rows"] = mode_question_rows(window, mode_keys, agg.q_sessions)
+    out["stop_rules"] = stop_rule_counts(out, window)
+    out["attribution"] = {
+        "rows_without_session": sum(1 for row in rows if not (isinstance(row.get("session_id"), str) and row.get("session_id"))),
+        "in_run": counts["run"],
+        "mode_turn": counts["mode_turn"],
+        "unattributed": {kind: counts[kind] for kind in UNATTRIBUTED},
+        "by_skill_mode": [{"skill": skill, "mode": mode, "runs": len(group["runs"]), "calls": group["calls"], "types": group["types"]}
+                          for (skill, mode), group in sorted(groups.items())],
+    }
+    return out
+
+
+def render_question_section(q):
+    """§10 줄 목록 — q 는 summarize_questions 결과. 유형 · 수 · 분만 적는다."""
+    lines = ["## 10. 질문 (세션 기록)", ""]
+    lines.append("> 트랜스크립트의 `%s` 호출과 그 답(tool_result)의 짝이다(기간은 호출 시각). 같은 호출 id 는 한 번만 센다 — 세션 재개 · "
+                 "compact 뒤의 재기록은 뺐다. 유형은 질문 머리표(header)로 가른다: %s · 그 밖은 표에 없는 머리표다. 문항은 제 머리표를 따르고, "
+                 "호출은 표에 있는 첫 문항의 유형을 따른다. 대기는 호출 시각부터 답 기록 시각까지다. 질문 · 답 · 선택지 문구는 담지 않는다."
+                 % (QUESTION_TOOL, " · ".join("%s `%s`" % (QUESTION_TYPE_TEXT[t], h) for h, t in QUESTION_HEADERS.items())))
+    lines.append("")
+    if not q["measured"]:
+        lines.append("자료 없음 — 기간 안에 읽은 세션 기록이 없다(⛔ 질문 0 이 아니다 · 열지 못한 기록 파일 %d)." % q["unreadable_files"])
+        lines.append("")
+        return lines
+    lines.append("세션 %d(질문 있는 세션 %d) · 호출 %d · 문항 %d · 재기록으로 뺀 호출 줄 %d%s" % (
+        q["sessions"], q["sessions_with_questions"], q["calls"], q["items"], q["duplicates"],
+        (" · 열지 못한 기록 파일 %d(미측정)" % q["unreadable_files"]) if q["unreadable_files"] else ""))
+    lines.append("")
+    lines.append("| 유형 | 호출 | 문항 | 대기 중앙값 | 대기 p90 | 대기 합 | %s | 첫 선택지 비율 |" % " | ".join(ANSWER_KIND_TEXT[k] for k in ANSWER_KINDS))
+    lines.append("|---" * (7 + len(ANSWER_KINDS)) + "|")
+    rows = [(QUESTION_TYPE_TEXT[t], q["by_type"][t], q["by_type"][t], q["by_type"][t]["answers"], q["by_type"][t]["first_ratio"])
+            for t in QUESTION_TYPES]
+    rows.append(("합", {"calls": q["calls"], "items": q["items"]}, q["waits"], q["answers"], q["first_ratio"]))
+    for label, count, wait, answers, ratio in rows:
+        lines.append("| %s | %d | %d | %s | %s | %s | %s | %s |" % (
+            label, count["calls"], count["items"],
+            *((fmt(wait[k]) + "분") if wait[k] is not None else "n/a" for k in ("wait_median_min", "wait_p90_min", "wait_total_min")),
+            " | ".join(str(answers[k]) for k in ANSWER_KINDS),
+            (fmt(100.0 * ratio, 0) + "%") if ratio is not None else "n/a"))
+    lines.append("")
+    lines.append("> 첫 선택지 비율의 분모는 단일 선택이고 답이 선택지 가운데 하나로 복원된 문항(첫 선택지 + 다른 선택지)뿐이다. 다중 선택 · "
+                 "직접 입력 · 미응답(거부 · 오류 · 답 기록 없음) · 판독 실패는 분모 밖에 따로 센다.")
+    lines.append("")
+    lines.append("### 10b. 실행 귀속")
+    lines.append("")
+    att = q["attribution"]
+    if att is None:
+        lines.append("실행 기록 없음 — 귀속 미측정(0 이 아니다). 위 표는 귀속 없이 낸 세션 수준의 수다.")
+        lines.append("")
+        return lines
+    lines.append("> 위 표는 귀속 없이 낸 세션 수준의 수다. 실행에 넣는 것은 둘뿐이다: 그 세션에서 정확히 한 실행의 started_at ~ ended_at 안 "
+                 "질문, 그리고 실행 시작과 같은 턴(사이에 사용자 입력 줄이 없다)에 시작보다 먼저 온 모드 질문. 끝 없는 중단 행은 같은 "
+                 "실행의 다음 시도가 시작할 때까지 열려 있다고 본다.")
+    lines.append("")
+    unattributed = att["unattributed"]
+    lines.append("귀속 %d(실행 구간 안 %d · 같은 턴의 모드 질문 %d) · 귀속 불가 %d: %s" % (
+        att["in_run"] + att["mode_turn"], att["in_run"], att["mode_turn"], sum(unattributed.values()),
+        " · ".join("%s %d" % (UNATTRIBUTED_TEXT[k], unattributed[k]) for k in UNATTRIBUTED))
+                 + (" — 세션 id 없는 실행 행 %d 은 대조하지 못했다(미측정)" % att["rows_without_session"] if att["rows_without_session"] else ""))
+    lines.append("")
+    lines.append("| 스킬 | 모드 | 질문 든 실행 | 호출 | %s |" % " | ".join(QUESTION_TYPE_TEXT[t] + " 질문" for t in QUESTION_TYPES))
+    lines.append("|---" * (4 + len(QUESTION_TYPES)) + "|")
+    for group in att["by_skill_mode"]:
+        lines.append("| %s | %s | %d | %d | %s |" % (group["skill"], group["mode"], group["runs"], group["calls"],
+                                                   " | ".join(str(group["types"][t]) for t in QUESTION_TYPES)))
+    if not att["by_skill_mode"]:
+        lines.append("| - | - | 0 | 0 | %s |" % " | ".join("0" for _ in QUESTION_TYPES))
+    lines.append("")
+    st = q.get("stop_rules")
+    if st:
+        lines += ["### 10c. 정지 규칙 발동", "",
+                  "> 질문으로 끝나는 정지를 정본 머리표로 센다. 머리표 선택은 모델의 판단이라 관측값이고, 질문 없이 멈춘 경우는 잡지 못한다. "
+                  "발동 0 회는 '필요 없다' 와 '지키지 않았다' 를 가르지 못한다 — 결정의 입력으로만 쓴다.", "",
+                  "정지 질문 호출: " + " · ".join("%s %s" % (QUESTION_TYPE_TEXT[t], "n/a" if st[t] is None else st[t]) for t in STOP_TYPES)
+                  + " — 크기 정지는 승인된 범위 안에서 크기만 넘은 경우 · 범위 이탈은 범위도 벗어난 경우다",
+                  "수정에서 구현으로 전환(같은 세션 · 실행 행): %s" % ("n/a" if st["fix_to_code"] is None else st["fix_to_code"]),
+                  "최소 쓰기 범위 규칙: 관측할 사건이 없어 재지 못한다 — 재검토일에 소유자가 판단한다", ""]
+    mr = q.get("mode_rows")
+    if mr:
+        lines.append("추천 light · 출처 질문(`source=gate`) 실행 %d — 모드 질문 대조: 물음 확인 %d · 물음 없음 %d · 판정 불가 %d"
+                     "(세션 id 없음 · 이번 기간에 읽지 않은 세션)" % (sum(mr.values()), mr["confirmed"], mr["none"], mr["undetermined"]))
+        lines.append("")
+    return lines
 
 
 # ── 2. 워크플로 journal ─────────────────────────────────────────────────────
@@ -1517,7 +1909,34 @@ def summarize_runs(collected):
             "wall_median_min": round(med(walls), 1) if walls else None,
         })
     return {"n": len(collected["rows"]), "by_skill_mode": by_skill_mode, "unreadable": collected["unreadable"],
-            "open": collected["open"], "open_stale": collected["open_stale"]}
+            "open": collected["open"], "open_stale": collected["open_stale"], "task_size": summarize_task_size(collected["rows"])}
+
+
+TASK_SIZE_BUCKETS = ((0, 3, "Step 0-3"), (4, 8, "Step 4-8"), (9, None, "Step 9+"))
+
+
+def summarize_task_size(rows):
+    """일의 크기(run_metrics.py 의 plan_steps · plan_files) — 모드별 분포와 Step 수 구간별 완료 · 중단 · 실패.
+
+    두 칸이 계획이 승인한 크기다(계획이 읽은 파일 · 실제로 바뀐 파일은 아니다). 두 칸 가운데 하나라도 없거나 음이 아닌 정수가 아니면 미측정으로 따로 센다."""
+    by_mode, buckets, unmeasured = {}, {}, 0
+    for row in rows:
+        steps, files = row.get("plan_steps"), row.get("plan_files")
+        if not (type(steps) is int and type(files) is int and steps >= 0 and files >= 0):
+            unmeasured += 1
+            continue
+        mode = by_mode.setdefault(str(row.get("mode")), {"steps": [], "files": []})
+        mode["steps"].append(steps)
+        mode["files"].append(files)
+        label = next(lab for lo, hi, lab in TASK_SIZE_BUCKETS if steps >= lo and (hi is None or steps <= hi))
+        bucket = buckets.setdefault(label, {"n": 0, "completed": 0, "interrupted": 0, "failed": 0})
+        bucket["n"] += 1
+        if row.get("status") in RUN_STATUSES:
+            bucket[row["status"]] += 1
+    return {"measured": sum(b["n"] for b in buckets.values()), "unmeasured": unmeasured,
+            "by_mode": [{"mode": m, "n": len(v["steps"]), "steps_median": med(v["steps"]), "steps_max": max(v["steps"]),
+                         "files_median": med(v["files"]), "files_max": max(v["files"])} for m, v in sorted(by_mode.items())],
+            "by_size": [dict(buckets[lab], bucket=lab) for _, _, lab in TASK_SIZE_BUCKETS if lab in buckets]}
 
 
 def _harness_count(value):
@@ -1531,23 +1950,51 @@ def harness_verdict(runs, issues):
     return "neutral-candidate" if issues == 0 else "load-bearing"
 
 
-def summarize_harness(rows):
+HARNESS_REVIEW_SKILLS = ("fz-review", "fz-peer-review")   # run_metrics.py REVIEW_SKILLS 와 같은 값
+# Gate 칸을 채울 기계 출처 — None 이면 출처 보류(산출물에 Gate 별 수를 기계가 읽을 표가 없어 Lead 가 손으로 넘긴다)
+HARNESS_GATE_SOURCE = {"fz-review": "작업 폴더 review/self-review.md 의 Harness Metrics 표(run_metrics.py end 가 읽는다)",
+                       "fz-peer-review": None}
+HARNESS_REVIEW_SIGNAL = "게이트 기록 덮임"   # guides/harness-engineering.md §11 신호 표의 행 — 그 행의 재검토 칸이 보류 Gate 의 재검토일이다
+
+
+def harness_review_date(plugin_root):
+    """하네스 가이드 신호 표에서 '게이트 기록 덮임' 행의 재검토 날짜(YYYY-MM-DD) — 행 · 날짜가 없으면 None."""
+    try:
+        text = open(os.path.join(plugin_root, "guides", "harness-engineering.md"), encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
+        if cells and cells[0] == HARNESS_REVIEW_SIGNAL:
+            return cells[-1] if safe_day(cells[-1]) else None   # 달력에 없는 날은 날짜 없음(F-843 과 같은 규칙)
+    return None
+
+
+def summarize_harness(rows, review_date=None):
     """run_metrics.py 행의 gate_issues · findings → experiment-log.md §5.4 계약의 판정(손 기록을 대신한다).
 
     ⛔ Gate 의 실행 수는 그 Gate 를 적은 행 수다 — 적지 않은 행은 이슈 0 이 아니라 미기록이다. Gate 는 (스킬, 이름)으로 가른다.
+    값이 null 인 Gate(`GATE=-`)는 미실행이다 — 기록이지만 실행으로 세지 않는다. 리뷰 계열 행의 Gate 칸 기록 덮임과, 판정 보류 Gate 의
+    재검토일(review_date — 하네스 가이드 신호 표 · 없으면 None)을 함께 낸다.
     findings 합도 findings 를 적은 행만 더한다 — 그런 행이 없으면 합은 0 이 아니라 None 이다.
     형식이 깨진 칸(정수 아님 · 음수 · total 이 세 값의 합과 다름)은 malformed 로 세고 판정에 넣지 않는다.
     """
     gates = {}
     sums = dict.fromkeys(HARNESS_FINDINGS, 0)
     finding_runs = malformed = 0
+    review_rows = review_with = 0
     for row in rows:
         issues = row.get("gate_issues")
+        review_rows += 1 if row.get("skill") in HARNESS_REVIEW_SKILLS else 0
         if issues is not None:
             if (isinstance(issues, dict) and issues
-                    and all(isinstance(gate, str) and gate and _harness_count(n) for gate, n in issues.items())):
+                    and all(isinstance(gate, str) and gate and (n is None or _harness_count(n)) for gate, n in issues.items())):
+                review_with += 1 if row.get("skill") in HARNESS_REVIEW_SKILLS else 0
                 for gate, n in issues.items():
-                    slot = gates.setdefault((str(row.get("skill")), gate), [0, 0])
+                    slot = gates.setdefault((str(row.get("skill")), gate), [0, 0, 0])
+                    if n is None:
+                        slot[2] += 1
+                        continue
                     slot[0] += 1
                     slot[1] += n
             else:
@@ -1561,11 +2008,14 @@ def summarize_harness(rows):
                     sums[key] += found[key]
             else:
                 malformed += 1
-    by_gate = [{"skill": skill, "gate": gate, "runs": runs, "issues": issues, "verdict": harness_verdict(runs, issues)}
-               for (skill, gate), (runs, issues) in sorted(gates.items())]
+    by_gate = [{"skill": skill, "gate": gate, "runs": runs, "issues": issues, "verdict": harness_verdict(runs, issues), "unrun": unrun,
+                "review_date": review_date if harness_verdict(runs, issues) == "preliminary" else None}
+               for (skill, gate), (runs, issues, unrun) in sorted(gates.items())]
     findings = {"runs": finding_runs}
     findings.update((key, sums[key] if finding_runs else None) for key in HARNESS_FINDINGS)
-    return {"min_runs": HARNESS_MIN_RUNS, "gates": by_gate, "findings": findings, "malformed": malformed}
+    return {"min_runs": HARNESS_MIN_RUNS, "gates": by_gate, "findings": findings, "malformed": malformed,
+            "coverage": {"review_rows": review_rows, "with_gates": review_with}, "review_date": review_date,
+            "sources": dict(HARNESS_GATE_SOURCE)}
 
 
 def render_harness_section(harness):
@@ -1576,13 +2026,21 @@ def render_harness_section(harness):
                  "이슈 0 은 neutral-candidate · 이슈가 있으면 load-bearing 이다(experiment-log.md §5.4 · "
                  "modules/cross-validation.md § Reflection Rate threshold)." % harness["min_runs"])
     lines.append("")
-    lines.append("| 스킬 | Gate | 실행 | 이슈 합 | 판정 |")
-    lines.append("|---|---|---|---|---|")
+    cov = harness.get("coverage") or {"review_rows": 0, "with_gates": 0}
+    lines.append("리뷰 계열(%s) Gate 칸 기록 덮임: %d / %d 행%s — 칸 없는 행은 미기록이다(이슈 0 이 아니다)." % (
+        " · ".join(HARNESS_REVIEW_SKILLS), cov["with_gates"], cov["review_rows"],
+        " (%d%%)" % round(100.0 * cov["with_gates"] / cov["review_rows"]) if cov["review_rows"] else ""))
+    for skill, src in sorted((harness.get("sources") or {}).items()):
+        lines.append("- Gate 칸 출처 %s: %s" % (skill, src or "출처 보류 — 산출물에 Gate 별 수를 기계가 읽을 표가 없어 Lead 가 `--gate-issues` 로 손으로 넘긴다"))
+    lines.append("")
+    lines.append("| 스킬 | Gate | 실행 | 이슈 합 | 판정 | 미실행 | 재검토일 |")
+    lines.append("|---|---|---|---|---|---|---|")
     for row in harness["gates"]:
-        lines.append("| %s | %s | %d | %d | %s |" % (row["skill"], row["gate"].replace("|", "\\|"), row["runs"], row["issues"],
-                                                   row["verdict"]))
+        due = (row.get("review_date") or "날짜 없음") if row["verdict"] == "preliminary" else "-"
+        lines.append("| %s | %s | %d | %d | %s | %d | %s |" % (row["skill"], row["gate"].replace("|", "\\|"), row["runs"], row["issues"],
+                                                             row["verdict"], row.get("unrun", 0), due))
     if not harness["gates"]:
-        lines.append("| - | - | 0 | n/a | 기록 없음 |")
+        lines.append("| - | - | 0 | n/a | 기록 없음 | 0 | - |")
     lines.append("")
     found = harness["findings"]
     if found["runs"]:
@@ -1620,6 +2078,24 @@ def render_runs_section(runs):
     if runs["unreadable"]:
         lines.append("읽지 못한 행 %d — 깨진 줄 · 모르는 schema · 필수 키 없는 행은 위 표에 없다(미측정)." % runs["unreadable"])
         lines.append("")
+    size = runs.get("task_size") or {"measured": 0, "unmeasured": 0, "by_mode": [], "by_size": []}
+    lines += ["### 7b. 일의 크기", "",
+              "> `plan_steps` · `plan_files` 는 계획이 승인한 크기다(Step 수 · 겹치지 않는 쓰기 파일 수). 구현 · 리뷰는 시작 때, 계획은 끝낼 때 "
+              "작업 폴더의 `plan/steps.json` 을 읽는다. 계획이 읽은 파일 수와 실제로 바뀐 파일 수는 재지 않는다.", "",
+              "| 모드 | 실행 | Step 중앙값 | Step 최대 | 파일 중앙값 | 파일 최대 |", "|---|---|---|---|---|---|"]
+    for row in size["by_mode"]:
+        lines.append("| %s | %d | %s | %d | %s | %d |" % (row["mode"], row["n"], fmt(row["steps_median"]), row["steps_max"],
+                                                       fmt(row["files_median"]), row["files_max"]))
+    if not size["by_mode"]:
+        lines.append("| - | 0 | n/a | n/a | n/a | n/a |")
+    lines += ["", "| 크기 구간 | 실행 | 완료 | 중단 | 실패 | 완료 비율 |", "|---|---|---|---|---|---|"]
+    for row in size["by_size"]:
+        lines.append("| %s | %d | %d | %d | %d | %s |" % (row["bucket"], row["n"], row["completed"], row["interrupted"], row["failed"],
+                                                       "%d%%" % round(100.0 * row["completed"] / row["n"])))
+    if not size["by_size"]:
+        lines.append("| - | 0 | 0 | 0 | 0 | n/a |")
+    lines += ["", "크기 칸이 없는 행(미측정) %d — 작업 폴더 · 계획 단계 파일이 없거나 크기를 재지 않는 스킬 · 자동으로 닫힌 행이다. 0 Step 으로 세지 않는다."
+              % size["unmeasured"], ""]
     return lines
 
 
@@ -2293,7 +2769,289 @@ def render_markdown(payload):
     lines.extend(render_harness_section(payload["harness"]))
     if payload.get("artifacts") is not None:
         lines.extend(render_artifact_section(payload["artifacts"]))
+    if "symbol_use" in payload:   # 9b 확장 — 9절 바로 뒤
+        lines.extend(render_symbol_use_lines(payload["symbol_use"]))
+    if payload.get("questions") is not None:
+        lines.extend(render_question_section(payload["questions"]))
+    lines.extend(render_outcome_section(payload.get("outcomes")))
     return "\n".join(lines) + "\n"
+
+
+# ── 9b 확장 — Lead 심볼 도구 호출 · 결과 · MCP 서버별 수 · 영향 스캔 차이율 · 호출 유무 대조(탐색) ──────────
+def _wf_metrics():
+    """워커 점검과 같은 분류기(접두 · 심볼 읽기 도구 허용 목록 · 결과 판독기)를 쓴다 — 이 리포터에 사본을 두지 않는다."""
+    if SCRIPT_DIR not in sys.path:
+        sys.path.insert(0, SCRIPT_DIR)
+    import fz_wf_metrics
+    return fz_wf_metrics
+
+
+def lead_mcp_kind(name, is_error, content):
+    """결과 종류 — 심볼 읽기 호출은 심볼 판독기(빈 JSON 도 빈 결과), 그 밖은 외부 MCP 판독기. success · empty · error."""
+    wfm = _wf_metrics()
+    kind = wfm.symbol_result_kind(is_error, content) if wfm.is_symbol_call(name) else wfm.mcp_result_kind(is_error, content)
+    return {"ok": "success", "content": "success"}.get(kind, kind)
+
+
+SYMBOL_UNDETERMINED_TOP = 0.4   # 판정 불가 비율이 이 이상이면 그 줄을 절 맨 위에 둔다(절반에 가까우면 숨기지 않는다)
+
+
+def tools_languages(work_dir):
+    """작업 폴더 상태 줄의 `(languages: …)` → 하나면 그 언어 · 여럿이면 '여럿' · 못 읽으면 '모름'."""
+    try:
+        first = open(os.path.join(work_dir, "evidence", "tools.md"), encoding="utf-8").readline()
+    except (OSError, UnicodeDecodeError):
+        return "모름"
+    m = re.search(r"\(languages: ([^)]*)\)", first)
+    langs = [x.strip() for x in (m.group(1).split(",") if m else []) if x.strip()]
+    return langs[0] if len(langs) == 1 else ("여럿" if langs else "모름")
+
+
+def impact_scan_diffs(rows):
+    """작업 폴더 evidence/impact-scan.md(fz-plan Gate 1 의 영향 스캔 대조 표) → 언어별 {행, 다른 행}. 한쪽에만 있는 자리가 하나라도 있으면 다른 행이다."""
+    out = {}
+    for wd in sorted({r["work_dir"] for r in rows if isinstance(r.get("work_dir"), str) and r["work_dir"]}):
+        try:
+            text = open(os.path.join(wd, "evidence", "impact-scan.md"), encoding="utf-8").read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        cells = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in text.splitlines() if ln.lstrip().startswith("|")]
+        if not cells or cells[0][:5] != ["심볼", "글자 검색", "심볼 도구", "글자 검색에만", "심볼 도구에만"]:
+            continue
+        slot = out.setdefault(tools_languages(wd), {"rows": 0, "differ": 0})
+        for c in cells[1:]:
+            if len(c) == 5 and all(re.fullmatch(r"\d+", x) for x in c[1:]):
+                slot["rows"] += 1
+                slot["differ"] += 1 if int(c[3]) or int(c[4]) else 0
+    return out
+
+
+def summarize_symbol_use(agg, rows, all_rows):
+    """Lead 의 심볼 읽기 호출(실행 창 안 · 같은 세션) · 결과 종류 · 다른 MCP 의 서버별 수 · 영향 스캔 차이율 · 호출 유무 대조.
+
+    대조는 탐색이다 — 관찰 비교라 인과를 말하지 않는다. (스킬, 크기 구간, 호출 유무)마다 표본 수와 결과 신호(완료 수 · 첫 시도 통과)를
+    함께 낸다. 세션 기록이 없으면 measured False · 수는 None(관측된 0 과 가른다)."""
+    out = {"measured": bool(agg.q_sessions)}
+    if not agg.q_sessions:
+        return out
+    wfm = _wf_metrics()
+    calls = {cid: c for cid, c in agg.mcp_calls.items() if c["in_window"]}
+    sym = {cid: c for cid, c in calls.items() if wfm.is_symbol_call(c["name"])}
+    kinds = collections.Counter(agg.mcp_results.get(cid, "unreadable") for cid in sym)
+    servers = collections.Counter(c["name"].split("__")[1] for cid, c in calls.items() if cid not in sym and c["name"].count("__") >= 2)
+    key = lambda r: (r.get("run_id"), r.get("attempt"))
+    span_of = run_spans(all_rows)
+    by_session = collections.defaultdict(list)
+    for r in rows:
+        if isinstance(r.get("session_id"), str) and r["session_id"]:
+            by_session[r["session_id"]].append(r)
+    per_run, unattributed_ids = collections.Counter(), set()
+    for cid, c in sym.items():
+        hits = [r for r in by_session.get(c["session"], []) if span_covers(span_of[key(r)], c["at"])]
+        if len(hits) == 1:
+            per_run[key(hits[0])] += 1
+        else:
+            unattributed_ids.add(cid)
+    unattributed = len(unattributed_ids)
+    groups = {}
+    no_session = unread_session = 0
+    for r in rows:
+        if not (isinstance(r.get("session_id"), str) and r["session_id"]):
+            no_session += 1
+            continue
+        if r["session_id"] not in agg.q_sessions:   # 그 세션 기록을 읽지 못했다 — 호출 없음이 아니라 미측정이다(대조 밖)
+            unread_session += 1
+            continue
+        steps = r.get("plan_steps")
+        size = next(lab for lo, hi, lab in TASK_SIZE_BUCKETS if steps >= lo and (hi is None or steps <= hi)) if type(steps) is int and steps >= 0 else "크기 미측정"
+        groups.setdefault((str(r.get("skill")), size, per_run[key(r)] > 0), []).append(r)
+    contrast = []
+    for (skill, size, used), grp in sorted(groups.items()):
+        oc = summarize_outcomes(grp, all_rows)
+        contrast.append({"skill": skill, "size": size, "symbol": used, "n": len(grp),
+                         "completed": sum(1 for r in grp if r.get("status") == "completed"),
+                         "first_pass": oc["first_pass"], "gates": oc["gates"]})
+    n_sym = len(sym)
+    undet = len(unattributed_ids | {cid for cid in sym if cid not in agg.mcp_results})   # 한 호출이 두 사유를 가져도 한 번
+    out.update({"lead_symbol_calls": n_sym, "runs_with_symbol": sum(1 for r in rows if per_run[key(r)] > 0), "runs": len(rows),
+                "kinds": {k: kinds[k] for k in ("success", "empty", "error", "unreadable")}, "unattributed": unattributed,
+                "rows_without_session": no_session, "rows_session_unread": unread_session, "servers": dict(sorted(servers.items())),
+                "undetermined": undet,
+                "undetermined_ratio": round(undet / n_sym, 3) if n_sym else None,
+                "impact_scan": impact_scan_diffs(rows), "contrast": contrast})
+    return out
+
+
+def render_symbol_use_lines(su):
+    lines = ["### 9b. Lead 심볼 도구 호출과 대조 (9b 확장 · 대조는 탐색)", ""]
+    if su is None:
+        return lines + ["실행 기록 없음 — Lead 심볼 호출을 실행 창에 맞출 수 없어 미측정(0 이 아니다).", ""]
+    if not su.get("measured"):
+        return lines + ["세션 기록 없음 — Lead 심볼 호출 미측정(0 이 아니다).", ""]
+    k, n = su["kinds"], su["lead_symbol_calls"]
+    undet = ("판정 불가 %d/%d (%s) — 결과 판독 불가 %d · 실행 귀속 불가 %d(겹치면 한 번) · 세션 id 없는 실행 %d · 기록을 읽지 못한 세션의 실행 %d" % (
+        su["undetermined"], n, "%d%%" % round(100 * su["undetermined_ratio"]) if su["undetermined_ratio"] is not None else "n/a",
+        k["unreadable"], su["unattributed"], su["rows_without_session"], su.get("rows_session_unread", 0)))
+    top = su["undetermined_ratio"] is not None and su["undetermined_ratio"] >= SYMBOL_UNDETERMINED_TOP
+    if top:
+        lines += ["⚠️ " + undet + " — 절반에 가까워 아래 수를 읽을 때 먼저 본다", ""]
+    lines.append("Lead 심볼 읽기 호출(기간 안) %d — 실행 창 안(같은 세션) %d · 호출이 있는 실행 %d/%d · 결과: 성공 %d · 빈 결과 %d · 오류 %d · 판독 불가 %d" % (
+        n, n - su["unattributed"], su["runs_with_symbol"], su["runs"], k["success"], k["empty"], k["error"], k["unreadable"]))
+    if not top:
+        lines.append(undet)
+    lines.append("그 밖의 MCP 호출(서버 접두별 — 기록에 나온 접두를 그대로 센다): " + (
+        " · ".join("%s %d" % (srv, c) for srv, c in su["servers"].items()) if su["servers"] else "없음(설치되지 않았거나 호출 0)"))
+    scan = su["impact_scan"]
+    lines.append("영향 스캔 대조 표(evidence/impact-scan.md)의 두 결과가 다른 행: " + (
+        " · ".join("%s %d/%d" % (lang, v["differ"], v["rows"]) for lang, v in sorted(scan.items())) if scan else "표 없음"))
+    lines += ["", "> 아래는 탐색이다 — 관찰 비교라 인과를 말하지 않는다. 같은 스킬 · 같은 크기 구간 안에서 Lead 심볼 호출이 있던 실행과 없던 실행을 "
+              "표본 수와 함께 나란히 둔다.", "",
+              "| 스킬 | 크기 구간 | Lead 심볼 호출 | 실행 | 완료 | 첫 시도 통과 / 게이트 |", "|---|---|---|---|---|---|"]
+    for g in su["contrast"]:
+        lines.append("| %s | %s | %s | %d | %d | %d / %d |" % (g["skill"], g["size"], "있음" if g["symbol"] else "없음", g["n"],
+                                                             g["completed"], g["first_pass"], g["gates"]))
+    if not su["contrast"]:
+        lines.append("| - | - | - | 0 | 0 | 0 / 0 |")
+    return lines + [""]
+
+
+# ── 결과 신호 · 후속 수정 근사 ────────────────────────────────────────────────
+GATE_EVENTS_FILE = "gate-events.jsonl"     # scripts/gate_check.py EVENTS_NAME 과 같은 이름 — 원장 옆(작업 폴더 gates/)
+LEDGER_ABANDON = re.compile(r"^ABANDON: ([A-Za-z0-9_.-]+)[ \t]+\S", re.M)
+LEDGER_DEMOTED = re.compile(r"^[ \t]*EVIDENCE: pending; demoted[ \t]*$", re.M)   # gate_check.py DEMOTED_EVIDENCE
+FOLLOWUP_DAYS = 14
+FOLLOWUP_SKILLS = ("fz-fix", "fz-code")
+
+
+def read_gate_events(gates_dir):
+    """작업 폴더 gates/ 의 사건 줄 목록 — 사건 파일이 없거나 못 읽으면 None(미측정). 꼴이 틀린 줄은 버린다."""
+    path = os.path.join(gates_dir, GATE_EVENTS_FILE)
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    out = []
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(ev, dict) and isinstance(ev.get("id"), str) and _run_ts(ev.get("at")) is not None:
+            out.append(ev)
+    return out
+
+
+def summarize_outcomes(rows, all_rows, now=None):
+    """결과 신호(게이트 사건) · 후속 수정 근사. rows = 기간 안 실행 행 · all_rows = 기간 무관 행(귀속 후보 · 후속 실행).
+
+    사건은 ID 로 한 번만 센다. 귀속은 같은 작업 폴더의 실행 구간(run_spans) 가운데 사건 시각을 덮는 것 — 사건에 세션이 있으면 같은
+    세션만 — 이 정확히 하나일 때다. 기간 밖 실행에 귀속된 사건은 세지 않는다. 첫 시도는 (원장, 게이트, 계약) 의 첫 check 사건이다.
+    포기는 원장의 `ABANDON:` 줄(원장 상태)이고, 사건 파일이 없는 옛 원장은 첫 시도를 역산하지 않고 강등 흔적만 읽는다."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    key = lambda row: (row.get("run_id"), row.get("attempt"))
+    in_window = {key(row) for row in rows}
+    span_of = run_spans(all_rows)
+    out = dict.fromkeys(("dirs_events", "dirs_legacy", "dirs_no_ledger", "gates", "first_pass", "demoted", "abandoned",
+                         "legacy_demoted", "unattributed", "duplicate_ids", "first_unattributed"), 0)
+    seen, first, demoted = set(), {}, set()
+    for wd in sorted({row["work_dir"] for row in rows if isinstance(row.get("work_dir"), str) and row["work_dir"]}):
+        gates_dir = os.path.join(wd, "gates")
+        texts = []
+        for ledger in sorted(glob.glob(os.path.join(gates_dir, "*.md"))):
+            try:
+                texts.append(open(ledger, encoding="utf-8").read())
+            except (OSError, UnicodeDecodeError):
+                continue
+        out["abandoned"] += sum(len(set(LEDGER_ABANDON.findall(t))) for t in texts)
+        events = read_gate_events(gates_dir)
+        if events is None:
+            if texts:
+                out["dirs_legacy"] += 1
+                out["legacy_demoted"] += sum(len(LEDGER_DEMOTED.findall(t)) for t in texts)
+            else:
+                out["dirs_no_ledger"] += 1
+            continue
+        out["dirs_events"] += 1
+        cands = [row for row in all_rows if row.get("work_dir") == wd]
+        for ev in sorted(events, key=lambda e: _run_ts(e["at"])):
+            if ev["id"] in seen:
+                out["duplicate_ids"] += 1
+                continue
+            seen.add(ev["id"])
+            at, sid = _run_ts(ev["at"]), ev.get("session")
+            hits = [row for row in cands if (not sid or row.get("session_id") == sid) and span_covers(span_of[key(row)], at)]
+            owner = key(hits[0]) if len(hits) == 1 else None
+            if ev.get("type") == "check":
+                # 첫 시도는 귀속과 무관하게 가장 이른 check 다 — 귀속하지 못한 첫 시도 뒤의 통과를 첫 시도로 세지 않는다
+                first.setdefault((ev.get("ledger"), ev.get("gate"), ev.get("contract")), (ev.get("result"), owner))
+            if owner is None:
+                out["unattributed"] += 1
+                continue
+            if ev.get("type") == "demote" and owner in in_window:
+                demoted.add((ev.get("ledger"), ev.get("gate"), ev["id"]))
+    mine_first = [res for res, owner in first.values() if owner in in_window]
+    out["first_unattributed"] = sum(1 for _, owner in first.values() if owner is None)
+    out["gates"], out["first_pass"], out["demoted"] = len(mine_first), sum(1 for res in mine_first if res == "PASS"), len(demoted)
+    out["followup"] = followup_fixes(rows, all_rows, now)
+    return out
+
+
+def followup_fixes(rows, all_rows, now):
+    """완료로 끝난 구현(fz-code) 실행 뒤 FOLLOWUP_DAYS 안에 같은 작업 폴더에서 새로 시작한 수정 · 구현 실행 수.
+
+    같은 실행의 재시도(같은 run_id 의 앞 시도가 중단 · 실패로 끝난 다음 시도)는 뺀다. 창이 아직 안 끝난 시작점은 따로 센다."""
+    status_of = {(row.get("run_id"), row.get("attempt")): row.get("status") for row in all_rows}
+    window = datetime.timedelta(days=FOLLOWUP_DAYS)
+    out = dict.fromkeys(("starts", "with_followup", "followups", "open_window", "no_work_dir"), 0)
+    for row in rows:
+        t0 = _run_ts(row.get("ended_at"))
+        if row.get("skill") != "fz-code" or row.get("status") != "completed" or t0 is None:
+            continue
+        wd = row.get("work_dir")
+        if not isinstance(wd, str) or not wd:
+            out["no_work_dir"] += 1
+            continue
+        if t0 + window > now:
+            out["open_window"] += 1
+            continue
+        n = 0
+        for other in all_rows:
+            started = _run_ts(other.get("started_at"))
+            if other.get("work_dir") != wd or other.get("skill") not in FOLLOWUP_SKILLS or not (t0 < started <= t0 + window):
+                continue
+            prev = status_of.get((other.get("run_id"), other.get("attempt", 0) - 1)) if type(other.get("attempt")) is int else None
+            if prev in ("interrupted", "failed"):
+                continue
+            n += 1
+        out["starts"] += 1
+        out["followups"] += n
+        out["with_followup"] += 1 if n else 0
+    return out
+
+
+def render_outcome_section(oc):
+    if oc is None:
+        return ["## 11. 결과 신호 (게이트 실행 사건)", "", "실행 기록 없음 — 결과 신호 · 후속 수정 미측정(0 이 아니다).", ""]
+    lines = ["## 11. 결과 신호 (게이트 실행 사건)", "",
+             "> 실행 기록의 작업 폴더에서 원장 옆 사건 파일(`gates/%s`)을 읽는다. 사건은 고유 ID 로 한 번만 세고 세션 ID 와 시각으로 실행에 "
+             "귀속한다(세션 없는 사건은 시각이 들어맞는 실행이 하나일 때만). CHECK 실패 수와 리뷰가 찾은 이슈 수는 분모가 달라 합치지 않는다. "
+             "되돌림(revert)은 이 자료로 잴 수 없다 — 대상 저장소 이력을 읽어야 하고 이번 범위 밖이다." % GATE_EVENTS_FILE, "",
+             "| 항목 | 값 |", "|---|---|",
+             "| 작업 폴더 — 사건 있음 · 옛 원장(미측정) · 원장 없음 | %d · %d · %d |" % (oc["dirs_events"], oc["dirs_legacy"], oc["dirs_no_ledger"]),
+             "| 첫 시도 통과 / 게이트 | %d / %d%s |" % (oc["first_pass"], oc["gates"],
+                                                    " (%d%%)" % round(100.0 * oc["first_pass"] / oc["gates"]) if oc["gates"] else ""),
+             "| 강등(충족에서 떨어진 판정) | %d |" % oc["demoted"],
+             "| 포기(원장의 ABANDON) | %d |" % oc["abandoned"],
+             "| 옛 원장의 강등 흔적 | %d |" % oc["legacy_demoted"],
+             "| 귀속 불가 사건 · 겹친 ID | %d · %d |" % (oc["unattributed"], oc["duplicate_ids"]),
+             "| 첫 시도가 귀속 불가라 뺀 게이트 | %d |" % oc.get("first_unattributed", 0), ""]
+    fu = oc["followup"]
+    lines += ["### 11b. 후속 수정 근사", "",
+              "> 완료로 끝난 구현 실행 뒤 %d일 안에 같은 작업 폴더에서 새로 시작한 수정 · 구현 실행 수다. 같은 실행의 재시도(중단 · 실패 뒤 다음 시도)는 "
+              "뺀다. %d일이 아직 지나지 않은 시작점은 따로 센다." % (FOLLOWUP_DAYS, FOLLOWUP_DAYS), "",
+              "| 시작점(창 닫힘) | 후속 있음 | 후속 실행 | 창 안 끝남 | 작업 폴더 없음 |", "|---|---|---|---|---|",
+              "| %d | %d | %d | %d | %d |" % (fu["starts"], fu["with_followup"], fu["followups"], fu["open_window"], fu["no_work_dir"]), ""]
+    return lines
 
 
 # ── 6. 실행 ─────────────────────────────────────────────────────────────────
@@ -2312,10 +3070,14 @@ def run_report(args):
     last_snapshot = read_last_snapshot(telemetry_dir)
     collected_runs = collect_runs(os.path.expanduser(args.runs_root), since, until)
     runs = summarize_runs(collected_runs)
-    harness = summarize_harness(collected_runs["rows"])
+    harness = summarize_harness(collected_runs["rows"], harness_review_date(os.path.expanduser(args.plugin_root)))
 
     payload = build_payload(args, agg, wf_rows, unknown, findings, static_rows, static_err, last_snapshot, runs, harness)
     payload["artifacts"] = collect_artifact_rates(collected_runs["rows"], os.path.expanduser(args.plugin_root))
+    all_runs = collect_runs(os.path.expanduser(args.runs_root))   # 귀속은 기간 무관 행으로 — 기간 앞에 시작한 실행의 질문도 넣는다
+    payload["questions"] = summarize_questions(agg, all_runs["rows"] if all_runs["files"] else None, collected_runs["rows"])
+    payload["outcomes"] = summarize_outcomes(collected_runs["rows"], all_runs["rows"]) if all_runs["files"] else None   # 실행 기록 없음 = 미측정
+    payload["symbol_use"] = summarize_symbol_use(agg, collected_runs["rows"], all_runs["rows"]) if all_runs["files"] else None
 
     if args.out:
         out_path = os.path.expanduser(args.out)
@@ -2451,6 +3213,85 @@ def _write_selftest_tree(base):
                      "| 2026-08-22 | F-092-local | main abc1234 | applied — scripts/x.py |\n"
                      "| 2026-08-23 | F-093-stale | 관측 부족 | expired — 수동 처분(--dispose) |\n")
     return os.path.join(base, "projects"), findings_dir
+
+
+SELFTEST_RAW = "zq7-원문"   # 질문 · 선택지 · 답 · 그 밖 머리표에 넣는 표지 — 리포트 · JSON · 판독 상태 어디에도 나오면 안 된다
+
+
+def _write_question_fixture(base):
+    """질문 판독(1b) 자료 — 세션 qs1 의 호출 qa ~ qj(기간 밖 qz), 같은 호출의 재기록(같은 파일 · 재개한 세션 qs1b),
+    서브에이전트 입력 줄, 그리고 qs1 의 실행 행(겹침 · 끝 없는 중단 · 재개로 닫힌 앞 시도)과 다른 세션 · 세션 id 없는 긴 실행 행.
+    (projects, runs) 를 돌려준다."""
+    projects = os.path.join(base, "projects", "-q")
+    os.makedirs(os.path.join(projects, "qs1", "subagents"))
+
+    def at(hms, day="2026-08-10"):
+        return "%sT%sZ" % (day, hms)
+
+    def item(header, multi=False):
+        return {"question": "%s %s?" % (SELFTEST_RAW, header), "header": header, "multiSelect": multi,
+                "options": [{"label": SELFTEST_RAW + "-첫", "description": SELFTEST_RAW}, {"label": SELFTEST_RAW + "-둘", "description": ""}]}
+
+    def prompt(hms, sid="qs1", **extra):
+        return dict({"type": "user", "timestamp": at(hms), "sessionId": sid, "message": {"content": SELFTEST_RAW + " 요청"}}, **extra)
+
+    def ask(hms, cid, items, sid="qs1", day="2026-08-10"):
+        return {"type": "assistant", "timestamp": at(hms, day), "sessionId": sid, "message": {"id": "m-" + cid, "content": [
+            {"type": "tool_use", "id": cid, "name": "AskUserQuestion", "input": {"questions": items}}]}}
+
+    def reply(hms, cid, items, picks=None, sid="qs1", result=None, is_error=None):
+        """picks — 문항마다 선택지 번호 · 번호 튜플(다중 선택) · 문자열(직접 입력). picks 가 없으면 result 를 그대로 싣는다."""
+        if picks is not None:
+            labels = [[o["label"] for o in i["options"]] for i in items]
+            result = {"questions": items, "answers": {i["question"]: (", ".join(labels[n][k] for k in p) if isinstance(p, tuple) else
+                                                                     labels[n][p] if isinstance(p, int) else p)
+                                                      for n, (i, p) in enumerate(zip(items, picks))}}
+        block = {"type": "tool_result", "tool_use_id": cid, "content": "answered"}
+        if is_error:
+            block["is_error"] = True
+        return {"type": "user", "timestamp": at(hms), "sessionId": sid, "message": {"content": [block]}, "toolUseResult": result}
+
+    qa, qb, qc = [item("작업 폴더")], [item("모드"), item("GPT 모델")], [item("Phase 4")]
+    qd, qe, qf, qg = [item(SELFTEST_RAW, multi=True)], [item("Phase 4")], [item("모드")], [item("모드")]
+    qh, qi, qj = [item("확인")], [item("Phase 4")], [item("확인")]
+    lines = [
+        prompt("09:00:00"),
+        ask("09:00:10", "qa", qa), reply("09:01:10", "qa", qa, [0]),                    # 작업 폴더 · 첫 실행 앞
+        ask("09:02:00", "qb", qb), reply("09:05:00", "qb", qb, [1, 0]),                 # 모드 + GPT 문항 · 같은 턴의 q1 시작(09:05:30)
+        ask("09:10:00", "qc", qc), reply("09:12:00", "qc", qc, ["직접 쓴 " + SELFTEST_RAW]),   # 승인 · 직접 입력 · q1 안
+        ask("09:15:00", "qd", qd), reply("09:16:00", "qd", qd, [(0, 1)]),               # 그 밖 · 다중 선택 · q1 안
+        ask("09:20:00", "qe", qe), reply("09:20:30", "qe", qe, result="거부 " + SELFTEST_RAW, is_error=True),   # 승인 · 거부
+        ask("09:25:00", "qf", qf),                                                       # 모드 · 답 기록 없음 · 다음 시작 전에 입력 줄이 있다
+        ask("09:35:00", "qg", qg), reply("09:36:00", "qg", qg, [0]),                    # 모드 · q1 끝(09:30) 뒤 · 다음 시작 전에 입력 줄
+        prompt("09:40:00"),
+        ask("09:50:00", "qc", qc), reply("09:51:00", "qc", qc, [0]),                    # compact 뒤 재기록 — 호출 · 답 모두 처음 것만
+        ask("10:15:00", "qh", qh), reply("10:17:00", "qh", qh, [0]),                    # q2 · q3 가 겹친 구간
+        ask("11:40:00", "qi", qi), reply("11:41:00", "qi", qi, [0]),                    # q6 시도 2 안 — 시도 1 은 시도 2 시작으로 닫혔다
+        ask("13:30:00", "qj", qj), reply("13:31:00", "qj", qj, result=None),            # 끝 없는 중단 행 q4 뒤 · 답 꼴 판독 실패
+        ask("10:00:00", "qz", [item("Phase 4")], day="2026-07-01"),                      # 기간 밖
+    ]
+    with open(os.path.join(projects, "qs1.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+    with open(os.path.join(projects, "qs1", "subagents", "agent-w.jsonl"), "w", encoding="utf-8") as handle:   # 워커 작업 지시 — 턴 경계 아님
+        handle.write(json.dumps(prompt("09:03:00", isSidechain=True), ensure_ascii=False) + "\n")
+    with open(os.path.join(projects, "qs1b.jsonl"), "w", encoding="utf-8") as handle:   # 재개한 세션 — qb 의 호출 · 답이 다시 실린다
+        handle.write("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in (
+            ask("09:02:00", "qb", qb, sid="qs1b"), reply("09:05:00", "qb", qb, [1, 0], sid="qs1b"), prompt("12:00:00", sid="qs1b"))))
+    runs = os.path.join(base, "runs")
+    os.makedirs(os.path.join(runs, "p1"))
+    plan = [("q1", 1, "fz-code", "full", "completed", "09:05:30", "09:30:00", "qs1"),
+            ("q2", 1, "fz-plan", "light", "completed", "10:00:00", "10:30:00", "qs1"),
+            ("q3", 1, "fz-search", "light", "completed", "10:10:00", "10:40:00", "qs1"),
+            ("q6", 1, "fz-review", "light", "interrupted", "11:00:00", None, "qs1"),
+            ("q6", 2, "fz-review", "light", "completed", "11:30:00", "11:50:00", "qs1"),
+            ("q4", 1, "fz-fix", "light", "interrupted", "13:00:00", None, "qs1"),
+            ("q9", 1, "fz-plan", "full", "completed", "08:00:00", "15:00:00", "other-session"),
+            ("q8", 1, "fz-fix", "light", "completed", "09:00:00", "14:00:00", None)]   # 세션 id 없음 — 대조 밖으로 센다
+    with open(os.path.join(runs, "p1", "runs.jsonl"), "w", encoding="utf-8") as handle:
+        for run_id, attempt, skill, mode, status, start, end, sid in plan:
+            handle.write(json.dumps({"schema": 1, "run_id": run_id, "attempt": attempt, "skill": skill, "mode": mode, "status": status,
+                                     "started_at": at(start), "ended_at": at(end) if end else None, "session_id": sid}) + "\n")
+    return os.path.join(base, "projects"), runs
 
 
 def self_test():
@@ -2699,6 +3540,70 @@ def self_test():
           [{"skill": "fz-plan", "mode": "light", "n": 2, "completed": 1, "interrupted": 1, "failed": 0, "wall_median_min": 10.0}])
     late = collect_runs(runs_root, parse_day("2026-08-02"), until)
     check("실행 기록 — 기간 밖 행은 빠지고 못 읽은 행 · 열린 표지는 그대로 센다", (len(late["rows"]), late["unreadable"], late["open"]), (1, 2, 2))
+    sized = [{"mode": "light", "status": "completed", "plan_steps": 2, "plan_files": 3},
+             {"mode": "light", "status": "interrupted", "plan_steps": 5, "plan_files": 7},
+             {"mode": "full", "status": "failed", "plan_steps": 10, "plan_files": 20},
+             {"mode": "full", "status": "completed"},                                        # 칸 없음 — 미측정
+             {"mode": "light", "status": "completed", "plan_steps": True, "plan_files": 1}]   # bool 은 정수가 아니다 — 미측정
+    ts = summarize_task_size(sized)
+    check("일의 크기 — 모드별 분포 · Step 구간별 완료 · 중단 · 실패 · 칸 없는 행은 미측정",
+          (ts["measured"], ts["unmeasured"], [(m["mode"], m["n"], m["steps_median"], m["steps_max"], m["files_max"]) for m in ts["by_mode"]],
+           [(b["bucket"], b["n"], b["completed"], b["interrupted"], b["failed"]) for b in ts["by_size"]]),
+          (3, 2, [("full", 1, 10, 10, 20), ("light", 2, 3.5, 5, 7)],
+           [("Step 0-3", 1, 1, 0, 0), ("Step 4-8", 1, 0, 1, 0), ("Step 9+", 1, 0, 0, 1)]))
+    # 결과 신호 · 후속 수정 — 사건 파일 있는 폴더 A · 옛 원장 폴더 B
+    oa, ob = os.path.join(base, "oc-a"), os.path.join(base, "oc-b")
+    for d in (oa, ob):
+        os.makedirs(os.path.join(d, "gates"))
+    open(os.path.join(oa, "gates", "plan.md"), "w").write("# Gates\n\n- [ ] G9: x\n  EVIDENCE: pending\nABANDON: G9 범위 밖\n")
+    open(os.path.join(ob, "gates", "plan.md"), "w").write("# Gates\n\n- [ ] G1: x\n  EVIDENCE: pending; demoted\nABANDON: G2 범위 밖\n")
+    ev = lambda i, t, gate, at, sid=None, res=None: json.dumps(dict({"schema": 1, "id": i * 32, "type": t, "ledger": "l1", "gate": gate,
+                                                                     "kind": "step", "contract": "k1", "at": at},
+                                                                    **({"session": sid} if sid else {}), **({"result": res} if res else {})))
+    open(os.path.join(oa, "gates", GATE_EVENTS_FILE), "w").write("\n".join([
+        ev("a", "check", "G1", "2026-11-01T10:30:00Z", "s1", "PASS"),
+        ev("b", "check", "G2", "2026-11-01T10:40:00Z", "s1", "FAIL"),
+        ev("c", "check", "G2", "2026-11-01T10:50:00Z", "s1", "PASS"),
+        ev("c", "check", "G2", "2026-11-01T10:50:00Z", "s1", "PASS"),            # 같은 ID 두 줄 — 한 번만
+        ev("d", "demote", "G1", "2026-11-05T10:30:00Z", "s2"),                    # 끝 없는 중단 행(다음 시도 전까지 열림)에 귀속
+        ev("e", "check", "G3", "2026-11-05T13:30:00Z", None, "PASS"),             # 세션 없음 · 두 실행이 덮음 — 귀속 불가
+        ev("f", "check", "G4", "2026-11-05T13:30:00Z", "s3", "PASS"),             # 같은 시각이어도 세션이 하나로 좁힌다
+        "not json"]) + "\n")
+    row = lambda rid, att, skill, sid, st, en, status, wd: {"run_id": rid, "attempt": att, "skill": skill, "mode": "light", "session_id": sid,
+                                                           "started_at": st, "ended_at": en, "status": status, "work_dir": wd}
+    oc_rows = [row("c1", 1, "fz-code", "s1", "2026-11-01T10:00:00Z", "2026-11-01T12:00:00Z", "completed", oa),
+               row("f1", 1, "fz-fix", "s2", "2026-11-05T10:00:00Z", None, "interrupted", oa),
+               row("f1", 2, "fz-fix", "s2", "2026-11-05T13:00:00Z", "2026-11-05T14:00:00Z", "completed", oa),   # 중단 뒤 재시도 — 후속 아님
+               row("v1", 1, "fz-review", "s3", "2026-11-05T13:15:00Z", "2026-11-05T13:45:00Z", "completed", oa),
+               row("c1", 2, "fz-code", "s1", "2026-11-30T10:00:00Z", "2026-11-30T11:00:00Z", "completed", oa),  # 14일 밖
+               row("c2", 1, "fz-code", "s4", "2026-12-01T10:00:00Z", "2026-12-05T10:00:00Z", "completed", ob)]  # 창 안 끝남
+    oc = summarize_outcomes(oc_rows, oc_rows, now=_run_ts("2026-12-09T00:00:00Z"))
+    check("결과 신호 — 첫 시도 통과 2/3 · 강등 1 · 사건 있는 폴더 1 · 옛 원장 1",
+          (oc["first_pass"], oc["gates"], oc["demoted"], oc["dirs_events"], oc["dirs_legacy"]), (2, 3, 1, 1, 1))
+    check("사건 ID 중복 제거 — 같은 ID 두 줄은 한 번(정상 재시도는 다른 ID 라 G2 는 FAIL 이 첫 시도)", oc["duplicate_ids"], 1)
+    check("귀속 후보 둘이면 귀속 불가 — 세션 없는 사건이 두 실행 구간에 걸친다", oc["unattributed"], 1)
+    check("포기는 원장 상태 — 폴더마다 ABANDON 줄(사건 파일 유무와 무관)", oc["abandoned"], 2)
+    check("옛 원장 미측정 — 사건 파일 없는 원장은 첫 시도를 역산하지 않고 강등 흔적만", (oc["legacy_demoted"], oc["gates"]), (1, 3))
+    fu = oc["followup"]
+    check("후속 수정 — 완료 구현 뒤 14일 안 새 수정 1 · 14일 밖 제외 · 창 안 끝난 시작점 따로",
+          (fu["starts"], fu["with_followup"], fu["followups"], fu["open_window"]), (1, 1, 1, 2))   # 창 안 끝남 = 11-30 의 둘째 시도 · c2
+    check("재시도 제외 — 중단 뒤 같은 실행의 다음 시도는 후속으로 세지 않는다(세면 2)", fu["followups"], 1)
+    check("결과 신호 — 기간 밖 실행에 귀속된 사건은 세지 않는다",
+          summarize_outcomes(oc_rows[3:], oc_rows, now=_run_ts("2026-12-09T00:00:00Z"))["gates"], 1)
+    check("결과 신호 — 실행 기록 없음은 미측정 한 줄(0 표를 찍지 않는다)",
+          (render_outcome_section(None)[2].startswith("실행 기록 없음"), any("| 0 / 0 |" in ln for ln in render_outcome_section(None))), (True, False))
+    oc_c = os.path.join(base, "oc-c")
+    os.makedirs(os.path.join(oc_c, "gates"))
+    open(os.path.join(oc_c, "gates", GATE_EVENTS_FILE), "w").write("\n".join([
+        ev("p", "check", "G7", "2026-11-03T10:30:00Z", None, "FAIL"),     # 두 실행이 덮어 귀속 불가 — 그래도 이것이 첫 시도다
+        ev("q", "check", "G7", "2026-11-03T10:45:00Z", "x1", "PASS")]) + "\n")
+    rows_c = [row("rx", 1, "fz-code", "x1", "2026-11-03T10:00:00Z", "2026-11-03T11:00:00Z", "completed", oc_c),
+              row("ry", 1, "fz-plan", "x2", "2026-11-03T10:00:00Z", "2026-11-03T11:00:00Z", "completed", oc_c)]
+    occ = summarize_outcomes(rows_c, rows_c, now=_run_ts("2026-12-09T00:00:00Z"))
+    check("결과 신호 — 귀속하지 못한 첫 시도 뒤의 통과는 첫 시도 통과로 세지 않는다",
+          (occ["first_pass"], occ["gates"], occ["first_unattributed"]), (0, 0, 1))
+    check("결과 신호 — 리포트 §11 · 되돌림은 잴 수 없다는 머리말", ("## 11. 결과 신호" in "\n".join(render_outcome_section(oc)),
+                                                         "되돌림(revert)은 이 자료로 잴 수 없다" in "\n".join(render_outcome_section(oc))), (True, True))
     no_runs = collect_runs(os.path.join(base, "없는-runs"))
     check("실행 기록 — 루트 없음 = 0행 · 열린 표지 0", (no_runs["rows"], no_runs["open"]), ([], 0))
     # Harness 판정(experiment-log.md §5.4) — A 는 10회 이슈 0 · B 는 10회 이슈 있음 · C 는 9회(경계 바로 아래) · 다른 스킬의 같은 이름 A 는 따로
@@ -2722,6 +3627,58 @@ def self_test():
           ([], {"runs": 0, "gpt_unique_findings": None, "claude_unique_findings": None, "convergent_findings": None, "total_findings": None}))
     check("Harness — 판정 경계(9 · 10)", [harness_verdict(9, 0), harness_verdict(10, 0), harness_verdict(10, 1)],
           ["preliminary", "neutral-candidate", "load-bearing"])
+    cov_rows = [{"skill": "fz-review", "gate_issues": {"G": 0}}, {"skill": "fz-review", "gate_issues": {"G": None, "H": 2}},
+                {"skill": "fz-peer-review"}, {"skill": "fz-review"}, {"skill": "fz-plan", "gate_issues": {"G": 1}}]
+    cov = summarize_harness(cov_rows, "2027-01-31")
+    check("기록 덮임 — 리뷰 계열 행 중 Gate 칸을 적은 행(미실행 null 도 기록 · 칸 없음은 미기록 · 리뷰 밖 스킬은 분모 밖)",
+          (cov["coverage"], [(g["skill"], g["gate"], g["runs"], g["unrun"]) for g in cov["gates"]]),
+          ({"review_rows": 4, "with_gates": 2}, [("fz-plan", "G", 1, 0), ("fz-review", "G", 1, 1), ("fz-review", "H", 1, 0)]))
+    cov_md = "\n".join(render_harness_section(cov))
+    check("출처 보류 표기 — 기계 출처가 없는 리뷰 경로(fz-peer-review)는 출처 보류 · 있는 경로는 출처를 적는다",
+          ("Gate 칸 출처 fz-peer-review: 출처 보류" in cov_md, "Gate 칸 출처 fz-review: 작업 폴더 review/self-review.md" in cov_md,
+           "기록 덮임: 2 / 4 행 (50%)" in cov_md), (True, True, True))
+    check("보류 재검토일 — preliminary Gate 에 가이드 신호 표의 재검토일 · 판정 난 Gate 는 -",
+          ([g["review_date"] for g in cov["gates"]], "| fz-review | G | 1 | 0 | preliminary | 1 | 2027-01-31 |" in cov_md,
+           summarize_harness(h_rows, "2027-01-31")["gates"][1]["review_date"]), (["2027-01-31"] * 3, True, None))
+    no_due = summarize_harness(cov_rows, None)
+    guide = os.path.join(base, "guide-root")
+    os.makedirs(os.path.join(guide, "guides"))
+    open(os.path.join(guide, "guides", "harness-engineering.md"), "w").write(
+        "| 신호 | 출처 | 쓰는 결정 | 기준선 | 재검토 |\n|---|---|---|---|---|\n| 게이트 기록 덮임 | x | y | z | 2027-01-31 |\n")
+    guide_no = os.path.join(base, "guide-root-no")
+    os.makedirs(os.path.join(guide_no, "guides"))
+    open(os.path.join(guide_no, "guides", "harness-engineering.md"), "w").write("| 게이트 기록 덮임 | x | y | z | 소유자가 정함 |\n")
+    guide_bad = os.path.join(base, "guide-root-bad")
+    os.makedirs(os.path.join(guide_bad, "guides"))
+    open(os.path.join(guide_bad, "guides", "harness-engineering.md"), "w").write("| 게이트 기록 덮임 | x | y | z | 2027-02-30 |\n")
+    check("보류 날짜 없음 — 가이드 표에 날짜가 없거나 달력에 없는 날이거나 가이드가 없으면 None · 리포트는 '날짜 없음'",
+          (harness_review_date(guide), harness_review_date(guide_no), harness_review_date(os.path.join(base, "없음")), harness_review_date(guide_bad),
+           "| fz-review | H | 1 | 2 | preliminary | 0 | 날짜 없음 |" in "\n".join(render_harness_section(no_due))),
+          ("2027-01-31", None, None, None, True))
+    mq_rows = [{"run_id": "r1", "attempt": 1, "recommended": "light", "reason": "source=gate", "session_id": "s1"},
+               {"run_id": "r2", "attempt": 1, "recommended": "light", "reason": "source=gate · x", "session_id": "s1"},
+               {"run_id": "r3", "attempt": 1, "recommended": "light", "reason": "source=gate", "session_id": "s9"},
+               {"run_id": "r4", "attempt": 1, "recommended": "light", "reason": "source=gate"},
+               {"run_id": "r5", "attempt": 1, "recommended": "full", "reason": "source=gate", "session_id": "s1"},
+               {"run_id": "r6", "attempt": 1, "recommended": "light", "reason": "source=default", "session_id": "s1"}]
+    check("정지 질문 유형 — 정본 머리표 넷(범위 확인 · 크기 정지 · 범위 이탈 · 마찰 정지)을 유형으로 가르고 변형 머리표는 그 밖",
+          [question_type({"header": h}) for h in ("범위 확인", "크기 정지", "범위 이탈", "마찰 정지", "크기정지", " 크기 정지 ")],
+          ["scope", "size_stop", "scope_exit", "friction", "other", "size_stop"])
+    sq = {"by_type": {t: {"calls": c} for t, c in zip(QUESTION_TYPES, (1, 1, 0, 2, 3, 1, 4, 9))}}
+    check("범위 안 크기 정지 — 크기 정지(범위 안)와 범위 이탈을 따로 세고 세션 기록이 없으면 n/a",
+          (stop_rule_counts(sq, []), stop_rule_counts({"by_type": None}, None)),
+          ({"scope": 2, "size_stop": 3, "scope_exit": 1, "friction": 4, "fix_to_code": 0},
+           {"scope": None, "size_stop": None, "scope_exit": None, "friction": None, "fix_to_code": None}))
+    ft = [{"session_id": "a", "skill": "fz-fix", "started_at": "2026-08-01T10:00:00Z"},
+          {"session_id": "a", "skill": "fz-code", "started_at": "2026-08-01T11:00:00Z"},
+          {"session_id": "b", "skill": "fz-code", "started_at": "2026-08-01T09:00:00Z"},
+          {"session_id": "b", "skill": "fz-fix", "started_at": "2026-08-01T10:00:00Z"},
+          {"session_id": "c", "skill": "fz-fix", "started_at": "2026-08-01T10:00:00Z"},
+          {"session_id": "d", "skill": "fz-code", "started_at": "2026-08-01T11:00:00Z"},
+          {"skill": "fz-fix", "started_at": "2026-08-01T10:00:00Z"}, {"skill": "fz-code", "started_at": "2026-08-01T11:00:00Z"}]
+    check("수정에서 구현으로 전환 — 같은 세션에서 fz-fix 다음 fz-code 만(역순 · 다른 세션 · 세션 없는 행은 세지 않는다)", fix_to_code(ft), 1)
+    check("모드 질문 대조 — 추천 light · 출처 질문 행을 물음 확인 · 물음 없음 · 판정 불가로(다른 행은 세지 않는다)",
+          mode_question_rows(mq_rows, {("r1", 1)}, {"s1"}), {"confirmed": 1, "none": 1, "undetermined": 2})
 
     # --json 경로도 실제로 실행한다 — 한 번도 안 돈 직렬화는 검증된 것이 아니다.
     args_json = argparse.Namespace(**vars(args))
@@ -2766,6 +3723,8 @@ def self_test():
     check("리포트에 §3 표 존재", "## 3. 워크플로별 실행과 스테이지 기여도" in text, True)
     check("리포트에 §7 실행 기록", "## 7. 실행 기록" in text, True)
     check("리포트 §7 — 열린 채 남은 시도", "열린 채 남은 시도 2(그중 24시간 넘은 것 1)" in text, True)
+    check("일의 크기 — 리포트 §7b 절과 미측정 줄(크기 칸 없는 실행 기록 2행)", ("### 7b. 일의 크기" in text, "크기 칸이 없는 행(미측정) 2 " in text),
+          (True, True))
     check("리포트에 §8 Gate 기여도 · 기록 없음", ("## 8. Gate 기여도 (Harness Metrics)" in text, "| - | - | 0 | n/a | 기록 없음 |" in text),
           (True, True))
     check("리포트에 0건 경고 문구 없음(분모>0)", "측정 실패를 먼저 의심하라" in text, False)
@@ -3136,6 +4095,150 @@ def self_test():
               (codes, "ARTIFACT_RATE_FAIL 1" in out.getvalue(), "ARTIFACT_RATE_UNRUN" in out.getvalue(),
                "안 부른 선언 도구 1 — fz:lens:Grep" in out.getvalue(), "MCP_SWEEP 기록 1 · 의심 1" in out.getvalue(), "MCP_SWEEP 기록 없음" in out.getvalue()),
               ((1, 2), True, True, True, True, True))
+
+    # 9b 확장 — Lead 심볼 호출 · 결과 종류 · 서버별 수 · 영향 스캔 차이율 · 호출 유무 대조(탐색)
+    with tempfile.TemporaryDirectory() as t:
+        lp = os.path.join(t, "projects", "-l")
+        os.makedirs(lp)
+        ts = lambda hms: "2026-08-10T%sZ" % hms
+        use = lambda hms, cid, name, sid="ls1", **x: dict({"type": "assistant", "timestamp": ts(hms), "sessionId": sid, "message": {
+            "id": "m-" + cid, "content": [{"type": "tool_use", "id": cid, "name": name, "input": {}}]}}, **x)
+        res = lambda hms, cid, body, sid="ls1": {"type": "user", "timestamp": ts(hms), "sessionId": sid, "message": {
+            "content": [{"type": "tool_result", "tool_use_id": cid, "content": [{"type": "text", "text": body}]}]}}
+        S = "mcp__plugin_fz_serena__"
+        lines = [use("10:05:00", "c1", S + "find_symbol"), res("10:05:30", "c1", '[{"name": "X"}]'),
+                 use("10:06:00", "c2", S + "find_referencing_symbols"), res("10:06:30", "c2", "[]"),
+                 use("10:07:00", "c3", S + "get_symbols_overview"), res("10:07:30", "c3", "Error executing tool: boom"),
+                 use("10:08:00", "c4", S + "find_symbol"),                                                  # 결과 없음 — 판독 불가
+                 use("10:09:00", "c5", "mcp__codegraph__codegraph_explore"), res("10:09:30", "c5", "x"),
+                 use("10:10:00", "c6", S + "activate_project"), res("10:10:30", "c6", "ok"),                # 준비 호출 — 심볼 호출 아님
+                 use("10:11:00", "c7", S + "find_symbol", isSidechain=True),                               # 워커 줄 — 워커 점검 몫
+                 use("12:00:00", "c8", S + "find_symbol"), res("12:00:30", "c8", "[1]")]                    # 실행 창 밖 — 귀속 불가
+        with open(os.path.join(lp, "ls1.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n")
+        with open(os.path.join(lp, "ls2.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "user", "timestamp": ts("10:01:00"), "sessionId": "ls2", "message": {"content": "x"}}) + "\n")
+        wd_a = os.path.join(t, "wd-a")
+        os.makedirs(os.path.join(wd_a, "evidence"))
+        open(os.path.join(wd_a, "evidence", "tools.md"), "w").write("Serena: active /x @abc1234 (languages: python) · 꼬리\n")
+        open(os.path.join(wd_a, "evidence", "impact-scan.md"), "w").write(
+            "| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |\n|---|---|---|---|---|\n| `Foo` | 3 | 3 | 0 | 0 |\n| `Bar` | 2 | 4 | 0 | 2 |\n")
+        row = lambda rid, sid, wd: {"run_id": rid, "attempt": 1, "skill": "fz-plan", "mode": "light", "session_id": sid, "status": "completed",
+                                    "started_at": ts("10:00:00"), "ended_at": ts("11:00:00"), "plan_steps": 3, "work_dir": wd}
+        su_rows = [row("a", "ls1", wd_a), row("b", "ls2", os.path.join(t, "wd-b")), row("c", None, os.path.join(t, "wd-c"))]
+        sagg = collect_transcripts(os.path.join(t, "projects"), parse_day("2026-08-01"), parse_day("2026-09-01"))
+        su = summarize_symbol_use(sagg, su_rows, su_rows)
+        check("Lead 심볼 호출 — 실행 창 안 메인 줄의 심볼 읽기 호출만(워커 줄 · 준비 호출 제외) · 실행 귀속 · 호출 있는 실행 1/3",
+              (su["lead_symbol_calls"], su["runs_with_symbol"], su["runs"], su["unattributed"]), (5, 1, 3, 1))
+        check("심볼 호출 결과 분류 — 성공 · 빈 결과(빈 JSON) · 오류(Serena 오류 머리말) · 판독 불가(결과 없음)",
+              su["kinds"], {"success": 2, "empty": 1, "error": 1, "unreadable": 1})
+        su_md = "\n".join(render_symbol_use_lines(su))
+        check("MCP 서버별 호출 — 기록에 나온 서버 접두를 그대로 센다(심볼 읽기 밖) · 없으면 '없음'",
+              (su["servers"], "codegraph 1" in su_md, "없음(설치되지 않았거나 호출 0)" in "\n".join(render_symbol_use_lines(dict(su, servers={})))),
+              ({"codegraph": 1, "plugin_fz_serena": 1}, True, True))
+        check("영향 스캔 차이율 — 언어별 두 결과가 다른 행(언어는 그 작업 폴더 상태 줄)", (su["impact_scan"], "python 1/2" in su_md),
+              ({"python": {"rows": 2, "differ": 1}}, True))
+        check("심볼 도구 대조 — 탐색 표시 · 스킬 · 크기 구간 · 호출 유무별 표본 수 · 판정 불가 40% 이상은 맨 위 · 기록 없음은 미측정",
+              ([(g["skill"], g["size"], g["symbol"], g["n"], g["completed"]) for g in su["contrast"]], su["rows_without_session"],
+               render_symbol_use_lines(su)[2].startswith("⚠️ 판정 불가 2/5 (40%)"), "아래는 탐색이다" in su_md,
+               summarize_symbol_use(TranscriptAgg(), su_rows, su_rows), render_symbol_use_lines(None)[2].startswith("실행 기록 없음")),
+              ([("fz-plan", "Step 0-3", False, 1, 1), ("fz-plan", "Step 0-3", True, 1, 1)], 1, True, True, {"measured": False}, True))
+
+        unread = summarize_symbol_use(sagg, su_rows + [row("d", "ls9", os.path.join(t, "wd-d"))], su_rows)
+        check("심볼 도구 대조 — 기록을 읽지 못한 세션의 실행은 미측정(호출 없음 쪽에 넣지 않는다)",
+              (unread["rows_session_unread"], [(g["symbol"], g["n"]) for g in unread["contrast"]]), (1, [(False, 1), (True, 1)]))
+        one = TranscriptAgg()
+        one.q_sessions = {"s"}
+        one.mcp_calls = {"k1": {"session": "s", "at": _run_ts(ts("13:00:00")), "name": S + "find_symbol", "in_window": True}}
+        both = summarize_symbol_use(one, [], [])
+        check("심볼 도구 대조 — 결과 없음 · 실행 밖을 함께 가진 호출도 판정 불가는 한 번(비율 100% 를 넘지 않는다)",
+              (both["undetermined"], both["undetermined_ratio"], both["kinds"]["unreadable"], both["unattributed"]), (1, 1.0, 1, 1))
+
+    # 1b 질문 — 세션 기록의 호출 · 답 짝 → 유형별 수 · 대기 · 첫 선택지 · 실행 귀속(원문 없음)
+    with tempfile.TemporaryDirectory() as t:
+        qprojects, qruns = _write_question_fixture(t)
+        qagg = collect_transcripts(qprojects, parse_day("2026-08-01"), parse_day("2026-09-01"))
+        qrows = collect_runs(qruns)["rows"]
+        qs = summarize_questions(qagg, qrows)
+        old_pair = [{"session_id": "old", "skill": "fz-fix", "started_at": "2026-07-01T10:00:00Z", "run_id": "o1", "attempt": 1},
+                    {"session_id": "old", "skill": "fz-code", "started_at": "2026-07-01T11:00:00Z", "run_id": "o2", "attempt": 1}]
+        check("정지 규칙 수는 기간 안 실행 행만 — 기간 앞 수정에서 구현으로 전환은 세지 않는다(귀속은 기간 무관 행으로)",
+              (summarize_questions(qagg, qrows + old_pair, qrows)["stop_rules"]["fix_to_code"] - qs["stop_rules"]["fix_to_code"],
+               summarize_questions(qagg, qrows + old_pair)["stop_rules"]["fix_to_code"] - qs["stop_rules"]["fix_to_code"]), (0, 1))
+        tn = TranscriptAgg()
+        for n_, ev in enumerate(({"type": "user", "sessionId": "t", "message": {"content": "<task-notification>\n<task-id>x</task-id>\n</task-notification>"}},
+                                 {"type": "user", "sessionId": "t", "origin": {"kind": "task-notification"}, "message": {"content": "끝났다"}},
+                                 {"type": "user", "sessionId": "t", "isSidechain": True, "message": {"content": "워커 작업 지시"}},
+                                 {"type": "user", "sessionId": "t", "message": {"content": "이어서 해줘"}}), 1):
+            tn._scan_questions(ev, n_, True, "t")
+        check("턴 경계 = 사람이 친 입력만 — 작업 알림(감싸개 · origin) · 워커 줄은 모드 질문과 실행 시작 사이를 끊지 않는다",
+              sorted(tn.q_prompts["t"]), [4])
+        qatt = attribute_questions({k: c for k, c in qagg.q_calls.items() if c["in_window"]}, qagg.q_prompts, qrows)
+        qt = qs["by_type"]
+        check("질문 유형별 수 — 머리표로 가른 호출 · 문항(문항은 제 머리표 · 호출은 표에 있는 첫 문항 · 기간 밖 호출 제외)",
+              ({t_: (qt[t_]["calls"], qt[t_]["items"]) for t_ in QUESTION_TYPES}, qs["calls"], qs["items"]),
+              ({"approval": (3, 3), "mode": (3, 3), "work_dir": (1, 1), "other": (3, 4), **{t_: (0, 0) for t_ in STOP_TYPES}}, 10, 11))
+        check("질문 대기 — 호출 시각부터 답 기록 시각까지의 분(유형별 · 합) · 답 기록 없는 호출은 대기 밖",
+              ({t_: (qt[t_]["waits_n"], qt[t_]["wait_median_min"], qt[t_]["wait_p90_min"], qt[t_]["wait_total_min"]) for t_ in QUESTION_TYPES},
+               qs["waits"]),
+              ({"approval": (3, 1.0, 2.0, 3.5), "mode": (2, 2.0, 3.0, 4.0), "work_dir": (1, 1.0, 1.0, 1.0), "other": (3, 1.0, 2.0, 4.0),
+                **{t_: (0, None, None, None) for t_ in STOP_TYPES}},
+               {"waits_n": 9, "wait_median_min": 1.0, "wait_p90_min": 3.0, "wait_total_min": 12.5}))
+        check("첫 선택지 — 분모는 단일 선택 · 선택지로 복원된 답뿐이고 다중 선택 · 직접 입력 · 미응답 · 판독 실패는 따로 센다",
+              (qs["answers"], qs["first_ratio"], {t_: qt[t_]["first_ratio"] for t_ in QUESTION_TYPES}),
+              ({"first": 5, "other_option": 1, "multi": 1, "custom": 1, "unanswered": 2, "unreadable": 1}, 0.833,
+               {"approval": 1.0, "mode": 0.5, "work_dir": 1.0, "other": 1.0, **{t_: None for t_ in STOP_TYPES}}))
+        check("모드 질문 귀속 — 실행 시작과 같은 턴의 모드 질문만 그 실행에 넣는다(입력 줄이 끼면 아니다 · 워커 작업 지시는 턴 경계가 아니다)",
+              (qatt.get("qb"), qatt.get("qf"), qatt.get("qg"), qs["attribution"]["mode_turn"]),
+              (("mode_turn", ("q1", 1)), ("run", ("q1", 1)), ("outside", None), 1))
+        check("겹친 실행 귀속 불가 — 두 실행 구간 · 끝 없는 중단 행 · 첫 실행 앞은 귀속 불가로 따로(다음 시도가 닫은 앞 시도 · 다른 세션 실행은 겹침이 아니다 · 세션 id 없는 행은 따로 센다)",
+              (qatt.get("qh"), qatt.get("qj"), qatt.get("qa"), qatt.get("qi"), qs["attribution"]["in_run"], qs["attribution"]["rows_without_session"],
+               qs["attribution"]["unattributed"], qs["attribution"]["by_skill_mode"]),
+              (("overlap", None), ("open_end", None), ("before_first", None), ("run", ("q6", 2)), 5, 1,
+               {"overlap": 1, "open_end": 1, "before_first": 1, "outside": 1},
+               [{"skill": "fz-code", "mode": "full", "runs": 1, "calls": 5,
+                 "types": {"approval": 2, "mode": 2, "work_dir": 0, "other": 1, **{t_: 0 for t_ in STOP_TYPES}}},
+                {"skill": "fz-review", "mode": "light", "runs": 1, "calls": 1,
+                 "types": {"approval": 1, "mode": 0, "work_dir": 0, "other": 0, **{t_: 0 for t_ in STOP_TYPES}}}]))
+        check("질문 중복 제거 — 같은 호출 id 의 재기록(compact 뒤 · 재개한 세션)은 한 번만 · 세션과 답은 처음 읽은 것",
+              (qs["calls"], qs["duplicates"], qs["sessions"], qs["sessions_with_questions"], qt["approval"]["answers"]["custom"]),
+              (10, 2, 2, 1, 1))
+        qargs = argparse.Namespace(since="2026-08-01", until="2026-08-31", until_exclusive="2026-09-01", projects_root=qprojects,
+                                   findings_dir="", plugin_root=os.path.join(t, "no-plugin"), telemetry_dir=os.path.join(t, "tel"),
+                                   runs_root=qruns, out=os.path.join(t, "tel", "q.md"), json=False)
+        qnoruns = argparse.Namespace(**dict(vars(qargs), runs_root=os.path.join(t, "없는-runs"), out=os.path.join(t, "tel", "q-noruns.md")))
+        with contextlib.redirect_stdout(io.StringIO()):
+            qcodes = (run_report(qargs), run_report(argparse.Namespace(**dict(vars(qargs), json=True, out=os.path.join(t, "tel", "q.json")))),
+                      run_report(qnoruns))
+        with open(qargs.out, encoding="utf-8") as fh:
+            qmd = fh.read()
+        with open(os.path.join(t, "tel", "q.json"), encoding="utf-8") as fh:
+            qjson = fh.read()
+        with open(qnoruns.out, encoding="utf-8") as fh:
+            qmd_noruns = fh.read()
+        qstate = json.dumps([qagg.q_calls, qagg.q_results, sorted(qagg.q_sessions)], ensure_ascii=False, default=str)
+        check("질문 원문 미노출 — 리포트 · JSON · 판독 상태 어디에도 질문 · 답 · 선택지 문구와 표 밖 머리표가 없다(유형 · 수 · 분만)",
+              (qcodes, SELFTEST_RAW in qmd, SELFTEST_RAW in qjson, SELFTEST_RAW in qstate, "## 10. 질문 (세션 기록)" in qmd,
+               (json.loads(qjson).get("questions") or {}).get("calls")),
+              ((0, 0, 0), False, False, False, True, 10))
+        q_lines = qmd.split("\n")
+        check("질문 리포트 §10 — 유형 표 · 귀속 줄 · 스킬별 귀속 표 · 실행 기록 없음은 귀속 미측정",
+              ("| 그 밖 | 3 | 4 | 1.0분 | 2.0분 | 4.0분 | 2 | 0 | 1 | 0 | 0 | 1 | 100% |" in q_lines,
+               "| 합 | 10 | 11 | 1.0분 | 3.0분 | 12.5분 | 5 | 1 | 1 | 1 | 2 | 1 | 83% |" in q_lines,
+               "귀속 6(실행 구간 안 5 · 같은 턴의 모드 질문 1) · 귀속 불가 4: 겹친 실행 1 · 끝 없는 중단 행 1 · 첫 실행 앞 1 · 실행 밖 1"
+               " — 세션 id 없는 실행 행 1 은 대조하지 못했다(미측정)" in q_lines,
+               "| fz-code | full | 1 | 5 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 1 |" in q_lines,
+               "실행 기록 없음 — 귀속 미측정(0 이 아니다). 위 표는 귀속 없이 낸 세션 수준의 수다." in qmd_noruns.split("\n"),
+               "### 10b. 실행 귀속" in qmd_noruns and "귀속 불가" in qmd_noruns),
+              (True, True, True, True, True, False))
+        missing = TranscriptAgg()
+        missing.add_file(os.path.join(t, "없는-기록.jsonl"), parse_day("2026-08-01"), parse_day("2026-09-01"))
+        empty_q = summarize_questions(missing, qrows)
+        check("질문 자료 없음 — 세션 기록을 못 읽음(None · 열지 못한 파일 수)과 관측된 0(질문 없는 세션)을 가른다",
+              (empty_q["measured"], empty_q["calls"], empty_q["attribution"], empty_q["unreadable_files"],
+               (payload.get("questions") or {}).get("measured"), (payload.get("questions") or {}).get("calls"),
+               any(ln.startswith("자료 없음 — ") and "열지 못한 기록 파일 1" in ln for ln in render_question_section(empty_q))),
+              (False, None, None, 1, True, 0, True))
     failed = [c for c in checks if not c[1]]          # 모든 단언 뒤에 센다 — 앞에서 세면 뒤 단언의 FAIL 이 exit 0 으로 빠진다(r3 8.5 2차)
     for name, ok, got, want in checks:
         print("%s %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  got=%r want=%r" % (got, want)))

@@ -214,7 +214,7 @@ metadata:
 
 | # | 금지 패턴 | 검증 grep/스크립트 |
 |---|---------|------|
-| AC1 | 본문 재구성 (단락 통째 교체) | git diff 변경 LOC > `min(200, 가이드 줄수 × 0.2)` → 알림 (작은 가이드 보호) |
+| AC1 | 본문 재구성 (단락 통째 교체) | git diff 변경 LOC > `min(200, 가이드 줄수 × 0.2)` → 알림 (작은 가이드 보호 · 사용자에게 물으면 머리표: 크기 정지) |
 | AC2 | 기존 verified 태그 변경 | `grep -nE "verified: <protected source>"` 변경 전후 비교 |
 | AC3 | 임의 deprecation 추가 | 사용자 명시 신호 없으면 Deprecated 목록 변경 0 |
 | AC4 | 출처 표기 통일성 위반 | 한 가이드 안에서 `[verified: {ID}]` 또는 `[verified: {URL}]` 일관성 |

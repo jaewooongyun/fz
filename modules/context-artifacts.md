@@ -340,6 +340,8 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
       - 쓰기가 안 되는 폴더 → 저장 없이 진행하고 그 사실을 알린다
 ```
 
+머리표: 작업 폴더 — 소유자가 3-b 를 '세션당 한 번 묻기' 로 돌렸을 때 그 질문의 header 칸에 이 글자 그대로 쓴다. 리포터(`scripts/fz_telemetry_report.py` § 10 질문)가 이 머리표로 작업 폴더 질문을 센다(기본 저장이면 0 이 기대값이다).
+
 **Gate 0 (Work Dir Resolution):**
 - [ ] 인자/브랜치에서 티켓 패턴 체크 완료?
 - [ ] 티켓 패턴 있으면 폴더 자동 생성 완료?

@@ -59,7 +59,7 @@
 파이프라인 실행 중 turn을 멈추고 사용자 재확인을 구하는 것은 아래 3조건 중 하나에 해당할 때만:
 
 1. **파괴적·비가역 행동** — 되돌릴 수 없는 상태 변경
-2. **실질 scope 변경** — 승인된 outcome 범위를 벗어남
+2. **실질 scope 변경** — 승인된 outcome 범위를 벗어남(묻는 질문의 머리표: 범위 이탈 — 범위 안에서 크기만 넘은 정지는 크기 정지)
 3. **사용자만 줄 수 있는 입력** — 제품·디자인·팀 컨벤션 소유 / 코드 사실로 좁혀지지 않는 결단
 
 그 외에는 승인된 outcome 위임 범위 내에서 진행한다 (act when you have enough info). 출처: 공식 Fable 프롬프팅 가이드의 Checkpoint 스니펫 — "Pause only when [the decision] genuinely requires the user; otherwise proceed." (스니펫 원문·출처 페이지·채택 근거: `guides/model-guide.md` § 프롬프트 패턴 / 채택 현황).

@@ -17,6 +17,7 @@
 - [릴리스 경계](#릴리스-경계)
 - [승인 계약 (APPROVED_ORACLE_HASH)](#승인-계약-approved_oracle_hash)
 - [관측 (FZ_GATES_TRACE)](#관측-fz_gates_trace)
+- [실행 사건 (gate-events.jsonl)](#실행-사건-gate-eventsjsonl)
 - [참조 스킬](#참조-스킬)
 - [설계 원칙](#설계-원칙)
 
@@ -44,6 +45,7 @@
 ```
 {WORK_DIR}/gates/
 ├── plan.md              canonical (fz-plan이 생성, Lead 소유)
+├── gate-events.jsonl    실행 사건 (판정기만 덧붙인다 — § 실행 사건)
 └── shards/<worker>.md   BATCH worker별 (append-only, 2차 계층)
 ```
 
@@ -485,6 +487,30 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 기록 실패는 판정에 영향을 주지 않는다(`OSError` 무시). 관측 장치가 판정을 바꾸면 안 된다.
 
 ⛔ **이것이 확인해 주는 것과 아닌 것.** trace는 "명령이 불렸고 동작했다"를 보인다. "미래의 Lead가 그 산문 지시를 읽고 실행한다"는 보이지 못한다 — 배선 1~3은 여전히 SKILL.md 산문이고 건너뛰어도 신호가 없다. 그 재귀를 끊는 것은 4번(Stop hook)뿐이고, 그것은 사용자 설치다.
+
+## 실행 사건 (gate-events.jsonl)
+
+판정기는 운영 판정이 CHECK 를 실제로 돌릴 때마다 원장과 같은 폴더의 `gate-events.jsonl` 에 JSON 한 줄을 덧붙인다. 원장 본문은 건드리지 않는다 — 원장 꼴을 바꾸면 승인 도장 · 옛 판 파서 · 종료 훅이 함께 걸린다. 원장에는 시각이 없고(`STATE:` 는 값만 쓴다) 통과가 실패를 덮어쓰므로, 첫 시도 통과 · 재검증 강등 · 전이 시각은 원장만으로 잴 수 없다. `FZ_GATES_TRACE` 가 켤 때만 남는 호출 기록이라면 이것은 늘 남는 게이트 단위 기록이다.
+
+| `type` | 언제 | 칸 |
+|---|---|---|
+| `check` | 기본 실행 · `--only` · `--reverify` 가 CHECK 를 돌린 뒤(원장 반영 뒤) | `gate` · `kind` · `result`(`PASS` · `FAIL` · `UNRUN`) · `contract` |
+| `demote` | 그 판정에서 충족이던 게이트가 떨어졌을 때 — 짝 `check` 바로 뒤 · 같은 쓰기 | `gate` · `kind` · `contract` |
+| `state` | `--set-state` 가 STATE 를 바꿨을 때 | `from` · `to` |
+
+모든 줄에 `schema`(1) · `id`(사건 고유 ID) · `ledger`(원장 정규 경로의 sha256 앞 12자) · `at`(UTC 초)이 있다. 환경에 `CLAUDE_CODE_SESSION_ID` 가 있으면 `session` 이 붙고 없으면 키가 없다.
+
+- `kind` 는 `step`(기본 실행 · `--only`) 또는 `reverify` 다. 판정기가 자기 실행 모드로 정한다 — 호출자가 넘기는 표지가 없다.
+- `contract` 는 그 게이트의 `APPROVED_ORACLE_HASH` 다. 실행 전에 지금 계약과 대조를 마친 값이라 재승인(`--finalize --only`)하면 바뀐다. draft 원장에는 없다.
+- `UNRUN` 은 CHECK 를 돌렸지만 출력에 셸 오류 흔적이 있어 원장을 고치지 않은 판정이다.
+- `demote` 는 충족 → 미충족만이다. 이미 미충족인 게이트(강등 흔적 포함)가 다시 떨어진 것은 상태 변화가 아니라 `check` 한 줄뿐이다.
+- 남기지 않는 것: `--status` · 도장으로 판정한 충족(`MET` · `ONCE` · `RELEASED`) · 건너뛴 게이트(`ABANDON` · `DEFER` · `BUDGET` · 도구 · 환경 변수 부재) · 측정 전 검토가 없어 CHECK 를 돌리지 않은 FAIL · 실행 함수를 함께 쓰는 `--baseline-probe` 와 그 진단 추적 · 거부되거나 이미 그 값인 전이.
+- 포기는 사건이 아니다 — `ABANDON:` 줄은 판정기를 거치지 않고 원장에 붙으므로 포기 수는 원장의 현재 상태에서 센다.
+- 경로 원문을 담지 않는다 — cwd · CHECK 출력 · 원장 경로는 줄에 없고 원장은 경로 해시로만 가리킨다.
+
+⛔ **덧붙이기만 한다 — 읽고 고쳐 쓰지 않는다.** 같은 폴더의 원장 여럿 · 판정기 여럿이 함께 쓴다. 읽고 다시 쓰면 나중 쓰기가 앞 줄을 지운다(읽고 다시 쓰는 판으로 러너의 `concurrent-append` 를 네 번 돌리면 160줄 중 27~58줄이 사라졌다). `O_APPEND` 로 열고 게이트 하나의 줄을 `flock` 안에서 한 번에 쓴다. 원장처럼 `os.replace` 로 바꾸지 않으므로 잠금이 파일에 남는다(§ writeback CAS 범위의 lock 설계 문제가 여기는 없다). 같은 게이트의 정상 재시도는 서로 다른 사건이다 — 겹쳐 읽힌 줄의 중복 제거는 `id` 로 한다.
+
+⛔ **기록 실패는 판정을 바꾸지 않는다.** 경고 한 줄(stderr)만 내고 판정 · 종료 코드 · 원장은 그대로다. 운영 판정은 원래 원장에 증거를 쓰므로 앞뒤 바이트 비교로는 이것을 잴 수 없다 — 회귀 러너 `tests/fixtures/gates/events/run.sh` 가 같은 원장 경로 · 같은 조작을 기록 함수만 비운 판정기 · 그대로인 판정기 · 기록이 실패하는 판정기로 돌려 원장 바이트 · 승인 도장 · 종료 코드 · stdout 이 같은지 본다(`ledger-same-as-uninstrumented`). 러너의 나머지 장면은 첫 시도 통과 · 실패 뒤 통과 · 강등 · 재검증 표지 · 계약 개정 · 사건 ID 유일 · 세션 표지 · 동시 기록 · 기준선과 읽기 제외 · 경로 미노출을 재생한다.
 
 ## 참조 스킬
 

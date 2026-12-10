@@ -47,7 +47,13 @@ import tempfile
 import threading
 import types
 import time
+import uuid
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:      # POSIX 밖 — 사건 기록은 잠금 없이 O_APPEND 한 번 쓰기만 남는다
+    fcntl = None
 
 ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루트
 
@@ -1226,6 +1232,57 @@ def apply_result(path: Path, baseline_hash: str, gate_id: str,
     write_atomic(path, "\n".join(lines))
 
 
+# ── 실행 사건 (원장 옆 덧붙이기) ─────────────────────────────────────────
+EVENTS_NAME = "gate-events.jsonl"
+EVENTS_SCHEMA = 1
+SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
+
+
+def events_path(ledger_path: Path) -> Path:
+    return ledger_path.with_name(EVENTS_NAME)
+
+
+def event_fields(gate: Gate, kind: str) -> dict:
+    """게이트 사건의 공통 칸 — 게이트 id · 실행 종류 · 승인 계약 해시(도장이 있을 때만 · 실행 전 대조를 마친 값)."""
+    out = {"gate": gate.id, "kind": kind}
+    if "APPROVED_ORACLE_HASH" in gate.attrs:
+        out["contract"] = gate.attrs["APPROVED_ORACLE_HASH"]
+    return out
+
+
+def append_events(ledger_path: Path, rows: list) -> None:
+    """`rows`(종류 · 칸 쌍)를 원장 옆 사건 파일에 한 번의 쓰기로 덧붙인다 — 원장 본문은 건드리지 않는다.
+
+    ⛔ **읽고 고쳐 쓰지 않는다.** 같은 폴더의 원장 여럿 · 판정기 여럿이 함께 쓴다 — 읽고 다시 쓰면 나중 쓰기가 앞 줄을
+       지운다. `O_APPEND` 로 열고 `flock` 안에서 쓴다. 원장처럼 `os.replace` 로 바꾸지 않으므로 잠금이 파일에 남는다.
+    ⛔ **경로 원문을 담지 않는다.** 원장은 정규 경로의 해시로만 가리키고 cwd · CHECK 출력은 싣지 않는다.
+    - Warning: 기록 실패는 판정을 바꾸지 않는다 — 경고 한 줄만 낸다. 관측 장치가 판정 · 종료 코드를 바꾸면 안 된다.
+    """
+    try:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        sid = os.environ.get(SESSION_ENV, "").strip()
+        lines = []
+        for kind, fields in rows:
+            rec = {"schema": EVENTS_SCHEMA, "id": uuid.uuid4().hex, "type": kind, "ledger": sha(str(ledger_path))}
+            rec.update(fields)
+            rec["at"] = stamp
+            if sid:
+                rec["session"] = sid
+            lines.append(json.dumps(rec, ensure_ascii=False) + "\n")
+        data = "".join(lines).encode("utf-8")
+        fd = os.open(str(events_path(ledger_path)), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            while data:
+                data = data[os.write(fd, data):]
+        finally:
+            os.close(fd)        # 닫으면 잠금도 풀린다
+    except Exception as e:      # noqa: BLE001 — 기록 실패가 판정 · 종료 코드를 바꾸지 않는다
+        print(f"⚠️  사건 기록 실패 — 판정 · 종료 코드는 그대로다 ({type(e).__name__}: {getattr(e, 'strerror', None) or e})",
+              file=sys.stderr)
+
+
 def confirm_token(gate_id: str, criterion_hash: str, stamp: str) -> str:
     """MANUAL 확인 토큰 — `--confirm` 이 발급하고 `gate_state` 가 재계산해 대조한다."""
     return sha(f"{gate_id}|{criterion_hash}|{stamp}")[:8]
@@ -1386,6 +1443,8 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             print(f"NOTE 예산 {budget_s:g}초 > 600 — 도구 전경 실행 상한을 넘을 수 있다. "
                   "--only 로 나누거나 백그라운드로 돌린다")
     unmet, met, abandoned, deferred, ran, stamp_only = [], [], [], [], 0, 0
+    # 사건의 실행 종류 — 호출자가 넘기는 표지가 아니라 이 판정기의 실행 모드다(재검증 · 그 밖의 운영 판정은 단계 판정)
+    kind = "reverify" if mode == "reverify" else "step"
     started = time.monotonic()
 
     # ⛔ fz-code 는 "해당 Step 게이트"만 돌려야 한다. 선택자가 없으면 미래 Step 게이트가
@@ -1499,10 +1558,13 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             # 판정은 안 뒤집지만 흔적을 남긴다 — CHECK 가 프로세스를 새고 있다.
             print(f"  KILL  {gate.id}: 잔존 손자를 강제 종료했다 — CHECK 가 프로세스를 남긴다")
         trace = shell_trace(result)
+        # ⛔ 사건은 CHECK 를 실제로 돌린 판정만 남긴다 — 위에서 건너뛴 게이트 · 도장 판정 · 기준선 · 진단 추적은 이 자리에 오지 않는다
+        fields = event_fields(gate, kind)
         if trace:
             # 판정을 믿을 수 없는 출력 — 도구 부재와 같은 자리 · 같은 처리(원장 무변경 · 통과 아님)
             unmet.append(gate)
             print(f"  UNRUN {gate.id}: CHECK 출력에 셸 오류 흔적 — {trace} (⛔ 통과 아님, 미판정)")
+            append_events(ledger.path, [("check", dict(fields, result="UNRUN"))])
             continue
         if result.ok:
             apply_result(ledger.path, baseline, gate.id, True, evidence)
@@ -1514,9 +1576,11 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             if rg is None or gate_state(rg, recheck) != "met":
                 print(f"  FAIL  {gate.id}: 통과했으나 원장에 met 으로 기록되지 않았다")
                 unmet.append(gate)
+                append_events(ledger.path, [("check", dict(fields, result="FAIL"))])
                 continue
             print(f"  PASS  {gate.id}: {gate.title}")
             met.append(gate)
+            append_events(ledger.path, [("check", dict(fields, result="PASS"))])
         else:
             print(f"  FAIL  {gate.id}: {gate.title}")
             print(f"        {result.error}; output={tail(result.output)}")
@@ -1527,6 +1591,11 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             demoted = state == "met" or has_work_record(gate)
             apply_result(ledger.path, baseline, gate.id, False, DEMOTED_EVIDENCE if demoted else "pending")
             unmet.append(gate)
+            if not why:
+                # 측정 전 검토가 없어 CHECK 를 돌리지 않은 FAIL 은 사건이 아니다. 강등 줄은 충족 → 미충족으로 떨어진 때만이다
+                #    (이미 미충족인 흔적 게이트가 다시 떨어진 것은 상태 변화가 아니다) — 두 줄을 한 번에 쓴다
+                append_events(ledger.path, [("check", dict(fields, result="FAIL"))]
+                              + ([("demote", fields)] if state == "met" else []))
 
     total = len(targets)
     counts = f"abandoned: {len(abandoned)}, deferred: {len(deferred)}"
@@ -2866,6 +2935,7 @@ def set_state(ledger: Ledger, target: str) -> int:
         raise LedgerError("전이 중 원장이 변경됨 (CAS 충돌)")
     write_atomic(ledger.path, "\n".join(out))
     print(f"STATE: {current} {arrow} {target}")
+    append_events(ledger.path, [("state", {"from": current, "to": target})])   # 원장 STATE 줄에는 시각이 없다
     return EXIT_OK
 
 

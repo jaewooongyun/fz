@@ -1168,17 +1168,24 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 
 ### 하네스 효과 측정
 
-| 지표 | 측정 방법 | 목표 |
-|------|----------|------|
-| **Task Completion Rate** | 요구된 기능 중 실제 작동하는 비율 | 정하지 않음 (계측 미배선) |
-| **Iteration Count** | 목표 달성까지 반복 횟수 | 모델별 기준선 대비 |
-| **Cost per Feature** | 기능당 토큰/API 비용 | 지속적 감소 |
-| **Evaluator Agreement** | Evaluator 판단과 인간 판단의 일치율 | 정하지 않음 (계측 미배선) |
-| **Gate Pass Rate** | 첫 시도에 Gate 통과하는 비율 | 정하지 않음 (계측 미배선) |
-| **Recovery Rate** | 실패 후 자동 복구 성공률 | 정하지 않음 (계측 미배선) |
-| **Context Utilization** | 컨텍스트 윈도우 중 유용한 정보 비율 | 측정 어려움 |
+신호마다 출처와 그 신호를 쓰는 결정이 있어야 한다. 쓰는 결정이 없는 신호는 이 표에 두지 않는다. 기준선이 '첫 리포트' 인 행은 계측을 막 이었다는 뜻이다 — 재검토일에 그 수치로 유지 · 수정 · 제거를 정한다.
 
-> ⚠️ 2026-11-01 (감사 unwired) · 2026-11-16 정정: 위 네 지표(Task Completion · Evaluator Agreement · Gate Pass · Recovery)의 목표치는 출처를 찾지 못해 지웠고, 이 네 지표는 fz 의 어떤 스크립트도 재지 않는다. fz 가 실제로 재는 지표는 세 스크립트에서 나온다 — `scripts/fz_wf_metrics.py`(Workflow 실행 1건의 stage별 소요 · wall · 크리티컬 패스 · 완결 턴 토큰 · advisor 호출/스톨), `scripts/fz_telemetry_report.py`(하네스 부하 — 공식 단가 × usage 비용 추정 · 응답 지연 · 워크플로 wall 근사), `scripts/fz_stop_telemetry.py`(Stop 훅 — 턴 1건당 이벤트 1줄, 사용자가 `examples/hooks.json.example` 을 등록할 때만 기록). 실험별 임계는 `experiment-log.md` 에 사전등록한다.
+| 신호 | 출처 | 쓰는 결정 | 기준선 | 재검토 |
+|---|---|---|---|---|
+| 질문 유형별 수와 대기 | 세션 기록의 질문 호출과 답(`fz_telemetry_report.py`) | 저장 질문 정책 · 모드 질문 규칙의 준수 | 질문 대기는 활성 시간의 1.6%(2026-12 감사) | 2027-01-31 |
+| 일의 크기(단계 수 · 승인 파일 수) | 실행 기록 `plan_steps` · `plan_files`(`run_metrics.py`) | 모드 게이트 임계 | 첫 리포트 | 2027-01-31 |
+| 첫 시도 통과율 | 원장 옆 게이트 사건 기록(`gate_check.py`) | 정지 규칙 전환의 사후 판정 | 첫 리포트 | 2027-01-31 |
+| 강등 수 · 포기 수 | 원장 옆 사건 기록 · 원장의 `ABANDON:` | 같음 | 첫 리포트 | 2027-01-31 |
+| 후속 수정 근사 | 실행 기록(같은 작업 폴더에서 완료 뒤 14일 안의 수정 · 구현 실행) | 같음 | 첫 리포트 · 되돌림은 재지 않는다 | 2027-01-31 |
+| 게이트 기록 덮임 | 실행 기록 `gate_issues` | 게이트 유지와 중립 판정(10회 기준) | 리뷰 계열 76행 중 18행(2026-12 감사) | 2027-01-31 |
+| 심볼 도구 호출과 차이율 | 세션 기록 · 종료 훅 훑기 기록 · 영향 스캔 대조 표 | 스킬의 심볼 도구 우선 지시문 유지 · 언어별 축소 · 제거 | 훑기 판정 14건 중 사용 확인 2건(2026-12 감사) | 2027-01-31 |
+| 정지 질문 발동 | 세션 기록의 정지 질문 머리표 | 축소 규칙의 유지 · 정지 규칙 전환 | 첫 리포트 | 2027-01-31 |
+| 모델 행동 층 점수 | 플러그인 유무 대조 eval · 실패 과제 재실행 항목 | 절차를 덜어낼 스킬 선정 · 세대 교체 때 재측정 | 측정 전 | 2027-01-31 |
+| 비용(공식 단가 × usage) | `fz_telemetry_report.py` 의 비용 추정 | 모델 · effort 배정 | 리포트마다 | 세대 교체 때 |
+| GPT 교차 검증의 단독 발견 대 공통 발견 | 실행 기록 `findings` | GPT 단계 유지 | 단독 352 대 공통 37(2026-12 감사) | 2027-01-31 |
+| 변경 묶음 줄 상한(600줄) | `workflows/code-pair.js` `SPLIT_THRESHOLD` 와 그 실측 근거 | 상한 유지 · 조정 | 한 세대 전 실측 | 세대 교체 때 |
+
+> 2026-12-09: 계측이 배선되지 않은 옛 지표 일곱(Task Completion · Iteration Count · Cost per Feature · Evaluator Agreement · Gate Pass · Recovery · Context Utilization)을 이 표로 바꿨다. 그 가운데 지금 재는 것은 비용 한 줄이고 첫 시도 Gate 통과는 원장 사건 기록으로 새로 잰다. 나머지는 쓰는 판정이 없어 뺐다. fz 가 실제로 재는 지표는 세 스크립트에서 나온다 — `scripts/fz_wf_metrics.py`(Workflow 실행 1건의 stage별 소요 · wall · 크리티컬 패스 · 완결 턴 토큰 · advisor 호출/스톨), `scripts/fz_telemetry_report.py`(하네스 부하 · 비용 추정 · 응답 지연 · 위 표의 신호), `scripts/fz_stop_telemetry.py`(Stop 훅 — 턴 1건당 이벤트 1줄, 사용자가 `examples/hooks.json.example` 을 등록할 때만 기록). 실험별 임계는 `experiment-log.md` 에 사전등록한다.
 
 ### NLAH의 Module Ablation 방법론
 

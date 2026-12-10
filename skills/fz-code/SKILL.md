@@ -286,7 +286,7 @@ metadata:
    **플랜 재검토 추천**: 예/아니오
    ```
 
-   > 사용자가 "계속"이라고 해야 진행. 마찰 감지 시 무시 강행 금지.
+   > 사용자가 "계속"이라고 해야 진행. 마찰 감지 시 무시 강행 금지. 묻는 질문의 머리표: 마찰 정지.
    > ⚠️ **`*[candidate: N session evidence]*` 태그 신호는 예외**(목록: `references/friction-candidates.md`): 권장 self-check이며 "무시 강행 금지"의 강제 대상이 *아니다* (memory-guide line 43 "활성 rule 등록 ❌" + fz-review 4-N "권장 self-check, Gate 차단 아님" 정합). 5 sessions 관측 후 활성 결정 시 비로소 강제 신호로 전환.
 
    **잔존 패턴 사전 검사** (Anti-Pattern Constraints가 있는 Plan에서만):

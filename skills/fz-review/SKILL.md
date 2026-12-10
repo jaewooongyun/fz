@@ -401,7 +401,7 @@ Gate 5 통과 후:
    - ⊕ `--render`(기본 off)면 이슈 목록을 손으로 다시 쓰지 않는다 — 판정·문장만 `{WORK_DIR}/review/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review {WORK_DIR}/review/review.json --diff {WORK_DIR}/review/diff.patch --out-dir {WORK_DIR}/review --no-tier "fz-review — Tier 없음"` 가 `review-report.md` 를 만든다(`--no-tier` = Tier 의무가 없는 리뷰의 명시 면제 — 빠지면 exit 2)(PR 이 없으면 payload 는 만들지 않는다). review.json 형식은 `render_review.py --example` 이 내는 최소 예시를 따른다 — 렌더러 코드를 다시 읽지 않는다. 미지정이면 위 절차 그대로다
 4. **Git 연계** (사용자 확인 후): `/fz-commit` → `/fz-pr`
 
-완료 보고(직전에 기록 `run_metrics.py end` — `modules/mode-gate.md` § 기록): 총이슈→해결/보류, 반복횟수, 변경파일, 다음단계 — 세션 식별자 · 반영률 수치는 `{WORK_DIR}/review/self-review.md` 에 남기고 사용자 보고에는 적지 않는다(F-744)
+완료 보고(직전에 기록 `run_metrics.py end --skill fz-review --work-dir {WORK_DIR} --status completed --gate-issues "<Gate>=<N>" … --findings gpt=…,claude=…,convergent=…` — `--gate-issues` 를 빼면 `{WORK_DIR}/review/self-review.md` 의 Harness Metrics 표를 읽는다 · 돌지 않은 Gate 는 `-` · `modules/mode-gate.md` § 기록): 총이슈→해결/보류, 반복횟수, 변경파일, 다음단계 — 세션 식별자 · 반영률 수치는 `{WORK_DIR}/review/self-review.md` 에 남기고 사용자 보고에는 적지 않는다(F-744)
 
 ### Harness Metrics (v3.8+)
 

@@ -42,6 +42,9 @@ sweep  RUN_OPEN_STALE_HOURS(24) 시간보다 오래 열린 표지를 interrupted
 Harness 칸(experiment-log.md §5.4 손 기록을 대신한다 — 판정은 fz_telemetry_report.py 리포트의 harness):
   --gate-issues GATE=N   그 시도에서 Gate 하나가 찾은 이슈 수. 여러 번 준다 → 행 gate_issues {GATE: N}.
                          GATE 는 마지막 `=` 앞(공백 · 괄호 허용 · 64자 이하) · 같은 GATE 두 번은 인자 오류
+                         0 은 그 Gate 가 돌았을 때만 적는다 · 돌지 않은 Gate 는 `GATE=-`(행에 null — 미실행) · 적지 않으면 미기록
+                         fz-review 가 이 인자 없이 끝나면 작업 폴더 review/self-review.md 의 `## Harness Metrics` 표를 읽어 채운다.
+                         리뷰 계열(fz-review · fz-peer-review)이 끝내 Gate 칸 없이 completed 로 끝나면 stderr 에 GATE_ISSUES_MISSING 한 줄(막지 않는다)
   --findings gpt=N,claude=N,convergent=N
                          교차 검증 발견 수 → 행 findings {gpt_unique_findings, claude_unique_findings,
                          convergent_findings, total_findings}. 셋 다 준다 — total 은 셋의 합으로 계산하고 받지 않는다
@@ -93,7 +96,11 @@ SOURCES = ("arg", "fz", "signal", "autonomous", "gate", "default")
 # 행 키 허용 집합 — 이 밖의 키는 쓰지 않는다(원장 게이트가 그 밖의 키를 거부한다)
 ROW_KEYS = ("schema", "run_id", "attempt", "pipeline_id", "skill", "mode", "recommended", "reason", "started_at",
             "ended_at", "status", "model", "effort", "active_min", "session_id", "work_dir", "workflow_run_id", "plugin_root",
-            "plugin_version", "plugin_sha", "plugin_dirty", "gate_issues", "findings")
+            "plugin_version", "plugin_sha", "plugin_dirty", "gate_issues", "findings", "plan_steps", "plan_files")
+# 일의 크기 — 작업 폴더 plan/steps.json 의 Step 수와 겹치지 않는 쓰기 파일 수. 계획이 승인한 크기다(계획이 읽은 파일 · 실제로 바뀐 파일은 아니다).
+#   구현 · 리뷰는 시작할 때(그 실행이 채택한 승인본) · 계획은 끝낼 때(그 실행이 쓴 승인본) 읽는다. 다른 스킬과 자동으로 닫히는 행은 채우지 않는다.
+PLAN_SIZE_AT_START = ("fz-code", "fz-review")
+PLAN_SIZE_AT_END = ("fz-plan",)
 # --findings 의 부분 이름 → 행 findings 키. 키 이름은 experiment-log.md §5.4 · fz_telemetry_report.HARNESS_FINDINGS 와 같다
 FINDINGS_PARTS = {"gpt": "gpt_unique_findings", "claude": "claude_unique_findings", "convergent": "convergent_findings"}
 FINDINGS_TOTAL = "total_findings"
@@ -213,6 +220,43 @@ def active_minutes(path: Path, started_at, ended_at):
     if cur is not None:
         total += cur[1] - cur[0]
     return round(((b - a) - total) / 60.0, 1)
+
+
+def plan_size(work_dir) -> dict:
+    """{WORK_DIR}/plan/steps.json → {"plan_steps": n, "plan_files": m}. 작업 폴더 · 파일이 없거나 읽지 못하면 {} — 0 으로 적지 않는다."""
+    wd = real_work_dir(work_dir)
+    if not wd:
+        return {}
+    try:
+        d = json.loads((Path(wd) / "plan" / "steps.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    steps = d.get("steps") if isinstance(d, dict) else d
+    if not isinstance(steps, list):
+        return {}
+    files = {plan_file(f) for s in steps if isinstance(s, dict) and isinstance(s.get("files"), list)
+             for f in s["files"] if isinstance(f, str)} - {""}
+    return {"plan_steps": len(steps), "plan_files": len(files)}
+
+
+WORK_DIR_MARKS = ("{FZ_WORK_DIR}", "{WORK_DIR}", "$WORK_DIR", "${WORK_DIR}", "$FZ_WORK_DIR", "${FZ_WORK_DIR}")
+
+
+def plan_file(raw: str) -> str:
+    """Step files 항목 → 저장소 쓰기 경로(계획 무결성 검사의 경로 정규화를 쓴다 — `경로 (설명)` · `경로 — 설명` 꼴). 작업 폴더 산출물은 "" ."""
+    if any(raw.strip().startswith(m) for m in WORK_DIR_MARKS):
+        return ""
+    if SCRIPT_DIR.as_posix() not in sys.path:
+        sys.path.insert(0, SCRIPT_DIR.as_posix())
+    import plan_integrity_check
+    return plan_integrity_check.norm_path(raw)
+
+
+def plan_size_fields(value) -> dict:
+    """표지에 실린 값 · 읽은 값에서 음이 아닌 정수 칸만 남긴다(bool 은 int 의 하위형이라 따로 거른다)."""
+    if not isinstance(value, dict):
+        return {}
+    return {k: value[k] for k in ("plan_steps", "plan_files") if type(value.get(k)) is int and value[k] >= 0}
 
 
 def run_id_of(pid: str, skill: str) -> str:
@@ -432,11 +476,12 @@ def active_of(sid, projects_root, started_at, ended_at):
 
 
 def close_marker(pdir: Path, path: Path, run_id: str, attempt: int, status: str, ended_at, env, projects_root,
-                 workflow_run_id=None, sid=None, skill=None, gate_issues=None, findings=None):
+                 workflow_run_id=None, sid=None, skill=None, gate_issues=None, findings=None, plan_sizes=None):
     """열린 표지 1개 → 행 1개 append → 표지 삭제. 같은 (run_id, attempt) 행이 이미 있으면 표지만 지우고 None.
 
     호출자가 lock 을 쥔다. append 뒤 삭제 전에 죽으면 다음 호출이 이미 있는 행을 보고 표지만 지운다(중복 행 없음).
     gate_issues · findings 는 end 가 받은 Harness 칸이다 — None 이면 그 키를 행에 두지 않는다(자동으로 닫는 경로는 넘기지 않는다).
+    plan_sizes 도 end 만 넘긴다(일의 크기 — plan_steps · plan_files).
     """
     if attempt in attempts_of(read_rows(pdir, run_id)):
         path.unlink(missing_ok=True)
@@ -474,6 +519,7 @@ def close_marker(pdir: Path, path: Path, run_id: str, attempt: int, status: str,
     for optional in ("reason", "workflow_run_id", "plugin_sha", "plugin_dirty", "gate_issues", "findings"):
         if row[optional] is None:
             del row[optional]
+    row.update(plan_size_fields(plan_sizes))
     row = {k: row[k] for k in ROW_KEYS if k in row}
     append_row(pdir, row)
     path.unlink(missing_ok=True)
@@ -517,6 +563,10 @@ def cmd_start(args, env) -> int:
                   "session_id": session_of(env) or None, "work_dir": real_work_dir(args.work_dir)}
         if args.reason:
             marker["reason"] = " ".join(args.reason.split())[:REASON_MAX]
+        if args.skill in PLAN_SIZE_AT_START:
+            size = plan_size(args.work_dir)
+            if size:
+                marker["plan_size"] = size
         write_marker(pdir, marker)
     print(f"RUN {rid} attempt {attempt}")
     return 0
@@ -541,9 +591,17 @@ def cmd_end(args, env) -> int:
         for attempt, _, path in markers[:-1]:   # start 가 앞 표지를 닫으므로 보통 없다
             close_marker(pdir, path, rid, attempt, "interrupted", None, env, args.projects_root, skill=args.skill)
         attempt, _, path = markers[-1]
+        gates = args.gate_issues
+        if gates is None and args.skill == "fz-review" and args.status == "completed":   # 이번 시도가 끝까지 돌아 쓴 표만
+            gates = gate_table_counts(args.work_dir, _epoch(read_marker(path).get("started_at"))) or None
+        if gates is None and args.skill in REVIEW_SKILLS and args.status == "completed":
+            print(f"GATE_ISSUES_MISSING {args.skill} — Gate 칸 없이 끝났다(리포트 Gate 기여도의 기록 덮임에서 빠진다 · 막지 않는다)",
+                  file=sys.stderr)
+        sizes = (plan_size(args.work_dir) if args.skill in PLAN_SIZE_AT_END
+                 else read_marker(path).get("plan_size") if args.skill in PLAN_SIZE_AT_START else None)
         row = close_marker(pdir, path, rid, attempt, args.status, now_iso(), env, args.projects_root,
                            args.workflow_run_id, session_of(env), skill=args.skill,
-                           gate_issues=args.gate_issues, findings=args.findings)
+                           gate_issues=gates, findings=args.findings, plan_sizes=sizes)
     print(f"RUN {rid} attempt {attempt} {args.status}" if row else f"RUN {rid} already ended (attempt {attempt})")
     return 0
 
@@ -612,12 +670,46 @@ def _hours(value: str) -> float:
 
 
 def _gate_issue(value: str) -> tuple:
-    """`GATE=N` → (GATE, N). 마지막 `=` 에서 가른다 — Gate 이름에는 공백 · 괄호가 들어간다(fz-review Harness Metrics 표)."""
+    """`GATE=N` → (GATE, N) · `GATE=-` → (GATE, None)(미실행). 마지막 `=` 에서 가른다 — Gate 이름에는 공백 · 괄호가 들어간다."""
     gate, sep, count = value.rpartition("=")
-    gate = " ".join(gate.split())
-    if not sep or not gate or len(gate) > GATE_MAX or not gate.isprintable() or not COUNT_RE.fullmatch(count.strip()):
-        raise argparse.ArgumentTypeError(f"GATE=N(이름 {GATE_MAX}자 이하 · N 은 0 이상 정수) 형식이 아니다: {value!r}")
-    return gate, int(count)
+    gate, count = " ".join(gate.split()), count.strip()
+    if not sep or not gate or len(gate) > GATE_MAX or not gate.isprintable() or not (count == "-" or COUNT_RE.fullmatch(count)):
+        raise argparse.ArgumentTypeError(f"GATE=N|-(이름 {GATE_MAX}자 이하 · N 은 0 이상 정수 · - 는 미실행) 형식이 아니다: {value!r}")
+    return gate, None if count == "-" else int(count)
+
+
+REVIEW_SKILLS = ("fz-review", "fz-peer-review")   # Gate 칸을 남기는 리뷰 계열
+GATE_TABLE = ("review", "self-review.md")         # fz-review 산출물 — `## Harness Metrics` 의 `| Gate | 이슈 발견 | … |` 표
+
+
+def gate_table_counts(work_dir, since=None) -> dict:
+    """fz-review 산출물의 Harness Metrics 표 → {Gate: N | None}. 표가 없거나 건수 칸 하나라도 정수 · `-` 가 아니면 {}(채우지 않는다).
+    since(epoch)가 있으면 그 뒤에 고친 표만 읽는다 — 같은 작업 폴더의 앞 시도가 남긴 표를 이번 실행의 근거로 세지 않는다."""
+    wd = real_work_dir(work_dir)
+    if not wd:
+        return {}
+    table = Path(wd).joinpath(*GATE_TABLE)
+    try:
+        if since is not None and table.stat().st_mtime < since:
+            return {}
+        text = table.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return {}
+    m = re.search(r"^## Harness Metrics[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in (m.group(1) if m else "").splitlines() if ln.lstrip().startswith("|")]
+    if len(rows) < 3 or rows[0][:2] != ["Gate", "이슈 발견"]:
+        return {}
+    out = {}
+    for row in rows[2:]:
+        if len(row) < 2 or not row[0] or len(row[0]) > GATE_MAX or row[0] in out:
+            return {}
+        if row[1] == "-":
+            out[row[0]] = None
+        elif COUNT_RE.fullmatch(row[1]):
+            out[row[0]] = int(row[1])
+        else:
+            return {}
+    return out
 
 
 class _GateIssues(argparse.Action):
@@ -1012,6 +1104,101 @@ def self_test() -> int:
             ok = (clean, changed, gone) == (False, True, None) and all(o[0] == 0 for o in outs) and paired
             return ok, f"clean={clean} changed={changed} gone={gone} sha={'plugin_sha' in row} dirty={row.get('plugin_dirty')!r}"
 
+        def c_task_size():
+            st = base / "s-size"
+            def put(wd, obj):
+                (wd / "plan").mkdir(parents=True, exist_ok=True)
+                (wd / "plan" / "steps.json").write_text(obj if isinstance(obj, str) else json.dumps(obj), encoding="utf-8")
+            three = {"steps": [{"files": ["a.py", "b.md"]}, {"files": ["b.md (설명이 붙은 같은 파일)", "c.sh"]},
+                               {"files": ["./a.py", "{FZ_WORK_DIR}/code/step-1.md"]}]}   # 설명 붙은 경로 · 작업 폴더 산출물
+            wd_code, wd_plan, wd_none, wd_bad, wd_int, wd_other = (base / f"wd-size-{x}" for x in ("code", "plan", "none", "bad", "int", "other"))
+            for wd in (wd_code, wd_plan, wd_none, wd_bad, wd_int, wd_other):
+                wd.mkdir()
+            outs = []
+            put(wd_code, three)                                             # 구현 — 시작 때 읽는다(뒤에 바뀐 승인본은 세지 않는다)
+            outs += [start(st, "fz-code", wd_code)]
+            put(wd_code, {"steps": [{}] * 9})
+            outs += [end(st, "fz-code", wd_code)]
+            outs += [start(st, "fz-plan", wd_plan)]                         # 계획 — 끝낼 때 읽는다(시작 때는 아직 없다)
+            put(wd_plan, three)
+            outs += [end(st, "fz-plan", wd_plan)]
+            outs += [start(st, "fz-review", wd_none), end(st, "fz-review", wd_none)]   # 파일 없음 — 키 없음
+            put(wd_bad, "{not json")
+            outs += [start(st, "fz-code", wd_bad), end(st, "fz-code", wd_bad)]         # 못 읽음 — 키 없음
+            put(wd_int, three)
+            outs += [start(st, "fz-code", wd_int), start(st, "fz-code", wd_int), end(st, "fz-code", wd_int)]   # 자동으로 닫힌 앞 시도 — 키 없음
+            put(wd_other, three)
+            outs += [start(st, "fz-search", wd_other), end(st, "fz-search", wd_other)]  # 다른 스킬 — 키 없음
+            rows, _ = rows_of(st)
+            by = {(r.get("work_dir"), r.get("attempt")): r for r in rows}
+            size = lambda wd, a=1: {k: by.get((os.path.realpath(wd), a), {}).get(k) for k in ("plan_steps", "plan_files")}
+            got = [size(wd_code), size(wd_plan), size(wd_none), size(wd_bad), size(wd_int, 1), size(wd_int, 2), size(wd_other)]
+            want = [{"plan_steps": 3, "plan_files": 3}, {"plan_steps": 3, "plan_files": 3}] + [{"plan_steps": None, "plan_files": None}] * 3 \
+                + [{"plan_steps": 3, "plan_files": 3}, {"plan_steps": None, "plan_files": None}]
+            ok = all(o[0] == 0 for o in outs) and len(rows) == 7 and got == want
+            return ok, f"rows={len(rows)} got={got} rcs={[o[0] for o in outs]}"
+
+        def c_gate_issues_roundtrip():
+            st = base / "s-gates"
+            wd_a, wd_b, wd_c, wd_d = (base / f"wd-gates-{x}" for x in "abcd")
+            for wd in (wd_a, wd_b, wd_c, wd_d):
+                wd.mkdir()
+            wd_e = base / "wd-gates-e"
+            wd_e.mkdir()
+            (wd_e / "review").mkdir()
+            (wd_e / "review" / "self-review.md").write_text("## Harness Metrics\n| Gate | 이슈 발견 | 상세 |\n|---|---|---|\n| A | 4 | x |\n",
+                                                           encoding="utf-8")   # 앞 시도가 남긴 표 — 시작보다 먼저 고쳤다
+            old = time.time() - 3600
+            os.utime(wd_e / "review" / "self-review.md", (old, old))
+            (wd_c / "review").mkdir()
+            (wd_c / "review" / "self-review.md").write_text(
+                "# 리뷰\n\n## Harness Metrics\n| Gate | 이슈 발견 | 상세 |\n|------|:---------:|------|\n| 4-K Transformation | 2 | x |\n"
+                "| Zero-Exception Thread | 0 | - |\n| Parameter Presence | - | 돌지 않음 |\n\n## 다음\n", encoding="utf-8")
+            (wd_d / "review").mkdir()
+            (wd_d / "review" / "self-review.md").write_text("## Harness Metrics\n| Gate | 이슈 발견 | 상세 |\n|---|---|---|\n| A | {N} | x |\n",
+                                                           encoding="utf-8")
+            pending = {wd_c: (wd_c / "review" / "self-review.md").read_text(encoding="utf-8"),
+                       wd_d: (wd_d / "review" / "self-review.md").read_text(encoding="utf-8")}
+            for wd in pending:   # 이번 시도의 표는 시작 뒤에 쓴다 — 시작 전 표는 앞 시도의 것으로 본다(초 단위 시각에 기대지 않게 시작 뒤 다시 쓴다)
+                (wd / "review" / "self-review.md").unlink()
+
+            def end_after_write(wd):
+                (wd / "review" / "self-review.md").write_text(pending[wd], encoding="utf-8")
+                future = time.time() + 2
+                os.utime(wd / "review" / "self-review.md", (future, future))
+                return end(st, "fz-review", wd)
+            outs = [start(st, "fz-review", wd_a),
+                    cli(st, "end", "--skill", "fz-review", "--work-dir", str(wd_a), "--status", "completed",
+                        "--gate-issues", "Gate A=0", "--gate-issues", "Gate B=3", "--gate-issues", "Gate C=-"),
+                    start(st, "fz-search", wd_b), end(st, "fz-search", wd_b),
+                    start(st, "fz-review", wd_c), end_after_write(wd_c),
+                    start(st, "fz-review", wd_d), end_after_write(wd_d),
+                    start(st, "fz-review", wd_e), end(st, "fz-review", wd_e)]
+            rows, _ = rows_of(st)
+            by = {(r.get("work_dir"), r.get("skill")): r for r in rows}
+            got = [by.get((os.path.realpath(wd), sk), {}).get("gate_issues", "absent")
+                   for wd, sk in ((wd_a, "fz-review"), (wd_b, "fz-search"), (wd_c, "fz-review"), (wd_d, "fz-review"), (wd_e, "fz-review"))]
+            want = [{"Gate A": 0, "Gate B": 3, "Gate C": None}, "absent",
+                    {"4-K Transformation": 2, "Zero-Exception Thread": 0, "Parameter Presence": None}, "absent", "absent"]
+            bad_arg = cli(st, "end", "--skill", "fz-review", "--work-dir", str(wd_a), "--status", "completed", "--gate-issues", "Gate A=x",
+                          strict=False)[0]
+            return got == want and bad_arg == 2, f"got={got} bad_arg={bad_arg} rcs={[o[0] for o in outs]}"
+
+        def c_gate_missing_note():
+            st = base / "s-gate-note"
+            wd = base / "wd-gate-note"
+            wd.mkdir()
+            notes = []
+            for skill, extra in (("fz-review", ()), ("fz-peer-review", ()), ("fz-review", ("--gate-issues", "G=1")), ("fz-search", ())):
+                start(st, skill, wd)
+                rc, _, err = cli(st, "end", "--skill", skill, "--work-dir", str(wd), "--status", "completed", *extra)
+                notes.append((rc, err.count("GATE_ISSUES_MISSING")))
+            start(st, "fz-review", wd)
+            rc, _, err = cli(st, "end", "--skill", "fz-review", "--work-dir", str(wd), "--status", "interrupted")
+            notes.append((rc, err.count("GATE_ISSUES_MISSING")))
+            want = [(0, 1), (0, 1), (0, 0), (0, 0), (0, 0)]
+            return notes == want, f"notes={notes}"
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1019,7 +1206,8 @@ def self_test() -> int:
                  ("reuse-open-no-session", c_reuse_open_no_session), ("reuse-open-newest", c_reuse_open_newest),
                  ("harness-fields", c_harness_fields), ("skill-alias", c_skill_alias),
                  ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
-                 ("plugin-dirty", c_plugin_dirty))
+                 ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
+                 ("gate-missing-note", c_gate_missing_note))
         passed = 0
         for name, fn in cases:
             try:

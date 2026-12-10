@@ -96,6 +96,7 @@
 - 재개: 같은 WORK_DIR 에서 같은 스킬을 다시 `start` 하면 같은 run_id 의 다음 attempt 가 되고, `end` 없이 남은 앞 시도는 `interrupted` 1행으로 닫힌다. 같은 실행 안에서 모드를 바꿔 다시 `start` 해도(예: fz-fix Mode A 에서 팀 모드 게이트로 넘어감) 같다 — 앞 시도는 `interrupted`, 바꾼 모드는 다음 attempt
 - 완료 보고 없이 끝나면(포기 · 실패 보고 · 사용자 중단) 그 보고 직전에 `--status failed` 또는 `interrupted` 로 `end` 한다. `end` 가 끝내 불리지 않은 시도는 리포트에 「열린 채 남은 시도」로 따로 센다(완료 · 중단 · 실패 어디에도 넣지 않는다)
 - 기록 실패(쓰기 불가 · 디스크 오류)는 stderr 에 `RUN_METRICS_UNAVAILABLE <사유>` 를 남기고 exit 0 이다 — 스킬 진행을 막지 않는다. 같은 시도에 `end` 를 두 번 불러도 1행이다(두 번째는 `already ended`)
+- 일의 크기: `end` 가 작업 폴더의 `plan/steps.json` 에서 Step 수(`plan_steps`)와 겹치지 않는 쓰기 파일 수(`plan_files`)를 행에 적는다 — fz-code · fz-review 는 `start` 때 읽은 값(채택한 승인본), fz-plan 은 `end` 때 읽은 값이다. 계획이 승인한 크기이며 계획이 읽은 파일 수와 실제로 바뀐 파일 수는 재지 않는다. 파일이 없거나 못 읽으면 · 다른 스킬 · 자동으로 닫힌 행은 키가 없다(0 이 아니다)
 - 집계: `scripts/fz_telemetry_report.py` 리포트의 「실행 기록」 절(스킬 · 모드별 실행 · 완료 · 중단 · 실패 · wall 중앙값 · 열린 채 남은 시도) · 행 목록은 `--runs-json`
 
 ## 질문 형식
@@ -109,6 +110,7 @@
   2. light — {light 가 하는 일}
 ```
 
+- 머리표: 모드 — 질문 도구의 header 칸에 이 글자 그대로 쓴다(붙인 GPT 질문은 제 머리표를 쓴다). 리포터(`scripts/fz_telemetry_report.py` § 10 질문)가 이 머리표로 모드 질문을 센다
 - 추천 light · 측정 불가는 묻지 않는다 — 통보 형식은 § 언제 묻나 5
 - peer-review 는 위험 카테고리(`risk.json` categories)를 질문에 보인다 — 위험한 PR 을 가볍게 보내는 선택이 보이게
 - `effort.override` 가 있으면 "워커 실효 effort = {override}(CLAUDE_CODE_EFFORT_LEVEL)" 를 덧붙인다
