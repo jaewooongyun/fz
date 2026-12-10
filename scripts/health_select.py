@@ -65,11 +65,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루트
 
 LINTS = ("lint_contracts.py", "lint_recurrence.py", "lint_doc_freshness.py", "check_single_source.py")
+# 문서만 바꾼 변경에도 늘 돈다 — 계약 표는 문서 문구를 잰다(표 파일만 읽어 러너 의존 탐지에 걸리지 않는다)
+DOC_ALWAYS = ("check_finding_contracts.py",)
 INFRA_DIRS = ("scripts", "schemas", "workflows", "tests", "hooks", ".claude-plugin", "gpt-skills", "templates", "agents")
 DOC_DIRS = ("guides", "modules", "skills", "docs")
 ROOT_DOCS = ("CLAUDE.md", "README.md", "CHANGELOG.md")
 # health-check 4.6 이 도는 러너 집합 · 순서와 같다 — 다르면 선택된 러너를 health-check 가 모른다
-RUNNER_GLOBS = ("tests/workflows/*.js", "tests/lib/*.test.js", "tests/fixtures/*/*/run.sh")
+RUNNER_GLOBS = ("tests/workflows/*.js", "tests/lib/*.test.js", "tests/fixtures/*/*/run.sh", "tests/fixtures/*/run.sh")   # 한 단 러너(rules · doc-freshness)도 고른다
 CODE_EXT = (".py", ".sh", ".js", ".mjs", ".cjs")
 NO_HOP_TOP = ("workflows",)
 SOURCE_CAP = 2_000_000   # 바이트 — 이보다 큰 파일은 데이터로 보고 원문 묶음에서 뺀다
@@ -269,7 +271,7 @@ def decide(paths: list[str], ship: bool, root: Path):
         p, k = other[0]
         return "full", f"{k}:{p.strip()}" + (f" (+{len(other) - 1})" if len(other) > 1 else ""), []
     docs = sorted(set(rels))
-    checks = [(lint, "always") for lint in LINTS]
+    checks = [(lint, "always") for lint in LINTS + DOC_ALWAYS]
     for rel in runners(root):
         srcs = level0(root, rel)
         bundle = srcs + hops(root, srcs)
@@ -472,6 +474,7 @@ def self_test() -> int:
         ("f512-move-selects-full", [f"R100\t{T}/a.md\t{T}/b.md"], False, "full", "move-or-delete:R", set(), set()),
         ("f512-delete-selects-full", ["D\tguides/g.md"], False, "full", "move-or-delete:D", set(), set()),
         ("f512-name-status-modify-subset", ["M\tguides/g.md"], False, "subset", "doc-only:1", lints, set()),
+        ("contracts-on-doc-change", [f"{T}/a.md"], False, "subset", "doc-only:1", {"check_finding_contracts.py"}, set()),
     ]
     fails = []
     with tempfile.TemporaryDirectory() as d:

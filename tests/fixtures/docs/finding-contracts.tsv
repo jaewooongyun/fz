@@ -9,8 +9,8 @@ F-072	modules/peer-review-tiers.md	has:replace	토큰 · 비용은 `scripts/fz_t
 F-072	modules/peer-review-tiers.md	lacks	cost-log.json` 자동 작성
 F-069	modules/peer-review-gates.md	has:replace	트리거는 severity 가 아니라 **게시 대상 여부**다
 F-069	modules/peer-review-gates.md	lacks	## Gate 4.5: Line Verification (Major 이슈만)
-F-115	skills/fz-peer-review/SKILL.md	has	`alternatives` · `recommended` 는 원문 그대로 그 issue 에
-F-517	skills/fz-peer-review/SKILL.md	has	Lead 가 판단으로 뺀 관찰은 `dismissed[{id, what, reason}]`
+F-115	modules/peer-review-curate.md	has	`alternatives` · `recommended` 는 원문 그대로 그 issue 에
+F-517	modules/peer-review-curate.md	has	Lead 가 판단으로 뺀 관찰은 `dismissed[{id, what, reason}]`
 F-514	modules/peer-review-tiers.md	has	렌더러가 `## 축 판정` 표를 그린다
 F-516	modules/peer-review-gates.md	has	[관례 이탈] 이번 변경만 형제 관례와 다르다
 F-516	modules/peer-review-tiers.md	has	형제 관례 대조: `${WORK_DIR}/evidence-convention.md` — gather 가 Tier 결정 전에 이미 쓴다
@@ -100,7 +100,7 @@ F-023	skills/fz-search/SKILL.md	has:replace	`→ /fz-explain`
 F-023	skills/fz-search/SKILL.md	lacks	`/sc:sc-explain`
 F-023	skills/fz-discover/SKILL.md	lacks	`/sc:sc-explain`
 F-067	modules/peer-review-gates.md	has	## Gate 4.10: Implication Falsification
-F-067	skills/fz-peer-review/SKILL.md	has	테스트 파일이 diff 에 있으면 연다(Gate 4.10)
+F-067	modules/peer-review-curate.md	has	테스트 파일이 diff 에 있으면 연다(Gate 4.10)
 F-243	modules/peer-review-gates.md	has	진입 함수의 **프로덕션 호출자**만 센다
 F-262	modules/peer-review-gates.md	has	그 화면 listener 프로토콜 전수 확인
 F-125	modules/build.md	has	최소 세로 · 가로 둘 다
@@ -216,7 +216,7 @@ F-481	skills/fz-code/SKILL.md	lacks	read_memory("fz:checkpoint:plan-final")
 F-481	modules/context-artifacts.md	lacks	fz:session:current
 F-481	modules/session.md	lacks	fz:session:current
 F-481	modules/memory-policy.md	lacks	| `fz` | `checkpoint` |
-F-481	modules/context-artifacts.md	has	아니오 → 저장 없이 진행(이어받기 없음)
+F-481	modules/context-artifacts.md	has	저장하지 말라는 답 → 저장 없이 진행(이어받기 없음)
 F-481	modules/context-artifacts.md	has	/fz 없이 직접 호출된 스킬은 그 스킬의 Lead 가 완료할 때 Essential Context
 F-534	modules/tool-status.md	has	작업 폴더가 없는 세션
 # F-205 — 워커 심볼 도구 공통 블록(원문 templates/agent-template.md — 에이전트 사본이 글자까지 같은지는 lint_recurrence 의 symbol-tools-block 이 잰다)과 Lead 쪽 안내:
@@ -290,7 +290,7 @@ F-201	modules/context-artifacts.md	lacks	confidence-matrix.md
 F-201	skills/fz-peer-review/references/test-spec.md	lacks	confidence-matrix.md
 F-201	skills/fz-peer-review/SKILL.md	has:replace	Confidence Matrix 를 만들었으면(Tier 1·3) 최상위 matrix(마크다운 문자열)를 함께 싣는다
 F-201	modules/peer-review-gates.md	has:replace	Confidence Matrix 를 만들었으면(Tier 1·3) 최상위 matrix(마크다운 문자열)를 함께 싣는다
-F-201	skills/fz-peer-review/SKILL.md	has	`matrix` = synthesized-issues.json 의 `matrix` 그대로
+F-201	modules/peer-review-curate.md	has	`matrix` = synthesized-issues.json 의 `matrix` 그대로
 F-201	modules/peer-review-gates.md	count=2	synthesized-issues.json 의 그 이슈에 기록
 # F-072 — 비용 파일을 Lead 가 손으로 쓰라는 지시와 그 형식 절이 돌아오지 않는다(쓰는 스크립트가 없다) · 비용과 소요의 출처는 집계기와 실행 기록이다
 F-072	modules/peer-review-tiers.md	lacks	cost-log.json` — Lead 가 작성한다
@@ -368,7 +368,7 @@ F-205	modules/symbol-tools-audit.md	lacks	`--tools-md` 를 뺐다면
 F-510	skills/fz-peer-review/SKILL.md	has:replace	실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다
 F-510	skills/fz-peer-review/SKILL.md	lacks	Tier 가 정해지면 기록 `run_metrics.py start`
 F-510	skills/fz-peer-review/SKILL.md	has	--tier {5.5 에서 정한 Tier} --recommended {추천} --source {선택 출처}
-F-510	skills/fz-peer-review/SKILL.md	has	`run_metrics.py end --skill fz-peer-review --work-dir "${WORK_DIR}" --status completed`
+F-510	skills/fz-peer-review/SKILL.md	has	`run_metrics.py end --skill fz-peer-review --work-dir "${WORK_DIR}" --status completed --gate-issues
 F-510	modules/mode-gate.md	has:replace	fz-peer-review 는 `start` 를 직접 부르지 않는다 — 근거 슬롯 검사(`scripts/check_evidence_slots.py`)가 통과할 때
 F-510	modules/mode-gate.md	lacks	fz-peer-review 는 Tier 0 · 1 을
 F-544	skills/fz-peer-review/SKILL.md	lacks	Bash(git -C * archive *)
@@ -409,8 +409,8 @@ F-726	skills/fz-plan/SKILL.md	has	WARN 대조값 없는 부재 주장 {M}건
 F-727	mods/fz-guard/CLAUDE.md	has	| T-pitfall | F-654 · F-673 · F-727 · 
 F-727	mods/fz-guard/CLAUDE.md	has	(T-pitfall 경고는 `all` 로만 꺼진다)
 # F-644 · F-645 — Curate 판정 안내가 검사기의 새 키(premiseCheck · citeExpect)를 이름으로 적는다(안내 없이 검사만 있으면 Lead 가 무엇을 써야 통과하는지 모른다)
-F-644	skills/fz-peer-review/SKILL.md	has	`premiseCheck{how: measured, note}`(그 전제 · 근거를 잰 방법 — F-644)
-F-645	skills/fz-peer-review/SKILL.md	has	`citeExpect{"path:line": 토큰}`(F-645)
+F-644	modules/peer-review-curate.md	has	`premiseCheck{how: measured, note}`(그 전제 · 근거를 잰 방법 — F-644)
+F-645	modules/peer-review-curate.md	has	`citeExpect{"path:line": 토큰}`(F-645)
 # 2026-11-26 수리 wave — Lead 판단 실수 엔트리를 기존 원칙에 사례로 합친 문장(지워지면 그 엔트리 배출이 되돌아간다)
 F-661	modules/lead-reasoning.md	has	그 원칙이 가리키는 종류 전체(같은 축의 항목)를 한 번 세고
 F-633	modules/lead-reasoning.md	has	'판정 불가 + 잴 것 + 비용' 으로 보고한다
@@ -429,7 +429,7 @@ F-153	modules/peer-review-gates.md	has	판정 보류 = 근거 부족 신호
 F-153	modules/review-structural-axes.md	has	두 가드의 **목적**을 각각 서술한다
 F-689	modules/gates.md	has	이 프로브는 본 실행 앞의 스모크이기도 하다
 F-713	modules/gates.md	has	첫 실행의 사용법 오류 · 기준 커밋 부재는 묶음 전부를 한꺼번에 막는다(F-689 · F-713)
-F-668	modules/gates.md	has	앞 Step 게이트의 근거 파일을 고쳤으면 그 게이트도 `--only` 에 넣고(F-668)
+F-668	modules/gates.md	has	앞 Step 게이트의 근거 파일을 고쳤으면 그 게이트도 `--only` 에 넣고(F-668
 F-609	modules/gates.md	has	Step · 수정마다 전체를 다시 돌리지 않는다(F-609)
 F-627	modules/gates.md	has	판정 함수 · 술어 표의 입력 행은 잰 값만 쓰고
 F-698	modules/gates.md	has	기대 꼴에 소스 줄 번호를 박지 않는다

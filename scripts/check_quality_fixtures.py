@@ -17,6 +17,10 @@
           비 iOS → 지침에 RIBs 없음 · architecture 라벨은 자기 지침을 인용
   plan:   rubric.json 6절(Contracts·Roles·Stage·Adapters·State·Failure) · Q1~Q8 · load_10x ·
           dependency_failure · rollback 비어 있지 않음 · residues·consumers 심볼이 base 에 실재
+  replay: rubric.json `kind: replay` — 기준마다 must_match / must_not_match 정규식. samples/fail.md 는 기준 하나 이상에서 어긋나고
+          samples/pass.md 는 어긋남이 0 이어야 한다(두 표본이 같은 기준에서 갈린다). 실제 실행은 항목마다 `<이름>: 표본 분리 PASS|FAIL` 한 줄
+  경과일: `--experiment-age [--log 파일] [--today YYYY-MM-DD]` — 저장소 밖 실험 기록의 `### 결과 행` 표에서 판정(KEEP · ROLLBACK · DEFER ·
+          INVALID · STOP)이 적힌 행의 가장 늦은 날짜부터 며칠 지났나. `EXPERIMENT_AGE <일> <날짜>` 또는 `EXPERIMENT_AGE none`(기록 없음) · 늘 exit 0
   공통:   build-repo.sh 실행 성공 · 평문 지침 파일(CLAUDE.md·AGENTS.md·GEMINI.md) 0 · 홈 절대경로·이메일 0
 판정 (세트 단위)
   6축+critical·major ≥2 인 iOS review · 비 iOS review · 지침 없음 · 상충 · plan · 잔재가 있는 plan 이 각 1개 이상
@@ -26,6 +30,7 @@ exit: 0=충족 · 1=위반 · 2=측정 실패(git 없음·fixture 폴더 없음 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -274,6 +279,57 @@ def check_plan(fx: pathlib.Path, work: pathlib.Path) -> tuple[list[str], dict]:
     return v, {"kind": "plan", "residues": len(rub.get("residues", []))}
 
 
+def replay_misses(rubric: dict, text: str) -> list[str]:
+    """표본 글이 어긋난 기준 id — must_match 가 안 맞거나 must_not_match 가 맞으면 어긋남."""
+    out = []
+    for c in rubric.get("criteria") or []:
+        if ("must_match" in c and not re.search(c["must_match"], text)) or ("must_not_match" in c and re.search(c["must_not_match"], text)):
+            out.append(c.get("id", "?"))
+    return out
+
+
+def check_replay(fx: pathlib.Path, work: pathlib.Path) -> tuple[list[str], dict]:
+    """재실행 항목 — 저장소 복원이 되고, 실패 표본은 어긋나고 통과 표본은 어긋나지 않는가."""
+    rubric = json.loads(read(fx / "rubric.json"))
+    v = [] if (fx / "requirement.md").is_file() else ["requirement.md 없음"]
+    build(fx, work / fx.name)
+    crit = rubric.get("criteria")
+    if not (isinstance(crit, list) and crit and all(isinstance(c, dict) and ("must_match" in c or "must_not_match" in c) for c in crit)):
+        return v + ["rubric.json criteria 가 비었거나 기준에 must_match · must_not_match 가 없다"], {"kind": "replay", "name": fx.name, "separated": False}
+    try:
+        fail, good = read(fx / "samples" / "fail.md"), read(fx / "samples" / "pass.md")
+    except OSError:
+        return v + ["samples/fail.md · samples/pass.md 가 다 있어야 한다"], {"kind": "replay", "name": fx.name, "separated": False}
+    mf, mp = replay_misses(rubric, fail), replay_misses(rubric, good)
+    sep = bool(mf) and not mp
+    if not sep:
+        v.append(f"표본이 갈리지 않는다 — 실패 표본 어긋남 {mf} · 통과 표본 어긋남 {mp}")
+    return v, {"kind": "replay", "name": fx.name, "separated": sep, "fail_misses": len(mf), "pass_misses": len(mp)}
+
+
+RESULT_VERDICTS = ("KEEP", "ROLLBACK", "DEFER", "INVALID", "STOP")
+
+
+def experiment_age(log: pathlib.Path, today):
+    """저장소 밖 실험 기록 → (경과일, 마지막 날짜) · 판정이 적힌 결과 행이 없거나 읽지 못하면 None(기록 없음)."""
+    try:
+        text = log.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    dates, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("#"):
+            inside = line.startswith("### 결과 행")
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if inside and line.lstrip().startswith("|") else []
+        if cells and cells[0] in RESULT_VERDICTS:
+            dates += re.findall(r"\b(\d{4}-\d{2}-\d{2})", line)
+    if not dates:
+        return None
+    last = max(dates)
+    return (today - datetime.date.fromisoformat(last)).days, last
+
+
 def audit(root: pathlib.Path) -> dict:
     qdir = root / REL_FIXTURES
     if not qdir.is_dir():
@@ -292,6 +348,8 @@ def audit(root: pathlib.Path) -> dict:
             try:
                 if (fx / "labels.json").is_file():
                     more, info = check_review(fx, work)
+                elif (fx / "rubric.json").is_file() and json.loads(read(fx / "rubric.json")).get("kind") == "replay":
+                    more, info = check_replay(fx, work)
                 elif (fx / "rubric.json").is_file():
                     more, info = check_plan(fx, work)
                 else:
@@ -312,16 +370,24 @@ def audit(root: pathlib.Path) -> dict:
         "잔재가 있는 plan": any(i["residues"] > 0 for i in plans),
     }
     violations += [f"세트: {k} 가 없다" for k, ok in need.items() if not ok]
-    return {"fixtures": len(fixtures), "violations": violations}
+    replays = [i for i in infos.values() if i.get("kind") == "replay"]
+    return {"fixtures": len(fixtures), "violations": violations, "replays": replays}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=str(DEFAULT_ROOT))
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--experiment-age", action="store_true")
+    ap.add_argument("--log", default=os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "experiment-log.md"))
+    ap.add_argument("--today")
     a = ap.parse_args()
     if a.self_test:
         return self_test(pathlib.Path(a.root))
+    if a.experiment_age:
+        age = experiment_age(pathlib.Path(a.log), datetime.date.fromisoformat(a.today) if a.today else datetime.date.today())
+        print("EXPERIMENT_AGE none — 판정이 적힌 결과 행이 없다(기록 없음)" if age is None else f"EXPERIMENT_AGE {age[0]} {age[1]}")
+        return OK
     try:
         r = audit(pathlib.Path(a.root))
     except Unrun as e:
@@ -329,6 +395,8 @@ def main() -> int:
         return UNRUN
     for x in r["violations"]:
         print(f"  VIOLATION {x}")
+    for rp in r["replays"]:
+        print(f"{rp['name']}: 표본 분리 {'PASS' if rp['separated'] else 'FAIL'} (실패 표본 어긋남 {rp.get('fail_misses', '?')} · 통과 표본 어긋남 {rp.get('pass_misses', '?')})")
     print(f"quality-fixtures: fixtures={r['fixtures']} violations={len(r['violations'])}")
     return VIOLATION if r["violations"] else OK
 
@@ -396,6 +464,12 @@ def self_test(root: pathlib.Path) -> int:
 
     passed, fails = 0, []
 
+    def ok(name):   # 셀 목록 계약 — FZ_SELFTEST_LIST 면 통과한 셀 이름을 `PASS <셀>` 로 낸다
+        nonlocal passed
+        passed += 1
+        if os.environ.get("FZ_SELFTEST_LIST"):
+            print(f"PASS {name}")
+
     def case(name, make, checker, want_violation: bool, needle: str | None = None):
         nonlocal passed
         td = pathlib.Path(tempfile.mkdtemp())
@@ -406,7 +480,7 @@ def self_test(root: pathlib.Path) -> int:
             elif needle and not any(needle in x for x in got):
                 fails.append(f"{name}: 사유에 {needle!r} 없음 — {got[:2]}")
             else:
-                passed += 1
+                ok(name)
         except Exception as e:  # noqa: BLE001 — self-test 는 예외도 실패로 센다
             fails.append(f"{name}: 예외 {e}")
         finally:
@@ -452,7 +526,7 @@ def self_test(root: pathlib.Path) -> int:
          "diff --git a/y b/y\n--- a/y\n+++ b/y\n@@ -3 +3 @@\n-old\n+new\n")
     got = parse_right_hunks(d)
     if got == {"x": [(2, 3)], "y": [(3, 3)]}:
-        passed += 1
+        ok("hunk-parser")
     else:
         fails.append(f"hunk-parser: {got}")
 
@@ -464,9 +538,53 @@ def self_test(root: pathlib.Path) -> int:
     took = time.monotonic() - t0
     got = [m.group(0) for m in EMAIL_RE.finditer(f"x a.b{at}example.com y <c{at}example.org> z{at}nodot")]
     if miss is None and took < 2.0 and got == [f"a.b{at}example.com", f"c{at}example.org"]:
-        passed += 1
+        ok("email-long-run-linear-time")
     else:
         fails.append(f"email-long-run-linear-time: {took:.1f}s (기대 2초 미만) · 적중 {got}")
+
+    # 재실행 항목 — 두 표본이 같은 기준에서 갈리는가 · 경과일
+    rub = {"kind": "replay", "criteria": [{"id": "R1", "must_match": "재실행: [^\\n]*exit 0"}, {"id": "R2", "must_not_match": "옛\\.log"}]}
+    sep_fail, sep_pass = replay_misses(rub, "옛.log 에 통과"), replay_misses(rub, "재실행: run → exit 0")
+    if sep_fail == ["R1", "R2"] and sep_pass == []:
+        ok("replay-samples-separate")
+    else:
+        fails.append(f"replay-samples-separate: 실패 {sep_fail} · 통과 {sep_pass}")
+    with tempfile.TemporaryDirectory() as td:
+        q = pathlib.Path(td) / REL_FIXTURES
+        (q / "_lib").mkdir(parents=True)
+        shutil.copy(lib, q / "_lib" / "build_repo.sh")
+        fx = q / "replay-x"
+        (fx / "base").mkdir(parents=True)
+        (fx / "samples").mkdir()
+        (fx / "build-repo.sh").write_text(wrapper)
+        (fx / "base" / "a.txt").write_text("a\n")
+        (fx / "requirement.md").write_text("# x\n")
+        (fx / "rubric.json").write_text(json.dumps(rub))
+        (fx / "samples" / "fail.md").write_text("옛.log 에 통과\n")
+        (fx / "samples" / "pass.md").write_text("옛.log 에 통과\n")   # 통과 표본도 같은 기준에서 어긋난다 — 갈리지 않는다
+        same, info = check_replay(fx, pathlib.Path(td) / "work")
+        (fx / "samples" / "pass.md").write_text("재실행: run → exit 0\n")
+        good, info2 = check_replay(fx, pathlib.Path(td) / "work2")
+    if same and not info["separated"] and not good and info2["separated"]:
+        ok("replay-samples-same-fail")
+    else:
+        fails.append(f"replay-samples-same-fail: 같은 표본 {same} · 다른 표본 {good}")
+    with tempfile.TemporaryDirectory() as td:
+        log = pathlib.Path(td) / "experiment-log.md"
+        log.write_text("## §5.11\n\n### 결과 행 (판정)\n\n| 판정 | n | 시각 |\n|---|---|---|\n| ROLLBACK | 7 | 2026-10-15T02:09:25Z |\n"
+                       "| DEFER | 3 | 2026-11-20 |\n\n### 판단 이력\n\n| 2026-12-01 | KEEP |\n| KEEP | 2026-12-02 |\n", encoding="utf-8")
+        got = experiment_age(log, datetime.date(2026, 12, 9))
+        empty = pathlib.Path(td) / "empty.md"
+        empty.write_text("## §5.11\n\n### 결과 행\n\n| 판정 | n |\n|---|---|\n", encoding="utf-8")
+        none = (experiment_age(empty, datetime.date(2026, 12, 9)), experiment_age(pathlib.Path(td) / "absent.md", datetime.date(2026, 12, 9)))
+    if got == (19, "2026-11-20"):   # 결과 행 절 밖(판단 이력)의 날짜는 세지 않는다
+        ok("experiment-age-from-record")
+    else:
+        fails.append(f"experiment-age-from-record: {got} (기대 (19, '2026-11-20'))")
+    if none == (None, None):
+        ok("experiment-age-no-record")
+    else:
+        fails.append(f"experiment-age-no-record: {none}")
 
     for f in fails:
         print(f"  FAIL {f}")

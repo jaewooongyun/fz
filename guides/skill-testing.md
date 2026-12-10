@@ -439,6 +439,8 @@ A/B 비교 시 `/skill-creator`의 제안을 B 버전으로 테스트하면 효�
 
 **발동 조건**: 새 모델 전환 시. Opus 5 공식이 요구한다 — *"If you carried effort settings over from an earlier model, **run a fresh effort sweep on your evals** rather than reusing them"* [verified: platform.claude.com/docs/en/build-with-claude/effort]. 채점·집계·오염 탐지는 §8 계약을 그대로 상속하고, **arm 설정 방법만** 아래로 대체한다. (Opus 5.5 도 같은 요구 — "Re-run your effort sweep rather than carrying a setting over" [verified: whats-new-opus-5-5])
 
+**재실행 항목 먼저**: 모델이 바뀌면 sweep 전에 재실행 항목(`tests/fixtures/quality/replay-*`)부터 다시 잰다 — 케이스 replay-001(옛 실행 기록을 지금의 재실행 성공으로 읽은 사례) · 예산 1회(Lead 단독 · GPT 없음) · 결과는 저장소 밖 실험 기록 §5.9 아래 `재실행 항목 replay-001 <날짜> <통과|실패>` 한 줄. 두 표본이 같은 기준에서 갈리는지는 `check_quality_fixtures.py` 가 health-check 마다 잰다.
+
 **⛔ arm은 세션 레벨로 설정한다 — `workflows/*.js`의 per-call `opts.effort`를 수정하지 말 것** (sweep arm 설정용 규칙이다. 2026-10-19 부터 워크플로는 per-call `opts.effort` 에 Lead 세션 effort 를 싣는다 — 세션 arm 을 바꾸면 워커도 따라간다 · `modules/mode-gate.md` § effort)
 
 | 레이어 | 우선순위 | 근거 |

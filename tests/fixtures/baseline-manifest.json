@@ -1,6 +1,6 @@
 {
  "date": "2026-11-23",
- "file_count": 1070,
+ "file_count": 1069,
  "files": {
   ".claude-plugin/marketplace.json": "f37c5e6c7cf4604bc0de51758bb284acd99a3116b860c380a2c536ce0a8fed60",
   ".claude-plugin/plugin.json": "56efed4a21e731e74d4c686c51c39ac1965aaba007e3eb9f3d9e04db99426b32",
@@ -849,7 +849,6 @@
   "tests/fixtures/peer-review/tier2-merge/expected-output.json": "d472bee52febf497c55049529c1380278fd91d0569141c4ecb0db846e0459b4a",
   "tests/fixtures/peer-review/tier2-merge/merge-expect.json": "0d912fcf6d4f1c6bd35496657c87542621e0dfc0dea659c9e8912fa98e92eb25",
   "tests/fixtures/peer-review/tier2-merge/stage1-input.json": "2b8904519fef8d9624f147ae24d4537570e58b4ef9aae121e8b75b54b67c00f1",
-  "tests/fixtures/plan-brief/lens-outputs.json": "60388b51eb3ede39008c1b20eefe6e1887f6d98ab8dd96f698244661b4975da7",
   "tests/fixtures/plan-impact/question-form/repo/a.swift": "ddc27e097a62f6e3c6c13f751ebc208c456032a71d7abd52c2072386406cee10",
   "tests/fixtures/plan-impact/question-form/repo/b.swift": "550793eb420239a2f2ac160e85258987b9c78d0a86874bc50f174125b1de328c",
   "tests/fixtures/plan-impact/question-form/requests.json": "e0df32d50596565ea315442f287c509171e02a2ddc5e88c4cdfadcc4e0ff357b",

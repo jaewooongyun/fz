@@ -20,6 +20,8 @@ self-test 루프가 부르는 스크립트(`gpt_merge` · `gpt_ab_decide`)를 �
   ⑥ GPT CLI 의존 선언(F-411): 실제 GPT CLI 에 닿을 수 있는 러너(주석 밖에 health-check.sh · check-gpt-flags.sh · GPT CLI 실행 파일 직접 호출 류 ·
      가짜 CLI `_shim` 없음)는 머리말 `# gpt-cli: real|none — <사유 10자+>` 한 줄을 단다. 오프라인 워커 · 리뷰어에게 돌리게 할지
      이 줄로 가린다. 닿지 않는 러너의 선언은 낡은 선언(위반)
+  ⑦ 검사 함수 호출: health-check 에 정의한 `chk_<이름>()` 은 맨 앞 칸(전체 흐름)에서 한 번 이상 불린다 — 부분 실행 분기
+     (들여쓴 `want … && chk_…`)에서만 불리면 전체 실행에 그 검사가 빠진다. 함수 안의 명령 줄은 남아 있어 grep 판정으로는 보이지 않는다
 
 exit code: 0 PASS · 1 VIOLATION · 2 UNRUN(health-check 부재 · 존재 목록 · 루프 파싱 실패 — ⛔ 통과 아님)
 Python 3.9 stdlib 전용.
@@ -52,6 +54,7 @@ MODES_DECL = re.compile(r"^# modes: (\S+) caller=(health|release|manual)(?: last
 SHA_OR_NONE = re.compile(r"^(?:[0-9a-f]{7,40}|none)$")
 RELEASE_ENTRIES = ("scripts/check_release_sync.sh", "docs/completion-gates.md")
 DEFAULT_GLOB = re.compile(r"^chk_runners .*tests/fixtures/\*/\*/run\.sh", re.M)
+CHK_DEF = re.compile(r"^(chk_\w+)\(\) *\{", re.M)   # ⑦ health-check 의 검사 함수 정의
 LOOP = re.compile(r"^for (\w+) in ([^;\n]+); do\n(.*?)^done", re.M | re.S)
 GPT_CLI_TRIGGER = re.compile(r"health-check\.sh|check-gpt-flags\.sh|\bcodex\s+(?:exec|review|login|--version|--help)\b")
 GPT_CLI_DECL = re.compile(r"^# gpt-cli: (real|none) — (.{10,})$")
@@ -230,6 +233,9 @@ def check(root: pathlib.Path):
         name = f.name if f else s + loops.get(s, "")
         if name not in exist:
             bad.append(f"존재 목록에 `{name}` 없음 — health-check 가 self-test 로 부르는데 사전조건이 부재를 잡지 못한다")
+    for name in CHK_DEF.findall(text):
+        if not re.search(r"^%s(?:[ \t]|$)" % re.escape(name), text, re.M):
+            bad.append(f"`{name}` 를 정의했는데 맨 앞 칸(전체 흐름)에서 부르지 않는다 — 부분 실행 분기에서만 돌면 전체 실행에 빠진다")
     mbad, mdecl = mode_violations(root, text)
     gbad, gdecl = gpt_cli_violations(root)
     bad += mbad + gbad
@@ -344,6 +350,18 @@ def self_test() -> int:
     case("no-health-check-unrun", r_nohc == UNRUN, r_nohc)
     case("no-calls-unrun", r_noloop == UNRUN, r_noloop)
     case("detector-blind-unrun", r_blind == UNRUN, r_blind)
+    with tempfile.TemporaryDirectory() as t:   # ⑦ 검사 함수는 전체 흐름에서 불린다
+        o, sys.stdout = sys.stdout, open(os.devnull, "w")
+        try:
+            FN = 'chk_x() {\n  python3 "$ROOT/scripts/a.py" --self-test\n}\n'
+            r_top = check(tree(t, FN + HC + 'chk_x\n', {"a.py": PY, "b.py": PY}))
+            r_sub_only = check(tree(t, FN + HC + 'if [ x ]; then\n  want y && chk_x\nfi\n', {"a.py": PY, "b.py": PY}))
+            r_none = check(tree(t, FN + HC, {"a.py": PY, "b.py": PY}))
+        finally:
+            sys.stdout.close()
+            sys.stdout = o
+    case("chk-called-top-level", r_top == OK, r_top)
+    case("chk-defined-not-called", (r_sub_only, r_none) == (VIOLATION, VIOLATION), (r_sub_only, r_none))
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

@@ -46,7 +46,7 @@ import pathlib, sys
 c = pathlib.Path(sys.argv[1])
 # health-check 가 도는 러너를 전부 지운다 — 글롭 셋과, 글롭보다 한 단계 얕아 이름으로 붙은 러너(scripts/health-check.sh 의 chk_runners 줄)
 for p in (list(c.glob("tests/fixtures/*/*/run.sh")) + list(c.glob("tests/workflows/*.js")) + list(c.glob("tests/lib/*.test.js"))
-          + list(c.glob("tests/fixtures/doc-freshness/run.sh"))):
+          + list(c.glob("tests/fixtures/*/run.sh"))):   # 한 단 러너(doc-freshness · rules) — 선택기 RUNNER_GLOBS 와 같은 글롭
     p.unlink()
 
 def stub(rel, body):

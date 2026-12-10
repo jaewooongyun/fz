@@ -202,6 +202,12 @@ chk_single_source() {
     "$(printf '%s\n' "$SS" | grep -E 'canonical=' | tail -1)" \
     "⛔ $(printf '%s\n' "$SS" | grep -E 'VIOLATION|UNRUN|⛔' | tail -1)"
 }
+chk_finding_contracts() {   # 문서로 고친 finding 의 계약 표 전체 — 부분 지정(--ids) 없이 표의 모든 행
+  FC_OUT="$(cd "$ROOT" && python3 scripts/check_finding_contracts.py --root "$ROOT" 2>&1)"; FC_CODE=$?
+  record3 "finding 계약 표 전체" "$FC_CODE" "$FC_OUT" \
+    "ID $(printf '%s\n' "$FC_OUT" | grep -c '^ok ') 충족" \
+    "⛔ $(printf '%s\n' "$FC_OUT" | grep -E '^FAIL|^UNRUN' | head -3 | tr '\n' ' ')"
+}
 chk_recurrence() {
   LR_OUT="$( (python3 "$ROOT/scripts/lint_recurrence.py" --self-test && python3 "$ROOT/scripts/lint_recurrence.py" --root "$ROOT") 2>&1)"; LR_CODE=$?
   record3 "재발 방지 lint" "$LR_CODE" "$LR_OUT" \
@@ -369,8 +375,8 @@ if [ "$SELECT" -eq 1 ]; then
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     case "$c" in
-      lint_contracts.py|lint_recurrence.py|lint_doc_freshness.py|check_single_source.py) ;;
-      tests/workflows/*.js|tests/lib/*.test.js|tests/fixtures/*/*/run.sh)
+      lint_contracts.py|lint_recurrence.py|lint_doc_freshness.py|check_single_source.py|check_finding_contracts.py) ;;
+      tests/workflows/*.js|tests/lib/*.test.js|tests/fixtures/*/*/run.sh|tests/fixtures/*/run.sh)
         [ -f "$ROOT/$c" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 러너: $c" >&2; exit 2; } ;;
       *) echo "⛔ 선택기 출력 계약 위반 — 모르는 검사: $c" >&2; exit 2 ;;
     esac
@@ -392,6 +398,7 @@ if [ "$SELECT" -eq 1 ]; then
     want lint_doc_freshness.py && chk_doc_freshness
     [ "${#SEL_RUNNERS[@]}" -gt 0 ] && chk_runners "${SEL_RUNNERS[@]}"
     want check_single_source.py && chk_single_source
+    want check_finding_contracts.py && chk_finding_contracts
     want lint_recurrence.py && chk_recurrence
     report_and_exit "⛔ 부분 실행(PARTIAL) — 출하 게이트 아님 · 선택 ${#SEL_LIST[@]}개"
   fi
@@ -589,7 +596,7 @@ fi
 #   실패하는가를 매번 다시 잰다. fallback 의미를 바꾼 수정이 이웃 셀을 공허 통과로 만들면 SURVIVOR 로 실패한다(F-573)
 # tests/fixtures/doc-freshness/run.sh 는 글롭보다 한 단계 얕아 이름으로 붙인다 — 문서 최신성 lint 의 버전 대조 exit(0 · 1 · 2)와
 #   기본 실행의 무네트워크를 본다. 선택기 글롭 밖이라 부분 실행은 고르지 않는다(부분 실행은 출하 게이트가 아니다)
-chk_runners "$ROOT"/tests/workflows/*.js "$ROOT"/tests/lib/*.test.js "$ROOT"/tests/fixtures/*/*/run.sh "$ROOT"/tests/fixtures/doc-freshness/run.sh
+chk_runners "$ROOT"/tests/workflows/*.js "$ROOT"/tests/lib/*.test.js "$ROOT"/tests/fixtures/*/*/run.sh "$ROOT"/tests/fixtures/doc-freshness/run.sh "$ROOT"/tests/fixtures/rules/run.sh
 
 # ── 4.7 G8 문체 게이트 fixture 계약 ────────────────────────────
 # ⛔ 신설 근거: `negative-clean.md` 가 "오검출 0/8" 을 기대값으로 적어 두고 **한 번도
@@ -613,6 +620,9 @@ fi
 # ── 4.8 합성 품질 fixture 계약 ────────────────────────────────
 # ⛔ A/B 의 정답 라벨이 diff 밖 줄·축 오타·평문 지침을 품으면 채점이 틀린다.
 #    self-test(축 오타·hunk 밖·축 누락 검출)가 먼저 통과해야 실제 세트 판정을 믿는다.
+# 비교 실험 경과일 — 막지 않는 정보 행. 저장소 밖 실험 기록의 판정 결과 행 중 가장 늦은 날짜부터 며칠 지났나(기록 없음은 그대로 적는다)
+EA_OUT="$(cd "$ROOT" && python3 scripts/check_quality_fixtures.py --experiment-age 2>&1 | tail -1)"
+record "비교 실험 경과일 (INFO)" 0 "${EA_OUT:-EXPERIMENT_AGE 판독 실패}"
 QF_SELF="$(cd "$ROOT" && python3 scripts/check_quality_fixtures.py --self-test 2>&1)"; QF_SELF_CODE=$?
 if [ "$QF_SELF_CODE" -ne 0 ]; then
   UNRUN=$((UNRUN + 1))
@@ -621,7 +631,7 @@ else
   QF_OUT="$(cd "$ROOT" && python3 scripts/check_quality_fixtures.py --root "$ROOT" 2>&1)"; QF_CODE=$?
   case "$QF_CODE" in
     0) record "품질 fixture 계약" 0 "$(printf '%s\n' "$QF_OUT" | tail -1) · $(printf '%s\n' "$QF_SELF" | tail -1)" ;;
-    1) record "품질 fixture 계약" 1 "⛔ $(printf '%s\n' "$QF_OUT" | grep -E 'VIOLATION' | head -1)" ;;
+    1) record "품질 fixture 계약" 1 "⛔ $(printf '%s\n' "$QF_OUT" | grep -E 'VIOLATION|표본 분리 FAIL' | head -1)" ;;
     *) UNRUN=$((UNRUN + 1))
        record "품질 fixture 계약" UNRUN "미실행 — $(printf '%s\n' "$QF_OUT" | tail -1) (⛔ PASS 아님)" ;;
   esac
@@ -812,6 +822,7 @@ record3 "plan 계약 왕복" "$PI_CODE" "$PI" \
 # ── 단일 출처 계약 (C4) ───────────────────────────────────────
 # ⛔ 정수 단언이다 — "있다/없다" 는 두 벌로 늘어난 것을 놓친다.
 chk_single_source
+chk_finding_contracts
 
 # ── 워크플로 advisor 억제 계약 (A-ADV) ─────────────────────────
 # ⛔ 워커는 세션 advisorModel 을 상속하고 끌 수단이 없다 — OVERRIDE 상수의 금지 문구가 유일한 억제다.

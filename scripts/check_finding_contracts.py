@@ -20,7 +20,8 @@
     존재만 보는 행 · 그 ID 들). F-025: 새 문구 존재만 재는 계약은 옛 문구가 함께 남아도 통과한다 — 대체 변경이면 짝을 단다
   check_finding_contracts.py --self-test
 
-exit: 0 충족 · 1 위반(문구 부재 · 잔존 · 횟수 · 행 부족 · 모르는 ID) · 2 UNRUN(표 · 대상 파일 부재 · 형식 오류 — ⛔ 통과 아님)
+exit: 0 충족 · 1 위반(문구 부재 · 잔존 · 횟수 · 행 부족 · 모르는 ID) · 2 UNRUN(표 · 대상 파일 부재 · 형식 오류 · 머리줄만 있는 빈 표 ·
+      UTF-8 로 읽지 못한 표 — ⛔ 통과 아님)
 출력: ID 마다 `ok F-NNN rows=k` 또는 `FAIL F-NNN: <사유>` · self-test 는 케이스마다 `PASS <셀>`
 Python 3.9 stdlib 전용.
 """
@@ -47,8 +48,12 @@ class Unrun(Exception):
 def load(table: Path):
     if not table.is_file():
         raise Unrun(f"표가 없다: {table}")
+    try:
+        text = table.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unrun(f"표를 읽지 못했다: {table.name} — {e.__class__.__name__}")
     rows = []
-    for n, line in enumerate(table.read_text(encoding="utf-8").split("\n"), 1):
+    for n, line in enumerate(text.split("\n"), 1):
         if not line.strip() or line.startswith("#") or line.startswith("id\t"):
             continue
         cells = line.split("\t")
@@ -58,6 +63,8 @@ def load(table: Path):
         if not ID_RE.match(fid) or not KIND_RE.match(kind) or not path or not text:
             raise Unrun(f"{table.name}:{n} 형식 오류 — id={fid!r} kind={kind!r}")
         rows.append((n, fid, path, kind, text))
+    if not rows:
+        raise Unrun(f"{table.name} 에 계약 행이 없다 — 머리줄만 있는 표는 통과가 아니다")
     return rows
 
 
@@ -183,9 +190,22 @@ def self_test() -> int:
                 print(f"PASS {name}")
             else:
                 failed.append(f"{name}: rc={rc}(기대 {want_rc}) 출력={out.strip()[:120]!r}")
+    with tempfile.TemporaryDirectory() as d:   # 빈 표 · 못 읽는 표는 통과가 아니라 미판정이다
+        t = Path(d) / "c.tsv"
+        for name, data in (("fc-empty-table-unrun", "id\tpath\tkind\ttext\n# 주석만\n".encode("utf-8")),
+                           ("fc-unreadable-table-unrun", b"id\tpath\tkind\ttext\nF-001\td.md\thas\tcaf\xe9\n")):
+            t.write_bytes(data)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = run(Path(d), t, None)
+            if rc == UNRUN and "UNRUN" in buf.getvalue():
+                passed += 1
+                print(f"PASS {name}")
+            else:
+                failed.append(f"{name}: rc={rc}(기대 {UNRUN}) 출력={buf.getvalue().strip()[:120]!r}")
     for f in failed:
         print(f"  FAIL {f}")
-    print(f"self-test {passed}/{len(cases) + 1} passed")
+    print(f"self-test {passed}/{len(cases) + 3} passed")
     return OK if not failed else VIOLATION
 
 
