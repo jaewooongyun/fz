@@ -195,6 +195,29 @@ else
   echo "FAIL  f628-base-no-merge-base-11 — exit $rc(기대 11) · changed_files=$(nfiles "$T/f628-orphan") · CLI 호출 $([ -e "$T/f628-orphan/argv.json" ] && echo 있음 || echo 없음)"; fail=1
 fi
 
+# F-811 — ① 원천: exec · review 호출 argv 에 환경 변수 필터(기본 제외 켬) ② 사후: 비밀 꼴 이름의 환경 변수 값이 --out 에 있으면
+#   exit 12 · GPT-SECRET · 그 자리에서 가림 · stderr 에 값 없음. 대조: 같은 값이 없으면 통과(위 '대조(주입 없음)' 셀)
+d="$T/f811-exec"; mkdir -p "$d"
+env FZ_SHIM_OUTPUT="ok" FZ_SHIM_CAPTURE="$d/argv.json" FZ_TELEMETRY_DIR="$d" FZ_GPT_CHOICE_DIR="$T/no-choice" \
+  bash "$WRAP" exec --cd "$T/repo" --out "$d/out.txt" --prompt-file "$T/task.txt" > "$d/stdout" 2> "$d/stderr"
+for a in "$d/argv.json" "$T/f628-clean/argv.json"; do
+  if grep -q 'shell_environment_policy.ignore_default_excludes=false' "$a" 2>/dev/null && grep -q 'shell_environment_policy.exclude=' "$a"; then
+    echo "PASS  f811-env-filter-argv($(basename "$(dirname "$a")")) → 기본 제외 켬 · 추가 제외"
+  else
+    echo "FAIL  f811-env-filter-argv($(basename "$(dirname "$a")")) — argv 에 환경 변수 필터 없음"; fail=1
+  fi
+done
+d="$T/f811-leak"; mkdir -p "$d"; CANARY="fzcanary-$$-0123456789"
+env FZ_F811_TEST_TOKEN="$CANARY" FZ_SHIM_OUTPUT="before $CANARY after" FZ_TELEMETRY_DIR="$d" FZ_GPT_CHOICE_DIR="$T/no-choice" \
+  bash "$WRAP" exec --cd "$T/repo" --out "$d/out.txt" --prompt-file "$T/task.txt" > "$d/stdout" 2> "$d/stderr"
+rc=$?
+if [ "$rc" -eq 12 ] && grep -q 'GATE-FAIL(12): GPT-SECRET:' "$d/stderr" && ! grep -qF "$CANARY" "$d/out.txt" "$d/stderr" "$d/stdout" \
+   && grep -q 'before \[REDACTED\] after' "$d/out.txt"; then
+  echo "PASS  f811-secret-scan → exit 12 · GPT-SECRET · --out 에서 가림 · stderr 에 값 없음"
+else
+  echo "FAIL  f811-secret-scan — exit $rc(기대 12) · $(grep -m1 -o 'GPT-SECRET[^:]*' "$d/stderr" || echo 'GPT-SECRET 없음')"; fail=1
+fi
+
 echo
 [ "$fail" -eq 0 ] && echo "실패 주입 A(wrapper) 전건 통과" || echo "실패 주입 A(wrapper) 실패 있음"
 exit "$fail"

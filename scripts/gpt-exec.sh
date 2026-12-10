@@ -456,6 +456,10 @@ fi
 #    쓰기 가능이면 검증 호출이 레포를 고칠 수 있다. `-c` 는 session 층이라 사용자 config 보다 우선한다(2026-09-25 실측).
 #    `sandbox_permissions` 는 CLI 0.157 이 무시한다고 출력하지만 구버전 호환을 위해 남긴다.
 ARGS=(-c 'sandbox_mode="read-only"' -c "sandbox_permissions=[\"disk-full-read-access\"]")
+# ⛔ F-811 — GPT CLI 는 기본값으로 환경 변수를 거르지 않는다(shell_environment_policy.ignore_default_excludes 기본 true). GPT 가 돌린
+#    명령의 출력(시험 도구가 환경을 통째로 찍음)으로 토큰이 GPT 서버에 나갔다 → 기본 제외(*KEY* · *SECRET* · *TOKEN*)를 켜고 더 뺀다.
+#    읽기 전용 샌드박스는 쓰기만 막는다. 세 실행 꼴(exec · review · resume)이 이 배열을 같이 쓴다
+ARGS+=(-c 'shell_environment_policy.ignore_default_excludes=false' -c 'shell_environment_policy.exclude=["*PASS*","*CREDENTIAL*","*AUTH*"]')
 # ⛔ --config-permissions — sandbox_mode 를 넘기면 config 권한 프로필의 경로 deny 가 지워진다(F-348 · 실측 09-28). 쓰기 금지는 위 사전 게이트가 본 프로필이 맡는다
 [ -n "$CONFIG_PERMS" ] && ARGS=()
 # ⛔ 모델·effort 는 값이 있을 때만 넘긴다 — 비면 config.toml 그대로다. 재대입 **뒤**에 붙여 두 경로(기본 · --config-permissions)가 같이 받는다.
@@ -581,6 +585,33 @@ else
   guard_wait $!
 fi
 GPT_EXIT=$?
+
+# ── 사후 비밀값 검사(F-811) — 필터 밖 경로로 샌 값을 잡는다. 이름이 KEY · SECRET · TOKEN · PASS · CREDENTIAL 꼴인 환경 변수의 값(8자 이상)이
+#    --out · 스트림 로그에 있으면 그 자리에서 가리고 측정 실패. ⛔ 값은 출력하지 않는다(건수만). 검사를 못 돌리면 통과가 아니다
+SECRET_HITS="$(python3 -c '
+import os, re, sys
+pat = re.compile(r"KEY|SECRET|TOKEN|PASS|CREDENTIAL", re.I)
+vals = {v.encode() for k, v in os.environ.items() if pat.search(k) and len(v) >= 8}
+hits = 0
+for f in sys.argv[1:]:
+    try:
+        b = open(f, "rb").read()
+    except OSError:
+        continue
+    o = b
+    for v in vals:
+        if v in b:
+            hits += 1
+            b = b.replace(v, b"[REDACTED]")
+    if b != o:
+        open(f, "wb").write(b)
+print(hits)
+' "$OUT" "$LOG" 2>/dev/null)" || SECRET_HITS=""
+case "$SECRET_HITS" in
+  0) ;;
+  ''|*[!0-9]*) die 12 "GPT-SECRET-UNCHECKED: 사후 비밀값 검사를 돌리지 못했다(측정 실패 — 결과를 쓰지 않는다). log: $LOG" ;;
+  *) die 12 "GPT-SECRET: 비밀 꼴 환경 변수 값 ${SECRET_HITS}건이 산출물에 있어 그 자리에서 가렸다(측정 실패 — 이미 GPT 로 나갔을 수 있다 · 값 재발급을 확인한다). log: $LOG" ;;
+esac
 
 # ── gpt-skill 실사용 계측 (기록 전용) — 열: ts / mode / requested / resolved / fallback / exit / injected / cli_version (헤더 없음)
 #    requested = --gpt-skill(없으면 -). resolved = SKILL.md 경로(--gpt-skill-path, 없으면 --inject-skill). 빈 값이면 일반 프롬프트
