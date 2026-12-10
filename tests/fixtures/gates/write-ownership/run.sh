@@ -25,6 +25,10 @@
 #   control control-finalize — `--finalize <원장>` 리터럴(기준 훅도 소유로 본다 — 하네스가 소유를 읽는다는 대조)
 #   pair    own-and-foreign — 한 세션이 원장 A 는 `--only` 로 쓰고 B 는 `--status` 로 읽기만 → A 만 막고 B 는 경고
 #   loop    loop-guard — 소유 원장 미충족은 MAX_BLOCKS(1)회 막고 2회째 루프 방어로 통과(불변)
+#   scan    scan-cache-*(12셀 · F-904) — 8MiB 이상 transcript 의 소유 판정 캐시: 덧붙인 바이트만 읽는다 · 잘림 · 교체 · 손상 · 쓰기 불가는
+#           처음부터 · 반쪽 끝 줄을 이어 붙인다 · source 를 부른 명령은 그 파일의 지금 내용으로 · 뒤늦은 결과 줄 시각을 이어받는다 ·
+#           훅 환경이 바뀌면 처음부터 · 세션 cwd 가 바뀌어도(셸이 PWD 를 맞춘다) 이어받고, PWD 를 부르는 줄 · cwd 없는 줄은 지금 값으로 ·
+#           가드를 못 불러온 실행은 캐시를 남기지 않는다. 판정(소유 · 노트)은 새 HOME 의 전체 판독과 같아야 하고 읽은 바이트는 transcript 읽기를 감싸 잰다
 #   scope   function-scope-guard-hook-agree — 같은 이름 함수 면제의 셸 범위 표(치환 · 서브셸 · 파이프라인 칸 · `&` 목록 안 정의는 밖 호출에
 #           닿지 않고, 안쪽 치환 · 서브셸 · 파이프라인 칸 · `&` 명령은 앞 정의를 물려받는다 · 면제를 주는 정의는 목록 첫 명령 · 묶음 안
 #           정의뿐이고 `&&` · `||` 뒤 · if · 루프 안 정의는 조건이 참이어도 면제하지 않는다 — 과차단 고정)와 함수 본문 안 호출의 정의 순서
@@ -63,7 +67,7 @@ command -v python3 >/dev/null 2>&1 || { echo "SETUP python3 부재"; exit 3; }
   || { echo "SETUP gate_stop_hook.py · gate_check.py 없음: ${S:-?}"; exit 3; }
 
 FZ_WRITE_OWNERSHIP_FIXTURE=1 PYTHONDONTWRITEBYTECODE=1 python3 -B - "$S" <<'PY'
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, traceback
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, time, traceback
 
 
 def _crash(*exc):   # 단언기 고장은 3 — 미처리 예외의 기본 exit 1 은 '단언 실패' 와 구별되지 않는다
@@ -79,6 +83,42 @@ SCRIPTS = pathlib.Path(sys.argv[1])
 GC, HOOK = SCRIPTS / "gate_check.py", SCRIPTS / "gate_stop_hook.py"
 PY = sys.executable
 MAX_BLOCKS = 1                    # 훅 루프 방어 계약 값 — 훅 상수를 import 하지 않는다
+SCAN_MIN = 8 << 20                # 훅 캐시 문턱 계약 값(계획 S2) — 훅 상수를 import 하지 않는다
+# 같은 프로세스에서 owned_ledgers 를 부르고 transcript 에서 돌려받은 바이트를 센다(감싸지 않은 읽기 메서드는 AttributeError — 조용히 덜 세지 않는다)
+SCAN_CODE = r'''
+import builtins, io, json, os, sys
+from pathlib import Path
+tp, box, real = sys.argv[2], [0], io.open
+class Counted:
+    def __init__(s, fh): s.fh = fh
+    def n(s, d): box[0] += len(d); return d
+    def __iter__(s): return s
+    def __next__(s): return s.n(next(s.fh))
+    def read(s, *a): return s.n(s.fh.read(*a))
+    def readline(s, *a): return s.n(s.fh.readline(*a))
+    def seek(s, *a): return s.fh.seek(*a)
+    def tell(s): return s.fh.tell()
+    def fileno(s): return s.fh.fileno()
+    def close(s): return s.fh.close()
+    def __enter__(s): return s
+    def __exit__(s, *e): s.fh.close()
+def op(f, *a, **k):
+    fh = real(f, *a, **k)
+    try:
+        hit = os.fspath(f) == tp
+    except TypeError:
+        hit = False
+    return Counted(fh) if hit else fh
+io.open = builtins.open = op
+import importlib.util
+s = importlib.util.spec_from_file_location("gate_stop_hook", sys.argv[1])
+m = importlib.util.module_from_spec(s)
+s.loader.exec_module(m)
+if os.path.exists(os.path.join(os.environ["HOME"], "guard-down")):   # 가드를 못 불러온 실행 — 코드 · env 는 그대로라 캐시 키가 같다
+    m._GUARD.append(None)
+owned, note = m.owned_ledgers(tp, [Path(x) for x in json.loads(sys.argv[4])], Path(sys.argv[3]))
+print(json.dumps({"owned": None if owned is None else sorted(str(p) for p in owned), "note": note, "read": box[0]}, ensure_ascii=False))
+'''
 DROP_ENV = ("FZ_GATES_LEDGER", "FZ_GATES_OFF", "FZ_GATES_TRACE", "FZ_GATES_HOOK_BUDGET_S")
 G_LINE = 'G="${FZ_PLUGIN_ROOT}/scripts/gate_check.py"'   # fz-code 6.4 블록과 같은 꼴
 FAIL, CHECKS, RAN = [], [], []
@@ -103,6 +143,10 @@ EXPECTED_CELLS = {
     "for-loop-option-var": 1, "for-loop-alt-expansion": 1, "for-loop-sourced-ifs-unknown": 1, "var-option-owned": 1,
     "for-loop-stateful-var": 1, "for-loop-stateful-cd": 1, "for-loop-var-head-cd": 1, "for-loop-arith-side-effect": 1,
     "for-loop-dashdash-head": 1, "for-loop-unbound-literal": 1,
+    "scan-cache-append-reads-new-bytes": 1, "scan-cache-truncate-full": 1, "scan-cache-partial-line": 1,
+    "scan-cache-source-current": 1, "scan-cache-corrupt-full": 1, "scan-cache-late-result": 1,
+    "scan-cache-env-change": 1, "scan-cache-unwritable": 1, "scan-cache-cwd-move": 1, "scan-cache-pwd-ref": 1,
+    "scan-cache-no-cwd": 1, "scan-cache-guard-down": 1,
 }
 
 
@@ -825,6 +869,215 @@ try:
         rcs = [s[0] for s in shots]
         check(c.name, rcs == [2] * MAX_BLOCKS + [0], f"{MAX_BLOCKS}회 막고 {MAX_BLOCKS + 1}회째 루프 방어 통과", rcs)
         check(c.name, "회 막았다" in shots[-1][2], "마지막 통과는 루프 방어 진단", shots[-1][2][-200:])
+    # ── scan-cache — 소유 판정 증분 캐시(F-904) ───────────────────────────────────────────
+    # 캐시 판독 결과는 새 HOME 의 전체 판독과 같아야 하고, 읽은 바이트(같은 프로세스의 io.open 을 감싸 잰다)는 캐시가 이어받으면 덧붙인 만큼이다.
+    def tr_line(obj):
+        return (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+
+    def iso(t):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+
+    def tl_write(path, ts=None, cwd="/"):
+        ev = {"type": "assistant", "timestamp": iso(ts or time.time()), "message": {"content": [
+            {"type": "tool_use", "id": f"w{abs(hash(str(path))) % 10**8}", "name": "Write", "input": {"file_path": str(path), "content": "x"}}]}}
+        return tr_line(ev if cwd is None else dict(ev, cwd=str(cwd)))   # 실제 줄은 cwd 가 있다 — None 은 cwd 없는 줄
+
+    def tl_bash(cmd, cwd, ts=None, tid="b1"):
+        return tr_line({"type": "assistant", "cwd": str(cwd), "timestamp": iso(ts or time.time()), "message": {"content": [
+            {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": cmd}}]}})
+
+    def tl_result(tid, ts):
+        return tr_line({"type": "user", "timestamp": iso(ts), "message": {"content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}})
+
+    FILL = tr_line({"type": "summary", "summary": "가" * 20000})     # 쓰기 사건 없는 줄(선필터가 건너뛴다)
+
+    def filler(n=None):
+        return FILL * (n if n is not None else (SCAN_MIN // len(FILL) + 2))   # 캐시 문턱(8MiB) 위
+
+    def scan(c, tp, leds, home, cwd=None, sh=False, **env_extra):
+        """owned_ledgers 1회(같은 프로세스) → {owned, note, read}. home 이 캐시 자리 · cwd 는 훅 cwd(기본 c.cwd) ·
+        sh 는 훅처럼 셸이 그 cwd 에서 띄운다(셸이 PWD 를 실제 작업 폴더로 맞춘다)."""
+        env, hc = dict(c.env, HOME=str(home), **env_extra), str(cwd or c.cwd)
+        argv = [PY, "-B", "-c", SCAN_CODE, str(HOOK), str(tp), hc, json.dumps([str(x) for x in leds])]
+        r = subprocess.run((["/bin/sh", "-c", '"$@"', "sh"] + argv) if sh else argv,
+                           capture_output=True, env=env, timeout=300, cwd=hc if sh else None)
+        if r.returncode != 0:
+            raise Setup(f"scan 실패 rc={r.returncode} {r.stderr.decode('utf-8', 'replace')[-300:]}")
+        return json.loads(r.stdout.decode("utf-8").strip().splitlines()[-1])
+
+    def fresh(c, tp, leds, **env_extra):
+        h = pathlib.Path(tempfile.mkdtemp(dir=str(c.root), prefix="fresh-"))
+        return scan(c, tp, leds, h, **env_extra)
+
+    def same(a, b):
+        return (a["owned"], a["note"]) == (b["owned"], b["note"])
+
+    with Cell("scan-cache-append-reads-new-bytes") as c:
+        a, b = c.ledger("A"), c.ledger("B")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + tl_write(a))
+        s1 = tp.stat().st_size
+        r1 = scan(c, tp, [a, b], h)
+        with tp.open("ab") as fh:
+            fh.write(tl_write(b) + FILL)
+        s2 = tp.stat().st_size
+        r2 = scan(c, tp, [a, b], h)
+        f2 = fresh(c, tp, [a, b])
+        check(c.name, r1["read"] == s1 and r1["owned"] == [str(a)], "첫 Stop 은 전체를 읽고 A 를 소유로 본다", r1)
+        check(c.name, r2["read"] == s2 - s1, "두 번째 Stop 은 덧붙인 바이트만 읽는다", f"read={r2['read']} 덧붙임={s2 - s1}")
+        check(c.name, same(r2, f2) and r2["owned"] == sorted([str(a), str(b)]), "캐시 판독 = 전체 판독(A · B 소유)", (r2, f2))
+        cf = list((h / ".fz" / "stop-hook-scan").glob("*.json"))
+        check(c.name, len(cf) == 1 and (cf[0].stat().st_mode & 0o777) == 0o600, "캐시 파일 하나 · 소유자만 읽는다(0600)", cf)
+
+    with Cell("scan-cache-truncate-full") as c:
+        a, b = c.ledger("A"), c.ledger("B")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + FILL * 3 + tl_write(a))
+        scan(c, tp, [a, b], h)
+        tp.write_bytes(filler() + tl_write(b))                    # 같은 inode · 더 작게 — 읽은 끝보다 짧다
+        r2, f2 = scan(c, tp, [a, b], h), fresh(c, tp, [a, b])
+        check(c.name, r2["read"] == tp.stat().st_size and same(r2, f2) and r2["owned"] == [str(b)], "잘린 transcript 는 처음부터 읽는다", (r2, f2))
+        nxt = c.root / "t.next"
+        nxt.write_bytes(filler() + FILL * 5 + tl_write(a))       # 다른 파일로 교체(새 inode · 더 크게)
+        os.replace(nxt, tp)
+        r3, f3 = scan(c, tp, [a, b], h), fresh(c, tp, [a, b])
+        check(c.name, r3["read"] == tp.stat().st_size and same(r3, f3) and r3["owned"] == [str(a)], "교체된 transcript 는 처음부터 읽는다", (r3, f3))
+
+    with Cell("scan-cache-partial-line") as c:
+        a, b = c.ledger("A"), c.ledger("B")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        w = tl_write(b)
+        tp.write_bytes(filler() + tl_write(a) + w[:len(w) // 2])  # 끝 줄이 반쯤 쓰였다
+        r1, f1 = scan(c, tp, [a, b], h), fresh(c, tp, [a, b])
+        check(c.name, r1["read"] == tp.stat().st_size and same(r1, f1) and r1["owned"] == [str(a)], "반쪽 줄은 소유가 아니다(전체 판독과 같다)", (r1, f1))
+        s1 = tp.stat().st_size
+        with tp.open("ab") as fh:
+            fh.write(w[len(w) // 2:])
+        r2, f2 = scan(c, tp, [a, b], h), fresh(c, tp, [a, b])
+        check(c.name, r2["read"] == tp.stat().st_size - s1, "줄을 마저 쓰면 덧붙인 조각만 읽는다(반쪽을 다시 읽지 않는다)", f"read={r2['read']} 덧붙임={tp.stat().st_size - s1}")
+        check(c.name, same(r2, f2) and r2["owned"] == sorted([str(a), str(b)]), "이어 붙인 줄의 쓰기를 소유로 본다(전체 판독과 같다)", (r2, f2))
+
+    with Cell("scan-cache-source-current") as c:
+        a, b = c.ledger("A"), c.ledger("B")
+        tp, h, envf = c.root / "t.jsonl", c.root / "h", c.root / "cell-env.sh"
+        envf.write_text(f"{G_LINE}\nexport L={a}\n", encoding="utf-8")
+        tp.write_bytes(filler() + tl_bash(f'echo x; source {envf}; python3 "$G" --only S1 "$L"', c.cwd))
+        r1 = scan(c, tp, [a, b], h)
+        envf.write_text(f"{G_LINE}\nexport L={b}\n", encoding="utf-8")   # source 한 파일이 바뀌었다 — 덧붙은 바이트는 없다
+        r2, f2 = scan(c, tp, [a, b], h), fresh(c, tp, [a, b])
+        check(c.name, r1["owned"] == [str(a)] and r2["owned"] == [str(b)], "source 를 부른 명령은 Stop 마다 그 파일의 지금 내용으로 다시 푼다(A → B)", (r1, r2))
+        check(c.name, r2["read"] == 0 and same(r2, f2), "덧붙임 없이도 캐시 판독 = 전체 판독", (r2, f2))
+
+    with Cell("scan-cache-corrupt-full") as c:
+        a = c.ledger("A")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + tl_write(a))
+        scan(c, tp, [a], h)
+        cf = list((h / ".fz" / "stop-hook-scan").glob("*.json"))
+        for f in cf:
+            f.write_text("{손상", encoding="utf-8")
+        r2, f2 = scan(c, tp, [a], h), fresh(c, tp, [a])
+        check(c.name, cf and r2["read"] == tp.stat().st_size and same(r2, f2) and r2["owned"] == [str(a)], "손상된 캐시는 처음부터 읽는다", (len(cf), r2, f2))
+        cf2 = list((h / ".fz" / "stop-hook-scan").glob("*.json"))
+        try:
+            for f in cf2:                                         # 형식은 맞는데 offset 이 정수가 아니다(seek 가 TypeError 를 낸다)
+                d = json.loads(f.read_text(encoding="utf-8"))
+                d["offset"] = float(d["offset"])
+                f.write_text(json.dumps(d), encoding="utf-8")
+        except (OSError, ValueError, KeyError) as e:
+            raise Setup(f"캐시 변조 실패: {e}")
+        try:
+            r3 = scan(c, tp, [a], h)
+        except Setup as e:                                        # 훅이 죽었다 — 이 셀의 FAIL 이지 준비 실패가 아니다
+            r3 = {"read": -1, "owned": None, "note": str(e)[-200:]}
+        check(c.name, cf2 and r3["read"] == tp.stat().st_size and r3["owned"] == [str(a)],
+              "형식은 맞고 offset 만 정수가 아닌 캐시도 처음부터 읽는다(훅이 죽지 않는다)", (len(cf2), r3))
+
+    with Cell("scan-cache-late-result") as c:
+        a = c.ledger("A")                                          # 방금 확정 — 수정 시각 = 지금
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        t0 = time.time() - 600
+        tp.write_bytes(filler() + tl_bash(f"python3 '{GC}' --only S1 \"$CELL_NOPE\"", c.cwd, ts=t0, tid="u1"))
+        r1 = scan(c, tp, [a], h)
+        with tp.open("ab") as fh:
+            fh.write(tl_result("u1", t0 + 10))                     # 결과가 다음 판독 구간에 온다 — 원장은 그 뒤에 바뀌었다(남의 변경)
+        r2, f2 = scan(c, tp, [a], h), fresh(c, tp, [a])
+        check(c.name, r1["owned"] == [str(a)] and r2["owned"] == [] and same(r2, f2),
+              "뒤늦은 결과 줄의 시각을 이어받아 그 뒤 바뀐 원장을 후보에서 뺀다(전체 판독과 같다)", (r1, r2, f2))
+        tp2, h2 = c.root / "t2.jsonl", c.root / "h2"            # 쓰기와 결과가 앞 구간에 다 있다 — 다음 판독은 저장한 결과 시각을 쓴다
+        tp2.write_bytes(filler() + tl_bash(f"python3 '{GC}' --only S1 \"$CELL_NOPE\"", c.cwd, ts=t0, tid="u2") + tl_result("u2", t0 + 10))
+        r3 = scan(c, tp2, [a], h2)
+        with tp2.open("ab") as fh:
+            fh.write(FILL)
+        r4, f4 = scan(c, tp2, [a], h2), fresh(c, tp2, [a])
+        check(c.name, r3["owned"] == [] and r4["owned"] == [] and same(r4, f4) and r4["read"] == len(FILL),
+              "앞 구간의 결과 줄 시각을 캐시에서 이어받는다(덧붙인 줄만 읽고 전체 판독과 같다)", (r3, r4, f4))
+
+    with Cell("scan-cache-env-change") as c:
+        a, b = c.ledger("A"), c.ledger("B")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + tl_bash(f"python3 '{GC}' --only S1 \"$CELL_LED\"", c.cwd))
+        r1 = scan(c, tp, [a, b], h, CELL_LED=str(a))
+        r2, f2 = scan(c, tp, [a, b], h, CELL_LED=str(b)), fresh(c, tp, [a, b], CELL_LED=str(b))
+        check(c.name, r1["owned"] == [str(a)] and r2["owned"] == [str(b)] and same(r2, f2) and r2["read"] == tp.stat().st_size,
+              "환경이 바뀌면 처음부터 다시 푼다(훅 환경 변수로 푸는 원장 인자)", (r1, r2, f2))
+
+    with Cell("scan-cache-unwritable") as c:
+        a = c.ledger("A")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        (h / ".fz").mkdir(parents=True)
+        (h / ".fz" / "stop-hook-scan").write_text("폴더가 아니다", encoding="utf-8")
+        tp.write_bytes(filler() + tl_write(a))
+        r1, f1 = scan(c, tp, [a], h), fresh(c, tp, [a])
+        check(c.name, same(r1, f1) and r1["owned"] == [str(a)] and r1["read"] == tp.stat().st_size, "캐시를 못 써도 판정은 같다", (r1, f1))
+    with Cell("scan-cache-cwd-move") as c:
+        a, d2 = c.ledger("A"), c.root / "elsewhere"
+        d2.mkdir()
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + tl_write(a, cwd=c.cwd))
+        r1 = scan(c, tp, [a], h, sh=True)
+        with tp.open("ab") as fh:
+            fh.write(FILL)
+        r2, f2 = scan(c, tp, [a], h, cwd=d2, sh=True), fresh(c, tp, [a], cwd=d2, sh=True)
+        check(c.name, r1["owned"] == [str(a)] and r2["read"] == len(FILL) and same(r2, f2),
+              "세션 cwd 가 바뀐 Stop(셸이 PWD 를 새 cwd 로 맞춘다)도 앞 해석을 이어받아 덧붙인 바이트만 읽는다", (r1, r2, f2))
+
+    with Cell("scan-cache-pwd-ref") as c:
+        a, d2 = c.ledger("A"), c.root / "elsewhere"
+        d2.mkdir()
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + tl_bash('printf x >> "$PWD/gates/plan.md"', c.cwd))
+        r1 = scan(c, tp, [a], h, cwd=d2, sh=True)
+        with tp.open("ab") as fh:
+            fh.write(FILL)
+        r2, f2 = scan(c, tp, [a], h, cwd=a.parent.parent, sh=True), fresh(c, tp, [a], cwd=a.parent.parent, sh=True)
+        check(c.name, r1["owned"] == [] and f2["owned"] == [str(a)] and same(r2, f2) and r2["read"] == len(FILL),
+              "훅의 PWD 를 부르는 줄은 Stop 마다 지금 PWD 로 다시 푼다(두 cwd 에서 판정이 갈리는 장면 · 덧붙인 바이트만 읽는다)", (r1, r2, f2))
+
+    with Cell("scan-cache-no-cwd") as c:
+        a, d2 = c.ledger("A"), c.root / "elsewhere"
+        d2.mkdir()
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        tp.write_bytes(filler() + tl_write("gates/plan.md", cwd=None))
+        r1 = scan(c, tp, [a], h, cwd=d2)
+        with tp.open("ab") as fh:
+            fh.write(FILL)
+        r2, f2 = scan(c, tp, [a], h, cwd=a.parent.parent), fresh(c, tp, [a], cwd=a.parent.parent)
+        check(c.name, r1["owned"] == [] and f2["owned"] == [str(a)] and same(r2, f2) and r2["read"] == len(FILL),
+              "cwd 가 없는 줄은 Stop 마다 지금 훅 cwd 로 다시 푼다(두 cwd 에서 판정이 갈리는 장면 · 덧붙인 바이트만 읽는다)", (r1, r2, f2))
+    with Cell("scan-cache-guard-down") as c:
+        a = c.ledger("A")
+        tp, h = c.root / "t.jsonl", c.root / "h"
+        h.mkdir()
+        tp.write_bytes(filler() + tl_bash(f"python3 '{GC}' --only S1 '{a}'", c.cwd))
+        (h / "guard-down").write_text("x", encoding="utf-8")
+        r1 = scan(c, tp, [a], h)
+        (h / "guard-down").unlink()
+        left = list((h / ".fz" / "stop-hook-scan").glob("*.json")) if (h / ".fz" / "stop-hook-scan").is_dir() else []
+        r2, f2 = scan(c, tp, [a], h), fresh(c, tp, [a])
+        check(c.name, not same(r1, f2) and not left and same(r2, f2) and r2["read"] == tp.stat().st_size,
+              "가드를 못 불러온 실행(명령이 전부 대상 미상)은 캐시를 남기지 않아 다음 Stop 이 다시 불러 처음부터 푼다", (r1, len(left), r2, f2))
 except Setup as e:
     print(f"SETUP {e}")
     sys.exit(3)

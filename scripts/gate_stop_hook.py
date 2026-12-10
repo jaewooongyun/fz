@@ -89,6 +89,7 @@ stderr로 남긴다. 미사용과 미발견이 같은 침묵이면 놓친 원장
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import io
@@ -133,6 +134,14 @@ STATE_FILE = Path.home() / ".fz" / "stop-hook-state.json"
 # 잠금을 이 상한 안에 못 잡으면 상태를 못 쓴 것과 같다(통과) — 대기가 훅 예산을 먹지 않게 짧게 둔다(fz-guard 상태 잠금과 같은 3초)
 STATE_LOCK = STATE_FILE.with_name("stop-hook-state.lock")
 STATE_LOCK_TIMEOUT_S = 3.0
+# 소유 판정 증분 캐시(F-904) — 이 크기 이상 transcript 는 앞 Stop 의 해석을 이어받아 덧붙은 바이트만 읽는다. 세션당 파일 하나(0600) ·
+# 쓸 때 보관 기한 지난 파일을 지운다. 지워도 된다(다음 Stop 이 처음부터 읽는다)
+SCAN_DIR = STATE_FILE.with_name("stop-hook-scan")
+SCAN_MIN_BYTES = 8 << 20
+SCAN_KEEP_S = 14 * 86400
+# 셸이 띄운 훅의 이 둘은 세션 cwd 를 따라 바뀐다 — 키에서 빼고, 부르는 줄(`_PWD_REF`)은 Stop 마다 다시 푼다
+SCAN_ENV_SKIP = ("PWD", "OLDPWD")
+_PWD_REF = re.compile(r"\$\{?(?:OLD)?PWD\b")      # 선필터(`_hint_env_in`)와 `_expand` 가 이름을 읽는 두 꼴
 # 소유 판정 — transcript 의 tool_use 중 원장을 **쓴** 것만 센다. 읽기·grep·hook 피드백
 # 인용은 제외(진단 세션이 남의 원장 경로를 출력만 해도 소유가 되면 안 된다).
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit")
@@ -483,6 +492,10 @@ def _words(seg: str):
     return None if shell_tokens.is_unknown(ws) else ws
 
 
+# `_source_env` 호출 수 — 소유 판정 캐시가 '이 줄의 해석이 source 파일의 지금 내용에 달렸는가' 를 이것으로 안다(F-904)
+_SOURCE_READS = [0]
+
+
 def _source_env(path_tok: str, env: dict, cur_dir, cwd) -> bool:
     """`. FILE` · `source FILE` — 그 파일의 `NAME=값` · `export NAME=값` 줄을 env 에 더한다(F-422).
 
@@ -492,6 +505,7 @@ def _source_env(path_tok: str, env: dict, cur_dir, cwd) -> bool:
     source 경로에만 쓴다 — 원장 인자에 훅 환경을 섞으면 명령 밖 변수(셸 프로필)를 '풀린 것' 으로 읽는다.
     반환: 파일을 읽었는가.
     """
+    _SOURCE_READS[0] += 1
     p = Path(os.path.expanduser(_expand(_expand(path_tok, env), os.environ)))
     if not p.is_absolute():
         base = Path(cur_dir) if cur_dir else Path(".")
@@ -892,24 +906,124 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
 def _scan_writes(tp: Path, cwd: Path):
     """transcript 의 쓰기 사건 — `(직접 쓰기 {(경로 글자, 그 쓰기의 폴더)}, 대상 미상 쓰기 [(인자, 폴더들 | None, 명령, 원장 글자 | None,
     시각, 백그라운드, tool_use id)], 결과 줄 시각 {tool_use id: epoch})`. 원장 목록과 무관하다 — 원장 대조는 `owned_ledgers` 가 한다.
-    `OSError` 는 그대로 올린다(호출부가 '읽기 실패 — 전 원장 판정' 으로 받는다)."""
-    acc = (set(), [], {})
+    `OSError` 는 그대로 올린다(호출부가 '읽기 실패 — 전 원장 판정' 으로 받는다).
+
+    `SCAN_MIN_BYTES` 이상이면 앞 Stop 의 해석(`SCAN_DIR`)을 이어받아 **덧붙은 바이트만** 읽는다(F-904). 끝의 반쯤 쓰인 줄은 이번 실행에서
+    해석하고 바이트로 남겨 다음 Stop 이 새 바이트 앞에 붙인다. 해석이 Stop 마다 바뀔 수 있는 상태에 기대는 줄 — source 한 파일의
+    **지금** 내용 · 훅의 `PWD` · 줄에 cwd 가 없어 쓰는 훅 cwd — 은 해석 대신 줄을 두고 Stop 마다 다시 푼다(`_scan_line`).
+    캐시의 어떤 실패도 처음부터 읽는다.
+    - Important: 전제 — Claude Code transcript 는 덧붙이기만 한다.
+    ponytail: 모든 원장을 직접 쓴 뒤에도 끝까지 읽는다(앞 판은 그 자리에서 멈췄다 — 결과는 같다). 원장이 여럿인 트리에서는 그 멈춤이
+    발화하지 않고, 비용은 캐시를 못 쓰는 Stop(첫 Stop · 코드나 환경이 바뀐 뒤 · 8MiB 미만)마다 전체 판독 한 번이다(420MB 2.2초) —
+    그 판독이 예산을 넘기면 조기 종료를 되살린다
+    ponytail: 같은 inode 에서 offset 앞을 고쳐 쓰면 옛 해석을 쓴다 — 잡으려면 offset 앞 바이트(지문)를 다시 읽어야 하고 그러면
+    '덧붙인 바이트만 읽는다' 가 깨진다. 덧붙이기가 아닌 transcript 가 생기면 지문 재읽기로 올린다
+    """
     with tp.open("rb") as fh:
+        st = os.fstat(fh.fileno())
+        key = _scan_key(tp, st) if st.st_size >= SCAN_MIN_BYTES else None
+        got = _scan_load(key, st) if key is not None else None
+        acc, start, pend = got if got is not None else ((set(), [], {}, []), 0, b"")
+        fh.seek(start)
         for raw in fh:
-            if b'"tool_use"' in raw or b'"tool_result"' in raw:   # 둘 다 없는 줄은 `_scan_line` 이 아무 일도 하지 않는다 — 디코드를 건너뛴다
-                _scan_line(raw.decode("utf-8", "replace"), cwd, acc)
-    return acc
+            if pend:
+                raw, pend = pend + raw, b""
+            if not raw.endswith(b"\n"):
+                pend = raw                  # 끝의 반쯤 쓰인 줄 — 저장 뒤 이번 실행에만 해석한다
+                break
+            _scan_raw(raw, cwd, acc)
+        end = fh.tell()
+    if key is not None and shell_tokens is not None and _GUARD[:1] != [None]:
+        _scan_save(key, acc, end, pend)     # 가드 · 토크나이저를 못 불러온 실행의 해석(명령이 전부 대상 미상)은 남기지 않는다 — 키가 같아 굳는다
+    if pend:
+        _scan_raw(pend, cwd, acc)
+    direct, unknown, done_at, later = acc
+    for line in later:
+        _scan_line(line, cwd, acc, live=True)
+    return direct, unknown, done_at
 
 
-def _scan_line(line: str, cwd: Path, acc) -> None:
-    """transcript 한 줄의 쓰기 사건을 `acc`(`_scan_writes` 의 세 칸)에 더한다."""
-    direct, unknown, done_at = acc
+def _scan_key(tp: Path, st) -> dict:
+    """캐시 키 — 같은 파일(연 fd 의 dev · ino) · 같은 코드 · 같은 환경이어야 앞 해석이 지금도 같다
+    (`_bash_write_targets` 는 명령 · 폴더 · 환경 · source 파일 · 가드 쓰기 자리의 함수다). 훅 cwd · `SCAN_ENV_SKIP` · source 파일은
+    키 밖이다 — 그것에 기대는 줄은 `_scan_line` 이 Stop 마다 다시 푼다(세션 cwd 가 바뀌어도 캐시를 이어받는다)."""
+    code = hashlib.sha256()
+    for p in (Path(__file__), Path(__file__).with_name("shell_tokens.py"), GUARD_PATH, GUARD_PATH.with_name("shell_tokens.py")):
+        try:
+            code.update(p.read_bytes())
+        except OSError:
+            code.update(b"?")
+    env = hashlib.sha256(json.dumps(sorted(kv for kv in os.environ.items() if kv[0] not in SCAN_ENV_SKIP)).encode()).hexdigest()
+    return {"path": str(tp), "dev": st.st_dev, "ino": st.st_ino, "code": code.hexdigest(), "env": env}
+
+
+def _scan_file(key: dict) -> Path:
+    return SCAN_DIR / (hashlib.sha256(key["path"].encode()).hexdigest()[:24] + ".json")
+
+
+def _scan_load(key: dict, st):
+    """앞 Stop 의 해석 `(acc, 읽은 끝, 끝 조각)` — 키가 같고 읽은 끝 ≤ 지금 크기일 때만. 아니면 None(처음부터 읽는다)."""
+    try:
+        d = json.loads(_scan_file(key).read_text(encoding="utf-8"))
+        if d["key"] != key or type(d["offset"]) is not int or not 0 < d["offset"] <= st.st_size:
+            return None
+        acc = ({(t, b) for t, b in d["direct"]},
+               [(t, None if bs is None else tuple(bs), c, None if lits is None else tuple(lits), ts, bg, tid)
+                for t, bs, c, lits, ts, bg, tid in d["unknown"]],
+               dict(d["done_at"]), list(d["later"]))
+        return acc, d["offset"], base64.b64decode(d["tail"])
+    except Exception:                                  # noqa: BLE001 — 캐시의 어떤 실패(없음 · 손상 · 꼴)도 처음부터 읽는다(F-904)
+        return None
+
+
+def _scan_save(key: dict, acc, offset: int, tail: bytes) -> None:
+    """해석을 `SCAN_DIR` 에 — 임시 파일(mkstemp 0600) + `os.replace`. 실패는 넘긴다(다음 Stop 이 처음부터 읽을 뿐). 쓸 때 `SCAN_KEEP_S` 지난 파일을 지운다.
+    ponytail: 미상 쓰기마다 명령 원문을 따로 둔다(한 명령의 미상 쓰기가 여럿이면 원문이 겹친다) — 실측 최대 세션(411MB · 미상 1,009건)에서
+    캐시 2.7MB · 이어받는 Stop 16ms. 원문이 MB 급인 명령이 잦아지면 명령 표 + 색인으로 바꾼다
+    """
+    tmp = None
+    try:
+        SCAN_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        direct, unknown, done_at, later = acc
+        blob = json.dumps({"key": key, "offset": offset, "tail": base64.b64encode(tail).decode("ascii"),
+                           "direct": list(direct), "unknown": unknown, "done_at": done_at, "later": later})
+        fd, tmp = tempfile.mkstemp(dir=str(SCAN_DIR), prefix=".scan.", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(blob)
+        os.replace(tmp, _scan_file(key))
+        tmp = None
+        cut = time.time() - SCAN_KEEP_S
+        for f in SCAN_DIR.iterdir():
+            if f.stat().st_mtime < cut:
+                f.unlink()
+    except (OSError, ValueError, TypeError):
+        pass
+    finally:
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+
+
+def _scan_raw(raw: bytes, cwd: Path, acc) -> None:
+    if b'"tool_use"' in raw or b'"tool_result"' in raw:   # 둘 다 없는 줄은 `_scan_line` 이 아무 일도 하지 않는다 — 디코드를 건너뛴다
+        _scan_line(raw.decode("utf-8", "replace"), cwd, acc)
+
+
+def _scan_line(line: str, cwd: Path, acc, live: bool = False) -> None:
+    """transcript 한 줄의 쓰기 사건을 `acc`(직접 · 미상 · 결과 줄 시각 · 나중에 풀 줄)에 더한다.
+
+    해석이 Stop 마다 바뀔 수 있는 줄 — 훅의 `PWD` 를 부르는 줄 · cwd 가 없는 줄 · source 를 읽은 줄 — 은 더하지 않고 줄째 `later` 에
+    둔다(캐시에 남아 Stop 마다 `live` 로 다시 푼다). `live` 는 그 재해석이다 — 다시 미루지 않는다."""
+    direct, unknown, done_at, later = acc
     m_ts = EVENT_TS.search(line) if '"tool_result"' in line else None   # F-757 — 결과 줄 시각(tool_use id 짝)
     if m_ts:
         t_ev = _event_time(m_ts.group(1))
         if t_ev is not None:                # 병렬 도구 결과가 먼저 와도 그 쓰기의 짝 결과로 끝 시각을 찾는다(GPT 리뷰 P2)
             for tid in TOOL_RESULT_ID.findall(line):
                 done_at.setdefault(tid, t_ev)
+    if not live and '"tool_use"' in line and _PWD_REF.search(line):
+        later.append(line)                  # 선필터 · 변수 풀이가 훅의 PWD(세션 cwd 를 따른다)를 읽는다
+        return
     if not _line_may_write(line):
         return
     try:
@@ -925,8 +1039,13 @@ def _scan_line(line: str, cwd: Path, acc) -> None:
     # F-554 — 상대 경로는 그 명령이 돌던 폴더(transcript 줄의 `cwd` — Bash 작업 폴더는 호출 사이에 이어진다)로 푼다.
     #    훅이 받은 cwd 로 풀면 앞 호출에서 `cd` 한 뒤의 `gates/plan.md` 가 엉뚱한 원장을 가리킨다
     ev_cwd = ev.get("cwd")
-    base = Path(ev_cwd) if isinstance(ev_cwd, str) and ev_cwd.startswith("/") else cwd
+    fixed = isinstance(ev_cwd, str) and ev_cwd.startswith("/")
+    if not (fixed or live):
+        later.append(line)                  # 줄에 cwd 가 없어 훅 cwd 로 푼다 — 훅 cwd 는 세션 cwd 를 따라 바뀐다
+        return
+    base = Path(ev_cwd) if fixed else cwd
     ev_ts = _event_time(ev.get("timestamp"))   # 대상 미상 쓰기의 후보를 그 쓰기 뒤에 고쳐진 원장으로 좁힌다(못 읽으면 None)
+    n0, d_new, u_new = _SOURCE_READS[0], set(), []
     for blk in content:
         if not (isinstance(blk, dict) and blk.get("type") == "tool_use"):
             continue
@@ -935,18 +1054,28 @@ def _scan_line(line: str, cwd: Path, acc) -> None:
         if not isinstance(inp, dict):
             continue
         if name in WRITE_TOOLS:
-            direct.add((str(inp.get("file_path") or ""), str(base)))
+            d_new.add((str(inp.get("file_path") or ""), str(base)))
         elif name == "Bash":
-            unk, cmd_s = [], str(inp.get("command") or "")
-            for t in _bash_write_targets(cmd_s, base, unk):
-                direct.add((t, str(base)))
-            for t, d, *lits in unk:
-                # 같은 명령의 cd 를 반영한 폴더를 기준에 더한다(원래 폴더는 남긴다 — 후보를 줄이지 않는다).
-                # cd 대상을 못 풀었으면 그 쓰기가 어디서 돌았는지 모른다 — None 은 전 원장(fail-closed)
-                bs = (base,) if d is None else None if re.search(r"[$`*?\[]", d) else \
-                    (base, Path(d) if d.startswith("/") else base / d)
-                unknown.append((t, None if bs is None else tuple(str(b) for b in bs), cmd_s,
-                                tuple(lits[0]) if lits else None, ev_ts, inp.get("run_in_background") is True, blk.get("id")))
+            _add_bash(str(inp.get("command") or ""), base, ev_ts, inp.get("run_in_background") is True, blk.get("id"), d_new, u_new)
+    if _SOURCE_READS[0] != n0 and not live:
+        later.append(line)                  # source 를 실제로 읽었다(`do source` 꼴 포함) — 그 파일의 지금 내용으로 Stop 마다 다시 푼다
+        return
+    direct |= d_new
+    unknown.extend(u_new)
+
+
+def _add_bash(cmd_s: str, base: Path, ev_ts, bg: bool, tid, direct: set, unknown: list) -> None:
+    """Bash 명령 하나의 쓰기 사건 — 쓰기 대상으로 지목한 경로는 `direct` 에, 원장 인자를 풀지 못한 쓰기는 `unknown` 에."""
+    unk = []
+    for t in _bash_write_targets(cmd_s, base, unk):
+        direct.add((t, str(base)))
+    for t, d, *lits in unk:
+        # 같은 명령의 cd 를 반영한 폴더를 기준에 더한다(원래 폴더는 남긴다 — 후보를 줄이지 않는다).
+        # cd 대상을 못 풀었으면 그 쓰기가 어디서 돌았는지 모른다 — None 은 전 원장(fail-closed)
+        bs = (base,) if d is None else None if re.search(r"[$`*?\[]", d) else \
+            (base, Path(d) if d.startswith("/") else base / d)
+        unknown.append((t, None if bs is None else tuple(str(b) for b in bs), cmd_s,
+                        tuple(lits[0]) if lits else None, ev_ts, bg, tid))
 
 
 # 명령 글자 속 원장 경로 리터럴 — 변수 · 따옴표 · 명령 치환 경계에서 끊는다(`$D/gates/plan.md` 의 `$D` 는 들어오지 않는다)
