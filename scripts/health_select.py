@@ -358,6 +358,7 @@ def plan_reuse(root, out) -> int:
 def pass_cells() -> list[str]:
     """통과 기록 셀 — 임시 git 저장소 · 임시 FZ_RUN_STATE 만 쓴다. 실패 이름 목록을 돌려준다."""
     fails, old = [], os.environ.get("FZ_RUN_STATE")
+    fresh = os.environ.pop("FZ_HEALTH_FRESH", None)   # 바깥에서 선 값(출하 검사를 새로 돌리게 한 실행)이 셀 판정을 바꾸지 않게 — 끝에서 되돌린다
     with tempfile.TemporaryDirectory() as d:
         os.environ["FZ_RUN_STATE"] = str(Path(d) / "state")
         repo, out = Path(d) / "repo", str(Path(d) / "delta.txt")
@@ -403,6 +404,8 @@ def pass_cells() -> list[str]:
         os.environ.pop("FZ_RUN_STATE", None)
     else:
         os.environ["FZ_RUN_STATE"] = old
+    if fresh is not None:
+        os.environ["FZ_HEALTH_FRESH"] = fresh
     return fails
 
 
