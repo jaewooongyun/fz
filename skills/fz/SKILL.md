@@ -69,7 +69,7 @@ metadata:
 
 ### 절차
 
-0. ⛔ **선택 도구 상태**: 화면 한 줄로만 알린다 — 승인(Phase 4) 전 파일 쓰기는 가드가 막는다 · 파일 기록은 승인 뒤. 형식 `modules/tool-status.md`
+0. ⛔ **선택 도구 상태**: 화면 한 줄로만 알린다 — 승인(Phase 4) 전 파일 쓰기는 가드가 막는다 · 파일 기록은 승인 뒤. 형식 `modules/tool-status.md`. 그 아래 `[플러그인 루트] <경로>` 한 줄 — 경로 = 스킬 주입 헤더 `Base directory for this skill:` 의 `../..`. 이 파이프라인의 스크립트 · 모듈은 이 루트로 부른다(⛔ 설치 캐시 글롭으로 정하지 않는다 — 옛 판일 수 있다 · F-855)
 1. **이전 세션 복원** (새 세션일 때만):
    - 티켓 폴더가 있으면 `index.md` 의 `## Essential Context` 를 Read 해 Active Phase · Pending 을 이어받는다 — 복원 원천은 티켓 폴더 산출물이다("Starting fresh + filesystem discovery" 패턴 · 폴더 찾기는 `modules/context-artifacts.md` § Compact Recovery Protocol 1단계)
 

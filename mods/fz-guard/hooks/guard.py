@@ -143,6 +143,7 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "silent-count": "`%s … 2>/dev/null` 을 개수로만 읽으면 실패(없는 경로 · 문법 오류 · 권한)도 0건으로 읽힌다 — `; echo rc=$?` 로 exit 를 함께 찍거나 있다고 아는 대조 하나를 같은 명령으로 센다(F-799)",
     "uniq-locale": "`%s` 는 macOS 기본 로캘에서 서로 다른 한글 줄을 같은 줄로 합친다 — 한글 · CJK 줄을 세거나 중복을 지울 때는 `LC_ALL=C` 를 앞에 붙인다(F-821)",
     "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
+    "cache-root": "`%s` — 플러그인 루트를 설치 캐시 글롭으로 정했다. 캐시는 세션이 실제로 읽는 판보다 낡을 수 있다(F-855: 캐시 0.57.0 · 저장소 0.61.0) — 스킬 주입 헤더 `Base directory for this skill:` 의 `../..` 를 루트로 쓴다",
     "runner-tail": "`%s … | tail` 은 러너 판정을 끝 줄에 맡긴다 — 파이프 끝 exit 가 러너 실패를 가리고 끝 줄은 다른 셀의 PASS 일 수 있다 · 출력은 파일로 받고 rc 와 FAIL 수로 판정한다(F-782)",
 }
 # F-857 — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(2026-12-10 실측: zsh 는 `"$v한글"` 을 빈 값 · bash 3.2 는 깨진 바이트로 낸다)
@@ -156,6 +157,8 @@ SILENT_COUNT = re.compile(r"\b(grep|egrep|fgrep|rg|find)\b[^|;&\n]*2>\s*/dev/nul
                           r"|\b(grep|egrep|fgrep|rg)\s(?:[^|;&\n]*\s)?-[A-Za-z]*c[A-Za-z]*\s[^|;&\n]*2>\s*/dev/null")
 RC_SEEN = re.compile(r"\$\?|pipestatus|PIPESTATUS|\brc=")
 C_LOCALE = re.compile(r"\bLC_(?:ALL|COLLATE)=C\b")
+# F-855 — 플러그인 루트 변수에 설치 캐시 경로를 넣는 꼴(글롭 · ls 로 판을 고른다)
+CACHE_ROOT = re.compile(r"\b(?:FZ_)?PLUGIN_ROOT=[^;&|\n]*plugins/cache/[^;&|\s)\"']*\*")
 SHARED_TMP = re.compile(r"""^["']?(?:/tmp/|/private/tmp/|/var/folders/|\$\{?TMPDIR\}?/?)""")   # F-640 — 여러 세션이 함께 쓰는 임시 폴더
 # F-745 ① — 작은따옴표 밖 `$이름[` (중괄호 없는 변수 바로 뒤 `[`) — zsh 배열 첨자. `${이름}[` · `${a[1]}` · `$((…))` 는 걸리지 않는다
 ZSH_SUBSCRIPT = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*\[")
@@ -254,11 +257,13 @@ def text_of(ti: dict) -> str:
     return "\n".join(parts)
 
 
-def in_registry(path: str, env) -> bool:
-    """fz-findings 레지스트리 entries/ 아래인가 — FZ_FINDINGS_ROOT 가 있으면 그 아래, 없으면 경로의 `fz-findings/entries/`."""
+def in_registry(path: str, env, cwd=None) -> bool:
+    """fz-findings 레지스트리 entries/ 아래인가 — FZ_FINDINGS_ROOT 가 있으면 그 아래, 없으면 경로의 `fz-findings/entries/`.
+    상대 경로는 훅 입력의 cwd(셸이 `cd` 한 자리)로 편다 — 훅 프로세스의 cwd 로 펴면 그 자리가 entries/ 일 때 남의 상대 경로까지 면제된다."""
     # ⛔ 정규화 뒤 판정한다 — `…/fz-findings/entries/../../src/a.js` 가 면제로 새지 않게
     # ponytail: 어휘 정규화(normpath)만 — entries/ 안의 심볼릭 링크가 밖을 가리키는 경우는 못 막는다, 필요하면 realpath 양쪽 대조
-    p = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+    p = os.path.expanduser(path)
+    p = os.path.normpath(os.path.join(cwd, p) if isinstance(cwd, str) and cwd.startswith("/") else os.path.abspath(p))
     root = env.get("FZ_FINDINGS_ROOT")
     if root:
         base = os.path.normpath(os.path.abspath(os.path.expanduser(root))) + "/entries/"
@@ -316,7 +321,7 @@ def workdir_dir(path: str, cwd) -> bool:
 
 
 def exempt(path: str, env, cwd) -> bool:
-    return in_registry(path, env) or workdir_index(path, cwd)
+    return in_registry(path, env, cwd) or workdir_index(path, cwd)
 
 
 def gpt_review_invoked(cmd) -> bool:
@@ -1518,6 +1523,9 @@ def _pitfall_hits(cmd: str, cwd) -> list:
     if PY_CMD.search(cmd) and ("<<" in cmd or " -c " in cmd) and not CODING_DECL.search(cmd) and any(
             len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in cmd.splitlines()):
         hits.append(("py-long-utf8", "python3"))                            # F-791 ②
+    m = CACHE_ROOT.search(cmd)
+    if m:
+        hits.append(("cache-root", m.group(0)[:60]))                       # F-855
     m = SILENT_COUNT.search(cmd)
     if m and not RC_SEEN.search(cmd):
         hits.append(("silent-count", m.group(1) or m.group(2)))             # F-799
@@ -1533,7 +1541,7 @@ def pitfall_hits(cmd, cwd) -> list:
         zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · `bash|sh X.sh` 스크립트 본문 — F-857) · py-long-utf8 — python heredoc · -c 소스에
-        coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
+        coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
     ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(이 판정은 무엇도 막지 않는다)."""
     if shell_tokens is None or not isinstance(cmd, str):
         return []
@@ -2756,6 +2764,20 @@ def self_test() -> int:
              and all(not any(k == "runner-tail" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
 
     @cell
+    def reg_cwd_process():
+        d = tmp / "regcwd" / "fz-findings" / "entries"
+        d.mkdir(parents=True)
+        here = os.getcwd()
+        try:
+            os.chdir(d)                             # 훅 프로세스 cwd 가 레지스트리 안 · 입력 cwd 는 /srv/demo
+            s = fz("regcwd")
+            got = [kind(s.pre("Bash", B(c))) for c in ("echo x > a.swift", "tee b.swift")]
+        finally:
+            os.chdir(here)
+        case("registry-exempt-uses-input-cwd — 상대 쓰기 대상은 훅 입력 cwd 로 편다 · 프로세스 cwd 가 레지스트리 entries/ 여도 면제되지 않는다",
+             got == ["deny", "deny"], got)
+
+    @cell
     def tpit_drain_1211():
         # F-791 ①(물결) · ② · F-799 · F-821 · F-857 — 엔트리의 실제 꼴 · 음성은 처방대로 고친 꼴
         long_ko = "x = \"" + "가" * 340 + "\""
@@ -2768,6 +2790,11 @@ def self_test() -> int:
             "silent-count": (["grep -rn foo /nonexist 2>/dev/null | wc -l", "grep -c foo a.txt 2>/dev/null"],
                              ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
             "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u"], ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a"]),
+            "cache-root": (["export FZ_PLUGIN_ROOT=$(ls -d ~/.claude/plugins/cache/fz-orchestrator/fz/*/ | sort -V | tail -1)",
+                            "PLUGIN_ROOT=$(echo /u/.claude/plugins/cache/o/fz/0.*)"],
+                           ["export FZ_PLUGIN_ROOT=/Users/u/dev/fz-plugin", "ls ~/.claude/plugins/cache/", "FZ_PLUGIN_ROOT=$(/r/scripts/resolve-plugin-root.sh)",
+                            "PLUGIN_ROOT=~/.claude/plugins/cache/x/fz/0.57.0",
+                            'FZ_PLUGIN_ROOT="$(/u/.claude/plugins/cache/fz-orchestrator/fz/0.62.1/scripts/resolve-plugin-root.sh)"']),
             "var-nonascii": (['echo "$v한글"', "bash g.sh"], ['echo "${v}한글"', "echo '$v한글'", "bash ok.sh", 'echo "$v 한글"']),
         }
         bad = []
