@@ -2778,11 +2778,12 @@ def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     `run.sh` 라 이름만으로는 어느 러너인지 가리지 못한다 — `"$S/x.sh"`(S=…/scripts) 꼴은 폴더 이름이 남아 계속 잡힌다.
     """
     hay = " ".join(gate.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
+    where = hay + " " + gate.attrs.get("CWD", "")   # `CWD:` 로 폴더를 정한 게이트는 CWD 가 부모 폴더 이름을 준다
     why = []
     for f in files:
         toks = [f]
         base = os.path.basename(f.rstrip("/"))
-        if base and base != f and (not need_parent or os.path.basename(os.path.dirname(f.rstrip("/"))) in hay):
+        if base and base != f and (not need_parent or os.path.basename(os.path.dirname(f.rstrip("/"))) in where):
             toks.append(base)
         m = next((t for t in toks if t in hay), None)
         if m:

@@ -5000,6 +5000,43 @@
         ]
       },
       "why": "F-973 — 경로 대신 \"$S/common.sh\"(S=tools/lib) 로 부르는 B2 는 경로 전체가 CHECK 에 없어도 basename 과 바로 위 폴더 이름(lib)이 있어 고른다(F-552 꼴 유지)"
+    },
+    {
+      "id": "f973-scope-cwd-gives-parent",
+      "category": "verdict",
+      "ledger": "scope/cwd.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-cwd.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt-cwd.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-cwd.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE C1"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SKIP: none"
+        ]
+      },
+      "why": "셋째 검증 — `CWD: …/tools/gamma` + `CHECK: bash run.sh` 게이트는 다른 Step 이 tools/gamma/run.sh 를 바꾸면 CWD 가 준 부모 이름(gamma)으로 닿아 다시 싣는다 — CWD 를 보지 않던 F-973 규칙은 이 게이트를 생략했다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",
