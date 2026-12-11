@@ -831,6 +831,17 @@ def self_test() -> int:
         code, out = friction(tmp, "--since", ts(100), "--findings-root", reg)
         expect(code == 0 and len(warns_of(out)) == 1 and warns_of(out)[0].startswith("⚠️ RECORD_GAP UNRUN 1줄"), f"양성 대조: {out}")
 
+    def c_record_gap_gpt_log_read(tmp):   # GPT 판정 줄은 로그를 읽은 결과도 센다 · 시험 명령은 빼고 · UNRUN 은 플러그인 명령만
+        reg = registry(tmp)
+        log = "tail -5 /x/review/gpt-review.log"
+        transcript(tmp, [human("시작", timestamp=ts(0)),
+                         *sig("g1", log, "GATE-PASS contract_ok issues=4 verdict=revise\n", 10),
+                         *sig("g2", plug + " --self-test", "GATE-PASS contract_ok issues=2 verdict=revise\n", 10),
+                         *sig("g3", log, "UNRUN: 로그 속 줄\n", 10)])
+        code, out = friction(tmp, "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP GPT issues>0 1줄 — "), f"exit {code}: {out}")
+
     def c_record_gap_shared(tmp):   # F-793 — end 와 friction 이 같은 계수 함수를 부른다(주입한 값이 두 출력에 나온다)
         import contextlib
         import io
@@ -1183,6 +1194,7 @@ def self_test() -> int:
                      ("record-gap-warns", c_record_gap_warns),
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
                      ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),
+                     ("record-gap-gpt-log-read", c_record_gap_gpt_log_read),
                      ("record-gap-shared-counter", c_record_gap_shared),
                      ("record-gap-boundary", c_record_gap_boundary),
                      ("friction-no-transcript", c_no_transcript),

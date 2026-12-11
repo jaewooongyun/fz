@@ -633,7 +633,7 @@ def findings_nudge(work_dir, since, env):
     root = env.get("FZ_FINDINGS_ROOT")
     if not root or since is None or not Path(root, "entries").is_dir():   # 레지스트리 없는 사용자 — fz-guard FR 과 같이 env 가 있을 때만
         return None
-    if any(f.stat().st_mtime >= since for f in Path(root, "entries").glob("*.md")):
+    if entries_written_since(root, since):   # 같은 계수 함수 — 끊어진 링크에서 죽지 않는다
         return None
     return (f"FINDINGS_NUDGE fz-peer-review — GPT 단독 후보 {gpt_only}(merged.json) · 검사기 exit 2 · 0건 재측정 미측정 · 레지스트리 신규 엔트리 "
             "0(이 시도 시작 뒤 쓴 entries/*.md) — 이번 실행의 기록 트리거를 fz-findings 에 적었는가(F-793 · 막지 않는다)")
@@ -662,8 +662,9 @@ def _result_text(content) -> str:
 
 def record_signals(transcript, since):
     """기록 신호 계수 한 곳(F-793) — end 의 FINDINGS_NUDGE 와 findings_candidates friction 의 RECORD_GAP 이 같이 부른다.
-    대화록 Bash 결과 가운데 플러그인 scripts/ 실행 파일을 부른 명령(--self-test · run.sh 제외)의 (가) `UNRUN` 머리 줄 ·
-    (나) `GATE-PASS contract_ok issues=N`(N>0) 줄을, 결과 사건 시각이 since(epoch) 이상인 것만 센다.
+    대화록 도구 결과의 (가) 플러그인 scripts/ 실행 파일을 부른 Bash 명령의 `UNRUN` 머리 줄 (나) `GATE-PASS contract_ok issues=N`(N>0) 줄 —
+    (나) 는 명령을 가리지 않는다(백그라운드 GPT 의 판정 줄은 로그로만 와서 tail · cat · Read 로 읽는다) · 둘 다 --self-test · 러너 run.sh
+    시험 출력은 뺀다 — 을, 결과 사건 시각이 since(epoch) 이상인 것만 센다.
     → ({종류: 줄 수}, "") · 미측정이면 (None, 사유) — 대화록 없음 · 못 읽음 · 판독 불가 줄 · 신호 줄의 시각 판독 불가 · 신호가 있는데 경계 없음."""
     if transcript is None:
         return None, "대화록 없음"
@@ -693,7 +694,11 @@ def record_signals(transcript, since):
         return None, f"대화록을 못 읽었다({type(e).__name__})"
     counts = dict.fromkeys(SIGNAL_KINDS, 0)
     for uid, stamp, n in hits:
-        if not _plugin_command(cmds.get(uid, "")):
+        cmd = cmds.get(uid, "")
+        if "--self-test" in cmd or "run.sh" in cmd:
+            continue   # 시험 출력
+        n = (n[0] if _plugin_command(cmd) else 0, n[1])
+        if not any(n):
             continue
         at = _epoch(stamp) if stamp else None
         if at is None:
@@ -714,7 +719,13 @@ def entries_written_since(root, since):
     """레지스트리 entries/*.md 가운데 mtime 이 since(epoch) 이상인 파일 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None."""
     if not root or not Path(root, "entries").is_dir():
         return None
-    return sum(1 for f in Path(root, "entries").glob("*.md") if f.stat().st_mtime >= since)
+    n = 0
+    for f in Path(root, "entries").glob("*.md"):
+        try:
+            n += f.stat().st_mtime >= since
+        except OSError:   # 끊어진 링크 · 그 사이 지워진 파일 — 안내 계수가 end 의 기록 닫기를 막지 않는다
+            continue
+    return n
 
 
 def signal_nudge(skill, transcript, since, env):
@@ -1371,6 +1382,28 @@ def self_test() -> int:
                             "FINDINGS_NUDGE fz-code — 기록 신호 UNRUN 1줄 · GPT issues>0 1줄(" in proc.stderr))
             return got == [(0, 1, True), (0, 0, False), (0, 0, False)], f"got={got}"
 
+        def c_end_survives_bad_entry():   # 레지스트리 entries/ 의 끊어진 링크 하나가 기록 신호 대조에서 end 의 닫기를 막지 않는다
+            st, reg, sid3 = base / "s-badentry", base / "reg-badentry", "selftest-session-0003"
+            (reg / "entries").mkdir(parents=True)
+            (reg / "entries" / "F-009-gone.md").symlink_to(reg / "nowhere.md")
+            wd = base / "wd-badentry"
+            wd.mkdir()
+            cli(st, "start", "--skill", "fz-code", "--mode", "light", "--recommended", "light", "--source", "gate",
+                "--work-dir", str(wd), session=sid3)
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+            rows = [{"type": "assistant", "message": {"content": [
+                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}}]}},
+                    {"type": "user", "timestamp": stamp, "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "u1", "content": "UNRUN: 판정 불가\n"}]}}]
+            (projects / "-selftest").mkdir(parents=True, exist_ok=True)
+            (projects / "-selftest" / f"{sid3}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                                                                encoding="utf-8")
+            proc = subprocess.run(argv("end", "--skill", "fz-code", "--work-dir", str(wd), "--status", "completed"),
+                                  env=dict(env_for(st, sid3), FZ_FINDINGS_ROOT=str(reg)), capture_output=True, text=True,
+                                  timeout=120, stdin=subprocess.DEVNULL)
+            ok = proc.returncode == 0 and " completed" in proc.stdout and "FINDINGS_NUDGE fz-code" in proc.stderr
+            return ok, f"rc={proc.returncode} out={proc.stdout[-160:]!r} err={proc.stderr[-240:]!r}"
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1380,7 +1413,7 @@ def self_test() -> int:
                  ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
                  ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
-                 ("findings-nudge-signal-lines", c_findings_nudge_signals))
+                 ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry))
         passed = 0
         for name, fn in cases:
             try:
