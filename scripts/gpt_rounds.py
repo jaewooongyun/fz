@@ -83,7 +83,7 @@ GIT_TIMEOUT_SEC = 60
 UNTRACKED_HASH_MAX = 4_000_000  # 추적 안 된 파일 하나를 내용으로 해시하는 상한 — 넘으면 크기 · mtime 으로 대신한다
 DIFF_FLAGS = ("--binary", "--no-color", "--no-ext-diff", "--no-textconv")   # 사용자 diff 설정(외부 diff · textconv · 색)이 해시를 흔들지 않게
 NUL = bytes(1)
-ARTIFACTS = ("plan", "guide-plan", "code")
+ARTIFACTS = ("plan", "plan-addendum", "guide-plan", "code")   # plan-addendum = 승인된 계획에 덧붙인 보강(F-885 — 원 계획 예산과 따로 센다)
 KIND_SLOTS = {   # kind → (계열, 슬롯). 여기 없는 kind 는 세지 않는다(ROUND-UNTRACKED) — 레지스트리와의 정렬은 self-test 가 본다
     "verify": ("verify", "main"), "verify-cross": ("verify", "main"), "modernize-verify": ("verify", "main"),
     "validate": ("verify", "main"), "verify-gates": ("verify", "gates"),
@@ -1082,7 +1082,32 @@ def self_test() -> int:
                   and slots == {1: None, 2: [2, 3]})
             return ok, f"r1={r1[:2]} r2={r2[:2]} v1={v1[:2]} v2={v2[:2]} slots={slots} {r2[3].strip()[:200]}"
 
-        for name, fn in (("cap-3", c_cap3), ("same-input-stop", c_same_input), ("budget-exhausted", c_budget),
+        def c_addendum():
+            # F-885 — 계획 보강은 별도 계열이다: plan 이 상한이어도 열리고, 보강의 근거 · 허용 · 사후 재호출 · status 가 같은 env 한 값으로
+            #   보강 키에 붙는다(키를 정하는 곳이 artifact_of 하나라 소비자마다 갈리지 않는다 · grant 만 --artifact 필수). plan 원장은 그대로다
+            root, env = world("addendum")
+            for n in (1, 2, 3):
+                run(env, vcall(root, "verify", write(root, f"p{n}.md", f"계획 판 {n}"), f"v{n}"))
+            env_a = dict(env, FZ_GPT_ARTIFACT="plan-addendum")
+            a1 = run(env_a, vcall(root, "verify", write(root, "a1.md", "보강 절 1"), "a1"))
+            ag = run(env_a, vcall(root, "verify-gates", write(root, "ag.md", "보강 원장 1"), "ag"))
+            e_rc, e_out, _ = cli(env_a, "evidence", "--kind", "verify", "--new-evidence", write(root, "ev.md", "새 근거"))
+            g_rc, g_out, _ = cli(env_a, "grant", "--kind", "verify", "--artifact", "plan-addendum", "--reason", "사용자: '보강 한 번 더'")
+            rc_ = run(dict(env_a, FZ_GPT_RECALL="post-check"), vcall(root, "verify-gates", write(root, "ag2.md", "보강 원장 2"), "ag2"))
+            over = run(env, vcall(root, "verify", write(root, "p4.md", "계획 판 4"), "v4"))
+            s_rc, s_out, _ = cli(env, "status")
+            keys = json.loads(s_out).get("keys", {}) if s_rc == 0 else {}
+            pk, ak = keys.get("plan/verify", {}), keys.get("plan-addendum/verify", {})
+            ok = (a1[:2] == (0, "1") and ag[:2] == (0, "1") and "key=plan-addendum/verify" in e_out and e_rc == 0
+                  and g_rc == 0 and "key=plan-addendum/verify" in g_out and rc_[0] == 0 and "recall" in rc_[2].get("ROUND", "")
+                  and "plan-addendum/verify" in rc_[2].get("ROUND", "")
+                  and over[0] == REFUSED and over[2].get("ROUND-REFUSED") == "budget-exhausted"
+                  and pk.get("rounds_used") == 3 and pk.get("grants") == [] and ak.get("rounds_used") == 1
+                  and [g.get("state") for g in ak.get("grants", [])] == ["open"])
+            return ok, (f"a1={a1[:2]} ag={ag[:2]} ev=rc{e_rc} grant=rc{g_rc} recall=rc{rc_[0]} {rc_[2].get('ROUND','')} over=rc{over[0]} "
+                        f"plan={str(pk)[:120]} add={str(ak)[:160]}")
+
+        for name, fn in (("cap-3", c_cap3), ("addendum", c_addendum), ("same-input-stop", c_same_input), ("budget-exhausted", c_budget),
                          ("lock-reserve", c_lock_reserve), ("orphan-recovery", c_orphan),
                          ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
                          ("grant-extra-round", c_grant), ("anchor-warn", c_anchor)):

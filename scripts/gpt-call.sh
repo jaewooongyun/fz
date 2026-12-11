@@ -21,7 +21,7 @@
 #   무시한 채 시작한다) 3초 뒤 KILL 한다. 잠금은 정상 · 실패 · 신호 어느 쪽이든 EXIT 에서 푼다.
 #   ⛔ 정문을 배경 작업(`&`)으로 띄우면 INT 가 무시된 채 들어와 bash 가 INT 를 trap 하지 못한다 — 그때 중단은 TERM 으로 보낸다.
 #
-# 라운드(정본 modules/cross-validation.md § 재검증 라운드 상한 · 판정 scripts/gpt_rounds.py): env FZ_GPT_ARTIFACT(plan · guide-plan · code)가
+# 라운드(정본 modules/cross-validation.md § 재검증 라운드 상한 · 판정 scripts/gpt_rounds.py): env FZ_GPT_ARTIFACT(plan · plan-addendum · guide-plan · code)가
 #   있는 호출만 센다 — 없으면 판정기를 부르지 않는다. 어댑터 직전에 reserve(원장 잠금 안에서 검사 + 슬롯 예약만 · 실행은 잠금 밖) ·
 #   EXIT 에서 finish(rc) — 소비 여부는 판정기가 rc 로 정한다. 예약 전에 끝난 호출(사용법 · 레지스트리 · 같은 --out · 합성 실패)은
 #   원장을 건드리지 않는다. 거부(19)도 옛 OUT 을 지우되, 판정기가 ROUND-KEEP-OUT 을 내면(같은 입력 · 이번 --out 이 직전 판정 파일)
