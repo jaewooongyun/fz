@@ -2877,6 +2877,40 @@ def baseline_path(ledger_path: Path) -> Path:
     return ledger_path.with_name(ledger_path.name + ".baseline.json")
 
 
+def baseline_lock_path(ledger_path: Path) -> Path:
+    """기준선 기록 잠금 — 원장 정규 경로(링크를 푼 경로) 옆 고정 파일. 기록은 os.replace 로 바뀌므로 기록 파일 자체를 잠그지 않는다."""
+    real = Path(os.path.realpath(ledger_path))
+    return real.with_name(real.name + ".baseline.lock")
+
+
+def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed: set) -> None:
+    """앞 기록 재읽기 · 병합 · 원자 교체를 잠금 안에서 한 번에(F-964). 이번에 잰 행과 이번 허용이 이기고, 재지 않은 행과 그 허용은 앞 기록
+    그대로다. 잠금 · 앞 기록 읽기 실패면 쓰지 않는다(InfraError → exit 2 · 원본 보존)."""
+    if fcntl is None:
+        raise InfraError("기준선 기록을 잠그지 못한다(fcntl 없음) — 덮지 않는다")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o644)
+    except OSError as e:
+        raise InfraError(f"기준선 기록 잠금 파일을 열지 못했다({type(e).__name__}) — 덮지 않는다") from e
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as e:
+            raise InfraError(f"기준선 기록을 잠그지 못했다({type(e).__name__}) — 덮지 않는다") from e
+        try:
+            prev = json.loads(out.read_text(encoding="utf-8"))
+            keep, prev_allow = dict(prev["gates"]), set(prev.get("allow_pass") or [])
+        except FileNotFoundError:
+            keep, prev_allow = {}, set()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:   # 덮으면 다른 행을 잃는다
+            raise InfraError(f"앞 기준선 기록을 읽지 못했다({type(e).__name__}) — 덮지 않는다 · 기록을 고치거나 지운 뒤 다시") from e
+        allow = sorted((prev_allow - set(rows)) | set(allowed))
+        write_atomic(out, json.dumps({"schema": 1, "allow_pass": allow, "gates": {**keep, **rows}},
+                                     ensure_ascii=False, indent=1) + "\n")
+    finally:
+        os.close(fd)
+
+
 def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> int:
     """실행 게이트 CHECK 를 **무변경 트리**에서 1회 돌려 `<원장>.baseline.json` 에 남긴다 — 원장은 쓰지 않는다.
 
@@ -2885,7 +2919,10 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
        남기지 않는다 · AE-16). 게이트별 oracle_hash 를 함께 적어 `--finalize` 가 지금 계약과 대조한다.
     `--only <id,…>` 는 그 게이트만 돌리고 기록의 다른 행은 앞 기록 그대로 둔다 — 확정 뒤 더한 게이트의 구현 전 기준선을
        `FZ_IMPL_ROOT=<기준 트리>` 로 잰다(F-964 — 손으로 CHECK 를 뽑아 돌리지 않는다 · 도장은 환경의 FZ_IMPL_ROOT 를 묶지 않는다).
-       앞 기록을 읽지 못하면 exit 2(덮지 않는다). ⚠️ 같은 원장에 `--only` 를 동시에 두 번 돌리지 않는다 — 읽기 · 병합 · 쓰기가 잠기지 않는다.
+       앞 기록을 읽지 못하면 exit 2(덮지 않는다).
+    기록 쓰기는 전체 · `--only` 모두 baseline_merge_write 하나를 지난다 — 측정은 잠금 밖, 앞 기록 재읽기 · 병합 · 원자 교체는 원장 정규 경로
+       옆 고정 잠금(`<원장>.baseline.lock`) 안이다(F-964). 같은 원장에 겹쳐 돌려도 자기가 잰 행은 이번 결과가 이기고 재지 않은 행과 그 허용은
+       남는다. 허용은 지금 동작 그대로 — 전체 탐침은 이번 `--allow-pass` 만 본다(철회하면 PASS 는 다시 PASS-ON-UNCHANGED) · `--only` 는 앞 허용 ∪ 이번 인자.
     """
     allowed = {x.strip() for x in (allow_pass or "").split(",") if x.strip()}
     want = {x.strip() for x in (only or "").split(",") if x.strip()}
@@ -2894,11 +2931,12 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
     unknown = (allowed | want) - {g.id for g in ledger.gates}
     if unknown:
         raise InfraError(f"--allow-pass · --only 에 없는 게이트 id: {', '.join(sorted(unknown))}")
-    out, keep = baseline_path(ledger.path), {}
-    if want:   # 앞 기록을 **먼저** 읽는다 — 허용 목록을 PASS 판정 전에 합치고, 다른 게이트의 행은 그대로 둔다(지우면 `--finalize` 가 '기준선에 없다' 로 거부)
+    out = baseline_path(ledger.path)
+    if want:   # 앞 허용을 **먼저** 읽는다 — PASS 판정 전에 합친다. 다른 게이트의 행은 쓰기 때 잠금 안에서 다시 읽어 남긴다
         try:
             prev = json.loads(out.read_text(encoding="utf-8"))
-            keep, allowed = dict(prev["gates"]), allowed | set(prev.get("allow_pass") or [])
+            dict(prev["gates"])
+            allowed = allowed | set(prev.get("allow_pass") or [])
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:   # 덮으면 다른 행을 잃는다 — 판정 불가로 멈춘다
@@ -2972,8 +3010,7 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
             got = [f"  SHAPE {gate.id}: 꼴 미대조 — 진단이 {type(e).__name__} 로 멈췄다(F-958)"]
         for line in got:
             print(line)
-    write_atomic(out, json.dumps({"schema": 1, "allow_pass": sorted(allowed), "gates": {**keep, **rows}},
-                                 ensure_ascii=False, indent=1) + "\n")
+    baseline_merge_write(out, baseline_lock_path(ledger.path), rows, allowed)
     print("기준선: " + " · ".join(f"{k} {counts.get(k, 0)}" for k in ("PASS", "FAIL", "UNRUN", "EXCLUDED")) + f" → {out}")
     return EXIT_UNMET if bad_pass else EXIT_OK
 

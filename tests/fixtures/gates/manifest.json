@@ -2126,6 +2126,58 @@
       "why": "F-964 r3 — 앞 기록이 허용한 게이트를 --only 로만 지목해도 PASS 판정은 그 허용을 본다(병합을 판정 앞에서)"
     },
     {
+      "id": "f964-baseline-full-keeps-unmeasured",
+      "category": "baseline",
+      "ledger": "baseline/probe.md",
+      "pre": [
+        [
+          "--baseline-probe",
+          "--allow-pass",
+          "B1,B2"
+        ]
+      ],
+      "args": [
+        "--baseline-probe",
+        "--allow-pass",
+        "B5"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE B5 PASS",
+          "PASS-ON-UNCHANGED B2"
+        ],
+        "expect_stdout_absent": [
+          "BASELINE B1"
+        ],
+        "expect_sidecar": {
+          "B1": "FAIL",
+          "B2": "PASS",
+          "B5": "PASS",
+          "allow_pass": [
+            "B1",
+            "B5"
+          ]
+        }
+      },
+      "why": "F-964 — 전체 탐침도 잠금 안에서 앞 기록을 다시 읽어 병합한다: 원장에서 뺀 B1(이번에 재지 않음)의 행과 허용은 남고, 다시 잰 B5 는 FAIL → PASS 로 바뀌며, 이번 인자에서 뺀 B2 의 허용은 철회된다(PASS-ON-UNCHANGED · exit 1) — 덮어쓰기(B1 행 소실) · 앞 허용 승계(B2) · 옛 값 우선(B5)을 각각 잡는다",
+      "edits": [
+        {
+          "replace": [
+            "- [ ] B1: 구현 전 실패\n  CRITERION: 구현 전 실패\n  CHECK: echo not-yet\n  EXPECT: implemented\n  SIDE_EFFECTS: none\n  EVIDENCE: pending\n\n",
+            ""
+          ]
+        },
+        {
+          "replace": [
+            "  EXPECT: never-tmp",
+            "  EXPECT: tmp-ran"
+          ]
+        }
+      ]
+    },
+    {
       "id": "f964-baseline-probe-only-unreadable-prev",
       "category": "baseline",
       "ledger": "baseline/probe.md",
