@@ -502,3 +502,6 @@ F-964	scripts/gate_check.py	lacks	같은 원장에 `--only` 를 동시에 두 �
 F-964	scripts/gate_check.py	has	baseline_merge_write(out, baseline_lock_path(ledger.path), rows, allowed)
 F-964	modules/gates.md	has	원장 옆 잠금 안에서 앞 기록을 다시 읽어 병합하므로
 F-958	modules/cross-validation.md	has	합성 반례를 실제 입력 범위에서 양성 대조와 함께 0건으로 쟀으면 범위 · 표본 수 · 판별식 · 재개 조건을 적고 알려진 한계로 닫는다
+F-968	scripts/check_findings_hygiene.py	has	반영 상태: " + reflection_facts(text, fm)
+F-968	skills/fz-manage/SKILL.md	has	미수리 줄의 `반영 상태:` 꼬리(applied · applied_ref · 반영 절 수 · 마지막 절)를 보고, 반영 절이 있는 엔트리는 본문을 읽어 이미 반영됐는지 먼저 가른다
+F-969	skills/fz-manage/SKILL.md	has	선택 · 절감을 약속하는 권장안은 앞 판 산출물에 한 번 돌려 고르는 수 · 줄어드는 수를 함께 적는다

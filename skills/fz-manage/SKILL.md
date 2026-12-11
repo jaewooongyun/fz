@@ -432,6 +432,8 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 
 - `applied-outside` — 고칠 곳이 CLAUDE.md · 메모리처럼 플러그인 밖이라 사용자가 반영한 것. 배출 집계는 `applied`(플러그인 반영)와 따로 센다
 - 후보(`friction` · `sweep`) 출력은 엔트리가 아니다 — C1 · C2(레지스트리 README §3)를 채울 수 있을 때만 `--new-entry` 로 쓴다
+- ⛔ 사용자 결정 목록 · 처분 묶음을 내기 전에 `check_findings_hygiene.py --root "$FZ_FINDINGS_ROOT" --drain` 미수리 줄의 `반영 상태:` 꼬리(applied · applied_ref · 반영 절 수 · 마지막 절)를 보고, 반영 절이 있는 엔트리는 본문을 읽어 이미 반영됐는지 먼저 가른다. 앞 계획의 처분 표 묶음으로 대신하지 않는다(F-968)
+- ⛔ 선택 · 절감을 약속하는 권장안은 앞 판 산출물에 한 번 돌려 고르는 수 · 줄어드는 수를 함께 적는다. 재지 않은 절감은 권장안의 근거가 아니다(F-969)
 
 ---
 

@@ -870,11 +870,22 @@ def alt_disposition(exit_text: str):
     return "없음", ""
 
 
+def reflection_facts(text: str, fm: dict) -> str:
+    """F-968 — 미수리 엔트리의 반영 상태 사실(판단 없음): applied · applied_ref(있음 · pending · 없음) · 본문 `## 반영` 절 수 ·
+    마지막 `## ` 절 제목. 울타리 안 줄은 세지 않는다. '이미 반영 · 관측만 남음' 판단은 내지 않는다 — 본문을 읽고 Lead 가 가른다."""
+    heads = [ln[3:].strip() for _, ln in fz_readers.unfenced_lines(fz_readers.frontmatter_body(text)) if ln.startswith("## ")]
+    ref = fm.get("applied_ref")
+    ref = "없음" if not ref else ("pending" if ref == "pending" else "있음")
+    last = f"「{heads[-1][:40]}」" if heads else "없음"
+    return f"applied {fm.get('applied') or '없음'} · applied_ref {ref} · 반영 절 {sum(h.startswith('반영') for h in heads)} · 마지막 절 {last}"
+
+
 def drain(root: pathlib.Path) -> int:
     """배출 작업의 완료 판정(F-761) — `applied: full` 이 아닌 live 엔트리 가운데 관찰 출구(`관측` · `트랙 D:` · recheck_on) 밖을
     센다: 수리 출구 미수리 · 판별 출구(처분 대기) · 종류 없는 출구. 0 이 아니면 VIOLATION — 출구를 단 것만으로는 배출이 아니다.
 
     `applied: full` 이지만 `applied_ref: pending` 인 엔트리는 수리됨으로 세고 '커밋 대기' 로 따로 인쇄한다.
+    미수리 줄마다 반영 상태 사실 꼬리(reflection_facts)를 붙인다 — 판정 · exit 와 다른 줄은 바꾸지 않는다.
     """
     d = root / "entries"
     files = sorted(f for f in list_md(d) if SLUG.match(f.stem)) if d.is_dir() else []   # _TEMPLATE 은 엔트리가 아니다
@@ -883,7 +894,8 @@ def drain(root: pathlib.Path) -> int:
         return UNRUN
     todo, pending, observe, kinds = [], [], 0, {}
     for p in files:
-        fm = fz_readers.frontmatter(read_or_raise(p)) or {}
+        text = read_or_raise(p)
+        fm = fz_readers.frontmatter(text) or {}
         c = fm.get("exit_condition") or ""
         if OBSERVE_EXIT.match(c) or fm.get("recheck_on"):    # recheck_on = 세대 교체 sweep 에서 다시 잰다 — 지금 배출할 일이 아니다
             observe += 1
@@ -900,7 +912,8 @@ def drain(root: pathlib.Path) -> int:
                 line = f"{p.stem[:5]} ({'applied 없음' if a is None else a}) — {c[:60]}"
             alt, quote = alt_disposition(c)
             kinds[alt] = kinds.get(alt, 0) + 1
-            todo.append(line + "\n      대체 처분: " + (f"{alt} — 「{quote}」" if quote else "없음 — 출구 원문에 시간 창 · 결정 · 측정 처분 구절이 없다(수리만)"))
+            todo.append(line + "\n      대체 처분: " + (f"{alt} — 「{quote}」" if quote else "없음 — 출구 원문에 시간 창 · 결정 · 측정 처분 구절이 없다(수리만)")
+                        + "\n      반영 상태: " + reflection_facts(text, fm))
     for t in todo:
         print(f"  미수리 {t}")
     if todo:
@@ -1750,8 +1763,67 @@ def self_test():
             q = re.search(r"「(.*)」", blocks.get(k[:5], ""))
             assert q is None or q.group(1) in v, f"⛔ {k} 인용이 원문에 없다: {q.group(1)!r}"
 
+    DRAIN_FIX = {   # F-968 — 동결 입력: 반영 절 둘(울타리 안 하나는 세지 않음) · 반영 없음 · applied_ref pending · 관찰 출구
+        "F-031-a": ("---\nid: F-031\ndate: 2026-11-01\nstatus: open\napplied: partial\napplied_ref: abc1234\n"
+                    "exit_condition: 반영: 검사기에 셀을 더한다 → applied: full\n---\n\n# F-031\n\n## 재현\n\n- x\n\n"
+                    "## 반영\n\n- a\n\n```\n## 반영 (코드 안 — 세지 않는다)\n```\n\n## 반영 (2026-12-01)\n\n- b\n\n## 재관측 1 — 같은 꼴 없음\n\n- c\n"),
+        "F-032-b": ("---\nid: F-032\ndate: 2026-11-01\nstatus: open\n"
+                    "exit_condition: 판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected\n---\n\n# F-032\n"),
+        "F-033-c": ("---\nid: F-033\ndate: 2026-11-01\nstatus: open\napplied: partial\napplied_ref: pending\n"
+                    "exit_condition: 반영: 표 갱신 → applied: full · 또는 재실행 측정이 나오면 retire\n---\n\n# F-033\n\n## 반영\n\n- x\n"),
+        "F-034-d": ("---\nid: F-034\ndate: 2026-11-01\nstatus: open\n"
+                    "exit_condition: 관측: 같은 꼴이 다시 나오면 연다\n---\n\n# F-034\n\n## 반영\n\n- y\n"),
+    }
+    # 꼬리를 더하기 전 drain 이 같은 동결 입력에 낸 출력(그대로 옮김) — 꼬리 줄을 빼면 이것과 같아야 한다
+    DRAIN_BEFORE_TAIL = (
+        "  미수리 F-031 (partial) — 반영: 검사기에 셀을 더한다 → applied: full\n"
+        "      대체 처분: 없음 — 출구 원문에 시간 창 · 결정 · 측정 처분 구절이 없다(수리만)\n"
+        "  미수리 F-032 (처분 대기 — 판별) — 판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected\n"
+        "      대체 처분: 결정 — 「판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected」\n"
+        "  미수리 F-033 (partial) — 반영: 표 갱신 → applied: full · 또는 재실행 측정이 나오면 retire\n"
+        "      대체 처분: 측정 — 「재실행 측정이 나오면 retire」\n"
+        "[INFO] 미수리 대체 처분 종류(출구 원문 인용 · F-933): 없음 1 · 시간 창 0 · 결정 1 · 측정 1\n"
+        "[INFO] 수리됨 · 커밋 대기(applied_ref: pending): 0\n"
+        "[INFO] 관찰 대기(관측 · 트랙 D: · recheck_on — 배출 작업 밖): 1\n"
+        "DRAIN_UNFIXED: 관찰 출구 밖 미처리 3건 — 미수리 · 판별 처분 대기 · 종류 없음 (읽은 엔트리 4)\n")
+
+    def drain_fixed(tmp):
+        r = pathlib.Path(tmp) / "reg"
+        (r / "entries").mkdir(parents=True)
+        for slug, text in DRAIN_FIX.items():
+            (r / "entries" / f"{slug}.md").write_text(text, encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = drain(r)
+        return r, rc, buf.getvalue()
+
+    def c_drain_reflection(tmp):
+        """F-968 — 미수리 줄마다 반영 상태 사실 꼬리(applied · applied_ref · 반영 절 수 · 마지막 절 제목). 판단 낱말은 내지 않는다."""
+        _, rc, out = drain_fixed(tmp)
+        tails = [ln for ln in out.splitlines() if ln.startswith("      반영 상태: ")]
+        want = ["      반영 상태: applied partial · applied_ref 있음 · 반영 절 2 · 마지막 절 「재관측 1 — 같은 꼴 없음」",
+                "      반영 상태: applied 없음 · applied_ref 없음 · 반영 절 0 · 마지막 절 없음",
+                "      반영 상태: applied partial · applied_ref pending · 반영 절 1 · 마지막 절 「반영」"]
+        assert rc == VIOLATION and tails == want and "관측만" not in out, f"⛔ 반영 상태 꼬리가 어긋났다 {tails}\n{out}"
+
+    def c_drain_tail_only(tmp):
+        """F-968 — 꼬리 줄을 빼면 출력이 꼬리 전과 같고 exit 도 같다. 입력 파일은 바뀌지 않는다."""
+        import hashlib
+        r = pathlib.Path(tmp) / "reg"
+        _, rc, out = drain_fixed(tmp)
+        digest = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((r / "entries").iterdir())}
+        before = digest()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc2 = drain(r)
+        rest = "".join(ln for ln in buf.getvalue().splitlines(keepends=True) if not ln.startswith("      반영 상태: "))
+        assert rc == rc2 == VIOLATION and out == buf.getvalue() and rest == DRAIN_BEFORE_TAIL and digest() == before, \
+            f"⛔ 꼬리 밖 출력 · exit · 입력이 바뀌었다\n{rest}"
+
     for n, f in [("drain-unfixed-repair-entries", c_drain),
                  ("drain-alt-disposition-quote", c_drain_alt),
+                 ("drain-reflection-facts", c_drain_reflection),
+                 ("drain-tail-only-change", c_drain_tail_only),
                  ("exit-clean-ok", c_exit_clean),
                  ("exit-missing", exit_bad("exit_condition: 시험 조건\n", "", "조건(exit_condition)")),
                  ("exit-empty", exit_bad("exit_condition: 시험 조건\n", "exit_condition:\n", "조건(exit_condition)")),
