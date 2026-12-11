@@ -614,6 +614,13 @@ def tail(text: str, limit: int = 240) -> str:
     return flat if len(flat) <= limit else flat[:limit] + "…"
 
 
+def fail_excerpt(text: str, head: int = 80, end: int = 240) -> str:
+    """FAIL 콘솔 표시 — 앞 head 자와 끝 end 자. `&&` 로 이은 CHECK 는 실패한 뒷단계가 출력 끝에 있다(F-887 — 앞만 남기면 통과한 앞단계만 보였다).
+    ⛔ 증거 서명(evidence_signature · gate_state)은 tail() 그대로다 — 바꾸면 기록된 PASS 증거의 서명이 어긋나 unmet 으로 읽힌다."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= head + end + 3 else f"{flat[:head].rstrip()} … {flat[-end:].lstrip()}"
+
+
 # ── --confirm (MANUAL 사용자 확인) ──────────────────────────────────────
 
 
@@ -1591,7 +1598,7 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             append_events(ledger.path, [("check", dict(fields, result="PASS"))])
         else:
             print(f"  FAIL  {gate.id}: {gate.title}")
-            print(f"        {result.error}; output={tail(result.output)}")
+            print(f"        {result.error}; output={fail_excerpt(result.output)}")
             # ⛔ 진행 기록이 있던 게이트(이번 판정 전 met · `- [x]` · 증거 흔적 — 재승인으로 unmet 이 된 PASS 와 위조
             #    증거 포함)가 떨어지면 `pending` 이 아니라 강등 기록을 남긴다 — `pending` 이면 미착수와 구별되지 않아 진행
             #    기록이 사라진 원장이 `--set-state planned` 로 착수 전이 된다. 술어는 `work_records` 와 같다(흔적이지 진위가
@@ -2611,19 +2618,43 @@ def criterion_drift(ledger: Ledger, phrases_path: str) -> int:
     return EXIT_UNMET if hits else EXIT_OK
 
 
+WORK_DIR_PREFIX = re.compile(r"^(?:\{(?:FZ_)?WORK_DIR\}|\$\{?(?:FZ_)?WORK_DIR\}?)/")
+
+
+def _scope_split(steps, repo: str):
+    """F-818 — writeScope 를 (구현 트리 안 상대 경로, 트리 밖으로 뺀 경로) 로 나눈다. `{WORK_DIR}/` 산출물과 realpath 가 repo 밖인
+    경로는 git 에 넘기지 않는다 — 하나만 섞여도 `git status` 가 fatal 로 끝나 전체가 미판정이 됐다."""
+    inside, outside = set(), set()
+    for st in steps:
+        for raw in (st.get("files") or []) if isinstance(st, dict) else []:
+            f = _norm_file(raw)
+            if not f:
+                continue
+            if WORK_DIR_PREFIX.match(str(raw).strip()):
+                outside.add(str(raw).strip())
+                continue
+            real = os.path.realpath(os.path.join(repo, f))
+            if real == repo or real.startswith(repo.rstrip(os.sep) + os.sep):
+                inside.add(os.path.relpath(real, repo))
+            else:
+                outside.add(f)
+    return sorted(inside), sorted(outside)
+
+
 def _dirty_scope(steps, repo: str):
-    """F-637 — 계획 writeScope(steps[].files) 가운데 구현 트리에서 이미 바뀐(커밋 안 된) 파일 목록. git 상태를 못 읽으면 None."""
-    files = sorted({_norm_file(f) for st in steps if isinstance(st, dict) for f in (st.get("files") or []) if _norm_file(f)})
+    """F-637 — 계획 writeScope(steps[].files) 가운데 구현 트리에서 이미 바뀐(커밋 안 된) 파일 목록 · 트리 밖으로 뺀 경로(F-818).
+    git 상태를 못 읽으면 (None, 뺀 경로)."""
+    files, outside = _scope_split(steps, repo)
     if not files:
-        return []
+        return [], outside
     try:
         r = subprocess.run(["git", "-C", repo, "status", "--porcelain", "--untracked-files=no", "--", *files],
                            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        return None
+        return None, outside
     if r.returncode != 0:
-        return None
-    return [ln[3:] for ln in r.stdout.splitlines() if ln.strip()]
+        return None, outside
+    return [ln[3:] for ln in r.stdout.splitlines() if ln.strip()], outside
 
 
 def from_plan(plan_path: Path, root: str, out: Path, impl_root: str = "") -> int:
@@ -2665,7 +2696,10 @@ def from_plan(plan_path: Path, root: str, out: Path, impl_root: str = "") -> int
     for w in plan_lints(steps, data.get("rtm"), _old_checks(old_text), str(data.get("releaseProcedure", "")).strip()):
         print(w)
     if impl_real:
-        dirty = _dirty_scope(steps, impl_real)
+        dirty, outside = _dirty_scope(steps, impl_real)
+        if outside:
+            print(f"  NOTE: writeScope 의 트리 밖 {len(outside)}개 제외({' · '.join(outside[:4])}) — --impl-root 밖 · {{WORK_DIR}}/ 산출물은 "
+                  "git 에 넘기지 않고 나머지만 잰다(F-818)")
         if dirty is None:
             print("  NOTE: writeScope 의 변경 여부를 재지 못했다 — --impl-root 의 git 상태를 읽지 못함(F-637 · 통과 아님)")
         elif dirty:

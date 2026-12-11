@@ -1117,6 +1117,23 @@
       "why": "증거는 `sig=…; exit=…; output=…` 이고 `parse_evidence` 는 `;` 로 쪼갠다. 정상 출력에 `;` 가 있으면 파싱이 잘려 **재계산 서명이 어긋나고 통과한 게이트가 unmet 으로 읽힌다**(fail-red). `ev_enc`/`ev_dec` 역함수 쌍으로 escape 한다. `%3B` 2회 = 출력의 세미콜론 2개가 인코딩됐다는 관측"
     },
     {
+      "id": "f887-fail-output-shows-end",
+      "category": "writeback",
+      "ledger": "writeback/long-fail-output.md",
+      "args": [
+        "--reverify"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "FAIL  G1",
+          "LATE-STAGE-TESTS-FAILED"
+        ]
+      },
+      "why": "F-887 — && 로 이은 CHECK 의 앞단계 출력이 240자를 넘어도 FAIL 표시가 출력 끝(실패한 뒷단계)을 남긴다. 증거 서명은 그대로다"
+    },
+    {
       "id": "root-canonical-cwd",
       "category": "root",
       "ledger": "root/canonical-cwd.md",
@@ -3111,6 +3128,33 @@
         ]
       },
       "why": "F-637 대조 — writeScope 밖 파일(scope_other.py)만 바뀌었으면 경고하지 않는다 · git 상태는 읽었다"
+    },
+    {
+      "id": "f818-writescope-outside-skipped",
+      "category": "fromplan",
+      "ledger": "fromplan/scope-outside.json",
+      "mode": "from-plan",
+      "git_repo": "fromplan/scope-repo",
+      "dirty": [
+        "scope_target.py"
+      ],
+      "args": [
+        "--impl-root",
+        "tests/fixtures/gates/fromplan/scope-repo"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 20,
+        "expect_stdout": [
+          "writeScope 의 트리 밖 2개 제외",
+          "writeScope 파일 1개가 이미 바뀌었다(scope_target.py)"
+        ],
+        "expect_stdout_absent": [
+          "writeScope 의 변경 여부를 재지 못했다"
+        ]
+      },
+      "why": "F-818 — 구현 트리 밖 경로(../outside/x.py) · {WORK_DIR}/ 산출물이 섞여도 git 에 넘기지 않고 따로 알린 뒤 나머지 파일의 미커밋 변경을 경고한다(전에는 git fatal 로 전체가 미판정)"
     },
     {
       "id": "f417-manual-reason-missing",

@@ -1,0 +1,20 @@
+{
+  "title": "writeScope 트리 밖 경로",
+  "steps": [
+    {
+      "id": "W1",
+      "title": "대상 수정",
+      "files": [
+        "scope_target.py",
+        "../outside/x.py",
+        "{WORK_DIR}/gates/probe.sh"
+      ],
+      "verify": {
+        "kind": "command",
+        "criterion": "a 가 돈다",
+        "command": "python3 scope_target.py && echo W1_OK",
+        "expect": "W1_OK"
+      }
+    }
+  ]
+}
