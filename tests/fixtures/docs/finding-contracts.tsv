@@ -496,3 +496,5 @@ F-966	CLAUDE.md	has	출하 선검사(`bash scripts/health-check.sh --preflight`
 F-966	scripts/check_release_sync.sh	has	PF_OUT="$(bash scripts/health-check.sh --preflight 2>&1)"
 F-966	scripts/lint_doc_freshness.py	has	n = mod.self_test_total()
 F-966	scripts/lint_doc_freshness.py	lacks	[sys.executable, str(hook), "--self-test"]
+F-965	modules/cross-validation.md	has	남은 라운드가 1 이면 새 기능 · 새 출력 꼴을 넣지 않는다 — 그 라운드에 생긴 finding 은 기록하고 다음 판 계획으로
+F-965	scripts/gpt_rounds.py	has	GPT-ROUNDS-NOTE: last-round

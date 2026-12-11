@@ -26,6 +26,8 @@
           실패로 슬롯이 비면 허용은 다시 열린다. 열린 허용은 키마다 하나다. 허용 없는 넘침은 그대로 거부(19)다
 앵커      2라운드 이상 예약의 verify · verify-gates · verify-cross · modernize-verify 프롬프트에 앞 라운드 처분 대조 지시(ANCHOR_RE)가
           있으면 stderr 에 'GPT-ROUNDS-WARN: anchored-recheck' 와 슬롯 anchor 줄 번호를 남긴다(F-822 — 반영 대조는 Lead 몫 · F-508 · F-729)
+마지막    이번 예약이 살아 있는 라운드 집합에서 마지막 라운드(상한 + 사용자 허용 수)를 차지하면 stderr 'GPT-ROUNDS-NOTE: last-round' 한 줄 —
+          같은 라운드의 짝 슬롯 예약에도 낸다 · 사후 재호출은 라운드를 쓰지 않아 내지 않는다(F-965 — 새 기능은 다음 판 계획으로)
 
 저장      WORK_DIR(--work-dir 또는 env FZ_WORK_DIR)이 있으면 {WORK_DIR}/gpt-rounds.json, 없으면
           ${FZ_RUN_STATE:-~/.fz/runs}/<pipeline_id>/gpt-rounds.json — 루트와 pipeline_id 는 run_metrics.state_root · pipeline_id 를
@@ -554,7 +556,7 @@ def cmd_reserve(args, call, env) -> int:
     ledger, pid, wd = ledger_location(args.work_dir, env)
     manifest, note = manifest_of(kind, pairs, env, ledger)      # 잠금 밖 — git 명령이 원장 잠금을 쥐지 않게
     owner = args.owner_pid if args.owner_pid is not None else os.getppid()
-    sid = ""
+    sid, last_round, cap_total = "", False, FAMILY_CAP[family]
     with locked(ledger):
         data, created = load_or_new(ledger)
         recover_orphans(data)
@@ -571,6 +573,9 @@ def cmd_reserve(args, call, env) -> int:
                                "owner_pid": owner, "host": socket.gethostname(), "call_id": args.call_id,
                                "reserved_at": run_metrics.now_iso(), "reserved_epoch": time.time(),
                                "reserved_seq": next_seq(data), "grant": grant})
+            # 마지막 라운드 — 예약 판정과 같은 집합(살아 있는 라운드 개수)으로 센다 · 허용 하나가 라운드 하나를 더한다
+            cap_total = FAMILY_CAP[family] + len(k.get("grants") or [])
+            last_round = not recall and len({s["round"] for s in k["slots"] if s.get("state") in LIVE}) >= cap_total
         write_ledger(ledger, data)
         if created:
             index_add(env, ledger, pid, wd)
@@ -587,6 +592,9 @@ def cmd_reserve(args, call, env) -> int:
     print(f"ROUND-SLOT={sid}")
     print(f"ROUND={rnd} key={name} slot={slot} cap={FAMILY_CAP[family]}" + (" recall" if recall else "")
           + (f" granted={grant}" if grant else "") + ("" if manifest else f" manifest=unknown({note})"))
+    if last_round:
+        print(f"GPT-ROUNDS-NOTE: last-round — {name} 라운드 {rnd} 이 마지막이다(상한 {cap_total}) — 새 기능 · 새 출력 꼴을 넣지 않는다 · "
+              "이 라운드에 생긴 finding 은 기록하고 다음 판 계획으로 · 정본 modules/cross-validation.md § 재검증 라운드 상한", file=sys.stderr)
     anchor_warn(ledger, sid, kind, rnd, recall, pairs)
     return 0
 
@@ -1082,6 +1090,23 @@ def self_test() -> int:
                   and slots == {1: None, 2: [2, 3]})
             return ok, f"r1={r1[:2]} r2={r2[:2]} v1={v1[:2]} v2={v2[:2]} slots={slots} {r2[3].strip()[:200]}"
 
+        def c_last_round():
+            # F-965 — 이번 예약이 살아 있는 라운드의 마지막(상한 + 허용 수)을 차지하면 stderr NOTE 한 줄. 그 앞 라운드엔 없고 · 실패로 비운
+            #   마지막 라운드를 다시 예약해도 낸다. 허용 뒤엔 3라운드가 마지막이 아니다(짝 슬롯 · 사후 재호출 모두 없음) — 늘어난 상한의
+            #   마지막(허용 라운드 4)에서 낸다
+            root, env = world("last-round")
+            got = [run(env, vcall(root, "verify", write(root, "p1.md", "계획 판 1"), "v1")),
+                   run(env, vcall(root, "verify", write(root, "p2.md", "계획 판 2"), "v2")),
+                   run(env, vcall(root, "verify", write(root, "p3.md", "계획 판 3"), "v3"), rc_after=14),
+                   run(env, vcall(root, "verify", write(root, "p4.md", "계획 판 4"), "v4"))]
+            g_rc, _, _ = cli(env, "grant", "--kind", "verify", "--artifact", "plan", "--reason", "사용자: '한 번 더'")
+            got += [run(env, vcall(root, "verify-gates", write(root, "g4.md", "원장 판 4"), "g4")),
+                    run(dict(env, FZ_GPT_RECALL="post-check"), vcall(root, "verify-gates", write(root, "g5.md", "원장 판 5"), "g5")),
+                    run(env, vcall(root, "verify", write(root, "p6.md", "계획 판 6"), "v6"))]
+            seen = [(r[0], r[1], r[3].count("GPT-ROUNDS-NOTE: last-round")) for r in got]
+            ok = g_rc == 0 and seen == [(0, "1", 0), (0, "2", 0), (0, "3", 1), (0, "3", 1), (0, "3", 0), (0, "3", 0), (0, "4", 1)]
+            return ok, f"grant=rc{g_rc} seen={seen} {got[-1][3].strip()[:160]}"
+
         def c_addendum():
             # F-885 — 계획 보강은 별도 계열이다: plan 이 상한이어도 열리고, 보강의 근거 · 허용 · 사후 재호출 · status 가 같은 env 한 값으로
             #   보강 키에 붙는다(키를 정하는 곳이 artifact_of 하나라 소비자마다 갈리지 않는다 · grant 만 --artifact 필수). plan 원장은 그대로다
@@ -1110,7 +1135,7 @@ def self_test() -> int:
         for name, fn in (("cap-3", c_cap3), ("addendum", c_addendum), ("same-input-stop", c_same_input), ("budget-exhausted", c_budget),
                          ("lock-reserve", c_lock_reserve), ("orphan-recovery", c_orphan),
                          ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
-                         ("grant-extra-round", c_grant), ("anchor-warn", c_anchor)):
+                         ("grant-extra-round", c_grant), ("anchor-warn", c_anchor), ("last-round-note", c_last_round)):
             try:
                 ok, why = fn()
             except Exception as exc:  # noqa: BLE001 — case 하나의 고장은 그 case 의 FAIL 이다

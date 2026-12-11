@@ -297,7 +297,8 @@ Gate 실패 시: 해당 단계를 "완료"로 표시할 수 없다. 반드시 �
 | 거부 신호 | 정문 exit 19 · stderr `GPT-ROUNDS: <사유> — …` — 어댑터를 띄우지 않았다. `same-input` 이고 이번 `--out` 이 직전 판정 파일이면 정문은 그 파일을 지우지 않는다(그 판정이 답이다). `budget-exhausted` 도 이번 `--out` 이 마지막 판정 파일이면 남긴다(미해결 보고의 근거다). 그 밖의 거부는 다른 거부처럼 래퍼 kind 의 옛 `--out` 을 지운다 — 옛 결과를 새 판정으로 읽지 않게. 원장을 판정하지 못하면 11 이다(측정 실패 · 0건 아님) |
 
 - ⛔ 재라운드 프롬프트에서 GPT 에게 앞 라운드 지적이 반영됐는지 확인하라고 시키지 않는다 — 반영 대조는 Lead 몫이다(앵커드 재검증 · F-508). GPT 는 새 입력을 처음 보듯 판정한다. 정문은 검증 계열 2라운드부터 프롬프트에 그 꼴이 있으면 `GPT-ROUNDS-WARN: anchored-recheck` 를 낸다(F-822)
-- 회귀: `python3 scripts/gpt_rounds.py --self-test` — cap-3 · same-input-stop · budget-exhausted · lock-reserve · orphan-recovery · outside-git-roundtrip · aux-boundary-roundtrip · grant-extra-round · anchor-warn. 정문 경유는 `tests/fixtures/gpt/rounds/run.sh`. case 앞에서 `KIND_SLOTS` · 입력 분류가 레지스트리(`scripts/gpt-kinds.json`)와 맞는지 본다
+- ⛔ **마지막 라운드** — 남은 라운드가 1 이면 새 기능 · 새 출력 꼴을 넣지 않는다 — 그 라운드에 생긴 finding 은 기록하고 다음 판 계획으로 넘긴다(F-965 — 마지막 라운드에 넣은 것은 다시 검증받지 못한 채 출하된다). 정문은 이번 예약이 살아 있는 라운드 집합에서 마지막 라운드(상한 + 사용자 허용 수)를 차지하면 stderr 에 `GPT-ROUNDS-NOTE: last-round` 한 줄을 낸다
+- 회귀: `python3 scripts/gpt_rounds.py --self-test` — cap-3 · same-input-stop · budget-exhausted · lock-reserve · orphan-recovery · outside-git-roundtrip · aux-boundary-roundtrip · grant-extra-round · anchor-warn · last-round-note. 정문 경유는 `tests/fixtures/gpt/rounds/run.sh`. case 앞에서 `KIND_SLOTS` · 입력 분류가 레지스트리(`scripts/gpt-kinds.json`)와 맞는지 본다
 
 ---
 
