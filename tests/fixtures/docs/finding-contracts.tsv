@@ -518,3 +518,4 @@ F-826	skills/fz-review/SKILL.md	has	`VERIFY_SKIP: none` 이면 verify-gates 를 
 F-826	skills/fz-review/SKILL.md	has	목록 수집이 실패하면(목록 파일 없음) 전부 고른다
 F-826	skills/fz-plan/SKILL.md	has	--verdict-check {응답.json} {WORK_DIR}/gates/plan.draft.md --record {WORK_DIR}/gates/verified.json
 F-826	modules/gates.md	has	응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다(F-971)
+F-973	modules/gates.md	has	닿음은 경로 전체, 또는 basename 과 바로 위 폴더 이름이 함께 있을 때다

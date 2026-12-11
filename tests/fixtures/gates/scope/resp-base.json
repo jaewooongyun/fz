@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "1.0",
+  "gates": [
+    {
+      "id": "B1",
+      "title": "러너 게이트",
+      "kind": "command",
+      "measurement_fit": "fit",
+      "noninteractive": true,
+      "rerunnable": true,
+      "determinism": "deterministic",
+      "side_effects": "none",
+      "verdict": "accept",
+      "reason": "판정 근거",
+      "suggestion": null
+    },
+    {
+      "id": "B2",
+      "title": "이름 호출 게이트",
+      "kind": "command",
+      "measurement_fit": "fit",
+      "noninteractive": true,
+      "rerunnable": true,
+      "determinism": "deterministic",
+      "side_effects": "none",
+      "verdict": "accept",
+      "reason": "판정 근거",
+      "suggestion": null
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "accept": 2,
+    "revise": 0,
+    "demote_to_manual": 0
+  }
+}

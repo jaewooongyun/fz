@@ -4926,6 +4926,80 @@
         ]
       },
       "why": "F-826 — --record 가 입력 응답과 같은 실제 경로면 쓰기 전에 거부한다"
+    },
+    {
+      "id": "f973-scope-basename-needs-parent",
+      "category": "verdict",
+      "ledger": "scope/base.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-base.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt-base.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-runner.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP B1:",
+          "VERIFY_SKIP: none"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE B1"
+        ]
+      },
+      "why": "F-973 — 다른 러너(tools/beta/run.sh)만 바뀌면 tools/alpha/run.sh 를 재는 B1 은 basename run.sh 가 같아도 바로 위 폴더 이름(beta)이 CHECK 에 없어 생략한다 — basename 만 보던 규칙은 B1 을 골랐다"
+    },
+    {
+      "id": "f973-scope-basename-with-parent",
+      "category": "verdict",
+      "ledger": "scope/base.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-base.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt-base.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-lib.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE B2: 자기 Step 밖 바뀐 파일이 닿았다 tools/lib/common.sh(common.sh)",
+          "VERIFY_SKIP B1:",
+          "VERIFY_SCOPE: B2 (1/2)"
+        ]
+      },
+      "why": "F-973 — 경로 대신 \"$S/common.sh\"(S=tools/lib) 로 부르는 B2 는 경로 전체가 CHECK 에 없어도 basename 과 바로 위 폴더 이름(lib)이 있어 고른다(F-552 꼴 유지)"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

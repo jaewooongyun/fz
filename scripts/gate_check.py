@@ -2771,14 +2771,18 @@ def affected_by(ledger: Ledger, spec: str) -> int:
     return EXIT_OK
 
 
-def _touching(gate: Gate, files) -> list:
-    """바뀐 파일 가운데 이 게이트의 CHECK · CRITERION · PIN 에 경로나 basename 으로 닿은 것 — `파일(닿은 글자)` 목록(F-349 · F-552)."""
+def _touching(gate: Gate, files, need_parent: bool = False) -> list:
+    """바뀐 파일 가운데 이 게이트의 CHECK · CRITERION · PIN 에 경로나 basename 으로 닿은 것 — `파일(닿은 글자)` 목록(F-349 · F-552).
+
+    `need_parent` 면 basename 은 바로 위 폴더 이름도 함께 있을 때만 닿았다고 본다(F-973 — `--verify-scope`). fixture 러너가 모두
+    `run.sh` 라 이름만으로는 어느 러너인지 가리지 못한다 — `"$S/x.sh"`(S=…/scripts) 꼴은 폴더 이름이 남아 계속 잡힌다.
+    """
     hay = " ".join(gate.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
     why = []
     for f in files:
         toks = [f]
         base = os.path.basename(f.rstrip("/"))
-        if base and base != f:
+        if base and base != f and (not need_parent or os.path.basename(os.path.dirname(f.rstrip("/"))) in hay):
             toks.append(base)
         m = next((t for t in toks if t in hay), None)
         if m:
@@ -2864,7 +2868,7 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
 
     고름 = 검증 기록 없음(깨짐 포함) ∪ 기록한 계약 ≠ 지금(제목 · CHECK · TOOLS · RELEASE_PROCEDURE …) ∪ PIN 내용이 기록과
     다르거나 계산할 수 없음 ∪ 자기 Step(steps 의 같은 id)의 files 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음(충족 여부와
-    무관). files 의 디렉토리 항목은 경로 마디 경계로 대조한다(`a/gates` 는 `a/gates-lock/…` 을 덮지 않는다). 두 Step 에 다 있는
+    무관 · 경로 전체 또는 basename + 바로 위 폴더 이름 — F-973). files 의 디렉토리 항목은 경로 마디 경계로 대조한다(`a/gates` 는 `a/gates-lock/…` 을 덮지 않는다). 두 Step 에 다 있는
     파일은 자기 파일이다. steps 가 없으면 바뀐 파일 전부가 자기 Step 밖이고, 바뀐 파일 목록을 읽지 못하면 전부 고른다.
 
     ⛔ 고르기 전에 앞 실행의 `--out` 을 지운다 — 고른 게이트 0(`VERIFY_SKIP: none`)이나 실패(exit 2 · 3) 뒤에 낡은 부분 원장이
@@ -2922,7 +2926,7 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
             why.append("바뀐 파일 목록 없음")
         else:
             own = (own_by_id or {}).get(g.id, set())
-            hit = _touching(g, [f for f in changed if not any(f == d or f.startswith(d + "/") for d in own)])
+            hit = _touching(g, [f for f in changed if not any(f == d or f.startswith(d + "/") for d in own)], need_parent=True)
             if hit:
                 why.append("자기 Step 밖 바뀐 파일이 닿았다 " + " · ".join(hit))
         if why:

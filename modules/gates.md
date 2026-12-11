@@ -284,7 +284,7 @@ Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 
 
 ⛔ 개수만 세면 안 되는 이유 — 중복 id가 누락을 가린다. `G1` 두 번 + `G3` 없음은 3개로 보인다.
 
-**검증 기록과 범위(F-826).** `--verdict-check <응답> <원장> --record <검증 기록> --prompt-file <프롬프트>` 는 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있을 때만 accept 게이트의 계약을 기록에 병합한다. 계약 = 검증 해시(승인 도장 원료에서 확정이 넣는 `PIN_DIGEST` 를 빼고 `TOOLS` 를 더한 값) · 그때의 PIN 내용 · 원장 머리 `RELEASE_PROCEDURE` 다. revise · demote_to_manual 은 그 id 의 앞 기록을 지운다. fz-review 5.5 는 `--verify-scope` 로 기록 없음 · 기록 ≠ 지금 · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 닿은 게이트만 담은 부분 원장(머리 + 고른 블록)을 만들어 그것만 verify-gates 에 싣는다. 고른 게이트가 0 이면 `VERIFY_SKIP: none` 이고 부분 원장을 쓰지 않는다. ⛔ 알려진 한계 — 응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다(F-971). 자기 Step 파일을 빼는 것은 사용자 결정의 잔여 위험이다 — 자기 Step 이 고친 파일이 자기 CHECK 를 약하게 만든 경우는 이 고르기가 싣지 않는다.
+**검증 기록과 범위(F-826).** `--verdict-check <응답> <원장> --record <검증 기록> --prompt-file <프롬프트>` 는 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있을 때만 accept 게이트의 계약을 기록에 병합한다. 계약 = 검증 해시(승인 도장 원료에서 확정이 넣는 `PIN_DIGEST` 를 빼고 `TOOLS` 를 더한 값) · 그때의 PIN 내용 · 원장 머리 `RELEASE_PROCEDURE` 다. revise · demote_to_manual 은 그 id 의 앞 기록을 지운다. fz-review 5.5 는 `--verify-scope` 로 기록 없음 · 기록 ≠ 지금 · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 닿은 게이트만 담은 부분 원장(머리 + 고른 블록)을 만들어 그것만 verify-gates 에 싣는다. 닿음은 경로 전체, 또는 basename 과 바로 위 폴더 이름이 함께 있을 때다 — 부모 폴더 이름도 글자로 없는 CHECK(glob · 변수로 만든 폴더)는 basename 만으로 고르지 않는다(F-973). 고른 게이트가 0 이면 `VERIFY_SKIP: none` 이고 부분 원장을 쓰지 않는다. ⛔ 알려진 한계 — 응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다(F-971). 자기 Step 파일을 빼는 것은 사용자 결정의 잔여 위험이다 — 자기 Step 이 고친 파일이 자기 CHECK 를 약하게 만든 경우는 이 고르기가 싣지 않는다.
 
 ⛔ **draft가 Phase 2보다 먼저다.** Phase 2가 Phase 3보다 앞이므로, 원장을 Phase 3에서 만들면 평가자가 볼 `CHECK:`가 없다.
 
