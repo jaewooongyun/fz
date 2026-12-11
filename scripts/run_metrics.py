@@ -603,12 +603,15 @@ def cmd_end(args, env) -> int:
         if gates is None and args.skill in REVIEW_SKILLS and args.status == "completed":
             print(f"GATE_ISSUES_MISSING {args.skill} — Gate 칸 없이 끝났다(리포트 Gate 기여도의 기록 덮임에서 빠진다 · 막지 않는다)",
                   file=sys.stderr)
-        if args.skill == "fz-peer-review" and args.status == "completed":
-            note = findings_nudge(args.work_dir, _epoch(read_marker(path).get("started_at")), env)
-            if note:
-                print(note, file=sys.stderr)
-        note = signal_nudge(args.skill, transcript_of(session_of(env), args.projects_root),
-                            _epoch(read_marker(path).get("started_at")), env)
+        since = _epoch(read_marker(path).get("started_at"))
+        try:   # 막지 않는 안내 — 레지스트리 조회 실패(권한 등)는 미측정 한 줄로 두고 아래 기록 닫기로 간다
+            if args.skill == "fz-peer-review" and args.status == "completed":
+                note = findings_nudge(args.work_dir, since, env)
+                if note:
+                    print(note, file=sys.stderr)
+            note = signal_nudge(args.skill, transcript_of(session_of(env), args.projects_root), since, env)
+        except OSError as e:
+            note = f"RECORD_SIGNALS 미측정 {args.skill} — 레지스트리 조회 실패({type(e).__name__}) · 기록 신호를 손으로 대조한다(F-793 · 막지 않는다)"
         if note:
             print(note, file=sys.stderr)
         sizes = (plan_size(args.work_dir) if args.skill in PLAN_SIZE_AT_END
@@ -716,14 +719,15 @@ def signal_summary(counts) -> str:
 
 
 def entries_written_since(root, since):
-    """레지스트리 entries/*.md 가운데 mtime 이 since(epoch) 이상인 파일 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None."""
+    """레지스트리 entries/*.md 가운데 mtime 이 since(epoch) 이상인 파일 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None.
+    사라진 파일(끊어진 링크 · 그 사이 지움)은 없는 엔트리로 건너뛰고, 그 밖의 조회 실패(권한 등)는 OSError 로 올린다 — 호출자가 미측정으로 낸다."""
     if not root or not Path(root, "entries").is_dir():
         return None
     n = 0
     for f in Path(root, "entries").glob("*.md"):
         try:
             n += f.stat().st_mtime >= since
-        except OSError:   # 끊어진 링크 · 그 사이 지워진 파일 — 안내 계수가 end 의 기록 닫기를 막지 않는다
+        except FileNotFoundError:   # 끊어진 링크 · 그 사이 지워진 파일 — 없는 엔트리다
             continue
     return n
 
@@ -1382,27 +1386,41 @@ def self_test() -> int:
                             "FINDINGS_NUDGE fz-code — 기록 신호 UNRUN 1줄 · GPT issues>0 1줄(" in proc.stderr))
             return got == [(0, 1, True), (0, 0, False), (0, 0, False)], f"got={got}"
 
-        def c_end_survives_bad_entry():   # 레지스트리 entries/ 의 끊어진 링크 하나가 기록 신호 대조에서 end 의 닫기를 막지 않는다
-            st, reg, sid3 = base / "s-badentry", base / "reg-badentry", "selftest-session-0003"
-            (reg / "entries").mkdir(parents=True)
-            (reg / "entries" / "F-009-gone.md").symlink_to(reg / "nowhere.md")
-            wd = base / "wd-badentry"
-            wd.mkdir()
-            cli(st, "start", "--skill", "fz-code", "--mode", "light", "--recommended", "light", "--source", "gate",
-                "--work-dir", str(wd), session=sid3)
-            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
-            rows = [{"type": "assistant", "message": {"content": [
-                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}}]}},
-                    {"type": "user", "timestamp": stamp, "message": {"content": [
-                        {"type": "tool_result", "tool_use_id": "u1", "content": "UNRUN: 판정 불가\n"}]}}]
-            (projects / "-selftest").mkdir(parents=True, exist_ok=True)
-            (projects / "-selftest" / f"{sid3}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
-                                                                encoding="utf-8")
-            proc = subprocess.run(argv("end", "--skill", "fz-code", "--work-dir", str(wd), "--status", "completed"),
-                                  env=dict(env_for(st, sid3), FZ_FINDINGS_ROOT=str(reg)), capture_output=True, text=True,
-                                  timeout=120, stdin=subprocess.DEVNULL)
-            ok = proc.returncode == 0 and " completed" in proc.stdout and "FINDINGS_NUDGE fz-code" in proc.stderr
-            return ok, f"rc={proc.returncode} out={proc.stdout[-160:]!r} err={proc.stderr[-240:]!r}"
+        def c_end_survives_bad_entry():   # 레지스트리 entries/ 조회가 end 의 닫기를 막지 않는다 — 끊어진 링크는 없는 엔트리 · 읽을 수 없는 엔트리는 미측정 한 줄(0개로 세지 않는다)
+            got = []
+            for k, (name, want) in enumerate((("gone", "FINDINGS_NUDGE fz-code"),
+                                              ("locked", "RECORD_SIGNALS 미측정 fz-code — 레지스트리 조회 실패(PermissionError)"))):
+                if name == "locked" and os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다
+                    continue
+                st, reg, sid3 = base / f"s-entry-{name}", base / f"reg-entry-{name}", f"selftest-session-000{3 + k}"
+                lock = reg / "locked"
+                (reg / "entries").mkdir(parents=True)
+                lock.mkdir()
+                (lock / "real.md").write_text("---\nid: F-009\n---\n", encoding="utf-8")
+                (reg / "entries" / "F-009-x.md").symlink_to(reg / "nowhere.md" if name == "gone" else lock / "real.md")
+                wd = base / f"wd-entry-{name}"
+                wd.mkdir()
+                cli(st, "start", "--skill", "fz-code", "--mode", "light", "--recommended", "light", "--source", "gate",
+                    "--work-dir", str(wd), session=sid3)
+                stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+                rows = [{"type": "assistant", "message": {"content": [
+                            {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}}]}},
+                        {"type": "user", "timestamp": stamp, "message": {"content": [
+                            {"type": "tool_result", "tool_use_id": "u1", "content": "UNRUN: 판정 불가\n"}]}}]
+                (projects / "-selftest").mkdir(parents=True, exist_ok=True)
+                (projects / "-selftest" / f"{sid3}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                                                                    encoding="utf-8")
+                if name == "locked":
+                    lock.chmod(0o000)
+                try:
+                    proc = subprocess.run(argv("end", "--skill", "fz-code", "--work-dir", str(wd), "--status", "completed"),
+                                          env=dict(env_for(st, sid3), FZ_FINDINGS_ROOT=str(reg)), capture_output=True, text=True,
+                                          timeout=120, stdin=subprocess.DEVNULL)
+                finally:
+                    lock.chmod(0o755)
+                got.append((name, proc.returncode == 0 and " completed" in proc.stdout and want in proc.stderr,
+                            f"rc={proc.returncode} err={proc.stderr[-200:]!r}"))
+            return all(g[1] for g in got), f"got={got}"
 
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),

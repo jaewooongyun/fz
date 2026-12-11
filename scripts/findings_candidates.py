@@ -23,7 +23,7 @@
   friction 은 T13 줄 앞에 기록 신호 대조(F-793) 줄을 늘 낸다 — 계수는 run_metrics.record_signals(end 의 FINDINGS_NUDGE 와 같은 함수):
     `⚠️ RECORD_GAP <신호> <n>줄 — …`  경계 뒤 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 — 신호 종류마다 한 줄
     `RECORD_GAP 0 — …`               신호 없음 · 또는 경계 뒤 쓴 엔트리가 있음(재관측 절을 붙인 기존 엔트리도 센다)
-    `RECORD_GAP 미측정 — …`          대화록 판독 불가 · 신호 줄의 시각 판독 불가 · 레지스트리 없음
+    `RECORD_GAP 미측정 — …`          대화록 판독 불가 · 신호 줄의 시각 판독 불가 · 레지스트리 없음 · 레지스트리 조회 실패
     경계 = --since(ISO 8601) · 없으면 대화록 첫 사건 시각 — 줄에 경계와 그 출처를 밝힌다. 레지스트리 = --findings-root · 없으면 env FZ_FINDINGS_ROOT
 
 friction 판정
@@ -333,7 +333,10 @@ def record_gap_lines(rm, path, since, src, findings_root) -> list:
     if not sum(counts.values()):
         return [f"RECORD_GAP 0 — 기록 신호 없음 · {label}"]
     summary = rm.signal_summary(counts)
-    written = rm.entries_written_since(findings_root, since)
+    try:
+        written = rm.entries_written_since(findings_root, since)
+    except OSError as e:   # 읽을 수 없는 엔트리 · 폴더 — 0개로 세지 않는다
+        return [f"RECORD_GAP 미측정 — 기록 신호 {summary} · 레지스트리 조회 실패({type(e).__name__}) · {label}"]
     if written is None:
         return [f"RECORD_GAP 미측정 — 기록 신호 {summary} · 레지스트리 entries/ 없음(--findings-root · FZ_FINDINGS_ROOT) · {label}"]
     if written:
@@ -842,6 +845,23 @@ def self_test() -> int:
         w = warns_of(out)
         expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP GPT issues>0 1줄 — "), f"exit {code}: {out}")
 
+    def c_record_gap_unreadable_entry(tmp):   # 읽을 수 없는 엔트리는 0개로 세지 않는다 — 미측정 한 줄 · 경고 없음
+        if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다
+            return
+        reg = registry(tmp)
+        lock = os.path.join(tmp, "locked")
+        os.makedirs(lock)
+        put(os.path.join(lock, "real.md"), "---\nid: F-009\n---\n")
+        os.symlink(os.path.join(lock, "real.md"), os.path.join(reg, "entries", "F-009-x.md"))
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 10)])
+        os.chmod(lock, 0)
+        try:
+            code, out = friction(tmp, "--findings-root", reg)
+        finally:
+            os.chmod(lock, 0o755)
+        expect(code == 0 and not warns_of(out) and "RECORD_GAP 미측정 — 기록 신호 UNRUN 1줄 · 레지스트리 조회 실패(PermissionError)" in out,
+               f"exit {code}: {out}")
+
     def c_record_gap_shared(tmp):   # F-793 — end 와 friction 이 같은 계수 함수를 부른다(주입한 값이 두 출력에 나온다)
         import contextlib
         import io
@@ -1195,6 +1215,7 @@ def self_test() -> int:
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
                      ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),
                      ("record-gap-gpt-log-read", c_record_gap_gpt_log_read),
+                     ("record-gap-unreadable-entry", c_record_gap_unreadable_entry),
                      ("record-gap-shared-counter", c_record_gap_shared),
                      ("record-gap-boundary", c_record_gap_boundary),
                      ("friction-no-transcript", c_no_transcript),
