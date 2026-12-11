@@ -111,7 +111,7 @@ check "CODEX_HOME 없음: exit 11" "$(rc nohome)" 11
 cell plain "$T/h-good" exec --prompt-file "$T/task.txt"
 check "옵션 없음: exit 0" "$(rc plain)" 0
 check "옵션 없음: 인자 모양(모델·effort 미전달)" "$(shape plain)" \
-  'exec -C $T/repo -c sandbox_mode="read-only" -c sandbox_permissions=["disk-full-read-access"] --skip-git-repo-check -o $T/c-plain/out.txt -- <prompt>'
+  'exec -C $T/repo -c sandbox_mode="read-only" -c sandbox_permissions=["disk-full-read-access"] -c shell_environment_policy.ignore_default_excludes=false -c shell_environment_policy.exclude=["*PASS*","*CREDENTIAL*","*AUTH*"] --skip-git-repo-check -o $T/c-plain/out.txt -- <prompt>'
 
 echo
 [ "$fail" -eq 0 ] && echo "config-permissions: 전건 통과" || echo "config-permissions: 실패 있음"
