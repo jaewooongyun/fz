@@ -22,7 +22,7 @@ metadata:
 > ⛔ **첫 GPT 호출 전**: 단계 직전 `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — `ask` 면 세션에 한 번 모델·effort 를 묻고(`options` → `set` — `modules/gpt-strategy.md § 모델·effort 선택`) decide 를 다시 부른다. 그 값을 모든 서브커맨드에 적용한다. 서브커맨드별 effort 는 없다.
 
 > **Authority**:
-> - CLI 버전: OpenAI GPT CLI 공식 docs [verified: official] — 0.124.0+ gpt-5.5 · 0.153.1+ gpt-6-astra(0.153.4가 bundled default로 승격) · 0.157.0+ gpt-6-sol(0.156.1 에서 선택기 추가) · **0.159.0+ gpt-6.1-sol(0.159.1 이 bundled default 로 승격)** — 둘 다 effort 기본값은 medium. 실제 모델은 세션 선택(없으면 `config.toml`)과 CLI 버전에 따른다
+> - CLI 모델 · 판: 본문에 목록을 두지 않는다 — 고를 수 있는 모델은 `gpt-choice.sh options`(CLI 가 받은 `models_cache.json`)가 내고, 관찰 기록은 정본 `guides/llm-references.md` 의 GPT CLI 절에 있다. 실제 모델은 세션 선택(없으면 `config.toml`)과 CLI 판에 따른다
 > - effort 수준: API `reasoning.effort` 는 **모델별**이다 [verified: developers.openai.com/api/docs/guides/reasoning] — 지원 목록은 문서에 적지 않는다. `gpt-choice.sh options` 가 `models_cache.json`(visibility=list · supported_reasoning_levels)에서 선택지를 만들고 `gpt-choice.sh set` 이 검증한다 (`modules/gpt-strategy.md § 모델·effort 선택`)
 >   ⛔ 공식은 xhigh 를 무조건 권하지 않는다 — *"Only use when your evals show a clear benefit that justifies the extra latency and cost."*
 > - adversarial 서브커맨드: ICLR 2025 Blogposts [verified: peer-reviewed] — Adversarial debate는 majority voting으로 환원, "Generator≠Evaluator 분리"가 fz의 frame

@@ -357,5 +357,5 @@ fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated�
 
 - Progressive Disclosure: 이 가이드는 **모델 운용 결정 시에만** 로드
 - Tier 1 인용 원칙 (`prompt-optimization.md` 출처 표기 규약 준수)
-  - ⛔ **줄 수 제한 없음** — 500줄 한도는 SKILL.md 본문 전용이다. 가이드·모듈은 대상 아님
+  - ⛔ **줄 수 제한 없음** — 500줄 한도(실패)는 SKILL.md 본문 전용이다. 가이드는 대상 아님 · 모듈은 500줄 초과면 분리 검토 경고(`modules/governance.md` § 모듈 분리 기준)
     (정본: `prompt-optimization.md` §2 Scope Clarification · `harness-engineering.md` §설계 원칙)

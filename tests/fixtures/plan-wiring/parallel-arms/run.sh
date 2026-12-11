@@ -1,5 +1,6 @@
 #!/bin/bash
 # modes: --capture caller=manual last-pass=7b89bd4 result=출력 == verify-default.golden.json(2026-11-05 배선 감사)
+# golden 갱신 출처(F-047): d565033 = cli_argv 4원소(같은 판 구현 50a3d1f 의 출력 — 손 판정 아님)
 # fz-plan 배선 러너 (S23) — `--gpt-independent` 경로의 순서 · Phase 2 resume 교차 · 기본 verify 불변을 본다.
 #
 # ① 순서 — 독립 플랜 기동(gpt_independent.sh plan) < Workflow 호출 < 합치기(plan_divergence.py) · `### 실행 절차 (Lead)` 블록 안에서 잰다

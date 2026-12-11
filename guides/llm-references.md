@@ -77,7 +77,7 @@
 
 ### 1.4 OpenAI · GPT CLI (developers.openai.com · learn.chatgpt.com — 2026-11-01 신설)
 
-> 신설 정당화: fz 는 GPT 를 GPT CLI 래퍼(`scripts/gpt-exec.sh` — 실행 파일명은 래퍼가 격리)로 부르는데 이 문서에 OpenAI·GPT CLI 1차 출처가 0건이었다. 사실 출처 목록이며 fz 의 GPT 역할 배치 결정은 담지 않는다. 관찰 2026-11-01: 설치 CLI 0.159.2 · 최신 안정판 0.166.0(2026-10-29).
+> 신설 정당화: fz 는 GPT 를 GPT CLI 래퍼(`scripts/gpt-exec.sh` — 실행 파일명은 래퍼가 격리)로 부르는데 이 문서에 OpenAI·GPT CLI 1차 출처가 0건이었다. 사실 출처 목록이며 fz 의 GPT 역할 배치 결정은 담지 않는다. 관찰 2026-12-11: 설치 CLI 0.173.0 · `gpt-choice.sh options` 기본 gpt-6.2-sol · 목록 8개(최신 안정판은 이때 재지 않았다)(2026-10-29).
 
 | 페이지 | 핵심 (verified 2026-11-01) |
 |--------|---------------------------|

@@ -39,7 +39,7 @@ operative(게이트/체크리스트/절차) vs justification(근거/인용/서�
   ⛔ 상한을 올리는 것은 `--freeze` 로 **의도해서** 한다 — 판 전후 값은 리뷰 기록에 남긴다.
   exit: 0 상한 안 · 1 초과 · 2 동결 파일을 읽지 못함(⛔ 통과 아님)
 
-근거: guides/harness-engineering.md §7 Ablation 프로세스 + §11 측정 지표. 본 도구는 그
+근거: guides/harness-engineering.md §11 측정 지표 · Module Ablation 방법론. 본 도구는 그
 프레임의 COST 축 계측기다. VALUE 축은 experiment-log.md Phase 5에 누적한다.
 """
 

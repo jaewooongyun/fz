@@ -486,3 +486,9 @@ F-798	modules/peer-review-inline-anchoring.md	has	| head ≠ 리뷰 대상 (F-79
 F-910	skills/fz-peer-review/SKILL.md	has	먼저 gather.sh `--threads-only` 로 다시 받는다
 F-787	skills/fz-peer-review/SKILL.md	has:replace	`--source` 는 5.5 bash 끝 줄이 찍은 값 그대로다(출처 enum
 F-787	skills/fz-peer-review/SKILL.md	lacks	선택 출처(`modules/mode-gate.md` § 기록의 값)다
+F-885	modules/cross-validation.md	has	`plan-addendum` = 승인된 계획에 덧붙인 보강의 재검증(원 계획 예산과 따로
+F-951	skills/fz/references/details.md	count=1	회사 자료에서 온 사건을 fixture 로 옮길 때는 합성 이름(Sample…)으로 쓴다
+F-951	scripts/check_release_sync.sh	has	leak_note "교차 축" cross_axis "$ROOT_DIR" "$REL_BASE" "$XCORPUS"
+F-868	skills/fz-gpt/SKILL.md	lacks	0.159.0+ gpt-6.1-sol
+F-868	skills/fz-gpt/SKILL.md	has	본문에 목록을 두지 않는다 — 고를 수 있는 모델은 `gpt-choice.sh options`
+F-854	scripts/check_evidence_slots.py	has	`[색인 밖 {n} — grep 대조]` 한 줄을 적는다
