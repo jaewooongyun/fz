@@ -1523,6 +1523,23 @@ def _pitfall_hits(cmd: str, cwd) -> list:
     if PY_CMD.search(cmd) and ("<<" in cmd or " -c " in cmd) and not CODING_DECL.search(cmd) and any(
             len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in cmd.splitlines()):
         hits.append(("py-long-utf8", "python3"))                            # F-791 ②
+    elif PY_CMD.search(cmd):                                                # F-925 — `python3 X.py` 로 도는 생성 스크립트 본문
+        for x in shell_tokens.commands(toks):
+            if x.unsure or x.name is None or not re.fullmatch(r"python3?(?:\.\d+)?", os.path.basename(x.name.text)):
+                continue
+            a = next((w for w in x.args if not w.text.startswith("-")), None)
+            if a is None or a.expands or not a.text.endswith(".py"):
+                continue
+            f = a.text if a.text.startswith("/") else os.path.join(cwd, a.text) if isinstance(cwd, str) and cwd.startswith("/") else None
+            try:
+                body = open(f, encoding="utf-8", errors="replace").read(262144) if f else ""
+            except OSError:
+                continue
+            lines = body.splitlines()
+            if not any(CODING_DECL.search(ln) for ln in lines[:2]) and any(
+                    len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in lines):
+                hits.append(("py-long-utf8", os.path.basename(f)))
+                break
     m = CACHE_ROOT.search(cmd)
     if m:
         hits.append(("cache-root", m.group(0)[:60]))                       # F-855
@@ -2843,10 +2860,12 @@ def self_test() -> int:
         # F-791 ①(물결) · ② · F-799 · F-821 · F-857 — 엔트리의 실제 꼴 · 음성은 처방대로 고친 꼴
         long_ko = "x = \"" + "가" * 340 + "\""
         (tp_root / "g.sh").write_text('#!/bin/bash\n# 주석 $v한글 은 본다 아님\necho "$v한글"\n', encoding="utf-8")
+        (tp_root / "gen.py").write_text("x = \"" + "가" * 340 + "\"\n", encoding="utf-8")
+        (tp_root / "genc.py").write_text("# -*- coding: utf-8 -*-\nx = \"" + "가" * 340 + "\"\n", encoding="utf-8")
         (tp_root / "ok.sh").write_text('#!/bin/bash\necho "${v}한글" \'$v한글\'\n', encoding="utf-8")
         table = {
             "glob": (["command ls -d ~/.fz-none-zz9/b0173d*"], ["ls ~/*", "ls ~nobody/x*"]),
-            "py-long-utf8": ([f"python3 - <<'PY'\n{long_ko}\nPY"], [f"python3 - <<'PY'\n# -*- coding: utf-8 -*-\n{long_ko}\nPY",
+            "py-long-utf8": ([f"python3 - <<'PY'\n{long_ko}\nPY", "python3 gen.py --x"], ["python3 genc.py", "python3 -m json.tool a.py", f"python3 - <<'PY'\n# -*- coding: utf-8 -*-\n{long_ko}\nPY",
                                                                     "python3 - <<'PY'\nx = \"가나다\"\nPY"]),
             "silent-count": (["grep -rn foo /nonexist 2>/dev/null | wc -l", "grep -c foo a.txt 2>/dev/null"],
                              ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
