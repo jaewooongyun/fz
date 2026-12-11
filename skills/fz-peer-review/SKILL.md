@@ -187,7 +187,7 @@ Key Facts + **Mapping Facts** (v4.4.0)를 Analyze 전달 전에 **수집과 다�
 ```
 
 
-> ⛔ **절차 4가 왜 별도 항목인가**: 절차 2의 "다른 방법으로 재확인"은 *매치가 있는* Fact에는 작동하나 **0건에는 발화 조건이 없었다.** 실측 — `git grep -nE '\bSym\b'` 가 ERE `\b` 미지원으로 **에러 없이 0건**을 반환했고, 그 "잔존 소비자 0건"이 evidence에 실려 세 렌즈 전원에게 배포될 뻔했다. 렌즈는 Bash 미보유라 재측정이 불가능하므로 cross-model 이 cross-data 가 아니게 된다. §Negative-Result Gate 는 2026-08-10 부터 존재했고 6곳에서 트리거되나(`lead-reasoning` Q-NEGATIVE · `system-reminders` T8 · `fz-discover` · `fz-search` 의 '0건/부재' 게이트 줄 · `fz-manage` lint 절 두 곳) **본 스킬에만 연결이 없었다** — 신설이 아니라 배선 복구다.
+> 절차 4 를 따로 두는 근거: `references/rationale.md` § 절차 4 를 따로 두는 이유
 
 ### 4.5. ⛔ 패턴 변환 감지 (diff에 비동기/네트워크/UI 패턴 변경 포함 시)
 
@@ -242,7 +242,10 @@ Tier에 따라 팀 구성이 달라진다 (Tier 상세는 "4-Tier Graceful Degra
 ### Tier 0/1 분기
 - **Tier 0** → `modules/peer-review-tiers.md` §Tier 0 절차로 위임. 본 SKILL.md Analyze 후속 섹션(Gate 0 / Tier 2 / Tier 3) 모두 skip.
 - **Tier 1** → `modules/peer-review-tiers.md` §Tier 1 절차로 위임 + GPT challenger 1회 (Lead Bash). Gate 0 / Tier 2 / Tier 3 시퀀스 skip. ⊕ 기본으로 challenger 자리에 독립 첫 패스(아래 절 — `--no-gpt-independent` 면 challenger)
-- ⊕ **Lead 기각 관찰**(Tier 0/1 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. Tier 0 은 GPT 가 없어도 같은 입력을 `--gpt-unavailable "Tier 0 — GPT 없음"` 으로 `--out "${WORK_DIR}/merged.json"` 에 병합한다(트리 인자 `--repo` · `--sha` 는 아래 § GPT 독립 첫 패스의 병합 줄과 같다). 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
+- lead-findings 쓰기 전 체크: ① 구조 축 §3·§4·§6 Read
+  ② evidence-convention.md 행 판정
+  ③ plugin_refs 문서 Read
+- ⊕ **Lead 기각 관찰**(Tier 0/1 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` · `axisCoverage[{axis, status, note}]`(craft 6축 + §3 A~E) 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. Tier 0 은 GPT 가 없어도 같은 입력을 `--gpt-unavailable "Tier 0 — GPT 없음"` 으로 `--out "${WORK_DIR}/merged.json"` 에 병합한다(트리 인자 `--repo` · `--sha` 는 아래 § GPT 독립 첫 패스의 병합 줄과 같다). 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
 - **Tier 2/3** → 아래 기존 시퀀스 실행.
 
 ### Orchestrator Bias 방지 규칙 (InputHygiene 계약)
@@ -345,6 +348,7 @@ Dedup: 동일 파일 + 겹치는 line_range + 동일 perspective → 병합
 
 > Origin 열: `R`(regression), `P`(pre-existing), `I`(improvement). pre-existing → severity cap: suggestion. **`I`는 cap 없음 — `Sev` 열에 `raw→adj` 병기(⛔ `Final` 열은 confidence이므로 어휘 구분), non-blocking**.
 > Basis 열: `CV`(code-verified), `IO`(inference-only). IO + 3/3 → [correlated] 태그.
+> 관찰 기각은 표가 아니다 · 대안만 겹치면 주장 표가 아니다
 > ⛔ 이슈·리포트에 **전수·카운트·부정 주장**("N곳"·"사용처 0건"·"형제 5/5"·"나머지는")이 있으면 `modules/cross-validation.md` §Coverage Gate를 **Read 후 실행** — 전체 N / 분석 M 비율 보고. ⛔ 그중 **부정 주장(0건·부재)** 은 같은 파일 **§Negative-Result Gate**도 함께 적용한다 — Coverage Gate 는 *범위*(N 중 M)를 보고 Negative-Result Gate 가 *도구 유효성*을 본다. N 자체가 오측정이면 0/0 으로 통과한다. GPT 호출 시 같은 파일 §Reflection Rate도 산출(반영률 = GPT finding 중 최종 리포트 채택 / N · `N<10`은 preliminary·verdict 보류). same-model 교차(Stage 2 arch↔quality)는 `guides/agent-team-guide.md` §Same-model Cross-Verify Reflection Rate 정책대로 headline 제외.
 
 ### 4.4-4.9. Verification Gates

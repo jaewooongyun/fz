@@ -32,7 +32,8 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
                  notInHunk        트리 없이 hunk 만 봤는데 없다(트리를 주면 hunk 밖에서 풀릴 수 있다)
                  headFileMissing  트리에서 찾을 파일(인용 옆 `path:line` 의 파일 또는 후보 파일)이 head 에 없다
                  baseQuoteMismatch 인용 옆 출처가 --base-tree 아래 절대 경로인데 그 base 파일 원문에 없다(head 로 풀어 대조하지 않는다 · F-778)
-                 evidenceDocQuote 맞지 않은 인용이 --evidence-dir 의 근거 문서에만 있다(코드 근거가 아니다 · 확인으로 바꾸지 않고 따로 센다 · F-778)
+                 evidenceDocQuote 맞지 않은 인용이 --evidence-dir 의 근거 문서에만 있다(코드 근거가 아니다 · 확인으로 바꾸지 않고 따로 센다 · F-778) —
+                                  후보 파일 hunk · head 원문에 있으면 바꾸지 않고 실제 사유(headLineMismatch 등)를 둔다(F-794)
                  headLineMismatch 인용 옆 `path:line` 이 가리키는 head 파일은 있는데 인용이 그 원문에 없다
                  quoteMismatch    `path:line` 없는 인용이 hunk 에도 후보 파일 head 원문 전체에도 없다(인용이 코드와 맞지 않는다)
   전제 운반     Claude 입력 최상위 unverifiedPremises 와 reviews[].unverifiedPremises(렌즈 = 그 review 의 agent, 없으면 lens)를 병합본
@@ -53,7 +54,9 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
   contested    교차 판정이 갈린 항목은 원본 severity 와 crossVerdicts 를 그대로 둔다(스크립트가 고르지 않는다)
   axisCoverage 축마다 한 행 — Claude(finding · none · not_applicable)와 GPT(axis_coverage: found · none · gap)를
                finding ≡ found > gap > none > not_applicable 로 고른다. 모르는 값은 gap 으로 센다(판정 못 함을 none 에
-               묻지 않는다 · F-514). 양쪽 원래 행(값 · 사유)은 그대로 남긴다. 어느 입력에도 축 정보가 없으면 키가 없다
+               묻지 않는다 · F-514). 양쪽 원래 행(값 · 사유)은 그대로 남긴다. 어느 입력에도 축 정보가 없으면 키가 없다.
+               Tier 0/1 Lead 입력(`issues` 꼴 — Workflow 반환의 `mode` · `reviews` 없음)에 axisCoverage 가 없으면 stderr `AXIS WARN`(F-908 · F-914)
+  GPT 원문     GPT 후보의 suggestion · detail(문자열이면 빈 값도)을 그 후보에 그대로 싣는다 — Curate 검사기가 게시 대안을 이 원문과 대조한다(F-899)
   입력 계약     severity 는 네 값 · confidence 는 0-100 숫자(없어도 된다) · id 는 겹치지 않는다(reviews 는 겹친 id 에 렌즈를
                붙여 가른다) · verdict 는 §6 네 종류이고 대상이 Claude 후보에 있다 — 어기면 거부. 알아보지 못하는 형태는 exit 2
   Lead 관찰     Claude 입력 최상위 observations[{id, file, line_range, what, reason}] — Tier 0/1 Lead 가 후보로 올리기 전에 검토하고
@@ -126,6 +129,8 @@ ELLIPSIS_RE = re.compile(r"…|\.\.\.")
 CITE_SPAN_RE = re.compile(r"(?P<path>~?(?:[\w./+-]*\w\.[A-Za-z]\w*|(?:[\w./+-]*/)?[A-Z][A-Za-z]+)):(?P<a>\d+)(?:-\d+)?(?:@[0-9a-f]{7,40})?")
 # 백틱 밖 출처 — 렌즈 실입력은 `이름.swift:118 \`코드\`` 처럼 위치를 맨 글로 적는다(A8 PR 사본 실측) · URL 의 host:port 는 앞 `/` 로 걸러진다
 PLAIN_CITE_RE = re.compile(r"(?<![\w./+~-])(?P<path>[\w./+-]*\w\.[A-Za-z]\w*):(?P<a>\d+)")
+# 백틱 밖 파일 이름 없는 줄 표기 `(:40)` · `:40-41` — 같은 줄 앞쪽 마지막 파일 출처와 같은 파일(없으면 후보 파일 · F-794)
+BARE_LINE_RE = re.compile(r"(?<![^\s(]):\d+(?:-\d+)?(?![\w:])")
 # 규칙 출처로 세는 산문 속 `path:line` — 저장소 상대만(맨 앞 `/` · `~` 는 앞 글자 검사로 막는다 · `..` 는 정규화 뒤 거른다)
 SOURCE_CITE_RE = re.compile(r"(?<![\w./+~-])(?!/)(?P<path>[\w./+-]*\w\.[A-Za-z]\w*):\d+")
 RULE_WORD_RE = re.compile(r"규칙|지침|컨벤션|(?i:\b(?:rules?|guidelines?|conventions?)\b)")
@@ -348,7 +353,8 @@ def quote_found(forms: list, text) -> bool:
 def quote_spans(evidence, hunk=None) -> list:
     """[(대조 꼴, 옆 `path:line` 경로 | None, 맨 글 여부, 앞 줄에서 물려받았나)]. 백틱 구간이 없으면 전문 하나 · 백틱 `path:line` 은 위치 표기다(인용이 아니다) —
     단 그 글자가 후보 파일 hunk 에 그대로 있으면 인용이다(원문 먼저 — `host.name:8080` 같은 코드 · 문서 줄).
-    백틱 밖 `이름.확장자:줄` 도 위치 표기로 센다(맨 글 — 약한 표지: 트리에서 파일로 못 풀면 쓰지 않는다).
+    백틱 밖 `이름.확장자:줄` 도 위치 표기로 센다(맨 글 — 약한 표지: 트리에서 파일로 못 풀면 쓰지 않는다) · 파일 이름 없는 `(:N)` 은 같은 줄 앞쪽
+    마지막 파일 출처의 파일이다(없으면 후보 파일 · F-794 — 뒤쪽 다른 파일 출처에 귀속되지 않게).
     인용 옆 = 같은 줄에서 가장 가까운 위치 표기(앞뒤 · 거리가 같으면 앞 — 근거 꼴은 인용 바로 앞에 출처를 적는다) · 없으면 그 앞 줄들의
     위치상 마지막 위치 표기(백틱 · 맨 글을 위치순으로 섞어 고른다)."""
     ev = "\n".join(l for l in str(evidence or "").split("\n") if not REPORT_LINE_RE.match(l))
@@ -367,6 +373,13 @@ def quote_spans(evidence, hunk=None) -> list:
         if not any(s <= pm.start() < e for s, e in spans_at):
             cites.append((pm.start(), pm.end(), ev.count("\n", 0, pm.start()), pm.group("path"), True))
     cites.sort()
+    files = list(cites)
+    for bm in BARE_LINE_RE.finditer(ev):            # `(:40)` — 같은 줄 앞쪽 마지막 파일 출처를 물려받는다 · 없으면 후보 파일(None · F-794)
+        if not any(s <= bm.start() < e for s, e in spans_at):
+            ln = ev.count("\n", 0, bm.start())
+            prev = [(p, w) for s, e, l2, p, w in files if l2 == ln and e <= bm.start()]
+            cites.append((bm.start(), bm.end(), ln, *(prev[-1] if prev else (None, False))))
+    cites.sort(key=lambda c: c[0])
     for m in ticks:
         if m.start() in cite_ids:
             continue
@@ -490,7 +503,9 @@ def evidence_verdict(cand: dict, texts, path_why, tree=None, ctx=None) -> tuple:
         if head:
             via.add(head)
         if key and key != "baseQuoteMismatch" and any(quote_found(forms, d) for d in (ctx.get("docs") or {}).values()):
-            key = "evidenceDocQuote"   # 근거 문서의 글 — 코드 근거가 아니다(따로 센다 · F-778)
+            own = head_text(tree, cand["file"], ctx) if tree is not None else None
+            if not (quote_found(forms, hunk) or (own is not _UNAVAILABLE and quote_found(forms, own))):
+                key = "evidenceDocQuote"   # 근거 문서에만 있는 글 — 코드 근거가 아니다(따로 센다 · F-778) · 후보 파일에 있으면 실제 사유를 둔다(F-794)
         if key:
             fails.append(key)
     if not fails:
@@ -555,6 +570,8 @@ def candidate(item: dict, source: str, lens) -> dict:
         "counterVerdict": item.get("counterVerdict"),
         **({"limits": lim} if lim else {}),
         **({"_ruleCites": ru} if isinstance(ru, list) else {}),   # merge 가 색인과 대조하고 지운다(출력에 남지 않는다)
+        # GPT 원문 대안 · 설명 — Curate 검사기가 게시 대안을 이 원문과 대조한다(F-899 · 빈 원문도 싣는다 — '원문 없음' 과 옛 병합본을 가른다)
+        **{k: item[k] for k in ("suggestion", "detail") if source == "gpt" and isinstance(item.get(k), str)},
     }
 
 
@@ -909,6 +926,12 @@ def load(path: str):
         raise Unrun(f"JSON 을 읽을 수 없다 — {path}: {e}")
 
 
+def lead_axis_missing(doc) -> bool:
+    """Tier 0/1 Lead 입력(lead-findings.json — 최상위 `issues` · Workflow 반환의 `mode` · `reviews` 없음)인데 axisCoverage 가 없다(F-908)."""
+    return isinstance(doc, dict) and isinstance(doc.get("issues"), list) and not ({"mode", "reviews"} & set(doc)) \
+        and axis_rows(doc, ("axisCoverage",)) is None
+
+
 def run_merge(a) -> int:
     if not a.claude or not a.diff:
         raise Unrun("--claude 와 --diff 가 필요하다(근거 재실측 없이는 게시 등급을 매기지 않는다)")
@@ -930,6 +953,10 @@ def run_merge(a) -> int:
                    observations(claude_doc), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
     for w in (result["inputs"].get("headTree") or {}).get("warnings") or []:
         print(f"MERGE WARN — 근거 대조 트리를 읽다 멈췄다 · 그 인용은 hunk 만 본다: {w}", file=sys.stderr)
+    if lead_axis_missing(claude_doc):
+        print("AXIS WARN — Tier 0/1 Lead 입력에 axisCoverage[{axis, status, note}](craft 6축 + 구조 축 §3 A~E)가 없다 — "
+              + ("축 판정이 GPT 행만으로 채워진다" if axis_rows(gpt_doc, ("axis_coverage", "axisCoverage")) else "축 판정 표가 없다")
+              + " · lead-findings.json 에 축 행을 더해 다시 병합한다(F-908 · F-914)", file=sys.stderr)
     for c in result["candidates"]:
         if isinstance(c.get("file"), str) and c["file"].startswith("/"):   # resolve_file 이 벗기지 못한 절대 경로만 남는다(= pathWarnings)
             print(f"PATH WARN — {c['id']} `{c['file']}`: 저장소 루트 · diff 경로로 벗기지 못한 절대 경로 — 그룹 · 근거 대조에서 따로 논다", file=sys.stderr)
@@ -1841,8 +1868,51 @@ def self_test() -> int:
              got == want and by(r, "R1")["severityCap"] == "limits:rule-unsourced" and "limits" not in items[0]
              and [x["kind"] for x in pre["limits"]] == [RULE_UNSOURCED], got)
 
+    def t_f794():
+        pad = " · 이 사이에 설명 글이 길게 들어가 앞 출처와 뒤 인용의 거리를 벌린다(실입력 L3 꼴 — 약 150자)" * 2
+        ev = f"`APIClient.shared` (src/a.swift:10){pad} · `makeHelper()` (:3) · `store.removeAll()` (src/c.swift:2)"
+        docs = {"evidence/notes.md": "- `makeHelper()` 를 먼저 부른다\n"}
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-f794-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            r = merge([candidate(c, "claude", "l") for c in (issue("B1", ev=ev), issue("B2", axis="correctness", ev="`makeHelper()` (src/c.swift:2)"))],
+                      [], [], texts, None, tree=tree, docs=docs)
+        cites = [q[1] for q in quote_spans(ev)] + [q[1] for q in quote_spans("`makeHelper()` (:3) · `x = 1` (src/c.swift:2)")]
+        case("f794-bare-line-cite — 파일 이름 없는 `(:N)` 은 같은 줄 앞쪽 마지막 파일 출처(없으면 후보 파일)다 — 뒤쪽 다른 파일 출처에 귀속하지 않아 "
+             "후보 파일 head 에 있는 인용을 확인한다",
+             cites == ["src/a.swift", "src/a.swift", "src/c.swift", None, "src/c.swift"] and ev_of(r, "B1") == [(True, None)]
+             and by(r, "B1")["evidenceNote"] == HEAD_NOTE, (cites, ev_of(r, "B1"), by(r, "B1").get("evidenceNote")))
+        case("f794-doc-quote-needs-absent-from-candidate — 다른 파일 출처에 없는 인용이 근거 문서에도 있지만 후보 파일 head 에 있으면 evidenceDocQuote 로 "
+             "바꾸지 않고 실제 사유(headLineMismatch)를 둔다",
+             ev_of(r, "B2") == [(False, "headLineMismatch")], ev_of(r, "B2"))
+
+    def t_f899_f908():
+        g = issue("R1", suggestion="hide the ad view instead", detail="the hidden ad still receives touches")
+        got = [{k: c.get(k) for k in ("suggestion", "detail")} for c in (candidate(g, "gpt", "gpt"), candidate(g, "claude", "l"),
+                                                                           candidate(issue("R2", suggestion=" "), "gpt", "gpt"))]
+        case("f899-gpt-original-carried — GPT 후보의 suggestion · detail 원문을 병합 후보에 싣는다(빈 원문도 — 옛 병합본과 가른다 · Claude 후보는 키 없음)",
+             got == [{"suggestion": "hide the ad view instead", "detail": "the hidden ad still receives touches"},
+                     {"suggestion": None, "detail": None}, {"suggestion": " ", "detail": None}], got)
+        me = pathlib.Path(__file__).resolve()
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-f908-") as tmp:
+            t = pathlib.Path(tmp)
+            (t / "diff.patch").write_text(DIFF, encoding="utf-8")
+            six = [{"axis": a, "status": "none", "note": "-"} for a in CRAFT_AXES]
+            (t / "g.json").write_text(json.dumps({"findings": [], "axis_coverage": six}), encoding="utf-8")
+            docs = {"lead": {"issues": [issue("A1")]}, "lead-axes": {"issues": [issue("A1")], "axisCoverage": six},
+                    "workflow": {"reviews": [{"agent": "arch", "issues": [issue("A1")]}]}}
+            err = {}
+            for name, d in docs.items():
+                (t / f"{name}.json").write_text(json.dumps(d), encoding="utf-8")
+                p = subprocess.run([sys.executable, str(me), "--claude", str(t / f"{name}.json"), "--gpt", str(t / "g.json"), "--diff", str(t / "diff.patch")],
+                                   capture_output=True, text=True)
+                err[name] = (p.returncode, p.stderr.count("AXIS WARN"), "GPT 행만으로" in p.stderr)
+        case("f908-lead-input-axis-warn — Tier 0/1 Lead 입력(issues 꼴)에 axisCoverage 가 없으면 stderr AXIS WARN(GPT 행만으로 채워진다) · "
+             "축 행이 있거나 Workflow 반환(reviews)이면 없다",
+             err == {"lead": (OK, 1, True), "lead-axes": (OK, 0, False), "workflow": (OK, 0, False)}, err)
+
     for t in (t_group, t_evidence, t_paths, t_verdicts, t_attribution, t_grades, t_limits, t_inputs, t_fixture, t_cli, t_axes,
-              t_observations, t_observation_curate, t_prethread, t_f765_paths, t_f778_base_side, t_f780_nested_diff_paths, t_f780_marked, t_f780_rule_cite_in_tree, t_f765_quotes, t_f765_tree, t_f765_tree_io, t_f775_adversarial, t_f775_producer_form, t_f763, t_f768):
+              t_observations, t_observation_curate, t_prethread, t_f765_paths, t_f778_base_side, t_f780_nested_diff_paths, t_f780_marked, t_f780_rule_cite_in_tree, t_f765_quotes, t_f765_tree, t_f765_tree_io, t_f775_adversarial, t_f775_producer_form, t_f763, t_f768,
+              t_f794, t_f899_f908):
         try:
             t()
         except Exception as e:   # ⛔ 케이스 안의 예외는 FAIL 로 센다 — 크래시로 끝나면 몇 건이 안 돌았는지 모른다

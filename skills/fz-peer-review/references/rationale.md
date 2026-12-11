@@ -52,3 +52,7 @@ Lead 보정 **불필요** — `peer-review.js`가 `reviews`를 `.filter(Boolean)
 ## 파일로 영속화하는 이유
 
 Synthesize 결과를 파일로 영속화한다. 대화 컨텍스트가 compact되어도 Read로 복원 가능.
+
+## 절차 4 를 따로 두는 이유
+
+절차 2의 "다른 방법으로 재확인"은 *매치가 있는* Fact에는 작동하나 **0건에는 발화 조건이 없었다.** 실측 — `git grep -nE '\bSym\b'` 가 ERE `\b` 미지원으로 **에러 없이 0건**을 반환했고, 그 "잔존 소비자 0건"이 evidence에 실려 세 렌즈 전원에게 배포될 뻔했다. 렌즈는 Bash 미보유라 재측정이 불가능하므로 cross-model 이 cross-data 가 아니게 된다. §Negative-Result Gate 는 2026-08-10 부터 존재했고 6곳에서 트리거되나(`lead-reasoning` Q-NEGATIVE · `system-reminders` T8 · `fz-discover` · `fz-search` 의 '0건/부재' 게이트 줄 · `fz-manage` lint 절 두 곳) **본 스킬에만 연결이 없었다** — 신설이 아니라 배선 복구다.

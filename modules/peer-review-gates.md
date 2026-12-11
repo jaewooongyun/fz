@@ -589,7 +589,7 @@ Lead 발견이 렌즈 판정을 이기려면 **증거 형식**을 갖춰야 한�
 | Tier | 산식 |
 |---|---|
 | 0 | 투표 없음 (렌즈 0) — Lead 판정 + §4 자격 |
-| 1 | **2-vote** (Lead + GPT) |
+| 1 | **2-vote** (Lead + GPT) · 1/2(한쪽만 찾은 후보): GPT 단독 = Lead `[L실측]` 1줄이면 final = GPT 값 · Lead 단독 = Curate 교차 판정(peer-da) agree 면 final = Lead 값 · 아니면 Lead 처분 · Votes 칸 = `1/2 (gpt)` · `1/2 (lead)`(F-795) |
 | **2** | ⛔ **투표 없음 — 단순 병합.** Matrix 를 만들지 않는다 |
 | 3 | **3-vote** + Stage2 교차 + Stage3 DA 반영 |
 

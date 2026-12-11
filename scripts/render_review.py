@@ -19,7 +19,8 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
 
 입력 (review JSON)
   필수  verdict(최종 판정 문장) · issues(배열 — 0건도 유효)
-  선택  pr{number, headSha} · event(COMMENT · REQUEST_CHANGES · APPROVE, 기본 COMMENT) · matrix(Confidence Matrix 마크다운) ·
+  선택  pr{number, headSha} · event(COMMENT · REQUEST_CHANGES · APPROVE, 기본 COMMENT) · matrix(Confidence Matrix 마크다운 — Votes 2/2 행이
+        candidates 병합본 귀속 both 가 아니면 stderr WARN · F-915) ·
         severityNote(보정 근거) · strengths(배열)
   issue 필수 id · severity(critical · major · minor · suggestion) · what(WHY 포함) · sites
         선택 origin · confidence · foundBy · suggestion · comment(PR 코멘트 톤 — 없으면 what + suggestion)
@@ -39,8 +40,9 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
               affects 가 배열이 아니면(문자열 포함) 입력 불가(F-584 — 문자열은 글자로 쪼개져 렌더됐다)
               dismissed[{id, what, reason}] — Lead 가 판단으로 뺀 관찰 · `## Lead 기각 — 의도 확인 후보` · synthesized-issues.json 에
               disposition exclude + disposition_reason(F-517 — 기각이 산출물에 흔적 없이 사라졌다). 큐레이션 excluded 의 reason 도 같은 칸에 싣는다
-    판정 줄    축 행이 있으면(review.json 이든 아래 병합본이든) 판정 바로 아래 `결함 N · 판정 안 한 축 M (축 이름)` — N = intent-question 밖
-              이슈 수 · M = status 가 gap(모르는 값 포함)이거나 한 모델이라도 gap 인 축 행 수(F-763 — '결함 0' 이 전 축 통과로 읽혔다)
+    판정 줄    축 행이 있으면(review.json 이든 아래 병합본이든) 판정 바로 아래 `결함 N · 제안 K · 판정 안 한 축 M (축 이름)` — N = kind bug
+              (kind 가 없으면 severity suggestion 밖) · K = kind structure · quality(kind 가 없으면 severity suggestion) · 의도 질문은 둘 다 밖(F-797) ·
+              M = status 가 gap(모르는 값 포함)이거나 한 모델이라도 gap 인 축 행 수(F-763 — '결함 0' 이 전 축 통과로 읽혔다)
     issue 선택 crossModel{verdict, note, disposition?, source?} — 이슈 아래 `**교차 모델 판정**` 한 줄(F-764 · 칸 계약 정본은 check_comment_worthy.py)
   작업 폴더 입력(C-9 — 작업 폴더 = review.json 폴더 · 큐레이션 여부 무관 · `--no-curate` 렌더도 같다)
     공통 입력 단계 — 렌더 전에 · 거부면 exit 1 · 파일 0(공용 판정은 review_brief.py — 검사기 · 정문 슬롯 검사와 같은 함수)
@@ -73,8 +75,8 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
   --example-curated-dir DIR   큐레이션한 묶음 예시(review.json · merged.json · synthesized-issues.json)를 DIR 에 쓴다 — GPT 전용 후보 포함
 
 큐레이션(review 에 `excluded` 키가 있을 때) — 렌더 **전에** scripts/check_comment_worthy.py 의 계약을 돌린다. 위반이면 exit 1 · 판정 불가면 2 ·
-  둘 다 파일을 쓰지 않는다. 통과하면 리포트는 ① 이번 PR 버그 ② 구조·품질 제안(non-blocking) ③ 의도 확인 질문 → ④ 참고(E4) → 제외 후보 표 →
-  기존 스레드 대조 줄 → 기존 스레드 대비 독립 발견 표 → 답글 초안(E5 reply) 순이고, pr-comments.md 끝에 답글 초안을 붙인다(payload 밖 — 기존 스레드 답글은 따로 단다).
+  둘 다 파일을 쓰지 않는다. 통과하면 리포트는 ① 이번 PR 버그 ② 구조·품질 제안(non-blocking) ③ 의도 확인 질문 → ④ 참고(E4) → 제외 후보 표(표 아래 접기에
+  E8 refute — reason 과 같은 글은 빼고 · F-903) → 기존 스레드 대조 줄 → 기존 스레드 대비 독립 발견 표 → 답글 초안(E5 reply) 순이고, pr-comments.md 끝에 답글 초안을 붙인다(payload 밖 — 기존 스레드 답글은 따로 단다).
   독립 발견 표(F-643): review.json 폴더의 existing-threads.json(status ok) diff 줄 스레드(첫 코멘트 · line 이 없으면 original_line)마다
   merged-prethread.json(review_merge.py 가 스레드를 읽기 전 첫 병합본으로 고정)에서 Curate 가 E5(duplicateOf = 그 스레드)로 적은 후보를 찾아
   `사전 후보 id | 관찰 id | 근접만 id | 없음`(근접만 = 같은 path ±3줄이지만 E5 짝이 없다 · 독립 발견으로 세지 않는다 · F-776)
@@ -318,7 +320,9 @@ def axis_unjudged(row: dict) -> bool:
 
 
 def head_lines(r: dict, plans: list, ctx: dict | None) -> list:
-    """판정 바로 아래 — 판정 줄 `결함 N · 판정 안 한 축 M`(F-763 · 축 행이 있을 때) · CI 신호 첫 줄(F-766 · ci-status.md 가 있을 때).
+    """판정 바로 아래 — 판정 줄 `결함 N · 제안 K · 판정 안 한 축 M`(F-763 · 축 행이 있을 때) · CI 신호 첫 줄(F-766 · ci-status.md 가 있을 때).
+    결함 = kind bug(kind 가 없으면 severity suggestion 밖) · 제안 = kind structure · quality(kind 가 없으면 severity suggestion) · 의도 질문은
+    어느 쪽도 아니다(F-797 — 비차단 제안만 있는 리포트 머리에 '결함 3' 이 찍혔다).
     둘 다 없으면 빈 목록 — 옛 바이트 그대로. ⛔ 게시 body(ctx posted)에는 싣지 않는다 — 리뷰어 내부 판정 기록이다(리포트 · 로컬에만)."""
     out = []
     if (ctx or {}).get("posted"):
@@ -326,8 +330,9 @@ def head_lines(r: dict, plans: list, ctx: dict | None) -> list:
     rows = [x for x in r.get("axisCoverage") or [] if isinstance(x, dict)]
     if rows:
         gaps = [str(x.get("axis")) for x in rows if axis_unjudged(x)]
-        n = sum(p["issue"].get("kind") != "intent-question" for p in plans)
-        out += [f"결함 {n} · 판정 안 한 축 {len(gaps)}" + (f" ({' · '.join(gaps)})" if gaps else ""), ""]
+        kinds = [p["issue"].get("kind") or ("structure" if p["issue"]["severity"] == "suggestion" else "bug") for p in plans]
+        n, k = kinds.count("bug"), sum(x in ("structure", "quality") for x in kinds)
+        out += [f"결함 {n} · 제안 {k} · 판정 안 한 축 {len(gaps)}" + (f" ({' · '.join(gaps)})" if gaps else ""), ""]
     if (ctx or {}).get("ci"):
         out += [ctx["ci"], ""]
     return out
@@ -508,6 +513,9 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
     lines += [f"## 제외 후보 {len(ex)}건", "", "| id | 한 줄 | 코드 | 근거 |", "|---|---|---|---|"]
     lines += [f"| `{x['id']}` | {_cell(x.get('what'))} | {x.get('code')} | {_cell(x.get('reason'))}"
               + (f" (+{len(x['covers'])} 묶음)" if x.get("covers") else "") + " |" for x in ex]
+    e8 = [x for x in ex if x.get("code") == "E8" and str(x.get("refute") or "").strip() and _cell(x["refute"]) != _cell(x.get("reason"))]
+    if e8:   # E8 반박 근거 — 검사기가 요구하는 칸인데 표는 reason 만 싣는다 · reason 과 같은 글은 다시 쓰지 않는다(F-903)
+        lines += ["", f"<details><summary>E8 반박 근거 {len(e8)}건</summary>", ""] + [f"- `{x['id']}` — {_cell(x['refute'])}" for x in e8] + ["", "</details>"]
     lines += ["", "## 기존 스레드 대조", "", info.get("thread_line") or "—", ""]
     if not posted:   # ⛔ 독립 발견 표는 fz 내부 측정이다 — 리포트(로컬)에만 두고 게시 body 에는 싣지 않는다(F-643 · 답글 초안과 같은 규칙)
         lines += prethread_lines(info)
@@ -740,6 +748,37 @@ def merged_fill(review: dict, base: Path) -> dict:
     return fill
 
 
+def matrix_vote_warns(review: dict, docs: list) -> list:
+    """Confidence Matrix 의 Votes 가 2/2 인 행이 병합본 귀속(candidates[].attribution)으로 both 가 아니면 WARN(F-915 — 관찰 기각 · 대안만
+    겹친 것을 표로 셌다 · Tier 1 1/2 규칙은 `modules/peer-review-gates.md` § 9). 행 → 후보 = 행 낱말이 병합본 후보 id(접두 뗀 id 포함) ·
+    review 이슈 id(→ id · covers)와 같은 것. 관찰 후보는 그룹 밖이라 both 가 아니다 · 후보로 잇지 못한 행 · Votes 열이 없는 표는 묻지 않는다."""
+    if not isinstance(review.get("matrix"), str):
+        return []
+    attr, bare = {}, {}
+    for _, doc in docs:
+        for c in doc.get("candidates") or []:
+            if isinstance(c, dict) and c.get("id"):
+                attr[str(c["id"])] = c.get("attribution")
+                bare.setdefault(str(c["id"]).split(":")[-1], set()).add(str(c["id"]))
+    owns = {str(i.get("id")): {str(i.get("id"))} | {str(x) for x in i.get("covers") or []} for i in review.get("issues") or [] if isinstance(i, dict)}
+    out, col = [], None
+    for line in review["matrix"].splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.strip().startswith("|") else None
+        if cells is None:
+            col = None
+        elif col is None:
+            col = next((n for n, c in enumerate(cells) if c.lower() == "votes"), None)
+        elif col < len(cells) and re.match(r"2\s*/\s*2(?!\d)", cells[col]):
+            ids = set()
+            for tok in re.findall(r"[\w:.-]+", line):
+                ids |= {x for t in owns.get(tok, {tok}) for x in ({t} if t in attr else bare.get(t, set()))}
+            if ids and not any(attr[x] == "both" for x in ids):
+                got = ", ".join(f"{x} {attr[x] or '관찰(그룹 밖)'}" for x in sorted(ids))
+                out.append(f"Confidence Matrix 행 {line.strip()[:60]!r} 이 Votes 2/2 인데 병합본 귀속이 both 가 아니다({got}) — "
+                           "관찰 기각 · 대안만 겹친 것은 표가 아니다 · 1/2 로 적는다(F-915)")
+    return out
+
+
 PEER_MARKERS = ("target.json", "base-sha.txt")   # 피어 리뷰 gather 산출물 — 이 폴더는 Tier 가 정해진 리뷰다(--no-tier 거부)
 PEER_KEYS = ("gptPass", "curate", "candidates", "excluded", "target", "premiseChecks", "runtimeAxes", "pluginRefsRead")   # fz-review 최소 꼴(--example)에 없는 피어 리뷰 칸
 
@@ -792,6 +831,8 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
             raise Reject(f"의도 글 결속(Tier {tier}) — " + " · ".join(ewhy[:3]))
     warn = []
     ctx = {"fill": merged_fill(review, base), "ci": None, "stale": []}
+    if isinstance(review.get("matrix"), str) and isinstance(review.get("candidates"), list):
+        warn += matrix_vote_warns(review, rb.merged_docs(review, base)[0])
     cp = base / CI_STATUS
     if cp.is_file():
         try:
@@ -1709,10 +1750,10 @@ def self_test() -> int:
         q = json.loads(json.dumps(base))
         q[2]["kind"] = "intent-question"
         own = render(review(q, axisCoverage=[{"axis": "naming", "status": "none", "note": "규칙 준수"}]), SELF_DIFF)["review-report.md"].splitlines()
-        case("f763-gap-count-judgment — 판정 바로 아래 `결함 N · 판정 안 한 축 M` — 한 모델만 gap 인 축(병합 status finding)도 센다 · "
-             "review.json 축 행도 같은 줄 · N 은 의도 질문 밖",
-             rl[at + 2:at + 3] == ["결함 3 · 판정 안 한 축 2 (architecture · naming)"] and "| naming | 발견(gpt 판정 안 함) |" in rep
-             and own[own.index(next(x for x in own if x.startswith("**판정**"))) + 2] == "결함 2 · 판정 안 한 축 0", (rl[at:at + 4], own[2:6]))
+        case("f763-gap-count-judgment — 판정 바로 아래 `결함 N · 제안 K · 판정 안 한 축 M` — 한 모델만 gap 인 축(병합 status finding)도 센다 · "
+             "review.json 축 행도 같은 줄 · kind 없는 리뷰는 severity suggestion 이 제안 · 의도 질문은 둘 다 밖",
+             rl[at + 2:at + 3] == ["결함 2 · 제안 1 · 판정 안 한 축 2 (architecture · naming)"] and "| naming | 발견(gpt 판정 안 함) |" in rep
+             and own[own.index(next(x for x in own if x.startswith("**판정**"))) + 2] == "결함 2 · 제안 0 · 판정 안 한 축 0", (rl[at:at + 4], own[2:6]))
         old = dict(merged_doc, axisCoverage=[{"axis": "legacy-axis", "status": "gap", "claude": [], "gpt": []}],
                    unverifiedPremises=[{"lens": "arch", "claim": "옛 실행 전제", "why": "-", "howToMeasure": "-"}])
         nogroups = {k: v for k, v in old.items() if k != "groups"}
@@ -1902,8 +1943,44 @@ def self_test() -> int:
         case("no-new-inputs-unchanged — 새 입력이 없으면(Tier 1 tier.txt · 목표 절 없는 관점 · 남은 옛 brief-check 포함) 산출물 넷이 이 기능 전 렌더와 바이트 같다",
              all(rc == 0 and dg == golden[k.rsplit("-", 1)[0]] for k, (rc, dg) in got.items()), got)
 
+    def t_f797_f903_f915():
+        # F-797 — 비차단 제안만 있는 리뷰(kind structure · severity suggestion · origin improvement 3건)의 머리 줄은 결함 0
+        sug = [dict(base[2], id=k, kind="structure", origin="improvement") for k in ("C1", "L2", "L1")]
+        ax = [{"axis": "naming", "status": "none", "note": "-"}]
+        heads = [next((x for x in render(review(s, axisCoverage=ax), SELF_DIFF)["review-report.md"].splitlines() if x.startswith("결함 ")), None)
+                 for s in (sug, [{k: v for k, v in x.items() if k != "kind"} for x in sug])]
+        case("f797-suggestion-only-zero-defects — 제안만 있는 리뷰 머리 줄은 `결함 0 · 제안 3`(kind 가 없으면 severity suggestion 이 제안)",
+             heads == ["결함 0 · 제안 3 · 판정 안 한 축 0"] * 2, heads)
+        # F-903 — E8 반박 근거(refute)는 제외 표 아래 접기에 · reason 과 같은 글은 다시 쓰지 않는다
+        ex = tmp / "f903"
+        subprocess.run([sys.executable, __file__, "--example-curated-dir", str(ex)], capture_output=True, text=True)
+        rv = json.loads((ex / "review.json").read_text(encoding="utf-8"))
+        rv["excluded"] += [{"id": "T8", "what": "반박된 지적", "code": "E8", "reason": "재검증에서 반박", "refute": "REFUTE-MARK — 호출부 3곳 모두 nil 을 거른다"},
+                           {"id": "T9", "what": "사본", "code": "E8", "reason": "SAME-MARK 같은 글", "refute": "SAME-MARK 같은 글"}]
+        (ex / "e8.json").write_text(json.dumps(rv, ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([sys.executable, __file__, "--review", str(ex / "e8.json"), "--diff", str(diff), "--out-dir", str(tmp / "f903-out")],
+                           capture_output=True, text=True)
+        rep = (tmp / "f903-out" / "review-report.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        fold = rep.split("<details><summary>E8 반박 근거", 1)[-1].split("</details>", 1)[0] if "<details><summary>E8" in rep else ""
+        case("f903-e8-refute-rendered — 제외 표 아래 접기에 E8 refute 를 싣는다(reason 과 같은 사본은 빼고)",
+             r.returncode == 0 and fold.startswith(" 1건</summary>") and "- `T8` — REFUTE-MARK — 호출부 3곳 모두 nil 을 거른다" in fold and "SAME-MARK" not in fold,
+             (r.returncode, r.stderr[-300:], fold[:200]))
+        # F-915 — Votes 2/2 행인데 병합본 귀속이 both 가 아니면(Lead 단독 · 관찰 기각) WARN
+        mg = {"schemaVersion": 1, "groups": [{"group": 1, "members": ["claude:L1"], "attribution": "claude_only"},
+                                             {"group": 2, "members": ["claude:L2", "gpt:R1"], "attribution": "both"}],
+              "candidates": [{"id": "claude:L1", "source": "claude", "attribution": "claude_only"}, {"id": "claude:L2", "source": "claude", "attribution": "both"},
+                             {"id": "gpt:R1", "source": "gpt", "attribution": "both"}, {"id": "claude:O1", "source": "claude", "observation": True}],
+              "summary": {}}
+        mx = ("| # | Issue | Lead | GPT | Votes |\n|---|---|---|---|---|\n| 1 | L1 렌더 경로 | ✓ | ✓ | 2/2 |\n| 2 | gpt:R1 같은 자리 | ✓ | ✓ | 2/2 |\n"
+              "| 3 | O1 기각 관찰 | ✓ | ✓ | 2/2 |\n| 4 | L1 | ✓ | — | 1/2 (lead) |")
+        r, _ = go(work("f915", review(base, candidates=["merged.json"], matrix=mx), files={"merged.json": mg}))
+        warns = [x for x in r.stderr.splitlines() if "F-915" in x]
+        case("f915-matrix-votes-vs-attribution — Votes 2/2 인데 병합본 귀속이 both 가 아닌 행(Lead 단독 · 관찰)은 stderr WARN · both 행 · 1/2 행은 조용하다",
+             r.returncode == 0 and len(warns) == 2 and "claude:L1 claude_only" in warns[0] and "claude:O1 관찰" in warns[1], (r.returncode, warns, r.stderr[-300:]))
+
     tests = [t_ids, t_anchor, t_lines, t_body, t_na, t_pick, t_event, t_split, t_carry, t_nodiff, t_empty, t_nopr, t_det, t_limit, t_cli,
-             t_example, t_curated, t_s8, t_round2, t_judgment, t_synth_sync, t_prethread, t_merged_limits, t_signals, t_brief, t_unchanged]
+             t_example, t_curated, t_s8, t_round2, t_judgment, t_synth_sync, t_prethread, t_merged_limits, t_signals, t_brief, t_unchanged,
+             t_f797_f903_f915]
     try:
         for t in tests:
             try:

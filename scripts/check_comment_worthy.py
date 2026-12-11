@@ -37,7 +37,8 @@ excluded[]       {id, what, code E1~E8, reason} · E5 = duplicateOf(+선택 repl
 산문 인용        issue comment · excluded reason · reply 의 `path:line[-line]` 을 review.json 폴더 head/<path> 원문과 대조한다 — 그 줄이 없거나
                  구간이 전부 빈 줄 · 주석 표지만 있는 줄(`///` · `//` · `#` 뒤에 아무것도 없다 — 빈 doc 줄)이면 위반 ·
                  그 항목에 citeExpect{"path:line": "토큰"} 을 적었으면 그 줄(구간)에 토큰이 있어야 하고 산문에 없는 키도 위반이다. 다른 커밋
-                 @sha 를 붙인 인용은 대조하지 않고, head/<path> 가 없으면 WARN(미검증)이다(F-645 — 눈으로 센 줄 번호가 어긋난 채 통과했다)
+                 @sha 를 붙인 인용은 대조하지 않고, head/<path> 가 없으면 대상 sha 트리(repo-root.txt 의 저장소 · 폴더의 swarm-tree-<sha>)에서
+                 읽어 같은 대조를 한다(F-900 — head/ 는 바뀐 파일뿐이다) · 거기서도 못 읽으면 WARN(미검증)이다(F-645 — 눈으로 센 줄 번호가 어긋난 채 통과했다)
 strengths        string[] 그대로 · 원소마다 strengthGaps[{claim(= 그 강점), uncovered(그 강점이 못 막는 시나리오 — 비지 않음)}](F-117 · F-517)
   E1 도달 경로 미확인(코드 경로만 있음)       E2 SDK · 바이너리 내부 동작 가정       E3 결함 없는 설계 선호(측정값 없음)
   E4 원래 있던 문제 — 리포트 ④ 참고          E5 기존 스레드와 중복(스레드 id)        E6 작성자가 할 조치가 없음
@@ -57,7 +58,8 @@ GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 �
                  note 는 비지 않는다 · challenge · reverse · abstain 은 disposition(Lead 처분)도 · unavailable 밖은 source 필수 — file 은
                  `gpt-crossmodel-result.json`(Curate peer-da) · `gpt-da-result.json`(Tier 3 DA) 둘 중 하나(WORK_DIR 상대 — 다른 이름 · 절대 경로 ·
                  `..` 은 위반)이고 그 파일 challenges[] 에 target_issue_id == targetId · action == verdict 가 있어야 하며 targetId ∈ {이슈 id} ∪ covers
-                 (다른 카드의 판정 인용 거부 · REV2-005). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이 있어야 한다.
+                 (다른 카드의 판정 인용 거부 · REV2-005 — 그중 claude 후보는 접두 `claude:` 를 뗀 Lead 발견 id 도 받는다 · 뗀 id 가 다른 카드의 id · covers
+                 와 겹치면 받지 않는다 · F-796). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이 있어야 한다.
                  Tier 0 · challenger · none 경로는 묻지 않는다 · tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 의무를 건너뛰고 통과하지 않는다) ·
                  gptPass 선언이 없고 gpt-independent/ 가 있으면 independent 로 본다(병합본 요구와 같은 규칙)
 목표 구조        review-perspective.md 에 `## 목표 구조` 절이 있으면(review_brief.parse_target — 낡을 수 있는 brief-check.json 의 targetDeclared 가 아니다)
@@ -77,7 +79,9 @@ swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swar
 대안 판정        Tier ≥ 2 · Tier 1 독립 패스면 게시 대안(suggestion · comment 코드 펜스 본문 · alternatives[].description)이 있는 include 이슈마다
                  suggestionVerdict{verdict: ok | trap | unverifiable, by: swarm | gpt | lead, note, suggestionSha} — trap 은 위반(대안을 고치거나 뺀다).
                  suggestionSha = 위 순서(suggestion → 펜스 차례 → alternatives 차례)로 조각마다 앞뒤 공백을 지우고 빈 조각은 빼고 `\n---\n` 로 이은
-                 UTF-8 sha256 앞 12자 — 지금 값과 다르면 낡은 판정 위반(F-767 — 식별자는 실재해도 대안의 동작이 틀렸다). Tier 0 · Tier 1
+                 UTF-8 sha256 앞 12자 — 지금 값과 다르면 낡은 판정 위반(F-767 — 식별자는 실재해도 대안의 동작이 틀렸다). GPT 가 찾은 카드(병합본 귀속)의
+                 게시 대안 조각이 GPT 원문(병합본 source gpt 후보의 suggestion)에 없으면(Lead 가 더하거나 바꿈) by: lead 는 위반 — by: gpt · swarm 이거나
+                 crossModel 이 위 결과 파일 판정과 결속돼야 한다(F-899 · challenge · reverse · abstain 이면 disposition 도 · 원문 칸이 없는 옛 병합본은 WARN). Tier 0 · Tier 1
                  challenger · none 경로는 묻지 않는다
 브리프 결속      review_brief.brief_status(폴더, Tier) 가 ok 가 아니면 위반 — 목표 절이 있거나 Tier ≥ 2 면 brief-check.json(verdict ok · 지금 관점 ·
                  의도 글 해시) 필수 · Tier ≥ 2 면 intent_echo_ok(Workflow 가 받은 intentContext == intent-context.md 바이트)도(C-4 · REV2-002).
@@ -364,11 +368,26 @@ def base_quote_misses(base: pathlib.Path, ms: list, quote: str) -> list:
     return out
 
 
-def cite_problems(base: pathlib.Path, sha: str, x: dict, fields) -> tuple:
+def sha_tree(base: pathlib.Path, sha: str):
+    """head/ 밖 파일을 읽을 대상 sha 전체 트리 — repo-root.txt 의 저장소 · 없거나 못 열면 폴더의 swarm-tree-<sha>(F-785 고정 트리) · 둘 다 못 열면 None(F-900)."""
+    try:
+        tries = [{"repo": (base / REPO_ROOT_FILE).read_text(encoding="utf-8").strip(), "sha": sha}]
+    except OSError:
+        tries = []
+    tries += [{"tree": str(p)} for p in sorted(base.glob("swarm-tree-*")) if _same_sha(p.name[len("swarm-tree-"):], sha)]
+    for kw in tries:
+        try:
+            return review_brief.open_tree(**kw)
+        except review_brief.Unrun:
+            continue
+    return None
+
+
+def cite_problems(base: pathlib.Path, sha: str, x: dict, fields, tree_of=None) -> tuple:
     """(위반, 대조 못 한 인용) — x 의 산문 칸(fields)에 적은 `path:line[-line]` 을 head/<path> 원문과 대조한다(F-645).
     범위는 셋뿐이다: 그 줄이 있는가 · 구간이 전부 빈 줄 · 주석 표지만 있는 줄은 아닌가 · citeExpect{인용: 토큰} 을 적었으면 그 토큰이
-    그 줄(구간)에 있는가.
-    다른 커밋 @sha 를 붙인 인용(base 근거 등)과 head/ 에 없는 파일은 대조하지 않는다 — 부른 쪽이 미검증으로 드러낸다."""
+    그 줄(구간)에 있는가. head/ 는 바뀐 파일뿐이라 없는 파일은 tree_of()(대상 sha 전체 트리 · sha_tree)에서 읽어 같은 대조를 한다(F-900).
+    다른 커밋 @sha 를 붙인 인용(base 근거 등)과 트리에도 없는 파일은 대조하지 않는다 — 부른 쪽이 미검증으로 드러낸다."""
     raw = x.get("citeExpect")
     exp = raw if isinstance(raw, dict) else {}
     bad = [] if raw is None or isinstance(raw, dict) else ['citeExpect 는 {"path:line": "그 줄에 있어야 할 토큰"} 객체다']
@@ -385,13 +404,22 @@ def cite_problems(base: pathlib.Path, sha: str, x: dict, fields) -> tuple:
                 continue
             rel = pathlib.PurePosixPath(m["path"])
             p = base / "head" / rel
-            if rel.is_absolute() or ".." in rel.parts or not p.is_file():   # head/ 밖을 읽지 않는다
+            if rel.is_absolute() or ".." in rel.parts:   # head/ · 트리 밖을 읽지 않는다
                 unv.append(cite)
                 continue
-            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+            src, text = f"head/{m['path']}", p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
+            if text is None and tree_of is not None and (t := tree_of()) is not None:   # 바뀌지 않은 이웃 파일 — 대상 sha 트리(F-900)
+                try:
+                    src, text = f"{t.sha[:12] if t.sha else sha[:12]}:{m['path']}", t.read_text(str(rel))
+                except review_brief.Unrun:
+                    text = None
+            if text is None:
+                unv.append(cite)
+                continue
+            lines = text.splitlines()
             a, b = int(m["a"]), int(m["b"] or m["a"])
             if not 1 <= a <= b <= len(lines):
-                bad.append(f"산문 인용 `{cite}` — head/{m['path']} 는 {len(lines)}줄이라 그 줄이 없다(번호는 번호가 붙은 출력에서 옮긴다 · F-645)")
+                bad.append(f"산문 인용 `{cite}` — {src} 는 {len(lines)}줄이라 그 줄이 없다(번호는 번호가 붙은 출력에서 옮긴다 · F-645)")
                 continue
             if all(EMPTY_CITE_LINE.fullmatch(ln.strip()) for ln in lines[a - 1:b]):
                 bad.append(f"산문 인용 `{cite}` — 구간이 전부 빈 줄 · 주석 표지만 있는 줄이다(지금 그 줄: {lines[a - 1].strip()[:60]!r}) — "
@@ -517,13 +545,32 @@ def gpt_pass(review: dict, base: pathlib.Path):
     return "independent" if (base / "gpt-independent").is_dir() else gp
 
 
+def card_owners(review: dict, issues: list) -> dict:
+    """{id · covers 항목: 그것을 적은 카드 id} — issues · excluded 전부(먼저 적은 카드)."""
+    taken = {}
+    for x in issues + (review["excluded"] if isinstance(review.get("excluded"), list) else []):
+        if isinstance(x, dict):
+            for t in [str(x.get("id"))] + [str(c) for c in x.get("covers") or []]:
+                taken.setdefault(t, str(x.get("id")))
+    return taken
+
+
+def target_ids(i: dict, taken: dict) -> list:
+    """crossModel.source.targetId 로 받는 id — 이슈 id · covers 와, 그중 claude 후보에서 접두 `claude:` 를 뗀 id(Lead 발견 id 그대로 적은
+    peer-da 프롬프트 · F-796). 뗀 id 가 다른 카드의 id · covers(taken: {id: 소유 카드})와 겹치면 받지 않는다(REV2-005)."""
+    iid = str(i.get("id"))
+    own = list(dict.fromkeys([iid] + [str(c) for c in i.get("covers") or []]))
+    alias = [c[len("claude:"):] for c in own if c.startswith("claude:") and taken.get(c[len("claude:"):], iid) == iid]
+    return list(dict.fromkeys(own + alias))
+
+
 def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list, tier, merged: list) -> list:
     """Tier ≥ 1 + GPT 독립 패스 — GPT 가 찾지 않은 이슈(병합본 귀속)마다 교차 모델 판정 칸과 그 원본 결속(F-764 · T1 · REV2-005)."""
     if gpt_pass(review, base) != "independent":
         return []
     if tier is None or tier < 1:
         return []
-    found, results, out = gpt_found(merged), {}, []   # 앞 실행의 결과 파일은 gather 가 치운다(재사용 작업 폴더 · GPT check P2)
+    found, results, out, taken = gpt_found(merged), {}, [], card_owners(review, issues)   # 앞 실행의 결과 파일은 gather 가 치운다(재사용 작업 폴더 · GPT check P2)
 
     def challenges(f):
         if f not in results:
@@ -538,6 +585,7 @@ def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list
         own = list(dict.fromkeys([iid] + [str(c) for c in i.get("covers") or []]))
         if found & set(own):
             continue
+        tids = target_ids(i, taken)
         cm = i.get("crossModel") if isinstance(i.get("crossModel"), dict) else {}
         v = cm.get("verdict")
         if v not in CROSS_VERDICTS or not _txt(cm.get("note")):
@@ -548,7 +596,7 @@ def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list
             if not CROSS_OFF_LINE.search(cm["note"]):
                 out.append(f"{iid}: crossModel unavailable 의 note 에 `GPT-DECIDE skip …` 또는 `GPT-OFF: …` 원문 줄이 없다 — GPT 를 못 돌린 사유를 "
                            "도구가 찍은 줄 그대로 옮긴다(F-764)")
-            judged = [f for f in CROSS_SOURCES if acts_in(f, set(own))]
+            judged = [f for f in CROSS_SOURCES if acts_in(f, set(tids))]
             if judged:   # 판정 원본이 있는데 '못 돌렸다' — note 를 믿지 않고 원본과 대조한다(F-780 M3 · Tier 3 DA 원본 포함)
                 out.append(f"{iid}: crossModel unavailable 인데 {' · '.join(judged)} 에 이 이슈({', '.join(own)}) 판정이 있다 — 결과 파일의 판정을 옮긴다(F-780)")
             continue
@@ -560,8 +608,8 @@ def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list
             out.append(f"{iid}: crossModel {v} 는 source{{file: {' | '.join(CROSS_SOURCES)}, targetId}} 가 필요하다 — WORK_DIR 의 GPT 결과 파일과 "
                        f"그 안의 판정 대상(지금 file {f!r} · targetId {tid!r} · F-764)")
             continue
-        if tid not in own:
-            out.append(f"{iid}: crossModel.source.targetId {tid} 는 이 이슈의 id · covers({', '.join(own)}) 밖이다 — 다른 카드의 판정을 인용하지 않는다(REV2-005)")
+        if tid not in tids:
+            out.append(f"{iid}: crossModel.source.targetId {tid} 는 이 이슈의 id · covers({', '.join(tids)}) 밖이다 — 다른 카드의 판정을 인용하지 않는다(REV2-005)")
             continue
         if challenges(f) is None:
             out.append(f"{iid}: crossModel.source {f} 가 없거나 challenges[] 를 못 읽었다 — 판정 원본과 대조할 수 없다(F-764)")
@@ -572,7 +620,7 @@ def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list
         elif v not in acts:
             out.append(f"{iid}: crossModel verdict {v} ≠ {f} 의 {tid} 판정 {' · '.join(acts)} — 결과 파일의 action 을 그대로 옮긴다(F-764)")
         else:
-            every = set().union(*(acts_in(s, set(own)) for s in CROSS_SOURCES))
+            every = set().union(*(acts_in(s, set(tids)) for s in CROSS_SOURCES))
             if "agree" in every and every & set(CROSS_DISPOSE) and not _txt(cm.get("disposition")):
                 out.append(f"{iid}: 같은 이슈에 판정이 엇갈린다({' · '.join(sorted(every))} — 두 원본 포함) — 고른 쪽과 상관없이 disposition 에 "
                            "어느 판정을 왜 따랐는지 적는다(F-780 m3)")
@@ -691,16 +739,54 @@ def swarm_slots(review: dict, base: pathlib.Path, issues: list, tier, sha: str) 
 def suggestion_sha(i: dict) -> str | None:
     """게시 대안 결합 해시 — suggestion → comment 코드 펜스 본문 차례 → alternatives[].description 차례. 조각마다 앞뒤 공백을 지우고
     빈 조각은 뺀 뒤 `\\n---\\n` 로 이어 UTF-8 sha256 앞 12자. 대안이 없으면 None(F-767 · 세 표면 중 하나만 바뀌어도 낡은 판정이다)."""
-    alts = i.get("alternatives")
-    parts = [_txt(i.get("suggestion"))] + [m.group(1).strip() for m in FENCE_BODY.finditer(_txt(i.get("comment")))] \
-        + [_txt(a.get("description")) for a in (alts if isinstance(alts, list) else []) if isinstance(a, dict)]
-    parts = [p for p in parts if p]
+    parts = posted_parts(i)
     return hashlib.sha256("\n---\n".join(parts).encode("utf-8")).hexdigest()[:12] if parts else None
 
 
-def suggestion_slots(issues: list, tier, gpt_pass=None) -> list:
+def posted_parts(i: dict) -> list:
+    """게시 대안 조각 — suggestion → comment 코드 펜스 본문 차례 → alternatives[].description 차례(앞뒤 공백 제거 · 빈 조각 제외)."""
+    alts = i.get("alternatives")
+    parts = [_txt(i.get("suggestion"))] + [m.group(1).strip() for m in FENCE_BODY.finditer(_txt(i.get("comment")))] \
+        + [_txt(a.get("description")) for a in (alts if isinstance(alts, list) else []) if isinstance(a, dict)]
+    return [p for p in parts if p]
+
+
+def gpt_originals(i: dict, merged: list):
+    """GPT 가 찾은 카드(이슈 id · covers 가 source gpt 후보이거나 그 그룹 멤버)의 GPT 원문 대안 — None = GPT 발견 카드 아님 ·
+    False = 원문 칸(suggestion)이 없는 옛 병합본 · 목록 = 공백을 접은 원문(F-899 — review_merge 가 GPT 후보에 싣는다)."""
+    own = {str(i.get("id"))} | {str(c) for c in i.get("covers") or []}
+    gpts = []
+    for _, doc in merged:
+        cands = {str(c.get("id")): c for c in doc.get("candidates") or [] if isinstance(c, dict)}
+        ids = set(own)
+        for g in doc.get("groups") or []:
+            mem = {str(m) for m in g.get("members") or []} if isinstance(g, dict) and isinstance(g.get("members"), list) else set()
+            ids |= mem if mem & own else set()
+        gpts += [cands[k] for k in sorted(ids) if k in cands and cands[k].get("source") == "gpt"]
+    if not gpts:
+        return None
+    return [" ".join(str(c.get("suggestion")).split()) for c in gpts if isinstance(c.get("suggestion"), str)] or False
+
+
+def cross_bound(base: pathlib.Path, cm, tids: list) -> bool:
+    """crossModel 이 GPT 결과 파일(peer-da · Tier 3 DA)의 판정과 결속됐나 — verdict(unavailable 밖) == 그 파일 target_issue_id == targetId 의 action ·
+    처분이 필요한 판정(challenge · reverse · abstain)은 disposition 이 있어야 한다(다른 모델이 반박한 채 Lead 대안을 통과시키지 않는다)."""
+    src = cm.get("source") if isinstance(cm, dict) and isinstance(cm.get("source"), dict) else {}
+    f, tid = src.get("file"), _txt(str(src["targetId"]) if isinstance(src.get("targetId"), (str, int)) else None)
+    if not isinstance(cm, dict) or cm.get("verdict") in (None, "unavailable") or f not in CROSS_SOURCES or tid not in tids:
+        return False
+    if cm["verdict"] in CROSS_DISPOSE and not _txt(cm.get("disposition")):
+        return False
+    doc = review_brief.load_json(str(base / f))
+    rows = doc.get("challenges") if isinstance(doc, dict) and isinstance(doc.get("challenges"), list) else []
+    return any(isinstance(c, dict) and str(c.get("target_issue_id")) == tid and str(c.get("action")) == cm["verdict"] for c in rows)
+
+
+def suggestion_slots(issues: list, tier, gpt_pass=None, merged=(), base=None, taken=None, warn=None) -> list:
     """Tier ≥ 2 · Tier 1 independent — 게시 대안이 있는 include 이슈마다 suggestionVerdict(대안의 동작 판정 · F-767).
-    Tier 1 challenger · none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는 옛 경로는 지금과 같다."""
+    Tier 1 challenger · none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는 옛 경로는 지금과 같다.
+    GPT 가 찾은 카드의 게시 대안이 GPT 원문(병합본 후보 suggestion)과 다르면(Lead 가 더하거나 바꿈) by: lead 자기 확인을 받지 않는다 —
+    by: gpt · swarm 이거나 crossModel 이 GPT 결과 파일 판정과 결속돼야 한다(F-899). 원문 칸이 없는 옛 병합본은 대조하지 않고 WARN."""
     if tier is None or tier < 1 or (tier < 2 and gpt_pass != "independent"):
         return []
     out = []
@@ -717,6 +803,14 @@ def suggestion_slots(issues: list, tier, gpt_pass=None) -> list:
                        "(suggestion · 코드 펜스 · alternatives 가 판정 뒤 바뀌었다 — 다시 판정한다 · F-767)")
         elif sv["verdict"] == "trap":
             out.append(f"{iid}: suggestionVerdict trap — 대안이 동작을 깨뜨린다 · 대안을 고치거나 뺀다(F-767)")
+        elif sv["by"] == "lead" and (orig := gpt_originals(i, merged)) is not None:
+            if orig is False:
+                if warn is not None:
+                    warn.append(f"{iid}: GPT 가 찾은 카드인데 병합본 후보에 GPT 원문 대안(suggestion)이 없다(옛 병합본) — Lead 대안과 대조 못 함(미검증 · F-899)")
+            elif any(not any(" ".join(p.split()) in o for o in orig) for p in posted_parts(i)) \
+                    and not (base is not None and cross_bound(base, i.get("crossModel"), target_ids(i, taken or {}))):
+                out.append(f"{iid}: GPT 가 찾은 카드의 게시 대안이 GPT 원문과 다르다(Lead 가 더하거나 바꿨다) — suggestionVerdict by: lead 자기 확인으로 "
+                           "통과하지 않는다 · by: gpt · swarm 또는 crossModel(peer-da 결과 파일 판정과 결속)으로 다른 모델 판정을 받는다(F-899)")
     return out
 
 
@@ -767,7 +861,7 @@ def check_review(review: dict, base: pathlib.Path):
     bad.extend(premise_check_slots(review, merged))
     bad.extend(cross_model_slots(review, base, issues, warn, tier, merged))
     bad.extend(swarm_slots(review, base, issues, tier, sha))
-    bad.extend(suggestion_slots(issues, tier, gpt_pass(review, base)))
+    bad.extend(suggestion_slots(issues, tier, gpt_pass(review, base), merged, base, card_owners(review, issues), warn))
     # 목표 구조 선언은 지금 관점 파일에서 읽는다 — 재사용 폴더에 남은 brief-check.json 의 targetDeclared 는 낡을 수 있다(GPT check P2 ·
     # 선언이 있으면 brief_slots 가 그 brief 의 결속을 이미 요구한다 · 없으면 새 칸을 묻지 않는다 — G3 · G4)
     try:
@@ -963,15 +1057,21 @@ def check_review(review: dict, base: pathlib.Path):
             bad.append(f"excluded {xid}: E5 는 duplicateOf(스레드 id)가 필요하다")
         if x.get("code") == "E8" and not _txt(x.get("refute")):
             bad.append(f"excluded {xid}: E8 은 refute(반박 근거)가 필요하다")
-    # 산문 속 줄 인용(F-645) — issue comment · excluded reason · reply 의 `path:line` 을 head/ 원문과 대조한다
+    # 산문 속 줄 인용(F-645) — issue comment · excluded reason · reply 의 `path:line` 을 head/ 원문(없으면 대상 sha 트리 · F-900)과 대조한다
+    held = []
+
+    def tree_of():   # 인용이 head/ 밖 파일을 가리킬 때만 한 번 연다
+        if not held:
+            held.append(sha_tree(base, sha))
+        return held[0]
     for rows, fields, tag in ((issues, ("comment",), ""), (excluded, ("reason", "reply"), "excluded ")):
         for x in rows:
             if not isinstance(x, dict):
                 continue
-            cb, unv = cite_problems(base, sha, x, fields)
+            cb, unv = cite_problems(base, sha, x, fields, tree_of)
             bad.extend(f"{tag}{x.get('id')}: {w}" for w in cb)
             if unv:
-                warn.append(f"{tag}{x.get('id')}: 산문 인용 {', '.join(unv[:3])} 를 head/ 원문과 대조 못 함 — head/<path> 없음(미검증)")
+                warn.append(f"{tag}{x.get('id')}: 산문 인용 {', '.join(unv[:3])} 를 head/ 원문과 대조 못 함 — head/<path> 없음 · 대상 sha 트리(repo-root.txt · swarm-tree-<sha>)에서도 못 읽음(미검증)")
     return (VIOLATION if bad else OK), bad, warn, info
 
 
@@ -1623,6 +1723,42 @@ def self_test() -> int:
              "글이 있는 doc 줄 · `#if` · 코드에 닿는 구간은 통과",
              rb[0] == VIOLATION and any("excluded claude:C2" in b and "src/b.swift:2" in b and "빈 줄" in b for b in rb[1])
              and got == [OK, VIOLATION, VIOLATION, OK, OK, VIOLATION], (rb[1], got))
+        # F-900 — head/ 는 바뀐 파일뿐이다 · 이웃 파일 인용은 대상 sha 트리(repo-root.txt · swarm-tree-<sha>)에서 읽어 줄 · citeExpect 를 판정한다
+        nb = lambda c, ce=None, tr=heads: run(at(cm(c, ce)), trees=tr)   # noqa: E731
+        got = [nb("src/util.swift:1 의 공용 도우미", {"src/util.swift:1": "sharedHelper"}), nb("src/util.swift:1 의 공용 도우미", {"src/util.swift:1": "missingHelper"}),
+               nb("src/util.swift:5 의 공용 도우미"), nb("src/util.swift:5 의 공용 도우미", tr=head),
+               nb("src/util.swift:5 의 공용 도우미", tr=dict(head, **{f"swarm-tree-{real}/src/util.swift": "func sharedHelper() {}\n"}))]
+        case("f900-neighbor-cite-from-sha-tree — head/ 에 없는 이웃 파일 인용은 대상 sha 트리(repo-root.txt 저장소 · swarm-tree-<sha>)에서 줄 · citeExpect 를 "
+             "판정한다(맞으면 통과 · 토큰 없음 · 줄 없음은 위반) · 트리가 없으면 예전처럼 미검증 경고",
+             [g[0] for g in got] == [OK, VIOLATION, VIOLATION, OK, VIOLATION] and not any("미검증" in w for w in got[0][2])
+             and any("src/util.swift:5" in w and "미검증" in w for w in got[3][2]), [(g[0], g[1][:1], g[2][:1]) for g in got])
+        # F-796 — peer-da 프롬프트에 Lead 발견 id(C1)를 적어 돌아온 판정 — covers 의 claude 후보(claude:C1)에서 접두를 뗀 id 로 받는다
+        al = dict(CM, source={"file": "gpt-crossmodel-result.json", "targetId": "C1"})
+        xc = {"gpt-crossmodel-result.json": xres(("C1", "agree"))}
+        got = [run(**ctx(1, issue={"crossModel": al}, files=xc)),
+               run(**ctx(1, issue={"crossModel": al}, files=xc, review={"excluded": BASE["excluded"] + [{"id": "C1", "what": "w", "code": "E3", "reason": "취향"}]})),
+               run(**ctx(1, issue={"crossModel": {"verdict": "unavailable", "note": "GPT-DECIDE skip reason=off-user"}}, files=xc))]
+        case("f796-crossmodel-prefixless-target — targetId 가 covers claude 후보의 접두 뗀 id 면 통과 · 그 id 가 다른 카드 id 면 위반(REV2-005) · "
+             "뗀 id 로 판정이 있는데 unavailable 이면 위반(F-780)",
+             [g[0] for g in got] == [OK, VIOLATION, VIOLATION] and any("targetId C1" in b for b in got[1][1]) and any("unavailable" in b for b in got[2][1]),
+             [g[1] for g in got])
+        # F-899 — GPT 가 찾은 카드(claude:C1 이 gpt:G1 과 한 그룹)의 게시 대안이 GPT 원문과 다르면 by: lead 자기 확인을 받지 않는다
+        gs = lambda s: dict(MGG, candidates=[dict(c, **({"suggestion": s} if c["id"] == "gpt:G1" and s is not None else {})) for c in MERGED["candidates"]])   # noqa: E731
+        lead = dict(SV, by="lead")
+        ch, chf = dict(CM, verdict="challenge", note="과장"), {"gpt-crossmodel-result.json": xres(("A1", "challenge"))}
+        got = [run(**ctx(1, issue={"crossModel": None, "suggestionVerdict": lead}, merged=gs("guard 추가 — nil 이면 빈 배열"))),
+               run(**ctx(1, issue={"crossModel": None, "suggestionVerdict": lead}, merged=gs("hide the ad view"))),
+               run(**ctx(1, issue={"crossModel": None}, merged=gs("hide the ad view"))),
+               run(**ctx(1, issue={"suggestionVerdict": lead}, merged=gs("hide the ad view"))),
+               run(**ctx(1, issue={"crossModel": None, "suggestionVerdict": lead}, merged=gs(None))),
+               run(**ctx(1, issue={"crossModel": ch, "suggestionVerdict": lead}, files=chf, merged=gs("hide the ad view"))),
+               run(**ctx(1, issue={"crossModel": dict(ch, disposition="반박 근거를 실측해 대안을 고쳤다"), "suggestionVerdict": lead}, files=chf,
+                         merged=gs("hide the ad view")))]
+        case("f899-gpt-card-lead-alternative — GPT 발견 카드의 게시 대안이 GPT 원문 조각이면 by: lead 통과 · 다르면 위반 · by: swarm · "
+             "crossModel(peer-da 결과 결속 · challenge 는 disposition 도)이면 통과 · 원문 칸 없는 옛 병합본은 WARN",
+             [g[0] for g in got] == [OK, VIOLATION, OK, OK, OK, VIOLATION, OK] and any("GPT 원문" in b for b in got[1][1])
+             and any("옛 병합본" in w for w in got[4][2]) and any("GPT 원문" in b for b in got[5][1]),
+             [(g[0], g[1][:1], g[2][:1]) for g in got])
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

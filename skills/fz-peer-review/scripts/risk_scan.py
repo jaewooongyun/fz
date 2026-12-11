@@ -463,9 +463,12 @@ def added_new_lines(diff_text):
     return out
 
 
+SELF_UNWRAP = re.compile(r"(?:let|var)\s+(\w+)(?:\s*=\s*\1)?")   # 조건 없는 자기 이름 풀기 — 형제 인자 타입의 성질이지 정책이 아니다(F-790)
+
+
 def guard_atoms(cond):
     parts = [" ".join(x.split()) for x in re.split(r",|&&", cond)]
-    return [x for x in parts if x and x not in ("let self", "let self = self", "var self = self")]
+    return [x for x in parts if x and not SELF_UNWRAP.fullmatch(x)]
 
 
 def convention_deviations(diff_text, head_root):
