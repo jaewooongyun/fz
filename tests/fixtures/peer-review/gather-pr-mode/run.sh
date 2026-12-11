@@ -55,6 +55,15 @@
 #   existing-threads-unavailable    pulls/comments 응답이 없다(shim 거부) → gather exit 0 · status unavailable · GATHER-WARN · comments 0
 #   existing-threads-paginate       2페이지 · 겹친 id 1 → 평탄화 · id 로 중복 제거(3건)
 #   existing-threads-midpage-fail   첫 페이지만 내고 exit 1 → 부분 결과를 버린다(status unavailable · comments 0)
+#   threads-refresh-delta           gather 뒤 코멘트 1 · 진행 중 봇 요약(codex-review-state status running)이 붙는다 → --threads-only exit 0 ·
+#                                   existing-threads.json 만 바뀐다(코멘트 3 · fetchedAt · botRunning 1) · 새 코멘트 id 와 봇 진행 줄을 낸다 · diff.patch 그대로(F-910)
+#   threads-refresh-fail-keeps-old  재수집 응답이 없다 → --threads-only exit 4 · 옛 existing-threads.json 바이트 그대로(F-910)
+#   pr-head-tree                    PR 수집이 PR head 고정 트리를 WORK_DIR 밖에 만들고 pr-tree.txt 에 경로를 적는다 — 트리 = swarm-tree-<head> ·
+#                                   파일 수 = git ls-tree -r <head>(diff 밖 파일까지) · f.txt = head 내용 · 조상 폴더에 CLAUDE.md · AGENTS.md 없음(F-785 · F-907)
+#   pr-tree-rerun-removes-old       같은 WORK_DIR 재수집 → 앞 실행 트리 폴더를 지우고 새 트리를 적는다 · 트리 옆에 다른 파일이 있으면
+#                                   swarm-tree-* 만 지우고 부모 · 옆 파일은 남긴다(pr-tree.txt 내용으로 넓게 지우지 않는다)
+#   branch-head-tree                브랜치 모드도 트리를 만든다 — 폴더 이름의 '/' 는 '_'(fzprfeature_pr-*)
+#   tree-rules-ancestor             TMPDIR 조상에 CLAUDE.md → pr-tree.txt 없음 · GATHER-NOTE · 만든 임시 폴더 정리 · exit 0(F-907)
 # 셀 (--cells ci) — F-766: gather PR 모드가 evidence/ci-status.md(ci_status.py)를 쓴다. 다른 묶음의 고정 응답은 빈 rollup 을 낸다
 #   배치: W = P 위에 .github/workflows 3개(CI: pull_request · Lint: [push, pull_request] · Deploy: push 만) — 배관 명령으로 만든다.
 #         PR 번호 N_W(무충돌) · refs/pull/<N_W>/head = W · 클론 pr-<N_W> = W. rollup = CI 의 CheckRun(잡 이름 ≠ 워크플로 이름) + StatusContext
@@ -95,7 +104,7 @@ expect_of() {
     base) echo "base-stale-local base-upstream-not-base-repo base-tracking-stale base-no-match-fallback base-prefixed-remote" ;;
     shim-fields) echo "shim-fields-real shim-fields-unknown shim-fields-absent shim-fields-gather" ;;
     freshness) echo "stale-in-surface stale-in-behavior head-mismatch-stops remote-rule-aligned head-refspec-forced" ;;
-    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail" ;;
+    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta threads-refresh-fail-keeps-old pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
     ci) echo "ci-gather-unrun ci-gather-evidence-kept ci-gather-no-workflows ci-gather-gh-fail ci-branch-clears-stale ci-gather-ls-tree-fail rerun-clears-cross-results" ;;
   esac
 }
@@ -624,6 +633,75 @@ PY
     ok "existing-threads-midpage-fail: 중간 페이지 실패 → 부분 결과 버림 · status unavailable · 코멘트 0"
   else
     no "existing-threads-midpage-fail: 부분 결과 버림" "exit $RC · $(th 'd')"
+  fi
+  # F-910 — 같은 WORK_DIR 에 --threads-only. 첫 수집(th_ok) 뒤 응답에 코멘트 13 · 진행 중 봇 요약을 더한다
+  RUN_PR_HOOK=th_ok; run_pr threads-refresh-delta "$N_U" 3 5
+  cp "$D/wd/diff.patch" "$D/diff.before"
+  printf '%s\n' '[[{"id":11,"path":"f.txt","line":2,"user":{"login":"rev"},"body":"b1"},{"id":12,"path":"f.txt","line":3,"user":{"login":"bot"},"body":"b2"},{"id":13,"path":"f.txt","line":1,"user":{"login":"late-bot"},"body":"b3"}]]' > "$D/$TH_SLUG.json"
+  python3 - "$D/pr.json" <<'PY' || setup_fail "threads-refresh pr.json 손질 실패"
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["comments"] = [{"author": {"login": "codex-bot"}, "createdAt": "t3",
+                  "body": '<!-- codex-review-state:v1 {"code_review":{"commit_sha":"x","status":"running"},"security_review":{"status":null}} -->'}]
+json.dump(d, open(sys.argv[1], "w", encoding="utf-8"))
+PY
+  (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out2" 2> "$D/err2"
+  RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(th '[c["id"] for c in d["comments"]]')" = "[11, 12, 13]" ] && [ -n "$(th 'd["fetchedAt"]')" ] \
+     && [ "$(th '[b["state"] for b in d["botRunning"]]')" = "['code_review status=running']" ] \
+     && grep -q '^  새 comments: 13 ' "$D/out2" && grep -q '봇 리뷰 진행 중 — codex-bot' "$D/out2" && cmp -s "$D/diff.before" "$D/wd/diff.patch"; then
+    ok "threads-refresh-delta: --threads-only → 코멘트 3 · fetchedAt · botRunning(code_review running) · 새 코멘트 13 줄 · diff.patch 그대로"
+  else
+    no "threads-refresh-delta: 재수집 · 차이 · 봇 진행" "exit $RC · $(th '[c["id"] for c in d["comments"]]') · bot $(th 'd.get("botRunning")') · $(head -3 "$D/out2" | tr '\n' '|') $(head -2 "$D/err2")"
+  fi
+  rm -f "$D/$TH_SLUG.json"; cp "$D/wd/existing-threads.json" "$D/threads.before"
+  (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out3" 2> "$D/err3"
+  RC=$?
+  if [ "$RC" -eq 4 ] && cmp -s "$D/threads.before" "$D/wd/existing-threads.json" && grep -q 'GATHER-FAIL(4): 스레드 재수집 실패' "$D/err3"; then
+    ok "threads-refresh-fail-keeps-old: 응답 없음 → exit 4 · 옛 existing-threads.json 그대로"
+  else
+    no "threads-refresh-fail-keeps-old: exit 4 · 옛 파일 유지" "exit $RC · $(grep -m1 GATHER "$D/err3")"
+  fi
+  # F-785 · F-907 — 위 첫 수집이 만든 PR head 고정 트리
+  RUN_PR_HOOK=""; run_pr pr-head-tree "$N_U" 3 5
+  PT="$(head -1 "$D/wd/pr-tree.txt" 2>/dev/null)"; anc=""
+  p="$PT"; while [ -n "$p" ] && [ "$p" != / ]; do p="$(dirname "$p")"; for r in CLAUDE.md AGENTS.md; do [ -f "$p/$r" ] && anc="$anc $p/$r"; done; done
+  nt="$(g "$CL" ls-tree -r --name-only "$P" | wc -l | tr -d ' ')"; nf="-"; [ -n "$PT" ] && [ -d "$PT" ] && nf="$( (cd "$PT" && find . -type f | wc -l) | tr -d ' ')"   # 빈 경로면 cd 가 제자리에 남아 엉뚱한 폴더를 센다
+  if [ "$RC" -eq 0 ] && [ "$(basename "$PT")" = "swarm-tree-$P" ] && [ "$nf" = "$nt" ] && [ "$(cat "$PT/f.txt" 2>/dev/null)" = "$(printf 'v3\nkeep\nadded')" ] \
+     && case "$PT" in "$D/wd"/*) false ;; *) true ;; esac && [ -z "$anc" ]; then
+    ok "pr-head-tree: pr-tree.txt = WORK_DIR 밖 swarm-tree-${P:0:7} · 파일 $nf = ls-tree $nt · 조상 규칙 문서 0"
+  else
+    no "pr-head-tree: PR head 고정 트리" "exit $RC · pr-tree '${PT}' · 파일 $nf/$nt · 조상 '${anc}' · $(grep -m1 'GATHER-NOTE: head' "$D/err")"
+  fi
+  # 같은 WORK_DIR 재수집 → 앞 트리 폴더가 지워지고 새 트리를 가리킨다
+  (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U") > "$D/out2" 2> "$D/err2"
+  RC=$?; PT2="$(head -1 "$D/wd/pr-tree.txt" 2>/dev/null)"
+  # 트리 옆에 다른 파일이 있으면(Lead 가 만든 공용 폴더) 트리 폴더만 지우고 부모 · 옆 파일은 남긴다
+  rc1=$RC; d2=n; [ -n "$PT2" ] && [ -d "$PT2" ] && [ ! -e "$(dirname "$PT")" ] && d2=y; KEEP="$(dirname "$PT2")/keep.txt"; [ -n "$PT2" ] && : > "$KEEP"
+  (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U") > "$D/out3" 2> "$D/err3"
+  RC=$?
+  if [ "$rc1" -eq 0 ] && [ "$RC" -eq 0 ] && [ -n "$PT" ] && [ "$d2" = y ] && [ "$PT2" != "$PT" ] && [ ! -e "$PT2" ] && [ -f "$KEEP" ]; then
+    ok "pr-tree-rerun-removes-old: 재수집 → 앞 트리 폴더 제거 · 새 트리 · 옆 파일 있는 부모는 트리만 지운다"
+  else
+    no "pr-tree-rerun-removes-old: 앞 트리 제거" "exit $rc1/$RC · 첫 재수집(앞 부모 제거 · 새 트리) $d2 · 새 '${PT2}' 남음=$([ -e "$PT2" ] && echo y || echo n) · keep $([ -f "$KEEP" ] && echo y || echo n)"
+  fi
+  # 브랜치 모드도 트리를 만든다(Tier 3 DA · Curate peer-da 가 같은 pr-tree.txt 를 쓴다) · 이름의 '/' 는 '_'
+  D="$TMP/cells/branch-head-tree"; mkdir -p "$D" && g "$CL" branch -q -f feature/pr "$P" || setup_fail "branch-head-tree 준비 실패"
+  (cd "$CL" && bash "$GATHER" --work-dir "$D/wd" --target feature/pr --base main) > "$D/out" 2> "$D/err"
+  RC=$?; PT="$(head -1 "$D/wd/pr-tree.txt" 2>/dev/null)"
+  if [ "$RC" -eq 0 ] && [ "$(basename "$PT")" = "swarm-tree-$P" ] && [ -d "$PT" ] && case "$PT" in */fzprfeature_pr-*/swarm-tree-*) true ;; *) false ;; esac; then
+    ok "branch-head-tree: 브랜치 모드 → pr-tree.txt = fzprfeature_pr-*/swarm-tree-${P:0:7}"
+  else
+    no "branch-head-tree: 브랜치 모드 트리" "exit $RC · pr-tree '${PT}' · $(grep -m1 'GATHER-NOTE: head' "$D/err")"
+  fi
+  # 임시 폴더 조상에 CLAUDE.md → 트리를 두지 않는다(GATHER-NOTE · pr-tree.txt 없음 · 만든 폴더 정리 · exit 0 — F-907)
+  D="$TMP/cells/tree-rules-ancestor"; mkdir -p "$D/rt/t" && : > "$D/rt/CLAUDE.md" || setup_fail "tree-rules-ancestor 준비 실패"
+  (cd "$CL" && TMPDIR="$D/rt/t" bash "$GATHER" --work-dir "$D/wd" --target feature/pr --base main) > "$D/out" 2> "$D/err"
+  RC=$?
+  if [ "$RC" -eq 0 ] && [ ! -e "$D/wd/pr-tree.txt" ] && grep -q 'GATHER-NOTE: head 고정 트리 없음 — 조상 폴더에 규칙 문서' "$D/err" && [ -z "$(ls -A "$D/rt/t")" ]; then
+    ok "tree-rules-ancestor: 조상 CLAUDE.md → pr-tree.txt 없음 · GATHER-NOTE · 만든 폴더 정리"
+  else
+    no "tree-rules-ancestor: 조상 규칙 문서 거부" "exit $RC · pr-tree $([ -e "$D/wd/pr-tree.txt" ] && echo 있음 || echo 없음) · 남은 $(ls -A "$D/rt/t" | tr '\n' ' ') · $(grep -m1 'GATHER-NOTE: head' "$D/err")"
   fi
   RUN_PR_HOOK=""
 fi

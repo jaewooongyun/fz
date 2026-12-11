@@ -11,6 +11,9 @@
 #   셀의 `detail_net`({카테고리: net_tokens})는 그 카테고리의 토큰별 순변화를 본다 — categories 만 보면 어느 갈래가 걸렸는지 모른다(F-083).
 #   removed_paths = 삭제 행이 1줄 이상 귀속된 경로(정렬). --json 출력에 없는 값이라 risk_scan.py 를 모듈로 읽어
 #   added_lines_by_file 의 removed 키를 본다(F-381 — 수정 전 트리는 삭제 파일을 '/dev/null' 한 키로 모았다).
+# 셀 tier-rerun-keeps-convention(F-909): gather 처럼 --head 로 risk.json 을 쓴 작업 폴더에서 modules/peer-review-tiers.md 자동 선택 bash 의
+#   risk_scan 재실행 줄(`if ! python3 … risk_scan.py` ~ 그 `fi`)을 문서에서 뽑아 그대로 돌린 뒤 risk.json 의 convention_deviations 가 남아 있어야 한다
+#   (gather 값과 같음). --head 를 빼고 다시 돌리면 그 키가 사라진다 — 문서 줄을 되돌린 기준이 FAIL
 # usage: run.sh [--tree <플러그인 트리>]   그 트리의 risk_scan.py 를 이 폴더의 expected.json · patch 로 판정한다
 #        (기본: 이 fixture 가 든 트리 — health-check 는 인자 없이 부른다)
 # exit: 0 전건 일치 / 1 불일치 / 3 준비 실패(인자 · risk_scan.py · expected.json · 셀 patch 부재 · risk_scan 비0 ·
@@ -104,6 +107,43 @@ try:
             print("FAIL  %-32s %s" % (name, detail)); fail += 1
         else:
             print("PASS  %-32s risk=%d added=%d" % (name, got["risk"], got["added_lines"]))
+
+    # ── tier-rerun-keeps-convention (F-909) — Tier 결정 bash 가 gather 의 risk.json 을 다시 쓸 때 --head 를 넘기는가 ──
+    tree = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(scan)))))
+    doc = os.path.join(tree, "modules", "peer-review-tiers.md")
+    lines = open(doc, encoding="utf-8").read().splitlines() if os.path.isfile(doc) else []
+    start = next((k for k, ln in enumerate(lines) if ln.lstrip().startswith("if ! python3") and "risk_scan.py" in ln), None)
+    end = next((k for k in range((start or 0) + 1, len(lines)) if lines[k].strip() == "fi"), None) if start is not None else None
+    if start is None or end is None:
+        raise Prep("tier-rerun: %s 에서 risk_scan 재실행 줄을 찾지 못했다" % doc)
+    block = "\n".join(lines[start:end + 1])
+    src = "f516-convention-deviation-collected"
+    wd = os.path.join(tmp, "tier-rerun-wd")
+    os.makedirs(wd)
+    shutil.copy(os.path.join(here, src + ".patch"), os.path.join(wd, "diff.patch"))
+    shutil.copytree(os.path.join(here, src + ".head"), os.path.join(wd, "head"))
+    conv_md = os.path.join(wd, "evidence-convention.md")
+    g = subprocess.run([sys.executable, "-B", scan, os.path.join(wd, "diff.patch"), "--json", "--head", os.path.join(wd, "head"),
+                        "--convention-md", conv_md], capture_output=True, text=True, env=BASE_ENV)   # gather.sh 와 같은 인자
+    if g.returncode != 0:
+        raise Prep("tier-rerun: gather 꼴 risk_scan exit %d" % g.returncode)
+    open(os.path.join(wd, "risk.json"), "w", encoding="utf-8").write(g.stdout)
+    before = json.loads(g.stdout).get("convention_deviations")
+    md_before = open(conv_md, encoding="utf-8").read()
+    if not before:
+        raise Prep("tier-rerun: 전제 불성립 — gather 꼴 risk.json 에 convention_deviations 가 비었다")
+    t = subprocess.run(["bash", "-c", block], capture_output=True, text=True, env=dict(BASE_ENV, FZ_PLUGIN_ROOT=tree, WORK_DIR=wd))
+    try:
+        after = json.load(open(os.path.join(wd, "risk.json"), encoding="utf-8")).get("convention_deviations", "키 없음")
+    except (OSError, ValueError):
+        after = "risk.json 없음 · 판독 불가"
+    md_kept = os.path.isfile(conv_md) and open(conv_md, encoding="utf-8").read() == md_before
+    if t.returncode == 0 and after == before and md_kept:
+        print("PASS  %-32s convention_deviations %d행 유지 · evidence-convention.md 그대로" % ("tier-rerun-keeps-convention", len(before)))
+    else:
+        print("FAIL  %-32s 재실행 exit %d · convention_deviations: %s · evidence-convention.md 유지 %s"
+              % ("tier-rerun-keeps-convention", t.returncode, "같음" if after == before else str(after)[:80], md_kept)); fail += 1
+    total = len(cases) + 1
 except Prep as e:
     print("PREP  %s" % e)
     sys.stdout.flush()
@@ -111,8 +151,8 @@ except Prep as e:
 
 shutil.rmtree(tmp, ignore_errors=True)
 print()
-print("%d/%d 통과" % (len(cases) - fail, len(cases)))
-print("RISK-SCAN-CELLS=%d PASS=%d FAIL=%d" % (len(cases), len(cases) - fail, fail))
+print("%d/%d 통과" % (total - fail, total))
+print("RISK-SCAN-CELLS=%d PASS=%d FAIL=%d" % (total, total - fail, fail))
 sys.stdout.flush()
 os._exit(1 if fail else 0)
 PY

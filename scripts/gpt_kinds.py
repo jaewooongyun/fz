@@ -102,6 +102,10 @@ INDEP_KEYS = {"required", "optional", "repeatable", "flags", "experimental_only"
 # C-12 — the --requirement bytes must equal the folder's review-perspective.md (the perspective the Claude lenses get): resolve refuses
 # a different or missing file (10) before the gate reaches the adapter, since the gate hands evidence-check only root · tier · diff · stem.
 PRE_CHECKS = {"evidence-slots": ("evidence-root", "tier")}
+# --cd guards of a wrapper kind (registry `cd_guard` · F-907): no-rules-ancestor = peer-da — its role skill reads every guideline file it can
+# reach, so a --cd under a folder whose ancestors hold the reviewer's own rules (a PR tree unpacked under the project root) leaks those rules
+# into the verdict (seen: `../../CLAUDE.md` quoted). Only strict ancestors count — the tree's own CLAUDE.md is the target repository's rule.
+CD_GUARDS = {"no-rules-ancestor": ("CLAUDE.md", "AGENTS.md")}
 EVIDENCE_PATCHES = ("review-surface.patch", "diff.patch")
 EVIDENCE_PERSPECTIVE = "review-perspective.md"
 CORE13 = {"review", "check", "verify", "verify-gates", "validate", "final", "adversarial", "drift", "plan", "micro-eval",
@@ -261,6 +265,14 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
     if any(f not in fixed_ok(kind) for f in fixed):
         raise Broken(f"kind {kind}: fixed_args outside {sorted(fixed_ok(kind))}: {fixed}")
 
+    guard = k.get("cd_guard")
+    if guard:
+        if guard not in CD_GUARDS:
+            raise Broken(f"kind {kind}: cd_guard {guard!r} is not one of {sorted(CD_GUARDS)}")
+        hits = rules_ancestors(got["cd"], CD_GUARDS[guard])
+        if hits:
+            raise Usage(f"kind {kind}: --cd {got['cd']} has rule files in its ancestor folders ({', '.join(hits[:4])}) — the role skill would "
+                        "read them as the target's rules; unpack the PR tree where no ancestor holds CLAUDE.md / AGENTS.md (e.g. /tmp/fzpr<N>-<unique>) (F-907)")
     out = got["out"]
     for key in ("out", "prompt-out"):               # a missing parent is a usage error, not "another run holds the lock"
         if key in got and not os.path.isdir(os.path.dirname(os.path.abspath(got[key]))):
@@ -343,6 +355,17 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
             argv += ["--gpt-skill-path", spath]
     plan["argv"] = argv
     return plan
+
+
+def rules_ancestors(cd, names):
+    """Rule files (names) in the strict ancestors of cd — both the path as given and its real path (a link lands elsewhere). -> list."""
+    hits = []
+    for start in dict.fromkeys((os.path.abspath(cd), os.path.realpath(cd))):
+        p = start
+        while os.path.dirname(p) != p:
+            p = os.path.dirname(p)
+            hits += [os.path.join(p, n) for n in names if os.path.isfile(os.path.join(p, n)) and os.path.join(p, n) not in hits]
+    return hits
 
 
 def _independent_tokens(kind, k, tokens, removed=None):
@@ -703,6 +726,8 @@ def lint(reg=None, root=ROOT):
                 v.append(f"{name}: pre_check {k['pre_check']!r} needs its inputs {list(PRE_CHECKS.get(k['pre_check']) or [])} as required inputs (F-646)")
         elif k.get("pre_check"):
             v.append(f"{name}: pre_check runs before the launcher — an independent kind only (F-646)")
+        if k.get("cd_guard") and (lau != "wrapper" or k["cd_guard"] not in CD_GUARDS or "cd" not in ((k.get("inputs") or {}).get("required") or [])):
+            v.append(f"{name}: cd_guard {k['cd_guard']!r} needs a wrapper kind with a required --cd and one of {sorted(CD_GUARDS)} (F-907)")
         rec = k.get("recipe")
         if rec:
             rp = os.path.join(root, rec)
@@ -1268,6 +1293,17 @@ def self_test():
         pir_k = reg["kinds"]["peer-independent-review"]
         no_gate_in = {"kinds": dict(reg["kinds"], **{"peer-independent-review": dict(pir_k, inputs=dict(pir_k["inputs"], required=["diff", "arm", "run-id", "out-dir"]))})}
         expect("r4-f646-lint-pre-check-inputs", lambda: lint(no_gate_in), ("ok", lambda v: any("pre_check" in x for x in v)))
+        # F-907 — peer-da refuses a --cd whose ancestors hold CLAUDE.md / AGENTS.md · the tree's own rule file is the target's and passes
+        rp = os.path.join(t, "rules-parent"); rt = os.path.join(rp, "tree"); os.makedirs(rt)
+        open(os.path.join(rp, "CLAUDE.md"), "w").write("x\n"); open(os.path.join(rt, "AGENTS.md"), "w").write("x\n")
+        da = ["--out", os.path.join(t, "da.json"), "--prompt-file", pf]
+        expect("f907-peer-da-rules-ancestor-refused", lambda: resolve("peer-da", ["--cd", rt] + da, env, cwd, reg=reg),
+               ("usage", lambda m: os.path.join(rp, "CLAUDE.md") in m and "F-907" in m))
+        own = os.path.join(t, "own-rules-tree"); os.makedirs(own); open(os.path.join(own, "CLAUDE.md"), "w").write("x\n")
+        expect("f907-peer-da-own-rules-ok", lambda: resolve("peer-da", ["--cd", own] + da, env, cwd, reg=reg), ("ok", lambda p: p["argv"][2] == own))
+        expect("f907-unguarded-kind-unchanged", lambda: resolve("peer-challenger", ["--cd", rt] + da, env, cwd, reg=reg), ("ok",))
+        bad_guard = {"kinds": dict(reg["kinds"], **{"peer-da": dict(reg["kinds"]["peer-da"], cd_guard="nope")})}
+        expect("f907-lint-cd-guard", lambda: lint(bad_guard), ("ok", lambda v: any("cd_guard" in x for x in v)))
         # launcher policy (R-06 · SC-2)
         expect("policy review", lambda: launcher_policy("independent-review", reg=reg),
                ("ok", lambda d: d["ROLE"] == "reviewer" and d["SPAWN_LINE"] == SPAWN_LINES["forbid-prompt"] and d["SCHEMA"].endswith("gpt_independent_review_schema.json") and d["FRAME"] == ""))

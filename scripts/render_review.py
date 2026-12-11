@@ -518,7 +518,7 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
         lines += ["", f"<details><summary>E8 반박 근거 {len(e8)}건</summary>", ""] + [f"- `{x['id']}` — {_cell(x['refute'])}" for x in e8] + ["", "</details>"]
     lines += ["", "## 기존 스레드 대조", "", info.get("thread_line") or "—", ""]
     if not posted:   # ⛔ 독립 발견 표는 fz 내부 측정이다 — 리포트(로컬)에만 두고 게시 body 에는 싣지 않는다(F-643 · 답글 초안과 같은 규칙)
-        lines += prethread_lines(info)
+        lines += ([info["bot_line"], ""] if info.get("bot_line") else []) + prethread_lines(info)   # 봇 진행 중 줄도 리포트에만(F-910)
     if info.get("symbol_check"):   # 제안 코드 식별자를 대조하지 못했다 — 검증 통과로 읽히지 않게 리포트에 남긴다(F-063 리뷰)
         lines += ["## 제안 식별자 대조", "", info["symbol_check"], ""]
     replies = [x for x in ex if x.get("code") == "E5" and str(x.get("reply") or "").strip()]
@@ -1652,6 +1652,11 @@ def self_test() -> int:
         case("f643-prethread-not-posted — 독립 발견 절은 리포트에만 있고 payload.body 에는 없다(내부 측정 · 나머지 본문은 같다)",
              "## 기존 스레드 대비 독립 발견" in rep and "## 기존 스레드 대비" not in pay["body"]
              and pay["body"].split("## 기존 스레드 대조")[0] == rep.split("## 기존 스레드 대조")[0], pay["body"][-300:])
+        rbot, repbot = rend("pre-bot", dict(th, botRunning=[{"author": "review-bot", "state": "code_review status=running"}]), pin)
+        paybot = json.loads((tmp / "pre-bot" / "payload.json").read_text(encoding="utf-8")) if rbot.returncode == 0 else {"body": "봇 리뷰"}
+        case("f910-bot-running-report-only — 봇 진행 중(botRunning)이면 리포트 '기존 스레드 대조' 절에 줄이 있고 게시 body 에는 없다",
+             "⚠️ 봇 리뷰 진행 중 — 스레드 대조 불완전(review-bot code_review status=running" in repbot.split("## 기존 스레드 대조")[-1]
+             and "봇 리뷰" not in paybot["body"] and "봇 리뷰" not in rep, (rbot.returncode, rbot.stderr[-200:], paybot["body"][-200:]))
         quiet = [rend("pre-zero", {"status": "ok", "reviews": [], "comments": [], "conversation": [{"author": "x", "body": "대화"}]}, pin),
                  rend("pre-reply-only", {"status": "ok", "reviews": [], "comments": [th["comments"][2]]}, pin),
                  rend("pre-unavailable", {"status": "unavailable", "reason": "gh 실패", "comments": []}, pin), rend("pre-no-file", None, pin)]

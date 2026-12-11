@@ -117,6 +117,18 @@ def cells(env, tag0):
           p.returncode == 10 and not entry and not cli and "needs --requirement" in p.stderr
           and pc.returncode == 10 and not entry_c and not cli_c and "needs --requirement" not in pc.stderr and "evidence slots" in pc.stderr,
           f"rc={p.returncode} {p.stderr.strip()[-160:]} · control rc={pc.returncode} {pc.stderr.strip()[-160:]}")
+    # F-907 — peer-da refuses a --cd whose ancestor folders hold CLAUDE.md / AGENTS.md (the role skill would read them as the target's rules):
+    #   10 · nothing run. Control: the same tree moved out from under the rule file gets past the guard (CLI runs once)
+    kd = env.kdir("f907")
+    os.makedirs(f"{kd}/proj/tree")
+    open(f"{kd}/proj/CLAUDE.md", "w").write("reviewer's own rules\n")
+    open(f"{kd}/p.txt", "w").write("ISSUES\n")
+    p, entry, cli = gate(env, kd, 'peer-da --cd "$K/proj/tree" --out "$K/da.json" --prompt-file "$K/p.txt"')
+    os.rename(f"{kd}/proj/tree", f"{kd}/tree")
+    pc, entry_c, cli_c = gate(env, kd, 'peer-da --cd "$K/tree" --out "$K/da2.json" --prompt-file "$K/p.txt"')
+    check("f907-peer-da-rules-ancestor: --cd under CLAUDE.md -> 10 · nothing run · control runs",
+          p.returncode == 10 and not entry and not cli and "F-907" in p.stderr and len(cli_c) == 1,
+          f"rc={p.returncode} {p.stderr.strip()[-160:]} · control rc={pc.returncode} cli={len(cli_c)} {pc.stderr.strip()[-120:]}")
 
     # (d) cleanup only by the lock owner; the --session-file input survives (same file and symlink alias)
     kd = env.kdir("d", "final")

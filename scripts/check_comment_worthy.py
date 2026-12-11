@@ -348,6 +348,16 @@ def threads_of(base: pathlib.Path):
     return cs, f"기존 스레드 {len(cs)}개와 대조"
 
 
+def bots_line(base: pathlib.Path) -> str:
+    """gather 가 봇 요약 표지에서 읽은 진행 중 봇(botRunning) — 있으면 리포트 줄 · 없으면 빈 문자열(F-910). 게시 body 에는 렌더가 싣지 않는다."""
+    try:
+        d = json.loads((base / "existing-threads.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    bots = [f"{b.get('author')} {b.get('state')}" for b in (d.get("botRunning") or []) if isinstance(b, dict)] if isinstance(d, dict) else []
+    return f"⚠️ 봇 리뷰 진행 중 — 스레드 대조 불완전({' · '.join(bots)} · `gather.sh --threads-only` 로 다시 받는다)" if bots else ""
+
+
 def _norm(s: str) -> str:
     return " ".join(s.split())
 
@@ -839,6 +849,7 @@ def check_review(review: dict, base: pathlib.Path):
         return UNRUN, [why], warn, info
     info["candidates"] = len(cands)
     threads, info["thread_line"] = threads_of(base)
+    info["bot_line"] = bots_line(base)
     tree = tree_idents(base)
     bad.extend(risk_slots(review, base, info))
     issues = [i for i in review.get("issues") or [] if isinstance(i, dict)]
@@ -1270,6 +1281,9 @@ def self_test() -> int:
         case("near-thread-needs-disposition", run(BASE, threads=th)[0] == VIOLATION)
         case("near-thread-distinct-ok", run(mi(distinctFrom=[{"thread": 77, "why": "다른 줄 다른 결함"}]), threads=th)[0] == OK)
         case("threads-unavailable-line", "status unavailable" in run(BASE, threads={"status": "unavailable", "reason": "gh 실패"})[3]["thread_line"])
+        case("f910-bot-running-line", "봇 리뷰 진행 중 — 스레드 대조 불완전" in run(BASE, threads={"status": "ok", "comments": [], "botRunning": [
+            {"author": "review-bot", "state": "code_review status=running"}]})[3]["bot_line"]
+             and run(BASE, threads={"status": "ok", "comments": [], "botRunning": []})[3]["bot_line"] == "")
         case("e5-needs-duplicate-of", run(mod(excluded=[{"id": "claude:C2", "what": "w", "code": "E5", "reason": "r"}, BASE["excluded"][1]]))[0] == VIOLATION)
         case("e8-needs-refute", run(mod(excluded=[{"id": "claude:C2", "what": "w", "code": "E8", "reason": "r"}, BASE["excluded"][1]]))[0] == VIOLATION)
         case("bad-code", run(mod(excluded=[{"id": "claude:C2", "what": "w", "code": "E9", "reason": "r"}, BASE["excluded"][1]]))[0] == VIOLATION)

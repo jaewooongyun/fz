@@ -24,7 +24,8 @@ command -v git >/dev/null 2>&1 || { echo "git 이 없다" >&2; exit 2; }
 REPO="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-test.XXXXXX")" || exit 2
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-work.XXXXXX")" || exit 2
 WORK2="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-work2.XXXXXX")" || exit 2
-cleanup() { rm -rf "$REPO" "$WORK" "$WORK2"; }
+TREES="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-trees.XXXXXX")" || exit 2; export TMPDIR="$TREES"   # gather 가 만드는 head 고정 트리(pr-tree.txt)도 이 셀 정리에 들게
+cleanup() { rm -rf "$REPO" "$WORK" "$WORK2" "$TREES"; }
 trap cleanup EXIT
 
 cd "$REPO" || exit 2

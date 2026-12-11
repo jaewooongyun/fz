@@ -32,8 +32,10 @@ GitHub에는 코멘트를 다는 자리가 둘이다.
 | 항목 | 확인 |
 |------|------|
 | `gh auth status` | 실패 시 게시 불가 — 리포트 파일 산출까지만 하고 사용자에게 안내 |
-| PR head SHA | `gh pr view {N} --json headRefOid -q .headRefOid` → payload `commit_id` |
+| PR head SHA · 상태 | 게시 직전 `gh pr view {N} --json state,reviewDecision,headRefOid` → `headRefOid` 가 payload `commit_id` |
 | diff 파일 | Gather에서 만든 `${WORK_DIR}/diff.patch` |
+| PR 상태 · 새 리뷰 (F-905) | 위 `state` 와 `bash "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/gather.sh" --work-dir "${WORK_DIR}" --target {N} --threads-only`(앞 수집 뒤 새 리뷰 · 스레드 · 진행 중 봇을 줄로 낸다). `state` 가 MERGED · CLOSED 이거나 새 리뷰 · 스레드가 있으면 게시하지 않고 AskUserQuestion 으로 묻는다 — 머지된 PR 에 APPROVE · '이번에 함께 다룰지' 문구가 나가지 않게. 재수집 실패(exit 4)도 묻는다 |
+| head ≠ 리뷰 대상 (F-798) | `headRefOid` ≠ review.json `target.sha` 면 render `--head-sha` 가 거부한다(F-068). ① `gh pr diff {N} > "${WORK_DIR}/diff-<새 head 7자>.patch"` 뒤 `python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/retarget_review.py" --review "${WORK_DIR}/review.json" --old "${WORK_DIR}/diff.patch" --new <새 diff>` — 코멘트 파일의 diff(`index` · `@@` 줄 제외)와 hunk 머리를 대조한다 ② exit 1 이면 리뷰를 새 head 로 다시 돈다 · exit 0 이면 '새 변경분' 파일을 Lead 가 읽고 사용자에게 '새 head 로 게시' 를 묻는다 ③ `fetch_pr_refs.sh` → `review_merge.py --diff <GPT 가 본 diff> --sha <새 head>`(근거 트리만 새 head — diff 를 바꾸면 stale 거부) → review.json `target` · 근거 `@sha` 를 새 head 로 → `render_review.py --diff <새 diff> --head-sha <새 head>` → 게시 |
 
 ## 3. 게시 7단계
 

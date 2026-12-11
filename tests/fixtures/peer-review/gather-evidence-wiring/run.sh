@@ -10,6 +10,9 @@
 #   f149-stacked-pr-ticket-mismatch  브랜치 이름 키 TKT-2 · 커밋 TKT-1(부모 몫) + TKT-2 → review-surface.md head 축에 다른 티켓 커밋 1개(F-149)
 #   f149-same-ticket-no-mark       커밋이 전부 대상 키면 '다른 티켓 커밋 없음'
 #   f516-gather-writes-convention-evidence  형제 클로저 둘이 가진 guard 조건을 새 클로저가 빠뜨리면 gather 가 evidence-convention.md 에 적는다
+#   f785-pr-tree-wired             gather 가 쓰는 pr-tree.txt(head 고정 트리)가 소비 명령 꼴에 닿는다 — SKILL 의 peer-independent-review 줄에
+#                                  `--repo {pr-tree.txt …}`(전체 인자 꼴 정본 — tiers 는 SKILL 로 미룬다) · SKILL · curate § 2 · tiers Tier 3 의 peer-da 줄마다
+#                                  `--cd` 가 pr-tree.txt(WORK_DIR 아님 · F-785 · F-907)
 # 임시 저장소는 오프라인 · 바깥 git 설정 차단(전역 · 시스템) — 사용자 훅 · 서명 설정이 셀 결과를 바꾸지 않는다.
 # usage: run.sh [--tree <플러그인 트리>]   (기본: 이 fixture 가 든 트리 — health-check 는 인자 없이 부른다)
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패(도구 · 저장소 · 판정 줄 없이 끝남)
@@ -31,6 +34,7 @@ command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || { echo "
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/gather-wiring.XXXXXX")" || { echo "PREP  mktemp 실패"; exit 3; }
 trap 'rm -rf "$T"' EXIT
+export TMPDIR="$T/t"; mkdir -p "$TMPDIR" || { echo "PREP  mkdir 실패"; exit 3; }   # gather 가 만드는 head 고정 트리(pr-tree.txt)도 이 셀 정리에 들게
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 G=(git -c user.email=fixture@example.com -c user.name=fixture -c commit.gpgsign=false -c init.defaultBranch=main)
 fail=0 ran=0
@@ -55,6 +59,23 @@ print(" ".join(sorted(n for n in names - passed_elsewhere if n not in para)))
 PY
 )" || { echo "PREP  f055 판독 실패"; exit 3; }
 if [ -z "$unwired" ]; then ok "f055-evidence-path-unwired"; else no "f055-evidence-path-unwired" "evidencePaths 목록에 없는 gather 산출물: $unwired"; fi
+
+# ── f785 — pr-tree.txt 소비 꼴(정적) ─────────────────────────
+miss="$(python3 - "$TREE" <<'PY'
+import re, sys, pathlib
+t = pathlib.Path(sys.argv[1])
+bad = [] if "/pr-tree.txt" in (t / "skills/fz-peer-review/scripts/gather.sh").read_text(encoding="utf-8") else ["gather.sh 가 pr-tree.txt 를 쓰지 않는다"]
+for rel in ("skills/fz-peer-review/SKILL.md", "modules/peer-review-curate.md", "modules/peer-review-tiers.md"):
+    for n, l in enumerate((t / rel).read_text(encoding="utf-8").splitlines(), 1):
+        if rel.startswith("skills/") and "gpt-call.sh peer-independent-review" in l and not re.search(r"--repo [^\x60]*pr-tree\.txt", l):
+            bad.append(f"{rel}:{n} peer-independent-review --repo 없음")
+        for m in re.finditer(r"gpt-call\.sh peer-da --cd (\S+)", l):
+            if "pr-tree.txt" not in l[m.start(1):m.start(1) + 60]:
+                bad.append(f"{rel}:{n} peer-da --cd {m.group(1)[:40]}")
+print(" · ".join(bad))
+PY
+)" || { echo "PREP  f785 판독 실패"; exit 3; }
+if [ -z "$miss" ]; then ok "f785-pr-tree-wired"; else no "f785-pr-tree-wired" "$miss"; fi
 
 # ── f123 — move_drift --files ────────────────────────────────
 python3 - "$T/drift.patch" "$T/numstat.txt" <<'PY' || { echo "PREP  f123 입력 생성 실패"; exit 3; }
@@ -144,6 +165,6 @@ else
   no "f516-gather-writes-convention-evidence" "evidence-convention.md: $(printf '%s' "$c1" | tail -2 | tr '\n' ' ' | cut -c1-200)"
 fi
 
-[ "$ran" -eq 5 ] || { echo "PREP  판정 셀 $ran/5 — 판정 줄 없이 끝난 셀이 있다"; exit 3; }
+[ "$ran" -eq 6 ] || { echo "PREP  판정 셀 $ran/6 — 판정 줄 없이 끝난 셀이 있다"; exit 3; }
 echo "GATHER-EVIDENCE-WIRING cells=$ran FAIL=$fail"
 [ "$fail" -eq 0 ] && exit 0 || exit 1

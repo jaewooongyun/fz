@@ -16,6 +16,8 @@
 #
 # usage:
 #   gather.sh --work-dir DIR --target (PR번호|브랜치) [--base BRANCH]
+#   gather.sh --work-dir DIR --target PR번호 --threads-only   기존 스레드만 다시 받아 existing-threads.json 을 바꾸고 앞 판과의 차이를 낸다(F-910 ·
+#             Curate 0단계 · 게시 직전). 실패면 exit 4 · 옛 파일을 그대로 둔다 — 다른 산출물은 건드리지 않는다
 #
 # ⛔ Tier 인자를 받지 않는다. 이 스크립트는 Tier 와 무관하게 **원재료만** 만들고,
 #    무엇을 읽을지는 Lead 가 Tier 별 canonical set 으로 고른다 — 수집을 여기서
@@ -36,12 +38,13 @@ die() {
   exit "$1"
 }
 
-WORK_DIR="" TARGET="" BASE=""
+WORK_DIR="" TARGET="" BASE="" THREADS_ONLY=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --work-dir) [ $# -ge 2 ] || die 2 "--work-dir 는 값이 필요하다"; WORK_DIR="$2"; shift 2 ;;
     --target)   [ $# -ge 2 ] || die 2 "--target 은 값이 필요하다";   TARGET="$2";   shift 2 ;;
     --base)     [ $# -ge 2 ] || die 2 "--base 는 값이 필요하다";     BASE="$2";     shift 2 ;;
+    --threads-only) THREADS_ONLY=true; shift ;;
     *) die 2 "알 수 없는 인자: $1" ;;
   esac
 done
@@ -55,7 +58,10 @@ is_pr=false
 [[ "$TARGET" =~ ^[0-9]+$ ]] && is_pr=true
 
 # ── diff + 메타 ──────────────────────────────────────────────
-if $is_pr; then
+if $THREADS_ONLY; then   # 스레드만 다시 센다(F-910) — owner/repo 는 앞 수집의 pr-meta.json 에서 읽는다
+  $is_pr || die 2 "--threads-only 는 PR 번호 대상만 받는다"
+  cp "$WORK_DIR/pr-meta.json" "$STAGE_DIR/pr-meta.json" 2>/dev/null || die 3 "--threads-only — ${WORK_DIR}/pr-meta.json 이 없다(gather 를 먼저 돌린다)"
+elif $is_pr; then
   command -v gh >/dev/null 2>&1 || die 3 "PR 번호를 받았으나 gh 가 없다 — 브랜치명으로 호출하라"
   gh pr view "$TARGET" --json baseRefName,headRefName,title,body,additions,deletions,files,url,baseRefOid,headRefOid \
      > "$STAGE_DIR/pr-meta.json" 2>/dev/null || die 3 "PR $TARGET 조회 실패"
@@ -89,6 +95,7 @@ fi
 #   브랜치 대상은 status not-a-pr. Curate 검사기(scripts/check_comment_worthy.py)가 같은 path ±3줄 스레드와 대조한다
 # target.json — {kind: pr|branch, ref, sha}. 슬롯 검사기 · Curate 검사기가 Serena 트리 @sha · evidence @sha 를 이 sha 와 대조한다
 TH_ERR=""
+TH_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # fetchedAt — 받기 직전에 잰다(F-910 · 재수집 판과 gather 판을 가른다)
 if $is_pr; then
   OR="$(python3 -c "import json,re,sys;u=json.load(open(sys.argv[1])).get('url') or '';m=re.match(r'https?://[^/]+/([^/]+)/([^/]+)/pull/',u);print(m.group(1)+'/'+m.group(2) if m else '')" "$STAGE_DIR/pr-meta.json" 2>/dev/null)"
   if [ -z "$OR" ]; then
@@ -99,9 +106,9 @@ if $is_pr; then
     TH_ERR="gh pr view reviews 실패"
   fi
 fi
-python3 - "$STAGE_DIR" "$is_pr" "$TH_ERR" "$TARGET" <<'PY' || die 4 "existing-threads · target 기록 실패"
-import json, os, subprocess, sys
-st, is_pr, err, target = sys.argv[1], sys.argv[2] == "true", sys.argv[3], sys.argv[4]
+python3 - "$STAGE_DIR" "$is_pr" "$TH_ERR" "$TARGET" "$TH_AT" <<'PY' || die 4 "existing-threads · target 기록 실패"
+import json, os, re, subprocess, sys
+st, is_pr, err, target, at = sys.argv[1], sys.argv[2] == "true", sys.argv[3], sys.argv[4], sys.argv[5]
 
 
 def load(name):
@@ -111,6 +118,24 @@ def load(name):
 
 def login(x):
     return (x or {}).get("login") if isinstance(x, dict) else None
+
+
+def bot_running(rows):
+    """봇 요약 댓글의 구조 표지가 아직 끝나지 않았다고 적은 것(F-910) — codex-review-state 의 status running · coderabbit-qa-agent-state 의
+    terminal=false. 진행 중이면 스레드가 더 붙는다 — 렌더가 '스레드 대조 불완전' 줄을 그린다(check_comment_worthy.threads_of)"""
+    out = []
+    for x in rows:
+        b = x.get("body") or ""
+        for m in re.finditer(r"<!-- codex-review-state:v\d+ (\{.*?\}) -->", b, re.S):
+            try:
+                s = json.loads(m.group(1))
+            except ValueError:
+                continue
+            out += [{"author": x.get("author"), "marker": "codex-review-state", "state": k + " status=running"}
+                    for k, v in (s.items() if isinstance(s, dict) else ()) if isinstance(v, dict) and v.get("status") == "running"]
+        if re.search(r"<!-- coderabbit-qa-agent-state [^>]*\bterminal=false\b", b):
+            out.append({"author": x.get("author"), "marker": "coderabbit-qa-agent-state", "state": "terminal=false"})
+    return out
 
 
 if not is_pr:
@@ -137,11 +162,12 @@ else:
                        for x in rv.get("reviews") or [] if isinstance(x, dict)]
             conversation = [{"author": login(x.get("author")), "body": x.get("body"), "createdAt": x.get("createdAt")}
                             for x in rv.get("comments") or [] if isinstance(x, dict)]
-            th = {"status": "ok", "comments": comments, "reviews": reviews, "conversation": conversation, "reviewDecision": rv.get("reviewDecision")}
+            th = {"status": "ok", "comments": comments, "reviews": reviews, "conversation": conversation, "reviewDecision": rv.get("reviewDecision"),
+                  "fetchedAt": at, "botRunning": bot_running(conversation + reviews)}
         except (OSError, ValueError, AttributeError, TypeError) as e:
             err = "응답 해석 실패 — " + type(e).__name__
     if th is None:
-        th = {"status": "unavailable", "reason": err, "comments": [], "reviews": [], "reviewDecision": None}
+        th = {"status": "unavailable", "reason": err, "comments": [], "reviews": [], "reviewDecision": None, "fetchedAt": at}
         print("GATHER-WARN: existing-threads unavailable — %s (gather 는 계속한다 · Curate 는 스레드 대조 불가로 적는다)" % err, file=sys.stderr)
 with open(os.path.join(st, "existing-threads.json"), "w", encoding="utf-8") as fh:
     json.dump(th, fh, ensure_ascii=False, indent=1)
@@ -149,6 +175,33 @@ with open(os.path.join(st, "target.json"), "w", encoding="utf-8") as fh:
     json.dump(tgt, fh, ensure_ascii=False)
 PY
 rm -f "$STAGE_DIR/.threads-comments.json" "$STAGE_DIR/.threads-reviews.json"
+if $THREADS_ONLY; then   # 앞 판과 차이를 내고 성공일 때만 바꾼다 — 실패한 재수집이 옛 스레드를 '없음' 으로 덮지 않게
+  python3 - "$WORK_DIR/existing-threads.json" "$STAGE_DIR/existing-threads.json" <<'PY' || die 4 "스레드 재수집 실패 — 옛 existing-threads.json 을 그대로 둔다"
+import json, sys
+try:
+    old = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    old = {}
+new = json.load(open(sys.argv[2], encoding="utf-8"))
+if new.get("status") != "ok":
+    sys.exit(1)
+key = {"comments": lambda c: c.get("id"), "reviews": lambda r: (r.get("author"), r.get("submittedAt"), r.get("state")),
+       "conversation": lambda c: (c.get("author"), c.get("createdAt"))}
+print("스레드 재수집 — %s → %s · " % (old.get("fetchedAt") or "앞 판 시각 없음", new.get("fetchedAt"))
+      + " · ".join("%s %d→%d" % (k, len(old.get(k) or []), len(new.get(k) or [])) for k in key))
+for k, f in key.items():
+    seen = {f(x) for x in old.get(k) or [] if isinstance(x, dict)}
+    for x in new.get(k) or []:
+        if f(x) not in seen:
+            print("  새 %s: %s" % (k, " · ".join(str(x.get(n)) for n in ("id", "path", "line", "user", "author", "state", "submittedAt", "createdAt") if x.get(n) is not None)))
+for b in new.get("botRunning") or []:
+    print("  ⚠️ 봇 리뷰 진행 중 — %s %s %s" % (b.get("author"), b.get("marker"), b.get("state")))
+PY
+  cp "$STAGE_DIR/existing-threads.json" "$WORK_DIR/.existing-threads.json.$$" && mv "$WORK_DIR/.existing-threads.json.$$" "$WORK_DIR/existing-threads.json" \
+    || { rm -f "$WORK_DIR/.existing-threads.json.$$"; die 4 "existing-threads.json 교체 실패"; }
+  rm -rf "$STAGE_DIR"
+  exit 0
+fi
 
 [ -s "$STAGE_DIR/diff.patch" ] || die 4 "diff 가 비어 있다 — 대상이 맞는지 확인하라"
 
@@ -683,6 +736,33 @@ else
   rm -f "$CI_OUT"   # 브랜치 대상 — rollup 이 없다. 같은 WORK_DIR 에 남은 옛 PR 실행의 CI 신호를 이번 결과로 읽지 않게
 fi
 
+# ── head 고정 트리 (F-785 · F-907 · PR · 브랜치 둘 다) ────────
+# GPT 독립 첫 패스 `--repo` 와 Curate · Tier 3 peer-da `--cd` 가 diff 밖 파일을 읽는 리뷰 head 전체 트리 — 작업 트리는 리뷰 head 가 아닐 수 있다.
+# ⛔ WORK_DIR 밖에 둔다 — 안이면 독립 패스의 `--deny WORK_DIR` 에 트리가 같이 막힌다.
+# ⛔ 조상 폴더 어디에도 CLAUDE.md · AGENTS.md 가 없는 곳 — peer-da 역할 스킬이 그것을 대상 규칙으로 읽는다(gpt-call.sh 도 10 으로 거부한다).
+# 실패는 gather 를 멈추지 않는다 — pr-tree.txt 없이 GATHER-NOTE. 경로는 pr-tree.txt 한 줄이다.
+# 같은 WORK_DIR 재수집은 앞 실행이 만든 트리(pr-tree.txt 가 가리키는 swarm-tree-<sha>)를 지운다 — 실행마다 저장소 전체 사본이 쌓이지 않게.
+# ⛔ 지우는 것은 swarm-tree-* 폴더 하나 · 부모는 비었을 때만(rmdir) — pr-tree.txt 는 Lead 가 고쳐 쓸 수 있는 파일이다
+OLD_PT="$(head -1 "$WORK_DIR/pr-tree.txt" 2>/dev/null)"
+case "$OLD_PT" in /*/swarm-tree-[0-9a-f]*) [ -d "$OLD_PT" ] && rm -rf "$OLD_PT" && rmdir "$(dirname "$OLD_PT")" 2>/dev/null ;; esac
+rm -f "$WORK_DIR/pr-tree.txt"
+PT_WHY="" PT=""
+[ -n "$HEAD_REF" ] || PT_WHY="로컬 head ref 가 없다(pr-${TARGET} · refs/pull/${TARGET}/head)"
+[ -n "$PT_WHY" ] || PT_SHA="$(git rev-parse --verify "${HEAD_REF}^{commit}" 2>/dev/null)" || PT_WHY="head 커밋을 풀지 못했다"
+[ -n "$PT_WHY" ] || PT_INTO="$(mktemp -d "${TMPDIR:-/tmp}/fzpr${TARGET//[^A-Za-z0-9._-]/_}-XXXXXX")" || PT_WHY="임시 폴더 생성 실패"
+[ -n "$PT_WHY" ] || PT="$(python3 "$HERE/../../../scripts/git_prep.py" tree --repo "$(git rev-parse --show-toplevel)" --sha "$PT_SHA" --into "$PT_INTO" 2>&1)" \
+  || PT_WHY="git_prep.py tree 실패 — $(printf '%s' "$PT" | tail -1 | cut -c1-120)"
+if [ -z "$PT_WHY" ]; then
+  p="$PT"; while [ "$p" != / ] && [ -n "$p" ]; do p="$(dirname "$p")"; for r in CLAUDE.md AGENTS.md; do [ -f "$p/$r" ] && PT_WHY="조상 폴더에 규칙 문서 $p/$r — TMPDIR 을 바꾼다(F-907)"; done; done
+fi
+case "$PT" in "$WORK_DIR"/*) PT_WHY="트리가 WORK_DIR 안이다 — --deny WORK_DIR 에 막힌다" ;; esac
+if [ -z "$PT_WHY" ]; then
+  printf '%s\n' "$PT" > "$WORK_DIR/pr-tree.txt"
+else
+  [ -n "${PT_INTO:-}" ] && rm -rf "$PT_INTO"
+  echo "GATHER-NOTE: head 고정 트리 없음 — ${PT_WHY} (GPT 독립 첫 패스는 --repo 없이 바뀐 파일만 본다 · peer-da 트리는 modules/peer-review-curate.md § 2 대로 만든다 · gather 는 계속한다)" >&2
+fi
+
 # ⛔ base 원본 **전건 실패**는 exit 0 으로 넘기지 않는다. origin(regression vs pre-existing)
 #    판정 근거가 통째로 없는데 스크립트가 성공을 반환하면, 리뷰는 근거 없이 진행된다.
 #    실측: 0/25 인데 exit 0 이었다. 부분 실패는 경고(base-behavior.md)로 남기고 통과시킨다 —
@@ -699,7 +779,7 @@ rm -rf "$STAGE_DIR"
 added=$(awk '{a+=$1} END{print a+0}' "$WORK_DIR/numstat.txt")
 deleted=$(awk '{d+=$2} END{print d+0}' "$WORK_DIR/numstat.txt")
 echo "수집 완료 — base=$BASE / +$added −$deleted / base 원본 ${saved}/${expected}개 · head 원본 ${hsaved}/${hexpected}개"
-echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR)"
+echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR) · pr-tree.txt(PR head 고정 트리 경로)"
 [ -f "$WORK_DIR/evidence-move-drift.md" ] && echo "  ⭐ evidence-move-drift.md — 이동 리팩토링 감지. 동등성과 **별개 축**이다"
 $is_pr && [ -f "$WORK_DIR/evidence/ci-status.md" ] && echo "  $(head -1 "$WORK_DIR/evidence/ci-status.md") — evidence/ci-status.md"
 grep -q '⛔ \*\*head 커밋' "$WORK_DIR/review-surface.md" 2>/dev/null && \

@@ -110,10 +110,12 @@ git grep {symbol} pr-${PR_NUMBER} -- '*.swift' '*.m' '*.h'
 
 형식:
 
-| Symbol | Deleted In | Remaining References | Count |
-|--------|-----------|---------------------|-------|
+| Symbol | Deleted In | Remaining References | 센 집합(호출 · 선언 · 요구사항) | Count |
+|--------|-----------|---------------------|------|-------|
 
 Count == 0이면 "✅ 완전 제거", > 0이면 "⚠️ 잔존 {N}건"
+
+⛔ **grep 줄 수는 호출 수가 아니다(F-913)** — `git grep` · 개인 도구 결과를 옮길 때 `func <name>` 선언 · 프로토콜 요구사항 · extension 줄을 따로 세고, '호출 N곳' 에는 호출 줄만 넣는다. 센 집합 칸에 `호출 12 · 선언 1 · 요구사항 1` 처럼 나눠 적는다.
 
 ⛔ **경계를 건넌 rename 도 대상이다(F-034)** — 모듈 · 번들 경계를 건너 옮긴 파일은 `git diff -M` 이 `R`(rename)로 묶어 삭제 목록에 안 나온다. `git diff --no-renames --name-status` 로 `D` 로 잡히는지 한 번 더 뽑아 옛 경로 · 옛 모듈 이름의 잔존도 센다.
 
@@ -158,6 +160,7 @@ Orchestrator가 사전에 제공해야 한다.
 3. **구현** = `find_implementations` ∪ `git grep` 전수 — 프로토콜 메서드 · 오버라이드의 conformance 구현. 하위 클래스(`: Base` · override init)는 `super.init` 에 새 파라미터를 넘기는지도 적는다. `find_referencing_symbols` 는 호출 지점만 주고 구현은 주지 않는다(F-535). 해당 없으면 `해당 없음 — <사유>`
 4. 각 호출자의 해당 라인 ±5줄 추출 (default param이 있으면 호출자의 default 값도 포함)
 5. 호출자가 참조하는 concrete 타입 목록 추출
+6. **주입 중복(F-786)** — PR 이 새로 주입한 의존성(Builder · Dependency 프로토콜 · init 파라미터 · 저장 프로퍼티)마다: 같은 클래스가 이미 받는 의존성 중 같은 사건을 내는 값이 있는가 — 그 의존성 프로토콜의 계약 주석(`///`)과 같은 상위 화면의 다른 자식 소비자를 본다. `## 주입 중복` 절에 `| 새 의존성 (file:line) | 이미 받는 의존성 · 같은 값 (file:line) | 근거 — 계약 주석 · 다른 소비자 (file:line) |` 로 적고, 없으면 `해당 없음 — <사유>`
 
 ⛔ 파일은 `## 호출` · `## 구현` 두 절로 쓴다 — 검사기가 두 절을 보고 `TODO` 자리표시를 거부한다. 구현 탐색은 **Lead 가 한다** — 리뷰 워커는 이 슬롯을 읽는다. 워커 tools 에 Serena 도구를 더 넣지 않는다 — 이미 가진 도구의 사용 규칙은 에이전트 본문 `## Symbol tools` 블록이 정한다(측정: 2026-11 감사 때 워커의 Serena 사용은 2/345 였다).
 

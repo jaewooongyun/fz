@@ -22,6 +22,7 @@ command -v git >/dev/null 2>&1 || { echo "git 이 없다" >&2; exit 2; }
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-stale-base.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP/t"; mkdir -p "$TMPDIR" || exit 2   # gather 가 만드는 head 고정 트리(pr-tree.txt)도 이 셀 정리에 들게
 
 REMOTE="$TMP/remote.git" SEED="$TMP/seed" CLONE="$TMP/clone"
 

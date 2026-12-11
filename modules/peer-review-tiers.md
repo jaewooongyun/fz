@@ -124,16 +124,19 @@ SIGNIFICANT_LINES=$((CHANGED_LINES - GENERATED_LINES))  # rename은 실 편집 �
 # 2. 모드 — --tier 명시가 최우선(묻지 않는다). 그 밖은 추천 → 추천 full 일 때만 질문 → light = Tier 1 · full = Tier 2
 #    MODE 는 Lead 가 미리 정할 수 있다: 모드 인자(light · full · --solo = light · --team = full) · /fz 명시 선택 · 신호어 — 그러면 묻지 않는다
 #    정본: modules/mode-gate.md(언제 묻나 · 질문 형식) · scripts/mode_gate.py(추천 임계)
-[[ "$OPTS" == *"--deep"* ]] && [ -z "${MODE:-}" ] && { MODE=full; MODE_SRC="--deep"; }   # 명시 인자(§ 언제 묻나 1) — 묻지 않는다
+#    MODE_SRC = 선택 출처 enum(mode-gate.md § 기록 — 슬롯 검사기 --source 가 받는 값 그대로 · F-787) · MODE_WHY = 사람용 한글 사유(tier.txt 에만)
+#    Lead 가 MODE 를 미리 정했으면 MODE_SRC 도 준다(/fz 경유 fz · 신호어 signal · 없으면 arg)
+[[ "$OPTS" == *"--deep"* ]] && [ -z "${MODE:-}" ] && { MODE=full; MODE_SRC=arg; MODE_WHY="--deep"; }   # 명시 인자(§ 언제 묻나 1) — 묻지 않는다
 if [ -n "$TIER_OPT" ]; then
-  TIER=$TIER_OPT; MODE_SRC="--tier"   # 사용자 명시 → 그대로. 위험 근거도 쓰지 않는다
+  TIER=$TIER_OPT; MODE_SRC=arg; MODE_WHY="--tier"   # 사용자 명시 → 그대로. 위험 근거도 쓰지 않는다
 else
   if [ -n "${TIER_AUTO_BLOCKED:-}" ]; then
     # ⛔ 판정 불가(BASE 부재 · diff 실패) — 변경량 0 으로 읽어 가볍게 기울지 않는다(F-385). 추천 없이 light + '측정 불가' 통보
     GATE_ARGS="peer --unmeasured"; RISK_CATS="측정 불가"   # risk.json 은 읽지 않는다(측정 못 한 diff · 지난 실행의 값일 수 있다) · 지우지도 않는다(launch smoke 등이 읽는다)
   else
     # 위험 카테고리는 추천 근거다(Tier 를 직접 올리지 않는다). ⛔ 인라인 grep 금지 — § 위험 판정. 경로는 절대경로로 해석한다
-    if ! python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/risk_scan.py" "${WORK_DIR}/diff.patch" --json > "${WORK_DIR}/risk.json"; then
+    #   --head 는 gather 와 같게 — 빼면 gather 가 쓴 risk.json 의 convention_deviations 가 사라진다(F-909 · 회귀 risk-scan run.sh 의 tier-rerun 셀)
+    if ! python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/risk_scan.py" "${WORK_DIR}/diff.patch" --json --head "${WORK_DIR}/head" > "${WORK_DIR}/risk.json"; then
       echo "⚠️ risk_scan 실패 — 위험 근거 없이 추천한다. tier.txt 에 기록"; rm -f "${WORK_DIR}/risk.json"
     fi
     GATE_ARGS="peer --lines $SIGNIFICANT_LINES --files $CHANGED_FILES"
@@ -145,24 +148,25 @@ else
   if [ -z "${MODE:-}" ] && [ "$REC" = full ]; then
     # § 언제 묻나 6 — 질문 전에 자율인지 본다. exit 0(PROCEED)만 자율 → 묻지 않고 light(추천 full 은 tier.txt · 기록에 남는다)
     if python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible >/dev/null 2>&1; then
-      MODE=light; MODE_SRC="자율(추천 full)"
+      MODE=light; MODE_SRC=autonomous; MODE_WHY="자율(추천 full)"
       echo "▶ light 로 진행 — 추천 full · 근거 mode-gate.json · 위험 $RISK_CATS · 질문 불가(자율 모드)"
     else
       # 질문에 보일 것: 근거(큼 · 복잡 두 절) · 위험 카테고리 · full 의 Workflow 구간 추정 · rename 위주(SIGNIFICANT 10 미만 + rename)면 그 사실
       MODE=$(AskUserQuestion "peer-review 를 full 로 할까요? — 추천 full · 근거 mode-gate.json · 위험 $RISK_CATS · rename 줄 $RENAMED_LINES" 2>/dev/null)
-      MODE_SRC="질문"
+      MODE_SRC=gate; MODE_WHY="질문"
       # 답이 light · full 이 아니면(질문 도구 없음 · 거부 · 오류 · 빈 답) 질문할 사람이 없다 — light(§ 언제 묻나 4 · 추천 full 은 남긴다)
-      case "$MODE" in light|full) ;; *) MODE=light; MODE_SRC="질문 불가(추천 full)"; echo "▶ light 로 진행 — 추천 full · 위험 $RISK_CATS · 질문 불가(답 없음)";; esac
+      case "$MODE" in light|full) ;; *) MODE=light; MODE_SRC=autonomous; MODE_WHY="질문 불가(추천 full)"; echo "▶ light 로 진행 — 추천 full · 위험 $RISK_CATS · 질문 불가(답 없음)";; esac
     fi
   elif [ -z "${MODE:-}" ]; then
     # § 언제 묻나 5 — 추천 light · 측정 불가는 묻지 않는다. 측정 불가를 '추천 light' 로 적지 않는다
-    MODE=light; MODE_SRC="통보(추천 ${REC:-없음})"
+    MODE=light; MODE_SRC=default; MODE_WHY="통보(추천 ${REC:-없음})"
     echo "▶ light 로 진행 — 추천 ${REC:-없음(측정 불가)} · 근거 mode-gate.json · 위험 $RISK_CATS"
   else
-    MODE_SRC="${MODE_SRC:-인자}"
+    MODE_SRC="${MODE_SRC:-arg}"; MODE_WHY="${MODE_WHY:-인자}"
   fi
   [ "$MODE" = full ] && TIER=2 || TIER=1
 fi
+case "${MODE_SRC:-}" in arg|fz|signal|autonomous|gate|default) ;; *) echo "⛔ MODE_SRC='${MODE_SRC:-}' 는 선택 출처 enum 이 아니다(arg · fz · signal · autonomous · gate · default)"; MODE_SRC=invalid;; esac
 
 # 3. --deep 옵션 처리 (Tier 2/3에서만 Cross-Critique 활성화)
 if [[ "$OPTS" == *"--deep"* ]]; then
@@ -171,7 +175,9 @@ if [[ "$OPTS" == *"--deep"* ]]; then
 fi
 
 echo "$TIER" > ${WORK_DIR}/tier.txt
-echo "rationale: SIGNIFICANT=$SIGNIFICANT_LINES (added=$ADDED+del=$DELETED-gen=$GENERATED_LINES) files=$CHANGED_FILES, recommend=${REC:-none}, mode=${MODE:-} via ${MODE_SRC}, deep=${OPTS}" >> ${WORK_DIR}/tier.txt
+echo "rationale: SIGNIFICANT=$SIGNIFICANT_LINES (added=$ADDED+del=$DELETED-gen=$GENERATED_LINES) files=$CHANGED_FILES, recommend=${REC:-none}, mode=${MODE:-} via ${MODE_SRC} (${MODE_WHY:-}), deep=${OPTS}" >> ${WORK_DIR}/tier.txt
+# 슬롯 검사 호출 줄 — 여기서 돌리지 않는다(브리프를 쓴 뒤 · SKILL.md Gather 5.5). 이 줄을 그대로 부른다(회귀: tier-input-single-source 의 slot 셀)
+echo "▶ 슬롯 검사(브리프 뒤): python3 \"${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py\" \"${WORK_DIR}\" --tier $TIER --recommended ${REC:-none} --source $MODE_SRC"
 ```
 
 ### 리뷰 표면 진단 — stale merge-base
@@ -297,12 +303,12 @@ Lead 단독으로 아래 perspectives 를 검토한다 (9 perspectives 중 선�
 1. Architecture Decision
 2. Functional Decomposition
 3. Modern API
-4. Requirements Alignment
+4. Requirements Alignment — PR 이 같은 정책(멈춤 · 측정 · 노출 조건)을 화면 N 개에 새로 걸면 화면 × 덮는 상태 표를 만든다: 한 화면에서 센 상태 종류(스켈레톤 · 오류 · 패널 · 모달 · 백그라운드)를 다른 화면마다 있음 · 없음 · 처리로 채우고, 표를 review.json `axisCoverage` 에 화면마다 한 행 `{axis: "<정책> · <화면>", status, note: 상태별 칸}` 으로 병합본 행 뒤에 덧붙인다 — status 는 빠진 상태가 있으면 `finding` · 다 처리면 `none` · 못 본 화면은 `gap`(다른 값은 '판정 안 한 축' 으로 센다 · 병합본 행이 빠지면 검사기가 거부한다 · F-792 — risk.json `runtime_axes` 에 on_change 가 뜨면 같은 표)
 5. ⭐ **Concurrency Safety — Level 1(트리거 스캔)**
 
 **조건부 2**
 6. Refactoring Completeness — 리팩토링·치환·제거가 diff 에 있을 때
-7. Dependency Impact — import·DI·초기화 경로가 바뀔 때
+7. Dependency Impact — import·DI·초기화 경로가 바뀔 때 · 새로 주입한 의존성마다 같은 클래스가 이미 받는 의존성이 같은 사건을 내는지 묻는다(계약 주석 · 다른 자식 소비자 — F-786)
 
 **형제 대조 1** (Tier 무관 — F-516)
 8. Sibling Convention — `evidence-convention.md` 를 발견 입력으로 읽고 행마다 Gate 4.9 `[관례 이탈]` 로 판정한다(INCLUDE 이슈가 없어도). 빠진 guard 가 동작을 바꾸면 bug, 의도를 모르면 intent-question 이고 measure 에 형제 N:M 을 적는다. 파일이 없으면 review-report 에 `형제 대조 UNRUN — head/ 없음` 을 남긴다(0건으로 적지 않는다)
@@ -545,7 +551,7 @@ Stage 2: arch ↔ quality id-기반 교차 severity 조정 (correctness 불참)
          false_positive 판정은 실측 인용 필수
 Stage 3: review-counter DA — issues 반론 + strengths 도전
 → 반환 { …, crossAdjustments, strengthChallenges, distribution } → Lead가 Matrix에 반영
-→ Lead: GPT DA ×1 추가 — kind `peer-da`(`gpt-call.sh peer-da --cd "${WORK_DIR}" --out "${WORK_DIR}/gpt-da-result.json" --prompt-file …` — challenger 결과를 덮지 않는다). 프롬프트는 `modules/fz-gpt-subcommands-aux.md` § final 의 DA 모드 형태(이슈 목록 · agree|challenge|supplement|reverse), 역할 · `gpt_peer_review_schema` 는 kind 가 정한다
+→ Lead: GPT DA ×1 추가 — kind `peer-da`(`gpt-call.sh peer-da --cd "$(cat "${WORK_DIR}/pr-tree.txt")" --out "${WORK_DIR}/gpt-da-result.json" --prompt-file …` — challenger 결과를 덮지 않는다). 프롬프트는 `modules/fz-gpt-subcommands-aux.md` § final 의 DA 모드 형태(이슈 목록 · agree|challenge|supplement|reverse), 역할 · `gpt_peer_review_schema` 는 kind 가 정한다
 ```
 
 > SendMessage 실시간 멀티턴 수렴은 **고정 1-pass 교차로 대체**됐다 (충실도 trade-off — 은폐하지 않고 명시). 라운드 의미론은 `workflows/review-live.js` 가 구현한다.

@@ -25,8 +25,12 @@
 #   mode    펜스 bash 블록 **전체**(`### 자동 선택 실행 bash` 의 ```bash ~ ```)를 tier.txt rationale 까지 실행한다(2026-11-12 —
 #           추천 full 일 때만 질문 · 질문 전 autonomy_decide · 빈 답 · 도구 없음 → light · --deep 단독 = full).
 #           입력 경로 3개(snapshot pr-meta.json · PR 번호 gh stub · branch) × 질문 · 자율 · 명시 인자 사례
+#           tier.txt 의 `via <출처>` 는 선택 출처 enum(mode-gate.md § 기록) · 괄호 안이 한글 사유(F-787)
+#   slot    정본 bash 출력 → 슬롯 검사기 왕복(F-787) — 블록이 끝에 찍는 `▶ 슬롯 검사(브리프 뒤): …` 줄을 그대로 실행한다.
+#           출처마다(default · autonomous · gate · arg) 유효한 Tier 1 근거 폴더에서 exit 0 이고, 검사기가 연 실행 기록(FZ_RUN_STATE 임시)의
+#           source 가 그 enum 이어야 한다. 기준(한글 MODE_SRC)은 argparse 거부(exit 2)로 FAIL
 #
-# usage: run.sh [--tree <플러그인 트리>] [--cells S,V,F,branch,mode]   (기본: 이 fixture 가 든 트리 · 전 셀 — health-check 는 인자 없이 부른다)
+# usage: run.sh [--tree <플러그인 트리>] [--cells S,V,F,branch,mode,slot]   (기본: 이 fixture 가 든 트리 · 전 셀 — health-check 는 인자 없이 부른다)
 #   --tree 는 읽을 문서(modules/peer-review-tiers.md)만 바꾼다
 # exit: 0 전건 통과 / 1 불일치 / 2 실행 오류
 #   ⛔ 판정 줄 없이 끝나면(셸 오류 등) 1 이 아니라 2 로 낸다 — 1 은 단언 불일치만 뜻한다
@@ -46,7 +50,7 @@ trap finish EXIT
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TREE="$HERE/../../../.."
-CELLS="S,V,F,branch,mode"
+CELLS="S,V,F,branch,mode,slot"
 while [ $# -gt 0 ]; do
   case "$1" in
     --tree) [ $# -ge 2 ] || { echo "--tree 에 경로가 없다" >&2; exit 2; }
@@ -56,7 +60,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 for c in $(printf '%s' "$CELLS" | tr ',' ' '); do
-  case "$c" in S|V|F|branch|mode) ;; *) echo "알 수 없는 셀: $c (지원: S,V,F,branch,mode)" >&2; exit 2 ;; esac
+  case "$c" in S|V|F|branch|mode|slot) ;; *) echo "알 수 없는 셀: $c (지원: S,V,F,branch,mode,slot)" >&2; exit 2 ;; esac
 done
 want() { case ",$CELLS," in *",$1,"*) return 0 ;; esac; return 1; }
 DOC="$TREE/modules/peer-review-tiers.md"
@@ -250,7 +254,7 @@ fi
 # ⛔ 블록 **전체**를 tier.txt rationale 까지 실행한다 — 분기 블록에서 멈추면 아래 단락이 덮는 결함이 통과한다.
 #    추출: `### 자동 선택 실행 bash` 뒤 첫 ```bash ~ ```. 못 찾으면 실행 오류(2).
 #    stub: AskUserQuestion = 호출 기록 + env ASK_ANSWER 로 답(NO_ASK=1 이면 정의하지 않는다 — 질문 도구 없음) · gh = 큰 PR 값
-if want mode; then
+if want mode || want slot; then
   BLOCK_ALL=$(awk 'index($0, "### 자동 선택 실행 bash") {h = 1; next} h && /^```bash/ {s = 1; next} s && /^```$/ {exit} s' "$DOC")
   [ -n "$BLOCK_ALL" ] || { echo "자동 선택 bash 블록 추출 실패: $DOC" >&2; exit 2; }
   MR="$TMP/mrepo"
@@ -305,16 +309,18 @@ tail -1 "$WORK_DIR/tier.txt" 2>/dev/null
   }
   meta "$TMP/m-small" 120 1
   meta "$TMP/m-big" 1500 25
+fi
+if want mode; then
   o=$(run_all 101 "$(snap 101 "$TMP/m-small")")
   mcase "snapshot 추천 light → 통보" 1 0 "$o" "Tier 입력 = gather snapshot" "▶ light 로 진행 — 추천 light" "recommend=light" "risk_scan 실패"
   o=$(run_all 102 "$(snap 102 "$TMP/m-big")" ASK_ANSWER=full)
-  mcase "snapshot 추천 full + 답 full" 2 1 "$o" "recommend=full" "via 질문" "!▶ light"
+  mcase "snapshot 추천 full + 답 full" 2 1 "$o" "recommend=full" "via gate (질문)" "!▶ light"
   o=$(run_all 103 "$(snap 103 "$TMP/m-big")" ASK_ANSWER=)
-  mcase "snapshot 추천 full + 빈 답 → light" 1 1 "$o" "recommend=full" "질문 불가(추천 full)"
+  mcase "snapshot 추천 full + 빈 답 → light" 1 1 "$o" "recommend=full" "via autonomous (질문 불가(추천 full))"
   o=$(run_all 104 "$(snap 104 "$TMP/m-big")" NO_ASK=1)
-  mcase "snapshot 추천 full + 질문 도구 없음 → light" 1 0 "$o" "recommend=full" "질문 불가(추천 full)"
+  mcase "snapshot 추천 full + 질문 도구 없음 → light" 1 0 "$o" "recommend=full" "via autonomous (질문 불가(추천 full))"
   o=$(run_all 105 "$(snap 105 "$TMP/m-big")" FZ_AUTONOMY=autonomous ASK_ANSWER=full)
-  mcase "snapshot 추천 full + 자율 → 묻지 않고 light" 1 0 "$o" "recommend=full" "자율(추천 full)"
+  mcase "snapshot 추천 full + 자율 → 묻지 않고 light" 1 0 "$o" "recommend=full" "via autonomous (자율(추천 full))"
   o=$(run_all 123 "$TMP/w-gh" ASK_ANSWER=full)
   if command grep -q -- '--json additions' "$TMP/gh.log"; then
     mcase "gh 경로(snapshot 없음) 추천 full + 답 full" 2 1 "$o" "recommend=full" "!Tier 입력 = gather snapshot"
@@ -328,11 +334,49 @@ tail -1 "$WORK_DIR/tier.txt" 2>/dev/null
   mkdir -p "$TMP/w-bad2" && echo '{"categories":["stale-cat"]}' > "$TMP/w-bad2/risk.json" && o=$(run_all feature/no-such-branch "$TMP/w-bad2")
   mcase "branch 측정 불가 + 옛 risk.json → 위험도 측정 불가" 1 0 "$o" "위험 측정 불가" "!stale-cat"
   o=$(run_all 106 "$(snap 106 "$TMP/m-small")" OPTS=--deep)
-  mcase "--deep 단독 → full = Tier 3" 3 0 "$o" "via --deep"
+  mcase "--deep 단독 → full = Tier 3" 3 0 "$o" "via arg (--deep)"
   o=$(run_all 107 "$(snap 107 "$TMP/m-small")" MODE=full)
-  mcase "명시 MODE=full → Tier 2" 2 0 "$o" "via 인자"
+  mcase "명시 MODE=full → Tier 2" 2 0 "$o" "via arg (인자)"
   o=$(run_all 108 "$(snap 108 "$TMP/m-small")" TIER_OPT=0)
-  mcase "명시 --tier 0 → Tier 0" 0 0 "$o" "via --tier"
+  mcase "명시 --tier 0 → Tier 0" 0 0 "$o" "via arg (--tier)"
+fi
+
+# ── slot: 정본 bash 출력 → 슬롯 검사기 --source 왕복 (F-787) ─────────────────────
+# ⛔ 블록이 찍은 호출 줄을 **그대로** 실행한다 — 손으로 베낀 인자로는 문서 쪽 값이 바뀐 것을 못 잡는다.
+#    폴더 = 블록이 tier.txt 를 쓴 WORK_DIR 에 Tier 1 요구 슬롯(검사기가 표에서 읽은 목록) · tools.md 첫 줄을 채운 것.
+#    빈 폴더면 UNRUN 도 exit 2 라 argparse 거부와 갈리지 않는다 — 유효 폴더에서 exit 0 과 실행 기록 source 를 함께 본다
+if want slot; then
+  slot_case() {  # $1 이름 $2 기대 source $3 블록 출력
+    local name="$1" want_src="$2" out="$3" line wd st rc src
+    line=$(printf '%s\n' "$out" | sed -n 's/^▶ 슬롯 검사(브리프 뒤): //p' | head -1)
+    [ -n "$line" ] || { fail "slot $name" "호출 줄 없음"; return; }
+    wd=$(sed -n 's/^RESULT WD=//p' <<< "$out" | head -1)
+    python3 - "$TREE" "$wd" <<'PYS' || { fail "slot $name" "근거 폴더 준비 실패"; return; }
+import os, sys
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts"))
+import check_evidence_slots as c
+wd = sys.argv[2]
+os.makedirs(os.path.join(wd, "evidence"), exist_ok=True)
+for i in c.required_slots(c.TIERS_DOC, 1) or []:
+    open(os.path.join(wd, "evidence", i + ".md"), "w").write("x\n")
+open(os.path.join(wd, "evidence", "tools.md"), "w").write("[Serena 미사용 — 시험] · context7 목록✓ · sc 목록✓ · seq 목록✓ · pr-review 목록✓ · 스택 스킬 없음\n")
+PYS
+    st="$TMP/slot-runs-$name"
+    rc=$(env -u CLAUDE_CODE_SESSION_ID FZ_RUN_STATE="$st" bash -c "$line" >/dev/null 2>"$TMP/slot.err"; echo $?)
+    src=$(python3 -c "import glob,json,sys;m=[json.load(open(p)) for p in glob.glob(sys.argv[1]+'/**/open/*.json',recursive=True)];print(','.join(str(x.get('source')) for x in m))" "$st" 2>/dev/null)
+    if [ "$rc" = 0 ] && [ "$src" = "$want_src" ]; then pass "slot $name" "exit 0 · 기록 source=$src"
+    else fail "slot $name" "exit $rc · 기록 source=${src:-없음}(기대 $want_src) · $(head -c 160 "$TMP/slot.err" | tr '\n' ' ')"; fi
+  }
+  slot_run() {  # $1 사례 $2… env — run_all 과 같고 WORK_DIR 을 RESULT WD 줄로 덧붙인다
+    local n="$1" wd; wd="$(snap "s$1" "$TMP/m-$2")"; shift 2
+    printf '%s\nRESULT WD=%s\n' "$(run_all "$n" "$wd" "$@")" "$wd"
+  }
+  slot_case "추천 light → default" default "$(slot_run 201 small)"
+  slot_case "자율 → autonomous" autonomous "$(slot_run 202 big FZ_AUTONOMY=autonomous)"
+  slot_case "빈 답 → autonomous" autonomous "$(slot_run 203 big ASK_ANSWER=)"
+  slot_case "질문 답 light → gate" gate "$(slot_run 204 big ASK_ANSWER=light)"
+  slot_case "명시 MODE=light → arg" arg "$(slot_run 205 small MODE=light)"
+  slot_case "명시 --tier 1 → arg" arg "$(slot_run 206 small TIER_OPT=1)"
 fi
 
 echo ""

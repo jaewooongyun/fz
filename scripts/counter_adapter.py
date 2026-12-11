@@ -9,7 +9,7 @@ review-live 를 `counter: 'off'` 로 돌리면 Stage 3(opus counter)을 빼고 `
               GPT DA 프롬프트를 만든다. findings 는 병합 표지(finalSeverity · crossVerdict · crossNote · counterVerdict ·
               counterNote)를 걷어 counter 가 받던 모양 그대로 둔다
   2. (Lead)   정문으로 기존 DA kind 를 부른다:
-              gpt-call.sh peer-da --cd {WORK_DIR} --out {WORK_DIR}/gpt-da-result.json --prompt-file {prompt}
+              gpt-call.sh peer-da --cd {조상에 CLAUDE.md · AGENTS.md 가 없는 트리 — F-907} --out {WORK_DIR}/gpt-da-result.json --prompt-file {prompt}
   3. convert  GPT 응답(gpt_peer_review_schema)을 review-live CounterSchema(challenges[target · verdict · note] ·
               missedFindings)로 옮긴다. action 대응: agree · supplement → uphold / challenge · reverse → refute
               (원래 action 은 challenge 의 gptAction 에 남긴다 — 병합에는 쓰지 않는다)

@@ -15,7 +15,8 @@ command -v git >/dev/null 2>&1 || { echo "SETUP git 이 없다"; exit 3; }
 
 REPO="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-mb.XXXXXX")" || exit 3
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-mb-work.XXXXXX")" || exit 3
-trap 'rm -rf "$REPO" "$WORK"' EXIT
+TREES="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-mb-trees.XXXXXX")" || exit 3; export TMPDIR="$TREES"   # gather 가 만드는 head 고정 트리(pr-tree.txt)도 이 셀 정리에 들게
+trap 'rm -rf "$REPO" "$WORK" "$TREES"' EXIT
 
 cd "$REPO" || exit 3
 git init -q -b main . && git config user.email t@t.t && git config user.name t || { echo "SETUP git init 실패"; exit 3; }

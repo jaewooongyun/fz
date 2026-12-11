@@ -53,7 +53,8 @@ SKILL="$TREE/skills/fz-peer-review/SKILL.md" GATHER="$TREE/skills/fz-peer-review
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-step05.XXXXXX")" || { echo "SETUP 임시 폴더 실패"; exit 3; }
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/home" "$TMP/shim" || exit 3
+mkdir -p "$TMP/home" "$TMP/shim" "$TMP/t" || exit 3
+export TMPDIR="$TMP/t"   # gather 가 만드는 head 고정 트리(pr-tree.txt)도 이 셀 정리에 들게
 : > "$TMP/gitconfig" || exit 3
 export HOME="$TMP/home" GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
        GIT_ALLOW_PROTOCOL=file FZ_STEP05_FIXTURE=1 FZ_STEP05_PR=7

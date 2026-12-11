@@ -45,6 +45,9 @@ Harness 칸(experiment-log.md §5.4 손 기록을 대신한다 — 판정은 fz_
                          0 은 그 Gate 가 돌았을 때만 적는다 · 돌지 않은 Gate 는 `GATE=-`(행에 null — 미실행) · 적지 않으면 미기록
                          fz-review 가 이 인자 없이 끝나면 작업 폴더 review/self-review.md 의 `## Harness Metrics` 표를 읽어 채운다.
                          리뷰 계열(fz-review · fz-peer-review)이 끝내 Gate 칸 없이 completed 로 끝나면 stderr 에 GATE_ISSUES_MISSING 한 줄(막지 않는다)
+  기록 트리거(F-793)    fz-peer-review completed 는 작업 폴더 merged.json 의 GPT 단독 후보(summary.attribution.gpt_only)를 세고, 그 수가 1 이상인데
+                         레지스트리(env FZ_FINDINGS_ROOT 의 entries/*.md)에 이 시도 시작 뒤 쓴 파일이 0 이면 stderr 에 FINDINGS_NUDGE 한 줄(막지 않는다).
+                         검사기 exit 2 · 0건 재측정은 기록이 남지 않아 '미측정' 으로 적는다 · 레지스트리 env · entries/ 가 없으면 내지 않는다(레지스트리 없는 사용자)
   --findings gpt=N,claude=N,convergent=N
                          교차 검증 발견 수 → 행 findings {gpt_unique_findings, claude_unique_findings,
                          convergent_findings, total_findings}. 셋 다 준다 — total 은 셋의 합으로 계산하고 받지 않는다
@@ -597,6 +600,10 @@ def cmd_end(args, env) -> int:
         if gates is None and args.skill in REVIEW_SKILLS and args.status == "completed":
             print(f"GATE_ISSUES_MISSING {args.skill} — Gate 칸 없이 끝났다(리포트 Gate 기여도의 기록 덮임에서 빠진다 · 막지 않는다)",
                   file=sys.stderr)
+        if args.skill == "fz-peer-review" and args.status == "completed":
+            note = findings_nudge(args.work_dir, _epoch(read_marker(path).get("started_at")), env)
+            if note:
+                print(note, file=sys.stderr)
         sizes = (plan_size(args.work_dir) if args.skill in PLAN_SIZE_AT_END
                  else read_marker(path).get("plan_size") if args.skill in PLAN_SIZE_AT_START else None)
         row = close_marker(pdir, path, rid, attempt, args.status, now_iso(), env, args.projects_root,
@@ -604,6 +611,25 @@ def cmd_end(args, env) -> int:
                            gate_issues=gates, findings=args.findings, plan_sizes=sizes)
     print(f"RUN {rid} attempt {attempt} {args.status}" if row else f"RUN {rid} already ended (attempt {attempt})")
     return 0
+
+
+def findings_nudge(work_dir, since, env):
+    """피어 리뷰 기록 트리거 대조(F-793) — 문장 규칙만으로는 두 번(F-708 · F-793) 그 턴에 적지 않았다. GPT 단독 후보가 있는데
+    이 시도 시작(since · epoch) 뒤 레지스트리 entries/ 에 쓴 파일이 0 이면 경고 한 줄. 레지스트리(FZ_FINDINGS_ROOT/entries)가 없으면 내지 않는다."""
+    wd = real_work_dir(work_dir)
+    try:
+        gpt_only = json.loads(Path(wd, "merged.json").read_text(encoding="utf-8"))["summary"]["attribution"]["gpt_only"] if wd else None
+    except (OSError, ValueError, KeyError, TypeError):
+        gpt_only = None
+    if not isinstance(gpt_only, int) or gpt_only < 1:
+        return None
+    root = env.get("FZ_FINDINGS_ROOT")
+    if not root or since is None or not Path(root, "entries").is_dir():   # 레지스트리 없는 사용자 — fz-guard FR 과 같이 env 가 있을 때만
+        return None
+    if any(f.stat().st_mtime >= since for f in Path(root, "entries").glob("*.md")):
+        return None
+    return (f"FINDINGS_NUDGE fz-peer-review — GPT 단독 후보 {gpt_only}(merged.json) · 검사기 exit 2 · 0건 재측정 미측정 · 레지스트리 신규 엔트리 "
+            "0(이 시도 시작 뒤 쓴 entries/*.md) — 이번 실행의 기록 트리거를 fz-findings 에 적었는가(F-793 · 막지 않는다)")
 
 
 def open_elsewhere(env, skill: str, pid: str) -> str:
@@ -1199,6 +1225,24 @@ def self_test() -> int:
             want = [(0, 1), (0, 1), (0, 0), (0, 0), (0, 0)]
             return notes == want, f"notes={notes}"
 
+        def c_findings_nudge():   # F-793 — GPT 단독 후보 1 · 레지스트리 새 파일 0 → 한 줄 · 새 파일 1 · GPT 단독 0 · 레지스트리 env 없음이면 없음
+            st, reg = base / "s-nudge", base / "reg-nudge"
+            (reg / "entries").mkdir(parents=True)
+            got = []
+            for name, gpt_only, write in (("a", 1, False), ("b", 1, True), ("c", 0, False), ("d", 1, None)):
+                wd = base / f"wd-nudge-{name}"
+                wd.mkdir()
+                (wd / "merged.json").write_text(json.dumps({"summary": {"attribution": {"gpt_only": gpt_only}}}), encoding="utf-8")
+                start(st, "fz-peer-review", wd)
+                if write:
+                    (reg / "entries" / "F-001-x.md").write_text("---\nid: F-001\n---\n", encoding="utf-8")
+                proc = subprocess.run(argv("end", "--skill", "fz-peer-review", "--work-dir", str(wd), "--status", "completed"),
+                                      env={k: v for k, v in dict(env_for(st), FZ_FINDINGS_ROOT=str(reg)).items() if write is not None or k != "FZ_FINDINGS_ROOT"},
+                                      capture_output=True, text=True, timeout=120,
+                                      stdin=subprocess.DEVNULL)
+                got.append((proc.returncode, proc.stderr.count("FINDINGS_NUDGE"), "신규 엔트리 0(" in proc.stderr))
+            return got == [(0, 1, True), (0, 0, False), (0, 0, False), (0, 0, False)], f"got={got}"
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1207,7 +1251,7 @@ def self_test() -> int:
                  ("harness-fields", c_harness_fields), ("skill-alias", c_skill_alias),
                  ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
-                 ("gate-missing-note", c_gate_missing_note))
+                 ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge))
         passed = 0
         for name, fn in cases:
             try:
