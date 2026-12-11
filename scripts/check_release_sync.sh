@@ -1419,6 +1419,21 @@ else
   note "CHANGELOG v$CV finding 표에 빈 칸이 있다 (로그: $NLOG)"
 fi
 
+# ④-0 빠른 대조 먼저(F-853) — 제약 부하 상한(measure_constraint_load --ceiling · 1초 안팎)을 넘으면 긴 health-check 를 돌지 않고
+#    곧장 끝낸다. 같은 대조가 health-check 러너(health/constraint-ceiling) 안에만 있어 전체 실행 끝에서야 실패로 알렸다.
+#    동결 파일이 없는 트리는 건너뛴다 — health-check 가 그 러너로 판정한다
+CEIL_FILE="tests/fixtures/constraint-ceiling.json"
+if [ -f "$CEIL_FILE" ]; then
+  CL_OUT="$(python3 scripts/measure_constraint_load.py "$ROOT_DIR" --ceiling "$CEIL_FILE" 2>&1)"; CL_CODE=$?
+  case "$CL_CODE" in
+    0) echo "  ✅ 제약 부하 상한 — $(printf '%s\n' "$CL_OUT" | tail -1)" ;;
+    1) note "제약 부하 상한 초과 — health-check 를 돌지 않고 끝낸다: $(printf '%s\n' "$CL_OUT" | grep '^FAIL' | head -2 | tr '\n' ' ')(의도한 증가면 --freeze --only)"
+       rm -f "$HLOG"; finish ;;
+    *) unrun_note "제약 부하 상한 대조 exit $CL_CODE — $(printf '%s\n' "$CL_OUT" | tail -1)"
+       rm -f "$HLOG"; finish ;;
+  esac
+fi
+
 # ④ health-check — 이번 변경이 기존 계약을 깨지 않았는가. 같은 트리를 health-check 전체가 통과한 기록(health_select.py
 #    --record-pass)이 있으면 다시 돌지 않는다 · 기록 있는 조상과의 차이만 있으면 그 차이로 고른 검사만 돈다(선택기가 전체를
 #    고르면 전체) · 기록이 없거나 작업 트리가 더럽거나 FZ_HEALTH_FRESH 가 서면 전체다

@@ -19,7 +19,7 @@
 #   --block <이름>     : 그 블록 하나만 돌리고 멈춘다 — fixture 전용, 초록으로 끝나지 않는다(실패 1 · 그 외 2)
 #                        ledgers = 2.7 게이트 원장(tests/fixtures/health/own-ledgers) · gate-selftest = 2.5 게이트 self-test(tests/fixtures/health/gate-fail-detail)
 #                        stop-hook = 2.6 Stop hook 계약(tests/fixtures/health/gate-fail-detail)
-#   --changed <경로>   : 바뀐 경로(반복 가능) — scripts/health_select.py 가 검사를 고른다. 전부 문서면 부분 실행, 아니면 전체
+#   --changed <경로>   : 바뀐 경로(반복 가능) — scripts/health_select.py 가 검사를 고른다. 전부 문서이거나 얕은 scripts/ 파일이면 부분 실행, 아니면 전체
 #   --changed-from <파일> : 바뀐 경로 목록 파일(한 줄에 하나 — `git diff --name-only` 출력 그대로 · `--name-status` 면 이동 · 삭제가 있을 때 전체)
 #   --ship             : 출하 — 경로와 무관하게 전체 실행(출하 게이트는 언제나 전체다)
 #   --select-only      : 선택 결과(HEALTH-SELECT 줄)만 출력하고 exit 0 — 검사를 돌리지 않는다
@@ -378,6 +378,8 @@ if [ "$SELECT" -eq 1 ]; then
       lint_contracts.py|lint_recurrence.py|lint_doc_freshness.py|check_single_source.py|check_finding_contracts.py) ;;
       tests/workflows/*.js|tests/lib/*.test.js|tests/fixtures/*/*/run.sh|tests/fixtures/*/run.sh)
         [ -f "$ROOT/$c" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 러너: $c" >&2; exit 2; } ;;
+      selftest:scripts/*.py|selftest:scripts/*.sh|selftest:scripts/*.js)   # F-861 — 바뀐 스크립트의 self-test
+        [ -f "$ROOT/${c#selftest:}" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 스크립트: ${c#selftest:}" >&2; exit 2; } ;;
       *) echo "⛔ 선택기 출력 계약 위반 — 모르는 검사: $c" >&2; exit 2 ;;
     esac
     SEL_LIST+=("$c")
@@ -400,6 +402,16 @@ if [ "$SELECT" -eq 1 ]; then
     want check_single_source.py && chk_single_source
     want check_finding_contracts.py && chk_finding_contracts
     want lint_recurrence.py && chk_recurrence
+    for c in "${SEL_LIST[@]}"; do
+      case "$c" in
+        selftest:*)
+          st="${c#selftest:}"
+          case "$st" in *.py) run=(python3) ;; *.sh) run=(bash) ;; *) run=(node) ;; esac
+          ST_OUT="$(cd "$ROOT" && "${run[@]}" "$st" --self-test 2>&1)"; ST_CODE=$?
+          record3 "바뀐 스크립트 self-test (${st#scripts/})" "$ST_CODE" "$ST_OUT" "$(printf '%s\n' "$ST_OUT" | grep -v '^[[:space:]]*$' | tail -1)" \
+            "⛔ $(printf '%s\n' "$ST_OUT" | grep -E 'FAIL|Traceback' | head -2 | tr '\n' ' ')" ;;
+      esac
+    done
     report_and_exit "⛔ 부분 실행(PARTIAL) — 출하 게이트 아님 · 선택 ${#SEL_LIST[@]}개"
   fi
 fi

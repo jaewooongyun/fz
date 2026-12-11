@@ -11,6 +11,10 @@
     여기 있다) · 문서가 아닌 모든 경로(미분류 = 전체 · 루트 밖 경로 포함)
   · 문서 = guides/ · modules/ · skills/ · docs/ 아래 `.md` 와 루트 CLAUDE.md · README.md · CHANGELOG.md
   · 부분(subset) — 경로가 전부 문서일 때: 문서 lint 4종(항상) + 바뀐 문서에 기대는 러너
+  · 스크립트 부분(F-861) — 문서 밖 경로가 전부 `scripts/<파일>` 코드일 때: 위에 더해 그 스크립트의 self-test(`selftest:scripts/<파일>`)와
+    원문 묶음(아래 정의 · 한 단계)이 그 스크립트 이름을 적거나 import 하는 러너. 다음은 전체다 — 하네스(health-check · 선택기 ·
+    러너 실행기) · 그 스크립트를 부르는 코드(scripts/ · tests/lib/ · hooks/)가 다시 불리는 스크립트(묶음 한 단계 밖으로 닿는다) ·
+    고른 러너와 self-test 가 0
   ⛔ 분류는 경로 **문자열**로만 한다 — 지운 파일도 바뀐 경로다(존재 여부를 보지 않는다).
   · `git diff --name-status` 줄(`R100<탭>옛<탭>새` · `D<탭>경로` · `M<탭>경로`)도 받는다 — 이동(R) · 복사(C) · 삭제(D)가
     하나라도 있으면 전체다(F-512 — 파일을 옮긴 단계에서 표적 테스트 통과를 경계 검사로 갈음해 기준선 lint 실패를 놓쳤다)
@@ -67,6 +71,10 @@ ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루�
 LINTS = ("lint_contracts.py", "lint_recurrence.py", "lint_doc_freshness.py", "check_single_source.py")
 # 문서만 바꾼 변경에도 늘 돈다 — 계약 표는 문서 문구를 잰다(표 파일만 읽어 러너 의존 탐지에 걸리지 않는다)
 DOC_ALWAYS = ("check_finding_contracts.py",)
+# F-861 — 스크립트 부분 실행에서 빼는 하네스(바뀌면 선택 · 실행 자체가 바뀐다) · 호출 색인을 만드는 폴더(러너 묶음 밖 코드)
+SCRIPT_HARNESS = ("health-check.sh", "health_select.py", "run_runners.py")
+CALLER_TOPS = ("scripts", "tests/lib", "hooks")
+SCRIPT_NAME = re.compile(r"(?<![\w.-])([\w.-]+\.(?:py|sh|js|mjs|cjs))(?![\w-])")
 INFRA_DIRS = ("scripts", "schemas", "workflows", "tests", "hooks", ".claude-plugin", "gpt-skills", "templates", "agents")
 DOC_DIRS = ("guides", "modules", "skills", "docs")
 ROOT_DOCS = ("CLAUDE.md", "README.md", "CHANGELOG.md")
@@ -248,6 +256,36 @@ def depends(text: str, doc: str):
 STATUS_RE = re.compile(r"([ACDMRTUX])(\d*)\t(.+)\Z")
 
 
+def named_code(text: str) -> set:
+    """원문이 이름으로 적거나 import 하는 코드 파일 이름(basename) — `X.py` · `import X` 는 둘 다 `X.py` 다."""
+    out = set(SCRIPT_NAME.findall(text))
+    for m in PY_IMPORT.finditer(text):
+        names = [m.group(1)] if m.group(1) else [n.strip().split(" ")[0] for n in m.group(2).split(",")]
+        out |= {f"{n}.py" for n in names if n}
+    return out
+
+
+def _script_shape(rel) -> bool:
+    return rel is not None and rel.count("/") == 1 and rel.startswith("scripts/") and rel.endswith(CODE_EXT)
+
+
+def script_deep(root: Path, names: set):
+    """바뀐 스크립트를 부르는 코드가 다시 불리면 그 사슬(이름) — 러너 묶음(한 단계)이 못 보는 깊이라 전체로 보낸다. 없으면 None."""
+    callers = {}
+    for top in CALLER_TOPS:
+        base = root / top
+        for p in sorted(base.rglob("*")) if base.is_dir() else []:
+            if p.is_file() and p.name.endswith(CODE_EXT) and p.name not in SCRIPT_HARNESS:
+                for n in named_code(_read(p)) - {p.name}:
+                    callers.setdefault(n, set()).add(p.name)
+    for n in sorted(names):
+        for c in sorted(callers.get(n, ())):
+            up = callers.get(c, set()) - names   # 바뀐 스크립트로 돌아오는 고리(서로 이름을 적은 짝)는 깊이가 아니다
+            if up:
+                return f"{n}<-{c}<-{sorted(up)[0]}"
+    return None
+
+
 def decide(paths: list[str], ship: bool, root: Path):
     """-> (mode, reason, [(check, by)])."""
     if ship:
@@ -266,18 +304,36 @@ def decide(paths: list[str], ship: bool, root: Path):
         plain.extend(parts)
     paths = plain
     rels = [norm(p, root) for p in paths]
-    other = [(p, kind(r)) for p, r in zip(paths, rels) if kind(r) != "doc"]
-    if other:
-        p, k = other[0]
-        return "full", f"{k}:{p.strip()}" + (f" (+{len(other) - 1})" if len(other) > 1 else ""), []
-    docs = sorted(set(rels))
+    other = [(p, r, kind(r)) for p, r in zip(paths, rels) if kind(r) != "doc"]
+
+    def full_other(extra=""):
+        p, _, k = other[0]
+        return "full", f"{k}:{p.strip()}" + (f" (+{len(other) - 1})" if len(other) > 1 else "") + extra, []
+    if other and not all(_script_shape(r) for _, r, _ in other):
+        return full_other()
+    scripts = sorted({r for _, r, _ in other})
+    names = {r.split("/", 1)[1] for r in scripts}
+    if names & set(SCRIPT_HARNESS):
+        return full_other(" (하네스)")
+    deep = script_deep(root, names) if names else None
+    if deep:
+        return full_other(f" (deep {deep})")
+    docs = sorted({r for r in rels if kind(r) == "doc"})
     checks = [(lint, "always") for lint in LINTS + DOC_ALWAYS]
+    picked = [(f"selftest:{r}", "changed") for r in scripts if "--self-test" in _read(root / r)]
     for rel in runners(root):
         srcs = level0(root, rel)
         bundle = srcs + hops(root, srcs)
         texts = [(s, _read(s)) for s in bundle]
         by = None
-        for d in docs:
+        for s, t in texts if names else []:
+            if s.name in SCRIPT_HARNESS:   # health-check 는 스크립트 이름을 전부 적는다(self-test 목록) — 그 러너가 바뀐 스크립트를 부르는 것은 아니다
+                continue
+            hit = sorted(names & named_code(t))
+            if hit:
+                by = f"script:{hit[0]}@{s.relative_to(root).as_posix()}"
+                break
+        for d in docs if by is None else []:
             for s, t in texts:
                 rule = depends(t, d)
                 if rule:
@@ -286,8 +342,12 @@ def decide(paths: list[str], ship: bool, root: Path):
             if by:
                 break
         if by:
-            checks.append((rel, by))
-    return "subset", f"doc-only:{len(docs)}", checks
+            picked.append((rel, by))
+    if not scripts:
+        return "subset", f"doc-only:{len(docs)}", checks + picked
+    if not picked:
+        return full_other(" (러너 · self-test 0)")
+    return "subset", f"scripts:{len(scripts)}" + (f" docs:{len(docs)}" if docs else ""), checks + picked
 
 
 PASS_MAX_AGE_S = 24 * 3600   # ponytail: 트리 밖 환경은 기록에 묶지 않고 하루 안 기록만 쓴다 — 묶어야 하면 env 지문을 기록에 더한다
@@ -348,6 +408,10 @@ def plan_reuse(root, out) -> int:
         diff = _git(root, "diff", "--name-status", rev, "HEAD")
         if diff is None:
             break
+        mode, reason, _ = decide(diff.splitlines(), False, Path(root))
+        if not reason.startswith("doc-only:"):   # 출하 게이트는 문서만 바뀐 차이만 부분으로 돈다 — 스크립트 부분 선택(F-861)은 Step 경계용이다
+            print(f"PLAN full reason=delta-not-doc ({mode} {reason})")
+            return 0
         Path(out).write_text(diff + "\n", encoding="utf-8")
         print(f"PLAN delta base={rev[:12]} paths={len(diff.splitlines())} file={out}")
         return 0
@@ -397,6 +461,10 @@ def pass_cells() -> list[str]:
         g("add", "-A"); g("commit", "-qm", "c2")
         p = plan()
         check("pass-delta-from-recorded-parent", p.startswith("PLAN delta ") and Path(out).read_text().strip() == "A\tREADME.md")
+        (repo / "scripts").mkdir()
+        (repo / "scripts" / "x.py").write_text("import sys  # --self-test\n")
+        g("add", "-A"); g("commit", "-qm", "c3")
+        check("f861-delta-script-plans-full", plan().startswith("PLAN full reason=delta-not-doc (subset scripts:1"))
         for f in _pass_dir().iterdir():   # 기록을 25시간 전으로 — 하루 넘은 기록은 쓰지 않는다
             f.write_text(re.sub(r"at=\d+", f"at={int(time.time()) - 25 * 3600}", f.read_text()))
         check("pass-stale-record-ignored", plan().startswith("PLAN full reason=no-record"))
@@ -409,7 +477,7 @@ def pass_cells() -> list[str]:
     return fails
 
 
-PASS_CELLS = 7
+PASS_CELLS = 8
 
 
 def self_test() -> int:
@@ -443,6 +511,20 @@ def self_test() -> int:
         "tests/fixtures/h/uselib/run.sh": '. "$(dirname "$0")/../_lib.sh"\n',
         "tests/workflows/w.js": "const h = require('../lib/h')\n",
         "tests/workflows/plain.js": "console.log(1)\n",
+        # F-861 — 스크립트 부분 선택: 잎 스크립트(self-test 있음) · 그것을 import 하는 중간 스크립트 · 깊은 사슬(deeplib ← deepmid ← deeptop)
+        "scripts/leaf.py": "import sys  # --self-test\n",
+        "scripts/mid.py": "import leaf\n",
+        "tests/fixtures/g/leafuse/run.sh": 'python3 "$D/scripts/leaf.py" --check\n',
+        "tests/fixtures/g/leafhop/run.sh": 'python3 "$D/scripts/mid.py"\n',
+        "scripts/deeplib.py": "x = 1\n",
+        "scripts/deepmid.py": "import deeplib\n",
+        "scripts/deeptop.py": "import deepmid\n",
+        "tests/fixtures/g/deepuse/run.sh": 'python3 "$D/scripts/deepmid.py"\n',
+        "scripts/health-check.sh": "for f in leaf.py ringa.py; do :; done\n",   # 하네스 — 스크립트 이름을 전부 적는다
+        "tests/fixtures/g/harnessuse/run.sh": 'bash "$D/scripts/health-check.sh" --select-only\n',
+        "scripts/ringa.py": "import ringb  # --self-test\n",   # 서로 이름을 적은 짝(고리) — 깊이가 아니다
+        "scripts/ringb.py": "# ringa.py 가 부른다\n",
+        "tests/fixtures/g/ringuse/run.sh": 'python3 "$D/scripts/ringa.py"\n',
     }
     lints = set(LINTS)
     cases = [
@@ -478,6 +560,20 @@ def self_test() -> int:
         ("f512-delete-selects-full", ["D\tguides/g.md"], False, "full", "move-or-delete:D", set(), set()),
         ("f512-name-status-modify-subset", ["M\tguides/g.md"], False, "subset", "doc-only:1", lints, set()),
         ("contracts-on-doc-change", [f"{T}/a.md"], False, "subset", "doc-only:1", {"check_finding_contracts.py"}, set()),
+        # F-861 — 스크립트만 바뀌면 그 self-test + 이름을 적거나(직접) 부르는 코드가 적은(한 단계) 러너. 무관 러너 · 문서 러너는 빠진다
+        ("f861-script-subset", ["scripts/leaf.py"], False, "subset", "scripts:1",
+         lints | {"selftest:scripts/leaf.py", "tests/fixtures/g/leafuse/run.sh", "tests/fixtures/g/leafhop/run.sh"},
+         {"tests/fixtures/g/unrelated/run.sh", "tests/fixtures/g/names/run.sh", "selftest:scripts/mid.py",
+          "tests/fixtures/g/harnessuse/run.sh"}),
+        ("f861-ring-not-deep", ["scripts/ringa.py"], False, "subset", "scripts:1",
+         lints | {"selftest:scripts/ringa.py", "tests/fixtures/g/ringuse/run.sh"}, {"tests/fixtures/g/harnessuse/run.sh"}),
+        ("f861-script-plus-doc", ["M\tscripts/leaf.py", f"{T}/a.md"], False, "subset", "scripts:1 docs:1",
+         lints | {"selftest:scripts/leaf.py", "tests/fixtures/g/leafuse/run.sh", "tests/fixtures/g/names/run.sh"},
+         {"tests/fixtures/g/unrelated/run.sh"}),
+        ("f861-deep-chain-full", ["scripts/deeplib.py"], False, "full", "infra:scripts/deeplib.py (deep deeplib.py<-deepmid.py<-deeptop.py",
+         set(), set()),
+        ("f861-script-plus-infra-full", ["scripts/leaf.py", "schemas/x.json"], False, "full", "infra:", set(), set()),
+        ("f861-harness-full", ["scripts/health_select.py"], False, "full", "infra:scripts/health_select.py (하네스)", set(), set()),
     ]
     fails = []
     with tempfile.TemporaryDirectory() as d:

@@ -11,6 +11,9 @@
 #                      총평 앞에 찍히고 · 고른 검사 행만 있고 · exit 이 총평과 맞는다
 #   end-load-elapsed   같은 부분 실행의 MACHINE-LOAD 두 줄 — 끝 줄만 `elapsed=<초>s` 로 끝난다(스크립트 시작부터 벽시계 초 · 관측 칸 · 임계 없음)
 #   ship-full         `--ship --changed <같은 문서>`            → mode=full (출하는 언제나 전체)
+#   script-path-subset `--changed <출하 게이트 스크립트>`        → mode=subset · 그 스크립트 self-test · 그것을 부르는 출하 범위 러너 ·
+#                      health 러너 미선택(health-check 가 적은 이름 목록은 호출이 아니다 · F-861)
+#   script-selftest-row `--changed <러너 없는 스크립트>` 실제 부분 실행 → `✅ 바뀐 스크립트 self-test (<이름>)` 행이 찍힌다(F-861)
 # 출력: 셀마다 `<셀>: PASS|FAIL <근거>` · 끝에 `health-select: PASS|FAIL`
 # exit: 0 전건 통과 · 1 셀 FAIL · 2 준비 실패(health-check · python3 부재 — `UNRUN:` 표지)
 #   ⛔ 선택기가 없는 트리(기준 트리)는 health-check 가 새 인자를 거부한다(exit 2) — 그것은 준비 실패가 아니라 셀 FAIL 이다.
@@ -133,6 +136,38 @@ else
 fi
 
 full_case ship-full "ship" --ship --changed "$DOC" --select-only
+
+# ── script-path-subset (F-861) — 스크립트 이름은 나눠 적는다(이 러너가 그 스크립트를 부르는 러너로 읽히지 않게)
+S_FILE="scripts/check_release_sync"".sh"
+run_hc --changed "$S_FILE" --select-only
+m="$(mode_of)"; sel="$(checks_of)"; why=""
+[ "$RC" -eq 0 ] || why="$why rc=$RC($(last))"
+[ "${m%% *}" = subset ] || why="$why mode='${m:-없음}'"
+RR_REL="tests/fixtures/leak-gates/release-range/""run.sh"   # 나눠 적는다 — 붙여 쓰면 선택기가 이 러너를 그 러너(→ 스크립트)를 부르는 러너로 읽는다
+for w in "selftest:$S_FILE" "$RR_REL"; do
+  printf '%s\n' "$sel" | grep -qxF "$w" || why="$why 빠짐:$w"
+done
+printf '%s\n' "$sel" | grep -q '^tests/fixtures/health/' && why="$why health 러너가 골라졌다:$(printf '%s\n' "$sel" | grep '^tests/fixtures/health/' | head -1)"
+if [ -z "$why" ]; then
+  ok script-path-subset "mode=subset · self-test · 출하 범위 러너 · 선택 $(printf '%s\n' "$sel" | grep -c .)개"
+else
+  no script-path-subset "${why# }"
+fi
+
+# ── script-selftest-row (F-861) — 선택만이 아니라 부분 실행이 그 self-test 를 실제로 돌려 행을 남기는가
+S2_FILE="scripts/check_verdict"".py"
+run_hc --changed "$S2_FILE" --select-only
+sel="$(checks_of)"
+if [ "$RC" -ne 0 ] || ! printf '%s\n' "$sel" | grep -qxF "selftest:$S2_FILE" || printf '%s\n' "$sel" | grep -q '^tests/'; then
+  no script-selftest-row "선택이 self-test 만이 아니다(러너가 끼면 돌리지 않는다) rc=$RC — $(printf '%s\n' "$sel" | tr '\n' ' ')"
+else
+  run_hc --changed "$S2_FILE"
+  row="$(printf '%s\n' "$OUT" | grep -E "^(✅|⛔|⏸) 바뀐 스크립트 self-test \(${S2_FILE#scripts/}\) " | head -1)"
+  case "$row" in
+    "✅ "*) ok script-selftest-row "${row%% 0 *} · exit $RC" ;;
+    *) no script-selftest-row "self-test 행 없음 · 통과 아님: '${row:-없음}' rc=$RC — $(last)" ;;
+  esac
+fi
 
 echo
 if [ "$FAILN" -eq 0 ]; then echo "health-select: PASS"; exit 0; fi

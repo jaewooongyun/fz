@@ -33,7 +33,8 @@
 #       rel-untracked-undecodable-exit2 · rel-describe-fail-exit2(닿지 않는 v* 태그만) · rel-release-no-rules-arg-exit2 ·
 #       rel-rules-file-missing-exit2 · rel-unknown-arg-exit2 ·
 #       rel-unreachable-old-tag-exit2(HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그 — 그 커밋은 어느 축도 보지 않았다)
-#   1   rel-release-note-untracked-exit1(그 판의 노트가 인덱스에 없다 — 커밋 축) · rel-health-check-fail-exit1(④ 스텁이 exit 1)
+#   1   rel-release-note-untracked-exit1(그 판의 노트가 인덱스에 없다 — 커밋 축) · rel-health-check-fail-exit1(④ 스텁이 exit 1) ·
+#       rel-ceiling-fail-fast-exit1(④-0 제약 부하 상한 초과 — ④ 스텁을 돌지 않는다 · F-853)
 #   0   gate-selftest-hostile-global-config-exit0(서명을 강제하는 전역 git 설정 아래의 출하 게이트 self-test) ·
 #       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다)
 # 출력: 셀마다 `PASS <셀>` 또는 `FAIL <셀> — 사유` + 그 셀이 돌린 진입점 출력과 진입점이 남긴 실패 로그(③-b · ④)의 끝 20줄씩
@@ -53,6 +54,8 @@ done
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || { echo "UNRUN: $c 부재 — 픽스처를 만들 수 없다"; exit 2; }; done
 # 사본으로 돌릴 것 — 출하 게이트 · 누수 규칙 정본 · ③-b 노트 표 검사기와 그것이 import 하는 형제 모듈
 SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py health_select.py"
+# ④-0 빠른 대조(F-853)의 제약 부하 측정기 — 옛 트리(--tree)엔 그 단계가 없어도 파일은 있다. 필요한지는 아래 의존 대조가 가른다
+[ -f "$TREE/scripts/measure_constraint_load.py" ] && SRCS="$SRCS measure_constraint_load.py"
 # 형제 모듈은 있으면 복사한다 — 공용 판독기가 생기기 전 옛 트리(--tree)엔 없다. 필요한지는 아래 의존 대조가 가른다
 for s in fz_readers.py fz_readers_selftest.py; do [ -f "$TREE/scripts/$s" ] && SRCS="$SRCS $s"; done
 for s in $SRCS; do [ -f "$TREE/scripts/$s" ] || { echo "UNRUN: 대상 부재 — scripts/$s"; exit 2; }; done
@@ -428,6 +431,15 @@ commit "v1.1.0"
 gate "$R" rel-health-check-fail-exit1 --release --rules "$RULES_CORP"
 want 1 "health-check 실패 (로그: " "!RELEASE_SYNC_OK ("
 verdict rel-health-check-fail-exit1
+
+# ④-0 제약 부하 상한(F-853) — 동결 파일에 없는 스킬이 생겼다. 1초 대조가 실패하면 ④ 스텁(긴 health-check 자리)을 돌지 않고 끝낸다
+tagged_repo rel-ceiling-fail-fast-exit1
+put skills/x/SKILL.md '---' 'name: x' '---' '# x' '본문'
+put tests/fixtures/constraint-ceiling.json '{"headroom_pct": 10, "skills_floor": {}, "skills_body": {}, "agents": {}, "workflows": {}}'
+commit "v1.1.0"
+gate "$R" rel-ceiling-fail-fast-exit1 --release --rules "$RULES_CORP"
+want 1 "제약 부하 상한 초과 — health-check 를 돌지 않고 끝낸다: FAIL skills_" "!✅ health-check exit 0" "!RELEASE_SYNC_OK ("
+verdict rel-ceiling-fail-fast-exit1
 
 # HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그(이름이 v* 가 아니어도) — 그 커밋은 범위 밖이라 어느 축도 보지 않았다. 태그를 올리면
 #    그 이력째 나간다. 깨끗하다고 읽지 않고 판정 불가다(그 커밋의 홈 경로 줄은 위반으로도 세지 못한다 — 보지 않았다)
