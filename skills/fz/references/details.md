@@ -79,7 +79,7 @@ Workflow agent() spawn 프롬프트(OVERRIDE 블록 일부)에 규약 ①②④�
 
 Phase 4 시각화와 동일 형식 + 각 스텝의 상태(OK/FAIL) + 다음 행동 제안.
 
-Workflow 를 한 번 이상 돈 파이프라인은 `하네스 비용 후보` 칸을 더한다(`FZ_PLUGIN_ROOT` 가 비어 있으면 먼저 `scripts/resolve-plugin-root.sh` 로 해석한다) — `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" --wf <runId>…`(이 파이프라인이 띄운 run 마다 `--wf`)의 후보 줄 수와 트리거(T11 · T12 · T14 · T12+T14). 후보가 없으면 `후보 0`, exit 2 면 `미판정`(⛔ 후보 0 이 아니다). 읽기 전용이다 — 엔트리는 Lead 가 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3).
+모든 파이프라인은 `하네스 비용 후보` 칸을 더한다(`FZ_PLUGIN_ROOT` 가 비어 있으면 먼저 `scripts/resolve-plugin-root.sh` 로 해석한다) — `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" [--wf <runId>…]`(이 파이프라인이 띄운 run 마다 `--wf`)의 후보 줄 수와 트리거(T11 · T12 · T14 · T12+T14), 그리고 `RECORD_GAP` 줄(`⚠️` 경고 수 · `0` · `미측정`). 후보가 없으면 `후보 0`, exit 2 면 `미판정`(⛔ 후보 0 이 아니다). 읽기 전용이다 — 엔트리는 Lead 가 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3).
 
 ## 세대 교체 sweep 행
 

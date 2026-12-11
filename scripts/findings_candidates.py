@@ -20,6 +20,11 @@
   규칙 위치 T12 는 훅 거부 글의 첫 마디(예 `fz-guard P4`) · sweep 은 `줄 <줄 칸>` · 나머지는 `미확인 — Lead 가 채운다`
   후보가 없으면 `후보 0` 한 줄. 칸 안의 `|` 는 `\\|` 로 적는다.
   friction 은 끝에 T13 줄을 늘 낸다 — `T13 미측정 — …`(같은 게이트의 반복은 run 여러 개에 걸친다 · 이 도구는 세션 하나를 본다).
+  friction 은 T13 줄 앞에 기록 신호 대조(F-793) 줄을 늘 낸다 — 계수는 run_metrics.record_signals(end 의 FINDINGS_NUDGE 와 같은 함수):
+    `⚠️ RECORD_GAP <신호> <n>줄 — …`  경계 뒤 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 — 신호 종류마다 한 줄
+    `RECORD_GAP 0 — …`               신호 없음 · 또는 경계 뒤 쓴 엔트리가 있음(재관측 절을 붙인 기존 엔트리도 센다)
+    `RECORD_GAP 미측정 — …`          대화록 판독 불가 · 신호 줄의 시각 판독 불가 · 레지스트리 없음
+    경계 = --since(ISO 8601) · 없으면 대화록 첫 사건 시각 — 줄에 경계와 그 출처를 밝힌다. 레지스트리 = --findings-root · 없으면 env FZ_FINDINGS_ROOT
 
 friction 판정
   사람 프롬프트 = 공용 판별 fz_readers.human_prompt 가 돌려준 사람이 친 글 — user 메시지와 작업 중 끼어든 queued_command 첨부를
@@ -46,7 +51,7 @@ sweep 판정 — 머리 칸이 정확히 `R | 줄 | 규칙 요지 | 출처 | 들
   사유가 하나라도 있는 행만 원장 순서대로 낸다.
 
 사용
-  findings_candidates.py friction --session <세션 id> [--projects-root R] [--wf <runId>]...
+  findings_candidates.py friction --session <세션 id> [--projects-root R] [--wf <runId>]... [--since ISO] [--findings-root R]
   findings_candidates.py sweep --ledger <원장.md> [--current-gen <모델 id>] [--rules-file <규칙 파일>]
   findings_candidates.py --self-test
   --projects-root 기본값은 run_metrics.DEFAULT_PROJECTS — 대화록은 run_metrics.transcript_of 로 찾는다
@@ -65,6 +70,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -301,6 +307,41 @@ def serial_candidate(wf_id: str, wf: dict):
 WF_TIMING_IRRELEVANT = ("토큰 unavailable",)
 
 
+def first_event_epoch(rm, path):
+    """대화록 첫 사건 시각(epoch) — 시각을 단 첫 줄. 없으면 None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict) and ev.get("timestamp"):
+                    return rm._epoch(ev["timestamp"])
+    except OSError:
+        return None
+    return None
+
+
+def record_gap_lines(rm, path, since, src, findings_root) -> list:
+    """기록 신호 대조(F-793) — run_metrics.record_signals 로 센 경계 뒤 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 이면 신호마다
+    경고 한 줄. 판정 · exit 와 무관하다(막지 않는다)."""
+    counts, why = rm.record_signals(path, since)
+    label = (f"경계 {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(since))}({src})" if since is not None else f"경계 미상({src})")
+    if counts is None:
+        return [f"RECORD_GAP 미측정 — {why} · {label}"]
+    if not sum(counts.values()):
+        return [f"RECORD_GAP 0 — 기록 신호 없음 · {label}"]
+    summary = rm.signal_summary(counts)
+    written = rm.entries_written_since(findings_root, since)
+    if written is None:
+        return [f"RECORD_GAP 미측정 — 기록 신호 {summary} · 레지스트리 entries/ 없음(--findings-root · FZ_FINDINGS_ROOT) · {label}"]
+    if written:
+        return [f"RECORD_GAP 0 — 기록 신호 {summary} · 경계 뒤 쓴 엔트리 {written}개 · {label}"]
+    return [f"⚠️ RECORD_GAP {k} {v}줄 — 경계 뒤 레지스트리 신규 엔트리 0 · {label} — 그 신호를 fz-findings 에 적었는가(막지 않는다 · F-793)"
+            for k, v in counts.items() if v]
+
+
 def cmd_friction(args) -> int:
     try:
         rm, wfm = _siblings()
@@ -311,6 +352,12 @@ def cmd_friction(args) -> int:
     if not rm.SID_RE.fullmatch(args.session or ""):
         print(f"UNRUN: 세션 id 꼴이 아니다 — {args.session!r} (⛔ 후보 0 이 아니다)")
         return UNRUN
+    since = None
+    if args.since is not None:
+        since = rm._epoch(args.since)
+        if since is None:
+            print(f"UNRUN: --since 꼴이 아니다 — {args.since!r} · ISO 8601 시각을 준다 (⛔ 후보 0 이 아니다)")
+            return UNRUN
     path = rm.transcript_of(args.session, root)
     if path is None:
         print(f"UNRUN: 대화록 없음 — 세션 {args.session} · 루트 {root} (⛔ 후보 0 이 아니다)")
@@ -367,6 +414,12 @@ def cmd_friction(args) -> int:
     emit(cands)
     if not args.wf:
         print(T14_NO_WF_LINE)
+    if since is None:
+        since, src = first_event_epoch(rm, path), "대화록 첫 사건"
+    else:
+        src = "--since"
+    for line in record_gap_lines(rm, path, since, src, args.findings_root or os.environ.get("FZ_FINDINGS_ROOT")):
+        print(line)
     print(T13_LINE)
     return OK
 
@@ -576,6 +629,24 @@ def self_test() -> int:
                 snap.append((os.path.relpath(p, root), st.st_size, st.st_mtime_ns))
         return sorted(snap)
 
+    plug = 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'   # 플러그인 scripts/ 실행 파일(이 도구가 import 하는 형제라 늘 있다)
+
+    def sig(uid, cmd, text, sec):   # Bash 호출 + 시각 단 결과(sec 가 글이면 그 글을 시각 칸에 그대로)
+        return [use(uid, "Bash", {"command": cmd}), dict(res(uid, text), timestamp=sec if isinstance(sec, str) else ts(sec))]
+
+    def registry(tmp, *aged):   # entries/ 만 있는 레지스트리 · aged = (파일 이름, ts 초) — mtime 을 그 시각으로
+        root = os.path.join(tmp, "reg")
+        os.makedirs(os.path.join(root, "entries"), exist_ok=True)
+        for name, sec in aged:
+            p = os.path.join(root, "entries", name)
+            put(p, "---\nid: F-001\n---\n")
+            at = (t0 + datetime.timedelta(seconds=sec)).timestamp()
+            os.utime(p, (at, at))
+        return root
+
+    def warns_of(out):
+        return [line for line in out.splitlines() if line.startswith("⚠️ RECORD_GAP")]
+
     impact = "영향 범위 분석가(plan-impact 렌즈)"   # fz_wf_metrics stage S2-impact
     edge = "경계 케이스 발굴자(plan-edge-case 렌즈)"  # stage S2-edge
 
@@ -729,6 +800,80 @@ def self_test() -> int:
             {"type": "failed", "key": "k1", "agentId": "a1"}])
         code, out = friction(tmp, "--wf", "wf_amb")
         expect(code == 2 and no_verdict(out) and "시도 경계 모호" in out, f"exit {code}: {out}")
+
+    def c_record_gap_warns(tmp):   # F-793 — 신호 종류마다 단독 입력 → 그 종류의 경고 한 줄(경계 = 대화록 첫 사건)
+        reg = registry(tmp)
+        for text, kind in (("UNRUN: 판정 불가\n", "UNRUN"), ("GATE-PASS contract_ok issues=3 verdict=revise\n", "GPT issues>0")):
+            transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, text, 10)])
+            code, out = friction(tmp, "--findings-root", reg)
+            w = warns_of(out)
+            expect(code == 0 and len(w) == 1 and w[0].startswith(f"⚠️ RECORD_GAP {kind} 1줄 — ") and "(대화록 첫 사건)" in w[0]
+                   and out.splitlines()[-1] == T13_LINE, f"{kind} 단독: exit {code} · {out}")
+
+    def c_record_gap_quiet(tmp):   # F-793 — 경계 뒤 쓴 엔트리가 있으면 경고 없음
+        reg = registry(tmp, ("F-001-a.md", 20))
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 10)])
+        code, out = friction(tmp, "--findings-root", reg)
+        expect(code == 0 and not warns_of(out) and "RECORD_GAP 0 — 기록 신호 UNRUN 1줄 · 경계 뒤 쓴 엔트리 1개" in out, f"exit {code}: {out}")
+
+    def c_record_gap_ignores(tmp):   # F-793 — 경계 직전 · issues=0 · 러너 run.sh · self-test · 플러그인 밖 명령은 0 · 양성 대조는 1
+        reg = registry(tmp)
+        rows = [human("시작", timestamp=ts(0)), *sig("p0", plug, "UNRUN: 직전\n", 99),
+                *sig("p1", plug, "GATE-PASS contract_ok issues=0 verdict=accept\n", 150),
+                *sig("p2", "bash tests/fixtures/x/run.sh; " + plug, "UNRUN: 러너\n", 150),
+                *sig("p3", plug + " --self-test", "UNRUN: 시험\n", 150),
+                *sig("p4", "python3 /opt/other/scripts/zz_not_plugin_tool.py", "UNRUN: 밖\n", 150),
+                *sig("p5", "python3 /opt/other/bin/tool", "UNRUN: 밖\n", 150)]
+        transcript(tmp, rows)
+        code, out = friction(tmp, "--since", ts(100), "--findings-root", reg)
+        expect(code == 0 and not warns_of(out) and "RECORD_GAP 0 — 기록 신호 없음" in out and "(--since)" in out, f"걸러야 할 신호: {out}")
+        transcript(tmp, rows + sig("p6", plug, "UNRUN: 진짜\n", 150))
+        code, out = friction(tmp, "--since", ts(100), "--findings-root", reg)
+        expect(code == 0 and len(warns_of(out)) == 1 and warns_of(out)[0].startswith("⚠️ RECORD_GAP UNRUN 1줄"), f"양성 대조: {out}")
+
+    def c_record_gap_shared(tmp):   # F-793 — end 와 friction 이 같은 계수 함수를 부른다(주입한 값이 두 출력에 나온다)
+        import contextlib
+        import io
+        rm, _ = _siblings()
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0))])
+        path = os.path.join(tmp, "proj-a", sid + ".jsonl")
+        orig = rm.record_signals
+        rm.record_signals = lambda *a, **k: ({"PROBE-SIG": 7}, "")
+        try:
+            nudge = rm.signal_nudge("fz-code", path, rm._epoch(ts(0)), {"FZ_FINDINGS_ROOT": reg}) or ""
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = cmd_friction(argparse.Namespace(session=sid, projects_root=tmp, wf=[], since=None, findings_root=reg))
+        finally:
+            rm.record_signals = orig
+        expect(code == 0 and "기록 신호 PROBE-SIG 7줄" in nudge and "⚠️ RECORD_GAP PROBE-SIG 7줄" in buf.getvalue(),
+               f"end: {nudge!r} · friction: {buf.getvalue()}")
+
+    def c_record_gap_boundary(tmp):   # F-793 — 같은 고정 시각 자료로 end(시도 시작) · friction(기본값과 다른 --since) 경계를 지나게 한다
+        rm, _ = _siblings()
+        reg = registry(tmp, ("F-001-old.md", -100))
+        path = os.path.join(tmp, "proj-a", sid + ".jsonl")
+        env = {"FZ_FINDINGS_ROOT": reg}
+
+        def both(sec):
+            nudge = rm.signal_nudge("fz-code", path, rm._epoch(ts(sec)), env) or ""
+            return nudge, friction(tmp, "--since", ts(sec), "--findings-root", reg)[1]
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("b1", plug, "UNRUN: 판정 불가\n", 100)])
+        n, out = both(101)
+        expect("FINDINGS_NUDGE" not in n and not warns_of(out) and "RECORD_GAP 0 — 기록 신호 없음" in out, f"직전 신호: {n} · {out}")
+        n, out = both(99)
+        expect(n.count("FINDINGS_NUDGE fz-code — 기록 신호 UNRUN 1줄") == 1 and len(warns_of(out)) == 1 and "(--since)" in out,
+               f"직후 신호: {n} · {out}")
+        old = os.path.join(reg, "entries", "F-001-old.md")
+        at = (t0 + datetime.timedelta(seconds=200)).timestamp()
+        os.utime(old, (at, at))   # 기존 엔트리에 재관측 절을 붙였다
+        n, out = both(99)
+        expect("FINDINGS_NUDGE" not in n and not warns_of(out) and "경계 뒤 쓴 엔트리 1개" in out, f"재관측 갱신 뒤: {n} · {out}")
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("b1", plug, "UNRUN: 판정 불가\n", "시각-깨짐")])
+        n, out = both(99)
+        expect("RECORD_SIGNALS 미측정 fz-code — 신호 줄의 시각 판독 불가" in n and "RECORD_GAP 미측정 — 신호 줄의 시각 판독 불가" in out,
+               f"시각 손상: {n} · {out}")
 
     def c_t13_unmeasured(tmp):
         transcript(tmp, [human("시작")])
@@ -1035,6 +1180,11 @@ def self_test() -> int:
                      ("friction-wf-token-unavailable", c_wf_token_unavailable),
                      ("sweep-ledger-fenced", c_ledger_fenced),
                      ("friction-t13-unmeasured", c_t13_unmeasured),
+                     ("record-gap-warns", c_record_gap_warns),
+                     ("record-gap-quiet-with-entry", c_record_gap_quiet),
+                     ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),
+                     ("record-gap-shared-counter", c_record_gap_shared),
+                     ("record-gap-boundary", c_record_gap_boundary),
                      ("friction-no-transcript", c_no_transcript),
                      ("friction-wf-ambiguous", c_wf_ambiguous),
                      ("friction-no-writes", c_no_writes),
@@ -1091,6 +1241,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--session", required=True, help="세션 id — 대화록 <루트>/*/<세션 id>.jsonl")
     f.add_argument("--projects-root", default=None, help="대화록 루트 — 기본 run_metrics.DEFAULT_PROJECTS")
     f.add_argument("--wf", action="append", default=[], metavar="RUN_ID", help="이 세션의 Workflow run(wf_*) — 여러 번 준다")
+    f.add_argument("--since", default=None, metavar="ISO", help="기록 신호 대조의 경계 시각 — 기본 대화록 첫 사건 시각")
+    f.add_argument("--findings-root", default=None, metavar="DIR", help="레지스트리 루트(entries/) — 기본 env FZ_FINDINGS_ROOT")
     s = sub.add_parser("sweep", help="규칙 원장의 세대 교체 제거 시험 후보")
     s.add_argument("--ledger", required=True, help="규칙 원장 Markdown")
     s.add_argument("--current-gen", default=None, help="현 세대 모델 id — 관측 세대 칸에 없으면 `현 세대와 다름`")

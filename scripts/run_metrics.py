@@ -48,6 +48,9 @@ Harness 칸(experiment-log.md §5.4 손 기록을 대신한다 — 판정은 fz_
   기록 트리거(F-793)    fz-peer-review completed 는 작업 폴더 merged.json 의 GPT 단독 후보(summary.attribution.gpt_only)를 세고, 그 수가 1 이상인데
                          레지스트리(env FZ_FINDINGS_ROOT 의 entries/*.md)에 이 시도 시작 뒤 쓴 파일이 0 이면 stderr 에 FINDINGS_NUDGE 한 줄(막지 않는다).
                          검사기 exit 2 · 0건 재측정은 기록이 남지 않아 '미측정' 으로 적는다 · 레지스트리 env · entries/ 가 없으면 내지 않는다(레지스트리 없는 사용자)
+                         모든 스킬의 end 는 기록 신호(record_signals — 이 시도 시작 뒤 대화록의 플러그인 검사기 `UNRUN` 머리 줄 ·
+                         GPT 정문 `GATE-PASS contract_ok issues=N`(N>0) 줄)를 세고, 1 이상인데 그 뒤 쓴 entries/*.md 가 0 이면
+                         FINDINGS_NUDGE 한 줄 · 재지 못하면 RECORD_SIGNALS 미측정 한 줄(막지 않는다 · findings_candidates friction 과 같은 계수)
   --findings gpt=N,claude=N,convergent=N
                          교차 검증 발견 수 → 행 findings {gpt_unique_findings, claude_unique_findings,
                          convergent_findings, total_findings}. 셋 다 준다 — total 은 셋의 합으로 계산하고 받지 않는다
@@ -604,6 +607,10 @@ def cmd_end(args, env) -> int:
             note = findings_nudge(args.work_dir, _epoch(read_marker(path).get("started_at")), env)
             if note:
                 print(note, file=sys.stderr)
+        note = signal_nudge(args.skill, transcript_of(session_of(env), args.projects_root),
+                            _epoch(read_marker(path).get("started_at")), env)
+        if note:
+            print(note, file=sys.stderr)
         sizes = (plan_size(args.work_dir) if args.skill in PLAN_SIZE_AT_END
                  else read_marker(path).get("plan_size") if args.skill in PLAN_SIZE_AT_START else None)
         row = close_marker(pdir, path, rid, attempt, args.status, now_iso(), env, args.projects_root,
@@ -630,6 +637,99 @@ def findings_nudge(work_dir, since, env):
         return None
     return (f"FINDINGS_NUDGE fz-peer-review — GPT 단독 후보 {gpt_only}(merged.json) · 검사기 exit 2 · 0건 재측정 미측정 · 레지스트리 신규 엔트리 "
             "0(이 시도 시작 뒤 쓴 entries/*.md) — 이번 실행의 기록 트리거를 fz-findings 에 적었는가(F-793 · 막지 않는다)")
+
+
+SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
+SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
+PLUGIN_SCRIPT = re.compile(r"scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")
+SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
+
+
+def _plugin_command(cmd: str) -> bool:
+    """플러그인 scripts/ 실행 파일을 부른 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다."""
+    if "--self-test" in cmd or "run.sh" in cmd:
+        return False
+    return any((PLUGIN_ROOT / "scripts" / name).is_file() for name in PLUGIN_SCRIPT.findall(cmd))
+
+
+def _result_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def record_signals(transcript, since):
+    """기록 신호 계수 한 곳(F-793) — end 의 FINDINGS_NUDGE 와 findings_candidates friction 의 RECORD_GAP 이 같이 부른다.
+    대화록 Bash 결과 가운데 플러그인 scripts/ 실행 파일을 부른 명령(--self-test · run.sh 제외)의 (가) `UNRUN` 머리 줄 ·
+    (나) `GATE-PASS contract_ok issues=N`(N>0) 줄을, 결과 사건 시각이 since(epoch) 이상인 것만 센다.
+    → ({종류: 줄 수}, "") · 미측정이면 (None, 사유) — 대화록 없음 · 못 읽음 · 판독 불가 줄 · 신호 줄의 시각 판독 불가 · 신호가 있는데 경계 없음."""
+    if transcript is None:
+        return None, "대화록 없음"
+    cmds, hits = {}, []
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"tool_use"' not in line and "UNRUN" not in line and "GATE-PASS" not in line:
+                    continue   # 명령도 신호도 없는 줄은 풀지 않는다(긴 대화록)
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    return None, "판독 불가 줄"
+                msg = ev.get("message") if isinstance(ev, dict) else None
+                content = msg.get("content") if isinstance(msg, dict) else None
+                for b in content if isinstance(content, list) else []:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "tool_use" and b.get("name") == "Bash" and isinstance(b.get("input"), dict):
+                        cmds.setdefault(b.get("id"), str(b["input"].get("command") or ""))
+                    elif b.get("type") == "tool_result":
+                        text = _result_text(b.get("content"))
+                        n = (len(SIGNAL_UNRUN.findall(text)), sum(int(m.group(1)) > 0 for m in SIGNAL_GPT.finditer(text)))
+                        if any(n):
+                            hits.append((b.get("tool_use_id"), ev.get("timestamp"), n))
+    except OSError as e:
+        return None, f"대화록을 못 읽었다({type(e).__name__})"
+    counts = dict.fromkeys(SIGNAL_KINDS, 0)
+    for uid, stamp, n in hits:
+        if not _plugin_command(cmds.get(uid, "")):
+            continue
+        at = _epoch(stamp) if stamp else None
+        if at is None:
+            return None, "신호 줄의 시각 판독 불가"
+        if since is None:
+            return None, "경계 시각 없음"
+        if at >= since:
+            for kind, v in zip(SIGNAL_KINDS, n):
+                counts[kind] += v
+    return counts, ""
+
+
+def signal_summary(counts) -> str:
+    return " · ".join(f"{k} {v}줄" for k, v in counts.items() if v)
+
+
+def entries_written_since(root, since):
+    """레지스트리 entries/*.md 가운데 mtime 이 since(epoch) 이상인 파일 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None."""
+    if not root or not Path(root, "entries").is_dir():
+        return None
+    return sum(1 for f in Path(root, "entries").glob("*.md") if f.stat().st_mtime >= since)
+
+
+def signal_nudge(skill, transcript, since, env):
+    """기록 신호 대조(F-793) — 이 시도 시작(since) 뒤 기록 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 이면 FINDINGS_NUDGE 한 줄 ·
+    신호를 재지 못하면 RECORD_SIGNALS 미측정 한 줄. 레지스트리(FZ_FINDINGS_ROOT/entries)가 없으면 내지 않는다."""
+    root = env.get("FZ_FINDINGS_ROOT")
+    if not root or not Path(root, "entries").is_dir():
+        return None
+    counts, why = record_signals(transcript, since)
+    if counts is None:
+        return f"RECORD_SIGNALS 미측정 {skill} — {why} · 기록 신호를 손으로 대조한다(F-793 · 막지 않는다)"
+    if not sum(counts.values()) or entries_written_since(root, since):
+        return None
+    return (f"FINDINGS_NUDGE {skill} — 기록 신호 {signal_summary(counts)}(이 시도 시작 뒤 대화록) · 레지스트리 신규 엔트리 0"
+            "(이 시도 시작 뒤 쓴 entries/*.md) — 그 신호를 fz-findings 에 적었는가(F-793 · 막지 않는다)")
 
 
 def open_elsewhere(env, skill: str, pid: str) -> str:
@@ -1243,6 +1343,34 @@ def self_test() -> int:
                 got.append((proc.returncode, proc.stderr.count("FINDINGS_NUDGE"), "신규 엔트리 0(" in proc.stderr))
             return got == [(0, 1, True), (0, 0, False), (0, 0, False), (0, 0, False)], f"got={got}"
 
+        def c_findings_nudge_signals():   # F-793 — 이 시도 시작 뒤 플러그인 검사기 UNRUN 줄 · GPT issues>0 줄 + 새 엔트리 0 → 신호 수를 담은 한 줄
+            st, reg, sid2 = base / "s-signal", base / "reg-signal", "selftest-session-0002"
+            (reg / "entries").mkdir(parents=True)
+            got = []
+            for name, shift, write in (("a", 1, False), ("b", -3600, False), ("c", 1, True)):
+                wd = base / f"wd-signal-{name}"
+                wd.mkdir()
+                cli(st, "start", "--skill", "fz-code", "--mode", "light", "--recommended", "light", "--source", "gate",
+                    "--work-dir", str(wd), session=sid2)
+                at = (datetime.now(timezone.utc).timestamp() + shift)
+                stamp = datetime.fromtimestamp(at, timezone.utc).strftime(TS_FORMAT)
+                rows = [{"type": "assistant", "message": {"content": [
+                            {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}},
+                            {"type": "tool_use", "id": "u2", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/validate-gpt-output.py out.json'}}]}},
+                        {"type": "user", "timestamp": stamp, "message": {"content": [
+                            {"type": "tool_result", "tool_use_id": "u1", "content": "UNRUN: 판정 불가\n"},
+                            {"type": "tool_result", "tool_use_id": "u2", "content": "GATE-PASS contract_ok issues=2 verdict=revise\n"}]}}]
+                (projects / "-selftest" / f"{sid2}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                                                                    encoding="utf-8")
+                if write:
+                    (reg / "entries" / "F-002-y.md").write_text("---\nid: F-002\n---\n", encoding="utf-8")
+                proc = subprocess.run(argv("end", "--skill", "fz-code", "--work-dir", str(wd), "--status", "completed"),
+                                      env=dict(env_for(st, sid2), FZ_FINDINGS_ROOT=str(reg)), capture_output=True, text=True,
+                                      timeout=120, stdin=subprocess.DEVNULL)
+                got.append((proc.returncode, proc.stderr.count("FINDINGS_NUDGE"),
+                            "FINDINGS_NUDGE fz-code — 기록 신호 UNRUN 1줄 · GPT issues>0 1줄(" in proc.stderr))
+            return got == [(0, 1, True), (0, 0, False), (0, 0, False)], f"got={got}"
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1251,7 +1379,8 @@ def self_test() -> int:
                  ("harness-fields", c_harness_fields), ("skill-alias", c_skill_alias),
                  ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
-                 ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge))
+                 ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
+                 ("findings-nudge-signal-lines", c_findings_nudge_signals))
         passed = 0
         for name, fn in cases:
             try:
