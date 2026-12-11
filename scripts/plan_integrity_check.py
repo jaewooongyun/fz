@@ -172,7 +172,9 @@ def check(doc: dict) -> tuple:
             v.append("rtm 항목이 객체가 아니다")
             continue
         req = row.get("reqId")
-        if req in seen_req:                             # F-974 — 판 중 손으로 더한 행이 기존 id 와 겹치면 상태 갱신이 어느 행인지 모호하다
+        if req is not None and not isinstance(req, str):   # 리스트 · 사전이면 집합 대조가 TypeError 로 죽는다
+            v.append(f"rtm: reqId 가 문자열이 아니다({type(req).__name__}) — 행마다 문자열 id 를 쓴다")
+        elif req in seen_req:                             # F-974 — 판 중 손으로 더한 행이 기존 id 와 겹치면 상태 갱신이 어느 행인지 모호하다
             v.append(f"rtm({req}): reqId 가 두 번 이상 나온다 — 행마다 다른 id 를 쓴다")
         elif req is not None:
             seen_req.add(req)
