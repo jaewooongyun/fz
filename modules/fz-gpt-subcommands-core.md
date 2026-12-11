@@ -9,9 +9,9 @@
 **review** (주력, fz-review P5) · **verify** (Q1-Q8, fz-plan P2) · **verify-gates** (게이트 원장 판정, fz-plan P2 **추가** 호출) · **validate** (역검증, fz-review P5.5) · **check** (verdict contract: pass/warn/fail)
 
 > ⛔ **아래 예시는 전부 정문(`scripts/gpt-call.sh <kind>`) 호출이다** — 호출자는 kind 와 입력(`--cd` · `--out` · `--prompt-file` …)만 쓴다. 모드 · 역할 스킬 · schema · 고정 플래그는 레지스트리 `scripts/gpt-kinds.json` 이 정한다(생성 표: `skills/fz-gpt/SKILL.md`). 모델·effort 는 적지 않는다(`modules/gpt-strategy.md` § 모델·effort 선택). ⛔ 래퍼 · GPT CLI 를 직접 부르지 않는다.
-> 정문이 부르는 래퍼(`scripts/gpt-exec.sh`)가 `modules/fz-gpt-bash-hygiene.md` 의 교훈을 대신 처리한다: `< /dev/null` (29차 hang 방지) + trust check (30차) + skip flag + `--out` readback + `--` 구분자 + (review 모드) §5.5 Base Verification Gate.
+> 정문이 부르는 래퍼(`scripts/gpt-exec.sh`)가 `modules/fz-gpt-bash-hygiene.md` 의 교훈(stdin 닫기 · trust check · readback · `--` 구분자 · review 모드 Base Verification Gate)을 대신 처리한다.
 > 프롬프트는 `--prompt-file` 로만 받는다 — 아래 `P_*` 는 앞 줄에서 heredoc 으로 쓴 임시 파일이다. 읽기 전용은 래퍼가 모든 호출에 `-c sandbox_mode="read-only"` 로 **강제**한다(사용자 config 보다 우선) — 옛 `--sandbox read-only` 플래그는 쓰지 않는다.
-> 같은 산출물의 재검증(verify · verify-gates · validate · verify-cross 재호출) 횟수 · 같은 입력 멈춤 · verify-gates 사후 대조 뒤 재호출(`FZ_GPT_RECALL=post-check`)은 `modules/cross-validation.md` § 재검증 라운드 상한 이 정본이다 — 정문이 세고 넘치면 exit 19 다. 세는 kind 의 아래 호출 줄은 env `FZ_GPT_ARTIFACT=<산출물 계열>` · `FZ_WORK_DIR` 를 단다 — 계열과 작업 폴더는 **호출자가 정한다**(§ verify · § verify-gates · § validate 호출자 표 · 단일 호출자 레시피 § resume 교차 는 `plan`). 빠진 줄은 상한 밖이라 `gpt_kinds.py lint --consumers` 가 실패한다. exit 19 면 다시 부르지 않는다(`same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓴다).
+> 재검증 횟수 · 같은 입력 멈춤 · 사후 대조 뒤 재호출(`FZ_GPT_RECALL=post-check`)은 `modules/cross-validation.md` § 재검증 라운드 상한 이 정본이다 — 넘치면 정문 exit 19. 세는 kind 의 아래 호출 줄은 env `FZ_GPT_ARTIFACT=<산출물 계열>` · `FZ_WORK_DIR` 를 단다 — 계열과 작업 폴더는 **호출자가 정한다**(§ verify · § verify-gates · § validate 호출자 표 · 단일 호출자 레시피 § resume 교차 는 `plan`). 빠진 줄은 상한 밖이라 `gpt_kinds.py lint --consumers` 가 실패한다. exit 19 면 다시 부르지 않는다(`same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓴다).
 
 ## review -- 코드 리뷰 (주력)
 
@@ -135,7 +135,7 @@ post_procedure: 배출 · 이동 · 버전 올림 같은 판 끝 절차를 마�
 - 선례 재생: 선례를 근거로 쓴 CHECK 가 그 상태의 마지막 쓰기(최종 소비 지점)까지 재생하는가 — 분기 블록에서 멈추면 아래 단락이 덮는 결함이 통과한다
 ```
 
-fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826) — 고름 = 검증 기록 없음 · 기록한 계약 ≠ 지금(제목 · CHECK · TOOLS · RELEASE_PROCEDURE …) · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음. 고른 게이트마다 `VERIFY_SCOPE` 사유 줄을 `[게이트 변화]` 로 싣고 '바뀐 코드에서도 CHECK 가 그 파일을 재는가' 만 묻는다 — 설계 축은 계획 판정을 잇는다. 검증 기록은 아래 사후 검증의 `--record` 가 쓴다.
+fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826) — 고르는 규칙은 `modules/gates.md` § 검증 기록과 범위. 고른 게이트마다 `VERIFY_SCOPE` 사유 줄을 `[게이트 변화]` 로 싣고 '바뀐 코드에서도 CHECK 가 그 파일을 재는가' 만 묻는다 — 설계 축은 계획 판정을 잇는다. 검증 기록은 아래 사후 검증의 `--record` 가 쓴다.
 
 ### ⛔ 사후 검증 (스키마만으로는 보장되지 않는다)
 
@@ -159,7 +159,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT
 | id 집합 일치 + 중복 없음 | ⛔ 개수만 세면 중복이 누락을 가린다 — `G1` 두 번 + `G3` 없음이 3개로 보인다 |
 | `(id, title, kind)` 일치 | ⛔ id 만 보면 **stale 응답**이 통과한다. 제목이 바뀌어도 id 는 그대로여서 옛 oracle 판정이 새 oracle 에 붙는다 |
 | `summary` 를 배열에서 **재계산**해 비교 | 신고값을 믿으면 보고가 거짓이 된다. 음수끼리 상쇄해 합계만 맞추는 것도 막는다 |
-| `--record` 는 통과한 응답이고 원장 본문이 `--prompt-file` 에 글자 그대로 있을 때만 accept 게이트의 계약(검증 해시 · PIN 내용 · RELEASE_PROCEDURE)을 병합한다 · revise · demote_to_manual 은 그 id 의 앞 기록을 지운다 | 프롬프트를 만든 뒤 바뀐 CHECK 를 옛 판정으로 기록하면 다음 `--verify-scope` 가 그 게이트를 다시 싣지 않는다(F-826). 응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다 — 알려진 한계(F-971) |
+| `--record` 는 통과한 응답이고 원장 본문이 `--prompt-file` 에 그대로 있을 때만 accept 계약을 병합한다 · revise · demote_to_manual 은 앞 기록을 지운다(계약 정본 `modules/gates.md` § 검증 기록과 범위) | 옛 판정을 기록하면 다음 `--verify-scope` 가 그 게이트를 싣지 않는다(F-826) · 응답과 프롬프트의 짝은 대조하지 않는다(알려진 한계 F-971) |
 | `post_procedure`(원장 머리 `RELEASE_PROCEDURE` 가 있을 때만) | 지금 시점 판정만으로는 판 끝 절차(배출 · 이동 · 버전 올림)가 CHECK 를 깨는지 안 보인다 — 값이 없거나 n/a 면 거부, breaks 인데 accept 면 거부(F-390) |
 
 exit 1 이면 위 블록대로 재호출 1회(`FZ_GPT_RECALL=post-check` — 정본 `modules/cross-validation.md` § 재검증 라운드 상한) 후 다시 1 이면 **미판정으로 기록**하고 Lead가 판단한다 — 조용히 통과시키지 않는다.

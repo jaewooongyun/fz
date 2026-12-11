@@ -5,7 +5,7 @@
 > fz-gpt SKILL.md 서브커맨드에서 참조. 공통 설정 (Base Branch / 모델·effort 선택 / Diff 크기 / CLI 모드).
 
 > **Authority Sources** (Cgap-1 보강, 2026-05-16):
-> - **Cross-model 검증 근거**: Anthropic "Harness Design for Long-Running Apps" — 자기 채점은 후하게 기운다(*"agents reliably skew positive when grading their own work"*) → 생성과 판정을 나눈다 → cross-model verify [verified: https://www.anthropic.com/research/harness-design-long-running-apps 2026-11-16]
+> - **Cross-model 검증 근거**: 자기 채점은 후하게 기운다 → 생성과 판정을 나눈다 → cross-model verify(출처 · 인용은 `modules/cross-validation.md` 근거 표)
 > - **Diff 크기 정책**: Context Rot (Chroma Research, 18 frontier models) — focused 300 tokens > unfocused 113K tokens. 이 수치를 잰 조건(입력인지 출력인지 · 실험 대상)은 원문으로 확인하지 못했다(조회 2026-11-16). Small (<2000) full diff / Medium (2000-8000) file-split / Large (>8000) key files + summary 경계는 fz 로컬 운영 휴리스틱이다 — 연구 수치에서 나온 값이 아니다
 > - **CLI 버전**: 실제 모델은 세션 선택(없으면 `config.toml`)과 CLI 버전에 따른다 — 호출 문서는 모델을 적지 않는다(§ 모델·effort 선택). GPT CLI 모델 · 번들 기본값 전환 사실은 필요 시 `guides/llm-references.md` §1.4 에서 본다
 >   출처: https://learn.chatgpt.com/docs/changelog (구 `developers.openai.com/codex/changelog` 는 여기로 308)
@@ -205,7 +205,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 - 켬이면 필수 단계는 `run` · `config` 에서 건너뛰지 않는다. 명시 플래그 단계는 플래그가 없으면 decide 도 부르지 않는다. 명시 호출은 사용자가 부를 때만 decide 를 부른다
 - 표에 GPT 단계를 더하면 그 스킬 문서에도 decide 줄을 둔다 — `tests/fixtures/gpt/branch` 의 `all-consumers-use-common` 이 GPT kind 를 부르는 스킬마다 decide 또는 이 절을 가리키는지 본다(스킬 단위다 — 호출 자리마다의 검사는 아니다)
 - 이 표는 산문이다 — kind 레지스트리(`scripts/gpt-kinds.json`)의 `callers` 와 행을 잇는 기계 검사는 없다. 표를 고치면 레지스트리 호출자와 함께 본다
-- **재검증 횟수**: 같은 산출물의 GPT 재검증 횟수 · 같은 입력 멈춤 · 예산 소진(미해결 — 통과 아님) · 거부(정문 exit 19)는 정본 `modules/cross-validation.md` § 재검증 라운드 상한 을 따른다 — 세는 kind 의 호출 줄은 `FZ_GPT_ARTIFACT=<산출물 계열>` · `FZ_WORK_DIR`(작업 폴더)를 단다. 계열과 작업 폴더는 호출자가 정한다(공용 레시피는 호출자 표 — `modules/fz-gpt-subcommands-core.md`) · 빠진 줄은 `gpt_kinds.py lint --consumers` 가 실패시킨다 · fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 거부(19)면 다시 부르지 않는다 — `same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓰고, 그 밖은 그 키를 미해결로 보고한다(`gpt_rounds.py status`). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(fz-plan 실행 절차 2.7)
+- **재검증 횟수**: 정본 `modules/cross-validation.md` § 재검증 라운드 상한(세는 호출 · 같은 입력 멈춤 · 예산 소진 · 거부 exit 19)이고, 호출 줄 레시피(`FZ_GPT_ARTIFACT` · `FZ_WORK_DIR`)는 `modules/fz-gpt-subcommands-core.md` 다. 거부(19)면 다시 부르지 않는다. fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(fz-plan 실행 절차 2.7)
 
 ## GPT 미사용 (off · CLI 없음)
 

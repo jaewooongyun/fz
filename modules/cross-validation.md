@@ -297,8 +297,8 @@ Gate 실패 시: 해당 단계를 "완료"로 표시할 수 없다. 반드시 �
 | 거부 신호 | 정문 exit 19 · stderr `GPT-ROUNDS: <사유> — …` — 어댑터를 띄우지 않았다. `same-input` 이고 이번 `--out` 이 직전 판정 파일이면 정문은 그 파일을 지우지 않는다(그 판정이 답이다). `budget-exhausted` 도 이번 `--out` 이 마지막 판정 파일이면 남긴다(미해결 보고의 근거다). 그 밖의 거부는 다른 거부처럼 래퍼 kind 의 옛 `--out` 을 지운다 — 옛 결과를 새 판정으로 읽지 않게. 원장을 판정하지 못하면 11 이다(측정 실패 · 0건 아님) |
 
 - ⛔ 재라운드 프롬프트에서 GPT 에게 앞 라운드 지적이 반영됐는지 확인하라고 시키지 않는다 — 반영 대조는 Lead 몫이다(앵커드 재검증 · F-508). GPT 는 새 입력을 처음 보듯 판정한다. 정문은 검증 계열 2라운드부터 프롬프트에 그 꼴이 있으면 `GPT-ROUNDS-WARN: anchored-recheck` 를 낸다(F-822)
-- ⛔ **마지막 라운드** — 남은 라운드가 1 이면 새 기능 · 새 출력 꼴을 넣지 않는다 — 그 라운드에 생긴 finding 은 기록하고 다음 판 계획으로 넘긴다(F-965 — 마지막 라운드에 넣은 것은 다시 검증받지 못한 채 출하된다). 정문은 이번 예약이 살아 있는 라운드 집합에서 마지막 라운드(상한 + 사용자 허용 수)를 차지하면 stderr 에 `GPT-ROUNDS-NOTE: last-round` 한 줄을 낸다
-- 회귀: `python3 scripts/gpt_rounds.py --self-test` — cap-3 · same-input-stop · budget-exhausted · lock-reserve · orphan-recovery · outside-git-roundtrip · aux-boundary-roundtrip · grant-extra-round · anchor-warn · last-round-note. 정문 경유는 `tests/fixtures/gpt/rounds/run.sh`. case 앞에서 `KIND_SLOTS` · 입력 분류가 레지스트리(`scripts/gpt-kinds.json`)와 맞는지 본다
+- ⛔ **마지막 라운드** — 남은 라운드가 1 이면 새 기능 · 새 출력 꼴을 넣지 않는다 — 그 라운드에 생긴 finding 은 기록하고 다음 판 계획으로 넘긴다(F-965 — 다시 검증받지 못한 채 출하된다). 마지막 라운드(상한 + 사용자 허용 수)를 예약하면 정문이 stderr 에 `GPT-ROUNDS-NOTE: last-round` 한 줄을 낸다
+- 회귀: `python3 scripts/gpt_rounds.py --self-test`(케이스 이름은 스크립트가 정본). 정문 경유는 `tests/fixtures/gpt/rounds/run.sh`. case 앞에서 `KIND_SLOTS` · 입력 분류가 레지스트리(`scripts/gpt-kinds.json`)와 맞는지 본다
 
 ---
 
@@ -491,7 +491,7 @@ code-changes 후 → build → [implication-scan] → gpt check
 2. 기존 동일 패턴(이전 PR, 같은 시리즈 이전 커밋) 대조 — 계획 · 지적이 인용한 원천은 그 인용 경로 · 줄 번호의 파일을 연다. 비슷한 이름의 다른 파일로 대신하지 않는다(F-897)
 3. 판정: valid / invalid / needs-investigation + 근거 1줄
 4. 낮춤 · 미룸 · 기각(invalid · 문서로만 · 다음 판) 판정도 근거 문장마다 한 번 잰다 — '고치면 X 가 깨진다' 면 X 의 입력을 grep 하거나 X 를 돌려 보고, '설계다' 면 같은 파일의 형제 경로가 같은 입력에 무엇을 답하는지 본다. 판정표의 '무엇을 돌렸나' 칸이 '읽기만' 인 낮춤 행은 수리 묶음을 확정하기 전에 다시 본다(F-683 · F-643 계열 — 두 번째 리뷰어가 같은 두 곳을 다시 짚은 뒤 grep 한 번으로 근거가 틀렸다)
-5. 합성 반례를 실제 입력 범위에서 양성 대조와 함께 0건으로 쟀으면 범위 · 표본 수 · 판별식 · 재개 조건을 적고 알려진 한계로 닫는다 — 고치지 않는다(합성 반례 = GPT 가 지어낸 입력). 양성 대조(같은 판별식이 그 합성 반례를 1건으로 잡는가)가 없는 0건은 판정 불가다. 재개 조건(실사용에서 1건이 나오면 · 입력 범위가 넓어지면)이 오면 다시 연다(F-958)
+5. 합성 반례를 실제 입력 범위에서 양성 대조와 함께 0건으로 쟀으면 범위 · 표본 수 · 판별식 · 재개 조건을 적고 알려진 한계로 닫는다 — 고치지 않는다(합성 반례 = GPT 가 지어낸 입력 · 양성 대조 = 같은 판별식이 그 반례를 1건으로 잡는가 — 없으면 0건은 판정 불가). 재개 조건(실사용 1건 · 입력 범위 확대)이 오면 다시 연다(F-958)
 
 **Why:** OBS-01 세션에서 CodeRabbit이 "includeGiftWrap: false 누락" 지적 → diff만 보고 수긍 → 실제로 OldOrderResponse 오버로드에 해당 파라미터가 존재하지 않았음. 같은 세션에서 2건 발생.
 
