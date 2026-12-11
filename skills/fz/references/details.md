@@ -53,7 +53,7 @@ Workflow agent() spawn 프롬프트(OVERRIDE 블록 일부)에 규약 ①②④�
 3. T6/T7 트리거 발동 시 `git show`/`Read`/`grep` 실측 — **OVERRIDE 미포함(격리 워커의 파일접근 제한과 상충) → Lead 소관**
 4. 진행/완료 보고 전 각 주장을 이 세션의 도구 결과와 대조 — 근거 지목 불가 항목은 `[미검증]` 명시
 5. Lead 가 쓰는 넘김 문서(다른 세션 · 사람이 그대로 실행할 `prompts/*.md` 등)도 1 · 4 를 받는다 — 사실 주장마다 같은 턴에 잰 원문 위치를 적고, 줄 번호에서 추론한 ID 는 머리 줄을 읽어 매핑하며, 표시 폭으로 자른 출력(`cut -c`)은 완결 근거로 쓰지 않는다(F-884)
-6. Lead 가 Workflow 밖에서 Agent 로 직접 맡기는 워커 프롬프트에는 네 칸을 적는다 — ① '기존 실패' 판정 기준 = 최신 출하 태그(워커 base 아님 · F-935) ② 검증 예산: 바꾼 파일의 self-test 와 소비자 러너만 — 전체 health-check 는 Lead 가 합친 최종 트리에서 1회(F-936) ③ 읽어도 되는 루트 목록 — 상위 폴더 glob · find 는 금지 영역을 prune 한다(F-938) ④ 워커 결과를 보존할 때 워커 index 를 바꾸지 않는다(`git add -N` 대신 `git diff` + `git ls-files --others` · F-937)
+6. Lead 가 Workflow 밖에서 Agent 로 직접 맡기는 워커 프롬프트에는 네 칸을 적는다 — ① '기존 실패' 판정 기준 = 최신 출하 태그(워커 base 아님 · F-935) ② 검증 예산: 바꾼 파일의 self-test 와 소비자 러너만 — 전체 health-check 는 Lead 가 합친 최종 트리에서 1회 · 변이 배치와 러너 스윕은 동시에 돌리지 않는다(F-936) ③ 읽어도 되는 루트 목록 — 상위 폴더 glob · find 는 금지 영역을 prune 한다(F-938) · 엔트리 오라클이 이름으로 가리키는 작업 폴더는 Lead 가 절대 경로로 풀어 넣고, 못 풀면 그 오라클은 Lead 가 돌린다고 적는다(F-946) · 작업 폴더 밖 회사 자료를 임시 사본으로 쓰면 보고 전에 지우고 지운 경로 수를 보고한다(F-945) ④ 워커 결과를 보존할 때 워커 index 를 바꾸지 않는다(`git add -N` 대신 `git diff` + `git ls-files --others` · F-937)
 
 참조: `modules/uncertainty-verification.md` (Default-Deny), `modules/system-reminders.md` (T6/T7), `modules/lead-reasoning.md §1.5` (Speculation-to-Fact Fallacy).
 
