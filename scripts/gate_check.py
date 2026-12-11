@@ -900,6 +900,9 @@ PARAM_UNSET_RE = re.compile(rf"^{_SH_PREFIX}([A-Za-z_][A-Za-z0-9_]*): (?:paramet
 #    ⛔ CHECK 의 exit 로 가르지 않는다 — `! … | grep -q "--ids"` 는 `!` 가 2 를 0 으로 뒤집어 사슬이 계속 돈다. 출력(stderr 포함)의 줄로 본다.
 #    ⛔ grep 계열의 사용법 줄만 본다 — `grep: <파일>: No such file or directory`(아직 만들지 않은 산출물)와 시험 대상 도구가 아직 없는
 #       플래그를 거부하는 것(`usage: newtool …` · `unrecognized arguments`)은 의도한 RED 다
+# r3 — 셸이 CHECK 를 파싱하지 못했다(`/bin/sh: -c: line 0: syntax error …` · dash `Syntax error` · zsh `parse error`) — 어느 명령도
+#    돌지 않은 FAIL 이라 구현 뒤에도 영영 통과하지 못한다
+SH_SYNTAX_RE = re.compile(r"^(?:/(?:usr/)?bin/)?(?:ba|da|z|k)?sh:[ \t]*(?:-c:[ \t]*)?(?:\d+:[ \t]*)?(?:line \d+:[ \t]*)?(?:[Ss]yntax error|parse error)", re.M)
 GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|invalid option|illegal option|option requires an argument"
                            r"|invalid argument|unknown --[\w-]+ option)|[Uu]sage: (?:\S*/)?[ef]?grep )", re.M)
 
@@ -913,6 +916,8 @@ def broken_command(result) -> str:
     m = PARAM_UNSET_RE.search(out)
     if m:
         return "param-unset:" + m.group(1)
+    if SH_SYNTAX_RE.search(out):
+        return "shell-syntax"
     return "usage-error:grep" if GREP_USAGE_RE.search(out) else ""
 
 
@@ -963,6 +968,151 @@ def trace_stop(gate, cwd: str, result, elapsed: float, remaining: float, env=Non
     if not re.fullmatch(r"[A-Za-z0-9_.+:\[-]{1,40}", base) or base not in gate.attrs["CHECK"]:
         return "멈춘 명령 미측정(이름이 CHECK 원문에 없다 — 펼친 값일 수 있어 적지 않는다)"
     return f"멈춘 명령: {base}(추적 {len(trace)}번째 · 인자 생략)"
+
+
+# F-958 — 통과 줄 grep 꼴 대 러너 출력 꼴. `VAR=$(러너)` 로 잡은 출력을 `"$VAR" | grep … '<통과 줄>'` 로 재는 CHECK 만 본다
+CAPTURE_RE = re.compile(r"(?<![\w$])([A-Za-z_][A-Za-z0-9_]*)=(\"?)\$\(")
+FED_GREP_RE = r'"\$\{?%s\}?"\s*\|\s*grep((?:\s+-[A-Za-z]+)*)\s+(?:\'([^\']*)\'|"([^"]*)")'
+SHAPE_VAR_RE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")
+SHAPE_TOKEN_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+
+
+def _capture_runners(check: str) -> dict:
+    """`VAR=$(…)` · `VAR="$(…)"` 대입마다 {VAR: (캡처 본문, 대입이 끝나는 자리)}. ponytail: 따옴표 안 괄호만 건너뛴다 — 따옴표 속
+    `$(` 중첩 · `case` 패턴 괄호는 보지 않는다(어긋나면 잘린 본문이 완결된 명령이 아니라 shape_check 가 '꼴 미대조' 로 낸다)."""
+    out = {}
+    for m in CAPTURE_RE.finditer(check):
+        depth, quote, j = 1, None, m.end()
+        while j < len(check) and depth:
+            ch = check[j]
+            if quote:
+                quote = None if ch == quote else quote
+            elif ch in "'\"":
+                quote = ch
+            elif ch in "()":
+                depth += 1 if ch == "(" else -1
+            j += 1
+        if depth == 0:
+            out.setdefault(m.group(1), (check[m.end():j - 1], j + (1 if m.group(2) and check[j:j + 1] == '"' else 0)))
+    return out
+
+
+def pass_line_shape(pattern: str, fixed: bool):
+    """통과 줄 grep 패턴 → 셀 자리를 `\\S+` 로 바꾼 정규식 · 리터럴 낱말이 없으면 None.
+    셀 자리 = 변수(`"PASS $c"`)가 있으면 변수, 없으면 소문자가 든 가장 긴 낱말(`addendum: PASS` 의 addendum)."""
+    esc = re.escape if fixed else (lambda t: t)
+    parts = SHAPE_VAR_RE.split(pattern)
+    if len(parts) > 1:
+        return r"\S+".join(esc(t) for t in parts) if any(SHAPE_TOKEN_RE.search(t) for t in parts) else None
+    toks = list(SHAPE_TOKEN_RE.finditer(pattern))
+    if not toks:
+        return None
+    t = max(toks, key=lambda m: (any(c.islower() for c in m.group(0)), len(m.group(0))))
+    return esc(pattern[:t.start()]) + r"\S+" + esc(pattern[t.end():])
+
+
+# 캡처와 grep 사이에 올 수 있는 것 — 연결자 · 셀 이름 루프 머리(`for c in 낱말…; do` — 낱말에 치환 · 재지정이 없고 루프 변수가 캡처
+#    변수가 아닐 때) · 공급자(`printf '%s\n'` · `echo`)뿐 · `!` 는 부정 grep(통과 줄이 아니다 — 재지 않는다)
+FEED_RE = re.compile(r"(?:\s|&&|;)*(?:for\s+(\w+)\s+in\s+[^;&|$`()<>]*;\s*do\s+)?(!\s+)?(?:printf\s+(?:'%s(?:\\n)?'|\"%s(?:\\n)?\")|echo)\s+")
+SHAPE_TAIL_RE = re.compile(r"[ \t]*(?:&&|\|\||;|\)|\n|$)")   # grep 패턴 뒤 — 둘째 -e · 파일 피연산자 · 입력 재지정 · 파이프는 밖
+SHAPE_FLAGS = set("FExqse")   # 꼴 대조가 뜻을 바꾸지 않는 grep 옵션 — 그 밖(-i · -v · -c · -w · -o …)은 미대조
+
+
+def shape_check(gate, cwd: str, elapsed: float, remaining: float, env=None) -> list:
+    """F-958 — 기준선 FAIL 게이트에서 '셀이 아직 없다' 와 '통과 줄 꼴이 러너와 영영 안 맞는다'(`PASS <셀>` 대 `<셀>: PASS` ·
+    목록 env · 필수 인자 누락)를 가른다. CHECK 를 캡처 대입까지 한 번 더 돌려(앞선 대입 · cd · 조건이 그대로다 — 러너만 떼면 맥락을
+    잃는다) 패턴의 셀 자리를 `\\S+` 로 바꾼 꼴이 캡처 값 어느 줄과 맞는지 본다.
+    ⛔ 허용 목록이다(F-961) — 아래를 모두 채운 꼴만 재고 하나라도 벗어나면 '꼴 미대조' 한 줄이다. 벗어난 꼴을 하나씩 막으면 다음
+    리뷰에서 이웃 꼴(방언 · 옵션 · 재대입 · here-string · case 괄호)이 다시 나온다:
+    ① 그 변수 대입이 CHECK 에 한 번 ② 캡처 본문과 캡처까지의 앞부분이 각각 `sh -n` 을 통과 ③ `"$VAR" | grep [옵션] '패턴'` 꼴
+    ④ 캡처와 grep 사이가 연결자 · 공급자뿐(FEED_RE — 사이의 `read` · 함수 · 재지정이 값을 바꿀 수 있다) ⑤ 패턴 뒤가 연결자 · 끝뿐
+    (SHAPE_TAIL_RE — 둘째 `-e` · 파일 피연산자면 grep 이 받는 입력 · 패턴이 다르다) ⑥ 옵션 ⊆ SHAPE_FLAGS
+    ⑦ 패턴 글자가 두 방언에서 뜻이 같다(-F 면 무엇이든 · -E 면 `\\ [ ]` 없음 · 기본이면 `( ) { } | + ?` 도 없음).
+    ⛔ 러너 출력은 적지 않는다(펼친 값 — trace_stop 과 같은 이유) · 패턴은 CHECK 원문이라 적는다.
+    ⛔ 다시 돌리는 상한 · 예산은 trace_stop 과 같다(첫 실행이 BASELINE_TRACE_MAX_S 를 넘으면 돌리지 않는다)."""
+    check = gate.attrs["CHECK"]
+    lines, jobs = [], []
+    miss = lambda why: lines.append(f"  SHAPE {gate.id}: 꼴 미대조 — {why}(F-958)")
+    for var, (body, end) in _capture_runners(check).items():
+        v = re.escape(var)
+        greps = list(re.finditer(FED_GREP_RE % v, check))
+        if not greps:
+            if re.search(r"\$\{?%s(?!\w)" % v, check[end:]) and re.search(r"\bgrep\b", check[end:]):
+                miss(f"${var} 를 `\"${var}\" | grep '…'` 꼴(따옴표 리터럴 패턴)로 재지 않는다")
+            continue
+        if len(re.findall(r"(?<![\w$])%s=" % v, check)) != 1:
+            miss(f"${var} 대입이 여럿이라 grep 이 받는 값을 정하지 못한다")
+            continue
+        # 본문을 따로 본다 — bash 3.2 의 -n 은 `$( )` 안을 끝까지 파싱하지 않아 앞부분 검사만으로는 잘린 case 를 통과시킨다
+        if any(subprocess.run(["/bin/sh", "-n", "-c", t], capture_output=True).returncode for t in (body, check[:end])):
+            miss(f"${var} 캡처 경계를 셸 문법으로 확정하지 못했다")
+            continue
+        ok, pos = [], end
+        for g in greps:
+            feed = FEED_RE.fullmatch(check, pos, g.start())
+            if not feed or feed.group(1) == var:
+                miss(f"${var} 캡처와 grep 사이에 다른 명령이 있어 grep 이 받는 값을 정하지 못한다")
+                break
+            pos = g.end()
+            if not SHAPE_TAIL_RE.match(check, pos):
+                miss(f"${var} grep 패턴 뒤에 다른 패턴 · 피연산자 · 재지정 · 파이프가 있어 받는 입력 · 패턴을 정하지 못한다")
+                break
+            if feed.group(2):
+                continue
+            flags, pat = g.group(1), g.group(2) if g.group(2) is not None else g.group(3)
+            if set(re.sub(r"[\s-]", "", flags)) - SHAPE_FLAGS:
+                miss(f"grep 옵션 {flags.strip()} 은 꼴 대조가 뜻을 지키지 못한다")
+                continue
+            bad = "" if "F" in flags else "\\[]" + ("" if "E" in flags else "(){}|+?")
+            if any(c in bad for c in pat):
+                miss(f"패턴 {pat!r} 은 grep 방언과 파이썬 정규식의 뜻이 갈릴 수 있어 옮기지 않는다")
+                continue
+            ok.append((flags, pat))
+        if ok:
+            jobs.append((var, end, ok))
+    if not jobs:
+        return lines
+    if elapsed > BASELINE_TRACE_MAX_S:
+        return lines + [f"  SHAPE {gate.id}: 꼴 미대조 — 첫 실행 {elapsed:.0f}초 > {BASELINE_TRACE_MAX_S:g}초 · 러너를 두 번 돌리지 않는다(F-958)"]
+    cap = max(2 * elapsed + MIN_PER_CHECK_S, 5.0)
+    if remaining < cap * len(jobs):
+        return lines + [f"  SHAPE {gate.id}: 꼴 미대조 — 남은 예산 {max(remaining, 0):.0f}초 < {cap * len(jobs):.0f}초(F-958)"]
+    for var, end, greps in jobs:
+        with tempfile.TemporaryDirectory(prefix="fz-shape-") as td:
+            got = os.path.join(td, "capture")
+            # 물려받은 같은 이름 env 가 '캡처에 닿았다' 로 읽히지 않게 먼저 지운다
+            script = (f"unset {var}\n" + check[:end] + f'\n__fz_rc=$?\n[ "${{{var}+set}}" = set ] || exit 97\n'
+                      f'printf \'%s\' "${{{var}}}" > "$FZ_SHAPE_OUT"\nexit $__fz_rc\n')
+            r = run_check(types.SimpleNamespace(attrs=dict(gate.attrs, CHECK=script, EXPECT="FZ-SHAPE-NO-EXPECT-5c1e",
+                                                           TIMEOUT=f"{cap:g}")), cwd, remaining,
+                          dict(env if env is not None else os.environ, FZ_SHAPE_OUT=got))
+            captured = open(got, encoding="utf-8", errors="replace").read() if os.path.isfile(got) else None
+        if captured is None:
+            miss(f"CHECK 가 ${var} 캡처에 닿지 않았거나(앞 조건) 캡처가 복합 명령 안이다")
+            continue
+        if r.exit_code != 0:
+            lines.append(f"  WARN {gate.id}: 러너(${var}) exit {r.exit_code} — 셀이 없어서가 아니라 호출(필수 인자 · 목록 env)이 "
+                         "깨졌을 수 있다(F-958)")
+            continue
+        out, hit = captured.splitlines(), 0
+        for flags, pat in greps:
+            shape = pass_line_shape(pat, "F" in flags)
+            if shape is None:
+                miss(f"패턴 {pat!r} 에 리터럴 낱말이 없다")
+                continue
+            try:
+                rx = re.compile(shape)
+            except re.error:
+                miss(f"패턴 {pat!r} 을 파이썬 정규식으로 옮기지 못했다")
+                continue
+            if any(rx.fullmatch(ln) if "x" in flags else rx.search(ln) for ln in out):
+                hit += 1
+            else:
+                lines.append(f"  WARN {gate.id}: 통과 줄 꼴 {pat!r} 이 러너(${var}) 출력 어느 줄과도 맞지 않는다 — "
+                             "셀 자리를 \\S+ 로 바꿔 대조(F-958)")
+        if hit:
+            lines.append(f"  SHAPE {gate.id}: ${var} 꼴 일치 {hit}/{len(greps)}")
+    return lines
 
 
 def shell_trace(result) -> str:
@@ -1739,20 +1889,30 @@ def _run_pty(argv, typed: str):
 
 
 def _sidecar_reasons(ledger_path: Path, want: dict) -> list:
-    """기준선 옆 파일 대조 — 게이트별 결과와, 실행 게이트의 oracle_hash 가 지금 원장의 계약과 같은지."""
+    """기준선 옆 파일 대조 — 게이트별 결과와, 실행 게이트의 oracle_hash 가 지금 원장의 계약과 같은지. 예약 키 `allow_pass` 는 기록의 목록을 대조한다."""
     try:
-        rows = json.loads(baseline_path(ledger_path).read_text(encoding="utf-8"))["gates"]
+        doc = json.loads(baseline_path(ledger_path).read_text(encoding="utf-8"))
+        rows = doc["gates"]
         led = load(ledger_path)
     except (OSError, ValueError, KeyError, LedgerError, InfraError) as e:
         return [f"기준선 옆 파일을 읽지 못했다 — {e}"]
     out = []
     for gid, result in want.items():
+        if gid == "allow_pass":   # 예약 키 — 기록의 allow_pass 목록(--only 병합: 앞 기록 ∪ 이번 인자)
+            if sorted(doc.get("allow_pass") or []) != sorted(result):
+                out.append(f"기준선 allow_pass {sorted(doc.get('allow_pass') or [])} (기대 {sorted(result)})")
+            continue
         r, g = rows.get(gid) or {}, next((x for x in led.gates if x.id == gid), None)
         if r.get("result") != result:
             out.append(f"기준선 {gid} 결과 {r.get('result')!r} (기대 {result!r})")
         if g is not None and g.is_runnable and r.get("oracle_hash") != oracle_hash(g, resolve_cwd(g, led)):
             out.append(f"기준선 {gid} oracle_hash 가 지금 계약과 다르다")
     return out
+
+
+def _sh_herestring() -> bool:
+    """CHECK 를 돌리는 셸(`shell=True` — /bin/sh)이 here-string 을 파싱하는가. dash 면 그 CHECK 는 구문 오류 UNRUN 이 맞다."""
+    return subprocess.run("cat <<< x", shell=True, capture_output=True).returncode == 0
 
 
 def want_exit(case: dict) -> int:
@@ -1951,6 +2111,10 @@ def self_test() -> int:
                 if needle not in stdout_text:
                     reasons.append(f"stdout 에 {needle!r} 없음")
             # 오탐 축 — 경고가 **나지 않아야** 하는 입력(가드된 for 루프 · 사유 있는 MANUAL)
+            # 셸별 기대 — CHECK 를 돌리는 셸(shell=True)이 here-string 을 파싱하는지로 고른다(dash 머신 · F-958)
+            for needle in (want.get("expect_stdout_sh") or {}).get("herestring" if _sh_herestring() else "posix", []):
+                if needle not in stdout_text:
+                    reasons.append(f"stdout 에 {needle!r} 없음(셸별 기대)")
             for needle in (want.get("expect_stdout_absent") or []):
                 if needle in stdout_text:
                     reasons.append(f"stdout 에 {needle!r} 가 있다 (부재 기대)")
@@ -2713,21 +2877,36 @@ def baseline_path(ledger_path: Path) -> Path:
     return ledger_path.with_name(ledger_path.name + ".baseline.json")
 
 
-def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
+def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> int:
     """실행 게이트 CHECK 를 **무변경 트리**에서 1회 돌려 `<원장>.baseline.json` 에 남긴다 — 원장은 쓰지 않는다.
 
     ⛔ 구현 전에 이미 PASS 인 게이트는 변경을 재지 않는다(F-245). `--allow-pass` 밖 PASS 는 exit 1 이다.
     ⛔ 돌리는 것은 `SIDE_EFFECTS: none|tmp` 뿐이다 — writes · MANUAL 은 EXCLUDED, 미선언은 UNRUN(구현 전 트리에 부작용을
        남기지 않는다 · AE-16). 게이트별 oracle_hash 를 함께 적어 `--finalize` 가 지금 계약과 대조한다.
+    `--only <id,…>` 는 그 게이트만 돌리고 기록의 다른 행은 앞 기록 그대로 둔다 — 확정 뒤 더한 게이트의 구현 전 기준선을
+       `FZ_IMPL_ROOT=<기준 트리>` 로 잰다(F-964 — 손으로 CHECK 를 뽑아 돌리지 않는다 · 도장은 환경의 FZ_IMPL_ROOT 를 묶지 않는다).
+       앞 기록을 읽지 못하면 exit 2(덮지 않는다). ⚠️ 같은 원장에 `--only` 를 동시에 두 번 돌리지 않는다 — 읽기 · 병합 · 쓰기가 잠기지 않는다.
     """
     allowed = {x.strip() for x in (allow_pass or "").split(",") if x.strip()}
-    unknown = allowed - {g.id for g in ledger.gates}
+    want = {x.strip() for x in (only or "").split(",") if x.strip()}
+    if only is not None and not want:   # 빈 목록을 '전체' 로 읽으면 전체 탐침이 앞 기록을 덮는다
+        raise InfraError("--only 에 게이트 id 가 없다 — 쉼표 · 공백만 넘겼다")
+    unknown = (allowed | want) - {g.id for g in ledger.gates}
     if unknown:
-        raise InfraError(f"--allow-pass 에 없는 게이트 id: {', '.join(sorted(unknown))}")
+        raise InfraError(f"--allow-pass · --only 에 없는 게이트 id: {', '.join(sorted(unknown))}")
+    out, keep = baseline_path(ledger.path), {}
+    if want:   # 앞 기록을 **먼저** 읽는다 — 허용 목록을 PASS 판정 전에 합치고, 다른 게이트의 행은 그대로 둔다(지우면 `--finalize` 가 '기준선에 없다' 로 거부)
+        try:
+            prev = json.loads(out.read_text(encoding="utf-8"))
+            keep, allowed = dict(prev["gates"]), allowed | set(prev.get("allow_pass") or [])
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:   # 덮으면 다른 행을 잃는다 — 판정 불가로 멈춘다
+            raise InfraError(f"앞 기준선 기록을 읽지 못했다({type(e).__name__}) — 덮지 않는다 · 기록을 고치거나 지운 뒤 다시") from e
     started = time.monotonic()
-    rows, counts, bad_pass, traces = {}, {}, [], []
+    rows, counts, bad_pass, traces, shapes = {}, {}, [], [], []
     for gate in ledger.gates:
-        if gate_state(gate, ledger) in ("abandoned", "deferred"):
+        if (want and gate.id not in want) or gate_state(gate, ledger) in ("abandoned", "deferred"):
             continue
         timeout = float(gate.attrs.get("TIMEOUT", DEFAULT_TIMEOUT_S))
         se = gate.attrs.get("SIDE_EFFECTS", "").strip()
@@ -2764,6 +2943,7 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
                     res, reason = "UNRUN", "broken:" + broken_command(result)
                 elif res == "FAIL":   # F-773 — 멈춘 자리를 남긴다(사슬 앞에서 멈췄으면 뒤 조각은 재지 않았다) · 추적은 모든 게이트 뒤
                     reason = fail_reason(result)
+                    shapes.append((gate, cwd, elapsed))
                     if result.exit_code != 0:
                         traces.append((gate, cwd, result, elapsed))
         counts[res] = counts.get(res, 0) + 1
@@ -2785,8 +2965,14 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
         seg = trace_stop(gate, cwd, result, elapsed, budget_s - (time.monotonic() - started), impl_env(ledger))
         rows[gate.id]["reason"] += " · " + seg
         print(f"  TRACE {gate.id}: {seg}")
-    out = baseline_path(ledger.path)
-    write_atomic(out, json.dumps({"schema": 1, "allow_pass": sorted(allowed), "gates": rows},
+    for gate, cwd, elapsed in shapes:   # F-958 — 추적 뒤 남은 예산으로만
+        try:
+            got = shape_check(gate, cwd, elapsed, budget_s - (time.monotonic() - started), impl_env(ledger))
+        except Exception as e:   # 진단은 보조다 — 임시 폴더 · 캡처 I/O 실패가 기준선 저장을 막지 않는다
+            got = [f"  SHAPE {gate.id}: 꼴 미대조 — 진단이 {type(e).__name__} 로 멈췄다(F-958)"]
+        for line in got:
+            print(line)
+    write_atomic(out, json.dumps({"schema": 1, "allow_pass": sorted(allowed), "gates": {**keep, **rows}},
                                  ensure_ascii=False, indent=1) + "\n")
     print("기준선: " + " · ".join(f"{k} {counts.get(k, 0)}" for k in ("PASS", "FAIL", "UNRUN", "EXCLUDED")) + f" → {out}")
     return EXIT_UNMET if bad_pass else EXIT_OK
@@ -3160,7 +3346,7 @@ def _dispatch(argv, quiet: bool = False) -> int:
         print("⛔ 원장 경로가 필요하다", file=sys.stderr)
         return EXIT_INFRA
     # ⛔ 짝 없는 옵션을 조용히 무시하지 않는다 — 무시하면 사용자는 적용됐다고 읽는다
-    if opt.baseline_probe and (opt.finalize or opt.only or opt.reverify or opt.status or opt.confirm or opt.set_state):
+    if opt.baseline_probe and (opt.finalize or opt.reverify or opt.status or opt.confirm or opt.set_state):
         print("⛔ --baseline-probe 는 단독 모드다 — 다른 판정 · 쓰기 옵션과 함께 쓸 수 없다", file=sys.stderr)
         return EXIT_INFRA
     if opt.allow_pass is not None and not opt.baseline_probe:
@@ -3187,7 +3373,7 @@ def _dispatch(argv, quiet: bool = False) -> int:
             return oracle_fields(ledger)
         if opt.baseline_probe:
             return baseline_probe(ledger, opt.allow_pass,
-                                  opt.budget if opt.budget is not None else default_budget(ledger))
+                                  opt.budget if opt.budget is not None else default_budget(ledger), opt.only)
         if opt.finalize:
             return finalize(ledger, opt.only, opt.no_baseline)
         if opt.verdict_check:
@@ -3517,6 +3703,9 @@ def verdict_check(ledger: Ledger, response_path: str) -> int:
     if reasons:
         for r in reasons:
             print(f"REJECT: {r}")
+        if extra:
+            print("  계획에서 뺀 Step 이면 steps.json 에서 지우지 말고(지웠으면 되살려 원장을 다시 만들고) "
+                  "원장에 `ABANDON: <id> <이유>` 를 남긴다 — 판정 응답은 고치지 않는다(F-960)")
         return EXIT_UNMET
     print(f"VERDICT OK ({len(gates)}/{len(ledger_map)} 판정, 제목·kind 일치)")
     return EXIT_OK

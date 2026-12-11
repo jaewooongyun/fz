@@ -2041,6 +2041,151 @@
       "why": "<원장>.baseline.json 에 게이트별 결과와 oracle_hash — --finalize 가 지금 계약과 대조하는 근거다"
     },
     {
+      "id": "f964-baseline-probe-only-merges",
+      "category": "baseline",
+      "ledger": "baseline/probe.md",
+      "pre": [
+        [
+          "--baseline-probe",
+          "--allow-pass",
+          "B2"
+        ]
+      ],
+      "args": [
+        "--baseline-probe",
+        "--only",
+        "B5",
+        "--allow-pass",
+        "B5"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE B5 PASS"
+        ],
+        "expect_stdout_absent": [
+          "BASELINE B1",
+          "BASELINE B3"
+        ],
+        "expect_sidecar": {
+          "B1": "FAIL",
+          "B2": "PASS",
+          "B3": "EXCLUDED",
+          "B4": "UNRUN",
+          "B5": "PASS",
+          "M1": "EXCLUDED",
+          "allow_pass": [
+            "B2",
+            "B5"
+          ]
+        }
+      },
+      "why": "F-964 — --baseline-probe --only 는 지목한 게이트만 돌려(B1 줄이 출력에 없다) 그 행을 새 값으로 바꾸고(앞 기록 FAIL → 이번 PASS), 다른 행은 앞 기록 그대로 두며 allow_pass 는 앞 기록 ∪ 이번 인자다(B2 · B5) — 덮어쓰기 · 옛 값 우선 · 합집합 누락을 각각 잡는다",
+      "edits": [
+        {
+          "replace": [
+            "  EXPECT: never-tmp",
+            "  EXPECT: tmp-ran"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f964-baseline-probe-only-prev-allow",
+      "category": "baseline",
+      "ledger": "baseline/probe.md",
+      "pre": [
+        [
+          "--baseline-probe",
+          "--allow-pass",
+          "B2"
+        ]
+      ],
+      "args": [
+        "--baseline-probe",
+        "--only",
+        "B2"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE B2 PASS"
+        ],
+        "expect_stdout_absent": [
+          "PASS-ON-UNCHANGED"
+        ],
+        "expect_sidecar": {
+          "B2": "PASS",
+          "allow_pass": [
+            "B2"
+          ]
+        }
+      },
+      "why": "F-964 r3 — 앞 기록이 허용한 게이트를 --only 로만 지목해도 PASS 판정은 그 허용을 본다(병합을 판정 앞에서)"
+    },
+    {
+      "id": "f964-baseline-probe-only-unreadable-prev",
+      "category": "baseline",
+      "ledger": "baseline/probe.md",
+      "write_files": {
+        "baseline/probe.md.baseline.json": "{\"schema\": 1, \"gates\": {\"B1\""
+      },
+      "args": [
+        "--baseline-probe",
+        "--only",
+        "B5"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "앞 기준선 기록을 읽지 못했다(JSONDecodeError) — 덮지 않는다"
+        ],
+        "expect_sidecar_absent": [
+          "B5"
+        ]
+      },
+      "why": "F-964 r3 — 앞 기록을 읽지 못하면 선택 행만 담은 파일로 덮지 않는다(다른 행을 잃는다) — 판정 불가 · 파일 보존"
+    },
+    {
+      "id": "f964-baseline-probe-only-empty",
+      "category": "baseline",
+      "ledger": "baseline/probe.md",
+      "args": [
+        "--baseline-probe",
+        "--only",
+        ", , "
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "--only 에 게이트 id 가 없다"
+        ]
+      },
+      "why": "F-964 r3 — 쉼표 · 공백만 넘긴 --only 를 '전체' 로 읽지 않는다"
+    },
+    {
+      "id": "f964-baseline-probe-only-unknown-id",
+      "category": "baseline",
+      "ledger": "baseline/probe.md",
+      "args": [
+        "--baseline-probe",
+        "--only",
+        "ZZ9"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "--only 에 없는 게이트 id: ZZ9"
+        ]
+      },
+      "why": "F-964 — 없는 id 를 조용히 0개 실행으로 넘기지 않는다"
+    },
+    {
       "id": "baseline-skips-manual-and-side-effect",
       "category": "baseline",
       "ledger": "baseline/probe.md",
@@ -3765,6 +3910,109 @@
         ]
       },
       "why": "F-779 — 기준선 프로브도 측정 전 검토가 없으면 CHECK 를 돌리지 않는다(UNRUN · 표지 파일 없음). FAIL 로 적으면 '변경 전 실패' 증거로 읽힌다(GPT check P2)"
+    },
+    {
+      "id": "f958-baseline-pass-line-shape",
+      "category": "baseline",
+      "ledger": "baseline/shape.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "WARN K1: 통과 줄 꼴 'PASS new-cell' 이 러너($O) 출력 어느 줄과도 맞지 않는다",
+          "SHAPE K2: $O 꼴 일치 1/1",
+          "WARN K3: 러너($O) exit 2",
+          "SHAPE K4: $O 꼴 일치 1/1",
+          "SHAPE K5: 꼴 미대조 — 패턴 '$P' 에 리터럴 낱말이 없다",
+          "SHAPE K6: $O 꼴 일치 1/1",
+          "SHAPE K7: 꼴 미대조 — 패턴 'PASS (new' 은 grep 방언과 파이썬 정규식의 뜻이 갈릴 수 있어 옮기지 않는다",
+          "SHAPE K8: 꼴 미대조 — CHECK 가 $O 캡처에 닿지 않았거나",
+          "WARN K9: 통과 줄 꼴 'PASS new-cell' 이 러너($O) 출력 어느 줄과도 맞지 않는다",
+          "SHAPE K10: 꼴 미대조 — $O 대입이 여럿이라 grep 이 받는 값을 정하지 못한다",
+          "SHAPE K11: 꼴 미대조 — grep 옵션 -iq 은 꼴 대조가 뜻을 지키지 못한다",
+          "SHAPE K13: 꼴 미대조 — $O 캡처 경계를 셸 문법으로 확정하지 못했다",
+          "SHAPE K14: 꼴 미대조 — 패턴 '^[[:digit:]]+ passed new' 은 grep 방언과 파이썬 정규식의 뜻이 갈릴 수 있어 옮기지 않는다",
+          "SHAPE K15: 꼴 미대조 — $O 캡처와 grep 사이에 다른 명령이 있어",
+          "SHAPE K16: 꼴 미대조 — $O grep 패턴 뒤에 다른 패턴 · 피연산자",
+          "SHAPE K17: 꼴 미대조 — $O grep 패턴 뒤에 다른 패턴 · 피연산자",
+          "BASELINE K18 UNRUN",
+          "reason=broken:shell-syntax",
+          "SHAPE K19: 꼴 미대조 — $O 캡처와 grep 사이에 다른 명령이 있어",
+          "SHAPE K20: $O 꼴 일치 1/1"
+        ],
+        "expect_stdout_absent": [
+          "WARN K2: 통과 줄 꼴",
+          "WARN K4: 통과 줄 꼴",
+          "SHAPE K1: $O 꼴 일치",
+          "old-cell: PASS",
+          "usage: runner",
+          "WARN K6: 러너($O) exit",
+          "WARN K8: 러너",
+          "WARN K8: 통과 줄 꼴",
+          "SHAPE K10: $O 꼴 일치",
+          "WARN K10: 통과 줄 꼴",
+          "WARN K11: 통과 줄 꼴",
+          "WARN K14: 통과 줄 꼴",
+          "FutureWarning",
+          "SHAPE K15: $O 꼴 일치",
+          "SHAPE K16: $O 꼴 일치",
+          "WARN K17: 통과 줄 꼴",
+          "SHAPE K18",
+          "SHAPE K19: $O 꼴 일치",
+          "WARN K20: 통과 줄 꼴"
+        ],
+        "expect_stdout_sh": {
+          "herestring": [
+            "BASELINE K12 FAIL",
+            "SHAPE K12: 꼴 미대조 — $O 를 `\"$O\" | grep '…'` 꼴(따옴표 리터럴 패턴)로 재지 않는다"
+          ],
+          "posix": [
+            "BASELINE K12 UNRUN"
+          ]
+        }
+      },
+      "why": "F-958 — 기준선은 구현 전 실패만 요구해 '셀이 아직 없다'(K2) 와 '꼴이 러너와 영영 안 맞는다'(K1) · '러너 호출이 깨졌다'(K3) 를 가르지 못했다. 셀 자리를 \\S+ 로 바꿔 러너 출력과 대조한다 · 대조 못 한 것은 미대조로 적는다(K5) · 러너 출력 원문은 적지 않는다 · 캡처 앞 대입 · cd 를 살려 다시 돈다(K6) · 기본 grep 방언은 옮기지 않는다(K7) · 닿지 않은 캡처는 돌리지 않는다(K8) · 따옴표 캡처도 잰다(K9) · 허용 목록 밖 꼴(재대입 K10 · -i K11 · here-string K12 · case 괄호 K13 · POSIX 클래스 K14)은 미대조로 적는다(F-961) · r3: 캡처와 grep 사이(K15) · grep 뒤 꼬리(K16 파일 피연산자 · K17 둘째 -e)도 허용 목록 · 셸 구문 오류 FAIL 은 기준선 UNRUN(K18) · K13 은 bash · dash 가 모두 파싱하는 꼴로 · K12(here-string)는 셸별 기대 — dash 는 구문 오류 UNRUN 이 맞다"
+    },
+    {
+      "id": "f960-verdict-extra-id-points-abandon",
+      "category": "verdict",
+      "ledger": "verdict/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/verdict/ghost.json"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "원장에 없는 id ['G9']",
+          "원장에 `ABANDON: <id> <이유>` 를 남긴다 — 판정 응답은 고치지 않는다"
+        ]
+      },
+      "why": "F-960 — 계획에서 뺀 Step 을 steps.json 에서 지우면 응답에만 id 가 남는다. 거부 문구가 ABANDON 길을 가리키지 않아 Lead 가 판정 응답을 고쳐 통과시켰다"
+    },
+    {
+      "id": "f960-verdict-missing-only-no-abandon-hint",
+      "category": "verdict",
+      "ledger": "verdict/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/verdict/partial.json"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "미판정 ['G3']"
+        ],
+        "expect_stdout_absent": [
+          "ABANDON: <id>"
+        ]
+      },
+      "why": "F-960 음성 — 응답이 덜 판정한 것(미판정)은 다시 판정받을 일이지 ABANDON 할 일이 아니다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",
