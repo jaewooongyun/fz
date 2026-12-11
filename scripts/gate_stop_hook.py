@@ -55,8 +55,9 @@ tool_use 가 있으면 이 세션의 원장이다. `--status`(`--only` 와 함�
 글자에 적힌 원장 경로 리터럴(`L=$(realpath ../w/gates/plan.md)` 의 `../w/gates/plan.md`)을 그 폴더 기준으로 푼 원장을 판정한다 —
 글자에 원장 경로가 없는 밖의 원장은 막지 않는다(F-554 · 잔존: `$(find ..)` 처럼 경로를 글자로 쓰지 않은 폴더 밖 쓰기). 그 후보도 그
 쓰기가 적힌 transcript 줄의 시각(`timestamp`)에서 2초를 뺀 뒤에 고쳐진 원장뿐이다 — 그 뒤 한 번도 바뀌지 않은 원장은 그 쓰기가 쓴
-원장일 수 없다(시각이 없거나 못 읽거나 원장 수정 시각을 못 읽으면 지금처럼 후보다). `FZ_GATES_LEDGER` 명시 지정은 소유 판정을
-건너뛴다(명시가 우선).
+원장일 수 없다(시각이 없거나 못 읽거나 원장 수정 시각을 못 읽으면 지금처럼 후보다). 다른 세션의 쓰기 기록(그 원장 폴더 index.md 의
+`세션:` 줄 · 원장 옆 gate-events 의 `session`)만 있는 원장도 후보에서 빼 남의 원장으로 본다 — 이 세션의 기록도 있거나 표지가 없으면
+후보다(F-890). `FZ_GATES_LEDGER` 명시 지정은 소유 판정을 건너뛴다(명시가 우선).
 
 **발견 상한 없음 · 소유 원장 먼저 (F-378 · F-404).** 발견한 원장 전부에 소유 판정을 하고, 소유 원장을 예산(45초)
 안에서 먼저 판정한다. 상한(`FOREIGN_JUDGED_MAX`)은 남의 원장 판정에만 둔다. 예산이 다해 판정하지 못한 소유 원장이
@@ -200,8 +201,11 @@ LOOP_STATEFUL = frozenset(("cd", "pushd", "popd", "export", "unset", "read", "de
 # 몸체는 무엇을 부르는지 모르므로 위 목록과 대조할 수 없다 — 둘 다 지원 밖(리뷰 R2)
 LOOP_SIDE_EFFECT_RE = re.compile(r"\$\(\(|\$\{\w+:?=")
 # `. FILE` · `source FILE` — 그 파일의 대입을 env 에 더한다(F-422). 파일은 훅이 도는 **지금** 의 내용이다
-SOURCE_RE = re.compile(r"^\s*(?:\.|source)\s+[\"']?([^\s\"';&|]+)")
-SOURCE_ANY_RE = re.compile(r"(?:^|[;&|(])\s*(?:\.|source)\s+\S", re.M)
+# 명령 자리를 여는 셸 예약어 · 묶음 괄호(F-916) — `do source env` · `then . env` · `{ . env` · `( . env` 도 source 다.
+# ⛔ 선필터(SOURCE_ANY_RE)와 조각 판독(SOURCE_RE)이 같은 집합을 쓴다 — 선필터만 넓히면 `then . env` 조각이 source 로 안 읽혀 `"$G"` 가 판정기가 아니다
+_SOURCE_LEAD = r"(?:(?:if|then|elif|else|do|while|until|time|!|\{)\s+|\(\s*)*"
+SOURCE_RE = re.compile(r"^\s*" + _SOURCE_LEAD + r"(?:\.|source)\s+[\"']?([^\s\"';&|]+)")
+SOURCE_ANY_RE = re.compile(r"(?:^|[;&|(])\s*" + _SOURCE_LEAD + r"(?:\.|source)\s+\S", re.M)
 SOURCE_MAX_BYTES = 65536
 # `${N:-…}` · `${N:=…}` · `${N:?…}` 는 N 이 있으면 N 의 값이다. `${N:+…}` · `${N+…}` 는 다른 값이라 풀지 않는다(미상)
 _VAR_RE = re.compile(r"\$\{(\w+)(?::?[-?=][^}]*)?\}|\$(\w+)")
@@ -827,12 +831,14 @@ def _same_ledger(token: str, ledger_resolved: Path, cwd: Path) -> bool:
         return False
 
 
-def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
+def owned_ledgers(transcript_path, ledgers: list, cwd: Path, session: str = "", gcmod=None):
     """이 세션의 transcript 가 **쓴** 원장 집합.
 
     반환 `(owned:set[Path], note:str)`. transcript 가 없거나 읽을 수 없으면
     `(None, 진단)` — 호출부는 **전 원장을 판정**한다(fail-closed). 소유를 모른다고
     통과시키면 자기 원장의 미충족도 함께 통과한다.
+    `session`(훅 입력의 session_id) · `gcmod`(판정기 모듈)가 있으면 대상 미상 쓰기로 넓힌 후보에서 다른 세션의 쓰기 기록만 있는
+    원장을 뺀다(F-890 · `_ledger_sessions`). 둘 중 하나라도 없으면 빼지 않는다.
 
     ⛔ 소유의 정의는 "경로가 등장했다"가 아니라 "그 경로에 썼다"다. 진단 세션이
        `grep` 결과나 hook 피드백으로 남의 원장 경로를 출력하는 것은 흔하다.
@@ -894,11 +900,22 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path):
         cand = {led for led, ts, bg, done in hits if _touched_since(resolved[led], ts) and _explained(resolved[led], ts, bg, done)}
         stale = len({led for led, _ts, _bg, _d in hits} - touched - owned)
         foreign = len(touched - cand - owned)
+        # F-890 — 작업 루트를 함께 쓰는 동시 세션의 원장이 '그 폴더 아래 · 그 쓰기 뒤 바뀜' 으로 후보가 됐다. 다른 세션의 쓰기 기록
+        #    (index.md 세션 줄 · gate-events session)이 있고 이 세션의 기록은 없는 원장은 뺀다 — 막지 않는 목록(남의 원장)으로 간다.
+        #    ⛔ 이 세션의 기록도 있으면 남긴다(같은 원장을 이어 쓴 세션) · 표지를 모르면(없음 · 못 읽음 · 세션 id 없음) 지금처럼 후보다
+        theirs = set()
+        if session:
+            for led in cand - owned:
+                ids = _ledger_sessions(resolved[led], gcmod, session)
+                if ids and session not in ids:
+                    theirs.add(led)
+        cand -= theirs
         sample = ", ".join(sorted({u[0] for u in unknown})[:3])
         return owned | cand, (f"대상 미상 쓰기 {len(unknown)}건(원장 인자 {sample} 를 풀지 못했다) — 그 쓰기가 돌던 폴더(cd 반영) 아래 · "
                               f"명령에 적힌 원장 경로 · 폴더 아래로 원장 {len(cand)}개를 이 세션 원장으로 판정한다(그 밖의 원장은 막지 않는다"
                               + (f" · 그 쓰기 뒤 바뀌지 않은 원장 {stale}개는 후보에서 뺐다" if stale else "")
                               + (f" · 마지막 변경이 이 세션의 쓰기로 설명되지 않는 원장 {foreign}개(이 세션이 멈춰 있던 동안 바뀜)는 후보에서 뺐다" if foreign else "")
+                              + (f" · 다른 세션의 쓰기 기록(index.md 세션 줄 · gate-events session)만 있는 원장 {len(theirs)}개는 후보에서 뺐다" if theirs else "")
                               + ")")
     return owned, ""
 
@@ -1178,6 +1195,52 @@ def _touched_since(path: Path, ts) -> bool:
         return os.stat(path).st_mtime >= ts - UNKNOWN_WRITE_SLACK_S
     except OSError:
         return True
+
+
+# 원장의 세션 표지(F-890) — `{WORK_DIR}/index.md` 머리(첫 `## ` 앞)의 `세션: <id>` 줄(modules/context-artifacts.md) · 원장 옆 gate-events 의
+# `session`(판정기 append_events — 둘 다 CLAUDE_CODE_SESSION_ID). id 꼴이 아닌 값(`모름` · 자리 표시)은 표지가 아니다
+INDEX_SESSION_RE = re.compile(r"^세션:\s*`?([A-Za-z0-9][A-Za-z0-9_.-]*)`?\s*$")
+SESSION_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+INDEX_HEAD_MAX_BYTES = 4096
+
+
+def _ledger_sessions(ledger: Path, gcmod, session: str = ""):
+    """원장에 남은 쓰기 세션 id 집합(F-890) — `{WORK_DIR}/index.md` 머리의 `세션:` 줄 + 원장 옆 gate-events 가운데 이 원장(정규 경로
+    해시 — 판정기 `sha` · `events_path`) 줄의 `session`. 없는 파일 · 키 없는 줄 · id 꼴이 아닌 값은 표지가 아니다.
+    파일을 못 읽거나 판정기 함수가 없으면 None(모른다) — 한쪽만 읽으면 이 세션의 표지를 놓친 채 남의 표지만 볼 수 있다."""
+    out = set()
+    try:
+        idx = ledger.parent.parent / "index.md"
+        if idx.is_file():
+            with idx.open("rb") as fh:
+                head = fh.read(INDEX_HEAD_MAX_BYTES).decode("utf-8", "replace")
+            for line in head.splitlines():
+                if line.startswith("## "):
+                    break
+                m = INDEX_SESSION_RE.match(line.strip())
+                if m:
+                    out.add(m.group(1))
+        events, key = getattr(gcmod, "events_path", None), getattr(gcmod, "sha", None)
+        if not (callable(events) and callable(key)):
+            return None
+        ev, h = events(ledger), key(str(ledger))
+        if ev.is_file():
+            with ev.open(encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    sid = row.get("session") if isinstance(row, dict) and row.get("ledger") == h else None
+                    # 확정 표지(type finalize)는 이 세션 것일 때만 센다 — 앞선 plan 세션의 확정 표지를 '남의 원장' 근거로 세면
+                    #    판정기 밖 쓰기(cp · >)로 이어 쓴 원장이 빠진다(확정 표지가 생기기 전에는 표지 없음 → 후보였다)
+                    if row.get("type") == "finalize" and sid != session:
+                        continue
+                    if isinstance(sid, str) and SESSION_ID_RE.fullmatch(sid.strip()):
+                        out.add(sid.strip())
+    except Exception:                                  # noqa: BLE001 — 표지를 모르면 빼지 않는다(지금처럼 후보 — fail-closed)
+        return None
+    return out
 
 
 def _under(path: Path, base: Path) -> bool:
@@ -1466,7 +1529,7 @@ def _gate_verdict(payload: dict, started: float) -> int:
     foreign = []
     owner_note = ""
     if not env_ledgers.strip():
-        owned, owner_note = owned_ledgers(payload.get("transcript_path"), ledgers, cwd)
+        owned, owner_note = owned_ledgers(payload.get("transcript_path"), ledgers, cwd, str(payload.get("session_id") or ""), gcmod)
         if owned is not None:
             foreign = [led for led in ledgers if led not in owned]
             ledgers = [led for led in ledgers if led in owned]

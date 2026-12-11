@@ -14,7 +14,10 @@
 #                                    기록이 실패하는 판정기로 돌려 조작마다 원장 바이트 · 승인 도장 · 종료 코드 · stdout 이 같다(실패 판은 경고만)
 #   concurrent-append                한 폴더의 원장 8개(게이트 20개씩)를 동시에 돌린다 → 160줄 · 줄마다 JSON · ID 유일 · 원장마다 게이트 20개 한 번씩
 #   baseline-and-status-not-counted  `--baseline-probe`(FAIL 게이트의 진단 추적 포함 · 확정 전과 충족 뒤) · `--finalize` · `--status` · 도장 판정(MET) ·
-#                                    건너뛴 게이트(ABANDON · 도구 부재) · `--discover` 는 CHECK 가 돌아도 줄이 없다 — 대조로 `--only` 는 줄이 생긴다
+#                                    건너뛴 게이트(ABANDON · 도구 부재) · `--discover` 는 CHECK 가 돌아도 세는 줄이 없다 — 대조로 `--only` 는 줄이 생긴다 ·
+#                                    `--finalize` 는 세지 않는 표지(finalize) 한 줄만 남기고 세션이 없으면 session 키가 없다
+#   finalize-session-mark            CLAUDE_CODE_SESSION_ID 가 있으면 `--finalize` 표지에 session 칸 · 게이트 · 결과 칸 없음 · 키는 정해진 집합 ·
+#                                    세는 사건(check · state · demote)은 0 — 종료 훅이 이 세션이 이어 쓴 원장을 알아보는 표지(F-890)
 #   unrun-recorded                   CHECK 출력에 `…: command not found` 가 있으면 통과 출력이어도 check 한 줄(step · UNRUN) · 원장 본문 그대로 · exit 0 아님
 #   no-path-leak                     CHECK 가 경로를 찍고 FAIL · 강등 · 전이 · 세션까지 남겨도 사건 파일에 임시 경로 조각 · '/' 가 없고 키는 정해진 집합뿐
 # 출력: 장면마다 `<장면>: PASS <설명>` 또는 `<장면>: FAIL <사유>` · 끝에 `events: PASS|FAIL` 과 돈 장면 수
@@ -51,7 +54,7 @@ GC = pathlib.Path(sys.argv[1]) / "gate_check.py"
 PY = sys.executable
 EXPECTED = ("first-pass", "fail-then-pass", "demote", "reverify-kind", "contract-revision", "event-id-unique",
             "session-stamped", "ledger-same-as-uninstrumented", "concurrent-append", "baseline-and-status-not-counted",
-            "no-path-leak", "unrun-recorded")
+            "no-path-leak", "unrun-recorded", "finalize-session-mark")
 EVENTS = "gate-events.jsonl"
 SESSION = "CLAUDE_CODE_SESSION_ID"
 ENV = {k: v for k, v in os.environ.items()
@@ -105,8 +108,9 @@ def shape(r):
     return (t, r.get("gate"), r.get("kind"), r.get("result"))
 
 
-def read_events(folder):
-    """(사건 dict 목록, 읽지 못한 줄 목록) — 파일이 없으면 둘 다 빈 목록."""
+def read_events(folder, marks=False):
+    """(사건 dict 목록, 읽지 못한 줄 목록) — 파일이 없으면 둘 다 빈 목록. 확정 표지(type finalize)는 세는 사건이 아니라 빼고,
+    `marks=True` 면 표지만 돌려준다."""
     f = folder / EVENTS
     if not f.is_file():
         return [], []
@@ -118,7 +122,8 @@ def read_events(folder):
             bad.append(ln)
             continue
         if isinstance(r, dict):
-            recs.append(r)
+            if (r.get("type") == "finalize") == marks:
+                recs.append(r)
         else:
             bad.append(ln)
     return recs, bad
@@ -416,7 +421,7 @@ try:
         after_baseline = (c.count("G1"), c.count("G2"), (c.led.parent / EVENTS).exists())
         rc_f, o_f = c.gc("--finalize")
         rc_s, o_s = c.gc("--status")
-        quiet = (c.led.parent / EVENTS).exists()
+        quiet = (not c.events()[0], read_events(c.led.parent, marks=True)[0])
         c.set("G2", "ok")
         rc_o, o_o = c.gc("--only", "G1,G2")                  # 대조 — 운영 판정은 줄을 남긴다
         n_only = len(c.events()[0])
@@ -428,8 +433,9 @@ try:
         recs, bad = c.events()
         c.need(rc_b1 == 0 and after_baseline[0] == 1 and after_baseline[1] >= 2 and "TRACE G2" in o_b1,
                "기준선이 G1 CHECK 를 돌렸고 G2 는 진단 추적까지 돌았다", f"rc={rc_b1} 카운터={after_baseline[:2]} {o_b1}")
-        c.need(not after_baseline[2] and not quiet, "기준선 · --finalize · --status 뒤 사건 파일 없음",
-               f"기준선 뒤 {after_baseline[2]} · status 뒤 {quiet}")
+        c.need(not after_baseline[2] and quiet[0] and len(quiet[1]) == 1 and "session" not in quiet[1][0],
+               "기준선 뒤 사건 파일 없음 · --finalize · --status 뒤 세는 사건 없음 · 세션 없는 finalize 표지 한 줄",
+               f"기준선 뒤 {after_baseline[2]} · status 뒤 세는 사건 없음 {quiet[0]} · 표지 {quiet[1]}")
         c.need(rc_f == 0 and rc_s == 1 and rc_o == 0 and n_only == 2, "대조 --only G1,G2 → 2줄", f"rc={rc_f},{rc_s},{rc_o} 줄 {n_only}")
         c.need(rc_d == 1 and "MET   G1" in o_d and "UNRUN G3" in o_d and "ABANDON G4" in o_d and rc_so == 0,
                "기본 실행은 MET · UNRUN · ABANDON 으로 끝났다", f"rc={rc_d},{rc_so} {o_d}")
@@ -437,6 +443,20 @@ try:
         c.need(rc_dc == 0, "--discover exit 0", f"rc={rc_dc} {so_dc}{se_dc}")
         c.need(not bad and [shape(r) for r in recs] == [("check", "G1", "step", "PASS"), ("check", "G2", "step", "PASS")],
                "사건은 --only 의 두 줄뿐", [shape(r) for r in recs])
+
+    # ── finalize-session-mark — 확정도 세션 표지를 남긴다(세지 않는 줄) ──────────────────────────────
+    with Scene("finalize-session-mark", "세션이 있으면 --finalize 표지 한 줄에 session · 게이트 · 결과 칸 없음 · 세는 사건 0",
+               finalize=False) as c:
+        sid = "events-fixture-session-0003"
+        rc, out = c.gc("--finalize", env=dict(ENV, **{SESSION: sid}))
+        marks, bad = read_events(c.led.parent, marks=True)
+        recs, _ = c.events()
+        c.need(rc == 0 and c.count() == 0, "--finalize exit 0 · CHECK 안 돎", f"rc={rc} 카운터={c.count()} {out}")
+        c.need(not bad and len(marks) == 1 and marks[0].get("session") == sid and marks[0].get("ledger") == sha12(str(c.led)),
+               "표지 한 줄 · session = 지금 세션 · 원장 = 정규 경로 해시", marks)
+        c.need(all(set(m) <= KEYS and not ({"gate", "kind", "result", "contract"} & set(m)) for m in marks),
+               "표지 키는 정해진 집합 · 게이트 · 결과 칸 없음", [sorted(m) for m in marks])
+        c.need(not recs, "세는 사건(check · state · demote)은 0", [shape(r) for r in recs])
 
     # ── no-path-leak — 사건 파일에 경로 원문이 없다 ─────────────────────────────────────────────
     with Scene("no-path-leak", "CHECK 가 경로를 찍고 FAIL · 강등 · 전이 · 세션을 남겨도 사건 파일에 경로 조각 · '/' 없음 · 키는 정해진 집합",

@@ -2932,6 +2932,9 @@ def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
         print(f"기준선 생략 기록: {no_baseline.strip()}")
     write_atomic(ledger.path, text)
     load(ledger.path)          # 확정본이 자기 계약을 만족하는지 파서가 판정한다
+    # 확정도 원장을 바꾼다 — 세션 표지(session)를 남겨 종료 훅이 이 세션이 이어 쓴 원장을 남의 원장으로 빼지 않게 한다(F-890).
+    #    통계(첫 시도 · 강등)는 check · demote 만 센다 — finalize 줄은 표지일 뿐이다
+    append_events(ledger.path, [("finalize", {})])
     if wanted is not None:
         print(f"확정 보강: 게이트 {stamped}개({', '.join(sorted(wanted))})에 승인 도장 · "
               f"나머지 실행 게이트 {kept}개는 도장 대조 일치")

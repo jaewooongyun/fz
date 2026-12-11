@@ -9,8 +9,10 @@
 #           deferred-write-before-same-name-func(함수 본문을 같은 이름 함수 정의 전에 불러 본문의 외부 tee 가 쓴다 — 본문에 뒤 함수 호출도 있다) ·
 #           deferred-unknown-option-before-same-name-func(같은 꼴의 표 밖 옵션 `cp -N` — 대상을 못 뽑는 본문 쓰기 명령) ·
 #           deferred-outside-name-before-same-name-func(같은 꼴의 쓰기 명령 밖 이름 `python3 -c` — 본문의 외부 python3 이 쓴다) ·
-#           conditional-def-before-write(돌지 않는 `&&` 뒤의 같은 이름 정의 — 함수가 생기지 않아 뒤의 외부 tee 가 쓴다)
+#           conditional-def-before-write(돌지 않는 `&&` 뒤의 같은 이름 정의 — 함수가 생기지 않아 뒤의 외부 tee 가 쓴다) ·
+#           loop-body-source-env · if-body-source-env(루프 · 조건 몸체 안 `source`/`.` 가 G · L 을 준다 — 셸 예약어 뒤 source, F-916)
 #           → 원장이 바뀌고 훅이 막는다(exit 2 · 사유에 `미충족 게이트: <원장>`)
+#           source-lead-forms — 예약어(if · then · elif · else · do · while · until · time · !) · 묶음 괄호({ · () 뒤 source 를 훅 판정으로만 본다
 #   read    status-literal · status-only(`--status --only`) · status-only-sourced · discover · cat-args(판정기 이름이 인자로만 지나감) ·
 #           status-abbrev(`--stat` — argparse 축약 = `--status`) ·
 #           source-missing-unrelated(못 읽은 source 뒤 판정기와 무관한 스크립트 — 어휘 밖 옵션) ·
@@ -24,6 +26,10 @@
 #           deferred-call-undefined-unknown — 함수 본문 안 호출의 이름이 명령 어디에도 정의되지 않았다 → 같은 '대상 미상 쓰기'
 #   control control-finalize — `--finalize <원장>` 리터럴(기준 훅도 소유로 본다 — 하네스가 소유를 읽는다는 대조)
 #   pair    own-and-foreign — 한 세션이 원장 A 는 `--only` 로 쓰고 B 는 `--status` 로 읽기만 → A 만 막고 B 는 경고
+#   session unknown-foreign-index-session · unknown-foreign-events-session — 대상 미상 쓰기로 넓힌 후보 가운데 다른 세션의 쓰기 기록(index.md
+#           세션 줄 · gate-events session)만 있는 원장 → 막지 않는 목록(F-890) · unknown-session-marks-kept — 이 세션 표지가 있거나 표지가
+#           아닌 원장(`모름` · 다른 원장 해시의 줄)은 후보 그대로 · 확정 표지(type finalize)는 이 세션 것만 표지로 센다 — 다른 세션의
+#           확정 표지만 있는 원장도 후보 그대로(앞선 plan 세션의 확정이 '남의 원장' 근거가 되지 않는다)
 #   loop    loop-guard — 소유 원장 미충족은 MAX_BLOCKS(1)회 막고 2회째 루프 방어로 통과(불변)
 #   scan    scan-cache-*(12셀 · F-904) — 8MiB 이상 transcript 의 소유 판정 캐시: 덧붙인 바이트만 읽는다 · 잘림 · 교체 · 손상 · 쓰기 불가는
 #           처음부터 · 반쪽 끝 줄을 이어 붙인다 · source 를 부른 명령은 그 파일의 지금 내용으로 · 뒤늦은 결과 줄 시각을 이어받는다 ·
@@ -147,6 +153,8 @@ EXPECTED_CELLS = {
     "scan-cache-source-current": 1, "scan-cache-corrupt-full": 1, "scan-cache-late-result": 1,
     "scan-cache-env-change": 1, "scan-cache-unwritable": 1, "scan-cache-cwd-move": 1, "scan-cache-pwd-ref": 1,
     "scan-cache-no-cwd": 1, "scan-cache-guard-down": 1,
+    "loop-body-source-env": 1, "if-body-source-env": 1, "source-lead-forms": 1,
+    "unknown-foreign-index-session": 1, "unknown-foreign-events-session": 1, "unknown-session-marks-kept": 1,
 }
 
 
@@ -198,7 +206,9 @@ class Cell:
         except OSError as e:
             raise Setup(f"셀 준비 실패: {e}")
         self.env = {k: v for k, v in os.environ.items() if k not in DROP_ENV}
-        self.env.update(HOME=str(self.home), FZ_PLUGIN_ROOT=str(plug), PYTHONDONTWRITEBYTECODE="1")
+        # 세션의 Bash 명령은 그 세션 id 를 물려받는다 — 판정기가 gate-events 의 session 으로 남긴다(F-890). 바깥 세션 값을 넘기면 셀이 쓴
+        # 원장이 '다른 세션의 쓰기 기록' 이 되어 대상 미상 셀이 Claude Code 안에서만 통과로 뒤집힌다
+        self.env.update(HOME=str(self.home), FZ_PLUGIN_ROOT=str(plug), PYTHONDONTWRITEBYTECODE="1", CLAUDE_CODE_SESSION_ID=self.session)
         self.k0 = len(CHECKS)
         return self
 
@@ -216,7 +226,8 @@ class Cell:
         except OSError as e:
             raise Setup(f"원장 준비 실패: {e}")
         if seed != "draft":
-            rc, out = self.run(f"python3 -B '{GC}' --finalize '{led}'", record=False)
+            # 앞선 plan 세션의 확정이다 — 지금 셀의 세션 id 로 확정하면 그 원장에 이 세션 확정 표지가 남는다(세션 id 모름 = 빈 값)
+            rc, out = self.run(f"python3 -B '{GC}' --finalize '{led}'", record=False, extra={"CLAUDE_CODE_SESSION_ID": ""})
             if rc != 0:
                 raise Setup(f"원장 확정 실패 rc={rc} {out[-200:]}")
         if seed == "rfr":
@@ -247,8 +258,8 @@ class Cell:
             raise Setup(f"명령 실행 실패: {e} · {cmd[:120]}")
         return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
 
-    def hook(self):
-        """훅 1회 → (exit, 차단 사유 | None, stderr)."""
+    def hook(self, session=True):
+        """훅 1회 → (exit, 차단 사유 | None, stderr). session=False 면 입력에 session_id 가 없다."""
         tp = self.root / "transcript.jsonl"
         rows = [json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Bash", "input": {"command": c}}]}}, ensure_ascii=False) for c in self.cmds]
@@ -258,6 +269,8 @@ class Cell:
             raise Setup(f"세션 기록 실패: {e}")
         payload = {"hook_event_name": "Stop", "cwd": str(self.cwd), "session_id": self.session,
                    "transcript_path": str(tp)}
+        if not session:
+            del payload["session_id"]
         try:
             r = subprocess.run([PY, "-B", str(HOOK)], input=json.dumps(payload).encode(), capture_output=True,
                                env=self.env, timeout=120)
@@ -354,6 +367,11 @@ try:
     write_cell("only-var-abs", "finalized", lambda c, L: [f'{G_LINE}\nL={L}\npython3 "$G" --only S1 "$L"'])
     write_cell("only-var-sourced", "finalized", lambda c, L: [f'. {c.envfile(L)} && python3 "$G" --only S1 "$L"'])
     write_cell("default-var-sourced", "finalized", lambda c, L: [f'. {c.envfile(L)} && python3 "$G" "$L"'])
+    # F-916 — 루프 · 조건 몸체 안에서 source 한 env 파일이 G · L 을 준다(셸 예약어 뒤 source). 루프 몸체 source 는 지원 밖 루프라 대상 미상
+    #   (그 쓰기가 돌던 폴더 아래 원장 판정) · 조건 몸체는 소유로 막는다 — 둘 다 `미충족 게이트: <원장>` · exit 2
+    write_cell("loop-body-source-env", "finalized", lambda c, L: [f'for S in S1; do source {c.envfile(L)}; "$G" --only $S "$L"; done'])
+    write_cell("if-body-source-env", "finalized",
+               lambda c, L: [(lambda e: f'if [ -f {e} ]; then . {e}; fi; "$G" --only S1 "$L"')(c.envfile(L))])
     write_cell("set-state-cd", "rfr",
                lambda c, L: [f'cd {L.parent} && python3 "${{FZ_PLUGIN_ROOT}}/scripts/gate_check.py" --set-state active plan.md'])
     write_cell("set-state-abbrev", "rfr", lambda c, L: [f'{G_LINE}\npython3 "$G" --set active {L}'])
@@ -645,6 +663,27 @@ try:
             got = f"Setup {e}"
         check(c.name, isinstance(got, list) and len(got) == 1, "1.1MB 명령 하나 → 판정 행 1개(목록은 stdin — 인자 길이 상한 밖)", str(got)[:300])
 
+    # ── source-lead-forms — 명령 자리를 여는 셸 예약어 · 묶음 괄호 뒤의 source(F-916) — 선필터 · 조각 판독이 같은 집합을 본다 ──────
+    #    예약어마다 env 파일(G · L)을 source 한 뒤의 판정기 쓰기 → 훅 _bash_write_targets 가 원장을 대상으로 푼다(대상 미상 0). 루프 몸체 source 는
+    #    지원 밖 루프라 대상 0 · 대상 미상 1 이상(fail-closed). 명령은 돌리지 않는다(판정만 — `until` 꼴은 실제로 돌면 끝나지 않는다)
+    with Cell("source-lead-forms") as c:
+        led = c.ledger()
+        e = c.envfile(led)
+        w = '"$G" --only S1 "$L"'
+        forms = {"then": f"if [ -f {e} ]; then . {e}; fi; {w}", "else": f"if false; then :; else . {e}; fi; {w}",
+                 "elif": f"if false; then :; elif . {e}; then :; fi; {w}", "if": f"if . {e}; then {w}; fi",
+                 "while": f"while . {e}; do {w}; break; done", "until": f"until . {e}; do :; done; {w}",
+                 "time": f"time . {e}; {w}", "!": f"! . {e}; {w}", "{": f"{{ . {e}; {w}; }}", "(": f"( . {e} && {w} )",
+                 "do": f"while true; do source {e}; {w}; break; done"}
+        try:
+            got = dict(zip(forms, judge_pair(list(forms.values()), c.env)))
+        except Setup as ex:
+            got = {"setup": str(ex)}
+        bad = [k for k in forms if not (isinstance(got.get(k), list) and got[k][1] == [str(led)] and got[k][2] == 0)]
+        check(c.name, not bad, f"예약어 · 괄호 뒤 source 뒤의 쓰기 → 원장이 대상 · 대상 미상 0 ({len(forms)}꼴)", f"어긋남={[(k, got.get(k)) for k in bad][:3]}")
+        loop = judge_pair([f"for S in S1; do source {e}; {w}; done"], c.env)[0]
+        check(c.name, loop[1] == [] and loop[2] >= 1, "루프 몸체 source(지원 밖 루프) → 대상 0 · 대상 미상 1 이상(fail-closed)", loop)
+
     # ── tilde — `~` 로 source 한 env 파일이 실재하면 그 대입으로 푼다(소유 · '대상 미상' 아님) ───────────
     with Cell("tilde-source-owned") as c:
         led = c.ledger()
@@ -718,6 +757,103 @@ try:
         check(c.name, rc == 2 and f"미충족 게이트: {a} — " in r, "쓴 원장 A 로 막는다", f"rc={rc} {err[-300:]}")
         check(c.name, f"미충족 게이트: {b} — " not in r and f"다른 세션의 원장(막지 않음): {b} — " in r,
               "읽기만 한 원장 B 는 소유가 아니다(경고만)", r[-300:])
+
+    # ── session — 대상 미상 쓰기로 넓힌 후보에서 다른 세션의 쓰기 기록만 있는 원장을 뺀다(F-890) ─────────────────
+    #    이 세션은 원장 인자를 못 푸는 쓰기(셸 프로필 변수)로 A 를 쓴다 — 셀 cwd 아래 원장이 전부 후보다. O 는 같은 루트에서 다른 세션이 쓰는 원장이다.
+    #    표지 = O 폴더 index.md 의 `세션:` 줄 · O 옆 gate-events 의 session(판정기가 CLAUDE_CODE_SESSION_ID 로 남긴다)
+    other_sid = "other-session-f890"
+    unknown_write = f'{G_LINE}\npython3 "$G" --only S1 "$LEDGER_FROM_PROFILE"'
+
+    def events_rows(led):
+        p = led.with_name("gate-events.jsonl")
+        try:
+            return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.is_file() else []
+        except (OSError, ValueError) as e:
+            raise Setup(f"gate-events 읽기 실패: {e}")
+
+    def index_md(led, sid):
+        try:
+            (led.parent.parent / "index.md").write_text(f"# {led.parent.parent.name} Context Index\n세션: {sid}\n\n## Active Phase: code\n",
+                                                        encoding="utf-8")
+        except OSError as e:
+            raise Setup(f"index.md 기록 실패: {e}")
+
+    def lhash(p):   # 판정기 append_events 의 `ledger` — 정규 경로의 sha256 앞 12자
+        return hashlib.sha256(str(p).encode("utf-8")).hexdigest()[:12]
+
+    with Cell("unknown-foreign-index-session") as c:
+        a, o = c.ledger("A-own"), c.ledger("O-other")
+        index_md(o, other_sid)
+        c.run(unknown_write, extra={"LEDGER_FROM_PROFILE": str(a)})
+        check(c.name, not any(x.get("session") for x in events_rows(o)) and any(x.get("session") == c.session for x in events_rows(a)),
+              "준비: O 의 표지는 index.md 세션 줄뿐(gate-events 에 session 줄 없음) · A 옆 gate-events 는 이 세션 줄", "")
+        rc, reason, err = c.hook()
+        r = reason or ""
+        check(c.name, rc == 2 and f"미충족 게이트: {a} — " in r and "대상 미상 쓰기" in r,
+              "이 세션이 대상 미상 쓰기로 쓴 A 는 그대로 막는다", f"rc={rc} {err[-300:]}")
+        check(c.name, f"미충족 게이트: {o} — " not in r and f"다른 세션의 원장(막지 않음): {o} — " in r and "다른 세션의 쓰기 기록" in r,
+              "index.md 세션 줄이 다른 세션인 O 는 후보에서 빠져 막지 않는 목록(다른 세션의 원장)으로 간다", r[-400:])
+        rc2, reason2, err2 = c.hook(session=False)
+        check(c.name, rc2 == 2 and f"미충족 게이트: {o} — " in (reason2 or ""),
+              "훅 입력에 session_id 가 없으면 빼지 않는다(이 세션을 모른다 — 지금처럼 후보)", f"rc={rc2} {err2[-300:]}")
+
+    # F-890 관측 그대로 — 이 세션 원장은 전부 충족인데, 같은 루트에서 다른 세션이 그 뒤 쓴 미충족 원장이 종료를 막았다
+    with Cell("unknown-foreign-events-session") as c:
+        a, o = c.ledger("A-own"), c.ledger("O-other")
+        try:
+            for g in ("S2", "S3"):
+                (a.parent.parent / f"impl-{g}.done").write_text("x", encoding="utf-8")   # A 의 CHECK 가 통과할 자리
+        except OSError as e:
+            raise Setup(f"구현 표지 기록 실패: {e}")
+        c.run(f'{G_LINE}\npython3 "$G" "$LEDGER_FROM_PROFILE"', extra={"LEDGER_FROM_PROFILE": str(a)})   # 기본 실행(전 게이트) — 대상 미상 쓰기
+        rc_a, out_a = c.run(f"python3 -B '{GC}' --status '{a}'", record=False)
+        before = sha(o)
+        c.run(f'{G_LINE}\npython3 "$G" --only S1 {o}', record=False, extra={"CLAUDE_CODE_SESSION_ID": other_sid})   # 다른 세션이 그 뒤 O 를 쓴다
+        rows = events_rows(o)
+        check(c.name, rc_a == 0 and sha(o) != before and not (o.parent.parent / "index.md").exists()
+              and any(x.get("session") == other_sid and x.get("ledger") == lhash(o) for x in rows) and all(x.get("session") != c.session for x in rows),
+              "준비: A 충족(--status exit 0) · 다른 세션의 판정기 쓰기가 O 를 바꾸고 O 옆 gate-events 에 그 세션(O 경로 해시) 줄만 남긴다 · index.md 없음",
+              f"rc_a={rc_a} {out_a[-200:]} rows={rows[:2]}")
+        rc, reason, err = c.hook()
+        check(c.name, rc == 0 and reason is None and f"다른 세션의 원장(막지 않음): {o} — " in err and "다른 세션의 쓰기 기록" in err,
+              "gate-events session 이 다른 세션인 O 로 막지 않는다(exit 0 · `다른 세션의 원장(막지 않음): O`)", f"rc={rc} {err[-400:]}")
+
+    # 표지가 이 세션을 포함하거나(index.md 이 세션 · 다른 세션 index.md + 이 세션 gate-events 줄 — 이어 쓴 원장) 표지가 아니면(`세션: 모름` ·
+    #   같은 폴더 다른 원장 해시의 다른 세션 줄) 후보 그대로다. K-shared 의 이 세션 판정기 쓰기는 transcript 에 남기지 않는다 — 직접 소유가
+    #   아니라 대상 미상 후보 안에서 '이 세션 기록이 있으면 남긴다' 를 본다
+    with Cell("unknown-session-marks-kept") as c:
+        a = c.ledger("A-own")
+        k_moreum, k_own, k_shared, k_hash = (c.ledger(n) for n in ("K-moreum", "K-own-index", "K-shared", "K-other-hash"))
+        # 확정 표지: K-fin-own = 다른 세션 index.md + 이 세션 확정 표지만(확정으로만 이어 쓴 원장) · K-fin-other = 다른 세션 확정 표지만(남의 근거 아님)
+        k_fin_own, k_fin_other = c.ledger("K-fin-own", seed="draft"), c.ledger("K-fin-other", seed="draft")
+        index_md(k_fin_own, other_sid)
+        rc_fo, _ = c.run(f"python3 -B '{GC}' --finalize '{k_fin_own}'", record=False)
+        rc_ft, _ = c.run(f"python3 -B '{GC}' --finalize '{k_fin_other}'", record=False, extra={"CLAUDE_CODE_SESSION_ID": other_sid})
+        if rc_fo or rc_ft:
+            raise Setup(f"확정 표지 준비 실패 rc={rc_fo},{rc_ft}")
+        index_md(k_moreum, "모름")
+        index_md(k_own, c.session)
+        index_md(k_shared, other_sid)
+        c.run(f'{G_LINE}\npython3 "$G" --only S1 {k_shared}', record=False)
+        alt = k_hash.with_name("alt.md")
+        try:
+            alt.write_text(k_hash.read_text(encoding="utf-8"), encoding="utf-8")
+        except OSError as e:
+            raise Setup(f"alt 원장 기록 실패: {e}")
+        c.run(f'{G_LINE}\npython3 "$G" --only S1 {alt}', record=False, extra={"CLAUDE_CODE_SESSION_ID": other_sid})
+        c.run(unknown_write, extra={"LEDGER_FROM_PROFILE": str(a)})
+        hrows, srows = events_rows(k_hash), events_rows(k_shared)
+        check(c.name, any(x.get("session") == other_sid and x.get("ledger") == lhash(alt.resolve()) for x in hrows)
+              and not any(x.get("ledger") == lhash(k_hash) and x.get("session") for x in hrows) and any(x.get("session") == c.session for x in srows),
+              "준비: K-other-hash 옆 gate-events 에 다른 원장(alt.md) 해시의 다른 세션 줄만 · K-shared 옆에 이 세션 줄", (hrows[:1], srows[:1]))
+        rc, reason, err = c.hook()
+        r = reason or ""
+        fin = [(x.get("type"), x.get("session")) for x in events_rows(k_fin_own) + events_rows(k_fin_other)]
+        check(c.name, fin == [("finalize", c.session), ("finalize", other_sid)],
+              "준비: K-fin-own 옆엔 이 세션 확정 표지 · K-fin-other 옆엔 다른 세션 확정 표지 한 줄씩", fin)
+        missing = [str(k) for k in (a, k_moreum, k_own, k_shared, k_hash, k_fin_own, k_fin_other) if f"미충족 게이트: {k} — " not in r]
+        check(c.name, rc == 2 and not missing and "다른 세션의 쓰기 기록" not in err,
+              "이 세션 표지가 있거나 표지가 아닌 원장 여섯(확정 표지 둘 포함) + A 는 전부 막는다(빼지 않는다)", f"빠짐={missing} rc={rc} {err[-300:]}")
 
     # ── for — 루프 변수로 넘긴 원장 인자(F-457) ─────────────────────────────────────────
     #    A(· B) 는 세션이 루프로 쓰고, C 는 남의 미충족 원장이다. 푼 경우 C 는 '막지 않음' 이어야 하고(전 원장 판정이면 C 가 막는다),
