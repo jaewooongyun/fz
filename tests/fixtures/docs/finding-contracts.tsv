@@ -501,3 +501,4 @@ F-965	scripts/gpt_rounds.py	has	GPT-ROUNDS-NOTE: last-round
 F-964	scripts/gate_check.py	lacks	같은 원장에 `--only` 를 동시에 두 번 돌리지 않는다
 F-964	scripts/gate_check.py	has	baseline_merge_write(out, baseline_lock_path(ledger.path), rows, allowed)
 F-964	modules/gates.md	has	원장 옆 잠금 안에서 앞 기록을 다시 읽어 병합하므로
+F-958	modules/cross-validation.md	has	합성 반례를 실제 입력 범위에서 양성 대조와 함께 0건으로 쟀으면 범위 · 표본 수 · 판별식 · 재개 조건을 적고 알려진 한계로 닫는다
