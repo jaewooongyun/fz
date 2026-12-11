@@ -333,6 +333,34 @@ def unverified_claims(text: str) -> list:
     return out
 
 
+GPT_KIND_LINE = re.compile(r"GPT\s+`?([a-z][a-z-]*[a-z])`?\s*(?:가|이)?\s*(?:본다|확인|검증|판정)")
+FREEFORM_INPUTS = ("prompt-file", "scope", "requirement")   # 계획이 보이려는 산출물을 실을 수 있는 입력(scripts/gpt-kinds.json)
+
+
+def gpt_kind_inputs(text: str, kinds=None) -> list:
+    """F-871 — 계획 줄 'GPT <kind> 가 본다 · 확인 · 검증 · 판정' 중 kind 가 레지스트리(scripts/gpt-kinds.json)에 없거나 산출물을 실을
+    자유 입력(FREEFORM_INPUTS)이 없는 것 → [(줄, kind, 그 kind 의 필수 입력 | None)]. WARN 이다 — 맞는 kind 가 엉뚱한 산출물을 보는지는
+    Lead · GPT 몫이다. 코드 블록은 보지 않는다. 레지스트리를 읽지 못하면 [(0, '', None)] 하나(대조하지 못했다)."""
+    if kinds is None:
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gpt-kinds.json"), encoding="utf-8") as fh:
+                kinds = {k: v["inputs"] for k, v in json.load(fh)["kinds"].items()}
+        except (OSError, ValueError, KeyError, TypeError):
+            return [(0, "", None)]
+    out, fence = [], False
+    for i, ln in enumerate(text.split("\n"), 1):
+        if ln.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        for m in GPT_KIND_LINE.finditer(ln):
+            inp = kinds.get(m.group(1))
+            if inp is None or not set(FREEFORM_INPUTS) & set(inp.get("required", []) + inp.get("optional", [])):
+                out.append((i, m.group(1), None if inp is None else inp.get("required", [])))
+    return out
+
+
 def absence_without_control(text: str) -> list:
     """F-611 · F-726 — '0건 · 없다 · 미발견' 주장 중 같은 줄에 대조값(`[대조:` · 양성 대조 · 저장소 전체 수)이 없는 것 → [(줄, 원문)].
     `[verified:` 출처가 있어도 본다 — 출처는 '무엇으로 쟀나' 이고, 대조값은 '그 도구가 주장이 겨누는 영역에서 보이나' 다(F-726 은 대조값이
@@ -421,6 +449,13 @@ def run_doc(path: str, root=None, findings=None, quiet: bool = False) -> int:
         if undecided:
             print(f"  WARN 출처 없는 결정 완화 {len(undecided)}건 — 위험 표 완화 칸이 '결정됨' 이면 같은 행에 결정 출처(사용자 원문 인용 · 문서:줄)를 단다 · "
                   "못 달면 '미결 — 사용자 결정' 으로 쓴다(위반 아님 · exit 무관 · F-636)")
+        for ln, kind, req in gpt_kind_inputs(text):
+            if not kind:
+                print("  WARN GPT kind 레지스트리(scripts/gpt-kinds.json)를 읽지 못했다 — kind 입력 대조를 하지 않았다")
+            elif req is None:
+                print(f"  WARN GPT kind 줄 {ln}: {kind} 는 등록되지 않은 kind 다(scripts/gpt-kinds.json) — 이름을 확인한다(F-871)")
+            else:
+                print(f"  WARN GPT kind 줄 {ln}: {kind} 는 {' · '.join(req)} 로만 받는다 — 산출물을 실을 입력(prompt-file · scope · requirement)이 없다(F-871)")
         for x in v:
             print(f"  VIOLATION {x}")
         print((f"integrity=FAIL ({len(v)} 위반) " if v else "INTEGRITY_PASS ") + os.path.basename(path))
@@ -610,6 +645,23 @@ def self_test(fixture_dir: str) -> int:
         else:
             fails.append(f"{cell} — rc={rc_doc} 줄 {shown}")
             print(f"FAIL {cell}: rc={rc_doc} 줄 {shown}")
+        # F-871 — 'GPT <kind> 가 본다' 줄의 kind 가 산출물을 실을 자유 입력(prompt-file · scope · requirement)이 없거나 미등록이면 WARN.
+        #   정상 kind(verify · review · independent-plan) · 모델 이름 · 코드 블록은 0 · --plan-doc 출력에 실리고 exit 는 그대로
+        with open(os.path.join(doc, "kind-input.md"), "r", encoding="utf-8") as fh:
+            text = fh.read()
+        got = [(ln, k) for ln, k, _r in gpt_kind_inputs(text)]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc_doc = run_doc(os.path.join(doc, "kind-input.md"))
+        cell = "kind-input"
+        if (got == [(6, "check"), (7, "final"), (8, "verfy")] and rc_doc == 0 and "WARN GPT kind 줄 6: check 는 cd · out 로만 받는다" in buf.getvalue()
+                and "WARN GPT kind 줄 8: verfy 는 등록되지 않은 kind 다" in buf.getvalue()):
+            passed += 1
+            if listing:
+                print(f"PASS {cell}")
+        else:
+            fails.append(f"{cell} — 경고 {got} rc={rc_doc}")
+            print(f"FAIL {cell}: 경고 {got} rc={rc_doc}")
     # F-801 — --work-dir 는 discover/*.md · plan/*.md 둘 다 돈다(출처 없는 개수 줄 WARN 이 두 폴더 문서에서 나온다) · 문서 0개는 1
     import tempfile
     with tempfile.TemporaryDirectory() as wd:
