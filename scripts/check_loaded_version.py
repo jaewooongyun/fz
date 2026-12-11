@@ -25,6 +25,8 @@ exit 2  인자 오류
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -78,14 +80,14 @@ def sub_plugins(installed_path, release_repo, ref):
     ⛔ 출하 판은 작업 트리가 아니라 출하 ref 의 plugin.json 이다 — 개발 중 올린 판은 아직 받을 수 없는 판이다.
     ⛔ 설치 기록이 없거나 그 하위 플러그인 항목이 없으면 미설치다(선택형 add-on) — 뒤처짐이 아니다.
        항목이 여럿(설치 범위마다)이면 하나라도 낮으면 뒤처짐이다."""
-    behind, unknown, seen = [], [], []
+    behind, unknown, seen, keys = [], [], [], []
     rc, raw, _ = git(release_repo, "show", f"{ref}:.claude-plugin/marketplace.json")
     try:
         market = json.loads(raw) if rc == 0 else None
     except ValueError:
         market = None
     if not isinstance(market, dict):
-        return [], [f"출하 ref {ref} 의 marketplace.json 을 읽지 못했다"], ""
+        return [], [f"출하 ref {ref} 의 marketplace.json 을 읽지 못했다"], "", []
     mk = market.get("name")
     try:
         with open(installed_path, encoding="utf-8") as f:
@@ -93,9 +95,9 @@ def sub_plugins(installed_path, release_repo, ref):
     except FileNotFoundError:
         installed = {}
     except (OSError, ValueError, AttributeError) as e:
-        return [], [f"설치 기록을 읽지 못했다 — {type(e).__name__}"], ""
+        return [], [f"설치 기록을 읽지 못했다 — {type(e).__name__}"], "", []
     if not isinstance(installed, dict):
-        return [], ["설치 기록 형식 오류 — plugins 가 없다"], ""
+        return [], ["설치 기록 형식 오류 — plugins 가 없다"], "", []
     for p in market.get("plugins") or []:
         if not isinstance(p, dict) or not isinstance(p.get("source"), str):
             continue   # 이 저장소 밖 source(github 등)는 출하 판을 여기서 모른다
@@ -122,11 +124,22 @@ def sub_plugins(installed_path, release_repo, ref):
         low = [v for v in vers if parse_version(v) is not None and _lower(parse_version(v), sv)]
         if low:
             behind.append(f"{key} 설치 {min(low, key=parse_version)} < 출하 {shipped} — `claude plugin update {key}`")
+            keys.append(key)
         elif bad:
             unknown.append(f"{key} 설치 판 {bad[0]!r} 대조 불가")
         else:
             seen.append(f"{name} {max(vers, key=parse_version)}≥{shipped}")
-    return behind, unknown, " · ".join(seen)
+    return behind, unknown, " · ".join(seen), keys
+
+
+def lagging_report(release_repo, ref, installed_path=None):
+    """(exit, 줄) — 출하 뒤 9단계용. 설치본이 ref 의 판보다 낮은 하위 플러그인 키(`이름@마켓`)를 한 줄씩 낸다(F-967).
+    0 = 완전한 목록(빈 목록 포함 — 설치 기록이 없으면 미설치다) · 2 = 불완전: 아는 이름 뒤에 `UNKNOWN <사유>` 줄(설치 기록 읽기 실패 ·
+    일부 판정 불가 · ref 없음). ⛔ ref 를 최신 태그로 채우지 않는다 — 부르는 쪽이 검사한 커밋을 준다(더 높은 옛 태그가 있으면 다른 커밋을 읽는다)"""
+    if not ref:
+        return 2, ["UNKNOWN 출하 ref 없음 — --ref 로 검사한 커밋을 준다"]
+    _, unknown, _, keys = sub_plugins(installed_path or default_installed(), release_repo, ref)
+    return (2 if unknown else 0), keys + [f"UNKNOWN {u}" for u in unknown]
 
 
 def overall(loaded_root, release_repo, release_ref=None, installed_path=None):
@@ -135,7 +148,7 @@ def overall(loaded_root, release_repo, release_ref=None, installed_path=None):
     ref = release_ref or latest_tag(release_repo)
     if not ref:
         return verdict, note
-    behind, unknown, seen = sub_plugins(installed_path or default_installed(), release_repo, ref)
+    behind, unknown, seen, _ = sub_plugins(installed_path or default_installed(), release_repo, ref)
     if behind:
         verdict = "LOADED_SUB_BEHIND" if verdict in ("LOADED_OK", "LOADED_AHEAD") else verdict
         note += " · 하위 플러그인 뒤처짐: " + " ; ".join(behind)
@@ -261,6 +274,31 @@ def self_test():
         run("git", "checkout", "-q", "--detach", m0, cwd=mwt)
         v, note = sub({"guard@mk-test": entry("0.4.0")})
         case("sub-with-main-behind", (v, "하위 플러그인 뒤처짐" in note), ("LOADED_BEHIND", True))
+
+        # F-967 — 9단계용 이름 목록. 조회 ref 를 실제로 쓰는지: v2.0.0(guard 0.10.0)과 다음 커밋 m2(guard 0.11.0)에서 결과가 갈린다
+        run("git", "add", "-A", cwd=mrepo)
+        run("git", "commit", "-q", "-m", "m2", cwd=mrepo)
+        m2 = git(mrepo, "rev-parse", "HEAD")[1]
+
+        def lag(plugins, ref):
+            with open(inst, "w", encoding="utf-8") as f:
+                f.write(plugins if isinstance(plugins, str) else json.dumps({"version": 2, "plugins": plugins}))
+            rc, lines = lagging_report(mrepo, ref, inst)
+            return rc, ["UNKNOWN" if ln.startswith("UNKNOWN ") else ln for ln in lines]
+
+        g10 = {"guard@mk-test": entry("0.10.0")}
+        got = [lag(g10, "v2.0.0"), lag(g10, m2)]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli = main(["--lagging-names", "--ref", m2, "--release-repo", mrepo, "--installed-plugins", inst])
+        got.append((cli, buf.getvalue().splitlines()))
+        got.append(lag("{", m2))
+        got.append(lag({"guard@mk-test": entry("0.4.0"), "compact@mk-test": entry("abc")}, m2))
+        got.append(lag(g10, None))
+        os.remove(inst)
+        got.append(lagging_report(mrepo, m2, inst))
+        case("lagging-names", got, [(0, []), (0, ["guard@mk-test"]), (0, ["guard@mk-test"]), (2, ["UNKNOWN"]),
+                                    (2, ["guard@mk-test", "UNKNOWN"]), (2, ["UNKNOWN"]), (0, [])])
     print("\n".join(cases))
     print(f"check_loaded_version self-test: {'PASS' if not fails else 'FAIL'} ({len(cases) - len(fails)}/{len(cases)})")
     return 0 if not fails else 1
@@ -271,7 +309,9 @@ def main(argv=None):
     ap.add_argument("--loaded-root", default=os.environ.get("FZ_LOADED_ROOT"),
                     help="Claude Code 가 읽는 fz 체크아웃 (기본: env FZ_LOADED_ROOT)")
     ap.add_argument("--release-repo", default=RELEASE_REPO, help="출하 저장소 (기본: 이 스크립트의 저장소)")
-    ap.add_argument("--release-ref", default=None, help="출하 ref (기본: 출하 저장소의 최신 v* 태그)")
+    ap.add_argument("--release-ref", "--ref", default=None, help="출하 ref (기본: 출하 저장소의 최신 v* 태그 · --lagging-names 는 기본 없음)")
+    ap.add_argument("--lagging-names", action="store_true",
+                    help="설치본이 --ref 의 판보다 낮은 하위 플러그인 키만 한 줄씩(출하 뒤 9단계) — exit 0 완전 · 2 불완전(UNKNOWN 줄)")
     ap.add_argument("--installed-plugins", default=None,
                     help="하위 플러그인 설치 기록 (기본: env FZ_INSTALLED_PLUGINS · $CLAUDE_CONFIG_DIR · ~/.claude 의 plugins/installed_plugins.json)")
     ap.add_argument("--strict", action="store_true", help="BEHIND · DIVERGED · UNKNOWN · SUB_BEHIND · SUB_UNKNOWN 이면 exit 1")
@@ -279,6 +319,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
+    if a.lagging_names:
+        rc, lines = lagging_report(a.release_repo, a.release_ref, a.installed_plugins)
+        if lines:
+            print("\n".join(lines))
+        return rc
     verdict, note = overall(a.loaded_root, a.release_repo, a.release_ref, a.installed_plugins)
     print(f"{verdict} — {note}")
     if a.strict and verdict not in ("LOADED_OK", "LOADED_AHEAD"):

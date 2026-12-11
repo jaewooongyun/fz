@@ -758,9 +758,12 @@ leak_note() {   # $1=축 이름 · 나머지=부를 축 함수와 인자
 
 # 출하 뒤 단계(F-955) — 통과한 --release 만 RELEASE_SYNC_OK 뒤에 판 번호를 채운 나머지 절차를 순서대로 낸다(이 절차의 정본은
 #    루트 CLAUDE.md 릴리즈 절이지만 다른 cwd 세션에는 로드되지 않는다). 비공개 경로(규칙 파일 · 레지스트리 · 관리자 메모 · 로드
-#    체크아웃)는 자리표시자다 — 출하 로그에 비공개 경로를 찍지 않는다. 갱신할 플러그인 = marketplace.json 에서 기준 태그와 판이 다른 것
+#    체크아웃)는 자리표시자다 — 출하 로그에 비공개 경로를 찍지 않는다. 갱신할 플러그인(9단계) = marketplace.json 에서 기준 태그와 판이
+#    다른 것 ∪ 이 머신 설치본이 검사한 커밋의 판보다 낮은 하위 플러그인(F-967 — 중복 없이). 설치본 조회 ref 는 검사한 커밋이다(로컬 최신
+#    태그로 고르지 않는다 — 더 높은 옛 태그가 있으면 다른 커밋을 읽는다). 조회가 불완전하면(설치 기록 읽기 실패 · 일부 판정 불가) 아는
+#    이름에 '손으로 고른다' 줄을 더한다
 post_steps() {   # $1=판 번호 · $2=기준 태그(빈 값 = 첫 출하 — 전부)
-  local v="$1" ups sha="${GATE_SHA:-<검사한 커밋>}"
+  local v="$1" ups lag lrc=2 names why sha="${GATE_SHA:-<검사한 커밋>}"
   ups="$(python3 - "$ROOT_DIR" "$2" 2>/dev/null <<'PY'
 import json, subprocess, sys
 root, base = sys.argv[1], sys.argv[2]
@@ -775,6 +778,11 @@ for p in cur.get("plugins", []):
         print(f"{p['name']}@{cur['name']}")
 PY
 )" || ups=""
+  lag=""
+  if [ -n "${GATE_SHA:-}" ]; then
+    lag="$(python3 "$ROOT_DIR/scripts/check_loaded_version.py" --lagging-names --release-repo "$ROOT_DIR" --ref "$GATE_SHA" 2>/dev/null)"; lrc=$?
+  fi
+  names="$(printf '%s\n%s\n' "$ups" "$lag" | grep -v '^UNKNOWN ' | awk 'NF && !seen[$0]++')"
   echo "출하 뒤 단계 v$v · 검사한 커밋 $sha — 순서대로 돈다 · 단계마다 → 뒤의 조건을 못 채우면 멈추고 고친 뒤 그 단계부터(F-955)."
   echo "  재개: 원격이 이미 이 커밋 · 태그를 가졌으면(git ls-remote origin main v$v) 그 단계는 건너뛴다 · 고치려고 커밋을 새로 하면 이 게이트부터 다시 돈다"
   echo "  0. python3 scripts/check_release_closes.py --findings-root <레지스트리> --note <관리자 메모> --expect-ref $sha   → exit 0 (⛔ push 전에 — 공개한 뒤엔 되돌리지 못한다 · 메모에 Closes 가 없어도 돈다 — applied: full 인데 Closes 가 빠진 엔트리를 여기서 잡는다 · 닫을 것이 0 이면 5 만 건너뛴다)"
@@ -786,12 +794,13 @@ PY
   echo "  6. python3 scripts/eject_findings.py --audit <레지스트리>   → exit 0"
   echo "  7. python3 scripts/fz_telemetry_report.py --artifact-rate   → ARTIFACT_RATE_* · TOOL_RATE · MCP_SWEEP 세 줄을 관리자 메모에 (보고용 — exit 1 · 2 여도 멈추지 않는다)"
   echo "  8. git -C <로드 체크아웃> merge --ff-only v$v"
-  if [ -n "$ups" ]; then
-    printf '%s\n' "$ups" | while IFS= read -r p; do echo "  9. claude plugin update $p   (설치한 머신만 — claude plugin list 로 확인)"; done
-  else
-    echo "  9. claude plugin update <판을 올린 플러그인>@<마켓>   (marketplace.json 판 대조 실패 — 손으로 고른다 · 설치한 머신만)"
+  [ -z "$names" ] || printf '%s\n' "$names" | while IFS= read -r p; do echo "  9. claude plugin update $p   (설치한 머신만 — claude plugin list 로 확인)"; done
+  [ -n "$ups" ] || echo "  9. claude plugin update <판을 올린 플러그인>@<마켓>   (marketplace.json 판 대조 실패 — 손으로 고른다 · 설치한 머신만)"
+  if [ "$lrc" -ne 0 ]; then
+    why="$(printf '%s\n' "$lag" | sed -n 's/^UNKNOWN //p' | head -1)"
+    echo "  9. claude plugin update <뒤처진 하위 플러그인>@<마켓>   (설치본 대조 불가: ${why:-check_loaded_version exit $lrc} — 손으로 고른다 · claude plugin list 로 확인 · 설치한 머신만)"
   fi
-  echo "  10. python3 scripts/check_loaded_version.py --loaded-root <로드 체크아웃> --strict   → 첫 줄 LOADED_OK (--strict 없이는 뒤처져도 exit 0)"
+  echo "  10. python3 scripts/check_loaded_version.py --loaded-root <로드 체크아웃> --release-ref $sha --strict   → 첫 줄 LOADED_OK (--strict 없이는 뒤처져도 exit 0 · 9단계와 같은 커밋을 읽는다)"
 }
 
 # 최종 판정 — 판정 불가(unrun — 누수 축 · 목록 추출)가 하나라도 있으면 2 다(불일치가 함께 있어도 — 미판정이 위반보다 앞선다). 그다음

@@ -43,6 +43,10 @@
 #       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다) ·
 #       rel-preflight-pass-enters-full(④-0′ 선검사 통과 — 소요를 찍고 ④ 로 들어간다 · F-966)
 #   0·1 post-steps(F-955 — 통과 실행은 판 번호를 채운 출하 뒤 단계를 순서대로 · 실패 실행은 목록 없음 · 앞 셀 출력을 다시 읽는다)
+#   0   post-steps-union-set(F-967 — 9단계 = 판이 바뀐 플러그인 ∪ 설치본이 뒤처진 하위 플러그인 · 같은 판 · 높은 판 · 미설치 제외 · 중복 없이 ·
+#       FZ_INSTALLED_PLUGINS 가 CLAUDE_CONFIG_DIR 기록을 이긴다) · post-steps-lookup-error(깨진 기록 · 일부 판정 불가 — 아는 이름 +
+#       '손으로 고른다' 줄) · post-steps-checked-ref(기준 태그의 조상에 더 높은 로컬 태그 — 9 · 10단계가 검사한 커밋을 읽는다)
+#   설치 기록은 빈 합성 기록(FZ_INSTALLED_PLUGINS) · health 통과 기록(FZ_RUN_STATE)은 WORK 안이다 — 이 머신의 실제 상태를 읽지 않는다
 # 출력: 셀마다 `PASS <셀>` 또는 `FAIL <셀> — 사유` + 그 셀이 돌린 진입점 출력과 진입점이 남긴 실패 로그(③-b · ④)의 끝 20줄씩
 #   (들여씀). 전건 통과면 `RELEASE_RANGE_OK …`
 # exit: 0 전건 통과 · 1 단언 실패 · 2 준비 실패(`UNRUN:` — 인자 · 도구 · 대상 부재 · 사본에 빠진 형제 스크립트 · 임시 저장소)
@@ -59,7 +63,7 @@ done
 [ -n "$TREE" ] || { echo "UNRUN: 플러그인 트리를 정하지 못했다"; exit 2; }
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || { echo "UNRUN: $c 부재 — 픽스처를 만들 수 없다"; exit 2; }; done
 # 사본으로 돌릴 것 — 출하 게이트 · 누수 규칙 정본 · ③-b 노트 표 검사기와 그것이 import 하는 형제 모듈
-SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py health_select.py"
+SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py health_select.py check_loaded_version.py"
 # ④-0 빠른 대조(F-853)의 제약 부하 측정기 — 옛 트리(--tree)엔 그 단계가 없어도 파일은 있다. 필요한지는 아래 의존 대조가 가른다
 [ -f "$TREE/scripts/measure_constraint_load.py" ] && SRCS="$SRCS measure_constraint_load.py"
 # 형제 모듈은 있으면 복사한다 — 공용 판독기가 생기기 전 옛 트리(--tree)엔 없다. 필요한지는 아래 의존 대조가 가른다
@@ -99,6 +103,9 @@ mkdir -p "$WORK/out" "$WORK/tmp" "$WORK/xdg" || { echo "UNRUN: 임시 폴더 준
 #    (진입점의 임시 로그는 실행마다 WORK/tmp/<출력 이름> — gate)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CEILING_DIRECTORIES="$WORK" \
   XDG_CONFIG_HOME="$WORK/xdg" PYTHONDONTWRITEBYTECODE=1 PYTHONIOENCODING=utf-8 TMPDIR="$WORK/tmp"
+# 출하 뒤 9단계의 설치본 조회(F-967)와 ④ 의 health 통과 기록은 이 머신의 상태다 — 빈 합성 설치 기록과 WORK 안 상태 폴더로 끊는다
+export FZ_INSTALLED_PLUGINS="$WORK/inst-empty.json" FZ_RUN_STATE="$WORK/runstate"
+printf '{"version": 2, "plugins": {}}\n' > "$FZ_INSTALLED_PLUGINS" || { echo "UNRUN: 합성 설치 기록을 만들지 못했다"; exit 2; }
 
 # 합성 신원 — 신원 축의 허용 꼴(noreply)이다. 셀의 적중은 주입한 것에서만 나온다
 SID="0+fz-relrange@users.noreply.github.com"
@@ -549,5 +556,73 @@ case "$PS_ORDER" in *" "*" "*" "*" ") set -- $PS_ORDER; [ "$1" -lt "$2" ] && [ "
 OUT="$WORK/out/rel-health-check-fail-exit1.txt"; SHOW="$SHOW$OUT"$'\n'; GRC=1
 want 1 "!출하 뒤 단계 "
 verdict post-steps
+
+# ── 9단계 목록(F-967) — 판이 바뀐 플러그인 ∪ 이 머신 설치본이 검사한 커밋의 판보다 낮은 하위 플러그인(mods/<이름>) ──
+subs_put() {   # $1=본체 판 · 나머지=이름:판 — 하위 plugin.json 과 marketplace(본체 + 하위 항목 — ①-b 판 동기)를 쓴다
+  local main="$1" e n items=""; shift
+  for e in "$@"; do
+    n="${e%%:*}"
+    put "mods/$n/.claude-plugin/plugin.json" "{\"name\": \"$n\", \"version\": \"${e#*:}\"}"
+    items="$items, {\"name\": \"$n\", \"source\": \"./mods/$n\", \"version\": \"${e#*:}\"}"
+  done
+  put .claude-plugin/marketplace.json "{\"name\": \"relfix\", \"plugins\": [{\"name\": \"relfix\", \"source\": \"./\", \"version\": \"$main\"}$items]}"
+}
+inst_put() {   # $1=파일 · 나머지=이름:판(첫 인자가 '{' 면 깨진 기록) — 합성 설치 기록(키 = 이름@relfix)
+  local f="$1" e body=""; shift
+  if [ "${1:-}" = "{" ]; then printf '{\n' > "$f" || die "쓰기 ${f##*/}"; return 0; fi
+  for e in "$@"; do body="$body${body:+, }\"${e%%:*}@relfix\": [{\"scope\": \"user\", \"version\": \"${e#*:}\"}]"; done
+  printf '{"version": 2, "plugins": {%s}}\n' "$body" > "$f" || die "쓰기 ${f##*/}"
+}
+steps9() {   # OUT 의 9단계 이름 줄(꺾쇠 자리표시자 줄 제외)의 이름을 정렬해 한 줄로
+  /usr/bin/grep -E '^  9\. claude plugin update [^<]' "$OUT" | sed -E 's/^  9\. claude plugin update ([^ ]+) .*/\1/' | sort | tr '\n' ' '
+}
+
+# 한 사본에 여섯 경우 — pchg 판 바뀜만 · plag 뒤처짐만 · pboth 둘 다 · psame 같은 판 · phigh 높은 판 · pnone 미설치. CLAUDE_CONFIG_DIR
+#    기록은 plag 만 다르다(같은 판) — 그 기록을 읽으면 plag 가 빠진다
+base_repo post-steps-union-set
+subs_put 1.0.0 pchg:0.1.0 plag:0.3.0 pboth:0.1.0 psame:0.1.0 phigh:0.1.0 pnone:0.1.0; commit "subs"
+tag_v100 annotated "$HEADC"; version_files 1.1.0
+subs_put 1.1.0 pchg:0.2.0 plag:0.3.0 pboth:0.2.0 psame:0.1.0 phigh:0.1.0 pnone:0.1.0; commit "v1.1.0"; RSUB="$R"
+inst_put "$WORK/inst-union.json" pchg:0.2.0 plag:0.2.0 pboth:0.1.0 psame:0.1.0 phigh:0.5.0
+mkdir -p "$WORK/ccd/plugins" || die "mkdir ccd/plugins"
+inst_put "$WORK/ccd/plugins/installed_plugins.json" pchg:0.2.0 plag:0.3.0 pboth:0.1.0 psame:0.1.0 phigh:0.5.0
+FZ_INSTALLED_PLUGINS="$WORK/inst-union.json" CLAUDE_CONFIG_DIR="$WORK/ccd" gate "$RSUB" post-steps-union-set --release --rules "$RULES_CORP"
+want 0 "RELEASE_SYNC_OK (" "!손으로 고른다"
+got="$(steps9)"; [ "$got" = "pboth@relfix pchg@relfix plag@relfix relfix@relfix " ] \
+  || WHY="$WHY · 9단계 이름 '$got'(기대 pboth pchg plag relfix — 판 바뀜 ∪ 뒤처짐 · 같은 판 · 높은 판 · 미설치 제외 · plag 가 없으면 CLAUDE_CONFIG_DIR 기록을 읽었다)"
+n9="$(/usr/bin/grep -cE '^  9\. ' "$OUT")"; [ "$n9" = 4 ] || WHY="$WHY · 9단계 줄 ${n9}개(기대 4 — 중복 없이)"
+verdict post-steps-union-set
+
+# 같은 사본 — 깨진 기록(읽기 실패)과 일부 판정 불가(plag 판 'abc' · psame 뒤처짐)
+inst_put "$WORK/inst-broken.json" "{"
+RUNL="[깨진 기록]"
+FZ_INSTALLED_PLUGINS="$WORK/inst-broken.json" gate "$RSUB" post-steps-lookup-broken --release --rules "$RULES_CORP"
+want 0 "RELEASE_SYNC_OK (" "(설치본 대조 불가: 설치 기록을 읽지 못했다" "— 손으로 고른다 · claude plugin list 로 확인 · 설치한 머신만)"
+got="$(steps9)"; [ "$got" = "pboth@relfix pchg@relfix relfix@relfix " ] || WHY="$WHY · $RUNL 9단계 이름 '$got'(기대 판이 바뀐 셋)"
+inst_put "$WORK/inst-partial.json" plag:abc psame:0.0.1
+RUNL="[일부 판정 불가]"
+FZ_INSTALLED_PLUGINS="$WORK/inst-partial.json" gate "$RSUB" post-steps-lookup-partial --release --rules "$RULES_CORP"
+want 0 "RELEASE_SYNC_OK (" "(설치본 대조 불가: plag@relfix 설치 판 'abc' 대조 불가" "— 손으로 고른다"
+got="$(steps9)"; [ "$got" = "pboth@relfix pchg@relfix psame@relfix relfix@relfix " ] \
+  || WHY="$WHY · $RUNL 9단계 이름 '$got'(기대 판이 바뀐 셋 + 아는 뒤처짐 psame)"
+RUNL=""
+verdict post-steps-lookup-error
+
+# 기준 태그(v1.0.0)의 조상 커밋에 더 높은 로컬 태그 v9.0.0(pref 0.9.0 · pnew 0.1.0) — 검사 범위가 덮는 커밋이라 누수 축은 통과하고 describe 는
+#    가까운 v1.0.0 을, 판 정렬(최신 태그)은 v9.0.0 을 고른다. 검사한 커밋 기준이면 pnew 만 뒤처졌다(pref 는 같은 판)
+base_repo post-steps-checked-ref
+subs_put 1.0.0 pref:0.9.0 pnew:0.1.0; commit "old"; gi -C "$R" tag v9.0.0 "$HEADC"
+subs_put 1.0.0 pref:0.2.0 pnew:0.3.0; commit "subs"; tag_v100 annotated "$HEADC"; version_files 1.1.0
+subs_put 1.1.0 pref:0.2.0 pnew:0.3.0; commit "v1.1.0"
+inst_put "$WORK/inst-ref.json" pref:0.2.0 pnew:0.2.0
+FZ_INSTALLED_PLUGINS="$WORK/inst-ref.json" gate "$R" post-steps-checked-ref --release --rules "$RULES_CORP"
+XSHA="$(gx -C "$R" rev-parse HEAD)" || XSHA="?"
+want 0 "RELEASE_SYNC_OK (" "check_loaded_version.py --loaded-root <로드 체크아웃> --release-ref $XSHA --strict" "!손으로 고른다"
+got="$(steps9)"; [ "$got" = "pnew@relfix relfix@relfix " ] \
+  || WHY="$WHY · 9단계 이름 '$got'(기대 pnew relfix — 검사한 커밋 기준. 최신 태그 v9.0.0 을 읽으면 pref 가 끼고 pnew 가 빠진다)"
+# 대조 — 같은 기록을 v9.0.0 으로 읽으면 결과가 갈린다(이 사본이 조회 ref 를 가르는 사본인지)
+ctl="$(FZ_INSTALLED_PLUGINS="$WORK/inst-ref.json" python3 "$R/scripts/check_loaded_version.py" --lagging-names --release-repo "$R" --ref v9.0.0 2>&1)"
+[ "$ctl" = "pref@relfix" ] || WHY="$WHY · 대조 실패: v9.0.0 기준 이름 '$ctl'(기대 pref@relfix — 사본이 조회 ref 를 가르지 못한다)"
+verdict post-steps-checked-ref
 
 finish
