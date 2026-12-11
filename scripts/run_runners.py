@@ -62,7 +62,7 @@ def setup_failure(rc: int, out: str) -> bool:
 
 def _exec(runner: str, cwd: str):
     try:
-        if not os.path.isfile(runner):
+        if not os.path.isfile(os.path.join(cwd, runner)):   # 실행(bash · cwd=cwd)과 같은 기준으로 찾는다 — 프로세스 cwd 가 아니다
             return UNRUN, f"UNRUN: 러너 없음 — {runner}\n"
         p = subprocess.run(["bash", runner], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return p.returncode, p.stdout.decode("utf-8", "replace")
@@ -71,7 +71,7 @@ def _exec(runner: str, cwd: str):
 
 
 def run_one(i: int, runner: str, cwd: str, out_dir: str) -> None:
-    solo = timing_sensitive(runner)
+    solo = timing_sensitive(os.path.join(cwd, runner))
     l0 = load_avg()
     rc, out = _exec(runner, cwd)
     first, retried = rc, 0
@@ -91,7 +91,7 @@ def run_one(i: int, runner: str, cwd: str, out_dir: str) -> None:
 
 def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
     todo = list(enumerate(runners))
-    solo = [a for a in todo if timing_sensitive(a[1])]
+    solo = [a for a in todo if timing_sensitive(os.path.join(cwd, a[1]))]
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         list(ex.map(lambda a: run_one(a[0], a[1], cwd, out_dir), [a for a in todo if a not in solo]))
     for i, r in solo:   # 병렬 묶음이 다 끝난 뒤 하나씩 — 결과 파일 번호는 입력 순서 그대로다
@@ -129,6 +129,19 @@ def self_test() -> int:
         rc = [int(x[0]) for x in res[4]]
         case("classification", rc[0] == 0 and rc[1] == 1 and rc[2] == 2 and rc[3] != 0 and rc[-1] == 2, rc)
         case("absent-is-unrun", res[4][-1][1].startswith("UNRUN:"), res[4][-1])
+        # 상대 러너 경로는 --cwd 기준이다 — 존재 · 시간 민감 표지 확인이 프로세스 cwd 로 풀리면 있는 러너가 '러너 없음'(UNRUN)이 된다
+        #   일반 러너 둘과 섞어 jobs=3 — 시간 민감 러너는 둘의 끝 표지가 있어야 통과한다(run_all 이 프로세스 cwd 로 풀면 병렬 묶음에 들어가 겹친다)
+        rm = os.path.join(t, "rel")
+        os.makedirs(rm)
+        for k in ("p1", "p2"):
+            open(os.path.join(rm, f"{k}.sh"), "w").write(f'#!/bin/bash\nsleep 0.5\n: > "{rm}/done-{k}"\n')
+        open(os.path.join(rm, "x.sh"), "w").write("#!/bin/bash\n# runner: timing-sensitive — 합성\n"
+                                                  f'[ -f "{rm}/done-p1" ] && [ -f "{rm}/done-p2" ] || {{ echo "병렬 묶음과 겹쳤다"; exit 1; }}\necho ok\n')
+        d = os.path.join(t, "orel")
+        os.mkdir(d)
+        run_all(["rel/x.sh", "rel/p1.sh", "rel/p2.sh"], 3, t, d)
+        got = (open(os.path.join(d, "0.rc")).read(), open(os.path.join(d, "0.meta")).read())
+        case("relative-runner-anchored-to-cwd", os.getcwd() != t and got[0] == "0" and " solo=1 " in got[1], got)
         # 동시 실행 장벽 — 세 러너가 각자 표지를 남기고 셋이 다 모일 때까지 기다린다(최대 10초). 동시에 떠 있어야만 exit 0 이다.
         # ⛔ 벽시계 비교(병렬 + 0.8초 < 직렬)는 health-check 가 러너를 병렬로 도는 부하 속에서 같은 트리에서도 흔들렸다(S21 GPT verify-gates)
         bar = os.path.join(t, "barrier")
