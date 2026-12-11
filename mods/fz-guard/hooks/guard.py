@@ -1941,9 +1941,32 @@ SKILL_BASE = re.compile(r"Base directory for this skill: (/\S+/skills/(fz[\w-]*)
 COMPACT_TAIL = 16 << 20                             # compact 직후 재주입 · 최근 호출만 본다 — 큰 세션도 끝 16MB 만 읽는다
 
 
+INDEX_PATH = re.compile(r"(/[^\s'\"`]+/index\.md)(?![\w.])")
+ACTIVE_PHASE = re.compile(r"^(?:##\s*Active Phase:\s*|[-*]\s*\*\*Active Phase\*\*\s*:\s*)`?(?:fz[-:])?([a-z][\w-]*)", re.M)
+INDEX_CAP = 64 << 10                                # index.md 는 앞 64KB 만 읽는다 — 머리(세션)와 Essential Context 가 앞에 있다
+
+
+def _owned_phase(path: str, sid):
+    """index.md → Active Phase 값(소문자 · `fz-` 접두 뗌 · 이 세션 소유인데 줄이 없으면 빈 값) · 머리 `세션:` 이 이 세션이 아니거나
+    읽지 못하면 None(다른 세션 · 옛 폴더 · `모름`)."""
+    try:
+        with open(path, "rb") as f:
+            txt = f.read(INDEX_CAP).decode("utf-8", "replace")
+    except OSError:
+        return None
+    own = re.search(r"^세션:\s*(\S+)", txt, re.M)
+    if not own or not sid or own.group(1) != sid:
+        return None
+    m = ACTIVE_PHASE.search(txt)
+    return m.group(1).lower() if m else ""
+
+
 def compact_reread(inp: dict) -> str:
     """F-800 — compact 뒤 진행 중이던 fz 스킬의 SKILL.md 를 다시 읽으라는 한 줄(SessionStart · source=compact).
-    transcript 끝에서 마지막 fz 스킬 주입(user 메시지의 text — 도구 결과 안 인용은 아니다)을 찾는다. 못 찾으면 조용하다."""
+    transcript 끝에서 ① 이 세션이 마지막으로 쓴 index.md — Write · Edit 의 file_path · Bash 명령 안 경로로 언급된 것 중 이 세션 소유이고
+    파일 시각이 가장 늦은 것(읽기는 시각을 바꾸지 않는다 — 다른 · 옛 index 를 읽기만 한 호출이 뒤에 있어도 쓴 쪽을 고른다)와 ② 마지막 fz 스킬 주입(user
+    메시지의 text — 도구 결과 안 인용은 아니다)을 찾는다. index.md 머리 `세션:` 이 이 세션이고 Active Phase 가 주입 경로 옆 스킬
+    폴더(fz-<값>)에 있으면 그 스킬을, 아니면 ② 를 낸다(주입이 오케스트레이터 fz 뿐이어도 단계 스킬을 가리킨다). 못 찾으면 조용하다."""
     tp = inp.get("transcript_path")
     if not isinstance(tp, str) or not tp:
         return ""
@@ -1951,22 +1974,50 @@ def compact_reread(inp: dict) -> str:
         f.seek(0, 2)
         f.seek(max(0, f.tell() - COMPACT_TAIL))
         data = f.read()
+    seen, base = {}, None
     for line in reversed(data.splitlines()):
-        if b"Base directory for this skill: " not in line:
+        if b"Base directory for this skill: " not in line and b"index.md" not in line:
             continue
         try:
             rec = json.loads(line)
         except ValueError:
             continue
-        c = (rec.get("message") or {}).get("content") if rec.get("type") == "user" else None
-        texts = [c] if isinstance(c, str) else [b.get("text") for b in c if isinstance(b, dict) and b.get("type") == "text"] if isinstance(c, list) else []
-        for t in texts:
-            m = SKILL_BASE.match(t or "")
-            if m and os.path.isfile(os.path.join(m.group(1), "SKILL.md")):
-                ctx = (f"fz-guard: compact 뒤 — 진행 중이던 fz 스킬 `{m.group(2)}` 의 본문은 요약에서 잘렸을 수 있다. 산출물(계획 · 원장 · 코드)을 "
-                       f"쓰기 전에 `{m.group(1)}/SKILL.md` 를 다시 Read 한다(F-800)")
-                return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": ctx}}, ensure_ascii=False)
-    return ""
+        c = (rec.get("message") or {}).get("content")
+        if rec.get("type") == "assistant" and isinstance(c, list):
+            for b in c:
+                ti = b.get("input") if isinstance(b, dict) and b.get("type") == "tool_use" else None
+                if not isinstance(ti, dict):
+                    continue
+                cands = [ti.get("file_path")] if b.get("name") in ("Write", "Edit") else []
+                if b.get("name") == "Bash" and isinstance(ti.get("command"), str):
+                    cands = INDEX_PATH.findall(ti["command"])   # 한 명령의 경로 전부 — 마지막 하나만 보면 쓰고 읽은 명령에서 틀린다
+                seen.update((x, None) for x in cands if isinstance(x, str) and x.endswith("/index.md"))
+        if rec.get("type") == "user" and base is None:
+            texts = [c] if isinstance(c, str) else [b.get("text") for b in c if isinstance(b, dict) and b.get("type") == "text"] if isinstance(c, list) else []
+            for t in texts:
+                m = SKILL_BASE.match(t or "")
+                if m and os.path.isfile(os.path.join(m.group(1), "SKILL.md")):
+                    base = m
+                    break
+    if base is None:
+        return ""
+    owned = []
+    for x in seen:
+        try:
+            if _owned_phase(x, inp.get("session_id")) is not None:
+                owned.append((os.path.getmtime(x), x))
+        except OSError:
+            pass
+    index = max(owned)[1] if owned else None
+    skill, path, why = base.group(2), base.group(1), "진행 중이던 fz 스킬"
+    phase = (_owned_phase(index, inp.get("session_id")) or "") if index else ""
+    if phase:
+        cand = os.path.join(os.path.dirname(base.group(1)), "fz-" + phase)
+        if os.path.isfile(os.path.join(cand, "SKILL.md")):
+            skill, path, why = "fz-" + phase, cand, f"이 세션 작업 폴더 index.md 의 Active Phase(`{phase}`)"
+    ctx = (f"fz-guard: compact 뒤 — {why} `{skill}` 의 본문은 요약에서 잘렸을 수 있다. 산출물(계획 · 원장 · 코드)을 "
+           f"쓰기 전에 `{path}/SKILL.md` 를 다시 Read 한다(F-800)")
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": ctx}}, ensure_ascii=False)
 
 
 def handle(inp: dict, env, st: dict, off: set, sid: str):
@@ -2909,6 +2960,54 @@ def self_test() -> int:
                 ev(str(tmp / "f800" / "none.jsonl"))]
         case("f800-compact-reread — compact 뒤 마지막 fz 스킬 주입의 SKILL.md 재독 한 줄을 낸다 · startup · fz 밖 스킬 · 도구 결과 인용 · 없는 transcript 는 조용하다",
              f"{sk / 'fz-plan'}/SKILL.md" in pos and '"SessionStart"' in pos and negs == ["", "", "", ""], (pos[:160], negs))
+
+    @cell
+    def compact_active_phase():
+        sk = tmp / "f800b" / "plug" / "skills"
+        for n in ("fz", "fz-plan", "fz-code"):
+            (sk / n).mkdir(parents=True)
+            (sk / n / "SKILL.md").write_text("# x\n", encoding="utf-8")
+        def ix(name, head, phase_line):
+            p = tmp / "f800b" / name / "index.md"
+            p.parent.mkdir(parents=True)
+            p.write_text(f"# t\n{head}\n\n{phase_line}\n", encoding="utf-8")
+            return str(p)
+        def tr(name, recs):
+            p = tmp / "f800b" / f"{name}.jsonl"
+            p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs) + "\n", encoding="utf-8")
+            return str(p)
+        inj = {"type": "user", "isMeta": True, "message": {"role": "user", "content": [
+            {"type": "text", "text": f"Base directory for this skill: {sk / 'fz'}\n\n# body"}]}}
+        wr = lambda path, tool="Write": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": tool,
+              "input": {"file_path": path} if tool != "Bash" else {"command": f"cat > {path} <<'EOF'\nx\nEOF"}}]}}
+        ev = lambda t: run(json.dumps({"session_id": "s1", "transcript_path": t, "hook_event_name": "SessionStart", "source": "compact"}),
+                           env_for("f800b"))[0]
+        mine = ix("mine", "세션: s1", "## Active Phase: code")
+        old = ix("old", "세션: s1", "## Active Phase: plan")
+        os.utime(old, (900_000_000, 900_000_000))   # 먼저 쓴 옛 index
+        os.utime(mine, (1_000_000_000, 1_000_000_000))   # 뒤에 만든 셀의 index 가 이보다 늦다
+        got = {"heading": ev(tr("h", [inj, wr(mine)])),
+               "bullet-bash": ev(tr("b", [inj, wr(ix("bul", "세션: s1", "- **Active Phase**: fz-plan (Phase 2)"), "Bash")])),
+               "other-session": ev(tr("o", [inj, wr(ix("oth", "세션: s2", "## Active Phase: code"))])),
+               "unknown-owner": ev(tr("u", [inj, wr(ix("unk", "세션: 모름", "## Active Phase: code"))])),
+               "unmapped": ev(tr("m", [inj, wr(ix("unm", "세션: s1", "## Active Phase: Phase 2"))])),
+               "no-index": ev(tr("n", [inj])),
+               "own-then-other-read": ev(tr("r", [inj, wr(mine), {"type": "assistant", "message": {"content": [
+                   {"type": "tool_use", "name": "Bash", "input": {"command": "cat " + ix("oth2", "세션: s2", "## Active Phase: plan")}}]}}])),
+               "own-newer-no-phase": ev(tr("p", [inj, wr(mine), wr(ix("nophase", "세션: s1", "## 메모"))])),
+               # 한 Bash 명령이 자기 index 를 쓰고 다른 세션 index 를 읽는다 — 마지막 경로만 보면 놓친다
+               "one-bash-write-then-read": ev(tr("w", [inj, {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash",
+                   "input": {"command": f"cat > {mine} <<'EOF'\nx\nEOF\ncat {ix('oth3', '세션: s2', '## Active Phase: plan')}"}}]}}])),
+               # 같은 세션의 옛 index 를 읽기만 한다 — 읽기는 시각을 바꾸지 않아 마지막으로 쓴 index 가 이긴다
+               "own-old-read-only": ev(tr("q", [inj, wr(mine), {"type": "assistant", "message": {"content": [
+                   {"type": "tool_use", "name": "Bash", "input": {"command": "cat " + old}}]}}]))}
+        want = {"own-then-other-read": "fz-code", "own-newer-no-phase": "fz", "one-bash-write-then-read": "fz-code", "own-old-read-only": "fz-code", "heading": "fz-code", "bullet-bash": "fz-plan", "other-session": "fz", "unknown-owner": "fz", "unmapped": "fz", "no-index": "fz"}
+        pick = {}
+        for k, v in got.items():
+            m = re.search(r"`([\w-]+)/SKILL\.md`", v.replace(str(sk) + "/", ""))
+            pick[k] = m.group(1) if m else ""
+        case("compact-active-phase — 이 세션 index.md(머리 세션 일치)의 Active Phase 스킬을 가리킨다 · 다른 세션 · 모름 · 매핑 실패 · index 없음은 주입 스킬로",
+             pick == want, pick)
 
     @cell
     def reg_cwd_process():
