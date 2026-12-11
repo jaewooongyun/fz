@@ -52,6 +52,7 @@ Workflow agent() spawn 프롬프트(OVERRIDE 블록 일부)에 규약 ①②④�
 2. 외부 모델 판정 인용 시 원문 + `[외부: name]` 태그 (재포장·재수치화 금지)
 3. T6/T7 트리거 발동 시 `git show`/`Read`/`grep` 실측 — **OVERRIDE 미포함(격리 워커의 파일접근 제한과 상충) → Lead 소관**
 4. 진행/완료 보고 전 각 주장을 이 세션의 도구 결과와 대조 — 근거 지목 불가 항목은 `[미검증]` 명시
+5. Lead 가 쓰는 넘김 문서(다른 세션 · 사람이 그대로 실행할 `prompts/*.md` 등)도 1 · 4 를 받는다 — 사실 주장마다 같은 턴에 잰 원문 위치를 적고, 줄 번호에서 추론한 ID 는 머리 줄을 읽어 매핑하며, 표시 폭으로 자른 출력(`cut -c`)은 완결 근거로 쓰지 않는다(F-884)
 
 참조: `modules/uncertainty-verification.md` (Default-Deny), `modules/system-reminders.md` (T6/T7), `modules/lead-reasoning.md §1.5` (Speculation-to-Fact Fallacy).
 

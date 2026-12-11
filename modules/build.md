@@ -61,6 +61,8 @@
 - [ ] UI/제스처/애니 변경 Step이면 visual oracle 충족? — 범위는 이 변경이 닿는 화면 전부, 최소 세로 · 가로 둘 다 (F-125: 가로에서만 그려지는 자식이 세로 확인을 통과했다) (launch_app_sim+screenshot 또는 실기기 — build-pass≠완료, skills/fz-review/SKILL.md 의 '완료기준 (UI/제스처/애니메이션 동작 변경 시)' 과 동일 기준) [verified: llm-references — UI는 shell 검사 불가] · 여러 기기 · 시뮬로 확인하거나 사용자에게 확인을 맡기면 기기마다 설치된 빌드(이번 Step · 이전 Step)를 요청 문장에 적는다 (F-131)
 - [ ] 특정 build configuration(예: Release) 검증을 주장하면 그 configuration 산출물(`Build/Products/<Configuration>` 류)이 생겼는가? — 스킴 이름은 configuration 을 보장하지 않는다. 성공 status 만으로 판정하지 않는다 (F-112)
 - [ ] 관련 테스트 통과? (테스트 존재 시)
+- [ ] 하위 Step · PR 이 상위 계획의 내부 값(치수 · 인셋 · 상수)을 샘플 · 테스트 상수로 복제했으면 상위 계약 항목으로 올렸는가? (F-882)
+- [ ] 커밋을 사용자가 하는 마감이면 레포 커밋 훅(`core.hooksPath` · `.githooks/pre-commit`)이 부르는 포맷터 · 린터를 변경 파일에 lint 모드로 돌렸는가? 못 돌렸으면 마감 보고에 `훅 통과 여부: 미확인` 칸을 둔다 (F-875)
 
 ## 참조 스킬
 
