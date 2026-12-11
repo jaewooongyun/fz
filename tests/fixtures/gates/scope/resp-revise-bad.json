@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0",
+  "gates": [
+    {
+      "id": "A1",
+      "title": "알파 게이트",
+      "kind": "command",
+      "measurement_fit": "fit",
+      "noninteractive": true,
+      "rerunnable": true,
+      "determinism": "deterministic",
+      "side_effects": "none",
+      "verdict": "accept",
+      "reason": "판정 근거",
+      "suggestion": null,
+      "post_procedure": "holds"
+    },
+    {
+      "id": "A2",
+      "title": "베타 게이트",
+      "kind": "command",
+      "measurement_fit": "fit",
+      "noninteractive": true,
+      "rerunnable": true,
+      "determinism": "deterministic",
+      "side_effects": "none",
+      "verdict": "revise",
+      "reason": "판정 근거",
+      "suggestion": null,
+      "post_procedure": "holds"
+    },
+    {
+      "id": "A3",
+      "title": "핀 게이트",
+      "kind": "command",
+      "measurement_fit": "fit",
+      "noninteractive": true,
+      "rerunnable": true,
+      "determinism": "deterministic",
+      "side_effects": "none",
+      "verdict": "accept",
+      "reason": "판정 근거",
+      "suggestion": null,
+      "post_procedure": "holds"
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "accept": 3,
+    "revise": 0,
+    "demote_to_manual": 0
+  }
+}

@@ -341,8 +341,9 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # 직전 판정(modules/
    Phase 1에서 만든 `{WORK_DIR}/gates/plan.draft.md`를 검증 입력에 **포함**한다. 원장이 Phase 3에서 만들어지면 Phase 2 평가자가 볼 `CHECK:`가 없다 — draft가 먼저인 이유다.
    **기존 계획 검증(`verify`)을 대체하지 않는다** — `verify-gates`를 **추가 호출**한다. gate_verdict 스키마엔 `issues`·`verdict`가 없어 교체하면 Issue Tracker·scope challenge·Gate 2 입력이 사라진다. 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=plan` · `WORK_DIR={WORK_DIR}` · `LEDGER={WORK_DIR}/gates/plan.draft.md`)
    - 요구: 게이트마다 판정 1행. ⛔ **통과한 게이트도 표현**해야 N/N 대조가 성립한다
-   - ⛔ **사후 대조 의무** — 눈으로 하지 않는다: `python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check {응답.json} {WORK_DIR}/gates/plan.draft.md`
+   - ⛔ **사후 대조 의무** — 눈으로 하지 않는다: `python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check {응답.json} {WORK_DIR}/gates/plan.draft.md --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬프트}`
      게이트 수·id 집합·중복·summary 합계를 판정한다. exit 1이면 재호출 1회(core § verify-gates 의 사후 검증 블록 — `FZ_GPT_RECALL=post-check` 는 그 라운드를 잇고 라운드를 쓰지 않는다) 후 **미판정으로 기록** — 조용히 통과시키지 않는다
+   - `--record` 는 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있을 때만 accept 게이트의 계약(검증 해시 · PIN 내용 · RELEASE_PROCEDURE)을 기록한다 — revise · demote_to_manual 은 그 id 의 앞 기록을 지운다. 기록은 계약 해시로 대조하므로 같은 PIN 의 확정본으로 이어지고, fz-review 5.5 `--verify-scope` 가 이 기록으로 바뀌지 않은 게이트를 뺀다(F-826)
    - 판정 축: measurement_fit(제목이 말하는 걸 측정하나) · noninteractive · rerunnable · determinism · side_effects
    - `verdict: revise`는 CHECK/EXPECT 수정, `demote_to_manual`은 명령 판정 불가 — 억지 command보다 정직하다
    - 게이트 수 ≠ 판정 수이면 **미판정**이며 통과가 아니다

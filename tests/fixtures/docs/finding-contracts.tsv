@@ -510,3 +510,11 @@ F-793	scripts/run_metrics.py	has	0건 재측정 미측정
 F-793	scripts/findings_candidates.py	has	counts, why = rm.record_signals(path, since)
 F-793	skills/fz/SKILL.md	has	완료 보고 전에 Workflow 여부와 무관하게
 F-793	skills/fz/SKILL.md	lacks	**Workflow 를 한 번 이상 돈 파이프라인이면**
+F-826	modules/fz-gpt-subcommands-core.md	has	--verdict-check "$GATE_VERDICT_FILE" "$LEDGER" --record "$VERIFIED" --prompt-file "$PROMPT" || {
+F-826	modules/fz-gpt-subcommands-core.md	lacks	`gate_check.py --affected-by <바뀐 파일,…> <원장>` 의 `AFFECTED`)를 싣고
+F-826	modules/fz-gpt-subcommands-core.md	has	fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826)
+F-826	skills/fz-review/SKILL.md	has	--verify-scope {WORK_DIR}/gates/plan.md --steps {WORK_DIR}/plan/steps.json --changed-files "$C"
+F-826	skills/fz-review/SKILL.md	has	`VERIFY_SKIP: none` 이면 verify-gates 를 부르지 않는다(고른 게이트 0)
+F-826	skills/fz-review/SKILL.md	has	목록 수집이 실패하면(목록 파일 없음) 전부 고른다
+F-826	skills/fz-plan/SKILL.md	has	--verdict-check {응답.json} {WORK_DIR}/gates/plan.draft.md --record {WORK_DIR}/gates/verified.json
+F-826	modules/gates.md	has	응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다(F-971)

@@ -355,9 +355,16 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
 - `--reverify`는 이미 `- [x]`인 게이트도 실행하고, 통과 못 하면 `- [ ]` + `EVIDENCE: pending`(재실행 전 진행 기록이 있던 게이트는 `pending; demoted`)으로 **강등**한다
 - ⛔ `--status`는 재검증이 아니다 — 파싱만 하고 과거 증거를 그대로 읽는다
 - `/fz-gpt validate`(fz-guardian)의 `resolved/partially_resolved/unresolved/**regressed**` 4축에서 `regressed`가 0이 아니면 통합 차단 — 기존 `gpt_verification_schema` 유지
-- 원장이 있으면 **`verify-gates`를 추가 호출**해(같은 decide 판정 — `skip` 이면 부르지 않고 `[GPT 미사용 — 사유]`) 게이트별 판정을 받는다 — 대상은 **확정 원장** `{WORK_DIR}/gates/plan.md`다(draft는 Phase 2 산출물이다). 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · `LEDGER={WORK_DIR}/gates/plan.md` — validate 와 같은 라운드의 게이트 슬롯)
-- **validate ∥ verify-gates** — 두 호출은 서로의 산출을 읽지 않는다(validate = 원본 이슈 + 적용 수정 · verify-gates = 확정 원장). validate 는 수정이 끝나면 바로 background 로 띄우고, verify-gates 는 위 `--reverify` 가 원장을 고쳐 쓴 뒤에 띄운다(먼저 띄우면 옛 원장을 판정한다). 출력 파일을 따로 두고 둘 다 끝난 뒤 판정한다 — `skills/fz-plan/SKILL.md` Phase 2 병렬 실행 계약과 같다. 직전 decide 판정 하나가 두 호출을 덮는다 · validate 를 생략한 run(위 생략 문단)은 verify-gates 만 돈다
-- ⛔ 응답은 `--verdict-check {응답.json} {WORK_DIR}/gates/plan.md` 로 전수 판정을 확인한다. exit 1이면 재호출 1회(`FZ_GPT_RECALL=post-check` — 그 라운드를 잇고 라운드를 쓰지 않는다 · `modules/fz-gpt-subcommands-core.md` § 사후 검증 블록) 후 **미판정으로 기록**
+- 원장이 있으면 **`verify-gates`를 추가 호출**해(같은 decide 판정 — `skip` 이면 부르지 않고 `[GPT 미사용 — 사유]`) 게이트별 판정을 받는다 — 대상은 **확정 원장** `{WORK_DIR}/gates/plan.md` 에서 아래 검증 범위가 고른 게이트만 담은 부분 원장이다(draft는 Phase 2 산출물이다). 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · `LEDGER="$P"` · `VERIFIED={WORK_DIR}/gates/verified.json` — validate 와 같은 라운드의 게이트 슬롯)
+- ⛔ **검증 범위(F-826)** — 수정 반영이 끝난 트리에서 바뀐 파일 목록을 리뷰 diff 기준으로 다시 얻고(`--name-status` · 미추적 포함 · 이름이 바뀐 줄은 두 경로) `--verify-scope` 로 다시 실을 게이트만 고른다:
+  ```bash
+  G="${FZ_PLUGIN_ROOT}/scripts/gate_check.py"; C={WORK_DIR}/review/changed-files.txt; P={WORK_DIR}/review/verify-scope.md
+  if D=$(git -C "$GIT_ROOT" diff --name-status {리뷰 diff 기준}) && U=$(git -C "$GIT_ROOT" ls-files --others --exclude-standard); then printf '%s\n%s\n' "$D" "$U" | cut -f2- | tr '\t' '\n' > "$C"; else rm -f "$C"; fi
+  python3 "$G" --verify-scope {WORK_DIR}/gates/plan.md --steps {WORK_DIR}/plan/steps.json --changed-files "$C" --verified {WORK_DIR}/gates/verified.json --out "$P"
+  ```
+  고름 = 검증 기록(fz-plan 사후 대조 · 앞 리뷰의 `--record`) 없음 · 기록 ≠ 지금 · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음 — 생략 게이트마다 `VERIFY_SKIP <id>` 사유 줄이 나온다. `VERIFY_SKIP: none` 이면 verify-gates 를 부르지 않는다(고른 게이트 0). 아니면 프롬프트 · 사후 대조 · 1회 재호출 · 마지막 `--record --prompt-file` 까지 같은 `$P` 로 한다. 목록 수집이 실패하면(목록 파일 없음) 전부 고른다 — `--changed-files` 없이 부른 것과 같은 전체 verify-gates다. exit 2 · 3 이면 `$P` 대신 `{WORK_DIR}/gates/plan.md` 전체를 싣는다
+- **validate ∥ verify-gates** — 두 호출은 서로의 산출을 읽지 않는다(validate = 원본 이슈 + 적용 수정 · verify-gates = 확정 원장에서 고른 부분 원장). validate 는 수정이 끝나면 바로 background 로 띄우고, verify-gates 는 위 `--reverify` 가 원장을 고쳐 쓴 뒤에 띄운다(먼저 띄우면 옛 원장을 판정한다). 출력 파일을 따로 두고 둘 다 끝난 뒤 판정한다 — `skills/fz-plan/SKILL.md` Phase 2 병렬 실행 계약과 같다. 직전 decide 판정 하나가 두 호출을 덮는다 · validate 를 생략한 run(위 생략 문단)은 verify-gates 만 돈다
+- ⛔ 응답은 `--verdict-check {응답.json} "$P" --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬프트}` 로 전수 판정을 확인하고 accept 게이트의 계약을 기록한다(다음 리뷰의 `--verify-scope` 가 그 계약을 뺀다). exit 1이면 재호출 1회(`FZ_GPT_RECALL=post-check` — 그 라운드를 잇고 라운드를 쓰지 않는다 · `modules/fz-gpt-subcommands-core.md` § 사후 검증 블록) 후 **미판정으로 기록**
 - ⛔ validate를 대체하지 않는다 — 4축 역검증과 게이트 판정은 관심사가 다르다
 - 전 게이트 충족 시 `--set-state closed` (전진은 조건부 — 미충족이면 거부된다)
 

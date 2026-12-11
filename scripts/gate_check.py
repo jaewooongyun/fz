@@ -657,6 +657,22 @@ def cli_version() -> str:
 
 
 def oracle_hash(gate: Gate, cwd: str) -> str:
+    return sha(json.dumps(_contract_fields(gate, cwd), sort_keys=True, ensure_ascii=False))
+
+
+def verify_hash(gate: Gate, cwd: str) -> str:
+    """verify-gates 가 판정한 계약의 해시(F-826) — 승인 도장 원료에서 확정이 넣는 `PIN_DIGEST` 를 빼고(초안 판정이 같은 PIN 의
+    확정본으로 이어진다 · 핀 내용은 검증 기록이 따로 잰다) `TOOLS` 선언을 더한다(도장에는 없지만 판정 대상이다)."""
+    fields = _contract_fields(gate, cwd)
+    fields.pop("pin_digest", None)
+    tools = ",".join(t.strip() for t in gate.attrs.get("TOOLS", "").split(",") if t.strip())
+    if tools:
+        fields["tools"] = tools
+    return sha(json.dumps(fields, sort_keys=True, ensure_ascii=False))
+
+
+def _contract_fields(gate: Gate, cwd: str) -> dict:
+    """승인 계약의 원료 — `oracle_hash`(도장) · `verify_hash`(검증 기록)가 함께 쓴다."""
     fields = {
         "schema": 1,
         "check": gate.attrs.get("CHECK", ""),
@@ -704,7 +720,7 @@ def oracle_hash(gate: Gate, cwd: str) -> str:
     if "PIN" in gate.attrs or "PIN_DIGEST" in gate.attrs:
         fields["pin"] = ",".join(pin_items(gate))
         fields["pin_digest"] = gate.attrs.get("PIN_DIGEST", "").strip()
-    return sha(json.dumps(fields, sort_keys=True, ensure_ascii=False))
+    return fields
 
 
 def pin_items(gate: Gate) -> list:
@@ -1978,11 +1994,12 @@ def self_test() -> int:
             for step in case.get("pre") or []:
                 # `{"args": [...], "exit": N}` — 비0 이 정상인 사전 단계(허용 밖 PASS 기준선처럼 기록은 남기고 exit 1)
                 step_args, step_exit = (step["args"], step["exit"]) if isinstance(step, dict) else (step, EXIT_OK)
+                step_ledger = sandbox / step["ledger"] if isinstance(step, dict) and step.get("ledger") else ledger_path
                 o_buf, e_buf = io.StringIO(), io.StringIO()
                 so, se = sys.stdout, sys.stderr
                 sys.stdout, sys.stderr = o_buf, e_buf
                 try:
-                    pc = _dispatch(sandbox_args(step_args, sandbox) + [str(ledger_path)], quiet=False)
+                    pc = _dispatch(sandbox_args(step_args, sandbox) + [str(step_ledger)], quiet=False)
                 finally:
                     sys.stdout, sys.stderr = so, se
                 if pc != step_exit:
@@ -2746,20 +2763,183 @@ def affected_by(ledger: Ledger, spec: str) -> int:
     for g in ledger.gates:
         if gate_state(g, ledger) != "met":
             continue
-        hay = " ".join(g.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
-        why = []
-        for f in files:
-            toks = [f]
-            base = os.path.basename(f.rstrip("/"))
-            if base and base != f:
-                toks.append(base)
-            m = next((t for t in toks if t in hay), None)
-            if m:
-                why.append(f"{f}({m})")
+        why = _touching(g, files)
         if why:
             hits.append(g.id)
             print(f"  AFFECTED {g.id}: {' · '.join(why)}")
     print(f"AFFECTED: {','.join(hits)}")
+    return EXIT_OK
+
+
+def _touching(gate: Gate, files) -> list:
+    """바뀐 파일 가운데 이 게이트의 CHECK · CRITERION · PIN 에 경로나 basename 으로 닿은 것 — `파일(닿은 글자)` 목록(F-349 · F-552)."""
+    hay = " ".join(gate.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
+    why = []
+    for f in files:
+        toks = [f]
+        base = os.path.basename(f.rstrip("/"))
+        if base and base != f:
+            toks.append(base)
+        m = next((t for t in toks if t in hay), None)
+        if m:
+            why.append(f"{f}({m})")
+    return why
+
+
+VERIFIED_SCHEMA = 1
+
+
+def _rp_digest(ledger: Ledger) -> str:
+    return sha(ledger.headers.get("RELEASE_PROCEDURE", "").strip())
+
+
+def _gate_contract(gate: Gate, ledger: Ledger) -> dict:
+    """검증 기록 한 행 — 판정 본 계약(`verify_hash`) · 그때의 PIN 내용 · 판 끝 절차(F-826)."""
+    return {"hash": verify_hash(gate, resolve_cwd(gate, ledger)),
+            "pin": pin_digest(gate, ledger.root) if "PIN" in gate.attrs else None,
+            "release_procedure": _rp_digest(ledger)}
+
+
+def _read_verified(path):
+    """검증 기록 → (id → 행, 사유). 파일이 없으면 빈 기록 · 읽지 못하거나 꼴이 아니면 (None, 사유) — 깨진 기록은 전부 고른다."""
+    p = Path(path)
+    if not p.exists():
+        return {}, "기록 없음"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return None, f"읽지 못했다 — {e}"
+    rows = data.get("gates") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or data.get("schema") != VERIFIED_SCHEMA or not isinstance(rows, dict) \
+            or not all(isinstance(v, dict) for v in rows.values()):
+        return None, "기록 꼴이 아니다"
+    return rows, ""
+
+
+def _refuse_same_path(flag: str, target: str, inputs) -> None:
+    if os.path.realpath(target) in {os.path.realpath(p) for p in inputs if p}:
+        raise InfraError(f"{flag} 가 입력 파일과 같은 실제 경로다 — 쓰기 전에 거부한다(F-826)")
+
+
+def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_path: str) -> int:
+    """`--verdict-check … --record` — 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있을 때만 accept 게이트의 계약을 검증
+    기록에 병합한다(F-826). revise · demote_to_manual 은 그 id 의 앞 기록을 지운다. 거부 · stale 이면 기록을 열지 않는다(앞 기록 그대로).
+
+    - Important: 응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다 — 옛 응답을 새 프롬프트와 짝지으면 accept 가 기록된다(F-971).
+    """
+    _refuse_same_path("--record", record_path, [ledger.path, response_path, prompt_path])
+    code = verdict_check(ledger, response_path)
+    if code != EXIT_OK:
+        print("RECORD: 거부된 응답 — 기록하지 않는다(앞 기록 그대로)")
+        return code
+    try:
+        prompt = Path(prompt_path).read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError as e:
+        raise InfraError(f"--prompt-file 을 읽지 못했다 — {e}")
+    body = ledger.text.replace("\r\n", "\n").strip("\n")
+    if f"\n{body}\n" not in f"\n{prompt}\n":
+        print("REJECT: 원장 본문이 프롬프트에 글자 그대로 없다 — 프롬프트를 만든 뒤 원장이 바뀌었다(stale 판정) · "
+              "기록하지 않는다(앞 기록 그대로)")
+        return EXIT_UNMET
+    rows, why = _read_verified(record_path)
+    if rows is None:
+        print(f"WARN 검증 기록이 깨졌다({why}) — 이번 판정으로 새로 쓴다", file=sys.stderr)
+        rows = {}
+    by_id = {g.id: g for g in ledger.gates}
+    kept = dropped = 0
+    for g in json.loads(Path(response_path).read_text(encoding="utf-8"))["gates"]:
+        if g["verdict"] == "accept":
+            rows[g["id"]] = _gate_contract(by_id[g["id"]], ledger)
+            kept += 1
+        elif rows.pop(g["id"], None) is not None:
+            dropped += 1
+    write_atomic(Path(record_path), json.dumps({"schema": VERIFIED_SCHEMA, "gates": rows}, indent=2, ensure_ascii=False,
+                                               sort_keys=True) + "\n")
+    print(f"RECORD: accept {kept} 기록 · 앞 기록 {dropped} 지움(revise · demote_to_manual)")
+    return EXIT_OK
+
+
+def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_path: str) -> int:
+    """F-826 — verify-gates 에 다시 실을 게이트만 고르고 그 블록만 담은 부분 원장을 `--out` 에 쓴다(원장 무변경).
+
+    고름 = 검증 기록 없음(깨짐 포함) ∪ 기록한 계약 ≠ 지금(제목 · CHECK · TOOLS · RELEASE_PROCEDURE …) ∪ PIN 내용이 기록과
+    다르거나 계산할 수 없음 ∪ 자기 Step(steps 의 같은 id)의 files 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음(충족 여부와
+    무관). files 의 디렉토리 항목은 경로 마디 경계로 대조한다(`a/gates` 는 `a/gates-lock/…` 을 덮지 않는다). 두 Step 에 다 있는
+    파일은 자기 파일이다. steps 가 없으면 바뀐 파일 전부가 자기 Step 밖이고, 바뀐 파일 목록을 읽지 못하면 전부 고른다.
+
+    ⛔ 고르기 전에 앞 실행의 `--out` 을 지운다 — 고른 게이트 0(`VERIFY_SKIP: none`)이나 실패(exit 2 · 3) 뒤에 낡은 부분 원장이
+       남으면 호출자가 그것을 판정에 싣는다.
+
+    - Important: 자기 Step 파일을 빼는 것은 사용자 결정의 잔여 위험이다 — 자기 Step 이 고친 파일이 자기 CHECK 를 약하게 만든
+      경우는 이 고르기가 싣지 않는다.
+    """
+    _refuse_same_path("--out", out_path, [ledger.path, steps_path, changed_path, verified_path])
+    root = os.path.realpath(ledger.root)
+    if not os.path.realpath(out_path).startswith(root.rstrip(os.sep) + os.sep):
+        raise InfraError("--out 이 원장 ROOT 밖이다 — 부분 원장은 ROOT 아래에 둔다(파서가 ROOT 밖 원장을 거부한다)")
+    out = Path(out_path)
+    if out.exists() or out.is_symlink():
+        out.unlink()
+    own_by_id = None
+    if steps_path and Path(steps_path).exists():
+        try:
+            data = json.loads(Path(steps_path).read_text(encoding="utf-8"))
+            steps = data.get("steps") if isinstance(data, dict) else data
+            own_by_id = {str(st["id"]): {f for f in (_norm_file(x) for x in st.get("files") or []) if f} for st in steps}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            raise InfraError(f"--steps 를 읽지 못했다 — {e} · 전체 verify-gates 로 간다")
+    else:
+        print("  NOTE steps 없음 — 바뀐 파일 전부를 자기 Step 밖으로 본다")
+    changed = None
+    if changed_path:
+        try:
+            changed = [f for f in (_norm_file(x) for x in Path(changed_path).read_text(encoding="utf-8").splitlines()) if f]
+        except (OSError, UnicodeDecodeError):
+            changed = None
+    if changed is None:
+        print("  NOTE 바뀐 파일 목록을 읽지 못했다 — 전부 고른다")
+    rows, why_rec = _read_verified(verified_path) if verified_path else ({}, "기록 없음")
+    rp = _rp_digest(ledger)
+    picked = []
+    for g in ledger.gates:
+        why = []
+        rec = rows.get(g.id) if rows is not None else None
+        if rows is None:
+            why.append(f"검증 기록이 깨졌다({why_rec})")
+        elif rec is None:
+            why.append("검증 기록 없음")
+        elif rec.get("hash") != verify_hash(g, resolve_cwd(g, ledger)):
+            why.append("계약이 검증 뒤 바뀌었다")
+        elif rec.get("release_procedure") != rp:
+            why.append("RELEASE_PROCEDURE 가 검증 뒤 바뀌었다")
+        if "PIN" in g.attrs:
+            now = pin_digest(g, ledger.root)
+            if now is None:
+                why.append("PIN 내용을 계산할 수 없다")
+            elif rec is not None and rec.get("pin") != now:
+                why.append("PIN 내용이 검증 뒤 바뀌었다")
+        if changed is None:
+            why.append("바뀐 파일 목록 없음")
+        else:
+            own = (own_by_id or {}).get(g.id, set())
+            hit = _touching(g, [f for f in changed if not any(f == d or f.startswith(d + "/") for d in own)])
+            if hit:
+                why.append("자기 Step 밖 바뀐 파일이 닿았다 " + " · ".join(hit))
+        if why:
+            picked.append(g)
+            print(f"  VERIFY_SCOPE {g.id}: {' · '.join(why)}")
+        else:
+            print(f"VERIFY_SKIP {g.id}: 검증 기록과 계약 · PIN 이 같고 자기 Step 밖 바뀐 파일이 닿지 않았다")
+    if not picked:
+        print("VERIFY_SKIP: none — 고른 게이트 0 · 부분 원장을 쓰지 않는다(verify-gates 를 부르지 않는다)")
+        return EXIT_OK
+    lines = ledger_lines(ledger)
+    head = lines[:min(g.line for g in ledger.gates) - 1]
+    while head and not head[-1].strip():
+        head.pop()
+    blocks = ["\n".join(lines[n - 1] for n in sorted(set(g.span))) for g in picked]
+    write_atomic(out, "\n".join(head) + "\n\n" + "\n\n".join(blocks) + "\n")
+    print(f"VERIFY_SCOPE: {','.join(g.id for g in picked)} ({len(picked)}/{len(ledger.gates)}) → 부분 원장")
     return EXIT_OK
 
 
@@ -3309,7 +3489,7 @@ def _dispatch(argv, quiet: bool = False) -> int:
     parser.add_argument("--from-plan", metavar="PLAN_JSON",
                         help="plan steps[] 를 원장으로 변환 (--root, --out 필수)")
     parser.add_argument("--root", metavar="DIR", help="--from-plan 의 WORK_DIR (realpath 로 정규화)")
-    parser.add_argument("--out", metavar="FILE", help="--from-plan 의 출력 원장 경로")
+    parser.add_argument("--out", metavar="FILE", help="--from-plan 의 출력 원장 경로 · --verify-scope 의 부분 원장 경로")
     parser.add_argument("--impl-root", metavar="DIR",
                         help="--from-plan 의 구현 트리 — 원장 헤더 IMPL_ROOT 로 남기고 CHECK 실행 때 FZ_IMPL_ROOT 로 넣는다"
                              "(환경에 이미 있으면 환경 우선 · F-347)")
@@ -3325,6 +3505,17 @@ def _dispatch(argv, quiet: bool = False) -> int:
                         help="verify-gates 응답이 원장을 전수 판정했는지 대조 (게이트 수·id 집합·summary 합계)")
     parser.add_argument("--affected-by", metavar="FILES",
                         help="쉼표로 구분한 바뀐 파일 — 그 경로 · basename 을 CHECK · CRITERION · PIN 에 담은 충족 게이트 id (읽기 전용 · F-349 · F-552)")
+    parser.add_argument("--record", metavar="RECORD_JSON",
+                        help="--verdict-check 통과 응답의 accept 게이트 계약을 검증 기록에 병합한다 — --prompt-file 에 원장 본문이 "
+                             "글자 그대로 있을 때만(F-826)")
+    parser.add_argument("--prompt-file", metavar="PROMPT", help="--record 의 verify-gates 프롬프트 파일")
+    parser.add_argument("--verify-scope", action="store_true",
+                        help="verify-gates 에 다시 실을 게이트만 골라 부분 원장(--out)을 쓴다 — 검증 기록 없음 · 기록 ≠ 지금 · "
+                             "PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 닿은 게이트 (원장 무변경 · F-826)")
+    parser.add_argument("--steps", metavar="STEPS_JSON", help="--verify-scope 의 계획 steps — 게이트와 같은 id 의 files 가 자기 Step 파일이다")
+    parser.add_argument("--changed-files", metavar="LIST",
+                        help="--verify-scope 의 바뀐 파일 목록(한 줄에 구현 트리 기준 경로 하나) — 읽지 못하면 전부 고른다")
+    parser.add_argument("--verified", metavar="RECORD_JSON", help="--verify-scope 가 읽는 검증 기록(--verdict-check --record 가 쓴다)")
     parser.add_argument("--criterion-drift", metavar="PHRASES_FILE",
                         help="옛 오라클 문구 파일(한 줄 하나) — CRITERION 에 남은 게이트를 재도장 후보로 낸다 (읽기 전용 · F-568)")
     parser.add_argument("--scenario-check", metavar="OBSERVED",
@@ -3399,6 +3590,16 @@ def _dispatch(argv, quiet: bool = False) -> int:
     if opt.impl_root is not None:
         print("⛔ --impl-root 는 --from-plan 과 함께만 쓴다 — 실행 원장은 헤더 IMPL_ROOT 를 읽는다", file=sys.stderr)
         return EXIT_INFRA
+    if (opt.record is None) != (opt.prompt_file is None) or (opt.record is not None and not opt.verdict_check):
+        print("⛔ --record 와 --prompt-file 은 --verdict-check 와 함께 둘 다 쓴다(F-826)", file=sys.stderr)
+        return EXIT_INFRA
+    if (opt.steps or opt.changed_files or opt.verified) and not opt.verify_scope:
+        print("⛔ --steps · --changed-files · --verified 는 --verify-scope 와 함께만 쓴다", file=sys.stderr)
+        return EXIT_INFRA
+    if opt.verify_scope and (not opt.out or opt.finalize or opt.reverify or opt.status or opt.confirm or opt.set_state
+                             or opt.verdict_check or opt.only or opt.baseline_probe):
+        print("⛔ --verify-scope 는 --out(부분 원장)이 필요한 단독 모드다 — 판정 · 쓰기 옵션과 함께 쓸 수 없다", file=sys.stderr)
+        return EXIT_INFRA
     name_warn = ledger_name_warning(Path(opt.ledger))
     if name_warn:
         print(name_warn, file=sys.stderr)
@@ -3415,9 +3616,13 @@ def _dispatch(argv, quiet: bool = False) -> int:
         if opt.baseline_probe:
             return baseline_probe(ledger, opt.allow_pass,
                                   opt.budget if opt.budget is not None else default_budget(ledger), opt.only)
+        if opt.verify_scope:
+            return verify_scope(ledger, opt.steps, opt.changed_files, opt.verified, opt.out)
         if opt.finalize:
             return finalize(ledger, opt.only, opt.no_baseline)
         if opt.verdict_check:
+            if opt.record:
+                return verdict_record(ledger, opt.verdict_check, opt.record, opt.prompt_file)
             return verdict_check(ledger, opt.verdict_check)
         if opt.affected_by:
             return affected_by(ledger, opt.affected_by)

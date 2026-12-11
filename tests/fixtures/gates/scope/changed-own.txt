@@ -1,0 +1,4 @@
+src/alpha.sh
+src/shared.sh
+tests/fixtures/gates/case.json
+docs/unrelated.md

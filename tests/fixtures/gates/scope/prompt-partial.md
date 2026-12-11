@@ -1,0 +1,13 @@
+[원장 경로] /srv/fz-plugin/tests/fixtures/gates/scope/partial.md
+[원장 내용]
+# Gates: 검증 범위 — 바뀐 계약 · 핀 · 다른 Step 파일만 고른다
+ROOT: /srv/fz-plugin/tests/fixtures/gates
+STATE: active
+RELEASE_PROCEDURE: 판 끝에 산출물을 옮긴다
+
+- [ ] A2: 베타 게이트
+  CHECK: grep -c ok src/beta.sh src/alpha.sh
+  EXPECT: ok
+  EVIDENCE: pending
+
+각 게이트마다 판정 1행. 통과한 게이트도 표현하라.

@@ -1,0 +1,7 @@
+{
+  "steps": [
+    {"id": "A1", "files": ["src/alpha.sh", "src/shared.sh", "tests/fixtures/gates"]},
+    {"id": "A2", "files": ["src/beta.sh", "src/shared.sh"]},
+    {"id": "A3", "files": ["scope/table.txt"]}
+  ]
+}

@@ -102,10 +102,10 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운�
 | 호출자 | 원장 | 시점 | 계열(`ARTIFACT`) |
 |---|---|---|---|
 | fz-plan Phase 2 | `{WORK_DIR}/gates/plan.draft.md` | 확정 **전** — 판정을 반영해 확정한다 | `plan` |
-| fz-review Phase 5.5 | `{WORK_DIR}/gates/plan.md` | 확정 **후** — 변경된 코드 기준 재판정 | `code` |
+| fz-review Phase 5.5 | `--verify-scope` 부분 원장 `{WORK_DIR}/review/verify-scope.md`(고른 게이트 0 이면 부르지 않는다) | 확정 **후** — 변경된 코드 기준 재판정 | `code` |
 
 ```bash
-: "${LEDGER:?호출자가 원장 경로를 정한다 — plan: gates/plan.draft.md · review: gates/plan.md}"
+: "${LEDGER:?호출자가 원장 경로를 정한다 — plan: gates/plan.draft.md · review: --verify-scope 부분 원장}"
 : "${ARTIFACT:?호출자가 산출물 계열을 정한다 — fz-plan Phase 2: plan · fz-review Phase 5.5: code}"
 : "${WORK_DIR:?호출자가 작업 폴더를 정한다 — 라운드 원장이 그 폴더에 남는다}"
 [ -f "$LEDGER" ] || exit 0   # 원장 없으면 이 호출 자체를 생략
@@ -135,7 +135,7 @@ post_procedure: 배출 · 이동 · 버전 올림 같은 판 끝 절차를 마�
 - 선례 재생: 선례를 근거로 쓴 CHECK 가 그 상태의 마지막 쓰기(최종 소비 지점)까지 재생하는가 — 분기 블록에서 멈추면 아래 단락이 덮는 결함이 통과한다
 ```
 
-fz-review Phase 5.5(확정 후)는 `[게이트 변화]`(게이트마다 `id · 승인 뒤 CHECK·PIN 같음 · 건드린 측정 파일` — `gate_check.py --affected-by <바뀐 파일,…> <원장>` 의 `AFFECTED`)를 싣고 '바뀐 코드에서도 CHECK 가 그 파일을 재는가' 만 묻는다 — 설계 축은 계획 판정을 잇는다(F-826).
+fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826) — 고름 = 검증 기록 없음 · 기록한 계약 ≠ 지금(제목 · CHECK · TOOLS · RELEASE_PROCEDURE …) · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음. 고른 게이트마다 `VERIFY_SCOPE` 사유 줄을 `[게이트 변화]` 로 싣고 '바뀐 코드에서도 CHECK 가 그 파일을 재는가' 만 묻는다 — 설계 축은 계획 판정을 잇는다. 검증 기록은 아래 사후 검증의 `--record` 가 쓴다.
 
 ### ⛔ 사후 검증 (스키마만으로는 보장되지 않는다)
 
@@ -144,11 +144,12 @@ fz-review Phase 5.5(확정 후)는 `[게이트 변화]`(게이트마다 `id · �
 이 대조는 **눈으로 하지 않는다** — 판정기가 한다.
 
 ```bash
-python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT_FILE" "$LEDGER" || {
+: "${VERIFIED:?호출자가 검증 기록 경로를 정한다 — 작업 폴더의 gates/verified.json}"
+python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT_FILE" "$LEDGER" --record "$VERIFIED" --prompt-file "$PROMPT" || {
   # 사후 대조 실패 뒤 1회만 다시 부른다 — FZ_GPT_RECALL=post-check 는 직전 판정의 라운드를 잇고 라운드를 쓰지 않는다(라운드당 1회).
   #   계열 · 작업 폴더는 위 verify-gates 호출과 같다 — 새 셸이라 비었으면 여기서 멈춘다(빈 계열은 원장 밖으로 샌다)
   FZ_GPT_RECALL=post-check FZ_GPT_ARTIFACT="${ARTIFACT:?verify-gates 와 같은 계열}" FZ_WORK_DIR="${WORK_DIR:?verify-gates 와 같은 작업 폴더}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-gates --cd "$GIT_ROOT" --out "$GATE_VERDICT_FILE" --prompt-file "$PROMPT"
-  python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT_FILE" "$LEDGER"   # 다시 1 이면 미판정으로 기록한다
+  python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT_FILE" "$LEDGER" --record "$VERIFIED" --prompt-file "$PROMPT"   # 다시 1 이면 미판정으로 기록한다
 }
 ```
 
@@ -158,6 +159,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT
 | id 집합 일치 + 중복 없음 | ⛔ 개수만 세면 중복이 누락을 가린다 — `G1` 두 번 + `G3` 없음이 3개로 보인다 |
 | `(id, title, kind)` 일치 | ⛔ id 만 보면 **stale 응답**이 통과한다. 제목이 바뀌어도 id 는 그대로여서 옛 oracle 판정이 새 oracle 에 붙는다 |
 | `summary` 를 배열에서 **재계산**해 비교 | 신고값을 믿으면 보고가 거짓이 된다. 음수끼리 상쇄해 합계만 맞추는 것도 막는다 |
+| `--record` 는 통과한 응답이고 원장 본문이 `--prompt-file` 에 글자 그대로 있을 때만 accept 게이트의 계약(검증 해시 · PIN 내용 · RELEASE_PROCEDURE)을 병합한다 · revise · demote_to_manual 은 그 id 의 앞 기록을 지운다 | 프롬프트를 만든 뒤 바뀐 CHECK 를 옛 판정으로 기록하면 다음 `--verify-scope` 가 그 게이트를 다시 싣지 않는다(F-826). 응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다 — 알려진 한계(F-971) |
 | `post_procedure`(원장 머리 `RELEASE_PROCEDURE` 가 있을 때만) | 지금 시점 판정만으로는 판 끝 절차(배출 · 이동 · 버전 올림)가 CHECK 를 깨는지 안 보인다 — 값이 없거나 n/a 면 거부, breaks 인데 accept 면 거부(F-390) |
 
 exit 1 이면 위 블록대로 재호출 1회(`FZ_GPT_RECALL=post-check` — 정본 `modules/cross-validation.md` § 재검증 라운드 상한) 후 다시 1 이면 **미판정으로 기록**하고 Lead가 판단한다 — 조용히 통과시키지 않는다.

@@ -215,10 +215,12 @@ GATE_CHECK_NAME = "gate_check.py"
 GATE_OPTS = frozenset(("--status", "--reverify", "--confirm", "--set-state", "--self-test", "--from-plan", "--root", "--out", "--impl-root",
                        "--discover", "--cross-session", "--oracle-fields", "--finalize", "--verdict-check", "--affected-by",
                        "--criterion-drift", "--only", "--scenario-check", "--manifest-sha",
-                       "--budget", "--baseline-probe", "--allow-pass", "--no-baseline", "--help"))
+                       "--budget", "--baseline-probe", "--allow-pass", "--no-baseline", "--record", "--prompt-file",
+                       "--verify-scope", "--steps", "--changed-files", "--verified", "--help"))
 GATE_VALUE_OPTS = frozenset(("--confirm", "--set-state", "--from-plan", "--root", "--out", "--impl-root", "--discover",
                              "--verdict-check", "--affected-by", "--criterion-drift", "--only", "--budget", "--allow-pass",
-                             "--no-baseline", "--scenario-check", "--manifest-sha"))
+                             "--no-baseline", "--scenario-check", "--manifest-sha", "--record", "--prompt-file", "--steps",
+                             "--changed-files", "--verified"))
 GATE_WRITE_FLAGS = frozenset(("--finalize", "--confirm", "--set-state", "--only", "--reverify"))
 _PY_RE = re.compile(r"^python[0-9.]*$")
 _ASSIGN_WORD_RE = re.compile(r"^\w+=")
@@ -401,8 +403,8 @@ def _gate_call_writes(flags: set) -> bool:
        `--reverify` 는 CHECK 를 돌려 증거를 쓴다.
     """
     if flags & {"-h", "--help", "--self-test", "--discover", "--from-plan", "--cross-session", "--oracle-fields",
-                 "--baseline-probe", "--scenario-check"}:
-        return False                      # `--from-plan` 이 쓰는 `--out` 은 호출부가 쓰기 대상으로 본다(_gate_out) · 기준선은 옆 파일만 쓴다 · 시나리오 대조는 manifest 를 읽기만 한다
+                 "--baseline-probe", "--scenario-check", "--verify-scope"}:
+        return False                      # `--from-plan` · `--verify-scope` 가 쓰는 `--out` 은 호출부가 쓰기 대상으로 본다(_gate_out) · 기준선은 옆 파일만 쓴다 · 시나리오 대조는 manifest 를 읽기만 한다
     if "--finalize" in flags:
         return True
     if "--verdict-check" in flags:
@@ -794,9 +796,18 @@ def _risky_site(w) -> bool:
 
 
 def _gate_out(words: list) -> list:
-    """판정기 호출 단어열의 `--out` 값(`--from-plan` 이 쓰는 파일)."""
-    return [words[k + 1] if a == "--out" and k + 1 < len(words) else a.split("=", 1)[1]
-            for k, a in enumerate(words) if a == "--out" and k + 1 < len(words) or a.startswith("--out=")]
+    """판정기 호출 단어열의 산출 경로 — `--out`(`--from-plan` 원장 · `--verify-scope` 부분 원장) · `--record`(`--verdict-check` 검증
+    기록 · F-826). 옵션 이름은 argparse 처럼 접두어도 푼다(`_gate_opt`)."""
+    out = []
+    for k, a in enumerate(words):
+        name, eq, val = a.partition("=")
+        if not name.startswith("--") or _gate_opt(name) not in ("--out", "--record"):
+            continue
+        if eq:
+            out.append(val)
+        elif k + 1 < len(words):
+            out.append(words[k + 1])
+    return out
 
 
 def _expand(token: str, env: dict) -> str:
@@ -3033,7 +3044,7 @@ def _bound_cell(name: str, home: Path, ledger_env: str) -> str:
 
 def self_test_total() -> int:
     """`--self-test` 의 케이스 총수 — 셀 표에서 정적으로 센다. 문서 lint 가 이 모듈을 import 해 부른다(self-test 를 하위 실행하지 않는다)."""
-    return len(SELF_TEST_CASES) + 2 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
+    return len(SELF_TEST_CASES) + 3 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · verify-scope-write-sites · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
 
 
 def self_test() -> int:
@@ -3063,6 +3074,18 @@ def self_test() -> int:
     else:
         failed.append(f"gate-vocab: 판정기 어휘 불일치 — 없음 {sorted(opts - GATE_OPTS)} · 뜻밖 {sorted(GATE_OPTS - opts)} · "
                       f"값 옵션 없음 {sorted(vals - GATE_VALUE_OPTS)} · 뜻밖 {sorted(GATE_VALUE_OPTS - vals)}")
+    # F-826 — 검증 범위 · 기록 호출은 위치 인자 원장을 읽기만 하고 `--out`(부분 원장) · `--record`(검증 기록) 값만 쓴다.
+    #    산출 이름을 원장 꼴(plan.md)로 둬야 그 값을 쓰기로 세는지가 보인다
+    vs_cmd = ("python3 /w/s/gate_check.py --verify-scope /w/T/gates/plan.md --steps /w/T/plan/steps.json "
+              "--changed-files /w/T/review/changed.txt --verified /w/T/gates/verified.json --out /w/T/review/plan.md; "
+              "python3 /w/s/gate_check.py --verdict-check /w/T/r.json /w/T/gates/plan.md --record /w/T/rec/plan.md --prompt-file /w/T/p.md")
+    vs_got = sorted(_bash_write_targets(vs_cmd))
+    if vs_got == ["/w/T/rec/plan.md", "/w/T/review/plan.md"]:
+        passed += 1
+        if listing:
+            print("  ok   verify-scope-write-sites")
+    else:
+        failed.append(f"verify-scope-write-sites: 쓰기 대상 {vs_got} — 기대 --out · --record 두 값(위치 인자 원장은 읽기)")
     for name, kind, override, env, want_exit, want_err in SELF_TEST_CASES:
         d = Path(tempfile.mkdtemp(prefix="fz-hook-cwd-"))
         try:

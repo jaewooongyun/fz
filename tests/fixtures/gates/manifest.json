@@ -4088,6 +4088,844 @@
         ]
       },
       "why": "F-960 음성 — 응답이 덜 판정한 것(미판정)은 다시 판정받을 일이지 ABANDON 할 일이 아니다"
+    },
+    {
+      "id": "f826-scope-unverified-and-changed",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ],
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-revise.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "edits": [
+        {
+          "replace": [
+            "  CHECK: grep -c ok src/alpha.sh src/shared.sh tests/fixtures/gates/case.json tests/fixtures/gates-lock/lock.sh",
+            "  CHECK: grep -c ok src/alpha.sh src/shared.sh tests/fixtures/gates/case.json tests/fixtures/gates-lock/lock.sh -q"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE A1: 계약이 검증 뒤 바뀌었다",
+          "VERIFY_SCOPE A2: 검증 기록 없음",
+          "VERIFY_SKIP A3:",
+          "VERIFY_SCOPE: A1,A2 (2/3)"
+        ],
+        "expect_files": [
+          "scope/partial.md"
+        ]
+      },
+      "why": "F-826 — 기록 뒤 CHECK 를 고친 A1 은 계약 바뀜으로, revise 판정이 앞 기록을 지운 A2 는 기록 없음으로 고르고 그대로인 A3 은 생략한다 — revise 응답은 생략 근거가 되지 않는다"
+    },
+    {
+      "id": "f826-scope-unverified-and-changed-finalize",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ],
+        [
+          "--finalize"
+        ]
+      ],
+      "edits": [
+        {
+          "replace": [
+            "  CHECK: grep -c ok src/alpha.sh src/shared.sh tests/fixtures/gates/case.json tests/fixtures/gates-lock/lock.sh",
+            "  CHECK: grep -c ok src/alpha.sh src/shared.sh tests/fixtures/gates/case.json tests/fixtures/gates-lock/lock.sh -q"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE A1: 계약이 검증 뒤 바뀌었다",
+          "VERIFY_SKIP A2:",
+          "VERIFY_SKIP A3:",
+          "VERIFY_SCOPE: A1 (1/3)"
+        ],
+        "expect_contains": {
+          "  PIN_DIGEST: ": 1
+        }
+      },
+      "why": "F-826 — 초안에서 기록하고 확정(PIN_DIGEST · 도장 삽입)해도 같은 PIN 의 A3 은 생략하고, 확정 뒤 CHECK 를 고친 A1 은 고른다"
+    },
+    {
+      "id": "f826-scope-unverified-and-changed-rp",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "edits": [
+        {
+          "replace": [
+            "RELEASE_PROCEDURE: 판 끝에 산출물을 옮긴다",
+            "RELEASE_PROCEDURE: 판 끝에 산출물을 지운다"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE A1: RELEASE_PROCEDURE 가 검증 뒤 바뀌었다",
+          "VERIFY_SCOPE: A1,A2,A3 (3/3)"
+        ]
+      },
+      "why": "F-826 — 원장 머리 RELEASE_PROCEDURE 만 바꿔도 post_procedure 판정이 낡아 전부 고른다"
+    },
+    {
+      "id": "f826-scope-unverified-and-changed-tools",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "edits": [
+        {
+          "replace": [
+            "  CHECK: cat scope/table.txt",
+            "  CHECK: cat scope/table.txt\n  TOOLS: cat"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE A3: 계약이 검증 뒤 바뀌었다",
+          "VERIFY_SKIP A1:",
+          "VERIFY_SCOPE: A3 (1/3)"
+        ]
+      },
+      "why": "F-826 — 승인 도장에 없는 TOOLS 선언만 더해도 검증 해시가 바뀌어 그 게이트를 고른다"
+    },
+    {
+      "id": "f826-scope-pin-drift",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "write_files": {
+        "scope/table.txt": "row-ok\nrow-new\n"
+      },
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE A3: PIN 내용이 검증 뒤 바뀌었다",
+          "VERIFY_SKIP A1:",
+          "VERIFY_SCOPE: A3 (1/3)"
+        ]
+      },
+      "why": "F-826 — 계약 글자는 그대로인데 핀 파일 내용이 기록 뒤 바뀌면 그 게이트를 고른다"
+    },
+    {
+      "id": "f826-scope-pin-drift-unknown",
+      "category": "verdict",
+      "ledger": "scope/pinvar.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-pinvar.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt-pinvar.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE V1: PIN 내용을 계산할 수 없다",
+          "VERIFY_SCOPE: V1 (1/1)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SKIP V1"
+        ]
+      },
+      "why": "F-826 — ${변수}/… 핀을 지금 환경에서 계산할 수 없으면 기록이 있어도 고른다(생략 근거 없음)"
+    },
+    {
+      "id": "f826-scope-step-files",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-own.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP A1:",
+          "VERIFY_SCOPE A2: 자기 Step 밖 바뀐 파일이 닿았다 src/alpha.sh",
+          "VERIFY_SKIP A3:",
+          "VERIFY_SCOPE: A2 (1/3)"
+        ]
+      },
+      "why": "F-826 — 자기 Step 파일(디렉토리 항목 아래 · 두 Step 공유 파일 포함)만 닿은 A1 · 무관 파일은 생략하고, 다른 Step(A1)의 파일이 닿은 A2 는 고른다"
+    },
+    {
+      "id": "f826-scope-step-files-boundary",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-boundary.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE A1: 자기 Step 밖 바뀐 파일이 닿았다 tests/fixtures/gates-lock/lock.sh",
+          "VERIFY_SKIP A2:",
+          "VERIFY_SCOPE: A1 (1/3)"
+        ]
+      },
+      "why": "F-826 — 자기 Step 의 디렉토리 항목 tests/fixtures/gates 는 tests/fixtures/gates-lock/… 을 덮지 않는다(경로 마디 경계)"
+    },
+    {
+      "id": "f826-scope-no-steps-fail-closed",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/missing.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "바뀐 파일 목록을 읽지 못했다",
+          "VERIFY_SCOPE: A1,A2,A3 (3/3)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SKIP"
+        ]
+      },
+      "why": "F-826 — 바뀐 파일 목록을 읽지 못하면 기록이 있어도 전부 고른다 — 'VERIFY_SKIP: none' 으로 끝나지 않는다"
+    },
+    {
+      "id": "f826-scope-no-steps-fail-closed-steps",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/no-steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-alpha.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "steps 없음",
+          "VERIFY_SCOPE A1: 자기 Step 밖 바뀐 파일이 닿았다 src/alpha.sh",
+          "VERIFY_SCOPE: A1,A2 (2/3)"
+        ]
+      },
+      "why": "F-826 — steps 파일이 없으면 바뀐 파일 전부를 자기 Step 밖으로 본다 — A1 의 자기 파일도 A1 을 고른다"
+    },
+    {
+      "id": "f826-scope-no-steps-fail-closed-record",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "write_files": {
+        "scope/verified.json": "{깨진 기록"
+      },
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "검증 기록이 깨졌다",
+          "VERIFY_SCOPE: A1,A2,A3 (3/3)"
+        ]
+      },
+      "why": "F-826 — 검증 기록이 깨졌으면 전부 고른다"
+    },
+    {
+      "id": "f826-scope-empty-skip",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "write_files": {
+        "scope/partial.md": "낡은 부분 원장\n"
+      },
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP A1:",
+          "VERIFY_SKIP A2:",
+          "VERIFY_SKIP A3:",
+          "VERIFY_SKIP: none"
+        ],
+        "expect_absent": [
+          "scope/partial.md"
+        ]
+      },
+      "why": "F-826 — 고른 게이트 0 이면 게이트마다 VERIFY_SKIP 사유 줄 · 'VERIFY_SKIP: none' · 부분 원장 미작성이고 앞 실행의 낡은 부분 원장도 지운다"
+    },
+    {
+      "id": "f826-scope-empty-skip-infra",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "write_files": {
+        "scope/partial.md": "낡은 부분 원장\n",
+        "scope/bad-steps.json": "{"
+      },
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/bad-steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "--steps 를 읽지 못했다"
+        ],
+        "expect_absent": [
+          "scope/partial.md"
+        ]
+      },
+      "why": "F-826 — steps 를 읽지 못해 exit 2 로 끝나도 앞 실행의 낡은 부분 원장은 지운 뒤다"
+    },
+    {
+      "id": "f826-scope-partial-ledger",
+      "category": "verdict",
+      "ledger": "scope/partial.md",
+      "pre": [
+        {
+          "ledger": "scope/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-revise.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt.md"
+          ]
+        },
+        {
+          "ledger": "scope/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verify-scope",
+            "--steps",
+            "tests/fixtures/gates/scope/steps.json",
+            "--changed-files",
+            "tests/fixtures/gates/scope/changed-none.txt",
+            "--verified",
+            "tests/fixtures/gates/scope/verified.json",
+            "--out",
+            "tests/fixtures/gates/scope/partial.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-partial.json"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERDICT OK (1/1"
+        ],
+        "expect_contains": {
+          "RELEASE_PROCEDURE: 판 끝에 산출물을 옮긴다": 1,
+          "- [ ] A2: 베타 게이트": 1,
+          "- [ ] A1:": 0,
+          "- [ ] A3:": 0
+        }
+      },
+      "why": "F-826 — 부분 원장은 머리(RELEASE_PROCEDURE 포함) + 고른 게이트 블록만이고 부분 응답으로 --verdict-check 를 통과한다"
+    },
+    {
+      "id": "f826-scope-partial-ledger-missing",
+      "category": "verdict",
+      "ledger": "scope/partial.md",
+      "pre": [
+        {
+          "ledger": "scope/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-revise.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt.md"
+          ]
+        },
+        {
+          "ledger": "scope/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verify-scope",
+            "--steps",
+            "tests/fixtures/gates/scope/steps.json",
+            "--changed-files",
+            "tests/fixtures/gates/scope/changed-none.txt",
+            "--verified",
+            "tests/fixtures/gates/scope/verified.json",
+            "--out",
+            "tests/fixtures/gates/scope/partial.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "원장에 없는 id ['A1', 'A3']"
+        ]
+      },
+      "why": "F-826 — 부분 원장에 전체 응답을 대면 원장에 없는 id 로 거부한다(부분 원장이 판정 단위다)"
+    },
+    {
+      "id": "f826-scope-partial-ledger-refuse-input",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/ledger.md"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "같은 실제 경로"
+        ]
+      },
+      "why": "F-826 — --out 이 입력 원장과 같은 실제 경로면 쓰기 전에 거부한다"
+    },
+    {
+      "id": "f826-scope-partial-ledger-refuse-outside",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/../outside.md"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "ROOT 밖"
+        ],
+        "expect_absent": [
+          "../outside.md"
+        ]
+      },
+      "why": "F-826 — --out 이 원장 ROOT 밖이면 쓰기 전에 거부한다"
+    },
+    {
+      "id": "f826-scope-record-roundtrip",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        {
+          "ledger": "scope/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-revise.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt.md"
+          ]
+        },
+        {
+          "ledger": "scope/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verify-scope",
+            "--steps",
+            "tests/fixtures/gates/scope/steps.json",
+            "--changed-files",
+            "tests/fixtures/gates/scope/changed-none.txt",
+            "--verified",
+            "tests/fixtures/gates/scope/verified.json",
+            "--out",
+            "tests/fixtures/gates/scope/partial.md"
+          ]
+        },
+        {
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-partial-bad.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt-partial.md"
+          ],
+          "ledger": "scope/partial.md",
+          "exit": 1
+        },
+        {
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-partial.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt-partial.md"
+          ],
+          "ledger": "scope/partial.md",
+          "exit": 0
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP A2:",
+          "VERIFY_SKIP: none"
+        ],
+        "expect_absent": [
+          "scope/partial.md"
+        ]
+      },
+      "why": "F-826 — 부분 원장 프롬프트의 첫 응답이 거부되면 기록하지 않고, 같은 부분 원장으로 1회 재호출한 응답을 기록하면 다음 --verify-scope 가 그 계약을 생략한다(부분 원장 프롬프트 = 생성한 부분 원장 원문)"
+    },
+    {
+      "id": "f826-scope-record-roundtrip-stale-prompt",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ],
+        {
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-revise.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt-stale.md"
+          ],
+          "exit": 1
+        },
+        {
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/scope/resp-revise-bad.json",
+            "--record",
+            "tests/fixtures/gates/scope/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/scope/prompt.md"
+          ],
+          "exit": 1
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP A2:",
+          "VERIFY_SKIP: none"
+        ]
+      },
+      "why": "F-826 — 프롬프트를 만든 뒤 CHECK 가 바뀌었으면(원장 본문이 프롬프트에 없다) 통과 응답이어도 기록하지 않고, 거부된 응답(summary 거짓)도 기록하지 않는다 — 두 응답의 revise 가 A2 기록을 지우지 않고 앞 기록이 그대로 남아 전부 생략된다"
+    },
+    {
+      "id": "f826-scope-record-roundtrip-refuse",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "같은 실제 경로"
+        ]
+      },
+      "why": "F-826 — --record 가 입력 응답과 같은 실제 경로면 쓰기 전에 거부한다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",
