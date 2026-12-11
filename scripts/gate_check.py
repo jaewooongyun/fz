@@ -2589,6 +2589,10 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "") -> lis
                 warns.append(f"⚠️  {gid}: MANUAL 사유가 없다 — criterion 에 {' · '.join(MANUAL_REASONS[:3])} 중 하나를 적는다"
                              "(기계화할 수 있으면 command 로 · F-417)")
             continue
+        # F-970 — 실행 게이트의 부작용 선언이 없으면 기준선 프로브가 그 게이트를 UNRUN 으로 둔다
+        if v.get("side_effects") is None:
+            warns.append(f"⚠️  {gid}: verify.side_effects 선언이 없다 — 기준선 프로브가 이 게이트를 재지 않는다(UNRUN) · "
+                         "none · tmp · 'writes — <사유>' 중 하나를 적는다(F-970)")
         if v.get("kind") != "command":
             continue
         cmd, expect = str(v.get("command", "")), str(v.get("expect", ""))

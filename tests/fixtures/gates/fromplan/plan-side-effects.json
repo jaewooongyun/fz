@@ -1,0 +1,35 @@
+{
+  "title": "부작용 선언 경고",
+  "scope": "실행 게이트의 side_effects 미선언을 원장 생성 때 경고한다(F-970)",
+  "steps": [
+    {
+      "id": "E1",
+      "title": "선언함",
+      "verify": {
+        "kind": "command",
+        "criterion": "짧은 검사가 통과한다",
+        "command": "printf ok",
+        "expect": "ok",
+        "side_effects": "tmp"
+      }
+    },
+    {
+      "id": "E2",
+      "title": "선언 없음",
+      "verify": {
+        "kind": "command",
+        "criterion": "짧은 검사가 통과한다",
+        "command": "printf ok",
+        "expect": "ok"
+      }
+    },
+    {
+      "id": "E3",
+      "title": "사람 확인",
+      "verify": {
+        "kind": "manual",
+        "criterion": "실기기 화면을 눈으로 본다(기계로 못 잰다)"
+      }
+    }
+  ]
+}

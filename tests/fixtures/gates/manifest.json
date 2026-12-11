@@ -3941,6 +3941,29 @@
       "why": "F-779 — 플랜의 verify.instrument_review 를 원장으로 옮긴다(선언한 게이트에만 · 총 1회). 버리면 승인 경로에서 측정 전 검토 선언이 사라진다(GPT verify ISSUE-006)"
     },
     {
+      "id": "f970-from-plan-side-effects-warn",
+      "category": "fromplan",
+      "ledger": "fromplan/plan-side-effects.json",
+      "mode": "from-plan",
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 10,
+        "expect_stdout": [
+          "E2: verify.side_effects 선언이 없다"
+        ],
+        "expect_stdout_absent": [
+          "E1: verify.side_effects",
+          "E3: verify.side_effects"
+        ],
+        "expect_contains": {
+          "SIDE_EFFECTS: tmp": 1,
+          "SIDE_EFFECTS:": 1
+        }
+      },
+      "why": "F-970 — 실행 게이트(kind ≠ manual)의 side_effects 미선언을 원장을 쓸 때 게이트마다 경고한다. 선언한 게이트 · manual 게이트엔 없고 원장 내용은 그대로다. 되돌리면 경고가 사라진다"
+    },
+    {
       "id": "instrument-review-baseline-probe-skipped",
       "category": "instrument",
       "ledger": "instrument/baseline.md",
