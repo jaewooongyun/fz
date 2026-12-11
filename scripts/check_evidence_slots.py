@@ -80,6 +80,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import PurePath
 
 OK, VIOLATION, UNRUN, UNDETERMINED = 0, 1, 2, 3
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
@@ -266,6 +267,120 @@ def scope_paths(work: str):
     return out if seen else None
 
 
+INDEX_OUT_MARK = re.compile(r"^\[색인 밖 (\d+) — grep 대조\]\s*$")   # 색인 밖 표지 — 한 줄 전체(F-854)
+SPM_CALL = re.compile(r"\.(target|testTarget|executableTarget|macro|plugin)\s*\(")
+SPM_DEFAULT_DIR = {"testTarget": "Tests", "plugin": "Plugins"}   # 그 밖 = Sources
+
+
+def _skip_str(code: str, i: int) -> int:
+    """code[i] 가 `"` 일 때 문자열이 끝난 다음 자리(같은 줄 안 · 역슬래시 이스케이프)."""
+    j = i + 1
+    while j < len(code) and code[j] not in '"\n':
+        j += 2 if code[j] == "\\" else 1
+    return j + 1
+
+
+def _swift_code(text: str) -> str:
+    """주석을 뺀 Package.swift — 문자열 안의 `//` 는 남긴다. ponytail: `\"\"\"` 여러 줄 문자열은 보지 않는다(매니페스트에 드물다)."""
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == '"':
+            j = _skip_str(text, i)
+            out.append(text[i:j])
+            i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = len(text) if j < 0 else j
+        elif text.startswith("/*", i):   # Swift 블록 주석은 중첩한다 — 첫 `*/` 에서 끊으면 바깥 주석 속 선언이 코드로 남는다
+            depth, i = 1, i + 2
+            while i < len(text) and depth:
+                two = text[i:i + 2]
+                depth += {"/*": 1, "*/": -1}.get(two, 0)
+                i += 2 if two in ("/*", "*/") else 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def _close(code: str, i: int) -> int:
+    """code[i] 가 여는 괄호(`(` · `[`)일 때 짝이 닫힌 다음 자리 — 문자열 속 괄호는 건너뛴다. 짝이 없으면 len(code)."""
+    depth = 0
+    while i < len(code):
+        c = code[i]
+        if c == '"':
+            i = _skip_str(code, i)
+            continue
+        depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(c, 0)
+        i += 1
+        if depth == 0:
+            return i
+    return len(code)
+
+
+def spm_targets(pkg: str):
+    """Package.swift → [(타깃 폴더(패키지 기준), 제한 있음)] · 읽지 못하거나 `targets: [` 배열이 없으면 None(확인 못 함으로 센다).
+    선언 = `targets: [` 배열의 **직계 원소**인 `.target(…)` 류뿐이다(F-961) — 주석 · 의존 참조 · 따로 둔 `[Target.Dependency]` 배열 속
+    `.target(name:)` 을 하나씩 빼는 대신 선언 자리를 양으로 정한다. 폴더 = `path:` 값, 없으면 기본(Sources · Tests · Plugins)/<name>.
+    `exclude:` · `sources:` 가 있으면 제한 있음 — 그 안의 파일도 색인 여부를 확인하지 못한 것으로 센다."""
+    try:
+        code = _swift_code(open(pkg, encoding="utf-8").read())
+    except (OSError, UnicodeDecodeError):
+        return None
+    out, found = [], False
+    for a in re.finditer(r"\btargets:\s*\[", code):   # 제품의 `targets: ["X"]` 도 잡히지만 문자열뿐이라 선언이 없다
+        found, end = True, _close(code, a.end() - 1)
+        if not re.match(r"\s*[,)]", code[end:]):   # `].filter {…}` · `+ […]` — 패키지가 받는 배열이 이 배열인지 모른다
+            return None
+        i = a.end()
+        while i < end - 1:
+            m = SPM_CALL.match(code, i)
+            if m:
+                close = _close(code, m.end() - 1)
+                body = code[m.end():close - 1]
+                name = re.search(r'\bname:\s*"([^"]+)"', body)
+                if name:
+                    path = re.search(r'\bpath:\s*"([^"]+)"', body)
+                    d = os.path.normpath(path.group(1)) if path else f"{SPM_DEFAULT_DIR.get(m.group(1), 'Sources')}/{name.group(1)}"
+                    out.append((d, bool(re.search(r"\b(?:exclude|sources):", body))))
+                i = close
+            elif code[i] in "([":
+                i = _close(code, i)   # 직계가 아닌 괄호 · 배열은 통째로 건너뛴다
+            elif code[i] == '"':
+                i = _skip_str(code, i)
+            else:
+                i += 1
+    return out if found else None
+
+
+def index_outside(root, paths) -> int:
+    """범위의 `.swift` 중 가장 가까운 Package.swift 의 제한 없는 타깃 폴더 안이라고 확인되지 않은 파일 수(F-854 — 언어 서버는 SwiftPM
+    타깃만 색인한다). 루트를 모르면 · 패키지를 읽지 못하면 확인 못 함으로 센다(통과로 새지 않는다)."""
+    def key(x):   # 같은 파일의 절대 · 상대 표기를 하나로 — 루트 안은 상대 · 밖은 절대. 읽기 · 쓰기 범위에 함께 있어도 한 번 센다
+        if not root:
+            return os.path.normpath(x)
+        a = os.path.abspath(os.path.join(root, x))
+        r = os.path.relpath(a, root)
+        return a if r.split(os.sep)[0] == ".." else r
+    n, cache = 0, {}
+    for p in dict.fromkeys(map(key, paths)):
+        if not p.lower().endswith(".swift"):
+            continue
+        ok = False
+        if root:
+            # 조상 폴더 목록을 한 번에 만든다 — 상대 경로는 '.'(루트) · 절대 경로는 '/' 에서 끝나 반복이 유한하다
+            for d in map(str, (PurePath(p).parent, *PurePath(p).parent.parents)):
+                pkg = os.path.join(root, d, "Package.swift")
+                if os.path.isfile(pkg):
+                    if pkg not in cache:
+                        cache[pkg] = spm_targets(pkg) or []
+                    rel = os.path.relpath(p, d)
+                    ok = any(not lim and (t == "." or (rel + "/").startswith(t + "/")) and rel != t for t, lim in cache[pkg])
+                    break
+        n += not ok
+    return n
+
+
 def lang_cover_check(work: str) -> int:
     """계획 범위의 코드 언어가 상태 기록 첫 줄의 켜진 언어 목록에 드는가 — fz-plan 이 범위 파일을 쓴 직후와 Gate 1 에 부른다.
 
@@ -302,7 +417,22 @@ def lang_cover_check(work: str) -> int:
     for x, ps in sorted(left.items()):
         print(f"  ✗ {x} 파일이 범위에 있는데 켜진 언어 목록에 없다({', '.join(ps[:3])}) — 그 언어를 켜고 첫 줄을 다시 적거나 "
               f"첫 줄은 그대로 두고 둘째 줄 이후에 `[Serena 미덮임 {x} — <사유>]` 한 줄")
-    return VIOLATION if left else OK
+    bad_index = False
+    if "swift" in state["langs"]:
+        try:
+            root = json.load(open(os.path.join(work, "target.json"), encoding="utf-8")).get("root")
+        except (OSError, ValueError, AttributeError):
+            root = None
+        n = index_outside(root if isinstance(root, str) else None, paths)
+        marks = [int(m.group(1)) for m in map(INDEX_OUT_MARK.match, open(tools, encoding="utf-8", errors="replace").read().splitlines()) if m]
+        if n or marks:
+            print(f"색인 밖 검사 — 범위의 swift 중 SwiftPM 타깃 안이라고 확인되지 않은 파일 {n}개 · 표지 {marks or '없음'}")
+        if (n and marks != [n]) or (not n and marks):
+            bad_index = True
+            print(f"  ✗ 언어 서버가 색인하지 않았을 수 있는 파일이 {n}개다 — 그 파일은 심볼 도구 대신 grep 으로 대조하고 첫 줄 밖에 "
+                  f"`[색인 밖 {n} — grep 대조]` 한 줄을 적는다(수가 다르면 다시 센다 · F-854)" if n else
+                  "  ✗ 범위에 색인 밖 swift 파일이 없다 — 남은 `[색인 밖 …]` 표지 줄을 지운다(F-854)")
+    return VIOLATION if left or bad_index else OK
 
 
 def error_path_problems(work: str) -> list:
@@ -666,6 +796,73 @@ def self_test() -> int:
                "unused-none": lang_cover_check(lc("unused-none", tools=f"[Serena 미사용 — 비 git 작업 폴더]{tail}\n"))}
         want = {"none": UNDETERMINED, "cli": UNDETERMINED, "blank": UNDETERMINED, "unused-none": UNDETERMINED}
         case("lang-cover-no-scope", got == want, {k: v for k, v in got.items() if v != want[k]})
+        # 색인 밖(F-854) — swift 를 켰으면 범위(읽기 ∪ 쓰기)의 .swift 중 제한 없는 SwiftPM 타깃 안이라고 확인되지 않은 수와 표지 수가 같아야 한다.
+        #   기본 폴더 · path: · testTarget 은 안 · exclude: 타깃 · 패키지 밖(앱) · 타깃 밖 폴더는 확인 못 함(3)
+        repo = os.path.join(t, "ix-repo")
+        os.makedirs(os.path.join(repo, "Pkg"))
+        open(os.path.join(repo, "Pkg", "Package.swift"), "w").write(
+            'let p = Package(name: "P", targets: [\n  .target(name: "Core", dependencies: []),\n  .target(name: "UI", path: "Mods/UI"),\n'
+            '  .target(name: "Ex", exclude: ["Gen"]),\n  .testTarget(name: "CoreTests", dependencies: ["Core"]),\n])\n')
+        sw = f"Serena: active {tree} @abc1234 (languages: swift){tail}\n"
+        rd = "Pkg/Sources/Core/A.swift\nPkg/Mods/UI/B.swift\nPkg/Sources/Ex/C.swift\nApp/D.swift\n"
+        wr = "Pkg/Tests/CoreTests/T.swift\nPkg/Sources/Other/E.swift\n"
+
+        repo2 = os.path.join(t, "ix-repo2")
+        os.makedirs(os.path.join(repo2, "Q"))
+        open(os.path.join(repo2, "Q", "Package.swift"), "w").write(
+            'let p = Package(name: "Q", targets: [\n  .target(name: "Core", dependencies: [.target(name: "Extra")]),\n'
+            '  // .target(name: "Old"),\n  /* .target(name: "Gone") */\n  .target(name: "Extra", path: "Custom/Extra"),\n])\n')
+
+        # 선언은 `targets: [` 직계 원소뿐(F-961) — 따로 둔 의존 배열 · 코드 뒤 주석 · sources: 제한 · 배열 없는 매니페스트는 확인 못 함
+        repo3 = os.path.join(t, "ix-repo3")
+        for sub, txt in (("R", 'let deps: [Target.Dependency] = [.target(name: "DepOnly")]\n'
+                               'let p = Package(name: "R", products: [.library(name: "R", targets: ["Lib"])], targets: [\n'
+                               '  .target(name: "Lib", dependencies: deps), // .target(name: "Inline")\n'
+                               '  .target(name: "Src", sources: ["Only"]),\n])\n'),
+                         ("S", 'let all: [Target] = []\nlet p = Package(name: "S", targets: all)\n')):
+            os.makedirs(os.path.join(repo3, sub))
+            open(os.path.join(repo3, sub, "Package.swift"), "w").write(txt)
+
+        # r3 — 배열 뒤 가공 · 중첩 블록 주석 · `path: "."` · `./` 경로 · 루트 밖 절대 · 상대 표기
+        repo4 = os.path.join(t, "ix-repo4")
+        for sub, txt in (("T", 'let p = Package(name: "T", targets: [.target(name: "Ghost")].filter { _ in false } + [.target(name: "Real")])\n'),
+                         ("N", 'let p = Package(name: "N", targets: [\n  /* outer /* inner */ .target(name: "Ghost") */\n  .target(name: "Real"),\n])\n'),
+                         ("D", 'let p = Package(name: "D", targets: [.target(name: "Dot", path: ".")])\n'),
+                         ("E", 'let p = Package(name: "E", targets: [.target(name: "Real", path: "./Sources/Real")])\n')):
+            os.makedirs(os.path.join(repo4, sub))
+            open(os.path.join(repo4, sub, "Package.swift"), "w").write(txt)
+
+        def ix(name, tools):
+            d = lc(f"ix-{name}", tools=tools, read=rd, write=wr)
+            json.dump({"root": repo, "sha": "abc1234def0"}, open(os.path.join(d, "target.json"), "w"))
+            return lang_cover_check(d)
+        got = {"n": index_outside(repo, (rd + wr).split()), "no-root": index_outside(None, (rd + wr).split()),
+               "unmarked": ix("unmarked", sw), "marked": ix("marked", sw + "[색인 밖 3 — grep 대조]\n"),
+               "wrong-n": ix("wrong", sw + "[색인 밖 2 — grep 대조]\n"),
+               "abs-outside": index_outside(repo, ["/fz-ix-nonexistent/a.swift"]),
+               "abs-inside": index_outside(repo, [os.path.join(repo, "Pkg/Sources/Core/A.swift")]),
+               "dup": index_outside(repo, ["App/D.swift", "./App/D.swift"]),
+               "dep-ref-comment": index_outside(repo2, ["Q/Sources/Extra/x.swift", "Q/Sources/Old/y.swift", "Q/Custom/Extra/z.swift"]),
+               "positive-decl": index_outside(repo3, ["R/Sources/DepOnly/a.swift", "R/Sources/Inline/b.swift",
+                                                      "R/Sources/Src/Only/c.swift", "R/Sources/Lib/d.swift"]),
+               "no-array": index_outside(repo3, ["S/Sources/S/a.swift"]),
+               "abs-rel-dup": index_outside(repo, ["App/D.swift", os.path.join(repo, "App", "D.swift")]),
+               "array-tail": index_outside(repo4, ["T/Sources/Ghost/a.swift", "T/Sources/Real/b.swift"]),
+               "nested-comment": index_outside(repo4, ["N/Sources/Ghost/a.swift", "N/Sources/Real/b.swift"]),
+               "dot-path": index_outside(repo4, ["D/Any/x.swift"]),
+               "dotslash-path": index_outside(repo4, ["E/Sources/Real/x.swift"]),
+               "outside-abs-rel": index_outside(repo4, [os.path.join(t, "else", "e.swift"), "../else/e.swift"]),
+               "no-swift": lang_cover_check(lc("ix-noswift", tools=f"Serena: active {tree} @abc1234 (languages: bash){tail}\n[Serena 미덮임 swift — 글자 검색]\n", read=rd))}
+        want = {"n": 3, "no-root": 6, "unmarked": VIOLATION, "marked": OK, "wrong-n": VIOLATION, "no-swift": OK,
+                "abs-outside": 1, "abs-inside": 0, "dup": 1, "dep-ref-comment": 2, "positive-decl": 3, "no-array": 1, "abs-rel-dup": 1,
+                "array-tail": 2, "nested-comment": 1, "dot-path": 0, "dotslash-path": 0, "outside-abs-rel": 1}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            d0 = lc("ix-stale", tools=sw + "[색인 밖 1 — grep 대조]\n", read="Pkg/Sources/Core/A.swift\n", write="")
+            json.dump({"root": repo, "sha": "abc1234def0"}, open(os.path.join(d0, "target.json"), "w"))
+            got["stale-mark"] = (lang_cover_check(d0), "표지 줄을 지운다" in buf.getvalue(), "[색인 밖 0" in buf.getvalue())
+        want["stale-mark"] = (VIOLATION, True, False)
+        case("index-outside", got == want, {k: v for k, v in got.items() if v != want[k]})
         got = {"read-code-write-docs": lang_cover_check(lc("rcode", read="scripts/a.py\ndocs/x.md\n", write="docs/x.md\n")),
                "write-code-read-docs": lang_cover_check(lc("wcode", read="docs/x.md\n", write="scripts/a.py\n"))}
         case("lang-cover-read-only-code", got == {"read-code-write-docs": VIOLATION, "write-code-read-docs": VIOLATION}, got)
