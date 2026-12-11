@@ -3031,6 +3031,11 @@ def _bound_cell(name: str, home: Path, ledger_env: str) -> str:
         shutil.rmtree(d, ignore_errors=True)
 
 
+def self_test_total() -> int:
+    """`--self-test` 의 케이스 총수 — 셀 표에서 정적으로 센다. 문서 lint 가 이 모듈을 import 해 부른다(self-test 를 하위 실행하지 않는다)."""
+    return len(SELF_TEST_CASES) + 2 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
+
+
 def self_test() -> int:
     import shutil
     import tempfile
@@ -3161,7 +3166,7 @@ def self_test() -> int:
         print(f"  FAIL {f}", file=sys.stderr)
     for f in not_run:
         print(f"  NOT RUN {f} (⛔ 통과 아님)", file=sys.stderr)
-    total = len(SELF_TEST_CASES) + 2 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
+    total = self_test_total()
     print(f"stop-hook self-test {passed}/{total} passed" + (f" · 미실행 {len(not_run)}" if not_run else ""))
     return EXIT_PASS if not failed else 1
 

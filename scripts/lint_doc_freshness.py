@@ -61,6 +61,7 @@ SSOT:
                        레지스트리가 둘이라 어느 쪽에도 없는 인용이 생겼다. 새 인용은 llm-references.md §2 에 등재한다)
   cited-selftest-count docs · examples · modules 가 적은 `gate_stop_hook.py --self-test` 케이스 수 = 실측 (F-426)
   fixture-case-count   docs/architecture.md 의 판정기 회귀 'N케이스 (M범주)' = manifest 실측 (F-555)
+  `--contracts-only` 는 위 계약 규칙만 돈다 — 최신성 · 모델명 · Claude Code 버전 규칙과 CLI 호출이 없다(출하 선검사 · F-966)
 보고 규칙 (warn — 기본 실행의 exit 에는 미반영. `--strict` 면 다른 경고처럼 exit 1 이고, health-check `--strict-freshness` 도 이 건수를 세어 실패로 본다):
   pointer-drift        `--pointer-base <ref>` — 문서의 `파일:N` 포인터가 <ref> 때와 같은 글자인데 대상 N번째 줄 내용이 바뀌었다
                        (F-305 — 줄 삽입이 포인터를 조용히 밀었다. #N3 는 빈 줄만 본다)
@@ -306,16 +307,20 @@ HOOK_CITE_NUM = re.compile(r"(\d+)\s*케이스|(\d+)/(\d+)\s*passed")
 
 
 def hook_case_count(root: Path) -> int | None:
-    """`gate_stop_hook.py --self-test` 의 케이스 수 실측 — 끝 줄 `N/M passed` 의 M. 못 재면 None."""
+    """`gate_stop_hook.py --self-test` 의 케이스 총수 — 훅의 `self_test_total()` 을 import 해 읽는다(self-test 하위 실행 0회).
+    훅 파일이 없거나 · import 가 실패하거나 · 함수가 없거나 · 양의 정수가 아니면 None(계수 불가 — 인용 대조 미판정)."""
+    import importlib.util
     hook = root / "scripts" / "gate_stop_hook.py"
     if not hook.is_file():
         return None
     try:
-        r = subprocess.run([sys.executable, str(hook), "--self-test"], cwd=root, capture_output=True, text=True, timeout=180)
-    except (OSError, subprocess.TimeoutExpired):
+        spec = importlib.util.spec_from_file_location("fz_hook_case_count", hook)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        n = mod.self_test_total()
+    except Exception:   # noqa: BLE001 — 구문 오류 · 함수 부재도 계수 불가다(lint 가 죽지 않는다)
         return None
-    m = re.findall(r"(\d+)/(\d+)\s*passed", r.stdout)
-    return int(m[-1][1]) if m else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
 
 
 def cited_count_findings(root: Path) -> list[dict]:
@@ -529,6 +534,11 @@ def contrast(root: Path, path=None, url: str = CHANGELOG_URL) -> int:
     return 1 if findings else 0
 
 
+def contract_findings(root: Path) -> list[dict]:
+    """계약 규칙(error) — 등재 · 숫자 인용이 실측과 같은가. `--contracts-only` 가 이것만 돈다(CLI · 네트워크를 부르지 않는다)."""
+    return arxiv_findings(root) + cited_count_findings(root) + fixture_count_findings(root)
+
+
 def lint(root: Path, max_days: int) -> tuple[list[dict], dict]:
     today = date.today()
     cur, cur_src = current_model(root)
@@ -618,7 +628,7 @@ def lint(root: Path, max_days: int) -> tuple[list[dict], dict]:
                     })
 
     # 계약 규칙 — 파일별 최신성 루프와 대상이 다르다(인용 전체 · 숫자 인용)
-    findings += arxiv_findings(root) + cited_count_findings(root) + fixture_count_findings(root)
+    findings += contract_findings(root)
 
     summary = {
         "current_model": cur_label, "current_model_source": cur_src,
@@ -830,7 +840,7 @@ def self_test():
             (d / sub_).mkdir(parents=True, exist_ok=True)
         (d / "guides" / "llm-references.md").write_text(f"| arxiv | 제목 |\n| {ref_ids} | x |\n", encoding="utf-8")
         (d / "modules" / "m.md").write_text(f"근거 (arxiv {cite}) 실증\n", encoding="utf-8")
-        (d / "scripts" / "gate_stop_hook.py").write_text(f"print('stop-hook self-test {hook_total}/{hook_total} passed')\n", encoding="utf-8")
+        (d / "scripts" / "gate_stop_hook.py").write_text(f"def self_test_total():\n    return {hook_total}\n", encoding="utf-8")
         (d / "docs" / "completion-gates.md").write_text("python3 scripts/gate_stop_hook.py --self-test   # 40/40 passed\n", encoding="utf-8")
         (d / "tests/fixtures/gates/manifest.json").write_text(json.dumps({"cases": [{"category": "a"}, {"category": "a"}, {"category": "b"}]}), encoding="utf-8")
         (d / "docs" / "architecture.md").write_text(f"├── tests/  fixtures/gates/ — 판정기 회귀 {doc_cases}, 기대 exit)\n", encoding="utf-8")
@@ -915,6 +925,54 @@ def self_test():
             got = [(f["rule"], f["severity"]) for f in cc_version_findings(d, cmd)]
             (passed.append(name) if got == want else failed.append(f"{name}: {got} (기대 {want})"))
 
+    # ── F-966 — 훅 케이스 수는 정적으로 센다(self-test 하위 실행 0회). 파일 부재 · 구문 오류 · 함수 부재는 계수 불가(None)
+    #    가짜 훅은 `__main__` 으로 돌 때만 표지를 남긴다 — 하위 실행으로 되돌리면 표지가 생겨 이 셀이 실패한다
+    cases += 1
+    with _tf.TemporaryDirectory() as _d:
+        d = Path(_d)
+        (d / "scripts").mkdir()
+        mark, hook = d / "ran-self-test", d / "scripts" / "gate_stop_hook.py"
+        hook.write_text("import pathlib\n"
+                        f"if __name__ == '__main__':\n    pathlib.Path({str(mark)!r}).write_text('x')\n    print('stop-hook self-test 40/40 passed')\n"
+                        "def self_test_total():\n    return 40\n", encoding="utf-8")
+        got = [hook_case_count(d)]
+        ran = mark.exists()
+        hook.unlink()
+        got.append(hook_case_count(d))
+        hook.write_text("def self_test_total(:\n", encoding="utf-8")
+        got.append(hook_case_count(d))
+        hook.write_text("X = 1\n", encoding="utf-8")
+        got.append(hook_case_count(d))
+        ok = got == [40, None, None, None] and not ran
+        (passed.append("f966-hook-count-static") if ok else failed.append(
+            f"f966-hook-count-static: {got} · 하위 실행 {ran} (기대 [40, None, None, None] · 하위 실행 없음)"))
+
+    # ── F-966 — --contracts-only 는 계약 규칙만 돌고 claude CLI 를 부르지 않는다 · 계약 위반이면 exit 1
+    #    양성 대조: 같은 PATH 의 기본 실행은 스텁을 부른다(스텁이 불리면 알아챈다는 증거)
+    import os
+    cases += 1
+    with _tf.TemporaryDirectory() as _d, _tf.TemporaryDirectory() as _bin:
+        d, mark = Path(_d), Path(_bin) / "claude-called"
+        contract_root(d, "2401.00001", "2401.00001", 40, "3케이스 (2범주")
+        (d / "guides" / "llm-references.md").write_text(
+            "| arxiv | 제목 |\n| 2401.00001 | x |\n> ⚙️ **대조 기준 Claude Code: 2.1.312** — 합성 기준\n", encoding="utf-8")
+        stub = Path(_bin) / "claude"
+        stub.write_text(f"#!/bin/sh\n: > '{mark}'\necho '2.1.312 (Claude Code)'\n", encoding="utf-8")
+        stub.chmod(0o755)
+        env = {**os.environ, "PATH": f"{_bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONDONTWRITEBYTECODE": "1"}
+        run = lambda *a: subprocess.run([sys.executable, str(Path(__file__).resolve()), *a, str(d)],
+                                        capture_output=True, text=True, env=env, timeout=120)
+        r_ok = run("--contracts-only")
+        quiet = not mark.exists()
+        r_full = run()
+        called = mark.exists()
+        (d / "modules" / "m.md").write_text("근거 (arxiv 2401.00009) 실증\n", encoding="utf-8")
+        r_bad = run("--contracts-only")
+        ok = r_ok.returncode == 0 and "--contracts-only" in r_ok.stdout and quiet and called and r_bad.returncode == 1
+        (passed.append("f966-contracts-only-no-cc") if ok else failed.append(
+            f"f966-contracts-only-no-cc: 충족 exit {r_ok.returncode} · CLI 미호출 {quiet} · 기본 실행 호출 {called}(exit {r_full.returncode}) · "
+            f"위반 exit {r_bad.returncode} (기대 0 · True · True · 1)"))
+
     print(f"self-test {len(passed)}/{cases} 통과")
     for x in passed:
         print(f"  ok   {x}")
@@ -931,6 +989,8 @@ def main() -> int:
     ap.add_argument("--strict", action="store_true",
                     help="경고가 하나라도 있으면 exit 1 — Claude Code 버전 경고(cc-version-ahead · cc-version-unjudged)도 센다")
     ap.add_argument("--self-test", action="store_true", help="술어 fixture 실행")
+    ap.add_argument("--contracts-only", action="store_true",
+                    help="계약 규칙(error)만 돈다 — 최신성 · 모델명 · Claude Code 버전 규칙은 돌지 않고 CLI 를 부르지 않는다(출하 선검사)")
     ap.add_argument("--pointer-base", metavar="REF", help="`파일:N` 포인터 대상 줄 내용을 REF 와 대조(보고)")
     cl = ap.add_mutually_exclusive_group()
     cl.add_argument("--online", action="store_true",
@@ -948,8 +1008,12 @@ def main() -> int:
     if args.online or args.changelog_file is not None:
         return contrast(root, args.changelog_file)
 
-    findings, summary = lint(root, args.days)
-    findings += cc_version_findings(root)   # 기본 실행 — 네트워크 없음 · 경고만
+    if args.contracts_only:
+        findings = contract_findings(root)
+        summary = {"contracts_only": True, "findings": len(findings), "checked_on": date.today().isoformat()}
+    else:
+        findings, summary = lint(root, args.days)
+        findings += cc_version_findings(root)   # 기본 실행 — 네트워크 없음 · 경고만
     if args.pointer_base:
         findings += pointer_findings(root, args.pointer_base)
 
@@ -961,11 +1025,14 @@ def main() -> int:
         print("fz 문서 최신성 lint — lint_doc_freshness.py")
         print("⛔ 최신성 ≠ 정확성. 본 도구는 '언제 확인했는지 모르는 문서'만 찾는다.")
         print("=" * 78)
-        print(f"현행 모델: {summary['current_model'] or '(미검출)'}"
-              f"  [SSOT: {summary['current_model_source']}]")
-        print(f"대상(외부 출처 인용): {summary['target_files']}개"
-              f" / audit 날짜 보유: {summary['with_audit_date']}개"
-              f" / 한도: {summary['max_days']}일")
+        if summary.get("contracts_only"):
+            print("범위: 계약 규칙만(--contracts-only) — 최신성 · 모델명 · Claude Code 버전 규칙은 돌지 않았다")
+        else:
+            print(f"현행 모델: {summary['current_model'] or '(미검출)'}"
+                  f"  [SSOT: {summary['current_model_source']}]")
+            print(f"대상(외부 출처 인용): {summary['target_files']}개"
+                  f" / audit 날짜 보유: {summary['with_audit_date']}개"
+                  f" / 한도: {summary['max_days']}일")
         print()
         if not findings:
             print("✅ 지적 없음")

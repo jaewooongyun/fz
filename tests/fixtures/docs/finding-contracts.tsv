@@ -492,3 +492,7 @@ F-951	scripts/check_release_sync.sh	has	leak_note "교차 축" cross_axis "$ROOT
 F-868	skills/fz-gpt/SKILL.md	lacks	0.159.0+ gpt-6.1-sol
 F-868	skills/fz-gpt/SKILL.md	has	본문에 목록을 두지 않는다 — 고를 수 있는 모델은 `gpt-choice.sh options`
 F-854	scripts/check_evidence_slots.py	has	`[색인 밖 {n} — grep 대조]` 한 줄을 적는다
+F-966	CLAUDE.md	has	출하 선검사(`bash scripts/health-check.sh --preflight`
+F-966	scripts/check_release_sync.sh	has	PF_OUT="$(bash scripts/health-check.sh --preflight 2>&1)"
+F-966	scripts/lint_doc_freshness.py	has	n = mod.self_test_total()
+F-966	scripts/lint_doc_freshness.py	lacks	[sys.executable, str(hook), "--self-test"]

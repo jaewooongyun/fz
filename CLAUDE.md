@@ -14,6 +14,7 @@
 2. `.claude-plugin/marketplace.json` version bump (동일 버전)
 3. 발행 전 검사 — 릴리즈 노트를 누수 규칙 정본으로 본다: `python3 scripts/leak_rules.py --text-file docs/releases/vX.Y.Z.md --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다. 1(적중) · 2(판정 불가 — 통과 아님)면 노트를 고치거나 원인을 없앤 뒤 다시 돌린다. 비공개 규칙 파일은 공개 트리 밖에 두고, 없으면 빈 파일을 준다(내장 규칙만)
 4. `git commit` 뒤 출하 게이트 `bash scripts/check_release_sync.sh --release --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다 — `--release` 는 비공개 규칙 파일을 명시로 요구한다(env · 유지관리자 표지로 추정하지 않는다). 그다음 `git push origin main`
+   - 출하 게이트는 ④-0 상한 대조 뒤 출하 선검사(`bash scripts/health-check.sh --preflight` — 계약 lint · 문서 계약 규칙(`lint_doc_freshness.py --contracts-only`) · 단일 출처 · finding 계약 표 · 재발 방지 lint · 수 초 · claude CLI 미호출)를 먼저 돈다. 선검사가 실패하면 긴 health-check 를 돌지 않고 exit 1 · 검사기가 없으면 exit 2 다. 커밋 전에도 같은 명령으로 문서 숫자 · 계약 실수를 먼저 잡는다 — 선검사는 통과 기록을 남기지 않으므로 ④ 의 재사용 판정에 끼지 않는다
 5. `git tag vX.Y.Z` + `git push origin vX.Y.Z` — ⛔ 이번 판 태그 하나만 올린다. 로컬 태그를 한꺼번에 올리는 push(`--tags`)는 쓰지 않는다 — 원격에서 지운 옛 태그가 로컬에 남아 있으면 그 push 로 되살아난다
 6. (선택) 발행: `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md` — 본문은 3 에서 검사한 노트 파일로만 올린다
    - ⛔ 본문을 짓는 발행 옵션(`--generate-notes` · `--notes-from-tag`)은 쓰지 않는다 — 본문이 노트 파일이 아니라 커밋 메시지 · 태그 주석에서 와 3 의 검사를 거치지 않는다

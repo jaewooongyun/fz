@@ -1487,6 +1487,17 @@ if [ -f "$CEIL_FILE" ]; then
   esac
 fi
 
+# ④-0′ 출하 선검사(F-966) — health-check --preflight(PREFLIGHT 배열의 빠른 계약 검사 · 수 초 · claude CLI 미호출)가 실패하면 긴
+#    health-check 를 돌지 않고 곧장 끝낸다. 사전조건 부재(exit 2)는 판정 불가다. 선검사는 통과 기록을 남기지 않는다 — ④ 의 재사용 판정에 끼지 않는다
+PF_OUT="$(bash scripts/health-check.sh --preflight 2>&1)"; PF_CODE=$?
+case "$PF_CODE" in
+  0) echo "  ✅ 출하 선검사 — $(printf '%s\n' "$PF_OUT" | grep -E '^MACHINE-LOAD .* elapsed=' | tail -1 | grep -oE 'elapsed=[0-9]+s')" ;;
+  1) note "출하 선검사 실패 — health-check 를 돌지 않고 끝낸다: $(printf '%s\n' "$PF_OUT" | grep -E '^⛔ ' | grep -vE 'SKIP\(|선검사\(PREFLIGHT\)|실패한 검사가 있다' | head -2 | tr '\n' ' ')"
+     rm -f "$HLOG"; finish ;;
+  *) unrun_note "출하 선검사 exit $PF_CODE — health-check 를 돌지 않고 끝낸다: $(printf '%s\n' "$PF_OUT" | grep -E '^⏸ |^⛔ 실행되지 못한|^⛔ (검사 스크립트|사전조건) 부재' | head -2 | tr '\n' ' ')"
+     rm -f "$HLOG"; finish ;;
+esac
+
 # ④ health-check — 이번 변경이 기존 계약을 깨지 않았는가. 같은 트리를 health-check 전체가 통과한 기록(health_select.py
 #    --record-pass)이 있으면 다시 돌지 않는다 · 기록 있는 조상과의 차이만 있으면 그 차이로 고른 검사만 돈다(선택기가 전체를
 #    고르면 전체) · 기록이 없거나 작업 트리가 더럽거나 FZ_HEALTH_FRESH 가 서면 전체다

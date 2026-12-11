@@ -13,7 +13,7 @@
 #   · 각 검사의 exit 을 **개별 캡처**해 표로 보고하고, 하나라도 실패면 **비0**으로 종료한다
 #   · lint 의 SKIP(THRESHOLD·SEMANTIC) 건수를 **따로 표기**한다 — ⛔ SKIP 은 PASS 가 아니다
 #
-# usage: health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--select-only]
+# usage: health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--select-only] [--preflight]
 #   --strict-freshness : 최신성 findings 가 있으면 실패로 취급 (기본: 경고)
 #   --realmode-only    : 0.5 실모드 블록만 돌리고 멈춘다 — 배선 fixture 전용, 초록으로 끝나지 않는다(실패 1 · 그 외 2)
 #   --block <이름>     : 그 블록 하나만 돌리고 멈춘다 — fixture 전용, 초록으로 끝나지 않는다(실패 1 · 그 외 2)
@@ -23,6 +23,8 @@
 #   --changed-from <파일> : 바뀐 경로 목록 파일(한 줄에 하나 — `git diff --name-only` 출력 그대로 · `--name-status` 면 이동 · 삭제가 있을 때 전체)
 #   --ship             : 출하 — 경로와 무관하게 전체 실행(출하 게이트는 언제나 전체다)
 #   --select-only      : 선택 결과(HEALTH-SELECT 줄)만 출력하고 exit 0 — 검사를 돌리지 않는다
+#   --preflight        : 출하 선검사 — PREFLIGHT 배열의 빠른 검사만(문서 lint 는 --contracts-only · claude CLI 미호출) 돌리고 같은 표 · 같은 규칙
+#                        (0 통과 · 1 실패 · 2 미실행)으로 끝난다. 통과 기록(health_select --record-pass)을 남기지 않는다 — 출하 게이트가 아니다
 #   ⛔ 네 인자가 없으면 이전과 같은 전체 실행이다. 부분 실행은 출하 게이트가 아니다 — 표 아래 `⛔ 부분 실행(PARTIAL)` 줄이 표시다
 # exit: 0=전 검사 통과 / 1=검사 실패 있음 / 2=사전조건 실패
 set -u
@@ -39,7 +41,8 @@ STRICT_FRESHNESS=0
 REALMODE_ONLY=0
 BLOCK=""
 SELECT=0 SELECT_ONLY=0 SEL_ARGS=() CHANGED=()   # 경로별 선택(H2-9) — 네 인자 중 하나라도 있어야 SELECT=1 이 된다
-USAGE="health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--select-only]"
+PREFLIGHT_ONLY=0 FRESH_ARGS=()   # 출하 선검사(F-966) — 문서 lint 에 --contracts-only 를 넘긴다
+USAGE="health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--select-only] [--preflight]"
 while [ $# -gt 0 ]; do
   case "$1" in
     --strict-freshness) STRICT_FRESHNESS=1; shift ;;
@@ -54,6 +57,7 @@ while [ $# -gt 0 ]; do
                     SELECT=1; SEL_ARGS+=(--from-file "$2"); shift 2 ;;
     --ship) SELECT=1; SEL_ARGS+=(--ship); shift ;;
     --select-only) SELECT=1; SELECT_ONLY=1; shift ;;
+    --preflight) PREFLIGHT_ONLY=1; FRESH_ARGS=(--contracts-only); shift ;;
     *) echo "⛔ 알 수 없는 인자: $1 (사용법: $USAGE)" >&2; exit 2 ;;
   esac
 done
@@ -63,6 +67,9 @@ if [ "$REALMODE_ONLY" -eq 1 ] && [ "$SELECT" -eq 1 ]; then
 fi
 if [ -n "$BLOCK" ] && { [ "$SELECT" -eq 1 ] || [ "$REALMODE_ONLY" -eq 1 ]; }; then
   echo "⛔ --block 은 단독으로만 쓴다 (사용법: $USAGE)" >&2; exit 2
+fi
+if [ "$PREFLIGHT_ONLY" -eq 1 ] && { [ "$SELECT" -eq 1 ] || [ "$REALMODE_ONLY" -eq 1 ] || [ -n "$BLOCK" ] || [ "$STRICT_FRESHNESS" -eq 1 ]; }; then
+  echo "⛔ --preflight 는 단독으로만 쓴다 (사용법: $USAGE)" >&2; exit 2
 fi
 
 NAMES=() CODES=() NOTES=()
@@ -126,7 +133,7 @@ chk_contract_lint() {
   esac
 }
 chk_doc_freshness() {
-  FRESH_OUT="$(cd "$ROOT" && python3 scripts/lint_doc_freshness.py 2>&1)"; FRESH_CODE=$?
+  FRESH_OUT="$(cd "$ROOT" && python3 scripts/lint_doc_freshness.py ${FRESH_ARGS[@]+"${FRESH_ARGS[@]}"} 2>&1)"; FRESH_CODE=$?
   FRESH_N="$(printf '%s\n' "$FRESH_OUT" | grep -oE '총 [0-9]+건' | grep -oE '[0-9]+' || echo 0)"
   if [ "$STRICT_FRESHNESS" -eq 1 ] && [ "${FRESH_N:-0}" -gt 0 ]; then
     record "출처 최신성" 1 "findings ${FRESH_N}건 (--strict-freshness)"
@@ -280,6 +287,11 @@ chk_retired_commands() {
   record3 "퇴역 명령 참조" "$RC_CODE" "$RC_OUT" "$(printf '%s\n' "$RC_OUT" | tail -1)" \
     "⛔ $(printf '%s\n' "$RC_OUT" | grep -E ' → ' | head -2 | tr '\n' ' ')"
 }
+# 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것을 **이 배열 한 곳**에서 고른다.
+#    새 빠른 검사는 이 배열에 함수 이름만 더한다(본문을 두 벌로 두지 않는다 — 함수가 전체 실행과 같다). 검사기 파일 부재는 아래 사전조건
+#    검사가 어느 검사보다 먼저 exit 2 로 끝낸다. 상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
+PREFLIGHT=(chk_contract_lint chk_doc_freshness chk_single_source chk_finding_contracts chk_recurrence)
+
 report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행이다(이전 판과 같은 출력)
   echo
   printf "%-22s %-6s %s\n" "검사" "exit" "비고"
@@ -357,6 +369,12 @@ if [ -n "$BLOCK" ]; then
   echo "⛔ 부분 실행(--block $BLOCK) — 나머지 검사를 돌리지 않았다 (PASS 아님)"
   [ "$code" = 1 ] && exit 1
   exit 2
+fi
+
+# ── 0.0 출하 선검사 (F-966) — `--preflight` 일 때만. PREFLIGHT 배열의 검사만 돌고 부분 실행 표지로 끝난다(통과 기록을 남기지 않는다)
+if [ "$PREFLIGHT_ONLY" -eq 1 ]; then
+  for fn in "${PREFLIGHT[@]}"; do "$fn"; done
+  report_and_exit "⛔ 선검사(PREFLIGHT) — 출하 게이트 아님 · 검사 ${#PREFLIGHT[@]}개"
 fi
 
 # ── 0.1 경로별 검사 선택 (H2-9 · GPT H-015) — `--changed*` · `--ship` · `--select-only` 가 있을 때만 돈다(없으면 이 블록을 통째로 건너뛴다)

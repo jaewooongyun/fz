@@ -34,11 +34,14 @@
 #       rel-untracked-undecodable-exit2 · rel-describe-fail-exit2(닿지 않는 v* 태그만) · rel-release-no-rules-arg-exit2 ·
 #       rel-rules-file-missing-exit2 · rel-unknown-arg-exit2 ·
 #       rel-unreachable-old-tag-exit2(HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그 — 그 커밋은 어느 축도 보지 않았다) ·
-#       rel-head-moved-exit2(④ 스텁이 검사 중 커밋한다 — 끝의 HEAD 가 시작과 다르다)
+#       rel-head-moved-exit2(④ 스텁이 검사 중 커밋한다 — 끝의 HEAD 가 시작과 다르다) ·
+#       rel-preflight-unrun-exit2(④-0′ 출하 선검사가 exit 2 — 검사기 부재 · ④ 스텁을 돌지 않는다 · F-966)
 #   1   rel-release-note-untracked-exit1(그 판의 노트가 인덱스에 없다 — 커밋 축) · rel-health-check-fail-exit1(④ 스텁이 exit 1) ·
-#       rel-ceiling-fail-fast-exit1(④-0 제약 부하 상한 초과 — ④ 스텁을 돌지 않는다 · F-853)
+#       rel-ceiling-fail-fast-exit1(④-0 제약 부하 상한 초과 — ④ 스텁을 돌지 않는다 · F-853) ·
+#       rel-preflight-fail-fast-exit1(④-0′ 출하 선검사 실패 — 긴 health-check 를 돌지 않는다 · F-966)
 #   0   gate-selftest-hostile-global-config-exit0(서명을 강제하는 전역 git 설정 아래의 출하 게이트 self-test) ·
-#       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다)
+#       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다) ·
+#       rel-preflight-pass-enters-full(④-0′ 선검사 통과 — 소요를 찍고 ④ 로 들어간다 · F-966)
 #   0·1 post-steps(F-955 — 통과 실행은 판 번호를 채운 출하 뒤 단계를 순서대로 · 실패 실행은 목록 없음 · 앞 셀 출력을 다시 읽는다)
 # 출력: 셀마다 `PASS <셀>` 또는 `FAIL <셀> — 사유` + 그 셀이 돌린 진입점 출력과 진입점이 남긴 실패 로그(③-b · ④)의 끝 20줄씩
 #   (들여씀). 전건 통과면 `RELEASE_RANGE_OK …`
@@ -447,7 +450,7 @@ verdict rel-release-note-untracked-exit1
 
 # ④ health-check 가 실패한다 — 스텁을 exit 1 로 바꿔 커밋한다. 게이트가 그 종료 코드를 버리면 exit 0 이 나 이 셀이 실패한다
 tagged_repo rel-health-check-fail-exit1
-put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 실패하는 health-check' 'echo "stub: 1건 실패"' 'exit 1'
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 실패하는 health-check(선검사는 통과)' '[ "${1:-}" = --preflight ] && exit 0' 'echo "stub: 1건 실패"' 'exit 1'
 commit "v1.1.0"
 gate "$R" rel-health-check-fail-exit1 --release --rules "$RULES_CORP"
 want 1 "health-check 실패 (로그: " "!RELEASE_SYNC_OK ("
@@ -456,7 +459,7 @@ verdict rel-health-check-fail-exit1
 # 검사 중 HEAD 이동 — ④ 스텁이 빈 커밋을 만든다. 게이트가 끝에서 HEAD 를 다시 대조하지 않으면 검사하지 않은 커밋의 SHA 를 출하 뒤
 #    단계에 싣고 exit 0 이 나 이 셀이 실패한다
 tagged_repo rel-head-moved-exit2
-put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 검사 중 HEAD 를 옮긴다' \
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 검사 중 HEAD 를 옮긴다(선검사는 통과)' '[ "${1:-}" = --preflight ] && exit 0' \
   'git -c commit.gpgsign=false -c user.name=stub -c user.email=stub@example.invalid commit -q --allow-empty -m moved >/dev/null 2>&1 || exit 3' 'exit 0'
 commit "v1.1.0"
 gate "$R" rel-head-moved-exit2 --release --rules "$RULES_CORP"
@@ -471,6 +474,32 @@ commit "v1.1.0"
 gate "$R" rel-ceiling-fail-fast-exit1 --release --rules "$RULES_CORP"
 want 1 "제약 부하 상한 초과 — health-check 를 돌지 않고 끝낸다: FAIL skills_" "!✅ health-check exit 0" "!RELEASE_SYNC_OK ("
 verdict rel-ceiling-fail-fast-exit1
+
+# ④-0′ 출하 선검사(F-966) — 사본 저장소의 health-check 스텁이 --preflight 에만 정해진 exit 를 내고, 전체 실행이면 통과한다(배선 오라클).
+#    선검사가 실패 · 미실행이면 ④ 스텁(긴 health-check 자리)을 돌지 않는다 — '✅ health-check exit 0' 줄이 없어야 한다
+tagged_repo rel-preflight-fail-fast-exit1
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④-0′ 시험용 스텁 — 선검사 실패' \
+  'if [ "${1:-}" = --preflight ]; then echo "⛔ 출처 최신성          1      ⛔ 계약 오류(스텁)"; echo "⛔ 실패한 검사가 있다 (exit 1)"; exit 1; fi' 'exit 0'
+commit "v1.1.0"
+gate "$R" rel-preflight-fail-fast-exit1 --release --rules "$RULES_CORP"
+want 1 "출하 선검사 실패 — health-check 를 돌지 않고 끝낸다: ⛔ 출처 최신성" "!✅ health-check exit 0" "!RELEASE_SYNC_OK ("
+verdict rel-preflight-fail-fast-exit1
+
+tagged_repo rel-preflight-unrun-exit2
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④-0′ 시험용 스텁 — 선검사 사전조건 부재(검사기 없음)' \
+  'if [ "${1:-}" = --preflight ]; then echo "⛔ 검사 스크립트 부재: scripts/zz_probe_lint.py" >&2; exit 2; fi' 'exit 0'
+commit "v1.1.0"
+gate "$R" rel-preflight-unrun-exit2 --release --rules "$RULES_CORP"
+want 2 "출하 선검사 exit 2 — health-check 를 돌지 않고 끝낸다: ⛔ 검사 스크립트 부재: scripts/zz_probe_lint.py" "!✅ health-check exit 0" "!RELEASE_SYNC_OK ("
+verdict rel-preflight-unrun-exit2
+
+tagged_repo rel-preflight-pass-enters-full
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④-0′ 시험용 스텁 — 선검사 통과 · 전체 실행 통과' \
+  'if [ "${1:-}" = --preflight ]; then echo "MACHINE-LOAD load=1 cores=1 elapsed=3s"; exit 0; fi' 'exit 0'
+commit "v1.1.0"
+gate "$R" rel-preflight-pass-enters-full --release --rules "$RULES_CORP"
+want 0 "  ✅ 출하 선검사 — elapsed=3s" "  ✅ health-check exit 0" "RELEASE_SYNC_OK ("
+verdict rel-preflight-pass-enters-full
 
 # HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그(이름이 v* 가 아니어도) — 그 커밋은 범위 밖이라 어느 축도 보지 않았다. 태그를 올리면
 #    그 이력째 나간다. 깨끗하다고 읽지 않고 판정 불가다(그 커밋의 홈 경로 줄은 위반으로도 세지 못한다 — 보지 않았다)

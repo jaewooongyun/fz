@@ -14,6 +14,13 @@
 #   script-path-subset `--changed <출하 게이트 스크립트>`        → mode=subset · 그 스크립트 self-test · 그것을 부르는 출하 범위 러너 ·
 #                      health 러너 미선택(health-check 가 적은 이름 목록은 호출이 아니다 · F-861)
 #   script-selftest-row `--changed <러너 없는 스크립트>` 실제 부분 실행 → `✅ 바뀐 스크립트 self-test (<이름>)` 행이 찍힌다(F-861)
+#   f966-preflight-list-derived   PREFLIGHT 배열의 함수가 모두 전체 실행 본문에서 같은 이름으로 불린다(본문 한 벌) · 이 트리의 --preflight 가
+#                      exit 0 · 배열 수만큼 행 · 선검사 표지가 총평 앞(긴 검사 행이 끼면 행 수가 어긋난다)
+#   f966-preflight-no-claude-call 같은 실행에서 PATH 앞의 claude 스텁(불리면 표지 파일)을 부르지 않는다
+#   f966-preflight-fail-exit1     깨끗한 사본에 계약 위반(미등재 arxiv 인용) → exit 1 · 행 수 = 배열 수(긴 검사를 시작하지 않는다) ·
+#                      사본에서 검사기 하나를 지우면 사전조건 부재 exit 2 · 어느 검사도 시작하지 않는다(표 없음)
+#   f966-preflight-no-record-pass 깨끗한 git 사본 · 실행별 FZ_RUN_STATE · FZ_HEALTH_FRESH 비움: --preflight 통과 뒤 --plan-reuse 가
+#                      'PLAN full reason=no-record' · 같은 트리에 --record-pass 를 명시로 쓴 뒤엔 'PLAN reuse'(양성 대조)
 # 출력: 셀마다 `<셀>: PASS|FAIL <근거>` · 끝에 `health-select: PASS|FAIL`
 # exit: 0 전건 통과 · 1 셀 FAIL · 2 준비 실패(health-check · python3 부재 — `UNRUN:` 표지)
 #   ⛔ 선택기가 없는 트리(기준 트리)는 health-check 가 새 인자를 거부한다(exit 2) — 그것은 준비 실패가 아니라 셀 FAIL 이다.
@@ -167,6 +174,75 @@ else
     "✅ "*) ok script-selftest-row "${row%% 0 *} · exit $RC" ;;
     *) no script-selftest-row "self-test 행 없음 · 통과 아님: '${row:-없음}' rc=$RC — $(last)" ;;
   esac
+fi
+
+# ── 출하 선검사 (F-966) — health-check --preflight
+PF_SH="$R/scripts/health-check.sh"
+PF_MOD=modules PF_GONE="lint_recur""rence.py"   # 문서 폴더 · 지울 검사기 경로는 나눠 적는다(머리 ⛔ — 검사기 경로를 적으면 그 파일의 문서 글롭이 이 러너 묶음에 든다)
+PF_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-preflight.XXXXXX")" || { echo "UNRUN: SETUP 임시 폴더를 만들지 못했다"; exit 2; }
+trap 'rm -rf "$PF_TMP"' EXIT
+PF_NAMES="$(sed -n 's/^PREFLIGHT=(\(.*\))$/\1/p' "$PF_SH" | tr ' ' '\n' | grep '^chk_[a-z_]*$')"
+PF_N="$(printf '%s\n' "$PF_NAMES" | grep -c .)"
+# pf_rows — 표 행 수(끝 MACHINE-LOAD 줄 앞의 ✅ · ⛔ · ⏸ 줄)
+pf_rows() { local l; l="$(printf '%s\n' "$OUT" | grep -n '^MACHINE-LOAD .* elapsed=' | tail -1 | cut -d: -f1)"
+            [ -n "$l" ] || { echo -1; return; }; printf '%s\n' "$OUT" | head -n "$((l - 1))" | grep -cE '^(✅|⛔|⏸) '; }
+# pf_copy <대상> — 이 트리의 추적 · 미추적(무시 제외) 파일을 담는다(지운 추적 파일은 뺀다)
+pf_copy() { mkdir -p "$1" && (cd "$R" && git ls-files -co --exclude-standard -z \
+              | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done | xargs -0 tar cf -) | (cd "$1" && tar xf -); }
+pf_run() { local d="$1"; shift; OUT="$(cd "$d" && FZ_HEALTH_SELECT_FIXTURE=1 "$@" bash scripts/health-check.sh --preflight 2>&1)"; RC=$?; }
+
+mkdir -p "$PF_TMP/bin" || { echo "UNRUN: SETUP 스텁 폴더"; exit 2; }
+printf '#!/bin/sh\n: > "%s"\necho "9.9.9 (Claude Code)"\n' "$PF_TMP/claude-called" > "$PF_TMP/bin/claude" && chmod 755 "$PF_TMP/bin/claude" \
+  || { echo "UNRUN: SETUP claude 스텁"; exit 2; }
+pf_run "$R" env PATH="$PF_TMP/bin:$PATH"
+why=""
+[ "$PF_N" -ge 1 ] || why="$why PREFLIGHT 배열을 읽지 못했다"
+for fn in $PF_NAMES; do
+  grep -q "^$fn() {" "$PF_SH" || why="$why 정의 없음:$fn"
+  [ "$(grep -cx "$fn" "$PF_SH")" -ge 1 ] || why="$why 전체 실행 호출 없음:$fn"
+done
+[ "$RC" -eq 0 ] || why="$why rc=$RC($(last))"
+rows="$(pf_rows)"; [ "$rows" = "$PF_N" ] || why="$why 행 $rows ≠ 배열 $PF_N"
+bl="$(printf '%s\n' "$OUT" | grep -n '^⛔ 선검사(PREFLIGHT)' | head -1 | cut -d: -f1)"
+vl="$(printf '%s\n' "$OUT" | grep -n '^✅ 전 검사 통과' | head -1 | cut -d: -f1)"
+{ [ -n "$bl" ] && [ -n "$vl" ] && [ "$bl" -lt "$vl" ]; } || why="$why 선검사 표지가 총평 앞에 없다"
+if [ -z "$why" ]; then ok f966-preflight-list-derived "배열 ${PF_N}개 = 전체 실행 호출 · 행 $rows · 표지가 총평 앞 · exit 0"
+else no f966-preflight-list-derived "${why# }"; fi
+if [ ! -e "$PF_TMP/claude-called" ] && [ "$RC" -eq 0 ]; then ok f966-preflight-no-claude-call "PATH 앞 claude 스텁 미호출"
+else no f966-preflight-no-claude-call "claude 스텁이 불렸다(또는 rc=$RC)"; fi
+
+why=""
+if ! pf_copy "$PF_TMP/c1"; then no f966-preflight-fail-exit1 "사본을 만들지 못했다"
+else
+  printf '근거 (arxiv 2401.99999) 실증\n' > "$PF_TMP/c1/$PF_MOD/zz-preflight-probe.md"
+  pf_run "$PF_TMP/c1" env
+  rows="$(pf_rows)"
+  { [ "$RC" -eq 1 ] && [ "$rows" = "$PF_N" ] && printf '%s\n' "$OUT" | grep -qF '⛔ 실패한 검사가 있다 (exit 1)'; } \
+    || why="$why 위반: rc=$RC 행 $rows($(last))"
+  rm -f "$PF_TMP/c1/$PF_MOD/zz-preflight-probe.md" "$PF_TMP/c1/scripts/$PF_GONE"
+  pf_run "$PF_TMP/c1" env
+  rows="$(pf_rows)"
+  { [ "$RC" -eq 2 ] && [ "$rows" = -1 ] && printf '%s\n' "$OUT" | grep -qF "⛔ 검사 스크립트 부재: scripts/$PF_GONE"; } \
+    || why="$why 검사기 부재: rc=$RC 행 $rows($(last))"
+  if [ -z "$why" ]; then ok f966-preflight-fail-exit1 "위반 exit 1 · 행 $PF_N(긴 검사 없음) · 검사기 부재 exit 2 · 검사 시작 전"
+  else no f966-preflight-fail-exit1 "${why# }"; fi
+fi
+
+why="" C2="$PF_TMP/c2" RS="$PF_TMP/runstate"
+pf_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$C2" -c user.name=t -c user.email=t@example.invalid \
+             -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+if ! pf_copy "$C2" || ! pf_git init -q || ! pf_git add -A || ! pf_git commit -qm base --no-verify; then
+  no f966-preflight-no-record-pass "깨끗한 git 사본을 만들지 못했다"
+else
+  pf_run "$C2" env -u FZ_HEALTH_FRESH FZ_RUN_STATE="$RS"
+  [ "$RC" -eq 0 ] || why="$why 선검사 rc=$RC($(last))"
+  p1="$(cd "$C2" && env -u FZ_HEALTH_FRESH FZ_RUN_STATE="$RS" python3 scripts/health_select.py --plan-reuse "$C2" --out "$PF_TMP/d1" 2>&1 | head -1)"
+  (cd "$C2" && env -u FZ_HEALTH_FRESH FZ_RUN_STATE="$RS" python3 scripts/health_select.py --record-pass "$C2" --via full >/dev/null 2>&1)
+  p2="$(cd "$C2" && env -u FZ_HEALTH_FRESH FZ_RUN_STATE="$RS" python3 scripts/health_select.py --plan-reuse "$C2" --out "$PF_TMP/d2" 2>&1 | head -1)"
+  case "$p1" in "PLAN full reason=no-record"*) ;; *) why="$why 선검사 뒤 '$p1'(기대 PLAN full reason=no-record)" ;; esac
+  case "$p2" in "PLAN reuse "*) ;; *) why="$why 명시 기록 뒤 '$p2'(기대 PLAN reuse — 양성 대조)" ;; esac
+  if [ -z "$why" ]; then ok f966-preflight-no-record-pass "선검사 뒤 no-record · 명시 기록 뒤 reuse"
+  else no f966-preflight-no-record-pass "${why# }"; fi
 fi
 
 echo
