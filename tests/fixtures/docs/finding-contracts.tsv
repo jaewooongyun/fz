@@ -520,3 +520,4 @@ F-826	skills/fz-plan/SKILL.md	has	--verdict-check {응답.json} {WORK_DIR}/gates
 F-826	modules/gates.md	has	응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다(F-971)
 F-973	modules/gates.md	has	닿음은 경로 전체, 또는 basename 과 바로 위 폴더 이름이 함께 있을 때다
 F-973	modules/gates.md	has	게이트의 `CWD:` 값도 폴더 이름을 주는 글자로 본다
+F-826	skills/fz-review/SKILL.md	has	-c core.quotePath=false diff --name-status {리뷰 diff 기준}

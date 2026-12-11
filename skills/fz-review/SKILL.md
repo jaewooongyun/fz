@@ -359,7 +359,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
 - ⛔ **검증 범위(F-826)** — 수정 반영이 끝난 트리에서 바뀐 파일 목록을 리뷰 diff 기준으로 다시 얻고(`--name-status` · 미추적 포함 · 이름이 바뀐 줄은 두 경로) `--verify-scope` 로 다시 실을 게이트만 고른다:
   ```bash
   G="${FZ_PLUGIN_ROOT}/scripts/gate_check.py"; C={WORK_DIR}/review/changed-files.txt; P={WORK_DIR}/review/verify-scope.md
-  if D=$(git -C "$GIT_ROOT" diff --name-status {리뷰 diff 기준}) && U=$(git -C "$GIT_ROOT" ls-files --others --exclude-standard); then printf '%s\n%s\n' "$D" "$U" | cut -f2- | tr '\t' '\n' > "$C"; else rm -f "$C"; fi
+  if D=$(git -C "$GIT_ROOT" -c core.quotePath=false diff --name-status {리뷰 diff 기준}) && U=$(git -C "$GIT_ROOT" -c core.quotePath=false ls-files --others --exclude-standard); then printf '%s\n%s\n' "$D" "$U" | cut -f2- | tr '\t' '\n' > "$C"; else rm -f "$C"; fi
   python3 "$G" --verify-scope {WORK_DIR}/gates/plan.md --steps {WORK_DIR}/plan/steps.json --changed-files "$C" --verified {WORK_DIR}/gates/verified.json --out "$P"
   ```
   고름 = 검증 기록(fz-plan 사후 대조 · 앞 리뷰의 `--record`) 없음 · 기록 ≠ 지금 · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음 — 생략 게이트마다 `VERIFY_SKIP <id>` 사유 줄이 나온다. `VERIFY_SKIP: none` 이면 verify-gates 를 부르지 않는다(고른 게이트 0). 아니면 프롬프트 · 사후 대조 · 1회 재호출 · 마지막 `--record --prompt-file` 까지 같은 `$P` 로 한다. 목록 수집이 실패하면(목록 파일 없음) 전부 고른다 — `--changed-files` 없이 부른 것과 같은 전체 verify-gates다. exit 2 · 3 이면 `$P` 대신 `{WORK_DIR}/gates/plan.md` 전체를 싣는다
