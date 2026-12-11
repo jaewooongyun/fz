@@ -19,6 +19,7 @@
 #    noreply 다. 커밋 · 태그는 mktemp 임시 저장소에만 만든다. 진입점의 임시 로그도 그 안에 실행마다 따로 둔다(병렬 러너 · 셀끼리
 #    겹치지 않는다).
 # 셀(기대 exit):
+#   1·2 rel-cross-hit-exit1(원천에만 있는 낱말을 더한 커밋 — 낱말은 출력하지 않는다) · rel-cross-no-corpus-exit2(원천 목록 설정 없음 — 건너뛰지 않는다)
 #   0   rel-clean(기준 주석 태그) · rel-no-tag-clean-exit0(v* 태그 없는 첫 출하) · rel-lightweight-tag-clean-exit0
 #   0→1 rel-rules-empty-builtin-only — 빈 규칙 파일은 내장 규칙만(이름에만 비공개 이름이 든 noreply 신원 통과) · 규칙 파일이면 적중 ·
 #       env 에 비공개 규칙 파일이 있어도 명시한 --rules(빈 파일)가 앞선다
@@ -32,11 +33,13 @@
 #   2   rel-mixed-violation-and-unrun-exit2(위반 + 판정 불가) · rel-binary-or-utf16-added-exit2(바이너리 · UTF-16 · 커밋한 latin-1) ·
 #       rel-untracked-undecodable-exit2 · rel-describe-fail-exit2(닿지 않는 v* 태그만) · rel-release-no-rules-arg-exit2 ·
 #       rel-rules-file-missing-exit2 · rel-unknown-arg-exit2 ·
-#       rel-unreachable-old-tag-exit2(HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그 — 그 커밋은 어느 축도 보지 않았다)
+#       rel-unreachable-old-tag-exit2(HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그 — 그 커밋은 어느 축도 보지 않았다) ·
+#       rel-head-moved-exit2(④ 스텁이 검사 중 커밋한다 — 끝의 HEAD 가 시작과 다르다)
 #   1   rel-release-note-untracked-exit1(그 판의 노트가 인덱스에 없다 — 커밋 축) · rel-health-check-fail-exit1(④ 스텁이 exit 1) ·
 #       rel-ceiling-fail-fast-exit1(④-0 제약 부하 상한 초과 — ④ 스텁을 돌지 않는다 · F-853)
 #   0   gate-selftest-hostile-global-config-exit0(서명을 강제하는 전역 git 설정 아래의 출하 게이트 self-test) ·
 #       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다)
+#   0·1 post-steps(F-955 — 통과 실행은 판 번호를 채운 출하 뒤 단계를 순서대로 · 실패 실행은 목록 없음 · 앞 셀 출력을 다시 읽는다)
 # 출력: 셀마다 `PASS <셀>` 또는 `FAIL <셀> — 사유` + 그 셀이 돌린 진입점 출력과 진입점이 남긴 실패 로그(③-b · ④)의 끝 20줄씩
 #   (들여씀). 전건 통과면 `RELEASE_RANGE_OK …`
 # exit: 0 전건 통과 · 1 단언 실패 · 2 준비 실패(`UNRUN:` — 인자 · 도구 · 대상 부재 · 사본에 빠진 형제 스크립트 · 임시 저장소)
@@ -68,7 +71,7 @@ have, need = set(srcs) | {sys.argv[3]}, set()
 for s in srcs:
     with open(os.path.join(d, s), encoding="utf-8", errors="surrogateescape") as f:
         for ln in f:
-            if s.endswith(".sh") and not ln.lstrip().startswith("#"):
+            if s.endswith(".sh") and not ln.lstrip().startswith(("#", "echo ", "printf ")):   # 출력하는 글자는 호출이 아니다(F-955 출하 뒤 단계)
                 need.update(re.findall(r"scripts/([\w.-]+\.(?:py|sh))\b", ln))
             m = re.match(r"\s*(?:from\s+(\w+)\s+import\b|import\s+([\w ,]+))", ln)
             for mod in ([m.group(1)] if m and m.group(1) else re.findall(r"\w+", m.group(2)) if m else []):
@@ -99,6 +102,10 @@ SID="0+fz-relrange@users.noreply.github.com"
 # 음성 토큰 — 쪼개 적고 실행할 때 잇는다. 비공개 규칙은 합성 회사 이름 하나다(빈 규칙 파일 = 내장 규칙만)
 CORPN="qzrel""corp"; CORPM="dev@${CORPN}.test"; HOMEP="/Us""ers/alice"; KEYP="AB""C-4821"; OOBP="TK""T-4821"
 RULES_CORP="$WORK/rules-corp.txt" RULES_EMPTY="$WORK/rules-empty.txt"
+# ⑩ 교차 축의 합성 원천 — 저장소 밖 폴더에 낙타 꼴 낱말 하나(쪼개 적는다)
+XWORD="Qzrel""Secret""Panel""View"; XLIST="$WORK/corpus.txt"
+{ mkdir -p "$WORK/corpus" && printf '%s\n' "원천 $XWORD" > "$WORK/corpus/n.md" && printf '%s\n' "$WORK/corpus" > "$XLIST"; } \
+  || { echo "UNRUN: 원천 목록을 만들지 못했다"; exit 2; }
 { printf '%s\n' '# 합성 비공개 규칙(시험용) — 한 줄 한 정규식' "(?i)$CORPN" > "$RULES_CORP" && : > "$RULES_EMPTY"; } \
   || { echo "UNRUN: 규칙 파일을 만들지 못했다"; exit 2; }
 
@@ -141,6 +148,7 @@ base_repo() {   # $1=셀 — 전역 R 에 v1.0.0 산출물 전부를 커밋한 �
   gi -C "$R" config core.fileMode true
   gi -C "$R" config fz.neutralizeRules "$RULES_CORP"   # ⑨ 훅 규칙 축(F-784) — 출하 저장소는 커밋 · push 훅이 비공개 규칙을 본다
   gi -C "$R" config fz.maintainer true
+  gi -C "$R" config fz.privateCorpus "$XLIST"   # ⑩ 교차 축(F-951②)
   mkdir -p "$R/scripts" || die "mkdir $1/scripts"
   # 셔뱅 파일은 실행 비트를 준다 — 태그 없는 저장소의 모드 축이 추적 셔뱅 파일의 실행 비트(인덱스 · 작업 트리)를 절대 기준으로 본다
   for s in $SRCS; do cp "$TREE/scripts/$s" "$R/scripts/$s" && chmod 755 "$R/scripts/$s" || die "사본 scripts/$s"; done
@@ -226,8 +234,15 @@ finish() {   # 끝 줄을 내고 끝낸다 — 자식 실행(host-config-params-
 tagged_repo rel-clean; commit "v1.1.0"; RCLEAN="$R"
 gate "$R" rel-clean --release --rules "$RULES_CORP"
 want 0 "  누수 축 기준: v1.0.0" "LEAK_CLEAN range:HEAD files=" "LEAK_CLEAN commits:v1.0.0..HEAD commits=1 annotated=1 lightweight=0 files=" \
-  "  ✅ health-check exit 0" "RELEASE_SYNC_OK ("
+  "LEAK_CLEAN cross:v1.0.0..HEAD commits=1 " "  ✅ health-check exit 0" "RELEASE_SYNC_OK ("
 verdict rel-clean
+
+# ⑩ 교차 축 — 같은 깨끗한 저장소에서 원천 설정만 뺀다(돌린 뒤 되돌린다): 건너뛰지 않고 판정 불가
+gi -C "$RCLEAN" config --unset fz.privateCorpus
+gate "$RCLEAN" rel-cross-no-corpus-exit2 --release --rules "$RULES_CORP"
+want 2 "교차 축 — 비공개 원천 목록이 없다" "!RELEASE_SYNC_OK" "!LEAK_CLEAN cross:"
+verdict rel-cross-no-corpus-exit2
+gi -C "$RCLEAN" config fz.privateCorpus "$XLIST"
 
 # ⑨ 훅 규칙 축(F-784) — 같은 깨끗한 저장소에서 훅 설정만 뺀다(돌린 뒤 되돌린다 — 아래 인자 셀이 이 저장소를 그대로 쓴다)
 gi -C "$RCLEAN" config --unset fz.neutralizeRules
@@ -240,7 +255,7 @@ gi -C "$RCLEAN" config fz.neutralizeRules "$RULES_CORP"
 base_repo rel-no-tag-clean-exit0; version_files 1.1.0; commit "v1.1.0"
 gate "$R" rel-no-tag-clean-exit0 --release --rules "$RULES_CORP"
 want 0 "  누수 축 기준: 직전 v* 태그 없음 — 루트부터 커밋마다 + 작업 트리 전문" "  ℹ️ 직전 v* 태그 없음 — 실행 비트를 절대 기준으로 본다" \
-  "LEAK_CLEAN commits:HEAD commits=2 annotated=0 lightweight=0 with-tree files=" "! range:HEAD" "RELEASE_SYNC_OK ("
+  "LEAK_CLEAN commits:HEAD commits=2 annotated=0 lightweight=0 with-tree files=" "! range:HEAD" "LEAK_CLEAN cross:HEAD commits=2 " "RELEASE_SYNC_OK ("
 verdict rel-no-tag-clean-exit0
 [ -z "${FZ_RELRANGE_CHILD:-}" ] || finish   # 자식 실행은 여기까지다 — 실행 비트를 절대 기준으로 보는 셀까지 돌면 충분하다
 
@@ -274,6 +289,12 @@ tagged_repo rel-commit-message-exit1; commit "v1.1.0 — 정리 $KEYP"; S12="${H
 gate "$R" rel-commit-message-exit1 --release --rules "$RULES_CORP"
 want 1 "  ❌ 메시지 $S12:1: 티켓 키 꼴 — " "릴리즈 동기 불일치 1건"
 verdict rel-commit-message-exit1
+
+# ⑩ 교차 축 — 원천에만 있는 낱말을 더한 커밋은 적중이다. 자리(해시 · 경로:줄)만 내고 낱말은 내지 않는다
+tagged_repo rel-cross-hit-exit1; put notes/x.md "새 $XWORD"; commit "v1.1.0"; S12="${HEADC:0:12}"
+gate "$R" rel-cross-hit-exit1 --release --rules "$RULES_CORP"
+want 1 "  ❌ 교차 $S12 notes/x.md:1: " "릴리즈 동기 불일치 1건" "!$XWORD"
+verdict rel-cross-hit-exit1
 
 base_repo rel-tagger-corp-exit1; tag_v100 annotated "$C1" "" "$CORPM"; version_files 1.1.0; commit "v1.1.0"
 gate "$R" rel-tagger-corp-exit1 --release --rules "$RULES_CORP"
@@ -432,6 +453,16 @@ gate "$R" rel-health-check-fail-exit1 --release --rules "$RULES_CORP"
 want 1 "health-check 실패 (로그: " "!RELEASE_SYNC_OK ("
 verdict rel-health-check-fail-exit1
 
+# 검사 중 HEAD 이동 — ④ 스텁이 빈 커밋을 만든다. 게이트가 끝에서 HEAD 를 다시 대조하지 않으면 검사하지 않은 커밋의 SHA 를 출하 뒤
+#    단계에 싣고 exit 0 이 나 이 셀이 실패한다
+tagged_repo rel-head-moved-exit2
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 검사 중 HEAD 를 옮긴다' \
+  'git -c commit.gpgsign=false -c user.name=stub -c user.email=stub@example.invalid commit -q --allow-empty -m moved >/dev/null 2>&1 || exit 3' 'exit 0'
+commit "v1.1.0"
+gate "$R" rel-head-moved-exit2 --release --rules "$RULES_CORP"
+want 2 "검사 중 HEAD 가 바뀌었다(시작 " "!RELEASE_SYNC_OK (" "!출하 뒤 단계"
+verdict rel-head-moved-exit2
+
 # ④-0 제약 부하 상한(F-853) — 동결 파일에 없는 스킬이 생겼다. 1초 대조가 실패하면 ④ 스텁(긴 health-check 자리)을 돌지 않고 끝낸다
 tagged_repo rel-ceiling-fail-fast-exit1
 put skills/x/SKILL.md '---' 'name: x' '---' '# x' '본문'
@@ -473,5 +504,21 @@ CH_OUT="$(FZ_RELRANGE_CHILD=1 GIT_CONFIG_PARAMETERS="'core.filemode=false'" GIT_
   bash "${BASH_SOURCE[0]}" --tree "$TREE" 2>&1)"; CH_RC=$?
 [ "$CH_RC" = 0 ] || WHY="$WHY · 부모 git 설정을 물려받은 자식 실행이 exit $CH_RC (기대 0) — $(printf '%s' "$CH_OUT" | /usr/bin/grep -m 3 '^FAIL' | tr '\n' ' ' | cut -c1-300)"
 verdict host-config-params-ignored
+
+# ── 출하 뒤 단계(F-955) — 앞 셀의 출력을 다시 읽는다(게이트를 다시 돌지 않는다). 통과 실행(rel-clean)은 판 번호를 채운 목록을
+#    순서대로 내고 판이 바뀐 플러그인만 update 하며, 실패 실행(rel-health-check-fail-exit1)은 목록을 내지 않는다 ──
+OUT="$WORK/out/rel-clean.txt"; SHOW="$SHOW$OUT"$'\n'; GRC=0
+XSHA="$(gx -C "$RCLEAN" rev-parse HEAD)" || XSHA="?"
+want 0 "출하 뒤 단계 v1.1.0 · 검사한 커밋 $XSHA — " "  1. git push origin $XSHA:refs/heads/main" "  2. git tag v1.1.0 $XSHA && git push origin v1.1.0" \
+  "git ls-remote origin main v1.1.0" "(보고용 — exit 1 · 2 여도 멈추지 않는다)" "--strict   → 첫 줄 LOADED_OK" "--notes-file docs/releases/v1.1.0.md --verify-tag" \
+  "--release-body v1.1.0 " "  0. python3 scripts/check_release_closes.py " "--expect-ref $XSHA   → exit 0 (⛔ push 전에" "메모에 Closes 가 없어도 돈다" "닫을 것이 0 이면 5 만 건너뛴다" \
+  "eject_findings.py --root <레지스트리> --note <관리자 메모> --version v1.1.0" "merge --ff-only v1.1.0" \
+  "  9. claude plugin update relfix@relfix   (설치한 머신만" "check_loaded_version.py --loaded-root" "!git push --tags" "!/Us""ers/"
+PS_ORDER="$(/usr/bin/grep -n -E '^  (0|1|9|10)\. ' "$OUT" | cut -d: -f1 | tr '\n' ' ')"
+case "$PS_ORDER" in *" "*" "*" "*" ") set -- $PS_ORDER; [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] && [ "$3" -lt "$4" ] || WHY="$WHY · 단계 순서가 어긋났다($PS_ORDER)" ;;
+  *) WHY="$WHY · 단계 0 · 1 · 9 · 10 줄을 다 찾지 못했다($PS_ORDER)" ;; esac
+OUT="$WORK/out/rel-health-check-fail-exit1.txt"; SHOW="$SHOW$OUT"$'\n'; GRC=1
+want 1 "!출하 뒤 단계 "
+verdict post-steps
 
 finish

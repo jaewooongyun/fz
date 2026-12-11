@@ -89,6 +89,14 @@ IDENTITY_SUFFIX)만 통과한다. 훅 정책의 커밋마다 축(push 훅)은 �
                   `추가 줄 <해시> 경로:줄` · `경로 <해시> 마디`(경로 이름) · `tagger <태그>` · `주석 <태그>:줄` · `머리 <태그> <머리 이름>:줄` · `전문 경로:줄`.
                   병합 태그는 <태그> 자리가 `mergetag <해시>` 다. 끝 줄: `LEAK_* commits:SPEC commits=N annotated=N lightweight=N
                   [ with-tree] files=N …` — 판정 불가로 일찍 끝나도 같은 꼴이다(못 잰 수는 0)
+  --cross SPEC    교차 축(F-951②) — 형태 규칙이 못 보는 식별자(앱 코드의 타입 · 파일 이름 등 꼴이 없는 낱말). 비공개 원천 목록
+                  (--corpus FILE · 없으면 git 설정 fz.privateCorpus — 줄마다 파일 · 폴더 경로 · `#` 주석 · 상대 경로는 목록 파일 기준)에서
+                  낙타 꼴 낱말(8자 이상 · 대문자 경계 2개 이상)을 뽑고 SPEC 의 기준 커밋 트리에 이미 있는 낱말을 뺀다. 범위의 커밋마다
+                  추가 줄(첫 부모 대비 — --commits 와 같은 범위 문법)에 남은 낱말이 나오면 적중이다. 폴더는 걸어 내려가되 하위에 `.git`
+                  을 가진 폴더(다른 저장소)와 심볼릭 링크는 들어가지 않는다 — 목록에 적은 경로가 곧 읽기 승인이고, 적은 폴더가 저장소
+                  루트(`.git` 을 가짐)면 판정 불가다. 원천이 없거나(빈 --corpus 포함) 목록 · 적은 경로를 읽지 못하거나 식별자가 0개면
+                  판정 불가 — 건너뛰는 경로는 없다(출하 게이트가 부른다). ⛔ 적중 낱말 · 원천 경로는 출력하지
+                  않는다 — `  ❌ 교차 <해시> 경로:줄` · 끝 줄 `LEAK_* cross:SPEC commits=N corpus_files=N private_ids=N hits=N`
   --identity-mail MAIL
                   신원 한 벌 — 메일(신원 메일 규칙: noreply 둘만 통과 · --hook-policy 여도 언제나 켠다)과 함께 받는 이름(--identity-name
                   NAME — 빈 값이면 메일만 · --identity-mail 밖에서 주면 판정 불가)에 비공개 규칙을 건다(메일 · 이름 칸 — identity_hits).
@@ -1271,6 +1279,140 @@ def run_commits(base: str, spec: str, excludes, tags, with_tree: bool, rules, so
     return report(label, nfiles, source, rules, hits, unrun)
 
 
+# ── 교차 축(F-951②) — 형태 규칙(내장 · 비공개 규칙 파일)은 꼴이 정해진 값(티켓 키 · 홈 경로 · 메일)만 본다. 앱 코드에서 온 타입 ·
+#    파일 이름은 꼴이 없어 규칙으로 못 잡는다 → 비공개 원천에 나오고 기준 공개 트리에는 없던 낙타 꼴 낱말이 추가 줄에 나오면 적중.
+#    ⛔ 적중 낱말 · 원천 경로는 출력하지 않는다(공개 로그로 옮기지 않는다)
+CORPUS_KEY = "fz.privateCorpus"
+CROSS_EXTS = (".md", ".txt", ".swift")   # 앱 코드 사본 · 작업 노트 — json · js · yml 은 의존성 · 덤프가 대부분이라 느리고 잡음이다(12-11 실측 1.4GB)
+CROSS_MAX_BYTES = 2 << 20   # ponytail: 이보다 큰 원천 파일은 건너뛰고 끝 줄 skipped_large 로 센다(로그 덤프 등) — 큰 원천이 필요해지면 줄 단위 스트림으로
+CAMEL = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]{7,}(?![A-Za-z0-9_])")
+
+
+def camel_ids(text: str) -> set:
+    """낙타 꼴 낱말 — 8자 이상 · 소문자 · 숫자 뒤 대문자 경계 2개 이상(GitHub 같은 한 경계 낱말은 영어 고유명사라 뺀다)."""
+    out = set()
+    for m in CAMEL.finditer(text):
+        w = m.group(0)
+        if sum(1 for i in range(1, len(w)) if w[i].isupper() and (w[i - 1].islower() or w[i - 1].isdigit())) >= 2:
+            out.add(w)
+    return out
+
+
+def _walk_fail(e: OSError):
+    """os.walk 는 열지 못한 하위 폴더를 조용히 건너뛴다 — 원천 일부만 읽고 LEAK_CLEAN 을 내지 않게 판정 불가로 바꾼다(경로 원문은 싣지 않는다)."""
+    raise Unrun(f"비공개 원천 폴더를 읽지 못했다 — {type(e).__name__}")
+
+
+def _mask(line: str, private: set) -> str:
+    """교차 축 출력 줄(적중 · 판정 불가)에 든 비공개 낱말을 가린다 — 타입 이름을 딴 파일 이름 · 사유 속 경로가 원천 낱말을 그대로
+    내보내지 않게. 토큰 경계가 아니라 부분 문자열로 찾는다(`Name_snapshot.md` 의 밑줄 접미도 가린다) · 긴 낱말부터 바꾼다."""
+    for w in sorted((w for w in private if w in line), key=len, reverse=True):
+        line = line.replace(w, "<비공개>")
+    return line
+
+
+def corpus_ids(listing: str):
+    """원천 목록 파일 → (낱말 집합, 읽은 파일 수, 크기 상한으로 건너뛴 수). 적은 폴더 아래 `.git` 을 가진 폴더(다른 저장소)와 심볼릭 링크는 들어가지 않는다 —
+    앱 저장소 · 워크트리를 걷지 않는다. ⛔ 적은 경로가 저장소 루트이거나 링크면 · 목록 · 적은 경로 · 파일을 읽지 못하면 Unrun —
+    경로 원문은 사유에 싣지 않는다."""
+    try:
+        with open(listing, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unrun(f"비공개 원천 목록을 읽지 못했다 — {type(e).__name__}")
+    ids, nfiles, nskip, here = set(), 0, 0, os.path.dirname(os.path.abspath(listing))
+    for no, raw in enumerate(lines, 1):
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        p = os.path.join(here, os.path.expanduser(s))
+        if os.path.islink(p) or os.path.exists(os.path.join(p, ".git")):
+            raise Unrun(f"비공개 원천 목록 {no}째 줄이 링크이거나 저장소 루트다 — 저장소는 원천으로 걷지 않는다")
+        if os.path.isfile(p):
+            files = [p]
+        elif os.path.isdir(p):
+            files = []
+            for d, subs, names in os.walk(p, onerror=_walk_fail):
+                subs[:] = [x for x in subs if not os.path.islink(os.path.join(d, x)) and not os.path.exists(os.path.join(d, x, ".git"))]
+                files += [os.path.join(d, n) for n in names if n.endswith(CROSS_EXTS) and not os.path.islink(os.path.join(d, n))]
+        else:
+            raise Unrun(f"비공개 원천 목록 {no}째 줄의 경로가 없다")
+        for f in files:
+            try:
+                if os.path.getsize(f) > CROSS_MAX_BYTES:
+                    nskip += 1
+                    continue
+                with open(f, "rb") as fh:
+                    ids |= camel_ids(fh.read().decode("utf-8", "replace"))
+                nfiles += 1
+            except OSError as e:
+                raise Unrun(f"비공개 원천 파일을 읽지 못했다 — {type(e).__name__}")
+    return ids, nfiles, nskip
+
+
+def tree_ids(top: str, rev: str) -> set:
+    """기준 커밋 트리의 블롭에 나오는 낙타 꼴 낱말 — 이미 공개된 낱말이다. ⛔ git 실패는 Unrun."""
+    oids = []
+    for ent in _git_out(top, "ls-tree", "ls-tree", "-r", "-z", rev).split(b"\0"):
+        meta = ent.partition(b"\t")[0].split()
+        if len(meta) == 3 and meta[1] == b"blob":
+            oids.append(meta[2].decode("ascii", "replace"))
+    ids = set()
+    for kind, body in _cat_batch(top, oids).values():
+        if kind == "blob" and len(body) <= CROSS_MAX_BYTES:
+            ids |= camel_ids(body.decode("utf-8", "replace"))
+    return ids
+
+
+def run_cross(base: str, spec: str, corpus) -> int:
+    """교차 축 → exit. 원천 해석: --corpus > git 설정 fz.privateCorpus(--path). ⛔ 없으면(빈 --corpus 포함) Unrun — 건너뛰는 0 은
+    출하 게이트(leak_note)가 통과로 읽는다."""
+    hits, unrun, ncommits, nsrc, nskip, private = [], [], 0, 0, 0, set()
+    try:
+        top = git_top(base)
+        history_guard(top)
+        listing = corpus if corpus is not None else _git_config(top, CORPUS_KEY, "--path")
+        if not listing:
+            raise Unrun(f"비공개 원천 목록이 없다(--corpus · git 설정 {CORPUS_KEY}) — 교차 축을 건너뛰지 않는다")
+        private, nsrc, nskip = corpus_ids(_at(base, listing))
+        if not private:
+            raise Unrun("비공개 원천에서 낱말을 하나도 얻지 못했다 — 빈 원천의 0 은 통과 증거가 아니다")
+        ends, whole = range_revs(top, spec)
+        if not whole:
+            private -= tree_ids(top, ends[0])
+        shas = commit_list(top, commit_revs(top, spec, []))
+        ncommits, objs, empty = len(shas), _cat_batch(top, shas), None
+        for sha in shas:
+            short = sha[:SHORT]
+            try:
+                parents = _split_object(objs[sha][1])[0].get("parent", [])
+                if not parents and empty is None:
+                    empty = _empty_tree(top)
+                old = parents[0].decode("ascii", "replace") if parents else empty
+                _n, added, why = added_lines(top, RANGE_RENAMES, [old, sha])
+            except Unrun as e:
+                unrun.append(f"{short}: {e}")
+                continue
+            unrun += [f"{short}: {w}" for w in why]
+            hits += [f"{short} {path}:{no}" for path, no, text in added if camel_ids(text) & private]
+    except Unrun as e:
+        unrun.append(str(e))
+    for h in hits:   # 경로가 실리는 줄은 모두 _mask 를 거친다
+        print(_printable(_mask(f"  ❌ 교차 {h}: 비공개 원천 낱말(기준 공개 트리에 없던 것)", private)))
+    for why in unrun:
+        print(_printable(_mask(f"UNRUN: {why} (⛔ 통과 아님)", private)))
+    tail = _printable(_mask(f"cross:{spec} commits={ncommits} corpus_files={nsrc} private_ids={len(private)}"
+                            + (f" skipped_large={nskip}" if nskip else ""), private))   # 넘긴 ref 이름도 원천 낱말을 실을 수 있다   # 건너뛴 범위는 끝 줄에 보인다 — 조용한 0 이 통과로 읽히지 않게
+    if unrun:
+        print(f"LEAK_UNRUN {tail} unrun={len(unrun)} hits={len(hits)}")
+        return UNRUN
+    if hits:
+        print(f"LEAK_HIT {tail} hits={len(hits)}")
+        return HIT
+    print(f"LEAK_CLEAN {tail} hits=0")
+    return OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="leak_rules.py", description=__doc__.split("\n", 1)[0], allow_abbrev=False)
     ap.add_argument("-C", dest="base", metavar="DIR", help="상대 경로의 기준 · --tree 의 기본 대상 · git 축의 저장소(기본: cwd)")
@@ -1284,11 +1426,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--ref-name", action="append", metavar="NAME", help="--commits 와 함께 볼 공개될 ref 이름(여러 번 · push 의 목적지 이름)")
     ap.add_argument("--with-tree", action="store_true", help="--commits 와 함께 작업 트리 전문(--tree 와 같은 판정)을 본다")
     ap.add_argument("--identity-name", metavar="NAME", help="--identity-mail 과 함께 볼 신원 이름(비공개 규칙만 건다)")
+    ap.add_argument("--corpus", metavar="FILE", help="--cross 의 비공개 원천 목록 — git 설정 fz.privateCorpus 보다 앞선다")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--text-file", metavar="F")
     mode.add_argument("--tree", nargs="?", const="", metavar="DIR")
     mode.add_argument("--range", metavar="REF")
     mode.add_argument("--commits", metavar="SPEC")
+    mode.add_argument("--cross", metavar="SPEC")
     mode.add_argument("--staged", action="store_true")
     mode.add_argument("--identity-mail", metavar="MAIL")
     mode.add_argument("--release-body", metavar="TAG")
@@ -1305,9 +1449,17 @@ def main(argv=None) -> int:
     if a.identity_name is not None and a.identity_mail is None:
         print("UNRUN: --identity-name 은 --identity-mail 과 함께만 받는다 — 검사 대상을 정하지 못했다 (⛔ 통과 아님)")
         return UNRUN
+    if a.corpus is not None and a.cross is None:
+        print("UNRUN: --corpus 는 --cross 와 함께만 받는다 — 검사 대상을 정하지 못했다 (⛔ 통과 아님)")
+        return UNRUN
     if a.self_test:
         return self_test()
     base = os.path.abspath(a.base) if a.base else os.getcwd()
+    if a.cross is not None:
+        if not os.path.isdir(base):
+            print(_printable(f"UNRUN: -C 대상이 폴더가 아니다: {a.base} (⛔ 통과 아님)"))
+            return UNRUN
+        return run_cross(base, a.cross, a.corpus)
     strict_identity = True
     try:
         if not os.path.isdir(base):
@@ -2719,6 +2871,197 @@ def _c_rules_env_rel(tmp):
     _w(cwd, "r.txt", "")
     rc, out = _cli(tmp, ["-C", root, "--text-file", "m.md"], cwd=cwd, extra={"FZ_NEUTRALIZE_RULES": "r.txt"})
     return rc == HIT and "비공개 규칙 1" in out and "rules=1(FZ_NEUTRALIZE_RULES)" in out, f"rc={rc} {out[-300:]}"
+
+
+# ── 교차 축 셀(F-951②) — 합성 낱말은 쪼개 적는다 ──
+_XS = _k("Qzx", "Secret", "Panel", "View")    # 원천에만 있는 낱말
+_XP = _k("Qzx", "Public", "Widget", "Name")   # 원천과 기준 트리 둘 다에 있는 낱말
+_XO = _k("Qzx", "Other", "Thing", "Name")     # 원천에만 있고 추가 줄에는 없는 낱말
+
+
+def _cross_repo(tmp: str, body: str = "깨끗\n"):
+    root = _repo(tmp, {"a.md": body})
+    return root, _commit_all(tmp, root, "base")
+
+
+def _corpus(tmp: str, name: str, files: dict, extra=()) -> str:
+    """tmp/<name>/ 에 원천 파일을 두고 그 폴더(+ extra 줄)를 적은 목록 파일 tmp/<name>.txt 경로."""
+    for rel, body in files.items():
+        _w(os.path.join(tmp, name), rel, body)
+    return _w(tmp, name + ".txt", "# 합성 원천\n" + name + "\n" + "".join(x + "\n" for x in extra))
+
+
+@cell("cross-hit-public-excluded")
+def _c_cross_hit(tmp):
+    root, base = _cross_repo(tmp, f"기준 {_XP}\n")
+    listing = _corpus(tmp, "src", {"note.md": f"{_XS} 와 {_XP} · GitHub · TabBarView\n"})
+    _w(root, "a.md", f"기준 {_XP}\n새 {_XS}\n또 {_XP}\n")
+    sha = _commit_all(tmp, root, "add")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = (rc == HIT and f"  ❌ 교차 {_short(sha)} a.md:2: " in out and " hits=1" in out and "private_ids=2 " in out
+          and _XS not in out and listing not in out)
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-midrange")
+def _c_cross_mid(tmp):
+    # 범위 두 끝만 비교하면 중간 커밋에 더했다 지운 낱말이 안 보인다 — 커밋마다 본다
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n"})
+    _w(root, "a.md", f"깨끗\n중간 {_XS}\n")
+    mid = _commit_all(tmp, root, "add")
+    _w(root, "a.md", "깨끗\n")
+    _commit_all(tmp, root, "drop")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    return rc == HIT and f"교차 {_short(mid)} a.md:2: " in out and " hits=1" in out, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-unreadable")
+def _c_cross_unreadable(tmp):
+    root, base = _cross_repo(tmp)
+    gone = _k("gone-", "src-", "dir")
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n"}, extra=(gone,))
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = rc == UNRUN and "목록 3째 줄의 경로가 없다" in out and gone not in out and "LEAK_UNRUN cross:" in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-unreadable-subdir")
+def _c_cross_subdir(tmp):
+    # 열지 못한 하위 폴더를 건너뛰고 나머지로 CLEAN 을 내면 원천 일부만 본 것이다 — 판정 불가
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n", "locked/m.md": f"{_XO}\n"})
+    locked = os.path.join(tmp, "src", "locked")
+    os.chmod(locked, 0)
+    try:
+        rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    finally:
+        os.chmod(locked, 0o755)
+    ok = rc == UNRUN and "비공개 원천 폴더를 읽지 못했다 — PermissionError" in out and "locked" not in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-hit-path-redacted")
+def _c_cross_redact(tmp):
+    # 원천 타입 이름을 딴 파일에서 적중하면 위치의 파일 이름이 원천 낱말을 그대로 내보낸다 — 가린다
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n"})
+    _w(root, f"notes/{_XS}.md", f"새 {_XS}\n")
+    sha = _commit_all(tmp, root, "add")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = rc == HIT and f"  ❌ 교차 {_short(sha)} notes/<비공개>.md:1: " in out and _XS not in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-hit-path-underscore")
+def _c_cross_underscore(tmp):
+    # 밑줄 접미 파일 이름은 낙타 꼴 토큰 경계에 걸리지 않는다 — 부분 문자열로 가린다
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n"})
+    _w(root, f"notes/{_XS}_snapshot.md", f"새 {_XS}\n")
+    sha = _commit_all(tmp, root, "add")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = rc == HIT and f"  ❌ 교차 {_short(sha)} notes/<비공개>_snapshot.md:1: " in out and _XS not in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-tail-ref-masked")
+def _c_cross_tail_ref(tmp):
+    # 끝 줄의 범위 표기도 가린다 — 손으로 넘긴 ref 이름에 원천 낱말이 들면 요약 줄로 샌다(출하 게이트는 태그..HEAD 만 넘긴다)
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n"})
+    _w(root, "a.md", "깨끗\n또 깨끗\n")
+    _commit_all(tmp, root, "add")
+    _tgit(tmp, root, "branch", f"topic/{_XS}")
+    rc, out = _cli(tmp, ["--cross", f"{base}..topic/{_XS}", "--corpus", listing], cwd=root)
+    ok = rc == OK and "LEAK_CLEAN cross:" in out and "..topic/<비공개> commits=1 " in out and _XS not in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-unrun-path-masked")
+def _c_cross_unrun_mask(tmp):
+    # 판정 불가 사유에 실린 경로도 적중과 같은 가림을 거친다 — 바이너리 파일 이름이 원천 낱말이면 UNRUN 줄로 샌다
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n"})
+    with open(os.path.join(root, f"{_XS}.bin"), "wb") as fh:
+        fh.write(b"\x00\x01\x02")
+    _commit_all(tmp, root, "bin")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = rc == UNRUN and "UNRUN: " in out and "<비공개>" in out and _XS not in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-large-skipped-counted")
+def _c_cross_large(tmp):
+    # 크기 상한을 넘은 원천 파일은 낱말을 쓰지 않고 끝 줄에 센다 — 조용히 비운 범위가 통과로 읽히지 않는다
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS}\n", "big.md": f"{_XO}\n" + "x" * (CROSS_MAX_BYTES + 1)})
+    _w(root, "a.md", f"깨끗\n새 {_XO}\n")
+    _commit_all(tmp, root, "add")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = rc == OK and "corpus_files=1 private_ids=1 skipped_large=1 hits=0" in out and _XO not in out
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-empty-corpus")
+def _c_cross_empty(tmp):
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"n.md": "낙타 꼴 낱말이 없다 · GitHub\n"})
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    return rc == UNRUN and "낱말을 하나도 얻지 못했다" in out, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-flag-over-config")
+def _c_cross_flag(tmp):
+    root, base = _cross_repo(tmp)
+    la = _corpus(tmp, "a", {"n.md": f"{_XO}\n"})
+    lb = _corpus(tmp, "b", {"n.md": f"{_XS}\n"})
+    _tgit(tmp, root, "config", CORPUS_KEY, la)
+    _w(root, "a.md", f"깨끗\n{_XS}\n")
+    _commit_all(tmp, root, "add")
+    rc1, o1 = _cli(tmp, ["--cross", base + "..HEAD"], cwd=root)
+    rc2, o2 = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", lb], cwd=root)
+    rc3, o3 = _cli(tmp, ["--commits", base + "..HEAD", "--corpus", lb], cwd=root)
+    ok = rc1 == OK and " hits=0" in o1 and rc2 == HIT and rc3 == UNRUN and "--corpus 는 --cross 와 함께만" in o3
+    return ok, f"설정 rc={rc1} · 플래그 rc={rc2} · 다른 모드 rc={rc3} {o2[-200:]}"
+
+
+@cell("cross-nested-git-skipped")
+def _c_cross_nested(tmp):
+    # 원천 폴더 아래 다른 저장소(.git 을 가진 폴더 — 앱 저장소 자리)는 걷지 않는다
+    root, base = _cross_repo(tmp)
+    listing = _corpus(tmp, "src", {"top.md": f"{_XO}\n", "app/x.swift": f"{_XS}\n", "app/.git/HEAD": "ref: x\n"})
+    _w(root, "a.md", f"깨끗\n{_XS}\n")
+    _commit_all(tmp, root, "add")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    return rc == OK and "corpus_files=1 " in out and " hits=0" in out, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-no-corpus-unrun")
+def _c_cross_none(tmp):
+    # 건너뛰는 0 은 출하 게이트가 통과로 읽는다 — 원천이 없으면(빈 --corpus 포함) 언제나 판정 불가
+    root, base = _cross_repo(tmp)
+    rc1, o1 = _cli(tmp, ["--cross", base + "..HEAD"], cwd=root)
+    rc2, o2 = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", ""], cwd=root)
+    ok = rc1 == UNRUN and rc2 == UNRUN and "LEAK_CLEAN" not in o1 + o2 and "원천 목록이 없다" in o1
+    return ok, f"없음 rc={rc1} · 빈 값 rc={rc2} {o1[-200:]}"
+
+
+@cell("cross-symlink-and-repo-root")
+def _c_cross_link(tmp):
+    # 링크로 원천 밖(다른 저장소)을 읽지 않는다 · 적은 경로가 저장소 루트면 판정 불가
+    root, base = _cross_repo(tmp)
+    _w(tmp, "outside/x.md", f"{_XS}\n")
+    listing = _corpus(tmp, "src", {"top.md": f"{_XO}\n"})
+    os.symlink(os.path.join(tmp, "outside", "x.md"), os.path.join(tmp, "src", "link.md"))
+    os.symlink(os.path.join(tmp, "outside"), os.path.join(tmp, "src", "linkdir"))
+    _w(root, "a.md", f"깨끗\n{_XS}\n")
+    _commit_all(tmp, root, "add")
+    rc1, o1 = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    _w(tmp, "repo.txt", root + "\n")
+    rc2, o2 = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", os.path.join(tmp, "repo.txt")], cwd=root)
+    ok = rc1 == OK and "corpus_files=1 " in o1 and rc2 == UNRUN and "저장소 루트" in o2 and root not in o2
+    return ok, f"링크 rc={rc1} · 저장소 rc={rc2} {o1[-200:]}"
 
 
 def self_test() -> int:

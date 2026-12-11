@@ -89,6 +89,9 @@ fi
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SELF_DIR/.." && pwd)"
 cd "$ROOT_DIR" || { echo "❌ 플러그인 루트로 이동 실패: $ROOT_DIR"; exit 2; }
+# 검사한 커밋 — --release 는 시작할 때 한 번 잰다. 끝에서 HEAD 가 다르면(검사 중 커밋 · 체크아웃) 판정 불가이고, 출하 뒤 단계는 이 값을 싣는다
+GATE_SHA=""
+[ "$MODE" != "release" ] || GATE_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null)" || GATE_SHA=""
 
 fail=0 unrun=0
 note() { echo "  ❌ $1"; fail=$((fail + 1)); }
@@ -699,6 +702,13 @@ release_leak() {   # $1=리포 · $2=기준 태그(빈 값 = 태그 없는 첫 �
   leak_note "커밋마다 축" leak_axis "$repo" "$base" "$rules" ${1+"$@"}
 }
 
+# ⑩ 교차 축(F-951②) — 형태 규칙이 못 보는 꼴 없는 식별자(앱 코드의 타입 · 파일 이름). 비공개 원천 목록(git 설정
+#    fz.privateCorpus · `--path`)을 명시로 넘긴다 — 출하는 유지관리자만 돈다(⑨ 가 표지를 요구). 목록이 없으면 판정 불가다(건너뛰는
+#    0 을 두지 않는다). 기준 태그가 없는 첫 출하는 루트부터 보고 뺄 공개 트리가 없다
+cross_axis() {   # $1=리포 · $2=기준 태그(빈 값 = 첫 출하) · $3=원천 목록
+  FZ_NEUTRALIZE_RULES="" python3 "$ROOT_DIR/scripts/leak_rules.py" -C "$1" "--cross=${2:+$2..}HEAD" "--corpus=$3"
+}
+
 # ⑨ 훅 규칙 축(F-784) — 출하 사이의 커밋 · push 훅은 비공개 규칙 파일과 유지관리자 표지(git 설정 fz.maintainer — 규칙이 없으면 판정
 #    불가로 막는다)로 돈다. 규칙이 없고 표지도 없으면 훅은 내장 규칙(꼴)만 보고 NOTE 한 줄로 통과시킨다 — 출하 게이트만 --rules 로 비공개
 #    이름을 보고 그 사이 커밋은 보지 않는다. 규칙을 찾는 순서는 훅(leak_rules.resolve_rules)과 같다: env FZ_NEUTRALIZE_RULES → git 설정
@@ -746,9 +756,51 @@ leak_note() {   # $1=축 이름 · 나머지=부를 축 함수와 인자
   esac
 }
 
+# 출하 뒤 단계(F-955) — 통과한 --release 만 RELEASE_SYNC_OK 뒤에 판 번호를 채운 나머지 절차를 순서대로 낸다(이 절차의 정본은
+#    루트 CLAUDE.md 릴리즈 절이지만 다른 cwd 세션에는 로드되지 않는다). 비공개 경로(규칙 파일 · 레지스트리 · 관리자 메모 · 로드
+#    체크아웃)는 자리표시자다 — 출하 로그에 비공개 경로를 찍지 않는다. 갱신할 플러그인 = marketplace.json 에서 기준 태그와 판이 다른 것
+post_steps() {   # $1=판 번호 · $2=기준 태그(빈 값 = 첫 출하 — 전부)
+  local v="$1" ups sha="${GATE_SHA:-<검사한 커밋>}"
+  ups="$(python3 - "$ROOT_DIR" "$2" 2>/dev/null <<'PY'
+import json, subprocess, sys
+root, base = sys.argv[1], sys.argv[2]
+cur = json.load(open(f"{root}/.claude-plugin/marketplace.json", encoding="utf-8"))
+old = {}
+if base:
+    raw = subprocess.run(["git", "-C", root, "show", f"{base}:.claude-plugin/marketplace.json"], capture_output=True, text=True)
+    if raw.returncode == 0:
+        old = {p.get("name"): p.get("version") for p in json.loads(raw.stdout).get("plugins", [])}
+for p in cur.get("plugins", []):
+    if old.get(p.get("name")) != p.get("version"):
+        print(f"{p['name']}@{cur['name']}")
+PY
+)" || ups=""
+  echo "출하 뒤 단계 v$v · 검사한 커밋 $sha — 순서대로 돈다 · 단계마다 → 뒤의 조건을 못 채우면 멈추고 고친 뒤 그 단계부터(F-955)."
+  echo "  재개: 원격이 이미 이 커밋 · 태그를 가졌으면(git ls-remote origin main v$v) 그 단계는 건너뛴다 · 고치려고 커밋을 새로 하면 이 게이트부터 다시 돈다"
+  echo "  0. python3 scripts/check_release_closes.py --findings-root <레지스트리> --note <관리자 메모> --expect-ref $sha   → exit 0 (⛔ push 전에 — 공개한 뒤엔 되돌리지 못한다 · 메모에 Closes 가 없어도 돈다 — applied: full 인데 Closes 가 빠진 엔트리를 여기서 잡는다 · 닫을 것이 0 이면 5 만 건너뛴다)"
+  echo "  1. git push origin $sha:refs/heads/main   → exit 0"
+  echo "  2. git tag v$v $sha && git push origin v$v   → exit 0 (⛔ 이 판 태그 하나 — --tags 금지 · 재개 때 로컬 태그가 이미 있으면 git rev-parse 'v$v^{commit}' 가 $sha 인지 보고 push 만 다시)"
+  echo "  3. gh release create v$v --notes-file docs/releases/v$v.md --verify-tag   → exit 0 (선택 · ⛔ --generate-notes · --notes-from-tag)"
+  echo "  4. python3 scripts/leak_rules.py --release-body v$v --rules <비공개 규칙 파일>   → LEAK_CLEAN (3 을 했으면)"
+  echo "  5. python3 scripts/eject_findings.py --root <레지스트리> --note <관리자 메모> --version v$v   → exit 0"
+  echo "  6. python3 scripts/eject_findings.py --audit <레지스트리>   → exit 0"
+  echo "  7. python3 scripts/fz_telemetry_report.py --artifact-rate   → ARTIFACT_RATE_* · TOOL_RATE · MCP_SWEEP 세 줄을 관리자 메모에 (보고용 — exit 1 · 2 여도 멈추지 않는다)"
+  echo "  8. git -C <로드 체크아웃> merge --ff-only v$v"
+  if [ -n "$ups" ]; then
+    printf '%s\n' "$ups" | while IFS= read -r p; do echo "  9. claude plugin update $p   (설치한 머신만 — claude plugin list 로 확인)"; done
+  else
+    echo "  9. claude plugin update <판을 올린 플러그인>@<마켓>   (marketplace.json 판 대조 실패 — 손으로 고른다 · 설치한 머신만)"
+  fi
+  echo "  10. python3 scripts/check_loaded_version.py --loaded-root <로드 체크아웃> --strict   → 첫 줄 LOADED_OK (--strict 없이는 뒤처져도 exit 0)"
+}
+
 # 최종 판정 — 판정 불가(unrun — 누수 축 · 목록 추출)가 하나라도 있으면 2 다(불일치가 함께 있어도 — 미판정이 위반보다 앞선다). 그다음
 #    note(불일치 · 축 미판정)가 하나라도 있으면 1 이다. ⛔ 미판정 note 도 여기서 0 을 막는다(통과로 세지 않는다)
 finish() {
+  if [ "$MODE" = "release" ] && [ "$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null)" != "$GATE_SHA" ]; then
+    echo "  ⚠️ 검사 중 HEAD 가 바뀌었다(시작 ${GATE_SHA:-읽지 못함}) — 검사한 커밋을 정하지 못했다 · 다시 돌린다(⛔ 통과 아님)"
+    unrun=$((unrun + 1))
+  fi
   if [ "$unrun" -gt 0 ]; then
     echo "릴리즈 동기 판정 불가 ${unrun}건 · 불일치 ${fail}건 — 판정 불가가 앞선다(⛔ 통과 아님)"
     exit 2
@@ -759,6 +811,7 @@ finish() {
   fi
   if [ "$MODE" = "release" ]; then
     echo "RELEASE_SYNC_OK (버전 3곳 일치 · 가이드→표 참조 4건 · 노트 절 참조 · 모드 변경 0 · health-check exit 0 · 커밋 축 · 누수 축(중립화 · 커밋마다 신원 · 메시지 · 추가 줄 · 태그) · findings 선언 있음 — applied ↔ Closes 대조는 check_release_closes.py)"
+    post_steps "$PV" "${REL_BASE:-}"
   else
     echo "DOCS_SYNC_OK (버전 3곳 일치 · 가이드→표 참조 4건 · 노트 절 참조 · 모드 변경 0 · health-check exit 0)"
   fi
@@ -1468,6 +1521,9 @@ if [ "$MODE" = "release" ]; then
     echo "  누수 축 기준: ${REL_BASE:-직전 v* 태그 없음 — 루트부터 커밋마다 + 작업 트리 전문}"
     release_tags "$ROOT_DIR" || unrun_note "로컬 태그 목록 추출 실패 — $REL_TAGS_WHY"
     release_leak "$ROOT_DIR" "$REL_BASE" "$NRULES" ${REL_TAGS[@]+"${REL_TAGS[@]}"}
+    XCORPUS="$(git -C "$ROOT_DIR" config --path --get fz.privateCorpus 2>/dev/null)"
+    if [ -n "$XCORPUS" ]; then leak_note "교차 축" cross_axis "$ROOT_DIR" "$REL_BASE" "$XCORPUS"
+    else unrun_note "교차 축 — 비공개 원천 목록이 없다(git 설정 fz.privateCorpus)"; fi
   else
     unrun_note "누수 축의 기준 태그를 정하지 못했다 — $REL_BASE_WHY"
   fi
