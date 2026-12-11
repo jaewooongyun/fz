@@ -2,7 +2,7 @@
 """fz-guard — fz 규칙 셋을 도구 호출 자리에서 기계로 강제하는 classic command 훅 (표준 라이브러리만).
 
 규칙
-  P4  F-368 · F-384 · F-451 · F-119 · F-553 — `/fz`(또는 Skill fz) 호출 뒤 Phase 4 승인 전에는 쓰기 도구 · Workflow ·
+  P4  F-368 · F-384 · F-451 · F-119 · F-553 — `/fz`(또는 Skill fz — 실행된 뒤의 PostToolUse · F-895) 호출 뒤 Phase 4 승인 전에는 쓰기 도구 · Workflow ·
       쓰는 Bash(리다이렉트 · tee · sed -i · 인터프리터 heredoc)를 deny 한다. 레지스트리 entries/ 와 Phase 0 의
       WORK_DIR 초기화({cwd}/{티켓 · NOTASK-날짜[-이름]}/index.md)는 막지 않는다.
       승인 = AskUserQuestion 의 header 가 'Phase 4' 인 질문에 제시한 선택지 라벨(커스텀 · 취소류 제외)로 답한 것.
@@ -865,6 +865,9 @@ READ.update({"xcrun": _xcrun_reads,
              "vtool": lambda a: len(a) == 2 and a[0].text == "-show-build",
              "xcode-select": lambda a: len(a) == 1 and a[0].text == "-p",
              "xcodebuild": lambda a: len(a) == 1 and a[0].text == "-version"})
+# F-851 — 버전 조회(fz 가 observed_with · 환경 지문에 적는 값). 이름마다 무쓰기 대조를 남긴 꼴만 받는다 — claude --version: 임시 HOME · cwd 에서
+#   돌려 항목 수 3 → 3. 이름을 묶지 않은 `<아무 이름> --version` 은 받지 않는다(인자를 읽지 않는 스크립트가 그대로 돈다)
+READ.update({"claude": lambda a: len(a) == 1 and a[0].text == "--version" and not a[0].expands})
 # 승인 전 창에서 부르는 플러그인 스크립트 — 읽기만 하거나 플러그인 자기 상태(~/.fz)만 쓴다. 이름: 받는 하위 명령(None = 전부) |
 #   판정 함수(인자 → 읽기 꼴인가). gate_check.py 는 `--status <원장>`(파싱만 · CHECK 미실행)만 읽기다 — 다른 인자는 원장을 쓸 수 있다.
 #   원장은 펼침(따옴표 밖 중괄호 펼침 · 글롭 포함) 없는 글자 그대로다(펼친 값은 옵션 하나 · 여럿이 될 수 있다) · 판정 함수 꼴은 앞에 환경 대입 · env 래퍼가 없을 때만(_plugin_reads)
@@ -1054,7 +1057,44 @@ def _assigned(toks) -> set:
     return out
 
 
-def write_sites(cmd, fragment=False, known=()):
+def _forwards(cmd: str, toks, cmds, ends, runs_at) -> dict:
+    """P4 만의 읽기(F-851) — 전달 함수 본문 명령 이름(id) → 부른 자리마다 본문의 `"$@"` 를 그 호출의 인자로 바꾼 인자 목록들.
+    전달 함수 = 맨 바깥 셸에서 늘 도는 자리에 정의했고(defined_functions 가 넣은 가장 이른 정의 — 루프 · 조건 · 서브셸 안 정의는 아니다)
+    본문 첫 명령의 이름이 본문 첫 낱말(래퍼 · 대입 · 예약어 · 리다이렉트가 앞에 없다)이고 그 인자에 `"$@"`(큰따옴표 · 펼침 — `$@` · `'$@'` ·
+    `"$*"` 는 아니다)가 있으며 다른 인자는 펼쳐지지 않는 명령(`g() { git -C x "$@"; }`)이다. 본문의 첫 명령이라 그 앞에서 `$@` 를 바꿀 수
+    없고, 같은 명령의 펼침은 `$@` 를 바꿀 수 있어(zsh `"${argv::=push}" "$@"` → push push 실측) 받지 않는다. 그 뒤 본문 명령은 지금처럼
+    따로 판정한다. 호출 = 그 이름의 명령 중 정의 뒤에 도는 것(치환 · 다른 함수 본문 안 포함 — write_sites 의 정의 뒤 판정과 같다 · 래퍼로
+    부른 외부 명령도 넣는다 — 넓게 세면 과차단 쪽이다). 정의보다 앞 함수 본문 안 호출이 하나라도 있으면(그 본문이 정의 뒤에 불리면 보이지
+    않는 인자로 이 함수를 부른다) · 호출이 없으면 넣지 않는다 — 본문은 지금처럼 `"$@"` 를 단어 하나로 본다. 다시 정의한 같은 이름의 본문은
+    따로 판정을 받는다(가장 이른 정의 뒤의 호출 인자를 모두 이 본문에 넣는다 — 넓게 세면 과차단 쪽이다).
+    ponytail: 셸이 스스로 부르는 함수(zsh 훅 · TRAP*)의 보이지 않는 호출은 세지 않는다(인자 없음 · 신호 번호)."""
+    Op, Func = shell_tokens.Op, shell_tokens.Func
+
+    def at(w):
+        return w.text == "$@" and w.quoted and w.expands
+    out = {}
+    for f in toks:
+        if not isinstance(f, Func) or ends.get(f.name) != f.end:
+            continue
+        first = next((t for t in f.body if not (isinstance(t, Op) and t.text == "\n")), None)
+        c = next((x for x in cmds if first is not None and x.name is first), None)
+        if c is None or any(w.expands and not at(w) for w in c.args):   # "$@" 가 없으면 바꾼 인자가 원래 인자와 같다
+            continue
+        calls = []
+        for x in cmds:
+            if x.name is None or x.name.text != f.name:
+                continue
+            if runs_at.get(id(x.name), x.name.start) >= f.end:
+                calls.append(x.args)
+            elif x.deferred:
+                break
+        else:
+            if calls:
+                out[id(c.name)] = [[v for w in c.args for v in (a if at(w) else [w])] for a in calls]
+    return out
+
+
+def write_sites(cmd, fragment=False, known=(), forward=False):
     """명령의 쓰기 자리 — [(대상 Word | None, Cmd)] · None 이면 못 읽었다(표 밖 꼴 · 토크나이저 없음).
     대상 None = 그 명령이 대상을 모르는 쓰기다(읽기 표 밖 이름 · 명령 자리 미상 · 펼쳐지는 명령 이름 · WRITE_ARGS 의 표 밖 옵션 · xargs 뒤).
     대상 Word 는 리다이렉트(`>` · `>>` · `>|` · `&>` · `<>` · fd 가 아닌 `>&`)와 WRITE_ARGS 명령(tee · rm · touch · mkdir · cp · mv)의 대상이다 —
@@ -1066,7 +1106,10 @@ def write_sites(cmd, fragment=False, known=()):
     의 본문 rm 은 외부 명령이다). 뒤 정의는 감싼 함수를 그 뒤에 불러도 쓰기로 읽는다(과차단: `f() { g; }; g() { :; }; f`).
     본문 안 맨 이름 자기 호출(재귀)은 함수다 — 명령에 unset 이 있거나 command · 래퍼 · 경로로 부르면 외부 명령이다(_self_calls).
     조각만 넘길 때 `known` 은 그 조각 **앞에서** 맨 바깥 셸이 정의한 함수다 — 넘긴 쪽이 순서 · 범위를 걸렀다.
-    ⛔ guard(P4)와 gate_stop_hook(원장 소유)이 같은 판정을 쓴다 — 한쪽만 고치면 두 판정이 갈린다."""
+    `forward` 는 P4(bash_write)만 켠다 — 전달 함수 본문(_forwards)을 부른 자리마다 `"$@"` 를 그 호출 인자로 바꿔 읽기 표로 판정한다(F-851).
+    호출을 전부 봐야 하는 판정이라 조각(fragment · known)에서는 돌지 않는다.
+    ⛔ guard(P4)와 gate_stop_hook(원장 소유)이 같은 판정을 쓴다 — 한쪽만 고치면 두 판정이 갈린다. gate_stop_hook 은 forward 를 넘기지 않는다
+    (원장 소유는 전달 함수 본문을 지금처럼 `"$@"` 단어 하나로 읽는다 — _uncase 와 같은 P4 만의 읽기)."""
     if not isinstance(cmd, str) or shell_tokens is None:
         return None
     toks = shell_tokens.lex(cmd, fragment)
@@ -1075,6 +1118,7 @@ def write_sites(cmd, fragment=False, known=()):
         return None
     ends, runs_at, known, out = defined_functions(toks), _runs_at(toks), set(known), []
     selfc, assigned = _self_calls(toks), _assigned(toks)
+    fwd = _forwards(cmd, toks, cmds, ends, runs_at) if forward and not fragment and not known else {}
     for c in cmds:
         out += [(r.target, c) for r in c.redirs if r.op in WRITE_OPS or (r.op == ">&" and not re.fullmatch(r"[0-9]+|-", r.target.text))]
         if c.unsure:
@@ -1093,7 +1137,9 @@ def write_sites(cmd, fragment=False, known=()):
         after = n in known or (n in ends and runs_at.get(id(c.name), c.name.start) >= ends[n])
         after = after or id(c.name) in selfc       # 본문 안 맨 이름 자기 호출 — 정의가 끝나기 전 자리지만 그 함수가 불릴 때만 돈다
         rule = True if after and not c.via and "/" not in c.name.text else READ.get(n)
-        if rule is True or (rule is not None and rule(lit if rule is _print_reads else c.args)):
+        views = [lit if rule is _print_reads else c.args] if id(c.name) not in fwd else [   # 전달 함수 본문은 호출마다(F-851)
+            _literal_view(a, cmd) if rule is _print_reads else a for a in fwd[id(c.name)]]
+        if rule is True or (rule is not None and all(rule(v) for v in views)):
             continue
         ws = _write_targets(n, c.args) if n in WRITE_ARGS and "xargs" not in c.via else None
         out += [(None, c)] if ws is None else [(w, c) for w in ws]
@@ -1194,7 +1240,7 @@ def bash_write(cmd, cwd=None) -> tuple:
     if not isinstance(cmd, str) or not cmd.strip():
         return False, []
     cmd = _uncase(cmd)
-    sites = write_sites(cmd)
+    sites = write_sites(cmd, forward=True)         # F-851 — 전달 함수 본문은 부른 자리의 인자로 판정한다(P4 만)
     if sites is None:
         return True, []                            # 못 읽었다 · 토크나이저가 없다 — 대상 미상 쓰기(정규식으로 돌아가지 않는다)
     moved = any(c.name is not None and os.path.basename(c.name.text) in MOVERS for c in shell_tokens.commands(shell_tokens.lex(cmd))) or any(
@@ -1948,8 +1994,6 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
             skill = ti.get("skill") if isinstance(ti.get("skill"), str) else ""
             if fz_marker(skill):
                 st["fzSession"] = True
-            if skill in ("fz", "fz:fz"):
-                open_window(st, pid)
             if skill in REVIEW_SKILLS and pid:
                 turn_of(st, pid)["review"] = True
             if skill in PEER_SKILLS and pid:
@@ -1995,6 +2039,11 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
     if ev == "PostToolUse":
         if name == "AskUserQuestion":
             record_answer(inp, st)
+        elif name == "Skill":
+            # F-895 — 창은 스킬 본문이 실제로 로드된 뒤에 연다. 다른 훅이 PreToolUse 에서 거부한 호출은 PostToolUse 도
+            #    PostToolUseFailure 도 오지 않는다(transcript 실측) — 시도(PreToolUse)에서 열면 돌지 않은 /fz 의 승인을 Stop 이 요구한다
+            if ti.get("skill") in ("fz", "fz:fz"):
+                open_window(st, pid)
         elif name == "Read":                      # run() 이 fz-review · fz-peer-review SKILL.md 만 들여보낸다
             fp = ti.get("file_path") if isinstance(ti.get("file_path"), str) else ""
             if pid and PEER_SKILL_FILE.search(fp) and st["fzSession"]:
@@ -2270,7 +2319,27 @@ def self_test() -> int:
         s.prompt("계획부터 해줘", "p1")
         before = s.pre("Write", W)
         s.pre("Skill", {"skill": "fz:fz"})
+        s.post("Skill", {"skill": "fz:fz"})
         case("p4-skill-fz-opens-window", before is None and kind(s.pre("Write", W)) == "deny", before)
+
+    @cell
+    def f895():
+        # F-895 — 다른 훅이 PreToolUse 에서 거부한 Skill fz 는 PostToolUse 가 오지 않는다(실측) — 창을 열지 않는다(쓰기 통과 · Stop 무차단).
+        #    실행된 호출(PostToolUse)만 창을 열고, hooks.json 이 PostToolUse Skill 을 들여보내야 라이브에서도 열린다
+        s = S("f895a")
+        s.prompt("계획부터 해줘", "p1")
+        s.pre("Skill", {"skill": "fz:fz"})
+        refused = [s.pre("Write", W), s.stop()]
+        r = S("f895b")
+        r.prompt("계획부터 해줘", "p1")
+        r.pre("Skill", {"skill": "fz:fz"})
+        r.post("Skill", {"skill": "fz:fz"})
+        ran_w, ran_stop = r.pre("Write", W), r.stop()
+        hooks = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        routed = any(re.compile(h["matcher"]).search("Skill") for h in hooks.get("PostToolUse", []) if h.get("matcher"))
+        case("f895-refused-skill-fz-opens-no-window — PreToolUse 만 온 Skill fz(다른 훅의 거부)는 창을 열지 않는다 · PostToolUse 가 오면 연다 · "
+             "hooks.json PostToolUse matcher 가 Skill 을 들여보낸다",
+             refused == [None, None] and kind(ran_w) == "deny" and blocked(ran_stop) and routed, f"{refused} · {ran_w} · {ran_stop} · {routed}")
 
     @cell
     def c6():
@@ -3032,6 +3101,38 @@ def self_test() -> int:
         got = [bash_write(c) for c in ("g(){ git -C x grep -n y; }; g a", "f(){ echo x > t; }", "f() ( cp a b )")]
         case("r3-s1-funcdef-deferred-guard — 함수 본문의 GPT 호출은 호출 증거가 아니다(4차 006 공백 꼴 포함) · 정의만 하는 명령은 읽기 · "
              "본문 쓰기는 대상 미상", calls == [False] * 4 and got == [(False, []), (True, []), (True, [])], f"{calls} · {got}")
+
+    @cell
+    def f851():
+        # F-851 — 전달 함수(`g() { git -C x "$@"; }`) 본문은 부른 자리마다 "$@" 를 그 인자로 바꿔 판정한다 · claude --version 은 읽기
+        readme = ('B=upstream/feature/x\ng() { git -C /srv/repo "$@"; }                       # 베이스 확인용\n'
+                  'changed() { local I=${FZ_IMPL_ROOT:?}; { git -C "$I" diff --name-only "$B"...HEAD -- "$@" || echo "ERR diff"; '
+                  'git -C "$I" status --porcelain --untracked-files=all -- "$@" | cut -c4-; } | sort -u; }\n'
+                  'g cat-file -e "${B}:pkg/Package.swift"; echo rc=$?\ng cat-file -e "${B}:no-such"; echo rc=$?')
+        reads = [readme, 'f() { git -C x "$@"; }; f cat-file -e A:b', 'g() { git -C x "$@"; }; g log --oneline A..B',
+                 'g() { git -C x "$@"; }; g rev-parse HEAD', 'g() { git -C x "$@"; }; g cat-file -e A:b >/dev/null 2>&1; echo rc=$?',
+                 'g() {\n  git -C x "$@"\n}\ng log -1', 'g() { git -C x "$@"; }; echo "$(g rev-parse HEAD)"',
+                 'g() { git -C x "$@"; }; h() { g log; }; h', 'g() { git -C x "$@" 2>/dev/null; echo ok; }; g cat-file -e A:b',
+                 "claude --version"]
+        writes = ['g() { git -C x "$@"; }; g commit -m x', 'g() { git -C x "$@"; }; g fetch upstream', 'g() { git -C x "$@"; }; g "$SUB"',
+                  'g() { git -C x "$@"; }; g log; g push', 'g() { git -C x $@; }; g log', 'g() { git -C x "$*"; }; g log',
+                  'g() { git -C x "$@"x; }; g log', 'g() { :; git -C x "$@"; }; g log', 'g() { git -C x "$@" > o; }; g log',
+                  'g() { git "$@"; }; g() { rm -rf "$@"; }; g log', 'g() { git -C x "$@"; }; f() { g() { git -C y "$@"; }; }; f; g log',
+                  'g log; g() { git -C x "$@"; }', 'g() { git -C x "$@"; }; command g log',
+                  'g() { git -C x "$@"; }; h() { g "$@"; }; h log', 'h() { cat push; }; cat() { git -C x "$@"; }; cat log; h',
+                  'while true; do cat push; cat() { git -C x "$@"; }; cat log; done', "g() { git -C x '$@'; }; g log",
+                  'g() { xargs git -C x "$@"; }; g', 'g() { git -C "${argv::=push}" "$@"; }; g log',
+                  'g() { git -C x log "$@"; git -C x "$@"; }; g a',
+                  'g() { git -C x "$@"; }', 'g() { env "$@"; }; g touch x', 'g() { git -C "$(pwd)" "$@"; }; g log',
+                  'f() { uniq "$@"; }; f a b', 'f() { sort "$@"; }; f -o out in', 'f() { find "$@"; }; f . -delete',
+                  "claude", "claude -p x", "claude --version x", 'claude "$V"']
+        bad = [(c, bash_write(c)) for c in reads if bash_write(c) != (False, [])] + [(c, bash_write(c)) for c in writes if bash_write(c) != (True, [])]
+        ledger = write_sites('g() { git -C x "$@"; }; g log')   # 원장 소유(gate_stop_hook)는 forward 없이 — 본문은 지금처럼 대상 미상이다
+        case("f851-forwarder-body-judged-per-call — 셸 함수 정의 뒤 읽기 호출(git cat-file · log · rev-parse)과 claude --version 은 읽기 · "
+             "쓰기 호출 · 꼴 밖 본문(맨 $@ · '$@' · \"$*\" · 첫 명령이 아님 · 같은 명령의 펼침 · 래퍼 뒤) · 둘째 본문 명령 · 다시 정의 · 루프 안 정의 · "
+             "앞선 본문의 숨은 호출 · 래퍼 호출 · 호출 없음은 "
+             "대상 미상 쓰기 · 전달 함수의 uniq · sort · find 는 호출 인자로 판정 · 원장 소유 판정은 그대로",
+             not bad and ledger is not None and any(w is None and c.deferred for w, c in ledger), (bad, ledger))
 
     @cell
     def apple_read_forms():
@@ -3911,6 +4012,7 @@ def self_test() -> int:
         s = S("c48")
         s.prompt("구현해줘", "p1")
         s.pre("Skill", {"skill": "fz:fz-code"})
+        s.post("Skill", {"skill": "fz:fz-code"})
         case("p4-skill-fz-code-no-window", s.pre("Write", W) is None)
 
     @cell
@@ -4051,6 +4153,7 @@ def self_test() -> int:
         s = S("c63")
         s.pid = "p9"                                # UserPromptSubmit 이 기록되지 않은 prompt — Skill fz 만 창을 연다
         s.pre("Skill", {"skill": "fz:fz"})
+        s.post("Skill", {"skill": "fz:fz"})
         o = s.pre("Write", W)
         st = s.stop()
         case("stop-incomplete-start-not-blocked", kind(o) is None and warned(o, WARN_INCOMPLETE) and not blocked(st), f"{o} · {st}")
