@@ -291,13 +291,14 @@ Gate 실패 시: 해당 단계를 "완료"로 표시할 수 없다. 반드시 �
 | 일찍 멈춤 | 같은 슬롯의 직전 유효 판정과 입력 manifest 가 같고, 그 판정 파일(`--out` · `--out-dir`)이 끝맺을 때 그대로이고, 그 뒤 새 근거가 없으면 거부한다(`same-input` — stderr 에 그 판정 파일). 판정 파일이 사라졌거나 바뀌었으면 거부하지 않는다(다시 읽을 판정이 없다). manifest = kind · 산출물 버전(env `FZ_GPT_ARTIFACT_VERSION`) · 입력 파일 내용(프롬프트 · 감사 · 요구 · 첨부 · 스냅숏) · 검토 대상 코드(`--cd` · `--repo` 의 HEAD + 작업 트리 diff + 추적 안 된 파일) — 코드만 바뀌어도 새 입력이다. 분류 밖 입력이 있거나 일부를 못 읽으면 manifest 는 unknown 이고 같은 입력 판정만 건너뛴다 — git 이 아닌 `--cd` · `--repo` 폴더도 unknown 이다(코드 스냅숏이 없다) |
 | 새 근거 | Lead 가 `gpt_rounds.py evidence --new-evidence <파일> --kind <kind>` 로 남긴다 — 같은 입력의 재라운드를 연다. 상한은 열지 않는다 |
 | 예산 소진 | 상한을 넘는 라운드는 거부한다(`budget-exhausted`) — 미해결로 보고하고 통과로 적지 않는다. `gpt_rounds.py status` 의 `unresolved` 가 그 키를 보인다 |
+| 사용자 허용 | 사용자가 한 라운드를 더 허락하면 Lead 가 `gpt_rounds.py grant --kind <kind> --artifact <계열> --reason "<사용자 답 인용>"` 을 남긴다 — 정문이 라운드 1개를 더 열고 슬롯에 `granted` 를 적는다. 그 허용을 쓰기 전에 다시 grant 하면 거부한다(10) |
 | 소비 | 유효 판정(어댑터 exit 0)만 라운드를 쓴다. 통신 실패 · 스키마 위반 재시도(12~14) · 런처 실패(15~17) · 신호 · exit 18(GPT 미사용 — 실패 아님)은 쓰지 않는다. `verify-gates` 사후 대조(`--verdict-check`) 실패 뒤 1회 재호출은 env `FZ_GPT_RECALL=post-check` 로 부른다 — 직전 판정의 라운드를 잇고 라운드를 쓰지 않는다(라운드당 1회 · 넘으면 `recall-used`) |
 | 동시성 | 원장 단위 잠금(`<원장>.lock`) 아래서 검사와 예약만 원자적으로 하고 실행은 잠금 밖이다. 상태는 reserved · completed · failed · aborted — 주인 프로세스가 죽은(또는 24시간 넘은) 예약은 다음 예약이 aborted(orphan)로 회수한다 |
 | 저장 | `{WORK_DIR}/gpt-rounds.json`(env `FZ_WORK_DIR`) — 없으면 `${FZ_RUN_STATE:-~/.fz/runs}/<pipeline_id>/gpt-rounds.json`(pipeline_id 는 `scripts/run_metrics.py` 규칙 그대로) · 발견 색인 `${FZ_RUN_STATE:-~/.fz/runs}/gpt-rounds-index.jsonl`. 재개(새 셸) · 다른 스킬 · 다른 호출자도 같은 원장을 본다 |
 | 거부 신호 | 정문 exit 19 · stderr `GPT-ROUNDS: <사유> — …` — 어댑터를 띄우지 않았다. `same-input` 이고 이번 `--out` 이 직전 판정 파일이면 정문은 그 파일을 지우지 않는다(그 판정이 답이다). `budget-exhausted` 도 이번 `--out` 이 마지막 판정 파일이면 남긴다(미해결 보고의 근거다). 그 밖의 거부는 다른 거부처럼 래퍼 kind 의 옛 `--out` 을 지운다 — 옛 결과를 새 판정으로 읽지 않게. 원장을 판정하지 못하면 11 이다(측정 실패 · 0건 아님) |
 
-- ⛔ 재라운드 프롬프트에서 GPT 에게 앞 라운드 지적이 반영됐는지 확인하라고 시키지 않는다 — 반영 대조는 Lead 몫이다(앵커드 재검증 · F-508). GPT 는 새 입력을 처음 보듯 판정한다
-- 회귀: `python3 scripts/gpt_rounds.py --self-test` — cap-3 · same-input-stop · budget-exhausted · lock-reserve · orphan-recovery · outside-git-roundtrip · aux-boundary-roundtrip. case 앞에서 `KIND_SLOTS` · 입력 분류가 레지스트리(`scripts/gpt-kinds.json`)와 맞는지 본다
+- ⛔ 재라운드 프롬프트에서 GPT 에게 앞 라운드 지적이 반영됐는지 확인하라고 시키지 않는다 — 반영 대조는 Lead 몫이다(앵커드 재검증 · F-508). GPT 는 새 입력을 처음 보듯 판정한다. 정문은 검증 계열 2라운드부터 프롬프트에 그 꼴이 있으면 `GPT-ROUNDS-WARN: anchored-recheck` 를 낸다(F-822)
+- 회귀: `python3 scripts/gpt_rounds.py --self-test` — cap-3 · same-input-stop · budget-exhausted · lock-reserve · orphan-recovery · outside-git-roundtrip · aux-boundary-roundtrip · grant-extra-round · anchor-warn. 정문 경유는 `tests/fixtures/gpt/rounds/run.sh`. case 앞에서 `KIND_SLOTS` · 입력 분류가 레지스트리(`scripts/gpt-kinds.json`)와 맞는지 본다
 
 ---
 
@@ -554,6 +555,7 @@ SOLO 모드에서는 에이전트 스폰 없이 결정론적 도구로 검증한
    Coverage: {검사한 U 수}/{N_U} = {비율}%
    누락 {U}: {목록 또는 "없음"}
    ```
+   - **개수 문장(F-801)**: 원장 · 집계 절의 'N개 · N줄 · 합 N' 줄에는 표에서 다시 센 명령과 출력을 같은 줄 `[verified: <명령> → <출력>]` 로 단다 — `plan_integrity_check.py --work-dir {WORK_DIR}` 가 discover/*.md · plan/*.md 에서 그것이 없는 줄을 WARN 으로 낸다
 4. 비율 < 100% → 누락 사유 명시 필수 · ⛔ **범주 대조(F-490)**: 비교 · 분석 보고의 커버리지 표는 대상 저장소의 범주 열거(예: `git ls-files | cut -d/ -f1 | sort | uniq -c`)와 대조해 읽지 않은 범주도 `0/N` 행으로 남긴다 — 범주를 빼면 비율이 높아 보이고 2항의 F > 100 질문도 발화하지 않는다
 5. **명령 출력 커버리지** (파일 분석 없는 순수 grep/rg 조사는 1-4항 대신 본 항부터 적용): 근거 수집 명령에 `head`/`tail` 잘림 금지. 출력이 길면 자르지 말고 `wc -l` 총계 병기 + "잘림" 명시.
    - **두 시점 대조(F-127)**: 전 · 후(두 커밋 · 두 실행)를 대조하는 입력은 전수로 뽑아 `sort` 한 뒤 비교하고 양쪽 개수를 함께 인쇄한다. `git status` · `git diff --name-status` 처럼 그 비교 전용 오라클이 있으면 그것을 먼저 쓴다
@@ -615,7 +617,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 | 함정 | 증상 | 기계 검출 |
 |---|---|---|
 | `grep -E` 안의 `\|` | ERE에서 alternation 아님 → **항상 0건**. ⚠️ BRE(`grep` 무옵션)의 `\|`는 정당 | `lint_contracts.py` **#N4** |
-| `git grep -E` 안의 `\b` | git 의 기본 정규식 엔진은 GNU grep 처럼 `\b`를 처리하지 않는다 → **에러·경고 없이 0건**. 단어 경계가 필요하면 plain 패턴으로 뽑고 눈으로 거른다 | — |
+| `git grep -E` 안의 Perl 계열 이스케이프(`\b` · `\s` · `\w` · `\d`) | git 의 기본 정규식 엔진은 GNU grep 처럼 이것들을 처리하지 않는다 → **에러·경고 없이 0건**. POSIX 클래스(`[[:space:]]` · `[[:alnum:]_]`)로 쓰거나 `git grep -P` 로 돌린다 | `lint_contracts.py` **#N4** (스킬 · 모듈 본문) |
 | 파일명으로 심볼 grep | `CheckoutSheetOptions.swift` 의 *파일명*으로 타입을 찾으면 0건이 **보장**된다. 삭제 대상이 파일명인지 타입명인지 먼저 구분하고, `git show <ref>:<file> \| grep -E '^\s*(public\|open)'` 로 선언 심볼을 추출한다 | — |
 | zsh unquoted `--include=*.md` | 글로빙되어 `no matches found` → 거짓 0건 | — (셸 세션) |
 | 판별력 없는 무대의 "같다" | 바뀐 코드가 닿는 영역에서 두 후보가 그 장면에서 다른 값을 낼 수 없었다(모서리 뒤 밝기 0 → 둥글게 자르는 층을 옮겨도 픽셀 같음) — 무대를 바꿔 두 값이 갈릴 수 있게 한 뒤 잰다(F-755) | — |

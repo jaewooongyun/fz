@@ -21,6 +21,8 @@
     · 보강 표지 `⊕` 가 남았는가 · Step 제목 id 가 겹치는가(F-315 — 중간본도 단일 최신 상태로 접는다)
     · (WARN) 수치 주장의 출처(F-185) · '0건 · 없다 · 미발견' 주장의 같은 줄 대조값(F-611 · F-726) ·
       위험 표 완화 칸의 '결정 · decided · expected by decision' 주장의 같은 행 결정 출처(F-636)
+  `--work-dir WD` 는 같은 문서 검사를 `WD/discover/*.md` · `WD/plan/*.md` 전부에 돈다(F-801 — 원장 · 집계 절의 개수 문장이 표와
+    다섯 번 어긋났다 · 출처 없는 수치 줄 WARN 이 문서마다 나온다). 문서가 0개면 측정 실패(1)다
   ⛔ 재지 못하는 것: 계획이 **요구사항을 충족하는가** · 그 파일이 실제로 존재하는가 ·
      verify 가 제목이 말하는 것을 측정하는가. 앞의 둘은 Lead·GPT 판정이고, 마지막은
      `gpt-exec.sh verify-gates` 의 measurement_fit 축이다.
@@ -239,7 +241,8 @@ QUOTE_AFTER_REF = re.compile(r"`?([\w./-]+\.[A-Za-z]\w{0,5}):(\d+)`?[\s—–:·
 FINDING_CLAIM = re.compile(r"F-(\d{3})\s*(?:이|가|은|는|의)?\s*(?:기록한|지목한|적은|보고한|남긴|에 따르면|에 기록된)")
 STEP_HEADING = re.compile(r"^#{2,4}\s+(S\d+[a-z]?)\b", re.M)
 AMEND_MARK = "⊕"
-COUNT_CLAIM = re.compile(r"(?<![\w.-])\d[\d,.]*\s?(?:건|개(?!월)|곳|줄|행|파일|회|번|배|초|%|토큰|케이스|셀)")   # 단위 뒤 조사 · 서술어는 붙는다(12개다)
+COUNT_CLAIM = re.compile(r"(?<![\w.-])\d[\d,.]*\s?(?:건|개(?!월)|곳|줄|행|파일|회|번|배|초|%|토큰|케이스|셀)"   # 단위 뒤 조사 · 서술어는 붙는다(12개다)
+                         r"|(?<!\w)(?:합계|합|총|행)\s?\d")   # 단위가 앞에 오는 집계 꼴(합 35 · 행 76 — F-801 사건 문장) · 실행 3 은 앞 글자 때문에 아니다
 PATH_LINE_CLAIM = re.compile(r"[\w./-]+\.[A-Za-z]\w{0,5}:\d+")
 CLAIM_EVIDENCE = re.compile(r"\[verified:|code-context(?:\.md)?(?::\d+|#[\w-]+)")
 # '0건 · 없다 · 미발견' 부재 주장 — `10건` 의 0 · `잴 수 없다`(능력) · `필요 없다`(결정)는 부재 주장이 아니다
@@ -424,6 +427,20 @@ def run_doc(path: str, root=None, findings=None, quiet: bool = False) -> int:
     return 1 if v else 0
 
 
+def run_work_dir(wd: str, root=None, findings=None) -> int:
+    """F-801 — WORK_DIR 의 discover/*.md · plan/*.md 전부에 run_doc. 하나라도 위반이면 1 · 문서 0개도 1(측정 실패)."""
+    docs = sorted(glob.glob(os.path.join(wd, "discover", "*.md")) + glob.glob(os.path.join(wd, "plan", "*.md")))
+    if not docs:
+        print(f"FAIL: 문서 0개 — {wd}/discover/*.md · plan/*.md (측정 실패 · 통과 아님)")
+        return 1
+    rcs = []
+    for d in docs:
+        print(f"── {os.path.relpath(d, wd)}")
+        rcs.append(run_doc(d, root, findings))
+    print(f"WORK-DIR-DOCS {len(docs)}개 · 위반 문서 {sum(1 for r in rcs if r)}개")
+    return 1 if any(rcs) else 0
+
+
 def run_one(path: str, quiet: bool = False) -> int:
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -529,6 +546,15 @@ def self_test(fixture_dir: str) -> int:
         else:
             fails.append(f"{cell} — 경고 줄 {got} (기대 [5, 8])")
             print(f"FAIL {cell}: 경고 줄 {got} (기대 [5, 8])")
+        got = [ln for ln, _s in unverified_claims("합 35 · 행 76 이다\n실행 3 단계\n합 31 [verified: python3 count.py → 31]\n")]
+        cell = "f801-prefix-count-claim"   # 단위가 앞에 오는 집계 꼴도 개수 주장이다 — 실행 3 · 출처 단 줄은 아니다
+        if got == [1]:
+            passed += 1
+            if listing:
+                print(f"PASS {cell}")
+        else:
+            fails.append(f"{cell} — 경고 줄 {got} (기대 [1])")
+            print(f"FAIL {cell}: 경고 줄 {got} (기대 [1])")
         # F-611 · F-726 — 대조값 없는 부재 주장 경고 줄 집합이 정확히 5 · 6 · 7 · 15 ~ 19(빈 표지 · 0 뿐인 표지 · ID · 줄 번호만 든 표지 포함 · 출처만 단 줄 포함 · 대조값 · 능력 · 결정 · 10건 · 코드는 제외)
         with open(os.path.join(doc, "absence.md"), "r", encoding="utf-8") as fh:
             text = fh.read()
@@ -584,6 +610,29 @@ def self_test(fixture_dir: str) -> int:
         else:
             fails.append(f"{cell} — rc={rc_doc} 줄 {shown}")
             print(f"FAIL {cell}: rc={rc_doc} 줄 {shown}")
+    # F-801 — --work-dir 는 discover/*.md · plan/*.md 둘 다 돈다(출처 없는 개수 줄 WARN 이 두 폴더 문서에서 나온다) · 문서 0개는 1
+    import tempfile
+    with tempfile.TemporaryDirectory() as wd:
+        for rel, body in (("discover/a.md", "# a\n\n노브는 31개다.\n"), ("plan/b.md", "# b\n\n표의 행은 30개다.\n"),
+                          ("plan/c.txt", "행은 9개다.\n")):
+            os.makedirs(os.path.join(wd, os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(wd, rel), "w", encoding="utf-8") as fh:
+                fh.write(body)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc_wd = run_work_dir(wd)
+        out = buf.getvalue()
+        with tempfile.TemporaryDirectory() as empty, contextlib.redirect_stdout(io.StringIO()):
+            rc_empty = run_work_dir(empty)
+    cell = "f801-work-dir-discover-and-plan-docs"
+    if (rc_wd == 0 and rc_empty == 1 and "WORK-DIR-DOCS 2개" in out and "노브는 31개다" in out and "표의 행은 30개다" in out
+            and "c.txt" not in out):
+        passed += 1
+        if listing:
+            print(f"PASS {cell}")
+    else:
+        fails.append(f"{cell} — rc={rc_wd} 빈 폴더 rc={rc_empty}")
+        print(f"FAIL {cell}: rc={rc_wd} 빈 폴더 rc={rc_empty}\n{out[:400]}")
     for f in fails:
         print(f"  FAIL {f}")
     total = passed + len(fails)
@@ -601,9 +650,12 @@ def main() -> int:
     ap.add_argument("--plan-doc", metavar="MD", help="plan 마크다운(plan-v{N} · plan-final) 검사 — 인용 · finding 근거 · 단일 최신 상태")
     ap.add_argument("--root", help="--plan-doc 의 `경로:줄` 인용을 대조할 저장소 루트")
     ap.add_argument("--findings-dir", help="--plan-doc 의 finding 포인터를 대조할 레지스트리 entries/")
+    ap.add_argument("--work-dir", metavar="WD", help="WD/discover/*.md · WD/plan/*.md 전부에 --plan-doc 검사(F-801)")
     args = ap.parse_args()
     if args.self_test:
         return self_test(args.self_test)
+    if args.work_dir:
+        return run_work_dir(args.work_dir, args.root, args.findings_dir)
     if args.plan_doc:
         return run_doc(args.plan_doc, args.root, args.findings_dir)
     if not args.target:

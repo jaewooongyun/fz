@@ -24,6 +24,10 @@
 #                           양성 대조: 같은 수집 · 같은 판정 함수로 'gpt-call.sh' 1줄 이상
 #   default-independent     fz-plan full 2.7 이 플래그 없이 독립 플랜을 띄운다(계열 plan · 끄기 --no-gpt-independent · opt-in 0) ·
 #                           tests/fixtures/plan-wiring/parallel-arms 러너가 그대로 통과한다
+#   anchor-warn-gate        2라운드 verify 프롬프트에 앞 라운드 처분 대조 지시가 있으면 정문 stderr 'GPT-ROUNDS-WARN: anchored-recheck'
+#                           (거부 아님 — CLI 는 돈다) · 1라운드의 같은 지시는 경고하지 않는다(F-822)
+#   grant-gate              상한 뒤 4번째는 19 · `gpt_rounds.py grant` 뒤 정문 1회가 돈다(CLI 호출) · 그다음은 다시 19(CLI 0) ·
+#                           status 가 그 허용을 used 로 보인다(F-831)
 # ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 가 든 폴더를 빼고 기록 CLI 를 앞에 붙인다.
 #    HOME · CODEX_HOME · FZ_GPT_CHOICE_DIR · FZ_RUN_STATE · FZ_WORK_DIR · FZ_TELEMETRY_DIR · TMPDIR 은 임시다. 케이스가 정하지 않은
 #    FZ_GPT_ARTIFACT · FZ_GPT_RECALL · FZ_GPT_ARTIFACT_VERSION · 세션 id(레시피 케이스는 호출자 변수 ARTIFACT · WORK_DIR 도)는
@@ -595,9 +599,60 @@ PY
   verdict default-independent "$WHY" "fz-plan full 2.7 이 플래그 없이 독립 플랜을 띄운다(계열 plan · 끄기 --no-gpt-independent · opt-in 문구 0) · parallel-arms 통과"
 }
 
+# ── anchor-warn-gate (F-822) ───────────────────────────────────────
+case_anchor_warn_gate() {
+  local W="$T/w-anchor" O="$T/o-anchor"
+  WHY=""
+  mkdir -p "$W" "$O"
+  printf '# 과제 anchor-1\n## 1라운드 지적 처분 (2라운드 대조용)\n' > "$T/p-anchor-1.md"
+  printf '# 과제 anchor-2\n## 1라운드 지적 처분 (2라운드 대조용)\n아래 처분이 실제로 반영됐는지 본다\n' > "$T/p-anchor-2.md"
+  GCWD=""
+  GENV=("FZ_GPT_ARTIFACT=plan" "FZ_WORK_DIR=$W" "FZ_SHIM_OUTPUT=$VERIFY_JSON")
+  gate anchor-1 verify --cd "$REPO" --out "$O/v1.json" --prompt-file "$T/p-anchor-1.md"
+  gate anchor-2 verify --cd "$REPO" --out "$O/v2.json" --prompt-file "$T/p-anchor-2.md"
+  want "exit(1 · 2라운드)" "$(rc anchor-1) $(rc anchor-2)" "0 0"
+  case "$(ncli anchor-2)" in 0|"?") add "2라운드가 CLI 를 부르지 않았다 — 경고는 거부가 아니다" ;; esac
+  ! grep -qF 'anchored-recheck' "$T/g-anchor-1.err" 2>/dev/null || add "1라운드에 경고가 났다(앞 라운드가 없다)"
+  grep -qF 'GPT-ROUNDS-WARN: anchored-recheck' "$T/g-anchor-2.err" 2>/dev/null || add "2라운드 처분 대조 지시에 정문 경고가 없다 — $(etail anchor-2)"
+  verdict anchor-warn-gate "$WHY" "2라운드 verify 프롬프트의 처분 대조 지시에 정문 stderr 경고(CLI 는 돈다) · 1라운드는 경고 없음"
+}
+
+# ── grant-gate (F-831) ─────────────────────────────────────────────
+case_grant_gate() {
+  local W="$T/w-grant" O="$T/o-grant" n g_rc st=""
+  WHY=""
+  mkdir -p "$W" "$O"
+  GCWD=""
+  GENV=("FZ_GPT_ARTIFACT=plan" "FZ_WORK_DIR=$W" "FZ_SHIM_OUTPUT=$VERIFY_JSON")
+  for n in 1 2 3 4; do
+    prompt "grant-$n"
+    gate "grant-$n" verify --cd "$REPO" --out "$O/v$n.json" --prompt-file "$T/p-grant-$n.md"
+  done
+  want "1~3라운드 · 4번째(허용 없음) exit" "$(rc grant-1) $(rc grant-2) $(rc grant-3) $(rc grant-4)" "0 0 0 19"
+  ( env -u FZ_WORK_DIR -u FZ_RUN_STATE -u FZ_GPT_ARTIFACT "HOME=$T/home" PYTHONDONTWRITEBYTECODE=1 \
+      python3 -B "$ROOT/scripts/gpt_rounds.py" grant --kind verify --artifact plan --reason "사용자: 한 번 더" --work-dir "$W" < /dev/null ) \
+    > "$T/grant.out" 2> "$T/grant.err"
+  g_rc=$?
+  want "grant exit" "$g_rc" 0
+  for n in 5 6; do
+    prompt "grant-$n"
+    gate "grant-$n" verify --cd "$REPO" --out "$O/v$n.json" --prompt-file "$T/p-grant-$n.md"
+  done
+  want "허용 뒤 · 그다음 exit · 그다음 CLI" "$(rc grant-5) $(rc grant-6) $(ncli grant-6)" "0 19 0"
+  case "$(ncli grant-5)" in 0|"?") add "허용 뒤 호출이 CLI 를 부르지 않았다" ;; esac
+  ( env -u FZ_WORK_DIR -u FZ_RUN_STATE -u FZ_GPT_ARTIFACT "HOME=$T/home" PYTHONDONTWRITEBYTECODE=1 \
+      python3 -B "$ROOT/scripts/gpt_rounds.py" status --work-dir "$W" < /dev/null ) > "$T/grant-status.json" 2> "$T/grant-status.err"
+  st="$(PYTHONDONTWRITEBYTECODE=1 python3 -B -c 'import json,sys
+k=json.load(open(sys.argv[1]))["keys"]["plan/verify"]
+print("rounds_used=%s grants=%s r4=%s" % (k.get("rounds_used"), ",".join(g.get("state") for g in k.get("grants") or []), "+".join(k.get("rounds", {}).get("4", []))))' "$T/grant-status.json" 2>/dev/null || echo status-error)"
+  want "status plan/verify" "$st" "rounds_used=4 grants=used r4=verify:completed:granted"
+  verdict grant-gate "$WHY" "상한 뒤 19 · grant 뒤 정문 1회(CLI 호출) · 그다음 19 · status $st"
+}
+
 # ── 실행 — 케이스는 CASES 의 순서대로 돈다(이름은 릴리즈 게이트가 grep 한다)
 CASES=(case_resume_new_shell case_cross_skill case_fourth_round_rejected case_normal_rounds_2_3 case_code_change_new_input
-       case_failed_call_no_consume case_last_slot_race case_no_workdir case_modernize_path case_prompt_no_anchor case_default_independent)
+       case_failed_call_no_consume case_last_slot_race case_no_workdir case_modernize_path case_prompt_no_anchor case_default_independent
+       case_anchor_warn_gate case_grant_gate)
 for c in "${CASES[@]}"; do "$c"; done
 echo
 if [ "$FAILS" -eq 0 ]; then

@@ -157,6 +157,9 @@ def extract(root: pathlib.Path, stop=None, link_sources=()) -> dict:
     return out
 
 
+DROPPED_NOTE = "NOTE: 저장소 밖 지침 {n}개 버림 — 지침 없음 아님 (상위 지침을 읽어 인용하거나 '안 읽음' 사유를 적는다 · modules/project-rules.md)"
+
+
 def dump(index: dict) -> str:
     return json.dumps(index, ensure_ascii=False, indent=2) + "\n"
 
@@ -307,6 +310,8 @@ def self_test() -> int:
             case("f560-out-of-repo-link-signal 저장소 밖으로 풀린 지침 링크 수가 색인에 남는다(dropped_outside) — '없음' 과 '버림' 을 가른다",
                  r.returncode == 0 and got.get("absent") is True and "candidates" not in got and got.get("dropped_outside") == 4,
                  f"exit {r.returncode} {r.stdout[:160]}")
+            case("f856-dropped-outside-stderr absent 이면서 dropped_outside > 0 이면 표준 오류에 '저장소 밖 지침 N개 버림 — 지침 없음 아님' 한 줄",
+                 r.stderr.count(DROPPED_NOTE.format(n=4)) == 1 and DROPPED_NOTE.format(n=4) not in r.stdout, r.stderr[-160:])
 
             solo = pathlib.Path(tmp) / "solo"
             proj = solo / "proj"
@@ -324,7 +329,8 @@ def self_test() -> int:
             r1 = run("--project", str(proj), "--ancestor-stop", str(solo))
             r2 = run("--project", str(quiet / "proj"))
             case("no-link-source-absent-unchanged 링크 출처가 없거나 저장소 안 링크가 0이면 키 없이 옛 출력 그대로",
-                 [r1.returncode, r2.returncode] == [0, 0] and json.loads(r1.stdout) == absent and json.loads(r2.stdout) == absent,
+                 [r1.returncode, r2.returncode] == [0, 0] and json.loads(r1.stdout) == absent and json.loads(r2.stdout) == absent
+                 and "지침 없음 아님" not in r1.stderr + r2.stderr,
                  f"{r1.stdout[:80]} · {r2.stdout[:80]}")
 
             fixed = home / "dev" / "F"
@@ -379,6 +385,8 @@ def main() -> int:
     except OSError as e:                           # 폴더 순회 · 지침 파일 읽기 실패 — 지침 없음(exit 0)이 아니다
         print(f"UNRUN: {e}", file=sys.stderr)
         return UNRUN
+    if index.get("absent") and index.get("dropped_outside", 0) > 0:   # F-856 — 색인 파일에만 남으면 Lead 가 '지침 없음' 으로 읽는다
+        print(DROPPED_NOTE.format(n=index["dropped_outside"]), file=sys.stderr)
     sys.stdout.write(dump(index))
     return OK
 

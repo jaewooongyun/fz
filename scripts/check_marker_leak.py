@@ -7,7 +7,7 @@
 아니었다(`⛔` 를 쓰는 파일이 거의 없었다). 처방은 주석을 줄이는 것이 아니라 어휘 경계다:
 fz 마커는 fz 자산 안에서만 쓰고, 대상 저장소의 주석은 그 저장소 표기(Swift 면 `- Warning:` 같은 DocC)를 따른다.
 
-판정: `git diff -U0 <base>` 의 추가 줄 중 코드 파일(.md · .txt 제외)의 **주석 안**에 마커가 있고, 그 마커를 쓰는
+판정: `git diff -U0 <base>` 의 추가 줄과 미추적 새 파일(`git ls-files --others --exclude-standard` — 커밋 전 Step 의 새 파일 · F-823)의 줄 중 코드 파일(.md · .txt 제외)의 **주석 안**에 마커가 있고, 그 마커를 쓰는
 같은 확장자 추적 파일이 저장소에서 10% 미만이면 보고한다(관례면 통과). 문자열 리터럴 속 마커는 주석이 아니다.
 
 사용: check_marker_leak.py --repo <대상 저장소> --base <ref> | --self-test
@@ -90,6 +90,19 @@ def added_lines(repo: Path, base: str):
             if path:
                 yield path, n, ln[1:]
             n += 1
+    u = git(repo, "ls-files", "-z", "--others", "--exclude-standard")   # F-823 — diff 는 미추적 새 파일을 보지 않는다(새 파일만 더한 Step 이 빈 통과였다)
+    if u.returncode != 0:
+        raise RuntimeError(u.stderr.strip()[:160])
+    for rel in filter(None, u.stdout.split("\0")):
+        try:
+            data = (repo / rel).read_bytes()
+        except OSError:
+            continue
+        if b"\0" in data[:8192]:   # 바이너리 — 주석 줄이 없다
+            continue
+        lines = data.decode("utf-8", "replace").split("\n")
+        for i, line in enumerate(lines[:-1] if lines[-1] == "" else lines, 1):   # 끝 개행 뒤 빈 조각은 줄이 아니다
+            yield rel, i, line
 
 
 def usage_ratio(repo: Path, ext: str, marker: str, cache: dict) -> tuple[int, int]:
@@ -141,7 +154,7 @@ def self_test() -> int:
     listing = bool(os.environ.get("FZ_SELFTEST_LIST"))
     passed, fails = 0, []
 
-    def case(name, base_files: dict, add: dict, want: int):
+    def case(name, base_files: dict, add: dict, want: int, stage: bool = True):
         nonlocal passed
         with tempfile.TemporaryDirectory(prefix="fz-marker-leak-") as d:
             r = Path(d)
@@ -156,7 +169,8 @@ def self_test() -> int:
                 (r / rel).parent.mkdir(parents=True, exist_ok=True)
                 with open(r / rel, "a", encoding="utf-8") as fh:
                     fh.write(body)
-            g("add", "-A")
+            if stage:
+                g("add", "-A")
             with open(os.devnull, "w") as null:
                 old, sys.stdout = sys.stdout, null
                 try:
@@ -176,6 +190,7 @@ def self_test() -> int:
     case("f175-docc-warning-ok", base, {"Sources/F0.swift": "/// - Warning: 이 값은 바뀌면 안 된다\n"}, OK)
     case("f175-string-literal-ok", base, {"Sources/F0.swift": 'let s = "⛔ // 표시"\n'}, OK)
     case("f175-prose-file-ok", base, {"docs/a.md": "⛔ 문서는 대상이 아니다\n"}, OK)
+    case("f823-untracked-new-file-leak", base, {"Sources/ZZMarkerProbe.swift": "// ⛔ 표지 누수 양성 대조\nlet z = 0\n"}, LEAK, stage=False)
     conv = dict(base, **{f"Sources/F{i}.swift": f"// ⛔ 관례\nlet v{i} = {i}\n" for i in range(3)})
     case("f175-repo-convention-ok", conv, {"Sources/F5.swift": "// ⛔ 관례를 따른다\n"}, OK)
     with tempfile.TemporaryDirectory() as d:

@@ -28,6 +28,8 @@
 #                     선택을 바꾼 뒤의 resume 은 새 값으로 돈다(원래 모델로 이으려면 플래그로 고정한다). 값 config = 그 필드를 넘기지 않는다.
 #                     적용값·출처는 호출 직전 stderr 한 줄 'GPT-CHOICE model=<값> (flag|session|config) effort=<값> (flag|session|config)'
 #                     — 출처 config 인 필드는 config.toml 최상위 값이다(모르면 '?'). 세션 선택을 읽지 못하면 exit 11.
+#                     세션 id 가 없거나(env -i) 세션 선택 파일이 없어 config 로 가는데 같은 세션 decide 가 run 을 냈으면 그 줄 끝에
+#                     ' ≠ decide model=… effort=… — 세션 선택을 읽지 못했다(사유)' 를 붙인다(gpt-choice.sh decided · F-836)
 #   --gpt-skill-path: 계측 전용(모든 모드) — 호출부가 해석한 SKILL.md 경로다. exec·resume 는 그 본문이 최종 프롬프트에
 #                     들어 있는지만 판정해 injected 열에 적고, 넣지는 않는다.
 #   --inject-skill:   exec 전용 주입 — 그 SKILL.md 본문을 프롬프트 앞에 넣는다(멱등). resume 은 세션 이력에 본문이
@@ -329,7 +331,7 @@ fi
 # ⛔ 왜 래퍼 한 곳인가: 호출부마다 붙이면 한 곳만 빠져도 조용히 config 로 돈다. 적용값·출처는 호출 직전 stderr GPT-CHOICE 한 줄로 늘 보인다.
 # ⛔ 사용법·경로 게이트(0~2) **뒤**에 둔다 — 선택 판독은 자식 프로세스(gpt-choice.sh get → autonomy_decide.py)다. 앞에 두면 선택 파일이
 #    손상된 세션에서 사용법 오류(10)가 11 로 가려져, Lead 가 사용자에게 먼저 다시 묻고 진짜 호출 버그는 그 뒤에야 드러난다.
-MODEL_SRC="" EFFORT_SRC=""
+MODEL_SRC="" EFFORT_SRC="" CHOICE_DRIFT=""
 [ -n "$MODEL_SET" ] && MODEL_SRC="flag"
 [ -n "$EFFORT_SET" ] && EFFORT_SRC="flag"
 # ⛔ 세션 선택은 같은 폴더 gpt-choice.sh get 으로만 읽는다(판독·검증 규칙이 그 한 곳이다) — `bash` 로 부른다(실행 비트 비의존).
@@ -368,7 +370,10 @@ if [ -z "$MODEL_SRC" ] || [ -z "$EFFORT_SRC" ]; then
         || die 11 "CHOICE-SCRIPT-ERROR: 선택 스크립트 오류 — 다시 묻지 않는다. $CHOICE_FIX (get 이 낸 effort 가 래퍼 화이트리스트 밖: '$S_EFFORT')"
       [ -n "$MODEL_SRC" ] || { MODEL="$S_MODEL"; MODEL_SRC="session"; }
       [ -n "$EFFORT_SRC" ] || { EFFORT="$S_EFFORT"; EFFORT_SRC="session"; } ;;
-    3|4|5) ;;
+    3|5)   # F-836 — 세션 선택을 읽지 못했다(5 세션 id 없음·불량 · 3 이 세션 선택 파일 없음). 같은 세션 decide 가 run 을 냈으면 그 값을 GPT-CHOICE 줄에 함께 적는다
+      D_OUT="$(bash "$(dirname "$0")/gpt-choice.sh" decided 2>/dev/null)" && [[ "$D_OUT" =~ $CHOICE_RE ]] && [ "$D_OUT" != "model=config effort=config" ] \
+        && CHOICE_DRIFT=" ≠ decide ${D_OUT} — 세션 선택을 읽지 못했다($([ "$CHOICE_RC" = 5 ] && echo '세션 id 없음·불량 · env -i 면 CLAUDE_CODE_SESSION_ID 를 넘긴다' || echo '이 세션 선택 파일 없음'))" ;;
+    4) ;;
     11) die 11 "CHOICE-UNREADABLE: 선택 파일을 읽지 못했다 — Lead 는 다시 묻고 gpt-choice.sh set 으로 덮어쓴다 (get: ${CHOICE_MSG:-출력 없음})" ;;
     *) die 11 "CHOICE-SCRIPT-ERROR: 선택 스크립트 오류 — 다시 묻지 않는다. $CHOICE_FIX (get exit $CHOICE_RC: ${CHOICE_MSG:-출력 없음})" ;;
   esac
@@ -526,7 +531,7 @@ if [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
   [ -n "$SHOW_MODEL" ] || SHOW_MODEL="$CFG_MODEL"
   [ -n "$SHOW_EFFORT" ] || SHOW_EFFORT="$CFG_EFFORT"
 fi
-echo "GPT-CHOICE model=$SHOW_MODEL ($MODEL_SRC) effort=$SHOW_EFFORT ($EFFORT_SRC)" >&2
+echo "GPT-CHOICE model=$SHOW_MODEL ($MODEL_SRC) effort=$SHOW_EFFORT ($EFFORT_SRC)$CHOICE_DRIFT" >&2
 
 # ── 진행 감시 (F-364 · F-147) — CLI 를 백그라운드로 띄우고 그 호출의 스트림 로그($LOG) 크기를 1초마다 잰다(guard_wait).
 #    크기가 IDLE_SEC 번 연속 그대로면 CLI 자손 트리를 TERM → 2초 → KILL 하고 사후 게이트가 exit 12(사유 토큰 GPT-IDLE)로 끝낸다.

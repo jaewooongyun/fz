@@ -23,7 +23,9 @@ SEV_FAIL = re.compile(r"severity.*\b(critical|major)\b", re.I)
 SEV_WARN = re.compile(r"severity.*\b(minor|suggestion)\b", re.I)
 # 한국어 부재 문장의 끝맺음 — 뒤에 한글이 이어지면(`없는지` · `없음을` · `않았는지` · `없다면`) 미확인 · 조건 문장이라 세지 않는다
 _KO_END = r"(?:발견하지 못(?:했습니다|했다|함)|발견되지 않(?:았습니다|았다|음|습니다|는다)|없(?:습니다|다(?![고면는])|음))(?![가-힣])"
-NO_FINDINGS = re.compile(r"\bno (?:issues|findings|problems|defects)\b|\bdid(?: not|n't) find\b|\bnothing to (?:report|flag)\b"
+# 영어 부재 문장은 `no` 와 명사 사이 허용 형용사 두 개까지(F-825 — 리뷰 모드의 'No actionable defects were found') · 목록 밖 낱말('no way to verify issues')은 세지 않는다
+_EN_ADJ = r"(?:(?:actionable|discrete|new|additional|further|remaining|outstanding|significant|blocking|material|substantive|obvious|correctness|other)[ ,]+(?:(?:or|and) )?){0,2}"
+NO_FINDINGS = re.compile(rf"\bno {_EN_ADJ}(?:issues|findings|problems|defects)\b|\bdid(?: not|n't) find\b|\bnothing to (?:report|flag)\b"
                          rf"|지적(?:이|할 것이|사항이)? {_KO_END}|문제(?:가|를)? {_KO_END}|발견(?:된|한) (?:문제|이슈|지적)(?:가|이|는)? {_KO_END}"
                          rf"|(?:결함|회귀|이슈)(?:은|는|이|가)? {_KO_END}", re.I)
 # ⛔ F-625 — 한국어 부재 문장(지적 · 문제 · 발견된 문제 · 결함 · 회귀 · 이슈)은 끝맺는 꼴(_KO_END)만 센다('발견하지 못했습니다|했다|함' · '발견되지 않았습니다|았다|음|습니다|는다' · '없습니다|없다|없음' — 뒤에 한글이 이어지면 아니다). '결함이 없는지 확인하지 못했다' 같은
@@ -81,6 +83,12 @@ def self_test() -> int:
            verdict("문제가 없는지 확인하지 못했습니다.\n"), verdict("지적할 것이 없는지는 모른다.\n"), verdict("지적 없음.\n"), verdict("발견된 문제가 없습니다.\n")]
     case("f625-korean-absence-narrow — '결함 · 회귀 · 이슈' 부재 문장은 pass · [P2] · severity major 와 함께면 warn · fail 이 이긴다 · 미확인 · 발견 문장은 pass 아님",
          got == ["pass", "pass", "pass", "warn", "fail", "unrun", "unrun", "unrun", "unrun", "unrun", "pass", "unrun", "unrun", "pass", "unrun", "unrun", "pass", "pass"], got)
+    en = "No actionable defects were found in the staged, unstaged, or untracked changes.\n"
+    got = [verdict(en), verdict("No actionable issues were found.\n"), verdict("No defects were found in the staged, unstaged, or untracked changes.\n"),
+           verdict("- [P2] Title — a.swift:1\nNo actionable defects were found.\n"), verdict("No new or additional issues were found.\n"),
+           verdict("There is no way to verify issues in this diff.\n"), verdict("No confidence that defects were fixed.\n")]
+    case("f825-english-absence-adjective — 'no' 와 명사 사이 허용 형용사 두 개까지는 pass · [P2] 와 함께면 warn · 목록 밖 낱말은 unrun",
+         got == ["pass", "pass", "pass", "warn", "pass", "unrun", "unrun"], got)
     print(f"self-test {sum(res)}/{len(res)} passed (check_verdict)")
     return 0 if all(res) else 1
 

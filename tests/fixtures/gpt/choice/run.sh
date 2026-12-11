@@ -9,7 +9,8 @@
 #                    get: 선택 없음 + GPT CLI 없음 → 묻지 않고 0 · model=off(기록 · 저장 불가 세션이면 기록 없이) · CLI 있음이면 3 · 파일 미기록
 #                    이전 선택(.last — GPT 를 켠 마지막 set 값 · off 는 남기지 않는다): 새 세션의 묻기(3) 경로에서만 · 지금 목록의 모델만 이어 쓴다 ·
 #                    자율 4 · CLI 없음 off · 손상 3 · 쓰기 실패 · 인증 없음 · 인증 판정은 API 키 env · CLI login status · 인증 파일 순이다 ·
-#                    get → decide → 래퍼 argv 가 .last 값(셀마다 HOME · CLI 홈 · 선택 폴더를 따로 둔다)
+#                    get → decide → 래퍼 argv 가 .last 값(셀마다 HOME · CLI 홈 · 선택 폴더를 따로 둔다) ·
+#                    decide run 기록(.decided)과 세션 id 를 잃은 래퍼의 GPT-CHOICE 줄 끝 decide 값(F-836)
 #   --scope wrapper: 래퍼 결정 순서 — 필드마다 플래그 > 세션 선택 > config(미전달) · exec/review/resume · --config-permissions ·
 #                    stderr GPT-CHOICE 한 줄(출처 라벨 · config 실제 값 · '?') · 손상 선택 파일 · gpt-choice.sh 부재 → 11 ·
 #                    get 은 stdout 만 판독 · get 값 재검증 · 사용법·플래그 오류(10)가 선택 판독(11)보다 먼저 · 빈 값 · 불량 모델 → 10 ·
@@ -552,6 +553,21 @@ model_reasoning_effort = "high"'
   check "get 선택 없음 · 이전 선택(.last) · 대화 → 0 · .last 값(옛 세션 · config 값 아님)" "$(lr a get)" "0|model=fake-delta effort=medium"
   check "get 선택 없음 · 이전 선택: 새 세션 파일에 복사 · stderr 안내 한 줄 · 옛 세션 파일 그대로" "$(body "$T/L-a/sel/sid-new")|$(grep -c '이전 선택을 이어 쓴다 — 바꾸려면 다시 묻고 set' "$T/L-a/get.err")|$(body "$T/L-a/sel/sid-old")" "model=fake-delta|effort=medium||1|model=fake-gamma|effort=max|"
   check "get 선택 없음 · 이전 선택 → decide run · 래퍼 argv · GPT-CHOICE 가 .last 값" "$(lr a dec)|$(argc L-a-wrap 'model="fake-delta"')|$(argc L-a-wrap 'model_reasoning_effort=medium')|$(argc L-a-wrap 'model="fake-gamma"')|$(grep '^GPT-CHOICE ' "$T/L-a/wrap.err")" "0|GPT-DECIDE run model=fake-delta effort=medium|1|1|0|GPT-CHOICE model=fake-delta (session) effort=medium (session)"
+  # F-836 — decide run 은 선택 폴더 .decided 에 값 · 세션 id 를 남긴다. 세션 id 를 잃은 호출(env -i — 빈 값과 같다) · 같은 세션의 선택 파일 없음은
+  #   config 로 돌되 GPT-CHOICE 줄 끝에 decide 값과 다름을 적는다. 다른 세션의 기록 · 6시간 넘은 기록은 적지 않는다
+  lprep dr
+  lrun dr dec - sid-dr "$CLIP" /bin/bash "$CHOICE" decide
+  DRB="$(head -1 "$T/L-dr/sel/.decided" 2>/dev/null)|$(sed -n 2p "$T/L-dr/sel/.decided" 2>/dev/null | cut -d' ' -f1)"
+  lwrap dr nosid ""
+  rm -f "$T/L-dr/sel/sid-dr" "$T/L-dr/sel/.last"
+  lwrap dr nofile sid-dr
+  lwrap dr other sid-zz
+  printf 'model=fake-delta effort=medium\nsid=sid-dr at=1\n' > "$T/L-dr/sel/.decided"
+  lwrap dr stale ""
+  DRC="GPT-CHOICE model=fake-alpha (config) effort=high (config)"
+  check "f836-decide-drift — decide run 기록 · 세션 id 없음 · 같은 세션 선택 파일 없음은 GPT-CHOICE 줄 끝에 decide 값 · 다른 세션 · 낡은 기록은 그대로" \
+    "$(lr dr dec)|$DRB|$(grep '^GPT-CHOICE ' "$T/L-dr/nosid.err")|$(grep '^GPT-CHOICE ' "$T/L-dr/nofile.err")|$(grep '^GPT-CHOICE ' "$T/L-dr/other.err")|$(grep '^GPT-CHOICE ' "$T/L-dr/stale.err")" \
+    "0|GPT-DECIDE run model=fake-delta effort=medium|model=fake-delta effort=medium|sid=sid-dr|$DRC ≠ decide model=fake-delta effort=medium — 세션 선택을 읽지 못했다(세션 id 없음·불량 · env -i 면 CLAUDE_CODE_SESSION_ID 를 넘긴다)|$DRC ≠ decide model=fake-delta effort=medium — 세션 선택을 읽지 못했다(이 세션 선택 파일 없음)|$DRC|$DRC"
   # 새 세션에서 decide 를 바로 부르거나 래퍼를 바로 불러도 같은 값이다(get 을 먼저 부르지 않아도 된다)
   lprep b
   lrun b dec - sid-d "$CLIP" /bin/bash "$CHOICE" decide

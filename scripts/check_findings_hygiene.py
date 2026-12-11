@@ -841,6 +841,33 @@ REPAIR_EXIT = re.compile(r"^(반영:|apply-now)")   # `반영 완료 주장…` 
 # 셋 다 아닌 문장은 종류를 모른다 — 수리인지 관찰인지 기계가 가리지 못하니 배출 미완으로 센다(2026-12-10 실측: 접두 없는 수리 출구 32건이 --drain 밖이었다)
 JUDGE_EXIT = re.compile(r"^판별")
 OBSERVE_EXIT = re.compile(r"^(관측|트랙 D:)")
+# F-933 — 미수리 엔트리의 대체 처분(수리 말고 나가는 길)은 출구 원문에서 그대로 인용한다. 정규식 표지 · 잘린 제목으로 처분 묶음을 정하면
+#   관찰 창 문구가 없는 엔트리를 '관찰에 맡김' 으로 권한다. 갈래는 '또는' · '아니면' 으로 나누고, 처분 낱말(ALT_DISP)이 든 갈래만 대체 처분이다 —
+#   처분 낱말 없는 '또는'(다른 수리 경로)은 대체 처분이 아니다. '처분' 은 둘째 갈래부터만 센다(수리 문장의 '처분 대조' 같은 낱말 오탐).
+#   종류: 시간 창(ALT_TIME) · 측정('측정' · '시험') · 결정(그 밖 — 판별 · retire(…))
+ALT_SPLIT = re.compile(r"\s*(?:[·,;—]\s*)?(?:또는|아니면)\s+")
+ALT_DISP = re.compile(r"retired?|expired|rejected|(?<![A-Za-z])works(?![A-Za-z])|관측 없음으로 닫는다")
+ALT_TIME = re.compile(r"\d+\s*일|기한 도래|다음 판")
+
+
+def alt_disposition(exit_text: str):
+    """→ (종류, 인용). 종류 = 없음 · 시간 창 · 결정 · 측정. 인용은 출구 원문의 부분 문자열 그대로(없음이면 빈 값) — 갈래 끝까지다(`retire(…)` 의 괄호 포함)."""
+    text = " ".join(str(exit_text or "").split())
+    segs = ALT_SPLIT.split(text)
+    hits = [(i, seg, m) for i, seg in enumerate(segs) for m in [ALT_DISP.search(seg)] if m] or \
+        [(i, seg, m) for i, seg in enumerate(segs) if i for m in [re.search(r"처분", seg)] if m]   # 처분 낱말이 어디에도 없을 때만 '처분'
+    for i, seg, m in hits[:1]:
+        head = seg[:m.end()]
+        t = ALT_TIME.search(head)
+        if t:
+            return "시간 창", seg[t.start():].strip()
+        start = 0
+        if i == 0:   # 첫 갈래(수리 문장과 같은 갈래) — 처분 낱말 앞의 마지막 문장 경계부터 인용한다
+            cut = max(head.rfind(". "), head.rfind(" · "), head.rfind("→ "))
+            start = cut + 2 if cut >= 0 else 0
+        quote = seg[start:].strip()
+        return ("측정" if "측정" in quote or "시험" in quote else "결정"), quote   # 측정 조건은 처분 낱말 뒤 괄호에도 온다(`retire(… 측정이 나오면)`)
+    return "없음", ""
 
 
 def drain(root: pathlib.Path) -> int:
@@ -854,7 +881,7 @@ def drain(root: pathlib.Path) -> int:
     if not files:
         print(f"UNRUN: 읽을 엔트리가 없다 — {d}")
         return UNRUN
-    todo, pending, observe = [], [], 0
+    todo, pending, observe, kinds = [], [], 0, {}
     for p in files:
         fm = fz_readers.frontmatter(read_or_raise(p)) or {}
         c = fm.get("exit_condition") or ""
@@ -865,13 +892,19 @@ def drain(root: pathlib.Path) -> int:
         if a == "full":      # 고쳐졌으면 출구 종류와 무관하게 수리됨 — 접두 없는 출구도 고친 뒤 '종류 없음' 으로 남지 않는다
             if fm.get("applied_ref") == "pending":
                 pending.append(p.stem[:5])
-        elif not REPAIR_EXIT.match(c):
-            kind = "처분 대기 — 판별" if JUDGE_EXIT.match(c) else "종류 없음 — 수리면 `반영:` · 관찰이면 `관측:` 을 앞에"
-            todo.append(f"{p.stem[:5]} ({kind}) — {c[:60]}")
         else:
-            todo.append(f"{p.stem[:5]} ({'applied 없음' if a is None else a}) — {c[:60]}")
+            if not REPAIR_EXIT.match(c):
+                kind = "처분 대기 — 판별" if JUDGE_EXIT.match(c) else "종류 없음 — 수리면 `반영:` · 관찰이면 `관측:` 을 앞에"
+                line = f"{p.stem[:5]} ({kind}) — {c[:60]}"
+            else:
+                line = f"{p.stem[:5]} ({'applied 없음' if a is None else a}) — {c[:60]}"
+            alt, quote = alt_disposition(c)
+            kinds[alt] = kinds.get(alt, 0) + 1
+            todo.append(line + "\n      대체 처분: " + (f"{alt} — 「{quote}」" if quote else "없음 — 출구 원문에 시간 창 · 결정 · 측정 처분 구절이 없다(수리만)"))
     for t in todo:
         print(f"  미수리 {t}")
+    if todo:
+        print("[INFO] 미수리 대체 처분 종류(출구 원문 인용 · F-933): " + " · ".join(f"{k} {kinds.get(k, 0)}" for k in ("없음", "시간 창", "결정", "측정")))
     print(f"[INFO] 수리됨 · 커밋 대기(applied_ref: pending): {len(pending)}" + (f" — {' '.join(pending)}" if pending else ""))
     print(f"[INFO] 관찰 대기(관측 · 트랙 D: · recheck_on — 배출 작업 밖): {observe}")
     print(f"{'DRAIN_OK' if not todo else 'DRAIN_UNFIXED'}: 관찰 출구 밖 미처리 {len(todo)}건 — 미수리 · 판별 처분 대기 · 종류 없음 (읽은 엔트리 {len(files)})")
@@ -1680,7 +1713,45 @@ def self_test():
         rc, out = run()
         assert rc == UNRUN, f"⛔ 엔트리 0 을 판정했다\n{out}"
 
+    def c_drain_alt(tmp):
+        """F-933 — 미수리 엔트리마다 대체 처분 종류(없음 · 시간 창 · 결정 · 측정)와 출구 원문 인용을 낸다. 처분 낱말 없는 '또는'(다른 수리 경로)은 없음."""
+        exits = {"F-011-a": "반영: 검사기에 셀을 더한다 → applied: full",
+                 "F-012-b": "반영: 경고 한 줄 → applied. 30일 안 재관측이 없으면 rejected",
+                 "F-013-c": "PR 감시 진입 규칙이 생기면 반영, 아니면 기한 도래 때 expired",
+                 "F-014-d": "반영: 규칙 한 줄 → applied · 또는 판별 fz 를 바꾸지 않는다 — rejected",
+                 "F-015-e": "반영: 표 갱신 → applied: full · 또는 재실행 측정이 나오면 retire",
+                 "F-016-f": "도구에 허용 인자를 둔다. 또는 정본에 절차를 적는다",
+                 "F-017-g": "판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected",
+                 "F-018-h": "반영: 규칙 한 줄 → applied: full · 또는 retire(정본이 다른 경로로 덮으면)",
+                 "F-019-i": "반영: 표 한 줄 → applied: full · 또는 retire(실행에서 드물다는 측정이 나오면)",
+                 "F-020-j": "반영: 버전을 고른다 → applied: full · 또는 재관측 없이 90일 뒤 처분",
+                 "F-021-k": "반영: 처분 · 대조용 꼴이면 경고 → applied: full",
+                 "F-022-l": "반영: 규칙 한 줄(또는 Lead 처분) · 표기 → applied · 또는 retire(드물다는 측정이 나오면)"}
+        r = mk(tmp, [(k, "open") for k in exits])
+        for k, v in exits.items():
+            edit(r / "entries" / f"{k}.md", "exit_condition: 시험 조건\n", f"exit_condition: {v}\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = drain(r)
+        out = buf.getvalue()
+        want = {"F-011": "대체 처분: 없음 — ", "F-012": "대체 처분: 시간 창 — 「30일 안 재관측이 없으면 rejected」",
+                "F-013": "대체 처분: 시간 창 — 「기한 도래 때 expired」", "F-014": "대체 처분: 결정 — 「판별 fz 를 바꾸지 않는다 — rejected」",
+                "F-015": "대체 처분: 측정 — 「재실행 측정이 나오면 retire」", "F-016": "대체 처분: 없음 — ",
+                "F-017": "대체 처분: 결정 — 「판별 fz 를 바꾸지 않는다 — 정기 처분에서 rejected」",
+                "F-018": "대체 처분: 결정 — 「retire(정본이 다른 경로로 덮으면)」",
+                "F-019": "대체 처분: 측정 — 「retire(실행에서 드물다는 측정이 나오면)」",
+                "F-020": "대체 처분: 시간 창 — 「90일 뒤 처분」", "F-021": "대체 처분: 없음 — ",
+                "F-022": "대체 처분: 측정 — 「retire(드물다는 측정이 나오면)」"}
+        blocks = {b.split()[0]: b for b in out.split("  미수리 ")[1:]}
+        bad = [k for k, w in want.items() if w not in blocks.get(k, "")]
+        assert rc == VIOLATION and not bad and "미수리 대체 처분 종류(출구 원문 인용 · F-933): 없음 3 · 시간 창 3 · 결정 3 · 측정 3" in out, \
+            f"⛔ 대체 처분 종류 · 인용이 어긋난 엔트리 {bad}\n{out}"
+        for k, v in exits.items():   # 인용은 출구 원문의 부분 문자열이다
+            q = re.search(r"「(.*)」", blocks.get(k[:5], ""))
+            assert q is None or q.group(1) in v, f"⛔ {k} 인용이 원문에 없다: {q.group(1)!r}"
+
     for n, f in [("drain-unfixed-repair-entries", c_drain),
+                 ("drain-alt-disposition-quote", c_drain_alt),
                  ("exit-clean-ok", c_exit_clean),
                  ("exit-missing", exit_bad("exit_condition: 시험 조건\n", "", "조건(exit_condition)")),
                  ("exit-empty", exit_bad("exit_condition: 시험 조건\n", "exit_condition:\n", "조건(exit_condition)")),

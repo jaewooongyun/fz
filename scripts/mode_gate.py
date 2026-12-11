@@ -387,6 +387,28 @@ def evaluate(argv: list, env=None) -> tuple[int, dict]:
     return code, out
 
 
+RECORD_SKILLS = ("review", "plan", "code", "fix", "discover")   # peer 는 근거 슬롯 검사기가 start 한다(modules/mode-gate.md § 기록)
+RECORD_WORK_ARGS = {"--read-scope": "plan", "--diff": "review", "--steps": "plan"}   # 스킬 문서의 {WORK_DIR}/<하위>/<파일> 꼴에서만 작업 폴더를 읽는다
+
+
+def record_hint(code: int, out: dict, argv: list):
+    """F-806 — 모드가 정해진 직후 부를 run_metrics start 한 줄(그대로 붙여 넣는다). 기록 대상이 아니거나 입력 오류(10)면 None."""
+    skill = out.get("skill")
+    if skill not in RECORD_SKILLS or code not in (OK, UNRUN):
+        return None
+    rec = out.get("recommend") or "none"
+    mode, src = ("full", "gate") if rec == "full" else ("light", "default")
+    wd = ""
+    for flag, sub in RECORD_WORK_ARGS.items():
+        if flag in argv and argv.index(flag) + 1 < len(argv):
+            parent = os.path.dirname(os.path.abspath(argv[argv.index(flag) + 1]))
+            if os.path.basename(parent) == sub:
+                wd = os.path.dirname(parent)
+    line = (f'RECORD-NEXT: python3 "{ROOT / "scripts" / "run_metrics.py"}" start --skill fz-{skill} --mode {mode} --recommended {rec} '
+            f'--source {src}' + (f' --work-dir "{wd}"' if wd else ""))
+    return line + (" (물어서 light 를 고르면 --mode light · 묻지 않고 light 면 --mode light --source autonomous)" if rec == "full" else "")
+
+
 def self_test() -> int:
     passed, total = 0, 0
 
@@ -526,6 +548,21 @@ def self_test() -> int:
         check("추정 — 기록 없는 워크플로는 N 0", est and est["n"] == 0 and est["wall_median_min"] is None, est)
         est = estimate("review-live", {"FZ_MODE_GATE_REPORTER": slow, "FZ_MODE_GATE_ESTIMATE_SEC": "1"})
         check("추정 — 상한 초과면 null", est is None, est)
+        wdir = t / "wd"
+        (wdir / "plan").mkdir(parents=True)
+        scope = str(wdir / "plan" / "read-scope.txt")
+        Path(scope).write_text("a/b.swift\n", encoding="utf-8")
+        argv = ["plan", "--read-scope", scope, "--new-arch", "no"]
+        lt = record_hint(*evaluate(argv, base_env), argv)
+        fl = record_hint(*evaluate(["fix", "--files", "3"], base_env), ["fix", "--files", "3"])
+        un = record_hint(*evaluate(["review", "--diff", empty], base_env), ["review", "--diff", empty])
+        skip = [record_hint(*evaluate(a, base_env), a) for a in (["peer", "--numstat", small], ["lead-effort"], ["fix"])]
+        proc = subprocess.run([sys.executable, __file__, *argv], capture_output=True, text=True, env=dict(os.environ, **base_env))
+        check("f806-record-next-line — 기록 대상 스킬은 표준 오류 끝에 run_metrics start 한 줄(light=default · full=gate · 측정 불가=none · 작업 폴더는 {WORK_DIR}/plan 꼴에서)",
+              bool(lt) and " start --skill fz-plan --mode light --recommended light --source default --work-dir " in lt and str(wdir) in lt
+              and bool(fl) and "--skill fz-fix --mode full --recommended full --source gate" in fl and "--work-dir" not in fl
+              and bool(un) and "--mode light --recommended none --source default" in un and skip == [None, None, None]
+              and proc.stderr.strip().splitlines()[-1:] == [lt] and json.loads(proc.stdout)["recommend"] == "light", (lt, fl, un, skip, proc.stderr[-200:]))
     if passed != total:
         print(f"self-test {passed}/{total} passed")
         return 1
@@ -540,6 +577,9 @@ def main() -> int:
     print(json.dumps(out, ensure_ascii=False, indent=1))
     if code != OK:
         print(out["reasons"][0] if out.get("reasons") else "실패", file=sys.stderr)
+    hint = record_hint(code, out, sys.argv[1:])
+    if hint:
+        print(hint, file=sys.stderr)
     return code
 
 

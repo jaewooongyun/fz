@@ -21,6 +21,11 @@
           판정만 건너뛴다(상한은 그대로 센다) — git 이 아닌 --cd · --repo 폴더도 unknown 이다(코드 스냅숏이 없다)
 재호출    env FZ_GPT_RECALL=post-check — verify-gates 사후 대조(gate_check.py --verdict-check) 실패 뒤 1회. 직전 게이트 판정의
           라운드를 잇고 라운드를 쓰지 않는다(라운드당 1회 — 넘으면 recall-used)
+허용      사용자가 상한 뒤 한 번 더를 허용하면 Lead 가 `grant` 로 남긴다(F-831) — 상한에 닿은 다음 예약 1회가 그 허용으로 라운드를
+          하나 더 연다(슬롯 granted · 같은 라운드의 짝 슬롯은 허용 없이 든다). 허용 라운드가 유효 판정으로 끝나면 허용을 다 쓴 것이고,
+          실패로 슬롯이 비면 허용은 다시 열린다. 열린 허용은 키마다 하나다. 허용 없는 넘침은 그대로 거부(19)다
+앵커      2라운드 이상 예약의 verify · verify-gates · verify-cross · modernize-verify 프롬프트에 앞 라운드 처분 대조 지시(ANCHOR_RE)가
+          있으면 stderr 에 'GPT-ROUNDS-WARN: anchored-recheck' 와 슬롯 anchor 줄 번호를 남긴다(F-822 — 반영 대조는 Lead 몫 · F-508 · F-729)
 
 저장      WORK_DIR(--work-dir 또는 env FZ_WORK_DIR)이 있으면 {WORK_DIR}/gpt-rounds.json, 없으면
           ${FZ_RUN_STATE:-~/.fz/runs}/<pipeline_id>/gpt-rounds.json — 루트와 pipeline_id 는 run_metrics.state_root · pipeline_id 를
@@ -36,10 +41,11 @@
         거부(19) stdout ROUND-REFUSED=<사유> [ROUND-PRIOR-OUT=<직전 판정 파일>] [ROUND-KEEP-OUT=1] — 정문이 읽는다
   gpt_rounds.py finish --ledger L --slot ID --rc N
   gpt_rounds.py evidence --new-evidence FILE --kind KIND [--artifact A] [--work-dir W]
+  gpt_rounds.py grant --kind KIND --artifact A --reason '<사용자 답 인용>' [--work-dir W]
   gpt_rounds.py status [--artifact A] [--work-dir W] [--all]
   gpt_rounds.py --self-test
 
-exit: 0 예약 · 세지 않음 · 기록 / 10 사용법(산출물 계열 없음 · 모르는 값 · WORK_DIR 없음 · 재호출 대상 없음 · 슬롯 없음) /
+exit: 0 예약 · 세지 않음 · 기록 / 10 사용법(산출물 계열 없음 · 모르는 값 · WORK_DIR 없음 · 재호출 대상 없음 · 슬롯 없음 · 빈 허용 사유 · 열린 허용 중복) /
       11 원장 판정 불가(손상 · 잠금 시간 초과 · 쓰기 실패 — 측정 실패 · 0건 아님) /
       19 거부 — stderr 'GPT-ROUNDS: <budget-exhausted|same-input|recall-used> — …'
 Python 3.9 stdlib 전용.
@@ -52,6 +58,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -94,6 +101,8 @@ OUTPUT_INPUTS = {"out", "out-dir", "prompt-out"}
 SKIP_INPUTS = OUTPUT_INPUTS | {"run-id", "arm", "deny", "keep-iso", "model", "effort", "timeout", "experimental"}
 VERDICT_INPUTS = ("out", "out-dir")   # 판정이 놓이는 곳 — 래퍼 kind 는 --out · 독립 kind 는 --out-dir(앞이 우선)
 SPEC_FIELDS = ("required", "optional", "repeatable", "flags", "experimental_only")   # 레지스트리 kinds.<K>.inputs 의 이름 목록들
+ANCHOR_KINDS = ("verify", "verify-gates", "verify-cross", "modernize-verify")   # validate 는 반영 검증이 일이라 뺀다
+ANCHOR_RE = re.compile(r"반영(?:됐|되었|이 맞|이 지적을 닫)는지|처분[^\n]*대조용|대조용[^\n]*처분")   # F-822 — 앞 라운드 처분 대조 지시
 
 
 class Usage(Exception):
@@ -403,7 +412,7 @@ def next_seq(data: dict) -> int:
 def key_of(data: dict, artifact: str, family: str):
     name = f"{artifact}/{family}"
     k = data["keys"].setdefault(name, {"artifact": artifact, "family": family, "cap": FAMILY_CAP[family]})
-    for field in ("slots", "evidence", "refusals"):
+    for field in ("slots", "evidence", "refusals", "grants"):   # grants 없는 옛 원장도 읽는다(F-831)
         if not isinstance(k.get(field), list):
             k[field] = []
     return name, k
@@ -454,8 +463,14 @@ def verdict_intact(slot) -> bool:
     return bool(recorded) and verdict_digest(slot.get("out")) == recorded
 
 
+def open_grant(k: dict):
+    """아직 쓰지 않은 사용자 허용(F-831) — 그 허용으로 든 슬롯이 살아 있으면(예약 · 완료) 쓴 것이다. 없으면 None."""
+    used = {s.get("grant") for s in k.get("slots") or [] if s.get("grant") and s.get("state") in LIVE}
+    return next((g for g in k.get("grants") or [] if g.get("seq") not in used), None)
+
+
 def plan_reservation(k: dict, slot: str, manifest, recall: bool, out_real):
-    """→ (라운드, None) 또는 (None, 거부 dict{reason, detail[, prior_out, keep_out]}). 원장 잠금 안에서만 부른다."""
+    """→ (라운드, None, 허용 seq | None) 또는 (None, 거부 dict{reason, detail[, prior_out, keep_out]}, None). 원장 잠금 안에서만 부른다."""
     live = [s for s in k["slots"] if s.get("state") in LIVE]
     done = [s for s in k["slots"] if s.get("slot") == slot and s.get("state") == "completed"]
     if recall:
@@ -464,24 +479,28 @@ def plan_reservation(k: dict, slot: str, manifest, recall: bool, out_real):
             raise Usage(f"{RECALL_ENV}={RECALL_VALUE}: 이 키에 끝난 {slot} 판정이 없다 — 다시 부를 대상이 없다")
         rnd = max(firsts, key=lambda s: s.get("ended_seq") or 0)["round"]
         if any(s.get("recall") and s.get("round") == rnd and s.get("slot") == slot for s in live):
-            return None, {"reason": "recall-used", "detail": f"라운드 {rnd} 의 사후 대조 재호출은 이미 했다(라운드당 1회)"}
-        return rnd, None
+            return None, {"reason": "recall-used", "detail": f"라운드 {rnd} 의 사후 대조 재호출은 이미 했다(라운드당 1회)"}, None
+        return rnd, None, None
     last = max(done, key=lambda s: s.get("ended_seq") or 0) if done else None
     if manifest and last and last.get("manifest") == manifest and verdict_intact(last):
         if not any((e.get("seq") or 0) > (last.get("ended_seq") or 0) for e in k["evidence"]):
             prior = last.get("out")
             return None, {"reason": "same-input", "prior_out": prior, "keep_out": bool(out_real) and out_real == prior,
-                          "detail": f"라운드 {last.get('round')} 의 {last.get('kind')} 판정과 입력이 같고 그 뒤 새 근거가 없다 — 그 판정({prior})이 그대로다"}
+                          "detail": f"라운드 {last.get('round')} 의 {last.get('kind')} 판정과 입력이 같고 그 뒤 새 근거가 없다 — 그 판정({prior})이 그대로다"}, None
     rounds = sorted({s["round"] for s in live})
     latest = rounds[-1] if rounds else 0
     if latest and not any(s["round"] == latest and s.get("slot") == slot and not s.get("recall") for s in live):
-        return latest, None
+        return latest, None, None
     cap = FAMILY_CAP[k["family"]]
     if len(rounds) >= cap:      # 번호가 아니라 개수 — 실패로 빈 번호는 예산을 먹지 않는다(status rounds_used 와 같은 기준)
+        grant = open_grant(k)
+        if grant:               # 사용자 허용 1회 — 라운드 하나를 더 연다(F-831)
+            return latest + 1, None, grant.get("seq")
         prior = last.get("out") if last else None      # 마지막 판정 = 미해결 보고의 근거 — 같은 --out 이면 정문이 지우지 않는다
         return None, {"reason": "budget-exhausted", "prior_out": prior, "keep_out": bool(out_real) and out_real == prior,
-                      "detail": f"누적 {cap} 라운드를 다 썼다 — 미해결로 보고한다(통과 아님) · 마지막 판정 {prior or '없음'}"}
-    return latest + 1, None
+                      "detail": f"누적 {cap} 라운드를 다 썼다 — 미해결로 보고한다(통과 아님) · 마지막 판정 {prior or '없음'} · "
+                                "사용자가 한 번 더 허용하면 `gpt_rounds.py grant` 로 남긴 뒤 다시 부른다"}, None
+    return latest + 1, None, None
 
 
 def outcome(rc: int):
@@ -503,8 +522,12 @@ def summarize(data: dict, artifact=None) -> dict:
         slots, refusals = k.get("slots") or [], k.get("refusals") or []
         rounds = {}
         for s in slots:
-            rounds.setdefault(str(s.get("round")), []).append(f"{s.get('kind')}:{s.get('state')}" + (":recall" if s.get("recall") else ""))
+            rounds.setdefault(str(s.get("round")), []).append(f"{s.get('kind')}:{s.get('state')}" + (":recall" if s.get("recall") else "")
+                                                               + (":granted" if s.get("grant") else ""))
+        g_open = open_grant(k)
         out[name] = {"cap": FAMILY_CAP.get(k.get("family")),
+                     "grants": [{"seq": g.get("seq"), "kind": g.get("kind"), "reason": g.get("reason"),
+                                 "state": "open" if g_open is not None and g is g_open else "used"} for g in k.get("grants") or []],
                      "rounds_used": len({s.get("round") for s in slots if s.get("state") in LIVE}),
                      "rounds": rounds, "evidence": len(k.get("evidence") or []),
                      "refusals": [f"{r.get('reason')}:{r.get('kind')}" for r in refusals],
@@ -536,7 +559,7 @@ def cmd_reserve(args, call, env) -> int:
         data, created = load_or_new(ledger)
         recover_orphans(data)
         name, k = key_of(data, artifact, family)
-        rnd, refusal = plan_reservation(k, slot, manifest, recall, out_real)
+        rnd, refusal, grant = plan_reservation(k, slot, manifest, recall, out_real)
         if refusal:
             k["refusals"].append({"seq": next_seq(data), "kind": kind, "reason": refusal["reason"], "manifest": manifest,
                                   "at": run_metrics.now_iso()})
@@ -547,7 +570,7 @@ def cmd_reserve(args, call, env) -> int:
                                "artifact_version": env.get("FZ_GPT_ARTIFACT_VERSION") or None,
                                "owner_pid": owner, "host": socket.gethostname(), "call_id": args.call_id,
                                "reserved_at": run_metrics.now_iso(), "reserved_epoch": time.time(),
-                               "reserved_seq": next_seq(data)})
+                               "reserved_seq": next_seq(data), "grant": grant})
         write_ledger(ledger, data)
         if created:
             index_add(env, ledger, pid, wd)
@@ -563,8 +586,37 @@ def cmd_reserve(args, call, env) -> int:
     print(f"ROUND-LEDGER={ledger}")
     print(f"ROUND-SLOT={sid}")
     print(f"ROUND={rnd} key={name} slot={slot} cap={FAMILY_CAP[family]}" + (" recall" if recall else "")
-          + ("" if manifest else f" manifest=unknown({note})"))
+          + (f" granted={grant}" if grant else "") + ("" if manifest else f" manifest=unknown({note})"))
+    anchor_warn(ledger, sid, kind, rnd, recall, pairs)
     return 0
+
+
+def anchor_hits(path) -> list:
+    """프롬프트 파일에서 앞 라운드 처분 대조 지시(ANCHOR_RE)가 있는 줄 → [(줄 번호, 줄)]. 못 읽으면 빈 목록(경고만이라 막지 않는다)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [(n, line.strip()) for n, line in enumerate(text.splitlines(), 1) if ANCHOR_RE.search(line)]
+
+
+def anchor_warn(ledger: Path, sid: str, kind: str, rnd: int, recall: bool, pairs) -> None:
+    """F-822 — 2라운드 이상 예약의 프롬프트가 앞 라운드 처분을 확인하라고 시키면 stderr 경고 + 슬롯 anchor(줄 번호). 거부하지 않는다."""
+    if recall or rnd < 2 or kind not in ANCHOR_KINDS:
+        return
+    hits = [(v, n, line) for key, v in pairs if key == "prompt-file" and v for n, line in anchor_hits(v)]
+    if not hits:
+        return
+    with locked(ledger):
+        data = read_ledger(ledger)
+        found = find_slot(data, sid) if data else None
+        if found is not None:
+            found["anchor"] = [n for _, n, _ in hits]
+            write_ledger(ledger, data)
+    path, n, line = hits[0]
+    print(f"GPT-ROUNDS-WARN: anchored-recheck — 라운드 {rnd} {kind} 프롬프트 {path}:{n} '{line[:80]}' 외 {len(hits) - 1}줄 — "
+          "앞 라운드 처분 대조는 Lead 몫이다 · GPT 는 새 입력을 처음 보듯 판정한다(정본 modules/cross-validation.md § 재검증 라운드 상한 · F-822)",
+          file=sys.stderr)
 
 
 def cmd_finish(args, env) -> int:
@@ -623,6 +675,30 @@ def cmd_evidence(args, env) -> int:
     return 0
 
 
+def cmd_grant(args, env) -> int:
+    """F-831 — 사용자가 상한 뒤 한 번 더를 허용했다. 상한에 닿은 다음 예약 1회가 이 허용으로 라운드를 하나 더 연다."""
+    artifact = artifact_of(args.artifact, env)
+    if args.kind not in KIND_SLOTS:
+        raise Usage(f"--kind {args.kind!r} 는 세는 kind 가 아니다({', '.join(sorted(KIND_SLOTS))})")
+    reason = " ".join((args.reason or "").split())
+    if not reason:
+        raise Usage("--reason 이 비었다 — 사용자 답을 그대로 인용한다")
+    ledger, pid, wd = ledger_location(args.work_dir, env)
+    with locked(ledger):
+        data, created = load_or_new(ledger)
+        name, k = key_of(data, artifact, KIND_SLOTS[args.kind][0])
+        pending = open_grant(k)
+        if pending is not None:
+            raise Usage(f"{name} 에 아직 쓰지 않은 허용 {pending.get('seq')} 이 있다 — 허용은 한 번에 하나다")
+        seq = next_seq(data)
+        k["grants"].append({"seq": seq, "kind": args.kind, "reason": reason, "at": run_metrics.now_iso()})
+        write_ledger(ledger, data)
+        if created:
+            index_add(env, ledger, pid, wd)
+    print(f"ROUND-GRANT={seq} key={name} — 상한에 닿은 다음 예약 1회가 라운드 하나를 더 연다(사유: {reason[:120]})")
+    return 0
+
+
 def cmd_status(args, env) -> int:
     if args.all:
         index = run_metrics.state_root(env) / INDEX_FILE
@@ -655,7 +731,7 @@ def cmd_status(args, env) -> int:
     return 0
 
 
-COMMANDS = {"finish": cmd_finish, "evidence": cmd_evidence, "status": cmd_status}
+COMMANDS = {"finish": cmd_finish, "evidence": cmd_evidence, "grant": cmd_grant, "status": cmd_status}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -675,7 +751,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--kind", required=True)
     e.add_argument("--artifact", choices=ARTIFACTS)
     e.add_argument("--work-dir")
-    s = sub.add_parser("status", help="원장 요약 JSON — 키마다 rounds_used · unresolved")
+    g = sub.add_parser("grant", help="사용자가 상한 뒤 한 번 더를 허용했다 — 다음 예약 1회가 라운드를 하나 더 연다(F-831)")
+    g.add_argument("--kind", required=True)
+    g.add_argument("--artifact", required=True, choices=ARTIFACTS)
+    g.add_argument("--reason", required=True, help="사용자 답 인용")
+    g.add_argument("--work-dir")
+    s = sub.add_parser("status", help="원장 요약 JSON — 키마다 rounds_used · unresolved · grants")
     s.add_argument("--artifact", choices=ARTIFACTS)
     s.add_argument("--work-dir")
     s.add_argument("--all", action="store_true", help="발견 색인의 원장 전부")
@@ -950,9 +1031,61 @@ def self_test() -> int:
             return ok, (f"a={a[:2]} b=rc{b[0]}/{b[2].get('ROUND-REFUSED')}/{b[2].get('ROUND-KEEP-OUT')} c={c[:2]} "
                         f"slots={slots} refusals={refusals} {(b[3] + c[3]).strip()[:160]}")
 
+        def c_grant():
+            root, env = world("grant")
+            for n in (1, 2, 3):
+                run(env, vcall(root, "verify", write(root, f"p{n}.md", f"계획 판 {n}"), f"v{n}"))
+            no = run(env, vcall(root, "verify", write(root, "p4.md", "계획 판 4"), "v4"))          # 허용 없는 넘침 — 그대로 19
+            g_rc, g_out, _ = cli(env, "grant", "--kind", "verify", "--artifact", "plan", "--reason", "사용자: '한 번 더 돌려'")
+            dup_rc, _, _ = cli(env, "grant", "--kind", "verify", "--artifact", "plan", "--reason", "또")   # 열린 허용 중복 — 10
+            bad = run(env, vcall(root, "verify", write(root, "p5.md", "계획 판 5"), "v5"), rc_after=14)   # 허용 라운드가 실패 — 허용이 다시 열린다
+            ok4 = run(env, vcall(root, "verify", write(root, "p6.md", "계획 판 6"), "v6"))
+            gates = run(env, vcall(root, "verify-gates", write(root, "g6.md", "원장 판 6"), "g6"))     # 짝 슬롯은 허용 없이 같은 라운드
+            fifth = run(env, vcall(root, "verify", write(root, "p7.md", "계획 판 7"), "v7"))
+            s_rc, s_out, _ = cli(env, "status")
+            try:
+                key = json.loads(s_out)["keys"]["plan/verify"]
+            except (ValueError, KeyError, TypeError):
+                key = {}
+            led_path = root / "wd" / LEDGER_FILE                                                  # 옛 원장(grants 칸 없음)도 읽는다
+            raw = json.loads(led_path.read_text(encoding="utf-8"))
+            for k in raw["keys"].values():
+                k.pop("grants", None)
+            led_path.write_text(json.dumps(raw), encoding="utf-8")
+            o_rc, o_out, _ = cli(env, "status")
+            ok = (no[0] == REFUSED and no[2].get("ROUND-REFUSED") == "budget-exhausted" and g_rc == 0 and "ROUND-GRANT=" in g_out
+                  and dup_rc == 10 and bad[:2] == (0, "4") and "granted=" in bad[2].get("ROUND", "")
+                  and ok4[:2] == (0, "4") and "granted=" in ok4[2].get("ROUND", "") and gates[:2] == (0, "4")
+                  and "granted=" not in gates[2].get("ROUND", "")
+                  and fifth[0] == REFUSED and fifth[2].get("ROUND-REFUSED") == "budget-exhausted"
+                  and s_rc == 0 and key.get("rounds_used") == 4 and [g.get("state") for g in key.get("grants", [])] == ["used"]
+                  and "verify:completed:granted" in key.get("rounds", {}).get("4", []) and "verify-gates:completed" in key.get("rounds", {}).get("4", [])
+                  and o_rc == 0 and json.loads(o_out)["keys"]["plan/verify"].get("grants") == [])
+            return ok, (f"no=rc{no[0]} grant=rc{g_rc} dup=rc{dup_rc} bad={bad[:2]} ok4={ok4[:2]} gates={gates[:2]} fifth=rc{fifth[0]} "
+                        f"status=rc{s_rc} key={str(key)[:200]} old=rc{o_rc}")
+
+        def c_anchor():
+            root, env = world("anchor")
+            clean = write(root, "clean.md", "# 계획 판\n이 계획을 검증하라\n")
+            anchored = write(root, "anchored.md", "# 계획 판 2\n## 1라운드 지적 처분 (2라운드 대조용)\n아래 처분이 실제로 반영됐는지 본다\n")
+            r1 = run(env, vcall(root, "verify", anchored, "a1"))       # 1라운드 — 앞 라운드가 없으니 경고하지 않는다
+            r2 = run(env, vcall(root, "verify", anchored, "a2"))       # 2라운드 + 처분 대조 지시 — 경고(거부 아님)
+            g2 = run(env, vcall(root, "verify-gates", clean, "g2"))    # 같은 라운드 · 지시 없음 — 경고 없음
+            env_c = dict(env, FZ_GPT_ARTIFACT="code")
+            v1 = run(env_c, ["validate", "--cd", str(root / "code"), "--out", str(root / "out" / "c1.json"), "--prompt-file", anchored])
+            v2 = run(env_c, ["validate", "--cd", str(root / "code"), "--out", str(root / "out" / "c2.json"), "--prompt-file",
+                             write(root, "anchored2.md", "반영됐는지 본다 2\n")])   # validate 는 반영 검증이 일이다 — 경고하지 않는다
+            slots = {s.get("round"): s.get("anchor") for s in slots_of(root, "plan/verify") if s.get("kind") == "verify"}
+            ok = (r1[:2] == (0, "1") and "anchored-recheck" not in r1[3]
+                  and r2[:2] == (0, "2") and "GPT-ROUNDS-WARN: anchored-recheck" in r2[3] and "anchored.md:2" in r2[3]
+                  and "anchored-recheck" not in g2[3] and v2[:2] == (0, "2") and "anchored-recheck" not in v2[3]
+                  and slots == {1: None, 2: [2, 3]})
+            return ok, f"r1={r1[:2]} r2={r2[:2]} v1={v1[:2]} v2={v2[:2]} slots={slots} {r2[3].strip()[:200]}"
+
         for name, fn in (("cap-3", c_cap3), ("same-input-stop", c_same_input), ("budget-exhausted", c_budget),
                          ("lock-reserve", c_lock_reserve), ("orphan-recovery", c_orphan),
-                         ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary)):
+                         ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
+                         ("grant-extra-round", c_grant), ("anchor-warn", c_anchor)):
             try:
                 ok, why = fn()
             except Exception as exc:  # noqa: BLE001 — case 하나의 고장은 그 case 의 FAIL 이다

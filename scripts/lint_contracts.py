@@ -48,7 +48,7 @@ ITEMS = [
     ("N1", "DETERMINISTIC", "schemas",   "gpt_base_issue $defs 값이 소비 스키마와 일치 — severity enum + confidence 경계 (⛔ 값은 **인라인**한다: fz 스키마는 `$ref` 를 쓰지 않는다(실측 0건) — 본 검사가 인라인 정합을 본다)"),
     ("N2", "DETERMINISTIC", "infra",     "인벤토리 선언 ↔ 실측 카운트 — `CLAUDE.md` + `docs/architecture.md` 트리 표기 **양쪽** (한 곳만 보면 나머지가 조용히 낡는다)"),
     ("N3", "DETERMINISTIC", "all",       "줄번호 인용 — 대상 파일 실재 + 행 범위 내 + **빈 줄 아님**. 꼴 둘: `경로.확장자:N` · 확장자 없는 `<이름>:N`(skills/<이름>/SKILL.md → agents/<이름>.md → modules/<이름>.md 순으로 풀리는 것만 — 어디서도 안 풀리면 인용이 아니라 건너뛴다) (⛔ 인용 *내용*의 정합은 여전히 검사하지 않는다 — 빈 줄만이 내용 판단 없이 닫히는 결정론 조각이다)"),
-    ("N4", "DETERMINISTIC", "all",       "ERE alternation 오용 — `grep -E` 같은 줄의 `\\|`"),
+    ("N4", "DETERMINISTIC", "all",       "ERE alternation 오용 — `grep -E` 같은 줄의 `\\|` · 스킬 · 모듈 본문 `git grep -E` 안의 Perl 계열 이스케이프(F-788)"),
     ("N5", "DETERMINISTIC", "scripts",   "측정 명령의 신호 폐기 (`>/dev/null 2>&1` + exit 미사용)"),
     ("N6", "DETERMINISTIC", "scripts",   "루트 앵커 — **줄 단위 화이트리스트**(fail-closed). ⛔ 일반 분석 아님: 미지 형태는 거부하고 `ANCHOR_LINES` 에 명시 추가한다. `.sh` 는 첫 `<<` 이후를 데이터로 취급"),
     ("N7", "DETERMINISTIC", "all",       "셸 변수 정의-사용 불일치 — `[ ]`/`[[ ]]` × 인용/비인용 `-n`/`-z` 한정 (⛔ 범위 외: heredoc 내부·멀티라인 테스트·`${VAR:-기본값}`은 의도적 제외)"),
@@ -1085,6 +1085,16 @@ def chk_N7(root: Path | None = None):
 
 
 ERE_BAD = re.compile(r"grep\s+(?:-\w+\s+)*-\w*E\w*\b")
+# F-788 — `git grep -E` 안의 Perl 계열 이스케이프(`\b` · `\s` · `\w` · `\d` · 대문자) — git 의 기본 ERE 엔진은 처리하지 않아 에러 없이 0건이다.
+#   함정을 설명하는 줄(`미지원` · `함정` · `처리하지 않는다`)은 명령이 아니다
+GIT_GREP_E = re.compile(r"\bgit\b[^|;&\n]*?\bgrep\s+(?:-[\w-]+\s+)*-\w*E\w*\b")
+PERL_ESC = re.compile(r"\\[sbwdSBWD]")
+TRAP_NOTE = ("미지원", "함정", "처리하지 않는다")
+
+
+def n4_perl_escape(line: str) -> bool:
+    m = GIT_GREP_E.search(line)
+    return bool(m) and bool(PERL_ESC.search(line[m.end():])) and not any(w in line for w in TRAP_NOTE)
 
 
 def chk_N4(root: Path | None = None):
@@ -1108,6 +1118,9 @@ def chk_N4(root: Path | None = None):
             seen += 1
             if "\\|" in line:
                 v.append(f"{rel}:{i}: `grep -E` 같은 줄의 `\\|` — ERE alternation 아님 (항상 0건)")
+            if rel.startswith(("skills/", "modules/")) and rel.endswith(".md") and n4_perl_escape(line):
+                v.append(f"{rel}:{i}: `git grep -E` 안의 Perl 계열 이스케이프(`\\b` · `\\s` · `\\w` · `\\d`) — git ERE 는 처리하지 않아 "
+                         "에러 없이 0건 · POSIX 클래스(`[[:space:]]` · `[[:alnum:]_]`) 또는 `git grep -P`")
     return v, seen
 
 
@@ -1299,6 +1312,11 @@ SELF_TESTS: list[tuple[str, str, bool, str]] = [
     ("N1", "REF_OK",                         True,  "정상 `$ref` → base enum resolve"),
     ("N1", "REF_WRONG_PATH",                 True,  "⛔ 오참조 경로 → 위반 메시지"),
     ("N1", "REF_WRONG_FILE",                 True,  "⛔ 알 수 없는 대상 파일 → 위반 메시지"),
+    ("N4", "git grep -nE '^\\s*weak let ' -- '*.swift'", True, "F-788 — git grep -E 안의 \\s"),
+    ("N4", 'git -C "$R" grep -E \'\\bSym\\b\'',       True,  "F-788 — -C 인자 뒤 grep -E 안의 \\b"),
+    ("N4", "git grep -nE '^[[:space:]]*weak let '",   False, "F-788 — POSIX 클래스는 정상"),
+    ("N4", "git grep -nP '^\\s*weak let '",          False, "F-788 — -P(Perl 엔진)는 정상"),
+    ("N4", "`git grep -nE '\\bSym\\b'` 가 ERE `\\b` 미지원으로 0건", False, "F-788 — 함정을 설명하는 줄은 명령이 아니다"),
     ("N7", 'if [ -n "$VAR" ]; then',         True,  "인용 단일 대괄호"),
     ("N7", 'if [ -z "$VAR" ]; then',         True,  "-z"),
     ("N7", 'if [[ -n $VAR ]]; then',         True,  "⛔ 이중 대괄호 + 비인용 — 1차에서 미탐"),
@@ -1397,6 +1415,8 @@ INTEG_TREE = {
     "modules/bad_n12.md": '실행: `/sc:analyze` 로 본다\n정상형: `/sc:sc-analyze` 도 함께 쓴다\n',
     # #N4: grep -E 같은 줄의 `\|` → 위반 1
     "modules/bad_n4.md": 'run: grep -E "^(a\\|b)" f\n',
+    # #N4 F-788: 모듈 본문 git grep -E 안의 \s → 위반 1 (POSIX 클래스 줄은 통과)
+    "modules/bad_n4p.md": "run: git grep -nE '^\\s*weak let '\nok: git grep -nE '^[[:space:]]*weak let '\n",
     # #N7: 할당 없는 $VAR 검사 → 위반 1
     "modules/bad_n7.md": '```bash\nif [ -n "$NOPE" ]; then echo x; fi\n```\n',
     # #N8: 목차 앵커 미해소 → 위반 1
@@ -1520,7 +1540,7 @@ INTEG_EXPECT = {
            "12": ["agents/bad_12_retired.md", "agents/bad_12_syntax.md", "agents/bad_12_primary.md",
            "agents/bad_12_primary_list.md", "agents/bad_12_undeclared.md", "agents/bad_12_kebab_undeclared.md",
            "agents/bad_12_prefix_decl.md", "agents/bad_12_prefix_undeclared.md"],
-    "N4": ["modules/bad_n4.md:1", "scripts/bad_n4.sh:3", "scripts/bad_n4.py:3"],
+    "N4": ["modules/bad_n4.md:1", "modules/bad_n4p.md:1", "scripts/bad_n4.sh:3", "scripts/bad_n4.py:3"],
     "N5": ["scripts/bad_n5.sh:3", "scripts/bad_n5.py:4"],
     "N6": ["scripts/bad_n6.py", "scripts/bad_n6.sh"],
     "N7": ["modules/bad_n7.md:2"],
@@ -1626,7 +1646,7 @@ def run_self_tests() -> list[str]:
             else:
                 got = bool(MEMORY_FIELD.search(src))
         elif item == "N4":
-            got = bool(ERE_BAD.search(src)) and "\\|" in src
+            got = (bool(ERE_BAD.search(src)) and "\\|" in src) or n4_perl_escape(src)
         elif item == "N5":
             got = (">/dev/null 2>&1" in src) or ("> /dev/null 2>&1" in src)
         elif item == "N7":

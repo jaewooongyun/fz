@@ -15,6 +15,7 @@
 #   gpt-choice.sh set --model off [--effort <무시>]                  GPT 미사용 기록 (stdout 'model=off effort=off')
 #   gpt-choice.sh config                                             config.toml 최상위 값 (stdout 'model=<값|?> effort=<값|?>')
 #   gpt-choice.sh decide                                             GPT 단계 실행 판정 (stdout 'GPT-DECIDE run|config|skip|ask …' 한 줄)
+#   gpt-choice.sh decided                                            같은 세션 최근 decide run 값 (stdout 'model=… effort=…' — 래퍼 대조용)
 #
 # 저장: ${FZ_GPT_CHOICE_DIR:-$HOME/.fz/gpt-choice}/${CLAUDE_CODE_SESSION_ID} — 'model=<slug|config|off>' 'effort=<level|config|off>' 두 줄.
 #   값 config = 그 필드를 넘기지 않는다(config.toml 그대로). `set --model config --effort config` 는 "물었고 config" 센티넬이다.
@@ -51,7 +52,10 @@
 #           11=줄 없음(get 이 계약 밖으로 끝났다 — 스크립트 오류) · 10=사용법(인자를 받지 않는다)
 #           같은 env · 선택 파일 · CLI 유무 · 인증 유무면 같은 줄 · 같은 exit 다 — CLI 없음을 선택 판독보다 먼저 본다(래퍼 사전 게이트와 같은 순서).
 #           인증 없음은 선택 판독 뒤 · 선택 off 다음이다(사용자가 끈 세션은 off-user)
-#           판독은 get 그대로이고 부작용도 get 의 것뿐이다(CLI 없음이면 get 을 부르지 않아 off 기록도 없다)
+#           판독은 get 그대로이고 부작용도 get 의 것뿐이다(CLI 없음이면 get 을 부르지 않아 off 기록도 없다) — 예외 하나: run 이면 그 값과
+#           세션 id · 시각을 선택 폴더의 .decided 에 남긴다(기록 실패는 무시 · F-836)
+#   decided 0=stdout 'model=… effort=…' — .decided 가 DECIDED_FRESH_SEC 안이고 세션 id 가 없거나 기록과 같을 때 · 3=없음(낡음 · 다른 세션 · 손상)
+#           래퍼가 세션 선택을 읽지 못한 호출(get 3 · 5 — env -i 로 세션 id 를 잃은 경우)에서 decide 와 다른지 GPT-CHOICE 줄에 적는 근거다
 #   (공통)  10=사용법
 # ⛔ get 은 세션 선택 판독에 모델 목록 캐시를 읽지 않는다 — 독립 런처는 격리 CODEX_HOME 에서 래퍼를 띄우므로 캐시가 없을 수 있다.
 #    모델별 검증은 set 한 곳에서 fail-closed 로 하고, get 은 형식·모델 문자셋·effort 화이트리스트만 본다.
@@ -443,6 +447,35 @@ skip_no_auth() {
   printf 'GPT-DECIDE skip reason=off-no-auth\n'
   exit 18
 }
+# decide run 의 기록 — 세션 id 와 무관한 선택 폴더(${FZ_GPT_CHOICE_DIR:-$HOME/.fz/gpt-choice})의 .decided 두 줄(F-836).
+#   세션 id 를 잃은 호출(env -i)이 '같은 세션 decide 와 다르다' 를 알 근거는 이것뿐이다. 마지막 decide 하나만 남는다(다른 세션 것은 sid 로 거른다)
+DECIDED_FRESH_SEC=21600
+DECIDED_RE1='^model=[^ ]+ effort=[^ ]+$'
+DECIDED_RE2='^sid=([A-Za-z0-9._-]*) at=([0-9]+)$'
+decided_file() {
+  local dir="${FZ_GPT_CHOICE_DIR:-${HOME:+$HOME/.fz/gpt-choice}}"
+  case "$dir" in /*) printf '%s/.decided' "$dir" ;; *) return 1 ;; esac
+}
+note_decided() {   # $1 = 'model=… effort=…'
+  local f
+  f="$(decided_file)" || return 0
+  { mkdir -p "$(dirname "$f")" && printf '%s\nsid=%s at=%s\n' "$1" "${CLAUDE_CODE_SESSION_ID:-}" "$(date +%s)" > "$f.$$" && mv -f "$f.$$" "$f"; } 2>/dev/null \
+    || rm -f "$f.$$" 2>/dev/null
+  return 0
+}
+cmd_decided() {
+  local f l1="" l2="" at
+  [ $# -eq 0 ] || die 10 "decided 는 인자를 받지 않는다: $1"
+  f="$(decided_file)" || exit 3
+  { [ -f "$f" ] && [ -r "$f" ]; } || exit 3
+  { IFS= read -r l1; IFS= read -r l2; } < "$f"
+  [[ "$l1" =~ $DECIDED_RE1 ]] || exit 3
+  [[ "$l2" =~ $DECIDED_RE2 ]] || exit 3
+  at="${BASH_REMATCH[2]}"
+  [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || [ "$CLAUDE_CODE_SESSION_ID" = "${BASH_REMATCH[1]}" ] || exit 3
+  [ $(( $(date +%s) - at )) -le "$DECIDED_FRESH_SEC" ] || exit 3
+  printf '%s\n' "$l1"
+}
 cmd_decide() {
   local out rc
   [ $# -eq 0 ] || die 10 "decide 는 인자를 받지 않는다: $1"
@@ -455,7 +488,7 @@ cmd_decide() {
     0)
       case "$out" in
         "model=off effort=off") printf 'GPT-DECIDE skip reason=off-user\n'; exit 18 ;;
-        model=*" effort="*)     skip_no_auth; printf 'GPT-DECIDE run %s\n' "$out"; exit 0 ;;
+        model=*" effort="*)     skip_no_auth; note_decided "$out"; printf 'GPT-DECIDE run %s\n' "$out"; exit 0 ;;
         *) die 11 "decide — get 출력 형식 불량('$out'). 스크립트 오류다 — 다시 묻지 않는다" ;;
       esac ;;
     3)   skip_no_auth; printf 'GPT-DECIDE ask\n'; exit 3 ;;
@@ -514,5 +547,6 @@ case "$SUB" in
   set)     cmd_set ${1+"$@"} ;;
   config)  cmd_config ${1+"$@"} ;;
   decide)  cmd_decide ${1+"$@"} ;;
-  *)       die 10 "하위 명령은 options|get|set|config|decide — 받은 값: '$SUB'" ;;
+  decided) cmd_decided ${1+"$@"} ;;
+  *)       die 10 "하위 명령은 options|get|set|config|decide|decided — 받은 값: '$SUB'" ;;
 esac

@@ -212,6 +212,8 @@
 | 게이트 | ✓ external-feedback-verify (각 코멘트별) |
 | 특수 | 하이브리드 경량 파이프라인. External Feedback Gate 의무 적용 |
 
+**감시 사건 진입** (F-842): `/ship` · `/steward` 감시가 리뷰 코멘트로 깨운 턴은 발화가 없어도 pr-comment-review 다 — 1 · 2 로 판정 표(valid · invalid · needs-investigation)를 만들고, 3 user-confirm 은 맡긴 범위 밖(답변 게시 · 계획 밖 수정)만 묻는다 · CI 실패 · 충돌 턴은 아니다.
+
 **절차**:
 1. **classify-all**: PR 코멘트 전체 fetch (`gh api`) → 심각도 분류 (critical/major/minor/nitpick) + 피드백 신뢰도 4단계 (project-rule/valid-suggestion/preference/needs-review)
 2. **verify-each**: 각 코멘트에 External Feedback Gate 적용 — Read(함수 시그니처) + 기존 패턴 대조 → valid/invalid/needs-investigation 판정

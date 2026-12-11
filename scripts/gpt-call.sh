@@ -26,6 +26,8 @@
 #   EXIT 에서 finish(rc) — 소비 여부는 판정기가 rc 로 정한다. 예약 전에 끝난 호출(사용법 · 레지스트리 · 같은 --out · 합성 실패)은
 #   원장을 건드리지 않는다. 거부(19)도 옛 OUT 을 지우되, 판정기가 ROUND-KEEP-OUT 을 내면(같은 입력 · 이번 --out 이 직전 판정 파일)
 #   남긴다 — 그 판정이 답이다. 같이 읽는 env: FZ_WORK_DIR · FZ_GPT_ARTIFACT_VERSION · FZ_GPT_RECALL=post-check
+#   reserve 의 stderr 는 그대로 흘린다 — 검증 계열 2라운드부터 앵커드 재검증 꼴 프롬프트면 'GPT-ROUNDS-WARN: anchored-recheck'(F-822) ·
+#   사용자 허용 라운드는 ROUND 줄의 granted=<번호>(F-831)
 #
 # exit: 어댑터의 exit 를 그대로 넘긴다(10~17 을 다시 매기지 않는다 — 측정 실패를 0건으로 만들지 않는다).
 #       18 = GPT 미사용 — 어댑터가 CLI 를 부르지 않았다(세션 선택 off · 입력 --model off · GPT CLI 없음 · stderr 'GPT-OFF: <사유> — …').
