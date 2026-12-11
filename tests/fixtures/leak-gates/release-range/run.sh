@@ -457,7 +457,8 @@ verdict rel-release-note-untracked-exit1
 
 # ④ health-check 가 실패한다 — 스텁을 exit 1 로 바꿔 커밋한다. 게이트가 그 종료 코드를 버리면 exit 0 이 나 이 셀이 실패한다
 tagged_repo rel-health-check-fail-exit1
-put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 실패하는 health-check(선검사는 통과)' '[ "${1:-}" = --preflight ] && exit 0' 'echo "stub: 1건 실패"' 'exit 1'
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 실패하는 health-check(선검사는 통과)' \
+  '[ "${1:-}" = --preflight ] && exit 0' 'echo "stub: 1건 실패"' 'exit 1'
 commit "v1.1.0"
 gate "$R" rel-health-check-fail-exit1 --release --rules "$RULES_CORP"
 want 1 "health-check 실패 (로그: " "!RELEASE_SYNC_OK ("
@@ -466,7 +467,8 @@ verdict rel-health-check-fail-exit1
 # 검사 중 HEAD 이동 — ④ 스텁이 빈 커밋을 만든다. 게이트가 끝에서 HEAD 를 다시 대조하지 않으면 검사하지 않은 커밋의 SHA 를 출하 뒤
 #    단계에 싣고 exit 0 이 나 이 셀이 실패한다
 tagged_repo rel-head-moved-exit2
-put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 검사 중 HEAD 를 옮긴다(선검사는 통과)' '[ "${1:-}" = --preflight ] && exit 0' \
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 검사 중 HEAD 를 옮긴다(선검사는 통과)' \
+  '[ "${1:-}" = --preflight ] && exit 0' \
   'git -c commit.gpgsign=false -c user.name=stub -c user.email=stub@example.invalid commit -q --allow-empty -m moved >/dev/null 2>&1 || exit 3' 'exit 0'
 commit "v1.1.0"
 gate "$R" rel-head-moved-exit2 --release --rules "$RULES_CORP"

@@ -287,10 +287,17 @@ chk_retired_commands() {
   record3 "퇴역 명령 참조" "$RC_CODE" "$RC_OUT" "$(printf '%s\n' "$RC_OUT" | tail -1)" \
     "⛔ $(printf '%s\n' "$RC_OUT" | grep -E ' → ' | head -2 | tr '\n' ' ')"
 }
+# health-check 배선 대조(F-529) — 전체 실행은 4.9a 자리에서 부르고 출하 선검사에도 든다(F-975 · 1~2초)
+chk_health_wiring() {
+  HW_OUT="$(cd "$ROOT" && python3 scripts/check_health_wiring.py 2>&1)"; HW_CODE=$?
+  record3 "health-check 배선 대조" "$HW_CODE" "$HW_OUT" \
+    "$(printf '%s\n' "$HW_OUT" | head -1)" \
+    "⛔ $(printf '%s\n' "$HW_OUT" | grep -E '✗' | head -2 | tr '\n' ' ')"
+}
 # 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것을 **이 배열 한 곳**에서 고른다.
 #    새 빠른 검사는 이 배열에 함수 이름만 더한다(본문을 두 벌로 두지 않는다 — 함수가 전체 실행과 같다). 검사기 파일 부재는 아래 사전조건
 #    검사가 어느 검사보다 먼저 exit 2 로 끝낸다. 상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
-PREFLIGHT=(chk_contract_lint chk_doc_freshness chk_single_source chk_finding_contracts chk_recurrence)
+PREFLIGHT=(chk_contract_lint chk_doc_freshness chk_single_source chk_finding_contracts chk_recurrence chk_health_wiring)
 
 report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행이다(이전 판과 같은 출력)
   echo
@@ -800,10 +807,7 @@ fi
 # ── 4.9a health-check 배선 대조 (F-529) ─────────────────────────
 # ⛔ 위 등록 목록(존재 확인 · self-test 루프)은 손으로 관리한다 — `--self-test` 를 가진 스크립트가 어디서도 안 돌거나
 #    루프가 부르는 스크립트가 존재 목록에 없으면 여기서 걸린다. 감지기가 이미 배선된 스크립트를 못 보면 UNRUN 이다(PASS 아님).
-HW_OUT="$(cd "$ROOT" && python3 scripts/check_health_wiring.py 2>&1)"; HW_CODE=$?
-record3 "health-check 배선 대조" "$HW_CODE" "$HW_OUT" \
-  "$(printf '%s\n' "$HW_OUT" | head -1)" \
-  "⛔ $(printf '%s\n' "$HW_OUT" | grep -E '✗' | head -2 | tr '\n' ' ')"
+chk_health_wiring
 
 # ── 4.9b GPT kind 레지스트리 lint (R-G1 S3) ───────────────────
 # ⛔ self-test 는 검사기만 본다 — 실제 레지스트리(scripts/gpt-kinds.json)와 역할 파일(gpt-skills/*/agents)의

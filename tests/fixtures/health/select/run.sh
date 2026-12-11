@@ -21,6 +21,8 @@
 #                      사본에서 검사기 하나를 지우면 사전조건 부재 exit 2 · 어느 검사도 시작하지 않는다(표 없음)
 #   f966-preflight-no-record-pass 깨끗한 git 사본 · 실행별 FZ_RUN_STATE · FZ_HEALTH_FRESH 비움: --preflight 통과 뒤 --plan-reuse 가
 #                      'PLAN full reason=no-record' · 같은 트리에 --record-pass 를 명시로 쓴 뒤엔 'PLAN reuse'(양성 대조)
+#   f975-preflight-wiring-lint    깨끗한 사본의 러너 하나에 선언 없는 모드 비교를 심으면 --preflight 가 `⛔ health-check 배선 대조` 행 · exit 1
+#                      (배열에서 배선 lint 를 빼면 그 행이 없어 FAIL — F-975)
 # 출력: 셀마다 `<셀>: PASS|FAIL <근거>` · 끝에 `health-select: PASS|FAIL`
 # exit: 0 전건 통과 · 1 셀 FAIL · 2 준비 실패(health-check · python3 부재 — `UNRUN:` 표지)
 #   ⛔ 선택기가 없는 트리(기준 트리)는 health-check 가 새 인자를 거부한다(exit 2) — 그것은 준비 실패가 아니라 셀 FAIL 이다.
@@ -226,6 +228,19 @@ else
     || why="$why 검사기 부재: rc=$RC 행 $rows($(last))"
   if [ -z "$why" ]; then ok f966-preflight-fail-exit1 "위반 exit 1 · 행 $PF_N(긴 검사 없음) · 검사기 부재 exit 2 · 검사 시작 전"
   else no f966-preflight-fail-exit1 "${why# }"; fi
+fi
+
+# f975-preflight-wiring-lint (F-975) — 심을 러너는 사본에서 글롭으로 고른다(경로를 한 낱말로 적지 않는다) · 심는 비교는 따옴표 이음 줄(배선 lint 규칙)
+why=""
+if ! pf_copy "$PF_TMP/c3"; then no f975-preflight-wiring-lint "사본을 만들지 못했다"
+else
+  V="$(cd "$PF_TMP/c3" && ls tests/fixtures/*/*/run.sh | head -1)"
+  printf '%s\n' \
+    '[ "${1:-}" = --zz-probe ] && exit 0' >> "$PF_TMP/c3/$V"
+  pf_run "$PF_TMP/c3" env
+  { [ -n "$V" ] && [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^⛔ health-check 배선 대조'; } || why="$why 러너=${V:-없음} rc=$RC($(last))"
+  if [ -z "$why" ]; then ok f975-preflight-wiring-lint "선언 없는 모드를 받는 러너 → 배선 대조 행 실패 · exit 1"
+  else no f975-preflight-wiring-lint "${why# }"; fi
 fi
 
 why="" C2="$PF_TMP/c2" RS="$PF_TMP/runstate"
