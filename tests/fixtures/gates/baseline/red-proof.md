@@ -25,3 +25,19 @@ STATE: active
   SIDE_EFFECTS: none
   TIMEOUT: 30
   EVIDENCE: pending
+
+- [ ] R4: grep 이 아직 만들지 않은 파일을 읽는다(exit 2 지만 사용법 오류가 아니다 · F-848 음성)
+  CRITERION: 새 산출물에 키가 있다
+  CHECK: grep -q key fz-not-yet-created-r4.txt && echo OK
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R5: 시험 대상 도구가 아직 없는 플래그를 거부한다(usage 줄 · exit 2 · F-848 음성)
+  CRITERION: 새 플래그가 돈다
+  CHECK: python3 -c "import argparse; argparse.ArgumentParser(prog='newtool').parse_args()" --strict && echo OK
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending

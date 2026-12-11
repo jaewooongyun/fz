@@ -1,0 +1,15 @@
+{
+  "_note": "--from-plan grep 패턴 lint 회귀 입력 (F-848). G1 = 부정 단언 · G2 = 긍정 단언(따옴표로 감싼 '-' 시작 패턴은 옵션으로 읽힌다) · G3 = -e · -- · --regexp= · 옵션 인자 · 변수 패턴 · 홀로 선 -(경고 없음)",
+  "title": "from-plan grep 패턴",
+  "steps": [
+    { "id": "G1", "title": "금지 문구 부재", "files": ["f.txt"],
+      "verify": { "kind": "command", "criterion": "출력에 금지 문구가 없다",
+                  "command": "O=$(cat f.txt) && ! printf '%s\\n' \"$O\" | grep -q \"--ids\" && echo G1_OK", "expect": "G1_OK" } },
+    { "id": "G2", "title": "필수 문구 존재", "files": ["f.txt"],
+      "verify": { "kind": "command", "criterion": "출력에 필수 문구가 있다",
+                  "command": "O=$(cat f.txt) && printf '%s\\n' \"$O\" | grep -qF '-envs' && echo G2_OK", "expect": "G2_OK" } },
+    { "id": "G3", "title": "옵션 끝을 밝힌 패턴", "files": ["f.txt"],
+      "verify": { "kind": "command", "criterion": "패턴이 옵션으로 읽히지 않는다",
+                  "command": "grep -qe \"--ids\" f.txt && grep -q -- \"--envs\" f.txt && grep -q --regexp=\"--x\" f.txt && grep -m 1 -q \"a-b\" f.txt && grep -q \"$P\" f.txt && grep -q \"-\" f.txt && echo G3_OK", "expect": "G3_OK" } }
+  ]
+}

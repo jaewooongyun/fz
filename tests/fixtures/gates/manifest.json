@@ -2361,10 +2361,36 @@
         "expect_stdout": [
           "BASELINE R1 FAIL",
           "BASELINE R2 FAIL",
-          "BASELINE R3 FAIL"
+          "BASELINE R3 FAIL",
+          "BASELINE R4 FAIL",
+          "BASELINE R5 FAIL"
         ]
       },
-      "why": "F-656 음성 — CHECK 가 찍은 'not found' 줄 · 아직 만들지 않은 경로 산출물의 부재는 정상 RED 다. 셸이 낸 이름 부재 · 변수 미설정만 UNRUN"
+      "why": "F-656 음성 — CHECK 가 찍은 'not found' 줄 · 아직 만들지 않은 경로 산출물의 부재는 정상 RED 다. 셸이 낸 이름 부재 · 변수 미설정만 UNRUN · F-848 음성 — grep 이 아직 없는 파일을 읽는 exit 2(R4)와 시험 대상 도구가 새 플래그를 거부하는 usage 줄(R5)도 정상 RED 다"
+    },
+    {
+      "id": "f848-baseline-grep-usage-unrun",
+      "category": "baseline",
+      "ledger": "baseline/grep-usage.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "BASELINE G1 UNRUN",
+          "BASELINE G2 UNRUN",
+          "BASELINE G3 UNRUN",
+          "reason=broken:usage-error:grep"
+        ],
+        "expect_sidecar": {
+          "G1": "UNRUN",
+          "G2": "UNRUN",
+          "G3": "UNRUN"
+        }
+      },
+      "why": "F-848 — '-' 로 시작한 grep 패턴이 옵션으로 읽힌 사용법 오류(exit 2)의 실패는 RED 증명이 아니다. 부정 단언(G2)은 ! 가 2 를 뒤집어 CHECK 의 exit 로는 못 가르므로 출력 줄로 본다 · GNU 문구(G3)도 같다"
     },
     {
       "id": "legacy-ledger-finalize-unchanged",
@@ -3249,6 +3275,25 @@
         ]
       },
       "why": "F-229 — 큰따옴표 안 백틱은 셸이 명령 치환으로 돌려 게이트가 제 제목과 다른 것을 잰다. 작은따옴표 안 백틱(B2)은 글자 그대로라 경고하지 않는다"
+    },
+    {
+      "id": "f848-grep-dash-pattern-warn",
+      "category": "fromplan",
+      "ledger": "fromplan/plan-grep-dash.json",
+      "mode": "from-plan",
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 10,
+        "expect_stdout": [
+          "G1: grep 인자 \"--ids\" 가 '-' 로 시작한다",
+          "G2: grep 인자 '-envs' 가 '-' 로 시작한다"
+        ],
+        "expect_stdout_absent": [
+          "G3: grep 인자"
+        ]
+      },
+      "why": "F-848 — 따옴표로 감싼 '-' 시작 grep 패턴은 셸이 따옴표를 벗겨 옵션으로 읽힌다(부정이면 늘 통과 · 긍정이면 늘 실패). 기준선은 사슬이 grep 에 닿을 때만 보므로 원장 생성 때 정적으로 경고한다. -e · -- · --regexp= · 옵션 인자 · 변수 패턴(G3)은 경고하지 않는다"
     },
     {
       "id": "f229-shell-error-unrun",

@@ -883,22 +883,30 @@ SHELL_ERR_RE = re.compile(r"^[^\n]*: [Ii]s a directory[ \t]*$", re.M)
 CMD_MISSING_RE = re.compile(r"^[^\n]*: (?:command )?not found[ \t]*$", re.M)
 
 
-# F-656 — 기준선(RED)에서 '명령이 깨진 실패' 로 칠 수 있는 꼴은 셸이 직접 낸 두 오류뿐이다. 경로 없는 이름의 명령 부재(설치 · 오타)와
+# F-656 — 기준선(RED)에서 '명령이 깨진 실패' 로 칠 수 있는 꼴은 셸이 직접 낸 두 오류와 grep 사용법 오류(F-848 · 아래)뿐이다. 경로 없는 이름의 명령 부재(설치 · 오타)와
 #    변수 미설정(`${X:?}` · set -u). 경로를 가진 대상의 부재(`bash scripts/new.sh` · `./new_tool` — 아직 만들지 않은 산출물)는 의도한 RED 이고,
 #    CHECK 가 스스로 찍은 `…: not found` 줄은 셸 접두가 없어 걸리지 않는다
 _SH_PREFIX = r"(?:/(?:usr/)?bin/)?(?:ba|da|z|k)?sh:(?:[ \t]*\d+:)?[ \t]*(?:line \d+:[ \t]*)?"
 BROKEN_CMD_RE = re.compile(rf"^{_SH_PREFIX}(?:([^\s/:]+): (?:command )?not found|command not found: ([^\s/]+))[ \t]*$", re.M)
 PARAM_UNSET_RE = re.compile(rf"^{_SH_PREFIX}([A-Za-z_][A-Za-z0-9_]*): (?:parameter (?:null or )?not set|unbound variable)[ \t]*$", re.M)
+# F-848 — grep 의 사용법 오류(exit 2) — '-' 로 시작한 패턴이 옵션으로 읽혔다(`grep -q "--ids"`). 문구는 BSD · GNU 둘 다 본다.
+#    ⛔ CHECK 의 exit 로 가르지 않는다 — `! … | grep -q "--ids"` 는 `!` 가 2 를 0 으로 뒤집어 사슬이 계속 돈다. 출력(stderr 포함)의 줄로 본다.
+#    ⛔ grep 계열의 사용법 줄만 본다 — `grep: <파일>: No such file or directory`(아직 만들지 않은 산출물)와 시험 대상 도구가 아직 없는
+#       플래그를 거부하는 것(`usage: newtool …` · `unrecognized arguments`)은 의도한 RED 다
+GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|invalid option|illegal option|option requires an argument"
+                           r"|invalid argument|unknown --[\w-]+ option)|[Uu]sage: (?:\S*/)?[ef]?grep )", re.M)
 
 
 def broken_command(result) -> str:
-    """기준선 FAIL 이 RED 증명이 아니라 명령이 깨져서 난 것인가 — 사유 한 줄, 아니면 빈 문자열(F-656)."""
+    """기준선 FAIL 이 RED 증명이 아니라 명령이 깨져서 난 것인가 — 사유 한 줄, 아니면 빈 문자열(F-656 · F-848)."""
     out = result.output or ""
     m = BROKEN_CMD_RE.search(out)
     if m:
         return "command-not-found:" + (m.group(1) or m.group(2))
     m = PARAM_UNSET_RE.search(out)
-    return "param-unset:" + m.group(1) if m else ""
+    if m:
+        return "param-unset:" + m.group(1)
+    return "usage-error:grep" if GREP_USAGE_RE.search(out) else ""
 
 
 BASELINE_TRACE_MAX_S = 30.0   # F-773 — 기준선 FAIL 을 추적으로 다시 돌리는 상한(첫 실행 소요) — 긴 게이트는 두 번 돌리지 않는다
@@ -2292,6 +2300,84 @@ def _bare_backtick(cmd: str) -> bool:
     return False
 
 
+# F-848 — grep 의 옵션 해석. 뒤 낱말을 인자로 먹는 옵션(짧은 묶음의 마지막 글자 · '=' 없는 긴 옵션)은 그 인자를 패턴 · 파일로 세지 않는다
+GREP_NAMES = {"grep", "egrep", "fgrep"}
+GREP_ARG_SHORT = set("ABCDdefm")
+GREP_ARG_LONG = {"--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context", "--include",
+                 "--exclude", "--exclude-dir", "--exclude-from", "--label", "--binary-files", "--devices", "--directories"}
+
+
+def _shell_words(cmd: str) -> list:
+    """따옴표를 지킨 셸 낱말 — (원문, 첫 글자가 따옴표 · 역슬래시로 감싸였나). 따옴표 밖 `| & ; ( )` · 개행은 낱말을 끊고
+    (원문, None) 인 연산자 낱말이 된다. 리다이렉트의 `>&` · `<&` 는 끊지 않는다."""
+    words, buf, lead, quote, i = [], [], None, None, 0
+
+    def flush():
+        nonlocal buf, lead
+        if buf:
+            words.append(("".join(buf), bool(lead)))
+        buf, lead = [], None
+
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote:
+            buf.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < len(cmd):
+                buf.append(cmd[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch == "\\" and i + 1 < len(cmd):
+            lead = True if lead is None else lead
+            buf.append(cmd[i:i + 2])
+            i += 2
+            continue
+        elif ch in "'\"":
+            lead = True if lead is None else lead
+            quote = ch
+            buf.append(ch)
+        elif ch in " \t":
+            flush()
+        elif ch in "|;()\n" or (ch == "&" and not (buf and buf[-1] in "<>")):
+            flush()
+            words.append((ch, None))
+        else:
+            lead = False if lead is None else lead
+            buf.append(ch)
+        i += 1
+    flush()
+    return words
+
+
+def _grep_dash_args(cmd: str) -> list:
+    """F-848 — grep 호출에서 따옴표로 감싼 '-' 시작 인자(`grep -q "--ids"`) — 따옴표는 셸이 벗기므로 grep 은 옵션으로 읽고
+    exit 2(사용법 오류)를 낸다. 앞에 `!` 면 늘 통과 · 아니면 늘 실패다. `-e` · `--regexp` · `--` 뒤의 인자는 세지 않는다.
+    ⛔ 따옴표 없는 `-…` 는 정말 옵션과 가르지 못해 보지 않는다 · 변수로 든 패턴(`"$P"`)은 정적으로 모른다 — 둘 다 기준선 몫이다."""
+    words, hits = _shell_words(cmd), []
+    for n, (raw, lead) in enumerate(words):
+        if lead is None or os.path.basename(raw) not in GREP_NAMES:
+            continue
+        skip = False
+        for arg, quoted in words[n + 1:]:
+            if quoted is None:
+                break
+            if skip:
+                skip = False
+                continue
+            val = re.sub(r"\\(.)|[\"']", r"\1", arg)
+            if not quoted and val == "--":
+                break
+            if quoted and val.startswith("-") and val != "-":   # 홀로 선 `-` 는 옵션이 아니라 피연산자다
+                hits.append(arg)
+            elif not quoted and val.startswith("--"):
+                skip = val in GREP_ARG_LONG
+            elif not quoted and val.startswith("-"):
+                k = next((j for j, c in enumerate(val[1:], 1) if c in GREP_ARG_SHORT), None)
+                skip = k == len(val) - 1
+    return hits
+
+
 def _norm_file(f) -> str:
     f = re.sub(r"\s*\(.*\)\s*$", "", str(f)).strip()
     f = re.sub(r"^(?:\{(?:FZ_)?WORK_DIR\}|\$\{?(?:FZ_)?WORK_DIR\}?)/", "", f)
@@ -2364,6 +2450,9 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "") -> lis
         if _bare_backtick(cmd):
             warns.append(f"⚠️  {gid}: command 에 이스케이프 안 된 백틱 — 셸이 명령 치환으로 돌려 다른 것을 잰다"
                          "(정규식이면 \\` 또는 작은따옴표 · F-229)")
+        for arg in _grep_dash_args(cmd):
+            warns.append(f"⚠️  {gid}: grep 인자 {arg[:48]} 가 '-' 로 시작한다 — 따옴표를 벗긴 뒤 옵션으로 읽혀 exit 2 다"
+                         f"(앞에 ! 면 늘 통과 · 아니면 늘 실패). -e {arg[:48]} 또는 -- {arg[:48]} 로 쓴다(F-848)")
         for seg in _negated_inert(cmd):
             warns.append(f"⚠️  {gid}: set -e 아래 `{seg[:48]}` 는 실패해도 멈추지 않는다 — errexit 는 부정 명령을 보지 않는다"
                          "(`! cmd || exit 1` 또는 `if cmd; then exit 1; fi` · F-731)")
@@ -2637,7 +2726,7 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float) -> int:
                 if res == "UNRUN":
                     reason = "error:" + (result.error or "판정 불가")
                 elif res == "FAIL" and broken_command(result):
-                    # F-656 — 셸이 낸 명령 부재(경로 없는 이름) · 변수 미설정의 실패는 RED 증명이 아니다
+                    # F-656 — 셸이 낸 명령 부재(경로 없는 이름) · 변수 미설정 · grep 사용법 오류(F-848)의 실패는 RED 증명이 아니다
                     res, reason = "UNRUN", "broken:" + broken_command(result)
                 elif res == "FAIL":   # F-773 — 멈춘 자리를 남긴다(사슬 앞에서 멈췄으면 뒤 조각은 재지 않았다) · 추적은 모든 게이트 뒤
                     reason = fail_reason(result)
