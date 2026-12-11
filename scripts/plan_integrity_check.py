@@ -166,10 +166,16 @@ def check(doc: dict) -> tuple:
 
     # ② rtm → steps
     rtm = plan.get("rtm") or []
+    seen_req = set()
     for row in rtm:
         if not isinstance(row, dict):
             v.append("rtm 항목이 객체가 아니다")
             continue
+        req = row.get("reqId")
+        if req in seen_req:                             # F-974 — 판 중 손으로 더한 행이 기존 id 와 겹치면 상태 갱신이 어느 행인지 모호하다
+            v.append(f"rtm({req}): reqId 가 두 번 이상 나온다 — 행마다 다른 id 를 쓴다")
+        elif req is not None:
+            seen_req.add(req)
         sid = row.get("stepId")
         # 한 행이 여러 Step 을 가리키는 표기(`S1,S2` · `S1·S2`)를 허용한다 — 실측 형태다
         refs = [t.strip() for t in re.split(r"[,·/]| and ", str(sid or "")) if t.strip()]
