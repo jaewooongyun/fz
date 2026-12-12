@@ -25,6 +25,9 @@
     `RECORD_GAP 0 — …`               신호 없음 · 또는 경계 뒤 쓴 엔트리가 있음(재관측 절을 붙인 기존 엔트리도 센다)
     `RECORD_GAP 미측정 — …`          대화록 판독 불가 · 신호 줄의 시각 판독 불가 · 레지스트리 없음 · 레지스트리 조회 실패
     경계 = --since(ISO 8601) · 없으면 대화록 첫 사건 시각 — 줄에 경계와 그 출처를 밝힌다. 레지스트리 = --findings-root · 없으면 env FZ_FINDINGS_ROOT
+    --since-phase4(F-972) = 이 대화록의 마지막 Phase 4 승인 답 시각 — header 'Phase 4' 질문의 원본 답이 선택지 라벨과 글자 그대로 같고
+      NOT_APPROVAL(커스텀 · 취소 · 거절 · 중단 · cancel · reject · abort)에 걸리지 않을 때만 승인(fz-guard record_answer 와 같은 기준).
+      승인이 없으면 대화록 첫 사건을 경계로 쓰고 `경계: 대화록 시작(Phase 4 승인 없음)` 한 줄 · --since 와 함께 주면 exit 2
 
 friction 판정
   사람 프롬프트 = 공용 판별 fz_readers.human_prompt 가 돌려준 사람이 친 글 — user 메시지와 작업 중 끼어든 queued_command 첨부를
@@ -51,7 +54,7 @@ sweep 판정 — 머리 칸이 정확히 `R | 줄 | 규칙 요지 | 출처 | 들
   사유가 하나라도 있는 행만 원장 순서대로 낸다.
 
 사용
-  findings_candidates.py friction --session <세션 id> [--projects-root R] [--wf <runId>]... [--since ISO] [--findings-root R]
+  findings_candidates.py friction --session <세션 id> [--projects-root R] [--wf <runId>]... [--since ISO | --since-phase4] [--findings-root R]
   findings_candidates.py sweep --ledger <원장.md> [--current-gen <모델 id>] [--rules-file <규칙 파일>]
   findings_candidates.py --self-test
   --projects-root 기본값은 run_metrics.DEFAULT_PROJECTS — 대화록은 run_metrics.transcript_of 로 찾는다
@@ -307,6 +310,50 @@ def serial_candidate(wf_id: str, wf: dict):
 WF_TIMING_IRRELEVANT = ("토큰 unavailable",)
 
 
+PHASE4_HEADER = "Phase 4"
+NOT_APPROVAL = re.compile(r"커스텀|취소|거절|중단|cancel|reject|abort", re.I)   # mods/fz-guard/hooks/guard.py 와 같은 기준(F-972)
+
+
+def phase4_approval_epoch(rm, path):
+    """이 대화록의 마지막 Phase 4 승인 답 시각(epoch) — 없으면 None(F-972).
+    승인 = header 'Phase 4' AskUserQuestion 의 원본 답(같은 tool_use_id 의 첫 tool_result · is_error 아님 · 답 맵 toolUseResult.answers)이
+    그 질문 선택지 라벨과 글자 그대로 같고 NOT_APPROVAL 에 걸리지 않는다 — fz-guard record_answer 와 같은 기준(답 키 = 질문 본문 · 없으면 header).
+    커스텀 · 거절 · 판독 불가 · 도구 거절 답은 승인이 아니다."""
+    asks, seen, last = {}, set(), None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if "AskUserQuestion" not in line and "tool_result" not in line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            msg = ev.get("message") if isinstance(ev, dict) else None
+            content = msg.get("content") if isinstance(msg, dict) else None
+            for b in content if isinstance(content, list) else []:
+                if not isinstance(b, dict):
+                    continue
+                if ev.get("type") == "assistant" and b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion":
+                    qs = [q for q in (b.get("input") or {}).get("questions") or [] if isinstance(q, dict) and q.get("header") == PHASE4_HEADER]
+                    if qs:
+                        asks.setdefault(b.get("id"), qs[0])   # run_metrics.record_signals 와 같은 규칙 — 첫 tool_use 만
+                elif ev.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in asks:
+                    uid = b["tool_use_id"]
+                    if uid in seen:
+                        continue                            # 재개 사본 — 같은 답을 다시 싣는다(F-981 과 같은 규칙)
+                    seen.add(uid)
+                    q = asks[uid]
+                    answers = (ev.get("toolUseResult") or {}).get("answers") if isinstance(ev.get("toolUseResult"), dict) else None
+                    if b.get("is_error") or not isinstance(answers, dict):
+                        continue
+                    a = answers.get(q.get("question"), answers.get(PHASE4_HEADER))
+                    labels = [o.get("label") for o in q.get("options") or [] if isinstance(o, dict)]
+                    at = rm._epoch(ev["timestamp"]) if ev.get("timestamp") else None
+                    if isinstance(a, str) and a in labels and not NOT_APPROVAL.search(a) and at is not None:
+                        last = at
+    return last
+
+
 def first_event_epoch(rm, path):
     """대화록 첫 사건 시각(epoch) — 시각을 단 첫 줄. 없으면 None."""
     try:
@@ -356,6 +403,9 @@ def cmd_friction(args) -> int:
         print(f"UNRUN: 세션 id 꼴이 아니다 — {args.session!r} (⛔ 후보 0 이 아니다)")
         return UNRUN
     since = None
+    if args.since is not None and args.since_phase4:
+        print("UNRUN: --since 와 --since-phase4 는 함께 주지 않는다 — 경계가 둘이다 (⛔ 후보 0 이 아니다)")
+        return UNRUN
     if args.since is not None:
         since = rm._epoch(args.since)
         if since is None:
@@ -417,9 +467,17 @@ def cmd_friction(args) -> int:
     emit(cands)
     if not args.wf:
         print(T14_NO_WF_LINE)
+    if args.since_phase4:
+        try:
+            since, src = phase4_approval_epoch(rm, path), "마지막 Phase 4 승인"
+        except OSError as exc:
+            print(f"UNRUN: 대화록을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        if since is None:
+            print("경계: 대화록 시작(Phase 4 승인 없음)")
     if since is None:
         since, src = first_event_epoch(rm, path), "대화록 첫 사건"
-    else:
+    elif not args.since_phase4:
         src = "--since"
     for line in record_gap_lines(rm, path, since, src, args.findings_root or os.environ.get("FZ_FINDINGS_ROOT")):
         print(line)
@@ -915,11 +973,68 @@ def self_test() -> int:
             nudge = rm.signal_nudge("fz-code", path, rm._epoch(ts(0)), {"FZ_FINDINGS_ROOT": reg}) or ""
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = cmd_friction(argparse.Namespace(session=sid, projects_root=tmp, wf=[], since=None, findings_root=reg))
+                code = cmd_friction(argparse.Namespace(session=sid, projects_root=tmp, wf=[], since=None, since_phase4=False, findings_root=reg))
         finally:
             rm.record_signals = orig
         expect(code == 0 and "기록 신호 PROBE-SIG 7줄" in nudge and "⚠️ RECORD_GAP PROBE-SIG 7줄" in buf.getvalue(),
                f"end: {nudge!r} · friction: {buf.getvalue()}")
+
+    def ask(uid, header="Phase 4", labels=("진행", "중단"), question="이대로 진행할까요?"):
+        return use(uid, "AskUserQuestion", {"questions": [{"question": question, "header": header, "multiSelect": False,
+                                                            "options": [{"label": x, "description": ""} for x in labels]}]})
+
+    def answer(uid, label, sec, question="이대로 진행할까요?", err=False, parsed=True):
+        row = dict(res(uid, f'Your questions have been answered: "{question}"="{label}".', err), timestamp=ts(sec))
+        if parsed:
+            row["toolUseResult"] = {"questions": [], "answers": {question: label}}
+        return row
+
+    gpt_sig = "GATE-PASS contract_ok issues=2 verdict=revise\n"
+
+    def c_since_phase4(tmp):   # F-972 — 한 세션 두 시도: 앞 시도의 UNRUN 은 경계 밖 · 마지막 승인 뒤 GPT 신호 1 · 뒤 다른 header 질문은 경계가 아니다
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), ask("q1"), answer("q1", "진행", 10), *sig("s1", plug, "UNRUN: 판정 불가\n", 20),
+                         ask("q2"), answer("q2", "진행", 30), *sig("s2", plug, gpt_sig, 40),
+                         ask("q3", header="r3 처분", labels=("기록만",)), answer("q3", "기록만", 50)])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP GPT issues>0 1줄") and "(마지막 Phase 4 승인)" in w[0]
+               and ts(30)[:19] in w[0], f"경계 = 마지막 승인: exit {code} · {out}")
+        code, out = friction(tmp, "--findings-root", reg)
+        expect(code == 0 and len(warns_of(out)) == 2 and "(대화록 첫 사건)" in out, f"플래그 없이(대화록 첫 사건): {out}")
+
+    def c_since_phase4_cancelled(tmp):   # F-972 — 승인 → 신호 → 뒤 Phase 4 질문에 커스텀 · 다른 id · 판독 불가 · 도구 거절 · '중단' → 경계는 앞 승인
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s0", plug, "UNRUN: 앞\n", 5), ask("q1"), answer("q1", "진행", 10),
+                         *sig("s1", plug, "UNRUN: 판정 불가\n", 20),
+                         ask("q2"), answer("q2", "범위를 줄여서 다시", 30),
+                         ask("q3"), answer("qx", "진행", 40),
+                         ask("q4"), answer("q4", "진행", 50, parsed=False),
+                         ask("q5"), answer("q5", "진행", 60, err=True),
+                         ask("q6"), answer("q6", "중단", 70)])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄") and ts(10)[:19] in w[0], f"경계 = 앞 승인(10초): {out}")
+
+    def c_since_phase4_resumed_copy(tmp):   # F-972 · F-981 — 재개 사본이 같은 id 의 질문 · 답을 뒤 시각으로 다시 실어도 경계는 첫 답(10초)
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), ask("q1"), answer("q1", "진행", 10), *sig("s1", plug, "UNRUN: 판정 불가\n", 20),
+                         ask("q1"), answer("q1", "진행", 30)])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄") and ts(10)[:19] in w[0], f"재개 사본: {out}")
+
+    def c_since_phase4_absent(tmp):   # F-972 — 승인 없음(자율 모드 등) → 경계 줄 + 대화록 시작 기준
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 20)])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        expect(code == 0 and "경계: 대화록 시작(Phase 4 승인 없음)" in out.splitlines() and len(warns_of(out)) == 1
+               and "(대화록 첫 사건)" in out, f"승인 없음: {out}")
+
+    def c_since_phase4_conflict(tmp):   # F-972 — --since 와 함께 → exit 2(경계가 둘)
+        transcript(tmp, [human("시작", timestamp=ts(0))])
+        code, out = friction(tmp, "--since-phase4", "--since", ts(0))
+        expect(code == 2 and "함께 주지 않는다" in out and no_verdict(out), f"exit {code}: {out}")
 
     def c_record_gap_boundary(tmp):   # F-793 — 같은 고정 시각 자료로 end(시도 시작) · friction(기본값과 다른 --since) 경계를 지나게 한다
         rm, _ = _siblings()
@@ -1261,6 +1376,11 @@ def self_test() -> int:
                      ("record-gap-external-script", c_record_gap_external_script),
                      ("record-gap-shared-counter", c_record_gap_shared),
                      ("record-gap-boundary", c_record_gap_boundary),
+                     ("record-gap-since-phase4", c_since_phase4),
+                     ("record-gap-since-phase4-cancelled", c_since_phase4_cancelled),
+                     ("record-gap-since-phase4-resumed-copy", c_since_phase4_resumed_copy),
+                     ("record-gap-since-phase4-absent", c_since_phase4_absent),
+                     ("record-gap-since-phase4-conflict", c_since_phase4_conflict),
                      ("friction-no-transcript", c_no_transcript),
                      ("friction-wf-ambiguous", c_wf_ambiguous),
                      ("friction-no-writes", c_no_writes),
@@ -1318,6 +1438,7 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--projects-root", default=None, help="대화록 루트 — 기본 run_metrics.DEFAULT_PROJECTS")
     f.add_argument("--wf", action="append", default=[], metavar="RUN_ID", help="이 세션의 Workflow run(wf_*) — 여러 번 준다")
     f.add_argument("--since", default=None, metavar="ISO", help="기록 신호 대조의 경계 시각 — 기본 대화록 첫 사건 시각")
+    f.add_argument("--since-phase4", action="store_true", help="경계 = 이 대화록의 마지막 Phase 4 승인 답 시각(F-972 · --since 와 함께 쓰지 않는다)")
     f.add_argument("--findings-root", default=None, metavar="DIR", help="레지스트리 루트(entries/) — 기본 env FZ_FINDINGS_ROOT")
     s = sub.add_parser("sweep", help="규칙 원장의 세대 교체 제거 시험 후보")
     s.add_argument("--ledger", required=True, help="규칙 원장 Markdown")

@@ -512,6 +512,10 @@ F-793	scripts/run_metrics.py	has	0건 재측정 미측정
 F-793	scripts/findings_candidates.py	has	counts, why = rm.record_signals(path, since)
 F-793	skills/fz/SKILL.md	has	완료 보고 전에 Workflow 여부와 무관하게
 F-793	skills/fz/SKILL.md	lacks	**Workflow 를 한 번 이상 돈 파이프라인이면**
+F-972	skills/fz/SKILL.md	has	friction --session "$CLAUDE_CODE_SESSION_ID" --since-phase4
+F-972	skills/fz/references/details.md	has	friction --session "$CLAUDE_CODE_SESSION_ID" --since-phase4
+F-972	scripts/findings_candidates.py	has	NOT_APPROVAL = re.compile(r"커스텀|취소|거절|중단|cancel|reject|abort", re.I)
+F-972	mods/fz-guard/hooks/guard.py	has	NOT_APPROVAL = re.compile(r"커스텀|취소|거절|중단|cancel|reject|abort", re.I)
 F-826	modules/fz-gpt-subcommands-core.md	has	--verdict-check "$GATE_VERDICT_FILE" "$LEDGER" --record "$VERIFIED" --prompt-file "$PROMPT" || {
 F-826	modules/fz-gpt-subcommands-core.md	lacks	`gate_check.py --affected-by <바뀐 파일,…> <원장>` 의 `AFFECTED`)를 싣고
 F-826	modules/fz-gpt-subcommands-core.md	has	fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826)
