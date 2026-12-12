@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# diff-parse: not-a-diff — `startswith("-")` 는 셸 명령 단어가 옵션인지 가르는 데만 쓴다(기록 신호 계수). diff 를 파싱하지 않는다
 """run_metrics.py — 스킬 실행 1회(시도 1회)를 한 줄로 남기는 기록기.
 
 무엇을 남기나: 그 실행이 고른 모드 · 추천 · 실효 model · effort · 시작과 끝 · 완료 여부.
