@@ -194,7 +194,7 @@ FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scrip
 python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION_FILE" ${REJECTIONS_FILE:+--rejections "$REJECTIONS_FILE"} ${DEFERRALS_FILE:+--deferrals "$DEFERRALS_FILE"}
 ```
 
-> **근거를 갖춘 기각**(`modules/cross-validation.md` § Reflection Rate 분모 한정 2): Lead 가 고치지 않기로 한 GPT 지적은 `REJECTIONS_FILE`(`{WORK_DIR}/review/rejections.json` — `{"rejections": [{issue_id, evidence: "path:line", reason}]}`)에 쓰고 같은 내용을 `REJECTIONS` 로 프롬프트에 싣는다. 레지스트리로 넘긴 지적은 `DEFERRALS_FILE`(`review/deferrals.json` · 있을 때만)에 쓴다(F-977) — 리뷰 시작 때 앞 리뷰의 이 파일을 지운다(F-983). Rate 는 마지막 줄 `reflection_rate.py` 의 첫 줄을 쓴다 — GPT 가 적은 `feedback_reflection_rate` 는 쓰지 않는다(다르면 WARN) · 임계 판정은 `R=` 숫자가 아니라 `gate=` 칸(반올림 전 값 · vacuous · preliminary · pass · fail · deferred)을 읽는다 · exit 2 는 판정 불가다(통과 아님)
+> **근거를 갖춘 기각**(`modules/cross-validation.md` § Reflection Rate 분모 한정 2): Lead 가 고치지 않기로 한 GPT 지적은 `REJECTIONS_FILE`(`{WORK_DIR}/review/rejections.json` — `{"rejections": [{issue_id, evidence: "path:line", reason}]}`)에 쓰고 같은 내용을 `REJECTIONS` 로 프롬프트에 싣는다. 레지스트리로 넘긴 지적은 `DEFERRALS_FILE`(`review/deferrals.json` · 있을 때만)에 쓴다(F-977) — `validate_sha256`=판정 파일 sha256(F-983). Rate 는 마지막 줄 `reflection_rate.py` 의 첫 줄을 쓴다 — GPT 가 적은 `feedback_reflection_rate` 는 쓰지 않는다(다르면 WARN) · 임계 판정은 `R=` 숫자가 아니라 `gate=` 칸(반올림 전 값 · vacuous · preliminary · pass · fail · deferred)을 읽는다 · exit 2 는 판정 불가다(통과 아님)
 
 ## check -- 커밋 전 빠른 검증
 

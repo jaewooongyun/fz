@@ -548,6 +548,8 @@ F-977	skills/fz-review/SKILL.md	lacks	**N≥10이면 ≥80%, N<10이면 `prelimi
 F-977	modules/feedback-verification.md	has	| `gate=deferred` | 통과 아님(F-977) | N · 비율 행으로 가지 않는다
 F-977	modules/feedback-verification.md	lacks	Feedback Reflection Rate threshold pass? (N<10이면 preliminary
 F-977	scripts/reflection_rate.py	has	gate = "deferred"   # 통과가 아니다
-F-977	skills/fz-review/SKILL.md	has	로 내친 행을 뺀 것)을 싣고 사용자에게 묻는다
+F-984	skills/fz-review/SKILL.md	has	낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣고 사용자에게 묻는다
 F-977	scripts/reflection_rate.py	has	ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
-F-983	modules/fz-gpt-subcommands-core.md	has	리뷰 시작 때 앞 리뷰의 이 파일을 지운다(F-983)
+F-983	modules/fz-gpt-subcommands-core.md	has	`validate_sha256`=판정 파일 sha256(F-983)
+F-983	scripts/reflection_rate.py	has	if not sha or sha != val_sha:
+F-984	scripts/reflection_rate.py	has	print(f"DEFER: {iid} {fid}")

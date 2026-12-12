@@ -375,7 +375,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
 reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단이 먼저 — 미룸도 적용되지 않는다)
 ├─ vacuous · preliminary → Rate는 measurement only, verdict 보류 → Gate 5의 Rate 항목 N/A 처리
 ├─ pass     → Gate 5 통과 (완료)
-├─ deferred → 통과 아님(F-977) — 미룸 목록(review/deferrals.json 의 issue_id → F-ID 중 계산기가 `WARN: 미룸 인정 안 함 — <issue_id>(…)` 로 내친 행을 뺀 것)을 싣고 사용자에게 묻는다.
+├─ deferred → 통과 아님(F-977) — 미룸 목록(계산기가 인정한 행마다 낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣고 사용자에게 묻는다.
 │             받아들이면 그 목록을 완료 보고에 싣고 Phase 7 · 아니면 미룬 지적을 아래 절차로 고친다
 └─ fail     → 에스컬레이션 래더 적용 (참조: modules/execution-modes.md · Workflow 반환 실패는 guides/skill-authoring.md §12)
 ```

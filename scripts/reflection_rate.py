@@ -14,7 +14,7 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
 
 미룸(F-977) = 레지스트리의 열린 엔트리(entries/ 에 있는 F-ID)로 넘긴 지적. 분모에서 빼고 `deferred k` 로 따로 낸다
   ⛔ 인정 조건: --deferrals 파일의 review_id 가 validate 응답의 original_review_id 와 같고(다르거나 없으면 미룸 0)
-     — 그 값은 모델이 쓰는 REV 번호라 리뷰마다 같을 수 있어 앞 리뷰의 미룸 파일을 다 막지 못한다: 리뷰 시작 때 앞 파일을 지운다(F-983)
+     · 그 파일의 validate_sha256 이 --validate 파일 바이트의 sha256 과 같고(review_id 는 모델이 쓰는 REV 번호라 리뷰마다 같을 수 있다 — 다르거나 없으면 미룸 0 · F-983)
      그 행의 finding 이 열린 엔트리다. regressed · 인정된 withdrawn 은 미룰 수 없다. 근거 없는 행은 WARN 뒤 원래 상태로 센다
   판정: regressed ≠ 0 이면 미룸을 적용하지 않는다(기존 판정 그대로) · 미룸을 뺀 나머지가 fail 이면 fail · 그 밖에 미룸이 있으면 gate=deferred
   ⛔ deferred 는 통과가 아니다 — 미룸 목록을 싣고 사용자에게 묻는다(modules/cross-validation.md § Reflection Rate threshold)
@@ -24,16 +24,19 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
                                      [--deferrals review/deferrals.json [--findings-root <레지스트리>]]
   python3 scripts/reflection_rate.py --self-test
 --rejections 파일: {"rejections": [{"issue_id": "ISSUE-003", "evidence": "src/a.swift:12", "reason": "…"}]}
---deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
+--deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "validate_sha256": "<shasum -a 256 그 validate 파일>",
+                  "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
   레지스트리 루트 = --findings-root · 없으면 env FZ_FINDINGS_ROOT · 루트가 없거나 entries/ 를 읽지 못하면 판정 불가(exit 2)
 stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=preliminary · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
   gate = 임계 판정(반올림 전 값) — vacuous(N=0) · preliminary(N<10 · 판정 보류) · pass(≥0.80) · fail · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
   인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
+  인정한 미룸 행마다 다음 줄에 `DEFER: <issue_id> <F-ID>` — 승인 질문은 이 줄들을 싣는다(WARN 으로 거르지 않는다 · F-984)
 exit: 0 계산함 / 2 판정 불가(파일 · 형식 · 중복 id · 모르는 상태 · 레지스트리 조회 실패 — ⛔ 통과 아님)
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -56,6 +59,15 @@ def load(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, json.JSONDecodeError) as e:
+        raise Unrun(f"{path} 를 읽지 못했다 — {e}")
+
+
+def file_sha(path):
+    """--validate 파일 바이트의 sha256 — 미룸 파일이 이 값으로 그 validate 출력에 묶인다(F-983)."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError as e:
         raise Unrun(f"{path} 를 읽지 못했다 — {e}")
 
 
@@ -95,8 +107,9 @@ def open_findings(root):
     return ids
 
 
-def deferral_rows(dfr, val):
-    """미룸 파일 → (행 목록, WARN). review_id 가 validate 응답 original_review_id 와 다르거나 없으면 빈 목록."""
+def deferral_rows(dfr, val, val_sha=None):
+    """미룸 파일 → (행 목록, WARN). review_id 가 validate 응답 original_review_id 와 다르거나 없으면 · validate_sha256 이
+    --validate 파일 바이트의 sha256(val_sha)과 다르거나 없으면 빈 목록 — 앞 리뷰 · 앞 라운드의 미룸 파일이 이 판정에 들지 않는다(F-983)."""
     if dfr is None:
         return [], []
     rows = dfr.get("deferrals") if isinstance(dfr, dict) else None
@@ -105,6 +118,9 @@ def deferral_rows(dfr, val):
     rid = dfr.get("review_id")
     if not rid or rid != val.get("original_review_id"):
         return [], ["deferrals: review_id 불일치 — 미룸 무시"]
+    sha = dfr.get("validate_sha256")
+    if not sha or sha != val_sha:
+        return [], ["deferrals: validate_sha256 불일치 — 이 validate 파일의 미룸이 아니다 · 미룸 무시"]
     return rows, []
 
 
@@ -112,8 +128,8 @@ def gate_of(rate, denom):
     return "vacuous" if rate is None else "preliminary" if denom < GATE_MIN_N else "pass" if rate >= THRESHOLD else "fail"
 
 
-def compute(val, rej=None, dfr=None, findings_root=None):
-    """반환 (요약 줄, WARN 줄 목록, 값 dict)."""
+def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None):
+    """반환 (요약 줄, WARN 줄 목록, 값 dict — accepted = 인정한 (issue_id, F-ID) 목록). val_sha = --validate 파일 바이트 sha256."""
     items = val.get("issue_resolutions") if isinstance(val, dict) else None
     if not isinstance(items, list):
         raise Unrun("issue_resolutions 배열이 없다")
@@ -134,9 +150,9 @@ def compute(val, rej=None, dfr=None, findings_root=None):
         n[st] += 1
     if unlisted:
         warn.append(f"근거를 갖춘 기각 목록 밖의 withdrawn — unresolved 로 셌다: {', '.join(unlisted)}")
-    rows, w = deferral_rows(dfr, val)
+    rows, w = deferral_rows(dfr, val, val_sha)
     warn += w
-    deferred = 0
+    deferred, accepted = 0, []
     if rows and n["regressed"]:
         warn.append("regressed 가 있어 미룸을 적용하지 않는다 — 기존 판정 그대로")
     elif rows:
@@ -153,6 +169,7 @@ def compute(val, rej=None, dfr=None, findings_root=None):
                 warn.append(f"미룸 인정 안 함 — {iid}({fid}): {why} · 원래 상태로 센다")
                 continue
             done.add(iid)
+            accepted.append((iid, fid))
             n[st] -= 1
             deferred += 1
     denom = len(items) - n["withdrawn"] - deferred
@@ -168,7 +185,7 @@ def compute(val, rej=None, dfr=None, findings_root=None):
         gate = "deferred"   # 통과가 아니다 — 미룸 목록을 싣고 묻는다(F-977)
     line = (f"reflection-rate: R={r} N={denom} status={status} gate={gate} · resolved {n['resolved']} · partial {n['partially_resolved']} · "
             f"unresolved {n['unresolved']} · regressed {n['regressed']} · withdrawn {n['withdrawn']}" + (f" · deferred {deferred}" if deferred else ""))
-    return line, warn, {"rate": rate, "n": denom, "status": status, "gate": gate, "deferred": deferred, **n}
+    return line, warn, {"rate": rate, "n": denom, "status": status, "gate": gate, "deferred": deferred, "accepted": accepted, **n}
 
 
 def self_test() -> int:
@@ -245,25 +262,29 @@ def self_test() -> int:
             d["original_review_id"] = "rv-2"
             return d
 
-        def df(*pairs, rid="rv-2"):
-            return {"review_id": rid, "deferrals": [{"issue_id": i, "finding": f} for i, f in pairs]}
+        def df(*pairs, rid="rv-2", sha="selftest"):
+            d = {"review_id": rid, "deferrals": [{"issue_id": i, "finding": f} for i, f in pairs]}
+            return d if sha is None else {**d, "validate_sha256": sha}
+
+        def cmpd(*a, val_sha="selftest", **k):   # 미룸 셀의 --validate 파일 sha256 자리 — df 기본값과 같다
+            return compute(*a, val_sha=val_sha, **k)
 
         eleven = ("resolved",) * 8 + ("unresolved",) * 3
         three = (("ISSUE-009", "F-901"), ("ISSUE-010", "F-901"), ("ISSUE-011", "F-901"))
-        line, w, x = compute(vd(*eleven), dfr=df(*three), findings_root=reg)
-        base_line = compute(vd(*eleven))[0]
+        line, w, x = cmpd(vd(*eleven), dfr=df(*three), findings_root=reg)
+        base_line = cmpd(vd(*eleven))[0]
         case("deferred-only-remaining — 11건(resolved 8 · 미룸 3) → gate=deferred · N=8 · deferred 3 (미룸 없으면 R=0.727 N=11 fail)",
              x["gate"] == "deferred" and x["n"] == 8 and line.endswith(" · deferred 3") and base_line.startswith("reflection-rate: R=0.727 N=11 ")
              and " gate=fail " in base_line, (line, base_line))
-        line, _, x = compute(vd(*(("resolved",) * 6 + ("unresolved",) * 5)), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
+        line, _, x = cmpd(vd(*(("resolved",) * 6 + ("unresolved",) * 5)), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
         case("deferred-remaining-fail-stays-fail — 유효 미룸 1 + 나머지 R=0.6 N=10 → gate=fail · deferred 1",
              x["gate"] == "fail" and x["deferred"] == 1 and x["n"] == 10, line)
-        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", "F-999")), findings_root=reg)
+        line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", "F-999")), findings_root=reg)
         case("deferred-needs-open-entry — 열린 엔트리가 아닌 F-ID 는 미룸이 아니다(WARN · 원래 상태)",
              x["deferred"] == 0 and line == base_line and any("열린 레지스트리 엔트리가 아니다" in s for s in w), (line, w))
-        line, w, x = compute(vd("resolved", "regressed"), dfr=df(("ISSUE-002", "F-901")), findings_root=reg)
+        line, w, x = cmpd(vd("resolved", "regressed"), dfr=df(("ISSUE-002", "F-901")), findings_root=reg)
         case("deferred-not-regressed — regressed 행은 미룰 수 없다(regressed 로 센다)",
-             x["deferred"] == 0 and x["regressed"] == 1 and line == compute(vd("resolved", "regressed"))[0] and bool(w), (line, w))
+             x["deferred"] == 0 and x["regressed"] == 1 and line == cmpd(vd("resolved", "regressed"))[0] and bool(w), (line, w))
         saved = os.environ.get("FZ_FINDINGS_ROOT")
         try:
             os.environ["FZ_FINDINGS_ROOT"] = other
@@ -275,30 +296,56 @@ def self_test() -> int:
         case("deferred-root-flag-over-env — 플래그 루트가 env 보다 먼저 · 플래그 없으면 env",
              "deferred" not in ok_main[1] and e_main[1].endswith(" · deferred 1") and "deferred" not in f_main[1],
              (ok_main, e_main, f_main))
-        line, w, x = compute(vd(*eleven), dfr=df(*three, rid="rv-1"), findings_root=reg)
+        line, w, x = cmpd(vd(*eleven), dfr=df(*three, rid="rv-1"), findings_root=reg)
         case("deferred-stale-review-id-ignored — 앞 리뷰 review_id 의 미룸 파일 → 미룸 0 · 원래 판정 · 한 줄 알림",
              x["deferred"] == 0 and line == base_line and "deferrals: review_id 불일치 — 미룸 무시" in w, (line, w))
         os.makedirs(os.path.join(reg, "entries", "F-903-dir.md"))
         for n in ("F-9040-four-digits.md", "F-905a-suffix.md"):
             open(os.path.join(reg, "entries", n), "w").close()
-        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", "F-903"), ("ISSUE-010", "F-9040"), ("ISSUE-011", "F-905a")), findings_root=reg)
+        line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", "F-903"), ("ISSUE-010", "F-9040"), ("ISSUE-011", "F-905a")), findings_root=reg)
         case("deferred-entry-id-grammar — 엔트리는 세 자리 ID(+접미 a-z) · slug · 파일만: 폴더 F-903 · 네 자리 F-9040 거부 · F-905a 인정",
              x["deferred"] == 1 and sum("열린 레지스트리 엔트리가 아니다" in s for s in w) == 2 and "ISSUE-011" not in " ".join(w), (line, w))
-        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", ["F-901"]), ("ISSUE-010", {"id": "F-901"})), findings_root=reg)
+        line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", ["F-901"]), ("ISSUE-010", {"id": "F-901"})), findings_root=reg)
         case("deferred-finding-not-string — finding 이 목록 · 사전이면 그 행만 WARN · 원래 상태(계산은 끝난다)",
              x["deferred"] == 0 and line == base_line and sum("F-ID 문자열이 아니다" in s for s in w) == 2, (line, w))
-        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", "F-901"), ("ISSUE-009", "F-901")), findings_root=reg)
+        line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", "F-901"), ("ISSUE-009", "F-901")), findings_root=reg)
         case("deferred-duplicate-issue-once — 같은 issue_id 두 행은 한 번만 미룬다(둘째 행 WARN)",
              x["deferred"] == 1 and sum("같은 issue_id 중복" in s for s in w) == 1, (line, w))
         wd = vd(*(eleven + ("withdrawn",)))
-        line, w, x = compute(wd, rj("ISSUE-012"), dfr=df(("ISSUE-012", "F-901")), findings_root=reg)
+        line, w, x = cmpd(wd, rj("ISSUE-012"), dfr=df(("ISSUE-012", "F-901")), findings_root=reg)
         case("deferred-not-withdrawn — 인정된 withdrawn 은 이미 분모 밖이라 미루지 않는다(WARN · 판정 그대로)",
-             x["deferred"] == 0 and x["withdrawn"] == 1 and line == compute(wd, rj("ISSUE-012"))[0]
+             x["deferred"] == 0 and x["withdrawn"] == 1 and line == cmpd(wd, rj("ISSUE-012"))[0]
              and any("이미 분모 밖(withdrawn)" in s for s in w), (line, w))
         sts = ("resolved",) * 10 + ("unresolved", "regressed")
-        line, w, x = compute(vd(*sts), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
+        line, w, x = cmpd(vd(*sts), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
         case("deferred-with-regressed — 유효 미룸 + 별도 regressed → 미룸 적용 안 함 · 기존 판정 그대로",
-             x["deferred"] == 0 and line == compute(vd(*sts))[0] and any("regressed 가 있어" in s for s in w), (line, w))
+             x["deferred"] == 0 and line == cmpd(vd(*sts))[0] and any("regressed 가 있어" in s for s in w), (line, w))
+        line, w, x = cmpd(vd(*eleven), dfr=df(*three, sha="sha-of-earlier-round"), findings_root=reg)
+        x2 = cmpd(vd(*eleven), dfr=df(*three, sha=None), findings_root=reg)[2]
+        x3 = compute(vd(*eleven), dfr=df(*three, sha=None), findings_root=reg)[2]
+        case("deferred-stale-validate-sha-ignored — 같은 review_id 라도 validate_sha256 이 이 validate 파일 값과 다르거나 없으면 미룸 0 · 원래 판정 · 한 줄 알림(F-983)",
+             x["deferred"] == 0 and line == base_line and any("validate_sha256 불일치" in s for s in w) and x2["deferred"] == 0 and x3["deferred"] == 0,
+             (line, w, x2["deferred"], x3["deferred"]))
+        vpath, dpath = os.path.join(td, "v.json"), os.path.join(td, "d.json")
+        with open(vpath, "w", encoding="utf-8") as f:
+            json.dump(vd(*eleven), f)
+        with open(vpath, "rb") as f:
+            good = hashlib.sha256(f.read()).hexdigest()
+        with open(dpath, "w", encoding="utf-8") as f:
+            json.dump(df(("ISSUE-009", "F-901"), sha=good), f)
+        argv = ["--validate", vpath, "--deferrals", dpath, "--findings-root", reg]
+        l1 = main_args(argv, None, None)[1]
+        with open(vpath, "a", encoding="utf-8") as f:
+            f.write("\n")   # 다음 라운드 출력 — 바이트가 다르다
+        l2 = main_args(argv, None, None)[1]
+        case("deferred-sha-binds-validate-file — 미룸은 validate_sha256 = --validate 파일 바이트 sha256 일 때만 · 한 바이트 다른 출력엔 미룸 0(F-983)",
+             l1.endswith(" · deferred 1") and l2 == base_line, (l1, l2))
+        rc, _, out = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], vd(*eleven),
+                               df(("ISSUE-009", "F-901"), ("ISSUE-009", "F-901"), ("ISSUE-010", "F-999")))
+        none = main_args(["--validate", "-"], vd(*eleven), None)[2]
+        case("deferred-accepted-lines — 인정한 미룸만 `DEFER: <issue_id> <F-ID>` 한 줄씩 · 중복 둘째 행 · 열리지 않은 엔트리 행 · 미룸 없는 실행엔 없다(F-984)",
+             rc == 0 and [s for s in out if s.startswith("DEFER")] == ["DEFER: ISSUE-009 F-901"] and not any(s.startswith("DEFER") for s in none),
+             (out, none))
         real = os.scandir
 
         def eio(*_a, **_k):
@@ -315,18 +362,21 @@ def self_test() -> int:
 
 
 def main_args(argv, val, dfr):
-    """셀용 — main 을 argv 로 돌리되 `-` 자리는 차례로 val · dfr 로 읽는다. 반환 (exit, stdout 첫 줄)."""
+    """셀용 — main 을 argv 로 돌리되 `-` 자리는 차례로 val · dfr 로 읽는다(`-` 의 sha256 자리는 "selftest").
+    반환 (exit, stdout 첫 줄, stdout 줄 목록)."""
     import contextlib
     import io
-    global load
-    real, buf, queue = load, io.StringIO(), [val, dfr]
+    global load, file_sha
+    real, real_sha, buf, queue = load, file_sha, io.StringIO(), [val, dfr]
     load = lambda path: queue.pop(0) if path == "-" else real(path)  # noqa: E731
+    file_sha = lambda path: "selftest" if path == "-" else real_sha(path)  # noqa: E731
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             rc = main(argv)
     finally:
-        load = real
-    return rc, (buf.getvalue().splitlines() or [""])[0]
+        load, file_sha = real, real_sha
+    lines = buf.getvalue().splitlines() or [""]
+    return rc, lines[0], lines
 
 
 def main(argv=None) -> int:
@@ -344,12 +394,14 @@ def main(argv=None) -> int:
         return 2
     try:
         val = load(a.validate)
-        line, warn, _ = compute(val, load(a.rejections) if a.rejections else None, load(a.deferrals) if a.deferrals else None,
-                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"))
+        line, warn, x = compute(val, load(a.rejections) if a.rejections else None, load(a.deferrals) if a.deferrals else None,
+                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"), file_sha(a.validate) if a.deferrals else None)
     except Unrun as e:
         print(f"UNRUN: {e} (⛔ 통과 아님)", file=sys.stderr)
         return 2
     print(line)
+    for iid, fid in x["accepted"]:
+        print(f"DEFER: {iid} {fid}")
     for w in warn:
         print(f"WARN: {w}")
     return 0
