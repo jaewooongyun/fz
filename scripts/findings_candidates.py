@@ -871,6 +871,21 @@ def self_test() -> int:
             expect(code == 0 and len(w) == 1 and w[0].startswith(f"⚠️ RECORD_GAP {kind} 1줄 — ") and "(대화록 첫 사건)" in w[0]
                    and out.splitlines()[-1] == T13_LINE, f"{kind} 단독: exit {code} · {out}")
 
+    def c_record_gap_non_entry_names(tmp):   # F-986 — 경계 뒤 바뀐 것이 .md 이름 폴더 · 문법 밖 이름(notes.md · 네 자리 ID)뿐이면 새 엔트리 0 → 경고 그대로
+        reg = registry(tmp)
+        at = (t0 + datetime.timedelta(seconds=20)).timestamp()
+        for name in ("F-902-dir.md", "notes.md", "F-9040-four-digits.md"):
+            p = os.path.join(reg, "entries", name)
+            if name == "F-902-dir.md":
+                os.makedirs(p)
+            else:
+                put(p, "---\nid: F-902\n---\n")
+            os.utime(p, (at, at))
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 10)])
+        code, out = friction(tmp, "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄 — "), f"엔트리 아닌 이름만: exit {code} · {out}")
+
     def c_record_gap_quiet(tmp):   # F-793 — 경계 뒤 쓴 엔트리가 있으면 경고 없음
         reg = registry(tmp, ("F-001-a.md", 20))
         transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 10)])
@@ -1388,6 +1403,7 @@ def self_test() -> int:
                      ("record-gap-shared-counter", c_record_gap_shared),
                      ("record-gap-boundary", c_record_gap_boundary),
                      ("record-gap-since-phase4", c_since_phase4), ("record-gap-since-phase4-blob-first", c_since_phase4_blob_first),
+                     ("record-gap-non-entry-names", c_record_gap_non_entry_names),
                      ("record-gap-since-phase4-cancelled", c_since_phase4_cancelled),
                      ("record-gap-since-phase4-resumed-copy", c_since_phase4_resumed_copy),
                      ("record-gap-since-phase4-absent", c_since_phase4_absent),

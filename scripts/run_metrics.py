@@ -648,6 +648,7 @@ SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
 PLUGIN_SCRIPT = re.compile(r"([^\s=;|&<>]*)scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")   # 괄호는 칸 안 — `$(pwd)/scripts/…` 를 끊지 않는다
 SHELL_OPS = re.compile(r"[=;|&<>]")   # 셸 연산자 — 이것이 든 단어는 경로가 아니라 안쪽 스크립트(`bash -c "…"`)다
+ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
 
 
@@ -761,7 +762,8 @@ def registry_entries(root):
 
 
 def entries_written_since(root, since):
-    """레지스트리 entries/*.md 가운데 mtime 이 since(epoch) 이상인 파일 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None.
+    """레지스트리 엔트리(이름 문법 F-NNN[a-z]-slug.md 인 파일 — .md 이름 폴더 · 문법 밖 이름은 아니다 · F-986) 가운데 mtime 이
+    since(epoch) 이상인 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None.
     사라진 파일(끊어진 링크 · 그 사이 지움)은 없는 엔트리로 건너뛰고, 그 밖의 조회 실패(폴더 · 엔트리 권한 등)는 OSError 로 올린다 —
     호출자가 미측정으로 낸다. 순회는 os.scandir 다(glob 은 폴더를 읽지 못해도 빈 목록을 낸다 · F-793)."""
     entries = registry_entries(root)
@@ -770,10 +772,10 @@ def entries_written_since(root, since):
     n = 0
     with os.scandir(entries) as it:
         for e in it:
-            if e.name.startswith(".") or not e.name.endswith(".md"):
+            if not (e.name.endswith(".md") and ENTRY_SLUG.match(e.name[:-3])):
                 continue
             try:
-                n += e.stat().st_mtime >= since
+                n += e.is_file() and e.stat().st_mtime >= since
             except FileNotFoundError:   # 끊어진 링크 · 그 사이 지워진 파일 — 없는 엔트리다
                 continue
     return n
