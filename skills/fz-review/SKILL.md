@@ -372,11 +372,12 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
 ### 반복 조건
 
 ```
-N (GPT 제기 이슈 수) >= 10 ?
-├─ NO  → preliminary — Rate는 measurement only, verdict 보류 → Gate 5의 Rate 항목 N/A 처리
-└─ YES → Reflection Rate >= 80%?
-         ├─ YES → Gate 5 통과 (완료)
-         └─ NO  → 에스컬레이션 래더 적용 (참조: modules/execution-modes.md · Workflow 반환 실패는 guides/skill-authoring.md §12)
+reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단이 먼저 — 미룸도 적용되지 않는다)
+├─ vacuous · preliminary → Rate는 measurement only, verdict 보류 → Gate 5의 Rate 항목 N/A 처리
+├─ pass     → Gate 5 통과 (완료)
+├─ deferred → 통과 아님(F-977) — 미룸 목록(review/deferrals.json 의 issue_id → F-ID)을 싣고 사용자에게 묻는다.
+│             받아들이면 그 목록을 완료 보고에 싣고 Phase 7 · 아니면 미룬 지적을 아래 절차로 고친다
+└─ fail     → 에스컬레이션 래더 적용 (참조: modules/execution-modes.md · Workflow 반환 실패는 guides/skill-authoring.md §12)
 ```
 > 정본: `modules/cross-validation.md §Reflection Rate threshold`. ⛔ N<10에서 Rate 미달을 이유로 반복 루프를 돌리지 않는다 (통계적 소음).
 
@@ -394,14 +395,14 @@ N (GPT 제기 이슈 수) >= 10 ?
 ### Gate 5: Final Quality
 - [ ] 모든 Critical 이슈 수정 완료?
 - [ ] 최종 빌드 성공? (modules/build.md 절차)
-- [ ] Reflection Rate — **N≥10이면 ≥80%, N<10이면 `preliminary` 기록 후 N/A** (정본: `cross-validation.md §Reflection Rate threshold`)
+- [ ] Reflection Rate — `gate=` 칸: pass · vacuous · preliminary(N/A 기록)는 통과 · `deferred` 는 사용자가 미룸을 받아들였을 때만 · fail 은 미통과 (정본: `cross-validation.md §Reflection Rate threshold`)
 - [ ] 최대 반복 횟수 미초과?
 - [ ] ⛔ 아티팩트 기록 완료? (티켓 폴더: 파일, 저장 없이 진행: 건너뜀)
 - [ ] ⛔ `[미측정: 자동화 불가]` 시나리오마다 수동 이관 줄(`수동 이관: 요청 · 결과 · 거절`)이 있는가? — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_unmeasured_handoff.py" {리뷰 보고}` exit 0 (F-524: 측정 못 한 구역을 넘기지 않아 그 구역의 결함이 리뷰 뒤에 발견됐다)
 
 ## Phase 7: Completion (완료 처리)
 
-Gate 5 통과 후:
+Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 — 미룸 목록을 완료 보고에 싣는다):
 1. **잔여 작업 확인**: sequential-thinking → 완료 체크리스트 (Gate 통과, 미해결 이슈, 범위 외 변경) (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
 2. **최종 이슈 보고 정리**: Issue Tracker 이슈를 상태별로 묶는다(상태 정의 `modules/session.md` § 이슈 상태 머신) — 보고 형식은 3번 아티팩트(`self-review.md` · `--render` 면 `review.json`)다(F-474)
 3. **아티팩트 기록** (티켓 폴더(WORK_DIR) 활성 시): `{WORK_DIR}/review/self-review.md` + `index.md` 업데이트

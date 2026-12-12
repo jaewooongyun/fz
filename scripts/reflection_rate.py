@@ -12,18 +12,29 @@ GPT 가 적은 `feedback_reflection_rate` 숫자는 쓰지 않는다 — 상태 
 Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
 표본 상태: N<10 preliminary · 10≤N<30 provisional · N≥30 stable
 
+미룸(F-977) = 레지스트리의 열린 엔트리(entries/ 에 있는 F-ID)로 넘긴 지적. 분모에서 빼고 `deferred k` 로 따로 낸다
+  ⛔ 인정 조건: --deferrals 파일의 review_id 가 validate 응답의 original_review_id 와 같고(다르거나 없으면 미룸 0 · 앞 리뷰 파일 재사용 방지)
+     그 행의 finding 이 열린 엔트리다. regressed · 인정된 withdrawn 은 미룰 수 없다. 근거 없는 행은 WARN 뒤 원래 상태로 센다
+  판정: regressed ≠ 0 이면 미룸을 적용하지 않는다(기존 판정 그대로) · 미룸을 뺀 나머지가 fail 이면 fail · 그 밖에 미룸이 있으면 gate=deferred
+  ⛔ deferred 는 통과가 아니다 — 미룸 목록을 싣고 사용자에게 묻는다(modules/cross-validation.md § Reflection Rate threshold)
+
 사용:
   python3 scripts/reflection_rate.py --validate gpt-validate.json [--rejections review/rejections.json]
+                                     [--deferrals review/deferrals.json [--findings-root <레지스트리>]]
   python3 scripts/reflection_rate.py --self-test
 --rejections 파일: {"rejections": [{"issue_id": "ISSUE-003", "evidence": "src/a.swift:12", "reason": "…"}]}
+--deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
+  레지스트리 루트 = --findings-root · 없으면 env FZ_FINDINGS_ROOT · 루트가 없거나 entries/ 를 읽지 못하면 판정 불가(exit 2)
 stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=preliminary · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
-  gate = 임계 판정(반올림 전 값) — vacuous(N=0) · preliminary(N<10 · 판정 보류) · pass(≥0.80) · fail. 게이트는 R 숫자가 아니라 이 칸을 읽는다
-exit: 0 계산함 / 2 판정 불가(파일 · 형식 · 중복 id · 모르는 상태 — ⛔ 통과 아님)
+  gate = 임계 판정(반올림 전 값) — vacuous(N=0) · preliminary(N<10 · 판정 보류) · pass(≥0.80) · fail · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
+  인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
+exit: 0 계산함 / 2 판정 불가(파일 · 형식 · 중복 id · 모르는 상태 · 레지스트리 조회 실패 — ⛔ 통과 아님)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 
@@ -63,7 +74,41 @@ def accepted_ids(rej):
     return ok, weak
 
 
-def compute(val, rej=None):
+def open_findings(root):
+    """레지스트리 entries/ 의 F-ID 집합(파일 이름 `F-123-…md` 의 앞 토막). 루트 없음 · entries/ 없음 · 조회 실패는 판정 불가다 —
+    미룸을 근거 없이 인정하지도, 조용히 0 으로 만들지도 않는다. 순회는 os.scandir(glob 은 읽지 못한 폴더를 빈 목록으로 낸다 · F-793)."""
+    if not root:
+        raise Unrun("미룸을 대조할 레지스트리 루트가 없다(--findings-root · FZ_FINDINGS_ROOT)")
+    ids = set()
+    try:
+        with os.scandir(os.path.join(root, "entries")) as it:
+            for e in it:
+                m = re.match(r"(F-\d+)[-.]", e.name)
+                if m and e.name.endswith(".md"):
+                    ids.add(m.group(1))
+    except OSError as e:
+        raise Unrun(f"레지스트리 entries/ 를 읽지 못했다 — {e}")
+    return ids
+
+
+def deferral_rows(dfr, val):
+    """미룸 파일 → (행 목록, WARN). review_id 가 validate 응답 original_review_id 와 다르거나 없으면 빈 목록."""
+    if dfr is None:
+        return [], []
+    rows = dfr.get("deferrals") if isinstance(dfr, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("issue_id"), str) for r in rows):
+        raise Unrun("deferrals 파일에 deferrals 배열(issue_id 가 있는 행)이 없다")
+    rid = dfr.get("review_id")
+    if not rid or rid != val.get("original_review_id"):
+        return [], ["deferrals: review_id 불일치 — 미룸 무시"]
+    return rows, []
+
+
+def gate_of(rate, denom):
+    return "vacuous" if rate is None else "preliminary" if denom < GATE_MIN_N else "pass" if rate >= THRESHOLD else "fail"
+
+
+def compute(val, rej=None, dfr=None, findings_root=None):
     """반환 (요약 줄, WARN 줄 목록, 값 dict)."""
     items = val.get("issue_resolutions") if isinstance(val, dict) else None
     if not isinstance(items, list):
@@ -85,7 +130,27 @@ def compute(val, rej=None):
         n[st] += 1
     if unlisted:
         warn.append(f"근거를 갖춘 기각 목록 밖의 withdrawn — unresolved 로 셌다: {', '.join(unlisted)}")
-    denom = len(items) - n["withdrawn"]
+    rows, w = deferral_rows(dfr, val)
+    warn += w
+    deferred = 0
+    if rows and n["regressed"]:
+        warn.append("regressed 가 있어 미룸을 적용하지 않는다 — 기존 판정 그대로")
+    elif rows:
+        opened = open_findings(findings_root)
+        final = {it.get("issue_id"): ("unresolved" if it.get("issue_id") in unlisted else it.get("resolution_status")) for it in items}
+        done = set()
+        for r in rows:
+            iid, fid, st = r["issue_id"], r.get("finding"), final.get(r["issue_id"])
+            why = ("판정에 없는 issue_id" if st is None else "regressed 는 미룰 수 없다" if st == "regressed"
+                   else "이미 분모 밖(withdrawn)" if st == "withdrawn" else "같은 issue_id 중복" if iid in done
+                   else "열린 레지스트리 엔트리가 아니다" if fid not in opened else None)
+            if why:
+                warn.append(f"미룸 인정 안 함 — {iid}({fid}): {why} · 원래 상태로 센다")
+                continue
+            done.add(iid)
+            n[st] -= 1
+            deferred += 1
+    denom = len(items) - n["withdrawn"] - deferred
     rate = None if denom == 0 else (n["resolved"] + 0.5 * n["partially_resolved"]) / denom
     status = "vacuous" if denom == 0 else "preliminary" if denom < 10 else "provisional" if denom < 30 else "stable"
     gpt = val.get("feedback_reflection_rate")
@@ -93,10 +158,12 @@ def compute(val, rej=None):
         warn.append(f"GPT 가 적은 feedback_reflection_rate {gpt} ≠ 상태 칸 재계산 {rate:.2f} — 재계산 값을 쓴다")
     r = "N/A" if rate is None else f"{rate:.3f}"
     # 임계 판정은 반올림 전 값으로 — 0.795 가 R=0.80 으로 찍혀 통과로 읽히지 않게(GPT check P2)
-    gate = "vacuous" if rate is None else "preliminary" if denom < GATE_MIN_N else "pass" if rate >= THRESHOLD else "fail"
+    gate = gate_of(rate, denom)
+    if deferred and gate != "fail":
+        gate = "deferred"   # 통과가 아니다 — 미룸 목록을 싣고 묻는다(F-977)
     line = (f"reflection-rate: R={r} N={denom} status={status} gate={gate} · resolved {n['resolved']} · partial {n['partially_resolved']} · "
-            f"unresolved {n['unresolved']} · regressed {n['regressed']} · withdrawn {n['withdrawn']}")
-    return line, warn, {"rate": rate, "n": denom, "status": status, "gate": gate, **n}
+            f"unresolved {n['unresolved']} · regressed {n['regressed']} · withdrawn {n['withdrawn']}" + (f" · deferred {deferred}" if deferred else ""))
+    return line, warn, {"rate": rate, "n": denom, "status": status, "gate": gate, "deferred": deferred, **n}
 
 
 def self_test() -> int:
@@ -161,23 +228,102 @@ def self_test() -> int:
     case("threshold-before-rounding — 0.795(N=100)는 gate=fail · 0.80(N=10) pass · 0.40(N=10) fail · N<10 preliminary(판정 보류)",
          [x["gate"] for x in g] == ["fail", "pass", "fail", "preliminary"] and compute(v(*(("resolved",) * 79 + ("partially_resolved",) + ("unresolved",) * 20)))[0].startswith("reflection-rate: R=0.795"),
          [(round(x["rate"], 4), x["gate"]) for x in g])
+    with tempfile.TemporaryDirectory() as td:
+        reg, other = os.path.join(td, "reg"), os.path.join(td, "other")
+        for d in (reg, other):
+            os.makedirs(os.path.join(d, "entries"))
+        open(os.path.join(reg, "entries", "F-901-open.md"), "w").close()
+        open(os.path.join(other, "entries", "F-902-elsewhere.md"), "w").close()
+
+        def vd(*sts):
+            d = v(*sts)
+            d["original_review_id"] = "rv-2"
+            return d
+
+        def df(*pairs, rid="rv-2"):
+            return {"review_id": rid, "deferrals": [{"issue_id": i, "finding": f} for i, f in pairs]}
+
+        eleven = ("resolved",) * 8 + ("unresolved",) * 3
+        three = (("ISSUE-009", "F-901"), ("ISSUE-010", "F-901"), ("ISSUE-011", "F-901"))
+        line, w, x = compute(vd(*eleven), dfr=df(*three), findings_root=reg)
+        base_line = compute(vd(*eleven))[0]
+        case("deferred-only-remaining — 11건(resolved 8 · 미룸 3) → gate=deferred · N=8 · deferred 3 (미룸 없으면 R=0.727 N=11 fail)",
+             x["gate"] == "deferred" and x["n"] == 8 and line.endswith(" · deferred 3") and base_line.startswith("reflection-rate: R=0.727 N=11 ")
+             and " gate=fail " in base_line, (line, base_line))
+        line, _, x = compute(vd(*(("resolved",) * 6 + ("unresolved",) * 5)), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
+        case("deferred-remaining-fail-stays-fail — 유효 미룸 1 + 나머지 R=0.6 N=10 → gate=fail · deferred 1",
+             x["gate"] == "fail" and x["deferred"] == 1 and x["n"] == 10, line)
+        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", "F-999")), findings_root=reg)
+        case("deferred-needs-open-entry — 열린 엔트리가 아닌 F-ID 는 미룸이 아니다(WARN · 원래 상태)",
+             x["deferred"] == 0 and line == base_line and any("열린 레지스트리 엔트리가 아니다" in s for s in w), (line, w))
+        line, w, x = compute(vd("resolved", "regressed"), dfr=df(("ISSUE-002", "F-901")), findings_root=reg)
+        case("deferred-not-regressed — regressed 행은 미룰 수 없다(regressed 로 센다)",
+             x["deferred"] == 0 and x["regressed"] == 1 and line == compute(vd("resolved", "regressed"))[0] and bool(w), (line, w))
+        saved = os.environ.get("FZ_FINDINGS_ROOT")
+        try:
+            os.environ["FZ_FINDINGS_ROOT"] = other
+            ok_main = main_args(["--validate", "-", "--deferrals", "-"], vd(*eleven), df(("ISSUE-009", "F-901")))
+            e_main = main_args(["--validate", "-", "--deferrals", "-"], vd(*eleven), df(("ISSUE-009", "F-902")))
+            f_main = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], vd(*eleven), df(("ISSUE-009", "F-902")))
+        finally:
+            os.environ.pop("FZ_FINDINGS_ROOT", None) if saved is None else os.environ.__setitem__("FZ_FINDINGS_ROOT", saved)
+        case("deferred-root-flag-over-env — 플래그 루트가 env 보다 먼저 · 플래그 없으면 env",
+             "deferred" not in ok_main[1] and e_main[1].endswith(" · deferred 1") and "deferred" not in f_main[1],
+             (ok_main, e_main, f_main))
+        line, w, x = compute(vd(*eleven), dfr=df(*three, rid="rv-1"), findings_root=reg)
+        case("deferred-stale-review-id-ignored — 앞 리뷰 review_id 의 미룸 파일 → 미룸 0 · 원래 판정 · 한 줄 알림",
+             x["deferred"] == 0 and line == base_line and "deferrals: review_id 불일치 — 미룸 무시" in w, (line, w))
+        sts = ("resolved",) * 10 + ("unresolved", "regressed")
+        line, w, x = compute(vd(*sts), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
+        case("deferred-with-regressed — 유효 미룸 + 별도 regressed → 미룸 적용 안 함 · 기존 판정 그대로",
+             x["deferred"] == 0 and line == compute(vd(*sts))[0] and any("regressed 가 있어" in s for s in w), (line, w))
+        real = os.scandir
+
+        def eio(*_a, **_k):
+            raise OSError(5, "Input/output error")
+        os.scandir = eio
+        try:
+            rc_eio = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], vd(*eleven), df(("ISSUE-009", "F-901")))[0]
+        finally:
+            os.scandir = real
+        rc_none = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", os.path.join(td, "none")], vd(*eleven), df(("ISSUE-009", "F-901")))[0]
+        case("deferred-registry-error-exit2 — 레지스트리 조회 실패(EIO 주입 · entries/ 없음) → exit 2", rc_eio == 2 and rc_none == 2, (rc_eio, rc_none))
     print(f"self-test {sum(cases)}/{len(cases)} passed")
     return 0 if all(cases) else 1
 
 
-def main() -> int:
+def main_args(argv, val, dfr):
+    """셀용 — main 을 argv 로 돌리되 `-` 자리는 차례로 val · dfr 로 읽는다. 반환 (exit, stdout 첫 줄)."""
+    import contextlib
+    import io
+    global load
+    real, buf, queue = load, io.StringIO(), [val, dfr]
+    load = lambda path: queue.pop(0) if path == "-" else real(path)  # noqa: E731
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            rc = main(argv)
+    finally:
+        load = real
+    return rc, (buf.getvalue().splitlines() or [""])[0]
+
+
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--validate")
     ap.add_argument("--rejections")
+    ap.add_argument("--deferrals")
+    ap.add_argument("--findings-root")
     ap.add_argument("--self-test", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
     if not a.validate:
         print("UNRUN: --validate 가 필요하다 (또는 --self-test)", file=sys.stderr)
         return 2
     try:
-        line, warn, _ = compute(load(a.validate), load(a.rejections) if a.rejections else None)
+        val = load(a.validate)
+        line, warn, _ = compute(val, load(a.rejections) if a.rejections else None, load(a.deferrals) if a.deferrals else None,
+                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"))
     except Unrun as e:
         print(f"UNRUN: {e} (⛔ 통과 아님)", file=sys.stderr)
         return 2

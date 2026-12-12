@@ -251,9 +251,7 @@ Claude + GPT 교차 검증:
 | 미사용 (off · CLI 없음) | 추적 없음 — N/A(GPT 이슈 0건이 아니라 GPT 부재) | 사용자 직접 판단 |
 | 켬 (light · full) | Reflection Rate 추적 (N<10이면 preliminary) | N≥10에서만 ≥80% gating. N=0이면 vacuous pass |
 
-> 예시 1 (N≥10): GPT 5 이슈 / Claude 4 반영 → 80% (provisional or stable, threshold pass)
-> 예시 2 (N<10, current): N=5에서 81-86% → preliminary, no verdict gating
-> 예시 3: GPT 0 이슈 → N/A (vacuous pass)
+> ⛔ `gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적을 분모에서 뺀 나머지가 fail 이 아닐 때다. 통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다 · regressed 가 있으면 미룸을 적용하지 않는다
 
 ---
 
