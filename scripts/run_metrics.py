@@ -645,19 +645,21 @@ def findings_nudge(work_dir, since, env):
 
 SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
-PLUGIN_SCRIPT = re.compile(r"([^\s=;|&()<>]*)scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")
+PLUGIN_SCRIPT = re.compile(r"([^\s=;|&<>]*)scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")   # 괄호는 칸 안 — `$(pwd)/scripts/…` 를 끊지 않는다
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
 
 
 def _plugin_command(cmd: str) -> bool:
     """플러그인 scripts/ 실행 파일을 부른 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다.
-    글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 · 변수($FZ_PLUGIN_ROOT 등) · 상대 경로는 basename 으로 본다."""
+    글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 · 변수 · 명령 치환($FZ_PLUGIN_ROOT · $(pwd) 등)으로 시작하는 경로와
+    상대 경로는 basename 으로 본다(⛔ 따옴표 안 공백이 든 외부 절대 경로는 칸이 갈려 상대 경로로 읽힌다 — 알려진 한계)."""
     if "--self-test" in cmd or "run.sh" in cmd:
         return False
     home = os.path.realpath(PLUGIN_ROOT)
     for prefix, name in PLUGIN_SCRIPT.findall(cmd.replace('"', "").replace("'", "")):
         if not (PLUGIN_ROOT / "scripts" / name).is_file():
             continue
+        prefix = prefix.lstrip("(")   # 서브셸 `(…` 여는 괄호
         if prefix.startswith(("/", "~")):
             where = os.path.realpath(os.path.expanduser(prefix + "scripts"))
             if os.path.dirname(where) != home:
@@ -1469,8 +1471,6 @@ def self_test() -> int:
         def c_findings_nudge_entries_dir_locked():   # F-793 — entries/ 를 읽지 못하면 조회 실패(OSError)다 · 신규 0 으로 세어 경고하지 않는다
             if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다 — 주입 셀(registry-eio-unmeasured)이 같은 경로를 잰다
                 return True, "root 건너뜀"
-            if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다
-                return True, "root — 건너뜀"
             reg, path = base / "reg-locked-dir", base / "t-locked-dir.jsonl"
             (reg / "entries").mkdir(parents=True)
             stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
@@ -1553,13 +1553,15 @@ def self_test() -> int:
             counts, why = record_signals(str(path), datetime.now(timezone.utc).timestamp() - 60)
             return counts == {"UNRUN": 0, "GPT issues>0": 2}, f"counts={counts} why={why!r}"
 
-        def c_record_signals_external_script():   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로의 UNRUN 은 0 · $FZ_PLUGIN_ROOT 꼴 · 루트 아래 절대 경로는 1씩(end 진입점)
+        def c_record_signals_external_script():   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로의 UNRUN 은 0 · $FZ_PLUGIN_ROOT 꼴 · 루트 아래 절대 경로 · $(pwd) 꼴은 1씩(end 진입점)
             reg, path = base / "reg-ext", base / "t-ext.jsonl"
             (reg / "entries").mkdir(parents=True)
             stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
             cmds = {"x1": f"python3 {base}/elsewhere/scripts/run_metrics.py sweep",
                     "x2": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep',
-                    "x3": f"python3 {PLUGIN_ROOT}/scripts/run_metrics.py sweep"}
+                    "x3": f"python3 {PLUGIN_ROOT}/scripts/run_metrics.py sweep",
+                    "x4": 'python3 "$(pwd)/scripts/run_metrics.py" sweep',   # 명령 치환 — 플러그인 판에서 부른 것으로 센다
+                    "x5": f"({base}/elsewhere/scripts/run_metrics.py sweep)"}   # 붙은 서브셸 괄호 뒤 외부 절대 경로 — 세지 않는다
             rows = []
             for uid, cmd in cmds.items():
                 rows += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": cmd}}]}},
@@ -1567,7 +1569,7 @@ def self_test() -> int:
                              {"type": "tool_result", "tool_use_id": uid, "content": "UNRUN: 판정 불가\n"}]}}]
             path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             got = signal_nudge("fz-code", str(path), datetime.now(timezone.utc).timestamp() - 60, {"FZ_FINDINGS_ROOT": str(reg)})
-            return bool(got) and "UNRUN 2줄" in got, f"got={got!r}"
+            return bool(got) and "UNRUN 3줄" in got, f"got={got!r}"
 
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
