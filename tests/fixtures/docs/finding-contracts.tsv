@@ -553,3 +553,5 @@ F-977	scripts/reflection_rate.py	has	ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-
 F-983	modules/fz-gpt-subcommands-core.md	has	`validate_sha256`=판정 파일 sha256(F-983)
 F-983	scripts/reflection_rate.py	has	if not sha or sha != val_sha:
 F-984	scripts/reflection_rate.py	has	print(f"DEFER: {iid} {fid}")
+F-985	scripts/run_metrics.py	has	words = shlex.split(cmd)
+F-985	scripts/run_metrics.py	has	if prefix.startswith("$(") and ")" not in prefix:

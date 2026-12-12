@@ -71,6 +71,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -646,19 +647,31 @@ def findings_nudge(work_dir, since, env):
 SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
 PLUGIN_SCRIPT = re.compile(r"([^\s=;|&<>]*)scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")   # 괄호는 칸 안 — `$(pwd)/scripts/…` 를 끊지 않는다
+SHELL_OPS = re.compile(r"[=;|&<>]")   # 셸 연산자 — 이것이 든 단어는 경로가 아니라 안쪽 스크립트(`bash -c "…"`)다
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
 
 
 def _plugin_command(cmd: str) -> bool:
     """플러그인 scripts/ 실행 파일을 부른 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다.
-    글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 · 변수 · 명령 치환($FZ_PLUGIN_ROOT · $(pwd) 등)으로 시작하는 경로와
-    상대 경로는 basename 으로 본다(⛔ 따옴표 안 공백이 든 외부 절대 경로는 칸이 갈려 상대 경로로 읽힌다 — 알려진 한계)."""
+    명령을 셸 단어로 나눠(shlex — 따옴표 안 공백을 지킨다 · 못 읽는 꼴은 따옴표를 지운 공백 분할) 단어 안 마지막 토막(공백 · 연산자 뒤)으로 본다 —
+    토막이 상대 경로이고 단어 전체가 연산자 없는 절대 경로면 단어 전체(따옴표 안 공백이 든 경로)로 본다.
+    글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 · 닫히지 않은 `$(` 뒤 경로는 치환 안에서 실행하는 명령이라 그 경로로 ·
+    변수 · 닫힌 명령 치환($FZ_PLUGIN_ROOT · $(pwd) 등)으로 시작하는 경로와 상대 경로는 basename 으로 본다(F-985)."""
     if "--self-test" in cmd or "run.sh" in cmd:
         return False
+    try:
+        words = shlex.split(cmd)
+    except ValueError:   # 짝 없는 따옴표 · heredoc 본문 등 — 단어 경계 없이 읽는다
+        words = cmd.replace('"', "").replace("'", "").split()
     home = os.path.realpath(PLUGIN_ROOT)
-    for prefix, name in PLUGIN_SCRIPT.findall(cmd.replace('"', "").replace("'", "")):
+    for m in (m for w in words for m in PLUGIN_SCRIPT.finditer(w)):
+        prefix, name, head = m.group(1), m.group(2), m.string[:m.end(1)]
         if not (PLUGIN_ROOT / "scripts" / name).is_file():
             continue
+        if not prefix.startswith(("/", "~", "$", "(")) and head.startswith(("/", "~")) and not SHELL_OPS.search(head):
+            prefix = head   # 따옴표 안 공백이 든 경로 한 단어 — `"/외부/my dir/scripts/x.py"`
+        if prefix.startswith("$(") and ")" not in prefix:
+            prefix = prefix[2:]   # `$(/외부/scripts/x.py …)` — 치환 안에서 실행하는 경로
         prefix = prefix.lstrip("(")   # 서브셸 `(…` 여는 괄호
         if prefix.startswith(("/", "~")):
             where = os.path.realpath(os.path.expanduser(prefix + "scripts"))
@@ -1573,7 +1586,12 @@ def self_test() -> int:
                     "x2": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep',
                     "x3": f"python3 {PLUGIN_ROOT}/scripts/run_metrics.py sweep",
                     "x4": 'python3 "$(pwd)/scripts/run_metrics.py" sweep',   # 명령 치환 — 플러그인 판에서 부른 것으로 센다
-                    "x5": f"({base}/elsewhere/scripts/run_metrics.py sweep)"}   # 붙은 서브셸 괄호 뒤 외부 절대 경로 — 세지 않는다
+                    "x5": f"({base}/elsewhere/scripts/run_metrics.py sweep)",   # 붙은 서브셸 괄호 뒤 외부 절대 경로 — 세지 않는다
+                    "x6": f'python3 "{base}/my dir/scripts/run_metrics.py" sweep',   # 따옴표 안 공백이 든 외부 절대 경로 — 세지 않는다(F-985)
+                    "x7": f"echo $({base}/elsewhere/scripts/run_metrics.py sweep)",   # 명령 치환 안에서 실행한 외부 절대 경로 — 세지 않는다(F-985)
+                    "x8": f"echo it's; python3 {base}/elsewhere/scripts/run_metrics.py sweep",   # 짝 없는 따옴표(shlex 불가) — 공백 분할로 읽어 외부 경로 · 세지 않는다
+                    "x9": f'bash -c "cd /tmp && {base}/elsewhere/scripts/run_metrics.py sweep"',   # 안쪽 스크립트 단어 — 연산자 뒤 토막이 외부 절대 경로 · 세지 않는다
+                    "x10": f'bash -c "{base}/elsewhere/setup.sh && scripts/run_metrics.py sweep"'}   # 절대 경로 명령으로 시작하는 안쪽 스크립트 뒤 상대 경로 — 센다
             rows = []
             for uid, cmd in cmds.items():
                 rows += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": cmd}}]}},
@@ -1581,7 +1599,7 @@ def self_test() -> int:
                              {"type": "tool_result", "tool_use_id": uid, "content": "UNRUN: 판정 불가\n"}]}}]
             path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             got = signal_nudge("fz-code", str(path), datetime.now(timezone.utc).timestamp() - 60, {"FZ_FINDINGS_ROOT": str(reg)})
-            return bool(got) and "UNRUN 3줄" in got, f"got={got!r}"
+            return bool(got) and "UNRUN 4줄" in got, f"got={got!r}"
 
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
