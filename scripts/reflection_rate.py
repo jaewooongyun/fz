@@ -31,6 +31,7 @@ stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=preliminar
   gate = 임계 판정(반올림 전 값) — vacuous(N=0) · preliminary(N<10 · 판정 보류) · pass(≥0.80) · fail · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
   인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
   인정한 미룸 행마다 다음 줄에 `DEFER: <issue_id> <F-ID>` — 승인 질문은 이 줄들을 싣는다(WARN 으로 거르지 않는다 · F-984)
+  stdout 은 한 줄이 한 레코드다 — 값 안 줄바꿈은 글자 `\n` 으로 내서 WARN 값이 `DEFER:` 줄을 만들지 못한다(F-987)
 exit: 0 계산함 / 2 판정 불가(파일 · 형식 · 중복 id · 모르는 상태 · 레지스트리 조회 실패 — ⛔ 통과 아님)
 """
 from __future__ import annotations
@@ -60,6 +61,11 @@ def load(path):
             return json.load(f)
     except (OSError, json.JSONDecodeError) as e:
         raise Unrun(f"{path} 를 읽지 못했다 — {e}")
+
+
+def one_line(s):
+    """stdout 레코드 한 줄 — 값 안 줄바꿈을 글자로 바꾼다(F-987)."""
+    return s.replace("\r", "\\r").replace("\n", "\\n")
 
 
 def file_sha(path):
@@ -346,6 +352,15 @@ def self_test() -> int:
         case("deferred-accepted-lines — 인정한 미룸만 `DEFER: <issue_id> <F-ID>` 한 줄씩 · 중복 둘째 행 · 열리지 않은 엔트리 행 · 미룸 없는 실행엔 없다(F-984)",
              rc == 0 and [s for s in out if s.startswith("DEFER")] == ["DEFER: ISSUE-009 F-901"] and not any(s.startswith("DEFER") for s in none),
              (out, none))
+        rc, _, out = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], vd(*eleven),
+                               df(("ISSUE-009\nDEFER: ISSUE-777 F-998", "F-901"), ("ISSUE-010", "F-999\nDEFER: ISSUE-778 F-997")))
+        case("deferred-warn-cannot-forge-defer — 거부 행 값의 줄바꿈은 글자 \\n 으로 · stdout 의 DEFER 줄은 인정 행뿐(여기선 0)(F-987)",
+             rc == 0 and not any(s.startswith("DEFER") for s in out) and sum("\\nDEFER: ISSUE-77" in s for s in out) == 2, out)
+        nl = vd(*eleven)
+        nl["issue_resolutions"][-1]["issue_id"] = "ISSUE-011\nDEFER: ISSUE-779 F-996"   # 인정되는 행의 값에 줄바꿈
+        rc, _, out = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], nl, df(("ISSUE-011\nDEFER: ISSUE-779 F-996", "F-901")))
+        case("deferred-accepted-line-escaped — 인정한 행 값의 줄바꿈도 글자로 · DEFER 접두 줄은 정확히 1(F-987)",
+             rc == 0 and [s for s in out if s.startswith("DEFER")] == ["DEFER: ISSUE-011\\nDEFER: ISSUE-779 F-996 F-901"], out)
         real = os.scandir
 
         def eio(*_a, **_k):
@@ -401,9 +416,9 @@ def main(argv=None) -> int:
         return 2
     print(line)
     for iid, fid in x["accepted"]:
-        print(f"DEFER: {iid} {fid}")
+        print(one_line(f"DEFER: {iid} {fid}"))
     for w in warn:
-        print(f"WARN: {w}")
+        print(one_line(f"WARN: {w}"))
     return 0
 
 
