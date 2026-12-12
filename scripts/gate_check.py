@@ -2848,10 +2848,15 @@ def affected_by(ledger: Ledger, spec: str) -> int:
     return EXIT_OK
 
 
+def _seg_in(name: str, text: str) -> bool:
+    """name 이 text 안에 경로 칸 하나로 있나 — 앞뒤 글자가 경로 글자([\\w.-])가 아니어야 한다(`alpha` 는 `alpha-extra` 에 닿지 않는다 · F-973)."""
+    return bool(name) and re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", text) is not None
+
+
 def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     """바뀐 파일 가운데 이 게이트의 CHECK · CRITERION · PIN 에 경로나 basename 으로 닿은 것 — `파일(닿은 글자)` 목록(F-349 · F-552).
 
-    `need_parent` 면 basename 은 바로 위 폴더 이름도 함께 있을 때만 닿았다고 본다(F-973 — `--verify-scope`). fixture 러너가 모두
+    `need_parent` 면 basename 은 바로 위 폴더 이름도 경로 칸으로 함께 있을 때만 닿았다고 본다(F-973 — `--verify-scope`). fixture 러너가 모두
     `run.sh` 라 이름만으로는 어느 러너인지 가리지 못한다 — `"$S/x.sh"`(S=…/scripts) 꼴은 폴더 이름이 남아 계속 잡힌다.
     """
     hay = " ".join(gate.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
@@ -2860,7 +2865,7 @@ def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     for f in files:
         toks = [f]
         base = os.path.basename(f.rstrip("/"))
-        if base and base != f and (not need_parent or os.path.basename(os.path.dirname(f.rstrip("/"))) in where):
+        if base and base != f and (not need_parent or _seg_in(os.path.basename(os.path.dirname(f.rstrip("/"))), where)):
             toks.append(base)
         m = next((t for t in toks if t in hay), None)
         if m:

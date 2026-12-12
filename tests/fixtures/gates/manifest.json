@@ -5427,6 +5427,45 @@
         ]
       },
       "why": "셋째 검증 — `CWD: …/tools/gamma` + `CHECK: bash run.sh` 게이트는 다른 Step 이 tools/gamma/run.sh 를 바꾸면 CWD 가 준 부모 이름(gamma)으로 닿아 다시 싣는다 — CWD 를 보지 않던 F-973 규칙은 이 게이트를 생략했다"
+    },
+    {
+      "id": "f973-scope-parent-prefix-not-touch",
+      "category": "verdict",
+      "ledger": "scope/prefix.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-prefix.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt-prefix.md"
+        ]
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-alpha-runner.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP P1:",
+          "VERIFY_SCOPE P2: 자기 Step 밖 바뀐 파일이 닿았다 tools/alpha/run.sh",
+          "VERIFY_SCOPE: P2 (1/2)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE P1"
+        ]
+      },
+      "why": "F-973 · F-980 — tools/alpha/run.sh 가 바뀌면 같은 러너를 부르는 P2 만 고른다. tools/alpha-extra/run.sh 를 부르는 P1 은 부모 이름 alpha 가 접두어로만 겹쳐 닿지 않는다(경로 칸 경계) — 폴더 이름을 글자 포함으로 대조하던 규칙은 P1 도 골랐다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

@@ -535,6 +535,7 @@ F-971	modules/fz-gpt-subcommands-core.md	has	응답 · 프롬프트가 한 호�
 F-971	modules/fz-gpt-subcommands-core.md	lacks	응답과 프롬프트의 짝은 대조하지 않는다
 F-973	modules/gates.md	has	닿음은 경로 전체, 또는 basename 과 바로 위 폴더 이름이 함께 있을 때다
 F-973	modules/gates.md	has	게이트의 `CWD:` 값도 폴더 이름을 주는 글자로 본다
+F-973	scripts/gate_check.py	has	not need_parent or _seg_in(os.path.basename(os.path.dirname(f.rstrip("/"))), where)
 F-826	skills/fz-review/SKILL.md	has	-c core.quotePath=false diff --name-status {리뷰 diff 기준}
 F-977	modules/cross-validation.md	has	`gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적
 F-977	modules/cross-validation.md	has	통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다
