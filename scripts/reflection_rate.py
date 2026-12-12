@@ -13,7 +13,8 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
 표본 상태: N<10 preliminary · 10≤N<30 provisional · N≥30 stable
 
 미룸(F-977) = 레지스트리의 열린 엔트리(entries/ 에 있는 F-ID)로 넘긴 지적. 분모에서 빼고 `deferred k` 로 따로 낸다
-  ⛔ 인정 조건: --deferrals 파일의 review_id 가 validate 응답의 original_review_id 와 같고(다르거나 없으면 미룸 0 · 앞 리뷰 파일 재사용 방지)
+  ⛔ 인정 조건: --deferrals 파일의 review_id 가 validate 응답의 original_review_id 와 같고(다르거나 없으면 미룸 0)
+     — 그 값은 모델이 쓰는 REV 번호라 리뷰마다 같을 수 있어 앞 리뷰의 미룸 파일을 다 막지 못한다: 리뷰 시작 때 앞 파일을 지운다(F-983)
      그 행의 finding 이 열린 엔트리다. regressed · 인정된 withdrawn 은 미룰 수 없다. 근거 없는 행은 WARN 뒤 원래 상태로 센다
   판정: regressed ≠ 0 이면 미룸을 적용하지 않는다(기존 판정 그대로) · 미룸을 뺀 나머지가 fail 이면 fail · 그 밖에 미룸이 있으면 gate=deferred
   ⛔ deferred 는 통과가 아니다 — 미룸 목록을 싣고 사용자에게 묻는다(modules/cross-validation.md § Reflection Rate threshold)
@@ -41,6 +42,9 @@ import sys
 STATUSES = ("resolved", "partially_resolved", "unresolved", "regressed", "withdrawn")
 THRESHOLD, GATE_MIN_N = 0.80, 10   # 정본: modules/cross-validation.md § Reflection Rate threshold(N≥10 에서만 ≥80% gating · N=0 vacuous)
 EVIDENCE_RE = re.compile(r"\S+:\d+")
+
+
+ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
 
 
 class Unrun(Exception):
@@ -75,7 +79,7 @@ def accepted_ids(rej):
 
 
 def open_findings(root):
-    """레지스트리 entries/ 의 F-ID 집합(파일 이름 `F-123-…md` 의 앞 토막). 루트 없음 · entries/ 없음 · 조회 실패는 판정 불가다 —
+    """레지스트리 entries/ 의 F-ID 집합(엔트리 파일 `F-123[a-z]-<slug>.md` 의 앞 토막 · 폴더는 엔트리가 아니다). 루트 없음 · entries/ 없음 · 조회 실패는 판정 불가다 —
     미룸을 근거 없이 인정하지도, 조용히 0 으로 만들지도 않는다. 순회는 os.scandir(glob 은 읽지 못한 폴더를 빈 목록으로 낸다 · F-793)."""
     if not root:
         raise Unrun("미룸을 대조할 레지스트리 루트가 없다(--findings-root · FZ_FINDINGS_ROOT)")
@@ -83,8 +87,8 @@ def open_findings(root):
     try:
         with os.scandir(os.path.join(root, "entries")) as it:
             for e in it:
-                m = re.match(r"(F-\d+)[-.]", e.name)
-                if m and e.name.endswith(".md"):
+                m = ENTRY_SLUG.match(e.name[:-3]) if e.name.endswith(".md") else None
+                if m and e.is_file():
                     ids.add(m.group(1))
     except OSError as e:
         raise Unrun(f"레지스트리 entries/ 를 읽지 못했다 — {e}")
@@ -143,6 +147,7 @@ def compute(val, rej=None, dfr=None, findings_root=None):
             iid, fid, st = r["issue_id"], r.get("finding"), final.get(r["issue_id"])
             why = ("판정에 없는 issue_id" if st is None else "regressed 는 미룰 수 없다" if st == "regressed"
                    else "이미 분모 밖(withdrawn)" if st == "withdrawn" else "같은 issue_id 중복" if iid in done
+                   else "finding 이 F-ID 문자열이 아니다" if not isinstance(fid, str)
                    else "열린 레지스트리 엔트리가 아니다" if fid not in opened else None)
             if why:
                 warn.append(f"미룸 인정 안 함 — {iid}({fid}): {why} · 원래 상태로 센다")
@@ -273,6 +278,23 @@ def self_test() -> int:
         line, w, x = compute(vd(*eleven), dfr=df(*three, rid="rv-1"), findings_root=reg)
         case("deferred-stale-review-id-ignored — 앞 리뷰 review_id 의 미룸 파일 → 미룸 0 · 원래 판정 · 한 줄 알림",
              x["deferred"] == 0 and line == base_line and "deferrals: review_id 불일치 — 미룸 무시" in w, (line, w))
+        os.makedirs(os.path.join(reg, "entries", "F-903-dir.md"))
+        for n in ("F-9040-four-digits.md", "F-905a-suffix.md"):
+            open(os.path.join(reg, "entries", n), "w").close()
+        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", "F-903"), ("ISSUE-010", "F-9040"), ("ISSUE-011", "F-905a")), findings_root=reg)
+        case("deferred-entry-id-grammar — 엔트리는 세 자리 ID(+접미 a-z) · slug · 파일만: 폴더 F-903 · 네 자리 F-9040 거부 · F-905a 인정",
+             x["deferred"] == 1 and sum("열린 레지스트리 엔트리가 아니다" in s for s in w) == 2 and "ISSUE-011" not in " ".join(w), (line, w))
+        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", ["F-901"]), ("ISSUE-010", {"id": "F-901"})), findings_root=reg)
+        case("deferred-finding-not-string — finding 이 목록 · 사전이면 그 행만 WARN · 원래 상태(계산은 끝난다)",
+             x["deferred"] == 0 and line == base_line and sum("F-ID 문자열이 아니다" in s for s in w) == 2, (line, w))
+        line, w, x = compute(vd(*eleven), dfr=df(("ISSUE-009", "F-901"), ("ISSUE-009", "F-901")), findings_root=reg)
+        case("deferred-duplicate-issue-once — 같은 issue_id 두 행은 한 번만 미룬다(둘째 행 WARN)",
+             x["deferred"] == 1 and sum("같은 issue_id 중복" in s for s in w) == 1, (line, w))
+        wd = vd(*(eleven + ("withdrawn",)))
+        line, w, x = compute(wd, rj("ISSUE-012"), dfr=df(("ISSUE-012", "F-901")), findings_root=reg)
+        case("deferred-not-withdrawn — 인정된 withdrawn 은 이미 분모 밖이라 미루지 않는다(WARN · 판정 그대로)",
+             x["deferred"] == 0 and x["withdrawn"] == 1 and line == compute(wd, rj("ISSUE-012"))[0]
+             and any("이미 분모 밖(withdrawn)" in s for s in w), (line, w))
         sts = ("resolved",) * 10 + ("unresolved", "regressed")
         line, w, x = compute(vd(*sts), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
         case("deferred-with-regressed — 유효 미룸 + 별도 regressed → 미룸 적용 안 함 · 기존 판정 그대로",
