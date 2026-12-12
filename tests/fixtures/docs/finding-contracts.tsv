@@ -525,7 +525,14 @@ F-826	skills/fz-review/SKILL.md	has	--verify-scope {WORK_DIR}/gates/plan.md --st
 F-826	skills/fz-review/SKILL.md	has	`VERIFY_SKIP: none` 이면 verify-gates 를 부르지 않는다(고른 게이트 0)
 F-826	skills/fz-review/SKILL.md	has	목록 수집이 실패하면(목록 파일 없음) 전부 고른다
 F-826	skills/fz-plan/SKILL.md	has	--verdict-check {응답.json} {WORK_DIR}/gates/plan.draft.md --record {WORK_DIR}/gates/verified.json
-F-826	modules/gates.md	has	응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다(F-971)
+F-826	modules/gates.md	lacks	응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다
+F-971	modules/gates.md	has	`--record` 는 라운드 원장(원장 머리 `ROOT` 의 `gpt-rounds.json`)에 그 응답 · 프롬프트 지문을 함께 가진 verify-gates 완료 슬롯이 있을 때만 기록한다
+F-971	modules/gates.md	has	검증 기록은 schema 2 다
+F-971	scripts/gate_check.py	has	paired, why = _rounds_pair(rounds,
+F-971	scripts/gate_check.py	has	VERIFIED_SCHEMA = 2
+F-971	scripts/gpt_rounds.py	has	"prompt_digest": prompt_digest
+F-971	modules/fz-gpt-subcommands-core.md	has	응답 · 프롬프트가 한 호출의 짝일 때만 기록한다(F-971)
+F-971	modules/fz-gpt-subcommands-core.md	lacks	응답과 프롬프트의 짝은 대조하지 않는다
 F-973	modules/gates.md	has	닿음은 경로 전체, 또는 basename 과 바로 위 폴더 이름이 함께 있을 때다
 F-973	modules/gates.md	has	게이트의 `CWD:` 값도 폴더 이름을 주는 글자로 본다
 F-826	skills/fz-review/SKILL.md	has	-c core.quotePath=false diff --name-status {리뷰 diff 기준}

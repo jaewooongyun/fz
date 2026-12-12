@@ -1,0 +1,77 @@
+{
+ "_note": "self-test 라운드 원장(F-971) — 러너가 DIGEST 자리(중괄호 안 'DIGEST:' 뒤 fixture 상대 경로)를 샌드박스 경로 치환 뒤 그 파일 바이트의 지문으로 채운다. 판정을 지나 기록까지 가는 응답 · 프롬프트 짝마다 verify-gates 완료 슬롯 하나",
+ "schema": 1,
+ "seq": 6,
+ "keys": {
+  "code/verify": {
+   "artifact": "code",
+   "family": "verify",
+   "cap": 3,
+   "slots": [
+    {
+     "id": "fx1",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:scope/resp-accept.json}",
+     "prompt_digest": "{DIGEST:scope/prompt.md}"
+    },
+    {
+     "id": "fx2",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:scope/resp-revise.json}",
+     "prompt_digest": "{DIGEST:scope/prompt.md}"
+    },
+    {
+     "id": "fx3",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:scope/resp-base.json}",
+     "prompt_digest": "{DIGEST:scope/prompt-base.md}"
+    },
+    {
+     "id": "fx4",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:scope/resp-cwd.json}",
+     "prompt_digest": "{DIGEST:scope/prompt-cwd.md}"
+    },
+    {
+     "id": "fx5",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:scope/resp-pinvar.json}",
+     "prompt_digest": "{DIGEST:scope/prompt-pinvar.md}"
+    },
+    {
+     "id": "fx6",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:scope/resp-partial.json}",
+     "prompt_digest": "{DIGEST:scope/prompt-partial.md}"
+    }
+   ],
+   "evidence": [],
+   "refusals": [],
+   "grants": []
+  }
+ }
+}

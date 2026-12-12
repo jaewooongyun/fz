@@ -484,7 +484,10 @@ def plan_reservation(k: dict, slot: str, manifest, recall: bool, out_real):
             return None, {"reason": "recall-used", "detail": f"라운드 {rnd} 의 사후 대조 재호출은 이미 했다(라운드당 1회)"}, None
         return rnd, None, None
     last = max(done, key=lambda s: s.get("ended_seq") or 0) if done else None
-    if manifest and last and last.get("manifest") == manifest and verdict_intact(last):
+    # 옛 정문(prompt_digest 없음)이 예약한 verify-gates 응답은 검증 기록에 쓸 수 없다 — 거부하면 다음 범위 선택이 같은 게이트를
+    # 다시 고르고 같은 거부가 되풀이된다(F-971)
+    legacy_gates = last is not None and last.get("kind") == "verify-gates" and not last.get("prompt_digest")
+    if manifest and last and last.get("manifest") == manifest and verdict_intact(last) and not legacy_gates:
         if not any((e.get("seq") or 0) > (last.get("ended_seq") or 0) for e in k["evidence"]):
             prior = last.get("out")
             return None, {"reason": "same-input", "prior_out": prior, "keep_out": bool(out_real) and out_real == prior,
@@ -556,6 +559,8 @@ def cmd_reserve(args, call, env) -> int:
     ledger, pid, wd = ledger_location(args.work_dir, env)
     manifest, note = manifest_of(kind, pairs, env, ledger)      # 잠금 밖 — git 명령이 원장 잠금을 쥐지 않게
     owner = args.owner_pid if args.owner_pid is not None else os.getppid()
+    # 프롬프트 내용 지문 — verify-gates 검증 기록이 응답과 한 호출의 짝인지 이 칸으로 대조한다(F-971) · 못 읽으면 None
+    prompt_digest = verdict_digest(next((v for key, v in pairs if key == "prompt-file" and v), None))
     sid, last_round, cap_total = "", False, FAMILY_CAP[family]
     with locked(ledger):
         data, created = load_or_new(ledger)
@@ -568,7 +573,7 @@ def cmd_reserve(args, call, env) -> int:
         else:
             sid = secrets.token_hex(6)
             k["slots"].append({"id": sid, "kind": kind, "slot": slot, "round": rnd, "recall": recall, "state": "reserved",
-                               "manifest": manifest, "manifest_note": note or None, "out": out_real,
+                               "manifest": manifest, "manifest_note": note or None, "out": out_real, "prompt_digest": prompt_digest,
                                "artifact_version": env.get("FZ_GPT_ARTIFACT_VERSION") or None,
                                "owner_pid": owner, "host": socket.gethostname(), "call_id": args.call_id,
                                "reserved_at": run_metrics.now_iso(), "reserved_epoch": time.time(),
@@ -857,6 +862,35 @@ def self_test() -> int:
         def ledger_key(root, key):
             return json.loads((root / "wd" / LEDGER_FILE).read_text(encoding="utf-8"))["keys"][key]
 
+        def c_prompt_digest():
+            root, env = world("pdigest")
+            g = write(root, "g.md", "원장 판")
+            r = run(env, vcall(root, "verify-gates", g, "g1"))
+            slot = slots_of(root, "plan/verify")[-1]
+            want = "file:" + hashlib.sha256(Path(g).read_bytes()).hexdigest()
+            return r[0] == 0 and slot.get("prompt_digest") == want, f"rc={r[0]} prompt_digest={slot.get('prompt_digest')} want={want}"
+
+        def c_legacy_gates():
+            root, env = world("legacy")
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src.txt").write_text("v1", encoding="utf-8")
+            for cmd in (["git", "init", "-q"], ["git", "add", "-f", "src.txt"]):
+                proc = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True, timeout=60)
+                if proc.returncode != 0:
+                    return False, f"{' '.join(cmd[:2])} 실패(측정 불가): {proc.stderr.strip()[:120]}"
+            g = write(root, "g.md", "원장 판")
+            a = run(env, vcall(root, "verify-gates", g, "a", code=repo))
+            b = run(env, vcall(root, "verify-gates", g, "b", code=repo))   # 대조군 — 지문 있는 완료 슬롯과 같은 입력 → 거부
+            led = root / "wd" / LEDGER_FILE
+            data = json.loads(led.read_text(encoding="utf-8"))
+            for s in data["keys"]["plan/verify"]["slots"]:
+                s.pop("prompt_digest", None)                              # 옛 정문이 예약한 슬롯
+            led.write_text(json.dumps(data), encoding="utf-8")
+            c = run(env, vcall(root, "verify-gates", g, "c", code=repo))
+            ok = (a[0] == 0 and b[0] == REFUSED and b[2].get("ROUND-REFUSED") == "same-input" and c[0] == 0 and c[1] == "2")
+            return ok, f"a={a[:2]} b=rc{b[0]} {b[2].get('ROUND-REFUSED')} c={c[:2]} {c[3].strip()[:120]}"
+
         def c_cap3():
             root, env = world("cap")
             got, failed = [], []
@@ -1135,7 +1169,8 @@ def self_test() -> int:
         for name, fn in (("cap-3", c_cap3), ("addendum", c_addendum), ("same-input-stop", c_same_input), ("budget-exhausted", c_budget),
                          ("lock-reserve", c_lock_reserve), ("orphan-recovery", c_orphan),
                          ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
-                         ("grant-extra-round", c_grant), ("anchor-warn", c_anchor), ("last-round-note", c_last_round)):
+                         ("grant-extra-round", c_grant), ("anchor-warn", c_anchor), ("last-round-note", c_last_round),
+                         ("prompt-digest-recorded", c_prompt_digest), ("legacy-verify-gates-not-same-input", c_legacy_gates)):
             try:
                 ok, why = fn()
             except Exception as exc:  # noqa: BLE001 — case 하나의 고장은 그 case 의 FAIL 이다

@@ -4983,6 +4983,341 @@
       "why": "F-826 — --record 가 입력 응답과 같은 실제 경로면 쓰기 전에 거부한다"
     },
     {
+      "id": "f971-record-pair-ok",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "RECORD: accept"
+        ],
+        "expect_files": [
+          "scope/verified.json"
+        ]
+      },
+      "why": "F-971 — 라운드 원장에 이 응답 · 프롬프트 지문을 함께 가진 verify-gates 완료 슬롯이 있으면 기록한다"
+    },
+    {
+      "id": "f971-record-old-response-new-prompt",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "write_files": {
+        "gpt-rounds.json": "{\n \"schema\": 1,\n \"seq\": 1,\n \"keys\": {\n  \"code/verify\": {\n   \"artifact\": \"code\",\n   \"family\": \"verify\",\n   \"cap\": 3,\n   \"slots\": [\n    {\n     \"id\": \"fx1\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-accept.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt-stale.md}\"\n    }\n   ],\n   \"evidence\": [],\n   \"refusals\": [],\n   \"grants\": []\n  }\n }\n}\n",
+        "scope/verified.json": "{\"schema\": 2, \"gates\": {}}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_unchanged": [
+          "scope/verified.json"
+        ],
+        "expect_stdout_absent": [
+          "RECORD: accept"
+        ],
+        "expect_stdout": [
+          "RECORD: 짝 없음 — 짝 슬롯 없음"
+        ]
+      },
+      "why": "F-971 — 응답은 옛 프롬프트(prompt-stale)로 받은 것인데 지금 프롬프트와 짝지었다 → 판정 exit 0 그대로 · 기록 바이트 그대로(되돌리면 기록한다)"
+    },
+    {
+      "id": "f971-record-no-rounds-ledger",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "remove_files": [
+        "gpt-rounds.json"
+      ],
+      "write_files": {
+        "scope/verified.json": "{\"schema\": 2, \"gates\": {}}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_unchanged": [
+          "scope/verified.json"
+        ],
+        "expect_stdout_absent": [
+          "RECORD: accept"
+        ],
+        "expect_stdout": [
+          "RECORD: 짝 없음 — 라운드 원장 없음"
+        ]
+      },
+      "why": "F-971 — 라운드 원장이 없으면 짝을 확인할 수 없다 → 기록하지 않는다"
+    },
+    {
+      "id": "f971-record-legacy-slot",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "write_files": {
+        "gpt-rounds.json": "{\n \"schema\": 1,\n \"seq\": 1,\n \"keys\": {\n  \"code/verify\": {\n   \"artifact\": \"code\",\n   \"family\": \"verify\",\n   \"cap\": 3,\n   \"slots\": [\n    {\n     \"id\": \"fx1\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-accept.json}\"\n    }\n   ],\n   \"evidence\": [],\n   \"refusals\": [],\n   \"grants\": []\n  }\n }\n}\n",
+        "scope/verified.json": "{\"schema\": 2, \"gates\": {}}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_unchanged": [
+          "scope/verified.json"
+        ],
+        "expect_stdout_absent": [
+          "RECORD: accept"
+        ],
+        "expect_stdout": [
+          "RECORD: 짝 없음 — 슬롯에 prompt_digest 없음(옛 정문이 예약)"
+        ]
+      },
+      "why": "F-971 — 응답 지문은 맞지만 프롬프트 지문이 없는 슬롯(옛 정문이 예약) → 기록하지 않고 사유를 따로 낸다"
+    },
+    {
+      "id": "f971-record-slot-field-matrix",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "write_files": {
+        "gpt-rounds.json": "{\n \"schema\": 1,\n \"seq\": 4,\n \"keys\": {\n  \"code/verify\": {\n   \"artifact\": \"code\",\n   \"family\": \"verify\",\n   \"cap\": 3,\n   \"slots\": [\n    {\n     \"id\": \"fx1\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"reserved\",\n     \"out_digest\": \"{DIGEST:scope/resp-accept.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt.md}\"\n    },\n    {\n     \"id\": \"fx2\",\n     \"kind\": \"verify\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-accept.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt.md}\"\n    },\n    {\n     \"id\": \"fx3\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-revise.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt.md}\"\n    },\n    {\n     \"id\": \"fx4\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-accept.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt-stale.md}\"\n    }\n   ],\n   \"evidence\": [],\n   \"refusals\": [],\n   \"grants\": []\n  }\n }\n}\n",
+        "scope/verified.json": "{\"schema\": 2, \"gates\": {}}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_unchanged": [
+          "scope/verified.json"
+        ],
+        "expect_stdout_absent": [
+          "RECORD: accept"
+        ],
+        "expect_stdout": [
+          "RECORD: 짝 없음 — 짝 슬롯 없음"
+        ]
+      },
+      "why": "F-971 — state · kind · out_digest · prompt_digest 를 하나씩 어긋낸 슬롯 넷 — 어느 것도 짝이 아니다(한 칸이라도 대조를 빼면 기록된다)"
+    },
+    {
+      "id": "f971-record-reserve-roundtrip",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "remove_files": [
+        "gpt-rounds.json"
+      ],
+      "rounds_call": {
+        "out": "scope/resp-accept.json",
+        "prompt": "scope/prompt.md"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "RECORD: accept"
+        ],
+        "expect_files": [
+          "scope/verified.json",
+          "gpt-rounds.json"
+        ]
+      },
+      "why": "F-971 — gpt_rounds reserve · finish 를 실제로 거친 슬롯(reserve 가 프롬프트 지문 · finish 가 응답 지문)으로 기록한다"
+    },
+    {
+      "id": "f971-record-reads-response-once",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "RECORD: accept"
+        ],
+        "expect_opens": {
+          "scope/resp-accept.json": 1
+        }
+      },
+      "why": "F-971 — 응답 바이트를 한 번 읽어 판정 · 지문 · 기록을 같은 바이트로 낸다(두 번 읽으면 그 사이 바뀐 파일을 짝으로 볼 수 있다)"
+    },
+    {
+      "id": "f971-record-cross-slot",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "write_files": {
+        "gpt-rounds.json": "{\n \"schema\": 1,\n \"seq\": 2,\n \"keys\": {\n  \"code/verify\": {\n   \"artifact\": \"code\",\n   \"family\": \"verify\",\n   \"cap\": 3,\n   \"slots\": [\n    {\n     \"id\": \"fx1\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-accept.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt-stale.md}\"\n    },\n    {\n     \"id\": \"fx2\",\n     \"kind\": \"verify-gates\",\n     \"slot\": \"gates\",\n     \"round\": 1,\n     \"recall\": false,\n     \"state\": \"completed\",\n     \"out_digest\": \"{DIGEST:scope/resp-revise.json}\",\n     \"prompt_digest\": \"{DIGEST:scope/prompt.md}\"\n    }\n   ],\n   \"evidence\": [],\n   \"refusals\": [],\n   \"grants\": []\n  }\n }\n}\n",
+        "scope/verified.json": "{\"schema\": 2, \"gates\": {}}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_unchanged": [
+          "scope/verified.json"
+        ],
+        "expect_stdout_absent": [
+          "RECORD: accept"
+        ],
+        "expect_stdout": [
+          "RECORD: 짝 없음 — 짝 슬롯 없음"
+        ]
+      },
+      "why": "F-971 — 응답 지문과 프롬프트 지문이 서로 다른 완료 슬롯에 하나씩 있다 — 한 슬롯에서 함께 맞아야 짝이다"
+    },
+    {
+      "id": "f971-record-rounds-ledger-same-path",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/gpt-rounds.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "같은 실제 경로"
+        ],
+        "expect_unchanged": [
+          "gpt-rounds.json"
+        ]
+      },
+      "why": "F-971 — --record 가 라운드 원장과 같은 실제 경로면 쓰기 전에 거부한다(라운드 원장 바이트 그대로)"
+    },
+    {
+      "id": "f971-record-rounds-ledger-corrupt",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "write_files": {
+        "gpt-rounds.json": "{깨진",
+        "scope/verified.json": "{\"schema\": 2, \"gates\": {}}\n"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_unchanged": [
+          "scope/verified.json"
+        ],
+        "expect_stdout_absent": [
+          "RECORD: accept"
+        ],
+        "expect_stdout": [
+          "RECORD: 짝 없음 — 라운드 원장 판독 불가"
+        ]
+      },
+      "why": "F-971 — 라운드 원장을 읽지 못하면 짝 없음(판독 불가) · 판정 exit 그대로 · 기록 바이트 그대로"
+    },
+    {
+      "id": "f971-verified-schema1-reselects",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "pre": [
+        [
+          "--verdict-check",
+          "tests/fixtures/gates/scope/resp-accept.json",
+          "--record",
+          "tests/fixtures/gates/scope/verified.json",
+          "--prompt-file",
+          "tests/fixtures/gates/scope/prompt.md"
+        ]
+      ],
+      "edits": [
+        {
+          "file": "scope/verified.json",
+          "replace": [
+            "\"schema\": 2",
+            "\"schema\": 1"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/scope/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/scope/verified.json",
+        "--out",
+        "tests/fixtures/gates/scope/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout_absent": [
+          "VERIFY_SKIP: none"
+        ]
+      },
+      "why": "F-971 — 짝 대조 없이 쓴 schema 1 기록은 깨진 기록으로 읽어 모든 게이트를 다시 고른다(같은 기록이 schema 2 면 전부 생략)"
+    },
+    {
       "id": "f973-scope-basename-needs-parent",
       "category": "verdict",
       "ledger": "scope/base.md",

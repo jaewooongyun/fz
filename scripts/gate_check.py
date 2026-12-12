@@ -33,6 +33,8 @@ Python 3.9+ (macOS 시스템 python3 기준). 표준 라이브러리 전용.
 from __future__ import annotations
 # fz-readers: waived fence — 계획 문서(plan.md)의 게이트 블록을 울타리 밖에서 읽는다(모든 계획의 완료 판정기 — 규칙 변경은 별도 범위 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
+import builtins
+import contextlib
 import glob
 import hashlib
 import io
@@ -1936,6 +1938,61 @@ def want_exit(case: dict) -> int:
     return case["expect"]["exit"]
 
 
+def _fill_round_digests(sandbox: Path):
+    """self-test — 샌드박스 라운드 원장의 `{DIGEST:<fixture 상대 경로>}` 를 그 파일의 지금 바이트 지문으로 채운다(F-971).
+    프롬프트 .md 는 샌드박스 경로 치환으로 바이트가 바뀌므로 지문을 fixture 에 미리 박을 수 없다. 반환: 실패 사유 · 없으면 None."""
+    p = sandbox / ROUNDS_LEDGER
+    if not p.is_file():
+        return None
+    try:
+        text = p.read_text(encoding="utf-8")
+        p.write_text(re.sub(r"\{DIGEST:([^}]+)\}", lambda m: "file:" + hashlib.sha256((sandbox / m.group(1)).read_bytes()).hexdigest(), text),
+                     encoding="utf-8")
+    except OSError as e:
+        return f"라운드 원장 지문을 채우지 못했다 — {e}"
+    return None
+
+
+def _rounds_call(sandbox: Path, spec: dict):
+    """self-test — 정문처럼 gpt_rounds reserve → finish(rc 0)를 실제로 돌려 verify-gates 완료 슬롯을 만든다(F-971). 반환: 실패 사유 · 없으면 None."""
+    script = str(Path(__file__).resolve().parent / "gpt_rounds.py")
+    env = {k: v for k, v in os.environ.items() if k not in ("FZ_GPT_RECALL", "FZ_GPT_ARTIFACT_VERSION")}
+    env.update(FZ_WORK_DIR=str(sandbox), FZ_RUN_STATE=str(sandbox.parent / "runs"), FZ_GPT_ARTIFACT="code", PYTHONDONTWRITEBYTECODE="1")
+    call = ["verify-gates", "--cd", str(sandbox), "--out", str(sandbox / spec["out"]), "--prompt-file", str(sandbox / spec["prompt"])]
+
+    def run(*args):
+        return subprocess.run([sys.executable, "-B", script, *args], env=env, capture_output=True, text=True, timeout=120,
+                              stdin=subprocess.DEVNULL)
+    r = run("reserve", "--owner-pid", str(os.getpid()), "--", *call)
+    got = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    if r.returncode != 0 or not got.get("ROUND-SLOT"):
+        return f"gpt_rounds reserve exit {r.returncode} — {r.stderr.strip()[-160:]}"
+    f = run("finish", "--ledger", got.get("ROUND-LEDGER", ""), "--slot", got["ROUND-SLOT"], "--rc", "0")
+    return None if f.returncode == 0 else f"gpt_rounds finish exit {f.returncode} — {f.stderr.strip()[-160:]}"
+
+
+@contextlib.contextmanager
+def _count_opens(sandbox: Path, counts: dict):
+    """self-test — 본 실행 동안 counts 의 파일(fixture 상대 경로)을 연 횟수를 센다. pathlib 은 io.open 을 부르므로 둘 다 바꿔 끼운다."""
+    if not counts:
+        yield
+        return
+    real_io, real_b = io.open, builtins.open
+    want = {os.path.realpath(sandbox / rel): rel for rel in counts}
+
+    def counting(file, *a, **kw):
+        if isinstance(file, (str, bytes, os.PathLike)):
+            rel = want.get(os.path.realpath(file))
+            if rel is not None:
+                counts[rel] += 1
+        return real_io(file, *a, **kw)
+    io.open = builtins.open = counting
+    try:
+        yield
+    finally:
+        io.open, builtins.open = real_io, real_b
+
+
 def self_test() -> int:
     """⛔ 케이스 목록은 manifest.json 이 SSOT — 여기에 하드코딩하지 않는다.
 
@@ -1971,6 +2028,7 @@ def self_test() -> int:
                 body = pat.sub(str(sandbox), body)
                 body = body.replace(str(FIXTURES), str(sandbox))
                 md.write_text(body, encoding="utf-8")
+            fill_reason = _fill_round_digests(sandbox)   # 치환 뒤 — 프롬프트 .md 의 바이트가 바뀐 다음에 지문을 낸다(F-971)
 
             ledger_path = sandbox / case["ledger"]
             if case.get("symlink_root"):
@@ -1986,12 +2044,17 @@ def self_test() -> int:
                     continue
             # ⛔ `pre`(사전 명령)·`edits`(원장 편집) — 도장·증거는 cwd 에 묶여 fixture 에 미리 박을 수 없다.
             #    확정 뒤 게이트 추가(F-334)·기록된 증거로 판정(--status) 같은 여러 단계 사례를 여기서 만든다.
-            pre_reason = None
+            pre_reason = fill_reason
+            # `remove_files` · `rounds_call` — 라운드 원장 없음 · 정문 reserve/finish 왕복(F-971)
+            for rel in (case.get("remove_files") or []) if pre_reason is None else []:
+                (sandbox / rel).unlink(missing_ok=True)
+            if case.get("rounds_call") and pre_reason is None:
+                pre_reason = _rounds_call(sandbox, case["rounds_call"])
             # `env` — 케이스 동안만 두는 환경 변수(`{SANDBOX}` 치환). 끝나면 아래 finally 가 되돌린다
             case_env = {k: v.replace("{SANDBOX}", str(sandbox)) for k, v in (case.get("env") or {}).items()}
             saved_env = {k: os.environ.get(k) for k in case_env}
             os.environ.update(case_env)
-            for step in case.get("pre") or []:
+            for step in (case.get("pre") or []) if pre_reason is None else []:
                 # `{"args": [...], "exit": N}` — 비0 이 정상인 사전 단계(허용 밖 PASS 기준선처럼 기록은 남기고 exit 1)
                 step_args, step_exit = (step["args"], step["exit"]) if isinstance(step, dict) else (step, EXIT_OK)
                 step_ledger = sandbox / step["ledger"] if isinstance(step, dict) and step.get("ledger") else ledger_path
@@ -2006,7 +2069,8 @@ def self_test() -> int:
                     pre_reason = f"사전 단계 {step_args} exit {pc} (기대 {step_exit}) — {e_buf.getvalue().strip()[-160:]}"
                     break
             for ed in (case.get("edits") or []) if pre_reason is None else []:
-                body = ledger_path.read_text(encoding="utf-8")
+                target = sandbox / ed["file"] if ed.get("file") else ledger_path   # `file` — 원장 밖 파일(검증 기록 등)
+                body = target.read_text(encoding="utf-8")
                 if "replace" in ed:
                     old, new = ed["replace"]
                     if body.count(old) != 1:
@@ -2015,15 +2079,21 @@ def self_test() -> int:
                     body = body.replace(old, new)
                 if "append" in ed:
                     body = body.rstrip("\n") + "\n\n" + ed["append"].rstrip("\n") + "\n"
-                ledger_path.write_text(body, encoding="utf-8")
+                target.write_text(body, encoding="utf-8")
             # `write_files` — 사전 단계 뒤 원장 밖 파일을 쓴다(핀 대상 기대 표의 변경 · 생성)
             for rel, text in (case.get("write_files") or {}).items() if pre_reason is None else []:
                 (sandbox / rel).parent.mkdir(parents=True, exist_ok=True)
                 (sandbox / rel).write_text(text, encoding="utf-8")
+            if case.get("write_files") and pre_reason is None:
+                pre_reason = _fill_round_digests(sandbox)   # 케이스가 쓴 라운드 원장의 지문 자리
             # `mtimes` — 그 파일들의 시각(epoch 초) — 체크아웃 시각에 기대지 않고 순서를 정한다(INSTRUMENT_REVIEW · F-779)
             for rel, t in (case.get("mtimes") or {}).items() if pre_reason is None else []:
                 os.utime(sandbox / rel, (t, t))
             before = ledger_path.read_text(encoding="utf-8") if ledger_path.exists() else None
+            # `expect_unchanged` — 본 실행 전후 바이트가 같아야 할 파일(기록하지 않음 · 쓰기 전 거부 · F-971)
+            unchanged = {rel: ((sandbox / rel).read_bytes() if (sandbox / rel).exists() else None)
+                         for rel in (case["expect"].get("expect_unchanged") or [])}
+            opens = dict.fromkeys(case["expect"].get("expect_opens") or {}, 0)
 
             if case.get("git_repo"):
                 # F-637 — 구현 트리를 git 저장소로 만들고 커밋한 뒤 `dirty` 파일을 고친다(사용자 훅이 끼지 않게 hooksPath 를 끈다)
@@ -2073,7 +2143,8 @@ def self_test() -> int:
                     captured.write(p.stdout)
                     captured_err.write(p.stderr)
                 else:
-                    code = _dispatch(argv + [str(ledger_path)], quiet=False)
+                    with _count_opens(sandbox, opens):   # `expect_opens` — 본 실행이 그 파일을 연 횟수(F-971)
+                        code = _dispatch(argv + [str(ledger_path)], quiet=False)
             except Exception as e:      # noqa: BLE001 — 케이스 하나의 예외가 나머지 픽스처 측정을 끊지 않게 그 케이스의 FAIL 로 남긴다
                 code = None
                 pre_reason = (pre_reason + ", " if pre_reason else "") + f"처리 안 된 예외 {type(e).__name__}: {e}"
@@ -2155,6 +2226,12 @@ def self_test() -> int:
             for rel in (want.get("expect_files") or []):
                 if not (sandbox / rel).exists():
                     reasons.append(f"{rel} 가 없다 (존재 기대)")
+            for rel, old in unchanged.items():
+                if ((sandbox / rel).read_bytes() if (sandbox / rel).exists() else None) != old:
+                    reasons.append(f"{rel} 바이트가 바뀌었다 (그대로 기대)")
+            for rel, n in (want.get("expect_opens") or {}).items():
+                if opens.get(rel) != n:
+                    reasons.append(f"{rel} 를 {opens.get(rel)}번 열었다 (기대 {n}번)")
             if want.get("expect_sidecar") is not None:
                 reasons.extend(_sidecar_reasons(ledger_path, want["expect_sidecar"]))
             for needle in (want.get("expect_sidecar_absent") or []):   # 기준선 옆 파일 원문에 없어야 할 낱말(펼친 비밀 등 · F-773)
@@ -2791,7 +2868,8 @@ def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     return why
 
 
-VERIFIED_SCHEMA = 1
+VERIFIED_SCHEMA = 2   # 2 = 응답 · 프롬프트 짝 대조를 거친 기록(F-971) — 1 은 '기록 꼴이 아니다'로 읽혀 전부 다시 고른다
+ROUNDS_LEDGER = "gpt-rounds.json"   # scripts/gpt_rounds.py LEDGER_FILE — 원장 머리 ROOT(= WORK_DIR) 아래
 
 
 def _rp_digest(ledger: Ledger) -> str:
@@ -2826,33 +2904,66 @@ def _refuse_same_path(flag: str, target: str, inputs) -> None:
         raise InfraError(f"{flag} 가 입력 파일과 같은 실제 경로다 — 쓰기 전에 거부한다(F-826)")
 
 
-def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_path: str) -> int:
-    """`--verdict-check … --record` — 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있을 때만 accept 게이트의 계약을 검증
-    기록에 병합한다(F-826). revise · demote_to_manual 은 그 id 의 앞 기록을 지운다. 거부 · stale 이면 기록을 열지 않는다(앞 기록 그대로).
+def _rounds_pair(rounds: Path, out_digest: str, prompt_digest: str):
+    """라운드 원장에 이 응답 · 프롬프트 지문을 함께 가진 verify-gates 완료 슬롯이 있는가 → (짝 있음, 없을 때 사유)(F-971).
+    짝은 경로가 아니라 내용 지문으로 대조한다 — 같은 --out 을 나눠 쓴 호출 · fixture 사본에서도 같다. 두 지문은 한 슬롯에서 함께 맞아야 한다."""
+    try:
+        data = json.loads(rounds.read_bytes())
+    except FileNotFoundError:
+        return False, "라운드 원장 없음"
+    except (OSError, ValueError) as e:
+        return False, f"라운드 원장 판독 불가 — {e}"
+    keys = data.get("keys") if isinstance(data, dict) else None
+    if not isinstance(keys, dict):
+        return False, "라운드 원장 판독 불가 — keys 가 없다"
+    slots = [s for k in keys.values() if isinstance(k, dict) and isinstance(k.get("slots"), list) for s in k["slots"] if isinstance(s, dict)]
+    done = [s for s in slots if s.get("kind") == "verify-gates" and s.get("state") == "completed" and s.get("out_digest") == out_digest]
+    if any(s.get("prompt_digest") == prompt_digest for s in done):
+        return True, ""
+    if done and not any(s.get("prompt_digest") for s in done):
+        return False, "슬롯에 prompt_digest 없음(옛 정문이 예약)"
+    return False, "짝 슬롯 없음"
 
-    - Important: 응답과 프롬프트가 한 호출의 짝인지는 대조하지 않는다 — 옛 응답을 새 프롬프트와 짝지으면 accept 가 기록된다(F-971).
+
+def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_path: str) -> int:
+    """`--verdict-check … --record` — 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있고 라운드 원장에 그 응답 · 프롬프트가
+    한 verify-gates 호출의 짝으로 남아 있을 때만 accept 게이트의 계약을 검증 기록에 병합한다(F-826 · F-971). revise · demote_to_manual 은
+    그 id 의 앞 기록을 지운다. 거부 · stale 이면 기록을 열지 않는다(앞 기록 그대로). 짝이 없으면 판정 exit 은 그대로 두고 기록하지 않는다.
+    응답 · 프롬프트는 한 번씩 읽어 판정 · 본문 대조 · 지문을 같은 바이트로 낸다.
+
+    - Important: 예약 뒤 어댑터가 읽기 전에 같은 프롬프트 파일을 다른 내용으로 바꾸면 대조하지 못한다(알려진 한계 · F-971).
     """
-    _refuse_same_path("--record", record_path, [ledger.path, response_path, prompt_path])
-    code = verdict_check(ledger, response_path)
+    rounds = Path(os.path.realpath(ledger.root)) / ROUNDS_LEDGER
+    _refuse_same_path("--record", record_path, [ledger.path, response_path, prompt_path, str(rounds)])
+    try:
+        raw = Path(response_path).read_bytes()
+    except OSError as e:
+        raise InfraError(f"응답을 읽을 수 없다: {e}")
+    code = verdict_check(ledger, response_path, raw)
     if code != EXIT_OK:
         print("RECORD: 거부된 응답 — 기록하지 않는다(앞 기록 그대로)")
         return code
     try:
-        prompt = Path(prompt_path).read_text(encoding="utf-8").replace("\r\n", "\n")
-    except OSError as e:
+        prompt_raw = Path(prompt_path).read_bytes()
+        prompt = prompt_raw.decode("utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as e:
         raise InfraError(f"--prompt-file 을 읽지 못했다 — {e}")
     body = ledger.text.replace("\r\n", "\n").strip("\n")
     if f"\n{body}\n" not in f"\n{prompt}\n":
         print("REJECT: 원장 본문이 프롬프트에 글자 그대로 없다 — 프롬프트를 만든 뒤 원장이 바뀌었다(stale 판정) · "
               "기록하지 않는다(앞 기록 그대로)")
         return EXIT_UNMET
+    paired, why = _rounds_pair(rounds, "file:" + hashlib.sha256(raw).hexdigest(), "file:" + hashlib.sha256(prompt_raw).hexdigest())
+    if not paired:
+        print(f"RECORD: 짝 없음 — {why} · 기록하지 않는다(앞 기록 그대로 · 판정 exit 그대로)")
+        return EXIT_OK
     rows, why = _read_verified(record_path)
     if rows is None:
         print(f"WARN 검증 기록이 깨졌다({why}) — 이번 판정으로 새로 쓴다", file=sys.stderr)
         rows = {}
     by_id = {g.id: g for g in ledger.gates}
     kept = dropped = 0
-    for g in json.loads(Path(response_path).read_text(encoding="utf-8"))["gates"]:
+    for g in json.loads(raw)["gates"]:
         if g["verdict"] == "accept":
             rows[g["id"]] = _gate_contract(by_id[g["id"]], ledger)
             kept += 1
@@ -3849,7 +3960,7 @@ def discover(root_dir: str) -> int:
     return EXIT_INVALID if invalid else EXIT_OK
 
 
-def verdict_check(ledger: Ledger, response_path: str) -> int:
+def verdict_check(ledger: Ledger, response_path: str, raw: bytes = None) -> int:
     """`verify-gates` 응답이 **현재** 원장을 전수 판정했는지 대조한다.
 
     ⛔ **스키마만으로는 보장되지 않는다.** `gpt_gate_verdict_schema` 는
@@ -3866,8 +3977,8 @@ def verdict_check(ledger: Ledger, response_path: str) -> int:
     ⛔ **summary 는 배열에서 재계산해 비교한다.** 응답이 스스로 신고한 수치를 믿으면
     보고가 거짓이 될 수 있고, 음수끼리 상쇄해 합계만 맞추는 것도 가능하다.
     """
-    try:
-        data = json.loads(Path(response_path).read_text(encoding="utf-8"))
+    try:   # raw = 호출자가 이미 읽은 바이트(--record 가 같은 바이트로 지문을 낸다 · F-971)
+        data = json.loads(Path(response_path).read_text(encoding="utf-8") if raw is None else raw.decode("utf-8"))
     except (OSError, ValueError) as e:
         raise InfraError(f"응답을 읽을 수 없다: {e}")
     if not isinstance(data, dict):
