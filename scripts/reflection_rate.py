@@ -68,12 +68,13 @@ def one_line(s):
     return s.replace("\r", "\\r").replace("\n", "\\n")
 
 
-def file_sha(path):
-    """--validate 파일 바이트의 sha256 — 미룸 파일이 이 값으로 그 validate 출력에 묶인다(F-983)."""
+def load_validate(path):
+    """--validate 파일을 한 번 읽어 (판정, 바이트 sha256) — 미룸 묶음(F-983)이 판독한 바로 그 바이트를 본다(F-989)."""
     try:
         with open(path, "rb") as f:
-            return hashlib.sha256(f.read()).hexdigest()
-    except OSError as e:
+            raw = f.read()
+        return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
+    except (OSError, ValueError) as e:
         raise Unrun(f"{path} 를 읽지 못했다 — {e}")
 
 
@@ -346,6 +347,29 @@ def self_test() -> int:
         l2 = main_args(argv, None, None)[1]
         case("deferred-sha-binds-validate-file — 미룸은 validate_sha256 = --validate 파일 바이트 sha256 일 때만 · 한 바이트 다른 출력엔 미룸 0(F-983)",
              l1.endswith(" · deferred 1") and l2 == base_line, (l1, l2))
+        import builtins
+        old = json.dumps(vd(*eleven))
+        with open(vpath, "w", encoding="utf-8") as f:
+            f.write(old + "\n")   # 이번 라운드 출력 — 판독은 이 바이트를 본다
+        with open(dpath, "w", encoding="utf-8") as f:
+            json.dump(df(("ISSUE-009", "F-901"), sha=hashlib.sha256(old.encode("utf-8")).hexdigest()), f)   # 앞 라운드 바이트에 묶인 미룸
+        swapped = []
+
+        def swap_open(p, *a, **k):   # 첫 열기 뒤 경로를 앞 라운드 바이트로 바꾼다(새 inode — 열린 핸들은 이번 바이트를 읽는다)
+            h = builtins.open(p, *a, **k)
+            if p == vpath and not swapped:
+                swapped.append(p)
+                with builtins.open(vpath + ".tmp", "w", encoding="utf-8") as f:
+                    f.write(old)
+                os.replace(vpath + ".tmp", vpath)
+            return h
+        globals()["open"] = swap_open
+        try:
+            l3 = main_args(argv, None, None)[1]
+        finally:
+            del globals()["open"]
+        case("deferred-validate-read-once — 판독 뒤 파일이 앞 라운드 바이트로 바뀌어도 미룸은 판독한 바이트로 묶는다(앞 라운드 sha 미룸 0 · F-989)",
+             bool(swapped) and l3 == base_line, (swapped, l3))
         rc, _, out = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], vd(*eleven),
                                df(("ISSUE-009", "F-901"), ("ISSUE-009", "F-901"), ("ISSUE-010", "F-999")))
         none = main_args(["--validate", "-"], vd(*eleven), None)[2]
@@ -381,15 +405,15 @@ def main_args(argv, val, dfr):
     반환 (exit, stdout 첫 줄, stdout 줄 목록)."""
     import contextlib
     import io
-    global load, file_sha
-    real, real_sha, buf, queue = load, file_sha, io.StringIO(), [val, dfr]
+    global load, load_validate
+    real, real_v, buf, queue = load, load_validate, io.StringIO(), [val, dfr]
     load = lambda path: queue.pop(0) if path == "-" else real(path)  # noqa: E731
-    file_sha = lambda path: "selftest" if path == "-" else real_sha(path)  # noqa: E731
+    load_validate = lambda path: (queue.pop(0), "selftest") if path == "-" else real_v(path)  # noqa: E731
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             rc = main(argv)
     finally:
-        load, file_sha = real, real_sha
+        load, load_validate = real, real_v
     lines = buf.getvalue().splitlines() or [""]
     return rc, lines[0], lines
 
@@ -408,9 +432,9 @@ def main(argv=None) -> int:
         print("UNRUN: --validate 가 필요하다 (또는 --self-test)", file=sys.stderr)
         return 2
     try:
-        val = load(a.validate)
+        val, val_sha = load_validate(a.validate)
         line, warn, x = compute(val, load(a.rejections) if a.rejections else None, load(a.deferrals) if a.deferrals else None,
-                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"), file_sha(a.validate) if a.deferrals else None)
+                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"), val_sha if a.deferrals else None)
     except Unrun as e:
         print(f"UNRUN: {e} (⛔ 통과 아님)", file=sys.stderr)
         return 2

@@ -552,6 +552,7 @@ F-984	skills/fz-review/SKILL.md	has	낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣�
 F-977	scripts/reflection_rate.py	has	ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
 F-983	modules/fz-gpt-subcommands-core.md	has	`validate_sha256`=판정 파일 sha256(F-983)
 F-983	scripts/reflection_rate.py	has	if not sha or sha != val_sha:
+F-989	scripts/reflection_rate.py	has	val, val_sha = load_validate(a.validate)
 F-984	scripts/reflection_rate.py	has	print(one_line(f"DEFER: {iid} {fid}"))
 F-987	scripts/reflection_rate.py	has	print(one_line(f"WARN: {w}"))
 F-985	scripts/run_metrics.py	has	words = shlex.split(cmd)
