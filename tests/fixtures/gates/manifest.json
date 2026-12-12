@@ -4019,6 +4019,24 @@
       "why": "F-970 — 실행 게이트(kind ≠ manual)의 side_effects 미선언을 원장을 쓸 때 게이트마다 경고한다. 선언한 게이트 · manual 게이트엔 없고 원장 내용은 그대로다. 되돌리면 경고가 사라진다"
     },
     {
+      "id": "f970-from-plan-two-undeclared",
+      "category": "fromplan",
+      "ledger": "fromplan/plan-side-effects-two.json",
+      "mode": "from-plan",
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 10,
+        "expect_stdout_count": {
+          "E2: verify.side_effects 선언이 없다": 1,
+          "E4: verify.side_effects 선언이 없다": 1,
+          "verify.side_effects 선언이 없다": 2
+        },
+        "expect_generated": "fromplan/two-undeclared.golden.txt"
+      },
+      "why": "F-970 · F-980 — 미선언 실행 게이트가 둘이면 ID 마다 경고 한 줄씩(선언 · manual 엔 없음)이고, 경고는 원장을 바꾸지 않는다 — 샌드박스 경로만 정규화한 생성 원장 전체가 기대 파일과 같다"
+    },
+    {
       "id": "instrument-review-baseline-probe-skipped",
       "category": "instrument",
       "ledger": "instrument/baseline.md",
@@ -4903,6 +4921,27 @@
         ]
       },
       "why": "F-826 — 부분 원장 프롬프트의 첫 응답이 거부되면 기록하지 않고, 같은 부분 원장으로 1회 재호출한 응답을 기록하면 다음 --verify-scope 가 그 계약을 생략한다(부분 원장 프롬프트 = 생성한 부분 원장 원문)"
+    },
+    {
+      "id": "f826-review-wiring-exec",
+      "category": "verdict",
+      "ledger": "wiring/review.md",
+      "args": [
+        "--only",
+        "W1"
+      ],
+      "env": {
+        "FZ_IMPL_ROOT": "{PLUGIN_ROOT}"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 30,
+        "expect_contains": {
+          "EVIDENCE: sig=": 1
+        }
+      },
+      "why": "F-826 · F-980 — fz-review 의 바뀐 파일 수집 줄을 SKILL.md 에서 글자 그대로 뽑아 임시 저장소에서 돌린다 — 한글 이름 변경 · 공백 든 한글 미추적 파일이 따옴표 없이 목록에 오고, 저장소가 아닌 폴더(git 실패)에선 앞 목록 파일을 지운다. 줄을 손으로 옮겨 시험하면 문서와 갈린다"
     },
     {
       "id": "f826-scope-record-roundtrip-stale-prompt",

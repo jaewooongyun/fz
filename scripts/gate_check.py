@@ -2050,8 +2050,9 @@ def self_test() -> int:
                 (sandbox / rel).unlink(missing_ok=True)
             if case.get("rounds_call") and pre_reason is None:
                 pre_reason = _rounds_call(sandbox, case["rounds_call"])
-            # `env` — 케이스 동안만 두는 환경 변수(`{SANDBOX}` 치환). 끝나면 아래 finally 가 되돌린다
-            case_env = {k: v.replace("{SANDBOX}", str(sandbox)) for k, v in (case.get("env") or {}).items()}
+            # `env` — 케이스 동안만 두는 환경 변수(`{SANDBOX}` · `{PLUGIN_ROOT}` 치환). 끝나면 아래 finally 가 되돌린다
+            #   `{PLUGIN_ROOT}` = 이 판정기의 플러그인 루트 — fixture 가 진짜 스킬 문서의 줄을 읽어 돌릴 때(F-980)
+            case_env = {k: v.replace("{SANDBOX}", str(sandbox)).replace("{PLUGIN_ROOT}", str(ROOT)) for k, v in (case.get("env") or {}).items()}
             saved_env = {k: os.environ.get(k) for k in case_env}
             os.environ.update(case_env)
             for step in (case.get("pre") or []) if pre_reason is None else []:
@@ -2219,6 +2220,18 @@ def self_test() -> int:
                 got = target.read_text(encoding="utf-8").count(needle) if target.exists() else 0
                 if got != count:
                     reasons.append(f"{needle!r} {got}회 (기대 {count}회)")
+            for needle, count in (want.get("expect_stdout_count") or {}).items():   # 줄 수 축 — 경고가 ID 마다 한 줄인지(F-980)
+                if stdout_text.count(needle) != count:
+                    reasons.append(f"stdout 에 {needle!r} {stdout_text.count(needle)}회 (기대 {count}회)")
+            if want.get("expect_generated"):
+                # 생성 원장 전체 축(F-980) — 샌드박스 경로를 {SANDBOX} 로 바꾼 뒤 기대 파일과 글자 그대로 대조한다.
+                #   기대 파일은 .md 가 아니다 — 위 경로 재작성이 기대값까지 바꾸지 않게
+                target = (sandbox / "fromplan" / "generated.md") if case.get("mode") == "from-plan" else ledger_path
+                got = target.read_text(encoding="utf-8") if target.exists() else None
+                if got is not None:
+                    got = got.replace(os.path.realpath(sandbox), "{SANDBOX}").replace(str(sandbox), "{SANDBOX}")
+                if got != (sandbox / want["expect_generated"]).read_text(encoding="utf-8"):
+                    reasons.append(f"생성 원장이 기대 {want['expect_generated']} 와 다르다")
             # ⛔ 부작용 축 — 돌리지 않았다는 주장은 출력이 아니라 sentinel 파일의 부재로 잰다
             for rel in (want.get("expect_absent") or []):
                 if (sandbox / rel).exists():

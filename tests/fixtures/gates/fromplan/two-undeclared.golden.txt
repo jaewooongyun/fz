@@ -1,0 +1,29 @@
+# Gates: 부작용 선언 경고 — 미선언 둘
+ROOT: {SANDBOX}
+STATE: active
+BASELINE: required
+Scope: 실행 게이트 둘이 side_effects 를 선언하지 않았다(F-970 · F-980)
+
+- [ ] E1: 선언함
+  CRITERION: 짧은 검사가 통과한다
+  CHECK: printf ok
+  EXPECT: ok
+  SIDE_EFFECTS: tmp
+  EVIDENCE: pending
+
+- [ ] E2: 선언 없음 하나
+  CRITERION: 짧은 검사가 통과한다
+  CHECK: printf ok
+  EXPECT: ok
+  EVIDENCE: pending
+
+- [ ] E3: 사람 확인
+  MANUAL: 실기기 화면을 눈으로 본다(기계로 못 잰다)
+  CRITERION_HASH: 759cab2ef799
+  EVIDENCE: pending
+
+- [ ] E4: 선언 없음 둘
+  CRITERION: 다른 짧은 검사가 통과한다
+  CHECK: printf ok2
+  EXPECT: ok2
+  EVIDENCE: pending

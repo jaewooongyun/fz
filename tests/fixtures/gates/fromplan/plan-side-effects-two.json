@@ -1,0 +1,45 @@
+{
+  "title": "부작용 선언 경고 — 미선언 둘",
+  "scope": "실행 게이트 둘이 side_effects 를 선언하지 않았다(F-970 · F-980)",
+  "steps": [
+    {
+      "id": "E1",
+      "title": "선언함",
+      "verify": {
+        "kind": "command",
+        "criterion": "짧은 검사가 통과한다",
+        "command": "printf ok",
+        "expect": "ok",
+        "side_effects": "tmp"
+      }
+    },
+    {
+      "id": "E2",
+      "title": "선언 없음 하나",
+      "verify": {
+        "kind": "command",
+        "criterion": "짧은 검사가 통과한다",
+        "command": "printf ok",
+        "expect": "ok"
+      }
+    },
+    {
+      "id": "E3",
+      "title": "사람 확인",
+      "verify": {
+        "kind": "manual",
+        "criterion": "실기기 화면을 눈으로 본다(기계로 못 잰다)"
+      }
+    },
+    {
+      "id": "E4",
+      "title": "선언 없음 둘",
+      "verify": {
+        "kind": "command",
+        "criterion": "다른 짧은 검사가 통과한다",
+        "command": "printf ok2",
+        "expect": "ok2"
+      }
+    }
+  ]
+}
