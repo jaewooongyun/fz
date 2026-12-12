@@ -862,6 +862,46 @@ def self_test() -> int:
         expect(code == 0 and not warns_of(out) and "RECORD_GAP 미측정 — 기록 신호 UNRUN 1줄 · 레지스트리 조회 실패(PermissionError)" in out,
                f"exit {code}: {out}")
 
+    def c_record_gap_unreadable_entries_dir(tmp):   # F-793 — entries/ 폴더를 읽지 못하면 조회 실패다 · 0개로 세어 경고하지 않는다
+        if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다
+            return
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 10)])
+        os.chmod(os.path.join(reg, "entries"), 0)
+        try:
+            code, out = friction(tmp, "--findings-root", reg)
+        finally:
+            os.chmod(os.path.join(reg, "entries"), 0o755)
+        expect(code == 0 and not warns_of(out) and "RECORD_GAP 미측정 — 기록 신호 UNRUN 1줄 · 레지스트리 조회 실패(PermissionError)" in out,
+               f"exit {code}: {out}")
+
+    def c_record_gap_registry_eio(tmp):   # F-793 — 순회 지점 EIO · EACCES(주입)는 미측정 한 줄 — in-process 라 옛 pathlib 순회는 주입을 보지 못한다
+        import errno
+        rm, _ = _siblings()
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s1", plug, "UNRUN: 판정 불가\n", 10)])
+        path = os.path.join(tmp, "proj-a", sid + ".jsonl")
+        real = os.scandir
+        for code, kind in ((errno.EIO, "OSError"), (errno.EACCES, "PermissionError")):
+            def bad(p=".", _code=code):
+                if os.fspath(p).endswith(os.sep + "entries"):
+                    raise OSError(_code, os.strerror(_code))
+                return real(p)
+            os.scandir = bad
+            try:
+                lines = record_gap_lines(rm, path, rm._epoch(ts(0)), "시험", reg)
+            finally:
+                os.scandir = real
+            expect(len(lines) == 1 and lines[0].startswith(f"RECORD_GAP 미측정 — 기록 신호 UNRUN 1줄 · 레지스트리 조회 실패({kind})"), f"{kind}: {lines}")
+
+    def c_record_gap_external_script(tmp):   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로의 UNRUN 은 세지 않는다(friction 진입점)
+        reg = registry(tmp)
+        ext = f"python3 {tmp}/elsewhere/scripts/run_metrics.py sweep"
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("e1", ext, "UNRUN: 판정 불가\n", 10), *sig("p1", plug, "UNRUN: 판정 불가\n", 20)])
+        code, out = friction(tmp, "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and "UNRUN 1줄" in w[0], f"exit {code}: {out}")
+
     def c_record_gap_shared(tmp):   # F-793 — end 와 friction 이 같은 계수 함수를 부른다(주입한 값이 두 출력에 나온다)
         import contextlib
         import io
@@ -1216,6 +1256,9 @@ def self_test() -> int:
                      ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),
                      ("record-gap-gpt-log-read", c_record_gap_gpt_log_read),
                      ("record-gap-unreadable-entry", c_record_gap_unreadable_entry),
+                     ("record-gap-unreadable-entries-dir", c_record_gap_unreadable_entries_dir),
+                     ("record-gap-registry-eio", c_record_gap_registry_eio),
+                     ("record-gap-external-script", c_record_gap_external_script),
                      ("record-gap-shared-counter", c_record_gap_shared),
                      ("record-gap-boundary", c_record_gap_boundary),
                      ("friction-no-transcript", c_no_transcript),

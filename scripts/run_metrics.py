@@ -71,6 +71,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -634,7 +635,7 @@ def findings_nudge(work_dir, since, env):
     if not isinstance(gpt_only, int) or gpt_only < 1:
         return None
     root = env.get("FZ_FINDINGS_ROOT")
-    if not root or since is None or not Path(root, "entries").is_dir():   # 레지스트리 없는 사용자 — fz-guard FR 과 같이 env 가 있을 때만
+    if since is None or registry_entries(root) is None:   # 레지스트리 없는 사용자 — fz-guard FR 과 같이 env 가 있을 때만
         return None
     if entries_written_since(root, since):   # 같은 계수 함수 — 끊어진 링크에서 죽지 않는다
         return None
@@ -644,15 +645,25 @@ def findings_nudge(work_dir, since, env):
 
 SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
-PLUGIN_SCRIPT = re.compile(r"scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")
+PLUGIN_SCRIPT = re.compile(r"([^\s=;|&()<>]*)scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
 
 
 def _plugin_command(cmd: str) -> bool:
-    """플러그인 scripts/ 실행 파일을 부른 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다."""
+    """플러그인 scripts/ 실행 파일을 부른 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다.
+    글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 · 변수($FZ_PLUGIN_ROOT 등) · 상대 경로는 basename 으로 본다."""
     if "--self-test" in cmd or "run.sh" in cmd:
         return False
-    return any((PLUGIN_ROOT / "scripts" / name).is_file() for name in PLUGIN_SCRIPT.findall(cmd))
+    home = os.path.realpath(PLUGIN_ROOT)
+    for prefix, name in PLUGIN_SCRIPT.findall(cmd.replace('"', "").replace("'", "")):
+        if not (PLUGIN_ROOT / "scripts" / name).is_file():
+            continue
+        if prefix.startswith(("/", "~")):
+            where = os.path.realpath(os.path.expanduser(prefix + "scripts"))
+            if os.path.dirname(where) != home:
+                continue   # 같은 basename 의 외부 스크립트
+        return True
+    return False
 
 
 def _result_text(content) -> str:
@@ -665,13 +676,13 @@ def _result_text(content) -> str:
 
 def record_signals(transcript, since):
     """기록 신호 계수 한 곳(F-793) — end 의 FINDINGS_NUDGE 와 findings_candidates friction 의 RECORD_GAP 이 같이 부른다.
-    대화록 도구 결과의 (가) 플러그인 scripts/ 실행 파일을 부른 Bash 명령의 `UNRUN` 머리 줄 (나) `GATE-PASS contract_ok issues=N`(N>0) 줄 —
+    대화록 원본 사건(type user — 같은 결과를 싣는 시각 없는 api-request-blob 사본은 읽지 않고 · 같은 tool_use_id 는 첫 줄만 · F-981)의 도구 결과에서 (가) 플러그인 scripts/ 실행 파일을 부른 Bash 명령의 `UNRUN` 머리 줄 (나) `GATE-PASS contract_ok issues=N`(N>0) 줄 —
     (나) 는 명령을 가리지 않는다(백그라운드 GPT 의 판정 줄은 로그로만 와서 tail · cat · Read 로 읽는다) · 둘 다 --self-test · 러너 run.sh
     시험 출력은 뺀다 — 을, 결과 사건 시각이 since(epoch) 이상인 것만 센다.
     → ({종류: 줄 수}, "") · 미측정이면 (None, 사유) — 대화록 없음 · 못 읽음 · 판독 불가 줄 · 신호 줄의 시각 판독 불가 · 신호가 있는데 경계 없음."""
     if transcript is None:
         return None, "대화록 없음"
-    cmds, hits = {}, []
+    cmds, hits, seen = {}, [], set()
     try:
         with open(transcript, encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -688,7 +699,11 @@ def record_signals(transcript, since):
                         continue
                     if b.get("type") == "tool_use" and b.get("name") == "Bash" and isinstance(b.get("input"), dict):
                         cmds.setdefault(b.get("id"), str(b["input"].get("command") or ""))
-                    elif b.get("type") == "tool_result":
+                    elif b.get("type") == "tool_result" and ev.get("type") == "user":   # F-981 — 원본 사건만(시각 없는 api-request-blob 사본 제외)
+                        uid = b.get("tool_use_id")
+                        if uid is not None and uid in seen:
+                            continue   # 재개 사본 — 같은 결과를 다시 싣는다
+                        seen.add(uid)
                         text = _result_text(b.get("content"))
                         n = (len(SIGNAL_UNRUN.findall(text)), sum(int(m.group(1)) > 0 for m in SIGNAL_GPT.finditer(text)))
                         if any(n):
@@ -718,17 +733,34 @@ def signal_summary(counts) -> str:
     return " · ".join(f"{k} {v}줄" for k, v in counts.items() if v)
 
 
+def registry_entries(root):
+    """레지스트리 entries/ 폴더 경로 · 레지스트리가 없으면(env 없음 · 경로 없음 · 폴더 아님) None. 그 밖의 조회 실패(권한 · EIO)는 OSError 로
+    올린다 — `Path.is_dir()` 는 3.14 에서 모든 OSError 를 False 로 삼켜 조회 실패를 '레지스트리 없음'으로 만든다(F-793)."""
+    if not root:
+        return None
+    entries = Path(root, "entries")
+    try:
+        return entries if stat.S_ISDIR(os.stat(entries).st_mode) else None
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
 def entries_written_since(root, since):
     """레지스트리 entries/*.md 가운데 mtime 이 since(epoch) 이상인 파일 수 — 재관측 절을 붙인 기존 엔트리도 센다. 레지스트리가 없으면 None.
-    사라진 파일(끊어진 링크 · 그 사이 지움)은 없는 엔트리로 건너뛰고, 그 밖의 조회 실패(권한 등)는 OSError 로 올린다 — 호출자가 미측정으로 낸다."""
-    if not root or not Path(root, "entries").is_dir():
+    사라진 파일(끊어진 링크 · 그 사이 지움)은 없는 엔트리로 건너뛰고, 그 밖의 조회 실패(폴더 · 엔트리 권한 등)는 OSError 로 올린다 —
+    호출자가 미측정으로 낸다. 순회는 os.scandir 다(glob 은 폴더를 읽지 못해도 빈 목록을 낸다 · F-793)."""
+    entries = registry_entries(root)
+    if entries is None:
         return None
     n = 0
-    for f in Path(root, "entries").glob("*.md"):
-        try:
-            n += f.stat().st_mtime >= since
-        except FileNotFoundError:   # 끊어진 링크 · 그 사이 지워진 파일 — 없는 엔트리다
-            continue
+    with os.scandir(entries) as it:
+        for e in it:
+            if e.name.startswith(".") or not e.name.endswith(".md"):
+                continue
+            try:
+                n += e.stat().st_mtime >= since
+            except FileNotFoundError:   # 끊어진 링크 · 그 사이 지워진 파일 — 없는 엔트리다
+                continue
     return n
 
 
@@ -736,7 +768,7 @@ def signal_nudge(skill, transcript, since, env):
     """기록 신호 대조(F-793) — 이 시도 시작(since) 뒤 기록 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 이면 FINDINGS_NUDGE 한 줄 ·
     신호를 재지 못하면 RECORD_SIGNALS 미측정 한 줄. 레지스트리(FZ_FINDINGS_ROOT/entries)가 없으면 내지 않는다."""
     root = env.get("FZ_FINDINGS_ROOT")
-    if not root or not Path(root, "entries").is_dir():
+    if registry_entries(root) is None:
         return None
     counts, why = record_signals(transcript, since)
     if counts is None:
@@ -1422,6 +1454,121 @@ def self_test() -> int:
                             f"rc={proc.returncode} err={proc.stderr[-200:]!r}"))
             return all(g[1] for g in got), f"got={got}"
 
+        def c_record_signals_user_only():   # F-981 — 같은 도구 결과를 시각 없는 api-request-blob 사본에도 싣는 대화록에서 원본(type user)만 센다
+            path = base / "t-user-only.jsonl"
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp(), timezone.utc).strftime(TS_FORMAT)
+            result = {"type": "tool_result", "tool_use_id": "u1", "content": "GATE-PASS contract_ok issues=3 verdict=revise\n"}
+            rows = [{"type": "assistant", "message": {"content": [
+                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "cat review/gpt-validate.log"}}]}},
+                    {"type": "user", "timestamp": stamp, "message": {"content": [result]}},
+                    {"type": "api-request-blob", "message": {"content": [result]}}]
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            counts, why = record_signals(str(path), 0.0)
+            return counts == {"UNRUN": 0, "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
+
+        def c_findings_nudge_entries_dir_locked():   # F-793 — entries/ 를 읽지 못하면 조회 실패(OSError)다 · 신규 0 으로 세어 경고하지 않는다
+            if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다 — 주입 셀(registry-eio-unmeasured)이 같은 경로를 잰다
+                return True, "root 건너뜀"
+            if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다
+                return True, "root — 건너뜀"
+            reg, path = base / "reg-locked-dir", base / "t-locked-dir.jsonl"
+            (reg / "entries").mkdir(parents=True)
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+            rows = [{"type": "assistant", "message": {"content": [
+                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}}]}},
+                    {"type": "user", "timestamp": stamp, "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "u1", "content": "UNRUN: 판정 불가\n"}]}}]
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            (reg / "entries").chmod(0o000)
+            try:
+                try:
+                    got = signal_nudge("fz-code", str(path), datetime.now(timezone.utc).timestamp(), {"FZ_FINDINGS_ROOT": str(reg)})
+                except OSError as e:
+                    got = type(e).__name__
+            finally:
+                (reg / "entries").chmod(0o755)
+            return got == "PermissionError", f"got={got!r}"
+
+        def c_registry_eio_unmeasured():   # F-793 — 경로 조회(stat ELOOP) · 순회(scandir EIO · EACCES) 실패는 두 nudge 에서 OSError(0 경고 · 무음 아님) · stat ENOENT · ENOTDIR 은 부재(nudge 없음)
+            import errno
+            reg, path, wd = base / "reg-eio", base / "t-eio.jsonl", base / "wd-eio"
+            (reg / "entries").mkdir(parents=True)
+            wd.mkdir()
+            (wd / "merged.json").write_text(json.dumps({"summary": {"attribution": {"gpt_only": 1}}}), encoding="utf-8")
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+            rows = [{"type": "assistant", "message": {"content": [
+                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}}]}},
+                    {"type": "user", "timestamp": stamp, "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "u1", "content": "UNRUN: 판정 불가\n"}]}}]
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            env = {"FZ_FINDINGS_ROOT": str(reg)}
+            since = datetime.now(timezone.utc).timestamp()
+            got = []
+            for name, code in (("stat", errno.ELOOP), ("scandir", errno.EIO), ("scandir", errno.EACCES),
+                               ("stat", errno.ENOENT), ("stat", errno.ENOTDIR)):
+                real = getattr(os, name)
+
+                def bad(p=".", *a, _real=real, _code=code, **k):
+                    if os.fspath(p).endswith(os.sep + "entries"):
+                        raise OSError(_code, os.strerror(_code))
+                    return _real(p, *a, **k)
+                for fn, call in (("signal", lambda: signal_nudge("fz-code", str(path), since, env)),
+                                 ("findings", lambda: findings_nudge(str(wd), since, env))):
+                    setattr(os, name, bad)
+                    try:
+                        try:
+                            r = call()
+                        except OSError as e:
+                            r = f"OSError {errno.errorcode.get(e.errno)}"
+                    finally:
+                        setattr(os, name, real)
+                    got.append((name, fn, r))
+            want = [("stat", "signal", "OSError ELOOP"), ("stat", "findings", "OSError ELOOP"),
+                    ("scandir", "signal", "OSError EIO"), ("scandir", "findings", "OSError EIO"),
+                    ("scandir", "signal", "OSError EACCES"), ("scandir", "findings", "OSError EACCES"),
+                    ("stat", "signal", None), ("stat", "findings", None), ("stat", "signal", None), ("stat", "findings", None)]
+            return got == want, f"got={got}"
+
+        def c_entries_gone_link_skips_one():   # 끊어진 링크는 없는 엔트리로 건너뛰고 같은 순회의 다른 엔트리는 계속 센다
+            reg = base / "reg-gone-one"
+            (reg / "entries").mkdir(parents=True)
+            (reg / "entries" / "F-001-x.md").symlink_to(reg / "nowhere.md")
+            (reg / "entries" / "F-002-y.md").write_text("---\nid: F-002\n---\n", encoding="utf-8")
+            n = entries_written_since(str(reg), datetime.now(timezone.utc).timestamp() - 60)
+            return n == 1, f"n={n}"
+
+        def c_record_signals_resume_dup_once():   # 재개 사본(같은 tool_use_id 결과 두 줄)은 한 번 · id 가 다른 두 호출은 각각
+            path = base / "t-dup.jsonl"
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+            plug = 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'
+
+            def call(uid, issues):
+                use = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": plug}}]}}
+                res = {"type": "user", "timestamp": stamp, "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": uid, "content": f"GATE-PASS contract_ok issues={issues}\n"}]}}
+                return [use, res]
+            u1 = call("u1", 2)
+            rows = u1 + [u1[1]] + call("u2", 1)
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            counts, why = record_signals(str(path), datetime.now(timezone.utc).timestamp() - 60)
+            return counts == {"UNRUN": 0, "GPT issues>0": 2}, f"counts={counts} why={why!r}"
+
+        def c_record_signals_external_script():   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로의 UNRUN 은 0 · $FZ_PLUGIN_ROOT 꼴 · 루트 아래 절대 경로는 1씩(end 진입점)
+            reg, path = base / "reg-ext", base / "t-ext.jsonl"
+            (reg / "entries").mkdir(parents=True)
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+            cmds = {"x1": f"python3 {base}/elsewhere/scripts/run_metrics.py sweep",
+                    "x2": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep',
+                    "x3": f"python3 {PLUGIN_ROOT}/scripts/run_metrics.py sweep"}
+            rows = []
+            for uid, cmd in cmds.items():
+                rows += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": cmd}}]}},
+                         {"type": "user", "timestamp": stamp, "message": {"content": [
+                             {"type": "tool_result", "tool_use_id": uid, "content": "UNRUN: 판정 불가\n"}]}}]
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            got = signal_nudge("fz-code", str(path), datetime.now(timezone.utc).timestamp() - 60, {"FZ_FINDINGS_ROOT": str(reg)})
+            return bool(got) and "UNRUN 2줄" in got, f"got={got!r}"
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1431,7 +1578,12 @@ def self_test() -> int:
                  ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
                  ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
-                 ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry))
+                 ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry),
+                 ("record-signals-user-events-only", c_record_signals_user_only),
+                 ("findings-nudge-entries-dir-locked", c_findings_nudge_entries_dir_locked),
+                 ("registry-eio-unmeasured", c_registry_eio_unmeasured), ("entries-gone-link-skips-one", c_entries_gone_link_skips_one),
+                 ("record-signals-resume-dup-once", c_record_signals_resume_dup_once),
+                 ("record-signals-external-script", c_record_signals_external_script))
         passed = 0
         for name, fn in cases:
             try:
