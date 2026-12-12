@@ -1468,6 +1468,18 @@ def self_test() -> int:
             counts, why = record_signals(str(path), 0.0)
             return counts == {"UNRUN": 0, "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
 
+        def c_record_signals_blob_first():   # F-981 — 시각 없는 api-request-blob 사본이 원본(type user)보다 먼저 와도 원본의 시각으로 센다
+            path = base / "t-blob-first.jsonl"
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp(), timezone.utc).strftime(TS_FORMAT)
+            result = {"type": "tool_result", "tool_use_id": "u1", "content": "GATE-PASS contract_ok issues=3 verdict=revise\n"}
+            rows = [{"type": "assistant", "message": {"content": [
+                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "cat review/gpt-validate.log"}}]}},
+                    {"type": "api-request-blob", "message": {"content": [result]}},
+                    {"type": "user", "timestamp": stamp, "message": {"content": [result]}}]
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            counts, why = record_signals(str(path), 0.0)
+            return counts == {"UNRUN": 0, "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
+
         def c_findings_nudge_entries_dir_locked():   # F-793 — entries/ 를 읽지 못하면 조회 실패(OSError)다 · 신규 0 으로 세어 경고하지 않는다
             if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다 — 주입 셀(registry-eio-unmeasured)이 같은 경로를 잰다
                 return True, "root 건너뜀"
@@ -1581,7 +1593,7 @@ def self_test() -> int:
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
                  ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
                  ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry),
-                 ("record-signals-user-events-only", c_record_signals_user_only),
+                 ("record-signals-user-events-only", c_record_signals_user_only), ("record-signals-blob-first", c_record_signals_blob_first),
                  ("findings-nudge-entries-dir-locked", c_findings_nudge_entries_dir_locked),
                  ("registry-eio-unmeasured", c_registry_eio_unmeasured), ("entries-gone-link-skips-one", c_entries_gone_link_skips_one),
                  ("record-signals-resume-dup-once", c_record_signals_resume_dup_once),

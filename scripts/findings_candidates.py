@@ -991,6 +991,17 @@ def self_test() -> int:
 
     gpt_sig = "GATE-PASS contract_ok issues=2 verdict=revise\n"
 
+    def c_since_phase4_blob_first(tmp):   # F-972 · F-981 — 승인 답의 시각 없는 api-request-blob 사본이 원본보다 먼저 와도 원본 답이 승인이다
+        reg = registry(tmp)
+        blob = {"type": "api-request-blob", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "q1", "content": 'Your questions have been answered: "이대로 진행할까요?"="진행".'}]}}
+        transcript(tmp, [human("시작", timestamp=ts(0)), *sig("s0", plug, "UNRUN: 판정 불가\n", 5), ask("q1"), blob, answer("q1", "진행", 10),
+                         *sig("s1", plug, gpt_sig, 20)])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP GPT issues>0 1줄") and "(마지막 Phase 4 승인)" in w[0],
+               f"blob 먼저: exit {code} · {out}")
+
     def c_since_phase4(tmp):   # F-972 — 한 세션 두 시도: 앞 시도의 UNRUN 은 경계 밖 · 마지막 승인 뒤 GPT 신호 1 · 뒤 다른 header 질문은 경계가 아니다
         reg = registry(tmp)
         transcript(tmp, [human("시작", timestamp=ts(0)), ask("q1"), answer("q1", "진행", 10), *sig("s1", plug, "UNRUN: 판정 불가\n", 20),
@@ -1376,7 +1387,7 @@ def self_test() -> int:
                      ("record-gap-external-script", c_record_gap_external_script),
                      ("record-gap-shared-counter", c_record_gap_shared),
                      ("record-gap-boundary", c_record_gap_boundary),
-                     ("record-gap-since-phase4", c_since_phase4),
+                     ("record-gap-since-phase4", c_since_phase4), ("record-gap-since-phase4-blob-first", c_since_phase4_blob_first),
                      ("record-gap-since-phase4-cancelled", c_since_phase4_cancelled),
                      ("record-gap-since-phase4-resumed-copy", c_since_phase4_resumed_copy),
                      ("record-gap-since-phase4-absent", c_since_phase4_absent),
