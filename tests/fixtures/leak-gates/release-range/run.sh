@@ -502,6 +502,22 @@ gate "$R" rel-preflight-unrun-exit2 --release --rules "$RULES_CORP"
 want 2 "출하 선검사 exit 2 — health-check 를 돌지 않고 끝낸다: ⛔ 검사 스크립트 부재: scripts/zz_probe_lint.py" "!✅ health-check exit 0" "!RELEASE_SYNC_OK ("
 verdict rel-preflight-unrun-exit2
 
+# F-978 — 선검사가 실패 · 미실행이면 그 출력 전체(stdout · stderr · 끝 개행까지)를 남긴 로그가 있고 출하 실패 출력이 그 경로를 가리킨다
+for pf in "1 rel-preflight-fail-log-kept" "2 rel-preflight-unrun-log-kept"; do
+  pfc="${pf%% *}"; pfn="${pf#* }"
+  tagged_repo "$pfn"
+  put scripts/health-check.sh '#!/bin/bash' "# 출하 게이트 ④-0′ 시험용 스텁 — 선검사 exit $pfc · 여러 줄 출력" \
+    "if [ \"\${1:-}\" = --preflight ]; then echo \"pf-out-1\"; echo \"⛔ 검사 스크립트 부재: scripts/zz_probe_lint.py\" >&2; echo \"⛔ 출처 최신성          1      ⛔ 계약 오류(스텁)\"; echo \"pf-err-2\" >&2; printf 'pf-tail\n\n'; exit $pfc; fi" 'exit 0'
+  commit "v1.1.0"
+  gate "$R" "$pfn" --release --rules "$RULES_CORP"
+  want "$pfc" "health-check 를 돌지 않고 끝낸다: " "(로그: " "!✅ health-check exit 0" "!RELEASE_SYNC_OK ("
+  pflog="$(sed -n 's/.*(로그: \([^)]*\)).*/\1/p' "$OUT" | head -1)"
+  printf 'pf-out-1\n⛔ 검사 스크립트 부재: scripts/zz_probe_lint.py\n⛔ 출처 최신성          1      ⛔ 계약 오류(스텁)\npf-err-2\npf-tail\n\n' > "$WORK/pf-want.txt" || die "쓰기 pf-want"
+  if [ -z "$pflog" ] || [ ! -f "$pflog" ]; then WHY="$WHY · 로그 경로 없음(${pflog:-빈 값})"
+  elif ! cmp -s "$pflog" "$WORK/pf-want.txt"; then WHY="$WHY · 로그 내용이 스텁 출력 전체와 다르다"; fi
+  verdict "$pfn"
+done
+
 tagged_repo rel-preflight-pass-enters-full
 put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④-0′ 시험용 스텁 — 선검사 통과 · 전체 실행 통과' \
   'if [ "${1:-}" = --preflight ]; then echo "MACHINE-LOAD load=1 cores=1 elapsed=3s"; exit 0; fi' 'exit 0'
@@ -509,6 +525,31 @@ commit "v1.1.0"
 gate "$R" rel-preflight-pass-enters-full --release --rules "$RULES_CORP"
 want 0 "  ✅ 출하 선검사 — elapsed=3s" "  ✅ health-check exit 0" "RELEASE_SYNC_OK ("
 verdict rel-preflight-pass-enters-full
+
+# F-978 — 선검사가 통과하면 그 로그를 지우고 ④ 로 간다(전체 검사 1회) · 선검사 로그 임시 파일만 못 만들면 선검사도 ④ 도 돌지 않고 측정 실패(exit 2)
+tagged_repo rel-preflight-pass-log-removed
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④-0′ 시험용 스텁 — 선검사 통과 · 전체 실행 통과' \
+  'if [ "${1:-}" = --preflight ]; then echo "MACHINE-LOAD load=1 cores=1 elapsed=3s"; exit 0; fi' 'exit 0'
+commit "v1.1.0"
+gate "$R" rel-preflight-pass-log-removed --release --rules "$RULES_CORP"
+want 0 "  ✅ 출하 선검사 — elapsed=3s" "  ✅ health-check exit 0" "RELEASE_SYNC_OK ("
+for left in "$WORK/tmp/rel-preflight-pass-log-removed"/fz-release-preflight.*; do
+  [ -e "$left" ] && WHY="$WHY · 통과한 선검사 로그가 남았다: ${left##*/}"
+done
+verdict rel-preflight-pass-log-removed
+
+tagged_repo rel-preflight-log-mktemp-fail-unrun
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④-0′ 시험용 스텁 — 선검사가 불리면 표지를 남긴다' \
+  'if [ "${1:-}" = --preflight ]; then echo ran > "$TMPDIR/preflight-ran"; exit 0; fi' 'exit 0'
+commit "v1.1.0"
+MKSTUB="$WORK/mktemp-stub"; mkdir -p "$MKSTUB" || die "mktemp 스텁 폴더"
+printf '%s\n' '#!/bin/bash' 'case "$*" in *fz-release-preflight*) exit 1 ;; esac' 'exec /usr/bin/mktemp "$@"' > "$MKSTUB/mktemp" && chmod +x "$MKSTUB/mktemp" || die "mktemp 스텁"
+OLDPATH="$PATH"; PATH="$MKSTUB:$PATH"
+gate "$R" rel-preflight-log-mktemp-fail-unrun --release --rules "$RULES_CORP"
+PATH="$OLDPATH"
+want 2 "출하 선검사 로그 임시 파일을 만들지 못했다 (측정 실패)" "!✅ health-check exit 0" "!✅ 출하 선검사" "!RELEASE_SYNC_OK ("
+[ -e "$WORK/tmp/rel-preflight-log-mktemp-fail-unrun/preflight-ran" ] && WHY="$WHY · 로그 파일 없이 선검사를 돌았다"
+verdict rel-preflight-log-mktemp-fail-unrun
 
 # HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그(이름이 v* 가 아니어도) — 그 커밋은 범위 밖이라 어느 축도 보지 않았다. 태그를 올리면
 #    그 이력째 나간다. 깨끗하다고 읽지 않고 판정 불가다(그 커밋의 홈 경로 줄은 위반으로도 세지 못한다 — 보지 않았다)
