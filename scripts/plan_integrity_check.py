@@ -172,11 +172,13 @@ def check(doc: dict) -> tuple:
             v.append("rtm 항목이 객체가 아니다")
             continue
         req = row.get("reqId")
-        if req is not None and not isinstance(req, str):   # 리스트 · 사전이면 집합 대조가 TypeError 로 죽는다
+        if req is None:                                   # F-979 — 워크플로 스키마는 필수 문자열이다 · null · 키 없음은 손으로 고친 workflow-result.json · 직접 넘긴 옛 계획 JSON 에서 나온다
+            v.append("rtm: reqId 가 없다(null · 키 없음) — 행마다 문자열 id 를 쓴다")
+        elif not isinstance(req, str):                    # 리스트 · 사전이면 집합 대조가 TypeError 로 죽는다
             v.append(f"rtm: reqId 가 문자열이 아니다({type(req).__name__}) — 행마다 문자열 id 를 쓴다")
         elif req in seen_req:                             # F-974 — 판 중 손으로 더한 행이 기존 id 와 겹치면 상태 갱신이 어느 행인지 모호하다
             v.append(f"rtm({req}): reqId 가 두 번 이상 나온다 — 행마다 다른 id 를 쓴다")
-        elif req is not None:
+        else:
             seen_req.add(req)
         sid = row.get("stepId")
         # 한 행이 여러 Step 을 가리키는 표기(`S1,S2` · `S1·S2`)를 허용한다 — 실측 형태다
