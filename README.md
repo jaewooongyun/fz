@@ -132,7 +132,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.64.0
+## What's New — v0.65.0
 
-출하 동기 검사는 통과 때 검사한 SHA 와 합격 조건을 단 출하 뒤 단계를 내고, Closes 대조를 push 전 0단계로 둔다. 누수 검사는 비공개 원천의 식별자가 공개 트리에 새로 들어오는지 교차 축으로 재고 출하 게이트가 그 축을 돈다. 기준선 탐침은 FAIL 게이트의 통과 줄 꼴을 캡처 값과 대조하고 `--only` 로 게이트 하나만 잴 수 있으며, 증거 슬롯 검사는 언어 서버 색인 밖 swift 파일 수에 표지를 요구한다. GPT 라운드 원장은 계획 보강을 따로 센다. fz-guard 0.6.4 는 compact 뒤 이 세션 index 의 Active Phase 스킬을 다시 읽게 한다.
+종료 훅과 friction 후보가 대화록의 검사기 미측정 · GPT 지적 신호를 세어, 신호가 있는데 레지스트리 새 엔트리가 0 이면 알린다. 계수는 원본 사건의 명령 자리 플러그인 실행만 센다. verify-gates 는 검증 기록과 대조해 바뀐 게이트만 부분 원장으로 다시 싣고, 기록은 응답과 프롬프트가 한 GPT 호출의 짝일 때만 남긴다. 반영률은 레지스트리 근거가 있는 미룸을 따로 세어 `gate=deferred` 를 낸다. 출하 게이트는 긴 health-check 전에 수 초 선검사를 돌고 실패 출력을 로그로 남긴다. 기준선 기록은 원장별 잠금 안에서 병합하고, RTM reqId 의 중복 · null · 누락을 위반으로 낸다.
 → [CHANGELOG](CHANGELOG.md)
