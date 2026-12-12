@@ -555,7 +555,9 @@ F-983	scripts/reflection_rate.py	has	if not sha or sha != val_sha:
 F-989	scripts/reflection_rate.py	has	val, val_sha = load_validate(a.validate)
 F-984	scripts/reflection_rate.py	has	print(one_line(f"DEFER: {iid} {fid}"))
 F-987	scripts/reflection_rate.py	has	print(one_line(f"WARN: {w}"))
-F-985	scripts/run_metrics.py	has	words = shlex.split(cmd)
-F-985	scripts/run_metrics.py	has	if prefix.startswith("$(") and ")" not in prefix:
+F-985	scripts/run_metrics.py	has	lex = shlex.shlex(cmd, posix=True, punctuation_chars="();<>|&\n")
+F-985	scripts/run_metrics.py	has	inner.append(cmd[i + 2:j - 1] if depth == 0 else cmd[i + 2:j])
+F-988	scripts/run_metrics.py	has	def _runs_plugin_script(words, paths):
+F-988	scripts/run_metrics.py	has	return j + 1 < len(rest) and _plugin_command(rest[j + 1])
 F-986	scripts/run_metrics.py	has	if not (e.name.endswith(".md") and ENTRY_SLUG.match(e.name[:-3])):
 F-986	scripts/run_metrics.py	has	n += e.is_file() and e.stat().st_mtime >= since

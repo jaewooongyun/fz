@@ -646,39 +646,138 @@ def findings_nudge(work_dir, since, env):
 
 SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
-PLUGIN_SCRIPT = re.compile(r"([^\s=;|&<>]*)scripts/([\w.-]+\.(?:py|sh))(?![\w.-])")   # 괄호는 칸 안 — `$(pwd)/scripts/…` 를 끊지 않는다
-SHELL_OPS = re.compile(r"[=;|&<>]")   # 셸 연산자 — 이것이 든 단어는 경로가 아니라 안쪽 스크립트(`bash -c "…"`)다
+SCRIPT_PATH = re.compile(r"((?:.*/)?)scripts/([\w.-]+\.(?:py|sh))")   # 단어 전체가 scripts/ 실행 파일 경로 — 앞 칸 = 경로 머리
+ASSIGN = re.compile(r"^[A-Za-z_]\w*=")   # 명령 앞 VAR=값
+DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")   # timeout 의 시간 인자
+SEPARATORS = set(";&|()\n")   # 단순 명령 경계 — 따옴표 밖 연산자 · 줄바꿈
+REDIRECT = re.compile(r"[&|]*[<>][<>&|]*")   # 따옴표 밖 리다이렉트 연산자 토큰(> >> 2>&1 의 >& · <<)
+SHELLS = {"bash", "sh", "zsh", "dash", "source", "."}
+WRAPPERS = {"env", "time", "nohup", "exec", "command", "nice", "timeout", "caffeinate"}
+WRAPPER_OPT_ARG = {"-u", "-C", "-S", "-s", "-k", "-n", "-t", "--unset", "--chdir", "--signal", "--kill-after", "--adjustment"}   # 값을 받는 옵션
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}   # 명령 앞에 오는 셸 키워드
+DECLARE = {"export", "local", "readonly", "declare"}
+VARREF = re.compile(r"\$\{?(\w+)\}?")   # 단어 전체가 변수 하나
 ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
 
 
+def _substitutions(cmd):
+    """`$( … )` 를 `$SUB` 로 바꾼 바깥 명령과 안쪽 명령 목록 — 안쪽은 따옴표가 새로 시작한다(셸 문법) · 홑따옴표 안은 글자다."""
+    out, inner, i, q = [], [], 0, None
+    while i < len(cmd):
+        c = cmd[i]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            out.append(cmd[i:i + 2])
+            i += 2
+            continue
+        elif c == "'" and q is None:
+            q = "'"
+        elif c == '"':
+            q = None if q == '"' else '"'
+        elif cmd.startswith("$(", i):
+            depth, j, qq = 1, i + 2, None
+            while j < len(cmd) and depth:
+                d = cmd[j]
+                if qq:
+                    if d == "\\" and qq == '"':
+                        j += 1   # 큰따옴표 안 이스케이프 — 다음 글자는 닫는 따옴표가 아니다
+                    elif d == qq:
+                        qq = None
+                elif d == "\\":
+                    j += 1
+                elif d in "'\"":
+                    qq = d
+                else:
+                    depth += (d == "(") - (d == ")")
+                j += 1
+            inner.append(cmd[i + 2:j - 1] if depth == 0 else cmd[i + 2:j])
+            out.append("$SUB")
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), inner
+
+
+def _tokens(cmd):
+    """셸 토큰 — 따옴표 밖 연산자(; & | ( ) < >)와 줄바꿈은 따로 떼고 따옴표 안은 한 단어로 둔다(shlex).
+    못 읽는 꼴(짝 없는 따옴표 · heredoc 본문 등)은 따옴표를 지우고 같은 경계로 자른다."""
+    cmd = cmd.replace("\\\n", " ")
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars="();<>|&\n")
+        lex.whitespace, lex.whitespace_split = " \t\r", True
+        return list(lex)
+    except ValueError:
+        return re.findall(r"[();<>|&\n]+|[^\s();<>|&]+", cmd.replace('"', "").replace("'", ""))
+
+
+def _is_plugin_script(word):
+    """단어가 이 플러그인 scripts/ 실행 파일인가 — 글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 ·
+    변수 · 명령 치환($FZ_PLUGIN_ROOT · $SUB)으로 시작하는 경로와 상대 경로는 basename 으로 본다."""
+    m = SCRIPT_PATH.fullmatch(word)
+    if not m or not (PLUGIN_ROOT / "scripts" / m.group(2)).is_file():
+        return False
+    if m.group(1).startswith(("/", "~")):
+        where = os.path.realpath(os.path.expanduser(m.group(1) + "scripts"))
+        return os.path.dirname(where) == os.path.realpath(PLUGIN_ROOT)
+    return True
+
+
+def _runs_plugin_script(words, paths):
+    """단순 명령 하나가 플러그인 scripts/ 실행 파일을 실행하는가 — 명령 자리(첫 단어)나 인터프리터의 첫 인자만 본다(F-988).
+    리다이렉트와 그 대상 · 셸 키워드 · 앞의 VAR=값 · 감싸는 명령(env · timeout …)과 그 옵션은 건너뛰고, 셸 -c 뒤 문자열은 안쪽 명령으로 다시 판정한다.
+    `$L` 한 단어는 앞 대입(paths)이 담은 스크립트 경로로 본다. 경로를 인자로 읽기만 하는 명령(grep · sed · cat …)은 실행이 아니다."""
+    ws, skip = [], False
+    for w in words:
+        if skip:
+            skip = False   # 리다이렉트 대상 파일 · heredoc 구분자
+        elif REDIRECT.fullmatch(w):
+            skip = True
+        else:
+            m = VARREF.fullmatch(w)
+            ws.append(paths.get(m.group(1), w) if m else w)
+    i, wrapped = 0, False
+    while i < len(ws) and (ASSIGN.match(ws[i]) or ws[i] in WRAPPERS or ws[i] in KEYWORDS
+                           or (wrapped and (ws[i].startswith("-") or DURATION.match(ws[i])))):
+        wrapped = wrapped or ws[i] in WRAPPERS
+        i += 1 + (wrapped and ws[i] in WRAPPER_OPT_ARG)
+    if i >= len(ws):
+        return False
+    head, rest = ws[i], ws[i + 1:]
+    name = os.path.basename(head)
+    if name in SHELLS or re.fullmatch(r"python[\d.]*", name):
+        for j, w in enumerate(rest):
+            if w.startswith("-") and w != "-":
+                if name in SHELLS and re.fullmatch(r"-[a-z]*c", w):
+                    return j + 1 < len(rest) and _plugin_command(rest[j + 1])
+                continue
+            return _is_plugin_script(w)
+        return False
+    return _is_plugin_script(head)
+
+
 def _plugin_command(cmd: str) -> bool:
-    """플러그인 scripts/ 실행 파일을 부른 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다.
-    명령을 셸 단어로 나눠(shlex — 따옴표 안 공백을 지킨다 · 못 읽는 꼴은 따옴표를 지운 공백 분할) 단어 안 마지막 토막(공백 · 연산자 뒤)으로 본다 —
-    토막이 상대 경로이고 단어 전체가 연산자 없는 절대 경로면 단어 전체(따옴표 안 공백이 든 경로)로 본다.
-    글자 그대로의 절대 경로(~ 포함)는 플러그인 루트 실경로 아래일 때만 · 닫히지 않은 `$(` 뒤 경로는 치환 안에서 실행하는 명령이라 그 경로로 ·
-    변수 · 닫힌 명령 치환($FZ_PLUGIN_ROOT · $(pwd) 등)으로 시작하는 경로와 상대 경로는 basename 으로 본다(F-985)."""
+    """플러그인 scripts/ 실행 파일을 실행한 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다.
+    셸 토큰(따옴표 안은 한 단어)을 따옴표 밖 연산자 · 줄바꿈으로 단순 명령마다 나눠 명령 자리를 본다(F-985 · F-988) ·
+    `$( … )` 안쪽 명령도 같은 판정으로 본다."""
     if "--self-test" in cmd or "run.sh" in cmd:
         return False
-    try:
-        words = shlex.split(cmd)
-    except ValueError:   # 짝 없는 따옴표 · heredoc 본문 등 — 단어 경계 없이 읽는다
-        words = cmd.replace('"', "").replace("'", "").split()
-    home = os.path.realpath(PLUGIN_ROOT)
-    for m in (m for w in words for m in PLUGIN_SCRIPT.finditer(w)):
-        prefix, name, head = m.group(1), m.group(2), m.string[:m.end(1)]
-        if not (PLUGIN_ROOT / "scripts" / name).is_file():
-            continue
-        if not prefix.startswith(("/", "~", "$", "(")) and head.startswith(("/", "~")) and not SHELL_OPS.search(head):
-            prefix = head   # 따옴표 안 공백이 든 경로 한 단어 — `"/외부/my dir/scripts/x.py"`
-        if prefix.startswith("$(") and ")" not in prefix:
-            prefix = prefix[2:]   # `$(/외부/scripts/x.py …)` — 치환 안에서 실행하는 경로
-        prefix = prefix.lstrip("(")   # 서브셸 `(…` 여는 괄호
-        if prefix.startswith(("/", "~")):
-            where = os.path.realpath(os.path.expanduser(prefix + "scripts"))
-            if os.path.dirname(where) != home:
-                continue   # 같은 basename 의 외부 스크립트
+    outer, inner = _substitutions(cmd)
+    if any(_plugin_command(s) for s in inner):
         return True
+    words, paths = [], {}
+    for t in _tokens(outer) + [";"]:
+        if t and set(t) <= SEPARATORS:
+            names = words[1:] if words[:1] and words[0] in DECLARE else words
+            if names and all(ASSIGN.match(w) for w in names):   # 대입만 있는 명령 — 스크립트 경로를 담은 변수를 기억한다
+                paths.update(w.split("=", 1) for w in names if SCRIPT_PATH.fullmatch(w.split("=", 1)[1]))
+            elif words and _runs_plugin_script(words, paths):
+                return True
+            words = []
+        else:
+            words.append(t)
     return False
 
 
@@ -1580,7 +1679,7 @@ def self_test() -> int:
             counts, why = record_signals(str(path), datetime.now(timezone.utc).timestamp() - 60)
             return counts == {"UNRUN": 0, "GPT issues>0": 2}, f"counts={counts} why={why!r}"
 
-        def c_record_signals_external_script():   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로의 UNRUN 은 0 · $FZ_PLUGIN_ROOT 꼴 · 루트 아래 절대 경로 · $(pwd) 꼴은 1씩(end 진입점)
+        def c_record_signals_external_script():   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로 · 경로를 읽기만 한 명령의 UNRUN 은 0 · 명령 자리의 플러그인 스크립트는 1씩(end 진입점)
             reg, path = base / "reg-ext", base / "t-ext.jsonl"
             (reg / "entries").mkdir(parents=True)
             stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
@@ -1593,7 +1692,20 @@ def self_test() -> int:
                     "x7": f"echo $({base}/elsewhere/scripts/run_metrics.py sweep)",   # 명령 치환 안에서 실행한 외부 절대 경로 — 세지 않는다(F-985)
                     "x8": f"echo it's; python3 {base}/elsewhere/scripts/run_metrics.py sweep",   # 짝 없는 따옴표(shlex 불가) — 공백 분할로 읽어 외부 경로 · 세지 않는다
                     "x9": f'bash -c "cd /tmp && {base}/elsewhere/scripts/run_metrics.py sweep"',   # 안쪽 스크립트 단어 — 연산자 뒤 토막이 외부 절대 경로 · 세지 않는다
-                    "x10": f'bash -c "{base}/elsewhere/setup.sh && scripts/run_metrics.py sweep"'}   # 절대 경로 명령으로 시작하는 안쪽 스크립트 뒤 상대 경로 — 센다
+                    "x10": f'bash -c "{base}/elsewhere/setup.sh && scripts/run_metrics.py sweep"',   # 절대 경로 명령으로 시작하는 안쪽 스크립트 뒤 상대 경로 — 센다
+                    "x11": f'python3 "{base}/a & b/scripts/run_metrics.py" sweep',   # 따옴표 안 외부 경로에 공백과 연산자 — 한 단어 · 세지 않는다(F-988)
+                    "x12": f'X="$(python3 "{base}/my dir/scripts/run_metrics.py" sweep)"',   # 따옴표 안 치환 안에 겹친 따옴표 — 세지 않는다(F-988)
+                    "x13": f'echo $("{base}/my dir/scripts/run_metrics.py" sweep)',   # 치환 안 명령 자리의 따옴표 외부 경로 — 세지 않는다(F-988)
+                    "x14": "grep UNRUN scripts/run_metrics.py",   # 경로를 인자로 읽기만 한다 — 세지 않는다(F-988)
+                    "x15": 'sed -n 1,5p "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py',   # 같다 — 세지 않는다
+                    "x16": "PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -B scripts/run_metrics.py sweep",   # VAR=값 · 감싸는 명령 · 옵션 뒤 첫 인자 — 센다
+                    "x17": 'cd /tmp\n"$FZ_PLUGIN_ROOT/scripts/run_metrics.py" sweep',   # 줄바꿈 뒤 명령 자리 — 센다
+                    "x18": "for a in 1; do python3 scripts/run_metrics.py sweep; done",   # 셸 키워드 뒤 명령 자리 — 센다
+                    "x19": "env -u FZ_X python3 scripts/run_metrics.py sweep",   # 감싸는 명령 옵션의 값을 건너뛴다 — 센다
+                    "x20": 'L="$FZ_PLUGIN_ROOT/scripts/run_metrics.py"; python3 "$L" sweep',   # 대입한 스크립트 경로 변수로 실행 — 센다
+                    "x21": "echo $(python3 scripts/run_metrics.py sweep)",   # 치환 안에서 실행 — 센다
+                    "x22": ">/tmp/fz-log python3 scripts/run_metrics.py sweep",   # 명령 앞 리다이렉트와 대상 — 센다
+                    "x23": "echo it's; python3 scripts/run_metrics.py sweep"}   # 짝 없는 따옴표(대체 분할) 뒤 명령 자리 — 센다
             rows = []
             for uid, cmd in cmds.items():
                 rows += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": uid, "name": "Bash", "input": {"command": cmd}}]}},
@@ -1601,7 +1713,9 @@ def self_test() -> int:
                              {"type": "tool_result", "tool_use_id": uid, "content": "UNRUN: 판정 불가\n"}]}}]
             path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             got = signal_nudge("fz-code", str(path), datetime.now(timezone.utc).timestamp() - 60, {"FZ_FINDINGS_ROOT": str(reg)})
-            return bool(got) and "UNRUN 4줄" in got, f"got={got!r}"
+            counted = {k for k, c in cmds.items() if _plugin_command(c)}   # 총계만 보면 서로 상쇄하는 두 오판이 숨는다 — 명령별로 대조한다
+            want = {"x2", "x3", "x4", "x10", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23"}
+            return bool(got) and "UNRUN 12줄" in got and counted == want, f"got={got!r} extra={sorted(counted - want)} missing={sorted(want - counted)}"
 
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
