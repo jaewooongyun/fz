@@ -42,10 +42,14 @@
 #   0   gate-selftest-hostile-global-config-exit0(서명을 강제하는 전역 git 설정 아래의 출하 게이트 self-test) ·
 #       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다) ·
 #       rel-preflight-pass-enters-full(④-0′ 선검사 통과 — 소요를 찍고 ④ 로 들어간다 · F-966)
+#   1·2·1·0 rel-preflight-full-run-count(F-966 · F-980 — ④ 스텁의 전체 실행이 남긴 호출 표지 수: 선검사 exit 1 · exit 2 · 상한 실패면 0회 ·
+#       통과면 1회 — 출력 줄이 아니라 실제 호출을 센다)
 #   0·1 post-steps(F-955 — 통과 실행은 판 번호를 채운 출하 뒤 단계를 순서대로 · 실패 실행은 목록 없음 · 앞 셀 출력을 다시 읽는다)
 #   0   post-steps-union-set(F-967 — 9단계 = 판이 바뀐 플러그인 ∪ 설치본이 뒤처진 하위 플러그인 · 같은 판 · 높은 판 · 미설치 제외 · 중복 없이 ·
 #       FZ_INSTALLED_PLUGINS 가 CLAUDE_CONFIG_DIR 기록을 이긴다) · post-steps-lookup-error(깨진 기록 · 일부 판정 불가 — 아는 이름 +
 #       '손으로 고른다' 줄) · post-steps-checked-ref(기준 태그의 조상에 더 높은 로컬 태그 — 9 · 10단계가 검사한 커밋을 읽는다)
+#       · post-steps-ref-is-checked-sha(9단계가 설치본 조회기에 넘긴 --ref 를 python3 스텁으로 기록해 검사한 SHA 와 글자 그대로 대조 —
+#       기준 태그 · HEAD 를 넘기면 FAIL · F-980)
 #   설치 기록은 빈 합성 기록(FZ_INSTALLED_PLUGINS) · health 통과 기록(FZ_RUN_STATE)은 WORK 안이다 — 이 머신의 실제 상태를 읽지 않는다
 # 출력: 셀마다 `PASS <셀>` 또는 `FAIL <셀> — 사유` + 그 셀이 돌린 진입점 출력과 진입점이 남긴 실패 로그(③-b · ④)의 끝 20줄씩
 #   (들여씀). 전건 통과면 `RELEASE_RANGE_OK …`
@@ -551,6 +555,29 @@ want 2 "출하 선검사 로그 임시 파일을 만들지 못했다 (측정 실
 [ -e "$WORK/tmp/rel-preflight-log-mktemp-fail-unrun/preflight-ran" ] && WHY="$WHY · 로그 파일 없이 선검사를 돌았다"
 verdict rel-preflight-log-mktemp-fail-unrun
 
+# F-980 — 긴 health-check 를 '돌지 않았다' 는 출력 줄이 아니라 호출 수로 잰다. ④ 스텁의 전체 실행(--preflight 아닌 호출)이 실행별
+#    임시 폴더에 표지 한 줄을 붙인다. 선검사 exit 1 · exit 2 · 상한 실패면 0회 · 선검사 통과면 정확히 1회(재시도 · 이중 호출도 잡는다)
+fr_stub() {   # $1=선검사 exit
+  put scripts/health-check.sh '#!/bin/bash' "# 출하 게이트 ④ 시험용 스텁 — 선검사 exit $1 · 전체 실행은 호출 표지를 남긴다" \
+    "if [ \"\${1:-}\" = --preflight ]; then exit $1; fi" 'echo full >> "$TMPDIR/full-runs"' 'exit 0'
+}
+for fr in "1 1 pf1" "2 2 pf2" "1 0 ceiling" "0 0 pass"; do
+  read -r frx fpx frk <<< "$fr"; frn="rel-preflight-full-run-count-$frk"; RUNL="[$frk]"
+  tagged_repo "$frn"; fr_stub "$fpx"
+  if [ "$frk" = ceiling ]; then
+    put skills/x/SKILL.md '---' 'name: x' '---' '# x' '본문'
+    put tests/fixtures/constraint-ceiling.json '{"headroom_pct": 10, "skills_floor": {}, "skills_body": {}, "agents": {}, "workflows": {}}'
+  fi
+  commit "v1.1.0"
+  gate "$R" "$frn" --release --rules "$RULES_CORP"
+  want "$frx"
+  frc=0; [ -f "$WORK/tmp/$frn/full-runs" ] && frc="$(/usr/bin/grep -c . "$WORK/tmp/$frn/full-runs")"
+  frw=0; [ "$frk" = pass ] && frw=1
+  [ "$frc" = "$frw" ] || WHY="$WHY · $RUNL 전체 실행 ${frc}회(기대 ${frw}회)"
+done
+RUNL=""
+verdict rel-preflight-full-run-count
+
 # HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그(이름이 v* 가 아니어도) — 그 커밋은 범위 밖이라 어느 축도 보지 않았다. 태그를 올리면
 #    그 이력째 나간다. 깨끗하다고 읽지 않고 판정 불가다(그 커밋의 홈 경로 줄은 위반으로도 세지 못한다 — 보지 않았다)
 tagged_repo rel-unreachable-old-tag-exit2; commit "v1.1.0"
@@ -667,5 +694,24 @@ got="$(steps9)"; [ "$got" = "pnew@relfix relfix@relfix " ] \
 ctl="$(FZ_INSTALLED_PLUGINS="$WORK/inst-ref.json" python3 "$R/scripts/check_loaded_version.py" --lagging-names --release-repo "$R" --ref v9.0.0 2>&1)"
 [ "$ctl" = "pref@relfix" ] || WHY="$WHY · 대조 실패: v9.0.0 기준 이름 '$ctl'(기대 pref@relfix — 사본이 조회 ref 를 가르지 못한다)"
 verdict post-steps-checked-ref
+
+# F-980 — 9단계 조회 ref 를 결과(이름 목록)가 아니라 넘긴 인자 자체로 잰다. 기준 태그와 검사한 커밋이 같은 판을 갖는 사본에선 목록이
+#    같아 post-steps-checked-ref 가 가르지 못한다. PATH 앞 python3 스텁이 조회기 호출 인자를 기록하고 진짜 python3 로 넘긴다
+tagged_repo post-steps-ref-is-checked-sha; commit "v1.1.0"
+inst_put "$WORK/inst-sha.json"
+XSHA="$(gx -C "$R" rev-parse HEAD)" && BSHA="$(gx -C "$R" rev-parse 'v1.0.0^{commit}')" || die "ref-is-checked-sha 커밋 이름"
+[ "$XSHA" != "$BSHA" ] || die "ref-is-checked-sha 기준 태그와 검사 커밋이 같다"
+PYSTUB="$WORK/py-stub"; REALPY="$(command -v python3)" && mkdir -p "$PYSTUB" || die "python3 스텁 폴더"
+printf '%s\n' '#!/bin/bash' 'case "$*" in *"/check_loaded_version.py --lagging-names "*) printf "%s\n" "$*" >> "$CLV_ARGS" ;; esac' \
+  "exec \"$REALPY\" \"\$@\"" > "$PYSTUB/python3" && chmod +x "$PYSTUB/python3" || die "python3 스텁"
+OLDPATH="$PATH"; PATH="$PYSTUB:$PATH"
+CLV_ARGS="$WORK/clv-args.txt" FZ_INSTALLED_PLUGINS="$WORK/inst-sha.json" gate "$R" post-steps-ref-is-checked-sha --release --rules "$RULES_CORP"
+PATH="$OLDPATH"
+want 0 "RELEASE_SYNC_OK ("
+calls=0; [ -f "$WORK/clv-args.txt" ] && calls="$(/usr/bin/grep -c . "$WORK/clv-args.txt")"
+gref="$( [ -f "$WORK/clv-args.txt" ] && sed -n 's/.* --ref \([^ ]*\).*/\1/p' "$WORK/clv-args.txt" | head -1)"
+[ "$calls" = 1 ] || WHY="$WHY · 조회기 호출 ${calls}회(기대 1회)"
+[ "$gref" = "$XSHA" ] || WHY="$WHY · 조회 --ref '${gref}'(기대 검사한 SHA — 기준 태그 커밋과 다르다)"
+verdict post-steps-ref-is-checked-sha
 
 finish

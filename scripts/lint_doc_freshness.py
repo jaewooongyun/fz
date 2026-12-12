@@ -947,6 +947,38 @@ def self_test():
         (passed.append("f966-hook-count-static") if ok else failed.append(
             f"f966-hook-count-static: {got} · 하위 실행 {ran} (기대 [40, None, None, None] · 하위 실행 없음)"))
 
+    # ── F-980 · F-966 — 계수 불가(훅 파일 부재 · import 실패)면 진입점의 경고 줄 · exit 가 하위 실행 판(c7a0a55)과 같다
+    #    기대값은 c7a0a55 의 lint 를 같은 사본 · 스텁 claude 로 돌려 잰 값이다(기본 exit 0 · --strict exit 1 · 경고 두 줄)
+    import os
+    cases += 1
+    want_lines = ["■ cited-selftest-unmeasured (1건)",
+                  "     └ gate_stop_hook.py --self-test 케이스 수를 재지 못했다 — 인용 대조 미판정(⛔ 통과 아님)"]
+    seen = []
+    with _tf.TemporaryDirectory() as _bin:
+        stub = Path(_bin) / "claude"
+        stub.write_text("#!/bin/sh\necho '2.1.312 (Claude Code)'\n", encoding="utf-8")
+        stub.chmod(0o755)
+        env = {**os.environ, "PATH": f"{_bin}{os.pathsep}{os.environ.get('PATH', '')}", "PYTHONDONTWRITEBYTECODE": "1"}
+        for case, hook in (("absent", None), ("import-fail", "import fz_no_such_module_for_count\n")):
+            for extra in ((), ("--strict",)):
+                with _tf.TemporaryDirectory() as _d:
+                    d = Path(_d)
+                    contract_root(d, "2401.00001", "2401.00001", 40, "3케이스 (2범주")
+                    (d / "guides" / "llm-references.md").write_text(
+                        "| arxiv | 제목 |\n| 2401.00001 | x |\n> ⚙️ **대조 기준 Claude Code: 2.1.312** — 합성 기준\n", encoding="utf-8")
+                    hook_p = d / "scripts" / "gate_stop_hook.py"
+                    if hook is None:
+                        hook_p.unlink()
+                    else:
+                        hook_p.write_text(hook, encoding="utf-8")
+                    r = subprocess.run([sys.executable, str(Path(__file__).resolve()), *extra, str(d)],
+                                       capture_output=True, text=True, env=env, timeout=120)
+                    lines = [ln for ln in (r.stdout + r.stderr).splitlines() if "selftest" in ln or "gate_stop_hook" in ln]
+                    seen.append((case, extra, r.returncode, lines))
+    want = [(c, e, 1 if e else 0, want_lines) for c in ("absent", "import-fail") for e in ((), ("--strict",))]
+    (passed.append("f966-hook-count-none-keeps-verdict") if seen == want else failed.append(
+        f"f966-hook-count-none-keeps-verdict: {[(c, e, rc, ln[:1]) for c, e, rc, ln in seen]} (기대 exit 0 · --strict 1 · 경고 두 줄 — c7a0a55 실측)"))
+
     # ── F-966 — --contracts-only 는 계약 규칙만 돌고 claude CLI 를 부르지 않는다 · 계약 위반이면 exit 1
     #    양성 대조: 같은 PATH 의 기본 실행은 스텁을 부른다(스텁이 불리면 알아챈다는 증거)
     import os

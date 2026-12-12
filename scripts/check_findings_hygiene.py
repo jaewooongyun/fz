@@ -1820,10 +1820,45 @@ def self_test():
         assert rc == rc2 == VIOLATION and out == buf.getvalue() and rest == DRAIN_BEFORE_TAIL and digest() == before, \
             f"⛔ 꼬리 밖 출력 · exit · 입력이 바뀌었다\n{rest}"
 
+    def c_drain_hash_before_first(tmp):
+        """F-980 · F-968 — fixture 를 만든 직후(첫 drain 전) 레지스트리의 파일 집합 · 바이트 해시가 첫 호출 뒤와 같다."""
+        import hashlib
+        r = pathlib.Path(tmp) / "reg"
+        (r / "entries").mkdir(parents=True)
+        for slug, text in DRAIN_FIX.items():
+            (r / "entries" / f"{slug}.md").write_text(text, encoding="utf-8")
+        digest = lambda: {str(q.relative_to(r)): hashlib.sha256(q.read_bytes()).hexdigest() if q.is_file() else "dir"
+                          for q in sorted(r.rglob("*"))}
+        before = digest()
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = drain(r)
+        after = digest()
+        assert rc == VIOLATION and after == before, f"⛔ 첫 drain 이 레지스트리를 바꿨다 {sorted(set(after) ^ set(before))}"
+
+    def c_drain_facts_per_block(tmp):
+        """F-980 · F-968 — 미수리 블록마다(머리 줄부터 다음 머리 · INFO 줄 전까지) 그 ID 의 반영 상태 꼬리가 한 줄이다."""
+        _, rc, out = drain_fixed(tmp)
+        blocks, cur = {}, None
+        for ln in out.splitlines():
+            if ln.startswith("  미수리 "):
+                cur = ln.split()[1]
+                blocks[cur] = []
+            elif ln.startswith("      ") and cur:
+                blocks[cur].append(ln)
+            else:
+                cur = None
+        tails = {k: [x for x in v if x.startswith("      반영 상태: ")] for k, v in blocks.items()}
+        want = {"F-031": ["      반영 상태: applied partial · applied_ref 있음 · 반영 절 2 · 마지막 절 「재관측 1 — 같은 꼴 없음」"],
+                "F-032": ["      반영 상태: applied 없음 · applied_ref 없음 · 반영 절 0 · 마지막 절 없음"],
+                "F-033": ["      반영 상태: applied partial · applied_ref pending · 반영 절 1 · 마지막 절 「반영」"]}
+        assert rc == VIOLATION and tails == want, f"⛔ 블록별 반영 상태 꼬리가 어긋났다 {tails}\n{out}"
+
     for n, f in [("drain-unfixed-repair-entries", c_drain),
                  ("drain-alt-disposition-quote", c_drain_alt),
                  ("drain-reflection-facts", c_drain_reflection),
                  ("drain-tail-only-change", c_drain_tail_only),
+                 ("drain-tail-hash-before-first", c_drain_hash_before_first),
+                 ("drain-facts-per-block", c_drain_facts_per_block),
                  ("exit-clean-ok", c_exit_clean),
                  ("exit-missing", exit_bad("exit_condition: 시험 조건\n", "", "조건(exit_condition)")),
                  ("exit-empty", exit_bad("exit_condition: 시험 조건\n", "exit_condition:\n", "조건(exit_condition)")),

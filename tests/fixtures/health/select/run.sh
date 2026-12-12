@@ -23,6 +23,10 @@
 #                      'PLAN full reason=no-record' · 같은 트리에 --record-pass 를 명시로 쓴 뒤엔 'PLAN reuse'(양성 대조)
 #   f975-preflight-wiring-lint    깨끗한 사본의 러너 하나에 선언 없는 모드 비교를 심으면 --preflight 가 `⛔ health-check 배선 대조` 행 · exit 1
 #                      (배열에서 배선 lint 를 빼면 그 행이 없어 FAIL — F-975)
+#   f966-preflight-missing-tool-exit2 필수 도구(git)만 뺀 PATH(지금 PATH 의 실행 파일 링크 폴더)에서 --preflight → exit 2 ·
+#                      `⛔ 사전조건 부재: git` 한 줄 · 표 행 없음(어느 검사도 시작하지 않는다 · F-980)
+#   f975-wiring-lint-exit-matrix 사본의 배선 검사기 자리에 스텁 다섯(exit 0 · 1 · 표지 없는 2 · UNRUN 2 · UNRUN+traceback 2)을 차례로 두고
+#                      --preflight 의 배선 대조 행 표지 · 비고 · exit 를 옛 전체 블록(record3) 판정과 대조한다(전체 진입점은 부르지 않는다 · F-980)
 # 출력: 셀마다 `<셀>: PASS|FAIL <근거>` · 끝에 `health-select: PASS|FAIL`
 # exit: 0 전건 통과 · 1 셀 FAIL · 2 준비 실패(health-check · python3 부재 — `UNRUN:` 표지)
 #   ⛔ 선택기가 없는 트리(기준 트리)는 health-check 가 새 인자를 거부한다(exit 2) — 그것은 준비 실패가 아니라 셀 FAIL 이다.
@@ -241,6 +245,60 @@ else
   { [ -n "$V" ] && [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q '^⛔ health-check 배선 대조'; } || why="$why 러너=${V:-없음} rc=$RC($(last))"
   if [ -z "$why" ]; then ok f975-preflight-wiring-lint "선언 없는 모드를 받는 러너 → 배선 대조 행 실패 · exit 1"
   else no f975-preflight-wiring-lint "${why# }"; fi
+fi
+
+# f966-preflight-missing-tool-exit2 (F-980) — 지금 PATH 의 실행 파일을 git 만 빼고 링크한 폴더 하나를 PATH 로 준다(bash · python3 는 남는다)
+why="" NG="$PF_TMP/nogit"
+if ! python3 - "$NG" "$PATH" <<'PY'
+import os, sys
+d, path = sys.argv[1], sys.argv[2]
+os.makedirs(d, exist_ok=True)
+for p in path.split(os.pathsep):
+    if not p or not os.path.isdir(p):
+        continue
+    for n in sorted(os.listdir(p)):
+        f, to = os.path.join(p, n), os.path.join(d, n)
+        if n == "git" or os.path.lexists(to) or not (os.path.isfile(f) and os.access(f, os.X_OK)):
+            continue
+        os.symlink(f, to)
+PY
+then no f966-preflight-missing-tool-exit2 "git 을 뺀 PATH 폴더를 만들지 못했다"
+elif [ -e "$NG/git" ] || [ ! -e "$NG/python3" ]; then no f966-preflight-missing-tool-exit2 "PATH 폴더가 git 을 갖거나 python3 이 없다"
+else
+  pf_run "$R" env PATH="$NG"
+  rows="$(pf_rows)"
+  extra="$(printf '%s\n' "$OUT" | grep -E '^(✅|⛔|⏸) ' | grep -vxF '⛔ 사전조건 부재: git' | head -1)"
+  { [ "$RC" -eq 2 ] && [ "$rows" = -1 ] && printf '%s\n' "$OUT" | grep -qxF '⛔ 사전조건 부재: git' && [ -z "$extra" ]; } \
+    || why="$why rc=$RC 행 $rows · 다른 표지 '${extra:-없음}'($(last))"
+  if [ -z "$why" ]; then ok f966-preflight-missing-tool-exit2 "git 없는 PATH → 사전조건 부재 exit 2 · 표 없음(검사 시작 전)"
+  else no f966-preflight-missing-tool-exit2 "${why# }"; fi
+fi
+
+# f975-wiring-lint-exit-matrix (F-980) — 배선 대조가 함수로 옮겨 가도 판정은 옛 전체 블록의 record3 그대로다: 표지 있는 exit 2 만 미실행(⏸ ·
+#    선검사 exit 2) · 표지 없는 exit 2 와 traceback 은 실패(⛔ · exit 1). 사본 하나에서 스텁만 바꿔 --preflight 를 다섯 번 돈다
+why="" PF_HW="check_health""_wiring.py"
+if ! pf_copy "$PF_TMP/c4"; then no f975-wiring-lint-exit-matrix "사본을 만들지 못했다"
+elif [ ! -f "$PF_TMP/c4/scripts/$PF_HW" ]; then no f975-wiring-lint-exit-matrix "사본에 배선 검사기가 없다"
+else
+  for m in "0|ok|0|✅|" "1|bad|1|⛔|zz-probe 배선 위반" "2|plain|1|⛔|UNRUN 표지 없는 exit 2 — 실패로 센다" \
+           "2|unrun|2|⏸|미실행 — UNRUN: zz-probe 측정 불가" "2|unrun-tb|1|⛔|exit 2 + traceback — 실패로 센다"; do
+    IFS='|' read -r sx kind wx wm wn <<< "$m"
+    case "$kind" in
+      ok) body='print("배선 일치 (zz-probe)")' ;;
+      bad) body='print("✗ zz-probe 배선 위반")' ;;
+      plain) body='print("zz-probe 검사기 고장")' ;;
+      unrun) body='print("UNRUN: zz-probe 측정 불가")' ;;
+      unrun-tb) body='print("UNRUN: zz-probe 측정 불가"); print("Traceback (most recent call last):")' ;;
+    esac
+    printf '# lint:no-root-anchor — 선검사 판정 행렬 시험용 스텁이다(루트를 읽지 않는다)\nimport sys\n%s\nsys.exit(%s)\n' "$body" "$sx" > "$PF_TMP/c4/scripts/$PF_HW" || { why="$why [$kind] 스텁 쓰기 실패"; continue; }
+    pf_run "$PF_TMP/c4" env
+    row="$(printf '%s\n' "$OUT" | grep -E '^(✅|⛔|⏸) health-check 배선 대조' | head -1)"
+    case "$row" in "$wm "*) ;; *) why="$why [$kind] 행 '${row:-없음}'(기대 $wm)" ;; esac
+    [ -z "$wn" ] || case "$row" in *"$wn"*) ;; *) why="$why [$kind] 비고에 '$wn' 없음" ;; esac
+    [ "$RC" = "$wx" ] || why="$why [$kind] exit $RC(기대 $wx · $(last))"
+  done
+  if [ -z "$why" ]; then ok f975-wiring-lint-exit-matrix "exit 0 ✅ · 1 ⛔ · 표지 없는 2 ⛔ · UNRUN 2 ⏸ exit 2 · UNRUN+traceback ⛔ — record3 판정 그대로"
+  else no f975-wiring-lint-exit-matrix "${why# }"; fi
 fi
 
 why="" C2="$PF_TMP/c2" RS="$PF_TMP/runstate"

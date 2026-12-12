@@ -1141,6 +1141,46 @@ def self_test() -> int:
             ok = g_rc == 0 and seen == [(0, "1", 0), (0, "2", 0), (0, "3", 1), (0, "3", 1), (0, "3", 0), (0, "3", 0), (0, "4", 1)]
             return ok, f"grant=rc{g_rc} seen={seen} {got[-1][3].strip()[:160]}"
 
+        def notes(r):
+            return r[3].count("GPT-ROUNDS-NOTE: last-round")
+
+        def c_last_other_kind():
+            # F-980 · F-965 — 허용 전 마지막 라운드(3)의 다른 kind(verify-gates) 예약에도 안내 1줄 · 앞 라운드의 다른 kind 엔 0줄
+            root, env = world("last-other-kind")
+            got = [run(env, vcall(root, "verify", write(root, "p1.md", "계획 판 1"), "v1")),
+                   run(env, vcall(root, "verify-gates", write(root, "g1.md", "원장 판 1"), "g1")),
+                   run(env, vcall(root, "verify", write(root, "p2.md", "계획 판 2"), "v2")),
+                   run(env, vcall(root, "verify", write(root, "p3.md", "계획 판 3"), "v3")),
+                   run(env, vcall(root, "verify-gates", write(root, "g3.md", "원장 판 3"), "g3"))]
+            seen = [(r[0], r[1], notes(r)) for r in got]
+            return seen == [(0, "1", 0), (0, "1", 0), (0, "2", 0), (0, "3", 1), (0, "3", 1)], f"seen={seen}"
+
+        def c_last_recall_silent():
+            # F-980 · F-965 — 마지막 라운드(3)의 사후 재호출은 라운드를 쓰지 않는다 — 같은 라운드의 첫 verify-gates 는 1줄 · recall 은 0줄
+            root, env = world("last-recall")
+            for n in (1, 2, 3):
+                run(env, vcall(root, "verify", write(root, f"p{n}.md", f"계획 판 {n}"), f"v{n}"))
+            first = run(env, vcall(root, "verify-gates", write(root, "g3.md", "원장 판 3"), "g3"))
+            again = run(dict(env, FZ_GPT_RECALL="post-check"), vcall(root, "verify-gates", write(root, "g3b.md", "원장 판 3b"), "g3b"))
+            ok = (first[:2] == (0, "3") and notes(first) == 1 and again[:2] == (0, "3") and "recall" in again[2].get("ROUND", "")
+                  and notes(again) == 0)
+            return ok, f"first={first[:2]}/{notes(first)} again={again[:2]}/{notes(again)} {again[2].get('ROUND', '')}"
+
+        def c_last_live_count():
+            # F-980 · F-965 — 번호가 아니라 살아 있는 개수: 라운드 2 가 도는 중 3 을 예약(살아 있는 셋 — 1줄) → 2 실패 → 살아 있는 {1, 3}
+            #   라운드 3 의 verify-gates 는 번호가 상한과 같아도 0줄 · 다음 verify 는 번호 4 지만 셋째 살아 있는 라운드라 1줄
+            root, env = world("last-live-count")
+            r1 = run(env, vcall(root, "verify", write(root, "p1.md", "계획 판 1"), "v1"))
+            rc2, got2, _ = reserve(env, vcall(root, "verify", write(root, "p2.md", "계획 판 2"), "v2"))   # 끝맺음 전 — 도는 중
+            r3 = run(env, vcall(root, "verify", write(root, "p3.md", "계획 판 3"), "v3"))
+            f_rc, _, _ = cli(env, "finish", "--ledger", got2.get("ROUND-LEDGER", ""), "--slot", got2.get("ROUND-SLOT", ""), "--rc", "14")
+            g3 = run(env, vcall(root, "verify-gates", write(root, "g3.md", "원장 판 3"), "g3"))
+            r4 = run(env, vcall(root, "verify", write(root, "p4.md", "계획 판 4"), "v4"))
+            ok = (r1[:2] == (0, "1") and rc2 == 0 and round_of(got2) == "2" and r3[:2] == (0, "3") and notes(r3) == 1 and f_rc == 0
+                  and g3[:2] == (0, "3") and notes(g3) == 0 and r4[:2] == (0, "4") and notes(r4) == 1)
+            return ok, (f"r1={r1[:2]} r2=rc{rc2}/{round_of(got2)} r3={r3[:2]}/{notes(r3)} finish=rc{f_rc} g3={g3[:2]}/{notes(g3)} "
+                        f"r4={r4[:2]}/{notes(r4)}")
+
         def c_addendum():
             # F-885 — 계획 보강은 별도 계열이다: plan 이 상한이어도 열리고, 보강의 근거 · 허용 · 사후 재호출 · status 가 같은 env 한 값으로
             #   보강 키에 붙는다(키를 정하는 곳이 artifact_of 하나라 소비자마다 갈리지 않는다 · grant 만 --artifact 필수). plan 원장은 그대로다
@@ -1170,6 +1210,8 @@ def self_test() -> int:
                          ("lock-reserve", c_lock_reserve), ("orphan-recovery", c_orphan),
                          ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
                          ("grant-extra-round", c_grant), ("anchor-warn", c_anchor), ("last-round-note", c_last_round),
+                         ("last-round-note-other-kind", c_last_other_kind), ("last-round-note-recall-silent", c_last_recall_silent),
+                         ("last-round-note-live-count", c_last_live_count),
                          ("prompt-digest-recorded", c_prompt_digest), ("legacy-verify-gates-not-same-input", c_legacy_gates)):
             try:
                 ok, why = fn()
