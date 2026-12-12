@@ -3072,9 +3072,11 @@ def baseline_lock_path(ledger_path: Path) -> Path:
     return real.with_name(real.name + ".baseline.lock")
 
 
-def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed: set) -> None:
-    """앞 기록 재읽기 · 병합 · 원자 교체를 잠금 안에서 한 번에(F-964). 이번에 잰 행과 이번 허용이 이기고, 재지 않은 행과 그 허용은 앞 기록
-    그대로다. 잠금 · 앞 기록 읽기 실패면 쓰지 않는다(InfraError → exit 2 · 원본 보존)."""
+def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed: set, ledger_ids=None) -> None:
+    """앞 기록 재읽기 · 병합 · 원자 교체를 잠금 안에서 한 번에(F-964). 이번에 잰 행과 allowed 가 이기고, 재지 않은 행은 앞 기록 그대로다.
+    재지 않은 행의 허용은 잠금 안에서 다시 읽은 값이다 — 시작 때 읽은 앞 허용을 여기서 다시 넣지 않는다(F-976 · 그 사이 다른 실행이
+    철회했을 수 있다). ledger_ids 를 주면(전체 탐침) 그 밖 id 의 허용은 버리고 결과 행은 남긴다. 잠금 · 앞 기록 읽기 실패면 쓰지 않는다
+    (InfraError → exit 2 · 원본 보존)."""
     if fcntl is None:
         raise InfraError("기준선 기록을 잠그지 못한다(fcntl 없음) — 덮지 않는다")
     try:
@@ -3093,7 +3095,10 @@ def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed: set) -> Non
             keep, prev_allow = {}, set()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:   # 덮으면 다른 행을 잃는다
             raise InfraError(f"앞 기준선 기록을 읽지 못했다({type(e).__name__}) — 덮지 않는다 · 기록을 고치거나 지운 뒤 다시") from e
-        allow = sorted((prev_allow - set(rows)) | set(allowed))
+        kept = prev_allow - set(rows)
+        if ledger_ids is not None:
+            kept &= set(ledger_ids)
+        allow = sorted(kept | set(allowed))
         write_atomic(out, json.dumps({"schema": 1, "allow_pass": allow, "gates": {**keep, **rows}},
                                      ensure_ascii=False, indent=1) + "\n")
     finally:
@@ -3111,9 +3116,11 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
        앞 기록을 읽지 못하면 exit 2(덮지 않는다).
     기록 쓰기는 전체 · `--only` 모두 baseline_merge_write 하나를 지난다 — 측정은 잠금 밖, 앞 기록 재읽기 · 병합 · 원자 교체는 원장 정규 경로
        옆 고정 잠금(`<원장>.baseline.lock`) 안이다(F-964). 같은 원장에 겹쳐 돌려도 자기가 잰 행은 이번 결과가 이기고 재지 않은 행과 그 허용은
-       남는다. 허용은 지금 동작 그대로 — 전체 탐침은 이번 `--allow-pass` 만 본다(철회하면 PASS 는 다시 PASS-ON-UNCHANGED) · `--only` 는 앞 허용 ∪ 이번 인자.
+       남는다. PASS 판정의 허용 — 전체 탐침은 이번 `--allow-pass` 만(철회하면 PASS 는 다시 PASS-ON-UNCHANGED) · `--only` 는 앞 허용 ∪ 이번 인자.
+       기록하는 허용 — 이번 인자 ∪ (물려받은 앞 허용 ∩ 이번에 잰 행)(F-976) · 재지 않은 행은 잠금 안 재읽기 값 · 전체 탐침은 원장 밖 id 의 허용을 버린다.
     """
     allowed = {x.strip() for x in (allow_pass or "").split(",") if x.strip()}
+    explicit = set(allowed)
     want = {x.strip() for x in (only or "").split(",") if x.strip()}
     if only is not None and not want:   # 빈 목록을 '전체' 로 읽으면 전체 탐침이 앞 기록을 덮는다
         raise InfraError("--only 에 게이트 id 가 없다 — 쉼표 · 공백만 넘겼다")
@@ -3199,7 +3206,8 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
             got = [f"  SHAPE {gate.id}: 꼴 미대조 — 진단이 {type(e).__name__} 로 멈췄다(F-958)"]
         for line in got:
             print(line)
-    baseline_merge_write(out, baseline_lock_path(ledger.path), rows, allowed)
+    record_allow = explicit | (allowed & set(rows))   # F-976 — 물려받은 허용은 이번에 잰 행에만
+    baseline_merge_write(out, baseline_lock_path(ledger.path), rows, record_allow, None if want else {g.id for g in ledger.gates})
     print("기준선: " + " · ".join(f"{k} {counts.get(k, 0)}" for k in ("PASS", "FAIL", "UNRUN", "EXCLUDED")) + f" → {out}")
     return EXIT_UNMET if bad_pass else EXIT_OK
 
