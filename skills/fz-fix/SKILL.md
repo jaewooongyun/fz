@@ -177,7 +177,7 @@ metadata:
 
 ### Step 3: 빌드 검증
 
-참조: `modules/build.md` — 빌드 검증 패턴
+참조: `modules/build.md` — 빌드 검증 패턴 · 예상 30초 넘는 빌드 · 테스트는 `run_in_background` + 판정 줄 감시가 기본값이고 그동안 입력이 겹치지 않는 다음 일을 한다(같은 모듈 § 긴 실행)
 
 에스컬레이션 래더 적용 (참조: `modules/execution-modes.md` § 에스컬레이션 래더 · Workflow 반환 실패는 `guides/skill-authoring.md` §12)
 

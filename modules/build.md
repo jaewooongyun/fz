@@ -21,7 +21,7 @@
    - npm/yarn: `rm -rf node_modules/.cache && npm run build`
    - cargo: `cargo clean && cargo build`
    - 기타: CLAUDE.md에 clean 명령이 있으면 사용
-3. 빌드 실행
+3. 빌드 실행 — 예상 30초를 넘으면 `## 긴 실행 — 백그라운드 · 판정 줄 감시` 대로 띄운다
 4. 에러 분석 → 수정 → 재빌드 (최대 3회)
 5. 3회 실패 시 사용자 에스컬레이션
 
@@ -52,7 +52,16 @@
 | 테스트 파일 자체를 수정 | 해당 테스트 실행 |
 | 테스트 파일 없음 | 빌드 검증만 (테스트 스킵) |
 
-테스트 실행 명령: CLAUDE.md `## Build` 섹션의 테스트 명령 우선. 미정의 시 빌드 도구에 따라 자동 결정.
+테스트 실행 명령: CLAUDE.md `## Build` 섹션의 테스트 명령 우선. 미정의 시 빌드 도구에 따라 자동 결정. 띄우는 방식은 `## 긴 실행` 절을 따른다.
+
+## 긴 실행 — 백그라운드 · 판정 줄 감시
+
+적용 범위: Bash 로 직접 띄우는 빌드 · 테스트 실행만이다. MCP 빌드 도구(`mcp__XcodeBuildMCP__*` 류) 호출은 Bash 를 거치지 않으므로 이 절 밖이다.
+
+- **기본값 — 예상 30초를 넘는 실행은 `run_in_background`** 로 띄우고, Monitor 의 until 루프가 상태 줄(`verdict-watch status=`)이나 로그의 판정 줄을 기다린다. 그동안 그 실행의 입력과 겹치지 않는 다음 일(커밋 메시지 · 보고 뼈대 · 다음 Step 읽기)을 한다 — 전경으로 기다리지 않는다 (F-1032)
+- **판정 줄을 내는 테스트 실행은 감시기로 감싼다**: `python3 "${FZ_PLUGIN_ROOT}/scripts/verdict_watch.py" -- <테스트 명령>`. 판정 줄 뒤 유예(기본 30초 · `--grace` · 새 출력이 오면 다시 잰다) 안에 끝나면 자식 exit 그대로, 지나면 자기가 띄운 프로세스 그룹만 끝내고 판정 줄 결과(통과 0 · 실패 1)로 exit 하며 상태 줄에 `killed-after-verdict` 를 쓴다. 판정 줄 없이 끝나면 자식 exit, 시간 한도(기본 3600초 · `--timeout`) 초과는 124. 판정은 상태 줄 · 로그의 판정 줄로 읽는다 — 강제 종료 rc(143 류)는 판정이 아니다 (F-957)
+- 기본 판정 줄은 `** TEST SUCCEEDED|FAILED **` · `Test run with N tests … passed|failed` 다. 다른 러너는 `--pass` · `--fail` 정규식을 준다
+- **워크트리를 읽는 변형 빌드 · 시험은 복제본에서**: `--clone <폴더>` 는 `cp -c` 복제본(APFS 복제 · 안 되면 일반 복사 — 상태 줄 `clone=apfs|copy`)을 cwd 로 쓰고, 명령 속 `{derived_data}` 를 이 실행 고유의 빌드 산출 폴더로 바꾼다(예: `-derivedDataPath {derived_data}`). 그동안 원본을 고쳐도 실행 입력은 그대로다. 작업 폴더(복제본 · 산출 · 로그)는 남기므로 다 쓰면 지운다 (F-1032)
 
 ## Gate 체크리스트
 
