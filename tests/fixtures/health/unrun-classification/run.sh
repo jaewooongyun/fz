@@ -87,8 +87,8 @@ printf '%s\n' "$out" > "$X/health.out"
 out2="$(cd "$X" && FZ_HEALTH_UNRUN_FIXTURE=1 bash "$C/scripts/health-check.sh" --changed docs/zz-planted-f575.md 2>&1)"; rc2=$?
 printf '%s\n' "$out2" > "$X/subset.out"
 
-python3 - "$X/health.out" "$rc" "$X/subset.out" "$rc2" <<'PY'
-import os, sys, traceback
+python3 - "$X/health.out" "$rc" "$X/subset.out" "$rc2" "$C/scripts/health-check.sh" <<'PY'
+import os, subprocess, sys, traceback
 def _crash(*exc):   # 단언기 고장은 3 — 미처리 예외의 기본 exit 1 은 '판정 단언 실패' 와 구별되지 않는다
     traceback.print_exception(*exc); sys.stdout.flush(); os._exit(3)
 sys.excepthook = _crash
@@ -148,6 +148,14 @@ un2 = row(out2, "회귀 오라클 미실행", "⏸", "UNRUN")
 cell("r3-f575-unrun-keeps-gate-unmet — 미실행만 남으면 회귀 오라클은 통과 행을 내지 않고 종합도 0 이 아니다",
      "setup-exit3" in un2 and "1/1" in un2 and not any(l.startswith("✅ 회귀 오라클 ") for l in out2.split("\n")) and rc2 != 0,
      [un2, rc2, [l for l in out2.split("\n") if "회귀 오라클" in l]])
+# 종합 함수만 떼어 부른다 — 심은 사본은 부분 실행에도 실패가 섞여(계약 lint) '실패 0 · 미실행만' 종합을 만들지 못한다
+rae = ('eval "$(sed -n \'/^report_and_exit() {/,/^}/p\' "$1")"; machine_load(){ :; }; '
+       'NAMES=(미실행검사 통과검사); CODES=(UNRUN 0); NOTES=(n n); UNRUN=1; SKIP_N=0; report_and_exit')
+pr = subprocess.run(["bash", "-c", rae, "_", sys.argv[5]], capture_output=True, text=True, timeout=60,
+                    env=dict(os.environ, ROOT="/nonexistent", LINT_OUT="계약 lint 본문",
+                             DETAIL_OUT="[회귀 오라클]\n러너 첫 표지 줄(F-1041):\n  r1: UNRUN: planted 측정 불가\n"))
+cell("f1041-unrun-only-detail-shown — 실패 없이 미실행만 남은 종합(exit 2)도 상세(러너 첫 표지 줄)를 낸다 · 계약 lint 전체 출력은 실패 때만",
+     pr.returncode == 2 and "r1: UNRUN: planted 측정 불가" in pr.stdout and "계약 lint 본문" not in pr.stdout, [pr.returncode, pr.stdout[-300:], pr.stderr[-200:]])
 for want in ("실행되지 못한 검사", "추가로 실패한 검사도 있다"):
     ok = want in out
     print(("PASS  " if ok else "FAIL  ") + f"종합 보고에 '{want}'")

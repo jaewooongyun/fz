@@ -76,7 +76,8 @@ NAMES=() CODES=() NOTES=()
 LINT_OUT="" SKIP_N=0   # 보고 꼬리가 읽는다 — 부분 실행이 계약 lint 를 건너뛰어도 set -u 에 걸리지 않게
 UNRUN=0     # 실행되지 못한 검사 수 — ⛔ 0이 아니면 "전 검사 통과"라 말하지 않는다
 record() { NAMES+=("$1"); CODES+=("$2"); NOTES+=("$3"); }
-# 실패 상세 — 비고가 '아래 상세' 라고 가리키는 줄을 모은다. report_and_exit 가 실패 때 찍는다(F-394: 가리키는 상세가 비어 있었다)
+# 실패 상세 — 비고가 '아래 상세' 라고 가리키는 줄을 모은다. report_and_exit 가 실패 · 미실행 때 찍는다(F-394: 가리키는 상세가 비어 있었다 ·
+#   F-1041: 미실행 러너의 첫 표지 줄도 여기 있어 미실행만 남은 실행에서도 찍는다)
 DETAIL_OUT=""
 detail() {   # $1=검사 이름 · $2=상세 줄
   [ -n "$2" ] || return 0
@@ -440,8 +441,8 @@ report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행�
   if [ "$UNRUN" -ne 0 ]; then
     echo
     echo "⛔ 실행되지 못한 검사 ${UNRUN}건 — **전 검사 통과라고 말할 수 없다**"
-    [ "$FAILED" -ne 0 ] && { [ -n "$DETAIL_OUT" ] && { echo "── 실패 상세 ──"; printf '%s' "$DETAIL_OUT"; }; \
-                             echo "── 계약 lint 전체 출력 ──"; printf '%s\n' "$LINT_OUT"; \
+    [ -n "$DETAIL_OUT" ] && { echo "── 실패 상세 ──"; printf '%s' "$DETAIL_OUT"; }   # 실패가 없어도 — 미실행 원인(러너 첫 표지 줄)이 여기 있다
+    [ "$FAILED" -ne 0 ] && { echo "── 계약 lint 전체 출력 ──"; printf '%s\n' "$LINT_OUT"; \
                              echo; echo "⛔ 추가로 실패한 검사도 있다"; }
     echo "(exit 2: 사전조건 미충족)"
     exit 2
