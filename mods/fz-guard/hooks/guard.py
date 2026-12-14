@@ -40,7 +40,7 @@ transcript 에서는 굳은 사실 하나만 읽는다: 첫 줄들의 entrypoint
 
 상태   ${FZ_RUN_STATE:-~/.fz/runs}/fz-guard/<session_id>.json — 세션별 잠금(<session_id>.lock · fcntl.flock)으로
        읽기 · 병합 · 판정 · 저장을 직렬화하고 mkstemp + os.replace 로 원자 교체한다. 플러그인 폴더 안이면 쓰지 않는다
-끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
+끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
 실패   ⛔ 입력 · 의존성 · 잠금 · 상태 오류는 전부 exit 0 · 결정 없음(fail-open). 진단은 stderr `fz-guard diag:` 로만 낸다
 
 모드
@@ -78,7 +78,7 @@ except Exception:                                   # noqa: BLE001 — 권한 ·
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLUGIN_ROOT = HERE.parent
-RULES = ("P4", "AG", "FR", "GP")
+RULES = ("P4", "AG", "FR", "GP", "CW")
 WRITE_EXACT = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SERENA_WRITE = re.compile(r"^mcp__.*serena__(replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_content|"
                           r"replace_in_files|rename_symbol|safe_delete_symbol)$")
@@ -184,6 +184,12 @@ PC_STOP = ("fz-guard FR (F-708): this fz turn read PR comments or reviews but wr
 # F-708 — PR 코멘트 · 리뷰를 읽는 명령 · 도구(읽기만 — 같은 경로의 게시(-X POST · --input · 필드)는 pr_comment_reads 가 뺀다)
 PR_COMMENTS = re.compile(r"\bgh\b[^|;&\n]*?\b(?:api\b[^|;&\n]*?(?:pulls|issues)/\d+/(?:comments|reviews)\b"
                          r"|pr\s+view\b[^|;&\n]*(?:--comments\b|--json\b[^|;&\n]*\b(?:comments|reviews)\b))")   # 1차 거르기 — 판정은 pr_comment_reads
+CW_DENY = ("fz-guard CW (F-1030): the check `%s` is joined to the outward write `%s` with ';', a newline or '||' - the write still "
+           "runs when the check fails. Chain them as `check && write`, end the check with `|| exit 1`, or put `set -e` before a plain "
+           "check. Disable: FZ_GUARD_DISABLE=CW.")
+CW_OPEN, CW_CLOSE = frozenset(("if", "while", "until", "for", "select", "case")), frozenset(("fi", "done", "esac"))
+CW_COND = frozenset(("if", "elif", "while", "until"))
+CW_JOIN = frozenset(("&&", "||", "|", "|&"))
 PR_COMMENT_TOOLS = re.compile(r"^mcp__.*github.*__get_pull_request_(?:comments|reviews)$")
 NO_FINDING = re.compile(r"finding\s*해당\s*없음")
 
@@ -1387,7 +1393,7 @@ def disabled_rules(env, sdir: pathlib.Path) -> tuple:
     tokens = {t.strip().upper() for t in re.split(r"[,\s]+", raw) if t.strip()}
     unknown = sorted(tokens - set(RULES) - {"ALL"})
     if unknown:
-        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · all) — 전부 끈다"
+        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · CW · all) — 전부 끈다"
     return (set(RULES) if "ALL" in tokens else tokens), ""
 
 
@@ -1669,6 +1675,120 @@ def pitfall_hits(cmd, cwd) -> list:
         return _pitfall_hits(cmd, cwd)
     except Exception:                              # noqa: BLE001 — 훅은 세션을 막지 않는다
         return []
+
+
+def _cw_check(c) -> str:
+    """F-1030 검사 꼴이면 그 이름 · 아니면 ''. 꼴: test · [ · [[ · cmp · diff · grep -q · python 의 assert · sys.exit
+    (`-c` 인자 · heredoc 본문) · check_* · lint_* 스크립트(직접 · python · bash · sh · zsh 로)."""
+    n = os.path.basename(c.name.text)
+    a = [w.text for w in c.args]
+    if n in ("test", "[", "[[", "cmp", "diff"):
+        return n
+    if n in ("grep", "egrep", "fgrep") and any(re.fullmatch(r"-[A-Za-z]*q[A-Za-z]*|--quiet|--silent", x) for x in a):
+        return f"{n} -q"
+    first = os.path.basename(next((x for x in a if not x.startswith("-")), ""))
+    if re.fullmatch(r"python3?(?:\.\d+)?", n):
+        src = " ".join(a) + " " + " ".join((r.heredoc or {}).get("body") or "" for r in c.redirs)
+        if re.search(r"\bassert\b|\bsys\.exit\(", src):
+            return f"{n} assert"
+    if n in ("python", "python3", "bash", "sh", "zsh") and re.match(r"(?:check|lint)_", first):
+        return first
+    return n if re.match(r"(?:check|lint)_", n) else ""
+
+
+def _cw_write(c) -> str:
+    """F-1030 바깥 쓰기 꼴이면 그 원문 앞머리 · 아니면 ''. 꼴: git push · gh pr create/edit/comment/merge/review ·
+    gh issue create/comment · gh api 쓰기(-X · --method 가 POST · PUT · PATCH · DELETE, 또는 메서드 없이 -f · -F · --field · --raw-field · --input)."""
+    n = os.path.basename(c.name.text)
+    a = [w.text for w in c.args]
+    if n == "git" and _git_sub(c.args) == "push":
+        return "git push"
+    if n != "gh" or len(a) < 2:
+        return ""
+    if a[0] == "pr" and a[1] in ("create", "edit", "comment", "merge", "review") or a[0] == "issue" and a[1] in ("create", "comment"):
+        return f"gh {a[0]} {a[1]}"
+    if a[0] == "api":
+        meth = None
+        for i, x in enumerate(a):
+            if x in ("-X", "--method") and i + 1 < len(a):
+                meth = a[i + 1]
+            elif x.startswith("--method="):
+                meth = x.split("=", 1)[1]
+            elif x.startswith("-X") and len(x) > 2:
+                meth = x[2:]
+        body = any(x in ("-f", "-F", "--field", "--raw-field", "--input") or x.startswith(("--field=", "--raw-field=", "--input=")) for x in a)
+        if (meth or ("POST" if body else "GET")).upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            return "gh api " + (meth or "POST").upper()
+    return ""
+
+
+def check_write_chain(cmd):
+    """F-1030 — 같은 Bash 안에서 검사가 실패해도 바깥 쓰기가 도는 꼴이면 (검사, 쓰기) · 아니면 None. ⛔ 상태 없는 순수 판정이다.
+    맨 바깥 문장을 차례로 본다 — 검사 뒤 연결이 `&&` 만이면 쓰기를 막는 것이다. 한 번이라도 `;` · 줄바꿈 · `||` · `|` 가 끼면 끊긴다.
+    끊겨도 통과: 검사 바로 뒤 `|| exit` · `|| return`(`|| { …; exit 1; }` 포함) · errexit(`set -e` · `set -o errexit`) 아래 평범한 검사
+    (and-or 목록 · if · while 조건 · `!` 안이 아닌 것 — errexit 가 그 자리들에는 듣지 않는다). 조건문 · 루프 본문 안의 쓰기는 작성자가
+    흐름을 정한 것이라 보지 않는다. 못 읽은 명령은 None(판정 불가 = 통과)."""
+    toks = shell_tokens.lex(cmd)
+    if shell_tokens.is_unknown(toks):
+        return None
+    segs, cur = [], []
+    for t in toks:
+        if isinstance(t, shell_tokens.Op) and t.text not in ("(", ")"):
+            if cur:
+                segs.append((cur, t.text))
+            cur = []
+        elif not isinstance(t, shell_tokens.Op):
+            cur.append(t)
+    if cur:
+        segs.append((cur, ""))
+    info = []
+    for ts, op in segs:
+        ws = [t for t in ts if isinstance(t, shell_tokens.Word)]
+        lead = ws[0].text if ws and not ws[0].quoted else ""
+        top = [c for c in shell_tokens.commands(ts) if c.depth == 0 and not c.unsure and c.name is not None][:1]
+        info.append((lead, top[0] if top else None, op))
+    pending, errexit, depth, prev = [], False, 0, ""
+    for i, (lead, c, op) in enumerate(info):
+        if lead in CW_OPEN:
+            depth += 1
+        name = os.path.basename(c.name.text) if c is not None and not c.name.expands else ""
+        if name == "set" and depth == 0:
+            for j, w in enumerate(c.args):
+                if re.fullmatch(r"[-+][A-Za-z]*e[A-Za-z]*", w.text) or w.text in ("-o", "+o") and j + 1 < len(c.args) and c.args[j + 1].text == "errexit":
+                    errexit = w.text.startswith("-")
+        if name:
+            w = _cw_write(c)
+            if w and depth == 0:
+                hit = next((k for k, chained in pending if not chained), None)
+                if hit:
+                    return hit, w
+            k = _cw_check(c)
+            if k:
+                plain = lead not in CW_COND and lead != "!" and prev not in CW_JOIN and op not in CW_JOIN
+                guarded = op == "||" and i + 1 < len(info) and _cw_exits(info, i + 1)
+                if not (guarded or errexit and plain):
+                    pending.append([k, True])
+        if op != "&&":
+            for p in pending:
+                p[1] = False
+        if lead in CW_CLOSE:
+            depth = max(0, depth - 1)
+        prev = op
+    return None
+
+
+def _cw_exits(info, i) -> bool:
+    """`검사 || …` 의 오른쪽이 셸을 끝내는가 — `exit` · `return` 하나, 또는 `{ …; exit N; }` 묶음 안의 exit · return."""
+    lead, c, _ = info[i]
+    end = lambda x: x is not None and not x.name.expands and os.path.basename(x.name.text) in ("exit", "return")
+    if lead != "{":
+        return end(c)
+    for lead2, c2, _ in info[i:]:
+        if end(c2):
+            return True
+        if lead2 == "}" or c2 is None and lead2 != "{":
+            return False
+    return False
 
 
 # ── 상태 ───────────────────────────────────────────────────────────
@@ -2221,6 +2341,13 @@ def run(stdin_text: str, env) -> tuple:
         except Exception as e:                     # noqa: BLE001 — 훅은 세션을 막지 않는다
             diag = f"보호 경로 판정 오류 {type(e).__name__}"
         diag = f"fz-guard diag: {diag} — 통과(fail-open)" if diag else ""
+        try:                                       # F-1030 — 검사 뒤 `;` · 줄바꿈으로 이은 바깥 쓰기(상태 없는 순수 판정 · deny 사유는 모델에 닿는다)
+            cw = check_write_chain(cmd) if isinstance(cmd, str) and shell_tokens is not None \
+                and "CW" not in disabled_rules(env, state_dir(env))[0] else None
+        except Exception:                          # noqa: BLE001 — 훅은 세션을 막지 않는다
+            cw = None
+        if cw:
+            return json.dumps(decision("deny", CW_DENY % cw), ensure_ascii=False), diag
         tp = pitfall_hits(cmd, inp.get("cwd"))    # T-pitfall — 상태 · 잠금 없는 순수 판정(아래 조기 반환 앞)
         if not isinstance(cmd, str) or not (bash_write(cmd, inp.get("cwd"))[0] or gpt_review_invoked(cmd) or PR_COMMENTS.search(cmd)):
             fast = json.dumps(pp, ensure_ascii=False) if pp else ""
@@ -3067,6 +3194,46 @@ def self_test() -> int:
              "앞에 붙인 대입 · 공백 없는 값은 조용하다", lit and not prefix and not plain, (lit, prefix, plain))
         case("f1019-arg-quoted-clean — 따옴표 친 인자는 경고 없음", not quoted, quoted)
         case("f1019-arg-bash-clean — 세션 셸이 bash 면 경고 없음", not b_lit, b_lit)
+
+    @cell
+    def f1030_chain():
+        # F-1030 — 검사 뒤 `;` · 줄바꿈으로 이은 바깥 쓰기는 deny(사유에 `&&` 꼴) · `&&` · errexit 아래 평범한 검사 · `|| exit` 는 통과
+        checks = ['python3 -c "assert 1 == 2"', "test -f x", "[ -f x ]", "[[ -f x ]]", "grep -q x f", "cmp a b", "diff a b",
+                  "python3 scripts/check_x.py", "bash scripts/lint_y.sh"]
+        writes = ["gh pr create --title t --body b", "gh pr edit 1 --body b", "gh pr comment 1 --body b", "gh pr merge 1",
+                  "gh issue create --title t", "gh issue comment 1 --body b", "gh api repos/o/r/issues/1/comments -f body=x",
+                  "gh api -X PATCH repos/o/r/pulls/1", "git push origin HEAD"]
+        s = S("f1030")
+        s.prompt("PR 고쳐 줘", "p1")
+
+        def dec(c, sess=s):
+            o = bash_at(sess, c)
+            return kind(o), ((o or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+        bad = [(c, w, sep) for c in checks for w in writes for sep in (";", "\n")
+               if not (lambda d: d[0] == "deny" and "&&" in d[1] and "F-1030" in d[1])(dec(f"{c}{sep} {w}" if sep == ";" else f"{c}{sep}{w}"))]
+        case("f1030-kinds-table — 검사 9꼴 × 바깥 쓰기 9꼴 × `;` · 줄바꿈 전부 deny · 사유에 `&&` 꼴 · F-1030", not bad, bad[:5])
+        real = dec("python3 - <<'PY'\nbody = open('b.md').read()\nassert body.endswith('\\n'), 'boundary'\nPY\ngh pr edit 1 --body-file b.md")
+        case("f1030-deny-check-newline — 엔트리의 실제 꼴(python heredoc assert 줄바꿈 gh pr edit)을 deny", real[0] == "deny", real)
+        ok = [c for c in [f"{c} && {w}" for c in checks for w in writes]
+              + ["if grep -q x f; then git push; fi", "grep -q x f && echo ok && git push"] if dec(c)[0] == "deny"]
+        case("f1030-allow-and-chain — `검사 && 쓰기` 81꼴 · if 조건이 막는 본문 안 쓰기 · `&&` 만 이은 긴 사슬은 통과", not ok, ok[:5])
+        ex = [dec(c)[0] for c in ("set -e; grep -q x f; gh pr create --title t", "set -eu\ntest -f x\ngit push",
+                                   "grep -q x f || exit 1; git push", "test -f x || { echo no; exit 1; }; git push")]
+        case("f1030-allow-errexit — `set -e` 아래 평범한 검사 · `|| exit 1` · `|| { …; exit 1; }` 는 통과", ex == [None] * 4, ex)
+        exo = dec("set -o errexit\ntest -f x\ngit push")[0]
+        case("f1030-allow-errexit-o — `set -o errexit` 아래 평범한 검사도 통과", exo is None, exo)
+        ao = [dec(c)[0] for c in ("set -e; grep -q x f && echo ok; git push", "set -e; grep -q x f || true; git push",
+                                   "set -e\ngrep -q x f | cat\ngit push")]
+        case("f1030-deny-errexit-andor — errexit 아래라도 검사가 and-or 목록 · 파이프 안이면 deny", ao == ["deny"] * 3, ao)
+        fi = dec("set -e; if grep -q x f; then echo y; fi; git push")[0]
+        case("f1030-deny-errexit-if — errexit 아래라도 if 조건의 검사 뒤 fi 밖 쓰기는 deny", fi == "deny", fi)
+        ng = dec("set -e; ! grep -q x f; git push")[0]
+        case("f1030-deny-errexit-negated — errexit 아래라도 `!` 안 검사 뒤 쓰기는 deny", ng == "deny", ng)
+        nc = [dec(c)[0] for c in ("echo hi; gh pr create --title t", "ls\ngit push", "set +e; git push", "gh pr view 1; grep -q x f; echo ok")]
+        case("f1030-allow-no-check — 검사가 없거나 쓰기가 없으면 통과", nc == [None] * 4, nc)
+        x = "grep -q x f; git push"
+        off = [dec(x, S("f1030o", FZ_GUARD_DISABLE=v))[0] for v in ("CW", "all")]
+        case("f1030-rule-off — 같은 입력이 규칙 기본값에서 deny · CW · all 끄기 값에서 통과", dec(x)[0] == "deny" and off == [None, None], (dec(x), off))
 
     @cell
     def tpit_runner_tail():
