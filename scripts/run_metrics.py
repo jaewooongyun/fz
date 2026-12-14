@@ -72,7 +72,6 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import stat
 import subprocess
 import sys
@@ -80,6 +79,11 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import shell_tokens   # 공용 셸 토크나이저(F-458) — 기록 신호의 명령 자리 판정(F-990)
+except ImportError:       # 형제 파일 없이 복사된 사본 — 근사 파서로 돌아가지 않고 단어 언급으로 센다(_plugin_command)
+    shell_tokens = None
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PLUGIN_ROOT = SCRIPT_DIR.parent
@@ -648,70 +652,14 @@ def findings_nudge(work_dir, since, env):
 SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
 SCRIPT_PATH = re.compile(r"((?:.*/)?)scripts/([\w.-]+\.(?:py|sh))")   # 단어 전체가 scripts/ 실행 파일 경로 — 앞 칸 = 경로 머리
-ASSIGN = re.compile(r"^[A-Za-z_]\w*=")   # 명령 앞 VAR=값
 DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")   # timeout 의 시간 인자
-SEPARATORS = set(";&|()\n")   # 단순 명령 경계 — 따옴표 밖 연산자 · 줄바꿈
-REDIRECT = re.compile(r"[&|]*[<>][<>&|]*")   # 따옴표 밖 리다이렉트 연산자 토큰(> >> 2>&1 의 >& · <<)
 SHELLS = {"bash", "sh", "zsh", "dash", "source", "."}
-WRAPPERS = {"env", "time", "nohup", "exec", "command", "nice", "timeout", "caffeinate"}
-WRAPPER_OPT_ARG = {"-u", "-C", "-S", "-s", "-k", "-n", "-t", "--unset", "--chdir", "--signal", "--kill-after", "--adjustment"}   # 값을 받는 옵션
-KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}   # 명령 앞에 오는 셸 키워드
+PY_OPT_ARG = {"-W", "-X", "--check-hash-based-pycs"}   # 값을 받는 python 옵션 — 다음 단어는 스크립트가 아니다(F-990)
+TIMEOUT_OPT_ARG = {"-s", "-k", "--signal", "--kill-after"}   # timeout 은 공용 래퍼 표에 없다 — 여기서 벗긴다
 DECLARE = {"export", "local", "readonly", "declare"}
 VARREF = re.compile(r"\$\{?(\w+)\}?")   # 단어 전체가 변수 하나
 ENTRY_SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
-
-
-def _substitutions(cmd):
-    """`$( … )` 를 `$SUB` 로 바꾼 바깥 명령과 안쪽 명령 목록 — 안쪽은 따옴표가 새로 시작한다(셸 문법) · 홑따옴표 안은 글자다."""
-    out, inner, i, q = [], [], 0, None
-    while i < len(cmd):
-        c = cmd[i]
-        if q == "'":
-            q = None if c == "'" else q
-        elif c == "\\":
-            out.append(cmd[i:i + 2])
-            i += 2
-            continue
-        elif c == "'" and q is None:
-            q = "'"
-        elif c == '"':
-            q = None if q == '"' else '"'
-        elif cmd.startswith("$(", i):
-            depth, j, qq = 1, i + 2, None
-            while j < len(cmd) and depth:
-                d = cmd[j]
-                if qq:
-                    if d == "\\" and qq == '"':
-                        j += 1   # 큰따옴표 안 이스케이프 — 다음 글자는 닫는 따옴표가 아니다
-                    elif d == qq:
-                        qq = None
-                elif d == "\\":
-                    j += 1
-                elif d in "'\"":
-                    qq = d
-                else:
-                    depth += (d == "(") - (d == ")")
-                j += 1
-            inner.append(cmd[i + 2:j - 1] if depth == 0 else cmd[i + 2:j])
-            out.append("$SUB")
-            i = j
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out), inner
-
-
-def _tokens(cmd):
-    """셸 토큰 — 따옴표 밖 연산자(; & | ( ) < >)와 줄바꿈은 따로 떼고 따옴표 안은 한 단어로 둔다(shlex).
-    못 읽는 꼴(짝 없는 따옴표 · heredoc 본문 등)은 따옴표를 지우고 같은 경계로 자른다."""
-    cmd = cmd.replace("\\\n", " ")
-    try:
-        lex = shlex.shlex(cmd, posix=True, punctuation_chars="();<>|&\n")
-        lex.whitespace, lex.whitespace_split = " \t\r", True
-        return list(lex)
-    except ValueError:
-        return re.findall(r"[();<>|&\n]+|[^\s();<>|&]+", cmd.replace('"', "").replace("'", ""))
 
 
 def _is_plugin_script(word):
@@ -726,59 +674,78 @@ def _is_plugin_script(word):
     return True
 
 
-def _runs_plugin_script(words, paths):
-    """단순 명령 하나가 플러그인 scripts/ 실행 파일을 실행하는가 — 명령 자리(첫 단어)나 인터프리터의 첫 인자만 본다(F-988).
-    리다이렉트와 그 대상 · 셸 키워드 · 앞의 VAR=값 · 감싸는 명령(env · timeout …)과 그 옵션은 건너뛰고, 셸 -c 뒤 문자열은 안쪽 명령으로 다시 판정한다.
-    `$L` 한 단어는 앞 대입(paths)이 담은 스크립트 경로로 본다. 경로를 인자로 읽기만 하는 명령(grep · sed · cat …)은 실행이 아니다."""
-    ws, skip = [], False
-    for w in words:
-        if skip:
-            skip = False   # 리다이렉트 대상 파일 · heredoc 구분자
-        elif REDIRECT.fullmatch(w):
-            skip = True
-        else:
-            m = VARREF.fullmatch(w)
-            ws.append(paths.get(m.group(1), w) if m else w)
-    i, wrapped = 0, False
-    while i < len(ws) and (ASSIGN.match(ws[i]) or ws[i] in WRAPPERS or ws[i] in KEYWORDS
-                           or (wrapped and (ws[i].startswith("-") or DURATION.match(ws[i])))):
-        wrapped = wrapped or ws[i] in WRAPPERS
-        i += 1 + (wrapped and ws[i] in WRAPPER_OPT_ARG)
+def _word_value(w, paths):
+    """단어 값 — 펼쳐지는 `$L` 한 단어는 앞 대입(paths)이 담은 스크립트 경로로 본다."""
+    m = VARREF.fullmatch(w.text) if w.expands else None
+    return paths.get(m.group(1), w.text) if m else w.text
+
+
+def _mentions_plugin_script(text):
+    """명령 자리를 모를 때(토크나이저가 못 읽은 꼴) — 따옴표를 지운 단어 중 플러그인 스크립트가 하나라도 있는가."""
+    return any(_is_plugin_script(w) for w in re.findall(r"[^\s();<>|&]+", text.replace('"', "").replace("'", "")))
+
+
+def _runs_plugin_script(c, paths):
+    """명령 하나(shell_tokens.Cmd)가 플러그인 scripts/ 실행 파일을 실행하는가 — 명령 자리나 인터프리터의 첫 인자만 본다(F-988).
+    예약어 · 앞 대입 · 리다이렉트 · 공용 래퍼(env · nohup …)는 토크나이저가 벗겼다. timeout 은 공용 표에 없어 여기서 벗기고,
+    python 의 값 받는 옵션(`-W 값`)은 값까지 건너뛰고(F-990), 셸 -c 뒤 문자열은 안쪽 명령으로 다시 판정한다.
+    경로를 인자로 읽기만 하는 명령(grep · sed · cat …)은 실행이 아니다."""
+    ws, i = [c.name] + list(c.args), 0
+    while i < len(ws) and os.path.basename(ws[i].text) == "timeout":
+        i += 1
+        while i < len(ws) and (ws[i].text.startswith("-") or DURATION.match(ws[i].text)):
+            i += 1 + (ws[i].text in TIMEOUT_OPT_ARG)
     if i >= len(ws):
         return False
-    head, rest = ws[i], ws[i + 1:]
+    head, rest = _word_value(ws[i], paths), ws[i + 1:]
     name = os.path.basename(head)
     if name in SHELLS or re.fullmatch(r"python[\d.]*", name):
-        for j, w in enumerate(rest):
-            if w.startswith("-") and w != "-":
-                if name in SHELLS and re.fullmatch(r"-[a-z]*c", w):
-                    return j + 1 < len(rest) and _plugin_command(rest[j + 1])
-                continue
-            return _is_plugin_script(w)
+        j = 0
+        while j < len(rest):
+            t = rest[j].text
+            if not t.startswith("-") or t == "-":
+                return _is_plugin_script(_word_value(rest[j], paths))
+            if name in SHELLS and re.fullmatch(r"-[a-z]*c", t):
+                return j + 1 < len(rest) and _plugin_command(rest[j + 1].text)
+            if name not in SHELLS and t in ("-c", "-m"):
+                return False   # 코드 문자열 · 모듈 — 스크립트 파일이 아니다
+            j += 1 + (t in PY_OPT_ARG)
         return False
     return _is_plugin_script(head)
 
 
 def _plugin_command(cmd: str) -> bool:
     """플러그인 scripts/ 실행 파일을 실행한 명령인가 — self-test · 러너 run.sh 는 시험 출력이라 뺀다.
-    셸 토큰(따옴표 안은 한 단어)을 따옴표 밖 연산자 · 줄바꿈으로 단순 명령마다 나눠 명령 자리를 본다(F-985 · F-988) ·
-    `$( … )` 안쪽 명령도 같은 판정으로 본다."""
+    단어 · 연산자 · 치환 경계와 명령 자리는 공용 셸 토크나이저(shell_tokens · F-458)가 정한다(F-990) — 따옴표 안 `;` 는 글자이고
+    `$( … )` 안쪽 명령은 깊이 +1 명령으로 나온다. 대입만 있는 명령은 스크립트 경로를 담은 변수를 기억한다(다른 값을 대입하면 잊는다).
+    ⛔ 토크나이저가 못 읽은 꼴(Unknown · 확신 없는 명령)은 명령 자리를 모른다 — 그 토막에 플러그인 스크립트 단어가 있으면 센다(기록
+    넛지는 막지 않는다 · 놓치는 쪽보다 더 세는 쪽이 싸다). 외부 절대 경로는 그때도 세지 않는다."""
     if "--self-test" in cmd or "run.sh" in cmd:
         return False
-    outer, inner = _substitutions(cmd)
-    if any(_plugin_command(s) for s in inner):
-        return True
-    words, paths = [], {}
-    for t in _tokens(outer) + [";"]:
-        if t and set(t) <= SEPARATORS:
-            names = words[1:] if words[:1] and words[0] in DECLARE else words
-            if names and all(ASSIGN.match(w) for w in names):   # 대입만 있는 명령 — 스크립트 경로를 담은 변수를 기억한다
-                paths.update(w.split("=", 1) for w in names if SCRIPT_PATH.fullmatch(w.split("=", 1)[1]))
-            elif words and _runs_plugin_script(words, paths):
+    toks = shell_tokens.lex(cmd) if shell_tokens is not None else None
+    if toks is None or shell_tokens.is_unknown(toks):
+        return _mentions_plugin_script(cmd)
+    paths, seg = {}, []
+    for t in toks + [None]:
+        if t is not None and not isinstance(t, shell_tokens.Op):
+            seg.append(t)
+            continue
+        for c in shell_tokens.commands(seg) if seg else []:
+            if c.unsure and _mentions_plugin_script(cmd[seg[0].start:seg[-1].end]):
                 return True
-            words = []
-        else:
-            words.append(t)
+            if c.name is not None and not c.unsure and _runs_plugin_script(c, paths):
+                return True
+        words = [w for w in seg if isinstance(w, shell_tokens.Word)]
+        names = words[1:] if words[:1] and not words[0].quoted and words[0].text in DECLARE else words
+        if names and all(w.assign for w in names):   # 대입만 있는 명령 — 스크립트 경로를 담은 변수를 기억한다
+            for w in names:
+                k, v = w.text.split("=", 1)
+                v = _word_value(w._replace(text=v), paths)
+                if SCRIPT_PATH.fullmatch(v):
+                    paths[k] = v
+                else:
+                    paths.pop(k, None)
+        seg = []
     return False
 
 
@@ -802,8 +769,8 @@ def record_signals(transcript, since):
     try:
         with open(transcript, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if '"tool_use"' not in line and "UNRUN" not in line and "GATE-PASS" not in line:
-                    continue   # 명령도 신호도 없는 줄은 풀지 않는다(긴 대화록)
+                if '"tool_use"' not in line and '"tool_result"' not in line:
+                    continue   # 명령도 결과도 없는 줄은 풀지 않는다(긴 대화록) — 신호 없는 첫 결과도 그 id 를 등록해야 사본을 거른다(F-993)
                 try:
                     ev = json.loads(line)
                 except ValueError:
@@ -1718,6 +1685,37 @@ def self_test() -> int:
             want = {"x2", "x3", "x4", "x10", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23"}
             return bool(got) and "UNRUN 12줄" in got and counted == want, f"got={got!r} extra={sorted(counted - want)} missing={sorted(want - counted)}"
 
+        def c_f990_plugin_command_cells():   # F-990 — 공용 토크나이저로 명령 자리 · 셀마다 되돌리면 FAIL
+            cells = {"printf '%s\\n' ';' 'scripts/run_metrics.py'": False,   # 따옴표 안 ';' 는 글자 — 인자일 뿐이다
+                     "2>&1 python3 scripts/run_metrics.py sweep": True,   # 명령 앞 fd 리다이렉트
+                     'L=scripts/run_metrics.py; L=/dev/stdin; python3 "$L"': False,   # 다시 대입하면 잊는다
+                     'P=scripts/run_metrics.py; L="$P"; python3 "$L" sweep': True,   # 변수에서 변수로
+                     "python3 -W ignore scripts/run_metrics.py sweep": True}   # 값을 받는 python 옵션
+            got = {c: _plugin_command(c) for c in cells}
+            return got == cells, f"diff={ {c: g for c, g in got.items() if g != cells[c]} }"
+
+        def c_f985_substitution_boundary():   # F-985 — 치환 경계: 따옴표 공백 외부 경로 0 · 치환 안 외부 실행 0 · 경로를 만드는 치환 1
+            cells = {f'python3 "{base}/my dir/scripts/run_metrics.py" sweep': False,
+                     f"$({base}/elsewhere/scripts/run_metrics.py sweep)": False,
+                     "$(pwd)/scripts/run_metrics.py sweep": True}
+            got = {c: _plugin_command(c) for c in cells}
+            return got == cells, f"diff={ {c: g for c, g in got.items() if g != cells[c]} }"
+
+        def c_f993_first_result_registers():   # F-993 — 같은 tool_use_id 의 신호 없는 첫 결과도 그 id 를 등록한다 · 두 순서
+            stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
+            use = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "u1", "name": "Bash",
+                                                                 "input": {"command": 'python3 "$FZ_PLUGIN_ROOT"/scripts/run_metrics.py sweep'}}]}}
+
+            def res(text):
+                return {"type": "user", "timestamp": stamp, "message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": text}]}}
+            got = []
+            for k, (first, copy) in enumerate((("ok\n", "UNRUN: 판정 불가\n"), ("UNRUN: 판정 불가\n", "ok\n"))):
+                path = base / f"t-f993-{k}.jsonl"
+                path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in (use, res(first), res(copy))), encoding="utf-8")
+                got.append(record_signals(str(path), datetime.now(timezone.utc).timestamp() - 60)[0])
+            want = [{"UNRUN": 0, "GPT issues>0": 0}, {"UNRUN": 1, "GPT issues>0": 0}]
+            return got == want, f"got={got}"
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1732,7 +1730,9 @@ def self_test() -> int:
                  ("findings-nudge-entries-dir-locked", c_findings_nudge_entries_dir_locked),
                  ("registry-eio-unmeasured", c_registry_eio_unmeasured), ("entries-gone-link-skips-one", c_entries_gone_link_skips_one),
                  ("record-signals-resume-dup-once", c_record_signals_resume_dup_once),
-                 ("record-signals-external-script", c_record_signals_external_script))
+                 ("record-signals-external-script", c_record_signals_external_script),
+                 ("f990-plugin-command-cells", c_f990_plugin_command_cells), ("f985-substitution-boundary", c_f985_substitution_boundary),
+                 ("f993-first-result-registers", c_f993_first_result_registers))
         passed = 0
         for name, fn in cases:
             try:

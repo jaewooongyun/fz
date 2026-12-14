@@ -27,7 +27,7 @@ fz-review의 Phase 5 GPT 부분. **래퍼 review 모드 한 경로.**
 
 **공유 모듈**: `--add-dir` 는 **쓰기 가능 디렉토리**를 늘리는 플래그다(CLI help: *"Additional directories that should be writable"*). fz GPT 호출은 read-only 강제라 쓰지 않는다 — read-only 도 전 디스크를 **읽을 수** 있어 공유 모듈을 읽는 데 필요 없다 (2026-09-25 실측). 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
 
-**⚠️ `review`는 flag-only** (G7/#7 회고 #8): GPT CLI review 모드는 PROMPT positional을 받지 않는다 — 리뷰 대상 선택은 플래그(`--base`/`--uncommitted`/`--commit`)로만. 프롬프트 주입이 필요하면 review 모드 kind 가 아니라 exec 모드 kind(`gpt-call.sh verify` 형식, §verify)를 쓴다. 정문은 review 모드 kind 에 `--prompt-file` 을 받지 않고 래퍼는 review 에 프롬프트를 넘기지 않아 이 충돌을 구조적으로 막는다.
+**⚠️ `review`는 flag-only**: GPT CLI review 모드는 PROMPT positional을 받지 않는다 — 리뷰 대상 선택은 플래그(`--base`/`--uncommitted`/`--commit`)로만. 프롬프트 주입이 필요하면 review 모드 kind 가 아니라 exec 모드 kind(`gpt-call.sh verify` 형식, §verify)를 쓴다. 정문은 review 모드 kind 에 `--prompt-file` 을 받지 않고 래퍼는 review 에 프롬프트를 넘기지 않아 이 충돌을 구조적으로 막는다.
 
 ## verify -- 계획 검증
 
@@ -191,10 +191,10 @@ ${REJECTIONS:-없음}
 여기 든 이슈는 고치지 않았다. 적힌 path:line 을 직접 열어 원 지적이 성립하지 않으면 withdrawn, 근거가 성립하지 않으면 unresolved 로 판정하고 그 줄을 notes 에 인용한다.
 EOF
 FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" validate --cd "$GIT_ROOT" --out "$VERIFICATION_FILE" --prompt-file "$P_VALIDATE"
-python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION_FILE" ${REJECTIONS_FILE:+--rejections "$REJECTIONS_FILE"} ${DEFERRALS_FILE:+--deferrals "$DEFERRALS_FILE"}
+python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION_FILE" ${REJECTIONS_FILE:+--rejections "$REJECTIONS_FILE"} ${DEFERRALS_FILE:+--deferrals "$DEFERRALS_FILE"} ${DEFERRALS_FILE:+--origin "$REVIEW_FILE"}
 ```
 
-> **근거를 갖춘 기각**(`modules/cross-validation.md` § Reflection Rate 분모 한정 2): Lead 가 고치지 않기로 한 GPT 지적은 `REJECTIONS_FILE`(`{WORK_DIR}/review/rejections.json` — `{"rejections": [{issue_id, evidence: "path:line", reason}]}`)에 쓰고 같은 내용을 `REJECTIONS` 로 프롬프트에 싣는다. 레지스트리로 넘긴 지적은 `DEFERRALS_FILE`(`review/deferrals.json` · 있을 때만)에 쓴다(F-977) — `validate_sha256`=판정 파일 sha256(F-983). Rate 는 마지막 줄 `reflection_rate.py` 의 첫 줄을 쓴다 — GPT 가 적은 `feedback_reflection_rate` 는 쓰지 않는다(다르면 WARN) · 임계 판정은 `R=` 숫자가 아니라 `gate=` 칸(반올림 전 값 · vacuous · preliminary · pass · fail · deferred)을 읽는다 · exit 2 는 판정 불가다(통과 아님)
+> **근거를 갖춘 기각**(`modules/cross-validation.md` § Reflection Rate 분모 한정 2): Lead 가 고치지 않기로 한 GPT 지적은 `REJECTIONS_FILE`(`{WORK_DIR}/review/rejections.json` — `{"rejections": [{issue_id, evidence: "path:line", reason}]}`)에 쓰고 같은 내용을 `REJECTIONS` 로 프롬프트에 싣는다. 레지스트리로 넘긴 지적은 `DEFERRALS_FILE`(`review/deferrals.json` · 있을 때만)에 쓴다(F-977) — `validate_sha256`=판정 파일 sha256(F-983) · `origin_sha256`=원본 리뷰 sha256(F-992). Rate 는 마지막 줄 `reflection_rate.py` 의 첫 줄을 쓴다 — GPT 가 적은 `feedback_reflection_rate` 는 쓰지 않는다(다르면 WARN) · 임계 판정은 `gate=` 칸을 읽는다 · exit 2 는 판정 불가다(통과 아님)
 
 ## check -- 커밋 전 빠른 검증
 

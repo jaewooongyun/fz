@@ -15,23 +15,25 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
 미룸(F-977) = 레지스트리의 열린 엔트리(entries/ 에 있는 F-ID)로 넘긴 지적. 분모에서 빼고 `deferred k` 로 따로 낸다
   ⛔ 인정 조건: --deferrals 파일의 review_id 가 validate 응답의 original_review_id 와 같고(다르거나 없으면 미룸 0)
      · 그 파일의 validate_sha256 이 --validate 파일 바이트의 sha256 과 같고(review_id 는 모델이 쓰는 REV 번호라 리뷰마다 같을 수 있다 — 다르거나 없으면 미룸 0 · F-983)
-     그 행의 finding 이 열린 엔트리다. regressed · 인정된 withdrawn 은 미룰 수 없다. 근거 없는 행은 WARN 뒤 원래 상태로 센다
+     · 그 파일에 origin_sha256 이 있으면 --origin(원본 리뷰 — validate 의 원본 이슈를 뽑은 파일) 바이트 sha256 과 같고(다르거나
+     --origin 이 없으면 미룸 0 · 필드 없는 옛 형식은 이 조건 없이 센다 · F-992) 그 행의 finding 이 열린 엔트리다. regressed · 인정된 withdrawn 은 미룰 수 없다. 근거 없는 행은 WARN 뒤 원래 상태로 센다
   판정: regressed ≠ 0 이면 미룸을 적용하지 않는다(기존 판정 그대로) · 미룸을 뺀 나머지가 fail 이면 fail · 그 밖에 미룸이 있으면 gate=deferred
   ⛔ deferred 는 통과가 아니다 — 미룸 목록을 싣고 사용자에게 묻는다(modules/cross-validation.md § Reflection Rate threshold)
 
 사용:
   python3 scripts/reflection_rate.py --validate gpt-validate.json [--rejections review/rejections.json]
-                                     [--deferrals review/deferrals.json [--findings-root <레지스트리>]]
+                                     [--deferrals review/deferrals.json [--origin <원본 리뷰>] [--findings-root <레지스트리>]]
   python3 scripts/reflection_rate.py --self-test
 --rejections 파일: {"rejections": [{"issue_id": "ISSUE-003", "evidence": "src/a.swift:12", "reason": "…"}]}
 --deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "validate_sha256": "<shasum -a 256 그 validate 파일>",
-                  "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
+                  "origin_sha256": "<shasum -a 256 원본 리뷰 파일>"(선택), "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
   레지스트리 루트 = --findings-root · 없으면 env FZ_FINDINGS_ROOT · 루트가 없거나 entries/ 를 읽지 못하면 판정 불가(exit 2)
 stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=preliminary · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
   gate = 임계 판정(반올림 전 값) — vacuous(N=0) · preliminary(N<10 · 판정 보류) · pass(≥0.80) · fail · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
   인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
   인정한 미룸 행마다 다음 줄에 `DEFER: <issue_id> <F-ID>` — 승인 질문은 이 줄들을 싣는다(WARN 으로 거르지 않는다 · F-984)
-  stdout 은 한 줄이 한 레코드다 — 값 안 줄바꿈은 글자 `\n` 으로 내서 WARN 값이 `DEFER:` 줄을 만들지 못한다(F-987)
+  stdout 은 한 줄이 한 레코드다 — 값 안 줄 경계(str.splitlines 가 줄로 보는 글자 전부)는 글자(`\n` · `\u2028` …)로 내서 WARN 값이
+  `DEFER:` 줄을 만들지 못한다(F-987 · F-991)
 exit: 0 계산함 / 2 판정 불가(파일 · 형식 · 중복 id · 모르는 상태 · 레지스트리 조회 실패 — ⛔ 통과 아님)
 """
 from __future__ import annotations
@@ -46,6 +48,7 @@ import sys
 STATUSES = ("resolved", "partially_resolved", "unresolved", "regressed", "withdrawn")
 THRESHOLD, GATE_MIN_N = 0.80, 10   # 정본: modules/cross-validation.md § Reflection Rate threshold(N≥10 에서만 ≥80% gating · N=0 vacuous)
 EVIDENCE_RE = re.compile(r"\S+:\d+")
+LINE_BREAKS = str.maketrans({c: repr(c)[1:-1] for c in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"})   # str.splitlines 의 줄 경계 전부 → 글자(F-991)
 
 
 ENTRY_SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
@@ -64,8 +67,17 @@ def load(path):
 
 
 def one_line(s):
-    """stdout 레코드 한 줄 — 값 안 줄바꿈을 글자로 바꾼다(F-987)."""
-    return s.replace("\r", "\\r").replace("\n", "\\n")
+    """stdout 레코드 한 줄 — 값 안 줄 경계를 글자로 바꾼다(F-987 · F-991)."""
+    return s.translate(LINE_BREAKS)
+
+
+def file_sha(path):
+    """--origin 원본 리뷰 파일 바이트 sha256 — 못 읽으면 판정 불가(F-992)."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError as e:
+        raise Unrun(f"{path} 를 읽지 못했다 — {e}")
 
 
 def load_validate(path):
@@ -114,7 +126,7 @@ def open_findings(root):
     return ids
 
 
-def deferral_rows(dfr, val, val_sha=None):
+def deferral_rows(dfr, val, val_sha=None, origin_sha=None):
     """미룸 파일 → (행 목록, WARN). review_id 가 validate 응답 original_review_id 와 다르거나 없으면 · validate_sha256 이
     --validate 파일 바이트의 sha256(val_sha)과 다르거나 없으면 빈 목록 — 앞 리뷰 · 앞 라운드의 미룸 파일이 이 판정에 들지 않는다(F-983)."""
     if dfr is None:
@@ -128,6 +140,8 @@ def deferral_rows(dfr, val, val_sha=None):
     sha = dfr.get("validate_sha256")
     if not sha or sha != val_sha:
         return [], ["deferrals: validate_sha256 불일치 — 이 validate 파일의 미룸이 아니다 · 미룸 무시"]
+    if "origin_sha256" in dfr and dfr["origin_sha256"] != origin_sha:
+        return [], ["deferrals: origin_sha256 불일치(--origin 원본 리뷰 파일) — 이 리뷰의 미룸이 아니다 · 미룸 무시(F-992)"]
     return rows, []
 
 
@@ -135,7 +149,7 @@ def gate_of(rate, denom):
     return "vacuous" if rate is None else "preliminary" if denom < GATE_MIN_N else "pass" if rate >= THRESHOLD else "fail"
 
 
-def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None):
+def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sha=None):
     """반환 (요약 줄, WARN 줄 목록, 값 dict — accepted = 인정한 (issue_id, F-ID) 목록). val_sha = --validate 파일 바이트 sha256."""
     items = val.get("issue_resolutions") if isinstance(val, dict) else None
     if not isinstance(items, list):
@@ -157,7 +171,7 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None):
         n[st] += 1
     if unlisted:
         warn.append(f"근거를 갖춘 기각 목록 밖의 withdrawn — unresolved 로 셌다: {', '.join(unlisted)}")
-    rows, w = deferral_rows(dfr, val, val_sha)
+    rows, w = deferral_rows(dfr, val, val_sha, origin_sha)
     warn += w
     deferred, accepted = 0, []
     if rows and n["regressed"]:
@@ -397,6 +411,33 @@ def self_test() -> int:
             os.scandir = real
         rc_none = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", os.path.join(td, "none")], vd(*eleven), df(("ISSUE-009", "F-901")))[0]
         case("deferred-registry-error-exit2 — 레지스트리 조회 실패(EIO 주입 · entries/ 없음) → exit 2", rc_eio == 2 and rc_none == 2, (rc_eio, rc_none))
+        bounds = [c for c in map(chr, range(0x110000)) if len(f"a{c}b".splitlines()) > 1]
+        rc, _, out = main_args(["--validate", "-", "--deferrals", "-", "--findings-root", reg], vd(*eleven),
+                               df(*((f"ISSUE-0{50 + k}{c}DEFER: ISSUE-779 F-996", "F-901") for k, c in enumerate(bounds))))
+        case("f991-splitlines-boundaries — 거부 행 값을 줄 경계(splitlines 전부 · U+2028 포함)로 감싼 'DEFER: …' 가 stdout 줄로 서지 않는다",
+             rc == 0 and len(bounds) >= 10 and not any(s.startswith("DEFER") for s in out)
+             and all(len(one_line(f"x{c}DEFER: y").splitlines()) == 1 for c in bounds), (len(bounds), out))
+        one = (("ISSUE-009", "F-901"),)
+        hit = cmpd(vd(*eleven), dfr={**df(*one), "origin_sha256": "o-1"}, findings_root=reg, origin_sha="o-1")
+        case("f992-origin-match-1 — 원본 리뷰 지문이 같으면 미룸 1", hit[2]["deferred"] == 1, hit[0])
+        miss = [cmpd(vd(*eleven), dfr={**df(*one), "origin_sha256": "o-1"}, findings_root=reg, origin_sha=o) for o in ("o-2", None)]
+        case("f992-origin-mismatch-0 — 같은 REV · 같은 validate 바이트 · 원본 지문만 다르거나(--origin 없음 포함) → 미룸 0",
+             all(m[2]["deferred"] == 0 and m[0] == base_line and any("origin_sha256 불일치" in s for s in m[1]) for m in miss), [m[0] for m in miss])
+        legacy = [cmpd(vd(*eleven), dfr=df(*one), findings_root=reg, origin_sha=o)[2]["deferred"] for o in ("o-2", None)]
+        case("f992-legacy-format-counted — origin_sha256 없는 옛 미룸 파일은 --origin 과 무관하게 그대로 센다", legacy == [1, 1], legacy)
+        rv = os.path.join(td, "review.json")
+        with open(rv, "w", encoding="utf-8") as f:
+            f.write('{"issues": ["ISSUE-009"]}\n')
+        with open(rv, "rb") as f:
+            o_sha = hashlib.sha256(f.read()).hexdigest()
+        argv = ["--validate", "-", "--deferrals", "-", "--origin", rv, "--findings-root", reg]
+        e1 = main_args(argv, vd(*eleven), {**df(*one), "origin_sha256": o_sha})[1]
+        with open(rv, "a", encoding="utf-8") as f:
+            f.write("\n")   # 다른 리뷰 — 바이트가 다르다
+        e2 = main_args(argv, vd(*eleven), {**df(*one), "origin_sha256": o_sha})[1]
+        e3 = main_args(argv[:4] + argv[6:], vd(*eleven), {**df(*one), "origin_sha256": o_sha})[1]
+        case("f992-origin-e2e-cli — CLI --origin 파일 바이트로 잰 지문: 같으면 deferred 1 · 바뀌면 0 · --origin 없으면 0",
+             e1.endswith(" · deferred 1") and e2 == base_line and e3 == base_line, (e1, e2, e3))
     print(f"self-test {sum(cases)}/{len(cases)} passed")
     return 0 if all(cases) else 1
 
@@ -424,6 +465,7 @@ def main(argv=None) -> int:
     ap.add_argument("--validate")
     ap.add_argument("--rejections")
     ap.add_argument("--deferrals")
+    ap.add_argument("--origin")
     ap.add_argument("--findings-root")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
@@ -435,7 +477,8 @@ def main(argv=None) -> int:
     try:
         val, val_sha = load_validate(a.validate)
         line, warn, x = compute(val, load(a.rejections) if a.rejections else None, load(a.deferrals) if a.deferrals else None,
-                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"), val_sha if a.deferrals else None)
+                                a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"), val_sha if a.deferrals else None,
+                                file_sha(a.origin) if a.origin else None)
     except Unrun as e:
         print(f"UNRUN: {e} (⛔ 통과 아님)", file=sys.stderr)
         return 2
