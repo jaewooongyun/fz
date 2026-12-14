@@ -22,3 +22,9 @@ risk.json `runtime_axes`(onChange · @State 캡처 · 제스처 · 상태 전환
 ## 5. 판정 한계 칸 (렌더러가 그린다)
 
 판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` = Workflow 반환 `reviews[].unverifiedPremises` 에 렌즈 이름(`lens`)을 달아 그대로(`judgmentSlots` 기본 on · F-448) · `axisCoverage` = `merged.json` 의 `axisCoverage` 그대로(gap = 판정 안 함 · F-514 · F-559) · 외부 렌즈(GPT)가 낸 이슈의 `alternatives` · `recommended` 는 원문 그대로 그 issue 에(추천을 다른 말로 바꾸면 렌더러가 거부한다 · F-115) · `--no-curate` 로 렌더할 때 Lead 가 판단으로 뺀 관찰은 `dismissed[{id, what, reason}]` — 리포트 `## Lead 기각 — 의도 확인 후보` 와 synthesized-issues.json disposition exclude + 사유로 남는다(F-517) · 큐레이션 경로(기본)는 후보로 올린 것을 `excluded` 로, 후보로 올리기 전에 기각한 것을 Tier 0/1 Lead 입력 `observations[]`(Analyze § Tier 0/1 분기)로 남긴다 — 병합이 그 관찰을 exclude 후보로 싣고 커버리지가 `excluded` 처분을 요구한다(F-643)
+
+## 6. 카드 판정 전 확인
+
+- hitTest 를 넘기는 변경(`.disabled` → `.allowsHitTesting(false)` · 덮개 통과)을 판정하는 카드는 덮개 아래 세 곳을 인용한다 — ① 그 시점 뷰 계층과 데이터 ② 컨테이너 제스처(`.refreshable` · 스크롤 · 드래그) ③ 가려짐을 처리하는 코드와 그 플래그의 쓰기 줄(F-898 — 탭 대상만 보고 단정해 당김 제스처와 첫 로딩 플래그의 쓰기 줄을 놓쳤다)
+- 카드를 고치면 고친 주장의 기제 낱말로 review.json 전체(excluded reason · severityNote · strengthGaps · synthesized 제목)를 grep 해 옛 문구를 함께 맞춘다(F-901 — 한 리포트 안에서 사유와 카드가 반대로 단언했다)
+- UI 지적은 그 지적이 말하는 상태(예: 투명 막대 = 맨 위 큰 제목)를 먼저 만들고 찍은 사진으로 판정한다 — 다른 상태의 사진 한 장으로 '재현 안 됨' 을 내지 않는다(F-862)
