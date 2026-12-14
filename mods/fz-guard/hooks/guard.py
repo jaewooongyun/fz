@@ -40,7 +40,7 @@ transcript 에서는 굳은 사실 하나만 읽는다: 첫 줄들의 entrypoint
 
 상태   ${FZ_RUN_STATE:-~/.fz/runs}/fz-guard/<session_id>.json — 세션별 잠금(<session_id>.lock · fcntl.flock)으로
        읽기 · 병합 · 판정 · 저장을 직렬화하고 mkstemp + os.replace 로 원자 교체한다. 플러그인 폴더 안이면 쓰지 않는다
-끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
+끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW,LG|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
 실패   ⛔ 입력 · 의존성 · 잠금 · 상태 오류는 전부 exit 0 · 결정 없음(fail-open). 진단은 stderr `fz-guard diag:` 로만 낸다
 
 모드
@@ -78,7 +78,7 @@ except Exception:                                   # noqa: BLE001 — 권한 ·
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLUGIN_ROOT = HERE.parent
-RULES = ("P4", "AG", "FR", "GP", "CW")
+RULES = ("P4", "AG", "FR", "GP", "CW", "LG")
 WRITE_EXACT = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SERENA_WRITE = re.compile(r"^mcp__.*serena__(replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_content|"
                           r"replace_in_files|rename_symbol|safe_delete_symbol)$")
@@ -184,6 +184,12 @@ PC_STOP = ("fz-guard FR (F-708): this fz turn read PR comments or reviews but wr
 # F-708 — PR 코멘트 · 리뷰를 읽는 명령 · 도구(읽기만 — 같은 경로의 게시(-X POST · --input · 필드)는 pr_comment_reads 가 뺀다)
 PR_COMMENTS = re.compile(r"\bgh\b[^|;&\n]*?\b(?:api\b[^|;&\n]*?(?:pulls|issues)/\d+/(?:comments|reviews)\b"
                          r"|pr\s+view\b[^|;&\n]*(?:--comments\b|--json\b[^|;&\n]*\b(?:comments|reviews)\b))")   # 1차 거르기 — 판정은 pr_comment_reads
+LG_STOP = ("fz-guard LG (F-860): the settings language is %s but this reply is %d%% Korean (%d letters outside code, URLs and "
+           "paths). Write the reply again in the settings language. Disable: FZ_GUARD_DISABLE=LG.")
+LG_MIN, LG_RATIO = 200, 0.30                       # F-860 — 잰 글자 수 하한 · 한글 비율 하한(엔트리 출구의 30%)
+LG_KOREAN = frozenset(("korean", "한국어"))
+LG_STRIP = re.compile(r"```.*?```|`[^`\n]*`|https?://\S+|(?<!\S)\S*/\S*", re.S)   # 코드 블록 · 인라인 코드 · URL · 경로(/ 든 낱말)
+EN_REQUEST = re.compile(r"영어로|영문으로|\bin english\b", re.I)                   # 이번 입력이 영어 답을 명시
 CW_DENY = ("fz-guard CW (F-1030): the check `%s` is joined to the outward write `%s` with ';', a newline or '||' - the write still "
            "runs when the check fails. Chain them as `check && write`, end the check with `|| exit 1`, or put `set -e` before a plain "
            "check. Disable: FZ_GUARD_DISABLE=CW.")
@@ -1393,7 +1399,7 @@ def disabled_rules(env, sdir: pathlib.Path) -> tuple:
     tokens = {t.strip().upper() for t in re.split(r"[,\s]+", raw) if t.strip()}
     unknown = sorted(tokens - set(RULES) - {"ALL"})
     if unknown:
-        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · CW · all) — 전부 끈다"
+        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · CW · LG · all) — 전부 끈다"
     return (set(RULES) if "ALL" in tokens else tokens), ""
 
 
@@ -1675,6 +1681,34 @@ def pitfall_hits(cmd, cwd) -> list:
         return _pitfall_hits(cmd, cwd)
     except Exception:                              # noqa: BLE001 — 훅은 세션을 막지 않는다
         return []
+
+
+def settings_language(env, cwd) -> str:
+    """유효 `language` 설정 — local(`<cwd>/.claude/settings.local.json`) > project(`<cwd>/.claude/settings.json`) > user(`~/.claude/settings.json`).
+    못 읽은 파일 · 값 없는 파일은 건너뛴다. 관리(enterprise) 설정 · cwd 가 프로젝트 하위 폴더인 경우는 보지 않는다."""
+    home = pathlib.Path(env.get("HOME") or os.path.expanduser("~"))
+    files = [pathlib.Path(cwd) / ".claude" / n for n in ("settings.local.json", "settings.json")] if isinstance(cwd, str) and cwd.startswith("/") else []
+    for f in files + [home / ".claude" / "settings.json"]:
+        try:
+            v = json.loads(f.read_text(encoding="utf-8")).get("language")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
+def language_drift(text: str, env, cwd):
+    """F-860 — (설정 언어, 한글 %, 잰 글자 수) · 표류가 아니면 None. 지금은 Korean · 한국어 설정만 판정한다(다른 언어 = 판정 못 함 = None).
+    잰 글자 = 코드 블록 · 인라인 코드 · URL · 경로를 지운 본문의 isalpha 글자. 글자가 LG_MIN 미만이거나 한글 비율이 LG_RATIO 이상이면 None."""
+    lang = settings_language(env, cwd)
+    if lang.lower() not in LG_KOREAN:
+        return None
+    letters = [ch for ch in LG_STRIP.sub(" ", text) if ch.isalpha()]
+    ko = sum(1 for ch in letters if "\uac00" <= ch <= "\ud7a3" or "\u1100" <= ch <= "\u11ff" or "\u3130" <= ch <= "\u318f")
+    if len(letters) < LG_MIN or ko / len(letters) >= LG_RATIO:
+        return None
+    return lang, int(100 * ko / len(letters)), len(letters)
 
 
 def _cw_check(c) -> str:
@@ -2087,7 +2121,9 @@ def on_stop(inp: dict, env, st: dict, pid, off: set, sid: str):
           and not entry_since(env, turn.get("start")))     # F-708 — 교훈 축(F-518)이 이미 막으면 한 사유만 낸다
     gp = "GP" not in off and turn.get("review") and not turn.get("gpt") and not GPT_MARK.search(lam)
     long_answer = p4 and not w.get("asked") and len(lam) >= LONG_ANSWER
-    mode = session_mode(inp.get("transcript_path")) if (p4 or fr or pc or gp) else ""
+    lg = (language_drift(lam, env, inp.get("cwd")) if "LG" not in off and lam and pid in st["prompts"] and not turn.get("en")
+          and not inp.get("stop_hook_active") and f"{sid}:LG:{pid}" not in st["fingerprints"] else None)   # 시작을 못 본 prompt = 무차단
+    mode = session_mode(inp.get("transcript_path")) if (p4 or fr or pc or gp or lg) else ""
     if long_answer and mode != "headless":         # F-451 — 차단(P4)과 별개 축의 경고 · 이어진 Stop(stop_hook_active)에서도 1회 낸다
         m = warn_once(st, f"long-answer:{pid}", f"{WARN_LONG} — Phase 4 승인을 묻기 전에 긴 답({len(lam)}자)으로 턴을 끝냈다(F-451) · 차단하지 않는다")
         if m:
@@ -2125,6 +2161,9 @@ def on_stop(inp: dict, env, st: dict, pid, off: set, sid: str):
             reasons.append(GP_STOP)
     elif gp and mode == "unknown":
         warns.append(f"{WARN_UNDECIDED} — 실행 모드를 판정하지 못했다 · GPT 리뷰 누락(F-094) Stop 을 막지 않는다")
+    if lg and mode == "interactive":               # F-860 — 기존 축과 같게 interactive 한정 · 모드 불명 · headless 는 막지 않는다
+        st["fingerprints"].append(f"{sid}:LG:{pid}")
+        reasons.append(LG_STOP % lg)
     out = {}
     if reasons:
         out = {"decision": "block", "reason": " ".join(reasons)}
@@ -2226,6 +2265,8 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
             st["prompts"].append(pid)
         if pid:
             turn_of(st, pid)["start"] = time.time()   # F-518 — FR 이 이 턴에 쓰인 레지스트리 항목을 파일 시각으로 가린다(entry_since)
+        if pid and isinstance(inp.get("prompt"), str) and EN_REQUEST.search(inp["prompt"]):
+            turn_of(st, pid)["en"] = True          # F-860 — 영어 답을 명시한 턴은 언어 표류로 막지 않는다
         if tok.startswith("/") and fz_marker(tok):
             st["fzSession"] = True
         if opens_window(tok):
@@ -3234,6 +3275,58 @@ def self_test() -> int:
         x = "grep -q x f; git push"
         off = [dec(x, S("f1030o", FZ_GUARD_DISABLE=v))[0] for v in ("CW", "all")]
         case("f1030-rule-off — 같은 입력이 규칙 기본값에서 deny · CW · all 끄기 값에서 통과", dec(x)[0] == "deny" and off == [None, None], (dec(x), off))
+
+    @cell
+    def f860_lang():
+        # F-860 — 유효 language 설정(local > project > user)이 Korean 인데 코드 · URL · 경로를 뺀 글자 200+ 의 한글 비율 < 0.30 이면 Stop 을 한 번 되돌린다
+        def lg(tag, user=None, proj=None, local=None, transcript=t_cli, prompt="정리해줘", **extra):
+            s = S(tag, transcript=transcript, **extra)
+            pdir = tmp / tag / "proj"
+            for path, v in ((pathlib.Path(s.env["HOME"]) / ".claude" / "settings.json", user),
+                            (pdir / ".claude" / "settings.json", proj), (pdir / ".claude" / "settings.local.json", local)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if v is not None:
+                    path.write_text(json.dumps({"language": v}), encoding="utf-8")
+            s.proj = str(pdir)
+            if prompt is not None:
+                s.prompt(prompt, "p1")
+            return s
+
+        def stop(s, msg, active=False):
+            return s.send("Stop", stop_hook_active=active, last_assistant_message=msg, cwd=s.proj)
+
+        def why(o):
+            return (o or {}).get("reason") or ""
+        en = "This reply drifted into English after the compaction and keeps going in English. " * 4
+        ko = "이 답은 지정 언어로 쓴 답이고 코드와 경로는 빼고 잰다. " * 12
+        s = lg("lgb", user="Korean")
+        first, again = stop(s, en), stop(s, en)
+        case("f860-drift-block — 설정 Korean · 영어 응답(글자 200+) 은 Stop block · 사유에 지정 언어와 잰 비율(F-860)",
+             blocked(first) and "Korean" in why(first) and "0% Korean" in why(first), first)
+        case("f860-once-per-prompt — 같은 prompt 의 다음 Stop 은 막지 않는다", again is None, again)
+        case("f860-target-pass — 한국어 응답은 통과", stop(lg("lgt", user="Korean"), ko) is None, "")
+        code = "정리했다. " * 2 + "\n```\n" + "english code line inside the fence\n" * 60 + "```\n" + \
+            "https://example.com/very/long/english/path " * 5 + "/Users/x/some/english/path.md " * 5 + "`inline english code`" + " 결과는 위와 같다" * 30
+        case("f860-strip-code-url-path — 코드 블록 · 인라인 코드 · URL · 경로를 빼면 한국어인 응답은 통과(빼지 않으면 막혔을 양)",
+             stop(lg("lgs", user="Korean"), code) is None and language_drift(code.replace("```", ""), {"HOME": str(tmp / "lgs" / "home")}, None) is not None, "")
+        b199, b200 = "abcd " * 49 + "abc", "abcd " * 50
+        case("f860-len-boundary — 199자 통과 · 200자 차단", stop(lg("lgl1", user="Korean"), b199) is None and blocked(stop(lg("lgl2", user="Korean"), b200)), "")
+        r29, r30 = "가" * 87 + " " + "a" * 213, "가" * 90 + " " + "a" * 210
+        case("f860-ratio-boundary — 한글 0.29 차단 · 0.30 통과", blocked(stop(lg("lgr1", user="Korean"), r29)) and stop(lg("lgr2", user="Korean"), r30) is None, "")
+        case("f860-stop-active-pass — stop_hook_active 면 통과", stop(lg("lga", user="Korean"), en, active=True) is None, "")
+        case("f860-no-setting-pass — language 설정이 없으면 통과", stop(lg("lgn"), en) is None, "")
+        case("f860-other-language-pass — 다른 언어 설정은 이 검사가 판정하지 못한다 — 통과", stop(lg("lgo", user="Japanese"), en) is None, "")
+        lp = [blocked(stop(lg("lglp1", proj="Korean", local="English"), en)), blocked(stop(lg("lglp2", proj="English", local="Korean"), en))]
+        case("f860-local-overrides-project — local 이 project 를 이긴다", lp == [False, True], lp)
+        pu = [blocked(stop(lg("lgpu1", user="English", proj="Korean"), en)), blocked(stop(lg("lgpu2", user="Korean", proj="English"), en))]
+        case("f860-project-overrides-user — project 가 user 를 이긴다", pu == [True, False], pu)
+        case("f860-headless-pass — headless 는 막지 않는다", stop(lg("lgh", user="Korean", transcript=t_sdk), en) is None, "")
+        case("f860-autonomous-pass — 자율 모드는 막지 않는다", stop(lg("lgau", user="Korean", FZ_AUTONOMY="autonomous"), en) is None, "")
+        case("f860-mode-unknown-no-block — 모드 불명은 막지 않는다", not blocked(stop(lg("lgu", user="Korean", transcript=t_none), en)), "")
+        case("f860-unseen-prompt-no-block — 시작을 못 본 prompt 는 막지 않는다", not blocked(stop(lg("lgv", user="Korean", prompt=None), en)), "")
+        er = [stop(lg("lge1", user="Korean", prompt="이번엔 영어로 답해줘"), en), stop(lg("lge2", user="Korean", prompt="answer in English please"), en)]
+        case("f860-english-request-pass — 이번 입력이 영어 답을 명시하면 통과", er == [None, None], er)
+        case("f860-rule-off — 규칙 이름 LG 로 끈다", stop(lg("lgx", user="Korean", FZ_GUARD_DISABLE="LG"), en) is None, "")
 
     @cell
     def tpit_runner_tail():
