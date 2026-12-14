@@ -2220,6 +2220,11 @@ def self_test() -> int:
                 got = target.read_text(encoding="utf-8").count(needle) if target.exists() else 0
                 if got != count:
                     reasons.append(f"{needle!r} {got}회 (기대 {count}회)")
+            for rel, needles in (want.get("expect_file_contains") or {}).items():   # 원장 밖 산출 내용 축 — 검증 기록 행(F-826 · F-980)
+                body = (sandbox / rel).read_text(encoding="utf-8") if (sandbox / rel).is_file() else ""
+                for needle, count in needles.items():
+                    if body.count(needle) != count:
+                        reasons.append(f"{rel} 에 {needle!r} {body.count(needle)}회 (기대 {count}회)")
             for needle, count in (want.get("expect_stdout_count") or {}).items():   # 줄 수 축 — 경고가 ID 마다 한 줄인지(F-980)
                 if stdout_text.count(needle) != count:
                     reasons.append(f"stdout 에 {needle!r} {stdout_text.count(needle)}회 (기대 {count}회)")
@@ -2901,6 +2906,40 @@ def _gate_contract(gate: Gate, ledger: Ledger) -> dict:
             "release_procedure": _rp_digest(ledger)}
 
 
+MEASURE_HEADER = "MEASURE_DIGEST"   # --verify-scope 가 부분 원장 머리에 쓰고 --record 가 revise 행에 옮긴다(F-826)
+
+
+def _measure_digest(ledger: Ledger, own):
+    """자기 Step 파일(steps 의 files · 디렉토리는 아래 파일 전부)의 내용 지문 — revise 기록이 판정 때 값과 대조한다(F-826).
+    뿌리는 원장 `IMPL_ROOT` · 없으면 ROOT 다(환경 FZ_IMPL_ROOT 는 보지 않는다 — 셸마다 지문이 갈리지 않게). 파일이 하나도 없으면
+    None — 지문 없음은 '바뀌지 않았다' 의 근거가 아니다."""
+    base = (ledger.headers.get("IMPL_ROOT") or "").strip() or ledger.root
+    files = []
+    for rel in sorted(own or ()):
+        p = os.path.join(base, rel)
+        if os.path.isdir(p):
+            for d, dirs, names in os.walk(p):
+                dirs.sort()
+                files += [(os.path.relpath(os.path.join(d, n), base), os.path.join(d, n)) for n in sorted(names)]
+        else:
+            files.append((rel, p))
+    h, seen = hashlib.sha256(), 0
+    for rel, p in files:
+        try:
+            with open(p, "rb") as fh:
+                got = hashlib.sha256(fh.read()).hexdigest()
+            seen += 1
+        except OSError:
+            got = "-"
+        h.update(f"{rel}\t{got}\n".encode("utf-8", "surrogateescape"))
+    return h.hexdigest()[:16] if seen else None
+
+
+def _measure_header(ledger: Ledger) -> dict:
+    """부분 원장 머리 `MEASURE_DIGEST: <id>=<지문> …` → {id: 지문}. 머리가 없으면(전체 원장 · 계획 단계) 빈 dict."""
+    return dict(p.split("=", 1) for p in ledger.headers.get(MEASURE_HEADER, "").split() if "=" in p)
+
+
 def _read_verified(path):
     """검증 기록 → (id → 행, 사유). 파일이 없으면 빈 기록 · 읽지 못하거나 꼴이 아니면 (None, 사유) — 깨진 기록은 전부 고른다."""
     p = Path(path)
@@ -2945,8 +2984,9 @@ def _rounds_pair(rounds: Path, out_digest: str, prompt_digest: str):
 
 def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_path: str) -> int:
     """`--verdict-check … --record` — 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있고 라운드 원장에 그 응답 · 프롬프트가
-    한 verify-gates 호출의 짝으로 남아 있을 때만 accept 게이트의 계약을 검증 기록에 병합한다(F-826 · F-971). revise · demote_to_manual 은
-    그 id 의 앞 기록을 지운다. 거부 · stale 이면 기록을 열지 않는다(앞 기록 그대로). 짝이 없으면 판정 exit 은 그대로 두고 기록하지 않는다.
+    한 verify-gates 호출의 짝으로 남아 있을 때만 accept · revise 게이트의 판정을 계약과 함께 검증 기록에 병합한다(F-826 · F-971). revise 행은
+    원장 머리 `MEASURE_DIGEST`(`--verify-scope` 가 부분 원장에 쓴 자기 Step 파일 지문)를 함께 남긴다 — 머리가 없으면(전체 원장) 지문 없음.
+    demote_to_manual 은 그 id 의 앞 기록을 지운다. 거부 · stale 이면 기록을 열지 않는다(앞 기록 그대로). 짝이 없으면 판정 exit 은 그대로 두고 기록하지 않는다.
     응답 · 프롬프트는 한 번씩 읽어 판정 · 본문 대조 · 지문을 같은 바이트로 낸다.
 
     - Important: 예약 뒤 어댑터가 읽기 전에 같은 프롬프트 파일을 다른 내용으로 바꾸면 대조하지 못한다(알려진 한계 · F-971).
@@ -2980,16 +3020,20 @@ def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_
         print(f"WARN 검증 기록이 깨졌다({why}) — 이번 판정으로 새로 쓴다", file=sys.stderr)
         rows = {}
     by_id = {g.id: g for g in ledger.gates}
-    kept = dropped = 0
+    measure = _measure_header(ledger)
+    kept = revised = dropped = 0
     for g in json.loads(raw)["gates"]:
         if g["verdict"] == "accept":
-            rows[g["id"]] = _gate_contract(by_id[g["id"]], ledger)
+            rows[g["id"]] = dict(_gate_contract(by_id[g["id"]], ledger), verdict="accept")
             kept += 1
+        elif g["verdict"] == "revise":   # 기록에서 지우면 다음 범위 선택이 '기록 없음' 으로 같은 판정을 다시 싣는다
+            rows[g["id"]] = dict(_gate_contract(by_id[g["id"]], ledger), verdict="revise", measure=measure.get(g["id"]))
+            revised += 1
         elif rows.pop(g["id"], None) is not None:
             dropped += 1
     write_atomic(Path(record_path), json.dumps({"schema": VERIFIED_SCHEMA, "gates": rows}, indent=2, ensure_ascii=False,
                                                sort_keys=True) + "\n")
-    print(f"RECORD: accept {kept} 기록 · 앞 기록 {dropped} 지움(revise · demote_to_manual)")
+    print(f"RECORD: accept {kept} 기록 · revise {revised} 기록(계약 · 측정 파일 지문) · 앞 기록 {dropped} 지움(demote_to_manual)")
     return EXIT_OK
 
 
@@ -3004,8 +3048,12 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
     ⛔ 고르기 전에 앞 실행의 `--out` 을 지운다 — 고른 게이트 0(`VERIFY_SKIP: none`)이나 실패(exit 2 · 3) 뒤에 낡은 부분 원장이
        남으면 호출자가 그것을 판정에 싣는다.
 
+    앞 revise 기록은 생략 근거가 아니다 — 계약 · PIN 이 같고 자기 Step 밖 닿음이 없으면 기록한 측정 파일 지문(판정 때 자기 Step 파일)과
+    지금 지문을 대조해, 같으면 `VERIFY_KEEP`(앞 revise 그대로 · 싣지 않고 완료로 세지 않는다) · 다르거나 어느 쪽이든 없으면 고른다.
+    고른 게이트의 지금 지문은 부분 원장 머리 `MEASURE_DIGEST` 로 싣는다 — `--record` 가 revise 행에 옮긴다.
+
     - Important: 자기 Step 파일을 빼는 것은 사용자 결정의 잔여 위험이다 — 자기 Step 이 고친 파일이 자기 CHECK 를 약하게 만든
-      경우는 이 고르기가 싣지 않는다.
+      경우는 이 고르기가 싣지 않는다(accept 기록만 — revise 기록은 자기 Step 파일 지문으로 다시 싣는다).
     """
     _refuse_same_path("--out", out_path, [ledger.path, steps_path, changed_path, verified_path])
     root = os.path.realpath(ledger.root)
@@ -3034,10 +3082,12 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
         print("  NOTE 바뀐 파일 목록을 읽지 못했다 — 전부 고른다")
     rows, why_rec = _read_verified(verified_path) if verified_path else ({}, "기록 없음")
     rp = _rp_digest(ledger)
-    picked = []
+    picked, kept, measures = [], [], {}
     for g in ledger.gates:
         why = []
         rec = rows.get(g.id) if rows is not None else None
+        own = (own_by_id or {}).get(g.id, set())
+        now_m = _measure_digest(ledger, own) if own else None
         if rows is None:
             why.append(f"검증 기록이 깨졌다({why_rec})")
         elif rec is None:
@@ -3055,22 +3105,36 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
         if changed is None:
             why.append("바뀐 파일 목록 없음")
         else:
-            own = (own_by_id or {}).get(g.id, set())
             hit = _touching(g, [f for f in changed if not any(f == d or f.startswith(d + "/") for d in own)], need_parent=True)
             if hit:
                 why.append("자기 Step 밖 바뀐 파일이 닿았다 " + " · ".join(hit))
+        if not why and rec.get("verdict") == "revise":
+            if rec.get("measure") is None or now_m is None:
+                why.append("앞 revise — 측정 파일 지문이 없다(판정 때 · 지금)")
+            elif rec.get("measure") != now_m:
+                why.append("앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다")
+            else:
+                kept.append(g)
+                print(f"VERIFY_KEEP {g.id}: 앞 revise 그대로 — 계약 · 측정 파일이 판정 뒤 같다(싣지 않고 완료로 세지 않는다)")
+                continue
         if why:
             picked.append(g)
+            if now_m:
+                measures[g.id] = now_m
             print(f"  VERIFY_SCOPE {g.id}: {' · '.join(why)}")
         else:
             print(f"VERIFY_SKIP {g.id}: 검증 기록과 계약 · PIN 이 같고 자기 Step 밖 바뀐 파일이 닿지 않았다")
+    if kept:
+        print(f"VERIFY_KEEP: {','.join(g.id for g in kept)} ({len(kept)}/{len(ledger.gates)}) — 앞 revise 그대로 · 처분 표에 싣는다(완료 집계 밖)")
     if not picked:
         print("VERIFY_SKIP: none — 고른 게이트 0 · 부분 원장을 쓰지 않는다(verify-gates 를 부르지 않는다)")
         return EXIT_OK
     lines = ledger_lines(ledger)
-    head = lines[:min(g.line for g in ledger.gates) - 1]
+    head = [ln for ln in lines[:min(g.line for g in ledger.gates) - 1] if not ln.startswith(MEASURE_HEADER + ":")]
     while head and not head[-1].strip():
         head.pop()
+    if measures:
+        head.append(f"{MEASURE_HEADER}: " + " ".join(f"{gid}={m}" for gid, m in measures.items()))
     blocks = ["\n".join(lines[n - 1] for n in sorted(set(g.span))) for g in picked]
     write_atomic(out, "\n".join(head) + "\n\n" + "\n\n".join(blocks) + "\n")
     print(f"VERIFY_SCOPE: {','.join(g.id for g in picked)} ({len(picked)}/{len(ledger.gates)}) → 부분 원장")

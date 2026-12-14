@@ -537,6 +537,12 @@ F-973	modules/gates.md	has	닿음은 경로 전체, 또는 basename 과 바로 �
 F-973	modules/gates.md	has	게이트의 `CWD:` 값도 폴더 이름을 주는 글자로 본다
 F-973	scripts/gate_check.py	has	not need_parent or _seg_in(os.path.basename(os.path.dirname(f.rstrip("/"))), where)
 F-826	skills/fz-review/SKILL.md	has	-c core.quotePath=false diff --name-status {리뷰 diff 기준}
+F-826	skills/fz-review/SKILL.md	has	앞 revise 의 계약 · 자기 Step 파일 지문이 그대로면 `VERIFY_KEEP <id>`
+F-826	modules/gates.md	has	지금 지문이 같으면 `VERIFY_KEEP`(앞 revise 그대로 · 싣지 않고 충족으로 세지 않는다)
+F-826	modules/gates.md	lacks	revise · demote_to_manual 은 그 id 의 앞 기록을 지운다
+F-826	skills/fz-plan/SKILL.md	lacks	revise · demote_to_manual 은 그 id 의 앞 기록을 지운다
+F-826	modules/fz-gpt-subcommands-core.md	has	accept · revise 판정을 계약과 병합한다
+F-826	modules/fz-gpt-subcommands-core.md	lacks	accept 계약을 병합한다 · revise · demote_to_manual 은 앞 기록을 지운다
 F-977	modules/cross-validation.md	has	`gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적
 F-977	modules/cross-validation.md	has	통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다
 F-977	modules/fz-gpt-subcommands-core.md	has	${DEFERRALS_FILE:+--deferrals "$DEFERRALS_FILE"}

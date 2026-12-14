@@ -1,0 +1,6 @@
+{
+  "steps": [
+    {"id": "R1", "files": ["one.sh"]},
+    {"id": "R2", "files": ["two.sh", "cells.txt"]}
+  ]
+}

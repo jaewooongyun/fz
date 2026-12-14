@@ -2233,6 +2233,43 @@
       "why": "F-976 — 원장에 없는 Z9 의 허용은 전체 탐침 쓰기 뒤 사라지고 Z9 결과 행은 남는다(되돌리면 allow_pass [Z9])"
     },
     {
+      "id": "f980-sc-withdrawal-keeps-ledger-ids",
+      "category": "baseline",
+      "ledger": "baseline/keep-ids.md",
+      "write_files": {
+        "baseline/keep-ids.md.baseline.json": "{\"schema\": 1, \"allow_pass\": [\"K1\", \"D1\", \"X1\", \"Z9\"], \"gates\": {\"K1\": {\"result\": \"PASS\"}, \"Z9\": {\"result\": \"PASS\"}}}"
+      },
+      "env": {
+        "FZ_GC": "{PLUGIN_ROOT}/scripts/gate_check.py"
+      },
+      "args": [
+        "--baseline-probe",
+        "--only",
+        "K2"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "BASELINE K2 FAIL"
+        ],
+        "expect_stdout_absent": [
+          "BASELINE K1"
+        ],
+        "expect_sidecar": {
+          "K1": "PASS",
+          "K2": "FAIL",
+          "Z9": "PASS",
+          "allow_pass": [
+            "D1",
+            "X1"
+          ]
+        }
+      },
+      "why": "F-976 · F-980 — --only K2 의 측정 창 안에서 실제 CLI 전체 탐침(허용 인자 없음)이 K1 허용을 철회하고 원장 밖 Z9 허용을 버려 쓴 뒤 K2 를 재개한다. 최종 JSON 의 허용은 원장에 남은 미룸 D1 · 포기 X1 뿐이다 — 철회 되살림(K1) · 원장 밖 승계(Z9) · 원장 id 를 잰 행으로 좁히는 회귀(D1 · X1 소실)를 각각 가른다"
+    },
+    {
       "id": "f964-baseline-probe-only-unreadable-prev",
       "category": "baseline",
       "ledger": "baseline/probe.md",
@@ -4208,7 +4245,7 @@
         "mutates": false,
         "expect_stdout": [
           "VERIFY_SCOPE A1: 계약이 검증 뒤 바뀌었다",
-          "VERIFY_SCOPE A2: 검증 기록 없음",
+          "VERIFY_SCOPE A2: 앞 revise — 측정 파일 지문이 없다",
           "VERIFY_SKIP A3:",
           "VERIFY_SCOPE: A1,A2 (2/3)"
         ],
@@ -4216,7 +4253,7 @@
           "scope/partial.md"
         ]
       },
-      "why": "F-826 — 기록 뒤 CHECK 를 고친 A1 은 계약 바뀜으로, revise 판정이 앞 기록을 지운 A2 는 기록 없음으로 고르고 그대로인 A3 은 생략한다 — revise 응답은 생략 근거가 되지 않는다"
+      "why": "F-826 — 기록 뒤 CHECK 를 고친 A1 은 계약 바뀜으로 고르고, 전체 원장(부분 원장 머리 MEASURE_DIGEST 없음)에서 revise 로 기록한 A2 는 측정 파일 지문이 없어 다시 고르며 그대로인 A3 은 생략한다 — 지문 없는 revise 기록은 생략 근거가 되지 않는다"
     },
     {
       "id": "f826-scope-unverified-and-changed-finalize",
@@ -4944,6 +4981,48 @@
       "why": "F-826 · F-980 — fz-review 의 바뀐 파일 수집 줄을 SKILL.md 에서 글자 그대로 뽑아 임시 저장소에서 돌린다 — 한글 이름 변경 · 공백 든 한글 미추적 파일이 따옴표 없이 목록에 오고, 저장소가 아닌 폴더(git 실패)에선 앞 목록 파일을 지운다. 줄을 손으로 옮겨 시험하면 문서와 갈린다"
     },
     {
+      "id": "f980-sd-defer-n-branches",
+      "category": "verdict",
+      "ledger": "wiring/defer-n.md",
+      "args": [
+        "--only",
+        "W2"
+      ],
+      "env": {
+        "FZ_IMPL_ROOT": "{PLUGIN_ROOT}"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 60,
+        "expect_contains": {
+          "EVIDENCE: sig=": 1
+        }
+      },
+      "why": "F-977 · F-980 — reflection_rate.py 진입점을 미룸 적용 뒤 N=0(vacuous) · N=8(preliminary) · N≥10 통과 · N≥10 임계 미달로 돌려 첫 줄(gate=deferred 셋 · gate=fail 하나)과 DEFER 목록을 글자 그대로 대조한다"
+    },
+    {
+      "id": "f980-se-log-fail-no-full-call",
+      "category": "verdict",
+      "ledger": "wiring/release-preflight.md",
+      "args": [
+        "--only",
+        "W3"
+      ],
+      "env": {
+        "FZ_IMPL_ROOT": "{PLUGIN_ROOT}"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 60,
+        "expect_contains": {
+          "EVIDENCE: sig=": 1
+        }
+      },
+      "why": "F-978 · F-980 — check_release_sync.sh 의 ④-0′ · ④ 블록을 글자 그대로 뽑아 스텁 트리에서 돌린다. 선검사 로그 임시 파일을 만들지 못하면 선검사 · 전체 검사 호출 표지가 둘 다 0, 통과면 선검사 도는 동안 로그 1 · 끝난 뒤 0 · 전체 1, exit 1 · 2 면 전체 0 · 로그 남김 — 출력 문구가 아니라 호출 수로 잰다"
+    },
+    {
       "id": "f826-scope-record-roundtrip-stale-prompt",
       "category": "verdict",
       "ledger": "scope/ledger.md",
@@ -5020,6 +5099,335 @@
         ]
       },
       "why": "F-826 — --record 가 입력 응답과 같은 실제 경로면 쓰기 전에 거부한다"
+    },
+    {
+      "id": "f826-revise-recorded",
+      "category": "verdict",
+      "ledger": "revise/partial.md",
+      "pre": [
+        {
+          "ledger": "revise/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verify-scope",
+            "--steps",
+            "tests/fixtures/gates/revise/steps.json",
+            "--changed-files",
+            "tests/fixtures/gates/scope/changed-none.txt",
+            "--verified",
+            "tests/fixtures/gates/revise/verified.json",
+            "--out",
+            "tests/fixtures/gates/revise/partial.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "RECORD: accept 1 기록 · revise 1 기록"
+        ],
+        "expect_file_contains": {
+          "revise/verified.json": {
+            "\"verdict\": \"revise\"": 1,
+            "\"verdict\": \"accept\"": 1,
+            "\"measure\": \"48b41369e65a59a0\"": 1
+          }
+        }
+      },
+      "why": "F-826 — --record 는 revise 판정도 계약 해시와 함께 남기고, 부분 원장 머리 MEASURE_DIGEST 의 그 게이트 지문(판정 때 자기 Step 파일)을 측정 파일 지문으로 옮긴다(되돌리면 revise 행 0)"
+    },
+    {
+      "id": "f826-unchanged-revise-skipped",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_KEEP R2: 앞 revise 그대로",
+          "VERIFY_KEEP: R2 (1/2)",
+          "VERIFY_SKIP: none"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SKIP R2",
+          "VERIFY_SCOPE R2"
+        ],
+        "expect_absent": [
+          "revise/partial.md"
+        ]
+      },
+      "why": "F-826 — 계약 · 자기 Step 파일 지문이 판정 뒤 그대로인 revise 게이트(R2)는 다시 싣지 않고 '앞 revise 그대로' 목록으로 따로 낸다 — 생략(VERIFY_SKIP · 완료) 줄에 섞지 않는다. 부분 원장 → 실제 --record → 다음 범위 선택까지 한 흐름으로 돈다"
+    },
+    {
+      "id": "f826-changed-revise-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        }
+      ],
+      "edits": [
+        {
+          "replace": [
+            "  CHECK: grep -c ok revise/two.sh",
+            "  CHECK: grep -c ok revise/two.sh revise/one.sh"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 계약이 검증 뒤 바뀌었다",
+          "VERIFY_SCOPE: R2 (1/2)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ],
+        "expect_files": [
+          "revise/partial.md"
+        ]
+      },
+      "why": "F-826 — 앞 revise 뒤 CHECK 를 고친 게이트는 계약 바뀜으로 다시 싣는다(앞 revise 그대로로 두지 않는다)"
+    },
+    {
+      "id": "f826-measure-file-changed-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        }
+      ],
+      "write_files": {
+        "revise/cells/a.txt": "cell-a\ncell-b\n"
+      },
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다",
+          "VERIFY_SCOPE: R2 (1/2)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ],
+        "expect_files": [
+          "revise/partial.md"
+        ]
+      },
+      "why": "F-826 — 계약 글자는 그대로인데 revise 게이트의 자기 Step 파일만 바뀌어도 다시 싣는다 — 바뀐 것은 자기 Step 의 디렉토리 항목(revise/cells) 아래 셀 파일이고 CHECK 는 그 이름을 부르지 않는다. 같은 원장의 accept 게이트 R1 은 생략 그대로(사용자 결정)"
+    },
+    {
+      "id": "f826-revise-impl-root-measured",
+      "category": "verdict",
+      "ledger": "revise/impl-ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/impl-steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-impl.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/impl-steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_KEEP R2: 앞 revise 그대로",
+          "VERIFY_SKIP: none"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE R2"
+        ]
+      },
+      "why": "F-826 — 원장 ROOT(= 작업 폴더)와 구현 트리가 다를 때 자기 Step 파일 지문은 원장 IMPL_ROOT 아래에서 낸다 — 뿌리를 ROOT 로 잡으면 파일이 없어 지문이 없고 앞 revise 가 늘 다시 실린다(실사용 원장의 꼴)"
+    },
+    {
+      "id": "f826-scope-measure-header-once",
+      "category": "verdict",
+      "ledger": "revise/partial.md",
+      "pre": [
+        {
+          "ledger": "revise/ledger.md",
+          "exit": 0,
+          "args": [
+            "--verify-scope",
+            "--steps",
+            "tests/fixtures/gates/revise/steps.json",
+            "--changed-files",
+            "tests/fixtures/gates/scope/changed-none.txt",
+            "--verified",
+            "tests/fixtures/gates/revise/verified.json",
+            "--out",
+            "tests/fixtures/gates/revise/partial.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial2.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SCOPE: R1,R2 (2/2)"
+        ],
+        "expect_file_contains": {
+          "revise/partial2.md": {
+            "MEASURE_DIGEST:": 1
+          }
+        }
+      },
+      "why": "F-826 — 이미 MEASURE_DIGEST 머리가 있는 원장(앞 부분 원장)으로 범위를 다시 골라도 새 부분 원장의 머리는 한 줄이다 — 옛 지문 줄을 옮겨 적으면 중복 머리로 파서가 거부하거나 낡은 지문이 기록에 들어간다"
     },
     {
       "id": "f971-record-pair-ok",
@@ -5228,6 +5636,39 @@
       "why": "F-971 — 응답 바이트를 한 번 읽어 판정 · 지문 · 기록을 같은 바이트로 낸다(두 번 읽으면 그 사이 바뀐 파일을 짝으로 볼 수 있다)"
     },
     {
+      "id": "f980-sa-prompt-opened-once",
+      "category": "verdict",
+      "ledger": "scope/ledger.md",
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/scope/resp-accept.json",
+        "--record",
+        "tests/fixtures/gates/scope/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/scope/prompt.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "RECORD: accept 3 기록"
+        ],
+        "expect_opens": {
+          "scope/resp-accept.json": 1,
+          "scope/prompt.md": 1
+        },
+        "expect_file_contains": {
+          "scope/verified.json": {
+            "\"verdict\": \"accept\"": 3,
+            "\"A1\": {": 1,
+            "\"A2\": {": 1,
+            "\"A3\": {": 1
+          }
+        }
+      },
+      "why": "F-971 · F-980 — 응답과 함께 프롬프트도 한 번만 열어 본문 대조와 지문을 같은 바이트로 내고, 짝이 맞은 뒤 최종 기록에 세 게이트 accept 행이 남는다(프롬프트를 두 번 읽는 회귀 · 기록 누락을 가른다)"
+    },
+    {
       "id": "f971-record-cross-slot",
       "category": "verdict",
       "ledger": "scope/ledger.md",
@@ -5352,9 +5793,15 @@
         "mutates": false,
         "expect_stdout_absent": [
           "VERIFY_SKIP: none"
-        ]
+        ],
+        "expect_stdout": [
+          "VERIFY_SCOPE: A1,A2,A3 (3/3)"
+        ],
+        "expect_stdout_count": {
+          "검증 기록이 깨졌다(기록 꼴이 아니다)": 3
+        }
       },
-      "why": "F-971 — 짝 대조 없이 쓴 schema 1 기록은 깨진 기록으로 읽어 모든 게이트를 다시 고른다(같은 기록이 schema 2 면 전부 생략)"
+      "why": "F-971 — 짝 대조 없이 쓴 schema 1 기록은 깨진 기록으로 읽어 모든 게이트를 다시 고른다(같은 기록이 schema 2 면 전부 생략) · F-980 — 세 게이트 모두 '기록이 깨졌다' 사유로 다시 고르고 요약 줄이 3/3 이다(일부만 고르는 회귀를 가른다)"
     },
     {
       "id": "f973-scope-basename-needs-parent",
@@ -5519,5 +5966,6 @@
   "_expect_absent": "선택 필드 — sandbox 기준 경로가 없어야 한다 · expect_files 는 있어야 한다. ⛔ '돌리지 않았다'는 출력이 아니라 부작용 부재로 잰다",
   "_expect_sidecar": "선택 필드 — <원장>.baseline.json 의 게이트별 결과 · 실행 게이트 oracle_hash 가 지금 계약과 같은가",
   "_write_files": "선택 필드 — 사전 단계 뒤 sandbox 기준 경로에 파일을 쓴다 · env 는 케이스 동안의 환경 변수({SANDBOX} 치환) · cli_env: hook 은 PATH · HOME 만 둔 하위 프로세스",
-  "_expect_stdout_absent": "선택 필드 — stdout 에 문자열이 없어야 한다. 경고 lint 의 오탐 축(가드된 루프 · 사유 있는 MANUAL 은 경고하지 않는다)"
+  "_expect_stdout_absent": "선택 필드 — stdout 에 문자열이 없어야 한다. 경고 lint 의 오탐 축(가드된 루프 · 사유 있는 MANUAL 은 경고하지 않는다)",
+  "_expect_file_contains": "선택 필드 — sandbox 기준 원장 밖 파일(검증 기록 등)에 문자열이 정확히 N회. ⛔ exit · stdout 만으로는 기록 행을 남겼는지 · 무엇으로 남겼는지 보지 못한다"
 }
