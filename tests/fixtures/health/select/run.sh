@@ -30,6 +30,7 @@
 #   f966-marker-flip-follows 사본에서 배선 대조 함수의 표지를 빼면 --preflight 에서 그 행이 빠지고 행 수가 하나 준다(목록이 표지를 따른다)
 #   f982-preflight-rule-copy-exit1 사본에 ID 정규식 자릿수가 다른 스크립트를 심으면 --preflight 가 `⛔ 규칙 사본 대조`(id-grammar) · exit 1
 #   f982-preflight-diff-parser-exit1 사본에 선언 없는 diff 접두사 판정 파일을 심으면 --preflight 가 `⛔ diff 파서 선언` · exit 1
+#   f1043-preflight-portability-exit1 사본의 GPT reviewer 리뷰 카탈로그 공유 블록 안에 프레임워크 낱말 행을 심으면 --preflight 가 `⛔ GPT 스킬 이식성` · exit 1(F-1043)
 #   f982-full-and-preflight-same-fn 두 검사기를 부르는 줄은 각 함수 본문에만 있고(lint_diff_parsers 2줄 · check_rule_copies 1줄) 전체 실행은
 #                      그 함수를 이름 한 줄로 부른다 — 선검사와 전체 실행이 같은 함수다
 #   f975-wiring-lint-exit-matrix 사본의 배선 검사기 자리에 스텁 다섯(exit 0 · 1 · 표지 없는 2 · UNRUN 2 · UNRUN+traceback 2)을 차례로 두고
@@ -278,6 +279,18 @@ else
   { [ "$RC" -eq 1 ] && case "$row" in "⛔ "*id-grammar*) true ;; *) false ;; esac; } || why="$why rc=$RC 행 '${row:-없음}'($(last))"
   if [ -z "$why" ]; then ok f982-preflight-rule-copy-exit1 "ID 자릿수 위반 → ⛔ 규칙 사본 대조(id-grammar) · exit 1"
   else no f982-preflight-rule-copy-exit1 "${why# }"; fi
+fi
+
+# f1043-preflight-portability-exit1 — 사본의 GPT reviewer 리뷰 카탈로그 공유 블록 안에 프레임워크 낱말 행 하나를 심는다(F-1043)
+why=""
+if ! pf_copy "$PF_TMP/c8"; then no f1043-preflight-portability-exit1 "사본을 만들지 못했다"
+elif ! python3 -c 'import sys,pathlib;p=pathlib.Path(sys.argv[1]);e="<!-- shared:"+"catalog-review end -->\n";t=p.read_text(encoding="utf-8");n=t.count(e);p.write_text(t.replace(e,"| 탐침 | SwiftUI ForEach 행이 같은 입력에도 다시 실행되는가 |\n"+e),encoding="utf-8");sys.exit(0 if n==1 else 1)' "$PF_TMP/c8/gpt-skills/fz-reviewer/SKILL.md"; then no f1043-preflight-portability-exit1 "카탈로그 블록 끝 표지가 1번이 아니다"
+else
+  pf_run "$PF_TMP/c8" env
+  row="$(printf '%s\n' "$OUT" | grep -E '^(✅|⛔|⏸) GPT 스킬 이식성' | head -1)"
+  { [ "$RC" -eq 1 ] && case "$row" in "⛔ "*) true ;; *) false ;; esac; } || why="$why rc=$RC 행 '${row:-없음}'($(last))"
+  if [ -z "$why" ]; then ok f1043-preflight-portability-exit1 "GPT 스킬 본문 프레임워크 낱말 → ⛔ GPT 스킬 이식성 · exit 1"
+  else no f1043-preflight-portability-exit1 "${why# }"; fi
 fi
 
 # f982-preflight-diff-parser-exit1 — 사본에 선언 없는 diff 접두사 판정 파일을 심는다(tests 아래 — 스크립트 폴더 lint 와 겹치지 않게)

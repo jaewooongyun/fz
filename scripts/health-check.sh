@@ -354,6 +354,61 @@ chk_diff_parsers() {   # @preflight — 1.5 diff 파서 hunk 상태 선언(F-982
     esac
   fi
 }
+# 값싼 저장소 전체 lint(합쳐 약 2초) — 배출 wave 경계 검사가 선택 full 일 때 전체 실행을 갈음하며 이 검사들을 빠뜨렸다(F-1043 · F-626 재발). 선검사에 넣어 Step 경계 첫 단계에서 돈다
+chk_gpt_kinds_lint() {   # @preflight
+  GKL="$(cd "$ROOT" && python3 scripts/gpt_kinds.py lint --root "$ROOT" 2>&1)"; GKL_CODE=$?
+  record3 "GPT kind 레지스트리 lint" "$GKL_CODE" "$GKL" \
+    "$(printf '%s\n' "$GKL" | grep -E '^GPT-KINDS-LINT' | tail -1)" \
+    "⛔ $(printf '%s\n' "$GKL" | grep -E '^LINT|^GPT-KINDS-LINT' | head -1)"
+}
+chk_gpt_kinds_consumers() {   # @preflight
+  GKC="$(cd "$ROOT" && python3 scripts/gpt_kinds.py lint --consumers --allowed-tools --root "$ROOT" 2>&1)"; GKC_CODE=$?
+  record3 "GPT 소비자 lint (정문 경유 · allowed-tools)" "$GKC_CODE" "$GKC" \
+    "$(printf '%s\n' "$GKC" | grep -E '^GPT-KINDS-CONSUMERS' | tail -1)" \
+    "⛔ $(printf '%s\n' "$GKC" | grep -E '^LINT|^GPT-KINDS-CONSUMERS' | head -1)"
+}
+chk_gpt_kinds_table() {   # @preflight
+  GKT="$(cd "$ROOT" && python3 scripts/gpt_kinds.py table --check --root "$ROOT" 2>&1)"; GKT_CODE=$?
+  record3 "GPT kind 생성 표 drift" "$GKT_CODE" "$GKT" \
+    "$(printf '%s\n' "$GKT" | grep -E '^GPT-KINDS-TABLE' | tail -1)" \
+    "⛔ $(printf '%s\n' "$GKT" | grep -E '^TABLE|^GPT-KINDS-TABLE' | head -1)"
+}
+chk_failure_table() {   # @preflight
+  FT="$(cd "$ROOT" && python3 scripts/check_failure_table.py 2>&1)"; FT_CODE=$?
+  record3 "실패 처방 표 계약" "$FT_CODE" "$FT" \
+    "$(printf '%s\n' "$FT" | grep -E 'expected=' | tail -1)" \
+    "⛔ $(printf '%s\n' "$FT" | grep -E 'VIOLATION|UNRUN|⛔' | tail -1)"
+}
+chk_wf_advisor_ban() {   # @preflight
+  AB="$(cd "$ROOT" && python3 scripts/check_wf_advisor_ban.py 2>&1)"; AB_CODE=$?
+  record3 "워크플로 advisor 억제" "$AB_CODE" "$AB" \
+    "$(printf '%s\n' "$AB" | grep -E '^advisor-ban' | tail -1)" \
+    "⛔ $(printf '%s\n' "$AB" | grep -E 'VIOLATION|UNRUN' | head -1)"
+}
+chk_gpt_surface() {   # @preflight
+  GS="$(cd "$ROOT" && python3 scripts/check_gpt_surface.py 2>&1)"; GS_CODE=$?
+  record3 "GPT 표면 계약" "$GS_CODE" "$GS" \
+    "$(printf '%s\n' "$GS" | grep -E '^gpt-surface' | tail -1)" \
+    "⛔ $(printf '%s\n' "$GS" | grep -E 'VIOLATION|UNRUN' | head -1)"
+}
+chk_gpt_skill_portability() {   # @preflight
+  GP="$(cd "$ROOT" && python3 scripts/check_gpt_skill_portability.py 2>&1)"; GP_CODE=$?
+  record3 "GPT 스킬 이식성" "$GP_CODE" "$GP" \
+    "$(printf '%s\n' "$GP" | grep -E '^gpt-skill-portability' | tail -1)" \
+    "⛔ $(printf '%s\n' "$GP" | grep -E 'VIOLATION|UNRUN' | head -1)"
+}
+chk_claude_doc_portability() {   # @preflight
+  GC="$(cd "$ROOT" && python3 scripts/check_gpt_skill_portability.py --claude-docs 2>&1)"; GC_CODE=$?
+  record3 "Claude 문서 이식성" "$GC_CODE" "$GC" \
+    "$(printf '%s\n' "$GC" | grep -E '^claude-doc-portability' | tail -1)" \
+    "⛔ $(printf '%s\n' "$GC" | grep -E 'VIOLATION|UNRUN' | head -1)"
+}
+chk_unrun_except() {   # @preflight
+  UE="$(cd "$ROOT" && python3 scripts/check_unrun_except.py 2>&1)"; UE_CODE=$?
+  record3 "넓은 except UNRUN · 성공 꼴 사유" "$UE_CODE" "$UE" \
+    "$(printf '%s\n' "$UE" | grep -E '^unrun-except' | tail -1)" \
+    "⛔ $(printf '%s\n' "$UE" | grep -E 'VIOLATION|UNRUN' | head -1)"
+}
 # 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것은 함수 정의 줄 끝 주석에
 #    `@preflight` 표지를 단다 — 선검사 목록은 이 파일의 표지에서 뽑는다(손 목록 배열이 없다 · 표지를 빼거나 달면 선검사 행이 따라 바뀐다).
 #    선검사와 전체 실행은 같은 함수를 부른다(본문 한 벌). 검사기 파일 부재는 아래 사전조건 검사가 어느 검사보다 먼저 exit 2 로 끝낸다.
@@ -860,22 +915,13 @@ chk_health_wiring
 # ── 4.9b GPT kind 레지스트리 lint (R-G1 S3) ───────────────────
 # ⛔ self-test 는 검사기만 본다 — 실제 레지스트리(scripts/gpt-kinds.json)와 역할 파일(gpt-skills/*/agents)의
 #    model · effort 핀은 lint 로 따로 본다. 레지스트리 손상은 exit 11 이다(PASS 아님).
-GKL="$(cd "$ROOT" && python3 scripts/gpt_kinds.py lint --root "$ROOT" 2>&1)"; GKL_CODE=$?
-record3 "GPT kind 레지스트리 lint" "$GKL_CODE" "$GKL" \
-  "$(printf '%s\n' "$GKL" | grep -E '^GPT-KINDS-LINT' | tail -1)" \
-  "⛔ $(printf '%s\n' "$GKL" | grep -E '^LINT|^GPT-KINDS-LINT' | head -1)"
+chk_gpt_kinds_lint
 
 # ── 4.9c GPT 소비자 lint · 생성 표 drift (R-G1) ───────────────
 # ⛔ 정문 하나(AC-1)를 막는 것은 소비자 lint 다 — 스텝 verify 에서 한 번 돌고 끝나면 그 뒤 회귀를 못 잡는다(아무도 안 돌리는 oracle).
 #    생성 표(skills/fz-gpt/SKILL.md)도 레지스트리와 어긋나면 손으로 고친 표가 정본처럼 남는다
-GKC="$(cd "$ROOT" && python3 scripts/gpt_kinds.py lint --consumers --allowed-tools --root "$ROOT" 2>&1)"; GKC_CODE=$?
-record3 "GPT 소비자 lint (정문 경유 · allowed-tools)" "$GKC_CODE" "$GKC" \
-  "$(printf '%s\n' "$GKC" | grep -E '^GPT-KINDS-CONSUMERS' | tail -1)" \
-  "⛔ $(printf '%s\n' "$GKC" | grep -E '^LINT|^GPT-KINDS-CONSUMERS' | head -1)"
-GKT="$(cd "$ROOT" && python3 scripts/gpt_kinds.py table --check --root "$ROOT" 2>&1)"; GKT_CODE=$?
-record3 "GPT kind 생성 표 drift" "$GKT_CODE" "$GKT" \
-  "$(printf '%s\n' "$GKT" | grep -E '^GPT-KINDS-TABLE' | tail -1)" \
-  "⛔ $(printf '%s\n' "$GKT" | grep -E '^TABLE|^GPT-KINDS-TABLE' | head -1)"
+chk_gpt_kinds_consumers
+chk_gpt_kinds_table
 
 # ── Workflow 계측기 self-test (B6/S5) ─────────────────────────
 # ⛔ 이 self-test 가 통합 검사에서 **한 번도 돌지 않던** 때가 있었다(§4.9 가 경고한 비대칭 그대로) — 셀 수는 self-test 가 스스로 찍는다.
@@ -887,10 +933,7 @@ record3 "Workflow 계측기 self-test" "$WM_CODE" "$WM" \
 
 # ── Workflow 실패 처방 표 계약 (C2) ───────────────────────────
 # ⛔ self-test 와 별도로 **실제 표**를 검사한다 — self-test 는 검사기가 살아 있는지만 본다.
-FT="$(cd "$ROOT" && python3 scripts/check_failure_table.py 2>&1)"; FT_CODE=$?
-record3 "실패 처방 표 계약" "$FT_CODE" "$FT" \
-  "$(printf '%s\n' "$FT" | grep -E 'expected=' | tail -1)" \
-  "⛔ $(printf '%s\n' "$FT" | grep -E 'VIOLATION|UNRUN|⛔' | tail -1)"
+chk_failure_table
 
 # ── plan 계약 왕복 (B14 / SC1~SC2) ────────────────────────────
 # ⛔ **파일 존재는 계약 복구의 증거가 아니다.** v7 의 done 판정 오라클이
@@ -909,36 +952,21 @@ chk_finding_contracts
 # ── 워크플로 advisor 억제 계약 (A-ADV) ─────────────────────────
 # ⛔ 워커는 세션 advisorModel 을 상속하고 끌 수단이 없다 — OVERRIDE 상수의 금지 문구가 유일한 억제다.
 #    파일 단위가 아니라 OVERRIDE **블록 단위**로 본다(주석·다른 문자열은 워커에게 안 실린다).
-AB="$(cd "$ROOT" && python3 scripts/check_wf_advisor_ban.py 2>&1)"; AB_CODE=$?
-record3 "워크플로 advisor 억제" "$AB_CODE" "$AB" \
-  "$(printf '%s\n' "$AB" | grep -E '^advisor-ban' | tail -1)" \
-  "⛔ $(printf '%s\n' "$AB" | grep -E 'VIOLATION|UNRUN' | head -1)"
+chk_wf_advisor_ban
 
 # ── GPT 표면 계약 (Track C) ──────────────────────────────────
 # ⛔ 보존 규칙 밖 옛 CLI 호칭(Track C)의 **재유입**을 막는다. 허용은 범주 토큰 + `tests/fixtures/gpt-surface-keep.tsv` 뿐이다.
-GS="$(cd "$ROOT" && python3 scripts/check_gpt_surface.py 2>&1)"; GS_CODE=$?
-record3 "GPT 표면 계약" "$GS_CODE" "$GS" \
-  "$(printf '%s\n' "$GS" | grep -E '^gpt-surface' | tail -1)" \
-  "⛔ $(printf '%s\n' "$GS" | grep -E 'VIOLATION|UNRUN' | head -1)"
+chk_gpt_surface
 
 # ── GPT 스킬 이식성 (S12 · AC-3) ─────────────────────────────
 # ⛔ 번들 GPT 스킬이 특정 프레임워크·작성자 관례를 보편 규칙으로 박지 않는다 — 규칙은 런타임 추출, 스택 지식은 조건부 팩.
-GP="$(cd "$ROOT" && python3 scripts/check_gpt_skill_portability.py 2>&1)"; GP_CODE=$?
-record3 "GPT 스킬 이식성" "$GP_CODE" "$GP" \
-  "$(printf '%s\n' "$GP" | grep -E '^gpt-skill-portability' | tail -1)" \
-  "⛔ $(printf '%s\n' "$GP" | grep -E 'VIOLATION|UNRUN' | head -1)"
+chk_gpt_skill_portability
 # ⛔ Claude 문서 모드 — Swift 기준 줄에 프로젝트 조건을 단 Claude 문서가 조건 없는 스택 규칙을 다시 싣지 않는다(계약 CLAUDE_DOCS).
-GC="$(cd "$ROOT" && python3 scripts/check_gpt_skill_portability.py --claude-docs 2>&1)"; GC_CODE=$?
-record3 "Claude 문서 이식성" "$GC_CODE" "$GC" \
-  "$(printf '%s\n' "$GC" | grep -E '^claude-doc-portability' | tail -1)" \
-  "⛔ $(printf '%s\n' "$GC" | grep -E 'VIOLATION|UNRUN' | head -1)"
+chk_claude_doc_portability
 
 # ── 넓은 except 의 UNRUN · 성공 꼴 사유 (F-396) ───────────────
 # ⛔ 넓은 except 가 UNRUN 을 내면 내용 이상까지 '판정 불가' 로, 성공 꼴 값 하나(`pass` · `return {}` …)로 끝나면 결함까지 '통과' 로 덮인다 — 넓게 잡는 자리는 `noqa: BLE001 — 사유` 를 적는다.
-UE="$(cd "$ROOT" && python3 scripts/check_unrun_except.py 2>&1)"; UE_CODE=$?
-record3 "넓은 except UNRUN · 성공 꼴 사유" "$UE_CODE" "$UE" \
-  "$(printf '%s\n' "$UE" | grep -E '^unrun-except' | tail -1)" \
-  "⛔ $(printf '%s\n' "$UE" | grep -E 'VIOLATION|UNRUN' | head -1)"
+chk_unrun_except
 
 # ── 같은 규칙 사본 대조 (F-476 · F-557 · F-563 · F-481) ──────
 # ⛔ 한 규칙의 사본(정규식 리터럴 · 훅 matcher · 스킬 간 블록 · Serena 키 표)이 갈라지면 한쪽만 고쳐진다 — 실제 트리에서 상시 대조한다.
