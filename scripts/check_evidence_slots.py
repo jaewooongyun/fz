@@ -636,7 +636,8 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
         log("UNRUN: modules/plugin-refs.md § 자동 감지 트리거 표를 못 읽었다")
         return UNRUN
     views = sorted(p for p, lines in by_file.items() if p.lower().endswith(".swift") and any(VIEW_TOKEN.search(x) for x in lines))
-    art = open(artifact, encoding="utf-8", errors="replace").read()
+    import fz_readers   # 울타리 판독의 한 곳 — 산출물이 인용한 예시(``` 울타리) 속 제목 · 표는 판정 칸이 아니다
+    art = fz_readers.outside_fences(open(artifact, encoding="utf-8", errors="replace").read())
     bad = []
     if views and not (md_section(art, VERIFY5_HEAD) or "").strip():
         bad.append(f"`검증 5` 절이 없거나 비었다 — diff 추가 줄에 View 준수 · body 토큰이 있다({', '.join(views[:3])}) · 제목 줄 `## 검증 5 …` 아래에 판정을 적는다")
@@ -1273,6 +1274,10 @@ def self_test() -> int:
                "unmapped-empty": ra(view, "other:ui-skill", v5)}
         case("f1016-slot-present-pass", "performance-patterns" in refs_of(view) and got == {
             "full": OK, "miss-perf": VIOLATION, "bad-verdict": VIOLATION, "unmapped-one-row": OK, "unmapped-empty": VIOLATION}, (got, refs_of(view)))
+        fence = lambda s: "예시:\n```markdown\n" + s + "```\n"   # noqa: E731 — 셀 안 한 줄 감싸개
+        got = {"fenced-both": ra(view, ui_skill, fence(v5 + slot(view))), "fenced-v5": ra(view, ui_skill, fence(v5) + slot(view)),
+               "fenced-slot": ra(view, ui_skill, v5 + fence(slot(view))), "outside": ra(view, ui_skill, v5 + slot(view) + fence("## 검증 5\n| a | b | hit |\n"))}
+        case("f1016-fenced-example-not-slot", got == {"fenced-both": VIOLATION, "fenced-v5": VIOLATION, "fenced-slot": VIOLATION, "outside": OK}, got)
         got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "state": ra(state_plain, "없음", ""),
                "view-name-no-token": ra(view_named, "없음", "")}
         got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
