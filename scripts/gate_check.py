@@ -3578,7 +3578,11 @@ def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
         text = "\n".join(rows)
         print(f"기준선 생략 기록: {no_baseline.strip()}")
     write_atomic(ledger.path, text)
-    load(ledger.path)          # 확정본이 자기 계약을 만족하는지 파서가 판정한다
+    fresh = load(ledger.path)  # 확정본이 자기 계약을 만족하는지 파서가 판정한다
+    # F-1046 — [x] · 통과 증거(exit 0)가 있는데 지금 계약으로 서명이 맞지 않는 게이트는 계약을 고친 뒤 재도장한 것이다 — 증거가 지금
+    #    계약을 재지 않았다. '승인 도장 N개' 로만 끝내면 Step 경계 검사(--only)에서 보이지 않는다 — 다시 돌릴 id 를 함께 낸다
+    rerun = [g.id for g in fresh.gates if g.is_runnable and (wanted is None or g.id in wanted) and g.checked
+             and parse_evidence(g.attrs.get("EVIDENCE", "")).get("exit") == "0" and gate_state(g, fresh) != "met"]
     # 확정도 원장을 바꾼다 — 세션 표지(session)를 남겨 종료 훅이 이 세션이 이어 쓴 원장을 남의 원장으로 빼지 않게 한다(F-890).
     #    통계(첫 시도 · 강등)는 check · demote 만 센다 — finalize 줄은 표지일 뿐이다
     append_events(ledger.path, [("finalize", {})])
@@ -3587,6 +3591,9 @@ def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
               f"나머지 실행 게이트 {kept}개는 도장 대조 일치")
     else:
         print(f"확정: 실행 게이트 {stamped}개에 승인 도장, manual {skipped}개 제외")
+    if rerun:
+        print(f"⚠️  재실행 필요 — 통과 증거가 지금 계약에 서명돼 있지 않다(계약을 고친 뒤 재도장): {' · '.join(rerun)} "
+              f"→ `--only {','.join(rerun)}` (F-1046)")
     return EXIT_OK
 
 

@@ -5952,6 +5952,79 @@
         ]
       },
       "why": "F-973 · F-980 — tools/alpha/run.sh 가 바뀌면 같은 러너를 부르는 P2 만 고른다. tools/alpha-extra/run.sh 를 부르는 P1 은 부모 이름 alpha 가 접두어로만 겹쳐 닿지 않는다(경로 칸 경계) — 폴더 이름을 글자 포함으로 대조하던 규칙은 P1 도 골랐다"
+    },
+    {
+      "id": "f1046-restamp-stale-pass-rerun-line",
+      "category": "finalize",
+      "ledger": "finalize/restamp-stale-pass.md",
+      "args": [
+        "--finalize",
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "확정 보강: 게이트 1개(G1)",
+          "⚠️  재실행 필요",
+          "`--only G1`"
+        ]
+      },
+      "why": "F-1046 — met 이던 게이트의 CHECK 를 고치면 증거 서명이 맞지 않아 unmet 이 되는데 재도장 출력이 '승인 도장 N개' 뿐이면 Step 경계 검사(--only)에서 안 보인다. 실측: 배출 wave 에서 다섯 게이트가 커밋 13개 동안 미충족으로 남았고 종료 훅이 잡았다"
+    },
+    {
+      "id": "f1046-restamp-no-evidence-no-line",
+      "category": "finalize",
+      "ledger": "finalize/restamp-no-evidence.md",
+      "args": [
+        "--finalize",
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "확정 보강: 게이트 1개(G1)"
+        ],
+        "expect_stdout_absent": [
+          "재실행 필요"
+        ]
+      },
+      "why": "F-1046 음성 — 아직 돌지 않은 게이트(EVIDENCE pending)를 도장할 때는 재실행 알림을 내지 않는다(도장마다 경고하면 소음)"
+    },
+    {
+      "id": "f1046-restamp-met-same-contract-no-line",
+      "category": "finalize",
+      "ledger": "finalize/restamp-no-evidence.md",
+      "pre": [
+        [
+          "--finalize",
+          "--only",
+          "G1"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "args": [
+        "--finalize",
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "확정 보강: 게이트 1개(G1)"
+        ],
+        "expect_stdout_absent": [
+          "재실행 필요"
+        ]
+      },
+      "why": "F-1046 음성 — 계약을 바꾸지 않고 통과 게이트를 다시 도장하면 증거가 그대로 유효하다(원장 불변 · met). 상태를 보지 않고 [x] · exit 0 만으로 알리면 이 케이스가 잡는다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",
