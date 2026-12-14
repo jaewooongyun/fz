@@ -8,6 +8,8 @@
 
 새 엔트리를 쓴 뒤: `check_findings_hygiene.py --root ROOT --strict` 의 세 축(중복 ID · INDEX 미등재 · recurs_of 유형 불일치)을 본다.
   ⛔ 하나라도 0 이 아니면 exit 1 — 엔트리는 이미 썼다(되돌리지 않는다). 세 줄 중 하나라도 못 읽으면 exit 2(판정 불가).
+  ⛔ 세 축이 0 이어도 --strict 가 다른 축(axis 값 등)으로 실패하면(exit 1) 그 VIOLATION 줄과 exit 1 · --strict 가 판정하지 못하면(UNRUN) exit 2 —
+     출력 일부만 읽고 exit 를 버리면 세 축 밖 위반이 지나간다(F-1048).
 exit = 쓰기 실패면 eject_findings.py 의 exit 그대로 (1 거부 · 2 판정 불가) · 쓴 뒤에는 위 대조
 """
 # diff-parse: not-a-diff — `startswith("-")` 는 첫 argv 가 옵션인지(루트 위치 인자인지) 가르는 판별이다.
@@ -41,7 +43,7 @@ def entry_root(cmd: list):
 
 
 def after_check(root: str) -> int:
-    """새 엔트리를 쓴 뒤 위생 검사 세 축 — 0 · 1(하나라도 있음) · 2(줄을 못 읽음)."""
+    """새 엔트리를 쓴 뒤 위생 검사 세 축 + --strict exit — 0 · 1(축 비0 · --strict 위반) · 2(줄을 못 읽음 · --strict UNRUN)."""
     p = subprocess.run([sys.executable, str(HYGIENE), "--root", root, "--strict"], capture_output=True, text=True, timeout=300)
     got = {}
     for name, rx in AXES:
@@ -55,6 +57,18 @@ def after_check(root: str) -> int:
         print("⛔ 엔트리는 썼다 — 위 축을 고친다(중복 번호 · 대기열 행 · recurs_of 유형). "
               f"python3 {HYGIENE.name} --root {root} --strict 로 대상 줄을 본다", file=sys.stderr)
         return 1
+    lines = (p.stdout + "\n" + p.stderr).splitlines()
+    if p.returncode == 1:
+        viol = [ln for ln in lines if ln.startswith("VIOLATION")]
+        print(f"⛔ 엔트리는 썼다 — 위생 검사 --strict 가 세 축 밖에서 실패했다: "
+              f"{viol[-1] if viol else '(VIOLATION 줄 없음)'} — python3 {HYGIENE.name} --root {root} --strict 로 대상 줄을 본다(F-1048)",
+              file=sys.stderr)
+        return 1
+    if p.returncode != 0:
+        unrun = [ln for ln in lines if ln.startswith("UNRUN")]
+        print(f"UNRUN: 위생 검사 --strict 가 판정하지 못했다(exit {p.returncode}) — "
+              f"{unrun[-1] if unrun else '(UNRUN 줄 없음)'} · 엔트리는 썼다 · 대조는 판정 불가(F-1048)", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -64,11 +78,13 @@ def self_test() -> int:
             "\n## failure_class 목록\n\n| failure_class | 대기 엔트리 | 세션 수 | 비고 |\n|---|---|---|---|\n")
     draft = ("---\nid: F-NNN\ntitle: \"진입점 시험\"\ndate: 2026-12-15\nclass: hole\nfailure_class: {fc}\n"
              "status: open\ndetector: lead\nexit_condition: 반영: 시험 조건\nobserved_with: m · cc x · fz y\n---\n# F-NNN — 진입점 시험\n")
+    applied = "# APPLIED\n"   # --strict 의 번호 충돌 판정 재료 — 없으면 --strict 가 UNRUN(exit 2)이다(F-1048)
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "reg"
         (root / "entries").mkdir(parents=True)
         (root / "INDEX.md").write_text(head, encoding="utf-8")
+        (root / "APPLIED.md").write_text(applied, encoding="utf-8")
         src = pathlib.Path(tmp) / "draft.md"
         src.write_text(draft.format(fc="entry-point-forward-probe"), encoding="utf-8")
         p = subprocess.run([sys.executable, __file__, str(root), "--slug", "probe", "--from", str(src), "--new-class"],
@@ -81,6 +97,7 @@ def self_test() -> int:
         root = pathlib.Path(tmp) / "reg"
         (root / "entries").mkdir(parents=True)
         (root / "INDEX.md").write_text(head + "| `dup-shape` | F-001 · F-001 | 1 | x |\n", encoding="utf-8")
+        (root / "APPLIED.md").write_text(applied, encoding="utf-8")
         for sl in ("F-001-one", "F-001-two"):   # 손으로 쓴 같은 번호 둘 — 새 엔트리는 써지고 대조가 비0
             (root / "entries" / f"{sl}.md").write_text(draft.format(fc="dup-shape").replace("F-NNN", "F-001"), encoding="utf-8")
         src = pathlib.Path(tmp) / "draft.md"
@@ -89,6 +106,24 @@ def self_test() -> int:
                            capture_output=True, text=True, timeout=120)
         good = p.returncode == 1 and (root / "entries" / "F-002-probe.md").is_file() and "중복 ID 1" in p.stdout and "엔트리는 썼다" in p.stderr
         results.append(("new-finding-hygiene-after", good, f"rc={p.returncode} · {p.stdout[-300:]!r} · {p.stderr[-300:]!r}"))
+    for name, axis_line, with_applied, want_rc, want_err in (
+            # 세 축은 0 · --strict 는 axis 비정규로 위반 — exit 를 버리면 0 으로 지나간다(F-1048)
+            ("new-finding-strict-other-axis", "axis: harness\n", True, 1, ("세 축 밖에서 실패", "VIOLATION: --strict", "axis 1")),
+            # APPLIED.md 가 없으면 --strict 가 판정하지 못한다 — 0(통과)도 1(위반)도 아니라 2(판정 불가)
+            ("new-finding-strict-unrun", "", False, 2, ("UNRUN: 위생 검사 --strict 가 판정하지 못했다", "APPLIED.md"))):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "reg"
+            (root / "entries").mkdir(parents=True)
+            (root / "INDEX.md").write_text(head, encoding="utf-8")
+            if with_applied:
+                (root / "APPLIED.md").write_text(applied, encoding="utf-8")
+            src = pathlib.Path(tmp) / "draft.md"
+            src.write_text(draft.format(fc="entry-point-forward-probe").replace("status: open\n", "status: open\n" + axis_line), encoding="utf-8")
+            p = subprocess.run([sys.executable, __file__, str(root), "--slug", "probe", "--from", str(src), "--new-class"],
+                               capture_output=True, text=True, timeout=120)
+            good = (p.returncode == want_rc and (root / "entries" / "F-001-probe.md").is_file()
+                    and "중복 ID 0 · INDEX 미등재 0 · 유형 불일치 0" in p.stdout and all(w in p.stderr for w in want_err))
+            results.append((name, good, f"rc={p.returncode} · {p.stdout[-300:]!r} · {p.stderr[-300:]!r}"))
     for name, good, why in results:
         print(f"  {'ok  ' if good else 'FAIL'} {name}" + ("" if good else f" — {why}"))
     ok = sum(g for _, g, _ in results)
