@@ -308,7 +308,7 @@ def check_doc(text: str, root=None, findings=None) -> tuple:
     for para in re.split(r"\n\s*\n", text):           # F-453 — finding 을 근거로 쓴 문장은 같은 문단에 원문 줄 포인터
         for m in FINDING_CLAIM.finditer(para):
             fid = m.group(1)
-            ptr = re.search(r"entries/(F-%s[^\s:`)\"]*\.md):(\d+)" % fid, para)
+            ptr = re.search(r"entries/(F-%s(?!\d)[^\s:`)\"]*\.md):(\d+)" % fid, para)   # F-1001 — 번호 뒤 숫자면 다른 finding(F-100 ≠ F-1000)
             if not ptr:
                 v.append(f"F-{fid} 을 근거로 쓴 문장에 엔트리 원문 줄 인용(entries/F-{fid}-*.md:줄)이 없다 — 기억으로 인용하지 않는다")
                 continue
@@ -580,6 +580,20 @@ def self_test(fixture_dir: str) -> int:
             else:
                 fails.append(f"{cell} — 위반 {got} · good.md {good_v}")
                 print(f"FAIL {cell}: 위반 {got} · good.md {good_v}")
+        import tempfile   # F-1001 — F-100 주장을 F-1000 엔트리 포인터가 채우면 안 된다(번호 뒤 숫자가 이어지면 다른 finding) · 네 자리 주장은 제 포인터로 통과
+        with tempfile.TemporaryDirectory() as fd:
+            open(os.path.join(fd, "F-1000-example.md"), "w", encoding="utf-8").write("# x\n")
+            other = check_doc("F-100 이 기록한 꼴 — entries/F-1000-example.md:1\n", None, fd)[0]
+            own = check_doc("F-1000 이 기록한 꼴 — entries/F-1000-example.md:1\n", None, fd)[0]
+        cell = "f1001-claim-pointer-full-id"
+        doc_cells += 1
+        if any("엔트리 원문 줄 인용" in x for x in other) and own == []:
+            passed += 1
+            if listing:
+                print(f"PASS {cell}")
+        else:
+            fails.append(f"{cell} — 다른 번호 포인터 {other} · 제 포인터 {own}")
+            print(f"FAIL {cell}: 다른 번호 포인터 {other} · 제 포인터 {own}")
         with open(os.path.join(doc, "claims.md"), "r", encoding="utf-8") as fh:   # F-185 — 경고 줄 집합이 정확히 근거 없는 두 줄
             text = fh.read()
         got = [ln for ln, _s in unverified_claims(text)]
