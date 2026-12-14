@@ -28,7 +28,8 @@
         그 한도(N초)−2 이상인 호출(F-1031 — 문구는 출력 뒤에도 붙는다 · 문구를 인용한 출력은 길이로 가른다: 40세션 29건 = 머리 14 · 뒤 11 ·
         인용 4) · 상위 3 = AskUserQuestion(사용자 답 대기)을 뺀 호출 → 결과 길이 순
     `조회 직렬 묶음 <n>개 · 호출 합 <k> · <첫 줄>~<끝 줄>(<수>) … · 설명 없는 Bash <m>/<N>`  F-1033 측정 규칙 그대로 — Bash · Read 이고
-        도구 5초 미만 · Read 이거나 설명(없으면 명령)이 조회 동사(LOOKUP_DESC)로 시작 · 앞 호출 끝에서 30초 안에 시작한 호출이 4개 이상 이어진 묶음
+        도구 5초 미만 · Read 이거나 설명(없으면 명령)이 조회 동사(LOOKUP_DESC)로 시작 · 앞 호출 끝에서 30초 안에 시작한 호출이 4개 이상 이어진 묶음(앞 호출이 끝나기 전에 시작한 호출 —
+        한 메시지의 병렬 호출 — 은 직렬이 아니라 묶음을 끊는다)
   friction 은 T13 줄 앞에 기록 신호 대조(F-793) 줄을 늘 낸다 — 계수는 run_metrics.record_signals(end 의 FINDINGS_NUDGE 와 같은 함수):
     `⚠️ RECORD_GAP <신호> <n>줄 — …`  경계 뒤 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 — 신호 종류마다 한 줄
     `RECORD_GAP 0 — …`               신호 없음 · 또는 경계 뒤 쓴 엔트리가 있음(재관측 절을 붙인 기존 엔트리도 센다)
@@ -457,7 +458,7 @@ def time_lines(rm, since, uses, results, events) -> list:
             blind += not str(inp.get("description") or "").strip()
         desc = " ".join(str(inp.get("description") or inp.get("command") or inp.get("file_path") or "").split())
         ok = name in ("Bash", "Read") and d < BURST_TOOL_SEC and (name == "Read" or LOOKUP_DESC.match(desc) is not None)
-        if ok and cur and prev_end is not None and a - prev_end < BURST_GAP_SEC:
+        if ok and cur and prev_end is not None and 0 <= a - prev_end < BURST_GAP_SEC:   # 음수 = 앞 호출과 겹친 병렬 호출
             cur.append(n)
         else:
             if len(cur) >= BURST_MIN:
@@ -1369,6 +1370,15 @@ def self_test() -> int:
         line = next((x for x in out.splitlines() if x.startswith("조회 직렬 묶음")), "")
         expect(code == 0 and line == "조회 직렬 묶음 1개 · 호출 합 5 · L2~L10(5) · 설명 없는 Bash 1/5", f"묶음 줄: {line!r} · {out}")
 
+    def c_f1033_parallel_not_serial(tmp):   # 한 메시지에서 함께 띄운 Read 5개(시작이 앞 호출 끝보다 이르다)는 직렬 묶음이 아니다
+        rows = [human("시작", timestamp=ts(0))]
+        rows += [tuse(f"p{k}", "Read", {"file_path": f"/p{k}"}, 20) for k in range(5)]
+        rows += [tres(f"p{k}", "x", 21 + k * 0.2) for k in range(5)]
+        transcript(tmp, rows)
+        code, out = friction(tmp)
+        line = next((x for x in out.splitlines() if x.startswith("조회 직렬 묶음")), "")
+        expect(code == 0 and line == "조회 직렬 묶음 0개 · 호출 합 0 · 설명 없는 Bash 0/0", f"병렬 묶음 줄: {line!r} · {out}")
+
     def c_t13_unmeasured(tmp):
         transcript(tmp, [human("시작")])
         code, out = friction(tmp)
@@ -1679,6 +1689,7 @@ def self_test() -> int:
                      ("f972-compact-resume-boundary", c_f972_compact_resume), ("friction-boundary-unstamped", c_boundary_unstamped),
                      ("f1029-directive-not-t11", c_f1029_directive), ("f793-t5-counted", c_f793_t5),
                      ("f1031-fg-timeout-line", c_f1031_timeout_line), ("f1033-serial-burst-line", c_f1033_burst_line),
+                     ("f1033-parallel-not-serial", c_f1033_parallel_not_serial),
                      ("record-gap-warns", c_record_gap_warns),
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
                      ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),
