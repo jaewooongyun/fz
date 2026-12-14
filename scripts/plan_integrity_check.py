@@ -248,7 +248,7 @@ def check(doc: dict) -> tuple:
 
 # ── plan 문서(마크다운) 검사 — round 2 S17 ────────────────────────────────
 QUOTE_AFTER_REF = re.compile(r"`?([\w./-]+\.[A-Za-z]\w{0,5}):(\d+)`?[\s—–:·-]{0,4}[\"“「]([^\"”」\n]{4,})[\"”」]")
-FINDING_CLAIM = re.compile(r"F-(\d{3})\s*(?:이|가|은|는|의)?\s*(?:기록한|지목한|적은|보고한|남긴|에 따르면|에 기록된)")
+FINDING_CLAIM = re.compile(r"F-(\d{3,})\s*(?:이|가|은|는|의)?\s*(?:기록한|지목한|적은|보고한|남긴|에 따르면|에 기록된)")
 STEP_HEADING = re.compile(r"^#{2,4}\s+(S\d+[a-z]?)\b", re.M)
 AMEND_MARK = "⊕"
 COUNT_CLAIM = re.compile(r"(?<![\w.-])\d[\d,.]*\s?(?:건|개(?!월)|곳|줄|행|파일|회|번|배|초|%|토큰|케이스|셀)"   # 단위 뒤 조사 · 서술어는 붙는다(12개다)
@@ -291,7 +291,7 @@ def check_doc(text: str, root=None, findings=None) -> tuple:
     for m in QUOTE_AFTER_REF.finditer(text):           # F-432 — 인용은 원문 줄과 글자가 같아야 한다(의역은 따옴표에 넣지 않는다)
         path, line, quote = m.group(1), int(m.group(2)), m.group(3)
         quoted += 1
-        reg = re.match(r"(?:.*/)?entries/(F-\d{3}.*)$", path)   # 레지스트리 포인터는 --findings-dir 기준이다
+        reg = re.match(r"(?:.*/)?entries/(F-\d{3,}.*)$", path)   # 레지스트리 포인터는 --findings-dir 기준이다
         base, rel = (findings, reg.group(1)) if reg else (root, path)
         if not base:
             continue

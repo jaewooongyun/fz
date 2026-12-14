@@ -2,7 +2,7 @@
 """릴리즈 노트의 `Closes:` 를 읽어 fz-findings 엔트리를 배출한다.
 
 릴리즈가 finding 을 닫아도 레지스트리로 돌아오는 길이 없었다 — `docs/releases/` 네 문서에
-`F-\\d{3}` 인용이 0건이었고, 그것이 배출률 5.8%(15/258)의 직접 원인이다.
+`F-` 번호 인용이 0건이었고, 그것이 배출률 5.8%(15/258)의 직접 원인이다.
 
 배출 = `entries/{slug}.md` → `.archive/{slug}.md` 이동 + `APPLIED.md` 1행 추가 + `INDEX.md` 대기열 행 제거.
 ⛔ 삭제하지 않는다. 이동과 기록만 하며, 무엇을 닫았는지는 릴리즈 저자가 `Closes:` 로 적는다.
@@ -40,8 +40,8 @@ OK, REJECT, UNRUN = 0, 1, 2
 # ⛔ `\s*` 는 개행을 먹는다 — `Closes:` 다음 줄의 제목이 토큰으로 읽혔다(exit 1).
 #    수평 공백만 허용해 **빈 선언**이 빈 선언으로 남게 한다 [외부: fz-gpt review #8].
 CLOSES = re.compile(r"^Closes:[^\S\n]*(.*)$", re.M)
-ID = re.compile(r"^F-\d{3}[a-z]?$")
-SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
+ID = re.compile(r"^F-\d{3,}[a-z]?$")
+SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")
 
 
 def log(*a):
@@ -108,12 +108,12 @@ def resolve(tok, by_slug, by_id):
 # 대장 표 행: `| <무엇> | F-xxx | ...` 또는 `| F-xxx | ...` — ⛔ 산문 속 언급은 제외한다.
 # APPLIED.md 본문에는 "F-032 이 지적한 홀" 같은 설명 문장이 있고, 그것을 배출 기록으로
 # 읽으면 아직 큐에 있는 엔트리가 "이미 배출됨" 으로 조용히 skip 된다 (실측 오탐 1건).
-ROW_ID = re.compile(r"^\|[^|\n]*\|\s*\*{0,2}(F-\d{3}[a-z]?)\*{0,2}[^|\n]*\|", re.M)
-ROW_ID_FIRST = re.compile(r"^\|\s*\*{0,2}(F-\d{3}[a-z]?)\*{0,2}[^|\n]*\|", re.M)
+ROW_ID = re.compile(r"^\|[^|\n]*\|\s*\*{0,2}(F-\d{3,}[a-z]?)\*{0,2}[^|\n]*\|", re.M)
+ROW_ID_FIRST = re.compile(r"^\|\s*\*{0,2}(F-\d{3,}[a-z]?)\*{0,2}[^|\n]*\|", re.M)
 
 
-ROW_SLUG = re.compile(r"^\|[^|\n]*\|\s*\*{0,2}(F-\d{3}[a-z]?-[a-z0-9-]+)\*{0,2}[^|\n]*\|", re.M)
-ROW_SLUG_FIRST = re.compile(r"^\|\s*\*{0,2}(F-\d{3}[a-z]?-[a-z0-9-]+)\*{0,2}[^|\n]*\|", re.M)
+ROW_SLUG = re.compile(r"^\|[^|\n]*\|\s*\*{0,2}(F-\d{3,}[a-z]?-[a-z0-9-]+)\*{0,2}[^|\n]*\|", re.M)
+ROW_SLUG_FIRST = re.compile(r"^\|\s*\*{0,2}(F-\d{3,}[a-z]?-[a-z0-9-]+)\*{0,2}[^|\n]*\|", re.M)
 
 
 def applied_records(applied: pathlib.Path):
@@ -856,7 +856,7 @@ def _applied_row(applied: pathlib.Path, slug: str):
 
 
 NEW_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-NUM_OF = re.compile(r"^F-(\d{3})[a-z]?-")
+NUM_OF = re.compile(r"^F-(\d{3,})[a-z]?-")
 # F-834 — `--new-entry` 가 배정 ID 로 바꾸는 자리표시. `F-000` 은 옛 템플릿의 자리표시다
 ID_PLACEHOLDERS = ("F-NNN", "F-000")
 H1_LINE = re.compile(r"^ {0,3}#(?:[ \t]|$)")
@@ -1700,7 +1700,8 @@ def _self_test_cases(fake: dict):
         assert (root / ".archive" / "F-990-new.md").is_file(), "새 배출이 진행되지 않았다"
 
     def row(slug):
-        return f"| {slug[:5]} | x | [{slug[:5]}](entries/{slug}.md) |\n"
+        fid = re.match(r"F-\d{3,}", slug).group(0)   # F-1001 — 앞 다섯 글자로 자르면 `F-1000` 이 `F-100` 이 된다
+        return f"| {fid} | x | [{fid}](entries/{slug}.md) |\n"
 
     def ix(root, slugs, extra=""):
         """INDEX.md — `## 대기열` 아래 표에 slug 마다 한 행 + 다른 절의 산문 링크(행이 아니다)."""
@@ -2001,6 +2002,21 @@ def _self_test_cases(fake: dict):
         assert outs[0][0] == OK and "대조값 없는 부재 주장" in outs[0][1], f"⛔ 대조값 없는 부재 사유를 경고하지 않았다 {outs[0]}"
         assert outs[1][0] == OK and "부재 주장" not in outs[1][1], f"⛔ 대조값이 있는 사유를 경고했다 {outs[1]}"
 
+    def c_four_digit_ids(tmp):
+        """F-1001 — 최대 번호가 네 자리면 다음 번호는 그 +1 · 네 자리 ID 를 처분하고 배출한다(INDEX 행도 지운다).
+        F-100 과 F-1000 을 함께 둔다 — 앞 세 자리만 읽는 판독은 둘을 한 ID 로 접거나 네 자리를 못 본다."""
+        root, note = mk(tmp, ["F-100-alpha", "F-1000-beta", "F-1001-gamma"])
+        ix(root, ["F-100-alpha", "F-1000-beta", "F-1001-gamma"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh-hole", entry_src(tmp)))
+        assert rc == OK and (root / "entries" / "F-1002-fresh-hole.md").is_file(), \
+            f"⛔ 다음 번호가 F-1002 가 아니다 rc={rc} — {sorted(q.name for q in (root / 'entries').iterdir())} {err!r}"
+        rc, _o, err = run_out(lambda: dispose(root, "rejected", "F-1001", "x"))
+        assert rc == OK and (root / ".archive" / "F-1001-gamma.md").is_file(), f"⛔ 네 자리 ID 를 처분하지 못했다 rc={rc} — {err!r}"
+        note.write_text("Closes: F-1000-beta\n", encoding="utf-8")
+        assert eject(root, note, "9.9.9", False) == OK and (root / ".archive" / "F-1000-beta.md").is_file(), "⛔ 네 자리 slug 를 배출하지 못했다"
+        queue = (root / "INDEX.md").read_text(encoding="utf-8").split("## 다음 ID")[0]
+        assert row("F-100-alpha") in queue and "F-1000" not in queue and "F-1001" not in queue, f"⛔ 네 자리 행을 남기거나 세 자리 행을 지웠다\n{queue}"
+
     def c_dispose_rows_contiguous(tmp):
         """처분 행은 대장 표에 빈 줄 없이 붙는다 · 끝 줄바꿈이 없는 대장이면 줄을 열고 붙인다(행이 앞 줄에 붙지 않는다)."""
         root, _ = mk(tmp, ["F-001-alpha", "F-002-beta", "F-003-gamma"])
@@ -2239,6 +2255,7 @@ def _self_test_cases(fake: dict):
     for n, f in [("f271-perm-error-not-empty", c_entries_perm_error_unrun),
                  ("f561-dispose-line-matches-result", c_dispose_line_matches_result),
                  ("f561-closed-id-dispose-rejected", c_dispose_closed_id_rejected),
+                 ("f1001-four-digit-ids", c_four_digit_ids),
                  ("f398-new-entry-locked-id", c_new_entry_locked_id), ("f398-new-entry-lock-busy-unrun", c_new_entry_lock_busy),
                  ("f398-new-entry-bad-slug-rejected", c_new_entry_bad_slug),
                  ("new-entry-no-exit-condition-rejected", new_entry_gap("exit_condition: 반영: 시험 조건\n", "", "조건(exit_condition)")),

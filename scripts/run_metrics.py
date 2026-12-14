@@ -658,7 +658,7 @@ WRAPPER_OPT_ARG = {"-u", "-C", "-S", "-s", "-k", "-n", "-t", "--unset", "--chdir
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}   # 명령 앞에 오는 셸 키워드
 DECLARE = {"export", "local", "readonly", "declare"}
 VARREF = re.compile(r"\$\{?(\w+)\}?")   # 단어 전체가 변수 하나
-ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
+ENTRY_SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
 SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
 
 

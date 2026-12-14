@@ -871,10 +871,10 @@ def self_test() -> int:
             expect(code == 0 and len(w) == 1 and w[0].startswith(f"⚠️ RECORD_GAP {kind} 1줄 — ") and "(대화록 첫 사건)" in w[0]
                    and out.splitlines()[-1] == T13_LINE, f"{kind} 단독: exit {code} · {out}")
 
-    def c_record_gap_non_entry_names(tmp):   # F-986 — 경계 뒤 바뀐 것이 .md 이름 폴더 · 문법 밖 이름(notes.md · 네 자리 ID)뿐이면 새 엔트리 0 → 경고 그대로
+    def c_record_gap_non_entry_names(tmp):   # F-986 — 경계 뒤 바뀐 것이 .md 이름 폴더 · 문법 밖 이름(notes.md · 두 자리 ID — 네 자리는 F-1001 뒤 정상 ID)뿐이면 새 엔트리 0 → 경고 그대로
         reg = registry(tmp)
         at = (t0 + datetime.timedelta(seconds=20)).timestamp()
-        for name in ("F-902-dir.md", "notes.md", "F-9040-four-digits.md"):
+        for name in ("F-902-dir.md", "notes.md", "F-90-two-digits.md"):
             p = os.path.join(reg, "entries", name)
             if name == "F-902-dir.md":
                 os.makedirs(p)

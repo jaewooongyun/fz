@@ -36,7 +36,7 @@ self-test 결과 · 회귀 오라클 건수 · health-check exit.
 
 ## ⛔ `Closes:` 줄 규약 — 관리자 메모(공개 저장소 밖)
 
-- ⛔ 공개 노트 · CHANGELOG 에는 내부 추적 번호(`F-` + 세 자리)를 적지 않는다(v0.57.0) — 공개 노트는 `check_release_notes.py --findings-decl` 와 출하 게이트 ⑥ 이, CHANGELOG 그 판 절은 `--table-complete` 와 출하 게이트 ③-b 가 거부한다(두 모드 모두). 공개 노트는 '닫은 finding 없음.' 표지만 둔다
+- ⛔ 공개 노트 · CHANGELOG 에는 내부 추적 번호(`F-` + 세 자리 이상)를 적지 않는다(v0.57.0) — 공개 노트는 `check_release_notes.py --findings-decl` 와 출하 게이트 ⑥ 이, CHANGELOG 그 판 절은 `--table-complete` 와 출하 게이트 ③-b 가 거부한다(두 모드 모두). 공개 노트는 '닫은 finding 없음.' 표지만 둔다
 - `Closes:` 줄 · `Track-D-Review:` 줄 · 항목마다 엔트리 오라클의 충족 근거(명령과 결과)는 작업 폴더의 관리자 메모에 쓰고 아래 명령의 `--note` 로 그 메모를 넘긴다
 
 배출 스크립트(`scripts/eject_findings.py`)가 이 줄을 읽어 `fz-findings/entries/` → `.archive/`

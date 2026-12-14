@@ -14,7 +14,7 @@
     |---|---|---|---|
     | A1-04 | … | … | … |
 머리행에 요구 열이 있어야 하고, 요구한 ID 마다 행이 있고 요구 칸이 비어 있지 않아야 한다(`-`·`TBD` 는 빈 칸).
-⛔ --table-complete 는 절에 내부 추적 번호(`F-` + 세 자리 · 코드 블록 안 포함)가 있으면 exit 1 이다 — 공개 CHANGELOG 규약(v0.57.0 · F-759).
+⛔ --table-complete 는 절에 내부 추적 번호(`F-` + 세 자리 이상 · 코드 블록 안 포함)가 있으면 exit 1 이다 — 공개 CHANGELOG 규약(v0.57.0 · F-759).
    그래서 표의 ID 열에 finding 번호를 쓸 수 없다 — 닫은 finding 은 '닫은 finding 없음.' 표지와 관리자 메모(check_release_closes.py --note)로 넘긴다.
 --require 키 ↔ 열 이름: verdict=판정 · evidence=근거 · procedure=검증 절차
 
@@ -33,7 +33,7 @@ usage: check_release_notes.py --ids A1-04,A2-02 [--require verdict,evidence,proc
   시작하는 줄이다 — '닫은 finding 없음' · '닫은 finding 이 없어 …'(없음 · 없다 · 없어 · 없습니다 뒤가 공백 · 줄 끝 · `. , ; : · — ( )` 가운데 하나 —
   느낌표 · 물음표 뒤는 표지가 아니다). 문장 중간의 언급 · 인용 · 코드 블록 안(울타리 · 4칸 들여쓰기) · 표지를 설명하는 문장('닫은 finding 없는 판은 …')은 표지가 아니다. 출하 진입점(check_release_sync.sh
   --release)만 이 모드로 부른다 — 기본 모드의 동작은 그대로다.
---findings-decl: 노트의 코드 블록 밖에 `Closes:` 줄(finding id 토큰 — `F-` + 숫자 3자리 · 소문자 접미와 slug 는 선택 — 이 하나 이상)이나 위 표지 줄이 있는가. 끝 줄 `FINDINGS_DECL closes|marker|none` ·
+--findings-decl: 노트의 코드 블록 밖에 `Closes:` 줄(finding id 토큰 — `F-` + 숫자 3자리 이상 · 소문자 접미와 slug 는 선택 — 이 하나 이상)이나 위 표지 줄이 있는가. 끝 줄 `FINDINGS_DECL closes|marker|none` ·
   exit 0=밝혔다 · 1=밝히지 않았다 · 2=노트를 읽지 못했다. 표지의 정의는 여기 한 벌이다 — 출하 게이트 ⑥ 은 사본 없이 이 모드를 부른다.
 --keep-metrics: 노트의 코드 블록 밖에서 머리행에 `유지 지표` 와 `재검토일` 칸이 함께 있는 표를 찾는다. 행마다 두 칸이 차 있어야 하고(`-` · `TBD` 는 빈 칸)
   재검토일은 YYYY-MM-DD 다. 끝 줄 `KEEP_METRICS ok N|missing|no-table` · exit 0=통과(머리만 있는 빈 표 포함 — 새 항목이 없는 판) · 1=빈 칸 · 날짜 아님 · 표 없음
@@ -72,13 +72,13 @@ EMPTY = {"", "-", "—", "tbd", "todo"}
 #   문장('닫은 finding 없는 판은 …' — 문구의 앞머리만 같다)은 선언이 아니다. 출하 게이트 ⑥(check_release_sync.sh findings_axis)도 이 정의를
 #   쓴다 — 사본을 두지 않고 --findings-decl 로 이 파일을 부른다
 NO_FINDING = re.compile(r"^ {0,3}(?:[-*+][ \t]+)?닫은 finding (?:이 )?없(?:음|다|어|습니다)(?=[\s.,;:·—()]|$)", re.M)
-# `Closes:` 선언 — 값에 finding id 토큰이 하나는 있어야 선언이다: `F-` + 숫자 3자리 + 소문자 접미(선택) + slug(선택) — eject_findings 가
+# `Closes:` 선언 — 값에 finding id 토큰이 하나는 있어야 선언이다: `F-` + 숫자 3자리 이상 + 소문자 접미(선택) + slug(선택) — eject_findings 가
 #   받는 꼴이다. 토큰은 쉼표 · 공백으로 갈린다 — 네 자리 번호 · 대문자 접미처럼 그 꼴이 아닌 값뿐이면 선언이 아니다. 빈 줄 · 자리표시 값
 #   (`TBD` · `-` · '없음')도 아니다 — 닫은 것이 없으면 표지 줄로 밝힌다. ⛔ 구분 글자에 개행을 넣지 않는다 — 넣으면 빈 `Closes:` 줄의 다음
 #   줄 머리가 값으로 읽힌다
 # F-759 — 공개 노트 · CHANGELOG 에는 내부 추적 번호를 적지 않는다(v0.57.0 규약). Closes 와 근거는 관리자 메모(공개 저장소 밖 · `--note`)로 간다
-INTERNAL_ID = re.compile(r"(?<![\w-])F-\d{3}(?!\d)")
-CLOSES_DECL = re.compile(r"^Closes:(?:[^\n]*[, \t])?F-\d{3}[a-z]?(?:-[a-z0-9-]+)?(?=[, \t\r]|$)", re.M)
+INTERNAL_ID = re.compile(r"(?<![\w-])F-\d{3,}(?!\d)")
+CLOSES_DECL = re.compile(r"^Closes:(?:[^\n]*[, \t])?F-\d{3,}[a-z]?(?:-[a-z0-9-]+)?(?=[, \t\r]|$)", re.M)
 
 
 def section(text, version):
@@ -213,7 +213,7 @@ def findings_decl(note):
         for l in ids[:3]:
             print(f"  INTERNAL-ID {l[:120]}")
         what = "`Closes:` 줄과 근거는" if CLOSES_DECL.search(fz_readers.outside_fences(text)) else "번호가 필요한 설명은"
-        print(f"  공개 노트에 내부 추적 번호(F- + 세 자리) {len(ids)}줄 — {what} 관리자 메모로 옮기고"
+        print(f"  공개 노트에 내부 추적 번호(F- + 세 자리 이상) {len(ids)}줄 — {what} 관리자 메모로 옮기고"
               " `check_release_closes.py --note <관리자 메모>` 로 넘긴다 · 노트에는 '닫은 finding 없음.' 표지(v0.57.0 · F-759)")
         print("FINDINGS_DECL internal-id")
         return MISSING
@@ -239,7 +239,7 @@ def check(changelog, version, ids, require, table_complete=False, require_table=
         if hits:
             for l in hits[:3]:
                 print(f"  INTERNAL-ID {l[:120]}")
-            print(f"  MISSING v{version} 절에 내부 추적 번호(F- + 세 자리) {len(hits)}줄 — 공개 CHANGELOG 에는 적지 않는다 ·"
+            print(f"  MISSING v{version} 절에 내부 추적 번호(F- + 세 자리 이상) {len(hits)}줄 — 공개 CHANGELOG 에는 적지 않는다 ·"
                   " '닫은 finding 없음.' 표지를 두고 Closes 와 근거는 관리자 메모로(check_release_closes.py --note <관리자 메모>)")
             print(f"release-notes: v{version} · 내부 추적 번호 {len(hits)}줄")
             return MISSING
@@ -316,7 +316,8 @@ def self_test():
           ("같은 ID 빈 행 뒤 완성 행 → 1", full.replace("| A2 | 해결 | 실측 | `bash y` |", "| A2 | 해결 | - | - |\n| A2 | 해결 | 실측 | `bash y` |"), MISSING),
           ("ID 머리행에 요구 열 누락 → 2", full.replace("검증 절차", "절차"), UNRUN),
           # 공개 CHANGELOG 의 내부 추적 번호 — 칸이 다 찬 표여도 거부한다(F-759 · 노트와 같은 규약)
-          ("표 ID 가 내부 추적 번호 → 1", full.replace("| A1 |", "| F-123 |"), MISSING)]
+          ("표 ID 가 내부 추적 번호 → 1", full.replace("| A1 |", "| F-123 |"), MISSING),
+          ("표 ID 가 네 자리 내부 추적 번호 → 1", full.replace("| A1 |", "| F-1001 |"), MISSING)]
     bare = "# Changelog\n\n### v9.9.0 (2026-01-01) — t\n\n본문만\n"
     # 표 필수 모드(--require-table) — (셀 이름, CHANGELOG, 기대). 셀 이름은 FZ_SELFTEST_LIST=1 일 때 `PASS <이름>` 으로 낸다
     rt = [("require-table-absent-exit1", bare, MISSING),
@@ -348,7 +349,9 @@ def self_test():
     fd = [("findings-decl-closes-internal-id-exit1", "# v9.9.9\n\nCloses: F-001\n", MISSING),
           ("findings-decl-prose-id-with-marker-exit1", "# v9.9.9\n\n닫은 finding 없음.\n\n- F-123 의 꼴을 막았다\n", MISSING),
           ("findings-decl-fenced-id-with-marker-exit1", "# v9.9.9\n\n닫은 finding 없음.\n\n```\nF-123\n```\n", MISSING),
-          ("findings-decl-marker-four-digit-ok", "# v9.9.9\n\n닫은 finding 없음.\n\n- 이슈 X-1000 · F-1000 은 번호 꼴이 아니다\n", OK),
+          # F-1001 — 번호가 네 자리가 됐다: F-1000 은 내부 번호다(예전 셀은 번호 꼴이 아니라고 통과시켰다) · 다른 접두는 번호가 아니다
+          ("findings-decl-marker-four-digit-id-exit1", "# v9.9.9\n\n닫은 finding 없음.\n\n- F-1000 의 꼴을 막았다\n", MISSING),
+          ("findings-decl-marker-other-prefix-ok", "# v9.9.9\n\n닫은 finding 없음.\n\n- 이슈 X-1000 · xF-1000 은 번호 꼴이 아니다\n", OK),
           ("findings-decl-marker-ok", "# v9.9.9\n\n- 닫은 finding 없음 — 문서만 고쳤다\n", OK),
           ("findings-decl-none-exit1", "# v9.9.9\n\n본문만 있다\n", MISSING),
           ("findings-decl-midline-marker-exit1", "# v9.9.9\n\n이 릴리즈는 " + "닫은 finding 이 없다.\n", MISSING),

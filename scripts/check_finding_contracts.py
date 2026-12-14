@@ -37,7 +37,7 @@ from pathlib import Path
 OK, VIOLATION, UNRUN = 0, 1, 2
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_TABLE = "tests/fixtures/docs/finding-contracts.tsv"
-ID_RE = re.compile(r"F-\d{3}[a-z]?\Z")
+ID_RE = re.compile(r"F-\d{3,}[a-z]?\Z")
 KIND_RE = re.compile(r"(has(?::replace)?|lacks|count=(\d+))\Z")
 
 

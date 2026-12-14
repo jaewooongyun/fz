@@ -31,18 +31,18 @@ import fz_readers  # noqa: E402 — 형제 모듈(frontmatter · 울타리 · �
 OK, VIOLATION, UNRUN = 0, 1, 2
 # ⛔ 캡처에 접미 문자를 포함한다 — `F-123a` 를 `F-123` 으로 접으면 서로 다른 발견이 중복으로
 #    보이고, INDEX 대조에서도 키가 어긋난다(이전 판은 `i[:5]` 로 잘라 맞추고 있었다).
-SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
+SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")
 # INDEX 등재 판정 단위 = 표 행(규약 8). 산문 언급은 등재가 아니다.
 # ⛔ 이름·뜻(문서 어디서든 첫 칸이 ID 인 표 행)을 바꾸지 않는다 — `eject_findings.py` 가 importlib 로 빌려
 #    문서 전체에서 배출분 행을 지운다. 절 구분은 `index_rows` · `queue_rows` 가 이 위에 얹는다.
-IDX_ROW = re.compile(r"^\|\s*\*{0,2}(F-\d{3}[a-z]?)\*{0,2}\s*\|", re.M)
+IDX_ROW = re.compile(r"^\|\s*\*{0,2}(F-\d{3,}[a-z]?)\*{0,2}\s*\|", re.M)
 # F-771 — 대기열 행의 엔트리 링크(`[F-NNN](entries/F-NNN-<slug>.md)` · `./entries/` 허용). 링크가 없는 행은 배출 · prune 이
 #   slug 로 짝짓지 못해 배출 뒤 고아로 남는다 — 쓰는 시점(기본 모드)에 위반으로 센다
-ROW_ENTRY_LINK = re.compile(r"\]\((?:\./)?entries/((F-\d{3}[a-z]?)-[^)\s/]+)\.md\)")   # (slug, ID) — slug 문자 집합은 배출 INDEX_LINK 와 같다
+ROW_ENTRY_LINK = re.compile(r"\]\((?:\./)?entries/((F-\d{3,}[a-z]?)-[^)\s/]+)\.md\)")   # (slug, ID) — slug 문자 집합은 배출 INDEX_LINK 와 같다
 QUEUE_HEAD = re.compile(r"^##\s+대기열(\s|$)")
 SECTION_HEAD = re.compile(r"^#{1,2}\s")       # 대기열 절은 다음 `#`·`##` 제목에서 끝난다(`###` 는 안쪽)
-DUMP_LINE = re.compile(r"^(=== |\d+:\| F-\d{3})")
-H1_ID = re.compile(r"^F-\d{3}[a-z]?\s*[—·:\-]*\s*")
+DUMP_LINE = re.compile(r"^(=== |\d+:\| F-\d{3,})")
+H1_ID = re.compile(r"^F-\d{3,}[a-z]?\s*[—·:\-]*\s*")
 SHINGLE_MIN, CONTAIN_MIN = 40, 0.8            # 본문 근접 중복: 4-gram ≥40 개 · 포함도 ≥0.8 (M1 실측 오탐 0)
 CANON_STATUS = {"open", "proposed"}
 # ⛔ `p_id` 는 **선택** 필드다(A5 계약) — 없는 것은 위반이 아니라 *미분류* 다.
@@ -50,7 +50,7 @@ CANON_STATUS = {"open", "proposed"}
 P_ID_OK = re.compile(r"^P[0-9]-[A-Z]$")
 # 측정 필드(README §4 — 2026-10-29). 셋 다 선택 필드다 — 없는 것은 위반이 아니다.
 AXES = {"tool", "measure", "review", "reasoning", "false-green", "plan", "not-fired", "doc", "registry", "works"}
-RECURS_ID = re.compile(r"\[?\s*(F-\d{3}[a-z]?)")   # `recurs_of:` 값(`F-NNN` · `[F-NNN, …]`)의 첫 ID
+RECURS_ID = re.compile(r"\[?\s*(F-\d{3,}[a-z]?)")   # `recurs_of:` 값(`F-NNN` · `[F-NNN, …]`)의 첫 ID
 # INDEX 한 줄이 자기 title 보다 남의 title 에 가까운가(F-449). 2026-10-29 실 레지스트리 교정 전 7행 · 뒤 0행에서 정한 값.
 ONELINER_OTHER_MIN, ONELINER_MARGIN, ONELINER_HEAD = 0.6, 0.15, 120
 # 배출 축(README §4 applied · applied_ref · distinct_cause). 셋 다 선택 필드다.
@@ -61,7 +61,7 @@ APPLY_NOW_MIN = 3
 APPLIED_VALUES = ("full", "partial", "none")
 RECURS_ALIGN_FROM = "2026-11-08"   # 이날부터 쓴 엔트리만 클래스 불일치를 WARN 으로 센다 — 그 전은 INFO
 PROMOTED_MARK = "✅ **승격 완료"
-OBS_ID = re.compile(r"\bF-\d{3}[a-z]?\b")
+OBS_ID = re.compile(r"\bF-\d{3,}[a-z]?\b")
 # 재관측 모순 · 일괄 판정 문구(S9) — 표지 줄만 낸다. 열어 둠 처분 줄은 `## 다음 판 판정` 절의 `- 열어 둠: 사유` 꼴이다
 REOBS_HEAD = re.compile(r"^#{2,3}\s*재관측\b", re.M)
 OPEN_DISP = re.compile(r"^- 열어 둠:\s*(.+?)\s*$", re.M)
@@ -265,7 +265,7 @@ def _doc_keys(text: str):
     body = text if fm is None else fz_readers.frontmatter_body(text)
     h1 = next((H1_ID.sub("", line[2:].strip()).strip() for _, line in fz_readers.unfenced_lines(body) if line.startswith("# ")), "")
     b2 = re.sub(r"<!--.*?-->", "", body, flags=re.S)
-    b2 = re.sub(r"^# F-\d{3}[a-z]?", "#", b2, flags=re.M)
+    b2 = re.sub(r"^# F-\d{3,}[a-z]?", "#", b2, flags=re.M)
     w = re.findall(r"\w+", b2)
     return title, h1, {tuple(w[i:i + 4]) for i in range(max(len(w) - 3, 0))}
 
@@ -894,6 +894,7 @@ def drain(root: pathlib.Path) -> int:
         return UNRUN
     todo, pending, observe, kinds = [], [], 0, {}
     for p in files:
+        fid = SLUG.match(p.stem).group(1)   # F-1001 — `p.stem[:5]` 는 `F-1000` 을 `F-100` 으로 잘랐다
         text = read_or_raise(p)
         fm = fz_readers.frontmatter(text) or {}
         c = fm.get("exit_condition") or ""
@@ -903,13 +904,13 @@ def drain(root: pathlib.Path) -> int:
         a = fm.get("applied")
         if a == "full":      # 고쳐졌으면 출구 종류와 무관하게 수리됨 — 접두 없는 출구도 고친 뒤 '종류 없음' 으로 남지 않는다
             if fm.get("applied_ref") == "pending":
-                pending.append(p.stem[:5])
+                pending.append(fid)
         else:
             if not REPAIR_EXIT.match(c):
                 kind = "처분 대기 — 판별" if JUDGE_EXIT.match(c) else "종류 없음 — 수리면 `반영:` · 관찰이면 `관측:` 을 앞에"
-                line = f"{p.stem[:5]} ({kind}) — {c[:60]}"
+                line = f"{fid} ({kind}) — {c[:60]}"
             else:
-                line = f"{p.stem[:5]} ({'applied 없음' if a is None else a}) — {c[:60]}"
+                line = f"{fid} ({'applied 없음' if a is None else a}) — {c[:60]}"
             alt, quote = alt_disposition(c)
             kinds[alt] = kinds.get(alt, 0) + 1
             todo.append(line + "\n      대체 처분: " + (f"{alt} — 「{quote}」" if quote else "없음 — 출구 원문에 시간 창 · 결정 · 측정 처분 구절이 없다(수리만)")
@@ -931,17 +932,23 @@ def self_test():
 
     passed, failed, cases = [], [], 0
 
+    def num_id(s):   # F-1001 — 앞 다섯 글자로 자르면 `F-1000` 이 `F-100` 이 된다 · 접미 글자는 예전처럼 떼고 숫자 끝까지 읽는다
+        return re.match(r"F-\d{3,}", s).group(0)
+
     def mk(tmp, entries, arc=(), idx_rows="", idx=True, link=True):
         root = pathlib.Path(tmp) / "reg"
         if link:   # F-771 — 대기열 행은 엔트리 링크를 든다(기본 모드 위반 축). 링크 없는 행은 그 축의 셀만 link=False 로 만든다
-            by = {sl[:5]: sl for sl, _ in entries}
-            idx_rows = "".join(f"{ln} [{ln[2:7]}](entries/{by[ln[2:7]]}.md) |\n"
-                               if re.match(r"^\| F-\d{3} \|", ln) and ln[2:7] in by and "entries/" not in ln else ln + "\n"
-                               for ln in idx_rows.splitlines())
+            by = {num_id(sl): sl for sl, _ in entries}
+            rows = []
+            for ln in idx_rows.splitlines():
+                m = re.match(r"^\| (F-\d{3,}) \|", ln)
+                rows.append(f"{ln} [{m.group(1)}](entries/{by[m.group(1)]}.md) |\n"
+                            if m and m.group(1) in by and "entries/" not in ln else ln + "\n")
+            idx_rows = "".join(rows)
         (root / "entries").mkdir(parents=True)
         for slug, status in entries:
             # 출구 축(조건 · 기한 · 소유자)을 채운 정상 엔트리 — 출구 셀은 아래 `c_exit_*` 가 이 줄을 지우거나 바꾼다
-            body = (f"---\nid: {slug[:5]}\ndate: 2026-11-01\nexit_condition: 시험 조건\nstatus: {status}\n---\n\n# {slug}\n"
+            body = (f"---\nid: {num_id(slug)}\ndate: 2026-11-01\nexit_condition: 시험 조건\nstatus: {status}\n---\n\n# {slug}\n"
                     if status else f"# {slug}\n")
             (root / "entries" / f"{slug}.md").write_text(body, encoding="utf-8")
         if arc:
@@ -1853,7 +1860,37 @@ def self_test():
                 "F-033": ["      반영 상태: applied partial · applied_ref pending · 반영 절 1 · 마지막 절 「반영」"]}
         assert rc == VIOLATION and tails == want, f"⛔ 블록별 반영 상태 꼬리가 어긋났다 {tails}\n{out}"
 
+    def c_four_digit_ids(tmp):
+        """F-1001 — 번호가 네 자리가 돼도 세 자리와 같은 엔트리로 읽는다(파일명 · 등재 · H1 · 중복 ID · --drain 읽은 수와 표시 ID).
+        F-100 과 F-1000 을 함께 둔다 — 앞 세 자리만 읽는 판독은 둘을 한 ID 로 접는다."""
+        r = mk(tmp, [("F-100-a", "open"), ("F-1000-b", "open"), ("F-1001-c", "open")],
+               idx_rows="| F-100 | x |\n| F-1000 | x |\n| F-1001 | x |\n")
+        edit(r / "entries" / "F-1001-c.md", "# F-1001-c\n", "# F-1001 — 네 자리 제목\n")
+
+        def run(fn):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = fn()
+            return rc, buf.getvalue()
+        rc, out = run(lambda: check(r, False))
+        assert rc == OK and "파일명 규약 불일치(도구 사각지대)    : 0" in out and "중복 ID                            : 0" in out, \
+            f"⛔ 네 자리 ID 엔트리를 규약 밖 · 중복으로 셌다 rc={rc}\n{out}"
+        h1 = _doc_keys((r / "entries" / "F-1001-c.md").read_text(encoding="utf-8"))[1]
+        assert h1 == "네 자리 제목", f"⛔ H1 에서 ID 를 다 떼지 못했다: {h1!r}"
+        got = (_recurs({"recurs_of": "F-1000"}), _recurs({"recurs_of": "[F-1001, F-100]"}))
+        assert got == ("F-1000", "F-1001"), f"⛔ recurs_of 의 네 자리 ID 를 잘랐다: {got}"
+        (r / "entries" / "F-1000-dup.md").write_text("---\nid: F-1000\nstatus: open\n---\n", encoding="utf-8")
+        rc, out = run(lambda: check(r, False))
+        assert rc == VIOLATION and "중복 ID                            : 1" in out, f"⛔ 같은 네 자리 번호 두 파일을 중복으로 세지 않았다\n{out}"
+        (r / "entries" / "F-1000-dup.md").unlink()
+        for f in ("F-100-a", "F-1000-b", "F-1001-c"):
+            edit(r / "entries" / f"{f}.md", "exit_condition: 시험 조건\n", "exit_condition: 반영: 고친다 → applied: full\n")
+        rc, out = run(lambda: drain(r))
+        assert rc == VIOLATION and "(읽은 엔트리 3)" in out and "미수리 F-100 (" in out and "미수리 F-1000 (" in out \
+            and "미수리 F-1001 (" in out, f"⛔ --drain 이 네 자리 엔트리를 빼거나 ID 를 잘라 냈다\n{out}"
+
     for n, f in [("drain-unfixed-repair-entries", c_drain),
+                 ("four-digit-ids", c_four_digit_ids),
                  ("drain-alt-disposition-quote", c_drain_alt),
                  ("drain-reflection-facts", c_drain_reflection),
                  ("drain-tail-only-change", c_drain_tail_only),

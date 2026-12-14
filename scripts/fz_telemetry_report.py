@@ -1382,7 +1382,7 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
             backlog["age"]["<30" if days < 30 else "30-59" if days < 60 else "60+"] += 1
             if days >= 60:
                 backlog["axis_age60"][axis] += 1
-        root = re.match(r"^\[?\s*(F-\d{3}[a-z]?)", str(meta.get("recurs_of") or ""))
+        root = re.match(r"^\[?\s*(F-\d{3,}[a-z]?)", str(meta.get("recurs_of") or ""))
         if root:
             backlog["recurs_edges"] += 1
             backlog["recurs_roots"][root.group(1)] += 1
@@ -1436,7 +1436,7 @@ def collect_findings(findings_dir, since, until, ledger_path=None):
     return out
 
 
-RE_RECUR_PHRASE = re.compile(r"(F-\d{3}[a-z]?)[^\n]{0,40}재발|재발[^\n]{0,40}(F-\d{3}[a-z]?)")
+RE_RECUR_PHRASE = re.compile(r"(F-\d{3,}[a-z]?)[^\n]{0,40}재발|재발[^\n]{0,40}(F-\d{3,}[a-z]?)")
 RE_REOBS_HEAD = re.compile(r"^#{2,3}\s*재관측\b")
 RE_DAY = re.compile(r"\d+-\d+-\d+")     # 숫자 덩어리 전체 — 부분 문자열(`2026-11-301` 의 `2026-11-30`)을 날짜로 뽑지 않는다 · 판정은 `_calendar_day`
 
@@ -1479,7 +1479,7 @@ def _collect_track_d(findings_dir):
     arc = os.path.join(os.path.dirname(os.path.normpath(findings_dir)), ".archive")
     for folder, archived in ((findings_dir, False), (arc, True)):
         try:
-            names = sorted(e.name for e in os.scandir(folder) if re.match(r"^F-\d{3}", e.name) and e.name.endswith(".md"))
+            names = sorted(e.name for e in os.scandir(folder) if re.match(r"^F-\d{3,}", e.name) and e.name.endswith(".md"))
         except FileNotFoundError:
             continue                       # archive 가 없는 레지스트리 — 빈 것이 맞다
         except OSError as e:
@@ -1495,7 +1495,7 @@ def _collect_track_d(findings_dir):
             meta = fz_readers.frontmatter(text)
             if meta is None:
                 continue
-            fid = re.match(r"^F-\d{3}[a-z]?", name).group(0)
+            fid = re.match(r"^F-\d{3,}[a-z]?", name).group(0)
             if archived and fid in members:
                 continue                   # 같은 번호가 live 에도 있으면 live 가 이긴다 — archive 가 덮으면 live 묶음이 사라진다
             body = fz_readers.frontmatter_body(text)
@@ -1505,7 +1505,7 @@ def _collect_track_d(findings_dir):
                 bad.insert(0, "date: " + day)
             if bad:                        # ⛔ 틀린 날짜는 관측일에서 빼고 미측정으로 알린다 — 조용히 세거나 버리지 않는다
                 out["unmeasured"].append("%s 날짜 형식 틀림 %s" % (name, " · ".join(bad)))
-            root = re.match(r"^\[?\s*(F-\d{3}[a-z]?)", str(meta.get("recurs_of") or ""))
+            root = re.match(r"^\[?\s*(F-\d{3,}[a-z]?)", str(meta.get("recurs_of") or ""))
             members[fid] = {"class": str(meta.get("failure_class") or ""), "archived": archived,
                             "day": _calendar_day(day),
                             "reobs": reobs,
@@ -1538,7 +1538,7 @@ def ledger_track_d_ids(ledger_text):
     ids = set()
     for sec in re.split(r"^### ", ledger_text, flags=re.M)[1:]:
         if sec.startswith("D-"):
-            ids.update(re.findall(r"\bF-\d{3}[a-z]?\b", sec))
+            ids.update(re.findall(r"\bF-\d{3,}[a-z]?\b", sec))
     return ids
 
 
@@ -1565,7 +1565,7 @@ def normalize_findings_dir(path):
 
     ⛔ 정규화는 CLI 층에서만 한다. collect_findings 는 받은 폴더를 그대로 연다(빈 결과로 끝내지 않는다).
     """
-    is_entry = lambda e: re.match(r"^F-\d{3}", e.name) and e.name.endswith(".md")  # noqa: E731
+    is_entry = lambda e: re.match(r"^F-\d{3,}", e.name) and e.name.endswith(".md")  # noqa: E731
     sub = os.path.join(path, "entries") if path else ""
     try:
         if not path or any(is_entry(e) for e in os.scandir(path)) or not os.path.isdir(sub):
@@ -1620,7 +1620,7 @@ def _collect_outflow(root, since, until):
         return out
     for _, line in fz_readers.unfenced_lines(text):   # 울타리 안 예시 행은 대장 행이 아니다
         cells = [c.strip() for c in line.split("|")]
-        if len(cells) < 6 or not re.match(r"^\*{0,2}F-\d{3}", cells[2]):
+        if len(cells) < 6 or not re.match(r"^\*{0,2}F-\d{3,}", cells[2]):
             continue
         if len(cells) == 6:              # 4열: 날짜·버전 | slug | 근거 | 처리
             kind = next((k for head, k in OUTFLOW_KIND if cells[4].startswith(head)), "other")
@@ -3817,6 +3817,17 @@ def self_test():
               (True, {OWNER_DEFAULT: 9}, {OWNER_DEFAULT: 7, "wave-kit": 2}))
 
     # S4 — 처분 값 applied-outside(고칠 곳이 CLAUDE.md · 메모리라 사용자가 반영) · eject 처분 종류와 배출 머리 교차
+    # F-1001 — 네 자리 번호. F-100 과 F-1000 을 함께 둔다 — 앞 세 자리만 읽으면 둘이 한 구성원으로 접힌다
+    with tempfile.TemporaryDirectory() as t:
+        for fid, day, cls, extra in (("F-100", "2026-10-01", "four-a", ""), ("F-1000", "2026-10-02", "four-a", ""),
+                                     ("F-1001", "2026-10-03", "four-b", "recurs_of: F-1000\n")):
+            with open(os.path.join(t, fid + "-x.md"), "w", encoding="utf-8") as h:
+                h.write("---\nid: %s\ndate: %s\nfailure_class: %s\n%s---\n# x\n" % (fid, day, cls, extra))
+        td4 = _collect_track_d(t)
+        check("f1001-four-digit-members", ([[m["id"] for m in c["members"]] for c in td4["candidates"]], td4["related"]),
+              ([["F-100", "F-1000"]], [{"id": "F-1001", "recurs_of": "F-1000"}]))
+        check("f1001-four-digit-ledger-ids", ledger_track_d_ids("# 원장\n\n### D-1: x\n\n- 관측 **F-1001** · F-100\n"), {"F-1001", "F-100"})
+
     with tempfile.TemporaryDirectory() as t:
         window_o = (parse_day("2026-10-01"), parse_day("2026-11-01"))
 

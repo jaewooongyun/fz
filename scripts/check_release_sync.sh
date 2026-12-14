@@ -284,7 +284,7 @@ commit_axis() {   # $1=리포 디렉토리 · $2=선언 버전
   return "$bad"
 }
 
-# ⑥ findings 축 — 선언 버전 노트가 **닫은 finding 을 밝혔는가**: 줄 머리 꼴의 '닫은 finding 없음' 표지. 공개 노트에 내부 추적 번호(F- + 세 자리)가
+# ⑥ findings 축 — 선언 버전 노트가 **닫은 finding 을 밝혔는가**: 줄 머리 꼴의 '닫은 finding 없음' 표지. 공개 노트에 내부 추적 번호(F- + 세 자리 이상)가
 #    있으면 거부한다(v0.57.0 규약 · F-759 — Closes 와 근거는 관리자 메모 `--note`). 선언 판정은 노트 검사기(check_release_notes.py --findings-decl) 한 곳이 한다 — CHANGELOG 표 필수 모드의 표지와 같은 정의다.
 #    ⛔ 레지스트리를 읽지 않는다 — 레지스트리 없는 머신에서도 같은 판정이다. applied ↔ Closes 대조는
 #       check_release_closes.py 를 명시로 돌린다(CLAUDE.md 릴리스 절차).
@@ -1467,7 +1467,7 @@ NLOG="$(mktemp "${TMPDIR:-/tmp}/fz-release-notes.XXXXXX")" && HLOG="$(mktemp "${
   || { echo "❌ 임시 로그 파일을 만들지 못했다 (측정 실패)"; exit 2; }
 
 # ③-b 최상단 절의 finding 표 — 표가 있으면 모든 행의 판정·근거·검증 절차가 차 있어야 한다(없는 릴리즈는 통과).
-#    절에 내부 추적 번호(F- + 세 자리)가 있으면 두 모드 모두 거부한다 — 공개 CHANGELOG 도 공개 문서다(v0.57.0 규약 · F-759)
+#    절에 내부 추적 번호(F- + 세 자리 이상)가 있으면 두 모드 모두 거부한다 — 공개 CHANGELOG 도 공개 문서다(v0.57.0 규약 · F-759)
 #    ⛔ 출하(--release)는 표 필수 모드다 — 표도 '닫은 finding 없음' 표지도 없는 절은 실패한다(표를 지우면 통과하던 구멍)
 NT_ARGS=(--table-complete --version "$CV")
 [ "$MODE" != "release" ] || NT_ARGS+=(--require-table)

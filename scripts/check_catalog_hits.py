@@ -23,7 +23,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 VERDICTS = ("hit", "clear", "unchecked")
 HEADING = re.compile(r"^#{2,4}\s*점검 카탈로그 판정\s*$", re.M)
-CATALOG_ROW = re.compile(r"^\| (F-\d{3}[a-z]?) \|", re.M)
+CATALOG_ROW = re.compile(r"^\| (F-\d{3,}[a-z]?) \|", re.M)
 GPT_SCHEMAS = ("schemas/gpt_review_schema.json", "schemas/gpt_independent_plan_schema.json", "schemas/gpt_independent_review_schema.json")
 
 

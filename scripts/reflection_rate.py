@@ -48,7 +48,7 @@ THRESHOLD, GATE_MIN_N = 0.80, 10   # 정본: modules/cross-validation.md § Refl
 EVIDENCE_RE = re.compile(r"\S+:\d+")
 
 
-ENTRY_SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
+ENTRY_SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
 
 
 class Unrun(Exception):
@@ -310,8 +310,9 @@ def self_test() -> int:
         for n in ("F-9040-four-digits.md", "F-905a-suffix.md"):
             open(os.path.join(reg, "entries", n), "w").close()
         line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", "F-903"), ("ISSUE-010", "F-9040"), ("ISSUE-011", "F-905a")), findings_root=reg)
-        case("deferred-entry-id-grammar — 엔트리는 세 자리 ID(+접미 a-z) · slug · 파일만: 폴더 F-903 · 네 자리 F-9040 거부 · F-905a 인정",
-             x["deferred"] == 1 and sum("열린 레지스트리 엔트리가 아니다" in s for s in w) == 2 and "ISSUE-011" not in " ".join(w), (line, w))
+        case("deferred-entry-id-grammar — 엔트리는 세 자리 이상 ID(+접미 a-z) · slug · 파일만: 폴더 F-903 거부 · 네 자리 F-9040(F-1001) · F-905a 인정",
+             x["deferred"] == 2 and sum("열린 레지스트리 엔트리가 아니다" in s for s in w) == 1 and "ISSUE-010" not in " ".join(w)
+             and "ISSUE-011" not in " ".join(w), (line, w))
         line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", ["F-901"]), ("ISSUE-010", {"id": "F-901"})), findings_root=reg)
         case("deferred-finding-not-string — finding 이 목록 · 사전이면 그 행만 WARN · 원래 상태(계산은 끝난다)",
              x["deferred"] == 0 and line == base_line and sum("F-ID 문자열이 아니다" in s for s in w) == 2, (line, w))

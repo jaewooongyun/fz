@@ -45,8 +45,8 @@ OK, INCOMPLETE, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치해야 한다
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-SLUG = re.compile(r"^(F-\d{3}[a-z]?)-([a-z0-9-]+)$")
-H1 = re.compile(r"^#\s+(?:F-\d{3}[a-z]?\s*[—–-]\s*)?(.+)$", re.M)
+SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-([a-z0-9-]+)$")
+H1 = re.compile(r"^#\s+(?:F-\d{3,}[a-z]?\s*[—–-]\s*)?(.+)$", re.M)
 OBS = re.compile(r"^[-\s]*\**\s*관측일?\s*\**\s*[:：]\s*\**\s*(\d{4}-\d{2}-\d{2})", re.M)
 ANYDATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 CLSLINE = re.compile(r"^[-\s]*\**\s*분류\s*\**\s*[:：]\s*(.+)$", re.M)

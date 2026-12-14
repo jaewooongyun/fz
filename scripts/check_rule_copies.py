@@ -11,7 +11,7 @@
 
 검사 (위반마다 `VIOLATION <검사>: …`)
   guard-matcher   guard.py 의 쓰기 · agent 도구 이름이 hooks.json PreToolUse matcher 에 걸린다 · 쓰기 도구는 PostToolUse 에도
-  id-grammar      scripts · skills/*/scripts · mods/*/hooks 의 `F-\\d{` · `F-(\\d{` 정규식 리터럴이 같은 자릿수({3}) ·
+  id-grammar      scripts · skills/*/scripts · mods/*/hooks 의 `F-\\d{` · `F-(\\d{` 정규식 리터럴이 같은 자릿수({3,}) ·
                   ID 를 끝까지 읽는 자리(뒤가 \\Z · $ · \\b · - · \\s · \\*)는 접미 `[a-z]?` 까지 같은 문법
   skill-dup       skills/*/SKILL.md 에서 300B 이상 줄이 두 스킬 이상에 글자 그대로 있으면 허용 목록
                   (tests/fixtures/lint/skill-dup-allow.tsv · `sha12<TAB>스킬,…<TAB>사유`)에 있어야 하고,
@@ -115,7 +115,7 @@ def check_guard(root: Path) -> list[str]:
     return out
 
 
-ID_LIT = re.compile(r"F-\(?\\d(\{[^}]*\}|\+|\*)")   # `F-(\d{…})` 캡처 꼴도 사본이다(번호 배정 NUM_OF 가 이 꼴로 빠져 있었다)
+ID_LIT = re.compile(r"F-\(?\\d(\{[^}]*\}|\+|\*)")   # F-1001 — `F-(\d{…})` 캡처 꼴도 사본이다(번호 배정 NUM_OF 가 이 꼴로 빠져 있었다)
 ID_FULL_TAIL = re.compile(r"^(?:\\Z|\$|\\b|-|\\s|\\\*)")
 
 
@@ -130,8 +130,8 @@ def check_id_grammar(root: Path) -> list[str]:
             continue      # 자기 참조 — 시험 문자열이 일부러 어긋난 문법을 담는다
         for c in _consts(p.read_text(encoding="utf-8"), rel):
             for m in ID_LIT.finditer(c.value):
-                if m.group(1) != "{3}":
-                    out.append(f"id-grammar: {rel}:{c.lineno} `{c.value[:60]}` — 자릿수 {m.group(1)} ≠ {{3}} (배출기 · 위생 검사와 문법이 갈린다)")
+                if m.group(1) != "{3,}":   # F-1001 — 번호가 F-1000 을 넘었다: 세 자리 이상
+                    out.append(f"id-grammar: {rel}:{c.lineno} `{c.value[:60]}` — 자릿수 {m.group(1)} ≠ {{3,}} (배출기 · 위생 검사와 문법이 갈린다)")
                     continue
                 tail = c.value[m.end():]
                 if not tail.startswith("[a-z]?") and ID_FULL_TAIL.match(tail):
@@ -360,14 +360,15 @@ def self_test() -> int:
     case("f563-guard-matcher-post-missing", {GUARD: g, HOOKS: hk(full, post.replace("Edit|", ""))}, check_guard, True)
     case("f563-guard-matcher-ok", {GUARD: g, HOOKS: hk(full, post)}, check_guard, False)
 
-    case("f557-id-grammar-copies", {"scripts/a.py": 'ID = re.compile(r"^F-\\d{3}[a-z]?$")\n',
+    case("f557-id-grammar-copies", {"scripts/a.py": 'ID = re.compile(r"^F-\\d{3,}[a-z]?$")\n',
                                     "scripts/b.py": 'ID = re.compile(r"^F-\\d{3,4}[a-z]?$")\n'}, check_id_grammar, True)
-    case("f557-id-suffix-missing", {"scripts/a.py": 'ID = re.compile(r"F-\\d{3}\\Z")\n'}, check_id_grammar, True)
-    case("f557-id-prefix-use-ok", {"scripts/a.py": 'P = re.compile(r"^F-\\d{3}")\nQ = re.compile(r"fz-|F-\\d{3}|x")\n'
-                                                   'ID = re.compile(r"^(F-\\d{3}[a-z]?)-[a-z0-9-]+$")\n'
-                                                   'N = re.compile(r"^F-(\\d{3})[a-z]?-")\n'}, check_id_grammar, False)
-    # 괄호 꼴(`F-(\\d…`) 사본도 자릿수를 대조한다 — 옛 ID_LIT 은 이 꼴을 못 봤다
-    case("capture-form-seen", {"scripts/a.py": 'N = re.compile(r"^F-(\\d+)[a-z]?-")\n'}, check_id_grammar, True)
+    case("f557-id-suffix-missing", {"scripts/a.py": 'ID = re.compile(r"F-\\d{3,}\\Z")\n'}, check_id_grammar, True)
+    case("f557-id-prefix-use-ok", {"scripts/a.py": 'P = re.compile(r"^F-\\d{3,}")\nQ = re.compile(r"fz-|F-\\d{3,}|x")\n'
+                                                   'ID = re.compile(r"^(F-\\d{3,}[a-z]?)-[a-z0-9-]+$")\n'
+                                                   'N = re.compile(r"^F-(\\d{3,})[a-z]?-")\n'}, check_id_grammar, False)
+    # F-1001 — 번호가 네 자리가 됐다: 세 자리 고정 사본 · 괄호 꼴(`F-(\\d…`) 사본도 잡는다(옛 ID_LIT 은 괄호 꼴을 못 봐 번호 배정이 F-1000 을 다시 냈다)
+    case("f1001-fixed-three-digits", {"scripts/a.py": 'ID = re.compile(r"^F-\\d{3}[a-z]?$")\n'}, check_id_grammar, True)
+    case("f1001-capture-form-seen", {"scripts/a.py": 'N = re.compile(r"^F-(\\d{3})[a-z]?-")\n'}, check_id_grammar, True)
 
     long_line = "가" * 120
     sk = lambda a, b: {"skills/x/SKILL.md": f"# x\n{a}\n", "skills/y/SKILL.md": f"# y\n{b}\n"}

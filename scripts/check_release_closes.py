@@ -18,7 +18,7 @@
   (f) Closes 줄에 ID · slug 가 아닌 토큰(산문 · 괄호 주석 · 부분 표기)
   (g) 판정 재료가 규약 밖 — applied 값이 full · partial · 없음 밖(오타 · 따옴표 · 빈 값) · applied_ref_era 값이 pre-rewrite · 없음 밖 ·
       `F-*.md` 이름이 `F-NNN-slug` 밖
-      (조용히 건너뛰면 그 엔트리가 기대 집합에서 사라진다 · ID 는 eject · hygiene 과 같은 세 자리 — 넓히면 검사만 통과하고 배출이 거부한다)
+      (조용히 건너뛰면 그 엔트리가 기대 집합에서 사라진다 · ID 는 eject · hygiene 과 같은 문법(세 자리 이상 · F-1001) — 한쪽만 넓히면 검사만 통과하고 배출이 거부한다)
   (h) `--expect-ref <태그|SHA>` 를 주면 `--repo` 의 HEAD 가 그 커밋(태그는 가리키는 커밋으로 벗긴다)이어야 한다 — 아니면 다른 대조를
       하지 않고 위반 하나로 끝낸다. (c) 의 실재 · 조상은 저장소 상태라 출하할 저장소 밖에서 돌리면 위반을 가리거나 거짓 위반을 만든다(F-725).
       풀리지 않는 값(이 저장소에 없는 태그 · SHA · 빈 값)은 판정 불가(2)다. 옛 객체가 있는지는 저장소 정체성 판정에 쓰지 않는다 —
@@ -43,8 +43,8 @@ import fz_readers  # noqa: E402 — 형제 모듈(frontmatter 값 판독의 한 
 
 OK, VIOLATION, UNRUN = 0, 1, 2
 HERE = pathlib.Path(__file__).resolve().parent
-SLUG = re.compile(r"^(F-\d{3}[a-z]?)-[a-z0-9-]+$")
-ID = re.compile(r"^F-\d{3}[a-z]?$")
+SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")
+ID = re.compile(r"^F-\d{3,}[a-z]?$")
 APPLIED_VALUES = (None, "full", "partial")
 # 재작성 전 표시 — applied_ref 가 이력을 다시 쓰기 전의 커밋이라는 머리말 키 `applied_ref_era:`. 값은 PRE_REWRITE 하나다
 # (모르는 값 · 빈 값은 (g) 위반 — 표시를 단 뜻이 조용히 사라지지 않게)
@@ -319,6 +319,10 @@ def self_test() -> int:
             assert rc == rc_want and needle in out, f"rc={rc} want={rc_want} · {needle!r} 없음\n{out}"
 
         case("applied-full-not-closed", lambda: expect(VIOLATION, "(a) F-050", base_rows, "# v\n\nCloses: F-051\n"))
+        # F-1001 — 네 자리 번호도 같은 엔트리다: Closes 의 slug 꼴로 닫히고 · 빠지면 (a) 로 잡힌다
+        four = [("F-050", full), ("F-1001", full)]
+        case("f1001-four-digit-closed", lambda: expect(OK, "Closes 2", four, "# v\n\nCloses: F-050, F-1001-x\n"))
+        case("f1001-four-digit-not-closed", lambda: expect(VIOLATION, "(a) F-1001", four, "# v\n\nCloses: F-050\n"))
         case("applied-quoted-commented-is-full", lambda: expect(VIOLATION, "(a) F-054",
                                                                 base_rows + [("F-054", f'applied: "full"  # 메모\napplied_ref: {anc[:7]}\n')], "Closes: F-050\n"))
         case("partial-in-closes", lambda: expect(VIOLATION, "(b) F-052", base_rows + [("F-052", f"applied: partial\napplied_ref: {anc[:7]}\n")],

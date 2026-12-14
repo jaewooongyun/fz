@@ -96,7 +96,7 @@ NOT_APPROVAL = re.compile(r"커스텀|취소|거절|중단|cancel|reject|abort",
 # F-565 — F-ID 는 그 자체로 교훈 기록이다. fz 이름(fz-findings 포함)만 든 본문은 교훈 단서어가 함께 있어야 교훈이다 — 스킬 이름 ·
 #   경로를 적은 토픽 파일마다 Stop 을 1회 막던 오탐을 줄인다. ponytail: 단서어 없이 적은 fz 교훈은 놓친다(1회 알림 상실) — 놓친 사례가
 #   나오면 그 낱말을 LESSON_CUE 에 더한다(F-518 원래 사례 '교훈 · 미뤘다' 는 셀이 지킨다)
-FINDING_ID = re.compile(r"F-\d{3}")
+FINDING_ID = re.compile(r"F-\d{3,}")
 FZ_NAME = re.compile(r"fz-")
 LESSON_CUE = re.compile(r"교훈|놓[쳤친치]|결함|실패|오탐|누락|회귀|버그|틀렸|잘못|빠뜨|미뤘|lesson|missed|defect|regress|bug", re.I)
 LINK_OR_CODE = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`")   # F-565 — 링크 · 백틱 안의 스킬 이름은 교훈이 아니다
@@ -112,7 +112,7 @@ WRITE_OPS = {">", ">>", ">|", "&>", "&>>", "<>"}
 UNRESOLVED = re.compile(r"[*?\[{~]")                # 글롭 · 중괄호 · 물결 — 셸이 바꾸는 꼴은 경로로 읽지 않는다
 QUIET = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 MEMORY_PATH = re.compile(r"(^|/)\.claude/projects/[^/]+/memory/[^/]+\.md$")
-ENTRY_NAME = re.compile(r"^F-\d{3}[a-z]?[^/]*\.md$")
+ENTRY_NAME = re.compile(r"^F-\d{3,}[a-z]?[^/]*\.md$")
 COMMAND_NAME = re.compile(r"^\s*<command-name>\s*(\S+?)\s*</command-name>")
 PATH_KEYS = ("file_path", "notebook_path", "relative_path", "path", "filePath", "sourcePath", "destinationPath")
 TEXT_KEYS = ("content", "new_string", "new_source", "body", "repl", "new_content")
