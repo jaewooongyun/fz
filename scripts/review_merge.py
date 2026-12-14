@@ -64,6 +64,8 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
                싣고 disposition exclude · disposition_reason(= reason) · observation true 를 단다 — 등급 · 그룹 · 귀속 · verdict 대상 밖이고
                보고서는 report.exclude 에만 싣는다. Curate 커버리지(candidates ⊆ issues ∪ excluded ∪ covers)가 이 후보를 제외 표(E1~E8)로
                끌어올린다. 다섯 칸 중 하나라도 비면 거부 · 배열이 아니면 exit 2 · 관찰이 없으면 출력은 예전 그대로(새 키 없음).
+               reason 에 미측정 표지('재지 못' · '측정 안 함' · 'unmeasured')가 있으면 거부 — 잰 결과 없는 기각은 관찰이 아니라
+               재지 않은 전제다. 최상위 unverifiedPremises 로 옮긴다(F-1003)
                경로를 diff 에서 못 풀면(diff 밖 · 같은 basename 여럿) 거부하지 않고 pathNote 와 stderr 경고를 남긴다(스레드 대조에서 빠진다)
   사전 병합본   --out 의 파일 이름이 merged.json 이면 옆 merged-prethread.json 에 첫 병합본을 고정한다(F-643 — 스레드를 읽은 뒤
                재병합하면 사전 판이 덮였다). 같은 diff 의 고정본이 있으면 덮지 않는다 · 다른 diff 의 것(같은 작업 폴더의 지난 실행)은 바꾼다 ·
@@ -138,6 +140,7 @@ RULE_WORD_RE = re.compile(r"규칙|지침|컨벤션|(?i:\b(?:rules?|guidelines?|
 # ponytail: 한정어 목록이 상한이다 — 목록 밖 영역 규칙("the limit rule")은 여전히 rule-unsourced(cap suggestion · fail-closed 쪽)
 DOMAIN_RULE_RE = re.compile(r"(?i:\b(?:business|validation|domain|pricing|billing|matching|routing|parsing|retry|access|firewall)\s+rules?\b)"
                             r"|(?:업무|비즈니스|검증|도메인|정산|요금|과금|매칭|라우팅|파싱|재시도|접근)\s*규칙")
+UNMEASURED_RE = re.compile(r"재지\s*(?:못|않)|못\s*쟀|측정\s*(?:안\s*함|하지\s*(?:못|않))|unmeasured|not\s+measured", re.I)   # F-1003
 OBS_FIELDS = ("id", "file", "line_range", "what", "reason")   # Lead 관찰(F-643) — 위치가 없으면 기존 스레드와 대조하지 못한다
 MERGED_NAME, PRETHREAD_NAME = "merged.json", "merged-prethread.json"   # 피어 리뷰 병합본 고정 경로 · 그 옆 사전 병합본(F-643)
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -642,6 +645,10 @@ def observations(doc) -> list:
             miss = ["line_range(줄 번호)"]
         if miss:
             raise Reject(f"관찰 {str(o)[:80]} — {' · '.join(miss)} 가 비었다(observations[{{{', '.join(OBS_FIELDS)}}}] — 기각 사유 · 위치가 없으면 흔적이 아니다)")
+        um = UNMEASURED_RE.search(str(o["reason"]))
+        if um:
+            raise Reject(f"관찰 {o['id']} — reason 이 재지 못한 사유다({um.group(0)!r}). 잰 결과 없는 기각은 관찰이 아니라 재지 않은 전제다 — "
+                         "최상위 unverifiedPremises[{claim, …}] 로 옮긴다(F-1003)")
         out.append({"id": f"claude:{o['id']}", "source": "claude", "lens": "observation", "observation": True,
                     "file": o["file"], "line_range": o["line_range"], "title": o["what"],
                     "disposition": "exclude", "disposition_reason": o["reason"]})
@@ -1382,6 +1389,10 @@ def self_test() -> int:
              and raises(lambda: observations({"observations": {"O1": obs_in[0]}}), Unrun)
              and raises(lambda: merge([candidate(issue("O1"), "claude", "l")], [], [], texts, None, obs=observations({"observations": obs_in[:1]})), Reject)
              and raises(lambda: merge(claude, [], [{"target": "O1", "verdict": "agree"}], texts, None, obs=observations({"observations": obs_in[:1]})), Reject))
+        um = [dict(obs_in[0], reason=x) for x in ("재지 못했다 — 시뮬 없음", "측정 안 함", "unmeasured on device")]
+        case("f1003-merge-unmeasured-reject — observations reason 의 미측정 표지('재지 못' · '측정 안 함' · 'unmeasured')는 거부 · 잰 기각 사유는 그대로",
+             all(raises(lambda o=o: observations({"observations": [o]}), Reject) for o in um)
+             and len(observations({"observations": obs_in})) == len(obs_in))
         far = dict(obs_in[0], id="O3", file="nowhere.swift")
         r = merge(claude, [], [], texts, None, obs=observations({"observations": [obs_in[0], far]}))
         notes = {c["id"]: c.get("pathNote") for c in r["candidates"] if c.get("observation")}

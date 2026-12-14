@@ -11,7 +11,9 @@ issue(코멘트할 것) 필수:
                    (`pr.headSha` 는 게시 메타일 뿐이다 — 브랜치 대상은 pr 이 없다)
   bug              repro{status: reproduced | code-determined, how} · symptom_screen · symptom_reach
   structure|quality measure(관례 표본 N:M 필수 — 이번 형태 N : 다른 형태 M 을 센 수 · 중복 줄 수 · 결함 위험은 덧붙인다 ·
-                   측정값 없는 구조 제안은 E3 · N:M 이 없으면 위반 — 어느 쪽이 관례인지 세지 않은 비대칭 지적이다(F-053))
+                   측정값 없는 구조 제안은 E3 · N:M 이 없으면 위반 — 어느 쪽이 관례인지 세지 않은 비대칭 지적이다(F-053) ·
+                   '나머지' · '하나씩 분류하지는 않았다' 같은 미계수 표지가 있으면 위반 · 센 방법(백틱 명령 · 경로 · 전수)이 없으면 WARN(F-1003))
+  axis             있으면 render_review.AXES 중 하나 — 렌더러가 같은 집합으로 거부한다(F-1004)
   major 이상       chain[{step, grade: code | comment | inference}] — 인과 체인을 단계로 쪼개 근거 종류를 단다. 주석 · 추론 단계가
                    하나라도 있으면 major 이상 불가(F-116 — 주석 인용 단계 위에 선 major 가 회수됐다)
                    severity_basis{kind: output-change | path-only | zero-cases, note} — 무게의 근거. path-only(경로만) ·
@@ -34,6 +36,8 @@ issue(코멘트할 것) 필수:
                    E1 로 제외한다. final-state-ok 는 대상이 아니다. 한정은 review.json 이 아니라 원본에서 읽는다(F-644 — 병합기의 한정은
                    severity 만 깎고 Curate 에 닿지 않았다)
 excluded[]       {id, what, code E1~E8, reason} · E5 = duplicateOf(+선택 reply 답글 초안) · E8 = refute
+                 E5 duplicateOf 는 스레드(답글 포함) id 다 — 스레드 목록이 있으면 render_review.tid 로 접어 대조하고 맞는 id 가 없으면 위반(자유 글 ·
+                 F-1000 — 렌더러의 독립 발견 표가 짝을 못 찾아 '근접만' 으로 조용히 내렸다)
 산문 인용        issue comment · excluded reason · reply 의 `path:line[-line]` 을 review.json 폴더 head/<path> 원문과 대조한다 — 그 줄이 없거나
                  구간이 전부 빈 줄 · 주석 표지만 있는 줄(`///` · `//` · `#` 뒤에 아무것도 없다 — 빈 doc 줄)이면 위반 ·
                  그 항목에 citeExpect{"path:line": "토큰"} 을 적었으면 그 줄(구간)에 토큰이 있어야 하고 산문에 없는 키도 위반이다. 다른 커밋
@@ -112,6 +116,7 @@ sys.path.insert(0, SCRIPT_DIR)
 from check_synthesized import normalize  # noqa: E402 — 두 생산자 모양을 같은 규칙으로 읽는다(F-530)
 from check_evidence_slots import tier_file  # noqa: E402 — tier.txt 실측 형식을 한 파서로 읽는다(F-764)
 import review_brief  # noqa: E402 — 브리프 결속 · 판정 한계 보존을 세 소비자(정문 슬롯 · 이 검사기 · render)가 같은 함수로 잰다(C-4 · C-7)
+import render_review  # noqa: E402 — 스레드 id 접기(tid) · 축 이름(AXES)은 렌더러 한 곳에서 읽는다(F-1000 · F-1004)
 try:                                                       # 공용 토크나이저(F-458) — JS 템플릿 보간식 경계를 정한다
     import shell_tokens  # noqa: E402
 except Exception:                                          # noqa: BLE001 — 권한 · 구문 오류도 같다
@@ -138,6 +143,8 @@ MAJOR_UP = ("critical", "major")
 CHAIN_GRADES = ("code", "comment", "inference")
 BASIS_KINDS = ("output-change", "path-only", "zero-cases")
 NM_RE = re.compile(r"\d+\s*:\s*\d+")
+UNCOUNTED_RE = re.compile(r"하나씩\s*(?:분류|세)(?:하)?지(?:는|도)?\s*않|세지(?:는|도)?\s*않|나머지")   # 세지 않은 값을 센 것처럼 적은 표지(F-1003)
+METHOD_RE = re.compile(r"`[^`\n]+`|[\w.-]+/[\w./-]+|\b\w+\.[A-Za-z]{1,5}\b|\b(?:grep|rg|find|git|wc)\b|전수")   # 센 방법 — 명령 · 파일 · 집합(F-1003)
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # 제안 코드 식별자 대조에서 빼는 말 — 언어 키워드 · 흔한 표준 타입(트리에 없어도 실재한다). 그 밖 SDK 심볼은 symbol_notes 로 선언한다
 CODE_WORDS = frozenset(
@@ -963,6 +970,8 @@ def check_review(review: dict, base: pathlib.Path):
         k = i.get("kind")
         if k not in KINDS:
             bad.append(f"{iid}: kind 는 {' · '.join(KINDS)} 중 하나다 — {k!r}")
+        if "axis" in i and i["axis"] not in render_review.AXES:
+            bad.append(f"{iid}: axis 는 {' · '.join(render_review.AXES)} 중 하나다 — {i['axis']!r}(렌더러가 같은 집합으로 거부한다 · F-1004)")
         ev = [e for e in i.get("evidence") or [] if isinstance(e, str)]
         pinned = [m for m in (EVIDENCE_RE.match(e.strip()) for e in ev) if m]
         if not pinned:
@@ -979,6 +988,11 @@ def check_review(review: dict, base: pathlib.Path):
             bad.append(f"{iid}: {k} 제안은 measure(관례 표본 N:M · 중복 줄 수 · 결함 위험)가 필요하다 — 없으면 E3")
         elif k in ("structure", "quality") and not NM_RE.search(_txt(i.get("measure"))):
             bad.append(f"{iid}: measure 에 관례 표본 N:M 이 없다 — 이번 형태와 다른 형태를 센 수(N : M)를 적는다. 어느 쪽이 관례인지 세지 않은 비대칭 지적이다(F-053)")
+        elif k in ("structure", "quality") and UNCOUNTED_RE.search(_txt(i.get("measure"))):
+            bad.append(f"{iid}: measure 에 세지 않은 값의 표지({UNCOUNTED_RE.search(_txt(i.get('measure'))).group(0)!r})가 있다 — N:M 양쪽을 "
+                       "센 수로 적거나, 세지 못했으면 E3 로 제외한다(F-1003)")
+        elif k in ("structure", "quality") and not METHOD_RE.search(_txt(i.get("measure"))):
+            warn.append(f"{iid}: measure N:M 옆에 센 방법(백틱 명령 · 파일 경로 · 전수 집합)이 없다(F-1003)")
         if declared and k in ("structure", "quality"):
             bad.extend(target_fit_problems(i))
             cb = i.get("conventionBasis") if isinstance(i.get("conventionBasis"), dict) else {}
@@ -1072,6 +1086,10 @@ def check_review(review: dict, base: pathlib.Path):
             bad.append(f"excluded {xid}: reason 이 없다")
         if x.get("code") == "E5" and not x.get("duplicateOf"):
             bad.append(f"excluded {xid}: E5 는 duplicateOf(스레드 id)가 필요하다")
+        elif x.get("code") == "E5" and threads is not None \
+                and render_review.tid(x["duplicateOf"]) not in {render_review.tid(c["id"]) for c in threads if c.get("id") is not None}:
+            bad.append(f"excluded {xid}: E5 duplicateOf {x['duplicateOf']!r} 가 기존 스레드(답글 포함) id 가 아니다 — 맨 id(숫자 · `#` 를 붙인 숫자)만 "
+                       "적는다. 자유 글이면 렌더러의 독립 발견 표가 짝을 못 찾는다(F-1000)")
         if x.get("code") == "E8" and not _txt(x.get("refute")):
             bad.append(f"excluded {xid}: E8 은 refute(반박 근거)가 필요하다")
     # 산문 속 줄 인용(F-645) — issue comment · excluded reason · reply 의 `path:line` 을 head/ 원문(없으면 대상 sha 트리 · F-900)과 대조한다
@@ -1779,6 +1797,49 @@ def self_test() -> int:
              [g[0] for g in got] == [OK, VIOLATION, OK, OK, OK, VIOLATION, OK] and any("GPT 원문" in b for b in got[1][1])
              and any("옛 병합본" in w for w in got[4][2]) and any("GPT 원문" in b for b in got[5][1]),
              [(g[0], g[1][:1], g[2][:1]) for g in got])
+        # F-1000 — E5 duplicateOf 는 렌더러와 같은 tid 로 접어 스레드(답글 포함) id 와 대조한다
+        TH = {"status": "ok", "comments": [{"id": 4886195088, "path": "src/z.swift", "line": 5}, {"id": 77, "path": "src/z.swift", "line": 40},
+                                           {"id": 78, "in_reply_to_id": 77, "path": "src/z.swift", "line": 40}]}
+        dup = lambda v: mod(excluded=[{"id": "claude:C2", "what": "w", "code": "E5", "reason": "같은 스레드", "duplicateOf": v},   # noqa: E731
+                                      BASE["excluded"][1]])
+        r = run(dup("coderabbitai inline 4886195088 (같은 지적)"), threads=TH)
+        case("f1000-e5-free-text-violation", r[0] == VIOLATION and any("F-1000" in b for b in r[1]), r[1])
+        r = run(dup(4886195088), threads=TH)
+        case("f1000-e5-bare-id-pass", r[0] == OK, r[1])
+        r = run(dup(99), threads=TH)
+        case("f1000-e5-unknown-id-violation", r[0] == VIOLATION and any("F-1000" in b for b in r[1]), r[1])
+        got = [run(dup(v), threads=TH)[:2] for v in ("#0077", 78, "77", 77.0)]   # '#' · 앞 0 · 답글 id · 문자열 · 실수
+        case("f1000-e5-normalized-id-pass", all(g[0] == OK for g in got), got)
+        # 렌더러 tid 는 모듈 수준 하나 — prethread_info 가 지역 정의 없이 그 이름을 부르고, 검사기도 같은 함수를 부른다
+        co = render_review.prethread_info.__code__
+        nested = [c.co_name for c in co.co_consts if hasattr(c, "co_name")]
+        saved = render_review.tid
+        try:
+            render_review.tid = lambda v: "same"   # 모든 표기를 한 값으로 — 검사기가 이 함수를 부르면 99 도 통과한다
+            r = run(dup(99), threads=TH)
+        finally:
+            render_review.tid = saved
+        case("f1000-tid-shared-module-level", "tid" not in nested and "tid" in co.co_names and r[0] == OK, (nested, r[1]))
+        # F-1003 — measure N:M 의 센 방법 · 미계수 표지
+        sq = lambda m: mi(kind="structure", repro=None, measure=m)   # noqa: E731
+        r = run(sq("관례 3:8"))
+        case("f1003-nm-no-method-warn", r[0] == OK and any("F-1003" in w for w in r[2]), r[2])
+        got = [run(sq(m))[:3] for m in ("관례 3:8 — `rg -c 'Font.custom' Sources/` 로 셈", "관례 3:8 — Sources/Views/ 전수")]
+        case("f1003-nm-with-method-pass", all(g[0] == OK and not any("F-1003" in w for w in g[2]) for g in got), got)
+        got = [run(sq(m))[:2] for m in ("관례 3:8 — 8 은 나머지(`rg` 결과)", "관례 3:8 — 하나씩 분류하지는 않았다 · `rg`")]
+        case("f1003-uncounted-marker-violation", all(g[0] == VIOLATION and any("F-1003" in b for b in g[1]) for g in got), got)
+        # F-1004 — axis 는 렌더러의 AXES 한 곳에서 읽는다(복제한 배열이면 원본을 바꿔도 판정이 안 따라온다)
+        r = run(mi(axis="idiom"))
+        case("f1004-craft-axis-violation", r[0] == VIOLATION and any("F-1004" in b for b in r[1]), r[1])
+        r = run(mi(axis="structure"))
+        case("f1004-enum-axis-pass", r[0] == OK, r[1])
+        saved = render_review.AXES
+        try:
+            render_review.AXES = saved + ("idiom",)
+            r = run(mi(axis="idiom"))
+        finally:
+            render_review.AXES = saved
+        case("f1004-axes-follow-source", r[0] == OK, r[1])
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

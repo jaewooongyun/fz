@@ -530,6 +530,16 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
     return "\n".join(lines).rstrip() + "\n"
 
 
+def tid(v) -> str:
+    """스레드 id 표기(`104` · `"104"` · `"#<id>"` · `104.0`)를 한 꼴로. 독립 발견 표와 Curate 검사기의 E5 duplicateOf 대조(F-1000)가
+    같은 함수로 짝짓는다 — 둘이 다르게 접으면 검사기는 통과시키고 표는 짝을 못 찾는다."""
+    k = str(v).strip().lstrip("#")
+    try:
+        return str(int(float(k)))
+    except (ValueError, OverflowError):   # 자유 글 · 'inf' 꼴
+        return k
+
+
 def prethread_info(base: Path, ccw, diff: Path | None = None, excluded=None) -> dict | None:
     """'기존 스레드 대비 독립 발견' 재료(F-643) — diff 줄 스레드(첫 코멘트 · 답글은 같은 스레드)마다 스레드를 읽기 전 첫 병합본
     (review_merge.py 가 고정한 merged-prethread.json)에 그 스레드와 같은 지적이 있었나. 스레드를 못 읽었거나 diff 줄 스레드가
@@ -564,12 +574,6 @@ def prethread_info(base: Path, ccw, diff: Path | None = None, excluded=None) -> 
         return dict(pt, why=f"{PRETHREAD} 없음 — 스레드를 읽기 전 병합본이 없는 경로다(병합 없이 Curate · 병합 출력이 merged.json 이 아님)")
     except (OSError, ValueError) as e:
         return dict(pt, why=f"{PRETHREAD} 를 읽지 못했다({type(e).__name__})")
-    def tid(v):   # 스레드 id 표기(`104` · `"104"` · `"#<id>"` · `104.0`)를 한 꼴로
-        k = str(v).strip().lstrip("#")
-        try:
-            return str(int(float(k)))
-        except ValueError:
-            return k
     root = {}   # 답글 id → 루트 스레드 id — Curate 가 답글 id 를 duplicateOf 로 적어도 그 스레드 행에 센다(셋째 검증 #12)
     for c in threads or []:
         if c.get("id") is not None:
