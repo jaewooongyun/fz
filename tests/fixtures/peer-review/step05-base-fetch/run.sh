@@ -61,10 +61,11 @@ export HOME="$TMP/home" GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CEILING_DIRECTORIES
 PR=7
 
-# ── gh shim — 고정 응답. 지원: `pr view 7 --json <필드,…> [-q|--jq .<필드>]` · `pr diff 7` ──
+# ── gh shim — 고정 응답. 지원: `pr view 7 --json <필드,…> [-q|--jq .<필드>] [-R|--repo <owner/repo>]` · `pr diff 7` ──
+#    --repo 는 pr.json url 의 owner/repo 와 같아야 한다 — 공용 shim(tests/fixtures/peer-review/_shim/gh)과 같은 대조(F-997 · F-1040)
 cat > "$TMP/shim/gh" <<'SHIM'
 #!/usr/bin/env python3
-import json, os, sys
+import json, os, re, sys
 d, pr = os.environ["FZ_STEP05_CELL"], os.environ["FZ_STEP05_PR"]
 log = open(os.path.join(d, "gh-calls.log"), "a", encoding="utf-8")
 a = sys.argv[1:]
@@ -93,12 +94,14 @@ if a == ["pr", "diff", pr]:
     sys.stdout.write(open(os.path.join(d, "pr.diff"), encoding="utf-8").read())
     sys.exit(0)
 if a[:3] == ["pr", "view", pr]:
-    fields, jq, i, rest = None, None, 0, a[3:]
+    fields, jq, repo, i, rest = None, None, None, 0, a[3:]
     while i < len(rest):
         if rest[i] == "--json" and i + 1 < len(rest):
             fields, i = rest[i + 1].split(","), i + 2
         elif rest[i] in ("-q", "--jq") and i + 1 < len(rest):
             jq, i = rest[i + 1], i + 2
+        elif rest[i] in ("-R", "--repo") and i + 1 < len(rest):
+            repo, i = rest[i + 1], i + 2
         else:
             bad("미지원 인자 " + rest[i])
     if not fields:
@@ -107,6 +110,9 @@ if a[:3] == ["pr", "view", pr]:
     if unknown:
         bad('Unknown JSON field: "%s"' % unknown[0])
     vals = json.load(open(os.path.join(d, "pr.json"), encoding="utf-8"))
+    m = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/", vals.get("url") or "")
+    if repo is not None and (m is None or repo != m.group(1)):
+        bad("--repo %s 가 PR url 의 저장소와 다르다" % repo)
     out = {f: vals.get(f) for f in fields}
     if jq is None:
         print(json.dumps(out))
