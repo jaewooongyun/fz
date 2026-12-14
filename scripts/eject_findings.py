@@ -1070,7 +1070,8 @@ def _index_check(root: pathlib.Path, idx: pathlib.Path, fm: dict, recur, new_cla
             return True, f"--recur {recur} — entries · .archive 어디에도 없다", None
         if theirs != fclass:
             return True, f"--recur {recur} 의 failure_class `{theirs}` ≠ 새 엔트리 `{fclass}` — 같은 유형으로 맞추거나 --new-class", None
-        if fm.get("recurs_of") and not str(fm["recurs_of"]).lstrip("[ ").startswith(recur):
+        # 첫 ID 를 위생 검사와 같은 규칙으로 읽어 같은가를 본다 — 접두 비교면 4자리 ID(F-1047)가 3자리 --recur(F-104)에 붙는다
+        if fm.get("recurs_of") and _hygiene_module()._recurs({"recurs_of": str(fm["recurs_of"])}) != recur:
             return True, f"frontmatter recurs_of `{fm['recurs_of']}` ≠ --recur {recur}", None
         return True, None, None
     table, arc = {cls for _, cls in rows}, _archived_classes(root)
@@ -2885,6 +2886,14 @@ def _self_test_cases(fake: dict):
         rc, _o, err = run_out(lambda: new_entry(b, "dup", draft2(tmp, "base-class"), new_class=True))
         assert rc == REJECT and "이미 있다" in err, f"⛔ 있는 유형에 --new-class rc={rc} · {err!r}"
 
+    def c_f1035_recur_id_exact(tmp):
+        """frontmatter recurs_of 첫 ID 가 --recur 와 같아야 쓴다 — 접두만 같은 ID(F-0012 대 --recur F-001)는 거부 · 같은 ID 는 통과."""
+        a = reg2(pathlib.Path(tmp) / "a", classes=["| `base-class` | F-001 | 1 | 비고 |"])
+        rc, _o, err = run_out(lambda: new_entry(a, "pre", draft2(tmp, "base-class", extra="recurs_of: F-0012\n"), recur="F-001"))
+        assert rc == REJECT and "≠ --recur F-001" in err and not (a / "entries" / "F-002-pre.md").exists(), f"⛔ 접두 recurs_of rc={rc} · {err!r}"
+        rc, _o, err = run_out(lambda: new_entry(a, "same", draft2(tmp, "base-class", extra="recurs_of: [F-001]\n"), recur="F-001"))
+        assert rc == OK, f"⛔ 같은 recurs_of rc={rc} · {err!r}"
+
     def c_f1035_index_both_tables(tmp):
         """대기열 표 끝에 8열 행 · 유형 표에 행 — 다른 절에 넣지 않는다 · 한 줄 기본값 = 제목의 ` — ` 앞."""
         root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"],
@@ -2957,7 +2966,7 @@ def _self_test_cases(fake: dict):
 
     for n, f in [("s3-new-entry-owner-vocab", c_s3_new_entry_owner),
                  ("f1035-excl-next-id", c_f1035_excl_next_id), ("f1035-class-overlap-needs-choice", c_f1035_class_overlap),
-                 ("f1035-recur-vs-new-class", c_f1035_recur_vs_new_class), ("f1035-index-both-tables", c_f1035_index_both_tables),
+                 ("f1035-recur-vs-new-class", c_f1035_recur_vs_new_class), ("f1035-recur-id-exact", c_f1035_recur_id_exact), ("f1035-index-both-tables", c_f1035_index_both_tables),
                  ("f1035-overlap-sees-archived-class", c_f1035_archived_class),
                  ("f1035-index-fail-rollback", c_f1035_index_fail_rollback), ("f1035-reobserve-section-and-date", c_f1035_reobserve),
                  ("f1035-prune-type-table", c_f1035_prune_type_table)]:
