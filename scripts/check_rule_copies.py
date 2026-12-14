@@ -11,7 +11,7 @@
 
 검사 (위반마다 `VIOLATION <검사>: …`)
   guard-matcher   guard.py 의 쓰기 · agent 도구 이름이 hooks.json PreToolUse matcher 에 걸린다 · 쓰기 도구는 PostToolUse 에도
-  id-grammar      scripts · skills/*/scripts · mods/*/hooks 의 `F-\\d{` 정규식 리터럴이 같은 자릿수({3}) ·
+  id-grammar      scripts · skills/*/scripts · mods/*/hooks 의 `F-\\d{` · `F-(\\d{` 정규식 리터럴이 같은 자릿수({3}) ·
                   ID 를 끝까지 읽는 자리(뒤가 \\Z · $ · \\b · - · \\s · \\*)는 접미 `[a-z]?` 까지 같은 문법
   skill-dup       skills/*/SKILL.md 에서 300B 이상 줄이 두 스킬 이상에 글자 그대로 있으면 허용 목록
                   (tests/fixtures/lint/skill-dup-allow.tsv · `sha12<TAB>스킬,…<TAB>사유`)에 있어야 하고,
@@ -115,7 +115,7 @@ def check_guard(root: Path) -> list[str]:
     return out
 
 
-ID_LIT = re.compile(r"F-\\d(\{[^}]*\}|\+|\*)")
+ID_LIT = re.compile(r"F-\(?\\d(\{[^}]*\}|\+|\*)")   # `F-(\d{…})` 캡처 꼴도 사본이다(번호 배정 NUM_OF 가 이 꼴로 빠져 있었다)
 ID_FULL_TAIL = re.compile(r"^(?:\\Z|\$|\\b|-|\\s|\\\*)")
 
 
@@ -364,7 +364,10 @@ def self_test() -> int:
                                     "scripts/b.py": 'ID = re.compile(r"^F-\\d{3,4}[a-z]?$")\n'}, check_id_grammar, True)
     case("f557-id-suffix-missing", {"scripts/a.py": 'ID = re.compile(r"F-\\d{3}\\Z")\n'}, check_id_grammar, True)
     case("f557-id-prefix-use-ok", {"scripts/a.py": 'P = re.compile(r"^F-\\d{3}")\nQ = re.compile(r"fz-|F-\\d{3}|x")\n'
-                                                   'ID = re.compile(r"^(F-\\d{3}[a-z]?)-[a-z0-9-]+$")\n'}, check_id_grammar, False)
+                                                   'ID = re.compile(r"^(F-\\d{3}[a-z]?)-[a-z0-9-]+$")\n'
+                                                   'N = re.compile(r"^F-(\\d{3})[a-z]?-")\n'}, check_id_grammar, False)
+    # 괄호 꼴(`F-(\\d…`) 사본도 자릿수를 대조한다 — 옛 ID_LIT 은 이 꼴을 못 봤다
+    case("capture-form-seen", {"scripts/a.py": 'N = re.compile(r"^F-(\\d+)[a-z]?-")\n'}, check_id_grammar, True)
 
     long_line = "가" * 120
     sk = lambda a, b: {"skills/x/SKILL.md": f"# x\n{a}\n", "skills/y/SKILL.md": f"# y\n{b}\n"}
