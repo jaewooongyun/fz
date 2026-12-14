@@ -57,6 +57,7 @@ import argparse
 import contextlib
 import fcntl
 import glob
+import hashlib
 import importlib.util
 import io
 import json
@@ -1447,6 +1448,75 @@ def _tracked_census(args) -> bool:
     return count
 
 
+def _zsh_nosplit(src: str, toks):
+    """zsh 가 나누지 않는 자리의 맨 변수 원문 — 없으면 None. src = toks 의 원문(명령 · 스크립트 본문).
+    자리: 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 원문에서 공백 든 글자 값을 따로 대입한 변수의
+    따옴표 없는 인자(F-1019 재관측 3 — 앞에 붙인 대입 `V="a b" cmd $V` 는 두 셸 모두 옛 값으로 펼치므로 보지 않는다).
+    `이름=(…)` 배열로 둔 변수는 뺀다(zsh 배열은 원소로 펼친다)."""
+    arrays = set(re.findall(r"(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=\(", src))
+
+    def raw(w):
+        return src[w.start:w.end] if isinstance(w.start, int) and isinstance(w.end, int) else ""
+
+    def bare(w):
+        return ZSH_BARE_VAR.fullmatch(raw(w)) and raw(w).strip("${}") not in arrays
+    spaced = {}
+    for ws, _, _ in shell_tokens.simple_commands(toks):
+        if ws and all(w.assign for w in ws):
+            for w in ws:
+                n, _, v = w.text.partition("=")
+                if not w.expands and re.search(r"\s", v) and isinstance(w.start, int):
+                    spaced[n] = w.start
+    for x in shell_tokens.commands(toks):
+        if x.unsure or x.name is None:
+            continue
+        if x.name.expands and bare(x.name):
+            return raw(x.name)
+        if x.name.text == "set" and x.args and x.args[0].text == "--":
+            w = next((a for a in x.args[1:] if bare(a)), None)
+            if w is not None:
+                return raw(w)
+        w = next((a for a in x.args if bare(a) and isinstance(a.start, int)
+                  and spaced.get(raw(a).strip("${}"), a.start) < a.start), None)
+        if w is not None:
+            return raw(w)
+    m = ZSH_FOR_BARE.search(re.sub(r"'[^']*'", "''", src))
+    if m and m.group(1).strip("${}") not in arrays:
+        return m.group(1)
+    return None
+
+
+def _zsh_script_nosplit(cmd: str, toks, cwd):
+    """F-1019 — 같은 명령이 zsh 로 돌리는 스크립트(`source` · `.` · `zsh` 의 첫 파일 인자) 본문에서 `_zsh_nosplit`.
+    본문 = 같은 명령의 작은따옴표 · 큰따옴표 heredoc(`<<'EOF'`)이 `>` 로 쓴 파일 · 없으면 디스크 파일(256KiB 까지 · 못 읽으면 건너뛴다).
+    따옴표 없는 heredoc 은 쓰는 셸이 `$x` 를 먼저 펼치므로 본문이 파일과 달라 보지 않는다. `bash` · `sh` 로 돌리면 그 셸이 나눈다 — 보지 않는다."""
+    cs = shell_tokens.commands(toks)
+    written = {}
+    for x in cs:
+        hd = next((r.heredoc for r in x.redirs if r.heredoc and r.heredoc.get("quoted")), None)
+        for r in x.redirs if hd else ():
+            if r.op in (">", ">|", ">>") and r.target is not None and not r.target.expands:
+                written[r.target.text] = hd.get("body") or ""
+    for x in cs:
+        if x.unsure or x.name is None or x.name.expands or os.path.basename(x.name.text) not in ("source", ".", "zsh"):
+            continue
+        a = next((w for w in x.args if not w.text.startswith("-")), None)
+        if a is None or a.expands:
+            continue
+        body = written.get(a.text)
+        if body is None:
+            f = a.text if a.text.startswith("/") else os.path.join(cwd, a.text) if isinstance(cwd, str) and cwd.startswith("/") else None
+            try:
+                body = open(f, encoding="utf-8", errors="replace").read(262144) if f else ""
+            except OSError:
+                continue
+        bt = shell_tokens.lex(body)
+        w = None if shell_tokens.is_unknown(bt) else _zsh_nosplit(body, bt)
+        if w:
+            return f"{os.path.basename(a.text)} 본문 {w}"
+    return None
+
+
 def _pitfall_hits(cmd: str, cwd) -> list:
     toks = shell_tokens.lex(cmd)
     if shell_tokens.is_unknown(toks):
@@ -1523,23 +1593,10 @@ def _pitfall_hits(cmd: str, cwd) -> list:
                 hits.append(("subscript", m.group(0)[:-1]))
                 break
     zsh = os.path.basename(os.environ.get("SHELL") or "") == "zsh"   # F-735 · F-772 — bash 에서는 맞는 코드다(셋째 검증 #8)
-    arrays = set(re.findall(r"(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=\(", cmd))   # `L=(a b)` — zsh 배열은 원소로 펼친다(셋째 검증 #9)
-    for x in (shell_tokens.commands(toks) if zsh else []):   # F-735 — 모든 깊이(치환 안 포함)
-        if x.unsure or x.name is None:
-            continue
-        raw = lambda w: cmd[w.start:w.end] if isinstance(w.start, int) and isinstance(w.end, int) else ""
-        if x.name.expands and ZSH_BARE_VAR.fullmatch(raw(x.name)) and raw(x.name).strip("${}") not in arrays:
-            hits.append(("zsh-nosplit", raw(x.name)))
-            break
-        if x.name.text == "set" and x.args and x.args[0].text == "--":
-            w = next((a for a in x.args[1:] if ZSH_BARE_VAR.fullmatch(raw(a)) and raw(a).strip("${}") not in arrays), None)
-            if w is not None:
-                hits.append(("zsh-nosplit", raw(w)))
-                break
-    if zsh and not any(k == "zsh-nosplit" for k, _ in hits):
-        m = ZSH_FOR_BARE.search(re.sub(r"'[^']*'", "''", cmd))
-        if m and m.group(1).strip("${}") not in arrays:
-            hits.append(("zsh-nosplit", m.group(1)))
+    if zsh:                                        # F-735 · F-1019 — 모든 깊이(치환 안 포함) · 같은 명령이 zsh 로 돌리는 스크립트 본문
+        w = _zsh_nosplit(cmd, toks) or _zsh_script_nosplit(cmd, toks, cwd)
+        if w:
+            hits.append(("zsh-nosplit", w))
     for t in (_deep(toks) if zsh else []):         # F-772 — 같은 방식(작은따옴표 밖 원문)으로 zsh 수식어
         if isinstance(t, shell_tokens.Word) and isinstance(t.start, int) and isinstance(t.end, int):
             m = ZSH_MODIFIER.search(re.sub(r"'[^']*'", "", cmd[t.start:t.end]))
@@ -1601,7 +1658,7 @@ def pitfall_hits(cmd, cwd) -> list:
         glob — 따옴표 밖 글롭이 지금 아무것도 맞추지 않거나 펼침을 품었다 · cd — 서브셸 밖 cd · pushd 바로 뒤 `&&` ·
         shared-rm — 맨 바깥 rm 이 공용 임시 폴더(/tmp · /private/tmp · /var/folders · $TMPDIR) 아래를 따옴표 밖 글롭으로 지운다(F-640) ·
         tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611) ·
-        zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
+        zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 명령에서 공백 값을 따로 대입한 변수의 인자 · 같은 명령이 source · . · zsh 로 돌리는 스크립트 본문(F-1019) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · `bash|sh X.sh` 스크립트 본문 — F-857) · py-long-utf8 — python heredoc · -c 소스에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
@@ -1772,6 +1829,8 @@ def trim(st: dict) -> None:
         del st["turns"][k]
     st["fingerprints"] = st["fingerprints"][-4 * KEEP_PROMPTS:]
     st["warned"] = st["warned"][-4 * KEEP_PROMPTS:]
+    if isinstance(st.get("ctx_warned"), list):     # F-1036 — 모델 칸 키는 따로 자른다(사용자 억제 키를 밀어내지 않는다)
+        st["ctx_warned"] = st["ctx_warned"][-4 * KEEP_PROMPTS:]
 
 
 # ── 결정 ───────────────────────────────────────────────────────────
@@ -1786,18 +1845,35 @@ def warn_once(st: dict, key: str, text: str):
     return {"systemMessage": text}
 
 
-def pitfall_warn(out, st: dict, pid, hits):
-    """T-pitfall 경고를 결정에 붙인다 — prompt · 꼴마다 1회(warn_once). 기존 systemMessage 는 뒤에 잇고 결정(deny · ask)은 그대로 둔다."""
-    msgs = []
+def pitfall_warn(out, st: dict, pid, hits, cmd=""):
+    """T-pitfall 경고를 결정에 붙인다 — 두 칸이다. 결정(deny · ask)은 그대로 둔다.
+    사용자 화면 `systemMessage` = prompt · 꼴마다 1회(warn_once · 기존 systemMessage 뒤에 잇는다).
+    모델 칸 `hookSpecificOutput.additionalContext` = 명령 · 꼴마다 1회(F-1036 — systemMessage 는 모델에 닿지 않는다 · 2026-12-15
+    `claude -p` 실측). 같은 prompt 의 다른 명령에도 다시 싣고, 같은 명령 문자열 재시도에는 싣지 않는다. 키는 `st['ctx_warned']` 에
+    따로 둔다 — 모델 칸 키가 많아도 사용자 억제 키(`st['warned']`)를 밀어내지 않는다."""
+    if not isinstance(st.get("ctx_warned"), list):
+        st["ctx_warned"] = []
+    h = hashlib.sha1(cmd.encode("utf-8", "replace")).hexdigest()[:12] if isinstance(cmd, str) else ""
+    msgs, ctx = [], []
     for k, w in dict.fromkeys(hits):
-        m = warn_once(st, f"pitfall:{pid}:{k}", PITFALL_TEXT[k] % w)
-        if m and m["systemMessage"] not in msgs:
-            msgs.append(m["systemMessage"])
-    if not msgs:
+        text = PITFALL_TEXT[k] % w
+        if warn_once(st, f"pitfall:{pid}:{k}", text) and text not in msgs:
+            msgs.append(text)
+        if f"{h}:{k}" not in st["ctx_warned"]:
+            st["ctx_warned"].append(f"{h}:{k}")
+            if text not in ctx:
+                ctx.append(text)
+    if not (msgs or ctx):
         return out
-    text = f"{WARN_PITFALL} — " + " · ".join(msgs) + " · 막지 않는다"
     out = dict(out or {})
-    out["systemMessage"] = " · ".join(x for x in (out.get("systemMessage"), text) if x)
+    if msgs:
+        text = f"{WARN_PITFALL} — " + " · ".join(msgs) + " · 막지 않는다"
+        out["systemMessage"] = " · ".join(x for x in (out.get("systemMessage"), text) if x)
+    if ctx:
+        hso = {"hookEventName": "PreToolUse", **(out.get("hookSpecificOutput") or {})}
+        add = f"{WARN_PITFALL} — " + " · ".join(ctx) + " · 막지 않는다(이 명령을 그대로 둘지 고쳐 다시 돌릴지 정한다)"
+        hso["additionalContext"] = "\n".join(x for x in (hso.get("additionalContext"), add) if x)
+        out["hookSpecificOutput"] = hso
     return out
 
 
@@ -2170,7 +2246,7 @@ def run(stdin_text: str, env) -> tuple:
             st = load_state(path)
             out = handle(inp, env, st, off, sid)
             if tp:
-                out = pitfall_warn(out, st, inp.get("prompt_id"), tp)
+                out = pitfall_warn(out, st, inp.get("prompt_id"), tp, cmd)
             trim(st)
             save_state(path, st)
     except LockTimeout:
@@ -2180,7 +2256,8 @@ def run(stdin_text: str, env) -> tuple:
     except Exception as e:                         # noqa: BLE001 — 훅은 세션을 막지 않는다
         return fast or "", f"fz-guard diag: 내부 오류 {type(e).__name__} — 통과(fail-open)"
     if pp and ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision") != "deny":
-        out = {**(out or {}), **pp}               # 보호 경로 ask 는 P4 deny 를 덮지 않는다
+        hso = {**((out or {}).get("hookSpecificOutput") or {}), **pp["hookSpecificOutput"]}
+        out = {**(out or {}), **pp, "hookSpecificOutput": hso}   # 보호 경로 ask 는 P4 deny 를 덮지 않는다 · 모델 칸 경고(additionalContext)는 남긴다(F-1036)
     return (json.dumps(out, ensure_ascii=False) if out else ""), (diag if fast is not None else "")
 
 
@@ -2924,6 +3001,72 @@ def self_test() -> int:
         case("t-pitfall-zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록은 zsh 가 나누지 않아 경고한다 · 따옴표 · 인자 자리 · `\"$@\"` · `${=…}` 는 조용하다(F-735)",
              all(any(k == "zsh-nosplit" for k, _ in h) for _, h in got_pos)
              and all(not any(k == "zsh-nosplit" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
+
+    def ctx(o):
+        return ((o or {}).get("hookSpecificOutput") or {}).get("additionalContext") or ""
+
+    @cell
+    def f1036_ctx():
+        # F-1036 — 셸 함정 경고는 모델 칸(additionalContext)에도 간다 · systemMessage 는 사용자 화면뿐(2026-12-15 claude -p 실측)
+        s = S("f1036a")
+        s.prompt("근거를 찾아 줘", "p1")
+        a = bash_at(s, "cd sub && ls", cwd=str(tp_root))
+        b = bash_at(s, "cd sub && pwd", cwd=str(tp_root))
+        again = bash_at(s, "cd sub && pwd", cwd=str(tp_root))
+        case("f1036-ctx-each-command — 같은 prompt 안 다른 두 명령의 같은 꼴은 둘 다 additionalContext 에 경고 1줄(F-1036)",
+             ctx(a).count(WARN_PITFALL) == 1 and ctx(b).count(WARN_PITFALL) == 1, (a, b))
+        case("f1036-sysmsg-once-per-kind — 사용자 화면 systemMessage 는 prompt · 꼴마다 첫 호출만(그대로)", bool(pit(a)) and not pit(b), (a, b))
+        case("f1036-ctx-same-command-once — 같은 명령 문자열 재시도는 모델 칸에 다시 싣지 않는다", not ctx(again), again)
+        st = fresh()
+        for i in range(4 * KEEP_PROMPTS + 8):
+            pitfall_warn(None, st, "p1", [("cd", "cd sub")], f"cd sub && ls {i}")
+        trim(st)
+        case("f1036-ctx-state-separate — 모델 칸 키가 상한을 넘어도 사용자 억제 키(pitfall:<prompt>:<꼴>)는 남는다 · 모델 칸 키도 상한 안",
+             "pitfall:p1:cd" in st["warned"] and len(st["ctx_warned"]) == 4 * KEEP_PROMPTS, (st["warned"][-3:], len(st["ctx_warned"])))
+        k = S("f1036k", FZ_GUARD_PROTECTED=prot)
+        k.prompt("분석해줘", "p1")
+        ask = bash_at(k, "cd $X && ls")
+        case("f1036-ctx-merge-ask — 보호 경로 ask 와 합쳐도 결정과 additionalContext 가 함께 남는다",
+             kind(ask) == "ask" and WARN_PITFALL in ctx(ask), ask)
+        w = fz("f1036d")
+        deny = w.pre("Bash", {"command": "cd sub && echo x > a.txt"})
+        case("f1036-ctx-merge-deny — P4 deny 와 합쳐도 결정과 additionalContext 가 함께 남는다",
+             kind(deny) == "deny" and WARN_PITFALL in ctx(deny), deny)
+        with login_shell("/bin/zsh"):
+            r = S("f1036r")
+            r.prompt("PR 만들어 줘", "p1")
+            real = bash_at(r, 'gh pr create --base main --head "$U:feature/x" --title t --body b')
+        case("f1036-real-f1008 — F-1008 실제 꼴(`--head \"$U:f…\"`)에 additionalContext 경고(zsh 수식어)",
+             WARN_PITFALL in ctx(real) and "$U:f" in ctx(real), real)
+
+    @cell
+    def f1019_script_and_args():
+        sc = tmp / "f1019"
+        sc.mkdir(exist_ok=True)
+        disk = sc / "disk.sh"
+        disk.write_text("xy=$(echo 1 2)\nset -- $xy\necho \"$1\"\n", encoding="utf-8")
+        f = str(sc / "w.sh")
+        hd = "cat > {f} <<'EOF'\nxy=$(echo 1 2)\nset -- $xy\nEOF\n{run} {f}"
+
+        def zs(c):
+            return any(k == "zsh-nosplit" for k, _ in pitfall_hits(c, str(sc)))
+        with login_shell("/bin/zsh"):
+            got = {r: zs(hd.format(f=f, run=r)) for r in ("source", ".", "zsh", "bash")}
+            on_disk = zs(f"source {disk}")
+            lit, quoted = zs('D="a b c"; grep -rl x $D'), zs('D="a b c"; grep -rl x "$D"')
+            prefix, plain = zs('D="a b" grep -rl x $D'), zs('D=abc; grep -rl x $D')
+        with login_shell("/bin/bash"):
+            b_lit, b_src = zs('D="a b c"; grep -rl x $D'), zs(hd.format(f=f, run="source"))
+        case("f1019-heredoc-source-zsh — zsh 에서 같은 명령의 따옴표 heredoc 이 쓴 파일을 source 로 돌리면 본문의 `set -- $x` 를 경고한다", got["source"], got)
+        case("f1019-heredoc-dot-zsh — 같은 꼴을 `.` 로 돌려도 경고한다", got["."], got)
+        case("f1019-heredoc-zsh-cmd — 같은 꼴을 `zsh 파일` 로 돌려도 경고한다", got["zsh"], got)
+        case("f1019-heredoc-bash-clean — `bash 파일` 은 bash 가 나눈다 — 경고 없음 · 세션 셸이 bash 면 source 도 없음",
+             not got["bash"] and not b_src, (got, b_src))
+        case("f1019-source-file-zsh — 디스크 파일을 source 하면 본문을 읽어 경고한다", on_disk, on_disk)
+        case("f1019-arg-split-literal — 같은 명령에서 공백 든 값을 따로 대입한 변수를 따옴표 없이 인자로 쓰면 zsh 에서 경고(재관측 3) · "
+             "앞에 붙인 대입 · 공백 없는 값은 조용하다", lit and not prefix and not plain, (lit, prefix, plain))
+        case("f1019-arg-quoted-clean — 따옴표 친 인자는 경고 없음", not quoted, quoted)
+        case("f1019-arg-bash-clean — 세션 셸이 bash 면 경고 없음", not b_lit, b_lit)
 
     @cell
     def tpit_runner_tail():
