@@ -16,6 +16,10 @@
     러너 실행기) · 그 스크립트를 부르는 코드(scripts/ · tests/lib/ · hooks/)가 다시 불리는 스크립트(묶음 한 단계 밖으로 닿는다) ·
     고른 러너와 self-test 가 0
   ⛔ 분류는 경로 **문자열**로만 한다 — 지운 파일도 바뀐 경로다(존재 여부를 보지 않는다).
+  · fz-guard 부분(F-1037) — `mods/fz-guard/` 아래 경로는 검사 묶음 `guard:fz-guard`(health-check 5.2 validate · self-test ·
+    허용 목록 + 토크나이저 사본 대조 + 규칙 사본 lint — fz-guard 원문을 읽는 health-check 검사 전부)와 그 경로를 **전체 경로**로
+    적은 러너를 고른다(basename 은 보지 않는다 — guard.py · CLAUDE.md 는 흔한 이름이라 다른 파일을 읽는 러너까지 걸린다).
+    다른 mods/ 하위 플러그인은 그대로 미분류(= 전체)다
   · `git diff --name-status` 줄(`R100<탭>옛<탭>새` · `D<탭>경로` · `M<탭>경로`)도 받는다 — 이동(R) · 복사(C) · 삭제(D)가
     하나라도 있으면 전체다(F-512 — 파일을 옮긴 단계에서 표적 테스트 통과를 경계 검사로 갈음해 기준선 lint 실패를 놓쳤다)
 
@@ -78,6 +82,7 @@ SCRIPT_NAME = re.compile(r"(?<![\w.-])([\w.-]+\.(?:py|sh|js|mjs|cjs))(?![\w-])")
 INFRA_DIRS = ("scripts", "schemas", "workflows", "tests", "hooks", ".claude-plugin", "gpt-skills", "templates", "agents")
 DOC_DIRS = ("guides", "modules", "skills", "docs")
 ROOT_DOCS = ("CLAUDE.md", "README.md", "CHANGELOG.md")
+GUARD_DIR, GUARD_CHECK = "mods/fz-guard/", "guard:fz-guard"   # F-1037 — health-check 가 이 이름을 받아 fz-guard 검사 묶음을 돈다
 # health-check 4.6 이 도는 러너 집합 · 순서와 같다 — 다르면 선택된 러너를 health-check 가 모른다
 RUNNER_GLOBS = ("tests/workflows/*.js", "tests/lib/*.test.js", "tests/fixtures/*/*/run.sh", "tests/fixtures/*/run.sh")   # 한 단 러너(rules · doc-freshness)도 고른다
 CODE_EXT = (".py", ".sh", ".js", ".mjs", ".cjs")
@@ -121,9 +126,11 @@ def norm(raw: str, root: Path):
 
 
 def kind(rel) -> str:
-    """'doc' · 'infra' · 'unknown'."""
+    """'doc' · 'infra' · 'guard' · 'unknown'."""
     if rel is None:
         return "unknown"
+    if rel.startswith(GUARD_DIR):
+        return "guard"
     top, _, rest = rel.partition("/")
     if not rest:
         return "doc" if rel in ROOT_DOCS else "unknown"
@@ -304,7 +311,7 @@ def decide(paths: list[str], ship: bool, root: Path):
         plain.extend(parts)
     paths = plain
     rels = [norm(p, root) for p in paths]
-    other = [(p, r, kind(r)) for p, r in zip(paths, rels) if kind(r) != "doc"]
+    other = [(p, r, kind(r)) for p, r in zip(paths, rels) if kind(r) not in ("doc", "guard")]
 
     def full_other(extra=""):
         p, _, k = other[0]
@@ -319,7 +326,8 @@ def decide(paths: list[str], ship: bool, root: Path):
     if deep:
         return full_other(f" (deep {deep})")
     docs = sorted({r for r in rels if kind(r) == "doc"})
-    checks = [(lint, "always") for lint in LINTS + DOC_ALWAYS]
+    guards = sorted({r for r in rels if kind(r) == "guard"})
+    checks = [(lint, "always") for lint in LINTS + DOC_ALWAYS] + ([(GUARD_CHECK, f"guard:{len(guards)}")] if guards else [])
     picked = [(f"selftest:{r}", "changed") for r in scripts if "--self-test" in _read(root / r)]
     for rel in runners(root):
         srcs = level0(root, rel)
@@ -341,13 +349,19 @@ def decide(paths: list[str], ship: bool, root: Path):
                     break
             if by:
                 break
+        for g in guards if by is None else []:
+            s = next((s for s, t in texts if s.name not in SCRIPT_HARNESS and g in t), None)   # health-check 는 검사 대상 경로를 적을 뿐 — 그 러너가 fz-guard 를 읽는 것은 아니다
+            if s is not None:
+                by = f"name:{g}@{s.relative_to(root).as_posix()}"
+                break
         if by:
             picked.append((rel, by))
+    tail = (f" guard:{len(guards)}" if guards else "") + (f" docs:{len(docs)}" if docs else "")
     if not scripts:
-        return "subset", f"doc-only:{len(docs)}", checks + picked
+        return "subset", (tail.strip() if guards else f"doc-only:{len(docs)}"), checks + picked
     if not picked:
         return full_other(" (러너 · self-test 0)")
-    return "subset", f"scripts:{len(scripts)}" + (f" docs:{len(docs)}" if docs else ""), checks + picked
+    return "subset", f"scripts:{len(scripts)}" + tail, checks + picked
 
 
 PASS_MAX_AGE_S = 24 * 3600   # ponytail: 트리 밖 환경은 기록에 묶지 않고 하루 안 기록만 쓴다 — 묶어야 하면 env 지문을 기록에 더한다
@@ -520,10 +534,15 @@ def self_test() -> int:
         "scripts/deepmid.py": "import deeplib\n",
         "scripts/deeptop.py": "import deepmid\n",
         "tests/fixtures/g/deepuse/run.sh": 'python3 "$D/scripts/deepmid.py"\n',
-        "scripts/health-check.sh": "for f in leaf.py ringa.py; do :; done\n",   # 하네스 — 스크립트 이름을 전부 적는다
+        "scripts/health-check.sh": "for f in leaf.py ringa.py; do :; done\npython3 mods/fz-guard/hooks/guard.py --self-test\n",   # 하네스 — 스크립트 이름 · 검사 대상 경로를 전부 적는다
         "tests/fixtures/g/harnessuse/run.sh": 'bash "$D/scripts/health-check.sh" --select-only\n',
         "scripts/ringa.py": "import ringb  # --self-test\n",   # 서로 이름을 적은 짝(고리) — 깊이가 아니다
         "scripts/ringb.py": "# ringa.py 가 부른다\n",
+        # F-1037 — fz-guard 경로: 전체 경로로 적은 러너만 · basename(guard.py · CLAUDE.md)만 같은 러너는 아니다
+        "mods/fz-guard/hooks/guard.py": "x = 1\n",
+        "mods/fz-guard/CLAUDE.md": "x\n",
+        "tests/fixtures/g/guarduse/run.sh": 'python3 "$R/mods/fz-guard/hooks/guard.py" --self-test\n',
+        "tests/fixtures/g/guardbase/run.sh": 'python3 "$X/guard.py"\n',
         "tests/fixtures/g/ringuse/run.sh": 'python3 "$D/scripts/ringa.py"\n',
     }
     lints = set(LINTS)
@@ -574,6 +593,16 @@ def self_test() -> int:
          set(), set()),
         ("f861-script-plus-infra-full", ["scripts/leaf.py", "schemas/x.json"], False, "full", "infra:", set(), set()),
         ("f861-harness-full", ["scripts/health_select.py"], False, "full", "infra:scripts/health_select.py (하네스)", set(), set()),
+        ("f1037-guard-only-subset", ["mods/fz-guard/hooks/guard.py"], False, "subset", "guard:1",
+         lints | {GUARD_CHECK, "tests/fixtures/g/guarduse/run.sh"},
+         {"tests/fixtures/g/guardbase/run.sh", "tests/fixtures/g/unrelated/run.sh", "tests/fixtures/g/names/run.sh",
+          "tests/fixtures/g/harnessuse/run.sh"}),
+        ("f1037-guard-plus-doc-subset", ["mods/fz-guard/hooks/guard.py", f"{T}/a.md"], False, "subset", "guard:1 docs:1",
+         lints | {GUARD_CHECK, "tests/fixtures/g/guarduse/run.sh", "tests/fixtures/g/names/run.sh"}, {"tests/fixtures/g/unrelated/run.sh"}),
+        ("f1037-guard-plus-other-mods-full", ["mods/fz-guard/hooks/guard.py", "mods/fz-compact/x.py"], False, "full",
+         "unknown:mods/fz-compact/x.py", set(), set()),
+        ("f1037-guard-runner-fullpath-only", ["mods/fz-guard/CLAUDE.md"], False, "subset", "guard:1", lints | {GUARD_CHECK},
+         {"tests/fixtures/g/rootdoc/run.sh", "tests/fixtures/g/guardbase/run.sh", "tests/fixtures/g/guarduse/run.sh"}),
     ]
     fails = []
     with tempfile.TemporaryDirectory() as d:

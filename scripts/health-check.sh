@@ -19,7 +19,7 @@
 #   --block <이름>     : 그 블록 하나만 돌리고 멈춘다 — fixture 전용, 초록으로 끝나지 않는다(실패 1 · 그 외 2)
 #                        ledgers = 2.7 게이트 원장(tests/fixtures/health/own-ledgers) · gate-selftest = 2.5 게이트 self-test(tests/fixtures/health/gate-fail-detail)
 #                        stop-hook = 2.6 Stop hook 계약(tests/fixtures/health/gate-fail-detail)
-#   --changed <경로>   : 바뀐 경로(반복 가능) — scripts/health_select.py 가 검사를 고른다. 전부 문서이거나 얕은 scripts/ 파일이면 부분 실행, 아니면 전체
+#   --changed <경로>   : 바뀐 경로(반복 가능) — scripts/health_select.py 가 검사를 고른다. 전부 문서이거나 얕은 scripts/ 파일 · mods/fz-guard 경로(guard 묶음 · F-1037)면 부분 실행, 아니면 전체
 #   --changed-from <파일> : 바뀐 경로 목록 파일(한 줄에 하나 — `git diff --name-only` 출력 그대로 · `--name-status` 면 이동 · 삭제가 있을 때 전체)
 #   --ship             : 출하 — 경로와 무관하게 전체 실행(출하 게이트는 언제나 전체다)
 #   --select-only      : 선택 결과(HEALTH-SELECT 줄)만 출력하고 exit 0 — 검사를 돌리지 않는다
@@ -294,6 +294,37 @@ chk_health_wiring() {
     "$(printf '%s\n' "$HW_OUT" | head -1)" \
     "⛔ $(printf '%s\n' "$HW_OUT" | grep -E '✗' | head -2 | tr '\n' ' ')"
 }
+# fz-guard 원문을 읽는 검사 셋 — 전체 실행은 제 자리(4.9c · 규칙 사본 · 5.2)에서 부르고, 부분 실행은 선택기가 guard:fz-guard 를
+#    고르면 셋을 함께 부른다(F-1037 — fz-guard 한 파일만 고친 Step 경계가 전체 실행이 되던 것). 행 이름은 전체 실행과 같다
+chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test · 허용 목록
+  if command -v claude >/dev/null 2>&1; then
+    FG_VAL="$(bash "$ROOT/scripts/plugin_validate.sh" "$ROOT/mods/fz-guard" 2>&1)"; FG_VAL_CODE=$?
+    record3 "fz-guard validate" "$FG_VAL_CODE" "$FG_VAL" "$(printf '%s\n' "$FG_VAL" | tail -1)" "⛔ $(printf '%s\n' "$FG_VAL" | grep -E 'FAIL|UNRUN' | head -2 | tr '\n' ' ')"
+  else
+    UNRUN=$((UNRUN + 1)); record "fz-guard validate" UNRUN "미실행 — claude CLI 부재 (⛔ PASS 아님)"
+  fi
+  FG_TEST="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/mods/fz-guard/hooks/guard.py" --self-test 2>&1)"; FG_TEST_CODE=$?
+  if [ "$FG_TEST_CODE" -eq 0 ]; then
+    record "fz-guard self-test" 0 "$(printf '%s\n' "$FG_TEST" | tail -1)"
+  else
+    record "fz-guard self-test" 1 "⛔ $(printf '%s\n' "$FG_TEST" | grep -E '^FAIL|Traceback' | head -2 | tr '\n' ' ')"
+  fi
+  FG_AL="$(python3 "$ROOT/mods/fz-guard/hooks/guard.py" --check-allowlist "$ROOT/modules/native-agents.md" 2>&1)"; FG_AL_CODE=$?
+  record3 "fz-guard allowlist" "$FG_AL_CODE" "$FG_AL" "$FG_AL" "⛔ $FG_AL"
+}
+chk_guard_tokenizer_copy() {   # 4.9c — scripts/shell_tokens.py 와 fz-guard 사본 바이트 대조
+  if cmp -s "$ROOT/scripts/shell_tokens.py" "$ROOT/mods/fz-guard/hooks/shell_tokens.py"; then
+    record "토크나이저 fz-guard 사본" 0 "scripts/shell_tokens.py 와 바이트 일치"
+  else
+    record "토크나이저 fz-guard 사본" 1 "⛔ mods/fz-guard/hooks/shell_tokens.py 가 scripts/shell_tokens.py 와 다르다 — cp 로 맞춘다"
+  fi
+}
+chk_rule_copies() {   # 같은 규칙 사본 대조 — fz-guard 상수 · 훅 matcher 를 읽는다
+  RC="$(cd "$ROOT" && python3 scripts/check_rule_copies.py 2>&1)"; RC_CODE=$?
+  record3 "규칙 사본 대조" "$RC_CODE" "$RC" \
+    "$(printf '%s\n' "$RC" | grep -E '^rule-copies' | tail -1)" \
+    "⛔ $(printf '%s\n' "$RC" | grep -E 'VIOLATION|UNRUN' | head -1)"
+}
 # 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것을 **이 배열 한 곳**에서 고른다.
 #    새 빠른 검사는 이 배열에 함수 이름만 더한다(본문을 두 벌로 두지 않는다 — 함수가 전체 실행과 같다). 검사기 파일 부재는 아래 사전조건
 #    검사가 어느 검사보다 먼저 exit 2 로 끝낸다. 상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
@@ -403,6 +434,7 @@ if [ "$SELECT" -eq 1 ]; then
       lint_contracts.py|lint_recurrence.py|lint_doc_freshness.py|check_single_source.py|check_finding_contracts.py) ;;
       tests/workflows/*.js|tests/lib/*.test.js|tests/fixtures/*/*/run.sh|tests/fixtures/*/run.sh)
         [ -f "$ROOT/$c" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 러너: $c" >&2; exit 2; } ;;
+      guard:fz-guard) ;;   # F-1037 — fz-guard 검사 묶음
       selftest:scripts/*.py|selftest:scripts/*.sh|selftest:scripts/*.js)   # F-861 — 바뀐 스크립트의 self-test
         [ -f "$ROOT/${c#selftest:}" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 스크립트: ${c#selftest:}" >&2; exit 2; } ;;
       *) echo "⛔ 선택기 출력 계약 위반 — 모르는 검사: $c" >&2; exit 2 ;;
@@ -427,6 +459,7 @@ if [ "$SELECT" -eq 1 ]; then
     want check_single_source.py && chk_single_source
     want check_finding_contracts.py && chk_finding_contracts
     want lint_recurrence.py && chk_recurrence
+    want guard:fz-guard && { chk_guard_tokenizer_copy; chk_rule_copies; chk_fz_guard; }
     for c in "${SEL_LIST[@]}"; do
       case "$c" in
         selftest:*)
@@ -798,11 +831,7 @@ for TS in shell_tokens check_adversarial_record; do
     "$(printf '%s\n' "$TS_OUT" | tail -1)" \
     "⛔ $(printf '%s\n' "$TS_OUT" | grep -E '^FAIL|Traceback' | head -2 | tr '\n' ' ')"
 done
-if cmp -s "$ROOT/scripts/shell_tokens.py" "$ROOT/mods/fz-guard/hooks/shell_tokens.py"; then
-  record "토크나이저 fz-guard 사본" 0 "scripts/shell_tokens.py 와 바이트 일치"
-else
-  record "토크나이저 fz-guard 사본" 1 "⛔ mods/fz-guard/hooks/shell_tokens.py 가 scripts/shell_tokens.py 와 다르다 — cp 로 맞춘다"
-fi
+chk_guard_tokenizer_copy
 
 # ── 4.9a health-check 배선 대조 (F-529) ─────────────────────────
 # ⛔ 위 등록 목록(존재 확인 · self-test 루프)은 손으로 관리한다 — `--self-test` 를 가진 스크립트가 어디서도 안 돌거나
@@ -894,10 +923,7 @@ record3 "넓은 except UNRUN · 성공 꼴 사유" "$UE_CODE" "$UE" \
 
 # ── 같은 규칙 사본 대조 (F-476 · F-557 · F-563 · F-481) ──────
 # ⛔ 한 규칙의 사본(정규식 리터럴 · 훅 matcher · 스킬 간 블록 · Serena 키 표)이 갈라지면 한쪽만 고쳐진다 — 실제 트리에서 상시 대조한다.
-RC="$(cd "$ROOT" && python3 scripts/check_rule_copies.py 2>&1)"; RC_CODE=$?
-record3 "규칙 사본 대조" "$RC_CODE" "$RC" \
-  "$(printf '%s\n' "$RC" | grep -E '^rule-copies' | tail -1)" \
-  "⛔ $(printf '%s\n' "$RC" | grep -E 'VIOLATION|UNRUN' | head -1)"
+chk_rule_copies
 
 # ── 릴리즈 동기 검사기 self-test (B1/S7) ──────────────────────
 # ⛔ **`--self-test` 만 부른다.** 기본·`--release` 모드는 health-check 를 **자기가 호출하므로**
@@ -1039,20 +1065,7 @@ fi
 
 # ── 5.2 fz-guard 하위 플러그인 (mods/fz-guard) — validate(claude CLI) · self-test(합성 153 케이스) · 허용 목록(채택 표 · Lead 직접 표 == guard 상수).
 #    self-test 와 허용 목록은 python3 만 써서 CLI 분기 밖에서 돈다. self-test 는 HOME · 상태 폴더를 임시로 새로 짓는다.
-if command -v claude >/dev/null 2>&1; then
-  FG_VAL="$(bash "$ROOT/scripts/plugin_validate.sh" "$ROOT/mods/fz-guard" 2>&1)"; FG_VAL_CODE=$?
-  record3 "fz-guard validate" "$FG_VAL_CODE" "$FG_VAL" "$(printf '%s\n' "$FG_VAL" | tail -1)" "⛔ $(printf '%s\n' "$FG_VAL" | grep -E 'FAIL|UNRUN' | head -2 | tr '\n' ' ')"
-else
-  UNRUN=$((UNRUN + 1)); record "fz-guard validate" UNRUN "미실행 — claude CLI 부재 (⛔ PASS 아님)"
-fi
-FG_TEST="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/mods/fz-guard/hooks/guard.py" --self-test 2>&1)"; FG_TEST_CODE=$?
-if [ "$FG_TEST_CODE" -eq 0 ]; then
-  record "fz-guard self-test" 0 "$(printf '%s\n' "$FG_TEST" | tail -1)"
-else
-  record "fz-guard self-test" 1 "⛔ $(printf '%s\n' "$FG_TEST" | grep -E '^FAIL|Traceback' | head -2 | tr '\n' ' ')"
-fi
-FG_AL="$(python3 "$ROOT/mods/fz-guard/hooks/guard.py" --check-allowlist "$ROOT/modules/native-agents.md" 2>&1)"; FG_AL_CODE=$?
-record3 "fz-guard allowlist" "$FG_AL_CODE" "$FG_AL" "$FG_AL" "⛔ $FG_AL"
+chk_fz_guard
 # 하위 플러그인 전수 — 위 절들은 이름으로 고정돼 있다. 새 mods/<이름>/ 이 검증 없이 지나가면 공백이다(AE-37)
 # ⛔ 이 파일 소스를 grep 하지 않는다(F-563 — 주석에 이름만 있어도 통과했다). 이 실행에서 `<이름> …` 검증 행이
 #    UNRUN 이 아닌 값으로 남았는지 본다 — 실제로 돈 검증만 센다
