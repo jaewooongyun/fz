@@ -1,7 +1,7 @@
 ---
 name: fz-pr-digest
 description: >-
-  PR 변경사항 해설 + 학습. Before/After 비교, 아키텍처 맥락 설명, 기능 전체 흐름 과외.
+  (비권장 · 30일 쓰임 0) PR 변경사항 해설 + 학습. Before/After 비교, 아키텍처 맥락 설명, 기능 전체 흐름 과외.
   예: 설명해줘, 해설, 뭐가 바뀐, PR 이해, 과외하듯, 처음 보는 사람도 (비사용: 평가·지적 →fz-peer-review)
 user-invocable: true
 disable-model-invocation: true

@@ -1,7 +1,7 @@
 ---
 name: memory-curator
 description: >-
-  교훈 큐레이터 — topic file · 메모리에서 지금 작업에 맞는 교훈 · 결정을 찾아 검증 상태(verified · unverified · stale)와 출처를 붙여 반환한다.
+  (비권장 · 30일 쓰임 0) 교훈 큐레이터 — topic file · 메모리에서 지금 작업에 맞는 교훈 · 결정을 찾아 검증 상태(verified · unverified · stale)와 출처를 붙여 반환한다.
   Lead 가 워크플로 밖에서 직접 부른다(full 경로의 회상) — 저장하지 않고 저장 제안만 돌려준다.
 model: sonnet
 tools: Read, Grep, Glob, mcp__plugin_fz_serena__read_memory, mcp__plugin_fz_serena__list_memories, mcp__plugin_fz_serena__find_symbol, mcp__context7__resolve-library-id, mcp__plugin_context7_context7__resolve-library-id, mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs

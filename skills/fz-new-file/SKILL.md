@@ -1,7 +1,7 @@
 ---
 name: fz-new-file
 description: >-
-  새 소스 파일 생성 + 헤더 서명. 프로젝트 규칙에 맞는 파일 헤더 자동 생성.
+  (비권장 · 30일 쓰임 0) 새 소스 파일 생성 + 헤더 서명. 프로젝트 규칙에 맞는 파일 헤더 자동 생성.
   예: 새 파일, 파일 생성, 헤더
 user-invocable: false
 metadata:

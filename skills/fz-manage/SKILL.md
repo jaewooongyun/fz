@@ -5,7 +5,7 @@ description: >-
   예: 스킬 목록 보여줘, 건강 체크해줘, 벤치마크 돌려줘 (비사용: 개별 스킬 생성·수정 →fz-skill)
 user-invocable: true
 disable-model-invocation: true
-argument-hint: "[list|info|deps|check|benchmark|reflect-to-module|create|edit|delete|findings] [대상]"
+argument-hint: "[list|info|deps|check|benchmark|reflect-to-module|findings] [대상]"
 allowed-tools: >-
   Read, Grep, Glob, Bash, Edit, Write
 metadata:
@@ -23,7 +23,7 @@ metadata:
 
 ## 개요
 
-> 서브커맨드: list | info | deps | check | benchmark | create | edit | delete | findings
+> 서브커맨드: list | info | deps | check | benchmark | reflect-to-module | findings (create · edit · delete 는 `/fz-skill`)
 
 - fz- 스킬 인벤토리, 의존성, 건강 체크
 - 전체 스킬 일괄 품질 평가 (benchmark)
@@ -42,9 +42,6 @@ metadata:
 /fz-manage benchmark --top3 # 하위 3개 스킬 개선 제안
 /fz-manage benchmark --with-trigger  # 하위 3개에 실측 트리거율 추가
 /fz-manage reflect-to-module <feedback_file>  # 메모리 → fz 모듈 자동 반영 (Lessons-to-Module)
-/fz-manage create fz-test   # 새 스킬 생성
-/fz-manage edit fz-plan     # 스킬 편집
-/fz-manage delete fz-test   # 스킬 삭제
 /fz-manage findings         # 발견 레지스트리 명령 (위생 · 기한 · 새 엔트리 · 처분 · 배출 집계 · 후보)
 ```
 
