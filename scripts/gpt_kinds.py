@@ -818,23 +818,24 @@ def code_spans(line):
     return out
 
 
-def lint_kind_refs(root=ROOT, reg=None, only=None):
-    """-> (violations, literal kind words checked)."""
-    reg = load(os.path.join(root, "scripts", "gpt-kinds.json")) if reg is None else reg
-    if only:
-        files = list(only)
-    else:
-        files = sorted([os.path.relpath(f, root) for d in KIND_REF_DIRS for f in glob.glob(os.path.join(root, d, "**", "*.md"), recursive=True)]
-                       + [os.path.relpath(f, root) for f in glob.glob(os.path.join(root, "workflows", "**", "*.js"), recursive=True)]
-                       + [f for f in KIND_REF_FILES if os.path.isfile(os.path.join(root, f))])
-    v, n = [], 0
+def kind_ref_files(root=ROOT):
+    """The files the kind-word lints read: *.md under KIND_REF_DIRS, workflows/**/*.js and KIND_REF_FILES."""
+    return sorted([os.path.relpath(f, root) for d in KIND_REF_DIRS for f in glob.glob(os.path.join(root, d, "**", "*.md"), recursive=True)]
+                  + [os.path.relpath(f, root) for f in glob.glob(os.path.join(root, "workflows", "**", "*.js"), recursive=True)]
+                  + [f for f in KIND_REF_FILES if os.path.isfile(os.path.join(root, f))])
+
+
+def kind_ref_hits(root, files):
+    """-> (rel, lineno, lines, match, span, in_fence) per `gpt-call.sh <word>` hit. span = the backtick span holding the hit
+    (markdown outside a fence only) · in_fence = inside a markdown fence. A missing file yields (rel, 0, None, None, None, False)."""
     for rel in files:
         path = os.path.join(root, rel)
         if not os.path.isfile(path):
-            v.append(f"{rel}: file not found")
+            yield rel, 0, None, None, None, False
             continue
+        lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
         md, fence = rel.endswith(".md"), None   # fence: the open fence's mark (``` · ~~~ run) while inside one
-        for i, line in enumerate(open(path, encoding="utf-8", errors="replace").read().split("\n"), 1):
+        for i, line in enumerate(lines, 1):
             f = KIND_REF_FENCE_RE.match(line) if md else None
             if f and fence is None and not (f.group(1)[0] == "`" and "`" in f.group(2)):
                 fence = f.group(1)
@@ -842,16 +843,67 @@ def lint_kind_refs(root=ROOT, reg=None, only=None):
             if f and fence is not None and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not f.group(2).strip():
                 fence = None
                 continue
-            prose = md and fence is None   # outside a fence a hit counts only in a backtick span or as the line-head command
-            spans = code_spans(line) if prose else []
-            head = KIND_REF_HEAD_RE.match(line) if prose else None
+            spans = code_spans(line) if md and fence is None else []
             for m in KIND_REF_RE.finditer(line):
-                if prose and not (any(s <= m.start() < e for s, e in spans) or (head and head.end() == m.start())):
-                    continue
-                n += 1
-                if m.group(1) not in reg["kinds"]:
-                    v.append(f"{rel}:{i}: `gpt-call.sh {m.group(1)}` — {m.group(1)!r} is not a registry kind (scripts/gpt-kinds.json): "
-                             f"{line.strip()[:100]}")
+                yield rel, i, lines, m, next(((s, e) for s, e in spans if s <= m.start() < e), None), fence is not None
+
+
+def lint_kind_refs(root=ROOT, reg=None, only=None):
+    """-> (violations, literal kind words checked)."""
+    reg = load(os.path.join(root, "scripts", "gpt-kinds.json")) if reg is None else reg
+    v, n = [], 0
+    for rel, i, lines, m, span, in_fence in kind_ref_hits(root, list(only) if only else kind_ref_files(root)):
+        if m is None:
+            v.append(f"{rel}: file not found")
+            continue
+        line = lines[i - 1]
+        prose = rel.endswith(".md") and not in_fence   # outside a fence a hit counts only in a backtick span or as the line-head command
+        head = KIND_REF_HEAD_RE.match(line) if prose else None
+        if prose and not (span or (head and head.end() == m.start())):
+            continue
+        n += 1
+        if m.group(1) not in reg["kinds"]:
+            v.append(f"{rel}:{i}: `gpt-call.sh {m.group(1)}` — {m.group(1)!r} is not a registry kind (scripts/gpt-kinds.json): "
+                     f"{line.strip()[:100]}")
+    return v, n
+
+
+KIND_REF_ROOTED_RE = re.compile(r'\$\{?FZ_PLUGIN_ROOT\}?["\']?/scripts/["\']?$')   # the script path starts at the plugin root variable
+KIND_ARG_RE = re.compile(r'(?<![\w-])--([a-z][a-z0-9-]*)')
+
+
+def lint_required_args(root=ROOT, reg=None, only=None):
+    """F-998 — a runnable `gpt-call.sh <kind>` command in the markdown docs carries every required input of its kind (registry
+    inputs.required · `scope` = one of --base / --uncommitted / --commit). Runnable = the line-head command (in or out of a fence),
+    or a hit whose script path starts at the plugin root variable inside a backtick span or a fence. A bare `gpt-call.sh review --base`
+    in a table or prose names a flag and is not checked. The command runs to the end of its span — a line command to the end of the
+    line, joined over trailing backslashes — and stops at the next `gpt-call.sh`. -> (violations, runnable commands checked)."""
+    reg = load(os.path.join(root, "scripts", "gpt-kinds.json")) if reg is None else reg
+    v, n = [], 0
+    files = [f for f in (list(only) if only else kind_ref_files(root)) if f.endswith(".md")]
+    for rel, i, lines, m, span, in_fence in kind_ref_hits(root, files):
+        if m is None or m.group(1) not in reg["kinds"]:
+            continue
+        line = lines[i - 1]
+        head = KIND_REF_HEAD_RE.match(line)
+        rooted = (span or in_fence) and KIND_REF_ROOTED_RE.search(line[span[0] if span else 0:m.start()])
+        if not (head and head.end() == m.start() or rooted):
+            continue
+        if span:
+            text = line[m.end():span[1]]
+        else:
+            text, j = line[m.end():], i
+            while text.rstrip().endswith("\\") and j < len(lines):
+                text, j = text.rstrip()[:-1] + " " + lines[j], j + 1
+        nxt = KIND_REF_RE.search(text)
+        text = text[:nxt.start()] if nxt else text
+        got, req = set(KIND_ARG_RE.findall(text)), list((reg["kinds"][m.group(1)].get("inputs") or {}).get("required") or [])
+        n += 1
+        miss = [f"--{r}" for r in req if r != "scope" and r not in got] + \
+            ([" / ".join(f"--{s}" for s in SCOPES)] if "scope" in req and not got & set(SCOPES) else [])
+        if miss:
+            v.append(f"{rel}:{i}: `gpt-call.sh {m.group(1)}` lacks required {', '.join(miss)} (scripts/gpt-kinds.json inputs.required) — "
+                     f"the launcher refuses it (exit 10): {line.strip()[:100]}")
     return v, n
 
 

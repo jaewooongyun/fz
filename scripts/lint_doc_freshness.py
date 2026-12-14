@@ -534,9 +534,23 @@ def contrast(root: Path, path=None, url: str = CHANGELOG_URL) -> int:
     return 1 if findings else 0
 
 
+def gpt_required_args_findings(root: Path) -> list[dict]:
+    """F-998 — 문서의 실행 꼴 `gpt-call.sh <kind>` 가 그 kind 의 필수 인자를 다 갖는가. 명령 꼴 추출과 판정은 gpt_kinds.py
+    `lint_required_args` 이고 필수 인자 표는 그 루트의 정문 레지스트리(scripts/gpt-kinds.json)다. 레지스트리가 없는 루트(합성 fixture)는 대상이 아니다."""
+    reg = root / "scripts" / "gpt-kinds.json"
+    if not reg.is_file():
+        return []
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_fz_gpt_kinds", Path(__file__).resolve().parent / "gpt_kinds.py")
+    gk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gk)
+    v, _ = gk.lint_required_args(str(root), gk.load(str(reg)))
+    return [{"file": x.split(": ", 1)[0], "rule": "gpt-required-args", "severity": "error", "detail": x.split(": ", 1)[1]} for x in v]
+
+
 def contract_findings(root: Path) -> list[dict]:
-    """계약 규칙(error) — 등재 · 숫자 인용이 실측과 같은가. `--contracts-only` 가 이것만 돈다(CLI · 네트워크를 부르지 않는다)."""
-    return arxiv_findings(root) + cited_count_findings(root) + fixture_count_findings(root)
+    """계약 규칙(error) — 등재 · 숫자 인용 · gpt-call.sh 필수 인자가 실측과 같은가. `--contracts-only` 가 이것만 돈다(CLI · 네트워크를 부르지 않는다)."""
+    return arxiv_findings(root) + cited_count_findings(root) + fixture_count_findings(root) + gpt_required_args_findings(root)
 
 
 def lint(root: Path, max_days: int) -> tuple[list[dict], dict]:
@@ -1005,6 +1019,40 @@ def self_test():
             f"f966-contracts-only-no-cc: 충족 exit {r_ok.returncode} · CLI 미호출 {quiet} · 기본 실행 호출 {called}(exit {r_full.returncode}) · "
             f"위반 exit {r_bad.returncode} (기대 0 · True · True · 1)"))
 
+    # ── F-998 — 문서의 실행 꼴 gpt-call.sh 명령이 그 kind 의 필수 인자를 다 갖는가(계약 규칙 · 레지스트리 사본으로 판정이 따라 바뀐다)
+    real_reg = json.loads((Path(__file__).resolve().parent / "gpt-kinds.json").read_text(encoding="utf-8"))
+    R = '"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh'
+    full = f'`{R} peer-da --cd "$T" --out "$O" --prompt-file "$P"`'
+
+    def f998(name, doc, want_rule, reg_edit=None, via_cli=False):
+        nonlocal cases
+        cases += 1
+        with _tf.TemporaryDirectory() as _d:
+            d = Path(_d)
+            for sub in ("guides", "scripts", "skills/s"):
+                (d / sub).mkdir(parents=True)
+            reg = json.loads(json.dumps(real_reg))
+            if reg_edit:
+                reg_edit(reg)
+            (d / "scripts" / "gpt-kinds.json").write_text(json.dumps(reg), encoding="utf-8")
+            (d / "skills" / "s" / "SKILL.md").write_text(doc, encoding="utf-8")
+            if via_cli:
+                r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--contracts-only", str(d)], capture_output=True, text=True, timeout=120)
+                got = r.returncode == 1 and "gpt-required-args" in r.stdout
+            else:
+                got = any(f["rule"] == "gpt-required-args" for f in contract_findings(d))
+            (passed.append(name) if got == want_rule else failed.append(f"{name}: 지적 {got} (기대 {want_rule})"))
+
+    f998("f998-missing-arg-fails", f"띄운다: `{R} peer-da --cd \"$T\" --out \"$O\"`\n", True, via_cli=True)
+    f998("f998-complete-passes", f"띄운다: {full}\n", False)
+    f998("f998-required-from-registry", f"띄운다: `{R} zz-probe --cd x --out y`\n", True,
+         reg_edit=lambda r: r["kinds"].__setitem__("zz-probe", {**r["kinds"]["peer-da"], "inputs": {"required": ["cd", "out", "zz-flag"]}}))
+    f998("f998-registry-new-required-flips", f"띄운다: {full}\n", True,
+         reg_edit=lambda r: r["kinds"]["peer-da"]["inputs"]["required"].append("zz-flag"))
+    f998("f998-prose-mention-ignored", "| 리뷰 | `gpt-call.sh review --base` 를 쓴다 |\n심화는 `gpt-call.sh final-deep --session-file` 이다.\n", False)
+    cont = "```bash\n" + R + ' review --cd "$T" \\\n  --out "$O" \\\n  --base main\n```\n'
+    f998("f998-line-continuation", cont, False)
+    f998("f998-line-continuation-miss", cont.replace('  --out "$O" \\\n', ""), True)
     print(f"self-test {len(passed)}/{cases} 통과")
     for x in passed:
         print(f"  ok   {x}")
