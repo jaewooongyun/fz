@@ -38,8 +38,13 @@ def forward(args: list) -> list:
 
 
 def entry_root(cmd: list):
-    """`--new-entry ROOT` 의 ROOT — 재관측 · 그 밖 호출이면 None."""
-    return cmd[cmd.index("--new-entry") + 1] if "--new-entry" in cmd[:-1] else None
+    """새 엔트리 ROOT — eject_findings 의 argparse 가 받는 꼴(`--new-entry ROOT` · `--new-entry=ROOT` · 줄임 `--new-e…`)을 다 읽는다.
+    재관측 · 그 밖 호출이면 None. 한 꼴만 읽으면 쓰기는 되고 사후 대조만 조용히 빠진다(F-1048). 줄임은 `--new-class` 와 갈리는 `--new-e` 부터 유일하다."""
+    for i, a in enumerate(cmd):
+        opt, eq, val = a.partition("=")
+        if opt.startswith("--new-e") and "--new-entry".startswith(opt):
+            return val if eq else (cmd[i + 1] if i + 1 < len(cmd) else None)
+    return None
 
 
 def after_check(root: str) -> int:
@@ -106,11 +111,15 @@ def self_test() -> int:
                            capture_output=True, text=True, timeout=120)
         good = p.returncode == 1 and (root / "entries" / "F-002-probe.md").is_file() and "중복 ID 1" in p.stdout and "엔트리는 썼다" in p.stderr
         results.append(("new-finding-hygiene-after", good, f"rc={p.returncode} · {p.stdout[-300:]!r} · {p.stderr[-300:]!r}"))
-    for name, axis_line, with_applied, want_rc, want_err in (
+    other = ("세 축 밖에서 실패", "VIOLATION: --strict", "axis 1")
+    for name, axis_line, with_applied, want_rc, want_err, form in (
             # 세 축은 0 · --strict 는 axis 비정규로 위반 — exit 를 버리면 0 으로 지나간다(F-1048)
-            ("new-finding-strict-other-axis", "axis: harness\n", True, 1, ("세 축 밖에서 실패", "VIOLATION: --strict", "axis 1")),
+            ("new-finding-strict-other-axis", "axis: harness\n", True, 1, other, "pos"),
             # APPLIED.md 가 없으면 --strict 가 판정하지 못한다 — 0(통과)도 1(위반)도 아니라 2(판정 불가)
-            ("new-finding-strict-unrun", "", False, 2, ("UNRUN: 위생 검사 --strict 가 판정하지 못했다", "APPLIED.md"))):
+            ("new-finding-strict-unrun", "", False, 2, ("UNRUN: 위생 검사 --strict 가 판정하지 못했다", "APPLIED.md"), "pos"),
+            # eject 가 받는 다른 인자 꼴도 사후 대조가 붙는다 — `=` · 줄임
+            ("new-finding-eq-form-audits", "axis: harness\n", True, 1, other, "eq"),
+            ("new-finding-abbrev-form-audits", "axis: harness\n", True, 1, other, "abbr")):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp) / "reg"
             (root / "entries").mkdir(parents=True)
@@ -119,7 +128,8 @@ def self_test() -> int:
                 (root / "APPLIED.md").write_text(applied, encoding="utf-8")
             src = pathlib.Path(tmp) / "draft.md"
             src.write_text(draft.format(fc="entry-point-forward-probe").replace("status: open\n", "status: open\n" + axis_line), encoding="utf-8")
-            p = subprocess.run([sys.executable, __file__, str(root), "--slug", "probe", "--from", str(src), "--new-class"],
+            lead = {"pos": [str(root)], "eq": [f"--new-entry={root}"], "abbr": ["--new-e", str(root)]}[form]
+            p = subprocess.run([sys.executable, __file__, *lead, "--slug", "probe", "--from", str(src), "--new-class"],
                                capture_output=True, text=True, timeout=120)
             good = (p.returncode == want_rc and (root / "entries" / "F-001-probe.md").is_file()
                     and "중복 ID 0 · INDEX 미등재 0 · 유형 불일치 0" in p.stdout and all(w in p.stderr for w in want_err))
