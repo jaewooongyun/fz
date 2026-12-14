@@ -2208,13 +2208,15 @@ COMPACT_TAIL = 16 << 20                             # compact 직후 재주입 �
 
 
 INDEX_PATH = re.compile(r"(/[^\s'\"`]+/index\.md)(?![\w.])")
-ACTIVE_PHASE = re.compile(r"^(?:##\s*Active Phase:\s*|[-*]\s*\*\*Active Phase\*\*\s*:\s*)`?(?:fz[-:])?([a-z][\w-]*)", re.M)
+ACTIVE_PHASE = re.compile(r"^(?:##\s*Active Phase:\s*|[-*]\s*\*\*Active Phase\*\*\s*:\s*)(.*)$", re.M)
+PHASE_HEAD = re.compile(r"`?(?:fz[-:])?([a-z][\w-]*)")         # 줄 머리 값(`code` · `fz-plan`)
+PHASE_TOKEN = re.compile(r"(?<![\w-])(?=fz[-:]([a-z][\w-]*))")   # 줄 안 fz 토큰 — 겹쳐 잡아 `fz:fz-plan` 의 fz-plan 도 본다
 INDEX_CAP = 64 << 10                                # index.md 는 앞 64KB 만 읽는다 — 머리(세션)와 Essential Context 가 앞에 있다
 
 
 def _owned_phase(path: str, sid):
-    """index.md → Active Phase 값(소문자 · `fz-` 접두 뗌 · 이 세션 소유인데 줄이 없으면 빈 값) · 머리 `세션:` 이 이 세션이 아니거나
-    읽지 못하면 None(다른 세션 · 옛 폴더 · `모름`)."""
+    """index.md → Active Phase 후보 튜플(소문자 · `fz-` 접두 뗌 · 줄 머리 값 다음 줄 안 fz 토큰 순 · 이 세션 소유인데 줄이 없으면 빈 튜플) ·
+    머리 `세션:` 이 이 세션이 아니거나 읽지 못하면 None(다른 세션 · 옛 폴더 · `모름`)."""
     try:
         with open(path, "rb") as f:
             txt = f.read(INDEX_CAP).decode("utf-8", "replace")
@@ -2224,7 +2226,10 @@ def _owned_phase(path: str, sid):
     if not own or not sid or own.group(1) != sid:
         return None
     m = ACTIVE_PHASE.search(txt)
-    return m.group(1).lower() if m else ""
+    if not m:
+        return ()
+    head = PHASE_HEAD.match(m.group(1))
+    return tuple(x.lower() for x in ([head.group(1)] if head else []) + PHASE_TOKEN.findall(m.group(1)))
 
 
 def compact_reread(inp: dict) -> str:
@@ -2276,11 +2281,11 @@ def compact_reread(inp: dict) -> str:
             pass
     index = max(owned)[1] if owned else None
     skill, path, why = base.group(2), base.group(1), "진행 중이던 fz 스킬"
-    phase = (_owned_phase(index, inp.get("session_id")) or "") if index else ""
-    if phase:
+    for phase in (_owned_phase(index, inp.get("session_id")) or ()) if index else ():   # 스킬 폴더가 있는 첫 후보
         cand = os.path.join(os.path.dirname(base.group(1)), "fz-" + phase)
         if os.path.isfile(os.path.join(cand, "SKILL.md")):
             skill, path, why = "fz-" + phase, cand, f"이 세션 작업 폴더 index.md 의 Active Phase(`{phase}`)"
+            break
     ctx = (f"fz-guard: compact 뒤 — {why} `{skill}` 의 본문은 요약에서 잘렸을 수 있다. 산출물(계획 · 원장 · 코드)을 "
            f"쓰기 전에 `{path}/SKILL.md` 를 다시 Read 한다(F-800)")
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": ctx}}, ensure_ascii=False)
@@ -3471,6 +3476,35 @@ def self_test() -> int:
             pick[k] = m.group(1) if m else ""
         case("compact-active-phase — 이 세션 index.md(머리 세션 일치)의 Active Phase 스킬을 가리킨다 · 다른 세션 · 모름 · 매핑 실패 · index 없음은 주입 스킬로",
              pick == want, pick)
+
+    @cell
+    def f800_phase_tokens():
+        sk = tmp / "f800c" / "plug" / "skills"
+        for n in ("fz", "fz-plan", "fz-code", "fz-review"):
+            (sk / n).mkdir(parents=True)
+            (sk / n / "SKILL.md").write_text("# x\n", encoding="utf-8")
+        inj = {"type": "user", "isMeta": True, "message": {"role": "user", "content": [
+            {"type": "text", "text": f"Base directory for this skill: {sk / 'fz'}\n\n# body"}]}}
+
+        def pick(name, line):
+            ix = tmp / "f800c" / name / "index.md"
+            ix.parent.mkdir(parents=True)
+            ix.write_text(f"# t\n세션: s1\n\n{line}\n", encoding="utf-8")
+            tp = tmp / "f800c" / f"{name}.jsonl"
+            tp.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [inj, {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Write", "input": {"file_path": str(ix)}}]}}]) + "\n", encoding="utf-8")
+            v = run(json.dumps({"session_id": "s1", "transcript_path": str(tp), "hook_event_name": "SessionStart", "source": "compact"}),
+                    env_for("f800c"))[0]
+            m = re.search(r"`([\w-]+)/SKILL\.md`", v.replace(str(sk) + "/", ""))
+            return m.group(1) if m else ""
+        got = pick("mid", "- **Active Phase**: 처분 끝 → fz-plan light")
+        case("f800-phase-token-midline — 줄 머리가 한국어여도 줄 안 fz 토큰의 단계 스킬을 가리킨다", got == "fz-plan", got)
+        got = pick("lead", "## Active Phase: code → 다음 fz-review")
+        case("f800-phase-token-leading — 줄 머리 값이 줄 안 토큰보다 먼저다", got == "fz-code", got)
+        got = pick("two", "- **Active Phase**: fz-findings 처분 끝 → `fz:fz-plan` light · 다음 fz-code")
+        case("f800-first-of-two-tokens — 스킬 폴더가 있는 첫 토큰(`fz:fz-plan` 꼴 포함)을 고른다", got == "fz-plan", got)
+        got = pick("none", "- **Active Phase**: 처분 끝 → 계획 단계")
+        case("f800-no-token-fallback — 토큰이 없으면 주입 스킬(fz)로", got == "fz", got)
 
     @cell
     def reg_cwd_process():
