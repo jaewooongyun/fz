@@ -79,9 +79,8 @@ metadata:
 | modules/review-structural-axes.md | 구조 판정 5축 (fz-peer-review 공유). ⛔ Phase 5 전 **Read 후** §3+§4를 `args.structuralContext`로 전달 — arch 렌즈에만 주입 |
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
-> 상태 줄(선택 도구 상태)의 `스택 스킬` 에 적힌 스킬이 지금 리뷰하는 코드의 언어 · 프레임워크를 다루면, 그 코드를 다루기 전에 Skill 도구로 한 번 부른다. `없음` 이면 건너뛴다(막지 않는다).
+> 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸 — light 포함).
 > 워커에는 Skill 도구가 없다 — full 모드에서는 부른 뒤 `스택 스킬 요구 사항`(그 스킬이 이 변경에 요구하는 것 몇 줄 · 출처 스킬 이름과 함께)을 워커에게 가는 기존 통로에 싣는다: 의도 맥락(`intentContext`)의 참조 가이드 칸 — 출처가 있는 바깥 요구만 싣는다(실행 절차 2 의 '자기 설계 판단은 넣지 않는다' 그대로).
-> Swift 파일을 다루는 경우에만 `modules/plugin-refs.md` 를 읽는다(알려진 짝 · 최소 타겟 · 역방향 감지 트리거).
 
 ## 팀 에이전트 모드 (Review Squad)
 
@@ -296,11 +295,9 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 
 ### 검증 5: UI/UX Refactoring Safety
 
-View 파일 변경 포함 시 추가 검증:
+발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017) — 리뷰 산출물에 `검증 5` 제목 절을 둔다(Phase 7 검사기):
 
 ```
-View 파일 패턴: *View.swift, *Screen.swift, *Cell.swift
-
 검증 항목:
 - SwiftUI View body 구조 변경 → 레이아웃 영향
 - @State/@Binding 변경 → 데이터 흐름 무결성
@@ -406,6 +403,7 @@ Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 �
 1. **잔여 작업 확인**: sequential-thinking → 완료 체크리스트 (Gate 통과, 미해결 이슈, 범위 외 변경) (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
 2. **최종 이슈 보고 정리**: Issue Tracker 이슈를 상태별로 묶는다(상태 정의 `modules/session.md` § 이슈 상태 머신) — 보고 형식은 3번 아티팩트(`self-review.md` · `--render` 면 `review.json`)다(F-474)
 3. **아티팩트 기록** (티켓 폴더(WORK_DIR) 활성 시): `{WORK_DIR}/review/self-review.md` + `index.md` 업데이트
+   - ⛔ 쓴 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" {WORK_DIR} --review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시 · 2 판정 불가(통과 아님) · 작업 폴더가 없으면 건너뜀을 보고(F-1018)
    - ⊕ `--render`(기본 off)면 이슈 목록을 손으로 다시 쓰지 않는다 — 판정·문장만 `{WORK_DIR}/review/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review {WORK_DIR}/review/review.json --diff {WORK_DIR}/review/diff.patch --out-dir {WORK_DIR}/review --no-tier "fz-review — Tier 없음"` 가 `review-report.md` 를 만든다(`--no-tier` = Tier 의무가 없는 리뷰의 명시 면제 — 빠지면 exit 2)(PR 이 없으면 payload 는 만들지 않는다). review.json 형식은 `render_review.py --example` 이 내는 최소 예시를 따른다 — 렌더러 코드를 다시 읽지 않는다. 미지정이면 위 절차 그대로다
 4. **Git 연계** (사용자 확인 후): `/fz-commit` → `/fz-pr`
 

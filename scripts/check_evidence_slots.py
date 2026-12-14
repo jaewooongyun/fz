@@ -61,11 +61,22 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
   있을 때만 `sc-analyze`, 아니면 `fresh-context`(형제 명령만 있는 목록 · 빈 목록도) 를 찍는다. 작업 폴더를 읽지 않는다 — 상태를 화면에만
   알린 리뷰도 같은 판정을 받는다. 상태 줄의 `sc 목록✓` 도 같은 기준이다(정본 문장 modules/tool-status.md).
 
+리뷰 산출물 칸(`--review-artifact <파일>` · fz-review 완료 절이 self-review.md 를 쓴 직후 — F-1016 · F-1017 · F-1018): diff(`--diff` · 기본
+  `<WORK_DIR>/review/diff.patch`)의 추가 줄을 `skills/fz-peer-review/scripts/risk_scan.py` 의 hunk 판독으로 읽는다(자기 위치 기준 적재 — cwd 무관).
+  두 조건은 따로다. ① `.swift` 추가 줄에 View 준수(SwiftUI View · ViewModifier · UIKit 뷰 · 셀 상속) · body 토큰(`var body` · `func body(` ·
+  `some View`) · `@State` · `@Binding` 이 있으면 `검증 5` 제목 절(본문 있음)이 있어야 한다 — 파일 이름은 보지 않는다. ② 감지 표(`plugin_refs` —
+  modules/plugin-refs.md § 자동 감지 트리거)가 맞고 `evidence/tools.md` 첫 줄의 스택 스킬이 `없음` 이 아니면 `스택 스킬 판정` 제목 절에
+  `| 참조 | 항목 | hit|clear |` 행이 있어야 하고, 상태 줄에 이름이 있는 스킬(plugin-refs.md 각 절의 `**호출**`)이 맡는 참조 항목이 행에서 빠지면
+  안 된다(꼴 정본 modules/stack-skill.md). 삭제만 있는 diff · 비UI diff 는 조건 불성립이다. diff 를 못 읽거나 파일 머리 · hunk 가 없으면 ·
+  감지 표가 없으면 · ② 의 토큰이 맞았는데 상태 줄을 못 읽으면 판정 불가(2). 작업 폴더 인자가 없으면 `SKIP` 줄을 찍고 3 — 저장 없이 진행한
+  리뷰다(통과 아님 · 완료 보고에 건너뜀을 적는다). 실행 기록을 남기지 않는다.
+
 exit code:
   0  PASS (`--third-path` 는 경로를 찍었다)
-  1  VIOLATION — 빠진 슬롯 · 형식 위반 · 대상 불일치 · 범위 언어 미덮임(`--lang-cover`)
-  2  UNRUN — WORK_DIR 부재 · Tier 미상 · 표 파싱 실패 · 인자 오류. ⛔ 통과로 읽지 않는다
+  1  VIOLATION — 빠진 슬롯 · 형식 위반 · 대상 불일치 · 범위 언어 미덮임(`--lang-cover`) · 리뷰 산출물 칸 없음(`--review-artifact`)
+  2  UNRUN — WORK_DIR 부재 · Tier 미상 · 표 파싱 실패 · 인자 오류 · diff 판독 실패. ⛔ 통과로 읽지 않는다
   3  UNDETERMINED — `--third-path` 에 `--skills` 가 없다(목록을 모르면 경로를 정하지 않는다) · `--lang-cover` 에 범위가 아직 없다
+     · `--review-artifact` 에 작업 폴더가 없다(건너뜀)
 
 Python 3.9 stdlib 전용.
 """
@@ -77,6 +88,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -112,6 +124,16 @@ CATCH_BODY = re.compile(r"\bcatch\b[^{}]*\{\s*[^}\s]")   # catch 뒤 블록의 �
 SKIP_LINE = re.compile(r"^\s*-\s*([a-z-]+)\s*:\s*(\S.*)$")
 SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), os.path.join("plan", "write-scope.txt"))   # 계획의 읽는 범위 · 쓰는 범위(한 줄 1경로)
 UNCOVERED_MARK = re.compile(r"^\[Serena 미덮임 (\w+(?:, \w+)*) — ([^\s\]][^\]]*)\]\s*$")   # 미덮임 표지 — 한 줄 전체(첫 줄은 상태 줄이라 걸리지 않는다)
+# 리뷰 산출물 칸(--review-artifact · F-1016 · F-1017 · F-1018) — diff 판독은 피어 리뷰와 같은 risk_scan.py(hunk 상태 · 감지 표)를 자기 위치 기준으로 싣는다
+RISK_SCAN = os.path.join(SCRIPT_DIR, "..", "skills", "fz-peer-review", "scripts", "risk_scan.py")
+PLUGIN_REFS = os.path.join(SCRIPT_DIR, "..", "modules", "plugin-refs.md")
+# 검증 5 발동(F-1017) — 파일 이름이 아니라 추가 줄의 View 준수 · body 토큰 · 검증 5 항목이 이름을 대는 상태 래퍼
+VIEW_TOKEN = re.compile(r"\b(?:struct|class|enum|extension|actor)\s+[\w.]+(?:<[^>{]*>)?\s*:[^{]*?\b\w*(?:View|ViewController|ViewModifier|Cell)\b"
+                        r"|\bvar\s+body\s*:|\bfunc\s+body\s*\(|\bsome\s+View\b|@(?:State|Binding)\b")
+VERIFY5_HEAD = re.compile(r"검증\s*5(?!\d)")
+STACK_SLOT_HEAD = re.compile(r"스택 스킬 판정")
+CALL_LINE = re.compile(r"\*\*호출\*\*:\s*`/?([^`\s]+)`")
+VERDICTS = ("hit", "clear")
 
 
 def log(*a):
@@ -541,6 +563,113 @@ def test_run_check(work: str, tier_arg) -> int:
     print(f"  ✗ pr_tests {len(tests)}개({', '.join(str(t.get('path')) for t in tests[:3] if isinstance(t, dict))}) 를 돌린 기록이 없다 — "
           "review.json `testRun` 에 결과 한 줄(통과 · 실패 건수 · 미실행 사유) 또는 evidence/skipped.md 에 `- test-run: <사유>`")
     return VIOLATION
+
+
+def _risk_scan(path=None):
+    """피어 리뷰의 hunk 판독 · 감지 표(risk_scan.py)를 자기 위치 기준 경로로 싣는다 — cwd · sys.path 와 무관(F-1018). path = 시험용 대체 경로."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fz_risk_scan", path or RISK_SCAN)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def stack_calls(doc: str = PLUGIN_REFS) -> dict:
+    """plugin-refs.md 의 `## <플러그인>` 절 → 그 절 `**호출**:` 의 스킬 이름 — 감지 표의 플러그인 칸을 상태 줄의 스택 스킬 이름과 잇는다."""
+    out, cur = {}, None
+    try:
+        lines = open(doc, encoding="utf-8").read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        if ln.startswith("## "):
+            cur = ln[3:].strip()
+            continue
+        m = CALL_LINE.search(ln) if cur else None
+        if m:
+            out.setdefault(cur, m.group(1).lstrip("/"))
+    return out
+
+
+def md_section(text: str, head):
+    """`head` 가 맞는 첫 제목 줄의 절 본문(같은 수준 이하의 다음 제목 전까지) — 그런 제목이 없으면 None."""
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        m = re.match(r"(#{1,6})\s", ln)
+        if not (m and head.search(ln)):
+            continue
+        body = []
+        for nxt in lines[i + 1:]:
+            m2 = re.match(r"(#{1,6})\s", nxt)
+            if m2 and len(m2.group(1)) <= len(m.group(1)):
+                break
+            body.append(nxt)
+        return "\n".join(body)
+    return None
+
+
+def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> int:
+    """F-1016 · F-1017 · F-1018 — 리뷰 산출물의 `검증 5` 절과 `스택 스킬 판정` 칸. 두 조건은 따로 잰다(모듈 docstring) · scanner = 시험용 risk_scan.py 경로."""
+    if not os.path.isdir(work):
+        log(f"UNRUN: WORK_DIR 없음 — {work}")
+        return UNRUN
+    if not os.path.isfile(artifact):
+        log(f"UNRUN: 리뷰 산출물 없음 — {artifact} (경로를 확인한다 · 통과 아님)")
+        return UNRUN
+    diff = diff or os.path.join(work, "review", "diff.patch")
+    try:
+        text = open(diff, encoding="utf-8", errors="replace").read()
+    except OSError as e:
+        log(f"UNRUN: diff 판독 불가 — {diff}: {type(e).__name__} (판정 불가 · 통과 아님)")
+        return UNRUN
+    if not re.search(r"^(?:diff --git |@@)", text, re.M):
+        log(f"UNRUN: diff 에 파일 머리 · hunk 가 없다 — {diff} (판독 실패 · 통과 아님)")
+        return UNRUN
+    try:
+        rs = _risk_scan(scanner)
+        by_file = rs.added_lines_by_file(text)[0]
+        refs = rs.plugin_refs(by_file)
+    except Exception as e:  # noqa: BLE001 — 판독기 적재 · 실행 예외는 환경 실패다 — 조건 불성립(통과)으로 읽지 않고 판정 불가로 낸다
+        log(f"UNRUN: risk_scan.py hunk 판독 실패 — {type(e).__name__}: {e}")
+        return UNRUN
+    if refs is None:
+        log("UNRUN: modules/plugin-refs.md § 자동 감지 트리거 표를 못 읽었다")
+        return UNRUN
+    views = sorted(p for p, lines in by_file.items() if p.lower().endswith(".swift") and any(VIEW_TOKEN.search(x) for x in lines))
+    art = open(artifact, encoding="utf-8", errors="replace").read()
+    bad = []
+    if views and not (md_section(art, VERIFY5_HEAD) or "").strip():
+        bad.append(f"`검증 5` 절이 없거나 비었다 — diff 추가 줄에 View 준수 · body 토큰이 있다({', '.join(views[:3])}) · 제목 줄 `## 검증 5 …` 아래에 판정을 적는다")
+    stack = None
+    if refs:
+        tools = os.path.join(work, "evidence", "tools.md")
+        tail = TOOLS_TAIL.match(open(tools, encoding="utf-8").readline().rstrip("\n") if os.path.isfile(tools) else "")
+        if not tail:
+            log("UNRUN: 감지 표 토큰이 맞았는데 evidence/tools.md 첫 줄의 스택 스킬을 못 읽었다 — 칸 요구를 정할 수 없다(통과 아님)")
+            return UNRUN
+        stack = tail.group(6)
+    need_slot = bool(refs) and stack != "없음"
+    if need_slot:
+        listed = {s.strip().lstrip("/") for s in stack.split(",")}
+        calls = stack_calls()
+        need = sorted({r for plug, rr in refs.items() if calls.get(plug) in listed for r in rr})
+        body = md_section(art, STACK_SLOT_HEAD) or ""
+        rows = [c for c in ([x.strip().strip("`").strip() for x in ln.strip().strip("|").split("|")]
+                            for ln in body.splitlines() if ln.lstrip().startswith("|"))
+                if not set("".join(c)) <= set("-: ") and not c[0].startswith("참조")]
+        if not rows:
+            bad.append("`## 스택 스킬 판정` 칸이 없거나 행이 없다 — `| 참조 | 항목 | hit|clear |`(modules/stack-skill.md)")
+        for c in rows:
+            if len(c) < 3 or not c[0] or not c[1] or (c[2].split() or [""])[0].lower() not in VERDICTS:
+                bad.append(f"스택 스킬 판정 행 형식 밖 — 참조 · 항목 · hit|clear · {' | '.join(c)[:80]!r}")
+        miss = [r for r in need if not any(r in c[0] for c in rows)]
+        if rows and miss:
+            bad.append(f"스택 스킬 판정에 감지 표가 고른 참조가 빠졌다 — {', '.join(miss)}")
+    print(f"리뷰 산출물 칸 검사 — 검증 5 {'요구' if views else '불요'} · 스택 스킬 판정 {'요구' if need_slot else '불요'}"
+          f" (감지 표 {', '.join(refs) or '없음'} · 스택 스킬 {stack or '-'})")
+    for b in bad:
+        print(f"  ✗ {b}")
+    return VIOLATION if bad else OK
 
 
 def check(work: str, tier_arg, doc_path: str = TIERS_DOC, profile: str = "peer-review"):
@@ -1064,6 +1193,105 @@ def self_test() -> int:
         rcs = (run(st, tr("tr-cli-miss"), "--test-run", "--tier", "1")[0],
                run(st, tr("tr-cli-ok", review={"verdict": "v", "issues": [], "testRun": "PR 테스트 — 통과 3/3"}), "--test-run", "--tier", "1")[0])
         case("f580-test-run-cli-no-record", rcs == (VIOLATION, OK) and runs(st) == ([], []), (rcs, runs(st)))
+
+    # F-1016 · F-1017 · F-1018 — 리뷰 산출물 칸(--review-artifact): 검증 5 와 스택 스킬 판정은 따로 · 판독 실패는 2 · CLI 는 임의 cwd
+    def dg(path, added=(), removed=(), new=False):
+        """합성 diff 한 파일(hunk 하나) — 추가 · 삭제 줄."""
+        return "\n".join([f"diff --git a/{path} b/{path}", "--- /dev/null" if new else f"--- a/{path}", f"+++ b/{path}",
+                          f"@@ -1,{len(removed)} +1,{len(added)} @@"] + ["-" + x for x in removed] + ["+" + x for x in added]) + "\n"
+    view = dg("Sources/App/PanelContent.swift", ("struct PanelContent: View {", "    var body: some View {", '        Text("title")', "    }", "}"), new=True)
+    conc = dg("Sources/App/Loader.swift", ("    let value = await fetch()", "    Task { await refresh() }"))
+    body_plain = dg("Sources/App/PanelContent.swift", ("    var body: some View {",))       # 이름에 View 없음 · body 토큰
+    state_plain = dg("Sources/App/PanelContent.swift", ("    @State private var offset = 0",))
+    view_named = dg("Sources/App/CounterView.swift", ("    let spacing = 8",))            # 옛 이름 패턴 · 토큰 없음
+    delegate = dg("Sources/App/ListSource.swift", ("final class ListSource: NSObject, UITableViewDataSource {",))
+    one = {   # 발동 갈래마다 그 갈래에만 맞는 한 줄(이름이 평범한 파일) — 갈래 하나를 지우면 그 행이 통과로 바뀐다
+        "cell-inherit": "final class ItemCell: UICollectionViewCell {", "vc-inherit": "final class DetailController: UIViewController {",
+        "func-body": "    func body(content: Content)", "binding": "    @Binding var isOn: Bool",
+        "some-view": "    private var header: some View {", "var-body": "    var body: AnyView {"}
+    deleted = dg("Sources/App/CounterView.swift", removed=("struct CounterView: View {", "    var body: some View { EmptyView() }", "}"))
+    non_ui = dg("tools/render.py", ("def render(view, body):", "    return view")) + dg("docs/guide.md", ("# View body",))
+    ui_skill, conc_skill = "swiftui-expert:swiftui-expert-skill", "swift-concurrency:swift-concurrency"
+    v5 = "## 검증 5: UI/UX\n- body 구조 변경 — 레이아웃 영향 clear\n"
+    rs = _risk_scan()
+
+    def refs_of(diff):
+        return sorted({r for rr in (rs.plugin_refs(rs.added_lines_by_file(diff)[0]) or {}).values() for r in rr})
+
+    def slot(diff, drop=(), verdict="clear"):
+        return "## 스택 스킬 판정\n| 참조 | 항목 | 판정 |\n|---|---|---|\n" + "".join(
+            f"| {r} | 합성 항목 | {verdict} |\n" for r in refs_of(diff) if r not in drop)
+
+    with tempfile.TemporaryDirectory() as t2:
+        seq = iter(range(10 ** 6))
+
+        def rv(diff, stack, art, tools=True):
+            """작업 폴더 하나 — review/diff.patch(None 이면 없음) · review/self-review.md · evidence/tools.md(스택 스킬 값)."""
+            d = os.path.join(t2, f"r{next(seq)}")
+            os.makedirs(os.path.join(d, "review"))
+            os.makedirs(os.path.join(d, "evidence"))
+            if diff is not None:
+                open(os.path.join(d, "review", "diff.patch"), "w").write(diff)
+            if art is not None:
+                open(os.path.join(d, "review", "self-review.md"), "w").write(art)
+            if tools:
+                open(os.path.join(d, "evidence", "tools.md"), "w").write(
+                    f"[Serena 미사용 — 시험] · context7 목록✓ · sc 목록✓ · seq 목록✓ · pr-review 목록✓ · 스택 스킬 {stack}\n")
+            return d, os.path.join(d, "review", "self-review.md")
+
+        def ra(diff, stack, art, tools=True, scanner=None):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return review_artifact_check(*rv(diff, stack, art, tools), scanner=scanner)
+
+        got = {"no-slot": ra(conc, conc_skill, ""), "slot": ra(conc, conc_skill, slot(conc)), "head-only": ra(conc, conc_skill, "## 스택 스킬 판정\n")}
+        case("f1018-stack-token-needs-stack-slot", got == {"no-slot": VIOLATION, "slot": OK, "head-only": VIOLATION}, got)
+        got = {"slot-only": ra(view, ui_skill, slot(view)), "v5-only": ra(view, ui_skill, v5), "both": ra(view, ui_skill, v5 + slot(view)),
+               "prose-only": ra(view, ui_skill, slot(view) + "\n검증 5 는 해당 없음\n"), "v5-empty": ra(view, ui_skill, "## 검증 5\n" + slot(view))}
+        case("f1018-view-diff-needs-verify5",
+             got == {"slot-only": VIOLATION, "v5-only": VIOLATION, "both": OK, "prose-only": VIOLATION, "v5-empty": VIOLATION}, got)
+        got = {"v5": ra(view, "없음", v5), "none": ra(view, "없음", "")}
+        case("f1018-view-only-no-stack-slot", got == {"v5": OK, "none": VIOLATION}, got)
+        got = {"none": ra(conc, "없음", ""), "ui-listed": ra(conc, ui_skill, slot(conc))}
+        case("f1018-stack-none-installed-pass", got == {"none": OK, "ui-listed": OK} and refs_of(conc), (got, refs_of(conc)))
+        got = {"non-ui": ra(non_ui, ui_skill, ""), "delegate": ra(delegate, "없음", "")}
+        case("f1018-no-trigger-pass", got == {"non-ui": OK, "delegate": OK}, got)
+        d_missing = rv(None, ui_skill, "")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            got = {"missing": review_artifact_check(*d_missing), "garbage": ra("not a diff\n", ui_skill, ""), "empty": ra("", ui_skill, ""),
+                   "tools-unreadable": ra(conc, ui_skill, "", tools=False), "no-artifact": review_artifact_check(rv(view, ui_skill, None)[0], "/nonexistent/x.md")}
+        fake = os.path.join(t2, "fake-root", "skills", "fz-peer-review", "scripts")   # 감지 표(modules/plugin-refs.md)가 없는 판독기 사본
+        os.makedirs(fake)
+        for f in ("risk_scan.py", "diff_anchors.py"):
+            shutil.copy(os.path.join(os.path.dirname(RISK_SCAN), f), fake)
+        got.update({"table-missing": ra(view, ui_skill, "", scanner=os.path.join(fake, "risk_scan.py")),
+                    "loader-broken": ra(view, ui_skill, "", scanner=os.path.join(t2, "absent", "risk_scan.py"))})
+        case("f1018-diff-unreadable-exit2", set(got.values()) == {UNRUN}, got)
+        got = {"deleted": ra(deleted, ui_skill, ""), "deleted-none": ra(deleted, "없음", "")}
+        case("f1018-delete-only-pass", got == {"deleted": OK, "deleted-none": OK}, got)
+        got = {"full": ra(view, ui_skill, v5 + slot(view)), "miss-perf": ra(view, ui_skill, v5 + slot(view, drop=("performance-patterns",))),
+               "bad-verdict": ra(view, ui_skill, v5 + slot(view, verdict="maybe")), "unmapped-one-row": ra(view, "other:ui-skill", v5 + "## 스택 스킬 판정\n| view-structure | 합성 | hit |\n"),
+               "unmapped-empty": ra(view, "other:ui-skill", v5)}
+        case("f1016-slot-present-pass", "performance-patterns" in refs_of(view) and got == {
+            "full": OK, "miss-perf": VIOLATION, "bad-verdict": VIOLATION, "unmapped-one-row": OK, "unmapped-empty": VIOLATION}, (got, refs_of(view)))
+        got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "state": ra(state_plain, "없음", ""),
+               "view-name-no-token": ra(view_named, "없음", "")}
+        got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
+        case("f1017-trigger-by-body-token", got == dict({"body": VIOLATION, "body-v5": OK, "state": VIOLATION, "view-name-no-token": OK},
+                                                        **{k: VIOLATION for k in one}), got)
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        me = os.path.join(SCRIPT_DIR, "check_evidence_slots.py")
+
+        def cli(*args):
+            r = subprocess.run([sys.executable, "-B", me, *args], capture_output=True, text=True, env=env, cwd=t2, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout
+        w5, a5 = rv(view, "없음", v5)
+        ok = cli(w5, "--review-artifact", a5)
+        w0, a0 = rv(view, "없음", "")
+        miss = cli(w0, "--review-artifact", a0)
+        case("f1018-hunk-reader-any-cwd", miss[0] == VIOLATION and "검증 5" in miss[1] and ok[0] == OK, (miss, ok))
+        skip = cli("--review-artifact", a0)
+        gone = cli(os.path.join(t2, "no-such-dir"), "--review-artifact", a0)
+        case("f1018-no-workdir-skip-reported", skip[0] == UNDETERMINED and skip[1].startswith("SKIP") and gone[0] == UNRUN, (skip, gone))
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 
@@ -1085,6 +1313,9 @@ def main() -> int:
     ap.add_argument("--recommended", choices=RECOMMENDS, default="none",
                     help="실행 기록의 추천(mode_gate.py 결과의 recommend — modules/mode-gate.md § 기록) · profile peer-review 만")
     ap.add_argument("--source", choices=SOURCES, help="실행 기록의 선택 출처(modules/mode-gate.md § 기록) · profile peer-review 만")
+    ap.add_argument("--review-artifact", metavar="FILE",
+                    help="리뷰 산출물(self-review.md)의 `검증 5` 절 · `스택 스킬 판정` 칸 — diff 토큰으로 요구를 정한다(F-1016 · F-1017 · F-1018 · 실행 기록 없음)")
+    ap.add_argument("--diff", help="--review-artifact 의 diff — 기본 <WORK_DIR>/review/diff.patch")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -1095,9 +1326,14 @@ def main() -> int:
             log("UNDETERMINED: --skills 가 없다 — Lead 스킬 목록의 sc: 이름들을 넘긴다(하나도 없으면 빈 값 \"\")")
             return UNDETERMINED
         return OK
+    if a.review_artifact is not None and not a.work_dir:
+        print("SKIP: 작업 폴더 없음 — 리뷰 산출물 칸 검사를 건너뛴다(저장 없이 진행한 리뷰 · 통과 아님 — 완료 보고에 건너뜀을 적는다)")
+        return UNDETERMINED
     if not a.work_dir:
         log("UNRUN: WORK_DIR 인자가 필요하다")
         return UNRUN
+    if a.review_artifact is not None:
+        return review_artifact_check(a.work_dir, a.review_artifact, a.diff)
     if a.test_run:
         return test_run_check(a.work_dir, a.tier)   # Deliver 검사 — 실행 기록을 열지 않는다(시작은 5.5 검사가 이미 남겼다)
     if a.lang_cover:
