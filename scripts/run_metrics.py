@@ -48,8 +48,8 @@ Harness 칸(experiment-log.md §5.4 손 기록을 대신한다 — 판정은 fz_
                          리뷰 계열(fz-review · fz-peer-review)이 끝내 Gate 칸 없이 completed 로 끝나면 stderr 에 GATE_ISSUES_MISSING 한 줄(막지 않는다)
   기록 트리거(F-793)    fz-peer-review completed 는 작업 폴더 merged.json 의 GPT 단독 후보(summary.attribution.gpt_only)를 세고, 그 수가 1 이상인데
                          레지스트리(env FZ_FINDINGS_ROOT 의 entries/*.md)에 이 시도 시작 뒤 쓴 파일이 0 이면 stderr 에 FINDINGS_NUDGE 한 줄(막지 않는다).
-                         검사기 exit 2 · 0건 재측정은 기록이 남지 않아 '미측정' 으로 적는다 · 레지스트리 env · entries/ 가 없으면 내지 않는다(레지스트리 없는 사용자)
-                         모든 스킬의 end 는 기록 신호(record_signals — 이 시도 시작 뒤 대화록의 플러그인 검사기 `UNRUN` 머리 줄 ·
+                         0건 재측정은 기록이 남지 않아 '미측정' 으로 적는다(검사기 exit 2 는 아래 기록 신호가 UNRUN 으로 센다) · 레지스트리 env · entries/ 가 없으면 내지 않는다(레지스트리 없는 사용자)
+                         모든 스킬의 end 는 기록 신호(record_signals — 이 시도 시작 뒤 대화록의 플러그인 검사기 `UNRUN` 머리 줄(머리 줄 없는 exit 2 는 1줄) ·
                          GPT 정문 `GATE-PASS contract_ok issues=N`(N>0) 줄)를 세고, 1 이상인데 그 뒤 쓴 entries/*.md 가 0 이면
                          FINDINGS_NUDGE 한 줄 · 재지 못하면 RECORD_SIGNALS 미측정 한 줄(막지 않는다 · findings_candidates friction 과 같은 계수)
   --findings gpt=N,claude=N,convergent=N
@@ -645,12 +645,13 @@ def findings_nudge(work_dir, since, env):
         return None
     if entries_written_since(root, since):   # 같은 계수 함수 — 끊어진 링크에서 죽지 않는다
         return None
-    return (f"FINDINGS_NUDGE fz-peer-review — GPT 단독 후보 {gpt_only}(merged.json) · 검사기 exit 2 · 0건 재측정 미측정 · 레지스트리 신규 엔트리 "
+    return (f"FINDINGS_NUDGE fz-peer-review — GPT 단독 후보 {gpt_only}(merged.json) · 0건 재측정 미측정 · 레지스트리 신규 엔트리 "
             "0(이 시도 시작 뒤 쓴 entries/*.md) — 이번 실행의 기록 트리거를 fz-findings 에 적었는가(F-793 · 막지 않는다)")
 
 
 SIGNAL_UNRUN = re.compile(r"^UNRUN\b", re.M)
 SIGNAL_GPT = re.compile(r"^GATE-PASS contract_ok issues=(\d+)", re.M)
+SIGNAL_EXIT2 = re.compile(r"Exit code 2(?:\n|\Z)")   # Bash 가 비영 exit 결과 앞에 붙이는 머리 — UNRUN 머리 줄 없는 검사기 exit 2 를 1줄로 센다(T5 · F-793)
 SCRIPT_PATH = re.compile(r"((?:.*/)?)scripts/([\w.-]+\.(?:py|sh))")   # 단어 전체가 scripts/ 실행 파일 경로 — 앞 칸 = 경로 머리
 DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")   # timeout 의 시간 인자
 SHELLS = {"bash", "sh", "zsh", "dash", "source", "."}
@@ -759,7 +760,7 @@ def _result_text(content) -> str:
 
 def record_signals(transcript, since):
     """기록 신호 계수 한 곳(F-793) — end 의 FINDINGS_NUDGE 와 findings_candidates friction 의 RECORD_GAP 이 같이 부른다.
-    대화록 원본 사건(type user — 같은 결과를 싣는 시각 없는 api-request-blob 사본은 읽지 않고 · 같은 tool_use_id 는 첫 줄만 · F-981)의 도구 결과에서 (가) 플러그인 scripts/ 실행 파일을 부른 Bash 명령의 `UNRUN` 머리 줄 (나) `GATE-PASS contract_ok issues=N`(N>0) 줄 —
+    대화록 원본 사건(type user — 같은 결과를 싣는 시각 없는 api-request-blob 사본은 읽지 않고 · 같은 tool_use_id 는 첫 줄만 · F-981)의 도구 결과에서 (가) 플러그인 scripts/ 실행 파일을 부른 Bash 명령의 `UNRUN` 머리 줄(머리 줄 없이 `Exit code 2` 로 시작한 결과 = 검사기 판정 불가는 1줄 · T5) (나) `GATE-PASS contract_ok issues=N`(N>0) 줄 —
     (나) 는 명령을 가리지 않는다(백그라운드 GPT 의 판정 줄은 로그로만 와서 tail · cat · Read 로 읽는다) · 둘 다 --self-test · 러너 run.sh
     시험 출력은 뺀다 — 을, 결과 사건 시각이 since(epoch) 이상인 것만 센다.
     → ({종류: 줄 수}, "") · 미측정이면 (None, 사유) — 대화록 없음 · 못 읽음 · 판독 불가 줄 · 신호 줄의 시각 판독 불가 · 신호가 있는데 경계 없음."""
@@ -788,7 +789,8 @@ def record_signals(transcript, since):
                             continue   # 재개 사본 — 같은 결과를 다시 싣는다
                         seen.add(uid)
                         text = _result_text(b.get("content"))
-                        n = (len(SIGNAL_UNRUN.findall(text)), sum(int(m.group(1)) > 0 for m in SIGNAL_GPT.finditer(text)))
+                        n = (len(SIGNAL_UNRUN.findall(text)) or int(SIGNAL_EXIT2.match(text) is not None),
+                             sum(int(m.group(1)) > 0 for m in SIGNAL_GPT.finditer(text)))
                         if any(n):
                             hits.append((b.get("tool_use_id"), ev.get("timestamp"), n))
     except OSError as e:

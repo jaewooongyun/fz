@@ -20,19 +20,34 @@
   규칙 위치 T12 는 훅 거부 글의 첫 마디(예 `fz-guard P4`) · sweep 은 `줄 <줄 칸>` · 나머지는 `미확인 — Lead 가 채운다`
   후보가 없으면 `후보 0` 한 줄. 칸 안의 `|` 는 `\\|` 로 적는다.
   friction 은 끝에 T13 줄을 늘 낸다 — `T13 미측정 — …`(같은 게이트의 반복은 run 여러 개에 걸친다 · 이 도구는 세션 하나를 본다).
+  friction 은 후보 줄 뒤 · 기록 신호 대조 앞에 시간 줄 셋을 늘 낸다 — 경계 뒤 사건만(F-1031 · F-1033):
+    `구간 시간 — 벽시계 <분> · 모델 <분> · 도구 <분> · 사용자 <분> · 기타 <분>`  시각 단 사건 사이 간격을 뒤 사건의 종류에 붙인다 —
+        assistant = 모델 · 도구 결과 = 도구(AskUserQuestion 답은 사용자) · 사람 프롬프트 = 사용자 · 그 밖(작업 알림 · 메타 · 요약) = 기타.
+        파이프라인 완료 보고의 시간 한 줄이 이 값을 옮긴다(skills/fz/references/details.md § 파이프라인 완료 보고)
+    `전경 한도 걸림 <n>건 · 정체 <초>초 · <줄> · 긴 호출 상위 3: <도구> <초>초 <줄> …`  결과에 TIMEOUT_RX 문구가 있고 호출 길이가
+        그 한도(N초)−2 이상인 호출(F-1031 — 문구는 출력 뒤에도 붙는다 · 문구를 인용한 출력은 길이로 가른다: 40세션 29건 = 머리 14 · 뒤 11 ·
+        인용 4) · 상위 3 = AskUserQuestion(사용자 답 대기)을 뺀 호출 → 결과 길이 순
+    `조회 직렬 묶음 <n>개 · 호출 합 <k> · <첫 줄>~<끝 줄>(<수>) … · 설명 없는 Bash <m>/<N>`  F-1033 측정 규칙 그대로 — Bash · Read 이고
+        도구 5초 미만 · Read 이거나 설명(없으면 명령)이 조회 동사(LOOKUP_DESC)로 시작 · 앞 호출 끝에서 30초 안에 시작한 호출이 4개 이상 이어진 묶음
   friction 은 T13 줄 앞에 기록 신호 대조(F-793) 줄을 늘 낸다 — 계수는 run_metrics.record_signals(end 의 FINDINGS_NUDGE 와 같은 함수):
     `⚠️ RECORD_GAP <신호> <n>줄 — …`  경계 뒤 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 — 신호 종류마다 한 줄
     `RECORD_GAP 0 — …`               신호 없음 · 또는 경계 뒤 쓴 엔트리가 있음(재관측 절을 붙인 기존 엔트리도 센다)
     `RECORD_GAP 미측정 — …`          대화록 판독 불가 · 신호 줄의 시각 판독 불가 · 레지스트리 없음 · 레지스트리 조회 실패
     경계 = --since(ISO 8601) · 없으면 대화록 첫 사건 시각 — 줄에 경계와 그 출처를 밝힌다. 레지스트리 = --findings-root · 없으면 env FZ_FINDINGS_ROOT
-    --since-phase4(F-972) = 이 대화록의 마지막 Phase 4 승인 답 시각 — header 'Phase 4' 질문의 원본 답이 선택지 라벨과 글자 그대로 같고
-      NOT_APPROVAL(커스텀 · 취소 · 거절 · 중단 · cancel · reject · abort)에 걸리지 않을 때만 승인(fz-guard record_answer 와 같은 기준).
-      승인이 없으면 대화록 첫 사건을 경계로 쓰고 `경계: 대화록 시작(Phase 4 승인 없음)` 한 줄 · --since 와 함께 주면 exit 2
+    --since-phase4(F-972) = 이 시도의 시작 — 마지막 Phase 4 승인 답 시각과 마지막 `/fz` 프롬프트(사람이 친 `/fz` · `/fz:fz` 슬래시 명령 ·
+      같은 uuid 는 첫 줄만) 시각 중 늦은 것. 질문 없이 다시 시작한 시도(자율 모드 · 재요청)는 `/fz` 프롬프트가 경계다.
+      승인 = header 'Phase 4' 질문의 원본 답이 선택지 라벨과 글자 그대로 같고
+      NOT_APPROVAL(커스텀 · 취소 · 거절 · 중단 · cancel · reject · abort)에 걸리지 않을 때(fz-guard record_answer 와 같은 기준).
+      둘 다 없으면 대화록 첫 사건을 경계로 쓰고 `경계: 대화록 시작(Phase 4 승인 없음)` 한 줄 · --since 와 함께 주면 exit 2
+  경계(--since · --since-phase4)를 주면 T11 · T12 · T14 반복 후보와 시간 줄도 경계 시각 이후 사건만 본다(F-972 · F-1029) — 경계가 없으면
+    대화록 전체. 경계가 있는데 시각 없는 사람 프롬프트 · 도구 호출이 있으면 `경계 판정 불가 — 시각 없는 줄 <n>개(후보 · 시간 줄에서 뺐다)` 한 줄
 
 friction 판정
   사람 프롬프트 = 공용 판별 fz_readers.human_prompt 가 돌려준 사람이 친 글 — user 메시지와 작업 중 끼어든 queued_command 첨부를
             origin 으로 가른다(작업 알림 · peer 는 하네스 · 압축 요약 · 스킬 본문 주입은 사람 글 아님 · 슬래시 명령은 인자만)
   T11  사람 프롬프트의 비용 낱말(T11_WORDS) — 낱말 하나 = 후보 하나 · 비용 = 맞은 프롬프트 수
+       기록 지시문은 뺀다(F-1029) — finding 범주 낱말(DIRECTIVE_WORDS: 실수 · 홀 · 병목 · 하네스 · 잘못된 판단) 둘 이상을 담은 문장의 낱말은
+       불만이 아니다('실수, 홀, 과한 하네스 … 기록해줘'). 문장 = `.` · `?` · `!` 뒤 공백 · 줄바꿈으로 끊은 토막
   T12  도구 결과가 `PreToolUse:<도구> hook error:` 로 시작하고, 그 호출 **다음**의 같은 도구 · 같은 입력(키 정렬 JSON · 공백 정규화)
        호출이 오류 없는 결과로 돈 경우. 원인 키 = (도구, 거부 글 첫 마디 — 앞의 `[훅 명령]` 은 건너뛴다). 증거 = 거부 줄 · 재실행 줄.
        재실행 없음 · 다른 도구나 다른 입력의 재시도 · 다음 같은 호출도 실패면 후보 아님
@@ -93,6 +108,13 @@ LONG_AGENT_SEC = 600
 UNCHECKED = "미확인 — Lead 가 채운다"
 T14_NO_WF_LINE = "T14 순차 미측정 — --wf 없음(Workflow 를 돌린 세션이면 run 마다 --wf 를 준다)"
 T13_LINE = "T13 미측정 — 같은 게이트의 반복은 run 여러 개에 걸친다(run_metrics 행의 gate_issues) · 이 도구는 세션 하나를 본다"
+# T11 기록 지시문(F-1029) — finding 범주 낱말 둘 이상을 담은 문장. 실측(6세션 T11 적중 12 = 지시문 9 · 참 불만 3)에서 12/12 를 가른다
+DIRECTIVE_WORDS = tuple(re.compile(p) for p in (r"실수", r"홀", r"병목", r"하네[스서]", r"잘못된 판단"))
+SENTENCE_CUT = re.compile(r"(?<=[.?!])\s+|\n")
+FZ_COMMAND = re.compile(r"<command-name>/fz(?::fz)?</command-name>|\A\s*/fz(?::fz)?(?:\s|\Z)")   # `/fz:fz-code` 같은 하위 스킬은 아니다
+TIMEOUT_RX = re.compile(r"Command did not complete within its (\d+)s timeout")   # 전경 명령이 한도에 걸려 백그라운드로 넘어간 표지(F-1031)
+LOOKUP_DESC = re.compile(r"(Read|Find|List|Show|Inspect|Locate|Check|Search|Outline|Extract|Look|Print|Count|Diff|Fetch)", re.I)   # F-1033 측정 규칙
+BURST_TOOL_SEC, BURST_GAP_SEC, BURST_MIN = 5, 30, 4
 
 # ── sweep ───────────────────────────────────────────────────────────────────
 LEDGER_HEADER = ("R", "줄", "규칙 요지", "출처", "들어온 날", "관측 세대", "층", "상태", "근거")
@@ -163,10 +185,12 @@ def bash_command(name, inp):
 
 
 def read_transcript(path):
-    """대화록 → (사람 프롬프트 [(줄, 글)], 도구 호출 [(줄, id, 이름, 입력)], 도구 결과 {id: (줄, 오류인가, 글)}). 줄 번호는 1부터.
-    같은 id 의 호출 · 결과가 두 번 적히면 처음 것만 센다. 못 읽으면 OSError 를, 판독 불가 줄이 하나라도 있거나 읽은 줄이 0 이면
+    """대화록 → (사람 프롬프트 [(줄, 글)], 도구 호출 [(줄, id, 이름, 입력)], 도구 결과 {id: (줄, 오류인가, 글)}, 사건 [(줄, 시각 글, 종류)]).
+    줄 번호는 1부터. 같은 id 의 호출 · 결과가 두 번 적히면 처음 것만 센다 — 사람 프롬프트도 같은 uuid 는 첫 줄만(재개 사본).
+    사건 = 시각 단 줄 — 종류는 모델(assistant) · 도구(도구 결과 — AskUserQuestion 답은 사용자) · 사용자(사람 프롬프트) · 기타(시간 줄이 쓴다).
+    못 읽으면 OSError 를, 판독 불가 줄이 하나라도 있거나 읽은 줄이 0 이면
     ValueError 를 올린다(호출자가 exit 2 — 빠진 줄에 유일한 프롬프트 · 결과가 있었을 수 있어 깨끗한 0 과 가른다)."""
-    prompts, uses, results, seen = [], [], {}, set()
+    prompts, uses, results, seen, events, names, said = [], [], {}, set(), [], {}, set()
     bad = parsed = 0
     human_prompt = _readers().human_prompt
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -183,12 +207,15 @@ def read_transcript(path):
             parsed += 1
             msg = ev.get("message")
             content = msg.get("content") if isinstance(msg, dict) else None
+            kind = "기타"
             if ev.get("type") == "assistant" and isinstance(content, list):
+                kind = "모델"
                 for k, b in enumerate(content):
                     if isinstance(b, dict) and b.get("type") == "tool_use":
                         uid = b.get("id") or f"anon-{n}-{k}"
                         if uid not in seen:
                             seen.add(uid)
+                            names[uid] = b.get("name")
                             uses.append((n, uid, b.get("name"), b.get("input")))
             elif ev.get("type") == "user":
                 blocks = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
@@ -197,12 +224,20 @@ def read_transcript(path):
                     tid = b.get("tool_use_id")
                     if tid not in results:
                         results[tid] = (n, b.get("is_error") is True, _text(b.get("content")))
+                if blocks:
+                    kind = "사용자" if any(names.get(b.get("tool_use_id")) == "AskUserQuestion" for b in blocks) else "도구"
             hp = human_prompt(ev)   # user 메시지 · 작업 중 끼어든 queued_command 첨부 — 작업 알림도 같은 꼴로 오므로 origin 으로 가른다
-            if hp and hp[1].strip():
-                prompts.append((n, hp[1]))
+            if hp:
+                kind, uuid = "사용자", ev.get("uuid")
+                if hp[1].strip() and (uuid is None or uuid not in said):
+                    prompts.append((n, hp[1]))
+                if uuid is not None:
+                    said.add(uuid)
+            if ev.get("timestamp"):
+                events.append((n, ev["timestamp"], kind))
     if bad or not parsed:
         raise ValueError(f"판독 불가 줄 {bad}건 · 읽은 줄 {parsed}건")
-    return prompts, uses, results
+    return prompts, uses, results, events
 
 
 def hook_node(rest: str) -> str:
@@ -217,14 +252,20 @@ def hook_node(rest: str) -> str:
     return node[:NODE_SHOWN] or "미상"
 
 
+def directive_free(text: str) -> str:
+    """T11 이 볼 글 — finding 범주 낱말(DIRECTIVE_WORDS) 둘 이상을 담은 문장(기록 지시문)을 뺀다(F-1029)."""
+    return "\n".join(s for s in SENTENCE_CUT.split(text) if sum(1 for rx in DIRECTIVE_WORDS if rx.search(s)) < 2)
+
+
 def friction_candidates(prompts, uses, results) -> list:
     """세션 신호(T11 · T12 · T14 반복 · T12+T14) → 후보 튜플(범위, 트리거, 원인 키, 비용, 증거, 규칙 위치) 목록."""
     cands = []
     # T11 — 낱말마다 맞은 프롬프트 줄
     t11 = collections.OrderedDict((label, []) for label, _ in T11_WORDS)
     for n, text in prompts:
+        body = directive_free(text)
         for label, rx in T11_WORDS:
-            if rx.search(text):
+            if rx.search(body):
                 t11[label].append(n)
     for label, lines in t11.items():
         if lines:
@@ -354,6 +395,82 @@ def phase4_approval_epoch(rm, path):
     return last
 
 
+def fz_prompt_epoch(rm, path):
+    """이 대화록의 마지막 `/fz` 프롬프트 시각(epoch) — 공용 판별 human_prompt 가 사람 글로 본 줄의 원문이 FZ_COMMAND 에 맞는 것.
+    같은 uuid 는 첫 줄만 센다(재개 사본이 뒤 시각으로 다시 실어도 경계를 옮기지 않는다) · 압축 요약 · 메타는 human_prompt 가 뺀다.
+    없으면 None(F-972 — 질문 없이 다시 시작한 시도의 경계)."""
+    human_prompt, seen, last = _readers().human_prompt, set(), None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if "/fz" not in line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            hp = human_prompt(ev)
+            if not hp or not FZ_COMMAND.search(hp[0]):
+                continue
+            uid = ev.get("uuid")
+            if uid is not None:
+                if uid in seen:
+                    continue
+                seen.add(uid)
+            at = rm._epoch(ev["timestamp"]) if ev.get("timestamp") else None
+            if at is not None and (last is None or at > last):
+                last = at
+    return last
+
+
+def time_lines(rm, since, uses, results, events) -> list:
+    """시간 줄 셋(F-1031 · F-1033) — `uses` 는 경계 뒤로 거른 호출 · `events` 는 read_transcript 의 사건 전부(경계는 여기서 본다)."""
+    ep = {n: rm._epoch(stamp) for n, stamp, _ in events}
+    acc = collections.OrderedDict((k, 0.0) for k in ("모델", "도구", "사용자", "기타"))
+    prev = since
+    for n, _, kind in events:   # 사건 사이 간격 → 뒤 사건의 종류
+        at = ep.get(n)
+        if at is None or (since is not None and at < since):
+            continue
+        if prev is not None:
+            acc[kind] += max(0.0, at - prev)
+        prev = at if prev is None else max(prev, at)
+    if prev is None:
+        out = ["구간 시간 미측정 — 시각 단 사건 없음"]
+    else:
+        out = [f"구간 시간 — 벽시계 {sum(acc.values()) / 60:.1f}분 · " + " · ".join(f"{k} {v / 60:.1f}분" for k, v in acc.items())]
+    calls = []   # (줄, 이름, 시작, 길이 · 결과 없으면 None, 결과 글, 입력)
+    for n, uid, name, inp in uses:
+        a, r = ep.get(n), results.get(uid)
+        if a is None:
+            continue
+        b = ep.get(r[0]) if r else None
+        calls.append((n, name, a, max(0.0, b - a) if b is not None else None, r[2] if r else "", inp if isinstance(inp, dict) else {}))
+    hits = [c for c in calls if c[3] is not None and any(c[3] >= int(m.group(1)) - 2 for m in TIMEOUT_RX.finditer(c[4]))]
+    top = sorted((c for c in calls if c[3] is not None and c[1] != "AskUserQuestion"), key=lambda c: -c[3])[:3]
+    out.append(f"전경 한도 걸림 {len(hits)}건 · 정체 {sum(c[3] for c in hits):.0f}초" + (f" · {_lines(c[0] for c in hits)}" if hits else "")
+               + " · 긴 호출 상위 3: " + (" · ".join(f"{c[1]} {c[3]:.0f}초 L{c[0]}" for c in top) or "없음"))
+    runs, cur, prev_end, blind, bash = [], [], None, 0, 0   # F-1033 측정 규칙 그대로(결과 없는 호출의 길이는 0)
+    for n, name, a, d, _, inp in calls:
+        d = d or 0.0
+        if name == "Bash":
+            bash += 1
+            blind += not str(inp.get("description") or "").strip()
+        desc = " ".join(str(inp.get("description") or inp.get("command") or inp.get("file_path") or "").split())
+        ok = name in ("Bash", "Read") and d < BURST_TOOL_SEC and (name == "Read" or LOOKUP_DESC.match(desc) is not None)
+        if ok and cur and prev_end is not None and a - prev_end < BURST_GAP_SEC:
+            cur.append(n)
+        else:
+            if len(cur) >= BURST_MIN:
+                runs.append(cur)
+            cur = [n] if ok else []
+        prev_end = a + d
+    if len(cur) >= BURST_MIN:
+        runs.append(cur)
+    out.append(f"조회 직렬 묶음 {len(runs)}개 · 호출 합 {sum(map(len, runs))}" + "".join(f" · L{r[0]}~L{r[-1]}({len(r)})" for r in runs)
+               + f" · 설명 없는 Bash {blind}/{bash}")
+    return out
+
+
 def first_event_epoch(rm, path):
     """대화록 첫 사건 시각(epoch) — 시각을 단 첫 줄. 없으면 None."""
     try:
@@ -416,7 +533,7 @@ def cmd_friction(args) -> int:
         print(f"UNRUN: 대화록 없음 — 세션 {args.session} · 루트 {root} (⛔ 후보 0 이 아니다)")
         return UNRUN
     try:
-        prompts, uses, results = read_transcript(path)
+        prompts, uses, results, events = read_transcript(path)
     except OSError as exc:
         print(f"UNRUN: 대화록을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
         return UNRUN
@@ -459,26 +576,42 @@ def cmd_friction(args) -> int:
             print(f"UNRUN: run {wf_id} 시각 비교 증거 결손 — {' · '.join(broken)} (⛔ 후보 0 이 아니다)")
             return UNRUN
         runs.append((wf_id, wf))
+    note = None
+    if args.since_phase4:   # 이 시도의 시작 — 마지막 Phase 4 승인 · 마지막 /fz 프롬프트 중 늦은 것(F-972 · 질문 없는 재시도)
+        try:
+            picks = [(at, src) for at, src in ((phase4_approval_epoch(rm, path), "마지막 Phase 4 승인"),
+                                               (fz_prompt_epoch(rm, path), "마지막 /fz 프롬프트")) if at is not None]
+        except OSError as exc:
+            print(f"UNRUN: 대화록을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
+            return UNRUN
+        if picks:
+            since, src = max(picks)
+        else:
+            note = "경계: 대화록 시작(Phase 4 승인 없음)"
+    elif since is not None:
+        src = "--since"
+    blind = 0
+    if since is not None:   # 후보 · 시간 줄도 경계 뒤 사건만(F-972 · F-1029) — 시각 없는 줄은 앞뒤를 모른다 · 뺀 수를 밝힌다
+        at = {n: rm._epoch(stamp) for n, stamp, _ in events}
+        blind = sum(at.get(x[0]) is None for x in prompts + uses)
+        prompts = [x for x in prompts if at.get(x[0]) is not None and at[x[0]] >= since]
+        uses = [x for x in uses if at.get(x[0]) is not None and at[x[0]] >= since]
     cands = friction_candidates(prompts, uses, results)
     for wf_id, wf in runs:
         c = serial_candidate(wf_id, wf)
         if c:
             cands.append(c)
     emit(cands)
+    if blind:
+        print(f"경계 판정 불가 — 시각 없는 줄 {blind}개(후보 · 시간 줄에서 뺐다)")
     if not args.wf:
         print(T14_NO_WF_LINE)
-    if args.since_phase4:
-        try:
-            since, src = phase4_approval_epoch(rm, path), "마지막 Phase 4 승인"
-        except OSError as exc:
-            print(f"UNRUN: 대화록을 못 읽었다 — {type(exc).__name__} (⛔ 후보 0 이 아니다)")
-            return UNRUN
-        if since is None:
-            print("경계: 대화록 시작(Phase 4 승인 없음)")
+    if note:
+        print(note)
+    for line in time_lines(rm, since, uses, results, events):
+        print(line)
     if since is None:
         since, src = first_event_epoch(rm, path), "대화록 첫 사건"
-    elif not args.since_phase4:
-        src = "--since"
     for line in record_gap_lines(rm, path, since, src, args.findings_root or os.environ.get("FZ_FINDINGS_ROOT")):
         print(line)
     print(T13_LINE)
@@ -1087,6 +1220,155 @@ def self_test() -> int:
         expect("RECORD_SIGNALS 미측정 fz-code — 신호 줄의 시각 판독 불가" in n and "RECORD_GAP 미측정 — 신호 줄의 시각 판독 불가" in out,
                f"시각 손상: {n} · {out}")
 
+    def tuse(uid, name, inp, sec):
+        return dict(use(uid, name, inp), timestamp=ts(sec))
+
+    def tres(uid, text, sec, err=False):
+        return dict(res(uid, text, err), timestamp=ts(sec))
+
+    def tsig(uid, cmd, text, sec, err=False):   # 시각 단 Bash 호출 + 결과 — 경계 셀용(sig 는 호출에 시각이 없다)
+        return [tuse(uid, "Bash", {"command": cmd}, sec), tres(uid, text, sec, err)]
+
+    def fzp(args, sec, **kw):   # 사람이 친 `/fz:fz <인자>` 슬래시 명령
+        return human(f"<command-message>fz:fz</command-message>\n<command-name>/fz:fz</command-name>\n<command-args>{args}</command-args>",
+                     timestamp=ts(sec), **kw)
+
+    def queued_at(text, sec=None):
+        row = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": "human"}}}
+        return dict(row, timestamp=ts(sec)) if sec is not None else row
+
+    def c_f972_two_attempts(tmp):   # F-972 — 한 세션 두 시도: 앞 시도의 T11 · T12 · T14 · 기록 신호는 뒤 시도 경계 밖 · 경계 없이는 전부(대조)
+        reg = registry(tmp)
+        first = [fzp("첫 요청", 0), ask("q1"), answer("q1", "진행", 10), human("조금 느려", timestamp=ts(11)),
+                 tuse("d1", "Bash", {"command": "make test"}, 12), tres("d1", hook, 13, err=True),
+                 tuse("d2", "Bash", {"command": "make test"}, 14), tres("d2", "ok", 15),
+                 *[x for k in range(3) for x in tsig(f"g{k}", "git status", "clean", 16 + k)], *tsig("s1", plug, "UNRUN: 판정 불가\n", 25)]
+        second = [fzp("다시 해줘", 30), ask("q2"), answer("q2", "진행", 40), *tsig("e1", "ls", "a", 41)]
+        transcript(tmp, first + second)
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        expect(code == 0 and cands_of(out) == [] and "후보 0" in out.splitlines() and not warns_of(out)
+               and f"경계 {ts(40)}(마지막 Phase 4 승인)" in out, f"뒤 시도 경계: exit {code} · {out}")
+        code, out = friction(tmp, "--findings-root", reg)
+        got = sorted(c[1] for c in cands_of(out))
+        expect(code == 0 and got == ["T11", "T12", "T14"] and len(warns_of(out)) == 1, f"경계 없이(대조): {got} · {out}")
+
+    def c_f972_no_question_retry(tmp):   # F-972 — 질문 없이 다시 시작한 시도: 마지막 /fz 프롬프트가 승인보다 늦으면 그것이 경계 · 뒤 신호는 센다
+        reg = registry(tmp)
+        rows = [fzp("첫 요청", 0), ask("q1"), answer("q1", "진행", 10), human("또 느려", timestamp=ts(15)),
+                *tsig("s1", plug, "UNRUN: 판정 불가\n", 20), fzp("이어서 해줘", 30)]
+        transcript(tmp, rows)
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        expect(code == 0 and cands_of(out) == [] and not warns_of(out) and f"경계 {ts(30)}(마지막 /fz 프롬프트)" in out,
+               f"질문 없는 재시도: exit {code} · {out}")
+        transcript(tmp, rows + [*tsig("s2", plug, "UNRUN: 뒤 시도\n", 40), human("또 느려", timestamp=ts(41))])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄") and f"경계 {ts(30)}(마지막 /fz 프롬프트)" in w[0]
+               and sorted(c[4] for c in cands_of(out) if c[1] == "T11") == ["L10", "L10"], f"뒤 시도 신호(양성): {out}")
+
+    def c_f972_t11_boundary(tmp):   # F-972 — T11 은 경계 앞 프롬프트를 세지 않는다 · 경계 뒤 사람 프롬프트 · queued 는 센다
+        transcript(tmp, [human("앞 시도가 느려", timestamp=ts(0)), ask("q1"), answer("q1", "진행", 10),
+                         human("이번엔 과한 대기", timestamp=ts(20)), queued_at("왜 이렇게 오래 걸려", 25)])
+        code, out = friction(tmp, "--since-phase4")
+        got = sorted((c[2], c[4]) for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == [("과한", "L4"), ("오래", "L5"), ("왜 이렇게", "L5")], f"경계 뒤 T11 만: {got} · {out}")
+        code, out = friction(tmp)
+        expect(("느려", "L1") in [(c[2], c[4]) for c in cands_of(out)], f"경계 없이(대조): {out}")
+
+    def c_f972_t12_t14_boundary(tmp):   # F-972 — T12 쌍 · T14 반복은 경계 뒤 호출만(앞 2 + 뒤 3 → 3 회 · 앞 거부 쌍은 후보 아님)
+        rows = [human("시작", timestamp=ts(0)), tuse("d1", "Bash", {"command": "make a"}, 1), tres("d1", hook, 2, err=True),
+                tuse("d2", "Bash", {"command": "make a"}, 3), tres("d2", "ok", 4),
+                *[x for k in range(2) for x in tsig(f"p{k}", "git status", "c", 5 + k)], ask("q1"), answer("q1", "진행", 10),
+                *[x for k in range(3) for x in tsig(f"n{k}", "git status", "c", 11 + k)],
+                tuse("w1", "Write", {"file_path": "/x", "content": "y"}, 20), tres("w1", hook.replace("Bash", "Write"), 21, err=True),
+                tuse("w2", "Write", {"file_path": "/x", "content": "y"}, 22), tres("w2", "written", 23)]
+        transcript(tmp, rows)
+        code, out = friction(tmp, "--since-phase4")
+        got = sorted((c[1], c[2], c[3]) for c in cands_of(out))
+        expect(code == 0 and got == [("T12", "Write · guard-x P1", "1 회"), ("T14", "git status", "3 회")], f"경계 뒤 T12 · T14: {got} · {out}")
+        code, out = friction(tmp)
+        got = sorted((c[1], c[2], c[3]) for c in cands_of(out))
+        expect(("T14", "git status", "5 회") in got and ("T12", "Bash · guard-x P1", "1 회") in got, f"경계 없이(대조): {got}")
+
+    def c_f972_compact_resume(tmp):   # F-972 — 압축 요약 · 시각 없는 요청 사본 · 같은 uuid 의 재개 사본은 경계를 옮기지 않고 T11 도 아니다
+        reg = registry(tmp)
+        fz = fzp("왜 이렇게 오래 걸렸는지 봐줘", 0, uuid="u-fz1")
+        summary = human("<command-name>/fz:fz</command-name> 왜 이렇게 오래 — 이전 대화 요약", isCompactSummary=True, timestamp=ts(30))
+        blob = {"type": "api-request-blob", "message": {"role": "user", "content": fz["message"]["content"]}}
+        transcript(tmp, [fz, ask("q1"), answer("q1", "진행", 10), *tsig("s1", plug, "UNRUN: 판정 불가\n", 20), summary, blob,
+                         dict(fz, timestamp=ts(40)), human("또 느려", timestamp=ts(50))])
+        code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄") and f"경계 {ts(10)}(마지막 Phase 4 승인)" in w[0],
+               f"경계 = 승인(10초): {out}")
+        got = sorted(c[2] for c in cands_of(out) if c[1] == "T11")
+        expect(got == ["느려", "또"], f"요약 · 사본 낱말 제외 · 뒤 프롬프트만: {got}")
+
+    def c_boundary_unstamped(tmp):   # 경계가 있는데 시각 없는 호출 · 프롬프트 — 앞뒤를 모른다 · 뺀 수를 밝힌다(조용히 0 으로 읽히지 않게)
+        transcript(tmp, [human("시작", timestamp=ts(0)), ask("q1"), answer("q1", "진행", 10), human("또 느려"), use("u1", "Bash", {"command": "ls"})])
+        code, out = friction(tmp, "--since-phase4")
+        expect(code == 0 and "경계 판정 불가 — 시각 없는 줄 3개(후보 · 시간 줄에서 뺐다)" in out.splitlines(), f"시각 없는 줄: {out}")
+
+    def c_f1029_directive(tmp):   # F-1029 — finding 범주 낱말 둘 이상을 담은 문장(기록 지시문)의 낱말은 T11 아님 · 다른 문장 · 범주 하나뿐인 불만은 센다
+        transcript(tmp, [human("하면서 실수, 홀, 병목, 과한 하네스 등등 개선할 가치가 있는것들은 finding 기록해줘"),
+                         queued_at("진행하면서 쓸때없이 오래 걸린 부분 (병목), 또는 과한 하네서가 있거나 실수, 홀 등은 기록해줘"),
+                         human("이거 과하게 물어보는거 같아. 실수, 홀, 과한 하네스는 기록해줘"),
+                         human("병목이 뭔지 왜 이렇게 오래걸리는지 분석해줘")])
+        code, out = friction(tmp)
+        got = sorted((c[2], c[4]) for c in cands_of(out) if c[1] == "T11")
+        expect(code == 0 and got == [("과하", "L3"), ("오래", "L4"), ("왜 이렇게", "L4")], f"지시문 제외: {got} · {out}")
+
+    def c_f793_t5(tmp):   # F-793 T5 — UNRUN 머리 줄 없는 플러그인 검사기 exit 2 는 1줄 · UNRUN 머리와 함께면 한 번 · 플러그인 밖 · exit 1 은 0
+        reg = registry(tmp)
+        transcript(tmp, [human("시작", timestamp=ts(0)), *tsig("x1", plug, "Exit code 2\n⛔ 판정 불가 — 입력 없음", 5, err=True)])
+        code, out = friction(tmp, "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄"), f"머리 없는 exit 2: {out}")
+        transcript(tmp, [human("시작", timestamp=ts(0)), *tsig("x1", plug, "Exit code 2\nUNRUN: 판정 불가", 5, err=True),
+                         *tsig("x2", "grep -q x y", "Exit code 2\n", 6, err=True), *tsig("x3", plug, "Exit code 1\n⛔ 위반", 7, err=True),
+                         *tsig("x4", plug, "로그 인용: Exit code 2\n끝", 8)])
+        code, out = friction(tmp, "--findings-root", reg)
+        w = warns_of(out)
+        expect(code == 0 and len(w) == 1 and w[0].startswith("⚠️ RECORD_GAP UNRUN 1줄"), f"중복 · 밖 · exit 1 · 본문 인용 제외: {out}")
+
+    def c_f1031_timeout_line(tmp):   # F-1031 — 한도 표지가 머리 · 출력 뒤 어디든 호출이 한도에 닿으면 걸림 · 인용(짧은 호출)은 아님 · 상위 3 은 AskUserQuestion 을 뺀다
+        th = "Command did not complete within its 600s timeout and was moved to the background (ID: b1)."
+        transcript(tmp, [human("시작", timestamp=ts(0)),
+                         {"type": "assistant", "timestamp": ts(60), "message": {"content": [{"type": "text", "text": "본다"}]}},
+                         tuse("a1", "Bash", {"command": "make test"}, 60), tres("a1", th, 660),
+                         tuse("a2", "Bash", {"command": "grep -n x log"}, 720), tres("a2", f"12: {th}", 722),
+                         dict(ask("q1"), timestamp=ts(780)), answer("q1", "진행", 1500),
+                         tuse("a3", "Agent", {"prompt": "x"}, 1560), tres("a3", "done", 1680),
+                         tuse("a4", "Bash", {"command": "make long"}, 1690), tres("a4", f"part 1\n{th}", 2290)])
+        code, out = friction(tmp)
+        lines = out.splitlines()
+        expect(code == 0 and "전경 한도 걸림 2건 · 정체 1200초 · L3 · L11 · 긴 호출 상위 3: Bash 600초 L3 · Bash 600초 L11 · Agent 120초 L9" in lines,
+               f"한도 걸림 줄: {out}")
+        expect("구간 시간 — 벽시계 38.2분 · 모델 4.1분 · 도구 22.0분 · 사용자 12.0분 · 기타 0.0분" in lines, f"구간 시간 줄: {out}")
+        expect(lines[-1] == T13_LINE, f"T13 줄이 끝이 아니다: {out}")
+
+    def c_f1033_burst_line(tmp):   # F-1033 — 측정 규칙 그대로: Bash · Read · 5초 미만 · 조회 동사 설명 · 앞 끝에서 30초 안 · 4개 이상 이어진 묶음
+        rows, clock = [human("시작", timestamp=ts(0))], [10]
+
+        def call(uid, name, inp, d=1, gap=5):
+            clock[0] += gap
+            rows.extend([tuse(uid, name, inp, clock[0]), tres(uid, "x", clock[0] + d)])
+            clock[0] += d
+        call("r1", "Read", {"file_path": "/a"})
+        call("r2", "Bash", {"command": "sed -n 1p a", "description": "Show first line"})
+        call("r3", "Bash", {"command": "ls", "description": "List files"})
+        call("r4", "Read", {"file_path": "/b"})
+        call("r5", "Bash", {"command": "find . -name x"})                       # 설명 없음 — 명령이 조회 동사(find)로 시작
+        call("b1", "Bash", {"command": "make", "description": "Build app"})     # 조회 아님 — 묶음을 끊는다
+        for k in range(3):
+            call(f"r{6 + k}", "Read", {"file_path": f"/c{k}"})                  # 3개 — 묶음 아님
+        call("r9", "Read", {"file_path": "/f"}, gap=40)                          # 30초 넘게 떨어짐
+        call("s1", "Bash", {"command": "cat a", "description": "Read slow"}, d=9)   # 5초 넘음
+        transcript(tmp, rows)
+        code, out = friction(tmp)
+        line = next((x for x in out.splitlines() if x.startswith("조회 직렬 묶음")), "")
+        expect(code == 0 and line == "조회 직렬 묶음 1개 · 호출 합 5 · L2~L10(5) · 설명 없는 Bash 1/5", f"묶음 줄: {line!r} · {out}")
+
     def c_t13_unmeasured(tmp):
         transcript(tmp, [human("시작")])
         code, out = friction(tmp)
@@ -1392,6 +1674,11 @@ def self_test() -> int:
                      ("friction-wf-token-unavailable", c_wf_token_unavailable),
                      ("sweep-ledger-fenced", c_ledger_fenced),
                      ("friction-t13-unmeasured", c_t13_unmeasured),
+                     ("f972-two-attempts-boundary", c_f972_two_attempts), ("f972-no-question-retry", c_f972_no_question_retry),
+                     ("f972-t11-boundary", c_f972_t11_boundary), ("f972-t12-t14-boundary", c_f972_t12_t14_boundary),
+                     ("f972-compact-resume-boundary", c_f972_compact_resume), ("friction-boundary-unstamped", c_boundary_unstamped),
+                     ("f1029-directive-not-t11", c_f1029_directive), ("f793-t5-counted", c_f793_t5),
+                     ("f1031-fg-timeout-line", c_f1031_timeout_line), ("f1033-serial-burst-line", c_f1033_burst_line),
                      ("record-gap-warns", c_record_gap_warns),
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
                      ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),
@@ -1464,8 +1751,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--session", required=True, help="세션 id — 대화록 <루트>/*/<세션 id>.jsonl")
     f.add_argument("--projects-root", default=None, help="대화록 루트 — 기본 run_metrics.DEFAULT_PROJECTS")
     f.add_argument("--wf", action="append", default=[], metavar="RUN_ID", help="이 세션의 Workflow run(wf_*) — 여러 번 준다")
-    f.add_argument("--since", default=None, metavar="ISO", help="기록 신호 대조의 경계 시각 — 기본 대화록 첫 사건 시각")
-    f.add_argument("--since-phase4", action="store_true", help="경계 = 이 대화록의 마지막 Phase 4 승인 답 시각(F-972 · --since 와 함께 쓰지 않는다)")
+    f.add_argument("--since", default=None, metavar="ISO", help="경계 시각 — 후보 · 시간 줄 · 기록 신호 대조가 이 뒤만 본다 · 기본 대화록 첫 사건(후보 · 시간 줄은 전체)")
+    f.add_argument("--since-phase4", action="store_true", help="경계 = 이 시도의 시작 — 마지막 Phase 4 승인 · /fz 프롬프트 중 늦은 것(F-972 · --since 와 함께 쓰지 않는다)")
     f.add_argument("--findings-root", default=None, metavar="DIR", help="레지스트리 루트(entries/) — 기본 env FZ_FINDINGS_ROOT")
     s = sub.add_parser("sweep", help="규칙 원장의 세대 교체 제거 시험 후보")
     s.add_argument("--ledger", required=True, help="규칙 원장 Markdown")
