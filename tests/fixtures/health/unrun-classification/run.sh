@@ -71,14 +71,15 @@ def runner(rel, text):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8")
 runner("tests/fixtures/zz-planted/unrun-marked/run.sh", "#!/bin/bash\necho 'UNRUN: planted 러너 측정 불가'\nexit 2\n")
-runner("tests/fixtures/zz-planted/unmarked-exit2/run.sh", "#!/bin/bash\necho 'planted 러너 표지 없음'\nexit 2\n")
+runner("tests/fixtures/zz-planted/unmarked-exit2/run.sh",
+       "#!/bin/bash\necho '준비 줄'\necho 'planted-colon: FAIL planted 콜론 원인'\necho '  FAIL  planted-cell — planted 원인'\necho '끝 줄'\nexit 2\n")
 runner("tests/workflows/zz-planted-unrun.js", "console.log('UNRUN: planted 워크플로 시험 측정 불가')\nprocess.exit(2)\n")
 runner("tests/fixtures/zz-planted/setup-exit3/run.sh",
        "#!/bin/bash\n# docs/zz-planted-f575.md — 부분 실행이 이 러너만 고르게 하는 문서 경로(실재하지 않아도 된다)\n"
        "echo 'SETUP planted 준비 실패'\nexit 3\n")
 runner("tests/fixtures/zz-planted/unmarked-exit3/run.sh", "#!/bin/bash\necho 'planted 러너 표지 없음'\nexit 3\n")
 runner("tests/fixtures/zz-planted/traceback-exit3/run.sh",
-       "#!/bin/bash\necho 'SETUP planted'\necho 'Traceback (most recent call last):'\nexit 3\n")
+       "#!/bin/bash\necho '  FAIL  planted-cell — planted 원인'\necho 'SETUP planted'\necho 'Traceback (most recent call last):'\nexit 3\n")
 PY
 
 out="$(cd "$X" && FZ_HEALTH_UNRUN_FIXTURE=1 bash "$C/scripts/health-check.sh" 2>&1)"; rc=$?
@@ -131,6 +132,12 @@ cell("r3-f575-unmarked-exit3-fail — 표지 없는 exit 3 · traceback 이 붙�
 load = out.split("[회귀 오라클]\n", 1)[1].split("\n", 1)[0] if "[회귀 오라클]\n" in out else ""
 cell("f575-load-in-detail — 실패 · 미실행 러너의 실행 시작 · 끝 부하가 상세에 남는다",
      all(f"{n} " in load for n in ("setup-exit3", "unmarked-exit3", "unrun-marked")) and "→" in load, load or "상세 줄 없음")
+blk = out.split("[회귀 오라클]\n", 1)[1].split("\n[", 1)[0] if "[회귀 오라클]\n" in out else ""
+cell("f1041-fail-line-in-detail — 실패 · 미실행 러너마다 첫 표지 줄(줄 머리 꼴 · `셀: FAIL` 꼴 — 없으면 마지막 줄)이 부하 줄 뒤 상세에 남는다",
+     all(x in blk for x in ("unmarked-exit2: planted-colon: FAIL planted 콜론 원인", "traceback-exit3: FAIL  planted-cell — planted 원인", "setup-exit3: SETUP planted 준비 실패",
+                            "unmarked-exit3: planted 러너 표지 없음", "unrun-marked: UNRUN: planted 러너 측정 불가",
+                            "zz-planted-unrun.js: UNRUN: planted 워크플로 시험 측정 불가")) and "→" in blk.split("\n", 1)[0] and "(F-1041)" not in blk.split("\n", 1)[0],
+     blk or "상세 줄 없음")
 # 부분 실행 — 문서 경로를 적은 SETUP exit 3 러너 하나만 고른다. 선택이 다르면 이 셀을 잴 수 없다(준비 실패 3)
 out2, rc2 = open(sys.argv[3], encoding="utf-8").read(), int(sys.argv[4])
 picked = [l.split()[1] for l in out2.split("\n") if l.startswith("HEALTH-SELECT check=tests/")]

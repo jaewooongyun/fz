@@ -147,7 +147,7 @@ chk_doc_freshness() {
 }
 chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행의 글롭 오타 감지). 부분 실행은 1개 이상일 때만 부른다
   if command -v node >/dev/null 2>&1; then
-    T_TOTAL=0 T_FAIL=0 T_BAD="" T_UN=0 T_UNLIST="" T_CLS=0 T_RETRY="" T_LOAD=""
+    T_TOTAL=0 T_FAIL=0 T_BAD="" T_UN=0 T_UNLIST="" T_CLS=0 T_RETRY="" T_LOAD="" T_WHY=""
     # 러너 하나를 3분 판정한다 — 출력을 버리면 UNRUN 표지를 볼 수 없다(F-335 ⑬)
     t_one() {
       T_TOTAL=$((T_TOTAL + 1))
@@ -158,11 +158,22 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
         *) T_FAIL=$((T_FAIL + 1)); T_BAD="$T_BAD $3" ;;
       esac
     }
+    # 실패 · 미실행 러너의 첫 표지 줄(줄 머리 FAIL · UNSUPPORTED · UNRUN · SETUP 또는 `<셀>: FAIL|UNRUN` — 없으면 마지막 빈 줄 아닌 줄)을
+    #   상세에 남긴다 —
+    #   부하만으로는 회귀 원인이 보고서에 없다(F-1041). 줄은 200자까지
+    t_why() {
+      local l
+      l="$(printf '%s\n' "$2" | grep -m1 -E '^[[:space:]]*(FAIL|UNSUPPORTED|UNRUN|SETUP)([[:space:]:]|$)|^[^[:space:]]+:[[:space:]]+(FAIL|UNRUN)([[:space:]]|$)')" \
+        || l="$(printf '%s\n' "$2" | grep -v '^[[:space:]]*$' | tail -1)"
+      l="${l#"${l%%[![:space:]]*}"}"
+      T_WHY="$T_WHY"$'\n'"  $1: ${l:0:200}"
+    }
     # 인자 = 러너 경로(전체 실행은 4.6 의 세 글롭 · 부분 실행은 선택된 러너). .js 먼저 · run.sh 다음 — 전체 실행의 순서와 같다
     for f in "$@"; do
       case "$f" in *.js) ;; *) continue ;; esac
       [ -f "$f" ] || continue
       t_out="$(cd "$ROOT" && node "$f" 2>&1)"; t_one $? "$t_out" "$(basename "$f")"
+      [ "$T_CLS" -eq 0 ] || t_why "$(basename "$f")" "$t_out"
     done
     # run.sh — scripts/run_runners.py 가 FZ_HEALTH_JOBS(기본 4 · 1 = 옛 직렬) 묶음으로 병렬 실행하고 결과를 입력 순서 파일로 남긴다.
     #   판정 · 보고는 여기서 순서대로 한다(표 형식 불변). ⛔ 결과 파일이 없으면 UNRUN 으로 센다 — 통과로 읽지 않는다.
@@ -181,6 +192,7 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
         # 실패 · 미실행 러너는 실행 시작 · 끝의 1분 부하를 상세로 남긴다 — 회귀와 호스트 부하를 가르는 근거(F-575).
         # ⛔ 행 본문에는 넣지 않는다 — 실행마다 값이 달라 같은 판정의 행이 달라진다(parallel-runners 가 직렬 · 병렬 행을 대조한다)
         [ "$T_CLS" -eq 0 ] || T_LOAD="$T_LOAD · $t_name $(printf '%s' "$t_meta" | sed -nE 's/^load_start=([^ ]*) load_end=([^ ]*) .*/\1→\2/p')"
+        [ "$T_CLS" -eq 0 ] || t_why "$t_name" "$t_out"
       done
       rm -rf "$RR"
     fi
@@ -196,7 +208,9 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
         record "회귀 오라클 미실행" UNRUN "미실행 표지(UNRUN exit 2 · SETUP exit 3) ${T_UN}/${T_TOTAL} —$T_UNLIST · 통과 $((T_TOTAL - T_FAIL - T_UN))$RN (⛔ PASS 아님)"
       fi
       [ "$T_FAIL" -eq 0 ] && [ "$T_UN" -eq 0 ] && record "회귀 오라클" 0 "${T_TOTAL}개 전건 통과$RN"
-      detail "회귀 오라클" "${T_LOAD:+러너 1분 부하(시작→끝) — ${T_LOAD# · }}"
+      local nl=$'\n' t_d="${T_LOAD:+러너 1분 부하(시작→끝) — ${T_LOAD# · }}"
+      [ -z "$T_WHY" ] || t_d="${t_d}${t_d:+$nl}러너 첫 표지 줄(F-1041):$T_WHY"
+      detail "회귀 오라클" "$t_d"
     fi
   else
     UNRUN=$((UNRUN + 1))
