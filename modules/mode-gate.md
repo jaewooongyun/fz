@@ -68,6 +68,8 @@
 | fz-fix | `fix --files N` | code-pair 를 부르기 직전 |
 | fz-discover | `discover --complexity N` (`modules/complexity.md` 점수) | Workflow 준비 앞 |
 
+fz-fix `--files N` 의 단위 = 이번 code-pair 한 번이 고칠 소스 파일 수다 — 테스트 파일과 커밋 수는 세지 않는다. 독립 수정 여러 갈래를 code-pair 따로 돌리면 갈래마다 재고, 나눈 근거를 `run_metrics.py` 의 `--reason` 에 남긴다(F-1021 — 갈래를 합치면 full 추천 · 나누면 셋 다 light 로 갈렸다)
+
 결과 계약:
 
 | 결과 | exit | 대화형 | 비대화형(§ 언제 묻나 4) |
