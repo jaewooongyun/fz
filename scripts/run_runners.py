@@ -11,7 +11,10 @@
   --cwd DIR       러너를 돌릴 작업 폴더(health-check 는 플러그인 루트)
   --out-dir DIR   러너마다 `<i>.rc` · `<i>.out` · `<i>.meta`(i = 입력 순서 0부터)를 쓴다. 러너가 아무것도 못 남기면 rc 2 + `UNRUN:` 표지
                   meta 한 줄 = `load_start=<1분 부하> load_end=<1분 부하> solo=0|1 retried=0|1 first_rc=<첫 시도 rc>`(못 재면 '?')
-  -- RUNNER...    `bash RUNNER` 로 돈다
+  -- RUNNER...    `bash RUNNER` 로 돈다. 실행 전후 러너 바이트가 다르면 rc 2 + `UNRUN:` 로 남긴다(F-948 — bash 는 스크립트를 읽어 가며
+                  실행해서 도는 러너를 고치면 거짓 문법 오류가 난다 · 고친 뒤 배치를 다시 돈다).
+                  ⛔ 실행기는 대상 트리에 사본 · 표지 파일을 쓰지 않는다 — 트리를 복사 · 순회하는 러너와 경합한다(F-1042 · 같은 폴더 사본에서
+                  rsync 가 사라진 파일에 exit 23)
   ⛔ 결과 파일은 러너마다 반드시 하나씩 생긴다 — 실행기 예외 · 러너 부재도 rc 2 + `UNRUN:` 로 남긴다(조용히 빠지면 통과로 읽힌다)
   시간 민감 러너(머리 4KB 에 `# runner: timing-sensitive` 줄) — 병렬 묶음이 다 끝난 뒤 하나씩 돈다. 준비 실패(SETUP 표지 exit 3)면
   한 번만 다시 돌고 출력 첫 줄에 `RETRY:` 를 단다. 판정 실패(exit 1 등)는 다시 돌리지 않는다 — 실제 회귀를 재시도로 통과시키지 않는다(F-575:
@@ -29,6 +32,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 
 OK, UNRUN = 0, 2
 TIMING_MARK = re.compile(r"^# runner: timing-sensitive\b", re.M)
@@ -60,12 +64,24 @@ def setup_failure(rc: int, out: str) -> bool:
     return rc == 3 and bool(SETUP_MARK.search(out)) and TRACEBACK not in out
 
 
+def _bytes(path: str):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
 def _exec(runner: str, cwd: str):
     try:
         if not os.path.isfile(os.path.join(cwd, runner)):   # 실행(bash · cwd=cwd)과 같은 기준으로 찾는다 — 프로세스 cwd 가 아니다
             return UNRUN, f"UNRUN: 러너 없음 — {runner}\n"
+        before = _bytes(os.path.join(cwd, runner))
         p = subprocess.run(["bash", runner], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        return p.returncode, p.stdout.decode("utf-8", "replace")
+        out = p.stdout.decode("utf-8", "replace")
+        if _bytes(os.path.join(cwd, runner)) != before:
+            return UNRUN, f"UNRUN: 러너가 실행 중 바뀌었다 — {runner} (F-948 · 고친 뒤 배치를 다시 돈다)\n" + out
+        return p.returncode, out
     except Exception as e:   # noqa: BLE001 — 실행기 예외도 결과로 남긴다 — 빠진 러너는 통과처럼 보인다
         return UNRUN, f"UNRUN: 실행기 예외 — {type(e).__name__}: {e}\n"
 
@@ -184,6 +200,25 @@ def self_test() -> int:
              got[0][0] == "0" and " solo=1 retried=1 first_rc=3" in got[0][1] and got[0][2].startswith("RETRY: 첫 시도 준비 실패")
              and got[2][0] == "1" and " solo=1 retried=0 first_rc=1" in got[2][1]
              and got[4][0] == "3" and " solo=0 retried=0 first_rc=3" in got[4][1] and [got[1][0], got[3][0]] == ["0", "0"], got)
+        # F-948 — 러너가 준비 표지를 남기고 기다리는 동안 원본을 바꾸면 그 결과는 UNRUN 이다(바뀐 본문의 rc 를 판정으로 쓰지 않는다)
+        ed = os.path.join(t, "edit")
+        os.mkdir(ed)
+        src = os.path.join(ed, "run.sh")
+        open(src, "w").write(f': > "{t}/edit-ready"\nfor i in $(seq 100); do [ -e "{t}/edit-go" ] && break; sleep 0.05; done\n'
+                             "echo end-original\nexit 1\n")
+        d = os.path.join(t, "oedit")
+        os.mkdir(d)
+        th = threading.Thread(target=run_all, args=(["edit/run.sh"], 1, t, d))
+        th.start()
+        for _ in range(100):
+            if os.path.exists(os.path.join(t, "edit-ready")):
+                break
+            threading.Event().wait(0.05)
+        open(src, "w").write("echo edited\n")
+        open(os.path.join(t, "edit-go"), "w").close()
+        th.join(30)
+        got = tuple(open(os.path.join(d, f"0.{k}")).read() if os.path.exists(os.path.join(d, f"0.{k}")) else "" for k in ("rc", "out"))
+        case("f948-changed-midrun-unrun", got[0] == "2" and got[1].startswith("UNRUN: 러너가 실행 중 바뀌었다 — edit/run.sh"), got)
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

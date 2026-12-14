@@ -561,3 +561,5 @@ F-988	scripts/run_metrics.py	has	def _runs_plugin_script(c, paths):
 F-988	scripts/run_metrics.py	has	return j + 1 < len(rest) and _plugin_command(rest[j + 1].text)
 F-986	scripts/run_metrics.py	has	if not (e.name.endswith(".md") and ENTRY_SLUG.match(e.name[:-3])):
 F-986	scripts/run_metrics.py	has	n += e.is_file() and e.stat().st_mtime >= since
+F-948	guides/skill-authoring.md	has	러너(run.sh)를 고치는 동안 그 러너가 든 배치는 멈추고 고친 뒤 다시 돈다
+F-1042	scripts/run_runners.py	has	실행기는 대상 트리에 사본 · 표지 파일을 쓰지 않는다

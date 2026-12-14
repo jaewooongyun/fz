@@ -123,7 +123,7 @@ record3() {
 # ── 공용 검사 블록 (H2-9) — 전체 실행은 각 절 자리에서, 부분 실행(--changed)은 0.1 선택 블록에서 **같은 함수**를 부른다.
 #    ⛔ 본문을 두 벌로 두지 않는다 — 한 벌만 고치면 부분 실행의 표가 전체 실행과 다르게 읽힌다.
 #    절의 신설 근거 주석은 호출 자리에 남아 있다.
-chk_contract_lint() {
+chk_contract_lint() {   # @preflight
   LINT_OUT="$(python3 "$ROOT/scripts/lint_contracts.py" 2>&1)"; LINT_CODE=$?
   SKIP_N="$(printf '%s\n' "$LINT_OUT" | grep -c '^   ⏸' || true)"
   case "$LINT_CODE" in
@@ -132,7 +132,7 @@ chk_contract_lint() {
     *) record "계약 lint" "$LINT_CODE" "⛔ configuration/parse error — 검사기 자체 고장 (PASS도 SKIP도 아님)" ;;
   esac
 }
-chk_doc_freshness() {
+chk_doc_freshness() {   # @preflight
   FRESH_OUT="$(cd "$ROOT" && python3 scripts/lint_doc_freshness.py ${FRESH_ARGS[@]+"${FRESH_ARGS[@]}"} 2>&1)"; FRESH_CODE=$?
   FRESH_N="$(printf '%s\n' "$FRESH_OUT" | grep -oE '총 [0-9]+건' | grep -oE '[0-9]+' || echo 0)"
   if [ "$STRICT_FRESHNESS" -eq 1 ] && [ "${FRESH_N:-0}" -gt 0 ]; then
@@ -217,25 +217,25 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
     record "회귀 오라클" UNRUN "미실행 — node 부재 (⛔ PASS 아님)"
   fi
 }
-chk_single_source() {
+chk_single_source() {   # @preflight
   SS="$(cd "$ROOT" && python3 scripts/check_single_source.py 2>&1)"; SS_CODE=$?
   record3 "단일 출처 계약" "$SS_CODE" "$SS" \
     "$(printf '%s\n' "$SS" | grep -E 'canonical=' | tail -1)" \
     "⛔ $(printf '%s\n' "$SS" | grep -E 'VIOLATION|UNRUN|⛔' | tail -1)"
 }
-chk_finding_contracts() {   # 문서로 고친 finding 의 계약 표 전체 — 부분 지정(--ids) 없이 표의 모든 행
+chk_finding_contracts() {   # @preflight — 문서로 고친 finding 의 계약 표 전체 — 부분 지정(--ids) 없이 표의 모든 행
   FC_OUT="$(cd "$ROOT" && python3 scripts/check_finding_contracts.py --root "$ROOT" 2>&1)"; FC_CODE=$?
   record3 "finding 계약 표 전체" "$FC_CODE" "$FC_OUT" \
     "ID $(printf '%s\n' "$FC_OUT" | grep -c '^ok ') 충족" \
     "⛔ $(printf '%s\n' "$FC_OUT" | grep -E '^FAIL|^UNRUN' | head -3 | tr '\n' ' ')"
 }
-chk_recurrence() {
+chk_recurrence() {   # @preflight
   LR_OUT="$( (python3 "$ROOT/scripts/lint_recurrence.py" --self-test && python3 "$ROOT/scripts/lint_recurrence.py" --root "$ROOT") 2>&1)"; LR_CODE=$?
   record3 "재발 방지 lint" "$LR_CODE" "$LR_OUT" \
     "$(printf '%s\n' "$LR_OUT" | grep -E '^lint_recurrence: ' | tail -1) · $(printf '%s\n' "$LR_OUT" | grep -E 'self-test: PASS')" \
     "⛔ $(printf '%s\n' "$LR_OUT" | grep -E ': FAIL|: UNRUN|self-test: FAIL' | head -3 | tr '\n' ' ')"
 }
-# 퇴역 slash command 참조(H1-3) — 설치 · 활성화되지 않은 명령을 산문 · 표 · 코드 블록이 부르면 실패. 전체 실행에만 있다
+# 퇴역 slash command 참조(H1-3) — 설치 · 활성화되지 않은 명령을 산문 · 표 · 코드 블록이 부르면 실패. 전체 실행 제자리와 출하 선검사가 부른다
 chk_ledgers() {   # 2.7 게이트 원장 상태 — 탐색 기준은 호출 CWD(작업 트리에 원장이 있다)
   local out code last own foreign
   out="$(python3 "$ROOT/scripts/gate_check.py" --discover "$PWD" 2>&1)"; code=$?
@@ -296,13 +296,13 @@ chk_stop_hook() {
   esac
 }
 
-chk_retired_commands() {
+chk_retired_commands() {   # @preflight
   RC_OUT="$(python3 "$ROOT/scripts/check_retired_commands.py" --root "$ROOT" 2>&1)"; RC_CODE=$?
   record3 "퇴역 명령 참조" "$RC_CODE" "$RC_OUT" "$(printf '%s\n' "$RC_OUT" | tail -1)" \
     "⛔ $(printf '%s\n' "$RC_OUT" | grep -E ' → ' | head -2 | tr '\n' ' ')"
 }
 # health-check 배선 대조(F-529) — 전체 실행은 4.9a 자리에서 부르고 출하 선검사에도 든다(F-975 · 1~2초)
-chk_health_wiring() {
+chk_health_wiring() {   # @preflight
   HW_OUT="$(cd "$ROOT" && python3 scripts/check_health_wiring.py 2>&1)"; HW_CODE=$?
   record3 "health-check 배선 대조" "$HW_CODE" "$HW_OUT" \
     "$(printf '%s\n' "$HW_OUT" | head -1)" \
@@ -326,23 +326,39 @@ chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test · 허용 목록
   FG_AL="$(python3 "$ROOT/mods/fz-guard/hooks/guard.py" --check-allowlist "$ROOT/modules/native-agents.md" 2>&1)"; FG_AL_CODE=$?
   record3 "fz-guard allowlist" "$FG_AL_CODE" "$FG_AL" "$FG_AL" "⛔ $FG_AL"
 }
-chk_guard_tokenizer_copy() {   # 4.9c — scripts/shell_tokens.py 와 fz-guard 사본 바이트 대조
+chk_guard_tokenizer_copy() {   # @preflight — 4.9c — scripts/shell_tokens.py 와 fz-guard 사본 바이트 대조
   if cmp -s "$ROOT/scripts/shell_tokens.py" "$ROOT/mods/fz-guard/hooks/shell_tokens.py"; then
     record "토크나이저 fz-guard 사본" 0 "scripts/shell_tokens.py 와 바이트 일치"
   else
     record "토크나이저 fz-guard 사본" 1 "⛔ mods/fz-guard/hooks/shell_tokens.py 가 scripts/shell_tokens.py 와 다르다 — cp 로 맞춘다"
   fi
 }
-chk_rule_copies() {   # 같은 규칙 사본 대조 — fz-guard 상수 · 훅 matcher 를 읽는다
+chk_rule_copies() {   # @preflight — 같은 규칙 사본 대조(F-982) — fz-guard 상수 · 훅 matcher 를 읽는다
   RC="$(cd "$ROOT" && python3 scripts/check_rule_copies.py 2>&1)"; RC_CODE=$?
   record3 "규칙 사본 대조" "$RC_CODE" "$RC" \
     "$(printf '%s\n' "$RC" | grep -E '^rule-copies' | tail -1)" \
     "⛔ $(printf '%s\n' "$RC" | grep -E 'VIOLATION|UNRUN' | head -1)"
 }
-# 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것을 **이 배열 한 곳**에서 고른다.
-#    새 빠른 검사는 이 배열에 함수 이름만 더한다(본문을 두 벌로 두지 않는다 — 함수가 전체 실행과 같다). 검사기 파일 부재는 아래 사전조건
-#    검사가 어느 검사보다 먼저 exit 2 로 끝낸다. 상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
-PREFLIGHT=(chk_contract_lint chk_doc_freshness chk_single_source chk_finding_contracts chk_recurrence chk_health_wiring)
+chk_diff_parsers() {   # @preflight — 1.5 diff 파서 hunk 상태 선언(F-982 · self-test 선행)
+  DP_SELF="$(python3 "$ROOT/scripts/lint_diff_parsers.py" --self-test 2>&1)"; DP_SELF_CODE=$?
+  if [ "$DP_SELF_CODE" -ne 0 ]; then
+    record "diff 파서 선언" 2 "⛔ 검사기 self-test 실패 — 판정 불가 ($(printf '%s\n' "$DP_SELF" | tail -1))"
+    UNRUN=$((UNRUN+1))
+  else
+    DP_OUT="$(python3 "$ROOT/scripts/lint_diff_parsers.py" 2>&1)"; DP_CODE=$?
+    DP_N="$(printf '%s\n' "$DP_OUT" | grep -c '  ⛔ ' || true)"
+    case "$DP_CODE" in
+      0) record "diff 파서 선언" 0 "선언 누락 0건 · self-test $(printf '%s\n' "$DP_SELF" | tail -1)" ;;
+      1) record "diff 파서 선언" 1 "⛔ 선언 누락 ${DP_N}건 — 첫 40행에 \`# diff-parse:\` 1줄" ;;
+      *) record "diff 파서 선언" "$DP_CODE" "⛔ UNKNOWN(읽기 실패) 포함 — 통과로 읽지 않는다" ;;
+    esac
+  fi
+}
+# 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것은 함수 정의 줄 끝 주석에
+#    `@preflight` 표지를 단다 — 선검사 목록은 이 파일의 표지에서 뽑는다(손 목록 배열이 없다 · 표지를 빼거나 달면 선검사 행이 따라 바뀐다).
+#    선검사와 전체 실행은 같은 함수를 부른다(본문 한 벌). 검사기 파일 부재는 아래 사전조건 검사가 어느 검사보다 먼저 exit 2 로 끝낸다.
+#    상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
+PREFLIGHT=($(sed -n 's/^\(chk_[a-z_]*\)() {.*@preflight.*/\1/p' "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")"))
 
 report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행이다(이전 판과 같은 출력)
   echo
@@ -425,6 +441,7 @@ fi
 
 # ── 0.0 출하 선검사 (F-966) — `--preflight` 일 때만. PREFLIGHT 배열의 검사만 돌고 부분 실행 표지로 끝난다(통과 기록을 남기지 않는다)
 if [ "$PREFLIGHT_ONLY" -eq 1 ]; then
+  [ "${#PREFLIGHT[@]}" -gt 0 ] || { echo "⛔ 선검사 표지(@preflight) 0개 — 함수 정의 줄을 읽지 못했다" >&2; exit 2; }
   for fn in "${PREFLIGHT[@]}"; do "$fn"; done
   report_and_exit "⛔ 선검사(PREFLIGHT) — 출하 게이트 아님 · 검사 ${#PREFLIGHT[@]}개"
 fi
@@ -568,20 +585,8 @@ chk_contract_lint
 #    ⛔ 신설 근거: 같은 결함이 한 세션에 4번 났다 — hunk 안팎에서 뜻이 다른 `+`/`-` 접두사를
 #       상태 없이 판정. 정답이 같은 디렉터리에 이미 있었는데 3곳이 각자 다시 틀렸다.
 #       변경 규모가 auto-tier 입력이라 유실은 **낮은 Tier 로 기우는** 형태로 조용히 나타난다.
-#    ⛔ self-test 선행 — 검사기 고장(exit≠0)을 "위반 0건"으로 읽지 않는다.
-DP_SELF="$(python3 "$ROOT/scripts/lint_diff_parsers.py" --self-test 2>&1)"; DP_SELF_CODE=$?
-if [ "$DP_SELF_CODE" -ne 0 ]; then
-  record "diff 파서 선언" 2 "⛔ 검사기 self-test 실패 — 판정 불가 ($(printf '%s\n' "$DP_SELF" | tail -1))"
-  UNRUN=$((UNRUN+1))
-else
-  DP_OUT="$(python3 "$ROOT/scripts/lint_diff_parsers.py" 2>&1)"; DP_CODE=$?
-  DP_N="$(printf '%s\n' "$DP_OUT" | grep -c '  ⛔ ' || true)"
-  case "$DP_CODE" in
-    0) record "diff 파서 선언" 0 "선언 누락 0건 · self-test $(printf '%s\n' "$DP_SELF" | tail -1)" ;;
-    1) record "diff 파서 선언" 1 "⛔ 선언 누락 ${DP_N}건 — 첫 40행에 \`# diff-parse:\` 1줄" ;;
-    *) record "diff 파서 선언" "$DP_CODE" "⛔ UNKNOWN(읽기 실패) 포함 — 통과로 읽지 않는다" ;;
-  esac
-fi
+#    ⛔ self-test 선행 — 검사기 고장(exit≠0)을 "위반 0건"으로 읽지 않는다. 출하 선검사도 같은 함수를 부른다(F-982)
+chk_diff_parsers
 
 # ── 1.6 공용 판독기 우회 (레지스트리 · 대화록 판독 4종)
 #    ⛔ 신설 근거: frontmatter 값 · 코드 울타리 · 사람 글 · journal 짝짓기를 스크립트마다 따로 짜서, 한 곳을 고쳐도 다른 곳이

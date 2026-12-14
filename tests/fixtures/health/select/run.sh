@@ -25,6 +25,13 @@
 #                      (배열에서 배선 lint 를 빼면 그 행이 없어 FAIL — F-975)
 #   f966-preflight-missing-tool-exit2 필수 도구(git)만 뺀 PATH(지금 PATH 의 실행 파일 링크 폴더)에서 --preflight → exit 2 ·
 #                      `⛔ 사전조건 부재: git` 한 줄 · 표 행 없음(어느 검사도 시작하지 않는다 · F-980)
+#   f966-preflight-derived-from-marker 손 목록 배열(`PREFLIGHT=(chk_…)`)이 없고 선검사 목록이 함수 정의 줄의 `@preflight` 표지에서 나온다 ·
+#                      규칙 사본 · diff 파서 함수가 표지를 갖는다 · 이 트리 --preflight 행 수 = 표지 수
+#   f966-marker-flip-follows 사본에서 배선 대조 함수의 표지를 빼면 --preflight 에서 그 행이 빠지고 행 수가 하나 준다(목록이 표지를 따른다)
+#   f982-preflight-rule-copy-exit1 사본에 ID 정규식 자릿수가 다른 스크립트를 심으면 --preflight 가 `⛔ 규칙 사본 대조`(id-grammar) · exit 1
+#   f982-preflight-diff-parser-exit1 사본에 선언 없는 diff 접두사 판정 파일을 심으면 --preflight 가 `⛔ diff 파서 선언` · exit 1
+#   f982-full-and-preflight-same-fn 두 검사기를 부르는 줄은 각 함수 본문에만 있고(lint_diff_parsers 2줄 · check_rule_copies 1줄) 전체 실행은
+#                      그 함수를 이름 한 줄로 부른다 — 선검사와 전체 실행이 같은 함수다
 #   f975-wiring-lint-exit-matrix 사본의 배선 검사기 자리에 스텁 다섯(exit 0 · 1 · 표지 없는 2 · UNRUN 2 · UNRUN+traceback 2)을 차례로 두고
 #                      --preflight 의 배선 대조 행 표지 · 비고 · exit 를 옛 전체 블록(record3) 판정과 대조한다(전체 진입점은 부르지 않는다 · F-980)
 # 출력: 셀마다 `<셀>: PASS|FAIL <근거>` · 끝에 `health-select: PASS|FAIL`
@@ -187,7 +194,7 @@ PF_SH="$R/scripts/health-check.sh"
 PF_MOD=modules PF_GONE="lint_recur""rence.py"   # 문서 폴더 · 지울 검사기 경로는 나눠 적는다(머리 ⛔ — 검사기 경로를 적으면 그 파일의 문서 글롭이 이 러너 묶음에 든다)
 PF_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-preflight.XXXXXX")" || { echo "UNRUN: SETUP 임시 폴더를 만들지 못했다"; exit 2; }
 trap 'rm -rf "$PF_TMP"' EXIT
-PF_NAMES="$(sed -n 's/^PREFLIGHT=(\(.*\))$/\1/p' "$PF_SH" | tr ' ' '\n' | grep '^chk_[a-z_]*$')"
+PF_NAMES="$(sed -n 's/^\(chk_[a-z_]*\)() {.*@preflight.*/\1/p' "$PF_SH")"   # 선검사 목록 = 함수 정의 줄 표지(F-966)
 PF_N="$(printf '%s\n' "$PF_NAMES" | grep -c .)"
 # pf_rows — 표 행 수(끝 MACHINE-LOAD 줄 앞의 ✅ · ⛔ · ⏸ 줄)
 pf_rows() { local l; l="$(printf '%s\n' "$OUT" | grep -n '^MACHINE-LOAD .* elapsed=' | tail -1 | cut -d: -f1)"
@@ -233,6 +240,69 @@ else
   if [ -z "$why" ]; then ok f966-preflight-fail-exit1 "위반 exit 1 · 행 $PF_N(긴 검사 없음) · 검사기 부재 exit 2 · 검사 시작 전"
   else no f966-preflight-fail-exit1 "${why# }"; fi
 fi
+
+# f966-preflight-derived-from-marker — 손 목록이 없고 표지가 목록을 만든다(위 첫 실행의 행 수 = 표지 수는 list-derived 가 잰다)
+why=""
+! grep -qE '^PREFLIGHT=\((chk_|[a-z])' "$PF_SH" || why="$why 손 목록 배열이 남아 있다"
+grep -q '^PREFLIGHT=.*@preflight' "$PF_SH" || why="$why PREFLIGHT 가 표지에서 나오지 않는다"
+for fn in chk_rule_copies chk_diff_parsers; do printf '%s\n' "$PF_NAMES" | grep -qx "$fn" || why="$why 표지 없음:$fn"; done
+if [ -z "$why" ]; then ok f966-preflight-derived-from-marker "손 목록 0 · 표지 ${PF_N}개(규칙 사본 · diff 파서 포함)"
+else no f966-preflight-derived-from-marker "${why# }"; fi
+
+# f966-marker-flip-follows — 사본에서 배선 대조 함수의 표지를 뺀다
+why=""
+if ! pf_copy "$PF_TMP/c5"; then no f966-marker-flip-follows "사본을 만들지 못했다"
+else
+  python3 - "$PF_TMP/c5/scripts/health-check.sh" <<'PY' || why="$why 표지 빼기 실패"
+import sys
+p = sys.argv[1]; s = open(p, encoding="utf-8").read()
+a = "chk_health_wiring() {   # @preflight\n"
+assert s.count(a) == 1
+open(p, "w", encoding="utf-8").write(s.replace(a, "chk_health_wiring() {\n"))
+PY
+  pf_run "$PF_TMP/c5" env
+  rows="$(pf_rows)"
+  { [ "$RC" -eq 0 ] && [ "$rows" = "$((PF_N - 1))" ] && ! printf '%s\n' "$OUT" | grep -qE '^(✅|⛔|⏸) health-check 배선 대조'; } \
+    || why="$why rc=$RC 행 $rows(기대 $((PF_N - 1)))($(last))"
+  if [ -z "$why" ]; then ok f966-marker-flip-follows "표지를 빼면 배선 대조 행이 빠진다 · 행 $((PF_N - 1))"
+  else no f966-marker-flip-follows "${why# }"; fi
+fi
+
+# f982-preflight-rule-copy-exit1 — 사본에 ID 정규식 자릿수가 다른 스크립트를 심는다
+why=""
+if ! pf_copy "$PF_TMP/c6"; then no f982-preflight-rule-copy-exit1 "사본을 만들지 못했다"
+else
+  printf '# lint:no-root-anchor — 선검사 시험 탐침(루트를 읽지 않는다)\nimport re\nID = re.compile(r"F-\\d{4,}")\n' > "$PF_TMP/c6/scripts/zz_idgram_probe.py"
+  pf_run "$PF_TMP/c6" env
+  row="$(printf '%s\n' "$OUT" | grep -E '^(✅|⛔|⏸) 규칙 사본 대조' | head -1)"
+  { [ "$RC" -eq 1 ] && case "$row" in "⛔ "*id-grammar*) true ;; *) false ;; esac; } || why="$why rc=$RC 행 '${row:-없음}'($(last))"
+  if [ -z "$why" ]; then ok f982-preflight-rule-copy-exit1 "ID 자릿수 위반 → ⛔ 규칙 사본 대조(id-grammar) · exit 1"
+  else no f982-preflight-rule-copy-exit1 "${why# }"; fi
+fi
+
+# f982-preflight-diff-parser-exit1 — 사본에 선언 없는 diff 접두사 판정 파일을 심는다(tests 아래 — 스크립트 폴더 lint 와 겹치지 않게)
+why=""
+if ! pf_copy "$PF_TMP/c7"; then no f982-preflight-diff-parser-exit1 "사본을 만들지 못했다"
+else
+  mkdir -p "$PF_TMP/c7/tests/zz-dp-probe" && printf 'for line in d:\n    if line.startswith("%s "):\n        pass\n' '+++' > "$PF_TMP/c7/tests/zz-dp-probe/probe.py"   # 접두사는 인자로 — 이 러너가 diff 판정 신호를 갖지 않게
+  pf_run "$PF_TMP/c7" env
+  row="$(printf '%s\n' "$OUT" | grep -E '^(✅|⛔|⏸) diff 파서 선언' | head -1)"
+  { [ "$RC" -eq 1 ] && case "$row" in "⛔ "*) true ;; *) false ;; esac; } || why="$why rc=$RC 행 '${row:-없음}'($(last))"
+  if [ -z "$why" ]; then ok f982-preflight-diff-parser-exit1 "선언 없는 diff 접두사 판정 → ⛔ diff 파서 선언 · exit 1"
+  else no f982-preflight-diff-parser-exit1 "${why# }"; fi
+fi
+
+# f982-full-and-preflight-same-fn — 검사기 호출은 함수 본문에만 · 전체 실행은 이름 한 줄로 부른다
+why=""
+PF_DP="lint_diff""_parsers.py" PF_RCP="check_rule""_copies.py"   # 검사기 경로는 나눠 적는다(머리 ⛔ — 적으면 그 검사기의 글롭이 이 러너를 묶는다)
+[ "$(grep -c "scripts/$PF_DP" "$PF_SH")" = 2 ] || why="$why diff 파서 lint 호출 줄 $(grep -c "scripts/$PF_DP" "$PF_SH")(기대 2 — 함수 본문)"
+[ "$(grep -c "scripts/$PF_RCP" "$PF_SH")" = 1 ] || why="$why 규칙 사본 검사 호출 줄 $(grep -c "scripts/$PF_RCP" "$PF_SH")(기대 1)"
+for fn in chk_diff_parsers chk_rule_copies; do
+  [ "$(grep -cx "$fn" "$PF_SH")" -ge 1 ] || why="$why 전체 실행 호출 없음:$fn"
+  grep -q "^$fn() {.*@preflight" "$PF_SH" || why="$why 표지 없음:$fn"
+done
+if [ -z "$why" ]; then ok f982-full-and-preflight-same-fn "검사기 호출은 함수 본문에만 · 전체 실행은 함수 이름 한 줄 · 둘 다 표지"
+else no f982-full-and-preflight-same-fn "${why# }"; fi
 
 # f975-preflight-wiring-lint (F-975) — 심을 러너는 사본에서 글롭으로 고른다(경로를 한 낱말로 적지 않는다) · 심는 비교는 따옴표 이음 줄(배선 lint 규칙)
 why=""
