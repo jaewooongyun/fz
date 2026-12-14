@@ -145,8 +145,11 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "uniq-locale": "`%s` 는 macOS 기본 로캘에서 서로 다른 한글 줄을 같은 줄로 합친다 — 한글 · CJK 줄을 세거나 중복을 지울 때는 `LC_ALL=C` 를 앞에 붙인다(F-821)",
     "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
     "cache-root": "`%s` — 플러그인 루트를 설치 캐시 글롭으로 정했다. 캐시는 세션이 실제로 읽는 판보다 낡을 수 있다(F-855: 캐시 0.57.0 · 저장소 0.61.0) — 스킬 주입 헤더 `Base directory for this skill:` 의 `../..` 를 루트로 쓴다",
+    "meta-dump": "`%s` — 시뮬레이터 도구 출력 사전을 통째로 출력한다. udid · 경로 · 계정 원문이 그대로 나간다 — 구조는 키 이름 · 값의 타입 · 길이만 내고, 값은 허용 키를 이름으로 골라(`d['키']` · `d.get('키')`) 낸다(F-942)",
     "runner-tail": "`%s … | tail` 은 러너 판정을 끝 줄에 맡긴다 — 파이프 끝 exit 가 러너 실패를 가리고 끝 줄은 다른 셀의 PASS 일 수 있다 · 출력은 파일로 받고 rc 와 FAIL 수로 판정한다(F-782)",
 }
+# F-942 — 시뮬레이터 도구(명령 어디든) · 그 출력을 받는 파이썬(`-c` · heredoc)의 print 가 사전을 통째로 낸다
+SIM_TOOL = re.compile(r"(?:^|[\s;&|(/'\"\[,])(?:axe|simctl|devicectl|lldb)\b")
 # F-857 — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(2026-12-10 실측: zsh 는 `"$v한글"` 을 빈 값 · bash 3.2 는 깨진 바이트로 낸다)
 VAR_NONASCII = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]")
 # F-791 ② — python 명령 · coding 선언 · 1000바이트 넘는 비 ASCII 줄(3.9.6 실측: 848바이트 통과 · 1028바이트 SyntaxError)
@@ -1655,6 +1658,16 @@ def _pitfall_hits(cmd: str, cwd) -> list:
                     len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in lines):
                 hits.append(("py-long-utf8", os.path.basename(f)))
                 break
+    if SIM_TOOL.search(cmd):                                                # F-942 — 시뮬레이터 도구 출력 사전 통째 출력
+        for x in shell_tokens.commands(toks):
+            if x.unsure or x.name is None or not re.fullmatch(r"python3?(?:\.\d+)?", os.path.basename(x.name.text)):
+                continue
+            srcs = [x.args[i + 1].text for i, a in enumerate(x.args[:-1]) if a.text == "-c"] + \
+                [(r.heredoc or {}).get("body") or "" for r in x.redirs]
+            d = next((d for d in map(_py_whole_dump, srcs) if d), "")
+            if d:
+                hits.append(("meta-dump", d))
+                break
     m = CACHE_ROOT.search(cmd)
     if m:
         hits.append(("cache-root", m.group(0)[:60]))                       # F-855
@@ -1662,6 +1675,23 @@ def _pitfall_hits(cmd: str, cwd) -> list:
     if m and not RC_SEEN.search(cmd):
         hits.append(("silent-count", m.group(1) or m.group(2)))             # F-799
     return hits
+
+
+def _py_whole_dump(src: str) -> str:
+    """F-942 — 파이썬 소스의 `print(…)` 중 사전을 통째로 내는 것의 인자 원문(40자) · 없으면 ''.
+    통째 = 인자(`json.dumps(…)` 를 벗긴 첫 인자)가 맨 이름이거나 `.items()` · `.values()` 를 품는다. `x['키']` · `x.get(…)` · `x.keys()` 는 고른 것이다."""
+    for m in re.finditer(r"\bprint\(", src):
+        i, depth = m.end(), 1
+        while i < len(src) and depth:
+            depth += {"(": 1, ")": -1}.get(src[i], 0)
+            i += 1
+        arg = src[m.end():i - 1].strip()
+        inner = re.match(r"json\.dumps\((.*)\)\s*$", arg, re.S)
+        if inner:
+            arg = inner.group(1).strip()
+        if re.fullmatch(r"[A-Za-z_]\w*\s*(?:,.*)?", arg, re.S) or re.search(r"\.(?:items|values)\(\)", arg):
+            return arg[:40]
+    return ""
 
 
 def pitfall_hits(cmd, cwd) -> list:
@@ -1674,6 +1704,7 @@ def pitfall_hits(cmd, cwd) -> list:
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · `bash|sh X.sh` 스크립트 본문 — F-857) · py-long-utf8 — python heredoc · -c 소스에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
+        meta-dump — 시뮬레이터 도구(axe · simctl · devicectl · lldb)가 든 명령의 파이썬(`-c` · heredoc) print 가 사전을 통째로 낸다(F-942).
     ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(이 판정은 무엇도 막지 않는다)."""
     if shell_tokens is None or not isinstance(cmd, str):
         return []
@@ -3327,6 +3358,35 @@ def self_test() -> int:
         er = [stop(lg("lge1", user="Korean", prompt="이번엔 영어로 답해줘"), en), stop(lg("lge2", user="Korean", prompt="answer in English please"), en)]
         case("f860-english-request-pass — 이번 입력이 영어 답을 명시하면 통과", er == [None, None], er)
         case("f860-rule-off — 규칙 이름 LG 로 끈다", stop(lg("lgx", user="Korean", FZ_GUARD_DISABLE="LG"), en) is None, "")
+
+    @cell
+    def f942_meta_dump():
+        # F-942 — 시뮬레이터 도구 출력을 받는 파이썬이 사전을 통째로 출력하면 경고 · 키로 고르면 · 도구가 없으면 조용
+        tools = ["axe describe-ui --udid U", "xcrun simctl list devices -j", "xcrun devicectl list devices --json-output /dev/stdout",
+                 "lldb -b -o 'image list'"]
+        outs = ["print(d)", "print(json.dumps(d, indent=1))"]
+
+        def py_c(tool, out):
+            return f'{tool} | python3 -c "import json,sys; d=json.load(sys.stdin); {out}"'
+
+        def py_h(tool, out):
+            return f"{tool} | python3 - <<'PY'\nimport json,sys\nd=json.load(sys.stdin)\n{out}\nPY"
+        s = S("f942")
+        s.prompt("시뮬 상태 봐 줘", "p1")
+        rows = [form(tool, out) for tool in tools for form in (py_c, py_h) for out in outs]
+        rows.append(py_h("axe describe-ui --udid U", "print({k: v for k, v in d.items() if k != 'rows'})"))   # 엔트리의 실제 꼴
+        miss = [c for c in rows if "F-942" not in ctx(bash_at(s, c))]
+        case("f942-sim-dump-table — 네 도구 × python3 -c · heredoc × print 객체 · json.dumps 객체 + 엔트리 실제 꼴(.items() 값째) 전부 모델 칸에 경고",
+             not miss, miss[:3])
+        key = [c for c in (py_c(tools[1], "print(d['devices'])"), py_h(tools[0], "print(json.dumps(d['rows'][0]['label']))"))
+               if any(k == "meta-dump" for k, _ in pitfall_hits(c, "/srv/demo"))]
+        case("f942-key-select-clean — ['키'] 로 골라 출력하면 경고 없음", not key, key)
+        get = [c for c in (py_c(tools[1], "print(d.get('state'))"), py_h(tools[3], "print(sorted(d.keys()))"))
+               if any(k == "meta-dump" for k, _ in pitfall_hits(c, "/srv/demo"))]
+        case("f942-get-clean — .get · 키 이름만 출력하면 경고 없음", not get, get)
+        no = [c for c in (py_c("cat x.json", "print(d)"), py_h("cat x.json", "print(json.dumps(d))"))
+              if any(k == "meta-dump" for k, _ in pitfall_hits(c, "/srv/demo"))]
+        case("f942-no-sim-tool-clean — 시뮬레이터 도구 없이 print(d) 만 있으면 경고 없음", not no, no)
 
     @cell
     def tpit_runner_tail():
