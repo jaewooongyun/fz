@@ -9,14 +9,18 @@ EOF 를 기다리다 멈춘다). 로그에 판정 줄이 나오면 유예를 재
   python3 scripts/verdict_watch.py [--grace 30] [--timeout 3600] [--pass RE] [--fail RE]
                                    [--log PATH] [--workdir DIR] [--clone SRC] -- CMD [ARG ...]
 
-  --clone SRC     SRC 를 `cp -c -R` 로 <workdir>/clone 에 복제하고 그 안에서 돈다. 복제 뒤 원본을 고쳐도 실행 입력은
-                  그대로다. cp -c 는 APFS 복제가 안 되면(다른 볼륨 · 미지원 파일시스템) 조용히 일반 복사로 넘어가므로
-                  clonefile 판별을 따로 해 상태 줄에 clone=apfs|copy 로 적는다
+  --clone SRC     SRC 를 <workdir>/clone 에 복제하고 그 안에서 돈다. 복제 뒤 원본을 고쳐도 실행 입력(파일)은
+                  그대로다. clonefile 판별이 되면 `cp -c -R`(APFS 복제), 안 되면 `cp -R`(일반 복사 — `-c` 는 macOS cp
+                  의 복제 플래그다) — 판별을 상태 줄에 clone=apfs|copy 로 적는다. 링크된 워크트리(`.git` 이 파일)는
+                  복제본도 원본 저장소 메타데이터를 가리킨다 — 실행 중 커밋하면 복제본 안 git 값(HEAD 등)도 바뀐다
   {derived_data}  CMD 인자 속 이 낱말을 <workdir>/derived-data 로 바꾼다 — 이 실행 고유 · 원본 밖의 빌드 산출 폴더
                   (예: `-derivedDataPath {derived_data}` · `--target-dir {derived_data}`)
   --workdir DIR   없으면 TMPDIR 아래 새 폴더. 주면 비어 있어야 한다(실행마다 고유). 작업 폴더(복제본 · 산출 · 로그)는
                   남긴다 — 지우는 것은 호출자다
-  기본 판정 줄(테스트 러너): `** TEST SUCCEEDED|FAILED **` · `** TEST EXECUTE …` · `Test run with N tests … passed|failed`.
+  기본 판정 줄(테스트 러너) — 통과: 명령 전체의 끝 줄 `** TEST SUCCEEDED **` · `** TEST EXECUTE SUCCEEDED **` 만.
+                  실패: 그 FAILED 줄 · `Test run with N tests … failed`(시험 실행 하나의 요약 — 하나라도 실패면 전체가 실패).
+                  `Test run with … passed` 는 판정이 아니다 — 시험 실행(묶음 · 대상)마다 나와 뒤에 남은 시험이 있을 수
+                  있다(그 뒤 무출력이 유예를 넘으면 거짓 통과). F-957 의 멈춤은 모두 실패한 실행이었다.
                   실패 줄이 하나라도 나오면 판정은 fail. 다른 러너는 --pass · --fail 정규식으로 바꾼다(각각 기본을 대체)
 
 종료 — 위에서부터 먼저 걸린 것:
@@ -51,7 +55,7 @@ from pathlib import Path
 SELF = Path(__file__).resolve()
 DEFAULT_GRACE = 30.0
 DEFAULT_TIMEOUT = 3600.0
-DEFAULT_PASS = r"\*\* TEST(?: EXECUTE)? SUCCEEDED \*\*|Test run with \d+ tests?\b.*\bpassed\b"
+DEFAULT_PASS = r"\*\* TEST(?: EXECUTE)? SUCCEEDED \*\*"   # 명령 전체의 끝 줄만 — 시험 실행마다 나오는 `Test run with … passed` 는 뒤에 시험이 남을 수 있다
 DEFAULT_FAIL = r"\*\* TEST(?: EXECUTE)? FAILED \*\*|Test run with \d+ tests?\b.*\bfailed\b"
 DD_TOKEN = "{derived_data}"
 POLL = 0.05
@@ -87,6 +91,11 @@ def can_clonefile(src: Path, dst_dir: Path) -> bool:
         for p in (probe, twin):
             if p.exists():
                 p.unlink()
+
+
+def copy_argv(clone: str, src: Path, dst: Path) -> list:
+    """복제 명령 — `-c`(macOS cp 의 clonefile 복제)는 판별이 된 때만 싣는다. 판별 밖 cp 에 `-c` 를 주지 않는다."""
+    return ["cp", *(["-c"] if clone == "apfs" else []), "-R", str(src), str(dst)]
 
 
 def kill_group(proc: subprocess.Popen) -> None:
@@ -144,9 +153,9 @@ def run(ns: argparse.Namespace, cmd: list) -> int:
     if src is not None:
         clone = "apfs" if can_clonefile(src, workdir) else "copy"
         cwd = workdir / "clone"
-        cp = subprocess.run(["cp", "-c", "-R", str(src), str(cwd)], capture_output=True, text=True)
+        cp = subprocess.run(copy_argv(clone, src, cwd), capture_output=True, text=True)
         if cp.returncode != 0:
-            return setup_error(f"복제 실패(cp -c rc {cp.returncode}) — {cp.stderr.strip()[:200]}")
+            return setup_error(f"복제 실패(cp rc {cp.returncode} · clone={clone}) — {cp.stderr.strip()[:200]}")
     dd = None
     if any(DD_TOKEN in a for a in cmd):
         dd = workdir / "derived-data"
@@ -345,6 +354,18 @@ def c_any_fail_line_wins(tmp):
     return a and b, f"통과→실패 {why1} · 실패→통과 {why2}"
 
 
+def c_run_pass_line_not_final(tmp):
+    # 시험 실행 하나의 통과 요약 뒤 남은 시험이 유예보다 오래 조용하다 — 거짓 통과(rc 0) 대신 자식 exit 를 기다린다
+    rc, st, _, _ = _watch(tmp, ["--grace", "0.3"], _child(SWIFT_PASSV, sleep=1.2, code=7))
+    return _expect(st, rc, 7, "no-verdict", "none")
+
+
+def c_copy_argv(tmp):
+    got = (copy_argv("apfs", Path("/s"), Path("/d")), copy_argv("copy", Path("/s"), Path("/d")))
+    want = (["cp", "-c", "-R", "/s", "/d"], ["cp", "-R", "/s", "/d"])
+    return got == want, f"apfs · copy 복제 명령 {got} (기대 {want})"
+
+
 def c_no_verdict_passthrough(tmp):
     rc1, st1, _, _ = _watch(tmp, ["--grace", "0.2"], _child("compiling", sleep=0.6, code=5))
     rc2, st2, _, _ = _watch(tmp, ["--grace", "0.2"], _child("done"))
@@ -525,12 +546,14 @@ CELLS = (("f957-kill-after-grace", c_kill_after_grace),
          ("f957-grace-restarts-on-output", c_grace_restarts_on_output),
          ("f957-fail-after-success-line", c_fail_after_success_line),
          ("f957-any-fail-line-wins", c_any_fail_line_wins),
+         ("f957-run-pass-line-not-final", c_run_pass_line_not_final),
          ("f957-no-verdict-passthrough", c_no_verdict_passthrough),
          ("f957-timeout-124", c_timeout_124),
          ("f957-interrupt-kills-group", c_interrupt_kills_group),
          ("f957-setup-errors", c_setup_errors),
          ("f1032-no-clone-unrun", c_no_clone_unrun),
          ("f1032-clone-probe-negative", c_clone_probe_negative),
+         ("f1032-copy-argv", c_copy_argv),
          ("f1032-build-doc-contract", c_build_doc_contract))
 
 
