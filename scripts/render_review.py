@@ -77,7 +77,7 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
 큐레이션(review 에 `excluded` 키가 있을 때) — 렌더 **전에** scripts/check_comment_worthy.py 의 계약을 돌린다. 위반이면 exit 1 · 판정 불가면 2 ·
   둘 다 파일을 쓰지 않는다. 통과하면 리포트는 ① 이번 PR 버그 ② 구조·품질 제안(non-blocking) ③ 의도 확인 질문 → ④ 참고(E4) → 제외 후보 표(표 아래 접기에
   E8 refute — reason 과 같은 글은 빼고 · F-903) → 기존 스레드 대조 줄 → 기존 스레드 대비 독립 발견 표 → 답글 초안(E5 reply) 순이고, pr-comments.md 끝에 답글 초안을 붙인다(payload 밖 — 기존 스레드 답글은 따로 단다).
-  독립 발견 표(F-643): review.json 폴더의 existing-threads.json(status ok) diff 줄 스레드(첫 코멘트 · line 이 없으면 original_line)마다
+  독립 발견 표(F-643): review.json 폴더의 curate/existing-threads.json(없으면 옛 자리 · status ok) diff 줄 스레드(첫 코멘트 · line 이 없으면 original_line)마다
   merged-prethread.json(review_merge.py 가 스레드를 읽기 전 첫 병합본으로 고정)에서 Curate 가 E5(duplicateOf = 그 스레드)로 적은 후보를 찾아
   `사전 후보 id | 관찰 id | 근접만 id | 없음`(근접만 = 같은 path ±3줄이지만 E5 짝이 없다 · 독립 발견으로 세지 않는다 · F-776)
   (관찰 = observation 표시 후보 · Lead 가 후보 전에 기각한 것)과 집계 줄을 그린다. 스레드 0개 · 스레드를 못 읽음이면 절이 없다 ·

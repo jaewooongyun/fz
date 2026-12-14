@@ -16,7 +16,7 @@
 #
 # usage:
 #   gather.sh --work-dir DIR --target (PR번호|브랜치) [--base BRANCH]
-#   gather.sh --work-dir DIR --target PR번호 --threads-only   기존 스레드만 다시 받아 existing-threads.json 을 바꾸고 앞 판과의 차이를 낸다(F-910 ·
+#   gather.sh --work-dir DIR --target PR번호 --threads-only   기존 스레드만 다시 받아 curate/existing-threads.json 을 바꾸고 앞 판과의 차이를 낸다(F-910 ·
 #             Curate 0단계 · 게시 직전). 실패면 exit 4 · 옛 파일을 그대로 둔다 — 다른 산출물은 건드리지 않는다
 #
 # ⛔ Tier 인자를 받지 않는다. 이 스크립트는 Tier 와 무관하게 **원재료만** 만들고,
@@ -93,6 +93,9 @@ fi
 # existing-threads.json — PR 리뷰 코멘트(path · line) · 리뷰 · 대화 코멘트. 실패해도 gather 는 계속한다(status unavailable + GATHER-WARN) —
 #   "스레드가 없다" 와 "못 읽었다" 를 가른다. `--paginate --slurp` 가 한 페이지라도 실패하면(exit≠0) 부분 결과를 버린다.
 #   브랜치 대상은 status not-a-pr. Curate 검사기(scripts/check_comment_worthy.py)가 같은 path ±3줄 스레드와 대조한다
+#   ⛔ 자리는 `curate/existing-threads.json` 이다(F-999) — Lead 가 Analyze(lead-findings 전)에 작업 폴더 바로 아래 산출물을 열 때
+#      스레드 본문이 섞이지 않게. 옛 자리(작업 폴더 바로 아래)는 수집 · 재수집이 지운다. 소비자는 새 자리를 먼저 · 없으면 옛 자리를 읽는다
+#   ⛔ `gh pr view` 는 `--repo` 를 싣는다(F-997) — 저장소 밖 cwd 에서 `--threads-only` 를 돌리면 gh 가 저장소를 못 정해 실패했다
 # target.json — {kind: pr|branch, ref, sha}. 슬롯 검사기 · Curate 검사기가 Serena 트리 @sha · evidence @sha 를 이 sha 와 대조한다
 TH_ERR=""
 TH_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # fetchedAt — 받기 직전에 잰다(F-910 · 재수집 판과 gather 판을 가른다)
@@ -102,7 +105,7 @@ if $is_pr; then
     TH_ERR="PR url 에서 owner/repo 를 읽지 못했다"
   elif ! gh api "repos/$OR/pulls/$TARGET/comments" --paginate --slurp > "$STAGE_DIR/.threads-comments.json" 2>/dev/null; then
     TH_ERR="gh api pulls/$TARGET/comments 실패 — 부분 페이지는 버린다"
-  elif ! gh pr view "$TARGET" --json reviews,comments,latestReviews,reviewDecision > "$STAGE_DIR/.threads-reviews.json" 2>/dev/null; then
+  elif ! gh pr view "$TARGET" --json reviews,comments,latestReviews,reviewDecision --repo "$OR" > "$STAGE_DIR/.threads-reviews.json" 2>/dev/null; then
     TH_ERR="gh pr view reviews 실패"
   fi
 fi
@@ -176,7 +179,8 @@ with open(os.path.join(st, "target.json"), "w", encoding="utf-8") as fh:
 PY
 rm -f "$STAGE_DIR/.threads-comments.json" "$STAGE_DIR/.threads-reviews.json"
 if $THREADS_ONLY; then   # 앞 판과 차이를 내고 성공일 때만 바꾼다 — 실패한 재수집이 옛 스레드를 '없음' 으로 덮지 않게
-  python3 - "$WORK_DIR/existing-threads.json" "$STAGE_DIR/existing-threads.json" <<'PY' || die 4 "스레드 재수집 실패 — 옛 existing-threads.json 을 그대로 둔다"
+  TH_OLD="$WORK_DIR/curate/existing-threads.json"; [ -f "$TH_OLD" ] || TH_OLD="$WORK_DIR/existing-threads.json"   # F-999 — 옛 자리 판과도 차이를 낸다
+  python3 - "$TH_OLD" "$STAGE_DIR/existing-threads.json" <<'PY' || die 4 "스레드 재수집 실패 — 옛 existing-threads.json 을 그대로 둔다"
 import json, sys
 try:
     old = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -197,8 +201,10 @@ for k, f in key.items():
 for b in new.get("botRunning") or []:
     print("  ⚠️ 봇 리뷰 진행 중 — %s %s %s" % (b.get("author"), b.get("marker"), b.get("state")))
 PY
-  cp "$STAGE_DIR/existing-threads.json" "$WORK_DIR/.existing-threads.json.$$" && mv "$WORK_DIR/.existing-threads.json.$$" "$WORK_DIR/existing-threads.json" \
-    || { rm -f "$WORK_DIR/.existing-threads.json.$$"; die 4 "existing-threads.json 교체 실패"; }
+  mkdir -p "$WORK_DIR/curate" && cp "$STAGE_DIR/existing-threads.json" "$WORK_DIR/curate/.existing-threads.json.$$" \
+    && mv "$WORK_DIR/curate/.existing-threads.json.$$" "$WORK_DIR/curate/existing-threads.json" \
+    || { rm -f "$WORK_DIR/curate/.existing-threads.json.$$"; die 4 "curate/existing-threads.json 교체 실패"; }
+  rm -f "$WORK_DIR/existing-threads.json"   # F-999 — 옛 자리
   rm -rf "$STAGE_DIR"
   exit 0
 fi
@@ -664,11 +670,17 @@ moved=0
 for a in "$INCOMING"/*; do
   [ -e "$a" ] || break            # glob 미매치 — 복사가 비었다
   name="$(basename "$a")"
+  [ "$name" = existing-threads.json ] && continue   # F-999 — 아래에서 curate/ 로 따로 옮긴다(curate/ 를 통째로 바꾸지 않는다)
   rm -rf "$WORK_DIR/$name"        # 이전 실행 잔여물 제거 (이 스크립트 소유 이름만)
   mv "$a" "$WORK_DIR/$name" || die 4 "이동 실패: $name"
   moved=$((moved+1))
 done
 [ "$moved" -gt 0 ] || die 4 "옮길 산출물이 없다 — 수집이 비었다"
+if [ -f "$INCOMING/existing-threads.json" ]; then   # F-999 — 스레드 본문은 curate/ 아래 이 파일 하나만(같은 파일시스템 mv) · 옛 자리는 지운다
+  mkdir -p "$WORK_DIR/curate" && mv "$INCOMING/existing-threads.json" "$WORK_DIR/curate/existing-threads.json" \
+    || die 4 "이동 실패: curate/existing-threads.json"
+  rm -f "$WORK_DIR/existing-threads.json"
+fi
 # 새 수집 = 새 실행 — 앞 실행의 하류 교차 판정 결과(Curate peer-da · Tier 3 DA · WORK_DIR 바로 아래)를 치운다. 남기면 검사기가 같은 이슈 id 의
 #   옛 판정을 지금 카드의 출처로 받고, 이번에 건너뛴 정당한 unavailable 을 옛 판정과 대조해 막는다(GPT check P2 · F-764 · 회귀: gather-pr-mode --cells ci)
 for f in gpt-crossmodel-result.json gpt-da-result.json; do
@@ -689,7 +701,7 @@ CI_OUT="$WORK_DIR/evidence/ci-status.md"
 if $is_pr; then
   CI_WHY="" CI_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-gather-ci.XXXXXX")" || CI_TMP=""
   if [ -n "$CI_TMP" ]; then
-    gh pr view "$TARGET" --json statusCheckRollup,isCrossRepository > "$CI_TMP/pr.json" 2>/dev/null \
+    gh pr view "$TARGET" --json statusCheckRollup,isCrossRepository ${OR:+--repo "$OR"} > "$CI_TMP/pr.json" 2>/dev/null \
       || { rm -f "$CI_TMP/pr.json"; echo "GATHER-NOTE: gh pr view statusCheckRollup 실패 — CI 신호는 '확인 불가' 로 적는다" >&2; }
     if [ -n "$HEAD_REF" ] && [ "$(git cat-file -t "${HEAD_REF}:.github/workflows" 2>/dev/null)" = "tree" ]; then
       mkdir -p "$CI_TMP/workflows"
@@ -779,7 +791,7 @@ rm -rf "$STAGE_DIR"
 added=$(awk '{a+=$1} END{print a+0}' "$WORK_DIR/numstat.txt")
 deleted=$(awk '{d+=$2} END{print d+0}' "$WORK_DIR/numstat.txt")
 echo "수집 완료 — base=$BASE / +$added −$deleted / base 원본 ${saved}/${expected}개 · head 원본 ${hsaved}/${hexpected}개"
-echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR) · pr-tree.txt(PR head 고정 트리 경로)"
+echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · curate/existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR) · pr-tree.txt(PR head 고정 트리 경로)"
 [ -f "$WORK_DIR/evidence-move-drift.md" ] && echo "  ⭐ evidence-move-drift.md — 이동 리팩토링 감지. 동등성과 **별개 축**이다"
 $is_pr && [ -f "$WORK_DIR/evidence/ci-status.md" ] && echo "  $(head -1 "$WORK_DIR/evidence/ci-status.md") — evidence/ci-status.md"
 grep -q '⛔ \*\*head 커밋' "$WORK_DIR/review-surface.md" 2>/dev/null && \

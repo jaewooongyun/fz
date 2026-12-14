@@ -57,7 +57,12 @@
 #   existing-threads-midpage-fail   첫 페이지만 내고 exit 1 → 부분 결과를 버린다(status unavailable · comments 0)
 #   threads-refresh-delta           gather 뒤 코멘트 1 · 진행 중 봇 요약(codex-review-state status running)이 붙는다 → --threads-only exit 0 ·
 #                                   existing-threads.json 만 바뀐다(코멘트 3 · fetchedAt · botRunning 1) · 새 코멘트 id 와 봇 진행 줄을 낸다 · diff.patch 그대로(F-910)
-#   threads-refresh-fail-keeps-old  재수집 응답이 없다 → --threads-only exit 4 · 옛 existing-threads.json 바이트 그대로(F-910)
+#   f999-recollect-fail-keeps-bytes 재수집 응답이 없다 → --threads-only exit 4 · curate/existing-threads.json 바이트 그대로(F-910 · F-999)
+#   f999-threads-under-curate       수집이 스레드를 curate/existing-threads.json 에 쓰고 작업 폴더 바로 아래 옛 파일을 지운다(F-999)
+#   f997-repo-flag-both-calls       같은 수집의 gh pr view 두 호출(reviews · statusCheckRollup)이 --repo base-owner/base-repo 를 싣는다(F-997)
+#   f997-outside-cwd-threads-only   git 작업 트리 밖 cwd 에서 --threads-only exit 0 · curate/ 에만 쓴다(shim 은 --repo 없이 트리 밖이면 거부)
+#   f999-consumer-prefers-curate    check_comment_worthy.threads_of · bots_line — 새 · 옛 자리에 다른 id 를 두면 새 자리를 읽는다
+#   f999-consumer-legacy-fallback   옛 자리만 있으면 옛 자리를 읽는다
 #   pr-head-tree                    PR 수집이 PR head 고정 트리를 WORK_DIR 밖에 만들고 pr-tree.txt 에 경로를 적는다 — 트리 = swarm-tree-<head> ·
 #                                   파일 수 = git ls-tree -r <head>(diff 밖 파일까지) · f.txt = head 내용 · 조상 폴더에 CLAUDE.md · AGENTS.md 없음(F-785 · F-907)
 #   pr-tree-rerun-removes-old       같은 WORK_DIR 재수집 → 앞 실행 트리 폴더를 지우고 새 트리를 적는다 · 트리 옆에 다른 파일이 있으면
@@ -104,7 +109,7 @@ expect_of() {
     base) echo "base-stale-local base-upstream-not-base-repo base-tracking-stale base-no-match-fallback base-prefixed-remote" ;;
     shim-fields) echo "shim-fields-real shim-fields-unknown shim-fields-absent shim-fields-gather" ;;
     freshness) echo "stale-in-surface stale-in-behavior head-mismatch-stops remote-rule-aligned head-refspec-forced" ;;
-    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta threads-refresh-fail-keeps-old pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
+    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta f999-recollect-fail-keeps-bytes f999-threads-under-curate f997-repo-flag-both-calls f997-outside-cwd-threads-only f999-consumer-prefers-curate f999-consumer-legacy-fallback pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
     ci) echo "ci-gather-unrun ci-gather-evidence-kept ci-gather-no-workflows ci-gather-gh-fail ci-branch-clears-stale ci-gather-ls-tree-fail rerun-clears-cross-results" ;;
   esac
 }
@@ -553,7 +558,7 @@ json.dump({"number": int(sys.argv[2]), "baseRefName": "main", "baseRefOid": sys.
            "url": "https://github.com/base-owner/base-repo/pull/%s" % sys.argv[2]}, open(sys.argv[1], "w", encoding="utf-8"))
 PY
   }
-  shim() { FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" gh "$@"; }
+  shim() { (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" gh "$@"); }   # 작업 트리 안에서 — shim 은 --repo 없이 트리 밖이면 거부한다(F-997)
 
   shim_dir shim-fields-real
   out=$(shim pr view "$N_U" --json url,baseRefOid 2>"$D/err"); rc=$?
@@ -593,7 +598,7 @@ fi
 
 if want threads; then
   TH_SLUG="api-repos-base-owner-base-repo-pulls-$N_U-comments"
-  th() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(eval(sys.argv[2]))" "$D/wd/existing-threads.json" "$1" 2>/dev/null; }
+  th() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(eval(sys.argv[2]))" "$D/wd/curate/existing-threads.json" "$1" 2>/dev/null; }
   th_ok() {
     printf '%s\n' '[[{"id":11,"path":"f.txt","line":2,"original_line":2,"in_reply_to_id":null,"user":{"login":"rev"},"body":"b1","created_at":"t1","node_id":"x"},{"id":12,"path":"f.txt","line":3,"user":{"login":"bot"},"body":"b2"}]]' > "$1/$TH_SLUG.json"
     python3 - "$1/pr.json" <<'PY' || setup_fail "threads pr.json 손질 실패"
@@ -654,14 +659,59 @@ PY
   else
     no "threads-refresh-delta: 재수집 · 차이 · 봇 진행" "exit $RC · $(th '[c["id"] for c in d["comments"]]') · bot $(th 'd.get("botRunning")') · $(head -3 "$D/out2" | tr '\n' '|') $(head -2 "$D/err2")"
   fi
-  rm -f "$D/$TH_SLUG.json"; cp "$D/wd/existing-threads.json" "$D/threads.before"
+  rm -f "$D/$TH_SLUG.json"; cp "$D/wd/curate/existing-threads.json" "$D/threads.before"
   (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out3" 2> "$D/err3"
   RC=$?
-  if [ "$RC" -eq 4 ] && cmp -s "$D/threads.before" "$D/wd/existing-threads.json" && grep -q 'GATHER-FAIL(4): 스레드 재수집 실패' "$D/err3"; then
-    ok "threads-refresh-fail-keeps-old: 응답 없음 → exit 4 · 옛 existing-threads.json 그대로"
+  if [ "$RC" -eq 4 ] && cmp -s "$D/threads.before" "$D/wd/curate/existing-threads.json" && grep -q 'GATHER-FAIL(4): 스레드 재수집 실패' "$D/err3"; then
+    ok "f999-recollect-fail-keeps-bytes: 응답 없음 → exit 4 · curate/existing-threads.json 바이트 그대로"
   else
-    no "threads-refresh-fail-keeps-old: exit 4 · 옛 파일 유지" "exit $RC · $(grep -m1 GATHER "$D/err3")"
+    no "f999-recollect-fail-keeps-bytes: exit 4 · 옛 파일 유지" "exit $RC · $(grep -m1 GATHER "$D/err3")"
   fi
+  # F-999 · F-997 — 수집 자리(curate/) · 옛 자리 지움 · 두 gh pr view 호출의 --repo · 저장소 밖 cwd 의 --threads-only
+  mkdir -p "$TMP/cells/f999-threads-under-curate/wd" "$TMP/nogit" \
+    && printf '%s\n' '{"status":"ok","comments":[{"id":1}],"reviews":[]}' > "$TMP/cells/f999-threads-under-curate/wd/existing-threads.json" \
+    || setup_fail "f999 옛 자리 준비 실패"
+  (cd "$TMP/nogit" && git rev-parse --is-inside-work-tree >/dev/null 2>&1) && setup_fail "f997 — 임시 폴더가 git 작업 트리 안이다(저장소 밖 cwd 를 만들 수 없다)"
+  RUN_PR_HOOK=th_ok; run_pr f999-threads-under-curate "$N_U" 3 5
+  if [ "$RC" -eq 0 ] && [ "$(th 'd["status"]')" = ok ] && [ "$(th '[c["id"] for c in d["comments"]]')" = "[11, 12]" ] && [ ! -e "$D/wd/existing-threads.json" ]; then
+    ok "f999-threads-under-curate: 수집 → curate/existing-threads.json(코멘트 11 · 12) · 작업 폴더 바로 아래 옛 파일 지움"
+  else
+    no "f999-threads-under-curate: curate/ 에 쓰고 옛 자리 지움" "exit $RC · curate $(th '[c["id"] for c in d["comments"]]') · 옛 자리 $([ -e "$D/wd/existing-threads.json" ] && echo 남음 || echo 없음)"
+  fi
+  rq="--repo base-owner/base-repo"
+  if grep -qx "CALL pr view $N_U --json reviews,comments,latestReviews,reviewDecision $rq" "$D/gh-calls.log" \
+     && grep -qx "CALL pr view $N_U --json statusCheckRollup,isCrossRepository $rq" "$D/gh-calls.log" && ! grep -q '^UNSUPPORTED' "$D/gh-calls.log"; then
+    ok "f997-repo-flag-both-calls: gh pr view 두 호출(reviews · statusCheckRollup) 모두 $rq · 거부 0"
+  else
+    no "f997-repo-flag-both-calls: 두 호출의 --repo" "$(grep -E '^(CALL pr view|UNSUPPORTED)' "$D/gh-calls.log" | tr '\n' '|' | cut -c1-300)"
+  fi
+  (cd "$TMP/nogit" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out2" 2> "$D/err2"
+  RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(th 'd["status"]')" = ok ] && [ ! -e "$D/wd/existing-threads.json" ] && ! grep -q '^UNSUPPORTED' "$D/gh-calls.log"; then
+    ok "f997-outside-cwd-threads-only: 저장소 밖 cwd 에서 --threads-only exit 0 · curate/ 에만 씀 · 거부 0"
+  else
+    no "f997-outside-cwd-threads-only: 저장소 밖 cwd exit 0" "exit $RC · $(grep -m1 -E 'GATHER|failed' "$D/err2") · $(grep -m1 '^UNSUPPORTED' "$D/gh-calls.log")"
+  fi
+  CW="$TMP/cells/f999-consumer"; mkdir -p "$CW/both/curate" "$CW/legacy" || setup_fail "f999 소비자 폴더 실패"
+  python3 - "$TREE/scripts" "$CW" > "$CW/out" 2>&1 <<'PY'
+import json, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import check_comment_worthy as ccw
+b = pathlib.Path(sys.argv[2])
+new = {"status": "ok", "comments": [{"id": 1, "path": "a", "line": 1}], "botRunning": [{"author": "new-bot", "state": "s"}]}
+old = {"status": "ok", "comments": [{"id": 2, "path": "a", "line": 1}], "botRunning": [{"author": "old-bot", "state": "s"}]}
+(b / "both/curate/existing-threads.json").write_text(json.dumps(new))
+(b / "both/existing-threads.json").write_text(json.dumps(old))
+(b / "legacy/existing-threads.json").write_text(json.dumps(old))
+for k in ("both", "legacy"):
+    th, _ = ccw.threads_of(b / k)
+    bl = ccw.bots_line(b / k)
+    print(k, [c["id"] for c in th or []], "new-bot" in bl, "old-bot" in bl)
+PY
+  if grep -qx 'both \[1\] True False' "$CW/out"; then ok "f999-consumer-prefers-curate: threads_of · bots_line — 새 · 옛 자리 둘 다 있으면 새 자리(id 1 · new-bot)"
+  else no "f999-consumer-prefers-curate: 새 자리 먼저" "$(tr '\n' '|' < "$CW/out" | cut -c1-200)"; fi
+  if grep -qx 'legacy \[2\] False True' "$CW/out"; then ok "f999-consumer-legacy-fallback: 옛 자리만 있으면 옛 자리(id 2 · old-bot)"
+  else no "f999-consumer-legacy-fallback: 옛 자리 대체" "$(tr '\n' '|' < "$CW/out" | cut -c1-200)"; fi
   # F-785 · F-907 — 위 첫 수집이 만든 PR head 고정 트리
   RUN_PR_HOOK=""; run_pr pr-head-tree "$N_U" 3 5
   PT="$(head -1 "$D/wd/pr-tree.txt" 2>/dev/null)"; anc=""
@@ -749,7 +799,7 @@ PY
   if [ "$RC" -eq 0 ] && [ "$(ci_line)" = "$want_line" ] \
      && grep -qxF -- "- Lint (.github/workflows/lint.yml) — 미실행(사유 후보: fork · 경로 필터 · 조건)" "$D/wd/evidence/ci-status.md" \
      && ! grep -qE '^- (CI|Deploy) ' "$D/wd/evidence/ci-status.md" \
-     && grep -qxF "CALL pr view $N_W --json statusCheckRollup,isCrossRepository" "$D/gh-calls.log"; then
+     && grep -qxF "CALL pr view $N_W --json statusCheckRollup,isCrossRepository --repo base-owner/base-repo" "$D/gh-calls.log"; then
     ok "ci-gather-unrun: head 의 Lint 가 rollup 에 없다 → '$want_line' · Lint 줄 · CI · Deploy 줄 없음 · rollup 은 별도 pr view 호출"
   else
     no "ci-gather-unrun: evidence/ci-status.md 에 미실행 Lint" "exit $RC · 첫 줄 '$(ci_line)' · $(grep -m1 'GATHER-' "$D/err" | cut -c1-100)"

@@ -28,7 +28,7 @@ issue(코멘트할 것) 필수:
   refute           재검증 기록(반박 시도와 결과)
   comment          코드 펜스 밖 산문 ≤ 4줄 · 마무리 어조(…부탁드립니다 · …여쭙습니다 · ?)가 없으면 WARN(차단 아님)
   duplicateOf      있으면 위반 — 중복은 E5 로 제외한다
-  기존 스레드      existing-threads.json(status ok)에 같은 path ±3줄 스레드가 있으면 duplicateOf(→ 제외) 또는 distinctFrom[{thread, why}]
+  기존 스레드      curate/existing-threads.json(없으면 옛 자리 — 작업 폴더 바로 아래 · status ok)에 같은 path ±3줄 스레드가 있으면 duplicateOf(→ 제외) 또는 distinctFrom[{thread, why}]
   premiseCheck     id · covers 가 후보 원본(candidates[].limits)에 premise-island(확인 안 한 전제) · weak-evidence(근거 약함) 한정이
                    붙은 후보면 premiseCheck{how: measured, note}(전제 · 근거를 잰 기록) 필수 — 없거나 measured 가 아니면 위반 · 재지 못했으면
                    E1 로 제외한다. final-state-ok 는 대상이 아니다. 한정은 review.json 이 아니라 원본에서 읽는다(F-644 — 병합기의 한정은
@@ -332,9 +332,15 @@ def load_candidates(review: dict, base: pathlib.Path, premise: dict | None = Non
     return ids, used, None
 
 
+def threads_file(base: pathlib.Path) -> pathlib.Path:
+    """gather 가 쓴 스레드 파일 — `curate/existing-threads.json`(F-999), 없으면 옛 자리(작업 폴더 바로 아래 — 옛 판 gather 의 작업 폴더)."""
+    p = base / "curate" / "existing-threads.json"
+    return p if p.is_file() else base / "existing-threads.json"
+
+
 def threads_of(base: pathlib.Path):
     """(스레드 목록 | None, 대조 줄)."""
-    p = base / "existing-threads.json"
+    p = threads_file(base)
     if not p.is_file():
         return None, "기존 스레드 대조 불가 — existing-threads.json 없음"
     try:
@@ -351,7 +357,7 @@ def threads_of(base: pathlib.Path):
 def bots_line(base: pathlib.Path) -> str:
     """gather 가 봇 요약 표지에서 읽은 진행 중 봇(botRunning) — 있으면 리포트 줄 · 없으면 빈 문자열(F-910). 게시 body 에는 렌더가 싣지 않는다."""
     try:
-        d = json.loads((base / "existing-threads.json").read_text(encoding="utf-8"))
+        d = json.loads(threads_file(base).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ""
     bots = [f"{b.get('author')} {b.get('state')}" for b in (d.get("botRunning") or []) if isinstance(b, dict)] if isinstance(d, dict) else []

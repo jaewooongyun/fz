@@ -68,7 +68,7 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
   사전 병합본   --out 의 파일 이름이 merged.json 이면 옆 merged-prethread.json 에 첫 병합본을 고정한다(F-643 — 스레드를 읽은 뒤
                재병합하면 사전 판이 덮였다). 같은 diff 의 고정본이 있으면 덮지 않는다 · 다른 diff 의 것(같은 작업 폴더의 지난 실행)은 바꾼다 ·
                읽지 못하는 고정본은 두고 경고한다(나중 병합을 스레드 전 판으로 세지 않는다). 고정본에는 prethread.diffSha256 이 붙는다.
-               렌더러(render_review.py)가 existing-threads.json 과 대조해 '기존 스레드 대비 독립 발견' 표를 그린다
+               렌더러(render_review.py)가 curate/existing-threads.json 과 대조해 '기존 스레드 대비 독립 발견' 표를 그린다
 
 모드
   --claude FILE (--gpt FILE | --gpt-unavailable 사유) --diff FILE [--out FILE] [--repo R --sha S | --tree DIR]   병합
