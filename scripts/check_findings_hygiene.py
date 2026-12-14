@@ -51,6 +51,16 @@ P_ID_OK = re.compile(r"^P[0-9]-[A-Z]$")
 # 측정 필드(README §4 — 2026-10-29). 셋 다 선택 필드다 — 없는 것은 위반이 아니다.
 AXES = {"tool", "measure", "review", "reasoning", "false-green", "plan", "not-fired", "doc", "registry", "works"}
 RECURS_ID = re.compile(r"\[?\s*(F-\d{3,}[a-z]?)")   # `recurs_of:` 값(`F-NNN` · `[F-NNN, …]`)의 첫 ID
+# S3 — owner 어휘(레지스트리 README §4 표 정본). 없음 = 플러그인. 표 밖 값(self · plugin · fz-plugin …)은 보고 줄을 늘 내고
+#   `--strict` 에서만 위반이다(id 어긋남과 같은 처리 — 다른 설치자 레지스트리 갱신 경로). `--new-entry` 는 표 밖 값을 거부한다
+OWNER_VOCAB = frozenset({"wave-kit", "local-hooks", "user-claude-md", "memory", "cc"})
+OWNER_PREFIX = "project-claude-md:"
+OWNER_HELP = "README §4 표: (없음 = 플러그인) · wave-kit · local-hooks · user-claude-md · project-claude-md:<프로젝트> · memory · cc"
+
+
+def owner_ok(value) -> bool:
+    v = str(value or "").strip()
+    return v in OWNER_VOCAB or (v.startswith(OWNER_PREFIX) and len(v) > len(OWNER_PREFIX))
 # INDEX 한 줄이 자기 title 보다 남의 title 에 가까운가(F-449). 2026-10-29 실 레지스트리 교정 전 7행 · 뒤 0행에서 정한 값.
 ONELINER_OTHER_MIN, ONELINER_MARGIN, ONELINER_HEAD = 0.6, 0.15, 120
 # 배출 축(README §4 applied · applied_ref · distinct_cause). 셋 다 선택 필드다.
@@ -554,6 +564,7 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
         live = set(applied_of)
         show("승격 완료 근거 잔존", sorted(i for i in promoted_evidence_ids(ledger_text) if i in live and applied_of[i] != "full"))
     show("recurs_of 클래스 불일치", mismatch)
+    n_mismatch = len(mismatch)
     if legacy:
         print(f"  [INFO] recurs_of 클래스 불일치({RECURS_ALIGN_FROM} 이전 · 계수 밖): {len(legacy)}")
 
@@ -622,6 +633,7 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
     show("재관측 · 관측 없음 처분 모순", contra)
     show(f"같은 열어 둠 사유 ≥{BOILER_MIN}",
          sorted(f"{len(v)}건 '{k[:48]}' — {', '.join(sorted(v)[:6])}" for k, v in reasons.items() if len(v) >= BOILER_MIN))
+    return n_mismatch
 
 
 def _gap_type_info(texts: dict):
@@ -799,13 +811,22 @@ def _check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
         for u in unknown:
             print(f"      {u}: {', '.join(p_ids[u][:3])}")
         bad_pid += [f"원장 미등재 p_id {u}" for u in unknown]
-    _drain_axes(arc, texts, lt)
+    n_mismatch = _drain_axes(arc, texts, lt)
     _gap_type_info(texts)
+    bad_owner = sorted(f"{d}: owner={fm['owner']}" for d, fm in ((d, fz_readers.frontmatter(t) or {}) for d, t in texts.items())
+                       if fm.get("owner") is not None and not fz_readers.value_blank(fm["owner"]) and not owner_ok(fm["owner"]))
+    print(f"  owner 표 밖 값(--strict 에서만 위반 · {OWNER_HELP}): {len(bad_owner)}")
+    for b in bad_owner[:5]:
+        print(f"      {b}")
 
     sx, unjudged = _strict_axes(root, texts, {p.stem for p in files}, set(by_id), rows_all, idx_text)
     id_mismatch = sx.pop("id 어긋남", 0)     # ⛔ 기본 모드 위반에 넣지 않는다 — `--strict` 에서만(다른 설치자 레지스트리 갱신 경로)
     if strict and id_mismatch:
         sx["id 어긋남"] = id_mismatch
+    if strict and bad_owner:
+        sx["owner 표 밖"] = len(bad_owner)
+    if strict and n_mismatch:
+        sx["유형 불일치"] = n_mismatch
     nx, ux = _exit_axis(texts, deadline_days, today or datetime.date.today())
     if nx is None:
         unjudged += ux
@@ -1341,6 +1362,61 @@ def self_test():
         rc, out = strict(r)
         assert rc == OK and "INDEX 한 줄 ↔ 남의 title(F-449): 0" in out, f"⛔ 자기 title 한 줄을 위반으로 셌다 rc={rc}\n{out}"
 
+    # ── S3 · F-1035 — owner 어휘 · 중복 ID · 미등재 · 유형 불일치가 --strict 비0
+    def quiet_check(r, strict):
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = check(r, strict)
+        return rc, buf.getvalue()
+
+    def with_fm(r, slug, extra):
+        p = r / "entries" / f"{slug}.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("status: ", extra + "status: ", 1), encoding="utf-8")
+
+    def c_s3_owner_violation(tmp):
+        r = mk(tmp, [("F-001-a", "open")], idx_rows="| F-001 | x |\n")
+        with_fm(r, "F-001-a", "owner: self\n")
+        rc, out = quiet_check(r, False)
+        assert rc == OK and "owner 표 밖 값" in out and "owner=self" in out, f"⛔ 기본 모드는 보고 줄 · 통과여야 한다 rc={rc}\n{out}"
+        rc, out = quiet_check(r, True)
+        assert rc == VIOLATION and "owner 표 밖 1" in out, f"⛔ --strict 가 표 밖 owner 를 놓쳤다 rc={rc}\n{out}"
+
+    def c_s3_owner_ok(tmp):
+        ents = [(f"F-00{i}-a{i}", "open") for i in range(1, 7)]
+        r = mk(tmp, ents, idx_rows="".join(f"| F-00{i} | x |\n" for i in range(1, 7)))
+        for (sl, _), v in zip(ents, ("wave-kit", "local-hooks", "user-claude-md", "project-claude-md:demo", "memory", "cc")):
+            with_fm(r, sl, f"owner: {v}\n")
+        rc, out = quiet_check(r, True)
+        assert rc == OK and "owner 표 밖 값" in out and ": 0" in out.split("owner 표 밖 값", 1)[1].split("\n", 1)[0], f"⛔ 표 안 값을 위반으로 셌다 rc={rc}\n{out}"
+
+    def c_hyg_dup_strict(tmp):
+        r = mk(tmp, [("F-032-one", "open"), ("F-032-two", "open")], idx_rows="| F-032 | x |\n")
+        rc, out = quiet_check(r, True)
+        assert rc == VIOLATION and "중복 ID" in out, f"⛔ --strict 중복 ID rc={rc}"
+
+    def c_hyg_unlisted_strict(tmp):
+        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open")], idx_rows="| F-001 | x |\n")
+        rc, out = quiet_check(r, True)
+        assert rc == VIOLATION and "INDEX 미등재 엔트리                 : 1" in out, f"⛔ --strict 미등재 rc={rc}\n{out}"
+
+    def c_hyg_class_mismatch_strict(tmp):
+        r = mk(tmp, [("F-001-a", "open"), ("F-002-b", "open")], idx_rows="| F-001 | x |\n| F-002 | x |\n")
+        with_fm(r, "F-001-a", "failure_class: one-shape\n")
+        with_fm(r, "F-002-b", "failure_class: other-shape\nrecurs_of: F-001\n")
+        p = r / "entries" / "F-002-b.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("date: 2026-11-01", "date: 2026-12-15", 1), encoding="utf-8")
+        rc, out = quiet_check(r, False)
+        assert rc == OK and "recurs_of 클래스 불일치: 1" in out, f"⛔ 기본 모드는 WARN 줄 · 통과 rc={rc}\n{out}"
+        rc, out = quiet_check(r, True)
+        assert rc == VIOLATION and "유형 불일치 1" in out, f"⛔ --strict 가 유형 불일치를 놓쳤다 rc={rc}\n{out}"
+
+    for n, f in [("s3-owner-vocab-violation", c_s3_owner_violation), ("s3-owner-vocab-ok", c_s3_owner_ok),
+                 ("hyg-dup-id-strict", c_hyg_dup_strict), ("hyg-unlisted-strict", c_hyg_unlisted_strict),
+                 ("hyg-class-mismatch-strict", c_hyg_class_mismatch_strict)]:
+        cases += 1
+        case(n, f)
+
     for n, f in [("ok", c_ok), ("row-without-link", c_row_without_link), ("resolved-remains", c_resolved), ("dup-id", c_dup),
                  ("archive-id-reuse", c_reuse), ("empty-denominator-unrun", c_unrun),
                  ("strict-no-index-unrun", c_strict_no_index),
@@ -1441,12 +1517,24 @@ def self_test():
         rc, out = both(full(tmp))
         assert rc == OK and "[WARN] 승격 완료 근거 잔존: 미판정(--ledger 없음)" in out, f"⛔ 원장 없이 0 으로 위장했다\n{out}"
 
+    def modes(root, ledger=None):
+        """(기본, --strict) 각각 (rc, 출력) — 유형 불일치(S3 · F-1035)는 --strict 에서만 판정을 바꾼다. 판정 줄(끝 줄) 앞 출력은 같아야 한다."""
+        got = []
+        for s in (False, True):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = check(root, s, ledger=ledger)
+            got.append((rc, buf.getvalue()))
+        assert got[0][1].splitlines()[:-1] == got[1][1].splitlines()[:-1], f"⛔ 판정 줄 밖 출력이 갈렸다\n{got[0][1]}\n---\n{got[1][1]}"
+        return got
+
     def c_recurs_mismatch_new(tmp):
         r = full(tmp)
         fm_add(r, "F-003-gamma", "failure_class: other-class\n")
         fm_add(r, "F-002-beta", "date: 2026-11-09\nfailure_class: my-class\nrecurs_of: F-003\n")
-        rc, out = both(r)
+        (rc, out), (rc_s, out_s) = modes(r)
         assert rc == OK and "[WARN] recurs_of 클래스 불일치: 1" in out, f"⛔ 새 엔트리의 클래스 불일치를 놓쳤다 rc={rc}\n{out}"
+        assert rc_s == VIOLATION and "유형 불일치 1" in out_s.splitlines()[-1], f"⛔ --strict 가 유형 불일치를 위반으로 세지 않았다 rc={rc_s}\n{out_s}"
 
     def c_recurs_mismatch_legacy(tmp):
         r = full(tmp)
@@ -1466,7 +1554,9 @@ def self_test():
         r = full(tmp)
         fm_add(r, "F-003-gamma", "failure_class: other-class\napplied: bogus\n")
         fm_add(r, "F-002-beta", "date: 2026-11-09\nfailure_class: my-class\nrecurs_of: F-003\napplied: full\n")
-        rc, out = both(r, promoted_ledger(tmp, ["F-003"]))   # F-003 은 applied: bogus — 넷 축이 모두 1건씩 난다
+        (rc, out), (rc_s, out_s) = modes(r, promoted_ledger(tmp, ["F-003"]))   # F-003 은 applied: bogus — 넷 축이 모두 1건씩 난다
+        # 넷 축 중 recurs_of 클래스 불일치만 --strict 판정을 바꾼다(S3 · F-1035) — 판정 줄 앞 출력은 modes 가 같다고 본다
+        assert rc_s == VIOLATION and out_s.splitlines()[-1].endswith("유형 불일치 1"), f"⛔ --strict 판정 줄\n{out_s}"
         marked = [ln for ln in out.splitlines() if "[WARN]" in ln or "[INFO]" in ln]
         assert rc == OK and len(marked) >= 8, f"⛔ 새 축 출력이 모자라다 rc={rc}\n{out}"
         rest = "\n".join(ln for ln in out.splitlines() if "[WARN]" not in ln and "[INFO]" not in ln)

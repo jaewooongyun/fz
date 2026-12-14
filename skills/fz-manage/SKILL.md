@@ -411,8 +411,12 @@ verdict: agree / disagree / partial / needs_verification
 python3 "${FZ_PLUGIN_ROOT}/scripts/check_findings_hygiene.py" --root "$FZ_FINDINGS_ROOT" [--strict]
 # 기한과 세대 — 기본 출력에 recheck-on N · 세대 교체 때 --current-model 이 기준과 다른 엔트리를 '재측정 검토' 로 낸다
 python3 "${FZ_PLUGIN_ROOT}/scripts/report_stale_findings.py" --root "$FZ_FINDINGS_ROOT" [--current-model <공급자>/<모델 id>] [--strict]
-# 새 엔트리 — 잠금 아래 다음 ID · id 줄과 첫 H1 의 F-NNN 자리표시만 번호로 · observed_with(모델 · cc 판 · fz 판) 자동 — 못 읽은 칸은 미상
-python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --new-entry "$FZ_FINDINGS_ROOT" --slug <kebab-slug> --from <초안 파일>
+# 새 엔트리 — 잠금 아래 다음 ID · id 줄과 첫 H1 의 F-NNN 자리표시만 번호로 · observed_with 자동 · INDEX 대기열 · 유형 표 행까지(F-1035)
+#   유형 표 · 배출된 유형과 겹치면 --recur F-x(같은 유형에 붙임) 나 --new-class 를 요구한다 · INDEX 쓰기가 실패하면 엔트리를 지운다(재실행 = 같은 번호)
+#   쓴 뒤 위생 검사 세 축(중복 ID · INDEX 미등재 · recurs_of 유형 불일치)이 0 이 아니면 exit 1 — 엔트리는 남아 있다 · 그 축을 고친다
+python3 "${FZ_PLUGIN_ROOT}/scripts/new_finding.py" "$FZ_FINDINGS_ROOT" --slug <kebab-slug> --from <초안 파일> [--line <한 줄>] [--recur F-x | --new-class]
+# 재관측 — 엔트리 끝에 `## 재관측 <k> — 날짜` 절 + last_observed
+python3 "${FZ_PLUGIN_ROOT}/scripts/new_finding.py" --reobserve F-x --root "$FZ_FINDINGS_ROOT" --from <관측 글 파일>
 # 배출 집계 — 보고서의 findings 절(처분 흐름 · 대기열 · class · cost) · --findings-dir 는 entries/ 폴더를 받는다 · 레지스트리는 쓰지 않는다
 python3 "${FZ_PLUGIN_ROOT}/scripts/fz_telemetry_report.py" --findings-dir "$FZ_FINDINGS_ROOT/entries" [--since YYYY-MM-DD] [--until YYYY-MM-DD]
 # 후보 — 읽기 전용(파일을 쓰지 않는다) · friction = 세션의 하네스 비용(T11 · T12 · T14) · sweep = 규칙 원장의 제거 시험 후보

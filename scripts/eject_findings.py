@@ -334,6 +334,8 @@ def _test_hook(point: str, idx: pathlib.Path):
       read     — 처음 읽은 뒤 · 교체 직전 재확인 전 (읽기~교체 사이 변경 재현)
       replace  — 재확인 뒤 · os.replace 직전, 잠금을 쥔 채 (협조 writer 가 기다리는지 재현)
       replaced — 교체 뒤 · 비대상 행 대조 전 (대조 실패와 백업 경로 재현)
+      new-entry-number — `--new-entry` 가 번호를 잰 뒤 · 파일을 만들기 전 (잠금 밖 writer 가 같은 번호를 쓰는 경합 재현 · F-1035)
+      index-add — `--new-entry` 가 엔트리를 쓴 뒤 · INDEX 두 표에 행을 넣기 전 (INDEX 쓰기 실패 → 엔트리 되돌림 재현)
     소비자: tests/fixtures/registry/eject-index/run.sh
     """
     cmd = os.environ.get(TEST_HOOK_ENV, "")
@@ -393,7 +395,33 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def index_sync(root: pathlib.Path, slugs) -> int:
+def _prune_class_table(text: str, gone: set):
+    """유형 표 대기 엔트리 칸에서 떠난 ID(gone — archive 에만 있는 번호)를 뺀 본문과 바뀐 행 [(옛 줄, 새 줄 | None)] — 칸이 비면 행을 지운다.
+    항목은 괄호 밖 ` · ` 로 나누고 항목 머리 ID 로 판정한다(주석 안 ID 는 보지 않는다 · F-1035)."""
+    lines = text.split("\n")
+    span = _table_span(lines, CLASS_HEAD)
+    if not span or not gone:
+        return text, []
+    out, changed = [], []
+    for k, ln in enumerate(lines):
+        cells = _row_cells(ln) if span[0] + 2 <= k < span[1] else []
+        if len(cells) >= 2:
+            items = _split_entries_cell(cells[1].strip())
+            keep = [x for x in items if not (HEAD_ID.match(x) and HEAD_ID.match(x).group(0) in gone)]
+            if len(keep) != len(items):
+                if not keep:
+                    changed.append((ln, None))
+                    continue
+                cells[1] = f" {' · '.join(keep)} "
+                new = "|" + "|".join(cells) + "|"
+                changed.append((ln, new))
+                out.append(new)
+                continue
+        out.append(ln)
+    return "\n".join(out), changed
+
+
+def index_sync(root: pathlib.Path, slugs, gone_ids=None) -> int:
     """INDEX.md 에서 **archive 에 있는 slug** 의 대기열 행을 0 으로 다시 계산한다 — 배출·복구·정리의 공통 끝 단계.
 
     호출자(잠금을 쥔 채): eject(이번 실행이 옮긴 것 · 이미 배출돼 skip 한 것 · reconcile 이 복구한 것) ·
@@ -418,13 +446,14 @@ def index_sync(root: pathlib.Path, slugs) -> int:
         live, live_ids = _live(root)
         targets = {s for s in set(slugs) & arc if SLUG.match(s)} - live
         new_text, removed, warns = _index_plan(text0, targets, live_ids)
+        new_text, changed = _prune_class_table(new_text, set(gone_ids or ()) - live_ids)   # --prune-index 만 넘긴다(F-1035)
     except (OSError, UnicodeDecodeError, AttributeError) as e:
         log(f"UNRUN: {INDEX_NAME} 대기열 행을 판정하지 못했다 — {type(e).__name__}: {e} (INDEX 는 그대로다)")
         return UNRUN
     for w in warns:
         print(f"  WARN   {w}")
     _test_hook("read", idx)
-    if not removed:
+    if not removed and not changed:
         print(f"{INDEX_NAME} -0행 (archive slug 의 대기열 행 재계산 — 지울 행 없음)")
         return OK
     tmp = idx.with_name(idx.name + ".tmp")
@@ -452,7 +481,8 @@ def index_sync(root: pathlib.Path, slugs) -> int:
         return REJECT
     _test_hook("replaced", idx)
     after = idx.read_bytes().decode("utf-8", errors="replace")
-    want = _row_counter(text0) - collections.Counter(line for _, line in removed)
+    want = (_row_counter(text0) - collections.Counter(line for _, line in removed) - collections.Counter(o for o, _ in changed)
+            + collections.Counter(n for _, n in changed if n is not None))
     if _row_counter(after) != want:
         bak = root / f"{INDEX_NAME}.bak-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
         try:
@@ -462,7 +492,8 @@ def index_sync(root: pathlib.Path, slugs) -> int:
             where = f"⛔ 원본 백업도 실패했다 — {e}"
         log(f"REJECT: 교체 뒤 {INDEX_NAME} 의 비대상 행이 지운 행만큼만 달라지지 않았다 — {where}")
         return REJECT
-    print(f"{INDEX_NAME} -{len(removed)}행 (archive slug 의 대기열 행 재계산)")
+    print(f"{INDEX_NAME} -{len(removed)}행 (archive slug 의 대기열 행 재계산)"
+          + (f" · 유형 표 {len(changed)}행(떠난 ID 뺌 · 빈 행 {sum(n is None for _, n in changed)} 지움)" if changed else ""))
     for slug, _ in removed:
         print(f"  INDEX  -  {slug}")
     print("NOTE: 잠금은 협조 writer 끼리만 막는다 — 잠금 없이 INDEX 를 고친 쓰기(에디터 Edit 등)는 교체 직전 "
@@ -868,6 +899,12 @@ OBSERVED_ENV = None
 OBSERVED_PROJECTS = None
 OBSERVED_CLAUDE = "claude"
 CC_VERSION_TIMEOUT = 5.0
+# F-1035 — `--new-entry` 가 INDEX 두 표(대기열 · 유형)에 행을 넣고 유형 표와 겹치면 `--recur F-x` · `--new-class` 를 요구한다.
+#   유형 대조 낱말 = failure_class 를 `-` 로 나눈 것 + 제목의 영문 낱말(3자 이상) — 흔한 낱말은 뺀다 · 2개 이상 겹치거나 class 가 같으면 후보
+QUEUE_HEAD, CLASS_HEAD = "## 대기열", "## failure_class 목록"
+CLASS_WORD = re.compile(r"[a-z][a-z0-9]{2,}")
+COMMON_WORDS = frozenset("the and not but for with from into when that this its are was has had only via per".split())
+HEAD_ID = re.compile(r"F-\d{3,}[a-z]?")
 
 
 def _id_slots(body: str):
@@ -946,7 +983,160 @@ def _with_observed(body: str, env=None, projects_root=None, claude=None, timeout
     return f"{body[:cut]}observed_with: {_observed_with(env, projects_root, claude, timeout)}\n{body[cut:]}"
 
 
-def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projects_root=None, claude=None, timeout=None) -> int:
+def _class_words(*texts) -> set:
+    return {w for t in texts for w in CLASS_WORD.findall((t or "").lower().replace("-", " ")) if w not in COMMON_WORDS}
+
+
+def _table_span(lines: list, head: str):
+    """`head` 절의 첫 표 (머리 줄 번호, 끝 줄 번호 + 1) — 머리 · 구분 줄 포함 · 다음 `## ` 절 전에 표가 없으면 None."""
+    try:
+        i = next(k for k, ln in enumerate(lines) if ln.strip() == head)
+    except StopIteration:
+        return None
+    j = i + 1
+    while j < len(lines) and not lines[j].startswith("|"):
+        if lines[j].startswith("## "):
+            return None
+        j += 1
+    k = j
+    while k < len(lines) and lines[k].startswith("|"):
+        k += 1
+    return (j, k) if k - j >= 2 else None
+
+
+def _row_cells(line: str) -> list:
+    """표 행의 칸(앞뒤 공백 그대로) — `| a | b |` → [' a ', ' b ']."""
+    return line.strip().strip("|").split("|")
+
+
+def _split_entries_cell(cell: str) -> list:
+    """유형 표 대기 엔트리 칸을 괄호 밖 ` · ` 로 나눈다 — 주석 `(앞선 F-y · .archive)` 은 항목 안에 남는다."""
+    out, depth, cur, i = [], 0, "", 0
+    while i < len(cell):
+        ch = cell[i]
+        depth += (ch == "(") - (ch == ")" and depth > 0)
+        if depth == 0 and cell.startswith(" · ", i):
+            out.append(cur.strip())
+            cur, i = "", i + 3
+            continue
+        cur += ch
+        i += 1
+    return out + ([cur.strip()] if cur.strip() else [])
+
+
+def _class_rows(lines: list, span) -> list:
+    """유형 표 본문 행 [(줄 번호, class)] — 머리 · 구분 줄은 뺀다."""
+    return [(n, _row_cells(lines[n])[0].strip().strip("`")) for n in range(span[0] + 2, span[1]) if len(_row_cells(lines[n])) >= 2]
+
+
+def _failure_class_of(root: pathlib.Path, fid: str):
+    """F-x 의 failure_class — entries 먼저, 없으면 .archive. 파일이 없으면 None."""
+    for d in (root / "entries", root / ".archive"):
+        for q in (sorted(d.iterdir()) if d.is_dir() else ()):
+            if q.suffix == ".md" and q.stem.startswith(fid + "-"):
+                return (fz_readers.frontmatter(q.read_text(encoding="utf-8")) or {}).get("failure_class") or ""
+    return None
+
+
+def _archived_classes(root: pathlib.Path) -> dict:
+    """`.archive` 엔트리의 failure_class → [ID] — `--prune-index` 가 유형 표에서 지운(배출만 남은) 유형도 대조 풀에 남긴다.
+    ⛔ 고친 줄 알았던 실패의 재발이 유형 표의 존재 이유다 — 표만 보면 정리 뒤 그 신호가 사라진다(F-1035)."""
+    out, d = {}, root / ".archive"
+    for q in (sorted(d.iterdir()) if d.is_dir() else ()):
+        m = SLUG.match(q.stem)
+        if q.suffix == ".md" and m:
+            fc = ((fz_readers.frontmatter(q.read_text(encoding="utf-8")) or {}).get("failure_class") or "").strip()
+            if fc:
+                out.setdefault(fc, []).append(m.group(1))
+    return out
+
+
+def _index_check(root: pathlib.Path, idx: pathlib.Path, fm: dict, recur, new_class: bool):
+    """INDEX 두 표에 넣기 전 판정 — (행을 쓸 INDEX 가 있음, 거부 사유 | None, 행을 안 쓰는 사유 | None).
+    겹치는 유형 후보는 여기서 찍는다(F-1035). INDEX 가 없거나 두 표 중 하나가 없으면 엔트리만 쓴다 — 미등재는 위생 검사 --strict 가 센다."""
+    if not idx.is_file():
+        return False, None, f"{INDEX_NAME} 없음"
+    lines = idx.read_text(encoding="utf-8").split("\n")
+    q, c = _table_span(lines, QUEUE_HEAD), _table_span(lines, CLASS_HEAD)
+    if not q or not c:
+        return False, None, f"{INDEX_NAME} 에 `{QUEUE_HEAD}` · `{CLASS_HEAD}` 표가 다 있지 않다"
+    fclass = (fm.get("failure_class") or "").strip()
+    if not fclass:
+        return True, "frontmatter `failure_class:` 가 없다 — 유형 표에 넣을 class 가 없다", None
+    rows = _class_rows(lines, c)
+    if recur:
+        theirs = _failure_class_of(root, recur) if ID.match(recur) else None
+        if theirs is None:
+            return True, f"--recur {recur} — entries · .archive 어디에도 없다", None
+        if theirs != fclass:
+            return True, f"--recur {recur} 의 failure_class `{theirs}` ≠ 새 엔트리 `{fclass}` — 같은 유형으로 맞추거나 --new-class", None
+        if fm.get("recurs_of") and not str(fm["recurs_of"]).lstrip("[ ").startswith(recur):
+            return True, f"frontmatter recurs_of `{fm['recurs_of']}` ≠ --recur {recur}", None
+        return True, None, None
+    table, arc = {cls for _, cls in rows}, _archived_classes(root)
+    if new_class:
+        if fclass in table or fclass in arc:
+            return True, f"`{fclass}` 가 이미 있다(유형 표 · 배출된 엔트리) — --recur 로 붙인다", None
+        return True, None, None
+    mine = _class_words(fclass, fm.get("title") or "")
+    pool = ([(cls, _row_cells(lines[n])[1].strip()) for n, cls in rows]
+            + [(cls, " · ".join(ids) + " (배출됨)") for cls, ids in sorted(arc.items()) if cls not in table])
+    cands = [(cls, ids) for cls, ids in pool if cls == fclass or len(mine & _class_words(cls)) >= 2]
+    if cands:
+        print(f"겹치는 유형 {len(cands)}개 — 붙이려면 --recur F-x, 새 유형이면 --new-class:")
+        for cls, ids in cands[:10]:
+            print(f"  {cls}  ←  {ids}")
+        return True, f"유형 표 · 배출된 유형과 겹친다(후보 {len(cands)}개) — --recur F-x 또는 --new-class 를 준다", None
+    return True, None, None
+
+
+def _one_line(fm: dict) -> str:
+    title = (fm.get("title") or "").strip()
+    return (title.split(" — ", 1)[0] if " — " in title else title)[:100].replace("|", "/")
+
+
+def _index_with_rows(text: str, fid: str, fm: dict, line, dst_name: str, class_note, recur=None) -> str:
+    """INDEX 본문에 대기열 행 · 유형 표 행(있는 class 면 대기 엔트리 끝에 붙이고 세션 수 +1 · 없으면 새 행 — --recur 면 세션 수 2)을
+    넣은 본문 — 표가 없으면 ValueError."""
+    lines = text.split("\n")
+    q, c = _table_span(lines, QUEUE_HEAD), _table_span(lines, CLASS_HEAD)
+    if not q or not c:
+        raise ValueError(f"`{QUEUE_HEAD}` · `{CLASS_HEAD}` 표를 찾지 못했다")
+    fclass = (fm.get("failure_class") or "").strip()
+    one = (line or _one_line(fm)).replace("|", "/")
+    qrow = (f"| {fid} | {fm.get('date') or ''} | `{fm.get('class') or ''}` | {fclass} | {one} | "
+            f"{fm.get('detector') or ''} | {fm.get('status') or ''} | [{fid}](entries/{dst_name}) |")
+    hit = [n for n, cls in _class_rows(lines, c) if cls == fclass]
+    ops = []                                   # (줄 번호, 바꿀 줄 | None, 넣을 줄 | None)
+    if hit:
+        cells = _row_cells(lines[hit[0]])
+        cells[1] = f" {cells[1].strip()} · {fid} " if cells[1].strip() else f" {fid} "
+        if len(cells) > 2 and cells[2].strip().isdigit():
+            cells[2] = f" {int(cells[2]) + 1} "
+        ops.append((hit[0], "|" + "|".join(cells) + "|", None))
+    else:
+        ops.append((c[1], None, f"| `{fclass}` | {fid} | {2 if recur else 1} | {(class_note or one).replace('|', '/')} |"))
+    ops.append((q[1], None, qrow))
+    for n, repl, ins in sorted(ops, key=lambda o: -o[0]):   # 뒤 자리부터 — 앞 자리 삽입이 뒤 번호를 밀지 않는다
+        if repl is not None:
+            lines[n] = repl
+        else:
+            lines.insert(n, ins)
+    return "\n".join(lines)
+
+
+def _with_key(body: str, key: str, value: str) -> str:
+    """frontmatter 닫는 `---` 앞에 `key: value` 한 줄(키가 없을 때) · 있으면 그 줄 값을 바꾼다."""
+    cut = fz_readers.frontmatter_close(body)[0]
+    head, rest = body[:cut], body[cut:]
+    pat = re.compile(rf"^{re.escape(key)}:.*$", re.M)
+    if pat.search(head):
+        return pat.sub(f"{key}: {value}", head, count=1) + rest
+    return f"{head}{key}: {value}\n{rest}"
+
+
+def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projects_root=None, claude=None, timeout=None,
+              recur=None, new_class=False, line=None, class_note=None) -> int:
     """`--new-entry ROOT --slug S --from FILE` — 잠금 아래에서 다음 ID 를 재고 그 ID 로 엔트리를 쓴다(F-398).
 
     다음 ID = entries · .archive 의 F-NNN 최대 + 1(`INDEX.md` § 다음 ID 의 측정과 같다). frontmatter `id:` 와 첫 H1 머리의
@@ -954,8 +1144,11 @@ def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projec
     (⑥ · env · projects_root · claude · timeout 은 그 판독의 인자 — None 이면 모듈 기본값 OBSERVED_* · CC_VERSION_TIMEOUT).
     ⛔ 정리 도구가 잠금을 쥐고 있으면(`--with-lock` 아래 정리) 상한까지 기다린 뒤 **아무것도 쓰지 않고** UNRUN — 정리 중 기록이
        그 단계 차이에 섞이지 않는다. 잴 때와 쓸 때 사이에 다른 협조 writer 가 끼지 않는다.
-    ⛔ 대상 파일이 이미 있으면 덮지 않고 REJECT(`os.link` 는 있으면 실패한다 · 반쯤 쓴 파일이 엔트리 이름으로 남지 않는다).
-    ⛔ INDEX `## 대기열` 행은 쓰지 않는다 — 레지스트리 README §4 5단계대로 사람이 붙인다.
+    ⛔ 번호(F-1035): 잰 번호를 잠금 밖 writer 가 다른 slug 로 이미 썼으면 다음 번호로 넘어간다 · 파일은 `os.link`(있으면 실패 = O_EXCL)로
+       만든다 — 기존 파일 바이트는 건드리지 않는다.
+    ⛔ INDEX 두 표(F-1035): 같은 잠금 안에서 `## 대기열` 행과 `## failure_class 목록` 행을 넣는다. 유형 표와 겹치면(`_index_check`)
+       `--recur F-x`(같은 유형에 붙임 · recurs_of 를 채운다) · `--new-class`(새 행) 중 하나가 없으면 REJECT. INDEX 쓰기가 실패하면
+       방금 쓴 엔트리를 지운다 — 재실행이 같은 번호를 쓴다. INDEX.md 가 없으면 엔트리만 쓰고 그 사실을 찍는다.
     """
     if not NEW_SLUG.match(slug or ""):
         log(f"REJECT: --slug 는 소문자 · 숫자 · '-' 의 kebab 이다 (받음: {slug!r})")
@@ -991,28 +1184,108 @@ def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projec
     if why:
         log(f"REJECT: ID 자리표시(F-834) — {why} (아무것도 쓰지 않았다)")
         return REJECT
+    own = (fz_readers.frontmatter(body) or {}).get("owner")
+    if own is not None and not hyg.owner_ok(own):
+        log(f"REJECT: owner `{own}` 는 표 밖 값이다 — {hyg.OWNER_HELP} (아무것도 쓰지 않았다 · S3)")
+        return REJECT
     body = _with_observed(body, env, projects_root, claude, timeout)   # 검증 뒤 · 잠금 전 — `claude --version` 상한을 잠금 안에서 기다리지 않는다
     slots, _ = _id_slots(body)                # observed_with 줄이 frontmatter 끝에 들어가 H1 자리가 밀렸다 — 다시 잰다
+    idx = root / INDEX_NAME
     with registry_lock(root) as held:
         if not held:
             return UNRUN
-        nums = [int(m.group(1)) for d in (entries, archive) if d.is_dir()
-                for q in d.iterdir() if q.suffix == ".md" for m in [NUM_OF.match(q.name)] if m]
-        fid = f"F-{max(nums, default=0) + 1:03d}"
-        dst = entries / f"{fid}-{slug}.md"
-        tmp = entries / f".{fid}-{slug}.md.tmp"
-        text = body
-        for a, b in reversed(slots):          # 뒤 자리부터 — 앞 자리 길이가 바뀌어도 뒤 자리 위치가 밀리지 않는다
-            text = text[:a] + fid + text[b:]
-        tmp.write_text(text, encoding="utf-8")
-        try:
-            os.link(tmp, dst)
-        except FileExistsError:
-            log(f"REJECT: {dst} 가 이미 있다 — 덮지 않았다")
+        fm = fz_readers.frontmatter(body) or {}
+        has_idx, why, skip = _index_check(root, idx, fm, recur, new_class)
+        if why:
+            log(f"REJECT: {why} (아무것도 쓰지 않았다 · F-1035)")
             return REJECT
-        finally:
-            tmp.unlink()
-    print(f"새 엔트리 {fid}: entries/{dst.name} — INDEX `## 대기열` 행은 README §4 대로 붙인다")
+        if recur and not fm.get("recurs_of"):
+            body = _with_key(body, "recurs_of", recur)
+            slots, _ = _id_slots(body)        # recurs_of 줄이 frontmatter 끝에 들어가 H1 자리가 밀렸다
+        taken = {int(m.group(1)) for d in (entries, archive) if d.is_dir()
+                 for q in d.iterdir() if q.suffix == ".md" for m in [NUM_OF.match(q.name)] if m}
+        n, dst = max(taken, default=0) + 1, None
+        for _ in range(64):
+            while n in taken:
+                n += 1
+            fid = f"F-{n:03d}"
+            _test_hook("new-entry-number", idx)
+            if any(q.name.startswith(fid + "-") for d in (entries, archive) if d.is_dir() for q in d.iterdir()):
+                taken.add(n)                  # 잠금 밖 writer 가 이 번호를 다른 slug 로 썼다 — 다음 번호
+                continue
+            cand, tmp = entries / f"{fid}-{slug}.md", entries / f".{fid}-{slug}.md.tmp"
+            text = body
+            for a, b in reversed(slots):      # 뒤 자리부터 — 앞 자리 길이가 바뀌어도 뒤 자리 위치가 밀리지 않는다
+                text = text[:a] + fid + text[b:]
+            tmp.write_text(text, encoding="utf-8")
+            try:
+                os.link(tmp, cand)            # 있으면 실패(O_EXCL) — 덮지 않는다
+                dst = cand
+            except FileExistsError:
+                taken.add(n)
+                continue
+            finally:
+                tmp.unlink()
+            break
+        if dst is None:
+            log("UNRUN: 번호 64개를 시도했는데 모두 이미 있다 — 아무것도 쓰지 않았다")
+            return UNRUN
+        if has_idx:
+            itmp = idx.with_name(idx.name + ".tmp")
+            try:
+                _test_hook("index-add", idx)
+                new_text = _index_with_rows(idx.read_text(encoding="utf-8"), fid, fm, line, dst.name, class_note, recur)
+                with open(itmp, "w", encoding="utf-8", newline="") as f:
+                    f.write(new_text)
+                shutil.copymode(idx, itmp)
+                os.replace(itmp, idx)
+            except (OSError, ValueError, UnicodeDecodeError) as e:
+                with contextlib.suppress(OSError):
+                    itmp.unlink(missing_ok=True)
+                dst.unlink()
+                log(f"UNRUN: {INDEX_NAME} 행을 쓰지 못했다 — {type(e).__name__}: {e} · 방금 쓴 {dst.name} 을 지웠다(재실행이 같은 번호를 쓴다)")
+                return UNRUN
+    if has_idx:
+        print(f"새 엔트리 {fid}: entries/{dst.name} · {INDEX_NAME} 대기열 +1행 · 유형 표 {('붙임 ' + recur) if recur else '새 행'}")
+    else:
+        print(f"새 엔트리 {fid}: entries/{dst.name} — NOTE: {skip} · 대기열 · 유형 표 행을 쓰지 않았다(README §4 · 위생 검사 --strict 가 미등재로 센다)")
+    return OK
+
+
+def reobserve(root: pathlib.Path, fid: str, src: pathlib.Path, today=None) -> int:
+    """`--reobserve F-x --root ROOT --from FILE` — 엔트리 끝에 `## 재관측 <k> — <날짜>` 절(k = 기존 재관측 절 수 + 1)과 FILE 내용을 붙이고
+    frontmatter `last_observed:` 를 그 날짜로 쓴다(F-1035). 잠금 안 · `.tmp` → replace. 배출된 ID 는 REJECT(새 엔트리 + --recur)."""
+    if not ID.match(fid or ""):
+        log(f"REJECT: --reobserve 는 F-NNN 이다 (받음: {fid!r})")
+        return REJECT
+    try:
+        add = src.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as e:
+        log(f"UNRUN: --from 파일을 읽지 못했다 — {src}: {e}")
+        return UNRUN
+    entries = root / "entries"
+    if not entries.is_dir():
+        log(f"UNRUN: entries 디렉토리 없음 — {entries}")
+        return UNRUN
+    day = today or time.strftime("%Y-%m-%d")
+    with registry_lock(root) as held:
+        if not held:
+            return UNRUN
+        hits = [q for q in sorted(entries.iterdir()) if q.suffix == ".md" and q.stem.startswith(fid + "-")]
+        if len(hits) != 1:
+            log(f"REJECT: entries 에 {fid} 가 {len(hits)}개다 — 배출됐으면 새 엔트리 + --recur {fid} (아무것도 쓰지 않았다)")
+            return REJECT
+        p = hits[0]
+        text = p.read_text(encoding="utf-8")
+        if not fz_readers.split_frontmatter(text):
+            log(f"REJECT: {p.name} 에 frontmatter 가 없다 — last_observed 를 쓸 자리가 없다")
+            return REJECT
+        k = len(re.findall(r"^#{2,3}\s*재관측\b", text, re.M)) + 1
+        text = _with_key(text, "last_observed", day).rstrip("\n") + f"\n\n## 재관측 {k} — {day}\n\n{add}\n"
+        tmp = p.with_name(f".{p.name}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+    print(f"재관측 {fid}: §재관측 {k} · last_observed {day} — entries/{p.name}")
     return OK
 
 
@@ -1068,7 +1341,8 @@ def prune_index(root: pathlib.Path, keep=frozenset()):
             return UNRUN
         for s in kept:
             print(f"  keep   {s} (지우지 않는다)")
-        return index_sync(root, arc - set(kept))
+        gone = {SLUG.match(s).group(1) for s in arc - set(kept) if SLUG.match(s)}
+        return index_sync(root, arc - set(kept), gone_ids=gone)
 
 
 def index_residual(root: pathlib.Path, slugs):
@@ -2525,6 +2799,171 @@ def _self_test_cases(fake: dict):
         assert rc4 == REJECT and "이미 처분됐다" in err4 and disposed(root, "rejected", "F-002-beta")[2] == 1, \
             f"⛔ rejected 뒤 applied-outside rc={rc4} — {err4!r}"
 
+    # ── F-1035 — 엔트리 도구가 번호 · INDEX 두 표 · 유형 대조 · 재관측 · 유형 표 정리를 맡는다
+    def reg2(tmp, classes=(), queue=(), arc=(), live=("F-001-alpha",)):
+        root = pathlib.Path(tmp) / "reg2"
+        (root / "entries").mkdir(parents=True)
+        for sl in live:
+            (root / "entries" / f"{sl}.md").write_text(f"---\nid: {sl[:5]}\nfailure_class: base-class\n---\n# {sl}\n", encoding="utf-8")
+        if arc:
+            (root / ".archive").mkdir()
+            for sl in arc:
+                (root / ".archive" / f"{sl}.md").write_text(f"---\nid: {sl[:5]}\nfailure_class: base-class\n---\n", encoding="utf-8")
+        (root / "APPLIED.md").write_text("# APPLIED\n\n| 날짜 | ID | 노트 | 처리 |\n|---|---|---|---|\n", encoding="utf-8")
+        (root / "INDEX.md").write_text(
+            "# INDEX\n\n## 대기열\n\n| ID | 날짜 | class | failure_class | 한 줄 | 탐지자 | status | 문서 |\n|----|---|---|---|---|---|---|---|\n"
+            + "".join(f"{r}\n" for r in queue) + "\n---\n## 다음 ID\n\n쓰기 직전에 잰다\n\n## failure_class 목록\n\n"
+            "| failure_class | 대기 엔트리 | 세션 수 | 비고 |\n|---|---|:---:|---|\n" + "".join(f"{r}\n" for r in classes), encoding="utf-8")
+        return root
+
+    def draft2(tmp, fclass, title="새 결함 — 꼬리", extra=""):
+        s = pathlib.Path(tmp) / f"d-{fclass}.md"
+        s.write_text(f"---\nid: F-NNN\ntitle: \"{title}\"\ndate: 2026-11-25\nclass: hole\nfailure_class: {fclass}\nstatus: open\n"
+                     f"detector: lead\nexit_condition: 반영: 시험 조건\nobserved_with: m · cc x · fz y\n{extra}---\n# F-NNN — {title}\n",
+                     encoding="utf-8")
+        return s
+
+    def section(text, head):
+        return text.split(head, 1)[1].split("\n## ", 1)[0]
+
+    def c_f1035_excl_next_id(tmp):
+        """잰 번호를 잠금 밖 writer 가 다른 slug 로 쓰면 다음 번호 · 그 파일 바이트는 그대로 · 같은 번호 두 파일이 생기지 않는다."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"])
+        g, real, fired = globals(), globals()["_test_hook"], []
+
+        def fake(point, idx):
+            if point == "new-entry-number" and not fired:
+                fired.append(1)
+                (idx.parent / "entries" / "F-002-foreign.md").write_bytes(b"foreign bytes\n")
+        g["_test_hook"] = fake
+        try:
+            rc, out, err = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "zzz-unique-shape"), new_class=True))
+        finally:
+            g["_test_hook"] = real
+        names = sorted(q.name for q in (root / "entries").iterdir())
+        assert rc == OK and names == ["F-001-alpha.md", "F-002-foreign.md", "F-003-fresh.md"], f"⛔ rc={rc} · {names} · {err!r}"
+        assert (root / "entries" / "F-002-foreign.md").read_bytes() == b"foreign bytes\n", "⛔ 남의 파일 바이트를 바꿨다"
+
+    def c_f1035_class_overlap(tmp):
+        """유형 표와 낱말 2개 이상 겹치면 --recur · --new-class 없이는 REJECT · 후보를 찍고 아무것도 쓰지 않는다 · --new-class 면 쓴다."""
+        root = reg2(tmp, classes=["| `runner-copy-tree-race` | F-001 | 1 | x |"])
+        idx0 = (root / "INDEX.md").read_bytes()
+        rc, out, err = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "runner-tree-copy-conflict")))
+        assert rc == REJECT and "runner-copy-tree-race" in out and "--recur" in err, f"⛔ 겹침 rc={rc} · {out!r} · {err!r}"
+        assert sorted(q.name for q in (root / "entries").iterdir()) == ["F-001-alpha.md"] and (root / "INDEX.md").read_bytes() == idx0, "⛔ 거부인데 썼다"
+        rc2, _o, err2 = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "runner-tree-copy-conflict"), new_class=True))
+        assert rc2 == OK and (root / "entries" / "F-002-fresh.md").is_file(), f"⛔ --new-class rc={rc2} · {err2!r}"
+        rc3, _o, _e = run_out(lambda: new_entry(root, "other", draft2(tmp, "wholly-distinct-shape")))
+        assert rc3 == OK, "⛔ 겹침 없는 유형을 플래그 없이 거부했다"
+
+    def c_f1035_archived_class(tmp):
+        """--prune-index 로 유형 표에서 빠진(배출만 남은) 유형도 대조한다 — 겹치면 후보 '(배출됨)' · 같은 이름 --new-class 거부 ·
+        --recur 는 표에 새 행(세션 수 2)."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"], arc=("F-002-old",))
+        (root / ".archive" / "F-002-old.md").write_text("---\nid: F-002\nfailure_class: runner-copy-tree-race\n---\n", encoding="utf-8")
+        rc, out, err = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "runner-tree-copy-conflict")))
+        assert rc == REJECT and "runner-copy-tree-race  ←  F-002 (배출됨)" in out, f"⛔ 배출된 유형을 대조하지 않았다 rc={rc} · {out!r} · {err!r}"
+        rc, _o, err = run_out(lambda: new_entry(root, "same", draft2(tmp, "runner-copy-tree-race"), new_class=True))
+        assert rc == REJECT and "이미 있다" in err, f"⛔ 배출된 유형 이름으로 --new-class 를 받았다 rc={rc} · {err!r}"
+        rc, _o, err = run_out(lambda: new_entry(root, "again", draft2(tmp, "runner-copy-tree-race"), recur="F-002"))
+        t = (root / "INDEX.md").read_text(encoding="utf-8")
+        assert rc == OK and "| `runner-copy-tree-race` | F-003 | 2 | 새 결함 |" in t, f"⛔ 배출된 유형 --recur rc={rc} · {t!r} · {err!r}"
+
+    def c_f1035_recur_vs_new_class(tmp):
+        """--recur = 그 유형 행 대기 엔트리 끝에 붙이고 세션 수 +1 · recurs_of 채움 / --new-class = 새 행 / 유형이 다르면 --recur 거부."""
+        a = reg2(pathlib.Path(tmp) / "a", classes=["| `base-class` | F-001 | 1 | 비고 |"])
+        rc, _o, err = run_out(lambda: new_entry(a, "again", draft2(tmp, "base-class"), recur="F-001"))
+        t = (a / "INDEX.md").read_text(encoding="utf-8")
+        body = (a / "entries" / "F-002-again.md").read_text(encoding="utf-8")
+        assert rc == OK and "| `base-class` | F-001 · F-002 | 2 | 비고 |" in t and "recurs_of: F-001" in body, f"⛔ --recur rc={rc} · {t!r} · {err!r}"
+        b = reg2(pathlib.Path(tmp) / "b", classes=["| `base-class` | F-001 | 1 | 비고 |"])
+        rc, _o, err = run_out(lambda: new_entry(b, "new", draft2(tmp, "brand-new-shape"), new_class=True, class_note="새 비고"))
+        t = (b / "INDEX.md").read_text(encoding="utf-8")
+        assert rc == OK and "| `brand-new-shape` | F-002 | 1 | 새 비고 |" in t and "| `base-class` | F-001 | 1 | 비고 |" in t, f"⛔ --new-class rc={rc} · {t!r}"
+        rc, _o, err = run_out(lambda: new_entry(b, "mis", draft2(tmp, "brand-new-shape"), recur="F-001"))
+        assert rc == REJECT and "≠" in err, f"⛔ 유형 다른 --recur rc={rc} · {err!r}"
+        rc, _o, err = run_out(lambda: new_entry(b, "dup", draft2(tmp, "base-class"), new_class=True))
+        assert rc == REJECT and "이미 있다" in err, f"⛔ 있는 유형에 --new-class rc={rc} · {err!r}"
+
+    def c_f1035_index_both_tables(tmp):
+        """대기열 표 끝에 8열 행 · 유형 표에 행 — 다른 절에 넣지 않는다 · 한 줄 기본값 = 제목의 ` — ` 앞."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"],
+                    queue=["| F-001 | 2026-11-01 | `hole` | base-class | 옛 | lead | open | [F-001](entries/F-001-alpha.md) |"])
+        rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "solo-shape-here"), new_class=True))
+        t = (root / "INDEX.md").read_text(encoding="utf-8")
+        q = [ln for ln in section(t, "## 대기열").split("\n") if ln.startswith("|")]
+        want = "| F-002 | 2026-11-25 | `hole` | solo-shape-here | 새 결함 | lead | open | [F-002](entries/F-002-fresh.md) |"
+        assert rc == OK and q[-1] == want and len(q) == 4 and want not in section(t, "## failure_class 목록"), f"⛔ 대기열 행 rc={rc} · {q!r} · {err!r}"
+        assert "| `solo-shape-here` | F-002 | 1 | 새 결함 |" in section(t, "## failure_class 목록"), f"⛔ 유형 표 행: {t!r}"
+
+    def c_f1035_index_fail_rollback(tmp):
+        """INDEX 쓰기가 실패하면 방금 쓴 엔트리를 지운다(UNRUN) · INDEX 그대로 · 재실행이 같은 번호를 쓴다."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"])
+        idx0 = (root / "INDEX.md").read_bytes()
+        g, real = globals(), globals()["_test_hook"]
+
+        def fake(point, idx):
+            if point == "index-add":
+                raise OSError("시험 — INDEX 쓰기 실패")
+        g["_test_hook"] = fake
+        try:
+            rc, _o, err = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "solo-shape-here"), new_class=True))
+        finally:
+            g["_test_hook"] = real
+        assert rc == UNRUN and "지웠다" in err and sorted(q.name for q in (root / "entries").iterdir()) == ["F-001-alpha.md"], \
+            f"⛔ 실패 뒤 엔트리가 남았다 rc={rc} · {err!r}"
+        assert (root / "INDEX.md").read_bytes() == idx0, "⛔ 실패인데 INDEX 가 바뀌었다"
+        rc2, _o, _e = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "solo-shape-here"), new_class=True))
+        assert rc2 == OK and (root / "entries" / "F-002-fresh.md").is_file(), "⛔ 재실행이 같은 번호를 쓰지 않았다"
+
+    def c_f1035_reobserve(tmp):
+        """--reobserve = `## 재관측 <k>` 절(k = 기존 수 + 1) + last_observed 갱신(없으면 넣는다) · 배출된 ID 는 거부."""
+        root = reg2(tmp, live=("F-001-alpha", "F-002-beta"))
+        a = root / "entries" / "F-001-alpha.md"
+        a.write_text("---\nid: F-001\nlast_observed: 2026-01-01\n---\n# F-001\n\n## 재관측 1 — 2026-01-01\n\n옛 관측\n", encoding="utf-8")
+        s = pathlib.Path(tmp) / "obs.md"
+        s.write_text("새 관측 한 줄\n", encoding="utf-8")
+        rc, _o, err = run_out(lambda: reobserve(root, "F-001", s, today="2026-12-15"))
+        t = a.read_text(encoding="utf-8")
+        assert rc == OK and "last_observed: 2026-12-15" in t and "2026-01-01\n---" not in t and t.rstrip().endswith("## 재관측 2 — 2026-12-15\n\n새 관측 한 줄"), \
+            f"⛔ 재관측 rc={rc} · {t!r} · {err!r}"
+        rc, _o, _e = run_out(lambda: reobserve(root, "F-002", s, today="2026-12-15"))
+        t2 = (root / "entries" / "F-002-beta.md").read_text(encoding="utf-8")
+        assert rc == OK and "last_observed: 2026-12-15\n---" in t2 and "## 재관측 1 — 2026-12-15" in t2, f"⛔ 첫 재관측: {t2!r}"
+        rc, _o, err = run_out(lambda: reobserve(root, "F-009", s))
+        assert rc == REJECT and "--recur" in err, f"⛔ 없는 ID rc={rc}"
+
+    def c_f1035_prune_type_table(tmp):
+        """--prune-index 가 유형 표 칸에서 떠난 ID 를 빼고 빈 행을 지운다 · 주석 안 ID · live ID 는 남긴다 · 재실행 무변경."""
+        root = reg2(tmp, live=("F-003-c", "F-004-d"), arc=("F-001-a", "F-002-b"),
+                    classes=["| `a` | F-001 · F-003 | 2 | x |", "| `b` | F-002 | 1 | y |", "| `c` | F-004 (앞선 F-002 · .archive) | 1 | z |"])
+        rc, out, err = run_out(lambda: prune_index(root))
+        t = (root / "INDEX.md").read_text(encoding="utf-8")
+        assert rc == OK and "| `a` | F-003 | 2 | x |" in t and "| `b` |" not in t and "| `c` | F-004 (앞선 F-002 · .archive) | 1 | z |" in t, \
+            f"⛔ 유형 표 rc={rc} · {t!r} · {out!r} · {err!r}"
+        b = (root / "INDEX.md").read_bytes()
+        rc2, out2, _e = run_out(lambda: prune_index(root))
+        assert rc2 == OK and (root / "INDEX.md").read_bytes() == b and "-0행" in out2, f"⛔ 재실행이 바꿨다: {out2!r}"
+
+    def c_s3_new_entry_owner(tmp):
+        """S3 — --new-entry 는 owner 표 밖 값을 거부하고(아무것도 쓰지 않는다) 표 안 값 · `project-claude-md:<이름>` 은 받는다."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"])
+        idx0 = (root / "INDEX.md").read_bytes()
+        rc, _o, err = run_out(lambda: new_entry(root, "bad", draft2(tmp, "owner-probe-one", extra="owner: self\n"), new_class=True))
+        assert rc == REJECT and "owner" in err and (root / "INDEX.md").read_bytes() == idx0 and not (root / "entries" / "F-002-bad.md").exists(), \
+            f"⛔ 표 밖 owner rc={rc} · {err!r}"
+        rc, _o, err = run_out(lambda: new_entry(root, "ok", draft2(tmp, "owner-probe-two", extra="owner: project-claude-md:demo\n"), new_class=True))
+        assert rc == OK and (root / "entries" / "F-002-ok.md").is_file(), f"⛔ 표 안 owner 를 거부했다 rc={rc} · {err!r}"
+
+    for n, f in [("s3-new-entry-owner-vocab", c_s3_new_entry_owner),
+                 ("f1035-excl-next-id", c_f1035_excl_next_id), ("f1035-class-overlap-needs-choice", c_f1035_class_overlap),
+                 ("f1035-recur-vs-new-class", c_f1035_recur_vs_new_class), ("f1035-index-both-tables", c_f1035_index_both_tables),
+                 ("f1035-overlap-sees-archived-class", c_f1035_archived_class),
+                 ("f1035-index-fail-rollback", c_f1035_index_fail_rollback), ("f1035-reobserve-section-and-date", c_f1035_reobserve),
+                 ("f1035-prune-type-table", c_f1035_prune_type_table)]:
+        cases += 1
+        case(n, f)
+
     for n, f in [("new-entry-keeps-body-placeholder", c_body_placeholder), ("new-entry-quoted-commented-id", c_quoted_commented_id),
                  ("new-entry-inline-tick-h1", c_inline_tick_h1),
                  ("new-entry-keeps-fenced-example", c_fenced_example),
@@ -2571,7 +3010,12 @@ def main():
     ap.add_argument("--slug", default="")
     ap.add_argument("--from", dest="src", type=pathlib.Path, metavar="FILE",
                     help="--new-entry 본문 — frontmatter `id:` · 첫 H1 머리의 `F-NNN`(옛 `F-000`) 자리표시만 배정 ID 로 바꾼다 · "
-                         "`observed_with:` 가 없으면 채운다")
+                         "`observed_with:` 가 없으면 채운다 · --reobserve 는 붙일 관측 글")
+    ap.add_argument("--recur", default=None, metavar="F-NNN", help="--new-entry — 그 엔트리의 유형에 붙인다(recurs_of 를 채운다 · F-1035)")
+    ap.add_argument("--new-class", action="store_true", help="--new-entry — 유형 표에 새 행(겹치는 유형이 있어도 새 유형으로)")
+    ap.add_argument("--line", default=None, help="--new-entry — INDEX 대기열 '한 줄' (없으면 제목의 ` — ` 앞)")
+    ap.add_argument("--class-note", default=None, help="--new-entry --new-class — 유형 표 비고(없으면 한 줄)")
+    ap.add_argument("--reobserve", default=None, metavar="F-NNN", help="--root · --from 과 함께 — 재관측 절 + last_observed (F-1035)")
     ap.add_argument("--self-test", action="store_true")
     argv = sys.argv[1:]
     if argv[:1] == ["--with-lock"]:          # `--with-lock ROOT -- 명령…` — 명령 인자를 argparse 가 먹지 않게 먼저 가른다
@@ -2590,14 +3034,20 @@ def main():
 
 def _run(a, ap):
     writes = [f for f, v in (("--dispose", a.dispose), ("--new-entry", a.new_entry), ("--prune-index", a.prune_index),
-                             ("--resolve-pending", a.resolve_pending)) if v]
+                             ("--resolve-pending", a.resolve_pending), ("--reobserve", a.reobserve)) if v]
     if a.dry_run and writes:
         # ⛔ 이 경로들에는 dry-run 이 없다 — 플래그를 조용히 무시하면 '미리 보기' 로 부른 호출이 레지스트리를 쓴다
         ap.error(f"--dry-run 은 Closes 배출(--note)에만 있다 — {writes[0]} 는 바로 쓴다. 미리 보려면 --dry-run 없이 대상 엔트리를 먼저 읽는다")
     if a.new_entry:
         if not a.slug or not a.src:
             ap.error("--new-entry 는 --slug 와 --from 이 필요하다")
-        return new_entry(a.new_entry, a.slug, a.src)
+        if a.recur and a.new_class:
+            ap.error("--recur 와 --new-class 는 함께 쓰지 않는다")
+        return new_entry(a.new_entry, a.slug, a.src, recur=a.recur, new_class=a.new_class, line=a.line, class_note=a.class_note)
+    if a.reobserve:
+        if not a.root or not a.src:
+            ap.error("--reobserve 는 --root 와 --from 이 필요하다")
+        return reobserve(a.root, a.reobserve, a.src)
     if a.dispose:
         if not a.root:
             ap.error("--dispose 는 --root 가 필요하다")

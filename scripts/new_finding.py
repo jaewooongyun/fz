@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""fz-findings 새 엔트리 진입점 — `eject_findings.py --new-entry` · `--reobserve` 로 인자를 넘기고, 새 엔트리를 쓴 뒤 위생 검사를 돌린다(F-1035).
+
+구현은 잠금 · 번호 · INDEX 두 표 · 유형 대조를 가진 `eject_findings.py` 한 곳이다 — 같은 일을 두 벌로 두지 않는다.
+
+  python3 scripts/new_finding.py ROOT --slug S --from FILE [--line 한줄] [--recur F-x | --new-class [--class-note 비고]]
+  python3 scripts/new_finding.py --reobserve F-x --root ROOT --from FILE
+
+새 엔트리를 쓴 뒤: `check_findings_hygiene.py --root ROOT --strict` 의 세 축(중복 ID · INDEX 미등재 · recurs_of 유형 불일치)을 본다.
+  ⛔ 하나라도 0 이 아니면 exit 1 — 엔트리는 이미 썼다(되돌리지 않는다). 세 줄 중 하나라도 못 읽으면 exit 2(판정 불가).
+exit = 쓰기 실패면 eject_findings.py 의 exit 그대로 (1 거부 · 2 판정 불가) · 쓴 뒤에는 위 대조
+"""
+# diff-parse: not-a-diff — `startswith("-")` 는 첫 argv 가 옵션인지(루트 위치 인자인지) 가르는 판별이다.
+from __future__ import annotations
+
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+EJECT = HERE / "eject_findings.py"
+HYGIENE = HERE / "check_findings_hygiene.py"
+AXES = (("중복 ID", re.compile(r"^\s*중복 ID\s*:\s*(\d+)\s*$", re.M)),
+        ("INDEX 미등재", re.compile(r"^\s*INDEX 미등재 엔트리\s*:\s*(\d+)\s*$", re.M)),
+        ("유형 불일치", re.compile(r"^\s*\[WARN\] recurs_of 클래스 불일치:\s*(\d+)\s*$", re.M)))
+
+
+def forward(args: list) -> list:
+    """넘길 명령 — 첫 인자가 옵션이 아니면 `--new-entry ROOT` 로 읽는다."""
+    if args and not args[0].startswith("-"):
+        args = ["--new-entry", args[0]] + args[1:]
+    return [sys.executable, str(EJECT)] + args
+
+
+def entry_root(cmd: list):
+    """`--new-entry ROOT` 의 ROOT — 재관측 · 그 밖 호출이면 None."""
+    return cmd[cmd.index("--new-entry") + 1] if "--new-entry" in cmd[:-1] else None
+
+
+def after_check(root: str) -> int:
+    """새 엔트리를 쓴 뒤 위생 검사 세 축 — 0 · 1(하나라도 있음) · 2(줄을 못 읽음)."""
+    p = subprocess.run([sys.executable, str(HYGIENE), "--root", root, "--strict"], capture_output=True, text=True, timeout=300)
+    got = {}
+    for name, rx in AXES:
+        m = rx.search(p.stdout)
+        if not m:
+            print(f"UNRUN: 위생 검사 출력에 '{name}' 줄이 없다 (exit {p.returncode}) — 엔트리는 썼다 · 대조는 판정 불가", file=sys.stderr)
+            return 2
+        got[name] = int(m.group(1))
+    print("위생 대조(새 엔트리 뒤): " + " · ".join(f"{k} {v}" for k, v in got.items()))
+    if any(got.values()):
+        print("⛔ 엔트리는 썼다 — 위 축을 고친다(중복 번호 · 대기열 행 · recurs_of 유형). "
+              f"python3 {HYGIENE.name} --root {root} --strict 로 대상 줄을 본다", file=sys.stderr)
+        return 1
+    return 0
+
+
+def self_test() -> int:
+    """가짜 레지스트리에 실제로 넘긴다(실제 실행 · 가짜 루트) — new-finding-forwards · new-finding-hygiene-after."""
+    head = ("# INDEX\n\n## 대기열\n\n| ID | 날짜 | class | failure_class | 한 줄 | 탐지자 | status | 문서 |\n|---|---|---|---|---|---|---|---|\n"
+            "\n## failure_class 목록\n\n| failure_class | 대기 엔트리 | 세션 수 | 비고 |\n|---|---|---|---|\n")
+    draft = ("---\nid: F-NNN\ntitle: \"진입점 시험\"\ndate: 2026-12-15\nclass: hole\nfailure_class: {fc}\n"
+             "status: open\ndetector: lead\nexit_condition: 반영: 시험 조건\nobserved_with: m · cc x · fz y\n---\n# F-NNN — 진입점 시험\n")
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp) / "reg"
+        (root / "entries").mkdir(parents=True)
+        (root / "INDEX.md").write_text(head, encoding="utf-8")
+        src = pathlib.Path(tmp) / "draft.md"
+        src.write_text(draft.format(fc="entry-point-forward-probe"), encoding="utf-8")
+        p = subprocess.run([sys.executable, __file__, str(root), "--slug", "probe", "--from", str(src), "--new-class"],
+                           capture_output=True, text=True, timeout=120)
+        idx = (root / "INDEX.md").read_text(encoding="utf-8")
+        good = (p.returncode == 0 and (root / "entries" / "F-001-probe.md").is_file() and "| F-001 | 2026-12-15 |" in idx
+                and "| `entry-point-forward-probe` | F-001 | 1 |" in idx and "위생 대조(새 엔트리 뒤): 중복 ID 0 · INDEX 미등재 0 · 유형 불일치 0" in p.stdout)
+        results.append(("new-finding-forwards", good, f"rc={p.returncode} · {p.stdout[-200:]!r} · {p.stderr[-300:]!r}"))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp) / "reg"
+        (root / "entries").mkdir(parents=True)
+        (root / "INDEX.md").write_text(head + "| `dup-shape` | F-001 · F-001 | 1 | x |\n", encoding="utf-8")
+        for sl in ("F-001-one", "F-001-two"):   # 손으로 쓴 같은 번호 둘 — 새 엔트리는 써지고 대조가 비0
+            (root / "entries" / f"{sl}.md").write_text(draft.format(fc="dup-shape").replace("F-NNN", "F-001"), encoding="utf-8")
+        src = pathlib.Path(tmp) / "draft.md"
+        src.write_text(draft.format(fc="entry-point-forward-probe"), encoding="utf-8")
+        p = subprocess.run([sys.executable, __file__, str(root), "--slug", "probe", "--from", str(src), "--new-class"],
+                           capture_output=True, text=True, timeout=120)
+        good = p.returncode == 1 and (root / "entries" / "F-002-probe.md").is_file() and "중복 ID 1" in p.stdout and "엔트리는 썼다" in p.stderr
+        results.append(("new-finding-hygiene-after", good, f"rc={p.returncode} · {p.stdout[-300:]!r} · {p.stderr[-300:]!r}"))
+    for name, good, why in results:
+        print(f"  {'ok  ' if good else 'FAIL'} {name}" + ("" if good else f" — {why}"))
+    ok = sum(g for _, g, _ in results)
+    print(f"self-test {ok}/{len(results)} 통과")
+    return 0 if ok == len(results) else 1
+
+
+def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
+    if len(sys.argv) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmd = forward(sys.argv[1:])
+    rc = subprocess.run(cmd).returncode
+    root = entry_root(cmd)
+    return after_check(root) if rc == 0 and root else rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
