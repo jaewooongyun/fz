@@ -63,6 +63,7 @@ exit: 0 선택 출력 · 2 사용법 오류(알 수 없는 옵션 · 읽지 못�
 """
 from __future__ import annotations
 
+import ast
 import fnmatch
 import functools
 import os
@@ -268,11 +269,76 @@ STATUS_RE = re.compile(r"([ACDMRTUX])(\d*)\t(.+)\Z")
 
 def named_code(text: str) -> set:
     """원문이 이름으로 적거나 import 하는 코드 파일 이름(basename) — `X.py` · `import X` 는 둘 다 `X.py` 다."""
-    out = set(SCRIPT_NAME.findall(text))
+    return set(SCRIPT_NAME.findall(text)) | _py_imports(text)
+
+
+def _py_imports(text: str) -> set:
+    out = set()
     for m in PY_IMPORT.finditer(text):
         names = [m.group(1)] if m.group(1) else [n.strip().split(" ")[0] for n in m.group(2).split(",")]
         out |= {f"{n}.py" for n in names if n}
     return out
+
+
+SH_INTERP = {"python", "python3", "bash", "sh", "zsh", "node", "exec", "source", ".", "env", "timeout", "nice", "time", "command"}
+SH_SEP = re.compile(r"(?:;|&&|\|\||\||\$\(|`|\(|\bthen\b|\bdo\b|\belse\b)")
+SH_ASSIGN = re.compile(r"[A-Za-z_]\w*=\S*\Z")
+PY_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "run_path", "execv", "execvp", "spawnv",
+            "spec_from_file_location", "__import__", "import_module"}   # 뒤 셋 = importlib 동적 적재(파일 경로 · 모듈 이름)
+PY_MODNAME_CALLS = {"__import__", "import_module"}
+JS_CALL_LINE = re.compile(r"\b(?:require|import|spawn|spawnSync|execFile|execFileSync|exec|execSync|fork)\b")
+
+
+def _sh_called(text: str) -> set:
+    """셸 줄에서 실제로 실행되는 코드 파일 이름 — 같은 명령 조각에서 인터프리터 · 래퍼(python3 · bash · source · env …) 뒤거나
+    명령 자리(조각 첫 낱말 · 앞에 대입만)에 놓인 경로. cp · grep · [ -f ] 인자 · 주석은 이름 언급이다(F-1068)."""
+    out = set()
+    for ln in text.splitlines():
+        if ln.lstrip().startswith("#"):
+            continue
+        for m in SCRIPT_NAME.finditer(ln):
+            before = ln[:m.start()]
+            head = before[:len(before) - len(re.search(r"\S*\Z", before).group(0))]   # 지금 낱말(따옴표 · 경로 앞부분)을 뺀 앞
+            seg = SH_SEP.split(head)[-1]
+            toks = [t for t in seg.split() if not SH_ASSIGN.match(t)]
+            first = toks[0].strip("\"'") if toks else ""
+            if not toks or first.split("/")[-1] in SH_INTERP or first.startswith("$"):   # 변수 인터프리터("$PY")는 호출로 본다(넓게)
+                out.add(m.group(1))
+    return out
+
+
+def _py_called(text: str):
+    """파이썬 코드에서 실제로 실행 · 적재되는 코드 파일 이름 — subprocess · os 실행 호출(run · Popen · system · run_path …) · importlib 적재의 인자 안
+    문자열, 그 인자에 쓰인 변수에 대입된 문자열. 표 · 목록 · 주석 · 다른 문자열 상수는 세지 않는다(F-1068). 파싱 실패면 None."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and (getattr(n.func, "attr", None) or getattr(n.func, "id", None)) in PY_CALLS]
+    used = {x.id for c in calls for x in ast.walk(c) if isinstance(x, ast.Name)}
+    strs = [x.value for c in calls for x in ast.walk(c) if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+    for a in ast.walk(tree):
+        if isinstance(a, (ast.Assign, ast.AnnAssign)) and a.value is not None:
+            tg = a.targets if isinstance(a, ast.Assign) else [a.target]
+            if any(isinstance(t, ast.Name) and t.id in used for t in tg):
+                strs += [x.value for x in ast.walk(a.value) if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+    mods = {f"{x.value}.py" for c in calls if (getattr(c.func, "attr", None) or getattr(c.func, "id", None)) in PY_MODNAME_CALLS
+            for x in c.args[:1] if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.isidentifier()}
+    return {n for v in strs for n in SCRIPT_NAME.findall(v)} | mods
+
+
+def called_code(name: str, text: str) -> set:
+    """원문이 실제로 부르는 코드 파일 이름(basename) — import · require 는 늘 호출이다. 셸 · 파이썬 · JS 마다 실행 자리만 센다.
+    판정을 못 하면(파이썬 파싱 실패) 이름 언급 전부로 돌아간다 — 사슬을 넓게 잡는 쪽이 안전하다(전체 실행)."""
+    imports = _py_imports(text)
+    if name.endswith(".py"):
+        got = _py_called(text)
+        return named_code(text) if got is None else imports | got
+    if name.endswith(".sh"):
+        return imports | _sh_called(text)
+    return imports | {n for ln in text.splitlines() if JS_CALL_LINE.search(ln) and not ln.lstrip().startswith("//")
+                      for n in SCRIPT_NAME.findall(ln)}
 
 
 def _script_shape(rel) -> bool:
@@ -286,7 +352,7 @@ def script_deep(root: Path, names: set):
         base = root / top
         for p in sorted(base.rglob("*")) if base.is_dir() else []:
             if p.is_file() and p.name.endswith(CODE_EXT) and p.name not in SCRIPT_HARNESS:
-                for n in named_code(_read(p)) - {p.name}:
+                for n in called_code(p.name, _read(p)) - {p.name}:   # F-1068 — 이름 나열이 아니라 실제 호출만 고리다
                     callers.setdefault(n, set()).add(p.name)
     for n in sorted(names):
         for c in sorted(callers.get(n, ())):
@@ -653,6 +719,18 @@ def self_test() -> int:
         "tests/fixtures/g/harnessuse/run.sh": 'bash "$D/scripts/health-check.sh" --select-only\n',
         "scripts/ringa.py": "import ringb  # --self-test\n",   # 서로 이름을 적은 짝(고리) — 깊이가 아니다
         "scripts/ringb.py": "# ringa.py 가 부른다\n",
+        # F-1068 — 사슬 고리는 실제 호출만: 표 · 주석 · cp 인자로 이름만 적은 중간은 고리가 아니다 · subprocess · importlib 적재는 고리다
+        "scripts/namelib.py": "x = 1  # --self-test\n",
+        "scripts/namemid.py": 'TABLE = ["namelib.py"]  # namelib.py 는 표에만 적는다\n',
+        "scripts/nametop.sh": 'python3 "$R/scripts/namemid.py"\n',
+        "scripts/namemidsh.sh": 'cp "$R/scripts/namelib.py" "$T/x"\n# python3 namelib.py\n',
+        "scripts/nametop2.sh": 'bash "$R/scripts/namemidsh.sh"\n',
+        "scripts/sublib.py": "x = 1\n",
+        "scripts/submid.py": 'import subprocess, sys\nS = "scripts/sublib.py"\nsubprocess.run([sys.executable, S])\n',
+        "scripts/subtop.sh": 'python3 "$R/scripts/submid.py"\n',
+        "scripts/imlib.py": "x = 1\n",
+        "scripts/immid.py": 'import importlib.util\nfrom pathlib import Path\np = Path(__file__).parent / "imlib.py"\nspec = importlib.util.spec_from_file_location("imlib", p)\n',
+        "scripts/imtop.py": "import immid\n",
         # F-1037 — fz-guard 경로: 전체 경로로 적은 러너만 · basename(guard.py · CLAUDE.md)만 같은 러너는 아니다
         "mods/fz-guard/hooks/guard.py": "x = 1\n",
         "mods/fz-guard/CLAUDE.md": "x\n",
@@ -717,6 +795,11 @@ def self_test() -> int:
         ("f861-deep-chain-full", ["scripts/deeplib.py"], False, "full", "infra:scripts/deeplib.py (deep deeplib.py<-deepmid.py<-deeptop.py",
          set(), set()),
         ("f861-script-plus-infra-full", ["scripts/leaf.py", "schemas/x.json"], False, "full", "infra:", set(), set()),
+        ("f1068-name-only-chain-not-deep", ["scripts/namelib.py"], False, "subset", "scripts:1", lints | {"selftest:scripts/namelib.py"}, set()),
+        ("f1068-subprocess-chain-deep", ["scripts/sublib.py"], False, "full", "infra:scripts/sublib.py (deep sublib.py<-submid.py<-subtop.sh",
+         set(), set()),
+        ("f1068-importlib-chain-deep", ["scripts/imlib.py"], False, "full", "infra:scripts/imlib.py (deep imlib.py<-immid.py<-imtop.py",
+         set(), set()),
         ("f861-harness-full", ["scripts/health_select.py"], False, "full", "infra:scripts/health_select.py (하네스)", set(), set()),
         ("f1037-guard-only-subset", ["mods/fz-guard/hooks/guard.py"], False, "subset", "guard:1",
          lints | {GUARD_CHECK, "tests/fixtures/g/guarduse/run.sh"},
