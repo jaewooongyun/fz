@@ -1,7 +1,7 @@
 {
  "_note": "self-test 라운드 원장(F-971) — 러너가 DIGEST 자리(중괄호 안 'DIGEST:' 뒤 fixture 상대 경로)를 샌드박스 경로 치환 뒤 그 파일 바이트의 지문으로 채운다. 판정을 지나 기록까지 가는 응답 · 프롬프트 짝마다 verify-gates 완료 슬롯 하나",
  "schema": 1,
- "seq": 9,
+ "seq": 11,
  "keys": {
   "code/verify": {
    "artifact": "code",
@@ -97,6 +97,26 @@
      "state": "completed",
      "out_digest": "{DIGEST:revise/resp.json}",
      "prompt_digest": "{DIGEST:revise/prompt-impl.md}"
+    },
+    {
+     "id": "fx10",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:revise/resp-r2.json}",
+     "prompt_digest": "{DIGEST:revise/prompt-r2.md}"
+    },
+    {
+     "id": "fx11",
+     "kind": "verify-gates",
+     "slot": "gates",
+     "round": 1,
+     "recall": false,
+     "state": "completed",
+     "out_digest": "{DIGEST:revise/resp.json}",
+     "prompt_digest": "{DIGEST:revise/prompt-link.md}"
     }
    ],
    "evidence": [],

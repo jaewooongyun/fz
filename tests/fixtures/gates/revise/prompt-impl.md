@@ -4,7 +4,7 @@
 ROOT: /srv/fz-plugin/tests/fixtures/gates
 IMPL_ROOT: /srv/fz-plugin/tests/fixtures/gates/revise/impl
 STATE: active
-MEASURE_DIGEST: R1=ad2c44eff9a1e037 R2=8be3462baea5dddc
+MEASURE_DIGEST: R1=m2:cfdd18f052478031 R2=m2:d1b2174d0a6dfda7
 
 - [ ] R1: 하나 게이트
   CHECK: grep -c ok revise/one.sh

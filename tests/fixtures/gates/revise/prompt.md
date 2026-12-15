@@ -3,7 +3,7 @@
 # Gates: 앞 revise 기록 — 계약 · 자기 Step 파일 지문이 같으면 다시 싣지 않는다
 ROOT: /srv/fz-plugin/tests/fixtures/gates
 STATE: active
-MEASURE_DIGEST: R1=5320b4d87a47bb61 R2=48b41369e65a59a0
+MEASURE_DIGEST: R1=m2:f3b6f97e3b4afa29 R2=m2:5f8789744e819590
 
 - [ ] R1: 하나 게이트
   CHECK: grep -c ok revise/one.sh

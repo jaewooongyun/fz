@@ -2262,6 +2262,10 @@ def self_test() -> int:
                 if isinstance(step, dict) and "chmod" in step:    # `{"chmod": [상대 경로, "755"]}` — 실행 비트만 바꾼다(F-1056)
                     os.chmod(sandbox / step["chmod"][0], int(step["chmod"][1], 8))
                     continue
+                if isinstance(step, dict) and "symlink" in step:  # `{"symlink": [상대 경로, 대상]}` — 그 자리를 링크로 바꾼다(F-1053)
+                    (sandbox / step["symlink"][0]).unlink(missing_ok=True)
+                    os.symlink(step["symlink"][1], sandbox / step["symlink"][0])
+                    continue
                 if isinstance(step, dict) and "setenv" in step:   # `{"setenv": {...}}` — 다음 단계 · 본 실행의 환경(F-1056)
                     os.environ.update({k: v.replace("{SANDBOX}", str(sandbox)) for k, v in step["setenv"].items()})
                     continue
@@ -3131,10 +3135,14 @@ def _gate_contract(gate: Gate, ledger: Ledger) -> dict:
 MEASURE_HEADER = "MEASURE_DIGEST"   # --verify-scope 가 부분 원장 머리에 쓰고 --record 가 revise 행에 옮긴다(F-826)
 
 
+MEASURE_VERSION = "m2"   # 측정 지문 정의 판 — 이 접두가 없는 기록(내용만 잰 옛 지문)은 한 번 다시 싣는다(F-1053)
+
+
 def _measure_digest(ledger: Ledger, own):
-    """자기 Step 파일(steps 의 files · 디렉토리는 아래 파일 전부)의 내용 지문 — revise 기록이 판정 때 값과 대조한다(F-826).
-    뿌리는 원장 `IMPL_ROOT` · 없으면 ROOT 다(환경 FZ_IMPL_ROOT 는 보지 않는다 — 셸마다 지문이 갈리지 않게). 파일이 하나도 없으면
-    None — 지문 없음은 '바뀌지 않았다' 의 근거가 아니다."""
+    """자기 Step 파일(steps 의 files · 디렉토리는 아래 항목 전부)의 지문 — revise 기록이 판정 때 값과 대조한다(F-826).
+    항목마다 `item_digest`(유형 · 실행 비트 · 링크 대상 · 내용)를 잰다 — 내용만 재면 chmod · 파일↔링크 · 링크 대상 바꿈을 못 본다(F-1053).
+    뿌리는 원장 `IMPL_ROOT` · 없으면 ROOT 다(환경 FZ_IMPL_ROOT 는 보지 않는다 — 셸마다 지문이 갈리지 않게). 항목이 하나도 없으면
+    None — 지문 없음은 '바뀌지 않았다' 의 근거가 아니다. 값은 `MEASURE_VERSION:` 접두를 단다."""
     base = (ledger.headers.get("IMPL_ROOT") or "").strip() or ledger.root
     files = []
     for rel in sorted(own or ()):
@@ -3142,19 +3150,16 @@ def _measure_digest(ledger: Ledger, own):
         if os.path.isdir(p):
             for d, dirs, names in os.walk(p):
                 dirs.sort()
-                files += [(os.path.relpath(os.path.join(d, n), base), os.path.join(d, n)) for n in sorted(names)]
+                links = [n for n in dirs if os.path.islink(os.path.join(d, n))]   # 폴더 링크는 따라 내려가지 않고 항목으로 잰다
+                files += [(os.path.relpath(os.path.join(d, n), base), os.path.join(d, n)) for n in sorted(names + links)]
         else:
             files.append((rel, p))
     h, seen = hashlib.sha256(), 0
     for rel, p in files:
-        try:
-            with open(p, "rb") as fh:
-                got = hashlib.sha256(fh.read()).hexdigest()
-            seen += 1
-        except OSError:
-            got = "-"
-        h.update(f"{rel}\t{got}\n".encode("utf-8", "surrogateescape"))
-    return h.hexdigest()[:16] if seen else None
+        got = item_digest(p)
+        seen += got not in ("absent", None)
+        h.update(f"{rel}\t{got or '-'}\n".encode("utf-8", "surrogateescape"))
+    return f"{MEASURE_VERSION}:{h.hexdigest()[:16]}" if seen else None
 
 
 def _measure_header(ledger: Ledger) -> dict:
@@ -3333,6 +3338,8 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
         if not why and rec.get("verdict") == "revise":
             if rec.get("measure") is None or now_m is None:
                 why.append("앞 revise — 측정 파일 지문이 없다(판정 때 · 지금)")
+            elif not str(rec["measure"]).startswith(MEASURE_VERSION + ":"):
+                why.append("앞 revise — 측정 지문 정의가 바뀐 옛 기록이다(한 번 다시 싣는다 · F-1053)")
             elif rec.get("measure") != now_m:
                 why.append("앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다")
             else:

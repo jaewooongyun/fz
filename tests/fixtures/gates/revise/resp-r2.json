@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "1.0",
+  "gates": [
+    {
+      "id": "R2",
+      "title": "둘 게이트",
+      "kind": "command",
+      "measurement_fit": "fit",
+      "noninteractive": true,
+      "rerunnable": true,
+      "determinism": "deterministic",
+      "side_effects": "none",
+      "verdict": "revise",
+      "reason": "판정 근거",
+      "suggestion": null,
+      "post_procedure": "holds"
+    }
+  ],
+  "summary": {
+    "total": 1,
+    "accept": 0,
+    "revise": 1,
+    "demote_to_manual": 0
+  }
+}

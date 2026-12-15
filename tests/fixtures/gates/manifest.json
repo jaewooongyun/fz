@@ -5139,7 +5139,7 @@
           "revise/verified.json": {
             "\"verdict\": \"revise\"": 1,
             "\"verdict\": \"accept\"": 1,
-            "\"measure\": \"48b41369e65a59a0\"": 1
+            "\"measure\": \"m2:5f8789744e819590\"": 1
           }
         }
       },
@@ -5382,6 +5382,514 @@
         ]
       },
       "why": "F-826 — 원장 ROOT(= 작업 폴더)와 구현 트리가 다를 때 자기 Step 파일 지문은 원장 IMPL_ROOT 아래에서 낸다 — 뿌리를 ROOT 로 잡으면 파일이 없어 지문이 없고 앞 revise 가 늘 다시 실린다(실사용 원장의 꼴)"
+    },
+    {
+      "id": "f1053-exec-bit-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        },
+        {
+          "chmod": [
+            "revise/cells/a.txt",
+            "755"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다",
+          "VERIFY_SCOPE: R2 (1/2)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ]
+      },
+      "why": "F-1053 — 앞 revise 뒤 자기 Step 파일의 실행 비트만 바꿨다(내용 그대로) — 다시 싣는다. 내용만 재는 지문은 KEEP 으로 둔다"
+    },
+    {
+      "id": "f1053-file-to-link-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        },
+        {
+          "symlink": [
+            "revise/cells/a.txt",
+            "../link-src/a1.txt"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ]
+      },
+      "why": "F-1053 — 일반 파일을 같은 내용 파일을 가리키는 링크로 바꿨다 — 따라 읽은 내용은 같아도 다시 싣는다"
+    },
+    {
+      "id": "f1053-dir-link-added-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        },
+        {
+          "symlink": [
+            "revise/cells/sub",
+            "../link-src"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ]
+      },
+      "why": "F-1053 — 자기 Step 폴더 안에 폴더 링크를 새로 놓았다 — 걷기는 링크 폴더로 내려가지 않으므로 링크를 항목으로 재야 다시 싣는다"
+    },
+    {
+      "id": "f1053-link-target-content-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "symlink": [
+            "revise/cells/a.txt",
+            "../link-src/a1.txt"
+          ]
+        },
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-link.md"
+          ]
+        }
+      ],
+      "write_files": {
+        "revise/link-src/a1.txt": "changed\n"
+      },
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ]
+      },
+      "why": "F-1053 — 링크는 그대로이고 대상 내용만 바뀌었다 — 링크를 따라 내용을 재므로 다시 싣는다"
+    },
+    {
+      "id": "f1053-link-retarget-same-content-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "symlink": [
+            "revise/cells/a.txt",
+            "../link-src/a1.txt"
+          ]
+        },
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-link.md"
+          ]
+        },
+        {
+          "symlink": [
+            "revise/cells/a.txt",
+            "../link-src/a2.txt"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP"
+        ]
+      },
+      "why": "F-1053 — 같은 내용 두 파일 사이에서 링크 대상만 바꿨다 — 내용 지문은 같지만 링크 대상 글자가 달라 다시 싣는다"
+    },
+    {
+      "id": "f1053-link-unchanged-keep",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "symlink": [
+            "revise/cells/a.txt",
+            "../link-src/a1.txt"
+          ]
+        },
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-link.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_KEEP R2: 앞 revise 그대로"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE R2"
+        ]
+      },
+      "why": "F-1053 대조 — 링크도 대상도 그대로면 앞 revise 그대로(KEEP) — 링크 지문이 실행마다 갈리지 않는다"
+    },
+    {
+      "id": "f1053-old-record-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        },
+        {
+          "replace": [
+            "\"measure\": \"m2:",
+            "\"measure\": \""
+          ],
+          "file": "revise/verified.json"
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_SCOPE R2: 앞 revise — 측정 지문 정의가 바뀐 옛 기록이다(한 번 다시 싣는다 · F-1053)"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP",
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다"
+        ]
+      },
+      "why": "F-1053 — 측정 지문 정의가 바뀌기 전 기록(접두 없는 지문)은 파일이 그대로여도 한 번 다시 싣고, 사유를 '파일이 바뀌었다' 와 가른다"
+    },
+    {
+      "id": "f1053-old-record-resent-once-then-keep",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt.md"
+          ]
+        },
+        {
+          "replace": [
+            "\"measure\": \"m2:",
+            "\"measure\": \""
+          ],
+          "file": "revise/verified.json"
+        },
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp-r2.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-r2.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "VERIFY_SKIP R1:",
+          "VERIFY_KEEP R2: 앞 revise 그대로"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE R2"
+        ]
+      },
+      "why": "F-1053 — 옛 기록이 한 번 다시 실려 R2 만 담은 부분 원장으로 다시 판정 · 기록하면 다음 고르기는 앞 revise 그대로(KEEP)다 — 정의 바뀜이 매번 다시 싣는 고리가 되지 않는다"
     },
     {
       "id": "f826-scope-measure-header-once",
