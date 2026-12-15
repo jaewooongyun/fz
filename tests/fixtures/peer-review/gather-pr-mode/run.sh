@@ -109,7 +109,7 @@ expect_of() {
     base) echo "base-stale-local base-upstream-not-base-repo base-tracking-stale base-no-match-fallback base-prefixed-remote" ;;
     shim-fields) echo "shim-fields-real shim-fields-unknown shim-fields-absent shim-fields-gather" ;;
     freshness) echo "stale-in-surface stale-in-behavior head-mismatch-stops remote-rule-aligned head-refspec-forced" ;;
-    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta f999-recollect-fail-keeps-bytes f999-threads-under-curate f997-repo-flag-both-calls f997-outside-cwd-threads-only f999-consumer-prefers-curate f999-consumer-legacy-fallback pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
+    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta f999-recollect-replaces-ids f999-recollect-fail-keeps-bytes f999-threads-under-curate f997-repo-flag-both-calls f997-outside-cwd-threads-only f999-consumer-prefers-curate f999-consumer-legacy-fallback pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
     ci) echo "ci-gather-unrun ci-gather-evidence-kept ci-gather-no-workflows ci-gather-gh-fail ci-branch-clears-stale ci-gather-ls-tree-fail rerun-clears-cross-results" ;;
   esac
 }
@@ -658,6 +658,15 @@ PY
     ok "threads-refresh-delta: --threads-only → 코멘트 3 · fetchedAt · botRunning(code_review running) · 새 코멘트 13 줄 · diff.patch 그대로"
   else
     no "threads-refresh-delta: 재수집 · 차이 · 봇 진행" "exit $RC · $(th '[c["id"] for c in d["comments"]]') · bot $(th 'd.get("botRunning")') · $(head -3 "$D/out2" | tr '\n' '|') $(head -2 "$D/err2")"
+  fi
+  # F-999(wave2 S17) — 재수집 응답이 옛 id 와 서로소여도 파일은 새 응답 그대로다(합치면 옛 11 · 12 · 13 이 남는다 — 위 셀은 상위집합이라 못 가린다)
+  printf '%s\n' '[[{"id":21,"path":"f.txt","line":4,"user":{"login":"rev2"},"body":"b4"}]]' > "$D/$TH_SLUG.json"
+  (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out2r" 2> "$D/err2r"
+  RC=$?
+  if [ "$RC" -eq 0 ] && [ "$(th '[c["id"] for c in d["comments"]]')" = "[21]" ] && grep -Eq '^  새 comments: 21( |$)' "$D/out2r"; then
+    ok "f999-recollect-replaces-ids: 서로소 응답(21) 재수집 → 파일 코멘트 [21] 정확히 · 새 코멘트 21 줄"
+  else
+    no "f999-recollect-replaces-ids: 새 응답으로 교체" "exit $RC · $(th '[c["id"] for c in d["comments"]]') · $(head -3 "$D/out2r" | tr '\n' '|') $(head -2 "$D/err2r")"
   fi
   rm -f "$D/$TH_SLUG.json"; cp "$D/wd/curate/existing-threads.json" "$D/threads.before"
   (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out3" 2> "$D/err3"

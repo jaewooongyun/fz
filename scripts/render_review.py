@@ -1623,6 +1623,21 @@ def self_test() -> int:
              and "| 104 | `src/b.swift:2` | 근접만 `claude:C1` |" in rep and "| 102 | `src/a.swift:33` | 근접만 `claude:O1` |" in rep
              and "| 105 | `src/a.swift:40` | 없음 |" in rep and "| 103 |" not in rep
              and rep.find("## 기존 스레드 대조") < rep.find("## 기존 스레드 대비 독립 발견"), (m.returncode, m.stderr[-200:], r.returncode, r.stderr[-200:], rep[-600:]))
+        # F-999(wave2 S17) — 스레드 파일은 curate/existing-threads.json 이 먼저 · 없으면 옛 자리 · 둘 다 없으면 독립 발견 절이 없다
+        def th1(i):
+            return {"status": "ok", "reviews": [], "comments": [{"id": i, "path": "src/b.swift", "line": 2, "in_reply_to_id": None}]}
+        cur = ex / "curate" / "existing-threads.json"
+        cur.parent.mkdir(exist_ok=True)
+        cur.write_text(json.dumps(th1(201)), encoding="utf-8")
+        rb, repb = rend("pre-both", th1(301), pin)
+        cur.unlink()
+        rl, repl = rend("pre-legacy", th1(301), pin)
+        rn, repn = rend("pre-none", None, pin)
+        sec = "## 기존 스레드 대비 독립 발견"
+        case("f999-curate-threads-first — 둘 다 있으면 curate/ 의 스레드만 · 옛 자리만 있으면 그것 · 둘 다 없으면 독립 발견 절 없음",
+             rb.returncode == 0 and "| 201 |" in repb and "| 301 |" not in repb and rl.returncode == 0 and "| 301 |" in repl
+             and "| 201 |" not in repl and rn.returncode == 0 and sec in repb and sec not in repn,
+             (rb.returncode, rl.returncode, rn.returncode, rb.stderr[-200:]))
         rv = json.loads((ex / "review.json").read_text(encoding="utf-8"))
         rv["excluded"] = [dict(x, code="E5", duplicateOf="#0104", reason="같은 스레드의 같은 지적", reply="답글 초안")
                           if x.get("id") == "gpt:G2" else x for x in rv.get("excluded", [])]

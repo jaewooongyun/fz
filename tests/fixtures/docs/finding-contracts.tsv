@@ -575,3 +575,5 @@ F-1016	modules/stack-skill.md	has	Swift 파일을 다루면 `스택 스킬` 이 
 F-1017	skills/fz-review/SKILL.md	has:replace	발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017)
 F-1017	skills/fz-review/SKILL.md	lacks	View 파일 패턴: *View.swift
 F-1018	skills/fz-review/SKILL.md	has	--review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시
+F-898	modules/peer-review-curate.md	has	덮개 아래 세 곳을 인용한다 — ① 그 시점 뷰 계층과 데이터 ② 컨테이너 제스처(`.refreshable` · 스크롤 · 드래그) ③ 가려짐을 처리하는 코드와 그 플래그의 쓰기 줄
+F-901	modules/peer-review-curate.md	has	카드를 고치면 고친 주장의 기제 낱말로 review.json 전체(excluded reason · severityNote · strengthGaps · synthesized 제목)를 grep 해 옛 문구를 함께 맞춘다

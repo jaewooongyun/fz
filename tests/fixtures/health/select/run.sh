@@ -31,6 +31,8 @@
 #   f982-preflight-rule-copy-exit1 사본에 ID 정규식 자릿수가 다른 스크립트를 심으면 --preflight 가 `⛔ 규칙 사본 대조`(id-grammar) · exit 1
 #   f982-preflight-diff-parser-exit1 사본에 선언 없는 diff 접두사 판정 파일을 심으면 --preflight 가 `⛔ diff 파서 선언` · exit 1
 #   f1043-preflight-portability-exit1 사본의 GPT reviewer 리뷰 카탈로그 공유 블록 안에 프레임워크 낱말 행을 심으면 --preflight 가 `⛔ GPT 스킬 이식성` · exit 1(F-1043)
+#   f1043-preflight-rows-once     깨끗한 --preflight 에서 @preflight 함수 본문의 행 이름(record · record3 첫 인자)마다 표 행이 정확히 하나(F-1043 ·
+#                                 행 수만 보면 한 함수가 두 행 · 다른 함수가 0 행이어도 지나간다)
 #   f1078-preflight-ceiling-exit1 사본의 스킬 본문(fz-review)을 상한 넘게 키우면 --preflight 가 `⛔ 제약 부하 상한` · exit 1(F-1078)
 #   f982-full-and-preflight-same-fn 두 검사기를 부르는 줄은 각 함수 본문에만 있고(lint_diff_parsers 2줄 · check_rule_copies 1줄) 전체 실행은
 #                      그 함수를 이름 한 줄로 부른다 — 선검사와 전체 실행이 같은 함수다
@@ -225,6 +227,29 @@ if [ -z "$why" ]; then ok f966-preflight-list-derived "배열 ${PF_N}개 = 전�
 else no f966-preflight-list-derived "${why# }"; fi
 if [ ! -e "$PF_TMP/claude-called" ] && [ "$RC" -eq 0 ]; then ok f966-preflight-no-claude-call "PATH 앞 claude 스텁 미호출"
 else no f966-preflight-no-claude-call "claude 스텁이 불렸다(또는 rc=$RC)"; fi
+printf '%s\n' "$OUT" > "$PF_TMP/pf-clean.out"
+f1043="$(python3 - "$PF_SH" "$PF_TMP/pf-clean.out" <<'PY'
+import re, sys
+sh = open(sys.argv[1], encoding="utf-8").read()
+rows = [l.split(" ", 1)[1] for l in open(sys.argv[2], encoding="utf-8").read().splitlines() if l[:2] in ("✅ ", "⛔ ", "⏸ ")]
+fns = re.findall(r"^(chk_[a-z_]*)\(\) \{.*@preflight", sh, re.M)
+names, bad = {}, []
+for fn in fns:
+    body = sh.split(f"\n{fn}() {{", 1)[1].split("\n}\n", 1)[0]
+    m = re.search(r'\brecord3? "([^"$]+)"', body)   # record3 · record(갈래마다 같은 이름) 첫 인자
+    (names.__setitem__(m.group(1), 0) if m else bad.append(f"이름없음:{fn}"))
+for r in rows:   # 행마다 가장 긴 이름에 배정 — 앞부분이 같은 이름(예: '회귀 오라클' · '회귀 오라클 미실행')을 둘로 세지 않는다
+    hit = max((n for n in names if r.startswith(n + " ")), key=len, default=None)
+    if hit is not None:
+        names[hit] += 1
+bad += [f"{n}={c}" for n, c in names.items() if c != 1]
+print(f"함수 {len(fns)} · 이름 {len(names)}" if not bad and fns and len(names) == len(fns) else "BAD " + " ".join(bad or ["함수 0"]))
+PY
+)"
+case "$f1043" in
+  "함수 "*) ok f1043-preflight-rows-once "$f1043 · 이름마다 행 1" ;;
+  *) no f1043-preflight-rows-once "${f1043:-판정기 출력 없음}" ;;
+esac
 
 why=""
 if ! pf_copy "$PF_TMP/c1"; then no f966-preflight-fail-exit1 "사본을 만들지 못했다"

@@ -6482,6 +6482,27 @@
       "why": "F-1046 — met 이던 게이트의 CHECK 를 고치면 증거 서명이 맞지 않아 unmet 이 되는데 재도장 출력이 '승인 도장 N개' 뿐이면 Step 경계 검사(--only)에서 안 보인다. 실측: 배출 wave 에서 다섯 게이트가 커밋 13개 동안 미충족으로 남았고 종료 훅이 잡았다"
     },
     {
+      "id": "f1046-restamp-two-stale-one-line",
+      "category": "finalize",
+      "ledger": "finalize/restamp-stale-pass-two.md",
+      "args": [
+        "--finalize",
+        "--only",
+        "G1,G2,G3"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "⚠️  재실행 필요 — 통과 증거가 지금 계약에 서명돼 있지 않다(계약을 고친 뒤 재도장): G1 · G2 → `--only G1,G2` (F-1046)"
+        ],
+        "expect_stdout_count": {
+          "재실행 필요": 1
+        }
+      },
+      "why": "F-1046(wave2 S17) — 위 케이스는 경고 낱말 · `--only` 를 따로 찾아 다른 줄 · 중복 경고여도 통과한다. 오래된 게이트 둘 + 아직 돌지 않은 게이트 하나: 경고는 한 줄 · 그 줄 전체가 두 id 와 `--only G1,G2` 를 함께 싣고 pending G3 은 싣지 않는다"
+    },
+    {
       "id": "f1046-restamp-no-evidence-no-line",
       "category": "finalize",
       "ledger": "finalize/restamp-no-evidence.md",

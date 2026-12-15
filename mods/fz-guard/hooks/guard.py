@@ -3286,6 +3286,28 @@ def self_test() -> int:
         case("f1019-arg-bash-clean — 세션 셸이 bash 면 경고 없음", not b_lit, b_lit)
 
     @cell
+    def f1030_explicit_methods():
+        # F-1030(wave2 S17) — gh api 쓰기 메서드를 -X · --method · --method= · -XDELETE · 경로 뒤 -X · 소문자로 줘도 검사 뒤 `;` · 줄바꿈이면 deny ·
+        # `&&` 는 통과 · 읽기(GET 암시 · -X GET · -q)는 같은 꼴이어도 통과
+        checks = ["test -f x", "grep -q x f", "python3 scripts/check_x.py"]
+        writes = ["gh api -X POST repos/o/r/issues/1/comments", "gh api -X PUT repos/o/r/pulls/1/merge", "gh api -X DELETE repos/o/r/issues/comments/9",
+                  "gh api --method POST repos/o/r/issues", "gh api --method=PUT repos/o/r/pulls/1/merge", "gh api -XDELETE repos/o/r/issues/comments/9",
+                  "gh api repos/o/r/issues/comments/9 -X DELETE", "gh api -X post repos/o/r/issues/1/comments"]
+        gets = ["gh api repos/o/r/pulls/1", "gh api -X GET repos/o/r/pulls/1", "gh api repos/o/r/pulls/1 -q .title"]
+        s = S("f1030m")
+        s.prompt("PR 고쳐 줘", "p1")
+
+        def dec(c):
+            o = bash_at(s, c)
+            return kind(o), ((o or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+        miss = [(c, w, sep) for c in checks for w in writes for sep in ("; ", "\n")
+                if not (lambda d: d[0] == "deny" and "&&" in d[1] and "F-1030" in d[1])(dec(c + sep + w))]
+        case("f1030-explicit-methods-deny — 검사 3꼴 × 명시 쓰기 메서드 8꼴 × `;` · 줄바꿈 전부 deny · 사유에 `&&` 꼴 · F-1030", not miss, miss[:5])
+        andp = [(c, w) for c in checks for w in writes if dec(f"{c} && {w}")[0] is not None]
+        getp = [(c, g, sep) for c in checks for g in gets for sep in ("; ", "\n") if dec(c + sep + g)[0] is not None]
+        case("f1030-explicit-methods-allow — 같은 쓰기를 `&&` 로 이으면 통과 · 읽기 3꼴은 `;` · 줄바꿈이어도 통과", not andp and not getp, (andp[:3], getp[:3]))
+
+    @cell
     def f1030_chain():
         # F-1030 — 검사 뒤 `;` · 줄바꿈으로 이은 바깥 쓰기는 deny(사유에 `&&` 꼴) · `&&` · errexit 아래 평범한 검사 · `|| exit` 는 통과
         checks = ['python3 -c "assert 1 == 2"', "test -f x", "[ -f x ]", "[[ -f x ]]", "grep -q x f", "cmp a b", "diff a b",
@@ -3372,6 +3394,21 @@ def self_test() -> int:
             "https://example.com/very/long/english/path " * 5 + "/Users/x/some/english/path.md " * 5 + "`inline english code`" + " 결과는 위와 같다" * 30
         case("f860-strip-code-url-path — 코드 블록 · 인라인 코드 · URL · 경로를 빼면 한국어인 응답은 통과(빼지 않으면 막혔을 양)",
              stop(lg("lgs", user="Korean"), code) is None and language_drift(code.replace("```", ""), {"HOME": str(tmp / "lgs" / "home")}, None) is not None, "")
+        ko12 = "결과를 정리했다 " * 12
+        blob = ("alpha beta gamma delta epsilon zeta " * 8).strip()
+        each = {"fenced": (ko12 + "\n```\n" + blob + "\n```\n", ko12 + "\n" + blob + "\n"),
+                "inline": (ko12 + " `" + blob + "` ", ko12 + " " + blob + " "),
+                "url": (ko12 + " https://example.com/" + blob.replace(" ", "") + " ", ko12 + " " + blob.replace(" ", "") + " "),
+                "path": (ko12 + " /srv/" + blob.replace(" ", "/") + " ", ko12 + " " + blob + " "),
+                # 경로 꼴이 URL 덩어리를 먼저 지우므로 URL 꼴만 일하는 자리 = 인라인 코드 바로 뒤에 붙은 URL(앞 글자가 공백이 아니다)
+                "url-after-code": (ko12 + " `x`https://example.com/" + blob.replace(" ", "") + " ", ko12 + " x" + blob.replace(" ", "") + " ")}
+        miss = [k for i, (k, (w, c)) in enumerate(each.items())
+                if not (stop(lg(f"lge{i}a", user="Korean"), w) is None and blocked(stop(lg(f"lge{i}b", user="Korean"), c)))]
+        case("f860-strip-each — 코드 블록 · 인라인 코드 · URL · 경로 · 코드 뒤에 붙은 URL 을 하나씩만 둔 응답: 뺀 것은 통과 · 같은 글자를 맨글로 두면 차단(wave2 S17)",
+             not miss, miss)
+        kn = stop(lg("lgk1", user="한국어"), en)
+        case("f860-korean-native-value — 설정값 `한국어` 도 지정 언어다: 영어 응답 차단 · 한국어 응답 통과(wave2 S17)",
+             blocked(kn) and stop(lg("lgk2", user="한국어"), ko) is None, kn)
         b199, b200 = "abcd " * 49 + "abc", "abcd " * 50
         case("f860-len-boundary — 199자 통과 · 200자 차단", stop(lg("lgl1", user="Korean"), b199) is None and blocked(stop(lg("lgl2", user="Korean"), b200)), "")
         r29, r30 = "가" * 87 + " " + "a" * 213, "가" * 90 + " " + "a" * 210

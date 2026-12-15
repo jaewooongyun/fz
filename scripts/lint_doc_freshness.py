@@ -1053,6 +1053,19 @@ def self_test():
     cont = "```bash\n" + R + ' review --cd "$T" \\\n  --out "$O" \\\n  --base main\n```\n'
     f998("f998-line-continuation", cont, False)
     f998("f998-line-continuation-miss", cont.replace('  --out "$O" \\\n', ""), True)
+    # wave2 S17 — 합성 줄만 보면 실제 문서 줄이 추출 대상에서 빠져도 모른다. fz-peer-review 의 첫 패스 줄을 그대로 쓰고
+    # 그 kind 의 필수 인자 중 줄에 한 번만 나오는 것을 하나씩 지운다(인자 목록은 레지스트리에서 — 손 목록 없음)
+    real = [ln for ln in (Path(__file__).resolve().parent.parent / "skills" / "fz-peer-review" / "SKILL.md").read_text(encoding="utf-8").splitlines()
+            if "gpt-call.sh peer-independent-review " in ln]
+    req = real_reg["kinds"]["peer-independent-review"]["inputs"]["required"]
+    once = [a for a in req if len(real) == 1 and len(re.findall(rf"(?<![\w-])--{re.escape(a)}(?=[\s=])", real[0])) == 1]
+    cases += 1
+    (passed.append("f998-real-skill-line-found") if len(real) == 1 and len(once) >= 4
+     else failed.append(f"f998-real-skill-line-found: 줄 {len(real)} · 한 번 나오는 필수 인자 {once}"))
+    if real:
+        f998("f998-real-skill-intact", real[0] + "\n", False)
+        for a in once:
+            f998(f"f998-real-skill-drop-{a}", re.sub(rf"(?<![\w-])--{re.escape(a)}(?=[\s=])", "", real[0]) + "\n", True)
     print(f"self-test {len(passed)}/{cases} 통과")
     for x in passed:
         print(f"  ok   {x}")

@@ -22,6 +22,8 @@ self-test 루프가 부르는 스크립트(`gpt_merge` · `gpt_ab_decide`)를 �
      이 줄로 가린다. 닿지 않는 러너의 선언은 낡은 선언(위반)
   ⑦ 검사 함수 호출: health-check 에 정의한 `chk_<이름>()` 은 맨 앞 칸(전체 흐름)에서 한 번 이상 불린다 — 부분 실행 분기
      (들여쓴 `want … && chk_…`)에서만 불리면 전체 실행에 그 검사가 빠진다. 함수 안의 명령 줄은 남아 있어 grep 판정으로는 보이지 않는다
+  ⑧ fz-guard 묶음(F-1037): 정의 덩어리(머리 주석 포함)에 `fz-guard` 가 든 `chk_` 함수는 부분 실행 분기 `want guard:fz-guard && { … }` 에서도
+     불린다 — ⑦ 의 반대쪽이다. 한 함수가 묶음에서 빠지면 fz-guard 한 파일만 고친 Step 경계가 그 검사를 돌지 않고 초록이 된다
 
 exit code: 0 PASS · 1 VIOLATION · 2 UNRUN(health-check 부재 · 존재 목록 · 루프 파싱 실패 — ⛔ 통과 아님)
 Python 3.9 stdlib 전용.
@@ -55,6 +57,8 @@ SHA_OR_NONE = re.compile(r"^(?:[0-9a-f]{7,40}|none)$")
 RELEASE_ENTRIES = ("scripts/check_release_sync.sh", "docs/completion-gates.md")
 DEFAULT_GLOB = re.compile(r"^chk_runners .*tests/fixtures/\*/\*/run\.sh", re.M)
 CHK_DEF = re.compile(r"^(chk_\w+)\(\) *\{", re.M)   # ⑦ health-check 의 검사 함수 정의
+CHK_BLOCK = re.compile(r"^(chk_\w+)\(\) *\{.*?^\}$", re.M | re.S)   # ⑧ 정의 덩어리(머리 주석 줄 포함)
+GUARD_WANT = re.compile(r"^[ \t]*want guard:fz-guard && \{([^}]*)\}", re.M)   # ⑧ 이름은 scripts/health_select.py GUARD_CHECK
 LOOP = re.compile(r"^for (\w+) in ([^;\n]+); do\n(.*?)^done", re.M | re.S)
 GPT_CLI_TRIGGER = re.compile(r"health-check\.sh|check-gpt-flags\.sh|\bcodex\s+(?:exec|review|login|--version|--help)\b")
 GPT_CLI_DECL = re.compile(r"^# gpt-cli: (real|none) — (.{10,})$")
@@ -236,6 +240,12 @@ def check(root: pathlib.Path):
     for name in CHK_DEF.findall(text):
         if not re.search(r"^%s(?:[ \t]|$)" % re.escape(name), text, re.M):
             bad.append(f"`{name}` 를 정의했는데 맨 앞 칸(전체 흐름)에서 부르지 않는다 — 부분 실행 분기에서만 돌면 전체 실행에 빠진다")
+    gw = GUARD_WANT.search(text)
+    in_guard = set(re.findall(r"\bchk_\w+", gw.group(1))) if gw else set()
+    for m in CHK_BLOCK.finditer(text):
+        if "fz-guard" in m.group(0) and m.group(1) not in in_guard:
+            bad.append(f"`{m.group(1)}` 는 fz-guard 를 보는데 부분 실행 분기 `want guard:fz-guard && {{ … }}` 에서 부르지 않는다 — "
+                       "fz-guard 만 고친 Step 경계가 그 검사 없이 초록이 된다(F-1037)")
     mbad, mdecl = mode_violations(root, text)
     gbad, gdecl = gpt_cli_violations(root)
     bad += mbad + gbad
@@ -362,6 +372,19 @@ def self_test() -> int:
             sys.stdout = o
     case("chk-called-top-level", r_top == OK, r_top)
     case("chk-defined-not-called", (r_sub_only, r_none) == (VIOLATION, VIOLATION), (r_sub_only, r_none))
+    with tempfile.TemporaryDirectory() as t:   # ⑧ fz-guard 함수는 부분 실행 묶음에서도 불린다(F-1037 · wave2 S17)
+        o, sys.stdout = sys.stdout, open(os.devnull, "w")
+        try:
+            G = ('chk_g1() {   # fz-guard 상수를 읽는다\n  :\n}\nchk_g2() {\n  cmp a "$ROOT/mods/fz-guard/x"\n}\nchk_o() {\n  :\n}\n')
+            top = 'chk_g1\nchk_g2\nchk_o\n'
+            r_g_ok = check(tree(t, G + HC + top + 'if [ x ]; then\n  want guard:fz-guard && { chk_g1; chk_g2; }\nfi\n', {"a.py": PY, "b.py": PY}))
+            r_g_drop = check(tree(t, G + HC + top + 'if [ x ]; then\n  want guard:fz-guard && { chk_g2; }\nfi\n', {"a.py": PY, "b.py": PY}))
+            r_g_none = check(tree(t, G + HC + top, {"a.py": PY, "b.py": PY}))
+        finally:
+            sys.stdout.close()
+            sys.stdout = o
+    case("f1037-guard-bundle-complete", r_g_ok == OK, r_g_ok)
+    case("f1037-guard-bundle-missing", (r_g_drop, r_g_none) == (VIOLATION, VIOLATION), (r_g_drop, r_g_none))
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

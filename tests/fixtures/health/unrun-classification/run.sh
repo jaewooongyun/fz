@@ -70,7 +70,7 @@ def runner(rel, text):
     p = c / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8")
-runner("tests/fixtures/zz-planted/unrun-marked/run.sh", "#!/bin/bash\necho 'UNRUN: planted 러너 측정 불가'\nexit 2\n")
+runner("tests/fixtures/zz-planted/unrun-marked/run.sh", "#!/bin/bash\necho 'UNRUN: planted 러너 측정 불가'\necho 'UNRUN: planted 둘째 표지'\nexit 2\n")
 runner("tests/fixtures/zz-planted/unmarked-exit2/run.sh",
        "#!/bin/bash\necho '준비 줄'\necho 'planted-colon: FAIL planted 콜론 원인'\necho '  FAIL  planted-cell — planted 원인'\necho '끝 줄'\nexit 2\n")
 runner("tests/workflows/zz-planted-unrun.js", "console.log('UNRUN: planted 워크플로 시험 측정 불가')\nprocess.exit(2)\n")
@@ -138,6 +138,13 @@ cell("f1041-fail-line-in-detail — 실패 · 미실행 러너마다 첫 표지 
                             "unmarked-exit3: planted 러너 표지 없음", "unrun-marked: UNRUN: planted 러너 측정 불가",
                             "zz-planted-unrun.js: UNRUN: planted 워크플로 시험 측정 불가")) and "→" in blk.split("\n", 1)[0] and "(F-1041)" not in blk.split("\n", 1)[0],
      blk or "상세 줄 없음")
+# wave2 S17(F-1041) — 위 셀은 첫 표지가 있는지만 본다: 둘째 표지(unmarked-exit2 의 planted-cell · unrun-marked 의 둘째 UNRUN) · 뒷줄이
+# 같이 실려도 통과한다. 러너마다 상세 줄 정확히 하나 · 둘째 표지 · 뒷줄 부재를 본다
+names = ("unmarked-exit2", "traceback-exit3", "setup-exit3", "unmarked-exit3", "unrun-marked", "zz-planted-unrun.js")
+per = {n: sum(1 for l in blk.split("\n") if f"{n}: " in l) for n in names}
+cell("f1041-one-line-per-runner — 실패 · 미실행 러너마다 상세 줄 정확히 하나 · 둘째 표지(planted-cell 둘째 · 둘째 UNRUN) · 뒷줄(준비 줄 · 끝 줄)은 싣지 않는다",
+     set(per.values()) == {1} and blk.count("planted-cell") == 1 and "둘째 표지" not in blk and "준비 줄" not in blk and "끝 줄" not in blk,
+     (per, blk))
 # 부분 실행 — 문서 경로를 적은 SETUP exit 3 러너 하나만 고른다. 선택이 다르면 이 셀을 잴 수 없다(준비 실패 3)
 out2, rc2 = open(sys.argv[3], encoding="utf-8").read(), int(sys.argv[4])
 picked = [l.split()[1] for l in out2.split("\n") if l.startswith("HEALTH-SELECT check=tests/")]

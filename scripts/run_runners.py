@@ -276,6 +276,33 @@ def self_test() -> int:
         th.join(30)
         got = tuple(open(os.path.join(d, f"0.{k}")).read() if os.path.exists(os.path.join(d, f"0.{k}")) else "" for k in ("rc", "out"))
         case("f948-changed-midrun-unrun", got[0] == "2" and got[1].startswith("UNRUN: 러너가 실행 중 바뀌었다 — edit/run.sh"), got)
+        # F-948(wave2 S17) — 대상 트리(cwd)에는 실행 중에도 · 끝난 뒤에도 새 경로가 없다. 위 셀은 출력 폴더를 cwd 안에 둬 이 몫을 못 잰다 —
+        # 대기 표지 · 출력은 트리 밖에 두고, 두 러너가 기다리는 동안 · 끝난 뒤의 트리 목록을 시작 목록과 견준다
+        tg, sy, o2 = (os.path.join(t, "f948w", x) for x in ("target", "sync", "out"))
+        for x in (os.path.join(tg, "edit"), os.path.join(tg, "keep"), sy, o2):
+            os.makedirs(x)
+        for nm in ("edit", "keep"):
+            open(os.path.join(tg, nm, "run.sh"), "w").write(
+                f': > "{sy}/{nm}-ready"\nfor i in $(seq 200); do [ -e "{sy}/go" ] && break; sleep 0.05; done\necho end-original\nexit 0\n')
+
+        def ls():
+            return sorted(os.path.relpath(os.path.join(r, f), tg) for r, ds, fs in os.walk(tg) for f in ds + fs)
+        b0 = ls()
+        th = threading.Thread(target=run_all, args=(["edit/run.sh", "keep/run.sh"], 2, tg, o2))
+        th.start()
+        for _ in range(200):
+            if all(os.path.exists(os.path.join(sy, f"{nm}-ready")) for nm in ("edit", "keep")):
+                break
+            threading.Event().wait(0.05)
+        rdy = all(os.path.exists(os.path.join(sy, f"{nm}-ready")) for nm in ("edit", "keep"))
+        mid = ls()
+        open(os.path.join(tg, "edit", "run.sh"), "a").write("# edited\n")
+        open(os.path.join(sy, "go"), "w").close()
+        th.join(30)
+        end = ls()
+        rcs = [open(os.path.join(o2, f"{i}.rc")).read() if os.path.exists(os.path.join(o2, f"{i}.rc")) else "" for i in (0, 1)]
+        case("f948-no-tree-write-midrun — 두 러너가 기다리는 동안 · 끝난 뒤 대상 트리에 새 경로 0 · 바뀐 러너만 UNRUN(2) · 다른 러너 0",
+             rdy and mid == b0 and end == b0 and rcs == ["2", "0"], (rdy, sorted(set(mid) - set(b0)), sorted(set(end) - set(b0)), rcs))
         # F-1056 — `--once`: 같은 키는 한 번만 돈다. 호출 수 = 저장소 밖 카운터 파일에서 러너 이름이 나온 수
         od = os.path.join(t, "once")
         repos = [os.path.join(od, "repo"), os.path.join(od, "repo2")]

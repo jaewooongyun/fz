@@ -12,6 +12,10 @@
 #   f394-gate-pass-no-detail     그대로인 사본 → 실패 상세 절이 없다(짝 — 상세가 늘 찍히면 위 셀이 헛돈다)
 #   stop-hook-unrun-visible      끝 줄 '… 3/3 passed · 미실행 1' · exit 0 → ✅ 행 · 비고가 '⚠️ <끝 줄> — 이 머신에서 돌리지 못한 셀(…)' · exit 2
 #   stop-hook-plain-no-warn      끝 줄 '… 3/3 passed' · exit 0 → ✅ 행 · 비고 = 그 끝 줄 그대로(짝 — ⚠️ 가 늘 붙으면 위 셀이 헛돈다)
+#   f1041-summary-four-states    총평 함수(report_and_exit) 본문을 이 트리에서 뽑아 합성 행 네 상태로 부른다 — exit · 실패 상세 · lint 전체 출력 ·
+#                                '추가로 실패' 줄 수가 미실행만 2:1:0:0:0 · 실패만 1:1:1:1:0 · 통과 0:0:0:0:0 · 실패+미실행 2:1:1:1:1
+#   f1037-validate-needs-cli     fz-guard 묶음 함수(chk_fz_guard)를 뽑아 가짜 훅 · 가짜 validate 로 부른다 — PATH 에 claude 가 없으면
+#                                validate 행 UNRUN · 미실행 1 · self-test · allowlist 행 0 / 가짜 claude 가 있으면 validate 행 0 · 미실행 0
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패
 set -uo pipefail
 
@@ -79,6 +83,53 @@ if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qxF "${HOOK_ROW}stop-hook sel
   echo "PASS  stop-hook-plain-no-warn"
 else
   echo "FAIL  stop-hook-plain-no-warn  — exit $rc · 행: $(printf '%s\n' "$out" | grep -F 'Stop hook 계약' | head -1) · 출력 끝: $(printf '%s' "$out" | tail -2 | tr '\n' '|')"; fail=$((fail + 1))
+fi
+
+# wave2 S17(F-1041) — 미실행만 남은 상태에 lint 제목 · '추가로 실패' 줄이 새거나 실패+미실행에서 빠져도 위 셀들은 모른다(--block 은 늘 exit 2).
+#   총평 함수 하나가 판정하므로 그 본문을 뽑아 합성 행으로 부른다. 첫 인자(부분 실행 표지)를 주면 통과 기록을 쓰지 않는다
+RAE_SRC="$(sed -n '/^report_and_exit() {/,/^}$/p' "$TREE/scripts/health-check.sh")"
+[ -n "$RAE_SRC" ] || { echo "SETUP report_and_exit 본문을 뽑지 못했다"; exit 3; }
+rae() {
+  ( eval "$RAE_SRC"; machine_load() { :; }
+    ROOT="$TMP"; STEP_NARROW=1; SKIP_N=0; NAMES=(zz-a zz-b); NOTES=(n1 n2); LINT_OUT="LINT-BODY-MARK"; DETAIL_OUT=$'  zz-b: FAIL planted-detail\n'
+    case "$1" in
+      unrun) CODES=(0 UNRUN); UNRUN=1 ;;
+      fail) CODES=(0 1); UNRUN=0 ;;
+      pass) CODES=(0 0); UNRUN=0 ;;
+      both) CODES=(1 UNRUN); UNRUN=1 ;;
+    esac
+    report_and_exit "부분 실행 표지(시험)" ) 2>&1
+}
+rae_got() { local o rc; o="$(rae "$1")"; rc=$?
+  printf '%s:%s:%s:%s:%s' "$rc" "$(printf '%s\n' "$o" | grep -c '^── 실패 상세 ──$')" "$(printf '%s\n' "$o" | grep -c '^── 계약 lint 전체 출력 ──$')" \
+    "$(printf '%s\n' "$o" | grep -c '^LINT-BODY-MARK$')" "$(printf '%s\n' "$o" | grep -c '^⛔ 추가로 실패한 검사도 있다$')"; }
+got="unrun=$(rae_got unrun) fail=$(rae_got fail) pass=$(rae_got pass) both=$(rae_got both)"
+if [ "$got" = "unrun=2:1:0:0:0 fail=1:1:1:1:0 pass=0:0:0:0:0 both=2:1:1:1:1" ]; then
+  echo "PASS  f1041-summary-four-states"
+else
+  echo "FAIL  f1041-summary-four-states  — 실제 $got · 기대 unrun=2:1:0:0:0 fail=1:1:1:1:0 pass=0:0:0:0:0 both=2:1:1:1:1"; fail=$((fail + 1))
+fi
+
+# wave2 S17(F-1037) — validate 결과가 이 머신에 claude 가 깔렸는지에 달려 있어, 없을 때 미실행으로 남는지를 어느 셀도 고정하지 않았다
+FG_SRC="$(sed -n '/^chk_fz_guard() {/,/^}$/p' "$TREE/scripts/health-check.sh")"
+[ -n "$FG_SRC" ] || { echo "SETUP chk_fz_guard 본문을 뽑지 못했다"; exit 3; }
+FG="$TMP/fg"; mkdir -p "$FG/mods/fz-guard/hooks" "$FG/scripts" "$FG/modules" "$TMP/fakebin" || { echo "SETUP 가짜 트리 실패"; exit 3; }
+printf 'import sys\nprint("allowlist ok" if len(sys.argv) > 2 else "fake self-test 1/1 passed")\n' > "$FG/mods/fz-guard/hooks/guard.py"   # 인자 수로 가른다(플래그 낱말을 러너에 두면 배선 검사가 모드로 읽는다)
+printf 'echo "validate ok"\n' > "$FG/scripts/plugin_validate.sh"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/fakebin/claude"; chmod +x "$TMP/fakebin/claude"
+NOCLI_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -n "$d" ] && [ ! -x "$d/claude" ] && printf '%s:' "$d"; done)"
+fg_rows() {   # $1 = PATH — 행 '<이름>=<코드>' 를 이름 순으로 잇고 끝에 unrun=<N>
+  ( eval "$FG_SRC"; ROOT="$FG"; UNRUN=0
+    record() { printf '%s=%s\n' "$1" "$2"; }; record3() { printf '%s=%s\n' "$1" "$2"; }
+    PATH="$1"; chk_fz_guard; printf 'unrun=%s\n' "$UNRUN" ) 2>&1 | tr '\n' ' '
+}
+got_no="$(fg_rows "$NOCLI_PATH")"; got_yes="$(fg_rows "$TMP/fakebin:$NOCLI_PATH")"
+want_no="fz-guard validate=UNRUN fz-guard self-test=0 fz-guard allowlist=0 unrun=1 "
+want_yes="fz-guard validate=0 fz-guard self-test=0 fz-guard allowlist=0 unrun=0 "
+if [ "$got_no" = "$want_no" ] && [ "$got_yes" = "$want_yes" ]; then
+  echo "PASS  f1037-validate-needs-cli"
+else
+  echo "FAIL  f1037-validate-needs-cli  — claude 없음: '$got_no' (기대 '$want_no') · 있음: '$got_yes' (기대 '$want_yes')"; fail=$((fail + 1))
 fi
 
 echo "$fail 건 실패"

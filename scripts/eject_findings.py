@@ -2849,6 +2849,72 @@ def _self_test_cases(fake: dict):
         assert rc == OK and names == ["F-001-alpha.md", "F-002-foreign.md", "F-003-fresh.md"], f"⛔ rc={rc} · {names} · {err!r}"
         assert (root / "entries" / "F-002-foreign.md").read_bytes() == b"foreign bytes\n", "⛔ 남의 파일 바이트를 바꿨다"
 
+    def c_f1035_link_exists(tmp):
+        """wave2 S17 — 디렉터리 재조회를 지난 뒤 `os.link` 직전에 같은 번호 · 같은 slug 파일이 생기면(FileExistsError) 다음 번호 ·
+        그 파일 바이트 그대로 · INDEX 두 표에는 마지막 번호만 · 임시 파일 0. 위 셀은 다른 slug 를 심어 재조회에서 걸린다(이 갈래를 안 지난다)."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"])
+        real, fired = os.link, []
+
+        def racing(src, dst, *a, **k):
+            if not fired:
+                fired.append(str(dst))
+                pathlib.Path(dst).write_bytes(b"foreign same-slug bytes\n")
+            return real(src, dst, *a, **k)
+        os.link = racing
+        try:
+            rc, out, err = run_out(lambda: new_entry(root, "fresh", draft2(tmp, "zzz-link-race-shape"), new_class=True))
+        finally:
+            os.link = real
+        names = sorted(q.name for q in (root / "entries").iterdir())
+        t = (root / "INDEX.md").read_text(encoding="utf-8")
+        q, c = section(t, "## 대기열"), section(t, "## failure_class 목록")
+        assert rc == OK and fired and names == ["F-001-alpha.md", "F-002-fresh.md", "F-003-fresh.md"], f"⛔ rc={rc} · {fired} · {names} · {err!r}"
+        assert (root / "entries" / "F-002-fresh.md").read_bytes() == b"foreign same-slug bytes\n", "⛔ 경합한 남의 파일 바이트를 바꿨다"
+        assert "| F-003 |" in q and "| F-002 |" not in q and "F-003" in c and "F-002" not in c, f"⛔ INDEX 번호: {q!r} · {c!r}"
+
+    def c_f1035_concurrent_four(tmp):
+        """wave2 S17 — `--new-entry` 프로세스 넷: A 를 번호 지점(훅 new-entry-number)에 붙잡아 둔 동안 B · C · D 는 그 지점에 오지 못한다
+        (잠금이 번호 재기부터 두 표 쓰기까지를 묶는다) · A 를 풀면 서로 다른 번호 넷 · 대기열 +4 · 유형 표 +4.
+        운에 맡긴 동시 실행은 잠금을 빼도 자주 통과한다 — 붙잡기로 경합 창을 연다. new_finding.py 를 쓰지 않는다 — 그 뒤 --strict 위생이
+        이 가짜 레지스트리의 짧은 frontmatter 를 거부해 rc 가 쓰기 결과를 말하지 않는다."""
+        root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"],
+                    queue=["| F-001 | 2026-11-01 | `hole` | base-class | 옛 | lead | open | [F-001](entries/F-001-alpha.md) |"])
+        sync = pathlib.Path(tmp) / "f1035-sync"
+        sync.mkdir()
+        hook = pathlib.Path(tmp) / "f1035-hook.py"
+        hook.write_text("import os, pathlib, sys, time\n"
+                        "d = pathlib.Path(os.environ['F1035_SYNC'])\n"
+                        "if sys.argv[1] == 'new-entry-number':\n"
+                        "    (d / (os.environ['F1035_WHO'] + '-at-number')).touch()\n"
+                        "    while os.environ['F1035_WHO'] == 'A' and not (d / 'release').exists():\n"
+                        "        time.sleep(0.05)\n", encoding="utf-8")
+        me = os.path.abspath(__file__)
+
+        def start(i, who):
+            env = dict(os.environ, F1035_SYNC=str(sync), F1035_WHO=who, **{TEST_HOOK_ENV: f"{sys.executable} -B {hook}"})
+            return subprocess.Popen([sys.executable, "-B", me, "--new-entry", str(root), "--slug", f"par-{i}",
+                                     "--from", str(draft2(tmp, f"zzz-par-shape-{i}")), "--new-class"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        ps = [start(0, "A")]
+        for _ in range(200):
+            if (sync / "A-at-number").exists():
+                break
+            time.sleep(0.05)
+        held = (sync / "A-at-number").exists()
+        ps += [start(i, w) for i, w in ((1, "B"), (2, "C"), (3, "D"))]
+        time.sleep(1.0)
+        leaked = sorted(q.name for q in sync.iterdir() if q.name != "A-at-number")
+        (sync / "release").touch()
+        outs = [p.communicate(timeout=120)[0].decode("utf-8", "replace") for p in ps]
+        ids = sorted(q.name[:5] for q in (root / "entries").iterdir())
+        t = (root / "INDEX.md").read_text(encoding="utf-8")
+        qr = sorted(ln.split("|")[1].strip() for ln in section(t, "## 대기열").splitlines() if ln.startswith("| F-"))
+        cr = [ln for ln in section(t, "## failure_class 목록").splitlines() if ln.startswith("| `zzz-par-shape-")]
+        assert held and not leaked, f"⛔ A 가 번호 지점에 있는 동안 다른 프로세스가 번호를 쟀다(잠금 밖): held={held} · {leaked}"
+        assert [p.returncode for p in ps] == [0] * 4 and ids == ["F-001", "F-002", "F-003", "F-004", "F-005"], \
+            f"⛔ rc={[p.returncode for p in ps]} · {ids} · {[o.strip().splitlines()[-1:] for o in outs]}"
+        assert qr == ids and len(cr) == 4, f"⛔ 대기열 {qr} · 유형 행 {len(cr)}"
+
     def c_f1035_class_overlap(tmp):
         """유형 표와 낱말 2개 이상 겹치면 --recur · --new-class 없이는 REJECT · 후보를 찍고 아무것도 쓰지 않는다 · --new-class 면 쓴다."""
         root = reg2(tmp, classes=["| `runner-copy-tree-race` | F-001 | 1 | x |"])
@@ -2987,7 +3053,8 @@ def _self_test_cases(fake: dict):
         assert rc == OK and (root / "entries" / "F-002-ok.md").is_file(), f"⛔ 표 안 owner 를 거부했다 rc={rc} · {err!r}"
 
     for n, f in [("s3-new-entry-owner-vocab", c_s3_new_entry_owner),
-                 ("f1035-excl-next-id", c_f1035_excl_next_id), ("f1035-class-overlap-needs-choice", c_f1035_class_overlap),
+                 ("f1035-excl-next-id", c_f1035_excl_next_id), ("f1035-link-exists-next-id", c_f1035_link_exists),
+                 ("f1035-concurrent-four", c_f1035_concurrent_four), ("f1035-class-overlap-needs-choice", c_f1035_class_overlap),
                  ("f1035-recur-vs-new-class", c_f1035_recur_vs_new_class), ("f1035-recur-id-exact", c_f1035_recur_id_exact), ("f1035-index-both-tables", c_f1035_index_both_tables),
                  ("f1055-recur-first-id-index-missing", recur_first_id(False)), ("f1055-recur-first-id-index-present", recur_first_id(True)),
                  ("f1035-overlap-sees-archived-class", c_f1035_archived_class),

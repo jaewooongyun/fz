@@ -1426,6 +1426,15 @@ def self_test() -> int:
         got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
         case("f1017-trigger-by-body-token", got == dict({"body": VIOLATION, "body-v5": OK, "state": VIOLATION, "view-name-no-token": OK},
                                                         **{k: VIOLATION for k in one}), got)
+        # wave2 S17 — 문언이 있는지만 보면 자리를 옮겨도 통과한다: 실제 fz-review SKILL.md 에서 자리를 잰다
+        rl = open(os.path.join(os.path.dirname(SCRIPT_DIR), "skills", "fz-review", "SKILL.md"), encoding="utf-8").read().splitlines()
+        h5 = [i for i, x in enumerate(rl) if x.startswith("### 검증 5")]
+        first5 = next((x for x in rl[h5[0] + 1:] if x.strip()), "") if len(h5) == 1 else ""
+        p7 = [i for i, x in enumerate(rl) if x.startswith("## Phase 7")]
+        i3 = next((i for i in range(p7[0], len(rl)) if rl[i].startswith("3. **아티팩트 기록**")), None) if len(p7) == 1 else None
+        sub3 = next((x for x in rl[i3 + 1:] if x.startswith("   - ")), "") if i3 is not None else ""
+        case("f1017-doc-trigger-wording — fz-review 검증 5 머리 아래 첫 줄이 토큰 발동(`파일 이름 아님`) · Phase 7 3번 첫 하위 항목이 `--review-artifact` 검사",
+             first5.startswith("발동 = diff 추가 줄의") and "파일 이름 아님" in first5 and "--review-artifact" in sub3, (first5[:60], sub3[:60]))
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         me = os.path.join(SCRIPT_DIR, "check_evidence_slots.py")
 
