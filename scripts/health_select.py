@@ -357,15 +357,61 @@ def _script_shape(rel) -> bool:
     return rel is not None and rel.count("/") == 1 and rel.startswith("scripts/") and rel.endswith(CODE_EXT)
 
 
-def script_deep(root: Path, names: set):
-    """바뀐 스크립트를 부르는 코드가 다시 불리면 그 사슬(이름) — 러너 묶음(한 단계)이 못 보는 깊이라 전체로 보낸다. 없으면 None."""
-    callers = {}
+def _caller_files(root: Path):
     for top in CALLER_TOPS:
         base = root / top
         for p in sorted(base.rglob("*")) if base.is_dir() else []:
             if p.is_file() and p.name.endswith(CODE_EXT) and p.name not in SCRIPT_HARNESS:
-                for n in called_code(p.name, _read(p)) - {p.name}:   # F-1068 — 이름 나열이 아니라 실제 호출만 고리다
-                    callers.setdefault(n, set()).add(p.name)
+                yield p
+
+
+def _callers(root: Path, called=None) -> dict:
+    """호출 쪽 묶음(CALLER_TOPS)의 고리 — {불린 이름: {부르는 파일 이름}}. called(이름, 본문) 기본은 called_code(F-1068 — 실제 호출만)."""
+    out = {}
+    for p in _caller_files(root):
+        for n in (called or called_code)(p.name, _read(p)) - {p.name}:
+            out.setdefault(n, set()).add(p.name)
+    return out
+
+
+def edge_diff(root: Path, old_called, new_called=None):
+    """F-1102 — 두 호출 판정의 고리 전체 차이 (끊긴 [(부르는 쪽, 불린 쪽)], 새 고리, 옛 깊이 이름, 새 깊이 이름).
+    선택을 좁히는 수리의 '끊긴 고리' 분모는 이 집합이다 — 깊이가 사라진 파일마다 증인 사슬 하나를 고른 표본이 아니다."""
+    a, b = _callers(root, old_called), _callers(root, new_called)
+    pairs = lambda c: {(m, n) for n, ms in c.items() for m in ms}   # noqa: E731
+    deep = lambda c: {n for n, ms in c.items() if any(c.get(m, set()) - {n} for m in ms)}   # noqa: E731
+    return sorted(pairs(a) - pairs(b)), sorted(pairs(b) - pairs(a)), deep(a), deep(b)
+
+
+def edge_diff_cli(old_py: str, root: Path) -> int:
+    """`--edge-diff OLD.py [ROOT]` — 옛 판 health_select.py 의 호출 판정(없으면 이름 판정)과 지금 판정의 차이를 줄 근거와 함께 낸다."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location("health_select_old", old_py)
+        old = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(old)
+    except (OSError, SyntaxError, ImportError) as e:
+        print(f"health-select: --edge-diff 옛 판을 못 읽었다 — {e}", file=sys.stderr)
+        return 2
+    old_called = getattr(old, "called_code", None) or (lambda n, t: old.named_code(t))
+    lost, added, d_old, d_new = edge_diff(root, old_called)
+    paths = {p.name: p for p in _caller_files(root)}
+    print(f"EDGE-DIFF lost={len(lost)} added={len(added)} deep_old={len(d_old)} deep_new={len(d_new)}")
+    for tag, rows in (("LOST", lost), ("ADDED", added)):
+        for caller, callee in rows:
+            lines = _read(paths[caller]).splitlines() if caller in paths else []
+            at = next((f"{i}: {ln.strip()[:120]}" for i, ln in enumerate(lines, 1) if callee in ln), "-")
+            print(f"{tag} {caller} -> {callee} :: {at}")
+    for n in sorted(d_old - d_new):
+        print(f"DEEP- {n}")
+    for n in sorted(d_new - d_old):
+        print(f"DEEP+ {n}")
+    return 0
+
+
+def script_deep(root: Path, names: set):
+    """바뀐 스크립트를 부르는 코드가 다시 불리면 그 사슬(이름) — 러너 묶음(한 단계)이 못 보는 깊이라 전체로 보낸다. 없으면 None."""
+    callers = _callers(root)
     for n in sorted(names):
         for c in sorted(callers.get(n, ())):
             up = callers.get(c, set()) - names   # 바뀐 스크립트로 돌아오는 고리(서로 이름을 적은 짝)는 깊이가 아니다
@@ -865,8 +911,15 @@ def self_test() -> int:
             elif os.environ.get("FZ_SELFTEST_LIST"):
                 print(f"  ok   {name}")
         fails += step_cells(root)
+        # F-1102 — 옛 판정(이름 언급)과 지금 판정(실제 호출)의 고리 차이 전체 · 같은 판정끼리는 0
+        lost, added, _, _ = edge_diff(root, lambda n, t: named_code(t))
+        same = edge_diff(root, called_code)
+        if ("namemid.py", "namelib.py") not in lost or added or same[:2] != ([], []):
+            fails.append(f"f1102-edge-diff-full-set: lost {lost[:4]} · added {added[:3]} · same {same[:2]}")
+        elif os.environ.get("FZ_SELFTEST_LIST"):
+            print("  ok   f1102-edge-diff-full-set")
     fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
-    total = len(cases) + len(STEP_CASES) + 1 + PASS_CELLS
+    total = len(cases) + len(STEP_CASES) + 2 + PASS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
     print(f"self-test {total - len(fails)}/{total} passed")
@@ -880,8 +933,10 @@ def main(argv: list[str]) -> int:
         return record_pass(argv[1], argv[3] if len(argv) == 4 else "full")
     if argv[:1] == ["--plan-reuse"] and len(argv) == 4 and argv[2] == "--out":
         return plan_reuse(argv[1], argv[3])
-    if argv[:1] in (["--record-pass"], ["--plan-reuse"]):
-        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE", file=sys.stderr)
+    if argv[:1] == ["--edge-diff"] and len(argv) in (2, 3):
+        return edge_diff_cli(argv[1], Path(argv[2]) if len(argv) == 3 else ROOT)
+    if argv[:1] in (["--record-pass"], ["--plan-reuse"], ["--edge-diff"]):
+        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT]", file=sys.stderr)
         return 2
     ship, step, paths, i = False, False, [], 0
     while i < len(argv):
