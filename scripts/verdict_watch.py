@@ -10,10 +10,12 @@ EOF 를 기다리다 멈춘다). 로그에 판정 줄이 나오면 유예를 재
                                    [--log PATH] [--workdir DIR] [--clone SRC] -- CMD [ARG ...]
 
   --clone SRC     SRC 를 <workdir>/clone 에 복제하고 그 안에서 돈다. 복제 뒤 원본을 고쳐도 실행 입력(파일)은
-                  그대로다. clonefile 판별이 되면 `cp -c -R`(APFS 복제), 안 되면 `cp -R`(일반 복사 — `-c` 는 macOS cp
-                  의 복제 플래그다) — 판별을 상태 줄에 clone=apfs|copy 로 적는다. 링크된 워크트리(`.git` 이 파일)는
-                  복제본도 원본 저장소 메타데이터를 가리킨다 — 실행 중 커밋하면 복제본 안 git 값(HEAD 등)도 바뀌고,
-                  복제본 안 git 명령(`git status` 등)은 원본 워크트리 index 에 쓴다
+                  그대로다. clonefile 판별이 되면 `/bin/cp -c -R`(APFS 복제), 안 되면 `/bin/cp -R`(일반 복사 — `-c` 는
+                  macOS cp 의 복제 플래그다 · PATH 앞 다른 cp 는 쓰지 않는다) — 판별을 상태 줄에 clone=apfs|copy 로
+                  적는다. 링크된 워크트리(`.git` 이 파일)는 복제본 `.git` 을 독립 저장소로 만든다 — 공용 폴더 사본에서
+                  worktrees/ 와 주 워크트리 몫(HEAD · index · 대문자 의사 ref 등)을 지우고 그 워크트리 관리 폴더를 덮는다.
+                  복제본 안 git 쓰기(index · HEAD · ref · config)는 원본에 닿지 않는다. 자식 환경에서 저장소 위치를
+                  바꾸는 git 변수(`git rev-parse --local-env-vars`)를 지운다
   {derived_data}  CMD 인자 속 이 낱말을 <workdir>/derived-data 로 바꾼다 — 이 실행 고유 · 원본 밖의 빌드 산출 폴더
                   (예: `-derivedDataPath {derived_data}` · `--target-dir {derived_data}`)
   --workdir DIR   없으면 TMPDIR 아래 새 폴더. 주면 비어 있어야 한다(실행마다 고유). 작업 폴더(복제본 · 산출 · 로그)는
@@ -97,8 +99,69 @@ def can_clonefile(src: Path, dst_dir: Path) -> bool:
 
 
 def copy_argv(clone: str, src: Path, dst: Path) -> list:
-    """복제 명령 — `-c`(macOS cp 의 clonefile 복제)는 판별이 된 때만 싣는다. 판별 밖 cp 에 `-c` 를 주지 않는다."""
-    return ["cp", *(["-c"] if clone == "apfs" else []), "-R", str(src), str(dst)]
+    """복제 명령 — `-c`(macOS cp 의 clonefile 복제)는 판별이 된 때만 싣는다. 판별 밖 cp 에 `-c` 를 주지 않는다.
+    cp 는 고정 경로다 — PATH 앞 다른 cp(GNU coreutils 등)는 `-c` 가 다른 뜻이거나 없다(F-1055)."""
+    return ["/bin/cp", *(["-c"] if clone == "apfs" else []), "-R", str(src), str(dst)]
+
+
+GIT_LOCAL_ENV = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+                 "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+                 "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+                 "GIT_COMMON_DIR")
+PER_WORKTREE = ("index", "logs/HEAD", "rebase-merge", "rebase-apply", "sequencer", "refs/bisect", "refs/worktree",
+                "refs/rewritten")
+
+
+def child_env() -> dict:
+    """복제본에서 도는 자식 환경 — 저장소 위치를 바꾸는 git 변수를 지운다(git 이 하위 모듈로 들어갈 때 지우는
+    `git rev-parse --local-env-vars` 목록 · git 이 없으면 고정 목록). 남기면 자식 git 이 원본을 본다(F-1052)."""
+    try:
+        p = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, timeout=10)
+        names = set(p.stdout.split()) if p.returncode == 0 else set()
+    except (OSError, subprocess.TimeoutExpired):
+        names = set()
+    names |= set(GIT_LOCAL_ENV)
+    return {k: v for k, v in os.environ.items() if k not in names}
+
+
+def detach_worktree_git(src: Path, dst: Path, clone: str):
+    """원본이 링크된 워크트리(`.git` 이 파일)면 복제본 `.git` 을 독립 저장소로 바꾼다 — 공용 폴더(commondir)
+    사본에서 worktrees/ 와 주 워크트리 몫(대문자 의사 ref · index · logs/HEAD · 진행 중 rebase 등)을 지우고 그
+    워크트리 관리 폴더(gitdir · commondir · locked 제외)를 덮는다. commondir 이 없으니 복제본 안 git 쓰기는 원본에
+    닿지 않는다(F-1052). 공용 폴더가 bare 면 core.bare 를 끈다. 실패 사유를 돌려준다(성공이면 None)."""
+    if not (dst / ".git").is_file():
+        return None
+    m = re.match(r"gitdir:\s*(.+)", (src / ".git").read_text(errors="replace").strip())
+    if not m:
+        return "원본 .git 파일에 gitdir 줄이 없다"
+    admin = (src / m.group(1).strip()).resolve()
+    cdir = admin / "commondir"
+    common = (admin / cdir.read_text().strip()).resolve() if cdir.is_file() else admin
+    if not admin.is_dir() or not common.is_dir():
+        return f"워크트리 관리 폴더를 못 찾음: {admin}"
+    g = dst / ".git"
+    g.unlink()
+    cp = subprocess.run(copy_argv(clone, common, g), capture_output=True, text=True)
+    if cp.returncode != 0:
+        return f"공용 폴더 복제 실패(cp rc {cp.returncode}) — {cp.stderr.strip()[:200]}"
+    shutil.rmtree(g / "worktrees", ignore_errors=True)
+    for p in [*(e for e in g.iterdir() if re.fullmatch(r"[A-Z_]+", e.name)), *(g / r for r in PER_WORKTREE)]:
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        elif p.exists() or p.is_symlink():
+            p.unlink()
+    for e in admin.iterdir():
+        if e.name in ("gitdir", "commondir", "locked"):
+            continue
+        if e.is_dir() and not e.is_symlink():
+            shutil.copytree(e, g / e.name, symlinks=True, dirs_exist_ok=True)
+        else:
+            shutil.copy2(e, g / e.name, follow_symlinks=False)
+    bare = subprocess.run(["git", "config", "--file", str(g / "config"), "--bool", "core.bare"],
+                          capture_output=True, text=True)
+    if bare.stdout.strip() == "true":
+        subprocess.run(["git", "config", "--file", str(g / "config"), "core.bare", "false"], check=True)
+    return None
 
 
 def kill_group(proc: subprocess.Popen) -> None:
@@ -159,6 +222,9 @@ def run(ns: argparse.Namespace, cmd: list) -> int:
         cp = subprocess.run(copy_argv(clone, src, cwd), capture_output=True, text=True)
         if cp.returncode != 0:
             return setup_error(f"복제 실패(cp rc {cp.returncode} · clone={clone}) — {cp.stderr.strip()[:200]}")
+        why = detach_worktree_git(src, cwd, clone)
+        if why:
+            return setup_error(f"링크된 워크트리 분리 실패 — {why}")
     dd = None
     if any(DD_TOKEN in a for a in cmd):
         dd = workdir / "derived-data"
@@ -167,8 +233,8 @@ def run(ns: argparse.Namespace, cmd: list) -> int:
     log = Path(ns.log).resolve() if ns.log else workdir / "run.log"
     try:
         with open(log, "wb") as out:
-            proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
-                                    stderr=subprocess.STDOUT, start_new_session=True)
+            proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                    start_new_session=True, env=child_env() if src is not None else None)
     except OSError as e:
         return setup_error(f"명령 실행 불가 — {e}", log)
     print(f"verdict-watch start: pid={proc.pid} cwd={cwd or os.getcwd()} derived_data={dd or '-'} log={log}",
@@ -371,7 +437,7 @@ def c_pass_line_anchored(tmp):
 
 def c_copy_argv(tmp):
     got = (copy_argv("apfs", Path("/s"), Path("/d")), copy_argv("copy", Path("/s"), Path("/d")))
-    want = (["cp", "-c", "-R", "/s", "/d"], ["cp", "-R", "/s", "/d"])
+    want = (["/bin/cp", "-c", "-R", "/s", "/d"], ["/bin/cp", "-R", "/s", "/d"])
     return got == want, f"apfs · copy 복제 명령 {got} (기대 {want})"
 
 
@@ -502,19 +568,189 @@ def c_derived_data_arg(tmp, clone_ok):
     return all(checks) and unique, f"실행별 {checks} · 두 실행 경로 다름 {unique}"
 
 
-def c_clone_uses_cp_c(tmp, clone_ok):
+def c_clone_uses_bin_cp(tmp, clone_ok):
+    # PATH 앞 가짜 cp(-c 를 모르는 cp 대역)가 있어도 /bin/cp -c 로 복제한다 — 가짜는 불리지 않는다(F-1055)
     if not clone_ok:
         return None, "clonefile 불가 — 복제 셀 판정 불가"
     shim, spy = tmp / "shim", tmp / "cp.args"
     shim.mkdir()
-    real_cp = shutil.which("cp")
-    (shim / "cp").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{spy}"\nexec "{real_cp}" "$@"\n')
+    (shim / "cp").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{spy}"\nexit 64\n')
     (shim / "cp").chmod(0o755)
     env = dict(os.environ, PATH=f"{shim}{os.pathsep}{os.environ.get('PATH', '')}")
-    rc, _, _, _ = _watch(tmp, ["--clone", str(_src(tmp, "src-spy")), "--workdir", str(tmp / "wd-spy")],
-                         "print('ok')", env=env)
-    args = spy.read_text().split("\n") if spy.exists() else []
-    return rc == 0 and "-c" in args, f"rc {rc} · cp 인자 {args[:3]}"
+    rc, st, _, _ = _watch(tmp, ["--clone", str(_src(tmp, "src-spy")), "--workdir", str(tmp / "wd-spy")],
+                          "print(open('data.txt').read())", env=env)
+    copied = (tmp / "wd-spy" / "clone" / "data.txt").is_file()
+    return (rc == 0 and not spy.exists() and st.get("clone") == "apfs" and copied,
+            f"rc {rc} · 가짜 cp 불림 {spy.exists()} · clone={st.get('clone')} · 복제본 {copied}")
+
+
+# ── git 셀(F-1052) — 링크된 워크트리 복제본이 원본 git 관리 폴더에 쓰지 않는다 · 사용자 설정 · 훅은 끈다 ──────
+def _git_env(tmp: Path) -> dict:
+    e = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    e.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+             GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t", TMPDIR=str(tmp))
+    return e
+
+
+def _git(cwd, *args, env):
+    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=30, env=env)
+    if p.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} rc {p.returncode} — {p.stderr.strip()[:200]}")
+    return p.stdout.strip()
+
+
+def _repo(tmp: Path, name: str, env, bare=False):
+    """주 저장소(커밋 c1 · c2)와 c1 에서 가지 side 로 연 링크된 워크트리(s.txt 를 스테이징) — (주, 워크트리, 관리 폴더)."""
+    main = tmp / name
+    main.mkdir()
+    _git(main, "init", "-q", "-b", "main", env=env)
+    for i in (1, 2):
+        (main / "a.txt").write_text(f"a{i}\n")
+        _git(main, "add", "a.txt", env=env)
+        _git(main, "commit", "-qm", f"c{i}", env=env)
+    if bare:
+        hub = tmp / f"{name}.git"
+        _git(tmp, "clone", "-q", "--bare", str(main), str(hub), env=env)
+        main = hub
+    wt = tmp / f"{name}-wt"
+    _git(main, "worktree", "add", "-q", "-b", "side", str(wt), "main~1", env=env)
+    (wt / "s.txt").write_text("s\n")
+    _git(wt, "add", "s.txt", env=env)
+    return main, wt, Path(_git(wt, "rev-parse", "--absolute-git-dir", env=env))
+
+
+def _sig(path: Path):
+    return (os.stat(path).st_mtime_ns, path.read_bytes()) if path.exists() else None
+
+
+GIT_PROBE = ("import subprocess,sys\n"
+             "for a in sys.argv[1:]:\n"
+             "    p = subprocess.run(a.split('|'), capture_output=True, text=True)\n"
+             "    print(f'{a} rc={p.returncode} out=' + p.stdout.strip().replace(chr(10), ' ; '), flush=True)\n"
+             "    if p.returncode: sys.exit(p.returncode)\n")
+
+
+def _probe(tmp, src, wd, cmds, env):
+    rc, st, _, out = _watch(tmp, ["--clone", str(src), "--workdir", str(wd)], GIT_PROBE, extra=cmds, env=env)
+    log = Path(st["log"]).read_text() if st.get("log") else out
+    return rc, log
+
+
+def _no_git():
+    return None if shutil.which("git") else (None, "git 없음 — 판정 불가")
+
+
+def c_linked_index_untouched(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    _, wt, admin = _repo(tmp, "r", env)
+    before = _sig(admin / "index")
+    time.sleep(0.05)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|status|--porcelain"], env)
+    after = _sig(admin / "index")
+    return rc == 0 and before == after, f"rc {rc} · 원본 관리 폴더 index 불변 {before == after} · {log.strip()[-200:]}"
+
+
+def c_clone_writes_original_untouched(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, wt, admin = _repo(tmp, "r", env)
+    keep = {p: _sig(p) for p in (admin / "index", admin / "HEAD", main / ".git" / "packed-refs")}
+    side, head_main = _git(main, "rev-parse", "side", env=env), _git(main, "rev-parse", "main", env=env)
+    time.sleep(0.05)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|commit|-qm|in-clone", "git|branch|clone-br",
+                                           "git|update-ref|refs/heads/main|HEAD", "git|checkout|-q|--detach"], env)
+    same = {str(p.relative_to(tmp)): _sig(p) == v for p, v in keep.items()}
+    refs = (_git(main, "rev-parse", "side", env=env) == side and _git(main, "rev-parse", "main", env=env) == head_main
+            and not _git(main, "branch", "--list", "clone-br", env=env))
+    return rc == 0 and all(same.values()) and refs, f"rc {rc} · 파일 불변 {same} · 원본 ref 불변 {refs} · {log.strip()[-160:]}"
+
+
+def c_clone_standalone(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    _, wt, _ = _repo(tmp, "r", env)
+    rc, _ = _probe(tmp, wt, tmp / "wd", ["git|status|--porcelain"], env)
+    g = tmp / "wd" / "clone" / ".git"
+    got = (g.is_dir(), (g / "commondir").exists(), (g / "worktrees").exists(), (g / "gitdir").exists())
+    return rc == 0 and got == (True, False, False, False), f"rc {rc} · (.git 폴더 · commondir · worktrees · gitdir) {got}"
+
+
+def c_plain_repo_untouched(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, _, _ = _repo(tmp, "r", env)
+    before = _sig(main / ".git" / "index")
+    time.sleep(0.05)
+    rc, log = _probe(tmp, main, tmp / "wd", ["git|status|--porcelain", "git|add|-A"], env)
+    same = _sig(main / ".git" / "index") == before
+    return rc == 0 and same, f"rc {rc} · 일반 저장소 index 불변 {same} · {log.strip()[-160:]}"
+
+
+def c_clone_git_status_works(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    _, wt, _ = _repo(tmp, "r", env)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|status|--porcelain"], env)
+    return rc == 0 and "out=A  s.txt" in log, f"rc {rc} · {log.strip()[-200:]}"
+
+
+def c_clone_inherits_worktree(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, wt, _ = _repo(tmp, "r", env)
+    want = {"head": _git(wt, "rev-parse", "HEAD", env=env), "ref": _git(wt, "symbolic-ref", "HEAD", env=env),
+            "staged": _git(wt, "diff", "--cached", "--name-only", env=env),
+            "reflog": _git(wt, "reflog", "--format=%H %gs", "HEAD", env=env).replace("\n", " ; ")}
+    cmds = ["git|rev-parse|HEAD", "git|symbolic-ref|HEAD", "git|diff|--cached|--name-only",
+            "git|reflog|--format=%H %gs|HEAD"]
+    rc, log = _probe(tmp, wt, tmp / "wd", cmds, env)
+    got = {k: f"{c} rc=0 out={want[k]}" in log for k, c in zip(want, cmds)}
+    differs = want["head"] != _git(main, "rev-parse", "HEAD", env=env)
+    return rc == 0 and all(got.values()) and differs and want["reflog"], f"rc {rc} · 같음 {got} · 공용 HEAD 와 다름 {differs}"
+
+
+def c_git_env_scrubbed(tmp):
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, wt, admin = _repo(tmp, "r", env)
+    before = _sig(admin / "index")
+    bad = dict(env, GIT_DIR=str(admin), GIT_COMMON_DIR=str(main / ".git"), GIT_INDEX_FILE=str(admin / "index"),
+               GIT_WORK_TREE=str(wt))
+    time.sleep(0.05)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|rev-parse|--absolute-git-dir", "git|add|-A"], bad)
+    want = f"rc=0 out={os.path.realpath(tmp / 'wd' / 'clone' / '.git')}"
+    same = _sig(admin / "index") == before
+    return rc == 0 and want in log and same, f"rc {rc} · 자식 git 이 복제본을 봄 {want in log} · 원본 index 불변 {same}"
+
+
+def c_clone_drops_main_state(tmp):
+    # 주 워크트리가 merge 중이어도(MERGE_HEAD) 복제본은 그 워크트리 상태만 받는다
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, wt, _ = _repo(tmp, "r", env)
+    (main / ".git" / "MERGE_HEAD").write_text(_git(main, "rev-parse", "HEAD", env=env) + "\n")
+    rc, _ = _probe(tmp, wt, tmp / "wd", ["git|status|--porcelain"], env)
+    g = tmp / "wd" / "clone" / ".git"
+    return rc == 0 and not (g / "MERGE_HEAD").exists(), f"rc {rc} · 복제본 MERGE_HEAD {(g / 'MERGE_HEAD').exists()}"
+
+
+def c_bare_common_status_works(tmp):
+    # 공용 폴더가 bare 저장소인 워크트리 — 복제본이 작업 트리로 돈다
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    _, wt, _ = _repo(tmp, "r", env, bare=True)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|status|--porcelain"], env)
+    return rc == 0 and "out=A  s.txt" in log, f"rc {rc} · {log.strip()[-200:]}"
 
 
 def c_clone_probe_negative(tmp):
@@ -540,7 +776,7 @@ def c_build_doc_contract(tmp):
 
 
 CLONE_CELLS = (("f1032-clone-cwd", c_clone_cwd), ("f1032-clone-isolated", c_clone_isolated),
-               ("f1032-derived-data-arg", c_derived_data_arg), ("f1032-clone-uses-cp-c", c_clone_uses_cp_c))
+               ("f1032-derived-data-arg", c_derived_data_arg), ("f1055-clone-uses-bin-cp", c_clone_uses_bin_cp))
 
 
 def c_no_clone_unrun(tmp):
@@ -564,7 +800,16 @@ CELLS = (("f957-kill-after-grace", c_kill_after_grace),
          ("f1032-no-clone-unrun", c_no_clone_unrun),
          ("f1032-clone-probe-negative", c_clone_probe_negative),
          ("f1032-copy-argv", c_copy_argv),
-         ("f1032-build-doc-contract", c_build_doc_contract))
+         ("f1032-build-doc-contract", c_build_doc_contract),
+         ("f1052-linked-worktree-index-untouched", c_linked_index_untouched),
+         ("f1052-clone-writes-original-untouched", c_clone_writes_original_untouched),
+         ("f1052-clone-standalone-no-commondir", c_clone_standalone),
+         ("f1052-plain-repo-index-untouched", c_plain_repo_untouched),
+         ("f1052-clone-git-status-works", c_clone_git_status_works),
+         ("f1052-clone-inherits-worktree-head-index-reflog", c_clone_inherits_worktree),
+         ("f1052-git-env-scrubbed", c_git_env_scrubbed),
+         ("f1052-clone-drops-main-worktree-state", c_clone_drops_main_state),
+         ("f1052-bare-common-status-works", c_bare_common_status_works))
 
 
 def self_test() -> int:
