@@ -14,7 +14,8 @@
   범위      friction: `session` · `run <runId>` / sweep: `R<n>`
   트리거    friction: `T11` · `T12` · `T14` · `T12+T14` / sweep: 사유들을 ` · ` 로
             (출처 미상 · 관측 세대 미상 · 현 세대와 다름 · 의심 상태 · 강한 말투 · 줄 판독 불가)
-  원인 키   T11 은 맞은 낱말 · T12 는 `<도구> · <거부 글 첫 마디>` · T14 반복은 명령 앞 80자 · T14 순차는 쌍 수와 stage · sweep 은 요지 앞 60자
+  원인 키   T11 은 맞은 낱말 · T12 는 `<도구> · <거부 글 첫 마디>` · T14 반복은 명령 앞 80자 · T14 순차는 쌍 수와 stage ·
+            T14 전경은 `전경 한도 걸림 · <도구> <N>초 한도` · `긴 전경 호출 · <도구>` · sweep 은 요지 앞 60자
   비용      friction: 횟수(`회`) 또는 초(`초`) / sweep: `-`
   증거      대화록 줄 번호(`L<n>` · 여럿은 ` · `) · run 의 에이전트 라벨과 시각(UTC 시:분:초) · sweep 은 칸 값과 규칙 파일 줄
   규칙 위치 T12 는 훅 거부 글의 첫 마디(예 `fz-guard P4`) · sweep 은 `줄 <줄 칸>` · 나머지는 `미확인 — Lead 가 채운다`
@@ -53,6 +54,8 @@ friction 판정
        호출이 오류 없는 결과로 돈 경우. 원인 키 = (도구, 거부 글 첫 마디 — 앞의 `[훅 명령]` 은 건너뛴다). 증거 = 거부 줄 · 재실행 줄.
        재실행 없음 · 다른 도구나 다른 입력의 재시도 · 다음 같은 호출도 실패면 후보 아님
   T14  반복 — Bash 명령(공백 정규화)이 같은 것 3회 이상 · 비용 = 횟수
+  T14  전경(F-1031) — 시간 한도에 걸린 전경 호출마다 한 행(아래 `전경 한도 걸림` 판정과 같다 · 비용 = 호출 길이 초) ·
+       걸림 밖 LONG_AGENT_SEC(10분 · T14 순차와 같은 임계) 이상 전경 호출 상위 3 행(AskUserQuestion 제외 · 길이 순). 경계 뒤 호출만
        순차 — `--wf` run 마다 현재 시도(attempt None · last) 에이전트 중 10분 이상 돈 것을 같은 stage 끼리 시작 순으로 놓고, 뒤 것이
        앞 것이 끝난 뒤 시작한 이웃 쌍. 비용 = 쌍마다 min(두 길이) 초의 합(병렬이었다면 아꼈을 상한 — 둘이 독립인지는 모른다).
        stage 를 모르면(`?`) journal 라벨의 앞 토막(`:` 앞 · 없으면 첫 `-` 앞)까지 같아야 묶는다 — `stage1-impl` → `stage3-revise`
@@ -423,6 +426,34 @@ def fz_prompt_epoch(rm, path):
     return last
 
 
+def timed_calls(ep, uses, results) -> list:
+    """시각을 아는 호출 — (줄, 이름, 시작, 길이 · 결과 없으면 None, 결과 글, 입력). 시간 줄 · 전경 후보가 같은 목록을 본다."""
+    calls = []
+    for n, uid, name, inp in uses:
+        a, r = ep.get(n), results.get(uid)
+        if a is None:
+            continue
+        b = ep.get(r[0]) if r else None
+        calls.append((n, name, a, max(0.0, b - a) if b is not None else None, r[2] if r else "", inp if isinstance(inp, dict) else {}))
+    return calls
+
+
+def fg_hits(calls) -> list:
+    """전경 한도 걸림 — 결과에 TIMEOUT_RX 문구가 있고 호출 길이가 그 한도(N초)−2 이상(문구를 인용한 짧은 호출은 아니다)."""
+    return [c for c in calls if c[3] is not None and any(c[3] >= int(m.group(1)) - 2 for m in TIMEOUT_RX.finditer(c[4]))]
+
+
+def fg_candidates(calls) -> list:
+    """T14 전경 후보(F-1031) — 한도 걸림마다 한 행 · 걸림 밖 LONG_AGENT_SEC 이상 전경 호출 상위 3 행(10분 넘는 일을 전경에서 기다렸다)."""
+    hits = fg_hits(calls)
+    rows = [("session", "T14", f"전경 한도 걸림 · {c[1]} {max(int(m.group(1)) for m in TIMEOUT_RX.finditer(c[4]))}초 한도",
+             f"{c[3]:.0f} 초", f"L{c[0]}", UNCHECKED) for c in hits]
+    seen = {c[0] for c in hits}
+    long = sorted((c for c in calls if c[0] not in seen and c[3] is not None and c[3] >= LONG_AGENT_SEC and c[1] != "AskUserQuestion"),
+                  key=lambda c: -c[3])[:3]
+    return rows + [("session", "T14", f"긴 전경 호출 · {c[1]}", f"{c[3]:.0f} 초", f"L{c[0]}", UNCHECKED) for c in long]
+
+
 def time_lines(rm, since, uses, results, events) -> list:
     """시간 줄 셋(F-1031 · F-1033) — `uses` 는 경계 뒤로 거른 호출 · `events` 는 read_transcript 의 사건 전부(경계는 여기서 본다)."""
     ep = {n: rm._epoch(stamp) for n, stamp, _ in events}
@@ -439,14 +470,8 @@ def time_lines(rm, since, uses, results, events) -> list:
         out = ["구간 시간 미측정 — 시각 단 사건 없음"]
     else:
         out = [f"구간 시간 — 벽시계 {sum(acc.values()) / 60:.1f}분 · " + " · ".join(f"{k} {v / 60:.1f}분" for k, v in acc.items())]
-    calls = []   # (줄, 이름, 시작, 길이 · 결과 없으면 None, 결과 글, 입력)
-    for n, uid, name, inp in uses:
-        a, r = ep.get(n), results.get(uid)
-        if a is None:
-            continue
-        b = ep.get(r[0]) if r else None
-        calls.append((n, name, a, max(0.0, b - a) if b is not None else None, r[2] if r else "", inp if isinstance(inp, dict) else {}))
-    hits = [c for c in calls if c[3] is not None and any(c[3] >= int(m.group(1)) - 2 for m in TIMEOUT_RX.finditer(c[4]))]
+    calls = timed_calls(ep, uses, results)
+    hits = fg_hits(calls)
     top = sorted((c for c in calls if c[3] is not None and c[1] != "AskUserQuestion"), key=lambda c: -c[3])[:3]
     out.append(f"전경 한도 걸림 {len(hits)}건 · 정체 {sum(c[3] for c in hits):.0f}초" + (f" · {_lines(c[0] for c in hits)}" if hits else "")
                + " · 긴 호출 상위 3: " + (" · ".join(f"{c[1]} {c[3]:.0f}초 L{c[0]}" for c in top) or "없음"))
@@ -598,6 +623,7 @@ def cmd_friction(args) -> int:
         prompts = [x for x in prompts if at.get(x[0]) is not None and at[x[0]] >= since]
         uses = [x for x in uses if at.get(x[0]) is not None and at[x[0]] >= since]
     cands = friction_candidates(prompts, uses, results)
+    cands += fg_candidates(timed_calls({n: rm._epoch(stamp) for n, stamp, _ in events}, uses, results))
     for wf_id, wf in runs:
         c = serial_candidate(wf_id, wf)
         if c:
@@ -1348,6 +1374,45 @@ def self_test() -> int:
         expect("구간 시간 — 벽시계 38.2분 · 모델 4.1분 · 도구 22.0분 · 사용자 12.0분 · 기타 0.0분" in lines, f"구간 시간 줄: {out}")
         expect(lines[-1] == T13_LINE, f"T13 줄이 끝이 아니다: {out}")
 
+    th6 = "Command did not complete within its 600s timeout and was moved to the background (ID: b1)."
+    th2 = "Command did not complete within its 120s timeout and was moved to the background (ID: b2)."
+
+    def fg_rows(out):
+        return [c for c in cands_of(out) if c[1] == "T14" and ("전경" in c[2])]
+
+    def c_f1031_limit_row(tmp):   # F-1031 — 한도 걸림 1건 → T14 후보 행(원인 키 = 도구 · 한도 · 비용 = 호출 길이) · 요약 줄도 그대로
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": "make test"}, 10), tres("a1", th2, 130)])
+        code, out = friction(tmp)
+        expect(code == 0 and fg_rows(out) == [["session", "T14", "전경 한도 걸림 · Bash 120초 한도", "120 초", "L2", UNCHECKED]], f"걸림 행: {out}")
+        expect(any(ln.startswith("전경 한도 걸림 1건 · 정체 120초 · L2") for ln in out.splitlines()), f"요약 줄: {out}")
+
+    def c_f1031_long_row(tmp):   # 한도 표지 없는 10분 넘는 전경 호출 → 후보 행 · 10분 미만은 행 없음
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Agent", {"prompt": "x"}, 10), tres("a1", "done", 710),
+                         tuse("a2", "Bash", {"command": "make"}, 720), tres("a2", "ok", 1310)])
+        code, out = friction(tmp)
+        expect(code == 0 and fg_rows(out) == [["session", "T14", "긴 전경 호출 · Agent", "700 초", "L2", UNCHECKED]], f"긴 호출 행: {out}")
+
+    def c_f1031_no_row(tmp):   # 걸림 0 · 짧은 호출 · 한도 문구를 인용한 짧은 호출 · 긴 사용자 답 대기 → 전경 행 없음 · `후보 0`
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": "grep -n x log"}, 10), tres("a1", f"3: {th6}", 12),
+                         dict(ask("q1"), timestamp=ts(20)), answer("q1", "진행", 2000),
+                         tuse("a2", "Bash", {"command": "ls"}, 2010), tres("a2", "x", 2011)])
+        code, out = friction(tmp)
+        expect(code == 0 and not fg_rows(out) and "후보 0" in out.splitlines(), f"행 없음: {out}")
+
+    def c_f1031_multi_top3(tmp):   # 걸림 2건은 행마다 · 걸림 밖 긴 호출 5건은 길이 순 상위 3 · 걸림 호출을 긴 호출로 두 번 내지 않는다
+        rows, t = [human("시작", timestamp=ts(0))], 10
+        th15 = th6.replace("600s", "1500s")   # 가장 긴 호출이 걸림이다 — 걸림을 긴 호출에서 빼지 않으면 상위 3 에 끼어든다
+        for uid, name, d, text in (("h1", "Bash", 1500, th15), ("l1", "Agent", 650, "a"), ("l2", "Bash", 900, "b"), ("h2", "Bash", 120, th2),
+                                   ("l3", "Agent", 610, "c"), ("l4", "Bash", 1200, "d"), ("l5", "Agent", 800, "e")):
+            rows += [tuse(uid, name, {"command": "x"} if name == "Bash" else {"prompt": "x"}, t), tres(uid, text, t + d)]
+            t += d + 5
+        transcript(tmp, rows)
+        code, out = friction(tmp)
+        got = [(c[2], c[3], c[4]) for c in fg_rows(out)]
+        want = [("전경 한도 걸림 · Bash 1500초 한도", "1500 초", "L2"), ("전경 한도 걸림 · Bash 120초 한도", "120 초", "L8"),
+                ("긴 전경 호출 · Bash", "1200 초", "L12"), ("긴 전경 호출 · Bash", "900 초", "L6"), ("긴 전경 호출 · Agent", "800 초", "L14")]
+        expect(code == 0 and got == want, f"행 {got} (기대 {want}) · {out}")
+
     def c_f1033_burst_line(tmp):   # F-1033 — 측정 규칙 그대로: Bash · Read · 5초 미만 · 조회 동사 설명 · 앞 끝에서 30초 안 · 4개 이상 이어진 묶음
         rows, clock = [human("시작", timestamp=ts(0))], [10]
 
@@ -1688,7 +1753,9 @@ def self_test() -> int:
                      ("f972-t11-boundary", c_f972_t11_boundary), ("f972-t12-t14-boundary", c_f972_t12_t14_boundary),
                      ("f972-compact-resume-boundary", c_f972_compact_resume), ("friction-boundary-unstamped", c_boundary_unstamped),
                      ("f1029-directive-not-t11", c_f1029_directive), ("f793-t5-counted", c_f793_t5),
-                     ("f1031-fg-timeout-line", c_f1031_timeout_line), ("f1033-serial-burst-line", c_f1033_burst_line),
+                     ("f1031-fg-timeout-line", c_f1031_timeout_line),
+                     ("f1031-fg-limit-candidate-row", c_f1031_limit_row), ("f1031-fg-long-candidate-row", c_f1031_long_row),
+                     ("f1031-no-hit-no-row", c_f1031_no_row), ("f1031-candidate-rows-multi-top3", c_f1031_multi_top3), ("f1033-serial-burst-line", c_f1033_burst_line),
                      ("f1033-parallel-not-serial", c_f1033_parallel_not_serial),
                      ("record-gap-warns", c_record_gap_warns),
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
