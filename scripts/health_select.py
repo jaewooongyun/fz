@@ -388,25 +388,39 @@ def edge_diff_cli(old_py: str, root: Path) -> int:
     import importlib.util
     try:
         spec = importlib.util.spec_from_file_location("health_select_old", old_py)
+        if spec is None or spec.loader is None:   # .py 가 아닌 경로 — 적재기가 없다(검증 ISSUE-019)
+            raise ImportError("파이썬 모듈 경로가 아니다")
         old = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(old)
     except (OSError, SyntaxError, ImportError) as e:
         print(f"health-select: --edge-diff 옛 판을 못 읽었다 — {e}", file=sys.stderr)
         return 2
+    if not (hasattr(old, "called_code") or hasattr(old, "named_code")):
+        print("health-select: --edge-diff 옛 판에 called_code · named_code 가 없다", file=sys.stderr)
+        return 2
     old_called = getattr(old, "called_code", None) or (lambda n, t: old.named_code(t))
     lost, added, d_old, d_new = edge_diff(root, old_called)
     paths = {p.name: p for p in _caller_files(root)}
     print(f"EDGE-DIFF lost={len(lost)} added={len(added)} deep_old={len(d_old)} deep_new={len(d_new)}")
-    for tag, rows in (("LOST", lost), ("ADDED", added)):
+    for tag, rows, judge in (("LOST", lost, old_called), ("ADDED", added, _line_called)):
         for caller, callee in rows:
             lines = _read(paths[caller]).splitlines() if caller in paths else []
-            at = next((f"{i}: {ln.strip()[:120]}" for i, ln in enumerate(lines, 1) if callee in ln), "-")
+            # 그 판정이 호출로 센 첫 줄 — 한 줄로 못 잡는 호출(여러 줄 · 변수 경유)은 '-'(이름 첫 언급 줄을 근거로 내지 않는다 · 검증 ISSUE-018)
+            at = next((f"{i}: {ln.strip()[:120]}" for i, ln in enumerate(lines, 1)
+                       if callee in ln and callee in (judge(caller, ln.strip()) or ())), "-")
             print(f"{tag} {caller} -> {callee} :: {at}")
     for n in sorted(d_old - d_new):
         print(f"DEEP- {n}")
     for n in sorted(d_new - d_old):
         print(f"DEEP+ {n}")
     return 0
+
+
+def _line_called(name: str, line: str) -> set:
+    """한 줄만의 호출 판정 — 파이썬은 그 줄 AST 로만 잰다(파싱 실패면 없음 · 이름 언급으로 돌아가지 않는다)."""
+    if name.endswith(".py"):
+        return _py_imports(line) | (_py_called(line) or set())
+    return called_code(name, line)
 
 
 def script_deep(root: Path, names: set):
@@ -782,6 +796,8 @@ def self_test() -> int:
         "scripts/namemid.py": 'TABLE = ["namelib.py"]  # namelib.py 는 표에만 적는다\n',
         "scripts/nametop.sh": 'python3 "$R/scripts/namemid.py"\n',
         "scripts/namemidsh.sh": 'cp "$R/scripts/namelib.py" "$T/x"\n# python3 namelib.py\n',
+        "scripts/cmtcall.sh": '# cmtlib.py 를 부른다\npython3 "$R/scripts/cmtlib.py"\n',   # 줄 근거 — 첫 언급(주석)이 아니라 호출 줄
+        "scripts/cmtlib.py": "x = 1\n",
         "scripts/nametop2.sh": 'bash "$R/scripts/namemidsh.sh"\n',
         "scripts/sublib.py": "x = 1\n",
         "scripts/submid.py": 'import subprocess, sys\nS = "scripts/sublib.py"\nsubprocess.run([sys.executable, S])\n',
@@ -914,12 +930,27 @@ def self_test() -> int:
         # F-1102 — 옛 판정(이름 언급)과 지금 판정(실제 호출)의 고리 차이 전체 · 같은 판정끼리는 0
         lost, added, _, _ = edge_diff(root, lambda n, t: named_code(t))
         same = edge_diff(root, called_code)
-        if ("namemid.py", "namelib.py") not in lost or added or same[:2] != ([], []):
+        want = [("namemid.py", "namelib.py"), ("namemidsh.sh", "namelib.py"), ("ringb.py", "ringa.py")]   # 한 이름을 둘이 부른다 — 표본이면 빠진다
+        if lost != want or added or same[:2] != ([], []):
             fails.append(f"f1102-edge-diff-full-set: lost {lost[:4]} · added {added[:3]} · same {same[:2]}")
         elif os.environ.get("FZ_SELFTEST_LIST"):
             print("  ok   f1102-edge-diff-full-set")
+        import contextlib
+        import io
+        (root / "old_none.py").write_text("def called_code(name, text):\n    return set()\n", encoding="utf-8")
+        (root / "notpy.md").write_text("# x\n", encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = edge_diff_cli(str(root / "old_none.py"), root)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            bad = edge_diff_cli(str(root / "notpy.md"), root)
+        line = next((ln for ln in buf.getvalue().splitlines() if ln.startswith("ADDED cmtcall.sh -> cmtlib.py")), "")
+        if rc != 0 or not line.endswith(':: 2: python3 "$R/scripts/cmtlib.py"') or bad != 2:
+            fails.append(f"f1102-edge-diff-cli: rc {rc} · {line!r} · 옛 판 아님 rc {bad}")
+        elif os.environ.get("FZ_SELFTEST_LIST"):
+            print("  ok   f1102-edge-diff-cli")
     fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
-    total = len(cases) + len(STEP_CASES) + 2 + PASS_CELLS
+    total = len(cases) + len(STEP_CASES) + 3 + PASS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
     print(f"self-test {total - len(fails)}/{total} passed")
