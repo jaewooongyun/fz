@@ -328,6 +328,7 @@ CheckoutBuilder → CheckoutInteractor → ProductUseCase → ProductRepository 
 
 탐색 완료 후 결과를 기록한다.
 - 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/search/search-result.md` + `index.md` 업데이트
+- ⛔ 저장 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_citation_context.py" --transcript ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl --doc {WORK_DIR}/search/search-result.md` — 문서의 `경로:줄` 인용 중 이 세션에서 그 줄이 Read · `cat -n` · `sed -n 'A,Bp'` · `awk 'NR>=A && NR<=B'` 결과로 돌아온 적 없는 것(grep 줄로만 봤거나 안 본 것)을 `미열람` 줄로 낸다. exit 1 = 그 줄을 범위로 열어 본 뒤 고치거나 인용을 뺀다 · 2 = 미측정(통과 아님). 아티팩트를 쓰지 않았으면 보고 본문을 `--doc -` 로 넘긴다(F-1009 — grep 한 줄로 본 코드의 동작을 단정했다)
 
 ## Gate: Search Complete
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?
