@@ -109,7 +109,7 @@ GIT_LOCAL_ENV = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_P
                  "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
                  "GIT_COMMON_DIR")
 PER_WORKTREE = ("index", "logs/HEAD", "rebase-merge", "rebase-apply", "sequencer", "refs/bisect", "refs/worktree",
-                "refs/rewritten")
+                "refs/rewritten", "config.worktree")   # config.worktree = 주 워크트리 전용 설정(core.worktree 등) — 링크된 워크트리 것은 관리 폴더에서 덮는다
 
 
 def child_env() -> dict:
@@ -743,6 +743,21 @@ def c_clone_drops_main_state(tmp):
     return rc == 0 and not (g / "MERGE_HEAD").exists(), f"rc {rc} · 복제본 MERGE_HEAD {(g / 'MERGE_HEAD').exists()}"
 
 
+def c_clone_drops_main_worktree_config(tmp):
+    # 주 워크트리 전용 설정(공용 폴더 config.worktree)의 core.worktree 가 복제본에 남으면 복제본 git 이 원본 파일을 읽고 쓴다
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, wt, _ = _repo(tmp, "r", env)
+    _git(main, "config", "extensions.worktreeConfig", "true", env=env)
+    _git(main, "config", "--worktree", "core.worktree", str(main), env=env)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|rev-parse|--show-toplevel"], env)
+    g = tmp / "wd" / "clone" / ".git"
+    top = f"out={(tmp / 'wd' / 'clone').resolve()}"
+    return rc == 0 and not (g / "config.worktree").exists() and top in log, \
+        f"rc {rc} · 복제본 config.worktree {(g / 'config.worktree').exists()} · {log.strip()[-200:]}"
+
+
 def c_bare_common_status_works(tmp):
     # 공용 폴더가 bare 저장소인 워크트리 — 복제본이 작업 트리로 돈다
     if _no_git():
@@ -809,6 +824,7 @@ CELLS = (("f957-kill-after-grace", c_kill_after_grace),
          ("f1052-clone-inherits-worktree-head-index-reflog", c_clone_inherits_worktree),
          ("f1052-git-env-scrubbed", c_git_env_scrubbed),
          ("f1052-clone-drops-main-worktree-state", c_clone_drops_main_state),
+         ("gr2-01-clone-drops-main-worktree-config", c_clone_drops_main_worktree_config),
          ("f1052-bare-common-status-works", c_bare_common_status_works))
 
 
