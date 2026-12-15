@@ -636,7 +636,7 @@ def lead_table_problems(art: str) -> list:
     lines = [ln.strip() for ln in sec.splitlines() if ln.strip()]
     if lines == ["없음"]:
         return []
-    rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in lines if ln.startswith("|") and not TABLE_SEP.match(ln)]
+    rows = [[c.strip() for c in re.split(r"(?<!\\)\|", ln.strip("|"))] for ln in lines if ln.startswith("|") and not TABLE_SEP.match(ln)]   # 칸 안 `\|` 는 나눔이 아니다(GR2-13)
     if not rows or [c.lower() for c in rows[0]] != LEAD_COLS or len(rows) == 1:
         return ["`## Lead 처분` 표가 `| id | 심각도 | 처분 | 재현 |` 머리와 행 하나 이상이 아니다 · 지적이 없으면 본문 `없음` 한 줄(F-1050)"]
     bad = []
@@ -1385,6 +1385,8 @@ def self_test() -> int:
         case("f1050-repro-other-row", lt(("L1", "정확성", "그대로", "-"), ("L2", "구조", "고침", "`python3 probe.py` → rc 0")) == VIOLATION, None)
         got = {"structure-keep": lt(("L3", "구조", "그대로", "-")), "correctness-fixed": lt(("L4", "정확성", "고침 S3", "-"))}
         case("f1050-other-severity-ok", set(got.values()) == {OK}, got)
+        got = lt(("L1", "정확성", "그대로", "`grep -c x f \\| wc -l` → rc 0"))
+        case("gr2-13-escaped-pipe-in-repro-ok", got == OK, got)   # 표 칸 안 파이프는 `\|` 로 쓴다 — 칸 나눔이 아니다
         got = {"missing": ra(non_ui, "없음", "", lead=False), "none": ra(non_ui, "없음", "## Lead 처분\n없음\n", lead=False),
                "bad-head": ra(non_ui, "없음", "## Lead 처분\n| 번호 | 등급 | 결정 | 근거 |\n|---|---|---|---|\n| L1 | 구조 | 고침 | - |\n", lead=False),
                "head-only": ra(non_ui, "없음", head, lead=False), "fenced": ra(non_ui, "없음", "```\n" + head + "| L1 | 구조 | 고침 | - |\n```\n", lead=False)}
