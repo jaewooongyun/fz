@@ -227,6 +227,8 @@ def coverage(uses, results, before):
             readers, outputs = plan
             lines = output_lines(text)
             numbered = [r for r in readers if r[2]]
+            if outputs > len(numbered):   # 번호 읽기 밖 출력 명령(grep -n 등)이 같은 호출에 있으면 번호 줄의 주인을 모른다(GR2-10)
+                numbered = []
             for ln in lines:
                 m = OUT_NUM.match(ln)
                 if not m:
@@ -370,6 +372,8 @@ def self_test() -> int:
     g = flagged([bash("awk '{printf \"%4d  %s\\n\", NR, $0}' src/a.py", "\n".join(f"{n:>4}  code" for n in range(1, 31)))],
                 "`src/a.py:12` · `src/a.py:31`")
     case("f1009-awk-whole-file-numbered-covers", g == ["src/a.py:31"], g)
+    g = flagged([bash("cat -n src/a.py | head -n 1; grep -n target src/b.py", "     1\tx\n45:target")], "`src/a.py:45`")
+    case("gr2-10-other-output-command-no-credit", g == ["src/a.py:45"], g)
     g = flagged([bash("awk 'NR>=1 && NR<=99 && /alpha/ {print NR\": \"$0}' src/a.py", "12: alpha()"),
                  bash("awk '/alpha/ {print NR\": \"$0}' src/b.py", "12: alpha()")], "`src/a.py:12` · `src/b.py:12`")
     case("f1009-awk-pattern-filter-no-cover", g == ["src/a.py:12", "src/b.py:12"], g)
