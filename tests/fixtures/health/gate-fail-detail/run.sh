@@ -113,8 +113,10 @@ fi
 # wave2 S17(F-1037) — validate 결과가 이 머신에 claude 가 깔렸는지에 달려 있어, 없을 때 미실행으로 남는지를 어느 셀도 고정하지 않았다
 FG_SRC="$(sed -n '/^chk_fz_guard() {/,/^}$/p' "$TREE/scripts/health-check.sh")"
 [ -n "$FG_SRC" ] || { echo "SETUP chk_fz_guard 본문을 뽑지 못했다"; exit 3; }
-FG="$TMP/fg"; mkdir -p "$FG/mods/fz-guard/hooks" "$FG/scripts" "$FG/modules" "$TMP/fakebin" || { echo "SETUP 가짜 트리 실패"; exit 3; }
-printf 'import sys\nprint("allowlist ok" if len(sys.argv) > 2 else "fake self-test 1/1 passed")\n' > "$FG/mods/fz-guard/hooks/guard.py"   # 인자 수로 가른다(플래그 낱말을 러너에 두면 배선 검사가 모드로 읽는다)
+FG="$TMP/fg"; FGH="$FG/mods/fz-guard/hooks"; mkdir -p "$FGH" "$FG/scripts" "$FG/modules" "$TMP/fakebin" || { echo "SETUP 가짜 트리 실패"; exit 3; }
+# 가짜 훅 경로를 디렉터리 변수로 쓴다 — 전체 경로 낱말을 적으면 선택기가 진짜 guard.py 를 이 러너 묶음에 넣고(경로 낱말 = 부름),
+# 그 self-test 표에 든 docs 글롭 문자열 때문에 docs 아래 문서 변경마다 이 health 러너가 골라진다(select prints-selection 재귀 단언)
+printf 'import sys\nprint("allowlist ok" if len(sys.argv) > 2 else "fake self-test 1/1 passed")\n' > "$FGH/guard.py"   # 인자 수로 가른다(플래그 낱말을 러너에 두면 배선 검사가 모드로 읽는다)
 printf 'echo "validate ok"\n' > "$FG/scripts/plugin_validate.sh"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/fakebin/claude"; chmod +x "$TMP/fakebin/claude"
 NOCLI_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -n "$d" ] && [ ! -x "$d/claude" ] && printf '%s:' "$d"; done)"
