@@ -53,6 +53,8 @@ friction 판정
   T12  도구 결과가 `PreToolUse:<도구> hook error:` 로 시작하고, 그 호출 **다음**의 같은 도구 · 같은 입력(키 정렬 JSON · 공백 정규화)
        호출이 오류 없는 결과로 돈 경우. 원인 키 = (도구, 거부 글 첫 마디 — 앞의 `[훅 명령]` 은 건너뛴다). 증거 = 거부 줄 · 재실행 줄.
        재실행 없음 · 다른 도구나 다른 입력의 재시도 · 다음 같은 호출도 실패면 후보 아님
+  T3   Step 산출물 검사(F-1089) — 앞 커밋(또는 경계) 뒤로 `check_evidence_slots.py --step-artifact` 호출 없이 들어간 `git commit` 마다
+       센 한 행(검사를 한 번도 부르지 않은 시도는 행 없음) · 비용 = 그런 커밋 수 · 증거 = 커밋 줄
   T14  반복 — Bash 명령(공백 정규화)이 같은 것 3회 이상 · 비용 = 횟수
   T14  전경(F-1031) — 시간 한도에 걸린 전경 호출마다 한 행(아래 `전경 한도 걸림` 판정과 같다 · 비용 = 호출 길이 초) ·
        걸림 밖 LONG_AGENT_SEC(10분 · T14 순차와 같은 임계) 이상 전경 호출 상위 3 행(AskUserQuestion 제외 · 길이 순). 경계 뒤 호출만
@@ -454,6 +456,29 @@ def fg_candidates(calls) -> list:
     return rows + [("session", "T14", f"긴 전경 호출 · {c[1]}", f"{c[3]:.0f} 초", f"L{c[0]}", UNCHECKED) for c in long]
 
 
+COMMIT_RX = re.compile(r"(?:^|[;&|(])\s*git(?:\s+-[Cc]\s+\S+)*\s+commit\b(?!-)", re.M)   # 명령 자리의 git commit — 인용 · 패턴 속 낱말은 앞이 구분자가 아니다
+STEP_ART_RX = re.compile(r"check_evidence_slots\.py\b.*--step-artifact\b")
+INIT_RX = re.compile(r"\bgit(?:\s+-[Cc]\s+\S+)*\s+init\b")   # 같은 명령에서 만든 임시 저장소 — 그 커밋은 작업 트리 커밋이 아니다
+
+
+def step_artifact_candidates(uses) -> list:
+    """T3 후보(F-1089) — 이 시도에서 `--step-artifact` 를 한 번이라도 불렀는데, 앞 커밋(또는 경계) 뒤로 그 검사 호출 없이 들어간
+    `git commit` 이 있으면 한 행(비용 = 그런 커밋 수 · 증거 = 그 커밋 줄). Step 산출물 칸 검사는 Lead 가 산출물을 쓰고 부를 때만 발화한다 —
+    횟수 대조는 뒤늦게 몰아 돌린 재검사가 수를 채워 생략을 가린다(실대화록: 생략 3 → 1). 검사를 한 번도 부르지 않은 시도는 행이 없다."""
+    cmds = [(n, bash_command(name, inp) or "") for n, _, name, inp in uses]
+    if not any(STEP_ART_RX.search(c) for _, c in cmds):
+        return []
+    bare, seen = [], False
+    for n, c in cmds:
+        if STEP_ART_RX.search(c):
+            seen = True
+        if COMMIT_RX.search(c) and not INIT_RX.search(c):
+            if not seen:
+                bare.append(n)
+            seen = False
+    return [("session", "T3", "Step 산출물 검사 없이 커밋", f"{len(bare)} 건", _lines(bare), UNCHECKED)] if bare else []
+
+
 def time_lines(rm, since, uses, results, events) -> list:
     """시간 줄 셋(F-1031 · F-1033) — `uses` 는 경계 뒤로 거른 호출 · `events` 는 read_transcript 의 사건 전부(경계는 여기서 본다)."""
     ep = {n: rm._epoch(stamp) for n, stamp, _ in events}
@@ -624,6 +649,7 @@ def cmd_friction(args) -> int:
         uses = [x for x in uses if at.get(x[0]) is not None and at[x[0]] >= since]
     cands = friction_candidates(prompts, uses, results)
     cands += fg_candidates(timed_calls({n: rm._epoch(stamp) for n, stamp, _ in events}, uses, results))
+    cands += step_artifact_candidates(uses)
     for wf_id, wf in runs:
         c = serial_candidate(wf_id, wf)
         if c:
@@ -1392,6 +1418,42 @@ def self_test() -> int:
         code, out = friction(tmp)
         expect(code == 0 and fg_rows(out) == [["session", "T14", "긴 전경 호출 · Agent", "700 초", "L2", UNCHECKED]], f"긴 호출 행: {out}")
 
+    def t3_rows(out):
+        return [c for c in cands_of(out) if c[1] == "T3"]
+
+    art = "python3 scripts/check_evidence_slots.py --step-artifact code/step-1.md"
+
+    def c_f1089_commit_row(tmp):   # F-1089 — 커밋 3 · 검사 1 → T3 한 행(차이 2 · 증거 = 커밋 줄 셋)
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": art}, 10), tres("a1", "ok", 11),
+                         tuse("a2", "Bash", {"command": "git -C /w commit -q -F m.txt"}, 20), tres("a2", "ok", 21),
+                         tuse("a3", "Bash", {"command": "git add x\ngit commit -m 'a'"}, 30), tres("a3", "ok", 31),
+                         tuse("a4", "Bash", {"command": "cd /w && git commit -q -F n.txt"}, 40), tres("a4", "ok", 41)])
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [["session", "T3", "Step 산출물 검사 없이 커밋", "2 건", "L6 · L8", UNCHECKED]], f"T3 행: {out}")
+
+    def c_f1089_late_recheck_row(tmp):   # 커밋 둘 뒤에 검사를 셋 몰아 돌려도(횟수는 검사가 많다) 검사 없이 들어간 둘째 커밋은 행에 남는다
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": art}, 10), tres("a1", "ok", 11),
+                         tuse("a2", "Bash", {"command": "git commit -q -F m.txt"}, 20), tres("a2", "ok", 21),
+                         tuse("a3", "Bash", {"command": "git commit -q -F n.txt"}, 30), tres("a3", "ok", 31),
+                         tuse("a4", "Bash", {"command": art}, 40), tres("a4", "ok", 41),
+                         tuse("a5", "Bash", {"command": art}, 50), tres("a5", "ok", 51)])
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [["session", "T3", "Step 산출물 검사 없이 커밋", "1 건", "L6", UNCHECKED]], f"늦은 재검사: {out}")
+
+    def c_f1089_no_row(tmp):   # 같은 수 · 검사 0 시도 · 인용 · 패턴 속 'git commit' · commit-tree · 같은 명령에서 init 한 임시 저장소 커밋 → T3 행 없음
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": art}, 10), tres("a1", "ok", 11),
+                         tuse("a2", "Bash", {"command": "git commit -q -F m.txt"}, 20), tres("a2", "ok", 21),
+                         tuse("a3", "Bash", {"command": "grep -n 'git commit' notes.md"}, 30), tres("a3", "ok", 31),
+                         tuse("a4", "Bash", {"command": "echo git commit-tree"}, 40), tres("a4", "ok", 41),
+                         tuse("a5", "Bash", {"command": "git commit-tree HEAD^{tree}"}, 50), tres("a5", "ok", 51),
+                         tuse("a6", "Bash", {"command": "git -C r init -q && git -C r -c user.name=t commit -qm b"}, 60), tres("a6", "ok", 61)])
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [], f"같은 수 · 인용: {out}")
+        transcript(tmp, [human("시작", timestamp=ts(0)), tuse("b1", "Bash", {"command": "git commit -m x"}, 10), tres("b1", "ok", 11),
+                         tuse("b2", "Bash", {"command": "git commit -m y"}, 20), tres("b2", "ok", 21)])
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [], f"검사 0 시도: {out}")
+
     def c_f1031_no_row(tmp):   # 걸림 0 · 짧은 호출 · 한도 문구를 인용한 짧은 호출 · 긴 사용자 답 대기 → 전경 행 없음 · `후보 0`
         transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": "grep -n x log"}, 10), tres("a1", f"3: {th6}", 12),
                          dict(ask("q1"), timestamp=ts(20)), answer("q1", "진행", 2000),
@@ -1755,7 +1817,7 @@ def self_test() -> int:
                      ("f1029-directive-not-t11", c_f1029_directive), ("f793-t5-counted", c_f793_t5),
                      ("f1031-fg-timeout-line", c_f1031_timeout_line),
                      ("f1031-fg-limit-candidate-row", c_f1031_limit_row), ("f1031-fg-long-candidate-row", c_f1031_long_row),
-                     ("f1031-no-hit-no-row", c_f1031_no_row), ("f1031-candidate-rows-multi-top3", c_f1031_multi_top3), ("f1033-serial-burst-line", c_f1033_burst_line),
+                     ("f1031-no-hit-no-row", c_f1031_no_row), ("f1089-commit-without-step-artifact-row", c_f1089_commit_row), ("f1089-no-row-equal-quoted-none", c_f1089_no_row), ("f1089-late-recheck-still-row", c_f1089_late_recheck_row), ("f1031-candidate-rows-multi-top3", c_f1031_multi_top3), ("f1033-serial-burst-line", c_f1033_burst_line),
                      ("f1033-parallel-not-serial", c_f1033_parallel_not_serial),
                      ("record-gap-warns", c_record_gap_warns),
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
