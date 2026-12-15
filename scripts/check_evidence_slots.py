@@ -71,10 +71,16 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
   안 된다(꼴 정본 modules/stack-skill.md). 삭제만 있는 diff · 비UI diff 는 조건 불성립이다. diff 를 못 읽거나 파일 머리 · hunk 가 없으면 ·
   감지 표가 없으면 · ② 의 토큰이 맞았는데 상태 줄을 못 읽으면 판정 불가(2). 작업 폴더 인자가 없으면 `SKIP` 줄을 찍고 3 — 저장 없이 진행한
   리뷰다(통과 아님 · 완료 보고에 건너뜀을 적는다). 실행 기록을 남기지 않는다.
+  ③ diff 와 무관하게 `## Lead 처분` 절이 있어야 한다 — `| id | 심각도 | 처분 | 재현 |` 표, Lead 지적이 없으면 본문 `없음` 한 줄. 심각도가
+  정확성(`정확성` · `거짓 통과` · `데이터`)이고 처분이 `그대로` · `관찰` · `다음 관측` 인 행은 같은 행 재현 칸에 백틱 명령과 결과(`rc N` ·
+  `exit N` · `출력: …`)가 함께, 또는 `재현 불가: <사유>` 가 있어야 한다(F-1050 — 낮춘 정확성 지적이 재현 없이 남았다).
+
+Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직후 — F-1051): `## 같은 판정에 닿는 다른 입력 꼴` 절이 있어야 하고 울타리 밖에
+  목록 항목 하나 이상이거나 `없음 — <사유>` 여야 한다. 작업 폴더 인자는 쓰지 않는다 · 파일이 없으면 판정 불가(2).
 
 exit code:
   0  PASS (`--third-path` 는 경로를 찍었다)
-  1  VIOLATION — 빠진 슬롯 · 형식 위반 · 대상 불일치 · 범위 언어 미덮임(`--lang-cover`) · 리뷰 산출물 칸 없음(`--review-artifact`)
+  1  VIOLATION — 빠진 슬롯 · 형식 위반 · 대상 불일치 · 범위 언어 미덮임(`--lang-cover`) · 리뷰 산출물 칸 없음(`--review-artifact`) · Step 칸 없음(`--step-artifact`)
   2  UNRUN — WORK_DIR 부재 · Tier 미상 · 표 파싱 실패 · 인자 오류 · diff 판독 실패. ⛔ 통과로 읽지 않는다
   3  UNDETERMINED — `--third-path` 에 `--skills` 가 없다(목록을 모르면 경로를 정하지 않는다) · `--lang-cover` 에 범위가 아직 없다
      · `--review-artifact` 에 작업 폴더가 없다(건너뜀)
@@ -135,6 +141,13 @@ VERIFY5_HEAD = re.compile(r"검증\s*5(?!\d)")
 STACK_SLOT_HEAD = re.compile(r"스택 스킬 판정")
 # 판정 문장이 아닌 줄(F-1055) — 제목 · 콜론으로 끝나는 소개 줄(`예시:`) · 빈 체크 칸 예시 · 표 구분 줄과 그 바로 위 머리 행
 NOT_VERDICT = re.compile(r"^\s*(?:#|[-*+]\s+\[ \])|[:：]\s*$")
+# Lead 처분 표(F-1050) · Step 산출물 입력 꼴 칸(F-1051)
+LEAD_HEAD, LEAD_COLS = re.compile(r"Lead 처분"), ["id", "심각도", "처분", "재현"]
+CORRECTNESS, KEEP_DISPOSITION = re.compile(r"정확성|거짓 통과|데이터"), re.compile(r"그대로|관찰|다음 관측")
+REPRO_CMD, REPRO_RESULT = re.compile(r"`[^`]+`"), re.compile(r"\b(?:rc|exit)\s*[=:]?\s*-?\d+\b|출력\s*[:：]\s*\S")
+UNREPRO = re.compile(r"재현 불가\s*[:：]\s*\S")
+STEP_SHAPES_HEAD = re.compile(r"같은 판정에 닿는 다른 입력 꼴")
+STEP_ITEM, NONE_REASON = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S"), re.compile(r"^\s*없음\s*[—–-]\s*\S")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 CALL_LINE = re.compile(r"\*\*호출\*\*:\s*`/?([^`\s]+)`")
 VERDICTS = ("hit", "clear")
@@ -612,6 +625,47 @@ def md_section(text: str, head):
     return None
 
 
+def lead_table_problems(art: str) -> list:
+    """F-1050 — `## Lead 처분` 표의 위반 문장들(울타리 밖 글 `art`). 정확성 지적을 낮춘 행은 같은 행에 재현 명령과 결과 또는 사유."""
+    sec = md_section(art, LEAD_HEAD)
+    if sec is None:
+        return ["`## Lead 처분` 절이 없다 — `| id | 심각도 | 처분 | 재현 |` 표 · Lead 지적이 없으면 본문 `없음` 한 줄(F-1050)"]
+    lines = [ln.strip() for ln in sec.splitlines() if ln.strip()]
+    if lines == ["없음"]:
+        return []
+    rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in lines if ln.startswith("|") and not TABLE_SEP.match(ln)]
+    if not rows or [c.lower() for c in rows[0]] != LEAD_COLS or len(rows) == 1:
+        return ["`## Lead 처분` 표가 `| id | 심각도 | 처분 | 재현 |` 머리와 행 하나 이상이 아니다 · 지적이 없으면 본문 `없음` 한 줄(F-1050)"]
+    bad = []
+    for r in rows[1:]:
+        if len(r) != 4:
+            bad.append(f"Lead 처분 행 칸이 넷이 아니다 — {' | '.join(r)[:80]!r}")
+        elif CORRECTNESS.search(r[1]) and KEEP_DISPOSITION.search(r[2]) and not (
+                UNREPRO.search(r[3]) or (REPRO_CMD.search(r[3]) and REPRO_RESULT.search(r[3]))):
+            bad.append(f"Lead 처분 {r[0]}: 정확성 지적을 '{r[2]}' 로 두면서 같은 행에 재현 명령(백틱)과 결과(rc · exit · 출력:) 또는 "
+                       "`재현 불가: <사유>` 가 없다(F-1050)")
+    return bad
+
+
+def step_artifact_check(path: str) -> int:
+    """F-1051 — Step 산출물의 `## 같은 판정에 닿는 다른 입력 꼴` 칸(울타리 밖 목록 · 사유 있는 없음)."""
+    if not os.path.isfile(path):
+        log(f"UNRUN: Step 산출물 없음 — {path} (경로를 확인한다 · 통과 아님)")
+        return UNRUN
+    import fz_readers   # 울타리 판독의 한 곳 — 인용한 예시 속 목록은 칸이 아니다
+    sec = md_section(fz_readers.outside_fences(open(path, encoding="utf-8", errors="replace").read()), STEP_SHAPES_HEAD)
+    if sec is None:
+        bad = "`## 같은 판정에 닿는 다른 입력 꼴` 절이 없다"
+    elif not any(STEP_ITEM.match(ln) or NONE_REASON.match(ln) for ln in sec.splitlines()):
+        bad = "`## 같은 판정에 닿는 다른 입력 꼴` 절에 울타리 밖 목록 항목도 `없음 — <사유>` 도 없다"
+    else:
+        bad = None
+    print(f"Step 산출물 칸 검사 — {os.path.basename(path)}")
+    if bad:
+        print(f"  ✗ {bad} — 새 판정 · 분기마다 인자 꼴 · 울타리 · ID 자릿수 · 병렬 · 상태 조합 중 해당하는 꼴을 적는다(F-1051)")
+    return VIOLATION if bad else OK
+
+
 def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> int:
     """F-1016 · F-1017 · F-1018 — 리뷰 산출물의 `검증 5` 절과 `스택 스킬 판정` 칸. 두 조건은 따로 잰다(모듈 docstring) · scanner = 시험용 risk_scan.py 경로."""
     if not os.path.isdir(work):
@@ -674,7 +728,8 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
         miss = [r for r in need if not any(r in c[0] for c in rows)]
         if rows and miss:
             bad.append(f"스택 스킬 판정에 감지 표가 고른 참조가 빠졌다 — {', '.join(miss)}")
-    print(f"리뷰 산출물 칸 검사 — 검증 5 {'요구' if views else '불요'} · 스택 스킬 판정 {'요구' if need_slot else '불요'}"
+    bad += lead_table_problems(art)
+    print(f"리뷰 산출물 칸 검사 — 검증 5 {'요구' if views else '불요'} · 스택 스킬 판정 {'요구' if need_slot else '불요'} · Lead 처분 요구"
           f" (감지 표 {', '.join(refs) or '없음'} · 스택 스킬 {stack or '-'})")
     for b in bad:
         print(f"  ✗ {b}")
@@ -1234,23 +1289,24 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as t2:
         seq = iter(range(10 ** 6))
 
-        def rv(diff, stack, art, tools=True):
-            """작업 폴더 하나 — review/diff.patch(None 이면 없음) · review/self-review.md · evidence/tools.md(스택 스킬 값)."""
+        def rv(diff, stack, art, tools=True, lead=True):
+            """작업 폴더 하나 — review/diff.patch(None 이면 없음) · review/self-review.md · evidence/tools.md(스택 스킬 값).
+            lead = 산출물 끝에 `## Lead 처분` · `없음` 을 붙인다(F-1050 — 다른 칸을 재는 셀이 그 칸 하나로 떨어지지 않게)."""
             d = os.path.join(t2, f"r{next(seq)}")
             os.makedirs(os.path.join(d, "review"))
             os.makedirs(os.path.join(d, "evidence"))
             if diff is not None:
                 open(os.path.join(d, "review", "diff.patch"), "w").write(diff)
             if art is not None:
-                open(os.path.join(d, "review", "self-review.md"), "w").write(art)
+                open(os.path.join(d, "review", "self-review.md"), "w").write(art + ("\n## Lead 처분\n없음\n" if lead else ""))
             if tools:
                 open(os.path.join(d, "evidence", "tools.md"), "w").write(
                     f"[Serena 미사용 — 시험] · context7 목록✓ · sc 목록✓ · seq 목록✓ · pr-review 목록✓ · 스택 스킬 {stack}\n")
             return d, os.path.join(d, "review", "self-review.md")
 
-        def ra(diff, stack, art, tools=True, scanner=None):
+        def ra(diff, stack, art, tools=True, scanner=None, lead=True):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                return review_artifact_check(*rv(diff, stack, art, tools), scanner=scanner)
+                return review_artifact_check(*rv(diff, stack, art, tools, lead), scanner=scanner)
 
         got = {"no-slot": ra(conc, conc_skill, ""), "slot": ra(conc, conc_skill, slot(conc)), "head-only": ra(conc, conc_skill, "## 스택 스킬 판정\n")}
         case("f1018-stack-token-needs-stack-slot", got == {"no-slot": VIOLATION, "slot": OK, "head-only": VIOLATION}, got)
@@ -1306,6 +1362,46 @@ def self_test() -> int:
                "checked": ra(view, "없음", "## 검증 5\n- [x] @State 흐름 확인 — 바인딩 한 곳\n"), "plain": ra(view, "없음", v5),
                "table-row": ra(view, "없음", "## 검증 5\n| 항목 | 판정 |\n|---|---|\n| body 구조 | clear |\n")}
         case("f1055-verify5-sentence-ok", set(got.values()) == {OK}, got)
+        # F-1050 — Lead 처분 표: 정확성 지적을 낮춘 행은 같은 행에 재현 명령과 결과(또는 재현 불가 사유) · 조건과 무관한 diff(비UI)로 그 칸만 잰다
+        head = "## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n"
+        lt = lambda *rows: ra(non_ui, "없음", head + "".join(f"| {' | '.join(r)} |\n" for r in rows), lead=False)   # noqa: E731
+        case("f1050-correctness-keep-no-repro", lt(("L1", "정확성(거짓 통과)", "그대로", "-")) == VIOLATION, lt(("L1", "정확성(거짓 통과)", "그대로", "-")))
+        case("f1050-observe-no-repro-violation", lt(("L1", "데이터 손실", "관찰", "도달 미검증")) == VIOLATION, None)
+        case("f1050-next-observe-no-repro-violation", lt(("L1", "거짓 통과", "F-957 다음 관측", "")) == VIOLATION, None)
+        case("f1050-command-only-violation", lt(("L1", "정확성", "그대로", "`python3 probe.py`")) == VIOLATION, None)
+        case("f1050-result-only-violation", lt(("L1", "정확성", "그대로", "rc 0 · status killed-after-verdict")) == VIOLATION, None)
+        got = {"rc": lt(("L1", "정확성", "그대로", "`python3 probe.py` → rc 0")), "exit": lt(("L1", "정확성", "관찰", "`bash run.sh` exit 1")),
+               "out": lt(("L1", "거짓 통과", "다음 관측", "`grep -c x f` 출력: 3"))}
+        case("f1050-repro-same-row-ok", set(got.values()) == {OK}, got)
+        case("f1050-unreproducible-reason-ok", lt(("L1", "정확성", "그대로", "재현 불가: 실제 러너의 묶음 사이 무출력 길이가 필요")) == OK, None)
+        got = {"bare": lt(("L1", "정확성", "그대로", "재현 불가")), "colon": lt(("L1", "정확성", "그대로", "재현 불가:"))}
+        case("f1050-unreproducible-no-reason-violation", set(got.values()) == {VIOLATION}, got)
+        case("f1050-repro-other-row", lt(("L1", "정확성", "그대로", "-"), ("L2", "구조", "고침", "`python3 probe.py` → rc 0")) == VIOLATION, None)
+        got = {"structure-keep": lt(("L3", "구조", "그대로", "-")), "correctness-fixed": lt(("L4", "정확성", "고침 S3", "-"))}
+        case("f1050-other-severity-ok", set(got.values()) == {OK}, got)
+        got = {"missing": ra(non_ui, "없음", "", lead=False), "none": ra(non_ui, "없음", "## Lead 처분\n없음\n", lead=False),
+               "bad-head": ra(non_ui, "없음", "## Lead 처분\n| 번호 | 등급 | 결정 | 근거 |\n|---|---|---|---|\n| L1 | 구조 | 고침 | - |\n", lead=False),
+               "head-only": ra(non_ui, "없음", head, lead=False), "fenced": ra(non_ui, "없음", "```\n" + head + "| L1 | 구조 | 고침 | - |\n```\n", lead=False)}
+        case("f1050-table-missing", got == {"missing": VIOLATION, "none": OK, "bad-head": VIOLATION, "head-only": VIOLATION, "fenced": VIOLATION}, got)
+        # 사건 줄(lead-review L2 — 'killed-after-verdict rc 0 … 그대로 · F-957 다음 관측에서 본다')을 표 꼴로 옮겼다
+        case("f1050-incident-replay", lt(("L2", "정확성(거짓 통과 — 묶음 통과 줄 뒤 무출력 30초면 killed-after-verdict rc 0)",
+                                          "그대로 · F-957 다음 관측에서 본다", "도달 미검증")) == VIOLATION, None)
+        # F-1051 — Step 산출물 '같은 판정에 닿는 다른 입력 꼴' 칸(--step-artifact)
+        def sa(text):
+            f = os.path.join(t2, f"step-{next(seq)}.md")
+            open(f, "w").write(text)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return step_artifact_check(f)
+        sh = "## 같은 판정에 닿는 다른 입력 꼴\n"
+        case("f1051-step-section-missing", sa("# S1\n## 기각한 위험\n없음\n") == VIOLATION, None)
+        got = {"blank": sa(sh + "\n"), "empty-item": sa(sh + "- \n"), "bare-none": sa(sh + "없음\n")}
+        case("f1051-step-empty-list", set(got.values()) == {VIOLATION}, got)
+        case("f1051-step-fenced-list", sa(sh + "```\n- 인자 꼴: 반복 플래그\n```\n") == VIOLATION, None)
+        got = {"dash": sa(sh + "- 인자 꼴: `--x` 반복 → 마지막 값\n"), "num": sa(sh + "1. 울타리: 목록 안 울타리\n"),
+               "then-next": sa(sh + "- 병렬: 두 실행이 같은 캐시\n## 다음\n")}
+        case("f1051-step-list-ok", set(got.values()) == {OK}, got)
+        got = {"dash": sa(sh + "없음 — 새 판정 · 분기가 없다(문서만 바꿨다)\n"), "hyphen": sa(sh + "없음 - 셀 이름만 바꿨다\n")}
+        case("f1051-step-none-reason-ok", set(got.values()) == {OK}, got)
         got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "state": ra(state_plain, "없음", ""),
                "view-name-no-token": ra(view_named, "없음", "")}
         got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
@@ -1331,6 +1427,14 @@ def self_test() -> int:
         w18, a18 = rv(view, "없음", "## 검증 5: UI/UX\n예시:\n```markdown\n- body 구조 변경 — 레이아웃 영향 clear\n```\n")   # 소개 줄 + 울타리 예시뿐
         r18 = cli(w18, "--review-artifact", a18)
         case("f1018-review-artifact-incident-shape", r18[0] == VIOLATION and "판정 문장" in r18[1], r18)
+        full = ("# S3 — 같은 러너 한 번만\n\n## 바꾼 것\n- run_runners.py --once\n\n## 기각한 위험\n- `R-1` — 캐시 경쟁 · 근거: 게이트마다 새 폴더 · 재현: 셀\n\n"
+                "## 같은 판정에 닿는 다른 입력 꼴\n- 인자 꼴: 같은 러너를 다른 인자로 → 열쇠가 다르다\n- 병렬: 두 게이트가 같은 캐시 → 게이트마다 폴더\n")
+        fs, fv = os.path.join(t2, "step-full.md"), os.path.join(t2, "step-cut.md")
+        open(fs, "w").write(full)
+        open(fv, "w").write(full.split("## 같은 판정에 닿는 다른 입력 꼴")[0])
+        ok_s, bad_s = cli("--step-artifact", fs), cli("--step-artifact", fv)
+        case("f1051-cli-step-artifact-ok", ok_s[0] == OK, ok_s)
+        case("f1051-cli-step-artifact-violation", bad_s[0] == VIOLATION and "같은 판정에 닿는 다른 입력 꼴" in bad_s[1], bad_s)
         case("f1018-no-workdir-skip-reported", skip[0] == UNDETERMINED and skip[1].startswith("SKIP") and gone[0] == UNRUN, (skip, gone))
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
@@ -1356,6 +1460,7 @@ def main() -> int:
     ap.add_argument("--review-artifact", metavar="FILE",
                     help="리뷰 산출물(self-review.md)의 `검증 5` 절 · `스택 스킬 판정` 칸 — diff 토큰으로 요구를 정한다(F-1016 · F-1017 · F-1018 · 실행 기록 없음)")
     ap.add_argument("--diff", help="--review-artifact 의 diff — 기본 <WORK_DIR>/review/diff.patch")
+    ap.add_argument("--step-artifact", help="Step 산출물(step-N.md)의 '같은 판정에 닿는 다른 입력 꼴' 칸만 본다 — 작업 폴더 인자 불요(F-1051)")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -1366,6 +1471,8 @@ def main() -> int:
             log("UNDETERMINED: --skills 가 없다 — Lead 스킬 목록의 sc: 이름들을 넘긴다(하나도 없으면 빈 값 \"\")")
             return UNDETERMINED
         return OK
+    if a.step_artifact is not None:
+        return step_artifact_check(a.step_artifact)
     if a.review_artifact is not None and not a.work_dir:
         print("SKIP: 작업 폴더 없음 — 리뷰 산출물 칸 검사를 건너뛴다(저장 없이 진행한 리뷰 · 통과 아님 — 완료 보고에 건너뜀을 적는다)")
         return UNDETERMINED
