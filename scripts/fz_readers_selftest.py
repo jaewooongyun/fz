@@ -81,6 +81,29 @@ def c_fence_unclosed_masks_rest():
     assert fence_mask(["a", "~~~", "b", "c"]) == [False, True, True, True]
 
 
+def c_f1054_indented_backtick_not_fence():   # F-1054 — 목록 밖 네 칸 들여쓴 백틱은 들여쓴 코드 · 열린 울타리 안 들여쓴 백틱은 닫지 않는다
+    t = ["산출물", "", "    ```", "    인용한 한 줄", "", "## 검증 5", "- 판정 문장"]
+    assert fence_mask(t) == [False] * 7, fence_mask(t)
+    t = ["```", "    ```", "## 예시 제목", "| 예 | 시 |", "```", "밖"]
+    assert fence_mask(t) == [True] * 5 + [False], fence_mask(t)
+    assert fence_mask(["\t```", "x"]) == [False, False]   # 탭 = 네 칸
+
+
+def c_f1054_list_fence_kept():   # F-1054 — 목록 항목 본문 칸에서 세 칸 안쪽 울타리는 울타리 · 항목이 끝나면 다시 0칸 기준
+    t = ["- 항목", "  ```", "  ## 예시", "  ```", "밖"]
+    assert fence_mask(t) == [False, True, True, True, False], fence_mask(t)
+    t = ["1. 바깥", "   - 안쪽", "", "       ```", "       x", "       ```", "끝", "    ```", "y"]
+    assert fence_mask(t) == [False, False, False, True, True, True, False, False, False], fence_mask(t)
+    t = ["- 항목", "  ```", "  x", "```"]   # 닫는 줄은 연 자리보다 얕아도 닫는다(세 칸 안쪽 · 작성자 의도)
+    assert fence_mask(t) == [False, True, True, True], fence_mask(t)
+
+
+def c_f1054_line_count_preserved():   # F-1054 — 판독을 바꿔도 줄 수 · 줄 번호는 그대로다
+    t = "a\n    ```\n- b\n  ```\n  c\n  ```\n```\n    ```\nd\n```\ne"
+    assert len(outside_fences(t).split("\n")) == len(t.split("\n"))
+    assert unfenced_lines(t) == [(1, "a"), (2, "    ```"), (3, "- b"), (11, "e")], unfenced_lines(t)
+
+
 # 실제 대화록(2026-12 · 42세션)에서 잰 꼴의 키 구성 — 값은 합성
 HUMAN_USER = {"type": "user", "origin": {"kind": "human"}, "promptId": "p1", "message": {"role": "user", "content": "고쳐줘"}}
 HUMAN_QUEUED = {"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "human"}, "humanTurn": True,
@@ -188,7 +211,9 @@ CELLS = (("fm-same-line-value", c_fm_same_line_value), ("fm-comment-rule", c_fm_
          ("fm-body-split", c_fm_body_split), ("fm-close-offsets", c_fm_close_offsets),
          ("fence-indented-in-list", c_fence_indented_in_list),
          ("fence-backtick-info-inline", c_fence_backtick_info_inline), ("fence-closer-rule", c_fence_closer_rule),
-         ("fence-unclosed-masks-rest", c_fence_unclosed_masks_rest), ("human-origin-shapes", c_human_origin_shapes),
+         ("fence-unclosed-masks-rest", c_fence_unclosed_masks_rest), ("f1054-indented-backtick-not-fence", c_f1054_indented_backtick_not_fence),
+         ("f1054-list-fence-kept", c_f1054_list_fence_kept), ("f1054-line-count-preserved", c_f1054_line_count_preserved),
+         ("human-origin-shapes", c_human_origin_shapes),
          ("human-typed-pasted-args", c_human_typed_pasted_args), ("human-old-format-tag", c_human_old_format_tag),
          ("squash-multiline-quoted", c_squash_multiline_quoted), ("journal-order", c_journal_order),
          ("fm-folded", c_fm_folded), ("fm-value-written-blank", c_fm_value_written_blank),

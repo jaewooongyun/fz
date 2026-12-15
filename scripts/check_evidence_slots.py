@@ -64,7 +64,8 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
 리뷰 산출물 칸(`--review-artifact <파일>` · fz-review 완료 절이 self-review.md 를 쓴 직후 — F-1016 · F-1017 · F-1018): diff(`--diff` · 기본
   `<WORK_DIR>/review/diff.patch`)의 추가 줄을 `skills/fz-peer-review/scripts/risk_scan.py` 의 hunk 판독으로 읽는다(자기 위치 기준 적재 — cwd 무관).
   두 조건은 따로다. ① `.swift` 추가 줄에 View 준수(SwiftUI View · ViewModifier · UIKit 뷰 · 셀 상속) · body 토큰(`var body` · `func body(` ·
-  `some View`) · `@State` · `@Binding` 이 있으면 `검증 5` 제목 절(본문 있음)이 있어야 한다 — 파일 이름은 보지 않는다. ② 감지 표(`plugin_refs` —
+  `some View`) · `@State` · `@Binding` 이 있으면 `검증 5` 제목 절에 울타리 밖 판정 문장이 있어야 한다 — 제목 · 콜론으로 끝나는 소개 줄 ·
+  빈 체크 칸(`- [ ]`) · 표 구분 줄 · 울타리 속 예시는 판정이 아니다(F-1055). 파일 이름은 보지 않는다. ② 감지 표(`plugin_refs` —
   modules/plugin-refs.md § 자동 감지 트리거)가 맞고 `evidence/tools.md` 첫 줄의 스택 스킬이 `없음` 이 아니면 `스택 스킬 판정` 제목 절에
   `| 참조 | 항목 | hit|clear |` 행이 있어야 하고, 상태 줄에 이름이 있는 스킬(plugin-refs.md 각 절의 `**호출**`)이 맡는 참조 항목이 행에서 빠지면
   안 된다(꼴 정본 modules/stack-skill.md). 삭제만 있는 diff · 비UI diff 는 조건 불성립이다. diff 를 못 읽거나 파일 머리 · hunk 가 없으면 ·
@@ -132,6 +133,9 @@ VIEW_TOKEN = re.compile(r"\b(?:struct|class|enum|extension|actor)\s+[\w.]+(?:<[^
                         r"|\bvar\s+body\s*:|\bfunc\s+body\s*\(|\bsome\s+View\b|@(?:State|Binding)\b")
 VERIFY5_HEAD = re.compile(r"검증\s*5(?!\d)")
 STACK_SLOT_HEAD = re.compile(r"스택 스킬 판정")
+# 판정 문장이 아닌 줄(F-1055) — 제목 · 콜론으로 끝나는 소개 줄(`예시:`) · 빈 체크 칸 예시 · 표 구분 줄과 그 바로 위 머리 행
+NOT_VERDICT = re.compile(r"^\s*(?:#|[-*+]\s+\[ \])|[:：]\s*$")
+TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 CALL_LINE = re.compile(r"\*\*호출\*\*:\s*`/?([^`\s]+)`")
 VERDICTS = ("hit", "clear")
 
@@ -639,8 +643,12 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
     import fz_readers   # 울타리 판독의 한 곳 — 산출물이 인용한 예시(``` 울타리) 속 제목 · 표는 판정 칸이 아니다
     art = fz_readers.outside_fences(open(artifact, encoding="utf-8", errors="replace").read())
     bad = []
-    if views and not (md_section(art, VERIFY5_HEAD) or "").strip():
-        bad.append(f"`검증 5` 절이 없거나 비었다 — diff 추가 줄에 View 준수 · body 토큰이 있다({', '.join(views[:3])}) · 제목 줄 `## 검증 5 …` 아래에 판정을 적는다")
+    body = (md_section(art, VERIFY5_HEAD) or "").splitlines()
+    v5 = [ln for i, ln in enumerate(body) if ln.strip() and not NOT_VERDICT.search(ln) and not TABLE_SEP.match(ln)
+          and not (i + 1 < len(body) and TABLE_SEP.match(body[i + 1]))]
+    if views and not v5:
+        bad.append(f"`검증 5` 절이 없거나 판정 문장이 없다 — diff 추가 줄에 View 준수 · body 토큰이 있다({', '.join(views[:3])}) · 제목 줄 `## 검증 5 …` "
+                   "아래 울타리 밖에 항목마다 판정을 적는다(소개 줄 · 빈 체크 칸 · 울타리 속 예시는 판정이 아니다 · F-1055)")
     stack = None
     if refs:
         tools = os.path.join(work, "evidence", "tools.md")
@@ -1278,6 +1286,26 @@ def self_test() -> int:
         got = {"fenced-both": ra(view, ui_skill, fence(v5 + slot(view))), "fenced-v5": ra(view, ui_skill, fence(v5) + slot(view)),
                "fenced-slot": ra(view, ui_skill, v5 + fence(slot(view))), "outside": ra(view, ui_skill, v5 + slot(view) + fence("## 검증 5\n| a | b | hit |\n"))}
         case("f1016-fenced-example-not-slot", got == {"fenced-both": VIOLATION, "fenced-v5": VIOLATION, "fenced-slot": VIOLATION, "outside": OK}, got)
+        # 목록 항목 안 울타리(다섯 칸) — 속 예시는 0칸에 적었다: 목록 칸을 모르는 판독은 여는 줄을 들여쓴 코드로 읽어 예시를 칸으로 센다
+        lst = "1. 예시:\n\n     ```\n## 검증 5\n- body 구조 변경 — clear\n" + slot(view) + "     ```\n"
+        got = {"indented-then-v5": ra(view, "없음", "인용한 출력:\n\n    ```\n    한 줄\n\n" + v5),
+               "indented-then-both": ra(view, ui_skill, "    ```\n" + v5 + slot(view))}
+        case("f1054-indented-code-then-verify5-ok", got == {"indented-then-v5": OK, "indented-then-both": OK}, got)
+        got = {"list-example": ra(view, ui_skill, lst), "list-example-then-real": ra(view, ui_skill, lst + v5 + slot(view))}
+        case("f1054-list-fence-example-not-slot", got == {"list-example": VIOLATION, "list-example-then-real": OK}, got)
+        got = {"intro-fence": ra(view, "없음", "## 검증 5\n예시:\n```markdown\n- body 구조 변경 — clear\n```\n"),
+               "head-fence": ra(view, "없음", "## 검증 5\n```\n- body 구조 변경 — clear\n```\n")}
+        case("f1055-verify5-needs-sentence", set(got.values()) == {VIOLATION}, got)
+        got = {"boxes": ra(view, "없음", "## 검증 5\n```\n- [ ] body 구조\n```\n- [ ] @State 흐름\n* [ ] 리스너 해제\n"),
+               "table-head": ra(view, "없음", "## 검증 5\n| 항목 | 판정 |\n|---|---|\n"), "sub-head": ra(view, "없음", "## 검증 5\n### 세부\n")}
+        case("f1055-verify5-example-only-violation", set(got.values()) == {VIOLATION}, got)
+        got = {"sibling": ra(view, "없음", "## 검증 5\n\n## 판정\n- body 구조 변경 — clear\n"),
+               "child": ra(view, "없음", "## 검증 5\n\n### 세부\n- body 구조 변경 — clear\n")}
+        case("f1055-verify5-next-section-only-violation", got == {"sibling": VIOLATION, "child": OK}, got)
+        got = {"mixed": ra(view, "없음", "## 검증 5\n예시:\n```\n- [ ] x\n```\n- body 구조 변경 — 레이아웃 영향 clear\n"),
+               "checked": ra(view, "없음", "## 검증 5\n- [x] @State 흐름 확인 — 바인딩 한 곳\n"), "plain": ra(view, "없음", v5),
+               "table-row": ra(view, "없음", "## 검증 5\n| 항목 | 판정 |\n|---|---|\n| body 구조 | clear |\n")}
+        case("f1055-verify5-sentence-ok", set(got.values()) == {OK}, got)
         got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "state": ra(state_plain, "없음", ""),
                "view-name-no-token": ra(view_named, "없음", "")}
         got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
@@ -1296,6 +1324,13 @@ def self_test() -> int:
         case("f1018-hunk-reader-any-cwd", miss[0] == VIOLATION and "검증 5" in miss[1] and ok[0] == OK, (miss, ok))
         skip = cli("--review-artifact", a0)
         gone = cli(os.path.join(t2, "no-such-dir"), "--review-artifact", a0)
+        # F-1016 · F-1018 을 partial 로 남긴 산출물 꼴 재생(CLI) — 앞 판은 둘 다 exit 0(거짓 통과)이었다
+        w16, a16 = rv(view, ui_skill, v5 + "예시:\n```markdown\n    ```\n" + slot(view) + "```\n")   # 열린 울타리 안 네 칸 백틱 뒤 예시 표
+        r16 = cli(w16, "--review-artifact", a16)
+        case("f1016-review-artifact-incident-shape", r16[0] == VIOLATION and "스택 스킬 판정" in r16[1], r16)
+        w18, a18 = rv(view, "없음", "## 검증 5: UI/UX\n예시:\n```markdown\n- body 구조 변경 — 레이아웃 영향 clear\n```\n")   # 소개 줄 + 울타리 예시뿐
+        r18 = cli(w18, "--review-artifact", a18)
+        case("f1018-review-artifact-incident-shape", r18[0] == VIOLATION and "판정 문장" in r18[1], r18)
         case("f1018-no-workdir-skip-reported", skip[0] == UNDETERMINED and skip[1].startswith("SKIP") and gone[0] == UNRUN, (skip, gone))
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1

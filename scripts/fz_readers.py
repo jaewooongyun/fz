@@ -184,21 +184,42 @@ def value_blank(value) -> bool:
 FENCE_LINE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 
 
+LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)")
+
+
+def _indent(ln: str) -> int:
+    return len(ln) - len(ln.lstrip(" "))
+
+
 def fence_mask(lines) -> list:
-    """줄 목록 → 줄마다 울타리 안인가(여닫는 줄 포함)."""
-    out, fence = [], None
-    for ln in lines:
-        m = FENCE_LINE.match(ln)
-        if fence is None:
-            if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-                fence = m.group(1)
-                out.append(True)
-            else:
-                out.append(False)
-        else:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
+    """줄 목록 → 줄마다 울타리 안인가(여닫는 줄 포함).
+
+    울타리는 그 줄을 담은 목록 항목의 본문 칸(목록 밖이면 0칸)에서 세 칸 안쪽으로 들여쓴 줄만 연다 — 목록 밖 네 칸 이상 들여쓴
+    백틱 줄은 들여쓴 코드다(F-1054 · CommonMark 0.31 § fenced code blocks). 닫는 줄도 연 자리에서 세 칸 안쪽이어야 한다 — 열린
+    울타리 안 들여쓴 백틱 줄은 닫지 않는다. 목록 칸은 빈 줄이 아닌 줄의 들여쓰기가 항목 본문 칸보다 얕아지면 끝난다(게으른 이어짐은
+    목록 끝으로 읽는다 · 탭은 네 칸).
+    """
+    out, fence, base, items = [], None, 0, []
+    for raw in lines:
+        ln = raw.expandtabs(4)
+        ind, m = _indent(ln), FENCE_LINE.match(ln)
+        if fence is not None:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip() and ind <= base + 3:
                 fence = None
             out.append(True)
+            continue
+        if ln.strip():
+            while items and ind < items[-1]:
+                items.pop()
+        box = items[-1] if items else 0
+        li = LIST_ITEM.match(ln) if ind - box <= 3 else None
+        if li:
+            items.append(len(li.group(0)) if li.group(0)[-1] in " \t" else len(li.group(0)) + 1)
+        elif m and ind - box <= 3 and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence, base = m.group(1), box
+            out.append(True)
+            continue
+        out.append(False)
     return out
 
 

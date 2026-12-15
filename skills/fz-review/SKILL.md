@@ -295,7 +295,7 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 
 ### 검증 5: UI/UX Refactoring Safety
 
-발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017) — 리뷰 산출물에 `검증 5` 제목 절을 둔다(Phase 7 검사기):
+발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017) — 리뷰 산출물에 `검증 5` 제목 절을 두고 그 절 울타리 밖에 항목마다 판정 문장을 적는다. 제목 · 소개 줄(`…:`) · 빈 체크 칸 · 머리 행만 있는 표 · 울타리 속 예시는 판정이 아니다(Phase 7 검사기 · F-1055):
 
 ```
 검증 항목:
