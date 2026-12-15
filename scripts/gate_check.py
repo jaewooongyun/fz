@@ -676,13 +676,14 @@ def tree_fingerprint(cwd):
         if d is None:
             return None
         parts.append(f"{e[3:]}={d}")
-    return sha(head + "|" + "|".join(sorted(parts)))
+    return sha(head + "|" + sha(staged) + "|" + "|".join(sorted(parts)))   # 색인(ls-files -s)도 — 스테이징만 바뀌어도 지문이 달라진다(GR2-04)
 
 
 # F-1056 — `--reverify` 재사용 판정. CHECK 가 맨 앞에서 구현 루트로 옮기면 원장 cwd 는 입력이 아니다(지문은 구현 루트만 잰다)
 CD_IMPL_RE = re.compile(r'^\s*(?:set\s+-[a-z]+\s*;\s*)?(?:export\s+\w+=[^\s;]*\s*;\s*)*cd\s+"?\$\{?FZ_IMPL_ROOT\}?"?\s*(?:\|\|\s*exit\s+\d+\s*)?;')
 _ABS_PATH_RE = re.compile(r"""(?:^|[\s"'=(:<>|;`])(/[^\s"';|&)`]*)""")
 _HOME_RE = re.compile(r"""(?:^|[\s"'=(:])~""")
+_PARENT_RE = re.compile(r"""(?:^|[\s"'=(:<>|;`/])\.\.(?:/|$|[\s"';|&)`])""")
 _VAR_REF_RE = re.compile(r"\$\{?([A-Za-z_]\w*)")
 _VAR_DEF_RES = (re.compile(r"(?:^|[\s;&|({])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)="),
                 re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\b"), re.compile(r"\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)"))
@@ -699,6 +700,8 @@ def check_external_inputs(check: str) -> list:
     out = [p for p in _ABS_PATH_RE.findall(check) if p not in ("/dev/null", "/dev/stderr", "/dev/stdout")]
     if _HOME_RE.search(check):
         out.append("~")
+    if _PARENT_RE.search(check):
+        out.append("..")   # 트리 밖 형제 파일을 상대 경로로 읽는다 — 지문이 덮지 않는다(GR2-03)
     defined = {n for rx in _VAR_DEF_RES for n in rx.findall(check)} | {"FZ_IMPL_ROOT"}
     out += sorted({"$" + n for n in _VAR_REF_RE.findall(check)} - {"$" + n for n in defined})
     return out
@@ -717,7 +720,7 @@ def reuse_tree(gate, cwd: str, env) -> str | None:
     return sha("|".join(parts))
 
 
-def reuse_pass(gate, ledger, cwd: str, env) -> bool:
+def reuse_pass(gate, ledger, cwd: str, env, tree) -> bool:
     """`--reverify` 가 이 met 게이트를 다시 돌리지 않아도 되는가(F-1056) — 다섯 조건이 모두 참일 때만.
 
     1. SIDE_EFFECTS none · tmp  2. 승인 도장이 있고 마지막 check 사건이 PASS · 그 계약이 지금 도장과 같음
@@ -735,7 +738,7 @@ def reuse_pass(gate, ledger, cwd: str, env) -> bool:
     ev = parse_evidence(gate.attrs.get("EVIDENCE", ""))
     if not ev.get("tree") or ev.get("cwd") != ev_enc(cwd) or ev.get("env") != env_fingerprint():
         return False
-    return ev["tree"] == reuse_tree(gate, cwd, env)
+    return ev["tree"] == tree   # tree = 호출자가 실행 직전에 잰 reuse_tree(못 재면 None — 다시 돈다)
 
 
 def tail(text: str, limit: int = 240) -> str:
@@ -1808,12 +1811,6 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             stamp_only += 1
             print(f"  ONCE  {gate.id}: 1회성 게이트 — --reverify 가 다시 돌리지 않는다(기록 판정 · {gate.attrs['ONCE']} · F-235)")
             continue
-        # F-1056 — 같은 계약 · 같은 트리 지문 위 마지막 PASS 는 다시 돌리지 않는다. `--only` 로 이름을 댄 게이트는 늘 돈다
-        if mode == "reverify" and state == "met" and not only and reuse_pass(gate, ledger, resolve_cwd(gate, ledger), impl_env(ledger)):
-            met.append(gate)
-            stamp_only += 1
-            print(f"  REUSE {gate.id}: 같은 계약 · 같은 트리 지문 위 마지막 PASS — 다시 돌리지 않았다(F-1056 · 재실행은 --reverify --only {gate.id})")
-            continue
         if mode == "run" and state == "met" and not only:
             met.append(gate)
             # ⛔ 조용히 건너뛰지 않는다 — "ALL MET" 을 재실행으로 읽는 오독(F-330)을 막는다
@@ -1834,12 +1831,6 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
 
         if not Path(cwd).is_dir():
             raise LedgerError(f"{gate.id}: CWD 가 디렉토리가 아니다 — {cwd}")
-
-        remaining = budget_s - (time.monotonic() - started)
-        if remaining <= MIN_PER_CHECK_S:
-            unmet.append(gate)
-            print(f"  BUDGET {gate.id}: 예산 소진 — 미판정은 통과가 아니다")
-            continue
 
         # ⛔ **도구 부재는 실패가 아니라 미판정이다** (S20). CHECK 를 돌리기 전에 막는다 —
         #    `shell=True` 라 도구가 없으면 셸이 **exit 127** 을 내고, 그것을 FAIL 로 기록하면
@@ -1862,12 +1853,26 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
 
         baseline = gate_block_hash(load(ledger.path), gate.id)
         why = instrument_review_problem(gate, cwd)   # 측정 전 검토가 없으면 CHECK 를 돌리지 않고 FAIL(F-779)
-        tree = reuse_tree(gate, cwd, run_env)        # CHECK 가 읽을 트리 — 실행 전에 잰다(F-1056 재사용 키)
+        reusable = gate.attrs.get("SIDE_EFFECTS", "").strip() in REUSE_SIDE_EFFECTS
+        tree = reuse_tree(gate, cwd, run_env) if reusable else None   # CHECK 가 읽을 트리 — 실행 전에 잰다(F-1056 재사용 키 · 재사용 못 하는 게이트는 재지 않는다)
+        # F-1056 — 같은 계약 · 같은 트리 지문 위 마지막 PASS 는 다시 돌리지 않는다. `--only` 로 이름을 댄 게이트는 늘 돈다.
+        #   ⛔ 도장 대조 · PIN · 도구 · 환경 변수 · 측정 전 검토를 다 통과한 뒤에만 — 앞에 두면 도구를 지워도 REUSE 였다(GR2-02)
+        if not why and mode == "reverify" and state == "met" and not only and reuse_pass(gate, ledger, cwd, run_env, tree):
+            met.append(gate)
+            stamp_only += 1
+            print(f"  REUSE {gate.id}: 같은 계약 · 같은 트리 지문 위 마지막 PASS — 다시 돌리지 않았다(F-1056 · 재실행은 --reverify --only {gate.id})")
+            continue
+        remaining = budget_s - (time.monotonic() - started)
+        if remaining <= MIN_PER_CHECK_S:
+            unmet.append(gate)
+            print(f"  BUDGET {gate.id}: 예산 소진 — 미판정은 통과가 아니다")
+            continue
+
         # F-1056 — `run_runners.py --once` 가 보는 두 변수. 결과 나눔은 부작용 없는 게이트끼리 · 이 실행 안에서만(새 폴더)
         gate_env = dict(run_env if run_env is not None else os.environ)
         gate_env[GATE_TIMEOUT_ENV] = f"{min(float(gate.attrs.get('TIMEOUT', DEFAULT_TIMEOUT_S)), remaining):g}"
         gate_env.pop(RUNNER_CACHE_ENV, None)
-        if gate.attrs.get("SIDE_EFFECTS", "").strip() in REUSE_SIDE_EFFECTS:
+        if reusable:
             if runner_cache is None:
                 runner_cache = tempfile.mkdtemp(prefix="fz-runner-cache-")
             gate_env[RUNNER_CACHE_ENV] = runner_cache
@@ -2258,6 +2263,9 @@ def self_test() -> int:
                     continue
                 if isinstance(step, dict) and "remove" in step:   # `{"remove": 상대 경로}` — 앞 단계가 만든 파일을 지운다
                     (sandbox / step["remove"]).unlink(missing_ok=True)
+                    continue
+                if isinstance(step, dict) and "git" in step:      # `{"git": [인자…]}` — 셀 저장소에서 git 명령(스테이징 등 · GR2-04)
+                    subprocess.run(["git", "-C", str(sandbox / case["git_repo"]), *step["git"]], check=True, capture_output=True)
                     continue
                 if isinstance(step, dict) and "chmod" in step:    # `{"chmod": [상대 경로, "755"]}` — 실행 비트만 바꾼다(F-1056)
                     os.chmod(sandbox / step["chmod"][0], int(step["chmod"][1], 8))

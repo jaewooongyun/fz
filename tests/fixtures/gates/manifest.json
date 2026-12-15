@@ -8224,6 +8224,364 @@
         ]
       },
       "why": "F-1056 — --reverify --only 로 이름을 댄 게이트는 늘 다시 돈다(명시 재실행 경로) · 같은 결과라 증거 줄이 같아 원장 바이트는 그대로다 — 다시 돈 것은 호출 횟수로 잰다"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-02-reverify-tampered-check-ledger-error",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "replace": [
+            "bash r.sh a\n",
+            "bash r.sh  a\n"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 3,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stderr": [
+          "APPROVED_ORACLE_HASH 불일치"
+        ],
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-02 보존 셀 — 승인 뒤 CHECK 를 고치고 다시 찍지 않았으면 재사용 경로에서도 도장 대조가 막는다. 수리 전 판도 원장 읽기에서 exit 3 이었다(변이 M0 통과 · 되돌려도 통과 — 수리 증명 아님 · 재사용 분기를 옮길 때 이 순서를 지키는지 본다)"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-02-reverify-pin-changed-ledger-error",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        {
+          "replace": [
+            "  SIDE_EFFECTS: tmp\n",
+            "  SIDE_EFFECTS: tmp\n  PIN: runonce/pin.txt\n"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "replace": [
+            "핀 1",
+            "핀 2"
+          ],
+          "file": "runonce/pin.txt"
+        }
+      ],
+      "expect": {
+        "exit": 3,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stderr": [
+          "PIN 파일이 승인 뒤 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-02 보존 셀 — 트리 밖 PIN 파일이 승인 뒤 바뀌면 재사용 경로에서도 재승인 요구다. 수리 전 판도 exit 3 이었다(변이 M0 통과 · 수리 증명 아님)"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-02-reverify-tool-gone-unrun",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "PATH": "{SANDBOX}/runonce:/usr/bin:/bin:/usr/sbin:/sbin"
+      },
+      "pre": [
+        {
+          "replace": [
+            "  SIDE_EFFECTS: tmp\n",
+            "  SIDE_EFFECTS: tmp\n  TOOLS: zztool\n"
+          ]
+        },
+        {
+          "symlink": [
+            "runonce/zztool",
+            "/bin/echo"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "remove": "runonce/zztool"
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stdout": [
+          "UNRUN G1"
+        ],
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-02 — PATH 글자는 그대로인데 선언 도구가 사라지면 미판정(UNRUN)이다 — 환경 지문은 PATH 글자만 잰다"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-02-reverify-env-gone-unrun",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "ZZ_GR2_ENV": "1"
+      },
+      "pre": [
+        {
+          "replace": [
+            "  SIDE_EFFECTS: tmp\n",
+            "  SIDE_EFFECTS: tmp\n  ENV: ZZ_GR2_ENV\n"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "setenv": {
+            "ZZ_GR2_ENV": ""
+          }
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stdout": [
+          "UNRUN G1"
+        ],
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-02 — 선언한 환경 변수가 비면 미판정이다 — 환경 지문은 그 변수를 재지 않는다"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-02-reverify-review-late-fail",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        {
+          "replace": [
+            "  SIDE_EFFECTS: tmp\n",
+            "  SIDE_EFFECTS: tmp\n  INSTRUMENT_REVIEW: runonce/rv/review.md before runonce/rv/runs/*.json\n"
+          ]
+        },
+        {
+          "replace": [
+            "n\": 1",
+            "n\": 2"
+          ],
+          "file": "runonce/rv/runs/r1.json"
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "replace": [
+            "검토 1",
+            "검토 2"
+          ],
+          "file": "runonce/rv/review.md"
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stdout": [
+          "INSTRUMENT_REVIEW"
+        ],
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-02 — 측정 전 검토가 첫 측정 산출보다 늦어지면 CHECK 를 돌리지 않고 FAIL 이다 — 재사용이 먼저면 통과로 남았다"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-03-reverify-parent-path-not-reused",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        {
+          "replace": [
+            "bash r.sh a",
+            "cat ../reverify.md >/dev/null; bash r.sh a"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-03 — CHECK 가 `../` 로 트리 밖 형제 파일을 읽으면 지문이 덮지 못한다 — 재사용하지 않는다"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-04-reverify-staged-change-not-reused",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        {
+          "replace": [
+            "echo \"out $*\"",
+            "echo \"out $*\"  # 고친 상태"
+          ],
+          "file": "runonce/repo/r.sh"
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "git": [
+            "add",
+            "r.sh"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-04 — 작업 파일 바이트는 그대로 두고 스테이징만 해도 색인이 달라 다시 돈다(git diff --cached 를 보는 게이트)"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-05-writes-gate-no-fingerprint",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        {
+          "replace": [
+            "SIDE_EFFECTS: tmp",
+            "SIDE_EFFECTS: writes — 시험"
+          ]
+        },
+        [
+          "--finalize"
+        ]
+      ],
+      "args": [
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 30,
+        "expect_contains": {
+          "; tree=": 0
+        }
+      },
+      "why": "GR2-05 — 재사용하지 못하는 게이트(writes)는 트리 지문을 재지 않는다 — 예산을 지문에 쓰지 않는다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",
