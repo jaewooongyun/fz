@@ -40,7 +40,10 @@ def forward(args: list) -> list:
 def entry_root(cmd: list):
     """새 엔트리 ROOT — 쓰는 쪽(eject_findings)과 같은 argparse 정의로 읽는다. 반복은 마지막 값 · 빈 `=` 는 '.' · 줄임 ·
     위치 인자 뒤 `--new-entry=` 꼴까지 쓰는 루트와 같다. 재관측 · 그 밖 호출이면 None. 따로 파싱하면 쓰기는 되고 사후 대조가
-    다른 루트를 보거나 빠진다(F-1048 · F-1055). 인자 오류는 쓰는 쪽이 먼저 거부한다(이 함수는 쓰기가 성공한 뒤에만 부른다)."""
+    다른 루트를 보거나 빠진다(F-1048 · F-1055). 인자 오류는 쓰는 쪽이 먼저 거부한다(이 함수는 쓰기가 성공한 뒤에만 부른다).
+    `--with-lock ROOT -- 명령…` 은 쓰는 쪽도 argparse 앞에서 가른다 — 같은 자리에서 None(새 엔트리 아님)."""
+    if cmd[2:3] == ["--with-lock"]:
+        return None
     sys.path.insert(0, str(HERE))
     import eject_findings
     root = eject_findings.build_parser().parse_args(cmd[2:]).new_entry
@@ -154,6 +157,12 @@ def self_test() -> int:
             wrote = [k for k, r in regs.items() if (r / "entries" / "F-001-probe.md").is_file()]
             good = p.returncode == 1 and wrote == ["dirty"] and all(w in p.stderr for w in other)
             results.append((name, good, f"rc={p.returncode} · 쓴 루트 {wrote} · {p.stdout[-200:]!r} · {p.stderr[-300:]!r}"))
+    with tempfile.TemporaryDirectory() as tmp:   # `--with-lock` 은 쓰는 쪽 argparse 밖 경로다 — 명령 rc 를 그대로 낸다(사후 대조 없음)
+        root = pathlib.Path(tmp) / "reg"
+        (root / "entries").mkdir(parents=True)
+        rcs = [subprocess.run([sys.executable, __file__, "--with-lock", str(root), "--", sys.executable, "-c", f"raise SystemExit({c})"],
+                              capture_output=True, text=True, timeout=120).returncode for c in (0, 3)]
+        results.append(("new-finding-with-lock-passthrough", rcs == [0, 3], f"rc {rcs} (기대 [0, 3])"))
     for name, good, why in results:
         print(f"  {'ok  ' if good else 'FAIL'} {name}" + ("" if good else f" — {why}"))
     ok = sum(g for _, g, _ in results)
