@@ -73,7 +73,7 @@ def pieces(text):
         raise Setup("record 함수(한 줄)를 찾지 못했다")
     got["record"] = m.group(0)
     for name in ("classify", "record3", "chk_contract_lint"):
-        m = re.search(r"^%s\(\) \{\n.*?^\}$" % name, text, re.M | re.S)
+        m = re.search(r"^%s\(\) \{[^\n]*\n.*?^\}$" % name, text, re.M | re.S)   # 여는 줄 꼬리(`# @preflight` 표지 등)를 허용한다
         if not m:
             raise Setup(f"{name} 함수를 찾지 못했다")
         got[name] = m.group(0)
