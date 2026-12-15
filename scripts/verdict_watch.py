@@ -161,6 +161,9 @@ def detach_worktree_git(src: Path, dst: Path, clone: str):
                           capture_output=True, text=True)
     if bare.stdout.strip() == "true":
         subprocess.run(["git", "config", "--file", str(g / "config"), "core.bare", "false"], check=True)
+    for cfg in ("config", "config.worktree"):   # 원본을 가리키는 작업 트리 설정은 남기지 않는다 — 없으면 .git 옆이 작업 트리다(검증 ISSUE-016)
+        if (g / cfg).is_file():
+            subprocess.run(["git", "config", "--file", str(g / cfg), "--unset-all", "core.worktree"], capture_output=True)
     return None
 
 
@@ -758,6 +761,19 @@ def c_clone_drops_main_worktree_config(tmp):
         f"rc {rc} · 복제본 config.worktree {(g / 'config.worktree').exists()} · {log.strip()[-200:]}"
 
 
+def c_clone_drops_linked_worktree_config(tmp):
+    # 링크된 워크트리 자신의 config.worktree(관리 폴더)에 원본을 가리키는 core.worktree 가 있어도 복제본 git 은 복제 폴더에서 돈다(검증 ISSUE-016)
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, wt, _ = _repo(tmp, "r", env)
+    _git(main, "config", "extensions.worktreeConfig", "true", env=env)
+    _git(wt, "config", "--worktree", "core.worktree", str(wt), env=env)
+    rc, log = _probe(tmp, wt, tmp / "wd", ["git|rev-parse|--show-toplevel"], env)
+    top = f"out={(tmp / 'wd' / 'clone').resolve()}"
+    return rc == 0 and top in log, f"rc {rc} · {log.strip()[-200:]}"
+
+
 def c_bare_common_status_works(tmp):
     # 공용 폴더가 bare 저장소인 워크트리 — 복제본이 작업 트리로 돈다
     if _no_git():
@@ -825,6 +841,7 @@ CELLS = (("f957-kill-after-grace", c_kill_after_grace),
          ("f1052-git-env-scrubbed", c_git_env_scrubbed),
          ("f1052-clone-drops-main-worktree-state", c_clone_drops_main_state),
          ("gr2-01-clone-drops-main-worktree-config", c_clone_drops_main_worktree_config),
+         ("v-016-clone-drops-linked-worktree-config", c_clone_drops_linked_worktree_config),
          ("f1052-bare-common-status-works", c_bare_common_status_works))
 
 
