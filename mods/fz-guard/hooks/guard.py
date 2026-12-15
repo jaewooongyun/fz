@@ -1792,22 +1792,34 @@ def check_write_chain(cmd):
     맨 바깥 문장을 차례로 본다 — 검사 뒤 연결이 `&&` 만이면 쓰기를 막는 것이다. 한 번이라도 `;` · 줄바꿈 · `||` · `|` 가 끼면 끊긴다.
     끊겨도 통과: 검사 바로 뒤 `|| exit` · `|| return`(`|| { …; exit 1; }` 포함) · errexit(`set -e` · `set -o errexit`) 아래 평범한 검사
     (and-or 목록 · if · while 조건 · `!` 안이 아닌 것 — errexit 가 그 자리들에는 듣지 않는다). 조건문 · 루프 본문 안의 쓰기는 작성자가
-    흐름을 정한 것이라 보지 않는다. 못 읽은 명령은 None(판정 불가 = 통과)."""
+    흐름을 정한 것이라 보지 않는다. 못 읽은 명령은 None(판정 불가 = 통과).
+    묶음(`{ …; }` · `( … )`)은 한 문장이다(F-1049) — 묶음 안 `;` 는 묶음 밖에서 만든 검사의 사슬을 끊지 않는다(검사가 실패하면
+    bash 는 묶음 전체를 건너뛴다). 묶음 안에서 만든 검사는 같은 깊이 이하의 연결이 끊는다. 깊이 = 명령 자리의 `{` · `}` 낱말과
+    `(` · `)` 연산자."""
     toks = shell_tokens.lex(cmd)
     if shell_tokens.is_unknown(toks):
         return None
-    segs, cur = [], []
+    segs, cur, g, seg_g = [], [], 0, None
     for t in toks:
-        if isinstance(t, shell_tokens.Op) and t.text not in ("(", ")"):
+        if isinstance(t, shell_tokens.Op) and t.text in ("(", ")"):
+            g = g + 1 if t.text == "(" else max(0, g - 1)
+        elif isinstance(t, shell_tokens.Op):
             if cur:
-                segs.append((cur, t.text))
-            cur = []
-        elif not isinstance(t, shell_tokens.Op):
+                segs.append((cur, t.text, g if seg_g is None else seg_g, g))
+            cur, seg_g = [], None
+        else:
+            brace = isinstance(t, shell_tokens.Word) and not t.quoted and t.text in ("{", "}") and all(
+                isinstance(x, shell_tokens.Word) and not x.quoted and x.text in ("{", "}") for x in cur)
+            if brace:
+                g = g + 1 if t.text == "{" else max(0, g - 1)
+            elif seg_g is None:
+                seg_g = g
             cur.append(t)
     if cur:
-        segs.append((cur, ""))
-    info = []
-    for ts, op in segs:
+        segs.append((cur, "", g if seg_g is None else seg_g, 0))
+    info, gd = [], []
+    for ts, op, at, op_at in segs:
+        gd.append((at, op_at))
         ws = [t for t in ts if isinstance(t, shell_tokens.Word)]
         lead = ws[0].text if ws and not ws[0].quoted else ""
         top = [c for c in shell_tokens.commands(ts) if c.depth == 0 and not c.unsure and c.name is not None][:1]
@@ -1824,7 +1836,7 @@ def check_write_chain(cmd):
         if name:
             w = _cw_write(c)
             if w and depth == 0:
-                hit = next((k for k, chained in pending if not chained), None)
+                hit = next((k for k, chained, _ in pending if not chained), None)
                 if hit:
                     return hit, w
             k = _cw_check(c)
@@ -1832,10 +1844,11 @@ def check_write_chain(cmd):
                 plain = lead not in CW_COND and lead != "!" and prev not in CW_JOIN and op not in CW_JOIN
                 guarded = op == "||" and i + 1 < len(info) and _cw_exits(info, i + 1)
                 if not (guarded or errexit and plain):
-                    pending.append([k, True])
+                    pending.append([k, True, gd[i][0]])
         if op != "&&":
             for p in pending:
-                p[1] = False
+                if p[2] >= gd[i][1]:      # 연결이 놓인 깊이 이하에서 만든 검사만 끊는다 — 묶음 안 `;` 는 밖 검사를 끊지 않는다
+                    p[1] = False
         if lead in CW_CLOSE:
             depth = max(0, depth - 1)
         prev = op
@@ -3311,6 +3324,20 @@ def self_test() -> int:
         x = "grep -q x f; git push"
         off = [dec(x, S("f1030o", FZ_GUARD_DISABLE=v))[0] for v in ("CW", "all")]
         case("f1030-rule-off — 같은 입력이 규칙 기본값에서 deny · CW · all 끄기 값에서 통과", dec(x)[0] == "deny" and off == [None, None], (dec(x), off))
+        # F-1049 — 묶음은 한 문장이다: 검사 && 묶음 안 쓰기는 통과 · 묶음 앞에서 끊긴 꼴과 묶음 안에서 끊긴 꼴은 deny
+        w = "gh pr comment 1 --body ready"
+        br_ok = [dec(c)[0] for c in (f"test -f r && {{ printf ok; {w}; }}", f"test -f r && {{ printf ok\n{w}\n}}",
+                                      f"grep -q x f && {{ a || b; {w}; }}", f"test -f r && {{ {{ a; }}; {w}; }}")]
+        case("f1049-brace-group-chained-allowed — `검사 && { …; 쓰기; }` · 줄바꿈 · 안쪽 `||` · 겹친 묶음은 통과", br_ok == [None] * 4, br_ok)
+        sh_ok = [dec(c)[0] for c in (f"test -f r && ( printf ok; {w} )", f"test -f r && (a; (b; c); {w})")]
+        case("f1049-subshell-group-chained-allowed — `검사 && ( …; 쓰기 )` · 겹친 소괄호는 통과", sh_ok == [None] * 2, sh_ok)
+        br_no = [dec(c)[0] for c in (f"test -f r; {{ {w}; }}", f"test -f r && {{ printf ok; }}; {w}",
+                                      f"{{ test -f r; {w}; }}", f"test -f r\n{{ printf ok; {w}; }}", f"test -f r && {{ a; }} | {w}")]
+        case("f1049-brace-group-broken-denied — 묶음 앞 `;` · 줄바꿈 · 묶음 뒤 `;` · `|` · 묶음 안에서 끊긴 사슬은 deny", br_no == ["deny"] * 5, br_no)
+        sh_no = [dec(c)[0] for c in (f"test -f r; ( {w} )", f"test -f r && ( printf ok ); {w}", f"( test -f r; {w} )")]
+        case("f1049-subshell-group-broken-denied — 소괄호 앞 · 뒤 `;` · 소괄호 안에서 끊긴 사슬은 deny", sh_no == ["deny"] * 3, sh_no)
+        lit = [dec(c)[0] for c in (f"test -f r && echo {{ ; {w}", f"test -f r && '{{' x; {w}")]
+        case("f1049-brace-literal-not-group — 인자 자리 · 따옴표 친 `{` 는 묶음이 아니다 — 그 뒤 `;` 가 검사 사슬을 끊어 deny", lit == ["deny"] * 2, lit)
 
     @cell
     def f860_lang():
