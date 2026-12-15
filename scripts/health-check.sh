@@ -421,10 +421,16 @@ chk_unrun_except() {   # @preflight
     "$(printf '%s\n' "$UE" | grep -E '^unrun-except' | tail -1)" \
     "⛔ $(printf '%s\n' "$UE" | grep -E 'VIOLATION|UNRUN' | head -1)"
 }
+chk_constraint_ceiling() {   # @preflight — 제약 부하 상한(F-1078) — Step 마다 도는 선검사가 상한을 재지 않아 초과가 커밋 여럿 동안 통과했다
+  CC2="$(cd "$ROOT" && python3 scripts/measure_constraint_load.py --ceiling tests/fixtures/constraint-ceiling.json 2>&1)"; CC2_CODE=$?
+  record3 "제약 부하 상한" "$CC2_CODE" "$CC2" \
+    "$(printf '%s\n' "$CC2" | grep -E '^ceiling:' | tail -1)" \
+    "⛔ $(printf '%s\n' "$CC2" | grep -E '^FAIL' | head -1)"
+}
 # 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것은 함수 정의 줄 끝 주석에
 #    `@preflight` 표지를 단다 — 선검사 목록은 이 파일의 표지에서 뽑는다(손 목록 배열이 없다 · 표지를 빼거나 달면 선검사 행이 따라 바뀐다).
 #    선검사와 전체 실행은 같은 함수를 부른다(본문 한 벌). 검사기 파일 부재는 아래 사전조건 검사가 어느 검사보다 먼저 exit 2 로 끝낸다.
-#    상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
+#    상한(제약 부하 상한)도 표지 행이다 — Step 경계는 --preflight 만 부르므로 출하 게이트 ④-0 에만 두면 Step 루프에서 빈다(F-1078)
 PREFLIGHT=($(sed -n 's/^\(chk_[a-z_]*\)() {.*@preflight.*/\1/p' "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")"))
 
 selftest_row() {   # $1 = scripts/ 아래 바뀐 스크립트 — 부분 실행(selftest:) · Step 경계(step-selftest=) 가 같은 함수로 부른다 · 전체 흐름 검사가 아니다(chk_ 아님)
@@ -1023,6 +1029,10 @@ chk_claude_doc_portability
 # ── 넓은 except 의 UNRUN · 성공 꼴 사유 (F-396) ───────────────
 # ⛔ 넓은 except 가 UNRUN 을 내면 내용 이상까지 '판정 불가' 로, 성공 꼴 값 하나(`pass` · `return {}` …)로 끝나면 결함까지 '통과' 로 덮인다 — 넓게 잡는 자리는 `noqa: BLE001 — 사유` 를 적는다.
 chk_unrun_except
+
+# ── 제약 부하 상한 (F-139 · F-1078) ──────────────────────────
+# ⛔ 스킬 · 에이전트 · 워크플로 본문의 글자÷4 가 동결값 × (1 + headroom) 을 넘지 않는다 — 선검사도 같은 함수를 부른다.
+chk_constraint_ceiling
 
 # ── 같은 규칙 사본 대조 (F-476 · F-557 · F-563 · F-481) ──────
 # ⛔ 한 규칙의 사본(정규식 리터럴 · 훅 matcher · 스킬 간 블록 · Serena 키 표)이 갈라지면 한쪽만 고쳐진다 — 실제 트리에서 상시 대조한다.
