@@ -1053,26 +1053,29 @@ def _archived_classes(root: pathlib.Path) -> dict:
 
 def _index_check(root: pathlib.Path, idx: pathlib.Path, fm: dict, recur, new_class: bool):
     """INDEX 두 표에 넣기 전 판정 — (행을 쓸 INDEX 가 있음, 거부 사유 | None, 행을 안 쓰는 사유 | None).
-    겹치는 유형 후보는 여기서 찍는다(F-1035). INDEX 가 없거나 두 표 중 하나가 없으면 엔트리만 쓴다 — 미등재는 위생 검사 --strict 가 센다."""
+    겹치는 유형 후보는 여기서 찍는다(F-1035). INDEX 가 없거나 두 표 중 하나가 없으면 엔트리만 쓴다 — 미등재는 위생 검사 --strict 가 센다.
+    ⛔ `--recur` 대조(있는 ID · 같은 유형 · frontmatter recurs_of 첫 ID)는 INDEX 상태와 무관하게 먼저 한다 — INDEX 가 없을 때
+       건너뛰면 틀린 recurs_of 가 그대로 써진다(F-1055)."""
+    fclass = (fm.get("failure_class") or "").strip()
+    if recur:
+        theirs = _failure_class_of(root, recur) if ID.match(recur) else None
+        if theirs is None:
+            return idx.is_file(), f"--recur {recur} — entries · .archive 어디에도 없다", None
+        if theirs != fclass:
+            return idx.is_file(), f"--recur {recur} 의 failure_class `{theirs}` ≠ 새 엔트리 `{fclass}` — 같은 유형으로 맞추거나 --new-class", None
+        # 첫 ID 를 위생 검사와 같은 규칙으로 읽어 같은가를 본다 — 접두 비교면 4자리 ID(F-1047)가 3자리 --recur(F-104)에 붙는다
+        if fm.get("recurs_of") and _hygiene_module()._recurs({"recurs_of": str(fm["recurs_of"])}) != recur:
+            return idx.is_file(), f"frontmatter recurs_of `{fm['recurs_of']}` ≠ --recur {recur}", None
     if not idx.is_file():
         return False, None, f"{INDEX_NAME} 없음"
     lines = idx.read_text(encoding="utf-8").split("\n")
     q, c = _table_span(lines, QUEUE_HEAD), _table_span(lines, CLASS_HEAD)
     if not q or not c:
         return False, None, f"{INDEX_NAME} 에 `{QUEUE_HEAD}` · `{CLASS_HEAD}` 표가 다 있지 않다"
-    fclass = (fm.get("failure_class") or "").strip()
     if not fclass:
         return True, "frontmatter `failure_class:` 가 없다 — 유형 표에 넣을 class 가 없다", None
     rows = _class_rows(lines, c)
     if recur:
-        theirs = _failure_class_of(root, recur) if ID.match(recur) else None
-        if theirs is None:
-            return True, f"--recur {recur} — entries · .archive 어디에도 없다", None
-        if theirs != fclass:
-            return True, f"--recur {recur} 의 failure_class `{theirs}` ≠ 새 엔트리 `{fclass}` — 같은 유형으로 맞추거나 --new-class", None
-        # 첫 ID 를 위생 검사와 같은 규칙으로 읽어 같은가를 본다 — 접두 비교면 4자리 ID(F-1047)가 3자리 --recur(F-104)에 붙는다
-        if fm.get("recurs_of") and _hygiene_module()._recurs({"recurs_of": str(fm["recurs_of"])}) != recur:
-            return True, f"frontmatter recurs_of `{fm['recurs_of']}` ≠ --recur {recur}", None
         return True, None, None
     table, arc = {cls for _, cls in rows}, _archived_classes(root)
     if new_class:
@@ -2895,6 +2898,24 @@ def _self_test_cases(fake: dict):
         rc, _o, err = run_out(lambda: new_entry(a, "same", draft2(tmp, "base-class", extra="recurs_of: [F-001]\n"), recur="F-001"))
         assert rc == OK, f"⛔ 같은 recurs_of rc={rc} · {err!r}"
 
+    def recur_first_id(with_index):
+        def c(tmp):
+            """frontmatter recurs_of 첫 ID 가 --recur 와 다르면 INDEX 가 있든 없든 쓰기 전에 거부한다 — 본문 · INDEX 무변경(F-1055)."""
+            a = reg2(pathlib.Path(tmp) / "a", classes=["| `base-class` | F-001 | 1 | 비고 |"])
+            if not with_index:
+                (a / "INDEX.md").unlink()
+            idx0 = (a / "INDEX.md").read_bytes() if with_index else None
+            rc, _o, err = run_out(lambda: new_entry(a, "pre", draft2(tmp, "base-class", extra="recurs_of: F-0012\n"), recur="F-001"))
+            names = sorted(q.name for q in (a / "entries").iterdir())
+            idx1 = (a / "INDEX.md").read_bytes() if (a / "INDEX.md").exists() else None
+            assert rc == REJECT and "≠ --recur F-001" in err and names == ["F-001-alpha.md"] and idx1 == idx0, \
+                f"⛔ INDEX {'있음' if with_index else '없음'} rc={rc} · {names} · INDEX 바뀜 {idx1 != idx0} · {err!r}"
+            rc, _o, err = run_out(lambda: new_entry(a, "ghost", draft2(tmp, "base-class"), recur="F-099"))
+            assert rc == REJECT and "어디에도 없다" in err and not (a / "entries" / "F-002-ghost.md").exists(), f"⛔ 없는 --recur rc={rc} · {err!r}"
+            rc, _o, err = run_out(lambda: new_entry(a, "same", draft2(tmp, "base-class", extra="recurs_of: [F-001]\n"), recur="F-001"))
+            assert rc == OK, f"⛔ 같은 recurs_of 를 거부했다 rc={rc} · {err!r}"
+        return c
+
     def c_f1035_index_both_tables(tmp):
         """대기열 표 끝에 8열 행 · 유형 표에 행 — 다른 절에 넣지 않는다 · 한 줄 기본값 = 제목의 ` — ` 앞."""
         root = reg2(tmp, classes=["| `base-class` | F-001 | 1 | x |"],
@@ -2968,6 +2989,7 @@ def _self_test_cases(fake: dict):
     for n, f in [("s3-new-entry-owner-vocab", c_s3_new_entry_owner),
                  ("f1035-excl-next-id", c_f1035_excl_next_id), ("f1035-class-overlap-needs-choice", c_f1035_class_overlap),
                  ("f1035-recur-vs-new-class", c_f1035_recur_vs_new_class), ("f1035-recur-id-exact", c_f1035_recur_id_exact), ("f1035-index-both-tables", c_f1035_index_both_tables),
+                 ("f1055-recur-first-id-index-missing", recur_first_id(False)), ("f1055-recur-first-id-index-present", recur_first_id(True)),
                  ("f1035-overlap-sees-archived-class", c_f1035_archived_class),
                  ("f1035-index-fail-rollback", c_f1035_index_fail_rollback), ("f1035-reobserve-section-and-date", c_f1035_reobserve),
                  ("f1035-prune-type-table", c_f1035_prune_type_table)]:
@@ -2998,7 +3020,8 @@ def _self_test_cases(fake: dict):
     return OK if not failed else REJECT
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
+    """CLI 인자 정의 — new_finding.py 가 같은 정의로 새 엔트리 루트를 읽는다(쓰는 루트와 감사하는 루트가 한 정의 · F-1055)."""
     ap = argparse.ArgumentParser(description="릴리즈 Closes: → fz-findings 배출")
     ap.add_argument("--root", type=pathlib.Path, help="레지스트리 루트 (entries/·APPLIED.md 보유)")
     ap.add_argument("--note", type=pathlib.Path, help="릴리즈 노트 경로")
@@ -3027,6 +3050,11 @@ def main():
     ap.add_argument("--class-note", default=None, help="--new-entry --new-class — 유형 표 비고(없으면 한 줄)")
     ap.add_argument("--reobserve", default=None, metavar="F-NNN", help="--root · --from 과 함께 — 재관측 절 + last_observed (F-1035)")
     ap.add_argument("--self-test", action="store_true")
+    return ap
+
+
+def main():
+    ap = build_parser()
     argv = sys.argv[1:]
     if argv[:1] == ["--with-lock"]:          # `--with-lock ROOT -- 명령…` — 명령 인자를 argparse 가 먹지 않게 먼저 가른다
         if len(argv) < 3 or argv[2] != "--":

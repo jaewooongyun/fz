@@ -38,13 +38,13 @@ def forward(args: list) -> list:
 
 
 def entry_root(cmd: list):
-    """새 엔트리 ROOT — eject_findings 의 argparse 가 받는 꼴(`--new-entry ROOT` · `--new-entry=ROOT` · 줄임 `--new-e…`)을 다 읽는다.
-    재관측 · 그 밖 호출이면 None. 한 꼴만 읽으면 쓰기는 되고 사후 대조만 조용히 빠진다(F-1048). 줄임은 `--new-class` 와 갈리는 `--new-e` 부터 유일하다."""
-    for i, a in enumerate(cmd):
-        opt, eq, val = a.partition("=")
-        if opt.startswith("--new-e") and "--new-entry".startswith(opt):
-            return val if eq else (cmd[i + 1] if i + 1 < len(cmd) else None)
-    return None
+    """새 엔트리 ROOT — 쓰는 쪽(eject_findings)과 같은 argparse 정의로 읽는다. 반복은 마지막 값 · 빈 `=` 는 '.' · 줄임 ·
+    위치 인자 뒤 `--new-entry=` 꼴까지 쓰는 루트와 같다. 재관측 · 그 밖 호출이면 None. 따로 파싱하면 쓰기는 되고 사후 대조가
+    다른 루트를 보거나 빠진다(F-1048 · F-1055). 인자 오류는 쓰는 쪽이 먼저 거부한다(이 함수는 쓰기가 성공한 뒤에만 부른다)."""
+    sys.path.insert(0, str(HERE))
+    import eject_findings
+    root = eject_findings.build_parser().parse_args(cmd[2:]).new_entry
+    return None if root is None else str(root)
 
 
 def after_check(root: str) -> int:
@@ -134,6 +134,26 @@ def self_test() -> int:
             good = (p.returncode == want_rc and (root / "entries" / "F-001-probe.md").is_file()
                     and "중복 ID 0 · INDEX 미등재 0 · 유형 불일치 0" in p.stdout and all(w in p.stderr for w in want_err))
             results.append((name, good, f"rc={p.returncode} · {p.stdout[-300:]!r} · {p.stderr[-300:]!r}"))
+    # 쓰는 루트와 감사하는 루트가 같다 — 감사 루트(깨끗)와 쓰는 루트(세 축 밖 위반)를 갈라, 다른 루트를 보면 rc 0 으로 지나간다(F-1055 · F-1048)
+    for name, lead_of, cwd_is_dirty in (
+            ("f1055-new-entry-repeat-last-wins", lambda clean, dirty: ["--new-entry", str(clean), "--new-entry", str(dirty)], False),
+            ("f1055-new-entry-empty-eq-dot", lambda clean, dirty: ["--new-entry", str(clean), "--new-entry="], True),
+            ("f1048-positional-then-eq-audits-writer-root", lambda clean, dirty: [str(clean), f"--new-entry={dirty}"], False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            regs = {}
+            for k in ("clean", "dirty"):
+                r = pathlib.Path(tmp) / k
+                (r / "entries").mkdir(parents=True)
+                (r / "INDEX.md").write_text(head, encoding="utf-8")
+                (r / "APPLIED.md").write_text(applied, encoding="utf-8")
+                regs[k] = r
+            src = pathlib.Path(tmp) / "draft.md"
+            src.write_text(draft.format(fc="entry-point-forward-probe").replace("status: open\n", "status: open\naxis: harness\n"), encoding="utf-8")
+            p = subprocess.run([sys.executable, __file__, *lead_of(regs["clean"], regs["dirty"]), "--slug", "probe", "--from", str(src), "--new-class"],
+                               capture_output=True, text=True, timeout=120, cwd=regs["dirty"] if cwd_is_dirty else tmp)
+            wrote = [k for k, r in regs.items() if (r / "entries" / "F-001-probe.md").is_file()]
+            good = p.returncode == 1 and wrote == ["dirty"] and all(w in p.stderr for w in other)
+            results.append((name, good, f"rc={p.returncode} · 쓴 루트 {wrote} · {p.stdout[-200:]!r} · {p.stderr[-300:]!r}"))
     for name, good, why in results:
         print(f"  {'ok  ' if good else 'FAIL'} {name}" + ("" if good else f" — {why}"))
     ok = sum(g for _, g, _ in results)
