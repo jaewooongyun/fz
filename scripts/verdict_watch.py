@@ -12,12 +12,15 @@ EOF 를 기다리다 멈춘다). 로그에 판정 줄이 나오면 유예를 재
   --clone SRC     SRC 를 <workdir>/clone 에 복제하고 그 안에서 돈다. 복제 뒤 원본을 고쳐도 실행 입력(파일)은
                   그대로다. clonefile 판별이 되면 `cp -c -R`(APFS 복제), 안 되면 `cp -R`(일반 복사 — `-c` 는 macOS cp
                   의 복제 플래그다) — 판별을 상태 줄에 clone=apfs|copy 로 적는다. 링크된 워크트리(`.git` 이 파일)는
-                  복제본도 원본 저장소 메타데이터를 가리킨다 — 실행 중 커밋하면 복제본 안 git 값(HEAD 등)도 바뀐다
+                  복제본도 원본 저장소 메타데이터를 가리킨다 — 실행 중 커밋하면 복제본 안 git 값(HEAD 등)도 바뀌고,
+                  복제본 안 git 명령(`git status` 등)은 원본 워크트리 index 에 쓴다
   {derived_data}  CMD 인자 속 이 낱말을 <workdir>/derived-data 로 바꾼다 — 이 실행 고유 · 원본 밖의 빌드 산출 폴더
                   (예: `-derivedDataPath {derived_data}` · `--target-dir {derived_data}`)
   --workdir DIR   없으면 TMPDIR 아래 새 폴더. 주면 비어 있어야 한다(실행마다 고유). 작업 폴더(복제본 · 산출 · 로그)는
                   남긴다 — 지우는 것은 호출자다
-  기본 판정 줄(테스트 러너) — 통과: 명령 전체의 끝 줄 `** TEST SUCCEEDED **` · `** TEST EXECUTE SUCCEEDED **` 만.
+  기본 판정 줄(테스트 러너) — 통과: 명령 전체의 끝 줄 `** TEST SUCCEEDED **` · `** TEST EXECUTE SUCCEEDED **` 만
+                  (줄 전체가 그 표지일 때만 — 줄 중간 인용은 판정이 아니다). 시험 명령을 잇는 CMD(`a && b`)는 앞 명령의
+                  끝 줄에서 통과로 끝나니 따로 감싸거나 --pass 로 마지막 표지를 준다.
                   실패: 그 FAILED 줄 · `Test run with N tests … failed`(시험 실행 하나의 요약 — 하나라도 실패면 전체가 실패).
                   `Test run with … passed` 는 판정이 아니다 — 시험 실행(묶음 · 대상)마다 나와 뒤에 남은 시험이 있을 수
                   있다(그 뒤 무출력이 유예를 넘으면 거짓 통과). F-957 의 멈춤은 모두 실패한 실행이었다.
@@ -55,7 +58,7 @@ from pathlib import Path
 SELF = Path(__file__).resolve()
 DEFAULT_GRACE = 30.0
 DEFAULT_TIMEOUT = 3600.0
-DEFAULT_PASS = r"\*\* TEST(?: EXECUTE)? SUCCEEDED \*\*"   # 명령 전체의 끝 줄만 — 시험 실행마다 나오는 `Test run with … passed` 는 뒤에 시험이 남을 수 있다
+DEFAULT_PASS = r"^\s*\*\* TEST(?: EXECUTE)? SUCCEEDED \*\*\s*$"   # 명령 전체의 끝 줄만 · 줄 전체가 그 표지일 때만 — 시험 실행마다 나오는 `Test run with … passed` 는 뒤에 시험이 남을 수 있고, 줄 중간 인용(앞 실행 로그 · 진단)은 판정이 아니다
 DEFAULT_FAIL = r"\*\* TEST(?: EXECUTE)? FAILED \*\*|Test run with \d+ tests?\b.*\bfailed\b"
 DD_TOKEN = "{derived_data}"
 POLL = 0.05
@@ -360,6 +363,12 @@ def c_run_pass_line_not_final(tmp):
     return _expect(st, rc, 7, "no-verdict", "none")
 
 
+def c_pass_line_anchored(tmp):
+    # 줄 중간에 통과 표지를 인용한 진단 줄 — 판정이 아니다(줄 전체가 표지일 때만) · 자식 exit 를 기다린다
+    rc, st, _, _ = _watch(tmp, ["--grace", "0.3"], _child("note: previous run printed ** TEST SUCCEEDED ** earlier", "quoted: ** TEST SUCCEEDED **", "** TEST SUCCEEDED ** (previous run)", sleep=1.2, code=7))
+    return _expect(st, rc, 7, "no-verdict", "none")
+
+
 def c_copy_argv(tmp):
     got = (copy_argv("apfs", Path("/s"), Path("/d")), copy_argv("copy", Path("/s"), Path("/d")))
     want = (["cp", "-c", "-R", "/s", "/d"], ["cp", "-R", "/s", "/d"])
@@ -547,6 +556,7 @@ CELLS = (("f957-kill-after-grace", c_kill_after_grace),
          ("f957-fail-after-success-line", c_fail_after_success_line),
          ("f957-any-fail-line-wins", c_any_fail_line_wins),
          ("f957-run-pass-line-not-final", c_run_pass_line_not_final),
+         ("f957-pass-line-anchored", c_pass_line_anchored),
          ("f957-no-verdict-passthrough", c_no_verdict_passthrough),
          ("f957-timeout-124", c_timeout_124),
          ("f957-interrupt-kills-group", c_interrupt_kills_group),
