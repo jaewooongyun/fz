@@ -1127,13 +1127,14 @@ def _index_with_rows(text: str, fid: str, fm: dict, line, dst_name: str, class_n
 
 
 def _with_key(body: str, key: str, value: str) -> str:
-    """frontmatter 닫는 `---` 앞에 `key: value` 한 줄(키가 없을 때) · 있으면 그 줄 값을 바꾼다."""
+    """frontmatter 닫는 `---` 앞에 `key: value` 한 줄(키가 없을 때) · 있으면 첫 키 줄 값을 바꾼다 — 키 줄 위치는 공용 판독기가 읽는다."""
+    lines = body.split("\n")
+    hit = [n for k, _, n in fz_readers.frontmatter_pairs(body) if k == key]
+    if hit:
+        lines[hit[0] - 1] = f"{key}: {value}"
+        return "\n".join(lines)
     cut = fz_readers.frontmatter_close(body)[0]
-    head, rest = body[:cut], body[cut:]
-    pat = re.compile(rf"^{re.escape(key)}:.*$", re.M)
-    if pat.search(head):
-        return pat.sub(f"{key}: {value}", head, count=1) + rest
-    return f"{head}{key}: {value}\n{rest}"
+    return f"{body[:cut]}{key}: {value}\n{body[cut:]}"
 
 
 def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projects_root=None, claude=None, timeout=None,
