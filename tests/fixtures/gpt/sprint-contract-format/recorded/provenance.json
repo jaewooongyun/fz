@@ -1,9 +1,10 @@
 {
- "architect_sha256_16": "422b56c201ca9fe5",
+ "architect_sha256_16": "9ca9ea25ded77fde",
  "task_sha256_16": "8a8abc0c35ce52b3",
- "cli_version": "codex-cli 0.159.2",
+ "cli_version": "codex-cli 0.173.0",
  "effort": "high",
  "codex_home": "isolated",
- "recorded": "2026-11-14",
+ "iso_deny_paths": 5,
+ "recorded": "2026-12-15",
  "note": "run.sh --live 가 쓴다 — 손으로 고치지 않는다"
 }
