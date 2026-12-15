@@ -216,11 +216,11 @@ GATE_OPTS = frozenset(("--status", "--reverify", "--confirm", "--set-state", "--
                        "--discover", "--cross-session", "--oracle-fields", "--finalize", "--verdict-check", "--affected-by",
                        "--criterion-drift", "--only", "--scenario-check", "--manifest-sha",
                        "--budget", "--baseline-probe", "--allow-pass", "--no-baseline", "--record", "--prompt-file",
-                       "--verify-scope", "--steps", "--changed-files", "--verified", "--help"))
+                       "--verify-scope", "--steps", "--changed-files", "--verified", "--approved-by", "--help"))
 GATE_VALUE_OPTS = frozenset(("--confirm", "--set-state", "--from-plan", "--root", "--out", "--impl-root", "--discover",
                              "--verdict-check", "--affected-by", "--criterion-drift", "--only", "--budget", "--allow-pass",
                              "--no-baseline", "--scenario-check", "--manifest-sha", "--record", "--prompt-file", "--steps",
-                             "--changed-files", "--verified"))
+                             "--changed-files", "--verified", "--approved-by"))
 GATE_WRITE_FLAGS = frozenset(("--finalize", "--confirm", "--set-state", "--only", "--reverify"))
 _PY_RE = re.compile(r"^python[0-9.]*$")
 _ASSIGN_WORD_RE = re.compile(r"^\w+=")
@@ -3044,7 +3044,7 @@ def _bound_cell(name: str, home: Path, ledger_env: str) -> str:
 
 def self_test_total() -> int:
     """`--self-test` 의 케이스 총수 — 셀 표에서 정적으로 센다. 문서 lint 가 이 모듈을 import 해 부른다(self-test 를 하위 실행하지 않는다)."""
-    return len(SELF_TEST_CASES) + 3 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · verify-scope-write-sites · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
+    return len(SELF_TEST_CASES) + 4 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · verify-scope-write-sites · 재도장 표지 쓰기 · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
 
 
 def self_test() -> int:
@@ -3086,6 +3086,16 @@ def self_test() -> int:
             print("  ok   verify-scope-write-sites")
     else:
         failed.append(f"verify-scope-write-sites: 쓰기 대상 {vs_got} — 기대 --out · --record 두 값(위치 인자 원장은 읽기)")
+    # F-1058 — 재도장 표지 `--approved-by <id>` 를 단 확정은 원장 쓰기다. 어휘에 없으면 '어휘 밖 → argparse 거부' 로 읽혀 소유에서
+    #    빠지고(fail-open), 값 옵션이 아니면 id 가 원장 인자로 읽힌다
+    ab_got = _gate_call(["python3", "/w/s/gate_check.py", "--finalize", "--only", "S1", "--approved-by", "toolu_x",
+                         "--approved-by", "toolu_y", "/w/T/gates/plan.md"], {})
+    if ab_got == (True, "/w/T/gates/plan.md", True):
+        passed += 1
+        if listing:
+            print("  ok   f1058-hook-approved-by-is-write")
+    else:
+        failed.append(f"f1058-hook-approved-by-is-write: {ab_got} — 기대 (쓰기, 원장 /w/T/gates/plan.md, 판정기 확인)")
     for name, kind, override, env, want_exit, want_err in SELF_TEST_CASES:
         d = Path(tempfile.mkdtemp(prefix="fz-hook-cwd-"))
         try:

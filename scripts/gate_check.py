@@ -1993,6 +1993,27 @@ def _count_opens(sandbox: Path, counts: dict):
         io.open, builtins.open = real_io, real_b
 
 
+def _write_selftest_transcript(sandbox: Path, spec: dict, label) -> None:
+    """self-test 대화록 — `{sandbox}/projects/p/<sid>.jsonl` 에 AskUserQuestion 호출과 답 한 쌍을 덧붙인다(F-1058).
+
+    spec = {"sid", "id", "answer", "options", "at"?} · `{LABEL}` 은 앞 거부 줄의 승인 라벨 · at 은 "now"(기본) 또는 ISO 시각.
+    """
+    sub = (lambda v: (label or "") if v == "{LABEL}" else v)
+    at = spec.get("at", "now")
+    if at == "now":
+        at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    use = {"type": "assistant", "timestamp": at, "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": spec["id"], "name": "AskUserQuestion",
+         "input": {"questions": [{"question": "재도장할까?", "header": "Phase 4", "multiSelect": False,
+                                  "options": [{"label": sub(o), "description": ""} for o in spec["options"]]}]}}]}}
+    res = {"type": "user", "timestamp": at, "toolUseResult": {"answers": {"재도장할까?": sub(spec["answer"])}},
+           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": spec["id"], "content": "ok"}]}}
+    path = sandbox / "projects" / "p" / f"{spec['sid']}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(use, ensure_ascii=False) + "\n" + json.dumps(res, ensure_ascii=False) + "\n")
+
+
 def self_test() -> int:
     """⛔ 케이스 목록은 manifest.json 이 SSOT — 여기에 하드코딩하지 않는다.
 
@@ -2055,7 +2076,34 @@ def self_test() -> int:
             case_env = {k: v.replace("{SANDBOX}", str(sandbox)).replace("{PLUGIN_ROOT}", str(ROOT)) for k, v in (case.get("env") or {}).items()}
             saved_env = {k: os.environ.get(k) for k in case_env}
             os.environ.update(case_env)
+            last_label = None
             for step in (case.get("pre") or []) if pre_reason is None else []:
+                # 순서 있는 편집 `{"replace": [old, new], "file"|"ledger"?}` — 실행 · 편집 · 거부 · 답을 차례로 재현한다(F-1058)
+                if isinstance(step, dict) and "replace" in step:
+                    target = sandbox / (step.get("file") or step.get("ledger")) if (step.get("file") or step.get("ledger")) else ledger_path
+                    body = target.read_text(encoding="utf-8")
+                    old, new = step["replace"]
+                    if body.count(old) != 1:
+                        pre_reason = f"사전 편집 대상 {old!r} 이 {body.count(old)}회"
+                        break
+                    target.write_text(body.replace(old, new), encoding="utf-8")
+                    continue
+                # `{"sub": [정규식, 바꿀 글], "ledger"?}` — 값이 샌드박스마다 다른 줄(도장)을 지울 때 · 정확히 1회 맞아야 한다
+                if isinstance(step, dict) and "sub" in step:
+                    target = sandbox / step["ledger"] if step.get("ledger") else ledger_path
+                    body, n = re.subn(step["sub"][0], step["sub"][1], target.read_text(encoding="utf-8"), flags=re.M)
+                    if n != 1:
+                        pre_reason = f"사전 치환 {step['sub'][0]!r} 이 {n}회"
+                        break
+                    target.write_text(body, encoding="utf-8")
+                    continue
+                if isinstance(step, dict) and "remove" in step:   # `{"remove": 상대 경로}` — 앞 단계가 만든 파일을 지운다
+                    (sandbox / step["remove"]).unlink(missing_ok=True)
+                    continue
+                # 대화록 `{"transcript": {...}}` — 사용자가 거부 줄의 라벨을 고른 AskUserQuestion 한 쌍(`{LABEL}` = 앞 거부 줄 라벨)
+                if isinstance(step, dict) and "transcript" in step:
+                    _write_selftest_transcript(sandbox, step["transcript"], last_label)
+                    continue
                 # `{"args": [...], "exit": N}` — 비0 이 정상인 사전 단계(허용 밖 PASS 기준선처럼 기록은 남기고 exit 1)
                 step_args, step_exit = (step["args"], step["exit"]) if isinstance(step, dict) else (step, EXIT_OK)
                 step_ledger = sandbox / step["ledger"] if isinstance(step, dict) and step.get("ledger") else ledger_path
@@ -2066,6 +2114,8 @@ def self_test() -> int:
                     pc = _dispatch(sandbox_args(step_args, sandbox) + [str(step_ledger)], quiet=False)
                 finally:
                     sys.stdout, sys.stderr = so, se
+                hit = re.search(r"승인 라벨: (.+)", o_buf.getvalue())
+                last_label = hit.group(1).strip() if hit else last_label
                 if pc != step_exit:
                     pre_reason = f"사전 단계 {step_args} exit {pc} (기대 {step_exit}) — {e_buf.getvalue().strip()[-160:]}"
                     break
@@ -3436,7 +3486,181 @@ def baseline_problems(ledger: Ledger) -> list:
     return out
 
 
-def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
+APPROVED_SIDECAR_SUFFIX = ".approved.json"   # 확정이 계약 해시별 문언 사본을 남긴다 — 재도장 거부 줄의 '바뀌기 전' 원천(F-1058)
+PROJECTS_ENV = "FZ_PROJECTS_ROOT"            # 대화록 루트(기본 ~/.claude/projects) — run_metrics.transcript_of 와 같은 글롭
+RESTAMP_FIELDS = (("TITLE", "title"), ("CHECK", "check"), ("CRITERION", "criterion"), ("EXPECT", "expect"), ("TIMEOUT", "timeout"))
+
+
+def _ledger_events(ledger_path: Path) -> list:
+    """이 원장의 사건만 — 사건 파일은 폴더 단위라 같은 폴더 다른 원장의 사건이 섞인다(`ledger` 칸 = 정규 경로 해시)."""
+    key = sha(str(ledger_path))
+    try:
+        text = events_path(ledger_path).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for raw in text.splitlines():
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("ledger") == key:
+            out.append(rec)
+    return out
+
+
+def _restamp_label(ledger: Ledger, gid: str, contract: str) -> str:
+    return f"재도장 승인 {ledger.path.name} {gid} {contract}"
+
+
+def _approved_labels(ids: list) -> tuple:
+    """`--approved-by` id 들에서 (승인 라벨 → 답 시각) · 판정 불가 사유. 답이 그 AskUserQuestion 선택지에 있던 값일 때만 센다.
+
+    ⛔ 대조는 `toolUseResult.answers` 의 **값**으로 한다 — 키(질문 문장)는 240자에서 잘린다(F-1063).
+    """
+    if not ids:
+        return {}, None
+    sid = os.environ.get(SESSION_ENV, "").strip()
+    if not sid:
+        return {}, f"세션 id({SESSION_ENV})가 없어 대화록을 찾지 못했다"
+    root = Path(os.path.expanduser(os.environ.get(PROJECTS_ENV, "~/.claude/projects")))
+    path = next(iter(sorted(root.glob(f"*/{sid}.jsonl"))), None)
+    if path is None:
+        return {}, "세션 대화록이 없다"
+    wanted, options, answered = set(ids), {}, {}
+    try:
+        with path.open(encoding="utf-8") as fh:
+            for raw in fh:
+                if "AskUserQuestion" not in raw and "toolUseResult" not in raw:
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    continue
+                msg = rec.get("message") if isinstance(rec, dict) else None
+                content = msg.get("content") if isinstance(msg, dict) else None
+                for item in content if isinstance(content, list) else []:
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("type") == "tool_use" and item.get("id") in wanted and item.get("name") == "AskUserQuestion":
+                        qs = (item.get("input") or {}).get("questions") or []
+                        options[item["id"]] = {o.get("label") for q in qs if isinstance(q, dict)
+                                               for o in (q.get("options") or []) if isinstance(o, dict)}
+                    elif item.get("type") == "tool_result" and item.get("tool_use_id") in wanted:
+                        res = rec.get("toolUseResult")
+                        answers = res.get("answers") if isinstance(res, dict) else None
+                        if isinstance(answers, dict):
+                            answered[item["tool_use_id"]] = (list(answers.values()), str(rec.get("timestamp", "")))
+    except OSError as e:
+        return {}, f"대화록 읽기 실패 — {e.strerror or e}"
+    labels = {}
+    for i in ids:
+        if i in options and i in answered:
+            values, at = answered[i]
+            for v in values:
+                if isinstance(v, str) and v in options[i]:
+                    labels[v] = max(labels.get(v, ""), at)
+    return labels, None
+
+
+def _contract_to_stamp(g: Gate, ledger: Ledger) -> str:
+    """이번 확정이 찍을 계약 — PIN 이 있으면 지금 다이제스트를 넣은 사본으로 잰다(PIN 만 바뀌어도 계약이 바뀐다)."""
+    if "PIN" in g.attrs:
+        d = pin_digest(g, ledger.root)
+        if d is None:
+            raise LedgerError(f"{g.id}: PIN 루트 변수가 지금 환경에 없어 다이제스트를 계산할 수 없다 — export 뒤 다시 확정")
+        t = Gate(g.id, g.title, g.checked, g.line)
+        t.attrs, t.impl_root = dict(g.attrs, PIN_DIGEST=d), g.impl_root
+        g = t
+    return oracle_hash(g, resolve_cwd(g, ledger))
+
+
+def _sidecar_path(ledger_path: Path) -> Path:
+    return ledger_path.with_name(ledger_path.name + APPROVED_SIDECAR_SUFFIX)
+
+
+def _read_sidecar(ledger_path: Path) -> dict:
+    try:
+        data = json.loads(_sidecar_path(ledger_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _field(g: Gate, attr: str) -> str:
+    return g.title if attr == "TITLE" else g.attrs.get(attr, "")
+
+
+def restamp_refusals(ledger: Ledger, wanted, approved_by) -> list:
+    """확정이 찍을 계약 ≠ 계약을 단 마지막 실행(FAIL)의 계약인 게이트 중 사용자 표지가 없는 것의 거부 줄(F-1058).
+
+    술어: 이 원장의 사건 중 계약을 단 PASS · FAIL 만 센다(도장 전 실행 · UNRUN 은 빼고 FAIL 뒤 같은 계약 PASS 는 FAIL 을 지운다).
+    사건이 없으면 EVIDENCE 강등 표지(`pending; demoted`)와 도장으로 보충한다 — 첫 FAIL 의 `pending` 은 미실행과 구별되지 않는다.
+    표지: `--approved-by` 의 AskUserQuestion 답이 거부 줄 라벨(원장 이름 · 게이트 id · 찍을 계약)과 같고 그 선택지에 있었고 FAIL 뒤다.
+    - Important: 첫 쓰기(PIN 기록) **전**에 부른다 — 하나라도 남으면 원장 · 사이드카를 쓰지 않는다.
+    - Note: 대화록 위조는 막지 않는다 — 모델 착오(자기 재도장)를 막는 장치다.
+    """
+    events = _ledger_events(ledger.path)
+    hits = []
+    for g in ledger.gates:
+        if not g.is_runnable or (wanted is not None and g.id not in wanted):
+            continue
+        new = _contract_to_stamp(g, ledger)
+        last = None
+        for rec in events:
+            if (rec.get("type") == "check" and rec.get("gate") == g.id and rec.get("contract")
+                    and rec.get("result") in ("PASS", "FAIL")):
+                last = rec
+        if last is not None:
+            if last["result"] != "FAIL" or last["contract"] == new:
+                continue
+            hits.append((g, last["contract"], new, str(last.get("at", ""))))
+        elif (g.attrs.get("EVIDENCE", "").strip() == DEMOTED_EVIDENCE and g.attrs.get("APPROVED_ORACLE_HASH")
+              and g.attrs["APPROVED_ORACLE_HASH"] != new):
+            hits.append((g, g.attrs["APPROVED_ORACLE_HASH"], new, ""))
+    if not hits:
+        return []
+    labels, why = _approved_labels(approved_by or [])
+    sidecar = _read_sidecar(ledger.path)
+    out = []
+    for g, old, new, fail_at in hits:
+        label = _restamp_label(ledger, g.id, new)
+        at = labels.get(label)
+        # 사건 시각은 초 단위라 답 시각도 초까지만 견준다 — 같은 초는 FAIL 뒤로 본다
+        if at is not None and at[:19] >= fail_at[:19]:
+            continue
+        rows = [f"  {g.id}: 계약을 단 마지막 실행이 FAIL 이다(계약 {old}) — 찍을 계약 {new} 가 다르다"]
+        before = sidecar.get(old)
+        if not isinstance(before, dict):
+            rows.append("    바뀌기 전 문언 기록 없음(계약 해시만)")
+        else:
+            for attr, key in RESTAMP_FIELDS:
+                if before.get(key, "") != _field(g, attr):
+                    rows += [f"    {attr} 전: {before.get(key, '')}", f"    {attr} 후: {_field(g, attr)}"]
+        if why:
+            rows.append(f"    표지 판정 불가 — {why}")
+        rows.append(f"    승인 라벨: {label}")
+        out.append("\n".join(rows))
+    return out
+
+
+def _write_sidecar(ledger: Ledger, gids) -> None:
+    """도장 찍은 게이트의 문언 사본(계약 해시 → 필드)을 덧붙인다 — 다음 재도장 거부 줄이 '바뀌기 전' 으로 읽는다.
+
+    - Warning: 기록 실패는 확정을 되돌리지 않는다 — 경고 한 줄만 낸다(거부 줄이 '기록 없음' 으로 내려갈 뿐이다).
+    """
+    try:
+        data = _read_sidecar(ledger.path)
+        for g in ledger.gates:
+            h = g.attrs.get("APPROVED_ORACLE_HASH")
+            if g.id in gids and h:
+                data[h] = {"gate": g.id, **{key: _field(g, attr) for attr, key in RESTAMP_FIELDS}}
+        write_atomic(_sidecar_path(ledger.path), json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    except (OSError, InfraError) as e:
+        print(f"⚠️  확정 문언 사본 기록 실패 — 확정은 그대로다 ({e})", file=sys.stderr)
+
+
+def finalize(ledger: Ledger, only=None, no_baseline=None, approved_by=None) -> int:
     """draft 를 확정 원장으로 만든다 — 실행 게이트마다 `APPROVED_ORACLE_HASH` 를 찍는다.
 
     ⛔ **이것이 없으면 승인 계약이 존재하지 않았다.** `gate_state` 와 `evaluate` 는
@@ -3504,6 +3728,15 @@ def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
         if problems:
             raise LedgerError("BASELINE: required 원장 확정 거부 — " + " · ".join(problems))
         print("기준선 대조 일치")
+    # F-1058 — FAIL 을 본 게이트의 계약을 바꿔 다시 찍는 것은 사용자 결정이다. 첫 쓰기 전에 대상 전부를 본다
+    refused = restamp_refusals(ledger, wanted, approved_by)
+    if refused:
+        print("⛔ 재도장 거부(F-1058) — 계약을 단 마지막 실행이 FAIL 인 게이트의 계약이 바뀌었다. 바뀐 내용을 사용자에게 보이고 "
+              "아래 라벨을 선택지로 묻는다 — 사용자가 그 라벨을 고른 AskUserQuestion 의 tool_use id 를 --approved-by 로 넘긴다 "
+              "(원장 · 사이드카 무변경)")
+        for block in refused:
+            print(block)
+        return EXIT_UNMET
     # 핀 다이제스트를 먼저 기록한다 — 도장이 그 기록값을 묶는다(oracle_hash). CAS 는 아래 도장 삽입과 같은 규율
     for gid in [g.id for g in ledger.gates if g.is_runnable and "PIN" in g.attrs and (wanted is None or g.id in wanted)]:
         gate = next(g for g in ledger.gates if g.id == gid)
@@ -3579,6 +3812,7 @@ def finalize(ledger: Ledger, only=None, no_baseline=None) -> int:
         print(f"기준선 생략 기록: {no_baseline.strip()}")
     write_atomic(ledger.path, text)
     fresh = load(ledger.path)  # 확정본이 자기 계약을 만족하는지 파서가 판정한다
+    _write_sidecar(fresh, {g.id for g in fresh.gates if g.is_runnable and (wanted is None or g.id in wanted)})
     # F-1046 — [x] · 통과 증거(exit 0)가 있는데 지금 계약으로 서명이 맞지 않는 게이트는 계약을 고친 뒤 재도장한 것이다 — 증거가 지금
     #    계약을 재지 않았다. '승인 도장 N개' 로만 끝내면 Step 경계 검사(--only)에서 보이지 않는다 — 다시 돌릴 id 를 함께 낸다
     rerun = [g.id for g in fresh.gates if g.is_runnable and (wanted is None or g.id in wanted) and g.checked
@@ -3714,6 +3948,8 @@ def _dispatch(argv, quiet: bool = False) -> int:
                         help="oracle_hash 가 승인 계약 필드 전부에 민감한지 검사 (self-test 용)")
     parser.add_argument("--finalize", action="store_true",
                         help="draft 확정 — 실행 게이트마다 APPROVED_ORACLE_HASH 도장 + APPROVED 헤더")
+    parser.add_argument("--approved-by", metavar="TOOL_USE_ID", action="append",
+                        help="--finalize 재도장 표지 — 사용자가 거부 줄의 승인 라벨을 고른 AskUserQuestion 의 tool_use id (반복 가능 · F-1058)")
     parser.add_argument("--verdict-check", metavar="RESPONSE_JSON",
                         help="verify-gates 응답이 원장을 전수 판정했는지 대조 (게이트 수·id 집합·summary 합계)")
     parser.add_argument("--affected-by", metavar="FILES",
@@ -3832,7 +4068,7 @@ def _dispatch(argv, quiet: bool = False) -> int:
         if opt.verify_scope:
             return verify_scope(ledger, opt.steps, opt.changed_files, opt.verified, opt.out)
         if opt.finalize:
-            return finalize(ledger, opt.only, opt.no_baseline)
+            return finalize(ledger, opt.only, opt.no_baseline, opt.approved_by)
         if opt.verdict_check:
             if opt.record:
                 return verdict_record(ledger, opt.verdict_check, opt.record, opt.prompt_file)
