@@ -676,7 +676,9 @@ def tree_fingerprint(cwd):
         if d is None:
             return None
         parts.append(f"{e[3:]}={d}")
-    return sha(head + "|" + sha(staged) + "|" + "|".join(sorted(parts)))   # 색인(ls-files -s)도 — 스테이징만 바뀌어도 지문이 달라진다(GR2-04)
+    def fp(text):   # 경로 바이트 그대로(surrogateescape) — UTF-8 아닌 이름도 잰다 · UTF-8 입력이면 sha() 와 같은 값(GR2-06 · 공용 sha 는 엄격 그대로)
+        return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:HASH_LEN]
+    return fp(head + "|" + fp(staged) + "|" + "|".join(sorted(parts)))   # 색인(ls-files -s)도 — 스테이징만 바뀌어도 지문이 달라진다(GR2-04)
 
 
 # F-1056 — `--reverify` 재사용 판정. CHECK 가 맨 앞에서 구현 루트로 옮기면 원장 cwd 는 입력이 아니다(지문은 구현 루트만 잰다)

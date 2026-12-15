@@ -8554,6 +8554,97 @@
       "category": "reverify",
       "ledger": "runonce/reverify.md",
       "git_repo": "runonce/repo",
+      "id": "gr2-06-reverify-non-utf8-index-path-runs",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "git": [
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "100644,6495c46ec1aaab2fa459798f6852dec6501b3779,bad\udcff.txt"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-06 — 색인에만 UTF-8 아닌 경로가 생기면 트리가 달라져 다시 돈다. 수리 전 판은 트리 지문이 엄격 인코딩에서 죽었다(UnicodeEncodeError) · APFS 는 그런 파일을 못 만들지만 색인은 담는다"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
+      "id": "gr2-06-reverify-committed-non-utf8-name-reused",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "pre": [
+        {
+          "git": [
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "100644,6495c46ec1aaab2fa459798f6852dec6501b3779,bad\udcff.txt"
+          ]
+        },
+        {
+          "git": [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "bad name"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stdout": [
+          "REUSE G1"
+        ]
+      },
+      "why": "GR2-06 · 검증 ISSUE-017 — 커밋된 UTF-8 아닌 이름이 그대로면 같은 트리로 재사용한다. 색인 지문을 넣은 53828cd 판은 바뀐 것 없는 추적 이름에서도 죽었다(회귀)"
+    },
+    {
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "git_repo": "runonce/repo",
       "id": "gr2-05-writes-gate-no-fingerprint",
       "env": {
         "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
