@@ -404,7 +404,7 @@ Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 �
 2. **최종 이슈 보고 정리**: Issue Tracker 이슈를 상태별로 묶는다(상태 정의 `modules/session.md` § 이슈 상태 머신) — 보고 형식은 3번 아티팩트(`self-review.md` · `--render` 면 `review.json`)다(F-474)
 3. **아티팩트 기록** (티켓 폴더(WORK_DIR) 활성 시): `{WORK_DIR}/review/self-review.md` + `index.md` 업데이트
    - ⛔ 쓴 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" {WORK_DIR} --review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시(`## Lead 처분` 표도) · 2 판정 불가(통과 아님) · 작업 폴더가 없으면 건너뜀을 보고(F-1018)
-   - ⛔ `## Lead 처분` 표 `| id | 심각도 | 처분 | 재현 |` — Lead 지적마다 한 행(없으면 `없음` 한 줄) · 정확성 지적을 그대로 · 관찰 · 다음 관측으로 두면 재현 칸에 명령과 결과 또는 `재현 불가: <사유>` — 칸 꼴은 위 검사기 문장(F-1050)
+   - ⛔ `## Lead 처분` 표 `| id | 심각도 | 처분 | 재현 |` — Lead 지적마다 한 행(없으면 `없음` 한 줄) · 정확성 지적을 그대로 · 관찰 · 다음 관측으로 두면 재현 칸에 백틱 명령과 결과(`rc N` · `exit N` · `출력: …`) 또는 `재현 불가: <사유>`(F-1050)
    - ⊕ `--render`(기본 off)면 이슈 목록을 손으로 다시 쓰지 않는다 — 판정·문장만 `{WORK_DIR}/review/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review {WORK_DIR}/review/review.json --diff {WORK_DIR}/review/diff.patch --out-dir {WORK_DIR}/review --no-tier "fz-review — Tier 없음"` 가 `review-report.md` 를 만든다(`--no-tier` = Tier 의무가 없는 리뷰의 명시 면제 — 빠지면 exit 2)(PR 이 없으면 payload 는 만들지 않는다). review.json 형식은 `render_review.py --example` 이 내는 최소 예시를 따른다 — 렌더러 코드를 다시 읽지 않는다. 미지정이면 위 절차 그대로다
 4. **Git 연계** (사용자 확인 후): `/fz-commit` → `/fz-pr`
 
