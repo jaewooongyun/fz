@@ -1,4 +1,6 @@
 #!/bin/bash
+# @content-inputs: gpt-skills/* agents/* templates/*
+#   ↑ F-1059 — 기본 프롬프트에 세 폴더의 본문이 실린다. Step 경계 --step 이 이 글롭에 맞는 변경에 이 러너를 고른다(scripts/health_select.py)
 # kinds-resolve — GPT 호출 kind 19개를 정문(scripts/gpt-call.sh)으로 가짜 CLI(../_shim/codex)에 돌려, 래퍼 · 런처가 받은 argv 와
 #   CLI 가 받은 argv 가 golden/(bf318a7 의 손조립 레시피를 같은 방식으로 포착한 S0 기준선)과 바이트 단위로 같은지 본다.
 #   golden 갱신 출처(F-047): d565033 = 17개 cli_argv 4원소(같은 판 구현 50a3d1f 의 출력) · f574857 = 독립 리뷰 본문 1개(카탈로그 두 행 갱신) · 03a8d9f 뒤 재포착 = 7개(점검 카탈로그 행 추가 — 프롬프트 마지막 원소에 + 줄만 · argv 다른 원소 · 다른 키 변화 0) — 손 판정 아님

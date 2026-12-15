@@ -23,6 +23,10 @@
 #   --changed-from <파일> : 바뀐 경로 목록 파일(한 줄에 하나 — `git diff --name-only` 출력 그대로 · `--name-status` 면 이동 · 삭제가 있을 때 전체)
 #   --ship             : 출하 — 경로와 무관하게 전체 실행(출하 게이트는 언제나 전체다)
 #   --select-only      : 선택 결과(HEALTH-SELECT 줄)만 출력하고 exit 0 — 검사를 돌리지 않는다
+#   --step             : Step 경계(F-1059) — --changed · --changed-from 과 함께. 선택기가 subset 이면 그대로, full(이동 · 삭제 제외)이면 전체 경로의
+#                        정적 행을 그대로 돌고 회귀 오라클만 선택 러너(바꾼 파일 이름을 적은 러너 · 바꾼 러너 · @content-inputs 표지 golden)와
+#                        바꾼 스크립트 self-test 로 좁힌다. 좁힐 것이 0 이거나 간접 사슬 미해소면 그 줄을 내고 exit 2(전체 실행 필요).
+#                        좁힌 실행은 통과 기록을 남기지 않는다 — 출하 게이트가 아니다
 #   --preflight        : 출하 선검사 — PREFLIGHT 배열의 빠른 검사만(문서 lint 는 --contracts-only · claude CLI 미호출) 돌리고 같은 표 · 같은 규칙
 #                        (0 통과 · 1 실패 · 2 미실행)으로 끝난다. 통과 기록(health_select --record-pass)을 남기지 않는다 — 출하 게이트가 아니다
 #   ⛔ 네 인자가 없으면 이전과 같은 전체 실행이다. 부분 실행은 출하 게이트가 아니다 — 표 아래 `⛔ 부분 실행(PARTIAL)` 줄이 표시다
@@ -40,9 +44,9 @@ fi
 STRICT_FRESHNESS=0
 REALMODE_ONLY=0
 BLOCK=""
-SELECT=0 SELECT_ONLY=0 SEL_ARGS=() CHANGED=()   # 경로별 선택(H2-9) — 네 인자 중 하나라도 있어야 SELECT=1 이 된다
+SELECT=0 SELECT_ONLY=0 SEL_ARGS=() CHANGED=() STEP=0 STEP_NARROW=0 STEP_RUNNERS=() STEP_SELFTESTS=() HAS_FROM=0   # 경로별 선택(H2-9) — 네 인자 중 하나라도 있어야 SELECT=1 이 된다
 PREFLIGHT_ONLY=0 FRESH_ARGS=()   # 출하 선검사(F-966) — 문서 lint 에 --contracts-only 를 넘긴다
-USAGE="health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--select-only] [--preflight]"
+USAGE="health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--step] [--select-only] [--preflight]"
 while [ $# -gt 0 ]; do
   case "$1" in
     --strict-freshness) STRICT_FRESHNESS=1; shift ;;
@@ -54,8 +58,9 @@ while [ $# -gt 0 ]; do
     --changed) [ $# -ge 2 ] || { echo "⛔ --changed 에 경로가 없다 (사용법: $USAGE)" >&2; exit 2; }
                SELECT=1; CHANGED+=("$2"); shift 2 ;;
     --changed-from) [ $# -ge 2 ] || { echo "⛔ --changed-from 에 파일이 없다 (사용법: $USAGE)" >&2; exit 2; }
-                    SELECT=1; SEL_ARGS+=(--from-file "$2"); shift 2 ;;
+                    SELECT=1; HAS_FROM=1; SEL_ARGS+=(--from-file "$2"); shift 2 ;;
     --ship) SELECT=1; SEL_ARGS+=(--ship); shift ;;
+    --step) SELECT=1; STEP=1; SEL_ARGS+=(--step); shift ;;
     --select-only) SELECT=1; SELECT_ONLY=1; shift ;;
     --preflight) PREFLIGHT_ONLY=1; FRESH_ARGS=(--contracts-only); shift ;;
     *) echo "⛔ 알 수 없는 인자: $1 (사용법: $USAGE)" >&2; exit 2 ;;
@@ -64,6 +69,9 @@ done
 # ⛔ 실모드 단독 실행은 배선 fixture 전용이다 — 경로 선택과 섞으면 어느 쪽이 도는지 호출자가 알 수 없다
 if [ "$REALMODE_ONLY" -eq 1 ] && [ "$SELECT" -eq 1 ]; then
   echo "⛔ --realmode-only 는 --changed · --changed-from · --ship · --select-only 와 함께 쓰지 않는다 (사용법: $USAGE)" >&2; exit 2
+fi
+if [ "$STEP" -eq 1 ] && { [ "${#CHANGED[@]}" -eq 0 ] && [ "$HAS_FROM" -eq 0 ]; }; then
+  echo "⛔ --step 은 --changed · --changed-from 과 함께 쓴다 — 그 Step 이 바꾼 경로가 있어야 좁힌다 (사용법: $USAGE)" >&2; exit 2
 fi
 if [ -n "$BLOCK" ] && { [ "$SELECT" -eq 1 ] || [ "$REALMODE_ONLY" -eq 1 ]; }; then
   echo "⛔ --block 은 단독으로만 쓴다 (사용법: $USAGE)" >&2; exit 2
@@ -141,12 +149,15 @@ chk_doc_freshness() {   # @preflight
   elif [ "$FRESH_CODE" -eq 1 ]; then
     # 계약 규칙(arxiv 등재 · self-test 수 인용 · fixture 수)은 경고가 아니다 — lint 가 --strict 없이도 exit 1 을 낸다
     record "출처 최신성" 1 "⛔ $(printf '%s\n' "$FRESH_OUT" | grep -E '^⛔ 계약 오류' | tail -1) — 아래 상세"
-    detail "출처 최신성" "$(printf '%s\n' "$FRESH_OUT" | grep -E -A2 '^■ (arxiv-unregistered|cited-selftest-count|fixture-case-count)' | head -20)"
+    detail "출처 최신성" "$(printf '%s\n' "$FRESH_OUT" | awk '/^■ /{p = /^■ (arxiv-unregistered|cited-selftest-count|fixture-case-count) /} p{print} /^$/{p = 0}' | head -60)"   # 범주 블록 전체(F-1067 — -A2 는 첫 항목만 실었다)
   else
     record "출처 최신성" "$FRESH_CODE" "findings ${FRESH_N}건 (경고 — exit 에 미반영 · 계약 오류만 exit 1)"
   fi
 }
 chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행의 글롭 오타 감지). 부분 실행은 1개 이상일 때만 부른다
+  # Step 경계(F-1059) — 전체 글롭 대신 선택기가 고른 러너를 돈다 · 0개(self-test 만 고름)면 미실행 행을 남기지 않는다
+  [ "$STEP_NARROW" -eq 1 ] && set -- ${STEP_RUNNERS[@]+"${STEP_RUNNERS[@]}"}
+  [ "$STEP_NARROW" -eq 1 ] && [ $# -eq 0 ] && return 0
   if command -v node >/dev/null 2>&1; then
     T_TOTAL=0 T_FAIL=0 T_BAD="" T_UN=0 T_UNLIST="" T_CLS=0 T_RETRY="" T_LOAD="" T_WHY=""
     # 러너 하나를 3분 판정한다 — 출력을 버리면 UNRUN 표지를 볼 수 없다(F-335 ⑬)
@@ -416,6 +427,13 @@ chk_unrun_except() {   # @preflight
 #    상한(제약 부하 상한)은 출하 게이트 ④-0 이 먼저 잰다
 PREFLIGHT=($(sed -n 's/^\(chk_[a-z_]*\)() {.*@preflight.*/\1/p' "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")"))
 
+selftest_row() {   # $1 = scripts/ 아래 바뀐 스크립트 — 부분 실행(selftest:) · Step 경계(step-selftest=) 가 같은 함수로 부른다 · 전체 흐름 검사가 아니다(chk_ 아님)
+  local st="$1" run
+  case "$st" in *.py) run=(python3) ;; *.sh) run=(bash) ;; *) run=(node) ;; esac
+  ST_OUT="$(cd "$ROOT" && "${run[@]}" "$st" --self-test 2>&1)"; ST_CODE=$?
+  record3 "바뀐 스크립트 self-test (${st#scripts/})" "$ST_CODE" "$ST_OUT" "$(printf '%s\n' "$ST_OUT" | grep -v '^[[:space:]]*$' | tail -1)" \
+    "⛔ $(printf '%s\n' "$ST_OUT" | grep -E 'FAIL|Traceback' | head -2 | tr '\n' ' ')"
+}
 report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행이다(이전 판과 같은 출력)
   echo
   printf "%-22s %-6s %s\n" "검사" "exit" "비고"
@@ -460,7 +478,8 @@ report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행�
   fi
   echo "✅ 전 검사 통과 (exit 0)"
   # 전체 실행 통과만 기록한다($1 부분 실행 표지가 빌 때) — 출하 게이트 ④ 가 같은 트리에 전체를 다시 돌지 않게(health_select.py 통과 기록)
-  if [ -z "${1:-}" ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" || true; fi
+  #   Step 경계로 좁힌 실행(F-1059)은 표지가 비어도 기록하지 않는다 — 회귀 오라클을 다 돌지 않았다
+  if [ -z "${1:-}" ] && [ "$STEP_NARROW" -ne 1 ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" || true; fi
   exit 0
 }
 
@@ -528,12 +547,47 @@ if [ "$SELECT" -eq 1 ]; then
     esac
     SEL_LIST+=("$c")
   done < <(printf '%s\n' "$SEL_OUT" | sed -n 's/^HEALTH-SELECT check=\([^ ]*\).*/\1/p')
+  STEP_STOP=""
+  while IFS= read -r c; do
+    case "$c" in
+      "HEALTH-SELECT step-run="*)
+        r="${c#HEALTH-SELECT step-run=}"
+        case "$r" in tests/workflows/*.js|tests/lib/*.test.js|tests/fixtures/*/*/run.sh|tests/fixtures/*/run.sh) ;;
+          *) echo "⛔ 선택기 출력 계약 위반 — 모르는 step 러너: $r" >&2; exit 2 ;; esac
+        [ -f "$ROOT/$r" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 러너: $r" >&2; exit 2; }
+        STEP_RUNNERS+=("$ROOT/$r") ;;
+      "HEALTH-SELECT step-selftest="*)
+        r="${c#HEALTH-SELECT step-selftest=}"
+        case "$r" in scripts/*.py|scripts/*.sh|scripts/*.js) ;; *) echo "⛔ 선택기 출력 계약 위반 — 모르는 step self-test: $r" >&2; exit 2 ;; esac
+        [ -f "$ROOT/$r" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 스크립트: $r" >&2; exit 2; }
+        STEP_SELFTESTS+=("$r") ;;
+      "HEALTH-SELECT full 갈음 0 — 전체 실행 필요"|"HEALTH-SELECT full 좁힘 불가 — "*" · 전체 실행 필요") STEP_STOP="$c" ;;
+    esac
+  done < <(printf '%s\n' "$SEL_OUT")
+  STEP_N=$(( ${#STEP_RUNNERS[@]} + ${#STEP_SELFTESTS[@]} ))
+  if [ "$STEP" -eq 0 ] && { [ "$STEP_N" -gt 0 ] || [ -n "$STEP_STOP" ]; }; then
+    echo "⛔ 선택기 출력 계약 위반 — --step 없이 step 줄이 있다" >&2; exit 2
+  fi
   case "$SEL_MODE" in
     full)   [ "${#SEL_LIST[@]}" -eq 0 ] || { echo "⛔ 선택기 출력 계약 위반 — mode=full 인데 check 줄이 있다" >&2; exit 2; } ;;
     subset) [ "${#SEL_LIST[@]}" -gt 0 ] || { echo "⛔ 선택기 출력 계약 위반 — mode=subset 인데 check 줄이 없다" >&2; exit 2; } ;;
     *) echo "⛔ 선택기 출력 계약 위반 — 첫 줄에 HEALTH-SELECT mode=full|subset 이 없다" >&2; exit 2 ;;
   esac
   [ "$SELECT_ONLY" -eq 1 ] && exit 0
+  # ── Step 경계 갈음(F-1059) — full 이면 정적 행은 그대로 · 회귀 오라클만 선택 러너로 좁힌다. 좁힐 것이 없으면 전체 실행이 필요하다(exit 2)
+  if [ "$STEP" -eq 1 ] && [ "$SEL_MODE" = full ]; then
+    SEL_REASON="$(printf '%s\n' "$SEL_OUT" | sed -n '1s/^HEALTH-SELECT mode=full reason=//p')"
+    case "$SEL_REASON" in
+      move-or-delete:*|empty) ;;   # 이동 · 삭제는 지금처럼 전체다(F-512)
+      *)
+        if [ -n "$STEP_STOP" ]; then
+          [ "$STEP_N" -eq 0 ] || { echo "⛔ 선택기 출력 계약 위반 — 멈춤 줄과 step 줄이 함께 있다" >&2; exit 2; }
+          echo "⛔ Step 경계 갈음 불가 — 전체 health-check 를 돈다 (exit 2)"; exit 2
+        fi
+        [ "$STEP_N" -gt 0 ] || { echo "⛔ 선택기 출력 계약 위반 — --step full 인데 step 줄 · 멈춤 줄이 없다" >&2; exit 2; }
+        STEP_NARROW=1 ;;
+    esac
+  fi
   if [ "$SEL_MODE" = subset ]; then
     want() { local c; for c in "${SEL_LIST[@]}"; do [ "$c" = "$1" ] && return 0; done; return 1; }
     SEL_RUNNERS=()
@@ -548,14 +602,7 @@ if [ "$SELECT" -eq 1 ]; then
     want lint_recurrence.py && chk_recurrence
     want guard:fz-guard && { chk_guard_tokenizer_copy; chk_rule_copies; chk_fz_guard; }
     for c in "${SEL_LIST[@]}"; do
-      case "$c" in
-        selftest:*)
-          st="${c#selftest:}"
-          case "$st" in *.py) run=(python3) ;; *.sh) run=(bash) ;; *) run=(node) ;; esac
-          ST_OUT="$(cd "$ROOT" && "${run[@]}" "$st" --self-test 2>&1)"; ST_CODE=$?
-          record3 "바뀐 스크립트 self-test (${st#scripts/})" "$ST_CODE" "$ST_OUT" "$(printf '%s\n' "$ST_OUT" | grep -v '^[[:space:]]*$' | tail -1)" \
-            "⛔ $(printf '%s\n' "$ST_OUT" | grep -E 'FAIL|Traceback' | head -2 | tr '\n' ' ')" ;;
-      esac
+      case "$c" in selftest:*) selftest_row "${c#selftest:}" ;; esac
     done
     report_and_exit "⛔ 부분 실행(PARTIAL) — 출하 게이트 아님 · 선택 ${#SEL_LIST[@]}개"
   fi
@@ -741,7 +788,9 @@ fi
 #   실패하는가를 매번 다시 잰다. fallback 의미를 바꾼 수정이 이웃 셀을 공허 통과로 만들면 SURVIVOR 로 실패한다(F-573)
 # tests/fixtures/doc-freshness/run.sh 는 글롭보다 한 단계 얕아 이름으로 붙인다 — 문서 최신성 lint 의 버전 대조 exit(0 · 1 · 2)와
 #   기본 실행의 무네트워크를 본다. 선택기 글롭 밖이라 부분 실행은 고르지 않는다(부분 실행은 출하 게이트가 아니다)
+# --step 이 좁혔으면(F-1059) 선택 러너만 · 바꾼 스크립트 self-test 행을 더한다 — 정적 행은 위아래 그대로 돈다
 chk_runners "$ROOT"/tests/workflows/*.js "$ROOT"/tests/lib/*.test.js "$ROOT"/tests/fixtures/*/*/run.sh "$ROOT"/tests/fixtures/doc-freshness/run.sh "$ROOT"/tests/fixtures/rules/run.sh
+for st in ${STEP_SELFTESTS[@]+"${STEP_SELFTESTS[@]}"}; do selftest_row "$st"; done
 
 # ── 4.7 G8 문체 게이트 fixture 계약 ────────────────────────────
 # ⛔ 신설 근거: `negative-clean.md` 가 "오검출 0/8" 을 기대값으로 적어 두고 **한 번도
@@ -1131,5 +1180,8 @@ else
   record "mods 전수 등록" 1 "⛔ 이 실행에서 검증이 돌지 않은 하위 플러그인:$MODS_MISSING"
 fi
 
-# ── 보고
+# ── 보고 — --step 이 좁힌 실행은 부분 실행 표지로 끝난다(통과 기록을 남기지 않는다 — 출하 선택기가 같은 트리에 전체를 고르게)
+if [ "$STEP_NARROW" -eq 1 ]; then
+  report_and_exit "⛔ Step 경계(--step) — 회귀 오라클을 러너 ${#STEP_RUNNERS[@]}개 · 바꾼 스크립트 self-test ${#STEP_SELFTESTS[@]}개로 좁혔다 · 출하 게이트 아님"
+fi
 report_and_exit

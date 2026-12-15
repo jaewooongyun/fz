@@ -42,8 +42,11 @@
 출력: 첫 줄 `HEALTH-SELECT mode=full|subset reason=<…>` · subset 이면 이어서 `HEALTH-SELECT check=<이름> by=<근거>` 줄들
   (lint 는 스크립트 파일 이름 · 러너는 루트 기준 경로 · health-check 4.6 과 같은 순서). full 이면 check 줄이 없다 — 전부다.
 
-usage: health_select.py [--ship] [--from-file FILE] [--] [PATH ...]  ·  --self-test
+usage: health_select.py [--ship | --step] [--from-file FILE] [--] [PATH ...]  ·  --self-test
   --from-file : 한 줄에 경로 하나(빈 줄 무시) — `git diff --name-only` 출력을 그대로 받는다
+  --step      : Step 경계(F-1059) — full 이면 `HEALTH-SELECT step-run=<러너>` · `HEALTH-SELECT step-selftest=<스크립트>` 줄(회귀 오라클을
+                좁힐 대상 · mode=full 의 check 줄 0 은 그대로) 또는 좁히지 않는 이유 한 줄(`full 갈음 0 — 전체 실행 필요` ·
+                `full 좁힘 불가 — 간접 사슬 미해소 … · 전체 실행 필요`). subset · 이동 · 삭제는 --step 없을 때와 같다
 exit: 0 선택 출력 · 2 사용법 오류(알 수 없는 옵션 · 읽지 못한 --from-file · 플러그인 루트 아님)
 
 통과 기록 — 같은 트리에 health-check 전체를 두 번 돌리지 않는다
@@ -364,6 +367,54 @@ def decide(paths: list[str], ship: bool, root: Path):
     return "subset", f"scripts:{len(scripts)}" + tail, checks + picked
 
 
+CONTENT_INPUTS = re.compile(r"^# @content-inputs:[ \t]*(.+)$", re.M)   # 러너 머리 표지 — 본문을 내용으로 싣는 golden 러너가 읽는 경로 글롭
+STEP_ZERO = "HEALTH-SELECT full 갈음 0 — 전체 실행 필요"
+
+
+def step_pick(paths: list[str], root: Path):
+    """`--step`(F-1059 · F-1057 · F-1040) — 선택기가 full 을 고를 때 회귀 오라클을 좁힐 러너 · self-test.
+
+    -> (mode, reason, checks, steps, stop). subset · 이동 · 삭제 · 빈 목록은 decide 그대로(steps 없음 · stop None).
+    steps = [("run", 러너) | ("selftest", 스크립트)]. stop = 좁히지 않는 이유 줄(갈음 0 · 간접 사슬 미해소) 또는 None.
+    러너 = 바꾼 코드 파일 basename 을 원문 묶음(한 단계)에 적은 러너(바뀐 허브 이름도 — decide 의 하네스 제외를 두지 않는다) ·
+      바꾼 경로가 원문(러너 파일 · fixture 폴더)에 든 러너 · 머리 `# @content-inputs: <글롭>…` 에 맞는 러너 ·
+      바꾼 문서 · fz-guard 경로에 기대는 러너(decide 와 같은 규칙).
+    ⛔ 바꾼 scripts/ 스크립트에 간접 사슬(script_deep)이 있으면 좁히지 않는다 — 사유가 infra 여도 사슬은 그대로다(한 단계 묶음이 못 본다).
+    """
+    mode, reason, checks = decide(paths, False, root)
+    if mode == "subset" or reason == "empty" or reason.startswith("move-or-delete:"):
+        return mode, reason, checks, [], None
+    rels = []
+    for p in paths:
+        m = STATUS_RE.match(p)
+        rels += [norm(x, root) for x in (m.group(3).split("\t") if m else [p])]
+    rels = sorted({r for r in rels if r is not None})
+    scripts = {r.split("/", 1)[1] for r in rels if _script_shape(r)}
+    deep = script_deep(root, scripts) if scripts else None
+    if deep:
+        return mode, reason, [], [], f"HEALTH-SELECT full 좁힘 불가 — 간접 사슬 미해소 {deep} · 전체 실행 필요"
+    every = runners(root)
+    # 바꾼 러너는 이름(`run.sh` — 러너마다 같다)이 아니라 경로로 대조한다 — 이름이면 run.sh 를 적은 러너가 전부 골라진다
+    moved = [r for r in rels if r in set(every)]
+    code = {r.rsplit("/", 1)[-1] for r in rels if r.endswith(CODE_EXT) and r not in moved}
+    docs = [r for r in rels if kind(r) == "doc"]
+    guards = [r for r in rels if kind(r) == "guard"]
+    steps = [("selftest", f"scripts/{n}") for n in sorted(scripts)
+             if n != "health-check.sh" and "--self-test" in _read(root / "scripts" / n)]
+    for rel in every:
+        srcs = level0(root, rel)
+        mine = {s.relative_to(root).as_posix() for s in srcs}
+        globs = (CONTENT_INPUTS.search(_read(root / rel)) or [None, ""])[1].split()
+        hit = bool(mine & set(rels)) or any(fnmatch.fnmatchcase(r, g) for r in rels for g in globs)
+        texts = [(s, _read(s)) for s in srcs + hops(root, srcs)] if not hit else []
+        hit = hit or any(s.name not in SCRIPT_HARNESS and code & named_code(t) for s, t in texts)
+        hit = hit or any(depends(t, d) for d in docs for _, t in texts)
+        hit = hit or any(s.name not in SCRIPT_HARNESS and g in t for g in guards + moved for s, t in texts)
+        if hit:
+            steps.append(("run", rel))
+    return mode, reason, [], steps, (None if steps else STEP_ZERO)
+
+
 PASS_MAX_AGE_S = 24 * 3600   # ponytail: 트리 밖 환경은 기록에 묶지 않고 하루 안 기록만 쓴다 — 묶어야 하면 env 지문을 기록에 더한다
 DELTA_DEPTH = 50
 
@@ -492,6 +543,70 @@ def pass_cells() -> list[str]:
 
 
 PASS_CELLS = 8
+GOLD, HUB, UNREL = "tests/fixtures/gpt/golden/run.sh", "tests/fixtures/g/hubread/run.sh", "tests/fixtures/g/unrelated/run.sh"
+CALLER, CITES = "tests/fixtures/g/caller/run.sh", "tests/fixtures/g/cites/run.sh"   # 바꾼 러너를 경로로 부름 · run.sh 를 낱말로만 적음
+# (이름, 경로, 기대 mode, reason 접두, 멈춤('zero' · 'deep' · None), 반드시 든 step, 들면 안 되는 step)
+STEP_CASES = [
+    ("f1059-step-golden-gpt-skills", ["gpt-skills/x/SKILL.md"], "full", "infra:", None, {("run", GOLD)}, {("run", UNREL), ("run", HUB)}),
+    ("f1059-step-golden-agents", ["agents/a.md"], "full", "infra:", None, {("run", GOLD)}, {("run", UNREL)}),
+    ("f1059-step-golden-templates", ["templates/t.md"], "full", "infra:", None, {("run", GOLD)}, {("run", UNREL)}),
+    ("f1059-step-zero-substitute", ["hooks/zz-step-probe.sh"], "full", "infra:", "zero", set(), set()),
+    ("f1059-step-subset-unchanged", ["guides/g.md"], "subset", "doc-only:1", None, set(), set()),
+    ("f1057-step-hub-text-readers", ["scripts/health-check.sh"], "full", "infra:scripts/health-check.sh (하네스)", None,
+     {("run", HUB), ("run", "tests/fixtures/g/harnessuse/run.sh")}, {("run", UNREL), ("run", GOLD)}),
+    ("f1040-step-consumer-basename", ["skills/x/scripts/gather.sh"], "full", "unknown:", None,
+     {("run", "tests/fixtures/pr/step05/run.sh")}, {("run", UNREL), ("run", GOLD)}),
+    ("f1059-step-changed-runner-itself", [UNREL], "full", "infra:", None, {("run", UNREL), ("run", CALLER)},
+     {("run", GOLD), ("run", HUB), ("run", CITES)}),
+    ("f1059-step-changed-selftest", ["scripts/leaf.py", "tests/x.txt"], "full", "infra:", None,
+     {("selftest", "scripts/leaf.py"), ("run", "tests/fixtures/g/leafuse/run.sh")}, {("run", UNREL), ("selftest", "scripts/mid.py")}),
+    ("f1059-step-move-delete-stays-full", ["R100\tscripts/leaf.py\tscripts/leaf2.py", "D\tguides/g.md"], "full", "move-or-delete:R", None, set(), set()),
+    ("f1059-step-indirect-chain-not-narrowed", ["scripts/deeplib.py", "tests/x.txt"], "full", "infra:", "deep", set(), set()),
+]
+
+
+def step_lines(mode, reason, checks, steps, stop) -> list[str]:
+    """선택기 출력 줄 — main 과 셀이 같은 함수로 만든다."""
+    out = [f"HEALTH-SELECT mode={mode} reason={reason}"] + [f"HEALTH-SELECT check={n} by={b}" for n, b in checks]
+    out += [f"HEALTH-SELECT step-{k}={n}" for k, n in steps]
+    return out + ([stop] if stop else [])
+
+
+def step_cells(root: Path) -> list[str]:
+    """--step 셀(F-1059 · F-1057 · F-1040) — self_test 의 임시 트리에서 돈다. 실패 이름 목록을 돌려준다."""
+    fails = []
+    for name, paths, want_mode, want_reason, want_stop, must, must_not in STEP_CASES:
+        mode, reason, checks, steps, stop = step_pick(paths, root)
+        got, bad = set(steps), []
+        if mode != want_mode or not reason.startswith(want_reason):
+            bad.append(f"mode {mode} reason {reason!r} (want {want_mode} {want_reason!r}…)")
+        if want_mode == "subset" and (steps or stop or (mode, reason, checks) != decide(paths, False, root)):
+            bad.append("subset 인데 decide 와 다르다")
+        if want_stop == "zero" and (stop != STEP_ZERO or steps):
+            bad.append(f"갈음 0 줄 아님 {stop!r}")
+        if want_stop == "deep" and (steps or not (stop or "").startswith("HEALTH-SELECT full 좁힘 불가 — 간접 사슬 미해소 deeplib.py<-")):
+            bad.append(f"좁힘 불가 아님 {stop!r} · steps {len(steps)}")
+        if want_stop is None and stop is not None:
+            bad.append(f"멈춤 줄 {stop!r}")
+        if must - got:
+            bad.append(f"빠짐 {sorted(must - got)}")
+        if must_not & got:
+            bad.append(f"잘못 선택 {sorted(must_not & got)}")
+        if bad:
+            fails.append(f"{name}: " + " · ".join(bad))
+        elif os.environ.get("FZ_SELFTEST_LIST"):
+            print(f"  ok   {name}")
+    lines = step_lines(*step_pick(["scripts/leaf.py", "tests/x.txt"], root))
+    ok = (lines[0].startswith("HEALTH-SELECT mode=full reason=infra:")
+          and "HEALTH-SELECT step-selftest=scripts/leaf.py" in lines
+          and "HEALTH-SELECT step-run=tests/fixtures/g/leafuse/run.sh" in lines
+          and not any(ln.startswith("HEALTH-SELECT check=") for ln in lines)
+          and all(" by=" not in ln for ln in lines if ln.startswith("HEALTH-SELECT step-")))
+    if not ok:
+        fails.append("f1059-step-run-lines: " + " | ".join(lines[:4]))
+    elif os.environ.get("FZ_SELFTEST_LIST"):
+        print("  ok   f1059-step-run-lines")
+    return fails
 
 
 def self_test() -> int:
@@ -544,6 +659,16 @@ def self_test() -> int:
         "tests/fixtures/g/guarduse/run.sh": 'python3 "$R/mods/fz-guard/hooks/guard.py" --self-test\n',
         "tests/fixtures/g/guardbase/run.sh": 'python3 "$X/guard.py"\n',
         "tests/fixtures/g/ringuse/run.sh": 'python3 "$D/scripts/ringa.py"\n',
+        # F-1059 · F-1057 · F-1040 — --step 좁힘: golden 표지 러너 · 허브 본문을 읽는 러너 · 바꾼 코드 basename 을 적은 러너
+        "tests/fixtures/gpt/golden/run.sh": "# @content-inputs: gpt-skills/* agents/* templates/*\necho ok\n",
+        "gpt-skills/x/SKILL.md": "x\n",
+        "agents/a.md": "x\n",
+        "templates/t.md": "x\n",
+        "tests/fixtures/g/hubread/run.sh": "sed -n '/^chk_/p' \"$R/scripts/health-check.sh\"\n",
+        "skills/x/scripts/gather.sh": "echo g\n",
+        "tests/fixtures/pr/step05/run.sh": 'bash "$SK/gather.sh" --pr 1\n',
+        CALLER: "bash tests/fixtures/g/unrelated/run.sh\n",
+        CITES: "# 형제 폴더의 run.sh 와 같은 꼴이다\necho ok\n",
     }
     lints = set(LINTS)
     cases = [
@@ -628,8 +753,9 @@ def self_test() -> int:
                 fails.append(f"{name}: " + " · ".join(bad))
             elif os.environ.get("FZ_SELFTEST_LIST"):
                 print(f"  ok   {name}")
+        fails += step_cells(root)
     fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
-    total = len(cases) + PASS_CELLS
+    total = len(cases) + len(STEP_CASES) + 1 + PASS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
     print(f"self-test {total - len(fails)}/{total} passed")
@@ -646,7 +772,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] in (["--record-pass"], ["--plan-reuse"]):
         print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE", file=sys.stderr)
         return 2
-    ship, paths, i = False, [], 0
+    ship, step, paths, i = False, False, [], 0
     while i < len(argv):
         a = argv[i]
         if a == "--":
@@ -654,6 +780,8 @@ def main(argv: list[str]) -> int:
             break
         if a == "--ship":
             ship = True
+        elif a == "--step":
+            step = True
         elif a == "--from-file":
             if i + 1 >= len(argv):
                 print("health-select: --from-file 에 파일이 없다", file=sys.stderr)
@@ -666,7 +794,7 @@ def main(argv: list[str]) -> int:
                 return 2
             i += 1
         elif a[:1] == "-" and a != "-":
-            print(f"health-select: 알 수 없는 옵션 {a} (사용법: health_select.py [--ship] [--from-file FILE] [--] [PATH ...] · --self-test)",
+            print(f"health-select: 알 수 없는 옵션 {a} (사용법: health_select.py [--ship | --step] [--from-file FILE] [--] [PATH ...] · --self-test)",
                   file=sys.stderr)
             return 2
         else:
@@ -675,10 +803,15 @@ def main(argv: list[str]) -> int:
     if not (ROOT / "guides").is_dir():
         print(f"health-select: 플러그인 루트가 아님 — {ROOT}", file=sys.stderr)
         return 2
-    mode, reason, checks = decide(paths, ship, ROOT)
-    print(f"HEALTH-SELECT mode={mode} reason={reason}")
-    for name, by in checks:
-        print(f"HEALTH-SELECT check={name} by={by}")
+    if ship and step:
+        print("health-select: --ship 과 --step 은 함께 쓰지 않는다 — 출하는 언제나 전체다", file=sys.stderr)
+        return 2
+    steps, stop = [], None
+    if step:
+        mode, reason, checks, steps, stop = step_pick(paths, ROOT)
+    else:
+        mode, reason, checks = decide(paths, ship, ROOT)
+    print("\n".join(step_lines(mode, reason, checks, steps, stop)))
     return 0
 
 
