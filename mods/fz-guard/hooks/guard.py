@@ -139,6 +139,8 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "tracked-census": "`%s` 의 개수 · 파일 목록은 추적 파일만 센다 — 커밋하지 않은 새 파일이 있는 트리면 `--untracked` 를 붙이고, 수를 알릴 때 센 집합(추적만 · 미추적 포함)을 함께 적는다(F-611)",
     "subscript": "zsh 는 `%s[` 를 배열 첨자로 읽는다(`\"$f[^0-9]\"` → bad math expression · 0건처럼 보인다) — 변수 뒤에 글자를 붙일 때는 `${…}` 로 감싼다(F-745 ①)",
     "zsh-modifier": "zsh 는 `%s` 를 변수 수식어로 푼다(`\"$SHA:refs/…\"` 의 `:r` = 확장자 떼기 → refspec 이 깨진다) — 변수 뒤에 `:` 를 붙일 때는 `${…}` 로 감싼다(F-772)",
+    "zsh-cond-alt": "zsh 는 따옴표 없는 대체어 `%s` 를 낱말로 나누지 않는다(`${X:+--flag \"$X\"}` 가 `--flag <값>` 한 인자로 넘어가 argparse 가 거부한다) — "
+                    "플래그와 값을 `${X:+--flag} ${X:+\"$X\"}` 처럼 따로 쓴다(F-1096)",
     "zsh-nosplit": "zsh 는 따옴표 없는 `%s` 도 낱말로 나누지 않는다(`for a in $L` 가 한 번만 돌고 · `$G --opt` 가 exit 127) — 목록은 배열 · `${=L}` 로, 명령은 함수 · `bash -c` 로 쓴다(F-735)",
     "py-long-utf8": "`%s` 소스에 1000바이트가 넘는 비 ASCII 줄이 있는데 coding 선언이 없다 — macOS python3 3.9 는 그 줄을 읽다 멀티바이트를 갈라 `SyntaxError: Non-UTF-8 code` 를 낸다(파일 · `-X utf8` 도 같다) · 첫 줄에 `# -*- coding: utf-8 -*-` 를 둔다(F-791 ②)",
     "silent-count": "`%s … 2>/dev/null` 을 개수로만 읽으면 실패(없는 경로 · 문법 오류 · 권한)도 0건으로 읽힌다 — `; echo rc=$?` 로 exit 를 함께 찍거나 있다고 아는 대조 하나를 같은 명령으로 센다(F-799)",
@@ -1463,6 +1465,55 @@ def _tracked_census(args) -> bool:
     return count
 
 
+ZSH_COND_HEAD = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+]")
+HEREDOC_BODY = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+
+
+def _zsh_cond_alt(src: str):
+    """F-1096 — 작은따옴표 · 큰따옴표 밖 `${이름:+…}` · `${이름:-…}` 대체어 원문 중 대체어 안 큰따옴표 밖 공백이 있는 첫 것 · 없으면 None.
+    bash 는 그 공백에서 낱말을 나누고 zsh 는 한 낱말로 넘긴다. 원문으로 읽는다 — 대체어 안에 따옴표가 있으면 lexer 가 명령을
+    parameter-complex 로 포기해 낱말 판정이 비기 때문이다. heredoc 본문은 셸이 낱말을 나누지 않으니 지우고 본다."""
+    src = HEREDOC_BODY.sub("<<H", src)
+    i, n, sq, dq = 0, len(src), False, False
+    while i < n:
+        ch = src[i]
+        if sq:
+            sq, i = ch != "'", i + 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "'" and not dq:
+            sq, i = True, i + 1
+            continue
+        if ch == '"':
+            dq, i = not dq, i + 1
+            continue
+        m = None if dq else ZSH_COND_HEAD.match(src, i)
+        if not m:
+            i += 1
+            continue
+        j, depth, idq, gap = m.end(), 1, False, False
+        while j < n and depth:
+            c = src[j]
+            if c == "\\":
+                j += 2
+                continue
+            if c == '"':
+                idq = not idq
+            elif not idq and c == "{" and src[j - 1] == "$":
+                depth += 1
+            elif not idq and c == "}":
+                depth -= 1
+            elif not idq and c.isspace():
+                gap = True
+            j += 1
+        if gap and depth == 0:
+            return src[i:j]
+        i = j
+    return None
+
+
 def _zsh_nosplit(src: str, toks):
     """zsh 가 나누지 않는 자리의 맨 변수 원문 — 없으면 None. src = toks 의 원문(명령 · 스크립트 본문).
     자리: 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 원문에서 공백 든 글자 값을 따로 대입한 변수의
@@ -1534,8 +1585,9 @@ def _zsh_script_nosplit(cmd: str, toks, cwd):
 
 def _pitfall_hits(cmd: str, cwd) -> list:
     toks = shell_tokens.lex(cmd)
+    cond = _zsh_cond_alt(cmd) if os.path.basename(os.environ.get("SHELL") or "") == "zsh" else None   # F-1096 — 원문 판정이라 lexer 포기 꼴도 본다
     if shell_tokens.is_unknown(toks):
-        return []                                  # 판정 불가 = 통과(경고 없음)
+        return [("zsh-cond-alt", cond)] if cond else []   # 그 밖은 판정 불가 = 통과(경고 없음)
     segs, cur, depth, at = [], [], 0, 0            # 맨 바깥 단순 명령마다 (토큰, 뒤 연산자, 서브셸 깊이) — commands() 는 `( … )` 안도 깊이 0 으로 낸다
     for t in toks:
         if isinstance(t, shell_tokens.Op):
@@ -1612,6 +1664,8 @@ def _pitfall_hits(cmd: str, cwd) -> list:
         w = _zsh_nosplit(cmd, toks) or _zsh_script_nosplit(cmd, toks, cwd)
         if w:
             hits.append(("zsh-nosplit", w))
+        if cond:
+            hits.append(("zsh-cond-alt", cond))
     for t in (_deep(toks) if zsh else []):         # F-772 — 같은 방식(작은따옴표 밖 원문)으로 zsh 수식어
         if isinstance(t, shell_tokens.Word) and isinstance(t.start, int) and isinstance(t.end, int):
             m = ZSH_MODIFIER.search(re.sub(r"'[^']*'", "", cmd[t.start:t.end]))
@@ -1700,7 +1754,7 @@ def pitfall_hits(cmd, cwd) -> list:
         glob — 따옴표 밖 글롭이 지금 아무것도 맞추지 않거나 펼침을 품었다 · cd — 서브셸 밖 cd · pushd 바로 뒤 `&&` ·
         shared-rm — 맨 바깥 rm 이 공용 임시 폴더(/tmp · /private/tmp · /var/folders · $TMPDIR) 아래를 따옴표 밖 글롭으로 지운다(F-640) ·
         tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611) ·
-        zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 명령에서 공백 값을 따로 대입한 변수의 인자 · 같은 명령이 source · . · zsh 로 돌리는 스크립트 본문(F-1019) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
+        zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 명령에서 공백 값을 따로 대입한 변수의 인자 · 같은 명령이 source · . · zsh 로 돌리는 스크립트 본문(F-1019) · zsh-cond-alt — 따옴표 밖 `${이름:+…}` · `${이름:-…}` 대체어의 따옴표 밖 공백(원문 판정 · lexer 포기 꼴 포함 · F-1096) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · `bash|sh X.sh` 스크립트 본문 — F-857) · py-long-utf8 — python heredoc · -c 소스에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
@@ -3218,6 +3272,23 @@ def self_test() -> int:
         case("t-pitfall-zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록은 zsh 가 나누지 않아 경고한다 · 따옴표 · 인자 자리 · `\"$@\"` · `${=…}` 는 조용하다(F-735)",
              all(any(k == "zsh-nosplit" for k, _ in h) for _, h in got_pos)
              and all(not any(k == "zsh-nosplit" for k, _ in h) for _, h in got_neg), (got_pos, got_neg))
+
+    @cell
+    def f1096_zsh_cond_alt():
+        # F-1096 — 대체어 안 따옴표 때문에 lexer 가 포기한 명령도 원문으로 본다 · bash 는 그 공백에서 나눈다(맞는 코드)
+        pos = ['python3 x.py --validate "$V" ${REJ:+--rejections "$REJ"} ${D:+--deferrals "$D"}', "printf '%s\\n' ${F:-a b}",
+               'x=1; f ${X:+--flag "$X"}']
+        neg = ['python3 x.py ${REJ:+--rejections} ${REJ:+"$REJ"}', 'f "${X:+--flag $X}"', "echo '${X:+--flag $X}'", 'f ${X:+"a b"}',
+               "cat <<'EOF'\n${X:+a b}\nEOF", "cat <<EOF\n${X:-a b}\nEOF", 'f ${X:+--flag}', 'f ${#X} ${X:-}']
+        with login_shell("/bin/zsh"):
+            zp = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
+            zn = [(c, pitfall_hits(c, str(tp_root))) for c in neg]
+        with login_shell("/bin/bash"):
+            bp = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
+        case("f1096-zsh-cond-alt — zsh: 따옴표 밖 `${X:+--flag \"$X\"}`(lexer 포기 꼴) · `${F:-a b}` 경고 · 짝 꼴 · 큰따옴표 안 · 작은따옴표 · "
+             "대체어 안 따옴표 공백 · heredoc 본문 · 공백 없는 대체어는 조용 · bash 세션은 조용",
+             all(any(k == "zsh-cond-alt" for k, _ in h) for _, h in zp) and all(not any(k == "zsh-cond-alt" for k, _ in h) for _, h in zn)
+             and all(not any(k == "zsh-cond-alt" for k, _ in h) for _, h in bp), (zp, zn, bp))
 
     def ctx(o):
         return ((o or {}).get("hookSpecificOutput") or {}).get("additionalContext") or ""
