@@ -440,6 +440,32 @@ def self_test() -> int:
         e3 = main_args(argv[:4] + argv[6:], vd(*eleven), {**df(*one), "origin_sha256": o_sha})[1]
         case("f992-origin-e2e-cli — CLI --origin 파일 바이트로 잰 지문: 같으면 deferred 1 · 바뀌면 0 · --origin 없으면 0",
              e1.endswith(" · deferred 1") and e2 == base_line and e3 == base_line, (e1, e2, e3))
+    # F-992 — 문서(core.md validate 절)의 최종 호출 줄을 글자 그대로 zsh · bash 에서 돌린다. Lead 의 Bash 도구 셸은 zsh 라
+    # 따옴표 없는 `${X:+--flag "$X"}` 는 낱말로 나뉘지 않아 `--flag <경로>` 가 인자 하나로 넘어갔다(argparse 거부 · 미룸 0).
+    # 스텁이 받은 argv 를 본다 — 선택 파일이 있으면 플래그와 값이 따로, 없으면 둘 다 빠져야 한다(공백 든 경로 포함).
+    import shutil, subprocess
+    doc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules", "fz-gpt-subcommands-core.md")
+    head = 'python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate'
+    calls = [ln for ln in open(doc, encoding="utf-8").read().splitlines() if ln.startswith(head)] if os.path.isfile(doc) else []
+    zsh = "/bin/zsh" if os.path.exists("/bin/zsh") else shutil.which("zsh")
+    seen = []
+    if len(calls) == 1 and zsh:
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "scripts"))
+            with open(os.path.join(td, "scripts", "reflection_rate.py"), "w", encoding="utf-8") as f:
+                f.write("import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+            sp = os.path.join(td, "a b")
+            full = {"VERIFICATION_FILE": sp + "/v.json", "REJECTIONS_FILE": sp + "/r.json", "DEFERRALS_FILE": sp + "/d.json", "REVIEW_FILE": sp + "/rv.md"}
+            for sh in (zsh, "/bin/bash"):
+                for extra, want in ((full, ["--validate", full["VERIFICATION_FILE"], "--rejections", full["REJECTIONS_FILE"],
+                                            "--deferrals", full["DEFERRALS_FILE"], "--origin", full["REVIEW_FILE"]]),
+                                    ({"VERIFICATION_FILE": full["VERIFICATION_FILE"]}, ["--validate", full["VERIFICATION_FILE"]])):
+                    r = subprocess.run([sh, "-c", calls[0]], env={"PATH": os.environ.get("PATH", ""), "FZ_PLUGIN_ROOT": td, **extra},
+                                       capture_output=True, text=True)
+                    seen.append((os.path.basename(sh), len(extra), r.returncode, r.stdout.strip() == json.dumps(want)))
+    case("f992-doc-final-call-shells — 문서 최종 호출 줄 하나를 zsh · bash × 선택 파일 있음 · 없음으로 돌려 플래그 · 값이 따로 넘어간다"
+         "(zsh 없음 · 줄 수 ≠ 1 은 판정 불가 — 통과 아님)",
+         len(calls) == 1 and len(seen) == 4 and all(rc == 0 and ok for _, _, rc, ok in seen), (len(calls), zsh, seen))
     print(f"self-test {sum(cases)}/{len(cases)} passed")
     return 0 if all(cases) else 1
 
