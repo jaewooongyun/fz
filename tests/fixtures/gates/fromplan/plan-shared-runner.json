@@ -1,0 +1,9 @@
+{
+  "title": "같은 러너 맨 꼴 경고",
+  "scope": "두 게이트가 같은 러너를 bash <러너> 로 부른다(F-1056)",
+  "steps": [
+    {"id": "R1", "title": "첫째", "verify": {"kind": "command", "criterion": "러너가 통과한다", "command": "bash tests/fixtures/x/run.sh", "expect": "ok", "side_effects": "tmp"}},
+    {"id": "R2", "title": "둘째", "verify": {"kind": "command", "criterion": "러너가 통과한다", "command": "cd . && bash ./tests/fixtures/x/run.sh --fast", "expect": "ok", "side_effects": "tmp"}},
+    {"id": "R3", "title": "래퍼", "verify": {"kind": "command", "criterion": "러너가 통과한다", "command": "python3 -B scripts/run_runners.py --once tests/fixtures/y/run.sh", "expect": "ok", "side_effects": "tmp"}}
+  ]
+}

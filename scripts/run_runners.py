@@ -21,18 +21,30 @@
   준비 창이 초 단위인 러너가 부하 평균 약 190 에서 준비를 놓쳐 릴리스 게이트를 실패시켰다 · 대상 단언은 직접 실행 3회 모두 맞았다)
 exit: 0 = 전부 실행(결과는 rc 파일이 말한다) · 2 = 인자 오류(⛔ 통과 아님)
 
+--once RUNNER [ARG...] (F-1056) — 게이트 CHECK 가 러너를 부르는 꼴. `bash RUNNER ARG...` 를 지금 폴더에서 돌리고 출력 · 종료 코드를 그대로 낸다.
+  환경 `FZ_RUNNER_CACHE`(gate_check 가 부작용 없는 게이트에 실행마다 새 폴더로 준다)가 있으면 키(러너 실경로 · 러너 내용 · 인자 · 실경로 cwd ·
+  cwd 트리 내용 지문 · 환경 지문 — 휘발 변수 제외)가 같은 결과를 한 번만 만들고 다시 쓴다. 출력은 stdout · stderr 를 합쳐 싣는다.
+  기록 소요가 `FZ_GATE_TIMEOUT`(그 게이트의 시간 한도)을 넘으면 다시 돈다 — 짧은 한도 게이트가 긴 실행 결과를 공짜로 받지 않는다.
+  트리 지문을 못 재면(저장소 아님 · 트리 밖 링크) 나누지 않고 그냥 돈다.
+
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gate_check import GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, item_digest, tree_fingerprint   # noqa: E402 — 같은 지문 함수(F-1056)
 
 OK, UNRUN = 0, 2
 TIMING_MARK = re.compile(r"^# runner: timing-sensitive\b", re.M)
@@ -112,6 +124,51 @@ def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
         list(ex.map(lambda a: run_one(a[0], a[1], cwd, out_dir), [a for a in todo if a not in solo]))
     for i, r in solo:   # 병렬 묶음이 다 끝난 뒤 하나씩 — 결과 파일 번호는 입력 순서 그대로다
         run_one(i, r, cwd, out_dir)
+
+
+ONCE_VOLATILE = {GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, "PWD", "OLDPWD", "SHLVL", "_"}   # 게이트마다 · 셸마다 달라지는 값 — 키에서 뺀다
+
+
+def once_key(runner: str, args: list):
+    """`--once` 결과 키 — 못 재면 None(나누지 않는다)."""
+    cwd = os.path.realpath(os.getcwd())
+    tree, body = tree_fingerprint(cwd), item_digest(runner)
+    if tree is None or body in (None, "absent"):
+        return None
+    env = sorted((k, v) for k, v in os.environ.items() if k not in ONCE_VOLATILE)
+    raw = json.dumps([os.path.realpath(runner), body, list(args), cwd, tree, env], ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:24]
+
+
+def run_once(runner: str, args: list) -> int:
+    cache = os.environ.get(RUNNER_CACHE_ENV, "").strip()
+    key = once_key(runner, args) if cache and os.path.isdir(cache) else None
+    if key is None:
+        return subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL).returncode
+    rec = os.path.join(cache, key + ".json")
+    try:
+        limit = float(os.environ.get(GATE_TIMEOUT_ENV) or "inf")
+    except ValueError:
+        limit = 0.0   # 한도를 못 읽으면 재사용하지 않는다
+    try:
+        with open(rec, encoding="utf-8") as fh:
+            got = json.load(fh)
+        if float(got["seconds"]) <= limit:
+            sys.stdout.write(got["out"])
+            sys.stdout.flush()
+            return int(got["rc"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    t0 = time.monotonic()
+    p = subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = p.stdout.decode("utf-8", "replace")
+    sys.stdout.write(out)
+    sys.stdout.flush()
+    tmp = f"{rec}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"rc": p.returncode, "out": out, "seconds": time.monotonic() - t0}, fh, ensure_ascii=False)
+    os.replace(tmp, rec)
+    return p.returncode
 
 
 def self_test() -> int:
@@ -219,11 +276,75 @@ def self_test() -> int:
         th.join(30)
         got = tuple(open(os.path.join(d, f"0.{k}")).read() if os.path.exists(os.path.join(d, f"0.{k}")) else "" for k in ("rc", "out"))
         case("f948-changed-midrun-unrun", got[0] == "2" and got[1].startswith("UNRUN: 러너가 실행 중 바뀌었다 — edit/run.sh"), got)
+        # F-1056 — `--once`: 같은 키는 한 번만 돈다. 호출 수 = 저장소 밖 카운터 파일에서 러너 이름이 나온 수
+        od = os.path.join(t, "once")
+        repos = [os.path.join(od, "repo"), os.path.join(od, "repo2")]
+        cnt = os.path.join(od, "cnt")
+        for rp in repos:
+            os.makedirs(rp)
+            for k in ("r1", "r2"):
+                open(os.path.join(rp, f"{k}.sh"), "w").write(
+                    f'#!/bin/bash\necho {k} >> "$ONCE_CNT"\necho "out {k} $*"\nsleep "${{ONCE_SLEEP:-0}}"\nexit 3\n')
+            git = ["git", "-C", rp, "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+                subprocess.run(git + cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        repo, me = repos[0], os.path.abspath(__file__)
+        caches = iter(range(10))
+
+        def fresh():
+            d = os.path.join(od, f"cache{next(caches)}")
+            os.mkdir(d)
+            if os.path.exists(cnt):
+                os.remove(cnt)
+            return d
+
+        def once(cache, *args, cwd=repo, env=None):
+            e = dict(os.environ, ONCE_CNT=cnt, FZ_RUNNER_CACHE=cache, FZ_GATE_TIMEOUT="60")
+            e.update(env or {})
+            r = subprocess.run([sys.executable, "-B", me, "--once", *args], cwd=cwd, env=e, capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=60)
+            return r.returncode, r.stdout
+
+        def calls(k):
+            return open(cnt).read().split().count(k) if os.path.exists(cnt) else 0
+        c = fresh()
+        a, b = once(c, "r1.sh", "x"), once(c, "r1.sh", "x")
+        case("f1056-once-replays-output-and-rc", a == b == (3, "out r1 x\n") and calls("r1") == 1, (a, b, calls("r1")))
+        c = fresh()
+        once(c, "r1.sh", "x")
+        once(c, "r1.sh", "x")                                     # 같은 키 — 다시 쓴다
+        once(c, "r1.sh", "y")                                     # 인자
+        once(c, os.path.join(repo, "r1.sh"), "x", cwd=repos[1])   # 같은 러너 · 다른 cwd(트리)
+        open(os.path.join(repo, "new.txt"), "w").write("y\n")
+        once(c, "r1.sh", "x")                                     # 트리 내용
+        once(c, "r1.sh", "x", env={"ZZ_F1056": "1"})              # 환경
+        once(c, "r1.sh", "x")                                     # 바뀐 트리 그대로 — 다시 쓴다
+        case("f1056-once-key-has-args-cwd-tree-env", calls("r1") == 5, f"호출 {calls('r1')} (기대 5 — 첫 · 인자 · cwd · 트리 · 환경)")
+        os.remove(os.path.join(repo, "new.txt"))
+        c = fresh()
+        slow = {"ONCE_SLEEP": "0.3"}
+        once(c, "r2.sh", env=slow)
+        once(c, "r2.sh", env=dict(slow, FZ_GATE_TIMEOUT="0.1"))   # 기록 소요(≥0.3초) > 한도 0.1초 — 다시 돈다
+        once(c, "r2.sh", env=slow)                                 # 새 기록 · 한도 60초 — 다시 쓴다
+        case("f1056-once-timeout-guard-reruns", calls("r2") == 2, f"호출 {calls('r2')} (기대 2)")
+        c = fresh()
+        for k in ("r1.sh", "r2.sh", "r1.sh", "r2.sh"):
+            once(c, k, "x")
+        case("f1056-once-distinct-runners-each-once", (calls("r1"), calls("r2")) == (1, 1), (calls("r1"), calls("r2")))
+        c = fresh()
+        once(c, "r1.sh", "x")
+        once(c, "../repo/r1.sh", "x")
+        case("f1056-once-path-spellings-share", calls("r1") == 1, f"호출 {calls('r1')} (기대 1 — 같은 러너의 두 경로 표기)")
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--once"]:   # 러너 인자가 `-` 로 시작해도 되게 argparse 앞에서 가른다
+        if len(sys.argv) < 3:
+            print("UNRUN: --once 에 러너가 없다", file=sys.stderr)
+            return UNRUN
+        return run_once(sys.argv[2], sys.argv[3:])
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--cwd")
