@@ -66,6 +66,7 @@ from __future__ import annotations
 import ast
 import fnmatch
 import functools
+import itertools
 import os
 import re
 import subprocess
@@ -283,6 +284,8 @@ def _py_imports(text: str) -> set:
 SH_INTERP = {"python", "python3", "bash", "sh", "zsh", "node", "exec", "source", ".", "env", "timeout", "nice", "time", "command"}
 SH_SEP = re.compile(r"(?:;|&&|\|\||\||\$\(|`|\(|\bthen\b|\bdo\b|\belse\b)")
 SH_ASSIGN = re.compile(r"[A-Za-z_]\w*=\S*\Z")
+SH_SUBST = re.compile(r"\$\([^()]*\)|`[^`]*`")   # 닫힌 명령 치환 — 이름 앞 경로 머리("$(dirname "$0")/")를 낱말 하나로 접는다(GR2-09)
+PY_HEREDOC = re.compile(r"\bpython3?\b[^\n]*?<<-?\s*['\"]?(\w+)['\"]?")   # 셸 안 파이썬 heredoc 머리 — 본문은 파이썬 판정으로 잰다
 PY_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "run_path", "execv", "execvp", "spawnv",
             "spec_from_file_location", "__import__", "import_module"}   # 뒤 셋 = importlib 동적 적재(파일 경로 · 모듈 이름)
 PY_MODNAME_CALLS = {"__import__", "import_module"}
@@ -293,11 +296,20 @@ def _sh_called(text: str) -> set:
     """셸 줄에서 실제로 실행되는 코드 파일 이름 — 같은 명령 조각에서 인터프리터 · 래퍼(python3 · bash · source · env …) 뒤거나
     명령 자리(조각 첫 낱말 · 앞에 대입만)에 놓인 경로. cp · grep · [ -f ] 인자 · 주석은 이름 언급이다(F-1068)."""
     out = set()
-    for ln in text.splitlines():
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        h = None if ln.lstrip().startswith("#") else PY_HEREDOC.search(ln)
+        if h:   # 셸 안 파이썬 heredoc — 본문을 파이썬 호출 판정에 넘긴다 · 못 읽으면 이름 판정(넓게)
+            body = "\n".join(itertools.takewhile(lambda x: x.strip() != h.group(1), lines[i + 1:]))
+            got = _py_called(body)
+            out |= named_code(body) if got is None else got
+    for ln in lines:
         if ln.lstrip().startswith("#"):
             continue
         for m in SCRIPT_NAME.finditer(ln):
             before = ln[:m.start()]
+            while SH_SUBST.search(before):   # 안쪽부터 접는다 — 접지 않으면 치환 안 공백에서 지금 낱말이 끊겨 바깥 인터프리터를 잃는다
+                before = SH_SUBST.sub("X", before)
             head = before[:len(before) - len(re.search(r"\S*\Z", before).group(0))]   # 지금 낱말(따옴표 · 경로 앞부분)을 뺀 앞
             seg = SH_SEP.split(head)[-1]
             toks = [t for t in seg.split() if not SH_ASSIGN.match(t)]
@@ -731,6 +743,16 @@ def self_test() -> int:
         "scripts/imlib.py": "x = 1\n",
         "scripts/immid.py": 'import importlib.util\nfrom pathlib import Path\np = Path(__file__).parent / "imlib.py"\nspec = importlib.util.spec_from_file_location("imlib", p)\n',
         "scripts/imtop.py": "import immid\n",
+        # GR2-09 — 이름 앞 경로 머리가 명령 치환("$(dirname "$0")/")이어도 바깥 인터프리터의 호출이다 · 치환 안 호출도 그대로 고리다
+        "scripts/dnlib.py": "x = 1\n",
+        "scripts/dnmid.sh": '    python3 "$(dirname "$0")/dnlib.py" --action x >/dev/null 2>&1; rc=$?\n',
+        "scripts/dntop.sh": 'OUT="$(bash "$(dirname "$0")/dnmid.sh" get 2> "$E")"; RC=$?\n',
+        "scripts/sslib.py": "x = 1\n",
+        "scripts/ssmid.sh": 'X="$(python3 "$R/scripts/sslib.py")"\n',
+        "scripts/sstop.sh": 'bash "$R/scripts/ssmid.sh"\n',
+        "scripts/hdlib.py": "x = 1\n",   # 셸 안 파이썬 heredoc 의 importlib 적재도 고리다(gpt_independent.sh -> diff_anchors.py 꼴)
+        "scripts/hdmid.sh": 'python3 - "$R" <<\'PY\'\nimport importlib.util, os, sys\nspec = importlib.util.spec_from_file_location("hdlib", os.path.join(sys.argv[1], "scripts", "hdlib.py"))\nPY\n',
+        "scripts/hdtop.sh": 'bash "$R/scripts/hdmid.sh"\n',
         # F-1037 — fz-guard 경로: 전체 경로로 적은 러너만 · basename(guard.py · CLAUDE.md)만 같은 러너는 아니다
         "mods/fz-guard/hooks/guard.py": "x = 1\n",
         "mods/fz-guard/CLAUDE.md": "x\n",
@@ -799,6 +821,12 @@ def self_test() -> int:
         ("f1068-subprocess-chain-deep", ["scripts/sublib.py"], False, "full", "infra:scripts/sublib.py (deep sublib.py<-submid.py<-subtop.sh",
          set(), set()),
         ("f1068-importlib-chain-deep", ["scripts/imlib.py"], False, "full", "infra:scripts/imlib.py (deep imlib.py<-immid.py<-imtop.py",
+         set(), set()),
+        ("gr2-09-dirname-subst-chain-deep", ["scripts/dnlib.py"], False, "full", "infra:scripts/dnlib.py (deep dnlib.py<-dnmid.sh<-dntop.sh",
+         set(), set()),
+        ("gr2-09-inner-subst-chain-deep", ["scripts/sslib.py"], False, "full", "infra:scripts/sslib.py (deep sslib.py<-ssmid.sh<-sstop.sh",
+         set(), set()),
+        ("gr2-09-shell-heredoc-python-chain-deep", ["scripts/hdlib.py"], False, "full", "infra:scripts/hdlib.py (deep hdlib.py<-hdmid.sh<-hdtop.sh",
          set(), set()),
         ("f861-harness-full", ["scripts/health_select.py"], False, "full", "infra:scripts/health_select.py (하네스)", set(), set()),
         ("f1037-guard-only-subset", ["mods/fz-guard/hooks/guard.py"], False, "subset", "guard:1",
