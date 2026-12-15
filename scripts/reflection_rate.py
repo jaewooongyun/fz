@@ -140,7 +140,7 @@ def deferral_rows(dfr, val, val_sha=None, origin_sha=None):
     sha = dfr.get("validate_sha256")
     if not sha or sha != val_sha:
         return [], ["deferrals: validate_sha256 불일치 — 이 validate 파일의 미룸이 아니다 · 미룸 무시"]
-    if "origin_sha256" in dfr and dfr["origin_sha256"] != origin_sha:
+    if "origin_sha256" in dfr and (origin_sha is None or dfr["origin_sha256"] != origin_sha):   # 키가 있으면 --origin 이 있어야 한다 — null 키 == None 으로 통과시키지 않는다
         return [], ["deferrals: origin_sha256 불일치(--origin 원본 리뷰 파일) — 이 리뷰의 미룸이 아니다 · 미룸 무시(F-992)"]
     return rows, []
 
@@ -423,6 +423,8 @@ def self_test() -> int:
         miss = [cmpd(vd(*eleven), dfr={**df(*one), "origin_sha256": "o-1"}, findings_root=reg, origin_sha=o) for o in ("o-2", None)]
         case("f992-origin-mismatch-0 — 같은 REV · 같은 validate 바이트 · 원본 지문만 다르거나(--origin 없음 포함) → 미룸 0",
              all(m[2]["deferred"] == 0 and m[0] == base_line and any("origin_sha256 불일치" in s for s in m[1]) for m in miss), [m[0] for m in miss])
+        nul = [cmpd(vd(*eleven), dfr={**df(*one), "origin_sha256": None}, findings_root=reg, origin_sha=o)[2]["deferred"] for o in (None, "o-1")]
+        case("f992-null-origin-key-0 — origin_sha256 키가 null 이면 --origin 이 없어도 · 있어도 미룸 0(키 없는 옛 형식과 다르다)", nul == [0, 0], nul)
         legacy = [cmpd(vd(*eleven), dfr=df(*one), findings_root=reg, origin_sha=o)[2]["deferred"] for o in ("o-2", None)]
         case("f992-legacy-format-counted — origin_sha256 없는 옛 미룸 파일은 --origin 과 무관하게 그대로 센다", legacy == [1, 1], legacy)
         rv = os.path.join(td, "review.json")
