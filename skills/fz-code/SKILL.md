@@ -342,6 +342,7 @@ metadata:
    - 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/code/step-{N}.md` + `progress.md` + `index.md` 업데이트
    - ⛔ `step-{N}.md` 에 `## 기각한 위험` 절 — 구현 중 검토하고 기각한 위험마다 ``- `R-n` — <기제 이름> · 근거: <기각 근거> · 재현: <재현 경로>`` 한 줄, 없으면 `없음` 한 줄. fz-pr 이 행을 PR 본문으로 옮기고 `check_pr_template.py --risks` 가 그 이송을 잰다(F-523 — "드문 경우" 로 넘긴 위험이 Step · 리뷰 · PR 어디에도 남지 않아 리뷰어가 같은 기제를 다시 찾았다)
    - ⛔ `step-{N}.md` 에 `## 같은 판정에 닿는 다른 입력 꼴` 절 — 이 Step 이 새로 넣은 판정 · 분기마다 같은 판정에 닿는 다른 입력 꼴(인자 꼴 · 울타리 · ID 자릿수 · 병렬 · 상태 조합 중 해당)을 목록으로, 없으면 `없음 — <사유>` 한 줄. 셀은 이 목록에서 고른다(F-1051 — Step 검사가 작성자가 떠올린 입력 꼴만 쟀다)
+   - ⛔ `step-{N}.md` 에 울타리 밖 `경계:` 줄 — 위 6 의 Step 경계 health 검사 결과를 `--step rc=<N>` · `전체 <커밋>`(그 커밋 트리의 전체 health-check 로 넘김) · `해당 없음 — <사유>`(플러그인 저장소 작업이 아님 등) 중 하나로 적는다. 앞 Step 결과로 넘겨 짚지 않는다 — 바꾼 파일이 다르면 선택도 다르다(F-1075 — S3 의 좁힘 불가를 뒤 Step 에 넘겨 짚고 좁힐 수 있던 경계 셋을 돌리지 않았다)
    - ⛔ 저장 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --step-artifact {WORK_DIR}/code/step-{N}.md` — exit 1 = 위 칸을 채우고 다시 · 2 판정 불가(통과 아님)
    형식 참조: `modules/context-artifacts.md`
 

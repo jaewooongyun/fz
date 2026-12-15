@@ -76,7 +76,9 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
   `exit N` · `출력: …`)가 함께, 또는 `재현 불가: <사유>` 가 있어야 한다(F-1050 — 낮춘 정확성 지적이 재현 없이 남았다).
 
 Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직후 — F-1051): `## 같은 판정에 닿는 다른 입력 꼴` 절이 있어야 하고 울타리 밖에
-  목록 항목 하나 이상이거나 `없음 — <사유>` 여야 한다. 작업 폴더 인자는 쓰지 않는다 · 파일이 없으면 판정 불가(2).
+  목록 항목 하나 이상이거나 `없음 — <사유>` 여야 한다. 울타리 밖 `경계:` 줄도 있어야 한다 — 값은 `--step rc=<N>` · `전체 <커밋>`(그 커밋
+  트리의 전체 health-check 로 넘김) · `해당 없음 — <사유>` 중 하나(F-1075 — 한 Step 의 좁힘 불가를 뒤 Step 에 넘겨 짚고 경계 검사를 생략했다).
+  작업 폴더 인자는 쓰지 않는다 · 파일이 없으면 판정 불가(2).
 
 exit code:
   0  PASS (`--third-path` 는 경로를 찍었다)
@@ -148,6 +150,7 @@ REPRO_CMD, REPRO_RESULT = re.compile(r"`[^`]+`"), re.compile(r"\b(?:rc|exit)\s*[
 UNREPRO = re.compile(r"재현 불가\s*[:：]\s*\S")
 STEP_SHAPES_HEAD = re.compile(r"같은 판정에 닿는 다른 입력 꼴")
 STEP_ITEM, NONE_REASON = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S"), re.compile(r"^\s*없음\s*[—–-]\s*\S")
+STEP_BOUNDARY = re.compile(r"^\s*(?:[-*+]\s+)?경계:\s*(?:--step rc=\d+|전체 [0-9a-f]{7,40}\b|해당 없음\s*[—–-]\s*\S)")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 CALL_LINE = re.compile(r"\*\*호출\*\*:\s*`/?([^`\s]+)`")
 VERDICTS = ("hit", "clear")
@@ -648,21 +651,24 @@ def lead_table_problems(art: str) -> list:
 
 
 def step_artifact_check(path: str) -> int:
-    """F-1051 — Step 산출물의 `## 같은 판정에 닿는 다른 입력 꼴` 칸(울타리 밖 목록 · 사유 있는 없음)."""
+    """F-1051 — Step 산출물의 `## 같은 판정에 닿는 다른 입력 꼴` 칸(울타리 밖 목록 · 사유 있는 없음) · F-1075 — `경계:` 줄."""
     if not os.path.isfile(path):
         log(f"UNRUN: Step 산출물 없음 — {path} (경로를 확인한다 · 통과 아님)")
         return UNRUN
     import fz_readers   # 울타리 판독의 한 곳 — 인용한 예시 속 목록은 칸이 아니다
-    sec = md_section(fz_readers.outside_fences(open(path, encoding="utf-8", errors="replace").read()), STEP_SHAPES_HEAD)
+    text = fz_readers.outside_fences(open(path, encoding="utf-8", errors="replace").read())
+    sec, bad = md_section(text, STEP_SHAPES_HEAD), []
+    shapes_hint = "새 판정 · 분기마다 인자 꼴 · 울타리 · ID 자릿수 · 병렬 · 상태 조합 중 해당하는 꼴을 적는다(F-1051)"
     if sec is None:
-        bad = "`## 같은 판정에 닿는 다른 입력 꼴` 절이 없다"
+        bad.append(("`## 같은 판정에 닿는 다른 입력 꼴` 절이 없다", shapes_hint))
     elif not any(STEP_ITEM.match(ln) or NONE_REASON.match(ln) for ln in sec.splitlines()):
-        bad = "`## 같은 판정에 닿는 다른 입력 꼴` 절에 울타리 밖 목록 항목도 `없음 — <사유>` 도 없다"
-    else:
-        bad = None
+        bad.append(("`## 같은 판정에 닿는 다른 입력 꼴` 절에 울타리 밖 목록 항목도 `없음 — <사유>` 도 없다", shapes_hint))
+    if not any(STEP_BOUNDARY.match(ln) for ln in text.splitlines()):
+        bad.append(("울타리 밖 `경계:` 줄이 없거나 값이 틀렸다",
+                    "`경계: --step rc=<N>` · `경계: 전체 <커밋>` · `경계: 해당 없음 — <사유>` 중 하나로 그 Step 경계 검사를 적는다(F-1075)"))
     print(f"Step 산출물 칸 검사 — {os.path.basename(path)}")
-    if bad:
-        print(f"  ✗ {bad} — 새 판정 · 분기마다 인자 꼴 · 울타리 · ID 자릿수 · 병렬 · 상태 조합 중 해당하는 꼴을 적는다(F-1051)")
+    for b, hint in bad:
+        print(f"  ✗ {b} — {hint}")
     return VIOLATION if bad else OK
 
 
@@ -1387,9 +1393,11 @@ def self_test() -> int:
         case("f1050-incident-replay", lt(("L2", "정확성(거짓 통과 — 묶음 통과 줄 뒤 무출력 30초면 killed-after-verdict rc 0)",
                                           "그대로 · F-957 다음 관측에서 본다", "도달 미검증")) == VIOLATION, None)
         # F-1051 — Step 산출물 '같은 판정에 닿는 다른 입력 꼴' 칸(--step-artifact)
-        def sa(text):
+        bline = "\n## 원장 · 경계\n- 경계: 해당 없음 — 시험 입력\n"
+
+        def sa(text, boundary=bline):
             f = os.path.join(t2, f"step-{next(seq)}.md")
-            open(f, "w").write(text)
+            open(f, "w").write(text + boundary)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 return step_artifact_check(f)
         sh = "## 같은 판정에 닿는 다른 입력 꼴\n"
@@ -1402,6 +1410,17 @@ def self_test() -> int:
         case("f1051-step-list-ok", set(got.values()) == {OK}, got)
         got = {"dash": sa(sh + "없음 — 새 판정 · 분기가 없다(문서만 바꿨다)\n"), "hyphen": sa(sh + "없음 - 셀 이름만 바꿨다\n")}
         case("f1051-step-none-reason-ok", set(got.values()) == {OK}, got)
+        lst = sh + "- 인자 꼴: `--x` 반복 → 마지막 값\n"
+        case("f1075-boundary-missing", sa(lst, "") == VIOLATION and sa(lst, "\n## 원장 · 경계\n- 원장 PASS\n") == VIOLATION, None)
+        got = {k: sa(lst, f"\n## 원장 · 경계\n{v}\n") for k, v in {
+            "step-rc0": "- 경계: --step rc=0", "step-rc2-then-full": "- 경계: --step rc=2 좁힘 불가 → 전체 4b21a8b",
+            "full-sha": "경계: 전체 4b21a8b", "na-reason": "- 경계: 해당 없음 — 앱 저장소(플러그인 저장소 아님)"}.items()}
+        case("f1075-boundary-forms-ok", set(got.values()) == {OK}, got)
+        got = {k: sa(lst, f"\n## 원장 · 경계\n{v}\n") for k, v in {
+            "bare-narrow": "- 경계: 좁힘 불가", "na-no-reason": "- 경계: 해당 없음", "full-no-sha": "- 경계: 전체",
+            "empty": "- 경계:", "full-ref": "- 경계: 전체 HEAD", "step-no-rc": "- 경계: --step 돌림"}.items()}
+        case("f1075-boundary-bad-values", set(got.values()) == {VIOLATION}, got)
+        case("f1075-boundary-fenced", sa(lst, "\n## 원장 · 경계\n```\n- 경계: --step rc=0\n```\n") == VIOLATION, None)
         got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "state": ra(state_plain, "없음", ""),
                "view-name-no-token": ra(view_named, "없음", "")}
         got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
@@ -1428,6 +1447,7 @@ def self_test() -> int:
         r18 = cli(w18, "--review-artifact", a18)
         case("f1018-review-artifact-incident-shape", r18[0] == VIOLATION and "판정 문장" in r18[1], r18)
         full = ("# S3 — 같은 러너 한 번만\n\n## 바꾼 것\n- run_runners.py --once\n\n## 기각한 위험\n- `R-1` — 캐시 경쟁 · 근거: 게이트마다 새 폴더 · 재현: 셀\n\n"
+                "## 원장 · 경계\n- 경계: --step rc=0\n\n"
                 "## 같은 판정에 닿는 다른 입력 꼴\n- 인자 꼴: 같은 러너를 다른 인자로 → 열쇠가 다르다\n- 병렬: 두 게이트가 같은 캐시 → 게이트마다 폴더\n")
         fs, fv = os.path.join(t2, "step-full.md"), os.path.join(t2, "step-cut.md")
         open(fs, "w").write(full)
