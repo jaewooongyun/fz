@@ -869,7 +869,34 @@ def lint_kind_refs(root=ROOT, reg=None, only=None):
 
 
 KIND_REF_ROOTED_RE = re.compile(r'\$\{?FZ_PLUGIN_ROOT\}?["\']?/scripts/["\']?$')   # the script path starts at the plugin root variable
-KIND_ARG_RE = re.compile(r'(?<![\w-])--([a-z][a-z0-9-]*)')
+KIND_ARG_RE = re.compile(r'^--([a-z][a-z0-9-]*)(=)?')
+PLACEHOLDER_RE = re.compile(r"<[^<>\s]+>|(?<!\$)\{[^{}]*\}")   # 문서 자리표시 `<파일>` · `{설명 글}` — 셸에서는 리다이렉트 · 낱말 조각이라 낱말 하나로 바꿔 읽는다(`${NAME}` 은 그대로)
+PROSE_PAREN_RE = re.compile(r"\([^()]*[^\x00-\x7f][^()]*\)")   # 문서 설명 괄호 `(있는 것만 · F-785)` — 한글 등 비 ASCII 를 담은 괄호는 셸 부분식이 아니라 지운다
+
+
+def command_options(text):
+    """ISSUE-007 — the options a doc command really passes: shell words up to the first comment or boundary (`;` `&&` `||` `|` `&`
+    newline), the value word of a value input (VALUE_INPUTS — the launcher's own table) skipped. None = not readable as shell words."""
+    spec = importlib.util.spec_from_file_location("shell_tokens", os.path.join(HERE, "shell_tokens.py"))
+    st = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(st)
+    toks = st.lex(PROSE_PAREN_RE.sub("", PLACEHOLDER_RE.sub("X", text)), fragment=True)
+    if st.is_unknown(toks):
+        return None
+    got, skip = set(), False
+    for t in toks:
+        if isinstance(t, st.Op):
+            break
+        if not isinstance(t, st.Word):
+            continue
+        if skip:
+            skip = False
+            continue
+        m = KIND_ARG_RE.match(t.text)
+        if m:
+            got.add(m.group(1))
+            skip = m.group(2) is None and m.group(1) in VALUE_INPUTS
+    return got
 
 
 def lint_required_args(root=ROOT, reg=None, only=None):
@@ -897,8 +924,12 @@ def lint_required_args(root=ROOT, reg=None, only=None):
                 text, j = text.rstrip()[:-1] + " " + lines[j], j + 1
         nxt = KIND_REF_RE.search(text)
         text = text[:nxt.start()] if nxt else text
-        got, req = set(KIND_ARG_RE.findall(text)), list((reg["kinds"][m.group(1)].get("inputs") or {}).get("required") or [])
+        got, req = command_options(text), list((reg["kinds"][m.group(1)].get("inputs") or {}).get("required") or [])
         n += 1
+        if got is None:
+            v.append(f"{rel}:{i}: `gpt-call.sh {m.group(1)}` is not readable as shell words — the required inputs cannot be checked "
+                     f"(ISSUE-007): {line.strip()[:100]}")
+            continue
         miss = [f"--{r}" for r in req if r != "scope" and r not in got] + \
             ([" / ".join(f"--{s}" for s in SCOPES)] if "scope" in req and not got & set(SCOPES) else [])
         if miss:
@@ -1207,7 +1238,7 @@ def self_test():
         good = res[0] == want[0] and (len(want) < 2 or want[1](res[1]))
         if not good:
             fails.append(f"{name}: got {res[0]} {str(res[1])[:160]}")
-        elif os.environ.get("FZ_SELFTEST_LIST") and name.startswith("r3-"):
+        elif os.environ.get("FZ_SELFTEST_LIST") and name.startswith(("r3-", "i007-")):
             print(f"PASS {name}")   # gate cell line — round 3 cells only (the rest keep the summary line)
 
     t = tempfile.mkdtemp(prefix="fz-gptkinds-st.")
@@ -1651,6 +1682,34 @@ def self_test():
                 and "round-calls=1" in r[1] and "FAIL (1)" in r[1]))
         expect("kind-refs: --only that reads no kind word stays 0", lambda: run_main(["lint", "--consumers", "--root", zr, "--only", "skills/s/SKILL.md"]),
                ("ok", lambda r: r[0] == 0 and "kind-refs=0" in r[1] and "measured nothing" not in r[1]))
+        # ISSUE-007 — only the words the command really passes count: a comment tail · words after a shell boundary · a word quoted
+        #   inside another argument · an option's value word are not the option
+        ir = os.path.join(t, "i007root")
+        os.makedirs(os.path.join(ir, "docs"))
+
+        def req_lint(cmd):
+            open(os.path.join(ir, "docs", "t.md"), "w").write(f"# t\n```bash\nscripts/gpt-call.sh review {cmd}\n```\n")
+            return lint_required_args(ir, reg, only=["docs/t.md"])
+        bad = ("ok", lambda r: r[1] == 1 and len(r[0]) == 1 and "lacks required --out" in r[0][0])
+        good = ("ok", lambda r: r == ([], 1))
+        expect("i007-comment-tail-not-counted", lambda: req_lint("--cd . --base main # --out o.md"), bad)
+        expect("i007-after-semicolon-not-counted", lambda: req_lint("--cd . --base main; echo --out o.md"), bad)
+        expect("i007-after-and-not-counted", lambda: req_lint("--cd . --base main && echo --out o.md"), bad)
+        expect("i007-after-or-not-counted", lambda: req_lint("--cd . --base main || echo --out o.md"), bad)
+        expect("i007-after-pipe-not-counted", lambda: req_lint("--cd . --base main | tee --out o.md"), bad)
+        expect("i007-quoted-separator-option-counted", lambda: req_lint("--cd . --title 'a; b # c && d' --base main --out o.md"), good)
+        expect("i007-real-option-counted", lambda: req_lint("--cd <repo> --base main --out <file>"), good)
+        expect("i007-brace-placeholder-option-counted", lambda: req_lint('--cd "${WORK_DIR}" --title {설명 (괄호) 글} --base main --out {그 파일}'), good)
+        expect("i007-prose-paren-option-counted", lambda: req_lint('--cd X/docs(있는 것만 · F-1) --base main --out "o.md"(있을 때)'), good)
+        expect("i007-ascii-paren-still-unreadable", lambda: req_lint("--cd x(y) --base main --out o.md"),
+               ("ok", lambda r: r[1] == 1 and len(r[0]) == 1 and "not readable as shell words" in r[0][0]))
+        expect("i007-quoted-only-option-violation", lambda: (req_lint("--cd . --base main --title 'use --out o.md'"),
+                                                             req_lint("--cd . --base main 'note --out o.md'")),
+               ("ok", lambda r: all(x[1] == 1 and len(x[0]) == 1 and "lacks required --out" in x[0][0] for x in r)))
+        expect("i007-hash-attached-not-comment", lambda: req_lint("--cd . --base main#1 --out o.md"), good)
+        expect("i007-option-value-not-counted", lambda: req_lint("--cd . --title --out --base main"), bad)
+        expect("i007-unreadable-reported", lambda: req_lint("--cd . --base main --out \"o.md"),
+               ("ok", lambda r: r[1] == 1 and len(r[0]) == 1 and "not readable as shell words" in r[0][0]))
         # table: missing markers fail · write then check passes · a registry change makes check fail
         os.makedirs(os.path.join(cr, "skills", "fz-gpt"))
         doc = os.path.join(cr, "skills", "fz-gpt", "SKILL.md")
