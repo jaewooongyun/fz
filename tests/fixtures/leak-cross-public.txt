@@ -1,0 +1,10 @@
+# 누수 교차 축(scripts/leak_rules.py --cross)이 빼고 판정하는 공개 이름 — 한 줄에 한 낱말
+# ⛔ 올리는 조건: 애플 SDK 헤더 · .swiftinterface · 개발 도구 도움말(xcodebuild -help 등)에서 그 낱말을 확인했다
+#    앱 고유 타입 · 파일 이름은 올리지 않는다 — 이 목록에 있는 낱말은 비공개 원천에 있어도 적중이 아니다
+# UIKit 헤더(UIKit.framework/Headers)
+UITableViewDataSource
+UICollectionViewCell
+# SwiftUI 인터페이스(SwiftUI · SwiftUICore .swiftinterface)
+allowsHitTesting
+# xcodebuild -help
+derivedDataPath

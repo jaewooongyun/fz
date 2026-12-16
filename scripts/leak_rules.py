@@ -1283,6 +1283,7 @@ def run_commits(base: str, spec: str, excludes, tags, with_tree: bool, rules, so
 #    파일 이름은 꼴이 없어 규칙으로 못 잡는다 → 비공개 원천에 나오고 기준 공개 트리에는 없던 낙타 꼴 낱말이 추가 줄에 나오면 적중.
 #    ⛔ 적중 낱말 · 원천 경로는 출력하지 않는다(공개 로그로 옮기지 않는다)
 CORPUS_KEY = "fz.privateCorpus"
+CROSS_PUBLIC = "tests/fixtures/leak-cross-public.txt"   # 비공개 원천(앱 코드)에도 나오는 공개 이름 — 교차 축이 빼고 판정한다(v0.66.0 첫 적중 4건이 모두 애플 공개 이름)
 CROSS_EXTS = (".md", ".txt", ".swift")   # 앱 코드 사본 · 작업 노트 — json · js · yml 은 의존성 · 덤프가 대부분이라 느리고 잡음이다(12-11 실측 1.4GB)
 CROSS_MAX_BYTES = 2 << 20   # ponytail: 이보다 큰 원천 파일은 건너뛰고 끝 줄 skipped_large 로 센다(로그 덤프 등) — 큰 원천이 필요해지면 줄 단위 스트림으로
 CAMEL = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]{7,}(?![A-Za-z0-9_])")
@@ -1364,6 +1365,15 @@ def tree_ids(top: str, rev: str) -> set:
     return ids
 
 
+def public_names(top: str) -> set:
+    """교차 축 허용 목록 — 저장소의 CROSS_PUBLIC 한 줄 한 낱말(# 주석 · 빈 줄 무시). 파일이 없으면 빈 집합(허용 없음)."""
+    path = os.path.join(top, CROSS_PUBLIC)
+    if not os.path.isfile(path):
+        return set()
+    with open(path, encoding="utf-8") as f:
+        return {ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")}
+
+
 def run_cross(base: str, spec: str, corpus) -> int:
     """교차 축 → exit. 원천 해석: --corpus > git 설정 fz.privateCorpus(--path). ⛔ 없으면(빈 --corpus 포함) Unrun — 건너뛰는 0 은
     출하 게이트(leak_note)가 통과로 읽는다."""
@@ -1380,6 +1390,7 @@ def run_cross(base: str, spec: str, corpus) -> int:
         ends, whole = range_revs(top, spec)
         if not whole:
             private -= tree_ids(top, ends[0])
+        private -= public_names(top)   # 공개 이름(애플 SDK · 도구 플래그) — 목록 밖 앱 이름은 그대로 센다
         shas = commit_list(top, commit_revs(top, spec, []))
         ncommits, objs, empty = len(shas), _cat_batch(top, shas), None
         for sha in shas:
@@ -2876,6 +2887,7 @@ def _c_rules_env_rel(tmp):
 # ── 교차 축 셀(F-951②) — 합성 낱말은 쪼개 적는다 ──
 _XS = _k("Qzx", "Secret", "Panel", "View")    # 원천에만 있는 낱말
 _XP = _k("Qzx", "Public", "Widget", "Name")   # 원천과 기준 트리 둘 다에 있는 낱말
+_XA = _k("Qzx", "Allowed", "Sdk", "Name")     # 원천에 있으나 공개 이름 목록에 올린 낱말
 _XO = _k("Qzx", "Other", "Thing", "Name")     # 원천에만 있고 추가 줄에는 없는 낱말
 
 
@@ -2900,6 +2912,19 @@ def _c_cross_hit(tmp):
     rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
     ok = (rc == HIT and f"  ❌ 교차 {_short(sha)} a.md:2: " in out and " hits=1" in out and "private_ids=2 " in out
           and _XS not in out and listing not in out)
+    return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("cross-public-allowlist")
+def _c_cross_public_allow(tmp):
+    # 공개 이름 목록에 있는 낱말은 원천에 있어도 적중이 아니다 · 목록 밖 낱말은 그대로 적중
+    root, base = _cross_repo(tmp)
+    _w(root, CROSS_PUBLIC, f"# 공개 이름\n{_XA}\n")
+    listing = _corpus(tmp, "src", {"n.md": f"{_XS} {_XA}\n"})
+    _w(root, "a.md", f"깨끗\n공개 {_XA}\n앱 {_XS}\n")
+    sha = _commit_all(tmp, root, "add")
+    rc, out = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", listing], cwd=root)
+    ok = rc == HIT and f"교차 {_short(sha)} a.md:3: " in out and "a.md:2:" not in out and " hits=1" in out
     return ok, f"rc={rc} {out[-300:]}"
 
 
