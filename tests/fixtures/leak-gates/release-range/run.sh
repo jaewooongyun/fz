@@ -38,7 +38,8 @@
 #       rel-preflight-unrun-exit2(④-0′ 출하 선검사가 exit 2 — 검사기 부재 · ④ 스텁을 돌지 않는다 · F-966)
 #   1   rel-release-note-untracked-exit1(그 판의 노트가 인덱스에 없다 — 커밋 축) · rel-health-check-fail-exit1(④ 스텁이 exit 1) ·
 #       rel-ceiling-fail-fast-exit1(④-0 제약 부하 상한 초과 — ④ 스텁을 돌지 않는다 · F-853) ·
-#       rel-preflight-fail-fast-exit1(④-0′ 출하 선검사 실패 — 긴 health-check 를 돌지 않는다 · F-966)
+#       rel-preflight-fail-fast-exit1(④-0′ 출하 선검사 실패 — 긴 health-check 를 돌지 않는다 · F-966) ·
+#       rel-cross-hit-exit1 · rel-describe-fail-exit2 는 출하 축(커밋 · 누수 · findings)이 ④ 보다 먼저 돌고 실패면 ④ 스텁을 돌지 않는다(F-1120)
 #   0   gate-selftest-hostile-global-config-exit0(서명을 강제하는 전역 git 설정 아래의 출하 게이트 self-test) ·
 #       host-config-params-ignored(부모 git 의 -c 설정을 물려받은 자식 실행 — 자식은 앞의 두 셀만 돈다) ·
 #       rel-preflight-pass-enters-full(④-0′ 선검사 통과 — 소요를 찍고 ④ 로 들어간다 · F-966)
@@ -307,7 +308,8 @@ verdict rel-commit-message-exit1
 # ⑩ 교차 축 — 원천에만 있는 낱말을 더한 커밋은 적중이다. 자리(해시 · 경로:줄)만 내고 낱말은 내지 않는다
 tagged_repo rel-cross-hit-exit1; put notes/x.md "새 $XWORD"; commit "v1.1.0"; S12="${HEADC:0:12}"
 gate "$R" rel-cross-hit-exit1 --release --rules "$RULES_CORP"
-want 1 "  ❌ 교차 $S12 notes/x.md:1: " "릴리즈 동기 불일치 1건" "!$XWORD"
+want 1 "  ❌ 교차 $S12 notes/x.md:1: " "릴리즈 동기 불일치 1건" "!$XWORD" \
+  "  ⏭ 출하 축(커밋 · 누수 · findings) 실패 · 판정 불가 1건 — health-check 를 돌지 않고 끝낸다(F-1120)" "!✅ health-check exit 0"
 verdict rel-cross-hit-exit1
 
 base_repo rel-tagger-corp-exit1; tag_v100 annotated "$C1" "" "$CORPM"; version_files 1.1.0; commit "v1.1.0"
@@ -414,7 +416,8 @@ T0="$(gx -C "$R" hash-object -t tree -w /dev/null)" && [ -n "$T0" ] || die "빈 
 O1="$(gx -C "$R" commit-tree "$T0" -m "옆 이력")" && [ -n "$O1" ] || die "닿지 않는 커밋"
 gi -C "$R" tag v0.9.0 "$O1"
 gate "$R" rel-describe-fail-exit2 --release --rules "$RULES_CORP"
-want 2 "  ⚠️ 누수 축의 기준 태그를 정하지 못했다 — " "판정 불가가 앞선다(⛔ 통과 아님)" "!LEAK_"
+want 2 "  ⚠️ 누수 축의 기준 태그를 정하지 못했다 — " "판정 불가가 앞선다(⛔ 통과 아님)" "!LEAK_" \
+  "health-check 를 돌지 않고 끝낸다(F-1120)" "!✅ health-check exit 0"
 verdict rel-describe-fail-exit2
 
 # 최상단 절에 finding 표도 '닫은 finding 없음' 표지도 없다 — 대조 저장소에서 CHANGELOG 의 최상단 절만 표 없는 본문으로 바꾼다.

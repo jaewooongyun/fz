@@ -20,6 +20,7 @@
 #   (없음)      ①~④ — 수동·CI 용. health-check 포함이라 health-check 전체 실행만큼 걸린다(같은 트리의 전체 통과 기록이 있으면 ④ 는 다시 돌지 않고, 기록 있는 조상과 차이만 있으면 그 차이만 돈다 — ④ 주석) — 초 수는 러너가 늘 때마다 낡아 적지 않는다(그 실행의 기계 부하는 health-check 출력 시작 · 끝의 MACHINE-LOAD 줄 · ④ 로그는 실패 때만 남는다)
 #   --release --rules <파일>
 #               ①~④ + ⑤ **커밋 축** + ⑥ **findings 축**(노트가 닫은 finding 을 밝혔는가) + ⑦ · ⑧ **누수 축**. 릴리즈 직전 게이트.
+#               순서: ①~③ → ⑤ · ⑦ · ⑧ · ⑥ → ④-0 상한 → ④-0′ 선검사 → ④. 출하 축이 실패 · 판정 불가면 ④ 를 돌지 않고 끝낸다(F-1120)
 #               ⛔ 비공개 규칙 파일을 명시로 요구한다 — 인자 없음 · 파일 없음은 exit 2, 빈 파일은 '내장 규칙만' 이라는 명시다.
 #                  env(FZ_NEUTRALIZE_RULES) · 유지관리자 표지로 추정하지 않는다(규칙 없이 돌면 비공개 이름이 그대로 통과한다)
 #               기준 = 직전 출하 태그(v* · HEAD 에 붙은 태그는 뺀다 — 자기 자신과 비교하면 공허하게 통과한다)
@@ -1385,6 +1386,11 @@ if [ "$MODE" = "self-test" ]; then
   # 출하 경로(기본 · --release 의 ③)가 같은 판정을 부르는가 — 본 흐름의 호출 줄이 정확히 하나
   ncall=$(grep -c '^experiments_axis "\$ROOT_DIR" "\$(date +%F)"' "${BASH_SOURCE[0]}")
   if [ "$ncall" = 1 ]; then ok_ "exp-release-path-calls-check"; else failed=$((failed+1)); echo "  FAIL exp-release-path-calls-check: 본 흐름 호출 줄 $ncall 개(기대 1)"; fi
+  # 출하 축이 ④ health-check 앞에서 돌고, 실패하면 끝내는가(F-1120) — 본 흐름 줄 순서: 누수 축 호출 < 끝내기 줄 < ④-0 상한 < ④ 재사용 계획
+  ord_line() { local n; n=$(grep -c "$1" "${BASH_SOURCE[0]}"); [ "$n" = 1 ] && grep -n "$1" "${BASH_SOURCE[0]}" | cut -d: -f1; }
+  o1=$(ord_line '^    release_leak "\$ROOT_DIR"'); o2=$(ord_line '^  echo "  ⏭ 출하 축'); o3=$(ord_line '^# ④-0 빠른 대조 먼저'); o4=$(ord_line '^HPLAN="\$(python3 scripts/health_select.py --plan-reuse')
+  if [ -n "$o1" ] && [ -n "$o2" ] && [ -n "$o3" ] && [ -n "$o4" ] && [ "$o1" -lt "$o2" ] && [ "$o2" -lt "$o3" ] && [ "$o3" -lt "$o4" ]; then ok_ "f1120-release-axes-before-health"
+  else failed=$((failed+1)); echo "  FAIL f1120-release-axes-before-health: 줄 순서 누수=${o1:-?} 끝내기=${o2:-?} 상한=${o3:-?} health=${o4:-?}(기대 오름차순 · 각 1줄)"; fi
 
   echo "self-test $pass/$((pass+failed)) passed"
   [ "$failed" = 0 ] || exit 1
@@ -1481,6 +1487,41 @@ else
   note "CHANGELOG v$CV finding 표에 빈 칸이 있다 (로그: $NLOG)"
 fi
 
+# ⑤ · ⑦ · ⑧ · ⑥ 출하 축 먼저(F-1120) — 커밋 · 누수 · findings 축은 health-check 결과와 무관하고 수 분 안에 끝난다.
+#    예전에는 ④ health-check(30분대) 뒤에 돌아 v0.66.0 첫 게이트가 31분 끝에서야 누수 교차 축 적중을 알렸다.
+#    이 축들이 새로 실패 · 판정 불가를 내면 긴 health-check 를 돌지 않고 끝낸다(앞 ①~③ 의 결과는 그대로 둔다)
+REL_PRE=$((fail + unrun))
+# ⑤ 커밋 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않고, 목록 추출 실패(3)는 판정 불가다(axis_note)
+if [ "$MODE" = "release" ]; then
+  axis_note "커밋 축" commit_axis "$ROOT_DIR" "$PV"
+  axis_note "훅 규칙 축" hook_rules_axis "$ROOT_DIR"   # ⑨ F-784
+fi
+# ⑦ · ⑧ 누수 축 — `--release` 에서만(release_leak). 기준 = 직전 출하 태그(release_base) · 볼 태그 = 로컬 태그 전부(release_tags).
+#    직전 v* 태그가 없으면 첫 출하다 — 루트부터 커밋마다 + 작업 트리 전문으로 대신한다(미판정으로 끝내지 않는다).
+#    ⛔ 기준 · 태그 목록을 뽑지 못하거나 정본 모듈이 2 를 내면 판정 불가다 — 최종 exit 2(불일치보다 앞선다)
+if [ "$MODE" = "release" ]; then
+  if release_base "$ROOT_DIR"; then
+    echo "  누수 축 기준: ${REL_BASE:-직전 v* 태그 없음 — 루트부터 커밋마다 + 작업 트리 전문}"
+    release_tags "$ROOT_DIR" || unrun_note "로컬 태그 목록 추출 실패 — $REL_TAGS_WHY"
+    release_leak "$ROOT_DIR" "$REL_BASE" "$NRULES" ${REL_TAGS[@]+"${REL_TAGS[@]}"}
+    XCORPUS="$(git -C "$ROOT_DIR" config --path --get fz.privateCorpus 2>/dev/null)"
+    if [ -n "$XCORPUS" ]; then leak_note "교차 축" cross_axis "$ROOT_DIR" "$REL_BASE" "$XCORPUS"
+    else unrun_note "교차 축 — 비공개 원천 목록이 없다(git 설정 fz.privateCorpus)"; fi
+  else
+    unrun_note "누수 축의 기준 태그를 정하지 못했다 — $REL_BASE_WHY"
+  fi
+fi
+# ⑥ findings 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않는다
+if [ "$MODE" = "release" ]; then
+  findings_axis "$ROOT_DIR/docs/releases/v${PV}.md" || { rc=$?; [ "$rc" = 2 ] && note "findings 축 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
+  keep_metrics_axis "$ROOT_DIR/docs/releases/v${PV}.md" || { rc=$?; [ "$rc" = 2 ] && note "유지 지표 축 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
+fi
+
+if [ "$MODE" = "release" ] && [ $((fail + unrun)) -gt "$REL_PRE" ]; then
+  echo "  ⏭ 출하 축(커밋 · 누수 · findings) 실패 · 판정 불가 $((fail + unrun - REL_PRE))건 — health-check 를 돌지 않고 끝낸다(F-1120)"
+  rm -f "$HLOG"; finish
+fi
+
 # ④-0 빠른 대조 먼저(F-853) — 제약 부하 상한(measure_constraint_load --ceiling · 1초 안팎)을 넘으면 긴 health-check 를 돌지 않고
 #    곧장 끝낸다. 같은 대조가 health-check 러너(health/constraint-ceiling) 안에만 있어 전체 실행 끝에서야 실패로 알렸다.
 #    동결 파일이 없는 트리는 건너뛴다 — health-check 가 그 러너로 판정한다
@@ -1530,31 +1571,5 @@ case "$HPLAN" in
      fi ;;
 esac
 rm -f "$HLOG.delta"
-
-# ⑤ 커밋 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않고, 목록 추출 실패(3)는 판정 불가다(axis_note)
-if [ "$MODE" = "release" ]; then
-  axis_note "커밋 축" commit_axis "$ROOT_DIR" "$PV"
-  axis_note "훅 규칙 축" hook_rules_axis "$ROOT_DIR"   # ⑨ F-784
-fi
-# ⑦ · ⑧ 누수 축 — `--release` 에서만(release_leak). 기준 = 직전 출하 태그(release_base) · 볼 태그 = 로컬 태그 전부(release_tags).
-#    직전 v* 태그가 없으면 첫 출하다 — 루트부터 커밋마다 + 작업 트리 전문으로 대신한다(미판정으로 끝내지 않는다).
-#    ⛔ 기준 · 태그 목록을 뽑지 못하거나 정본 모듈이 2 를 내면 판정 불가다 — 최종 exit 2(불일치보다 앞선다)
-if [ "$MODE" = "release" ]; then
-  if release_base "$ROOT_DIR"; then
-    echo "  누수 축 기준: ${REL_BASE:-직전 v* 태그 없음 — 루트부터 커밋마다 + 작업 트리 전문}"
-    release_tags "$ROOT_DIR" || unrun_note "로컬 태그 목록 추출 실패 — $REL_TAGS_WHY"
-    release_leak "$ROOT_DIR" "$REL_BASE" "$NRULES" ${REL_TAGS[@]+"${REL_TAGS[@]}"}
-    XCORPUS="$(git -C "$ROOT_DIR" config --path --get fz.privateCorpus 2>/dev/null)"
-    if [ -n "$XCORPUS" ]; then leak_note "교차 축" cross_axis "$ROOT_DIR" "$REL_BASE" "$XCORPUS"
-    else unrun_note "교차 축 — 비공개 원천 목록이 없다(git 설정 fz.privateCorpus)"; fi
-  else
-    unrun_note "누수 축의 기준 태그를 정하지 못했다 — $REL_BASE_WHY"
-  fi
-fi
-# ⑥ findings 축 — `--release` 에서만. 미판정(2)은 통과로 세지 않는다
-if [ "$MODE" = "release" ]; then
-  findings_axis "$ROOT_DIR/docs/releases/v${PV}.md" || { rc=$?; [ "$rc" = 2 ] && note "findings 축 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
-  keep_metrics_axis "$ROOT_DIR/docs/releases/v${PV}.md" || { rc=$?; [ "$rc" = 2 ] && note "유지 지표 축 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
-fi
 
 finish
