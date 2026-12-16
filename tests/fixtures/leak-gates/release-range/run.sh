@@ -35,6 +35,7 @@
 #       rel-rules-file-missing-exit2 · rel-unknown-arg-exit2 ·
 #       rel-unreachable-old-tag-exit2(HEAD 에서 닿지 않는 커밋을 가리키는 로컬 태그 — 그 커밋은 어느 축도 보지 않았다) ·
 #       rel-head-moved-exit2(④ 스텁이 검사 중 커밋한다 — 끝의 HEAD 가 시작과 다르다) ·
+#       rel-tree-changed-exit2(④ 스텁이 검사 중 출하 노트를 고친다 · 커밋 안 함 — 끝에서 커밋 축을 다시 대조한다 · 출하 축이 ④ 앞이라서) ·
 #       rel-preflight-unrun-exit2(④-0′ 출하 선검사가 exit 2 — 검사기 부재 · ④ 스텁을 돌지 않는다 · F-966)
 #   1   rel-release-note-untracked-exit1(그 판의 노트가 인덱스에 없다 — 커밋 축) · rel-health-check-fail-exit1(④ 스텁이 exit 1) ·
 #       rel-ceiling-fail-fast-exit1(④-0 제약 부하 상한 초과 — ④ 스텁을 돌지 않는다 · F-853) ·
@@ -481,6 +482,16 @@ commit "v1.1.0"
 gate "$R" rel-head-moved-exit2 --release --rules "$RULES_CORP"
 want 2 "검사 중 HEAD 가 바뀌었다(시작 " "!RELEASE_SYNC_OK (" "!출하 뒤 단계"
 verdict rel-head-moved-exit2
+
+# 검사 중 작업 트리 변경 — ④ 스텁이 출하 노트를 고친다(커밋 안 함 · HEAD 그대로). 출하 축은 ④ 앞에서 돌므로(F-1120) 끝에서 커밋 축을
+#    다시 대조하지 않으면 검사하지 않은 노트로 exit 0 이 나 이 셀이 실패한다
+tagged_repo rel-tree-changed-exit2
+put scripts/health-check.sh '#!/bin/bash' '# 출하 게이트 ④ 의 시험용 스텁 — 검사 중 출하 노트를 고친다(선검사는 통과)' \
+  '[ "${1:-}" = --preflight ] && exit 0' 'printf "추가\n" >> docs/releases/v1.1.0.md || exit 3' 'exit 0'
+commit "v1.1.0"
+gate "$R" rel-tree-changed-exit2 --release --rules "$RULES_CORP"
+want 2 "검사 중 출하 노트 · 버전 파일이 바뀌었다(커밋 축 재대조 불일치)" "!RELEASE_SYNC_OK (" "!출하 뒤 단계"
+verdict rel-tree-changed-exit2
 
 # ④-0 제약 부하 상한(F-853) — 동결 파일에 없는 스킬이 생겼다. 1초 대조가 실패하면 ④ 스텁(긴 health-check 자리)을 돌지 않고 끝낸다
 tagged_repo rel-ceiling-fail-fast-exit1

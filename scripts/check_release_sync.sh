@@ -93,6 +93,7 @@ cd "$ROOT_DIR" || { echo "❌ 플러그인 루트로 이동 실패: $ROOT_DIR"; 
 # 검사한 커밋 — --release 는 시작할 때 한 번 잰다. 끝에서 HEAD 가 다르면(검사 중 커밋 · 체크아웃) 판정 불가이고, 출하 뒤 단계는 이 값을 싣는다
 GATE_SHA=""
 [ "$MODE" != "release" ] || GATE_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null)" || GATE_SHA=""
+REL_AXES_OK=0   # 출하 축(⑤ · ⑦ · ⑧ · ⑥)이 health-check 앞에서 새 실패 없이 끝났는가 — finish 가 커밋 축을 다시 대조한다
 
 fail=0 unrun=0
 note() { echo "  ❌ $1"; fail=$((fail + 1)); }
@@ -811,6 +812,15 @@ finish() {
     echo "  ⚠️ 검사 중 HEAD 가 바뀌었다(시작 ${GATE_SHA:-읽지 못함}) — 검사한 커밋을 정하지 못했다 · 다시 돌린다(⛔ 통과 아님)"
     unrun=$((unrun + 1))
   fi
+  # 출하 축은 health-check 앞에서 돈다(F-1120) — 그동안 출하 노트 · 버전 파일을 고치면(HEAD 그대로) 검사하지 않은 노트로 통과한다.
+  #    커밋 축을 다시 돌려 그 사이 생긴 미커밋 수정을 잡는다(예전 순서에서는 health-check 뒤의 커밋 축이 잡았다)
+  if [ "$MODE" = "release" ] && [ "$REL_AXES_OK" = 1 ]; then
+    CA_OUT="$(commit_axis "$ROOT_DIR" "$PV" 2>&1)" || {
+      printf '%s\n' "$CA_OUT"
+      echo "  ⚠️ 검사 중 출하 노트 · 버전 파일이 바뀌었다(커밋 축 재대조 불일치) — 검사한 입력을 정하지 못했다 · 다시 돌린다(⛔ 통과 아님)"
+      unrun=$((unrun + 1))
+    }
+  fi
   if [ "$unrun" -gt 0 ]; then
     echo "릴리즈 동기 판정 불가 ${unrun}건 · 불일치 ${fail}건 — 판정 불가가 앞선다(⛔ 통과 아님)"
     exit 2
@@ -1521,6 +1531,7 @@ if [ "$MODE" = "release" ] && [ $((fail + unrun)) -gt "$REL_PRE" ]; then
   echo "  ⏭ 출하 축(커밋 · 누수 · findings) 실패 · 판정 불가 $((fail + unrun - REL_PRE))건 — health-check 를 돌지 않고 끝낸다(F-1120)"
   rm -f "$HLOG"; finish
 fi
+[ "$MODE" = "release" ] && REL_AXES_OK=1
 
 # ④-0 빠른 대조 먼저(F-853) — 제약 부하 상한(measure_constraint_load --ceiling · 1초 안팎)을 넘으면 긴 health-check 를 돌지 않고
 #    곧장 끝낸다. 같은 대조가 health-check 러너(health/constraint-ceiling) 안에만 있어 전체 실행 끝에서야 실패로 알렸다.
