@@ -132,7 +132,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.65.0
+## What's New — v0.66.0
 
-종료 훅과 friction 후보가 대화록의 검사기 미측정 · GPT 지적 신호를 세어, 신호가 있는데 레지스트리 새 엔트리가 0 이면 알린다. 계수는 원본 사건의 명령 자리 플러그인 실행만 센다. verify-gates 는 검증 기록과 대조해 바뀐 게이트만 부분 원장으로 다시 싣고, 기록은 응답과 프롬프트가 한 GPT 호출의 짝일 때만 남긴다. 반영률은 레지스트리 근거가 있는 미룸을 따로 세어 `gate=deferred` 를 낸다. 출하 게이트는 긴 health-check 전에 수 초 선검사를 돌고 실패 출력을 로그로 남긴다. 기준선 기록은 원장별 잠금 안에서 병합하고, RTM reqId 의 중복 · null · 누락을 위반으로 낸다.
-→ [CHANGELOG](CHANGELOG.md)
+검증은 바뀐 곳만 다시 돌고, 리뷰 처분 · Step 산출물 · 인용을 검사기가 대조한다. Step 경계 health-check 는 정적 검사를 그대로 두고 회귀 오라클만 그 Step 이 바꾼 파일로 고른 러너로 돈다. 게이트 원장은 같은 러너를 한 번만 돌리고 `--reverify` 는 같은 계약 · 같은 트리 지문 위 PASS 를 재사용한다. 간접 호출 사슬은 실제 호출만 세고 `--edge-diff` 가 옛 판과의 고리 차이를 낸다. 검사기가 리뷰 Lead 처분 표 · Step 산출물 · 검증 5 절을 대조하고, 읽지 않은 `경로:줄` 인용을 검출한다. 긴 빌드 · 테스트는 판정 줄 감시 실행기로 백그라운드가 기본이다. fz-guard 0.7.0 은 검사 뒤 이어 붙인 바깥 쓰기를 막고 지정 언어에서 벗어난 응답을 한 번 되돌린다.
+
+→ [릴리즈 노트](docs/releases/v0.66.0.md) · [CHANGELOG](CHANGELOG.md)
