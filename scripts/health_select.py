@@ -234,10 +234,65 @@ def _top_hits(line: str, top: str):
         yield m
 
 
-def depends(text: str, doc: str):
-    """원문 하나가 문서 doc 에 기대는가 → 규칙 이름('name' · 'glob' · 'scan') 또는 None."""
+@functools.lru_cache(maxsize=None)
+def common_names(root: Path) -> frozenset:
+    """문서 둘 이상이 같은 파일 이름(SKILL.md · details.md 등) — 이름만으로는 어느 문서인지 모른다. 트리에서 매번 다시 센다."""
+    seen: dict = {}
+    for top in DOC_DIRS:
+        for p in (root / top).rglob("*.md"):
+            seen[p.name] = seen.get(p.name, 0) + 1
+    return frozenset(n for n, c in seen.items() if c > 1)
+
+
+SEG_BEFORE = re.compile(r"([^\s/\"'`(),=]+)/$")                # `조각/이름` 의 조각
+JOIN_LIT = re.compile(r"[\"']([\w.-]+)[\"']\s*[,/]\s*[\"']?$")     # join(…, "조각", "이름") · / "조각" / "이름"
+NEAR_LINES = 3   # ponytail: 고정 창 — 폴더를 더 위에서 정하는 꼴이 나오면 창을 넓히거나 변수 추적으로 바꾼다
+JOIN_VAR = re.compile(r"[\w)\]}]\s*[,/+]\s*[\"']?$")               # join(…, 변수, "이름") · 변수 / "이름"
+
+
+def _common_hit(text: str, doc: str, base: str) -> bool:
+    """흔한 이름 언급이 바뀐 문서를 가리키는가 — 이름 앞 조각이 그 문서 폴더면 예 · 다른 구체 이름이면 다른 문서 ·
+    변수 · 글롭 · 상대 조각(`.` · `..`)이면 예(애매하면 넣는다). 앞 조각 없는 언급(산문 · 표)은 join 꼴로 변수 뒤에 오고
+    그 줄이나 위 NEAR_LINES 줄에 최상위 폴더 또는 부모 폴더 이름이 있을 때만 경로 조립으로 본다(F-1101 — SKILL.md 한 줄에
+    러너 90/143 · 폴더를 윗줄 변수로 정하고 다음 줄에서 이름을 붙이는 꼴이 있다)."""
+    parts = doc.split("/")
+    parent, top = parts[-2], parts[0]
+    pat = re.compile(r"(?<![\w.-])" + re.escape(base) + r"(?![\w-])")
+    par = re.compile(r"(?<![\w.-])" + re.escape(parent) + r"(?![\w-])")
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        for m in pat.finditer(line):
+            before = line[:m.start()]
+            if before.endswith("/"):
+                seg = SEG_BEFORE.search(before)
+                s = seg.group(1) if seg else ""
+                if re.fullmatch(r"[\w-][\w.-]*", s) and s not in (".", ".."):
+                    if s == parent:
+                        return True
+                    continue   # 다른 문서(`skills/fz-plan/SKILL.md`)
+                return True    # 변수 · 글롭 · 상대 조각
+            lit = JOIN_LIT.search(before)
+            if lit:
+                if lit.group(1) == parent:
+                    return True
+                continue
+            if JOIN_VAR.search(before):
+                near = lines[max(0, i - NEAR_LINES):i + 1]
+                if any(any(_top_hits(ln, top)) or par.search(ln) for ln in near):
+                    return True
+    return False
+
+
+def depends(text: str, doc: str, common: frozenset = frozenset()):
+    """원문 하나가 문서 doc 에 기대는가 → 규칙 이름('name' · 'glob' · 'scan') 또는 None.
+    common = 문서 둘 이상이 같은 이름(common_names) — 그 이름은 basename 만으로 고르지 않는다(_common_hit)."""
     base = doc.rsplit("/", 1)[-1]
-    if doc in text or re.search(r"(?<![\w.-])" + re.escape(base) + r"(?![\w-])", text):
+    if doc in text:
+        return "name"
+    if base in common and "/" in doc:
+        if _common_hit(text, doc, base):
+            return "name"
+    elif re.search(r"(?<![\w.-])" + re.escape(base) + r"(?![\w-])", text):
         return "name"
     if "/" not in doc:
         return None   # 루트 문서는 이름만 본다
@@ -484,7 +539,9 @@ def decide(paths: list[str], ship: bool, root: Path):
                 break
         for d in docs if by is None else []:
             for s, t in texts:
-                rule = depends(t, d)
+                if s.name in SCRIPT_HARNESS:   # 하네스가 읽는 문서는 health-check 정적 행이 매번 직접 본다 — 하네스를 부르는 러너의 의존이 아니다
+                    continue
+                rule = depends(t, d, common_names(root))
                 if rule:
                     by = f"{rule}:{d}@{s.relative_to(root).as_posix()}"
                     break
@@ -546,7 +603,7 @@ def step_pick(paths: list[str], root: Path):
         hit = bool(mine & set(rels)) or any(fnmatch.fnmatchcase(r, g) for r in rels for g in globs)
         texts = [(s, _read(s)) for s in srcs + hops(root, srcs)] if not hit else []
         hit = hit or any(s.name not in SCRIPT_HARNESS and code & named_code(t) for s, t in texts)
-        hit = hit or any(depends(t, d) for d in docs for _, t in texts)
+        hit = hit or any(depends(t, d, common_names(root)) for d in docs for s, t in texts if s.name not in SCRIPT_HARNESS)
         hit = hit or any(s.name not in SCRIPT_HARNESS and g in t for g in guards + moved for s, t in texts)
         if hit:
             steps.append(("run", rel))
@@ -699,6 +756,8 @@ STEP_CASES = [
     ("f1059-step-changed-selftest", ["scripts/leaf.py", "tests/x.txt"], "full", "infra:", None,
      {("selftest", "scripts/leaf.py"), ("run", "tests/fixtures/g/leafuse/run.sh")}, {("run", UNREL), ("selftest", "scripts/mid.py")}),
     ("f1059-step-move-delete-stays-full", ["R100\tscripts/leaf.py\tscripts/leaf2.py", "D\tguides/g.md"], "full", "move-or-delete:R", None, set(), set()),
+    ("f1101-step-harness-doc-not-inherited", ["guides/hc.md", "tests/x.txt"], "full", "infra:", None,
+     {("run", "tests/fixtures/c/hcdirect/run.sh")}, {("run", "tests/fixtures/g/harnessuse/run.sh")}),
     ("f1059-step-indirect-chain-not-narrowed", ["scripts/deeplib.py", "tests/x.txt"], "full", "infra:", "deep", set(), set()),
 ]
 
@@ -787,7 +846,7 @@ def self_test() -> int:
         "scripts/deepmid.py": "import deeplib\n",
         "scripts/deeptop.py": "import deepmid\n",
         "tests/fixtures/g/deepuse/run.sh": 'python3 "$D/scripts/deepmid.py"\n',
-        "scripts/health-check.sh": "for f in leaf.py ringa.py; do :; done\npython3 mods/fz-guard/hooks/guard.py --self-test\n",   # 하네스 — 스크립트 이름 · 검사 대상 경로를 전부 적는다
+        "scripts/health-check.sh": "for f in leaf.py ringa.py; do :; done\npython3 mods/fz-guard/hooks/guard.py --self-test\ncat guides/hc.md\n",   # 하네스 — 스크립트 이름 · 검사 대상 경로를 전부 적는다
         "tests/fixtures/g/harnessuse/run.sh": 'bash "$D/scripts/health-check.sh" --select-only\n',
         "scripts/ringa.py": "import ringb  # --self-test\n",   # 서로 이름을 적은 짝(고리) — 깊이가 아니다
         "scripts/ringb.py": "# ringa.py 가 부른다\n",
@@ -829,6 +888,15 @@ def self_test() -> int:
         "tests/fixtures/g/hubread/run.sh": "sed -n '/^chk_/p' \"$R/scripts/health-check.sh\"\n",
         "skills/x/scripts/gather.sh": "echo g\n",
         "tests/fixtures/pr/step05/run.sh": 'bash "$SK/gather.sh" --pr 1\n',
+        # F-1101 — 흔한 이름(SKILL.md 가 둘 이상): 앞 조각이 그 문서 폴더 · 변수 join 이면 의존 · 다른 폴더 · 산문은 아니다 ·
+        #   하네스(health-check.sh)가 적은 문서는 하네스를 부르는 러너의 의존이 아니다(정적 행이 매번 직접 본다)
+        "skills/s2/SKILL.md": "x\n",
+        "tests/fixtures/c/other/run.sh": 'cat "$R/skills/zz/SKILL.md"\n',
+        "tests/fixtures/c/same/run.sh": 'cat "$R/s/SKILL.md"\n',
+        "tests/fixtures/c/var/run.sh": "python3 -c \"import os; open(os.path.join(root, 'skills', name, 'SKILL.md'))\"\n",
+        "tests/fixtures/c/prose/run.sh": 'echo "SKILL.md 를 읽어라"\n',
+        "tests/fixtures/c/near/run.sh": "d = os.path.join(root, 'x', 's')\np = os.path.join(d, 'SKILL.md')\n",
+        "tests/fixtures/c/hcdirect/run.sh": 'cat "$R/guides/hc.md"\n',
         CALLER: "bash tests/fixtures/g/unrelated/run.sh\n",
         CITES: "# 형제 폴더의 run.sh 와 같은 꼴이다\necho ok\n",
     }
@@ -866,6 +934,11 @@ def self_test() -> int:
         ("f512-delete-selects-full", ["D\tguides/g.md"], False, "full", "move-or-delete:D", set(), set()),
         ("f512-name-status-modify-subset", ["M\tguides/g.md"], False, "subset", "doc-only:1", lints, set()),
         ("contracts-on-doc-change", [f"{T}/a.md"], False, "subset", "doc-only:1", {"check_finding_contracts.py"}, set()),
+        ("f1101-common-name-parent-segment", ["skills/s/SKILL.md"], False, "subset", "doc-only:1",
+         lints | {"tests/fixtures/c/same/run.sh", "tests/fixtures/c/var/run.sh", "tests/fixtures/c/near/run.sh"},
+         {"tests/fixtures/c/other/run.sh", "tests/fixtures/c/prose/run.sh"}),
+        ("f1101-harness-doc-not-inherited", ["guides/hc.md"], False, "subset", "doc-only:1",
+         lints | {"tests/fixtures/c/hcdirect/run.sh"}, {"tests/fixtures/g/harnessuse/run.sh"}),
         # F-861 — 스크립트만 바뀌면 그 self-test + 이름을 적거나(직접) 부르는 코드가 적은(한 단계) 러너. 무관 러너 · 문서 러너는 빠진다
         ("f861-script-subset", ["scripts/leaf.py"], False, "subset", "scripts:1",
          lints | {"selftest:scripts/leaf.py", "tests/fixtures/g/leafuse/run.sh", "tests/fixtures/g/leafhop/run.sh"},

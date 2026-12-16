@@ -7,7 +7,7 @@
 #   러너   tests/fixtures/zzstep/fail/run.sh  — 바꾼 러너(골라져야 한다) · `FAIL` 표지 exit 1
 #          tests/fixtures/zzstep/other/run.sh — 무관 러너(골라지면 안 된다) · 돌면 사본 밖 표지 파일을 만든다
 #   스크립트 scripts/zz_step_probe.py          — 바꾼 스크립트 · `--self-test` 가 FAIL exit 1
-#          scripts/check_single_source.py      — 정적 행 스텁 · 위반 exit 1(self-test 는 통과)
+#          단일 출처 검사기(scripts/ · 이름은 아래에서 나눠 적는다) — 정적 행 스텁 · 위반 exit 1(self-test 는 통과)
 #          scripts/zz_deep{lib,mid,top}.py      — 간접 사슬(lib ← mid ← top)
 # 무거운 실행 두 번(같은 사본 · 같은 심기): 전체 1 · --step 1 — 정적 행 이름 집합 대조 · 세 주입 실패가 각각 ⛔ 행 · 무관 러너 표지
 #   (전체 실행에서는 만들어져야 한다 — 대조군). 가벼운 실행 셋: 갈음 0 · 간접 사슬 · 이동 --select-only(선택 블록에서 끝난다).
@@ -53,7 +53,9 @@ stub = (
     "import sys\nif '--self-test' in sys.argv:\n    print('self-test planted-stub'); sys.exit(0)\n"
     "print('VIOLATION zz-step-planted-static'); sys.exit(1)\n")
 put("scripts/zz_step_probe.py", probe)
-ss = c / "scripts" / "check_single_source.py"
+# 스크립트 이름은 나눠 적는다 — 이 러너는 그 파일을 스텁으로 덮어써 실제 내용에 기대지 않는다. 이름을 그대로 적으면 선택기가
+#   그 파일이 읽는 스킬 문서 글롭을 이 러너의 의존으로 읽어 문서 한 줄 변경에도 이 러너를 고른다(F-1101)
+ss = c / "scripts" / ("check_single_source" ".py")
 assert ss.is_file()
 ss.write_text(stub, encoding="utf-8")
 put("scripts/zz_deeplib.py", "x = 1\n")
