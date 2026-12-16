@@ -132,8 +132,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.66.0
+## What's New — v0.66.1
 
-검증은 바뀐 곳만 다시 돌고, 리뷰 처분 · Step 산출물 · 인용을 검사기가 대조한다. Step 경계 health-check 는 정적 검사를 그대로 두고 회귀 오라클만 그 Step 이 바꾼 파일로 고른 러너로 돈다. 게이트 원장은 같은 러너를 한 번만 돌리고 `--reverify` 는 같은 계약 · 같은 트리 지문 위 PASS 를 재사용한다. 간접 호출 사슬은 실제 호출만 세고 `--edge-diff` 가 옛 판과의 고리 차이를 낸다. 검사기가 리뷰 Lead 처분 표 · Step 산출물 · 검증 5 절을 대조하고, 읽지 않은 `경로:줄` 인용을 검출한다. 긴 빌드 · 테스트는 판정 줄 감시 실행기로 백그라운드가 기본이다. fz-guard 0.7.0 은 검사 뒤 이어 붙인 바깥 쓰기를 막고 지정 언어에서 벗어난 응답을 한 번 되돌린다.
+health-check 를 덜 자주, 덜 길게 돈다. 전체 health-check 는 하네스 자체를 시험하는 메타 러너 넷(러너 시간의 58%)을, 메타 러너까지 돈 마지막 전체 통과 이후 그 의존이 바뀌었을 때만 돈다. Step 경계 선택은 흔한 문서 이름(`SKILL.md` 등)을 폴더 · 변수 · 글롭 조각과 함께 적힌 경우에만 의존으로 세어, 스킬 문서 한 줄 변경에서 고르는 러너가 85개에서 38개로 줄었다. 출하 게이트는 커밋 · 누수 · findings 축을 health-check 앞에서 돌고, 출하 커밋의 버전 올림은 재사용 계획의 차이에서 뺀다.
 
-→ [릴리즈 노트](docs/releases/v0.66.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.66.1.md) · [CHANGELOG](CHANGELOG.md)
