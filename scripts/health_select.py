@@ -254,7 +254,8 @@ def _common_hit(text: str, doc: str, base: str) -> bool:
     """흔한 이름 언급이 바뀐 문서를 가리키는가 — 이름 앞 조각이 그 문서 폴더면 예 · 다른 구체 이름이면 다른 문서 ·
     변수 · 글롭 · 상대 조각(`.` · `..`)이면 예(애매하면 넣는다). 앞 조각 없는 언급(산문 · 표)은 join 꼴로 변수 뒤에 오고
     그 줄이나 위 NEAR_LINES 줄에 최상위 폴더 또는 부모 폴더 이름이 있을 때만 경로 조립으로 본다(F-1101 — SKILL.md 한 줄에
-    러너 90/143 · 폴더를 윗줄 변수로 정하고 다음 줄에서 이름을 붙이는 꼴이 있다)."""
+    러너 90/143 · 폴더를 윗줄 변수로 정하고 다음 줄에서 이름을 붙이는 꼴이 있다). 줄 머리가 그 이름 리터럴인 줄(여러 줄에 걸친
+    join 의 마지막 인자)도 같은 창으로 본다."""
     parts = doc.split("/")
     parent, top = parts[-2], parts[0]
     pat = re.compile(r"(?<![\w.-])" + re.escape(base) + r"(?![\w-])")
@@ -276,7 +277,7 @@ def _common_hit(text: str, doc: str, base: str) -> bool:
                 if lit.group(1) == parent:
                     return True
                 continue
-            if JOIN_VAR.search(before):
+            if JOIN_VAR.search(before) or re.fullmatch(r"\s*[\"']", before):   # 변수 결합 · 여러 줄 join 의 이어지는 줄
                 near = lines[max(0, i - NEAR_LINES):i + 1]
                 if any(any(_top_hits(ln, top)) or par.search(ln) for ln in near):
                     return True
@@ -1057,6 +1058,8 @@ def self_test() -> int:
         "tests/fixtures/c/var/run.sh": "python3 -c \"import os; open(os.path.join(root, 'skills', name, 'SKILL.md'))\"\n",
         "tests/fixtures/c/prose/run.sh": 'echo "SKILL.md 를 읽어라"\n',
         "tests/fixtures/c/near/run.sh": "d = os.path.join(root, 'x', 's')\np = os.path.join(d, 'SKILL.md')\n",
+        "tests/fixtures/c/multi/run.sh": 'const p = path.join(ROOT,\n  "skills",\n  "s",\n  "SKILL.md");\n',
+        "tests/fixtures/c/listonly/run.sh": 'names = [\n  "README.md",\n  "SKILL.md"]\n',
         "tests/fixtures/c/hcdirect/run.sh": 'cat "$R/guides/hc.md"\n',
         CALLER: "bash tests/fixtures/g/unrelated/run.sh\n",
         CITES: "# 형제 폴더의 run.sh 와 같은 꼴이다\necho ok\n",
@@ -1096,8 +1099,9 @@ def self_test() -> int:
         ("f512-name-status-modify-subset", ["M\tguides/g.md"], False, "subset", "doc-only:1", lints, set()),
         ("contracts-on-doc-change", [f"{T}/a.md"], False, "subset", "doc-only:1", {"check_finding_contracts.py"}, set()),
         ("f1101-common-name-parent-segment", ["skills/s/SKILL.md"], False, "subset", "doc-only:1",
-         lints | {"tests/fixtures/c/same/run.sh", "tests/fixtures/c/var/run.sh", "tests/fixtures/c/near/run.sh"},
-         {"tests/fixtures/c/other/run.sh", "tests/fixtures/c/prose/run.sh"}),
+         lints | {"tests/fixtures/c/same/run.sh", "tests/fixtures/c/var/run.sh", "tests/fixtures/c/near/run.sh",
+                  "tests/fixtures/c/multi/run.sh"},
+         {"tests/fixtures/c/other/run.sh", "tests/fixtures/c/prose/run.sh", "tests/fixtures/c/listonly/run.sh"}),
         ("f1101-harness-doc-not-inherited", ["guides/hc.md"], False, "subset", "doc-only:1",
          lints | {"tests/fixtures/c/hcdirect/run.sh"}, {"tests/fixtures/g/harnessuse/run.sh"}),
         # F-861 — 스크립트만 바뀌면 그 self-test + 이름을 적거나(직접) 부르는 코드가 적은(한 단계) 러너. 무관 러너 · 문서 러너는 빠진다
