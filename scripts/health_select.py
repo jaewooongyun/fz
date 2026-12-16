@@ -67,6 +67,7 @@ import ast
 import fnmatch
 import functools
 import itertools
+import json
 import os
 import re
 import subprocess
@@ -672,7 +673,16 @@ def _version_only(root, rev, line) -> bool:
             body.append(ln[1:])
             sign[ln[:1]] += 1
     # 값만 바뀐 수정 = 지운 줄과 더한 줄이 짝 — 키를 지우거나 새로 넣은 변경은 빼지 않는다
-    return bool(body) and sign["+"] == sign["-"] and all(VERSION_LINE.match(b) for b in body)
+    if not (body and sign["+"] == sign["-"] and all(VERSION_LINE.match(b) for b in body)):
+        return False
+    # 같은 객체 자리의 version 값만 — 짝이 맞아도 version 키를 다른 객체로 옮긴 변경은 빼지 않는다(두 판을 읽어 version 값만 지우고 견준다)
+    try:
+        old, new = (json.loads(_git(root, "show", f"{r}:{path}") or "") for r in (rev, "HEAD"))
+    except ValueError:
+        return False
+    blank = lambda o: ({k: None if k == "version" else blank(v) for k, v in o.items()} if isinstance(o, dict)
+                       else [blank(v) for v in o] if isinstance(o, list) else o)
+    return blank(old) == blank(new)
 
 
 def plan_reuse(root, out) -> int:
@@ -887,6 +897,13 @@ def pass_cells() -> list[str]:
         (repo / ".claude-plugin" / "plugin.json").write_text('{\n  "name": "p2"\n}\n')   # 바뀐 줄 = 지운 version 줄 하나
         g("add", "-A"); g("commit", "-qm", "c8")
         check("f1121-version-key-removed-stays-full", plan().startswith("PLAN full reason=delta-not-doc (full infra:.claude-plugin/plugin.json"))
+        pj = '{\n  "a": {\n%s    "k": 1\n  },\n  "b": {\n%s    "k": 2\n  }\n}\n'
+        (repo / ".claude-plugin" / "plugin.json").write_text(pj % ('    "version": "1",\n', ""))
+        g("add", "-A"); g("commit", "-qm", "c9")
+        record_pass(repo, "full")
+        (repo / ".claude-plugin" / "plugin.json").write_text(pj % ("", '    "version": "1",\n'))   # 지운 줄 · 더한 줄이 짝 — 다른 객체로 옮김
+        g("add", "-A"); g("commit", "-qm", "c10")
+        check("f1121-version-key-moved-stays-full", plan().startswith("PLAN full reason=delta-not-doc (full infra:.claude-plugin/plugin.json"))
         for f in _pass_dir().iterdir():   # 기록을 25시간 전으로 — 하루 넘은 기록은 쓰지 않는다
             f.write_text(re.sub(r"at=\d+", f"at={int(time.time()) - 25 * 3600}", f.read_text()))
         check("pass-stale-record-ignored", plan().startswith("PLAN full reason=no-record"))
@@ -899,7 +916,7 @@ def pass_cells() -> list[str]:
     return fails
 
 
-PASS_CELLS = 11
+PASS_CELLS = 12
 GOLD, HUB, UNREL = "tests/fixtures/gpt/golden/run.sh", "tests/fixtures/g/hubread/run.sh", "tests/fixtures/g/unrelated/run.sh"
 CALLER, CITES = "tests/fixtures/g/caller/run.sh", "tests/fixtures/g/cites/run.sh"   # 바꾼 러너를 경로로 부름 · run.sh 를 낱말로만 적음
 # (이름, 경로, 기대 mode, reason 접두, 멈춤('zero' · 'deep' · None), 반드시 든 step, 들면 안 되는 step)
