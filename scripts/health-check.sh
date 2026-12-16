@@ -809,7 +809,7 @@ fi
 # --step 이 좁혔으면(F-1059) 선택 러너만 · 바꾼 스크립트 self-test 행을 더한다 — 정적 행은 위아래 그대로 돈다
 # 하네스 메타 러너(머리 `# @health-scope: harness` — 사본에서 health-check 를 다시 돌아 하네스 자체를 시험한다 · 2026-12-16 실측 러너 초의 58%)는
 #   메타 러너까지 돈 마지막 전체 통과 기록 이후 그 러너가 기대는 파일이 바뀌었을 때만 돈다(사용자 결정 · health_select.py harness_skip).
-#   기록 없음 · 이동 · 삭제 · 간접 사슬 · 판정 실패는 전부 돈다. 건너뛴 실행의 통과 기록은 via=full-harness-reuse — 다음 기준이 되지 못해
+#   전체로 분류된 차이(하네스 본체 · 인프라 · 간접 사슬) · 기록 없음 · 이동 · 삭제 · 판정 실패는 전부 돈다. 건너뛴 실행의 통과 기록은 via=full-harness-reuse — 다음 기준이 되지 못해
 #   재사용이 기록 하나(24시간)를 넘겨 이어지지 않는다
 if [ "$STEP_NARROW" -ne 1 ]; then
   HS_OUT="$(python3 "$ROOT/scripts/health_select.py" --harness-skip "$ROOT" 2>/dev/null)" || HS_OUT=""

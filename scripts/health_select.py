@@ -725,17 +725,16 @@ def plan_reuse(root, out) -> int:
 
 HARNESS_SCOPE = re.compile(r"^# @health-scope:[ \t]*harness[ \t]*$", re.M)   # 러너 머리 표지 — 사본에서 하네스를 다시 도는 메타 러너
 HARNESS_FULL_VIA = "full"   # 메타 러너까지 실제로 돈 전체 통과 — 재사용한 전체 통과(full-harness-reuse)는 기준이 되지 못한다
-# 메타 러너가 사본에서 실제로 도는 하네스 본체 — Step 선택은 이름을 직접 적은 러너만 고른다(run_runners.py 만 바꾸면 parallel-runners 만
-#   골랐다 · unrun-classification 은 health-check 를 거쳐 그 실행기를 돈다). 이 파일이 바뀌면 표지 러너를 전부 돈다
-HARNESS_CORE = tuple(f"scripts/{n}" for n in SCRIPT_HARNESS) + ("scripts/gate_check.py",)
 
 
 def harness_skip(root) -> list[str]:
     """전체 실행에서 건너뛸 하네스 메타 러너(머리 `# @health-scope: harness`) — 사용자 결정(2026-12-16 · 러너 초의 58%).
 
     기준 = HEAD 에서 첫 부모로 거슬러 처음 만나는 via=full 통과 기록(24시간 안 · 메타 러너가 실제로 돈 실행). 그 커밋 대비
-    작업 트리 차이(커밋 안 한 추적 파일 · 미추적 파일 포함)를 Step 선택(step_pick)에 넣어, 골라지지 않은 표지 러너만 낸다.
-    줄: `HARNESS-SKIP <러너> base=<12>` · 전부 돌면 `HARNESS-RUN reason=<사유>` 한 줄. 하네스 본체(HARNESS_CORE) 변경 · 이동 · 삭제 · 간접 사슬 · 갈음 0 ·
+    작업 트리 차이(커밋 안 한 추적 파일 · 미추적 파일 포함)를 경로 선택(decide)에 넣어, 부분 실행으로 분류되면 골라지지 않은 표지
+    러너만 낸다. 전체로 분류된 차이(하네스 본체 · 인프라 · 간접 사슬)는 문서가 섞여도 전부 돈다 — 메타 러너는 사본에서 하네스
+    본체를 통째로 돌므로 이름을 직접 적은 러너만 고르는 갈음으로는 모자란다(run_runners.py 만 바꾸면 parallel-runners 만 골랐다).
+    줄: `HARNESS-SKIP <러너> base=<12>` · 전부 돌면 `HARNESS-RUN reason=<사유>` 한 줄. 이동 · 삭제 · 전체 분류 ·
     기록 없음 · git 실패 · FZ_HEALTH_FRESH 는 전부 돈다(애매하면 돈다)."""
     root = Path(root)
     marked = [r for r in runners(root) if HARNESS_SCOPE.search(_read(root / r))]
@@ -757,14 +756,14 @@ def harness_skip(root) -> list[str]:
     if diff is None or extra is None:
         return ["HARNESS-RUN reason=git"]
     lines = [ln for ln in diff.splitlines() if ln] + [f"A\t{x}" for x in extra.splitlines() if x]
-    if any(p in HARNESS_CORE for ln in lines for p in ln.split("\t")[1:]):
-        return ["HARNESS-RUN reason=core"]
     picked = set()
     if lines:
-        mode, reason, checks, steps, stop = step_pick(lines, root)
-        if stop or reason.startswith("move-or-delete:"):
-            return [f"HARNESS-RUN reason={'stop' if stop else 'move-or-delete'}"]
-        picked = {c[0] for c in checks} if mode == "subset" else {x for k, x in steps if k == "run"}   # checks = (이름, 근거)
+        mode, reason, checks = decide(lines, False, root)
+        if reason.startswith("move-or-delete:"):
+            return ["HARNESS-RUN reason=move-or-delete"]
+        if mode != "subset":   # 전체 분류(인프라 · 간접 사슬) — Step 갈음처럼 문서 러너만 남기면 인프라 변경에서 메타 러너가 빠진다
+            return ["HARNESS-RUN reason=full"]
+        picked = {c[0] for c in checks}   # checks = (이름, 근거)
     skip = [f"HARNESS-SKIP {r} base={base[:12]}" for r in marked if r not in picked]
     return skip or ["HARNESS-RUN reason=depends"]
 
@@ -807,8 +806,12 @@ def harness_cells() -> list[str]:
         check("harness-untracked-harness-runs", skipped() == [])
         (repo / "scripts" / "zz_hc2.sh").unlink()
         (repo / "scripts" / "run_runners.py").write_text("x = 1\n", encoding="utf-8")   # 하네스 본체 — 메타 러너가 이름을 적지 않아도 돈다
-        check("harness-core-change-runs-all", harness_skip(repo) == ["HARNESS-RUN reason=core"])
+        check("harness-core-change-runs-all", harness_skip(repo) == ["HARNESS-RUN reason=full"])
         (repo / "scripts" / "run_runners.py").unlink()
+        (repo / "schemas").mkdir()
+        (repo / "schemas" / "x.json").write_text("{}\n", encoding="utf-8")   # 인프라 + 문서(g.md 수정) — 전체 분류라 돈다
+        check("harness-infra-with-doc-runs-all", harness_skip(repo) == ["HARNESS-RUN reason=full"])
+        (repo / "schemas" / "x.json").unlink()
         os.environ["FZ_HEALTH_FRESH"] = "1"
         check("harness-fresh-runs", harness_skip(repo) == ["HARNESS-RUN reason=fresh"])
         del os.environ["FZ_HEALTH_FRESH"]
@@ -827,7 +830,7 @@ def harness_cells() -> list[str]:
     return fails
 
 
-HARNESS_CELLS = 8
+HARNESS_CELLS = 9
 
 
 def pass_cells() -> list[str]:
