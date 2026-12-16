@@ -30,6 +30,8 @@
 #   --preflight        : 출하 선검사 — PREFLIGHT 배열의 빠른 검사만(문서 lint 는 --contracts-only · claude CLI 미호출) 돌리고 같은 표 · 같은 규칙
 #                        (0 통과 · 1 실패 · 2 미실행)으로 끝난다. 통과 기록(health_select --record-pass)을 남기지 않는다 — 출하 게이트가 아니다
 #   ⛔ 네 인자가 없으면 이전과 같은 전체 실행이다. 부분 실행은 출하 게이트가 아니다 — 표 아래 `⛔ 부분 실행(PARTIAL)` 줄이 표시다
+#   전체 실행의 하네스 메타 러너(머리 `# @health-scope: harness`)는 메타 러너까지 돈 마지막 전체 통과 기록 이후 의존이 바뀌었을 때만 돈다 —
+#   건너뛰면 `하네스 러너 재사용` 행이 남는다(4.6 앞 주석 · FZ_HEALTH_FRESH=1 이면 전부 돈다)
 # exit: 0=전 검사 통과 / 1=검사 실패 있음 / 2=사전조건 실패
 set -u
 
@@ -44,6 +46,7 @@ fi
 STRICT_FRESHNESS=0
 REALMODE_ONLY=0
 BLOCK=""
+HARNESS_SKIP=() HS_BASE="" PASS_VIA="full"   # 하네스 메타 러너 건너뛰기(4.6 앞) — 건너뛴 실행의 통과 기록은 다음 기준이 되지 못한다
 SELECT=0 SELECT_ONLY=0 SEL_ARGS=() CHANGED=() STEP=0 STEP_NARROW=0 STEP_RUNNERS=() STEP_SELFTESTS=() HAS_FROM=0   # 경로별 선택(H2-9) — 네 인자 중 하나라도 있어야 SELECT=1 이 된다
 PREFLIGHT_ONLY=0 FRESH_ARGS=()   # 출하 선검사(F-966) — 문서 lint 에 --contracts-only 를 넘긴다
 USAGE="health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--step] [--select-only] [--preflight]"
@@ -158,6 +161,15 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
   # Step 경계(F-1059) — 전체 글롭 대신 선택기가 고른 러너를 돈다 · 0개(self-test 만 고름)면 미실행 행을 남기지 않는다
   [ "$STEP_NARROW" -eq 1 ] && set -- ${STEP_RUNNERS[@]+"${STEP_RUNNERS[@]}"}
   [ "$STEP_NARROW" -eq 1 ] && [ $# -eq 0 ] && return 0
+  # 하네스 러너 재사용 — 전체 실행이 건너뛸 메타 러너(HARNESS_SKIP)를 인자에서 뺀다. 호출 줄은 글롭 그대로 둔다(배선 검사가 그 줄을 본다)
+  if [ ${#HARNESS_SKIP[@]} -gt 0 ]; then
+    local hs_keep=() hs_r hs_x hs_k
+    for hs_r in "$@"; do
+      hs_k=1; for hs_x in "${HARNESS_SKIP[@]}"; do [ "$hs_r" = "$hs_x" ] && hs_k=0; done
+      [ "$hs_k" -eq 1 ] && hs_keep+=("$hs_r")
+    done
+    set -- ${hs_keep[@]+"${hs_keep[@]}"}
+  fi
   if command -v node >/dev/null 2>&1; then
     T_TOTAL=0 T_FAIL=0 T_BAD="" T_UN=0 T_UNLIST="" T_CLS=0 T_RETRY="" T_LOAD="" T_WHY=""
     # 러너 하나를 3분 판정한다 — 출력을 버리면 UNRUN 표지를 볼 수 없다(F-335 ⑬)
@@ -485,7 +497,7 @@ report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행�
   echo "✅ 전 검사 통과 (exit 0)"
   # 전체 실행 통과만 기록한다($1 부분 실행 표지가 빌 때) — 출하 게이트 ④ 가 같은 트리에 전체를 다시 돌지 않게(health_select.py 통과 기록)
   #   Step 경계로 좁힌 실행(F-1059)은 표지가 비어도 기록하지 않는다 — 회귀 오라클을 다 돌지 않았다
-  if [ -z "${1:-}" ] && [ "$STEP_NARROW" -ne 1 ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" || true; fi
+  if [ -z "${1:-}" ] && [ "$STEP_NARROW" -ne 1 ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" --via "$PASS_VIA" || true; fi
   exit 0
 }
 
@@ -795,6 +807,26 @@ fi
 # tests/fixtures/doc-freshness/run.sh 는 글롭보다 한 단계 얕아 이름으로 붙인다 — 문서 최신성 lint 의 버전 대조 exit(0 · 1 · 2)와
 #   기본 실행의 무네트워크를 본다. 선택기 글롭 밖이라 부분 실행은 고르지 않는다(부분 실행은 출하 게이트가 아니다)
 # --step 이 좁혔으면(F-1059) 선택 러너만 · 바꾼 스크립트 self-test 행을 더한다 — 정적 행은 위아래 그대로 돈다
+# 하네스 메타 러너(머리 `# @health-scope: harness` — 사본에서 health-check 를 다시 돌아 하네스 자체를 시험한다 · 2026-12-16 실측 러너 초의 58%)는
+#   메타 러너까지 돈 마지막 전체 통과 기록 이후 그 러너가 기대는 파일이 바뀌었을 때만 돈다(사용자 결정 · health_select.py harness_skip).
+#   기록 없음 · 이동 · 삭제 · 간접 사슬 · 판정 실패는 전부 돈다. 건너뛴 실행의 통과 기록은 via=full-harness-reuse — 다음 기준이 되지 못해
+#   재사용이 기록 하나(24시간)를 넘겨 이어지지 않는다
+if [ "$STEP_NARROW" -ne 1 ]; then
+  HS_OUT="$(python3 "$ROOT/scripts/health_select.py" --harness-skip "$ROOT" 2>/dev/null)" || HS_OUT=""
+  while IFS= read -r l; do
+    case "$l" in
+      "HARNESS-SKIP tests/fixtures/"*"/run.sh base="*)
+        r="${l#HARNESS-SKIP }"; r="${r%% base=*}"
+        [ -f "$ROOT/$r" ] && { HARNESS_SKIP+=("$ROOT/$r"); HS_BASE="${l##* base=}"; } ;;
+    esac
+  done <<< "$HS_OUT"
+fi
+if [ ${#HARNESS_SKIP[@]} -gt 0 ]; then
+  HS_NAMES=""
+  for x in "${HARNESS_SKIP[@]}"; do HS_NAMES="$HS_NAMES $(basename "$(dirname "$x")")"; done
+  PASS_VIA="full-harness-reuse"
+  record "하네스 러너 재사용" 0 "${#HARNESS_SKIP[@]}개 건너뜀 — 기준 ${HS_BASE} 이후 의존 변경 없음:$HS_NAMES"
+fi
 chk_runners "$ROOT"/tests/workflows/*.js "$ROOT"/tests/lib/*.test.js "$ROOT"/tests/fixtures/*/*/run.sh "$ROOT"/tests/fixtures/doc-freshness/run.sh "$ROOT"/tests/fixtures/rules/run.sh
 for st in ${STEP_SELFTESTS[@]+"${STEP_SELFTESTS[@]}"}; do selftest_row "$st"; done
 

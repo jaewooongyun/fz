@@ -1,5 +1,6 @@
 #!/bin/bash
 # gpt-cli: real — 사본에서 health-check 전체 · --step 을 돈다(§4.5 check-gpt-flags 가 실제 GPT CLI 의 --help 를 부른다)
+# @health-scope: harness
 # step — `health-check.sh --step`(F-1059 · F-1057 · F-1040) 실제 실행 셀. 선택기 self-test 는 고르는 것만 본다 — 여기서는
 #   고른 것이 실제로 불리고 · 실패가 전파되고 · 정적 행이 빠지지 않는지를 트리 사본에서 잰다.
 #
@@ -123,16 +124,17 @@ cell("f1059-step-not-selected-not-run", other_full == 0 and other_step != 0,
 # 좁힌 실행의 통과 기록 — 사본은 러너를 지워 초록이 될 수 없어 report_and_exit 만 떼어 '전부 초록 · 표지 없음' 으로 부른다.
 #   STEP_NARROW=1 이면 기록기를 부르지 않고, 대조(STEP_NARROW=0)는 부른다 — 대조가 깨지면 이 셀은 아무것도 재지 못한 것이다
 RECORDER = (   # 심을 기록기 — 따옴표로 시작하는 줄이라 배선 대조가 이 러너의 플래그로 읽지 않는다
-    "import pathlib, sys\nif '--record-pass' in sys.argv:\n    pathlib.Path(sys.argv[-1], 'RECORDED').write_text('x')\n")
+    "import pathlib, sys\na = sys.argv\nif '--record-pass' in a:\n"
+    "    pathlib.Path(a[a.index('--record-pass') + 1], 'RECORDED').write_text(a[a.index('--via') + 1] if '--via' in a else '')\n")
 fn = re.search(r"^report_and_exit\(\) \{.*?^\}", (pathlib.Path(sys.argv[10]) / "scripts/health-check.sh").read_text(encoding="utf-8"), re.S | re.M)
 def recorded(narrow):
     fake = X / f"rae{narrow}"
     (fake / "scripts").mkdir(parents=True)
     (fake / "scripts/health_select.py").write_text(RECORDER, encoding="utf-8")
     body = (f"machine_load(){{ :; }}\nROOT='{fake}'; NAMES=(a); CODES=(0); NOTES=(ok); SKIP_N=0; UNRUN=0; DETAIL_OUT=''; "
-            f"LINT_OUT=''; STEP_NARROW={narrow}\n{fn.group(0) if fn else 'report_and_exit(){ :; }'}\nreport_and_exit\n")
+            f"LINT_OUT=''; STEP_NARROW={narrow}; PASS_VIA=full\n{fn.group(0) if fn else 'report_and_exit(){ :; }'}\nreport_and_exit\n")
     subprocess.run(["bash", "-c", body], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
-    return (fake / "RECORDED").exists()
+    return (fake / "RECORDED").exists() and (fake / "RECORDED").read_text() == "full"   # 기록 = 실제로 돈 전체 통과(via=full)
 marker = "⛔ Step 경계(--step) — 회귀 오라클을 러너 1개 · 바꾼 스크립트 self-test 1개로 좁혔다 · 출하 게이트 아님"
 narrow_rec, control_rec = recorded(1), recorded(0)
 cell("f1059-step-no-pass-receipt", fn is not None and marker in out["step"].splitlines() and not narrow_rec and control_rec,

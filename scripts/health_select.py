@@ -712,6 +712,113 @@ def plan_reuse(root, out) -> int:
     return 0
 
 
+HARNESS_SCOPE = re.compile(r"^# @health-scope:[ \t]*harness[ \t]*$", re.M)   # 러너 머리 표지 — 사본에서 하네스를 다시 도는 메타 러너
+HARNESS_FULL_VIA = "full"   # 메타 러너까지 실제로 돈 전체 통과 — 재사용한 전체 통과(full-harness-reuse)는 기준이 되지 못한다
+# 메타 러너가 사본에서 실제로 도는 하네스 본체 — Step 선택은 이름을 직접 적은 러너만 고른다(run_runners.py 만 바꾸면 parallel-runners 만
+#   골랐다 · unrun-classification 은 health-check 를 거쳐 그 실행기를 돈다). 이 파일이 바뀌면 표지 러너를 전부 돈다
+HARNESS_CORE = tuple(f"scripts/{n}" for n in SCRIPT_HARNESS) + ("scripts/gate_check.py",)
+
+
+def harness_skip(root) -> list[str]:
+    """전체 실행에서 건너뛸 하네스 메타 러너(머리 `# @health-scope: harness`) — 사용자 결정(2026-12-16 · 러너 초의 58%).
+
+    기준 = HEAD 에서 첫 부모로 거슬러 처음 만나는 via=full 통과 기록(24시간 안 · 메타 러너가 실제로 돈 실행). 그 커밋 대비
+    작업 트리 차이(커밋 안 한 추적 파일 · 미추적 파일 포함)를 Step 선택(step_pick)에 넣어, 골라지지 않은 표지 러너만 낸다.
+    줄: `HARNESS-SKIP <러너> base=<12>` · 전부 돌면 `HARNESS-RUN reason=<사유>` 한 줄. 하네스 본체(HARNESS_CORE) 변경 · 이동 · 삭제 · 간접 사슬 · 갈음 0 ·
+    기록 없음 · git 실패 · FZ_HEALTH_FRESH 는 전부 돈다(애매하면 돈다)."""
+    root = Path(root)
+    marked = [r for r in runners(root) if HARNESS_SCOPE.search(_read(root / r))]
+    if not marked:
+        return []
+    if os.environ.get("FZ_HEALTH_FRESH"):
+        return ["HARNESS-RUN reason=fresh"]
+    now, base = int(time.time()), None
+    for rev in (_git(root, "rev-list", "--first-parent", f"--max-count={DELTA_DEPTH}", "HEAD") or "").split():
+        tree = _git(root, "rev-parse", f"{rev}^{{tree}}")
+        hit = tree and _record(tree, now)
+        if hit and hit[0].get("via") == HARNESS_FULL_VIA:
+            base = rev
+            break
+    if not base:
+        return ["HARNESS-RUN reason=no-record"]
+    diff = _git(root, "diff", "--name-status", base)
+    extra = _git(root, "ls-files", "--others", "--exclude-standard")
+    if diff is None or extra is None:
+        return ["HARNESS-RUN reason=git"]
+    lines = [ln for ln in diff.splitlines() if ln] + [f"A\t{x}" for x in extra.splitlines() if x]
+    if any(p in HARNESS_CORE for ln in lines for p in ln.split("\t")[1:]):
+        return ["HARNESS-RUN reason=core"]
+    picked = set()
+    if lines:
+        mode, reason, checks, steps, stop = step_pick(lines, root)
+        if stop or reason.startswith("move-or-delete:"):
+            return [f"HARNESS-RUN reason={'stop' if stop else 'move-or-delete'}"]
+        picked = {c[0] for c in checks} if mode == "subset" else {x for k, x in steps if k == "run"}   # checks = (이름, 근거)
+    skip = [f"HARNESS-SKIP {r} base={base[:12]}" for r in marked if r not in picked]
+    return skip or ["HARNESS-RUN reason=depends"]
+
+
+def harness_cells() -> list[str]:
+    """하네스 메타 러너 건너뛰기 셀 — 임시 git 저장소 · 임시 FZ_RUN_STATE 만 쓴다. 실패 이름 목록을 돌려준다."""
+    fails, old = [], os.environ.get("FZ_RUN_STATE")
+    fresh = os.environ.pop("FZ_HEALTH_FRESH", None)
+    meta, other = "tests/fixtures/h/meta/run.sh", "tests/fixtures/h/other/run.sh"
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["FZ_RUN_STATE"] = str(Path(d) / "state")
+        repo = Path(d) / "repo"
+        files = {"guides/g.md": "# g\n", "skills/s/SKILL.md": "# s\n", "scripts/zz_hc.sh": "echo hc\n",
+                 meta: "# @health-scope: harness\nbash scripts/zz_hc.sh\nbash scripts/zz_hc2.sh\n", other: "cat guides/g.md\n"}
+        for rel, body in files.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(body, encoding="utf-8")
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
+                                      capture_output=True, text=True, check=True)
+        g("init", "-q")
+        g("add", "-A"); g("commit", "-qm", "c1")
+
+        def check(name, ok):
+            if not ok:
+                fails.append(name)
+            elif os.environ.get("FZ_SELFTEST_LIST"):
+                print(f"  ok   {name}")
+
+        skipped = lambda: [ln for ln in harness_skip(repo) if ln.startswith("HARNESS-SKIP ")]
+        check("harness-no-record-runs", harness_skip(repo) == ["HARNESS-RUN reason=no-record"])
+        record_pass(repo, "full")
+        (repo / "guides" / "g.md").write_text("# g2\n", encoding="utf-8")   # 커밋 안 한 문서 변경 — 메타 러너가 기대지 않는다
+        sk = skipped()
+        check("harness-doc-change-skips-meta", len(sk) == 1 and sk[0].startswith(f"HARNESS-SKIP {meta} base=")
+              and not any(other in x for x in harness_skip(repo)))
+        (repo / "scripts" / "zz_hc.sh").write_text("echo hc2\n", encoding="utf-8")   # 커밋 안 한 하네스 변경 — 돈다
+        check("harness-dirty-harness-runs", skipped() == [])
+        g("checkout", "-q", "--", "scripts/zz_hc.sh")
+        (repo / "scripts" / "zz_hc2.sh").write_text("echo new\n", encoding="utf-8")   # 미추적 하네스 파일 — 돈다
+        check("harness-untracked-harness-runs", skipped() == [])
+        (repo / "scripts" / "zz_hc2.sh").unlink()
+        (repo / "scripts" / "run_runners.py").write_text("x = 1\n", encoding="utf-8")   # 하네스 본체 — 메타 러너가 이름을 적지 않아도 돈다
+        check("harness-core-change-runs-all", harness_skip(repo) == ["HARNESS-RUN reason=core"])
+        (repo / "scripts" / "run_runners.py").unlink()
+        os.environ["FZ_HEALTH_FRESH"] = "1"
+        check("harness-fresh-runs", harness_skip(repo) == ["HARNESS-RUN reason=fresh"])
+        del os.environ["FZ_HEALTH_FRESH"]
+        g("mv", "skills/s/SKILL.md", "skills/s/OLD.md")   # 이동 — 전체로 돈다
+        check("harness-move-runs", harness_skip(repo) == ["HARNESS-RUN reason=move-or-delete"])
+        g("mv", "skills/s/OLD.md", "skills/s/SKILL.md")
+        for f in _pass_dir().iterdir():   # 재사용으로 남긴 통과 기록만 있으면 기준이 아니다 — 재사용이 하루를 넘겨 이어지지 않게
+            f.write_text(f.read_text().replace("via=full", "via=full-harness-reuse"))
+        check("harness-reuse-record-not-base", harness_skip(repo) == ["HARNESS-RUN reason=no-record"])
+    if old is None:
+        os.environ.pop("FZ_RUN_STATE", None)
+    else:
+        os.environ["FZ_RUN_STATE"] = old
+    if fresh is not None:
+        os.environ["FZ_HEALTH_FRESH"] = fresh
+    return fails
+
+
+HARNESS_CELLS = 8
+
+
 def pass_cells() -> list[str]:
     """통과 기록 셀 — 임시 git 저장소 · 임시 FZ_RUN_STATE 만 쓴다. 실패 이름 목록을 돌려준다."""
     fails, old = [], os.environ.get("FZ_RUN_STATE")
@@ -1077,7 +1184,8 @@ def self_test() -> int:
         elif os.environ.get("FZ_SELFTEST_LIST"):
             print("  ok   f1102-edge-diff-cli")
     fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
-    total = len(cases) + len(STEP_CASES) + 3 + PASS_CELLS
+    fails += [f"{n}: 하네스 러너 셀" for n in harness_cells()]
+    total = len(cases) + len(STEP_CASES) + 3 + PASS_CELLS + HARNESS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
     print(f"self-test {total - len(fails)}/{total} passed")
@@ -1091,10 +1199,14 @@ def main(argv: list[str]) -> int:
         return record_pass(argv[1], argv[3] if len(argv) == 4 else "full")
     if argv[:1] == ["--plan-reuse"] and len(argv) == 4 and argv[2] == "--out":
         return plan_reuse(argv[1], argv[3])
+    if argv[:1] == ["--harness-skip"] and len(argv) == 2:
+        print("\n".join(harness_skip(argv[1])))
+        return 0
     if argv[:1] == ["--edge-diff"] and len(argv) in (2, 3):
         return edge_diff_cli(argv[1], Path(argv[2]) if len(argv) == 3 else ROOT)
-    if argv[:1] in (["--record-pass"], ["--plan-reuse"], ["--edge-diff"]):
-        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT]", file=sys.stderr)
+    if argv[:1] in (["--record-pass"], ["--plan-reuse"], ["--edge-diff"], ["--harness-skip"]):
+        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT] · "
+              "--harness-skip ROOT", file=sys.stderr)
         return 2
     ship, step, paths, i = False, False, [], 0
     while i < len(argv):
