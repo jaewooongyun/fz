@@ -648,6 +648,32 @@ def _record(tree, now):
     return (kv, age) if 0 <= age <= PASS_MAX_AGE_S else None
 
 
+VERSION_LINE = re.compile(r'^\s*"version"\s*:\s*"[^"]*"\s*,?\s*$')
+
+
+def _version_only(root, rev, line) -> bool:
+    """출하 버전 올림 — `.claude-plugin/` 의 plugin.json · marketplace.json 수정(M)에서 바뀐 줄이 전부 "version" 값뿐인가.
+    그 값은 출하 게이트 ① 버전 축이 따로 대조한다 — health 러너는 합성 plugin.json 만 쓴다(2026-12-16 실측 4개)."""
+    # diff-parse: hunk-state — `diff --git` · `---` · `+++` 헤더 구간과 `@@` hunk 를 구분해 hunk 안 `+` · `-` 줄만 바뀐 줄로 센다
+    m = STATUS_RE.match(line)
+    if not m or m.group(1) != "M":
+        return False
+    path = m.group(3)
+    if path.rsplit("/", 1)[-1] not in ("plugin.json", "marketplace.json") or ".claude-plugin/" not in "/" + path:
+        return False
+    body, hunk, sign = [], False, {"+": 0, "-": 0}
+    for ln in (_git(root, "diff", "-U0", rev, "HEAD", "--", path) or "").splitlines():
+        if ln.startswith("diff --git"):
+            hunk = False
+        elif ln.startswith("@@"):
+            hunk = True
+        elif hunk and ln[:1] in ("+", "-"):
+            body.append(ln[1:])
+            sign[ln[:1]] += 1
+    # 값만 바뀐 수정 = 지운 줄과 더한 줄이 짝 — 키를 지우거나 새로 넣은 변경은 빼지 않는다
+    return bool(body) and sign["+"] == sign["-"] and all(VERSION_LINE.match(b) for b in body)
+
+
 def plan_reuse(root, out) -> int:
     if os.environ.get("FZ_HEALTH_FRESH"):
         print("PLAN full reason=fresh")
@@ -668,12 +694,19 @@ def plan_reuse(root, out) -> int:
         diff = _git(root, "diff", "--name-status", rev, "HEAD")
         if diff is None:
             break
-        mode, reason, _ = decide(diff.splitlines(), False, Path(root))
+        lines = diff.splitlines()
+        kept = [ln for ln in lines if not _version_only(root, rev, ln)]   # F-1121 — 버전 올림만 바꾼 출하 커밋이 전체로 빠지지 않게
+        bumped = len(lines) - len(kept)
+        if not kept:
+            print(f"PLAN reuse tree={tree[:12]} via={kv.get('via', '?')} age={age // 60}m version-only={bumped}")
+            return 0
+        diff = "\n".join(kept)
+        mode, reason, _ = decide(kept, False, Path(root))
         if not reason.startswith("doc-only:"):   # 출하 게이트는 문서만 바뀐 차이만 부분으로 돈다 — 스크립트 부분 선택(F-861)은 Step 경계용이다
             print(f"PLAN full reason=delta-not-doc ({mode} {reason})")
             return 0
         Path(out).write_text(diff + "\n", encoding="utf-8")
-        print(f"PLAN delta base={rev[:12]} paths={len(diff.splitlines())} file={out}")
+        print(f"PLAN delta base={rev[:12]} paths={len(kept)} file={out}" + (f" version-only={bumped}" if bumped else ""))
         return 0
     print("PLAN full reason=no-record")
     return 0
@@ -725,6 +758,27 @@ def pass_cells() -> list[str]:
         (repo / "scripts" / "x.py").write_text("import sys  # --self-test\n")
         g("add", "-A"); g("commit", "-qm", "c3")
         check("f861-delta-script-plans-full", plan().startswith("PLAN full reason=delta-not-doc (subset scripts:1"))
+        # F-1121 — 버전 값만 바뀐 .claude-plugin/plugin.json 은 차이에서 빠진다 · 다른 키가 바뀌면 그대로 전체
+        (repo / "scripts" / "x.py").unlink()
+        (repo / ".claude-plugin").mkdir()
+        (repo / ".claude-plugin" / "plugin.json").write_text('{\n  "name": "p",\n  "version": "1.0.0"\n}\n')
+        g("add", "-A"); g("commit", "-qm", "c4")
+        record_pass(repo, "full")
+        (repo / ".claude-plugin" / "plugin.json").write_text('{\n  "name": "p",\n  "version": "1.0.1"\n}\n')
+        (repo / "CHANGELOG.md").write_text("v1.0.1\n")
+        g("add", "-A"); g("commit", "-qm", "c5")
+        p = plan()
+        check("f1121-version-only-bump-dropped", p.startswith("PLAN delta ") and " version-only=1" in p
+              and Path(out).read_text().strip() == "A\tCHANGELOG.md")
+        (repo / ".claude-plugin" / "plugin.json").write_text('{\n  "name": "p2",\n  "version": "1.0.2"\n}\n')
+        g("add", "-A"); g("commit", "-qm", "c6")
+        check("f1121-other-key-stays-full", plan().startswith("PLAN full reason=delta-not-doc (full infra:.claude-plugin/plugin.json"))
+        (repo / ".claude-plugin" / "plugin.json").write_text('{\n  "version": "1.0.2",\n  "name": "p2"\n}\n')
+        g("add", "-A"); g("commit", "-qm", "c7")
+        record_pass(repo, "full")
+        (repo / ".claude-plugin" / "plugin.json").write_text('{\n  "name": "p2"\n}\n')   # 바뀐 줄 = 지운 version 줄 하나
+        g("add", "-A"); g("commit", "-qm", "c8")
+        check("f1121-version-key-removed-stays-full", plan().startswith("PLAN full reason=delta-not-doc (full infra:.claude-plugin/plugin.json"))
         for f in _pass_dir().iterdir():   # 기록을 25시간 전으로 — 하루 넘은 기록은 쓰지 않는다
             f.write_text(re.sub(r"at=\d+", f"at={int(time.time()) - 25 * 3600}", f.read_text()))
         check("pass-stale-record-ignored", plan().startswith("PLAN full reason=no-record"))
@@ -737,7 +791,7 @@ def pass_cells() -> list[str]:
     return fails
 
 
-PASS_CELLS = 8
+PASS_CELLS = 11
 GOLD, HUB, UNREL = "tests/fixtures/gpt/golden/run.sh", "tests/fixtures/g/hubread/run.sh", "tests/fixtures/g/unrelated/run.sh"
 CALLER, CITES = "tests/fixtures/g/caller/run.sh", "tests/fixtures/g/cites/run.sh"   # 바꾼 러너를 경로로 부름 · run.sh 를 낱말로만 적음
 # (이름, 경로, 기대 mode, reason 접두, 멈춤('zero' · 'deep' · None), 반드시 든 step, 들면 안 되는 step)
