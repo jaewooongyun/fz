@@ -39,6 +39,8 @@
 //     카탈로그 본문은 agents/plan-edge-case.md. 반환 catalogHits 로 올린다(round 2 S19 · 기본 off — 효과 측정 전 · tests/workflows/review-schemas.js)
 //   stepComplexity: true 면 lean2-full 스키마의 Step 칸에 complexity(1-5 · 선택) · 프롬프트 Step 칸 나열에 complexity(F-587 — fz-code 모드 게이트 입력).
 //     ⛔ 기본 off — 끄면 Step 칸 · 프롬프트가 기준과 같다(롤백 경로). fz-plan 생산 호출은 켠다
+//   symbolToolsOff: true 면 네 콜 프롬프트 끝에 '[symbol tools: off — …]' 한 줄을 붙인다(F-1198 · 기본 off — 끄면 프롬프트가 기준과 바이트 같다).
+//     fz-plan 은 이 작업 evidence/tools.md 첫 줄이 [Serena 미사용 — …] 일 때만 켠다 — Serena 만 다룬다(tests/workflows/symbol-off-suffix.js)
 
 export const meta = {
   name: 'plan-lean2',
@@ -197,6 +199,9 @@ if (input.minSteps != null && !(Number.isInteger(input.minSteps) && input.minSte
 const DEFENSE = input.defenseFailurePath === true
 const NO_REREAD = input.noRereadContext === true
 const REREAD_RULE = ' — 줄 번호가 있는 심볼은 다시 Read 하지 않는다. 검증이 필요하면 그 줄만 offset · limit 로 읽는다'
+// 심볼 도구 꺼짐 (F-1198) — ⛔ 기본 off. 켜면 네 콜 프롬프트 **끝에** 한 줄을 붙인다 — 워커가 Serena 를 불러 보고서야 꺼짐을 알던 헛호출을 없앤다.
+//    끄면 프롬프트가 기준과 바이트 같다(tests/workflows/default-off-regression.js OPTIONS · 네 콜 모두는 tests/workflows/symbol-off-suffix.js)
+const SYMBOL_OFF = input.symbolToolsOff === true ? '\n[symbol tools: off — Lead 상태 기록이 Serena 미사용이다. Serena 도구를 부르지 말고 Grep · Read 로 확인한다]' : ''
 const EDGE_DEFENSE_SCHEMA = JSON.parse(JSON.stringify(EdgeSchema))
 Object.assign(EDGE_DEFENSE_SCHEMA.properties.edgeCases.items.properties, {
   defense: { type: 'boolean', description: '방어 항목 — 지금은 안 깨지지만 대비로 넣자는 코드(nil 초기화 · 가드 · 재시도)면 true' },
@@ -250,7 +255,7 @@ const [full, edge, impactArch] = await parallel([
     `   ⛔ **현재 트리에서 이미 통과하는 command 는 델타를 재지 못한다** — 변경 전 FAIL·변경 후 PASS 여야 한다. 불가하면 manual 이 정직하다.\n` +
     `   ⛔ 경로를 하드코딩하지 말 것 — 구현 트리 루트를 파라미터로 받아 쓴다(다른 트리에서 실행 불가가 되면 게이트가 죽는다).\n` +
     `7. ⛔ **회귀 축(기존 동작 보존)은 변경이 공유하는 코드 경로를 전부 훑는다** — 같은 인식기·같은 정책·같은 진입점을 쓰는 **다른 기능**이 무엇인지 찾아 검증 셀에 넣는다. 요구에 적힌 것만 보지 말 것.\n` +
-    `⛔ 출력 형식: StructuredOutput 인자는 **유효한 JSON** — 문자열 값 안의 백슬래시·따옴표를 손으로 이스케이프하지 말 것.`,
+    `⛔ 출력 형식: StructuredOutput 인자는 **유효한 JSON** — 문자열 값 안의 백슬래시·따옴표를 손으로 이스케이프하지 말 것.` + SYMBOL_OFF,
     { label: 'lean2-full', agentType: 'fz:plan-structure', model: 'opus', effort: EFFORT, schema: withStepCx(FullSchema) }),
   () => callAgent(
     `${OVERRIDE}\n[역할] 경계 케이스 적대자 — 이 접근이 **어디서 깨지는가**만 판다. 계획을 쓰지 않는다.\n${CTX}\n` +
@@ -259,7 +264,7 @@ const [full, edge, impactArch] = await parallel([
     (DEFENSE ? `⛔ 방어 항목(지금은 안 깨지지만 대비로 넣자는 코드 — nil 초기화 · 가드 · 재시도)은 defense:true 와 failurePath(어떤 호출 순서에서 무엇이 틀어지나 + 그 순서가 실제로 도달하는 호출처 근거)를 함께 적는다. failurePath 를 못 적으면 방어가 아니라 선택 사항이다.\n` : '') +
     (catalogOn ? `[점검 카탈로그] 에이전트 정의의 점검 카탈로그를 이 계획 · 요구에 대 보고 해당 항목마다 catalogHits(catalogId · target · verdict)에 적는다 — hit 는 edgeCases 로도 낸다.\n` : '') +
     `⛔ **선존 결함**을 만나면 latentDefects 로 분리한다 — 이번 변경의 회귀로 오귀속되면 검증이 틀린 결론을 낸다.\n` +
-    `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.`,
+    `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.` + SYMBOL_OFF,
     { label: 'lean2-edge', agentType: 'fz:plan-edge-case', model: 'opus', effort: EFFORT, schema: withCatalog(DEFENSE ? EDGE_DEFENSE_SCHEMA : EdgeSchema) }),
   () => callAgent(
     `${OVERRIDE}\n[역할] 영향 범위 + 아키텍처 검증자 — **이 변경이 어디까지 퍼지는가**와 **기존 패턴과 맞는가**를 함께 본다. 계획을 쓰지 않는다.\n${CTX}\n` +
@@ -272,7 +277,7 @@ const [full, edge, impactArch] = await parallel([
     `6. deadCode — 이 변경으로 도달 불가가 되는 코드. 없으면 빈 배열.\n` +
     `7. ⛔ **originBodyRequests** — 네가 직접 못 얻은 것을 여기에 적는다. 너는 Bash 가 없어 base 원본 본문·이전 호출자 수를 못 본다. **추측으로 채우지 말고 요청으로 남긴다** — Lead 가 resolve 한다.\n` +
     `8. violations — 기존 규약 위반.\n` +
-    `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.`,
+    `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.` + SYMBOL_OFF,
     { label: 'lean2-impact-arch', agentType: 'fz:plan-impact', model: 'opus', effort: EFFORT, schema: ImpactArchSchema }),
 ])
 
@@ -332,7 +337,7 @@ if ((edge || impactArch) && !mergeSkipped) {
     (demoted ? `⛔ demoted:'suggestion' 항목 ${demoted}개는 도달 근거(failurePath) 없는 방어다 — Step 요구(addedEdgeCases · stepAmendments)로 접지 말고 unresolved 에 "선택 사항" 으로 남긴다.\n` : '') +
     `⛔ 이미 계획에 있는 내용을 다시 적지 말 것 — 델타가 아니면 값이 0이다.\n` +
     `⛔ 이 콜에는 탐색 도구가 없다 — 위 코드 컨텍스트 파일도 읽지 않는다. 입력 JSON 만으로 접고, 근거가 입력에 없어 접을 수 없으면 unresolved 에 적는다.\n` +
-    `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.`,
+    `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.` + SYMBOL_OFF,
     { label: 'lean2-merge', agentType: 'fz:plan-merge', model: 'opus', effort: EFFORT, schema: MergeSchema })
 }
 

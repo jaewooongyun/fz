@@ -93,6 +93,8 @@ const OPTIONS = {
     defaultOn: PEER_ON, applies: sc => !sc.name.startsWith('Tier 2') },
   // F-587 — lean2-full 스키마 사본의 Step 칸 complexity · 프롬프트 Step 칸 나열. 끄면 기준과 같다
   stepComplexity: { workflows: ['plan-lean2'], on: { stepComplexity: true }, off: { stepComplexity: false } },
+  // F-1198 — 심볼 도구 꺼짐 한 줄. 켜면 네 콜 프롬프트 끝에 한 줄이 붙는다(네 콜 모두인지는 tests/workflows/symbol-off-suffix.js 가 본다)
+  symbolToolsOff: { workflows: ['plan-lean2'], on: { symbolToolsOff: true }, off: { symbolToolsOff: false } },
 }
 
 const BASE_ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도', structuralContext: '합성 구조 축 브리프' }
