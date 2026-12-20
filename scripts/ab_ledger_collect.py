@@ -22,7 +22,7 @@ import freeze_baseline as fb  # noqa: E402 — 형제 모듈(트리 파일 목�
 import fz_wf_metrics as wfm   # noqa: E402 — 형제 모듈(Workflow 폴더 집계)
 from ab_ledger_base import (MTIME_TOL_S, SCHEMA, STATE_SCHEMA, instrument_sha, iso, iter_jsonl, norm_model, read_json, secs,
     sha_obj)
-from ab_ledger_transcript import (_launcher_ok, _same_path, gpt_home_sessions, mcp_summary, parse_transcript)
+from ab_ledger_transcript import (_launcher_ok, _same_path, gpt_home_sessions, mcp_summary, parse_transcript, token_usage)
 
 
 # 반환·하네스 계수가 없을 때의 대체 완주 오라클 — 건강한 run 에서 **항상** 도는 stage (base 트리 실측)
@@ -883,6 +883,14 @@ def build_row(a, dry=False) -> dict:
         sl = dict(sl, source=copy)
     row["sleep"] = sl
     row["external_mcp"] = external_mcp_merge(tp.get("external_mcp_calls"), wf_runs)   # F-325 — Lead + 워커 · 판정은 judge(row_invalid)
+    # 토큰 · 비용(Lead + 거부되지 않은 Workflow 폴더의 워커 · 응답당 한 번). ⛔ complete · row_invalid 는 읽지 않는다 — judge
+    #   --metric tokens 만 읽는다(--metric 없는 judge 의 판정 · 출력은 그대로). 원천 대조는 ab_ledger_judge.TOKEN_VERIFY_FIELDS 가 --metric tokens 판정에서만 다시 잰다.
+    #   ⛔ F-335 ⑤ 의 예외 — agent-*.jsonl 을 wf_summary(fz_wf_metrics) 판독과 따로 한 번 더 읽는다. 그 판독은 응답별 usage · model 을
+    #   내지 않아 단가 · TTL 분할을 매길 수 없다
+    try:
+        row["tokens"] = token_usage([a.transcript], [w["dir"] for w in tp["workflows"] if not w["rejected"]])
+    except Exception as e:  # noqa: BLE001 — 토큰 자 결함이 품질 판정이 읽는 행 전체를 무효로 만들지 않게 — priced=false 사유로 남긴다
+        row["tokens"] = {"priced": False, "unpriced_reasons": [f"instrument_error:{type(e).__name__}"]}
     # S26 — GPT 독립 플랜 wall 이 Workflow wall 을 넘으면 임계 경로가 GPT 로 바뀐 것이다(계획 S26: 기록형 판정)
     lp = [x["wall_s"] for x in tp.get("launcher") or [] if x["mode"] == "plan" and x["wall_s"] is not None]
     ws = [w["lead_s"] for w in tp.get("workflows") or [] if w.get("lead_s") is not None and not w.get("rejected")]

@@ -16,6 +16,7 @@ import re
 import shlex
 
 import fz_readers             # noqa: E402 — 형제 모듈(사람 프롬프트 · 도구 결과 판별의 한 곳 — 계측기 지문에 든다)
+import fz_telemetry_report as ftr   # noqa: E402 — 형제 모듈(단가 · 캐시 쓰기 분할 · advisor 집계의 정본 — 계측기 지문에 든다)
 import fz_wf_metrics as wfm   # noqa: E402 — 형제 모듈(Workflow 폴더 집계)
 try:
     import shell_tokens          # 공용 셸 토크나이저 — 명령 자리 판정(런처 · Phase 2 호출). 계측기 지문에 든다(INSTRUMENTS)
@@ -1085,3 +1086,197 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
         #    C1 11:129 무효). 스크립트를 더 부르는 C 가 구조적으로 무효가 되는 편향이었다. 폴더별 이벤트 수는 cwds 로 남긴다
         "cwds": dict(cwds),
     }
+
+
+# ── 토큰 · 비용 자 ──────────────────────────────────────────────────
+# ⛔ API 가 돌려준 usage 만 센다 — 글자 수 ÷4 추정은 쓰지 않는다. 재지 못한 값은 0 으로 메우지 않고 priced=false 와 사유로 남긴다.
+#    단가(PRICES · price_for) · 캐시 쓰기 TTL 분할(cache_write_split · call_cost) · advisor 집계(TranscriptAgg · advisor_summary)는
+#    fz_telemetry_report 의 정본을 쓴다 — 표를 옮겨 적으면 리포트와 원장의 비용이 갈라진다.
+USAGE_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
+SPLIT_KEYS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+CODEGRAPH_RE = re.compile(r"^mcp__(?:plugin_[^_]+_)?codegraph__")   # codegraph 도구 — 설치 방식만 다른 두 이름(mcp__x__ · mcp__plugin_y_x__)
+SYNTHETIC_MODELS = tuple(m for m in ftr.EXCLUDED_MODELS if m != "?")   # 정본 제외 모델 중 합성 표지만 — "?"(모델 없음)는 실제 응답일 수 있어 뺀다
+DIRECT_AGENT_TOOLS = ("Agent", "Task")   # Workflow 밖 직접 하위 에이전트 호출 — 기록은 <세션>/subagents/agent-*.jsonl
+
+
+def _nat(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def _usage_ok(u):
+    """네 합계 칸이 0 이상 정수이고 TTL 분할(cache_creation)이 없거나 0 이상 정수 칸뿐이다 — 빠지거나 형이 틀린 칸을 0 으로 메우지 않는다."""
+    cc = u.get("cache_creation")
+    return all(_nat(u.get(k)) for k in USAGE_KEYS) and (
+        cc is None or (isinstance(cc, dict) and all(cc.get(k) is None or _nat(cc.get(k)) for k in SPLIT_KEYS)))
+
+
+def token_usage(lead_paths, worker_dirs=()):
+    """Lead transcript 여럿 + 워커 폴더(agent-*.jsonl — Workflow 폴더 · 세션의 subagents/) → 토큰 · 비용. I/O 는 파일 읽기뿐이다.
+
+    - Important: usage 는 응답(message.id, 없으면 requestId)마다 한 번만 센다 — content block 줄 반복 · 세션 재개가 다시 쓴 줄 ·
+      같은 파일을 두 번 받은 경우(realpath)를 한 번으로 접는다. 같은 응답에서는 stop_reason 이 있는 줄(최종 usage)을 고른다 — 그런
+      줄이 없으면 자리 줄의 usage 를 쓰되 usage_unfinalized(priced=false)다(fz_wf_metrics 의 완결 턴 규칙과 같은 근거).
+    - Important: 중복은 **전역**으로 지운다 — 정본 리포트(TranscriptAgg)는 파일 단위로 지우고 첫 줄을 쓴다(그쪽 ⛔: 전역으로 지우면
+      sidechain 행이 사라진다). 여기서는 세션 여럿 · 이중 수집이 같은 응답을 두 번 세지 않게 전역으로 지우고, 워커 폴더의 파일이거나
+      isSidechain 줄이면 workers 몫으로 둬 워커 행이 Lead 로 넘어가지 않게 한다. 그래서 같은 transcript 의 리포트 usd 와 다를 수 있다.
+    - Important: 재지 못한 값은 0 으로 메우지 않는다 — priced=false 와 사유(unpriced_reasons)를 남긴다. 값이 없는 몫(못 읽은 파일 ·
+      줄 · 형식이 틀린 usage · usage 가 없는 실제 응답 · 로그 없는 워커 폴더 · 자기 세션 subagents 폴더를 받지 않은 대화록의 직접 하위
+      에이전트 · 모델 없는 응답 · 미등록 단가 · advisor usage 누락)이 있으면
+      그 쪽 값(또는 usd)과 total_usd 가 null 이다. 가정이 섞인 값(분할 없는 캐시 쓰기를 1h 로 봄 — 정본 call_cost 와 같이
+      cache_write_1h 에 더한다 · 분할 합 불일치 · 미완결 응답)은 숫자를 남긴다.
+    - Note: tools.read_result_tokens 는 언제나 null 이다 — usage 는 요청 합계라 도구 결과 하나에 토큰을 귀속할 근거가 없다.
+    """
+    reasons, tok_gone, usd_gone = set(), set(), set()   # tok_gone · usd_gone — 값이 없는 몫이 있는 쪽(lead · workers)
+    files, sub_dirs = [("lead", p) for p in lead_paths], set()
+    for d in worker_dirs:
+        found = sorted(pathlib.Path(d).glob("agent-*.jsonl")) if isinstance(d, str) and os.path.isdir(d) else []
+        if not found:
+            reasons.add("workers_missing")   # 워커 로그가 없는 폴더(없음 · agent-*.jsonl 0건) — 0 으로 읽지 않는다
+            tok_gone.add("workers")
+            continue
+        if os.path.basename(os.path.normpath(d)) == "subagents":   # 세션의 직접 호출 기록 폴더(fz_wf_metrics --direct 와 같은 곳)
+            sub_dirs.add(os.path.realpath(d))
+        files += [("workers", str(p)) for p in found]
+    agg = ftr.TranscriptAgg()
+    picked, tool_ids, seen_files = {}, set(), set()
+    symbol_calls = 0
+    direct_leads, no_usage = set(), {}   # 직접 호출이 든 Lead 대화록 실경로 · usage 없는 실제 응답 {키: 쪽}
+    adv_bad = False   # 어느 줄이든 advisor iteration 칸이 깨졌다 — 정본 판독기는 요청마다 긴 목록 하나만 남겨 깨진 최종 줄을 버릴 수 있다
+    for src, path in files:
+        real = os.path.realpath(path)
+        if real in seen_files:
+            continue
+        seen_files.add(real)
+        try:
+            evs, bad = iter_jsonl(path)
+        except OSError:
+            reasons.add("unreadable_files")
+            tok_gone.add(src)
+            continue
+        if bad:
+            reasons.add("unreadable_lines")   # 파싱 불가 줄에 usage 가 있었는지 모른다
+            tok_gone.add(src)
+        for n, ev in enumerate(evs):
+            if ev.get("type") != "assistant":
+                continue
+            side = "workers" if src == "workers" or ev.get("isSidechain") else "lead"
+            msg = ev.get("message")
+            if not isinstance(msg, dict):   # 응답 줄인데 message 꼴이 다르다 — 그 응답 비용을 모른다(0 으로 메우지 않는다)
+                reasons.add("usage_malformed")
+                tok_gone.add(side)
+                continue
+            content = msg.get("content") if isinstance(msg.get("content"), list) else []
+            for i, b in enumerate(content):
+                if not (isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("name"), str)):
+                    continue
+                bid = b.get("id") if isinstance(b.get("id"), str) else f"anon:{real}:{n}:{i}"
+                if bid in tool_ids:   # 블록 id 로 한 번 — 줄 반복 · 재개 · 이중 수집을 접는다
+                    continue
+                tool_ids.add(bid)
+                if wfm.is_symbol_call(b["name"]) or CODEGRAPH_RE.match(b["name"]):   # Serena 는 심볼 읽기 도구만(--mcp-audit 와 같은 정의)
+                    symbol_calls += 1
+                if side == "lead" and b["name"] in DIRECT_AGENT_TOOLS:
+                    direct_leads.add(real)
+            try:
+                agg._scan_advisor(ev)   # 정본 판독기에 transcript 줄을 그대로 넘긴다(TranscriptAgg.add_file 과 같은 입력)
+            except (AttributeError, TypeError):
+                reasons.add("usage_malformed")
+            u = msg.get("usage")
+            its = u.get("iterations") if isinstance(u, dict) else None
+            if (u is not None and not isinstance(u, dict)) or (its is not None and not isinstance(its, list)):
+                reasons.add("usage_malformed")
+                tok_gone.add(side)
+                continue
+            if its and any(isinstance(it, dict) and it.get("type") == "advisor_message" and not _usage_ok(it) for it in its):
+                adv_bad = True   # Lead usage 는 최종 줄(stop_reason)을 고르는데 advisor 는 긴 목록을 고른다 — 줄마다 막는다
+            if msg.get("model") in SYNTHETIC_MODELS:   # 합성 응답 — 요청을 보내지 않아 비용이 없다
+                continue
+            mid = msg.get("id") if isinstance(msg.get("id"), str) else None
+            rid = ev.get("requestId") if isinstance(ev.get("requestId"), str) else None
+            key, stop = mid or rid or f"anon:{real}:{n}", bool(msg.get("stop_reason"))
+            if not u:   # 실제 응답인데 usage 가 없다 — 같은 키의 다른 줄에도 없으면 그 응답 비용을 모른다(0 으로 메우지 않는다)
+                no_usage.setdefault(key, side)
+                continue
+            cur = picked.get(key)
+            if cur is None:
+                picked[key] = [side, msg.get("model"), stop, u]
+                continue
+            if side == "workers":
+                cur[0] = "workers"   # 같은 응답이 Lead 파일(sidechain 줄)과 워커 파일에 함께 있으면 워커 몫이다
+            if stop and not cur[2]:
+                cur[1:] = [msg.get("model"), stop, u]   # 자리 줄 뒤에 온 최종 줄(stop_reason)의 usage 로 바꾼다
+    sides = {s: {"messages": 0, "input": 0, "cache_read": 0, "cache_write_5m": 0, "cache_write_1h": 0, "output": 0}
+             for s in ("lead", "workers")}
+    micro = {"lead": 0, "workers": 0}   # 백만분의 1 달러 정수 — 응답마다 반올림해 더한다(정본 advisor_summary 와 같다)
+    for side, model, stop, u in picked.values():
+        s = sides[side]
+        s["messages"] += 1
+        if (model is not None and not isinstance(model, str)) or not _usage_ok(u):
+            reasons.add("usage_malformed")
+            tok_gone.add(side)
+            continue
+        if not stop:
+            reasons.add("usage_unfinalized")   # stop_reason 줄이 없는 응답 — 스트리밍 자리 줄의 usage(output 은 자리 값일 수 있다)
+        w5, w1, assumed, warn = ftr.cache_write_split(u)
+        if assumed:
+            reasons.add("cache_ttl_assumed")
+        if warn:
+            reasons.add("cache_split_mismatch")
+        s["input"] += u["input_tokens"]
+        s["cache_read"] += u["cache_read_input_tokens"]
+        s["cache_write_5m"] += w5
+        s["cache_write_1h"] += w1 + assumed
+        s["output"] += u["output_tokens"]
+        named = isinstance(model, str) and model != "?"   # "?" 는 정본 리포트의 모델 없음 자리표시다
+        price = ftr.price_for(model) if named else None
+        if price is None:
+            reasons.add("unpriced_model" if named else "model_missing")   # 모델 없는 실제 응답 — 토큰은 세고 비용만 모른다
+            usd_gone.add(side)
+        else:
+            micro[side] += int(round(ftr.call_cost(price, u)[0] * 1e6))
+    for key, side in no_usage.items():
+        if key not in picked:
+            reasons.add("usage_missing")
+            tok_gone.add(side)
+    if any(os.path.realpath(os.path.join(os.path.splitext(p)[0], "subagents")) not in sub_dirs for p in direct_leads):
+        reasons.add("direct_subagents_unmeasured")   # Workflow 밖 직접 하위 에이전트 — 그 대화록 자기 세션의 기록(<세션>/subagents/)을 받지 않았다
+        tok_gone.add("workers")
+    advisor = {"calls": len(agg.adv_call_ids), "usage_seen": None, "input": None, "output": None, "usd": None}
+    adv_micro = None
+    try:
+        if adv_bad or not all(_usage_ok(it) for iters in agg.adv_iters.values() for it in iters):
+            raise ValueError("advisor iteration 칸")   # 정본 advisor_summary 는 빠진 칸을 0 으로 메운다 — 그 전에 막는다
+        adv = ftr.advisor_summary(agg)
+        for iters in agg.adv_iters.values():   # advisor 비용도 정본 call_cost 의 TTL 가정을 쓴다 — 가정이 섞이면 사유로 올린다
+            for it in iters:
+                _w5, _w1, assumed, warn = ftr.cache_write_split(it)
+                if assumed:
+                    reasons.add("cache_ttl_assumed")
+                if warn:
+                    reasons.add("cache_split_mismatch")
+    except (TypeError, ValueError, AttributeError):   # iteration 칸 형이 틀렸다 — 0 으로 메우지 않는다
+        adv = None
+        reasons.add("usage_malformed")
+    if adv is not None:
+        bm = list(adv["by_model"].values())
+        advisor["usage_seen"] = adv["usage_observed"]
+        if adv["usage_missing"]:
+            reasons.add("advisor_usage_missing")   # 호출보다 usage 가 적다(옛 기록 · iterations 누락) — advisor 몫 미측정
+        else:
+            advisor.update(input=sum(m.get("input", 0) for m in bm), output=sum(m.get("output", 0) for m in bm))
+            if any(m.get("unpriced") for m in bm):
+                reasons.add("advisor_unpriced_model")
+            else:
+                adv_micro = sum(m.get("cost_micro", 0) for m in bm)
+                advisor["usd"] = adv_micro / 1e6
+    out = {}
+    for side, s in sides.items():
+        if side in tok_gone:
+            out[side] = dict.fromkeys(list(s) + ["usd"])   # 읽지 못한 몫이 있다 — 일부 합을 그 쪽 값으로 내지 않는다
+        else:
+            out[side] = dict(s, usd=None if side in usd_gone else micro[side] / 1e6)
+    unknown = bool(tok_gone or usd_gone) or adv_micro is None
+    out.update(advisor=advisor, tools={"symbol_calls": symbol_calls, "read_result_tokens": None},
+               total_usd=None if unknown else (micro["lead"] + micro["workers"] + adv_micro) / 1e6,
+               priced=not reasons, unpriced_reasons=sorted(reasons))
+    return out

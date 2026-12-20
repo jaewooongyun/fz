@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import fractions
 import hashlib
 import json
 import math
@@ -16,7 +17,7 @@ import statistics
 
 from ab_ledger_base import (AXES6, AXES_ALLOWED, CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, GATED, GPT_PASS_CRIT,
     INSTRUMENTS, LINE_TOL, MTIME_TOL_S, PASS, SEVERITIES, UNRUN, WALL_XCHECK_PCT, instrument_sha, norm_model, read_json, sha_text)
-from ab_ledger_collect import (build_row, collect_spec_args)
+from ab_ledger_collect import (_clock_time, build_row, collect_spec_args)
 
 
 # ── score (순수) — ⛔ 진성 여부는 가린 검증자가 정한다. 위치 매칭은 검증자에게 주는 힌트뿐이다 ──────────────
@@ -454,6 +455,19 @@ def treatment_fired(rows):
     return fired, cond
 
 
+def treatment_gate(label, vC):
+    """조건부 arm 의 처치 발동 판정(F-506) → (판정 불가, 출력 줄 | None). judge_rows · judge_tokens 가 함께 쓴다.
+
+    - Important: 처치가 한 번도 일어나지 않은 조건부 arm 의 차이는 처치의 효과가 아니다 — arm 라벨을 처치로 읽지 않는다.
+    """
+    fired, cond = treatment_fired(vC)
+    if not cond:
+        return False, None
+    if not fired:
+        return True, f"UNRUN {label}: 처치 미발동 — 판정 불가 (조건부 생략 0/{cond}) — 생략이 일어난 run 이 없다"
+    return False, f"  처치 발동 {label}: 조건부 생략 {fired}/{cond}"
+
+
 def _key_fields(row, score):
     lead, inj, g = row.get("lead") or {}, row.get("injected") or {}, row.get("gpt") or {}
     # 계측기 지문은 키에 넣지 않는다 — 행 무효 사유가 모든 행을 현재 지문과 대조하므로 유효한 행의 지문은 하나뿐이다
@@ -660,13 +674,19 @@ def crit_sc7(B, C):
     return ok, lines
 
 
+def interleaved(seq):
+    """교차 순서 — order 가 겹치지 않고 arm 이 매 run 번갈아 돈다. crossover-order 와 judge --metric tokens 의 순서 효과 경고가 함께 쓴다."""
+    orders, arms = [r.get("order") for r in seq], [r.get("arm") for r in seq]
+    return len(set(orders)) == len(orders) and all(x != y for x, y in zip(arms, arms[1:]))
+
+
 def crit_crossover(B, C):
     bad = _exact(B, C)
     if bad:
         return False, [bad]
     seq = sorted(B + C, key=lambda r: r["order"])
     orders, arms = [r["order"] for r in seq], [r["arm"] for r in seq]
-    good = len(set(orders)) == len(orders) and all(x != y for x, y in zip(arms, arms[1:]))
+    good = interleaved(seq)
     return good, [f"순서 {list(zip(orders, arms))} {'교차' if good else '⛔ 교차 아님'}"]
 
 
@@ -772,6 +792,42 @@ def select(runs, workflow, fixture, arm, phase, release=None):
     return sorted(rows, key=lambda r: (r.get("order") or 0, r["run_id"]))
 
 
+def compare_groups(runs, scores, opts, wfs, source_check=None):
+    """비교 묶음 → (run 이 없는 워크플로, [(라벨, B 행, C 행, run 별 무효 사유)]). judge_rows · judge_tokens 가 함께 쓴다.
+
+    - Important: 무효 규칙(row_invalid · group_invalid · 원천 대조)은 여기 한 곳에서 붙인다 — 판정기마다 옮겨 적으면 한쪽에만 더한
+      규칙으로 두 판정이 조용히 갈라진다.
+    """
+    roots_first = {}
+    for r in sorted(runs.values(), key=lambda r: (r.get("order") or 0, r["run_id"])):
+        root = (r.get("input") or {}).get("root")
+        if root:
+            roots_first.setdefault(root, r["run_id"])
+    cphase = "release-smoke" if opts["phase"] == "release-smoke" else "change"
+    # ⛔ 비교 묶음 = (워크플로, fixture). 워크플로만으로 묶으면 fixture 가 둘인 워크플로(fz-plan: feature·removal)의
+    #    소수 쪽이 '입력 해시 불일치' 로 무효가 된다.
+    missing, keys = [], []
+    for wf in wfs:
+        fxs = sorted({r.get("fixture") for r in runs.values() if r.get("workflow") == wf and (
+            r.get("phase") == "baseline" or (opts["phase"] != "baseline" and r.get("phase") == cphase))}, key=str)
+        if not fxs:
+            missing.append(wf)
+        keys += [(wf, fx) for fx in fxs]
+    groups = []
+    for wf, fx in keys:
+        B = select(runs, wf, fx, "B", "baseline")
+        C = [] if opts["phase"] == "baseline" else select(runs, wf, fx, opts["arm"], cphase, opts.get("release"))
+        inv = {r["run_id"]: row_invalid(r, scores.get(r["run_id"]), dict(opts, plugin_sha=opts.get("plugin_sha") if r in B else None))
+               for r in B + C}
+        for rid, why in group_invalid(B + C, scores, roots_first).items():
+            inv[rid] += why
+        if source_check:
+            for r in B + C:
+                inv[r["run_id"]] += source_check(r)
+        groups.append((f"{wf}[{fx}]", B, C, inv))
+    return missing, groups
+
+
 def judge_rows(runs, scores, opts, source_check=None):
     """→ (exit, 출력 줄). source_check(row) → 원천 대조 무효 사유(없으면 생략)."""
     out = []
@@ -794,33 +850,12 @@ def judge_rows(runs, scores, opts, source_check=None):
         return UNRUN, ["UNRUN: 판정할 워크플로가 없다(baseline 행 0)"]
     worst = PASS
     removal_seen = False      # SC-5 — 제거 · 리팩터링 fixture(critical 항목이 있는 채점표)를 판정했는가
-    roots_first = {}
-    for r in sorted(runs.values(), key=lambda r: (r.get("order") or 0, r["run_id"])):
-        root = (r.get("input") or {}).get("root")
-        if root:
-            roots_first.setdefault(root, r["run_id"])
-    cphase = "release-smoke" if opts["phase"] == "release-smoke" else "change"
-    # ⛔ 비교 묶음 = (워크플로, fixture). 워크플로만으로 묶으면 fixture 가 둘인 워크플로(fz-plan: feature·removal)의
-    #    소수 쪽이 '입력 해시 불일치' 로 무효가 된다.
-    groups = []
-    for wf in wfs:
-        fxs = sorted({r.get("fixture") for r in runs.values() if r.get("workflow") == wf and (
-            r.get("phase") == "baseline" or (opts["phase"] != "baseline" and r.get("phase") == cphase))}, key=str)
-        if not fxs:
-            out.append(f"FAIL {wf}: 이 워크플로의 run 이 원장에 없다")
-            worst = FAIL
-        groups += [(wf, fx) for fx in fxs]
-    for wf, fx in groups:
-        label = f"{wf}[{fx}]"
-        B = select(runs, wf, fx, "B", "baseline")
-        C = [] if opts["phase"] == "baseline" else select(runs, wf, fx, opts["arm"], cphase, opts.get("release"))
-        inv = {r["run_id"]: row_invalid(r, scores.get(r["run_id"]), dict(opts, plugin_sha=opts.get("plugin_sha") if r in B else None))
-               for r in B + C}
-        for rid, why in group_invalid(B + C, scores, roots_first).items():
-            inv[rid] += why
-        if source_check:
-            for r in B + C:
-                inv[r["run_id"]] += source_check(r)
+    # 묶음 · 무효 사유는 judge_tokens 와 같은 한 곳(compare_groups)에서 낸다 — 무효 규칙을 한쪽에만 더해 두 판정이 갈라지지 않게
+    missing, groups = compare_groups(runs, scores, opts, wfs, source_check)
+    for wf in missing:
+        out.append(f"FAIL {wf}: 이 워크플로의 run 이 원장에 없다")
+        worst = FAIL
+    for label, B, C, inv in groups:
         for r in B + C:
             if inv[r["run_id"]]:
                 out.append(f"  INVALID {r['run_id']} — " + " · ".join(inv[r["run_id"]]))
@@ -832,14 +867,12 @@ def judge_rows(runs, scores, opts, source_check=None):
                        + (" — " + ", ".join(r["run_id"] for r in vB) if vB else ""))
             worst = max(worst, PASS if good else FAIL)
             continue
-        fired, cond = treatment_fired(vC)
-        if cond:
-            # ⛔ 처치가 한 번도 일어나지 않은 조건부 arm 의 차이는 처치의 효과가 아니다 — arm 라벨을 처치로 읽지 않는다(F-506)
-            if not fired:
-                out.append(f"UNRUN {label}: 처치 미발동 — 판정 불가 (조건부 생략 0/{cond}) — 생략이 일어난 run 이 없다")
-                worst = max(worst, UNRUN)
-                continue
-            out.append(f"  처치 발동 {label}: 조건부 생략 {fired}/{cond}")
+        stop, line = treatment_gate(label, vC)   # F-506 — judge_tokens 와 같은 판정
+        if line:
+            out.append(line)
+        if stop:
+            worst = max(worst, UNRUN)
+            continue
         if {"SC-3", "SC-3-smoke", "SC-4", "SC-5", "blind-labels"} & set(req):
             cur_i = opts.get("instrument") or instrument_sha()
             unv = [r["run_id"] for r in vB + vC if not (scores.get(r["run_id"]) or {}).get("verified")
@@ -867,6 +900,133 @@ def judge_rows(runs, scores, opts, source_check=None):
     return worst, out
 
 
+# ── 토큰 · 비용 판정(judge --metric tokens) — ⛔ 통과 · 실패를 내지 않는다(기록형: PASS · UNRUN) ───────────────
+# 노이즈 바닥(B1↔B2)을 C↔B 차이보다 **먼저** 인쇄한다 — 차이를 노이즈와 견주기 전에 읽지 않게 한다.
+TOKEN_METRICS = ("total_usd", "lead.usd", "workers.usd", "advisor.usd", "lead.messages", "workers.messages", "lead.input",
+                 "workers.input", "lead.cache_read", "workers.cache_read", "lead.output", "workers.output", "advisor.calls",
+                 "tools.symbol_calls")
+CACHE_TTL_S = 3600   # 프롬프트 캐시 최장 TTL(1h) — run 사이 간격이 이보다 짧으면 앞 run 의 캐시가 뒤 run 의 cache_read 를 부풀릴 수 있다
+
+
+def tokens_defects(row):
+    """토큰 판정에 못 쓰는 행의 사유 — tokens 칸 없음(토큰 자 이전 계측기) · priced=false(미등록 단가 · TTL 가정 · advisor usage 누락 …)."""
+    t = row.get("tokens")
+    if not isinstance(t, dict):
+        return ["tokens 없음(토큰 자 이전 계측기 행)"]
+    if t.get("priced") is not True:
+        return [f"priced=false {t.get('unpriced_reasons')}"]
+    return []
+
+
+def _nums(xs):
+    """수 목록 · 아니면 None — 손으로 고친 행의 Infinity · NaN(json 이 읽는다)도 미측정이다(정수화 · 비교 전에 거른다)."""
+    return xs if xs and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in xs) else None
+
+
+def _tok_exact(f, xs):
+    """노이즈 판정용 정확한 값 — usd 칸은 수집기가 쓴 마이크로달러 정수로 되돌린다(정수 / 1e6 으로 기록된다).
+    부동소수 차는 경계(평균 차 = 노이즈 바닥)를 '노이즈 밖' 으로 기울인다 — 판정은 정수 · 분수로 한다(인쇄는 그대로)."""
+    return [round(x * 10**6) if f.endswith("usd") else x for x in xs]
+
+
+def _tok_num(v):
+    if v is None:
+        return "미측정"
+    if isinstance(v, float):
+        return f"{v:.6f}".rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _order_effect(rows):
+    """순서 효과 경고 줄(판정은 바꾸지 않는다) — arm 이 교차로 돌지 않았거나(crossover-order 와 같은 술어 interleaved), run 사이
+    캐시 만료 간격을 기록(wall.start · wall.end)으로 증명하지 못하거나 그 간격이 캐시 TTL 보다 짧다."""
+    seq = sorted(rows, key=lambda r: (r.get("order") or 0, r["run_id"]))
+    out = []
+    if len({r.get("arm") for r in seq}) > 1 and not interleaved(seq):
+        out.append(f"  ⚠️ 순서 효과: arm 이 번갈아 돌지 않았다(crossover-order 와 같은 판정) {[(r.get('order'), r.get('arm')) for r in seq]} — "
+                   "캐시 · 학습 순서를 arm 차이로 읽지 않는다")
+    gaps, missing = [], []
+    for p, n in zip(seq, seq[1:]):
+        end, start = _clock_time((p.get("wall") or {}).get("end")), _clock_time((n.get("wall") or {}).get("start"))
+        if end is None or start is None:
+            missing.append(n["run_id"])
+        else:
+            gaps.append((start - end).total_seconds())
+    if missing:
+        out.append(f"  ⚠️ 순서 효과: run 사이 캐시 만료 간격 기록 없음(wall.start · wall.end) {missing[:4]} — "
+                   "앞 run 의 프롬프트 캐시가 남았는지 모른다")
+    elif gaps and min(gaps) < CACHE_TTL_S:
+        out.append(f"  ⚠️ 순서 효과: run 사이 최소 간격 {round(min(gaps), 1)}s < 캐시 TTL {CACHE_TTL_S}s — "
+                   "앞 run 의 캐시가 뒤 run 의 cache_read 를 부풀릴 수 있다")
+    return out
+
+
+def judge_tokens(runs, scores, opts, source_check=None):
+    """judge --metric tokens → (exit, 출력 줄). 묶음 · 무효 사유 · 처치 발동은 judge_rows 와 같은 함수(compare_groups · treatment_gate)다.
+
+    - Important: 인쇄 순서는 arm 합 → 노이즈 바닥(B 유효 run 의 max − min = B1↔B2) → C↔B 평균 차다. 차이는 노이즈 바닥보다 클 때만
+      '노이즈 밖' 이다(배수 = |평균 차| ÷ 바닥 — 등록 임계 '바닥 2배' 와 같은 척도로 함께 찍는다). 통과 · 실패는 내지 않는다 — 재지 못한 묶음은 UNRUN, 나머지는 PASS(인쇄만)다.
+    - Important: 무효 행을 뺀 뒤 tokens 가 없거나 priced=false 인 행이 남은 arm, 유효 run 이 max(2, min_runs)(release-smoke 의 C 는
+      runs)보다 적은 arm, 처치가 발동하지 않은 조건부 arm 의 묶음은 UNRUN 이다(0 · 동등으로 읽지 않는다).
+    """
+    if not runs:
+        return UNRUN, ["UNRUN: 원장에 run 행이 없다 — 측정 실패를 먼저 의심한다"]
+    out, worst = [], PASS
+    base = opts["phase"] == "baseline"
+    if not base and opts["arm"] == "B":
+        return UNRUN, ["UNRUN: --arm B 는 기준 arm 이다 — 비교 후보는 다른 arm 이어야 한다(B↔B 는 같은 행끼리 차 0 이 된다)"]
+    wfs = opts["workflows"] or sorted({r["workflow"] for r in runs.values()})
+    missing, groups = compare_groups(runs, scores, opts, wfs, source_check)
+    for wf in missing:
+        out.append(f"UNRUN {wf}: 이 워크플로의 run 이 원장에 없다")
+        worst = UNRUN
+    for label, B, C, inv in groups:
+        arms = [("B", B)] + ([] if base else [(opts["arm"], C)])
+        valid = {a: [r for r in rows if not inv[r["run_id"]]] for a, rows in arms}
+        out.append(f"tokens {label}: " + " · ".join(f"arm {a} 유효 {len(valid[a])}/{len(rows)}" for a, rows in arms))
+        for r in B + C:
+            if inv[r["run_id"]]:
+                out.append(f"  INVALID {r['run_id']} — " + " · ".join(inv[r["run_id"]]))
+        out += _order_effect([r for a, _ in arms for r in valid[a]])
+        stop, line = (False, None) if base else treatment_gate(label, valid[opts["arm"]])
+        if line:
+            out.append(line)
+        unrun = []
+        for a, _ in arms:
+            need = max(2, opts["runs"] if a != "B" and opts["phase"] == "release-smoke" else opts["min_runs"])
+            bad = [f"{r['run_id']} {tokens_defects(r)[0]}" for r in valid[a] if tokens_defects(r)]
+            if bad:
+                unrun.append(f"UNRUN {label} arm {a}: tokens 결함 " + " · ".join(bad))
+            elif len(valid[a]) < need:
+                unrun.append(f"UNRUN {label} arm {a}: 유효 run {len(valid[a])} < {need} — 노이즈 바닥 · 평균을 잴 수 없다")
+        if stop or unrun:
+            out += unrun
+            worst = UNRUN
+            continue
+        vals = {a: {f: [_dig(r["tokens"], f) for r in valid[a]] for f in TOKEN_METRICS} for a, _ in arms}
+        for a, _ in arms:
+            out.append(f"  arm {a} 합(n={len(valid[a])}): "
+                       + " · ".join(f"{f}={_tok_num(sum(v) if _nums(v) else None)}" for f, v in vals[a].items()))
+        noise = {f: (max(v) - min(v) if _nums(v) else None) for f, v in vals["B"].items()}
+        out.append("  노이즈 바닥(B1↔B2 · B 유효 run 의 max − min): " + " · ".join(f"{f}={_tok_num(x)}" for f, x in noise.items()))
+        if not base:
+            a = opts["arm"]
+            parts = []
+            for f in TOKEN_METRICS:
+                b, c = _nums(vals["B"][f]), _nums(vals[a][f])
+                if b is None or c is None or noise[f] is None:
+                    parts.append(f"{f}=미측정")
+                    continue
+                d = _mean(c) - _mean(b)
+                bx, cx = _tok_exact(f, b), _tok_exact(f, c)
+                dx = abs(fractions.Fraction(sum(cx)) / len(cx) - fractions.Fraction(sum(bx)) / len(bx))
+                floor = max(bx) - min(bx)
+                times = f"{float(dx / floor):.1f}배" if floor else "바닥 0"
+                parts.append(f"{f}={_tok_num(d)}({'노이즈 밖' if dx > floor else '노이즈 안'} · {times})")
+            out.append(f"  {a}↔B 평균 차({a} − B): " + " · ".join(parts))
+    return worst, out
+
+
 # ── 원천 대조 (I/O) — ⛔ 기록된 collect 인자로 행을 **다시 만들어** 판정 필드 전체를 대조한다 ───────────────
 VERIFY_FIELDS = {
     "transcript": ("lead.model", "lead.effort", "lead.out_tok", "lead.messages", "lead.cli_versions", "lead.tool_errors",
@@ -890,7 +1050,12 @@ def _dig(o, dotted):
     return o
 
 
-def verify_sources(row, kinds):
+# transcript 원천의 토큰 · 비용 자 전체 — --metric tokens 판정에서만 대조한다(원장의 tokens 값 하나만 바꾼 행도 그 판정에서는 원천과
+#   어긋난다). 품질 판정은 이 값 차이로 무효가 되지 않는다 — 노트의 '--metric tokens 를 주지 않으면 옛 출력 그대로' 약속
+TOKEN_VERIFY_FIELDS = ("tokens",)
+
+
+def verify_sources(row, kinds, metric=None):
     args = row.get("collect_args")
     if not args:
         return ["원천 대조 불가 — collect_args 없음"]
@@ -900,7 +1065,7 @@ def verify_sources(row, kinds):
         return [f"원천 재구성 실패 {type(e).__name__}: {e}"]
     why = []
     for k in kinds:
-        for f in VERIFY_FIELDS.get(k, ()):
+        for f in VERIFY_FIELDS.get(k, ()) + (TOKEN_VERIFY_FIELDS if k == "transcript" and metric == "tokens" else ()):
             a, b = _dig(row, f), _dig(fresh, f)
             if a != b:
                 why.append(f"원천 불일치 {f}: 행 {str(a)[:60]} · 원천 {str(b)[:60]}")
@@ -916,10 +1081,12 @@ def _js(v):
 def recollect_diff(old, new):
     """recollect 전후 → (바뀐 판정 필드 · 새로 생긴 무효 사유 · 악화). ⛔ 차이를 말하지 않으면 재수집 퇴화가 exit 0 으로 숨는다
     (실측 R-C C2: 사라진 heredoc 스크립트로 wall 3949→3765s · mtime Δ 184s 가 무효가 됐는데 한 줄 'complete=True' 뿐이었다).
-    판정 필드 = VERIFY_FIELDS 전부 + complete.why. 악화 = 완주 True→아님, 또는 row_invalid(기본 model·effort)에 새 사유가 생겼다 —
+    판정 필드 = VERIFY_FIELDS 전부 + complete.why + 옛 행에 tokens 칸이 있으면 TOKEN_VERIFY_FIELDS(0.67 전 행은 tokens 가 없어
+    그 칸의 생김을 차이로 세지 않는다). 악화 = 완주 True→아님, 또는 row_invalid(기본 model·effort)에 새 사유가 생겼다 —
     사유 문자열 비교라 이미 무효인 행의 수치만 바뀌어도 악화로 센다(안전 쪽)."""
     opts = {"model": DEFAULT_MODEL, "effort": DEFAULT_EFFORT}
-    fields = sorted({f for fs in VERIFY_FIELDS.values() for f in fs} | {"complete.why"})
+    fields = sorted({f for fs in VERIFY_FIELDS.values() for f in fs} | {"complete.why"}
+                    | (set(TOKEN_VERIFY_FIELDS) if "tokens" in old else set()))
     changed = [f for f in fields if _js(_dig(old, f)) != _js(_dig(new, f))]
     before = row_invalid(old, None, opts)
     added = [w for w in row_invalid(new, None, opts) if w not in before]

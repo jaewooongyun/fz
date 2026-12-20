@@ -21,6 +21,9 @@
                    gpt{calls, models, efforts, versions, launcher, launcher_ok, launcher_failed},
                    state{start_hash, pristine_hash, end_hash, leak, writes}, sleep{count, source, sha256, note},
                    external_mcp{calls, returned, errors, empty, tools, workflows, unmeasured},
+                   tokens{lead{messages, input, cache_read, cache_write_5m, cache_write_1h, output, usd}, workers{…},
+                          advisor{calls, usage_seen, input, output, usd}, tools{symbol_calls, read_result_tokens},
+                          total_usd, priced, unpriced_reasons},
                    complete{ok, why}, sources{…}, collect_args{…}}
   {"type":"score", run_id, kind(review|plan), by_severity, by_axis, …, fixture_sha}
 
@@ -79,7 +82,7 @@ from ab_ledger_transcript import (ARGV_BIND_RE, ARGV_DIRECT_RE, ASSIGN_RE, BASE_
     _fstring_argv_targets, _heredoc_scripts, _launcher_calls, _launcher_ok, _load_return, _merge_summaries, _mv_pairs,
     _plan_phase2, _redirect_targets, _render_outputs, _resolve_vars, _resolved_output, _same_path, _script_argv_writes,
     _sed_inplace_files, _segments, _shell_heredoc_bodies, _shell_part, _strings, _tag, _var_written, _writes_path,
-    gpt_home_sessions, parse_transcript, queued_followups)
+    gpt_home_sessions, parse_transcript, queued_followups, token_usage)
 from ab_ledger_collect import (ALLOWED_PLUGIN_WRITES, ANSI_RE, CANON_PATTERN, CANON_WATCH, COLLECT_SPEC, COLLECT_SPEC_VERSION,
     REQUIRED_STAGES, REQUIRED_WATCH, SKILL_SCRIPTS, STAGES_BY_SCRIPT, _clock_time, _endpoint_clock_evidence, _evidence_dir,
     _ledger_lock, _state_key, append, append_collect, append_many, apply_endpoint_clock, build_row, collect_spec_args,
@@ -89,7 +92,7 @@ from ab_ledger_judge import (BLIND_INSTRUCTIONS, BLOCK_START_RE, CITE_RE, CRITER
     SC7_FIELDS, VERIFY_FIELDS, _artifact_shas, _blocks, _crit_invalid, _dig, _exact, _fixture_source, _items, _js, _key_fields,
     _mean, _one_row_table, _ordered_json, _read_texts, _same_file, _sep_row, _sev, _unchecked_note, blind_pack, blind_unpack,
     cand_id, cite_spans, crit_blind_labels, crit_critical_path, crit_crossover, crit_gpt_wf_wall, crit_sc3, crit_sc4, crit_sc5,
-    crit_sc6, crit_sc7, fixture_files, group_invalid, judge_rows, near_labels, plan_items, recollect_diff, resolve_cited,
+    crit_sc6, crit_sc7, fixture_files, group_invalid, judge_rows, judge_tokens, near_labels, plan_items, recollect_diff, resolve_cited,
     row_invalid, rule_files, score_plan, score_review, select, verify_sources)
 from ab_ledger_judge import freeze_corpus  # noqa: E402 — F-443 코퍼스 동결 판정
 from ab_ledger_gpt import (EVIDENCE_KINDS, GPT_BAD_INPUT_RE, GPT_CMD_STR_RE, GPT_MARKER_RE, GPT_SKILL_REF_RE, GPT_WORKDIR_RE,
@@ -320,6 +323,22 @@ def cmd_judge(a):
         print(f"UNRUN: 모르는 --verify-sources {bad} (허용 {SOURCE_KINDS})")
         return UNRUN
     wfs = [w for w in ((a.workflows or "") + "," + (a.workflow or "")).split(",") if w]
+    if a.metric:
+        # 토큰 · 비용 판정(기록형: PASS · UNRUN). ⛔ --metric 없는 호출은 그대로다(기존 argv 의 출력 · exit 바이트 불변).
+        #   기준 판정(--require · --formal · --envs)과 섞으면 한쪽을 조용히 버리게 된다 — 받고 무시하지 않는다.
+        #   --min-runs(release-smoke 의 C 는 --runs)는 arm 별 유효 run 하한이다(2 아래로는 내리지 않는다)
+        if a.require or a.formal or a.envs:
+            print("UNRUN: --metric tokens 는 --require · --formal · --envs 와 섞지 않는다 — 따로 부른다")
+            return UNRUN
+        opts = {"model": a.model, "effort": a.effort, "phase": a.phase, "arm": a.arm, "release": a.release,
+                "workflows": wfs, "min_runs": a.min_runs, "runs": a.runs, "plugin_sha": a.plugin_sha, "require": [],
+                "envs": None, "formal": False}
+        rc, lines = judge_tokens(runs, scores, opts, (lambda r: verify_sources(r, kinds, "tokens")) if kinds else None)
+        for x in lines:
+            print(x)
+        print(f"judge: {('PASS', 'FAIL', 'UNRUN')[rc]} (metric=tokens · phase={a.phase or 'change'}"
+              + (f" · verify-sources={','.join(kinds)}" if kinds else "") + ")")
+        return rc
     req = [x for x in (a.require or "").split(",") if x]
     if a.phase == "baseline":
         req = req or ["baseline-runs"]
@@ -397,6 +416,40 @@ def cmd_show(a):
               f"wf_out={r['wf']['out_tok']} turns={r['wf']['turns']} crit={sev.get('critical')} major={sev.get('major')} "
               f"gpt={g.get('calls')}({'/'.join(g.get('models') or [])}:{'/'.join(g.get('efforts') or [])}) "
               f"Δwf={max(d) if d else None}%")
+        if getattr(a, "metric", None) == "tokens" and isinstance(r.get("tokens"), dict):   # --metric tokens 일 때만(옛 argv 의 출력 바이트는 그대로 · judge 와 같은 opt-in)
+            print("  " + tokens_brief(r["tokens"]))
+    return PASS
+
+
+def tokens_brief(t):
+    """show 의 tokens 한 줄. ⛔ tokens 칸이 없는 옛 행에는 부르지 않는다 — 옛 행의 show 출력은 바이트가 그대로다."""
+    def side(s):
+        s = s if isinstance(s, dict) else {}
+        return (f"msgs={s.get('messages')} in={s.get('input')} cr={s.get('cache_read')} cw5m={s.get('cache_write_5m')} "
+                f"cw1h={s.get('cache_write_1h')} out={s.get('output')} usd={s.get('usd')}")
+    adv = t.get("advisor") if isinstance(t.get("advisor"), dict) else {}
+    tools = t.get("tools") if isinstance(t.get("tools"), dict) else {}
+    return (f"tokens lead[{side(t.get('lead'))}] workers[{side(t.get('workers'))}] "
+            f"advisor[calls={adv.get('calls')} usd={adv.get('usd')}] sym={tools.get('symbol_calls')} "
+            f"total_usd={t.get('total_usd')} priced={t.get('priced')}"
+            + (f" {t.get('unpriced_reasons')}" if t.get("unpriced_reasons") else ""))
+
+
+def cmd_tokens(a):
+    """토큰 · 비용 자 — 원장에 쓰지 않고 JSON 한 개를 stdout 에 낸다. priced=false 도 exit 0 이다(사유는 JSON 의 unpriced_reasons).
+
+    - Important: 재지 못한 값을 0 으로 메우지 않는다 — 판정(judge --metric tokens)은 priced=false 를 UNRUN 으로 둔다.
+    """
+    miss = [p for p in a.transcript if not os.path.isfile(p)]
+    if miss:
+        print(f"UNRUN: transcript 없음 — {miss}")
+        return UNRUN
+    try:
+        tok = token_usage(a.transcript, a.workers)
+    except Exception as e:   # noqa: BLE001 — 원천 형식이 계측기 가정 밖이다 — 값을 내지 않는다(collect 와 같다)
+        print(f"UNRUN: 토큰 집계 실패 {type(e).__name__}: {e}")
+        return UNRUN
+    print(json.dumps(tok, ensure_ascii=False, indent=1, sort_keys=True))
     return PASS
 
 
@@ -589,6 +642,8 @@ def main() -> int:
     p.add_argument("--fixtures-root", default=os.path.join(os.path.dirname(SCRIPT_DIR), "tests", "fixtures", "quality"))
     p.add_argument("--formal", action="store_true",
                    help="정식 비교 — --verify-sources 필수 · 원장에 B 행이 있으면 --plugin-sha 필수(없으면 UNRUN exit 2)")
+    p.add_argument("--metric", choices=("tokens",),
+                   help="토큰 · 비용 판정 — arm 합 → 노이즈 바닥(B1↔B2) → C↔B 평균 차 · 기록형(PASS · UNRUN) · --require 와 따로")
     p.set_defaults(func=cmd_judge)
 
     p = sub.add_parser("freeze-corpus", help="측정 코퍼스 동결(F-443) — 계측기를 건드린 과제 · A0 스모크 해시 없는 과제는 거부")
@@ -599,7 +654,14 @@ def main() -> int:
     p = sub.add_parser("show", help="원장 요약")
     p.add_argument("--ledger", required=True)
     p.add_argument("--history", metavar="RUN_ID", help="그 run 의 행 이력 — 재측정(collect#n) · 재수집(recollect) · 옛 행(legacy)")
+    p.add_argument("--metric", choices=("tokens",), help="tokens — tokens 칸이 있는 run 마다 토큰 · 비용 한 줄을 더 찍는다(없으면 옛 출력 그대로)")
     p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser("tokens", help="토큰 · 비용 자 — Lead transcript(반복) + 워커 폴더 → JSON(원장에 쓰지 않는다)")
+    p.add_argument("--transcript", action="append", required=True, help="Lead transcript (.jsonl · 반복 — 한 작업의 세션 여럿)")
+    p.add_argument("--workers", action="append", default=[],
+                   help="워커 폴더(agent-*.jsonl · 반복) — Workflow 폴더 · 세션의 subagents/(Workflow 밖 직접 하위 에이전트)")
+    p.set_defaults(func=cmd_tokens)
 
     p = sub.add_parser("collect-gpt", help="GPT 첫 패스(런처 한 호출분) → gpt-pass 행 (S27)")
     p.add_argument("--ledger", required=True)

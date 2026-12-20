@@ -19,8 +19,8 @@ import fz_wf_metrics as wfm
 from ab_ledger_base import CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, INSTRUMENTS, PASS, UNRUN, instrument_sha, sha_text
 from ab_ledger_collect import external_mcp_merge, launcher_unmeasured, sleep_count, wf_summary
 from ab_ledger_gpt import RULE_FIXTURES, agents_record, judge_gpt
-from ab_ledger_judge import VERIFY_FIELDS, freeze_corpus, row_invalid
-from ab_ledger_transcript import mcp_summary, parse_transcript
+from ab_ledger_judge import VERIFY_FIELDS, freeze_corpus, judge_tokens, row_invalid, verify_sources
+from ab_ledger_transcript import mcp_summary, parse_transcript, token_usage
 from ab_ledger_selftest import _judge, _mk, _write_lines
 
 
@@ -1059,3 +1059,287 @@ def register(reg, base):
         finally:
             ab_ledger.build_row = orig
             shutil.rmtree(td, ignore_errors=True)
+
+    # ── 토큰 · 비용 자 — 줄 반복 · 재개 · compact · 워커 이중 수집 · 5m/1h 와 옛 쓰기 · 여러 모델 · 미등록 단가 · advisor · 판정 ──────
+    #   기대값 출처: 손 계산 — 합성 usage × scripts/fz_telemetry_report.py PRICES($/MTok · Opus 5.5 = 입력 4 · 1h 쓰기 8 · 캐시 읽기 0.2 ·
+    #   출력 20 · 5m 쓰기 5 · Sonnet 5.5 = 2 · 4 · 0.1 · 10 · 2.5). 예: 첫 셀 16×4 + 600×0.2 + 90×20 = 1984 μ$. 구현 출력을 굳힌 값이 아니다 —
+    #   단가 행이 바뀌면 이 셀들이 깨지는 것이 의도다(단가 변경을 원장 계측기 지문과 함께 드러낸다)
+    def asst(mid, model, usage, stop="end_turn", content=None):
+        return {"type": "assistant", "timestamp": "2026-01-01T00:00:01Z", "requestId": f"req-{mid}",
+                "message": {"id": mid, "model": model, "role": "assistant", "stop_reason": stop,
+                            "content": content or [{"type": "text", "text": "a"}], "usage": usage}}
+
+    def us(i=0, cr=0, cc=0, o=0, **kw):
+        return dict({"input_tokens": i, "cache_read_input_tokens": cr, "cache_creation_input_tokens": cc, "output_tokens": o}, **kw)
+
+    @reg
+    def s4_tokens_split_resume_compact():
+        # 한 응답의 content block 줄 반복(자리 줄 stop_reason 없음 → 최종 줄) · compact 경계 · 재개 세션이 다시 쓴 줄을 message.id 로
+        #   한 번만 센다 — 두 --transcript 를 CLI 로 넘긴다. <synthetic> 줄은 세지 않는다 · stop_reason 줄이 없는 응답은 숫자를 남기되
+        #   priced=false(usage_unfinalized) · Lead 파일의 sidechain 줄은 workers 몫이다
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            op = "claude-opus-5-5"
+            m1a = asst("m1", op, us(10, 100, 0, 2), stop=None)
+            m1b = asst("m1", op, us(10, 100, 0, 40), stop="tool_use",
+                       content=[{"type": "tool_use", "id": "tu1", "name": "Read", "input": {}}])
+            m2 = asst("m2", op, us(5, 200, 0, 30))
+            a, b = os.path.join(td, "a.jsonl"), os.path.join(td, "b.jsonl")
+            jl(a, [{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": "go"}}, m1a, m1b,
+                   {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-01-01T00:00:02Z"},
+                   {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": "요약"}}, m2])
+            jl(b, [m1b, m2, asst("m3", op, us(1, 300, 0, 20)), asst("s1", "<synthetic>", us(0, 0, 0, 0))])
+            r = cli("tokens", "--transcript", a, "--transcript", b)
+            o = json.loads(r.stdout)
+            L = o["lead"]
+            ok1 = (r.returncode == 0 and L["messages"] == 3 and L["input"] == 16 and L["cache_read"] == 600 and L["output"] == 90
+                   and round(L["usd"] * 1e6) == 1984 and round(o["total_usd"] * 1e6) == 1984 and o["priced"] is True
+                   and o["unpriced_reasons"] == [] and o["workers"]["messages"] == 0 and o["tools"]["symbol_calls"] == 0)
+            p, sc = os.path.join(td, "p.jsonl"), os.path.join(td, "sc.jsonl")
+            jl(p, [asst("p1", op, us(1, 0, 0, 2), stop=None)])
+            jl(sc, [m2, dict(asst("w9", op, us(1, 0, 0, 1)), isSidechain=True)])
+            t_p, t_sc = token_usage([p]), token_usage([sc])
+            ok2 = (t_p["priced"] is False and t_p["unpriced_reasons"] == ["usage_unfinalized"] and t_p["lead"]["output"] == 2
+                   and round(t_p["total_usd"] * 1e6) == 44
+                   and t_sc["lead"]["messages"] == 1 and t_sc["workers"]["messages"] == 1 and t_sc["priced"] is True)
+            return ok1 and ok2, [r.stdout[-400:], r.stderr[-200:], str(t_p), str(t_sc)]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
+    def s4_tokens_workers_dup_ttl_models():
+        # 워커 폴더를 두 번(같은 폴더 · 같은 파일의 사본 폴더) 받아도 message.id 로 한 번 · 5m/1h 분할 단가 · [1m] 표기 모델 ·
+        #   분할 없는 옛 쓰기(1h 가정 — 숫자는 남기고 priced=false) · 미등록 단가 · 로그 없는 워커 폴더(없음 · 0건 · 못 읽는 파일)는
+        #   값이 없는 몫이다 — 그 쪽 값과 total_usd 가 null(0 으로 메우지 않는다)
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            lead = os.path.join(td, "lead.jsonl")
+            jl(lead, [asst("l1", "claude-opus-5-5", us(10, 0, 300, 0, cache_creation={"ephemeral_5m_input_tokens": 100,
+                                                                                     "ephemeral_1h_input_tokens": 200}))])
+            w1, w2, w0, wb = (os.path.join(td, x) for x in ("wf_1", "wf_2", "wf_0", "wf_bad"))
+            for d in (w1, w2, w0, os.path.join(wb, "agent-x.jsonl")):
+                os.makedirs(d)
+            jl(os.path.join(w1, "agent-a.jsonl"), [asst("w1", "claude-sonnet-5-5", us(100, 1000, 0, 50)),
+                                                   asst("w2", "claude-sonnet-5-5[1m]", us(0, 0, 0, 10))])
+            shutil.copy(os.path.join(w1, "agent-a.jsonl"), os.path.join(w2, "agent-b.jsonl"))
+            t = token_usage([lead], [w1, w1 + os.sep, w2])
+            ok1 = (t["workers"]["messages"] == 2 and round(t["workers"]["usd"] * 1e6) == 900 and round(t["lead"]["usd"] * 1e6) == 2140
+                   and t["lead"]["cache_write_5m"] == 100 and t["lead"]["cache_write_1h"] == 200
+                   and round(t["total_usd"] * 1e6) == 3040 and t["priced"] is True)
+            old, unk = os.path.join(td, "old.jsonl"), os.path.join(td, "unk.jsonl")
+            jl(old, [asst("o1", "claude-opus-5-5", us(0, 0, 50, 0))])
+            jl(unk, [asst("u1", "claude-unknown-9", us(1, 0, 0, 1))])
+            t_old, t_unk = token_usage([old]), token_usage([unk])
+            gone = [token_usage([lead], [d]) for d in (os.path.join(td, "wf_gone"), w0, wb)]
+            ok2 = (t_old["lead"]["cache_write_1h"] == 50 and t_old["priced"] is False and t_old["unpriced_reasons"] == ["cache_ttl_assumed"]
+                   and round(t_old["total_usd"] * 1e6) == 400
+                   and t_unk["priced"] is False and "unpriced_model" in t_unk["unpriced_reasons"] and t_unk["lead"]["messages"] == 1
+                   and t_unk["lead"]["usd"] is None and t_unk["total_usd"] is None
+                   and [g["unpriced_reasons"] for g in gone] == [["workers_missing"], ["workers_missing"], ["unreadable_files"]]
+                   and all(g["workers"]["messages"] is None and g["total_usd"] is None and round(g["lead"]["usd"] * 1e6) == 2140
+                           for g in gone))
+            return ok1 and ok2, [str(t), str(t_old), str(t_unk)] + [str(g) for g in gone]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
+    def s4_tokens_advisor_symbols_direct():
+        # advisor 호출 = server_tool_use 블록 id · usage = iterations 의 advisor_message(줄 반복은 한 번) — total 에 한 번만 더한다.
+        #   iterations 가 없으면 advisor_usage_missing(advisor 값 · total null) · iteration 의 분할 없는 캐시 쓰기는 TTL 가정 사유다.
+        #   심볼 호출 = Serena 심볼 읽기(is_symbol_call — 비심볼 Serena 도구는 빼고) + codegraph(설치 이름 둘) · 블록 id 당 한 번.
+        #   Workflow 밖 직접 하위 에이전트(Agent)는 그 대화록 자기 세션의 <세션>/subagents 폴더를 받아야 센다 — 안 받으면 사유(대화록마다)
+        #   usage 가 없는 실제 응답은 usage_missing · 모델 없는 응답은 토큰은 세고 model_missing(합성 응답은 그대로 뺀다)
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            op = "claude-opus-5-5"
+            tu = lambda tid, name: {"type": "tool_use", "id": tid, "name": name, "input": {}}   # noqa: E731
+            blocks = [{"type": "server_tool_use", "id": "srvtoolu_a", "name": "advisor", "input": {}},
+                      tu("t1", "mcp__plugin_fz_serena__find_symbol"), tu("t2", "mcp__codegraph__codegraph_explore"), tu("t3", "Read"),
+                      tu("t4", "mcp__serena__activate_project"), tu("t5", "mcp__plugin_cg_codegraph__codegraph_search")]
+            it = {"type": "advisor_message", "model": op, "input_tokens": 1000, "output_tokens": 100,
+                  "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+            seen, miss, ttl = (os.path.join(td, x) for x in ("seen.jsonl", "miss.jsonl", "ttl.jsonl"))
+            row = asst("m1", op, us(1, 0, 0, 1, iterations=[it]), stop="tool_use", content=blocks)
+            jl(seen, [row, row])
+            jl(miss, [asst("m1", op, us(1, 0, 0, 1), stop="tool_use", content=blocks)])
+            jl(ttl, [asst("m2", op, us(1, 0, 0, 1, iterations=[dict(it, cache_creation_input_tokens=10)]), stop="tool_use",
+                          content=blocks[:1])])
+            t, tm, tt = token_usage([seen]), token_usage([miss]), token_usage([ttl])
+            A, Am = t["advisor"], tm["advisor"]
+            ok1 = (A["calls"] == 1 and A["usage_seen"] == 1 and A["input"] == 1000 and A["output"] == 100
+                   and round(A["usd"] * 1e6) == 6000 and t["tools"] == {"symbol_calls": 3, "read_result_tokens": None}
+                   and t["lead"]["messages"] == 1 and round(t["total_usd"] * 1e6) == 6024 and t["priced"] is True
+                   and Am["calls"] == 1 and Am["usage_seen"] == 0 and Am["input"] is None and Am["usd"] is None
+                   and tm["total_usd"] is None and tm["priced"] is False and "advisor_usage_missing" in tm["unpriced_reasons"]
+                   and tt["unpriced_reasons"] == ["cache_ttl_assumed"] and round(tt["total_usd"] * 1e6) == 6104)
+            dl, sub = os.path.join(td, "dl.jsonl"), os.path.join(td, "dl", "subagents")   # 실제 꼴 <세션>.jsonl · <세션>/subagents/
+            os.makedirs(sub)
+            jl(dl, [asst("d0", op, us(1, 0, 0, 1), stop="tool_use", content=[tu("ag1", "Agent")])])
+            jl(os.path.join(sub, "agent-d.jsonl"), [asst("d1", op, us(2, 0, 0, 2))])
+            d_no, d_sub = token_usage([dl]), token_usage([dl], [sub])
+            dl2 = os.path.join(td, "dl2.jsonl")
+            jl(dl2, [asst("e0", op, us(1, 0, 0, 1), stop="tool_use", content=[tu("ag2", "Agent")])])
+            d_two = token_usage([dl, dl2], [sub])   # 두 세션 중 하나의 subagents 만 받았다 — 다른 세션의 직접 호출 비용이 빠진다
+            nu, nm = os.path.join(td, "nu.jsonl"), os.path.join(td, "nm.jsonl")
+            jl(nu, [asst("u1", op, None), asst("u2", "<synthetic>", None), asst("u3", op, us(1, 0, 0, 1))])
+            jl(nm, [asst("v1", None, us(5, 0, 0, 2))])
+            t_nu, t_nm = token_usage([nu]), token_usage([nm])
+            ab, mm = os.path.join(td, "ab.jsonl"), os.path.join(td, "mm.jsonl")   # GPT review P2 둘 — 칸 빠진 advisor iteration · message 꼴이 다른 응답 줄
+            jl(ab, [asst("m3", op, us(1, 0, 0, 1, iterations=[{k: v for k, v in it.items() if k != "input_tokens"}]), stop="tool_use",
+                         content=blocks[:1])])
+            jl(mm, [asst("h1", op, us(1, 0, 0, 1)), {"type": "assistant", "message": []}])
+            t_ab, t_mm = token_usage([ab]), token_usage([mm])
+            bad_it = {k: v for k, v in it.items() if k != "input_tokens"}   # GPT validate ISSUE-004 — 같은 응답의 자리 줄 · 최종 줄 중 한쪽만 깨진 advisor iteration
+            fb, ib = os.path.join(td, "fb.jsonl"), os.path.join(td, "ib.jsonl")
+            jl(fb, [asst("m5", op, us(1, 0, 0, 1, iterations=[it]), stop=None, content=blocks[:1]),
+                    asst("m5", op, us(1, 0, 0, 1, iterations=[bad_it]), stop="tool_use", content=blocks[:1])])
+            jl(ib, [asst("m6", op, us(1, 0, 0, 1, iterations=[bad_it]), stop=None, content=blocks[:1]),
+                    asst("m6", op, us(1, 0, 0, 1, iterations=[it]), stop="tool_use", content=blocks[:1])])
+            t_fb, t_ib = token_usage([fb]), token_usage([ib])
+            ok2 = (d_no["unpriced_reasons"] == ["direct_subagents_unmeasured"] and d_no["workers"]["usd"] is None
+                   and d_no["total_usd"] is None and d_sub["priced"] is True and d_sub["workers"]["messages"] == 1
+                   and d_two["priced"] is False and d_two["unpriced_reasons"] == ["direct_subagents_unmeasured"])
+            ok3 = (t_nu["unpriced_reasons"] == ["usage_missing"] and t_nu["priced"] is False and t_nu["total_usd"] is None
+                   and t_nm["unpriced_reasons"] == ["model_missing"] and t_nm["priced"] is False and t_nm["total_usd"] is None
+                   and t_nm["lead"]["output"] == 2)
+            ok4 = (t_ab["priced"] is False and "usage_malformed" in t_ab["unpriced_reasons"] and t_ab["advisor"]["usd"] is None
+                   and t_ab["total_usd"] is None
+                   and t_mm["unpriced_reasons"] == ["usage_malformed"] and t_mm["lead"]["usd"] is None and t_mm["total_usd"] is None
+                   and all(x["priced"] is False and "usage_malformed" in x["unpriced_reasons"] and x["advisor"]["usd"] is None
+                           and x["total_usd"] is None for x in (t_fb, t_ib)))
+            return ok1 and ok2 and ok3 and ok4, [str(t), str(tm), str(tt), str(d_no), str(d_sub), str(d_two), str(t_nu), str(t_nm),
+                                                str(t_ab), str(t_mm), str(t_fb), str(t_ib)]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
+    def s4_collect_tokens_verify_rejects_tamper():
+        # collect 행에 tokens 가 들고(CollectSpec 그대로 — Lead transcript 하나) · --metric tokens 원천 대조(transcript)가 tokens 값
+        #   하나만 바꾼 행을 잡고 품질 판정의 원천 대조는 잡지 않는다 · show 는 tokens 가 있는 행에 줄 하나를 더한다
+        import argparse
+        import contextlib
+        import io
+        import ab_ledger
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            tr, led = os.path.join(td, "t.jsonl"), os.path.join(td, "ledger.jsonl")
+            jl(tr, [{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": "go"}},
+                    asst("m1", "claude-opus-5-5", us(10, 0, 0, 5))])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ab_ledger.cmd_collect(argparse.Namespace(ledger=led, workflow="fz-review", arm="B", run=1, order=1,
+                                                              phase="baseline", run_id="T1", fixture="fx", transcript=tr))
+            if rc != PASS:
+                return False, [buf.getvalue()[-300:]]
+            row = ab_ledger.load(led)[0]["T1"]
+            tag = "원천 불일치 tokens"
+            clean = verify_sources(row, ["transcript"])
+            forged = json.loads(json.dumps(row))
+            forged["tokens"]["lead"]["output"] = 999
+            caught = verify_sources(forged, ["transcript"], "tokens")
+            quality = verify_sources(forged, ["transcript"])   # 품질 판정 — tokens 값 차이로 무효가 되지 않는다
+            shown, plain = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(shown):
+                ab_ledger.cmd_show(argparse.Namespace(ledger=led, history=None, metric="tokens"))
+            with contextlib.redirect_stdout(plain):
+                ab_ledger.cmd_show(argparse.Namespace(ledger=led, history=None, metric=None))
+            from ab_ledger_judge import recollect_diff
+            import ab_ledger_collect
+            old = json.loads(json.dumps(row))
+            old.pop("tokens")
+            pre, tampered = recollect_diff(old, row)[0], recollect_diff(row, forged)[0]   # 0.67 전 행 · tokens 가 있는 행
+            orig = ab_ledger_collect.token_usage
+
+            def boom(*_a, **_k):
+                raise RuntimeError("토큰 자 결함")
+            ab_ledger_collect.token_usage = boom
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc2 = ab_ledger.cmd_collect(argparse.Namespace(ledger=led, workflow="fz-review", arm="B", run=2, order=2,
+                                                                   phase="baseline", run_id="T2", fixture="fx", transcript=tr))
+            finally:
+                ab_ledger_collect.token_usage = orig
+            t2 = ab_ledger.load(led)[0].get("T2", {}).get("tokens") if rc2 == PASS else None
+            ok_rv = ("tokens" not in pre and "tokens" in tampered and rc2 == PASS
+                     and t2 == {"priced": False, "unpriced_reasons": ["instrument_error:RuntimeError"]})
+            ok = (ok_rv and row["tokens"]["lead"]["output"] == 5 and row["tokens"]["priced"] is True
+                  and not any(x.startswith(tag) for x in clean) and any(x.startswith(tag) for x in caught)
+                  and not any(x.startswith(tag) for x in quality)
+                  and "  tokens lead[msgs=1 " in shown.getvalue() and "  tokens " not in plain.getvalue())
+            return ok, clean[:3] + caught[:3] + [shown.getvalue()[-300:], str(pre), str(tampered), str((rc2, t2))]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
+    def s4_judge_tokens_noise_first():
+        # judge --metric tokens — arm 합 → 노이즈 바닥(B1↔B2) → C↔B 차이 순서 · 노이즈 밖/안 표지 · 순서 효과 경고(교차 아님 ·
+        #   캐시 간격 기록 없음 · TTL 미만) · priced=false · tokens 없음 · 유효 run < max(2, min_runs) · 처치 미발동은 UNRUN
+        def tk(usd, priced=True):
+            side = {"messages": 2, "input": 10, "cache_read": 100, "cache_write_5m": 0, "cache_write_1h": 0, "output": 50}
+            return {"lead": dict(side, usd=usd), "workers": dict(side, usd=0.0),
+                    "advisor": {"calls": 0, "usage_seen": 0, "input": 0, "output": 0, "usd": 0.0},
+                    "tools": {"symbol_calls": 0, "read_result_tokens": None}, "total_usd": usd, "priced": priced,
+                    "unpriced_reasons": [] if priced else ["unpriced_model"]}
+
+        def armed(gap=3600, interleave=True):
+            spec = ([("B1", "B", 1, 1.0), ("C1", "C", 2, 0.5), ("B2", "B", 3, 1.2), ("C2", "C", 4, 0.6)] if interleave else
+                    [("B1", "B", 1, 1.0), ("B2", "B", 2, 1.2), ("C1", "C", 3, 0.5), ("C2", "C", 4, 0.6)])
+            t0, rows = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc), []
+            for i, (rid, arm, order, usd) in enumerate(spec):
+                r, s = _mk(rid, arm, order)
+                st = t0 + datetime.timedelta(seconds=i * (1000 + gap))
+                r["wall"].update(start=st.isoformat(), end=(st + datetime.timedelta(seconds=1000)).isoformat())
+                r["tokens"] = tk(usd)
+                rows.append((r, s))
+            return rows
+
+        def jt(rows, phase=None, **kw):
+            o = dict({"model": DEFAULT_MODEL, "effort": DEFAULT_EFFORT, "phase": phase, "arm": "C", "release": None,
+                      "workflows": ["fz-review"], "min_runs": 2, "runs": 1, "plugin_sha": None, "require": [], "envs": None,
+                      "formal": False}, **kw)
+            return judge_tokens({r["run_id"]: r for r, _ in rows}, {s["run_id"]: s for _, s in rows}, o)
+
+        rc, out = jt(armed())
+        pos = lambda p: next((i for i, x in enumerate(out) if x.startswith(p)), -1)   # noqa: E731
+        ab_, nz, cb = pos("  arm B 합"), pos("  노이즈 바닥"), pos("  C↔B 평균 차")
+        ok_main = (rc == PASS and -1 < ab_ < nz < cb and "total_usd=2.2 ·" in out[ab_] and "total_usd=0.2 ·" in out[nz]
+                   and "total_usd=-0.55(노이즈 밖 · " in out[cb] and not any("순서 효과" in x for x in out))
+        bad = armed()
+        bad[3][0]["tokens"] = tk(0.6, priced=False)
+        rc_p, out_p = jt(bad)
+        gone = armed()
+        gone[0][0].pop("tokens")
+        rc_g, out_g = jt(gone)
+        rc_1, out_1 = jt(armed()[:3])
+        rc_m, out_m = jt(armed(), min_runs=3)
+        cond = armed()
+        for r, _ in cond:
+            if r["arm"] == "C":
+                r["wf"]["runs"] = [{"run_id": r["run_id"], "stage2_skipped": False, "merge_skipped": None}]
+        rc_t, out_t = jt(cond)
+        ok_unrun = (rc_p == UNRUN and any("arm C: tokens 결함 C2 priced=false" in x for x in out_p) and not any("C↔B" in x for x in out_p)
+                    and rc_g == UNRUN and any("tokens 없음" in x for x in out_g)
+                    and rc_1 == UNRUN and any("arm C: 유효 run 1 < 2" in x for x in out_1)
+                    and rc_m == UNRUN and any("arm B: 유효 run 2 < 3" in x for x in out_m)
+                    and rc_t == UNRUN and any("처치 미발동" in x for x in out_t) and not any("C↔B" in x for x in out_t))
+        rc_o, out_o = jt(armed(gap=60, interleave=False))
+        bare = armed()
+        for r, _ in bare:
+            r["wall"].pop("start")
+        rc_b, out_b = jt(bare)
+        rc_base, out_base = jt([x for x in armed() if x[0]["arm"] == "B"], phase="baseline")
+        rc_bb, out_bb = jt(armed(), arm="B")   # GPT review P3 — 기준 arm 을 비교 후보로 주면 B↔B 차 0 PASS 가 아니라 UNRUN
+        edge = armed()   # GPT review P3 — B 0.1 · 0.3(바닥 0.2) · C 0.4 · 0.4(평균 차 0.2): 같으면 노이즈 안
+        for (r, _), u in zip(edge, (0.1, 0.4, 0.3, 0.4)):
+            r["tokens"] = tk(u)
+        rc_e, out_e = jt(edge)
+        nan = armed()   # 손으로 고친 행의 NaN — 정수화 · 비교 전에 미측정으로 거른다(예외 없음)
+        nan[0][0]["tokens"] = tk(float("nan"))
+        rc_n, out_n = jt(nan)
+        ok_warn = (rc_o == PASS and any("번갈아 돌지 않았다" in x for x in out_o) and any("< 캐시 TTL 3600s" in x for x in out_o)
+                   and rc_b == PASS and any("간격 기록 없음" in x for x in out_b)
+                   and rc_base == PASS and any(x.startswith("  노이즈 바닥") for x in out_base) and not any("C↔B" in x for x in out_base))
+        ok_edge = (rc_bb == UNRUN and out_bb and "기준 arm" in out_bb[0]
+                   and rc_e == PASS and any("C↔B" in x and "total_usd=0.2(노이즈 안 · 1.0배)" in x for x in out_e)
+                   and rc_n == PASS and any("C↔B" in x and "total_usd=미측정" in x for x in out_n))
+        return ok_main and ok_unrun and ok_warn and ok_edge, out + out_p[-2:] + out_t[-2:] + out_o[:3] + out_bb[:1] + out_e[-1:]

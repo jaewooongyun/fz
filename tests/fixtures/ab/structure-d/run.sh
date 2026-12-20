@@ -409,11 +409,23 @@ def selftest_files(scripts=SCRIPTS):
     return out
 
 
+SPLIT_EXEMPT = {"fz_telemetry_report.py"}   # 단가 · 캐시 쓰기 분할의 외부 정본 — 지문에는 들지만(옮겨 적지 않는다) ab_ledger 가 나눌 파일이 아니다
+
+
+def split_over(sizes, exempt=SPLIT_EXEMPT):
+    return {f: n for f, n in sizes.items() if n > LIMIT and f not in exempt}
+
+
 def cell_split_size():
     files = sorted(set(instruments()) | {os.path.basename(p) for p in glob.glob(os.path.join(SCRIPTS, "ab_ledger*.py"))})
     sizes = {f: open(os.path.join(SCRIPTS, f), encoding="utf-8").read().count("\n") for f in files}
-    over = {f: n for f, n in sizes.items() if n > LIMIT}
-    return not over, f"{len(files)}개 파일 · 상한 {LIMIT}줄 초과 {over or '없음'} · 최대 {max(sizes.values())}"
+    over = split_over(sizes)
+    # 예외 세 케이스(skill-testing.md:304) — 합성 크기로 판정 함수만 잰다: 예외 없음 → 외부 정본도 걸림 · 예외 이름 하나만 빠짐 ·
+    #   이름이 닮은 인접 파일(…_v2.py)과 예외 밖 계측기는 그대로 걸림
+    big = {name: LIMIT + 1 for name in ("fz_telemetry_report.py", "fz_telemetry_report_v2.py", "ab_ledger_base.py")}
+    cases = split_over(big, set()) == big and split_over(big) == {k: v for k, v in big.items() if k != "fz_telemetry_report.py"}
+    return not over and cases, (f"{len(files)}개 파일(예외 {sorted(SPLIT_EXEMPT)}) · 상한 {LIMIT}줄 초과 {over or '없음'} · "
+                                f"예외 세 케이스 {'OK' if cases else 'FAIL'} · 최대 {max(n for f, n in sizes.items() if f not in SPLIT_EXEMPT)}")
 
 
 def cell_entrypoint():
