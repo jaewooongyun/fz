@@ -22,6 +22,7 @@
   run_metrics.py end   --skill S [--work-dir W] --status completed|interrupted|failed [--workflow-run-id wf_x]
                        [--gate-issues GATE=N ...] [--findings gpt=N,claude=N,convergent=N]
   run_metrics.py sweep [--older-than-hours N]
+  run_metrics.py handoff --from S --work-dir W --next S
   공통 옵션: --projects-root DIR(기본 ~/.claude/projects — model · effort 판독) · --strict
   run_metrics.py --self-test
 
@@ -39,6 +40,14 @@ end    열린 표지를 1행으로 닫는다. model = 세션 트랜스크립트�
 sweep  RUN_OPEN_STALE_HOURS(24) 시간보다 오래 열린 표지를 interrupted 로 닫는다. 아무도 닫지 않은 표지는 리포터가 「열린 채 남은 시도」로 센다.
 자동으로 닫은 interrupted 행의 ended_at 은 null 이다 — 멈춘 시각을 모르므로 닫은 시각을 끝으로 쓰지 않는다.
 --source · --reason 은 행 키가 아니라 reason(200자 이하) 한 칸에 `source=…` 로 들어간다.
+
+handoff 단계 경계 인계 판정(기본 꺼짐 · 읽기 전용) — /fz 가 승인된 체인의 다음 단계를 시작하기 직전에 부른다. env FZ_STAGE_HANDOFF 가 정확히
+        fresh 이고 넷이 모두 참일 때만 stdout `HANDOFF next=<--next> work_dir=<--work-dir 그대로> mode=fresh` 한 줄이다 —
+        ① 그 작업 폴더의 가장 최근 행(runs.jsonl 마지막 행 · append 순서)이 completed ② 그 행의 skill 이 --from
+        ③ 그 행의 session_id 가 지금 CLAUDE_CODE_SESSION_ID(어느 한쪽이 비면 거짓) ④ 그 작업 폴더에 열린 표지가 없다.
+        그 밖(미설정 · 빈 값 · bg 등 미지원 값 · 행 없음 · 작업 폴더 없음)은 0줄 · exit 0. 모르는 --from · --next 는 기록 불가와 같다(stderr 한 줄).
+        행 · 표지를 쓰지 않으므로 같은 행에서 다시 부르면 같은 줄이다(멱등 · 아무것도 시작하지 않는다). end 는 이 줄을 내지 않는다.
+        인계 절차는 modules/stage-handoff.md.
 
 Harness 칸(experiment-log.md §5.4 손 기록을 대신한다 — 판정은 fz_telemetry_report.py 리포트의 harness):
   --gate-issues GATE=N   그 시도에서 Gate 하나가 찾은 이슈 수. 여러 번 준다 → 행 gate_issues {GATE: N}.
@@ -101,6 +110,8 @@ TAIL_BYTES = 4_000_000                  # mode_gate.last_transcript_effort 와 �
 REASON_MAX = 200
 UNKNOWN = "unknown"
 TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+STAGE_HANDOFF_ENV = "FZ_STAGE_HANDOFF"   # 단계 인계 스위치(기본 꺼짐) — handoff 는 값이 정확히 HANDOFF_MODE 일 때만 판정한다
+HANDOFF_MODE = "fresh"                    # 지원 값은 하나다 — bg 자동 시작은 이 판에 없다(미지원 값은 꺼짐과 같다 · modules/stage-handoff.md)
 
 MODES = ("light", "full")
 RECOMMENDS = ("light", "full", "none")
@@ -160,11 +171,12 @@ def pipeline_id(work_dir, env) -> str:
     return "adhoc-" + hashlib.sha1(os.getcwd().encode("utf-8")).hexdigest()[:12]
 
 
-def canonical_skill(name: str) -> str:
+def canonical_skill(name: str, flag: str = "--skill") -> str:
     """`--skill` 정규형 = `skills/` 디렉터리 이름 [F-532]. `plan` 처럼 접두가 빠진 이름은 `fz-plan` 으로 보정한다.
 
     run_id 가 이 값으로 계산되므로 별칭끼리 한 시도가 된다(예전에는 `plan` 과 `fz-plan` 이 다른 run_id 라 열린 표지를 서로 못 봤다).
     모르는 이름은 기록하지 않는다 — 추측해 새 칸을 만들면 집계가 다시 갈린다.
+    flag 는 모르는 이름 오류가 가리킬 인자 이름이다 — handoff 는 `--from` · `--next` 를 넘긴다(기본 `--skill`).
     """
     skills = SCRIPT_DIR.parent / "skills"
     known = {p.name for p in skills.iterdir() if (p / "SKILL.md").is_file()} if skills.is_dir() else set()
@@ -172,7 +184,7 @@ def canonical_skill(name: str) -> str:
         return name
     if f"fz-{name}" in known:
         return f"fz-{name}"
-    raise Unavailable(f"unknown --skill {name} — skills/ 디렉터리 이름이어야 한다(예: fz-plan)")
+    raise Unavailable(f"unknown {flag} {name} — skills/ 디렉터리 이름이어야 한다(예: fz-plan)")
 
 
 def _epoch(value):
@@ -317,6 +329,17 @@ def read_rows(pdir: Path, run_id: str) -> list:
         if isinstance(row, dict) and row.get("run_id") == run_id:
             rows.append(row)
     return rows
+
+
+def last_row(pdir: Path):
+    """runs.jsonl 의 마지막 비어 있지 않은 줄(JSON 객체) · 없거나 깨졌으면 None — handoff 는 깨진 마지막 줄 앞의 옛 행으로 넘기지 않는다
+    (modules/stage-handoff.md: 가장 최근 행을 읽지 못하면 지금 세션에서 잇는다)."""
+    try:
+        lines = [x for x in (pdir / RUNS_FILE).read_text(encoding="utf-8", errors="replace").split("\n") if x.strip()]   # 줄 경계는 \n 하나(append_row) — splitlines 는 값 안의 U+2028 도 자른다
+        row = json.loads(lines[-1]) if lines else None
+    except (FileNotFoundError, ValueError):
+        return None
+    return row if isinstance(row, dict) else None
 
 
 def attempts_of(rows) -> list:
@@ -906,7 +929,33 @@ def cmd_sweep(args, env) -> int:
     return 0
 
 
-COMMANDS = {"start": cmd_start, "end": cmd_end, "sweep": cmd_sweep}
+def cmd_handoff(args, env) -> int:
+    """단계 경계 인계 판정(머리 docstring handoff) — 읽기만 한다. 넷이 모두 참일 때만 stdout 한 줄 · 그 밖은 0줄 · exit 0.
+
+    가장 최근 행 = 그 작업 폴더 runs.jsonl 의 마지막 행(append 순서)이다. 작업 폴더의 행은 pipeline_id(그 폴더 실경로의 해시)
+    한 폴더에 모이므로 다른 pipeline 폴더는 보지 않는다. 줄의 work_dir 은 받은 인자 그대로다 — /fz 가 다음 명령에 옮겨 쓴다.
+    세션은 둘 다 있고 같아야 한다 — reusable(한쪽을 모르면 나이만 본다)과 다르다: 모르는 세션의 완료 행으로는 넘기지 않는다.
+    모르는 --from · --next 는 Unavailable 로 올린다(stderr 한 줄 · stdout 0줄) — 오류가 받은 인자를 가리킨다(canonical_skill 의 flag).
+    """
+    if env.get(STAGE_HANDOFF_ENV) != HANDOFF_MODE:   # 미설정 · 빈 값 · 미지원 값(bg 포함) — 아무것도 읽지 않는다
+        return 0
+    frm, nxt = canonical_skill(args.from_skill, "--from"), canonical_skill(args.next_skill, "--next")
+    sid = session_of(env)
+    wd = real_work_dir(args.work_dir)
+    if not sid or not wd or not os.path.isdir(wd):
+        return 0
+    pdir = state_root(env) / pipeline_id(args.work_dir, env)
+    if not pdir.is_dir():   # 그 작업 폴더의 기록이 없다 — locked 는 폴더를 만들므로 먼저 본다
+        return 0
+    with locked(pdir):   # end 의 행 append · 표지 삭제와 엇갈려 읽지 않는다
+        last = None if open_markers(pdir) else last_row(pdir)   # ④ 새 시도가 열려 있다 · 마지막 줄이 깨졌다 — 옛 completed 로 넘기지 않는다
+    if not last or last.get("status") != "completed" or last.get("skill") != frm or last.get("session_id") != sid:   # ① ② ③
+        return 0
+    print(f"HANDOFF next={nxt} work_dir={args.work_dir} mode={HANDOFF_MODE}")
+    return 0
+
+
+COMMANDS = {"start": cmd_start, "end": cmd_end, "sweep": cmd_sweep, "handoff": cmd_handoff}
 
 
 # ── 인자 ────────────────────────────────────────────────────────────────────
@@ -1029,12 +1078,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="교차 검증 발견 수 — total 은 합으로 계산한다(주지 않으면 미기록)")
     w = sub.add_parser("sweep", parents=[common], help="오래 열린 표지를 interrupted 로 닫는다")
     w.add_argument("--older-than-hours", type=_hours, default=RUN_OPEN_STALE_HOURS)
+    h = sub.add_parser("handoff", parents=[common], help=f"단계 경계 인계 판정 — env {STAGE_HANDOFF_ENV}={HANDOFF_MODE} 일 때만 · 읽기 전용")
+    h.add_argument("--from", dest="from_skill", required=True, type=skill, help="승인된 체인의 앞 단계 스킬")
+    h.add_argument("--work-dir", required=True)
+    h.add_argument("--next", dest="next_skill", required=True, type=skill, help="다음 단계 스킬")
     return ap
 
 
 # ── self-test ───────────────────────────────────────────────────────────────
 CANARY = "CANARY-7f3a-본문"   # 가짜 트랜스크립트의 프롬프트 · 본문에만 둔다 — 행에 나타나면 본문 복제다
-STRIP_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_EFFORT", "FZ_RUN_STATE", "CLAUDE_CODE_SESSION_ID")
+STRIP_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_EFFORT", "FZ_RUN_STATE", "CLAUDE_CODE_SESSION_ID", STAGE_HANDOFF_ENV)   # 인계 스위치 — 바깥 값이 셀에 새지 않게
 
 
 def self_test() -> int:
@@ -1718,6 +1771,49 @@ def self_test() -> int:
             want = [{"UNRUN": 0, "GPT issues>0": 0}, {"UNRUN": 1, "GPT issues>0": 0}]
             return got == want, f"got={got}"
 
+        def c_stage_handoff():   # 단계 인계(기본 꺼짐) — fresh · 가장 최근 행 completed · --from 같음 · 같은 세션 · 열린 시도 없음일 때만 한 줄 · 멱등 · end 는 내지 않는다
+            st, wd = base / "s-handoff", base / "wd-handoff"
+            wd.mkdir()
+            plan = ("--skill", "fz-plan", "--work-dir", str(wd))
+
+            def call(value, *args, session=sid):   # value None = 변수 없음(STRIP_ENV 가 바깥 값을 뺐다)
+                env = env_for(st, session)
+                if value is not None:
+                    env[STAGE_HANDOFF_ENV] = value
+                return subprocess.run(argv(*args), env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+            def ask(value, frm="fz-plan", w=wd, session=sid):
+                proc = call(value, "handoff", "--from", frm, "--work-dir", str(w), "--next", "fz-code", session=session)
+                return proc.returncode, proc.stdout
+            outs = [call("fresh", "start", *plan, "--mode", "light", "--recommended", "light"),
+                    call("fresh", "end", *plan, "--status", "completed")]   # 스위치가 켜져도 end 는 HANDOFF 를 내지 않는다
+            got = {"unset": ask(None), "empty": ask(""), "bg": ask("bg"), "fresh": ask("fresh"), "again": ask("fresh"),
+                   "other-skill": ask("fresh", frm="fz-code"), "other-session": ask("fresh", session="selftest-session-0009"),
+                   "no-session": ask("fresh", session=""), "no-dir": ask("fresh", w=base / "wd-handoff-none")}
+            typo = call("fresh", "handoff", "--from", "fz-plan", "--work-dir", str(wd), "--next", "fz-nope-skill")   # 모르는 이름 — 오류가 받은 인자를 가리킨다
+            outs.append(call("fresh", "start", *plan, "--mode", "light", "--recommended", "light"))
+            got["open"] = ask("fresh")   # 새 시도가 열렸다 — 옛 completed 로 넘기지 않는다
+            outs.append(call("fresh", "end", *plan, "--status", "failed"))
+            got["failed"] = ask("fresh")   # 가장 최근 행이 failed — 앞의 completed 로 넘기지 않는다
+            outs.append(call("fresh", "start", *plan, "--mode", "light", "--recommended", "light"))
+            outs.append(call("fresh", "end", *plan, "--status", "completed"))
+            runs_file = next(st.rglob(RUNS_FILE))
+            with open(runs_file, "a", encoding="utf-8") as fh:
+                fh.write('{"broken\n')
+            got["broken-last"] = ask("fresh")   # 마지막 줄이 깨졌다 — 그 앞의 completed 로 넘기지 않는다
+            wd2 = base / "wd-handoff\u2028x"   # GPT validate ISSUE-012 — 값 안의 U+2028 은 줄 경계가 아니다(append_row 는 그대로 쓴다)
+            wd2.mkdir()
+            outs.append(call("fresh", "start", "--skill", "fz-plan", "--work-dir", str(wd2), "--mode", "light", "--recommended", "light"))
+            outs.append(call("fresh", "end", "--skill", "fz-plan", "--work-dir", str(wd2), "--status", "completed"))
+            got["u2028"] = ask("fresh", w=wd2)
+            line = f"HANDOFF next=fz-code work_dir={wd} mode=fresh\n"
+            want = {k: (0, line if k in ("fresh", "again") else "") for k in got}
+            want["u2028"] = (0, f"HANDOFF next=fz-code work_dir={wd2} mode=fresh\n")
+            typo_ok = typo.returncode == 1 and not typo.stdout and "unknown --next fz-nope-skill" in typo.stderr
+            ok = all(o.returncode == 0 for o in outs) and not any("HANDOFF" in o.stdout for o in outs) and got == want and typo_ok
+            return ok, (f"rc={[o.returncode for o in outs]} outs={[o.stdout.strip() for o in outs]} typo={typo.returncode} "
+                        f"{typo.stderr.strip()[-120:]!r} diff={ {k: v for k, v in got.items() if v != want[k]} }")
+
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
                  ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
@@ -1734,7 +1830,7 @@ def self_test() -> int:
                  ("record-signals-resume-dup-once", c_record_signals_resume_dup_once),
                  ("record-signals-external-script", c_record_signals_external_script),
                  ("f990-plugin-command-cells", c_f990_plugin_command_cells), ("f985-substitution-boundary", c_f985_substitution_boundary),
-                 ("f993-first-result-registers", c_f993_first_result_registers))
+                 ("f993-first-result-registers", c_f993_first_result_registers), ("stage-handoff", c_stage_handoff))
         passed = 0
         for name, fn in cases:
             try:

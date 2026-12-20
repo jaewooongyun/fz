@@ -319,6 +319,8 @@ commit/pr 전 → gpt check 는 명시 호출 전용(`/fz-gpt check` — fz-comm
 
 > 각 단계가 끝나면 이 보고를 한다 — 형식: `references/details.md` § 단계 완료 보고
 
+⛔ **단계 연결 — 새 세션 인계(기본 꺼짐)**: 승인된 체인에서 fz-plan → fz-code · fz-code → fz-review 로 넘어가기 직전, WORK_DIR 이 있으면 `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" handoff --from <앞 스킬> --work-dir "<WORK_DIR>" --next <다음 스킬>` 을 부른다. stdout 에 `HANDOFF` 줄이 보이면 `modules/stage-handoff.md` 대로 Essential Context 를 확정하고 다음 명령을 인쇄한 뒤 이 세션의 루프를 멈춘다 — 다음 단계를 이 세션에서 시작하지 않는다. 줄이 없으면 그대로 이어 간다
+
 ### Gate 실패 처리
 
 ```

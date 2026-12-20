@@ -102,6 +102,7 @@ fz-fix `--files N` 의 단위 = 이번 code-pair 한 번이 고칠 소스 파일
 - 기록 실패(쓰기 불가 · 디스크 오류)는 stderr 에 `RUN_METRICS_UNAVAILABLE <사유>` 를 남기고 exit 0 이다 — 스킬 진행을 막지 않는다. 같은 시도에 `end` 를 두 번 불러도 1행이다(두 번째는 `already ended`)
 - 일의 크기: `end` 가 작업 폴더의 `plan/steps.json` 에서 Step 수(`plan_steps`)와 겹치지 않는 쓰기 파일 수(`plan_files`)를 행에 적는다 — fz-code · fz-review 는 `start` 때 읽은 값(채택한 승인본), fz-plan 은 `end` 때 읽은 값이다. 계획이 승인한 크기이며 계획이 읽은 파일 수와 실제로 바뀐 파일 수는 재지 않는다. 파일이 없거나 못 읽으면 · 다른 스킬 · 자동으로 닫힌 행은 키가 없다(0 이 아니다)
 - 집계: `scripts/fz_telemetry_report.py` 리포트의 「실행 기록」 절(스킬 · 모드별 실행 · 완료 · 중단 · 실패 · wall 중앙값 · 열린 채 남은 시도) · 행 목록은 `--runs-json`
+- `HANDOFF` 줄이 보이면 `modules/stage-handoff.md` 대로 한다 — /fz 가 부르는 `run_metrics.py handoff` 만 그 줄을 낸다(기본 꺼짐)
 
 ## 질문 형식
 
