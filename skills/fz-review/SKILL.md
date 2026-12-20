@@ -241,6 +241,7 @@ fz-gpt가 수행하는 작업:
 - `fresh-context` → 읽기 전용 새 컨텍스트 에이전트 1회로 대신한다: `Agent(subagent_type="fz:search-pattern", model="opus")` — 그 정의의 기본 모델은 sonnet 이라 모델을 적는다. 브리프에 보안 · 성능 · 자원 점검표(입력 검증 · 비밀 노출 · 권한 경계 / 반복 안의 비싼 호출 · 불필요한 복사 / 닫지 않은 자원 · 해제 누락 · 끝나지 않는 대기)와 변경 파일 목록 · diff 파일 경로(실행 절차 1 의 `{WORK_DIR}/review/diff.patch` — 작업 폴더가 없으면 실행 절차 1 의 임시 경로)를 싣는다 — 그 정의에는 Bash 가 없다. "파일 수정 금지 — 발견만 보고" 를 적고, 앞 검증(1 · 2)의 결과는 주지 않는다. 결과에 `[셋째 검증: fresh-context]` — 같은 모델 계열이라 독립 검증이 아니라 각도를 더한 것이다. GPT 불능 분기의 `fz:review-correctness` 와 다른 정의라 GPT 도 sc 도 없을 때 같은 정의가 두 번 돌지 않는다
 - 에이전트도 띄우지 못하면 `[검증 불능 — 사유]` 로 적고 사용자에게 알린다(셋째 검증을 마친 것으로 적지 않는다)
 - GPT 를 끈 세션(`[GPT 미사용]` — 실행 실패와 다른 길)에서도 이 검증은 돈다
+- 처분 뒤: `modules/feedback-verification.md` § 채택 기록
 
 ### 검증 4: Refactoring Completeness (리팩토링 완성도)
 
@@ -334,7 +335,7 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 
 > **Default = action with proportional verification** (참조: `modules/lead-action-default.md`). 추가 verify round는 명시적 critical 발견 시에만.
 >
-> 상세 절차·Gate 4.5·판정 기준: `modules/feedback-verification.md` 참조
+> 상세 절차·Gate 4.5·판정 기준·채택 기록: `modules/feedback-verification.md` 참조
 >
 > 요약: 직전 `gpt-choice.sh decide`(`skip` 이면 `[GPT 미사용 — 사유]` · Reflection Rate N/A) → `/fz-gpt validate "피드백 반영 검증"` 실행(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 작업 폴더가 없으면 `WORK_DIR=` 빈 값 — `modules/fz-gpt-subcommands-core.md` § validate 호출자) → Reflection Rate 계산(`scripts/reflection_rate.py` — GPT 가 적은 숫자 대신 상태 칸을 다시 센다 · 고치지 않기로 한 GPT 지적은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다 — GPT 가 거두면 분모에서 빠진다 · `modules/cross-validation.md` § Reflection Rate 분모 한정 2) → N≥10에서만 threshold gating (참조: `modules/cross-validation.md` § Reflection Rate threshold).
 >
