@@ -10,6 +10,7 @@
 - [적용 경로 (D2)](#적용-경로-d2)
 - [팀 스킬 위임](#팀-스킬-위임)
 - [Hook 최소 강제 권고](#hook-최소-강제-권고)
+- [/fz 본문 운반 비용](#fz-본문-운반-비용)
 - [변경 통제](#변경-통제)
 - [품질 게이트](#품질-게이트)
 - [Truth-of-Source 정책](#truth-of-source-정책)
@@ -61,21 +62,21 @@
 |--------|-----------------|------|
 | 위 kill-switch (에이전트 5+ 동시 · opus 4+ 동시) | ❌ | 에이전트가 아니라 tool call |
 | `scripts/lint-model-explicit.sh` · Workflow 런타임 캡(동시 16·총 1000) | ❌ | 대상 아님 |
-| **트랜스크립트 계측** (`usage.server_tool_use`) | ❌ | **필드 자체가 없다** |
-| `/usage` (대화형) | ✅ | **유일하게 작동하는 관측 경로** |
+| **트랜스크립트 계측** (`usage.iterations[]`) | ✅ | 호출은 `server_tool_use`(name=advisor) 블록, 사용량은 **usage.iterations[].advisor_message 로 잰다(2026-12 실측)** — `type` 이 `advisor_message` 인 항목 |
+| `/usage` (대화형) | ✅ | 사람이 보는 관측 경로 |
 
-**실측 근거 (2026-08-08)** — 이 3중 사각지대는 추정이 아니라 확인된 사실이다:
+**실측 근거 (2026-08-08)**(이력 — 2026-08-08 당시 판정 · 트랜스크립트 칸은 위 표의 2026-12 실측) — 이 3중 사각지대는 추정이 아니라 확인된 사실이다:
 - 세션 트랜스크립트 3.1MB 전수 파싱: advisor 호출 6회 발생했으나 `usage.server_tool_use` **289개 레코드 전수가 `{"web_fetch_requests":0,"web_search_requests":0}`뿐**. `advisor_*tokens`·`advisor_usage` 류 필드 grep **0건**. 워커 트랜스크립트(`agent-*.jsonl`)에서도 동일 재현.
 - 1-agent 프로브(`wf_00000000-001`, `model:'opus'`): **Workflow `agent()`로 스폰된 opus 워커가 세션 `advisorModel`을 상속해 실제 호출에 성공**했다 — `{"advisor_tool_available":true,"call_succeeded":true}`.
 
-⛔ **따라서 `opus 동시 ≤3` 비용 envelope은 advisor 지출을 전혀 bound하지 않는다.** 워커 3개가 각자 advisor를 호출할 수 있고, 공식 문서상 *"There is no setting to cap or force advisor calls"* 이며 *"the advisor model's own read of the conversation is **not cached**"* 다. 사후 추적 수단은 `/usage`를 사람이 보는 것뿐이다.
+⛔ **따라서 `opus 동시 ≤3` 비용 envelope은 advisor 지출을 전혀 bound하지 않는다.** 워커 3개가 각자 advisor를 호출할 수 있고, 공식 문서상 *"There is no setting to cap or force advisor calls"* 이며 *"the advisor model's own read of the conversation is **not cached**"* 다. 사후 추적은 `/usage` 와 대화록 계측(운용 규칙 5)으로 한다.
 
 **운용 규칙**
-1. advisor 사용량을 **늘리려는 변경 전**에는 `/usage`로 baseline을 먼저 기록한다 (사후 복원 불가).
-2. ad-hoc Workflow 프로브 등 일회성 실행은 advisor 호출을 유도하는 지시를 넣지 않는다 — 계측되지 않는 지출이 된다.
-3. ⚠️ 격리 워커의 advisor는 **워커 자신의 컨텍스트만** 읽는다(메인 세션 트랜스크립트 아님) → 회당 비용은 메인 세션보다 작다. 리스크는 회당 비용이 아니라 **호출 수 × 무계측**이다.
+1. advisor 사용량을 **늘리려는 변경 전**에는 `/usage`로 baseline을 먼저 기록한다 (`/usage` 값은 사후 복원 불가).
+2. ad-hoc Workflow 프로브 등 일회성 실행은 advisor 호출을 유도하는 지시를 넣지 않는다 — 상한이 보지 못하는 지출이 된다.
+3. ⚠️ 격리 워커의 advisor는 **워커 자신의 컨텍스트만** 읽는다(메인 세션 트랜스크립트 아님) → 회당 비용은 메인 세션보다 작다. 리스크는 회당 비용이 아니라 **상한 없는 호출 수**다.
 4. 끄려면 `advisorModel` **unset** 또는 `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`. ⛔ 실험 게이트류 env var를 `"0"`으로 두는 것은 끄는 게 아니다 — 공식: *"any non-empty value **including `0`** turns the behavior on"*.
-5. 워크플로 실행 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --wf <runId>` 의 advisor 카운트와 `advisor_stalled` 를 확인하고, **advisor > 0 이거나 advisor_stalled > 0 이면 결과 보고에 적는다**(advisor 열은 결과가 온 호출만 세어 스톨 run 을 0 으로 읽는다). 워커 쪽을 끄는 네이티브 수단은 없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check against their own model"*(code.claude.com/docs/en/advisor, 2026-09-22 대조). `advisorModel: "fable"` 이면 opus·sonnet 워커가 페어링을 통과해 상속하므로, 억제는 각 워크플로 `OVERRIDE` 상수의 "advisor 도 호출하지 않는다" 문구뿐이다(`scripts/check_wf_advisor_ban.py` 는 문구 **누락**만 막는다). 효과 관측(2026-09-25, `fz_wf_metrics.py` 로 워크플로 125회 전수): 문구가 실린 실행 20회·워커 87개 → advisor **0회** / 문구 없는 실행 102회(워커 기록 없는 3회는 측정 불가로 제외)·워커 519개 → advisor 403회(64회 실행, 63%). 비교한 것은 호출 수뿐이다 — 완료 시간·결과 품질은 비교하지 않았다. ⚠️ 무작위 대조가 아니다 — 워크플로 종류·advisor 설정 시점이 섞여 있다. 문구 실린 실행에서 advisor 가 다시 보이면 이 규칙의 보고 대상이다.
+5. 워크플로 실행 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --wf <runId>` 의 advisor 카운트와 `advisor_stalled` 를 확인하고, **advisor > 0 이거나 advisor_stalled > 0 이면 결과 보고에 적는다**(advisor 열은 결과가 온 호출만 세어 스톨 run 을 0 으로 읽는다). 워커 쪽을 끄는 네이티브 수단은 없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check against their own model"*(code.claude.com/docs/en/advisor, 2026-09-22 대조). `advisorModel: "fable"` 이면 opus·sonnet 워커가 페어링을 통과해 상속하므로, 억제는 "advisor 도 호출하지 않는다" 문구뿐이다 — 각 워크플로 `OVERRIDE` 상수 · `guides/skill-authoring.md` §12 OVERRIDE 표준 · (2026-12 부터) Lead 가 직접 띄우는 에이전트 정의에 있고, `scripts/check_wf_advisor_ban.py` 는 세 곳의 문구 **누락**만 막는다. 효과 관측(2026-09-25, `fz_wf_metrics.py` 로 워크플로 125회 전수): 워크플로 `OVERRIDE` 문구가 실린 실행 20회·워커 87개 → advisor **0회** / 문구 없는 실행 102회(워커 기록 없는 3회는 측정 불가로 제외)·워커 519개 → advisor 403회(64회 실행, 63%). 비교한 것은 호출 수뿐이다 — 완료 시간·결과 품질은 비교하지 않았다. ⚠️ 무작위 대조가 아니다 — 워크플로 종류·advisor 설정 시점이 섞여 있다. 문구 실린 실행에서 advisor 가 다시 보이면 이 규칙의 보고 대상이다. 사용자가 settings 에 SubagentStart 훅을 두면 그 additionalContext 로 같은 지시를 하위 에이전트 전체(Workflow 워커 포함)에 실을 수 있다 — 플러그인은 이 훅을 설치하지 않고, 문맥 주입이지 호출 차단이 아니다(2026-12-19 실측: 주입받은 워커 4개 advisor 0).
 
 ### Kill-Switch 실행 절차
 
@@ -145,6 +146,10 @@
 > Hook은 fz 파일 밖이므로 "권고"로만 제시. 참고: Carlini "환경 설계 > 직접 감독"
 
 > **결정론적 안전 강제 원칙** (서베이 안전 테마, 2026-07 추가 — fz 트리거 ID T8과 무관): "거버넌스 제약(누가 인가·무엇이 제한·누구 지시 우선)은 결정론적 런타임 변수이므로 LLM이 아니라 실행 훅이 강제해야 한다." [외부: harness-paper §4-H, Harness-MU arXiv 2606.21856 — 원 논문 미대조]. fz 고유 ⛔ 규칙(git 사용자 관리·팀 스킬 필수 등)은 현재 프롬프트 soft-enforcement에 의존한다. 신뢰성-필수 제약의 결정론적 훅 승격은 `settings.json` 소유자(사용자) 결정 사항이며, 훅 템플릿은 `examples/hooks.json.example` 참조. ⛔ Claude는 훅 설치·설정 변경을 명시 합의 없이 지시·실행하지 않는다(팀 공유 영역 규율).
+
+## /fz 본문 운반 비용
+
+`/fz` 본문(한 벌 약 1.3만 토큰)은 부른 세션에서 compact 마다 다시 실리고, 같은 구간에서 `/fz` 를 다시 부르면 한 벌이 겹쳐 실린다 — 30일 대화록(2026-12)에서 `/fz` 본문 첫 주입 211회 중 154회(73%)가 겹친 것이었다. 부르는 쪽은 거의 사용자다(최근 30일 `/fz` 호출 전체: 사용자 슬래시 376 · 모델 Skill 호출 11) — Skill 도구 훅이 닿는 몫은 작다. ⛔ Skill 재호출 거부 훅은 두지 않는다 — 거부된 호출에는 PostToolUse 가 오지 않아 fz-guard 의 Phase 4 창이 열리지 않고, compact 로 본문이 잘린 뒤에도 거부해 규칙을 잃는다. 사용자 슬래시를 막으면 그 메시지의 요청이 함께 사라진다. 하위 스킬은 지금처럼 Read 로 읽는다(`skills/fz/SKILL.md` § 5.1) — Skill 로 부른 본문은 compact 마다 다시 실린다.
 
 ## 변경 통제
 
