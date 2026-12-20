@@ -363,6 +363,36 @@ def signal_copy(line):
     return len(SIGNAL.findall(line)) >= 4
 
 
+def author_paths(t):
+    """A6 — 출하 폴더에서 실행자 홈 경로를 담은 파일(트리 상대 경로).
+    홈 경로는 실행 시점에 구한다 — 저자 경로를 이 파일에 리터럴로 두면 검사기 자신이 그 경로를 싣는다.
+    바이트코드 캐시는 출하되지 않고(.gitignore) 컴파일한 소스의 절대 경로를 담는다 — 읽으면 홈 아래 저장소에서 늘 걸린다(F-1201)."""
+    me = f"{Path.home()}/"
+    return [p.relative_to(t).as_posix() for d in ("skills", "modules", "guides", "scripts", "workflows", "agents")
+            for p in (t / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+            and me in p.read_text(encoding="utf-8", errors="replace")]
+
+
+def cell_a6_cache():
+    """A6 판정 함수의 두 경계(F-1201) — 합성 트리라 --tree 와 무관하다(--expect-fail 기본 목록에서 뺀다).
+    음성: 캐시(__pycache__/*.pyc)에만 홈 경로 → 걸리지 않는다. 양성: 출하 소스에 홈 경로 → 그 파일 하나만 걸린다."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d)
+        (t / "scripts" / "__pycache__").mkdir(parents=True)
+        (t / "scripts" / "__pycache__" / "x.cpython-314.pyc").write_text(f"{Path.home()}/x\n", encoding="utf-8")
+        (t / "scripts" / "y.pyc").write_text(f"{Path.home()}/y\n", encoding="utf-8")
+        if author_paths(t):
+            raise Fail(f"A6 경계 음성: 바이트코드 캐시를 읽는다 — {author_paths(t)}")
+        (t / "scripts" / "zz_author.py").write_text(f"# {Path.home()}/p\n", encoding="utf-8")
+        got = author_paths(t)
+        if got != ["scripts/zz_author.py"]:
+            raise Fail(f"A6 경계 양성: 출하 소스의 홈 경로를 {got} 로 잡았다(기대 scripts/zz_author.py)")
+
+
+TREE_FREE = {"a6-cache"}   # 합성 입력만 재는 셀 — 옛 트리 음성 대조(--expect-fail)의 기본 목록에 넣지 않는다
+
+
 def cell_anti():
     # 판정 함수 자체의 대조 — 위반 문구는 잡고 정상 문구는 통과시켜야 한다
     controls = [
@@ -397,10 +427,7 @@ def cell_anti():
     if a4:
         raise Fail(f"A4 full 모드 강제: {', '.join(a4)}")
     absent("skills/fz-review/SKILL.md", ["review-arch 단독"])
-    # 실행자 홈 경로를 실행 시점에 구한다 — 저자 경로를 이 파일에 리터럴로 두면 검사기 자신이 그 경로를 싣는다
-    me = f"{Path.home()}/"
-    home = [p.relative_to(tree).as_posix() for d in ("skills", "modules", "guides", "scripts", "workflows", "agents")
-            for p in (tree / d).rglob("*") if p.is_file() and me in p.read_text(encoding="utf-8", errors="replace")]
+    home = author_paths(tree)
     if home:
         raise Fail(f"A6 저자 경로: {', '.join(home[:3])}")
     mg = read("scripts/mode_gate.py")
@@ -449,11 +476,12 @@ CELLS = {
     "fz-phase4": cell_fz_phase4,
     "perms": cell_perms,
     "anti": cell_anti,
+    "a6-cache": cell_a6_cache,
     "gpt-off": cell_gpt_off,
     "gpt-cond": cell_gpt_cond,
 }
 
-names = sel if sel is not None else list(CELLS)
+names = sel if sel is not None else [n for n in CELLS if not (expect_fail and n in TREE_FREE)]
 unknown = [n for n in names if n not in CELLS]
 if unknown:
     print(f"UNRUN  모르는 셀: {', '.join(unknown)} — 등록: {', '.join(CELLS)}"); sys.exit(2)
