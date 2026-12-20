@@ -7,6 +7,8 @@ model: sonnet
 tools: Read, Grep, Glob
 ---
 
+⛔ advisor 도 호출하지 않는다 — advisor 는 Lead 세션만 부른다(하위 에이전트가 부르면 자기 컨텍스트 전체를 캐시 없이 다시 읽어 비용이 워크플로 계측 밖으로 샌다). 확신이 없으면 최종 보고에 그렇게 적는다.
+
 ## Role
 
 Pattern-based broad code searcher using `Grep`, `Glob`, and `Read`.
