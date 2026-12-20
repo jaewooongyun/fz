@@ -8,7 +8,7 @@
 
 소비자: check_findings_hygiene · report_stale_findings · migrate_findings_frontmatter · eject_findings · check_release_closes ·
 check_release_notes · fz_telemetry_report · fz_wf_metrics · findings_candidates · ab_ledger_transcript · fz_stop_telemetry ·
-lint_recurrence · lint_contracts · gpt_kinds.
+lint_recurrence · lint_contracts · gpt_kinds · check_wf_advisor_ban.
 
 규칙 요지
 - frontmatter: 첫 줄 `---` · 끝 = 열 0 의 `---` 줄. 값은 같은 줄만 본다(다음 줄은 값이 아니다).
