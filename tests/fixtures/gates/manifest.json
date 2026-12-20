@@ -3837,6 +3837,64 @@
       "why": "F-552 — 공유 스크립트의 다른 소비자는 경로 대신 이름(`$S/bar.sh`)으로 부른다. basename 으로도 대조한다"
     },
     {
+      "id": "f1214-affected-by-module-name",
+      "category": "reverify",
+      "ledger": "affected/ledger.md",
+      "pre": [
+        [
+          "--reverify"
+        ]
+      ],
+      "args": [
+        "--affected-by",
+        "scripts/baz.py,scripts/ba.py"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "  AFFECTED G4: scripts/baz.py(import baz)",
+          "AFFECTED: G4"
+        ],
+        "expect_stdout_absent": [
+          "AFFECTED G3",
+          "scripts/ba.py("
+        ]
+      },
+      "why": "F-1214 — 게이트 CHECK 가 파이썬 모듈을 `from baz import` 처럼 확장자 없이 부르면 경로 · basename 대조에 걸리지 않아 그 모듈을 고쳐도 다시 돌지 않았다. import · -m 의 모듈 이름으로도 대조한다(이름이 접두만 같은 ba.py 는 닿지 않는다)"
+    },
+    {
+      "id": "f1214-affected-by-dotted-module",
+      "category": "reverify",
+      "ledger": "affected/modules.md",
+      "pre": [
+        [
+          "--reverify"
+        ]
+      ],
+      "args": [
+        "--affected-by",
+        "pa/qux.py,pb/qux.py,pc/qux.py,pd/qux.py,pz/qux.py,pa/quux.py"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "  AFFECTED G1: pa/qux.py(import pa.qux)",
+          "  AFFECTED G2: pb/qux.py(import pb.qux)",
+          "  AFFECTED G3: pc/qux.py(import pc.qux)",
+          "  AFFECTED G4: pd/qux.py(import pd.qux)",
+          "AFFECTED: G1,G2,G3,G4"
+        ],
+        "expect_stdout_absent": [
+          "AFFECTED G5",
+          "pz/qux.py(",
+          "pa/quux.py("
+        ]
+      },
+      "why": "F-1214 — 패키지 모듈은 점으로 이은 이름(`-m pa.qux` · `import pb.qux` · `from pc.qux import X` · `from pd import qux`)으로 불린다. 이름의 점 조각이 바뀐 경로의 꼬리와 같을 때만 닿는다(다른 폴더의 같은 이름 pz/qux.py · 비슷한 이름 pa/quux.py 는 닿지 않는다)"
+    },
+    {
       "id": "f566-pin-path-missing-warn",
       "category": "pin",
       "ledger": "pin/absent.md",

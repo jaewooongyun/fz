@@ -3086,6 +3086,7 @@ def affected_by(ledger: Ledger, spec: str) -> int:
 
     F-349: 뒤 Step 이 앞 Step 게이트의 근거 코드를 옮겨도 그 게이트는 다시 돌지 않았다.
     F-552: 공유 스크립트는 다른 소비자 게이트가 경로 대신 이름(`"$S/x.sh"`)으로 부른다 — basename 으로도 대조한다.
+    F-1214: 파이썬 모듈은 `python3 -c 'from x import …'` 처럼 확장자 없이 부른다 — `.py` 는 import · -m 의 모듈 이름(점 이름의 조각이 경로 꼬리와 같을 때)으로도 대조한다.
     """
     files = [f.strip() for f in spec.split(",") if f.strip()]
     if not files:
@@ -3107,6 +3108,24 @@ def _seg_in(name: str, text: str) -> bool:
     return bool(name) and re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", text) is not None
 
 
+_FROM_IMPORT = re.compile(r"\bfrom\s+([A-Za-z_][\w.]*)\s+import\s+\(?[ \t]*([\w \t,]+)")
+_IMPORT = re.compile(r"\bimport\s+([A-Za-z_][\w.]*(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*)*)")
+_RUN_MODULE = re.compile(r"(?<![\w-])-m\s+([A-Za-z_][\w.]*)")
+
+
+def _module_refs(hay: str) -> set:
+    """글 안의 파이썬 모듈 참조(점 이름) — `from a.b import c` 는 a.b 와 a.b.c(하위 모듈일 수 있다), `import a.b` · `-m a.b` 는 a.b (F-1214)."""
+    refs = set()
+    for mod, names in _FROM_IMPORT.findall(hay):
+        refs.add(mod)
+        refs.update(f"{mod}.{n.split()[0]}" for n in names.split(",") if n.split())
+    rest = _FROM_IMPORT.sub(" ", hay)   # from 절의 import 뒤 이름을 모듈로 다시 읽지 않는다
+    for group in _IMPORT.findall(rest):
+        refs.update(x.strip() for x in group.split(","))
+    refs.update(_RUN_MODULE.findall(rest))
+    return refs
+
+
 def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     """바뀐 파일 가운데 이 게이트의 CHECK · CRITERION · PIN 에 경로나 basename 으로 닿은 것 — `파일(닿은 글자)` 목록(F-349 · F-552).
 
@@ -3115,13 +3134,19 @@ def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     """
     hay = " ".join(gate.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
     where = hay + " " + gate.attrs.get("CWD", "")   # `CWD:` 로 폴더를 정한 게이트는 CWD 가 부모 폴더 이름을 준다
-    why = []
+    why, refs = [], None
     for f in files:
         toks = [f]
         base = os.path.basename(f.rstrip("/"))
         if base and base != f and (not need_parent or _seg_in(os.path.basename(os.path.dirname(f.rstrip("/"))), where)):
             toks.append(base)
         m = next((t for t in toks if t in hay), None)
+        if not m and not need_parent and base.endswith(".py"):   # 모듈 이름의 점 조각이 경로 꼬리와 같으면 닿는다(pkg/baz.py ← baz · pkg.baz)
+            refs = _module_refs(hay) if refs is None else refs
+            parts = f.rstrip("/")[:-3].split("/")
+            parts = parts[:-1] if parts[-1] == "__init__" else parts
+            hit = sorted((r for r in refs if r.split(".") == parts[-len(r.split(".")):]), key=lambda r: (-len(r), r))   # 긴 이름 먼저 · 같으면 글자 순(출력이 실행마다 같다)
+            m = f"import {hit[0]}" if hit else None
         if m:
             why.append(f"{f}({m})")
     return why
@@ -4142,7 +4167,7 @@ def _dispatch(argv, quiet: bool = False) -> int:
     parser.add_argument("--verdict-check", metavar="RESPONSE_JSON",
                         help="verify-gates 응답이 원장을 전수 판정했는지 대조 (게이트 수·id 집합·summary 합계)")
     parser.add_argument("--affected-by", metavar="FILES",
-                        help="쉼표로 구분한 바뀐 파일 — 그 경로 · basename 을 CHECK · CRITERION · PIN 에 담은 충족 게이트 id (읽기 전용 · F-349 · F-552)")
+                        help="쉼표로 구분한 바뀐 파일 — 그 경로 · basename(.py 는 import 모듈 이름도) 을 CHECK · CRITERION · PIN 에 담은 충족 게이트 id (읽기 전용 · F-349 · F-552)")
     parser.add_argument("--record", metavar="RECORD_JSON",
                         help="--verdict-check 통과 응답의 accept 게이트 계약을 검증 기록에 병합한다 — --prompt-file 에 원장 본문이 "
                              "글자 그대로 있을 때만(F-826)")
