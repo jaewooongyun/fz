@@ -6,6 +6,7 @@
    추천 임계는 **이 파일이 정본**이다 — modules/mode-gate.md 는 언제 묻고 무엇을 보이는지(계약)를, 이 파일은 숫자를 가진다.
 ⛔ full 은 "큼 AND 복잡" 일 때만 추천한다 — 한 절만 채우면 light. 추천이 full 일 때만 묻고 light · 측정 불가는 묻지 않는다
    (언제 묻나 정본 modules/mode-gate.md). 임계는 초기값이고 실사용으로 고친다.
+   plan 은 큼인데 복잡을 판정할 수 없으면(루트 없는 경로가 남고 모듈 하한이 임계 미만) light 로 새지 않게 full 로 내 묻는다(F-1196).
 ⛔ 측정 실패를 "작다 → light" 로 읽지 않는다 — git 실패 · 빈 diff 는 exit 2 UNRUN 이고 recommend 는 null 이다
    (호출자는 light 로 진행하되 '측정 불가' 를 통보한다 — 추천이 있었던 것처럼 적지 않는다).
 
@@ -44,6 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # 리뷰 계열 — Workflow 시간은 입력 크기에 약하게만 반응한다. 그래서 임계는 시간이 아니라 "여러 렌즈가 볼 가치" 기준이다
 # ⛔ review · peer · plan · code 는 full = 큼 AND 복잡(and_rule). 한 절만 크면 light — full 은 몇 배 느린데 품질 차이가
 #    작았다(사용자 결정 2026-11-12 · OR 결합에서 peer 48건 중 15건이 full 추천 → AND 에서 1건)
+#    예외: plan 은 큼인데 루트 없는 경로 때문에 복잡을 판정할 수 없으면 full 로 내 묻는다(rec_plan · F-1196)
 REVIEW_LINES_FULL = 1000    # 큼 — 유효 줄(생성 파일 제외)
 REVIEW_FILES_FULL = 20      # 복잡 — 넓게 퍼진 변경
 PEER_RISK_FULL = 2          # 복잡 — risk_scan.py 의 위험 카테고리 수 · 승격 대입이 아니라 추천 근거
@@ -130,7 +132,8 @@ def repo_relative(p: str) -> tuple[str, str] | None:
     절대경로는 가장 가까운 `.git`(폴더 · 파일 — 워크트리) 조상이 루트다. 못 찾으면 None(루트 불명). 상대경로의 루트는 "".
     ⛔ 입력 경로들의 공통 조상을 루트로 쓰지 않는다 — 그러면 같은 파일도 함께 적힌 경로에 따라 모듈 수가 달라진다.
     - Important: 입력 규약 — 상대경로 줄은 한 저장소 기준이고 다른 저장소는 절대경로로 적는다. 절대 루트가 하나면 상대경로를
-      그 저장소로 읽는다. 절대 루트가 여럿인데 상대경로가 섞이면 어느 저장소인지 몰라 모듈 수를 미상으로 둔다(rec_plan).
+      그 저장소로 읽는다. 절대 루트가 여럿인데 상대경로가 섞이면 어느 저장소인지 몰라 그 상대경로를 루트 없는 경로로 센다 — 모듈 수는
+      루트를 찾은 경로로만 센 하한이다(rec_plan · F-1196).
       ⛔ cwd 로 풀지 않는다 — 같은 read-scope 가 실행 위치에 따라 다른 값을 낸다.
     - Note: 입력은 rec_plan 이 `posixpath.normpath` 로 접은 줄이다 — `./a` · `x/../a` · `a` 가 한 파일이다(F-591).
     """
@@ -171,15 +174,28 @@ def rec_plan(files: list, new_arch: bool) -> tuple[dict, str, list]:
     multi = len({pr[0] for pr in pairs if pr and pr[0]}) > 1
     # 절대 루트가 여럿이면 상대경로는 귀속 불가(입력 규약 밖) — 절대경로의 같은 상대경로와 겹치면 별칭으로 보고 한 번만 센다
     abs_rels = {pr[1] for pr in pairs if pr and pr[0]}
-    loose = multi and any(pr and not pr[0] for pr in pairs)
     uniq = {(pr if multi else pr[1]) if pr else f for f, pr in zip(raw, pairs) if not (multi and pr and not pr[0] and pr[1] in abs_rels)}
-    mods = None if None in pairs or loose else len({(pr[0] if multi else "", module_of(pr[1])) for pr in pairs if module_of(pr[1])})
-    m = {"files": len(uniq), "modules": mods, "new_architecture": new_arch}
+    # F-1196 — 루트 없는 경로 하나가 모듈 수 전체를 버리면 섞인 readScope 가 늘 light 로 샜다. 모듈은 루트 찾은 경로로만 센 하한이다
+    #   루트 없음 = `.git` 없는 절대경로 · 절대 루트 여럿일 때의 상대경로(귀속 불가 — 별칭도 어느 저장소 것인지 몰라 센다. 파일 수에서만 한 번으로 접는다)
+    unrooted = len({f if pr is None else pr for f, pr in zip(raw, pairs) if pr is None or (multi and not pr[0])})
+    rooted = [pr for pr in pairs if pr and (pr[0] or not multi)]
+    # 루트 찾은 경로 없이 루트 없는 경로만 있으면 null — 빈 입력은 지금처럼 0
+    mods = len({(pr[0] if multi else "", module_of(pr[1])) for pr in rooted if module_of(pr[1])}) if rooted or not unrooted else None
+    m = {"files": len(uniq), "modules": mods, "unrooted": unrooted, "new_architecture": new_arch}
     mod_hit = mods is not None and mods >= PLAN_MODULES_FULL
-    why_none = ".git 없는 절대경로" if None in pairs else "절대 루트 여럿 + 상대경로 — 상대경로의 저장소"
-    mod_txt = f"모듈 수 미상({why_none} — 루트 불명)" if mods is None else f"모듈 {cmp(mods, PLAN_MODULES_FULL)}"
+    if mods is None:
+        mod_txt = f"모듈 수 미상(.git 없는 절대경로 {unrooted} — 루트 불명)"
+    elif unrooted:
+        mod_txt = f"모듈 하한 {cmp(mods, PLAN_MODULES_FULL)}(루트 없는 경로 {unrooted} 제외)"
+    else:
+        mod_txt = f"모듈 {cmp(mods, PLAN_MODULES_FULL)}"
     rec, why = and_rule((m["files"] >= PLAN_FILES_FULL, f"readScope 파일 {cmp(m['files'], PLAN_FILES_FULL)}"),
                         (mod_hit or new_arch, f"{mod_txt} · {'새 아키텍처 결정' if new_arch else '새 아키텍처 아님'}"))
+    if m["files"] >= PLAN_FILES_FULL and not (mod_hit or new_arch) and unrooted:
+        # 큼인데 하한이 복잡을 못 채웠고 루트 없는 경로가 남았다 — 그 경로가 모듈을 채울 수 있어 복잡을 정할 수 없다. 새 추천 값을 만들지 않고
+        #   full 로 내 기존 묻기 경로로 보낸다(modules/mode-gate.md § 언제 묻나 6 · 질문할 수 없으면 4 — light + 추천 full 보존). 큼 절은 and_rule 이 낸 그대로 둔다
+        rec, why[1] = "full", (f"복잡 판정 불가 — 모듈 하한 {mods or 0} · 루트 없음 {unrooted}"
+                               "(.git 없는 절대경로 · 절대 루트 여럿일 때의 상대경로) · 새 아키텍처 아님")
     return m, rec, why
 
 
@@ -486,8 +502,9 @@ def self_test() -> int:
         o_two = plan([str(repo / p) for p in rel3] + [str(repo2 / p) for p in rel3])
         check("두 저장소 같은 상대경로 → 파일 6 · 모듈 6", o_two["metrics"]["files"] == 6 and o_two["metrics"]["modules"] == 6, o_two)
         o_loose = plan([str(repo / p) for p in rel3] + [str(repo2 / p) for p in rel3] + rel3)
-        check("절대 루트 둘 + 상대 별칭 → 파일 6 · 모듈 null(루트 불명)",
-              o_loose["metrics"]["files"] == 6 and o_loose["metrics"]["modules"] is None and "루트 불명" in o_loose["reasons"][1], o_loose)
+        check("절대 루트 둘 + 상대 별칭 → 파일 6 · 모듈 하한 6 · 루트 없음 3(별칭도 어느 저장소 것인지 모른다 · F-1196)",
+              o_loose["metrics"]["files"] == 6 and o_loose["metrics"]["modules"] == 6 and o_loose["metrics"]["unrooted"] == 3
+              and o_loose["recommend"] == "light" and "모듈 하한 6 ≥ 5" in o_loose["reasons"][1], o_loose)
         # F-591 — 별칭(`./` · `x/../` · `/./`)은 문자열 정규화로 한 파일이다. 서로 다른 파일 · 다른 저장소의 같은 상대경로는 그대로 따로 센다
         o_alias = plan(["scripts/mode_gate.py", "./scripts/mode_gate.py", "scripts/../scripts/mode_gate.py"])
         check("상대 별칭 셋(./ · x/../) → 파일 1 · 모듈 1", o_alias["metrics"]["files"] == 1 and o_alias["metrics"]["modules"] == 1, o_alias)
@@ -499,13 +516,53 @@ def self_test() -> int:
         check("절대 별칭(/./ · /x/../) · 상대 별칭 → 파일 1 · 모듈 1",
               o_abs_alias["metrics"]["files"] == 1 and o_abs_alias["metrics"]["modules"] == 1, o_abs_alias)
         o_two_alias = plan([str(repo / p) for p in rel3] + [f"{repo2}/./{p}" for p in rel3] + [f"./{p}" for p in rel3])
-        check("두 저장소(한쪽 /./ 별칭) + 상대 별칭 → 파일 6 · 모듈 null",
-              o_two_alias["metrics"]["files"] == 6 and o_two_alias["metrics"]["modules"] is None, o_two_alias)
+        check("두 저장소(한쪽 /./ 별칭) + 상대 별칭 → 파일 6 · 모듈 하한 6 · 루트 없음 3",
+              o_two_alias["metrics"]["files"] == 6 and o_two_alias["metrics"]["modules"] == 6 and o_two_alias["metrics"]["unrooted"] == 3, o_two_alias)
+        # F-1196 — 이 셀은 '모듈 null → light' 로 결함을 의도로 고정했었다. 루트 없는 경로만으로는 복잡을 정할 수 없다 → 판정 불가 · full(묻기로)
         o_nogit = plan([str(t / "norepo" / f"pkg/m{i % 5}/f{i}.md") for i in range(30)])
-        check(".git 없는 절대경로 → 모듈 null · 새 아키텍처 아니면 light",
-              o_nogit["metrics"]["modules"] is None and o_nogit["recommend"] == "light" and "루트 불명" in o_nogit["reasons"][1], o_nogit)
+        check(".git 없는 절대경로 30 → 모듈 null · 루트 없음 30 · 판정 불가 → full",
+              o_nogit["metrics"]["modules"] is None and o_nogit["metrics"]["unrooted"] == 30 and o_nogit["recommend"] == "full"
+              and "판정 불가 — 모듈 하한 0 · 루트 없음 30" in o_nogit["reasons"][1], o_nogit)
         check(".git 없는 절대경로 · 30 · 새 아키텍처 → full",
               plan([str(t / "norepo" / f"x/f{i}.md") for i in range(30)], "yes")["recommend"] == "full")
+        # F-1196 섞인 입력 — 모듈은 루트 찾은 경로로 센 하한이다. 하한이 임계를 채우거나 파일이 임계 미만이면 판정이 정해지고,
+        #   파일 ≥ 임계 · 하한 < 임계 · 루트 없는 경로가 남으면 판정 불가(full)다. 경계 = 파일 29/30 · 하한 4/5
+        nog4 = [str(t / "norepo" / f"q{i}/f.md") for i in range(4)]
+
+        def in_repo(n, k):
+            return [str(repo / f"pkg/m{i % k}/f{i}.md") for i in range(n)]
+
+        def undecided(o):
+            return any("판정 불가" in r for r in o["reasons"])
+
+        o_low5 = plan(in_repo(26, 5) + nog4)
+        check("섞인 입력 · 파일 30 · 하한 5 · 루트 없음 4 → full(하한이 정함)",
+              o_low5["metrics"]["files"] == 30 and o_low5["metrics"]["modules"] == 5 and o_low5["metrics"]["unrooted"] == 4
+              and o_low5["recommend"] == "full" and not undecided(o_low5) and "모듈 하한 5 ≥ 5" in o_low5["reasons"][1], o_low5)
+        o_low4 = plan(in_repo(26, 4) + nog4)
+        check("섞인 입력 · 파일 30 · 하한 4 · 루트 없음 4 → 판정 불가 → full(큼 절은 and_rule 그대로)",
+              o_low4["metrics"]["files"] == 30 and o_low4["metrics"]["modules"] == 4 and o_low4["metrics"]["unrooted"] == 4
+              and o_low4["recommend"] == "full" and o_low4["reasons"][0].startswith("큼 충족")
+              and "판정 불가 — 모듈 하한 4 · 루트 없음 4" in o_low4["reasons"][1], o_low4)
+        o_f29 = plan(in_repo(25, 4) + nog4)
+        check("섞인 입력 · 파일 29 · 하한 4 · 루트 없음 4 → light(파일 미달이 정함)",
+              o_f29["metrics"]["files"] == 29 and o_f29["recommend"] == "light" and not undecided(o_f29) and "큼 미충족" in o_f29["reasons"][0], o_f29)
+        o_arch = plan(in_repo(26, 4) + nog4, "yes")
+        check("섞인 입력 · 파일 30 · 하한 4 · 새 아키텍처 → full(판정 불가 아님)", o_arch["recommend"] == "full" and not undecided(o_arch), o_arch)
+        o_whole = plan(in_repo(30, 1))
+        check("루트 찾은 경로뿐 · 파일 30 · 모듈 1 → light · 루트 없음 0(완결 입력)",
+              o_whole["metrics"]["modules"] == 1 and o_whole["metrics"]["unrooted"] == 0 and o_whole["recommend"] == "light" and not undecided(o_whole), o_whole)
+        o_rel = plan(one_mod)
+        check("단일 저장소 상대경로 30 · 모듈 1 → 루트 없음 0 · light(판정 불가 아님)",
+              o_rel["metrics"]["unrooted"] == 0 and o_rel["metrics"]["modules"] == 1 and o_rel["recommend"] == "light" and not undecided(o_rel), o_rel)
+        o_multi = plan([str(repo / f"pkg/m{i % 2}/f{i}.md") for i in range(15)]
+                       + [str(repo2 / f"pkg/m{i % 2}/g{i}.md") for i in range(14)] + ["z/y/f.md"])
+        check("절대 루트 둘 + 귀속 불가 상대경로 · 파일 30 · 하한 4 · 루트 없음 1 → 판정 불가 → full",
+              o_multi["metrics"]["files"] == 30 and o_multi["metrics"]["modules"] == 4 and o_multi["metrics"]["unrooted"] == 1
+              and o_multi["recommend"] == "full" and undecided(o_multi), o_multi)
+        o_nalias = plan(in_repo(26, 4) + nog4 + [f"{t}/norepo/q0/./f.md", f"{t}/norepo/x/../q1/f.md"])
+        check("루트 없는 별칭(/./ · x/../) → 한 파일로 센다 · 파일 30 · 루트 없음 4",
+              o_nalias["metrics"]["files"] == 30 and o_nalias["metrics"]["unrooted"] == 4, o_nalias)
 
         def steps_file(n, cx=None, name="s"):
             return w(f"{name}.json", json.dumps({"steps": [dict({"id": f"S{i}"}, **({"complexity": cx} if cx else {})) for i in range(n)]}))

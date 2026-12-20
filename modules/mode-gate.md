@@ -42,9 +42,10 @@
 3. **신호어** — 아래 정본 목록의 말이 요청에 있으면 light
 4. **자율 모드 또는 질문 도구를 쓸 수 없는 실행** — 질문할 사람이 없다. 추천이 full 이어도 **light 로 진행**하고 결과에 `light 로 진행 — 추천 full · {reasons} · 질문 불가({사유})` 를 남긴다. 원래 추천은 [기록](#기록) `--recommended full` 로 보존한다. GPT 선택 질문도 같은 규칙이다 — 기존 선택(off 포함)은 그대로, 선택이 없으면 config(`modules/gpt-strategy.md` § 모델·effort 선택의 exit 4 동작)
 5. **추천 light · 측정 불가** — 묻지 않고 light 로 진행하고 한 줄 통보한다: `light 로 진행 — 추천 {light | 없음(측정 불가)} · {reasons} · 위험 {risk categories | 없음}`. 측정 불가는 추천이 아니다 — "추천 light" 로 적지 않는다
+   - 섞인 범위(fz-plan) — 저장소를 정할 수 없는 경로(`.git` 없음 · 절대 루트 여럿)가 섞이면 모듈 수는 루트를 찾은 경로로 센 하한이고 `metrics.unrooted` 가 그 경로 수다(파일 수에서 별칭으로 접힌 경로도 센다). 큼인데 하한 · 새 아키텍처로 복잡을 못 채우고 그 경로가 남으면 판정 불가다 — 사유 `판정 불가` 와 추천 full 로 6 에 간다(질문할 수 없으면 4 · F-1196)
 6. **추천 full** — 질문 **전에** `python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible` 로 4 인지 본다. exit 0(PROCEED)만 자율 → 4. exit 1(ASK) · 2(측정 실패) · 3(BLOCK)은 대화형으로 보고 [질문 형식](#질문-형식)대로 묻는다. 질문 도구가 없거나 거부 · 오류 · 빈 답이면 4 와 같다
 
-⛔ 묻는 이유는 "사용자만 줄 수 있는 입력"(시간·비용 선호)이다(`modules/lead-action-default.md` Genuine-Need Pause 셋째 조건). full 은 몇 배 느리므로 그 비용을 쓸지 묻는 자리는 큼 AND 복잡일 때뿐이다 — light 를 확인받는 질문은 승인 피로만 쌓는다.
+⛔ 묻는 이유는 "사용자만 줄 수 있는 입력"(시간·비용 선호)이다(`modules/lead-action-default.md` Genuine-Need Pause 셋째 조건). full 은 몇 배 느리므로 그 비용을 쓸지 묻는 자리는 큼 AND 복잡일 때뿐이다(plan 은 `판정 불가` 도 — 위 5 섞인 범위) — light 를 확인받는 질문은 승인 피로만 쌓는다.
 ⛔ "백그라운드 실행" 자체는 4 의 신호가 아니다 — bg 세션에서도 사용자가 답한다. 신호는 6 의 판정과 질문 도구 부재 · 거부 · 오류 · 빈 답이다.
 
 ## 신호어
