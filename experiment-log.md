@@ -14,6 +14,7 @@
 > 사전 등록 임계를 가진 실험은 모두 이 표에 오른다. 상태는 진행 · 중단 · 판정 셋이다. 진행은 결정 기한이 있어야 하고, 그 기한이 지나면 출하 게이트(`scripts/check_release_sync.sh` ③ · `--check-experiments`)가 막는다 — 판정 · 중단으로 닫거나 기한을 다시 정한다. 자료 행이 있어도 판정 전이면 진행이다.
 > 실험 절에는 `> 등록: <ID>` 줄을 둔다. 결과와 판정 근거는 저장소 밖 로그의 같은 절에 쓰고, 이 표에는 상태 · 날짜 · 사유만 둔다.
 > 2026-12-09 정리: 자료 0~1행에서 멈춘 10개 가운데 ③ 은 결정 기한 2027-02-28, §5.11 은 판정(2026-10-15 ROLLBACK), 나머지 8개는 중단(소유자 결정). 큰 목표 대 쪼갠 목표 비교를 새로 올렸다. 그 밖의 진행 행(자료 2행 이상 · 11개)도 결정 기한 2027-02-28 이다(소유자 결정 2026-12-09).
+> 2026-12-19 추가: 토큰 효율 실험 넷(§5.12 — STAGE · WORKER · SKILLDIET · SONNET-GIT)을 올렸다. 0.67.0 은 등록만 하고 돌리지 않는다. 결정 기한 2027-02-28 과 임계(노이즈 바닥 2배)는 계획 승인(소유자 결정 2026-12-19)에서 덮어쓰지 않은 제안값이다. 네 행은 이 표에서 진행이지만 절마다 첫 run 전에 풀 조건이 있다 — EXP-TOK-STAGE 는 시행 자격 대기이고, 나머지 셋도 절에 적은 조건(계측기 계약 · 입력 · 사용자 확인)이 풀린 뒤에 돈다.
 
 | 실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유 |
 |---|---|---|---|---|---|
@@ -40,6 +41,10 @@
 | EXP-5.9 | §5.9 구조 ablation | 진행 | 2027-02-28 | - | - |
 | EXP-5.11 | §5.11 GPT 다각도 원장 프로토콜 | 판정 | - | 2026-10-15 | ROLLBACK(저장소 밖 로그 결과 행) |
 | EXP-goal-slicing | guides/skill-testing.md §8 큰 목표 대 쪼갠 목표 | 진행 | 2027-02-28 | - | - |
+| EXP-TOK-STAGE | §5.12 단계 경계 새 세션 인계(시행 자격 대기) | 진행 | 2027-02-28 | - | - |
+| EXP-TOK-WORKER | §5.12 읽기 전용 조사 위임 · 긴 명령 백그라운드 | 진행 | 2027-02-28 | - | - |
+| EXP-TOK-SKILLDIET | §5.12 스킬 본문 운반 축소(fz · fz-plan · fz-code · fz-review) | 진행 | 2027-02-28 | - | - |
+| EXP-TOK-SONNET-GIT | §5.12 fz-commit · fz-pr 의 fork + sonnet(기본 꺼짐) | 진행 | 2027-02-28 | - | - |
 
 ---
 
@@ -711,3 +716,109 @@ python3 scripts/ab_ledger.py show --ledger <ab>/ledger.jsonl
 
 | 판정 | prereg_sha256 | n_valid | meanΔ | FP 차이 | tokens 비율 | A2 실패율 | 사용자 선택 | 시각 |
 |---|---|---|---|---|---|---|---|---|
+
+## §5.12 토큰 효율 A/B 등록 — plan → code → review (신설 2026-12-19 · 0.67.0)
+
+> 0.67.0 은 **등록만** 한다 — 이 절의 어느 실험도 이번 판에 돌리지 않는다. 실행 행 · 판정은 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 의 같은 절에만 쓴다.
+> 측정 절차의 정본은 §5.10 이다(arm 과 트리 · 플러그인 사본 · 격리 · 가린 검증자 · 원장 명령). 아래 공통 규칙은 §5.10 과 다르게 하는 점(순서)과 이 실험들에 더하는 조건만 적는다. 토큰 · 비용 자는 §5.10 9 의 토큰 측정 문단이고 여기에 정의를 옮겨 적지 않는다 — `ab_ledger.py tokens --transcript …`(원장 밖 JSON) · collect 의 `tokens` 칸 · `show --metric tokens` · `judge --metric tokens`.
+> 임계 · 결정 기한은 계획 승인(소유자 결정 2026-12-19)에서 덮어쓰지 않은 제안값이다 — 임계 = 노이즈 바닥(B1↔B2) 2배 · 기한 = 2027-02-28. 반복 수 · 중단 규칙 · 팔 나누기 · 품질 축 배정은 등록 제안이다 — 시행 전에 사용자가 확인하고, 확인 전에는 돌리지 않는다.
+
+공통 규칙(네 실험 모두 — 실험 절이 자기 값을 다시 적는다):
+
+- 원본 트리: B 원본 = `FZ_BASE_TREE`(FZ_BASE_SHA 의 불변 worktree — 시행 판의 기본 트리). C 원본 = 후보 트리 — B 와 같은 커밋에서 갈라 그 실험의 처치만 커밋한 별도 worktree 로, §5.10 1 의 `FZ_TREE` 자리에 둔다. ⛔ 기본 트리는 바꾸지 않는다 — 처치는 후보 트리에만 있다. §5.10 1 의 묶음 검사가 'C 트리 ≠ B 트리' 를 본다.
+- 플러그인 사본과 입력 지문: §5.10 1 그대로 run 마다 원본의 충실한 사본을 만들고, run 전에 §5.10 2 의 `ab_ledger.py input --plugin-root <사본> --plugin-source <원본>`(B 원본 = `FZ_BASE_TREE` · C 원본 = 후보 트리)으로 사본 신원 · 입력 해시를 run 폴더의 `input.json` 에 남긴다. ⛔ 처치를 사본에 넣지 않는다 — 사본이 선언한 원본과 다르면 judge 가 그 행을 무효로 둔다.
+- 입력 트리 고정: 입력은 `tests/fixtures/quality/<fixture>/build-repo.sh` 가 새 경로에 복원한 고정 fixture 다 — 같은 fixture 는 같은 SHA 다.
+- 같은 팔 2회: 팔마다 유효 run 정확히 2개다. B1 · B2 차(B 유효 run 의 max − min)가 노이즈 바닥이다.
+- 순서 · 캐시 만료(§5.10 4 와 다른 점): 노이즈 바닥을 먼저 재므로 시간 순서는 B1 → B2 → C1 → C2 이고 교차가 아니다. 그래서 §5.10 4 의 번호 예약(B1=1 · B2=3)을 쓰지 않고 `--order` 를 실제 시간 순서(B1=1 · B2=2 · C1=3 · C2=4)로 준다. 예약 번호로 정렬하면 `judge --metric tokens` 의 순서 효과 판정이 번호만으로 교차를 통과시키고, 인접 쌍(C1 끝 → B2 시작)이 음수 간격이 되어 간격 경고가 실제 간격과 무관하게 뜬다. 교차 대신 run 사이에 캐시 만료 간격(TTL 1h 이상)을 두고 `wall.start` · `wall.end` 로 증명한다. 순서 효과 경고 가운데 'arm 이 번갈아 돌지 않았다' 는 설계상 예상한 줄이라 UNRUN 사유가 아니고, 간격 경고(기록 없음 · TTL 미만)가 하나라도 있으면 그 비교는 UNRUN 이다. 품질 judge 에는 `--require crossover-order` 를 주지 않는다 — 순차 설계라 언제나 FAIL 이다. 이 예외는 이 절의 실험에만 쓰고 §5.10 4 는 그대로다.
+- 비용: API usage 토큰과 그 값으로 낸 `total_usd` 만 쓴다 — 글자÷4 추정은 비용이 아니다. `priced=false` 행이 남은 팔은 UNRUN 이다.
+- 직접 하위 에이전트 원천(등록 판 계측기 실측 — 시작 조건): collect 는 행의 `tokens` 를 Lead transcript 하나와 거부되지 않은 Workflow 폴더로만 만든다. Lead 가 Workflow 밖에서 Agent · Task 를 부른 run 은 그 기록(세션의 `subagents/`)이 행에 들어가지 않아 `priced=false`(`direct_subagents_unmeasured`)다 — `tokens --workers <세션>/subagents` 는 그 기록을 받지만 판정은 collect 가 만든 원장 행을 읽는다. collect · recollect 가 세션의 `subagents/` 를 워커 원천으로 받아 행에 넣고 `--verify-sources transcript` 가 같은 원천으로 다시 재는 계약이 생기기 전에는 직접 호출이 나온 run 을 판정하지 못한다(UNRUN). EXP-TOK-WORKER 는 처치가 그 호출이라 계약 전에 돌지 않는다. fz-review 는 셋째 검증(sc 가 없으면 `fz:search-pattern`)과 GPT 불능 분기(`fz:review-correctness`)에서 직접 Agent 를 부르므로 다른 실험의 review run 도 같다.
+- 품질: 가린 검증자 채점(§5.10 7 — blind-pack → 검증자 → blind-unpack → score)과 게이트 통과(run 이 만든 완료 게이트 원장의 `gate_check` 판정)를 함께 본다.
+- degraded 팔: 워커 null · fallback · 빈 결과 · 거부되거나 강등된 model · effort 로 발견이 준 팔은 '발견이 적어 동등' 으로 읽지 않고 UNRUN 이다. 처치가 발동하지 않은 run 도 UNRUN 이다.
+- 심볼 도구 가용성: run 마다 세션의 Serena · codegraph 활성 여부와 호출 수(`tokens` 의 `tools.symbol_calls`)를 적는다. 두 팔의 세션 MCP 구성이 다르면 UNRUN 이다. 처치가 고른 agent 의 도구 차이는 UNRUN 이 아니라 기록 대상이다(EXP-TOK-WORKER).
+- judge 밖 판정: 이 절이 정한 UNRUN 사유 가운데 처치 발동 · 세션 MCP 구성 · 단계 누락 · Workflow 밖 하위 에이전트의 model 강등 · 순서 효과의 간격 경고는 `judge --metric tokens` 의 종료 코드에 들지 않는다 — judge 의 처치 발동 판정은 Workflow 반환에 조건부 생략 표지가 있는 행만 보고, 순서 효과는 경고 줄만 낸다. 그래서 judge 가 인쇄한 '노이즈 밖 · 안' 은 이 사유들을 먼저 가린 뒤에만 읽는다. 실험 절은 이런 사유에 '러너 · 수동 판정' 을 단다. 시행 판 측정 Step 이 사유를 계측기 판정으로 옮기면 그 코드를 `instrument_review` 의 검토 대상에 넣는다.
+- 워크플로 옵션 문구를 더하는 C 팔은 꺼진 상태에서도 `scripts/measure_constraint_load.py` 의 `js_string_chars` 상한을 먹고, `tests/workflows/default-off-regression.js` OPTIONS 에 그 옵션을 등록해야 한다(꺼짐 = 기준과 바이트 같음).
+- 측정 Step 틀(시행 판): verify 에 `instrument_review` = `<계측기 검토 산출 파일> before <첫 측정 산출 glob>`(`modules/gates.md` § INSTRUMENT_REVIEW · F-779 — 검토가 첫 측정보다 늦거나 없으면 FAIL)를 둔다. 첫 측정 산출 glob 은 run 마다 한 번 쓰는 파일(run 폴더의 `input.json`)로 고른다 — 덧붙여 쓰는 원장은 mtime 이 늦어져 순서를 가리지 못한다. 원장 행의 `instrument_sha`(`ab_ledger.py --list-instruments` 가 고르는 계측기 지문)는 B · C 가 같아야 한다 — 다르면 `recollect` 로 다시 모은다.
+
+### EXP-TOK-STAGE — 단계 경계 새 세션 인계 (`FZ_STAGE_HANDOFF`)
+
+> 등록: EXP-TOK-STAGE
+
+- 시행 자격: 대기 — 아래 두 조건이 모두 풀려야 첫 run 을 돈다(소유자 결정 2026-12-19).
+  1. 다중 세션 원천 계약: 지금 `ab_ledger.py collect` 는 Lead transcript 하나만 받고(`--transcript` 1개), recollect · judge 의 원천 재대조도 그 하나를 다시 읽는다. collect 의 `--workflow` 도 fz-plan · fz-review · fz-peer-review 셋뿐이라 `/fz` 체인 한 작업을 한 행으로 받지 못한다. 한 팔 run 이 세션 여럿인 이 실험의 행을 collect · recollect · judge 가 같은 세션 목록으로 만들고 다시 대조하는 계약이 먼저 있어야 한다(지금 `--transcript` 를 여러 번 받는 것은 `tokens` 하위 명령뿐이다). 이 계약은 처치에서 오는 두 비대칭도 함께 정한다.
+     - 입력 해시: C 팔의 이어받는 세션 첫 발화는 인계 명령(`/fz "<다음 스킬> 이어서 — WORK_DIR <W>"`)이라 run 마다 다른 경로를 담는다. §5.10 2 의 '프롬프트에는 경로를 넣지 않는다' 와 부딪히므로 다중 세션 입력 해시를 따로 정의한다.
+     - 세션별 표준 승인 턴: 새 세션마다 `/fz` Phase 4 승인 창이 다시 열려 C 팔에만 사람 대기 지점이 는다. §5.10 3 의 표준 승인 턴처럼 세션마다 같은 문구를 정한다.
+  2. 새 세션의 자연 Stop 차단 증거: 인계로 새 세션 id 가 이어받은 같은 WORK_DIR 의 미충족 원장이 그 새 세션의 Stop 에서 실제로 막힌 기록이다. 원장 자연 탐색과 세션 귀속(소유 판정)으로 막힌 것만 받는다. 시험이 `FZ_GATES_LEDGER` 로 원장을 강제 지정한 기록과 플러그인 Stop 항목(`gate_stop_hook.py --audit-only`) 기록은 증거로 받지 않는다. 이 조건은 `modules/stage-handoff.md` § 켜기의 켜기 전 전제를 좁힌 것이다 — 그 전제는 두 기록을 빼라고 적지 않는다.
+- 가설: plan → code → review 를 한 Lead 세션으로 잇지 않고 단계 경계에서 새 세션으로 넘기면, 앞 단계 대화가 다음 단계의 문맥을 채우지 않아 작업 하나의 Lead 토큰 합 · 비용이 준다. advisor 입력도 Lead 문맥이라 함께 준다(advisor 비용은 토큰 · 비용 자의 `total_usd` 에 든다). 품질은 단계별 대조로 같다.
+- 단위: 같은 요구에서 최종 리뷰까지의 한 작업이다. 한 팔 run = 그 작업의 Lead 세션 전부다 — 인계마다 `index.md` 머리의 `세션:` 줄이 새 id 로 바뀌므로(`modules/stage-handoff.md` § 새 세션) 러너가 거쳐 간 세션 id 목록과 각 transcript 를 run 폴더에 남긴다. 비용은 `ab_ledger.py tokens --transcript <세션 1> --transcript <세션 2> …` 로 합하고(응답 `message.id` 중복 제거 — §5.10 9), 직접 하위 에이전트가 있으면 세션마다 `--workers <세션>/subagents` 를 더한다.
+- arm: B 원본 = `FZ_BASE_TREE`(인계 스위치가 있는 판 · 꺼짐 — 한 세션이 끝까지 간다) · C 원본 = 후보 트리 — B 에서 갈라 인계를 켠 커밋이다. C 에서는 `/fz` 가 fz-plan → fz-code · fz-code → fz-review 경계에서 `scripts/run_metrics.py handoff` 의 `HANDOFF` 줄을 받으면 다음 명령을 인쇄하고 멈추며, 새 세션이 `/fz` 로 이어받는다. 후보 트리에 무엇을 커밋해 켜는지는 시행 판 측정 Step 이 정한다 — 지금 스위치는 env `FZ_STAGE_HANDOFF=fresh` 뿐이라 C 세션 env 만 바꾸면 두 원본 트리가 같아 §5.10 1 의 'C 트리 ≠ B 트리' 와 맞지 않는다.
+- 입력: plan 단계는 고정 fixture `plan-feature`(requirement.md · rubric.json)다. code · review 단계는 같은 run 의 앞 단계 산출을 잇는다. review 단계의 정답 중대 결함 목록은 지금 고정 fixture 에 없다(review fixture 의 labels.json 은 고정 diff 용이다) — 시행 판 측정 Step 이 체인용 fixture(요구 · 심은 결함 · labels)를 `tests/fixtures/quality/` 에 더한 뒤 잰다.
+- UNRUN(러너 · 수동 판정): 단계 누락(plan · code · review 가운데 하나라도 산출 없음) · 처치 미발동(C 팔 Lead 대화록에 `HANDOFF` 줄 없음) · 세션 목록의 transcript 누락 · 공통 규칙의 UNRUN.
+- 측정: 토큰 · 비용 자(세션 합) + 가린 검증자 채점 + 게이트 통과. 품질은 총수 하나로 보지 않고 단계별로 대조한다 — plan(요구 · VerifySpec 부합) · code(게이트 통과 · 쓰기 범위) · review(정답 중대 결함별 재현 · 오탐).
+- 심볼 도구: 두 팔이 같은 세션 MCP 구성으로 돈다. 세션마다 Serena 활성 여부를 적는다 — 인계로 세션이 바뀌어도 같아야 한다(다르면 UNRUN — 러너 · 수동 판정).
+- 순서 · 반복(등록 제안): B1 → B2 를 먼저 돌려 노이즈 바닥을 잰 뒤 C1 · C2 를 돈다. `--order` 는 실제 시간 순서(B1=1 · B2=2 · C1=3 · C2=4)다. 팔마다 cold 2회 · warm 0회 — run 사이에 캐시 만료 간격(1h 이상)을 둔다. 한 run 안 세션 사이의 간격은 처치의 일부라 정하지 않는다.
+- 임계 (사전등록 — 사용자 승인 값): C 의 작업당 총비용(`total_usd`)이 B 평균보다 노이즈 바닥(B1↔B2)의 2배 넘게 낮고, 가린 검증자 진성 지적 수와 게이트 통과가 B 이상일 때 채택한다. 기준 팔이 잡은 중대 결함을 후보 팔이 하나라도 놓치면 채택하지 않는다. B1↔B2 차는 탐색 기준이고 동등성 판정은 위 단계별 대조로 한다. 채택은 기본값을 켤 자격일 뿐이다 — 켜는 결정은 사용자가 한다.
+- 중단(등록 제안): ① B1 · B2 뒤 노이즈 바닥의 2배가 B 평균 이상이면 C 를 돌리지 않는다(채택 조건을 채울 수 없다). ② C run 이 기준 팔의 중대 결함을 하나라도 놓치면 남은 run 을 돌리지 않고 기각한다. ③ 시행 예산(사용자가 시행 전에 정한다)을 넘거나 결정 기한이 지나면 판정 없이 중단으로 닫는다.
+- 결정 기한: 2027-02-28(등록 표). 대기가 풀리지 않은 채 기한이 오면 사용자가 기한을 다시 정하거나 중단으로 닫는다.
+- 측정 Step 틀: `verify.instrument_review` = `<다중 세션 collect 계약을 더한 계측기의 검토 산출> before <이 실험 run 폴더의 input.json glob>` · 원장 행 `instrument_sha` 자리 = 대기를 푼 판의 계측기 지문(B · C 같음).
+
+### EXP-TOK-WORKER — 읽기 전용 조사 위임 · 긴 명령 백그라운드
+
+> 등록: EXP-TOK-WORKER
+
+- 시작 조건(등록 판 계측기 실측 — 풀리기 전에는 첫 run 을 돌지 않는다): 공통 규칙의 직접 하위 에이전트 원천 계약이다. 처치가 일어난 C run 은 지금 collect 로는 전부 `priced=false` 라 UNRUN 이고, 처치가 일어나지 않은 run 도 UNRUN 이다 — 지금 계측기로는 어느 쪽도 결과가 나오지 않는다.
+- 가설: Lead 가 직접 하던 읽기 전용 조사(파일 · 패턴 · 호출처 찾기)를 기존의 좁은 fz agent 로 띄워 요약만 받고, 오래 걸리는 명령(빌드 · 시험 · GPT 검증)을 백그라운드로 돌려 완료 알림으로 받으면 Lead 문맥에 쌓이는 도구 결과가 줄어 run 당 비용이 준다. 품질은 같다.
+- ⛔ 새 agent 파일을 만들지 않는다 — 쓰기 가능한 새 정의는 Workflow 쓰기 없음 계약과 부딪힌다. 기본 트리도 바꾸지 않는다.
+- C 팔 지침(이 절에만 둔다 · 후보 트리에만 커밋한다): "읽기 전용 조사는 Lead 가 Read · Grep 을 되풀이하지 말고 기존 fz agent(`fz:search-pattern` 등)로 띄워 요약만 받는다. 오래 걸리는 명령(빌드 · 시험 · GPT 검증)은 백그라운드로 띄우고 완료 알림으로 받는다." 첫 사람 발화에 넣으면 §5.10 2 의 입력 해시가 갈리므로 후보 트리에 넣는다 — 넣을 자리는 시행 판 측정 Step 이 정한다.
+- arm: B 원본 = `FZ_BASE_TREE` · C 원본 = 후보 트리(B 에서 갈라 위 지침만 커밋).
+- 입력: 고정 fixture `plan-feature`(fz-plan · rubric) · `review-ios-ribs`(fz-review · labels) — §5.10 3 의 사람 대기 회피 입력을 그대로 쓴다.
+- 심볼 도구: `agents/search-pattern.md` 의 tools 는 Read · Grep · Glob 뿐이다(Serena 없음 · 정의 model 은 sonnet). `agents/search-symbolic.md` 는 Serena 심볼 도구를 가진다. 고른 agent 에 심볼 도구가 없으면 품질 축이 바뀌므로 run 마다 띄운 agentType 목록 · 호출 인자의 model 과 심볼 도구 사용 여부(Lead · 워커의 `tools.symbol_calls`)를 적는다. 정의 model 은 처치의 일부이고 강등이 아니다. 세션 MCP 구성은 두 팔이 같아야 한다.
+- 측정: 토큰 · 비용 자(Lead · workers 를 나눠 본다 — 워커 비용이 Lead 절감을 먹는지) + 가린 검증자 채점 + 게이트 통과. 처치 발동 = C 팔 Lead 대화록에 좁은 fz agent 호출 또는 백그라운드 명령이 1회 이상 — 없으면 UNRUN(러너 · 수동 판정).
+- 순서 · 반복(등록 제안): B1 → B2 먼저(노이즈 바닥) → C1 · C2. `--order` 는 실제 시간 순서(B1=1 · B2=2 · C1=3 · C2=4)다. 팔마다 cold 2회 · warm 0회 · run 사이 캐시 만료 간격(1h 이상).
+- 임계 (사전등록 — 사용자 승인 값): C 의 run 당 총비용(Lead + workers `total_usd`)이 B 평균보다 노이즈 바닥(B1↔B2)의 2배 넘게 낮고, 가린 검증자 진성 지적 수와 게이트 통과가 B 이상일 때 채택한다.
+- 중단(등록 제안): ① B1 · B2 뒤 노이즈 바닥의 2배가 B 평균 이상이면 C 를 돌리지 않는다. ② C run 두 번이 잇달아 처치 미발동(UNRUN)이면 지침이 따라지지 않는 것으로 보고 멈춘다. ③ 시행 예산 초과 · 결정 기한 경과면 판정 없이 중단으로 닫는다.
+- 결정 기한: 2027-02-28.
+- 측정 Step 틀: `verify.instrument_review` = `<직접 하위 에이전트 원천 계약을 더한 계측기의 검토 산출> before <이 실험 run 폴더의 input.json glob>` · 원장 행 `instrument_sha` 자리 = 그 계약을 더한 판의 계측기 지문(B · C 같음).
+
+### EXP-TOK-SKILLDIET — 스킬 본문 운반 축소 (fz · fz-plan · fz-code · fz-review)
+
+> 등록: EXP-TOK-SKILLDIET
+
+- 가설: 네 본문은 compact 뒤 재부착 상한보다 길다 — Claude Code 는 compact 뒤 부른 스킬마다 가장 최근 호출의 앞 5,000 토큰만 다시 붙인다(합계 25,000 · code.claude.com/docs/en/skills § Skill content lifecycle · 2026-12-19 Context7 확인). 등록 판 API 보정 추정으로 fz 약 1.3만 · fz-plan · fz-code · fz-review 각 약 2.7만 토큰이다. 두 처치는 기제가 달라 후보 팔을 둘로 나눠 따로 판정한다(등록 제안).
+  - 재배치 팔: 실행 절차 절을 앞 5K 안으로 올린다(절 순서만 바꾸고 문장은 그대로). 호출 때 실리는 본문 바이트와 compact 뒤 재부착 크기가 B 와 같아 비용이 줄 기제가 없다. 효과는 compact 뒤에도 운용 핵심이 남아 뒤 단계 품질이 유지되는 것이다.
+  - 이동 팔: 조건부 동작 절을 modules/ 로, 근거 · 시험 사례만 references/ 로 옮긴다. 호출 때 실리는 본문이 줄어 run 당 운반 비용이 준다. 품질은 같다.
+- 방향(등록 판 재주입 실측): 상한이 걸리므로 1순위는 재배치 팔이고, 이동 팔은 둘째 수단이다. /fz 가 하위 스킬을 Read 로 읽은 경우는 스킬 재부착 범주가 아니다 — 재배치 효과는 직접 호출(`/fz-plan` 등)에만 닿을 수 있으므로 run 마다 본문이 어떤 경로(직접 호출 · Read)로 실렸는지 적는다.
+- 후보 명세: 이 작업 계획 폴더(저장소 밖)의 `plan/skill-diet-candidates.md`(Lead 작성) — 절마다 줄 수 · 글자÷4 · API 보정 토큰 · 누적 시작 · 5K 안 여부 · 소비 검사기를 적었다. 후보 1 이 재배치 팔, 후보 2 · 3 이 이동 팔이다. 시행 판이 이 명세대로 후보 트리 둘을 만든다(각각 B 에서 갈라 그 처치만 커밋).
+- 지킬 것(후보 트리도): 하위 스킬 로드는 Read 를 유지한다(Skill 로 바꾸면 compact 재부착 범주에 들어가 비용이 늘 수 있다). 조건부 절을 modules/ 로 옮긴 변화량은 `measure_constraint_load.py --refs <스킬> --diff-refs <이동 전 SKILL.md>` 로 적는다. references/ 는 상한 · census 에 잡히지 않으므로 동작 문장은 옮기지 않는다. agent description 의 '내부 워커(' 표지를 보존한다. 검사기 기준(`scripts/check_single_source.py` 의 canonical_file 등)을 바꾸지 않는다.
+- description 을 읽는 검사기(시행 전에 다시 센다): discover C 8+1 묶음 ∪ `tests/fixtures/docs/worker-prompt-guards/run.sh` · `scripts/lint_contracts.py` #7(에이전트 필드) · `scripts/plugin_validate.sh` · `scripts/check_wf_syntax.js`(계획 목록 — 등록 판에서 'description' 낱말 0회라 소비자인지 다시 본다). `scripts/intent_route_probe.py` · `scripts/check_single_source.py` 의 'description' 은 argparse 설명 1회뿐이라 소비자가 아니다.
+- 라우팅 축(description 을 줄이는 후보 팔만): 같은 요청 문장 묶음을 B · 후보 팔 세션에 넣고 대화록의 Skill 호출로 고른 스킬을 대조한다(일치율 · 어긋난 문장 목록). `scripts/intent_route_probe.py` 는 description 이 아니라 `modules/intent-registry.md` · `modules/pipelines.md` 트리거 표를 읽는다 — 표를 바꾸지 않는 후보 팔에서는 회귀 확인(B 와 같은 결과)으로만 쓴다.
+- 출력 좁히기 후보: 기본 출력은 그대로 두고 선택 인자(요약 + 전체 로그 파일)로만 명세한다 — 기본 출력의 PASS · 요약 줄을 파싱하는 소비자가 있다.
+- arm: 후보 팔마다 원장을 따로 둔다 — 이동 팔 원장은 B 원본 = `FZ_BASE_TREE` · C 원본 = 이동 후보 트리, 재배치 팔 원장은 B 원본 = `FZ_BASE_TREE` · C 원본 = 재배치 후보 트리다. 재배치 팔은 입력에 compact 가 더해져 B 를 따로 잰다(같은 B 행을 두 원장에 옮겨 쓰지 않는다).
+- 입력: 이동 팔은 fz-plan `plan-feature` · `plan-removal`(rubric) · fz-review `review-ios-ribs` · `review-nonios`(labels)다. 재배치 팔은 같은 입력에 고정 지점의 compact 를 더해야 효과를 잰다 — 두 팔이 같은 지점에서 같은 문구로 compact 를 일으키는 입력이 지금 없어 시행 판 측정 Step 이 만들고, 그 전에는 재배치 팔을 돌리지 않는다. fz · fz-code 는 단일 단계 고정 fixture 가 없고 collect 의 `--workflow` 도 받지 않는다 — 체인용 fixture 와 EXP-TOK-STAGE 대기 조건 1 의 계약이 생기기 전에는 두 본문의 변경을 판정하지 않는다(UNRUN).
+- 측정: 토큰 · 비용 자 + 가린 검증자 채점 + 게이트 통과 + run 마다 compact 발생 여부와 지점. 이동 팔은 비용으로 판정하고 품질은 비열화 축이다. 재배치 팔은 compact 뒤 단계의 품질로 판정하고 비용은 비열화 축이다. compact 가 일어나지 않은 재배치 run 은 UNRUN(러너 · 수동 판정)이다.
+- 심볼 도구: 처치가 도구를 바꾸지 않는다 — 두 팔의 세션 MCP 구성이 같아야 한다(다르면 UNRUN — 러너 · 수동 판정).
+- 순서 · 반복(등록 제안): 원장마다 B1 → B2 먼저(노이즈 바닥) → C1 · C2. `--order` 는 원장마다 실제 시간 순서(B1=1 · B2=2 · C1=3 · C2=4)다. 팔마다 cold 2회 · warm 0회 · run 사이 캐시 만료 간격(1h 이상).
+- 임계 (사전등록 — 사용자 승인 값: 노이즈 바닥 2배): 이동 팔은 run 당 총비용이 B 평균보다 노이즈 바닥(B1↔B2)의 2배 넘게 낮고, 가린 검증자 진성 지적 수와 게이트 통과가 B 이상일 때 채택한다. 재배치 팔은 compact 뒤 단계의 가린 검증자 진성 지적 수(계획 입력은 채점표 covered 수)가 B 평균보다 같은 척도의 노이즈 바닥(B1↔B2) 2배 넘게 높고, run 당 총비용이 B 평균 + 비용 노이즈 바닥 2배를 넘지 않을 때 채택한다 — 품질 축에 같은 배수를 쓴 것은 등록 제안이라 시행 전에 사용자가 확인한다. description 을 줄인 후보 팔의 라우팅 일치율 임계는 시행 전에 사용자가 정한다 — 정하기 전에는 그 팔을 돌리지 않는다.
+- 중단(등록 제안): ① 이동 팔은 B1 · B2 뒤 비용 노이즈 바닥의 2배가 B 평균 이상이면 C 를 돌리지 않는다 — 재배치 팔은 품질 노이즈 바닥의 2배가 만점과 B 평균의 차 이상이면 같은 이유로 돌리지 않는다. ② 후보 트리가 위 검사기(lint_contracts · check_single_source · plugin_validate · worker-prompt-guards)를 통과하지 못하면 run 을 돌리지 않는다. ③ 시행 예산 초과 · 결정 기한 경과면 판정 없이 중단으로 닫는다.
+- 결정 기한: 2027-02-28.
+- 측정 Step 틀: `verify.instrument_review` = `<계측기 검토 산출> before <이 실험 run 폴더의 input.json glob>` · 원장 행 `instrument_sha` 자리 = 시행 판 계측기 지문(원장마다 B · C 같음).
+
+### EXP-TOK-SONNET-GIT — fz-commit · fz-pr 의 fork + sonnet (기본 꺼짐 · 리베이스 제외)
+
+> 등록: EXP-TOK-SONNET-GIT
+
+- 가설: fz-commit · fz-pr 를 `context: fork` + `model: sonnet` 하위 에이전트로 돌리면 호출당 비용(`total_usd`)이 준다. 결과(커밋 트리 · 메시지 · PR 본문)는 같다.
+- 근거(등록 전 Context7 확인 — code.claude.com/docs/en/skills · 2026-12-19 조회): `context: fork` 는 `agent` 칸의 형으로 새 하위 에이전트를 띄워 스킬 본문을 프롬프트로 주고, 그 하위 에이전트는 대화 이력을 보지 않는다. `model` 은 fork 일 때 그 하위 에이전트의 호출당 모델이다. changelog 에 플러그인 스킬이 `context: fork` · `agent` 를 따르지 않던 문제를 고친 줄이 있으나 판 번호가 붙지 않았다 — 도입 판은 미확인이다.
+- 시작 조건(셋 모두 — 풀리기 전에는 첫 run 을 돌지 않는다):
+  1. 로컬 판 fork 확인: 로컬 Claude Code 판에서 fork + model 이 실제로 sonnet 하위 에이전트로 도는지 대화록의 model 칸으로 1회 확인한다. fork 를 모르는 판이면 Lead 턴 모델이 바뀌어 Lead 문맥 전체를 Sonnet 캐시에 새로 쓴다 — 그 판에서는 돌리지 않는다.
+  2. fork 기록의 비용 원천: 같은 확인에서 fork 하위 에이전트 기록이 Lead 대화록의 `isSidechain` 줄로 남는지, 세션의 `subagents/` 파일에만 남는지 본다. 토큰 · 비용 자는 Lead 의 Agent · Task 호출만 직접 하위 에이전트 표지로 세므로, 파일에만 남는 fork 기록은 `priced=false` 도 뜨지 않은 채 빠지고 C 비용이 Lead 몫만 잡힌다(거짓 채택 쪽). Lead 대화록 하나만 넣은 `tokens` 가 `priced=true` 이고 `workers.usd > 0` 이면 통과다 — 아니면 공통 규칙의 직접 하위 에이전트 원천 계약이 fork 기록도 받게 한 뒤에 돈다.
+  3. 수집 · 판정 계약: 지금 collect 의 `--workflow` 는 fz-plan · fz-review · fz-peer-review 셋뿐이고, judge 의 AC-1 은 Workflow 워커 model 이 고정 model 하나여야 행을 유효로 둔다(Workflow 가 없는 run 은 워커 model 'unavailable' 로 무효). fz-commit · fz-pr 행을 받는 수집 · 판정 계약이 먼저다 — `tokens` JSON 을 손으로 비교하면 묶음 · 무효 · 원천 대조를 건너뛴다(§5.10 머리의 '손으로 옮긴 수치는 조건 검사를 건너뛴다').
+- 범위: 커밋 · PR 만이다. ⛔ 리베이스 · 이력 변경 · force push 는 처치 밖이고 Opus(Lead)가 한다. 두 스킬에 이미 있는 `disable-model-invocation: true` 를 후보 트리에서도 유지한다 — 모델 자동 호출이 '요청한 턴에만 커밋' 규칙을 깨지 않게 한다.
+- arm: B 원본 = `FZ_BASE_TREE`(기본 꺼짐 — Lead 가 그대로 돈다) · C 원본 = 후보 트리 — B 에서 갈라 `skills/fz-commit/SKILL.md` · `skills/fz-pr/SKILL.md` frontmatter 에 `context: fork` · `model: sonnet` 을 더한 커밋이다(`agent` 칸 값은 시작 조건 1 의 확인에서 정한다). fork 하위 에이전트는 대화 이력을 보지 않으므로 본문이 혼자 서야 한다 — 변경 요약을 인자로 받거나 git 으로 직접 읽는다. 본문이 혼자 서지 못해 결과가 달라지는 것도 이 실험이 재는 것이다.
+- 입력: `tests/fixtures/quality/` 의 고정 fixture 저장소 하나(시행 판 측정 Step 이 이름을 정한다)에 같은 미커밋 변경을 두고 같은 요청 문장으로 부른다 — 입력 해시가 같아야 한다. fz-pr 는 로컬 bare 저장소를 origin 으로 두고 push 와 PR 본문 산출까지만 잰다 — 원격 PR 은 만들지 않는다.
+- 측정: 토큰 · 비용 자(Lead + fork 하위 에이전트 — 모델별 단가의 `total_usd`) + 트리 해시(`git rev-parse HEAD^{tree}`) 일치 + 가린 검증자의 메시지 · PR 본문 판정(형식 · 변경 내용과의 일치) + 게이트 통과. fork 하위 에이전트의 model · effort 를 대화록으로 적는다 — 거부 · 강등이면 degraded 로 UNRUN(러너 · 수동 판정)이다.
+- 심볼 도구: 두 스킬의 allowed-tools 는 git · gh 명령뿐이다(심볼 도구 없음) — 세션 MCP 구성만 두 팔이 같으면 된다.
+- 순서 · 반복(등록 제안): B1 → B2 먼저(노이즈 바닥) → C1 · C2. `--order` 는 실제 시간 순서(B1=1 · B2=2 · C1=3 · C2=4)다. 팔마다 cold 2회 · warm 0회 · run 사이 캐시 만료 간격(1h 이상).
+- 임계 (사전등록 — 사용자 승인 값): C 의 호출당 총비용이 B 평균보다 노이즈 바닥(B1↔B2)의 2배 넘게 낮고, 모든 C run 의 트리 해시가 B 와 같고, 가린 검증자의 메시지 · PR 본문 판정과 게이트 통과가 B 이상일 때 채택한다. 채택은 기본값을 바꿀 자격일 뿐이다 — 켜는 결정은 사용자가 한다.
+- 중단(등록 제안): ① B1 · B2 뒤 노이즈 바닥의 2배가 B 평균 이상이면 C 를 돌리지 않는다. ② 시작 조건 1 의 확인이 실패하거나 C run 의 트리 해시가 B 와 하나라도 다르면 남은 run 을 돌리지 않고 기각한다. ③ 시행 예산 초과 · 결정 기한 경과면 판정 없이 중단으로 닫는다.
+- 결정 기한: 2027-02-28.
+- 측정 Step 틀: `verify.instrument_review` = `<fz-commit · fz-pr 수집 계약을 더한 계측기의 검토 산출> before <이 실험 run 폴더의 input.json glob>` · 원장 행 `instrument_sha` 자리 = 그 계약을 더한 판의 계측기 지문(B · C 같음).
