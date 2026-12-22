@@ -343,6 +343,29 @@ def unverified_claims(text: str) -> list:
     return out
 
 
+GATE2_HEAD = re.compile(r"^(#{2,3})\s+Gate 2(?!\d)")
+MD_HEADING = re.compile(r"^(#{1,6})\s")
+
+
+def gate2_lines(text: str) -> set:
+    """F-1230 — Gate 2 절의 줄 번호. 절 = `## Gate 2` · `### Gate 2` 머리부터 같은 수준(또는 더 높은 수준) 다음 머리 전까지 — 하위 절을 포함한다.
+    코드 블록 안 머리는 머리가 아니다. 미검증 주장 WARN 이 이 절에 있으면 사용자 질문(Gate 2 승인)에 재지 않은 수치가 실린다."""
+    out, fence, level = set(), False, 0
+    for i, ln in enumerate(text.split("\n"), 1):
+        if ln.lstrip().startswith("```"):
+            fence = not fence
+        elif not fence:
+            h = MD_HEADING.match(ln)
+            if h and level and len(h.group(1)) <= level:
+                level = 0
+            g = GATE2_HEAD.match(ln)
+            if g:
+                level = len(g.group(1))
+        if level:
+            out.add(i)
+    return out
+
+
 GPT_KIND_LINE = re.compile(r"GPT\s+`?([a-z][a-z-]*[a-z])`?\s*(?:가|이)?\s*(?:본다|확인|검증|판정)")
 FREEFORM_INPUTS = ("prompt-file", "scope", "requirement")   # 계획이 보이려는 산출물을 실을 수 있는 입력(scripts/gpt-kinds.json)
 
@@ -447,6 +470,10 @@ def run_doc(path: str, root=None, findings=None, quiet: bool = False) -> int:
             print(f"  WARN 미검증 주장 줄 {ln}: {s[:100]}")
         if claims:
             print(f"  WARN 미검증 주장 {len(claims)}건 — 같은 줄에 [verified: 출처] 나 code-context 행 참조를 단다(위반 아님 · exit 무관)")
+        in_gate2 = gate2_lines(text)
+        g2 = sum(1 for ln, _ in claims if ln in in_gate2)
+        if g2:
+            print(f"  WARN Gate 2 절 미검증 주장 {g2}건 — 질문 전에 재측정(F-1230)")
         absent = absence_without_control(text)
         for ln, s in absent:
             print(f"  WARN 대조값 없는 부재 주장 줄 {ln}: {s[:100]}")

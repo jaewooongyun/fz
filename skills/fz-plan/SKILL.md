@@ -373,6 +373,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # 직전 판정(modules/
    - 수정 후 Phase 2 재검증
    - 현재 계획으로 구현 진행
    - 추가 논의
+   ⛔ Gate 2 절 WARN 줄은 질문 전에 재측정(F-1230) — `plan_integrity_check.py --plan-doc` 이 그 절의 미검증 주장 수를 따로 낸다.
 
 4. **⛔ 계획 기록** (항상 — compact recovery 필수 + `/fz-code` Phase 0.4 핸드오프 소스인 `{WORK_DIR}/plan/` 파일):
    ⛔ **이슈 0건 승인이어도 이 기록은 발화한다.** `### Gate 2 전제조건`이 본 Phase보다 앞에 있어, 피드백이 없으면 본 Phase를 건너뛰어 `plan-final`이 생성되지 않는 경로가 생긴다.

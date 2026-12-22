@@ -2906,12 +2906,180 @@ def _old_checks(text: str) -> dict:
     return out
 
 
-def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "") -> list:
+# F-1227 — 러너 호출 · 셀 확인 · 러너 플래그 조건 블록 꼴(허용 목록 — 이 꼴로 확인되지 않는 러너 · 블록은 판정하지 않는다 · F-961)
+RUNNER_CALL_RE = re.compile(r"(?:run_runners\.py\s+--once|(?<![\w./-])bash)\s+([^\s;|&<>()]+)")
+RUNNER_ROOT_PREFIX = re.compile(r"^\$(?:R|FZ_IMPL_ROOT|\{R\}|\{FZ_IMPL_ROOT(?::[?-][^}]*)?\})/")
+CELL_CHECK_RES = (re.compile(r"CELL[ \t]+([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]+PASS"),
+                  re.compile(r"PASS[ \t]+\\?\[([A-Za-z0-9][A-Za-z0-9_.-]*)\\?\]"),
+                  re.compile(r"PASS[ \t]+([A-Za-z0-9][A-Za-z0-9_.-]*)"))
+FLAG_IF_RE = re.compile(r"""\s*\[\[?\s+-n\s+"?\$\{?([A-Za-z_]\w*)(?::?-[^}"\s]*)?\}?"?\s+\]\]?(?=\s*(?:;|then\b|&&|$))""")
+SH_KEYWORD_RE = re.compile(r"(?:^|(?<=[\s;&|(]))(if|elif|else|fi)(?=[\s;)]|$)")
+SH_HEREDOC_RE = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
+CASE_OPT_RE = re.compile(r"^\s*(--?[A-Za-z0-9][\w-]*(?:\s*\|\s*--?[A-Za-z0-9][\w-]*)*)\)(.*)$")
+# F-1229 — criterion 산문의 단언 낱말 · 핵심 낱말(영문 · 숫자 토큰 · 따옴표 토큰)
+ASSERT_WORDS = ("양성", "음성", "쥔", "단언")
+SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n+|;\s*")
+KEY_LATIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/+-]*")
+KEY_QUOTED = re.compile(r"'([^'\n]+)'|\"([^\"\n]+)\"|‘([^’\n]+)’|“([^”\n]+)”|`([^`\n]+)`")
+# F-1228 — 손으로 쓴 수 쌍 비교(수 캡처 둘 + 비교) · 셀 id 목록 인자(하이픈 id 낱말)
+NUM_CAPTURE = re.compile(r"\(\\d\+\)|\(\[0-9\]\+\)")
+COMPARE_OP = re.compile(r"==|!=|<=|>=|(?<![\w-])-(?:eq|ne|lt|gt|le|ge)(?![\w-])|\bassert\b")
+CELL_ID_WORD = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\Z")
+
+
+def _checked_cells(cmd: str) -> list:
+    """F-1227 — command 문자열이 확인하는 셀 이름(`CELL id PASS` · `PASS  [id]` · `PASS  id` 꼴) — 나온 순서 · 중복 없음."""
+    seen = []
+    for rx in CELL_CHECK_RES:
+        for c in rx.findall(cmd):
+            c = c.rstrip(".-")
+            if c and c not in seen:
+                seen.append(c)
+    return seen
+
+
+def _runner_file(raw: str, impl_root: str):
+    """F-1227 — command 의 러너 인자 → 읽을 파일 경로 | None. `$R/` · `$FZ_IMPL_ROOT/` 머리는 구현 트리 기준이고, 그 밖 변수가 든 경로 ·
+    구현 트리를 모르는 상대 경로는 None 이다(읽지 않는다)."""
+    p = raw.replace('"', "").replace("'", "")
+    if not p or p.startswith("-"):
+        return None
+    m = RUNNER_ROOT_PREFIX.match(p)
+    if m:
+        p = p[m.end():]
+    if "$" in p or "`" in p:
+        return None
+    if os.path.isabs(p):
+        return p
+    return os.path.join(impl_root, p) if impl_root else None
+
+
+def _sh_code_lines(text: str) -> list:
+    """F-1227 — 러너 본문의 셸 줄 — 주석 줄과 heredoc 본문(다른 인터프리터의 `if` · case 꼴)은 뺀다."""
+    out, delim = [], None
+    for ln in text.splitlines():
+        if delim is not None:
+            if ln.strip() == delim:
+                delim = None
+            continue
+        if ln.lstrip().startswith("#"):
+            continue
+        out.append(ln)
+        m = SH_HEREDOC_RE.search(ln)
+        if m:
+            delim = m.group(3)
+    return out
+
+
+def _cell_frames(lines: list, cells: list):
+    """F-1227 — 셀 이름이 나오는 자리마다 그 자리를 감싼 플래그 조건 변수(`if [ -n "$VAR" ]` 블록 — else · elif 갈래는 그 조건 밖) →
+    {셀: [(VAR, …), …]}. if · fi 짝이 맞지 않으면 None — 읽지 못한 꼴은 판정하지 않는다(F-961)."""
+    stack, found = [], {c: [] for c in cells}
+    pats = {c: re.compile(r"(?<![A-Za-z0-9_.-])" + re.escape(c) + r"(?![A-Za-z0-9_-])") for c in cells}
+    for ln in lines:
+        bare = re.sub(r"'[^']*'|\"[^\"]*\"", lambda q: " " * len(q.group(0)), ln)
+        events = [(m.start(1), "kw", m.group(1)) for m in SH_KEYWORD_RE.finditer(bare)]
+        events += [(m.start(), "cell", c) for c, rx in pats.items() for m in rx.finditer(ln)]
+        for pos, kind, val in sorted(events, key=lambda e: e[0]):
+            if kind == "cell":
+                found[val].append(tuple(v for v in stack if v))
+            elif val == "if":
+                m = FLAG_IF_RE.match(ln, pos + 2)
+                stack.append(m.group(1) if m else None)
+            elif not stack:
+                return None
+            elif val == "elif":
+                m = FLAG_IF_RE.match(ln, pos + 4)
+                stack[-1] = m.group(1) if m else None
+            elif val == "else":
+                stack[-1] = None
+            else:
+                stack.pop()
+    return None if stack else found
+
+
+def _flag_options(lines: list) -> dict:
+    """F-1227 — 러너 case 줄 `--opt) … VAR=값` → {VAR: {옵션…}} — 같은 줄 본문(`;;` 앞)에서 빈 값이 아닌 값을 넣는 변수만 본다."""
+    out = {}
+    for ln in lines:
+        m = CASE_OPT_RE.match(ln)
+        if not m:
+            continue
+        for var in re.findall(r"(?<![\w$])([A-Za-z_]\w*)=(?![\"']{2}|\s|;|$)", m.group(2).split(";;")[0]):
+            out.setdefault(var, set()).update(o.strip() for o in m.group(1).split("|"))
+    return out
+
+
+def _flag_cell_warns(gid, cmd: str, impl_root: str, texts: dict) -> list:
+    """F-1227 — command 가 확인하는 셀이 그 command 가 부르는 러너의 플래그 조건 블록 안에서만 나오는데 그 플래그를 켜는 러너 인자가
+    command 에 없다. 러너를 못 읽거나 · 셀이 러너에 글자로 없거나 · 블록 밖에도 나오거나 · 변수를 켜는 case 줄이 없으면 판정하지 않는다."""
+    cells = _checked_cells(cmd)
+    if not cells:
+        return []
+    warns = []
+    for raw in RUNNER_CALL_RE.findall(cmd):
+        path = _runner_file(raw, impl_root)
+        if path is None:
+            continue
+        if path not in texts:
+            try:
+                texts[path] = _sh_code_lines(Path(path).read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                texts[path] = None
+        lines = texts[path]
+        frames = _cell_frames(lines, cells) if lines is not None else None
+        if frames is None:
+            continue
+        opts = _flag_options(lines)
+        for cell in cells:
+            occ = frames[cell]
+            if not occ or any(not f for f in occ) or any(v not in opts for f in occ for v in f):
+                continue
+            on = {v: any(re.search(r"(?<![\w-])" + re.escape(o) + r"(?![\w-])", cmd) for o in opts[v]) for f in occ for v in f}
+            if any(all(on[v] for v in f) for f in occ):
+                continue
+            off = sorted(v for v in on if not on[v])
+            need = sorted({o for v in off for o in opts[v]})
+            blocks = " · ".join(f'if [ -n "${v}" ]' for v in off)
+            warns.append(f"⚠️  {gid}: command 가 확인하는 셀 {cell} 이 러너 {raw.replace(chr(34), '')} 의 플래그 조건 블록({blocks}) 안에서만 "
+                         f"나온다 — 켜는 인자 {' · '.join(need)} 가 command 에 없어 그 셀이 돌지 않는다(F-1227)")
+    return warns
+
+
+def _prose_unbacked(crit: str, cmd: str) -> list:
+    """F-1229 — criterion 문장 중 백틱 밖에 단언 낱말(양성 · 음성 · 쥔 · 단언)이 든 문장인데 그 문장의 핵심 낱말(영문 · 숫자 토큰 ·
+    따옴표 · 백틱 토큰)이 command 에 하나도 없는 문장. 두 글자 미만 토큰은 세지 않는다 — `0` · `1` 은 아무 command 에나 든다."""
+    out = []
+    for sent in SENTENCE_END.split(crit):
+        prose = re.sub(r"`[^`]*`", " ", sent)
+        if not any(w in prose for w in ASSERT_WORDS):
+            continue
+        keys = [t.rstrip(".:/+-") for t in KEY_LATIN.findall(prose)]
+        keys += [next(g for g in m.groups() if g) for m in KEY_QUOTED.finditer(sent)]
+        if not any(k.strip() in cmd for k in keys if len(k.strip()) >= 2):
+            out.append(sent.strip())
+    return out
+
+
+def _count_only(cmd: str) -> list:
+    """F-1228 — command 가 읽는 WORK_DIR md 경로 — 수 캡처 둘 이상 + 비교로 손으로 쓴 수 쌍만 재고 셀 id 목록 인자(하이픈 id 낱말 ·
+    셀 확인 꼴)가 없을 때만. 아니면 []."""
+    mds = [p for p in WORKDIR_READ.findall(cmd) if p.endswith(".md")]
+    if not mds or len(NUM_CAPTURE.findall(cmd)) < 2 or not COMPARE_OP.search(cmd):
+        return []
+    words = [re.sub(r"[\"']", "", raw) for raw, lead in _shell_words(cmd) if lead is not None]
+    if any(CELL_ID_WORD.match(w) for w in words) or _checked_cells(cmd):
+        return []
+    return mds
+
+
+def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_root: str = "") -> list:
     """원장 생성 때의 경고 — 차단하지 않는다. 사람이 읽는 제목 · 기준과 기계가 도는 command 의 어긋남을 드러낸다.
 
     ⛔ 경고만 하는 이유: 토큰이 command 밖에서 재지는 정당한 경우(fixture 안 단언)를 가를 수 없다.
+    impl_root — command 가 부르는 러너를 읽는 뿌리(F-1227 · `--impl-root` · 없으면 환경 FZ_IMPL_ROOT). 비면 상대 경로 러너는 읽지 않는다.
     """
-    warns = []
+    warns, runner_texts = [], {}
     ids = [str(s.get("id", "")) for s in steps]
     for i, s in enumerate(steps):
         gid, v = s.get("id"), s.get("verify")
@@ -2954,6 +3122,17 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "") -> lis
             if stale:
                 warns.append(f"⚠️  {gid}: 역방향 — 옛 CHECK 가 재던 {' · '.join('`' + t + '`' for t in stale)} 을 "
                              "새 command 가 재지 않는데 제목 · 기준에 남았다(F-294)")
+        # F-1229 — criterion 산문의 단언 문장이 command 에 대응 조각 없이 남았다
+        for sent in _prose_unbacked(crit, cmd):
+            warns.append(f"⚠️  {gid}: criterion 단언 문장 「{sent[:80]}」 의 핵심 낱말(영문 · 숫자 · 따옴표 토큰)이 command 에 하나도 없다 — "
+                         "산문 단언은 기계가 재지 않는다(F-1229)")
+        # F-1227 — 확인하는 셀이 러너의 플래그 조건 블록 안에서만 돈다
+        warns.extend(_flag_cell_warns(gid, cmd, impl_root, runner_texts))
+        # F-1228 — WORK_DIR md 의 손으로 쓴 수 쌍만 비교한다
+        mds = _count_only(cmd)
+        if mds:
+            warns.append(f"⚠️  {gid}: command 가 {' · '.join('$FZ_WORK_DIR/' + m for m in mds)} 의 손으로 쓴 수 쌍만 비교한다(수 캡처 둘 + 비교) — "
+                         "셀 id 목록 인자가 없어 수가 맞아도 같은 셀인지 재지 않는다(F-1228)")
         # F-295 — 성공 토큰 echo 가 여럿이면 앞 체인이 실패해도 뒤 echo 가 EXPECT 를 낸다
         if expect:
             n = len(re.findall(r"\becho\s+[\"']?" + re.escape(expect), cmd))
@@ -3503,7 +3682,8 @@ def from_plan(plan_path: Path, root: str, out: Path, impl_root: str = "") -> int
     #    "만들었다"가 아니라 파서가 판정한다.
     load(out)
     print(f"원장 생성: {out} (게이트 {len(steps)}개)")
-    for w in plan_lints(steps, data.get("rtm"), _old_checks(old_text), str(data.get("releaseProcedure", "")).strip()):
+    for w in plan_lints(steps, data.get("rtm"), _old_checks(old_text), str(data.get("releaseProcedure", "")).strip(),
+                        impl_real or os.environ.get("FZ_IMPL_ROOT", "").strip()):
         print(w)
     if impl_real:
         dirty, outside = _dirty_scope(steps, impl_real)
@@ -3642,7 +3822,8 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
                          "timeout_s": timeout, "reason": reason}
         print(f"BASELINE {gate.id} {res} elapsed={elapsed:.1f}s timeout={timeout:g}" + (f" reason={reason}" if reason else ""))
         if res == "UNRUN":
-            print(f"  WARN {gate.id}: 기준선 미실행 — {reason} · BASELINE: required 원장의 --finalize 가 거부한다")
+            print(f"  WARN {gate.id}: 기준선 미실행 — {reason} · " + ("측정 전 검토 대기라 --finalize 는 받는다(F-1231)"
+                  if reason.startswith("instrument-review:") else "BASELINE: required 원장의 --finalize 가 거부한다"))
         if elapsed > timeout / 2:
             print(f"  WARN {gate.id}: 기준선 소요 {elapsed:.1f}s > TIMEOUT 절반 {timeout / 2:g}s — TIMEOUT 을 실측 소요로 다시 정한다(F-546)")
         if gate.is_runnable and "TIMEOUT" not in gate.attrs and res in ("EXCLUDED", "FAIL"):
@@ -3694,7 +3875,9 @@ def baseline_problems(ledger: Ledger) -> list:
         elif r.get("result") == "PASS" and g.id not in allowed:
             out.append(f"{g.id}: 무변경 트리에서 PASS — --allow-pass 밖")
         elif r.get("result") == "UNRUN":
-            out.append(f"{g.id}: 기준선 UNRUN — {r.get('reason')}")
+            # F-1231 — INSTRUMENT_REVIEW 게이트의 측정 전 검토 대기(instrument-review:)는 구현 전 트리에서 정상이다 — 확정을 막지 않는다
+            if not (str(r.get("reason") or "").startswith("instrument-review:") and "INSTRUMENT_REVIEW" in g.attrs):
+                out.append(f"{g.id}: 기준선 UNRUN — {r.get('reason')}")
         elif r.get("result") not in ("PASS", "FAIL", "EXCLUDED"):
             out.append(f"{g.id}: 기준선 결과 미상 {r.get('result')!r}")
     return out

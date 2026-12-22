@@ -240,7 +240,7 @@ exit 1 로 드러낸다(F-245 — 변경을 재지 않는 게이트). 돌리는 
 | `MANUAL` | EXCLUDED | 해당 없음 |
 
 `--from-plan` 원장은 `BASELINE: required` 헤더를 단다. 그 원장의 전체 `--finalize` 는 `<원장>.baseline.json` 이
-없거나 낡았거나(oracle 불일치), 허용 밖 PASS 나 UNRUN 이 있으면 exit 3 이다. 잴 수 없으면
+없거나 낡았거나(oracle 불일치), 허용 밖 PASS 나 UNRUN(검토 대기 제외 · F-1231)이 있으면 exit 3 이다. 잴 수 없으면
 `--finalize --no-baseline <사유>` 가 `BASELINE: skipped — 사유` 를 남긴다. 헤더 없는 기존 원장과 `--only` 보강은 종전 그대로다.
 
 ### `EXPECT:` 문법
@@ -310,6 +310,9 @@ Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 
 - plan 의 `rtm[]` 요구가 어느 Step 에도 매핑되지 않았다(F-238)
 - `[기본 off]` Step 의 command 가 작업 트리 부재(`! grep … "$R/…"`)를 단언한다(F-341)
 - MANUAL 에 사유가 없다(F-417 — 아래 이탈 경로 절)
+- 확인하는 셀이 러너 플래그 블록 안에만 있고 그 인자가 command 에 없다(F-1227)
+- 단언 문장(양성 · 음성 · 쥔 · 단언)의 토큰이 command 에 없다(F-1229)
+- WORK_DIR md 수 쌍만 비교하고 셀 id 목록이 없다(F-1228)
 
 입력은 `{steps:[…]}` 객체 또는 steps 배열이다 — 다른 최상위 모양은 exit 2 다(F-346). 코드가 WORK_DIR 밖 형제 워크트리에 있으면 `--impl-root <트리>` 를 준다. 원장 헤더 `IMPL_ROOT:` 로 남고 CHECK 를 실행할 때 `FZ_IMPL_ROOT` 로 들어간다 — 환경에 비지 않은 값이 이미 있으면 환경이 이긴다(기준선을 무변경 트리로 돌릴 때 · F-347). 헤더는 승인 도장이 묶는다(아래 승인 계약 표).
 
