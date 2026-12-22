@@ -24,6 +24,16 @@
       /fz 창이 연 prompt 에서 skills/fz-review/SKILL.md 를 Read 해 도는 fz-review 도 리뷰 턴이다(PostToolUse Read ·
       다른 경로 Read 는 상태를 열기 전에 돌아간다 — 모든 Read 에 훅이 붙는 비용을 잠금 · 저장 0 으로 둔다).
       하위 에이전트(입력에 agent_id)의 Read 는 분석 대상을 읽은 것이라 세지 않는다(F-769).
+  WF  F-1233 — Workflow 를 띄우기 전에 scriptPath(절대 경로)의 실경로 폴더(작업 폴더 — §12 0단계 사본 자리)에서 evidence/tools.md 첫 줄이
+      '[Serena 미사용' 으로 시작하면 끔 신호(args.symbolToolsOff 가 true · args 직렬화 · args.contextPath 파일 본문의 '[symbol tools: off')가
+      있어야 한다 — 하나도 없으면 deny 한다(사유 = 붙일 자리 · 줄 꼴 · 규칙 출처 modules/tool-status.md § 워커 심볼 도구 · 경로 · 사용자 값은
+      찍지 않는다). 상태 · 잠금 · fz 세션 표지와 무관한 무상태 판정이라 잠금 앞(CW 와 같은 자리)에서 돌고, 그래서 P4 보다 먼저다.
+      scriptPath 없음(name 호출) · 상대 경로 · 기록 없음 · 첫 줄이 미사용이 아님 · 읽기 오류는 통과다(진단 없음).
+  EX  F-1217 — 바깥으로 나가는 입력(WebFetch · WebSearch · context7 MCP 두 이름공간)의 글자 값 전부(중첩 포함)를 원문 · %-풀기 · 쿼리 `+`
+      풀기 · 소문자 꼴로 보고, 홈 경로($HOME · pwd 홈 · 실경로) · 하이픈으로 편 홈 · 경로 맥락의 계정 낱말 · git 전역 메일이 있으면 deny 한다
+      (사유 = 종류 · 개수뿐 · 값은 찍지 않는다). 비공개 규칙(env FZ_NEUTRALIZE_RULES · ~/.fz/private-rules.txt)이 맞으면 ask 한다. 규칙 파일이
+      없으면 통과 · 깨진 줄은 빼고 경고한다. 모든 세션에서 상태 · 잠금 없이 잠금 앞에서 판정하고 끝낸다. 홈 · 편 홈 · 메일 정규식은 정본
+      scripts/leak_rules.py 의 사본이다(check_rule_copies.py guard-egress 가 대조한다).
   보호 경로 F-024 — env FZ_GUARD_PROTECTED(os.pathsep 구분) · <상태 폴더>/protected(줄마다 경로 · # 주석) 가 있으면 그 아래에서
       도는 Bash(cwd · `git -C` · 경로 인자)와 대상을 모르는 Bash(못 읽는 명령 · 확장이 든 cd · pushd · git -C 대상)를 ask 한다
       (거부 아님 · 사유 표시 · P4 deny 를 덮지 않는다). 기본은 비어 있어 아무 일도 하지 않는다 · 상태 파일을 열지 않는다.
@@ -40,12 +50,12 @@ transcript 에서는 굳은 사실 하나만 읽는다: 첫 줄들의 entrypoint
 
 상태   ${FZ_RUN_STATE:-~/.fz/runs}/fz-guard/<session_id>.json — 세션별 잠금(<session_id>.lock · fcntl.flock)으로
        읽기 · 병합 · 판정 · 저장을 직렬화하고 mkstemp + os.replace 로 원자 교체한다. 플러그인 폴더 안이면 쓰지 않는다
-끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW,LG|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
+끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW,LG,WF,EX|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
 실패   ⛔ 입력 · 의존성 · 잠금 · 상태 오류는 전부 exit 0 · 결정 없음(fail-open). 진단은 stderr `fz-guard diag:` 로만 낸다
 
 모드
   (인자 없음)                훅 — stdin JSON 하나 → stdout 결정 JSON(없으면 빈 출력) · exit 0
-  --self-test                합성 입력 153 케이스 — `PASS <case>` 줄
+  --self-test                합성 입력 249 케이스 — `PASS <case>` 줄
   --check-allowlist FILE     native-agents.md 채택 표 == ALLOW_AGENTS · Lead 직접 표 == LEAD_DIRECT_AGENTS 인가
                              (0 일치 · 1 불일치 — Lead 직접 표 없음 포함 · 2 채택 표 없음)
   --make-synthetic BYTES OUT --with-marker|--no-marker   큰 transcript 합성(첫 줄들에 entrypoint 를 둘지)
@@ -69,6 +79,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 try:                                               # 공용 토크나이저(F-458) — 설치본은 이 폴더의 사본을 읽는다(-I 로 돌아도)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -78,7 +89,7 @@ except Exception:                                   # noqa: BLE001 — 권한 ·
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLUGIN_ROOT = HERE.parent
-RULES = ("P4", "AG", "FR", "GP", "CW", "LG")
+RULES = ("P4", "AG", "FR", "GP", "CW", "LG", "WF", "EX")
 WRITE_EXACT = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SERENA_WRITE = re.compile(r"^mcp__.*serena__(replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_content|"
                           r"replace_in_files|rename_symbol|safe_delete_symbol)$")
@@ -225,6 +236,34 @@ GP_STOP = ("fz-guard GP (F-094): this turn ran fz-review but shows no GPT review
 PP_ASK = "fz-guard 보호 경로(F-024): 이 명령이 보호 경로에 닿는다 — 분석 작업이 대상 시스템에서 명령을 돌리기 전에 확인한다 · "
 GP_DENY = ("fz-guard GP (F-297): this write puts the retired model name into an fz plugin file outside the keep rules of "
            "scripts/check_gpt_surface.py. In fz the model is called GPT. Lines: ")
+# F-1233 — WF: 상태 기록 첫 줄 머리(modules/tool-status.md 의 첫 줄 꼴) · 워커 입력의 끔 신호 줄 머리(같은 모듈 § 워커 심볼 도구)
+WF_SERENA_OFF = "[Serena 미사용"
+WF_OFF_LINE = "[symbol tools: off"
+WF_DENY = ("fz-guard WF (F-1233): the status record of this work (evidence/tools.md) starts with '[Serena 미사용 — <reason>]' but the "
+           "worker input carries no off signal - without it the worker calls Serena before it reads its context. Workflows that take "
+           "arguments (code-pair · plan-lean2) get symbolToolsOff: true in args; for other workflows append the line "
+           "'[symbol tools: off — <reason>]' to the end of the contextPath file or of the prompt argument, then start the Workflow "
+           "again (rule: modules/tool-status.md § 워커 심볼 도구).")
+# F-1217 — EX: 바깥으로 나가는 입력(웹 가져오기 · 웹 검색 · context7 MCP). 도구 판정은 이 두 상수다(hooks.json matcher 는 거친 필터)
+EX_TOOLS = {"WebFetch", "WebSearch"}
+EX_MCP = re.compile(r"^mcp__(context7|plugin_context7_context7)__")
+# 누수 규칙 정본(scripts/leak_rules.py)의 홈 경로 · 하이픈으로 편 홈 · 메일 정규식 사본이다 — fz-guard 는 따로 설치되는 플러그인이라 정본을
+#   부르지 못한다. 원문 · 플래그는 정본과 글자 그대로다. ⛔ 정본을 고치면 여기도 고친다 — scripts/check_rule_copies.py guard-egress 가
+#   이름(EX_ + 정본 이름) · 원문 · 플래그를 대조한다. ⛔ 대소문자 무시 플래그를 더하지 않는다 — 계정 자리의 부정 클래스(ASCII 밖 글자)가
+#   대소문자 무시에서 `s` · `k` 도 함께 뺀다(긴 s · 켈빈 기호로 접힌다 — 그 글자가 든 계정을 놓친다). 대소문자는 EX_ROOT_CASE 가 루트 낱말만 맞춘다
+EX_HOME_RE = re.compile(r"/(?:Users|home)/(?!\.[^./])"
+                        r"(\.+(?=[/\s\"'<>:,;)\]`|\x80-\U0010ffff]|$)"
+                        r"|[^/\s\"'<>:,;)\]`|\x80-\U0010ffff]*[^./\s\"'<>:,;)\]`|\x80-\U0010ffff])")
+EX_HOME_SLUG_RE = re.compile(r"(?<![A-Za-z0-9-])-(?:Users|home)-([A-Za-z0-9._]*[A-Za-z0-9_])")
+EX_MAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")
+EX_ROOT_CASE = re.compile(r"(?<=[/-])(users|home)(?=[/-])", re.I)   # `/USERS/` · `-HOME-` → 정본 대소문자(Users · home) — 위 두 사본 앞에서 바꾼다
+EX_RULES_HOME = (".fz", "private-rules.txt")      # HOME 아래 비공개 규칙 파일 기본 자리(env FZ_NEUTRALIZE_RULES 와 함께 본다)
+EX_SCAN = 1 << 20                                  # 한 입력에서 보는 글자 수 상한 — 훅 시간 제한(10초) 안에 끝나게
+EX_DECODE = 3                                      # %-풀기 겹 수 상한(두 겹 인코딩 `%252F` 까지 푼다)
+EX_DENY = ("fz-guard EX (F-1217): this %s input carries %s. Outbound tools send their input to a third party, so take those values "
+           "out (or write a placeholder) and call again. The values are not shown here.")
+EX_ASK = "fz-guard EX(F-1217): 이 %s 입력이 비공개 규칙 %d개에 맞는다 — 회사 · 제품 이름을 바깥으로 보내는지 확인한다(규칙 원문 · 맞은 값은 싣지 않는다)"
+WARN_EX_RULES = "FZ-GUARD-WARN EX-RULES"
 
 
 class LockTimeout(Exception):
@@ -238,6 +277,214 @@ def write_tool(name: str) -> bool:
 
 def p4_tool(name: str) -> bool:
     return write_tool(name) or name == "Workflow"
+
+
+def wf_off_check(ti: dict):
+    """WF(F-1233) — 끔 신호 없는 Workflow 인가. True = deny 대상(부르는 쪽이 decision("deny", WF_DENY) 로 감싼다) · 통과면 None.
+    상태 · 잠금 · fz 세션 표지를 보지 않는 무상태 판정이라 run() 이 잠금 앞(CW 와 같은 자리 · handle 의 P4 보다 먼저)에서 부른다.
+    작업 폴더 = scriptPath(절대 경로)의 실경로 폴더(guides/skill-authoring.md §12 0단계 사본 자리) · 상태 기록 = 그 폴더 evidence/tools.md 첫 줄.
+    끔 신호 = args.symbolToolsOff 가 true(인자를 받는 워크플로의 정문) · args 직렬화 · args.contextPath 파일 본문의 WF_OFF_LINE 중 하나.
+    scriptPath 없음(name 호출) · 상대 경로 · 기록 없음 · 첫 줄이 미사용이 아님 → None. ⛔ 읽기 오류도 None 이다(진단 없음 · 훅은 세션을 막지 않는다).
+    인자를 받는 워크플로를 인자로만 통과시키도록 좁힐 때는 이 함수 안에서 scriptPath 파일 이름 집합으로 가른다."""
+    try:
+        script = ti.get("scriptPath")
+        if not isinstance(script, str) or not os.path.isabs(script):
+            return None
+        with open(os.path.join(os.path.dirname(os.path.realpath(script)), "evidence", "tools.md"), encoding="utf-8") as f:
+            if not f.readline().startswith(WF_SERENA_OFF):
+                return None
+        args = ti.get("args")
+        if isinstance(args, dict) and args.get("symbolToolsOff") is True:
+            return None
+        if WF_OFF_LINE in json.dumps(args, ensure_ascii=False):
+            return None
+        ctx = args.get("contextPath") if isinstance(args, dict) else None
+        if isinstance(ctx, str) and ctx:
+            with open(ctx, encoding="utf-8") as f:
+                if WF_OFF_LINE in f.read():
+                    return None
+        return True
+    except Exception:                              # noqa: BLE001 — 기록 없음 · 읽기 오류 · 모르는 꼴은 통과(fail-open · 진단 없음)
+        return None
+
+
+def egress_tool(name) -> bool:
+    """EX(F-1217) 대상 — 바깥으로 입력을 보내는 도구(웹 가져오기 · 웹 검색 · context7 MCP 두 이름공간)."""
+    return isinstance(name, str) and (name in EX_TOOLS or bool(EX_MCP.match(name)))
+
+
+def _ex_strings(ti) -> list:
+    """tool_input 의 글자 값 전부(중첩 사전 · 목록 포함 · 키는 보지 않는다). 합쳐 EX_SCAN 자까지만 본다."""
+    out, stack, left = [], [ti], EX_SCAN
+    while stack and left > 0:
+        v = stack.pop()
+        if isinstance(v, str):
+            out.append(v[:left])
+            left -= len(v)
+        elif isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+    return out
+
+
+def _ex_forms(s: str) -> set:
+    """판정할 꼴 — 원문 · %-풀기 · 쿼리 `+` 풀기(겹마다 둘 다 · EX_DECODE 겹까지). `+` 를 공백으로 바꾸지 않은 꼴도 남긴다(메일의 `+`)."""
+    forms, edge = {s}, {s}
+    for _ in range(EX_DECODE):
+        nxt = set()
+        for f in edge:
+            if "%" in f or "+" in f:
+                nxt |= {urllib.parse.unquote(f), urllib.parse.unquote_plus(f)}
+        edge = nxt - forms
+        if not edge:
+            break
+        forms |= edge
+    return forms
+
+
+def _ex_homes(env) -> list:
+    """홈 경로 꼴(소문자 · 끝 `/` 없음) — $HOME 값 · `~` 가 기대는 계정 DB 홈(pwd) · 그 둘의 실경로(/var ↔ /private/var).
+    마디가 둘 미만인 값(`/` · `/root`)은 사람을 드러내지 않고 흔한 경로와 겹쳐 뺀다."""
+    raw = [env.get("HOME") or ""]
+    try:
+        import pwd
+        raw.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except Exception:                              # noqa: BLE001 — 계정 DB 가 없는 환경은 $HOME 만 본다
+        pass
+    out = []
+    for h in raw:
+        for q in ((h, os.path.realpath(h)) if h else ()):
+            q = q.rstrip("/").lower()
+            if q.count("/") >= 2 and q not in out:
+                out.append(q)
+    return out
+
+
+def _ex_accounts(homes) -> set:
+    """계정 낱말(소문자) — 홈 꼴의 끝 마디 · 로그인 이름. 경로 맥락(`/Users/<계정>` · `-Users-<계정>`)에서만 본다 — 낱말 하나만으로는 막지 않는다."""
+    names = {h.rsplit("/", 1)[-1] for h in homes}
+    try:
+        import pwd
+        names.add(pwd.getpwuid(os.getuid()).pw_name.lower())
+    except Exception:                              # noqa: BLE001 — 계정 DB 가 없는 환경은 홈 끝 마디만 계정 낱말로 본다
+        pass
+    return {n for n in names if len(n) >= 2 and n not in ("home", "users")}
+
+
+def _ex_mail(env) -> str:
+    """git 전역 메일(소문자) — `git config --global` 을 훅 env 로 부른다(HOME · XDG · GIT_CONFIG_GLOBAL 을 git 이 푼다). 없음 · 실패 → 빈 글자."""
+    try:
+        r = subprocess.run(["git", "config", "--global", "--get", "user.email"], capture_output=True, text=True, timeout=3,
+                           env=dict(env), stdin=subprocess.DEVNULL)
+    except Exception:                              # noqa: BLE001 — git 없음 · 시간 초과는 메일 판정만 건너뛴다
+        return ""
+    mail = r.stdout.strip().lower() if r.returncode == 0 else ""
+    return mail if "@" in mail else ""
+
+
+def _ex_rules(env, cwd) -> tuple:
+    """(비공개 규칙 목록, 경고 목록). 자리 = env FZ_NEUTRALIZE_RULES(상대 경로는 훅 cwd 기준 · `~` 는 $HOME) · $HOME/.fz/private-rules.txt.
+    꼴은 정본 leak_rules.load_rules 와 같다 — 한 줄 한 정규식 · 빈 줄 · `#` 줄 건너뜀 · BOM · 줄 끝 공백 · 탭 걷기.
+    없는 파일은 건너뛴다. 못 읽는 파일 · 정규식 오류 줄은 빼고 경고한다(경고에 경로 · 규칙 원문을 싣지 않는다 — 자리 이름 · 줄 번호 · 오류 종류만)."""
+    home = env.get("HOME") or ""
+    spots = []
+    e = env.get("FZ_NEUTRALIZE_RULES") or ""
+    if e:
+        e = home + e[1:] if e.startswith("~/") and home else e
+        if not os.path.isabs(e):
+            e = os.path.join(cwd, e) if isinstance(cwd, str) and os.path.isabs(cwd) else ""
+        spots.append(("FZ_NEUTRALIZE_RULES", e))
+    if home:
+        spots.append(("~/" + "/".join(EX_RULES_HOME), os.path.join(home, *EX_RULES_HOME)))
+    rules, warns, seen = [], [], set()
+    for label, p in spots:
+        if not p or p in seen or not os.path.exists(p):
+            continue
+        seen.add(p)
+        try:
+            with open(p, encoding="utf-8-sig") as fh:
+                lines = fh.read().split("\n")
+        except (OSError, UnicodeDecodeError) as err:
+            warns.append(f"{label} 파일을 읽지 못했다({type(err).__name__})")
+            continue
+        for n, ln in enumerate(lines, 1):
+            if not ln.strip() or ln.lstrip().startswith("#"):
+                continue
+            try:
+                rules.append(re.compile(ln.rstrip(" \t")))
+            except re.error as err:
+                warns.append(f"{label} {n}번째 줄 정규식 오류({err.msg})")
+    return rules, warns
+
+
+def _ex_has(low: str, needle: str, tail: str) -> bool:
+    """needle 이 low 에 있고 바로 뒤가 영숫자 · tail 글자가 아닌가(`/users/a` 가 `/users/ab` 에 맞지 않게)."""
+    i = low.find(needle)
+    while i >= 0:
+        j = i + len(needle)
+        if j >= len(low) or not (low[j].isalnum() or low[j] in tail):
+            return True
+        i = low.find(needle, i + 1)
+    return False
+
+
+def egress_check(ti: dict, env, cwd, tool: str):
+    """EX(F-1217) — 바깥으로 나가는 입력의 글자 값(중첩 포함)을 꼴마다(원문 · %-풀기 · `+` 풀기 · 소문자) 본다. 반환 = 결정 dict | None.
+    deny: 홈 경로($HOME · pwd 홈 · 실경로) · 하이픈으로 편 홈 · 경로 맥락의 계정 낱말 · git 전역 메일 — 사유 = 종류 · 값 개수만(값은 싣지 않는다).
+    ask: 비공개 규칙이 맞았다(사용자가 일부러 회사 제품을 찾을 수 있다). 규칙 파일 경고는 systemMessage 로 붙인다(결정이 없어도 낸다).
+    상태 · 잠금을 보지 않는다 — run() 이 잠금 앞에서 부르고 그 자리에서 끝낸다."""
+    strings = _ex_strings(ti)
+    rules, warns = _ex_rules(env, cwd)
+    if not strings:
+        return {"systemMessage": f"{WARN_EX_RULES} — " + " · ".join(warns) + " — 그 규칙 없이 판정했다"} if warns else None
+    homes = _ex_homes(env)
+    slugs = list(dict.fromkeys(g for h in homes for g in (h.replace("/", "-"), re.sub(r"[^a-z0-9]", "-", h))))
+    accts = _ex_accounts(homes)
+    forms_of = [_ex_forms(s) for s in strings]
+    mail = _ex_mail(env) if any("@" in f for fs in forms_of for f in fs) else ""
+    kinds, priv = {}, set()
+    for fs in forms_of:
+        hit = set()
+        for f in fs:
+            low = f.lower()
+            if any(_ex_has(low, h, "._-") for h in homes):
+                hit.add("the local home path")
+            if any(_ex_has(low, g, "._") for g in slugs):
+                hit.add("the home path slug")
+            cased = EX_ROOT_CASE.sub(lambda m: "Users" if m.group(1).lower() == "users" else "home", f)
+            if any(m.group(1).lower() in accts for rx in (EX_HOME_RE, EX_HOME_SLUG_RE) for m in rx.finditer(cased)):
+                hit.add("the account name in a path")
+            if mail and any(m.group(0).lower() == mail for m in EX_MAIL_RE.finditer(f)):
+                hit.add("the git global mail")
+            priv |= {i for i, rx in enumerate(rules) if rx.search(f)}
+        for k in hit:
+            kinds[k] = kinds.get(k, 0) + 1
+    out = None
+    if kinds:
+        what = " · ".join(f"{k} (in {n} value{'s' if n > 1 else ''})" for k, n in sorted(kinds.items()))
+        if priv:
+            what += f" · {len(priv)} private rule match{'es' if len(priv) > 1 else ''}"
+        out = decision("deny", EX_DENY % (tool, what))
+    elif priv:
+        out = decision("ask", EX_ASK % (tool, len(priv)))
+    if warns:
+        out = {**(out or {}), "systemMessage": f"{WARN_EX_RULES} — " + " · ".join(warns) + " — 그 규칙 없이 판정했다"}
+    return out
+
+
+def egress_verdict(inp: dict, env) -> tuple:
+    """EX 한 번 — (stdout, stderr). 상태 · 잠금 · 상태 폴더 쓰기 없이 끝난다(잠금 시간 초과 통과 경로를 타지 않는다).
+    끄기 = 규칙 키 EX · all(끄기 플래그 판정은 다른 규칙과 같다). ⛔ 판정 오류는 결정 없이 통과(fail-open · 진단만)."""
+    try:
+        off, why = disabled_rules(env, state_dir(env))
+        if "EX" in off:
+            return "", (f"fz-guard diag: {why}" if why else "")
+        ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
+        out = egress_check(ti, env, inp.get("cwd"), inp.get("tool_name"))
+    except Exception as e:                         # noqa: BLE001 — 훅은 세션을 막지 않는다
+        return "", f"fz-guard diag: EX 판정 오류 {type(e).__name__} — 통과(fail-open)"
+    return (json.dumps(out, ensure_ascii=False) if out else ""), ""
 
 
 def autonomous(env) -> bool:
@@ -1404,7 +1651,7 @@ def disabled_rules(env, sdir: pathlib.Path) -> tuple:
     tokens = {t.strip().upper() for t in re.split(r"[,\s]+", raw) if t.strip()}
     unknown = sorted(tokens - set(RULES) - {"ALL"})
     if unknown:
-        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · CW · LG · all) — 전부 끈다"
+        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · CW · LG · WF · EX · all) — 전부 끈다"
     return (set(RULES) if "ALL" in tokens else tokens), ""
 
 
@@ -2498,6 +2745,16 @@ def run(stdin_text: str, env) -> tuple:
             if not tp:
                 return fast, diag                  # ⛔ 읽는 Bash 는 상태를 열지 않는다 — 모든 세션의 모든 Bash 에 잠금 · 저장이 붙지 않게
             # 함정 꼴이 든 읽기만 상태 경로로 간다(경고 1회 판정). 상태 경로가 실패해도 보호 경로 ask(fast)는 그대로 낸다
+    if inp.get("hook_event_name") == "PreToolUse" and inp.get("tool_name") == "Workflow":
+        try:                                       # F-1233 — 끔 신호 없는 Workflow(상태 · 잠금 · fz 세션 표지 없는 판정 · handle 의 P4 보다 먼저 · deny 사유는 모델에 닿는다)
+            wti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
+            wf = "WF" not in disabled_rules(env, state_dir(env))[0] and wf_off_check(wti)
+        except Exception:                          # noqa: BLE001 — 훅은 세션을 막지 않는다
+            wf = None
+        if wf:
+            return json.dumps(decision("deny", WF_DENY), ensure_ascii=False), ""
+    if inp.get("hook_event_name") == "PreToolUse" and egress_tool(inp.get("tool_name")):
+        return egress_verdict(inp, env)            # F-1217 EX — 상태 · 잠금 앞에서 판정하고 여기서 끝낸다(다른 프로세스가 잠금을 쥐어도 판정은 그대로)
     try:
         timeout = float(env.get("FZ_GUARD_LOCK_TIMEOUT") or LOCK_TIMEOUT)
     except ValueError:
@@ -4966,6 +5223,234 @@ def self_test() -> int:
         routed = all(any(x.search(n) for x in rx) for n in ("mcp__github__get_pull_request_comments", "mcp__plugin_github_github__get_pull_request_reviews"))
         case("f708-once-per-pr-peer-exempt-mcp-routed — 같은 PR 재읽기는 통과 · 다른 PR 은 다시 막음 · 피어 리뷰 턴 면제 · hooks.json 이 MCP 이름을 들여보낸다",
              same is None and blocked(other) and peer is None and routed, f"{same} · {other} · {peer} · {[x.pattern[:80] for x in rx]}")
+
+    @cell
+    def wf_off():
+        # F-1233 — 작업 폴더의 상태 기록(evidence/tools.md 첫 줄)이 Serena 미사용이면 끔 신호 없는 Workflow 를 띄우기 전에 막는다(run 의 잠금 앞 · P4 앞)
+        base = tmp / "wf-off"
+        off_wd, on_wd, bare_wd = base / "off", base / "on", base / "bare"
+        for d in (off_wd / "evidence", on_wd / "evidence", bare_wd):
+            d.mkdir(parents=True)
+        (off_wd / "evidence" / "tools.md").write_text("[Serena 미사용 — 합성]\n", encoding="utf-8")
+        (on_wd / "evidence" / "tools.md").write_text("[Serena 활성 — 합성]\n[Serena 미사용 — 앞 기록]\n", encoding="utf-8")   # 첫 줄만 본다
+        ctx_plain, ctx_off = off_wd / "ctx.md", off_wd / "ctx-off.md"
+        ctx_plain.write_text("ctx\n", encoding="utf-8")
+        ctx_off.write_text("ctx\n[symbol tools: off — 합성]\n", encoding="utf-8")
+        line = "[symbol tools: off — 합성]"
+        full = {"mode": "full", "contextPath": str(ctx_plain)}
+        sp = str(off_wd / "code-pair.js")
+
+        def wf(tag, script, args, opener="구현해줘", **extra):
+            s = S(tag, **extra)
+            s.prompt(opener, "p1")
+            return s.pre("Workflow", {"scriptPath": script, "args": args})
+
+        def why(o):
+            return ((o or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+
+        o = wf("wfd", sp, full)
+        no_ctx = wf("wfd2", sp, {"mode": "full"})
+        in_p4 = wf("wfd3", sp, full, opener="/fz 계획 세워줘")                              # /fz 창 안 승인 전 — P4 보다 먼저 WF 사유
+        no_state = wf("wfd5", sp, full, FZ_RUN_STATE=str(PLUGIN_ROOT / "tests" / "wf-off-no-state"))   # 상태 폴더가 플러그인 안(잠금 경로는 쓰지 않고 통과) — 잠금 앞 판정이라 그대로 deny
+        key_off = wf("wfd4", sp, full, opener="/fz 계획 세워줘", FZ_GUARD_DISABLE="WF")     # WF 만 끄면 P4 는 그대로 돈다(모르는 값 = 전부 끔이 아니다)
+        case("wf-off-deny — 상태 기록 첫 줄이 Serena 미사용인데 args · contextPath 파일 어디에도 끔 줄이 없으면 deny · contextPath 없는 호출도 deny · "
+             "사유 = 붙일 자리 · 줄 꼴 · 규칙 출처(경로 · 기록 값을 찍지 않는다) · 잠금 앞 판정(/fz 창 안에서는 P4 보다 먼저 · 상태 폴더를 못 써도 deny) · "
+             "끄기 키 WF 는 이 규칙만 끈다",
+             kind(o) == "deny" and why(o).startswith("fz-guard WF") and "[symbol tools: off" in why(o) and "contextPath" in why(o)
+             and "modules/tool-status.md" in why(o) and not any(x in why(o) for x in ("fz-guard-test-", "wf-off", "합성"))
+             and kind(no_ctx) == "deny" and kind(in_p4) == "deny" and why(in_p4).startswith("fz-guard WF")
+             and kind(no_state) == "deny" and why(no_state).startswith("fz-guard WF")
+             and kind(key_off) == "deny" and why(key_off).startswith("fz-guard P4"),
+             f"{o} · {no_ctx} · {in_p4} · {no_state} · {key_off}")
+        ctx_pass = wf("wfc", sp, {"mode": "full", "contextPath": str(ctx_off)})
+        case("wf-off-context-pass — contextPath 파일 끝에 끔 줄이 있으면 deny 아님", kind(ctx_pass) != "deny", ctx_pass)
+        args_pass = [wf("wfa", sp, f"과제 본문\n{line}"), wf("wfa2", sp, {"prompt": f"과제 본문\n{line}", "contextPath": str(ctx_plain)})]
+        case("wf-off-args-pass — 프롬프트 인자 끝에 끔 줄이 있으면(문자열 args — swarm 꼴 · args 안 글자) deny 아님",
+             all(kind(x) != "deny" for x in args_pass), args_pass)
+        active = wf("wfo", str(on_wd / "code-pair.js"), full)    # 맥락 파일에 끔 줄이 없다 — 통과 사유는 기록뿐
+        case("wf-off-active-pass — 상태 기록 첫 줄이 Serena 미사용이 아니면 deny 아님(둘째 줄의 옛 기록은 보지 않는다)", kind(active) != "deny", active)
+        named = S("wfn3")
+        named.prompt("구현해줘", "p1")
+        absent = [wf("wfn", str(bare_wd / "code-pair.js"), full), wf("wfn2", "code-pair.js", full),
+                  named.pre("Workflow", {"name": "code-pair", "args": full})]
+        case("wf-off-no-record-pass — 작업 폴더에 상태 기록이 없거나 scriptPath 가 상대 경로 · 없음(name 호출)이면 deny 아님",
+             all(kind(x) != "deny" for x in absent), absent)
+        flag = wf("wff", sp, dict(full, symbolToolsOff=True))
+        flag_text = wf("wff2", sp, dict(full, symbolToolsOff="true"))
+        case("wf-off-flag-pass — args.symbolToolsOff 가 true 면 deny 아님(인자를 받는 워크플로의 정문) · 글자 'true' 는 신호가 아니다",
+             kind(flag) != "deny" and kind(flag_text) == "deny", f"{flag} · {flag_text}")
+
+    # F-1217 — EX: 바깥으로 나가는 입력(웹 가져오기 · 웹 검색 · context7 MCP 두 이름공간)의 홈 꼴 · git 전역 메일은 deny, 비공개 규칙은 ask.
+    #   합성 홈은 /Users · /home 마디가 없는 임시 폴더 아래다 — 홈 경로 · 편 홈 · 경로 맥락 계정 판정이 셀마다 한 방어선으로만 맞게(제거 probe)
+    ex_base = tmp / "ex"
+    ex_home = ex_base / "hx" / "someone"
+    ex_phome = ex_base / "hp" / "someone"          # 비공개 규칙 파일을 둔 홈
+    for d in (ex_home / ".fz", ex_phome / ".fz"):
+        d.mkdir(parents=True)
+    (ex_home / ".gitconfig").write_text("[user]\n\temail = Ex.Mail@example.com\n", encoding="utf-8")
+    (ex_phome / ".fz" / "private-rules.txt").write_text("\ufeff# 합성 비공개 규칙\n\nXyzzy(Corp)?  \n", encoding="utf-8")
+    ex_tools = (("WebFetch", "url", "https://example.com/?q="), ("WebSearch", "query", ""),
+                ("mcp__context7__query-docs", "query", ""), ("mcp__plugin_context7_context7__query-docs", "query", ""))
+
+    def ex(tag, tool, ti, home=ex_home, **extra):
+        return S(tag, HOME=str(home), **extra).pre(tool, ti)
+
+    def ex_all(tag, value_of, home=ex_home, **extra):
+        """네 도구 각각 — 그 도구의 입력 칸에 머리(p) + value_of(머리 없는 값) · 프롬프트 칸은 평범한 글."""
+        return [ex(f"{tag}{i}", tool, {k: p + value_of(p), "prompt": "p"}, home, **extra) for i, (tool, k, p) in enumerate(ex_tools)]
+
+    def ex_why(o):
+        return ((o or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+
+    def ex_clean(outs, *values):
+        """결정 출력 어디에도 값(홈 · 편 홈 · 계정 · 메일 · 규칙 원문)이 없다 — 대소문자 무시. 값 자체는 찍지 않는다."""
+        blob = json.dumps(outs, ensure_ascii=False).lower()
+        return not any(v and v.lower() in blob for v in values)
+
+    def ex_secrets():
+        h = str(ex_home)
+        return (h, os.path.realpath(h), h.replace("/", "-"), "someone", "ex.mail@example.com", "xyzzy")
+
+    @cell
+    def ex_home_deny():
+        import pwd
+        h, real = str(ex_home), os.path.realpath(str(ex_home))
+        pw_home = pwd.getpwuid(os.getuid()).pw_dir   # `~` 가 기대는 계정 DB 홈 — 값은 찍지 않는다
+        four = ex_all("exh", lambda p: h + "/x")                            # $HOME 꼴 · 네 도구
+        forms = [ex("exr", "WebSearch", {"query": real + "/notes"}),        # 실경로 꼴(/var ↔ /private/var)
+                 ex("exu", "WebSearch", {"query": h.upper() + "/X"}),       # 대소문자 무시
+                 ex("exn", "WebFetch", {"url": "https://example.com/", "prompt": "p", "extra": {"list": ["a", {"deep": h + "/n"}]}}),   # 중첩 입력
+                 ex("exn2", "mcp__context7__query-docs", {"libraryId": "/org/lib", "query": "q", "meta": [real]})]
+        tilde = [ex("ext", "WebSearch", {"query": pw_home + "/x"})] if pw_home.rstrip("/").count("/") >= 2 else []
+        case("ex-home-deny — 네 도구 입력의 홈 경로($HOME 꼴) · 실경로 꼴 · `~`(계정 DB 홈) 꼴 · 대문자 꼴 · 중첩 값은 deny · 사유는 종류 · 개수뿐(값 없음)",
+             all(kind(o) == "deny" and ex_why(o).startswith("fz-guard EX") for o in four + forms + tilde)
+             and ex_clean(four + forms + tilde, *ex_secrets(), pw_home), [kind(o) for o in four + forms + tilde])
+
+    @cell
+    def ex_encoded_deny():
+        h = str(ex_home)
+        sp_home = ex_base / "h s" / "someone"                               # 공백 든 홈 — 쿼리 `+` 꼴
+        sp_home.mkdir(parents=True)
+        four = ex_all("exe", lambda p: h.replace("/", "%2F") + "%2Fx")    # `/` → `%2F`(게이트 CHECK 꼴)
+        more = [ex("exe5", "WebFetch", {"url": "https://example.com/?q=" + urllib.parse.quote(h + "/x", safe="").replace("%2F", "%2f"), "prompt": "p"}),
+                ex("exe6", "WebSearch", {"query": h.replace("/", "%252F")}),                                   # 두 겹 인코딩
+                ex("exe7", "WebFetch", {"url": "https://example.com/?q=" + urllib.parse.quote_plus(str(sp_home) + "/x"), "prompt": "p"}, sp_home)]
+        case("ex-encoded-deny — %-인코딩(대 · 소문자 hex) · 두 겹 인코딩 · 쿼리 `+`(공백) 꼴의 홈 경로도 deny · 사유에 값 없음",
+             all(kind(o) == "deny" for o in four + more) and ex_clean(four + more, *ex_secrets(), str(sp_home), h.replace("/", "%2F")),
+             [kind(o) for o in four + more])
+
+    @cell
+    def ex_slug_deny():
+        h, real = str(ex_home), os.path.realpath(str(ex_home))
+        got = [ex("exs", "WebSearch", {"query": "projects " + h.replace("/", "-") + "-proj"}),
+               ex("exs2", "mcp__plugin_context7_context7__query-docs", {"query": "q", "topic": [real.replace("/", "-")]}),
+               ex("exs3", "WebFetch", {"url": "https://example.com/?q=" + re.sub(r"[^A-Za-z0-9]", "-", h), "prompt": "p"})]
+        near = ex("exs4", "WebSearch", {"query": h.replace("/", "-") + "zz"})   # 다른 이름(뒤에 글자가 붙음) — 통과
+        case("ex-slug-deny — 홈 경로를 `-` 로 편 꼴(실경로 · 영숫자 밖 글자 꼴 포함)은 deny · 뒤에 글자가 붙은 다른 이름은 통과",
+             all(kind(o) == "deny" for o in got) and kind(near) != "deny" and ex_clean(got, *ex_secrets()), [kind(o) for o in got + [near]])
+
+    @cell
+    def ex_account_path():
+        got = [ex("exa", "WebSearch", {"query": "see /Users/someone/notes"}), ex("exa2", "WebSearch", {"query": "dir -home-someone-proj"}),
+               ex("exa3", "WebFetch", {"url": "https://example.com/?q=/HOME/SOMEONE", "prompt": "p"}),
+               ex("exa4", "WebSearch", {"query": "/USERS/someone/k"})]   # `s` 로 시작하는 계정 · 대문자 루트(대소문자 무시 플래그 함정 — 긴 s · 켈빈 기호 접기)
+        word = [ex("exw", "WebSearch", {"query": "someone tips"}), ex("exw2", "WebSearch", {"query": "/Users/you/x -home-you-y"})]
+        case("ex-account-path — 경로 맥락(`/Users/<계정>` · `-home-<계정>` · 대문자)의 계정 낱말은 deny · 경로 밖 계정 낱말 · 다른 계정은 통과",
+             all(kind(o) == "deny" for o in got) and all(kind(o) is None for o in word) and ex_clean(got, *ex_secrets()),
+             [kind(o) for o in got + word])
+
+    @cell
+    def ex_mail_deny():
+        got = [ex("exm", "WebSearch", {"query": "contact ex.mail@example.com"}), ex("exm2", "WebSearch", {"query": "EX.MAIL@EXAMPLE.COM"}),
+               ex("exm3", "mcp__context7__query-docs", {"query": "q", "notes": {"by": "Ex.Mail@example.com"}})]
+        other = [ex("exo", "WebSearch", {"query": "other@example.com"}), ex("exo2", "WebSearch", {"query": "xex.mail@example.com"})]
+        case("ex-mail-deny — git 전역 메일(대소문자 무시 · 중첩 값)은 deny · 다른 메일 · 앞에 글자가 붙은 메일은 통과 · 사유에 값 없음",
+             all(kind(o) == "deny" for o in got) and all(kind(o) is None for o in other) and ex_clean(got, *ex_secrets()),
+             [kind(o) for o in got + other])
+
+    @cell
+    def ex_plain_pass():
+        plain = ex_all("exp", lambda p: "plain words") + ex_all("exq", lambda p: "plain words", home=ex_phome)
+        named = S("exp9", HOME=str(ex_home)).pre("WebFetchX", {"url": "https://example.com/?q=" + str(ex_home)})   # EX 밖 이름은 EX 가 보지 않는다
+        case("ex-plain-pass — 같은 꼴의 평범한 입력은 네 도구 모두 결정 없음(규칙 파일이 있어도) · EX 밖 도구 이름은 판정하지 않는다",
+             all(o is None for o in plain) and kind(named) != "deny" and not egress_tool("WebFetchX"), [kind(o) for o in plain] + [named])
+
+    @cell
+    def ex_private_ask():
+        rule_env = ex_base / "env-rules.txt"
+        rule_env.write_text("Plugh\n", encoding="utf-8")
+        ask = [ex("exk", "WebSearch", {"query": "XyzzyCorp roadmap"}, ex_phome),
+               ex("exk2", "mcp__context7__query-docs", {"query": "q", "deep": ["Xyzzy"]}, ex_phome),
+               ex("exk3", "WebFetch", {"url": "https://example.com/?q=Plugh", "prompt": "p"}, ex_home, FZ_NEUTRALIZE_RULES=str(rule_env)),
+               ex("exk4", "WebSearch", {"query": "Plugh"}, ex_home, FZ_NEUTRALIZE_RULES="~/../../env-rules.txt")]   # `~` 는 $HOME 으로 푼다
+        both = ex("exk5", "WebSearch", {"query": "XyzzyCorp " + str(ex_phome) + "/x"}, ex_phome)   # 홈 꼴이 함께면 deny 가 이긴다
+        case("ex-private-ask — 비공개 규칙($HOME/.fz/private-rules.txt · env FZ_NEUTRALIZE_RULES · 중첩 값)이 맞으면 ask · 홈 꼴이 함께면 deny · "
+             "사유에 규칙 원문 · 맞은 값 없음",
+             all(kind(o) == "ask" and ex_why(o).startswith("fz-guard EX") for o in ask) and kind(both) == "deny"
+             and ex_clean(ask + [both], *ex_secrets(), "plugh", str(ex_phome)), [kind(o) for o in ask + [both]])
+
+    @cell
+    def ex_private_missing_pass():
+        got = [ex("exx", "WebSearch", {"query": "XyzzyCorp roadmap"}),
+               ex("exx2", "WebSearch", {"query": "XyzzyCorp roadmap"}, ex_home, FZ_NEUTRALIZE_RULES=str(ex_base / "no-such-rules.txt"))]
+        case("ex-private-missing-pass — 규칙 파일이 없으면(기본 자리 · env 가 가리킨 없는 파일) 결정 · 경고 없이 통과", all(o is None for o in got), got)
+
+    @cell
+    def ex_private_broken_warn():
+        bad_home, raw_home = ex_base / "hb" / "someone", ex_base / "hr" / "someone"
+        for d in (bad_home / ".fz", raw_home / ".fz"):
+            d.mkdir(parents=True)
+        (bad_home / ".fz" / "private-rules.txt").write_text("Xyzzy(\nFrotz\n", encoding="utf-8")   # 1번째 줄 정규식 오류 · 2번째 줄은 그대로 쓴다
+        (raw_home / ".fz" / "private-rules.txt").write_bytes(b"\xff\xfeZ\x00")                     # UTF-8 로 못 읽는 파일
+        got = [ex("exb", "WebSearch", {"query": "Xyzzy( plan"}, bad_home), ex("exb2", "WebSearch", {"query": "Xyzzy plan"}, raw_home)]
+        kept = ex("exb3", "WebSearch", {"query": "Frotz plan"}, bad_home)
+        case("ex-private-broken-warn — 깨진 규칙 파일(정규식 오류 줄 · 못 읽는 파일)은 경고(systemMessage) 뒤 통과 · 오류 줄 밖 규칙은 그대로 · 경고에 원문 · 경로 없음",
+             all(kind(o) is None and WARN_EX_RULES in (o or {}).get("systemMessage", "") for o in got)
+             and kind(kept) == "ask" and ex_clean(got + [kept], "xyzzy(", str(bad_home), str(raw_home)), got + [kept])
+
+    @cell
+    def ex_before_lock():
+        s = S("exl", HOME=str(ex_home), FZ_GUARD_LOCK_TIMEOUT="0.2")
+        sdir = pathlib.Path(s.env["FZ_RUN_STATE"]) / "fz-guard"
+        sdir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(sdir / "s1.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)             # 다른 프로세스가 이 세션 잠금을 쥔 자리 — 잠금 경로라면 0.2초 뒤 결정 없이 통과한다
+        try:
+            t = time.perf_counter()
+            four = [s.pre(tool, {k: p + str(ex_home) + "/x", "prompt": "p"}) for tool, k, p in ex_tools]
+            ms = (time.perf_counter() - t) * 1000
+            p = subprocess.run([sys.executable, str(HERE / "guard_launcher.py")], input=json.dumps(
+                {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "WebFetch", "cwd": "/",
+                 "tool_input": {"url": "https://example.com/?q=" + str(ex_home) + "/x", "prompt": "p"}}),
+                capture_output=True, text=True, env=dict(s.env, PYTHONPYCACHEPREFIX=str(tmp / "exl" / "pyc")), timeout=30)
+        finally:
+            os.close(fd)
+        entry = kind(json.loads(p.stdout)) if p.stdout.strip() else None
+        case("ex-before-lock — 같은 세션 잠금을 다른 쪽이 쥐어도(대기 상한 0.2초) 네 도구 양성은 잠금 없이 deny · 훅 진입점(guard_launcher.py)도 deny",
+             all(kind(o) == "deny" for o in four) and ms < 600 and entry == "deny" and "잠금" not in p.stderr,
+             f"{[kind(o) for o in four]} {ms:.0f}ms entry={entry} rc={p.returncode}")
+
+    @cell
+    def ex_disable_key():
+        hit = {"query": str(ex_home) + "/x"}
+        off = [ex("exd", "WebSearch", hit, FZ_GUARD_DISABLE="EX"), ex("exd2", "WebSearch", hit, FZ_GUARD_DISABLE="all"),
+               ex("exd3", "WebSearch", hit, FZ_GUARD_DISABLE="1")]                          # 모르는 값 = 전부 끔
+        flag = S("exd4", HOME=str(ex_home))
+        (pathlib.Path(flag.env["FZ_RUN_STATE"]) / "fz-guard").mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(flag.env["FZ_RUN_STATE"]) / "fz-guard" / "disable").write_text("EX\n", encoding="utf-8")
+        on = ex("exd5", "WebSearch", hit, FZ_GUARD_DISABLE="P4,WF")                       # 다른 키만 끄면 EX 는 그대로
+        case("ex-disable-key — 끄기 키 EX · all · 모르는 값 · 파일 플래그 EX 는 EX 를 끈다 · 다른 키(P4 · WF)는 EX 를 끄지 않는다",
+             all(kind(o) != "deny" for o in off + [flag.pre("WebSearch", hit)]) and kind(on) == "deny" and "EX" in RULES,
+             [kind(o) for o in off] + [kind(on)])
+
+    @cell
+    def ex_matcher():
+        hk = json.loads((HERE / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["matcher"]
+        names = [t for t, _, _ in ex_tools]
+        case("ex-matcher — hooks.json PreToolUse matcher 가 네 이름을 fullmatch 하고 비슷한 다른 이름(WebFetchX · WebSearch2 · mcp__context7x__q)은 아니다 · "
+             "guard 의 도구 판정도 같다",
+             all(re.fullmatch(hk, n) for n in names) and not any(re.fullmatch(hk, n) for n in ("WebFetchX", "WebSearch2", "mcp__context7x__q"))
+             and all(egress_tool(n) for n in names) and not any(egress_tool(n) for n in ("WebFetchX", "mcp__context7x__q", "Read")), hk[:120])
 
     try:
         for fn in cells:

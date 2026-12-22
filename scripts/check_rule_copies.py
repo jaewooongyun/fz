@@ -22,6 +22,9 @@
                   커밋 훅(.githooks/pre-commit)의 셸 정규식 사본 ⊆ 정본(scripts/leak_rules.py) — 자리표시 홈 · dev 이름
                   (PLACEHOLDER_RE ⊆ DOC_HOME_NAMES · DOC_DEV_NAMES)과 차단 루트(USER_PATH_RE 의 루트 ⊆ HOME_RE 의 루트 ·
                   dev 폴더 꼴은 DEV_RE 도 본다). 훅에 사본이 없고 훅이 정본을 부르면 위임이 끝난 것이라 위반 0 이다
+  guard-egress    fz-guard EX 의 누수 정규식 사본 ⊆ 정본(scripts/leak_rules.py) — 사본 이름 EX_<정본 이름>(EX_HOME_RE · EX_HOME_SLUG_RE ·
+                  EX_MAIL_RE)마다 정본 계열이 있고 원문 · 플래그가 글자 그대로 같다. EX 도구 이름(EX_TOOLS ·
+                  EX_MCP 두 이름공간)이 hooks.json PreToolUse matcher 에 걸리고, matcher 가 `<이름>X` 를 들이지 않는다
 
 사용: check_rule_copies.py [--root DIR] | --self-test
 exit: 0 충족 · 1 위반 · 2 UNRUN(대상 파일 부재 · 파싱 실패 — ⛔ 통과 아님)
@@ -301,8 +304,95 @@ def check_home_names(root: Path) -> list[str]:
     return out
 
 
+# ── guard-egress — fz-guard EX 의 누수 정규식 사본 ⊆ 누수 규칙 정본 ──────────────────────
+# fz-guard 는 따로 설치되는 플러그인이라 정본(scripts/leak_rules.py)을 부르지 못하고 홈 · 편 홈 · 메일 정규식 사본을 든다.
+#   사본 이름 = EX_ + 정본 이름(EX_HOME_RE → HOME_RE). 정본에 없는 계열의 사본 · 원문이 갈린 사본은 위반이다
+EGRESS_PREFIX = "EX_"
+EGRESS_NEED = ("EX_HOME_RE", "EX_HOME_SLUG_RE", "EX_MAIL_RE")   # EX 판정이 쓰는 세 사본 — 하나라도 못 읽으면 미판정
+FLAG_NAME = {"I": "I", "IGNORECASE": "I", "M": "M", "MULTILINE": "M", "S": "S", "DOTALL": "S", "X": "X", "VERBOSE": "X",
+             "A": "A", "ASCII": "A", "U": "U", "UNICODE": "U", "L": "L", "LOCALE": "L"}
+# 플래그도 정본과 같아야 한다 — 대소문자 무시를 더하면 홈 정규식 계정 자리의 부정 클래스(ASCII 밖 글자)가 `s` · `k` 까지 뺀다(긴 s · 켈빈 기호 접기)
+
+
+def _compiled(src: str, rel: str) -> dict:
+    """모듈 맨 위 `이름 = re.compile(<글자>[, 플래그])` → {이름: (원문, 플래그 집합 | None)} — AST 로 읽는다(실행하지 않는다).
+    플래그는 `re.X` · `re.X | re.Y` 꼴만 읽는다 — 그 밖 꼴은 None(미판정)."""
+    try:
+        tree = ast.parse(src, filename=rel)
+    except SyntaxError as e:
+        raise Unrun(f"{rel} 파싱 실패: {e}")
+    out: dict = {}
+    for n in tree.body:
+        if not (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)):
+            continue
+        v = n.value
+        if not (isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr == "compile" and v.args
+                and isinstance(v.args[0], ast.Constant) and isinstance(v.args[0].value, str)):
+            continue
+        flags: set | None = set()
+        stack = list(v.args[1:]) + [k.value for k in v.keywords if k.arg == "flags"]
+        while stack and flags is not None:
+            f = stack.pop()
+            if isinstance(f, ast.BinOp) and isinstance(f.op, ast.BitOr):
+                stack += [f.left, f.right]
+            elif isinstance(f, ast.Attribute) and f.attr in FLAG_NAME:
+                flags.add(FLAG_NAME[f.attr])
+            else:
+                flags = None
+        out[n.targets[0].id] = (v.args[0].value, flags)
+    return out
+
+
+def _guard_set(src: str, name: str):
+    """guard.py 맨 위 `name = {…}` 글자 집합 — 없으면 None."""
+    for n in ast.parse(src).body:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and n.targets[0].id == name \
+                and isinstance(n.value, ast.Set):
+            return {e.value for e in n.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+    return None
+
+
+def check_guard_egress(root: Path) -> list[str]:
+    gsrc = _read(root, GUARD)
+    regs = _compiled(gsrc, GUARD)
+    copies = {k: v for k, v in regs.items() if k.startswith(EGRESS_PREFIX) and k.endswith("_RE")}
+    miss = [k for k in EGRESS_NEED if k not in copies]
+    if miss:
+        raise Unrun(f"{GUARD} 에서 EX 사본 {miss} 를 읽지 못했다(`이름 = re.compile(r\"…\"[, re.I])` 꼴)")
+    canon = _compiled(_read(root, LEAK_RULES), LEAK_RULES)
+    out = []
+    for name, (pat, flags) in sorted(copies.items()):
+        fam = name[len(EGRESS_PREFIX):]
+        if fam not in canon:
+            out.append(f"guard-egress: guard.py `{name}` 에 맞는 정본 계열 `{fam}` 이 {LEAK_RULES} 에 없다 — 정본에 없는 꼴을 사본이 따로 든다")
+            continue
+        cpat, cflags = canon[fam]
+        if flags is None or cflags is None:
+            raise Unrun(f"`{name}` · 정본 `{fam}` 의 플래그를 읽지 못했다(`re.X | re.Y` 꼴만 읽는다)")
+        if pat != cpat:
+            out.append(f"guard-egress: guard.py `{name}` 원문이 정본 `{fam}` 과 다르다 — 한쪽만 고쳤다(정본을 고치면 사본도 같이 고친다)")
+        if flags != cflags:
+            out.append(f"guard-egress: guard.py `{name}` 플래그 {sorted(flags)} 가 정본 `{fam}` {sorted(cflags)} 과 다르다 — 플래그도 같게 둔다")
+    # 사본을 쓰는 EX 가 훅에서 불리는가 — 도구 이름이 PreToolUse matcher 에 걸리고, matcher 가 비슷한 다른 이름(`<이름>X`)을 들이지 않는다
+    tools, mcp = _guard_set(gsrc, "EX_TOOLS"), regs.get("EX_MCP")
+    if not tools or not mcp:
+        raise Unrun(f"{GUARD} 에서 EX_TOOLS · EX_MCP 를 읽지 못했다")
+    try:
+        pre = [re.compile(h["matcher"]) for h in json.loads(_read(root, HOOKS))["hooks"].get("PreToolUse", []) if "matcher" in h]
+    except (ValueError, KeyError, TypeError, re.error) as e:
+        raise Unrun(f"{HOOKS} 를 읽지 못했다: {type(e).__name__}: {e}")
+    for tool in sorted(tools) + [x + "query-docs" for x in _expand(mcp[0])]:
+        if not any(m.search(tool) for m in pre):
+            out.append(f"guard-egress: EX 가 보는 `{tool}` 이 PreToolUse matcher 에 없다 — 그 도구의 바깥 입력을 훅이 보지 못한다")
+    for tool in sorted(tools):
+        if any(m.search(tool + "X") for m in pre):
+            out.append(f"guard-egress: PreToolUse matcher 가 `{tool}X` 도 들인다 — matcher 를 `^(…)$` 로 묶는다")
+    return out
+
+
 CHECKS = (("guard-matcher", check_guard), ("id-grammar", check_id_grammar),
-          ("skill-dup", check_skill_dup), ("serena-census", check_serena), ("home-allow-names", check_home_names))
+          ("skill-dup", check_skill_dup), ("serena-census", check_serena), ("home-allow-names", check_home_names),
+          ("guard-egress", check_guard_egress))
 
 
 def run(root: Path) -> int:
@@ -415,6 +505,28 @@ def self_test() -> int:
     # 홈 쪽은 읽히고 dev 쪽은 못 읽는다(겹친 괄호) — 한쪽만 대조하고 통과시키지 않는다
     case("home-names-dev-part-unparsed-unrun",
          {PRE_COMMIT: f"PLACEHOLDER_RE='{hp}(example)/|{DEV_ROOT}(gone|(x))/'\n", LEAK_RULES: canon_py()}, check_home_names, False, unrun=True)
+
+    # guard-egress — fz-guard EX 사본(EX_ + 정본 이름) ⊆ 정본 · 사본을 쓰는 도구가 PreToolUse matcher 에 걸린다
+    leak_py = ('HOME_RE = re.compile(r"/(?:Users|home)/([^/]+)")\nHOME_SLUG_RE = re.compile(r"-(?:Users|home)-([A-Za-z0-9._]+)")\n'
+               'MAIL_RE = re.compile(r"[a-z]+@[a-z.]+")\n')
+    eg = lambda mail='r"[a-z]+@[a-z.]+"', extra="": (
+        'EX_TOOLS = {"WebFetch", "WebSearch"}\nEX_MCP = re.compile(r"^mcp__(context7|plugin_context7_context7)__")\n'
+        'EX_HOME_RE = re.compile(r"/(?:Users|home)/"\n                        r"([^/]+)")\n'
+        'EX_HOME_SLUG_RE = re.compile(r"-(?:Users|home)-([A-Za-z0-9._]+)")\n'
+        'EX_ROOT_CASE = re.compile(r"(users|home)", re.I)\n'
+        f'EX_MAIL_RE = re.compile({mail})\n{extra}')
+    egm = r"^(Bash|WebFetch|WebSearch|mcp__context7__.*|mcp__plugin_context7_context7__.*)$"
+    ehk = lambda m=egm: json.dumps({"hooks": {"PreToolUse": [{"matcher": m}]}})
+    case("guard-egress-copy-ok", {GUARD: eg(), LEAK_RULES: leak_py, HOOKS: ehk()}, check_guard_egress, False)
+    case("guard-egress-copy-drift", {GUARD: eg('r"[a-z0-9]+@[a-z.]+"'), LEAK_RULES: leak_py, HOOKS: ehk()}, check_guard_egress, True)
+    case("guard-egress-family-not-in-canon", {GUARD: eg(extra='EX_PHONE_RE = re.compile(r"\\d{3}-\\d{4}")\n'), LEAK_RULES: leak_py, HOOKS: ehk()},
+         check_guard_egress, True)
+    case("guard-egress-extra-flag", {GUARD: eg('r"[a-z]+@[a-z.]+", re.M'), LEAK_RULES: leak_py, HOOKS: ehk()}, check_guard_egress, True)
+    case("guard-egress-ignorecase-flag", {GUARD: eg('r"[a-z]+@[a-z.]+", re.I'), LEAK_RULES: leak_py, HOOKS: ehk()}, check_guard_egress, True)
+    case("guard-egress-matcher-missing-namespace", {GUARD: eg(), LEAK_RULES: leak_py, HOOKS: ehk(egm.replace("|mcp__plugin_context7_context7__.*", ""))},
+         check_guard_egress, True)
+    case("guard-egress-matcher-unanchored", {GUARD: eg(), LEAK_RULES: leak_py, HOOKS: ehk(egm.strip("^$"))}, check_guard_egress, True)
+    case("guard-egress-no-copies-unrun", {GUARD: 'EX_TOOLS = {"WebFetch"}\n', LEAK_RULES: leak_py, HOOKS: ehk()}, check_guard_egress, False, unrun=True)
 
     for f in fails:
         print(f"  FAIL {f}")
