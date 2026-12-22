@@ -101,11 +101,12 @@ metadata:
 0. **모드 게이트** (Phase 0.4 직후 1회 — `modules/mode-gate.md` · 명시 인자 · 신호어 · `/fz` 에서 명시로 고른 모드면 재지 않는다): `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" code --steps {WORK_DIR}/plan/steps.json --estimate code-pair`(없으면 `--plan-doc` · `--no-plan`) 로 잰다 — 추천 full 일 때만 묻는다(그 밖은 묻지 않고 light + 통보 — `modules/mode-gate.md` § 언제 묻나 5 · 6). **light** 면 이 루프 대신 Lead 가 구현 절차로 Step 마다 직접 구현한다(위 light 모드) · **full** 이면 이 루프 · 모드가 정해지면(묻지 않은 경로 포함) 기록 `run_metrics.py start`(`modules/mode-gate.md` § 기록)
 
 1. **컨텍스트 기록**: plan 요약 + 진행 상태를 `{WORK_DIR}/code/step-context.md`로 기록 (대형 입력 파일 경로 전달 — §12)
-   ⛔ 아래 다섯도 **같은 파일에 요약해 넣는다** — 별도 arg 를 만들지 않고 기존 `contextPath` 하나로 전달한다:
+   ⛔ 아래 여섯도 **같은 파일에 요약해 넣는다** — 별도 arg 를 만들지 않고 기존 `contextPath` 하나로 전달한다:
    `code/phase-0.5-detection.md`(Swift token 검출 + 대응 step) · `discover/discover-journal.md` 의 🔒 불변 제약 ·
-   `plan/direction-challenge.md` 의 방향 판정 · `plan/verify-result.md` 의 미해소 이슈(있으면) · 스택 스킬 요구 사항(위 `## 스택 스킬` — 불렀으면).
+   `plan/direction-challenge.md` 의 방향 판정 · `plan/verify-result.md` 의 미해소 이슈(있으면) · 스택 스킬 요구 사항(위 `## 스택 스킬` — 불렀으면) ·
+   끔 신호 — `{WORK_DIR}/evidence/tools.md` 첫 줄이 `[Serena 미사용 — <사유>]` 면 파일 끝에 `[symbol tools: off — <사유>]` 한 줄(`modules/tool-status.md` § 워커 심볼 도구 · fz-guard WF 가 띄우기 전에 잰다). 절차 2 `symbolToolsOff` 인자와 함께 적는 보조 신호다 — 인자가 정문이고, 인자를 받지 않는 워크플로에서는 이 줄이 유일한 통로다.
    ⚠️ 만들기만 하고 넘기지 않으면 무력하다 — 렌즈는 `contextPath` 밖 파일을 열 수 없다.
-2. **args 조립**: `mode:'full'` / `stepSpec`={id,title,goal,files,verify(**VerifySpec 객체** — `modules/gates.md` 참조),complexity 1-5 — invoke마다 Lead 재평가, `estimatedNewBodyLines`=예상 총 newBody 줄수(Lead 추정, H5 pre-flight 가드용 — `effort`=0 결과 `effort.value`(lead-effort — null 이면 넣지 않는다) · `code-pair.js` `SPLIT_THRESHOLD` 상수 초과 예상 시 스폰 전 `split_required` 반환. 임계값은 상수가 single source)} / `contextPath` / `changesetTarget`=대상 레포 설명 / `buildFeedback`=이전 적용 빌드 결과(재시도 시만 — 빈 문자열 금지, 없으면 생략)
+2. **args 조립**: `mode:'full'` / `stepSpec`={id,title,goal,files,verify(**VerifySpec 객체** — `modules/gates.md` 참조),complexity 1-5 — invoke마다 Lead 재평가, `estimatedNewBodyLines`=예상 총 newBody 줄수(Lead 추정, H5 pre-flight 가드용 — `effort`=0 결과 `effort.value`(lead-effort — null 이면 넣지 않는다) · `code-pair.js` `SPLIT_THRESHOLD` 상수 초과 예상 시 스폰 전 `split_required` 반환. 임계값은 상수가 single source)} / `contextPath` / `changesetTarget`=대상 레포 설명 / `buildFeedback`=이전 적용 빌드 결과(재시도 시만 — 빈 문자열 금지, 없으면 생략) / `symbolToolsOff`=`true`(이 작업 `{WORK_DIR}/evidence/tools.md` 첫 줄이 `[Serena 미사용 — <사유>]` 꼴일 때만 — 활성 · 기록 없음 · 다른 작업의 기록이면 넣지 않는다 · F-1198 · F-1233)
 2.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/code-pair.js {WORK_DIR}/code-pair.js && cmp -s {플러그인 루트}/workflows/code-pair.js {WORK_DIR}/code-pair.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
 3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/code-pair.js', args })` — ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
    - Stage 1 impl(opus) changeset → Stage 2 **검토**(full: arch-lens + impl-quality **병렬 2렌즈**, opus / light: arch 단독) → Stage 3 이슈 반영 수정 (**조건부** — pass면 생략, full 3-4 call · light 1-3 call)
@@ -308,6 +309,7 @@ metadata:
 5. **(선택) /simplify 게이트**: 코드 변경이 있을 때 `/simplify focus on {step-context}` (참조: modules/execution-modes.md)
 
 6. **매 Step 완료 후 빌드 검증**: 참조 `modules/build.md`
+   - 플러그인 저장소 작업이면 Step 적용 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --preflight`(초 단위 정적 묶음 — 표면 호칭 · 인벤토리 수 · 배선 대조 등) — FAIL 줄은 다음 Step 전에 고치거나 그 Step 이 남긴 것으로 기록한다 · 통과 기록을 남기지 않는다(출하 게이트 아님 · Step 경계 전체 health 생략 결정과 별개인 빠른 묶음) (F-1237)
    - 마커 누출: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_marker_leak.py" --repo {GIT_ROOT} --base {base}` — exit 1 이면 대상 저장소 주석에 들어간 fz 마커(⛔ · ✅ · **강조**)를 그 저장소 주석 관례로 바꾼다 · 2 는 UNRUN(통과 아님) (F-175)
    - 대체 Step 이면: `python3 "${FZ_PLUGIN_ROOT}/scripts/call_set_diff.py" {레거시 파일} {신규 파일}` — `LEGACY-ONLY` 호출마다 옮겼는지 · 일부러 뺐는지 Step 기록에 적는다. 이 도구는 두 파일의 호출 집합만 보므로, 대체 대상이 닿던 기능의 종착 함수를 부르는 기존 호출부(형제 진입점)도 모두 찾아 기기 · 상태 분기를 새 경로와 대조한다 (F-126)
 

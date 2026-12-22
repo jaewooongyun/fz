@@ -6,10 +6,12 @@
 //     Workflow({ scriptPath: '{WORK_DIR}/code-pair.js',   // 원본 {plugin_root}/workflows/ 를 §12 0단계 준비(cp → cmp -s)로 복사
 //   ⛔ verify 는 VerifySpec 객체다 ({kind:'command'|'manual', …} — plan-collaborative.js 정의).
 //      본 스크립트는 stepSpec 을 **해석하지 않고** 프롬프트에 통째 전달하므로 형태 변경에 무관하다.
-//       args: { mode: 'full'|'light', stepSpec: {id,title,goal,files,verify:VerifySpec, complexity, estimatedNewBodyLines?}, contextPath, buildFeedback?, changesetTarget, catalogHits? } })
+//       args: { mode: 'full'|'light', stepSpec: {id,title,goal,files,verify:VerifySpec, complexity, estimatedNewBodyLines?}, contextPath, buildFeedback?, changesetTarget, catalogHits?, symbolToolsOff? } })
 //   catalogHits: ⛔ 기본 off. true 면 Stage 1 프롬프트에 [점검 카탈로그] 1줄 · changeset 스키마 사본에 catalogHits(catalogId · target · verdict) 필수 칸 —
 //     카탈로그 본문은 templates/check-catalog-code.md(agents/impl-correctness.md 공용 블록). 반환 catalogHits 로 올리고 catalog_hits_report.py 가 센다
 //     (round 3 S3 · tests/workflows/review-schemas.js r3-catalog-code-pair-switch-*)
+//   symbolToolsOff: ⛔ 기본 off. true 면 모든 콜(stage1-impl · stage2 렌즈 · stage3-revise) 프롬프트 끝에 '[symbol tools: off — …]' 한 줄을 callAgent 한 곳이 붙인다 —
+//     끄면 콜 입력이 기준과 바이트 같다. fz-code 는 이 작업 evidence/tools.md 첫 줄이 [Serena 미사용 — …] 일 때만 켠다(F-1198 · F-1233 · tests/workflows/symbol-off-suffix.js)
 //       estimatedNewBodyLines?: Lead 추정 총 newBody 줄수 — SPLIT_THRESHOLD(600) 초과 시 pre-flight가 스폰 전 split_required 반환(H5). 미제공 시 가드 skip(하위호환).
 //   effort 계약: 전 agent() 호출 model+effort 명시 — effort 값은 args.effort(Lead 세션 effort · 미지정 'xhigh' — modules/mode-gate.md § effort). 특정 콜에서 effort 옵션 거부 회귀 시 그 콜의 effort 키만 제거(모델 유지).
 //   반환: { mode:'workflow', changeset, reviewVerdict, lensesExpected, lensesCompleted,
@@ -157,10 +159,12 @@ let fallbackCount = 0
 let splitCount = 0 // H5 pre-flight split_required 발동 수 — 임계 재조정 관측용(§12 observation 축)
 // ⛔ agent() 가 던져도 null 워커로 센다(swarm.js callAgent 와 같다) — 세지 않으면 parallel 이 null 로 돌려준 그 자리가 nullCount 에서
 //    빠지고(재시도 취소가 있으면 음수가 된다), parallel 밖 호출은 null 가드에 닿기 전에 run 전체가 reject 한다. 던진 사유는 로그에 남긴다
+// ⛔ 심볼 도구 꺼짐 접미(SYMBOL_OFF — 기본 '')도 여기 한 곳에서 붙인다 — 콜마다 붙이지 않아 새 콜이 생겨도 빠지지 않는다(F-1233).
+//    SYMBOL_OFF 는 아래 input 검사 뒤에 선언한다 — 첫 콜(Stage 1)보다 앞이라 이 함수가 읽을 때는 늘 초기화돼 있다
 async function callAgent(prompt, opts) {
   agentCalls += 1
   let out = null
-  try { out = await agent(prompt, opts) } catch (e) { log(`WARN ${opts.label} 실패 — ${e && e.message}`) }
+  try { out = await agent(prompt + SYMBOL_OFF, opts) } catch (e) { log(`WARN ${opts.label} 실패 — ${e && e.message}`) }
   if (!out) { nullCalls += 1; log(`WARN ${opts.label} null`) }
   return out
 }
@@ -189,6 +193,12 @@ const CATALOG_HITS = { type: 'array', description: '점검 카탈로그 중 해�
 const Stage1Schema = catalogOn
   ? (c => { c.required = [...c.required, 'catalogHits']; c.properties.catalogHits = CATALOG_HITS; return c })(JSON.parse(JSON.stringify(ChangesetSchema)))
   : ChangesetSchema
+// 심볼 도구 꺼짐 (F-1198 · F-1233) — ⛔ 기본 off. 켜면 모든 콜 프롬프트 **끝에** 한 줄을 붙인다 — 맥락 파일 끝의 꺼짐 줄은 워커가 맥락 파일 Read 와
+//    첫 Serena 호출을 같은 메시지에서 병렬로 내면 늦다. 문장 · 판정식은 plan-lean2 와 같다. 끄면 콜 입력이 기준과 바이트 같다(tests/workflows/symbol-off-suffix.js)
+//    붙이는 자리는 plan-lean2 와 다르다 — plan-lean2 는 프롬프트를 만드는 콜마다 `+ SYMBOL_OFF` 를 쓰고, 여기는 callAgent 한 곳이 붙인다.
+//    같은 옵션을 다른 워크플로에 넣을 때는 두 꼴 가운데 하나를 골라 그 워크플로 안에서는 한 꼴만 쓴다
+//    ⛔ 자리: input 검사(fail-fast) 뒤 · Stage 1 callAgent 앞 — 앞이면 input 이 null 일 때 던지고, 뒤면 TDZ 오류를 callAgent 의 catch 가 null 워커로 삼킨다
+const SYMBOL_OFF = input.symbolToolsOff === true ? '\n[symbol tools: off — Lead 상태 기록이 Serena 미사용이다. Serena 도구를 부르지 말고 Grep · Read 로 확인한다]' : ''
 
 const STEP = `[Step 명세] ${JSON.stringify(input.stepSpec)}\n[컨텍스트] 요약 파일: ${input.contextPath} (Read로 로드)\n[변경 대상 레포] ${input.changesetTarget}` +
   (buildFeedback ? `\n[이전 적용 빌드 피드백] ${buildFeedback}` : '')

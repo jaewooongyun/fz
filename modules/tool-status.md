@@ -19,7 +19,7 @@
 
 ## 워커 심볼 도구 — 쓰였는지 재는 법
 
-- 워커를 띄우기 전: 상태 기록 첫 줄이 `[Serena 미사용 — <사유>]` 면 `[symbol tools: off — <사유>]` 한 줄을 그 호출에서 워커가 받는 글의 끝에 붙인다 — 워크플로에 프롬프트 인자가 있으면 그 인자, 없으면 맥락 파일이다(워커는 첫 심볼 호출 전에 그 파일을 읽는다)
+- 워커를 띄우기 전: 상태 기록 첫 줄이 `[Serena 미사용 — <사유>]` 면 `[symbol tools: off — <사유>]` 한 줄을 그 호출에서 워커가 받는 글의 끝에 붙인다 — 정문은 프롬프트 인자(`symbolToolsOff`)고 인자가 없는 워크플로만 맥락 파일 끝 줄이다(F-1233)
 - 점검 명령 셋 — 워크플로가 반환한 뒤 · 직접 띄운 에이전트가 끝난 뒤에 돌린다(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것):
   - 워크플로: `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md {WORK_DIR}/evidence/tools.md`
   - 탐색 팔(교차 탐색의 첫 탐색 단계 — 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic`
