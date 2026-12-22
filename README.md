@@ -60,6 +60,15 @@ bash "$(python3 -c 'import json,os;b=os.environ.get("CLAUDE_CONFIG_DIR") or os.p
 
 GPT 모델과 effort 는 세션에서 고르고, 고르지 않으면 `~/.codex/config.toml` 값을 쓴다(정본 `modules/gpt-strategy.md` § 모델·effort 선택).
 
+### GPT 호출 격리 (0.67.1 부터)
+
+GPT CLI 는 대상 저장소 · 작업 폴더의 격리 사본만 읽는다(허용 목록 권한 프로필 · 디스크 전체 읽기 없음). 쓰려면 아래를 갖춘다.
+
+- **인증**: `~/.codex/auth.json`(또는 `$CODEX_HOME/auth.json`)이 있어야 한다 — GPT CLI 로그인으로 만든다. API 키 환경 변수만 쓰거나 자격 증명 저장소 로그인만이면 GPT 단계를 건너뛴다(GPT 미사용 표지)
+- **같은 볼륨 권장**: 사본은 `TMPDIR` 에 만든다. 저장소와 같은 APFS 볼륨이면 clonefile 로 즉시 복제되고, 다르면 일반 복사가 되어 느리다(복제 상한 16 GiB · 넘으면 그 호출을 막는다)
+- **옮기지 않는 config 키**: 격리 config 로 옮기는 것은 `model` · `review_model` · `model_reasoning_effort` · `model_reasoning_summary` · `model_verbosity` · `model_provider` 와 `[model_providers.*]` 뿐이다. `[projects.*]` · `trust_level` · 프로필 · MCP 서버 같은 그 밖 키는 격리 호출에 적용되지 않는다
+- 저장소 밖 파일(상위 `CLAUDE.md` · 다른 저장소의 공유 모듈)은 GPT 가 읽지 못한다 — 필요한 지침은 프롬프트로 넘긴다
+
 ### 업데이트
 
 ```bash
@@ -132,8 +141,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.67.0
+## What's New — v0.67.1
 
-줄이기 전에 잴 자를 둔다: 토큰 계측 · 바닥 감사 · 채택 기록, 줄이는 스위치는 기본 꺼짐. A/B 원장이 토큰 · 캐시 · 비용을 재고, `floor_audit.py` 가 실렸는데 쓰지 않는 플러그인 · MCP 서버 · 스킬을 찾고, `adoption_record.py` 가 검증 층별 처분을 모은다. 단계 경계에서 다음 단계를 새 세션으로 넘기는 `FZ_STAGE_HANDOFF=fresh` 는 기본으로 꺼져 있고, 켜면 다음 명령을 인쇄한 뒤 멈춘다. 계획 모드 게이트는 저장소 밖 경로가 섞인 큰 범위를 full 추천으로 묻는다.
+GPT 호출을 허용 목록 격리로 돌린다: 저장소 밖 디스크 읽기를 막고, 보내기 전에 식별자를 검사한다. fz 가 부르는 GPT CLI 는 이제 임시 격리 폴더 안에서 허용 목록 권한(읽기 = 시스템 기동 뿌리 · 격리 폴더 · Homebrew 도구 · 네트워크 꺼짐)으로 돈다. 0.67.0 까지의 읽기 전용은 디스크 전체 읽기였다. 프롬프트 · 제목 · 스키마 · 경로 · 환경 변수에 홈 경로 · 계정 · git 메일이 있으면 보내기 전에 멈추고(11), 받은 세션 기록에 보이면 결과를 버린다(12). 인증은 CLI 홈의 `auth.json` 만 보고, 사용자 CLI 설정은 모델 관련 키만 옮긴다. fz-guard 는 웹 · 문서 송신의 식별자를 막는 EX 규칙을 더한다. 끄는 스위치는 없다.
 
-→ [릴리즈 노트](docs/releases/v0.67.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.67.1.md) · [CHANGELOG](CHANGELOG.md)
