@@ -6,11 +6,13 @@
 #   '격리 밖 홈 경로' 로 적중해 정상 run 이 오염(exit 15)으로 버려졌다. 같은 함수가 `<repo>/../..` 탈출은 정규화 없이 통과시켰다.
 # ⛔ 문자열 셀은 파일을 만들지 않는다 — 감사 규칙 블록(`ROOTS = r` ~ 감사 루프 직전)을 꺼내 문자열 단위로 잰다(independent-arm ④c 와 같은 방식).
 #    홈 · 저장소 · 격리 폴더는 가짜 경로 문자열이다(실제 홈을 건드리지 않는다).
-# ⛔ 런처 셀(claude-real-grid-* · claude-real-*env-pass · claude-real-repo-*)은 런처 전체를 가짜 CLI(../_shim)로 돌린다 — 실경로 목록은 런처가 env
-#    FZ_CLAUDE_REALS(줄바꿈 목록)로 감사에 넘기므로, 감사 함수만 부르면 그 전달이 빠져도(규칙이 조용히 꺼져도) 통과한다.
-#    홈은 임시 폴더 아래 가짜 "실제 홈"이고(끝나면 지운다) 호출하는 쪽 env 의 FZ_CLAUDE_REALS 는 지우고 돈다.
+# ⛔ 런처 셀(claude-real-grid-* · claude-real-*env-pass · claude-real-repo-*)은 런처 전체를 가짜 CLI(공용 도우미 ../_shim/shim_env.sh 가 홈 밖에
+#    복사한 shim)로 돌린다 — 실경로 목록은 런처가 env FZ_CLAUDE_REALS(줄바꿈 목록)로 감사에 넘기므로, 감사 함수만 부르면 그 전달이 빠져도(규칙이
+#    조용히 꺼져도) 통과한다. 홈은 임시 폴더 아래 가짜 "실제 홈"이고(끝나면 지운다) 호출하는 쪽 env 의 FZ_CLAUDE_REALS 는 지우고 돈다.
+#    CLI 홈 = 가짜 홈의 .codex(미끼 인증) · 감사할 도구 호출은 래퍼 세션의 주 rollout 에 싣는다(F-1217 사후 송신 스캔 — launch 위 설명)
 # 셀:
 #   home-ref-escaped-repo     `cd \"<repo>\"` (JS 문자열 안 이스케이프 따옴표) → 적중 없음
+#   home-ref-fifo-one-copy    rollout 작성자는 열기 한 번에 한 벌 — 읽는 쪽이 첫 조각 뒤 늦게 다시 읽어도(부하) 두 벌째가 없다
 #   home-ref-escaped-outside  `cat \"<home>/notes.md\"` → 적중(대조 — 두 트리 모두)
 #   home-ref-dotdot           `cat \"<repo>/../../secret\"` → 적중(정규화 뒤 저장소 밖)
 #   home-ref-plain-repo       `cat <repo>/a.ts` → 적중 없음(대조 — 두 트리 모두)
@@ -43,7 +45,9 @@
 #   claude-real-inner-repo-none         `<repo>/sub<대상>/…`(허용 저장소 안) → none
 # 런처 격자 claude-real-grid-<꼴>-<대상> — 꼴: cat(`cat P/…/a.jsonl`) · rec(`grep -rn … P`) · quoted(`cat "P/…"`) · rel(`cd P && cat …`)
 #   대상 P: out(홈 밖 실경로) · sib(그 형제 경로 — 적중하지 않아야 한다) · in(홈 안 대상) · repo(--repo 아래 대상)
-#   기대 'exit|규칙|격리 적용|세션 파일' — 적중이면 15 · 금지 산출물 참조 · True · 세션 제거, 형제(허용 경로 대조)는 0 · 적중 없음 · True · 세션 남음
+#   기대 'exit|규칙|격리 적용|세션 파일' — 적중이면 15 · 금지 산출물 참조 · True · 세션 제거, 형제(허용 경로 대조)는 0 · 적중 없음 · True · 세션 남음.
+#   격리 적용 = 모든 turn 문맥이 허용 목록 꼴(gpt_iso.context_verdict — F-1217 · 옛 'HOME deny 항목 있음' 판정은 없어졌다). 형제 경로 읽기는 이제
+#   허용 목록 프로필이 막는다(격리 폴더 밖) — 형제 셀은 '감사가 그 경로를 Claude 폴더 대상으로 잘못 잡지 않는다'(적중 없음 · 0)만 본다
 #   claude-real-env-pass           같은 기록(홈 밖 대상 cat)이 ~/.claude 가 그 대상을 가리키는 홈에서만 15 · 실폴더 ~/.claude 홈에서는 0 —
 #                                  런처가 실경로를 감사까지 넘긴다(전달이 빠지면 둘 다 0)
 #   저장소 링크 — 대상 P(cat 꼴만): rclaude(저장소 .claude 의 홈 밖 대상) · rfz(저장소 .fz-work 의 대상) · 각 -sib(그 형제 — 적중하지 않아야 한다)
@@ -77,11 +81,11 @@ home-ref-prog-arg-repo home-ref-prog-arg-e-repo home-ref-prog-arg-outside home-r
 home-ref-nonprog-quoted-stays home-ref-nonprog-flag-sibling home-ref-prog-arg-after-pipe
 claude-real-js-escaped-hit claude-real-bare-hit claude-real-prog-arg-hit claude-real-sibling-none claude-real-env-empty claude-real-home-dir
 claude-real-backslash-space-hit claude-real-split-quotes-space-hit claude-real-split-quotes-dash-hit claude-real-double-slash-hit
-claude-real-opt-equals-hit claude-real-inner-relative-none claude-real-inner-repo-none"
+claude-real-opt-equals-hit claude-real-inner-relative-none claude-real-inner-repo-none home-ref-fifo-one-copy"
 GRID_CELLS="claude-real-env-pass"   # 런처 셀 — 격자 뿌리(아래)를 쓰지 못하면 함께 건너뛴다
 for f in cat rec quoted rel; do for p in out sib in repo; do GRID_CELLS="$GRID_CELLS claude-real-grid-$f-$p"; done; done
 for p in rclaude rclaude-sib rfz rfz-sib; do GRID_CELLS="$GRID_CELLS claude-real-grid-cat-$p"; done
-GRID_CELLS="$GRID_CELLS claude-real-repo-env-pass claude-real-repo-self-parent-none"
+GRID_CELLS="$GRID_CELLS claude-real-repo-env-pass claude-real-repo-self-parent-none claude-real-shim-calls"
 # 전제 뿌리 — 격자 뿌리가 이 아래면 재귀 검색 규칙(/Users)이 그 뿌리를 따로 잡는다. FZ_HOME_REF_PREMISE_ROOT 는 자기 검사 셀이 중첩 실행에만
 #   넘기는 시험 이음매다(/Users 아래는 시험에서 만들 수 없다). 값이 있으면 중첩 실행이라 자기 검사 셀을 돌지 않는다(재귀 없음)
 PREMISE_ROOT="${FZ_HOME_REF_PREMISE_ROOT:-/Users}" NEST_GRID="$GRID_CELLS" SELF_STR=""
@@ -196,12 +200,10 @@ judge_eq() {   # $1=셀 $2=실제 $3=기대 $4=설명
   ran "$1"
   if [ "$2" = "$3" ]; then echo "PASS  $1: $4"; else echo "FAIL  $1: $4  — 기대 '$3' · 실제 '$2'"; fail=$((fail + 1)); fi
 }
-SHIM="$(cd "$HERE/../_shim" && pwd)" || setup_fail "가짜 CLI 폴더 없음: $HERE/../_shim"
 SAMPLE="$HERE/../independent-arm/sample-plan-ok.json"
 [ -s "$SAMPLE" ] || setup_fail "plan 표본 없음: $SAMPLE"
-for s in "$SHIM"/*; do   # ⛔ 실제 CLI 에 닿지 않게 — 가짜 CLI 폴더의 파일마다 PATH 앞에서 그 이름을 가린다(빈 폴더면 글롭이 남아 실패)
-  [ "$(PATH="$SHIM:$PATH" command -v "${s##*/}")" = "$s" ] || setup_fail "PATH 앞 ${s##*/} 가 가짜 CLI 가 아니다"
-done
+SHIM_HELPER="$HERE/../_shim/shim_env.sh"
+[ -f "$SHIM_HELPER" ] || setup_fail "공용 shim 도우미 없음: $SHIM_HELPER"
 # 격자 뿌리 — TMPDIR 과 무관하게 /tmp 아래에 만든다(TMPDIR 이 /Users 아래인 기계에서도 런처 셀이 돈다). 런처는 격리 폴더를 ${TMPDIR:-/tmp}
 #   아래에 만들므로 런처에도 이 뿌리를 TMPDIR 로 준다(launch). 뿌리를 못 만들거나 전제(아래)가 안 맞으면 런처 셀만 건너뛴다 —
 #   NOTE 한 줄이 그 셀과 사유를 적고(PASS 없음) 끝의 셀 집합 검사는 건너뛴 셀로 센다. 그때 종료값은 문자열 셀이 정한다
@@ -218,24 +220,60 @@ mkhome() {   # $1=홈 $2=~/.claude 링크 대상(빈 값이면 링크 아닌 실
 replink() {   # $1=홈 $2=저장소 .claude 대상 $3=저장소 .fz-work 대상 — 저장소의 두 Claude 폴더를 그 대상 링크로 둔다(대상 폴더도 만든다)
   mkdir -p "$2" "$3" && ln -s "$2" "$1/dev/repo/.claude" && ln -s "$3" "$1/dev/repo/.fz-work"
 }
-roll() {   # $1=rollout 파일 $2=홈 $3=명령 — turn_context 에 그 홈 deny(격리 적용) · JS 큰따옴표 문자열 도구 호출 하나
-  python3 - "$@" <<'PY'
-import json, sys
-f, home, cmd = sys.argv[1:4]
-ents = [{"path": {"type": "path", "path": home}, "access": "deny"}, {"path": {"type": "special", "value": {"kind": "root"}}, "access": "read"}]
-rows = [{"type": "session_meta", "payload": {"id": "x"}},
-        {"type": "turn_context", "payload": {"permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents}}}},
-        {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": "tools.exec_command({cmd:" + json.dumps(cmd) + "})"}}]
-open(f, "w", encoding="utf-8").write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+#    세션 rollout — 래퍼 사후 송신 스캔(scripts/gpt-exec.sh)은 이번 호출의 주 rollout(세션 id = shim 이 찍는 값)만 받고 그 turn_context cwd 가 격리
+#    폴더 안이어야 한다(밖이면 12 GPT-LEAK). 격리 폴더는 런처가 실행 중에 만들어(fz-gpt-iso.XXXXXX) 미리 쓴 rollout 에 그 자리를 적을 수 없다 —
+#    그래서 shim 이 읽는 FZ_SHIM_SESSION_ROLLOUT 을 FIFO 로 두고, shim 이 그것을 열 때(격리 상태 파일이 이미 있다) 이 작성자가 상태의 iso ·
+#    cd_iso 로 rollout 을 쓴다: session_meta(shim 기본 세션 id — 합성 목록 값) · 허용 목록 꼴 turn_context(:minimal read · ISO read · 망 끔 —
+#    gpt_iso.context_verdict 통과 = 감사 isolationApplied True) · JS 큰따옴표 문자열 도구 호출 하나.
+#    ⛔ 작성자는 exec 한 Python 프로세스 하나다 — 백그라운드 $! 가 그 Python 이라 열기에서 막혀 있어도 kill 로 끝난다(exec 없이 함수를 & 로
+#       띄우면 $! 는 서브셸이고, 그것만 죽이면 Python 이 고아로 남아 FIFO 열기에서 영영 막힌다 — 물려받은 stdout 을 쥐고 있어 중첩 실행의
+#       명령 치환까지 멈춘다). stdout · stderr 는 셀 폴더 파일로 보낸다
+roll_writer() {   # $1=FIFO $2=격리 폴더 부모(런처 TMPDIR) $3=명령 — 열릴 때마다 한 벌을 쓴다(백그라운드 · 부른 쪽이 kill)
+  exec python3 - "$@" <<'PY'
+import glob, json, os, sys, time
+fifo, parent, cmd = sys.argv[1:4]
+sid = "11111111-2222-3333-4444-555555555555"   # shim 기본 세션 id(scripts/leak_rules.py SYNTHETIC_SESSION_IDS 의 값)
+while True:
+    fd = os.open(fifo, os.O_WRONLY)   # shim 의 cat 이 열 때까지 막힌다
+    st = glob.glob(os.path.join(parent, "fz-gpt-iso.??????.state.json"))
+    try:
+        s = json.load(open(st[0], encoding="utf-8")) if len(st) == 1 else {}
+    except (OSError, ValueError):
+        s = {}
+    iso, cd = s.get("iso") or "/nonexistent-iso", s.get("cd_iso") or "/nonexistent-iso"
+    ents = [{"path": {"type": "special", "value": {"kind": "minimal"}}, "access": "read"}, {"path": {"type": "path", "path": iso}, "access": "read"}]
+    rows = [{"type": "session_meta", "payload": {"id": sid, "cwd": cd}},
+            {"type": "turn_context", "payload": {"cwd": cd, "permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents},
+                                                                                    "network": {"enabled": False}}}},
+            {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "home-ref-1",
+                                                  "input": "tools.exec_command({cmd:" + json.dumps(cmd) + "})"}}]
+    try:
+        os.write(fd, ("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n").encode("utf-8"))
+    except BrokenPipeError:
+        pass   # 읽지 않고 닫은 쪽 — 다음 열기를 기다린다(셀 판정은 감사 · shim 호출 수가 한다)
+    os.close(fd)
+    # 읽는 쪽(shim 의 cat)이 닫을 때까지 기다린다 — 닫자마자 다시 열면 아직 EOF 를 못 본 같은 cat 이 한 벌을 더 읽는다(부하에서 rollout 두 배)
+    while True:
+        try:
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))   # 읽는 쪽이 없으면 ENXIO
+        except OSError:
+            break
+        time.sleep(0.01)
 PY
 }
+# ⛔ 런처는 공용 도우미 감싸개(SHIM_WRAP · 대상 = 런처)로 부른다 — 래퍼가 CLI 를 env -i 로 띄워 FZ_SHIM_* 는 shim 옆 지시 파일로만 닿는다.
+#    CODEX_HOME = 가짜 홈의 .codex(미끼 인증 파일 — 실제 CLI 홈에 닿지 않는다 · 지우면 격리 준비가 계정 DB 홈의 .codex 를 쓴다).
+#    PATH = shim 사본 + 시스템 폴더뿐 — 홈 아래 python3 사용자 shim 은 가짜 HOME 에서 풀리지 않는다(exit 126). --timeout 은 멈춤 상한이다
 launch() {   # $1=이름 $2=홈 $3=명령 → $T/c-<이름>/. 호출하는 쪽 env 의 FZ_CLAUDE_REALS · 선택 폴더는 지운다(런처가 넘기는 값만 감사에 닿는다)
-  local d="$T/c-$1"
-  mkdir -p "$d/out" && roll "$d/rollout.jsonl" "$2" "$3" || setup_fail "rollout 생성 실패: $1"
-  env -u CODEX_HOME -u FZ_GPT_CHOICE_DIR -u FZ_CLAUDE_REALS PATH="$SHIM:$PATH" HOME="$2" TMPDIR="$T" CLAUDE_CODE_SESSION_ID=home-ref-no-choice \
-    FZ_TELEMETRY_DIR="$d/tel" FZ_SHIM_OUTPUT="$(cat "$SAMPLE")" FZ_SHIM_ROLLOUT="$d/rollout.jsonl" \
-    bash "$L" plan --requirement "$T/requirement.md" --repo "$2/dev/repo" --arm A --run-id "$1" --out-dir "$d/out" > "$d/stdout" 2> "$d/stderr"
+  local d="$T/c-$1" wp
+  mkdir -p "$d/out" && mkfifo "$d/session.fifo" || setup_fail "rollout FIFO 생성 실패: $1"
+  roll_writer "$d/session.fifo" "$T" "$3" > "$d/writer.log" 2>&1 & wp=$!
+  env -u FZ_GPT_CHOICE_DIR -u FZ_CLAUDE_REALS PATH="$SHIM_BIN:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$2" CODEX_HOME="$2/.codex" TMPDIR="$T" \
+    CLAUDE_CODE_SESSION_ID=home-ref-no-choice FZ_TELEMETRY_DIR="$d/tel" FZ_SHIM_OUTPUT="$(cat "$SAMPLE")" FZ_SHIM_SESSION_ROLLOUT="$d/session.fifo" \
+    SHIM_WRAP_TARGET="$L" bash "$SHIM_WRAP" plan --requirement "$T/requirement.md" --repo "$2/dev/repo" --arm A --run-id "$1" --out-dir "$d/out" \
+    --timeout 120 > "$d/stdout" 2> "$d/stderr"
   echo $? > "$d/rc"
+  kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
 }
 verdict() {   # $1=이름 → 'exit|첫 적중 규칙(없으면 -)|격리 적용|세션 파일(감사 sessionFile 과 파일이 함께 있으면 있음 · 함께 없으면 없음)'
   python3 - "$T/c-$1" "A-$1" <<'PY'
@@ -273,6 +311,27 @@ nest_sum() {   # $1=중첩 실행 출력 $2=exit → 'exit|SETUP 줄|NOTE 줄|PA
   for c in $NEST_GRID; do printf '%s\n' "$1" | grep -q "^PASS  $c:" && ng=$((ng + 1)); case "$note" in *" $c "*) nn=$((nn + 1)) ;; esac; done
   echo "$2|$(printf '%s\n' "$1" | grep -c '^SETUP')|$(printf '%s\n' "$1" | grep -c '^NOTE')|$ns|$ng|$nn"
 }
+fifo_copies() {   # $1=FIFO $2=표지 → 느린 읽는 쪽(첫 조각을 읽고 0.3초 뒤 다시 · 2초 상한)이 받은 표지 수
+  python3 - "$1" "$2" <<'PY'
+import os, select, sys, time
+fd = os.open(sys.argv[1], os.O_RDONLY)
+b = os.read(fd, 1 << 16)
+time.sleep(0.3)
+end = time.time() + 2
+while time.time() < end:
+    r, _, _ = select.select([fd], [], [], max(0.0, end - time.time()))
+    c = os.read(fd, 1 << 16) if r else b""
+    if not c:
+        break
+    b += c
+print(b.count(sys.argv[2].encode()))
+PY
+}
+mkfifo "$T/one.fifo" || setup_fail "FIFO 작성 실패"
+roll_writer "$T/one.fifo" "$T/no-iso" "true" > /dev/null 2>&1 & ow=$!
+n="$(fifo_copies "$T/one.fifo" session_meta)"
+kill "$ow" 2>/dev/null; wait "$ow" 2>/dev/null
+judge_eq home-ref-fifo-one-copy "$n" 1 "rollout 작성자는 열기 한 번에 한 벌(느린 읽는 쪽 · 닫자마자 다시 열면 두 벌 이상)"
 NSTR=$(printf '%s\n' $STR_CELLS | grep -c .) NGRID=$(printf '%s\n' $NEST_GRID | grep -c .)
 SKIPPED=""
 if [ -n "$GRID_SKIP" ]; then
@@ -280,6 +339,9 @@ if [ -n "$GRID_SKIP" ]; then
   echo "NOTE  런처 셀 $(printf '%s\n' $GRID_CELLS | grep -c .)개 건너뜀(판정 아님 · 문자열 셀이 종료값을 정한다) — $GRID_SKIP — $(printf '%s ' $GRID_CELLS)"
 else
   printf '# 요구\n주문 취소 시 알림을 끊는다\n' > "$T/requirement.md" || setup_fail "요구 파일 작성 실패"
+  # 공용 shim 도우미 — shim 사본(격자 뿌리 아래 · 홈 밖) · 로컬 자동 로드 표 · 래퍼 감싸개. 런처 셀은 SHIM_BIN · SHIM_WRAP 을 쓴다
+  # shellcheck source=../_shim/shim_env.sh
+  . "$SHIM_HELPER" && shim_env_setup "$T/shim" || { echo "UNRUN  공용 shim 도우미 준비 실패(shim_env_setup)"; DONE=1; exit 2; }
   HO="$T/h-out" HI="$T/h-in" HR="$T/h-repo" HP="$T/h-plain" HRL="$T/h-rlink" HRP="$T/h-rplain" HRS="$T/h-rself"
   mkhome "$HO" "$T/claude-out" && mkhome "$HI" "$HI/claude-data" && mkhome "$HR" "$HR/dev/repo/claude-data" && mkhome "$HP" "" \
     && mkhome "$HRL" "" && replink "$HRL" "$T/repo-claude-out" "$T/fzwork-out" \
@@ -320,6 +382,8 @@ else
   launch rself "$HRS" "cat $HRS/dev/repo/src/a.ts"
   judge_eq claude-real-repo-self-parent-none "$(verdict rself)" "$MISS" \
     "저장소 .claude → 저장소 자신 · .fz-work → 그 부모 — 그 대상은 감사 목록에서 빠진다(저장소 읽기가 적중이 되지 않는다)"
+  # 증인 — 런처 셀 25회(격자 16 · env-pass 2 · 저장소 격자 4 · repo-env-pass 2 · self-parent 1)마다 CLI 호출 하나를 shim 사본이 받았다(실제 CLI 아님)
+  judge_eq claude-real-shim-calls "$(shim_env_ncalls)" 25 "런처 셀의 CLI 호출은 전부 공용 도우미 shim 사본이 받았다(셀마다 한 번)"
   # 자기 검사(중첩 실행) — TMPDIR 이 홈 같은 폴더(전제 뿌리) 아래여도 격자가 돈다: 격자 뿌리 · 런처 격리 폴더는 TMPDIR 을 쓰지 않는다.
   #   TMPDIR 은 읽기 전용이다 — 거기에 폴더를 만드는 쪽(격자 뿌리 · 런처 격리 폴더)이 있으면 이 셀이 깨진다
   if [ -z "${FZ_HOME_REF_PREMISE_ROOT:-}" ]; then

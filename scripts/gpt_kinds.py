@@ -15,6 +15,7 @@ usage:
       meta keys: ADAPTER (gpt-exec.sh | gpt_independent.sh) · LOCK (OUT for wrapper kinds, empty for independent kinds)
                  · SESSION_IN (--session-file input, kept on gate cleanup) · CODEX_HOME (adapter-only env, empty = inherit)
                  · CLEANUP_ISO (run `gpt_independent.sh cleanup --iso` after the adapter — verify-cross, E3)
+                 · ISO_STATE (verify-cross — the gate runs `gpt_iso.py cross-open` and hands it to the adapter as FZ_GPT_ISO_STATE)
                  · EVIDENCE_ROOT · EVIDENCE_TIER · EVIDENCE_DIFF · EVIDENCE_STEM (registry pre_check evidence-slots — the gate runs evidence-check first)
                  · ERROR (message, on exit 10 / 11)
   gpt_kinds.py compose --plan-dir DIR      write the composed prompt described by DIR/compose.json
@@ -297,6 +298,20 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
             # F-578 — an earlier resume cross already cleaned this isolation dir (E3). Same exit as no session: the caller falls back to verify
             raise Usage(f"audit {got['audit']} iso {iso} is gone — an earlier verify-cross cleaned it; run verify instead")
         plan["codex_home"] = os.path.join(iso, "gpt-home")
+        # D5 · M5 — the cross turn reuses the planner's isolation state (FZ_GPT_ISO_STATE on the adapter): the gate opens work/ (gpt_iso.py
+        # cross-open) and the caller's real --cd maps to the copy path — only when it is the planner run's repo (state cd_real)
+        state = audit.get("isoState") or ""
+        if not state or not os.path.isfile(state):
+            raise Usage(f"audit {got['audit']} has no isoState — the planner run kept no isolation state; run verify instead")
+        try:
+            with open(state, encoding="utf-8") as f:
+                st = json.load(f)
+        except (OSError, ValueError) as e:
+            raise Usage(f"isolation state unreadable: {state}: {type(e).__name__} — run verify instead")
+        if not isinstance(st, dict) or os.path.realpath(got["cd"]) != st.get("cd_real") or not isinstance(st.get("cd_iso"), str):
+            raise Usage("--cd is not the planner run's repo (isolation state cd_real) — run verify instead")
+        plan["iso_state"] = state
+        got["cd"] = st["cd_iso"]
         clash = {os.path.realpath(x) for x in (out, out + ".session", got["audit"], got["prompt-file"])}
         if os.path.realpath(got["prompt-out"]) in clash:   # the wrapper erases OUT before it reads the prompt; the rest are inputs
             raise Usage(f"--prompt-out {got['prompt-out']} is --out / --out.session / --audit / --prompt-file — the composed prompt would be erased or overwrite its input")
@@ -613,7 +628,7 @@ def _read_audit(path):
 def write_plan(d, plan, error=""):
     ev = plan.get("evidence") or {}
     meta = {"ADAPTER": plan.get("adapter", ""), "LOCK": plan.get("lock", ""), "SESSION_IN": plan.get("session_in", ""),
-            "CODEX_HOME": plan.get("codex_home", ""), "CLEANUP_ISO": plan.get("cleanup_iso", ""),
+            "CODEX_HOME": plan.get("codex_home", ""), "CLEANUP_ISO": plan.get("cleanup_iso", ""), "ISO_STATE": plan.get("iso_state", ""),
             "EVIDENCE_ROOT": ev.get("root", ""), "EVIDENCE_TIER": ev.get("tier", ""), "EVIDENCE_DIFF": ev.get("diff", ""),
             "EVIDENCE_STEM": ev.get("stem", ""),
             "ERROR": error.replace("\n", " ")}
@@ -1253,7 +1268,9 @@ def self_test():
         sample = {"cd": cwd, "out": os.path.join(t, "o.txt"), "prompt-file": pf, "base": "main", "session-file": os.path.join(t, "s"),
                   "audit": os.path.join(t, "audit.json"), "prompt-out": os.path.join(t, "pc.txt")}
         os.makedirs(os.path.join(t, "fz-gpt-iso.ABCDEF", "gpt-home"))
-        json.dump({"iso": os.path.join(t, "fz-gpt-iso.ABCDEF"), "sessionFile": os.path.join(t, "s")}, open(sample["audit"], "w"))
+        st_path = os.path.join(t, "fz-gpt-iso.ABCDEF.state.json")   # D5 — the planner run's isolation state (cd_real = the caller's --cd)
+        json.dump({"cd_real": os.path.realpath(cwd), "cd_iso": os.path.join(t, "fz-gpt-iso.ABCDEF", "w")}, open(st_path, "w"))
+        json.dump({"iso": os.path.join(t, "fz-gpt-iso.ABCDEF"), "sessionFile": os.path.join(t, "s"), "isoState": st_path}, open(sample["audit"], "w"))
         ev = os.path.join(t, "ev"); os.makedirs(ev)
         shutil.copy(pf, os.path.join(ev, EVIDENCE_PERSPECTIVE))   # C-12 — the folder's perspective is the --requirement the calls below pass
         ind = {"diff": pf, "requirement": pf, "arm": "a", "run-id": "r", "out-dir": os.path.join(t, "od"), "evidence-root": ev, "tier": "1"}
@@ -1483,12 +1500,18 @@ def self_test():
         vc = lambda: resolve("verify-cross", ["--audit", sample["audit"], "--cd", cwd, "--out", sample["out"], "--prompt-file", pf, "--prompt-out", sample["prompt-out"]], env, home, reg=reg)
         expect("verify-cross plan", vc, ("ok", lambda p: p["codex_home"].endswith("fz-gpt-iso.ABCDEF/gpt-home") and p["cleanup_iso"].endswith("fz-gpt-iso.ABCDEF")
                                           and p["compose"]["to"] == sample["prompt-out"] and p["argv"][p["argv"].index("--session-file") + 1] == sample["session-file"]
-                                          and "--gpt-skill-path" in p["argv"]))
+                                          and "--gpt-skill-path" in p["argv"] and p["iso_state"] == st_path
+                                          and p["argv"][p["argv"].index("--cd") + 1] == os.path.join(t, "fz-gpt-iso.ABCDEF", "w")))
         # F-578 — a second Phase 2 round reuses the audit after the first resume cleaned the iso: usage (10), not a measurement failure (12)
         os.rename(os.path.join(t, "fz-gpt-iso.ABCDEF"), os.path.join(t, "fz-gpt-iso.GONE00"))
         expect("r3-f578-cleaned-iso-is-usage-10", vc, ("usage", lambda m: "is gone" in m and "run verify instead" in m))
         os.rename(os.path.join(t, "fz-gpt-iso.GONE00"), os.path.join(t, "fz-gpt-iso.ABCDEF"))
         expect("verify-cross plan after restore", vc, ("ok",))
+        json.dump({"iso": os.path.join(t, "fz-gpt-iso.ABCDEF"), "sessionFile": os.path.join(t, "s")}, open(sample["audit"], "w"))
+        expect("verify-cross without isoState", vc, ("usage", lambda m: "isoState" in m))
+        json.dump({"cd_real": os.path.join(t, "elsewhere"), "cd_iso": os.path.join(t, "fz-gpt-iso.ABCDEF", "w")}, open(st_path, "w"))
+        json.dump({"iso": os.path.join(t, "fz-gpt-iso.ABCDEF"), "sessionFile": os.path.join(t, "s"), "isoState": st_path}, open(sample["audit"], "w"))
+        expect("verify-cross --cd not the planner repo", vc, ("usage", lambda m: "--cd is not" in m))
         json.dump({"iso": os.path.join(t, "fz-gpt-iso.ABCDEF"), "sessionFile": None}, open(sample["audit"], "w"))
         expect("verify-cross without session", vc, ("usage",))
         # lint on the shipped registry

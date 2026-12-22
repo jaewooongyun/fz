@@ -4,3 +4,4 @@ scripts/check_external_commands.py	r = mk(tmp / "r", "# x\n\n```bash\ncodex exec
 scripts/check_external_commands.py	return None if c == "codex" else real(c, *a, **k)
 scripts/check_health_wiring.py	GPT_CLI_TRIGGER = re.compile(r"health-check\.sh|check-gpt-flags\.sh|\bcodex\s+(?:exec|review|login|--version|--help)\b")
 scripts/check_health_wiring.py	gr('export PATH="$R/tests/fixtures/gpt/_shim:$PATH"\ncodex exec x\n'),
+scripts/gpt_iso.py	GPT_CLI = "codex" # GPT CLI 실행 파일 이름 — 이 파일에서 이 한 곳만 쓴다(보존 행 · 래퍼 경계 scripts/gpt-exec.sh 와 같은 이름)

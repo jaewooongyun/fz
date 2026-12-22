@@ -18,15 +18,13 @@
    "exec",
    "review",
    "-c",
-   "sandbox_mode=\"read-only\"",
-   "-c",
-   "sandbox_permissions=[\"disk-full-read-access\"]",
+   "default_permissions=\"fz-iso\"",
    "-c",
    "shell_environment_policy.ignore_default_excludes=false",
    "-c",
    "shell_environment_policy.exclude=[\"*PASS*\",\"*CREDENTIAL*\",\"*AUTH*\"]",
    "-o",
-   "<W>/k/review/review.md",
+   "<ISO>/io/out",
    "--base",
    "main"
   ]

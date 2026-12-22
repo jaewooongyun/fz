@@ -73,7 +73,7 @@ PD="$(mktemp -d "${TMPDIR:-/tmp}/fz-gpt-call.XXXXXX")" || die 11 "계획 폴더 
 python3 "$HERE/gpt_kinds.py" resolve --plan-dir "$PD" "$@"; RC=$?
 case "$RC" in 0|10|11) ;; *) echo "GPT-CALL-FAIL(11): resolver 가 계약 밖 종료 $RC 로 끝났다" >&2; RC=11 ;; esac
 
-ADAPTER="" LOCK="" SESSION_IN="" ADAPTER_HOME="" CLEANUP_ISO="" EVIDENCE_ROOT="" EVIDENCE_TIER="" EVIDENCE_DIFF="" EVIDENCE_STEM=""
+ADAPTER="" LOCK="" SESSION_IN="" ADAPTER_HOME="" CLEANUP_ISO="" ISO_STATE="" EVIDENCE_ROOT="" EVIDENCE_TIER="" EVIDENCE_DIFF="" EVIDENCE_STEM=""
 if [ -f "$PD/meta" ]; then
   while IFS= read -r line; do
     case "$line" in
@@ -82,6 +82,7 @@ if [ -f "$PD/meta" ]; then
       SESSION_IN=*) SESSION_IN="${line#SESSION_IN=}" ;;
       CODEX_HOME=*) ADAPTER_HOME="${line#CODEX_HOME=}" ;;
       CLEANUP_ISO=*) CLEANUP_ISO="${line#CLEANUP_ISO=}" ;;
+      ISO_STATE=*) ISO_STATE="${line#ISO_STATE=}" ;;
       EVIDENCE_ROOT=*) EVIDENCE_ROOT="${line#EVIDENCE_ROOT=}" ;;
       EVIDENCE_TIER=*) EVIDENCE_TIER="${line#EVIDENCE_TIER=}" ;;
       EVIDENCE_DIFF=*) EVIDENCE_DIFF="${line#EVIDENCE_DIFF=}" ;;
@@ -132,6 +133,12 @@ fi
 if [ -f "$PD/compose.json" ]; then
   python3 "$HERE/gpt_kinds.py" compose --plan-dir "$PD" || { stale_cleanup; iso_cleanup; die 11 "프롬프트 합성 실패"; }
 fi
+# 교차 턴 열기(D5 · verify-cross) — 독립 첫 패스가 막은 작업 폴더 사본(work/)을 원본에서 다시 복사 · 판정 집합으로 훑고 격리 config 의 첫 패스
+#   deny 를 지운다(gpt_iso.py cross-open). 라운드를 예약하기 전이다 — 실패하면 GPT 를 부르지 않고 11 · 격리 폴더는 정리한다
+if [ -n "$ISO_STATE" ]; then
+  python3 "$HERE/gpt_iso.py" cross-open "$ISO_STATE" > /dev/null \
+    || { stale_cleanup; iso_cleanup; die 11 "교차 턴 열기 실패(gpt_iso.py cross-open) — GPT 를 부르지 않았다"; }
+fi
 # 재검증 라운드 상한(정본 modules/cross-validation.md § 재검증 라운드 상한 · 판정 scripts/gpt_rounds.py) — FZ_GPT_ARTIFACT 를 밝힌 호출만 센다.
 #   여기서 예약하고(원장 잠금 안에서 검사 + 예약만) 어댑터는 잠금 밖에서 돈다. 끝맺음은 on_exit 다.
 #   거부(19)는 다른 거부처럼 옛 OUT 을 지우되 ROUND-KEEP-OUT(같은 입력 · 상한 소진에서 이번 --out 이 직전 판정 파일)이면 남긴다 — 판정은 판정기 몫이다
@@ -160,6 +167,7 @@ ARGV=()
 while IFS= read -r -d '' a; do ARGV+=("$a"); done < "$PD/argv"
 ENVP=()
 [ -n "$ADAPTER_HOME" ] && ENVP=(env CODEX_HOME="$ADAPTER_HOME")
+[ -n "$ISO_STATE" ] && ENVP=(env CODEX_HOME="$ADAPTER_HOME" FZ_GPT_ISO_STATE="$ISO_STATE")   # verify-cross — 래퍼가 같은 격리 폴더를 잇는다
 
 SELF_PG="$(/bin/ps -o pgid= -p $$ | tr -d ' ')"
 desc_pgids() {   # $1 = 어댑터 pid → 그 자손 전체가 속한 프로세스 그룹(중복 없이). 런처는 래퍼를 자기 그룹 밖에 띄우므로

@@ -36,7 +36,7 @@ metadata:
 
 - **정문** (`scripts/gpt-call.sh <kind>`): 호출자는 kind 와 입력만 쓴다 — 모드 · 역할 스킬 · schema · 고정 플래그는 레지스트리(`scripts/gpt-kinds.json`)가 정하고 아래 표는 그 레지스트리에서 생성한다
 - **래퍼 review 모드** — review/check/final · **래퍼 exec 모드** — `--prompt-file` 을 받는 kind(verify/validate/drift/plan …) · **런처** — independent-plan/independent-review
-- **공유 모듈**: read-only 가 전 디스크 읽기를 허용해 별도 플래그가 필요 없다. `--add-dir` 는 **쓰기** 디렉토리 플래그라 fz 에서 쓰지 않는다 (2026-09-25 CLI help 실측)
+- **공유 모듈**: 대상 저장소 사본 · 작업 폴더 사본 · 도구 뿌리만 읽는다(디스크 전체 읽기 없음) — 사본 밖은 못 읽는다. `--add-dir` 는 **쓰기** 플래그이고 사본 안만 받는다(밖이면 11)
 - **GPT 네이티브 스킬**: 3-Tier 디스커버리 (`${CODEX_HOME:-~/.codex}/skills/` → 플러그인 `gpt-skills/`) 역할 기반 매칭
 
 ## 사용 시점

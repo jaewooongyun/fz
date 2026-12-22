@@ -10,7 +10,7 @@
 
 > ⛔ **아래 예시는 전부 정문(`scripts/gpt-call.sh <kind>`) 호출이다** — 호출자는 kind 와 입력(`--cd` · `--out` · `--prompt-file` …)만 쓴다. 모드 · 역할 스킬 · schema · 고정 플래그는 레지스트리 `scripts/gpt-kinds.json` 이 정한다(생성 표: `skills/fz-gpt/SKILL.md`). 모델·effort 는 적지 않는다(`modules/gpt-strategy.md` § 모델·effort 선택). ⛔ 래퍼 · GPT CLI 를 직접 부르지 않는다.
 > 정문이 부르는 래퍼(`scripts/gpt-exec.sh`)가 `modules/fz-gpt-bash-hygiene.md` 의 교훈(stdin 닫기 · trust check · readback · `--` 구분자 · review 모드 Base Verification Gate)을 대신 처리한다.
-> 프롬프트는 `--prompt-file` 로만 받는다 — 아래 `P_*` 는 앞 줄에서 heredoc 으로 쓴 임시 파일이다. 읽기 전용은 래퍼가 모든 호출에 `-c sandbox_mode="read-only"` 로 **강제**한다(사용자 config 보다 우선) — 옛 `--sandbox read-only` 플래그는 쓰지 않는다.
+> 프롬프트는 `--prompt-file` 로만 받는다 — 아래 `P_*` 는 앞 줄에서 heredoc 으로 쓴 임시 파일이다. 읽기 범위는 래퍼가 모든 호출에 격리 config 의 허용 목록 권한 프로필(세션 고정 `-c default_permissions="…"`)로 **강제**한다(사용자 config 보다 우선) — 읽는 곳은 `:minimal` · 격리 사본 · 도구 뿌리뿐이고 디스크 전체 읽기는 없다. 옛 `sandbox_mode` 읽기 전용 · `--sandbox` 플래그는 쓰지 않는다.
 > 재검증 횟수 · 같은 입력 멈춤 · 사후 대조 뒤 재호출(`FZ_GPT_RECALL=post-check`)은 `modules/cross-validation.md` § 재검증 라운드 상한 이 정본이다 — 넘치면 정문 exit 19. 세는 kind 의 아래 호출 줄은 env `FZ_GPT_ARTIFACT=<산출물 계열>` · `FZ_WORK_DIR` 를 단다 — 계열과 작업 폴더는 **호출자가 정한다**(§ verify · § verify-gates · § validate 호출자 표 · 단일 호출자 레시피 § resume 교차 는 `plan`). 빠진 줄은 상한 밖이라 `gpt_kinds.py lint --consumers` 가 실패한다. exit 19 면 다시 부르지 않는다(`same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓴다).
 
 ## review -- 코드 리뷰 (주력)
@@ -18,14 +18,14 @@
 fz-review의 Phase 5 GPT 부분. **래퍼 review 모드 한 경로.**
 
 ```bash
-# 공유 모듈도 읽는다(read-only 는 전 디스크 읽기 허용)
+# 공유 모듈은 대상 저장소 사본 안에 있어야 읽힌다(허용 목록 — 사본 밖은 못 읽는다)
 "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" review --cd "$GIT_ROOT" --out "$REVIEW_FILE" --base "$BASE_BRANCH"
 # reviewer 는 CLI 암묵 선택이다 — 정문은 텔레메트리 라벨(--gpt-skill reviewer)만 붙이고 경로를 넘기지 않는다
 ```
 
 **정문 입력**: kind 마다 `scripts/gpt-kinds.json` 의 `inputs` 다(review: `--cd` · `--out` · `--base|--uncommitted|--commit` · 선택 `--title` · `--expected-branch`). `--schema` · `--ephemeral` 은 레지스트리 몫이라 넘기면 정문이 10 으로 거부한다. `--model` · `--effort` 는 보통 넘기지 않는다 — 세션 선택 > config 다(정본 `modules/gpt-strategy.md` § 모델·effort 선택)
 
-**공유 모듈**: `--add-dir` 는 **쓰기 가능 디렉토리**를 늘리는 플래그다(CLI help: *"Additional directories that should be writable"*). fz GPT 호출은 read-only 강제라 쓰지 않는다 — read-only 도 전 디스크를 **읽을 수** 있어 공유 모듈을 읽는 데 필요 없다 (2026-09-25 실측). 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
+**공유 모듈**: `--add-dir` 는 **쓰기 가능 디렉토리**를 늘리는 플래그다(CLI help: *"Additional directories that should be writable"*). GPT 는 허용 목록 격리 프로필로 돌아 대상 저장소(`--cd`) git 최상위의 사본 · 작업 폴더 사본 · 도구 뿌리만 읽는다 — 사본 밖(홈 · 다른 저장소)의 공유 모듈은 읽지 못한다. 래퍼는 `--add-dir` 를 사본 안 자리로 바꿔 넘기고 사본 밖이면 11(adddir-outside)로 막는다. 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
 
 **⚠️ `review`는 flag-only**: GPT CLI review 모드는 PROMPT positional을 받지 않는다 — 리뷰 대상 선택은 플래그(`--base`/`--uncommitted`/`--commit`)로만. 프롬프트 주입이 필요하면 review 모드 kind 가 아니라 exec 모드 kind(`gpt-call.sh verify` 형식, §verify)를 쓴다. 정문은 review 모드 kind 에 `--prompt-file` 을 받지 않고 래퍼는 review 에 프롬프트를 넘기지 않아 이 충돌을 구조적으로 막는다.
 
@@ -89,7 +89,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운�
 ```
 - ⛔ 감사에 `sessionFile` 이 없으면(런처가 `--keep-iso` 없이 돌았거나 실패했다) 정문이 resume 하지 않고 10 으로 끝낸다 — 그때 `iso` 가 있으면 같은 cleanup 으로 지운다. 호출자는 기본 `verify` 로 간다
 - ⛔ 앞 라운드 resume 교차가 격리 폴더를 지웠으면(플랜을 고친 뒤 두 번째 Phase 2 — 감사의 `iso` 가 이미 없다) 정문이 같은 10 으로 끝낸다 — 호출자는 같은 폴백대로 기본 `verify` 로 간다(F-578 · 옛 판은 12 측정 실패였다)
-- resume 은 래퍼가 `sandbox_mode="read-only"` 를 넘겨 격리 프로필의 deny 를 덮는다(F-348) — 이 단계는 교차 검증이라 독립이 아니어도 된다. 독립은 첫 패스의 몫이다
+- resume 도 같은 허용 목록 권한 프로필로 돈다 — 교차 전에 정문이 `cross-open` 으로 첫 패스의 작업 폴더 deny 를 풀고 작업 폴더 사본을 다시 복사 · 가린다(옛 읽기 전용 덮어쓰기는 디스크 전체 읽기가 생겨 없앴다). 이 단계는 교차 검증이라 독립이 아니어도 된다. 독립은 첫 패스의 몫이다
 
 ## verify-gates -- 게이트 원장 판정 (fz-plan Phase 2 추가 호출)
 

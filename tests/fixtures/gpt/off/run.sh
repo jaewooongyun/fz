@@ -7,25 +7,26 @@
 #   (a) 세션 선택 off              → 세 입구 + 정문 경유 런처 모두 exit 18 · 'GPT-OFF: 사용자 선택' · CLI 호출 0
 #   (b) off 저장 실패 + 플래그 --model off — 선택 폴더에 쓸 수 없어 `set --model off` 가 11 인 세션(전제를 먼저 잰다)에서
 #       호출마다 --model off 를 붙이면 선택 파일을 읽지 않고 18 · 'GPT-OFF: 플래그' · CLI 호출 0.
-#       양성 대조: 같은 환경에서 플래그를 빼면 CLI 가 1회 불린다(기록 CLI 가 살아 있다 — 호출 0 이 공허하지 않다)
+#       양성 대조: 같은 환경에서 플래그를 빼면 GPT 호출(exec)이 1회 난다(격리 준비의 판 확인 --version 은 세지 않는다 · 기록 CLI 가 살아
+#       있다 — 호출 0 이 공허하지 않다)
 #   (c) 모델 목록 캐시 손상 + off   → options 가 degraded 로 off 를 내고 · set --model off 가 캐시 없이 0 · 세 입구 18 · CLI 호출 0
 #   (d) GPT CLI 없음(실행 파일 codex 가 든 폴더를 PATH 에서 뺀다 · GPT 홈도 없다) → get 이 묻지 않고 off(0) · 세 입구 18 'GPT-OFF: CLI 없음'
 #       — 런처는 GPT 홈 · 인증 게이트(11)보다 먼저 18 이다
-#   (e) 인증 없음(CLI 있음 · CLI 홈에 인증 파일 없음 · API 키 env 없음 · 가짜 CLI 의 login status 는 모름 2 · 또는 1) → decide skip off-no-auth 18 · 선택 파일 미기록 ·
-#       런처 · 정문 경유 런처 18 'GPT-OFF: 로그인 필요'(로그인 판정이 인증 파일보다 먼저다) · CLI 호출은 login status 하나(GPT 호출 0) · 감사 gptOff ·
-#       격리 폴더 미생성. login status 0(CLI 로 로그인함) · 인증 파일 없음일 때만 'GPT-OFF: 인증 파일 없음(격리 첫 패스)'. 래퍼는 인증을 판정하지 않는다(CLI 1회).
-#       인증 파일을 만들면 decide 가 skip 이 아니다(off 를 기록하지 않았다). 인증 파일이 있어도 CLI 의 login status 가 1 이면 런처 18
-#       'GPT-OFF: 로그인 필요' — CLI 호출은 그 login status 하나뿐이다(GPT 호출 0)
-#   (f) API 키 env 만 있고 인증 파일이 없다 → decide 는 skip 이 아니다(키 = 인증 있음) · 런처 · 정문 경유 런처 18 'GPT-OFF: 인증 파일 없음(격리 첫 패스)'
-#       (격리 첫 패스는 실제 CLI 홈의 인증 파일을 격리 홈에 링크해서 돈다 — 입력 게이트 11 이 아니다) · CLI 호출 0 · 감사 gptOff.
+#   (e) 인증 없음(CLI 있음 · CLI 홈에 인증 파일 없음 · API 키 env 없음) → decide skip off-no-auth 18 · 선택 파일 미기록 · 런처 · 정문 경유 런처 18
+#       'GPT-OFF: 격리 인증 파일 없음' · CLI 호출 0(인증 판정은 CLI 를 부르지 않는다 — 판정 = gpt_iso.py auth-status 한 곳 · CLI 홈 auth.json 만 본다) ·
+#       감사 gptOff · 격리 폴더 미생성. 가짜 CLI 의 login status 답(0 · 1 · 모름)은 판정에 영향이 없다(묻지 않는다 — 사유는 하나뿐).
+#       인증 파일을 만들면 decide 가 skip 이 아니다(off 를 기록하지 않았다) — CLI 의 login status 가 1 이어도 같다(묻지 않으므로 인증 파일이 이긴다 ·
+#       런처는 GPT 미사용 게이트를 지난다 · CLI 호출에 login status 가 없다)
+#   (f) API 키 env 만 있고 인증 파일이 없다 → API 키 env 는 인증이 아니다(격리 호출은 CLI 홈 auth.json 만 쓴다 — 동작 변화): decide skip off-no-auth 18 ·
+#       런처 · 정문 경유 런처 18 'GPT-OFF: 격리 인증 파일 없음'(입력 게이트 11 이 아니다) · CLI 호출 0 · 감사 gptOff.
 #       양성 대조: 같은 env 에 인증 파일을 두면 런처가 그 게이트를 지나 CLI 를 부른다(exit 18 · 11 아님)
 #   런처 감사: <stem>.audit.json 의 exit 18 · gptOff · .contaminated 없음 · 격리 폴더 미생성. 병합: --gpt-unavailable 은 0, 그 감사를 --gpt 로
 #       넘기면 거부(1). 정문 호출 행(gpt-calls.tsv) exit 열 18
 #   비대화: FZ_AUTONOMY 미설정 + CLI 있음 + 선택 없음 — 스크립트는 질문 도구 유무를 알 수 없다(get 은 3 · 아무것도 쓰지 않는다).
 #       Lead 규칙(질문 도구를 쓸 수 없으면 exit 4 처럼 config — modules/mode-gate.md § 언제 묻나 4)은 문서 토큰으로 보고,
-#       스크립트 쪽 질문 0회는 래퍼가 닫힌 stdin 에서 묻지 않고 config 로 도는 것(0 · CLI 1회)과 FZ_AUTONOMY=autonomous → get 4 로 본다
+#       스크립트 쪽 질문 0회는 래퍼가 닫힌 stdin 에서 묻지 않고 config 로 도는 것(0 · GPT 호출 1회)과 FZ_AUTONOMY=autonomous → get 4 로 본다
 #
-# ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 폴더를 빼고, 기록 CLI(가짜 — ../_shim/codex 로 위임)를
+# ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 폴더를 빼고, 기록 CLI(가짜 — 공용 도우미 ../_shim/shim_env.sh 의 홈 밖 shim 사본으로 위임)를
 #    셀이 고른다. HOME · CODEX_HOME · FZ_GPT_CHOICE_DIR · FZ_TELEMETRY_DIR · TMPDIR 는 셀마다 임시이고 FZ_AUTONOMY 는 셀마다 명시한다.
 # ⛔ 음성 대조(판별력): FZ_GPT_OFF_TREE_UNDER_TEST=<트리 루트> 로 다른 트리의 scripts/ 를 같은 러너로 돈다. 기준 트리(26c42d3 —
 #    GPT 미사용 경로 없음)에서는 FAIL 이어야 한다:
@@ -42,24 +43,31 @@ U="${FZ_GPT_OFF_TREE_UNDER_TEST:-$R}"
 T0="$(mktemp -d)" || { echo "UNRUN  mktemp 실패"; exit 2; }
 T="$(cd "$T0" && pwd -P)"
 trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
+# 공용 shim 도우미 — shim 사본(홈 밖) · 합성 CLI 홈 · 로컬 자동 로드 표(FZ_RUN_STATE) · 래퍼 감싸개. 래퍼 셀은 감싸개로 부른다(래퍼가 CLI 를
+#   env -i 로 띄워 셀 env 가 CLI 에 닿지 않는다). CODEX_HOME 은 셀마다 정한다(run_in 의 env -u CODEX_HOME). 감싸개의 래퍼 = 대상 트리($U)
+. "$R/tests/fixtures/gpt/_shim/shim_env.sh" || { echo "UNRUN  공용 shim 도우미를 읽지 못했다"; exit 2; }
+shim_env_setup "$T/shim" "$U/scripts/gpt-exec.sh" || { echo "UNRUN  setup — 공용 shim 도우미 준비 실패"; exit 2; }
 
 fail=0
 ok() { echo "PASS  $1"; }
 no() { echo "FAIL  $1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1 — 기대 '$3' · 실제 '$2'"; fi; }
 
-# ── PATH — 실제 CLI 가 든 폴더를 뺀다(python3 · perl 은 남아야 한다). 'CLI 있음' 은 그 앞에 기록 CLI 폴더를 붙인다
-nocli_path() { local d out="" IFS=:; for d in $PATH; do [ -n "$d" ] && [ -x "$d/codex" ] && continue; out="${out:+$out:}$d"; done; printf '%s' "$out"; }
-NOCLI="$(nocli_path)"
-[ -z "$(PATH="$NOCLI"; command -v codex)" ] || { echo "UNRUN  setup — CLI 없는 PATH 를 만들지 못했다"; exit 2; }
+# ── PATH — 시스템 폴더만(bash · python3 · perl · git 은 /usr/bin 에 있다). 사용자 python3 가 $HOME 아래 가상환경을 가리키는 얇은 사본이면 셀의 임시 HOME
+#   에서 깨지므로(resolver 126) 사용자 PATH 를 쓰지 않는다 — 실제 CLI 가 든 폴더도 자연히 빠진다. 'CLI 있음' 은 그 앞에 기록 CLI 폴더를 붙인다
+NOCLI="/usr/bin:/bin:/usr/sbin:/sbin"
+[ -z "$(PATH="$NOCLI"; command -v codex)" ] || { echo "UNRUN  setup — 시스템 PATH 에 실제 CLI 가 있다(CLI 없는 PATH 를 만들지 못했다)"; exit 2; }
 [ -n "$(PATH="$NOCLI"; command -v python3)" ] && [ -n "$(PATH="$NOCLI"; command -v perl)" ] \
-  || { echo "UNRUN  setup — CLI 없는 PATH 에 python3 · perl 이 없다(같은 폴더)"; exit 2; }
+  || { echo "UNRUN  setup — 시스템 PATH 에 python3 · perl 이 없다"; exit 2; }
 mkdir -p "$T/fakebin"
-# 기록 CLI — 불릴 때마다 한 줄을 남기고 표준 가짜 CLI 로 넘긴다(--version 도 센다 — off 면 그것도 불리면 안 된다)
+# 기록 CLI — 불릴 때마다 한 줄을 남기고 공용 도우미 shim 사본으로 넘긴다(--version 도 센다 — off 면 그것도 불리면 안 된다). 기록 자리는 스크립트에
+#   박아 둔다 — 래퍼는 CLI 를 env -i 로 띄워 셀 env 가 닿지 않는다. run_in 이 셀마다 비우고 셀 폴더 calls.log 로 옮긴다(셀은 차례로 돈다).
+#   ⛔ shim 사본의 rec/calls 를 쓰지 않는다 — 셀 판정이 호출마다 이은 argv 줄(--version · exec)을 함께 센다 — 인증 판정은 CLI 를 부르지 않는다(rec/ 는 판 확인을 따로 적는다)
+CALLS_ALL="$T/calls.all"; : > "$CALLS_ALL"
 cat > "$T/fakebin/codex" <<EOF
 #!/bin/bash
-printf '%s\n' "\$*" >> "\${FZ_OFF_CALLS:-$T/calls-unscoped.log}"
-exec /bin/bash "$R/tests/fixtures/gpt/_shim/codex" "\$@"
+printf '%s\n' "\$*" >> "$CALLS_ALL"
+exec /bin/bash "$SHIM_BIN/codex" "\$@"
 EOF
 chmod +x "$T/fakebin/codex"
 CLIPATH="$T/fakebin:$NOCLI"
@@ -84,20 +92,22 @@ run_in() {   # $1=셀 이름 · 나머지=명령 — stdout/stderr/rc/calls 를 
   d="$T/c-$name"; mkdir -p "$d" "$d/tmp" "$d/tel"
   # ⛔ API 키 env 두 이름을 지운다 — 사용자 env 에 키가 있으면 (e) 의 '인증 없음' 이 '있음' 으로 읽힌다
   e=(env -u FZ_AUTONOMY -u CLAUDE_CODE_SESSION_ID -u CODEX_HOME -u FZ_GPT_CALL_ID -u FZ_GPT_CALL_LABEL -u FZ_GPT_POLICY_ROOT
-     -u FZ_GPT_IDLE_SEC -u OPENAI_API_KEY -u CODEX_API_KEY -u FZ_SHIM_LOGIN "PATH=$C_PATH" "HOME=$C_HOME" "FZ_GPT_CHOICE_DIR=$C_SEL" "FZ_TELEMETRY_DIR=$d/tel" "TMPDIR=$d/tmp"
-     "FZ_OFF_CALLS=$d/calls.log")
+     -u FZ_GPT_IDLE_SEC -u OPENAI_API_KEY -u CODEX_API_KEY -u FZ_SHIM_LOGIN "PATH=$C_PATH" "HOME=$C_HOME" "FZ_GPT_CHOICE_DIR=$C_SEL" "FZ_TELEMETRY_DIR=$d/tel" "TMPDIR=$d/tmp")
   [ "$C_CH" = "-" ] || e+=("CODEX_HOME=$C_CH")
   [ "$C_SID" = "-" ] || e+=("CLAUDE_CODE_SESSION_ID=$C_SID")
   [ "$C_AUTO" = "-" ] || e+=("FZ_AUTONOMY=$C_AUTO")
   [ "$C_XENV" = "-" ] || e+=("$C_XENV")
+  : > "$CALLS_ALL"   # 이 셀의 기록만 남긴다(셀은 차례로 돈다)
   ( cd "$T/repo" && "${e[@]}" "$@" < /dev/null ) > "$d/stdout" 2> "$d/stderr"
   echo $? > "$d/rc"
+  cp "$CALLS_ALL" "$d/calls.log"
 }
 rc()    { cat "$T/c-$1/rc" 2>/dev/null || echo "?"; }
 calls() { if [ -f "$T/c-$1/calls.log" ]; then wc -l < "$T/c-$1/calls.log" | tr -d ' '; else echo 0; fi; }   # CLI 가 불린 횟수
+gcalls() { grep -c '^exec ' "$T/c-$1/calls.log" 2>/dev/null || true; }   # GPT 호출 수(exec · exec review · exec resume — 격리 준비의 판 확인 --version 밖)
 offl()  { grep -m1 '^GPT-OFF: ' "$T/c-$1/stderr" 2>/dev/null | sed 's/ — .*//'; }                         # 'GPT-OFF: <사유>'
 out()   { cat "$T/c-$1/stdout" 2>/dev/null; }
-wrap()  { run_in "$1" /bin/bash "$U/scripts/gpt-exec.sh" exec --cd "$T/repo" --out "$T/o/$1.txt" --prompt-file "$T/task.txt" "${@:2}"; }
+wrap()  { run_in "$1" /bin/bash "$SHIM_WRAP" exec --cd "$T/repo" --out "$T/o/$1.txt" --prompt-file "$T/task.txt" "${@:2}"; }   # 래퍼 = 공용 도우미 감싸개 → $U/scripts/gpt-exec.sh
 gate()  { run_in "$1" /bin/bash "$U/scripts/gpt-call.sh" verify --cd "$T/repo" --out "$T/o/$1.json" --prompt-file "$T/task.txt" "${@:2}"; }
 lnch()  { run_in "$1" /bin/bash "$U/scripts/gpt_independent.sh" review --diff "$T/diff.patch" --arm gpt --run-id "$1" --out-dir "$T/o/$1" "${@:2}"; }
 glnch() { run_in "$1" /bin/bash "$U/scripts/gpt-call.sh" independent-review --diff "$T/diff.patch" --arm gpt --run-id "$1" --out-dir "$T/o/$1" "${@:2}"; }
@@ -141,7 +151,7 @@ check "(b) 전제: 쓸 수 없는 선택 폴더 → set --model off 11 · --mode
 four b "플래그" --model off
 # 양성 대조 — 같은 환경에서 플래그가 없으면 선택이 없어(get 3) config 로 GPT 가 돈다. 기록 CLI 가 살아 있다는 증거
 wrap b-ctl
-check "(b) 양성 대조: 플래그 없으면 래퍼가 CLI 를 부른다(호출 1 · exit 0)" "$(rc b-ctl)|$(calls b-ctl)" "0|1"
+check "(b) 양성 대조: 플래그 없으면 래퍼가 CLI 를 부른다(GPT 호출 1 · exit 0 — 격리 준비의 판 확인 --version 은 세지 않는다)" "$(rc b-ctl)|$(gcalls b-ctl)" "0|1"
 # 손상 선택 파일이 있어도 플래그 off 는 선택을 읽지 않는다(11 이 off 를 가리지 않는다)
 mkdir -p "$T/sel-bad"; printf 'effort=high\nmodel=x\n' > "$T/sel-bad/sid-b2"
 reset_env; C_SID="sid-b2"; C_SEL="$T/sel-bad"
@@ -168,65 +178,58 @@ reset_env; C_SID="sid-d2"; C_PATH="$NOCLI"
 wrap d-nosel
 check "(d) CLI 없음 · 선택 없음 · 래퍼 직접: 18 'GPT-OFF: CLI 없음'" "$(rc d-nosel)|$(offl d-nosel)" "18|GPT-OFF: CLI 없음"
 
-# ── (e) 인증 없음(로그인 필요) — CLI 있음 · 선택 없음 · CLI 홈에 config 만 있고 인증 파일이 없다(가짜 CLI 의 login status 는 모름 2 — 인증 파일 규칙)
+# ── (e) 인증 없음 — CLI 있음 · 선택 없음 · CLI 홈에 config 만 있고 인증 파일이 없다. 판정은 CLI 홈 auth.json 하나다(gpt_iso.py auth-status) — CLI 를 부르지 않는다
 mkdir -p "$T/home-na/.codex"; cp "$T/home/.codex/config.toml" "$T/home-na/.codex/"
 reset_env; C_SID="sid-e"; C_HOME="$T/home-na"; C_CH="$T/home-na/.codex"; C_SEL="$T/sel-e"
 choice e-dec decide
 check "(e) decide · 인증 없음 → skip off-no-auth 18 · 선택 파일 미기록" "$(rc e-dec)|$(out e-dec)|$(find "$T/sel-e" -type f 2>/dev/null | wc -l | tr -d ' ')" "18|GPT-DECIDE skip reason=off-no-auth|0"
-# 런처는 로그인 판정을 인증 파일보다 먼저 본다 — 로그인하지 않은 사용자는 파일이 없어도 '로그인 필요' 다(decide 의 off-no-auth 와 같은 사용자).
-#   CLI 호출은 그 판정의 login status 하나다(GPT 호출 0). '인증 파일 없음(격리 첫 패스)' 은 로그인한 사용자에게만 나온다(아래 login status 0 셀 · (f) 키)
+# 런처 · 정문 경유 런처 — 사유는 하나('격리 인증 파일 없음')다. 옛 '로그인 필요' · '인증 파일 없음(격리 첫 패스)' 두 사유와 login status 호출은 없다(CLI 호출 0)
 lnch e-lnch; glnch e-glnch
 for c in lnch glnch; do
-  check "(e) $c: exit 18 · 'GPT-OFF: 로그인 필요' · CLI 호출은 login status 하나" "$(rc "e-$c")|$(offl "e-$c")|$(tr '\n' ' ' < "$T/c-e-$c/calls.log" 2>/dev/null)" "18|GPT-OFF: 로그인 필요|login status "
+  check "(e) $c: exit 18 · 'GPT-OFF: 격리 인증 파일 없음' · CLI 호출 0" "$(rc "e-$c")|$(offl "e-$c")|$(calls "e-$c")" "18|GPT-OFF: 격리 인증 파일 없음|0"
 done
 E="$T/o/e-lnch/gpt-e-lnch"
-check "(e) 런처 감사: exit 18 · gptOff '로그인 필요' · 격리 폴더 미생성 · 입력 게이트(11) 아님" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$E.audit.json" 2>/dev/null)|$(find "$T/c-e-lnch/tmp" -maxdepth 1 -name 'fz-gpt-iso.*' 2>/dev/null | wc -l | tr -d ' ')|$(grep -c 'INDEPENDENT-FAIL(11)' "$T/c-e-lnch/stderr" 2>/dev/null)" "18 로그인 필요|0|0"
+check "(e) 런처 감사: exit 18 · gptOff '격리 인증 파일 없음' · 격리 폴더 미생성 · 입력 게이트(11) 아님" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$E.audit.json" 2>/dev/null)|$(find "$T/c-e-lnch/tmp" -maxdepth 1 -name 'fz-gpt-iso.*' 2>/dev/null | wc -l | tr -d ' ')|$(grep -c 'INDEPENDENT-FAIL(11)' "$T/c-e-lnch/stderr" 2>/dev/null)" "18 격리 인증 파일 없음|0|0"
 gptoff() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$T/o/$1/gpt-$1.audit.json" 2>/dev/null; }   # 감사 exit · gptOff
-# 로그인 안 됨(login status 1) · 인증 파일 없음 · 키 없음 — 같은 사용자다: '로그인 필요'(인증 파일 사유가 아니다)
-C_XENV="FZ_SHIM_LOGIN=1"
-lnch e-n1-lnch; glnch e-n1-glnch
-for c in lnch glnch; do
-  check "(e) $c: 로그인 안 됨(login status 1 · 인증 파일 없음 · 키 없음) → 18 · 'GPT-OFF: 로그인 필요' · 감사 gptOff · CLI 호출은 login status 하나" \
-    "$(rc "e-n1-$c")|$(offl "e-n1-$c")|$(gptoff "e-n1-$c")|$(tr '\n' ' ' < "$T/c-e-n1-$c/calls.log" 2>/dev/null)" "18|GPT-OFF: 로그인 필요|18 로그인 필요|login status "
-done
-# CLI 로 로그인함(login status 0 — 자격 증명 저장소처럼 auth.json 밖) · 인증 파일 없음 → 그때만 '인증 파일 없음(격리 첫 패스)'
-C_XENV="FZ_SHIM_LOGIN=0"
-lnch e-s0-lnch; glnch e-s0-glnch
-for c in lnch glnch; do
-  check "(e) $c: CLI 로그인됨(login status 0) · 인증 파일 없음 → 18 · 'GPT-OFF: 인증 파일 없음(격리 첫 패스)' · 감사 gptOff · CLI 호출은 login status 하나" \
-    "$(rc "e-s0-$c")|$(offl "e-s0-$c")|$(gptoff "e-s0-$c")|$(tr '\n' ' ' < "$T/c-e-s0-$c/calls.log" 2>/dev/null)" \
-    "18|GPT-OFF: 인증 파일 없음(격리 첫 패스)|18 인증 파일 없음(격리 첫 패스)|login status "
+# CLI 의 login status 답(1 = 로그인 안 됨 · 0 = 로그인됨)은 판정에 영향이 없다 — 묻지 않는다. 인증 파일이 없으면 둘 다 같은 18 · 같은 사유 · CLI 호출 0
+for ls in 1 0; do
+  C_XENV="FZ_SHIM_LOGIN=$ls"
+  lnch "e-l$ls-lnch"; glnch "e-l$ls-glnch"
+  for c in lnch glnch; do
+    check "(e) $c: CLI login status $ls · 인증 파일 없음 → 같은 답 — 18 · 'GPT-OFF: 격리 인증 파일 없음' · 감사 gptOff · CLI 호출 0" \
+      "$(rc "e-l$ls-$c")|$(offl "e-l$ls-$c")|$(gptoff "e-l$ls-$c")|$(calls "e-l$ls-$c")" "18|GPT-OFF: 격리 인증 파일 없음|18 격리 인증 파일 없음|0"
+  done
 done
 C_XENV="-"
-# 래퍼 본 경로는 인증을 보지 않는다 — 가짜 CLI 가 불린다(실제 CLI 면 인증 실패가 exit 12 로 드러난다 · 래퍼 픽스처는 인증 없는 CLI 홈으로 돈다)
+# 래퍼 본 경로(격리)도 같은 판정이다 — API 키 env 를 보지 않고 격리 준비가 CLI 홈 auth.json 만 본다. 없으면 GPT 를 부르지 않고 18(격리 인증 파일 없음)
 wrap e-wrap
-check "(e) 래퍼 직접 · 인증 없음: 판정하지 않는다 — exit 0 · CLI 1회" "$(rc e-wrap)|$(calls e-wrap)" "0|1"
+check "(e) 래퍼 직접 · 인증 파일 없음: 격리 준비가 18 'GPT-OFF: 격리 인증 파일 없음' — GPT 호출 0" "$(rc e-wrap)|$(gcalls e-wrap)|$(offl e-wrap)" "18|0|GPT-OFF: 격리 인증 파일 없음"
 printf '{}\n' > "$T/home-na/.codex/auth.json"
 choice e-login decide
 check "(e) 인증 파일을 만든 뒤 decide → skip 아님(ask 3 — off 를 기록하지 않았다)" "$(rc e-login)|$(out e-login)" "3|GPT-DECIDE ask"
-# 인증 파일이 있어도 CLI 가 로그인 안 됨(login status 1)이라고 답하면 그 답이 이긴다 — decide skip off-no-auth · 런처 '로그인 필요'.
-#   CLI 호출은 그 login status 하나다(GPT 호출 0)
+# 인증 파일이 있으면 CLI 의 login status 답과 무관하게 off 가 아니다(옛 규칙은 login status 1 이면 18 이었다 — 이제 묻지 않는다):
+#   decide 는 skip 이 아니고 · 런처는 GPT 미사용 게이트를 지나 · CLI 호출에 login status 가 없다
 C_XENV="FZ_SHIM_LOGIN=1"
 choice e-st1-dec decide
-check "(e) 인증 파일 + CLI login status 1 · decide → skip off-no-auth 18" "$(rc e-st1-dec)|$(out e-st1-dec)" "18|GPT-DECIDE skip reason=off-no-auth"
+check "(e) 인증 파일 + CLI login status 1 · decide → skip 아님(ask 3 — 인증 파일이 이긴다)" "$(rc e-st1-dec)|$(out e-st1-dec)" "3|GPT-DECIDE ask"
 lnch e-st1-lnch; glnch e-st1-glnch
 for c in lnch glnch; do
-  check "(e) $c: exit 18 · 'GPT-OFF: 로그인 필요' — 인증 파일 + CLI login status 1 · CLI 호출은 login status 하나" "$(rc "e-st1-$c")|$(offl "e-st1-$c")|$(tr '\n' ' ' < "$T/c-e-st1-$c/calls.log" 2>/dev/null)" "18|GPT-OFF: 로그인 필요|login status "
+  check "(e) $c: 인증 파일 + CLI login status 1 → GPT 미사용 아님(GPT-OFF 줄 없음) · login status 호출 0" "$(offl "e-st1-$c")|$(grep -c 'login status' "$T/c-e-st1-$c/calls.log" 2>/dev/null)" "|0"
 done
-check "(e) 인증 파일 + CLI login status 1 · 런처 감사 gptOff '로그인 필요'" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$T/o/e-st1-lnch/gpt-e-st1-lnch.audit.json" 2>/dev/null)" "18 로그인 필요"
+C_XENV="-"
 
-# ── (f) API 키 env 만 — CLI 홈에 인증 파일이 없다. decide 는 켠다(키 = 인증 있음) · 격리 첫 패스는 실제 CLI 홈의 인증 파일을 격리 홈에 링크해서 돈다
+# ── (f) API 키 env 만 — CLI 홈에 인증 파일이 없다. API 키 env 는 인증이 아니다(격리 호출은 CLI 홈 auth.json 만 쓴다) → decide 도 런처도 18
 mkdir -p "$T/home-key/.codex"; cp "$T/home/.codex/config.toml" "$T/home-key/.codex/"
 reset_env; C_SID="sid-f"; C_HOME="$T/home-key"; C_CH="$T/home-key/.codex"; C_SEL="$T/sel-f"; C_XENV="OPENAI_API_KEY=sk-test-synthetic"
 choice f-dec decide
-check "(f) decide · API 키만(인증 파일 없음) → skip 아님(ask 3)" "$(rc f-dec)|$(out f-dec)" "3|GPT-DECIDE ask"
+check "(f) decide · API 키만(인증 파일 없음) → skip off-no-auth 18 · 선택 파일 미기록(키는 인증이 아니다)" "$(rc f-dec)|$(out f-dec)|$(find "$T/sel-f" -type f 2>/dev/null | wc -l | tr -d ' ')" "18|GPT-DECIDE skip reason=off-no-auth|0"
 lnch f-lnch; glnch f-glnch
 for c in lnch glnch; do
   check "(f) $c: exit 18 · CLI 호출 0" "$(rc "f-$c")|$(calls "f-$c")" "18|0"
-  check "(f) $c: stderr 'GPT-OFF: 인증 파일 없음(격리 첫 패스)'" "$(offl "f-$c")" "GPT-OFF: 인증 파일 없음(격리 첫 패스)"
+  check "(f) $c: stderr 'GPT-OFF: 격리 인증 파일 없음'" "$(offl "f-$c")" "GPT-OFF: 격리 인증 파일 없음"
 done
 F="$T/o/f-lnch/gpt-f-lnch"
-check "(f) 런처 감사: exit 18 · gptOff '인증 파일 없음(격리 첫 패스)' · 격리 폴더 미생성 · 입력 게이트(11) 아님" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$F.audit.json" 2>/dev/null)|$(find "$T/c-f-lnch/tmp" -maxdepth 1 -name 'fz-gpt-iso.*' 2>/dev/null | wc -l | tr -d ' ')|$(grep -c 'INDEPENDENT-FAIL(11)' "$T/c-f-lnch/stderr" 2>/dev/null)" "18 인증 파일 없음(격리 첫 패스)|0|0"
+check "(f) 런처 감사: exit 18 · gptOff '격리 인증 파일 없음' · 격리 폴더 미생성 · 입력 게이트(11) 아님" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$F.audit.json" 2>/dev/null)|$(find "$T/c-f-lnch/tmp" -maxdepth 1 -name 'fz-gpt-iso.*' 2>/dev/null | wc -l | tr -d ' ')|$(grep -c 'INDEPENDENT-FAIL(11)' "$T/c-f-lnch/stderr" 2>/dev/null)" "18 격리 인증 파일 없음|0|0"
 # 양성 대조 — 같은 env 에 인증 파일을 두면 런처가 GPT 미사용 게이트를 지나 CLI 를 부른다(GPT 호출 exec 1회)
 printf '{}\n' > "$T/home-key/.codex/auth.json"
 lnch f-ctl
@@ -239,7 +242,7 @@ reset_env; C_SID="sid-n"; C_SEL="$T/sel-n"
 choice n-get get
 check "비대화: get → 3(물어도 됨 — 스크립트는 질문 도구 유무를 모른다) · 아무것도 쓰지 않는다" "$(rc n-get)|$([ -e "$T/sel-n/sid-n" ] && echo 1 || echo 0)" "3|0"
 wrap n-wrap
-check "비대화: 래퍼는 닫힌 stdin 에서 묻지 않고 config 로 돈다 — exit 0 · CLI 1회 · GPT-CHOICE config" "$(rc n-wrap)|$(calls n-wrap)|$(grep -c '^GPT-CHOICE model=fake-cfg (config) effort=low (config)' "$T/c-n-wrap/stderr")" "0|1|1"
+check "비대화: 래퍼는 닫힌 stdin 에서 묻지 않고 config 로 돈다 — exit 0 · GPT 호출 1 · GPT-CHOICE config" "$(rc n-wrap)|$(gcalls n-wrap)|$(grep -c '^GPT-CHOICE model=fake-cfg (config) effort=low (config)' "$T/c-n-wrap/stderr")" "0|1|1"
 reset_env; C_SID="sid-n2"; C_AUTO="autonomous"; C_SEL="$T/sel-n"
 choice n-auto get
 check "비대화: FZ_AUTONOMY=autonomous → get 4(묻지 않음 — config)" "$(rc n-auto)" 4

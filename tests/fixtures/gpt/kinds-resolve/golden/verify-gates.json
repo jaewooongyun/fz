@@ -17,19 +17,17 @@
   [
    "exec",
    "-C",
-   "<W>/repo",
+   "<ISO>/w",
    "-c",
-   "sandbox_mode=\"read-only\"",
-   "-c",
-   "sandbox_permissions=[\"disk-full-read-access\"]",
+   "default_permissions=\"fz-iso\"",
    "-c",
    "shell_environment_policy.ignore_default_excludes=false",
    "-c",
    "shell_environment_policy.exclude=[\"*PASS*\",\"*CREDENTIAL*\",\"*AUTH*\"]",
    "--output-schema",
-   "<R>/schemas/gpt_gate_verdict_schema.json",
+   "<ISO>/io/schema.json",
    "-o",
-   "<W>/k/verify-gates/gv.json",
+   "<ISO>/io/out",
    "--",
    "GATES-PROMPT-FIXED"
   ]

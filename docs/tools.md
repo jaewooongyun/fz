@@ -23,5 +23,5 @@ GitHub 는 MCP 서버 없이 `gh` CLI 로 다룬다. 조회 명령만 사전 승
   ```bash
   uvx --from git+https://github.com/oraios/serena@v2.1.0 serena --help
   ```
-- GPT CLI 는 설치만 하면 감지된다. 로그인하지 않았으면 GPT 단계를 건너뛰고 `[GPT 미사용 — 로그인 필요]` 를 남긴다
+- GPT CLI 는 설치만 하면 감지된다. CLI 홈에 인증 파일(`auth.json`)이 없으면 GPT 단계를 건너뛰고 `[GPT 미사용 — 격리 인증 파일 없음]` 을 남긴다(API 키 env · 자격 증명 저장소 로그인만으로는 돌리지 않는다)
 - 선택 도구를 쓰는 스킬은 첫 단계에 Serena 상태 뒤에 꼬리 ` · context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · pr-review 목록✓|목록✗ · 스택 스킬 <이름, …>|없음` 로 도구 상태를 알린다(형식 `modules/tool-status.md`). 이 표시는 도구 목록에 이름이 있는지만 보므로 연결 여부는 `/mcp` 에서 `plugin:fz:serena` 가 connected 인지로 확인한다

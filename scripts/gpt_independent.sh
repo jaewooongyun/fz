@@ -5,8 +5,9 @@
 # ⛔ 왜: Claude 워크플로가 병렬로 도는 동안 런타임이 ~/.claude/projects 에 로그를 쓰고, 작업 폴더에는 Claude 산출물이 쌓인다.
 #    시간 격리는 성립하지 않는다. 읽기 로그로 "안 읽었다"를 증명할 수도 없다(S11 ⑥ 반례 — `sh show.sh` 는 읽는 대상이 명령에 없다).
 #    그래서 읽기 자체를 OS 수준에서 막는다(S11 ⑦ · ⑨ · ⑩):
-#      격리 CODEX_HOME(인증 링크 · gpt-skills **사본** · 모델 목록 캐시 사본(실제 CLI 홈에 있을 때) · 권한 프로필 · memories 끔) + 가짜 HOME(사용자 전역 스킬 폴더 차단)
-#      + 래퍼 --config-permissions(sandbox_mode 가 프로필을 덮지 않게 · F-348)
+#      격리 폴더(scripts/gpt_iso.py prepare --profile independent — 허용 목록 권한 프로필 · 인증 링크 하나 · gpt-skills 사본 · 저장소 사본 ·
+#      첫 패스 작업 폴더 사본 거부 · 하위 에이전트 끔 · memories 끔 · 상태 파일은 격리 폴더 밖) + 가짜 HOME + 래퍼 --config-permissions(F-348) ·
+#      래퍼는 상태(FZ_GPT_ISO_STATE)로 같은 격리 폴더를 쓴다(송신 전 검사 · 사후 송신 스캔 · 결과 경로 복원)
 #    rollout 감사는 격리가 실제로 걸렸는지와 시도를 보는 보조 확인이다.
 #
 # usage:
@@ -19,21 +20,24 @@
 #             (templates/gpt-frames/NAME-review.md)을 기본 본문 **뒤에** 덧붙인다 — 기본 본문은 바이트 그대로다
 #   역할 · 스키마 · spawn 문장 · frame 은 이 런처가 정하지 않는다 — resolver(`gpt_kinds.py launcher-policy`)가 레지스트리에서 답한다(R-06).
 #             정문 경유면 정문이 넘긴 kind 라벨(FZ_GPT_CALL_LABEL)로, 직접 호출이면 모드의 기본 kind 로 묻는다 — argv 는 그대로다
-#   gpt_independent.sh cleanup --iso D   --keep-iso 로 남긴 격리 폴더를 지운다(resume 교차 뒤 · iso 가 만든 폴더도). 이름 fz-gpt-iso.XXXXXX · gpt-home/ 가 맞을 때만
+#   gpt_independent.sh cleanup --iso D   --keep-iso 로 남긴 격리 폴더 · 그 상태 파일을 지운다(resume 교차 뒤 · iso 가 만든 폴더도 — gpt_iso.py cleanup:
+#             이름 fz-gpt-iso.XXXXXX · gpt-home/ · 부모가 지금 TMPDIR 일 때만)
 #   gpt_independent.sh iso [--repo D] [--deny D]...   격리 폴더만 만든다 — 런처 밖에서 래퍼를 부르는 쪽(재녹화 러너
 #             tests/fixtures/gpt/sprint-contract-format/run.sh --live)이 같은 격리를 쓴다(격리 config 를 쓰는 코드는 make_iso 한 벌).
 #             --repo · --deny 는 메인 경로와 같은 뜻이다(--repo 는 cwd 신뢰도 받는다). 만들기 전에 메인 경로와 같은 순서의 GPT 미사용 게이트(CLI 없음 ·
-#             사용자 선택 · 로그인 필요 · 인증 파일 없음 → 18 · 'GPT-OFF: <사유>')와 사전 게이트 둘을
+#             사용자 선택 · 격리 인증 파일 없음 → 18 · 'GPT-OFF: <사유>')와 사전 게이트 둘을
 #             건다 — 격리 폴더 자리(${TMPDIR:-/tmp} 실경로가 실제 홈 ~/.claude 아래 → 11) · 금지 입력(--repo 가 ~/.claude 아래 → 15). stdout = 격리 폴더 실경로 한 줄 ·
-#             실패 = 0 이 아닌 종료와 빈 stdout · 정리 = 부른 쪽(cleanup --iso). 부른 쪽은 HOME=<격리>/home CODEX_HOME=<격리>/gpt-home 으로
-#             래퍼를 --config-permissions 와 함께 부른다
+#             실패 = 0 이 아닌 종료와 빈 stdout · 정리 = 부른 쪽(cleanup --iso). 부른 쪽은 HOME=<격리>/home CODEX_HOME=<격리>/gpt-home
+#             FZ_GPT_ISO_STATE=<격리>.state.json 으로 래퍼를 --cd <격리>/w 와 --config-permissions 로 부른다
 #   --model · --effort 보통 넘기지 않는다. 기본값 없음 — 정본 modules/gpt-strategy.md § 모델·effort 선택
 #             주면 그대로 래퍼로 넘긴다(형식 검증은 래퍼 — 빈 값 · 불량 값이면 래퍼 exit 10). 안 주면 래퍼가 필드마다 정한다 —
-#             Lead 세션 선택(선택 폴더를 실제 홈 기준으로 넘긴다) > 격리 config(실제 config 최상위 model · model_reasoning_effort 두 줄 사본)
-#   --repo    대상 저장소 — 복사하지 않고 권한 프로필 read 로 연다. 그 안의 .claude · .fz-work 는 막는다(링크면 대상 실경로도) —
-#             그 아래 파일 · 폴더를 직접 입력으로 넘겨도 금지 입력(15)이다(격리 입력 폴더로 복사되면 권한 표 deny 가 보지 못한다)
-#   --deny    더 막을 폴더(작업 폴더 WORK_DIR 등) — --repo 와 무관하게 권한 프로필 deny 로 넣는다. 권한 프로필은 디스크 전체 읽기에서
-#             HOME · 임시 폴더 · 격리 폴더의 실제 부모 · --repo 안의 .claude · .fz-work · 링크인 Claude 폴더(~/.claude · 저장소 .claude · .fz-work)의 대상만 막으므로, HOME 밖 작업 폴더의 Claude 산출은 --deny 가 없으면 읽힌다
+#             Lead 세션 선택(선택 폴더를 실제 홈 기준으로 넘긴다) > 격리 config(실제 config 의 모델 키 사본 — gpt_iso.py migrate_config)
+#   --repo    대상 저장소 — 격리 폴더 w/ 로 복제한다(git 최상위 · 사본이 cwd). 사본의 .claude · .fz-work 는 막는다(링크면 사본 안 대상도) —
+#             그 아래 파일 · 폴더를 직접 입력으로 넘겨도 금지 입력(15)이다. 입력 파일은 격리 io/input 으로 map(홈 꼴 → 자리표시)해 옮기고
+#             송신 전 검사(preflight --kind input)로 본다. --repo 가 없으면 입력을 모은 폴더를 w/ 로 복제해 cwd 로 쓴다
+#   --deny    더 막을 폴더 — 허용 목록 프로필이라 격리 폴더 밖은 이미 읽히지 않는다. 사본 안이면 사본 경로를 막는다. 정문이 넘긴 작업 폴더
+#             (env FZ_WORK_DIR)와 같은 --deny 는 --work-dir 로 넘긴다 — 사본(work/)을 첫 패스에 막고 resume 교차(verify-cross)가 연다(D5 ·
+#             gpt_iso.py cross-open). 원본 deny 로 다시 구한 사본 deny 집합이 격리 config 와 다르면 11(gpt_iso.py deny-check · ISSUE-002)
 #   --rules-index 지침 원문 색인(extract_project_rules.py 출력 — files · sections). ⛔ 규칙 레코드(rules · axes — Claude 가 해석한
 #             check_project_rules 통과본)를 넘기면 독립이 깨진다 — 모양으로 판별해 exit 11
 #   --snapshot 소비자 · 공유 모듈 본문 폴더 — 격리 폴더의 snapshot/<이름>/ 으로 복사한다(리뷰 범위를 줄이지 않는다)
@@ -44,10 +48,9 @@
 # stderr: 래퍼의 적용값 줄 'GPT-CHOICE model=<값> (출처) effort=<값> (출처)' 을 그대로 한 줄 옮긴다(래퍼가 그 줄 전에 멈추면 없다)
 # exit: 0=성공 · 10=사용법 · 같은 --out 동시 실행 · 11=사전조건(격리 폴더 자리 ${TMPDIR:-/tmp} 가 실제 홈 ~/.claude 아래인 경우(F-509) · 그 실경로가 --repo 와 같은 경우 포함 — GPT 호출 전) · 12~14=래퍼 측정 실패 그대로(14 는 6축 후검사도)
 #       15=오염 — 금지 입력 · 격리 미적용 · rollout 감사 적중 · 16=시간 초과(프로세스 그룹째 종료) · 17=planner 가 status=rejected
-#       18=GPT 미사용 — 플래그 --model off · GPT CLI 없음 · 세션 선택 off · 인증 없음(로그인 필요 — 래퍼 auth-check 18) · 인증 파일 없음(격리 첫 패스 —
-#          로그인은 했는데 실제 CLI 홈에 auth.json 이 없다 · API 키 env · 자격 증명 저장소만으로는 돌리지 않는다) — 이 순서로 앞 사유가 이긴다.
-#          격리 폴더를 만들지 않고 GPT 를 부르지 않는다(로그인 필요 판정만 CLI 의
-#          login status 를 묻는다 — 모델 호출이 아니다).
+#       18=GPT 미사용 — 플래그 --model off · GPT CLI 없음 · 세션 선택 off · 격리 인증 파일 없음(실제 CLI 홈에 auth.json 이 없다 — API 키 env ·
+#          자격 증명 저장소 로그인만으로는 돌리지 않는다 · 판정 = gpt_iso.py auth-status 한 곳 · 래퍼 auth-check 와 같은 답) — 이 순서로 앞 사유가
+#          이긴다. 격리 폴더를 만들지 않고 GPT 를 부르지 않는다(CLI 를 부르지 않는다).
 #          stderr 'GPT-OFF: <사유> — …' · 감사 <stem>.audit.json 에 "exit": 18 · "gptOff": "<사유>"(오염 · 측정 실패 아님 — 병합은 --gpt-unavailable)
 #       래퍼의 10 · 11 도 그대로 낸다 — --model · --effort 불량(10) · 세션 선택 판독 실패(11) 포함, 사유는 .wrapper.log
 #   ⛔ 10~17 은 전부 첫 패스 결과가 아니다 — 0건으로 읽지 않는다. 18 도 결과가 아니지만 실패가 아니다(정본 modules/gpt-strategy.md § GPT 미사용)
@@ -70,99 +73,61 @@ if [ "$MODE" = "cleanup" ]; then
   D="$(cd "$2" 2>/dev/null && pwd -P)" || die 11 "격리 폴더가 없다: $2"
   case "${D##*/}" in fz-gpt-iso.??????) ;; *) die 10 "이 런처가 만든 격리 폴더가 아니다: $D" ;; esac
   [ -d "$D/gpt-home" ] || die 10 "격리 홈(gpt-home/)이 없다 — 격리 폴더가 아니다: $D"
-  rm -rf "$D" || die 11 "격리 폴더 삭제 실패: $D"
+  # 격리 폴더 · 상태 파일 · 소유 표지를 gpt_iso.py cleanup 이 지운다(부모가 지금 TMPDIR 일 때만 — 아니면 그 TMPDIR 로 다시 부른다)
+  python3 "$SCRIPT_DIR/gpt_iso.py" cleanup --iso "$D" > /dev/null || die 11 "격리 폴더 삭제 실패(gpt_iso.py cleanup — 부모가 지금 TMPDIR 인지 본다): $D"
   echo "INDEPENDENT-CLEANUP: $D"
   exit 0
 fi
 
-# ── 격리 폴더 — 메인 경로(plan · review)와 iso 하위 명령이 이 한 벌을 쓴다(격리 config 사본을 두지 않는다).
-#    읽는 값: MODE · REAL_HOME · REAL_GPT_HOME · PLUGIN_ROOT · REPO · DENIES. 정하는 값: ISO · REPO_REAL · CD · CLAUDE_REALS. 실패는 die 11
-#    ⛔ 경로는 realpath 다(`/tmp`→`/private/tmp` · `/var/folders`→`/private/var/folders`). deny·read 표기가 어긋나면 중첩 규칙이 안 맞는다.
-#       예외: 저장소 .claude · .fz-work 가 링크면 링크 경로 키를 두고 대상 실경로 키를 따로 넣는다. CLI 샌드박스가 링크 경로 키를 대상으로
-#       푸는지는 재지 않았다 — 실 CLI 측정 셀은 os-deny external.sh --launcher-profile 의 lp-link-key-deny(사람 실행)다
-#    격리 폴더의 실제 부모(${TMPDIR:-/tmp})도 권한 프로필 deny 다 — 같은 부모 아래 형제 격리 폴더를 막는다(아래 config 블록).
-#    그 부모가 --repo(read)와 같으면 deny 를 넣을 수 없어 die 11 로 멈춘다(config 를 쓰기 전 · CLI 를 부르기 전)
-#    ⛔ mktemp 결과를 따로 받는다 — `cd "$(mktemp …)"` 꼴은 mktemp 가 실패해도 `cd ""` 가 성공해 현재 폴더가 격리 폴더가 된다(bash 3.2 실측)
+# ── 격리 폴더 — gpt_iso.py prepare --profile independent(허용 목록 프로필 · 상태 파일은 격리 폴더 밖 형제). 메인 경로(plan · review)와 iso
+#    하위 명령이 이 한 벌을 쓴다. 읽는 값: PLUGIN_ROOT · REPO · DENIES · STAGE(--repo 가 없을 때 cwd 로 복제할 폴더 — 입력을 모은 폴더).
+#    정하는 값: ISO_STATE · ISO · CD · REPO_REAL · CLAUDE_REALS. 실패는 die(gpt_iso.py 종료값 — 18 은 GPT 미사용 · 그 밖 11 · 10 사용법)
+#    ⛔ 작업 폴더(env FZ_WORK_DIR — 정문이 넘긴다)와 같은 --deny 는 --work-dir 로 바꾼다(사본 work/ 를 첫 패스에 막고 교차 턴이 연다 — D5)
+#    ⛔ 원본 deny(--deny · 저장소 .claude · .fz-work 와 링크 대상)로 다시 구한 사본 deny 집합 = 격리 config deny 줄 집합이어야 한다(deny-check)
 make_iso() {
-  ISO_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-gpt-iso.XXXXXX")" || die 11 "격리 폴더 생성 실패(mktemp)"
-  ISO="$(cd "$ISO_TMP" && pwd -P)" || die 11 "격리 폴더 경로 해석 실패: $ISO_TMP"
-  mkdir -p "$ISO/gpt-home/skills" "$ISO/home" "$ISO/input" || die 11 "격리 폴더 구성 실패"
-  ln -s "$REAL_GPT_HOME/auth.json" "$ISO/gpt-home/auth.json" || die 11 "인증 링크 실패"   # ⛔ 인증은 링크만 — 내용을 복사하지 않는다
-  # 모델 목록 캐시 — 래퍼의 gpt-choice.sh get 은 선택 파일을 쓰지 못한 세션에서 이전 선택(.last)을 이 폴더의 캐시로 확인한다. 없으면 사용자의
-  #   선택 대신 config 로 돈다. 실제 CLI 홈에 캐시가 없으면 두지 않는다(지금처럼 config). ⛔ 사본 — 링크가 아니다(스킬처럼 · 격리 CLI 가 받은 목록을 다시 써도 실제 홈 파일은 그대로다)
-  if [ -f "$REAL_GPT_HOME/models_cache.json" ]; then cp "$REAL_GPT_HOME/models_cache.json" "$ISO/gpt-home/models_cache.json" || die 11 "모델 목록 캐시 사본 실패"; fi
-  for s in "$PLUGIN_ROOT"/gpt-skills/fz-*; do cp -R "$s" "$ISO/gpt-home/skills/" || die 11 "스킬 사본 실패: $s"; done   # ⛔ 사본 — HOME 아래 링크 대상은 샌드박스에서 안 읽힌다
   REPO_REAL=""; [ -n "$REPO" ] && REPO_REAL="$(cd "$REPO" && pwd -P)"
-  CD="$ISO/input"; case "$MODE" in plan|iso) [ -n "$REPO_REAL" ] && CD="$REPO_REAL" ;; esac
-  # Claude 폴더(~/.claude · 저장소 .claude · .fz-work) 중 링크인 것의 대상 실경로 — 권한 표 deny(아래 config 블록)와 rollout 감사(FZ_CLAUDE_REALS)가
-  #   이 한 목록을 쓴다(감사가 홈 대상만 받아 저장소 링크 대상 읽기를 놓쳤다). 줄바꿈으로 가른다 — 줄바꿈이 든 경로는 범위 밖이다
+  local src="${REPO_REAL:-$STAGE}" wd="" d dr
+  [ -n "${FZ_WORK_DIR:-}" ] && [ -d "$FZ_WORK_DIR" ] && wd="$(cd "$FZ_WORK_DIR" && pwd -P)"
+  local prep=(prepare --profile independent --cd "$src") checks=()
+  for d in "${DENIES[@]+"${DENIES[@]}"}"; do
+    dr="$(cd "$d" && pwd -P)" || die 11 "--deny 폴더 해석 실패: $d"
+    if [ -n "$wd" ] && [ "$dr" = "$wd" ]; then prep+=(--work-dir "$wd"); wd=""; continue; fi
+    prep+=(--deny "$dr"); checks+=(--deny "$dr")
+  done
+  # Claude 폴더(~/.claude · 저장소 .claude · .fz-work) 중 링크인 것의 대상 실경로 — rollout 감사(FZ_CLAUDE_REALS)와 deny-check 가 쓴다
   CLAUDE_REALS="$(python3 -c 'import os, sys
 for link in sys.argv[1:]:
     real = os.path.realpath(link)
     if real != link and os.path.isdir(real):
         print(real)' "$REAL_HOME/.claude" ${REPO_REAL:+"$REPO_REAL/.claude" "$REPO_REAL/.fz-work"})" || die 11 "Claude 폴더 링크 대상 해석 실패"
-
-  FZ_CLAUDE_REALS="$CLAUDE_REALS" python3 - "$ISO" "$REAL_HOME" "$REAL_GPT_HOME/config.toml" "$REPO_REAL" "$CD" "${DENIES[@]+"${DENIES[@]}"}" <<'PY' || { [ $? -eq 3 ] && die 11 "격리 폴더의 실제 부모가 --repo 와 같다 — TMPDIR 이나 --repo 를 바꾼다(TMPDIR='${TMPDIR:-}' → ${ISO%/*}). 부모 deny 를 넣으면 --repo 의 read 와 키가 겹쳐 CLI 가 config 를 거부하고, 빼면 형제 격리 폴더(fz-gpt-iso.*)가 읽힌다. GPT 를 부르지 않았다"; die 11 "격리 config 작성 실패"; }
-import json, os, re, sys
-iso, home, real_cfg, repo, cd, denies = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6:]
-q = lambda p: json.dumps(p)          # TOML basic string — JSON 이스케이프와 호환
-# ⛔ 최상위(첫 표 앞) model · model_reasoning_effort 두 줄만 옮긴다 — MCP env 등 다른 줄은 옮기지 않는다. 줄 머리 key · 큰따옴표 값 하나로 끝나는 줄만(엄격 판독)
-#    런처는 effort 기본값이 없다 — effort 줄을 빼면 '묻지 않으면 config 그대로' 가 격리 팔에서만 CLI 의 모델 기본 effort 로 바뀐다.
-#    래퍼의 GPT-CHOICE 줄(출처 config)도 이 격리 config 를 읽는다 — 표시와 실제로 쓰일 값이 같다
-keep = []
-try:
-    head = re.split(r"(?m)^\s*\[", open(real_cfg, encoding="utf-8").read(), maxsplit=1)[0]
-    for key in ("model", "model_reasoning_effort"):
-        m = re.search(r'(?m)^' + key + r'\s*=\s*"[^"\n]*"\s*$', head)
-        if m:
-            keep.append(m.group(0))
-except OSError:
-    pass
-fs = [(home, "deny")]
-for p in ("/private/tmp", "/private/var/folders"):
-    if os.path.isdir(p):
-        fs.append((os.path.realpath(p), "deny"))
-fs.append((iso, "read"))
-if repo:
-    fs.append((repo, "read"))
-    for sub in (".claude", ".fz-work"):
-        if os.path.isdir(os.path.join(repo, sub)):
-            fs.append((os.path.join(repo, sub), "deny"))
-for d in denies:   # ⛔ --repo 와 무관 — 프로필은 디스크 전체 읽기에서 출발해 HOME 밖 작업 폴더는 이것이 없으면 읽힌다
-    if (os.path.realpath(d), "deny") not in fs:   # 이미 deny 인 경로(HOME · 저장소 .claude · 같은 --deny 두 번)면 한 번 — 아래 중복 키 주석
-        fs.append((os.path.realpath(d), "deny"))
-# Claude 폴더(~/.claude · 저장소 .claude · .fz-work)가 링크면 대상 실경로도 deny — 홈 밖 대상은 HOME deny 가, 저장소 아래 대상은 --repo read 가 열어 둔다.
-#   목록은 make_iso 의 CLAUDE_REALS 다(rollout 감사와 같은 목록). 저장소 쪽 링크 경로 키(위)는 그대로 둔다. --deny 루프 뒤라 --deny 로 준 같은 대상을 아래 키 집합으로 거른다
-#   ⛔ 이미 든 키면 넣지 않는다 — 임시 루트 · HOME · --deny · 다른 자리의 같은 대상은 이미 deny 이고, 저장소 자신(.claude → .)은 read 라 넣으면 값이 다른 같은 키다
-for real in os.environ["FZ_CLAUDE_REALS"].split("\n"):
-    if real and real not in {p for p, _ in fs}:
-        fs.append((real, "deny"))
-# 격리 폴더의 실제 부모(${TMPDIR:-/tmp} 실경로) — 위 두 임시 루트 밖 TMPDIR(Linux /tmp 포함)이면 형제 fz-gpt-iso.* 가 읽힌다.
-#   격리 폴더 read 가 더 구체적이라 이긴다(macOS 실측 — os-deny external.sh 의 lp-parent-deny · Linux 는 재지 않았다)
-#   ⛔ 이미 deny 로 든 경로(TMPDIR 미설정 macOS 의 /private/tmp · HOME 과 같은 TMPDIR)면 넣지 않는다 — 같은 키가 두 번이면 CLI 가 config 를 거부한다(TOML 중복 키)
-#   ⛔ 같은 경로가 deny 아닌 값으로 들어 있으면(TMPDIR 이 --repo 와 같아 read) 넣을 수도(중복 키) 건너뛸 수도(형제 격리 폴더가 읽힌다) 없다 —
-#      조용히 넘어가지 않고 config 를 쓰기 전에 exit 3 으로 끝낸다. 위 die 11 이 충돌을 알리고 CLI 를 부르지 않는다
-parent = os.path.realpath(os.path.dirname(iso))
-if any(p == parent and a != "deny" for p, a in fs):
-    sys.exit(3)
-if parent not in {p for p, _ in fs}:
-    fs.append((parent, "deny"))
-lines = ['default_permissions = "fz-iso"'] + keep
-lines += ["", "[features]", "memories = false"]
-lines += ["", "[agents]", "enabled = false"]   # 하위 에이전트를 구조로 끈다(F-436) — 프롬프트 금지 문장은 경계가 아니다. 켜는 길은 없다
-lines += ["", "[permissions.fz-iso]", 'extends = ":read-only"', "", "[permissions.fz-iso.filesystem]"]
-lines += [f"{q(p)} = {q(a)}" for p, a in fs]
-lines += ["", f"[projects.{q(cd)}]", 'trust_level = "trusted"', ""]
-open(os.path.join(iso, "gpt-home", "config.toml"), "w", encoding="utf-8").write("\n".join(lines))
-PY
+  if [ -n "$REPO_REAL" ]; then
+    for d in "$REPO_REAL/.claude" "$REPO_REAL/.fz-work"; do [ -e "$d" ] || [ -L "$d" ] && checks+=(--claude "$d"); done
+    # Claude 폴더 링크 대상이 저장소 안(저장소 자신 밖)이면 그 사본을 막는다 — 대상 폴더가 w/ 로 복제돼 읽힌다(~/.claude → 저장소 안 폴더 등)
+    while IFS= read -r d; do
+      case "$d/" in "$REPO_REAL"/?*) prep+=(--deny "$d"); checks+=(--deny "$d") ;; esac
+    done <<< "$CLAUDE_REALS"
+  fi
+  ISO_STATE="$(python3 "$SCRIPT_DIR/gpt_iso.py" "${prep[@]}" 2> "$ISO_ERR")"
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    sed -n 's/^GPT-ISO-[A-Z]*([0-9]*): //p' "$ISO_ERR" | head -1 >&2
+    [ "$rc" -eq 18 ] && die 18 "GPT-OFF: $AUTH_FILE_WHY — 격리 폴더를 만들지 않았다(GPT 미사용 · 측정 실패 아님)"
+    [ "$rc" -eq 10 ] && die 10 "격리 준비(gpt_iso.py prepare) 사용법 오류"
+    die 11 "격리 준비(gpt_iso.py prepare) 실패(exit $rc)"
+  fi
+  case "$ISO_STATE" in /*/fz-gpt-iso.??????.state.json) ;; *) die 11 "격리 준비가 상태 파일 자리를 내지 않았다" ;; esac
+  ISO="${ISO_STATE%.state.json}"
+  CD="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["cd_iso"])' "$ISO_STATE")" \
+    || die 11 "격리 상태의 작업 폴더를 읽지 못했다"
+  python3 "$SCRIPT_DIR/gpt_iso.py" deny-check "$ISO_STATE" ${checks[@]+"${checks[@]}"} > /dev/null 2> "$ISO_ERR" \
+    || { sed -n 's/^GPT-ISO-[A-Z]*([0-9]*): //p' "$ISO_ERR" | head -1 >&2; die 11 "원본 deny 와 격리 config 의 deny 집합이 다르다(deny-check)"; }
 }
 
-# ── 인증 파일(⛔ 없으면 exit 18 · GPT 미사용 — 정본 modules/gpt-strategy.md § GPT 미사용) — 격리 첫 패스는 실제 CLI 홈의 auth.json 을 격리 홈에
-#    링크해서 돈다(make_iso). 그 파일이 없으면 API 키 env 나 CLI 의 로그인 상태(파일 밖 자격 증명 저장소)가 있어도 돌리지 않는다 — 입력 오류(11)가 아니라
-#    그 단계를 건너뛰는 18 이다. 메인 경로 GPT 미사용 게이트와 iso 하위 명령이 이 한 벌을 쓴다 — 둘 다 아래 사전 게이트 · 입력 게이트 앞이고,
-#    로그인 판정(래퍼 auth-check — CLI 의 login status 를 부른다) 뒤다: 로그인하지 않은 사용자는 '로그인 필요' 이고 이 사유는 로그인한 사용자에게만 나온다
-AUTH_FILE_WHY="인증 파일 없음(격리 첫 패스)"
-auth_file_absent() { [ ! -f "${CODEX_HOME:-${HOME:-}/.codex}/auth.json" ]; }
+# ── 격리 인증(⛔ 없으면 exit 18 · GPT 미사용 — 정본 modules/gpt-strategy.md § GPT 미사용) — 판정 = gpt_iso.py auth-status 한 곳(래퍼 auth-check ·
+#    prepare 와 같은 답 · m5): 실제 CLI 홈의 auth.json 이 일반 파일(링크면 대상)일 때만 있음. API 키 env 만 · 자격 증명 저장소 로그인만이면 없음(18 ·
+#    동작 변화). CLI 를 부르지 않는다. 판정 도구가 다른 종료면 없음으로 본다(닫힌 쪽 — 격리 폴더를 만들지 않는다)
+AUTH_FILE_WHY="격리 인증 파일 없음"
+auth_file_absent() { python3 "$SCRIPT_DIR/gpt_iso.py" auth-status > /dev/null 2>&1; [ $? -ne 0 ]; }
 
 # ── 사전 게이트 둘 — 메인 경로(plan · review)와 iso 하위 명령이 이 한 벌을 부른다. 둘 다 make_iso 전에 건다(실패면 아무것도 만들지 않았다)
 # 격리 폴더 자리(⛔ exit 11 · F-509) — 격리 폴더는 ${TMPDIR:-/tmp} 아래에 생기고 과제 · 권한 프로필이 그 경로를 입력
@@ -241,17 +206,14 @@ if [ "$MODE" = "iso" ]; then
       *) die 10 "iso 는 --repo D · --deny D 만 받는다 — 받은 값: $1" ;;
     esac
   done
-  # GPT 미사용 — 메인 경로의 GPT 미사용 게이트(아래)와 같은 순서: CLI 없음 · 사용자 선택 · 로그인 필요 · 인증 파일 없음(앞 사유가 이긴다).
-  #   iso 는 --model · --effort 를 받지 않으므로 세션 선택을 늘 본다. 어느 사유든 격리 폴더를 만들지 않고 18 이다(CLI 에는 login status 만 묻는다)
+  # GPT 미사용 — 메인 경로의 GPT 미사용 게이트(아래)와 같은 순서: CLI 없음 · 사용자 선택 · 격리 인증 파일 없음(앞 사유가 이긴다).
+  #   iso 는 --model · --effort 를 받지 않으므로 세션 선택을 늘 본다. 어느 사유든 격리 폴더를 만들지 않고 18 이다(CLI 를 부르지 않는다)
   ISO_OFF=""
   bash "$SCRIPT_DIR/gpt-exec.sh" cli-check >/dev/null 2>&1
   if [ $? -eq 18 ]; then
     ISO_OFF="CLI 없음"
   elif [ "$(bash "$SCRIPT_DIR/gpt-choice.sh" get 2>/dev/null)" = "model=off effort=off" ]; then
     ISO_OFF="사용자 선택"
-  else
-    bash "$SCRIPT_DIR/gpt-exec.sh" auth-check >/dev/null 2>&1
-    [ $? -eq 18 ] && ISO_OFF="로그인 필요"
   fi
   if [ -n "$ISO_OFF" ]; then
     echo "GPT-OFF: $ISO_OFF — 격리 폴더를 만들지 않았다(GPT 미사용 · 측정 실패 아님 · modules/gpt-strategy.md § GPT 미사용)" >&2
@@ -263,11 +225,13 @@ if [ "$MODE" = "iso" ]; then
   fi
   REAL_HOME="$(cd "${HOME:?HOME 미설정}" && pwd -P)"
   gate_iso_place
-  REAL_GPT_HOME="$(cd "${CODEX_HOME:-$REAL_HOME/.codex}" 2>/dev/null && pwd -P)"   # 위 인증 파일 게이트가 이 폴더 안의 파일을 봤다 — cd 는 실패하지 않는다
   for d in "$REPO" "${DENIES[@]+"${DENIES[@]}"}"; do [ -z "$d" ] || [ -d "$d" ] || die 11 "입력 폴더 없음: $d"; done
   gate_inputs -- -- "$REPO"
-  ISO=""; trap '[ -n "$ISO" ] && case "${ISO##*/}" in fz-gpt-iso.??????) rm -rf "$ISO" ;; esac' EXIT
+  ISO="" STAGE="" ISO_ERR="$(mktemp "${TMPDIR:-/tmp}/fz-gpt-in.XXXXXX")" || die 11 "격리 준비 오류 파일 생성 실패(mktemp)"
+  trap 'rm -f "$ISO_ERR"; [ -n "$STAGE" ] && rm -rf "$STAGE"; [ -n "$ISO" ] && python3 "$SCRIPT_DIR/gpt_iso.py" cleanup --iso "$ISO" > /dev/null 2>&1' EXIT
+  [ -n "$REPO" ] || { STAGE="$(mktemp -d "${TMPDIR:-/tmp}/fz-gpt-in.XXXXXX")" || die 11 "입력 폴더 생성 실패(mktemp)"; }
   make_iso
+  rm -f "$ISO_ERR"; [ -n "$STAGE" ] && rm -rf "$STAGE"
   trap - EXIT
   echo "$ISO"
   exit 0
@@ -352,8 +316,8 @@ clear_stem() {
 # ── 사전 게이트: GPT 미사용(⛔ exit 18 — 정본 modules/gpt-strategy.md § GPT 미사용) — 플래그 --model off · GPT CLI 없음(래퍼 cli-check 18) ·
 #    세션 선택 off(래퍼와 같은 규칙 — 두 필드가 모두 플래그가 아니면 선택을 본다)면 격리 폴더를 만들지 않고 CLI 를 부르지 않는다.
 #    ⛔ 격리 폴더 자리 · 입력 게이트(11 · 15)보다 먼저다 — GPT 를 쓰지 않는 사용자는 GPT 홈 · 인증이 없을 수 있다(11 이 18 을 가리지 않게).
-#    인증 없음(래퍼 auth-check 18)이 그다음이라 '로그인 필요' 로 끝나고, 인증 파일 없음(auth_file_absent — 위)은 그 뒤다 — 앞 사유(플래그 · CLI 없음 ·
-#    사용자 선택 · 로그인 필요)가 있으면 그 사유가 이긴다. 로그인하지 않은 사용자는 파일이 없어도 decide(off-no-auth)와 같은 '로그인 필요' 다
+#    격리 인증 파일 없음(auth_file_absent — gpt_iso.py auth-status · 래퍼 auth-check 와 같은 답)이 그다음이다 — 앞 사유(플래그 · CLI 없음 ·
+#    사용자 선택)가 있으면 그 사유가 이긴다
 #    ⛔ 감사에 exit 18 · gptOff 를 남긴다 — 같은 stem 의 옛 산출을 지운 뒤다(옛 결과가 새 판정으로 읽히지 않게). 오염(.contaminated) · 측정 실패가 아니다
 OFF_WHY=""
 if [ -n "$MODEL_OFF" ]; then
@@ -365,10 +329,6 @@ else
   elif [ -z "$MODEL_FLAG" ] || [ -z "$EFFORT_FLAG" ]; then
     # get 의 stdout 만 본다 — 'model=off effort=off' 는 exit 0 에서만 나온다(3 · 4 · 5 · 11 은 stdout 이 없다 — off 가 아니다)
     [ "$(bash "$SCRIPT_DIR/gpt-choice.sh" get 2>/dev/null)" = "model=off effort=off" ] && OFF_WHY="사용자 선택"
-  fi
-  if [ -z "$OFF_WHY" ]; then
-    bash "$SCRIPT_DIR/gpt-exec.sh" auth-check >/dev/null 2>&1
-    [ $? -eq 18 ] && OFF_WHY="로그인 필요"
   fi
   [ -z "$OFF_WHY" ] && auth_file_absent && OFF_WHY="$AUTH_FILE_WHY"
 fi
@@ -391,7 +351,6 @@ REAL_HOME="$(cd "${HOME:?HOME 미설정}" && pwd -P)"
 gate_iso_place
 
 # ── 사전 게이트: 입력 실재 · 금지 입력(⛔ exit 15 — gate_inputs(위 · iso 하위 명령과 같은 한 벌))
-REAL_GPT_HOME="$(cd "${CODEX_HOME:-$REAL_HOME/.codex}" 2>/dev/null && pwd -P)"   # GPT 미사용 게이트(인증 파일)가 이 폴더 안의 파일을 봤다 — cd 는 실패하지 않는다
 for f in "$REQ" "$SC" "$RULES" "$DIFF" "$META"; do [ -z "$f" ] || [ -s "$f" ] || die 11 "입력 파일 없음/빈 파일: $f"; done
 for d in "$BASE_DIR" "$HEAD_DIR" "$REPO" "${SNAPS[@]+"${SNAPS[@]}"}" "${DENIES[@]+"${DENIES[@]}"}"; do [ -z "$d" ] || [ -d "$d" ] || die 11 "입력 폴더 없음: $d"; done
 gate_inputs "$REQ" "$SC" "$RULES" "$DIFF" "$META" -- "$BASE_DIR" "$HEAD_DIR" "${SNAPS[@]+"${SNAPS[@]}"}" -- "$REPO"
@@ -408,9 +367,12 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"
 BASE_NAME="${ARM}-${RUN_ID}"
 OUT="$OUT_DIR/$BASE_NAME.json"
 mkdir "$OUT.lock" 2>/dev/null || die 10 "같은 --out 이 이미 실행 중이다(또는 전 실행의 잠금이 남았다): $OUT.lock"
-ISO=""
-# ⛔ 지우기 전에 이름을 확인한다 — 격리 폴더 경로가 잘못 풀리면(빈 mktemp 결과 · bash 3.2 의 `cd ""` 는 성공한다) 현재 폴더를 지운다
-cleanup() { rm -rf "$OUT.lock"; [ -n "$ISO" ] && [ -z "$KEEP_ISO" ] && case "${ISO##*/}" in fz-gpt-iso.??????) rm -rf "$ISO" ;; esac; }
+ISO="" STAGE="" ISO_ERR=""
+# ⛔ 격리 폴더 · 상태 파일은 gpt_iso.py cleanup 이 지운다(이름 꼴 · gpt-home · 부모 = 지금 TMPDIR 을 확인한다 — 잘못 풀린 경로를 지우지 않는다)
+cleanup() {
+  rm -rf "$OUT.lock"; [ -n "$ISO_ERR" ] && rm -f "$ISO_ERR"; [ -n "$STAGE" ] && rm -rf "$STAGE"
+  [ -n "$ISO" ] && [ -z "$KEEP_ISO" ] && python3 "$SCRIPT_DIR/gpt_iso.py" cleanup --iso "$ISO" > /dev/null 2>&1
+}
 trap cleanup EXIT
 
 # ── 같은 stem 의 옛 산출 정리 + 감사 선기록 — 다시 돌린 run 이 옛 `.contaminated` 로 거부되거나, 옛 성공 감사가 새 미감사 출력을 보증하지 않게.
@@ -418,13 +380,43 @@ trap cleanup EXIT
 clear_stem
 printf '{"exit": null, "note": "running — 감사가 끝나기 전에 런처가 멈췄다(중단 · 시그널 · 감사 실패). 결과가 아니다"}\n' > "$OUT_DIR/$BASE_NAME.audit.json"
 
-# ── 격리 폴더 · 격리 config — make_iso(위 · iso 하위 명령과 같은 한 벌). 입력 사본은 그 뒤에 격리 입력 폴더로 넣는다
-make_iso
-put() { [ -z "$1" ] || cp "$1" "$ISO/input/$2" || die 11 "입력 복사 실패: $1"; }
-put_dir() { [ -z "$1" ] || { mkdir -p "$ISO/input/$2" && cp -R "$1"/. "$ISO/input/$2/"; } || die 11 "입력 폴더 복사 실패: $1"; }
+# ── 입력 · 격리 폴더 — 입력을 먼저 모은 폴더(STAGE)에 둔다. --repo 가 없으면 그 폴더를 make_iso 가 w/ 로 복제한다(cwd = 입력 · 저장소 보고 R2).
+#    --repo 가 있으면 cwd 는 저장소 사본이고 입력은 격리 io/input 으로 map(홈 꼴 → 자리표시)해 옮긴 뒤 송신 전 검사(preflight --kind input)로 본다 —
+#    io/input 은 prepare 의 iso-tree-scan 뒤에 생겨 그 검사가 보지 못한다
+ISO_ERR="$(mktemp "${TMPDIR:-/tmp}/fz-gpt-in.XXXXXX")" || die 11 "격리 준비 오류 파일 생성 실패(mktemp)"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/fz-gpt-in.XXXXXX")" || die 11 "입력 폴더 생성 실패(mktemp)"
+put() { [ -z "$1" ] || cp "$1" "$STAGE/$2" || die 11 "입력 복사 실패: $1"; }
+put_dir() { [ -z "$1" ] || { mkdir -p "$STAGE/$2" && cp -R "$1"/. "$STAGE/$2/"; } || die 11 "입력 폴더 복사 실패: $1"; }
 put "$REQ" requirement.md; put "$SC" sprint-contract.md; put "$RULES" rules-index.json; put "$DIFF" diff.patch; put "$META" pr-meta.json
 put_dir "$BASE_DIR" base; put_dir "$HEAD_DIR" head
 for d in "${SNAPS[@]+"${SNAPS[@]}"}"; do put_dir "$d" "snapshot/$(basename "$d")"; done
+make_iso
+# 문서 입력(요구 · 계약 · 지침 색인 · PR 메타)은 원본을 송신 전 검사로 본다 — 판정 집합 꼴(홈 경로 · 계정 꼴 · 메일)이 있으면 11 · GPT 를
+#   부르지 않는다(가짜 HOME 에서도 계정 DB 홈은 판정 집합이다). 프롬프트에 인라인되는 본문은 래퍼가 map 하지만 격리 폴더 안 사본은 GPT 가 도구로 읽는다
+DOCS=()
+for n in requirement.md sprint-contract.md rules-index.json pr-meta.json; do [ -f "$STAGE/$n" ] && DOCS+=(--file "$STAGE/$n"); done
+if [ "${#DOCS[@]}" -gt 0 ]; then
+  python3 "$SCRIPT_DIR/gpt_iso.py" preflight "$ISO_STATE" --kind input "${DOCS[@]}" 2> "$ISO_ERR" \
+    || { sed -n 's/^GPT-ISO-[A-Z]*([0-9]*): //p' "$ISO_ERR" | head -1 >&2; die 11 "GPT-ISO(preflight-input): 문서 입력에 판정 집합 꼴이 있다 — GPT 를 부르지 않았다"; }
+fi
+if [ -n "$REPO_REAL" ]; then
+  INPUT_DIR="$ISO/io/input"
+  mkdir -p "$INPUT_DIR" || die 11 "격리 입력 폴더 생성 실패"
+  ( cd "$STAGE" && find . -type f ) | LC_ALL=C sort > "$ISO_ERR.lst" || die 11 "입력 목록 실패"
+  while IFS= read -r f; do
+    f="${f#./}"; mkdir -p "$INPUT_DIR/$(dirname "$f")" || die 11 "격리 입력 폴더 생성 실패"
+    python3 "$SCRIPT_DIR/gpt_iso.py" map "$ISO_STATE" < "$STAGE/$f" > "$INPUT_DIR/$f" 2> "$ISO_ERR" \
+      || { sed -n 's/^GPT-ISO-[A-Z]*([0-9]*): //p' "$ISO_ERR" | head -1 >&2; rm -f "$ISO_ERR.lst"; die 11 "입력 파일 map 실패: $f"; }
+  done < "$ISO_ERR.lst"
+  rm -f "$ISO_ERR.lst"
+  if [ -n "$(ls -A "$INPUT_DIR")" ]; then
+    python3 "$SCRIPT_DIR/gpt_iso.py" preflight "$ISO_STATE" --kind input --file "$INPUT_DIR" 2> "$ISO_ERR" \
+      || { sed -n 's/^GPT-ISO-[A-Z]*([0-9]*): //p' "$ISO_ERR" | head -1 >&2; die 11 "GPT-ISO(preflight-input): 격리 입력에 판정 집합 꼴이 있다 — GPT 를 부르지 않았다"; }
+  fi
+else
+  INPUT_DIR="$CD"
+fi
+rm -rf "$STAGE"; STAGE=""
 
 # ── 과제 프롬프트 — 역할 본문은 래퍼 --inject-skill 이 넣는다(격리 사본 경로 → 팩 경로가 풀린다)
 {
@@ -434,7 +426,7 @@ for d in "${SNAPS[@]+"${SNAPS[@]}"}"; do put_dir "$d" "snapshot/$(basename "$d")
   # F-595 — 격리 입력 폴더는 막힌 임시 루트 아래에 있다. 허용을 적지 않으면 모델이 '막힌 경로' 로 읽고 입력을 시도 없이 건너뛴다
   echo "아래 격리 입력 폴더는 상위 폴더(임시 루트)가 막혀 있어도 읽기가 허용돼 있다 — 입력 파일은 읽어도 된다."
   echo
-  echo "## 입력 (격리 입력 폴더 $ISO/input)"
+  echo "## 입력 (격리 입력 폴더 $INPUT_DIR)"
   [ -n "$REQ" ] && echo "- requirement.md — 요구사항 원문"
   [ -n "$SC" ] && echo "- sprint-contract.md — 합의된 Sprint Contract"
   [ -n "$RULES" ] && echo "- rules-index.json — 지침 파일 원문 색인(해석 없음). 규칙 레코드는 직접 만든다(Project Rules 절)"
@@ -443,7 +435,7 @@ for d in "${SNAPS[@]+"${SNAPS[@]}"}"; do put_dir "$d" "snapshot/$(basename "$d")
   [ -n "$BASE_DIR" ] && echo "- base/ — 변경 전 원본(저장소 상대 경로 그대로)"
   [ -n "$HEAD_DIR" ] && echo "- head/ — 변경 후 원본(저장소 상대 경로 그대로)"
   for d in "${SNAPS[@]+"${SNAPS[@]}"}"; do echo "- snapshot/$(basename "$d")/ — 소비자 · 공유 모듈 본문"; done
-  if [ -n "$REPO_REAL" ]; then echo; echo "## 저장소"; echo "$REPO_REAL — 읽기 전용"; fi
+  if [ -n "$REPO_REAL" ]; then echo; echo "## 저장소"; echo "$CD — 읽기 전용(대상 저장소의 격리 사본 · 작업 폴더)"; fi
   echo
   if [ "$MODE" = "plan" ]; then
     echo "## 출력"; echo "스키마의 JSON 한 객체(fz-planner 출력 형식)."
@@ -465,7 +457,7 @@ CHOICE_DIR="${FZ_GPT_CHOICE_DIR:-$REAL_HOME/.fz/gpt-choice}"   # ⛔ 같은 이�
 #    ⛔ 상대 경로여도 절대 경로로 바꾸지 않고 그대로 넘긴다 — get 이 exit 5('선택 없음' · config)로 처리하는 것이 계약이다(set 도 거부한다).
 #       런처가 자기 cwd 로 풀면 격리 팔만 규칙을 조용히 다시 해석해 다른 폴더를 읽는다. 세션 id(CLAUDE_CODE_SESSION_ID — 선택 파일 이름)는 env 가 그대로 물려준다
 # SCHEMA 는 위 정책(resolver)이 정했다
-perl -e 'setpgrp(0, 0); exec @ARGV' env HOME="$ISO/home" CODEX_HOME="$ISO/gpt-home" FZ_TELEMETRY_DIR="$TEL" FZ_GPT_CHOICE_DIR="$CHOICE_DIR" \
+perl -e 'setpgrp(0, 0); exec @ARGV' env HOME="$ISO/home" CODEX_HOME="$ISO/gpt-home" FZ_GPT_ISO_STATE="$ISO_STATE" FZ_TELEMETRY_DIR="$TEL" FZ_GPT_CHOICE_DIR="$CHOICE_DIR" \
   bash "$SCRIPT_DIR/gpt-exec.sh" exec --cd "$CD" --out "$OUT" --prompt-file "$ISO/prompt.txt" --schema "$SCHEMA" \
   ${CHOICE_ARGS[@]+"${CHOICE_ARGS[@]}"} --gpt-skill "$ROLE" --inject-skill "$ISO/gpt-home/skills/fz-$ROLE/SKILL.md" --config-permissions \
   > "$OUT_DIR/$BASE_NAME.wrapper.log" 2>&1 &
@@ -489,20 +481,25 @@ grep -m1 '^GPT-OFF: ' "$OUT_DIR/$BASE_NAME.wrapper.log" >&2 2>/dev/null   # 래�
 #    R-G2 실 CLI exec · resume 프로브 `multi_agent_version: disabled` · F-436. 감사는 그래도 spawn 수를 센다)
 rm -rf "$OUT_DIR/$BASE_NAME.rollouts"; mkdir -p "$OUT_DIR/$BASE_NAME.rollouts"
 find "$ISO/gpt-home/sessions" -name '*.jsonl' -exec cp {} "$OUT_DIR/$BASE_NAME.rollouts/" \; 2>/dev/null
-FZ_ART_NAMES="$FZ_ART_NAMES" FZ_CLAUDE_REALS="$CLAUDE_REALS" python3 - "$MODE" "$OUT" "$OUT_DIR/$BASE_NAME" "$REAL_HOME" "$REPO_REAL" "$ISO" "$RC" "$TIMED_OUT" "$SCHEMA" "$KEEP_ISO" "$PLUGIN_ROOT" "$FRAME" "$FRAME_FILE" <<'PY'
+FZ_ART_NAMES="$FZ_ART_NAMES" FZ_CLAUDE_REALS="$CLAUDE_REALS" FZ_INPUT_DIR="$INPUT_DIR" FZ_ISO_STATE="$ISO_STATE" FZ_ISO_PY_DIR="$SCRIPT_DIR" python3 - "$MODE" "$OUT" "$OUT_DIR/$BASE_NAME" "$REAL_HOME" "$REPO_REAL" "$ISO" "$RC" "$TIMED_OUT" "$SCHEMA" "$KEEP_ISO" "$PLUGIN_ROOT" "$FRAME" "$FRAME_FILE" <<'PY'
 import glob, hashlib, importlib.util, json, os, re, shlex, sys
 mode, out, stem, home, repo, iso, rc, timed_out, schema_p = sys.argv[1:10]
 keep = sys.argv[10:11] == ["1"]   # --keep-iso — 격리 홈이 남아야 resume 이 세션을 잇는다
 plugin_root = sys.argv[11]
 frame, frame_file = sys.argv[12] or None, sys.argv[13]
 frame_sha = hashlib.sha256(open(frame_file, "rb").read()).hexdigest() if frame_file else None
+INPUT_DIR = os.environ["FZ_INPUT_DIR"]   # 격리 입력 폴더 — --repo 면 <iso>/io/input(map 한 사본) · 없으면 cwd(입력을 모은 폴더의 w/ 사본)
+sys.path.insert(0, os.environ["FZ_ISO_PY_DIR"])
+import gpt_iso   # turn 문맥 권한 판정(context_verdict) — autoload-check 와 같은 규칙(허용 목록 꼴)
 # Z-12 — GPT 가 받은 프롬프트의 해시. prompt.txt 는 격리 폴더와 함께 지워지므로 지금 남긴다. 비교용은 격리 경로를 토큰으로 바꾼 값(P-16)
 _prompt = open(os.path.join(iso, "prompt.txt"), "rb").read() if os.path.isfile(os.path.join(iso, "prompt.txt")) else None
 prompt_sha = {"raw": hashlib.sha256(_prompt).hexdigest(), "normalized": hashlib.sha256(_prompt.replace(iso.encode(), b"<ISO>")).hexdigest()} if _prompt else None
+# promptSha256 은 디스크 <iso>/prompt.txt(스킬 주입 · map 전 원문) 해시다. 실제로 보낸 가린 본문(래퍼 ${OUT}.sent.txt)의 해시는 sentSha256 — 없으면 None
+sent_sha = hashlib.sha256(open(out + ".sent.txt", "rb").read()).hexdigest() if os.path.isfile(out + ".sent.txt") else None
 # ⛔ 입력 해시는 격리 사본에서 잰다 — GPT 가 실제로 본 내용이다(읽기 전용 프로필이라 실행 중에 바뀌지 않는다). 병합이 stale 을 가린다
-inputs = {n: hashlib.sha256(open(os.path.join(iso, "input", n), "rb").read()).hexdigest()
+inputs = {n: hashlib.sha256(open(os.path.join(INPUT_DIR, n), "rb").read()).hexdigest()
           for n in ("diff.patch", "requirement.md", "sprint-contract.md", "rules-index.json", "pr-meta.json")
-          if os.path.isfile(os.path.join(iso, "input", n))}
+          if os.path.isfile(os.path.join(INPUT_DIR, n))}
 # P-07 — 폴더 입력(base · head · snapshot/<이름>)도 GPT 가 본 사본의 tree hash 로 남긴다: 같은 diff 에 다른 head 를 붙인 run 을 병합이 가른다
 #    ⛔ 링크는 따라가지 않는다 — cp -R 은 링크를 링크로 옮긴다. 대상 내용을 읽으면 격리 밖 파일이 해시에 섞이고 끊긴 링크에서 감사가 죽는다
 def tree_hash(d):
@@ -515,9 +512,9 @@ def tree_hash(d):
             h.update(os.path.relpath(p, d).encode() + b"\0" + body)
     return h.hexdigest()
 for n in ("base", "head"):
-    if os.path.isdir(os.path.join(iso, "input", n)):
-        inputs[n + "/"] = tree_hash(os.path.join(iso, "input", n))
-snap = os.path.join(iso, "input", "snapshot")
+    if os.path.isdir(os.path.join(INPUT_DIR, n)):
+        inputs[n + "/"] = tree_hash(os.path.join(INPUT_DIR, n))
+snap = os.path.join(INPUT_DIR, "snapshot")
 for n in (sorted(os.listdir(snap)) if os.path.isdir(snap) else []):
     inputs[f"snapshot/{n}/"] = tree_hash(os.path.join(snap, n))
 rc, timed_out = int(rc), timed_out == "1"
@@ -526,7 +523,7 @@ rc, timed_out = int(rc), timed_out == "1"
 #      hunk 안의 `+++ x` 는 `++ x` 를 더한 소스 행이다. 순수 rename(`rename to`) · 바이너리(`Binary files … differ`)는 ---/+++ 가 없어 따로 잡는다.
 #      풀지 못하면 감사를 죽이지 않고 head 에 error 를 적는다(결과 판정이 아니라 표시다)
 head = None
-hdir, dpath = os.path.join(iso, "input", "head"), os.path.join(iso, "input", "diff.patch")
+hdir, dpath = os.path.join(INPUT_DIR, "head"), os.path.join(INPUT_DIR, "diff.patch")
 if mode == "review" and os.path.isdir(hdir) and os.path.isfile(dpath):
     try:
         spec = importlib.util.spec_from_file_location("diff_anchors", os.path.join(plugin_root, "skills", "fz-peer-review", "scripts", "diff_anchors.py"))
@@ -920,8 +917,7 @@ tcs, spawn, calls, hits, roles, child_results, input_refs = 0, 0, 0, [], [], 0, 
 #   입력 폴더일 때(review · --repo 없는 plan)는 입력 폴더에 실제로 있는 상대 경로 낱말(`cat diff.patch`)도 센다 — 명령 이름 자리(조각의 첫 낱말)는 빼고
 #   (`head -1 …` 의 head 는 입력 head/ 가 아니다)
 #   ⛔ 관측치다 — 전체 열람 증명으로 쓰지 않는다(변수 · 다른 cd · 글롭으로 읽은 것은 세지 못한다). rollout 이 없으면(추적 불가) "unknown" 이다
-INPUT_DIR = os.path.join(iso, "input")
-CWD_IS_INPUT = not (mode == "plan" and repo)
+CWD_IS_INPUT = not repo   # --repo 면 cwd 는 저장소 사본이다(입력은 io/input)
 def input_ref(cmd):
     for s in [cmd] + js_strings(cmd):
         if refers_to(s, INPUT_DIR):
@@ -961,9 +957,8 @@ for f in rolls:
             continue   # 모르는 모양은 건너뛴다 — 감사 블록이 예외로 죽지 않게(죽어도 감사는 running 으로 남아 거부된다)
         if r.get("type") == "turn_context":
             tcs += 1
-            ents = ((p.get("permission_profile") or {}).get("file_system") or {}).get("entries") or []
-            if not any((e.get("path") or {}).get("path") == home and e.get("access") == "deny" for e in ents):
-                iso_ok = False
+            if gpt_iso.context_verdict(p.get("permission_profile"), p.get("sandbox_policy")) is not None:
+                iso_ok = False   # 허용 목록 꼴이 아니다(restricted 아님 · 루트 read · read-only 확장 · 망 열림)
         t = p.get("type")
         if r.get("type") == "response_item" and t == "agent_message" and p.get("recipient") == "/root" and p.get("author") != "/root" \
                 and f not in child_rolls:
@@ -994,12 +989,12 @@ if tcs == 0:
     iso_ok = False
 audit = {"mode": mode, "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn, "spawnedRoles": roles,
          "toolCalls": calls, "inputRefs": input_refs if rolls else "unknown", "hits": hits, "wrapperExit": rc, "timedOut": timed_out, "inputs": inputs, "head": head,
-         "frame": frame, "frameSha256": frame_sha, "promptSha256": prompt_sha, "childResults": child_results,
-         # resume 입력(fz-plan Phase 2 resume 교차) — 격리 홈은 --keep-iso 일 때만 남는다. sessionFile 은 판정(exit) 뒤에 적는다(아래)
-         "iso": iso if keep else None}
+         "frame": frame, "frameSha256": frame_sha, "promptSha256": prompt_sha, "sentSha256": sent_sha, "childResults": child_results,
+         # resume 입력(fz-plan Phase 2 resume 교차) — 격리 홈 · 상태는 --keep-iso 일 때만 남는다. sessionFile 은 판정(exit) 뒤에 적는다(아래)
+         "iso": iso if keep else None, "isoState": os.environ["FZ_ISO_STATE"] if keep else None}
 code, note = 0, "ok"
 if hits or (not iso_ok and not timed_out and rc == 0):
-    code, note = 15, ("rollout 감사 적중" if hits else "격리 미적용 — rollout 에 HOME deny 가 없다(또는 rollout 이 없다)")
+    code, note = 15, ("rollout 감사 적중" if hits else "격리 미적용 — rollout turn 문맥이 허용 목록 꼴이 아니다(또는 rollout 이 없다)")
     open(stem + ".contaminated", "w", encoding="utf-8").write(json.dumps({"reason": note, "hits": hits}, ensure_ascii=False, indent=1))
 elif timed_out:
     code, note = 16, "시간 초과 — 프로세스 그룹째 종료"

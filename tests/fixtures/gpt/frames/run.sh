@@ -7,4 +7,10 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || { echo "SETUP 러너 위치를 풀지 못했다"; exit 3; }
 command -v python3 >/dev/null 2>&1 || { echo "SETUP python3 없음"; exit 3; }
+# 공용 shim 도우미 — shim 사본(홈 밖) · 로컬 자동 로드 표 · 지시 파일(SHIM_* export). cells.py 가 쓰는 kinds-resolve capture.Env 가 그것을 읽어
+#   정문 · 런처 · 래퍼의 CLI 호출(env -i)에 지시를 지시 파일로 넘기고 래퍼에 임시 CLI 홈을 준다
+. "$HERE/../_shim/shim_env.sh" || { echo "SETUP 공용 shim 도우미를 읽지 못했다"; exit 3; }
+ST="$(mktemp -d "${TMPDIR:-/tmp}/fz-frames-shim.XXXXXX")" || { echo "SETUP mktemp 실패"; exit 3; }
+trap 'rm -rf "$ST"' EXIT
+shim_env_setup "$ST" 2>&1 || { echo "SETUP 공용 shim 도우미 준비 실패"; exit 3; }
 python3 "$HERE/cells.py"

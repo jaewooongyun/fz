@@ -138,7 +138,7 @@ cat > /tmp/gpt-prompt.txt << 'EOF'
 ...your prompt...
 EOF
 # 2. 정문 호출 — kind 를 고른다(생성 표 skills/fz-gpt/SKILL.md). 정문이 부르는 래퍼가 stdin close·`-o`·`--` 구분자·skip flag·
-#    read-only sandbox 를 조립한다 (§1~§7 의 교훈 · §8)
+#    허용 목록 격리(권한 프로필)를 조립한다 (§1~§7 의 교훈 · §8)
 "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$WORK_DIR" --out "$RESULT_FILE" --prompt-file /tmp/gpt-prompt.txt
 # 3. 결과는 Read 로 $RESULT_FILE · 입력 300줄 이상 · 오래 도는 호출이면 run_in_background (§4 — 기준은 effort 가 아니다)
 ```
@@ -201,14 +201,16 @@ GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-
 - ⛔ `resume` · `review` 에 `--inject-skill` 을 주면 exit 10 이다. resume 은 세션 이력에 본문이 이미 있어 다시 넣으면 두 번이 되고, review 는 프롬프트가 없다. 두 플래그가 서로 다른 파일을 가리켜도 exit 10 이다
 - `review` 호출은 `--gpt-skill reviewer` 만 넘긴다. reviewer 는 fz 스킬 가운데 유일하게 CLI 가 암묵 호출하는 스킬이다(나머지 5개는 `agents/openai.yaml` 의 `policy.allow_implicit_invocation: false`). 옛 표지 `--gpt-skill-path unknown` 도 받지만 WARN 은 없다
 - 경로가 있는데 파일이 없거나 비었으면 exit 11(`exec`·`resume` — 두 플래그 모두). 빈 문자열은 "해석 실패 → 일반 프롬프트 폴백" 이라 `fallback=1` 로 남긴다
-- 텔레메트리(`gpt-skill-usage.tsv`, 헤더 없음) 9열: ts · mode · requested · resolved · fallback · exit · **injected** · **cli_version** · **end**(진행 감시가 끊었으면 `idle`, 아니면 `-` — 옛 행은 6 또는 8열이다). ⛔ 이 파일은 스킬을 계측하는 호출(`--gpt-skill` · 스킬 경로)만 쓴다 — 모든 호출에서 정체 종료와 CLI 실패를 가르는 표지는 stderr 의 `GATE-FAIL(12): GPT-IDLE` 토큰이다. `resolved` 는 `--gpt-skill-path`(없으면 `--inject-skill`) 경로다. `fallback` 은 review 행에서 `-` 다 — 폴백 개념이 없다. `injected` 는 최종 프롬프트에 본문이 들어 있는가다(래퍼가 넣었든 호출부가 넣었든 1 · review 는 항상 0). 스킬 사용 지표는 이 열이 1 인 호출만 센다
+- 텔레메트리(`gpt-skill-usage.tsv`, 헤더 없음) 9열: ts · mode · requested · resolved(스킬 본문 sha256 앞 16자 `sha256:<hex>` — 경로를 적지 않는다) · fallback · exit · **injected** · **cli_version** · **end**(진행 감시가 끊었으면 `idle`, 아니면 `-` — 옛 행은 6 또는 8열이다). ⛔ 이 파일은 스킬을 계측하는 호출(`--gpt-skill` · 스킬 경로)만 쓴다 — 모든 호출에서 정체 종료와 CLI 실패를 가르는 표지는 stderr 의 `GATE-FAIL(12): GPT-IDLE` 토큰이다. `resolved` 는 `--gpt-skill-path`(없으면 `--inject-skill`) 경로다. `fallback` 은 review 행에서 `-` 다 — 폴백 개념이 없다. `injected` 는 최종 프롬프트에 본문이 들어 있는가다(래퍼가 넣었든 호출부가 넣었든 1 · review 는 항상 0). 스킬 사용 지표는 이 열이 1 인 호출만 센다
 
-### 격리 호출 (`--config-permissions` — F-348)
+### 격리 호출 (허용 목록 권한 프로필 — 0.67.1)
 
-래퍼는 모든 호출에 `-c sandbox_mode="read-only"` 를 붙인다(사용자 config 가 쓰기 가능이어도 검증 호출이 쓰지 못하게). 그런데 이 값은 config 의 권한 프로필(`default_permissions`)을 **덮는다** — 프로필의 경로 deny 가 지워져 막아 둔 파일이 읽힌다(실측 2026-09-28).
+래퍼는 모든 호출(exec · review · resume)을 격리 폴더(`TMPDIR/fz-gpt-iso.*`)에서 돌린다 — `scripts/gpt_iso.py prepare` 가 저장소 · 작업 폴더 사본과 격리 CLI 홈(인증 링크 하나 · 허용 목록 config)을 만든다. 권한 인자는 세션 고정 `-c default_permissions="…"` 하나다(옛 `sandbox_mode="read-only"` 는 디스크 전체 읽기라 넘기지 않는다).
 
-- `--config-permissions` 를 주면 `sandbox_mode` · `sandbox_permissions` 를 넘기지 않고 `$CODEX_HOME/config.toml` 의 프로필을 쓴다. 독립 첫 패스 런처(`scripts/gpt_independent.sh`)가 쓰는 경로다
-- 호출 전에 확인한다 — `default_permissions` 가 첫 table 앞에 있고, 그 프로필이 `extends = ":read-only"` 다. 아니면 exit 11 이다. 쓰기 금지는 그 프로필이 맡는다
+- 읽기 허용 목록: `:minimal`(CLI 플랫폼 기본 읽기 뿌리 — 없으면 CLI 가 기동하지 않는다) · 격리 폴더 · 도구 뿌리(Homebrew). deny 는 TMPDIR 두 곳 · 격리 CLI 홈(스킬 사본은 read)이다. 네트워크 · memories 는 꺼짐 · `extends` 없음 · `[projects` 표 없음
+- 호출 전에 확인한다 — `default_permissions` 가 첫 table 앞에 있고 세션 고정과 같은 이름이며 `extends` 키가 없다. 아니면 exit 11 이다
+- 인증은 실제 CLI 홈의 `auth.json` 이 있을 때만이다(링크 하나 · 내용은 읽지 않는다). API 키 env 만 쓰거나 자격 증명 저장소 로그인만이면 exit 18(GPT 미사용)
+- 송신 전 검사 · 사후 송신 스캔이 홈 경로 · 홈 slug · 사용자 메일 꼴을 찾으면 exit 11 · 12 — 보내지 않거나 결과를 쓰지 않는다
 - 옵션을 주지 않은 호출의 인자 모양은 황금값으로 고정돼 있다 — 세션 선택이 없으면 모델·effort 를 넘기지 않는다(`tests/fixtures/gpt/config-permissions/run.sh`). 선택이 있으면 두 경로(기본 · `--config-permissions`)가 같이 받는다 — 래퍼가 ARGS 재대입 뒤에 붙인다(`tests/fixtures/gpt/choice/run.sh` --scope wrapper)
 
 ### 사전 게이트 (호출 전 거부)

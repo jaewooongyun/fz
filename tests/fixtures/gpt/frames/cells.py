@@ -10,7 +10,11 @@ import hashlib
 import itertools
 import json
 import os
+import select
+import shutil
 import sys
+import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "kinds-resolve"))
@@ -174,24 +178,55 @@ def registry_driven():
     reg["kinds"]["independent-review"].update(role="architect", schema="schemas/gpt_review_schema.json")
     env = capture.Env(registry_text=json.dumps(reg, ensure_ascii=False))
     try:
-        # judged on what the CLI received — the launcher runs from the real tree, so its wrapper call is not in the proxy entry log
-        def follows(cli, role="architect", schema="gpt_review_schema.json"):
+        # judged on what the CLI received. The CLI's --output-schema is now the isolation folder's copy (<ISO>/io/schema.json — the folder is gone after the call), so the
+        # schema is judged by content: --keep-iso leaves the folder, the recipe copies its schema out and then removes the folder through the launcher's cleanup
+        def tail(audit):
+            return ('ISO="$(python3 -c \'import json,sys; print(json.load(open(sys.argv[1])).get("iso") or "")\' "' + audit + '")"\n'
+                    '[ -n "$ISO" ] && cp "$ISO/io/schema.json" "$K/schema.seen" && "${FZ_PLUGIN_ROOT}/scripts/gpt_independent.sh" cleanup --iso "$ISO" >/dev/null\n')
+
+        def follows(cli, d, role="architect", schema="gpt_review_schema.json"):
             a = cli[-1] if cli else []
-            return (bool(a) and "--output-schema" in a and a[a.index("--output-schema") + 1].endswith("/schemas/" + schema)
+            seen = os.path.join(d, "schema.seen")
+            return (bool(a) and "--output-schema" in a and os.path.isfile(seen)
+                    and open(seen, "rb").read() == open(os.path.join(R, "schemas", schema), "rb").read()
                     and f"[fz-gpt-skill-injected] fz-{role} (" in a[-1])
         d = kd(env, "independent-review")
-        _, _, cli = env.run(d, review(), shim_output=REVIEW_OK)
+        _, _, cli = env.run(d, review(" --keep-iso") + tail("$K/gpt-independent/gpt-s0.audit.json"), shim_output=REVIEW_OK)
         # direct launcher call: it asks a resolver itself — its own tree's without the env channel, the given one with it
-        direct = '"${FZ_PLUGIN_ROOT}/scripts/gpt_independent.sh" review --diff "$K/diff.patch" --arm gpt --run-id d --out-dir "$K/o"\n'
+        direct = '"${FZ_PLUGIN_ROOT}/scripts/gpt_independent.sh" review --diff "$K/diff.patch" --arm gpt --run-id d --out-dir "$K/o" --keep-iso\n' + tail("$K/o/gpt-d.audit.json")
         d2 = kd(env, "independent-review")
         _, _, cli2 = env.run(d2, direct, shim_output=REVIEW_OK)
         d3 = kd(env, "independent-review")
         _, _, cli3 = env.run(d3, 'FZ_GPT_POLICY_ROOT="$FZ_PLUGIN_ROOT" ' + direct, shim_output=REVIEW_OK)
-        g_ok, d_ok = follows(cli), follows(cli3)
-        own = follows(cli2, "reviewer", "gpt_independent_review_schema.json")
+        g_ok, d_ok = follows(cli, d), follows(cli3, d3)
+        own = follows(cli2, d2, "reviewer", "gpt_independent_review_schema.json")
         check("registry-propagates", g_ok and d_ok and own, f"gate={g_ok} direct+env={d_ok} direct-own-tree={own}")
     finally:
         env.close()
+
+
+
+def fifo_one_copy(env):
+    """capture.Env.writer answers one FIFO open with one copy — a reader that reads again late (load) must not get a second copy."""
+    od = tempfile.mkdtemp(prefix="fz-frames-fifo.")
+    try:
+        tpl = os.path.join(od, "tpl")
+        with open(tpl, "w", encoding="utf-8") as fh:
+            fh.write("FZONE @ISO@\n")
+        fd = os.open(env.writer(od, tpl, od), os.O_RDONLY)
+        got = os.read(fd, 1 << 16)
+        time.sleep(0.3)
+        end = time.time() + 2
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], max(0.0, end - time.time()))
+            c = os.read(fd, 1 << 16) if r else b""
+            if not c:
+                break
+            got += c
+        os.close(fd)
+        check("fifo-one-copy", got.count(b"FZONE") == 1, f"copies={got.count(b'FZONE')}")
+    finally:
+        shutil.rmtree(od, ignore_errors=True)
 
 
 def main():
@@ -201,6 +236,7 @@ def main():
             defaults_and_frames(env)
             refusals(env)
             wrapper_frames(env)
+            fifo_one_copy(env)
         finally:
             env.close()
         registry_driven()

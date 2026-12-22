@@ -16,12 +16,14 @@
 #                    get 은 stdout 만 판독 · get 값 재검증 · 사용법·플래그 오류(10)가 선택 판독(11)보다 먼저 · 빈 값 · 불량 모델 → 10 ·
 #                    두 스크립트의 MODEL_RE 일치 · GPT 미사용 결정 순서(세션 off 는 플래그 하나를 이긴다 · 두 플래그만 그 호출을 켠다 ·
 #                    플래그 --model off 는 선택 파일을 읽지 않는다 · 사용법 오류(10)가 off(18)보다 먼저 · cli-check · auth-check 는 호출 행이 없다).
-#                    가짜 CLI(../_shim/codex)로 래퍼가 넘기는 argv 만 본다 — 정문 · 런처의 18 은 tests/fixtures/gpt/off
+#                    가짜 CLI(공용 도우미 ../_shim/shim_env.sh 의 홈 밖 shim 사본)로 래퍼가 넘기는 argv 만 본다 — 정문 · 런처의 18 은 tests/fixtures/gpt/off.
+#                    래퍼는 도우미 감싸개로 부른다(래퍼가 CLI 를 env -i 로 띄워 FZ_SHIM_* 는 shim 옆 지시 파일로만 닿는다) · 셀 CLI 홈에 합성 인증 미끼
+#                    (래퍼 격리 준비가 요구한다) · resume 은 앞 exec 산출물(.session 옆 .iso.json · .resume-rollout/)로 잇는다
 #   ⛔ FZ_GPT_EXEC_UNDER_TEST 로 기준 트리의 래퍼를 같은 러너로 돌린다 — 기준 래퍼(effort 기본값 · 세션 선택 미판독)는 wrapper 가 FAIL 이어야 한다(판별력)
 #   (인자 없음)    : 구현한 scope 전부 — health-check 4.6 이 인자 없이 돌린다
 # ⛔ 실제 사용자 선택·모델 목록을 건드리지 않는다 — HOME · FZ_GPT_CHOICE_DIR · CODEX_HOME 은 셀마다 임시 폴더를 명시한다.
 # ⛔ 셀마다 FZ_AUTONOMY 와 CLAUDE_CODE_SESSION_ID 를 명시한다 — health-check 는 Lead 세션 env(실제 세션 id · 자율 모드)를 물려받는다.
-# ⛔ GPT CLI 유무도 셀마다 정한다 — 기본은 PATH 앞 가짜 CLI(../_shim — 있음), 'CLI 없음' 셀은 실행 파일이 든 폴더를 PATH 에서 뺀다.
+# ⛔ GPT CLI 유무도 셀마다 정한다 — 기본은 PATH 앞 가짜 CLI(공용 도우미 shim 사본 — 있음), 'CLI 없음' 셀은 실행 파일이 든 폴더를 PATH 에서 뺀다.
 #    get 의 '선택 없음' 판정이 이 머신에 CLI 가 깔렸는지에 따라 3 과 0(off)으로 갈리지 않게.
 # ⛔ 대상 스크립트는 /bin/bash 로 돌린다 — macOS 기본 셸(3.2)에서 도는 것이 계약의 일부다.
 # 모델 목록 캐시·config 는 **합성**이다(가짜 slug) — 실제 목록이 바뀌어도 판정이 흔들리지 않게.
@@ -45,6 +47,9 @@ CHOICE="$R/scripts/gpt-choice.sh"
 WRAP="${FZ_GPT_EXEC_UNDER_TEST:-$R/scripts/gpt-exec.sh}"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/cwd" "$T/home"
+# 공용 shim 도우미 — shim 사본(홈 밖) PATH 맨 앞 · 로컬 자동 로드 표(FZ_RUN_STATE) · 래퍼 감싸개(SHIM_WRAP). 셀은 CODEX_HOME 을 셀마다 정한다
+. "$R/tests/fixtures/gpt/_shim/shim_env.sh" || { echo "UNRUN  공용 shim 도우미를 읽지 못했다"; exit 2; }
+shim_env_setup "$T/shim" "$WRAP" || { echo "UNRUN  setup — 공용 shim 도우미 준비 실패"; exit 2; }
 
 fail=0
 ok() { echo "PASS  $1"; }
@@ -52,7 +57,7 @@ no() { echo "FAIL  $1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1 — 기대 '$3' · 실제 '$2'"; fi; }
 
 # GPT CLI 있음 = 가짜 CLI 를 PATH 앞에 · 없음 = 실행 파일 codex 가 든 폴더를 PATH 에서 뺀다(python3 은 남아야 한다 — 아래 setup 확인)
-SHIM="$R/tests/fixtures/gpt/_shim"
+SHIM="$SHIM_BIN"   # 공용 도우미 shim 사본 폴더(홈 밖 — 저장소 안 shim 은 래퍼 cli-probe 가 11 cli-under-home 으로 닫는다)
 nocli_path() { local d out="" IFS=:; for d in $PATH; do [ -n "$d" ] && [ -x "$d/codex" ] && continue; out="${out:+$out:}$d"; done; printf '%s' "$out"; }
 NOCLI="$(nocli_path)"
 [ -z "$(PATH="$NOCLI"; command -v codex)" ] || { echo "UNRUN  setup — CLI 없는 PATH 를 만들지 못했다"; exit 2; }
@@ -117,7 +122,8 @@ print("same" if mine and cases and all(k == mine for k in cases) else f"differ: 
 PY
 }
 
-# ── wrapper scope 도구 — 가짜 CLI(../_shim/codex)가 FZ_SHIM_CAPTURE 에 argv 를 JSON 으로 남긴다(config-permissions 러너와 같은 사용법)
+# ── wrapper scope 도구 — 가짜 CLI(공용 도우미 shim 사본)가 FZ_SHIM_CAPTURE 에 argv 를 JSON 으로 남긴다. 래퍼는 CLI 를 env -i 로 띄우므로 셀은 도우미
+#    감싸개($SHIM_WRAP)로 래퍼를 부른다 — 감싸개가 셀 env 의 FZ_SHIM_* 를 shim 옆 지시 파일에 쓰고 WX(SHIM_WRAP_TARGET)로 넘긴다
 WSEL="$T/wsel" WX="$WRAP"   # WX = 셀이 부를 래퍼 — 사본 트리 셀만 잠시 바꾼다
 wcell() {   # $1=셀 · $2=FZ_AUTONOMY('-'=unset) · $3=CLAUDE_CODE_SESSION_ID('-'=unset) · $4=CODEX_HOME(합성) · 나머지=래퍼 인자(모드 먼저)
   local name="$1" auto="$2" sid="$3" ch="$4" d e
@@ -128,7 +134,7 @@ wcell() {   # $1=셀 · $2=FZ_AUTONOMY('-'=unset) · $3=CLAUDE_CODE_SESSION_ID('
      "FZ_SHIM_CAPTURE=$d/argv.json" "FZ_TELEMETRY_DIR=$d/tel")
   [ "$auto" = "-" ] || e+=("FZ_AUTONOMY=$auto")
   [ "$sid" = "-" ] || e+=("CLAUDE_CODE_SESSION_ID=$sid")
-  "${e[@]}" /bin/bash "$WX" "$@" --cd "$T/repo" --out "$d/out.txt" > "$d/stdout" 2> "$d/stderr"
+  "${e[@]}" "SHIM_WRAP_TARGET=$WX" /bin/bash "$SHIM_WRAP" "$@" --cd "$T/repo" --out "$d/out.txt" > "$d/stdout" 2> "$d/stderr"
   echo $? > "$d/rc"
 }
 wrun() {   # $1=셀 · $2=모드(exec|review|resume) · $3=FZ_AUTONOMY · $4=세션 id · $5=CODEX_HOME · 나머지=추가 래퍼 인자
@@ -137,7 +143,7 @@ wrun() {   # $1=셀 · $2=모드(exec|review|resume) · $3=FZ_AUTONOMY · $4=세
   case "$mode" in
     exec)   wcell "$name" "$auto" "$sid" "$ch" exec --prompt-file "$T/w-task.txt" ${1+"$@"} ;;
     review) wcell "$name" "$auto" "$sid" "$ch" review --uncommitted ${1+"$@"} ;;
-    resume) wcell "$name" "$auto" "$sid" "$ch" resume --prompt-file "$T/w-task.txt" --session-file "$T/w-prev.session" ${1+"$@"} ;;
+    resume) wcell "$name" "$auto" "$sid" "$ch" resume --prompt-file "$T/w-task.txt" --session-file "$T/w-prev/out.txt.session" ${1+"$@"} ;;   # 씨앗 = run_wrapper 의 wrun prev
   esac
 }
 wrc()     { cat "$T/w-$1/rc" 2>/dev/null || echo "?"; }
@@ -170,6 +176,7 @@ PY
 }
 fake_tree() {   # $1=트리 · $2=가짜 gpt-choice.sh 본문 — 래퍼 사본 옆에 가짜 선택 스크립트를 둔다(get 판독 규약 셀)
   mkdir -p "$T/$1/scripts"; cp "$WRAP" "$T/$1/scripts/gpt-exec.sh"
+  ln -s "$R/scripts/gpt_iso.py" "$T/$1/scripts/gpt_iso.py"   # 래퍼는 같은 폴더 gpt_iso.py(격리)를 부른다 — 링크라 실제 트리로 풀린다
   printf '#!/bin/bash\n%s\n' "$2" > "$T/$1/scripts/gpt-choice.sh"
 }
 re_parity() {   # 래퍼와 gpt-choice.sh 의 MODEL_RE 줄이 같은 문자열인가
@@ -544,7 +551,7 @@ model_reasoning_effort = "high"'
     echo $? > "$L/$name.rc"
   }
   lr() { printf '%s|%s' "$(cat "$T/L-$1/$2.rc" 2>/dev/null)" "$(cat "$T/L-$1/$2.out" 2>/dev/null)"; }   # exit|stdout
-  lwrap() { lrun "$1" "$2" - "$3" "$CLIP" /bin/bash "$WRAP" exec --cd "$T/L-$1/repo" --out "$T/L-$1/$2.txt" --prompt-file "$T/L-task.txt"; }
+  lwrap() { lrun "$1" "$2" - "$3" "$CLIP" /bin/bash "$SHIM_WRAP" exec --cd "$T/L-$1/repo" --out "$T/L-$1/$2.txt" --prompt-file "$T/L-task.txt"; }
   # 대화 · 새 세션: get → decide → 래퍼. get 이 .last 를 세션 파일로 복사하고, decide · 래퍼는 그 세션 선택을 쓴다
   lprep a
   lrun a get - sid-new "$CLIP" /bin/bash "$CHOICE" get
@@ -655,16 +662,22 @@ run_wrapper() {
   mkdir -p "$T/repo" "$WSEL" "$T/wh-cfg" "$T/wh-prof" "$T/wh-perm" "$T/wh-none"
   printf '과제 본문 WCH-TASK-3\n' > "$T/w-task.txt"
   printf '# Synthetic W Skill\n\n합성 역할 본문.\n' > "$T/w-skill.md"
-  echo '11111111-2222-3333-4444-555555555555' > "$T/w-prev.session"
-  # 합성 config(가짜 slug) — 최상위 model · effort(출처 config 표시 대상) · profile 사용(→ '?') · 권한 프로필(--config-permissions) · 없음(→ '?')
+  # 합성 config(가짜 slug) — 최상위 model · effort(출처 config 표시 대상) · profile 사용(→ 활성 profile 모델 — 격리 config 로 옮긴다) · 권한 프로필(--config-permissions) · 없음(→ '?')
   printf 'model = "fake-cfg"\nmodel_reasoning_effort = "low"\n' > "$T/wh-cfg/config.toml"
   printf 'profile = "x"\nmodel = "fake-cfg"\nmodel_reasoning_effort = "low"\n\n[profiles.x]\nmodel = "fake-beta"\n' > "$T/wh-prof/config.toml"
   printf 'default_permissions = "iso"\nmodel = "fake-cfg"\nmodel_reasoning_effort = "low"\n\n[permissions.iso]\nextends = ":read-only"\n' > "$T/wh-perm/config.toml"
+  # 합성 인증 미끼 — 래퍼 본 경로는 격리 준비가 CLI 홈 auth.json 을 요구한다(없으면 18 · 내용은 보지 않는다)
+  for c in wh-cfg wh-prof wh-perm wh-none; do printf '{}\n' > "$T/$c/auth.json"; done
   # 세션 선택 파일(get 이 읽는 두 줄) — 선택 · config/config · 모델만 · 손상(순서 뒤바뀜). 세션 w-none 은 파일이 없다
   printf 'model=fake-beta\neffort=xhigh\n' > "$WSEL/w-sel"
   printf 'model=config\neffort=config\n' > "$WSEL/w-cc"
   printf 'model=fake-beta\neffort=config\n' > "$WSEL/w-half"
   printf 'effort=high\nmodel=fake-beta\n' > "$WSEL/w-bad"
+  # resume 씨앗 — 래퍼 resume 은 앞 호출 산출물(${PREV_OUT}.session 옆 .iso.json · .resume-rollout/)로만 잇는다(없으면 11 resume-legacy).
+  #   exec 한 번(선택 없음 · config)으로 만들고 wrun resume 이 그 .session 을 넘긴다
+  wrun prev exec - w-none "$T/wh-cfg"
+  check "resume 씨앗(앞 exec): exit 0 · .session · .iso.json · .resume-rollout/" \
+    "$(wrc prev)|$([ -s "$T/w-prev/out.txt.session" ] && [ -s "$T/w-prev/out.txt.iso.json" ] && [ -d "$T/w-prev/out.txt.resume-rollout" ] && echo 1 || echo 0)" "0|1"
 
   # ── 선택 없음(파일 없음 · FZ_AUTONOMY=autonomous · 세션 id 없음) → 세 모드 모두 모델·effort 미전달 · 출처 config · config.toml 실제 값
   for m in exec review resume; do
@@ -720,9 +733,10 @@ run_wrapper() {
   check "플래그 config/config: 세션 선택이 있어도 모델·effort 0" "$(wrc flag-cc)|$(leak flag-cc)" "0|0"
   check "플래그 config/config: GPT-CHOICE (config)" "$(gline flag-cc)" "GPT-CHOICE model=fake-cfg (config) effort=low (config)"
 
-  # ── 출처 config 인데 config.toml 값을 모른다 → '?'
+  # ── profile 을 쓰는 config — 격리 준비가 활성 profile 의 모델 키를 최상위로 옮긴다(profile 표에 없는 effort 는 최상위 값) · 실제로 도는 값이다
   wrun prof exec - w-none "$T/wh-prof"
-  check "profile 을 쓰는 config: GPT-CHOICE '?'" "$(gline prof)" "GPT-CHOICE model=? (config) effort=? (config)"
+  check "profile 을 쓰는 config: GPT-CHOICE 활성 profile 모델" "$(gline prof)" "GPT-CHOICE model=fake-beta (config) effort=low (config)"
+  # ── 출처 config 인데 config.toml 값을 모른다 → '?'
   wrun nocfg exec - w-none "$T/wh-none"
   check "config.toml 없음: GPT-CHOICE '?'" "$(gline nocfg)" "GPT-CHOICE model=? (config) effort=? (config)"
 
@@ -750,6 +764,7 @@ run_wrapper() {
   # ⛔ 스크립트 오류는 다시 물어도 풀리지 않는다 — '다시 묻고 set' 처방을 내지 않고 플래그 우회를 알린다
   check "gpt-choice.sh 부재: 태그 CHOICE-SCRIPT-ERROR · 재질문 처방 없음 · 플래그 우회 안내" "$(wsaid absent 'CHOICE-SCRIPT-ERROR:')|$(wsaid absent '다시 묻고')|$(wsaid absent '--model config --effort config')" "1|0|1"
   mkdir -p "$T/tree-x/scripts"; cp "$WRAP" "$T/tree-x/scripts/gpt-exec.sh"; cp "$CHOICE" "$T/tree-x/scripts/gpt-choice.sh"
+  ln -s "$R/scripts/gpt_iso.py" "$T/tree-x/scripts/gpt_iso.py"   # 래퍼는 같은 폴더 gpt_iso.py(격리)를 부른다 — 링크라 실제 트리로 풀린다
   chmod a-x "$T/tree-x/scripts/gpt-choice.sh"
   WX="$T/tree-x/scripts/gpt-exec.sh"; wrun noexec exec - w-sel "$T/wh-cfg"; WX="$WRAP"
   check "gpt-choice.sh 실행 비트 없음: 그래도 세션 선택 적용(bash 로 부른다)" "$(wrc noexec)|$(argc noexec 'model="fake-beta"')" "0|1"
@@ -834,10 +849,11 @@ run_wrapper() {
   env "PATH=$CLIP" "FZ_TELEMETRY_DIR=$T/w-cc-tel" /bin/bash "$WX" cli-check extra >/dev/null 2>&1; c3=$?
   check "cli-check: 있음 0 · 없음 18 · 인자 10" "$c1|$c2|$c3" "0|18|10"
   check "cli-check: 호출 행 없음" "$(cat "$T/w-cc-tel/gpt-calls.tsv" 2>/dev/null | wc -l | tr -d ' ')" 0
-  # auth-check — 인증 판정도 호출이 아니다(호출 행 없음). 있음 = CLI 홈의 auth.json 이 파일(링크면 대상이 파일) · API 키 env 가 비어 있지 않음.
-  #   내용은 보지 않는다(합성 '{}'). 사용자 env 의 API 키가 셀에 새지 않게 두 이름을 지우고 셀이 정한다
-  mkdir -p "$T/w-ac-tel" "$T/w-ac-yes" "$T/w-ac-no" "$T/w-ac-dir/auth.json" "$T/w-ac-link" "$T/w-ac-h/.codex"
-  printf '{}\n' > "$T/w-ac-yes/auth.json"; printf '{}\n' > "$T/w-ac-h/.codex/auth.json"
+  # auth-check — 인증 판정도 호출이 아니다(호출 행 없음). 판정 = gpt_iso.py auth-status 한 곳(F-1217 m5 — 래퍼 · 독립 런처 · prepare 같은 답):
+  #   CLI 홈(CODEX_HOME · 없으면 계정 DB 홈 .codex)의 auth.json 이 일반 파일(링크면 대상)일 때만 있음. API 키 env · CLI 의 login status 는 보지 않는다
+  #   (격리 호출은 auth.json 링크 하나만 쓴다 — 동작 변화). 내용은 보지 않는다(합성 '{}'). 사용자 env 의 API 키가 셀에 새지 않게 두 이름을 지운다
+  mkdir -p "$T/w-ac-tel" "$T/w-ac-yes" "$T/w-ac-no" "$T/w-ac-dir/auth.json" "$T/w-ac-link"
+  printf '{}\n' > "$T/w-ac-yes/auth.json"
   ln -s "$T/w-ac-gone/auth.json" "$T/w-ac-link/auth.json"
   acx() { env -u CODEX_HOME -u OPENAI_API_KEY -u CODEX_API_KEY "PATH=$CLIP" "HOME=$T/home" "FZ_TELEMETRY_DIR=$T/w-ac-tel" "$@" >/dev/null 2>&1; echo $?; }
   a1="$(acx "CODEX_HOME=$T/w-ac-yes" /bin/bash "$WX" auth-check)"
@@ -848,37 +864,22 @@ run_wrapper() {
   a5="$(acx "CODEX_HOME=$T/w-ac-link" /bin/bash "$WX" auth-check)"
   a6="$(acx "CODEX_HOME=$T/w-ac-no" "OPENAI_API_KEY=sk-test-synthetic" /bin/bash "$WX" auth-check)"
   a7="$(acx "CODEX_HOME=$T/w-ac-no" "CODEX_API_KEY=sk-test-synthetic" /bin/bash "$WX" auth-check)"
-  a8="$(acx "CODEX_HOME=$T/w-ac-no" "OPENAI_API_KEY=" "CODEX_API_KEY=" /bin/bash "$WX" auth-check)"
-  a9="$(acx "HOME=$T/w-ac-h" /bin/bash "$WX" auth-check)"
-  check "인증 판정: auth.json 폴더 18 · 깨진 링크 18 · API 키 env 둘 0 · 빈 env 18 · 기본 CLI 홈(HOME/.codex) 0" "$a4|$a5|$a6|$a7|$a8|$a9" "18|18|0|0|18|0"
-  # API 키 env 가 없으면 CLI 의 답이 인증 파일보다 먼저다 — 가짜 CLI 의 `login status`(FZ_SHIM_LOGIN) 0 = 있음 · 1 = 없음. 그 밖(하위 명령 모름 2 · 멈춤)이면 위 파일 규칙이다.
-  #   자격 증명 저장소(config cli_auth_credentials_store = "keyring")로 로그인한 사용자는 auth.json 이 없다 — CLI 가 0 이면 있음이다
+  check "인증 판정: auth.json 폴더 18 · 깨진 링크 18 · API 키 env 만 18 · 둘 다 18(격리 호출은 auth.json 만 쓴다)" "$a4|$a5|$a6|$a7" "18|18|18|18"
+  # CLI 의 login status 는 묻지 않는다 — 자격 증명 저장소 로그인만(파일 없음)이면 18 · login 1 이라도 파일이 있으면 0 · 멈춘 CLI 도 기다리지 않는다
   mkdir -p "$T/w-ac-store" "$T/w-ac-sel"; printf 'cli_auth_credentials_store = "keyring"\n' > "$T/w-ac-store/config.toml"
   l1="$(acx "CODEX_HOME=$T/w-ac-store" "FZ_SHIM_LOGIN=0" /bin/bash "$WX" auth-check)"
-  check "auth-check: CLI login status 0 · 인증 파일 없음(자격 증명 저장소) → 0" "$l1" 0
   l2="$(acx "CODEX_HOME=$T/w-ac-yes" "FZ_SHIM_LOGIN=1" /bin/bash "$WX" auth-check)"
-  l3="$(acx "CODEX_HOME=$T/w-ac-yes" "FZ_SHIM_LOGIN=2" /bin/bash "$WX" auth-check)"
   l4="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=2" /bin/bash "$WX" auth-check)"
-  check "auth-check: login status 1 + 인증 파일 → 18(CLI 의 답이 이긴다) · login 모름(2) + 인증 파일 → 0 · 모름 + 없음 → 18" "$l2|$l3|$l4" "18|0|18"
+  check "auth-check: 저장소 로그인만(login 0 · 파일 없음) 18 · login 1 + 인증 파일 0 · 모름 + 없음 18 — CLI 의 답을 쓰지 않는다" "$l1|$l2|$l4" "18|0|18"
   l0=$(date +%s)
   l5="$(acx "CODEX_HOME=$T/w-ac-yes" "FZ_SHIM_LOGIN=hang" /bin/bash "$WX" auth-check)"
-  l6="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=hang" /bin/bash "$WX" auth-check)"
+  l6="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=hang" "CODEX_API_KEY=sk-test-synthetic" /bin/bash "$WX" auth-check)"
   l7=$(( $(date +%s) - l0 ))
-  check "auth-check: 멈춘 CLI → 시간 상한 뒤 파일 규칙(인증 파일 0 · 없음 18 · 두 번 합 20초 미만)" "$l5|$l6|$([ "$l7" -lt 20 ] && echo bounded || echo "slow ${l7}s")" "0|18|bounded"
-  # API 키 env 가 CLI 의 답보다 먼저다 — CLI 의 login status 는 env 키를 보지 않는다(키만 있고 로그인하지 않았으면 1). 키가 있으면 CLI 에게
-  #   묻지 않고 있음(멈춘 CLI + 키도 시간 상한을 기다리지 않는다) · 키가 없으면 위 순서(CLI 의 답 → 인증 파일) 그대로
-  k1="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=1" "CODEX_API_KEY=sk-test-synthetic" /bin/bash "$WX" auth-check)"
-  k2="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=1" "OPENAI_API_KEY=sk-test-synthetic" /bin/bash "$WX" auth-check)"
-  k3="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=1" /bin/bash "$WX" auth-check)"
-  k4="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=0" /bin/bash "$WX" auth-check)"
-  check "auth-check: API 키 env 가 CLI 의 답보다 먼저 — login status 1 + CODEX_API_KEY 0 · 1 + OPENAI_API_KEY 0 · 1 + 없음 18 · 0 + 없음 0" "$k1|$k2|$k3|$k4" "0|0|18|0"
-  k0=$(date +%s); k5="$(acx "CODEX_HOME=$T/w-ac-no" "FZ_SHIM_LOGIN=hang" "CODEX_API_KEY=sk-test-synthetic" /bin/bash "$WX" auth-check)"; k6=$(( $(date +%s) - k0 ))
-  check "auth-check: API 키가 있으면 CLI 에게 묻지 않는다 — 멈춘 CLI + 키 → 0 · 3초 미만" "$k5|$([ "$k6" -lt 3 ] && echo asked-none || echo "waited ${k6}s")" "0|asked-none"
-  # decide 도 같은 판정이다 — 자격 증명 저장소 로그인(파일 없음)은 skip 이 아니다(선택이 없어 ask) · 같은 상태에서 CLI 가 답하지 못하면 off-no-auth
+  check "auth-check: 멈춘 CLI 에게 묻지 않는다 — 파일 0 · 키만 18 · 두 번 합 3초 미만" "$l5|$l6|$([ "$l7" -lt 3 ] && echo asked-none || echo "waited ${l7}s")" "0|18|asked-none"
+  # decide 도 같은 판정이다 — 자격 증명 저장소 로그인만(파일 없음)이면 skip off-no-auth
   dcx() { local o; o="$(env -u FZ_AUTONOMY -u CODEX_HOME -u OPENAI_API_KEY -u CODEX_API_KEY "PATH=$CLIP" "HOME=$T/home" "CODEX_HOME=$T/w-ac-store" \
             "FZ_GPT_CHOICE_DIR=$T/w-ac-sel" "CLAUDE_CODE_SESSION_ID=w-ac-dec" "FZ_TELEMETRY_DIR=$T/w-ac-tel" "$@" /bin/bash "$CHOICE" decide 2>/dev/null)"; printf '%s|%s' "$o" "$?"; }
-  check "decide: CLI login status 0 · 인증 파일 없음 → ask 3(skip 아님) · login 모름(2) → skip off-no-auth 18" \
-    "$(dcx "FZ_SHIM_LOGIN=0")|$(dcx "FZ_SHIM_LOGIN=2")" "GPT-DECIDE ask|3|GPT-DECIDE skip reason=off-no-auth|18"
+  check "decide: 저장소 로그인만(login 0 · 인증 파일 없음) → skip off-no-auth 18" "$(dcx "FZ_SHIM_LOGIN=0")" "GPT-DECIDE skip reason=off-no-auth|18"
   check "auth-check: 호출 행 없음" "$(cat "$T/w-ac-tel/gpt-calls.tsv" 2>/dev/null | wc -l | tr -d ' ')" 0
 
   # ── 두 스크립트의 MODEL_RE 가 같은 문자열 — 한쪽만 넓히면 set 이 거부하는 값을 래퍼가 받는다(또는 그 반대)

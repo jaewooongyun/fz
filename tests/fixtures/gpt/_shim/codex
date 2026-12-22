@@ -1,9 +1,23 @@
 #!/bin/bash
 # 가짜 GPT CLI — tests/fixtures/gpt/* 러너 전용. 실제 CLI 를 부르지 않고 gpt-exec.sh 의 계약만 본다.
-# 파일 이름은 래퍼가 `command -v` 로 찾는 CLI 바이너리 이름을 따른다(러너가 PATH 앞에 이 폴더를 붙인다).
+# 파일 이름은 래퍼가 `command -v` 로 찾는 CLI 바이너리 이름을 따른다(러너가 PATH 앞에 이 파일이 든 폴더를 붙인다). 래퍼 격리 경로를 지나는
+#   러너는 공용 도우미 shim_env.sh 가 이 파일을 홈 밖 임시 폴더로 복사해 붙인다 — 저장소가 홈 아래면 래퍼 cli-probe 가 11 cli-under-home 으로 닫는다.
+#
+# 지시 = env FZ_SHIM_*(아래 목록). ⛔ 래퍼는 CLI 를 env -i 허용 목록으로 띄워 FZ_SHIM_* 가 여기 닿지 않는다 — 래퍼 CLI env 꼴(USER = LOGNAME = fz)
+#   이면 시작에서 옆 지시 파일 shim.env 를 env 보다 먼저 읽어 env 에 없는 FZ_SHIM_* 키만 채운다. 그 밖 호출(직접 부르는 셀 · auth-check 의
+#   login status · 격리 준비의 --version)은 env 만 본다 — 기존 env 꼴 그대로다.
+#   shim.env 꼴(shim_env.sh 의 shim_env_write 만 쓴다): 첫 줄 표지 `# fz-shim-env hex v1` · 그 뒤 줄마다 FZ_SHIM_<이름>=<값 바이트 16진(소문자 ·
+#   빈 값 = 빈 16진)>. eval 없이 푼다. 표지가 없거나(손으로 쓴 파일) 꼴이 어긋난 줄이 있으면 조용히 건너뛰지 않고 stderr 에 알리고 exit 93.
+#   ⛔ iso-wrapper 러너 shim 의 shim.env(SHIM_* 셸 대입을 source)와 이름만 같고 꼴이 다르다 — 그 러너 셀의 지시를 여기에 옮겨 쓰지 않는다
+# 기록 = 옆 rec/(shim_env.sh 사본에만 있다 — 저장소 안 shim 은 rec/ 가 없어 쓰지 않는다 · 이름은 iso-wrapper 러너 shim 과 같다): version(--version
+#   마다 한 줄) · calls(그 밖 호출마다 앞 두 인자 한 줄 — login status 포함) · 래퍼 CLI env 꼴이면 argv.<n>(NUL 구분) · env.<n>(허용 목록 env) ·
+#   cwd.<n> · config.<n>.toml(CODEX_HOME/config.toml 사본) · out.<n>(-o 에 쓴 글). <n> = calls 줄 수. 셀은 rec/calls 로 'shim 이 불렸다' 를 단언한다
 #
 #   FZ_SHIM_CAPTURE : argv 를 JSON 배열로 이 파일에 쓴다 — 프롬프트가 여러 줄이라 줄 단위 덤프는 깨진다
+#   FZ_SHIM_CAPTURE_DIR : FZ_SHIM_CAPTURE 가 없을 때 argv JSON 을 이 폴더의 <NN>.json(NN = 그 폴더 파일 수 두 자리)으로 쓴다(--version ·
+#                     login status 는 쓰지 않는다 — kinds-resolve capture.Env 가 도우미 사본으로 돌 때 · env -i 를 넘는 번호 매기기)
 #   FZ_SHIM_OUTPUT  : `-o FILE` 에 쓸 내용 (미설정이면 "ok" · 빈 문자열이면 빈 파일)
+#   FZ_SHIM_ECHO    : 1 이면 `-o` 에 쓴 내용을 stdout(래퍼 스트림 로그)에도 한 줄로 낸다(사후 비밀값 가림이 스트림 로그를 가리는지 보는 셀)
 #   FZ_SHIM_EXIT    : 종료코드 (기본 0)
 #   FZ_SHIM_ENV_CAPTURE : HOME · CODEX_HOME 을 이 파일에 쓴다(격리 런처 셀)
 #   FZ_SHIM_ROLLOUT : 쉼표로 가른 jsonl 파일들을 $CODEX_HOME/sessions/2026/09/28/ 에 복사한다(rollout 감사 셀)
@@ -11,21 +25,64 @@
 #   FZ_SHIM_IGNORE_TERM : 1 이면 그 자식이 TERM 을 무시한다(KILL 로만 죽는 자손 — 시간 초과 감시자가 KILL 까지 가는지 보는 셀)
 #   FZ_SHIM_PRELINES : N — 시작하자마자 stdout 에 `shim-line 1`…`shim-line N` 을 쓴다(출력 뒤 정체 · 진행 감시 셀)
 #   FZ_SHIM_TICK    : 초:횟수 — 그 간격으로 `tick 1`…`tick 횟수` 를 쓴다(지속 출력 — 감시가 끊지 않아야 하는 셀)
-#   FZ_SHIM_SESSION_ID : 끝에 찍는 `session id:` 값(기본 11111111-2222-3333-4444-555555555555)
+#   FZ_SHIM_SESSION_ID : 끝에 찍는 `session id:` 값(기본 11111111-2222-3333-4444-555555555555 — 래퍼 CLI env 꼴 `exec resume` 에서 이것이 없으면
+#                     `--` 뒤 첫 인자 · 이은 세션)
 #   FZ_SHIM_SESSION_ROLLOUT : 이 jsonl 내용을 ${CODEX_HOME:-$HOME/.codex}/sessions/2026/09/28/rollout-2026-09-28T00-00-00-<세션 id>.jsonl 에
 #                     **이어 쓴다**(없으면 만든다 — resume 이 부모 파일에 이어 쓰는 CLI 동작 · spawn 감사 셀)
+#   (기본 rollout)  래퍼 CLI env 꼴 · `exec` 계열 호출 · FZ_SHIM_SESSION_ROLLOUT 없음이면 같은 자리에 — 없으면 첫 줄 session_meta(id · cwd) — 늘
+#                     turn_context(cwd = 실행 cwd · 권한 프로필 = 허용 목록 꼴: :minimal · ISO read · 루트 read 없음 · 망 끔) · 끝 assistant 메시지를
+#                     잇는다. 래퍼 사후 송신 스캔이 이 rollout 을 판독한다(resume 은 래퍼가 들인 씨앗 rollout 에 이어 쓴다). ⛔ 래퍼 격리 경로에서
+#                     FZ_SHIM_ROLLOUT · FZ_SHIM_CHILD_ROLLOUTS 로 더한 rollout 이 이 세션 계보(session_meta parent_thread_id)가 아니면 사후
+#                     스캔이 12(GPT-LEAK-UNCHECKED)로 닫는다 — 런처 감사용 rollout 을 래퍼 세션에 어떻게 실을지는 독립 런처 격리 배선이 정한다
 #   FZ_SHIM_CHILD_ROLLOUTS : 쉼표로 가른 jsonl 들을 같은 날짜 폴더에 rollout-2026-09-28T00-00-0N-child-N.jsonl 로 복사한다(자식 rollout)
 #   FZ_SHIM_TAG     : 이 shim 과 그 자식(sleep)의 argv0 를 `fz-shim[<태그>]` 로 바꾼다 — 러너가 잔존을 이름(`sleep N`)이 아니라
 #                     셀 태그로 센다(전역 이름 검색은 동시 실행과 충돌한다 · F-407). 환경 변수는 ps 에 보이지 않아 argv 에 싣는다
 #   FZ_SHIM_LOGIN   : `login status` 의 종료코드(기본 2 — 그 하위 명령을 모르는 구버전 CLI 처럼 끝나 래퍼 auth-check 가 인증 파일 규칙으로 간다 · API 키 env 가 있으면 묻지 않는다) ·
 #                     hang = 멈춘 CLI(auth-check 의 시간 상한 셀). 이 호출은 위 env(출력 · 캡처 · rollout · sleep · 태그)를 쓰지 않는다
-if [ "${1:-}" = "--version" ]; then echo "codex-cli 0.0.0-shim"; exit 0; fi
+# 래퍼 CLI env 꼴이면 옆 지시 파일(shim.env)을 env 보다 먼저 읽는다 — env 에 없는 FZ_SHIM_* 키만 채운다(16진 해독 · eval 없음 · 끝 개행 보존).
+#   꼴이 어긋나면(표지 없음 · 손으로 쓴 평문 줄 · 받지 않는 키) 조용히 건너뛰지 않고 stderr 에 알리고 93 — 지시가 빠진 채 셀이 돌지 않게
+_SHIM_HERE="${0%/*}" _SHIM_WRAPPED="" _REC="" _N=""
+if [ "${USER:-}" = fz ] && [ "${LOGNAME:-}" = fz ]; then
+  _SHIM_WRAPPED=1
+  if [ -f "$_SHIM_HERE/shim.env" ]; then
+    _hdr=1
+    while IFS= read -r _l || [ -n "$_l" ]; do
+      if [ -n "$_hdr" ]; then
+        _hdr=""
+        [ "$_l" = "# fz-shim-env hex v1" ] && continue
+        echo "fz-shim: shim.env 첫 줄이 꼴 표지가 아니다 — shim_env.sh 의 shim_env_write 가 쓴 파일만 읽는다" >&2; exit 93
+      fi
+      case "$_l" in FZ_SHIM_*=*) ;; *) echo "fz-shim: shim.env 줄이 FZ_SHIM_<이름>=<16진> 꼴이 아니다" >&2; exit 93 ;; esac
+      _k="${_l%%=*}" _h="${_l#*=}"
+      case "$_k" in FZ_SHIM_TAGGED|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*) echo "fz-shim: shim.env 에 받지 않는 키가 있다" >&2; exit 93 ;; esac
+      case "$_h" in *[!0123456789abcdef]*) echo "fz-shim: shim.env 값이 소문자 16진이 아니다($_k)" >&2; exit 93 ;; esac
+      [ $(( ${#_h} % 2 )) -eq 0 ] || { echo "fz-shim: shim.env 값 16진 길이가 홀수다($_k)" >&2; exit 93; }
+      declare -p "$_k" > /dev/null 2>&1 && continue   # env 에 있는 키는 env 가 이긴다
+      _v="$(printf "$(printf '%s' "$_h" | /usr/bin/sed 's/../\\x&/g')x")"
+      export "$_k=${_v%x}"
+    done < "$_SHIM_HERE/shim.env"
+  fi
+fi
+[ ! -d "$_SHIM_HERE/rec" ] || _REC="$_SHIM_HERE/rec"   # 기록 자리 — shim_env.sh 사본에만 있다
+if [ "${1:-}" = "--version" ]; then [ -z "$_REC" ] || echo v >> "$_REC/version"; echo "codex-cli 0.0.0-shim"; exit 0; fi
 if [ "${1:-}" = "login" ] && [ "${2:-}" = "status" ]; then
+  [ -z "$_REC" ] || echo "login status" >> "$_REC/calls"
   [ "${FZ_SHIM_LOGIN:-2}" = "hang" ] && exec sleep 30
   exit "${FZ_SHIM_LOGIN:-2}"
 fi
 if [ -n "${FZ_SHIM_TAG:-}" ] && [ -z "${FZ_SHIM_TAGGED:-}" ]; then
   export FZ_SHIM_TAGGED=1; exec -a "fz-shim[$FZ_SHIM_TAG]" /bin/bash "$0" "$@"
+fi
+# 기록 — 호출마다 calls 한 줄(태그로 다시 띄운 뒤라 한 번만) · 래퍼 CLI env 꼴이면 argv · env(허용 목록뿐) · cwd · config 도
+if [ -n "$_REC" ]; then
+  echo "${1:-} ${2:-}" >> "$_REC/calls"
+  _N="$(/usr/bin/wc -l < "$_REC/calls" | /usr/bin/tr -d ' ')"
+  if [ -n "$_SHIM_WRAPPED" ]; then
+    printf '%s\0' "$@" > "$_REC/argv.$_N"
+    /usr/bin/env > "$_REC/env.$_N"
+    pwd -P > "$_REC/cwd.$_N"
+    [ -z "${CODEX_HOME:-}" ] || [ ! -f "$CODEX_HOME/config.toml" ] || /bin/cp "$CODEX_HOME/config.toml" "$_REC/config.$_N.toml"
+  fi
 fi
 [ -n "${FZ_SHIM_ENV_CAPTURE:-}" ] && printf 'HOME=%s\nCODEX_HOME=%s\n' "${HOME:-}" "${CODEX_HOME:-}" > "$FZ_SHIM_ENV_CAPTURE"
 if [ -n "${FZ_SHIM_ROLLOUT:-}" ] && [ -n "${CODEX_HOME:-}" ]; then
@@ -33,10 +90,30 @@ if [ -n "${FZ_SHIM_ROLLOUT:-}" ] && [ -n "${CODEX_HOME:-}" ]; then
   n=0; IFS=',' read -r -a _rolls <<< "$FZ_SHIM_ROLLOUT"
   for f in "${_rolls[@]}"; do n=$((n + 1)); cp "$f" "$CODEX_HOME/sessions/2026/09/28/rollout-shim-$n.jsonl"; done
 fi
+# argv — `-o` 값(`--` 앞) · `--` 뒤 첫 인자(resume 의 세션 id)
+out="" prev="" dd="" pos1=""
+for a in "$@"; do
+  if [ -n "$dd" ]; then [ -n "$pos1" ] || pos1="$a"; continue; fi
+  if [ "$a" = "--" ]; then dd=1; continue; fi
+  [ "$prev" = "-o" ] && out="$a"
+  prev="$a"
+done
 _SID="${FZ_SHIM_SESSION_ID:-11111111-2222-3333-4444-555555555555}"
+if [ -n "$_SHIM_WRAPPED" ] && [ -z "${FZ_SHIM_SESSION_ID:-}" ] && [ "${1:-} ${2:-}" = "exec resume" ]; then
+  case "$pos1" in ????????-????-????-????-????????????) _SID="$pos1" ;; esac
+fi
 _SDIR="${CODEX_HOME:-${HOME:-}/.codex}/sessions/2026/09/28"
+_SROLL="$_SDIR/rollout-2026-09-28T00-00-00-$_SID.jsonl"
 if [ -n "${FZ_SHIM_SESSION_ROLLOUT:-}" ]; then
-  mkdir -p "$_SDIR" && cat "$FZ_SHIM_SESSION_ROLLOUT" >> "$_SDIR/rollout-2026-09-28T00-00-00-$_SID.jsonl"
+  mkdir -p "$_SDIR" && cat "$FZ_SHIM_SESSION_ROLLOUT" >> "$_SROLL"
+elif [ -n "$_SHIM_WRAPPED" ] && [ -n "${CODEX_HOME:-}" ] && [ "${1:-}" = "exec" ]; then
+  # 기본 rollout — 래퍼 사후 송신 스캔이 판독한다(이번에 생긴 주 rollout 하나 · 판독 창의 turn_context · turn cwd 가 ISO 안)
+  _cwd="$(pwd -P)"
+  case "$_cwd$CODEX_HOME" in *[\"\\]*) echo "fz-shim: cwd · CODEX_HOME 에 JSON 특수 글자가 있다" >&2; exit 94 ;; esac
+  mkdir -p "$_SDIR" || exit 95
+  [ -f "$_SROLL" ] || printf '{"timestamp":"2026-09-28T00:00:00.000Z","type":"session_meta","payload":{"id":"%s","cwd":"%s","originator":"fz-shim"}}\n' "$_SID" "$_cwd" > "$_SROLL"
+  printf '{"timestamp":"2026-09-28T00:00:01.000Z","type":"turn_context","payload":{"cwd":"%s","model":"fz-shim","permission_profile":{"type":"managed","file_system":{"type":"restricted","entries":[{"path":{"type":"special","value":{"kind":"minimal"}},"access":"read"},{"path":{"type":"path","path":"%s"},"access":"read"}]},"network":{"enabled":false}}}}\n' "$_cwd" "${CODEX_HOME%/*}" >> "$_SROLL"
+  printf '{"timestamp":"2026-09-28T00:00:02.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"fz-shim done"}]}}\n' >> "$_SROLL"
 fi
 if [ -n "${FZ_SHIM_CHILD_ROLLOUTS:-}" ]; then
   mkdir -p "$_SDIR"; n=0; IFS=',' read -r -a _kids <<< "$FZ_SHIM_CHILD_ROLLOUTS"
@@ -62,18 +139,18 @@ if [ -n "${FZ_SHIM_SLEEP:-}" ]; then
   if [ -n "${FZ_SHIM_IGNORE_TERM:-}" ]; then (trap '' TERM; exec sleep "$FZ_SHIM_SLEEP") & else sleep "$FZ_SHIM_SLEEP" & fi
   wait $!
 fi
+if [ -z "${FZ_SHIM_CAPTURE:-}" ] && [ -n "${FZ_SHIM_CAPTURE_DIR:-}" ]; then
+  _n="$(/bin/ls "$FZ_SHIM_CAPTURE_DIR" 2>/dev/null | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+  FZ_SHIM_CAPTURE="$FZ_SHIM_CAPTURE_DIR/$(printf %02d "$_n").json"; export FZ_SHIM_CAPTURE
+fi
 if [ -n "${FZ_SHIM_CAPTURE:-}" ]; then
   python3 - "$@" <<'PY'
 import json, os, sys
 json.dump(sys.argv[1:], open(os.environ["FZ_SHIM_CAPTURE"], "w", encoding="utf-8"), ensure_ascii=False)
 PY
 fi
-out="" prev=""
-for a in "$@"; do
-  [ "$a" = "--" ] && break
-  [ "$prev" = "-o" ] && out="$a"
-  prev="$a"
-done
 [ -n "$out" ] && printf '%s' "${FZ_SHIM_OUTPUT-ok}" > "$out"
+[ -z "$out" ] || [ -z "$_N" ] || [ -z "$_SHIM_WRAPPED" ] || /bin/cp "$out" "$_REC/out.$_N"
+[ -z "${FZ_SHIM_ECHO:-}" ] || printf '%s\n' "${FZ_SHIM_OUTPUT-ok}"   # 스트림 로그에도 — 사후 비밀값 가림이 스트림 로그를 가리는지 보는 셀
 echo "session id: $_SID"
 exit "${FZ_SHIM_EXIT:-0}"

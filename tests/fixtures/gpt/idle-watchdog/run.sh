@@ -3,7 +3,12 @@
 # 진행 감시(idle watchdog) 러너 — F-364(+F-147) · SC-10. 가짜 CLI(../_shim/codex)로 래퍼 scripts/gpt-exec.sh 의 진행 감시와
 # 독립 런처 scripts/gpt_independent.sh 와의 맞물림을 본다.
 #
-# ⛔ 실제 GPT CLI · 네트워크 · 사용자 홈을 쓰지 않는다 — PATH 앞에 shim, HOME · CODEX_HOME · TMPDIR 은 셀 임시 폴더.
+# ⛔ 실제 GPT CLI · 네트워크 · 사용자 홈을 쓰지 않는다 — PATH 앞에 shim(공용 도우미 ../_shim/shim_env.sh 의 홈 밖 사본), HOME · TMPDIR 은 셀 임시 폴더 ·
+#    CODEX_HOME 은 도우미 합성 CLI 홈(미끼 인증 — 래퍼 격리 준비가 요구한다). 래퍼는 도우미 감싸개로 부른다 — 래퍼가 CLI 를 env -i 로 띄워
+#    FZ_SHIM_* 가 shim 옆 지시 파일로만 닿는다. 동시 셀의 둘째 슬롯은 따로 둔 사본을 쓴다(지시 파일이 shim 옆 하나다)
+# ⛔ resume 셀은 준비 단계의 정상 exec 한 번(셀과 같은 start_wrap)이 남긴 산출물(.session 옆 .iso.json · .resume-rollout/)로 잇는다 — 래퍼 resume 은
+#    그것 없이 11(resume-legacy). 런처 셀(launcher:*)은 런처 → 래퍼 길이라 부르기 전에 지시를 shim 옆 지시 파일에 쓴다(CENV · 표본 출력) ·
+#    감사 rollout 은 shim 기본 rollout(허용 목록 꼴 · 래퍼 세션 계보)이다 · CLI 홈 = 합성 홈의 .codex(미끼 인증) · 로컬 자동 로드 표 = 도우미 FZ_RUN_STATE
 # ⛔ shim 은 늘 이 러너 옆의 것이다(--tree 의 것이 아니다) — 시험 장치(PRELINES · TICK · TAG)는 고정하고 대상(래퍼 · 런처)만 바꾼다.
 #    기준 트리의 shim 은 TAG 를 몰라 계수기 대조가 깨지므로, 그것을 쓰면 기준 실행이 판정이 아니라 준비 실패가 된다.
 # ⛔ 잔존은 이름(`sleep N`)이 아니라 셀 태그로 센다 — shim 이 FZ_SHIM_TAG 를 자기와 자식의 argv0 `fz-shim[<태그>]` 에 싣는다.
@@ -19,9 +24,9 @@
 #      모드별로 다른 것은 kill 경로(review · resume 은 서브셸)라 stall · term-ignore 는 세 모드 모두 돈다.
 #      guard_wait 를 모드별로 가르면 이 전제가 깨진다 — 그때는 review · resume 의 tick · watch-off 셀을 되살린다
 #   concurrent:one-stall    두 exec 호출을 동시에(준비 동기화 — 둘 다 산 채로 준비) — 정체 쪽만 12 · 지속 출력 쪽은 0 으로 끝까지
-#   launcher:group-kill     런처 --timeout 2 · 감시 끔 · TERM 무시 자손 → 런처 exit 16 · 잔존 0(런처의 그룹 kill 이 CLI 까지 닿는다 —
+#   launcher:group-kill     런처 --timeout 15(래퍼 격리 준비 뒤 CLI 가 뜬 다음 걸린다) · 감시 끔 · TERM 무시 자손 → 런처 exit 16 · 잔존 0(런처의 그룹 kill 이 CLI 까지 닿는다 —
 #                           CLI 가 래퍼 그룹 밖이면 남는다)
-#   launcher:idle-12        런처 --timeout 20 · IDLE=3 → 런처 exit 12(15 · 16 아님) · 래퍼 로그 GPT-IDLE · 감사 timedOut=false
+#   launcher:idle-12        런처 --timeout 35 · IDLE=3 → 런처 exit 12(15 · 16 아님) · 래퍼 로그 GPT-IDLE · 감사 timedOut=false
 #   distinguish:idle-vs-cli-fail  같은 exit 12 · 같은 CLI 종료코드 143(감시 TERM 대 CLI 스스로 143)을 메시지 토큰 GPT-IDLE 과
 #                           텔레메트리 9열(idle · -)이 가른다
 # 셀마다(회마다)
@@ -44,6 +49,7 @@ S_PID=()
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || { echo "SETUP 러너 위치를 풀지 못했다"; exit 3; }
 R="$(cd "$HERE/../../../.." && pwd)" || { echo "SETUP 트리 루트를 풀지 못했다"; exit 3; }
 SHIM_DIR="$(cd "$HERE/../_shim" && pwd)" || { echo "SETUP shim 폴더 없음: $HERE/../_shim"; exit 3; }
+. "$SHIM_DIR/shim_env.sh" || { echo "SETUP 공용 shim 도우미를 읽지 못했다"; exit 3; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --tree) [ $# -ge 2 ] || { echo "SETUP --tree 에 경로가 없다"; exit 3; }
@@ -58,9 +64,11 @@ SAMPLE="$HERE/../independent-arm/sample-plan-ok.json"
 IDLE=3 GRACE=2 POLL=1 SLACK=3      # GRACE = 래퍼의 TERM → KILL 간격 · POLL = 감시 루프 한 바퀴
 TICK_S=1 TICK_N=7                  # 지속 출력 — 간격 × 3 ≤ IDLE(3배 여유) · 총 길이 > 2 × IDLE(임계를 넘겨 산다)
 OFF_SLEEP=6                        # 감시 끔 — IDLE 보다 긴 무출력
-LAUNCH_TO=2 LAUNCH_GRACE=3 LAUNCH_IDLE_TO=20
+# 런처 --timeout 은 래퍼의 격리 준비(사본 · 사전 검사 · 샌드박스 확인 — 몇 초)까지 덮는다 — CLI 가 뜨기 전에 시간 초과가 걸리지 않게 준비 시간보다 훨씬 길게 둔다.
+#   group-kill 의 경과(준비 → 종료)는 LAUNCH_TO − 준비 + GRACE 라 E_LKILL 이하다. idle-12 는 IDLE(3s)이 준비 뒤에 걸려야 하므로 LAUNCH_IDLE_TO 가 그보다 길다
+LAUNCH_TO=15 LAUNCH_GRACE=3 LAUNCH_IDLE_TO=35
 LONG=97                            # 정체 자식 sleep — 어떤 상한보다 길다
-READY_CAP=6
+READY_CAP=30                       # 준비 동기화 상한 — CLI 가 뜨기 전에 격리 준비(사본 · 사전 검사 · 샌드박스 확인)가 돈다(런처 셀은 런처 · 래퍼 두 번 — 부하가 있으면 초 단위). 판정 경과는 준비 뒤부터 잰다
 E_STALL=$((IDLE + POLL + GRACE + SLACK))
 E_TICK=$((TICK_S * TICK_N + POLL + SLACK))
 E_OFF=$((OFF_SLEEP + POLL + SLACK))
@@ -122,28 +130,24 @@ now_ms() { perl -MTime::HiRes=clock_gettime,$CLK -e "printf qq(%d\n), clock_gett
 [ -s "$SAMPLE" ] || setup_fail "plan 표본 없음: $SAMPLE"
 for t in perl python3 pgrep awk; do command -v "$t" >/dev/null 2>&1 || setup_fail "도구 없음: $t"; done
 [ "$(now_ms)" -gt 0 ] 2>/dev/null || setup_fail "밀리초 시계(perl Time::HiRes $CLK) 실패"
-PATH0="$PATH"
+# 셀 PATH = shim 사본 폴더 + 시스템 폴더만 — 사용자 python3 가 $HOME 아래 가상환경을 가리키는 얇은 사본이면 셀의 임시 HOME 에서 깨져 래퍼 격리 준비가 126 으로 닫힌다
+PATH0="/usr/bin:/bin:/usr/sbin:/sbin"
 [ "$(PATH="$SHIM_DIR:$PATH0" command -v codex)" = "$SHIM_DIR/codex" ] || setup_fail "PATH 앞 codex 가 shim 이 아니다"
 # ⛔ mktemp 결과를 따로 받는다 — `cd "$(mktemp -d)"` 는 mktemp 가 실패해도 `cd ""` 가 성공한다(F-355). 명시 템플릿이라 TMPDIR 을 따른다
 T0="$(mktemp -d "${TMPDIR:-/tmp}/fz-idle-wd.XXXXXX")" || setup_fail "mktemp 실패"
 T="$(cd "$T0" && pwd -P)" || { T="$T0"; setup_fail "임시 폴더 정규화 실패: $T0"; }
 PSF="$T/ps.txt"
-mkdir -p "$T/repo" "$T/home" "$T/codex-home" "$T/tmp" "$T/in" || setup_fail "임시 폴더 구성 실패"
+mkdir -p "$T/repo" "$T/home" "$T/tmp" "$T/in" || setup_fail "임시 폴더 구성 실패"
 echo "과제 IDLE-WD-TASK" > "$T/task.txt"
-echo "11111111-2222-3333-4444-555555555555" > "$T/prev.session"
+# 공용 shim 도우미 — 둘째 사본(동시 셀 둘째 슬롯)을 먼저 만들고 기본 사본을 마지막에 만든다(export 는 마지막 것). SHIM_DIR 은 기본 사본 폴더다
+shim_env_setup "$T/shim-b" "$WRAP" 2>&1 || setup_fail "공용 shim 도우미 준비 실패(동시 셀 둘째 슬롯)"
+SHIM_B_BIN="$SHIM_BIN" SHIM_B_WRAP="$SHIM_WRAP"
+shim_env_setup "$T/shim" "$WRAP" 2>&1 || setup_fail "공용 shim 도우미 준비 실패"
+SHIM_DIR="$SHIM_BIN" SW_BIN="" SW_WRAP=""
+[ "$(PATH="$SHIM_DIR:$PATH0" command -v codex)" = "$SHIM_DIR/codex" ] || setup_fail "PATH 앞 codex 가 shim 사본이 아니다"
 printf '# 요구\n주문 취소 시 알림을 끊는다 REQ-IDLE-WD\n' > "$T/in/requirement.md"
 H="$T/realhome"; mkdir -p "$H/.codex" || setup_fail "임시 홈 구성 실패"
 echo '{"fake":"auth"}' > "$H/.codex/auth.json"; printf 'model = "m-test"\n' > "$H/.codex/config.toml"
-HREAL="$(cd "$H" && pwd -P)" || setup_fail "임시 홈 정규화 실패"
-python3 - "$T/r-ok.jsonl" "$HREAL" <<'PY' || setup_fail "rollout 표본 생성 실패"
-import json, sys
-f, home = sys.argv[1], sys.argv[2]
-ents = [{"path": {"type": "path", "path": home}, "access": "deny"}, {"path": {"type": "special", "value": {"kind": "root"}}, "access": "read"}]
-rows = [{"type": "session_meta", "payload": {"id": "x"}},
-        {"type": "turn_context", "payload": {"permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents}}}},
-        {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": "tools.exec_command({cmd:\"cat requirement.md\"})"}}]
-open(f, "w", encoding="utf-8").write("\n".join(json.dumps(r) for r in rows) + "\n")
-PY
 
 # 계수기 양성 대조 — 태그 붙은 sleep 을 직접 띄워 1 로 보이는가 · shim 이 자기와 자식을 태그하는가(2 이상) · KILL 뒤 0
 # 대조 프로세스는 이중 fork 로 띄운다 — 러너의 작업이 아니라서 KILL 때 셸의 'Killed: 9' 알림이 출력에 섞이지 않는다(정리 확인은 태그 계수가 한다)
@@ -234,18 +238,21 @@ supervise() {
 }
 
 # ── 대상 실행 — env 는 배열 CENV(셀마다)
-start_wrap() {   # $1=셀 폴더 · 나머지=래퍼 인자 → LPID
+start_wrap() {   # $1=셀 폴더 · 나머지=래퍼 인자 → LPID — 도우미 감싸개로 부른다(CENV 의 FZ_SHIM_* → shim 옆 지시 파일 · SW_BIN · SW_WRAP 이 있으면 그 사본)
   local d="$1"; shift
-  env ${CENV[@]+"${CENV[@]}"} PATH="$SHIM_DIR:$PATH0" HOME="$T/home" CODEX_HOME="$T/codex-home" TMPDIR="$T/tmp" \
+  env ${CENV[@]+"${CENV[@]}"} PATH="${SW_BIN:-$SHIM_DIR}:$PATH0" HOME="$T/home" CODEX_HOME="$SHIM_CLI_HOME" TMPDIR="$T/tmp" \
     FZ_GPT_CHOICE_DIR="$T/no-choice" FZ_TELEMETRY_DIR="$d/tel" \
-    /bin/bash "$WRAP" "$@" > "$d/stdout" 2> "$d/stderr" &
+    /bin/bash "${SW_WRAP:-$SHIM_WRAP}" "$@" > "$d/stdout" 2> "$d/stderr" &
   LPID=$!
 }
-start_launch() { # $1=셀 폴더 · $2=run-id · 나머지=런처 인자 → LPID
-  local d="$1" rid="$2"; shift 2
+start_launch() { # $1=셀 폴더 · $2=run-id · 나머지=런처 인자 → LPID — 런처 → 래퍼 길이라 래퍼가 CLI 를 env -i 로 띄운다: CENV 의 FZ_SHIM_* 와 표본 출력은
+                 #   부르기 전에 shim 옆 지시 파일에 쓴다(공용 도우미). 감사 rollout 은 shim 기본 rollout(허용 목록 꼴 · 래퍼 세션 계보)이다
+  local d="$1" rid="$2" kv; shift 2
   mkdir -p "$d/out" "$d/tel"
-  env -u CODEX_HOME -u FZ_GPT_CHOICE_DIR ${CENV[@]+"${CENV[@]}"} PATH="$SHIM_DIR:$PATH0" HOME="$H" TMPDIR="$T/tmp" \
-    CLAUDE_CODE_SESSION_ID=idle-wd-no-choice FZ_TELEMETRY_DIR="$d/tel" FZ_SHIM_OUTPUT="$(cat "$SAMPLE")" FZ_SHIM_ROLLOUT="$T/r-ok.jsonl" \
+  ( for kv in ${CENV[@]+"${CENV[@]}"}; do export "$kv"; done; export FZ_SHIM_OUTPUT="$(cat "$SAMPLE")"; shim_env_write "$SHIM_ENV_FILE" ) \
+    || setup_fail "shim 지시 파일 쓰기 실패(런처 셀)"
+  env ${CENV[@]+"${CENV[@]}"} PATH="$SHIM_DIR:$PATH0" HOME="$H" CODEX_HOME="$H/.codex" TMPDIR="$T/tmp" FZ_RUN_STATE="$SHIM_RUN_STATE" \
+    FZ_GPT_CHOICE_DIR="$T/no-choice" CLAUDE_CODE_SESSION_ID=idle-wd-no-choice FZ_TELEMETRY_DIR="$d/tel" \
     /bin/bash "$LAUNCH" "$@" --arm A --run-id "$rid" --out-dir "$d/out" > "$d/stdout" 2> "$d/stderr" &
   LPID=$!
 }
@@ -253,7 +260,7 @@ wrap_args() {    # $1=mode · $2=셀 폴더 → WA(래퍼 인자 배열)
   case "$1" in
     exec)   WA=(exec --cd "$T/repo" --out "$2/out.txt" --prompt-file "$T/task.txt") ;;
     review) WA=(review --cd "$T/repo" --out "$2/out.txt" --uncommitted) ;;
-    resume) WA=(resume --cd "$T/repo" --out "$2/out.txt" --prompt-file "$T/task.txt" --session-file "$T/prev.session") ;;
+    resume) WA=(resume --cd "$T/repo" --out "$2/out.txt" --prompt-file "$T/task.txt" --session-file "$T/seed/out.txt.session") ;;
   esac
 }
 has() { grep -qF -- "$2" "$1" 2>/dev/null; }
@@ -326,7 +333,8 @@ run_concurrent() {
   wrap_args exec "$d/a"; CENV=(FZ_GPT_IDLE_SEC="$IDLE" FZ_SHIM_TAG="$tag-a" FZ_SHIM_PRELINES=2 FZ_SHIM_SLEEP="$LONG")
   start_wrap "$d/a" "${WA[@]}"; add_slot "$LPID" "$tag-a" "$d/a/out.txt.stream.log" "shim-line 2" 2 "$E_STALL"
   wrap_args exec "$d/b"; CENV=(FZ_GPT_IDLE_SEC="$IDLE" FZ_SHIM_TAG="$tag-b" FZ_SHIM_TICK="$TICK_S:$TICK_N")
-  start_wrap "$d/b" "${WA[@]}"; add_slot "$LPID" "$tag-b" "$d/b/out.txt.stream.log" "tick 1" 1 "$E_TICK"
+  SW_BIN="$SHIM_B_BIN" SW_WRAP="$SHIM_B_WRAP"   # 둘째 슬롯은 따로 둔 사본 — 지시 파일이 shim 옆 하나라 동시 호출이 서로의 지시를 덮지 않게
+  start_wrap "$d/b" "${WA[@]}"; SW_BIN="" SW_WRAP=""; add_slot "$LPID" "$tag-b" "$d/b/out.txt.stream.log" "tick 1" 1 "$E_TICK"
   supervise 1; WHY=""
   judge_stall 0 "$d/a"; judge_done 1 "$d/b" "tick $TICK_N" 0
   report "$c" "$r" "정체 쪽 exit ${S_RC[0]} · $(sec "${S_EL[0]}")s · 지속 쪽 exit ${S_RC[1]} · $(sec "${S_EL[1]}")s · 잔존 ${S_LEAK[0]}+${S_LEAK[1]}"
@@ -380,6 +388,15 @@ run_distinguish() {
   fi
   report "$c" "$r" "정체 $a · 9열 $(tel9 "$d/a" 9) ↔ CLI 실패 ${b:-미실행} · 9열 $(tel9 "$d/b" 9) · exit 열 둘 다 $(tel9 "$d/a" 6)"
 }
+
+# ── resume 씨앗 — 정상 exec 한 번(지시 없음 · shim 기본 동작)이 남긴 .session(래퍼 새 계약이면 옆 .iso.json · .resume-rollout/ 도)을 resume 셀이
+#    잇는다. 셀과 같은 start_wrap 으로 돈다(래퍼 resume 은 씨앗과 cd · CLI 홈이 맞아야 잇는다 — env 를 한 곳에 둔다). 판정 셀이 아니다 — 실패면 준비
+#    실패(3). 씨앗 판정은 exit 0 · .session 만 본다(기준 트리 래퍼는 옆 산출물을 남기지 않아도 resume 셀을 돈다)
+mkdir -p "$T/seed" || setup_fail "resume 씨앗 폴더 실패"
+wrap_args exec "$T/seed"; CENV=()
+start_wrap "$T/seed" "${WA[@]}"; wait "$LPID"; SEED_RC=$?
+{ [ "$SEED_RC" = 0 ] && [ -s "$T/seed/out.txt.session" ]; } \
+  || setup_fail "resume 씨앗 실패 — 래퍼 exit $SEED_RC · $(grep -m1 -E 'GATE-FAIL|GPT-OFF' "$T/seed/stderr" 2>/dev/null | cut -c1-200)"
 
 # ── 셀 목록 · 실행
 CELLS="exec:stall exec:tick exec:term-ignore exec:watch-off review:stall review:term-ignore resume:stall resume:term-ignore concurrent:one-stall launcher:group-kill launcher:idle-12 distinguish:idle-vs-cli-fail"

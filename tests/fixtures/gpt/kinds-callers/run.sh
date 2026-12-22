@@ -13,10 +13,10 @@
 #                         ② independent-plan callers 에서 §16 표지를 뺌 ③ plan callers 에 §16 표지를 다시 넣음 — 그 절 체인은 plan 을 부르지 않는다
 #   challenger-roundtrip  두 칸(compiler_verifiable · ruleSource)을 issues · challenges 에 담은 응답이 통과하고
 #                         값이 그대로 남는다 · null 도 통과 · ruleSource 'bogus' 는 거부(exit 1)
-#   peer-independent-gate fz-peer-review Tier 경로의 정문 kind peer-independent-review(F-646) — 실제 정문 · 런처를 가짜 CLI(../_shim)로 돌린다.
+#   peer-independent-gate fz-peer-review Tier 경로의 정문 kind peer-independent-review(F-646) — 실제 정문 · 런처를 가짜 CLI(공용 도우미 ../_shim/shim_env.sh 의 홈 밖 shim 사본)로 돌린다.
 #                         Tier 0 ~ 3 마다 유효 폴더 → exit 0 · CLI 1회 / 슬롯 부재 → 10 · CLI 0회. Tier 1 에서 결속 불일치(다른 리뷰의 diff ·
 #                         이전 Tier 폴더 · tier.txt 없음) · 검사기 실패(tools.md 없음 → 10 · 표를 못 읽는 사본 → 11) · 폴더 없음 → CLI 0회.
-#                         유효 run 은 근거 폴더를 런처 --deny 로 받는다(격리 config 의 deny 줄) · 통과 표식 파일을 남기지 않는다.
+#                         유효 run 의 격리 config 는 허용 목록 프로필(fz-iso)이라 격리 폴더 밖 근거 폴더를 덮는 read 줄이 없다(deny 줄이 아니라 허용 목록이 막는다) · 통과 표식 파일을 남기지 않는다.
 #                         호출마다 --requirement = 그 폴더의 review-perspective.md(C-12 — 정문이 바이트로 결속한다)
 #                         Tier 2 · 3 폴더는 브리프 파일도 든다(C-4 — 정문 슬롯 검사가 요구한다): intent-context.md · 그 폴더의 관점 · 의도 글로
 #                         실제 `review_brief.py check --tree swarm-tree-<40hex>` 를 돌린 evidence/brief-check.json · target.json sha = 그 40hex
@@ -32,9 +32,16 @@ command -v python3 >/dev/null 2>&1 || { echo "SETUP python3 부재"; exit 2; }
 for f in scripts/gpt_kinds.py scripts/gpt-kinds.json schemas/gpt_peer_review_schema.json scripts/validate-gpt-output.py; do
   [ -f "$ROOT/$f" ] || { echo "SETUP $f 없음: $ROOT"; exit 2; }
 done
+# 공용 shim 도우미 — shim 사본(홈 밖) · 합성 CLI 홈 · 로컬 자동 로드 표(FZ_RUN_STATE). 아래 Python 이 SHIM_BIN · SHIM_ENV_HELPER · SHIM_ENV_FILE ·
+#   FZ_RUN_STATE 를 읽는다. peer-independent-gate 는 정문 → 독립 런처 → 래퍼 길이다 — 래퍼가 CLI 를 env -i 로 띄워 셀 지시(FZ_SHIM_*)가 닿지 않으므로
+#   부르기 전에 shim_env_write 로 shim 옆 지시 파일에 쓴다
+. "$ROOT/tests/fixtures/gpt/_shim/shim_env.sh" || { echo "SETUP 공용 shim 도우미를 읽지 못했다"; exit 2; }
+ST="$(mktemp -d "${TMPDIR:-/tmp}/fz-kc-shim.XXXXXX")" || { echo "SETUP mktemp 실패"; exit 2; }
+trap 'rm -rf "$ST"' EXIT
+shim_env_setup "$ST" 2>&1 || { echo "SETUP 공용 shim 도우미 준비 실패"; exit 2; }
 
 PYTHONDONTWRITEBYTECODE=1 python3 -B - "$ROOT" <<'PY'
-import copy, json, os, shutil, subprocess, sys, tempfile
+import copy, json, os, re, shlex, shutil, subprocess, sys, tempfile
 ROOT = sys.argv[1]
 fails = []
 
@@ -193,7 +200,7 @@ if rc != 1:
 case("challenger-roundtrip", not problems, "; ".join(problems))
 
 # ── peer-independent-gate (F-646) ──────────────────────────────────
-SHIM = os.path.join(ROOT, "tests", "fixtures", "gpt", "_shim")
+SHIM = os.environ["SHIM_BIN"]   # 공용 도우미 shim 사본 폴더(홈 밖 — 저장소 안 shim 은 래퍼 cli-probe 가 11 cli-under-home 으로 닫는다)
 SAMPLE = os.path.join(ROOT, "tests", "fixtures", "gpt", "independent-arm", "sample-review-ok.json")
 TIER_SLOTS = {0: ["requirements", "old-new-pairs", "base-behavior"], 1: ["requirements", "old-new-pairs", "base-behavior", "base-patterns"]}
 TIER_SLOTS[2] = TIER_SLOTS[1] + ["producer-consumer", "convention-samples", "open-observations"]   # F-105
@@ -236,12 +243,6 @@ def evdir(name, tier, slots, diff=DA, tier_txt=True, tools=True, perspective=Tru
     return d
 
 
-roll = os.path.join(T, "roll.jsonl")
-rows = [{"type": "session_meta", "payload": {"id": "x"}},
-        {"type": "turn_context", "payload": {"permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": [
-            {"path": {"type": "path", "path": H}, "access": "deny"}, {"path": {"type": "special", "value": {"kind": "root"}}, "access": "read"}]}}}},
-        {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": "tools.exec_command({cmd:\"cat diff.patch\"})"}}]
-open(roll, "w").write("\n".join(json.dumps(r) for r in rows) + "\n")
 open(os.path.join(T, "current.patch"), "w").write(DA)
 
 
@@ -251,24 +252,31 @@ def gate(cell, root, tier, diff, tree=ROOT, stem_of=None, requirement=None):
     requirement = requirement or os.path.join(root, "review-perspective.md")
     out = os.path.join(T, "out-" + (stem_of or cell))
     os.makedirs(out, exist_ok=True)
-    cap, cfg_copy = os.path.join(T, f"argv-{cell}.json"), os.path.join(T, f"cfg-{cell}.toml")
-    wrap = os.path.join(T, f"bin-{cell}")
-    os.makedirs(wrap)
-    with open(os.path.join(wrap, "codex"), "w") as f:   # 호출 시점의 격리 config 를 사본으로 남기고 shim 으로 넘긴다
-        f.write('#!/bin/bash\ncase "${1:-} ${2:-}" in "login status"*|"--version "*) exec "$PIR_SHIM/codex" "$@" ;; esac\n'
-                '[ -n "${CODEX_HOME:-}" ] && cp "$CODEX_HOME/config.toml" "$PIR_CFG" 2>/dev/null\nexec "$PIR_SHIM/codex" "$@"\n')
-    os.chmod(os.path.join(wrap, "codex"), 0o755)
+    cap = os.path.join(T, f"argv-{cell}.json")
+    rec = os.path.join(SHIM, "rec")
+    ncalls = lambda: len(open(os.path.join(rec, "calls"), encoding="utf-8").read().splitlines()) if os.path.isfile(os.path.join(rec, "calls")) else 0
+    before = ncalls()
+    # 래퍼는 CLI 를 env -i 로 띄워 셀 지시(FZ_SHIM_*)가 닿지 않는다 — 정문 · 런처 · 래퍼 길을 부르기 전에 공용 도우미로 shim 옆 지시 파일에 쓴다.
+    #   감사 rollout 은 shim 기본 rollout(허용 목록 꼴 turn_context · 래퍼 세션 계보)이다 — 옛 FZ_SHIM_ROLLOUT 은 이 세션 계보가 아니라 사후 스캔이 12 로 닫는다
+    #   PATH 는 shim 사본 폴더 + 시스템 폴더만(사용자 python3 가 $HOME 아래 가상환경을 가리키는 얇은 사본이면 임시 HOME 에서 깨진다)
     env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "FZ_GPT_CHOICE_DIR", "FZ_GPT_ARTIFACT", "FZ_WORK_DIR", "FZ_CLAUDE_REALS",
-                                                            "OPENAI_API_KEY", "CODEX_API_KEY")}
-    env.update(PATH=wrap + ":" + SHIM + ":" + os.environ.get("PATH", ""), HOME=H, TMPDIR=os.path.join(T, "tmp"), CLAUDE_CODE_SESSION_ID="kc-pir-no-choice",
-               FZ_RUN_STATE=os.path.join(T, "runs"), FZ_TELEMETRY_DIR=os.path.join(T, "tel"), FZ_SHIM_CAPTURE=cap, FZ_SHIM_OUTPUT=open(SAMPLE).read(),
-               FZ_SHIM_ROLLOUT=roll, PIR_SHIM=SHIM, PIR_CFG=cfg_copy, PYTHONDONTWRITEBYTECODE="1")
+                                                            "OPENAI_API_KEY", "CODEX_API_KEY", "FZ_SHIM_ROLLOUT")}
+    env.update(PATH=SHIM + ":/usr/bin:/bin:/usr/sbin:/sbin", HOME=H, CODEX_HOME=os.path.join(H, ".codex"), TMPDIR=os.path.join(T, "tmp"),
+               CLAUDE_CODE_SESSION_ID="kc-pir-no-choice", FZ_RUN_STATE=os.environ["FZ_RUN_STATE"], FZ_TELEMETRY_DIR=os.path.join(T, "tel"),
+               FZ_SHIM_CAPTURE=cap, FZ_SHIM_OUTPUT=open(SAMPLE).read(), PYTHONDONTWRITEBYTECODE="1")
+    w = subprocess.run(["bash", "-c", '. "$1" && shim_env_write "$2"', "shim-env", os.environ["SHIM_ENV_HELPER"], os.environ["SHIM_ENV_FILE"]],
+                       env=env, capture_output=True, text=True)
+    if w.returncode != 0:
+        raise RuntimeError("SETUP shim 지시 파일 쓰기 실패: " + w.stderr.strip()[-160:])
     os.makedirs(env["TMPDIR"], exist_ok=True)
     r = subprocess.run(["bash", os.path.join(tree, "scripts", "gpt-call.sh"), "peer-independent-review", "--evidence-root", root, "--tier", str(tier),
                         "--diff", diff, "--requirement", requirement, "--arm", "A", "--run-id", stem_of or cell, "--out-dir", out],
                        env=env, capture_output=True, text=True, timeout=300)
+    # 격리 config 사본 = shim 이 래퍼 CLI env 꼴 호출마다 남기는 rec/config.<n>.toml(n = 그 호출의 번호 = calls 줄 수)
+    after = ncalls()
+    cfg_copy = os.path.join(rec, f"config.{after}.toml") if after > before else ""
     n = 1 if os.path.isfile(cap) and os.path.getsize(cap) else 0
-    return r.returncode, n, r.stderr, (open(cfg_copy, encoding="utf-8").read() if os.path.isfile(cfg_copy) else "")
+    return r.returncode, n, r.stderr, (open(cfg_copy, encoding="utf-8").read() if cfg_copy and os.path.isfile(cfg_copy) else "")
 
 
 def proxy_tree():
@@ -296,8 +304,15 @@ try:
         rc, n, err, cfg = gate(f"t{tier}-valid", v, tier, os.path.join(v, "diff.patch"))
         if (rc, n) != (0, 1):
             problems.append(f"Tier {tier} valid: rc={rc} cli={n} {err.strip().splitlines()[-1:] if err.strip() else ''}")
-        elif f'"{v}" = "deny"' not in cfg:
-            problems.append(f"Tier {tier} valid: evidence folder is not a launcher deny in the isolation config")
+        else:
+            # 허용 목록 프로필 — 격리 폴더 밖 근거 폴더는 deny 줄 없이도 읽히지 않는다: 프로필이 세션 고정(fz-iso)이고 · `:root` read 가 없고 ·
+            #   권한 표의 read 줄 어느 것도 근거 폴더를 덮지 않는다(표를 못 읽으면 — 읽는 줄 0 — 거짓 통과가 아니라 실패)
+            ents = re.findall(r'^"([^"\n]+)" = "(read|deny)"$', cfg, re.M)
+            covers = [k for k, a in ents if a == "read" and (v == k or v.startswith(k.rstrip("/") + "/"))]
+            if 'default_permissions = "fz-iso"' not in cfg or (":minimal", "read") not in ents:
+                problems.append(f"Tier {tier} valid: isolation config is not the allowlist profile (cannot read its permission table)")
+            elif any(k == ":root" for k, _ in ents) or covers:
+                problems.append(f"Tier {tier} valid: evidence folder is readable under the isolation config — {covers[:2] or ':root'}")
         m = evdir(f"t{tier}-slot", tier, TIER_SLOTS[tier][:-1])
         rc, n, err, _ = gate(f"t{tier}-slot", m, tier, os.path.join(m, "diff.patch"))
         if rc != 10 or n != 0 or "evidence slots" not in err:

@@ -249,18 +249,20 @@ def cells(env, tag0):
     p, _, _ = gate(env, kd, 'independent-plan --requirement "$K/requirement.md" --arm gpt --run-id y --out-dir "$K/out2"', shim_output=capture.shim_body("PLAN_OK"))
     check("exit 10 (launcher: same --out running) passes through · launcher owns that lock", p.returncode == 10, f"rc={p.returncode}")
 
-    # verify-cross: the adapter sees the isolated CODEX_HOME, the caller's HOME, and the isolation home is cleaned up after
+    # verify-cross: the adapter resumes the planner run's isolation folder (audit iso · isoState): the CLI sees that folder's gpt-home and its own fake HOME (never the
+    #   caller's HOME), the wrapper's cwd is the folder's copy of the repo (<iso>/w), and the isolation folder + state file are removed after the call (E3)
     kd = capture.prepare(env, "verify-cross")
+    au = json.load(open(f"{kd}/audit.json", encoding="utf-8"))
     p, entry, _ = gate(env, kd, 'verify-cross --audit "$K/audit.json" --cd "$GIT_ROOT" --out "$K/cross.json" --prompt-file "$K/p_verify.txt" --prompt-out "$K/p_cross.txt"',
                        extra={"FZ_SHIM_ENV_CAPTURE": f"{kd}/env.txt"}, shim_output=REVIEW_OK)
     seen = open(f"{kd}/env.txt").read() if os.path.exists(f"{kd}/env.txt") else ""
-    check("verify-cross: adapter CODEX_HOME = audit iso/gpt-home · HOME unchanged", f"CODEX_HOME={kd}/fz-gpt-iso.S0CAPT/gpt-home" in seen and f"HOME={env.H}" in seen, seen)
-    check("verify-cross: isolation home removed after the call (E3)", not os.path.exists(f"{kd}/fz-gpt-iso.S0CAPT"))
+    check("verify-cross: adapter CODEX_HOME = audit iso/gpt-home · caller's HOME not passed on", p.returncode == 0 and f"CODEX_HOME={au['iso']}/gpt-home" in seen
+          and f"HOME={env.H}\n" not in seen and f"HOME={au['iso']}/home\n" in seen, f"rc={p.returncode} {seen}")
+    check("verify-cross: isolation home removed after the call (E3)", not os.path.exists(au["iso"]) and not os.path.exists(au["isoState"]))
     # --out reuses the planner's output: <OUT>.session IS the audit session — the gate keeps it (the wrapper reads it, then rotates it)
     kd = env.kdir("vc-out-alias", "verify-cross")
-    os.makedirs(f"{kd}/fz-gpt-iso.ALIASS/gpt-home")
     with open(f"{kd}/audit5.json", "w") as f:
-        json.dump({"iso": f"{kd}/fz-gpt-iso.ALIASS", "sessionFile": f"{kd}/prev.json.session"}, f)
+        json.dump(capture.planned_audit(env, kd), f)
     p, entry, cli = gate(env, kd, 'verify-cross --audit "$K/audit5.json" --cd "$GIT_ROOT" --out "$K/prev.json" --prompt-file "$K/p_verify.txt" --prompt-out "$K/p_cross.txt"',
                          shim_output=REVIEW_OK)
     check("verify-cross --out = planner output: the audit session survives the gate's cleanup -> exit 0 · CLI resumed", p.returncode == 0 and bool(cli),
@@ -281,13 +283,12 @@ def cells(env, tag0):
           f"rc={p.returncode} iso={os.path.isdir(iso)}")
     # a composition failure still ends the verify-cross session (E3) — every exit of the call removes the iso
     kd = env.kdir("vc-compose-fail", "verify-cross")
-    iso = f"{kd}/fz-gpt-iso.CMPFAI"
-    os.makedirs(f"{iso}/gpt-home")
+    au4 = capture.planned_audit(env, kd)   # a real planner isolation folder (state file included) — the call must remove both
     with open(f"{kd}/audit4.json", "w") as f:
-        json.dump({"iso": iso, "sessionFile": f"{kd}/s"}, f)
+        json.dump(au4, f)
     p, entry, cli = gate(env, kd, 'verify-cross --audit "$K/audit4.json" --cd "$GIT_ROOT" --out "$K/c4.json" --prompt-file "$K/missing.txt" --prompt-out "$K/pc4.txt"')
-    check("verify-cross: composition failure -> 11 · CLI not called · iso removed (E3)", p.returncode == 11 and not cli and not os.path.exists(iso),
-          f"rc={p.returncode} iso={os.path.exists(iso)}")
+    check("verify-cross: composition failure -> 11 · CLI not called · iso removed (E3)", p.returncode == 11 and not cli and not os.path.exists(au4["iso"]) and not os.path.exists(au4["isoState"]),
+          f"rc={p.returncode} iso={os.path.exists(au4['iso'])} state={os.path.exists(au4['isoState'])}")
     # --prompt-out on --out: the wrapper would erase the composed prompt before reading it
     kd = env.kdir("vc-prompt-clash", "verify-cross")
     p, entry, cli = gate(env, kd, 'verify-cross --audit "$K/audit.json" --cd "$GIT_ROOT" --out "$K/same.json" --prompt-file "$K/p_verify.txt" --prompt-out "$K/same.json"')

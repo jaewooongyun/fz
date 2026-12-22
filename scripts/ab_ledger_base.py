@@ -36,7 +36,7 @@ INSTRUMENTS = ("ab_ledger.py", "ab_ledger_base.py", "ab_ledger_transcript.py", "
 # ⛔ 진입점(gpt-call.sh)과 런처(gpt_independent.sh · gpt-exec.sh)가 부르는 스크립트 · 표까지 — 하나라도 빠지면 그 파일을 고친 과제가
 #    동결된다. 저장소 상대 경로로 적는다(scripts/ 밖 파일이 있다 — S14 2차 ISSUE-009). 런처가 새 파일을 부르면 여기에 더한다
 #    (셀 r3-adv-corpus-guard-launcher-closure 가 런처 셋과 그 .sh 가 부르는 파일을 저장소 전체에서 찾아 대조한다)
-CORPUS_GUARD_EXTRA = ("scripts/gpt-call.sh", "scripts/gpt_independent.sh", "scripts/gpt-exec.sh", "scripts/gpt_kinds.py",
+CORPUS_GUARD_EXTRA = ("scripts/gpt-call.sh", "scripts/gpt_independent.sh", "scripts/gpt-exec.sh", "scripts/gpt_iso.py", "scripts/gpt_kinds.py",
                       "scripts/gpt-kinds.json", "scripts/gpt_rounds.py", "scripts/gpt-choice.sh", "scripts/autonomy_decide.py",
                       "scripts/validate-gpt-output.py", "scripts/extract_project_rules.py", "skills/fz-peer-review/scripts/diff_anchors.py")
 # 구현한 run 기준 목록(IMPLEMENTED)은 판정 표 CRITERIA 의 키다 — ab_ledger_judge.py. S27 의 SC-1 · SC-2 · AC-2 · AC-3 은

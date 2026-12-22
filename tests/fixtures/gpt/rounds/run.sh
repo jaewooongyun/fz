@@ -1,6 +1,6 @@
 #!/bin/bash
 # GPT 재검증 라운드 상한 러너 (B7 · C-S05 · G-24 · F-508) — 정본 modules/cross-validation.md § 재검증 라운드 상한 · 판정 scripts/gpt_rounds.py
-#   원장 케이스는 실제 정문(scripts/gpt-call.sh <kind>)을 기록 CLI(../_shim/codex 로 위임)로 돌린다 — 재는 것은 정문의 reserve · finish
+#   원장 케이스는 실제 정문(scripts/gpt-call.sh <kind>)을 공용 도우미(../_shim/shim_env.sh)의 홈 밖 shim 사본으로 돌린다 — 재는 것은 정문의 reserve · finish
 #   배선과 호출 줄의 계열 선언이다(판정기 단위 케이스는 `python3 scripts/gpt_rounds.py --self-test` 몫).
 #
 # 케이스 — 케이스마다 한 줄 `<케이스>: PASS <설명>` 또는 `<케이스>: FAIL <사유>` · 끝 줄 `gpt-rounds: PASS|FAIL`
@@ -28,7 +28,10 @@
 #                           (거부 아님 — CLI 는 돈다) · 1라운드의 같은 지시는 경고하지 않는다(F-822)
 #   grant-gate              상한 뒤 4번째는 19 · `gpt_rounds.py grant` 뒤 정문 1회가 돈다(CLI 호출) · 그다음은 다시 19(CLI 0) ·
 #                           status 가 그 허용을 used 로 보인다(F-831)
-# ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 가 든 폴더를 빼고 기록 CLI 를 앞에 붙인다.
+# ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 가 든 폴더를 빼고 호출마다 만든 shim 사본(홈 밖)을 앞에 붙인다.
+#    호출마다 사본을 따로 둔다(지시 파일이 사본 옆 하나라 동시 호출이 지시를 섞지 않게 · 사본의 rec/calls 줄 수가 그 호출의 CLI 호출 수다).
+#    래퍼는 CLI 를 env -i 로 띄우므로 셀 지시(FZ_SHIM_*)는 감싸개(wrap.sh · SHIM_WRAP_TARGET=정문)가 사본 옆 지시 파일로 넘긴다.
+#    래퍼 격리 계약상 CLI 홈(CODEX_HOME)에 인증 파일(합성 미끼)이 있어야 하고 로컬 자동 로드 표가 FZ_RUN_STATE 에 있어야 한다(seed_state).
 #    HOME · CODEX_HOME · FZ_GPT_CHOICE_DIR · FZ_RUN_STATE · FZ_WORK_DIR · FZ_TELEMETRY_DIR · TMPDIR 은 임시다. 케이스가 정하지 않은
 #    FZ_GPT_ARTIFACT · FZ_GPT_RECALL · FZ_GPT_ARTIFACT_VERSION · 세션 id(레시피 케이스는 호출자 변수 ARTIFACT · WORK_DIR 도)는
 #    env -u 로 지우고, 케이스가 정하면 GENV(레시피는 인자)로 준다.
@@ -47,24 +50,29 @@ T0="$(mktemp -d)" || { echo "UNRUN  mktemp 실패"; exit 2; }
 T="$(cd "$T0" && pwd -P)" || { echo "UNRUN  임시 폴더 해석 실패"; exit 2; }
 trap 'rm -rf "$T"' EXIT
 
-# ── PATH — 실제 CLI 가 든 폴더를 빼고(bash · python3 · perl · git 은 남아야 한다) 기록 CLI 폴더를 앞에 붙인다
-nocli_path() { local d out="" IFS=:; for d in $PATH; do [ -n "$d" ] && [ -x "$d/codex" ] && continue; out="${out:+$out:}$d"; done; printf '%s' "$out"; }
-NOCLI="$(nocli_path)"
-[ -z "$(PATH="$NOCLI"; command -v codex)" ] || { echo "UNRUN  CLI 없는 PATH 를 만들지 못했다"; exit 2; }
+# ── PATH — 시스템 폴더만(bash · python3 · perl · git 은 /usr/bin 에 있다). 사용자 python3 가 $HOME 아래 가상환경을 가리키는 얇은 사본이면 임시 HOME
+#   에서 깨져(정문의 resolver 가 126) 사용자 PATH 를 쓰지 않는다 — 실제 CLI 가 든 폴더도 자연히 빠진다. shim 사본 폴더는 호출마다 이 앞에 붙는다
+SYSPATH="/usr/bin:/bin:/usr/sbin:/sbin"
+[ -z "$(PATH="$SYSPATH"; command -v codex)" ] || { echo "UNRUN  시스템 PATH 에 실제 CLI 가 있다 — CLI 없는 PATH 를 만들지 못했다"; exit 2; }
 for tool in bash python3 perl git; do
-  [ -n "$(PATH="$NOCLI"; command -v "$tool")" ] || { echo "UNRUN  CLI 없는 PATH 에 $tool 이 없다(같은 폴더)"; exit 2; }
+  [ -n "$(PATH="$SYSPATH"; command -v "$tool")" ] || { echo "UNRUN  시스템 PATH 에 $tool 이 없다"; exit 2; }
 done
-# 기록 CLI — 불릴 때마다 한 줄. 기록 파일 경로를 스크립트에 박아 둔다(env -i 로 띄운 새 셸도 같은 파일에 쓴다)
-CALLS="$T/calls.log"
-mkdir -p "$T/fakebin" "$T/home/.codex" "$T/sel" "$T/tel" "$T/tmp"
-cat > "$T/fakebin/codex" <<EOF
-#!/bin/bash
-printf '%s\n' "\$*" >> "$CALLS"
-exec /bin/bash "$ROOT/tests/fixtures/gpt/_shim/codex" "\$@"
-EOF
-chmod +x "$T/fakebin/codex"
-CLIPATH="$T/fakebin:$NOCLI"
-[ "$(PATH="$CLIPATH"; command -v codex)" = "$T/fakebin/codex" ] || { echo "UNRUN  기록 CLI 가 PATH 앞에 오지 않는다"; exit 2; }
+PYSYS="/usr/bin/python3"   # 임시 HOME 으로 gpt_rounds.py 를 직접 부르는 자리(status · grant)용
+# 공용 shim 도우미 — shim 사본(홈 밖) · 합성 CLI 홈(미끼 인증) · 로컬 자동 로드 표 · 래퍼 감싸개. 첫 사본($T/shim)은 자동 로드 표 원본이다
+. "$ROOT/tests/fixtures/gpt/_shim/shim_env.sh" || { echo "UNRUN  공용 shim 도우미를 읽지 못했다"; exit 2; }
+( shim_env_setup "$T/shim" ) > "$T/shim-setup.log" 2>&1 || { echo "UNRUN  공용 shim 도우미 준비 실패 — $(head -c 200 "$T/shim-setup.log")"; exit 2; }
+AUTOLOAD_TABLE="$T/shim/runs/gpt-autoload.local.json"
+[ -f "$AUTOLOAD_TABLE" ] || { echo "UNRUN  로컬 자동 로드 표 원본이 없다"; exit 2; }
+mkdir -p "$T/home/.codex" "$T/home/.fz/runs" "$T/sel" "$T/tel" "$T/tmp"
+CLIPATH="$SYSPATH"   # shim 사본 폴더는 호출마다 이 앞에 붙는다
+# 로컬 자동 로드 표를 FZ_RUN_STATE 로 쓸 폴더에 둔다(없으면 래퍼가 자동 로드 시험을 shim 으로 돌다 11 로 닫는다) — 케이스가 따로 정한 폴더도 먼저 부른다
+seed_state() { mkdir -p "$1" && cp "$AUTOLOAD_TABLE" "$1/gpt-autoload.local.json"; }
+seed_state "$T/runs"; seed_state "$T/home/.fz/runs"
+# shim 사본 하나(호출 하나) — $T/sh-<태그>. 지시 파일 · rec/ 가 그 사본 옆이라 호출마다 따로 둔다. 사본은 export 하지 않는다(서브셸)
+mkshim() { ( shim_env_setup "$T/sh-$1" ) > "$T/sh-$1.setup.log" 2>&1 || { echo "UNRUN  shim 사본 준비 실패($1) — $(head -c 200 "$T/sh-$1.setup.log")"; exit 2; }; }
+shim_calls() { if [ -f "$T/sh-$1/shimbin/rec/calls" ]; then wc -l < "$T/sh-$1/shimbin/rec/calls" | tr -d ' '; else echo 0; fi; }   # 그 사본이 받은 CLI 호출 수(--version 밖)
+# 전체 사본이 받은 호출 수 — 동시 호출 구간의 합을 센다
+ncalls() { local n=0 f; for f in "$T"/sh-*/shimbin/rec/calls; do [ -f "$f" ] && n=$((n + $(wc -l < "$f" | tr -d ' '))); done; echo "$n"; }
 
 # ── 입력 — 검토 대상 저장소(커밋 없는 git) · 스키마를 통과하는 가짜 응답(gpt_review_schema · gate verdict)
 REPO="$T/repo"
@@ -138,7 +146,6 @@ verdict() {   # $1=케이스 · $2=실패 사유(빈 값 = 통과) · $3=통과 
 }
 add() { WHY="${WHY:+$WHY; }$1"; }                        # 케이스 안의 실패 사유를 모은다 — 케이스 머리에서 WHY="" 로 비운다
 want() { [ "$2" = "$3" ] || add "$1 '$2'(기대 '$3')"; }   # $1=무엇 · $2=실제 · $3=기대
-ncalls() { if [ -f "$CALLS" ]; then wc -l < "$CALLS" | tr -d ' '; else echo 0; fi; }
 rc() { cat "$T/g-$1.rc" 2>/dev/null || echo "?"; }
 ncli() { cat "$T/g-$1.n" 2>/dev/null || echo "?"; }
 etail() { [ -f "$T/g-$1.err" ] && tr '\n' ' ' < "$T/g-$1.err" | tail -c 200; }
@@ -146,50 +153,56 @@ prompt() { printf '# 과제 %s\n이 계획을 검증하라 — 고정 입력 %s\
 led() { PYTHONDONTWRITEBYTECODE=1 python3 -B "$T/led.py" "$@" 2>/dev/null || echo "led-error"; }
 
 # gate <태그> <kind> [입력...] — 정문 한 번(cwd = GCWD 또는 $T). 케이스 env 는 GENV(KEY=VALUE) — 라운드 env 는 먼저 지운다
-#   → $T/g-<태그>.{out,err,rc,n} (n = 이 호출 동안 기록 CLI 가 불린 횟수 — 동시 호출이면 따로 센다)
+#   감싸개(wrap.sh)가 GENV 의 FZ_SHIM_* 를 이 호출의 shim 사본 옆 지시 파일로 넘기고 정문을 부른다(SHIM_WRAP_TARGET).
+#   → $T/g-<태그>.{out,err,rc,n} (n = 이 호출 동안 이 호출의 shim 사본이 받은 CLI 호출 수 — 동시 호출이면 사본이 따로라 따로 센다)
 gate() {
-  local tag="$1" before after
+  local tag="$1" before after sd="$T/sh-$1"
   shift
-  before="$(ncalls)"
+  mkshim "$tag"
+  before="$(shim_calls "$tag")"
   ( cd "${GCWD:-$T}" && env -u FZ_GPT_ARTIFACT -u FZ_GPT_RECALL -u FZ_GPT_ARTIFACT_VERSION -u FZ_WORK_DIR -u FZ_RUN_STATE \
       -u CLAUDE_CODE_SESSION_ID -u FZ_AUTONOMY -u CODEX_HOME -u FZ_GPT_CHOICE_DIR -u FZ_GPT_CALL_ID -u FZ_GPT_CALL_LABEL \
       -u FZ_GPT_POLICY_ROOT -u FZ_GPT_IDLE_SEC -u FZ_SHIM_OUTPUT -u FZ_SHIM_EXIT -u FZ_SHIM_SLEEP \
-      "PATH=$CLIPATH" "HOME=$T/home" "CODEX_HOME=$T/home/.codex" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
-      "TMPDIR=$T/tmp" "FZ_RUN_STATE=$T/runs" "PYTHONDONTWRITEBYTECODE=1" ${GENV[@]+"${GENV[@]}"} \
-      /bin/bash "$ROOT/scripts/gpt-call.sh" "$@" < /dev/null ) > "$T/g-$tag.out" 2> "$T/g-$tag.err"
+      "PATH=$sd/shimbin:$CLIPATH" "HOME=$T/home" "CODEX_HOME=$sd/cli" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
+      "TMPDIR=$T/tmp" "FZ_RUN_STATE=$T/runs" "PYTHONDONTWRITEBYTECODE=1" "SHIM_WRAP_TARGET=$ROOT/scripts/gpt-call.sh" ${GENV[@]+"${GENV[@]}"} \
+      /bin/bash "$sd/shimbin/wrap.sh" "$@" < /dev/null ) > "$T/g-$tag.out" 2> "$T/g-$tag.err"
   echo $? > "$T/g-$tag.rc"
-  after="$(ncalls)"
+  after="$(shim_calls "$tag")"
   echo $((after - before)) > "$T/g-$tag.n"
 }
 # fresh <태그> <cwd> [KEY=VALUE...] -- <kind> [입력...] — 새 셸: env -i 로 시작해 넘긴 env 만 갖는다(앞 셸의 변수 · cwd 가 없다)
 fresh() {
-  local tag="$1" dir="$2"
+  local tag="$1" dir="$2" sd="$T/sh-$1"
   local -a kv
   kv=()
   shift 2
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do kv+=("$1"); shift; done
   [ $# -gt 0 ] && shift
-  ( env -i "PATH=$CLIPATH" "HOME=$T/home" "CODEX_HOME=$T/home/.codex" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
-      "TMPDIR=$T/tmp" "PYTHONDONTWRITEBYTECODE=1" ${kv[@]+"${kv[@]}"} \
-      /bin/bash -c 'cd "$1" && shift && exec /bin/bash "$@"' _ "$dir" "$ROOT/scripts/gpt-call.sh" "$@" < /dev/null ) \
+  mkshim "$tag"
+  ( env -i "PATH=$sd/shimbin:$CLIPATH" "HOME=$T/home" "CODEX_HOME=$sd/cli" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
+      "TMPDIR=$T/tmp" "PYTHONDONTWRITEBYTECODE=1" "SHIM_WRAP_TARGET=$ROOT/scripts/gpt-call.sh" ${kv[@]+"${kv[@]}"} \
+      /bin/bash -c 'cd "$1" && shift && exec /bin/bash "$@"' _ "$dir" "$sd/shimbin/wrap.sh" "$@" < /dev/null ) \
     > "$T/g-$tag.out" 2> "$T/g-$tag.err"
   echo $? > "$T/g-$tag.rc"
 }
 # recipe <태그> <cwd> [KEY=VALUE...] — 꺼낸 core § verify 블록을 새 bash 로 돌린다. 호출자 변수(ARTIFACT · WORK_DIR · 출력 · 프롬프트
-#   파일)는 넘긴 것만 있다 — 바깥 셸의 같은 이름은 지운다. → $T/g-<태그>.{out,err,rc,n}
+#   파일)는 넘긴 것만 있다 — 바깥 셸의 같은 이름은 지운다. 블록은 정문을 직접 부르므로(감싸개 밖) shim 지시는 부르기 전에 지시 파일에 쓴다
+#   → $T/g-<태그>.{out,err,rc,n}
 recipe() {
-  local tag="$1" dir="$2" before after
+  local tag="$1" dir="$2" before after sd="$T/sh-$1"
   shift 2
-  before="$(ncalls)"
+  mkshim "$tag"
+  ( export FZ_SHIM_OUTPUT="$VERIFY_JSON"; shim_env_write "$sd/shimbin/shim.env" ) || { echo "UNRUN  shim 지시 파일 쓰기 실패($tag)"; exit 2; }
+  before="$(shim_calls "$tag")"
   ( cd "$dir" && env -u ARTIFACT -u WORK_DIR -u REVIEW_FILE -u P_VERIFY -u FZ_GPT_ARTIFACT -u FZ_GPT_RECALL -u FZ_GPT_ARTIFACT_VERSION \
       -u FZ_WORK_DIR -u CLAUDE_CODE_SESSION_ID -u FZ_AUTONOMY -u FZ_GPT_CALL_ID -u FZ_GPT_CALL_LABEL -u FZ_GPT_POLICY_ROOT \
       -u FZ_GPT_IDLE_SEC -u FZ_SHIM_EXIT -u FZ_SHIM_SLEEP \
-      "PATH=$CLIPATH" "HOME=$T/home" "CODEX_HOME=$T/home/.codex" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
+      "PATH=$sd/shimbin:$CLIPATH" "HOME=$T/home" "CODEX_HOME=$sd/cli" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
       "TMPDIR=$T/tmp" "FZ_RUN_STATE=$T/runs" "PYTHONDONTWRITEBYTECODE=1" "FZ_PLUGIN_ROOT=$ROOT" "GIT_ROOT=$REPO" \
-      "PLAN_CONTENT=PLAN-$tag" "AFFECTED_SYMBOLS=SYM-$tag" "FZ_SHIM_OUTPUT=$VERIFY_JSON" "$@" \
+      "PLAN_CONTENT=PLAN-$tag" "AFFECTED_SYMBOLS=SYM-$tag" "$@" \
       /bin/bash "$T/verify-block.sh" < /dev/null ) > "$T/g-$tag.out" 2> "$T/g-$tag.err"
   echo $? > "$T/g-$tag.rc"
-  after="$(ncalls)"
+  after="$(shim_calls "$tag")"
   echo $((after - before)) > "$T/g-$tag.n"
 }
 
@@ -231,6 +244,7 @@ PY
   res="$(head -1 "$T/vb.out" 2>/dev/null)"
   case "$res" in
     OK)
+      seed_state "$T/runs-csempty"
       recipe cs-plan "$T/cwd-plan" "ARTIFACT=plan" "WORK_DIR=$W" "REVIEW_FILE=$O/plan.json" "P_VERIFY=$T/p-cs-plan.md"
       recipe cs-discover "$T/cwd-discover" "ARTIFACT=" "WORK_DIR=$W" "REVIEW_FILE=$O/discover.json" "P_VERIFY=$T/p-cs-discover.md"
       recipe cs-unset "$T/cwd-discover" "WORK_DIR=$W" "REVIEW_FILE=$O/unset.json" "P_VERIFY=$T/p-cs-unset.md"
@@ -291,7 +305,7 @@ case_fourth_round_rejected() {
   want "같은 --out 5번째 exit · CLI 호출" "$(rc four-5) $(ncli four-5)" "19 0"
   [ -s "$O/v3.json" ] || add "상한 거부가 같은 --out 의 마지막 판정(v3.json)을 지웠다 — 미해결 보고의 근거가 사라진다"
   ( env -u FZ_WORK_DIR -u FZ_RUN_STATE -u FZ_GPT_ARTIFACT "HOME=$T/home" PYTHONDONTWRITEBYTECODE=1 \
-      python3 -B "$ROOT/scripts/gpt_rounds.py" status --work-dir "$W" < /dev/null ) > "$T/four-status.json" 2> "$T/four-status.err"
+      "$PYSYS" -B "$ROOT/scripts/gpt_rounds.py" status --work-dir "$W" < /dev/null ) > "$T/four-status.json" 2> "$T/four-status.err"
   st="$(led status "$T/four-status.json" plan/verify)"
   want "status plan/verify" "$st" "unresolved=True rounds_used=3"
   verdict fourth-round-rejected "$WHY" "1~3라운드 0 · 4번째 exit 19 budget-exhausted · CLI 0 · --out 없음 · 같은 --out 거부는 마지막 판정 보존 · status $st"
@@ -410,6 +424,7 @@ case_no_workdir() {
   local S="$T/runs-nowd" O="$T/o-nowd" sid="rounds-nowd-1" idx="" s="" d
   WHY=""
   mkdir -p "$O" "$T/cwd-nowd-a" "$T/cwd-nowd-b"
+  seed_state "$S"
   prompt nw-1; prompt nw-2
   GCWD="$T/cwd-nowd-a"
   GENV=("FZ_GPT_ARTIFACT=plan" "FZ_RUN_STATE=$S" "CLAUDE_CODE_SESSION_ID=$sid" "FZ_SHIM_OUTPUT=$VERIFY_JSON")
@@ -481,11 +496,13 @@ PY
   if [ -s "$T/mod-block.sh" ]; then
     printf '# Plan v1\n- guides/x.md 1줄 갱신\n' > "$T/mod-plan.md"
     sed -e "s#{WORK_DIR}#$W#g" -e "s#{PLAN_PATH}#$T/mod-plan.md#g" -e "s#{N}#1#g" "$T/mod-block.sh" > "$T/mod-run.sh"
+    mkshim mod
+    ( export FZ_SHIM_OUTPUT="$VERIFY_JSON"; shim_env_write "$T/sh-mod/shimbin/shim.env" ) || { echo "UNRUN  shim 지시 파일 쓰기 실패(mod)"; exit 2; }
     ( cd "$T" && env -u FZ_GPT_ARTIFACT -u FZ_GPT_RECALL -u FZ_GPT_ARTIFACT_VERSION -u FZ_WORK_DIR -u FZ_RUN_STATE \
         -u CLAUDE_CODE_SESSION_ID -u FZ_AUTONOMY -u CODEX_HOME -u FZ_GPT_CHOICE_DIR -u FZ_GPT_CALL_ID -u FZ_GPT_CALL_LABEL \
         -u FZ_GPT_POLICY_ROOT -u FZ_GPT_IDLE_SEC -u FZ_SHIM_EXIT -u FZ_SHIM_SLEEP \
-        "PATH=$CLIPATH" "HOME=$T/home" "CODEX_HOME=$T/home/.codex" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
-        "TMPDIR=$T/tmp" "FZ_RUN_STATE=$T/runs" "PYTHONDONTWRITEBYTECODE=1" "FZ_PLUGIN_ROOT=$ROOT" "FZ_SHIM_OUTPUT=$VERIFY_JSON" \
+        "PATH=$T/sh-mod/shimbin:$CLIPATH" "HOME=$T/home" "CODEX_HOME=$T/sh-mod/cli" "FZ_GPT_CHOICE_DIR=$T/sel" "FZ_TELEMETRY_DIR=$T/tel" \
+        "TMPDIR=$T/tmp" "FZ_RUN_STATE=$T/runs" "PYTHONDONTWRITEBYTECODE=1" "FZ_PLUGIN_ROOT=$ROOT" \
         /bin/bash "$T/mod-run.sh" < /dev/null ) > "$T/g-mod.out" 2> "$T/g-mod.err"
     echo $? > "$T/g-mod.rc"
     want "fz-modernize GPT 호출 블록 exit" "$(rc mod)" 0
@@ -630,7 +647,7 @@ case_grant_gate() {
   done
   want "1~3라운드 · 4번째(허용 없음) exit" "$(rc grant-1) $(rc grant-2) $(rc grant-3) $(rc grant-4)" "0 0 0 19"
   ( env -u FZ_WORK_DIR -u FZ_RUN_STATE -u FZ_GPT_ARTIFACT "HOME=$T/home" PYTHONDONTWRITEBYTECODE=1 \
-      python3 -B "$ROOT/scripts/gpt_rounds.py" grant --kind verify --artifact plan --reason "사용자: 한 번 더" --work-dir "$W" < /dev/null ) \
+      "$PYSYS" -B "$ROOT/scripts/gpt_rounds.py" grant --kind verify --artifact plan --reason "사용자: 한 번 더" --work-dir "$W" < /dev/null ) \
     > "$T/grant.out" 2> "$T/grant.err"
   g_rc=$?
   want "grant exit" "$g_rc" 0
@@ -641,7 +658,7 @@ case_grant_gate() {
   want "허용 뒤 · 그다음 exit · 그다음 CLI" "$(rc grant-5) $(rc grant-6) $(ncli grant-6)" "0 19 0"
   case "$(ncli grant-5)" in 0|"?") add "허용 뒤 호출이 CLI 를 부르지 않았다" ;; esac
   ( env -u FZ_WORK_DIR -u FZ_RUN_STATE -u FZ_GPT_ARTIFACT "HOME=$T/home" PYTHONDONTWRITEBYTECODE=1 \
-      python3 -B "$ROOT/scripts/gpt_rounds.py" status --work-dir "$W" < /dev/null ) > "$T/grant-status.json" 2> "$T/grant-status.err"
+      "$PYSYS" -B "$ROOT/scripts/gpt_rounds.py" status --work-dir "$W" < /dev/null ) > "$T/grant-status.json" 2> "$T/grant-status.err"
   st="$(PYTHONDONTWRITEBYTECODE=1 python3 -B -c 'import json,sys
 k=json.load(open(sys.argv[1]))["keys"]["plan/verify"]
 print("rounds_used=%s grants=%s r4=%s" % (k.get("rounds_used"), ",".join(g.get("state") for g in k.get("grants") or []), "+".join(k.get("rounds", {}).get("4", []))))' "$T/grant-status.json" 2>/dev/null || echo status-error)"

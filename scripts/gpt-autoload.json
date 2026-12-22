@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "rows": {
+    "0.173.0": {
+      "evidence": "gpt-autoload-0.173.0.json",
+      "evidence_sha256": "49cc96f98741cbd31111757d457a15006e1253801a8e30dcb27b9605247db26c",
+      "places": [
+        "gpt-home/AGENTS.md",
+        "gpt-home/config.toml",
+        "gpt-home/skills",
+        "home/.agents",
+        "w/.agents",
+        "w/.codex",
+        "w/AGENTS.md"
+      ],
+      "rollout_sha256": "6d9d80b3b8c13cdc94ff58dd033ebbfa19eacf2c45be5f41ddc7bc41c5c268bd"
+    }
+  }
+}

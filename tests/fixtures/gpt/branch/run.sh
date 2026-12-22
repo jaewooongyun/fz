@@ -10,7 +10,7 @@
 #                             기대 매핑(skip 18 off-user · run 0 · config 0 · ask 3 · skip 18 off-no-cli · 인증 없음이면 run · ask · config 자리가 모두
 #                             skip 18 off-no-auth · off 는 off-user · CLI 없음은 off-no-cli 그대로)인지 본다. 인증 없음 밖의 상태는 CLI 홈에 합성 인증 파일을 둔다
 #   tmpdir-claude-zero-calls  TMPDIR=<임시 홈>/.claude/x(있는 폴더)에서 정문 `gpt-call.sh independent-plan` → exit 11 · ~/.claude 메시지 ·
-#                             GPT 호출 0(기록 CLI 에 남는 것은 인증 판정의 `login status` 뿐) · 격리 폴더 미생성. GPT 홈 · 인증은 갖춰 둔다(다른 11 사유로 통과하지 않게)
+#                             GPT 호출 0(인증 판정은 CLI 를 부르지 않는다 — 기록 CLI 에 GPT 호출 줄 `exec …` 이 없다) · 격리 폴더 미생성. GPT 홈 · 인증은 갖춰 둔다(다른 11 사유로 통과하지 않게)
 #   all-consumers-use-common  GPT kind 를 실제로 부르는 스킬(`gpt_kinds.py callers` 의 JSON — kinds-callers 와 같은 판독기)마다
 #                             decide 또는 § 단계 실행 판정을 가리킨다 · fz-fix 에 `--gpt` opt-in 이 없다 · gpt-strategy 에 정본 절이 있다
 #   contract-order            fz-plan full 순서(B2b · F-468) — skills/fz-plan/SKILL.md 의 `### 실행 절차 (Lead)` 머리 뒤에서 각 토큰이 처음 나오는 줄이 이 순서다:
@@ -23,7 +23,7 @@
 # ⛔ 한계(all-consumers-use-common): 스킬 단위다 — SKILL.md + references 어디든 decide · § 단계 실행 판정이 한 번만 있어도 통과한다.
 #    그래서 자리별 회귀(예: fz-review 5.5 의 decide 줄만 지움)와 modules/ 쪽 GPT 자리(peer-review-tiers.md Tier 1 등)는 잡지 못한다 —
 #    호출 줄마다의 근접 검사는 B2b 몫이다
-# ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 가 든 폴더를 빼고 기록 CLI(../_shim/codex 로 위임)를
+# ⛔ 실제 GPT CLI · 사용자 홈 · 사용자 선택을 건드리지 않는다 — PATH 에서 실제 CLI 가 든 폴더를 빼고 기록 CLI(공용 도우미 ../_shim/shim_env.sh 의 홈 밖 shim 사본으로 위임)를
 #    앞에 붙인다. HOME · CODEX_HOME · FZ_GPT_CHOICE_DIR · FZ_TELEMETRY_DIR · TMPDIR 은 임시이고 FZ_AUTONOMY · 세션 id 는 명시한다.
 # ⛔ 음성 대조: 기준 트리(0e1353e — decide · 격리 폴더 자리 가드 · 공통 판정 배선 · Contract 순서가 없다)에 이 러너를 얹어 돌리면
 #    `gpt-branch: FAIL` · exit 1 이어야 한다(충돌 · exit 2 아님).
@@ -37,20 +37,24 @@ command -v python3 >/dev/null 2>&1 || { echo "UNRUN  python3 없음"; exit 2; }
 T0="$(mktemp -d)" || { echo "UNRUN  mktemp 실패"; exit 2; }
 T="$(cd "$T0" && pwd -P)" || { echo "UNRUN  임시 폴더 해석 실패"; exit 2; }
 trap 'rm -rf "$T"' EXIT
+# 공용 shim 도우미 — shim 사본(홈 밖) · 로컬 자동 로드 표 · 합성 CLI 홈. 기록 CLI 가 그 사본으로 넘긴다(셀은 CODEX_HOME 을 셀마다 정한다)
+. "$ROOT/tests/fixtures/gpt/_shim/shim_env.sh" || { echo "UNRUN  공용 shim 도우미를 읽지 못했다"; exit 2; }
+shim_env_setup "$T/shim" || { echo "UNRUN  공용 shim 도우미 준비 실패"; exit 2; }
 
-# ── PATH — 실제 CLI 가 든 폴더를 뺀다(bash · python3 · perl 은 남아야 한다). 'CLI 있음' 은 그 앞에 기록 CLI 폴더를 붙인다
-nocli_path() { local d out="" IFS=:; for d in $PATH; do [ -n "$d" ] && [ -x "$d/codex" ] && continue; out="${out:+$out:}$d"; done; printf '%s' "$out"; }
-NOCLI="$(nocli_path)"
-[ -z "$(PATH="$NOCLI"; command -v codex)" ] || { echo "UNRUN  CLI 없는 PATH 를 만들지 못했다"; exit 2; }
+# ── PATH — 시스템 폴더만(bash · python3 · perl 은 /usr/bin 에 있다). 사용자 python3 가 $HOME 아래 가상환경을 가리키는 얇은 사본이면 셀의 임시 HOME 에서
+#   깨지므로(decide 의 인증 판정 · 정문 resolver 가 126) 사용자 PATH 를 쓰지 않는다 — 실제 CLI 가 든 폴더도 자연히 빠진다.
+#   'CLI 있음' 은 그 앞에 기록 CLI 폴더를 붙인다
+NOCLI="/usr/bin:/bin:/usr/sbin:/sbin"
+[ -z "$(PATH="$NOCLI"; command -v codex)" ] || { echo "UNRUN  시스템 PATH 에 실제 CLI 가 있다 — CLI 없는 PATH 를 만들지 못했다"; exit 2; }
 { [ -n "$(PATH="$NOCLI"; command -v bash)" ] && [ -n "$(PATH="$NOCLI"; command -v python3)" ] && [ -n "$(PATH="$NOCLI"; command -v perl)" ]; } \
-  || { echo "UNRUN  CLI 없는 PATH 에 bash · python3 · perl 이 없다(같은 폴더)"; exit 2; }
+  || { echo "UNRUN  시스템 PATH 에 bash · python3 · perl 이 없다"; exit 2; }
 # 기록 CLI — 불릴 때마다 한 줄. 기록 파일 경로를 스크립트에 박아 둔다(런처가 HOME · CODEX_HOME 을 바꿔도 같은 파일이다)
 CALLS="$T/calls.log"
 mkdir -p "$T/fakebin"
 cat > "$T/fakebin/codex" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >> "$CALLS"
-exec /bin/bash "$ROOT/tests/fixtures/gpt/_shim/codex" "\$@"
+exec /bin/bash "$SHIM_BIN/codex" "\$@"
 EOF
 chmod +x "$T/fakebin/codex"
 CLIPATH="$T/fakebin:$NOCLI"
@@ -124,18 +128,20 @@ case_tmpdir_claude_zero_calls() {
   printf '# 요구\n격리 폴더 자리 가드 BRANCH-REQ-1\n' > "$d/requirement.md"
   : > "$CALLS"
   # 선택 없음 + 자율(get 4) — GPT 미사용 사전 게이트(18)를 지나 격리 폴더 자리 판정까지 온다
+  # CLI 홈 = 임시 홈의 .codex(합성 인증) — CODEX_HOME 을 비우면 인증 판정(gpt_iso.py auth-status)이 계정 DB 홈의 실제 CLI 홈을 본다(시험 표지 아래 10)
   ( cd "$d/repo" && env -u FZ_AUTONOMY -u CODEX_HOME -u FZ_GPT_CHOICE_DIR -u FZ_GPT_CALL_ID -u FZ_GPT_CALL_LABEL -u FZ_GPT_POLICY_ROOT \
-      -u FZ_GPT_IDLE_SEC "PATH=$CLIPATH" "HOME=$h" "CLAUDE_CODE_SESSION_ID=br-tmp" "FZ_AUTONOMY=autonomous" "FZ_TELEMETRY_DIR=$d/tel" \
+      -u FZ_GPT_IDLE_SEC "PATH=$CLIPATH" "HOME=$h" "CODEX_HOME=$h/.codex" "CLAUDE_CODE_SESSION_ID=br-tmp" "FZ_AUTONOMY=autonomous" "FZ_TELEMETRY_DIR=$d/tel" \
       "TMPDIR=$h/.claude/x" /bin/bash "$ROOT/scripts/gpt-call.sh" independent-plan --requirement "$d/requirement.md" \
       --arm gpt --run-id br-tmp --out-dir "$d/out" < /dev/null ) > "$d/stdout" 2> "$d/stderr"
   rc=$?
-  n="$(grep -cvx 'login status' "$CALLS")"   # 인증 판정(auth-check)의 login status 는 모델 호출이 아니다 — 그 밖의 줄이 GPT 호출이다
+  n="$(grep -c '^exec ' "$CALLS")"   # GPT 호출 = exec 계열 줄(인증 판정은 CLI 를 부르지 않는다 — login status 줄은 없다) · 판 확인 --version 은 세지 않는다
   iso="$(find "$h/.claude/x" -maxdepth 1 -name 'fz-gpt-iso.*' 2>/dev/null | wc -l | tr -d ' ')"
   [ "$rc" = 11 ] || add "exit 기대 11 · 실제 $rc"
   grep -qF '격리 폴더가 ~/.claude 아래에 생긴다' "$d/stderr" || add "~/.claude 메시지 없음 — stderr '$(head -c 240 "$d/stderr" | tr '\n' ' ')'"
-  [ "$n" = 0 ] || add "기록 CLI 의 GPT 호출 ${n}회(0 이어야 한다 · login status 제외)"
+  [ "$n" = 0 ] || add "기록 CLI 의 GPT 호출 ${n}회(0 이어야 한다)"
+  ! grep -q 'login status' "$CALLS" || add "기록 CLI 에 login status 호출이 있다(인증 판정은 CLI 를 묻지 않는다)"
   [ "$iso" = 0 ] || add "격리 폴더가 ~/.claude 아래에 남았다(${iso}개)"
-  verdict tmpdir-claude-zero-calls "$WHY" "exit 11 · ~/.claude 메시지 · GPT 호출 0(login status 제외) · 격리 폴더 미생성(GPT 홈 · 인증은 있다)"
+  verdict tmpdir-claude-zero-calls "$WHY" "exit 11 · ~/.claude 메시지 · GPT 호출 0 · login status 호출 0 · 격리 폴더 미생성(GPT 홈 · 인증은 있다)"
 }
 
 # ── all-consumers-use-common ───────────────────────────────────────

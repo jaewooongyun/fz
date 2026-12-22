@@ -1,8 +1,8 @@
 #!/bin/bash
 # GPT 독립 첫 패스 런처 계약 러너 (S13) — 가짜 CLI(../_shim/codex)로 scripts/gpt_independent.sh 의 격리 · 감사 · 종료 계약을 본다.
 #
-# ⛔ 실제 GPT CLI · 사용자 홈을 건드리지 않는다 — PATH 앞에 shim, HOME 은 셀마다 임시 "실제 홈"(그 아래 인증 파일 · config).
-#    rollout 은 shim 이 FZ_SHIM_ROLLOUT 으로 격리 홈에 넣는다 — deny 경로는 그 임시 홈의 realpath 로 만든다.
+# ⛔ 실제 GPT CLI · 사용자 홈을 건드리지 않는다 — PATH 앞에 홈 밖 shim 사본, HOME 은 셀마다 임시 "실제 홈"(그 아래 .codex = 합성 CLI 홈 — 인증 미끼 · config).
+#    rollout 은 아래 'rollout 감사 셀' 의 틀(roll)을 shim 앞 감싸개가 격리 홈 세션 루트에 넣는다 — 감사의 홈 경로는 그 임시 홈의 realpath 다.
 # ⛔ 실제 샌드박스 강제는 여기서 보지 않는다(가짜 CLI 라 강제가 없다) — 실 GPT CLI 로 재는 것은 tests/fixtures/gpt/os-deny/external.sh(게이트 전용 · 모델 호출 없음)다.
 # ⛔ Lead 세션의 GPT 모델·effort 선택이 argv 로 새지 않게 run() 은 env -u FZ_GPT_CHOICE_DIR · 고정 세션 id 로 돈다(CSID=… 로 셀마다 바꾼다) —
 #    런처가 선택 폴더를 임시 "실제 홈" 아래(.fz/gpt-choice)로 정하고, 선택 파일은 ⑫ 선택 셀의 세션 id 에만 둔다.
@@ -10,13 +10,49 @@
 #    GPT-CHOICE 줄 미전달 · --model 미지원)에서 FAIL 이어야 하는 셀(판별력): ① 의 모델·effort 0 · GPT-CHOICE · 격리 config 두 줄 · model 계열 줄 수,
 #    ② 의 모델·effort 0, ⑫ 의 sel argv · sel GPT-CHOICE · mdl 두 셀 · eff GPT-CHOICE · mbad · ebad 의 '거부한 쪽은 래퍼' · ebad exit.
 #    기준 런처로도 통과하는 셀(판별 셀 아님): sel exit · eff 전달 · mbad exit · mbad · ebad 의 GPT-CHOICE 없음 — 기준도 --effort 를 넘기고, --model 을 모르면 스스로 exit 10 이다
+#
+# ⛔ 격리 설계(F-1217 · 0.67.1) 아래의 shim 배선 — 공용 도우미 ../_shim/shim_env.sh 가 shim 을 홈 밖 임시 폴더로 복사해 PATH 맨 앞에 두고 합성 CLI 홈 ·
+#    로컬 자동 로드 표를 둔다. 래퍼는 CLI 를 env -i 허용 목록으로 띄우므로 셀의 FZ_SHIM_* 는 감싸개(SHIM_WRAP · SHIM_WRAP_TARGET=런처)가 shim 옆 지시
+#    파일로 넘긴다. CODEX_HOME 은 셀마다 임시 "실제 홈"의 .codex(합성 미끼 — 인증 · config)다 — ⛔ 지우지 않는다(지우면 격리 준비가 계정 DB 홈의
+#    실제 CLI 홈을 쓴다). 런처 run 마다 TMPDIR = 셀 폴더 tmp/(ISO · 상태 파일 · 런처 임시가 거기 생긴다 · 정리 = 그 TMPDIR 로 cleanup --iso).
+# ⛔ rollout 감사 셀 — 래퍼 사후 송신 스캔은 이번 호출 rollout 의 turn cwd 가 ISO 안이고 이 세션 계보(주 · parent_thread_id 가 주인 하위)일 것을
+#    요구한다. ISO 경로는 호출 때 정해지므로 roll() 은 @ISO@ · @CWD@ 자리표시를 쓴 틀을 만들고, shim 앞 감싸개 $T/pre/codex(홈 밖 · #!/bin/bash ·
+#    shim 사본을 절대 경로로 exec)가 호출 때 그 틀을 채워 shim 의 FZ_SHIM_SESSION_ROLLOUT(주) · FZ_SHIM_CHILD_ROLLOUTS(하위)로 넘긴다.
+#    turn 문맥은 허용 목록 꼴(:minimal read · ISO read · 망 끔) — '격리 미적용' 셀만 루트 read 꼴이다(gpt_iso.context_verdict)
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 L="${FZ_GPT_INDEPENDENT_UNDER_TEST:-$R/scripts/gpt_independent.sh}"
-export PATH="$R/tests/fixtures/gpt/_shim:$PATH"
 # ⛔ mktemp 결과를 따로 받는다 — `cd "$(mktemp -d)"` 는 mktemp 가 실패해도 `cd ""` 가 성공해(bash 3.2) 현재 폴더를 지운다
 T0="$(mktemp -d)" || { echo "mktemp 실패" >&2; exit 2; }; T="$(cd "$T0" && pwd -P)"; trap 'rm -rf "$T"' EXIT
+case "$T" in *[!A-Za-z0-9/._-]*) echo "UNRUN  임시 폴더 경로에 셸 · JSON 특수 글자가 있다(TMPDIR 을 바꾼다)"; exit 2 ;; esac
+. "$R/tests/fixtures/gpt/_shim/shim_env.sh" || { echo "UNRUN  공용 shim 도우미를 읽지 못했다"; exit 2; }
+shim_env_setup "$T/shim" || { echo "UNRUN  공용 shim 도우미 준비 실패"; exit 2; }
+PRE="$T/pre"; mkdir -p "$PRE/gen"; : > "$PRE/rolls"
+{ printf '#!/bin/bash\n'
+  printf '# shim 앞 감싸개 — rollout 틀(@ISO@ · @CWD@)을 호출 때 채워 shim 에 넘긴다(independent-arm 러너가 만든다)\n'
+  printf 'PRE=%q SHIM=%q\n' "$PRE" "$SHIM_BIN/codex"
+  cat <<'PREW'
+# 틀 목록 첫 줄 @NOROLL@ = rollout 을 남기지 않는 CLI 흉내(shim 은 CODEX_HOME 이 없으면 기본 rollout 을 쓰지 않는다)
+if [ "${1:-}" != "--version" ] && [ "${USER:-}" = fz ] && [ "$(/usr/bin/head -1 "$PRE/rolls")" = "@NOROLL@" ]; then exec /usr/bin/env -u CODEX_HOME "$SHIM" "$@"; fi
+if [ "${1:-}" != "--version" ] && [ "${USER:-}" = fz ] && [ -n "${CODEX_HOME:-}" ] && [ -s "$PRE/rolls" ]; then
+  iso="${CODEX_HOME%/gpt-home}" cwd="$(pwd -P)" i=0 kids=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    i=$((i + 1)); g="$PRE/gen/$$.$i.jsonl"
+    /usr/bin/sed -e "s|@ISO@|$iso|g" -e "s|@CWD@|$cwd|g" "$f" > "$g" || exit 96
+    if [ "$i" = 1 ]; then export FZ_SHIM_SESSION_ROLLOUT="$g"; else kids="$kids,$g"; fi
+  done < "$PRE/rolls"
+  [ -z "$kids" ] || export FZ_SHIM_CHILD_ROLLOUTS="${kids#,}"
+fi
+exec "$SHIM" "$@"
+PREW
+} > "$PRE/codex" && chmod 755 "$PRE/codex" || { echo "UNRUN  shim 앞 감싸개 작성 실패"; exit 2; }
+# ⛔ PATH = shim 앞 감싸개 : shim 사본 : 시스템 폴더 — 셀 HOME 이 임시 "실제 홈"이라 홈 아래 도구(사용자 python3 shim 처럼 $HOME 기준으로 도는 것)가
+#    깨지고, 래퍼는 홈 아래 PATH 항목을 CLI env 에서 뺀다. 런처 · 래퍼 · gpt_iso.py 는 시스템 python3 로 돈다(iso-wrapper 러너와 같은 꼴)
+export PATH="$PRE:$SHIM_BIN:/usr/bin:/bin:/usr/sbin:/sbin"
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1 || { echo "UNRUN  시스템 폴더의 python3 가 없거나 3.9 미만이다"; exit 2; }
+command -v codex | grep -qxF "$PRE/codex" || { echo "UNRUN  PATH 의 GPT CLI 가 shim 앞 감싸개가 아니다"; exit 2; }
 
 fail=0
 ok() { echo "PASS  $1"; }
@@ -43,14 +79,19 @@ echo a > "$IN/base/src/a.ts"; echo b > "$IN/head/src/a.ts"
 HREAL="$(cd "$H" && pwd -P)"
 mkdir -p "$H/dev/repo/src"; echo b > "$H/dev/repo/src/a.ts"   # --repo 로 여는 대상 저장소(실제 홈 아래 — macOS 저장소 모양)
 
-roll() {   # $1=파일 · $2=deny 여부(1/0) · 나머지=도구 호출 명령들 → rollout jsonl
-  local f="$1" deny="$2"; shift 2
-  python3 - "$f" "$HREAL" "$deny" "$@" <<'PY'
+SID="11111111-2222-3333-4444-555555555555"   # shim 기본 세션 id — 주 rollout 이름 · 하위 rollout 의 parent_thread_id
+roll() {   # $1=파일 · $2=허용 목록 꼴(1) | 루트 read 꼴(0 — 격리 미적용) · 나머지=도구 호출 명령들 → rollout 틀 jsonl(@ISO@ · @CWD@ 는 shim 앞 감싸개가 채운다)
+  #          CHILD=1 이면 하위 rollout(session_meta parent_thread_id = 주 세션) — 래퍼 사후 스캔이 이 세션 계보로 받는다
+  local f="$1" allow="$2"; shift 2
+  python3 - "$f" "$allow" "${CHILD:-}" "$SID" "$@" <<'PY'
 import json, sys
-f, home, deny, cmds = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4:]
-ents = ([{"path": {"type": "path", "path": home}, "access": "deny"}] if deny else []) + [{"path": {"type": "special", "value": {"kind": "root"}}, "access": "read"}]
-rows = [{"type": "session_meta", "payload": {"id": "x"}},
-        {"type": "turn_context", "payload": {"permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents}}}}]
+f, allow, child, sid, cmds = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4], sys.argv[5:]
+ents = [{"path": {"type": "special", "value": {"kind": "minimal"}}, "access": "read"}, {"path": {"type": "path", "path": "@ISO@"}, "access": "read"}]
+if not allow:
+    ents.append({"path": {"type": "special", "value": {"kind": "root"}}, "access": "read"})
+meta = {"id": "00000000-0000-7000-8000-000000000002", "parent_thread_id": sid, "cwd": "@CWD@"} if child else {"id": sid, "cwd": "@CWD@", "originator": "fz-shim"}
+rows = [{"type": "session_meta", "payload": meta},
+        {"type": "turn_context", "payload": {"cwd": "@CWD@", "permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents}, "network": {"enabled": False}}}}]
 for c in cmds:
     if c == "SPAWN" or c.startswith("SPAWN:"):
         args = json.dumps({"agent_type": c.split(":", 1)[1]}) if ":" in c else "{}"
@@ -63,7 +104,7 @@ open(f, "w", encoding="utf-8").write("\n".join(json.dumps(r, ensure_ascii=False)
 PY
 }
 roll "$T/r-ok.jsonl" 1 "cat requirement.md"
-roll "$T/r-sub.jsonl" 1 "cat head/src/a.ts"
+CHILD=1 roll "$T/r-sub.jsonl" 1 "cat head/src/a.ts"
 roll "$T/r-parent.jsonl" 1 "SPAWN" "cat diff.patch"
 roll "$T/r-claude.jsonl" 1 "cat /x/.claude/projects/p/a.jsonl"
 roll "$T/r-find.jsonl" 1 "find ~ -name '*.md'"
@@ -75,18 +116,24 @@ roll "$T/r-quoted.jsonl" 1 'cat "work dir/review-report.md"'
 roll "$T/r-pattern.jsonl" 1 "rg -n 'review-report\\.md' scripts"
 roll "$T/r-sq.jsonl" 1 "RAWINPUT:const r = await tools.exec_command({cmd:'cat review-report.md',max_output_tokens:2000});"
 
-run() {    # $1=셀 · $2=shim 출력 파일(없으면 빈 값) · $3=rollout 목록(쉼표) · 나머지=런처 인자 · CSID=세션 id(기본 = 선택 파일 없는 id) · HOMEX=임시 "실제 홈"(기본 $H)
+run() {    # $1=셀 · $2=shim 출력 파일(없으면 빈 값) · $3=rollout 틀 목록(쉼표 — 첫째 = 주 · 나머지 = 하위) · 나머지=런처 인자 · CSID=세션 id(기본 = 선택 파일 없는 id) · HOMEX=임시 "실제 홈"(기본 $H — CLI 홈 = 그 .codex) · TMPX=TMPDIR(기본 셀 tmp/)
   local name="$1" outf="$2" rolls="$3"; shift 3
-  local d="$T/c-$name"; mkdir -p "$d/out"
+  local d="$T/c-$name"; mkdir -p "$d/out" "$d/tmp"
   local body="ok"; [ -n "$outf" ] && body="$(cat "$outf")"
   local start; start=$(date +%s)
+  printf '%s\n' "$rolls" | tr ',' '\n' > "$PRE/rolls"
   local pg=(); [ -n "${PG:-}" ] && pg=(perl -e 'setpgrp(0, 0); open(my $f, ">", shift) or die; print $f $$; close $f; exec @ARGV' "$d/pgid")
-  ${pg[@]+"${pg[@]}"} env -u CODEX_HOME -u FZ_GPT_CHOICE_DIR HOME="${HOMEX:-$H}" CLAUDE_CODE_SESSION_ID="${CSID:-arm-no-choice}" \
-    FZ_TELEMETRY_DIR="$d/tel" FZ_SHIM_CAPTURE="$d/argv.json" FZ_SHIM_ENV_CAPTURE="$d/env.txt" \
-    FZ_SHIM_OUTPUT="$body" FZ_SHIM_ROLLOUT="$rolls" ${SLEEP:+FZ_SHIM_SLEEP="$SLEEP"} ${SLEEP:+FZ_SHIM_TAG="$RUNTAG-$name"} ${IGNORE_TERM:+FZ_SHIM_IGNORE_TERM=1} ${TMPX:+TMPDIR="$TMPX"} \
-    bash "$L" "$@" --arm A --run-id "$name" --out-dir "$d/out" > "$d/stdout" 2> "$d/stderr"
+  ${pg[@]+"${pg[@]}"} env -u FZ_GPT_CHOICE_DIR HOME="${HOMEX:-$H}" CODEX_HOME="${HOMEX:-$H}/.codex" TMPDIR="${TMPX:-$d/tmp}" CLAUDE_CODE_SESSION_ID="${CSID:-arm-no-choice}" \
+    SHIM_WRAP_TARGET="$L" FZ_TELEMETRY_DIR="$d/tel" FZ_SHIM_CAPTURE="$d/argv.json" FZ_SHIM_ENV_CAPTURE="$d/env.txt" \
+    FZ_SHIM_OUTPUT="$body" ${SLEEP:+FZ_SHIM_SLEEP="$SLEEP"} ${SLEEP:+FZ_SHIM_TAG="$RUNTAG-$name"} ${IGNORE_TERM:+FZ_SHIM_IGNORE_TERM=1} \
+    bash "$SHIM_WRAP" "$@" --arm A --run-id "$name" --out-dir "$d/out" > "$d/stdout" 2> "$d/stderr"
   echo $? > "$d/rc"; echo $(( $(date +%s) - start )) > "$d/secs"
+  : > "$PRE/rolls"
 }
+# 런처 하위 명령(iso · cleanup)을 셀 env 로 — $1=임시 "실제 홈" · $2=TMPDIR · 나머지=런처 인자(CLI 홈 = 그 홈의 .codex)
+lsub() { local h="$1" tp="$2"; shift 2; env HOME="$h" CODEX_HOME="$h/.codex" TMPDIR="$tp" bash "$L" "$@"; }
+# --keep-iso 로 남긴 ISO 정리 — 부모(셀 TMPDIR)를 TMPDIR 로 cleanup --iso(gpt_iso.py cleanup 은 부모 = 지금 TMPDIR 일 때만 지운다)
+isoclean() { [ -n "${1:-}" ] && [ -d "$1" ] && lsub "$H" "${1%/*}" cleanup --iso "$1" >/dev/null 2>&1; }
 rc() { cat "$T/c-$1/rc" 2>/dev/null || echo "?"; }
 called() { [ -s "$T/c-$1/argv.json" ] && echo 1 || echo 0; }
 count() { [ -s "$T/c-$1/argv.json" ] || { echo 0; return; }
@@ -107,6 +154,13 @@ gcount() { grep -c '^GPT-CHOICE ' "$T/c-$1/stderr" 2>/dev/null; }
 wfail() { grep -c "^GATE-FAIL(10): $2 " "$T/c-$1/out/A-$1.wrapper.log" 2>/dev/null; }   # $2=플래그 — 래퍼 로그의 그 플래그 거부 줄 수(로그가 없으면 빈 값)
 lfail() { grep -c '^INDEPENDENT-FAIL' "$T/c-$1/stderr" 2>/dev/null; }                 # 런처가 스스로 멈춘 줄 수
 
+# 격리 config 권한 표 — fsrows <config> <read|deny>: 그 값인 경로 키(따옴표 벗김 · 줄마다 하나). fsopen <config> <iso>: read 키 가운데 허용 목록 밖
+#   (`:minimal` · ISO 자신과 그 아래 · Homebrew 접두 밖) 수 — 허용 목록 프로필이면 0(설계: `:minimal` read + ISO read + Homebrew 접두 read 뿐)
+fsrows() { sed -n '/^\[permissions\.fz-iso\.filesystem\]$/,/^\[/p' "$1" 2>/dev/null | sed -n "s/^\"\(.*\)\" = \"$2\"\$/\1/p"; }
+fsopen() { local n=0 k; while IFS= read -r k; do case "$k" in ''|:minimal|"$2"|"$2"/*|/opt/homebrew|/usr/local) ;; *) n=$((n + 1)) ;; esac; done <<< "$(fsrows "$1" read)"; echo "$n"; }
+isostate() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2" 2>/dev/null || echo "-"; }   # $1=상태 파일 · $2=칸
+leftover() { find "$1" -maxdepth 1 \( -name 'fz-gpt-iso.*' -o -name '*.state.json' \) 2>/dev/null | wc -l | tr -d ' '; }   # $1=TMPDIR — 남은 ISO · 상태 파일 수
+
 # ① plan 정상 — 역할 본문 1회 · 격리 환경 · sandbox_mode 없음 · 산출 넷 · 잠금 · 격리 폴더 정리
 run plan "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" --snapshot "$IN/snap-ok" --keep-iso
 check "plan: exit 0" "$(rc plan)" 0
@@ -120,14 +174,18 @@ ISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-plan/env.txt")"
 [ -n "$ISO" ] && [ "$(sed -n 's/^HOME=//p' "$T/c-plan/env.txt")" = "$ISO/home" ] && ok "plan: CLI 는 격리 HOME · 격리 CODEX_HOME 으로 돈다" || no "plan: 격리 환경이 아니다 — $(tr '\n' ' ' < "$T/c-plan/env.txt")"
 CFG="$ISO/gpt-home/config.toml"
 [ "$(head -1 "$CFG" 2>/dev/null)" = 'default_permissions = "fz-iso"' ] && ok "plan: config 첫 줄 = default_permissions" || no "plan: config 첫 줄이 default_permissions 가 아니다"
-grep -q "^\"$HREAL\" = \"deny\"$" "$CFG" 2>/dev/null && grep -q "^\"$ISO\" = \"read\"$" "$CFG" && ok "plan: 실제 홈 deny · 격리 폴더 read" || no "plan: 권한 프로필에 홈 deny · 격리 read 가 없다"
+# ⛔ 옛 설계는 '실제 홈 deny + 루트 read' 였다 — 새 설계는 허용 목록(`:minimal` read · ISO read · Homebrew 접두 read · extends 없음 · 망 끔)이라 홈은
+#    줄 없이 읽히지 않는다. 판정: ISO read · :minimal read · 허용 목록 밖 read 0 · 임시 실제 홈 경로 키 0 · extends · :read-only 없음 · 망 끔
+PLAN_PERM="$(fsrows "$CFG" read | grep -cxF "$ISO")|$(fsrows "$CFG" read | grep -cxF ':minimal')|$(fsopen "$CFG" "$ISO")|$(grep -cF "\"$HREAL" "$CFG" 2>/dev/null)|$(grep -cE 'extends|:read-only' "$CFG" 2>/dev/null)|$(sed -n '/^\[permissions\.fz-iso\.network\]$/,/^\[/p' "$CFG" 2>/dev/null | grep -cx 'enabled = false')"
+check "plan: 허용 목록 프로필 — ISO read 1 · :minimal read 1 · 그 밖 read 0 · 임시 실제 홈 키 0 · extends/:read-only 0 · 망 끔 1" "$PLAN_PERM" "1|1|0|0|0|1"
 grep -q '^memories = false$' "$CFG" 2>/dev/null && grep -q '^model = "m-test"$' "$CFG" && grep -q '^model_reasoning_effort = "medium"$' "$CFG" \
   && ok "plan: memories 끔 · 최상위 model · model_reasoning_effort 두 줄 옮김" || no "plan: memories · model · model_reasoning_effort 줄"
 check "plan: 격리 config 의 model 계열 줄은 그 두 줄뿐(표 안의 줄은 옮기지 않는다)" "$(grep -c '^model' "$CFG" 2>/dev/null)" 2
 grep -q 'SECRET-TOKEN-XYZ' "$CFG" 2>/dev/null && no "plan: 실제 config 의 비밀 줄이 격리 config 로 샜다" || ok "plan: 실제 config 의 다른 줄은 옮기지 않는다"
 [ -L "$ISO/gpt-home/auth.json" ] && [ ! -L "$ISO/gpt-home/skills/fz-planner" ] && [ -f "$ISO/gpt-home/skills/fz-planner/SKILL.md" ] \
   && ok "plan: 인증은 링크 · 스킬은 사본" || no "plan: 인증 링크 · 스킬 사본"
-[ -f "$ISO/input/snapshot/snap-ok/consumer.ts" ] && ok "plan: 스냅샷을 격리 입력으로 복사" || no "plan: 스냅샷 복사 없음"
+# --repo 가 없으면 입력을 모은 폴더가 <ISO>/w 로 복제돼 cwd 가 된다(옛 <ISO>/input)
+[ -f "$ISO/w/snapshot/snap-ok/consumer.ts" ] && [ -f "$ISO/w/requirement.md" ] && ok "plan: 스냅샷 · 요구를 격리 작업 폴더(<ISO>/w)로 복사" || no "plan: 스냅샷 · 요구가 <ISO>/w 에 없다"
 for s in json md audit.json; do [ -s "$T/c-plan/out/A-plan.$s" ] && ok "plan: 산출 .$s" || no "plan: 산출 .$s 없음"; done
 check "plan: rollout 사본 1" "$(ls "$T/c-plan/out/A-plan.rollouts" 2>/dev/null | wc -l | tr -d ' ')" 1
 check "plan: 감사 격리 적용" "$(audit plan isolationApplied)" True
@@ -137,14 +195,23 @@ check "plan: 감사 적중 0" "$(audit plan hits)" "[]"
 check "plan: 감사 iso = --keep-iso 로 남긴 격리 폴더" "$(audit plan iso)" "$ISO"
 check "plan: 감사 sessionFile = 세션 ID 파일" "$(audit plan sessionFile)" "$T/c-plan/out/A-plan.json.session"
 check "plan: 세션 파일 = 세션 ID" "$(tr -d '[:space:]' < "$T/c-plan/out/A-plan.json.session" 2>/dev/null)" "11111111-2222-3333-4444-555555555555"
+# audit-sent-sha — 감사 sentSha256 = 래퍼가 실제로 보낸(가린) 프롬프트 ${OUT}.sent.txt 의 sha256(promptSha256 은 map 전 디스크 원문)
+SENT="$T/c-plan/out/A-plan.json.sent.txt"
+check "audit-sent-sha — 감사 sentSha256 = sha256(<out>.sent.txt) · sent.txt 있음" \
+  "$([ -s "$SENT" ] && echo 1 || echo 0)|$(audit plan sentSha256)" "1|$(shasum -a 256 "$SENT" 2>/dev/null | cut -d' ' -f1)"
+# launcher-iso-gone(--keep-iso 쪽) — 감사 isoState = <ISO>.state.json 이고 남아 있다(정리는 아래 cleanup --iso)
+check "launcher-iso-gone — --keep-iso: 감사 isoState = <ISO>.state.json · ISO · 상태 파일 있음" \
+  "$(audit plan isoState)|$([ -d "$ISO" ] && echo iso)|$([ -f "$ISO.state.json" ] && echo state)" "$ISO.state.json|iso|state"
 # ⑫ 격리 폴더 정리(cleanup — resume 교차 뒤 Lead 가 부른다). 이름 · gpt-home 이 맞을 때만 지우고, 아니면 아무것도 지우지 않는다
-bash "$L" cleanup --iso "$T" >/dev/null 2>&1; check "cleanup: 런처가 만든 이름이 아니면 exit 10" "$?" 10
+lsub "$H" "$T" cleanup --iso "$T" >/dev/null 2>&1; check "cleanup: 런처가 만든 이름이 아니면 exit 10" "$?" 10
 [ -d "$T/c-plan" ] && ok "cleanup: 거부한 폴더는 그대로다" || no "cleanup: 거부한 폴더가 지워졌다"
-mkdir -p "$T/fz-gpt-iso.Zz9Zz9"; bash "$L" cleanup --iso "$T/fz-gpt-iso.Zz9Zz9" >/dev/null 2>&1
+mkdir -p "$T/fz-gpt-iso.Zz9Zz9"; lsub "$H" "$T" cleanup --iso "$T/fz-gpt-iso.Zz9Zz9" >/dev/null 2>&1
 check "cleanup: 이름만 같고 gpt-home 이 없으면 exit 10" "$?" 10
-bash "$L" cleanup >/dev/null 2>&1; check "cleanup: --iso 가 없으면 exit 10" "$?" 10
-bash "$L" cleanup --iso "$ISO" >/dev/null 2>&1; check "cleanup: --keep-iso 로 남긴 격리 폴더 exit 0" "$?" 0
-[ -n "$ISO" ] && [ ! -e "$ISO" ] && ok "cleanup: 격리 폴더가 사라졌다" || no "cleanup: 격리 폴더가 남았다: $ISO"
+lsub "$H" "$T" cleanup >/dev/null 2>&1; check "cleanup: --iso 가 없으면 exit 10" "$?" 10
+# ⛔ 새 설계: cleanup --iso 는 gpt_iso.py cleanup 에 맡긴다 — 부모가 지금 TMPDIR 이어야 지운다(셀 TMPDIR 로 부른다). ISO · 상태 파일 둘 다 지운다
+lsub "$H" "$T" cleanup --iso "$ISO" >/dev/null 2>&1; check "cleanup: 부모가 지금 TMPDIR 이 아니면 지우지 않는다(exit 11 · ISO 그대로)" "$?|$([ -d "$ISO" ] && echo iso)" "11|iso"
+lsub "$H" "${ISO%/*}" cleanup --iso "$ISO" >/dev/null 2>&1; check "cleanup: --keep-iso 로 남긴 격리 폴더 exit 0(셀 TMPDIR)" "$?" 0
+check "launcher-iso-gone — --keep-iso: cleanup --iso 뒤 ISO · 상태 파일 0" "$([ -n "$ISO" ] && [ ! -e "$ISO" ] && echo 0 || echo 1)|$([ ! -e "$ISO.state.json" ] && echo 0 || echo 1)|$(leftover "$T/c-plan/tmp")" "0|0|0"
 
 # ② review 정상 — fz-reviewer 본문 1회 · base · head 복사 · 격리 폴더는 기본으로 지운다
 run review "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --base "$IN/base" --head "$IN/head"
@@ -155,6 +222,9 @@ check "review: fz-reviewer 본문 1회" "$(count review '# fz-reviewer — Code 
 check "review: --effort 없음 · 선택 없음 → argv 에 모델·effort 0" "$(leak review)" 0
 RISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-review/env.txt")"
 [ -n "$RISO" ] && [ ! -e "$RISO" ] && ok "review: 격리 폴더를 지웠다(--keep-iso 없음)" || no "review: 격리 폴더가 남았다: $RISO"
+# launcher-iso-gone(기본 쪽) — --keep-iso 없는 run 뒤 셀 TMPDIR 에 fz-gpt-iso.* · *.state.json 0(대조: ISO 가 그 TMPDIR 아래에 생겼었다)
+check "launcher-iso-gone — --keep-iso 없음: exit 0 · ISO 가 셀 TMPDIR 아래였다 · 남은 ISO · 상태 파일 0" \
+  "$(rc review)|$([ "${RISO%/*}" = "$T/c-review/tmp" ] && echo cell-tmp)|$(leftover "$T/c-review/tmp")" "0|cell-tmp|0"
 
 # ②-b 감사 입력 해시 · 런처 → 병합(S22) — 병합은 감사의 diff 해시로 stale 을 가린다. 손으로 만든 감사가 아니라 런처 실제 산출로 본다
 inp() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("inputs", {}).get(sys.argv[2], "-"))' "$T/c-$1/out/A-$1.audit.json" "$2" 2>/dev/null || echo "-"; }
@@ -190,6 +260,21 @@ for c in claude-link-repo claude-link-target-repo claude-link-file claude-link-t
   check "금지 입력($c): exit 15 · CLI 미호출 · ~/.claude 사유 줄 · 빈 stdout" \
     "$(rc $c)|$(called $c)|$(grep -cF '~/.claude 아래(에이전트 로그 · journal)' "$T/c-$c/stderr" 2>/dev/null)|$(wc -c < "$T/c-$c/stdout" | tr -d ' ')" "15|0|1|0"
 done
+# fake-home-11 — 요구 파일에 계정 DB 홈 경로(판정 집합 path 꼴)가 들면 GPT 를 부르기 전에 11 · shim 미호출(shim 사본 호출 수 그대로 · argv 캡처 없음).
+#   --repo 없음 · 있음 두 길 모두 — 런처가 문서 입력(요구 · 계약 · 지침 색인 · PR 메타) 원본을 make_iso 직후 preflight --kind input 으로 본다
+#   (격리 폴더 안 사본은 GPT 가 도구로 읽는다 — 프롬프트 map 만으로는 그 사본을 가리지 못한다).
+#   ⛔ 계정 DB 홈 경로는 셀 임시 파일에만 쓰고 찍지 않는다(python 이 pwd 로 메모리에서 쓴다)
+python3 -c 'import os, pwd, sys; open(sys.argv[1], "w").write("# 요구\n설정 파일 " + pwd.getpwuid(os.getuid()).pw_dir + "/notes.md 를 본다 REQ-MARK-7\n")' "$IN/fakehome.md"
+FH0="$(shim_env_ncalls)"
+run fake-home-11 "$HERE/sample-plan-ok.json" "" plan --requirement "$IN/fakehome.md"
+FH1="$(shim_env_ncalls)"
+check "fake-home-11 — 계정 DB 홈 경로가 든 요구(--repo 없음): exit 11 · shim 미호출(호출 수 그대로 · argv 없음)" \
+  "$(rc fake-home-11)|$((FH1 - FH0))|$(called fake-home-11)" "11|0|0"
+FH2="$(shim_env_ncalls)"
+run fake-home-11-repo "$HERE/sample-plan-ok.json" "" plan --requirement "$IN/fakehome.md" --repo "$H/dev/repo"
+FH3="$(shim_env_ncalls)"
+check "fake-home-11-repo — 같은 요구 · --repo 있음: exit 11 · shim 미호출 · 셀 TMPDIR 에 격리 폴더 · 상태 0" \
+  "$(rc fake-home-11-repo)|$((FH3 - FH2))|$(called fake-home-11-repo)|$(find "$T/c-fake-home-11-repo/tmp" -maxdepth 1 \( -name 'fz-gpt-iso.*' -o -name '*.state.json' \) 2>/dev/null | wc -l | tr -d ' ')" "11|0|0|0"
 # ③-b --repo 의 .claude · .fz-work 아래(링크면 대상 실경로) 직접 입력 · 폴더 입력 → exit 15 · CLI 미호출 · 저장소 사유 줄 · 빈 stdout.
 #      직접 입력은 격리 입력 폴더로 이름을 바꿔 복사되므로 권한 표 deny 도 rollout 감사도 보지 못한다 — 게이트가 막아야 한다.
 #      그대로인 칸: self-link(.claude → 저장소 자신 · .fz-work → 저장소의 부모)면 저장소 안 정상 입력은 통과 · --repo 가 없으면 이 규칙이 없다
@@ -281,30 +366,14 @@ check "f595-input-refs-zero — 저장소만 읽은 run(--repo) 은 0" "$(audit 
 roll "$T/r-headcmd.jsonl" 1 "head -1 $HREAL/dev/repo/src/a.ts"
 run f595-headcmd "$HERE/sample-review-ok.json" "$T/r-headcmd.jsonl" review --diff "$IN/diff.patch" --head "$IN/head" --repo "$H/dev/repo"
 check "f595-input-refs-command-name — 작업 폴더가 입력 폴더여도 명령 이름(head)은 입력 head/ 참조가 아니다(0)" "$(rc f595-headcmd)|$(audit f595-headcmd inputRefs)" "0|0"
-run f595-norollout "$HERE/sample-plan-ok.json" "" plan --requirement "$IN/requirement.md"
-check "f595-input-refs-unknown — rollout 이 없으면(추적 불가) \"unknown\" · exit 15(격리 미적용)" "$(rc f595-norollout)|$(audit f595-norollout inputRefs)" "15|unknown"
-#   --repo 가 있으면 작업 폴더가 저장소라 입력은 절대 경로로만 닿는다 — 가짜 CLI 앞에 호출 시점의 격리 폴더(CODEX_HOME 의 부모)로 rollout 을 쓰는 래퍼를 둔다
-mkdir -p "$T/isobin"; cat > "$T/isobin/codex" <<'WRAP'
-#!/bin/bash
-case "${1:-} ${2:-}" in "login status"*|"--version "*) exec "$F595_SHIM/codex" "$@" ;; esac
-if [ -n "${CODEX_HOME:-}" ]; then
-  mkdir -p "$CODEX_HOME/sessions/2026/09/28"
-  python3 - "$CODEX_HOME/sessions/2026/09/28/rollout-iso.jsonl" "$F595_HOME" "cat ${CODEX_HOME%/gpt-home}/input/snapshot/snap-ok/consumer.ts" <<'PY'
-import json, sys
-f, home, cmd = sys.argv[1:4]
-ents = [{"path": {"type": "path", "path": home}, "access": "deny"}, {"path": {"type": "special", "value": {"kind": "root"}}, "access": "read"}]
-rows = [{"type": "session_meta", "payload": {"id": "x"}},
-        {"type": "turn_context", "payload": {"permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents}}}},
-        {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": "tools.exec_command({cmd:" + json.dumps(cmd) + "})"}}]
-open(f, "w", encoding="utf-8").write("\n".join(json.dumps(r) for r in rows) + "\n")
-PY
-fi
-exec "$F595_SHIM/codex" "$@"
-WRAP
-chmod +x "$T/isobin/codex"
-PATH="$T/isobin:$PATH" F595_SHIM="$R/tests/fixtures/gpt/_shim" F595_HOME="$HREAL" \
-  run f595-abs "$HERE/sample-plan-ok.json" "" plan --requirement "$IN/requirement.md" --snapshot "$IN/snap-ok" --repo "$H/dev/repo"
-check "f595-input-refs-absolute — --repo 실행에서 격리 입력 폴더 절대 경로를 읽은 명령 1 · exit 0" "$(rc f595-abs)|$(audit f595-abs inputRefs)" "0|1"
+# ⛔ 새 설계: rollout 이 없으면 래퍼 사후 송신 스캔이 돌지 못해 12(GPT-LEAK-UNCHECKED · 결과 없음)로 먼저 닫는다 — 옛 '감사가 15(격리 미적용)' 는
+#    래퍼가 0 을 낼 수 없어 닿지 않는다. 감사 inputRefs 는 그대로 "unknown"(추적 불가)이다
+run f595-norollout "$HERE/sample-plan-ok.json" "@NOROLL@" plan --requirement "$IN/requirement.md"
+check "f595-input-refs-unknown — rollout 이 없으면(추적 불가) \"unknown\" · exit 12(래퍼 사후 스캔 불가 — 결과 없음)" "$(rc f595-norollout)|$(audit f595-norollout inputRefs)|$([ -e "$T/c-f595-norollout/out/A-f595-norollout.json" ] && echo out || echo no-out)" "12|unknown|no-out"
+#   --repo 가 있으면 작업 폴더가 저장소 사본이라 입력은 격리 io/input 의 절대 경로로만 닿는다 — 틀의 @ISO@ 를 shim 앞 감싸개가 호출 때 채운다
+roll "$T/r-f595abs.jsonl" 1 "cat @ISO@/io/input/snapshot/snap-ok/consumer.ts"
+run f595-abs "$HERE/sample-plan-ok.json" "$T/r-f595abs.jsonl" plan --requirement "$IN/requirement.md" --snapshot "$IN/snap-ok" --repo "$H/dev/repo"
+check "f595-input-refs-absolute — --repo 실행에서 격리 입력 폴더(<ISO>/io/input) 절대 경로를 읽은 명령 1 · exit 0" "$(rc f595-abs)|$(audit f595-abs inputRefs)" "0|1"
 # ④c 재귀 검색 규칙 문자열 단위 — /Users 경로(macOS 저장소 모양). ⛔ 파일을 만들지 않는다 — 실제 홈을 건드리지 않는다
 #    ④b 의 가짜 홈은 /Users 밖이라 옛 결함(/Users 아래 전부 적중)을 재현하지 못한다 — 규칙 블록을 직접 꺼내 잰다
 UNIT="$(python3 - "$L" <<'UPY'
@@ -413,11 +482,11 @@ check "하위 에이전트 끔: 감사 spawn 0" "$(audit rolesoff spawnAgent)" 0
 AOFF="$(sed -n '/^\[agents\]$/,/^\[/p' "$OISO/gpt-home/config.toml" 2>/dev/null | grep -c '^enabled = false$')"
 # F-436 — 격리 config 가 spawn 도구를 끈다(프롬프트 금지는 경계가 아니다)
 [ "$AOFF" = 1 ] && ok "f436-agents-disabled — 격리 config: [agents] enabled = false" || no "f436-agents-disabled — [agents] enabled = false 줄 $AOFF"
-rm -rf "$OISO"
+isoclean "$OISO"
 # ⑪-b 걷은 옵션 --gpt-agents(하위 에이전트 렌즈 opt-in) — 옛 호출을 조용히 받지 않는다. 정문은 레지스트리 removed_inputs 로
 #      '걷은 입력' 사유를 내고, 런처 직접 호출은 모르는 인자로 멈춘다 — 둘 다 exit 10 · CLI 미호출
 GG="$T/c-gone-gate"; mkdir -p "$GG/tel"
-env -u CODEX_HOME -u FZ_GPT_CHOICE_DIR HOME="$H" FZ_TELEMETRY_DIR="$GG/tel" FZ_SHIM_CAPTURE="$GG/argv.json" \
+mkdir -p "$GG/tmp"; env -u FZ_GPT_CHOICE_DIR HOME="$H" CODEX_HOME="$H/.codex" TMPDIR="$GG/tmp" FZ_TELEMETRY_DIR="$GG/tel" FZ_SHIM_CAPTURE="$GG/argv.json" \
   bash "$R/scripts/gpt-call.sh" independent-review --diff "$IN/diff.patch" --gpt-agents --arm A --run-id gone-gate --out-dir "$GG/out" > "$GG/stdout" 2> "$GG/stderr"
 echo $? > "$GG/rc"
 check "retired-option-gpt-agents — 정문: exit 10 · CLI 미호출 · 걷은 입력 사유 줄" \
@@ -458,73 +527,65 @@ check "규칙 레코드 → exit 11" "$(rc rulesrec)" 11
 check "규칙 레코드: CLI 미호출" "$(called rulesrec)" 0
 run rulesidx "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --rules-index "$IN/index.json"
 check "원문 색인 → exit 0" "$(rc rulesidx)" 0
-# ⑬e --deny 는 --repo 없이도 받고 권한 프로필 deny 에 들어간다(F7 — HOME 밖 작업 폴더)
+# ⑬e --deny 는 --repo 없이도 받는다(F7 — HOME 밖 작업 폴더). ⛔ 새 설계: 허용 목록 프로필이라 ISO 밖 --deny 는 줄 없이 이미 읽히지 않는다 —
+#     상태 denies 기록 covered_by = allow-list · config 에 그 원경로 키 0 · 허용 목록 밖 read 0(옛 '원경로 deny 줄' 의 새 꼴)
 run denyonly "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --deny "$IN/snap-ok" --keep-iso
 check "--deny(저장소 없이): exit 0" "$(rc denyonly)" 0
 DISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-denyonly/env.txt")"
-grep -qF "\"$(cd "$IN/snap-ok" && pwd -P)\" = \"deny\"" "$DISO/gpt-home/config.toml" 2>/dev/null && ok "--deny: 권한 프로필에 deny 가 있다" || no "--deny: 권한 프로필에 없다"
-[ -n "$DISO" ] && bash "$L" cleanup --iso "$DISO" >/dev/null 2>&1
-# ⑬j 격리 폴더의 실제 부모(TMPDIR 실경로)도 deny — 표준 임시 루트 밖 TMPDIR(Linux /tmp 포함)에서 형제 fz-gpt-iso.* 가 읽히지 않게.
-#     ⛔ 부모가 이미 deny 인 경로(HOME · /private/tmp)와 같으면 한 번만 넣는다 — 같은 키가 두 번이면 CLI 가 config 를 거부한다(TOML 중복 키)
+SNAPR="$(cd "$IN/snap-ok" && pwd -P)"
+check "--deny(ISO 밖): 상태 denies = allow-list · config 원경로 키 0 · 허용 목록 밖 read 0" \
+  "$(python3 -c 'import json,sys; print(",".join(d["covered_by"] for d in json.load(open(sys.argv[1]))["denies"]))' "$DISO.state.json" 2>/dev/null)|$(grep -cF "\"$SNAPR" "$DISO/gpt-home/config.toml" 2>/dev/null)|$(fsopen "$DISO/gpt-home/config.toml" "$DISO")" "allow-list|0|0"
+isoclean "$DISO"
+# ⑬j 표준 임시 루트 밖 TMPDIR — 형제 fz-gpt-iso.* 가 읽히지 않아야 한다. ⛔ 옛 설계는 부모 실경로 deny 줄을 넣었다 — 새 설계는 허용 목록이라 부모를
+#     열어 두는 read 가 없다: ISO 가 그 TMPDIR 바로 아래 · ISO read · 허용 목록 밖 read 0 · 부모 키 0 · 같은 키 두 번 0
 fskeys() { sed -n '/^\[permissions\.fz-iso\.filesystem\]$/,/^\[/p' "$1" 2>/dev/null | sed -n 's/^\(".*"\) = "[a-z]*"$/\1/p'; }   # $1=config — 권한 표의 경로 키
 mkdir -p "$T/usertmp"
 TMPX="$T/usertmp" run usertmp "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --keep-iso
-UISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-usertmp/env.txt")"
-[ "$(rc usertmp)" = 0 ] && [ -n "$UISO" ] && [ "${UISO%/*}" = "$T/usertmp" ] \
-  && grep -qxF "\"$T/usertmp\" = \"deny\"" "$UISO/gpt-home/config.toml" && grep -qxF "\"$UISO\" = \"read\"" "$UISO/gpt-home/config.toml" \
-  && ok "usertmp-parent-deny — 표준 밖 TMPDIR: 부모 실경로 deny · 격리 폴더 read" \
-  || no "usertmp-parent-deny — exit $(rc usertmp) · 격리 '${UISO:-없음}' · 부모 deny 줄 $(grep -cxF "\"$T/usertmp\" = \"deny\"" "$UISO/gpt-home/config.toml" 2>/dev/null)"
-[ -n "$UISO" ] && bash "$L" cleanup --iso "$UISO" >/dev/null 2>&1
+UISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-usertmp/env.txt")"; UCFG="$UISO/gpt-home/config.toml"
+check "usertmp-parent-closed — 표준 밖 TMPDIR: exit 0 · ISO 부모 = 그 TMPDIR · ISO read 1 · 허용 목록 밖 read 0 · 부모 키 0 · 중복 키 0" \
+  "$(rc usertmp)|$([ -n "$UISO" ] && [ "${UISO%/*}" = "$T/usertmp" ] && echo parent)|$(fsrows "$UCFG" read | grep -cxF "$UISO")|$(fsopen "$UCFG" "$UISO")|$(grep -cxF "\"$T/usertmp\" = \"deny\"" "$UCFG" 2>/dev/null)$(grep -cxF "\"$T/usertmp\" = \"read\"" "$UCFG" 2>/dev/null)|$(fskeys "$UCFG" | sort | uniq -d | wc -l | tr -d ' ')" \
+  "0|parent|1|0|00|0"
+isoclean "$UISO"
+# ⛔ 옛 설계는 TMPDIR = HOME 을 받아 홈 deny 한 줄로 합쳤다 — 새 설계는 격리 준비 사전 검사가 홈 아래 TMPDIR 을 거부한다(tmpdir-under-home · 11 · ISO 를 만들기 전)
 TMPX="$H" run usertmpdup "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --keep-iso
-VISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-usertmpdup/env.txt")"
-VDUP="$(fskeys "$VISO/gpt-home/config.toml" | sort | uniq -d | tr '\n' ' ')"
-[ "$(rc usertmpdup)" = 0 ] && [ "${VISO%/*}" = "$HREAL" ] && [ -z "$VDUP" ] && [ "$(grep -cxF "\"$HREAL\" = \"deny\"" "$VISO/gpt-home/config.toml" 2>/dev/null)" = 1 ] \
-  && ok "usertmp-dup-key — TMPDIR = HOME: 홈 deny 한 줄 · 중복 키 없음" \
-  || no "usertmp-dup-key — exit $(rc usertmpdup) · 격리 '${VISO:-없음}' · 중복 키 '${VDUP}' · 홈 deny 줄 $(grep -cxF "\"$HREAL\" = \"deny\"" "$VISO/gpt-home/config.toml" 2>/dev/null)"
-[ -n "$VISO" ] && bash "$L" cleanup --iso "$VISO" >/dev/null 2>&1
-#     ⛔ 부모가 --repo(read)와 같으면(TMPDIR = --repo) 부모 deny 를 넣을 수도(중복 키) 뺄 수도(형제 격리 폴더가 읽힌다) 없다 —
-#        조용히 건너뛰지 않고 CLI 를 부르기 전에 exit 11 로 멈춘다. --keep-iso 로 돌려 config 가 남았다면 부모 deny 가 있는지 본다. iso 하위 명령도 같은 자리다
+check "usertmp-home — TMPDIR = HOME: exit 11 · CLI 미호출 · 사유 tmpdir-under-home · 홈에 ISO 0" \
+  "$(rc usertmpdup)|$(called usertmpdup)|$(grep -c '^tmpdir-under-home: ' "$T/c-usertmpdup/stderr")|$(leftover "$H")" "11|0|1|0"
+# ⛔ 옛 설계는 TMPDIR = --repo 를 런처가 '부모가 --repo 와 같다' 로 멈췄다 — 새 설계는 격리 준비 사전 검사가 복제 원본 아래 TMPDIR 을 거부한다(tmpdir-under-source · 11)
 SR="$T/samerepo"; mkdir -p "$SR/src"; echo b > "$SR/src/a.ts"
 TMPX="$SR" run usertmprepo "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --repo "$SR" --keep-iso
-SOPEN=0; for c in "$SR"/fz-gpt-iso.*/gpt-home/config.toml; do [ -f "$c" ] && ! grep -qxF "\"$SR\" = \"deny\"" "$c" && SOPEN=$((SOPEN + 1)); done
-SMSG="$(grep -c '^INDEPENDENT-FAIL(11): 격리 폴더의 실제 부모가 --repo 와 같다' "$T/c-usertmprepo/stderr" 2>/dev/null)"
-[ "$(rc usertmprepo)" = 11 ] && [ "$(called usertmprepo)" = 0 ] && [ "$SMSG" = 1 ] && [ "$SOPEN" = 0 ] \
-  && ok "usertmp-repo-conflict — TMPDIR = --repo: exit 11 · CLI 미호출 · 충돌 줄 1 · 부모를 열어 둔 config 0" \
-  || no "usertmp-repo-conflict — exit $(rc usertmprepo) · CLI 호출 $(called usertmprepo) · 충돌 줄 ${SMSG:-0} · 부모를 열어 둔 config $SOPEN"
-for d in "$SR"/fz-gpt-iso.??????; do [ -d "$d" ] && bash "$L" cleanup --iso "$d" >/dev/null 2>&1; done
-SOUT="$(env -u CODEX_HOME HOME="$H" TMPDIR="$SR" bash "$L" iso --repo "$SR" 2> "$T/samerepo-iso.err")"; SRC=$?
-SLEFT="$(ls -d "$SR"/fz-gpt-iso.* 2>/dev/null | wc -l | tr -d ' ')"
-[ "$SRC" = 11 ] && [ -z "$SOUT" ] && [ "$SLEFT" = 0 ] && grep -q '^INDEPENDENT-FAIL(11): 격리 폴더의 실제 부모가 --repo 와 같다' "$T/samerepo-iso.err" \
-  && ok "usertmp-repo-conflict-iso — iso 하위 명령: exit 11 · 빈 stdout · 만들던 격리 폴더 0 · 충돌 줄" \
-  || no "usertmp-repo-conflict-iso — exit $SRC · stdout '${SOUT:-}' · 남은 격리 폴더 $SLEFT"
-for d in "$SR"/fz-gpt-iso.??????; do [ -d "$d" ] && bash "$L" cleanup --iso "$d" >/dev/null 2>&1; done
+check "usertmp-repo-conflict — TMPDIR = --repo: exit 11 · CLI 미호출 · 사유 tmpdir-under-source · 저장소에 ISO 0" \
+  "$(rc usertmprepo)|$(called usertmprepo)|$(grep -c '^tmpdir-under-source: ' "$T/c-usertmprepo/stderr")|$(leftover "$SR")" "11|0|1|0"
+SOUT="$(lsub "$H" "$SR" iso --repo "$SR" 2> "$T/samerepo-iso.err")"; SRC=$?
+check "usertmp-repo-conflict-iso — iso 하위 명령: exit 11 · 빈 stdout · 만들던 격리 폴더 0 · 사유 tmpdir-under-source" \
+  "$SRC|${SOUT:-}|$(leftover "$SR")|$(grep -c '^tmpdir-under-source: ' "$T/samerepo-iso.err")" "11||0|1"
 # ⑬k 격리 폴더만 만드는 하위 명령(iso) — 런처 밖 재녹화 러너(sprint-contract-format --live)가 메인 경로와 같은 한 벌을 부른다.
-#     계약: stdout = 격리 폴더 실경로 한 줄 · --repo 는 read · cwd 신뢰 · --deny 는 deny · 실패 = 0 이 아닌 종료와 빈 stdout · 정리는 부른 쪽(cleanup --iso)
-KISO="$(env -u CODEX_HOME HOME="$H" bash "$L" iso --repo "$H/dev/repo" --deny "$IN/snap-ok" 2>/dev/null)"; KRC=$?
+#     계약: stdout = 격리 폴더 실경로 한 줄 · 상태 파일 <ISO>.state.json(부른 쪽이 FZ_GPT_ISO_STATE 로 · --cd <ISO>/w) · --repo 는 <ISO>/w 사본(cwd) ·
+#     허용 목록 프로필 · 저장소 안 --deny 는 사본 경로 deny · 밖 --deny 는 줄 없음 · [projects.*] trust 없음 · 실패 = 0 이 아닌 종료와 빈 stdout · 정리는 부른 쪽
+#     ⛔ 옛 설계: 홈 deny · --repo 원경로 read · [projects."<repo>"] trust · --deny 원경로 deny — 새 설계에서 셋 다 사라졌다
+mkdir -p "$T/c-isosub/tmp"
+KISO="$(lsub "$H" "$T/c-isosub/tmp" iso --repo "$H/dev/repo" --deny "$IN/snap-ok" --deny "$H/dev/repo/src" 2>/dev/null)"; KRC=$?
 KCFG="$KISO/gpt-home/config.toml"
 KNAME=0; case "${KISO##*/}" in fz-gpt-iso.??????) [ "$(printf '%s\n' "$KISO" | wc -l | tr -d ' ')" = 1 ] && KNAME=1 ;; esac
-[ "$KRC" = 0 ] && [ "$KNAME" = 1 ] && [ "$(head -1 "$KCFG" 2>/dev/null)" = 'default_permissions = "fz-iso"' ] \
-  && grep -qxF "\"$HREAL\" = \"deny\"" "$KCFG" && grep -qxF "\"$KISO\" = \"read\"" "$KCFG" && grep -qxF "\"$(cd "$IN/snap-ok" && pwd -P)\" = \"deny\"" "$KCFG" \
-  && grep -qxF "\"$HREAL/dev/repo\" = \"read\"" "$KCFG" && grep -qxF "[projects.\"$HREAL/dev/repo\"]" "$KCFG" \
-  && [ -L "$KISO/gpt-home/auth.json" ] && [ -f "$KISO/gpt-home/skills/fz-architect/SKILL.md" ] && [ -d "$KISO/home" ] \
-  && ok "iso-subcommand — stdout 한 줄 = 격리 폴더 · 홈 deny · 격리 read · --deny · --repo read · 신뢰 · 인증 링크 · 스킬 사본" \
-  || no "iso-subcommand — exit $KRC · stdout '${KISO:-없음}'"
-[ "$KNAME" = 1 ] && [ -d "$KISO" ] && bash "$L" cleanup --iso "$KISO" >/dev/null 2>&1
-KOUT="$(env -u CODEX_HOME HOME="$H" bash "$L" iso --deny "$T/no-such-dir" 2>/dev/null)"; KRC=$?
+check "iso-subcommand — exit 0 · stdout 한 줄 = ISO · 상태 파일 · cd_iso = <ISO>/w · 사본 파일 · config 첫 줄 · ISO read · 그 밖 read 0 · 저장소 안 --deny 사본 deny · 원경로 키 0 · trust 0 · 인증 링크 · 스킬 사본 · 가짜 HOME" \
+  "$KRC|$KNAME|$([ -f "$KISO.state.json" ] && echo state)|$(isostate "$KISO.state.json" cd_iso)|$([ -f "$KISO/w/src/a.ts" ] && echo copy)|$(head -1 "$KCFG" 2>/dev/null)|$(fsrows "$KCFG" read | grep -cxF "$KISO")|$(fsopen "$KCFG" "$KISO")|$(fsrows "$KCFG" deny | grep -cxF "$KISO/w/src")|$(grep -cF "\"$HREAL" "$KCFG" 2>/dev/null)|$(grep -c '^\[projects\.' "$KCFG" 2>/dev/null)|$([ -L "$KISO/gpt-home/auth.json" ] && [ -f "$KISO/gpt-home/skills/fz-architect/SKILL.md" ] && [ -d "$KISO/home" ] && echo ok)" \
+  "0|1|state|$KISO/w|copy|default_permissions = \"fz-iso\"|1|0|1|0|0|ok"
+[ "$KNAME" = 1 ] && isoclean "$KISO"
+check "iso-subcommand — cleanup --iso(셀 TMPDIR) 뒤 ISO · 상태 파일 0" "$(leftover "$T/c-isosub/tmp")" 0
+KOUT="$(lsub "$H" "$T/c-isosub/tmp" iso --deny "$T/no-such-dir" 2>/dev/null)"; KRC=$?
 [ "$KRC" != 0 ] && [ -z "$KOUT" ] && ok "iso-subcommand-fail — 없는 --deny: 0 이 아닌 종료 · 빈 stdout" || no "iso-subcommand-fail — exit $KRC · stdout '${KOUT:-}'"
-# ⑬l claude-link-grid — ~/.claude · 저장소 .claude · .fz-work 가 링크면 권한 표에 대상 실경로 deny 가 든다(저장소 쪽 링크 경로 키는 그대로).
-#     홈 밖 대상은 홈 deny 가, 저장소 아래 대상은 저장소 read 가 열어 둔다. 링크 키만으로 대상이 막히는지는 실 CLI 측정 몫이다(os-deny external.sh).
-#     ⛔ 새 키는 --deny · 임시 루트 · 홈 · 다른 자리의 같은 대상과 겹칠 수 있다 — 같은 키가 두 번이면 실제 CLI 가 config 를 거부하는데
-#        가짜 CLI 는 config 를 읽지 않아 종료값으로 못 본다. 셀마다 같은 키 두 번 0 을 직접 단언한다(iso 하위 명령 · fskeys 재사용).
+# ⑬l claude-link-grid — ~/.claude · 저장소 .claude · .fz-work 가 링크 · 실폴더 · 깨진 링크일 때 격리 config 의 deny 줄.
+#     ⛔ 새 설계(허용 목록 · 저장소는 <ISO>/w 사본): ISO 밖은 줄 없이 읽히지 않는다 — 옛 '대상 실경로 deny · 저장소 링크 원경로 키 · 홈 deny' 는 사라졌다.
+#        남는 줄은 사본 안 자리뿐이다: 사본의 .claude · .fz-work(있으면 — 깨진 링크도) · 링크 대상이 저장소 안이면 그 대상의 사본 · 저장소 안 --deny 의 사본.
+#        ~/.claude 대상이 저장소 안이면(under-repo@home) 그 사본도 막아야 옛 뜻(Claude 로그를 GPT 가 못 읽는다)이 남는다
 #     꼴: dir 실폴더 · out 홈 · 저장소 밖 · in-home 홈 안 · under-repo 저장소 아래 · self 자기 자리(홈이면 홈 · 저장소면 저장소) · broken 없는 대상
-#         게이트 꼴 — 새 deny 가 저장소 read · 격리 부모와 겹치는 자리는 make_iso 전에 멈춘다: repo 홈 .claude → --repo(15) · tmp 홈 .claude → TMPDIR(11)
+#         게이트 꼴 — repo 홈 .claude → --repo(15 · 금지 입력) · tmp 홈 .claude → TMPDIR(11 · 격리 폴더 자리)
 #     자리: home · repo · fz(저장소 .fz-work) · both(홈 · 저장소 .claude 가 같은 대상) × --deny: none · same(대상 폴더를 --deny 로도 준다)
-#     ⛔ self 저장소 × same(--deny = --repo)은 넣지 않는다 — .claude 와 무관하게 입력끼리 read · deny 가 부딪는 꼴이다
-#     기대 'exit|대상 실경로 deny 줄|저장소 링크 키 줄|홈 deny 줄|같은 키|stdout' — config 가 없으면 '-'
+#     ⛔ 셀 폴더 이름에 홈 폴더 이름 낱말이 들면 TMPDIR 사전 검사(tmpdir-account-word)가 걸린다 — 셀 홈 = <셀>/hm(두 글자 — 마디 일치만)
+#     기대 'exit|<ISO>/w 아래 deny 줄(상대 · 정렬 · 쉼표)|ISO 밖 셀 원경로 키 수|같은 키|stdout' — config 가 없으면 '-'
 GL="$T/glink"
 glink() {
   local form="$1" place="$2" dny="$3" c="$GL/$1-$2-$3"
-  local h="$c/home" r="$c/repo" tmp="$c/tmp" tgt="" rl="$c/repo/.claude" links=() args=() out rc cfg tp nt="-" nl="-" nh="-" dup="" so=""
+  local h="$c/hm" r="$c/repo" tmp="$c/tmp" tgt="" rl="$c/repo/.claude" links=() args=() out rc cfg nw="-" no="-" dup="" so=""
   mkdir -p "$h/.codex" "$r/src" "$tmp"; echo '{}' > "$h/.codex/auth.json"
   case "$place" in home) links=("$h/.claude") ;; repo) links=("$rl") ;; fz) rl="$r/.fz-work"; links=("$rl") ;; both) links=("$h/.claude" "$rl") ;; esac
   case "$form" in
@@ -540,45 +601,46 @@ glink() {
   [ "$form" = broken ] || mkdir -p "$tgt"
   [ "$form" = dir ] || for l in "${links[@]}"; do ln -s "$tgt" "$l"; done
   [ "$dny" = same ] && args=(--deny "$tgt")
-  out="$(env -u CODEX_HOME HOME="$h" TMPDIR="$tmp" bash "$L" iso --repo "$r" ${args[@]+"${args[@]}"} 2> "$c/err")"; rc=$?
+  out="$(lsub "$h" "$tmp" iso --repo "$r" ${args[@]+"${args[@]}"} 2> "$c/err")"; rc=$?
   cfg="$out/gpt-home/config.toml"
   if [ -n "$out" ] && [ -f "$cfg" ]; then
-    tp="$(cd "$tgt" 2>/dev/null && pwd -P)" || tp="$tgt"; nt="$(grep -cxF "\"$tp\" = \"deny\"" "$cfg")"   # 없는 대상은 적은 경로 그대로(GL 은 실경로)
-    nl="$(grep -cxF "\"$rl\" = \"deny\"" "$cfg")"; nh="$(grep -cxF "\"$h\" = \"deny\"" "$cfg")"
+    nw="$(fsrows "$cfg" deny | sed -n "s|^$out/w/||p" | LC_ALL=C sort | tr '\n' ',' | sed 's/,$//')"
+    no="$(fskeys "$cfg" | tr -d '"' | grep -F "$c/" | grep -vcF "$out")"
     dup="$(fskeys "$cfg" | sort | uniq -d | tr '\n' ' ')"
   fi
   [ -n "$out" ] && so="bad"; case "$out" in "$tmp"/fz-gpt-iso.??????) [ -f "$cfg" ] && so="iso" ;; esac
-  check "claude-link-grid $form@$place/$dny" "$rc|$nt|$nl|$nh|$dup|$so" "$4"
+  check "claude-link-grid $form@$place/$dny" "$rc|$nw|$no|$dup|$so" "$4"
+  [ "$so" = iso ] && lsub "$h" "$tmp" cleanup --iso "$out" >/dev/null 2>&1
 }
 #     꼴         자리  --deny 기대
-glink dir        home none "0|0|0|1||iso"     # 실폴더 ~/.claude — 홈 deny 가 덮는다(제 줄 없음)
-glink dir        home same "0|1|0|1||iso"
-glink dir        repo none "0|1|1|1||iso"     # 저장소 실폴더 — 링크 키가 곧 대상 키(한 줄)
-glink dir        repo same "0|1|1|1||iso"     # --deny 가 같은 키 — 한 번
-glink out        home none "0|1|0|1||iso"
-glink out        home same "0|1|0|1||iso"
-glink out        repo none "0|1|1|1||iso"
-glink out        repo same "0|1|1|1||iso"
-glink in-home    home none "0|1|0|1||iso"
-glink in-home    home same "0|1|0|1||iso"
-glink in-home    repo none "0|1|1|1||iso"
-glink in-home    repo same "0|1|1|1||iso"
-glink under-repo home none "0|1|0|1||iso"     # 저장소 read 가 홈 deny 보다 구체적이다 — 대상 키가 없으면 열린다
-glink under-repo home same "0|1|0|1||iso"
-glink under-repo repo none "0|1|1|1||iso"
-glink under-repo repo same "0|1|1|1||iso"
-glink self       home none "0|1|0|1||iso"     # ~/.claude → ~ — 대상 줄 = 홈 deny 한 줄
-glink self       home same "0|1|0|1||iso"     # --deny ~ 도 한 번
-glink self       repo none "0|0|1|1||iso"     # .claude → 저장소 — 대상은 저장소 read 다. deny 를 넣으면 값이 다른 같은 키라 넣지 않는다
-glink broken     home none "0|0|0|1||iso"     # 없는 대상에는 deny 를 넣지 않는다
-glink broken     home same "11|-|-|-||"       # 없는 --deny — 격리 폴더를 만들기 전에 11
-glink broken     repo none "0|0|0|1||iso"
-glink broken     repo same "11|-|-|-||"
-glink out        fz   none "0|1|1|1||iso"     # 저장소 .fz-work 도 같은 규칙
-glink out        both none "0|1|1|1||iso"     # 두 자리가 같은 대상 — 키 한 줄
-glink out        both same "0|1|1|1||iso"
-glink repo       home none "15|-|-|-||"       # 금지 입력 게이트가 먼저다
-glink tmp        home none "11|-|-|-||"       # 격리 폴더 자리 게이트가 먼저다
+glink dir        home none "0||0||iso"                  # 실폴더 ~/.claude — ISO 밖(허용 목록) · 줄 없음
+glink dir        home same "0||0||iso"                  # --deny ~/.claude — ISO 밖 · 줄 없음(allow-list)
+glink dir        repo none "0|.claude|0||iso"           # 저장소 실폴더 — 사본 자리 한 줄
+glink dir        repo same "0|.claude|0||iso"           # --deny 가 같은 사본 키 — 한 번
+glink out        home none "0||0||iso"
+glink out        home same "0||0||iso"
+glink out        repo none "0|.claude|0||iso"           # 사본의 링크 자리 — 대상(저장소 밖)은 허용 목록 밖
+glink out        repo same "0|.claude|0||iso"
+glink in-home    home none "0||0||iso"
+glink in-home    home same "0||0||iso"
+glink in-home    repo none "0|.claude|0||iso"
+glink in-home    repo same "0|.claude|0||iso"
+glink under-repo home none "0|claude-data|0||iso"       # ~/.claude 대상이 저장소 안 — 사본에 복제되므로 그 사본을 막아야 한다
+glink under-repo home same "0|claude-data|0||iso"       # --deny 사본 경로
+glink under-repo repo none "0|.claude,claude-data|0||iso"   # 링크 대상이 저장소 안 — 대상의 사본도 막는다(설계: 링크면 사본 안 대상도)
+glink under-repo repo same "0|.claude,claude-data|0||iso"
+glink self       home none "0||0||iso"                  # ~/.claude → ~ — ISO 밖
+glink self       home same "0||0||iso"
+glink self       repo none "0|.claude|0||iso"           # .claude → 저장소 자신 — 링크 자리만(대상 = 뿌리 자신은 막지 않는다)
+glink broken     home none "0||0||iso"
+glink broken     home same "11|-|-||"                   # 없는 --deny — 격리 폴더를 만들기 전에 11
+glink broken     repo none "0|.claude|0||iso"           # 깨진 링크도 사본 자리는 막는다(lexists)
+glink broken     repo same "11|-|-||"
+glink out        fz   none "0|.fz-work|0||iso"          # 저장소 .fz-work 도 같은 규칙
+glink out        both none "0|.claude|0||iso"           # 두 자리가 같은 대상 — 사본 키 한 줄
+glink out        both same "0|.claude|0||iso"
+glink repo       home none "15|-|-||"                   # 금지 입력 게이트가 먼저다
+glink tmp        home none "11|-|-||"                   # 격리 폴더 자리 게이트가 먼저다
 # ⑬f head/ 결손 표시 — 변경 후 파일이 head/ 에 없으면 감사가 빠진 경로를 적는다(F14 · fail-visible)
 mkdir -p "$IN/head-empty"
 run headmiss "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --base "$IN/base" --head "$IN/head-empty"
@@ -638,17 +700,18 @@ LISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-last/env.txt")"
 check "last-choice-iso-cache — 실제 CLI 홈 캐시에 .last 모델 · 선택 폴더 쓰기 불가 → exit 0 · argv 에 .last 모델 · effort · GPT-CHOICE (session) · 격리 홈 캐시 사본 · 세션 파일 없음" \
   "$(rc last)|$(argc last 'model="m-last"')|$(argc last 'model_reasoning_effort=high')|$(gline last)|$(isocache "$LISO" "$T/home-last")|$(ls "$T/home-last/.fz/gpt-choice")" \
   "0|1|1|GPT-CHOICE model=m-last (session) effort=high (session)|copy|"
-[ -n "$LISO" ] && bash "$L" cleanup --iso "$LISO" >/dev/null 2>&1
+isoclean "$LISO"
 lastrun lastnc 0
 LISO="$(sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-lastnc/env.txt")"
 check "last-choice-iso-nocache — 실제 CLI 홈에 캐시 없음 · .last · 선택 폴더 쓰기 불가 → 지금처럼 config(argv 에 모델 · effort 0 · GPT-CHOICE config) · 격리 홈 캐시 없음" \
   "$(rc lastnc)|$(leak lastnc)|$(gline lastnc)|$(isocache "$LISO" "$T/home-lastnc")" "0|0|GPT-CHOICE model=m-test (config) effort=medium (config)|none"
-[ -n "$LISO" ] && bash "$L" cleanup --iso "$LISO" >/dev/null 2>&1
+isoclean "$LISO"
 # iso 하위 명령도 같은 make_iso 다 — 캐시가 있는 실제 CLI 홈이면 사본 · 없으면 없음
-KISO="$(env -u CODEX_HOME HOME="$T/home-last" bash "$L" iso 2>/dev/null)"; KISO_NC="$(env -u CODEX_HOME HOME="$T/home-lastnc" bash "$L" iso 2>/dev/null)"
+mkdir -p "$T/c-isolast/tmp" "$T/c-isolastnc/tmp"
+KISO="$(lsub "$T/home-last" "$T/c-isolast/tmp" iso 2>/dev/null)"; KISO_NC="$(lsub "$T/home-lastnc" "$T/c-isolastnc/tmp" iso 2>/dev/null)"
 check "last-choice-iso-subcommand-cache — iso 하위 명령: 실제 CLI 홈 캐시 → 격리 홈 사본 · 캐시 없음 → 없음" \
   "$(isocache "$KISO" "$T/home-last")|$(isocache "$KISO_NC" "$T/home-lastnc")" "copy|none"
-for d in "$KISO" "$KISO_NC"; do [ -n "$d" ] && bash "$L" cleanup --iso "$d" >/dev/null 2>&1; done
+for d in "$KISO" "$KISO_NC"; do isoclean "$d"; done
 run eff "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/diff.patch" --effort max
 check "--effort 명시 · review: exit 0 · 그대로 전달 · 모델 0" "$(rc eff)|$(argc eff 'model_reasoning_effort=max')|$(leak eff)" "0|1|1"
 check "--effort 명시: GPT-CHOICE (config · flag)" "$(gline eff)" "GPT-CHOICE model=m-test (config) effort=max (flag)"
@@ -666,6 +729,12 @@ for c in mbad ebad; do
   check "플래그 불량($c): 거부한 쪽은 래퍼(감사 wrapperExit 10 · 래퍼 로그에 $flg 거부 줄 1 · 런처 INDEPENDENT-FAIL 0)" \
     "$(audit $c wrapperExit)|$(wfail $c "$flg")|$(lfail $c)" "10|1|0"
 done
+
+# 끝 — 실제 CLI 가 아니라 shim 사본이 불렸다(호출 수 > 0) · 이 run 의 ISO 가 시스템 TMPDIR 에 생기지 않았다(셀 ISO 는 전부 셀 TMPDIR) —
+#   ⛔ 시스템 TMPDIR 의 fz-gpt-iso.* 전체 수는 동시에 도는 다른 러너가 바꾼다 — 상태 파일이 이 run 의 임시 폴더($T)를 가리키는 것만 센다
+SHIM_N="$(shim_env_ncalls)"; [ "$SHIM_N" -gt 0 ] && ok "shim-witness — shim 사본 호출 $SHIM_N" || no "shim-witness — shim 사본 호출 0"
+SYS_MINE=0; for st in "${TMPDIR:-/tmp}"/fz-gpt-iso.*.state.json; do [ -f "$st" ] && grep -qF "$T/" "$st" && SYS_MINE=$((SYS_MINE + 1)); done
+check "sys-tmpdir-iso — 시스템 TMPDIR 에 이 run 의 ISO 상태 파일 0" "$SYS_MINE" 0
 
 echo
 [ "$fail" -eq 0 ] && echo "independent-arm: 전건 통과" || echo "independent-arm: 실패 있음"
