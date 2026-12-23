@@ -68,11 +68,11 @@ metadata:
 
 > GPT self-reflexive verify Q5 단독 발견 — `${CODEX_HOME:-~/.codex}/skills/.system/` 활용.
 
-`${CODEX_HOME:-~/.codex}/skills/.system/` 아래 5개 system skill을 fz-gpt 호출 시 보조적으로 활용 가능:
+`${CODEX_HOME:-~/.codex}/skills/.system/` 아래 system skill을 fz-gpt 호출 시 보조적으로 활용 가능:
 
 | System Skill | 활용 시점 | fz-gpt 통합 |
 |------------|---------|------------|
-| **openai-docs** | preamble 표준 / GPT-6 best practices 참조 | verify/plan 서브커맨드 prompt 작성 시 |
+| **openai-docs** | preamble 표준 / 현행 모델 이전 · 프롬프트 지침 참조 | verify/plan 서브커맨드 prompt 작성 시 |
 | **skill-creator** | 새 GPT 스킬 생성 (메타 도구) | fz-gpt 자체 진화 (별도 사이클) |
 | **skill-installer** | GPT 스킬 install 자동화 | 새 fz-gpt 스킬 추가 시 |
 | **plugin-creator** | GPT plugin 생성 | 별도 영역 |

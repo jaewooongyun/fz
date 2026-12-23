@@ -4,7 +4,7 @@
 >
 > **Purpose**: GPT CLI(`exec`·`review` 서브커맨드)를 Bash 도구로 부를 때의 무한 hang / trusted directory 에러 / sandbox 무효화 / base mismatch 등을 방지하는 표준 절차. ⛔ **호출은 §8 정문(`scripts/gpt-call.sh <kind>`) 경유** — §1~§7 은 정문이 부르는 래퍼(`scripts/gpt-exec.sh`)가 내부에서 처리하는 교훈이며, 직접 호출 예시가 아니다.
 >
-> **Sources (last audited: 2026-12-23 — §5 · §8 의 격리 서술을 `scripts/gpt-exec.sh` · `scripts/gpt_iso.py` 와 대조):**
+> **Sources (last audited: 2026-12-23 — §5 · §8 의 격리 서술을 `scripts/gpt-exec.sh` · `scripts/gpt_iso.py` 와, §1 · §4 · §5 의 공식 사실을 각 줄의 페이지와 대조):**
 
 ## 목차
 
@@ -22,7 +22,7 @@
 
 **증상**: GPT CLI 0.124.0 이 `Reading additional input from stdin...`에서 무한 대기. 13분 hang 후에도 응답 없음.
 
-**원인**: Bash pipe 로 GPT CLI `exec` 를 부르면 stdin 이 열린 채 전달됨 → CLI 가 대화형 입력을 기대 → 무한 hang.
+**원인**: CLI 는 프롬프트 인자가 있어도 파이프로 이어진 stdin 을 추가 맥락으로 읽는다 [verified: https://learn.chatgpt.com/docs/non-interactive-mode 2026-12-23]. stdin 이 닫히지 않으면 입력의 끝을 기다리며 멈추고(위 증상), 내용이 있으면 프롬프트에 섞인다.
 
 **래퍼 처리**: `scripts/gpt-exec.sh` 는 review·exec·resume **모든** 호출 끝에 `< /dev/null` 을 붙여 stdin 을 닫는다. ⛔ 파이프로 CLI 를 직접 부르지 않는다(❌ `… "prompt" 2>&1 | tail -20` 은 hang).
 
@@ -52,11 +52,11 @@ fi
 
 **조건**: effort 가 아니라 입력 크기 · 호출 종류로 정한다(`modules/gpt-strategy.md` § 모델·effort 선택) — Plan 300줄+ 입력은 5-8분 소요(frontier 모델 · high effort 실측)이고, 독립 런처 · 심화 resume 도 오래 돈다. Bash foreground는 timeout 위험.
 
-**패턴**: `run_in_background: true` + `ScheduleWakeup`으로 비동기 처리.
+**패턴**: `run_in_background: true` 로 띄우고 완료 알림을 받는다. 무인 실행(`-p` · Agent SDK · CI · cloud)에서는 배경 명령이 기본 30분(글로 프롬프트를 준 `-p` 는 10분)에 끊기므로 긴 호출에 `timeout` 을 함께 준다(최대 2시간). 로컬 대화 세션에는 이 제한이 없다 [verified: https://code.claude.com/docs/en/tools-reference 2026-12-23].
 
 ## 5. ⛔ 신뢰 설정(`trust_level`)에 기대지 않는다
 
-정문 호출은 사용자 `config.toml` 의 `[projects.*]` · `trust_level` 을 격리 config 로 옮기지 않는다 — 신뢰를 켜면 저장소에 심은 `.codex/config.toml` 이 격리 폴더 밖을 열 수 있다(`scripts/gpt_iso.py` 의 `migrate_config`). 신뢰 줄을 넣어도 fz 호출은 달라지지 않는다.
+정문 호출은 사용자 `config.toml` 의 `[projects.*]` · `trust_level` 을 격리 config 로 옮기지 않는다 — 신뢰를 켜면 저장소에 심은 `.codex/config.toml` 이 격리 폴더 밖을 열 수 있다(`scripts/gpt_iso.py` 의 `migrate_config`). 신뢰 줄을 넣어도 fz 호출은 달라지지 않는다. CLI 의 `--trust` 도 쓰지 않는다 — `--ephemeral` 이어도 신뢰가 저장돼 다음 대화까지 이어진다 [verified: https://learn.chatgpt.com/docs/non-interactive-mode 2026-12-23].
 
 `--profile` 은 정문이 exit 10 으로 거부한다. 권한은 격리 config 의 권한 프로필 하나가 정한다(§8 격리 호출). git repo 밖 실행은 신뢰 설정이 아니라 `--skip-git-repo-check` 로 풀고, 래퍼가 자동으로 붙인다(§2).
 

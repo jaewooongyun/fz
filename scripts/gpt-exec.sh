@@ -335,7 +335,7 @@ fi
 if [ "$MODE" = "resume" ]; then
   [ -n "$PROMPT_FILE" ] || die 10 "resume 모드는 --prompt-file 필수"
   [ -n "$SCOPE_KIND" ] && die 10 "resume 모드에 review 스코프 플래그를 줄 수 없다"
-  [ "${#ADD_DIRS[@]}" -gt 0 ] && die 10 "resume 모드는 --add-dir 미지원 (GPT CLI resume 가 받지 않는다)"
+  [ "${#ADD_DIRS[@]}" -gt 0 ] && die 10 "resume 모드는 --add-dir 미지원 (이 래퍼가 넘기지 않는다 — 빼고 부른다. 대상 저장소 사본은 그대로 읽힌다)"
   [ -n "$SESSION_FILE" ] || die 10 "resume 모드는 --session-file 필수 (이전 exec/review 의 \${OUT}.session)"
   [ -s "$SESSION_FILE" ] || die 10 "세션 파일 없음/빈 파일: $SESSION_FILE"
   SESSION_ID="$(tr -d '[:space:]' < "$SESSION_FILE")"
@@ -894,7 +894,7 @@ if [ "$MODE" = "review" ]; then
   ( cd "$CLI_CWD" && "${CLI_ENV[@]}" "$CLI_EXE" exec review "${ARGS[@]}" "${SCOPE_ARGS[@]}" < /dev/null ) > "$LOG" 2>&1 &
   guard_wait $!
 elif [ "$MODE" = "resume" ]; then
-  # ⛔ resume 는 `-C`·`--add-dir` 를 받지 않는다 → review 와 같이 서브셸 cwd 전환. 프롬프트는 위 주입 단계에서 cd 전에 읽고 송신 전 검사에서 map 했다.
+  # ⛔ resume 뒤에는 `-C`·`--add-dir` 를 둘 수 없고 이 래퍼는 앞자리에도 넘기지 않는다 → review 와 같이 서브셸 cwd 전환. 프롬프트는 위 주입 단계에서 cd 전에 읽고 송신 전 검사에서 map 했다.
   ( cd "$CLI_CWD" && "${CLI_ENV[@]}" "$CLI_EXE" exec resume "${ARGS[@]}" -- "$SESSION_ID" "$SEND_PROMPT" < /dev/null ) > "$LOG" 2>&1 &
   guard_wait $!
 else

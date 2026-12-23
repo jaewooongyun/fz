@@ -310,9 +310,12 @@ AUTOLOAD_PLANT = (   # (자리 이름, 심을 파일 — ISO 상대, 꼴) — �
 #   AGENTS.md 자리마다 AGENTS.override.md 도 내어 송신 전 검사가 함께 본다
 AUTOLOAD_PLACES = tuple(sorted({place for place, _rel, _style in AUTOLOAD_PLANT}))   # 심는 자리 이름(중복 없이 · 정렬) — 심기 전 확인 · 증거 planted · autoload-check 대조
 AUTOLOAD_CONTROL = "gpt-home/AGENTS.md"   # 양성 대조 자리 — CLI 홈 전역 지침은 신뢰 · git 최상위와 무관하게 자동 로드된다. 시험 rollout 에 이 표지가 없으면 판독이 깨진 것이라 행을 쓰지 않는다 · 행 꼴도 이 자리를 요구한다
+ENV_POLICY = (("ignore_default_excludes", "false"), ("exclude", '["*PASS*","*CREDENTIAL*","*AUTH*"]'))   # env 거름(F-811 · F-1224) — (키, TOML 값)
 CLI_FIXED_ARGS = ("-c", 'default_permissions="fz-iso"',   # 세션 층 고정(D3 — 대상 사본 하위 층 설정 대비 보조 방어 · 5차 실측)
-                  "-c", "shell_environment_policy.ignore_default_excludes=false",
-                  "-c", 'shell_environment_policy.exclude=["*PASS*","*CREDENTIAL*","*AUTH*"]')   # env 거름 두 -c(F-811 · F-1224 — 늘 둔다)
+                  *(a for k, v in ENV_POLICY for a in ("-c", f"shell_environment_policy.{k}={v}")))   # env 거름 두 -c — 늘 둔다
+#   ⛔ 같은 거름을 build_config 가 격리 config.toml 에도 쓴다(F-1287). 막는 경우가 다르다 — `-c` 는 신뢰된 대상 저장소의
+#   .codex/config.toml 이 덮는 것을 막고, config.toml 은 `-c` 가 빠진 호출에서도 값을 고정한다(0.173.0 · 0.180.0 실측). 한쪽만 남기지 않는다.
+#   ⛔ CLI 가 `-c` 키 자체를 거부하면 이 두 겹으로도 호출은 실패한다(0.180.0 은 모르는 키에 rc 1) — 판을 올리기 전에 autoload-probe 로 본다
 #   ⛔ CLI 고정 인자 단일 출처 — gpt-exec.sh 는 `cli-args` 출력(한 줄에 argv 하나)으로 ARGS 를 만들고 자동 로드 시험도 이 튜플을 쓴다(시험이 재는
 #   호출 = 실제 송신 호출 · 같은 글이 두 곳에 적히지 않는다)
 AUTOLOAD_CLI_ARGS = (*CLI_FIXED_ARGS, "--skip-git-repo-check")
@@ -948,7 +951,8 @@ def map_denies(denies, iso: Path, src_top: str, work_sep: Optional[str], hb: Opt
 def build_config(iso: Path, profile: str, hb: Optional[str], deny_rows: list, top_lines: list, blocks: list) -> str:
     """격리 config.toml — 허용 목록 프로필(extends 없음). 실측 꼴: `:minimal` read(없으면 CLI 가 못 뜬다) · ISO read ·
     Homebrew 접두 read 와 HB_DENY_SUBS deny(없는 자리도) · /private/tmp · /private/var/tmp deny · gpt-home deny ·
-    gpt-home/skills read · deny_rows · 네트워크 끔 · memories 끔 · independent 면 하위 에이전트 끔(F-436).
+    gpt-home/skills read · deny_rows · 네트워크 끔 · memories 끔 · 승인 묻지 않음(0.180.0 은 exec 기본이 on-request — F-1287) ·
+    env 거름(ENV_POLICY) · independent 면 하위 에이전트 끔(F-436).
     ⛔ [projects.*] trust_level 을 쓰지 않는다(F-1226). ⛔ 같은 키 두 번 금지 — 같은 값이면 한 번, 다른 값이면 11.
     경로는 실경로 · 문자열은 json.dumps 로 인용한다(TOML basic string)."""
     fs = {}
@@ -975,7 +979,8 @@ def build_config(iso: Path, profile: str, hb: Optional[str], deny_rows: list, to
     def q(s: str) -> str:
         return json.dumps(s, ensure_ascii=False)
 
-    lines = ['default_permissions = "fz-iso"', *top_lines, "", "[features]", "memories = false"]
+    lines = ['default_permissions = "fz-iso"', 'approval_policy = "never"', *top_lines, "", "[features]", "memories = false"]
+    lines += ["", "[shell_environment_policy]", *(f"{k} = {v}" for k, v in ENV_POLICY)]
     if profile == "independent":
         lines += ["", "[agents]", "enabled = false"]   # 하위 에이전트를 구조로 끈다(F-436) — 독립 런처와 같다
     lines += ["", "[permissions.fz-iso.filesystem]", *(f"{q(k)} = {q(v)}" for k, v in fs.items())]
@@ -4729,8 +4734,8 @@ def cell_migrate_profile(c: Cell) -> None:
     c.check(top == ['model = "gpt-x"', 'model_reasoning_effort = "low"', 'model_verbosity = "high"'], "profile-overrides")
     c.check({"profile", "profiles"} <= skipped and blocks == [], "profile-not-moved")
     cfg = build_config(c.root / "fz-gpt-iso.zzzzzz", "wrapper", None, [], top, blocks)
-    c.check("[profiles" not in cfg and "profile =" not in cfg and "approval_policy" not in cfg and "danger" not in cfg
-            and "evil" not in cfg, "config-clean")
+    c.check("[profiles" not in cfg and "profile =" not in cfg and "danger" not in cfg and "evil" not in cfg
+            and cfg.count("approval_policy") == 1, "config-clean")   # 한 번 = build_config 의 고정 줄뿐(사용자 값은 옮기지 않는다)
     for key, src in (("quoted", 'profile = "a b"\nmodel = "gpt-top"\n[profiles."a b"]\nmodel = "gpt-q"\n'),
                      ("literal", "profile = \"x\"\nmodel = \"gpt-top\"\n[profiles.'x']\nmodel = \"gpt-q\"\n")):
         c.check(migrate_config(src)[0] == ['model = "gpt-q"'], key)
@@ -5113,6 +5118,20 @@ def cell_memories_off(c: Cell) -> None:
         c.check("memories = false" in st_table_lines(text, "[features]"), "features-" + name)
         c.check(len(re.findall(r"(?m)^[ \t]*memories[ \t]*=", text)) == 1, "once-" + name)
     c.detail["configs"] = len(texts)
+
+
+def cell_policy_two_layers(c: Cell) -> None:
+    """policy-two-layers ★ — env 거름 두 값과 승인 정책이 격리 config.toml 에 있고(승인 줄은 첫 표 머리 앞 — 뒤면 그 표의 키로 읽힌다),
+    같은 거름이 CLI_FIXED_ARGS 의 `-c` 에도 있다(F-1287 — 두 층이 막는 경우가 다르다). 기대값은 상수에서 만들지 않고 글로 적는다 —
+    상수가 비면 함께 비어 통과한다. 제거 probe = build_config 의 [shell_environment_policy] 줄 · approval_policy 줄 · CLI_FIXED_ARGS 의 거름."""
+    want = ["ignore_default_excludes = false", 'exclude = ["*PASS*","*CREDENTIAL*","*AUTH*"]']
+    for profile in ("wrapper", "independent"):
+        cfg = build_config(c.root / "fz-gpt-iso.zzzzzz", profile, None, [], ['model = "gpt-decoy"'], [])
+        c.check(st_table_lines(cfg, "[shell_environment_policy]") == want, "env-table-" + profile)
+        c.check('approval_policy = "never"' in cfg.split("\n[", 1)[0].splitlines(), "approval-top-" + profile)
+    pins = set(zip(CLI_FIXED_ARGS[::2], CLI_FIXED_ARGS[1::2]))
+    c.check({("-c", "shell_environment_policy." + w.replace(" = ", "=", 1)) for w in want} <= pins, "cli-pins")
+    c.detail["pins"] = len(pins)
 
 
 def cell_links(c: Cell) -> None:
@@ -6732,6 +6751,7 @@ SELFTEST_CELLS = {   # 이름(원장 CHECK 정본) → (셀 함수, 샌드박스
     "mailmap": (cell_mailmap, False),
     "fake-home-ids": (cell_fake_home_ids, False),
     "memories-off": (cell_memories_off, False),
+    "policy-two-layers": (cell_policy_two_layers, False),
     "links": (cell_links, False),
     "property": (cell_property, True),
     "decoys": (cell_decoys, True),

@@ -25,7 +25,7 @@ fz-review의 Phase 5 GPT 부분. **래퍼 review 모드 한 경로.**
 
 **정문 입력**: kind 마다 `scripts/gpt-kinds.json` 의 `inputs` 다(review: `--cd` · `--out` · `--base|--uncommitted|--commit` · 선택 `--title` · `--expected-branch`). `--schema` · `--ephemeral` 은 레지스트리 몫이라 넘기면 정문이 10 으로 거부한다. `--model` · `--effort` 는 보통 넘기지 않는다 — 세션 선택 > config 다(정본 `modules/gpt-strategy.md` § 모델·effort 선택)
 
-**공유 모듈**: `--add-dir` 는 **쓰기 가능 디렉토리**를 늘리는 플래그다(CLI help: *"Additional directories that should be writable"*). GPT 는 허용 목록 격리 프로필로 돌아 대상 저장소(`--cd`) git 최상위의 사본 · 도구 뿌리만 읽는다 — 사본 밖(홈 · 다른 저장소)의 공유 모듈은 읽지 못한다. 래퍼는 `--add-dir` 를 사본 안 자리로 바꿔 넘기고 사본 밖이면 11(adddir-outside)로 막는다. 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
+**공유 모듈**: `--add-dir` 는 **쓰기 가능한 작업공간 뿌리**를 더하는 플래그다. CLI 의 `resume` 은 그 앞에 둔 `--add-dir` 를 저장된 집합에 더한다 [verified: https://learn.chatgpt.com/docs/non-interactive-mode 2026-12-23] — 래퍼의 resume 모드는 받지 않는다(exit 10 · last audited: 2026-12-23 — 이 플래그만). GPT 는 허용 목록 격리 프로필로 돌아 대상 저장소(`--cd`) git 최상위의 사본 · 도구 뿌리만 읽는다 — 사본 밖(홈 · 다른 저장소)의 공유 모듈은 읽지 못한다. 래퍼는 `--add-dir` 를 사본 안 자리로 바꿔 넘기고 사본 밖이면 11(adddir-outside)로 막는다. 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
 
 **⚠️ `review`는 flag-only**: GPT CLI review 모드는 PROMPT positional을 받지 않는다 — 리뷰 대상 선택은 플래그(`--base`/`--uncommitted`/`--commit`)로만. 프롬프트 주입이 필요하면 review 모드 kind 가 아니라 exec 모드 kind(`gpt-call.sh verify` 형식, §verify)를 쓴다. 정문은 review 모드 kind 에 `--prompt-file` 을 받지 않고 래퍼는 review 에 프롬프트를 넘기지 않아 이 충돌을 구조적으로 막는다.
 

@@ -1,6 +1,6 @@
 # GPT 실행 전략
 
-> **Sources (last audited: 2026-09-21 — **인용 정합 축**(arxiv ID 형식 56종 이상 0 · 교차 파일 주장 일치 · 레지스트리 등재)):** `learn.chatgpt.com/docs/changelog` (구 `developers.openai.com` 308 리다이렉트 명시). ⛔ **원문 재조회는 포함하지 않았다** — 외부 페이지가 바뀌었는지는 이 감사의 범위 밖이다.
+> **Sources (last audited: 2026-12-23 — § 저장의 `/clear` 줄과 § resume 의 CLI 동작만 공식 페이지와 대조):**
 
 > fz-gpt SKILL.md 서브커맨드에서 참조. 공통 설정 (Base Branch / 모델·effort 선택 / Diff 크기 / CLI 모드).
 
@@ -119,7 +119,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set --model off                  
 `${FZ_GPT_CHOICE_DIR:-$HOME/.fz/gpt-choice}/${CLAUDE_CODE_SESSION_ID}` — 두 줄(`model=<slug|config>` · `effort=<level|config>`, off 면 두 줄 모두 `off`)이다. `set` 이 tmp+mv 로 원자 기록한다.
 
 - Claude Code `--resume` 은 같은 세션 id 를 유지한다(2026-09-30 실측: transcript `sessionId` 동일) → 선택이 유지된다
-- `/clear` 뒤 id 가 바뀌는지는 [미검증] — 바뀌면 다시 묻는 것이 정상이다
+- `/clear` 뒤에는 세션 id 가 바뀐다(Bash · PowerShell · 훅 — MCP 서버 프로세스는 처음 id 를 유지한다) [verified: https://code.claude.com/docs/en/env-vars 2026-12-23] — 새 세션과 같이 다룬다(아래 `.last`)
 - 파일은 정리하지 않는다(세션당 수십 바이트)
 - 이전 선택 `${FZ_GPT_CHOICE_DIR:-$HOME/.fz/gpt-choice}/.last` — GPT 를 켜는 `set`(모델 · config)이 세션 파일을 쓴 뒤 같은 두 줄을 남긴다(마지막 그런 `set` 값 · 기록 실패는 무시 — 세션 기록이 계약이다). `set --model off` 는 세션 파일만 쓰고 `.last` 를 그대로 둔다 — off 는 고른 그 세션에만 남는다. 새 세션의 `get` 이 묻기(exit 3) 자리에서만, 그 모델이 지금 `options` 목록(config · `models[]` — 모델 목록 캐시를 읽지 못하면 config 만)에 있을 때 이 값을 세션 파일로 복사해 exit 0 으로 낸다(복사하지 못해도 그 값을 낸다). 목록에 없으면 묻는다(3). 자율(4) · 저장 불가(5) · CLI 없음(off)은 그대로이고, 손상된 `.last` 는 없는 것과 같다(3). CLI 없음으로 자동 기록한 off 는 `.last` 에 남지 않는다
 
@@ -133,7 +133,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set --model off                  
 
 ### resume
 
-같은 결정 순서다 — 선택을 바꾼 뒤의 resume 은 새 값으로 돈다. 원래 모델로 이으려면 `--model` · `--effort` 플래그로 고정한다. 다른 모델로의 resume 을 CLI 가 거부하면 exit 12 로 드러난다 [미검증: 실제 CLI 스모크 전]. 독립 플래너 세션을 잇는 resume 교차(`modules/fz-gpt-subcommands-core.md` § verify)는 `CODEX_HOME` 만 격리 홈으로 바꾸므로 실제 홈의 세션 선택을 읽는다.
+같은 결정 순서다 — 명시한 선택을 바꾼 뒤의 resume 은 새 값으로 돈다. 값이 `config` 면 래퍼가 그 필드를 넘기지 않으므로 저장된 모델 · effort 가 남을 수 있다 — CLI 0.178.0 부터 `exec resume` 은 덮어쓰지 않은 값을 유지한다 [verified: https://learn.chatgpt.com/docs/changelog 2026-12-23]. 특정 모델로 이으려면 `--model` · `--effort` 플래그로 고정한다. 다른 모델로의 resume 을 CLI 가 거부하면 exit 12 로 드러난다 [미검증: 실제 CLI 스모크 전]. 독립 플래너 세션을 잇는 resume 교차(`modules/fz-gpt-subcommands-core.md` § verify)는 `CODEX_HOME` 만 격리 홈으로 바꾸므로 실제 홈의 세션 선택을 읽는다.
 
 ### 독립 런처
 
