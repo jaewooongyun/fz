@@ -137,12 +137,12 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | [개발과 릴리즈](docs/development.md) | fz 자체를 수정할 때의 절차 |
 | [CHANGELOG](CHANGELOG.md) · [릴리즈 노트](docs/releases/) | 판별 변경 이력. CHANGELOG 는 요점만 적고 자세한 내용은 릴리즈 노트에 둔다 |
 
-스킬, 에이전트, 모듈을 만들거나 고칠 때는 `guides/` 를 본다. 시작점은 [`skill-authoring.md`](guides/skill-authoring.md) 와 [`agent-team-guide.md`](guides/agent-team-guide.md) 다.
+스킬, 에이전트, 모듈을 만들거나 고칠 때는 `guides/` 를 본다. 시작점은 [`skill-authoring.md`](guides/skill-authoring.md) 와 [`agent-team-guide.md`](guides/agent-team-guide.md) 다. 새 모델이 나오면 [`model-migration.md`](guides/model-migration.md) 의 순서를 따른다.
 
 ---
 
-## What's New — v0.67.2
+## What's New — v0.68.0
 
-문서와 스킬 지시를 전부 대조해 찾은 어긋남 177건을 처분했다. 같은 사실은 정본 한 곳에만 두고 나머지는 그 자리를 가리킨다. 0.67.1 뒤에 남은 옛 GPT 호출 설명 24곳을 고치고, 쓰이지 않는 문서 8개를 지웠다. 줄 번호 인용 · 없는 파일 이름 · 끝난 실험에 기록하라는 지시 같은 꼴이 다시 생기면 이미 있던 검사가 잡는다.
+가이드를 지금 모델(Opus 5.6 · Sonnet 5.6)과 공식 문서에 맞췄다. 대조해 찾은 357건을 처분했고, 다음 모델이 나왔을 때 볼 자리와 순서는 새 가이드 [`model-migration.md`](guides/model-migration.md) 에 두었다. `/fz --batch` 는 이제 PR 을 열어도 되는 작업에만 쓴다.
 
-→ [릴리즈 노트](docs/releases/v0.67.2.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.68.0.md) · [CHANGELOG](CHANGELOG.md)
