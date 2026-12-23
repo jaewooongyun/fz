@@ -11,13 +11,13 @@
 
 ### Tier 2/3 실행 시퀀스 (Workflow)
 
-> TEAM(TeamCreate+SendMessage) → 네이티브 Workflow 전환 (Wave 4). Analyze 코어는 `workflows/peer-review.js`가 소유한다 (결정적 스크립트 — P2P SendMessage 없음). 규약: `guides/skill-authoring.md` §12.
+> Analyze 코어는 `workflows/peer-review.js`가 소유한다 (결정적 스크립트). 규약: `guides/skill-authoring.md` §12.
 
-0. **(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 로 끈다) GPT 독립 첫 패스 — Workflow 와 동시**(직전 `gpt-choice.sh decide` — `skip` 이면 띄우지 않고 병합은 `--gpt-unavailable` · `modules/gpt-strategy.md` § 단계 실행 판정): `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh peer-independent-review --evidence-root "${WORK_DIR}" --tier {5.5 에서 정한 Tier} --diff {review-surface.patch — 없으면 diff.patch} --base … --head … --deny "${WORK_DIR}" --requirement "${WORK_DIR}/review-perspective.md" --arm gpt --run-id peer --out-dir "${WORK_DIR}/gpt-independent" [--snapshot "${WORK_DIR}/target-ref"(있을 때)] [--pr-meta {pr-meta.json}] [--rules-index {원문 색인}]` 를 **Workflow 호출 전에** background 로 띄운다(정문이 GPT 전에 근거 폴더 결속(`--requirement` 바이트 == 폴더의 `review-perspective.md` 포함) · 슬롯 검사(브리프 결속 포함) — 거부면 CLI 호출 0 · 관점 · 의도 글 · `brief-check.json` · `target-ref/` 는 Gather 5.5 브리프가 슬롯 검사 전에 만든다 — `skills/fz-peer-review/SKILL.md`). 규칙 레코드(`projectRulesPath`)는 Workflow args 에만 준다 — 런처 `--rules-index` 는 지침 원문 색인이다(같은 파일을 넘기면 exit 11). 순서 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
+0. **(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 로 끈다) GPT 독립 첫 패스 — Workflow 와 동시**(직전 `gpt-choice.sh decide` — `skip` 이면 띄우지 않고 병합은 `--gpt-unavailable` · `modules/gpt-strategy.md` § 단계 실행 판정): `gpt-call.sh peer-independent-review` 를 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스 의 호출 줄 그대로(PR head 고정 트리 `--repo` 포함) **Workflow 호출 전에** background 로 띄운다(정문이 GPT 전에 근거 폴더 결속(`--requirement` 바이트 == 폴더의 `review-perspective.md` 포함) · 슬롯 검사(브리프 결속 포함) — 거부면 CLI 호출 0 · 관점 · 의도 글 · `brief-check.json` · `target-ref/` 는 Gather 5.5 브리프가 슬롯 검사 전에 만든다 — `skills/fz-peer-review/SKILL.md`). 규칙 레코드(`projectRulesPath`)는 Workflow args 에만 준다 — 런처 `--rules-index` 는 지침 원문 색인이다(같은 파일을 넘기면 exit 11). 순서 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 0.5. **준비** (Lead · `guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js && cmp -s {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js` 가 exit 0 일 때만 1 을 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
 1. **Workflow 호출** (Lead): `Workflow({ scriptPath: '{WORK_DIR}/peer-review.js', args: { diffPath, intentContext, reviewSurfacePatchPath, reviewSurfacePath, evidencePaths, basePath, deep, structuralContext, effort } })` — `intentContext` 는 `${WORK_DIR}/intent-context.md` 내용을 바이트 그대로(반환 `inputEcho.intentContext` 를 Curate 검사기 · 렌더가 그 파일과 대조한다) · `effort` 는 Gather 5.5 `mode-gate.json` 의 `effort.value`(lead-effort — null 이면 뺀다 · `modules/mode-gate.md` § effort) · `structuralContext`는 `modules/review-structural-axes.md`를 Read해 §3 축 + §4 경계 문구 + §6 craft 축(이 스킬 기본 · 롤백 때는 §3+§4 만)을 담는다 (미전달 시 구조 축 미적용) ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
-   - `deep=false` → **Tier 2 (Lite)**: Stage1 3-병렬(arch+quality+correctness) → **트리거 발화 시에만 Stage2 교차**. **3 또는 5-call**(null 재시도 시 최대 6/10). 발화 여부는 반환 `stage2Ran`·`stage2Trigger`. Confidence Matrix 미투표(Lead 단순 병합)
-   - `deep=true` → **Tier 3 (Full)**: +Stage2 교차(arch↔quality) +Stage3 counter DA, **기본 6-call**(부분 실패로 Stage2 생략 시 5, 재시도 시 최대 9). 권위 수치는 `metrics.agentCalls`
+   - `deep=false` → **Tier 2 (Lite)**: Stage1 3-병렬(arch+quality+correctness) → **트리거 발화 시에만 Stage2 교차**. 호출 수와 재시도 상한은 `modules/peer-review-tiers.md` 의 Tier 표와 그 아래 줄. 발화 여부는 반환 `stage2Ran`·`stage2Trigger`. Confidence Matrix 미투표(Lead 단순 병합)
+   - `deep=true` → **Tier 3 (Full)**: +Stage2 교차(arch↔quality) +Stage3 counter DA. 권위 수치는 `metrics.agentCalls`
    - ⛔ **`reviewSurfacePatchPath` 가 1차다.** `review-surface.patch`(gather 가 만드는 중복 커밋 제외분)가
      있으면 그것을 넘긴다 — 스크립트가 이를 **리뷰 대상**으로 쓰고 `diffPath` 를 부풀림 확인용 보조로 내린다.
      ⛔ **진단 파일만 넘기면 무력하다** — 렌즈는 Bash·git 이 없어 커밋 해시로 hunk 를 필터할 수 없고,
@@ -41,7 +41,6 @@
 
 > 산출물 계약(Confidence Matrix, origin severity 보정, confidence<80 미보고, dedup+투표)은 Synthesize Step에 보존 — Matrix·투표의 적용 Tier 는 `modules/peer-review-gates.md` § MergeContract § 9. metrics는 Lead가 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-peer-review 테이블에 기록(규약: `experiment-log.md` 머리 문단).
 > ⊕ `args.preserveLowConfidence`(기본 on — `false` 로 끈다)가 켜진 호출은 위 계약의 확신도 미달 항목을 버리지 않고 hold 로 둔다(`[후보 보존]` — `modules/peer-review-gates.md` §10).
-> ⚠️ **§5.7에 fz-peer-review 테이블이 아직 없다** (Wave 4가 `[Unreleased]` + 실 invoke 캘리브레이션 pending). 확산 임계 사전등록과 테이블 생성은 **별건** — 실 invoke 전에 처리해야 `확증 편향 방어`가 유지된다.
 
 ### 에이전트 출력 스키마
 
@@ -56,7 +55,7 @@ WHY: 이슈 수가 많으면 리뷰어 피로가 증가하고, 진짜 문제가 
 ### 방법 A — 기본 (Orchestrator 합성)
 
 ```
-├─ 3개 결과 JSON 로드 (review-arch + review-quality + gpt-challenger)
+├─ 결과 JSON 로드 (렌즈 셋 review-arch · review-quality · review-correctness + GPT)
 ├─ 이슈 중복 제거 (파일 + line_range overlap + perspective fuzzy match)
 ├─ 이슈 간 충돌 식별 ("확장성 부족" vs "오버엔지니어링")
 └─ (Tier 3) 초기 Confidence Matrix 생성 / (Tier 2) modules/peer-review-gates.md § MergeContract § 9 Tier 2 행 대로 Lead 병합
@@ -66,7 +65,7 @@ WHY: 이슈 수가 많으면 리뷰어 피로가 증가하고, 진짜 문제가 
 
 > ⚠️ 추가 ~$0.5-1.5, 시간 2-5분. `--deep`(=Tier 3) 시 사전 비용/시간 경고 표시.
 
-`deep=true`로 `peer-review.js` 호출 → Stage2(arch↔quality id-기반 교차 severity 조정 — correctness 불참, false_positive는 실측 인용 필수) + Stage3(review-counter DA — issues 반론 + strengths 도전)이 실행된다. SendMessage 실시간 멀티턴 수렴은 고정 1-pass 교차로 대체됨(충실도 trade-off — 은폐 말고 명시).
+`deep=true`로 `peer-review.js` 호출 → Stage2(arch↔quality id-기반 교차 severity 조정 — correctness 불참, false_positive는 실측 인용 필수) + Stage3(review-counter DA — issues 반론 + strengths 도전)이 실행된다. 교차는 고정 1-pass 다.
 
 **반환 소비 (Tier 3)**: `{ tier, reviews, issues, crossAdjustments, strengthChallenges, distribution, metrics }` — ⛔ `counter` 키는 **없다**(`peer-review.js` 상단 API 계약 주석). DA 산출은 `strengthChallenges`로 온다
 - `crossAdjustments{archOnPeers,qualityOnPeers}` → 교차 severity 조정을 Confidence Matrix에 반영. ⛔ `crossVerdict: contested`(두 렌즈 판정 갈림) 처리는 `modules/peer-review-gates.md` § MergeContract § 9

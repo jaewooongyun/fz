@@ -33,13 +33,13 @@
 
 ## 판정 기준
 
-| Reflection Rate | Verdict | 다음 단계 |
-|-----------------|---------|----------|
+| `gate=` 칸 | 판정 | 다음 단계 |
+|---------|------|----------|
 | `gate=deferred` | 통과 아님(F-977) | N · 비율 행으로 가지 않는다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다 |
-| N < 10 | `preliminary`(판정 보류) | 임계로 가르지 않고 표본을 더 모은다 — `modules/cross-validation.md § Reflection Rate threshold` |
-| >= 80% | `pass` | Gate 5 통과 → Phase 7 완료 |
-| 60% - 79% | `needs_work` | Phase 6 (재수정) |
-| < 60% | `fail` | Phase 6 (재수정, 2회 후 에스컬레이션) |
+| `gate=vacuous` | 셀 이슈가 없다(N=0) | 비율로 판정하지 않는다 — 위 체크리스트의 나머지 칸으로 닫는다 |
+| `gate=preliminary` | 판정 보류(표본 부족) | 임계로 가르지 않고 표본을 더 모은다 — `modules/cross-validation.md § Reflection Rate threshold` |
+| `gate=pass` | 임계 이상 | Gate 5 통과 → Phase 7 완료 |
+| `gate=fail` | 임계 미만 | Phase 6 (재수정 — 래더 한도 뒤 사용자 에스컬레이션) |
 
 ---
 
@@ -57,5 +57,5 @@
 ## 관련 모듈
 
 - `modules/cross-validation.md` — cross-model 검증 원칙
-- `modules/peer-review-tiers.md` — 이슈 severity 티어
+- `modules/peer-review-tiers.md` — 피어 리뷰의 4단계 티어(구성 · 비용)
 - `modules/fz-gpt-subcommands-core.md` — `validate` 서브커맨드 상세 (2026-05-27 모듈 분리로 경로 갱신)

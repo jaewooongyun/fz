@@ -1,7 +1,7 @@
 # Peer Review Verification Gates
 
-Synthesize 단계에서 실행하는 9가지 검증 게이트.
-4.4 → 4.4-A → 4.5 → 4.6 → 4.6.5 → 4.7 → **4.7-S** → 4.7-A (+ Origin Verification) → 4.8 → 4.9 순서로 적용. 게이트 통과 후 CHECKPOINT 저장.
+Synthesize 단계에서 실행하는 검증 게이트.
+4.4 → 4.4-A → 4.5 → 4.6 → 4.6.5 → 4.7 → **4.7-S** → 4.7-A (+ Origin Verification) → 4.8 → 4.9 → 4.10 순서로 적용. 게이트 통과 후 CHECKPOINT 저장.
 
 ## 목차
 
@@ -475,7 +475,7 @@ GOOD (Gate 4.9 적용):
 ## Session-added Assets Application (Checkpoint 직전)
 
 > `modules/review-checks.md` 검증 4-O(fz-review)에서 이식. ⛔ 새 게이트가 아니다 — Checkpoint 절차의 한 항목이다.
-> ⚠️ *[candidate: evidence 1 session. 활성 강제 X — 5 sessions 후 결정]*
+> ⚠️ *[candidate: evidence 1 session — 참고 관찰 · 판정에 넣지 않는다]*
 
 **발동**: 이 세션에서 메모리·스킬·가이드·모듈을 **추가 또는 수정**한 경우.
 
@@ -485,7 +485,7 @@ GOOD (Gate 4.9 적용):
 3. 미적용 → **관찰 기록** `missed_session_asset` — ⛔ **severity를 부여하지 않는다.** Lead가 작성만 하고 적용 안 한 사실을 리포트 "관찰 사항"에 남긴다
 ```
 
-⛔ **severity 미부여 이유**: 이 항목은 표본 1건 candidate다. severity를 붙이면 `major`가 verdict에 반영되어 **"활성 강제 X"라고 선언한 규칙이 즉시 판정을 바꾼다** — `guides/prompt-optimization.md §4`의 "체크리스트 행 추가 반사" 안티패턴이다. 5 sessions 관측 후 승격 시 비로소 severity를 논한다.
+⛔ **severity 미부여 이유**: 이 항목은 표본 1건 candidate다. severity를 붙이면 `major`가 verdict에 반영되어 **참고 관찰이라고 선언한 규칙이 즉시 판정을 바꾼다** — `guides/prompt-optimization.md §4`의 "체크리스트 행 추가 반사" 안티패턴이다. 승격하려면 원장 항목(`modules/promotion-ledger.md`)부터 만들고, 그때 severity를 논한다.
 
 왜: 자산을 만드는 것과 그 자산으로 자기 작업을 검증하는 것은 **비대칭**이다. 작성이 적용을 보장하지 않는다.
 ⛔ 이 검사는 *이번 세션에 추가된* 자산만 본다 — 이전 세션의 자산 미적용은 대상이 아니다(그건 해당 자산 자체의 트리거 소관).
@@ -652,7 +652,7 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 - ⛔ GPT 독립 입력이 없으면 사유(`--gpt-unavailable`)를 요구한다 — 없으면 exit 2. 조용히 Claude 단독으로 병합하지 않는다
 - ⛔ 오염 표시(`contaminated` · `contamination`)가 붙은 GPT 입력은 거부한다 — 독립 첫 패스가 아니다(AC-2)
 - craft 항목(`craftAxis`)은 결함과 같은 그룹에 넣지 않는다 — 별 채널이다
-- ⛔ 입력 계약을 어기면 거부한다(exit 1) — severity 는 네 값 · confidence 는 0-100 숫자(생략 가능) · 후보 id 는 겹치지 않는다(`reviews` 입력은 겹친 id 에 렌즈를 붙여 가른다) · verdict 는 §6 네 종류이고 대상이 Claude 후보에 있다. 알아보지 못하는 형태(`findings`·`issues` 배열이 없는 GPT 입력 · 그 배열이 없는 리뷰)는 exit 2 — 0건으로 세지 않는다
+- ⛔ 입력 계약을 어기면 거부한다(exit 1) — severity 는 네 값 · confidence 는 0-100 숫자(생략 가능) · 후보 id 는 겹치지 않는다(`reviews` 입력은 겹친 id 에 렌즈를 붙여 가른다) · verdict 는 §6 표의 값이고 대상이 Claude 후보에 있다. 알아보지 못하는 형태(`findings`·`issues` 배열이 없는 GPT 입력 · 그 배열이 없는 리뷰)는 exit 2 — 0건으로 세지 않는다
 
 회귀: `--self-test` · `--check-fixture tests/fixtures/peer-review/tier2-merge`(기대 후보 수 · 그룹 수는 그 폴더의 `merge-expect.json`)
 
@@ -669,8 +669,7 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 
 ⛔ **경량은 절차 생략이지 검증 생략이 아니다** — 형제 4스킬(`fz-plan`·`fz-review`·`fz-code`·`fz-modernize`)이 쓰는 같은 규율이다.
 
-> 신설 근거(S8 파일럿): Coverage Gate 가 `### 4. Confidence Matrix 출력` 안에 있는데 Tier 0 은 그
-> Matrix 를 건너뛴다 — **게이트가 경량 경로가 지나가지 않는 자리에 있었다.** 실제로 미발화해 이슈 2건이 분모 없이 나갔다("형제 N곳"→실제 분포는 달랐다 · "PR 구성 문제"→최근 PR 대부분이 같은 구성이었다).
+> Coverage Gate 는 Confidence Matrix 와 따로 돈다 — Tier 0 은 Matrix 를 건너뛰므로 거기에 묶으면 이슈가 분모 없이 나간다(S8 파일럿 실측 2건).
 
 | 게이트 | Tier 0/1 | 근거 |
 |---|:---:|---|
@@ -686,7 +685,5 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 
 ⛔ **"미적용"과 "생략"을 구분한다** — 전자는 설계, 후자는 누락(§ MergeContract § 2 `skipped`/`failed` 와 같은 규율). "미수행" 으로 뭉뚱그리면 빠뜨린 것인지 원래 없는 것인지 알 수 없다.
 
-**값싼 자가 점검** — 리포트 전에 자기 서술을 훑는다. 아래가 있으면 분모를 댄다:
-`N곳` · `N개` · `전부` · `나머지는` · `~뿐` · `0건` · `형제 N/N` · `유일` · `이것만`
-⚠️ `cross-validation.md` § Coverage Gate 트리거 어휘의 **미러** — 재정의하지 않는다.
+**값싼 자가 점검** — 리포트 전에 자기 서술을 훑는다. `modules/cross-validation.md` § Coverage Gate 의 트리거 어휘가 있으면 분모를 댄다. `유일` · `이것만` · `형제 N/N` · `0건` 처럼 같은 뜻으로 쓴 말도 함께 본다.
 

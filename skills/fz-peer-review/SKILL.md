@@ -33,7 +33,7 @@ metadata:
 > Gather → Analyze → Challenge → Synthesize → Deliver
 
 - **9개 관점**: Architecture Decision, Extensibility, Over-Engineering, Functional Decomposition, Modern API, Dependency Impact, **Refactoring Completeness**, **Concurrency Safety** (동시성 코드 포함 시), **Requirements Alignment**
-- **3-렌즈**: review-arch + review-quality + review-correctness (Tier 2/3에서 **전부 opus** — `peer-review.js`가 모델 single source) + GPT challenger(**Tier 1·2·3 상시** — SSOT는 `modules/peer-review-tiers.md` § Tier 구성 표. Tier 0은 `--gpt` 시 Tier 1 전환)
+- **3-렌즈**: review-arch + review-quality + review-correctness (Tier 2/3에서 **전부 opus** — `peer-review.js`가 모델 single source) + GPT 독립 리뷰어(**Tier 1·2·3 상시** · `--no-gpt-independent` 면 challenger — SSOT는 `modules/peer-review-tiers.md` § Tier 구성 표. Tier 0은 `--gpt` 시 Tier 1 전환)
 - **Confidence Matrix**: 에이전트 투표 + Devil's Advocate로 편향 보정 (적용 Tier·산식은 `modules/peer-review-gates.md` § MergeContract § 9)
 - **모드 게이트 + Tier**: 크기·위험으로 추천 → 추천 full(큼 AND 복잡)일 때만 질문 · 그 밖은 묻지 않고 light + 통보 → light = Tier 1 · full = Tier 2 · `--deep` = Tier 3 · `--tier 0` 명시 = Tier 0 (`modules/mode-gate.md`) + 폴백 체인
 
@@ -53,13 +53,13 @@ metadata:
 
 ### 플래그 해석 규칙 (--explain 동반 시)
 
-`--explain` 뒤에 오는 `--light` · `--deep`은 **해설 티어**를 지정한다. 리뷰 깊이가 아니다.
+`--explain` 뒤에 오는 `--light` · `--deep`은 **해설 티어**를 지정한다. 리뷰 깊이가 아니다. 리뷰는 끝에 표의 `/fz-pr-digest N` 플래그를 안내한다.
 
 | 입력 | 리뷰 깊이 | 해설 티어 |
 |------|----------|----------|
-| `--explain` | 기본 (모드 게이트) | Tutor |
-| `--explain --light` | 기본 (모드 게이트) | Standard |
-| `--explain --deep` | Cross-Critique 활성 | Deep |
+| `--explain` | 기본 (모드 게이트) | `--tutor` |
+| `--explain --light` | 기본 (모드 게이트) | `--standard` |
+| `--explain --deep` | Cross-Critique 활성 | `--deep` |
 | `--deep` (explain 없음) | Cross-Critique 활성 | 해설 없음 |
 
 ⛔ `--explain --light`의 `--light`는 **해설만** Standard로 내린다. peer-review 자체를 경량 모드로 바꾸지 않는다
@@ -79,7 +79,7 @@ metadata:
 | `modules/cross-validation.md` | 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
 | `modules/lead-reasoning.md` | Speculation-to-Fact Fallacy (§1.5) — 리뷰 주장 시 [verified] 태그 |
 | `modules/uncertainty-verification.md` | Default-Deny — 증거 없는 finding 차단 |
-| `modules/peer-review-gates.md` | Synthesize 검증 게이트 4.4-4.9 전문 (4.4 Factual Claim, 4.7-A Deleted Logic + Origin Verification, 4.9 Call-site & Convention 포함) |
+| `modules/peer-review-gates.md` | Synthesize 검증 게이트 4.4-4.10 전문 |
 | `modules/peer-review-inline-anchoring.md` | Deliver `--post` 인라인 앵커 게시 7단계 + 확인 게이트 + 다지점 분할(SSOT). `Write` 선언이 여기서 쓰인다 — 게시 `gh api … -X POST` 는 사전 승인하지 않아 권한 프롬프트를 거친다 |
 | `modules/peer-review-finding-anatomy.md` | 발견 서술 원칙 3 + 형태 예시 4종 (필드 위에 얹는 서술 계약) |
 | `modules/team-facing-writing.md` | 팀원에게 가는 글(코멘트 · 답글 · PR 본문)의 어조 · 형태 — Comment Style Guide 정본 |
@@ -127,7 +127,7 @@ bash "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/gather.sh" \
 
 산출: `diff.patch` · `requirements.md` · `base-behavior.md` + `base/` · `head/`(GPT 독립 첫 패스 입력) · `base-manifest.tsv` · **`review-surface.md`** · `numstat.txt` · `risk.json` · PR 이면 `evidence/ci-status.md`(`skills/fz-peer-review/scripts/ci_status.py` — 첫 줄 `CI 신호: 미실행 N · 확인 불가 M · cross-repo …` · head 의 pull_request 워크플로 중 검사 목록에 없는 것 · 렌더가 리포트 판정 머리에 · F-766) · ⭐ 이동 리팩토링(신규 파일 + 그만큼의 삭제)이면 **`evidence-move-drift.md`** 도 — **동등성과 별개 축**이다(근거: `references/rationale.md` § 이동 드리프트)
 
-⛔ **손으로 나눠 호출하지 않는다.** 병목은 fan-out 이 아니라 Lead 의 순차 도구 호출이다 — 결정론 구간을 한 번에 끝낸다. exit `2` 사용법 · `3` 대상 해석 실패 · `4` 수집 실패 — 셋 다 **산출물을 남기지 않는다**(staging 경유). ⛔ exit **`5`** 는 다르다: **base 원본 전건 실패**이고 **산출물을 남긴다**(diff 는 유효하고 origin 근거만 없다). 진행 여부는 Lead 판단, 진행하면 전 issue `origin` 을 `미지정` 으로 둔다 — 2·3·4 처럼 지우지 않는다.
+⛔ **손으로 나눠 호출하지 않는다.** 병목은 fan-out 이 아니라 Lead 의 순차 도구 호출이다 — 결정론 구간을 한 번에 끝낸다. exit `2` 사용법 · `3` 대상 해석 실패 · `4` 수집 실패 · `6` 낡은 head(다시 fetch 하면 풀린다) — 넷 다 **산출물을 남기지 않는다**(staging 경유). ⛔ exit **`5`** 는 다르다: **base 원본 전건 실패**이고 **산출물을 남긴다**(diff 는 유효하고 origin 근거만 없다). 진행 여부는 Lead 판단, 진행하면 전 issue `origin` 을 `미지정` 으로 둔다 — 나머지 넷처럼 지우지 않는다.
 
 ⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 빼고 Tier 를 재계산한다(`modules/peer-review-tiers.md` § 리뷰 표면 진단). **읽고 끝내지 않는다 — `review-surface.patch` 를 `reviewSurfacePatchPath` 로 넘긴다**(1차 리뷰 대상 · 전량 `diffPath` 는 부풀림 확인용 보조 — `modules/peer-review-workflow.md` 절차 1). 근거: `references/rationale.md` § 리뷰 표면
 
@@ -207,7 +207,7 @@ DIFF_LINES=$(wc -l < ${WORK_DIR}/diff.patch)
 ### 5.5. Tier Determination (모드 게이트)
 
 > ⛔ Gather Step 5 직후 필수 실행 — 측정 → 추천(`scripts/mode_gate.py peer`) → 추천 full 일 때만 질문(그 밖은 묻지 않고 light + 통보 · 명시 인자 · 신호어 · `/fz` 명시 선택 · `--tier` 면 재지 않는다).
-> **실행 bash** (SIGNIFICANT_LINES = CHANGED − GENERATED · 위험 카테고리는 추천 근거): `modules/peer-review-tiers.md` "## 모드 선택 (측정 · 추천 · 질문)" → "### 자동 선택 실행 bash" 참조 (SSOT 단일 지점, L18 규칙).
+> **실행 bash** (SIGNIFICANT_LINES = CHANGED − GENERATED · 위험 카테고리는 추천 근거): `modules/peer-review-tiers.md` "## 모드 선택 (측정 · 추천 · 질문)" → "### 자동 선택 실행 bash" 참조 (SSOT 단일 지점).
 
 상세 절차 (Tier 0/1 분기, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `run_metrics.py start` 를 따로 부르지 않는다(`modules/mode-gate.md` § 기록).
 
@@ -284,7 +284,7 @@ sequential-thinking으로 Confidence Matrix를 계산한다 (Tier 별 생성 여
 
 ### 1. 결측 에이전트 처리
 
-Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). `reviews.length` 별: 3 → 3-vote / 2 → 2-vote 모드(§3) / **1 → 투표 불가. 단독 렌즈 결과이므로 Confidence Matrix를 만들지 않고 `[단일 렌즈 — 교차검증 없음]` 태그와 함께 보고하며, 이슈 confidence는 ×0.7 감쇠** / 0 → `mode:'fallback'`(Tier 하위 전환) — 이 투표 산식은 Tier 3 기준이다(`modules/peer-review-gates.md` § MergeContract § 9)
+Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). `reviews.length` 별: 3 → 3-vote / 2 → 3-vote 그대로(빠진 렌즈는 동의하지 않은 것으로 센다 — 둘 다 찾으면 §3 의 2/3 행 · 하나만 찾으면 1/3 행) / **1 → 투표 불가. 단독 렌즈 결과이므로 Confidence Matrix를 만들지 않고 `[단일 렌즈 — 교차검증 없음]` 태그와 함께 보고하며, 이슈 confidence는 ×0.7 감쇠** / 0 → `mode:'fallback'`(Tier 하위 전환) — 이 투표 산식은 Tier 3 기준이다(`modules/peer-review-gates.md` § MergeContract § 9)
 
 ### 2. Origin 기반 Severity 보정
 
@@ -349,9 +349,9 @@ Dedup: 동일 파일 + 겹치는 line_range + 동일 perspective → 병합
 > 관찰 기각은 표가 아니다 · 대안만 겹치면 주장 표가 아니다
 > ⛔ 이슈·리포트에 **전수·카운트·부정 주장**("N곳"·"사용처 0건"·"형제 5/5"·"나머지는")이 있으면 `modules/cross-validation.md` §Coverage Gate를 **Read 후 실행** — 전체 N / 분석 M 비율 보고. ⛔ 그중 **부정 주장(0건·부재)** 은 같은 파일 **§Negative-Result Gate**도 함께 적용한다 — Coverage Gate 는 *범위*(N 중 M)를 보고 Negative-Result Gate 가 *도구 유효성*을 본다. N 자체가 오측정이면 0/0 으로 통과한다. GPT 호출 시 같은 파일 §Reflection Rate도 산출(반영률 = GPT finding 중 최종 리포트 채택 / N · `N<10`은 preliminary·verdict 보류). same-model 교차(Stage 2 arch↔quality)는 `guides/agent-team-guide.md` §Same-model Cross-Verify Reflection Rate 정책대로 headline 제외.
 
-### 4.4-4.9. Verification Gates
+### 4.4-4.10. Verification Gates
 
-> 참조: `modules/peer-review-gates.md` — Factual Claim (4.4) + Line (4.5) + Compiler (4.6) + Behavior (4.7) + **증상 관측 (4.7-S)** + Deleted Logic (4.7-A) + RxSwift Error Path (4.8) + **Call-site & Convention (4.9)** 게이트 전문
+> 참조: `modules/peer-review-gates.md` — Factual Claim (4.4) + Line (4.5) + Compiler (4.6) + Behavior (4.7) + **증상 관측 (4.7-S)** + Deleted Logic (4.7-A) + RxSwift Error Path (4.8) + **Call-site & Convention (4.9)** + Implication Falsification (4.10) 게이트 전문
 >
 > 게이트 실행 전: `synthesized-issues-partial.json` 중간 저장 필수 (compact 방지)
 
@@ -436,7 +436,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 > ⛔ 게시 직전 렌더는 `--head-sha "$(gh pr view {N} --json headRefOid -q .headRefOid)"` 를 붙인다 — 리뷰 대상 sha 와 다르면 렌더러가 거부한다(F-068 · 리뷰 중 force-push). 인라인 코멘트 전건의 site 에 `expect` 가 있어야 한다(Gate 4.5 · F-069). 프로젝트 응답 언어가 한국어면 `--lang ko`(F-020 — 사용자 대면 산출물 언어)
 
 > ⛔ **확인 게이트** — 미리보기는 항상 출력한다. 셋 중 하나면 `AskUserQuestion` 으로 승인받은 뒤 게시한다: (a) `event ≠ COMMENT` (b) `non_anchorable` 대체 발생 — 대체 형식은 `modules/peer-review-inline-anchoring.md` 5절(코드블록 인용 + `file:line`)을 Read 해 따른다 (c) 겹치는 hunk 복수로 Lead가 구간 선택 (F-073).
-> ⛔ 게시 경로는 `gh api` 하나다 — `comments[]` 에 `start_line`·`start_side`·`side` 를 넣지 못하는 게시 도구로 바꾸면 범위 하이라이트·LEFT 앵커가 안 된다(근거: `modules/peer-review-inline-anchoring.md` 6절). `allowed-tools` 는 gh 의 조회 꼴(`gh auth status` · `gh pr view`)만 사전 승인하고, 게시 POST 는 쓰기라 권한 프롬프트를 거친다. 고정 트리 · 원격 가져오기 · 종료 전 상태 조회는 인자를 검사하는 `scripts/git_prep.py` 를 거친다(사전 승인은 `Bash(python3 */scripts/*)`).
+> ⛔ 게시 경로는 `gh api` 하나다 — `comments[]` 에 `start_line`·`start_side`·`side` 를 넣지 못하는 게시 도구로 바꾸면 범위 하이라이트·LEFT 앵커가 안 된다(근거: `modules/peer-review-inline-anchoring.md` § 6) 게시 실행). `allowed-tools` 는 gh 의 조회 꼴(`gh auth status` · `gh pr view`)만 사전 승인하고, 게시 POST 는 쓰기라 권한 프롬프트를 거친다. 고정 트리 · 원격 가져오기 · 종료 전 상태 조회는 인자를 검사하는 `scripts/git_prep.py` 를 거친다(사전 승인은 `Bash(python3 */scripts/*)`).
 
 ---
 
@@ -475,4 +475,4 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 `gh auth` 실패→git 폴백, 에이전트 spawn 실패→Tier 하위 전환, **GPT 실패→(Tier 3) GPT 열을 빼고 렌즈 투표 진행 · (Tier 2) `modules/peer-review-gates.md` § MergeContract § 9 Tier 2 행 산식대로 병합 · ⛔(Tier 1) 렌즈가 없으므로 Lead 단독 = 실질 Tier 0 — `mode` 를 `solo (gpt 실패)` 로 적고 `[단일 렌즈 — 교차검증 없음]` 태그 + confidence **×0.7** 감쇠. ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 GPT 미사용이라 `solo (gpt 실패)` 강등 · ×0.7 감쇠 대상이 아니고 `[GPT 미사용 — 사유]` 만 적는다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff >2000줄→AskUserQuestion.
 
 ## Completion → Next
-`--post`로 PR 게시, `--discover`로 Major 이슈 심층 탐색, `--explain`으로 변경사항 해설 연계. Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 기록 `run_metrics.py end --skill fz-peer-review --work-dir "${WORK_DIR}" --status completed --gate-issues "<Gate>=<N>" …`(Gate 4.4~4.9 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).
+`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 기록 `run_metrics.py end --skill fz-peer-review --work-dir "${WORK_DIR}" --status completed --gate-issues "<Gate>=<N>" …`(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

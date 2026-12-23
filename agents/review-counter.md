@@ -1,7 +1,7 @@
 ---
 name: review-counter
 description: >-
-  반론 렌즈 — 다른 렌즈 판정에 대한 반론(challenge · supplement · reverse · agree · maintain)과 놓친 발견을 반환한다.
+  반론 렌즈 — 다른 렌즈 판정에 대한 반론과 놓친 발견을 호출 워크플로 스키마로 반환한다.
   fz 워크플로 내부 워커(review-live · peer-review Stage 3 · 피어 리뷰 Curate 의 swarm) — 직접 쓰지 않는다.
 # ⛔ 모델은 `workflows/*.js` `opts.model`이 결정한다 (정본: modules/governance.md § Truth-of-Source)
 model: sonnet
@@ -63,7 +63,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ### 4. Challenge Categories
 
-반론은 핵심 발견이 틀린지(**challenge**), 불완전한지(**supplement**), 수용 가능한지(**reverse**)를 구분한다. **agree**는 명시적 동의, **maintain**은 재검토 후 원래 판정 유지(추가 근거 필수).
+반론은 핵심 발견이 틀렸는지, 맞지만 불완전한지, 맞지만 그대로 두어도 되는지를 가려 적는다. 판정 칸의 낱말은 호출 스키마의 enum 을 그대로 쓴다. 재검토 뒤 원래 판정을 유지할 때도 추가 근거를 적는다.
 
 ### 5. 피어 리뷰 Curate 조각 (swarm)
 

@@ -2,7 +2,7 @@
 
 diff 크기에 따라 구성과 비용을 자동 조절하는 티어 시스템.
 
-> ⛔ **TEAM 일몰 재매핑 (Wave 4)**: Tier 2/3 Analyze는 `workflows/peer-review.js` Workflow로 실행된다 (TeamCreate 아님). Tier 0/1은 이미 Lead-solo. 폴백 체인 Tier3→2→1→0은 `mode:'workflow'` → `mode:'fallback'` → Lead SOLO로 매핑. GPT는 out-of-band (Lead 가 래퍼로 부른다 — § GPT Analyze 호출, 스크립트 내 스폰 금지).
+> Tier 2/3 Analyze는 `workflows/peer-review.js` Workflow로 실행된다. Tier 0/1은 이미 Lead-solo. 폴백 체인 Tier3→2→1→0은 `mode:'workflow'` → `mode:'fallback'` → Lead SOLO로 매핑. GPT는 out-of-band (Lead 가 래퍼로 부른다 — § GPT Analyze 호출, 스크립트 내 스폰 금지).
 
 ---
 
@@ -37,8 +37,8 @@ diff 크기에 따라 구성과 비용을 자동 조절하는 티어 시스템.
 >
 > ⊕ **GPT 독립 첫 패스(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 면 challenger)**: GPT 슬롯 1 = **독립 리뷰어** — kind `peer-independent-review`(`gpt-call.sh peer-independent-review` — 정문이 GPT 전에 `--evidence-root` 근거 폴더의 결속(tier.txt Tier · diff 바이트 · `--requirement` 바이트 == 폴더의 `review-perspective.md`)과 슬롯(브리프 결속 포함)을 본다) 를 Workflow 와 **병렬**로 띄우고 `review_merge.py` 로 합친다(Tier 1 은 challenger 자리 — Lead 발견을 JSON 으로 써서 병합한다). Tier 3 의 GPT DA(슬롯 2)는 **두 패스가 끝난 뒤**다. 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 >
-> ⛔ **모델은 스크립트가 single source** — `peer-review.js`의 `label: 'stage1-arch'`·`'stage1-quality'`·`'stage1-correctness'`(Stage1) · `'stage2-arch-on-quality'`·`'stage2-quality-on-arch'`(Stage2) · `'stage3-counter'`(Stage3) 전 호출이 `model:'opus'`다. 에이전트 frontmatter(`review-quality`·`review-correctness`·`review-counter` = `sonnet`)와 `skills/code-auditor/SKILL.md` `main: sonnet`은 **스크립트에 의해 override된다** — 실행 경로는 스크립트다.
-> ⛔ **재시도 포함 실제 호출 수는 더 클 수 있다** — `parallelWithRetry`가 Stage1 null 항목마다 1회 재호출하므로 **Tier 2는 3~6, Tier 3는 6~9**다(`peer-review.js`의 `parallelWithRetry`). 부분 실패로 Stage2가 생략되면 Tier 3가 6보다 적을 수도 있다. **권위 있는 수치는 반환값 `metrics.agentCalls`뿐이다.**
+> ⛔ **모델은 스크립트가 single source** — `peer-review.js`의 `label: 'stage1-arch'`·`'stage1-quality'`·`'stage1-correctness'`(Stage1) · `'stage2-arch-on-peers'`·`'stage2-quality-on-peers'`(Stage2) · `'stage3-counter'`(Stage3) 전 호출이 `model:'opus'`다. 에이전트 frontmatter(`review-quality`·`review-correctness`·`review-counter` = `sonnet`)와 `skills/code-auditor/SKILL.md` `main: sonnet`은 **스크립트에 의해 override된다** — 실행 경로는 스크립트다.
+> ⛔ **재시도 포함 실제 호출 수는 더 클 수 있다** — `parallelWithRetry`(`peer-review.js`)가 Stage1 null 항목마다 1회 재호출하므로 최대 3 이 더해진다 — **Tier 2는 6(트리거 발화 시 8), Tier 3는 9 까지**다. 부분 실패로 Stage2가 생략되면 Tier 3가 6보다 적을 수도 있다. **권위 있는 수치는 반환값 `metrics.agentCalls`뿐이다.**
 > ⛔ **비용 상한 수치 열을 제거했다.** 기존 `~$2.00`/`~$3.50`은 "opus 1 + sonnet 1" 전제로 산정된 값이라 실제(opus 3 / opus 6)와 맞지 않았다. 추정치를 다른 추정치로 바꾸는 대신 **검증 가능한 call 수**로 대체한다 — 실제 비용은 `scripts/fz_telemetry_report.py`(usage × 단가) · 소요와 모드는 `run_metrics.py` 행이 남긴다. [참고 실측: PR Tier 2 = 448K tokens]
 
 ## 모드 선택 (측정 · 추천 · 질문)
@@ -57,7 +57,7 @@ CHANGED_FILES     = 변경 파일 수
                         추천 light · 측정 불가 → 묻지 않고 light + 통보 → light = Tier 1 · full = Tier 2
 ```
 
-> 이전에는 줄 수 경계(100/200/500)로 Tier 0/1/2 를 자동으로 정하고 위험 카테고리로 +1/+2 승격했다. 지금은 셋 다 **추천 근거**이고 Tier 를 직접 바꾸지 않는다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § 사용자 결정). 추천 임계 숫자는 `scripts/mode_gate.py` 상수가 정본이다.
+> 줄 수 · 파일 수 · 위험 카테고리는 셋 다 **추천 근거**이고 Tier 를 직접 바꾸지 않는다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § 사용자 결정). 추천 임계 숫자는 `scripts/mode_gate.py` 상수가 정본이다.
 
 ### 자동 선택 실행 bash (Gather Step 5.5)
 
@@ -229,7 +229,7 @@ diff 에 다시 나타난다. 그러면 두 가지가 함께 틀린다 — Tier 
 회귀 자료: `tests/fixtures/peer-review/risk-scan/` — 음성 1(오탐 유발 형태) · 양성 2(직접 신호·역방향 신호).
 
 ### 옵션 precedence
-1. `--tier N` (최우선 — 묻지 않는다). invalid 값 → 모드 질문 경로 + error log
+1. `--tier N` (먼저 본다 — 묻지 않는다). `--deep` 을 함께 주면 그 뒤에 조정한다: N 이 2 이상이면 Tier 3 · 0 이나 1 이면 경고와 함께 Tier 2. invalid 값 → 위 실행 블록은 값을 검사하지 않으므로 Lead 가 돌리기 전에 알리고 모드 질문으로 간다
 2. `--deep` (= full + Cross-Critique → Tier 3)
 3. 모드 인자 `light` · `full`(`--solo` = light · `--team` = full) · `/fz` 경유 · 신호어 → 그 모드(light = Tier 1 · full = Tier 2)
 4. 그 밖 → 모드 게이트 질문(`modules/mode-gate.md`)
@@ -315,7 +315,7 @@ Lead 단독으로 아래 perspectives 를 검토한다 (9 perspectives 중 선�
 
 ⛔ **형제 대조를 경량 경로에 두는 이유**: 형제가 모두 가진 guard 를 이번 변경만 빠뜨린 자리는 변경 크기와 무관하다. 한 Tier 1 PR 에서 다른 리뷰어가 짚은 형제 guard 누락이 Lead 단독 분석에서 나오지 않았다 — 수집기는 있었는데 이 절차가 그 파일을 가리키지 않았다. 수집은 gather 가 Tier 결정 전에 이미 하므로 더해지는 비용은 읽기뿐이다.
 
-⛔ **Concurrency Safety 가 상시인 이유**: `<100줄` 이라도 `Task {}` 하나로 data race 가 생기고 크래시로 이어진다. 그런데 auto-tier 승격(`risk_scan.py`)은 동시성 토큰이 **순증할 때**와 역방향 신호 하나(`static let`/`static var shared` + 저장 `var` 가 같은 파일의 추가 행에 함께 — 들여쓰기 근사 · 삭제 행에도 같은 조합이 있으면 개명으로 보고 제외)만 본다. 그 밖의 키워드 없는 동시성 위험(예: `static let shared` 가 아닌 경로로 공유되는 가변 상태)은 승격 신호가 없고, `--tier` 를 명시하면 승격 자체가 돌지 않는다. 즉 그런 위험은 Tier 0 에 남고, 여기서 보지 않으면 아무도 보지 않는다.
+⛔ **Concurrency Safety 가 상시인 이유**: `<100줄` 이라도 `Task {}` 하나로 data race 가 생기고 크래시로 이어진다. 그런데 위험 판정(`risk_scan.py`)은 동시성 토큰이 **순증할 때**와 역방향 신호 하나(`static let`/`static var shared` + 저장 `var` 가 같은 파일의 추가 행에 함께 — 들여쓰기 근사 · 삭제 행에도 같은 조합이 있으면 개명으로 보고 제외)만 본다. 그 밖의 키워드 없는 동시성 위험(예: `static let shared` 가 아닌 경로로 공유되는 가변 상태)은 추천 근거에 잡히지 않고, `--tier` 를 명시하면 추천 자체를 쓰지 않는다. 즉 그런 위험은 Tier 0 · 1 에 남고, 여기서 보지 않으면 아무도 보지 않는다.
 
 ⛔ **Level 1 과 Level 2 를 나눈다** — Level 1 은 트리거 스캔이다(공유 가변 상태·비동기 진입점·콜백 스레드를 diff 에서 훑는다). **양성일 때만** Level 2 로 올라가 `modules/safety-audit.md` 의 참조 추적·API 확인까지 수행한다. Level 2 를 상시로 두면 Lead 순차 작업이 늘어 시간 목표와 충돌한다.
 
@@ -368,7 +368,7 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 
 ## Tier 1 (Solo + GPT) 절차
 
-> Tier 0 + GPT challenger 1회. 100-200 changed lines 또는 `--gpt` 옵션.
+> Tier 0 + GPT. 모드 게이트가 light 로 정했거나 `--tier 0 --gpt` · `--tier 1` 을 준 때다 — 줄 수로 정하지 않는다.
 
 ### Gather
 - Tier 0 + 추가 evidence 1개: `${WORK_DIR}/evidence/base-patterns.md`
@@ -531,7 +531,7 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 | `crossAdjustments` | — | ✓ | ✓ |
 | `finalSeverity`·`counterVerdict` | — | — | ✓ (Stage 3) |
 
-⛔ Tier 2 는 발화해도 **`finalSeverity` 를 만들지 않는다.** 교차 조정은 `crossSeverity` 에 **제안으로** 싣고 최종 판정은 Lead 병합 계약이 한다 — Tier 2 미투표(Wave 4 확정)를 스크립트가 지키는 방식이다.
+⛔ Tier 2 는 발화해도 **`finalSeverity` 를 만들지 않는다.** 교차 조정은 `crossSeverity` 에 **제안으로** 싣고 최종 판정은 Lead 병합 계약이 한다 — Tier 2 미투표를 스크립트가 지키는 방식이다.
 ⛔ `stage2Ran` 은 **조용한 off 방어**다. 필드가 없으면 트리거가 안 걸린 것인지 스크립트가 옛 버전인지 구별할 수 없다. 미발화 경로의 `severity`·교차·DA 열 표기와 병합 중단 규칙은 정본을 따른다 (정본: `modules/peer-review-gates.md` § MergeContract § 9 — Confidence Matrix 생성 여부 포함).
 
 에이전트 브리프는 스크립트가 조립한다 (OVERRIDE 블록 + TARGET). Lead가 args로 넘길 것:
@@ -554,7 +554,7 @@ Stage 3: review-counter DA — issues 반론 + strengths 도전
 → Lead: GPT DA ×1 추가 — kind `peer-da`(`gpt-call.sh peer-da --cd "$(cat "${WORK_DIR}/pr-tree.txt")" --out "${WORK_DIR}/gpt-da-result.json" --prompt-file …` — challenger 결과를 덮지 않는다). 프롬프트는 `modules/fz-gpt-subcommands-aux.md` § final 의 DA 모드 형태(이슈 목록 · agree|challenge|supplement|reverse), 역할 · `gpt_peer_review_schema` 는 kind 가 정한다
 ```
 
-> SendMessage 실시간 멀티턴 수렴은 **고정 1-pass 교차로 대체**됐다 (충실도 trade-off — 은폐하지 않고 명시). 라운드 의미론은 `workflows/review-live.js` 가 구현한다.
+> 교차는 **고정 1-pass** 다 — 여러 번 주고받는 수렴은 하지 않는다. 라운드 의미론은 `workflows/review-live.js` 가 구현한다.
 
 ---
 
@@ -571,7 +571,6 @@ GPT challenger 프롬프트에 필수 포함:
 호출 — Tier 1 · 2 · 3 challenger 공통 한 형태다(kind `peer-challenger` — 정문이 부르는 래퍼가 stdin 을 닫고 git repo 밖 실행 플래그를 붙인다 — 래퍼 직접 호출 금지):
 
 ```bash
-# 옛 `--sandbox read-only` 는 래퍼가 모든 호출에 강제하는 `sandbox_mode="read-only"` 로 대체된다.
 # --cd WORK_DIR(Tier 1·2·3 공통): GPT 작업 디렉터리를 diff · evidence 가 있는 WORK_DIR 로 둔다 — 현재 브랜치 ≠ PR head 인 레포 작업 트리를 기준으로 읽지 않게.
 #   cwd 에 레포 규칙 파일이 없으므로 규칙 원문 색인을 evidence 파일에 넣는다. 크기: Tier 1 ~5K(Tier 1 Analyze) · Tier 2/3 는 modules/gpt-strategy.md § Diff 크기 적응 전략
 # Lead 가 **파일로** 쓴다: challenger-findings.md(발견 목록 — id 포함) · challenger-evidence.md(evidence · 규칙 원문 색인)
@@ -621,7 +620,7 @@ DA 사전 검증: 현재 브랜치 ≠ PR head이면 "diff 기준" 경고 삽입
 
 DA 판정:
 - `agree` → flagged_by 추가
-- `challenge` → confidence -20%
+- `challenge` → Lead 가 실측으로 판정한다 — 기각하면 사유를 남긴다(`modules/peer-review-gates.md` § MergeContract § 6)
 - `supplement` → 보완
 - `reverse` → ⛔ **EXCLUDE 아님.** `question` 으로 전환하고 판별 oracle 을 적는다
   (정본: `modules/peer-review-gates.md` § MergeContract § 6). 이종 검증에 삭제 권한을 주면

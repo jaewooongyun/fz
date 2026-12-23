@@ -14,15 +14,15 @@
 | "동료가 올린 PR 리뷰 부탁해" | trigger | intent-trigger `팀원\|PR.*리뷰` (동료=팀원) |
 | "내가 방금 작성한 코드 리뷰해줘" | NOT trigger | → fz-review (description '비사용: 자기 코드', Will Not '자기 코드 리뷰') |
 | "이 PR 변경 내용 해설해줘" | NOT trigger | → fz-pr-digest (description '비사용: PR 해설') |
-| "codex로 이 변경 교차검증해줘" | NOT trigger | → fz-gpt (Will Not 'GPT 위임 → /fz-gpt') |
+| "codex로 이 변경 교차검증해줘" | NOT trigger | → fz-gpt (fz-gpt description '예: codex, 교차검증') |
 | "이 PR의 버그 직접 고쳐줘" | NOT trigger | → fz-fix (Will Not '코드를 직접 수정하지 않음, 리뷰만 수행') |
 
 ### Functional Test (Given/When/Then)
 
 | Given | When | Then (pass/fail oracle) | 유형 |
 |-------|------|------------------------|------|
-| PR 번호 입력, `gh auth status` 성공, 표준 규모 diff(auto Tier 2 결정) | `/fz-peer-review 123` | Gate 5.5 통과(`tier.txt` 기록) 후 Synthesize CHECKPOINT 2파일(`synthesized-issues.json`·`review-index.md`) + Deliver CHECKPOINT 2파일(`review-report.md`·`pr-comments.md`) 모두 Write 완료 = pass. `synthesized-issues.json` 의 `matrix` 요구 여부는 `modules/peer-review-gates.md` § MergeContract § 9 Tier 2 행이 정본 | normal |
-| 변경 13줄 소규모 PR, `--tier` 미지정 | `/fz-peer-review 45` | Gate 5.5에서 auto Tier 0 결정 → `tier.txt == "0"` 기록 + **Workflow 미호출**(Lead 단독 분석 — `workflows/peer-review.js` invoke 0회) = pass | normal |
+| PR 번호 입력, `gh auth status` 성공, 표준 규모 diff | `/fz-peer-review 123 full` (Tier 2) | Gate 5.5 통과(`tier.txt` 기록) 후 Synthesize CHECKPOINT 2파일(`synthesized-issues.json`·`review-index.md`) + Deliver CHECKPOINT 2파일(`review-report.md`·`pr-comments.md`) 모두 Write 완료 = pass. `synthesized-issues.json` 의 `matrix` 요구 여부는 `modules/peer-review-gates.md` § MergeContract § 9 Tier 2 행이 정본 | normal |
+| 변경 13줄 소규모 PR, `--tier` 미지정 | `/fz-peer-review 45` | Gate 5.5에서 추천 light → `tier.txt` 첫 줄 `1` 기록 + **Workflow 미호출**(Lead 단독 분석 + GPT — `workflows/peer-review.js` invoke 0회) = pass | normal |
 | 지적 패턴이 base 브랜치에 이미 존재(`base-behavior.md`상 pre-existing), 에이전트가 `origin=pre-existing` 보고 | `/fz-peer-review 123` | Synthesize Origin 보정으로 해당 이슈 severity가 `suggestion`으로 cap + Confidence Matrix Origin 열 `P`(형태·생성 경로는 `modules/peer-review-gates.md` § MergeContract § 9) + 리포트 `[기존 동작 동일]` 태그 부착 = pass | edge-case |
 | `gh auth status` 실패 | `/fz-peer-review 123` | git 폴백 경로(`scripts/git_prep.py fetch --remote upstream` + `git diff`)로 `${WORK_DIR}/diff.patch` 생성(비어있지 않음) → 리뷰 파이프라인 계속 진행 = pass | failure |
 | Tier 2 결정, GPT challenger 호출 실패 | `/fz-peer-review 123` | **3-렌즈**(review-arch + review-quality + review-correctness — `peer-review.js`의 Stage 1 `parallelWithRetry` 호출) 결과를 GPT 열 없이 `modules/peer-review-gates.md` § MergeContract § 9 **Tier 2 행** 산식대로 Lead 가 병합 → 최종 verdict 산출(리뷰 비중단) = pass. Confidence Matrix 산출 여부도 그 행이 정본 | failure |
@@ -32,7 +32,7 @@
 | Tier 3 실행, suggestion 등급 이슈 존재 | `/fz-peer-review 123 --deep` | 반환 `distribution.suggestion` 이 실제 suggestion 이슈 수와 일치 + log에 표기 = pass (H24 회귀 방어) | normal |
 | Tier 2/3 실행 | `/fz-peer-review 123` | `args.structuralContext` 가 전달되고 **arch 프롬프트에만** `[구조 축 — 이 렌즈 전용]` 이 포함 = pass. ⛔ `structuralLine` 이 조건부라 args 누락 시 **에러 없이 구조 축이 꺼진다** — quality/correctness 프롬프트에 포함되면 fail(결함 축 오염) | normal |
 | Tier 2/3 실행, `args.craftAxes` 미지정 또는 true(v4.42.0 기본 on) | Workflow 직접 호출 | **arch 콜에만** `[craft 축 — 이 렌즈 전용]` 줄과 axisCoverage(6축 필수) 스키마가 들어가고(review-live 의 §3 병합 키 `line_range` · `discoveryAxis` 선택 필드는 `locatedFindings` 가 따로 켠다 — S16c · `tests/workflows/located-findings.js`), 규칙 레코드가 없으면 `규칙 인용 지적 금지 — 코드 근거만` 줄이 붙는다. Tier 3 반환 `distribution.craftAxes` 에 축별 수와 axisCoverage = pass(`tests/workflows/craft-axes.js`) | normal |
-| 기본 on 옵션 넷을 모두 끔(`craftAxes` · `crossRequiredFields` · `preserveLowConfidence` = false · `crossOutput: 'full'`) · 같은 structuralContext(실제 롤백은 §6 도 뺀다) | Workflow 직접 호출 | 모든 콜의 프롬프트·스키마가 기준 트리와 바이트 단위로 같다 = pass(롤백 경로 — `tests/workflows/default-off-regression.js`). `craftAxes: false` 와 `projectRulesPath` 를 함께 넘겨도 craft · 규칙 줄이 없다(`tests/workflows/craft-axes.js`) | edge-case |
+| 기본 on 옵션을 모두 끔(목록: `tests/workflows/default-off-regression.js` 의 `defaultOn`) · 같은 structuralContext(실제 롤백은 §6 도 뺀다) | Workflow 직접 호출 | 모든 콜의 프롬프트·스키마가 기준 트리와 바이트 단위로 같다 = pass(롤백 경로 — `tests/workflows/default-off-regression.js`). `craftAxes: false` 와 `projectRulesPath` 를 함께 넘겨도 craft · 규칙 줄이 없다(`tests/workflows/craft-axes.js`) | edge-case |
 
 ---
 
@@ -88,7 +88,3 @@ exit 0 = 계산 성공 (앵커 0건이어도 0) / exit 1 = 입력 오류
 | 문법 유효 | `python3 -c "import ast; ast.parse(open('skills/fz-peer-review/scripts/diff_anchors.py').read())"` exit 0 |
 
 > **⛔ 외부 의존 금지 근거**: 같은 레포의 `skills/fz-modernize/scripts/ac8-link-check.sh` 가 `rg`(ripgrep)에 하드 의존하던 동안 미설치 환경에서 `exit 127`로 **실행 자체가 안 됐다** (의존성 guard·폴백 부재 — F-224, POSIX `grep` 으로 교체됨). 같은 실패를 반복하지 않는다.
-
-## SKILL.md 에서 옮긴 테스트 케이스
-
-> 상세: `skills/fz-peer-review/references/test-spec.md` (Triggering + Functional)

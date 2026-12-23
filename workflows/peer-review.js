@@ -11,11 +11,11 @@
 //   reviewSurfacePath: `review-surface.md`(진단 산문). patch 와 함께 넘기면 렌즈가 부풀림 규모를 안다.
 //   structuralContext: 구조 축 브리프(modules/review-structural-axes.md §3+§4를 Lead가 Read해 전달).
 //     ⛔ arch 렌즈에만 주입된다 — quality/correctness는 결함 축 유지(회귀 방어) + A/B 검증 범위 일치.
-//   ⛔ 아래 일곱 옵션(craftAxes · crossRequiredFields · crossOutput · preserveLowConfidence · oracleField · judgmentSlots · evidenceForm)은 **기본 on**이다(v4.42.0 — S25p peer-review
+//   ⛔ 아래 옵션(craftAxes · crossRequiredFields · crossOutput · preserveLowConfidence · oracleField · judgmentSlots · evidenceForm · catalogHits)은 **기본 on**이다(v4.42.0 — S25p peer-review
 //     판정 PASS). 끄는 값(false · crossOutput 'full')을 주고 structuralContext 에서 §6 을 빼면 모든 콜의 프롬프트·스키마가 기준(v4.39.1)과
 //     바이트 단위로 같다 — 롤백 경로(브리프는 Lead 가 조립한다 — 이 스크립트는 §6 을 거르지 못한다).
 //     review-live 의 같은 이름 옵션은 기본 off 다(S25 미달). 워크플로별 기본값: tests/workflows/default-off-regression.js 의 defaultOn.
-//     ⛔ 값은 정해진 것만 받는다 — 불리언 셋은 true · false('true' · 'false'), crossOutput 은 'delta' · 'full'. 그 밖(오타 'off' · 'Full')은
+//     ⛔ 값은 정해진 것만 받는다 — 불리언 옵션은 true · false('true' · 'false'), crossOutput 은 'delta' · 'full'. 그 밖(오타 'off' · 'Full')은
 //     fallback(args invalid)이다 — 끄는 값을 잘못 써서 조용히 기본(on)으로 읽히면 롤백이 실패한 줄 모른다.
 //   craftAxes: craft 6축 판정. 켜지면 arch 렌즈에만 craft 줄과 axisCoverage(6축 필수) 스키마가 들어간다.
 //   projectRulesPath: 검증을 통과한 규칙 레코드(JSON — modules/project-rules.md) 경로. craftAxes 가 켜져 있을 때만 효력 · arch 렌즈에만.
@@ -33,8 +33,8 @@
 //     PURE:cross-delta 가 full 모양으로 펴서 병합은 그대로다. 확인 목록에서 빠진 id 는 unreviewed 로 남고 crossCoverage 로 보고한다
 //     (tests/workflows/cross-delta-arm.js).
 //   effort 계약: 전 agent() 호출 model+effort 명시 — effort 값은 args.effort(Lead 세션 effort · 미지정 'xhigh' — modules/mode-gate.md § effort). 특정 콜에서 effort 옵션 거부 회귀 시 그 콜의 effort 키만 제거(모델 유지).
-//   deep=false → Tier 2 (Lite): Stage1 3-병렬만 (3-call). Confidence Matrix 미투표 — Lead 단순 병합.
-//   deep=true  → Tier 3 (Full): +Stage2 교차(arch↔quality) +Stage3 counter DA (6-call). Lead full Matrix.
+//   deep=false → Tier 2 (Lite): Stage1 3-병렬 · 트리거가 발화하면 +Stage2 교차. Confidence Matrix 미투표 — Lead 단순 병합.
+//   deep=true  → Tier 3 (Full): +Stage2 교차(arch↔quality) +Stage3 counter DA. Lead full Matrix. 호출 수는 아래 budget 가드 줄.
 //   반환(Tier 3): { mode:'workflow', tier, reviews:[...], issues, crossAdjustments:{archOnPeers,qualityOnPeers},
 //                  strengthChallenges, distribution, metrics }  또는 { mode:'fallback', reason, metrics }.
 //     ⛔ `counter` 키는 없다 — counter DA 산출은 `strengthChallenges`로 반환된다.
@@ -44,7 +44,7 @@
 //   Workflow 외부(Lead 책임 유지): Confidence Matrix 계산(독립성 가중=판단) / origin severity 보정 /
 //     GPT DA(스크립트 밖 — Lead가 /fz-gpt, cross-provider 스폰 금지 — 마이그레이션 결정) / dedup+투표 / wall-clock.
 //   base 원본은 Lead가 Gather에서 prefetch하여 basePath로 전달 (LB1 — 에이전트가 SendMessage로 요청하지 않음).
-//   budget 가드: 해당 없음 — 고정 3(Tier2)/6(Tier3) call (가변 fan-out 없음). §12 거버넌스 단서.
+//   budget 가드: 해당 없음 — Tier 2 는 3 또는 5 · Tier 3 은 6 call (가변 fan-out 없음). §12 거버넌스 단서.
 
 export const meta = {
   name: 'peer-review',

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # diff-parse: hunk-state — `added_lines_by_file` 가 `in_hunk` 를 추적한다.
-"""diff 의 위험 신호를 카테고리 단위로 판정한다 — auto-tier 승격 입력.
+"""diff 의 위험 신호를 카테고리 단위로 판정한다 — 모드 추천(mode_gate.py)의 위험 근거.
 
 왜 스크립트인가: 판정이 결정론적이고 binary 다 (guides/skill-authoring.md §11).
 인라인 `grep -cE` 로는 아래 셋을 동시에 지킬 수 없었다.
@@ -14,7 +14,7 @@
 작은 PR 이 상위 Tier 로 올라가 3~6 agent call 을 유발했다.
 
 usage:
-  risk_scan.py DIFF_PATH [--json]
+  risk_scan.py DIFF_PATH [--json] [--head HEAD_DIR [--convention-md OUT]]
 
 exit: 0 = 판정 성공 / 2 = 사용법·입력 오류
   ⛔ exit 0 은 "위험 없음"이 아니다. 위험 수는 stdout 으로 읽는다.
@@ -290,7 +290,7 @@ def scan(diff_text):
 #    **0/7** 이다. 구멍(`await`→`Task {`)은 합성 patch 로 찾았다(관측 N=0). 유지하는 이유는
 #    엄격히 더 정확하고 측정된 downside 가 없어서다 — **필요했다는 주장이 아니다.**
 # ⚠️ 한계: 위험한 신호를 5개 지우고 1개를 **더 위험한 자리**에 추가하면 net 이 음수여서
-    #    승격하지 않는다. Tier 승격은 휴리스틱이고 cap 이 Tier 2 이므로 감수한다 —
+    #    세지 않는다. 위험 수는 모드 추천의 근거일 뿐이라 감수한다 —
     #    동시성 표면을 줄이는 변경이 실제로 더 안전하다는 판단이다.
     hits = {}
     axis = {}

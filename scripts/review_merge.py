@@ -58,7 +58,7 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
                Tier 0/1 Lead 입력(`issues` 꼴 — Workflow 반환의 `mode` · `reviews` 없음)에 axisCoverage 가 없으면 stderr `AXIS WARN`(F-908 · F-914)
   GPT 원문     GPT 후보의 suggestion · detail(문자열이면 빈 값도)을 그 후보에 그대로 싣는다 — Curate 검사기가 게시 대안을 이 원문과 대조한다(F-899)
   입력 계약     severity 는 네 값 · confidence 는 0-100 숫자(없어도 된다) · id 는 겹치지 않는다(reviews 는 겹친 id 에 렌즈를
-               붙여 가른다) · verdict 는 §6 네 종류이고 대상이 Claude 후보에 있다 — 어기면 거부. 알아보지 못하는 형태는 exit 2
+               붙여 가른다) · verdict 는 §6 표의 값이고 대상이 Claude 후보에 있다 — 어기면 거부. 알아보지 못하는 형태는 exit 2
   Lead 관찰     Claude 입력 최상위 observations[{id, file, line_range, what, reason}] — Tier 0/1 Lead 가 후보로 올리기 전에 검토하고
                기각한 관찰(F-643 — 머릿속 기각은 산출물에 흔적이 없어 '검토 후 기각' 과 '놓침' 을 가르지 못했다). 후보 claude:<id> 로
                싣고 disposition exclude · disposition_reason(= reason) · observation true 를 단다 — 등급 · 그룹 · 귀속 · verdict 대상 밖이고

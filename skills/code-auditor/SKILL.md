@@ -315,7 +315,7 @@ major 이상 이슈에는 suggestion에 "현재 vs 추천" 형식 사용:
 "현재: [코드 패턴 한 줄]\n추천: [대안 패턴 한 줄]\n근거: [이유]"
 ```
 
-⛔ severity major 이상의 대안 비교는 **`description` 안에** 인코딩한다 — `alternatives` 배열 필드는 `PeerReviewSchema`에 없다(과거 `peer_review_schema` 참조는 **GPT 전용 스키마 오참조**였다). 형식은 `arch-critic` §Alternative Design과 동일.
+⛔ severity major 이상의 대안 비교는 **본문 서술 필드 안에** 인코딩한다 — `workflows/peer-review.js` 는 `description`, `workflows/review-live.js` 는 `detail` 이다. `alternatives` 배열 필드는 두 스키마 어디에도 없다. 형식은 `arch-critic` §Alternative Design과 동일.
 
 ---
 
@@ -332,7 +332,7 @@ severity major 이상 이슈에는 반드시 이 추적 형식을 작성하세�
 2. 인라인 주석으로 데이터 타입/값 변화를 표시한다
 3. 문제 지점에 `// <- 문제!` 또는 `// <- BUG` 주석으로 시각적 표시한다
 4. 올바른 패턴이 있으면 "대비" Step으로 비교한다
-5. severity minor 이하는 `evidence_trace: null`
+5. severity minor 이하는 추적 없이 인용만 적는다
 
 ### 예시: 리팩토링 불완전 추적
 
@@ -412,17 +412,21 @@ func routeToDetail() {
 
 ## 출력 형식 (JSON)
 
-분석 완료 후 `${WORK_DIR}/code-auditor-result.json`에 저장:
+분석이 끝나면 호출 워크플로의 스키마로 반환한다 — 파일로 저장하지 않는다. 채울 칸은 그 스키마가 정한다.
 
-> ⛔ `agent_status`·`status_reason`은 **넣지 않는다** — `workflows/peer-review.js`의 `PeerReviewSchema`가 `['issues','strengths','overall_assessment']`만 받는다. 부분 분석 상황은 `overall_assessment`에 서술한다. (`agent` 키는 스크립트가 주입한다.)
+- review-live: `findings`(항목마다 `id` · `severity` · `category` · `title` · `detail` · `evidence`)와 `okAreas`
+- peer-review: 아래 모양에 기본 옵션이 요구하는 칸을 더한다 — `unverifiedPremises`(항목마다 `claim` · `why` · `howToMeasure` · 없으면 빈 배열)
+
+> ⛔ `agent` · `agent_status` · `status_reason` 은 스키마에 없으니 넣지 않는다 — 부분 분석 상황은 `overall_assessment` 에 쓴다(호출 스키마에 그 칸이 없으면 발견의 서술 칸).
+> ⛔ `impact` 칸도 없다 — 영향은 description(peer)/detail(live)에 쓴다. 따로 낸 칸은 Lead 가 읽지 않는다.
 
 ```json
 {
-  "agent": "review-quality",
   "issues": [
     {
       "id": "CODE-001",
       "perspective": "decomposition | modern_api | dependency | refactoring_completeness",
+      "discoveryAxis": "code_quality | structure | correctness | runtime_safety | direction | other",
       "file": "SomeFile.swift",
       "line_range": "12-35",
       "severity": "critical | major | minor | suggestion",
@@ -430,7 +434,7 @@ func routeToDetail() {
       "origin": "regression | pre-existing | improvement",
       "description": "문제 설명 (400자 이내). WHY 필수: 기존 동작과의 차이 + 발생 조건 + 결과 포함",
       "evidence": "⛔ 스키마 required — 실제 diff/파일 인용. major 이상은 인과 추적을 여기에 함께 담는다: // Step 1: … // Step 2: … // 결론: …",
-      "impact": "⛔ 스키마 필드가 아니다 — 영향 서술은 description(peer)/detail(live) 안에 포함한다. 별도 키로 emit하면 Lead가 읽지 않는다",
+      "oracle": "이 지적이 맞는지 가르는 방법 (명령 · 재현 절차)",
       "suggestion": "수정 제안 (300자 이내, 코드 예시 포함 권장)"
     }
   ],

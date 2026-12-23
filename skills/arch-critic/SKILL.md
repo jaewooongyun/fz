@@ -201,7 +201,7 @@ severity major 이상 이슈에는 반드시 이 추적 형식을 작성하세�
 2. 인라인 주석으로 데이터 타입/값 변화를 표시한다
 3. 문제 지점에 `// <- 문제!` 또는 `// <- BUG` 주석으로 시각적 표시한다
 4. 올바른 패턴이 있으면 "대비" Step으로 비교한다
-5. severity minor 이하는 `evidence_trace: null`
+5. severity minor 이하는 추적 없이 인용만 적는다
 
 ### 예시: 데이터 흐름 추적
 
@@ -352,17 +352,21 @@ window.addSubview(containerView)  // <- window 레벨, cleanupViews 범위 밖
 
 ## 출력 형식 (JSON)
 
-분석 완료 후 `${WORK_DIR}/arch-critic-result.json`에 저장:
+분석이 끝나면 호출 워크플로의 스키마로 반환한다 — 파일로 저장하지 않는다. 채울 칸은 그 스키마가 정한다.
 
-> ⛔ `agent_status`·`status_reason`은 **넣지 않는다** — `workflows/peer-review.js`의 `PeerReviewSchema`가 `['issues','strengths','overall_assessment']`만 받는다. 부분 분석 상황은 `overall_assessment`에 서술한다. (`agent` 키는 스크립트가 주입한다.)
+- review-live: `findings`(항목마다 `id` · `severity` · `category` · `title` · `detail` · `evidence`)와 `okAreas`
+- peer-review: 아래 모양에 기본 옵션이 요구하는 칸을 더한다 — `unverifiedPremises`(항목마다 `claim` · `why` · `howToMeasure` · 없으면 빈 배열) · `axisCoverage`(프롬프트가 준 여섯 축마다 `axis` · `status` · `note` 한 행)
+
+> ⛔ `agent` · `agent_status` · `status_reason` 은 스키마에 없으니 넣지 않는다 — 부분 분석 상황은 `overall_assessment` 에 쓴다(호출 스키마에 그 칸이 없으면 발견의 서술 칸).
+> ⛔ `impact` 칸도 없다 — 영향은 description(peer)/detail(live)에 쓴다. 따로 낸 칸은 Lead 가 읽지 않는다.
 
 ```json
 {
-  "agent": "review-arch",
   "issues": [
     {
       "id": "ARCH-001",
       "perspective": "architecture | extensibility",
+      "discoveryAxis": "code_quality | structure | correctness | runtime_safety | direction | other",
       "file": "SomeFile.swift",
       "line_range": "45-60",
       "severity": "critical | major | minor | suggestion",
@@ -370,7 +374,7 @@ window.addSubview(containerView)  // <- window 레벨, cleanupViews 범위 밖
       "origin": "regression | pre-existing | improvement",
       "description": "문제 설명 (400자 이내). WHY 필수: 기존 동작과의 차이 + 발생 조건 + 결과 포함",
       "evidence": "⛔ 스키마 required — 실제 diff/파일 인용. major 이상은 인과 추적을 여기에 함께 담는다: // Step 1: … // Step 2: … // 결론: …",
-      "impact": "⛔ 스키마 필드가 아니다 — 영향 서술은 description(peer)/detail(live) 안에 포함한다. 별도 키로 emit하면 Lead가 읽지 않는다",
+      "oracle": "이 지적이 맞는지 가르는 방법 (명령 · 재현 절차)",
       "suggestion": "수정 제안 (300자 이내, 코드 예시 포함 권장)"
     }
   ],

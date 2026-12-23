@@ -5,7 +5,7 @@ description: >-
   예: 설명해줘, 해설, 뭐가 바뀐, PR 이해, 과외하듯, 처음 보는 사람도 (비사용: 평가·지적 →fz-peer-review)
 user-invocable: true
 disable-model-invocation: true
-argument-hint: "[PR번호 또는 브랜치명] [--light | --deep | --tutor]"
+argument-hint: "[PR번호 또는 브랜치명] [--light | --standard | --deep | --tutor]"
 allowed-tools: >-
   mcp__plugin_fz_serena__find_symbol,
   mcp__plugin_fz_serena__get_symbols_overview,
@@ -60,7 +60,7 @@ metadata:
 | Tier | 플래그 | 내용 | 토큰 비용 |
 |------|--------|------|----------|
 | Light | `--light` | 한 줄 요약 + 파일별 변경 요약 | ~2K |
-| Standard | (기본) | Light + Before/After 비교 + 아키텍처 맥락 | ~5-8K |
+| Standard | `--standard` | Light + Before/After 비교 + 아키텍처 맥락 | ~5-8K |
 | Deep | `--deep` | Standard + 기술 해설 + 학습 포인트 + 관련 패턴 | ~10-15K |
 | Tutor | `--tutor` | 기능 전체 흐름 + 동작↔코드 1:1 매핑 + 구조 근거 | ~20-30K |
 
@@ -96,7 +96,7 @@ Tutor는 자동 선택되지 않는다. --tutor 명시 또는 peer-review --expl
 
 peer-review의 Gather와 동일한 방식으로 diff를 수집하되, 원본 코드에 더 집중한다.
 
-`WORK_DIR=${PROJECT_ROOT}/pr-digest-{PR_NUMBER}`
+`WORK_DIR=${PROJECT_ROOT}/pr-digest-{PR_NUMBER}` — 단 `${PROJECT_ROOT}/peer-review-{PR_NUMBER}/` 에 `diff.patch` 가 있고 그 `target.json` 의 `sha` 가 지금 PR 의 `headRefOid`(`gh pr view {PR_NUMBER} --json headRefOid`)와 같으면 그 폴더를 WORK_DIR 로 쓰고 diff 는 다시 받지 않는다(§ peer-review 연계). 다르면 `pr-digest-{PR_NUMBER}` 에 새로 받는다 — 리뷰 폴더의 `diff.patch` 는 덮어쓰지 않는다
 
 ### 1.1 diff 수집
 
@@ -360,12 +360,12 @@ Why:
 
 ## peer-review 연계
 
-fz-peer-review에서 `--explain` 옵션으로 호출 시, 리뷰 완료 후 자동으로 이 스킬이 실행된다.
+fz-peer-review에 `--explain` 을 붙이면 리뷰가 끝난 뒤 해설로 이어진다. 이 스킬은 모델이 부를 수 없으므로(`disable-model-invocation`) 사용자가 `/fz-pr-digest` 를 직접 실행한다 — 리뷰는 그 명령을 안내한다.
 
 ```bash
-/fz-peer-review 123 --explain         # 리뷰 + 해설 (Tutor, 기본)
-/fz-peer-review 123 --explain --light # 리뷰 + 해설 (Standard — 기존 동작)
-/fz-peer-review 123 --explain --deep  # 리뷰 + 해설 (Deep, 기술 해설·학습 포인트)
+/fz-peer-review 123 --explain         # → 안내: /fz-pr-digest 123 --tutor
+/fz-peer-review 123 --explain --light # → 안내: /fz-pr-digest 123 --standard (이 연계의 --light 는 해설을 Standard 로 내린다)
+/fz-peer-review 123 --explain --deep  # → 안내: /fz-pr-digest 123 --deep (기술 해설·학습 포인트)
 ```
 
 `--explain`의 기본 티어는 **Tutor**다. 플래그 이름이 뜻하는 "설명"의 실질이 "무엇이 바뀌었나"가 아니라
@@ -396,7 +396,7 @@ peer-review WORK_DIR: ${PROJECT_ROOT}/peer-review-{PR_NUMBER}/
 
 **Tutor**: 위 규칙을 적용하지 않는다. 규칙이 없는 것이 아니라 다른 규칙을 쓴다 — `modules/explanation-protocol.md` §3 폐포가 범위를 정한다.
 - 변경 심볼을 seed로 삼아 5축(진입점·협력자·계약·배선·소비자)으로 확장한다. diff는 출력의 축이 아니라 탐색의 출발점이다.
-- 확장은 축별 홉 한계와 총 40심볼 예산으로 끊는다. 무제한 확장이 아니다.
+- 확장은 `modules/explanation-protocol.md` §3 의 축별 홉 한계와 심볼 예산으로 끊는다. 무제한 확장이 아니다.
 - 이 예외를 두는 이유: 처음 보는 사람이 막히는 지점은 바뀐 줄이 아니라 그 줄이 의존하는 **바뀌지 않은 구조**다.
   diff만 해설하면 protocol·주입 지점·등록 코드가 구조적으로 출력에 등장할 수 없다.
 
@@ -417,7 +417,7 @@ peer-review WORK_DIR: ${PROJECT_ROOT}/peer-review-{PR_NUMBER}/
 
 ## Deep Tier (Workflow)
 
-Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (TEAM 대체, Wave 4 — 결정적 스크립트, P2P SendMessage 없음). 규약: `guides/skill-authoring.md` §12.
+Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (결정적 스크립트). 규약: `guides/skill-authoring.md` §12.
 
 ### 심층 탐색
 - **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
@@ -425,12 +425,12 @@ Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (TEAM 대체
 - **심볼 팔 점검** (반환 뒤 · 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic` — 출력 낱말에 맞는 표지 `[심볼 팔: …]` 한 줄을 digest 의 교차 검증 결과에 함께 싣는다(낱말별 표지는 `modules/symbol-tools-audit.md` · 그 라벨의 워커가 없으면 표지 없이 판정 못 한 사실을 적는다)
 
 ### peer-review 연계
-- fz-peer-review Tier 3 + `--explain --deep` 시: Lead가 `workflows/peer-review.js`(`deep:true`) 실행 → reviews/issues 수신 → pr-digest Deep 해설과 결합. 각 스킬이 자신의 Workflow를 소유하므로 별도 TeamCreate 불필요.
+- fz-peer-review Tier 3 + `--explain --deep` 시: Lead가 `workflows/peer-review.js`(`deep:true`) 실행 → reviews/issues 를 WORK_DIR 의 `workflow-result.json` 에 저장 → 사용자가 부른 `/fz-pr-digest … --deep` 이 그것을 읽어 해설과 결합.
 - `--explain` 단독(티어 플래그 없음)은 **Tutor**로 진입한다 — Deep Workflow를 타지 않고 §7-A~§7-E 폐포 탐색을 수행한다. 판별표: `skills/fz-peer-review/SKILL.md` §플래그 해석 규칙.
 
 ---
 
-> 테스트 케이스 · 시나리오: `references/test-spec.md` (§ SKILL.md 에서 옮긴 테스트 케이스)
+> 테스트 케이스 · 시나리오: `references/test-spec.md`
 
 ## Boundaries
 
@@ -457,8 +457,8 @@ Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (TEAM 대체
 | 원본 파일 미존재 (신규 파일) | Before를 "(신규 파일)" 표기, After만 해설 |
 | Serena 심볼 탐색 실패 | diff 기반 해설로 폴백 (Light 수준) |
 | diff > 2000줄 | 파일별 요약으로 전환 + 핵심 변경 그룹만 상세 해설 |
-| (Tutor) 폐포 40심볼 초과 | seed를 변경 라인 수 상위로 절단 + 제외 목록을 §7-E 탐색 경계에 기록 |
-| (Tutor) R1 진입점 5홉 미도달 | 흐름을 도달 지점부터 서술 + "진입점 미도달"을 §7-E에 기록 (중단 없음) |
+| (Tutor) 폐포 심볼 예산 초과 | seed를 변경 라인 수 상위로 절단 + 제외 목록을 §7-E 탐색 경계에 기록 |
+| (Tutor) R1 이 홉 한계 안에서 진입점 미도달 | 흐름을 도달 지점부터 서술 + "진입점 미도달"을 §7-E에 기록 (중단 없음) |
 | (Tutor) 탐색 축 결과 0건 | 측정 실패로 간주 → 다른 도구로 재확인. 재확인 후에도 0건이면 그 사실을 기록 |
 
 ## Completion → Next

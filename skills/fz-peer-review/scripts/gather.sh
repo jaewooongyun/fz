@@ -557,7 +557,7 @@ fi
 
 # ── 리뷰 표면 patch (중복 커밋 제외) ────────────────────────────
 # ⛔ DRIFT_RANGE 를 그대로 쓰면 안 된다 — `cnt>=2` 일 때 그 값은 `merge-base..head` 이고
-#    이는 `git diff base...head`(:78)와 **정의상 같은 범위**다(3-dot = merge-base..B).
+#    이는 `git diff base...head`(위 diff 수집 단계)와 **정의상 같은 범위**다(3-dot = merge-base..B).
 #    필터가 0인데 "중복 제외" 라 라벨하면 렌즈가 이미 머지된 변경을 **신규로 확신**한다.
 #    ⭐ `+` 커밋만 골라 각각의 patch 를 잇는다 — 그것이 실제 리뷰 표면이다.
 #    실증: 자체 리뷰 반론자가 독립 프로브로 `cmp -s diff.patch review-surface.patch` = IDENTICAL 재현(2026-09-01).
@@ -644,7 +644,7 @@ fi
   fi
 } > "$STAGE_DIR/base-behavior.md"
 
-# ── 위험 판정 (auto-tier 입력) ────────────────────────────────
+# ── 위험 판정 (모드 추천 입력) ────────────────────────────────
 if [ -f "$HERE/risk_scan.py" ]; then
   # --head: 형제 관례 대조(F-516) — head/ 가 있으면 evidence-convention.md 를 함께 쓴다(렌즈 evidencePaths 입력)
   python3 "$HERE/risk_scan.py" "$STAGE_DIR/diff.patch" --json --head "$STAGE_DIR/head" --convention-md "$STAGE_DIR/evidence-convention.md" \
