@@ -1,6 +1,6 @@
 # Agent & Team Configuration Guide
 
-> **Sources (last audited: 2026-11-01 — 사실 정정 5a — research/probe-report 대조: §1 MCP 도구 계층화 표·예시 · §3 실행 전환 인용문의 워크플로 개수 · §4 Fable 5.1 비용 행·모델 승격 매트릭스(`workflows/*.js` 콜사이트 재생성) · §5 TEAM 서술·검증 게이트 표(`scripts/gpt-kinds.json` 생성 표 대조) · §6 서브에이전트 과다·coupled fan-out 행 · §8 Agent Teams 사양 블록·8.2 프리로드·8.4 impl-correctness 주석·8.5 `mcpServers` 행만 대조. 나머지는 이전 감사 그대로 — 2026-09-25 모델 사실 축(Fable 5.1 비용 결론의 Opus 5.5 재산정 포인터 · 서브에이전트 과다 행의 Opus 5.5 caveat 행) · 그 밖 2026-09-06 대조):** `guides/llm-references.md` §1 정본 대조 완료. 그 외 인용(MAST 등 arxiv)은 개별 `[verified:]` 태그 참조.
+> **Sources (last audited: 2026-12-23)**: Claude Code 공식 문서(sub-agents · workflows · worktrees · agent-teams)와 Claude 프롬프팅 페이지. 논문과 그 밖의 인용은 개별 `[verified:]` 태그를 따른다. 모델 사실의 정본은 `guides/llm-references.md` §1 이다.
 >
 > 에이전트 작성과 멀티에이전트 구성을 위한 가이드.
 > 에이전트는 `agents/*.md`에 위치하며, agentType(`fz:`)으로 `workflows/*.js` Workflow가 재사용한다.
@@ -50,7 +50,7 @@ GOOD: "You are an architecture critic for a RIBs + Clean Architecture iOS projec
 
 ### 중요: 워커 도구 제약
 
-Workflow 워커는 일부 MCP 도구를 직접 호출할 수 없다:
+fz 워커는 에이전트 파일의 `tools:` 허용 목록에 적힌 도구만 부른다. 아래 도구는 그 목록에 넣지 않았다(플랫폼 제약이 아니라 fz 의 배정이다):
 
 - **Atlassian (JIRA)** -- Lead에게 요청하여 이슈 조회/생성
 - **빌드 MCP 도구** -- Lead에게 요청하여 빌드/테스트 실행
@@ -103,6 +103,14 @@ await agent(prompt, { agentType: 'fz:review-arch', model: 'opus', effort: EFFORT
 ### 모델 배정
 
 ⛔ **실제 모델은 `workflows/*.js`의 `opts.model`이 결정한다** (정본: `modules/governance.md` § Truth-of-Source). 에이전트 파일의 `model:` 과 `team-registry.md` `promoted` 열은 **기본값 표기**이며 스크립트가 override한다 — `modules/peer-review-tiers.md`가 이 override를 이미 문서화한다
+
+예외가 셋 있다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. 실제로 돈 모델은 `/tasks` 의 서브에이전트 행에서 확인한다.
+
+- `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` 를 켜면 정의와 호출의 모델 지정을 무시한다. 워크플로 에이전트에도 걸린다
+- 메인 대화와 같은 계열의 별칭은 메인 대화의 판으로 돈다. 예: 메인 대화가 Opus 옛 판이면 `opus` 워커도 그 판이다
+- 조직의 `availableModels` 허용 목록이 막은 모델은 다른 모델로 바뀐다
+
+동시 실행 상한의 정본은 `guides/model-guide.md` §5 이고 요약은 아래 §4 에 있다.
 
 ### Agent 파일 체크리스트
 
@@ -185,12 +193,12 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 | Tier 2 (실질 워커) | opus | Primary Worker + 실질 분석·생산 에이전트 | 높음 |
 | Tier 3 (단순) | sonnet | retrieval·breadth 성격 (search 탐색, discover lens fan-out, memory-curator) | 중간 |
 
-- **haiku**: 이 프로젝트에서 미사용. 고성능 추론이 목표이므로 품질 저하 불가.
+- **haiku**: 이 프로젝트에서 미사용. 고성능 추론이 목표이므로 품질 저하 불가. Haiku 5.5 를 retrieval 층에서 sonnet 과 비교한 적은 없다 — 비교 측정 후보다 `[미검증: 측정 없음]`.
 - **동시 opus ≤3 원칙**: 팀이 아니라 **세션 전역** 상한이다 — fable · 총합 상한까지 정본은 `guides/model-guide.md` §5 '동시 실행 상한' 이다.
   - **순차 승격** 허용: 병렬 opus 스폰은 순차 승격으로도 상한(≤3)을 넘지 않도록 유지한다.
   - 예외: full-cycle / plan-to-code 파이프라인에서 plan과 code 각각 Primary가 다르므로 순차적으로 opus를 사용한다.
 - **sonnet 상한**: 명시적 제한 없음. 단, 거버넌스 리소스 초과(5개+ 동시 실행) 시 추가 스폰 차단.
-- **Lead 모델 — `fable` alias (Claude Code v2.1.321 부터 Fable 5.2 · 이전 Lead 는 Fable 5.1, 2026-09-01 GA)**: 판단 tier 모델. Lead는 세션 모델(`/model fable`)로 Fable이고, Workflow 판단 지점은 서브에이전트도 `model: "fable"` 지정 [verified: 환경 실측 2026-06-12, Agent tool model enum]. 승격 기준·옵션 비교는 `guides/model-guide.md` §5. 가격 정본은 `guides/llm-references.md` § 1.2 모델 프롬프팅의 about-claude/pricing 행 [verified: https://platform.claude.com/docs/en/about-claude/pricing].
+- **Lead 모델 — `fable` alias**(가리키는 모델은 `guides/llm-references.md` 머리): 판단 tier 모델. Lead는 세션 모델(`/model fable`)로 Fable이고, Workflow 판단 지점은 서브에이전트도 `model: "fable"` 지정 [verified: 환경 실측 2026-06-12, Agent tool model enum]. 승격 기준·옵션 비교는 `guides/model-guide.md` §5. 가격 정본은 `guides/llm-references.md` § 1.2 모델 프롬프팅의 about-claude/pricing 행 [verified: https://platform.claude.com/docs/en/about-claude/pricing].
 
 ### 모델 승격 매트릭스
 
@@ -248,15 +256,16 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 
 | Anti-Pattern | 이유 | 대안 |
 |-------------|------|------|
-| 단순 작업에 서브에이전트 과다 | coordination 오버헤드. **Opus 5에서 위험도 상승** — 모델이 위임을 *과다* 시도한다(4.8은 반대로 under-reach) [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5] | SOLO for simple tasks + **명시 캡**. 하네스측 상한: **동시 20**(`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, v2.1.217)·**depth 3**(`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, v2.1.219) — 이 20·3 은 **Agent 도구 풀** 상한이다. Workflow 에이전트는 여기 포함되지 않고 자체 상한(**동시 16·실행당 1,000**)을 따르며, fz 실행 경로는 이 Workflow 풀이다 [verified: https://code.claude.com/docs/en/sub-agents] [verified: https://code.claude.com/docs/en/workflows] — fz governance(**opus 동시 ≤3** — 정본 `guides/model-guide.md` §5)는 이보다 보수적. ⛔ 세션 생애 200 캡(`…MAX_SUBAGENTS_PER_SESSION`)은 **v2.1.224에서 제거**됐다 — 누적 스폰 제약은 더 이상 없고 **동시·depth만 남는다** |
-| ↳ Opus 5.5 (현행 워커) | 5.5 프롬프팅 페이지에는 subagent 캡 절이 없지만 Opus 5 패턴을 상속한다 — *"the patterns in Prompting Claude Opus 5 remain a reasonable starting point"* → **캡 절 부재는 캡 폐기 근거가 아니다**. 장기 자율 런에는 시간 예산 신호를 권한다 — *"give the model a time budget: have your harness add a short line at the end of each message … giving the elapsed time"* [verified: prompting-claude-opus-5-5] | 위 명시 캡 유지 + elapsed 시간 신호 |
-| coupled 작업 fan-out | tightly-coupled 구현/리팩토링은 병렬 분해 시 MAST 실패(inter-agent misalignment·task verification 범주) [verified: https://arxiv.org/abs/2503.13657v3 "Why Do Multi-Agent LLM Systems Fail?" — 14 modes / 3 범주, Cemri Berkeley, v3, NeurIPS 2025]. 추론 토큰을 같게 두면 단일 에이전트가 멀티에이전트와 같거나 낫다는 결과는 다중 홉 추론 과제에서 나왔다 [arxiv preprint, 2026-04: 2604.02460 — 다중 홉 추론, 코딩 과제 아님 · vN 미기록]. | single-thread 구성 + fan-out 시 prior-agent trace 공유 (task blurb 아님) |
-| standalone Task | 통신 불가, 고립된 작업 | Workflow `agent()` 사용 (`skill-authoring.md` §12) |
+| 단순 작업에 서브에이전트 과다 | 조율 비용이 이득보다 크다. Opus 워커는 위임을 쉽게 하므로 비용이 중요하면 위임에 상한을 두라는 것이 공식 처방이다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23] | SOLO for simple tasks + **명시 캡**. 방어선은 fz 상한(**opus 동시 ≤3 · 총 ≤4** — 정본 `guides/model-guide.md` §5)이다. 플랫폼 상한은 훨씬 느슨하다. Agent 도구 풀: **기본 동시 64**(메모리 4GB 이하 32 · v2.1.349 부터 · `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), **depth 3**(`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`) [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. Workflow 에이전트는 이 풀에 들지 않는다: **기본 동시 16**(CPU 가 적으면 더 적다 · `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` 로 1~256), **실행당 1,000** [verified: https://code.claude.com/docs/en/workflows 2026-12-23]. 세션 누적 스폰 상한은 없다 |
+| ↳ Fable 5.2 (Lead) | 위임을 권하는 하네스에서는 쉽게 위임하고, `xhigh` 이상에서는 자기 작업을 검토시키려고 서브에이전트를 쓴다. 서브에이전트가 세션 비용의 큰 몫이 될 수 있다. 최소한의 서브에이전트 도구만 둔 짧은 과제에서는 거의 쓰지 않았다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2 2026-12-23] | 과하면 위임을 권하는 지시문(시스템 프롬프트 · 스킬 · 에이전트 파일)부터 고친다. 서브에이전트가 쓰는 모델도 확인한다 |
+| ↳ Opus 5.6 (현행 워커) | 5.6 과 5.5 프롬프팅 페이지에는 subagent 캡 절이 없다. 5.6 은 5.5 용 프롬프트를 유지하라 하고 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23], 5.5 는 Opus 5 패턴을 출발점으로 둔다 → **캡 절 부재는 캡 폐기 근거가 아니다**. 다중 에이전트 하네스에는 시간 예산 신호를 권한다 — *"give the model a time budget. Have your harness add a short line at the end of each message it sends back to the model, giving the elapsed time against that budget in seconds"* [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5 2026-12-23] | 위 명시 캡 유지 + 시간 예산. 모델이 예산보다 훨씬 일찍 끝낼 수 있어 원하는 시간보다 조금 넉넉히 잡는다 |
+| coupled 작업 fan-out | tightly-coupled 구현/리팩토링은 병렬 분해 시 MAST 실패(inter-agent misalignment·task verification 범주) [verified: https://arxiv.org/abs/2503.13657v3 "Why Do Multi-Agent LLM Systems Fail?" — 14 modes / 3 범주, Cemri Berkeley, v3, NeurIPS 2025]. 추론 토큰을 같게 두면 단일 에이전트가 멀티에이전트와 같거나 낫다는 결과는 다중 홉 추론 과제에서 나왔다 [verified: https://arxiv.org/abs/2604.02460v2 2026-12-23 — 초록 · 다중 홉 추론, 코딩 과제 아님]. | single-thread 구성 + fan-out 시 prior-agent trace 공유 (task blurb 아님) |
+| 단독 `Agent` 호출로 여러 단계 처리 | 단계 결과를 다음 단계로 넘기고 합칠 스크립트가 없다 | Workflow `agent()` 사용 (`skill-authoring.md` §12) |
 | Lead가 직접 생산 | 역할 혼재, 오케스트레이션 품질 저하 | Primary Worker에 위임 |
 | 모든 에이전트 opus | 비용 초과, 불필요한 자원 사용 | 3-Tier (판단=fable · 실질 워커=opus 동시 ≤3 · retrieval·breadth=sonnet) |
 | 에이전트 간 Lead 중계 | 지연 + 컨텍스트 손실 | 스크립트가 단계 결과를 넘기도록 스테이지를 나눈다 |
 | MCP 도구 무분별 사용 | 실패 시 복구 불가 | 4-tier 도구 전략 |
-| 승격 조건 미명시 | 팀마다 모델이 달라 혼란 | `workflows/*.js` `opts.model`에 명시 (⛔ 에이전트 주석은 2026-08-09 제거) |
+| 승격 조건 미명시 | 팀마다 모델이 달라 혼란 | `workflows/*.js` `opts.model`에 명시 (⛔ 에이전트 파일 주석 아님) |
 
 ---
 
@@ -304,7 +313,7 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 
 ### 8.1 Persistent Memory (`memory` 필드)
 
-에이전트가 세션 간 학습 내용을 영속 저장한다. `~/.claude/agent-memory/{name}/` (user) 또는 `.claude/agent-memory/{name}/` (project).
+에이전트가 세션 간 학습 내용을 영속 저장한다. `~/.claude/agent-memory/{name}/` (user) · `.claude/agent-memory/{name}/` (project) · `.claude/agent-memory-local/{name}/` (local — 버전 관리에 넣지 않을 것).
 
 ```yaml
 ---
@@ -313,9 +322,9 @@ memory: project
 ---
 ```
 
-- 에이전트가 MEMORY.md를 자동 관리 (200줄 제한, 자동 큐레이션)
+- 시스템 프롬프트에 `MEMORY.md` 의 첫 200줄 또는 25KB(먼저 닿는 쪽)가 실린다. 넘으면 에이전트가 정리하라는 지시를 받는다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]
 - ⛔ **fz 워크플로 에이전트에는 쓰지 않는다** (2026-09-26, A2-01). 두 가지가 충돌한다:
-  1. `memory` 필드는 **Read/Write/Edit 도구를 자동 부여**한다(Claude Code sub-agents 문서 · 2026-09-25 감사에서 로더 코드로 확인 · 런타임 에이전트 목록에서도 `memory` 필드가 있는 5개만 Write·Edit 를 가졌다). Workflow 에이전트는 디스크를 쓰지 않는 계약이다(`agents/impl-correctness.md` 등 — changeset 을 반환하고 Lead 가 적용). 필드 하나가 스키마로 막은 쓰기 권한을 되살린다
+  1. `memory` 필드는 **Read/Write/Edit 도구를 자동 부여**한다(Claude Code sub-agents 문서 · 2026-09-25 감사에서 로더 코드로 확인 · 런타임 에이전트 목록에서도 `memory` 필드가 있는 5개만 Write·Edit 를 가졌다). 이 도구들은 메모리 폴더 밖에서도 동작한다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. Workflow 에이전트는 디스크를 쓰지 않는 계약이다(`agents/impl-correctness.md` 등 — changeset 을 반환하고 Lead 가 적용). 필드 하나가 스키마로 막은 쓰기 권한을 되살린다
   2. 한 run 이 쓴 에이전트 메모리를 다음 run 이 읽는다(실측: 실험 run 의 메모리를 이후 run 이 25회 읽었다) — 같은 입력의 반복 측정(A/B)이 서로 다른 입력이 된다
 - 예외: `memory-curator`(`memory: user`) — 워크플로가 부르지 않는 recall 전용 에이전트다. A/B 측정 중에는 부르지 않는다
 - 재유입 방지: `scripts/lint_contracts.py` #N13 이 `agents/`(memory-curator 제외)·`templates/` 의 `memory:` 를 막는다. 위 예시 블록은 기능 설명이라 검사 범위 밖이다
@@ -333,7 +342,7 @@ skills:
 ```
 
 - 스킬 전체 내용이 시스템 프롬프트에 포함됨 — 2026-11-01 재대조: 전체 내용 주입·`skills:` 의 처음 32개까지 [verified: https://code.claude.com/docs/en/sub-agents]
-- 부모 대화의 스킬을 상속하지 않음 — 명시적 선언 필요. 원문: *"It doesn't see your conversation history, the skills you've already invoked, or the files Claude has already read."* [verified: https://code.claude.com/docs/en/sub-agents]
+- 부모 대화에서 부른 스킬을 이어받지 않는다. 선언은 본문을 **미리 싣는** 데만 필요하다 — `Skill` 도구가 있는 에이전트는 선언하지 않은 스킬도 부를 수 있다. fz 에이전트의 `tools:` 에는 `Skill` 이 없어 선언이 유일한 길이다. 원문: *"It doesn't see your conversation history, the skills you've already invoked, or the files Claude has already read."* [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]
 - **주의**: 스킬 내용이 context를 소비하므로 필요한 스킬만 선별
 
 ### 8.3 Per-Agent Hooks (`hooks` 필드)
@@ -375,7 +384,8 @@ isolation: worktree
 ---
 ```
 
-- 변경 없으면 worktree 자동 정리
+- 변경 파일 · 미추적 파일 · 새 커밋이 하나도 없으면 worktree 를 바로 정리할 수 있다. 하나라도 있으면 남는다
+- ⛔ 갈라지는 자리는 지금 `HEAD` 가 아니라 **저장소의 기본 브랜치**다. 기능 브랜치에서 병렬로 고치면 그 브랜치의 커밋이 빠진 트리에서 시작한다. 지금 `HEAD` 에서 시작하려면 `worktree.baseRef` 를 `"head"` 로 둔다 [verified: https://code.claude.com/docs/en/worktrees 2026-12-23]
 - **적용**: 디스크를 **직접 수정하는** 에이전트의 병렬 실행 시 충돌 방지
 - `impl-correctness`는 `tools:`에서 **쓰기 도구가 전부 제거**됐고 산출물이 **changeset JSON**이며 적용은 Lead다(`workflows/code-pair.js`) — 디스크를 수정하지 않으므로 worktree 격리가 **불필요**하다. 근거: `guides/harness-engineering.md` "capability ≠ authorization" + 스키마 수준 필터링
 
@@ -383,11 +393,15 @@ isolation: worktree
 
 | 필드 | 용도 | fz 활용 |
 |------|------|---------|
+| `effort` | 에이전트별 effort. 세션 값을 이기고 `CLAUDE_CODE_EFFORT_LEVEL` 에는 진다 | 정의에 적지 않고 호출마다 `opts.effort` 로 넘긴다(순서의 정본: `modules/mode-gate.md` § effort) |
+| CLAUDE.md 생략 필드(이름은 공식 sub-agents 페이지) | 사용자 · 프로젝트 · 로컬 CLAUDE.md 를 싣지 않고 시작(v2.1.271 부터 · 관리 정책 파일은 실린다) | 미사용. 필요한 규칙을 브리프로 다 받는 에이전트에서만 후보다 |
 | `maxTurns` | 에이전트 턴 수 제한 | Supporting 에이전트의 과도한 분석 방지 |
 | `disallowedTools` | 도구 차단 (denylist) | `tools` allowlist의 보완 |
 | `permissionMode` | 에이전트별 권한 | ⛔ **fz 에이전트에는 적지 않는다 — 플러그인 에이전트는 이 필드를 지원하지 않는다**: 플러그인에서 불러올 때 `permissionMode` 가 무시된다 [verified: code.claude.com/docs/en/sub-agents, 2026-11-16]. fz 워커의 권한 방어는 **스키마 수준 `tools:` 허용 목록**이다(리뷰·분석·**changeset 생산** 에이전트에 쓰기 도구를 주지 않는다). 플러그인 밖에서 정의한 에이전트라면 **세션 모드가 먼저다** — 메인 대화가 `bypassPermissions` · `acceptEdits` · auto 모드면 서브에이전트도 그 모드로 돌고 이 필드는 무시된다. `default` · `dontAsk` 면 이 필드에 적은 모드로 돈다. 워크플로 서브에이전트도 같은 규칙으로 정해진다 [verified: code.claude.com/docs/en/sub-agents#permission-modes · code.claude.com/docs/en/workflows, 2026-11-16] |
 | `mcpServers` | 에이전트별 MCP | ⛔ **fz 에이전트에는 적지 않는다** — 플러그인에서 불러올 때 이 필드는 무시된다(§8.3 · [verified: code.claude.com/docs/en/sub-agents, 2026-11-16]). fz 에이전트는 이 필드를 쓰지 않고 `tools:` 에 MCP 도구를 직접 나열한다 — review-arch = serena `find_symbol`·`find_referencing_symbols`·`get_symbols_overview` + context7 `query-docs`, review-quality = 같은 구성에서 `get_symbols_overview` 제외 |
 | `background: true` | 항상 백그라운드 | 탐색/캐싱 에이전트에 적합 |
+
+필드 이름은 표와 글자까지 같아야 한다. Claude Code 는 모르는 필드를 오류 없이 무시한다. 오타는 `claude --debug` 로그에서 `does not recognize or apply` 를 찾아 확인한다(v2.1.296 부터) [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23].
 
 ---
 

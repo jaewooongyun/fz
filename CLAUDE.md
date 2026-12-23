@@ -60,7 +60,7 @@ bash scripts/setup-hooks.sh
 - `skills/` — fz 스킬 SKILL.md (22개)
 - `agents/` — fz 에이전트 (15개)
 - `modules/` — 공유 모듈 (53개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다
-- `guides/` — 가이드 문서 (9개)
+- `guides/` — 가이드 문서 (10개)
 - `workflows/` — 결정적 멀티에이전트 스크립트 (8개)
 - `templates/` — 스킬/에이전트/모듈/CLAUDE.md 템플릿
 - `gpt-skills/` — GPT 네이티브 스킬 (6개)

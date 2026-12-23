@@ -2,19 +2,21 @@
 
 > fz-* 스킬의 품질을 측정 가능하게 보장하는 테스트 방법론.
 > **근거**: Anthropic Agent Skills 공식 + 검증 기반 테스트 원칙(verifier oracle · fresh-context 검증).
-> **Sources (last audited: 2026-11-01 — 사실 정정 5a — research/probe-report 대조 · 이전 감사 2026-09-06) — Tier 1:** code.claude.com/docs/en/{skills, sub-agents, best-practices, changelog, plugin-evals} · platform.claude.com/.../prompting-claude-opus-5 · .../prompting-claude-opus-5-5 · .../effort. 권위 자료 단일 참조점: `guides/llm-references.md`.
+> **Sources (last audited: 2026-12-23 — §1 · §6.4 · §7 · §8) — Tier 1:** code.claude.com/docs/en/{skills, sub-agents, workflows, model-config, env-vars, best-practices, changelog, plugin-evals} · platform.claude.com/.../prompting-claude-opus-5-6 · .../prompting-claude-opus-5-5 · .../prompting-claude-opus-5 · .../effort. 권위 자료 단일 참조점: `guides/llm-references.md`.
 
 ---
 
 ## 0. 검증 기반 테스트 원칙 (verified)
 
-스킬 테스트의 신뢰성은 두 원칙에서 나온다:
+스킬 테스트의 신뢰성은 세 원칙에서 나온다:
 
 1. **oracle은 객관 pass/fail로** — "looks done" 자가판정은 환각을 통과시킨다. Functional Test의 합격 판정은 test/build exit code·lint·script diff 같은 **실행 가능한 pass/fail**로 닫는다 [verified: code.claude.com/docs/en/best-practices].
 2. **검증자 ≠ 구현자** — 스킬 출력을 그 스킬을 만든 컨텍스트가 채점하면 안 된다. **fresh-context 검증자**(별도 세션/에이전트가 diff+기준만 보고 판정)를 쓴다 — 공식 문장은 self-critique 보다 나은 *경향*("tend to outperform")까지만 말한다 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5 2026-11-16]. 실증 범위는 아래 근거 문장대로 같은 세션 재검토 대비로 좁혀 읽는다.
    - 근거 문장: 공식 문장은 Fable 5(Legacy) 페이지(platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5)의 "Separate, fresh-context verifier subagents tend to outperform self-critique." [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5 2026-11-16]. 실증은 약하다 — 새 세션 2차 리뷰(F1 28.6%)가 **같은 세션 2차 리뷰**(21.7%)보다 낫지만, 단일 같은 세션 리뷰(27.1%)와는 유의차가 없다 — "a second review helps only when it happens in a fresh session: CCR (F1 28.6%) outperforms a second review in the same session (SR2, 21.7%)" [arxiv preprint, 2026-03, v2] (arXiv 2603.12123 Cross-Context Review · 단일 저자 · 27.1% 비교는 v2 abstract 에만 있다). '우월'은 같은 세션 재검토 대비로 좁혀 읽는다.
 
-> 이 두 원칙이 아래 §1~§8 전 절차의 바탕이다.
+3. **채점하는 쪽도 먼저 시험한다** — 한 플랫폼에서 LLM 심판이 37설정 중 9설정에서 무엇을 보여도 같은 점수를 냈다 [NeurIPS 2026 워크숍(저자 표기) · arxiv 2610.27465v1]. 틀린 출력을 넣어 떨어지는지부터 본다.
+
+> 이 원칙들이 아래 §1~§8 전 절차의 바탕이다.
 
 ---
 
@@ -29,9 +31,9 @@
 2. 각 쿼리를 Claude에 입력하고 스킬 트리거 여부를 기록한다
 3. 트리거율을 계산한다: `정확 트리거 수 / 전체 테스트 수`
 4. 목표: 관련 쿼리의 90% 이상에서 정확 트리거
-   - ⚠️ fz 실측은 이 목표에 크게 못 미친다: `claude -p` Runtime Trigger Eval 13개 스킬 전체 35/81(43%) · should-trigger 0% · should-NOT-trigger 100% · description 을 바꿔도 43%→44% (v2.5 · 2026-03-20 실증 — `skills/fz-skill/references/skill-creator-integration.md` § 적용 범위 및 한계). 목표 수치의 재정의(`claude plugin eval` 채택 여부 — §8.3)는 아직 정하지 않았다
+   - ⚠️ fz 실측은 이 목표에 크게 못 미친다: `claude -p` Runtime Trigger Eval 13개 스킬 전체 35/81(43%) · should-trigger 0% · should-NOT-trigger 100% · description 을 바꿔도 43%→44% (v2.5 · 2026-03-20 실증 — `skills/fz-skill/references/skill-creator-integration.md` § 적용 범위 및 한계). 목표 수치의 재정의(`claude plugin eval` 채택 여부 — §8.3)는 아직 정하지 않았다. 그 도구로 트리거율을 재는 방법은 §8.3 의 '트리거 정확도 재기' 에 있다
 
-> ⚠️ 스킬이 많으면 description이 listing budget에 맞춰 자동 축약되어 트리거 정확도가 떨어질 수 있다 — `skillListingBudgetFraction`/`SLASH_COMMAND_TOOL_CHAR_BUDGET` 확인 [verified: code.claude.com/docs/en/skills].
+> ⚠️ description 이 모델에 온전히 실리지 않는 원인은 둘이다. ① 목록이 예산(모델 컨텍스트의 1%)을 넘으면 가장 덜 부른 스킬부터 description 이 **통째로 빠지고** 이름만 남는다 — `skillListingBudgetFraction`/`SLASH_COMMAND_TOOL_CHAR_BUDGET` 로 늘린다. ② 예산과 무관하게 항목마다 `description` 과 `when_to_use` 를 합친 글이 1,536자에서 잘린다 — `skillListingMaxDescChars` 로 바꾼다 [verified: https://code.claude.com/docs/en/skills 2026-12-23].
 
 **Few-shot: fz-fix 트리거 테스트**
 
@@ -86,7 +88,7 @@
 
 ### 1.3 Performance Comparison — Before/After 비교
 
-스킬 없이 vs 스킬 있을 때를 비교 측정한다.
+스킬 없이 vs 스킬 있을 때를 비교 측정한다. 두 쪽 모두 **새 세션**에서 잰다 — 스킬을 쓰던 세션의 문맥은 지시의 빈틈을 가린다. 플러그인 스킬의 '스킬 없이' 쪽은 `claude plugin eval`(§8.3)이 만든다. 마켓플레이스로 설치한 플러그인의 스킬에는 `skillOverrides` 가 듣지 않는다 [verified: https://code.claude.com/docs/en/skills 2026-12-23].
 
 **측정 항목:**
 - 메시지 수 (API 라운드트립)
@@ -351,7 +353,7 @@ YAML + 본문 구조를 자동 검증합니다. `/fz-skill eval`의 8항목 체�
 
 ### 6.4 리뷰형 스킬 Eval — coverage / verification 2단계 분리 (verified)
 
-fz-review·fz-gpt처럼 *스스로 finding을 내는* 스킬은 단일 점수로 평가하면 recall과 precision이 뒤섞인다. 2단계로 분리한다 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-4-8 — "Code review harnesses" 섹션 · **Opus 5에서도 동일 유지**: "If your review prompt says 'only report high-severity issues' or 'be conservative,' the model may follow that instruction literally and report less; ask it to report everything and filter in a separate pass instead" — prompting-claude-opus-5]:
+fz-review·fz-gpt처럼 *스스로 finding을 내는* 스킬은 단일 점수로 평가하면 recall과 precision이 뒤섞인다. 2단계로 분리한다. Opus 5 페이지의 근거: "If your review prompt says 'only report high-severity issues' or 'be conservative,' the model might follow that instruction literally and report less; ask it to report everything and filter in a separate pass instead" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23]. Opus 5.6 페이지에는 리뷰 전용 문장이 없다. 5.6 은 5.5 용 프롬프트를 유지하라 하고 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23], 5.5 는 Opus 5 패턴을 출발점으로 둔다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5 2026-12-23]:
 
 1. **coverage 단계**: 스킬이 *모든* 후보 finding을 보고하는지 (불확실·저severity 포함). "be conservative/don't nitpick" 지시를 너무 충실히 따르면 recall이 떨어진다 — coverage 단계에선 필터링 금지.
 2. **verification 단계**: 별도 fresh-context 검증자(§0-2)가 각 finding의 실재성·severity를 판정해 선별. recall(coverage)과 precision(verification)을 *다른 단계*에서 측정.
@@ -393,11 +395,14 @@ B 정확도: 8/8 (100%)
 
 ### `/skill-creator` 연계
 
-Anthropic 내장 `/skill-creator`의 Improve 모드가 description 최적화를 제안할 수 있습니다.
-A/B 비교 시 `/skill-creator`의 제안을 B 버전으로 테스트하면 효과적입니다.
+`/skill-creator` 는 공식 마켓플레이스에서 설치하는 플러그인이다(`/plugin install skill-creator@claude-plugins-official`). 이 절의 A/B 에는 두 기능이 맞는다 [verified: https://code.claude.com/docs/en/skills 2026-12-23].
+- Version comparison: 스킬의 두 판을 블라인드 A/B 로 견준다
+- Description tuning: 트리거돼야 할 프롬프트와 안 돼야 할 프롬프트를 만들어 적중률을 재고 description 수정안을 낸다. 그 안을 B 버전으로 시험한다
+
+케이스 파일(`evals/evals.json`)은 `claude plugin eval`(§8.3)과 서로 읽지 못한다.
 
 ```bash
-/skill-creator   # Improve 모드로 description 최적화 제안 받기
+/skill-creator   # description 조정안 받기
 # → 제안된 description을 B 버전으로 A/B 비교 실행
 ```
 
@@ -409,7 +414,7 @@ A/B 비교 시 `/skill-creator`의 제안을 B 버전으로 테스트하면 효�
 >
 > 큰 목표 대 쪼갠 목표 비교 — 결정 기한 · 상태는 `experiment-log.md` 등록 표
 
-스킬이 트리거되느냐(§1)·description이 정확하냐(§7)를 넘어, **스킬이 실제 코딩 결과를 개선하는가**(VALUE 축)를 측정하는 프로토콜. §0의 두 원칙(객관 oracle + fresh-context 검증자)을 실제 과제에 적용한다.
+스킬이 트리거되느냐(§1)·description이 정확하냐(§7)를 넘어, **스킬이 실제 코딩 결과를 개선하는가**(VALUE 축)를 측정하는 프로토콜. §0의 세 원칙(객관 oracle + fresh-context 검증자 + 채점하는 쪽의 시험)을 실제 과제에 적용한다.
 
 ### 왜 별도 절차인가
 
@@ -431,34 +436,56 @@ A/B 비교 시 `/skill-creator`의 제안을 B 버전으로 테스트하면 효�
 - **동일 에이전트**를 skill 유/무로 real public repo @고정커밋에 실제 티켓 수행. **baseline arm 정의 (canonical)**: skill 미적용 동일 에이전트 — 신규 스킬은 without-skill, 기존 스킬 개선은 old-skill(이전 버전); chatty bare 모델 아님
 - arm×run마다: 동일 고정 커밋의 **독립 worktree/clone** · 고정 model/effort/tool-budget · 빌드·의존성 캐시 정책 · timeout · **비신뢰 코드 실행 sandbox(safety tier)**
 - **오염 탐지 (canonical)**: baseline arm이 skill·always-on 룰셋에 접근 안 했는지 확인 — 플러그인의 SessionStart/SubagentStart 훅이 baseline arm에도 발화해 gap이 0으로 수렴한 오염 사례 있음 (arm 격리 필수). in-session 서브에이전트 A/B(예: skill-creator `--full`)의 오염 판정도 본 절이 single source.
-- **채점·집계 계약**: (a) **fresh-context 채점자** — 별도 세션/에이전트가 diff + acceptance test만 보고 판정(§0 원칙 2), (b) 오염 감지된 pair = `invalid/exploratory`로 **제외**, (c) task별 (with-skill, baseline) **paired 2×2**: (with pass, baseline fail)=resolved · (with fail, baseline pass)=regressed · 동일 결과=neutral, (d) 완료율 = with-skill pass task 수 / **오염 제외 후 유효 task 수**, (e) `n≥4 → median`은 **2차 효율 지표(LOC·토큰·시간)에만** 적용 — 1차 성공률·회귀는 비율/카운트로 집계. 워크스페이스 보존 → 오프라인 rescore
+- **채점·집계 계약**: (a) **fresh-context 채점자** — 별도 세션/에이전트가 diff + acceptance test만 보고 판정(§0 원칙 2). 모델이 채점하면 두 arm 의 제시 순서를 섞고, 길이 차를 통제하고, 사람 라벨로 채점자를 보정한다 — 채점 모델은 답의 순서와 긴 답에 치우친다 [verified: https://developers.openai.com/api/docs/guides/evaluation-best-practices 2026-12-23], (b) 오염 감지된 pair = `invalid/exploratory`로 **제외**, (c) task별 (with-skill, baseline) **paired 2×2**: (with pass, baseline fail)=resolved · (with fail, baseline pass)=regressed · 동일 결과=neutral, (d) 완료율 = with-skill pass task 수 / **오염 제외 후 유효 task 수**, (e) `n≥4 → median`은 **2차 효율 지표(LOC·토큰·시간)에만** 적용 — 1차 성공률·회귀는 비율/카운트로 집계. 워크스페이스 보존 → 오프라인 rescore
 
 > ⛔ **이건 방법론이다** — 실측이 필요할 때 이렇게 하라. clone/worktree/sandbox 자동 조립 러너 구축은 `guides/harness-engineering.md` §6 AP1(과잉구조화) 대상이며, 실제 스킬 회귀가 반복 관측된 뒤 사용자 결정으로 착수한다.
 
 ### 8.1 effort sweep (§8의 특화 — arm 설정만 다름)
 
-**발동 조건**: 새 모델 전환 시. Opus 5 공식이 요구한다 — *"If you carried effort settings over from an earlier model, **run a fresh effort sweep on your evals** rather than reusing them"* [verified: platform.claude.com/docs/en/build-with-claude/effort]. 채점·집계·오염 탐지는 §8 계약을 그대로 상속하고, **arm 설정 방법만** 아래로 대체한다. (Opus 5.5 도 같은 요구 — "Re-run your effort sweep rather than carrying a setting over" [verified: whats-new-opus-5-5])
+**발동 조건**: 새 모델 전환 시. 현행 워커 모델의 공식 요구는 다시 재라는 것이다 — *"Retest your effort level. A level doesn't produce the same amount of thinking as on Claude Opus 5.5."* [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23]. Opus 5 에도 같은 요구가 있다 — *"If you carried effort settings over from an earlier model, run a fresh effort sweep on your evals rather than reusing them"* [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23]. 채점·집계·오염 탐지는 §8 계약을 그대로 상속하고, **arm 설정 방법만** 아래로 대체한다.
+
+**낮은 arm 도 넣는 근거**: 가장 낮은 단계에서 시작해 확인된 실패 뒤에만 올리는 방식이 최고 단계 고정과 같거나 나았다 [arxiv preprint, 2026-10: 2610.34491v1]. 믿을 만한 외부 검사가 있을 때의 결과다. fz 워크로드에서 잰 값이 아니므로 이것만으로 effort 를 바꾸지 않는다.
 
 **재실행 항목 먼저**: 모델이 바뀌면 sweep 전에 재실행 항목(`tests/fixtures/quality/replay-*`)부터 다시 잰다 — 케이스 replay-001(옛 실행 기록을 지금의 재실행 성공으로 읽은 사례) · 예산 1회(Lead 단독 · GPT 없음) · 결과는 저장소 밖 실험 기록 §5.9 아래 `재실행 항목 replay-001 <날짜> <통과|실패>` 한 줄. 두 표본이 같은 기준에서 갈리는지는 `check_quality_fixtures.py` 가 health-check 마다 잰다.
 
-**⛔ arm은 세션 레벨로 설정한다 — `workflows/*.js`의 per-call `opts.effort`를 수정하지 말 것** (sweep arm 설정용 규칙이다. 2026-10-19 부터 워크플로는 per-call `opts.effort` 에 Lead 세션 effort 를 싣는다 — 세션 arm 을 바꾸면 워커도 따라간다 · `modules/mode-gate.md` § effort)
+**⛔ arm은 세션 레벨로 설정한다 — `workflows/*.js`의 per-call `opts.effort`를 수정하지 말 것** (sweep arm 설정용 규칙이다. 2026-10-19 부터 워크플로는 per-call `opts.effort` 에 Lead 세션 effort 를 싣는다 — 세션 arm 을 바꾸면 워커도 따라간다. 콜마다 값을 싣기 때문이고, effort 를 생략한 다른 모델의 워커는 세션 값을 따르지 않는다 · `modules/mode-gate.md` § effort)
 
-| 레이어 | 우선순위 | 근거 |
+세션(Lead)의 effort 는 위에서부터 처음 해당하는 값이다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23].
+
+| 순서 | 레이어 | 알아 둘 것 |
 |---|---|---|
-| `CLAUDE_CODE_EFFORT_LEVEL` env var | **최상위** | *"The environment variable takes precedence over all other methods"* [verified: code.claude.com/docs/en/model-config] |
-| skill/subagent frontmatter `effort` | 세션 위 | *"Frontmatter effort … overriding the session level but not the environment variable"* [verified: 동] |
-| Workflow `agent()` per-call `opts.effort` | **세션 위** (실측 1회 · env · frontmatter 대비는 미측정) | 공식이 per-invocation **`model`** 파라미터는 실재 레이어로 명시하고(모델 결정 순서 1번 — "The per-invocation `model` parameter, which Claude can pass when it starts the subagent" [verified: https://code.claude.com/docs/en/sub-agents 2026-11-16]), Claude 가 fork 아닌 서브에이전트를 부를 때 넘기는 per-invocation **`effort`** 파라미터도 명시한다 — "The parameter overrides the `effort` field and stays in effect when the subagent is resumed. The `CLAUDE_CODE_EFFORT_LEVEL` environment variable takes precedence over both. The per-invocation parameter requires Claude Code v2.1.292 or later." [verified: https://code.claude.com/docs/en/sub-agents 2026-11-16]. 이 파라미터와 Workflow `agent()` 의 per-call 값이 같은 레이어인지는 공식 대조가 없다 [미검증: workflows 문서 미대조]. 2026-10-19 실측: Lead 세션 `xhigh` 에서 `opts.effort: 'high'` 로 부른 code-pair 워커(Opus 5.5)의 transcript `effort` 6/6 = `high` — per-call 값이 세션 값을 이긴다 |
-| `settings.json` `effortLevel` (세션) | 기본 | *"a starting default, not enforcement"* [verified: 동] |
+| 1 | `CLAUDE_CODE_EFFORT_LEVEL` | `auto` · `unset` 은 effort 를 보내지 않는다는 뜻이라 arm 값이 아니다 |
+| 2 | 세션에서 고른 값 | `/effort` · `/model` 선택기 |
+| 3 | `--effort` | 그 세션에만 적용된다 |
+| 4 | 저장 설정 | 모델별 저장값(`modelSettings`) 또는 `effortLevel` |
+| 5 | 모델 기본값 | Fable 5.2 · Opus 5.5 이후 · Sonnet 5.5 이후 · Haiku 5.5 는 `medium` |
 
-> **이유**: 공식이 레이어를 밝힌 것은 Claude 가 부르는 서브에이전트의 per-invocation `effort` 까지다(위 표 — v2.1.292+ · `CLAUDE_CODE_EFFORT_LEVEL` 이 그 위). Workflow `agent()` 의 per-call `opts.effort` 는 공식 대조가 없고 실측도 1회뿐이라, 그것으로 arm을 가르면 **arm이 실제로 갈렸는지 알 수 없다**. 미검증 메커니즘 위에 측정을 세우지 않는다. 현행 fz는 `.js` 43곳(8개 워크플로 — 2026-10-19 부터 per-call `opts.effort` 에 Lead 세션 effort 를 싣는다, 미지정 시 `'xhigh'`)과 작성자 환경의 사용자 `settings.json` `effortLevel` 이 **모두 `xhigh`** 였다(2026-09-06 실측 — 이력) — 두 값이 같으면 어느 쪽이 이기든 결과가 같아 이 모호성이 드러나지 않는다. ⚠️ 사용자 settings 의 top-level `effortLevel` 은 Opus 5.5 에 적용되지 않는다 — *"a top-level `effortLevel` in your user settings file doesn't count for Opus 5.5"* [verified: https://code.claude.com/docs/en/model-config 2026-11-16] — 그래서 Opus 5.5 세션에서는 위 '같은 값' 전제부터 성립하지 않는다.
+- 사용자 설정 파일의 최상위 `effortLevel` 은 Opus 5.5 · Sonnet 5.5 · Haiku 5.5 · Fable 5.2 와 그 뒤 모델에서 무시된다. 모든 모델에 거는 기본값은 project · local · managed 설정이나 `--settings` 로 준다
+- 저장값은 모델마다 따로다. Opus 5.5 에 저장한 값은 Opus 5.6 에 걸리지 않는다
+- 스킬 frontmatter `effort` 는 그 턴이 끝날 때까지, 서브에이전트 frontmatter `effort` 는 도는 동안 세션 값을 이긴다. `CLAUDE_CODE_EFFORT_LEVEL` 에는 진다
+- `maxEffortLevel` 과 조직 상한은 이렇게 정해진 값도 낮춘다
+
+서브에이전트(워커)는 순서가 따로 있다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23].
+
+1. `CLAUDE_CODE_EFFORT_LEVEL`
+2. 호출 인자 `effort` — Claude 가 fork 아닌 서브에이전트를 부를 때(v2.1.292 부터)
+3. 정의 frontmatter `effort`
+4. 그 워커를 띄운 서브에이전트의 `effort`, 또는 스킬 `effort` 처럼 그 턴에만 걸린 값
+5. `CLAUDE_CODE_SUBAGENT_EFFORT` — v2.1.315 부터. fork · forked skill · teammate 에는 걸리지 않는다
+
+다섯이 모두 없을 때만 메인 대화와 같은 모델의 워커는 세션 값을, 다른 모델의 워커는 그 모델의 저장값이나 기본값을 쓴다.
+
+Workflow `agent()` 에서 공식으로 확인된 것은 `CLAUDE_CODE_SUBAGENT_EFFORT` 가 기본값으로 걸린다는 것뿐이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]. 콜마다 주는 `opts.effort` 가 세션 값을 이긴 관측은 1회다 — 2026-10-19 Lead 세션 `xhigh` 에서 `opts.effort: 'high'` 로 부른 code-pair 워커의 transcript `effort` 6/6 = `high`. 환경변수 · 정의 · 상한과 겹칠 때는 [미검증: 재지 않음].
+
+> **이유**: 콜마다 주는 `opts.effort` 는 다른 층과 겹칠 때의 순서가 공식 문서에 없고 실측도 1회뿐이라, 그것으로 arm을 가르면 **arm이 실제로 갈렸는지 알 수 없다**. 미검증 메커니즘 위에 측정을 세우지 않는다. `.js` 를 고치지 않고 워커만 가르는 공식 수단은 `CLAUDE_CODE_SUBAGENT_EFFORT` 다. 다만 fz 워크플로는 콜마다 `opts.effort` 를 싣고 있어 둘 중 어느 쪽이 이기는지 먼저 1회 잰다 [미검증: 겹침 미측정].
 
 **⛔ arm 적용 검증 (필수 — 매 run)**: Claude Code는 트랜스크립트 최상위에 `effort` 필드를 기록한다(v2.1.212+). run 직후 확인해 **의도한 arm이 실제 적용됐는지** 대조한다. 불일치 pair는 §8 오염 규칙에 따라 `invalid`로 **제외**.
 
 > **왜 형식이 아닌가** [verified: 실측 CC 2.1.220 · opus-5]: **무효 effort 값은 에러를 내지 않고 조용히 무시된다.** `CLAUDE_CODE_EFFORT_LEVEL=bogus`가 통과하며 하위 층 값이 그대로 남는다 — 검증 없이 env var만 세팅하면 **arm이 갈리지 않은 채 측정이 진행된다.** 기준선을 바꿔 확인함: settings 기본 `medium` + env `bogus` → `medium` 잔존, env `high` → `high` 적용.
-> 부수: `--settings`는 사용자 `settings.json`과 **병합**된다(미지정 키는 사용자 값 유지) — A/B 격리 시 의도한 키를 명시할 것. `{}`를 줘도 사용자 effortLevel이 살아남는다.
+> 부수: `--settings`는 사용자 `settings.json`과 **병합**된다(미지정 키는 사용자 값 유지) — A/B 격리 시 의도한 키를 명시할 것. `{}`를 줘도 사용자 값이 살아남는다. 현행 모델에서 살아남는 것은 `modelSettings` 의 모델별 저장값이다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. 지금은 모델 기본도 `medium` 이라, 위 확인을 다시 할 때 `medium` 이 남으면 설정값인지 기본값인지 가를 수 없다.
 > ⚠️ 재현 함정: 자기 세션 transcript는 계속 쓰이므로 `ls -t | head -1`은 headless run 파일을 못 찾는다 → **파일 집합 diff + 자기 세션 ID 제외**로 신규 파일을 특정할 것.
 
-**⛔ `ultracode`는 arm 값이 아니다** [verified: 실측 CC 2.1.220]: env var·`settings.json` **양 층에서 무효값과 구별 불가하게 무시된다**(기본 `medium`에 `ultracode` 주면 `medium` 잔존 — xhigh 아님). 따라서 `ultracode` on/off를 **비대화식 paired arm으로 만들 수 없다**. 대화식 세션 토글 전용이며, 그 상태를 headless run에 물려주는 경로는 확인되지 않았다.
+**⛔ `ultracode`는 arm 값이 아니다**: effort 단계가 아니라 별도 스위치다. `CLAUDE_CODE_EFFORT_LEVEL` 과 `effortLevel` 은 이 값을 받지 않는다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. on/off 를 견주려면 effort 를 고정한 채 `--settings` 의 `ultracode` 키로 켠다(effort 를 그대로 두는 것은 v2.1.284 부터). `--effort ultracode` 는 effort 도 `xhigh` 로 바꾸므로 짝 비교에 쓰지 않는다. `-p` 실행에서 실제로 켜지는지는 [미검증: 1회 실측 필요].
 
 ```bash
 # arm 설정 (택1) — .js 미변경
@@ -466,7 +493,9 @@ A/B 비교 시 `/skill-creator`의 제안을 B 버전으로 테스트하면 효�
 #    작업을 600초에 끊고, 잘린 run 은 exit 0 · 오류 키워드 0건으로 짧은 wall 을 인쇄한다
 #    (2026-09-13 실측: 22분 워크플로가 wall=621.9s 로 나와 baseline 의 -54% 로 보였다).
 CLAUDE_CODE_EFFORT_LEVEL=medium CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p ...
-/effort medium                                # 대화식 세션
+claude --effort medium                        # 대화식 세션 — 그 세션에만 적용된다
+# ⛔ 대화식에서 `/effort medium` 을 치면 그 모델의 기본값으로 저장돼 다음 run 에도 남는다(슬라이더에서는 `s` 가 그 세션만).
+#    이미 저장했으면 `/effort auto` 로 지운 뒤 다음 arm 을 돌린다.
 
 # 완주 오라클 (⛔ wall 을 읽기 전에) — 선언 콜 수와 대조한다
 python3 scripts/fz_wf_metrics.py --wf <wf_id> --expect-agents <선언 콜 수>
@@ -489,9 +518,9 @@ for p in new:
 PY
 ```
 
-**arm 선정**: 최소 `{low, medium, high}` 3-arm 이고 `xhigh` 는 측정된 이득이 있는지 확인하는 대조군으로 더한다. 근거(Opus 5.5): 기본 effort 가 `medium` 이고 [verified: https://platform.claude.com/docs/en/build-with-claude/effort] "Claude Opus 5.5 at `medium` matches or exceeds Claude Opus 5 at `high` on coding and knowledge-work evaluations" · "Reserve `xhigh` and `max` for work where you've measured a quality gain." [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5#calibrate-effort]
+**arm 선정**: 최소 `{low, medium, high}` 3-arm 이고 `xhigh` 는 측정된 이득이 있는지 확인하는 대조군으로 더한다. 출발점은 모델 기본 `medium` 이다. 근거(Opus 5.6): "Start with `medium`, the default. Set it explicitly, and then test other levels on your own tasks. Use `low` where quality holds. Use a higher level where the gain in quality is worth the cost." [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23]
 
-**Opus 5.5 보정**: 공식 기본이 `medium`(Opus 5 는 `high`)이고 같은 effort 에서 사고량이 늘어난다(`xhigh`·`max` 에서 두드러짐) — "A request that omits `effort` runs at `medium`; on Claude Opus 5 it ran at `high`." · "At the same effort setting the model tends to think more per turn than Claude Opus 5, most of all at `xhigh` and `max`." [verified: whats-new-opus-5-5]. fz 는 `xhigh` 유지를 택해(사용자 결정 2026-09-25 — 이력) 5.5 sweep 은 하지 않았다 — 재개하면 `experiment-log.md` 에 새 절을 만든다. 현행은 2026-10-19 사용자 결정으로 **워커 effort = Lead 세션 effort** 다(`modules/mode-gate.md` § 사용자 결정 · § effort). 5.5 sweep 은 이 결정 뒤에도 하지 않았다.
+**Opus 5.6 보정**: 단계 이름이 같아도 사고량은 5.5 와 다르다 — "a level doesn't mean the same amount of thinking on each. Start at `medium`, the default on both" [verified: https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6 2026-12-23]. fz 의 현행은 2026-10-19 사용자 결정으로 **워커 effort = Lead 세션 effort** 다(`modules/mode-gate.md` § 사용자 결정 · § effort). 5.6 sweep 은 하지 않았다 — 하면 결과 행은 저장소 밖 로그에 적는다(`skills/fz/references/details.md` § 세대 교체 sweep 행).
 
 **대상 스킬 우선순위**: `measure_constraint_load.py` 의 **floor 큰 순** — 순위는 고를 때마다 다시 뽑는다: `python3 scripts/measure_constraint_load.py`(기계 판독은 `--json`). floor가 큰 스킬일수록 effort 변화의 절대 효과가 크다.
 
@@ -516,8 +545,7 @@ python3 scripts/fz_snapshot.py --diff                                           
 - **조인 키는 `prompt_id`** 다. events.jsonl 의 한 줄이 트랜스크립트의 어느 턴인지는 `prompt_id`로만 확정된다(`session_id`는 여러 턴을 묶는다). arm 짝을 맞출 때 이 키로 붙인다.
 - ⛔ **arm 적용 검증(§8.1)을 대체하지 않는다.** 계측은 사후 기록이고, arm 이 실제로 갈렸는지는 여전히 트랜스크립트 `effort` 필드 대조로 확인한다.
 - ⛔ **분모 0건은 "부하 없음"이 아니라 측정 실패다.** 리포트 부록이 분모(세션·메시지·journal·findings 수)를 함께 인쇄하므로 그 줄을 먼저 본다.
-- ⛔ **adjust 가 많아도 A/B 필요성은 사라지지 않는다.** 실측 peer-review `cross`(N=20 · overturn 1 · adjust 41)는 후보 *제외* 근거가 아니라 후속 검증 대상이다. adjust 는 `newSeverity` 를 필수로 요구하지 않아 건수가 유효 조정과 1:1 이 아니다 [verified: `workflows/peer-review.js` `CrossReviewSchema.properties.adjustments` — 칸은 정의돼 있지만 그 스키마의 required 가 아니다].
-  - '필수가 아니다'는 `crossOutput: 'full'` 경로의 `CrossReviewSchema` 에만 맞다. 현행 기본 경로(`crossOutput !== 'full'` — 2026-10-01 기본 on)는 `CrossDeltaSchema` 를 쓰고 그 `adjustments` 는 `newSeverity` 가 required 다(`workflows/peer-review.js` 의 `crossDeltaOn` · `crossSchema` 선택). 위 N=20 기록은 2026-09-07 에 적혔고 `CrossDeltaSchema` 는 2026-09-28 에 생겼으므로 full 스키마 경로의 기록이다. 결론(adjust 건수가 A/B 필요성을 없애지 않는다)은 그대로다.
+- ⛔ **adjust 가 많아도 A/B 필요성은 사라지지 않는다.** 실측 peer-review `cross`(2026-09-07 · N=20 · overturn 1 · adjust 41)는 후보 *제외* 근거가 아니라 후속 검증 대상이다. 그 기록은 full 스키마 경로의 것이고, 그 스키마는 adjust 의 `newSeverity` 를 필수로 요구하지 않아 건수가 유효 조정과 1:1 이 아니다. 현행 기본 경로의 `CrossDeltaSchema` 에서는 `newSeverity` 가 required 다 (`workflows/peer-review.js` 의 `crossSchema` 선택).
 - **판정 기준표 (정본 — 이 표가 배포물이다)**. 데이터는 이 기준을 만족할 때만 결론을 낸다:
 
 | 질문 | 지표 | 판정 |
@@ -534,11 +562,13 @@ python3 scripts/fz_snapshot.py --diff                                           
 
 Claude Code 2.1.269+ 가 플러그인 기여도를 재는 공식 수단을 제공한다 [verified: code.claude.com/docs/en/plugin-evals].
 
-- **WITH / W/OUT Δ** — "Each case's runs are repeated with no plugin loaded by default, and you get two scores, WITH and W/OUT. Their difference, Δ, is what the plugin contributed. If a case scores 1.0 both with and without the plugin, the plugin isn't what made it pass."
+- **WITH / W/OUT Δ** — "a case's runs are repeated without it, which produces two scores, `WITH` and `W/OUT`. Their difference, `Δ`, is what the plugin contributed. If a case scores 1.0 both with and without the plugin, the plugin isn't what made it pass." 케이스는 기본 3회씩 돈다. 다음 세 경우는 WITH 만 돌아 `Δ` 가 없다: `--ablation none` 을 줬을 때, 대상이 경로인데 케이스가 `context.history_file` 로 대화를 이어받을 때(기본값 — `--ablation with-without` 을 주면 두 arm 을 다 돈다), 케이스의 플러그인을 찾지 못했을 때 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]
 - **채점기** — regex · tool_used · tool_order · file_exists(추가 모델 호출 없음) · llm/baseline(judge 모델 호출). `claude plugin eval init` 이 케이스와 채점기를 제안한다
-- **CI** — `--model`·`--judge-model` 고정, `--threshold` 설정, exit code 로 게이트
+- **트리거 정확도 재기** — 두 arm 으로 돌리면 `tool_used: Skill` 채점기는 점수에서 빠진다. 플러그인 없이는 통과할 수 없는 검사라서다(케이스의 채점기가 모두 그런 것이면 빠지지 않는다). 두 경우 모두 `input_match` 로 대상 스킬 이름을 고정한다(예: `'"skill"\s*:\s*"(?:[\w-]+:)?fz-review"'`) — 없으면 다른 스킬 호출도 센다. 트리거돼야 하는 프롬프트는 이 채점기를 두고 `--ablation none` 으로 돌린다. 트리거되면 안 되는 프롬프트는 `min: 0` · `max: 0` 에 `arm: both` 를 준다. 케이스가 `max_turns`(기본 10)에 걸리면 run 오류로 남고 점수가 대개 내려간다. fz 스킬은 단계가 많으니 `max_turns` 와 `timeout_seconds`(기본 300)를 넉넉히 두고 비용은 `--max-cost-usd` 로 막는다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]. §1.1 의 fz 실측을 다시 잴 수단이다
+- **CI** — `--model`·`--judge-model` 고정, `--threshold` 설정, exit code 로 게이트. 여기에 `--trust-plugin`(없으면 신뢰를 물을 수 없는 job 이 exit 1 로 거부된다) · `--no-publish` · `--max-cost-usd` · `--json` 을 더한다. exit 0 은 통과, 1 은 실패, 2 는 비용 상한이나 자격 증명 거부로 일부만 돈 것이다. `Δ` 는 exit code 를 바꾸지 않는다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]
+- **judge** — 기본은 Claude Code 가 배경 작업에 쓰는 모델이다. 작은 judge 는 형식이 다르다는 이유로 맞는 답을 틀렸다고 할 수 있다. `tool_used: Skill` 은 통과했는데 `Δ` 가 음수면 `--judge-model sonnet` 으로 다시 잰다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]
 
-**§8 과의 관계**: 이 도구의 baseline arm 은 "플러그인 미로드" 다. §8 same-agent A/B 격리 프로토콜의 **대조군 설계를 공식 도구로 대체할 후보**이지만, 훅·전역 설정 오염을 이 도구가 어떻게 차단하는지는 문서에 없다 [미검증: 격리 범위]. 채택 전 §8 의 arm 적용 검증(트랜스크립트 effort 필드 대조)과 같은 방식으로 **W/OUT arm 이 실제로 플러그인 없이 돌았는지** 1회 실측한다.
+**§8 과의 관계**: 이 도구의 baseline arm 은 "플러그인 미로드" 다. §8 same-agent A/B 격리 프로토콜의 **대조군 설계를 공식 도구로 대체할 후보**다. run 마다 임시 홈 · 작업 폴더 · 설정을 쓰고, 개인과 프로젝트의 설정 · 훅 · CLAUDE.md · MCP 서버와 다른 플러그인 · 메모리 · 스킬은 싣지 않는다. 관리 설정의 제한은 run 안에서도 걸린다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]. 셸 환경변수는 허용 목록만 넘어가는데, 문서는 `CLAUDE_CODE_*` 를 '대부분' 넘긴다고만 적는다. `CLAUDE_CODE_EFFORT_LEVEL` 이 두 arm 에 똑같이 전달되는지는 [미검증: 문서에 이름이 없음]. 채택 전 §8 의 arm 적용 검증(트랜스크립트 effort 필드 대조)과 같은 방식으로 **W/OUT arm 이 실제로 플러그인 없이 돌았는지** 1회 실측한다.
 
 
 ## 참조
@@ -550,5 +580,5 @@ Claude Code 2.1.269+ 가 플러그인 기여도를 재는 공식 수단을 제�
 - GPT 교차검증: `skills/fz-gpt/SKILL.md`
 - 스킬 품질 평가: `/fz-skill eval` (`skills/fz-skill/SKILL.md`)
 - 일괄 벤치마크: `/fz-manage benchmark` (`skills/fz-manage/SKILL.md`)
-- Anthropic 공식 평가: `/skill-creator` (Eval/Improve/Benchmark 모드)
+- Anthropic 공식 평가 플러그인: `/skill-creator` (§7 의 `/skill-creator` 연계)
 - Tier 1 출처: code.claude.com/docs/en/{skills, sub-agents, best-practices}

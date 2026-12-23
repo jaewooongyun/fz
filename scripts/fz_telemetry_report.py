@@ -41,8 +41,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fz_readers  # noqa: E402 — 형제 모듈(frontmatter · 울타리 판독의 한 곳)
 
 # ── 단가 $/M: (input, cache_write_1h, cache_read, output, cache_write_5m) ─────
-# 출처: platform.claude.com/docs/en/about-claude/pricing (2026-09-06 확인 · 2026-11-06 재대조:
-#    5m 쓰기 = 입력 ×1.25, 1h 쓰기 = 입력 ×2, 캐시 읽기는 Fable 5.1·Fable 5.2 ×0.025 · Opus 5.5·Sonnet 5.5 ×0.05 · 나머지 ×0.1.
+# 출처: platform.claude.com/docs/en/about-claude/pricing (2026-09-06 확인 · 2026-11-06 재대조 · Opus 5.6 · Sonnet 5.6 행은 2026-12-23 대조:
+#    5m 쓰기 = 입력 ×1.25, 1h 쓰기 = 입력 ×2, 캐시 읽기는 Fable 5.1·Fable 5.2 ×0.025 · Opus 5.6·5.5 · Sonnet 5.6·5.5 ×0.05 · 나머지 ×0.1.
 #    Fable 5.2 행은 2026-11-16 대조 — 옛 모델 행은 그 모델로 돈 옛 세션의 단가라 남긴다).
 # ⛔ 5m 쓰기 열은 **맨 뒤**에 붙였다 — 인덱스 0~3 을 읽는 계산(`call_cost`)과 옛 호출부를 깨지 않으려는 것이다.
 # ⛔ Haiku 5.5 는 프롬프트가 100K 토큰을 넘으면 단가가 5배다(같은 페이지). 아래 행은 100K 이하 단가뿐이다 —
@@ -53,8 +53,10 @@ PRICES = {
     "claude-fable-5-2": (8.0, 16.0, 0.2, 40.0, 10.0),
     "claude-fable-5-1": (10.0, 20.0, 0.25, 50.0, 12.5),
     "claude-fable-5": (10.0, 20.0, 1.0, 50.0, 12.5),
+    "claude-opus-5-6": (4.0, 8.0, 0.2, 20.0, 5.0),
     "claude-opus-5-5": (4.0, 8.0, 0.2, 20.0, 5.0),  # whats-new-opus-5-5 (2026-09-25 대조) — 1h 쓰기 = 입력 ×2
     "claude-opus-5": (5.0, 10.0, 0.5, 25.0, 6.25),
+    "claude-sonnet-5-6": (2.0, 4.0, 0.1, 10.0, 2.5),
     "claude-sonnet-5-5": (2.0, 4.0, 0.1, 10.0, 2.5),  # 캐시 읽기 ×0.05 (2026-11-06 pricing 각주 2)
     "claude-sonnet-5": (2.0, 4.0, 0.2, 10.0, 2.5),
     "claude-haiku-5-5": (0.1, 0.2, 0.01, 0.5, 0.125),  # 프롬프트 100K 이하 구간
@@ -3352,7 +3354,9 @@ def self_test():
     check("단가 미등록", price_for("claude-unknown-9"), None)
     for mid in ("claude-opus-5-5", "claude-opus-5-5[1m]", "claude-opus-5-5-20260922", "claude-opus-5-5-20260922[1m]"):
         check("단가 Opus 5.5 " + mid, price_for(mid), (4.0, 8.0, 0.2, 20.0, 5.0))
-    check("단가 자식 id 는 부모로 흡수 안 함", price_for("claude-opus-5-6"), None)
+    check("단가 자식 id 는 부모로 흡수 안 함", price_for("claude-opus-5-99"), None)   # 없는 판 — 실제로 나올 판 이름을 쓰면 행을 더할 때 깨진다
+    check("단가 opus-5-6·sonnet-5-6 등록", (price_for("claude-opus-5-6[1m]"), price_for("claude-sonnet-5-6")),
+          ((4.0, 8.0, 0.2, 20.0, 5.0), (2.0, 4.0, 0.1, 10.0, 2.5)))
     ua = TranscriptAgg()
     ua._accumulate("claude-unknown-9", "main", {}, {"input_tokens": 1, "output_tokens": 1}, None, None)
     ua._accumulate("claude-unknown-9", "main", {}, {"input_tokens": 1, "output_tokens": 1}, None, None)

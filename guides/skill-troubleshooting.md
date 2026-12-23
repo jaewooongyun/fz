@@ -1,6 +1,6 @@
 # 스킬 트러블슈팅 가이드
 
-> **Sources (last audited: 2026-11-01 — 사실 정정 5a — research/probe-report 대조 · §2.4 인용을 본문 실제와 맞춤(GPT 문장은 Astra 한정) · 중복 절을 prompt-optimization 보충 8a 참조로 축약):** `guides/llm-references.md` §1 정본 대조 완료. 그 외 인용은 개별 `[verified:]` 태그 참조.
+> **Sources (last audited: 2026-12-23 — §1.4 frontmatter 필드 · compaction 뒤의 스킬 · 훅 · Astra 글 인용만 대조):** `guides/llm-references.md` §1 정본 대조 완료. 그 외 인용은 개별 `[verified:]` 태그 참조.
 >
 > fz-* 스킬에서 발생하는 일반적인 문제의 진단과 해결 방법.
 > Anthropic 32p Skills Guide의 Under/Over-triggering, Instructions Not Followed 패턴 기반.
@@ -17,9 +17,11 @@
 - "이 스킬이 있는 줄 몰랐어요" 피드백 발생
 
 **진단:**
-1. "Ask Claude" 테스트 실행 (`guides/skill-testing.md` §3)
-2. Claude가 description을 정확히 인용하는지 확인
-3. 누락된 키워드 식별
+1. `/이름` 은 되는데 자동 트리거만 안 되면 frontmatter YAML 부터 본다. YAML 이 깨지면 본문은 실리고 description 은 비어 있다. `--debug` 의 파싱 오류나 `claude plugin validate <스킬 폴더>`(v2.1.233 부터)로 찾는다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+2. "Ask Claude" 테스트 실행 (`guides/skill-testing.md` §3)
+3. Claude가 description을 정확히 인용하는지 확인
+4. 누락된 키워드 식별
+5. 키워드가 맞으면 목록 예산에 밀려 description 이 빠졌는지 본다(§3.3). 트리거율은 `guides/skill-testing.md` §8.3 의 방법으로 잰다
 
 **솔루션:**
 
@@ -63,6 +65,7 @@ AFTER:
 | 광범위한 키워드 | 구체적 키워드로 교체 ("코드" → "코드 탐색") |
 | 부정 트리거 부재 | "Do NOT use for X (use Y)" 추가 |
 | 과격한 표현 | "MUST", "ALWAYS" 제거 (원칙 8 적용) |
+| 수동 호출만 원함 | `disable-model-invocation: true` — Claude 가 스스로 부르지 않고 description 도 목록에 실리지 않는다 |
 
 **Few-shot: 범위 좁히기**
 
@@ -88,6 +91,26 @@ AFTER:
 2. 각 스킬의 핵심 키워드와 공유 키워드를 분리
 3. 공유 키워드를 더 구체적인 표현으로 교체
 4. description의 부정 트리거로 상호 경계 명시
+
+> 비슷한 스킬이 함께 깔리면 5회 중 1회는 다른 스킬이 대신 돌았다 [arxiv preprint, 2026-10: 2610.11647v2]
+
+### 1.4 frontmatter 필드 — 이름이 틀리면 조용히 무시된다
+
+Claude Code 가 읽는 필드는 20개다. 전부 선택이고 `description` 만 권장이다. ⛔ 표에 없는 이름은 오류 없이 무시되므로 오타를 잡아 주지 않는다 — "Claude Code ignores a field it doesn't recognize without reporting an error" [verified: https://code.claude.com/docs/en/skills 2026-12-23].
+
+| 쓰임 | 필드 |
+|------|------|
+| 발견 | `name` `description` `when_to_use` `paths` |
+| 호출 | `argument-hint` `arguments` `disable-model-invocation` `user-invocable` |
+| 권한 | `allowed-tools` `disallowed-tools` |
+| 실행 | `model` `effort` `context` `agent` `background` `hooks` `shell` |
+| 기록 | `metadata` `license` `compatibility` |
+
+- `description` 의 꺾쇠는 화면에 `&lt;` · `&gt;` 로 보인다. 자리표시는 대괄호로 쓴다. 항목별 상한 1,536자는 `skillListingMaxDescChars` 로 바꾼다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+- `disable-model-invocation: true` 는 서브에이전트 미리 올리기와 예약 작업 실행도 막는다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. 다른 스킬이 이어 부르는 스킬에 넣으면 그 연결이 끊긴다
+- 프로젝트나 플러그인의 스킬 · 명령 · 에이전트는 frontmatter 가 64KB 를 넘으면 로드되지 않는다(v2.1.340 · `/status` 가 파일 이름을 보인다) [verified: https://code.claude.com/docs/en/changelog 2026-12-23]
+- `metadata` 는 자유 칸이다. Agent Skills 규격은 값을 문자열로 정의하므로 [verified: https://agentskills.io/specification 2026-12-23] fz 의 목록 값(`intent-triggers` 등)은 다른 클라이언트로 옮길 때 문제가 될 수 있다
+- fz 가 스킬에 요구하는 최소 필드의 정본은 `modules/governance.md` 다
 
 ---
 
@@ -118,6 +141,7 @@ GOOD: 1. 파일 구조 파악 (Glob)
 
 **솔루션:**
 - 핵심 지시를 문서 앞부분(행동 원칙) 또는 끝부분(체크리스트)에 배치
+- 꼭 지켜야 할 게이트는 앞 5,000 토큰 안에도 적는다. compaction 뒤에는 스킬의 앞부분만 다시 실려(§3.3) 끝의 체크리스트가 잘릴 수 있다
 - Context Rot 근거: 중간 위치 정보에서 성능이 크게 떨어진다 — "performance is often highest when relevant information occurs at the beginning or end of the input context, and significantly degrades when models must access relevant information in the middle of long contexts" [arxiv preprint, 2023-07, v3] (Lost in the Middle, arXiv 2307.03172 · venue 자기보고: TACL · 2023년 모델 기준).
 
 ```
@@ -137,15 +161,22 @@ GOOD: "빌드 성공 여부를 xcodebuild로 검증하라. 실패 시 에러 메
 
 BAD:  "적절히 처리하라"
 GOOD: "에러 시 테이블의 폴백 전략을 순서대로 실행하라."
+
+BAD:  "테스트를 돌려라"
+GOOD: "편집할 때마다 테스트를 돌려라"
 ```
+
+마지막 예는 한 번 하는 일과 매번 하는 일의 구별이다. 스킬 본문은 부를 때 한 번 실리고 다시 읽히지 않으므로, 과제 내내 지킬 지침은 전체에 걸리는 문장으로 쓴다 [verified: https://code.claude.com/docs/en/skills 2026-12-23].
 
 ### 2.4 원인 4: 모델 laziness (검증 건너뜀)
 
 **증상:** Claude가 Gate 체크를 건너뛰거나 검증 없이 완료 보고.
 
 **솔루션:**
-- SKILL.md에 과격한 표현을 다시 넣지 않는다 (overtriggering 위험. GPT-6 Astra(2026-09-11 블로그)도 같은 방향 — "what used to require a lot of handholding and scaffolding no longer does" [verified: developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra] (Astra 대상 글 — 현행 Sol 적용은 [미검증]) · 같은 글은 강한 경계 문구 대신 완료 기준을 먼저 정하라고 한다 — "This is where it helps to define completion before starting." [verified: https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra]; Fable 5(Legacy — still available)는 짧은 지시 조향이 공식 권장 — 과격 표현 불필요 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5]; **Opus 5**(현행 **Opus 5.5** 가 상속)는 여기에 더해 *지시를 겹치는 것 자체*가 비용이다 — 검증 지시는 자체검증과 중복 실행되므로 **삭제**가 권장 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5])
-- **user prompt** 쪽에 격려 문구를 배치한다 — 배치 전략·문구 예시·공식 근거는 `guides/prompt-optimization.md` 보충 8a(Anti-laziness 배치 전략)가 정본이다
+- 매번 지켜야 하는 규칙은 hook 으로 옮긴다. hook 은 Claude 가 스킬을 따르고 있는지와 무관하게 이벤트마다 돈다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+- SKILL.md에 과격한 표현을 다시 넣지 않는다 (overtriggering 위험. GPT-6 Astra(2026-09-11 블로그)도 같은 방향 — "what used to require a lot of handholding and scaffolding no longer does" [verified: developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra] (Astra 대상 글 — 현행 Sol 적용은 [미검증]) · 같은 글은 강한 경계 문구 대신 완료 기준을 먼저 정하라고 한다 — "This is where it helps to define completion before starting." [verified: https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra]; Fable 5(Legacy — still available)는 짧은 지시 조향이 공식 권장 — 과격 표현 불필요 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5])
+- **Opus 5**는 여기에 더해 *지시를 겹치는 것 자체*가 비용이다 — 검증 지시는 자체검증과 중복 실행되므로 **삭제**가 권장 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23]. 현행 Opus 5.6 은 5.5 용 프롬프트를 유지하라 하고 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23], 5.5 는 Opus 5 패턴을 출발점으로 둔다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5 2026-12-23]
+- effort 를 먼저 올리고, 그다음 점검 기준을 준다. 격려 문구는 마지막 수단이다 — 순서와 문구 예시의 정본은 `guides/prompt-optimization.md` 보충 8a(Anti-laziness 배치 전략)다
 
 ---
 
@@ -187,7 +218,7 @@ GOOD: "에러 시 테이블의 폴백 전략을 순서대로 실행하라."
 - SKILL.md 줄 수 재확인 (500줄 이하)
 - 스킬 수 참고: 개수보다 **리스팅 예산**을 본다 — 예산은 모델 컨텍스트의 1%이고 넘치면 가장 덜 호출한 스킬의 description 부터 빠진다(`guides/skill-authoring.md` § Level 1: YAML Frontmatter (항상 로드)) [verified: https://code.claude.com/docs/en/skills]. 스킬별 컨텍스트 비용·호출 빈도는 `/skill-doctor` 로 본다 — "Run `/skill-doctor` to see what each of your skills costs and how often it gets used, so you can decide which ones to turn off" [verified: https://code.claude.com/docs/en/skills].
 - 불필요한 모듈 참조 제거
-- invoke된 skill은 세션 내내 단일 메시지로 잔존(재read 안 함), compaction 시 token budget 내 재첨부 — 오래된 skill은 compaction 후 누락 가능 [verified: code.claude.com/docs/en/skills]
+- invoke된 skill은 세션 내내 단일 메시지로 잔존(재read 안 함). compaction 뒤에는 스킬마다 가장 최근 호출의 **앞 5,000 토큰**만, 최근에 부른 스킬부터 합계 **25,000 토큰** 안에서 다시 실린다. 오래된 스킬은 통째로 빠질 수 있다. compaction 뒤 지시를 안 따르면 그 스킬을 다시 invoke 한다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
 
 ### 3.4 에이전트 통신 실패
 
@@ -200,6 +231,7 @@ fz 의 Workflow 워커는 `SendMessage` 로 소통하지 않고(OVERRIDE 블록 
 - 렌즈 회계를 본다: `lensesCompleted` < `lensesExpected` 면 검토 렌즈가 죽었고 그 관점은 **적용되지 않았다** — `reviewVerdict` 는 일부만 죽으면 `'partial'`, 전부 죽으면(light 의 단독 렌즈 포함) `'skipped'` 다(의도한 생략은 `lensesExpected` 0 · `residualNote` null)
 - 대형 입력은 args 가 아니라 **파일 경로**로 전달한다 (`guides/skill-authoring.md` §12 배치·호출 규약)
 - 스톨·일시 장애는 **`resume` 우선** — 실패 분기는 §12 판별 표 7종을 따른다
+- `agent()` 오류가 `agent stalled on all 6 attempts` 로 시작하면 하네스가 이미 다섯 번 다시 시작하고도 출력을 못 받은 것이다 — 조절 수단은 `guides/skill-authoring.md` §12 실패 복구 사다리의 L3
 
 ### 3.4b 다관점 검토 프로토콜 위반 (Workflow 경로)
 
@@ -242,7 +274,7 @@ fz 의 Workflow 워커는 `SendMessage` 로 소통하지 않고(OVERRIDE 블록 
 
 | 항목 | 실패 시 조치 |
 |------|------------|
-| #1 YAML 필수 필드 | 정본 `modules/governance.md` § 스킬 최소 기준 확인 — L1 공식(`name`·`description`·`user-invocable`) + L1 fz 정책(`allowed-tools` — 공식 사양에서는 선택) + L2 fz 정책(`metadata.provides`·`metadata.needs`). ⛔ 여기서 목록 재정의 금지 |
+| #1 YAML 필수 필드 | 정본 `modules/governance.md` § 스킬 최소 기준 확인 — L1 Agent Skills 규격 필수(`name`·`description` — Claude Code 에서는 선택) + L1 fz 정책(`user-invocable`·`allowed-tools`) + L2 fz 정책(`metadata.provides`·`metadata.needs`). ⛔ 여기서 목록 재정의 금지 |
 | #2 MCP 유효성 | MCP 서버 상태 확인, allowed-tools에서 무효 도구 제거 |
 | #3 metadata.provides/metadata.needs 체인 | 누락된 metadata.provides 토큰 추가, metadata.needs 체인 DAG 검증 |
 | #4 intent-triggers 중복 | §1.3 절차대로 키워드 분리 |
