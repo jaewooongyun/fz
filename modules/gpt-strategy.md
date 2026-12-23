@@ -188,7 +188,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 
 | 구분 | 단계 (kind) | 비고 |
 |---|---|---|
-| 켬이면 필수 | fz-plan full 2.7 `independent-plan`(기본 — 끄기 `--no-gpt-independent`) · Phase 2 `verify` ∥ `verify-gates`(draft 원장이 있을 때 · 2.7 을 띄웠으면 `verify` 자리를 `verify-cross`) | 끈 세션의 원장 판정은 아래 § fz-plan 원장 |
+| 켬이면 필수 | fz-plan 2.7 `independent-plan`(light · full 기본 — 끄기 `--no-gpt-independent` · 파생 계획의 생략 조건은 `skills/fz-plan/SKILL.md` 2.7) · Phase 2 `verify` ∥ `verify-gates`(draft 원장이 있을 때 · 2.7 을 띄웠으면 `verify` 자리를 `verify-cross`) | 끈 세션의 원장 판정은 아래 § fz-plan 원장 |
 | 켬이면 필수 | fz-code 8.5 `check` | |
 | 켬이면 필수 | fz-fix Step 4 `check` · 빌드 LOOP 한도의 보조 진단 `check` | 2026-11-01 사용자 결정 — `--gpt` opt-in 을 없앴다. check 는 외부 전송이 아니다 |
 | 켬이면 필수 | fz-review Phase 5 `review` · 5.5 `validate` · 5.5 `verify-gates`(확정 원장이 있을 때) | Phase 5 직전 `availability-probe`(불능 판별)도 같은 decide 줄을 따른다 — `skip` 이면 probe 도 부르지 않는다. `--gpt-independent` 면 Phase 5 `review` 자리를 병합이 맡는다. 5.5 `validate` 는 직전 GPT 리뷰 지적 0 · 적용 수정 0 이고 입력이 그대로면 부르지 않는다(조건 전체 `skills/fz-review/SKILL.md` Phase 5.5 생략 문단 — `verify-gates` 는 그대로) |
@@ -262,8 +262,7 @@ diff 크기에 따라 Lead 가 GPT 호출 전략을 고른다 — **수동 전�
 
 **크기 측정**:
 ```bash
-# ⛔ 이전 판의 두 결함(F-216 N6): ① `--base` 는 git diff 의 유효 옵션이 아니다(명령이 실패하는데 $() 가 삼켰다)
-#    ② `insertion` 만 추출해 **삭제 전용 diff 에서 빈 문자열**이 됐다 — "추가 1줄·삭제 9,000줄" 이 Small 로 분류됐다.
+# ⛔ `--base` 는 git diff 의 유효 옵션이 아니다. `insertion` 만 세면 삭제 전용 diff 가 빈 문자열이 되어 Small 로 분류된다(F-216 N6).
 # ⛔ git 을 먼저 돌려 **종료 상태를 잡는다**. awk 로 파이프하면 END 가 입력이 비어도 0 을 찍어
 #    git 실패가 "변경 0줄"(=Small)로 번역된다 — 가드가 구조적으로 발화하지 못한다.
 DIFF_RAW=$(cd "$GIT_ROOT" && git diff --numstat "$BASE_BRANCH"...) \
@@ -302,7 +301,7 @@ DIFF_LINES=$(printf '%s\n' "$DIFF_RAW" \
 | **출력 형식** | `--out`(최종 메시지 파일) | `--out` + `--schema` JSON 강제 |
 | **모델·effort** | 세션 선택이 있으면 넘기고, 없으면 넘기지 않는다(config 그대로) — § 모델·effort 선택 | 동일 |
 | **GPT 스킬** | CLI 암묵 선택(`--gpt-skill` 은 라벨) | 정문이 경로를 해석하고 래퍼가 본문 주입(`--inject-skill`) |
-| **모노레포 컨텍스트** | read-only 가 전 디스크 읽기 허용 — 별도 플래그 불필요 | 동일 (필요한 경로는 프롬프트에 적는다) |
+| **모노레포 컨텍스트** | 저장소 git 최상위의 사본 전체를 읽는다 — 그 밖의 공유 모듈은 못 읽으니 필요한 내용을 프롬프트에 싣는다 | 동일 (필요한 경로는 프롬프트에 적는다) |
 
 **kind 별 모드**: 레지스트리 `scripts/gpt-kinds.json` 이 정한다 — 생성 표는 `skills/fz-gpt/SKILL.md` § GPT 네이티브 스킬 · § 서브커맨드(`gpt_kinds.py table --check` 가 레지스트리와 대조한다). 여기에 사본을 두지 않는다.
 
@@ -310,7 +309,4 @@ DIFF_LINES=$(printf '%s\n' "$DIFF_RAW" \
 
 ## Sandbox Permissions
 
-⛔ 역할별 샌드박스는 없다 — 일반 kind 는 래퍼 `scripts/gpt-exec.sh` 가 **모든** 호출에 `-c sandbox_mode="read-only"` 를 강제하고(session 층 — 사용자 `config.toml` 보다 우선), 독립 kind 는 런처 `scripts/gpt_independent.sh` 의 격리 권한 프로필(`extends = ":read-only"` · HOME · 임시 폴더 deny)을 쓴다. 샌드박스의 소유자는 두 어댑터이고 레지스트리에는 키가 없다(`gpt_kinds.py lint` 가 금지 키로 막는다). `sandbox_permissions=["disk-full-read-access"]` 도 함께 넘기지만 CLI 0.157 이후 이 키를 **무시**한다고 출력한다(2026-09-25 실측 · R-G1 S1 0.159.2 재확인).
-
-> `disk-full-read-access`는 GPT가 프로젝트 디렉토리 전체를 읽을 수 있게 허용한다.
-> 쓰기 권한은 부여하지 않으므로 코드 수정 위험 없음.
+⛔ 역할별 샌드박스는 없다 — 모든 kind 가 격리 폴더 안에서 허용 목록 권한 프로필로 돈다. 일반 kind 는 래퍼 `scripts/gpt-exec.sh` 가, 독립 kind 는 런처 `scripts/gpt_independent.sh` 가 `scripts/gpt_iso.py prepare` 로 격리를 만든다. 읽기 범위 · 막는 자리 · 확인 순서는 `modules/fz-gpt-bash-hygiene.md` §8 격리 호출이 정본이다. 레지스트리에는 샌드박스 키가 없다(`gpt_kinds.py lint` 가 금지 키로 막는다).

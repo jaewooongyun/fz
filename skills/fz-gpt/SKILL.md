@@ -23,7 +23,7 @@ metadata:
 
 > **Authority**:
 > - CLI 모델 · 판: 본문에 목록을 두지 않는다 — 고를 수 있는 모델은 `gpt-choice.sh options`(CLI 가 받은 `models_cache.json`)가 내고, 관찰 기록은 정본 `guides/llm-references.md` 의 GPT CLI 절에 있다. 실제 모델은 세션 선택(없으면 `config.toml`)과 CLI 판에 따른다
-> - effort 수준: API `reasoning.effort` 는 **모델별**이다 [verified: developers.openai.com/api/docs/guides/reasoning] — 지원 목록은 문서에 적지 않는다. `gpt-choice.sh options` 가 `models_cache.json`(visibility=list · supported_reasoning_levels)에서 선택지를 만들고 `gpt-choice.sh set` 이 검증한다 (`modules/gpt-strategy.md § 모델·effort 선택`)
+> - effort 수준: API `reasoning.effort` 는 **모델별**이다(출처 · 대조일: `guides/llm-references.md` 의 GPT CLI 절) — 지원 목록은 문서에 적지 않는다. `gpt-choice.sh options` 가 `models_cache.json`(visibility=list · supported_reasoning_levels)에서 선택지를 만들고 `gpt-choice.sh set` 이 검증한다 (`modules/gpt-strategy.md § 모델·effort 선택`)
 >   ⛔ 공식은 xhigh 를 무조건 권하지 않는다 — *"Only use when your evals show a clear benefit that justifies the extra latency and cost."*
 > - adversarial 서브커맨드: ICLR 2025 Blogposts [verified: peer-reviewed] — Adversarial debate는 majority voting으로 환원, "Generator≠Evaluator 분리"가 fz의 frame
 > - micro-eval 서브커맨드: Chain-of-Verification (CoVe, arXiv 2309.11495) [verified: peer-reviewed] — 단일 주장 재평가 패턴
@@ -36,7 +36,7 @@ metadata:
 
 - **정문** (`scripts/gpt-call.sh <kind>`): 호출자는 kind 와 입력만 쓴다 — 모드 · 역할 스킬 · schema · 고정 플래그는 레지스트리(`scripts/gpt-kinds.json`)가 정하고 아래 표는 그 레지스트리에서 생성한다
 - **래퍼 review 모드** — review/check/final · **래퍼 exec 모드** — `--prompt-file` 을 받는 kind(verify/validate/drift/plan …) · **런처** — independent-plan/independent-review
-- **공유 모듈**: 대상 저장소 사본 · 작업 폴더 사본 · 도구 뿌리만 읽는다(디스크 전체 읽기 없음) — 사본 밖은 못 읽는다. `--add-dir` 는 **쓰기** 플래그이고 사본 안만 받는다(밖이면 11)
+- **공유 모듈**: 대상 저장소 사본 · 도구 뿌리만 읽는다(디스크 전체 읽기 없음) — 사본 밖은 못 읽는다. `--add-dir` 는 **쓰기** 플래그이고 사본 안만 받는다(밖이면 11)
 - **GPT 네이티브 스킬**: 3-Tier 디스커버리 (`${CODEX_HOME:-~/.codex}/skills/` → 플러그인 `gpt-skills/`) 역할 기반 매칭
 
 ## 사용 시점
@@ -105,7 +105,7 @@ metadata:
 
 ## ⛔ Bash 호출 Hygiene (29차/30차 교훈, 필수)
 
-> 상세: `modules/fz-gpt-bash-hygiene.md` — Stdin 닫기 (§1) / Trusted Dir (§2) / `-o` 버퍼링 (§3) / Background Task (§4) / Trust Level (§5) / Base Verification Gate (§5.5) / Wrapper 참조 (§6) / `--` 구분자 (§7) / **정본 호출 경로 — 정문 `scripts/gpt-call.sh` (§8)**
+> 상세: `modules/fz-gpt-bash-hygiene.md` — Stdin 닫기 (§1) / Trusted Dir (§2) / `-o` 버퍼링 (§3) / Background Task (§4) / 신뢰 설정 (§5) / Base Verification Gate (§5.5) / Wrapper 참조 (§6) / `--` 구분자 (§7) / **정본 호출 경로 — 정문 `scripts/gpt-call.sh` (§8)**
 
 ⛔ **`${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh <kind>` 를 경유한다** (§8 — 경로 기준은 플러그인 루트) — 손 조립 금지. 정문이 정책 플래그를 거부하고, 그 아래 래퍼가 사전 게이트(플래그 상호 배타·필수 인자·경로 실재)와 **사후 게이트(exit≠0 / 빈 출력 / **스키마 계약 위반** → 측정 실패)**를 강제한다.
 
@@ -136,8 +136,8 @@ metadata:
 | **final** | 래퍼 review | PR 전 최종 리뷰 (major 가 있으면 final-deep · final-da) | 명시 호출 전용(`/fz-gpt final`) |
 | **adversarial** | 래퍼 exec | Devil's Advocate 리뷰 — 설계 필요성 (반증 frame 아님) | modules/promotion-ledger.md 승격 판정(2건 누적 후) |
 | **drift** | 래퍼 exec | 아키텍처 드리프트 전체 스캔 | /fz drift-check (modules/pipelines.md §15) |
-| **plan** | 래퍼 exec | 비격리 플랜 — 명시 호출(격리 첫 패스는 independent-plan) | 명시 호출 전용(`/fz-gpt plan`) |
-| **micro-eval** | 래퍼 exec | 단일 주장 독립 재평가 (claim-type 라우팅) | modules/cross-validation.md Gate |
+| **plan** | 래퍼 exec | 독립이 아닌 플랜 — 작업 폴더를 막지 않는다 · 명시 호출(독립 첫 패스는 independent-plan) | 명시 호출 전용(`/fz-gpt plan`) |
+| **micro-eval** | 래퍼 exec | 단일 주장 독립 재평가 (claim-type 라우팅) | modules/cross-validation.md Gate · /fz-plan 0.5 선택 · /fz-modernize light |
 | **sprint-contract** | 래퍼 exec | Sprint Contract 초안 (성공 기준) | /fz-plan Phase 0.7 |
 | **independent-plan** | 런처 plan | 격리 첫 패스 플랜 (fz-plan light · full 기본 — 끄기 --no-gpt-independent) | /fz-plan 2.7 · /fz-modernize Phase 3 · /fz plan-parallel (modules/pipelines.md §16) |
 | **independent-review** | 런처 review | 격리 첫 패스 리뷰 | /fz-review (opt-in --gpt-independent) |
@@ -145,7 +145,7 @@ metadata:
 | **final-da** | 래퍼 exec | final 의 DA 패스 | 명시 호출 전용(`/fz-gpt final-da`) |
 | **verify-cross** | 래퍼 resume | 독립 플래너 세션을 이어 같은 틀로 교차 검증 | /fz-plan Phase 2 (2.7 독립 플랜 뒤) |
 | **peer-challenger** | 래퍼 exec | PR 리뷰 challenger (Tier 1-3) | /fz-peer-review |
-| **peer-da** | 래퍼 exec | PR 리뷰 DA (Tier 3 Challenge · Tier 2/3 Curate 교차 판정) | /fz-peer-review Tier 3 · /fz-peer-review Curate (Tier 2/3) |
+| **peer-da** | 래퍼 exec | PR 리뷰 DA (Tier 3 Challenge · Tier 1 이상 Curate 교차 판정) | /fz-peer-review Tier 3 · /fz-peer-review Curate (Tier 1 이상) |
 | **modernize-verify** | 래퍼 exec | 현대화 계획 검증 | /fz-modernize Phase 4 |
 | **availability-probe** | 래퍼 exec | GPT 가용성 확인 (호출 직전 1회 — quota · 네트워크) | /fz-review 에러 대응 (fz-gpt 불능 판별) |
 | **peer-independent-review** | 런처 review | 피어 리뷰 격리 첫 패스 — 정문이 GPT 전에 근거 폴더 결속(tier.txt Tier · diff 바이트 · requirement == review-perspective.md 바이트)과 근거 슬롯(check_evidence_slots.py)을 본다 · 폴더는 런처 deny(라운드 미계수) | /fz-peer-review (기본 · Tier 1-3) |
@@ -178,7 +178,7 @@ metadata:
 ```
 예시 1 — review: BAD gpt "LGTM" 자체판단없이 approved / GOOD gpt 3 issues + Claude 독립 1 = 4 issues + verdict
 예시 2 — verify: BAD gpt "승인" → 단일모델 Phase 2 통과 / GOOD gpt 가 계획 본문을 Q1~Q8 로 대조 → issues · verdict 기록(계획 없이 자기 계획을 세우는 것은 independent-plan)
-예시 3 — validate: BAD Rate 85% 수치만 보고 pass (regressed 놓침) / GOOD resolved/partial/unresolved/regressed 4축 → regressed 0 + Rate 80+ 동시
+예시 3 — validate: BAD Rate 85% 수치만 보고 pass (regressed 놓침) / GOOD 이슈마다 해결 상태 → regressed 0 + Rate 80+ 동시
 ```
 
 서브커맨드: 리뷰→`gpt-call.sh review`(래퍼 review 모드), 검증→`gpt-call.sh verify`(exec · 스키마는 kind 가 정한다), 심화→`gpt-call.sh final-deep --session-file`. Schema version: `--schema …gpt_review_schema.json` 출력은 `"1.1"` 만 통과한다(다른 값·`scope_disposition` null 은 validate-gpt-output 이 거부 → exit 14) → `scope_disposition` read. `schemaVersion` 미존재면 Lead가 `modules/scope-challenge.md` 수동 실행 (`jq '.schemaVersion // empty'`).
@@ -214,19 +214,16 @@ GPT CLI 응답 실패 시에도 Issue Tracker에 기록하고 폴백을 실행�
 | 3회 연속 실패 | 사용자 에스컬레이션 | -- |
 | **`Reading additional input from stdin...` hang** (29차) | `< /dev/null` 추가하여 stdin 명시 close (`modules/fz-gpt-bash-hygiene.md` § 1) | 프로세스 kill + 재시도 |
 | **`Not inside a trusted directory` 에러** (29차) | `--skip-git-repo-check` 추가 또는 git repo 내부에서 실행 (`modules/fz-gpt-bash-hygiene.md` § 2) | working dir을 GIT_ROOT로 변경 |
-| **`--profile` 사용 시 sandbox가 read-only로 force** (30차, Critical) | `[projects.<path>] trust_level = "trusted"` 추가 (`modules/fz-gpt-bash-hygiene.md` § 5) | 정문 경유(래퍼가 read-only 강제 · 정문은 `--profile` 을 10 으로 거부) |
+| **`--profile` 사용 시 sandbox가 read-only로 force** (30차, Critical) | 정문으로 부른다 — 권한은 격리 config 의 프로필이 정하고 정문은 `--profile` 을 10 으로 거부한다 (`modules/fz-gpt-bash-hygiene.md` § 5) | -- |
 
 ## Completion → Next
 
-검증 완료 후 호출 스킬로 결과를 반환한다:
-- verify → /fz-plan
-- review/check/final → /fz-review
-- validate → /fz-review
+검증이 끝나면 부른 스킬로 결과를 반환한다 — kind 마다 누가 부르는지는 위 서브커맨드 표의 호출자 칸이다. 명시 호출이면 사용자에게 보고한다.
 
 ## 관련 스키마
 
 - `schemas/gpt_base_issue_schema.json` -- 공통 issue 정의 (severity, confidence, unified_category, alternatives)
-- `schemas/gpt_review_schema.json` -- review/verify/validate/check/final 응답
+- `schemas/gpt_review_schema.json` -- verify 계열 응답 (review · check · final 은 스키마 없는 본문 — kind 마다 `scripts/gpt-kinds.json` 의 `schema`)
 - `schemas/gpt_verification_schema.json` -- validate 역검증 응답
 - `schemas/gpt_peer_review_schema.json` -- peer-review 에이전트 응답
 - `schemas/gpt_gate_verdict_schema.json` -- 게이트 원장의 게이트별 판정 (fz-plan Phase 2 architect · fz-review Phase 5.5 guardian). ⛔ 게이트 수 = 판정 수 대조용 — `gpt_review_schema` 의 issues 배열은 문제만 담아 전수 확인 불가

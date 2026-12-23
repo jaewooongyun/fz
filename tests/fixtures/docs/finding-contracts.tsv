@@ -389,7 +389,7 @@ F-544	skills/fz-peer-review/SKILL.md	has:replace	Bash(gh auth status), Bash(gh p
 F-544	skills/fz-peer-review/SKILL.md	lacks	Bash(gh auth status *)
 F-544	skills/fz-rebase/SKILL.md	has	Bash(git range-diff *)
 F-471	skills/fz-gpt/SKILL.md	lacks	plan 독립재작성
-F-471	skills/fz-gpt/references/test-spec.md	lacks	독립 재작성
+F-471	skills/fz-gpt/SKILL.md	lacks	독립 재작성
 F-470	modules/gpt-strategy.md	has	## Sandbox Permissions
 # F-624 — fz-plan 2.7 의 --requirement 자리표시는 파일이다(정문 · 런처가 값을 파일 경로로 읽는다 — 여러 줄 본문을 넘기면 정문이 exit 10)
 F-624	skills/fz-plan/SKILL.md	has:replace	independent-plan --requirement {요구 원문 파일}
@@ -589,7 +589,7 @@ F-1217	modules/fz-gpt-subcommands-core.md	has	읽는 곳은 `:minimal` · 격리
 F-1217	modules/fz-gpt-subcommands-core.md	has	resume 도 같은 허용 목록 권한 프로필로 돈다
 F-1217	modules/fz-gpt-subcommands-core.md	lacks	read-only 는 전 디스크 읽기 허용
 F-1217	modules/fz-gpt-subcommands-core.md	lacks	격리 프로필의 deny 를 덮는다
-F-1217	skills/fz-gpt/SKILL.md	has	대상 저장소 사본 · 작업 폴더 사본 · 도구 뿌리만 읽는다(디스크 전체 읽기 없음)
+F-1217	skills/fz-gpt/SKILL.md	has	대상 저장소 사본 · 도구 뿌리만 읽는다(디스크 전체 읽기 없음)
 F-1217	skills/fz-gpt/SKILL.md	lacks	read-only 가 전 디스크 읽기를 허용해
 F-1267	templates/check-catalog-code.md	has	러너를 `# modes:` 의 수동 scope 까지 모두 다시 돌렸는가
 F-1267	templates/check-catalog-code.md	has	같은 명령의 기준 트리(출하 태그 · main) 결과를 함께 적었는가

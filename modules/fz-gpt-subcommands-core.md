@@ -1,8 +1,8 @@
-# fz-gpt 서브커맨드 (Core 4개) — review / verify / validate / check
+# fz-gpt 서브커맨드 (Core) — review / verify / verify-gates / validate / check
 
-> **Scope of Applicability**: `fz-gpt` SKILL.md의 주력 서브커맨드 4개. fz-review Phase 5 (review/check), fz-plan Phase 2 (verify), fz-review Phase 5.5 (validate) 위임 시 본 모듈 참조.
+> **Scope of Applicability**: `fz-gpt` SKILL.md의 주력 서브커맨드. 어느 스킬이 어느 kind 를 부르는지는 레지스트리 `scripts/gpt-kinds.json` 의 `callers` 가 정본이다.
 >
-> **Purpose**: 가장 자주 사용되는 4개 서브커맨드(주력) 정의 + verdict contract. 보조 7개는 `modules/fz-gpt-subcommands-aux.md` 참조.
+> **Purpose**: 가장 자주 사용되는 서브커맨드(주력) 정의 + verdict contract. 보조는 `modules/fz-gpt-subcommands-aux.md` 참조.
 
 ## 목차
 
@@ -25,7 +25,7 @@ fz-review의 Phase 5 GPT 부분. **래퍼 review 모드 한 경로.**
 
 **정문 입력**: kind 마다 `scripts/gpt-kinds.json` 의 `inputs` 다(review: `--cd` · `--out` · `--base|--uncommitted|--commit` · 선택 `--title` · `--expected-branch`). `--schema` · `--ephemeral` 은 레지스트리 몫이라 넘기면 정문이 10 으로 거부한다. `--model` · `--effort` 는 보통 넘기지 않는다 — 세션 선택 > config 다(정본 `modules/gpt-strategy.md` § 모델·effort 선택)
 
-**공유 모듈**: `--add-dir` 는 **쓰기 가능 디렉토리**를 늘리는 플래그다(CLI help: *"Additional directories that should be writable"*). GPT 는 허용 목록 격리 프로필로 돌아 대상 저장소(`--cd`) git 최상위의 사본 · 작업 폴더 사본 · 도구 뿌리만 읽는다 — 사본 밖(홈 · 다른 저장소)의 공유 모듈은 읽지 못한다. 래퍼는 `--add-dir` 를 사본 안 자리로 바꿔 넘기고 사본 밖이면 11(adddir-outside)로 막는다. 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
+**공유 모듈**: `--add-dir` 는 **쓰기 가능 디렉토리**를 늘리는 플래그다(CLI help: *"Additional directories that should be writable"*). GPT 는 허용 목록 격리 프로필로 돌아 대상 저장소(`--cd`) git 최상위의 사본 · 도구 뿌리만 읽는다 — 사본 밖(홈 · 다른 저장소)의 공유 모듈은 읽지 못한다. 래퍼는 `--add-dir` 를 사본 안 자리로 바꿔 넘기고 사본 밖이면 11(adddir-outside)로 막는다. 모듈화 리뷰에서 공유 모듈·소비자 코드를 꼭 보게 하려면 프로젝트 `CLAUDE.md` `## Shared Modules` 경로를 exec 프롬프트에 적는다 — review 모드는 diff 를 기준으로 필요한 파일을 스스로 연다.
 
 **⚠️ `review`는 flag-only**: GPT CLI review 모드는 PROMPT positional을 받지 않는다 — 리뷰 대상 선택은 플래그(`--base`/`--uncommitted`/`--commit`)로만. 프롬프트 주입이 필요하면 review 모드 kind 가 아니라 exec 모드 kind(`gpt-call.sh verify` 형식, §verify)를 쓴다. 정문은 review 모드 kind 에 `--prompt-file` 을 받지 않고 래퍼는 review 에 프롬프트를 넘기지 않아 이 충돌을 구조적으로 막는다.
 
@@ -88,7 +88,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운�
   --prompt-file "$P_VERIFY" --prompt-out "$P_CROSS"
 ```
 - ⛔ 감사에 `sessionFile` 이 없으면(런처가 `--keep-iso` 없이 돌았거나 실패했다) 정문이 resume 하지 않고 10 으로 끝낸다 — 그때 `iso` 가 있으면 같은 cleanup 으로 지운다. 호출자는 기본 `verify` 로 간다
-- ⛔ 앞 라운드 resume 교차가 격리 폴더를 지웠으면(플랜을 고친 뒤 두 번째 Phase 2 — 감사의 `iso` 가 이미 없다) 정문이 같은 10 으로 끝낸다 — 호출자는 같은 폴백대로 기본 `verify` 로 간다(F-578 · 옛 판은 12 측정 실패였다)
+- ⛔ 앞 라운드 resume 교차가 격리 폴더를 지웠으면(플랜을 고친 뒤 두 번째 Phase 2 — 감사의 `iso` 가 이미 없다) 정문이 같은 10 으로 끝낸다 — 호출자는 같은 폴백대로 기본 `verify` 로 간다(F-578)
 - resume 도 같은 허용 목록 권한 프로필로 돈다 — 교차 전에 정문이 `cross-open` 으로 첫 패스의 작업 폴더 deny 를 풀고 작업 폴더 사본을 다시 복사 · 가린다(옛 읽기 전용 덮어쓰기는 디스크 전체 읽기가 생겨 없앴다). 이 단계는 교차 검증이라 독립이 아니어도 된다. 독립은 첫 패스의 몫이다
 
 ## verify-gates -- 게이트 원장 판정 (fz-plan Phase 2 추가 호출)
@@ -227,7 +227,8 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION
 
 | 스킬 | 사용 서브커맨드 |
 |------|----------------|
-| /fz-review | Phase 5 → review/check, Phase 5.5 → validate |
+| /fz-review | Phase 5 → review, Phase 5.5 → validate |
+| /fz-code | 8.5 → check |
 | /fz-plan | Phase 2 → verify |
 | /fz-fix | check verdict contract 분기 처리 |
 | /fz | cross-validation 게이트 주입 시 verify/validate — GPT 켬이면 light · full 모두(끔 · CLI 없음은 `modules/gpt-strategy.md` § GPT 미사용) |

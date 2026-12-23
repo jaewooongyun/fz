@@ -1,10 +1,10 @@
 # fz-gpt Bash 호출 Hygiene (29차/30차 교훈)
 
-> **Scope of Applicability**: `fz-gpt` SKILL.md의 모든 Bash 예시 (review/verify/validate/check/final/commit/adversarial/drift/plan/micro-eval). 다른 스킬은 본 모듈을 직접 참조하지 않으며, fz-gpt 위임을 통해 간접 적용된다.
+> **Scope of Applicability**: GPT 를 부르는 모든 kind (목록: `scripts/gpt-kinds.json`). 정문을 거치면 자동으로 적용되고, fz-review · fz-modernize 는 §8 의 종료 코드 · 산출물 계약을 직접 가리킨다.
 >
 > **Purpose**: GPT CLI(`exec`·`review` 서브커맨드)를 Bash 도구로 부를 때의 무한 hang / trusted directory 에러 / sandbox 무효화 / base mismatch 등을 방지하는 표준 절차. ⛔ **호출은 §8 정문(`scripts/gpt-call.sh <kind>`) 경유** — §1~§7 은 정문이 부르는 래퍼(`scripts/gpt-exec.sh`)가 내부에서 처리하는 교훈이며, 직접 호출 예시가 아니다.
 >
-> **Sources (last audited: 2026-11-01 — §5 원인 줄의 GPT CLI 0.149.0 · 0.150.0 동작 인용만 learn.chatgpt.com/docs/changelog 와 대조):**
+> **Sources (last audited: 2026-12-23 — §5 · §8 의 격리 서술을 `scripts/gpt-exec.sh` · `scripts/gpt_iso.py` 와 대조):**
 
 ## 목차
 
@@ -12,9 +12,9 @@
 - §2 Trusted Directory 확인 + Skip Flag
 - §3 `-o` 파일 출력 시 stdout buffering
 - §4 Background Task 의무 영역
-- §5 ⛔ Trust Level 필수 (30차, Critical)
+- §5 ⛔ 신뢰 설정(`trust_level`)에 기대지 않는다
 - §5.5 Base Verification Gate (git diff 분석 호출 시)
-- §6 Standard Hygiene Wrapper Template (복붙용 — ⛔ §8 스크립트로 대체됨)
+- §6 Standard Hygiene Wrapper Template (읽기용 참조 — 호출은 §8)
 - §7 프롬프트 선두 하이픈 clap 오파싱 (`--` 구분자 필수)
 - §8 ⛔ **정문 `scripts/gpt-call.sh` 경유 의무 — 래퍼 `scripts/gpt-exec.sh` 는 그 어댑터** — 사전 플래그 게이트 + 사후 측정 게이트 (본 절이 정본 호출 경로)
 
@@ -54,39 +54,11 @@ fi
 
 **패턴**: `run_in_background: true` + `ScheduleWakeup`으로 비동기 처리.
 
-## 5. ⛔ Trust Level 필수 (30차 교훈, Critical)
+## 5. ⛔ 신뢰 설정(`trust_level`)에 기대지 않는다
 
-**증상**: GPT CLI `exec` 를 `--profile <NAME>` 으로 부르면 `sandbox: read-only`로 force. Profile 설계 전체 무효화.
+정문 호출은 사용자 `config.toml` 의 `[projects.*]` · `trust_level` 을 격리 config 로 옮기지 않는다 — 신뢰를 켜면 저장소에 심은 `.codex/config.toml` 이 격리 폴더 밖을 열 수 있다(`scripts/gpt_iso.py` 의 `migrate_config`). 신뢰 줄을 넣어도 fz 호출은 달라지지 않는다.
 
-**원인**: GPT CLI 0.124.0 은 실행 path가 `trust_level = "trusted"`로 명시되지 않으면 **"untrusted directory" 취급**. (이력 — 0.124.0 당시 관찰. 2026-11-01 정정: `approval_policy = "untrusted"` 는 0.149.0 에서 폐지됐고, 0.150.0 부터 신뢰하지 않는 프로젝트는 프로젝트 AGENTS.md·`.codex/` 층을 쓰지 않는다 — *"Untrusted projects no longer supply project-level AGENTS.md instructions, and managed deny-read rules remain enforced after permission changes."* 신뢰 설정은 `projects.<path>.trust_level` [verified: https://learn.chatgpt.com/docs/changelog])
-
-**필수 config** (`~/.codex/config.toml`):
-```toml
-[projects."<absolute path to GIT_ROOT>"]
-trust_level = "trusted"
-
-[projects."<absolute path to PROJECT_ROOT>"]
-trust_level = "trusted"
-
-[projects."<absolute path to fz-plugin dev>"]
-trust_level = "trusted"
-```
-
-**fz-gpt 호출 시 적용 범위**:
-- **Profile 사용 시 (--profile)**: trust_level 없으면 sandbox 무효화
-- **래퍼 경로**: `gpt-exec.sh` 는 `--profile` 을 쓰지 않고 `-c sandbox_mode="read-only"` 를 강제한다 — 이 절은 **`--profile` 을 직접 쓸 때만** 해당한다 (`sandbox_permissions` 는 CLI 0.157 이 무시한다고 출력)
-- **대안 폴백**: `-c 'projects."<path>".trust_level="trusted"'` inline override
-
-**`--skip-git-repo-check` vs trust_level**:
-- `--skip-git-repo-check`: git repo check 우회만
-- `trust_level = "trusted"`: GPT CLI sandbox 정책에 직접 영향
-
-**판정 logic**:
-```bash
-if ! grep -qE "\[projects\." ~/.codex/config.toml; then
-  echo "WARNING: trust_level 미설정"
-fi
-```
+`--profile` 은 정문이 exit 10 으로 거부한다. 권한은 격리 config 의 권한 프로필 하나가 정한다(§8 격리 호출). git repo 밖 실행은 신뢰 설정이 아니라 `--skip-git-repo-check` 로 풀고, 래퍼가 자동으로 붙인다(§2).
 
 ## 5.5 Base Verification Gate (pre-flight, git diff 분석 포함 호출 시)
 
@@ -128,7 +100,7 @@ printf '%s\n' "$CHANGED_FILES" | head -10
 
 ## 6. Standard Hygiene Wrapper Template
 
-> ⛔ **본 절은 §8 래퍼 `scripts/gpt-exec.sh`로 대체됐다** — 아래 템플릿은 래퍼가 무엇을 하는지 읽기 위한 **참조**로 남긴다. 호출은 §8 정문(`scripts/gpt-call.sh`)을 경유한다 (복붙 템플릿은 호출자가 붙이지 않으면 작동하지 않고, 실측상 누락이 재발했다).
+> ⛔ **아래 템플릿을 붙여 호출하지 않는다** — §8 래퍼 `scripts/gpt-exec.sh` 가 무엇을 하는지 읽기 위한 **참조**다. 호출은 §8 정문(`scripts/gpt-call.sh`)을 경유한다 (복붙 템플릿은 호출자가 붙이지 않으면 작동하지 않는다).
 >
 > 6 hygiene rules (1-5 + 7: `--` 구분자) + zsh glob 회피 + output readback 통합.
 
@@ -162,11 +134,11 @@ EOF
 
 > §1~§7을 손으로 조립하지 않는다. `guides/skill-authoring.md` §11 판정("결과가 binary(pass/fail)인가? → 스크립트")이 본 모듈 전체에 적용된다 — hygiene 규칙은 전부 binary다.
 
-**신설 근거 (실측 2건, 2026-08-09 세션)**:
+**래퍼를 두는 이유 (실측 2건, 2026-08-09)**:
 
 | 실패 | 지식은 어디 있었나 | 왜 안 막혔나 |
 |---|---|---|
-GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-subcommands-core.md` §review "⚠️ `review`는 flag-only" 경고가 (당시 문구) "함께 주면 인자 충돌"을 이미 명시 | 산문 경고는 **호출 시점에 읽혀야** 작동한다. 호출자가 §6 템플릿을 붙이지 않고 손으로 조립했다 |
+GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-subcommands-core.md` §review "⚠️ `review`는 flag-only" 경고가 "함께 주면 인자 충돌"을 이미 명시 | 산문 경고는 **호출 시점에 읽혀야** 작동한다. 호출자가 §6 템플릿을 붙이지 않고 손으로 조립했다 |
 래퍼가 GPT CLI exit=2 를 **0으로 보고** | — (규칙 자체가 없었다) | 마지막 문장(`wc \|\| echo`)의 exit이 태스크 exit으로 올라갔다. §1~§7에 **사후 검증 규칙이 없다** |
 
 ⛔ 두 번째가 더 위험하다: **측정 실패가 "이슈 0건"으로 읽힌다.** exit≠0 / 빈 출력은 *깨끗한 리뷰*가 아니라 *리뷰 부재*다.
@@ -205,10 +177,10 @@ GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-
 
 ### 격리 호출 (허용 목록 권한 프로필 — 0.67.1)
 
-래퍼는 모든 호출(exec · review · resume)을 격리 폴더(`TMPDIR/fz-gpt-iso.*`)에서 돌린다 — `scripts/gpt_iso.py prepare` 가 저장소 · 작업 폴더 사본과 격리 CLI 홈(인증 링크 하나 · 허용 목록 config)을 만든다. 권한 인자는 세션 고정 `-c default_permissions="…"` 하나다(옛 `sandbox_mode="read-only"` 는 디스크 전체 읽기라 넘기지 않는다).
+래퍼는 모든 호출(exec · review · resume)을 격리 폴더(`TMPDIR/fz-gpt-iso.*`)에서 돌린다 — `scripts/gpt_iso.py prepare` 가 저장소 사본(독립 런처는 작업 폴더 사본도)과 격리 CLI 홈(인증 링크 하나 · 허용 목록 config)을 만든다. 권한 인자는 세션 고정 `-c default_permissions="…"` 하나다(옛 `sandbox_mode="read-only"` 는 디스크 전체 읽기라 넘기지 않는다).
 
-- 읽기 허용 목록: `:minimal`(CLI 플랫폼 기본 읽기 뿌리 — 없으면 CLI 가 기동하지 않는다) · 격리 폴더 · 도구 뿌리(Homebrew). deny 는 TMPDIR 두 곳 · 격리 CLI 홈(스킬 사본은 read)이다. 네트워크 · memories 는 꺼짐 · `extends` 없음 · `[projects` 표 없음
-- 호출 전에 확인한다 — `default_permissions` 가 첫 table 앞에 있고 세션 고정과 같은 이름이며 `extends` 키가 없다. 아니면 exit 11 이다
+- 읽기 허용 목록: `:minimal`(CLI 플랫폼 기본 읽기 뿌리 — 없으면 CLI 가 기동하지 않는다) · 격리 폴더 · 도구 뿌리(Homebrew). deny 는 `/private/tmp` · `/private/var/tmp` · 격리 CLI 홈(스킬 사본은 read) · Homebrew 의 `var` · `etc` · Taps · 사본 안 `.claude` · `.fz-work` 다. 네트워크 · memories 는 꺼짐 · `extends` 없음 · `[projects` 표 없음
+- 호출 전에 확인한다 — `default_permissions` 가 첫 table 앞에 있고 세션 고정과 같은 이름이며, 쓰기 항목 · 허용 목록 밖 읽기 뿌리 · `extends` 가 없다. 아니면 CLI 를 부르지 않고 exit 11 이다
 - 인증은 실제 CLI 홈의 `auth.json` 이 있을 때만이다(링크 하나 · 내용은 읽지 않는다). API 키 env 만 쓰거나 자격 증명 저장소 로그인만이면 exit 18(GPT 미사용)
 - 송신 전 검사 · 사후 송신 스캔이 홈 경로 · 홈 slug · 사용자 메일 꼴을 찾으면 exit 11 · 12 — 보내지 않거나 결과를 쓰지 않는다
 - 옵션을 주지 않은 호출의 인자 모양은 황금값으로 고정돼 있다 — 세션 선택이 없으면 모델·effort 를 넘기지 않는다(`tests/fixtures/gpt/config-permissions/run.sh`). 선택이 있으면 두 경로(기본 · `--config-permissions`)가 같이 받는다 — 래퍼가 ARGS 재대입 뒤에 붙인다(`tests/fixtures/gpt/choice/run.sh` --scope wrapper)
@@ -217,8 +189,8 @@ GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-
 
 1. **플래그 상호 배타** — `review` + `--prompt-file` → exit 10. `exec` + `--base/--uncommitted/--commit` → exit 10
 2. **필수 인자** — `review`는 스코프 1개 필수 · `exec`는 `--prompt-file` 필수 · 양쪽 `--cd`/`--out` 필수
-3. **경로 실재** — `--cd` 디렉토리 · 프롬프트·스키마 파일 비어있지 않음 · `exec`·`resume` 의 `--gpt-skill-path`·`--inject-skill` 파일 · `gpt` 설치 (exit 11)
-4. **trust_level** — 미설정 시 경고(§5). ⛔ 차단은 아니다 — inline override 경로가 있다
+3. **경로 실재** — `--cd` 디렉토리 · 프롬프트·스키마 파일 비어있지 않음 · `exec`·`resume` 의 `--gpt-skill-path`·`--inject-skill` 파일 (exit 11 · CLI 가 없으면 18)
+4. **격리 권한 프로필** — 위 § 격리 호출의 확인에 어긋나면 exit 11
 5. **git repo 판정** → `--skip-git-repo-check` 자동 부착(§2)
 6. **값 옵션 arity** — 값 없는 `--cd`/`--out`/… → exit 10 (⛔ 없으면 `set -u`가 exit **1**로 죽어 문서와 어긋난다)
 7. **스코프 단일성** — `--base`/`--uncommitted`/`--commit` 중복 지정 → exit 10 (배열로 보관해 단어분할·glob 차단)
@@ -235,7 +207,7 @@ GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-
 | 3 | `--schema` 지정 시 **스키마 계약** 충족 (`scripts/validate-gpt-output.py`) | **14** | 측정 실패 |
 | 4 | **cwd 오염 없음** — 호출 전후 `git status --porcelain` 동일 | 경고 | 위임 프로세스가 대상 repo에 파일을 남겼다 |
 
-⛔ **게이트 4의 근거**: `--cd`로 지정한 디렉토리는 위임 프로세스의 **쓰기 대상**이기도 하다. 팀 레포를 `--cd`로 준 호출이 산출물 17개를 그 안에 남긴 실측이 있다(gitignore 미적용). 2026-09-25 부터 래퍼가 read-only 를 강제해 쓰기는 막힌다 — 게이트 4 는 그 강제가 회귀로 풀렸을 때를 잡는 확인으로 남긴다.
+⛔ **게이트 4의 근거**: 격리가 없던 때 팀 레포를 `--cd`로 준 호출이 산출물 17개를 그 안에 남긴 실측이 있다(gitignore 미적용). 지금 CLI 는 저장소 사본에서 쓰기 권한 없이 돈다 — 게이트 4 는 그 격리가 회귀로 풀렸을 때를 호출자가 잡는 확인이다.
 
 ```bash
 BEFORE="$(git -C "$CD" status --porcelain 2>/dev/null)"
@@ -264,8 +236,7 @@ AFTER="$(git -C "$CD" status --porcelain 2>/dev/null)"
 |------|----------|
 | /fz-gpt | 본 모듈의 직접 소비자 — 모든 서브커맨드가 본 hygiene 준수 |
 | /fz | GPT 호출 게이트 주입 시 본 hygiene 인용 |
-| /fz-plan | TEAM 모드 GPT verify 호출 시 본 hygiene 준수 |
-| /fz-review | TEAM 모드 GPT check 호출 시 본 hygiene 준수 |
+| /fz-review · /fz-modernize | §8 의 종료 코드 · 산출물 계약 |
 
 ## 설계 원칙
 

@@ -26,7 +26,7 @@
 #   지금 options 목록(config · models[])에 있을 때 그 값을 새 세션 파일로 복사해 0 으로 낸다(stderr 안내 한 줄). CLI 없음 자동 off 는 .last 에 남기지 않는다
 # 입력: ${CODEX_HOME:-$HOME/.codex}/models_cache.json (options·set) · 같은 폴더 config.toml 의 최상위(첫 표 앞) model·model_reasoning_effort (options·set·config)
 #   GPT CLI 존재: 같은 폴더 gpt-exec.sh cli-check(0=있음 · 18=없음) — 실행 파일 이름은 래퍼 한 곳에 둔다
-#   GPT 인증: 같은 폴더 gpt-exec.sh auth-check(0=있음 · 18=없음) — decide 만 본다. 인증 파일 · API 키 env 이름도 래퍼 한 곳에 둔다
+#   GPT 인증: 같은 폴더 gpt-exec.sh auth-check(0=있음 · 18=없음) — decide 만 본다. 판정은 gpt_iso.py auth-status 한 곳이다
 #
 # exit:
 #   get     0=선택 있음(off 포함 — stdout 'model=off effort=off') · 3=없음(물어도 됨) · 4=없음 + 자율 모드(묻지 않음)
@@ -441,7 +441,7 @@ cmd_get() {
 # ⛔ 선택 판독은 cmd_get 을 서브셸로 그대로 쓴다(get 의 exit 가 이 함수를 끝내지 않는다) — 판독 · 검증 규칙을 두 곳에 두지 않는다.
 #    get 의 stderr 안내는 그대로 흘린다(stdout 한 줄만 계약이다).
 # ⛔ 인증 없음(래퍼 auth-check 18)은 선택 off 다음에 본다 — 끈 세션은 off-user 다. 선택 · 묻기 · config 줄을 내기 전에 skip off-no-auth 로 끝내고
-#    아무것도 기록하지 않는다(로그인하면 다음 decide 부터 켜진다). 래퍼 본 경로는 인증을 보지 않는다(CLI 실패 12 가 안전망)
+#    아무것도 기록하지 않는다(로그인하면 다음 decide 부터 켜진다). 래퍼 본 경로도 격리 준비에서 같은 판정으로 18 을 낸다
 skip_no_auth() {
   auth_absent || return 0
   printf 'GPT-DECIDE skip reason=off-no-auth\n'

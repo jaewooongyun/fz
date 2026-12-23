@@ -96,18 +96,20 @@ Output **one JSON object and nothing else** — no prose before or after it:
   "status": "ok",
   "reason": null,
   "approach": "<one-line summary>",
-  "affectedFiles": {"new": 0, "modified": 0},
-  "steps": [{"file": "<path>", "action": "create|modify|delete", "why": "<architectural reasoning>"}],
+  "affectedFiles": {"new": 0, "modified": 1},
+  "steps": [{"file": "<path>", "files": null, "action": "modify", "why": "<architectural reasoning>"}],
   "riskMatrix": [{"risk": "<risk>", "q": "Q1", "layer": "<layer or module>", "mitigation": "<mitigation>"}],
-  "stressTest": [{"q": "Q1", "result": "pass|warn|fail", "note": "<note>"}],
-  "implicationRegister": [{"id": "IR-1", "type": "exec|obs", "trigger": "", "locus": "", "reason": "", "policy": "", "status": "needs_user_confirmation|report_only"}],
+  "stressTest": [{"q": "Q1", "result": "pass", "note": "<note>"}],
+  "implicationRegister": [{"id": "IR-1", "type": "exec", "trigger": "", "locus": "", "reason": "", "policy": "", "status": "needs_user_confirmation"}],
   "divergencePoints": ["<decision area where another plan may differ — worth explicit comparison>"],
-  "projectRules": {"axes": {}, "rules": [], "conflicts": [], "gaps": []}
+  "projectRules": {"axes": {"architecturePattern": null, "uiStack": null, "dependencyDirection": null, "naming": null, "placement": null, "conventions": null}, "rules": [], "conflicts": [], "gaps": ["architecturePattern", "uiStack", "dependencyDirection", "naming", "placement", "conventions"]},
+  "catalogHits": []
 }
 ```
 
 - `status` is `"ok"` or `"rejected"`. A rejection sets `reason` (`"claude_plan_detected"` or `"requirements_missing"`) and leaves every array empty.
-- `steps[].file` is one path relative to the repository root. A step that touches several files uses `"files": [...]` instead.
+- `steps[].file` is one path relative to the repository root. A step that touches several files sets `file` to null and lists them in `files`.
+- Allowed values — `steps[].action`: `create` · `modify` · `delete`; `stressTest[].result`: `pass` · `warn` · `fail`; `implicationRegister[].type`: `exec` · `obs`, `status`: `needs_user_confirmation` · `report_only`. Every key shown is required.
 - `projectRules` holds your rule records in the Project Rules shape (`axes` · `rules` · `conflicts` · `gaps`).
 
 ## When Project Guidelines Are Absent

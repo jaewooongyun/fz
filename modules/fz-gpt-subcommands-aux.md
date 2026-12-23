@@ -1,11 +1,11 @@
-# fz-gpt 서브커맨드 (Aux 5개) — final / adversarial / drift / plan / micro-eval
+# fz-gpt 서브커맨드 (Aux) — final / adversarial / drift / plan / independent-plan / independent-review / micro-eval
 
-> **Scope of Applicability**: `fz-gpt` SKILL.md의 보조 서브커맨드 5개. PR 전 최종 리뷰 (final), Devil's Advocate (adversarial), 아키텍처 드리프트 (drift), 독립 플랜 (plan), 단일 주장 재평가 (micro-eval).
+> **Scope of Applicability**: `fz-gpt` SKILL.md의 보조 서브커맨드. PR 전 최종 리뷰 (final), Devil's Advocate (adversarial), 아키텍처 드리프트 (drift), 독립 플랜 (plan), 격리 첫 패스 (independent-plan · independent-review), 단일 주장 재평가 (micro-eval).
 >
-> ⛔ `commit`·`config` 는 2026-09-06 제거됐다 — 정의만 있고 호출 배선이 0건이었다(전수 대조, positive control `drift` 4곳으로 패턴 생존 확인).
-> 단일 커밋 검증 기능 자체는 `scripts/gpt-call.sh review --commit SHA` 로 살아 있다.
+> ⛔ `commit`·`config` 서브커맨드는 없다.
+> 단일 커밋 검증은 `scripts/gpt-call.sh review --commit SHA` 로 한다.
 >
-> **Purpose**: Core 4개(`modules/fz-gpt-subcommands-core.md` — review/verify/validate/check) 외의 보조 서브커맨드 정의.
+> **Purpose**: Core(`modules/fz-gpt-subcommands-core.md` — review/verify/verify-gates/validate/check) 외의 보조 서브커맨드 정의.
 
 ## 목차
 
@@ -13,6 +13,7 @@
 - **adversarial** — Devil's Advocate 리뷰
 - **drift** — 아키텍처 드리프트 전체 스캔
 - **plan** — 독립 플랜 생성 (C4 원칙)
+- **independent-plan · independent-review** — 격리 첫 패스
 - **micro-eval** — 단일 주장 독립 재평가 (claim-type 라우팅)
 
 > ⛔ **아래 예시는 전부 정문(`scripts/gpt-call.sh <kind>`) 호출이다** — 호출자는 kind 와 입력만 쓴다. 모드 · 역할 스킬 · schema · 고정 플래그는 `scripts/gpt-kinds.json` 이 정한다(생성 표: `skills/fz-gpt/SKILL.md`). 모델·effort 는 적지 않는다(`modules/gpt-strategy.md` § 모델·effort 선택). ⛔ 래퍼 · GPT CLI 를 직접 부르지 않는다.
@@ -39,7 +40,7 @@ EOF
 fi
 ```
 
-> ⚠️ DA·adversarial 의 옛 `--sandbox read-only` 는 래퍼가 대신한다 — `gpt-exec.sh` 가 **모든** 호출에 `-c sandbox_mode="read-only"` 를 강제한다(사용자 config 보다 우선). 프롬프트의 "파일을 수정하지 마라" 는 보조 문구다.
+> DA·adversarial 도 다른 호출처럼 격리 사본에서 쓰기 권한 없이 돈다(`modules/fz-gpt-bash-hygiene.md` §8 격리 호출). 프롬프트의 "파일을 수정하지 마라" 는 보조 문구다.
 > `resume --session-file`: 1차 리뷰 컨텍스트를 유지한 채 심화 검증. false positive 감소 (세션 지정 이유: `modules/fz-gpt-bash-hygiene.md` §8).
 
 **/fz-challenger DA 모드**: `final` 완료 후 major 이상 이슈가 발견되면 DA(Devil's Advocate) 패스를 추가 실행하여 false positive를 제거한다.
@@ -84,7 +85,7 @@ EOF
 
 요구사항을 기반으로 Claude 계획과 독립적으로 플랜을 생성합니다.
 
-> ⛔ **비격리** — 래퍼는 디스크 전체를 읽어 작업 폴더의 Claude 산출에 닿을 수 있다. 격리 첫 패스는 § independent-plan 이다(/fz plan-parallel 도 그쪽 — `modules/pipelines.md` §16). 이 kind 는 명시 호출 전용이다.
+> ⛔ **독립이 아니다** — 저장소 밖은 막히지만 작업 폴더가 저장소 안이면 그 안의 Claude 산출을 읽을 수 있고, 읽었는지 감사하지 않는다. 독립 첫 패스는 § independent-plan 이다(/fz plan-parallel 도 그쪽 — `modules/pipelines.md` §16). 이 kind 는 명시 호출 전용이다.
 
 ```bash
 REQUIREMENTS="$1"
@@ -114,10 +115,10 @@ FZ_GPT_ARTIFACT="${ARTIFACT:?호출자의 산출물 계열 — fz-plan: plan · 
   [--pr-meta "$WORK_DIR/pr-meta.json"] [--rules-index "$WORK_DIR/rules/index.json"] [--snapshot DIR]... --arm gpt --run-id "$RUN" --out-dir "$WORK_DIR/gpt-independent"
 ```
 
-- 역할 본문은 격리 사본 `gpt-skills/fz-planner` · `fz-reviewer` 를 래퍼 `--inject-skill` 로 넣는다. 모델·effort 기본값은 없다 — `--model` · `--effort` 를 주지 않으면 Lead 세션 선택 > 격리 config(실제 config 최상위 두 줄 사본) 순이다(`modules/gpt-strategy.md` § 모델·effort 선택)
+- 역할 본문은 격리 사본 `gpt-skills/fz-planner` · `fz-reviewer` 를 래퍼 `--inject-skill` 로 넣는다. 모델·effort 기본값은 없다 — `--model` · `--effort` 를 주지 않으면 Lead 세션 선택 > 격리 config(실제 config 의 모델 관련 키 사본) 순이다(`modules/gpt-strategy.md` § 모델·effort 선택)
 - 하위 에이전트 — 격리 config 에 `[agents] enabled = false` 를 늘 넣어 spawn 도구를 끈다(F-436 — CLI 0.159.2 exec · resume 실측 `multi_agent_version: disabled`). 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
-- `--repo` 는 복사하지 않고 권한 프로필 read 로 연다 — 그 안의 `.claude` · `.fz-work`(링크면 대상 실경로도)와 `--deny` 는 막는다. 그 `.claude` · `.fz-work` 아래 파일 · 폴더를 입력으로 넘기면 exit 15 다(복사된 입력은 권한 프로필이 보지 못한다). review 의 `head/` 는 `skills/fz-peer-review/scripts/gather.sh` 가 만든다
-- `--deny "$WORK_DIR"` 는 늘 준다 — 권한 프로필은 디스크 전체 읽기에서 HOME · 임시 폴더 · 격리 폴더의 실제 부모 · 링크인 `~/.claude` 의 대상만 막는다. 작업 폴더가 HOME 밖이거나 저장소 안이면 Claude 산출이 읽힌다. 작업 폴더가 없으면(`/fz` plan-parallel 의 SOLO 한 단계 등) `--out-dir` · `--deny` 둘 다 임시 폴더(`mktemp -d`) 하나를 쓴다 — 빈 `--deny ""` 는 정문이 exit 10 으로 거부한다
+- `--repo` 는 격리 폴더 안으로 복제하고 그 사본이 작업 폴더다 — 사본의 `.claude` · `.fz-work`(링크면 사본 안 대상도)와 `--deny` 는 막는다. 그 `.claude` · `.fz-work` 아래 파일 · 폴더를 입력으로 넘기면 exit 15 다(복사된 입력은 권한 프로필이 보지 못한다). review 의 `head/` 는 `skills/fz-peer-review/scripts/gather.sh` 가 만든다
+- `--deny "$WORK_DIR"` 는 늘 준다 — 작업 폴더가 `--repo` 안이면 저장소 사본에 함께 들어가므로 그 자리를 막는다. env `FZ_WORK_DIR` 과 같은 폴더면 사본을 따로 만들어 첫 패스에는 막아 두고 `verify-cross` 가 연다. 격리 폴더와 도구 뿌리 밖은 허용 목록이라 처음부터 읽히지 않는다. 작업 폴더가 없으면(`/fz` plan-parallel 의 SOLO 한 단계 등) `--out-dir` · `--deny` 둘 다 임시 폴더(`mktemp -d`) 하나를 쓴다 — 빈 `--deny ""` 는 정문이 exit 10 으로 거부한다
 - `--rules-index` 는 지침 **원문 색인**이다(`extract_project_rules.py` 출력 — `modules/project-rules.md`). ⛔ 규칙 레코드(`projectRulesPath`)를 넘기면 런처가 모양으로 판별해 exit 11 로 거부한다 — Claude 의 해석이 GPT 첫 패스의 원문이 되기 때문이다
 - fz-peer-review 는 같은 입력에 `--evidence-root "$WORK_DIR" --tier N` 을 더해 kind `peer-independent-review` 로 부른다(`gpt-call.sh peer-independent-review`) — 정문이 GPT 전에 근거 폴더 결속(tier.txt Tier == `--tier` · `--diff` 바이트 == 폴더의 `review-surface.patch` · 없으면 `diff.patch` · `--requirement` 바이트 == 폴더의 `review-perspective.md` — 이것은 resolve 단계가 먼저 본다 · 다르거나 그 파일이 없으면 10 · 못 읽으면 11)과 `check_evidence_slots.py --tier`(브리프 결속 포함)를 보고, 어긋나면 CLI 를 부르지 않는다(10 · 11 · F-646). 근거 폴더는 정문이 런처 `--deny` 로 넣는다. `--repo` 는 gather 가 만든 PR head 고정 트리(`$WORK_DIR/pr-tree.txt` 한 줄)다 — 작업 트리는 PR head 가 아닐 수 있다 · 그 트리의 `AI` · `docs` 폴더는 `--deny` 로 막는다(팀 지침 문서 미투입 · 있는 폴더만 — 없는 폴더는 11) · 트리는 WORK_DIR 밖이다(안이면 `--deny "$WORK_DIR"` 에 같이 막힌다 · gather 가 확인한다 · F-785)
 - `$REVIEW_DIFF` 는 `review-surface.patch`(gather 가 중복 커밋을 뺀 patch)가 있으면 그것, 없으면 `diff.patch` 다 — Claude 렌즈의 1차 리뷰 대상과 같아야 두 패스가 같은 범위를 본다. 병합 `--diff` 도 이 파일이다. `head/` 는 그대로 쓴다(표면의 상위 집합이다)
@@ -142,13 +143,13 @@ fz-peer-review(기본 실행)와 fz-review(`--gpt-independent` · 기본 off)가
 ## micro-eval -- 단일 주장 독립 재평가 (Claim-Type 라우팅)
 
 단일 주장(severity 판단, 분류, 사실 주장 등)을 GPT로 빠르게 독립 재평가합니다.
-Full verify/validate보다 **경량** — 수백 토큰 단위 호출로 Claim-Type 라우팅의 "분류/심각도 판단" 카테고리를 처리.
+Full verify/validate보다 **경량** — 수백 토큰 단위 호출이다.
 
 **사용 시점**:
 - Claude가 Critical/Major로 판정한 이슈가 실제 그 심각도인지 재확인
 - 외부(팀원/GPT 이전 응답) 지적의 유효성 빠른 확인
 - "이 주장이 맞는가?" 형태의 단일 이슈 검증
-- cross-validation.md Claim-Type 라우팅에서 분류/심각도 판단 → micro-eval로 흐름
+- 자동 호출 조건은 `modules/cross-validation.md` § micro-eval 호출 트리거 (사실 · 도구 동작 · 외부 상태 주장)
 
 **호출**: `"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" micro-eval --cd "$GIT_ROOT" --out "$MICRO_FILE" --prompt-file "$P_MICRO"` — kind `micro-eval` 이 다음을 정한다:
 - skill: `challenger` 본문 주입(경로는 정문이 해석) · 프롬프트 첫 줄이 "단일 주장을 독립 판정하라" 다(역할 본문이 없어도 지시가 남는다)
@@ -169,9 +170,8 @@ Full verify/validate보다 **경량** — 수백 토큰 단위 호출로 Claim-T
 
 | 스킬 | 사용 서브커맨드 |
 |------|----------------|
-| /fz-review | Phase 5 → final (PR 전) |
-| /fz-pr | PR 생성 전 → final |
-| /fz-plan | full 2.7 → independent-plan (기본 · `--no-gpt-independent` 로 끈다), micro-eval (claim 재평가) |
+| (자동 배선 없음) | final — 사람이 `/fz-gpt final` 로 부를 때만 |
+| /fz-plan | 2.7 → independent-plan (light · full 기본 · `--no-gpt-independent` 로 끈다), micro-eval (claim 재평가) |
 | /fz-modernize | full Phase 3 1.5 → independent-plan (초안과 동시 · 실패 · 거부면 Phase 4 modernize-verify) |
 | /fz (drift-check · `modules/pipelines.md` §15) | drift (전체 스캔) |
 | /fz | (plan-parallel · pipelines §16) → independent-plan (격리 첫 패스 · 작업 폴더(없으면 임시 폴더) deny) |
@@ -179,4 +179,3 @@ Full verify/validate보다 **경량** — 수백 토큰 단위 호출로 Claim-T
 ## 설계 원칙
 
 - Progressive Disclosure Level 3 (fz-gpt 호출 시 *명시 Read*. 자동 로드 X — GPT 검증 §추가 발견 정정)
-- 200줄 한도 — 본 모듈은 7개 서브커맨드 + 보조 자료로 한도 약간 초과 가능

@@ -24,7 +24,7 @@
 #             이름 fz-gpt-iso.XXXXXX · gpt-home/ · 부모가 지금 TMPDIR 일 때만)
 #   gpt_independent.sh iso [--repo D] [--deny D]...   격리 폴더만 만든다 — 런처 밖에서 래퍼를 부르는 쪽(재녹화 러너
 #             tests/fixtures/gpt/sprint-contract-format/run.sh --live)이 같은 격리를 쓴다(격리 config 를 쓰는 코드는 make_iso 한 벌).
-#             --repo · --deny 는 메인 경로와 같은 뜻이다(--repo 는 cwd 신뢰도 받는다). 만들기 전에 메인 경로와 같은 순서의 GPT 미사용 게이트(CLI 없음 ·
+#             --repo · --deny 는 메인 경로와 같은 뜻이다. 만들기 전에 메인 경로와 같은 순서의 GPT 미사용 게이트(CLI 없음 ·
 #             사용자 선택 · 격리 인증 파일 없음 → 18 · 'GPT-OFF: <사유>')와 사전 게이트 둘을
 #             건다 — 격리 폴더 자리(${TMPDIR:-/tmp} 실경로가 실제 홈 ~/.claude 아래 → 11) · 금지 입력(--repo 가 ~/.claude 아래 → 15). stdout = 격리 폴더 실경로 한 줄 ·
 #             실패 = 0 이 아닌 종료와 빈 stdout · 정리 = 부른 쪽(cleanup --iso). 부른 쪽은 HOME=<격리>/home CODEX_HOME=<격리>/gpt-home

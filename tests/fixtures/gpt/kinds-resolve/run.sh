@@ -5,6 +5,7 @@
 #   CLI 가 받은 argv 가 golden/(bf318a7 의 손조립 레시피를 같은 방식으로 포착한 S0 기준선)과 바이트 단위로 같은지 본다.
 #   golden 갱신 출처(F-047): d565033 = 17개 cli_argv 4원소(같은 판 구현 50a3d1f 의 출력) · f574857 = 독립 리뷰 본문 1개(카탈로그 두 행 갱신) · 03a8d9f 뒤 재포착 = 7개(점검 카탈로그 행 추가 — 프롬프트 마지막 원소에 + 줄만 · argv 다른 원소 · 다른 키 변화 0) — 손 판정 아님
 #   0.67.1 S4(격리 계약 이관) 뒤 19개 전부 재포착 — 바뀐 것은 격리 복사 경로(-C <ISO>/w · -o <ISO>/io/out · --output-schema <ISO>/io/schema.json · 주입 마커 <ISO>/gpt-home/skills/…) · 세션 고정 -c default_permissions="fz-iso"(옛 sandbox_mode · disk-full-read-access 자리 · 독립 kind 는 환경 거름 -c 쌍도 새로) · 독립 kind 프롬프트의 입력/저장소 폴더 문구뿐 — 손 판정 아님
+#   0.67.2 재포착 = 11개(역할 문서 셋의 본문 수정 — 프롬프트 마지막 원소만 · argv 다른 원소 · 다른 키 변화 0)
 #   이어서 동작 셀(capture.py cells): 정책 플래그 거부 · 사용법 10 / 레지스트리 11 · 걷은 kind 10(대신 쓸 kind 안내) · R1-R4 선택 상태 · exit 10~17 통과 ·
 #   같은 --out 동시 · 잠금 소유자만 정리 · --session-file 보존 · TERM/INT · verify-cross 환경 · Tier 1 cwd · 판별력.
 # ⛔ 실제 GPT CLI · 사용자 홈을 건드리지 않는다 — PATH 앞에 shim, HOME 은 임시 폴더, 플러그인 루트는 진입 argv 를 적는 대역 루트다.
