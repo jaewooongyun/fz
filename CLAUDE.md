@@ -10,7 +10,6 @@
 1. `.claude-plugin/plugin.json` version bump — **변경 성격에 따른다**
    - `[MINOR]` = 새 검사·스킬·모듈 추가 등 기능 증가 (실측: v4.15.0~v4.23.0 전부 MINOR)
    - `[PATCH]` = 배선 복구·문구 정정 등 (예: v4.23.1)
-   - ⛔ 구판은 "semver patch: +0.0.1" 고정이라 적었으나 **실제 이력과 어긋났다** (2026-08-20 실측 정정)
 2. `.claude-plugin/marketplace.json` version bump (동일 버전)
 3. 발행 전 검사 — 릴리즈 노트를 누수 규칙 정본으로 본다: `python3 scripts/leak_rules.py --text-file docs/releases/vX.Y.Z.md --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다. 1(적중) · 2(판정 불가 — 통과 아님)면 노트를 고치거나 원인을 없앤 뒤 다시 돌린다. 비공개 규칙 파일은 공개 트리 밖에 두고, 없으면 빈 파일을 준다(내장 규칙만)
 4. `git commit` 뒤 출하 게이트 `bash scripts/check_release_sync.sh --release --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다 — `--release` 는 비공개 규칙 파일을 명시로 요구한다(env · 유지관리자 표지로 추정하지 않는다). 그다음 `git push origin main`
@@ -60,7 +59,7 @@ bash scripts/setup-hooks.sh
 > ⛔ **형식 고정**: `` - `dir/` — 설명 (N개) `` — #N2는 백틱 경로 뒤의 `(N개` 를 찾는다. 형식이 다르면 **그 카테고리가 조용히 검사에서 빠진다** (2026-08-09 감사 ISSUE-002: `agents/`는 괄호 없어 미검사, `workflows/`는 선언 자체가 없었다).
 - `skills/` — fz 스킬 SKILL.md (22개)
 - `agents/` — fz 에이전트 (15개)
-- `modules/` — 공유 모듈 (53개). ⛔ **실행 절차만** 둔다 — 라운드 의미론의 *역사적 출처*(TEAM 사료 6종)는 2026-09-21 `docs/history/` 로 옮겼다가(B9/S13) 2026-09-25 삭제했다(결정: `modules/promotion-ledger.md` § TEAM 일몰). 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다
+- `modules/` — 공유 모듈 (53개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다
 - `guides/` — 가이드 문서 (9개)
 - `workflows/` — 결정적 멀티에이전트 스크립트 (8개)
 - `templates/` — 스킬/에이전트/모듈/CLAUDE.md 템플릿

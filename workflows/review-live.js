@@ -16,7 +16,7 @@
 //     true 면 peer-review.js 와 같은 블록 — axisCoverage gap(craftAxes 와 함께일 때) · Stage 1 unverifiedPremises(반환 unverifiedPremises 로 모은다) ·
 //     finding limits · Stage 1 동적 축 질문 블록(F-559 · F-448 · F-178 · F-117 · tests/workflows/review-schemas.js). 미지정 · false 면 바이트 단위로 같다.
 //   stage2: ⛔ 기본 'always'(기준선 불변 — 미지정도 always). 'conditional' 이면 peer-review 의 D1 트리거(PURE:stage2-trigger 복제)로 Stage 2 를 판정한다.
-//     위치 미상 major 가 하나라도 있으면 발화한다(fail-open). 생략하면 stage2Skipped{reason}. Stage 3 counter 는 항상 돈다
+//     위치 미상 major 가 하나라도 있으면 발화한다(fail-open). 생략하면 stage2Skipped{reason}. Stage 3 counter 는 이 판정과 무관하다(끄는 길은 counter:'off' 뿐)
 //     (S19 · tests/workflows/review-live-stage2-arm.js). 기본값 전환은 A/B(S25 C' arm) 뒤다.
 //     ⛔ 생략하면 교차 additions(상대 렌즈가 놓친 finding 보충)도 없다 — 그 손실은 S25 가 SC-3 으로 잰다.
 //   crossRequiredFields: ⛔ 기본 off(R-B). true 면 Stage 2 교차 프롬프트에 additions 항목의 required 키(스키마에서 읽음)를 적는다(tests/workflows/cross-required-fields.js).
@@ -41,10 +41,10 @@
 //
 // [설계 — TEAM live-review 패턴 평탄화]
 //   Stage1 독립 병렬: review-arch(opus) + review-quality(opus) — Round 1 독립성 (opus 동시 2 + Lead=fable).
-//   Stage2 교차: 상대 findings에 id-기반 severity 조정/FP 판정 (live-review Round 2 동형, opus 2).
-//   Stage3 counter: DA 패스 — findings 반론 + okAreas 도전 (live-review.md L16 기존 Supporting — ablation Verifier 재판정 레이어 아님).
+//   Stage2 교차: 상대 findings에 id-기반 severity 조정/FP 판정 (opus 2).
+//   Stage3 counter: DA 패스 — findings 반론 + okAreas 도전 (재판정 레이어 아님).
 //   병합: 스크립트 binary 규칙 (id-기반 verdict 반영 — §11/§12 분류: 기계 작업).
-//   budget 가드: 해당 없음 — 고정 5-call(가변 fan-out 없음). §12 거버넌스 단서 참조.
+//   budget 가드: 해당 없음 — 기본 5-call · Stage 2 를 생략하면 2 · counter 를 끄면 1 이 준다(가변 fan-out 없음). §12 거버넌스 단서 참조.
 
 export const meta = {
   name: 'review-live',
@@ -573,7 +573,7 @@ const findings = allFindings.map((f) => {
     crossNote: adj ? adj.note : undefined,
     counterVerdict: ctr ? ctr.verdict : 'unchallenged',
     counterNote: ctr ? ctr.note : undefined,
-    // false_positive/refute여도 제거하지 않음 — 최종 기각은 Lead 판정 (live-review.md Lead 역할 보존)
+    // false_positive/refute여도 제거하지 않음 — 최종 기각은 Lead 판정
   }
 }).concat(counter ? counter.missedFindings.map(f => ({ ...f, id: `C:${f.id}`, finalSeverity: f.severity, crossVerdict: 'counter_found', counterVerdict: 'uphold' })) : [])
 

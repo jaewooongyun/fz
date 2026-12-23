@@ -57,7 +57,9 @@ c. **사이드이펙트/순서 분석**: 기존 액션 패턴의 순서 의존�
 d. **Dead code 감지**: ⛔ 참조 0건만으로 dead code 로 단정하지 않는다 — LSP `references` 는 conformance 구현을 주지 않아 0건이 19%다(recall 36.9%). Lead 가 넘긴 구현 목록(`find_implementations`) + `Grep` 전수를 교차한 뒤에만 후보로 올린다.
 e. **소비자 코드 품질 스캔** (모듈화 시): 앱 측 소비자 파일 전수 수집 + 사용 패턴 확인. 앱(호스트)을 범위 밖으로 두면 현행 호스트가 대체 대상에서 읽는 값(치수 · 인셋 · 콜백)을 열거해 계약 목록과 대조한다 — 빠진 값은 계약 항목 후보로 반환한다(F-882).
 f. **Import Symbol Inventory** (import 제거 시): 제거 대상 모듈의 모든 심볼 추출.
-g. **Call-Site Deprecation Audit** (호출 중단 / 함수 body 제거 시 필수):
+g. **바꾸는 진입점의 시험 소비자** (래퍼 · 공용 스크립트의 호출 계약을 바꿀 때 필수): 그 진입점을 부르는 시험 러너 · fixture 를 Grep 으로 전수 수집하고, 계약 변화가 시험의 전제를 깨는지 적는다. 배정할 Step 이 없는 소비자는 계획의 틈으로 반환한다.
+
+**Call-Site Deprecation Audit** (a~g 와 별도 · 호출 중단 / 함수 body 제거 시 필수):
    함수 정의 자체가 아닌 **호출 사이트가 제거**되는 경우도 책임 silent disappearance 위험.
    1. `Grep("funcName\(")` → 현재 호출자 수 N
    2. 이전 호출자 수 M은 git 비교가 필요하다 — **Bash 미보유**이므로 ⛔ **중간 요청 채널 없음(1-shot)**. 브리프에 base 산출물이 있으면 그것을 Read하고, 없으면 `originBodyRequest`류 **반환 필드로 필요를 명시**한다(Lead가 resolve 후 재주입). 선례: `agents/review-correctness.md` § Function Responsibility Audit

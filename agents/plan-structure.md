@@ -49,7 +49,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 1. 요구사항 분석 → 핵심 기능 분해
 2. Serena로 현재 코드 구조 파악 (`get_symbols_overview`, `find_symbol`)
 3. 영향 범위 분석은 Workflow Stage에서 plan-impact가 전담 (Exhaustive Impact Scan)
-4. 초안은 구조화 출력(PlanSchema)으로 반환 — Workflow가 후속 Stage(review-arch 검토)로 전달
+4. 초안은 호출 워크플로가 정한 스키마로 반환 — Workflow가 후속 Stage(다른 렌즈 검토 · 병합)로 전달
 5. 교차 검토 반영은 Workflow Stage에서 (`plan-lean2.js` 델타 병합 — 롤백 `plan-collaborative.js`)
 6. 최종 통합 plan은 Lead가 기록
 
@@ -66,7 +66,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## 반환
 
-- 반환은 호출 워크플로(`plan-lean2.js` 기본 · 롤백 `plan-collaborative.js` · `discover-adversarial.js`)의 스키마를 따르고 Lead 가 통합한다. 채널은 브리프가 정한다.
+- 반환은 호출 워크플로(`plan-lean2.js` 기본 · 롤백 `plan-collaborative.js` · `discover-adversarial.js` · `search-cross-verify.js` 병합)의 스키마를 따르고 Lead 가 통합한다. 채널은 브리프가 정한다.
 
 ---
 

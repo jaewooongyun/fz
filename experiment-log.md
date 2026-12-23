@@ -274,7 +274,7 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
   metadata: {}                          # task-specific (e.g., layer-affected, severity-distribution)
 ```
 
-> P1/P2/P3 catch_rate 정의의 single source: `modules/swift-anti-pattern-preblock.md` § Catch Rate Threshold (UC-9, v4.7.1).
+> P1/P2/P3 catch_rate 의 계산식과 임계는 위 필드 주석이 정본이다. 20건이 쌓인 뒤 계산한다.
 
 ### Auto-collection (선택)
 
@@ -306,7 +306,7 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 ```
 
 **Ablation 절차**:
-1. 5+ 세션 누적 후 원칙별 catch_rate 산출
+1. 20건이 쌓인 뒤 원칙별 catch_rate 산출
 2. catch_rate > 30% → Load-bearing (강화 대상)
 3. catch_rate < 5% AND trigger_token_matched > 10 → Neutral 후보
 4. issue_missed > issue_caught → Overhead (정의 재검토)

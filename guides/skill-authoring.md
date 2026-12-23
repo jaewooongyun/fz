@@ -65,9 +65,9 @@
   - **A**nalyze: 실패 기록을 수집하고 패턴을 찾는다
   - **C**orrect: 점진적으로 편집한다 (대규모 재작성 금지)
   - **E**liminate: 주기적으로 사용하지 않는 지침을 가지치기한다
-- 500줄 이하를 유지한다 — 넘으면 모듈로 분리한다
+- 500줄 이하를 유지한다 — 넘으면 삭제 · 병합을 먼저 하고, 그래도 넘으면 모듈로 분리한다
 - **⛔ 트리밍 비저하 원칙**: 줄 수 축소가 실행 품질 저하를 일으키면 트리밍 의미가 없다. §3의 "트리밍 비저하 원칙" 참조
-- **⛔ DELETE/MERGE-default (편집 operating rule)**: 스킬/가이드/모듈을 *편집*할 때 DELETE 또는 MERGE를 기본값으로 먼저 검토한다. 순수 additive 변경(기존 삭제·병합 없이 추가만)은 삭제/병합 counterpart를 동반하거나 명시적 정당화가 있어야 한다. 이유: 규칙 누적은 adherence tax(IFScale 500규칙→68%)이고, 지시를 문자 그대로 따르는 모델에서 bloat 비용이 더 크다(추론) — 현행 근거는 Opus 5 페이지(Opus 5.5 가 상속)의 literal-following 예시다: "If your review prompt says 'only report high-severity issues' or 'be conservative,' the model might follow that instruction literally and report less" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5] (이전 표기 "Opus 4.8 이후"는 이력 — 2026-09 당시 기준) — 추가 충동마다 "무엇을 지울 수 있나"를 먼저 묻는 것이 self-correcting 하네스의 조건. (memory 18차 rule(3)의 skill-body 강제)
+- **⛔ DELETE/MERGE-default (편집 operating rule)**: 스킬/가이드/모듈을 *편집*할 때 DELETE 또는 MERGE를 기본값으로 먼저 검토한다. 순수 additive 변경(기존 삭제·병합 없이 추가만)은 삭제/병합 counterpart를 동반하거나 명시적 정당화가 있어야 한다. 이유: 규칙 누적은 adherence tax(IFScale 500규칙→68%)이고, 지시를 문자 그대로 따르는 모델에서 bloat 비용이 더 크다(추론) — 현행 근거는 Opus 5 페이지(Opus 5.5 가 상속)의 literal-following 예시다: "If your review prompt says 'only report high-severity issues' or 'be conservative,' the model might follow that instruction literally and report less" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5] — 추가 충동마다 "무엇을 지울 수 있나"를 먼저 묻는 것이 self-correcting 하네스의 조건. (memory 18차 rule(3)의 skill-body 강제)
   - **Opus 5가 이 규칙을 강화한다**: 공식 프롬프팅 가이드가 *제거*를 명시 지시한다 — 검증 지시("include a final verification step" / "use a subagent to verify" / "double-check your answer")를 **삭제**하라, *"removing them reduces wasted tokens **with no loss in quality**"* [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5]. 모델이 내재화한 행동에 지시를 겹치면 중복 실행이 된다. ⚠️ 단 §llm-references §4-2의 *외부 verifier·교차검증 원칙*은 별개 — 삭제 대상은 **모델에게 자기재확인을 시키는 문구**뿐.
 - **⚠️ Sibling-Convention Check (편집 operating rule, candidate)**: fz 자산에 candidate·검증·관측 항목을 *추가*할 때, 기존 동류 항목(예: fz-review 검증 4-N/4-O, promotion-ledger L-series)의 표기 템플릿을 먼저 grep해 일치시킨다 — `⚠️` 마커 · 「활성 강제 X」 · 「N sessions 후 결정」 등. 이유: 동류 컨벤션을 안 보고 새 표기를 즉흥 생성하면 일관성 붕괴 + 강제성 오인(candidate가 ⛔/blocking으로 오동작). 결정론 grep이라 즉시 가능. evidence: OBS-16 환류 세션 ①(fz-review 검증5/Gate) candidate 표기 불일치 catch — 자기 참조 맹점 교훈 발현1(활용 갭). ⚠️ candidate(1 session) — 활성 강제 X, 5 sessions 후 active(⛔) 재판정.
 
@@ -91,7 +91,7 @@ Claude가 100+ 스킬 중 하나를 선택하는 유일한 근거 = **descriptio
 1. **3인칭 서술**: "I can help you" (X) → "Processes files" (O)
 2. **한국어 설명 + 영어 트리거 혼용**: 매칭률 극대화
 3. **구체적 키워드**: 일반적인 단어보다 도메인 특화 키워드 사용
-4. **1024자 이하**: Agent Skills 스펙의 `description` 필드 상한(이식용 저자 규칙) [verified: https://agentskills.io/specification]. Claude Code 리스팅은 이와 별개로 `description`+`when_to_use` 합계를 1,536자에서 자르므로 핵심 용도를 앞에 둔다 [verified: https://code.claude.com/docs/en/skills] (이전 사유 "시스템 프롬프트 공간 제한"은 이력 — 2026-09 당시 기준)
+4. **1024자 이하**: Agent Skills 스펙의 `description` 필드 상한(이식용 저자 규칙) [verified: https://agentskills.io/specification]. Claude Code 리스팅은 이와 별개로 `description`+`when_to_use` 합계를 1,536자에서 자르므로 핵심 용도를 앞에 둔다 [verified: https://code.claude.com/docs/en/skills]
 
 ### Few-shot 예시
 
@@ -144,7 +144,7 @@ GOOD: "버그 수정 경량 스킬. 원인 분석 → 수정 → 빌드 검증�
 - Few-shot BAD/GOOD 예시 — 삭제하면 행동 정확도 하락
 - 절차적 Step (순서 중요한 다단계) — 삭제하면 Step 누락
 
-**500줄 초과 시 우선순위**: 삭제보다 **모듈 분리**(`modules/`)를 먼저 시도한다.
+**500줄 초과 시 우선순위**: 겹치거나 낡은 문장의 **삭제 · 병합**을 먼저 하고, 그래도 넘으면 **모듈 분리**(`modules/`)를 한다. 위 3개는 지우지 않는다.
 
 > **모델 전이 강건성** (2026-07 추가 — 위 삭제 금지 3개의 외부 수렴 근거): 절차적 규칙(체크리스트·Gate·Step)이 서술적 prose 조언보다 모델 교체에 강건하다 — "'factual 구조는 전이되나 prose 전략은 전이 안 됨'(2604.25850), AdaCoM의 '유사 능력 에이전트 간 전이가 최선'이 시사하듯, 하네스가 모델·태스크·도메인을 넘어 얼마나 이식되는지가 미해결." [외부: harness-paper §6 미해결과제4 — 원 논문 미대조] → 2026-11-01 원문 대조(2604.25850 부분만): 문장은 실재한다 — "Ablations localize the gain to tools, middleware, and long-term memory rather than the system prompt, suggesting factual harness structure transfers while prose-level strategy does not." [arxiv preprint, 2026-04, v4]. 단 논문의 '구조'는 도구·미들웨어·장기 메모리이고 시스템 프롬프트가 아니다 — 스킬 본문 안의 체크리스트 > prose 로 옮기는 아래 함의는 **fz 의 추론**이다. AdaCoM 은 arXiv ID 가 없어 [미검증: 원문 미취득]. 함의(추론): 스킬 작성 시 절차적 체크리스트 > prose 조언, 모델 교체·재배선(예: Fable 5) 시 스킬 회귀 점검 축으로 활용. ⚠️ 근거 등급 낮음 — 2604.25850은 배경 논문(서베이 CONFIRMED 86편 밖). 기존 원칙 보강이지 신규 규칙 아님.
 
@@ -243,7 +243,7 @@ Step 1: OrderDetailBuilder 생성 (DI: OrderRepository, ReceiptCacheUseCase)
 
 ### 원칙 8: 과격 표현 제거 (instruction-following 일관성)
 
-**Fable 5 (2026-06-09 GA · 현행 Legacy — still available)** 는 짧은 지시로 대부분 행동을 조향할 수 있다 — "steer most behaviors with a brief instruction rather than enumerating each behavior by name" [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5] → 과격·모호한 지시가 그대로 적용될 위험. **GPT-6 Astra**(2026-09-11 블로그 — 이전 표기 "GPT-6 계열"은 이력)도 같은 방향 — "what used to require a lot of handholding and scaffolding no longer does" · 스킬 설명은 짧게 [verified: developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra] (Astra 대상 글 — 현행 Sol 적용은 [미검증]). 같은 글이 모델 차이를 인정한다 — "Guidance that helps Sol or Luna may overconstrain GPT-6 Astra, so consider which models will use the instructions you leave behind." [verified: https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra]. 이전 모델용 과잉 절차 지시는 출력 품질을 저하시킬 수 있다 ("often too prescriptive... can degrade output quality" [verified: 동 Fable 5 문서]) — 이 문장은 Fable 5 페이지에만 있고 Fable 5.1 페이지에는 없다(철회 문구도 없다) [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5#recommended-scaffolding-changes]. **Opus 5.5 (2026-09-22 GA — Opus 5 패턴 상속)** 는 여기에 **스코프 확장** 경향이 더해진다 — 요청하지 않은 단계를 추가하거나 과제 자체를 재해석할 수 있어, 좁은 과제에는 범위를 명시 제약할 것 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5]. ⚠️ 2026-09-06 정정: 이전 근거였던 "Claude 4.8은 지시를 일관되게 따른다"[verified: anthropic.com/news/claude-opus-4-8]는 2세대 전 announcement라 단독 근거로 부적절 — Fable 5 인용으로 교체.
+**Fable 5 (2026-06-09 GA · 현행 Legacy — still available)** 는 짧은 지시로 대부분 행동을 조향할 수 있다 — "steer most behaviors with a brief instruction rather than enumerating each behavior by name" [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5] → 과격·모호한 지시가 그대로 적용될 위험. **GPT-6 Astra**(2026-09-11 블로그)도 같은 방향 — "what used to require a lot of handholding and scaffolding no longer does" · 스킬 설명은 짧게 [verified: developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra] (Astra 대상 글 — 현행 Sol 적용은 [미검증]). 같은 글이 모델 차이를 인정한다 — "Guidance that helps Sol or Luna may overconstrain GPT-6 Astra, so consider which models will use the instructions you leave behind." [verified: https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra]. 이전 모델용 과잉 절차 지시는 출력 품질을 저하시킬 수 있다 ("often too prescriptive... can degrade output quality" [verified: 동 Fable 5 문서]) — 이 문장은 Fable 5 페이지에만 있고 Fable 5.1 페이지에는 없다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5#recommended-scaffolding-changes]. **Opus 5.5 (2026-09-22 GA — Opus 5 패턴 상속)** 는 여기에 **스코프 확장** 경향이 더해진다 — 요청하지 않은 단계를 추가하거나 과제 자체를 재해석할 수 있어, 좁은 과제에는 범위를 명시 제약할 것 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5].
 
 ```
 BAD:  "CRITICAL: You MUST ALWAYS use this tool"
@@ -324,22 +324,22 @@ metadata:
 
 ### 언제 팀을 구성하는가?
 
-| light — Lead 경로 (이력: SOLO) | full — Workflow 멀티에이전트 (이력: TEAM — 2026-09-25 일몰) |
+| light — Lead 경로 | full — Workflow 멀티에이전트 |
 |------|------|
 | 단순 작업 (1 파일, 명확한 지시) | 복잡 작업 (여러 모듈, 설계 결정) |
 | 빠른 피드백 필요 | 다관점 검증 필요 |
 | fz-fix (대부분), fz-search (기본) | fz-plan, fz-code, fz-review |
 
-SOLO가 기본이다. 팀이 필요한 근거가 없으면 SOLO로 실행한다. (이력 — 2026-10-19 이전 규칙.) 현행: 스킬이 Workflow 를 띄우기 직전 크기를 재서 추천이 full(큼 AND 복잡)일 때만 묻고, 그 밖은 묻지 않고 light 로 진행한다 — 명시 인자·신호어면 재지 않는다. 정본 `modules/mode-gate.md` § 언제 묻나 · § 스킬별 light · full · § 사용자 결정.
+light(Lead 단독)가 기본이고, 언제 재고 언제 묻는지는 정본이 정한다: `modules/mode-gate.md` § 언제 묻나 · § 스킬별 light · full · § 사용자 결정.
 
 ### 팀 구성 패턴
 
-⛔ **스킬 YAML `team-agents`는 2026-08-09 제거됐다** — Wave 4 전환 후 팀 구성을 결정하지 않는 선언이었다. 구성은 **스크립트가 소유**한다 (정본: `modules/governance.md` § Truth-of-Source):
+⛔ **스킬 YAML 에 `team-agents` 를 적지 않는다** — 팀 구성은 **스크립트가 소유**한다 (정본: `modules/governance.md` § Truth-of-Source):
 
 ```js
 // workflows/{skill}-{pattern}.js
 await agent(prompt, { label: 'stage1-impl', agentType: 'fz:impl-correctness',
-                      model: 'opus', effort: 'xhigh', schema: ChangesetSchema })
+                      model: 'opus', effort: EFFORT, schema: ChangesetSchema })
 ```
 
 - Primary Worker는 1명만 지정한다
@@ -429,7 +429,7 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 - [ ] 파이프라인에 포함되는 스킬이면 `modules/pipelines.md`에 추가했는가?
 - [ ] 팀 에이전트가 필요하면 `agents/`에 에이전트 파일이 존재하는가? 같은 문안을 셋 이상의 받는 쪽(에이전트 · 스킬 · 워크플로)에 넣으면 받는 쪽마다 가진 도구 · 출력 틀 · 보는 트리 · 지켜졌는지 재는 자리를 먼저 대조하고, 시험 표본은 그 칸 값이 다른 쪽에서 고른다(F-657)
 - [ ] 새 provides 토큰을 정의했으면 `templates/skill-template.md` 레지스트리에 추가했는가?
-- [ ] 500줄을 초과하면 공유 모듈(`modules/`)로 분리했는가?
+- [ ] 500줄을 초과하면 겹치거나 낡은 문장부터 지우고, 그래도 넘을 때 공유 모듈(`modules/`)로 분리했는가?
 - [ ] ⛔ Phase 0 Work Dir Pre-flight가 포함되어 있는가? (`modules/context-artifacts.md` → Work Dir Resolution)
 - [ ] 티켓 폴더 컨텍스트 로딩 목록이 SKILL.md 안에 있는가(정본)?
 
@@ -448,6 +448,7 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 - [ ] SKILL.md 본문이 500줄 이하인가?
 - [ ] Level 3 참조가 1단계 깊이를 넘지 않는가?
 - [ ] 모든 파일 참조 경로가 플러그인 루트 상대 경로인가? (`.claude/` prefix 금지)
+- [ ] 이 저장소의 파일을 줄 번호로 인용하지 않았는가? § 제목이나 찾을 문구로 적는다(계약 lint #N3)
 
 > 상세 Before/After 예시와 이론: `guides/prompt-optimization.md` 참조.
 
@@ -521,9 +522,7 @@ fz-gpt는 GPT CLI의 네이티브 기능(review 모드·exec 의 schema 출력 �
 
 ## 12. Workflow 오케스트레이션 (TEAM 대체 — 결정적 멀티에이전트)
 
-> 신설 정당화 (additive — DELETE/MERGE-default §3 충족): §7(팀 통신 패턴)은 TEAM 일몰 경로로 deprecated 예정이고, §11은 binary 검증 보조로 관심사가 다름(오케스트레이션 아님) — 기존 섹션 흡수 불가. pilot(fz-discover, 2026-06-05) 실측으로 검증된 계약만 수록.
-
-네이티브 Workflow 도구(결정적 JS 스크립트가 에이전트 fan-out/수렴을 소유)로 TEAM(TeamCreate+SendMessage)을 대체할 때의 규약.
+네이티브 Workflow 도구(결정적 JS 스크립트가 에이전트 fan-out/수렴을 소유)를 쓰는 스킬의 규약이다.
 
 ### 표준 패턴 3종 (전 스크립트 의무 — pilot 실측 검증)
 
@@ -542,9 +541,9 @@ fz-gpt는 GPT CLI의 네이티브 기능(review 모드·exec 의 schema 출력 �
   - ⛔ 외부 시스템(JIRA·GitHub·Slack)에 비ASCII 본문을 기록한 직후 **반환 본문을 1회 스캔**한다. 이 층에는 빌드도 린트도 없어 *성공 응답이 정확한 산출물을 뜻하지 않는다* — 유일한 오라클이 반환값 확인이다. 파일로 먼저 쓴 뒤 그 내용을 보내는 경로가 있으면 그쪽이 안전하다.
 - ⛔ 러너(run.sh)를 고치는 동안 그 러너가 든 배치는 멈추고 고친 뒤 다시 돈다 — bash 는 스크립트를 읽어 가며 실행해서 도는 러너를 고치면 거짓 문법 오류(rc 2)가 난다. 러너 실행기는 실행 중 바뀐 러너를 `UNRUN:` 으로 남긴다(F-948)
 - ⛔ **반환 배열 최소 길이는 스크립트가 잰다**(F-146) — StructuredOutput 스키마는 항목 수를 재지 못해 출력 상한에 걸린 부분 제출(steps 3/19)이 통과한다. 요구 수를 아는 호출은 args 로 넘기고(plan-lean2 `minSteps`) 스크립트가 반환 직후 `length < 요구 수` 면 `{mode:'fallback', reason:'partial-submit: …'}` 로 돌려준다 — 받은 쪽은 분할(L1 — 판별 표 2행) 뒤 다시 부른다
-- agent() 호출 시 `opts.model` + `opts.effort` **모두 명시 의무** — model 생략 시 세션 모델(fable) 상속(생산 워커가 fable로 스폰돼 비용 2배 함정 — 이력, 2026-09 당시 서술. 정정: `agentType` 을 준 호출은 에이전트 정의 `model:` 이 이겨 fz 에서는 sonnet(= Sonnet 5.5)으로 강등되고, `agentType` 도 없을 때만 세션 모델을 따른다. "2배"는 출력·캐시쓰기 단가에만 맞다 — `guides/model-guide.md` § 서브에이전트 · 워크플로), effort 생략 시 세션 effort 가 아니라 **워커 모델 기본**으로 돈다(Opus 5.5 = `medium` — 2026-09-25 실측 2회, Lead 세션은 `xhigh`). 특정 콜이 effort를 거부하면 그 콜만 effort 제거(model 유지) — 폴백 계약. 제거한 콜은 모델 기본 effort 로 돈다는 점을 결과 보고에 적는다. `scripts/lint-model-explicit.sh`가 model·effort 둘 다 기계 검증 — ⛔ **차단이 아니라 "요청 시 검출"이다.** `/fz-manage check`가 호출할 때만 돌고, 실제 차단은 훅 설치 시에만 성립한다(훅은 `settings.json` = 사용자 소관, `modules/governance.md` § Hook 최소 강제 권고)
+- agent() 호출 시 `opts.model` + `opts.effort` **모두 명시 의무** — model 을 생략하고 `agentType` 을 준 호출은 에이전트 정의 `model:` 로 돌고(fz 에서는 sonnet 으로 강등), `agentType` 도 없으면 세션 모델로 돈다(`guides/model-guide.md` § 서브에이전트 · 워크플로), effort 생략 시 세션 effort 가 아니라 **워커 모델 기본**으로 돈다(Opus 5.5 = `medium` — 2026-09-25 실측 2회, Lead 세션은 `xhigh`). 특정 콜이 effort를 거부하면 그 콜만 effort 제거(model 유지) — 폴백 계약. 제거한 콜은 모델 기본 effort 로 돈다는 점을 결과 보고에 적는다. `scripts/lint-model-explicit.sh`가 model·effort 둘 다 기계 검증 — ⛔ **차단이 아니라 "요청 시 검출"이다.** `/fz-manage check`가 호출할 때만 돌고, 실제 차단은 훅 설치 시에만 성립한다(훅은 `settings.json` = 사용자 소관, `modules/governance.md` § Hook 최소 강제 권고)
 - **effort 값 선택 (2026-07-25 Opus 5 갱신)**: 현행 워크플로는 전 호출 `effort: EFFORT` — 값은 args.effort 로 받은 **Lead 세션 effort**(미지정 `'xhigh'` · 2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort). Opus 5 공식 권장은 **출발점 `high`(기본)**, **`low`/`medium`을 비용·지연의 1차 레버**, demanding coding/agentic만 `xhigh` [verified: platform.claude.com/docs/en/build-with-claude/effort]. `'xhigh'`는 **여전히 유효 범위**라 현행 배선이 깨진 것은 아니나, 그 근거였던 Opus 4.7/4.8의 *"Start with `xhigh` for coding and agentic use cases"* 문장은 **Opus 5 페이지에 없다**. **Opus 5.5 는 기본 `medium`·같은 effort 에서 사고량 증가** [verified: platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5] — fz 의 워커 effort 는 Lead 세션 effort 를 따른다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort · 이전: 2026-09-25 `xhigh` 유지 · 하향 sweep 종결).
-  - ⛔ **상수 일괄 교체 금지**: 공식이 *"If you carried effort settings over from an earlier model, **run a fresh effort sweep on your evals** rather than reusing them"* 을 요구. **sweep 사전등록(임계 · arm)은 `experiment-log.md` §5.8 ⑥, 측정 행 기록은 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 의 같은 절**(세션 effort sweep — plan, 2026-09-11 신설 · 규약: `experiment-log.md` 머리 문단)이며 ①(frontmatter)은 철회된 사료라 대상이 아니다. 측정 주체는 `scripts/fz_wf_metrics.py`(stage별 wall·out_tok·thinking·advisor·so_retries) + `scripts/fz_telemetry_report.py --plan-segments`(Lead·GPT 층 분리) 다 — 사전등록만 하고 재는 주체가 없으면 표가 빈 채로 남는다(실측: 두 달). 측정 없이 `xhigh`→`high`로 치환하는 건 근거 없는 값을 근거 없는 값으로 바꾸는 것. **워크로드별 sweep 후** 스테이지 성격(생산/판정/탐색)에 맞춰 차등 배정. 미측정 상태의 기본값 = **현행 유지**(2026-10-19 부터 워커 값은 Lead 세션 effort 이므로 이 규칙은 Lead 세션 effort 를 바꿀 때 적용된다).
+  - ⛔ **상수 일괄 교체 금지**: 공식이 *"If you carried effort settings over from an earlier model, **run a fresh effort sweep on your evals** rather than reusing them"* 을 요구. **sweep 사전등록(임계 · arm)은 `experiment-log.md` §5.8 ⑥, 측정 행 기록은 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 의 같은 절**(세션 effort sweep — plan, 2026-09-11 신설 · 규약: `experiment-log.md` 머리 문단)이다(①(frontmatter)은 대상이 아니다). 측정 주체는 `scripts/fz_wf_metrics.py`(stage별 wall·out_tok·thinking·advisor·so_retries) + `scripts/fz_telemetry_report.py --plan-segments`(Lead·GPT 층 분리) 다 — 사전등록만 하고 재는 주체가 없으면 표가 빈 채로 남는다(실측: 두 달). 측정 없이 `xhigh`→`high`로 치환하는 건 근거 없는 값을 근거 없는 값으로 바꾸는 것. **워크로드별 sweep 후** 스테이지 성격(생산/판정/탐색)에 맞춰 차등 배정. 미측정 상태의 기본값 = **현행 유지**(2026-10-19 부터 워커 값은 Lead 세션 effort 이므로 이 규칙은 Lead 세션 effort 를 바꿀 때 적용된다).
   - **[2026-09-06 추가] Fable 5.1 갱신**: 이월 금지가 세대를 건너서도 반복 적용된다 — "Re-run the sweep even if you already ran one on Claude Fable 5: effort level names don't correspond to the same amount of thinking across models." [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1]. Lead(`fable` alias — Claude Code v2.1.321 부터 Fable 5.2)에도 같은 원칙을 적용한다 — 이전 세대(Fable 5 · Opus 5 · Fable 5.1)에서 측정한 sweep 결과를 그대로 이월하지 않는다.
   - ⚠️ **세션 레벨과 한 세트**: `.js`의 per-call `opts.effort`만 바꿔도 `~/.claude/settings.json`의 `effortLevel`이 남아 있으면 효과가 반감된다 — 두 곳을 함께 검토. [실측 2026-10-19 1회: per-call `opts.effort` 가 세션 값을 이긴다 — Lead `xhigh` 세션에서 `'high'` 로 부른 워커 transcript effort 6/6 = `high`. env · frontmatter 대비는 미측정 · 문서화된 체인은 `env var > frontmatter > 세션`이고, Claude 가 fork 아닌 서브에이전트를 부를 때 넘기는 per-invocation `effort` 파라미터(v2.1.292+)는 frontmatter `effort` 를 이기며 env var 가 둘 다를 이긴다(sub-agents 문서 2026-11-16 대조 — `guides/skill-testing.md` §8.1) · Workflow `agent()` 의 per-call opts 가 같은 레이어인지는 공식 대조가 없다]
   - ⛔ **effort로 응답 길이를 줄이려 하지 말 것** — Opus 5에서 effort는 사고량을 조절할 뿐 가시 응답 길이를 신뢰성 있게 줄이지 못한다. 길이는 프롬프트로. [verified: 동 effort 문서]
@@ -592,7 +591,7 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 1. **판별** — 에러가 `scriptPath must be a script path this tool returned, or a file you can already read` 로 시작하면 이 케이스다. 표기 문제가 아니므로 경로 표기를 고쳐 쓰는 것으로는 통과하지 않는다.
 2. **self-contained 확인** — `grep -c '^import\|require(' {플러그인 루트}/workflows/{파일}.js` 가 `0` 이어야 복사가 안전하다. ⛔ 이 식이 보는 것은 **모듈 import 부재 하나**다 — `__dirname` 기준 경로·상대 파일 읽기는 걸리지 않으니 눈으로 함께 본다. ⛔ 무출력은 `0` 이 아니라 경로 오류(측정 실패)다. 0 이 아니거나 상대 접근이 보이면 **복사하지 말고** L4(사용자 에스컬레이션)로 간다.
-3. **검증 후 복사** — 먼저 목적지를 본다: 0단계의 **경로 판정**이다 — `{WORK_DIR}` 의 실제 경로가 세션 working directory(또는 additional directory)의 실제 경로 **안**(경로 세그먼트 경계)에 있어야 한다. 위 거부 메시지가 읽을 수 있다고 말하는 범위가 그 둘뿐이다. ⛔ 문자열 접두사로 비교하지 않는다(형제 접두사 · 범위 밖 symlink). ⛔ 둘 중 하나라도 확정하지 못하면 **'하위 아님' 으로 처리한다** — 미확정을 '하위' 로 읽으면 어차피 거부될 복사를 그대로 진행한다(측정 실패는 통과가 아니다). `/tmp/fz-peer-review/` 같은 폴백 WORK_DIR [실측: `skills/fz-peer-review/SKILL.md` L105 "쓰기 불가 시 `/tmp/fz-peer-review/` 폴백"]은 그 밖이라 **복사본도 같은 게이트에 걸린다** — 복사하지 말고 L4(사용자 에스컬레이션)로 간다. 판정을 통과했을 때만 0단계 블록의 `cp` → `cmp -s` 로 `{WORK_DIR}/{파일}.js` 를 만든다 — 그 목적지라야 도구가 읽는다. ⛔ **목적지는 `{WORK_DIR}` 루트다 — 하위 디렉터리를 만들지 않는다.** `cp` 는 부모 디렉터리를 만들지 못하는데 아래 권한 bullet 이 요구하는 것은 `Bash(grep *)`·`Bash(cp *)`·`Bash(cmp *)` 뿐이라 `mkdir` 을 가정할 수 없다 — 없는 하위 경로로 복사하면 4단계 재시도 **전에** `No such file or directory` 로 죽는다. 평탄화의 이름 충돌 위험은 워크플로 스크립트명이 고유해(`code-pair.js` 등) 낮다.
+3. **검증 후 복사** — 먼저 목적지를 본다: 0단계의 **경로 판정**이다 — `{WORK_DIR}` 의 실제 경로가 세션 working directory(또는 additional directory)의 실제 경로 **안**(경로 세그먼트 경계)에 있어야 한다. 위 거부 메시지가 읽을 수 있다고 말하는 범위가 그 둘뿐이다. ⛔ 문자열 접두사로 비교하지 않는다(형제 접두사 · 범위 밖 symlink). ⛔ 둘 중 하나라도 확정하지 못하면 **'하위 아님' 으로 처리한다** — 미확정을 '하위' 로 읽으면 어차피 거부될 복사를 그대로 진행한다(측정 실패는 통과가 아니다). `/tmp/fz-peer-review/` 같은 폴백 WORK_DIR [실측: `skills/fz-peer-review/SKILL.md` § Step: Gather "쓰기 불가 시 `/tmp/fz-peer-review/` 폴백"]은 그 밖이라 **복사본도 같은 게이트에 걸린다** — 복사하지 말고 L4(사용자 에스컬레이션)로 간다. 판정을 통과했을 때만 0단계 블록의 `cp` → `cmp -s` 로 `{WORK_DIR}/{파일}.js` 를 만든다 — 그 목적지라야 도구가 읽는다. ⛔ **목적지는 `{WORK_DIR}` 루트다 — 하위 디렉터리를 만들지 않는다.** `cp` 는 부모 디렉터리를 만들지 못하는데 아래 권한 bullet 이 요구하는 것은 `Bash(grep *)`·`Bash(cp *)`·`Bash(cmp *)` 뿐이라 `mkdir` 을 가정할 수 없다 — 없는 하위 경로로 복사하면 4단계 재시도 **전에** `No such file or directory` 로 죽는다. 평탄화의 이름 충돌 위험은 워크플로 스크립트명이 고유해(`code-pair.js` 등) 낮다.
 4. **재시도** — `Workflow({ scriptPath: '{WORK_DIR}/{파일}.js', args })`. 복사본이 원본과 같으면 resume·캐시도 그대로 동작한다.
 
 [실측: 2026-09-03 세션 — 플러그인 루트 경로는 거부되고 `{WORK_DIR}/code/code-pair.js` 복사본 경로는 **6 invoke 전부 성공**(agent 17 · error 0 · resume 정상)] ⛔ 그 경로의 `code/` 는 복사 **이전에 이미 존재했다** — `cp` 가 부모를 만든 증거가 아니다. 계약이 `{WORK_DIR}` 루트를 쓰는 이유다.
@@ -625,8 +624,8 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 **세션 설정 상속** [verified: 프로브 `wf_00000000-001`, 2026-08-08]
 - ⛔ **워커는 세션 `advisorModel`을 상속한다.** 1-agent 프로브(`model:'opus'`)가 advisor를 실제 호출해 응답을 받았다 — `{"advisor_tool_available":true,"call_succeeded":true}`. 즉 fz의 opus 워커 전부가 advisor를 호출할 수 있다.
-  - **비용 계측 불가**(이력 — 2026-08-08 당시 판정): advisor 호출은 `usage.server_tool_use`에 기록되지 않는다(워커 트랜스크립트 `agent-*.jsonl`에서도 동일). `governance.md §사각지대` 참조 — `opus 동시 ≤3` envelope이 advisor 지출을 bound하지 않는다.
-    - 2026-11-01 정정 — '불가'는 아니다. 공식 문서상 advisor 호출은 advisor 모델 단가로 과금되는 별도 하위 추론이고 `usage.iterations[]` 의 `type: "advisor_message"` 항목으로 보고된다(top-level `usage` 에는 합산되지 않는다) — "Advisor calls run as a separate sub-inference billed at the advisor model's rates. Usage is reported in the `usage.iterations[]` array" [verified: https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool]. 단 fz 트랜스크립트에는 `iterations` 가 없는 세션이 있어 그것으로 세면 과소 집계된다 — `scripts/fz_wf_metrics.py` 는 호출 수를 `advisor_tool_result`·`server_tool_use`(name=advisor) 블록으로 센다(그 스크립트의 측정 규약 · 2026-09-11 정정 이력). envelope 이 advisor 지출을 bound 하지 않는다는 위 판정은 그대로다.
+  - **비용 계측**: advisor 호출은 `usage.server_tool_use`에 기록되지 않는다(워커 트랜스크립트 `agent-*.jsonl`에서도 동일). `governance.md §사각지대` 참조 — `opus 동시 ≤3` envelope이 advisor 지출을 bound하지 않는다.
+    - 공식 문서상 advisor 호출은 advisor 모델 단가로 과금되는 별도 하위 추론이고 `usage.iterations[]` 의 `type: "advisor_message"` 항목으로 보고된다(top-level `usage` 에는 합산되지 않는다) — "Advisor calls run as a separate sub-inference billed at the advisor model's rates. Usage is reported in the `usage.iterations[]` array" [verified: https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool]. 단 fz 트랜스크립트에는 `iterations` 가 없는 세션이 있어 그것으로 세면 과소 집계된다 — `scripts/fz_wf_metrics.py` 는 호출 수를 `advisor_tool_result`·`server_tool_use`(name=advisor) 블록으로 센다(그 스크립트의 측정 규약).
   - ⛔ **ad-hoc 프로브 작성 시 advisor 호출을 유도하는 지시를 넣지 말 것** — 계측되지 않는 지출이 된다(도구 가용성 실증 같은 명시적 목적 제외).
   - ⛔ **워커로 무엇을 잴 때는 워커가 받은 첫 레코드를 읽는다** — 하네스가 이 세션의 사용자 요청을 `[Workflow harness — user request]` 로 워커에게 그대로 전달한다. 그 글이 재는 대상을 말하면 그 워커는 대조군이 아니다. `fz_wf_metrics.py --wf` 상세가 워커마다 `전달 요청:` 앞부분을 찍는다 (F-660)
 - ⛔ **워커 모델이 예상과 다르면 1순위로 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` · `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` 를 확인한다** — 결정 순서는 `guides/model-guide.md` § 서브에이전트 · 워크플로가 정본이다(호출별 `model` → 정의의 `model`(`inherit` 포함) → `CLAUDE_CODE_SUBAGENT_MODEL` → 메인 대화 모델 [verified: https://code.claude.com/docs/en/sub-agents 2026-11-16] — workflow 의 `opts.model` 은 호출별 `model` 자리다: 같은 절의 workflows 인용). `CLAUDE_CODE_SUBAGENT_MODEL` 단독은 3번째 기본값이라 본 §12의 "model 명시 의무"를 덮지 않는다. FORCE 가 설정돼 있으면 *"Claude Code ignores the `model` field in subagent definitions, and Claude can't pass a model when it starts a subagent."* [verified: 동] — 정의에 `inherit` 를 적어도 풀리지 않는다. 두 변수는 `scripts/lint-model-explicit.sh` 가 경고한다.
@@ -641,15 +640,11 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 ### ⛔ 실패 복구 사다리 (`mode:'fallback'` · 스톨 — **본 절이 정본**)
 
-> 신설 근거(2026-08-09): 이전에는 5개 스킬이 폴백 절차로 TEAM 사료(team-core + patterns, 679줄 — 2026-09-25 삭제)를 지목했으나 그 내용은 `TeamCreate`/`SendMessage` **P2P 절차**였다 — SOLO에는 에이전트가 없어 **실행 자체가 불가능**했다. 그런데 실측상 실패는 2회 발생하고 **두 번 다 아래 사다리로 복구**됐다(`experiment-log.md` §5.7 fz-code #1 · fz-review #8). `team-core` 사용 이력은 **0건**이다.
-> 즉 본 절은 새 프로토콜을 발명하는 것이 아니라 **이미 작동한 복구 경로를 성문화**한다.
+> 근거: 실측상 실패 2회가 두 번 다 아래 사다리로 복구됐다(`experiment-log.md` §5.7 fz-code #1 · fz-review #8).
 
 #### ⛔ 먼저 상태를 판별한다 — 7종 (2026-09-18 · degraded 행 2026-09-27)
 
-> 신설 근거: 같은 §12 안에서 산출물 계약이 *"`fallback` 이면 SOLO 폴백"* 을 무조건으로 지시하고
-> 사다리는 L1·L2 를 먼저 요구했다 — **문면이 상충했다**. 그리고 소비자(`skills/fz/SKILL.md` 에러표)는
-> 스폰 실패를 SOLO 폴백으로 직행시켰는데 사다리에는 그 상태가 **없었다**. 아래 표가 정본이다.
-> ⛔ 새 단계를 만들지 않는다 — 판별만 더하고 처방은 기존 L1~L4 로 보낸다.
+> 판별은 처방을 새로 만들지 않는다 — 상태를 가른 뒤 기존 L1~L4 로 보낸다. `fallback` 을 SOLO 폴백으로 바로 읽지 않는다.
 
 | # | 상태 | 판별 근거 (반환·에러의 관측 가능한 형태) | 처방 |
 |---|---|---|:--:|
@@ -676,7 +671,7 @@ scriptPath must be a script path this tool returned, or a file you can already r
 - ⛔ **재시도는 `buildFeedback` 등을 args에 넣어 캐시 키를 바꾼다** (resume 비의존 경로)
 - ⛔ **진단은 추측 금지** — `<transcriptDir>/journal.jsonl`이 agent별 실제 반환값을 기록한다. 빈 결과·이상 결과는 journal을 먼저 Read
 - ⛔ **L3 의 처방 보강 — 트랜스크립트 회수**(F-732 · 새 단계가 아니다): `resume` 이 같은 실패로 돌아오거나 세션을 되살릴 수 없으면 L4 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/wf_recover.py" <wf_* 폴더>` 로 journal 에 반환이 없는 워커의 마지막 StructuredOutput 입력을 회수한다. 회수분은 반환이 아니다 — Lead 가 스키마 · 근거를 다시 대조한 뒤에만 쓰고, 무엇을 회수했는지 보고에 적는다
-- TEAM 사료(team-core + patterns 5종)는 **2026-09-25 삭제**됐다 — 결정: `modules/promotion-ledger.md` § 결정 완료 — TEAM 메커니즘 일몰. 폴백 실행 절차는 위 사다리뿐이다
+- 폴백 실행 절차는 위 사다리뿐이다
 
 ### intentContext 규약 (과제 목적 전달)
 

@@ -14,7 +14,6 @@
 //   Stage3 병합: plan-structure 렌즈 + fable (동일성 판정 = 해석 작업 — §11/§12 분류). 3-Tier 수렴 merge 판단 지점.
 //   등급 부여: 스크립트 binary 규칙 — ★★★ 양쪽 발견 / ★★ 단독+교차확인 / ★ 단독+교차미확인
 //     병합자의 sources · crossVerified 는 주장이다 — 스크립트가 이 실행의 렌즈 · 교차 결손으로 걸러 등급을 매긴다(렌즈 결손 = 전 항목 ★ · 교차 결손 = 교차 확인 불인정).
-//     (cross-verify.md 신뢰도 표의 규칙은 명문 [verified] — 부여 주체는 Lead→스크립트 이관 [design: calibration 확인 대상]).
 //   budget 가드: 해당 없음 — 고정 5-call(가변 fan-out 없음). §12 거버넌스 단서 참조.
 
 export const meta = {
@@ -175,14 +174,14 @@ const merged = await callAgent(
   `[교차 판정(패턴측에 대한)] ${JSON.stringify(crossOnPattern)}\n[교차 판정(심볼측에 대한)] ${JSON.stringify(crossOnSymbolic)}\n` +
   `[목표] 동일 발견을 병합하고 sources에 출처(symbolic/pattern) 전부 표기. ` +
   `crossVerified는 교차 단계 confirmed 판정 여부. false_positive 판정 항목만 제외(근거 인용 항목 한정) — 그 외 무근거 탈락 금지.`,
-  { label: 'stage3-merge', agentType: 'fz:plan-structure', model: 'fable', effort: EFFORT, schema: MergeSchema }) // §5.8 ④ 동결→재개 (2026-07-06 제재 해제, 측정 재개): fable 명시 = 검색 에이전트(sonnet) 대비 synthesis 우위 유지 (model 생략 시 agent 정의 model:sonnet 강등 위험)
+  { label: 'stage3-merge', agentType: 'fz:plan-structure', model: 'fable', effort: EFFORT, schema: MergeSchema }) // fable 명시 = 검색 에이전트(sonnet) 대비 synthesis 우위 유지 (model 생략 시 agent 정의 model:sonnet 강등 위험)
 if (!merged) {
   fallbackCount += 1
   const doneStages = (sym && pat) ? ((crossOnPattern && crossOnSymbolic) ? 2 : 1) : 1 // 리뷰 C-2 교정: 하드코딩 제거
   return { mode: 'fallback', reason: 'merge null', metrics: metrics(doneStages) }
 }
 
-// 등급 부여 — 스크립트 binary 규칙 (cross-verify.md 명문 규칙, §12 분류)
+// 등급 부여 — 스크립트 binary 규칙(정본 · §12 분류)
 // ⛔ 병합자의 sources · crossVerified 는 주장이다 — 이 실행에서 실제로 일어난 일로 거른다:
 //    출처는 중복을 걷어 센다 · 렌즈 하나라도 null 이면 전 항목 ★(위 '등급 상한 ★' 로그) · 교차 확인은 교차 판정 둘이 다 있을 때만 인정한다.
 //    항목은 버리지 않는다(등급만 낮춘다). 콜이 전부 성공한 뒤 병합자가 지어낸 출처 · 교차 확인은 여기서 걸러지지 않는다 —
@@ -203,5 +202,5 @@ return {
   query: input.query,
   results,
   gradeDistribution: dist,
-  metrics: metrics(stagesCompleted), // Lead가 experiment-log §5.7 fz-search 테이블 기록
+  metrics: metrics(stagesCompleted),
 }

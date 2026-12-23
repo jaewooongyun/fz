@@ -18,12 +18,12 @@
 //
 // [설계 — TEAM collaborative 패턴 평탄화]
 //   Stage 0 direction(fable): 6관점 판정. PROCEED → 즉시 진행 / 비-PROCEED → 반박 왕복 1회 (+2 call).
-//     조건부화 정당화: 원 패턴(L28-33)은 무조건 반박 왕복이나, PROCEED 경로의 반박은 판정 불변
+//     조건부화 정당화: PROCEED 경로의 반박은 판정 불변
 //     dead-call이므로 제거 — 비-PROCEED만 판정 반전 기회 실재 (검증 승인 판정).
-//   Stage 1 draft(opus) → Stage 2 병렬 3 [impact(Scan a-f)/edge/arch, opus — 동시 3
-//     [verified: §5.7 #4 deep — lens 3 동시 parallel clean]] → Stage 3 CC 교차 2 (collaborative L47-55
-//     보존: edge↔impact "경계 케이스가 영향 범위에서 발생" 연쇄) → Stage 4 integrate(opus, PlanSchema =
-//     다운스트림 계약 전체) → Stage 5 arch 재검증 (collaborative Round 2 L57-63).
+//   Stage 1 draft(opus) → Stage 2 병렬 3 [impact(Scan a~g)/edge/arch, opus — 동시 3
+//     [verified: §5.7 #4 deep — lens 3 동시 parallel clean]] → Stage 3 CC 교차 2 (
+//     edge↔impact "경계 케이스가 영향 범위에서 발생" 연쇄) → Stage 4 integrate(opus, PlanSchema =
+//     다운스트림 계약 전체) → Stage 5 arch 재검증.
 //   opus 동시 ≤3 (+Lead=fable): parallel 블록(Stage 2 3콜 / Stage 3 2콜) opus 동시 실행 — 동시 상한 준수.
 //     Stage 2는 null 항목 1회 순차 재시도(parallelWithRetry — rate-limit/스폰 실패 폴백).
 //   budget 가드: 해당 없음 — 9-11 call, 분기 상한 고정(비-PROCEED 시 +2)이므로 가변 fan-out 아님 (§12 단서).
@@ -237,12 +237,12 @@ const CTX = `[요구사항] ${input.requirement}\n[코드 컨텍스트] 요약 �
   (input.intentContext ? `\n[과제 목적] ${input.intentContext}` : '') +
   (input.discoverJournalPath ? `\n[discover 산출물] ${input.discoverJournalPath} (참고 — 전제 아님, 🔒불변 조건만 제약 채택)` : '')
 
-// ════════ Stage 0: Direction Challenge (collaborative L21-38 — PROCEED 경로는 dead-call 제거) ════════
+// ════════ Stage 0: Direction Challenge (PROCEED 경로는 dead-call 제거) ════════
 phase('Stage 0: 방향성 도전')
 let direction = await callAgent(
   `${OVERRIDE}\n[역할] 방향성 도전자(review-direction 렌즈) — 6관점: Structural Fit / Alternative Paths(2개+) / Extensibility / Reuse-First / Maintenance / Over-Engineering\n${CTX}\n` +
   `[목표] 접근 방향을 비판적으로 판정 (PROCEED/RECONSIDER/REDIRECT) + 대안 2개 이상 + 우려 사항. 근거 인용.`,
-  { label: 'stage0-direction', agentType: 'fz:review-direction', model: 'fable', effort: EFFORT, schema: DirectionSchema }) // §5.8 ⑤ 측정: 판단 지점 → fable, model explicit(생략 시 sonnet 강등)
+  { label: 'stage0-direction', agentType: 'fz:review-direction', model: 'fable', effort: EFFORT, schema: DirectionSchema }) // 판단 지점 → fable, model explicit(생략 시 sonnet 강등)
 if (!direction) { fallbackCount += 1; return { mode: 'fallback', reason: 'direction null', metrics: metrics(0) } }
 
 if (direction.verdict !== 'PROCEED') {
@@ -255,7 +255,7 @@ if (direction.verdict !== 'PROCEED') {
   const finalDirection = rebuttal ? await callAgent(
     `${OVERRIDE}\n[역할] 방향성 도전자 — 최종 판정\n${CTX}\n[1차 판정] ${JSON.stringify(direction)}\n[설계자 반박] ${JSON.stringify(rebuttal)}\n` +
     `[목표] 반박을 평가해 최종 판정. 반박이 타당하면 PROCEED 전환 가능.`,
-    { label: 'stage0-final', agentType: 'fz:review-direction', model: 'fable', effort: EFFORT, schema: DirectionSchema }) : null // §5.8 ⑤ 측정: 판단 지점 → fable, model explicit(생략 시 sonnet 강등)
+    { label: 'stage0-final', agentType: 'fz:review-direction', model: 'fable', effort: EFFORT, schema: DirectionSchema }) : null // 판단 지점 → fable, model explicit(생략 시 sonnet 강등)
   if (finalDirection) direction = finalDirection
   if (direction.verdict !== 'PROCEED') {
     log(`direction 최종 ${direction.verdict} — 사용자 에스컬레이션 반환`)
@@ -277,7 +277,7 @@ phase('Stage 2: 영향/경계/아키 병렬 분석')
 const DRAFT_CTX = `${CTX}\n[계획 초안] ${JSON.stringify(draft)}`
 const [impact, edge, arch] = await parallelWithRetry([
   () => callAgent(
-    `${OVERRIDE}\n[역할] 영향 범위 분석가(plan-impact 렌즈) — Exhaustive Impact Scan a-f\n${DRAFT_CTX}\n` +
+    `${OVERRIDE}\n[역할] 영향 범위 분석가(plan-impact 렌즈) — Exhaustive Impact Scan a~g\n${DRAFT_CTX}\n` +
     `[목표] 텍스트 전수 검색 + 소비자 + dead code + 숨은 의존성. 각 항목 evidence 인용.`,
     { label: 'stage2-impact', agentType: 'fz:plan-impact', model: 'opus', effort: EFFORT, schema: ImpactSchema }),
   () => callAgent(
@@ -295,7 +295,7 @@ if (!impact || !edge || !arch) log('WARN stage2 부분 null — 해당 렌즈 �
 // id 네임스페이스 강제 (W1 교정판 패턴)
 if (edge) edge.edgeCases = edge.edgeCases.map(e => ({ ...e, id: `E:${e.id}` }))
 
-// ════════ Stage 3: CC 교차 (collaborative L47-55 — edge↔impact 연쇄. edge는 impact 데이터 입력 기반, 독립 Serena 탐색 비기대) ════════
+// ════════ Stage 3: CC 교차 (edge↔impact 연쇄. edge는 impact 데이터 입력 기반, 독립 Serena 탐색 비기대) ════════
 phase('Stage 3: CC 교차 (edge↔impact)')
 let impactOnEdge = null
 let edgeOnImpact = null

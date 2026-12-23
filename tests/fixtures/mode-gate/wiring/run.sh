@@ -186,8 +186,8 @@ def cell_consumers():
     need(gov, ["추천 full 일 때만 묻는다", "추천 full 을 기록에 보존", "2026-11-12"], "governance 모드 게이트 행")
     absent_in(gov, ["자율이면 추천대로"], "governance 모드 게이트 행")
     no_thresh(gov, "governance 모드 게이트 행")
-    gd = line_with("guides/skill-authoring.md", "현행: 스킬이 Workflow", starts=False)
-    need(gd, ["추천이 full(큼 AND 복잡)일 때만 묻고"], "guides/skill-authoring.md")
+    gd = line_with("guides/skill-authoring.md", "light(Lead 단독)가 기본")   # 규칙을 다시 적지 않고 정본을 가리킨다
+    need(gd, ["`modules/mode-gate.md` § 언제 묻나"], "guides/skill-authoring.md")
     absent_in(gd, ["light · full 을 묻고"], "guides/skill-authoring.md")
     no_thresh(gd, "guides/skill-authoring.md")
 

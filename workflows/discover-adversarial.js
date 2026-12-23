@@ -16,8 +16,8 @@
 //
 // [설계 근거 — 내부 마이그레이션 계획]
 //   default = lean 5-call (TEAM 2-agent 비용 동급). --deep = 렌즈 3 fan-out → merge(opus 언어 지시) →
-//   경로별 평가 chunk ≤4 (agent-team-guide L222 거버넌스 정합) → 합성. refuter 없음 (harness-engineering
-//   L623 Verifier -0.8% 존중). 산출물 계약: LandscapeSchema → discover-journal.md 4섹션 (Lead 기록, 경로 무변경).
+//   경로별 평가 chunk ≤4 (agent-team-guide § 모델 배정의 동시 실행 상한) → 합성. refuter 없음 (harness-engineering
+//   § 패턴 D 의 Verifier -0.8% 존중). 산출물 계약: LandscapeSchema → discover-journal.md 4섹션 (Lead 기록, 경로 무변경).
 
 export const meta = {
   name: 'discover-adversarial',
@@ -213,7 +213,7 @@ async function runDeep() {
     if (!lump) { fallbackCount += 1; return { mode: 'fallback', reason: 'deep cost null', metrics: metrics() } }
     return synth([merged], [lump], lensResults.length === lenses.length ? 2 : 1)
   }
-  // 거버넌스 정합(agent-team-guide L222 "5개+ 동시 실행 시 추가 스폰 차단"): 동시 ≤4 chunk 순차
+  // 거버넌스 정합(agent-team-guide "5개+ 동시 실행 시 추가 스폰 차단"): 동시 ≤4 chunk 순차
   const costThunks = merged.paths.map((p, i) => evalCostThunk([p], `deep-${i}`))
   const costResults = []
   for (let c = 0; c < costThunks.length; c += 4) {

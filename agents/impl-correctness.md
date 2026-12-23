@@ -68,8 +68,6 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 2. 0건이면 → changeset의 `openQuestions`에 "Redundant Import" 신호로 **명시 반환** (`fz-code/SKILL.md` 마찰 신호 카탈로그)
 3. **디스크 대조가 필요한 판정은 Lead 소관**: 형제 파일의 실제 사용처·typealias 간접 참조는 changeset 적용 후 Lead가 `Grep`으로 확인한다. 제거/유지 최종 판정은 사용자/GPT
 
-> 정정 근거(2026-08-09 외부 감사 ISSUE-012): 이전 절차는 "새 파일 작성 후 `Grep` 실행"을 지시했다 — 쓰기 도구 제거(2026-08-09) 후에는 **새 파일이 디스크에 존재하지 않아 수행 자체가 불가능**했다.
-
 ⛔ "형제와 같으니 정상" 휴리스틱 금지 — 각 import는 *자신의 사용 심볼*로 정당화되어야 함.
 
 ## Implementation Workflow
@@ -78,7 +76,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 2. 설계 의문은 changeset의 `openQuestions` 필드로 반환한다. Workflow Stage2 `arch-lens`가 검토.
 3. 각 편집을 changeset(JSON, exact oldAnchor/newBody)으로 구성 — ⛔ 디스크 직접 수정 아님. Lead가 적용+빌드 (code-pair.js 책임 재배분).
 4. **새 파일 작성 시**: Cargo-Cult Detection 절차 실행 (위 섹션 참조)
-5. 구현 완료 → changeset 반환 (Lead 적용+빌드). review-arch 검토는 Workflow Stage2.
+5. 구현 완료 → changeset 반환 (Lead 적용+빌드). arch-lens 검토는 Workflow Stage2.
 
 ## Plugin 참조 (CLAUDE.md 플러그인·최소 타겟 정보)
 

@@ -50,7 +50,7 @@ JSONL — 한 줄이 관측 하나다. 러너는 stream-json 이벤트를 받을
 
 1. 수집 — 각 run 을 러너 끝점 시계(`--endpoint-clock`)와 수면 기록(`--sleep-log`)을 넘겨 collect 한다.
 2. 계측기가 바뀌었으면(`instrument_sha`) 판정 전에 recollect 한다. recollect 는 run 마다 원천 범위(보관 사본 · 원래 자리 · 사라짐)를 먼저 찍는다. 원래 자리 원천(transcript · Workflow 폴더 · run 폴더)은 보존 기한이 지나면 사라지므로 그 전에 돌린다.
-3. 판정 — `judge --formal --verify-sources <종류…>` 로 원천을 다시 읽어 대조하고, 원장에 기준선(B) 행이 있으면 `--plugin-sha <기준선 SHA>` 를 함께 준다. 둘 중 하나가 빠지면 UNRUN exit 2(`FORMAL-SOURCES-MISSING` · `FORMAL-PLUGIN-SHA-MISSING`)다.
+3. 판정 — `judge --formal --require <판정 항목,…> --verify-sources <종류…> --ledger <원장>` 로 원천을 다시 읽어 대조하고, 원장에 기준선(B) 행이 있으면 `--plugin-sha <기준선 SHA>` 를 함께 준다. 원천 종류나 기준선 SHA 가 빠지면 UNRUN exit 2(`FORMAL-SOURCES-MISSING` · `FORMAL-PLUGIN-SHA-MISSING`)이고, `--require` 가 없어도 무엇을 판정할지 몰라 UNRUN 이다(`--phase baseline` 만 `baseline-runs` 로 채운다).
 4. 조건부 arm(review-live `stage2:'conditional'` · plan-lean2 `mergeMode:'conditional'`)은 처치 발동 수(`조건부 생략 N/M`)를 결과와 함께 적는다. 생략이 0회면 judge 가 `처치 미발동 — 판정 불가` UNRUN 을 낸다 — 그 arm 의 차이를 처치의 효과로 읽지 않는다. 릴리스 노트에 실을 때는 judge 출력을 파일로 남기고 `python3 scripts/check_release_notes.py --judge-summary <judge 출력> --notes docs/releases/v<버전>.md` 로 대조한다 — 노트가 arm 라벨과 같은 줄에 judge 와 같은 `생략 N/M` 을 적었고, 0/M arm 은 `판정 불가` 로만 적었는지 본다(F-506).
 
 ## 러너 쪽
