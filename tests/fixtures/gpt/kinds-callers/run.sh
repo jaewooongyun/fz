@@ -11,6 +11,9 @@
 #   pipeline-chain-declared  /fz 파이프라인 체인(modules/pipelines.md `| 체인 | fz-gpt <kind> |`)도 배선이다. 사본에 심으면 FAIL:
 #                         ① §16 체인을 비격리 plan 으로 되돌림 — plan 의 callers 가 §16 을 들지 않는다
 #                         ② independent-plan callers 에서 §16 표지를 뺌 ③ plan callers 에 §16 표지를 다시 넣음 — 그 절 체인은 plan 을 부르지 않는다
+#   prose-matches-registry  손으로 쓴 문장도 등록 표와 같아야 한다. 사본의 fz-gpt 문서에 심으면 FAIL: ① 스키마가 다른 kind 를 한 스키마로 묶은 줄(꼴 둘 —
+#                         백틱 · 빗금 나열) ② 호출자로 등록되지 않은 스킬이 그 kind 를 부른다는 표 줄. 같은 꼴의 맞는 줄은 통과
+#   planner-example-valid 계획 역할 스킬(gpt-skills/fz-planner)의 출력 예시가 응답 스키마를 통과한다 · 필수 칸을 뺀 예시는 거부(exit 1)
 #   challenger-roundtrip  두 칸(compiler_verifiable · ruleSource)을 issues · challenges 에 담은 응답이 통과하고
 #                         값이 그대로 남는다 · null 도 통과 · ruleSource 'bogus' 는 거부(exit 1)
 #   peer-independent-gate fz-peer-review Tier 경로의 정문 kind peer-independent-review(F-646) — 실제 정문 · 런처를 가짜 CLI(공용 도우미 ../_shim/shim_env.sh 의 홈 밖 shim 사본)로 돌린다.
@@ -362,6 +365,65 @@ finally:
 case("peer-independent-gate", not problems, "; ".join(problems))
 case("peer-independent-requirement-mismatch", not req_problems, "; ".join(req_problems))
 case("peer-independent-brief-reject", not brief_problems, "; ".join(brief_problems))
+
+# ── prose-matches-registry ──────────────────────────────────────────
+problems = []
+for name, line, want in (("right schema", "- `schemas/gpt_review_schema.json` — `verify` 응답", None),
+                         ("contrast after", "`verify` 는 `gpt_review_schema.json` 을 쓰고 `review` 와 `check` 는 스키마 없이 본문을 돌려준다", None),
+                         ("contrast with particle", "`verify` 는 `gpt_review_schema.json` 을 쓰고 `review` 는 스키마가 없다", None),
+                         ("wrong after contrast", "`gpt_review_schema.json` 은 `verify` 가 쓴다 · `review` 는 스키마 없이 본문을 반환한다 · `validate` 도 쓴다", "kind validate uses"),
+                         ("wrong before contrast", "`gpt_review_schema.json` 은 `validate` 가 쓴다 · `review` 는 스키마 없이 반환한다", "kind validate uses"),
+                         ("contrast before", "`review` returns text; `verify` uses `gpt_review_schema.json`", None),
+                         ("contrast keeps wrong", "`review` 는 스키마 없는 본문 · `validate` 는 `gpt_review_schema.json`", "kind validate uses"),
+                         ("next statement", "`verify` uses `gpt_review_schema.json`; compare `review` for code", None),
+                         ("contrast same clause", "`verify` uses `gpt_review_schema.json` and `review` does not use a schema", None),
+                         ("right caller", "| 스킬 | 사용 서브커맨드 |\n|---|---|\n| /fz-modernize | Phase 3 → independent-plan |", None),
+                         ("backtick kinds", "`verify-gates` · `validate` — `schemas/gpt_gate_verdict_schema.json`", "kind validate uses"),
+                         ("slash kinds", "- `schemas/gpt_review_schema.json` -- review/verify/check 응답", "kind review uses"),
+                         ("wrong caller", "| 스킬 | 사용 서브커맨드 |\n|---|---|\n| /fz-review | Phase 5 → final (PR 전) |", "says /fz-review runs kind final"),
+                         ("wrong caller in list", "| 스킬 | 사용 서브커맨드 |\n|---|---|\n| /fz-review | Phase 5 → review/check |", "says /fz-review runs kind check"),
+                         ("caller row names a path", "| 스킬 | 사용 서브커맨드 |\n|---|---|\n| /fz-plan | 요구사항 → plan/plan-final.md 저장 |", None),
+                         ("other table", "| 스킬 | 다음 |\n|---|---|\n| /fz-code | 빌드 → review 단계 |", None),
+                         ("free-form body", "`verify` 는 `gpt_review_schema.json` 을 쓰고 `review` 는 자유 서식이다", None),
+                         ("body word is no excuse", "`validate` 는 본문을 `gpt_review_schema.json` 에 맞춘다", "kind validate uses"),
+                         ("bold kind", "- **validate** — `gpt_review_schema.json`", "kind validate uses"),
+                         ("wrong caller with particle", "| 스킬 | 사용 서브커맨드 |\n|---|---|\n| /fz-review | Phase 5 → final을 부른다 |", "says /fz-review runs kind final"),
+                         ("caller row note", "| 스킬 | 사용 서브커맨드 |\n|---|---|\n| /fz-plan | 2.7 → independent-plan (실패하면 plan 초안만 쓴다) |", None),
+                         ("paren opens another clause", "- `gpt_review_schema.json` -- validate 응답 (review · check 는 스키마 없는 본문)", "kind validate uses"),
+                         ("not free-form", "`validate` 는 자유 서식이 아니라 `gpt_review_schema.json` 으로 답한다", "kind validate uses"),
+                         ("body as input", "`validate` 는 앞 본문을 받아 `gpt_review_schema.json` 으로 답한다", "kind validate uses"),
+                         ("phrase is not a kind", "**plan 검증** — `review --uncommitted` 결과를 `verify` 가 `gpt_review_schema.json` 으로 답한다", None),
+                         ("dash kind", "- `gpt_review_schema.json` -- validate 응답", "kind validate uses")):
+    d = sandbox()
+    try:
+        with open(os.path.join(d, "skills", "fz-gpt", "SKILL.md"), "a", encoding="utf-8") as fh:
+            fh.write("\n" + line + "\n")
+        rc, out = callers(d)
+        if (rc == 0) != (want is None) or (want and want not in out):
+            problems.append(f"{name}: rc={rc} {out.strip().splitlines()[-2:]}")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+case("prose-matches-registry", not problems, "; ".join(problems))
+
+# ── planner-example-valid ───────────────────────────────────────────
+problems = []
+blocks = re.findall(r"```json\n(.*?)\n```", open(os.path.join(ROOT, "gpt-skills", "fz-planner", "SKILL.md"), encoding="utf-8").read(), re.S)
+if len(blocks) != 1:
+    problems.append(f"fz-planner SKILL.md has {len(blocks)} json examples (want 1)")
+else:
+    d = tempfile.mkdtemp(prefix="planner-example-")
+    try:
+        whole = json.loads(blocks[0])
+        for name, obj, want in (("example", whole, 0), ("no steps", {k: v for k, v in whole.items() if k != "steps"}, 1)):
+            p = os.path.join(d, "out.json")
+            json.dump(obj, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "validate-gpt-output.py"), p,
+                                os.path.join(ROOT, "schemas", "gpt_independent_plan_schema.json")], capture_output=True, text=True)
+            if r.returncode != want:
+                problems.append(f"{name}: exit {r.returncode} (want {want}) {(r.stdout + r.stderr).strip()[:200]}")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+case("planner-example-valid", not problems, "; ".join(problems))
 
 print(f"kinds-callers: {'PASS' if not fails else 'FAIL'}")
 sys.exit(0 if not fails else 1)

@@ -230,13 +230,19 @@ def policy_floors(cur_toks: list[str]) -> dict[str, tuple[int, int]]:
     return floors
 
 
+# 공식 문서 주소에 든 모델 이름 — 그 문서의 주소이지 이 문서가 그 모델을 현행으로 적은 것이 아니다
+#   모델 이름을 고르는 API 주소(예: `…/models/<id>` 호출)는 실행 예시라 계속 본다
+DOC_ADDRESS = re.compile(r"(?<![\w.-])(?:https?://)?(?:(?:platform|docs|code)\.claude\.com/docs|(?:(?:www|docs)\.)?anthropic\.com)/\S+|\bprompting-claude-[\w.-]+")
+
+
 def legacy_hits(text: str, cur_toks: list[str]) -> list[str]:
-    """`text` 에 나오는 구세대 모델 표기.
+    """`text` 에 나오는 구세대 모델 표기(공식 문서 주소 안의 이름은 뺀다).
 
     - 정책 줄이 적은 계열: 언급을 통째로 읽어 그 계열의 현행 판보다 **낮으면** 구세대다(목록 없이 도출 · 높은 판은 구세대 아님).
       `Opus 5.5` · `claude-opus-5-5` 는 (5, 5) 로 읽혀 `Opus 5` 로 잘못 읽히지 않는다.
     - 그 밖(정책 줄에 없는 계열 · `Claude N.N`): 손 목록 `LEGACY_MODELS` — 같은 위치에서 현행 토큰이 시작하는 매치는 버린다.
     """
+    text = DOC_ADDRESS.sub(" ", text)
     floors = policy_floors(cur_toks)
     hits = set()
     for m in MODEL_MENTION.finditer(text):
@@ -598,7 +604,7 @@ def lint(root: Path, max_days: int) -> tuple[list[dict], dict]:
         # 구세대 모델명만 있고 현행이 없는 파일 (외부 인용 여부와 무관)
         if cur_toks:
             legacy = legacy_hits(text, cur_toks)
-            has_current = any(t in text for t in cur_toks)
+            has_current = any(t in DOC_ADDRESS.sub(" ", text) for t in cur_toks)   # 주소에 든 이름은 현행 언급도 아니다
             if legacy and not has_current:
                 findings.append({
                     "file": rel, "rule": "stale-model-ref", "severity": "warn",
@@ -635,7 +641,7 @@ def lint(root: Path, max_days: int) -> tuple[list[dict], dict]:
                 if not HEADING.match(line):
                     continue
                 hits = legacy_hits(line, cur_toks)
-                if hits and not any(t in line for t in cur_toks) and not HISTORY_MARK.search(line):
+                if hits and not any(t in DOC_ADDRESS.sub(" ", line) for t in cur_toks) and not HISTORY_MARK.search(line):
                     findings.append({
                         "file": f"{rel}:{ln}", "rule": "stale-model-heading", "severity": "warn",
                         "detail": f"섹션 제목에 구세대 모델명 {sorted(set(hits))} — 절 전체가 그 모델에 종속돼 읽힌다",
@@ -726,6 +732,10 @@ def self_test():
         ("legacy-opus5-id", "모델 ID `claude-opus-5`", ["opus-5"]),
         ("legacy-opus5-not-inside-opus55", "Opus 5.5 · `claude-opus-5-5`", []),
         ("legacy-opus48-dated-id", "`claude-opus-4-8-20260101`", ["opus-4-8"]),
+        ("legacy-doc-address-quiet", "[verified: platform.claude.com/docs/en/prompting-claude-opus-5] · https://www.anthropic.com/news/claude-opus-5#a · anthropic.com/news/claude-opus-5", []),
+        ("legacy-api-address-fires", "호출 https://api.example.test/models/claude-opus-5", ["opus-5"]),
+        ("legacy-lookalike-host-fires", "호출 https://not-docs.anthropic.com/models/claude-opus-5", ["opus-5"]),
+        ("legacy-beside-doc-address-fires", "`claude-opus-5` 운용 [verified: platform.claude.com/docs/en/prompting-claude-opus-5]", ["opus-5"]),
     ):
         cases += 1
         got = legacy_hits(text, toks)
@@ -733,6 +743,7 @@ def self_test():
     # ── 파일 규칙은 **호출부**로 본다 — 헬퍼만 부르면 lint() 가 구판 부분문자열 검사로 돌아가도 통과한다
     for name, body, want in (
         ("file-rule-opus5-only-fires", "> 근거 (arxiv 2503.13657) — Opus 5 운용\n", True),
+        ("file-rule-address-is-not-current", "> 근거 (arxiv 2503.13657) — `claude-opus-5` 운용 [verified: platform.claude.com/docs/en/prompting-claude-opus-5-5]\n", True),
         ("file-rule-opus55-exempt", "> 근거 (arxiv 2503.13657) — Opus 5.5 · `claude-opus-5-5` 운용\n", False),
     ):
         cases += 1

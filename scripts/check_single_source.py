@@ -91,6 +91,56 @@ FACTS = [
         "reference_re": r"gpt_rounds\.py|재검증 라운드 상한",
         "mention_re": r"FAMILY_CAP",
     },
+    {
+        # 시험 건수는 실행이 찍는다 — 수를 적은 사본은 셀을 더할 때마다 낡는다
+        "name": "fz-guard 자체 시험 건수 (실행이 찍는 값)",
+        "canonical_file": "mods/fz-guard/hooks/guard.py",
+        "canonical_re": r"^\s+--self-test\s+합성 입력 케이스마다",
+        "consumer_globs": ["mods/fz-guard/*.md", "scripts/health-check.sh", "README.md", "docs/*.md"],
+        "declaration_re": r"(?:guard(?!_test)[^\n]{0,120}|--self-test[^\n]{0,40})(?:\b\d{2,} ?케이스|케이스 \d{2,}개)",
+        "reference_re": r"--self-test|self-test",
+        "mention_re": r"합성 (?:입력 )?케이스",
+    },
+    {
+        # 독립 플랜은 light · full 두 모드의 기본이다 — full 에서만 돈다고 적은 사본이 light 실행을 빠뜨리게 한다
+        "name": "fz-plan 독립 플랜 적용 모드 (light · full 기본)",
+        "canonical_file": "skills/fz-plan/SKILL.md",
+        "canonical_re": r"^2\.7\. \*\*GPT 독립 플랜 \(light · full 기본",
+        "consumer_globs": ["modules/*.md", "guides/*.md", "skills/fz/SKILL.md", "skills/fz-gpt/SKILL.md"],
+        "declaration_re": r"\bfull 2\.7\b|독립 (?:플랜|첫 패스)(?:은|는) full 에서|^(?=.*--no-gpt-independent).*fz-plan(?! `)[^|\n]{0,20}(?:은|는) full 에서",
+        "reference_re": r"light · full|2\.7",
+        "mention_re": r"fz-plan[^|\n]{0,20}독립 플랜",
+    },
+    {
+        # 워크플로별 호출 수는 각 스크립트 머리 주석이 갖는다 — 구조 문서는 단계 모양만 적는다
+        "name": "워크플로 호출 수 (각 스크립트 머리 주석)",
+        "canonical_file": "workflows/peer-review.js",
+        "canonical_re": r"^//\s+budget 가드: .*\bcall\b",
+        "consumer_globs": ["docs/architecture.md", "README.md"],
+        "declaration_re": r"\d(?:[ ·~\d-]|or|agent )*(?:calls?(?![a-z])|콜(?!드|백))|호출 \d+회",
+        "reference_re": r"머리 주석",
+        "mention_re": r"호출 수",
+    },
+    {
+        # 단계를 더하면 이 행의 정본 꼴이 먼저 어긋난다 — 그때 소비자 표기를 함께 고친다
+        "name": "Exhaustive Impact Scan 단계 (a~g)",
+        "canonical_file": "modules/plan-deep-planning.md",
+        "canonical_re": r"아래 단계\(a~g\)를 수행한다",
+        "consumer_globs": ["workflows/*.js", "agents/*.md", "skills/*/SKILL.md", "modules/*.md"],
+        "declaration_re": r"Impact Scan(?: 단계)?[ (]*(?:a ?[-~] ?(?!g(?![a-z]))[a-z](?![a-z])|\d+ ?단계)",
+        "reference_re": r"a~g|plan-deep-planning\.md",
+        "mention_re": r"Exhaustive Impact Scan",
+    },
+    {
+        # 격리 방식을 바꾸면 이 절 하나만 고친다 — 옛 권한 인자 · 신뢰 설정을 시키는 사본은 실제 동작과 반대가 된다
+        "name": "GPT 호출 격리 방식 (허용 목록 권한 프로필)",
+        "canonical_file": "modules/fz-gpt-bash-hygiene.md",
+        "canonical_re": r"^### 격리 호출 \(허용 목록 권한 프로필",
+        "consumer_globs": ["modules/*.md", "guides/*.md", "skills/*/SKILL.md", "README.md", "docs/*.md"],
+        "declaration_re": r'sandbox_mode ?= ?"read-only"|(?:--sandbox[ =]|(?<![\w-])-s )read-only(?!`? ?(?:(?:를|을|는|은) (?:\S+ )?(?:붙이|쓰|넘기|주|적)지 않|금지))|\btrust_level(?: ?= ?"trusted"| 확인)|전 디스크 읽기 허용|디스크 전체(?:를 읽어| 읽기에서)',
+        "reference_re": r"격리 호출|fz-gpt-bash-hygiene",
+        "mention_re": r"역할별 샌드박스",
+    },
 ]
 
 
@@ -247,6 +297,28 @@ def self_test() -> int:
     case("cap-single-source", None, "x\n", "PASS", facts=CAP, files=rounds)
     case("cap-gate-redeclares", None, "x\n", "VIOLATION", "소비자 선언 수 1", facts=CAP,
          files=dict(rounds, **{"scripts/gpt-call.sh": 'CAP=\'{"verify": 3}\'\n'}))
+
+    # 재복제 판정 사실 — 고친 문장은 통과하고, 고치기 전 문장을 되살리면 걸린다
+    for key, canon_rel, canon_line, use_rel, ok_line, bad_line in (
+            ("fz-guard 자체", "mods/fz-guard/hooks/guard.py", "  --self-test    합성 입력 케이스마다 `PASS <case>` 줄\n", "scripts/health-check.sh",
+             "# fz-guard — self-test(합성 케이스) · 다른 시험은 합성 26건\n# 다른 시험 — 합성 입력 26 케이스\n# fz-compact guard_test.sh — 합성 입력 26 케이스\n",
+             "# guard.py --self-test — 합성 입력 153 케이스\n# guard.py --self-test — 케이스 249개\n# guard.py 합성 입력 153 케이스\n- `--self-test` — 합성 입력 249 케이스\nfz-guard 합성 입력 249 케이스 · fz-compact 는 기본 꺼짐\n"),
+            ("독립 플랜", "skills/fz-plan/SKILL.md", "2.7. **GPT 독립 플랜 (light · full 기본 — 끄기)**\n", "modules/g.md",
+             "| /fz-plan | 2.7 → independent-plan (light · full 기본) |\nfz-plan 의 워커는 full 에서만 뜬다\n",
+             "| /fz-plan | full 2.7 → independent-plan |\nfz-plan 의 GPT 독립 플랜은 full 에서만 돈다\nfz-plan 의 독립 첫 패스는 full 에서만 돈다\nfz-plan 은 full 에서 기본으로 쓴다(`--no-gpt-independent` 로 끈다)\n"),
+            ("호출 수", "workflows/peer-review.js", "//   budget 가드: 해당 없음 — Tier 2 는 3 또는 5 · Tier 3 은 6 call\n", "docs/architecture.md",
+             "| peer-review.js | 병렬 → 교차 |\n판 0.67.2 · 콜드 스타트\n",
+             "| peer-review.js | 병렬 → 교차 (3 or 6-call) |\n(5 calls)\n호출 5회\n6콜\n3~6 agent call\n6 call이다\n"),
+            ("Impact Scan", "modules/plan-deep-planning.md", "아래 단계(a~g)를 수행한다:\n", "workflows/w.js",
+             "// Exhaustive Impact Scan a~g\n// Exhaustive Impact Scan 단계(a~g)를 한다\n",
+             "// Exhaustive Impact Scan a-f\n// Exhaustive Impact Scan a~f를 한다\n// Exhaustive Impact Scan 단계(a~f)\n// Exhaustive Impact Scan 6단계\n"),
+            ("격리 방식", "modules/fz-gpt-bash-hygiene.md", "### 격리 호출 (허용 목록 권한 프로필)\n", "modules/g.md",
+             "역할별 샌드박스는 없다 — `modules/fz-gpt-bash-hygiene.md` §8 격리 호출\n⛔ `--sandbox read-only` 를 직접 붙이지 않는다\n⛔ `-s read-only` 금지\n디스크 전체 읽기는 없다\n",
+             "래퍼가 `-c sandbox_mode=\"read-only\"` 를 강제한다\n`sandbox_mode = \"read-only\"` 를 적는다\n`--sandbox=read-only` 를 붙인다\n30차 trust_level 확인 → 재시도\n프로필은 디스크 전체 읽기에서 HOME 만 막는다\n전 디스크 읽기 허용이다\n`--sandbox read-only` 를 강제해 파일 쓰기를 금지한다\n`--sandbox read-only` 로 돌아 파일을 고치지 않는다\n`-s read-only` 를 붙인다\n`trust_level = \"trusted\"` 로 둔다\n디스크 전체를 읽어 온다\n")):
+        fact = [f for f in FACTS if key in f["name"]]
+        for tag, line, want in (("current", ok_line, "PASS"), ("revived", bad_line, "VIOLATION")):
+            case(f"{key}-{tag}", None, "x\n", want, f"소비자 선언 수 {len(bad_line.splitlines())} " if want == "VIOLATION" else None, facts=fact,
+                 files={canon_rel: canon_line, use_rel: line})   # 되살린 줄은 하나도 빠짐없이 잡아야 한다
 
     for f in fails:
         print(f"  FAIL {f}")

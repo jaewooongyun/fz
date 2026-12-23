@@ -1200,6 +1200,49 @@ def pipeline_chains(root=ROOT):
     return out
 
 
+# A page may still name a kind beside its schema or its caller by hand. That line must agree with the registry — two shapes only:
+#   schema — one schema file on the line, and the kinds named there (`kind` in backticks, or a/b/c with two or more kinds) all use it;
+#   caller — a table row headed by a skill (`| /fz-x | … → kind |`) names a kind whose registry callers name that skill.
+SCHEMA_FILE = re.compile(r"\bgpt_[a-z_]+_schema\.json")
+NO_SCHEMA = re.compile(r"스키마(?:가|는|도|를)?\s*(?:없|쓰지)|본문을 (?:그대로 )?(?:받는다|받고|낸다|내고|돌려|반환)|자유 서식(?!이 아니|이 아닌| 대신)|no schema|does(?:n't| not) use a schema|returns? (?:plain )?text")   # 이 말의 주어인 kind 는 스키마를 쓴다는 주장이 아니다
+CLAUSE_END = re.compile(SCHEMA_FILE.pattern + r"|[가-힣]다 ·|[가-힣]고 |\((?=[a-z`])")   # 스키마 이름이나 앞 절이 끝난 자리
+SLASH_LIST = re.compile(r"(?<![\w/`.-])[a-z][a-z-]*(?:/[a-z][a-z-]*)+(?![\w/.-])")
+PATH_LIKE = re.compile(r"[\w/-]+\.(?:md|json|js|py|sh)\b")
+CALL_TABLE = re.compile(r"서브커맨드|\bkind\b|gpt", re.I)
+ROW_SKILL = re.compile(r"\|\s*`?(/fz(?:-[a-z]+)*)(?![\w-])")
+
+
+def prose_drift(reg, root=ROOT):
+    kinds, problems = reg["kinds"], []
+    for rel in kind_ref_files(root):
+        if not rel.endswith(".md") or rel.endswith("/rationale.md"):
+            continue
+        table = False
+        for i, line in enumerate(_read(os.path.join(root, rel)).split("\n"), 1):
+            for part in re.split(r";\s", line):                      # a kind after the semicolon is another statement
+                files = set(SCHEMA_FILE.findall(part))
+                if len(files) != 1:
+                    continue
+                said = part
+                for m in NO_SCHEMA.finditer(part):   # 앞 절이 끝난 자리와 이 말 사이가 그 주어다 — 같은 길이의 빈칸으로 지워 자리를 지킨다
+                    start = max((s.end() for s in CLAUSE_END.finditer(part, 0, m.start())), default=0)
+                    said = said[:start] + " " * (m.end() - start) + said[m.end():]
+                named = [k for t in re.findall(r"`([a-z][a-z-]*)`|\*\*([a-z][a-z-]*)\*\*|-- ([a-z][a-z-]*)(?![A-Za-z0-9_./-])", said) for k in t if k in kinds]   # 백틱 · 굵은 글씨(닫는 표시까지) · 목록의 `-- 이름`
+                for m in SLASH_LIST.finditer(said):
+                    ks = [k for k in m.group(0).split("/") if k in kinds]
+                    named += ks if len(ks) > 1 else []
+                for k in dict.fromkeys(named):
+                    want = os.path.basename(kinds[k].get("schema") or "") or None
+                    if want not in files:
+                        problems.append(f"{rel}:{i}: says kind {k} uses {min(files)} but the registry says {want or 'no schema'}")
+            table = line.startswith("|") and (table or line)          # 표의 첫 줄 — 머리말이 GPT 호출 표인지 정한다
+            row = ROW_SKILL.match(line) if table and CALL_TABLE.search(table) else None
+            for k in re.findall(r"(?<![\w.-])[a-z][a-z-]*(?![\w.-])", re.sub(r"\([^)]*\)", " ", PATH_LIKE.sub(" ", line.partition("→")[2])), re.A) if row else []:
+                if k in kinds and not any(m.group(1) == row.group(1) for c in kinds[k].get("callers") or [] for m in CALLER_TOKEN.finditer(c)):
+                    problems.append(f"{rel}:{i}: says {row.group(1)} runs kind {k} but the registry callers do not name it")
+    return problems
+
+
 def check_callers(reg, root=ROOT):
     problems, real = [], callers_scan(root, reg)
     for n, k in reg["kinds"].items():
@@ -1235,7 +1278,7 @@ def check_callers(reg, root=ROOT):
         for sec, label in sorted(cites.items()):
             if n not in chains.get(sec, set()):
                 problems.append(f"kind {n}: declared caller '{label}' cites {PIPELINES} §{sec}, whose chain does not run it")
-    return problems
+    return problems + prose_drift(reg, root)
 
 
 def self_test():

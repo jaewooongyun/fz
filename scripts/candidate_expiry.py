@@ -35,7 +35,8 @@
    S16(레지스트리 stale)은 **일수** 를 쓰는데 대상이 다르다 — 저쪽은 *엔트리 신선도*, 이쪽은
    *승격 시계* 다. 단위를 통일하지 않고 각 대상의 정책 문구를 따른다.
 
-원장 모드 `--ledger FILE` 은 승격 원장(modules/promotion-ledger.md)의 `### L-N:` 항목을 전부 판정해 보고한다.
+원장 모드 `--ledger FILE` 은 승격 원장(modules/promotion-ledger.md)의 `### L-N:` · `### P2-C:` 꼴 항목을 전부 판정해 보고한다
+  (`### ~~P…~~` 로 줄 그은 항목은 이미 닫힌 것이라 읽지 않는다).
   기준일 = 가장 이른 관측일 · 마지막 유효 관측일 = 카운트 보류 · 제외 · 관측 후보가 아닌 관측 중 가장 늦은 날.
   ⛔ 같은 OBS 세션은 1회로 센다 — 나중에 다시 적어도 그 세션의 첫 날짜만 쓴다(재기록이 시계를 되돌리지 않는다).
   ⛔ 보고만 한다 — 원장을 쓰거나 지우지 않는다. 처분(종결 · 연장)은 사용자 결정이다.
@@ -96,8 +97,10 @@ def decide(track, state, base_date, last_eligible, now, due=None) -> tuple:
     return KEEP, f"시계 {clock} + {months}개월 = {due} 미도달 (now {now})"
 
 
-ENTRY_RE = re.compile(r"^### (L-\d+):")
-OBS_HEAD_RE = re.compile(r"^### (L-\d+) 관측")
+ENTRY_RE = re.compile(r"^### (L-\d+|P\d-[A-Z]):")
+OBS_HEAD_RE = re.compile(r"^### (L-\d+|P\d-[A-Z]) 관측")
+OBS_LINE_RE = re.compile(r"^\s*-\s*\**관측 #\d")         # 관측 기록 줄 — 문장 속에서 관측 번호를 언급한 줄(조치 · 앞으로 올 관측)은 기록이 아니다
+DATE_LINE_RE = re.compile(r"^\s*-\s*Date:")              # 원장 형식(§ 관측 기록 형식)의 날짜 줄 — 관측 번호는 머리에 있다
 DATE_RE = re.compile(r"(?:Date:\s*|,\s*)(\d{4}-\d{2}-\d{2})")
 NOT_COUNTED = ("카운트 보류", "카운트 제외", "카운트 미반영", "관측 후보")
 DISP_RE = re.compile(r"^\s*-\s*\**처분[^:：\n]*[:：]\s*\**\s*(보류|제거)[^\n]*", re.M)   # 사람이 적은 처분 줄
@@ -108,11 +111,11 @@ STATE_RE = re.compile(r"^\s*-\s*\**상태\**\s*[:：]\s*\**DEFERRED", re.M)   # 
 
 
 def parse_ledger(text):
-    """-> [{id, track, state, base, last, n_obs, n_counted}] — `### L-N:` 항목 + `### L-N 관측 …` 보강 절."""
-    entries, order, cur, cur_counted, last = {}, [], None, True, None
+    """-> [{id, track, state, base, last, n_obs, n_counted}] — `### L-N:` · `### P2-C:` 꼴 항목 + `### <항목 id> 관측 …` 보강 절."""
+    entries, order, cur, cur_counted, last, undated = {}, [], None, True, None, ""
     for line in text.splitlines():
         m, mo = ENTRY_RE.match(line), OBS_HEAD_RE.match(line)
-        if line.startswith("### ") and not m and not mo:
+        if line.startswith(("## ", "### ")) and not m and not mo:
             cur, last = None, None                       # REJECTED · 다른 절 — 항목 밖
             continue
         if m or mo:
@@ -120,19 +123,22 @@ def parse_ledger(text):
             if cur not in entries:
                 entries[cur] = {"id": cur, "text": [], "recs": [], "noted": 0}
                 order.append(cur)
-            if mo:
-                entries[cur]["noted"] += 1                   # 관측 절 머리 — 날짜가 없어도 관측 기록이다
-            cur_counted = not (mo and any(k in line for k in NOT_COUNTED))
-            last = _add_obs(entries[cur], line, cur_counted) if mo else None
+            head = bool(mo) or "관측 #" in line            # 관측 절 머리 · `### <id>: <조치> — 관측 #N` 머리
+            entries[cur]["noted"] += head                    # 날짜가 없어도 관측 기록이다
+            cur_counted = not (head and any(k in line for k in NOT_COUNTED))
+            last = _add_obs(entries[cur], line, cur_counted) if head else None
+            undated = line if head and last is None else ""  # 날짜는 아래 `- Date:` 줄이 준다 — 머리의 OBS 번호를 그 날짜에 붙인다
             entries[cur]["text"].append(line)
             continue
         if cur is None:
             continue
         entries[cur]["text"].append(line)
-        if "관측 #" in line:
-            entries[cur]["noted"] += 1                       # 관측 줄 — 날짜가 없어 시계에 못 들어가도 기록은 있다
+        is_obs = bool(OBS_LINE_RE.match(line))
+        entries[cur]["noted"] += is_obs                      # 관측 줄 — 날짜가 없어 시계에 못 들어가도 기록은 있다
         dated = DATE_RE.search(line)
-        if "관측 #" in line and dated:
+        if undated and DATE_LINE_RE.match(line):
+            last, undated = _add_obs(entries[cur], line + " " + undated, cur_counted), ""
+        elif is_obs and dated:
             last = _add_obs(entries[cur], line, cur_counted and not any(k in line for k in NOT_COUNTED))
         elif dated:
             last = None                                  # 날짜 있는 다른 기록(관측 후보 등) — 아래 표지는 그 기록 몫이다
@@ -208,7 +214,7 @@ def report_ledger(path, now, dispositions=False):
         return 2
     rows = parse_ledger(text)
     if not rows:
-        print("❌ 원장에 `### L-N:` 항목이 없다 — 판정 불가", file=sys.stderr)
+        print("❌ 원장에 `### L-N:` · `### P2-C:` 꼴 항목이 없다 — 판정 불가", file=sys.stderr)
         return 2
     n = dict.fromkeys(EXIT, 0)
     dm = NEW_DUE_RE.search(text)
@@ -305,7 +311,7 @@ def self_test() -> int:
     ledger = ("# 원장\n\n기본 처분 새 기한: 2027-03-31\n\n"
               "### L-1: 관측 1회 · 기한 지남\n- 관측 #1 OBS-1 Date: 2026-01-10\n\n"
               "### L-2: 관측 0회 · 날짜 없음\n- 설명만 있다\n\n"
-              "### L-3: 최근 관측 · 유지\n- 관측 #1 OBS-3 Date: 2026-09-01\n")
+              "### L-3: 최근 관측 · 유지\n- **관측 #1** OBS-3 Date: 2026-09-01\n")
 
     def run_ledger(text, disp):
         with tempfile.TemporaryDirectory() as d:
@@ -333,6 +339,17 @@ def self_test() -> int:
     _, nodue = run_ledger(ledger.replace("기본 처분 새 기한: 2027-03-31\n", ""), True)
     _, und = run_ledger(ledger + "\n### L-4: 날짜 없는 관측만\n- 관측 #1: OBS-9 (설명만)\n", True)
     cell("disp-undated-observation-holds", any(l.startswith("L-4\t") and "보류" in l and "날짜 없는 관측 기록 1줄" in l for l in und), f"got {und}")
+    pid = "### P2-C: 외부 catch — 트랙 C\n- 관측 #0: OBS-9 (설명만)\n\n## 다른 절 (관측 #1)\n\n### ~~P1-B: 닫힌 항목~~ — 종결 (2026-08-24)\n- 관측 #1: OBS-8\n"
+    _, pon = run_ledger(ledger + "\n" + pid, True)
+    cell("p-id-entry-judged-closed-skipped", [l.split("\t")[0] for l in pon if l.startswith("P")] == ["P2-C"]
+         and any("날짜 없는 관측 기록 1줄" in l for l in pon if l.startswith("P2-C\t")), f"got {pon}")
+    cell("p-id-observation-heading-counted", [r["n_obs"] for r in parse_ledger("### P2-C: 외부 catch — 트랙 C\n\n### P2-C 관측 #1 (OBS-9, 2026-09-01)\n")] == [1], "관측 절을 세지 않았다")
+    form = "### P1-E: 조치 이름 — 관측 #1\n- Session: T-1\n- Date: 2026-09-01\n- 관측 내용: 발동\n"
+    cell("ledger-form-date-line-counted", [(r["n_obs"], str(r["base"])) for r in parse_ledger(form)] == [(1, "2026-09-01")], f"got {parse_ledger(form)}")
+    twice = "### P2-C: 조치 — 트랙 C\n- 관측 #1: OBS-42 | Date: 2026-09-01\n\n### P2-C: 조치 — 관측 #1 (OBS-42)\n- Date: 2026-09-03\n"
+    cell("same-obs-in-two-forms-counted-once", [(r["n_obs"], str(r["base"])) for r in parse_ledger(twice)] == [(1, "2026-09-01")], f"got {parse_ledger(twice)}")
+    talk = "### P2-C: 외부 catch — 트랙 C\n- 관측 #0: OBS-9 (설명만)\n- 앵커 배선 (2026-08-31): 관측 #1 이 발생해도 올릴 지점이 없다\n"
+    cell("mention-is-not-observation", [(r["n_noted"], r["n_obs"]) for r in parse_ledger(talk)] == [(1, 0)], f"got {parse_ledger(talk)}")
     cell("disp-no-policy-line-undecided", any("새 기한 미정" in l for l in nodue) and not any("2027" in l for l in nodue), f"got {nodue}")
 
     # ⑦ 사람이 적은 처분 줄 — 제거는 날짜가 없어도 유지 · 보류의 새 기한이 시계

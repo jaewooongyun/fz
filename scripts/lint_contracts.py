@@ -40,14 +40,14 @@ ITEMS = [
     ("3",  "DETERMINISTIC", "fz-*",      "provides/needs 충족 + DAG 사이클 부재"),
     ("4",  "DETERMINISTIC", "fz-*",      "intent-triggers 겹침 · 누수 — 합성 corpus(tests/fixtures/routing/intent-corpus/cases.tsv)의 필수 · 금지 라벨을 scripts/intent_route_probe.py 로 판정(F-528 — 임계를 문장 단언으로 정했다)"),
     ("5",  "DETERMINISTIC", "fz-*",      "SKILL.md ≤500줄"),
-    ("6",  "DETERMINISTIC", "all",       "깨진 파일 참조 — 백틱 경로(.md · .js · .py) + 비백틱 경로(.md 의 표 칸 · 산문 · 코드블록 — .py/.js 문자열은 범위 밖) + 루트 변수 경로(.md — `${FZ_PLUGIN_ROOT}/경로` · `$PLUGIN_ROOT/경로`, 중괄호 유무 무관 · 저장소 루트 기준만 · 다른 변수는 보지 않는다) · `skills/<이름>/` 안 파일은 루트에서 못 찾으면 그 스킬 폴더 기준으로도 푼다 · Markdown 링크 목적지는 #N15 소관(두 번 세지 않는다)"),
+    ("6",  "DETERMINISTIC", "all",       "깨진 파일 참조 — 백틱 경로(.md · .js · .py) + 비백틱 경로(.md 의 표 칸 · 산문 · 코드블록 — .py/.js 문자열은 범위 밖) + 루트 변수 경로(.md — `${FZ_PLUGIN_ROOT}/경로` · `$PLUGIN_ROOT/경로`, 중괄호 유무 무관 · 저장소 루트 기준만 · 다른 변수는 보지 않는다) · `skills/<이름>/` · `gpt-skills/<이름>/` 안 파일은 루트에서 못 찾으면 그 스킬 폴더 기준으로도 푼다(`references/` · `prompts/` 는 그 기준으로만 풀린다) · Markdown 링크 목적지는 #N15 소관(두 번 세지 않는다)"),
     ("7",  "DETERMINISTIC", "agents",    "에이전트 파일 필드 (name/description/model/tools · tools 는 키 줄에)"),
     ("12", "DETERMINISTIC", "agents",    "MCP 도구명 — **4축**: 2형식 문법 + retired 접두 재등장 + 인벤토리 선언 정합 + 본문 Primary ↔ frontmatter 서버 정합 (⛔ 실제 **가용성**(서버가 떠 있는가)만 #2 SEMANTIC 소관 — 정적으로 닫히지 않는다. 선언 여부는 여기서 닫는다)"),
     ("14", "DETERMINISTIC", "modules",   "100줄+ 모듈의 목차 존재"),
     ("16", "DETERMINISTIC", "agents",    "team-registry ↔ agents/ 양방향 일치"),
     ("N1", "DETERMINISTIC", "schemas",   "gpt_base_issue $defs 값이 소비 스키마와 일치 — severity enum + confidence 경계 (⛔ 값은 **인라인**한다: fz 스키마는 `$ref` 를 쓰지 않는다(실측 0건) — 본 검사가 인라인 정합을 본다)"),
     ("N2", "DETERMINISTIC", "infra",     "인벤토리 선언 ↔ 실측 카운트 — `CLAUDE.md` + `docs/architecture.md` 트리 표기 **양쪽** (한 곳만 보면 나머지가 조용히 낡는다)"),
-    ("N3", "DETERMINISTIC", "all",       "줄번호 인용 — 대상 파일 실재 + 행 범위 내 + **빈 줄 아님**. 꼴 둘: `경로.확장자:N` · 확장자 없는 `<이름>:N`(skills/<이름>/SKILL.md → agents/<이름>.md → modules/<이름>.md 순으로 풀리는 것만 — 어디서도 안 풀리면 인용이 아니라 건너뛴다) (⛔ 인용 *내용*의 정합은 여전히 검사하지 않는다 — 빈 줄만이 내용 판단 없이 닫히는 결정론 조각이다)"),
+    ("N3", "DETERMINISTIC", "all",       "줄번호 인용 — 현행 문서 · 워크플로 주석은 이 트리의 파일을 줄 번호로 인용하지 않는다(§ 제목이나 찾을 문구로 적는다 — 줄은 편집마다 밀린다). 이력 문서(CITE_HISTORY)만 대상 실재 + 행 범위 내 + **빈 줄 아님**을 본다. 꼴: `경로.확장자:N` · `경로.확장자 LN` · 앞 경로에 이어 적은 `:N` · 워크플로 주석의 LN · 확장자 없는 `<이름>:N`(skills/<이름>/SKILL.md → agents/<이름>.md → modules/<이름>.md 순으로 풀리는 것만 — 어디서도 안 풀리면 인용이 아니라 건너뛴다) (⛔ 인용 *내용*의 정합은 여전히 검사하지 않는다 — 빈 줄만이 내용 판단 없이 닫히는 결정론 조각이다)"),
     ("N4", "DETERMINISTIC", "all",       "ERE alternation 오용 — `grep -E` 같은 줄의 `\\|` · 스킬 · 모듈 본문 `git grep -E` 안의 Perl 계열 이스케이프(F-788)"),
     ("N5", "DETERMINISTIC", "scripts",   "측정 명령의 신호 폐기 (`>/dev/null 2>&1` + exit 미사용)"),
     ("N6", "DETERMINISTIC", "scripts",   "루트 앵커 — **줄 단위 화이트리스트**(fail-closed). ⛔ 일반 분석 아님: 미지 형태는 거부하고 `ANCHOR_LINES` 에 명시 추가한다. `.sh` 는 첫 `<<` 이후를 데이터로 취급"),
@@ -104,7 +104,7 @@ MIN_HITS = {
     "N13": 10,   # agents 13 + templates — 순회가 죽으면 '위반 0건' 으로 통과한다(fail-open)
     "N1": 4,     # 소비 스키마 4개 — 삭제 시 발화(의도)
     "N2": 5,     # INV 카테고리 5개 전부 검사돼야 한다 (S6에서 3→5, 선언 형식 통일과 원자적)
-    "N3": 10,    # 줄번호 인용 32건
+    "N3": 10,    # 줄번호 인용 — 이력 문서에 남은 것만 센다(현행 문서는 0 이 정상)
     "N4": 15,    # grep -E 줄 29건
     # ⛔ N5·N6 는 하한만으로 "한 언어 계열 소실"을 못 잡는다(py 전멸 시 sh 6개가 남아 통과) —
     #    그 방어는 **통합 fixture 의 계열별 픽스처**(bad_n6.py + bad_n6.sh)가 담당한다 (ISSUE-007)
@@ -335,7 +335,7 @@ def chk_5():
     return v, seen
 
 
-_REF_PATH = (r"((?:guides|modules|skills|workflows|agents|scripts|schemas|examples|templates|gpt-skills)"
+_REF_PATH = (r"((?:guides|modules|skills|workflows|agents|scripts|schemas|examples|templates|gpt-skills|references|prompts)"
              r"/[A-Za-z0-9_./\-]+\.(?:md|js|py|sh|json))")
 PATHREF = re.compile(r"`" + _REF_PATH + r"`")
 # 비백틱 경로 — **.md 전용**(표 칸 · 산문 · 코드블록). .py/.js 는 백틱만 본다: 문자열 리터럴의 예시 경로가
@@ -354,7 +354,6 @@ PATHREF_ROOT = re.compile(r"\$(?:\{(?:FZ_)?PLUGIN_ROOT\}|(?:FZ_)?PLUGIN_ROOT)/" 
 REF_ALLOW = {
     "modules/X.md", "templates/X.md",
     "modules/shared-utils.md",            # forward-looking 후보 (governance 게이트)
-    "modules/scope-drift-monitor.md",     # 기각된 제안 기록 (docs/design — "옵션 B 채택, §4.4에 흡수")
     "scripts/check_patterns.sh",          # skill-authoring §11 표의 예시
     "scripts/parse_build_log.sh",         # 동
     "scripts/foo.py",                     # 게이트 fixture(tests/fixtures/gates/affected)의 합성 경로 — 기대 출력이 이 글자를 단정한다
@@ -376,7 +375,7 @@ def chk_6(root: Path | None = None):
         if rel == "CHANGELOG.md":
             continue
         parts = rel.split("/")
-        skill = f"skills/{parts[1]}/" if len(parts) > 2 and parts[0] == "skills" else None
+        skill = f"{parts[0]}/{parts[1]}/" if len(parts) > 2 and parts[0] in ("skills", "gpt-skills") else None
         pats = (PATHREF, PATHREF_BARE, PATHREF_ROOT) if rel.endswith(".md") else (PATHREF,)
         txt = read(p)
         links = defaultdict(list)
@@ -390,7 +389,10 @@ def chk_6(root: Path | None = None):
                         continue                          # 링크 목적지 — #N15 소관
                     seen += 1
                     t = m.group(1)
-                    if t in existing or t in REF_ALLOW or (skill and pat is not PATHREF_ROOT and skill + t in existing):
+                    own = pat is not PATHREF_ROOT and t.startswith(("references/", "prompts/"))
+                    if own and not skill and not rel.endswith(".md"):
+                        continue                          # 스킬 밖 코드 주석의 일반 표기 — 어느 스킬 폴더인지 정하지 않는다
+                    if t in REF_ALLOW or (t in existing and not (own and skill)) or (skill and pat is not PATHREF_ROOT and skill + t in existing):
                         continue
                     v.append(f"{rel}:{i}: 깨진 참조 `{t}`")
     return v, seen
@@ -766,16 +768,28 @@ def _chk_N2_legacy():
     return v, seen
 
 
-CITE = re.compile(r"([A-Za-z0-9_./\-]+\.(?:md|js|py|sh|json)):(\d+)")
+# 숫자 뒤 경계는 ASCII 로 본다 — 한글도 \w 라 조사가 붙은 `x.md:12에` 를 놓친다. 띄어 쓴 `L3` 한 자리는 단계 이름(L1~L4)이라 뺀다
+CITE = re.compile(r"([A-Za-z0-9_./\-]+\.(?:md|js|py|sh|json))(?::L?|#L|`?\s+line\s+|`?\s+\(?L(?=\d\d))(\d+)\b", re.A)
+ANY_REPO = ("CLAUDE.md", "README.md")   # 어느 저장소에나 있는 이름 — 폴더 없이 적으면 대상 저장소의 파일일 수 있다
+# 과거를 적는 문서 — 그때의 줄 번호가 기록이다. 그 밖의 문서 · 워크플로 주석에서는 줄 번호 인용이 위반이다
+CITE_HISTORY = re.compile(r"^(?:experiment-log\.md$|modules/promotion-ledger\.md$|docs/(?:design|rationale)/|tests/)|/references/rationale\.md$")
+# 파일 이름 없이 줄만 적은 꼴 — 앞에 든 경로에 이어 적은 `:203` · 워크플로 주석의 L47-55(그 주석은 이 트리의 문서를 가리킨다)
+CITE_PATH = re.compile(r"[\w./-]+\.(?:md|js|py|sh|json|jsonl|tsv|ya?ml|toml|txt|swift|kt|java|tsx?|jsx|mm?|h|c|cpp|go|rs|rb|html|css)\b", re.A)   # 파일 확장자만 — `args.tier` 같은 코드 낱말은 주인이 아니다
+JS_COMMENT = re.compile(r"(?:^|\s)//")
+CITE_LINE = {".md": re.compile(r"`:\d{2,4}\b", re.A), ".js": re.compile(r"`:\d{2,4}\b|(?<![\w`])L\d{2,4}\b(?!\s*=)(?:-L?\d+)?", re.A)}
+PORT = re.compile(r"(?:(?<![가-힣])포트|(?<![A-Za-z])port)[가-힣 ]{0,6}$", re.I)   # '리포트 · import' 는 포트가 아니다
+PORT_AFTER = re.compile(r"`?\s*(?:번\s*)?(?:포트|port)", re.I)
 # 확장자 없는 `<이름>:N` — 앞 경계가 낱말 글자 · `.` · `/` · `-` 가 아닌 자리만 본다(`SKILL.md:267` 의 `md:267` 이나
 #   `a/이름:N` 꼬리를 다시 물지 않는다). 이름은 아래 순서로 실제 파일로 풀고, 어디서도 안 풀리면(`tier:3` · `path:120` ·
 #   `ledger:81`) 인용이 아니라 건너뛴다. 확장자 있는 꼴은 basename 이 둘 이상이면 건너뛰므로 이 꼴을 하나도 보지 못했다.
-CITE_BARE = re.compile(r"(?<![\w./-])([a-z][a-z0-9-]+):(\d+)")
+CITE_BARE = re.compile(r"(?<![\w./-])([a-z][a-z0-9-]+)(?::|\s+line\s+)(\d+)")
 CITE_BARE_TARGETS = ("skills/{}/SKILL.md", "agents/{}.md", "modules/{}.md")
 
 
 def chk_N3(root: Path | None = None):
-    """인용의 **구조**만 판정한다 — 파일 실재 · 행 범위 · 빈 줄 여부. 꼴은 CITE(확장자 있음) · CITE_BARE(확장자 없음) 둘이다.
+    """현행 문서는 이 트리 파일의 줄 번호 인용 자체가 위반이다 · 이력 문서(CITE_HISTORY)는 인용의 **구조**만 판정한다 — 파일 실재 · 행 범위 · 빈 줄 여부.
+
+    꼴은 CITE(확장자 있음) · CITE_BARE(확장자 없음) 둘이다. 이름이 이 트리에서 안 풀리는 인용(사용자 코드 · 외부 저장소)은 건너뛴다.
 
     ⛔ 인용 *내용*의 정합(그 줄이 정말 그 주장을 뒷받침하는가)은 여전히 사람 몫이다.
        빈 줄만 예외인 이유: 내용을 읽지 않고도 오류임이 확정되는 유일한 조각이다.
@@ -786,19 +800,45 @@ def chk_N3(root: Path | None = None):
     for rel, _ in walk_files(root=base):
         by_base[Path(rel).name].append(rel)
     existing = {rel for rel, _ in walk_files(root=base)}
+    tops = {e.split("/")[0] for e in existing if "/" in e}
     v, seen = [], 0
     for rel, p in walk_files(".md", ".js", root=base):
         if rel == "CHANGELOG.md":
             continue
         for i, line in enumerate(read(p).split("\n"), 1):
-            cites = []
+            cites, live = [], not CITE_HISTORY.search(rel)
+            named = [m.span() for m in CITE.finditer(line)]   # 파일 이름과 함께 잡힌 자리 — 두 번 세지 않는다
+            note = JS_COMMENT.search(line)
+            for m in CITE_LINE[p.suffix].finditer(line) if live else ():
+                # `:N` 은 같은 줄 앞에 이 트리의 파일 경로가 있어야 줄 번호다(포트는 뺀다) · `LN` 은 주석 글이어야 한다(코드면 변수 이름이다)
+                before = line[:m.start()]
+                if m.group(0).startswith("`"):   # 주인은 바로 앞에 든 경로다
+                    own = ([x.group(0) for x in CITE_PATH.finditer(before)] or [None])[-1]
+                    ok = own and own not in ANY_REPO and any(e == own or e.endswith("/" + own) for e in existing) and not PORT.search(before) and not PORT_AFTER.match(line[m.end():])
+                else:
+                    ok = note and note.start() < m.start()
+                if ok and not any(a <= m.start() < b for a, b in named):
+                    seen += 1
+                    v.append(f"{rel}:{i}: 줄 번호 인용 `{m.group(0).lstrip('`')}` — § 제목이나 찾을 문구로 적는다")
             for m in CITE.finditer(line):
                 raw, num = m.group(1).lstrip("./"), int(m.group(2))
+                if live and raw in ANY_REPO:
+                    continue
+                if live:
+                    # 폴더를 틀리게 적어도 이 트리의 폴더이고 이름이 하나뿐인 파일이면 이 트리를 가리킨다(`guides/gates.md:9`)
+                    if raw in existing or any(e.endswith("/" + raw) for e in existing) or (raw.split("/")[0] in tops and len(by_base.get(Path(raw).name, [])) == 1):
+                        seen += 1
+                        v.append(f"{rel}:{i}: 줄 번호 인용 `{m.group(0)}` — § 제목이나 찾을 문구로 적는다")
+                    continue
                 target = raw if raw in existing else (by_base[Path(raw).name][0]
                                                      if len(by_base.get(Path(raw).name, [])) == 1 else None)
                 cites.append((target, num))
             for m in CITE_BARE.finditer(line):
                 target = next((t for t in (f.format(m.group(1)) for f in CITE_BARE_TARGETS) if t in existing), None)
+                if live and target:
+                    seen += 1
+                    v.append(f"{rel}:{i}: 줄 번호 인용 `{m.group(0)}` — § 제목이나 찾을 문구로 적는다")
+                    continue
                 cites.append((target, int(m.group(2))))
             for target, num in cites:
                 if target is None:
@@ -1476,6 +1516,14 @@ INTEG_TREE = {
                         '```bash\nbash "${FZ_PLUGIN_ROOT}/scripts/nope_6_root.sh"\npython3 "$PLUGIN_ROOT/scripts/nope_6_root.py"\n'
                         'python3 "${FZ_PLUGIN_ROOT}/scripts/ok.py" · cat "$HOME/modules/nope_6_home.md" '
                         '"$MY_PLUGIN_ROOT/modules/nope_6_my.md" "${R}/modules/nope_6_r.md"\n```\n',
+    # (스킬 폴더 상대) `references/` · `prompts/` — 그 스킬 폴더에 있으면 음성, 없으면 양성. 스킬 밖 문서가 적으면 양성(어느 스킬인지 풀 수 없다)
+    "skills/s6r/SKILL.md": '정상 references/ok_6r.md\n깨짐 references/nope_6r.md\n',
+    "skills/s6r/references/ok_6r.md": 'x\n',
+    "skills/s6r/scripts/run_6r.py": '# 근거 `references/nope_6r.md` · 정상 `references/ok_6r.md`\n',
+    "tests/any_6r.py": '# 스킬 문서는 `references/ANY_6r.md` 꼴로 적는다\n',
+    "gpt-skills/g6r/SKILL.md": '정상 references/ok_6g.md\n깨짐 prompts/nope_6g.md\n',
+    "gpt-skills/g6r/references/ok_6g.md": 'x\n',
+    "modules/bad_6r.md": '스킬 밖 references/ok_6r.md\n',
     # (스킬 폴더) 루트에 없고 그 스킬 폴더에 있는 경로는 음성 · 두 기준 모두에 없는 경로는 양성
     "skills/s6/SKILL.md": '# S6\n\n| 도구 | 경로 |\n|---|---|\n| 수집 | scripts/gather_6.sh |\n'
                           '스킬 기준 산문 scripts/gather_6.sh 와 루트 기준 modules/ok.md\n'
@@ -1521,14 +1569,38 @@ INTEG_TREE = {
     #      확장자 있는 인용의 `md:2` 를 확장자 없는 꼴로 다시 세면 4번째 줄이 2건이 된다.
     #      ⛔ 백틱 경로를 넣지 않는다(#6 대상) · 비백틱 경로는 이 트리에 있는 파일만 쓴다
     "modules/n3t.md": 'a\n\nc\n',
+    "CLAUDE.md": 'a\nb\nc\n',
     "skills/n3s/SKILL.md": 'x\n\ny\n',
-    "modules/bad_n3.md": '확장자 없음 · 모듈 · 빈 줄 n3t:2\n'
+    #      현행 문서(modules/bad_n3c.md)는 줄 번호 인용 자체가 위반이다 — 꼴 넷(경로 · 이름 · `LN` · 확장자 없음)을 잡고, 안 풀리는 이름은 건너뛴다.
+    #      구조 판정(범위 · 빈 줄)은 이력 문서(docs/design/)에서만 돈다
+    "modules/bad_n3c.md": '경로 modules/n3t.md:3 · 이름 n3t.md:3 · 폴더 일부 n3s/SKILL.md:3\n'
+                          '확장자 없음 n3s:3\n'
+                          '엘 표기 `n3t.md` L33\n'
+                          '이어 적기 `modules' '/n3t.md` 의 `:12`\n'
+                          '건너뜀 a/none_n3.md:3 · nope_n3.md:2 · tier:3 · 시각 12:30 · 문서의 L47\n'
+                          '포트 `:8080` 으로 띄운다\n'
+                          '`modules' '/n3t.md` 를 보고 포트 `:8080` 을 연다\n'
+                          '`modules' '/n3t.md` 의 포트는 `:8080` 이다\n'
+                          '바깥 `out/none_n3.md` 의 `:12`\n'
+                          '낱말 n3t line 3 · 조사 modules/n3t.md:3에 · 괄호 `n3t.md` (L12-15) · 앵커 n3t.md#L12\n'
+                          '단계 이름 `n3t.md` L1~L4 · 대상 저장소 `CLAUDE.md:3` · 뒤에 오는 말 `n3t.md` 뒤 `:8080` 포트 · `n3t.md` 포트 번호 `:8080`\n'
+                          '가까운 주인 `n3t.md` 대로 `Home.swift` 의 `:12`\n'
+                          '대상 저장소 `CLAUDE.md` 의 `:12`\n'
+                          '포트 아님 `n3t.md` 리포트 절 `:12`\n'
+                          '포트 아님 `n3t.md` import 는 `:12`\n'
+                          '코드 낱말 `n3t.md` 의 `args.tier` 검사 `:12`\n'
+                          '틀린 폴더 `skills/n3t.md:3`\n'
+                          '엘 붙임 n3t.md:L12\n',
+    "workflows/bad_n3.js": '// 근거 collaborative L47-55\n// const L123 = 3 · `L99`\nconst L12 = `:8080`\nrun(L123)\n// 근거 n3t.md L47-55 · 조사 L48에\n',
+    "docs/design/bad_n3.md": '확장자 없음 · 모듈 · 빈 줄 n3t:2\n'
                          '확장자 없음 · 스킬 · 빈 줄 n3s:2\n'
                          '확장자 없음 · 범위 밖 n3t:9 · n3s:9\n'
                          '확장자 있음 · 빈 줄 n3t.md:2\n'
                          '확장자 있음 · 범위 밖 modules/n3t.md:9\n'
                          '정상 n3t:3 · n3s:3 · n3t.md:3 · 안 풀림 tier:3 · path:120 · nope_n3.md:2\n'
-                         '앞 경계 x.n3t:2 · a/n3t:2 · -n3t:2 · _n3t:2 · a-n3t:2 · an3t:2\n',
+                         '앞 경계 x.n3t:2 · a/n3t:2 · -n3t:2 · _n3t:2 · a-n3t:2 · an3t:2\n'
+                         '이력의 구조 판정 CLAUDE.md:99\n',
+    "skills/n3s/references/rationale.md": '이력 문서는 줄 번호를 적는다 modules/n3t.md:3\n',
     # 정상 대조군 — 위반 0이어야 한다
     "modules/ok.md": '# T\n\n## 목차\n\n- [실제절](#실제절)\n\n## 실제절\n\n본문\n',
     "scripts/ok.py": 'from pathlib import Path\nroot = Path(__file__).resolve().parent\n',
@@ -1546,12 +1618,17 @@ INTEG_EXPECT = {
     "N7": ["modules/bad_n7.md:2"],
     "N8": ["modules/bad_n8.md"],
     "N9": ["modules/bad_n9.md:4"],
-    "N3": ["modules/bad_n3.md:1", "modules/bad_n3.md:2", "modules/bad_n3.md:3", "modules/bad_n3.md:3",
-           "modules/bad_n3.md:4", "modules/bad_n3.md:5"],
+    "N3": ["modules/bad_n3c.md:14", "modules/bad_n3c.md:15", "modules/bad_n3c.md:16", "modules/bad_n3c.md:17", "modules/bad_n3c.md:18", "docs/design/bad_n3.md:8",
+           "docs/design/bad_n3.md:1", "docs/design/bad_n3.md:2", "docs/design/bad_n3.md:3", "docs/design/bad_n3.md:3",
+           "docs/design/bad_n3.md:4", "docs/design/bad_n3.md:5",
+           "modules/bad_n3c.md:1", "modules/bad_n3c.md:1", "modules/bad_n3c.md:1", "modules/bad_n3c.md:2", "modules/bad_n3c.md:3",
+           "modules/bad_n3c.md:4", "modules/bad_n15.md:7", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10",
+           "workflows/bad_n3.js:1", "workflows/bad_n3.js:5", "workflows/bad_n3.js:5"],
     "N14": ["tests/bad_n14.sh:7", "tests/bad_n14.sh:8", "tests/bad_n14.py:2", "tests/bad_n14.js:2"],
     "6": ["modules/bad_6.md:3", "modules/bad_6.md:4", "modules/bad_6.md:5", "modules/bad_6.md:6",
           "modules/bad_6.md:8", "modules/bad_6.md:13", "modules/bad_6.md:14",
-          "skills/s6/SKILL.md:10", "skills/s6/SKILL.md:11", "tests/bad_6.py:1"],
+          "skills/s6/SKILL.md:10", "skills/s6/SKILL.md:11", "tests/bad_6.py:1",
+          "skills/s6r/SKILL.md:2", "skills/s6r/scripts/run_6r.py:1", "gpt-skills/g6r/SKILL.md:2", "modules/bad_6r.md:1"],
     "N15": ["modules/bad_n15.md:4", "modules/bad_n15.md:5", "modules/bad_n15.md:6", "modules/bad_n15.md:10",
             "modules/bad_n15.md:11", "guides/n15/linker.md:4", "guides/n15/linker.md:5"],
 }

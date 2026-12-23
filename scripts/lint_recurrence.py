@@ -10,8 +10,8 @@
 | team-residue | 일몰된 TEAM/P2P 실행 지시(TeamCreate · SendMessage · TEAM 모드 · *-team.md)가 운영 문서에 남았다 | F-482 |
 | head-declaration | 머리에서 pilot(제한 범위)이라 선언한 모듈을 여러 파일이 일반 규칙으로 인용한다 | F-484 |
 | module-size | 모듈 500줄 초과는 분리 검토 **경고**(실패 아님) · SKILL.md 500줄 초과는 실패 | F-485 |
-| broken-refs | "<대상>: <모듈 경로> 참조" 의 대상 이름이 그 파일에 없다(앵커 없는 산문 참조) | F-474 |
-| count-mismatch | "**N개 …**" 머리말 바로 아래 표의 행 수가 N 이 아니다 | F-479 |
+| broken-refs | "<대상>: <모듈 경로> 참조" 의 대상 이름이 그 파일에 없다(앵커 없는 산문 참조) · 워크플로 주석이나 "정본 · canonical" 자리가 이 트리에 없는 .md 이름을 든다 · 등록 표(`experiment-log.md`)에서 중단한 실험에 기록하라고 적는다 | F-474 |
+| count-mismatch | "**N개 …**" 머리말 · 제목(단위 개 · 가지 · 종 · 축 등 · 우리말 수 포함) 바로 아래 표의 행 수 · 목록의 항목 수가 N 이 아니다 | F-479 |
 | catalog-required | 점검 카탈로그(templates/check-catalog-*.md)가 있어야 할 경로에 없다 — Workflow 워커 · GPT 역할 스킬은 공용 블록 · light Lead 는 템플릿 Read 지시 | F-005 외 PROMPT 15 |
 | audit-wiring | 워크플로 호출 지시(`Workflow({ scriptPath …`)가 적힌 스킬 · 모듈 · 가이드에 워커 심볼 도구 점검 줄(`--mcp-audit` 이 든 줄 — 직접 호출 `--direct` 줄은 세지 않는다)이 없다 · 그 지시 없이 문장으로 swarm 을 부르는 문서(`` `workflows/swarm.js` 를 … 부른다 `` · `` `workflows/swarm.js` 조각으로 돌린다 ``)에 점검 줄도 정본 절 포인터 줄(같은 줄에 '심볼 도구 점검' · '공용 읽기 전용 swarm 절')도 없다 | 점검이 호출 지시 파일 11개 중 1개에만 있었다 — 새 스킬이 빠뜨리지 않게 |
 | stack-skill-channel | `## 스택 스킬` 절이 있는 스킬의 그 절에 소비 경로 낱말(`스택 스킬 요구 사항` · `스택 스킬은 Lead 판단용`)이 정확히 하나가 아니다 · 워커에게 가는 통로가 있는 스킬(구현 · 수정 · 계획 · 리뷰 · 접근 탐색)이 앞의 것이 아니다 | 스택 스킬을 Lead 만 읽고 코드를 쓰는 워커는 모르는 일을 막는다 |
@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import ast
 import glob
+import itertools
 import os
 import re
 import sys
 import tempfile
 
-import fz_readers   # 형제 모듈 — 머리 범위 판정
+import fz_readers   # 형제 모듈 — 머리 범위 · 코드 울타리 판독
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
@@ -53,7 +54,31 @@ TEAM_RE = re.compile(r"TeamCreate|SendMessage|-team\.md")   # 일몰된 장치�
 TEAM_OK = re.compile(r"일몰|없음|없다|부재|아니다|아님|않|미사용|불필요|독립|이력|롤백|rollback|금지|sunset|retired|대체")   # 부정 · 이력 문장은 지시가 아니다
 REF_RE = re.compile(r"(?P<term>[A-Za-z가-힣][^:|`*\n]{2,40}?)\**\s*[:：]\s*`?(?P<file>(?:modules|guides)/[\w.-]+\.md)`?\s*참조")
 PROPER = re.compile(r"[A-Z][A-Za-z0-9]+(?:\s+[A-Z0-9][\w.]*)*")   # 대상의 고유 이름(영문) — 한국어 이름표(상세 · 절차)는 낱말 대조 대상이 아니다
-COUNT_RE = re.compile(r"\*\*(\d+)개 ([^*\n]{2,40})\*\*")
+KO_NUM = dict(zip("두 세 네 다섯 여섯 일곱 여덟 아홉".split(), range(2, 10)))
+KO_NUM["열"] = 10   # '열 항목 · 열 칸' 은 표의 세로줄이라 COUNT_RE 가 개 · 가지 · 종 앞에서만 받는다
+# 줄 전체가 제목이거나 굵은 글씨로 시작하는 머리말에서 마지막 수를 읽는다 — 본문 중간의 수까지 읽으면 바로 아래 표 · 목록과 무관한 수가 걸린다
+COUNT_HEAD = re.compile(r"^(?:#+\s+(.*)|(?:\s*[-*]\s+)?\*\*([^*\n]+)\*\*.*)$")
+COUNT_RE = re.compile(r"(?<![\d.\-~가-힣A-Za-z§/])(?<!최소 )(?<!최대 )(?<!(?<![가-힣])약 )(\d+|" + "|".join(KO_NUM) + r"(?=\s?(?:개|가지|종))|" + "|".join(k for k in KO_NUM if k != "열") + r")\s?(?:개|가지|종류?|축|렌즈|항목|원칙|층|칸)"   # '단계' 는 뺀다 — '2단계 실행' 은 개수가 아니라 순서다
+                      r"(?![\d+~]|\s*(?:이상|이하|이내|내외|정도|초과|미만|\+))"
+                      r"(?=(?:를|을|의|은|는|이|가|로|으로|와|과|만|도|다|이다|뿐(?:이다)?)?(?![가-힣]))")   # 단위 뒤는 조사까지다 — '2 종료' · '3개월' 은 개수가 아니다
+COUNT_DOCS = ("guides/*.md", "skills/*/references/*.md", "docs/*.md")   # 운영 문서에 더해 읽는다
+LIST_ITEM = re.compile(r"^(\s*)(?:[-*]|\d+[.)])\s")
+# 등록 표 한 행 — `| EXP-5.8-4 | §5.8 ④ … | 중단 |`. 절 번호 · 동그라미 번호 · 스킬 이름이 문서가 실험을 가리키는 꼴이다
+EXP_ROW = re.compile(r"^\| (EXP-[\w.-]+) \| §(\d+\.\d+)(?: ([①-⑳]))?(?: (fz-[a-z-]+))?[^|]*\| (\S+) \|", re.M)
+EXP_REF = re.compile(r"§(\d+\.\d+)(?: ?([①-⑳]))?(?: ?의)?(?: (fz-[a-z-]+))?")
+EXP_ID = re.compile(r"\bEXP-[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")   # 조사가 바로 붙어도 ID 만 읽는다
+EXP_WRITE = re.compile(r"기록(?:한다|하고|하며|해|하라)|적는다|적어|적고|남긴다|남기고|누적한다|누적하고|append|sink|gated by")   # 결과를 쌓으라는 말
+EXP_TOPIC = re.compile(r"기록|측정|수집|누적|관찰|로그")   # 이름만 든 꼴(`지표 기록: …`) — 읽으라는 말이 함께 없을 때만 지시다
+EXP_READ = re.compile(r"(?<![가-힣])본다|참고한다|참조한다|읽는다")
+EXP_NOT = re.compile(r"(?:(?:기록|관측|행)(?:을|은|는) (?:더는? )?)?(?:붙이|기록하|적|남기|누적하|쌓)지 않\S*|(?:§\d+\.\d+(?: [①-⑳])? (?:\S+ )?)?기록을 대체\S*")   # 하지 말라는 구절 · 대체된 절 — 줄을 면제하지 않고 이 구절만 뺀다(같은 줄에 지시가 있을 수 있다)
+EXP_PAST = re.compile(r"과거 데이터|이력이다|이력으로|중단(?:된|한) (?:실험|절|표|행|항목)|중단(?:됐|했)")   # 끝난 실험을 설명하는 문장 — '실패면 중단한다' · '중단된 세션' 은 다른 일이다
+CITED = re.compile(r"\[(?:verified|외부|미검증)[^\]]*\]")   # 출처 표기 — 근거를 든 것이지 기록하라는 말이 아니다
+JS_COMMENT = re.compile(r"(?:^|\s)//(.*)")
+BARE_JS = re.compile(r"(?<![\w/.\-{}$*])([a-z][\w-]+\.md)\b", re.A)   # 워크플로 주석의 맨 파일 이름 — 경계는 ASCII 로 본다(한글 조사도 \w 다)
+BARE_CANON = re.compile(r"(?:정본|canonical)[^|`\n]{0,12}`?(?<![\w/.\-{}$*>])([a-z][\w-]+\.md)\b|(?<![\w/.\-{}$*>])([a-z][\w-]+\.md)`?\s?(?:이|가|은|는) 정본", re.A)   # 문서가 정본이라고 든 맨 파일 이름(두 어순)
+ARTIFACT_DOC, ARTIFACT_ROW = "modules/context-artifacts.md", re.compile(r"^[│ ]*[├└]── ([\w-]+\.md)\b", re.M)   # 작업 폴더 산출물 — 이 트리에 없는 것이 정상이다. 이름은 정본 문서의 폴더 그림에서 읽는다
+WORK_FILES = {"review-surface.md", "plan-light.md", "requirement.md", "intent-context.md", "review-perspective.md"}   # 그 그림에 없는 산출물
+VERSIONED = re.compile(r"(?:plan-v|step-)\d+\.md")   # 차례가 붙는 산출물
 WF_CALL = re.compile(r"Workflow\(\{ *scriptPath")   # 워크플로 호출 지시 — 이 꼴이 적힌 문서는 반환 뒤 심볼 도구 점검 줄을 함께 둔다
 SWARM_PROSE = re.compile(r"`workflows/swarm\.js` (?:를[^\n]*?부른다|조각으로 돌린다)")   # 문장 swarm 호출 — 호출 줄은 정본 절에 두고 소비 문서는 문장으로 부른다
 SWARM_POINTER = ("심볼 도구 점검", "공용 읽기 전용 swarm 절")   # 정본 절 포인터 줄 — 두 낱말이 한 줄에 있으면 반환 뒤 점검을 정본 절의 줄에 맡긴 것이다
@@ -148,11 +173,42 @@ def lint_module_size(root):
     return fail, f"모듈 {len(mods)} · SKILL {len(skills)}" + (f" · 경고 {len(warn)}: " + "; ".join(warn[:3]) if warn else "")
 
 
+def _stopped_refs(line, rows):
+    """한 줄이 가리키는 실험이 등록 표에서 전부 중단이면 그 표기들. 절 하나에 진행 중인 행이 섞이면 어느 행인지 모르므로 넘긴다."""
+    line = EXP_NOT.sub(" ", CITED.sub(" ", line))
+    if (EXP_PAST.search(line) and not EXP_WRITE.search(line)) or not (EXP_WRITE.search(line) or (EXP_TOPIC.search(line) and not EXP_READ.search(line))):
+        return []
+    out = [x for x in EXP_ID.findall(line) if any(r[0] == x and r[4] == "중단" for r in rows)]
+    for m in EXP_REF.finditer(line):
+        num, circle, skill = m.groups()
+        if not circle and "experiment-log" not in line:
+            continue   # 다른 문서의 절 번호다
+        near = [r for r in rows if r[1] == num and (not circle or r[2] == circle)]
+        cand = [r[4] for r in near if not skill or r[3] == skill or not any(x[3] for x in near)]   # 스킬로 나뉘지 않은 절이면 뒤에 붙은 스킬 이름은 실험을 고르지 않는다
+        if cand and set(cand) == {"중단"}:
+            out.append(m.group(0))
+    return out
+
+
 def lint_broken_refs(root):
     files = _files(root, OPERATIVE)
     if not files:
         return None, "운영 문서 0개"
     v, n = [], 0
+    log = os.path.join(root, "experiment-log.md")
+    rows = EXP_ROW.findall(_read(log)) if os.path.isfile(log) else []
+    if os.path.isfile(log) and not rows:
+        v.append("experiment-log.md: 등록 표를 읽지 못했다 — 중단한 실험을 가리는지 판정할 수 없다")
+    names = {os.path.basename(p) for p in _files(root, ("**/*.md",)) if not os.path.relpath(p, root).startswith("tests" + os.sep)} | WORK_FILES   # 시험 자료의 같은 이름은 문서가 아니다
+    doc = os.path.join(root, ARTIFACT_DOC)
+    names |= set(ARTIFACT_ROW.findall(_read(doc))) if os.path.isfile(doc) else set()
+    for p in files + _files(root, ("workflows/*.js",)):
+        for i, line in enumerate(_read(p).split("\n"), 1):
+            at = f"{os.path.relpath(p, root)}:{i}"
+            note = JS_COMMENT.search(line) if p.endswith(".js") else None   # 코드의 문자열(산출물 이름 등)은 문서 참조가 아니다
+            bare = [a or b for a, b in BARE_CANON.findall(line)] if not p.endswith(".js") else BARE_JS.findall(note.group(1)) if note else []
+            v += [f"{at}: 이 트리에 없는 파일 이름 {x}" for x in bare if x not in names and not VERSIONED.fullmatch(x)]
+            v += [f"{at}: 중단한 실험 {x} 에 기록하라고 적는다(등록 표 experiment-log.md)" for x in _stopped_refs(line, rows)]
     for p in files:
         for i, line in enumerate(_read(p).split("\n"), 1):
             for m in REF_RE.finditer(line):
@@ -166,31 +222,60 @@ def lint_broken_refs(root):
                 missing = [x for x in names if x not in body]
                 if missing:
                     v.append(f"{os.path.relpath(p, root)}:{i}: '{missing[0]}' 이 {m.group('file')} 에 없다 — 앵커 없는 산문 참조")
-    return v, f"산문 참조 {n}건"
+    return v, f"산문 참조 {n}건 · 실험 등록 {len(rows)}행"
+
+
+def _block_size(lines, i):
+    """i 뒤 세 줄 안(다음 제목 전)에서 시작하는 표의 행 수 · 바로 이어진 목록의 최상위 항목 수 → (이름, 수). 둘 다 아니면 None.
+    표는 앞에 설명 줄이 끼어도 본다. 글머리표 안의 머리말은 표만 본다 — 딸린 목록은 항목이 아니라 설명일 수 있다."""
+    own = LIST_ITEM.match(lines[i])
+    def other(q):   # 다음 제목 · 다음 굵은 머리말 · 형제 글머리표 — 그 뒤의 표는 남의 것이다
+        m = LIST_ITEM.match(q)
+        return q.startswith(("#", "**")) or bool(own and m and len(m.group(1)) <= len(own.group(1)))
+    near = list(itertools.takewhile(lambda k: not other(lines[k]), range(i + 1, min(i + 4, len(lines)))))
+    j = next((k for k in near if lines[k].lstrip().startswith("|")), None)
+    if j is None and lines[i].startswith(("#", "**")):
+        j = next((k for k in near if lines[k].strip()), None)
+    if j is None:
+        return None
+    if lines[j].lstrip().startswith("|"):
+        if j + 1 >= len(lines) or not re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[j + 1]):
+            return None
+        end = next((k for k in range(j + 2, len(lines)) if not lines[k].lstrip().startswith("|")), len(lines))
+        return "표", end - j - 2
+    first = LIST_ITEM.match(lines[j])
+    if not first:
+        return None
+    n, blank = 0, False
+    for q in lines[j:]:
+        m = LIST_ITEM.match(q)
+        if m and len(m.group(1)) == len(first.group(1)):
+            n += 1
+        elif q.startswith(("#", "**")) or (blank and q.strip() and len(q) - len(q.lstrip()) <= len(first.group(1))):
+            break   # 목록 밖의 본문 · 다음 머리말 — 빈 줄 없이 이어진 보통 줄은 앞 항목의 계속이다
+        blank = not q.strip()
+    return "목록", n
 
 
 def lint_count_mismatch(root):
-    files = _files(root, OPERATIVE)
+    files = _files(root, OPERATIVE + COUNT_DOCS)
     if not files:
         return None, "운영 문서 0개"
     v, n = [], 0
     for p in files:
-        lines = _read(p).split("\n")
+        lines = fz_readers.outside_fences(_read(p)).split("\n")   # 울타리 안은 빈 줄이다
         for i, line in enumerate(lines):
-            m = COUNT_RE.search(line)
+            head = COUNT_HEAD.match(line)
+            m = (list(COUNT_RE.finditer(head.group(1) or head.group(2))) or [None])[-1] if head else None
             if not m:
                 continue
-            j = next((k for k in range(i + 1, min(i + 4, len(lines))) if lines[k].lstrip().startswith("|")), None)
-            if j is None or j + 1 >= len(lines) or not re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[j + 1]):
+            block = _block_size(lines, i)
+            if block is None:
                 continue
             n += 1
-            rows = 0
-            for k in range(j + 2, len(lines)):
-                if not lines[k].lstrip().startswith("|"):
-                    break
-                rows += 1
-            if rows != int(m.group(1)):
-                v.append(f"{os.path.relpath(p, root)}:{i + 1}: '{m.group(1)}개 {m.group(2)}' 인데 표는 {rows}행")
+            want = KO_NUM.get(m.group(1)) or int(m.group(1))
+            if block[1] != want:
+                v.append(f"{os.path.relpath(p, root)}:{i + 1}: '{line.strip()[:60]}' 인데 {block[0]} 항목은 {block[1]}개")
     return v, f"개수 머리말 {n}건"
 
 
@@ -413,6 +498,60 @@ def self_test():
                    "impl-only": ("agents/decl.md", {"agents/decl.md": sym_agent("mcp__plugin_fz_serena__find_declaration", "")}),
                    "no-tools-line": ("agents/notools.md", {"agents/notools.md": "---\nname: n\nmodel: sonnet\n---\n\n## Role\n\nr\n"}),
                    "tools-in-body": ("agents/bodytools.md", {"agents/bodytools.md": "---\nname: b\nmodel: sonnet\n---\n\ntools: mcp__plugin_fz_serena__find_symbol\n"})}
+    # broken-refs · count-mismatch 의 넓힌 꼴 — 셀마다 그 파일 이름이 위반 줄에 있어야 한다. 통과 쪽은 clean 이 품는다
+    clean["experiment-log.md"] = "| EXP-9.1 | §9.1 끝난 실험 | 중단 | - |\n| EXP-9.2-1 | §9.2 ① 도는 실험 | 진행 | - |\n| EXP-9.2-2 | §9.2 ② 끝난 실험 | 중단 | - |\n"
+    clean["workflows/w.js"] = "// 규칙은 m.md 가 든다 · 산출물 review-surface.md · §9.2 ① 측정 · §9.1 은 다른 문서의 절\nconst out = 'gone.md'\n"
+    clean[mod + "e.md"] = ("지표를 `experiment-log.md` §9.2 표에 한 행 적는다\n`experiment-log.md` §9.1 의 관측 기록은 과거 데이터로만 남는다\n정본: `m.md`\nEXP-9.2-2 에는 관측을 기록하지 않는다\n`experiment-log.md` §9.1 의 관측 기록을 참고한다\n측정 결과는 `experiment-log.md` §9.1 을 본다\n관측 10회 기록부터 판정한다(`experiment-log.md` §9.1 손 기록을 대체)\n"
+                               "읽을 곳은 `experiment-log.md` §9.1 이다\n반박 근거 [verified: experiment-log.md §9.1 관측 기록] 를 든다\n\n**2개 절차**\n\n- 하나\n이어진 줄\n- 둘\n"
+                           "**두 가지 갈래**:\n\n- 하나\n  - 속 항목\n- 둘\n```\n- 울타리 속\n```\n\n본문 **3개 파일** 을 읽는다\n| a |\n|---|\n| 1 |\n\n### 3개 이상 고른다\n\n- 하나\n\n## 2단계 실행\n\n- 순서다\n"
+                           "### Phase 2 종료 조건\n\n- 하나\n\n**3개월 무관측 처분**:\n- 하나\n\n### 열 항목\n\n- 하나\n\n### 의문점 (최소 1개 필수)\n\n- 하나\n- 둘\n\n### 요약 (3개 이내)\n\n- 하나\n\n"
+                           "### 3개 원칙\n\n### 다음 절\n| a |\n|---|\n| 1 |\n\n- **2개 갈래** 설명\n- 형제 항목\n\n- **3개 갈래** 설명\n  - 딸린 메모\n\n"
+                           "- **3개 렌즈** 로 본다\n- **반환 꼴**:\n  | a |\n  |---|\n  | 1 |\n\n**3개 렌즈** 로 본다\n\n**반환 꼴**\n| a |\n|---|\n| 1 |\n\n"
+                           + "".join(f"### {x}\n\n- 하나\n\n" for x in ("약 3개를 고른다", "최대 3개", "3개 이하", "3개 초과", "3개 미만", "3개까지", "3개마다", "3개씩", "3개 내외", "3개 정도", "3개+"))
+                           + "`experiment-log.md` §9.1 에는 기록을 남기지 않는다\n`experiment-log.md` §9.1 에는 더 누적하지 않는다\n`experiment-log.md` §9.1 의 누적 표는 이력이다\n"
+                           "`experiment-log.md` §9.1 기록은 중단된 실험의 것이다\n계획 정본은 `plan-final.md` 다\n계획 초안의 정본은 `plan-v2.md` 다\n"
+                           "`experiment-log.md` §9.1 은 중단한 실험의 기록이다\n`experiment-log.md` §9.1 측정은 7월에 중단했다\n`experiment-log.md` §9.1 측정은 중단됐다\n"
+                           "`experiment-log.md` §9.1 에 남긴 기록은 과거 데이터다\n`experiment-log.md` §9.1 에 누적한 기록은 이력으로 남는다\n"
+                           "`experiment-log.md` §9.1 에 기록은 남기지 않는다\n`experiment-log.md` §9.1 에는 기록을 더는 남기지 않는다\n"
+                           "측정 규약은 `experiment-log.md` §9.1 을 참조한다\n측정 규약은 `experiment-log.md` §9.1 에서 읽는다\n")
+    clean["modules/context-artifacts.md"] = "```\nplan/\n├── plan-final.md\n```\n"
+    more = {"broken-refs-stopped-experiment": (mod + "s.md", "지표를 `experiment-log.md` §9.1 표에 한 행 적는다\n"),
+            "broken-refs-stopped-by-id": (mod + "s.md", "`EXP-9.2-2` 에 관측을 기록한다\n"),
+            "broken-refs-stopped-id-with-particle": (mod + "s.md", "관측을 EXP-9.2-2에 기록한다\n"),
+            "broken-refs-stopped-beside-replace": (mod + "s.md", "새 결과를 `experiment-log.md` §9.1 에 기록하고 임시 로그를 대체한다\n"),
+            "broken-refs-stopped-replacing-old": (mod + "s.md", "`experiment-log.md` §9.1 에 새 결과를 기록하고 옛 기록을 대체한다\n"),
+            "broken-refs-stopped-with-reason": (mod + "s.md", "관측은 `experiment-log.md` §9.1 에 기록한다 — 기록하지 않으면 판정할 수 없다\n"),
+            "broken-refs-stopped-with-format": (mod + "s.md", "`experiment-log.md` §9.1 에 기록한다(형식은 앞 절을 참고한다)\n"),
+            "broken-refs-stopped-label": (mod + "s.md", "**지표 기록**: 세션당 1행 → `experiment-log.md` §9.1 표\n"),
+            "broken-refs-stopped-in-workflow": ("workflows/x.js", "// §9.2 ② 측정 배선\n"),
+            "broken-refs-gone-name-in-workflow": ("workflows/x.js", "// 규칙은 gone.md 가 든다\n"),
+            "broken-refs-gone-name-with-particle": ("workflows/x.js", "// 규칙은 gone.md가 든다\n"),
+            "broken-refs-gone-canonical-after": (mod + "s.md", "등급 규칙은 `gone.md` 가 정본이다\n"),
+            "broken-refs-stopped-other-stop-word": (mod + "s.md", "`experiment-log.md` §9.1 에 기록한다 — 3회 실패면 중단한다\n"),
+            "broken-refs-stopped-with-stop-condition": (mod + "s.md", "`experiment-log.md` §9.1 누적 로그 — 3회 연속 실패면 중단한다\n"),
+            "broken-refs-stopped-with-stopped-word": (mod + "s.md", "중단된 세션도 `experiment-log.md` §9.1 에 기록한다\n"),
+            "broken-refs-stopped-circle-no-space": (mod + "s.md", "판정을 `experiment-log.md` §9.2② 에 기록한다\n"),
+            "broken-refs-gone-canonical": (mod + "s.md", "### 등급 (canonical: gone.md — 이 표)\n"),
+            "broken-refs-unreadable-log": ("experiment-log.md", "표 없음\n"),
+            "broken-refs-stopped-with-other-skill": (mod + "s.md", "지표를 `experiment-log.md` §9.1 의 fz-x 행에 기록한다\n"),
+            "broken-refs-stopped-table-with-order": (mod + "s.md", "중단된 실험 표인 `experiment-log.md` §9.1 에 새 관측을 기록한다\n"),
+            "broken-refs-stopped-noun-ending": (mod + "s.md", "중단된 세션도 세션당 1행 → `experiment-log.md` §9.1 표에 기록\n"),
+            "count-mismatch-word-ending-yak": (mod + "s.md", "**제약 5개**:\n\n- 하나\n"),
+            "count-mismatch-ten": (mod + "s.md", "### 열 가지 원칙\n\n- 하나\n"),
+            "count-mismatch-copula": (mod + "s.md", "**출력은 5종이다**\n\n- 하나\n"),
+            "count-mismatch-last-number": (mod + "s.md", "### 2개 층의 4개 규칙\n\n- 하나\n- 둘\n"),
+            "count-mismatch-list": (mod + "s.md", "**3가지 절차**:\n\n1. 하나\n2. 둘\n"),
+            "count-mismatch-intro-line": (mod + "s.md", "**4개 렌즈**\n하나씩 띄운다.\n| a |\n|---|\n| 1 |\n"),
+            "count-mismatch-in-bullet": (mod + "s.md", "- **3개 렌즈**\n  | a |\n  |---|\n  | 1 |\n"),
+            "count-mismatch-unit-particle": (mod + "s.md", "### 5항목을 적는다\n\n- 하나\n"),
+            "count-mismatch-korean": ("guides/s.md", "**세 축 비교**\n\n| a |\n|---|\n| 1 |\n"),
+            "count-mismatch-references": ("skills/s/references/r.md", "**6개 렌즈** (근거)\n\n| a |\n|---|\n| 1 |\n| 2 |\n")}
+    for k, (named, text) in more.items():
+        name = next(x for x in LINTS if k.startswith(x))
+        with tempfile.TemporaryDirectory() as d:
+            _mk(d, {**clean, named: text})
+            st, v, _ = run(d, only=name)[name]
+            case(k, st == "FAIL" and len(v) == 1 and v[0].startswith(named + ":"), f"state {st} · {v[:2]}")
     with tempfile.TemporaryDirectory() as d:
         _mk(d, clean)
         res = run(d)
