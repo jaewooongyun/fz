@@ -1,6 +1,6 @@
 # 교차 검증 주입 전략
 
-> **Sources (last audited: 2026-09-25 — 모델 사실 축: Opus 5.5 상속·think-carefully 권고 1문단 · 원칙 A3 에 2607.08065 · 교차 검증 대상 GPT 표기만 대조. 나머지는 2026-07-25 대조 그대로):** `guides/llm-references.md` §1 정본 대조 완료 (Opus 5 "검증 지시 삭제" 지침 대비 게이트 존치 경계 성문화 포함).
+> **Sources (last audited: 2026-12-23 — Opus 5 · 5.6 프롬프팅 가이드의 검증 지시 문장, 원칙 A3 와 외부 모델 근거 논문의 초록만 대조. Opus 5.5 문단은 2026-09-25, 나머지는 2026-07-25 대조 그대로):** 모델 사실의 정본은 `guides/llm-references.md` §1 이다.
 >
 > fz Phase 3에서 파이프라인에 검증 게이트를 자동 삽입. 모든 모드에서 최소한의 검증 보장.
 > 핵심 원칙: GPT 사용 여부가 GPT 단계를 정한다 — 켠 세션이면 코드/계획 생산에 GPT CLI 가 light · full 모두 필수 참여(full = Claude 에이전트 N + GPT 1 · light = Lead + GPT 1), 끈 세션 · CLI 없음이면 두 모드 모두 `[GPT 미사용 — 사유]` 표기(`modules/gpt-strategy.md` § GPT 미사용 · `modules/mode-gate.md` § GPT 는 모드와 독립). 탐색 파이프라인(fz-search)에는 GPT 단계가 없다 — fz-discover 는 `--deep` 일 때 GPT verify(명시 플래그)다. 단계마다 실행 여부는 직전 `gpt-choice.sh decide` 한 줄이 정한다 — 켬이면 필수 · 명시 플래그 · 명시 호출 구분의 정본은 `modules/gpt-strategy.md` § 단계 실행 판정.
@@ -102,9 +102,9 @@ ICLR 2025 Blogposts: Debate 효과 대부분이 **majority voting**으로 환원
 
 ## 검증 게이트 자동 삽입 규칙
 
-> ⚠️ **Opus 5 경계선 (2026-07-25) — 이 게이트들은 존치한다.** Opus 5 공식 프롬프팅 가이드는 *검증 지시를 삭제하라*고 명시한다("include a final verification step" / "use a subagent to verify" / "double-check your answer" → 제거 시 *"no loss in quality"*) [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5]. 그러나 **삭제 대상은 *모델에게 자기 작업을 재확인시키는 프롬프트 문구*** 다.
+> ⚠️ **Opus 5 경계선 (2026-07-25) — 이 게이트들은 존치한다.** Opus 5 공식 프롬프팅 가이드는 *검증 지시를 삭제하라*고 명시한다("include a final verification step" / "use a subagent to verify" / "double-check your answer" → 제거 시 *"no loss in quality"*) [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23]. 원문은 모델에게 자기 작업을 재확인시키는 문구뿐 아니라 **별도 검증 단계를 더하는 옛 하네스 발판도 대상**이라고 적는다(*"legacy harness scaffolding that adds separate verification steps"*). fz 는 아래 이유로 게이트를 존치하되 ②③ 은 효과로 판정한다.
 >
-> ⚠️ **Opus 5.5 (2026-09-25) — 이 방침을 뒤집지 않는다(상속).** *"Existing Claude Opus 5 prompts should perform well without changes, and the patterns in Prompting Claude Opus 5 remain a reasonable starting point."* 5.5 가 새로 권하는 것은 chat 시스템 프롬프트의 think-carefully 문구 제거다 — *"In chat applications, if your system prompt contains instructions that tell Claude to think carefully before answering, consider removing them for Claude Opus 5.5."* 이것도 **모델에게 주는 문구**가 대상이고, 아래 결정론적 게이트·이종 검증자와는 무관하다 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5]
+> ⚠️ **Opus 5.5 (2026-09-25) — 이 방침을 뒤집지 않는다(상속).** *"Existing Claude Opus 5 prompts should perform well without changes, and the patterns in Prompting Claude Opus 5 remain a reasonable starting point."* 5.5 가 새로 권하는 것은 chat 시스템 프롬프트의 think-carefully 문구 제거다 — *"In chat applications, if your system prompt contains instructions that tell Claude to think carefully before answering, consider removing them for Claude Opus 5.5."* 이것도 **모델에게 주는 문구**가 대상이고, 아래 결정론적 게이트·이종 검증자와는 무관하다 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5]. **Opus 5.6** 도 5.5 프롬프트를 그대로 쓰고 관찰한 문제만 고치라고 하며, 검증 게이트를 빼라는 새 권고는 없다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]
 >
 > 아래 게이트는 성격이 다르다 — **① 하네스가 실행하는 결정론적 oracle**(build·enforcement·implication-scan: 모델 판단이 아니라 도구 실행) **② 이종 모델 교차검증**(gpt check/verify: 동종 self-eval이 못 잡는 blind-spot) **③ 다른 관점의 독립 분석**(direction challenge, review-arch/quality). 셋 다 자기재확인이 아니므로 **일괄 제거 금지**. 단 존치 근거의 종류가 다르다 — ①은 결과가 결정적이라 비용만 보면 되고, ②③은 모델을 한 번 더 부르는 단계라 **개별 존치를 효과로 판정**한다: 단계별 검증된 발견(critical·major)을 `run_metrics.py end` 의 `--gate-issues` · `--findings` 로 남기고(`modules/mode-gate.md`), 발견 0 이 이어지는 단계는 축소 후보로 올린다 — 후보로 올리는 표본 기준은 그 모듈의 리포터 줄이고, 줄일지는 오탐과 비용을 함께 보고 정한다(두 인자는 발견 수만 남긴다).
 >
@@ -146,10 +146,10 @@ TEAM 모드에서는 review-arch/review-quality가 팀 에이전트로 독립 �
 ## 외부 모델 포함 원칙 (GPT 켬이면 필수)
 
 > 핵심: GPT 를 켠 세션이면 코드/계획 생산에 GPT 필수 — light · full 같다(TEAM = Claude 에이전트(N) + GPT(1)). 끈 세션 · CLI 없음이면 `modules/gpt-strategy.md` § GPT 미사용(표기만). 단계 직전 판정은 같은 파일 § 단계 실행 판정(`gpt-choice.sh decide`).
-> **A3 (동종 합의 ≠ 독립검증)**: 동종 모델 에이전트 N명의 합의는 독립 검증이 아니다 — 같은 맹점을 공유하고 wrong-majority에 conform한다(debate ceiling). cross-model(GPT) 체크 후에만 합의를 신뢰하고, lone correct dissent를 majority보다 우선 검토한다 [verified: arxiv 2503.13657 MAST — inter-agent misalignment]. 교차 모델 합의도 정확성의 증거는 아니다 — *"Agreement is not accuracy: a model can agree with itself, and different models can agree with each other, out of shared bias"*, 합의는 약한 양의 예측자(rho 0.20~0.59) [arxiv 2607.08065, arxiv preprint 2026-07] → GPT 동의는 판정이 아니라 **대조할 근거**로 읽는다. (memory 23차 — self-review blind spot, cross-model이 마지막 안전판)
+> **A3 (동종 합의 ≠ 독립검증)**: 동종 모델 에이전트 N명의 합의는 독립 검증이 아니다 — 같은 맹점을 공유하고 wrong-majority에 conform한다(debate ceiling) [미검증: 초록에 없다]. cross-model(GPT) 체크 후에만 합의를 신뢰하고, lone correct dissent를 majority보다 우선 검토한다. 교차 모델 합의도 정확성의 증거는 아니다 — *"Agreement is not accuracy: a model can agree with itself, and different models can agree with each other, out of shared bias"*, 합의는 약한 양의 예측자(rho 0.20~0.59) [verified: https://arxiv.org/abs/2607.08065v2 2026-12-23 — arxiv preprint 2026-07 · 초록]. 에이전트 사이의 어긋남은 멀티에이전트 실패의 세 범주 가운데 하나다 [verified: https://arxiv.org/abs/2503.13657v3 2026-12-23 — MAST 초록] → GPT 동의는 판정이 아니라 **대조할 근거**로 읽는다. (memory 23차 — self-review blind spot, cross-model이 마지막 안전판)
 > 근거:
-> - X-MAS(arxiv 2505.16997) — **이종 모델 조합이 동종보다 우수** (MATH +8.4%, AIME +47% 성능 향상). `[verified: 2차 research, 논문 abstract 확인 2026-04-21]`
-> - VeriGuard(arxiv 2510.05156) — **dual-stage verification** (Pre-action Gate + Runtime Gate 이중 구조)이 단일 검증보다 우수. fz의 ✓ stress-test + ✓ gpt check 2단계와 구조적 정합
+> - X-MAS(arxiv 2505.16997) — **이종 모델 조합이 동종보다 우수** (MATH 최대 +8.4% — chatbot 전용 구성 · AIME +47% — chatbot 과 reasoner 를 섞은 구성) [verified: https://arxiv.org/abs/2505.16997v1 2026-12-23 — 초록]
+> - VeriGuard(arxiv 2510.05156) — **dual-stage verification** — 오프라인에서 정책을 검증하고, 실행 전에 행동마다 감시하는 두 단계 구조(단일 검증과 견준 결과는 초록에 없다) [verified: https://arxiv.org/abs/2510.05156v1 2026-12-23 — 초록]. fz의 ✓ stress-test + ✓ gpt check 2단계와 구조적 정합
 
 | 스킬 | GPT | GPT 스킬 |
 |------|-------|-----------|
@@ -162,7 +162,7 @@ TEAM 모드에서는 review-arch/review-quality가 팀 에이전트로 독립 �
 
 ---
 
-> 이론 근거: VeriGuard dual-stage verification + MAR (arxiv 2512.20845) 역할 분리 — generator와 verifier 모델/역할이 다를 때 false positive/negative 모두 감소.
+> 이론 근거: MAR — 여러 페르소나 토론자가 만든 반성이 단일 LLM 의 반성보다 정확도가 높았다(HotPotQA 47% EM · HumanEval 82.7%) [verified: https://arxiv.org/abs/2512.20845v2 2026-12-23 — 초록].
 
 ## Cross-Model Verification (2-Model)
 

@@ -1,6 +1,6 @@
 # System Reminders Policy
 
-> **Sources (last audited: 2026-09-21 — **인용 정합 축**(arxiv ID 형식 56종 이상 0 · 교차 파일 주장 일치 · 레지스트리 등재)):** arxiv 2603.05344(OpenDev) · 2510.07777. ⛔ **원문 재조회는 포함하지 않았다** — 외부 페이지가 바뀌었는지는 이 감사의 범위 밖이다.
+> **Sources (last audited: 2026-12-23 — '턴 주기 리마인더' 줄의 호스트 동작만 공식 페이지와 대조. 논문은 2026-09-21 인용 형식 확인 그대로):** arxiv 2603.05344(OpenDev) · 2510.07777.
 
 > Instruction fade-out 대응. 20-30턴 후 시스템 프롬프트 지침이 약해지는 현상을 완화한다.
 > 출처: OpenDev 논문 (arxiv 2603.05344), Anthropic Harness Design (2026.03), Drift No More — Context Equilibria (arxiv 2510.07777) — reminder injection 효과 실증
@@ -9,7 +9,7 @@
 ## 원칙
 
 - **이벤트 기반 우선**: 불필요한 노이즈 방지. 조건 충족 시에만 리마인더 주입.
-- **턴 주기 리마인더는 두지 않는다**: 호스트가 세션 시작 · compact 뒤 CLAUDE.md 를 다시 주입하고 편집 전 Read 를 도구 오류로 강제한다 — 같은 규칙을 30턴마다 되뇌는 자기 주입은 31일 121개 fz 세션에서 한 번도 발화하지 않았다(H2-5 · 2026-11-01).
+- **턴 주기 리마인더는 두지 않는다**: 호스트가 세션 시작에 CLAUDE.md 를 싣고, compact 뒤 프로젝트 루트 CLAUDE.md 와 경로 조건 없는 rules 를 다시 읽는다(부른 스킬 본문은 앞부분만 남을 수 있다) [verified: https://code.claude.com/docs/en/context-window 2026-12-23]. 편집 전 Read 는 호스트가 늘 막아 주지 않는다 — 현행 모델(Fable 5.2 · Opus 5.6 등)은 Read 도구가 있고 읽는 데 권한 질문이 필요 없으면 읽지 않은 파일도 고칠 수 있다 [verified: https://code.claude.com/docs/en/tools-reference 2026-12-23]. 읽고 고치기는 fz 규칙이 맡는다. 같은 규칙을 30턴마다 되뇌는 자기 주입은 31일 121개 fz 세션에서 한 번도 발화하지 않았다(H2-5 · 2026-11-01).
 - **default + exception**: 강제 규칙이 아닌 기본 휴리스틱. urgency 등 예외 시 비활성 가능.
 
 ## 트리거 기반 리마인더

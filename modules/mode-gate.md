@@ -118,7 +118,7 @@ fz-fix `--files N` 의 단위 = 이번 code-pair 한 번이 고칠 소스 파일
 - 머리표: 모드 — 질문 도구의 header 칸에 이 글자 그대로 쓴다(붙인 GPT 질문은 제 머리표를 쓴다). 리포터(`scripts/fz_telemetry_report.py` § 10 질문)가 이 머리표로 모드 질문을 센다
 - 추천 light · 측정 불가는 묻지 않는다 — 통보 형식은 § 언제 묻나 5
 - peer-review 는 위험 카테고리(`risk.json` categories)를 질문에 보인다 — 위험한 PR 을 가볍게 보내는 선택이 보이게
-- `effort.override` 가 있으면 "워커 실효 effort = {override}(CLAUDE_CODE_EFFORT_LEVEL)" 를 덧붙인다
+- `effort.override` 가 있으면 "CLAUDE_CODE_EFFORT_LEVEL={override} 설정됨 — 워커의 실제 effort 는 transcript 로 확인" 을 덧붙인다
 
 ## 스킬별 light · full
 
@@ -143,9 +143,9 @@ light 는 새 모드가 아니라 각 스킬이 이미 가진 **Workflow 없는 
 
 - Workflow 를 부르는 모든 곳의 args 에 `effort` = `mode_gate.py lead-effort` 의 `effort.value` 를 넣는다. `value` 가 null 이면 넣지 않는다(워크플로 미지정 = `'xhigh'`)
 - 출처 순서: 세션 id 에 묶인 transcript 의 최신 assistant `effort` → env `CLAUDE_EFFORT`. 둘이 다르면 transcript 를 쓰고 결과 `note` 에 남는다
-- ⛔ effort 를 생략하면 워커는 세션 값이 아니라 모델 기본(Opus 5.5 = medium)으로 돈다 — 그래서 명시로 넘긴다(`guides/skill-authoring.md` §12)
-- `CLAUDE_CODE_EFFORT_LEVEL` 이 설정돼 있으면 콜 명시값보다 그것이 우선한다 — 결과 `override` 로 보인다(`guides/skill-testing.md`)
-- 한계: Lead 와 워커의 모델이 다르면 같은 수준 이름이 같은 사고량은 아니다(`guides/model-guide.md`). env `CLAUDE_EFFORT` 는 Bash 도구 서브프로세스 · 훅 명령이 시작될 때의 effort 설정값이다("Set automatically in Bash tool subprocesses and hook commands to the effort level setting when the subprocess starts" [verified: code.claude.com/docs/en/env-vars, 2026-11-16]). transcript 를 1순위로 두는 이유는 그것이 그 턴에 실제로 기록된 effort 이고 env 는 설정값이기 때문이다(둘이 다르면 transcript 를 쓴다)
+- ⛔ effort 는 늘 명시로 넘긴다(`guides/skill-authoring.md` §12) — 다른 모델의 워커는 세션 값을 물려받지 않는다. 직접 띄운 Agent 의 순서: `CLAUDE_CODE_EFFORT_LEVEL`(결과 `override`) → 호출 인자 → 정의 → 띄운 쪽 → `CLAUDE_CODE_SUBAGENT_EFFORT`
+- Workflow `opts.effort` 는 세션 값을 이긴다(실측 1회 · 그 밖의 겹침은 미측정). 근거: `guides/skill-testing.md`
+- 한계: Lead 와 워커의 모델이 다르면 같은 수준 이름이 같은 사고량은 아니다(`guides/model-guide.md`). env `CLAUDE_EFFORT` 는 Bash 도구 서브프로세스 · 훅 명령이 시작될 때의 effort 설정값이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]. transcript 를 1순위로 두는 이유는 그것이 그 턴에 실제로 기록된 effort 이고 env 는 설정값이기 때문이다(둘이 다르면 transcript 를 쓴다)
 - Lead 를 `xhigh` 아래로 내리면 워커도 내려간다. `experiment-log.md` §5.8 ⑥ 에 `high` 가 plan 에서 major 손실을 낸 기록이 있다
 
 ## 사용자 결정

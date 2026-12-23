@@ -635,9 +635,9 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 | 축 | 상태 (2026-09-18 실측) |
 |---|---|
 | 실행 경로 | **Workflow 전면 전환 완료** (Wave 1~4) — `workflows/*.js` 8개가 fan-out·수렴을 소유 |
-| `TeamCreate`/`TeamDelete`/`shutdown_request` | **도구 자체가 v2.1.178부터 부재** · fz 호출부 **0건** [`modules/governance.md` § Kill-Switch] |
+| `TeamCreate`/`TeamDelete` | **도구 자체가 v2.1.178부터 부재** · fz 호출부 **0건** [`modules/governance.md` § Kill-Switch]. `shutdown_request` 는 도구가 아니라 agent teams 용 `SendMessage` 메시지다(fz 는 agent teams 를 켜지 않는다) |
 | P2P `SendMessage` | 실행 경로 **0건**. 남은 언급은 금지문·역사 표기·전환 설명이다 |
-| 잔존 실행 지시 | **0건** — 2026-09-18 마지막 2곳 정정(`guides/skill-troubleshooting.md` §3.4 · `skills/fz-manage/prompts/generate_suggestion.md`). ⛔ 분모는 *실행 지시*다: `guides/harness-engineering.md` §8 의 P2P 프로토콜 블록은 아키텍처 **비교 분석**이라 이 분모 밖이며, 현재형 제목이 오독을 부르던 것을 같은 날 사료로 표기했다 |
+| 잔존 실행 지시 | **0건** — 2026-09-18 마지막 2곳 정정(`guides/skill-troubleshooting.md` §3.4 · `skills/fz-manage/prompts/generate_suggestion.md`). ⛔ 분모는 *실행 지시*다 |
 | 사료 | **2026-09-25 삭제** — 아래 결정 참조 |
 
 **결정 (2026-09-25, 사용자)**: 일몰 **완료**. 남아 있던 사료 보존 여부를 사용자가 "사료 삭제" 로 결정했고, 참조를 먼저 정리한 뒤(행별 원장 61행 — remove-ref·repoint·keep) 아래 6파일(701줄)을 지웠다. 라운드 의미론은 각 `workflows/*.js` 의 평탄화 구현이 대신한다.

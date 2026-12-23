@@ -1,6 +1,6 @@
 # L3 네이티브 에이전트 통합 정책
 
-> **Sources (last audited: 2026-09-25 — 모델 사실 축):** `guides/llm-references.md` §1 정본 대조 완료 (effort 값 선택 지침 Opus 5.5·Fable 5.1 반영 — :31 한 줄만 대조). 2026-11-16 — 모델 사실 축(Fable 5.2): 같은 지침 줄의 Lead 기본값 구절만 대조.
+> **Sources (last audited: 2026-12-23 — 스폰 규칙 5 의 모델 · effort 사실만 공식 페이지와 대조):**
 >
 > 선택 플러그인 `pr-review-toolkit`(공식 마켓플레이스) 에이전트 중 fz에 없는 고유 가치를 가진 에이전트만 선별 통합. 런타임 이름은 접두 꼴(`pr-review-toolkit:<이름>`)이고, 설치돼 있지 않으면 띄우지 않는다(스폰 규칙 6).
 > fz 커스텀 에이전트(L1)와 역할 중복 없이 보강 관점만 추가.
@@ -38,7 +38,7 @@
 2. **Background 스폰**: review에서 fz Workflow 와 병렬로 background 실행
 3. **결과 통합**: Lead가 L3 결과 수신 → Issue Tracker에 merge (fz 이슈와 동일 형식)
 4. **조건부 스폰**: 아래 조건 충족 시에만 스폰
-5. **모델·effort 명시**: L3 및 직접 Agent 스폰도 model 명시 의무 — 실질 분석·생산 관점은 `opus`, retrieval·breadth 성격은 `sonnet`, **effort 명시 필수** (미지정 시 모델은 부모 세션 모델 상속 · effort 는 메인 대화와 다른 모델이면 세션 값이 아니라 그 모델의 저장값 또는 기본값 — "use that model's saved effort level or its default, instead of the session's effort level" [verified: code.claude.com/docs/en/changelog, 2026-11-16]). Workflow 워커는 Lead 세션 effort 를 args 로 명시 전달한다(2026-10-19 — `modules/mode-gate.md` § effort). 값 선택: Opus 5.5 공식 기본은 `medium`(Opus 5 는 `high`), 탐색·retrieval 성격은 `low`/`medium`, demanding coding/agentic만 `xhigh` — ⛔ 이전 모델 값 재사용 말고 sweep 후 결정 [verified: platform.claude.com/docs/en/build-with-claude/effort]. 미측정 상태의 기본값은 현행(`xhigh`) 유지. Lead(`fable` alias → Claude Code v2.1.321 부터 Fable 5.2) 공식 출발점은 API 기본 `high`(Claude Code 모델 기본은 `medium`) [verified: platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2 + code.claude.com/docs/en/model-config] · 워커 Opus 5.5 공식 기본은 `medium`(Opus 5 는 `high`) [verified: platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5] — effort 이름이 모델마다 같은 사고량을 뜻하지 않으므로 승격 시 별도 sweep [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1].
+5. **모델·effort 명시**: L3 및 직접 Agent 스폰도 model 명시 의무 — 실질 분석·생산 관점은 `opus`, retrieval·breadth 성격은 `sonnet`, **effort 명시 필수**. 명시하지 않으면 모델은 `guides/model-guide.md` 의 '서브에이전트 모델 결정 순서' 로, effort 는 `modules/mode-gate.md` § effort 의 순서로 정해진다(`CLAUDE_CODE_EFFORT_LEVEL` 은 명시한 effort 보다도 앞선다). Workflow 워커는 Lead 세션 effort 를 args 로 명시 전달한다(2026-10-19 — 같은 절). 값 선택: 공식 기본은 Opus 5.6 · Sonnet 5.6 이 `medium` 이고, Lead Fable 5.2 는 API `high` · Claude Code `medium` 이다 [verified: https://platform.claude.com/docs/en/models/overview · https://code.claude.com/docs/en/model-config 2026-12-23]. 탐색·retrieval 성격은 `low`/`medium`. 품질이 유지되면 `low`, 얻는 품질이 비용만큼일 때만 더 높은 값을 쓴다 [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23]. ⛔ 같은 이름의 수준도 모델마다 사고량이 다르므로 이전 모델에서 고른 값을 다시 쓰지 말고 sweep 뒤에 정한다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]. 미측정 상태의 기본값 `xhigh` 는 fz 의 선택이며 5.6 에서 다시 잴 값이다.
 6. **설치 확인**: 스폰 직전 Agent 도구가 광고하는 agentType 목록에 접두 포함 이름(`pr-review-toolkit:<이름>`)이 그대로 있는지 본다. 없으면 그 다리를 건너뛰고 보고에 `[L3 생략 — pr-review-toolkit 없음]` 한 줄을 남긴다. fz-guard AG 는 채택 표와 「fz 에이전트 — Lead 가 직접 띄우는 셋」 표의 접두 포함 이름만 허용한다(접두 없는 같은 이름 · 다른 접두 · 그 밖의 `fz:` 에이전트는 경고)
 
 ### 스폰 조건
@@ -70,8 +70,8 @@ L3 에이전트 결과를 Issue Tracker에 통합할 때:
 
 L3 결과가 Workflow와 동시에 진행될 때의 피드백 흐름:
 
-1. L3: `Agent(run_in_background=true)` 스폰
-2. 결과 도착 시 Lead 수신
+1. L3: `Agent(run_in_background=true)` 스폰 — 배경 실행이 기본인 것은 아무 설정도 없을 때뿐이라(`web-fetch` 예외) 명시로 적는다. 배경에서는 MCP 도구는 그대로지만 내장 도구 일부가 빠진다(`Read` · `Grep` · `Glob` · `Bash` · `Edit` · `Write` 등은 남는다) [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]
+2. 완료 알림이 오면 Lead 가 결과를 받는다
 3. **다음 스테이지 invoke 전**: Lead가 `[L3 피드백]`을 **args/브리프에 주입**
    → 해당 렌즈 워커가 재분석 → severity 조정 + 연쇄 이슈 식별
 4. **이미 진행 중인 invoke**: Lead가 직접 Issue Tracker에 merge (반환 후 통합)

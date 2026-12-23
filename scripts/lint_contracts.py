@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent   # scripts/ → 플러그인 루�
 # ─────────────────────────────────────────────────────────────────────────────
 ITEMS = [
     # id,   판정자,          대상,        설명
-    ("1",  "DETERMINISTIC", "fz-*",      "YAML 필수 필드 (L1 공식 3 + L1 fz 정책 1 + L2 fz 정책 2) — 정본 modules/governance.md §스킬 최소 기준"),
+    ("1",  "DETERMINISTIC", "fz-*",      "YAML 필수 필드 (L1 fz 정책 4 + L2 fz 정책 2) — 정본 modules/governance.md §스킬 최소 기준"),
     ("2",  "SEMANTIC",      "fz-*",      "MCP 유효성 — allowed-tools의 MCP 도구 실존 (서버 상태 의존)"),
     ("3",  "DETERMINISTIC", "fz-*",      "provides/needs 충족 + DAG 사이클 부재"),
     ("4",  "DETERMINISTIC", "fz-*",      "intent-triggers 겹침 · 누수 — 합성 corpus(tests/fixtures/routing/intent-corpus/cases.tsv)의 필수 · 금지 라벨을 scripts/intent_route_probe.py 로 판정(F-528 — 임계를 문장 단언으로 정했다)"),
@@ -184,7 +184,7 @@ def fm_get(fm: dict, key: str, default=None):
     ⛔ 최상위 폴백을 지웠다: L2 fz 정책 키(`provides`·`needs`·`intent-triggers`)의 정본
        위치는 `metadata:` 하위 하나뿐이며, 최상위에 남은 키는 #1 에서 누락으로 잡힌다.
        정본 선언 = `modules/governance.md` § 스킬 최소 기준.
-    ⛔ L1 최상위 4키(공식 3 + fz 정책 `allowed-tools`)는 이 함수를 거치지 않는다 — `chk_1` 이 `fm` 최상위를 직접 본다.
+    ⛔ L1 최상위 4키(fz 정책)는 이 함수를 거치지 않는다 — `chk_1` 이 `fm` 최상위를 직접 본다.
     """
     return fm.get(NESTED_KEY, {}).get(key, default)
 

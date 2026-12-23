@@ -1,6 +1,6 @@
 # Context Artifact 관리
 
-> **Sources (last audited: 2026-09-25 — 모델 사실 축: Opus 5.5 1M 기본값·캐시 최소 prefix 두 줄만 대조, tokenizer 줄은 5.5 진술 부재로 2026-07-25 판 그대로):** `guides/llm-references.md` §1 정본 대조 완료 (Opus 5 1M context·tokenizer·프롬프트 캐시 최소 512 반영).
+> **Sources (last audited: 2026-12-23 — 컨텍스트 창 · 자동 압축 지점 · tokenizer · 캐시 최소 prefix · `/btw` · 파일시스템 인용만 각 줄의 공식 페이지와 대조):**
 >
 > 아티팩트를 파일로 기록한다. 대화 컨텍스트는 compact 시 손실되지만 파일은 남는다.
 
@@ -196,11 +196,11 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 ## Ephemeral vs Persistent (/btw 통합)
 
-> Anthropic: "/btw — dismissible overlay, never enters conversation history"
+> `/btw`: *"Ask a side question about the current session without adding to the conversation"* · *"It has no tool access"* [verified: https://code.claude.com/docs/en/commands · https://code.claude.com/docs/en/sub-agents 2026-12-23]
 
 | 질문 유형 | 도구 | 저장 | 예시 |
 |----------|------|------|------|
-| 일회성 지식 질문 | `/btw` | ❌ | "CurrentValueSubject와 @Published 차이?" |
+| 일회성 지식 질문(파일을 안 읽어도 되는 것) | `/btw`(도구 없음) | ❌ | "CurrentValueSubject와 @Published 차이?" |
 | 결정/제약 발견 | `/fz-discover` | ✅ | "이 패턴을 쓸지 말지 결정해야 해" |
 | 중간 확인 | `/fz-discover` | ✅ | "지금 구현 방향이 맞나 확인" |
 
@@ -218,9 +218,9 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 ## Artifact Token Budget
 
-> 현재 환경: **Lead = `fable` alias(Claude Code v2.1.321 부터 Fable 5.2 — fz 운용 선택)** · 워커(수행 에이전트)는 opus(=Opus 5.5, 2026-09-22~)/sonnet. 이전 Lead Fable 5.1·**Opus 5.5** 는 모두 1M context(Fable 5.2 의 컨텍스트 창은 2026-11-16 대조 범위 밖) — "The 1M token context window is the default, and a header sent for older models has no effect." [verified: platform.claude.com/docs/en/models/opus-5-5/migration-guide]. 티켓 폴더 파일 전략은 모델 무관 유지
-> ⚠️ **tokenizer**: 1.00-1.35x 토큰 증가 (pre-4.7 baseline, fz 자체 실측 미완료) `[미검증: fz 자체 count_tokens 측정 대기]`. **Opus 4.7/4.8/5 · Fable 5는 동일 tokenizer** → 이들 간 이전 시 토큰 수 거의 불변 [verified: claude-api 번들 스킬 — "same tokenizer as Opus 4.8"].
-> ℹ️ **프롬프트 캐시 최소 prefix**: Opus 5.5 = **512 tokens**, Opus 4.8 = 1024 — "The minimum cacheable prompt length on Claude Opus 5.5 is 512 tokens, down from 1,024 tokens on Claude Opus 4.8." [verified: platform.claude.com/docs/en/models/opus-5-5/migration-guide]. 짧은 artifact도 캐시 대상이 되므로 분할 전략 재검토 여지 있음.
+> 현재 환경: **Lead = `fable` alias(Claude Code v2.1.321 부터 Fable 5.2 — fz 운용 선택)** · 워커(수행 에이전트)는 opus(=Opus 5.6)/sonnet(=Sonnet 5.6) — 별칭의 예외는 `guides/llm-references.md` 머리. 현행 네 모델(Fable 5.2 · Opus 5.6 · Sonnet 5.6 · Haiku 5.5)은 모두 1M context 다 [verified: https://platform.claude.com/docs/en/models/overview 2026-12-23]. 티켓 폴더 파일 전략은 모델 무관 유지
+> ⚠️ **tokenizer**: **4.7 이후 모델(현행 네 모델 포함)은 동일 tokenizer** → 이들 간 이전 시 토큰 수 거의 불변. 그 전 모델보다는 같은 글이 약 30%, 많으면 약 35% 는다 [verified: https://platform.claude.com/docs/en/about-claude/pricing · https://platform.claude.com/docs/en/models/opus-5-6/migration-guide 2026-12-23] `[미검증: fz 자체 count_tokens 측정 대기]`.
+> ℹ️ **프롬프트 캐시 최소 prefix**: 현행 네 모델 모두 **512 tokens** [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-caching 2026-12-23]. 짧은 artifact도 캐시 대상이 되므로 분할 전략 재검토 여지 있음.
 > 원칙: 전체 artifact 로드 합계 ≤ 100K tokens. 나머지는 실행 working memory.
 > Context Rot 원칙(집중 > 분산)은 context 크기와 무관하게 동일 적용.
 
@@ -361,12 +361,12 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 ### 원칙: Context 여유 = 실행 품질
 
-auto-compact는 맥락 손실을 수반한다. 그래서 컨텍스트를 덜 채워 발동 자체를 줄인다. 1M까지 채우라는 뜻이 아니다.
+auto-compact는 맥락 손실을 수반한다. 그래서 컨텍스트를 덜 채워 발동 자체를 줄인다. 1M까지 채우라는 뜻이 아니다. 창은 1M 이어도 기본 자동 압축은 약 367K 토큰에서 돈다(v2.1.334+ · 더 늦는 예외 있음) — 위 저장 표의 'compact 위험' 도 이 지점이 기준이다. 확인은 `/autocompact` 로 하고, 저장한 값은 모델 판이 바뀌면 이어지지 않는다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23].
 
 ### Filesystem Discovery > Compaction (Anthropic 공식)
 
-> "Claude is effective at discovering state from filesystem. Sometimes better than relying on compacted context."
-> — Anthropic Claude Code Best Practices (2026)
+> *"Claude's latest models are extremely effective at discovering state from the local filesystem. In some cases, you might want to take advantage of this over compaction."*
+> [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices 2026-12-23]
 
 compact 후 복원은 context summary보다 **파일 Read가 더 정확**하다. 따라서:
 - L3(파일)가 canonical — 위치는 `index.md` 가 가리킨다

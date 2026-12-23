@@ -12,11 +12,11 @@ Every skill file begins with YAML frontmatter. All 10 fields are listed below.
 
 ```yaml
 ---
-name: fz-{name}                          # lowercase+hyphen, required (L1 공식)
-description: >-                           # required (L1 공식) — the most important field
+name: fz-{name}                          # lowercase+hyphen, 64자 이하 · 공식은 선택 · required (L1 fz 정책)
+description: >-                           # 공식은 권장 · required (L1 fz 정책) — the most important field
   {What it does} + {When to use} + {When NOT to use}.
   Bilingual keywords for matching.
-user-invocable: true|false               # required (L1 공식)
+user-invocable: true|false               # 공식은 선택 · required (L1 fz 정책)
 argument-hint: "[target] [--options]"     # optional
 allowed-tools: >-                         # 공식은 선택 · required (L1 fz 정책) — 부른 턴에만 유효한 사전 승인, comma-separated
   mcp__plugin_fz_serena__find_symbol,
@@ -33,7 +33,7 @@ disable-model-invocation: false          # true: 사용자 명시 호출만 허�
 ---
 ```
 
-> ⛔ **필수 필드 정본은 `modules/governance.md` § 스킬 최소 기준**이다 — L1(Claude Code 공식 3 + fz 정책 `allowed-tools` 1) + L2(fz 정책 2). 이 템플릿은 그 정본을 반영하며 재정의하지 않는다.
+> ⛔ **필수 필드 정본은 `modules/governance.md` § 스킬 최소 기준**이다 — L1(fz 정책 4) + L2(fz 정책 2). Claude Code 공식 사양에서는 모두 선택이고 `description` 만 권장이다. 이 템플릿은 그 정본을 반영하며 재정의하지 않는다.
 > ⛔ **제거된 필드 3종** (2026-08-09): `team-agents` · `composable` · `model-strategy` — 전부 fz 자작 필드로 **런타임 효과가 없었다**. 실효 결정자는 팀 구성·모델 = `workflows/*.js`, 파이프라인 = `provides`/`needs`.
 
 ---

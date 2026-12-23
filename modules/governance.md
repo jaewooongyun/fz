@@ -1,6 +1,6 @@
 # 거버넌스 프레임워크 (Governance)
 
-> fz-* 생태계의 변경 통제, 품질 게이트, 긴급 정지 정책.
+> fz-* 생태계의 변경 통제, 품질 게이트, 긴급 정지 정책. (last audited: 2026-12-23 — 이 날짜 태그 줄만)
 
 ## 목차
 
@@ -53,8 +53,19 @@
 
 > 모델 비용 상한 근거: **정본 = `guides/model-guide.md` §5** — 동시 상한 수치(opus ≤3 · fable 1 · 총 ≤4)와 그 근거를 모두 그곳에서 읽는다. 값을 여기 복사하지 않는다.
 > **rate-limit 폴백 계약**: 병렬 opus 스폰이 상한 미달로 실패/429 시 순차화 재시도 1회 → 재실패 시 `mode:'fallback'` 반환. 구현은 workflows 코드(plan-collaborative stage2 · peer-review stage1의 병렬 블록).
+> **사용량 한도**: 조건(`guides/skill-authoring.md` §12 resume 계약)이 맞으면 run 이 멈췄다가 스스로 이어진다. 아니면 그 에이전트가 실패하니 한도가 풀린 뒤 재개한다. `Large workflow` 경고는 알림이다. 모델 · effort · 에이전트 종류 · 도구 · 스키마 · 작업 폴더가 같은 워커는 앞 워커의 프롬프트 캐시를 읽는다 [verified: https://code.claude.com/docs/en/workflows 2026-12-23].
 
 ### ⛔ 사각지대 — advisor 도구는 위 상한이 **전혀 보지 못한다**
+
+**advisor 는 폐기 예정이다 — 종료 날짜의 정본은 이 표다** [verified: https://code.claude.com/docs/en/advisor · https://code.claude.com/docs/en/env-vars 2026-12-23].
+
+| 계정 | 꺼지는 날(UTC) |
+|---|---|
+| Claude 구독 · Anthropic Console | 2027-01-05 |
+| AWS Marketplace 로 청구되는 Enterprise 조직 | 2027-01-20 |
+| Claude Platform on AWS · Claude Models on Google Cloud(Anthropic 관리) | 2027-01-20 (v2.1.353+ · 그 아래 판은 직접 끈다) |
+
+공식 대안은 `/model` 로 고른 강한 모델 하나다. 종료 뒤에도 쓰려면 셸이나 사용자 설정에 `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` 을 두고 재시작한다(v2.1.353+ · 프로젝트와 로컬 설정은 무시). 아래 규칙과 억제 문구 검사를 종료 뒤에도 남길지는 소유자가 정한다(이 변수를 켜면 필요하다).
 
 `advisorModel`이 설정된 세션에서 advisor는 **스폰된 에이전트가 아니라 서버사이드 tool call**이다. 따라서 이 문서의 모든 상한 밖에 있다.
 
@@ -62,12 +73,8 @@
 |--------|-----------------|------|
 | 위 kill-switch (에이전트 5+ 동시 · opus 4+ 동시) | ❌ | 에이전트가 아니라 tool call |
 | `scripts/lint-model-explicit.sh` · Workflow 런타임 캡(동시 16·총 1000) | ❌ | 대상 아님 |
-| **트랜스크립트 계측** (`usage.iterations[]`) | ✅ | 호출은 `server_tool_use`(name=advisor) 블록, 사용량은 **usage.iterations[].advisor_message 로 잰다(2026-12 실측)** — `type` 이 `advisor_message` 인 항목 |
+| **트랜스크립트 계측** (`usage.iterations[]`) | ✅ | 호출은 `server_tool_use`(name=advisor) 블록, 사용량은 **usage.iterations[].advisor_message 로 잰다(2026-12 실측)** — `type` 이 `advisor_message` 인 항목(`usage.server_tool_use` 집계에는 없다) |
 | `/usage` (대화형) | ✅ | 사람이 보는 관측 경로 |
-
-**실측 근거 (2026-08-08)** — `server_tool_use` 집계에는 남지 않는다(트랜스크립트에서 세는 법은 위 표):
-- 세션 트랜스크립트 3.1MB 전수 파싱: advisor 호출 6회 발생했으나 `usage.server_tool_use` **289개 레코드 전수가 `{"web_fetch_requests":0,"web_search_requests":0}`뿐**. `advisor_*tokens`·`advisor_usage` 류 필드 grep **0건**. 워커 트랜스크립트(`agent-*.jsonl`)에서도 동일 재현.
-- 1-agent 프로브(`wf_00000000-001`, `model:'opus'`): **Workflow `agent()`로 스폰된 opus 워커가 세션 `advisorModel`을 상속해 실제 호출에 성공**했다 — `{"advisor_tool_available":true,"call_succeeded":true}`.
 
 ⛔ **따라서 `opus 동시 ≤3` 비용 envelope은 advisor 지출을 전혀 bound하지 않는다.** 워커 3개가 각자 advisor를 호출할 수 있고, 공식 문서상 *"There is no setting to cap or force advisor calls"* 이며 *"the advisor model's own read of the conversation is **not cached**"* 다. 사후 추적은 `/usage` 와 대화록 계측(운용 규칙 5)으로 한다.
 
@@ -75,13 +82,13 @@
 1. advisor 사용량을 **늘리려는 변경 전**에는 `/usage`로 baseline을 먼저 기록한다 (`/usage` 값은 사후 복원 불가).
 2. ad-hoc Workflow 프로브 등 일회성 실행은 advisor 호출을 유도하는 지시를 넣지 않는다 — 상한이 보지 못하는 지출이 된다.
 3. ⚠️ 격리 워커의 advisor는 **워커 자신의 컨텍스트만** 읽는다(메인 세션 트랜스크립트 아님) → 회당 비용은 메인 세션보다 작다. 리스크는 회당 비용이 아니라 **상한 없는 호출 수**다.
-4. 끄려면 `advisorModel` **unset** 또는 `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`. ⛔ 실험 게이트류 env var를 `"0"`으로 두는 것은 끄는 게 아니다 — 공식: *"any non-empty value **including `0`** turns the behavior on"*.
+4. 끄려면 `advisorModel` **unset** 또는 `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`.
 5. 워크플로 실행 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --wf <runId>` 의 advisor 카운트와 `advisor_stalled` 를 확인하고, **advisor > 0 이거나 advisor_stalled > 0 이면 결과 보고에 적는다**(advisor 열은 결과가 온 호출만 세어 스톨 run 을 0 으로 읽는다). 워커 쪽을 끄는 네이티브 수단은 없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check against their own model"*(code.claude.com/docs/en/advisor, 2026-09-22 대조). `advisorModel: "fable"` 이면 opus·sonnet 워커가 페어링을 통과해 상속하므로, 억제는 "advisor 도 호출하지 않는다" 문구뿐이다 — 각 워크플로 `OVERRIDE` 상수 · `guides/skill-authoring.md` §12 OVERRIDE 표준 · (2026-12 부터) Lead 가 직접 띄우는 에이전트 정의에 있고, `scripts/check_wf_advisor_ban.py` 는 세 곳의 문구 **누락**만 막는다. 효과 관측(2026-09-25, `fz_wf_metrics.py` 로 워크플로 125회 전수): 워크플로 `OVERRIDE` 문구가 실린 실행 20회·워커 87개 → advisor **0회** / 문구 없는 실행 102회(워커 기록 없는 3회는 측정 불가로 제외)·워커 519개 → advisor 403회(64회 실행, 63%). 비교한 것은 호출 수뿐이다 — 완료 시간·결과 품질은 비교하지 않았다. ⚠️ 무작위 대조가 아니다 — 워크플로 종류·advisor 설정 시점이 섞여 있다. 문구 실린 실행에서 advisor 가 다시 보이면 이 규칙의 보고 대상이다. 사용자가 settings 에 SubagentStart 훅을 두면 그 additionalContext 로 같은 지시를 하위 에이전트 전체(Workflow 워커 포함)에 실을 수 있다 — 플러그인은 이 훅을 설치하지 않고, 문맥 주입이지 호출 차단이 아니다(2026-12-19 실측: 주입받은 워커 4개 advisor 0).
 
 ### Kill-Switch 실행 절차
 
 1. 조건 감지 → 현재 Step 완료 대기 (진행 중 작업 보호)
-2. **Workflow 모드**: 실행 중 스크립트는 Lead가 중단 신호를 보낼 채널이 없다(1-shot 스테이지) → **현재 스테이지 완주를 기다리고 반환값을 받은 뒤 다음 invoke를 하지 않는다**. 강제 종료가 필요하면 `TaskStop`(harness 도구)이 유일 수단이다
+2. **Workflow 모드**: 실행 중 스크립트에는 Lead 가 지시를 보낼 채널이 없다(1-shot 스테이지) → **현재 스테이지 완주를 기다리고 반환값을 받은 뒤 다음 invoke를 하지 않는다**. 강제 종료는 Lead 의 `TaskStop` 이나 사용자의 `/workflows` 키 `x` 로 한다 — run 에 포커스를 두고 누른다(에이전트에 두면 그 하나만 멈춘다). 끝난 결과는 대체로 남는다. 작업 패널에 남은 run 은 다시 중지한다 [verified: https://code.claude.com/docs/en/workflows · https://code.claude.com/docs/en/tools-reference 2026-12-23]
 3. 사용자에게 상황 보고 + 선택지 제시 (재시도/스킵/중단)
 4. 중단 선택 시: **부분 산출물 보존**(티켓 폴더 기록 확인) + 다음 invoke 차단. 정리할 팀 리소스는 없다 — Workflow는 종료 핸드셰이크가 없고 자동 정리된다
    > ✅ **폴백 분기 확정 (2026-08-09)**: 중단이 아니라 *복구*를 시도할 때는 `guides/skill-authoring.md` §12 **실패 복구 사다리**(L1 분할 → L2 입력 수정 → L3 `resume` → L4 사용자 에스컬레이션)를 따른다. Kill-Switch는 **L4에서 사용자가 "중단"을 선택한 경우**의 절차다
@@ -143,11 +150,11 @@
 - PreToolUse(Bash: git push) → 커밋 전 검증 확인
 > Hook은 fz 파일 밖이므로 "권고"로만 제시. 참고: Carlini "환경 설계 > 직접 감독"
 
-> **결정론적 안전 강제 원칙** (서베이 안전 테마, 2026-07 추가 — fz 트리거 ID T8과 무관): "거버넌스 제약(누가 인가·무엇이 제한·누구 지시 우선)은 결정론적 런타임 변수이므로 LLM이 아니라 실행 훅이 강제해야 한다." [외부: harness-paper §4-H, Harness-MU arXiv 2606.21856 — 원 논문 미대조]. fz 고유 ⛔ 규칙(git 사용자 관리·팀 스킬 필수 등)은 현재 프롬프트 soft-enforcement에 의존한다. 신뢰성-필수 제약의 결정론적 훅 승격은 `settings.json` 소유자(사용자) 결정 사항이며, 훅 템플릿은 `examples/hooks.json.example` 참조. ⛔ Claude는 훅 설치·설정 변경을 명시 합의 없이 지시·실행하지 않는다(팀 공유 영역 규율).
+> **결정론적 안전 강제 원칙** (서베이 안전 테마, 2026-07 추가 — fz 트리거 ID T8과 무관): 거버넌스 제약(누가 인가·무엇이 제한·누구 지시 우선)은 결정론적 런타임 변수이므로 LLM 에만 맡기기보다 실행 훅으로 강제하는 편이 가장 낫다 — 다중 사용자 에이전트 연구 Harness-MU [arxiv preprint, 2026-06: 2606.21856v2 — 초록 대조 2026-12-23]. fz 고유 ⛔ 규칙(git 사용자 관리·팀 스킬 필수 등)은 현재 프롬프트 soft-enforcement에 의존한다. 신뢰성-필수 제약의 결정론적 훅 승격은 `settings.json` 소유자(사용자) 결정 사항이며, 훅 템플릿은 `examples/hooks.json.example` 참조. ⛔ Claude는 훅 설치·설정 변경을 명시 합의 없이 지시·실행하지 않는다(팀 공유 영역 규율).
 
 ## /fz 본문 운반 비용
 
-`/fz` 본문(한 벌 약 1.3만 토큰)은 부른 세션에서 compact 마다 다시 실리고, 같은 구간에서 `/fz` 를 다시 부르면 한 벌이 겹쳐 실린다 — 30일 대화록(2026-12)에서 `/fz` 본문 첫 주입 211회 중 154회(73%)가 겹친 것이었다. 부르는 쪽은 거의 사용자다(최근 30일 `/fz` 호출 전체: 사용자 슬래시 376 · 모델 Skill 호출 11) — Skill 도구 훅이 닿는 몫은 작다. ⛔ Skill 재호출 거부 훅은 두지 않는다 — 거부된 호출에는 PostToolUse 가 오지 않아 fz-guard 의 Phase 4 창이 열리지 않고, compact 로 본문이 잘린 뒤에도 거부해 규칙을 잃는다. 사용자 슬래시를 막으면 그 메시지의 요청이 함께 사라진다. 하위 스킬은 지금처럼 Read 로 읽는다(`skills/fz/SKILL.md` § 5.1) — Skill 로 부른 본문은 compact 마다 다시 실린다.
+`/fz` 본문(한 벌 약 1.3만 토큰)은 compact 뒤 앞 5,000 토큰만 다시 실린다(스킬 합계 25,000 토큰까지 · 최근 호출부터라 오래된 것은 빠질 수 있다). 같은 구간에서 인자를 바꿔 다시 부르면 한 벌이 겹쳐 실린다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. 30일 대화록(2026-12)에서 `/fz` 본문 첫 주입 211회 중 154회(73%)가 겹친 것이었다. 부르는 쪽은 거의 사용자다(최근 30일 `/fz` 호출 전체: 사용자 슬래시 376 · 모델 Skill 호출 11) — Skill 도구 훅이 닿는 몫은 작다. ⛔ Skill 재호출 거부 훅은 두지 않는다 — 거부된 호출에는 PostToolUse 가 오지 않아 fz-guard 의 Phase 4 창이 열리지 않고, compact 로 본문이 잘린 뒤에도 거부해 규칙을 잃는다. 사용자 슬래시를 막으면 그 메시지의 요청이 함께 사라진다. 하위 스킬은 지금처럼 Read 로 읽는다(`skills/fz/SKILL.md` § 5.1) — Skill 로 부른 본문은 compact 때 최근 호출부터 다시 실려 예산을 쓴다.
 
 ## 변경 통제
 
@@ -173,7 +180,7 @@
 
 | 항목 | 기준 | 근거 |
 |------|------|------|
-| YAML 필수 필드 (**정본** — 2층) | **L1 Claude Code 공식**(최상위): `name` · `description` · `user-invocable` / **L1 fz 정책**(최상위): `allowed-tools` / **L2 fz 정책**(`metadata:` 하위): `metadata.provides` · `metadata.needs` | L1은 Progressive Disclosure L1, L2는 `/fz` 동적 파이프라인(`skills/fz/SKILL.md` §3.2)이 실제 소비. `allowed-tools` 는 Claude Code 공식 사양에서 선택 필드다 — 스킬을 부른 턴에만 유효한 사전 승인이고 사용자가 다음 메시지를 보내면 풀린다. 도구를 막는 제한이 아니며 제한은 `disallowed-tools` 다. fz 는 이 사전 승인을 정책으로 필수로 둔다 — 없으면(다른 허용 규칙도 없을 때) Workflow · Bash 준비 단계가 권한을 묻고, `-p` 실행 · `dontAsk` 모드에서는 거부된다 |
+| YAML 필수 필드 (**정본** — 2층) | **L1 fz 정책**(최상위): `name` · `description` · `user-invocable` · `allowed-tools` / **L2 fz 정책**(`metadata:` 하위): `metadata.provides` · `metadata.needs` | L1은 Progressive Disclosure L1, L2는 `/fz` 동적 파이프라인(`skills/fz/SKILL.md` §3.2)이 실제 소비. 공식 사양에서는 모두 선택이고 `description` 만 권장이다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. `allowed-tools` 는 스킬을 부른 턴에만 유효한 사전 승인이고 사용자가 다음 메시지를 보내면 풀린다. 도구를 막는 제한이 아니며 제한은 `disallowed-tools` 다. fz 는 이 사전 승인을 정책으로 필수로 둔다 — 없으면(다른 허용 규칙도 없을 때) Workflow · Bash 준비 단계가 권한을 묻고, `-p` 실행 · `dontAsk` 모드에서는 거부된다 |
 | Description 4요소 | what + when + when-not + 한영키워드 | 트리거 정확도 |
 | 크기 제한 | ≤500줄 | Progressive Disclosure L2 |
 | Boundaries | Will/Will Not + 대안 | 범위 명확화 |
@@ -211,7 +218,7 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 | **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | team-registry.md — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
 | **모델 배정** | **`workflows/*.js`의 `opts.model`** | agents/*.md(기본값 표기만), team-registry.md `promoted` 열. 감시 = `scripts/lint-model-explicit.sh` · ⛔ 스킬 YAML `model-strategy`는 **제거** |
 | **opus 동시 상한** | **`guides/model-guide.md` §5** | governance.md kill-switch 행, agent-team-guide.md, skill-authoring.md §12 |
-| **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 공식 3 + L1 fz 정책 1 + L2 fz 정책 2) | fz-manage check #1, skill-troubleshooting.md #1, templates/skill-template.md |
+| **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 fz 정책 4 + L2 fz 정책 2) | fz-manage check #1, skill-troubleshooting.md #1, templates/skill-template.md |
 | 에이전트 도구 | 에이전트 YAML `tools` | 본문 설명 |
 | 파이프라인 정의 | modules/pipelines.md | fz SKILL.md 인라인 |
 | **light · full 추천 임계** | **`scripts/mode_gate.py` 상수** | modules/mode-gate.md(계약만 — 숫자 없음) · 스킬 모드 게이트 줄. 감시 = `scripts/check_single_source.py` |

@@ -17,7 +17,7 @@
 // [설계 근거 — 내부 마이그레이션 계획]
 //   default = lean 5-call (TEAM 2-agent 비용 동급). --deep = 렌즈 3 fan-out → merge(opus 언어 지시) →
 //   경로별 평가 chunk ≤4 (agent-team-guide § 모델 배정의 동시 실행 상한) → 합성. refuter 없음 (harness-engineering
-//   § 패턴 D 의 Verifier -0.8% 존중). 산출물 계약: LandscapeSchema → discover-journal.md 4섹션 (Lead 기록, 경로 무변경).
+//   § 패턴 D — 검증 단계의 이득은 과제마다 다르고 호출은 는다). 산출물 계약: LandscapeSchema → discover-journal.md 4섹션 (Lead 기록, 경로 무변경).
 
 export const meta = {
   name: 'discover-adversarial',

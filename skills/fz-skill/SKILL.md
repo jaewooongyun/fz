@@ -82,7 +82,7 @@ metadata:
    - `metadata.intent-triggers`: 중복 없는 한영 패턴
    - `allowed-tools`: 필요한 도구만
    - `user-invocable`: 오케스트레이터 전용 하위 스킬이면 `false`
-   > ⛔ **필수 필드 정본** = `modules/governance.md` § 스킬 최소 기준 (L1 공식 3 + L1 fz 정책 1 + L2 fz 정책 2). ⛔ `team-agents`·`composable`·`model-strategy`는 **2026-08-09 제거** — 멀티에이전트 구성·모델은 `workflows/{skill}-{pattern}.js`가 소유한다
+   > ⛔ **필수 필드 정본** = `modules/governance.md` § 스킬 최소 기준 (L1 fz 정책 4 + L2 fz 정책 2). ⛔ `team-agents`·`composable`·`model-strategy`는 **2026-08-09 제거** — 멀티에이전트 구성·모델은 `workflows/{skill}-{pattern}.js`가 소유한다
 
 3. 디렉토리 생성: `skills/fz-{name}/`
 
