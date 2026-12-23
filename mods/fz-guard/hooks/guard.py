@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fz-guard — fz 규칙 셋을 도구 호출 자리에서 기계로 강제하는 classic command 훅 (표준 라이브러리만).
+"""fz-guard — fz 규칙을 도구 호출 자리에서 기계로 강제하는 classic command 훅 (표준 라이브러리만).
 
 규칙
   P4  F-368 · F-384 · F-451 · F-119 · F-553 — `/fz`(또는 Skill fz — 실행된 뒤의 PostToolUse · F-895) 호출 뒤 Phase 4 승인 전에는 쓰기 도구 · Workflow ·
@@ -40,7 +40,7 @@
   T-pitfall F-610 · F-654 · F-673 · F-727 · F-735 · F-772 · F-782 — 적어 둔 셸 함정 꼴이 든 Bash 에 경고한다(systemMessage · 막지 않는다 · prompt · 꼴마다 1회):
       근거 명령(grep 류 · rg · find · git grep) 뒤 칸의 `| head` · 지금 아무것도 맞추지 않거나 펼침을 품은 따옴표 밖 글롭(zsh 는 무매칭이면
       명령 전체를 끊는다) · 서브셸 밖 `cd X &&`(세션 작업 폴더가 바뀐다). 꼴 판정(pitfall_hits)은 상태 · 잠금 없이 읽기 Bash 조기 반환 앞에서
-      돌고, 맞은 명령만 끄기 판정 · 잠금 · 상태 경로로 간다. 규칙 이름이 따로 없다 — FZ_GUARD_DISABLE=all(네 규칙 전부)일 때 꺼진다.
+      돌고, 맞은 명령만 끄기 판정 · 잠금 · 상태 경로로 간다. 규칙 이름이 따로 없다 — FZ_GUARD_DISABLE=all 일 때 꺼진다.
       못 읽는 명령은 판정 불가 = 경고 없이 통과다.
 
 상태 정리(F-564) — UserPromptSubmit 마다 마지막 기록이 STALE_DAYS 지난 다른 세션의 상태 · 잠금을 지운다(사건 1회에 최대 PRUNE_MAX).
@@ -55,7 +55,7 @@ transcript 에서는 굳은 사실 하나만 읽는다: 첫 줄들의 entrypoint
 
 모드
   (인자 없음)                훅 — stdin JSON 하나 → stdout 결정 JSON(없으면 빈 출력) · exit 0
-  --self-test                합성 입력 249 케이스 — `PASS <case>` 줄
+  --self-test                합성 입력 케이스마다 `PASS <case>` 줄
   --check-allowlist FILE     native-agents.md 채택 표 == ALLOW_AGENTS · Lead 직접 표 == LEAD_DIRECT_AGENTS 인가
                              (0 일치 · 1 불일치 — Lead 직접 표 없음 포함 · 2 채택 표 없음)
   --make-synthetic BYTES OUT --with-marker|--no-marker   큰 transcript 합성(첫 줄들에 entrypoint 를 둘지)
@@ -2499,7 +2499,7 @@ def on_stop(inp: dict, env, st: dict, pid, off: set, sid: str):
             reasons.append(PC_STOP)
     elif pc and mode == "unknown":
         warns.append(f"{WARN_UNDECIDED} — 실행 모드를 판정하지 못했다 · PR 코멘트 기록 누락(F-708) Stop 을 막지 않는다")
-    if gp and mode == "interactive":               # ⛔ 기존 셋과 같게 interactive 한정 — 자율 run 은 면제다(D-15 트레이드오프)
+    if gp and mode == "interactive":               # ⛔ 기존 셋과 같게 interactive 한정 — 자율 run 은 면제다
         fp = f"{sid}:GP:{pid}"
         if fp not in st["fingerprints"]:
             st["fingerprints"].append(fp)
@@ -3452,7 +3452,7 @@ def self_test() -> int:
             if kind(o) is not None or not all(n in pit(o) for n in needles):
                 bad.append((fid, o))
         st = load_state(pathlib.Path(s.env["FZ_RUN_STATE"]) / "fz-guard" / "s1.json")
-        case("t-pitfall-positive-warns — 일곱 엔트리 중 셸 꼴이 적힌 명령(| head · 무매칭 · 펼침 글롭 · cd X &&)은 막지 않고 경고한다 · "
+        case("t-pitfall-positive-warns — 레지스트리 엔트리 중 셸 꼴이 적힌 명령(| head · 무매칭 · 펼침 글롭 · cd X &&)은 막지 않고 경고한다 · "
              "경고는 상태 경로(st['warned'])를 지난다", not bad and sum(k.startswith("pitfall:") for k in st["warned"]) >= len(rows), bad)
 
     @cell

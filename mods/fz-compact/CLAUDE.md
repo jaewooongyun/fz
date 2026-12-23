@@ -62,7 +62,7 @@ grep -o 'cc-plugin-sec-default@builtin [^"]*' <그 세션의 debug 파일>
 - 두 쪽이 같은 경로를 만든다. `guard.sh` 는 `HOME`, `register.ts` 는 `$.env.get('HOME')` 을 쓰고 `spillDir` 설정과는 무관하다. `tests/guard_test.sh` 가 `register.ts` 의 경로 줄을 그대로 대조한다.
 - 지우는 법: 그 세션에서 다시 줄 세우려면(좌석이 바뀌었을 때) `rm ~/.claude/fz-compact/passed-over/<세션 id>`. 모두 지우려면 `rm -r ~/.claude/fz-compact/passed-over`.
 - compaction 한 번마다 엔진이 `SessionStart:compact` 훅을 돌리고, 그 출력은 첨부 행으로 붙는다. 이 플러그인은 메시지를 요약하지 않으므로 앞선 첨부도 남는다. 첨부는 `session.compact` 가 받는 메시지에 없어서 걷을 수 없다. 측정한 환경에서는 compaction 마다 약 8.8K 자(약 4.5K 토큰)씩 늘었다. 늘어나는 양은 설치된 SessionStart 훅에 달렸다.
-- 실행 중인 세션에서 플러그인이 다시 적재되면(설정 변경 · worker 재시작 · 활성화) 새 활성화는 앞선 턴을 모르는 채 `session.start` 를 받는다. manifest 에 항목이 있으면 재개 재마스킹을 줄 세운다. 그때 아직 마스킹되지 않은 결과는 컨텍스트가 `idleMinTokens` 이상이고 순절감 기준을 넘어야 마스킹되므로, 손해는 캐시 재작성 한 번으로 묶인다. 턴 진행 중에 다시 적재되면 새 활성화는 그 턴의 `turn.start` 를 보지 못해 `turnUnderWay` 보호가 없다.
+- 실행 중인 세션에서 플러그인이 다시 적재되면(설정 변경 · worker 재시작 · 활성화) 새 활성화는 앞선 턴을 모르는 채 `session.start` 를 받는다. manifest 에 항목이 있거나 마지막 활동 뒤 유휴 임계(`idleGuardMinutes`)가 지났으면 재개 재마스킹을 줄 세운다. 그때 아직 마스킹되지 않은 결과는 `idleMinTokens` 와 순절감 기준을 둘 다 넘어야 마스킹되므로, 손해는 캐시 재작성 한 번으로 묶인다. 턴 진행 중에 다시 적재되면 새 활성화는 그 턴의 `turn.start` 를 보지 못해 `turnUnderWay` 보호가 없다.
 - 재개 직후 사람 프롬프트가 큐에서 재마스킹보다 앞서면 재마스킹은 skip 되고, 다음 유휴 마스킹까지 원문과 반복 행이 문맥에 남는다. bg 재개에서는 재마스킹이 `session.start` 0.3초쯤 뒤에 돌아서 드물다.
 - 마지막 활동이 유휴 임계값 안일 때 재개하면 남은 시간 뒤에 유휴 타이머를 다시 건다. 이 복원은 재개 판정 안에 있어서 `remaskOnResume` 가 꺼져 있으면 일어나지 않고, 그 세션은 다음 턴이 끝날 때까지 유휴 마스킹이 걸리지 않는다.
 - 정리는 쓰기와 같은 줄에 서지 않는다. 그래서 다른 프로세스(다른 bg 세션)의 시작 정리가 이 세션이 막 다시 쓴 기한 넘은 spill 파일을 `stat` 재확인과 `rm` 사이에 지울 수 있다. 30일 넘게 쉰 세션을 재개하는 순간 다른 세션도 시작해야 닿는다.
