@@ -48,7 +48,7 @@ metadata:
 | `--solo` | Lead 단독 실행 강제 |
 | `--team` | TEAM 모드 강제 (opus 워커 동시 ≤3 + 단순 작업 sonnet) |
 | `--deep` | --team + 교차 검증 강화 |
-| `--batch` | worktree 병렬 실행 강제 (/batch) |
+| `--batch` | worktree 병렬 실행 강제 (/batch · PR 이 허용된 작업만) |
 | `--loop` | Gate 반복 모드 강제 — Lead 가 래더 한도까지 다시 돈다(`modules/execution-modes.md` · §12) |
 
 ---
@@ -158,7 +158,7 @@ metadata:
 | 합산 | 모드 | 실행 모드 | 실행 방식 |
 |------|------|----------|----------|
 | 0-3 | SOLO | STANDARD | Lead(F) 단독, 순차 실행 |
-| 0-3 | SOLO | BATCH | worktree 격리 병렬 (--batch 또는 독립 3개+) |
+| 0-3 | SOLO | BATCH | worktree 격리 병렬 (PR 허용 + (--batch 또는 독립 3개+)) |
 | 4+ | TEAM | STANDARD | Lead(F) + opus 워커(동시 ≤3) + 단순 sonnet |
 | 4+ | TEAM | LOOP | 자동 반복 + 에스컬레이션 (--loop 또는 Gate 반복 예상) |
 
@@ -297,7 +297,7 @@ commit/pr 전 → gpt check 는 명시 호출 전용(`/fz-gpt check` — fz-comm
 
 > 참조: `modules/execution-modes.md` — BATCH 모드 상세
 
-/batch --no-pr로 실행. 각 worktree 독립 SOLO. PR은 fz-pr로.
+⛔ `/batch` 는 PR 을 열 수 있다. PR 을 막는 확인된 방법이 없다. 사용자가 PR 을 허용한 작업에만 쓰고, 아니면 STANDARD 로 차례대로 하고 알린다. 각 worktree 독립 SOLO.
 
 ### Context Artifact 관리
 
@@ -354,7 +354,7 @@ Gate 실패 시:
 - 구조화된 Artifact 기반 컨텍스트 관리
 - 개별 스킬 TEAM 모드 지원
 - 파이프라인 시각화 + 사용자 확인
-- BATCH worktree 병렬 실행 (--no-pr, fz-pr로 위임)
+- BATCH worktree 병렬 실행 (PR 이 허용된 작업만)
 - Gate 반복 + 에스컬레이션 래더(`modules/execution-modes.md` · §12)
 
 **Will Not**:

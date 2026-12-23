@@ -25,7 +25,7 @@ metadata:
 
 # /fz-review - 리뷰 + 품질 보증 스킬
 
-> **Sources (last audited: 2026-09-21 — **인용 정합 축**(arxiv ID 형식 56종 이상 0 · 교차 파일 주장 일치 · 레지스트리 등재)):** arxiv 2512.20845(MAR) · `code.claude.com/docs/en/{best-practices, sub-agents}`. ⛔ **원문 재조회는 포함하지 않았다** — 외부 페이지가 바뀌었는지는 이 감사의 범위 밖이다.
+> **Sources (last audited: 2026-12-23 — MAR · OpenCodeReview 초록만 대조):** arxiv 2512.20845(MAR) · `code.claude.com/docs/en/{best-practices, sub-agents}`.
 
 > **행동 원칙**: 3중 검증(Claude+GPT+셋째 검증)으로 코드 품질을 확보하고, GPT 역방향 검증으로 피드백 반영을 정량화한다. 검증 결과가 기준 미달이면 반복 개선한다.
 >
@@ -39,7 +39,7 @@ metadata:
 3중 검증(Claude+GPT+셋째 검증(sc-analyze · 없으면 새 컨텍스트 에이전트)) + 역방향 검증 + Reflection Rate 정량화.
 ⛔ **threshold gating은 `N≥10`에서만** — `N<10`은 `preliminary`(measurement only, verdict 보류)다. **정본 = `modules/cross-validation.md §Reflection Rate threshold`**. 본 스킬은 정본을 인용하며 자체 임계를 정의하지 않는다.
 
-> 이론 근거: MAR — Multi-Agent Reflexion (arxiv 2512.20845) — **acting/diagnosing/critiquing/aggregating 역할 분리**가 단일 에이전트 self-review보다 정확도 높음. fz의 Claude(acting) + GPT(critiquing/diagnosing) + Lead(aggregating) 역할 분리와 구조적 정합.
+> 이론 근거: MAR — Multi-Agent Reflexion — 여러 페르소나 토론자가 만든 반성이 단일 LLM 의 반성보다 정확도가 높았다(추론 · 코딩 벤치마크) [verified: https://arxiv.org/abs/2512.20845v2 2026-12-23 — 초록]. Claude(acting) + GPT(critiquing/diagnosing) + Lead(aggregating) 로 나누는 것은 fz 의 해석이다.
 > 보강 근거: OpenCodeReview (arxiv 2608.09290 [arxiv preprint, 2026-08]) — 리뷰 에이전트의 약점은 *"non-determinism--unbounded tool use makes review outcomes unstable"* 이고, 결정론 쪽으로 옮긴 구성이 SEM-F1 최대 2.17x · 토큰 5-15x 절감 → fz 리뷰 루프가 판정을 스크립트 oracle(게이트)에 두는 근거.
 
 ```bash
@@ -92,7 +92,7 @@ metadata:
 ### 실행 절차 (Lead)
 
 > ⛔ **Workflow 먼저 기동** — Workflow 는 백그라운드로 돈다. args(1 · 2)가 확정되면 곧바로 띄우고, 입력이 아닌 일(외부 자문 · 참조 무결성 확인 · L3 에이전트)은 Workflow 가 도는 동안 한다 — 방향이 아직 정해지지 않았을 때만 자문을 먼저 한다. GPT 독립 첫 패스(2.5)는 백그라운드 한 줄이라 그대로 직전에 둔다(S22). 실측(R-C 18 run): 기동 앞 자문이 16 run 에서 102~283s 를 Workflow 앞에 붙였다
-1. **리뷰 대상 기록**: diff를 `{WORK_DIR}/review/diff.patch`로 기록 (untracked 신규 파일은 `git diff --no-index /dev/null {file}` append). 작업 폴더가 없으면 diff 는 임시 폴더(`mktemp -d`)의 `diff.patch` 에 쓰고, 그 절대 경로를 이 단계 · 1.5 · 검증 3 브리프의 diff 경로로 그대로 쓴다. **대형 diff는 args가 아닌 파일 경로 전달** (§12) · ⛔ 기록 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_review_diff.py" --diff {WORK_DIR}/review/diff.patch --repo {GIT_ROOT} --work-dir {WORK_DIR}` — exit 1 이면 `MISSING` 신규 파일을 덧붙이고 다시 돈다(F-270: 신규 파일을 빠뜨려 변경의 60% 가 리뷰 밖에 있었다) · `MISSING-DELETED` 면 diff 를 `git diff HEAD` 로 다시 뜬다(`git add -N . ; git diff` 꼴은 지운 파일을 잃는다 · F-724) · exit 2 는 대조 불가(통과 아님)
+1. **리뷰 대상 기록**(세 번째 리뷰부터는 앞 것을 `diff.prev.patch` 로 남긴다 — Phase 6 절차 6): diff를 `{WORK_DIR}/review/diff.patch`로 기록 (untracked 신규 파일은 `git diff --no-index /dev/null {file}` append). 작업 폴더가 없으면 diff 는 임시 폴더(`mktemp -d`)의 `diff.patch` 에 쓰고, 그 절대 경로를 이 단계 · 1.5 · 검증 3 브리프의 diff 경로로 그대로 쓴다. **대형 diff는 args가 아닌 파일 경로 전달** (§12) · ⛔ 기록 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_review_diff.py" --diff {WORK_DIR}/review/diff.patch --repo {GIT_ROOT} --work-dir {WORK_DIR}` — exit 1 이면 `MISSING` 신규 파일을 덧붙이고 다시 돈다(F-270: 신규 파일을 빠뜨려 변경의 60% 가 리뷰 밖에 있었다) · `MISSING-DELETED` 면 diff 를 `git diff HEAD` 로 다시 뜬다(`git add -N . ; git diff` 꼴은 지운 파일을 잃는다 · F-724) · exit 2 는 대조 불가(통과 아님)
 1.2. **이동 후보 표시**: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_moved_code.py" {BASE} WORKTREE --repo {GIT_ROOT}`(리뷰 대상이 커밋 범위면 `WORKTREE` 대신 그 끝 커밋) — `MOVE-CANDIDATE` 파일은 신규 코드로 읽기 전에 BASE 의 출처를 본다(F-078 · 신규성 판정은 사람) · `DUP-ADDED`(같은 변경이 만든 헬퍼를 쓰지 않고 본문을 다시 적은 꼴 · F-172) · `COPY-BLOCK`(새 파일이 선례를 값만 바꿔 복사한 꼴 · F-706)은 리뷰 지적 후보다
 1.5. **모드 게이트** (`modules/mode-gate.md` — 명시 인자 · 신호어 · `/fz` 에서 명시로 고른 모드면 재지 않는다): `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" review --diff {WORK_DIR}/review/diff.patch --estimate review-live` 로 잰다 — 추천 full 일 때만 묻는다(그 밖은 묻지 않고 light + 통보 — `modules/mode-gate.md` § 언제 묻나 5 · 6). **light** 면 2~4.5 를 건너뛰고(⊕ `--gpt-independent` 면 2.5 는 그대로 띄우고 4.5 는 Lead 발견 JSON 으로 병합한다) Phase 5 Lead 3중 검증으로 간다(위 light 모드) · **full** 이면 이어간다 · 모드가 정해지면(묻지 않은 경로 포함) 기록 `run_metrics.py start`(`modules/mode-gate.md` § 기록)
    - ⊕ (`snapshotDir` · 기본 off) `bash "${FZ_PLUGIN_ROOT}"/scripts/review_snapshot.sh --repo {GIT_ROOT} --out {WORK_DIR}/review/snapshot-{run} [--base {ref}] [--rules {projectRulesPath}]` 폴더를 args `snapshotDir` 로 넘긴다 — 같은 base/ · head/ 를 독립 첫 패스 `--base` · `--head` 에 주면 두 패스가 같은 입력을 본다
@@ -386,9 +386,10 @@ reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단�
 3. **빌드 재검증**: 참조 `modules/build.md` — 빌드 검증 절차
 4. **Issue Tracker 상태 업데이트**: addressed로 변경
 5. **Phase 5.5로 돌아가 재검증**: `/fz-gpt validate`
+6. **수렴**(다시 부른 때도): 같은 변경을 세 번째 볼 때부터 Lead 는 앞 diff 와 달라진 부분과 그 영향만 본다(렌즈 · GPT 는 전체). 지적은 결함의 종류로 적어 한 번에 고친다. 낸 지적을 새 지적으로 다시 올리지 않는다(미해결은 validate 의 원본 이슈에 그대로 싣는다). `modules/cross-validation.md` § 재검증 라운드 상한에 닿으면 접근부터 다시 묻는다 [근거: https://claude.dev/blog/solving-code-review-at-anthropic/ 2026-12-23 — 원문은 '처음 몇 번 뒤']
 
 ### 사용자 에스컬레이션
-반복 한도 도달 시: 상태 보고(총/해결/미해결/Rate) + 선택지(DEFERRED / 추가 반복 / 수동 해결 / 중단)
+반복 한도 도달 시: 상태 보고(총/해결/미해결/Rate) + 선택지(접근을 바꿔 추가 반복 / DEFERRED / 수동 해결 / 중단)
 
 ### Gate 5: Final Quality
 - [ ] 모든 Critical 이슈 수정 완료?

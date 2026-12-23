@@ -62,7 +62,7 @@ metadata:
 ### 절차
 
 **L1 검사**:
-1. MEMORY.md 줄수 확인 (200줄 한도 vs 현재 — `modules/memory-guide.md` § MEMORY.md 구조 규칙)
+1. MEMORY.md 줄수 · 크기 확인 (200줄 · 25KB 가운데 먼저 닿는 쪽이 읽기 한도 vs 현재 — `modules/memory-guide.md` § MEMORY.md 구조 규칙). 크기는 글자 수가 아니라 바이트로 잰다
 2. topic file 목록 + 각 줄수 + 최종 수정일
 3. MEMORY.md ↔ topic file **양방향** 정합성 — 끊어진 링크(MEMORY.md→없는 파일) + **orphan**(파일 존재 → MEMORY.md 미참조). orphan은 색인 추가 또는 archive 대상
 4. 태그 통계: `[status: pending/applied/deferred]` 분포
@@ -147,12 +147,12 @@ MEMORY.md 재구성 + topic file 분리/병합.
 ### 절차
 
 1. `sequential-thinking` → 현재 구조 분석 + 재구성 계획 (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
-2. MEMORY.md 200줄 한도 확인 → 초과 시 상세 내용을 topic file로 분리
+2. MEMORY.md 200줄 · 25KB 한도 확인 → 초과 시 상세 내용을 topic file로 분리
 3. topic file 간 중복 검사 → 병합 대상 식별
 4. 태그 정합성 검사 → 누락 태그 추가
 
 ### Gate: Organize Complete
-- [ ] MEMORY.md 200줄 이하?
+- [ ] MEMORY.md 200줄 · 25KB 이하?
 - [ ] 모든 topic file에 MEMORY.md 링크?
 - [ ] 태그 정합성 확인?
 

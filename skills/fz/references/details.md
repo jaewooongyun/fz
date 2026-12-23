@@ -11,7 +11,7 @@
 /fz "기능 구현하고 리뷰" --deep                # → code-to-review (TEAM+deep)
 /fz "타임아웃 30초로 변경" --solo              # → quick-fix (강제 SOLO)
 /fz "이걸 어떻게 구현하면 좋을까?"              # → discover (SOLO)
-/fz "모듈 12개 용어 통일" --batch              # → BATCH (worktree 병렬)
+/fz "모듈 12개 용어 통일" --batch              # → BATCH (worktree 병렬 · PR 이 허용된 작업만)
 /fz "빌드 실패 반복" --loop                    # → LOOP (자동 반복)
 /fz "스킬 트리거 최적화해줘"                    # → skill-optimize (SOLO)
 /fz "드리프트 체크해줘"                        # → drift-check (SOLO, fz-gpt drift)

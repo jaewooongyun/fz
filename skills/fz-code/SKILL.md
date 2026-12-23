@@ -306,7 +306,7 @@ metadata:
    - `/sc:sc-explain` → API 사용법 설명 (도구 목록에 있으면 쓴다)
    - **SDK 래퍼 원칙**: 래퍼 함수의 모든 파라미터가 내부 SDK 호출에 전달되는지 확인. SDK에 해당 파라미터를 받는 오버로드가 있는지 반드시 검증
 
-5. **/simplify 게이트(조건부 필수)**: 새 함수 3개+ · 100줄+ 추가 · 3회 빌드 실패 뒤 성공이면 `/simplify focus on {step-context}` 를 건너뛰지 않는다 · 그 밖은 제안만 (정본: `modules/execution-modes.md` § SIMPLIFY 게이트 상세)
+5. **/simplify 게이트(조건부 필수)**: 새 함수 3개+ · 100줄+ 추가 · 3회 빌드 실패 뒤 성공이면 `/simplify` 를 건너뛰지 않는다(부르기 전 diff 를 남기고, 돌린 뒤 설계 결정과 대조한다) · 그 밖은 제안만 (정본: `modules/execution-modes.md` § SIMPLIFY 게이트 상세)
 
 6. **매 Step 완료 후 빌드 검증**: 참조 `modules/build.md`
    - 플러그인 저장소 작업이면 Step 적용 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --preflight`(초 단위 정적 묶음 — 표면 호칭 · 인벤토리 수 · 배선 대조 등) — FAIL 줄은 다음 Step 전에 고치거나 그 Step 이 남긴 것으로 기록한다 · 통과 기록을 남기지 않는다(출하 게이트 아님 · Step 경계 전체 health 생략 결정과 별개인 빠른 묶음) (F-1237)

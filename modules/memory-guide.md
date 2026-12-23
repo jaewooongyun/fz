@@ -20,8 +20,8 @@
 ## MEMORY.md 구조 규칙
 
 - **역할**: 인덱스 + 핵심 사실 요약 (상세는 topic file로 분리)
-- **한도**: 200줄 이하 (truncation 방지)
-- **형식**: 섹션별 2-3줄 요약 + `[topic-file.md](topic-file.md)` 링크
+- **한도**: 200줄과 25KB 가운데 먼저 닿는 쪽 — 넘은 부분은 다음 세션에 실리지 않는다 [verified: https://code.claude.com/docs/en/memory 2026-12-23]. 한글은 한 글자가 3바이트라 용량에 먼저 닿기 쉽다
+- **형식**: 항목마다 한 줄 요약 + `[topic-file.md](topic-file.md)` 링크(공식 권고 — 위 페이지 · last audited: 2026-12-23 — 한도 · 형식 · ForgetEval · Memory tool 줄만)
 - **금지**: 세션별 임시 상태, 미검증 추론, CLAUDE.md와 중복 정보
 
 ## Topic File 네이밍 컨벤션
@@ -93,7 +93,7 @@ GC 품질은 recall/staleness만이 아니라 다음 2축으로 점검한다:
 - (a) **intent-aware deletion 정확도**: 삭제해야 할 stale/모순 항목을 실제로 지웠는가
 - (b) **contradiction persistence**: 모순 항목이 잔존하지 않는가
 
-근거: "프로덕션 실패는 recall이 아니라 forgetting 실패인데 기존 벤치는 recall만 측정." [외부: harness-paper §4-E, ForgetEval arXiv 2606.15903 — 원 논문 미대조]
+근거: *"Production failures are predominantly forgetting failures rather than recall failures, yet existing benchmarks measure only recall."* [arxiv preprint, 2026-06: 2606.15903v2 (ForgetEval) — 초록 대조 2026-12-23]
 
 - fz 함의: `/fz-memory audit`에 "모순 탐지" 체크 1행 권고.
 - MemClaw 4실패모드 중 leakage/provenance는 단일 사용자 환경이라 범위 밖 — forgetting/contradiction만 채택.
@@ -120,10 +120,10 @@ GC 품질은 recall/staleness만이 아니라 다음 2축으로 점검한다:
 
 ## Claude Memory tool과의 관계
 
-**Claude Memory tool**은 client-side file-system-based memory로 cross-session 유지를 지원한다 (Anthropic release notes: "better at writing and using file-system-based memory" + "across conversations").
+**Claude Memory tool**은 API 도구다 — *"Claude requests file operations, and your application runs them."* 대화가 바뀌어도 메모리 파일이 남는다 [verified: https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool 2026-12-23].
 
 **fz의 L1 (auto memory)와의 차이**:
-- **Claude Memory tool**: Anthropic 클라이언트 단의 메모리 (CLI/Web 등 진입점에서 관리)
+- **Claude Memory tool**: 애플리케이션이 구현하고 저장소를 정하는 메모리(`/memories` 경로)
 - **fz L1 (auto memory)**: `~/.claude/projects/*/memory/` 파일 시스템 + topic 태깅 + 세션 GC 정책 (fz 특화)
 - 두 시스템은 **독립적으로 작동**하며, fz는 자체 메모리 정책을 우선한다
 - 향후 Claude Memory tool 연계 어댑터 옵션 검토 가능 (현재는 별도 운영)

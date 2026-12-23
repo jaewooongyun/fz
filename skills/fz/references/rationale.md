@@ -4,11 +4,11 @@
 
 ## 출처 · 감사 기록
 
-> **Sources (last audited: 2026-09-21 — **인용 정합 축**(arxiv ID 형식 56종 이상 0 · 교차 파일 주장 일치 · 레지스트리 등재)):** `platform.claude.com` prompting-claude-fable-5-1 · arxiv 2606.08878 — 본문에 `[verified: …]` 인라인 표기 승계. ⛔ **원문 재조회는 포함하지 않았다** — 외부 페이지가 바뀌었는지는 이 감사의 범위 밖이다.
+> **Sources (last audited: 2026-12-23 — effort 기본값 · sweep 문장과 2606.08878 초록 대조):** `platform.claude.com` prompting-claude-fable-5-2 · prompting-claude-opus-5-6 · arxiv 2606.08878 — 본문에 `[verified: …]` 인라인 표기.
 
 ## effort 이력과 공식 출발점
 
-  > ℹ️ **effort (2026-07-25, Opus 5 / 2026-09-06 Fable 5.1 · 2026-11-16 Fable 5.2 갱신)**: 현행 배선은 전 호출 `effort: EFFORT` — Lead 세션 effort 를 args 로 전달(미지정 `xhigh` · 2026-10-19 · `modules/mode-gate.md` § effort). 공식 기본값: **Claude Code 모델 기본 `medium`(Fable 5.2 · Opus 5.5) · Fable 5.2 API 기본 `high`**(Opus 5 는 `high` — 이력) [verified: code.claude.com/docs/en/model-config + platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2] 이고 `low`/`medium`이 비용·지연의 1차 레버 — `xhigh`는 여전히 유효 범위지만 **더 이상 문서상 출발점이 아니다**. Fable 5.1은 세대가 바뀌어도 sweep을 이월하지 말라고 명시한다 — "Re-run the sweep even if you already ran one on Claude Fable 5" [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1]. ⛔ 상수 일괄 교체 금지, **fresh sweep 후** 스테이지별 차등 배정 (`guides/skill-authoring.md` § 배치·호출 규약).
+  > ℹ️ **effort (2026-07-25, Opus 5 / 2026-09-06 Fable 5.1 · 2026-11-16 Fable 5.2 갱신)**: 현행 배선은 전 호출 `effort: EFFORT` — Lead 세션 effort 를 args 로 전달(미지정 `xhigh` · 2026-10-19 · `modules/mode-gate.md` § effort). 공식 기본값: **Claude Code 모델 기본 `medium`(Fable 5.2 · Opus 5.6 · Sonnet 5.6 · Haiku 5.5) · Fable 5.2 API 기본 `high`** [verified: https://code.claude.com/docs/en/model-config · https://platform.claude.com/docs/en/models/overview 2026-12-23] 이고 `low`/`medium`이 비용·지연의 1차 레버 — `xhigh`는 여전히 유효 범위지만 **더 이상 문서상 출발점이 아니다**. 세대가 바뀌면 sweep 을 이월하지 않는다 — Fable 5.2 는 *"rerun your effort sweep rather than carrying over a setting you tuned on Claude Fable 5.1 or Claude Opus 5.5"* [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2 2026-12-23], Opus 5.6 은 *"A level doesn’t produce the same amount of thinking as it does on Claude Opus 5.5, so test several on your own tasks, including `low`"* [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]. ⛔ 상수 일괄 교체 금지, **fresh sweep 후** 스테이지별 차등 배정 (`guides/skill-authoring.md` § 배치·호출 규약).
 
 ## 트리거 소스
 
