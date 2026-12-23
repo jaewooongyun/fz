@@ -1,6 +1,6 @@
 {
   "name": "fz-compact",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Local masking compaction for background sessions: after the prompt cache goes cold, large old tool results move to local files and are replaced by short placeholders. No model calls. Off until enabled. Once enabled, the compaction guidance it appends applies to every /compact, interactive sessions included.",
   "author": {
     "name": "Jaewoong Yun"
@@ -29,7 +29,7 @@
     "keepRecentUserTurns": {
       "type": "number",
       "title": "Recent prompts kept",
-      "description": "Tool results at or after the oldest of this many latest prompts you sent are never masked; background task notifications and local command output do not count. A whole number of at least 1.",
+      "description": "Tool results at or after the oldest of this many latest prompts you sent are never masked; background task notifications, local command output and skill text expanded by slash commands do not count. A whole number of at least 1.",
       "default": 6
     },
     "minMaskChars": {

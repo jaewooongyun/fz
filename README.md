@@ -62,11 +62,11 @@ GPT 모델과 effort 는 세션에서 고르고, 고르지 않으면 `~/.codex/c
 
 ### GPT 호출 격리 (0.67.1 부터)
 
-GPT CLI 는 대상 저장소 · 작업 폴더의 격리 사본만 읽는다(허용 목록 권한 프로필 · 디스크 전체 읽기 없음). 쓰려면 아래를 갖춘다.
+GPT CLI 는 대상 저장소의 격리 사본만 읽는다 — 독립 리뷰 · 독립 플랜은 작업 폴더 사본도 읽는다(허용 목록 권한 프로필 · 디스크 전체 읽기 없음). 쓰려면 아래를 갖춘다.
 
 - **인증**: `~/.codex/auth.json`(또는 `$CODEX_HOME/auth.json`)이 있어야 한다 — GPT CLI 로그인으로 만든다. API 키 환경 변수만 쓰거나 자격 증명 저장소 로그인만이면 GPT 단계를 건너뛴다(GPT 미사용 표지)
 - **같은 볼륨 권장**: 사본은 `TMPDIR` 에 만든다. 저장소와 같은 APFS 볼륨이면 clonefile 로 즉시 복제되고, 다르면 일반 복사가 되어 느리다(복제 상한 16 GiB · 넘으면 그 호출을 막는다)
-- **옮기지 않는 config 키**: 격리 config 로 옮기는 것은 `model` · `review_model` · `model_reasoning_effort` · `model_reasoning_summary` · `model_verbosity` · `model_provider` 와 `[model_providers.*]` 뿐이다. `[projects.*]` · `trust_level` · 프로필 · MCP 서버 같은 그 밖 키는 격리 호출에 적용되지 않는다
+- **옮기지 않는 config 키**: 격리 config 로 옮기는 것은 `model` · `review_model` · `model_reasoning_effort` · `model_reasoning_summary` · `model_verbosity` · `model_provider` 와 `[model_providers.*]` 뿐이다. `[projects.*]` · `trust_level` · MCP 서버 같은 그 밖 키는 격리 호출에 적용되지 않는다(켜 둔 프로필에서는 위 모델 키만 옮긴다)
 - 저장소 밖 파일(상위 `CLAUDE.md` · 다른 저장소의 공유 모듈)은 GPT 가 읽지 못한다 — 필요한 지침은 프롬프트로 넘긴다
 
 ### 업데이트
@@ -80,7 +80,7 @@ claude plugin update fz-guard@fz-orchestrator     # fz-guard 를 설치했을 �
 
 ⛔ 접미사 없이 `claude plugin update fz` 를 부르면 `Plugin "fz" not found` 로 실패한다. 설치된 이름은 `fz@fz-orchestrator` 다.
 
-업데이트는 GPT 스킬 연결을 다시 하지 않는다. 위 연결 명령에 `--check` 를 붙이면 지울 옛 링크를 `stale:` 줄로 보여 주고(exit 1), 인자 없이 다시 실행하면 정리한다. 옛 판 캐시가 이미 지워져 끊긴 링크는 `unknown:` 줄로만 나오고 남는다. 이 판이 걷은 역할 스킬 링크 둘은 아래 명령으로 지운다.
+업데이트는 GPT 스킬 연결을 다시 하지 않는다. 위 연결 명령에 `--check` 를 붙이면 지울 옛 링크를 `stale:` 줄로 보여 주고(exit 1), 인자 없이 다시 실행하면 정리한다. 옛 판 캐시가 이미 지워져 끊긴 링크는 `unknown:` 줄로만 나오고 남는다. 지금은 쓰지 않는 역할 스킬 링크 둘(`fz-fixer` · `fz-searcher`)이 남아 있으면 아래 명령으로 지운다.
 
 ```bash
 find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer -o -name fz-searcher \) -print -delete
@@ -135,14 +135,14 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | [함께 쓰는 도구](docs/tools.md) | 도구별 설치 명령, 없을 때 대신하는 방법, 설치 뒤 확인할 것 |
 | [아키텍처](docs/architecture.md) | 디렉토리 구조, 오케스트레이션 흐름, 에이전트 구성 |
 | [개발과 릴리즈](docs/development.md) | fz 자체를 수정할 때의 절차 |
-| [CHANGELOG](CHANGELOG.md) · [릴리즈 노트](docs/releases/) | 판별 변경 이력. CHANGELOG 는 맨 위 판만 본문을 둔다 |
+| [CHANGELOG](CHANGELOG.md) · [릴리즈 노트](docs/releases/) | 판별 변경 이력. CHANGELOG 는 요점만 적고 자세한 내용은 릴리즈 노트에 둔다 |
 
 스킬, 에이전트, 모듈을 만들거나 고칠 때는 `guides/` 를 본다. 시작점은 [`skill-authoring.md`](guides/skill-authoring.md) 와 [`agent-team-guide.md`](guides/agent-team-guide.md) 다.
 
 ---
 
-## What's New — v0.67.1
+## What's New — v0.67.2
 
-GPT 호출을 허용 목록 격리로 돌린다: 저장소 밖 디스크 읽기를 막고, 보내기 전에 식별자를 검사한다. fz 가 부르는 GPT CLI 는 이제 임시 격리 폴더 안에서 허용 목록 권한(읽기 = 시스템 기동 뿌리 · 격리 폴더 · Homebrew 도구 · 네트워크 꺼짐)으로 돈다. 0.67.0 까지의 읽기 전용은 디스크 전체 읽기였다. 프롬프트 · 제목 · 스키마 · 경로 · 환경 변수에 홈 경로 · 계정 · git 메일이 있으면 보내기 전에 멈추고(11), 받은 세션 기록에 보이면 결과를 버린다(12). 인증은 CLI 홈의 `auth.json` 만 보고, 사용자 CLI 설정은 모델 관련 키만 옮긴다. fz-guard 는 웹 · 문서 송신의 식별자를 막는 EX 규칙을 더한다. 끄는 스위치는 없다.
+문서와 스킬 지시를 전부 대조해 찾은 어긋남 177건을 처분했다. 같은 사실은 정본 한 곳에만 두고 나머지는 그 자리를 가리킨다. 0.67.1 뒤에 남은 옛 GPT 호출 설명 24곳을 고치고, 쓰이지 않는 문서 8개를 지웠다. 줄 번호 인용 · 없는 파일 이름 · 끝난 실험에 기록하라는 지시 같은 꼴이 다시 생기면 이미 있던 검사가 잡는다.
 
-→ [릴리즈 노트](docs/releases/v0.67.1.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.67.2.md) · [CHANGELOG](CHANGELOG.md)

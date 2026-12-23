@@ -11,7 +11,7 @@
       "name": "fz",
       "description": "AI development workflow orchestration: natural language → skill pipeline → multi-agent team → execution",
       "repository": "https://github.com/jaewooongyun/fz",
-      "version": "0.67.1",
+      "version": "0.67.2",
       "author": {
         "name": "Jaewoong Yun"
       },
@@ -27,9 +27,9 @@
     },
     {
       "name": "fz-compact",
-      "description": "Optional fz add-on: local masking compaction for background sessions after the prompt cache goes cold. No model calls. Off until enabled; once enabled its compaction guidance applies to every /compact, interactive sessions included.",
+      "description": "Local masking compaction for background sessions: after the prompt cache goes cold, large old tool results move to local files and are replaced by short placeholders. No model calls. Off until enabled. Once enabled, the compaction guidance it appends applies to every /compact, interactive sessions included.",
       "repository": "https://github.com/jaewooongyun/fz",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "name": "Jaewoong Yun"
       },
@@ -44,9 +44,9 @@
     },
     {
       "name": "fz-guard",
-      "description": "Optional fz add-on: hooks that enforce Phase 4 approval after /fz (writing Bash included), warn about ad-hoc agents in fz sessions, ask for a registry entry when FZ_FINDINGS_ROOT is set and a turn writes an fz lesson to memory, and ask for the GPT review in fz-review turns while blocking the retired model name in fz plugin files. Opt-in: asks before Bash that runs under configured protected paths. Fails open. Off until installed.",
+      "description": "Optional fz add-on: hooks that check fz rules at the tool call, such as Phase 4 approval before writes (including writing Bash) after /fz, a warning for ad-hoc agents in fz sessions, a registry entry when FZ_FINDINGS_ROOT is set and a turn writes an fz lesson to memory, and a GPT review (or its skip reason) in fz-review turns plus no retired model name in fz plugin files. In every session it also blocks web and docs lookups whose input carries your home path or git email. Opt-in: asks before Bash that runs under configured protected paths. Fails open on any error. Off by env FZ_GUARD_DISABLE or a flag file.",
       "repository": "https://github.com/jaewooongyun/fz",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "author": {
         "name": "Jaewoong Yun"
       },
