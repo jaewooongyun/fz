@@ -158,4 +158,3 @@ g. **⛔ 바꾸는 진입점의 시험 소비자** (래퍼 · 공용 스크립�
 
 - Progressive Disclosure Level 3 (필요 시 Read)
 - Phase 1 Gate 1은 SKILL.md에 보존 (트리밍 비저하 — single source: `guides/prompt-optimization.md` §1 보충 3a)
-- 가이드 문서이므로 줄 수 제한 없음

@@ -324,7 +324,7 @@ F-482	skills/fz-review/SKILL.md	lacks	phase-a-metrics.md
 F-482	skills/fz-review/SKILL.md	lacks	code-team.md
 F-482	skills/fz-code/SKILL.md	lacks	code-team.md
 F-482	skills/fz-plan/references/rationale.md	lacks	plan-team.md
-F-482	skills/fz-discover/references/rationale.md	lacks	discover-team.md
+F-482	skills/fz-discover/SKILL.md	lacks	discover-team.md
 # F-677 — 스킬별 읽기 목록의 사본 표가 돌아오지 않는다 — 목록의 정본은 각 스킬 본문이고 사본은 이미 어긋나 있었다
 F-677	modules/context-artifacts.md	lacks	Upstream (Read 대상)
 F-677	modules/context-artifacts.md	has:replace	각 스킬 SKILL.md 의 Phase 0 · 티켓 폴더 컨텍스트 로딩 목록이 정본이다

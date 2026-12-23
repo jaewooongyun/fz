@@ -56,7 +56,7 @@ CODE_STEPS_FULL = 10        # 큼 — Step 수. complexity 가 없으면 복잡�
 FIX_FILES_FULL = 3
 DISCOVER_COMPLEXITY_FULL = 4   # /fz 5차원 복잡도(modules/complexity.md) — 기존 TEAM 경계와 같은 값
 
-GENERATED = re.compile(r"(package-lock|Package\.resolved|\.pbxproj|\.lock)")   # peer-review-tiers.md 의 생성 파일 정의와 같다
+GENERATED = re.compile(r"(package-lock|Package\.resolved|\.pbxproj|\.lock)")   # 모드 추천이 줄 수에서 뺄 파일 — PR 번호로 재는 peer-review-tiers.md 의 두 식과 범위가 다르다(그쪽은 끝 고정 · 확장자가 더 넓다) · 그 문서의 브랜치 대조 줄과는 같다
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 OK, UNRUN, BAD_INPUT = 0, 2, 10
 ESTIMATE_SEC_DEFAULT = 20.0

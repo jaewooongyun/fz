@@ -22,14 +22,13 @@
 |------|------|--------|------|
 | BATCH | /batch | 독립 작업 3개+, --batch 플래그 | worktree 격리 병렬 실행 |
 | LOOP | Lead 반복 | Gate 반복 예상, --loop 플래그 | 래더 한도까지 반복 + 에스컬레이션 |
-| SIMPLIFY | /simplify | Step 완료 후 (선택) | 코드 정리 + 과잉 설계 감지 |
+| SIMPLIFY | /simplify | Step 완료 후 (조건부 필수 — § SIMPLIFY 게이트 상세 · 그 밖은 선택) | 코드 정리 + 과잉 설계 감지 |
 
 ## BATCH 모드 상세
 
 - /batch 호출 시 `--no-pr` 필수 (PR은 fz-pr로)
-- 각 worktree = 독립 SOLO 실행 (TeamCreate 미사용)
+- 각 worktree = 독립 SOLO 실행
 - Lead가 N개 worktree 오케스트레이션 → 결과 merge
-- TEAM과 배타적: BATCH일 때 TeamCreate 불필요
 
 ### BATCH 적합 조건
 

@@ -119,9 +119,9 @@ GOOD: "proxy에 @Published는 안 됩니다.
 
 ```
 새 제약 "OrderViewModel이 없다" 발견
-→ 기존 옵션 중 "ViewModel에 @Published" 방안 즉시 탈락
+→ 기존 옵션 중 "ViewModel에 @Published" 방안은 제약과 부딪치는 경로로 옮긴다
 → 제약 매트릭스에 추가
-→ 남은 후보만으로 재수렴
+→ 남은 경로의 조건 · 비용을 다시 적는다
 ```
 
 ---
@@ -254,7 +254,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
    - 발견된 조건에 대해: **"이 조건은 진짜 불변인가? 무시하면 어떻게 되는가?"**
    - 코드 탐색으로 조건의 실재 여부 확인
    - 불변 = hard constraint (기술적 불가능) → 표기: 🔒
-   - 가변 = soft preference (관성적 판단, 비용 문제) → 표기: 🔓
+   - 가변 = soft preference (관성적 판단, 비용 문제) → 표기: 🔓 — 이 구분이 fz-plan 의 판단 자유도를 정한다
 
 4. **Landscape Map 갱신**:
    - 각 경로별: 전제조건 + 비용 + 리스크 + 조건 충족도
@@ -271,16 +271,16 @@ GOOD: "proxy에 @Published는 안 됩니다.
    - DISCOVER_TAG = "journal" → **전체 덮어쓰기** (매 라운드). compact 후 이 파일 하나만 Read하면 전체 복원.
    - DISCOVER_TAG = plan|code|review → **APPEND** + topic header (동일 phase 다중 discover 지원)
    - 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/discover/discover-{DISCOVER_TAG}.md` + `{WORK_DIR}/index.md` 업데이트
-     - journal: 파일 전체를 매 라운드 갱신 (크기 기준: `modules/context-artifacts.md` § Phase-Tagged Discover). 상세하게 기록: 제약 매트릭스, 생존/탈락 후보, 핵심 결정 흐름, 미결 질문.
+     - journal: 파일 전체를 매 라운드 갱신 (크기 기준: `modules/context-artifacts.md` § Phase-Tagged Discover). 상세하게 기록: 제약 매트릭스, 경로별 조건 · 비용, 제약과 부딪치는 경로(사유), 핵심 결정 흐름, 미결 질문.
      - phase: APPEND + `## Topic: {질문 요약}` header. 같은 크기 기준을 넘으면 이전 topic 압축.
-     - Round History는 유지하지 않음 — 탈락 후보 사유가 롤백 근거 역할.
+     - Round History는 유지하지 않음 — 제약과 부딪치는 경로의 사유가 롤백 근거 역할.
    형식 참조: `modules/context-artifacts.md` → "예시 2: discover-journal.md (discover-journal 형식)"
 
 ### discover-journal 형식
 
 > 형식 상세 + 예시: `modules/context-artifacts.md` → "예시 2: discover-journal.md (discover-journal 형식)" 참조.
 > 원칙: "이것만 읽으면 대화 없이도 판단할 수 있는" 수준의 상세도 유지.
-> 필수 섹션: 제약 매트릭스, 생존 후보, 탈락 후보(사유), 미결 질문.
+> 필수 섹션: 제약 매트릭스, 경로별 조건 · 비용, 제약과 부딪치는 경로(사유), 미결 질문.
 
 ### 라운드 대화 출력 (사용자에게 보여주는 형식)
 
@@ -288,7 +288,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 
 ### Gate 2: Constraints Sufficient
 - [ ] 핵심 제약이 3개 이상 식별되었는가?
-- [ ] 생존 후보가 1-2개로 좁혀졌는가?
+- [ ] 남은 경로마다 조건 · 비용이 적혔는가? (개수를 줄이는 것이 목표가 아니다)
 - [ ] 사용자가 추가 우려를 제기하지 않았는가?
 - [ ] Phase 1.5 Constraint Probe 결과 반영? (verified 가정만 차원에 포함, 미검증 제외)
 
@@ -353,7 +353,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 
 2. **산출물 전달**:
    - `/fz-plan`으로 전환 시: 정제된 요구사항이 /fz-plan Phase 1의 입력이 됨
-     - /fz-plan은 "요구사항 구조 분해" 단계를 건너뛰고 "영향 분석"부터 시작
+     - /fz-plan은 이 산출물로 "요구사항 구조 분해"를 채우고 "영향 분석"으로 간다
    - PR 코멘트 시: 제약 매트릭스 + 결정 근거를 읽기 쉬운 형태로 가공
    - 기록 시: `mcp__plugin_fz_serena__write_memory("fz:decision:{topic}", …)` → 결정사항 영속화
 
@@ -364,7 +364,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 
    **문제**: {원래 질문 요약}
    **제약**: {N}개 발견 (Phase 1: {X}개, 대화: {Y}개)
-   **결론**: {채택된 해 한 줄 요약}
+   **경로**: {남은 경로마다 조건 · 비용 한 줄 — 선택은 plan}
    **라운드**: {N}회
 
    **다음 단계**:
@@ -414,7 +414,7 @@ BAD (본질 같은 옵션 분리):
 
 GOOD (본질 같은 옵션 합치기):
 "두 방법 모두 외부 주입이므로 본질적으로 동일합니다.
-기존 패턴(init 파라미터)과 일관성 유지 → init 파라미터 채택.
+하나로 합쳐 비교하고, 기존 패턴(init 파라미터)과 맞는다는 점을 비용 칸에 적습니다.
 진짜 다른 축은 '외부 주입 vs 내부 생성'입니다."
 ```
 
@@ -440,16 +440,16 @@ GOOD (본질 같은 옵션 합치기):
 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
-| 사용자 응답 없이 수렴 불가 | 현재까지의 제약 매트릭스 출력 + 판단 보류 | AskUserQuestion |
+| 사용자 응답이 없어 경로를 정할 수 없음 | 현재까지의 제약 매트릭스 출력 + 판단 보류 | AskUserQuestion |
 | 장기 대화 (5라운드+) | context budget 상태 안내 + 아티팩트 기록 확인 | 계속 진행 |
 | Serena 연결 실패 | Grep + Glob 폴백 | 코드 없이 원칙 기반 추론 |
 | Workflow **도구 미가용**(호출 자체 거부) | SOLO REP + 사유 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록 | Lead 단독 REP 실행 |
 | `mode: 'fallback'` 반환(실행 중 실패) | ⛔ SOLO 아님 — `guides/skill-authoring.md` §12 판별 표로 분기 | L1~L3 후 미해소면 L4 |
-| 모든 후보 탈락 | 제약 완화 제안 | 사용자에게 제약 우선순위 질문 |
+| 모든 경로가 제약과 부딪침 | 제약 완화 제안 | 사용자에게 제약 우선순위 질문 |
 
 ## Completion → Next
 
-수렴 완료 후:
+탐색을 마친 뒤:
 ```bash
 /fz-plan "정제된 요구사항대로 계획 세워줘"   # 구현 계획으로 전환
 /fz-code "결정대로 구현해줘"                 # 단순한 경우 직접 구현

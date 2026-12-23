@@ -211,7 +211,7 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 | 파이프라인 길이 | 전략 | 이유 |
 |---------------|------|------|
 | 1-5 스텝 | 티켓 폴더가 있으면 파일, 없으면 대화 컨텍스트만(이어받기 없음) | compact 위험 낮음. context-heavy 스킬 포함 시 티켓 폴더 권장 |
-| 6+ 스텝 또는 context-heavy | 티켓 폴더 파일 기반 (이 모듈) | compact 후 Read로 복원 <!-- 기존: 4+ 스텝 --> |
+| 6+ 스텝 또는 context-heavy | 티켓 폴더 파일 기반 (이 모듈) | compact 후 Read로 복원 |
 | 10+ 스텝 | 티켓 폴더 필수 + compact 주의 안내 | 장기 파이프라인 |
 
 > **context-heavy 스킬**: discover, search --deep, peer-review (대량 context 생산)
@@ -226,7 +226,7 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 ## 실행 기록
 
-멀티에이전트 실행 기록은 Workflow transcript(runId)와 Lead 가 쓰는 `{WORK_DIR}/{phase}/workflow-result.json` 이다 — 에이전트 간 통신을 따로 요약하는 파일은 만들지 않는다(TEAM 일몰 · P2P 없음, F-482).
+멀티에이전트 실행 기록은 Workflow transcript(runId)와 Lead 가 쓰는 `{WORK_DIR}/{phase}/workflow-result.json` 이다 — 에이전트 간 통신을 따로 요약하는 파일은 만들지 않는다(워커끼리 직접 대화하지 않는다, F-482).
 
 ## Few-shot 예시
 
@@ -238,7 +238,7 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 ## Active Phase: code
 
 ## Artifacts
-- [discover] discover-journal.md — Round 2 기준, 제약 5개(C1-C5), 생존 후보 1개
+- [discover] discover-journal.md — Round 2 기준, 제약 5개(C1-C5), 경로 4개
 - [plan] plan-v1.md — 3-Step 계획 초안
 - [plan] plan-final.md — 사용자 승인 계획
 - [code] step-1.md — Repository 구현 완료, 빌드 성공
@@ -261,15 +261,22 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 | C4 | iOS 16 호환 필요 (@Observable 사용 불가) | 사용자 | 높음 |
 | C5 | 기존 RIBs Router와 동일 패턴 유지 | 코드 탐색 | 높음 |
 
-### 생존 후보
-| 후보 | 모든 제약 | 비고 |
-|------|----------|------|
-| D: ObservableObject + @StateObject | O | Combine 친화, iOS 16 호환 |
+### 경로별 조건 · 비용
+| 경로 | 조건 | 비용 |
+|------|------|------|
+| D: ObservableObject + @StateObject | 기존 Combine 흐름 유지 | 화면마다 ViewModel 하나 |
+| E: Interactor 가 상태를 직접 발행 | View 가 Interactor 를 구독 | 화면 상태가 Interactor 에 쌓인다 |
 
-### 탈락 후보 (사유)
+### 제약과 부딪치는 경로 (사유)
 - A: @Observable 직접 사용 — C4 위반 (iOS 16 미지원)
 - B: Interactor→ViewModel 브릿지 — C3 위반 (브릿지 보일러플레이트 과다)
 - C: 직접 @State — C1 위반 (비즈니스 로직이 View에 노출)
+
+### 미결 질문
+- ViewModel 을 만드는 자리는 Builder 인가 Interactor 인가 (plan 이 정한다)
+
+### 사용자 결정
+- 경로 D — 사용자가 Round 3 에서 확정 (A · B · C 는 위 사유)
 
 ### 정제된 요구사항
 1. ObservableObject 프로토콜 채택 + @Published 프로퍼티
@@ -277,13 +284,13 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 3. Interactor는 Combine sink로 ViewModel 구독
 ```
 
-### 최종 산출물 확장 (Phase 3 수렴 시)
+### 최종 산출물 확장 (Phase 3)
 
 기본 discover-journal 형식에 아래 섹션을 추가:
-- `### 채택된 해` — 최종 선택 + 한 줄 설명
+- `### 경로별 조건 · 비용` 에 리스크 칸 — 경로 선택은 plan 몫이라 저널이 고르지 않는다(`skills/fz-discover/SKILL.md` Phase 3)
+- `### 사용자 결정` — 사용자가 탐색 중에 확정한 경로가 있을 때만: 결정 한 줄 + 근거(코드 참조)
 - `### 수용한 트레이드오프` — 있다면
-- `### 정제된 요구사항` — 구현 가능한 구체적 항목 목록
-- `### 결정 근거` — 채택 이유 + 코드 참조
+- `### 정제된 요구사항` — 구현 가능한 구체적 항목 목록(정해진 것만 — 나머지는 `### 미결 질문`)
 
 ### 예시 3: compact recovery
 

@@ -85,7 +85,7 @@ metadata:
 1. 인자에서 `[A-Z]{2,6}-\d{2,5}` 패턴 추출
 2. 패턴 있으면 → `{CWD}/{TICKET}/` 폴더 + index.md 생성 (없으면) + WORK_DIR 설정
 3. 패턴 없으면 → 브랜치명 확인 → 없으면 기본 저장 — 날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 를 선점하고 한 줄로 알린다(같은 날 겹침 · 저장하지 말라는 답 · 쓰기 불가 처리는 정본 `modules/context-artifacts.md` § Work Dir Resolution)
-4. ⛔ **선택 도구 상태**: 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`(목록✓ 는 연결됨이 아니다)
+4. ⛔ **선택 도구 상태**: 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`
 
 ### Gate 0: Work Dir Ready
 - [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 — 정본 § Work Dir Resolution)
@@ -257,9 +257,8 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
    - Stage 1 독립 병렬(symbolic+pattern, 피어 미주입) → Stage 2 교차(FP 판정+보완) → **Stage 3 병합(`fable` — 수렴 merge 판단 지점)** → 등급은 스크립트 binary 규칙. 총 5-call
 3. **반환 처리**: `mode:'workflow'` → results(신뢰도 포함)를 출력 형식으로 정리 / `mode:'fallback'` → ⛔ 자동 전환 아님 — `guides/skill-authoring.md` §12 판별 표로 분기(L3 `resume` 우선) · 순차 모드 강등은 L4 승인 뒤 · 사유 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록(규약: `experiment-log.md` 머리 문단)
 3.5. **심볼 팔 점검** (반환 뒤 · 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic` — 출력 낱말에 맞는 표지 `[심볼 팔: …]` 한 줄을 결과에 싣는다(낱말별 표지는 `modules/symbol-tools-audit.md` · 그 라벨의 워커가 없으면 표지 없이 판정 못 한 사실을 적는다)
-4. **지표 기록**: `return.metrics`(agentCalls/nullCount/stages/fallback) + wall-clock(Lead 측정) → `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-search 테이블
 
-### 신뢰도 등급 (canonical: cross-verify.md — 본 표가 구버전 출처-기준 표를 대체)
+### 신뢰도 등급 (정본: `workflows/search-cross-verify.js` 의 등급 부여 블록)
 
 | 등급 | 조건 | 의미 |
 |------|------|------|
@@ -363,7 +362,7 @@ CheckoutBuilder → CheckoutInteractor → ProductUseCase → ProductRepository 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
 | find_symbol 실패 | Grep 전환 | Glob 폴백 |
-| --deep 팀 생성 실패 | 순차 모드 자동 전환 | 단일 에이전트 실행 |
+| --deep Workflow 실패 | `guides/skill-authoring.md` §12 판별 표(L3 `resume` 우선) | 순차 모드는 L4 승인 뒤 |
 | 결과 과다 (>200건) | head_limit + 파일 필터 | 모듈/디렉토리 필터 안내 |
 | 모드 판별 모호 | AskUserQuestion | 사용자 선택 |
 | Serena 연결 실패 | Grep + Glob 전용 | 패턴 검색만 수행 |

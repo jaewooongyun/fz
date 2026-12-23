@@ -48,7 +48,7 @@
    - `mcp__plugin_fz_serena__get_symbols_overview` → 대상 영역 구조 파악
    - CLAUDE.md `## Architecture` 기준으로 접근 방향 평가
 
-2. **6개 관점 비판적 검토** (TEAM: review-direction, SOLO: Lead 직접):
+2. **6개 관점 비판적 검토** (light: Lead 직접 · full: `plan-lean2.js` 전체 플랜 콜은 방향 판정과 대안 2개까지만 낸다 — 나머지 관점은 Lead 가 그 반환을 받아 본다 · 롤백 `plan-collaborative.js` 는 review-direction 이 여섯을 다 본다):
    - Structural Fit: 현재 구조에 자연스러운가?
    - Alternative Paths: 근본적으로 다른 접근은? (**대안 최소 2개**)
    - Extensibility: N배 확장 시 유지 가능한가?

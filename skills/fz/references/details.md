@@ -1,10 +1,6 @@
 # fz 상세 — 예시 · 카탈로그 · 보고 형식
 
-> SKILL.md 에서 옮긴 비지시 블록이다(이력 · 사용 예시 · 모듈 카탈로그 · 자동 포함 정보 · 보고 형식 · 긴 근거). 실행 규칙(Phase 0~5 · Gate · 에러 대응 · Boundaries)은 SKILL.md 에 남아 있다 — 이 파일은 그 자리의 한 줄 포인터가 가리킬 때 연다.
-
-## 이력
-
-- 개별 스킬 팀 강화 — Wave 4 전환 완료, P2P SendMessage 없음(plan/code/review/search/discover/peer-review 모두 `workflows/*.js` 결정적 Workflow · P2P 시절 통신 패턴: `references/rationale.md` § 스킬별 통신 패턴)
+> SKILL.md 에서 옮긴 비지시 블록이다(사용 예시 · 모듈 카탈로그 · 자동 포함 정보 · 보고 형식 · 긴 근거). 실행 규칙(Phase 0~5 · Gate · 에러 대응 · Boundaries)은 SKILL.md 에 남아 있다 — 이 파일은 그 자리의 한 줄 포인터가 가리킬 때 연다.
 
 ## 사용 시점 예시
 
@@ -46,7 +42,7 @@
 
 ## Verification Discipline Brief (모든 agent() spawn에 자동 포함)
 
-Workflow agent() spawn 프롬프트(OVERRIDE 블록 일부)에 규약 ①②④가 자동 포함된다 (2026-07-09 D2 정합 — 6개 워크플로 전수):
+Workflow agent() 프롬프트(OVERRIDE 블록 일부)에는 아래 1 · 2 · 4 만 자동 포함된다. 3 · 5 · 6 은 Lead 몫이다:
 
 1. 사실 주장 전 `[verified: source]` 또는 `[미검증: 이유]` 태그 필수
 2. 외부 모델 판정 인용 시 원문 + `[외부: name]` 태그 (재포장·재수치화 금지)
@@ -59,7 +55,7 @@ Workflow agent() spawn 프롬프트(OVERRIDE 블록 일부)에 규약 ①②④�
 
 ## 스킬별 통신 패턴
 
-스킬별 Workflow 스크립트 — fz-discover `workflows/discover-adversarial.js` · fz-plan `workflows/plan-lean2.js`(롤백 `workflows/plan-collaborative.js`) · fz-code `workflows/code-pair.js` · fz-review `workflows/review-live.js` · fz-search --deep `workflows/search-cross-verify.js` · fz-fix(복잡) `workflows/code-pair.js` mode=light (P2P 시절 통신 패턴 이력: `references/rationale.md` § 스킬별 통신 패턴)
+스킬별 Workflow 스크립트 — fz-discover `workflows/discover-adversarial.js` · fz-plan `workflows/plan-lean2.js`(롤백 `workflows/plan-collaborative.js`) · fz-code `workflows/code-pair.js` · fz-review `workflows/review-live.js` · fz-search --deep `workflows/search-cross-verify.js` · fz-fix(복잡) `workflows/code-pair.js` mode=light
 
 ### 개별 스킬 TEAM 모드 (핵심 패턴)
 

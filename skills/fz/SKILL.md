@@ -46,7 +46,7 @@ metadata:
 | 옵션 | 설명 |
 |------|------|
 | `--solo` | Lead 단독 실행 강제 |
-| `--team` | 팀 에이전트 모드 강제 (opus Primary + N×sonnet) |
+| `--team` | TEAM 모드 강제 (opus 워커 동시 ≤3 + 단순 작업 sonnet) |
 | `--deep` | --team + 교차 검증 강화 |
 | `--batch` | worktree 병렬 실행 강제 (/batch) |
 | `--loop` | Gate 반복 모드 강제 — Lead 가 래더 한도까지 다시 돈다(`modules/execution-modes.md` · §12) |
@@ -69,7 +69,7 @@ metadata:
 
 ### 절차
 
-0. ⛔ **선택 도구 상태**: 화면 한 줄로만 알린다 — 승인(Phase 4) 전 파일 쓰기는 가드가 막는다 · 파일 기록은 승인 뒤. 형식 `modules/tool-status.md`. 그 아래 `[플러그인 루트] <경로>` 한 줄 — 경로 = 스킬 주입 헤더 `Base directory for this skill:` 의 `../..`. 이 파이프라인의 스크립트 · 모듈은 이 루트로 부른다(⛔ 설치 캐시 글롭으로 정하지 않는다 — 옛 판일 수 있다 · F-855)
+0. ⛔ **선택 도구 상태**: 화면 한 줄로만 알린다 — 승인(Phase 4) 전에 쓸 수 있는 것은 WORK_DIR 폴더와 그 `index.md` 뿐이고 그 밖은 가드가 막는다 · 도구 상태 파일은 승인 뒤에 쓴다(가드 = fz-guard 를 설치한 머신 · 없어도 규칙은 같다 · 발견 등재 · 자율 모드 등 예외: `modules/fz-pipeline-proposal.md` 의 기계 강제 줄). 형식 `modules/tool-status.md`. 그 아래 `[플러그인 루트] <경로>` 한 줄 — 경로 = 스킬 주입 헤더 `Base directory for this skill:` 의 `../..`. 이 파이프라인의 스크립트 · 모듈은 이 루트로 부른다(⛔ 설치 캐시 글롭으로 정하지 않는다 — 옛 판일 수 있다 · F-855)
 1. **이전 세션 복원** (새 세션일 때만):
    - 티켓 폴더가 있으면 `index.md` 의 `## Essential Context` 를 Read 해 Active Phase · Pending 을 이어받는다 — 복원 원천은 티켓 폴더 산출물이다("Starting fresh + filesystem discovery" 패턴 · 폴더 찾기는 `modules/context-artifacts.md` § Compact Recovery Protocol 1단계)
 
@@ -81,7 +81,7 @@ metadata:
    - Ticket ID 해석 (참조: `modules/context-artifacts.md`)
    - 티켓 패턴 → `{CWD}/{TICKET}/` 자동 생성
    - 패턴 없음 → 기본 저장(날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 선점 · 한 줄 알림 — 정본 `modules/context-artifacts.md` § Work Dir Resolution)
-   - context-heavy 스킬: discover, search --deep, peer-review <!-- 기존: 4+ 스텝 -->
+   - context-heavy 스킬: discover, search --deep, peer-review
 
 4. **교훈 사전 로드** (강제, 모든 파이프라인):
    - SOLO: `modules/lead-action-default.md` Trigger Matrix 매칭 → 매칭된 메모리 ID + 적용 패턴 명시 출력
@@ -176,7 +176,7 @@ metadata:
 > 참조: `modules/pipelines.md` — 19개 사전 정의 파이프라인 (트리거 패턴 + 체인 + 게이트 + TEAM 구성)
 
 의도 키워드와 사전 정의 파이프라인의 트리거를 대조하여 최적 매칭합니다.
-매칭되지 않으면 3.2 동적 파이프라인으로 폴백.
+매칭되지 않으면 3.2 동적 파이프라인으로 폴백 — 스킬 매칭도 0 이면 아래 total-miss 다(3.2 로 가지 않는다).
 
 #### resolver-only 호출 (Phase 1 매칭 0개일 때)
 
@@ -194,7 +194,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 ### 3.2 동적 파이프라인 구성 (폴백)
 
-사전 정의 파이프라인에 매칭되지 않으면 `metadata.provides`/`metadata.needs` 그래프로 자동 구성합니다.
+스킬은 매칭됐는데 맞는 사전 정의 파이프라인이 없으면 `metadata.provides`/`metadata.needs` 그래프로 자동 구성합니다.
 
 ```
 알고리즘:
@@ -229,7 +229,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 ```
 planning 생산 전 → ✓ direction-challenge (fz-plan Phase 0.5 — full: plan-lean2 전체 플랜 콜의 directionVerdict · 롤백 plan-collaborative 만 review-direction · light: Lead)
-planning 생산 후 → ✓ stress-test(Q1-Q5) + ✓ gpt verify (GPT 켬 — light · full)
+planning 생산 후 → ✓ stress-test(Q1-Q6) + ✓ gpt verify (GPT 켬 — light · full)
 code-changes 생산 중 → ✓ friction-detect (매 Step, fz-code 내장)
 code-changes 생산 후 → ✓ build + ✓ enforcement (리팩토링 시) + ✓ implication-scan (제거/리팩 시) + ✓ gpt check (GPT 켬 — light · full)
 commit/pr 전 → gpt check 는 명시 호출 전용(`/fz-gpt check` — fz-commit · fz-pr 에 자동 배선 없음)
@@ -337,7 +337,7 @@ Gate 실패 시:
 
 ---
 
-> 테스트 케이스 · 시나리오: `references/test-spec.md` (§ SKILL.md 에서 옮긴 테스트 케이스)
+> 테스트 케이스 · 시나리오: `references/test-spec.md`
 
 ## Boundaries
 
@@ -375,7 +375,7 @@ Gate 실패 시:
 | Gate 실패 (TEAM) | 서브 에이전트에게 이슈 전달 | ⛔ SOLO 직행 아님 — `guides/skill-authoring.md` §12 판별 표 |
 | 팀 에이전트 스폰 실패 | §12 판별 표 **상태 5** → L3(일시 장애 의심) 우선 | 미해소 시 L4 사용자 에스컬레이션 (⛔ SOLO 는 승인 후) |
 | provides/needs 체인 끊김 | 중간 스킬 자동 제안 | AskUserQuestion |
-| 파이프라인 12스텝+ | Artifact | compact 대비 기록 확인(작업은 계속 — 아티팩트로 복원 가능) <!-- 기존: 6스텝+ --> |
+| 파이프라인 10스텝+ | Artifact | compact 대비 기록 확인(작업은 계속 — 아티팩트로 복원 가능) |
 
 ## Completion → Next
 

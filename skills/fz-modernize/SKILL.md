@@ -40,7 +40,7 @@ metadata:
 
 ```bash
 /fz-modernize "fz 가이드 8개를 새 모델 출시 후 최신화"          # → full 파이프라인
-/fz-modernize light "그냥 가볍게 최신화"                       # → Phase 1+2 + GPT micro-eval (40차 simplified mode, 카운터 1 소비)
+/fz-modernize light "그냥 가볍게 최신화"                       # → Phase 1+2 + GPT micro-eval (재검증 라운드에 세지 않는다)
 /fz-modernize probe "guides/harness-engineering.md"           # → Phase 1만
 /fz-modernize audit "guides/prompt-optimization.md"           # → Phase 2만
 /fz-modernize plan "audit 결과 기반 update-plan v1 작성"       # → Phase 3만
@@ -52,7 +52,7 @@ metadata:
 ## Prerequisites
 
 - **외부 자료 접근**: WebSearch + WebFetch + GPT CLI (cross-model verify)
-- **GPT CLI**: cross-model 검증 — ⛔ **GPT 단계마다 직전**(light micro-eval · full Phase 3 독립 플랜 · Phase 4): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정 — `ask` 면 § 모델·effort 선택의 `options` → `set` 후 다시 decide · 버전 플로어도 같은 파일). trust_level="trusted" 설정 필요 (30차 교훈)
+- **GPT CLI**: cross-model 검증 — ⛔ **GPT 단계마다 직전**(light micro-eval · full Phase 3 독립 플랜 · Phase 4): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정 — `ask` 면 § 모델·effort 선택의 `options` → `set` 후 다시 decide · 버전 플로어도 같은 파일).
 - **6+ 스텝 자동 티켓 폴더 생성**: `{CWD}/fz-modernize-{date}/` 또는 티켓 ID
 
 ## 모듈 참조
@@ -61,7 +61,7 @@ metadata:
 |----|------|
 | guides/prompt-optimization.md | Tier 1+2 인용 정책 + 헤더 갱신 패턴 |
 | guides/skill-authoring.md | 본 스킬 작성 시 표준 |
-| modules/cross-validation.md | GPT 3회 한도 + Reflection Rate |
+| modules/cross-validation.md | GPT 재검증 라운드 상한 + Reflection Rate |
 | modules/context-artifacts.md | 티켓 폴더 + 산출물 보존 |
 | modules/memory-guide.md | feedback_* 교훈 태깅 규칙 |
 | Bash background+redirect 교훈 | xargs 병렬 패턴 (AC8 enforcement) |
@@ -70,8 +70,8 @@ metadata:
 
 ```
 [verified: <Tier 1+2 source>]                 ← Tier 1 (공식) 또는 Tier 2 (peer-reviewed)
-[verified: A1; supporting: A5]                 ← Tier 1 + Tier 3 보강 (조합 verified)
-[partially-verified: A5; A1 직접 진술 없음]   ← Tier 3 only — single verified 금지 (AC9)
+[verified: A1; supporting: G1]                 ← Tier 1 + Tier 3 보강 (조합 verified)
+[partially-verified: G1; A1 직접 진술 없음]   ← Tier 3 only — single verified 금지 (AC9)
 [arxiv preprint, YYYY-MM]                      ← preprint 명시
 [ICLR 2026 Oral / peer-reviewed]              ← peer-reviewed 명시
 [official framework: dspy.ai]                  ← 회사 공식 도구/SDK
@@ -108,7 +108,7 @@ metadata:
    ├── execute/              ← Phase 5 변경 사항 추적 (선택)
    └── verify/               ← Phase 4 + Phase 6 검증 결과
    ```
-4. ⛔ **선택 도구 상태**: 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`(목록✓ 는 연결됨이 아니다)
+4. ⛔ **선택 도구 상태**: 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`
 
 ### Gate 0: Work Dir Ready
 - [ ] WORK_DIR 결정?
@@ -174,7 +174,7 @@ metadata:
    ```
 3. **각 stale 항목 → 해소 자료 매핑**: (선택 — 항목이 많고 서로 독립이면 항목 대조를 `workflows/swarm.js` 조각으로 돌린다 · 대조할 probe 자료는 브리프에 싣는다 · 준비 · 고정 트리 · 호출과 반환 뒤 심볼 도구 점검은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로)
    - probe-report의 어느 자료로 해소?
-   - A1 직접 진술 가능? A5 해석으로 supporting? 또는 partially-verified?
+   - A1 직접 진술 가능? G1 해석으로 supporting? 또는 partially-verified?
 4. **`audit/audit-report.md` 작성** (template: `skills/fz-modernize/templates/audit-report.md`)
    - 가이드별 변경 영향 표 (LOC 예상)
    - 미검증 태그 line 단위 처리 결정
@@ -201,7 +201,7 @@ metadata:
    - Step 분해 (가이드별 1 Step)
    - Anti-Pattern Constraints 9개 (AC1-AC9, 아래 §AC 참조)
    - 출처 표기 규약 (Tier 분류 + Status)
-   - 검증 게이트 정의 (5c-1 ~ 5d-3)
+   - 검증 게이트 정의 (Phase 3~6 의 점검 — 템플릿 §5)
 1.5. **(full) 초안과 동시에 GPT 독립 플랜** (직전 decide 가 `run`·`config` 면): 요청 원문 · Tier 합의 · `probe/probe-report.md` · AC1-AC9 표를 이은 `{WORK_DIR}/plan/gpt-independent-input.md`(Lead 초안 `plan/update-plan.md` 와 줄 단위 처리 결론 `audit/audit-report.md` 는 넣지 않는다 — InputHygiene)로 `FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {WORK_DIR}/plan/gpt-independent-input.md --repo {대상 레포} --deny {WORK_DIR} --arm gpt --run-id {run} --out-dir {WORK_DIR}/verify/gpt-independent` 를 background 로 띄운다. 끝나면 v1 Step 을 `{WORK_DIR}/plan/draft-steps.json`(`{steps:[{id, files}]}`)으로 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {WORK_DIR}/plan/draft-steps.json --gpt {WORK_DIR}/verify/gpt-independent/gpt-{run}.json` 차이표의 결정 항목을 Lead 가 v1 에 반영한다. 실패(10~17 · 오염 · planner 거부)나 정문 exit 19(`GPT-ROUNDS:` — 독립 계열은 작업 폴더당 1회)면 다시 띄우지 않고 차이표 없이 Phase 4 `modernize-verify` 로 간다(19 가 `same-input` 이면 stderr 가 가리킨 직전 독립 플랜으로 차이표를 만든다)
 2. **사용자 Phase 4 합의**:
    - 범위 (전체 vs 핵심 1-2개)
@@ -222,7 +222,7 @@ metadata:
 | AC6 | 도서 기반 stable 가이드 본문 변경 | clean-architecture.md 같은 곳은 References 1줄 추가만 |
 | AC7 | 새 원칙/섹션 추가 | 합의 깊이 제한 — 모든 변경 = 기존 표/리스트 추가/교체 |
 | AC8 | broken link 미감지 | 다음 스크립트 (POSIX grep 추출 · URL 0건 = UNRUN) |
-| AC9 | Tier 3 단독 verified | A5 단독 발견 시 → `[partially-verified]` 격하 |
+| AC9 | Tier 3 단독 verified | G 계열(Tier 3) 단독 발견 시 → `[partially-verified]` 격하 |
 
 ### AC8 스크립트 (xargs 병렬, Bash background+redirect 교훈)
 
@@ -236,27 +236,20 @@ bash "${FZ_PLUGIN_ROOT:?FZ_PLUGIN_ROOT 미설정 - 같은 Bash 호출에서 초�
 
 ```bash
 #!/usr/bin/env bash
-# ⛔ 프로세스 치환(서브셸 카운터 소실 방지) · `/usr/bin/grep`(rg 는 zsh 함수) · positive control 필수 — 근거: skills/fz-modernize/references/rationale.md § AC9
+# ⛔ `/usr/bin/grep`(rg 는 zsh 함수) · positive control 필수 — 근거: skills/fz-modernize/references/rationale.md § AC9
+# Tier 3 = G 계열 ID(probe-report 절 구조). 표기 하나 안에 A~F 계열 ID 가 함께 있어야 통과한다 — 주소 속 글자는 ID 가 아니라 먼저 지운다
 control=$(/usr/bin/grep -hoE '\[verified:' guides/*.md | wc -l | tr -d ' ')
 [ "$control" -gt 0 ] || { echo "AC9 UNRUN — positive control 0건 (경로·도구 확인)"; exit 2; }
-violations=0
-while IFS=: read -r file line content; do
-  # 순서 무관: A5 존재 + Tier 1/2 supporting 존재 모두 확인
-  has_a5=$(echo "$content" | grep -oE '\[verified: [^]]*\]' | grep -q 'A5' && echo yes || echo no)
-  has_tier12=$(echo "$content" | grep -oE '\[verified: [^]]*\]' | grep -qE 'A[1-4]|A6|B[1-9]|C[1-9]|D[1-9]|E[1-9]|F[1-3]' && echo yes || echo no)
-  if [ "$has_a5" = "yes" ] && [ "$has_tier12" = "no" ]; then
-    echo "VIOLATION: $file:$line — A5 단독 verified"
-    violations=$((violations + 1))
-  fi
-done < <(/usr/bin/grep -nE '\[verified: [^]]*A5[^]]*\]' guides/*.md)
-test "$violations" -eq 0 || { echo "AC9 FAIL — A5 단독 verified ${violations}건"; exit 1; }
-echo "AC9_OK (대상 $(/usr/bin/grep -cE '\[verified: [^]]*A5[^]]*\]' guides/*.md | awk -F: '{s+=$NF} END{print s+0}')건 · control ${control})"
+targets=$(/usr/bin/grep -HnoE '\[verified:[^]]*\]' guides/*.md | sed -E 's#(https?://)?[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+/[^],; ]*##g' | /usr/bin/grep -E '\[verified:([^]]*[^]A-Za-z0-9])?G[0-9]+([^A-Za-z0-9]|$)')
+bad=$(printf '%s\n' "$targets" | /usr/bin/grep '\[verified:' | /usr/bin/grep -vE '\[verified:([^]]*[^]A-Za-z0-9])?[A-F][0-9]+([^A-Za-z0-9]|$)')
+[ -z "$bad" ] || { printf 'AC9 FAIL — Tier 3 단독 verified\n%s\n' "$bad"; exit 1; }
+echo "AC9_OK (대상 $(printf '%s\n' "$targets" | /usr/bin/grep -c '\[verified:')건 · control ${control})"
 ```
 
 ### Gate 3: Plan Approved
 - [ ] AC1-AC9 명시?
 - [ ] 사용자 Phase 4 합의 (범위/깊이/Work Dir)?
-- [ ] GPT verify 통과 또는 needs_revision 후 정정?
+- [ ] (Phase 4 뒤에 돌아와 확인) 판정이 통과인가, needs_revision 이면 정정했는가? (GPT 를 못 쓴 판의 판정은 Gate 4 첫 항목)
 
 ---
 
@@ -268,7 +261,7 @@ echo "AC9_OK (대상 $(/usr/bin/grep -cE '\[verified: [^]]*A5[^]]*\]' guides/*.m
 
 1. **GPT 호출**: 직전에 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정 — 켬이면 필수 · `ask` 면 질문 → `set` → 다시 decide). `run` · `config` 면 아래 § GPT 호출 한 형태(래퍼 exec · architect 본문 · 5 Q 과제 · `gpt_review_schema`). 래퍼 exit 10~14 는 측정 실패다 — 판정으로 읽지 않는다. `skip`(또는 래퍼 exit 18 `GPT-OFF`)은 GPT 미사용이다 — 그 단계는 `[GPT 미사용 — 사유]` 표기만(self-review 폴백 아님 · `modules/gpt-strategy.md` § GPT 미사용). 선택 관련 실패(`CHOICE-UNREADABLE` · `CHOICE-SCRIPT-ERROR` 태그 · 모델·effort 거부 12)는 `modules/gpt-strategy.md` § 모델·effort 선택의 처방을 먼저 따르고, 그 밖은 에러 대응 표 'GPT CLI 통신 실패' 행으로 간다
 2. **5 Q 검증 관점** (Plan-specific):
-   - Q1: 미검증 태그 해소 정당성 (A1 primary / A5 supporting 분류)
+   - Q1: 미검증 태그 해소 정당성 (A1 primary / G1 supporting 분류)
    - Q2: 학술 인용 정확성 (arxiv ID, 저자명, 날짜)
    - Q3: 출처 매핑 일관성 (Plan ↔ 가이드 line)
    - Q4: Anti-Pattern Constraints 누락 위험
@@ -282,13 +275,13 @@ echo "AC9_OK (대상 $(/usr/bin/grep -cE '\[verified: [^]]*A5[^]]*\]' guides/*.m
 ### GPT 호출
 
 ```bash
-# hygiene(stdin close 29차 · trust_level 30차 · `--` 구분자 · exit 계약)는 정문이 부르는 래퍼가 처리한다 — modules/fz-gpt-bash-hygiene.md §8
+# hygiene(stdin close · 격리 · `--` 구분자 · exit 계약)는 정문이 부르는 래퍼가 처리한다 — modules/fz-gpt-bash-hygiene.md §8
 # kind modernize-verify — architect 본문 주입 · gpt_review_schema · 폴백 지시는 레지스트리. 5Q 본문은 verify 의 Q1~Q8 과 섞지 않는다(XE-15)
 [ -s "{PLAN_PATH}" ] || { echo "PLAN_PATH 없음·빈 파일 — GPT verify UNRUN" >&2; exit 2; }
 mkdir -p "{WORK_DIR}/verify"   # --out 의 상위 폴더 — 없으면 정문이 10 으로 거부한다
 P_MOD="$(mktemp "${TMPDIR:-/tmp}/fz-modernize-verify.XXXXXX")" || exit 2   # 호출별 파일 — 공유 /tmp 경로는 동시 세션끼리 덮어쓴다(XE-15)
 cat > "$P_MOD" <<EOF
-아래 Plan 을 5 관점으로 검증하고 관점마다 판정과 근거를 제시하라 — Q1: 미검증 태그 해소 정당성 (A1 primary / A5 supporting 분류) · Q2: 학술 인용 정확성 (arxiv ID, 저자명, 날짜) · Q3: 출처 매핑 일관성 (Plan ↔ 가이드 line) · Q4: Anti-Pattern Constraints 누락 위험 · Q5: 실행 순서 안전성 (impact-scan 사전 확인). Plan 원문:
+아래 Plan 을 5 관점으로 검증하고 관점마다 판정과 근거를 제시하라 — Q1: 미검증 태그 해소 정당성 (A1 primary / G1 supporting 분류) · Q2: 학술 인용 정확성 (arxiv ID, 저자명, 날짜) · Q3: 출처 매핑 일관성 (Plan ↔ 가이드 line) · Q4: Anti-Pattern Constraints 누락 위험 · Q5: 실행 순서 안전성 (impact-scan 사전 확인). Plan 원문:
 $(cat "{PLAN_PATH}")
 EOF
 FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR="{WORK_DIR}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" modernize-verify --cd "{WORK_DIR}" \
@@ -298,9 +291,9 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 ```
 
 ### Gate 4: Cross-Verify Complete
-- [ ] GPT verify 1+ 회 실행?
+- [ ] 검증 판정이 있는가? — GPT verify 1회 이상 · 실행 실패면 새 컨텍스트 Claude 검증자 판정(`[fresh-context: claude]`) · 미사용이면 `[GPT 미사용 — 사유]` 표기(통과로 적지 않고 승인 요청에 싣는다)
 - [ ] GPT 재검증 라운드 상한 안인가? (횟수 정본 `modules/cross-validation.md` § 재검증 라운드 상한)
-- [ ] approved 또는 사용자 에스컬레이션?
+- [ ] approved 또는 사용자 에스컬레이션? (미사용이면 해당 없음 — 사용자 승인이 이 자리를 대신한다)
 
 ---
 
@@ -343,14 +336,12 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 
 1. **AC8 link 자동 검증** (위 §AC8 스크립트):
    - 27+ URL 5병렬 처리 → ~15초
-   - HEAD 실패 시 GET fallback (`-A "Mozilla/5.0..."` UA 추가 가능)
    - 403 (bot 차단) ≠ broken link 구분
+   - 스크립트는 HEAD 만 보낸다 — BROKEN 으로 나온 주소는 고치기 전에 GET(`curl -sL -A "Mozilla/5.0"`)으로 한 번 더 확인한다(HEAD 를 405 로 거부하는 서버가 있다)
 2. **Impact Scan** (line 번호 deep-link 의존 모듈 확인):
    ```bash
-   # ⛔ Gate 6의 "deep-link 0건?" 판정 근거이므로 **총계를 먼저** 센다 (자른 목록으로 판정하면 틀린다)
-   grep -rnE "guides/\{filename\}:L[0-9]+" modules/ skills/ 2>/dev/null | grep -c . || true
-   grep -rnE "guides/\{filename\}:L[0-9]+" modules/ skills/ 2>/dev/null | head -20   # 표시만 자름
-   # line 번호 deep-link 발견 시 → 깨질 위험. path/section 참조만이 안전
+   python3 scripts/lint_contracts.py --only N3   # 고치는 트리의 루트에서 — ⛔ Gate 6 의 "deep-link 0건?" 은 이 exit 로 판정한다(0 이 0건이다)
+   # 위반 줄이 나오면 → 깨질 위험. path/section 참조로 바꾼다
    ```
 3. **verify-evidence-matrix.md 업데이트**:
    - 25 row 매트릭스 (source_id, claim, required_terms, url)
@@ -371,7 +362,7 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 | Self-application contract | 대상이 fz-modernize/* 자체 | Phase 4 GPT 검증 non-skippable(GPT 켬일 때 — 끈 세션 · CLI 없음은 decide `skip` → `[GPT 미사용 — 사유]` · `modules/gpt-strategy.md` § 단계 실행 판정) + 사용자 ASR 의무 | 23차 (16차 meta) |
 | Scope Inflation | 변경 LOC > Plan 예상 1.5x | 즉시 중단, 사용자 확인 | 18차 |
 | Speculation Fallacy | "원본/기존/이전" 표현 사용 | git show / Read 실측 후 진술 | CLAUDE.md Verification Discipline |
-| Reflection Gap | Plan 자체 stale 가능 | 5d 시작 전 plan 재검토 1회 | 17차 |
+| Reflection Gap | Plan 자체 stale 가능 | Phase 5 시작 전 plan 재검토 1회 | 17차 |
 | Cross-model 안전망 | self-review로 발견 못한 사실 오류 | GPT 단독 발견 우선 적용 | 17차/16차 |
 | Bash background redirect | while loop + redirect 시 0 bytes | xargs 병렬 패턴 | Bash background+redirect 교훈 |
 | Plan-before-Probe | 외부 실측 없이 Plan 작성 | Probe → Audit → Plan 순서 강제 | 31차 |
@@ -387,10 +378,10 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
   → Phase 1 (Probe): WebSearch 5건 + Tier 1+2 분류
   → Phase 2 (Audit): grep으로 미검증 8곳 식별
   → Phase 3 (Plan v1): AC1-AC9 + Step 분해
-  → Phase 4 (GPT verify v1): needs_revision (R1: A5 과승격)
-  → Plan v2 작성 → GPT verify v2: needs_revision (Q4: G1 NeurIPS 2025 단독 발견)
+  → Phase 4 (GPT verify v1): needs_revision (R1: G1 과승격)
+  → Plan v2 작성 → GPT verify v2: needs_revision (Q4: B1 NeurIPS 2025 단독 발견)
   → Plan v3 작성 → GPT verify v3: needs_revision (F2 Khattab 공저자 정정)
-  → Plan v3.1 점 수정 4건 → Phase 5d 실행
+  → Plan v3.1 점 수정 4건 → Phase 5 실행
   → Phase 6: AC8 link 검증 (29 URL, 27 OK + 2 bot-block)
 
 예시 2 — phase 단독 호출:
@@ -426,14 +417,14 @@ Phase 6 AC8 link 검증 (WebFetch resolve, 200 OK) 후 인용.
 **Will**:
 - 외부 자료 리서치 (Tier 1+2 우선)
 - 가이드/문서의 line-level stale 식별
-- Plan v1→v2→v3 진화 (GPT 3회 한도)
+- Plan v1→v2→v3 진화 (재검증 라운드 상한 안에서)
 - AC1-AC9 enforcement
 - AC8 link 자동 검증 (xargs 병렬)
 - verify-evidence-matrix.md 갱신
 - 사용자 합의 기반 깊이 제한
-- **light 모드 (40차)**: 사용자 신호(정본 목록 `modules/mode-gate.md` § 신호어) 감지 시 Phase 1+2 + GPT micro-eval만 실행 (카운터 1 소비)
+- **light 모드 (40차)**: 사용자 신호(정본 목록 `modules/mode-gate.md` § 신호어) 감지 시 Phase 1+2 + GPT micro-eval만 실행
   - ⛔ 단 산출물이 전수/카운트/부정 주장을 포함하면 **Coverage Gate**(`modules/cross-validation.md §Coverage Gate`)는 light에서도 **생략 불가** — light는 절차 생략이지 검증 생략이 아니다. 본 스킬은 *최신성 전수 판정*을 산출하므로 특히 해당한다. ⛔ **부정 주장(0건·부재)은 §Negative-Result Gate 도 함께** — Coverage 는 범위, Negative-Result 는 도구 유효성이며 N 오측정 시 0/0 으로 통과한다
-  - ⛔ **AC5·AC9 는 light 에서도 적용한다.** 나머지 AC 는 Phase 5 Execute 의 편집을 제약하므로 편집이 0인 light 에서 공허하지만, 이 둘은 **출처 표기**를 제약하고 그 표기를 만드는 것은 light 가 실제로 도는 Phase 1(Probe)·2(Audit) 다. AC 선언이 Phase 3, 집행이 Phase 5 에 있어 light 가 둘 다 건너뛰면 Tier 3 단독 발견이 `[verified]` 로 남는다 — `[partially-verified: A5; …]` 격하(AC9)와 미검증 사유 보존(AC5)은 Phase 2 산출 시점에 적용한다.
+  - ⛔ **AC5·AC9 는 light 에서도 적용한다.** 나머지 AC 는 Phase 5 Execute 의 편집을 제약하므로 편집이 0인 light 에서 공허하지만, 이 둘은 **출처 표기**를 제약하고 그 표기를 만드는 것은 light 가 실제로 도는 Phase 1(Probe)·2(Audit) 다. AC 선언이 Phase 3, 집행이 Phase 5 에 있어 light 가 둘 다 건너뛰면 Tier 3 단독 발견이 `[verified]` 로 남는다 — `[partially-verified: G1; …]` 격하(AC9)와 미검증 사유 보존(AC5)은 Phase 2 산출 시점에 적용한다.
 
 **Will Not**:
 - 본문 단락 통째 재구성 (AC1 위반)
@@ -447,7 +438,7 @@ Phase 6 AC8 link 검증 (WebFetch resolve, 200 OK) 후 인용.
 | 에러 | 대응 | 폴백 |
 |------|------|------|
 | Probe WebSearch 실패 | 재시도 1회 → 사용자에게 직접 자료 요청 | manual probe |
-| GPT CLI 통신 실패 · 래퍼 exit 10~14(측정 실패 — 11·12 선택 복구는 Phase 4 절차 1단) | 30차 trust_level 확인 → 재시도 | self-review로 폴백 (Cross-model 안전망 상실 명시) |
+| GPT CLI 통신 실패 · 래퍼 exit 10~14(측정 실패 — 11·12 선택 복구는 Phase 4 절차 1단) | stderr 와 `<출력>.stream.log` 의 사유 확인 → 재시도 | 새 컨텍스트 Claude 검증자 1회(`fz:review-correctness` · 읽기 전용 · 모델 명시 · 표지 `[fresh-context: claude]` · 못 띄우면 `[검증 불능 — 사유]` · 이종 안전망 상실 명시 — `modules/cross-validation.md`) |
 | decide `skip` · 래퍼 exit 18 `GPT-OFF`(사용자 선택 · CLI 없음) | 재시도하지 않는다 — 실패가 아니다 | `[GPT 미사용 — 사유]` 표기만 · 폴백 없음(`modules/gpt-strategy.md` § GPT 미사용) |
 | GPT 누적 한도 도달 · 정문 exit 19(`GPT-ROUNDS:` 재검증 라운드 거부 — 정본 `modules/cross-validation.md` § 재검증 라운드 상한) | 다시 부르지 않는다 — `same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓰고, `budget-exhausted` 는 그 키를 미해결로 보고한다(`python3 "${FZ_PLUGIN_ROOT}/scripts/gpt_rounds.py" status --work-dir {WORK_DIR}` — 통과 아님) · 사용자 에스컬레이션 의무 | "최소 수정 승인" 모드 (GPT 권고 점 수정 N건만) |
 | AC8 broken link 발견 | archive.org 폴백 또는 인용 제거 | 사용자 결정 |

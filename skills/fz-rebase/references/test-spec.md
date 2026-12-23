@@ -18,7 +18,7 @@
 
 ### Functional
 
-회귀 oracle: `bash <스킬 디렉토리>/scripts/test-gates.sh` (78 assertion).
+회귀 oracle: `bash <스킬 디렉토리>/scripts/test-gates.sh`.
 구성은 유실 검출 · 오경보 방지 · **SKILL 정적 계약**(K 계열) 셋이다. 셋째는 충돌 확인 절차가
 문서에서 사라지는 것을 잡는다 — 그 절차는 스크립트가 아니라 프롬프트라 동작 oracle이 없다.
 

@@ -117,12 +117,11 @@ Heavy 트리거: Transformation Spec의 "실행 스레드" 또는 "요청 파라
 ## Memory Feedback Loop
 
 검증에서 [disproved] 발견 시:
-1. topic file 기록 (memory-guide.md 태깅): `[skill: {X}] [domain: {Y}] [status: active] [priority: high]`
+1. topic file 기록 (태그 값의 정본: `modules/memory-guide.md` § Tagging Convention): `[skill: {X}] [status: pending] [priority: P1]`
 2. 다음 세션: memory-curator가 관련 키워드로 교훈 로드
-3. 2건+ 관측: 해당 모듈/스킬에 규칙 승격 검토
+3. 규칙 승격은 `modules/promotion-ledger.md` 트랙 A 기준(5 sessions)으로 검토
 
 ## 설계 원칙
 
-- Progressive Disclosure Level 3 (Transformation Spec 트리거 시에만 활성)
-- Pilot-first: v3.8은 Transformation Spec 경로만. 효과 확인 후 확장
+- 적용 범위는 머리의 '적용' 줄이 정한다 — 모든 워커 · Lead 의 기술적 주장이다
 - Default-Deny > Self-tagging: LLM의 자기 인식에 의존하지 않음

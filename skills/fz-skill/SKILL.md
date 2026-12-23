@@ -4,7 +4,7 @@ description: >-
   스킬/에이전트 CRUD + 최적화. 생성, 수정, 평가, 삭제.
   예: 스킬 만들어줘, 에이전트 만들어줘, 스킬 평가해줘 (비사용: 가이드·문서 갱신 →fz-modernize)
 user-invocable: true
-argument-hint: "[create|update|delete|new-agent|eval|optimize] [대상] [--from-discover|--full|--runtime]"
+argument-hint: "[create|update|delete|new-agent|eval|optimize|write] [대상] [--from-discover|--full|--runtime]"
 allowed-tools: >-
   Read, Write, Edit, Grep, Glob,
   mcp__sequential-thinking__sequentialthinking
@@ -22,7 +22,7 @@ metadata:
 
 ## 개요
 
-> 서브커맨드: create | update | delete | new-agent | eval | optimize
+> 서브커맨드: create | update | delete | new-agent | eval | optimize | write
 
 - 스킬 생성: `templates/skill-template.md` + `guides/` 기반 지능형 생성
 - 에이전트 생성: `templates/agent-template.md` 기반
@@ -56,7 +56,7 @@ metadata:
 | 모듈 템플릿 | `templates/module-template.md` | 모듈 생성 필요 시 |
 | 프롬프트 최적화 | `guides/prompt-optimization.md` | 모든 생성/수정 시 |
 | 스킬 작성법 | `guides/skill-authoring.md` | create, update 시 |
-| 에이전트/팀 가이드 | `guides/agent-team-guide.md` §1 · §2 채널 우선순위 원칙 (§2 · §3 · §7 의 TeamCreate/SendMessage/2.5-Turn 예시는 일몰된 역사 기록 — 분류는 가이드 머리말) | new-agent 시 |
+| 에이전트/팀 가이드 | `guides/agent-team-guide.md` §1 에이전트 작성법 · §2 멀티에이전트 설계법 | new-agent 시 |
 
 ## create — 새 스킬 생성
 
@@ -116,7 +116,7 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
 - No → 완료
 
 ### Gate: Skill Created
-- [ ] YAML 13개 필드 중 필수 필드 완료?
+- [ ] YAML 필수 필드 완료? (목록: `templates/skill-template.md`)
 - [ ] description에 무엇+언제+언제아닌지+한영?
 - [ ] provides/needs가 기존 체인과 정합?
 - [ ] intent-triggers 중복 없음?
@@ -181,7 +181,7 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
 ### 절차
 
 1. `Read(templates/agent-template.md)` → 템플릿 로드
-2. `Read(guides/agent-team-guide.md)` → 에이전트 작성법 (가이드 머리말 분류 그대로 — §1 · §2 채널 우선순위 원칙은 현행, §2 · §3 · §7 의 TeamCreate/SendMessage/2.5-Turn 예시는 일몰된 역사 기록)
+2. `Read(guides/agent-team-guide.md)` → 에이전트 작성법
 3. YAML frontmatter 채우기:
    - `name`: `{domain}-{specialty}` 형식 (`modules/team-registry.md` 네이밍 규칙 준수)
    - `description`: 역할+전문성+팀컨텍스트
@@ -282,7 +282,7 @@ BAD (템플릿 무시 생성):
 GOOD (L3 자동 생성):
 /fz-skill create fz-test "테스트 자동화 스킬"
 Phase 1: 기존 스킬 Glob → 중복 트리거 체크 → provides/needs 위치 결정
-Phase 2: skill-template.md 로드 → YAML 13필드 채우기 → 디렉토리 생성
+Phase 2: skill-template.md 로드 → YAML 필드 채우기 → 디렉토리 생성
 Phase 3: skill-authoring.md + prompt-optimization.md 참조 → 본문 작성
 Phase 4: 10대 원칙 체크 + 생태계 정합성 검증
 ```
@@ -409,7 +409,7 @@ skill-creator의 `run_loop.py`를 활용하여 description의 실측 트리거 �
 | 가이드 없음 | 내장 원칙 기반 | 사용자에게 안내 |
 | intent-triggers 중복 | 대안 패턴 제안 | 사용자 선택 |
 | provides/needs 체인 끊김 | 연결 스킬 제안 | AskUserQuestion |
-| 500줄 초과 | 모듈 분리 제안 | 사용자 판단 |
+| 500줄 초과 | 겹치거나 낡은 문장 삭제 · 병합 제안 → 그래도 넘으면 모듈 분리 제안 | 사용자 판단 |
 | eval 대상 스킬 없음 | 스킬 목록 출력 | AskUserQuestion |
 
 ## Completion → Next

@@ -1,6 +1,6 @@
 # Serena Memory 키 정책 (영속 · 임시)
 
-> **Sources (last audited: 2026-09-21 — **인용 정합 축**(arxiv ID 형식 56종 이상 0 · 교차 파일 주장 일치 · 레지스트리 등재)):** arxiv 2601.15300 · 2510.05381(EMNLP 2025 Findings) · `platform.claude.com` memory-tool. ⚠️ 이 감사에서 **레지스트리 미등재 4종** 발견 — `2510.05381` · `2510.07777` · `2512.20845` · `2601.15300` (`guides/llm-references.md` · `guides/harness-engineering.md` §참고문헌 둘 다에 없다). ⛔ **원문 재조회는 포함하지 않았다** — 외부 페이지가 바뀌었는지는 이 감사의 범위 밖이다.
+> **Sources (last audited: 2026-09-21 — **인용 정합 축**(arxiv ID 형식 56종 이상 0 · 교차 파일 주장 일치 · 레지스트리 등재)):** arxiv 2601.15300 · 2510.05381(EMNLP 2025 Findings) · `platform.claude.com` memory-tool. ⛔ **원문 재조회는 포함하지 않았다** — 외부 페이지가 바뀌었는지는 이 감사의 범위 밖이다.
 
 > Serena Memory 키(영속 decision · pattern · 임시 peer) 네이밍 + GC 정책. 세션 상태(checkpoint · session · artifact · rtm · consensus)는 키로 두지 않는다 — 복원은 티켓 폴더 파일로 한다(`modules/context-artifacts.md`). 옛 판이 쓴 그 계열 키는 `/fz-memory gc` 가 사용자 확인 뒤 지운다(그 스킬의 한 번 하는 정리 단계)
 
@@ -56,7 +56,7 @@
 
 > 참조: Anthropic 공식 Memory tool (file-system-based memory, https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool). 이전 세대 Opus 모델을 두고 적은 관찰: file-system 기반 메모리 활용도가 높음 — 도구를 새로 추가한 것이 아니라 **활용**이 강함.
 
-공식 Memory tool은 **client-side 도구** — 저장 backend/위치는 **사용자/애플리케이션이 제어**. "across conversations"/"persist between sessions" 지원. 기능적으로 fz의 L3 (티켓 폴더 + `.claude/projects/.../memory/`)와 **중복 가능성** 존재:
+공식 Memory tool은 **client-side 도구** — 저장 backend/위치는 **사용자/애플리케이션이 제어**. "across conversations"/"persist between sessions" 지원. 기능적으로 fz의 L1(auto memory) · L3(티켓 폴더)와 **중복 가능성** 존재:
 
 | 관점 | fz 자체 구현 (L1/L3) | Claude Memory tool |
 |------|----------------------|---------------------|

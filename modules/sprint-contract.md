@@ -80,7 +80,7 @@ scope_boundary:
 본 modules/sprint-contract.md 작성 시점의 Sprint Contract:
 - SC-1: Phase 0.7 절차 ④ · ⑤ 명시 (measurable: 본 파일 §"절차" 섹션 존재)
 - SC-2: Schema yaml 형식 정의 (measurable: 본 파일 §"Schema" yaml block 존재)
-- SC-3: Lead Decision Matrix 4 row (measurable: 본 파일 §"Decision Matrix" 표 4 행)
+- SC-3: Lead Decision Matrix 5 row (measurable: 본 파일 §"Decision Matrix" 표 5 행)
 - AC-1: harness-engineering.md 패턴 B와 모순 (detection: 본 파일이 사후 검증 형식이면 fail)
 
 ## 학술 근거

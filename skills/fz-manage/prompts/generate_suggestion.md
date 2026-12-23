@@ -7,7 +7,7 @@
 ## 사용법
 
 이 프롬프트는 fz-manage `reflect-to-module` 서브커맨드 내부에서 Claude에게 전달됩니다.
-Lead가 다음 변수들을 채워 프롬프트에 주입한다 (⛔ `SendMessage` 아님 — fz 는 에이전트 간 메시지로 입력을 넘기지 않는다. 2026-11-01 정정: 이전 표기 "그 도구는 v2.1.178부터 부재"는 틀렸다 — 2.1.178 이 없앤 것은 `TeamCreate`/`TeamDelete` 이고 `SendMessage` 는 현존한다):
+Lead가 다음 변수들을 채워 프롬프트에 주입한다 (⛔ `SendMessage` 아님 — fz 는 에이전트 간 메시지로 입력을 넘기지 않는다):
 
 - `{{PARSED_LESSON}}`: parse_memory.py JSON 출력
 - `{{SCORED_MODULES}}`: score_relevance.py JSON 출력 (results filtered ≥ threshold)
@@ -72,10 +72,10 @@ confidence: <0.0~1.0 — Claude 자체 평가>
 
 ## 중요 규칙
 
-1. **트리밍 비저하 (O6)**: 기존 항목/섹션 *전부 보존*. *추가*만.
+1. **트리밍 비저하**: `guides/prompt-optimization.md` 보충 3a 의 '삭제 금지' 칸(Gate 체크리스트 · Few-shot · 절차 Step · 에이전트 Task Brief 포맷)은 *전부 보존*. 겹치는 문장은 추가하지 말고 병합을 제안.
 2. **원칙+이유 프레이밍 (O7)**: if-then 테이블이 아닌 "X를 추구하라. 이유: Y" 형태.
 3. **한국어 + 영어 혼용**: fz 모듈은 한국어 주를 사용. 일관성 유지.
-4. **300줄 위반 시 분리**: SKILL.md가 500+ 줄 되면 modules/ 폴더 분리 제안.
+4. **500줄 초과 시**: 겹치거나 낡은 문장의 삭제 · 병합을 먼저 제안하고, 그래도 넘으면 `modules/` 분리를 제안.
 5. **자체 정당화 금지**: "더 좋아진다", "improvement"같은 vague 정당화 X. parsed lesson 인용으로만.
 
 ## 검증
@@ -83,7 +83,7 @@ confidence: <0.0~1.0 — Claude 자체 평가>
 각 제안 출력 후 *self-check*:
 
 - [ ] diff가 모듈의 현재 내용과 충돌하지 않는가? (위치 정확한가)
-- [ ] 기존 항목 전부 보존? (트리밍 비저하)
+- [ ] 규칙 1 의 보존 항목이 전부 남았는가? 줄인 문장에서 금지 · 조건 · 예외가 빠지지 않았는가? (트리밍 비저하)
 - [ ] rationale이 parsed.core_lesson 또는 signals와 직접 매핑되는가?
 - [ ] type 분류가 정확한가?
 - [ ] confidence가 합리적인가? (직접 명시 → 0.9+, 추론 → 0.7)
@@ -167,7 +167,7 @@ verdict: agree / disagree / partial / needs_verification
 근거: <원문 인용 가능한 형태로>
 
 추가 검증:
-- 트리밍 비저하 위반 여부 (기존 항목 변경/제거 있는가?)
+- 트리밍 비저하 위반 여부 (Gate 체크리스트 · Few-shot · 절차 Step · Task Brief 포맷 · 금지 · 조건 · 예외가 빠졌는가?)
 - 원본 메모리에 없는 *추가 정당화* 추가 여부
 - 제안된 type 분류의 정확성
 ```

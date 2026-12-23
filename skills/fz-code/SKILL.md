@@ -31,7 +31,7 @@ metadata:
 
 > **행동 원칙**: 검증된 계획을 기반으로 점진적으로 코드를 구현하고, 매 Step마다 빌드 검증을 수행한다. 빌드 성공을 확인한 후 다음 Step으로 진행한다.
 >
-> ⛔ **자산 추가/수정 시 가이드 명시 참조 의무**: 본 스킬 또는 메모리에 새 항목을 추가/수정 시 `guides/skill-authoring.md` + `modules/memory-guide.md` 사전 참조. **Decision Tree (evidence ≥ 3 sessions) + 태깅 (`[skill:][status:][priority:]`) + MEMORY.md 200줄 한도** 모두 검증. 사후 catch 방지 (Layer 1+2+3 systematic weakness 차단).
+> ⛔ **자산 추가/수정 시 가이드 명시 참조 의무**: 이 스킬이나 메모리에 항목을 더하거나 고치기 전에 `guides/skill-authoring.md` · `modules/memory-guide.md` 를 읽는다(근거 세션 3회 이상 · 태깅 · MEMORY.md 200줄).
 
 ## 개요
 
@@ -92,7 +92,7 @@ metadata:
 > Pair Programming 패턴은 `workflows/code-pair.js` 가 평탄화 구현한다.
 > 스크립트: `workflows/code-pair.js` (mode='full') — agents/의 impl-correctness·arch-lens 정의를 agentType(`fz:`)으로 재사용. 규약: `guides/skill-authoring.md` §12.
 > ⛔ **책임 재배분 (사용자 승인)**: 에이전트는 디스크를 수정하지 않는다 — changeset JSON(exact syntax) 반환 → **Lead가 적용 + 빌드 검증**. "구현 중 즉석 질문"의 실시간성은 Step 경계로 양자화됨 (수용된 trade-off).
-> ✅ **2026-08-09부터 스키마 수준 보장**: `agents/impl-correctness.md` `tools:`에서 **쓰기 도구를 전부 제거**했다 — 이전에는 프롬프트 금지(OVERRIDE 문구)만이 방어였고 capability는 남아 있었다. 이제 *시도 자체가 불가*하다. 근거: `guides/harness-engineering.md` "에이전트가 시도할 수 없는 것은 실패할 수 없다 — 런타임 체크가 아닌 스키마 수준 필터링" + "capability ≠ authorization".
+> ✅ **스키마 수준 보장**: `agents/impl-correctness.md` `tools:`에는 **쓰기 도구가 없다** — 프롬프트 금지(OVERRIDE 문구)에 기대지 않고 *시도 자체가 불가*하다. 근거: `guides/harness-engineering.md` "에이전트가 시도할 수 없는 것은 실패할 수 없다 — 런타임 체크가 아닌 스키마 수준 필터링" + "capability ≠ authorization".
 
 ### 실행 절차 (Lead — Step 루프 소유)
 
@@ -113,14 +113,14 @@ metadata:
 4. **changeset 적용 (Lead)**: 적용 전에 `openQuestions`(`changeset.openQuestions` — `changeset-defect` 반환은 최상위 칸)를 읽고 항목마다 답하거나 보고한다 — 아직 열린 설계 의문은 사용자에게 올리고 풀릴 때까지 적용하지 않는다(머리 표지의 뜻은 절차 6). 각 symbolEdit를 replace_symbol_body/Edit로 적용 — newBody가 의사코드/생략 포함 시 적용 중단 + 해당 Step 재invoke(buildFeedback에 사유). ⛔ 반환이 `mode:'fallback'` · `reason:'changeset-defect'` 면 적용하지 않는다(`defects` 를 buildFeedback 에 넣어 재invoke). **적용 뒤 오라클**(워크플로 검사는 자기보고 일관성까지만 잰다 — 시작 줄만 준 앵커가 spanLines 와 자기일관이면 통과하므로, 남은 옛 줄은 diff 본문 확인과 절차 5 빌드가 잡는다): replace_symbol_body 는 대상 심볼을 Serena `find_symbol`(`include_body: true`)로 다시 읽어 본문 == newBody · Edit 는 **적용 전** 파일에 oldAnchor 1회 · 적용 뒤 newBody 1회(newBody 가 oldAnchor 를 품는 삽입 · 감싸기는 적용 뒤 oldAnchor 가 남는 것이 정상) · 증감은 **이 Step 적용 직전에 잰** `git diff --numstat -- <파일>`(미추적 파일은 줄 수)과의 차 = 그 파일 Edit 편집의 Σ(newBody 줄 − spanLines) — replace_symbol_body 편집이 섞인 파일은 numstat 을 대조하지 않는다(그 편집의 spanLines 는 0 이다) · Bash/python 인라인 편집은 뒤에 diff 본문을 보고 삽입 앵커 개수 1(F-231). 어긋나면 그 편집을 되돌리고 재invoke · 적용한 파일 전부에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_applied_escapes.py" --base HEAD <파일…>` — exit 1 이면 태그 앞 이스케이프(`<\task-notification>` 꼴)가 새로 생긴 것이다(JSON 이중 이스케이프가 파일에 풀린 흔적 · F-551). 그 편집을 되돌리고 재invoke · exit 2 는 측정 실패다(통과 아님)
 5. **빌드 검증 (Lead)**: modules/build.md 절차 · 예상 30초 넘는 빌드 · 테스트는 `run_in_background` + 판정 줄 감시가 기본값이고 그동안 입력이 겹치지 않는 다음 일을 한다(같은 모듈 § 긴 실행). 실패 시 — (a) 부분 적용 상태면 되돌리기 vs 계속을 판단 (원칙: 같은 Step 내 잔여 edit이 오류 원인 해소 가능하면 계속, 아니면 revert) (b) 재시도 = buildFeedback 포함 **새 invoke** (resume 비의존 — buildFeedback이 캐시 키를 바꿈) (c) Stage1 null 재시도는 1회 한정·일시 장애 의심 시만
 6. **반환 처리**: `residualIssues`(stage3 미반영/미동의) 최종 판정은 Lead
-   - ⛔ **렌즈 회계를 먼저 본다** (F-216 N1): `lensesCompleted` < `lensesExpected` 면 검토 렌즈가 죽었고 `residualNote` 에 죽은 렌즈 이름이 담긴다 — `reviewVerdict` 는 일부만 죽으면 `'partial'`, 전부 죽으면(light 의 단독 렌즈 포함) `'skipped'` 다. ⛔ `'skipped'` 만 보고 생략으로 읽지 않는다 — 검토를 의도해 생략한 반환은 `lensesExpected` 0 · `residualNote` null 이다. 이전 판은 렌즈 하나가 죽어도 `'pass'` + 완주 3/3 을 인쇄해 **검토 절반이 빠진 것을 반환값만으로는 알 수 없었다**.
+   - ⛔ **렌즈 회계를 먼저 본다** (F-216 N1): `lensesCompleted` < `lensesExpected` 면 검토 렌즈가 죽었고 `residualNote` 에 죽은 렌즈 이름이 담긴다 — `reviewVerdict` 는 일부만 죽으면 `'partial'`, 전부 죽으면(light 의 단독 렌즈 포함) `'skipped'` 다. ⛔ `'skipped'` 만 보고 생략으로 읽지 않는다 — 검토를 의도해 생략한 반환은 `lensesExpected` 0 · `residualNote` null 이다.
    - 렌즈가 죽었으면(`'partial'` · `lensesCompleted` < `lensesExpected` 인 `'skipped'`) 그 관점(아키텍처 또는 품질)은 **적용되지 않았다** — 다음 Step 으로 넘어가기 전에 재invoke 할지 Lead 가 판정한다
    - `changeset.openQuestions`(구현자의 설계 의문 · Redundant Import 신호 — `reason:'changeset-defect'` 반환은 같은 목록을 최상위 `openQuestions` 로 싣는다)는 절차 4 에서 적용 전에 이미 읽었다 — Redundant Import 는 절차 3 의 마찰 신호로, 설계 의문은 사용자 질문으로 올린다. 머리에 `[1단계 의문 · 수정 단계가 다시 적지 않음] ` 이 붙은 항목은 수정 단계가 다시 적지 않은 1단계 의문이다 — 수정이 풀었는지 Lead 가 가른다. 칸이 없거나 빈 배열이면 할 일이 없다
    - 실패 시 ⛔ **정본 = `guides/skill-authoring.md` §12 실패 복구 사다리** (L1 분할 → L2 입력 수정 → L3 `resume` → L4 사용자 에스컬레이션). ⛔ 여기서 사다리를 재정의하지 않는다
    - **code-pair 고유분만**: ① H5 크기 가드 — `split_required`/`splitSuggested` 시 Step 분할(과대 changeset scaffold collapse 방지) ② 재시도는 `buildFeedback` 포함 **새 invoke**(캐시 키 변경 → resume 비의존) ③ Stage1 null 재시도는 **1회 한정**·일시 장애 의심 시만
    - ⛔ **심볼 도구 점검** (Step 마다 반환 뒤): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md {WORK_DIR}/evidence/tools.md`(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것) — exit 1 · 2 는 통과가 아니다 · 낱말마다 할 일은 `modules/symbol-tools-audit.md`
 7. **Workflow 외부 Lead 책임 (이관 아님 — 회귀 확인 의무, 15차)**: 마찰 감지(절차 3) + RTM implemented 갱신 + BEC(6.3) + 아티팩트(6.5) + memory-curator recall + 요구 부합 검증(절차 7) + GPT 교차 검증(8.5 — `gpt-choice.sh decide` 판정) — Workflow는 "구현+검토 쌍"만 대체
-8. **지표 기록**: **세션당 1행** (N-Step 누적 집계 — invoke당 N행 발산 방지) → 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-code 테이블(**2026-07-10 시리즈 — 현행**; 2026-06-05 표는 사료 · 규약: `experiment-log.md` 머리 문단). Stage2 null이 있었던 Step 수 별도 표기. iOS 코드 세션이면 §5.6 Plugin Trigger 행도 append (트리거 수·플러그인 참조·catch 수)
+8. **지표 기록**: **세션당 1행** (N-Step 누적 집계 — invoke당 N행 발산 방지) → 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-code 테이블(**2026-07-10 시리즈** · 규약: `experiment-log.md` 머리 문단). Stage2 null이 있었던 Step 수 별도 표기.
 
 ---
 
@@ -134,7 +134,7 @@ metadata:
 2. 패턴 있으면 → `{CWD}/{TICKET}/` 폴더 + index.md 생성 (없으면) + WORK_DIR 설정
 3. 패턴 없으면 → 브랜치명 확인 → 없으면 기본 저장 — 날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 를 선점하고 한 줄로 알린다(같은 날 겹침 · 저장하지 말라는 답 · 쓰기 불가 처리는 정본 `modules/context-artifacts.md` § Work Dir Resolution)
 4. ⛔ **Serena 활성 기록 (첫 단계 — fz-fix 와 같은 기록)**: 같은 작업 폴더에 앞 단계(plan · fix 등)가 남긴 `{WORK_DIR}/evidence/tools.md` 의 트리 · `@sha` 가 지금 대상(작업할 git root · HEAD)과 같으면 기록을 다시 쓰지 않는다 — ⛔ 기록이 있다고 활성화를 건너뛰지 않는다: 활성 프로젝트는 세션(MCP 프로세스)마다 따로라 이 세션에서 그 트리로 `activate_project` 를 아직 부르지 않았으면 부르고(실패하거나 언어 목록이 비면 기록을 `[Serena 미사용 — <사유>]` 로 다시 적는다) 검사한다 · 꼬리가 옛 형식이면(검사 exit 1) 재사용하지 않고 다시 적는다. 그 밖에는 순서 = 세션 대상 트리(작업할 git root) 확인 → `mcp__plugin_fz_serena__activate_project(<대상 git root>)` → 기록 → 검사. 기록은 `{WORK_DIR}/evidence/tools.md` 첫 줄 — 성공이면 `Serena: active <git root> @<HEAD sha> (languages: <목록>)`, 못 쓰면 `[Serena 미사용 — <사유>]` · 대상은 `{WORK_DIR}/target.json` = `{"root": "<git root>", "sha": "<HEAD sha>"}`. 검사 = `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile code {WORK_DIR}` — exit 1(기록 없음 · 다른 트리 활성 · 빈 언어 목록 · 옛 꼬리)이면 기록을 고친다. WORK_DIR 이 없는 세션(저장 없이 진행)은 기록 · 검사를 건너뛰고 그 사실을 보고한다. 이유: 이 기록이 없으면 워커 심볼 도구 점검이 '도구가 없는 환경' 과 '배선 고장' 을 가르지 못한다
-5. ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄 · 목록✓ 는 연결됨이 아니다)
+5. ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
 
 ### Gate 0: Work Dir Ready
 - [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 — 정본 § Work Dir Resolution)
@@ -237,7 +237,7 @@ metadata:
      - □ UI · 제스처 · 애니메이션 Step 이면 visual oracle — 앱을 띄워 그 화면을 본다(launch_app_sim + screenshot 또는 실기기 · 범위는 `modules/build.md` Gate 체크리스트). 빌드 · 정적 검사 통과는 완료가 아니다. 못 보면 그 Step 은 **미충족**으로 남긴다(원장은 MANUAL · 사유 `기계화 불가` — `modules/gates.md` § 원장 운용 규율) (F-230: 검증 6단계를 다 통과했는데 화면에서는 아무 일도 없었다)
      - □ Bash · python 인라인 편집이면 `git diff` **본문**(`--stat` 아님)을 읽고 삽입 앵커가 1회인지 확인 (F-231)
      - □ 소비자를 정본에 맞추는 Step 이면 먼저 정본 안에서 같은 대상을 말하는 진술끼리 맞는지 본다 — 정본이 두 말을 하면 정합 작업이 그 모호함을 소비자로 복제한다 (F-121)
-   - /simplify 자동 트리거: 새 함수 3개+ 또는 100줄+ 추가 시 (modules/execution-modes.md)
+   - /simplify 는 조건부 필수다 — 조건은 `modules/execution-modes.md` § SIMPLIFY 게이트 상세
    - ⛔ RTM 갱신: 해당 Step의 Req-ID를 `implemented`로 갱신 (참조: modules/rtm.md)
 
 3. **구현 마찰 감지** (Implementation Friction Detection):
@@ -287,7 +287,7 @@ metadata:
    ```
 
    > 사용자가 "계속"이라고 해야 진행. 마찰 감지 시 무시 강행 금지. 묻는 질문의 머리표: 마찰 정지.
-   > ⚠️ **`*[candidate: N session evidence]*` 태그 신호는 예외**(목록: `references/friction-candidates.md`): 권장 self-check이며 "무시 강행 금지"의 강제 대상이 *아니다* (memory-guide line 43 "활성 rule 등록 ❌" + fz-review 4-N "권장 self-check, Gate 차단 아님" 정합). 5 sessions 관측 후 활성 결정 시 비로소 강제 신호로 전환.
+   > ⚠️ **`*[candidate: N session evidence]*` 태그 신호는 예외**(목록: `references/friction-candidates.md`): 권장 self-check이며 "무시 강행 금지"의 강제 대상이 *아니다* (`modules/memory-guide.md` § Lesson Intake Decision Tree "활성 rule 등록 ❌" + fz-review 4-N "권장 self-check, Gate 차단 아님" 정합). 5 sessions 관측 후 활성 결정 시 비로소 강제 신호로 전환.
 
    **잔존 패턴 사전 검사** (Anti-Pattern Constraints가 있는 Plan에서만):
    Plan에 Anti-Pattern Constraints 테이블이 포함된 경우, 구현 시작 전 + 각 Step 완료 후에
@@ -306,7 +306,7 @@ metadata:
    - `/sc:sc-explain` → API 사용법 설명 (도구 목록에 있으면 쓴다)
    - **SDK 래퍼 원칙**: 래퍼 함수의 모든 파라미터가 내부 SDK 호출에 전달되는지 확인. SDK에 해당 파라미터를 받는 오버로드가 있는지 반드시 검증
 
-5. **(선택) /simplify 게이트**: 코드 변경이 있을 때 `/simplify focus on {step-context}` (참조: modules/execution-modes.md)
+5. **/simplify 게이트(조건부 필수)**: 새 함수 3개+ · 100줄+ 추가 · 3회 빌드 실패 뒤 성공이면 `/simplify focus on {step-context}` 를 건너뛰지 않는다 · 그 밖은 제안만 (정본: `modules/execution-modes.md` § SIMPLIFY 게이트 상세)
 
 6. **매 Step 완료 후 빌드 검증**: 참조 `modules/build.md`
    - 플러그인 저장소 작업이면 Step 적용 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --preflight`(초 단위 정적 묶음 — 표면 호칭 · 인벤토리 수 · 배선 대조 등) — FAIL 줄은 다음 Step 전에 고치거나 그 Step 이 남긴 것으로 기록한다 · 통과 기록을 남기지 않는다(출하 게이트 아님 · Step 경계 전체 health 생략 결정과 별개인 빠른 묶음) (F-1237)
@@ -335,7 +335,7 @@ metadata:
    - 버그 수정 Step 이면 **변이 셀**: 수정의 핵심 호출을 지운(되돌린) 사본에서 그 Step 테스트가 FAIL 하는지 한 번 잰다 — 통과하면 테스트가 수정을 보지 않는다(F-447: 떼어 낸 판정 함수만 부르는 테스트가 본체를 지워도 통과했다 · 정본 `modules/gates.md` § 원장 운용 규율) — hunk 가 여럿이면 hunk 마다 따로 되돌려 기대는 테스트 · 재현 관측이 없는 hunk 는 빼거나 사용자 선택지로 올리고(F-702), 수정의 핵심이 식이면 그럴듯한 오구현 변이도 1개 이상 돌려 살아남으면 그것을 죽이는 케이스를 더한다(F-707) · 자유 꼴 입력(셸 명령 · 매니페스트 · 경로 · 문서)을 해석하는 검사는 **허용 목록**이다 — 확인한 꼴만 판정하고 나머지는 미판정 한 줄로 낸다. 거부할 꼴을 하나씩 막으면 다음 리뷰에서 이웃 꼴이 다시 나온다. 셀은 입력 모양 축(경로 모양 · 따옴표 꼴 · 방언 · 읽기 실패 · 주석 · 중첩 · 중복 · 0개)마다 판정이나 미판정을 단언한다(F-961)
    - 게이트를 오탐으로 판정하면 그 게이트가 잡은 대상 집합을 새 기준으로 **전수 재분류**해 건수(분모)를 보고하고, 계획이 `파일:줄` 로 지목한 항목은 `git diff` 로 하나씩 확인해 Step 기록에 적는다(F-236: '과잉 55건' 안에 진짜 갭 1건이 섞여 있었다)
    - 플러그인 저장소 작업이면 Step 경계의 health 검사를 표적 테스트 통과로 갈음하지 않는다 — 그 Step 이 바꾼 파일(위 `--affected-by` 목록 · 옮긴 파일은 옛 경로도)만으로 `{ git diff --name-status HEAD -- {그 파일…}; git ls-files --others --exclude-standard -- {그 파일…} | awk '{print "A\t" $0}'; } > {WORK_DIR}/code/changed.txt` 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --step --changed-from {WORK_DIR}/code/changed.txt`(⛔ 경로 없이 넘기면 앞 Step 차이가 쌓여 infra 가 한 번 들어온 뒤 매 Step 이 전체 약 27분이다 · F-1038). 옮기거나 지운 Step 이면 선택기가 전체(`move-or-delete`)를 고르고 그대로 돈다(F-512 — 이동 단계의 기준선 lint 실패를 다음 작업자가 전체 실행에서야 잡았다). 다른 사유로 전체가 나오면 `--step` 이 전체 경로의 정적 행을 그대로 돌고 회귀 오라클만 바꾼 파일 이름을 적은 러너 · 바꾼 러너 · `# @content-inputs:` 표지 golden 과 바꾼 스크립트 self-test 로 좁힌다(F-1059 — preflight + self-test 손 갈음이 golden 3 · 판독기 lint 를 놓쳤다). exit 2 에 `HEALTH-SELECT full 갈음 0 — 전체 실행 필요` · `HEALTH-SELECT full 좁힘 불가 — … · 전체 실행 필요` 줄이 있으면 그 Step 트리로 전체 health-check 를 돈다(작업을 막지 않게 그 커밋의 사본에서 백그라운드로 돌려도 된다 · 동시에 하나). exit 2 인데 두 줄이 다 없으면 선택기 계약 오류로 보고한다 — 조용히 전체 · 손 갈음으로 바꾸지 않는다. 좁힌 실행은 통과 기록을 남기지 않아 출하 게이트는 전체를 다시 돈다
-   - health 선택 · 사슬 판정을 좁히는 Step 이면 측정 절의 "끊긴 고리" 분모는 `python3 scripts/health_select.py --edge-diff <옛 판 health_select.py>` 의 `lost=` 다 — 깊이가 사라진 파일마다 증인 사슬 하나를 고른 표본을 전수로 부르지 않는다(F-1102)
+   - health 선택 · 사슬 판정을 좁히는 Step 이면 측정 절의 "끊긴 고리" 분모는 `python3 scripts/health_select.py --edge-diff <고치기 전 health_select.py>` 의 `lost=` 다 — 깊이가 사라진 파일마다 증인 사슬 하나를 고른 표본을 전수로 부르지 않는다(F-1102)
    ⛔ **상대 경로 금지** — 설치된 플러그인에서는 대상 레포에 `scripts/gate_check.py`가 없다. exit 2(인프라 통과)로 떨어져 강제력이 조용히 사라진다.
    - 원장 부재 · `ROOT:` 불일치 · `STATE: closed` → no-op (기존 경로 무회귀) · `STATE: planned` → exit 3 (Phase 0.4 착수 전환 누락)
    - `--set-state`는 **전 게이트 충족 시만** 전진한다 — 실행 게이트만 통과하고 MANUAL이 미확인이면 거부된다
@@ -345,7 +345,7 @@ metadata:
    - 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/code/step-{N}.md` + `progress.md` + `index.md` 업데이트
    - ⛔ `step-{N}.md` 에 `## 기각한 위험` 절 — 구현 중 검토하고 기각한 위험마다 ``- `R-n` — <기제 이름> · 근거: <기각 근거> · 재현: <재현 경로>`` 한 줄, 없으면 `없음` 한 줄. fz-pr 이 행을 PR 본문으로 옮기고 `check_pr_template.py --risks` 가 그 이송을 잰다(F-523 — "드문 경우" 로 넘긴 위험이 Step · 리뷰 · PR 어디에도 남지 않아 리뷰어가 같은 기제를 다시 찾았다)
    - ⛔ `step-{N}.md` 에 `## 같은 판정에 닿는 다른 입력 꼴` 절 — 이 Step 이 새로 넣은 판정 · 분기마다 같은 판정에 닿는 다른 입력 꼴(인자 꼴 · 울타리 · ID 자릿수 · 병렬 · 상태 조합 중 해당)을 목록으로, 없으면 `없음 — <사유>` 한 줄. 셀은 이 목록에서 고른다(F-1051 — Step 검사가 작성자가 떠올린 입력 꼴만 쟀다)
-   - ⛔ `step-{N}.md` 에 울타리 밖 `경계:` 줄 — 위 6 의 Step 경계 health 검사 결과를 `--step rc=<N>` · `전체 <커밋>`(그 커밋 트리의 전체 health-check 로 넘김) · `해당 없음 — <사유>`(플러그인 저장소 작업이 아님 등) 중 하나로 적는다. 앞 Step 결과로 넘겨 짚지 않는다 — 바꾼 파일이 다르면 선택도 다르다(F-1075 — S3 의 좁힘 불가를 뒤 Step 에 넘겨 짚고 좁힐 수 있던 경계 셋을 돌리지 않았다)
+   - ⛔ `step-{N}.md` 에 울타리 밖 `경계:` 줄 — 6.4 의 Step 경계 health 검사 결과를 `--step rc=<N>` · `전체 <커밋>`(그 커밋 트리의 전체 health-check 로 넘김) · `해당 없음 — <사유>`(플러그인 저장소 작업이 아님 등) 중 하나로 적는다. 앞 Step 결과로 넘겨 짚지 않는다 — 바꾼 파일이 다르면 선택도 다르다(F-1075 — S3 의 좁힘 불가를 뒤 Step 에 넘겨 짚고 좁힐 수 있던 경계 셋을 돌리지 않았다)
    - ⛔ 저장 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --step-artifact {WORK_DIR}/code/step-{N}.md` — exit 1 = 위 칸을 채우고 다시 · 2 판정 불가(통과 아님)
    형식 참조: `modules/context-artifacts.md`
 

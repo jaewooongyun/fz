@@ -82,7 +82,6 @@ APPLIED_LOCATION_HINTS = [
     (r"fz/SKILL\.md|fz\s*오케스트레이터", "fz 오케스트레이터"),
     (r"memory-guide\.md", "memory-guide.md (Lesson Intake)"),
     (r"cross-validation\.md", "cross-validation.md"),
-    (r"lessons-to-module-pipeline\.md", "lessons-to-module-pipeline.md (Reflection Pipeline)"),
 ]
 
 # v5 (2026-05-26 P6 개선): markdown link 패턴 — 본문 cross-ref 자동 추출

@@ -51,12 +51,11 @@
 
 > 새 교훈 후보 발생 시 기존 principle에 manifestation 추가 vs 새 principle 분리 결정 트리.
 > 목적: 단일 principle에 무관한 manifestation 강제 stuffing 차단 (GPT Q1).
-> UC-10 (v4.7.0): lesson-intake.md 내용 본 모듈로 흡수(파일 제거됨).
 
 | 신규 교훈 후보 | 판정 | 행동 |
 |--------------|------|------|
 | Same failure mode as existing principle | **merge** | manifestation row 추가 (예: `lead-action-default.md` Trigger Matrix) |
-| Different mode + evidence ≥ 3 sessions | **new principle** | 별도 모듈 생성. **Moratorium 종료 후에만** |
+| Different mode + evidence ≥ 3 sessions | **new principle** | 별도 모듈 생성 |
 | Different mode + evidence < 3 sessions | **candidate** | 5 sessions 관측 후 재판정. **활성 rule 등록 ❌** |
 
 > ⛔ 승격(candidate→active) 임계 canonical = `modules/promotion-ledger.md` Track A (**5 sessions**). 위 ≥3은 별도 모듈 분리(new principle) 자격이지 active 임계가 아님 — 코드 태그 표기도 5세션으로 통일 (2026-07-09 D3).

@@ -188,4 +188,4 @@ craft 축은 **결함이 아닌 솜씨**를 본다. 동작은 맞는데 이 프�
 - 규칙 레코드(`projectRulesPath` — `modules/project-rules.md`)를 `ruleRef` 로 인용할 때만 **minor 이상**이다
 - 규칙 없이 낸 craft 지적은 **suggestion 까지**다 — 취향을 결함처럼 올리지 않는다
 - 규칙 레코드가 없으면 워크플로가 "규칙 인용 지적 금지 — 코드 근거만" 줄을 넣는다
-- 축마다 `axisCoverage` 에 1행을 쓴다(`finding` · `none` · `not_applicable`). `none` 과 `not_applicable` 도 note 에 이유를 쓴다 — §3 머리의 "해당 없음도 이유를 쓴다" 와 같은 장치다
+- 축마다 `axisCoverage` 에 1행을 쓴다(`finding` · `none` · `not_applicable` · 판정 못 하면 `gap` — 워크플로 워커는 `judgmentSlots` 를 켠 경로의 스키마에만 이 값이 있다). `finding` 이 아니면 note 에 이유를 쓴다 — §3 머리의 "해당 없음도 이유를 쓴다" 와 같은 장치다

@@ -27,7 +27,6 @@ metadata:
 
 - fz- 스킬 인벤토리, 의존성, 건강 체크
 - 전체 스킬 일괄 품질 평가 (benchmark)
-- 스킬 CRUD (생성/편집/삭제)
 - 거버넌스 (`modules/governance.md`)
 
 ## 사용 시점
@@ -76,7 +75,7 @@ metadata:
 | ... | ... | ... | ... |
 
 ## 공유 모듈
-build.md, governance.md, session.md, skill-template.md, README.md
+build.md, governance.md, session.md, ...
 ```
 
 ---
@@ -87,7 +86,7 @@ build.md, governance.md, session.md, skill-template.md, README.md
 
 1. `Read("skills/fz-{name}/SKILL.md")` → YAML frontmatter + 본문
 2. YAML에서 `allowed-tools`, `metadata.provides`, `metadata.needs`, `metadata.intent-triggers` 추출
-2b. **실효 모델은 YAML이 아니라 스크립트에서 읽는다** — `Grep("agentType: 'fz:", "workflows/{skill}-*.js")` → `model`/`effort` 인자 표시. ⛔ `model-strategy` frontmatter는 2026-08-09 제거(런타임 효과 0). 정본: `modules/governance.md` § Truth-of-Source
+2b. **실효 모델은 YAML이 아니라 스크립트에서 읽는다** — `Grep("agentType: 'fz:", "workflows/{skill}-*.js")` → `model`/`effort` 인자 표시. ⛔ frontmatter 에 `model-strategy` 를 적지 않는다(런타임 효과 0). 정본: `modules/governance.md` § Truth-of-Source
 3. `Grep("fz-{name}", "skills/")` → 역참조 (이 스킬을 참조하는 다른 스킬)
 4. 파일 크기 (줄 수) 계산
 
@@ -163,7 +162,7 @@ python3 {플러그인 루트}/scripts/fz_telemetry_report.py   # (선택) 기간
 python3 {플러그인 루트}/scripts/floor_audit.py   # (선택) 바닥 감사 — 목록에 실렸는데 대화록에서 안 쓴 플러그인 · MCP 서버 · 스킬(읽기 전용 · 끄기 후보는 UNUSED 줄만 · exit 2 = UNRUN: 기간 안 대화록 0 · 설정 못 읽음)
 ```
 
-⛔ **인라인 블록으로 조립하지 말 것** (2026-08-09 감사 ISSUE-010, CRITICAL). 이전 판은 ①`FZ_ROOT`를 `$0`에서 유도했고 — **인라인 블록에서 `$0`은 셸**이라 `/` 또는 호출자 CWD로 해석됐다 ②세 명령을 status 캡처 없이 순차 실행해 **마지막 명령의 exit이 앞의 실패를 덮었다**. 특히 최신성 검사는 findings를 출력하며 exit 0을 내므로 **lint 실패가 사라졌다**. ⛔ 본 절이 바로 아래에서 "exit code를 판정에 포함한다"고 규정하면서 그 규칙을 위반하고 있었다.
+⛔ **인라인 블록으로 조립하지 말 것** — 인라인 블록에서 `$0` 은 셸이라 루트가 `/` 나 호출자 CWD 로 해석되고, status 를 잡지 않은 순차 실행은 **마지막 명령의 exit 이 앞의 실패를 덮는다**. 최신성 검사는 경고만 있으면 findings 를 출력하고도 exit 0 이라(계약 오류는 1) 마지막에 두면 **lint 실패가 사라진다**.
 
 `health-check.sh`가 보장하는 것:
 - 루트를 **자기 위치**에서 해석 (`BASH_SOURCE[0]` — `$0`는 `source` 시 호출자를 가리킨다)
@@ -276,7 +275,7 @@ Lead가 보고에 추가할 것:
 
 > **도구화**: 메모리 17차(Reflection Gap) 해소 — 누적된 교훈을 *수동으로* fz 모듈에 반영하는 lag 제거.
 > **Pilot 기원**: cargo-cult 방어 Pilot P3 (2026-05-06, 19차 메모리 회귀 테스트 PASS).
-> **MUST 조건**: O3 (Generator ≠ Evaluator) + O9 (Cross-Model Verification) — GPT 를 켠 세션이면 GPT 외부 검증 필수(`modules/gpt-strategy.md` § 단계 실행 판정). 끈 세션 · CLI 없음이면 Step 4 를 `[GPT 미사용 — 사유]` 로 표기하고 Step 5 표의 GPT Verdict 칸에 남긴다.
+> **검증 조건**: O3 (Generator ≠ Evaluator) + O9 (Cross-Model Verification) — GPT 를 켠 세션이면 GPT 외부 검증 필수(`modules/gpt-strategy.md` § 단계 실행 판정). 끈 세션 · CLI 없음이면 Step 4 를 `[GPT 미사용 — 사유]` 로 표기하고 Step 5 표의 GPT Verdict 칸에 남긴다.
 
 ### 사용법
 
@@ -297,7 +296,7 @@ Lead가 보고에 추가할 것:
 python3 <FZ_ROOT>/skills/fz-manage/scripts/parse_memory.py <feedback_file> > parsed.json
 ```
 
-산출 (12 필드): `id`, `frontmatter` (4 필드), `core_lesson`, `applied_location_explicit`, `applied_location_implicit`, `meta_family`, `meta_pattern`, `trigger_case`, `severity`, `signals` (compiler_gap_signal, symmetry_candidate, self_review_blind_spot, fan_out_count_estimate)
+산출 필드: `id`, `source_file`, `frontmatter`, `core_lesson`, `applied_location_explicit`, `applied_location_implicit`, `meta_family`, `meta_pattern`, `trigger_case`, `severity`, `signals` (compiler_gap_signal, symmetry_candidate, self_review_blind_spot, fan_out_count_estimate)
 
 #### Step 2: Relevance Scorer (D+3 component)
 
@@ -318,7 +317,7 @@ python3 <FZ_ROOT>/skills/fz-manage/scripts/score_relevance.py parsed.json \
 - 출력: 모듈별 yaml diff (5 type 분류: catalog_addition / section_add+procedural_call / bidirectional_extension / perspective_addition / file_creation)
 - 자기 검증 (5 체크리스트) 통과한 제안만 출력
 
-#### Step 4: Reviewer (D+5 component, GPT 외부 검증) ⛔ MUST
+#### Step 4: Reviewer (D+5 component, GPT 외부 검증)
 
 각 제안에 대해 — 직전에 `bash <FZ_ROOT>/scripts/gpt-choice.sh decide` 한 줄로 분기한다(`run` · `config` → `/fz-gpt` 호출 · `skip` → 부르지 않고 GPT Verdict 칸에 `[GPT 미사용 — 사유]` · `ask` → 질문 → `set` → 다시 decide):
 
@@ -331,7 +330,7 @@ verdict: agree / disagree / partial / needs_verification
 근거: <원문 인용>
 
 추가 검증:
-- 트리밍 비저하 위반 여부 (기존 항목 변경/제거 있는가?)
+- 트리밍 비저하 위반 여부 (Gate 체크리스트 · Few-shot · 절차 Step · Task Brief 포맷 · 금지 · 조건 · 예외가 빠졌는가?)
 - 원본 메모리에 없는 *추가 정당화* 추가 여부
 - 제안된 type 분류의 정확성
 ```
@@ -356,10 +355,10 @@ verdict: agree / disagree / partial / needs_verification
 
 ### Gate (절차 강제)
 
-- [ ] Memory Parser 출력 12 필드 모두 추출?
+- [ ] Memory Parser 가 Step 1 의 산출 필드를 모두 추출?
 - [ ] Relevance Scorer threshold 명시 + ≥ 0.70 모듈 < 5개면 사용자 확인 ("threshold 낮춰서 재실행?")
 - [ ] Suggestion Generator self-check 5 체크리스트 통과?
-- [ ] GPT 외부 검증 *모든 제안*에 적용? (O3+O9 MUST — GPT 켬일 때 · decide `skip` 이면 `[GPT 미사용 — 사유]` 표기)
+- [ ] GPT 외부 검증 *모든 제안*에 적용? (O3+O9 — GPT 켬일 때 · decide `skip` 이면 `[GPT 미사용 — 사유]` 표기)
 - [ ] meta_family ≥ 3 메모리 → A4 P5 후보로 분리 (개별 모듈 변경 보류)
 - [ ] 사용자 명시 승인 후만 적용?
 
@@ -369,7 +368,7 @@ verdict: agree / disagree / partial / needs_verification
 
 | 단계 | 결과 |
 |------|------|
-| Parser | 12 필드 모두 추출 (id slug, meta_family 4건, signals 4건 모두 정확) |
+| Parser | Step 1 의 산출 필드 모두 추출 (id slug, meta_family 4건, signals 4건 모두 정확) |
 | Scorer trigger skills | `["fz-code", "fz-review"]` (direct + symmetry-extended) |
 | Scorer selected ≥ 0.70 | 5 modules: fz-code/SKILL.md (0.86), review-quality.md (0.925), fz-review/SKILL.md (0.805), impl-correctness.md (0.77), .swiftlint.yml (0.725) |
 | Generator | 5 type 분류 정확 (Phase 1 결과와 1:1 매핑) |
@@ -459,12 +458,12 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 
 ---
 
-> 테스트 케이스 · 시나리오: `references/test-spec.md` (§ SKILL.md 에서 옮긴 테스트 케이스)
+> 테스트 케이스 · 시나리오: `references/test-spec.md`
 
 ## Boundaries
 
 **Will**:
-- fz- 스킬 인벤토리 조회 및 CRUD
+- fz- 스킬 인벤토리 조회
 - 의존성 그래프 및 통합 건강 체크 (fz + Agent)
 - 전체 스킬 일괄 품질 평가 (benchmark)
 - 거버넌스 프레임워크 (`modules/governance.md`)
@@ -491,4 +490,4 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 - `deps` → 의존성 이상 시 `/fz-skill update` 안내
 - `benchmark` → 하위 스킬에 `/fz-skill eval` + `/fz-skill optimize` 안내
 - `benchmark --with-trigger` → 하위 3개에 실측 트리거율 추가, 낮으면 `/fz-skill optimize` 권장
-- `create` → 생성 완료 후 `check` 권장
+- `/fz-skill` 로 만들거나 고친 뒤에는 `check` 권장

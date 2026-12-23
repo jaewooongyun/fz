@@ -50,7 +50,7 @@ SKILL_TO_AGENTS = {
     "fz-discover": ["plan-structure", "review-arch"],
     "fz-search": ["search-symbolic", "search-pattern"],
     "fz-fix": ["impl-correctness"],
-    # v3.3 (A3 옵션 A, 2026-05-26): 17차 false negative 해결 — fz-manage SKILL.md L287 "메모리 17차" 명시 catch
+    # v3.3 (A3 옵션 A, 2026-05-26): 17차 false negative 해결 — fz-manage SKILL.md § reflect-to-module 의 "메모리 17차" 를 잡는다
     "fz-manage": [],       # Lead 작업 (에이전트 매핑 X)
     "fz-gpt": [],        # GPT 외부 검증 (에이전트 매핑 X)
     "fz-modernize": ["impl-correctness", "review-arch"],

@@ -20,7 +20,7 @@
 
 ```
 1. 제약 매트릭스 → 각 제약 추출 → diff에서 구현 부합 확인 (find_symbol + Grep)
-2. 위반 → "constraint_violation" 이슈. 탈락 옵션 패턴 잔존 → 이슈
+2. 위반 → "constraint_violation" 이슈. 제약과 부딪치는 경로로 적혔고 plan 이 채택하지 않은 패턴이 남아 있으면 → 이슈
 ```
 
 ### 검증 4-E: Module Boundary + Consumer Quality (모듈화 작업 시)
@@ -143,7 +143,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 
 ### 검증 4-O: Session-added Assets Application (세션 중 추가 자산 적용) — **CANDIDATE (Lesson Intake Decision Tree)**
 
-> ⚠️ **Candidate 상태**: evidence 1 session (OBS-06). `modules/memory-guide.md` Lesson Intake Decision Tree 명시. 활성 강제 X. 5 sessions 관측 후 활성화 결정. 또한 *기존 principle (메모리 41차 External Authority Bias)와 same failure mode 가능* — merge 후보로도 검토.
+> ⚠️ **Candidate 상태**: evidence 1 session (OBS-06). `modules/memory-guide.md` Lesson Intake Decision Tree 명시. 참고 관찰이다 — 판정에 넣지 않는다. 승격하려면 원장 항목(`modules/promotion-ledger.md`)부터 만든다. 또한 *기존 principle (메모리 41차 External Authority Bias)와 same failure mode 가능* — merge 후보로도 검토.
 > 발동: 본 세션에서 메모리/스킬/가이드를 *추가 또는 수정*한 경우 권장.
 > 목적: 추가 자산이 *현재 작업 검증에 적용*되었는지 명시 확인.
 
@@ -156,7 +156,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 2. 각 자산에 대해 self-review 적용 확인:
    - 자산이 명시하는 검증 항목 → self-review 절차에 명시 적용했는가?
    - 검증 결과를 보고에 명시했는가?
-3. 미적용 자산 발견 시 → "missed_session_asset" 이슈 (severity: major)
+3. 미적용 자산 발견 시 → **관찰 기록** `missed_session_asset` (severity 를 붙이지 않는다)
    - Lead가 작성만 하고 적용 안 한 경우 systematic weakness 표시
 
 체크리스트:
@@ -174,11 +174,10 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 > ⚠️ **Candidate 상태**: evidence 1 session (OBS-24, `promotion-ledger` **L-13**). `modules/memory-guide.md` Lesson Intake Decision Tree 명시. **활성 강제 X.** 5 sessions 관측 + 외부 채점 1회 후 활성화 결정.
 > **발동**: 편집이 **동종 슬롯이 열거된 구조**(아래 peer slot taxonomy)에 닿을 때만. 전 hunk 상시 적용 아님.
 >
-> ⛔ **진단 정정 (2026-08-10, 외부 검증 반영)**: 최초 서술은 *"post-state 축이 부재"* 였으나 **오진**이다 — 형제 렌즈가 실재한다: `skill-authoring.md` §1 **Sibling-Convention Check**(동류 항목 표기 grep — **본 검사와 같은 실패 모드**) · `fz-review` §검증 1("Grep → 변경 후 패턴 일관성") · `agents/impl-quality.md`("Codebase Pattern Consistency"). 정확한 진술은 **"존재하는 축의 (a) 입도 부족(같은 블록 형제 단위 없음) + (b) 소유자 미배선(`workflows/code-pair.js`가 impl-quality를 '미포함 기본값'으로 둠)"**.
-> ⇒ 본 검사를 확정하기 전에 **대안 A(impl-quality 배선 복구)** · **대안 B(Lead 책임 체크리스트 1줄)** 와의 비용·발화율 비교가 선행돼야 한다(`harness-engineering` 원칙 1 — 가장 단순한 해결책 먼저).
+> **형제 렌즈**: `skill-authoring.md` §1 **Sibling-Convention Check**(동류 항목 표기 grep — **본 검사와 같은 실패 모드**) · `fz-review` §검증 1("Grep → 변경 후 패턴 일관성") · `agents/impl-quality.md`("Codebase Pattern Consistency" — `workflows/code-pair.js` Stage 2 가 부른다). 본 검사가 더하는 것은 **같은 블록 형제 단위** 하나다.
 >
 > ⛔ **오탐 실측 (표본 소, 일반화 금지)**: OBS-24 워크트리 peer slot 11곳 적용 → emit 9곳 중 **진짜 결함 1곳**. 오탐의 공통 형태 = *표현 비대칭이 **의미 비대칭**(소비처 범위·값 결정 규칙·조건부 포함)을 정확히 반영*하는데 본 검사에 그 구분 축이 없음.
-> ⛔ **"비용 0" 주장 철회**: 접근 수준·상수 소유권은 **정의상 소비처가 결정**하므로 in-block 판정 불가 [실측: `badgeIcon` non-private 근거가 `ShelfCell.swift` 프로토콜에 있음 / `Metric` public 정당성 판정에 리포 grep 4회 필요].
+> ⛔ **비용은 0 이 아니다**: 접근 수준·상수 소유권은 **정의상 소비처가 결정**하므로 in-block 판정 불가 [실측: `badgeIcon` non-private 근거가 `ShelfCell.swift` 프로토콜에 있음 / `Metric` public 정당성 판정에 리포 grep 4회 필요].
 > ⛔ **diff 앵커링 상속**: 절차가 "편집 hunk"에서 출발하므로 **편집이 닿지 않은 기존 비대칭은 보이지 않는다** — 본 검사가 극복하려던 한계를 그대로 물려받았다.
 >
 > 개념 정본: `guides/harness-engineering.md` §12 **R8-A**(delta-oracle vs post-state-oracle) — 단 그 원칙도 candidate·가설 상태.

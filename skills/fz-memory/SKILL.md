@@ -62,7 +62,7 @@ metadata:
 ### 절차
 
 **L1 검사**:
-1. MEMORY.md 줄수 확인 (200줄 한도 vs 현재) + **entry 200자 초과 라인 수** (memory-guide "1줄 요약 ≤200자" — 초과 시 inline 상세를 topic file로 분리 대상)
+1. MEMORY.md 줄수 확인 (200줄 한도 vs 현재 — `modules/memory-guide.md` § MEMORY.md 구조 규칙)
 2. topic file 목록 + 각 줄수 + 최종 수정일
 3. MEMORY.md ↔ topic file **양방향** 정합성 — 끊어진 링크(MEMORY.md→없는 파일) + **orphan**(파일 존재 → MEMORY.md 미참조). orphan은 색인 추가 또는 archive 대상
 4. 태그 통계: `[status: pending/applied/deferred]` 분포
@@ -106,7 +106,7 @@ L1 stale 항목 정리 제안 + L3 잔존 티켓 폴더 정리 (+ `--persistent`
 
 4. **승격 원장 candidate 만료 점검** (보고만 — 원장을 쓰거나 지우지 않는다):
    - `python3 "${FZ_PLUGIN_ROOT}/scripts/candidate_expiry.py" --ledger "${FZ_PLUGIN_ROOT}/modules/promotion-ledger.md"`
-   - `재평가필요` 는 종결 · 연장 · 승격 판단을, `판정불가`(관측 날짜 없음)는 날짜 보강을 사용자에게 묻는다 — 3개월 재평가 규칙(`modules/promotion-ledger.md`)의 실행 지점이다(F-477)
+   - 읽는 항목은 `### L-N:` · `### P2-C:` 꼴이다. `재평가필요` 는 종결 · 연장 · 승격 판단을, `판정불가`(관측 날짜 없음)는 날짜 보강을 사용자에게 묻는다 — 3개월 재평가 규칙(`modules/promotion-ledger.md`)의 실행 지점이다(F-477)
 
 5. **은퇴한 키 묶음 일회 정리** (지난 판이 쓰던 세션 상태 키 — 이 판은 쓰지도 읽지도 않는다):
    - `list_memories()` 로 `fz:session:*` · `fz:checkpoint:*` · `fz:artifact:*` · `fz:rtm:*` · `fz:consensus:*` 키를 모아 목록을 보여 주고, ⛔ 사용자 확인 뒤에만 `delete_memory` 로 지운다(확인 없이 지우지 않는다)

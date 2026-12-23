@@ -23,7 +23,6 @@
 
 > ⛔ `TEAM 모드` 열은 **실행 스크립트만** 적는다. 에이전트 구성은 그 스크립트가 소유한다 —
 > 정본 `modules/governance.md` § Truth-of-Source · 에이전트 목록은 `modules/team-registry.md`.
-> 이전 판은 에이전트를 열거해 실제 스폰과 어긋났다(code-only 에 `impl-quality` 누락 · peer-review 가 다른 스크립트를 지목).
 >
 > `gpt verify` · `gpt check` 게이트는 GPT 를 켠 세션이면 필수다 — 실행 여부는 그 단계 직전 `gpt-choice.sh decide` 한 줄이 정하고(`skip` 이면 `[GPT 미사용 — 사유]`), 켬이면 필수 · 명시 플래그 · 명시 호출의 구분은 `modules/gpt-strategy.md` § 단계 실행 판정이 정본이다.
 > 표의 `게이트` 행은 대표 표기다 — 게이트 행이 없는 파이프라인(explore-plan · review-only 등)도 체인 스킬의 GPT 단계(예: fz-plan Phase 2 verify · fz-review Phase 5 review · 5.5 validate)를 그대로 갖는다. 전수는 같은 절의 정책 표다.
@@ -146,12 +145,12 @@
 
 | 항목 | 값 |
 |------|---|
-| 트리거 | `처음부터.*끝까지, 계획부터.*PR` |
+| 트리거 | `처음부터.*끝까지, 계획부터.*PR, 전체.*사이클` |
 | 체인 | fz-plan → fz-code → fz-review → fz-commit → fz-pr |
 | 기본 모드 | TEAM |
 | TEAM 모드 | 단계별 스크립트 순차 — `workflows/plan-lean2.js` → `workflows/code-pair.js` → `workflows/review-live.js` |
 | 게이트 | 전체 게이트 자동 삽입 |
-| 특수 | opus Primary 2개 원칙 예외 (단계별 순차이므로 동시 아님) |
+| 특수 | 단계마다 Primary 가 다르지만 순차라 opus 동시 ≤3 을 그대로 지킨다 |
 
 ### 14. peer-review
 
@@ -206,7 +205,7 @@
 
 | 항목 | 값 |
 |------|---|
-| 트리거 | `코드레빗\|PR.*코멘트.*분석\|외부.*리뷰.*코멘트\|리뷰.*코멘트.*확인\|피드백.*확인` |
+| 트리거 | `코드레빗\|(?<![A-Za-z])PR(?![A-Za-z]).*코멘트.*분석\|외부.*리뷰.*코멘트\|리뷰.*코멘트.*확인\|피드백.*확인` |
 | 체인 | (내부 절차) classify-all → verify-each → user-confirm → import-to-ledger |
 | 기본 모드 | SOLO |
 | 게이트 | ✓ external-feedback-verify (각 코멘트별) |

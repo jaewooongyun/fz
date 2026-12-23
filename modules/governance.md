@@ -51,7 +51,7 @@
 | 모델 비용 상한 초과 | fable 에이전트 동시 2개 이상 (Lead 세션 제외) 또는 opus 에이전트 동시 4개 이상 | 추가 스폰 차단 |
 | 의도 이탈 | 실행 결과가 원래 요청과 무관 | 파이프라인 중단 + 사용자 확인 |
 
-> 모델 비용 상한 근거: **정본 = `guides/model-guide.md` §5** — 동시 상한 수치(opus ≤3 · fable 1 · 총 ≤4)와 그 근거를 모두 그곳에서 읽는다. ⚠️ 2026-09-06 정정 — 이전에 여기 적혀 있던 "fable 1 ≈ opus 2 비용 등가 → opus 5 equivalent" 산식은 정본이 폐기했다(Fable 5.1 캐시 읽기 $0.25 < Opus 5 $0.50, 남는 차이는 출력·캐시쓰기 단가 2배 + 지연 +49%). 값을 여기 복사하지 않는다. 워커가 Opus 5.5($4/$20·캐시 읽기 $0.20)로 바뀐 뒤의 재산정은 미실시(선택 과제 — `guides/model-guide.md` §5 가격 비교).
+> 모델 비용 상한 근거: **정본 = `guides/model-guide.md` §5** — 동시 상한 수치(opus ≤3 · fable 1 · 총 ≤4)와 그 근거를 모두 그곳에서 읽는다. 값을 여기 복사하지 않는다.
 > **rate-limit 폴백 계약**: 병렬 opus 스폰이 상한 미달로 실패/429 시 순차화 재시도 1회 → 재실패 시 `mode:'fallback'` 반환. 구현은 workflows 코드(plan-collaborative stage2 · peer-review stage1의 병렬 블록).
 
 ### ⛔ 사각지대 — advisor 도구는 위 상한이 **전혀 보지 못한다**
@@ -65,7 +65,7 @@
 | **트랜스크립트 계측** (`usage.iterations[]`) | ✅ | 호출은 `server_tool_use`(name=advisor) 블록, 사용량은 **usage.iterations[].advisor_message 로 잰다(2026-12 실측)** — `type` 이 `advisor_message` 인 항목 |
 | `/usage` (대화형) | ✅ | 사람이 보는 관측 경로 |
 
-**실측 근거 (2026-08-08)**(이력 — 2026-08-08 당시 판정 · 트랜스크립트 칸은 위 표의 2026-12 실측) — 이 3중 사각지대는 추정이 아니라 확인된 사실이다:
+**실측 근거 (2026-08-08)** — `server_tool_use` 집계에는 남지 않는다(트랜스크립트에서 세는 법은 위 표):
 - 세션 트랜스크립트 3.1MB 전수 파싱: advisor 호출 6회 발생했으나 `usage.server_tool_use` **289개 레코드 전수가 `{"web_fetch_requests":0,"web_search_requests":0}`뿐**. `advisor_*tokens`·`advisor_usage` 류 필드 grep **0건**. 워커 트랜스크립트(`agent-*.jsonl`)에서도 동일 재현.
 - 1-agent 프로브(`wf_00000000-001`, `model:'opus'`): **Workflow `agent()`로 스폰된 opus 워커가 세션 `advisorModel`을 상속해 실제 호출에 성공**했다 — `{"advisor_tool_available":true,"call_succeeded":true}`.
 
@@ -79,8 +79,6 @@
 5. 워크플로 실행 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --wf <runId>` 의 advisor 카운트와 `advisor_stalled` 를 확인하고, **advisor > 0 이거나 advisor_stalled > 0 이면 결과 보고에 적는다**(advisor 열은 결과가 온 호출만 세어 스톨 run 을 0 으로 읽는다). 워커 쪽을 끄는 네이티브 수단은 없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check against their own model"*(code.claude.com/docs/en/advisor, 2026-09-22 대조). `advisorModel: "fable"` 이면 opus·sonnet 워커가 페어링을 통과해 상속하므로, 억제는 "advisor 도 호출하지 않는다" 문구뿐이다 — 각 워크플로 `OVERRIDE` 상수 · `guides/skill-authoring.md` §12 OVERRIDE 표준 · (2026-12 부터) Lead 가 직접 띄우는 에이전트 정의에 있고, `scripts/check_wf_advisor_ban.py` 는 세 곳의 문구 **누락**만 막는다. 효과 관측(2026-09-25, `fz_wf_metrics.py` 로 워크플로 125회 전수): 워크플로 `OVERRIDE` 문구가 실린 실행 20회·워커 87개 → advisor **0회** / 문구 없는 실행 102회(워커 기록 없는 3회는 측정 불가로 제외)·워커 519개 → advisor 403회(64회 실행, 63%). 비교한 것은 호출 수뿐이다 — 완료 시간·결과 품질은 비교하지 않았다. ⚠️ 무작위 대조가 아니다 — 워크플로 종류·advisor 설정 시점이 섞여 있다. 문구 실린 실행에서 advisor 가 다시 보이면 이 규칙의 보고 대상이다. 사용자가 settings 에 SubagentStart 훅을 두면 그 additionalContext 로 같은 지시를 하위 에이전트 전체(Workflow 워커 포함)에 실을 수 있다 — 플러그인은 이 훅을 설치하지 않고, 문맥 주입이지 호출 차단이 아니다(2026-12-19 실측: 주입받은 워커 4개 advisor 0).
 
 ### Kill-Switch 실행 절차
-
-⛔ **`TeamCreate`/`TeamDelete`/`shutdown_request`는 v2.1.178부터 존재하지 않는다** (`guides/agent-team-guide.md` §3 실측). 이전 판이 이 도구들을 비상 절차로 지시하고 있었다 — **비상 경로가 부재 도구에 의존**하던 상태다(2026-08-09 격리).
 
 1. 조건 감지 → 현재 Step 완료 대기 (진행 중 작업 보호)
 2. **Workflow 모드**: 실행 중 스크립트는 Lead가 중단 신호를 보낼 채널이 없다(1-shot 스테이지) → **현재 스테이지 완주를 기다리고 반환값을 받은 뒤 다음 invoke를 하지 않는다**. 강제 종료가 필요하면 `TaskStop`(harness 도구)이 유일 수단이다
@@ -210,7 +208,7 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 
 | 정보 | Truth-of-Source | 동기화 대상 |
 |------|----------------|------------|
-| **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | team-registry.md, patterns/*.md — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
+| **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | team-registry.md — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
 | **모델 배정** | **`workflows/*.js`의 `opts.model`** | agents/*.md(기본값 표기만), team-registry.md `promoted` 열. 감시 = `scripts/lint-model-explicit.sh` · ⛔ 스킬 YAML `model-strategy`는 **제거** |
 | **opus 동시 상한** | **`guides/model-guide.md` §5** | governance.md kill-switch 행, agent-team-guide.md, skill-authoring.md §12 |
 | **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 공식 3 + L1 fz 정책 1 + L2 fz 정책 2) | fz-manage check #1, skill-troubleshooting.md #1, templates/skill-template.md |
@@ -228,7 +226,7 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 
 | 기준 | 임계값 | 분리 방법 |
 |------|--------|----------|
-| 크기 | 500줄 초과 | 독립 주제를 `modules/`로 추출 |
+| 크기 | 500줄 초과 | 겹치거나 낡은 문장부터 지우고, 그래도 넘으면 독립 주제를 `modules/`로 추출 |
 | 참조 빈도 | 3개+ 스킬에서 참조 | 공유 모듈로 승격 |
 | 주제 독립성 | 스킬 본문과 다른 관심사 | 별도 모듈로 분리 |
 

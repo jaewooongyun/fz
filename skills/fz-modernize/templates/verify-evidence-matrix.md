@@ -2,7 +2,7 @@
 
 > **사용법**: 본 템플릿을 `{WORK_DIR}/verify/verify-evidence-matrix.md`로 복사.
 > **목적**: 각 verified 인용의 직접 근거를 자동 검증.
-> **트리거**: Phase 5d-3 (직접 근거 grep) + Phase 6-1 (AC8 link 검증) 결합.
+> **트리거**: Phase 6 — 직접 근거 grep 과 AC8 link 검증을 함께 한다.
 
 ## 매트릭스 (25+ row 권장)
 
@@ -16,7 +16,7 @@
 
 ## 자동 실행 스크립트
 
-> ⛔ Bash background + while loop + redirect 금지 (Bash background+redirect 교훈). xargs -P 5 패턴 사용.
+> ⛔ Bash background + while loop + redirect 금지 (Bash background+redirect 교훈).
 
 ```bash
 #!/bin/bash

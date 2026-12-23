@@ -364,7 +364,8 @@ bash "{SKILL_DIR}"/scripts/verify-rebase.sh prepush "${LTB}" "${PUSH_REMOTE}" "<
 | `merge --ff-only` 실패 | ff 불가 = 조용한 merge 아님, 중단 신호 → 상태 재확인 | diverged면 Step 0 분기로 |
 | 리베이스 충돌 | 배치 루프 — 파일별 귀속 조회 → AskUserQuestion → 해소 → U 목록 빌 때만 continue | `git rebase --abort` |
 | `rebase --continue` 실패 | 루프 중단 + 원인 제시 (편집기 대기·hook 실패·빈 커밋) | `--skip`은 자동 금지 — 확인 후 |
-| check HALT: 커밋/머지 감소 | **audit으로 판정** — 버킷 불변식 통과면 base 흡수(진행 가능, 사용자 승인), 위반이면 유실(롤백) | `git reset --hard refs/fz-rebase/pre/<branch>-<hash>` |
+| check HALT: 커밋 감소 | **audit으로 판정** — 버킷 불변식 통과면 base 흡수(진행 가능, 사용자 승인), 위반이면 유실(롤백) | `git reset --hard refs/fz-rebase/pre/<branch>-<hash>` |
+| check HALT: 머지 감소 | `--rebase-merges` 누락 의심 — audit 으로 넘기지 않고 롤백한 뒤 Step 2 부터 다시 | `git reset --hard refs/fz-rebase/pre/<branch>-<hash>` |
 | check HALT: key path 부재 | coarse smoke test — 팀원의 정당한 이동일 수 있다 | audit의 분할 판정으로 결론 |
 | audit HALT: 버킷① 위반 | base가 손대지 않은 파일이 변형됨 → 충돌 해결이 무관 파일로 번졌는지 확인 | 롤백 후 재리베이스 |
 | audit HALT: 버킷② 위반 | 팀원 변경 덮어쓰기 — 제시된 귀속 커밋 확인 후 내 의도인지 사용자 판정 | 실수면 해당 파일을 base 내용으로 복원 |

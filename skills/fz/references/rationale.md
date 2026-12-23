@@ -25,12 +25,12 @@
 
 ## 오케스트레이션 프롬프팅 취약성
 
-> 워커 컨텍스트 전달 명세(무엇을 워커에 알릴지)를 팀 확정 시 재검토 — 오케스트레이션 프롬프팅은 코딩과 별개의 취약 능력 [외부: harness-paper §4-F, PerspectiveGap 2606.08878 — 평균 pass 14.9%, 원 논문 미대조]. ⚠️ 2026-11-01 정정(M7): 14.9% 는 v1 abstract 수치다(이력) [arxiv preprint, 2026-06, v1]. 현행 v2 abstract 는 *"average combined pass rate of only 17.2%"* 다 [arxiv preprint, 2026-06, v2].
+> 워커 컨텍스트 전달 명세(무엇을 워커에 알릴지)를 팀 확정 시 재검토 — 오케스트레이션 프롬프팅은 코딩과 별개의 취약 능력 — *"average combined pass rate of only 17.2%"* [arxiv preprint, 2026-06, v2 — PerspectiveGap 2606.08878].
 
 ## 검증 게이트 용어
 
 > **direction-challenge**: review-direction 에이전트가 접근 방향 자체를 도전 (PROCEED/RECONSIDER/REDIRECT 판정). fz-plan TEAM Phase 0.5.
-> **stress-test**: fz-plan의 설계 스트레스 테스트(다중성/소비자/복잡도이동/경계/접근경계).
+> **stress-test**: fz-plan의 설계 스트레스 테스트(다중성/소비자/복잡도이동/경계/접근경계/이벤트스코프).
 > **friction-detect**: fz-code의 구현 마찰 감지(분기폭증/코드반복/소비자판별/workaround/잔존패턴).
 > **enforcement**: Plan의 Anti-Pattern Constraints 기반 금지 패턴 Grep + Module Boundary 검증. 리팩토링 파이프라인에서만 삽입.
 
@@ -38,17 +38,3 @@
 
 > 멀티에이전트 실행은 네이티브 Workflow 결정적 스크립트가 소유한다 (TEAM 일몰, Wave 4). 스크립트가 fan-out/수렴/라운드를 구현 — P2P SendMessage 없음.
 
-## 스킬별 통신 패턴
-
-| 스킬 | 통신 패턴 | 핵심: 에이전트 간 직접 대화 |
-|------|----------|--------------------------|
-| fz-discover | Adversarial Constraint Discovery — (pilot: `workflows/discover-adversarial.js` Workflow 대체, P2P 아님) | plan-structure ↔ review-arch 만들고 부수며 제약 발견 |
-| fz-plan | Collaborative Design — (기본 `workflows/plan-lean2.js` · 롤백 `workflows/plan-collaborative.js` Workflow 대체, P2P 아님) | review-direction → plan-structure 방향 도전 (Phase 0.5) + plan-structure ↔ peers 만들면서 토론 |
-| fz-code | Pair Programming — (Wave 3: `workflows/code-pair.js` Workflow 대체, P2P 아님) | impl-correctness ↔ review-arch 구현 중 실시간 질문/검토 |
-| fz-review | Live Review — (Wave 1: `workflows/review-live.js` Workflow 대체, P2P 아님) | review-arch ↔ review-quality 분석하면서 발견 공유 |
-| fz-search --deep | Cross-Verify — (Wave 1: `workflows/search-cross-verify.js` Workflow 대체, P2P 아님) | search-symbolic ↔ search-pattern 발견 즉시 교차 확인 |
-| fz-fix (복잡) | Pair Programming (경량) — (`workflows/code-pair.js` mode=light) | impl-correctness ↔ Lead 수정/검증 |
-
-## 실사용 관찰 — 개별 스킬 반복
-
-실사용에서는 풀 사이클보다 **개별 스킬을 반복 실행**하는 것이 일반적입니다.

@@ -194,7 +194,7 @@ metadata:
 
 ---
 
-## 팀 에이전트 모드 (복잡한 버그 — Workflow 오케스트레이션, Wave 3)
+## 팀 에이전트 모드 (복잡한 버그 — Workflow 오케스트레이션)
 
 > 복잡한 버그(여러 파일, 아키텍처 영향)에서 활성화.
 > Pair Programming(경량)은 `workflows/code-pair.js` 가 평탄화 구현한다.
@@ -205,16 +205,15 @@ metadata:
 
 0. **모드 게이트** (`modules/mode-gate.md` — 명시 인자 · 신호어 · `/fz` 에서 명시로 고른 모드면 재지 않는다): code-pair 를 부를 상황이면 먼저 `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" fix --files {수정 대상 파일 수} --estimate code-pair` 로 잰다 — 추천 full 일 때만 묻는다(그 밖은 묻지 않고 light + 통보 — `modules/mode-gate.md` § 언제 묻나 5 · 6). **light** 면 Mode A Bug Fix Step 1-4 를 Lead 가 직접 한다(Workflow 없음 · Step 4 GPT check 는 그대로) · **full** 이면 이어간다 · 모드가 정해지면(묻지 않은 경로 포함) 기록 `run_metrics.py start`(`modules/mode-gate.md` § 기록)
 1. **args 조립**: `mode:'light'` / `stepSpec`={id,title,goal,files,verify,**complexity**, `estimatedNewBodyLines`=예상 총 newBody 줄수(Lead 추정, H5 pre-flight — `code-pair.js` `SPLIT_THRESHOLD` 상수 초과 시 `split_required`. 임계값 single source=상수)} / `effort`=0 결과 `effort.value`(lead-effort — null 이면 넣지 않는다) / `contextPath`(버그 분석 요약 파일 — 스택 스킬을 불렀으면 그 요구 사항 한 항목 포함 · 위 `## 스택 스킬`) / `changesetTarget` / `symbolToolsOff`=`true`(이 작업 `{WORK_DIR}/evidence/tools.md` 첫 줄이 `[Serena 미사용 — <사유>]` 꼴일 때만 — 활성 · 기록 없음 · 다른 작업의 기록이면 넣지 않는다 · F-1198 · F-1233) / `buildFeedback`(재시도 시)
-   - ⛔ **complexity 측정 계약**: 수정 대상 파일 수 또는 아키텍처 영향 범위를 1-5로 점수화 — **Lead가 invoke마다 재평가**하여 주입. 3+ → review-arch 검토 포함, 미만 → impl 단독(1-call). 누락 시 스크립트가 review 포함(안전 default)
+   - ⛔ **complexity 측정 계약**: 수정 대상 파일 수 또는 아키텍처 영향 범위를 1-5로 점수화 — **Lead가 invoke마다 재평가**하여 주입. 3+ → arch-lens 검토 포함, 미만 → impl 단독(1-call). 누락 시 스크립트가 review 포함(안전 default)
 1.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/code-pair.js {WORK_DIR}/code-pair.js && cmp -s {플러그인 루트}/workflows/code-pair.js {WORK_DIR}/code-pair.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
-2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/code-pair.js', args })` — Stage 1 impl(opus) → 조건부 Stage 2 review-arch(opus) → 이슈가 있으면 Stage 3 수정. 1-3 call ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
+2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/code-pair.js', args })` — Stage 1 impl(opus) → 조건부 Stage 2 arch-lens(opus) → 이슈가 있으면 Stage 3 수정. 1-3 call ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
 2.5. **심볼 도구 점검** (반환 뒤 — 재시도 invoke 마다): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md {WORK_DIR}/evidence/tools.md`(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것) — exit 1 · 2 는 통과가 아니다 · 낱말마다 할 일은 `modules/symbol-tools-audit.md`
 3. **changeset 적용 + 빌드 검증 (Lead)**: fz-code 절차 4-5와 동형. 적용 전에 `openQuestions`(`changeset.openQuestions` — `changeset-defect` 반환은 최상위 칸)를 읽고 항목마다 답하거나 보고한다 — 아직 열린 설계 의문은 사용자에게 올리고 풀릴 때까지 적용하지 않는다(머리 표지의 뜻은 fz-code 절차 6). 실패 재시도 = buildFeedback 포함 새 invoke. ⛔ `reason:'changeset-defect'` fallback 이면 적용하지 않는다 · 적용 뒤 오라클(Serena `find_symbol` `include_body: true` 심볼 재독 · Edit 앵커 · Step 기준 numstat)은 fz-code 절차 4 그대로다 — 조건을 여기 다시 적지 않는다(두 벌이면 한쪽만 고쳐진다) · 반환의 렌즈 회계도 fz-code 절차 6 그대로 본다 — light 의 단독 렌즈가 죽으면 `reviewVerdict` 가 `'skipped'` 로 오므로 `lensesCompleted` < `lensesExpected` 로 가린다
 4. **`mode:'fallback'` 반환 시**: ⛔ **SOLO 직행 아님** — `guides/skill-authoring.md` §12 판별 표로 분기.
    Mode A Bug Fix Step 1-4 직접 진입은 **L4 사용자 승인 후**다. 어느 경로로 가든 **Step 4 GPT check 책임은 유효**하고(§ 단계 실행 판정),
    사유는 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 에 기록한다(규약: `experiment-log.md` 머리 문단)
    - **`mode:'split_required'`(또는 `splitSuggested:true`) 우선**: SOLO 폴백 전에 **Step 분할 후 재invoke** (H5 크기 가드 — fz-code 절차 6 사다리 동형). ⛔ Lead=fable 자동 SOLO 금지 — 직접 구현은 사용자 승인 후
-5. **지표 기록**: 세션당 1행 → `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-fix 테이블. 단일 Step 다수 — Step 루프 1회면 invoke 1회로 종료. iOS 코드 세션이면 §5.6 Plugin Trigger 행도 append
 
 ---
 

@@ -177,7 +177,7 @@ GOOD:
 ```bash
 # ⛔ 각 단언에 `|| exit 1` 을 직접 붙인다. `set -e` 에 의존하지 않는 이유:
 #    ① 이 블록을 도구 셸(zsh)에 붙여넣으면 errexit 이 걸리지 않아 **실패해도 성공 토큰이 찍힌다**
-#    ② 이전 판은 순차 나열이라 **마지막 명령의 종료 상태**가 블록 전체 상태였다(F-216 N7)
+#    ② 순차로 나열하면 **마지막 명령의 종료 상태**가 블록 전체 상태가 된다(F-216 N7)
 #    ⛔ 부정 단언은 `if grep -q X; then exit 1; fi` — `! grep` 은 errexit 아래 무력하다.
 # ⛔ grep 은 절대경로. 이 환경의 `grep`/`rg` 는 셸 함수일 수 있다.
 R="$(bash scripts/resolve-plugin-root.sh)" || { echo "UNRUN — 루트 해석 실패"; exit 2; }
@@ -201,6 +201,6 @@ echo "SWIFT_PATTERN_CONTRACT_OK (원칙 ${N}/5)"
 ## 설계 원칙
 
 - Progressive Disclosure Level 3 (필요 시에만 로드)
-- 9 if-then trigger → 4 원칙+이유로 압축
+- if-then trigger 나열 대신 5 원칙+이유로 둔다
 - 원칙 G가 Phase 1.5 P3와 explicit mirror — Cross-skill consistency 보장 (F3 fix)
 - BAD/GOOD Few-shot 의무 (원칙 F + G 각각 1쌍)

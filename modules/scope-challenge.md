@@ -11,7 +11,7 @@
 - [scope_disposition 분류](#scope_disposition-분류)
 - [origin ↔ scope_disposition 매핑](#origin--scope_disposition-매핑)
 - [Lead 독립 scope_disposition 절차 (P1-B Generator≠Evaluator)](#lead-독립-scope_disposition-절차-p1-b-generatorevaluator)
-- [Appendix: Q-S5 Decision Re-open Gate (P2-A, 관측 중)](#appendix-q-s5-decision-re-open-gate-p2-a-관측-중)
+- [Appendix: Q-S5 Decision Re-open Gate](#appendix-q-s5-decision-re-open-gate)
 - [Acceptance Criteria (P0-C 구현 완료 기준)](#acceptance-criteria-p0-c-구현-완료-기준)
 
 ---
@@ -53,7 +53,7 @@ Q-S1~S4 결과를 다음 5개 중 하나로 매핑:
 | `scope-in` | Q-S1=Yes + Q-S2=No + Q-S3 Required + Q-S4=큰 | 플랜에 반영 |
 | `scope-out` | Q-S2=Yes 또는 Q-S4=작은 | 후속 ticket 생성, 플랜 제외 |
 | `invariant-risk` | Q-S3 Required이나 behavior 변화 수반 | AskUserQuestion |
-| `parent-reopen` | Q-S5 발동 (P2-A, Appendix 참조) | AskUserQuestion + Phase 0.5 재진입 제안 |
+| `parent-reopen` | Q-S5 발동 (Appendix 참조) | AskUserQuestion + Phase 0.5 재진입 제안 |
 | `improvement` | Q-S1=No이지만 Q-S2=No (개선 기회) | 보류 또는 후속 ticket |
 
 ## origin ↔ scope_disposition 매핑
@@ -101,10 +101,9 @@ Phase 3.2 Lead 독립 판정:
 
 **근거**: Generator≠Evaluator 원칙. Claude가 GPT 결과를 자동 수용하면 분류 자체가 single-model bias. 독립 판정 후 비교로 bias 차단.
 
-## Appendix: Q-S5 Decision Re-open Gate (P2-A, 관측 중)
+## Appendix: Q-S5 Decision Re-open Gate
 
-> **현 상태**: P2 (Decision-Lock 패턴 1회 관측, OBS-03 유일). 본 Phase 3 체크리스트에는 **미포함**.
-> **승격 조건**: OBS-04+ eligible session 1건에서 재현 시 P1 승격. 자동 자동 확장 없음.
+> **발동 조건**: `skills/fz-plan/SKILL.md` Phase 3 의 Refactoring Mode 감지에서 사용자가 켰을 때만 쓴다. 켜지 않으면 Q-S1~S4 만 돈다.
 
 ### Q-S5: 이 GPT 이슈가 **부모 결정 자체**를 재검토할 근거인가?
 
@@ -115,15 +114,9 @@ Phase 3.2 Lead 독립 판정:
 
 v3 "SCNetworkReachability bootstrap" 결정 후 v3.1에서 GPT가 "flag 정확 복제" 이슈 제기. 이 이슈가 bootstrap **자체**를 재평가할 근거라면 Q-S5 발동 → 사용자 확인 → Q0 Required 기준 재평가.
 
-### 승격 조건 (P2 → P1)
-
-1. OBS-04+ eligible session 1건에서 parent-reopen disposition 발동
-2. 발동 결과는 승격 관리 정책에 따라 기록 (본 모듈 범위 밖)
-3. 누적 후 GPT adversarial 검증 → approved 시 P1 승격
-
 ## Acceptance Criteria (P0-C 구현 완료 기준)
 
 - [ ] `skills/fz-plan/SKILL.md` Phase 3에 본 모듈 참조 1줄 추가
 - [ ] 본 모듈이 자체 완결 (다른 `modules/` 재참조 없음)
 - [ ] Q-S1~S4 + Lead 독립 절차 + disposition 매핑 전부 포함
-- [ ] Q-S5는 Appendix (P2-A 상태)로만 표기
+- [ ] Q-S5는 Appendix 로 두고 fz-plan 이 켰을 때만 쓴다

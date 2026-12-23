@@ -55,7 +55,7 @@ ICLR 2025 Blogposts: Debate 효과 대부분이 **majority voting**으로 환원
 
 - **fz-gpt 모든 서브커맨드** = Generator≠Evaluator 분리 구현체
 - **T1-G ensemble** = MoA-Lite 2-layer 를 **설계 목표**로 둔다 — 기본 흐름은 GPT 를 한 번 부르므로 구현돼 있지 않다. 질문 틀이 다른 GPT 호출(다각도)은 실험 kind(`scripts/gpt-kinds.json` · `--experimental`)로만 돌며 측정(E1) 뒤에 기본값을 정한다
-- **η-1** = Position bias 회피의 prompt-level 강화 (TEAM 사료의 Gate 1.0 Independence Verified로 구현 — 사료 2026-09-25 삭제)
+- **η-1** = Position bias 회피의 prompt-level 강화
 - **Reflection Rate 측정** = 이종 blind spot 보완 효과 정량화 (T1-B §5.5 schema)
 
 ---
@@ -65,7 +65,7 @@ ICLR 2025 Blogposts: Debate 효과 대부분이 **majority voting**으로 환원
 | 파이프라인 카테고리 | 검증 유형 | 메커니즘 | 모드 조건 |
 |-------------------|----------|---------|----------|
 | code-changes 생산 | 빌드 검증 | modules/build.md 절차 | 모든 모드 |
-| code-changes 생산 | simplify check (선택) | /simplify | 모든 모드 |
+| code-changes 생산 | simplify check (조건부 필수 — `modules/execution-modes.md` § SIMPLIFY 게이트 상세) | /simplify | 모든 모드 |
 | code-changes 생산 | GPT check | `fz-gpt check` (팀 내 병렬) | GPT 켬이면 필수(light · full — `gpt-strategy.md` § 단계 실행 판정) |
 | code-changes 생산 (리팩토링) | enforcement 검증 | Anti-Pattern Grep + Module Boundary | 모든 모드 (Plan에 Constraints 있을 때) |
 | code-changes 생산 (모듈화/캡슐화) | consumer quality 검증 | 소비자 파일 전수 수집 + 사용 패턴 + 진입점 검증 | 모든 모드 (모듈화 작업 시) |
@@ -86,7 +86,7 @@ ICLR 2025 Blogposts: Debate 효과 대부분이 **majority voting**으로 환원
 | fix 포함 | 수정 검증 | `fz-gpt check` (fz-fix Step 4 — 플래그 없음) | GPT 켬이면 필수(light · full — `gpt-strategy.md` § 단계 실행 판정) |
 | review 포함 | L3 에러 처리 스캔 | pr-review-toolkit:silent-failure-hunter (Agent background · 미설치 시 생략) | fz-review Phase 5 병렬 4 — diff에 에러처리 코드 포함 시(`modules/native-agents.md` 조건표) |
 | review 포함 | L3 타입 설계 평가 | pr-review-toolkit:type-design-analyzer (Agent background · 미설치 시 생략) | fz-review Phase 5 병렬 5 — diff에 새 타입 정의 포함 시(`modules/native-agents.md` 조건표) |
-| review 포함 | L3 결과 반영 | Lead가 **다음 Workflow invoke의 args/브리프에 주입** — ⛔ Workflow 워커는 `SendMessage` 를 쓰지 않는 1-shot(OVERRIDE — P2P 통신 없음)이라 중간 채널 없음 (2026-11-01 정정 — 이전 표기 "`SendMessage` 부재(v2.1.178~)"는 틀렸다. 2.1.178 이 없앤 것은 `TeamCreate`/`TeamDelete`) | Workflow (L3 이슈 1건+, 다음 스테이지 전) |
+| review 포함 | L3 결과 반영 | Lead가 **다음 Workflow invoke의 args/브리프에 주입** — ⛔ Workflow 워커는 `SendMessage` 를 쓰지 않는 1-shot(OVERRIDE — P2P 통신 없음)이라 중간 채널 없음 | Workflow (L3 이슈 1건+, 다음 스테이지 전) |
 | review 시작 전 | Scope Expansion 검증 | plan 영향 범위 ⊇ discover 범위 확인. plan이 더 좁으면 warning | discover 산출물 존재 시 |
 | code 시작 전 | 시야 축소 감지 | plan 영향 범위 vs discover 범위 비교 → 좁으면 마찰 신호 | discover 산출물 존재 시 |
 | planning 생산 (패턴 변환) | transformation spec | code-transform-validation.md Spec 작성 + Context7 확인 | 모든 모드 (패턴 변환 시) |
@@ -106,7 +106,7 @@ ICLR 2025 Blogposts: Debate 효과 대부분이 **majority voting**으로 환원
 >
 > ⚠️ **Opus 5.5 (2026-09-25) — 이 방침을 뒤집지 않는다(상속).** *"Existing Claude Opus 5 prompts should perform well without changes, and the patterns in Prompting Claude Opus 5 remain a reasonable starting point."* 5.5 가 새로 권하는 것은 chat 시스템 프롬프트의 think-carefully 문구 제거다 — *"In chat applications, if your system prompt contains instructions that tell Claude to think carefully before answering, consider removing them for Claude Opus 5.5."* 이것도 **모델에게 주는 문구**가 대상이고, 아래 결정론적 게이트·이종 검증자와는 무관하다 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5]
 >
-> 아래 게이트는 성격이 다르다 — **① 하네스가 실행하는 결정론적 oracle**(build·enforcement·implication-scan: 모델 판단이 아니라 도구 실행) **② 이종 모델 교차검증**(gpt check/verify: 동종 self-eval이 못 잡는 blind-spot) **③ 다른 관점의 독립 분석**(direction challenge, review-arch/quality). 셋 다 자기재확인이 아니므로 **일괄 제거 금지**. 단 존치 근거의 종류가 다르다 — ①은 결과가 결정적이라 비용만 보면 되고, ②③은 모델을 한 번 더 부르는 단계라 **개별 존치를 효과로 판정**한다: 단계별 검증된 발견(critical·major)·오탐·비용을 `/fz-review` Harness Metrics → 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.4 에 누적하고(규약: `experiment-log.md` 머리 문단), 발견 0 이 이어지는 단계는 축소 후보로 올린다.
+> 아래 게이트는 성격이 다르다 — **① 하네스가 실행하는 결정론적 oracle**(build·enforcement·implication-scan: 모델 판단이 아니라 도구 실행) **② 이종 모델 교차검증**(gpt check/verify: 동종 self-eval이 못 잡는 blind-spot) **③ 다른 관점의 독립 분석**(direction challenge, review-arch/quality). 셋 다 자기재확인이 아니므로 **일괄 제거 금지**. 단 존치 근거의 종류가 다르다 — ①은 결과가 결정적이라 비용만 보면 되고, ②③은 모델을 한 번 더 부르는 단계라 **개별 존치를 효과로 판정**한다: 단계별 검증된 발견(critical·major)을 `run_metrics.py end` 의 `--gate-issues` · `--findings` 로 남기고(`modules/mode-gate.md`), 발견 0 이 이어지는 단계는 축소 후보로 올린다 — 후보로 올리는 표본 기준은 그 모듈의 리포터 줄이고, 줄일지는 오탐과 비용을 함께 보고 정한다(두 인자는 발견 수만 남긴다).
 >
 > ⛔ 반대로, 워커 프롬프트 안에 "마지막에 스스로 검증하라" 류 문구가 있다면 그건 제거 대상이다. **게이트(구조) ≠ 지시(문구)** — 이 구분을 흐리면 load-bearing 게이트가 사라진다.
 
@@ -332,11 +332,8 @@ Tier 1: 호출자 cwd 의 `CLAUDE.md` `## GPT Skills` 테이블 → Tier 2a: `${
 
 - 해석은 **호출자의 cwd · env 기준**이다 — 정문이 cwd 를 바꾸기 전에 resolver 를 부른다(Tier 1 이 대상 프로젝트를 본다). verify-cross 의 격리 `CODEX_HOME` 은 경로를 정한 **뒤** 래퍼에만 준다(격리 홈이 Tier 2a 에 새지 않는다)
 - 직접 확인: `python3 "${FZ_PLUGIN_ROOT}/scripts/gpt_kinds.py" skill-path architect` — 빈 줄이면 Tier 3 다
-- 이력: 2026-08-09 이전 판은 Tier 2b 에서 이름만 돌려줘 호출자가 없는 경로를 `cat` 했다 · 같은 날 경로 반환으로 고쳤다 · R-G1(2026-10) 에서 마크다운 인라인 함수를 resolver 로 옮겼다
 
 ### ⛔ `FZ_PLUGIN_ROOT` 초기화 (정문 경로 전제 — 미설정 시 호출부가 정문을 찾지 못한다)
-
-> **신설 근거 (2026-08-09 외부 감사 ISSUE-009)**: 위 함수와 8개 호출부가 `FZ_PLUGIN_ROOT`를 **소비**하는데 레포 어디에도 **할당이 없었다**(실측: 소비 10곳 / 할당 0곳). 전부 빈 문자열이 전달되어 `[ -n "$PLUGIN_ROOT" ]`가 false → **Tier 2b가 항상 건너뛰어졌다.** Tier 2b 파손을 고치려던 변경이 목표를 달성하지 못한 상태였다.
 
 ⛔ **GPT 호출(`scripts/gpt-call.sh`) 전에 반드시 1회 실행한다** — 호출부가 정문을 찾는 경로다(resolver 는 자기 위치에서 Tier 2b 를 해석하므로 역할 경로에는 이 값이 필요 없다). 절차는 **2단계**다 — ①Lead가 스크립트의 절대경로를 만들고 ②스크립트가 자기 위치에서 루트를 해석한다.
 
@@ -356,7 +353,6 @@ export FZ_PLUGIN_ROOT
 
 - ⛔ **빈 값으로 정문을 부르지 말 것**: `"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh"` 가 `/scripts/gpt-call.sh` 가 되어 exit 127 로 끝난다 — 10~17 계약 밖이라 측정 실패로도 읽히지 않는다. 비면 호출하지 않고 불능 분기(`skills/fz-review/SKILL.md` 검증 2)로 간다
 - ⛔ 스크립트는 `BASH_SOURCE[0]`을 쓴다 — `$0`은 `source` 시 **호출자**를 가리켜 오해석된다
-- ✅ (이력) 정문 이전에는 Tier 2a(심볼릭)가 있으면 미설정이 **무증상**이었다 — 지금은 미설정이면 정문 경로가 없어 첫 호출에서 드러난다
 - ✅ 이미 스크립트 안에서 호출하는 경우(자기 `dirname`을 아는 경우)는 ①이 불필요하다:
   `FZ_PLUGIN_ROOT="$("$(dirname "${BASH_SOURCE[0]}")/resolve-plugin-root.sh")"`
 
@@ -374,14 +370,14 @@ printf '%s\n' "{과제 지시}" > "$P"
 
 ### 독립 첫 패스 — `scripts/gpt_independent.sh` (fz-peer-review · fz-plan light · full · fz-modernize full 기본 · fz-review 는 opt-in `--gpt-independent`)
 
-위 호출 계약의 GPT 는 대상 저장소와 **같은 디스크**를 본다 — 작업 폴더의 Claude 산출물과 `~/.claude/projects` 로그도 읽을 수 있다. 첫 패스를 Claude 결과와 독립으로 돌려야 할 때(SC-1)는 런처를 쓴다.
+위 호출 계약의 GPT 는 `--cd` 저장소의 사본을 본다 — 작업 폴더가 그 저장소 안에 있으면(git 이 무시하는 자리 · `.claude` · `.fz-work` 제외) 그 안의 Claude 산출물도 읽을 수 있다. 첫 패스를 Claude 결과와 독립으로 돌려야 할 때(SC-1)는 런처를 쓴다.
 
 - 허용 입력만 격리 폴더에 복사한다 — 요구사항 원문 · 합의 Sprint Contract · PR 메타 · diff · `base/` · `head/` 스냅샷 · 지침 원문 색인 · 소비자 스냅샷. Claude 산출물 이름(`code-context*` · `plan-v*` · `*workflow-result*` · 리뷰 산출물)이나 `~/.claude` 아래 경로 · `--repo` 의 `.claude` · `.fz-work` 아래 경로(링크면 대상 실경로 — 그 실경로가 저장소 자신이거나 저장소 · 홈을 품으면 빼고)가 들어오면 exit 15 다
-- 읽기는 OS 수준에서 막는다. 격리 CODEX_HOME(인증 링크 · gpt-skills 사본 · 모델 목록 캐시 사본 · 권한 프로필 · memories 끔) · 가짜 HOME · 래퍼 `--config-permissions` 를 쓰고, 실제 HOME · `/private/tmp` · `/private/var/folders` · 격리 폴더의 실제 부모(`${TMPDIR:-/tmp}` 실경로) · 링크인 `~/.claude` 의 대상 실경로는 deny, 격리 폴더(와 `--repo`)만 read 다
-- rollout 을 전부 감사한다 — HOME deny 가 없거나 금지 경로 · 홈 재귀 검색이 있으면 exit 15 와 `.contaminated` 다. 읽는 대상이 명령에 없는 읽기가 있어 읽기 로그만으로는 "안 읽었다"를 증명할 수 없다 — 감사는 보조다
+- 읽기는 OS 수준에서 막는다. 일반 호출과 같은 허용 목록 격리(`modules/fz-gpt-bash-hygiene.md` §8 격리 호출)에 가짜 HOME 을 쓰고, 더해서 작업 폴더 사본과 하위 에이전트를 막는다. 실제 HOME · 임시 폴더 · `~/.claude` 는 허용 목록 밖이라 읽히지 않는다
+- rollout 을 전부 감사한다 — turn 문맥이 허용 목록 꼴이 아니거나 금지 경로 · 홈 재귀 검색이 있으면 exit 15 와 `.contaminated` 다. 읽는 대상이 명령에 없는 읽기가 있어 읽기 로그만으로는 "안 읽었다"를 증명할 수 없다 — 감사는 보조다
 - 하위 에이전트는 격리 config(`[agents] enabled = false`)가 끈다(F-436) — 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
 - 산출은 `<arm>-<run>.json`(`schemas/gpt_independent_{plan,review}_schema.json`) · `.md` · `.audit.json` · `.rollouts/` 다. 호출법은 `modules/fz-gpt-subcommands-aux.md` § independent-plan · independent-review
-- 기본값은 스킬마다 다르다 — fz-peer-review 는 기본으로 쓰고(`--no-gpt-independent` 로 끈다 · S25p · S27 판정 뒤 v4.42.0), fz-plan · fz-modernize 는 full 에서 기본으로 쓰고(fz-plan 은 `--no-gpt-independent` 로 끈다 · 2026-11-01 사용자 결정 Q3), fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
+- 기본값은 스킬마다 다르다 — fz-peer-review 와 fz-plan(light · full)은 기본으로 쓰고 `--no-gpt-independent` 로 끈다. fz-modernize 는 full 에서 기본으로 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
 
 ## 참조 스킬
 
@@ -523,7 +519,6 @@ SOLO 모드에서는 에이전트 스폰 없이 결정론적 도구로 검증한
 
 ⛔ SOLO에서 **하지 않는 것** (AP1 과도한 구조화 방지):
 - 에이전트 스폰 (TEAM 전용)
-- stress-test Q1-Q6 (fz-plan TEAM 전용)
 - 주관적 평가 분리가 필요하면 → TEAM 모드 전환 제안
 
 ---
@@ -553,7 +548,7 @@ SOLO 모드에서는 에이전트 스폰 없이 결정론적 도구로 검증한
 4. 비율 < 100% → 누락 사유 명시 필수 · ⛔ **범주 대조(F-490)**: 비교 · 분석 보고의 커버리지 표는 대상 저장소의 범주 열거(예: `git ls-files | cut -d/ -f1 | sort | uniq -c`)와 대조해 읽지 않은 범주도 `0/N` 행으로 남긴다 — 범주를 빼면 비율이 높아 보이고 2항의 F > 100 질문도 발화하지 않는다
 5. **명령 출력 커버리지** (파일 분석 없는 순수 grep/rg 조사는 1-4항 대신 본 항부터 적용): 근거 수집 명령에 `head`/`tail` 잘림 금지. 출력이 길면 자르지 말고 `wc -l` 총계 병기 + "잘림" 명시.
    - **두 시점 대조(F-127)**: 전 · 후(두 커밋 · 두 실행)를 대조하는 입력은 전수로 뽑아 `sort` 한 뒤 비교하고 양쪽 개수를 함께 인쇄한다. `git status` · `git diff --name-status` 처럼 그 비교 전용 오라클이 있으면 그것을 먼저 쓴다
-6. **집계 검산식**: 분할 합계 주장(부분합 존재)은 검산식 명시·일치 의무 (예: `80 = 58 + 6 + 14 + 2`). 단순 단일 카운트는 **실패 모드가 다른 조달원**으로 다시 잰다(F-026 · F-099 — 같은 명령 재실행은 같은 누락을 다시 낸다. 다른 도구 · 다른 파서 · 다른 후보 목록이어야 독립이다), 또는 독립으로 구한 전체 N 과 `Σ부분 = 전체` 를 대조한다(N 이 부분합과 같은 조달원이면 항등식이다). 독립 분모를 못 구하면 100% 로 적지 않고 **커버리지 미검증**으로 보고한다. ⛔ **정규식·쿼리 불완전로 인한 가짜 교차확인은 본 항이 담당하지 않는다** — 수신처는 `§ Negative-Result Gate`(2026-08-09 신설)다. 이전 문구는 *"T8 리마인더 범위 밖, 본 항이 담당"* 이라 적었으나 그 구현은 **존재한 적이 없고**, `system-reminders.md` T8 도 이미 Negative-Result Gate 를 지목한다(*"도구 유효성…은 §Negative-Result Gate"*). 본 항은 **범위**(분모·부분합)를, Negative-Result Gate 가 **도구 유효성**을 본다. ⛔ **수치 재생성(F-493)**: 보고의 수치 표는 행마다 원천에서 그 값을 다시 내는 명령을 `재생성` 칸에 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_report_regen.py" {보고}` 로 확인한다 — 부분합이 보존되는 분류 오류는 검산식(합 = 전체)을 그대로 통과한다
+6. **집계 검산식**: 분할 합계 주장(부분합 존재)은 검산식 명시·일치 의무 (예: `80 = 58 + 6 + 14 + 2`). 단순 단일 카운트는 **실패 모드가 다른 조달원**으로 다시 잰다(F-026 · F-099 — 같은 명령 재실행은 같은 누락을 다시 낸다. 다른 도구 · 다른 파서 · 다른 후보 목록이어야 독립이다), 또는 독립으로 구한 전체 N 과 `Σ부분 = 전체` 를 대조한다(N 이 부분합과 같은 조달원이면 항등식이다). 독립 분모를 못 구하면 100% 로 적지 않고 **커버리지 미검증**으로 보고한다. ⛔ **정규식·쿼리 불완전로 인한 가짜 교차확인은 본 항이 담당하지 않는다** — 수신처는 `§ Negative-Result Gate`다(`system-reminders.md` T8 도 그곳을 지목한다). 본 항은 **범위**(분모·부분합)를, Negative-Result Gate 가 **도구 유효성**을 본다. ⛔ **수치 재생성(F-493)**: 보고의 수치 표는 행마다 원천에서 그 값을 다시 내는 명령을 `재생성` 칸에 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_report_regen.py" {보고}` 로 확인한다 — 부분합이 보존되는 분류 오류는 검산식(합 = 전체)을 그대로 통과한다
 7. **분류 완전성** *[candidate: 1 session evidence]* (scope 판정이 산출물에 포함될 때 — sweep/discovery가 항목을 in_scope/out_of_scope/migrated 분류): 기각(out_of_scope/migrated) 항목 수 명시 + 무작위 N=min(3, 전체기각수) 표본 adversarial 재검(반례 탐색 → 발견 시 재분류). **분류 단위 = 사용 site(call/usage site), file 전체 아님** — 혼재 파일(in-scope+out-scope site 공존) 허용. (BAD: 파일 통째 out 판정 → 내부 in-scope site 폐기 / GOOD: site별 분리 판정). [evidence:1 OBS-15, active:5세션(트랙 A — promotion-ledger.md canonical)]
 
 8. **결정 이력 대조(F-492)**: 변경을 제안하는 보고는 제안마다 그 대상의 결정 이력을 먼저 grep 한다 — `CHANGELOG.md` · `docs/releases/` · `modules/promotion-ledger.md`(철회 · REJECTED) · A/B 판정 기록. 메모리 회상만으로 '걸리는 결정 없음' 이라 적지 않는다(철회된 변경이 그대로 다시 제안된다)
@@ -713,4 +708,3 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 ## 설계 원칙
 
 - Progressive Disclosure Level 3 (필요 시에만 로드)
-- 모듈이므로 줄 수 제한 없음

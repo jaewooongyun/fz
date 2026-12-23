@@ -2,7 +2,7 @@
 
 > **사용법**: 본 템플릿을 `{WORK_DIR}/plan/update-plan.md` (v1) 또는 `update-plan-v{N}.md` (v2+)로 복사.
 > **버전 패키징**: v1 → v2 (보강 + GPT risk 해소) → v3.1 (점 수정 inline)
-> **승인 요건**: 사용자 Phase 4 합의 + GPT verify (한도 3회).
+> **승인 요건**: 사용자 Phase 4 합의 + GPT verify (횟수: `modules/cross-validation.md` § 재검증 라운드 상한).
 
 ## 0. 메타데이터 + 버전 진화
 
@@ -33,14 +33,14 @@
 | AC6 | stable 가이드 본문 변경 | (예: 도서 기반) | 본문 변경 0 |
 | AC7 | 새 원칙/섹션 추가 | 합의 깊이 제한 | 모든 변경 = 기존 항목 추가/교체 |
 | AC8 | broken link 미감지 | 신뢰성 | xargs 병렬 스크립트 (§AC8) |
-| AC9 | Tier 3 단독 verified | A5 과승격 | `/usr/bin/grep -nE` 스크립트 (§AC9) |
+| AC9 | Tier 3 단독 verified | G 계열 과승격 | `/usr/bin/grep -nE` 스크립트 (§AC9) |
 
 ## 2. 출처 표기 규약
 
 ```
 [verified: <Tier 1+2 source>]                 ← 단독 verified 가능
-[verified: A1; supporting: A5]                 ← Tier 1 + Tier 3 보강
-[partially-verified: A5; A1 직접 진술 없음]   ← Tier 3 only
+[verified: A1; supporting: G1]                 ← Tier 1 + Tier 3 보강
+[partially-verified: G1; A1 직접 진술 없음]   ← Tier 3 only
 [arxiv preprint, YYYY-MM]                      ← preprint 명시
 [ICLR YYYY Oral / peer-reviewed]              ← peer-reviewed 명시
 [official framework: <URL>]                    ← 회사 공식 도구
@@ -55,9 +55,9 @@
 
 ## 3. 미검증 태그 처리 분류 (audit 결과 기반)
 
-| Line | 사실 | A1 직접 입증? | A5 supporting? | v{N} 처리 |
+| Line | 사실 | A1 직접 입증? | G1 supporting? | v{N} 처리 |
 |------|------|-------|-------|---------|
-| L{N} | "..." | ✓ / ✗ | ✓ | `[verified: A1; supporting: A5]` 등 |
+| L{N} | "..." | ✓ / ✗ | ✓ | `[verified: A1; supporting: G1]` 등 |
 
 ## 4. Step 분해
 
@@ -82,7 +82,7 @@
 
 ## 5. 검증 게이트
 
-### Gate 5c-1: Stress Test (Q1-Q5)
+### Phase 3 점검: Stress Test (Q1-Q5)
 
 | Q | 질문 | 검증 |
 |---|------|------|
@@ -92,35 +92,36 @@
 | Q4 | 경계 (Tier 1+2 합의 준수?) | Tier grep |
 | Q5 | 접근 경계 (의도된 차단 실효성?) | enforcement grep |
 
-### Gate 5c-2: GPT Verify
+### Phase 4 점검: GPT Verify
 
 ```
 Plan v{N}을 GPT로 검증 (모델·effort: `modules/gpt-strategy.md` § 모델·effort 선택)
-누적 카운터: {현재}/3 (한도 도달 시 사용자 에스컬레이션)
+누적 라운드: `python3 "${FZ_PLUGIN_ROOT}/scripts/gpt_rounds.py" status --work-dir {WORK_DIR}` 출력을 적는다 (상한 도달 시 사용자 에스컬레이션)
 ```
 
-### Gate 5d-1: Impact Scan (Phase 5d 직전)
+### Phase 5 직전 점검: Impact Scan
 
 ```bash
-grep -rn "guides/{filename}:L\d+" modules/ skills/ docs/ 2>&1
-# line 번호 deep-link 0건이어야 안전
+python3 scripts/lint_contracts.py --only N3   # 고치는 트리의 루트에서 — Gate 6 과 같은 검사다(exit 0 이 0건이다)
+# 참고 — 위 검사가 보지 않는 지난 기록(docs/)까지 훑을 때(판정에는 쓰지 않는다)
+grep -rnE "guides/[^ :]+:L?[0-9]+" modules/ skills/ docs/ | grep -c . || true   # 총계 먼저 — 0 이 아니면 `| grep -c .` 를 떼고 목록을 본다
 ```
 
-### Gate 5d-2: Build-Equivalent (link 검증)
+### Phase 6 점검: Build-Equivalent (link 검증)
 
 `skills/fz-modernize/scripts/ac8-link-check.sh` 실행 → broken link 0건
 
-### Gate 5d-3: 직접 근거 매트릭스
+### Phase 6 점검: 직접 근거 매트릭스
 
 `verify/verify-evidence-matrix.md` 작성 → 25 row 자동 검증
 
-## 6. 실행 순서 (Phase 5)
+## 6. 실행 순서 (Phase 5 · 6)
 
 ```
-Phase 5d-1: Step 1 → GPT check + 사용자 검토
-Phase 5d-2: Step 2 → GPT check + 사용자 검토
-Phase 5d-N: Step N → 가벼운 검토
-Phase 5d-final: AC8 link + Impact Scan + 최종 검토
+Phase 5-1: Step 1 → 사용자 검토 (GPT check 는 `/fz-gpt check` 로 명시할 때)
+Phase 5-2: Step 2 → 사용자 검토
+Phase 5-N: Step N → 가벼운 검토
+Phase 6: AC8 link + Impact Scan + 최종 검토
 ```
 
 ## 7. 메타 안전 장치
@@ -130,7 +131,7 @@ Phase 5d-final: AC8 link + Impact Scan + 최종 검토
 | GPT 재검증 상한 (18차) | 정문 exit 19 `budget-exhausted`(횟수 정본 `modules/cross-validation.md` § 재검증 라운드 상한 — 판정과 무관하게 유효 라운드를 센다) | 사용자 에스컬레이션 |
 | Scope Inflation (18차) | LOC > Plan 예상 1.5x | 즉시 중단 |
 | Speculation 감지 | "원본/기존/이전" | git show / Read 실측 |
-| Reflection Gap (17차) | Plan stale | 5d 시작 전 plan 재검토 |
+| Reflection Gap (17차) | Plan stale | Phase 5 시작 전 plan 재검토 |
 | Cross-model 안전망 (17차/16차) | self-review 사실 오류 | GPT 단독 발견 우선 적용 |
 
 ## 8. 다음 단계

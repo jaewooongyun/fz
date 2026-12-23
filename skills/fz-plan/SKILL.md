@@ -211,19 +211,19 @@ metadata:
 - [ ] 구조 결정별 대안 ≥2 + trade-off 기록? (SOLO 조기 체크 — Workflow 모드의 병합 확인은 Gate 1 담당. 답습/미러링이면 3축 — 45차)
 - [ ] 방향 판정 (PROCEED/RECONSIDER/REDIRECT)?
 - [ ] RECONSIDER/REDIRECT 시 사용자 확인?
-- [ ] 구조/경계 포크 결단 시 유형 분류 — (가) 코드 read/grep으로 정답이 1개로 좁혀지는 엔지니어링 판단 → 확신 권고+근거+"이의 없으면 진행"(옵션 메뉴화 금지) / (나) 제품·디자인·팀 컨벤션 소유 → AskUserQuestion. ⛔ 경계(PR/커밋): plan 분할 제안=판단 입력≠경계 권위 (1커밋=1관심사+컴파일+1결정 trace). *[candidate: 2 session evidence]* (`modules/promotion-ledger.md` **L-14**, active:5세션(트랙 A — 원장이 canonical). 경계 애매(엔지니어링+제품 혼합) 구간 참고 어휘: 위험도 티어 L1-L4 [외부: harness-paper, NOVA 2606.27243 — 참고 축, 게이트화 금지] — ⚠️ 2026-11-01 정정(M8): NOVA 의 L1–L4 는 위험 등급이 아니라 과제 능력 수준이다(L1 atomic structural tuning → L4 open-ended architecture innovation) [arxiv preprint, 2026-06, v3])
+- [ ] 구조/경계 포크 결단 시 유형 분류 — (가) 코드 read/grep으로 정답이 1개로 좁혀지는 엔지니어링 판단 → 확신 권고+근거+"이의 없으면 진행"(옵션 메뉴화 금지) / (나) 제품·디자인·팀 컨벤션 소유 → AskUserQuestion. ⛔ 경계(PR/커밋): plan 분할 제안=판단 입력≠경계 권위 (1커밋=1관심사+컴파일+1결정 trace). *[candidate: 2 session evidence]* (`modules/promotion-ledger.md` **L-14**, active:5세션(트랙 A — 원장이 canonical).)
 
 ---
 
 ## Phase 1: Deep Planning
 
 > **프로젝트 규칙**: CLAUDE.md `## Architecture` 섹션을 따른다.
-> **본문**: `modules/plan-deep-planning.md` 참조 (Level 3) — 10 절차(5a · 5b 포함) (요구사항 분해, Exhaustive Impact Scan a-f, API 확인, Clean Architecture, 외부 기술 조사, 설계 스트레스 테스트 Q1-Q6, RTM, 계획 출력, Transformation Spec, 계획 파일 기록).
+> **본문**: `modules/plan-deep-planning.md` 참조 (Level 3) — 10 절차(5a · 5b 포함) (요구사항 분해, Exhaustive Impact Scan a~g, API 확인, Clean Architecture, 외부 기술 조사, 설계 스트레스 테스트 Q1-Q6, RTM, 계획 출력, Transformation Spec, 계획 파일 기록).
 
 ### 절차 요약
 
 1. 요구사항 구조 분해 (discover 산출물 활용)
-2. 코드베이스 영향 분석 + ⛔ Exhaustive Impact Scan a-f (텍스트 검색/런타임 도달성/사이드이펙트/Dead code/소비자 스캔/Symbol Inventory)
+2. 코드베이스 영향 분석 + ⛔ Exhaustive Impact Scan a~g (텍스트 검색/런타임 도달성/사이드이펙트/Dead code/소비자 스캔/Symbol Inventory/시험 소비자)
 3. API/라이브러리 문서 확인 (Context7)
 4. Clean Architecture 원칙 확인
 5a. 외부 기술 조사 (필요 시)
@@ -239,7 +239,7 @@ metadata:
 - [ ] 영향 범위 분석 완료?
 - [ ] ⛔ 범위의 코드 언어를 심볼 도구가 덮는가? — 최종 readScope · writeScope 를 `{WORK_DIR}/plan/read-scope.txt` · `{WORK_DIR}/plan/write-scope.txt`(한 줄 1경로)로 다시 쓴 뒤 잰다(모드를 명시해 1.2 를 건너뛴 경로도 여기서 걸린다 · WORK_DIR 없는 세션은 건너뜀을 보고)
       Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` → exit 0 (1 = 언어를 켜거나 미덮임 표지 · 3 = 미판정, 통과 아님)
-- [ ] ⛔ Exhaustive Impact Scan 4단계 수행 완료? (반성 5차)
+- [ ] ⛔ Exhaustive Impact Scan a~g 수행 완료?
   - [ ] 텍스트 전수 검색(Grep)으로 심볼 기반 결과와 대조했는가?
         Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · find_referencing_symbols ∪ find_implementations 건수 · 한쪽에서만 찾은 자리 수). 표를 쓴 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile plan {WORK_DIR}` → exit 0 (꼴 위반이면 1)
   - [ ] 각 진입점의 런타임 도달성을 검증했는가? (latent 표기 포함)
@@ -247,6 +247,7 @@ metadata:
   - [ ] 관련 파일의 dead code를 감지했는가?
   - [ ] ⛔ 모듈화 작업이면 소비자 코드 품질 스캔(e단계)을 수행했는가?
   - [ ] ⛔ import 제거 작업이면 Symbol Inventory(f단계)를 수행했는가?
+  - [ ] ⛔ 호출 계약을 바꾸는 작업이면 시험 소비자(g단계)를 찾아 Step 에 배정했는가?
 - [ ] API 문서 확인 완료? (새 API 사용 시)
 - [ ] 기존 패턴과 일관성 확인?
 - [ ] 구현 단계가 명확하게 정의?
@@ -434,7 +435,7 @@ GOOD:
 Transformation Spec "실행 스레드: main(@MainActor)" + [verified] 태그 → 구현이 @MainActor 보장.
 ```
 
-> 테스트 케이스 · 시나리오: `references/test-spec.md` (§ SKILL.md 에서 옮긴 테스트 케이스)
+> 테스트 케이스 · 시나리오: `references/test-spec.md`
 
 ## Boundaries
 

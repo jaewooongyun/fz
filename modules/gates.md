@@ -189,7 +189,7 @@ DEFER: G4 R-B 소비자 전환은 다음 릴리즈에서 한다
 | exit code | 1(미충족) | 도구가 없었다는 것은 통과가 아니다. timeout과 같은 자리다 |
 | 원장 | 건드리지 않는다 | 판정을 못 했을 뿐이므로 과거 증거를 `pending`으로 지우지 않는다. 예산 소진(`BUDGET`)과 같은 처리다 |
 
-⛔ 원장은 건드리지 않지만 **`--status` · `--discover` 는 기록된 met 게이트의 `TOOLS:` 도구 부재를 '환경 드리프트' 로 미충족 처리한다**(R-F4 · F-291 — 예전에는 `--reverify` 만 `UNMET` 이고 `--status` 는 `ALL MET` 이라 Stop hook 이 보지 못했다). 출력은 `DRIFT <id>: 도구 부재 — …` · Stop hook 사유에 '환경 드리프트 N(도구 부재: …)'. 강등하지 않는다 — 로컬 셸 한 번이 다른 환경(CI)의 증거를 지우면 안 된다. ⛔ `ENV:` 는 드리프트로 보지 않는다 — Stop hook 은 세션 안 `export` 를 물려받지 않는다.
+⛔ 원장은 건드리지 않지만 **`--status` · `--discover` 는 기록된 met 게이트의 `TOOLS:` 도구 부재를 '환경 드리프트' 로 미충족 처리한다**(R-F4 · F-291). 출력은 `DRIFT <id>: 도구 부재 — …` · Stop hook 사유에 '환경 드리프트 N(도구 부재: …)'. 강등하지 않는다 — 로컬 셸 한 번이 다른 환경(CI)의 증거를 지우면 안 된다. ⛔ `ENV:` 는 드리프트로 보지 않는다 — Stop hook 은 세션 안 `export` 를 물려받지 않는다.
 
 `ENV:`(R-F4 · F-342)는 같은 자리 · 같은 처리다 — 선언한 환경 변수가 없거나 비면 CHECK 를 돌리지 않고 `UNRUN … 필요 환경 변수 부재`(exit 1 · 원장 무변경). `${NAME:?}` 로 막아 둔 CHECK 를 변수 없이 다시 돌려 통과 증거가 강등되던 것을 막는다. 이름 문법 `[A-Za-z_][A-Za-z0-9_]*` · CHECK 없는 게이트에 쓰면 원장 오류 · steps `verify.env` 를 from_plan 이 `ENV:` 줄로 옮긴다(VerifySpec `env`). CHECK 본문에서 추론하지 않는다 — 선언한 것만 본다.
 
@@ -335,7 +335,9 @@ Step 완료 선언 전 `--only {StepID}`로 **해당 Step 게이트만** 실행�
 
 Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를 재실행한다(`--reverify`). 통과 못 하면 `- [x]` → `- [ ]` + `EVIDENCE: pending`으로 **강등**한다 — 재실행 전에 진행 기록이 있던 게이트(met · `- [x]` · 증거 흔적)는 `EVIDENCE: pending; demoted` 로 남긴다(통과 기록이 사라진 게이트를 미착수와 가른다 — `planned` 전제의 진행 기록).
 
-`/fz-gpt validate`(fz-guardian)가 각 게이트를 `resolved / partially_resolved / unresolved / regressed` 4축으로 분류한다. `regressed`가 0이 아니면 통합을 차단한다.
+`/fz-gpt validate`(fz-guardian)는 게이트가 아니라 앞선 리뷰 이슈의 해결 상태를 분류한다(값의 정본: `schemas/gpt_verification_schema.json`) — `regressed`가 0이 아니면 통합을 차단한다.
+
+게이트 하나하나의 판정은 별도 호출 `verify-gates` 가 한다(`skills/fz-review/SKILL.md` Phase 5.5).
 
 ### 4. Stop hook — 차단 (2차 계층, 사용자 설치)
 
@@ -347,7 +349,7 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 #### 차단 계약 (실측 출처)
 
-`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/plugin-dev/skills/hook-development/` — 공식 plugin-dev 스킬. `references/advanced.md:262`의 command 타입 예시.
+`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/plugin-dev/skills/hook-development/references/advanced.md` — 공식 plugin-dev 스킬의 command 타입 예시.
 
 ```
 입력 (stdin JSON): {"session_id":…, "transcript_path":…, "cwd":…, "hook_event_name":"Stop"}
@@ -371,7 +373,7 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 깊이는 0~3이다. `*/gates/plan.md` 하나만 보면 `{CWD}/gates/plan.md`(깊이 1)·`{CWD}/a/b/gates/plan.md`(깊이 3)를 놓치고 **조용히 통과한다** — 실측에서 4종 중 1종만 발견됐다.
 
-⛔ **발견 수에는 상한이 없다.** 8개에서 자르던 구판은 사전순 뒤(대개 최신 티켓)의 소유 원장을 말없이 빼고 통과했다. hook 은 발견한 원장 전부에 소유 판정을 먼저 하고 소유 원장을 예산(45초) 안에서 **먼저** 판정한다. 상한(8)은 남의 원장 판정에만 두고, 넘거나 예산이 모자라 못 본 남의 원장은 수를 진단으로 남긴다. 예산이 다해 판정하지 못한 소유 원장이 남으면 통과하지 않고 '소유 원장 N개 미판정(예산 소진)' 으로 막는다(루프 방어 1회는 같다 · 시험용 `FZ_GATES_HOOK_BUDGET_S` 는 예산을 줄이기만 한다). `--discover` 도 자르지 않고 읽지 못한 원장을 `미판정 N` 으로 센다 — 종료 코드는 그대로다.
+⛔ **발견 수에는 상한이 없다.** 앞에서 몇 개만 보면 사전순 뒤(대개 최신 티켓)의 소유 원장이 말없이 빠진 채 통과한다. hook 은 발견한 원장 전부에 소유 판정을 먼저 하고 소유 원장을 예산(45초) 안에서 **먼저** 판정한다. 상한(8)은 남의 원장 판정에만 두고, 넘거나 예산이 모자라 못 본 남의 원장은 수를 진단으로 남긴다. 예산이 다해 판정하지 못한 소유 원장이 남으면 통과하지 않고 '소유 원장 N개 미판정(예산 소진)' 으로 막는다(루프 방어 1회는 같다 · 시험용 `FZ_GATES_HOOK_BUDGET_S` 는 예산을 줄이기만 한다). `--discover` 도 자르지 않고 읽지 못한 원장을 `미판정 N` 으로 센다 — 종료 코드는 그대로다.
 
 ⛔ **`gates/` 아래 원장 이름은 `plan.md`(확정) · `plan.draft.md`(draft) 둘뿐이다.** 다른 이름(`plan-v2.md` 등)은 glob 이 찾지 못해 미충족이 남아도 세션 종료 판정에서 빠진다 — 판정기가 그런 원장을 읽을 때 `WARN 원장 이름` 을 stderr 로 낸다(F-384). 꼭 다른 이름을 써야 하면 `FZ_GATES_LEDGER` 로 지정한다. 원장을 백업할 때는 반대로 이 꼴을 피한다 — 탐색 깊이 안의 `gates/plan.md` 사본은 별개 원장으로 잡혀 종료 판정에 들어가므로 작업 폴더 밖에 두거나 이름을 바꾼다(F-639).
 
@@ -420,7 +422,7 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 ## 원장 운용 규율
 
-게이트가 PASS 해도 원장이 사실과 어긋나는 길이 다섯 있다. 판정기가 잡지 못하므로 Lead 가 지킨다.
+게이트가 PASS 해도 원장이 사실과 어긋나는 길이 있다. 판정기가 잡지 못하므로 아래를 Lead 가 지킨다.
 
 1. **계획 이탈은 그 턴에 원장 문언을 고친다** — 이탈을 진행 기록 · 노트에만 적으면 CHECK 는 계속 PASS 하고 제목 · CRITERION 이 트리와 어긋난다(F-418). 문언을 고쳐 그 게이트를 다시 판정받고 `--finalize --only <id>` 로 재승인한다. 그 문언을 대조하는 개설 재판정(E{n}-0 류 — 원장과 판정 응답을 맞춘다)이 있으면 판정 응답도 새로 받는다. 응답 파일을 손으로 맞추지 않는다. 재승인을 사용자에게 넘긴 게이트는 그 게이트를 이름으로 가리킨 답이 올 때까지 사슬의 앞 단계(검사 표 · 지문 목록 · 원장 문언)도 쓰지 않는다 — '이어서 진행해' 같은 포괄 지시는 답 없이 할 수 있는 일만 잇는다는 뜻이고, 넘길 때는 실패하면 전부 되돌리는 한 묶음으로 넘긴다(F-639).
 2. **'기본 흐름 변경 0' 류는 직접 지표로 잰다** — 기본값 스냅샷 · 기본 경로 argv golden 처럼 의도를 바로 재는 값을 쓴다. 파일 범위 diff 를 대리로 쓰면 생성 블록(레지스트리를 따라 다시 만드는 문서 블록)을 뺀다. 원장 확정 전 판정 분기(ROLLBACK 등)마다 그 분기가 요구하는 변경을 사본에 적용해 모든 항목을 판정해 본다 — 동시에 만족될 수 없는 항목이 여기서 드러난다(F-444).
@@ -489,7 +491,7 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 | 승인 도장 | 승인한 oracle | ⛔ 제외 |
 | 증거 서명 | 이 결과가 **어느 환경에서** 나왔나 | ✅ 포함 (단 **기록된** 값으로 재계산) |
 
-⛔ **`CRITERION:` 을 원장에 남긴다.** VerifySpec 이 요구하는 필드인데 이전에는 command 게이트에서 버렸다. 그러면 승인받은 "무엇을 재는가"가 사라지고 `CHECK` 만 남아, CHECK 를 쉬운 것으로 바꿔도 대조할 원본이 없다. 실측(2026-08-25): 승인된 lint 실행을 `echo <기대문자열>` 로 바꿔도 PASS 였다.
+⛔ **`CRITERION:` 을 원장에 남긴다.** VerifySpec 이 요구하는 필드다. command 게이트에서 이 줄을 버리면 승인받은 "무엇을 재는가"가 사라지고 `CHECK` 만 남아, CHECK 를 쉬운 것으로 바꿔도 대조할 원본이 없다. 실측(2026-08-25): 승인된 lint 실행을 `echo <기대문자열>` 로 바꿔도 PASS 였다.
 
 ⛔ **이 계약은 한 번도 발화하지 않았다.** 검사 코드는 3곳에 있었는데 **발급하는 곳이 없어** 필드가 원장에 들어가지 않았다. `verify-gates` 스키마가 실행 경로 0건이었던 것(011)과 같은 부류다 — 검사가 존재하는 것과 발화하는 것은 다르다.
 
@@ -544,8 +546,8 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 |------|----------|
 | /fz-plan | Phase 1 draft 생성 · Phase 2 게이트별 판정 · Phase 3 확정 (배선 1) |
 | /fz-code | 절차 6.4에서 Step 게이트 실행 + STATE 전진 (배선 2) |
-| /fz-review | Phase 5.5에서 `--reverify` 강등 + guardian 4축 (배선 3) |
-| /fz-gpt | `verify-gates`(architect, plan 시점 — `verify`에 **추가**) · `validate`(guardian, 변경 후) — `schemas/gpt_gate_verdict_schema.json` |
+| /fz-review | Phase 5.5에서 `--reverify` 강등 + guardian 이슈 역검증 (배선 3) |
+| /fz-gpt | `verify-gates`(계획 확정 전 · 코드 변경 뒤 — `verify`에 **추가**) · `validate`(변경 후) — 역할 · 스키마는 `scripts/gpt-kinds.json` |
 | modules/context-artifacts.md | WORK_DIR 결정 — 원장 경로의 전제 |
 | modules/governance.md | 이탈 경로 2종 (`ABANDON:` · `FZ_GATES_OFF`) |
 
