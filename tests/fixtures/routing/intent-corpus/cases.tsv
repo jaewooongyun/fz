@@ -28,3 +28,9 @@ fz 플러그인 고도화 방향 잡아줘	fz-manage	-	메타
 안녕	∅	-	어느 행에도 안 걸린다
 괜찮은 라이브러리 추천해줘	-	fz-review	수량자 함정 — 다른 낱말 속 어간
 이거 괜찮아	fz-review	-	물음표 없는 구어체
+gpt-6.3 으로 바꾸자	fz-modernize	-	모델 이름 — 소문자 · 소수 판
+Haiku 5.5 로 바꾸자	fz-modernize	-	모델 이름 — 소수 판
+GPT 6번 호출했어	-	fz-modernize	수량 함정 — 모델 이름 뒤 한글 단위
+haiku 5개 써줘	-	fz-modernize	수량 함정 — 모델 이름 뒤 한글 단위
+GPT 6시간 돌렸어	-	fz-modernize	수량 함정 — 모델 이름 뒤 시간 단위
+Opus 4.8 반영해줘	fz-modernize	-	옛 세대 이름도 최신화 대상으로 본다

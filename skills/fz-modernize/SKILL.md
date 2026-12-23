@@ -9,7 +9,7 @@ allowed-tools: >-
   Read, Edit, Write, Bash, Bash(*/scripts/gpt-call.sh*), Bash(grep *), Bash(cp *), Bash(cmp *), Grep, Glob,
   WebSearch, WebFetch,
   mcp__sequential-thinking__sequentialthinking,
-  Task, TaskCreate, TaskUpdate, Workflow,
+  Task, Workflow,
   Skill
 metadata:
   provides: [doc-modernization]
@@ -18,7 +18,7 @@ metadata:
     - "최신화|모더나이제이션|모더나이즈|modernize"
     - "가이드 업데이트|문서 갱신|문서 업데이트|reference 업데이트"
     - "stale 정리|deprecated 정리|구버전 정리"
-    - "[Oo]pus ?-?5|[Oo]pus.*4\\.\\d|[Ss]onnet ?-?5|[Ff]able ?-?5|GPT.*5\\.\\d|새 모델 출시|최신 모델"
+    - "[Oo]pus ?-?5|[Oo]pus.*4\\.\\d|[Ss]onnet ?-?5|[Ff]able ?-?5|(?<![A-Za-z0-9])[Hh]aiku[ -]?5(?![A-Za-z0-9]|[개번명건회줄초분축턴월종장]|라운드|차례|시간)|(?<![A-Za-z0-9])[Gg][Pp][Tt][ -]?6(?![A-Za-z0-9]|[개번명건회줄초분축턴월종장]|라운드|차례|시간)|GPT.*5\\.\\d|새 모델 출시|최신 모델"
 ---
 
 # /fz-modernize - 가이드 모더나이제이션 스킬
@@ -61,6 +61,7 @@ metadata:
 |----|------|
 | guides/prompt-optimization.md | Tier 1+2 인용 정책 + 헤더 갱신 패턴 |
 | guides/skill-authoring.md | 본 스킬 작성 시 표준 |
+| guides/model-migration.md | 새 모델 · 새 CLI 판이 나왔을 때만 — 볼 자리와 순서 |
 | modules/cross-validation.md | GPT 재검증 라운드 상한 + Reflection Rate |
 | modules/context-artifacts.md | 티켓 폴더 + 산출물 보존 |
 | modules/memory-guide.md | feedback_* 교훈 태깅 규칙 |
@@ -158,7 +159,7 @@ metadata:
 
 ### 절차
 
-1. **최신성 lint 실행 (기계 탐지 — 선행 의무)**:
+1. **최신성 lint 실행 (기계 탐지 — 선행 의무)** — 새 모델 이행이면 `모델 정책` 줄부터 고치고 돌린다(본문 편집은 Phase 5 · 옛 줄로 돌리면 0건이 나온다):
    ```bash
    python3 scripts/lint_doc_freshness.py --days 90
    ```
@@ -167,7 +168,7 @@ metadata:
    - **현행 모델명은 `guides/llm-references.md`의 `모델 정책: <X> only`에서 자동 파싱**(SSOT) — 새 모델 출시 시 그 한 줄만 갱신하면 lint가 따라온다
    - ⛔ **한계**: 최신성 ≠ 정확성. lint가 clean이어도 내용 검증은 별도 (Phase 1 probe 소관)
 
-2. **lint 미포괄 패턴 grep** (태그·인용 — 옛 모델용 프롬프트 패턴은 `/doctor prompt-audit`(Claude Code 2.1.283+ 슬래시 명령 · 스킬 안에서 부를 수 있는지 미확인 — 필요하면 사용자에게 실행을 부탁)로도 보되 아래 grep 을 대신하지 않는다):
+2. **lint 미포괄 패턴 grep** (태그·인용 — 옛 모델용 프롬프트 패턴은 `/doctor prompt-audit <경로>`(v2.1.283+), 루프 상한 · 서브에이전트 같은 옛 하네스 코드는 `/claude-api harness-audit`(v2.1.335+)로도 본다. prompt-audit 의 기본 대상은 `.claude/` · `~/.claude/` 라 플러그인 저장소는 경로를 넘긴다 [verified: https://code.claude.com/docs/en/skills · https://code.claude.com/docs/en/memory 2026-12-23]. 스킬 안에서 부를 수 있는지는 미확인 — 필요하면 사용자에게 실행을 부탁한다(last audited: 2026-12-23 — 이 두 명령만). 아래 grep 을 대신하지 않는다):
    ```bash
    grep -nE "\[미검증|미검증:|Deprecated|deprecated|outdated" guides/*.md
    grep -nE "arxiv|arXiv" guides/*.md
@@ -184,7 +185,7 @@ metadata:
    - 감사 축을 명시할 것(예: `모델 사실 축`) — 무엇을 확인했는지 없으면 다음 세션이 "전부 확인됨"으로 오독한다
 
 ### Gate 2: Audit Complete
-- [ ] **lint 실행 완료? 신규 `stale-model-ref` 0건?** (`missing-audit-date` 잔존은 백로그로 허용 — 단 이번에 갱신한 파일은 해소 의무)
+- [ ] **lint 실행 완료? 신규 `stale-model-ref` 0건?** (새 모델 이행이면 나온 줄이 모두 감사 표에 있는가 — 0건은 이행 가이드의 '끝내는 조건' 에서 잰다) (`missing-audit-date` 잔존은 백로그로 허용 — 단 이번에 갱신한 파일은 해소 의무)
 - [ ] 미검증 태그 전수 식별?
 - [ ] 각 line별 처리 결정 (verified/partially-verified/community/유지)?
 - [ ] 가이드별 LOC 예상?
