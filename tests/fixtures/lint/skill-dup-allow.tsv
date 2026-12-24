@@ -2,4 +2,4 @@
 # 열: sha12(줄 앞뒤 공백을 뗀 글자의 sha256 앞 12자)<TAB>그 줄이 있어야 하는 스킬들<TAB>사유
 # ⛔ 한 벌만 고치면 해시가 갈려 FAIL 한다 — 나열된 스킬을 함께 고치고 이 행의 해시를 새로 적는다
 fb7adbad7391	arch-critic,code-auditor	피어 리뷰 렌즈 두 스킬이 같은 N 강도 규칙을 각각 싣는다 — 렌즈는 따로 로드된다
-3eb31c33ba5f	arch-critic,code-auditor	피어 리뷰 렌즈 두 스킬의 후보 보존 규칙 — 렌즈는 따로 로드된다
+5467938bb1ef	arch-critic,code-auditor	피어 리뷰 렌즈 두 스킬의 후보 보존 규칙 — 렌즈는 따로 로드된다

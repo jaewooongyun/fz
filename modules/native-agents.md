@@ -11,7 +11,7 @@
 | review-correctness | 요구 누락 · 틀린 로직 · 빠진 경계 | Lead(코드 눈) · `peer-review.js` · `swarm.js` 기본값 |
 | arch-lens | 더 나은 구조 · 레이어 위반 | Lead(구조 눈) · `discover-adversarial.js` |
 | plan-structure | 계획의 빠진 요구 · 영향 · 순서 | Lead(계획 눈) · `discover-adversarial.js` · `search-cross-verify.js` 병합 |
-| review-arch | arch-lens 와 같은 본문 — `arch-critic` 을 미리 올린다(근거 파일을 먼저 읽고 확신 80 미만을 버리는 피어 리뷰 규칙) | `peer-review.js` |
+| review-arch | arch-lens 와 같은 본문 — `arch-critic` 을 미리 올린다(근거 파일을 먼저 읽고 확신이 낮아도 값으로 달아 보고하는 피어 리뷰 규칙) | `peer-review.js` |
 | review-quality | 품질 · 죽은 코드 · 성능 — `code-auditor` 를 미리 올린다 | `peer-review.js` |
 | review-counter | 다른 렌즈의 판정에 대한 반론 | `peer-review.js` · 피어 리뷰 Curate 의 `swarm.js` |
 | search-symbolic | 심볼 정의 · 참조 · 타입 | `search-cross-verify.js` |

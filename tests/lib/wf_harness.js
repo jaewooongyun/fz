@@ -64,7 +64,7 @@ async function run(file, o) {
     if (calls.length >= cap) { runaway = true; return new Promise(() => {}) }
     const i = calls.length
     calls.push({ label: opts.label, phase: opts.phase, model: opts.model, effort: opts.effort,
-                 agentType: opts.agentType, schema: !!opts.schema, prompt })
+                 agentType: opts.agentType, schema: opts.schema || null, prompt })
     const v = await responder(prompt, opts, i)
     calls[i].result = v === null || v === undefined ? null : 'value'
     return v === undefined ? null : v

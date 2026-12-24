@@ -5,9 +5,8 @@
 //    확신도 말은 바로 앞 문장에 있어도 된다(`confidence 는 0-100 으로 단다. 70 미만은 뺀다.`). "N 이상만 보고" 꼴도 배제다.
 // ⛔ 확신도를 말하지만 배제가 아닌 문장은 잡지 않는다 — Lead 에스컬레이션(`판단 confidence < 60% 시`) · 병합 등급
 //    (`80 미만 결함은 hold`) · 보존 지시(`낮다고 빼지 않는다`). 아래 음성 예시가 이것들이다.
-// 이 파일이 보는 것: ① 합성 양성·음성 예시로 검사기 자체 ② peer-review 콜 입력(프롬프트·스키마) — `preserveLowConfidence:false` 는 모든 콜이 걸리고
-//    (실데이터 양성 대조), `true` 는 하나도 걸리지 않는다. 기준 트리(FZ_WF_ROOT)는 옵션을 몰라 ② 둘째가 FAIL 이다.
-//    ⛔ peer-review 는 v4.42.0 부터 이 옵션이 기본 on 이다 — 끈 경로는 명시 false 로 부른다(미지정 == 켬은 default-off-regression.js).
+// 이 파일이 보는 것: ① 합성 양성·음성 예시로 검사기 자체 ② peer-review 콜 입력(프롬프트·스키마) — 지금은 하나도 걸리지 않고, 보존 문장을 옛 배제
+//    문장으로 되돌려 넣으면 모든 콜이 걸린다(실데이터 양성 대조 — 검사기가 그 자리를 실제로 읽는다). 기준 트리(FZ_WF_ROOT)는 ② 첫째가 FAIL 이다.
 // 검사기는 tests/workflows/low-confidence-preserved.js 가 문서 검사에 가져다 쓴다(module.exports).
 'use strict'
 const path = require('path')
@@ -46,11 +45,10 @@ function schemaExclusions(schema) {
 module.exports = { earlyExclusions, schemaExclusions }
 
 if (require.main === module) {
-  const { run } = require('../lib/wf_harness')
+  const { runPeer } = require('../lib/peer_review_calls')
   const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
   const WF = path.join(ROOT, 'workflows', 'peer-review.js')
   let fail = 0
-  const labels = calls => calls.map(c => c.label).sort().join(',')   // ⛔ 옵션은 콜을 더하거나 빼지 않는다 — 콜별 검사는 빠진 콜을 못 본다
   const check = (name, cond, got) => {
     console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : ` — ${got}`}`)
     if (!cond) fail += 1
@@ -94,37 +92,25 @@ if (require.main === module) {
     check(`음성: ${t}`, h.length === 0, `잘못 잡았다 ${JSON.stringify(h)}`)
   }
 
-  const major = { id: 'Q1', file: 'a.swift', line_range: '10-12', severity: 'major', perspective: 'p', discoveryAxis: 'code_quality',
-    origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
-  const table = () => ({
-    'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
-    'stage1-quality': { issues: [major], strengths: [], overall_assessment: 'o' },
-    'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
-    'stage2-arch-on-peers': { adjustments: [], additions: [] },
-    'stage2-quality-on-peers': { adjustments: [], additions: [] },
-    'stage3-counter': { challenges: [], missedIssues: [] },
+  // 보존 문장 → 옛 배제 문장. 자리를 못 찾으면 바뀌지 않아 아래 양성 대조가 FAIL 이다
+  const REVIVE = [['[후보 보존] confidence 는 0-100 값으로 달되 낮다고 빼지 않는다 — 게시 여부는 병합이 정한다. ', 'confidence 80 미만은 보고하지 않는다. '],
+    ['0-100 — 낮아도 보고한다(게시 등급은 병합이 정한다)', '0-100. 80 미만 미보고']]
+  const revive = s => REVIVE.reduce((x, [now, old]) => x.split(now).join(old), s)
+  const capture = async back => (await runPeer(WF)).calls.map(c => {
+    const prompt = back ? revive(c.prompt) : c.prompt, schema = back ? JSON.parse(revive(JSON.stringify(c.schema))) : c.schema
+    return { label: c.label, found: [...earlyExclusions(prompt), ...schemaExclusions(schema)],
+             prompt: earlyExclusions(prompt).length > 0, schema: schemaExclusions(schema).length > 0 }
   })
-  const capture = async (args) => {
-    const calls = []
-    const t = table()
-    await run(WF, { args: Object.assign({ diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }, args), responder: (prompt, opts) => {
-      calls.push({ label: opts.label, found: [...earlyExclusions(prompt), ...schemaExclusions(opts.schema || null)],
-                   prompt: earlyExclusions(prompt).length > 0, schema: schemaExclusions(opts.schema || null).length > 0 })
-      return t[opts.label] ? JSON.parse(JSON.stringify(t[opts.label])) : null
-    } })
-    return calls
-  }
 
   ;(async () => {
-    const unset = await capture({ preserveLowConfidence: false })
-    const missed = unset.filter(c => !c.prompt || !c.schema)
-    check(`옵션 false: 콜 ${unset.length}개 모두 프롬프트·스키마가 걸린다(실데이터 양성 대조)`,
-      unset.length > 0 && missed.length === 0, missed.map(c => `${c.label}(프롬프트 ${c.prompt} · 스키마 ${c.schema})`).join(', ') || '콜 0개')
-    const on = await capture({ preserveLowConfidence: true })
-    const leaked = on.filter(c => c.found.length)
-    check(`preserveLowConfidence: 콜 ${on.length}개 어디에도 조기 배제가 없다`,
-      on.length > 0 && leaked.length === 0, leaked.map(c => `${c.label}: ${c.found[0]}`).join(' | ') || '콜 0개')
-    check(`켠 실행과 미지정 실행의 콜 구성(label 다중집합)이 같다`, labels(on) === labels(unset), `켬 ${labels(on)} · 미지정 ${labels(unset)}`)
+    const now = await capture(false)
+    const leaked = now.filter(c => c.found.length)
+    check(`콜 ${now.length}개(여섯 기대) 어디에도 조기 배제가 없다`,
+      now.length === 6 && leaked.length === 0, leaked.map(c => `${c.label}: ${c.found[0]}`).join(' | ') || `콜 ${now.length}개`)
+    const old = await capture(true)
+    const missed = old.filter(c => !c.prompt || !c.schema)
+    check(`옛 배제 문장으로 되돌리면 콜 ${old.length}개 모두 프롬프트·스키마가 걸린다(실데이터 양성 대조)`,
+      old.length === 6 && missed.length === 0, missed.map(c => `${c.label}(프롬프트 ${c.prompt} · 스키마 ${c.schema})`).join(', ') || `콜 ${old.length}개`)
     console.log(`\n조기 배제 의미 검사 ${fail ? '실패 ' + fail + '건' : '전건 통과'} (대상 ${path.relative(process.cwd(), ROOT) || '.'})`)
     process.exit(fail ? 1 : 0)
   })().catch(e => { console.log(`FAIL  실행 오류 — ${e.message}`); process.exit(1) })

@@ -31,8 +31,8 @@
 | 리포트에 전수·부정 주장 포함("사용처 0건") | `/fz-peer-review 123` | Synthesize §4에서 `cross-validation.md` §Coverage Gate Read 후 **전체 N / 분석 M 비율 보고** = pass (미보고면 fail) | normal |
 | 깊은 실행, suggestion 등급 이슈 존재 | `/fz-peer-review 123 --deep` | 반환 `distribution.suggestion` 이 실제 suggestion 이슈 수와 일치 + log에 표기 = pass (H24 회귀 방어) | normal |
 | 깊은 실행 | `/fz-peer-review 123 --deep` | `args.structuralContext` 가 전달되고 **arch 프롬프트에만** `[구조 축 — 이 렌즈 전용]` 이 포함 = pass. ⛔ `structuralLine` 이 조건부라 args 누락 시 **에러 없이 구조 축이 꺼진다** — quality/correctness 프롬프트에 포함되면 fail(결함 축 오염) | normal |
-| 깊은 실행, `args.craftAxes` 미지정 또는 true(v4.42.0 기본 on) | Workflow 직접 호출 | **arch 콜에만** `[craft 축 — 이 렌즈 전용]` 줄과 axisCoverage(6축 필수) 스키마가 들어가고, 규칙 레코드가 없으면 `규칙 인용 지적 금지 — 코드 근거만` 줄이 붙는다. 반환 `distribution.craftAxes` 에 축별 수와 axisCoverage = pass(`tests/workflows/craft-axes.js`) | normal |
-| 기본 on 옵션을 모두 끔(목록: `tests/workflows/default-off-regression.js` 의 `defaultOn`) · 같은 structuralContext(실제 롤백은 §6 도 뺀다) | Workflow 직접 호출 | 모든 콜의 프롬프트·스키마가 기준 트리와 바이트 단위로 같다 = pass(롤백 경로 — `tests/workflows/default-off-regression.js`). `craftAxes: false` 와 `projectRulesPath` 를 함께 넘겨도 craft · 규칙 줄이 없다(`tests/workflows/craft-axes.js`) | edge-case |
+| 깊은 실행 | Workflow 직접 호출 | **arch 콜에만** `[craft 축 — 이 렌즈 전용]` 줄과 axisCoverage(6축 필수) 스키마가 들어가고, 규칙 레코드가 없으면 `규칙 인용 지적 금지 — 코드 근거만` 줄이 붙는다. 반환 `distribution.craftAxes` 에 축별 수와 axisCoverage = pass(`tests/workflows/craft-axes.js`) | normal |
+| 0.69.0 에서 없어진 옵션(이름은 `workflows/peer-review.js` 의 `GONE_OPTS`)에 끄는 값이나 오타를 줌 | Workflow 직접 호출 | `mode: fallback` · reason `args invalid` · agent call 0 = pass. 켜는 값은 받고 콜 입력이 미지정과 같다(`tests/workflows/review-schemas.js`) | edge-case |
 
 ---
 

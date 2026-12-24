@@ -734,7 +734,7 @@ python3 scripts/ab_ledger.py show --ledger <ab>/ledger.jsonl
 - degraded 팔: 워커 null · fallback · 빈 결과 · 거부되거나 강등된 model · effort 로 발견이 준 팔은 '발견이 적어 동등' 으로 읽지 않고 UNRUN 이다. 처치가 발동하지 않은 run 도 UNRUN 이다.
 - 심볼 도구 가용성: run 마다 세션의 Serena · codegraph 활성 여부와 호출 수(`tokens` 의 `tools.symbol_calls`)를 적는다. 두 팔의 세션 MCP 구성이 다르면 UNRUN 이다. 처치가 고른 agent 의 도구 차이는 UNRUN 이 아니라 기록 대상이다(EXP-TOK-WORKER).
 - judge 밖 판정: 이 절이 정한 UNRUN 사유 가운데 처치 발동 · 세션 MCP 구성 · 단계 누락 · Workflow 밖 하위 에이전트의 model 강등 · 순서 효과의 간격 경고는 `judge --metric tokens` 의 종료 코드에 들지 않는다 — judge 의 처치 발동 판정은 Workflow 반환에 조건부 생략 표지가 있는 행만 보고, 순서 효과는 경고 줄만 낸다. 그래서 judge 가 인쇄한 '노이즈 밖 · 안' 은 이 사유들을 먼저 가린 뒤에만 읽는다. 실험 절은 이런 사유에 '러너 · 수동 판정' 을 단다. 시행 판 측정 Step 이 사유를 계측기 판정으로 옮기면 그 코드를 `instrument_review` 의 검토 대상에 넣는다.
-- 워크플로 옵션 문구를 더하는 C 팔은 꺼진 상태에서도 `scripts/measure_constraint_load.py` 의 `js_string_chars` 상한을 먹고, `tests/workflows/default-off-regression.js` OPTIONS 에 그 옵션을 등록해야 한다(꺼짐 = 기준과 바이트 같음).
+- 워크플로 옵션 문구를 더하는 C 팔은 꺼진 상태에서도 `scripts/measure_constraint_load.py` 의 `js_string_chars` 상한을 먹고, 미지정 콜 입력이 기준과 바이트로 같아야 한다(`tests/workflows/effort-arg.js` ③).
 - 측정 Step 틀(시행 판): verify 에 `instrument_review` = `<계측기 검토 산출 파일> before <첫 측정 산출 glob>`(`modules/gates.md` § INSTRUMENT_REVIEW · F-779 — 검토가 첫 측정보다 늦거나 없으면 FAIL)를 둔다. 첫 측정 산출 glob 은 run 마다 한 번 쓰는 파일(run 폴더의 `input.json`)로 고른다 — 덧붙여 쓰는 원장은 mtime 이 늦어져 순서를 가리지 못한다. 원장 행의 `instrument_sha`(`ab_ledger.py --list-instruments` 가 고르는 계측기 지문)는 B · C 가 같아야 한다 — 다르면 `recollect` 로 다시 모은다.
 
 ### EXP-TOK-STAGE — 단계 경계 새 세션 인계 (`FZ_STAGE_HANDOFF`)

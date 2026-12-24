@@ -6,12 +6,12 @@
 //   ④ mode:'workflow' 반환마다 inputEcho.intentContext == 받은 글(끝 줄바꿈까지 — scripts/review_brief.py intent_echo_ok 는 바이트 대조다)
 // ⛔ 절 판정은 scripts/review_brief.py TARGET_H 와 같아야 한다 — 두 모델이 같은 원천에서 목표를 받는다(G1). 가까운 제목 · CRLF 를
 //    python3 으로 TARGET_H 에 물어 워크플로 판정과 견준다.
-// ⛔ 절이 없을 때 '이 줄을 넣기 전' 워크플로와 바이트 같은지는 tests/workflows/default-off-regression.js 가 고정본과 대조한다 — 여기는 상대 비교다.
+// ⛔ 절이 없을 때 '이 줄을 넣기 전' 워크플로와 바이트 같은지는 tests/workflows/effort-arg.js ③ 이 고정본과 대조한다 — 여기는 상대 비교다.
 // ⛔ FZ_WF_ROOT 로 다른 트리를 같은 셀로 돌린다 — 이 줄 · inputEcho 가 없는 트리에서는 FAIL 줄이 나와야 한다.
 'use strict'
 const path = require('path')
 const { execFileSync } = require('child_process')
-const { run } = require('../lib/wf_harness')
+const { ISSUE, lens, cross, runPeer } = require('../lib/peer_review_calls')
 
 const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
 const WF = path.join(ROOT, 'workflows', 'peer-review.js')
@@ -45,31 +45,11 @@ function lineOf(prompt) {
   return prompt.slice(at, end < 0 ? prompt.length : end)
 }
 
-const MAJOR = { id: 'A1', file: 'a.swift', line_range: '3', severity: 'major', perspective: 'p', discoveryAxis: 'structure',
-  origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
-function responder(calls, archIssues) {
-  const table = {
-    'stage1-arch': { issues: archIssues, strengths: [], overall_assessment: 'o' },
-    'stage1-quality': { issues: [], strengths: [], overall_assessment: 'o' },
-    'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
-    'stage2-arch-on-peers': { reviewedIds: [], adjustments: [], rejections: [], additions: [] },
-    'stage2-quality-on-peers': { reviewedIds: [], adjustments: [], rejections: [], additions: [] },
-    'stage3-counter': { challenges: [], missedIssues: [] },
-  }
-  return (prompt, opts) => {
-    calls.push({ label: opts.label, prompt, schema: JSON.stringify(opts.schema || null), model: opts.model, effort: opts.effort, agentType: opts.agentType })
-    return table[opts.label] ? JSON.parse(JSON.stringify(table[opts.label])) : null
-  }
-}
 // 지적 유무와 상관없이 6콜이다 — 얕게 끝나는 길이 되살아나면 path 셀이 FAIL 한다
 const CALLS = 6
-const SCENARIOS = [{ name: '지적-없음', archIssues: [] }, { name: '단독-major', archIssues: [MAJOR] }]
-async function capture(sc, intent) {
-  const calls = []
-  const r = await run(WF, { args: { diffPath: '/tmp/diff.patch', intentContext: intent },
-    responder: responder(calls, JSON.parse(JSON.stringify(sc.archIssues))) })
-  return { calls, result: r.result }
-}
+const SCENARIOS = [{ name: '지적-없음', archIssues: [] }, { name: '단독-major', archIssues: [{ ...ISSUE, id: 'A1' }] }]
+const capture = (sc, intent) => runPeer(WF, { intentContext: intent },
+  { 'stage1-arch': lens(sc.archIssues), 'stage1-quality': lens(), 'stage2-arch-on-peers': cross() })
 const labels = calls => calls.map(c => c.label).sort().join(',')
 const echoOf = r => (r && r.inputEcho && typeof r.inputEcho === 'object' ? r.inputEcho.intentContext : undefined)
 
@@ -107,7 +87,7 @@ function targetHVerdicts(texts) {
       let p = c.prompt.split(WITH).join(NO)
       if (c.label === 'stage1-arch') p = p.split(lineOf(p) || '\u0000').join('')
       if (!base || p !== base.prompt) diffs.push(`${c.label} prompt`)
-      if (!base || c.schema !== base.schema || c.model !== base.model || c.effort !== base.effort || c.agentType !== base.agentType) diffs.push(`${c.label} opts`)
+      if (!base || JSON.stringify(c.schema) !== JSON.stringify(base.schema) || c.model !== base.model || c.effort !== base.effort || c.agentType !== base.agentType) diffs.push(`${c.label} opts`)
     }
     check(`others-byte-identical-${sc.name} — 의도 글만 바꿔 끼우면 arch 밖 콜은 절 없는 실행과 바이트 같다 · stage1-arch 는 선례 줄을 빼면 같다 · 스키마 · 모델 · effort 같다`,
       yes.calls.length > 0 && diffs.length === 0, diffs.join(', '))

@@ -10,7 +10,7 @@
 
 0. **GPT 독립 첫 패스 — Workflow 와 동시**(직전 `gpt-choice.sh decide` — `skip` 이면 띄우지 않고 병합은 `--gpt-unavailable` · `modules/gpt-strategy.md` § 단계 실행 판정): `gpt-call.sh peer-independent-review` 를 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스 의 호출 줄 그대로(PR head 고정 트리 `--repo` 포함) **Workflow 호출 전에** background 로 띄운다(정문이 GPT 전에 근거 폴더 결속(`--requirement` 바이트 == 폴더의 `review-perspective.md` 포함) · 슬롯 검사(브리프 결속 포함) — 거부면 CLI 호출 0 · 관점 · 의도 글 · `brief-check.json` · `target-ref/` 는 Gather 5.5 브리프가 슬롯 검사 전에 만든다 — `skills/fz-peer-review/SKILL.md`). 규칙 레코드(`projectRulesPath`)는 Workflow args 에만 준다 — 런처 `--rules-index` 는 지침 원문 색인이다(같은 파일을 넘기면 exit 11). 순서 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 0.5. **준비** (Lead · `guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js && cmp -s {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js` 가 exit 0 일 때만 1 을 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
-1. **Workflow 호출** (Lead): `Workflow({ scriptPath: '{WORK_DIR}/peer-review.js', args: { diffPath, intentContext, reviewSurfacePatchPath, reviewSurfacePath, evidencePaths, basePath, structuralContext, effort } })` — `intentContext` 는 `${WORK_DIR}/intent-context.md` 내용을 바이트 그대로(반환 `inputEcho.intentContext` 를 Curate 검사기 · 렌더가 그 파일과 대조한다) · `effort` 는 `mode_gate.py lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort) · `structuralContext`는 `modules/review-structural-axes.md`를 Read해 §3 축 + §4 경계 문구 + §6 craft 축(이 스킬 기본 · 롤백 때는 §3+§4 만)을 담는다 (arch 렌즈에만 들어간다 · 빠뜨리면 오류 없이 구조 판정만 0건이 된다) ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
+1. **Workflow 호출** (Lead): `Workflow({ scriptPath: '{WORK_DIR}/peer-review.js', args: { diffPath, intentContext, reviewSurfacePatchPath, reviewSurfacePath, evidencePaths, basePath, structuralContext, effort } })` — `intentContext` 는 `${WORK_DIR}/intent-context.md` 내용을 바이트 그대로(반환 `inputEcho.intentContext` 를 Curate 검사기 · 렌더가 그 파일과 대조한다) · `effort` 는 `mode_gate.py lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort) · `structuralContext`는 `modules/review-structural-axes.md`를 Read해 §3 축 + §4 경계 문구 + §6 craft 축을 담는다 (arch 렌즈에만 들어간다 · 빠뜨리면 오류 없이 구조 판정만 0건이 된다) ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
    - Stage1 3-병렬(arch+quality+correctness) → Stage2 교차(arch↔quality) → Stage3 counter DA — 늘 끝까지 돈다. 호출 수와 재시도 상한은 `modules/peer-review-tiers.md` § 구성 표와 그 아래 줄 · 권위 수치는 `metrics.agentCalls`
    - ⛔ **`reviewSurfacePatchPath` 가 1차다.** `review-surface.patch`(gather 가 만드는 중복 커밋 제외분)가
      있으면 그것을 넘긴다 — 스크립트가 이를 **리뷰 대상**으로 쓰고 `diffPath` 를 부풀림 확인용 보조로 내린다.
@@ -35,8 +35,7 @@
 4. **GPT DA ×1** (Lead · 병합 뒤): kind `peer-da` — `gpt-call.sh peer-da --cd "$(cat "${WORK_DIR}/pr-tree.txt")" --out "${WORK_DIR}/gpt-da-result.json" --prompt-file …`. 프롬프트는 `modules/fz-gpt-subcommands-aux.md` § final 의 DA 모드 형태(이슈 목록 · agree|challenge|supplement|reverse), 역할과 스키마는 kind 가 정한다. 현재 브랜치가 PR head 가 아니면 프롬프트에 "diff 기준" 경고를 넣고, reverse 는 `git show pr-{PR}:{file}` 로 다시 확인한다. 판정마다 할 일은 `modules/peer-review-gates.md` § MergeContract § 6 이다
 5. **Deliver 전** (Lead): `modules/peer-review-tiers.md` § 기본 절차 Deliver 의 `launch_smoke.py --check-report` 와 `check_evidence_slots.py --test-run --tier 3` — 둘 다 exit 0 이어야 한다
 
-> 산출물 계약(Confidence Matrix, origin severity 보정, confidence<80 미보고, dedup+투표)은 Synthesize Step에 보존 — Matrix·투표 산식은 `modules/peer-review-gates.md` § MergeContract § 9. metrics는 Lead가 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-peer-review 테이블에 기록(규약: `experiment-log.md` 머리 문단).
-> ⊕ `args.preserveLowConfidence`(기본 on — `false` 로 끈다)가 켜진 호출은 위 계약의 확신도 미달 항목을 버리지 않고 hold 로 둔다(`[후보 보존]` — `modules/peer-review-gates.md` §10).
+> 산출물 계약(Confidence Matrix, origin severity 보정, 확신도가 낮은 항목은 버리지 않고 hold — `modules/peer-review-gates.md` §10, dedup+투표)은 Synthesize Step에 보존 — Matrix·투표 산식은 `modules/peer-review-gates.md` § MergeContract § 9. metrics는 Lead가 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-peer-review 테이블에 기록(규약: `experiment-log.md` 머리 문단).
 
 ### 에이전트 출력 스키마
 
@@ -44,9 +43,8 @@
 스크립트가 반환 시 `agent` 키를 주입하므로 Lead가 받는 형태는 `{agent, issues[], strengths[], overall_assessment}`이다.
 
 **Per-Agent 품질 원칙**: 시니어 엔지니어가 PR 코멘트로 달 만한 이슈만 보고한다. 이슈 0개도 유효한 결과다.
-자체 confidence 80% 미만이면 보고하지 않는다. description ≤400chars (WHY 필수), suggestion ≤300chars, strengths ≤3. `challenges` 키는 GPT DA 전용 (기본값 `[]`).
+렌즈는 confidence 를 값으로 달아 낮아도 보고하고, 게시 여부는 병합이 정한다(`[후보 보존]` — `modules/peer-review-gates.md` §10). description ≤400chars (WHY 필수), suggestion ≤300chars, strengths ≤3. `challenges` 키는 GPT DA 전용 (기본값 `[]`).
 WHY: 이슈 수가 많으면 리뷰어 피로가 증가하고, 진짜 문제가 marginal finding에 묻힌다.
-> ⊕ `args.preserveLowConfidence`(기본 on — `false` 로 끈다)가 켜져 있으면 워크플로가 렌즈 프롬프트의 이 임계를 `[후보 보존]` 문장으로 바꾼다 — 렌즈는 confidence 를 값으로 달아 보고하고, 게시 여부는 병합이 정한다(`modules/peer-review-gates.md` §10).
 
 ### 교차 · 반론 결과
 

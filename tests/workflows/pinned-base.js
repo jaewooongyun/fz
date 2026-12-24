@@ -1,108 +1,36 @@
-// 워크플로별 기본값 회귀 (R-B · R-C) — 옵션을 주지 않으면 워크플로의 모든 콜 입력이 그 워크플로의 기본값과 바이트 단위로 같다.
-//   기본 off 워크플로: 미지정 == 기준 트리. 기본 on 워크플로(레지스트리 `defaultOn` — v4.42.0 peer-review): 미지정 == 켠 값.
-//   기본 off 워크플로는 옵션마다 끄는 값(off) == 기준. 기본 on 워크플로는 **기본 on 옵션을 모두 끄면** == 기준이다 — 롤백 경로
-//   (하나만 끄면 나머지가 켜져 있어 기준이 아니다 — 옵션마다는 '끔 != 켬' 으로 배선을 본다).
-//   ⛔ 이 검사는 Workflow 층만 본다 — 모든 arm 에 같은 합성 structuralContext 를 넣는다. 실제 롤백은 Lead 가 브리프에서 §6 도 빼야 한다
-//     (modules/review-structural-axes.md — 브리프는 Lead 가 조립해 스크립트가 거르지 못한다).
-//   레지스트리는 tests/workflows/default-arms.js 가 재사용한다(require — 실행부는 직접 실행할 때만 돈다).
+// 워크플로 고정본 — 기준 원문을 고르고(resolveBase) 저장소 고정본이 해시 목록과 같은지 대조한다(verifyPinned). 직접 돌리면 이 둘의 자기 시험이다.
+//   지금 워크플로의 콜 입력을 기준과 견주는 곳은 tests/workflows/effort-arg.js ③ 하나다(네 워크플로 · 미지정 == 기준).
 //
-// ⛔ 비교 대상은 **콜 입력**(label · prompt · schema · model · effort · agentType)이다. 반환값은 비교하지 않는다 —
-//    R-A 가 peer-review 옛 얕은 경로 반환의 완주 수 계산을 고쳤다(프롬프트·스키마는 그대로). 반환까지 비교하면 그 수정이 회귀로 보인다.
-//    하네스의 calls 는 스키마를 불리언으로만 남기므로 responder 가 opts.schema 를 직렬화해 잡는다.
-// ⛔ 기준 소스(앞이 이긴다 — resolveBase, effort-arg.js 도 이것을 쓴다): env FZ_REGRESSION_BASE_TREE 의 workflows/<wf>.js
-//    → env FZ_REGRESSION_BASE_SHA 의 이 저장소 이력 `git show <sha>:workflows/<wf>.js`(부르는 쪽 GIT_DIR 등 · 설정 주입을 지우고 부른다 —
-//    늘 이 저장소의 이력이다) → 둘 다 없을 때만 저장소 고정본
-//    tests/fixtures/workflow-base/default-off/workflows/<wf>.js.base(콜 입력 = 커밋 13755a6 의 workflows/*.js 에 workflows/*.js 와 똑같이 적용한 문자열 치환을 더한 것 — 이력 없는 사본에서도 돈다.
+// ⛔ 기준 소스(앞이 이긴다): env FZ_EFFORT_BASE_TREE 의 workflows/<wf>.js
+//    → env FZ_EFFORT_BASE_SHA 의 gitRoot 이력 `git show <sha>:workflows/<wf>.js`(부르는 쪽 GIT_DIR 등 · 설정 주입을 지우고 부른다 —
+//    늘 gitRoot 의 이력이다) → 둘 다 없을 때만 저장소 고정본
+//    tests/fixtures/workflow-base/effort-arg/workflows/<wf>.js.base(유래는 아래 PINNED_FROM — 이력 없는 사본에서도 돈다.
 //    .js 가 아니어서 .js 글롭 검사가 옛 원문을 훑지 않는다 — 임시 <wf>.base.js 로 써서 넘긴다).
-//    명시한 선택자(빈 값 포함)를 읽지 못하면 고정본으로 내려가지 않고 UNRUN(exit 2)이다. 고정본이 없어도 UNRUN 이다. 검사 이름의 `기준(…)` 이 출처다.
-//    ⛔ 고정본은 두 가지 편집만 받는다 — 콜 입력 밖(주석)의 치환과, workflows/*.js 에 똑같이 적용한 문자열 치환. 유래 커밋과의 차이는 이 둘뿐이어야 한다.
-//       의도한 기본 경로 변경은 고정본을 고쳐 맞추지 않고 비교 직전의 변환으로 적는다 — 고정본을 고쳐 FAIL 을 지우면 회귀가 가려진다.
-//    ⛔ 고정본 8개(이 러너의 default-off/ 4개 + effort-arg.js 의 effort-arg/ 4개 — 어느 러너도 읽지 않는 사본 포함)는 해시 목록
-//       tests/fixtures/workflow-base/SHA256SUMS 에 묶여 있다(verifyPinned). 기준을 고르기 전에 — 선택자를 줬어도 — 전부 대조하고, 어긋나거나
+//    명시한 선택자(빈 값 포함)를 읽지 못하면 고정본으로 내려가지 않고 던진다 — 부르는 러너가 UNRUN(exit 2)으로 끝낸다. 고정본이 없어도 같다.
+//    ⛔ 고정본은 세 가지 편집만 받는다 — 콜 입력 밖(주석)의 치환 · workflows/*.js 에 똑같이 적용한 문자열 치환 · 기본 경로를 일부러 바꾸기 **전**
+//       커밋의 원문으로 통째 바꾸기(그때 PINNED_FROM 의 커밋도 바꾼다).
+//       의도한 기본 경로 변경은 고정본을 고쳐 맞추지 않고 비교 직전의 변환으로 적는다 — 바꾼 뒤의 원문으로 갈아 FAIL 을 지우면 회귀가 가려진다.
+//    ⛔ 고정본은 해시 목록 tests/fixtures/workflow-base/SHA256SUMS 에 묶여 있다(verifyPinned). 기준을 고르기 전에 — 선택자를 줬어도 — 전부 대조하고, 어긋나거나
 //       파일 집합이 다르거나 목록이 없으면 UNRUN(exit 2)이다. 견주는 파일 집합(pinnedFiles)은 그 폴더가 git 작업 트리 안이면 git 이 내보낼
 //       파일(추적 + 무시되지 않은 미추적 — .DS_Store 같은 무시된 부산물은 빠지고 통째로 무시된 폴더는 내려가지 않는다)이고, 밖이면 폴더의
 //       파일 전부다. 그 git 은 부르는 쪽의 GIT_DIR 등(훅이 내보낸다)과 설정 주입(GIT_CONFIG_PARAMETERS · GIT_CONFIG_COUNT/KEY/VALUE ·
 //       GIT_CONFIG_GLOBAL · GIT_CONFIG_SYSTEM)을 지우고 부른다 — 답은 그 폴더가 든 작업 트리와 그 설정에서 온다.
-//       위 두 가지 편집으로 고정본을 일부러 바꿨으면 같은 커밋에서 목록을 다시 쓴다(같은 집합을 고른다 — 작업 트리 밖이면 git 이 아무것도 내지 않아 전부다):
+//       위 편집으로 고정본을 일부러 바꿨으면 같은 커밋에서 목록을 다시 쓴다(같은 집합을 고른다 — 작업 트리 밖이면 git 이 아무것도 내지 않아 전부다):
 //         (cd tests/fixtures/workflow-base && shasum -a 256 $(find . -type f ! -name SHA256SUMS | sed 's#^\./##' | grep -vxF -f <(git ls-files -o -i --exclude-standard 2>/dev/null) | sort) > SHA256SUMS)
 //       목록만 고쳐 UNRUN 을 지우지 않는다 — 고정본의 diff 와 목록의 diff 가 같은 커밋에 함께 보여야 한다.
 //    health-check 러너는 env 를 비우지 않고 부른다 — 호출자 env 를 그대로 물려받는다. 그래서 전용 이름만 읽는다: 범용 FZ_BASE_TREE · FZ_BASE_SHA 는
-//    A/B 기준 arm · 게이트 환경이 다른 뜻으로 내보낸다(F-363). 새 이름 없이 옛 이름만 있으면 WARN 줄을 내고 고정본으로 돈다.
-// ⛔ 옵션마다 세 가지를 본다: 미지정 == 기준(defaultOn 이면 미지정 == 켬) · false == 기준 · true != 기준(옵션이 실제로 배선돼 있다 — 헛돌이 방어).
-// 인자: --option NAME(여러 번) · --all-rb-options · 인자 없음 = 등록된 옵션 전부(health-check 러너가 인자 없이 돈다).
+//    A/B 기준 arm · 게이트 환경이 다른 뜻으로 내보낸다(F-363).
 'use strict'
 const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const { run } = require('../lib/wf_harness')
 
 const ROOT = path.join(__dirname, '..', '..')
-// 기준 선택자(resolveBase) — pinnedSha 는 고정본의 유래(검사 이름의 출처 표기)일 뿐 git 에서 읽지 않는다
-const BASE_SEL = { tree: 'FZ_REGRESSION_BASE_TREE', sha: 'FZ_REGRESSION_BASE_SHA', gitRoot: ROOT,
-  pinnedDir: path.join(__dirname, '..', 'fixtures', 'workflow-base', 'default-off', 'workflows'), pinnedSha: '13755a6' }
-
-// 옵션 레지스트리 — 새 옵션(S16b · S17 …)은 여기에 한 줄 더한다. 없는 이름을 부르면 FAIL 이다.
-// defaultOn: 그 옵션이 **기본으로 켜진** 워크플로(v4.42.0 — S25p 판정 PASS 인 peer-review 만). 나머지 워크플로는 기본 off 다.
-//   ⛔ 바꾸려면 측정 판정이 먼저다 — tests/workflows/default-arms.js 가 원장 판정과 이 값을 대조한다.
-const PEER_ON = ['peer-review']
-const OPTIONS = {
-  craftAxes: { workflows: ['peer-review'], on: { craftAxes: true }, off: { craftAxes: false }, defaultOn: PEER_ON },
-  crossRequiredFields: { workflows: ['peer-review'], on: { crossRequiredFields: true }, off: { crossRequiredFields: false },
-    defaultOn: PEER_ON },   // Stage 2 교차 프롬프트에만 닿는다
-  // 렌즈 에이전트가 미리 올리는 스킬(arch-critic · code-auditor)의 '자체 confidence 80% 미만이면 보고하지 않는다' 는 [후보 보존] 문장에만
-  //   풀린다. OVERRIDE 문장은 모든 콜에 있다
-  preserveLowConfidence: { workflows: ['peer-review'], on: { preserveLowConfidence: true }, off: { preserveLowConfidence: false },
-    defaultOn: PEER_ON },
-  // 이슈 항목 스키마에 oracle(판별 방법) 필수 필드(F-072). 프롬프트는 그대로, 스키마 사본만 바뀐다
-  oracleField: { workflows: ['peer-review'], on: { oracleField: true }, off: { oracleField: false }, defaultOn: PEER_ON },
-  // 이슈 항목 evidence 설명에 근거 꼴(F-775). 프롬프트는 그대로, 스키마 사본만 바뀐다
-  evidenceForm: { workflows: ['peer-review'], on: { evidenceForm: true }, off: { evidenceForm: false }, defaultOn: PEER_ON },
-  // 판정 한계 칸(axisCoverage gap · unverifiedPremises · limits · 동적 축 질문 · F-559 · F-448 · F-178 · F-117). Stage 1 프롬프트 · 렌즈 스키마 사본이 바뀐다
-  judgmentSlots: { workflows: ['peer-review'], on: { judgmentSlots: true }, off: { judgmentSlots: false }, defaultOn: PEER_ON },
-  // 교차 delta — 콜 수는 그대로, Stage 2 교차의 스키마 · 프롬프트만 바뀐다(동치는 tests/workflows/cross-delta-arm.js)
-  crossOutput: { workflows: ['peer-review'], on: { crossOutput: 'delta' }, off: { crossOutput: 'full' },
-    defaultOn: PEER_ON },
-  // S19 — 점검 카탈로그 적용 결과 칸. counter 에만 닿는다
-  catalogHits: { workflows: ['peer-review'], on: { catalogHits: true }, off: { catalogHits: false },
-    defaultOn: PEER_ON },
-}
-
-const BASE_ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도', structuralContext: '합성 구조 축 브리프' }
-// 경로가 다른 시나리오 — peer-review 는 하나다. ⛔ deep 은 기준 고정본이 6콜 경로로 가게 하는 인자다(지금 스크립트는 읽지 않는다 — 없을 때의 6콜은 target-arch-arch-lens.js)
-const SCENARIOS = {
-  'peer-review': [
-    { name: '깊은 실행', args: { deep: true } },
-  ],
-}
-
-function responses() {
-  const major = { id: 'Q1', file: 'a.swift', line_range: '10-12', severity: 'major', perspective: 'p', discoveryAxis: 'code_quality',
-    origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
-  return {
-    'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
-    'stage1-quality': { issues: [major], strengths: [], overall_assessment: 'o' },
-    'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
-    'stage2-arch-on-peers': { adjustments: [], additions: [] },
-    'stage2-quality-on-peers': { adjustments: [], additions: [] },
-    'stage3-counter': { challenges: [], missedIssues: [] },
-  }
-}
-
-async function callsOf(file, wf, scenario, extraArgs) {
-  const calls = []
-  const table = responses()
-  await run(file, {
-    args: Object.assign({}, BASE_ARGS, scenario.args, extraArgs),
-    responder: (prompt, opts) => {
-      calls.push({ label: opts.label, agentType: opts.agentType, model: opts.model, effort: opts.effort,
-                   schema: JSON.stringify(opts.schema || null), prompt })
-      return table[opts.label] ? JSON.parse(JSON.stringify(table[opts.label])) : null
-    },
-  })
-  return calls
-}
+// 고정본의 유래 — 검사 이름에 적는 출처 표기일 뿐 git 에서 읽지 않는다
+const OLD_BASE = '26c42d3 + 같은 문자열 치환'
+const PINNED_FROM = { 'discover-adversarial': OLD_BASE, 'peer-review': '4ce0034 원문', 'plan-lean': OLD_BASE, 'search-cross-verify': OLD_BASE }
 
 // 고정본 해시 목록 대조 — root(기본: 저장소의 tests/fixtures/workflow-base) 아래 파일(pinnedFiles)을 SHA256SUMS 와 견준다. 반환 = 대조한 파일 수.
 //   목록 줄 = `<sha256 64자><공백 2><root 기준 상대 경로>`(`shasum -a 256` 출력 꼴). 목록 ↔ 폴더의 파일 집합이 같아야 하고 해시가 전부 같아야 한다.
@@ -140,7 +68,7 @@ function gitIgnored(root) {
 }
 // 목록과 견줄 파일 — root 아래 파일(목록 파일 제외) → root 기준 상대 경로(`/` 구분). 자기 시험의 사본도 이 집합만 옮긴다.
 //   root 가 git 작업 트리 안이면 git 이 내보낼 파일(추적 + 무시되지 않은 미추적)만 — 폴더를 열면 OS 가 만드는 .DS_Store 같은 무시된
-//   부산물이 두 러너를 UNRUN 으로 만들지 않는다. 무시 규칙에 걸려도 추적하는 파일 · 무시되지 않은 새 파일은 남는다(목록에 없으면 UNRUN)
+//   부산물이 러너를 UNRUN 으로 만들지 않는다. 무시 규칙에 걸려도 추적하는 파일 · 무시되지 않은 새 파일은 남는다(목록에 없으면 UNRUN)
 //   통째로 무시된 폴더(gitIgnored 의 `<경로>/`)는 내려가지 않는다 — 읽을 수 없어도 UNRUN 이 아니다. 무시되지 않은 폴더를 읽지 못하면 던진다
 function pinnedFiles(root) {
   const have = [], ignored = gitIgnored(root)
@@ -178,74 +106,68 @@ function verifyPinned(root = PINNED_ROOT) {
 }
 
 // 기준 원문 하나를 고른다 — 머리말의 순서(트리 > SHA > 고정본)와 '명시한 선택자는 고정본으로 내려가지 않는다' 의 유일한 구현이다.
-//   effort-arg.js 도 자기 sel 로 이것을 부른다 — 이력에 묶인 러너가 늘면 이 본문을 복사하지 않고 이것을 부른다.
-//   sel = { tree · sha: 선택자 env 이름, gitRoot: git show 를 돌릴 저장소, pinnedDir: 고정본 폴더, pinnedSha: 고정본의 유래(출처 표기),
-//           pinnedRoot?: 해시 목록을 대조할 루트(시험용 — 없으면 저장소 고정본 루트) }
+//   이력에 묶인 러너가 늘면 이 본문을 복사하지 않고 이것을 부른다.
+//   gitRoot = git show 를 돌릴 저장소 · pinnedRoot = 고정본 루트(시험용 — 해시를 대조하는 폴더와 읽는 폴더가 늘 같다)
 //   git show 도 repoFreeEnv() 로 부른다 — 부르는 쪽 GIT_DIR 등이 다른 저장소를 가리켜도 gitRoot 의 이력만 읽는다
 //   반환 { file, from } — SHA · 고정본 원문은 tmp/<wf>.base.js 로 써서 넘긴다(하네스는 .js 를 읽는다).
 //   ⛔ 읽지 못하면 던진다 — 호출자가 UNRUN(exit 2)으로 끝낸다. 빈 값도 명시다: 미지정으로 읽으면 조용히 고정본으로 가고,
 //      빈 트리 값을 경로로 쓰면 path.join('', 'workflows') 가 cwd 의 workflows/ 를 기준으로 읽는다.
 //   ⛔ 기준을 고르기 전에 고정본 전부를 해시 목록과 대조한다 — 선택자를 줘서 고정본을 읽지 않는 실행도 같다(변조된 고정본을 둔 채 통과하지 않는다).
-function resolveBase(wf, tmp, sel) {
-  verifyPinned(sel.pinnedRoot)
-  const tree = process.env[sel.tree], sha = process.env[sel.sha]
+function resolveBase(wf, tmp, { gitRoot = ROOT, pinnedRoot = PINNED_ROOT } = {}) {
+  verifyPinned(pinnedRoot)
+  const tree = process.env.FZ_EFFORT_BASE_TREE, sha = process.env.FZ_EFFORT_BASE_SHA
   const noFallback = '명시한 선택자는 고정본으로 내려가지 않는다'
   if (tree !== undefined) {
-    if (!tree) throw new Error(`${sel.tree} 가 빈 값이다 — ${noFallback}`)
+    if (!tree) throw new Error(`FZ_EFFORT_BASE_TREE 가 빈 값이다 — ${noFallback}`)
     const f = path.join(tree, 'workflows', `${wf}.js`)
-    if (!fs.existsSync(f)) throw new Error(`${sel.tree} 에 ${wf}.js 가 없다 — ${f} (${noFallback})`)
+    if (!fs.existsSync(f)) throw new Error(`FZ_EFFORT_BASE_TREE 에 ${wf}.js 가 없다 — ${f} (${noFallback})`)
     // 있는 것과 읽히는 것은 다르다 — 그 자리가 폴더이거나 권한이 없으면 하네스가 UNRUN 갈래 밖에서 읽다 던져 exit 1(회귀)로 읽힌다
-    try { fs.readFileSync(f, 'utf8') } catch (e) { throw new Error(`${sel.tree} 의 ${wf}.js 를 읽지 못했다 — ${f}: ${e.code || e.message} (${noFallback})`) }
-    return { file: f, from: sel.tree }
+    try { fs.readFileSync(f, 'utf8') } catch (e) { throw new Error(`FZ_EFFORT_BASE_TREE 의 ${wf}.js 를 읽지 못했다 — ${f}: ${e.code || e.message} (${noFallback})`) }
+    return { file: f, from: 'FZ_EFFORT_BASE_TREE' }
   }
   let src
   if (sha !== undefined) {
-    if (!sha) throw new Error(`${sel.sha} 가 빈 값이다 — ${noFallback}`)
+    if (!sha) throw new Error(`FZ_EFFORT_BASE_SHA 가 빈 값이다 — ${noFallback}`)
     try {
-      src = execFileSync('git', ['-C', sel.gitRoot, 'show', `${sha}:workflows/${wf}.js`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: repoFreeEnv() })
+      src = execFileSync('git', ['-C', gitRoot, 'show', `${sha}:workflows/${wf}.js`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: repoFreeEnv() })
     } catch (e) {
-      throw new Error(`git show ${sha}:workflows/${wf}.js 실패(${sel.sha}) — ${String(e.stderr || e.message).trim().split('\n')[0]} (${noFallback})`)
+      throw new Error(`git show ${sha}:workflows/${wf}.js 실패(FZ_EFFORT_BASE_SHA) — ${String(e.stderr || e.message).trim().split('\n')[0]} (${noFallback})`)
     }
   } else {
-    const p = path.join(sel.pinnedDir, `${wf}.js.base`)
+    const p = path.join(pinnedRoot, 'effort-arg', 'workflows', `${wf}.js.base`)
     if (!fs.existsSync(p)) throw new Error(`저장소 고정본이 없다 — ${p}`)
     src = fs.readFileSync(p, 'utf8')
   }
   const f = path.join(tmp, `${wf}.base.js`)
   fs.writeFileSync(f, src)
-  return { file: f, from: sha !== undefined ? `git ${sha}(${sel.sha})` : `고정본 ${sel.pinnedSha} + 같은 문자열 치환` }
+  return { file: f, from: sha !== undefined ? `git ${sha}(FZ_EFFORT_BASE_SHA)` : `고정본 ${PINNED_FROM[wf]}` }
 }
 
-function baseFile(wf, tmp) { return resolveBase(wf, tmp, BASE_SEL) }
-
-function firstDiff(a, b) {
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const x = a[i], y = b[i]
-    if (!x || !y) return `콜 수 ${a.length} ≠ ${b.length}`
-    for (const k of ['label', 'agentType', 'model', 'effort', 'schema', 'prompt']) if (x[k] !== y[k]) return `${i}번 콜(${x.label}) ${k} 다름`
-  }
-  return null
-}
-
-const labels = calls => calls.map(c => c.label).sort().join(',')   // ⛔ 옵션은 콜을 더하거나 빼지 않는다 — 콜별 검사는 빠진 콜을 못 본다
 let fail = 0
 function check(name, cond, got) {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : ` — ${got}`}`)
   if (!cond) fail += 1
 }
 
-module.exports = { OPTIONS, SCENARIOS, BASE_ARGS, callsOf, firstDiff, resolveBase }
+module.exports = { resolveBase }
 
-if (require.main === module) (async () => {
-  const argv = process.argv.slice(2)
+// 셀 안에서만 process.env 를 바꾼다(값 undefined = 지움) — 끝나면 되돌린다(뒤 셀이 다른 저장소 · 설정 · 기준을 보지 않게)
+function withEnv(vars, fn) {
+  const set = v => { for (const [k, x] of Object.entries(v)) { if (x === undefined) delete process.env[k]; else process.env[k] = x } }
+  const before = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]))
+  set(vars)
+  try { return fn() } finally { set(before) }
+}
+
+if (require.main === module) {
   // 고정본이 목록과 다르면 아래 자기 시험도 돌리지 않는다 — 자식들이 같은 사유로 UNRUN 이 되어 무관한 셀이 FAIL 로 찍힌다
   try { verifyPinned() } catch (e) {
     console.log(`UNRUN  고정본을 믿을 수 없다 — ${e.message.split('\n')[0]} (⛔ 통과 아님)`)
     process.exit(2)
   }
-  // F-406 — UNRUN 경로가 임시 폴더를 남기지 않는다: 전용 TMPDIR 에서 기준 소스가 없는 자식을 돌려 남은 fz-default-off-* 를 센다
+  // F-406 — UNRUN 경로가 임시 폴더를 남기지 않는다: 전용 TMPDIR 에서 기준 소스가 없는 자식을 돌려 남은 fz-effort-arg-* 를 센다
   let selfUnrun = ''   // 자기 시험을 준비하지 못한 사유 — 임시 폴더를 지운 뒤 UNRUN(exit 2)으로 끝낸다
-  if (!process.env.FZ_DEFAULT_OFF_CHILD) {
+  {
     const box = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-f406-'))
     try {
       // 해시 목록 대조(verifyPinned) — 고정본 루트의 사본을 한 군데씩 건드리면 resolveBase 가 기준을 고르기 전에 던진다
@@ -264,55 +186,53 @@ if (require.main === module) (async () => {
         }
       }
       check(`pinned-sums-clean — 저장소 고정본이 ${SUMS_NAME} 와 같다`, verifyPinned() > 0, '대조한 파일 0')
-      const refused = (name, what, mutate, sel = BASE_SEL) => {
+      const refused = (name, what, mutate) => {
         const root = path.join(box, `pin-${name}`)
         copyPinned(root)
         mutate(root)
         let msg = ''
-        try { resolveBase('peer-review', box, Object.assign({}, sel, { pinnedRoot: root })) } catch (e) { msg = e.message }
+        try { resolveBase('peer-review', box, { pinnedRoot: root }) } catch (e) { msg = e.message }
         check(`pinned-sums-${name} — ${what}: resolveBase 가 던진다(사유에 ${SUMS_NAME})`, msg.includes(SUMS_NAME), msg || '던지지 않았다')
       }
-      const unread = path.join('default-off', 'workflows', 'code-pair.js.base')   // 이 러너가 읽지 않는 사본 [옛 이름]
-      refused('tampered-unread-copy', '어느 러너도 읽지 않는 사본을 고쳤다', r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n'))
-      refused('extra-file', '목록에 없는 사본이 생겼다', r => fs.writeFileSync(path.join(r, 'default-off', 'workflows', 'extra.js.base'), '// x\n'))
+      const unread = path.join('effort-arg', 'workflows', 'plan-lean.js.base')   // 지금 고르는 워크플로(peer-review)가 아닌 사본
+      refused('tampered-unread-copy', '지금 고르지 않는 워크플로의 사본을 고쳤다', r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n'))
+      refused('extra-file', '목록에 없는 사본이 생겼다', r => fs.writeFileSync(path.join(r, 'effort-arg', 'workflows', 'extra.js.base'), '// x\n'))
       refused('missing-file', '목록의 사본이 없다', r => fs.rmSync(path.join(r, 'effort-arg', 'workflows', 'plan-lean.js.base')))
       refused('missing-list', '목록 파일이 없다', r => fs.rmSync(path.join(r, SUMS_NAME)))
       // 선택자를 준 실행도 대조를 건너뛰지 않는다 — 트리 선택자가 가리키는 기준은 멀쩡하고 고정본만 변조된 경우
-      process.env.FZ_PINNED_SELFTEST_TREE = ROOT
-      try {
-        refused('checked-before-selector', '트리 선택자를 줬고 고정본이 변조됐다', r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n'),
-          Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_TREE' }))
-      } finally { delete process.env.FZ_PINNED_SELFTEST_TREE }
+      withEnv({ FZ_EFFORT_BASE_TREE: ROOT }, () => refused('checked-before-selector', '트리 선택자를 줬고 고정본이 변조됐다',
+        r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n')))
       const { spawnSync } = require('child_process')
-      const r = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8',
-        env: Object.assign({}, process.env, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: box, FZ_REGRESSION_BASE_TREE: path.join(box, 'no-such-tree') }) })
-      const left = fs.readdirSync(box).filter(n => n.startsWith('fz-default-off-'))
+      const USER = path.join(__dirname, 'effort-arg.js')   // 기준을 쓰는 러너
+      const r = spawnSync(process.execPath, [USER], { encoding: 'utf8',
+        env: Object.assign({}, process.env, { TMPDIR: box, FZ_EFFORT_BASE_TREE: path.join(box, 'no-such-tree') }) })
+      const left = fs.readdirSync(box).filter(n => n.startsWith('fz-effort-arg-'))
       check('f406-unrun-leaves-no-tmp — 기준 소스 없음(UNRUN exit 2) 뒤 임시 폴더 0', r.status === 2 && /UNRUN/.test(r.stdout || '') && left.length === 0,
         `exit ${r.status} · 남은 폴더 ${left.length}`)
       // 빈 값도 명시한 선택자다 — 미지정으로 읽어 고정본으로 내려가면 자식이 끝까지 돌아 exit 0 이다
-      const emptyEnv = Object.assign({}, process.env, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: box, FZ_REGRESSION_BASE_SHA: '' })
-      delete emptyEnv.FZ_REGRESSION_BASE_TREE
-      const em = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8', env: emptyEnv })
-      check('empty-selector-unrun — FZ_REGRESSION_BASE_SHA 빈 값은 고정본으로 내려가지 않는다(UNRUN exit 2)', em.status === 2 && /^UNRUN .*빈 값/m.test(em.stdout || ''),
+      const emptyEnv = Object.assign({}, process.env, { TMPDIR: box, FZ_EFFORT_BASE_SHA: '' })
+      delete emptyEnv.FZ_EFFORT_BASE_TREE
+      const em = spawnSync(process.execPath, [USER], { encoding: 'utf8', env: emptyEnv })
+      check('empty-selector-unrun — FZ_EFFORT_BASE_SHA 빈 값은 고정본으로 내려가지 않는다(UNRUN exit 2)', em.status === 2 && /^UNRUN .*빈 값/m.test(em.stdout || ''),
         `exit ${em.status}`)
       // 읽지 못하는 SHA 도 명시한 선택자다 — 고정본으로 내려가면 자식이 끝까지 돌아 exit 0 이다
-      const bad = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8',
-        env: Object.assign({}, emptyEnv, { FZ_REGRESSION_BASE_SHA: '0000000' }) })
-      check('unreadable-selector-unrun — 읽지 못하는 FZ_REGRESSION_BASE_SHA 는 고정본으로 내려가지 않는다(UNRUN exit 2)', bad.status === 2 && /^UNRUN /m.test(bad.stdout || ''),
+      const bad = spawnSync(process.execPath, [USER], { encoding: 'utf8',
+        env: Object.assign({}, emptyEnv, { FZ_EFFORT_BASE_SHA: '0000000' }) })
+      check('unreadable-selector-unrun — 읽지 못하는 FZ_EFFORT_BASE_SHA 는 고정본으로 내려가지 않는다(UNRUN exit 2)', bad.status === 2 && /^UNRUN /m.test(bad.stdout || ''),
         `exit ${bad.status}`)
       // 있지만 읽지 못하는 기준(워크플로 자리에 폴더) — 없는 것과 같은 UNRUN 이다. 하네스가 읽다 던지면 exit 1(회귀)로 읽힌다
       const dirTree = path.join(box, 'dir-tree')
-      for (const wf of OPTIONS.craftAxes.workflows) fs.mkdirSync(path.join(dirTree, 'workflows', `${wf}.js`), { recursive: true })
-      const ur = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8',
-        env: Object.assign({}, process.env, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: box, FZ_REGRESSION_BASE_TREE: dirTree }) })
+      fs.mkdirSync(path.join(dirTree, 'workflows', 'peer-review.js'), { recursive: true })
+      const ur = spawnSync(process.execPath, [USER], { encoding: 'utf8',
+        env: Object.assign({}, process.env, { TMPDIR: box, FZ_EFFORT_BASE_TREE: dirTree }) })
       check('unreadable-tree-file-unrun — 기준 트리의 워크플로 자리가 폴더면 고정본으로 내려가지 않는다(UNRUN exit 2)',
         ur.status === 2 && /^UNRUN .*읽지 못했다/m.test(ur.stdout || ''), `exit ${ur.status}`)
-      // git 작업 트리 안에서는 git 이 내보낼 파일만 목록과 견준다 — 임시 git 작업 트리에 두 러너가 읽는 파일과 고정본을 옮겨 두고 자식으로 돌린다.
+      // git 작업 트리 안에서는 git 이 내보낼 파일만 목록과 견준다 — 임시 git 작업 트리에 러너가 읽는 파일과 고정본을 옮겨 두고 자식으로 돌린다.
       //   무시 규칙은 그 저장소의 info/exclude(`.DS_Store`)에만 두고 사용자 전역 무시 파일을 끊는다(core.excludesFile — 사람마다 갈리지 않게).
       //   바깥 git 환경(훅이 건 GIT_DIR 등)과 기준 선택자 · 대상 트리 env 는 넘기지 않는다 — 자식은 고정본으로 돈다
       const gitTree = path.join(box, 'git-tree'), kidTmp = path.join(box, 'git-kid-tmp')
       const gitEnv = Object.assign({}, process.env)
-      for (const k of [...GIT_REPO_ENV, 'FZ_REGRESSION_BASE_TREE', 'FZ_REGRESSION_BASE_SHA', 'FZ_EFFORT_BASE_TREE', 'FZ_EFFORT_BASE_SHA', 'FZ_WF_ROOT']) delete gitEnv[k]
+      for (const k of [...GIT_REPO_ENV, 'FZ_EFFORT_BASE_TREE', 'FZ_EFFORT_BASE_SHA', 'FZ_WF_ROOT']) delete gitEnv[k]
       const git = (...a) => spawnSync('git', ['-C', gitTree, ...a], { encoding: 'utf8', env: gitEnv })
       for (const rel of [['workflows'], ['tests', 'lib'], ['tests', 'workflows'], ['tests', 'fixtures', 'workflows']]) {
         copyTree(path.join(ROOT, ...rel), path.join(gitTree, ...rel))
@@ -337,28 +257,20 @@ if (require.main === module) (async () => {
       if (prep.some(p => p.status !== 0) || pre.join(',') !== '0,0,1') {
         selfUnrun = `임시 git 작업 트리를 준비하지 못했다 — git exit ${prep.map(p => p.status).join(',')} · check-ignore ${pre.join(',')}(기대 0,0,1)`
       } else {
-        const kids = () => [['default-off-regression.js', '--option', 'craftAxes'], ['effort-arg.js']].map(([f, ...a]) =>
-          spawnSync(process.execPath, [path.join(gitTree, 'tests', 'workflows', f), ...a], { cwd: gitTree, encoding: 'utf8',
-            env: Object.assign({}, gitEnv, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: kidTmp }) }))
-        const said = ks => ks.map(k => `exit ${k.status} ${String(k.stdout || '').trim().split('\n').pop().slice(0, 140)}`).join(' · ')
+        const kid = () => spawnSync(process.execPath, [path.join(gitTree, 'tests', 'workflows', 'effort-arg.js')], { cwd: gitTree, encoding: 'utf8',
+          env: Object.assign({}, gitEnv, { TMPDIR: kidTmp }) })
+        const said = k => `exit ${k.status} ${String(k.stdout || '').trim().split('\n').pop().slice(0, 140)}`
         // 부산물은 끝까지 둔다 — 아래 두 셀은 UNRUN 의 사유가 부산물이 아니라 그 파일 하나인지까지 본다
-        const onlyExtra = (ks, rel) => ks.every(k => k.status === 2 && String(k.stdout).includes(`${SUMS_NAME} 와 고정본 폴더의 파일 집합이 다르다 — 목록에 없는 파일 1(${rel})`))
-        // 셀 안에서만 process.env 를 바꾼다(값 undefined = 지움) — 끝나면 되돌린다(뒤 셀 · 본 회귀가 다른 저장소 · 설정을 보지 않게)
-        const withEnv = (vars, fn) => {
-          const set = v => { for (const [k, x] of Object.entries(v)) { if (x === undefined) delete process.env[k]; else process.env[k] = x } }
-          const before = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]))
-          set(vars)
-          try { return fn() } finally { set(before) }
-        }
+        const onlyExtra = (k, rel) => k.status === 2 && String(k.stdout).includes(`${SUMS_NAME} 와 고정본 폴더의 파일 집합이 다르다 — 목록에 없는 파일 1(${rel})`)
         const lsIgnored = (cwd, env, ...more) => spawnSync('git', ['-C', cwd, 'ls-files', '-z', '-o', '-i', '--exclude-standard', ...more], { encoding: 'utf8', env })
         const lists = (p, rel) => p.status === 0 && String(p.stdout).split('\0').includes(rel)
-        let ks = kids()
-        check('pinned-sums-git-ignored-dropping — git 이 무시하는 미추적 파일(.DS_Store)이 고정본 폴더에 있어도 두 러너가 돈다(exit 0)',
-          ks.every(k => k.status === 0), said(ks))
+        let k = kid()
+        check('pinned-sums-git-ignored-dropping — git 이 무시하는 미추적 파일(.DS_Store)이 고정본 폴더에 있어도 러너가 돈다(exit 0)',
+          k.status === 0, said(k))
         fs.writeFileSync(path.join(wb, 'notes.txt'), '메모\n')
-        ks = kids()
-        check(`pinned-sums-git-untracked-extra — 무시되지 않은 미추적 파일은 목록에 없는 파일이다: 두 러너 UNRUN(exit 2 · 사유 = ${SUMS_NAME} 에 없는 notes.txt 하나)`,
-          onlyExtra(ks, 'notes.txt'), said(ks))
+        k = kid()
+        check(`pinned-sums-git-untracked-extra — 무시되지 않은 미추적 파일은 목록에 없는 파일이다: 러너 UNRUN(exit 2 · 사유 = ${SUMS_NAME} 에 없는 notes.txt 하나)`,
+          onlyExtra(k, 'notes.txt'), said(k))
         // 부르는 쪽의 GIT_DIR 이 무시 규칙이 더 넓은 다른 저장소(.DS_Store 에 notes.txt 도 무시)를 가리켜도 견주는 집합은 고정본 폴더가 든
         //   작업 트리의 git 이 정한다 — 그 저장소의 규칙으로 답하면 notes.txt 가 빠져 목록 밖 파일을 둔 채 대조가 통과한다.
         //   GIT_DIR 은 이 셀 안에서만 걸고 되돌린다
@@ -393,14 +305,14 @@ if (require.main === module) (async () => {
             selfUnrun = `다른 저장소를 가리키는 GIT_DIR 이 기준 SHA 의 git show 를 바꾸지 않는다 — write-tree · show · 다른 저장소 show exit ${pre2.join(',')}(기대 0,0,≠0)`
           } else {
             let got = null, err = ''
-            withEnv({ GIT_DIR: otherEnv.GIT_DIR, FZ_PINNED_SELFTEST_SHA: treeSha }, () => {
+            withEnv({ GIT_DIR: otherEnv.GIT_DIR, FZ_EFFORT_BASE_TREE: undefined, FZ_EFFORT_BASE_SHA: treeSha }, () => {
               try {
-                got = resolveBase('peer-review', box, Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_NO_TREE', sha: 'FZ_PINNED_SELFTEST_SHA', gitRoot: gitTree }))
+                got = resolveBase('peer-review', box, { gitRoot: gitTree })
               } catch (e) { err = e.message.split('\n')[0] }
             })
             const same = !!got && fs.readFileSync(got.file, 'utf8') === fs.readFileSync(path.join(gitTree, 'workflows', 'peer-review.js'), 'utf8')
             check('pinned-sums-git-env-sha-selector — 부르는 쪽 GIT_DIR 이 다른 저장소를 가리켜도 기준 SHA 선택자의 git show 는 gitRoot 의 이력에서 읽는다',
-              !!got && got.from === `git ${treeSha}(FZ_PINNED_SELFTEST_SHA)` && same, got ? `출처 ${got.from} · 원문 같음 ${same}` : err)
+              !!got && got.from === `git ${treeSha}(FZ_EFFORT_BASE_SHA)` && same, got ? `출처 ${got.from} · 원문 같음 ${same}` : err)
           }
         }
         // 명령 범위 설정(GIT_CONFIG_PARAMETERS · GIT_CONFIG_COUNT/KEY/VALUE)은 저장소 로컬 core.excludesFile(여기서는 /dev/null)을 이긴다 —
@@ -474,14 +386,14 @@ if (require.main === module) (async () => {
         const gridPin = path.join(box, 'pin-grid')
         copyPinned(gridPin)   // 가짜 git 은 무시 집합을 비운다 — 무시된 부산물이 없는 사본을 견주고, PATH 를 바꾸기 전에 만든다
         const leaked = [], gridBad = []
-        withEnv({ PATH: `${fakeDir}${path.delimiter}${process.env.PATH || ''}`, [gridProbe]: '1', FZ_PINNED_SELFTEST_SHA: 'grid' }, () => {
+        withEnv({ PATH: `${fakeDir}${path.delimiter}${process.env.PATH || ''}`, [gridProbe]: '1', FZ_EFFORT_BASE_TREE: undefined, FZ_EFFORT_BASE_SHA: 'grid' }, () => {
           for (const name of gridNames) {
             fs.writeFileSync(callLog, '')
             let err = ''
             withEnv({ [name]: path.join(box, 'git-elsewhere') }, () => {
               try {
                 pinnedFiles(gridPin)
-                resolveBase('peer-review', box, Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_NO_TREE', sha: 'FZ_PINNED_SELFTEST_SHA', gitRoot: gitTree, pinnedRoot: gridPin }))
+                resolveBase('peer-review', box, { gitRoot: gitTree, pinnedRoot: gridPin })
               } catch (e) { err = e.message.split('\n')[0] }
             })
             const calls = fs.readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(l => l.split(' ')), kinds = calls.map(c => c[0])
@@ -497,15 +409,15 @@ if (require.main === module) (async () => {
           check(`pinned-sums-git-env-grid — 저장소 위치 env 여덟 · 명령 범위 설정 · 개수/키/값 묶음 · 전역 · 시스템 설정 경로를 하나씩 걸어도 무시 조회 · 기준 SHA git show 가 그 이름을 git 에 넘기지 않는다(${gridNames.length * 2}칸)`,
             leaked.length === 0, `git 에 닿은 이름 ${leaked.join(' · ')}`)
         }
-        // 통째로 무시된 폴더는 읽을 수 없어도 내려가지 않는다 — 고정본 폴더 안 cache/ 를 info/exclude 로 무시하고 권한을 0 으로 두어도 두 러너가
-        //   돈다. 대조: 무시되지 않은 폴더(locked/)를 읽을 수 없으면 두 러너 UNRUN(exit 2)이다. 전제: check-ignore(0 · 1) · 실제로 읽을 수 없다(root 면
+        // 통째로 무시된 폴더는 읽을 수 없어도 내려가지 않는다 — 고정본 폴더 안 cache/ 를 info/exclude 로 무시하고 권한을 0 으로 두어도 러너가
+        //   돈다. 대조: 무시되지 않은 폴더(locked/)를 읽을 수 없으면 러너 UNRUN(exit 2)이다. 전제: check-ignore(0 · 1) · 실제로 읽을 수 없다(root 면
         //   읽힌다) · ls-files --directory 가 무시된 폴더만 `<이름>/` 한 줄로 낸다. 권한 · 폴더 · exclude 줄은 셀 끝에 되돌린다(뒤 셀과 바깥
         //   fs.rmSync 가 권한 0 폴더에서 깨지지 않게)
-        //   권한 0 폴더가 읽히는 환경(root 등)에서는 그 셀만 건너뛴다 — `NOTE` 한 줄 · PASS 없음 · 회귀 비교는 그대로 돈다. 다른 전제
-        //   (check-ignore · --directory)가 서지 않거나 읽기가 EACCES 아닌 오류로 실패하면 여전히 UNRUN 이다. FZ_DEFAULT_OFF_SIM_READABLE 은 그
+        //   권한 0 폴더가 읽히는 환경(root 등)에서는 그 셀만 건너뛴다 — `NOTE` 한 줄 · PASS 없음 · 나머지 셀은 그대로 돈다. 다른 전제
+        //   (check-ignore · --directory)가 서지 않거나 읽기가 EACCES 아닌 오류로 실패하면 여전히 UNRUN 이다. FZ_PINNED_SIM_READABLE 은 그
         //   갈래를 root 없이 여는 자기 시험 이음매다 — 읽기 탐침만 '읽힘' 으로 바꾼다(아래 readable-skip 셀의 자식만 건다)
         const excl = path.join(gitTree, '.git', 'info', 'exclude')
-        const readProbe = process.env.FZ_DEFAULT_OFF_SIM_READABLE ? () => [] : fs.readdirSync
+        const readProbe = process.env.FZ_PINNED_SIM_READABLE ? () => [] : fs.readdirSync
         const unreadableDir = (name, ignored) => {
           const dir = path.join(wb, name)
           fs.mkdirSync(dir)
@@ -521,7 +433,7 @@ if (require.main === module) (async () => {
               return { pre: `check-ignore ${ig}(기대 ${ignored ? 0 : 1}) · readdir ${denied || '읽힘'}(기대 EACCES — root 면 읽힌다) · --directory 의 ${name}/ ${folded}(기대 ${ignored})` }
             }
             if (!denied) return { skip: `권한 0 폴더(${name}/)가 이 환경에서 읽힌다(root 등) — 읽을 수 없는 폴더를 만들 수 없다 · PASS 아님` }
-            return { ks: kids() }
+            return { k: kid() }
           } finally {
             fs.chmodSync(dir, 0o755)
             fs.rmSync(dir, { recursive: true, force: true })
@@ -532,34 +444,34 @@ if (require.main === module) (async () => {
         if (ud.pre) selfUnrun = `무시된 읽을 수 없는 폴더 셀의 전제가 서지 않는다 — ${ud.pre}`
         else if (ud.skip) console.log(`NOTE  pinned-sums-git-ignored-unreadable-dir 건너뜀 — ${ud.skip}`)
         else {
-          check('pinned-sums-git-ignored-unreadable-dir — 통째로 무시된 폴더(cache/)는 읽을 수 없어도 내려가지 않는다: 두 러너가 돈다(exit 0)',
-            ud.ks.every(k => k.status === 0), said(ud.ks))
+          check('pinned-sums-git-ignored-unreadable-dir — 통째로 무시된 폴더(cache/)는 읽을 수 없어도 내려가지 않는다: 러너가 돈다(exit 0)',
+            ud.k.status === 0, said(ud.k))
         }
         const ul = unreadableDir('locked', false)
         if (ul.pre) selfUnrun = `무시되지 않은 읽을 수 없는 폴더 셀의 전제가 서지 않는다 — ${ul.pre}`
         else if (ul.skip) console.log(`NOTE  pinned-sums-git-unignored-unreadable-dir 건너뜀 — ${ul.skip}`)
         else {
-          check('pinned-sums-git-unignored-unreadable-dir — 무시되지 않은 폴더(locked/)를 읽을 수 없으면 두 러너 UNRUN(exit 2)',
-            ul.ks.every(k => k.status === 2 && /^UNRUN /m.test(String(k.stdout || ''))), said(ul.ks))
+          check('pinned-sums-git-unignored-unreadable-dir — 무시되지 않은 폴더(locked/)를 읽을 수 없으면 러너 UNRUN(exit 2)',
+            ul.k.status === 2 && /^UNRUN /m.test(String(ul.k.stdout || '')), said(ul.k))
         }
-        // 건너뜀 갈래 — 읽기 탐침만 '읽힘' 으로 바꾼 자식(root 흉내)에서 위 두 셀은 NOTE 로 건너뛰고(PASS 없음) 러너는 UNRUN 없이 회귀 비교까지
-        //   간다(exit 0 · 비교 줄 · 끝 줄). 자식은 이 셀을 다시 돌지 않고 기준 선택자를 받지 않는다(고정본으로 돈다)
-        if (!process.env.FZ_DEFAULT_OFF_SIM_READABLE) {
-          const simTmp = path.join(box, 'sim-readable-tmp'), simEnv = Object.assign({}, process.env, { FZ_DEFAULT_OFF_SIM_READABLE: '1', TMPDIR: simTmp })
-          for (const k of ['FZ_DEFAULT_OFF_CHILD', 'FZ_REGRESSION_BASE_TREE', 'FZ_REGRESSION_BASE_SHA']) delete simEnv[k]
+        // 건너뜀 갈래 — 읽기 탐침만 '읽힘' 으로 바꾼 자식(root 흉내)에서 위 두 셀은 NOTE 로 건너뛰고(PASS 없음) UNRUN 없이 끝까지
+        //   간다(exit 0 · 그 뒤 셀 · 끝 줄). 자식은 이 셀을 다시 돌지 않고 기준 선택자를 받지 않는다(고정본으로 돈다)
+        if (!process.env.FZ_PINNED_SIM_READABLE) {
+          const simTmp = path.join(box, 'sim-readable-tmp'), simEnv = Object.assign({}, process.env, { FZ_PINNED_SIM_READABLE: '1', TMPDIR: simTmp })
+          for (const k of ['FZ_EFFORT_BASE_TREE', 'FZ_EFFORT_BASE_SHA']) delete simEnv[k]
           fs.mkdirSync(simTmp)
-          const sim = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8', env: simEnv })
+          const sim = spawnSync(process.execPath, [__filename], { encoding: 'utf8', env: simEnv })
           const out = String(sim.stdout || '')
           const skipped = ['pinned-sums-git-ignored-unreadable-dir', 'pinned-sums-git-unignored-unreadable-dir']
             .filter(n => new RegExp(`^NOTE  ${n} 건너뜀 — 권한 0 폴더`, 'm').test(out) && !new RegExp(`^PASS  ${n} `, 'm').test(out))
-          check('pinned-sums-git-unreadable-dir-readable-skip — 권한 0 폴더가 읽히는 환경(읽기 탐침을 바꾼 자식)에서 두 셀은 NOTE 로 건너뛰고(PASS 없음) 러너는 회귀 비교까지 간다(exit 0)',
-            sim.status === 0 && skipped.length === 2 && /^PASS  craftAxes · peer-review /m.test(out) && /^기본값 회귀 전건 통과/m.test(out),
+          check('pinned-sums-git-unreadable-dir-readable-skip — 권한 0 폴더가 읽히는 환경(읽기 탐침을 바꾼 자식)에서 두 셀은 NOTE 로 건너뛰고(PASS 없음) 끝까지 간다(exit 0)',
+            sim.status === 0 && skipped.length === 2 && /^PASS  pinned-sums-git-tracked-ignored /m.test(out) && /^고정본 대조 전건 통과/m.test(out),
             `자식 exit ${sim.status} · 건너뛴 셀 ${skipped.length}/2 · ${out.trim().split('\n').pop().slice(0, 160)}`)
         }
         const forced = git('add', '-f', 'tests/fixtures/workflow-base/effort-arg/.DS_Store')
-        ks = kids()
-        check(`pinned-sums-git-tracked-ignored — 무시 규칙에 걸려도 추적하는 파일은 목록에 없는 파일이다: 두 러너 UNRUN(exit 2 · 사유 = ${SUMS_NAME} 에 없는 effort-arg/.DS_Store 하나)`,
-          forced.status === 0 && onlyExtra(ks, 'effort-arg/.DS_Store'), `git add -f exit ${forced.status} · ${said(ks)}`)
+        k = kid()
+        check(`pinned-sums-git-tracked-ignored — 무시 규칙에 걸려도 추적하는 파일은 목록에 없는 파일이다: 러너 UNRUN(exit 2 · 사유 = ${SUMS_NAME} 에 없는 effort-arg/.DS_Store 하나)`,
+          forced.status === 0 && onlyExtra(k, 'effort-arg/.DS_Store'), `git add -f exit ${forced.status} · ${said(k)}`)
       }
     } finally { fs.rmSync(box, { recursive: true, force: true }) }
   }
@@ -567,73 +479,6 @@ if (require.main === module) (async () => {
     console.log(`UNRUN  ${selfUnrun} (⛔ 통과 아님)`)
     process.exit(2)
   }
-  const asked = argv.flatMap((a, i) => (a === '--option' ? [argv[i + 1]] : []))
-  const names = argv.includes('--all-rb-options') || asked.length === 0 ? Object.keys(OPTIONS) : asked
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-default-off-'))
-  const rolledBack = new Set()   // 롤백 검사는 (워크플로 · 경로)마다 한 번
-  const typoChecked = new Set()  // 값 검증은 (옵션 · 워크플로)마다 한 번
-  let bases
-  const env = process.env   // 옛 이름은 있는지만 본다 — 그 값은 기준에 쓰지 않는다(조용한 기본값 복귀만 알린다)
-  if (!env.FZ_REGRESSION_BASE_SHA && !env.FZ_REGRESSION_BASE_TREE && (env.FZ_BASE_SHA || env.FZ_BASE_TREE)) console.log('WARN: FZ_BASE_* 는 무시된다 — FZ_REGRESSION_BASE_*')
-  try {
-    const wfs = [...new Set(names.flatMap(n => (OPTIONS[n] ? OPTIONS[n].workflows : [])))]
-    try {
-      bases = Object.fromEntries(wfs.map(wf => [wf, baseFile(wf, tmp)]))
-    } catch (e) {
-      console.log(`UNRUN  기준 소스를 얻지 못했다 — ${e.message.split('\n')[0]} (⛔ 통과 아님)`)
-      process.exitCode = 2   // ⛔ process.exit 는 바깥 finally(임시 폴더 정리)를 건너뛴다(F-406) — 돌아가서 정리한 뒤 2 로 끝난다
-      return
-    }
-    for (const name of names) {
-      const opt = OPTIONS[name]
-      if (!opt) { check(`옵션 ${name} 이 레지스트리에 있다`, false, `등록된 옵션: ${Object.keys(OPTIONS).join(', ')}`); continue }
-      for (const wf of opt.workflows) {
-        const work = path.join(ROOT, 'workflows', `${wf}.js`)
-        for (const sc of SCENARIOS[wf]) {
-          const base = await callsOf(bases[wf].file, wf, sc, {})
-          const unset = await callsOf(work, wf, sc, {})
-          const off = await callsOf(work, wf, sc, opt.off)
-          const on = await callsOf(work, wf, sc, opt.on)
-          const tag = `${name} · ${wf} · ${sc.name}`
-          if ((opt.defaultOn || []).includes(wf)) {
-            // 기본 on — 같은 워크플로의 다른 기본 on 옵션도 켜져 있어, 이 옵션 하나만 끈 결과는 기준이 아니다.
-            //   그래서 옵션마다는 '미지정 == 켬' 과 '끔 != 켬'(배선)을 보고, 롤백(기본 on 을 전부 끔 == 기준)은 경로마다 1회 아래에서 본다
-            check(`${tag}: 미지정 == ${JSON.stringify(opt.on)}(기본 on) — 콜 ${on.length}개`, on.length > 0 && firstDiff(unset, on) === null, firstDiff(unset, on) || '콜 0개')
-            check(`${tag}: ${JSON.stringify(opt.off)} != 켬(옵션이 배선돼 있다)`, firstDiff(off, on) !== null, '꺼도 콜 입력이 같다 — 헛돌이')
-            const key = `${wf}|${sc.name}`
-            if (!rolledBack.has(key)) {
-              rolledBack.add(key)
-              const allOff = Object.assign({}, ...Object.values(OPTIONS).filter(o => (o.defaultOn || []).includes(wf)).map(o => o.off))
-              const back = await callsOf(work, wf, sc, allOff)
-              check(`${wf} · ${sc.name}: 기본 on 옵션을 모두 끔 ${JSON.stringify(allOff)} == 기준(${bases[wf].from} · 롤백 경로)`, firstDiff(back, base) === null, firstDiff(back, base))
-            }
-            if (!typoChecked.has(`${name}|${wf}`)) {
-              typoChecked.add(`${name}|${wf}`)
-              // 끄는 값을 잘못 쓰면 조용히 기본(on)으로 읽히지 않는다 — fallback(args invalid) · 콜 0 (리뷰 F8 — 옛 판은 오타를 on 으로 읽었다)
-              const v = Object.values(opt.on)[0]
-              const typo = { [name]: typeof v === 'boolean' ? 'off' : String(v).toUpperCase() }
-              const table = responses(), seen = []
-              const r = (await run(work, { args: Object.assign({}, BASE_ARGS, sc.args, typo),
-                responder: (p, o) => { seen.push(o.label); return table[o.label] ? JSON.parse(JSON.stringify(table[o.label])) : null } })).result
-              check(`${name} · ${wf}: 모르는 값 ${JSON.stringify(typo)} → fallback(args invalid) · 콜 0`,
-                r.mode === 'fallback' && /args invalid/.test(r.reason || '') && seen.length === 0, JSON.stringify({ mode: r.mode, reason: r.reason, calls: seen.length }))
-              if (typeof v === 'boolean') {
-                const strOff = await callsOf(work, wf, sc, { [name]: 'false' })
-                check(`${name} · ${wf}: 문자열 'false' == false(값 검증이 문자열 형식을 막지 않는다)`, strOff.length > 0 && firstDiff(strOff, off) === null, firstDiff(strOff, off) || '콜 0개')
-              }
-            }
-          } else {
-            check(`${tag}: 미지정 == 기준(${bases[wf].from}) — 콜 ${base.length}개`, base.length > 0 && firstDiff(unset, base) === null, firstDiff(unset, base) || '콜 0개')
-            check(`${tag}: ${JSON.stringify(opt.off)} == 기준`, firstDiff(off, base) === null, firstDiff(off, base))
-            check(`${tag}: ${JSON.stringify(opt.on)} != 기준(옵션이 배선돼 있다)`, firstDiff(on, base) !== null, '켜도 콜 입력이 같다 — 헛돌이')
-          }
-          check(`${tag}: ${JSON.stringify(opt.on)} 의 콜 구성(label 다중집합) == 기준`, on.length > 0 && labels(on) === labels(base), `켬 ${labels(on)} · 기준 ${labels(base)}`)
-        }
-      }
-    }
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true })
-  }
-  console.log(`\n기본값 회귀 ${fail ? '실패 ' + fail + '건' : '전건 통과'} (옵션 ${names.join(', ')})`)
+  console.log(`\n고정본 대조 ${fail ? '실패 ' + fail + '건' : '전건 통과'}`)
   process.exit(fail ? 1 : 0)
-})().catch(e => { console.log(`FAIL  실행 오류 — ${e.message}`); process.exit(1) })
+}

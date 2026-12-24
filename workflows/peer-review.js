@@ -4,34 +4,16 @@
 //   표준 패턴 3종 적용. 대형 입력(diff/evidence)은 args가 아닌 파일 경로 전달 (§12).
 //   호출(Lead, SKILL.md Analyze Step): Lead가 Gather 산출물(diff/evidence/base-behavior)을 파일로 기록 후
 //     Workflow({ scriptPath: '{WORK_DIR}/peer-review.js',   // 원본 {plugin_root}/workflows/ 를 §12 0단계 준비(cp → cmp -s)로 복사
-//       args: { diffPath, intentContext, reviewSurfacePatchPath?, reviewSurfacePath?, evidencePaths?, basePath?, structuralContext?, craftAxes?, projectRulesPath?, crossRequiredFields?, crossOutput?, oracleField?, judgmentSlots? } })
+//       args: { diffPath, intentContext, reviewSurfacePatchPath?, reviewSurfacePath?, evidencePaths?, basePath?, structuralContext?, projectRulesPath?, effort? } })
 //   reviewSurfacePatchPath: gather 가 만든 `review-surface.patch`(중복 커밋 제외분). 있으면 **이것이 1차 리뷰 대상**이 되고
 //     `diffPath` 는 부풀림 확인용 보조로 내려간다. ⛔ 렌즈는 Bash·git 이 없어 커밋 해시로 hunk 를 필터할 수 없다 —
 //     진단 파일만 넘기면 무력하다(GPT 리뷰 지적, 2026-09-01).
 //   reviewSurfacePath: `review-surface.md`(진단 산문). patch 와 함께 넘기면 렌즈가 부풀림 규모를 안다.
-//   structuralContext: 구조 축 브리프(modules/review-structural-axes.md §3+§4를 Lead가 Read해 전달).
+//   structuralContext: 구조 축 브리프(modules/review-structural-axes.md §3 · §4 · §6 을 Lead가 Read해 전달).
 //     ⛔ arch 렌즈에만 주입된다 — quality/correctness는 결함 축 유지(회귀 방어) + A/B 검증 범위 일치.
-//   ⛔ 아래 옵션(craftAxes · crossRequiredFields · crossOutput · preserveLowConfidence · oracleField · judgmentSlots · evidenceForm · catalogHits)은 **기본 on**이다(v4.42.0 — S25p peer-review
-//     판정 PASS). 끄는 값(false · crossOutput 'full')을 주고 structuralContext 에서 §6 을 빼면 모든 콜의 프롬프트·스키마가 기준(v4.39.1)과
-//     바이트 단위로 같다 — 롤백 경로(브리프는 Lead 가 조립한다 — 이 스크립트는 §6 을 거르지 못한다).
-//     기본값 목록: tests/workflows/default-off-regression.js 의 defaultOn.
-//     ⛔ 값은 정해진 것만 받는다 — 불리언 옵션은 true · false('true' · 'false'), crossOutput 은 'delta' · 'full'. 그 밖(오타 'off' · 'Full')은
-//     fallback(args invalid)이다 — 끄는 값을 잘못 써서 조용히 기본(on)으로 읽히면 롤백이 실패한 줄 모른다.
-//   craftAxes: craft 6축 판정. 켜지면 arch 렌즈에만 craft 줄과 axisCoverage(6축 필수) 스키마가 들어간다.
-//   projectRulesPath: 검증을 통과한 규칙 레코드(JSON — modules/project-rules.md) 경로. craftAxes 가 켜져 있을 때만 효력 · arch 렌즈에만.
-//   oracleField: 켜지면 이슈 항목 스키마(Stage 1 · craft · 교차 additions · counter missedIssues)에 `oracle`(판별 방법) 필수 필드가 붙는다
-//     (F-072 — SKILL.md Gather 2.5 가 oracle 을 요구했는데 스키마에 자리가 없어 description 산문 끝에 섞이고 누락도 통과했다 ·
-//     tests/workflows/review-schemas.js). 사본에만 붙인다 — 끄면 스키마가 기준과 바이트 단위로 같다.
-//   evidenceForm: 켜지면 이슈 항목 스키마 사본의 evidence 설명에 근거 꼴을 싣는다 — 인용마다 그 글자가 든 파일 `path:line` 을 앞에 · 백틱 안은 원문 그대로 ·
-//     심볼 이름 · 검색 패턴 · 요약은 백틱 밖(scripts/review_merge.py 근거 재실측이 글자 그대로 대조하는 꼴 · F-775). 끄면 스키마가 기준과 바이트 단위로 같다.
-//   judgmentSlots: 켜지면 판정 한계 칸이 생긴다 — axisCoverage gap · Stage 1 결과 unverifiedPremises(반환 reviews[] 에 그대로 실린다) ·
-//     이슈 limits · Stage 1 동적 축 질문 블록(F-559 · F-448 · F-178 · F-117 · tests/workflows/review-schemas.js). 사본에만 붙인다.
-//   catalogHits: 켜지면 counter 프롬프트에 [점검 카탈로그] 1줄 · 스키마 사본에 catalogHits(catalogId · target · verdict) 필수 칸 —
-//     카탈로그 본문은 agents/review-counter.md. 반환 catalogHits 로 올린다(round 2 S19 · tests/workflows/review-schemas.js).
-//   crossRequiredFields: 켜지면 Stage 2 교차 프롬프트에 additions 항목의 required 키(스키마에서 읽음)를 적는다(tests/workflows/cross-required-fields.js).
-//   crossOutput: 'delta'(기본) 면 Stage 2 교차가 동의를 id 로만(reviewedIds) 내고 조정 · 기각 · 신규만 쓴다(S19b). 'full' 이면 옛 전체 응답이다.
-//     PURE:cross-delta 가 full 모양으로 펴서 병합은 그대로다. 확인 목록에서 빠진 id 는 unreviewed 로 남고 crossCoverage 로 보고한다
-//     (tests/workflows/cross-delta-arm.js).
+//   projectRulesPath: 검증을 통과한 규칙 레코드(JSON — modules/project-rules.md) 경로. arch 렌즈에만 간다.
+//   craft 6축 · 판별 방법 · 근거 꼴 · 판정 한계 칸 · 후보 보존 · 점검 카탈로그 · 교차 동의 id 는 인자 없이 늘 한다 — 이유와 시험은 각 정의 옆에 있다.
+//   ⛔ 없어진 옵션 여덟(GONE_OPTS)에 켜는 값 밖의 것을 주면 fallback(args invalid) 이다 — 끄려던 사람이 켠 결과를 끈 결과로 읽지 않게 한다.
 //   effort 계약: 전 agent() 호출 model+effort 명시 — effort 값은 args.effort(Lead 세션 effort · 미지정 'xhigh' — modules/mode-gate.md § effort). 특정 콜에서 effort 옵션 거부 회귀 시 그 콜의 effort 키만 제거(모델 유지).
 //   흐름은 하나다: Stage1 3-병렬 → Stage2 교차(arch↔quality) → Stage3 counter DA. Confidence Matrix 는 Lead. 호출 수는 아래 budget 가드 줄.
 //   반환: { mode:'workflow', tier, stage2Ran, stage3Ran, reviews:[...], issues, crossAdjustments:{archOnPeers,qualityOnPeers}, crossCoverage,
@@ -50,62 +32,80 @@ export const meta = {
   description: 'fz-peer-review 내부 — fz-peer-review 스킬이 인자를 준비해 부른다. 직접 실행하지 않는다',
 }
 
-// 팀원 PR 리뷰 이슈 스키마 (fz-peer-review 출력 계약 — skills/fz-peer-review/SKILL.md + arch-critic/code-auditor)
-const PeerReviewSchema = {
-  type: 'object', required: ['issues', 'strengths', 'overall_assessment'],
-  properties: {
-    issues: {
-      type: 'array',
-      items: {
-        type: 'object', required: ['id', 'file', 'severity', 'perspective', 'discoveryAxis', 'origin', 'description', 'evidence', 'confidence'],
-        properties: {
-          id: { type: 'string', description: '리뷰어 내 고유 id (예: A1, Q3, C2)' },
-          file: { type: 'string' },
-          line_range: { type: 'string' },
-          perspective: { type: 'string', description: '렌즈 고유 관점명 (자유 문자열 — owner 식별용)' },
-          // 축별 집계 carrier. perspective 는 렌즈마다 표현이 달라 집계가 안 된다(실측: 24건에서 13종).
-          // ⛔ perspective 를 이 enum 으로 대체하지 않는다 — 소비 스키마가 9관점 어휘를 쓴다(code-auditor 참조).
-          //    두 필드는 목적이 다르다: perspective=무엇을 보는 렌즈인가 / discoveryAxis=어떤 축의 발견인가.
-          discoveryAxis: {
-            type: 'string',
-            enum: ['code_quality', 'structure', 'correctness', 'runtime_safety', 'direction', 'other'],
-            description: '발견 축. code_quality=품질·dead code·성능 / structure=설계·레이어·확장성 / correctness=로직·요구사항·엣지 / runtime_safety=동시성·메모리·크래시 / direction=접근 방향 대안 / other=위 어디에도 안 맞음',
-          },
-          severity: { type: 'string', enum: ['critical', 'major', 'minor', 'suggestion'] },
-          origin: { type: 'string', enum: ['regression', 'pre-existing', 'improvement'], description: 'PR이 만든 문제(regression) vs 기존(pre-existing) vs 개선여지(improvement)' },
-          description: { type: 'string', description: 'WHY 필수, ≤400chars' },
-          evidence: { type: 'string', description: '실제 diff/파일 인용 — 추측 금지' },
-          suggestion: { type: 'string', description: '≤300chars' },
-          confidence: { type: 'number', description: '0-100. 80 미만 미보고' },
-        },
+// ── 스키마 조각 ── 파일에 적힌 꼴이 그대로 나간다. 키 순서도 콜 입력이다(tests/workflows/effort-arg.js ③ 이 기준과 바이트로 견준다).
+// 근거 꼴 (F-775) — 병합기(scripts/review_merge.py 근거 재실측)가 글자 그대로 대조하는 꼴이다. 렌즈가 출처를 '이야기하는 파일' 로 적거나 코드를
+//    줄여 적으면 병합기는 글자를 못 찾아 hold 한다(PR 사본 재생: 근거 hold 23/32).
+const EVIDENCE_FORM = '실제 diff/파일 인용 — 추측 금지. 병합기가 글자 그대로 대조한다: 인용마다 바로 앞에 그 글자가 든 파일의 `path:line`' +
+  '(diff 줄 번호나 이야기하는 다른 파일이 아니다) · 백틱 안은 그 파일 원문 그대로(한 줄이나 붙은 줄 — 줄이거나 합치거나 고치지 않는다 · ' +
+  '떨어진 두 조각은 … 로 순서대로). 심볼 이름 · 검색 패턴 · 요약은 백틱 밖 맨 글로'
+// 판별 방법 (F-072) — 이슈 항목마다 필수다. 자리가 없으면 description 산문 끝에 섞이고 누락도 통과한다.
+const ORACLE_PROP = { type: 'string', description: '판별 방법 — 무엇을 보면 이 주장이 참·거짓으로 갈리는가. 코드로 확정되면 그 path:line, 런타임·시각 관측이 필요하면 무엇을 어떻게 볼지(시뮬레이터 · 로그 · 스크린샷). 모르면 "판별 방법 미상" 이라 쓴다' }
+// 판정 한계 칸 (F-559 · F-448 · F-178) — 렌즈가 '판정하지 못한 것' 과 '한정이 붙은 것' 을 버리지 않게 하는 칸이다.
+//    axisCoverage status 의 gap(판정 못 함 — none 은 봤는데 없다) · Stage 1 결과 루트의 unverifiedPremises(재지 않은 전제) · 이슈의 limits(한정 —
+//    review_merge 가 suggestion 으로 낮춘다). 문구는 프롬프트(slotsLine) 한 곳에만 길게 쓰고 여기 설명은 짧게 둔다 —
+//    workflows 리터럴 상한(scripts/measure_constraint_load.py --ceiling). 시험: tests/workflows/review-schemas.js
+const LIMITS_PROP = {
+  type: 'array', description: '있으면 병합이 severity 를 suggestion 으로 낮춘다',
+  items: {
+    type: 'object', required: ['kind', 'note'],
+    properties: { kind: { type: 'string', enum: ['final-state-ok', 'premise-island', 'weak-evidence'] }, note: { type: 'string' } },
+  },
+}
+const PREMISES_PROP = {
+  type: 'array', description: '코드로 확인하지 않고 기댄 전제 — 없으면 빈 배열',
+  items: {
+    type: 'object', required: ['claim', 'why', 'howToMeasure'],
+    properties: { claim: { type: 'string' }, why: { type: 'string' }, howToMeasure: { type: 'string' }, affects: { type: 'array', items: { type: 'string' } } },
+  },
+}
+
+// 이슈 목록 — extra 는 렌즈 전용 칸이다(arch 의 craftAxis · ruleRef). 교차 additions · counter missedIssues 도 이 꼴이다.
+const issuesOf = (extra = {}) => ({
+  type: 'array',
+  items: {
+    type: 'object', required: ['id', 'file', 'severity', 'perspective', 'discoveryAxis', 'origin', 'description', 'evidence', 'confidence', 'oracle'],
+    properties: {
+      id: { type: 'string', description: '리뷰어 내 고유 id (예: A1, Q3, C2)' },
+      file: { type: 'string' },
+      line_range: { type: 'string' },
+      perspective: { type: 'string', description: '렌즈 고유 관점명 (자유 문자열 — owner 식별용)' },
+      // 축별 집계 carrier. perspective 는 렌즈마다 표현이 달라 집계가 안 된다(실측: 24건에서 13종).
+      // ⛔ perspective 를 이 enum 으로 대체하지 않는다 — 소비 스키마가 9관점 어휘를 쓴다(code-auditor 참조).
+      //    두 필드는 목적이 다르다: perspective=무엇을 보는 렌즈인가 / discoveryAxis=어떤 축의 발견인가.
+      discoveryAxis: {
+        type: 'string',
+        enum: ['code_quality', 'structure', 'correctness', 'runtime_safety', 'direction', 'other'],
+        description: '발견 축. code_quality=품질·dead code·성능 / structure=설계·레이어·확장성 / correctness=로직·요구사항·엣지 / runtime_safety=동시성·메모리·크래시 / direction=접근 방향 대안 / other=위 어디에도 안 맞음',
       },
+      severity: { type: 'string', enum: ['critical', 'major', 'minor', 'suggestion'] },
+      origin: { type: 'string', enum: ['regression', 'pre-existing', 'improvement'], description: 'PR이 만든 문제(regression) vs 기존(pre-existing) vs 개선여지(improvement)' },
+      description: { type: 'string', description: 'WHY 필수, ≤400chars' },
+      evidence: { type: 'string', description: EVIDENCE_FORM },
+      suggestion: { type: 'string', description: '≤300chars' },
+      confidence: { type: 'number', description: '0-100 — 낮아도 보고한다(게시 등급은 병합이 정한다)' },
+      ...extra,
+      oracle: ORACLE_PROP,
+      limits: LIMITS_PROP,
     },
+  },
+})
+// Stage 1 렌즈 결과 — root 는 렌즈 전용 필수 칸이다(arch 의 axisCoverage).
+const lensOf = (issueExtra = {}, root = {}) => ({
+  type: 'object', required: ['issues', 'strengths', 'overall_assessment', ...Object.keys(root), 'unverifiedPremises'],
+  properties: {
+    issues: issuesOf(issueExtra),
     strengths: { type: 'array', items: { type: 'string' }, description: '정상/우수 판정 (max 3, counter 도전 입력)' },
     overall_assessment: { type: 'string' },
+    ...root,
+    unverifiedPremises: PREMISES_PROP,
   },
-}
+})
 
-const CrossReviewSchema = {
-  type: 'object', required: ['adjustments', 'additions'],
-  properties: {
-    adjustments: {
-      type: 'array',
-      items: {
-        type: 'object', required: ['id', 'verdict', 'note'],
-        properties: {
-          id: { type: 'string', description: '상대 리뷰어의 issue id' },
-          verdict: { type: 'string', enum: ['agree', 'adjust', 'false_positive'] },
-          newSeverity: { type: 'string', enum: ['critical', 'major', 'minor', 'suggestion'] },
-          note: { type: 'string', description: 'false_positive/adjust는 실측 인용 필수' },
-        },
-      },
-    },
-    additions: PeerReviewSchema.properties.issues,
-  },
-}
+// 팀원 PR 리뷰 이슈 스키마 (fz-peer-review 출력 계약 — skills/fz-peer-review/SKILL.md + arch-critic/code-auditor)
+const PeerReviewSchema = lensOf()
 
-// 교차 delta 응답 (S19b) — ⛔ 기본 on(crossOutput 미지정 = delta · 'full' 이면 끈다). 동의는 id 만(reviewedIds) 쓰고 조정 · 기각 · 신규만 적는다.
-//    additions 는 full 과 같은 스키마를 참조한다. expandCrossDelta(PURE:cross-delta)가 full 모양으로 펴서 병합에 넘긴다.
+// Stage 2 교차 응답 (S19b) — 동의는 id 만(reviewedIds) 쓰고 조정 · 기각 · 신규만 적는다.
+//    expandCrossDelta(PURE:cross-delta)가 판정 목록(id · verdict · newSeverity · note)으로 펴서 병합에 넘긴다.
 const CrossDeltaSchema = {
   type: 'object', required: ['reviewedIds', 'adjustments', 'rejections', 'additions'],
   properties: {
@@ -116,7 +116,7 @@ const CrossDeltaSchema = {
         type: 'object', required: ['id', 'newSeverity', 'note'],
         properties: {
           id: { type: 'string' },
-          newSeverity: CrossReviewSchema.properties.adjustments.items.properties.newSeverity,
+          newSeverity: { type: 'string', enum: ['critical', 'major', 'minor', 'suggestion'] },
           note: { type: 'string', description: '조정 근거 — 실측 인용 필수' },
         },
       },
@@ -128,7 +128,7 @@ const CrossDeltaSchema = {
         properties: { id: { type: 'string' }, note: { type: 'string', description: 'false_positive 근거 — 실측 인용 필수' } },
       },
     },
-    additions: CrossReviewSchema.properties.additions,
+    additions: issuesOf(),
   },
 }
 
@@ -136,41 +136,30 @@ const CrossDeltaSchema = {
 //    과 함께 tests/workflows/craft-axes.js 가 일치를 단언한다. 한 줄 리터럴로 둔다(그 테스트가 이 줄을 추출한다).
 const CRAFT_AXES = ['idiom', 'naming', 'architecture', 'ui_structure', 'placement', 'design_alternative']
 
-// arch 전용 craft 스키마 — ⛔ PeerReviewSchema 를 고치지 않고 **새 객체**로 만든다. CrossReviewSchema.additions ·
-//    CounterSchema.missedIssues 가 issues 하위 객체를 참조로 공유해서, 원본을 고치면 craft 필드가 전 렌즈로 샌다.
-const ArchCraftSchema = {
-  ...PeerReviewSchema,
-  required: [...PeerReviewSchema.required, 'axisCoverage'],
-  properties: {
-    ...PeerReviewSchema.properties,
-    issues: {
-      ...PeerReviewSchema.properties.issues,
-      items: {
-        ...PeerReviewSchema.properties.issues.items,
-        properties: {
-          ...PeerReviewSchema.properties.issues.items.properties,
-          craftAxis: { type: 'string', enum: CRAFT_AXES, description: 'craft 축 발견이면 그 축 — 결함 발견이면 비운다' },
-          ruleRef: { type: 'string', description: '인용한 프로젝트 규칙 레코드 id — 규칙 없이 낸 craft 지적이면 비운다' },
-        },
-      },
-    },
-    axisCoverage: {
-      type: 'array', minItems: CRAFT_AXES.length,
-      description: '6축 각각의 판정 — 발견이 없어도 축마다 1행(none·not_applicable 는 note 에 이유)',
-      items: {
-        type: 'object', required: ['axis', 'status', 'note'],
-        properties: {
-          axis: { type: 'string', enum: CRAFT_AXES },
-          status: { type: 'string', enum: ['finding', 'none', 'not_applicable'] },
-          note: { type: 'string' },
-        },
+// arch 렌즈 스키마 — craft 칸은 이 렌즈에만 둔다. 다른 렌즈는 결함 축을 유지한다(tests/workflows/craft-axes.js)
+const ArchCraftSchema = lensOf({
+  craftAxis: { type: 'string', enum: CRAFT_AXES, description: 'craft 축 발견이면 그 축 — 결함 발견이면 비운다' },
+  ruleRef: { type: 'string', description: '인용한 프로젝트 규칙 레코드 id — 규칙 없이 낸 craft 지적이면 비운다' },
+}, {
+  axisCoverage: {
+    type: 'array', minItems: CRAFT_AXES.length,
+    description: '6축 각각의 판정 — 발견이 없어도 축마다 1행(none·not_applicable 는 note 에 이유)',
+    items: {
+      type: 'object', required: ['axis', 'status', 'note'],
+      properties: {
+        axis: { type: 'string', enum: CRAFT_AXES },
+        status: { type: 'string', enum: ['finding', 'none', 'gap', 'not_applicable'] },
+        note: { type: 'string' },
       },
     },
   },
-}
+})
 
+// 점검 카탈로그 (round 2 S19) — 카탈로그 본문은 agents/review-counter.md(매 spawn 주입)에 있고 여기는 적용 결과 칸만 둔다. 항목에 severity · evidence 를 두지 않는다
+const CATALOG_HITS = { type: 'array', description: '점검 카탈로그 중 해당한 항목', items: { type: 'object', required: ['catalogId', 'target', 'verdict'],
+  properties: { catalogId: { type: 'string' }, target: { type: 'string' }, verdict: { type: 'string', enum: ['hit', 'clear', 'unchecked'] } } } }
 const CounterSchema = {
-  type: 'object', required: ['challenges', 'missedIssues'],
+  type: 'object', required: ['challenges', 'missedIssues', 'catalogHits'],
   properties: {
     challenges: {
       type: 'array',
@@ -183,7 +172,8 @@ const CounterSchema = {
         },
       },
     },
-    missedIssues: PeerReviewSchema.properties.issues,
+    missedIssues: issuesOf(),
+    catalogHits: CATALOG_HITS,
   },
 }
 
@@ -194,7 +184,7 @@ const OVERRIDE =
   '무관한 작업 폴더(티켓 폴더·토픽 폴더 등)를 읽지 말 것. 파일 접근은 이 프롬프트가 나열한 경로만. ' +
   '원본 동작이 필요하면 [증거]의 base 경로를 Read (Lead가 prefetch함 — SendMessage로 요청하지 말 것). ' +
   '보고하는 모든 주장은 이 세션의 도구 결과 또는 프롬프트가 제공한 입력을 근거로 지목할 수 있어야 한다. [verified:] 태그는 해당 출력/입력을 확인한 경우에만. 외부 모델 판정 인용 시 원문 그대로 + [외부: name] 태그 — 재포장·재수치화 금지. 실행 제안 금지: git 상태변경(commit/push 등)·raw GPT CLI 호출은 직접 명령으로 제안하지 말고 사용자/스킬 경유로만 안내한다. ' +
-  'Convention(3+ 모듈 동일)을 위반으로 판정하지 않는다(suggestion까지). confidence 80 미만은 보고하지 않는다. ' +
+  'Convention(3+ 모듈 동일)을 위반으로 판정하지 않는다(suggestion까지). [후보 보존] confidence 는 0-100 값으로 달되 낮다고 빼지 않는다 — 게시 여부는 병합이 정한다. ' +
   'issue 마다 discoveryAxis 를 판정한다 — 네 렌즈 이름이 아니라 발견의 성격으로 고른다. 품질·dead code·성능=code_quality / 설계·레이어·확장성=structure / 로직·요구사항·엣지=correctness / 동시성·메모리·크래시 위험=runtime_safety / 접근 방향 자체의 대안=direction. ⛔ 억지로 맞추지 말 것 — 어디에도 안 맞으면 other 다. 한 issue 가 여러 축에 걸치면 결함의 1차 원인 쪽을 고른다. ' +
   '최종 텍스트가 반환값. 멀티턴 없음 — 1-shot raw data. ⛔ advisor 도 호출하지 않는다(스톨 시 런타임이 6회 반복해 시간을 태우고, 비용이 워크플로 계측 밖으로 샌다). 출력은 schema 준수 JSON.'
 
@@ -300,10 +290,10 @@ function crossFields(entries) {
 
 // >>> PURE:cross-delta — ⛔ 이 마커 사이는 **순수 함수**다 —
 //     tests/workflows/cross-delta-arm.js 가 추출해 실행한다.
-//     delta 응답(동의는 reviewedIds 에만 둔다)을 기존 병합이 읽는 full 모양 { adjustments, additions } 로 편다 — 병합 코드는 그대로다.
+//     delta 응답(동의는 reviewedIds 에만 둔다)을 병합이 읽는 판정 목록 { adjustments, additions } 로 편다.
 //     ⛔ 확인 목록(expectedIds)에 있는데 reviewedIds · adjustments · rejections 어디에도 없는 id 를 agree 로 채우지 않는다 —
-//        full 모드에서 판정이 빠진 id 와 같이 unreviewed 로 남고 missing 으로 보고된다(전수 확인 보존).
-//     ⛔ agree 에는 note 가 없다 — 출력을 줄이는 몫이 이것이다. 판정 필드와 adjust · false_positive 의 note 는 full 과 같다.
+//        unreviewed 로 남고 missing 으로 보고된다(전수 확인 보존).
+//     ⛔ agree 에는 note 가 없다 — 출력을 줄이는 몫이 이것이다. adjust · false_positive 의 note 는 그대로 옮긴다.
 function expandCrossDelta(delta, expectedIds) {
   if (!delta) return { result: null, missing: null }
   const list = k => (Array.isArray(delta[k]) ? delta[k] : [])
@@ -327,27 +317,21 @@ function expandCrossDelta(delta, expectedIds) {
   //    패턴 검사는 오탐이 나면 경고가 노이즈가 되고, 구조화 필드는 소비처 전부를 바꾼다.
   //    ⚠️ 잔여 위험: Lead 가설이 판정 근거로 되돌아오는 에코 챔버는 재현 가능하다.
   //    재발 관측 시 `intentContext` 구조화(title·body·acceptance·replaces)를 재검토한다.
-if (!input || !input.diffPath || !input.intentContext) {
-  log(`FATAL args invalid (typeof=${typeof args}) — diffPath/intentContext 필수. fallback`)
+const invalid = (why, text) => {
+  log(`FATAL args invalid ${text}. fallback`)
   fallbackCount += 1
-  return { mode: 'fallback', reason: `args invalid: typeof=${typeof args}`, metrics: metrics(0) }
+  return { mode: 'fallback', reason: `args invalid: ${why}`, metrics: metrics(0) }
 }
+if (!input || !input.diffPath || !input.intentContext) return invalid(`typeof=${typeof args}`, `(typeof=${typeof args}) — diffPath/intentContext 필수`)
 // effort = Lead 세션 effort(args.effort — modules/mode-gate.md § effort). 미지정이면 'xhigh'(기준선 불변), 허용값 밖이면 fallback
 const EFFORT = input.effort === undefined ? 'xhigh' : input.effort
-if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(EFFORT)) {
-  log(`FATAL args invalid — effort=${JSON.stringify(input.effort)}: low · medium · high · xhigh · max. fallback`)
-  fallbackCount += 1
-  return { mode: 'fallback', reason: `args invalid: effort=${JSON.stringify(input.effort)}`, metrics: metrics(0) }
-}
-const badOpts = ['craftAxes', 'crossRequiredFields', 'preserveLowConfidence', 'oracleField', 'judgmentSlots', 'catalogHits', 'evidenceForm']
-  .filter(k => input[k] != null && ![true, false, 'true', 'false'].includes(input[k]))
-  .concat(input.crossOutput != null && !['delta', 'full'].includes(input.crossOutput) ? ['crossOutput'] : [])
-  .map(k => `${k}=${JSON.stringify(input[k])}`)
-if (badOpts.length) {
-  log(`FATAL args invalid — ${badOpts.join(' · ')}: 불리언 옵션은 true · false('true' · 'false'), crossOutput 은 'delta' · 'full'. fallback`)
-  fallbackCount += 1
-  return { mode: 'fallback', reason: `args invalid: ${badOpts.join(' · ')}`, metrics: metrics(0) }
-}
+const effortArg = `effort=${JSON.stringify(input.effort)}`
+if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(EFFORT)) return invalid(effortArg, `— ${effortArg}: low · medium · high · xhigh · max`)
+// 아래 여덟은 늘 켜져 있다 — 켜는 값은 그대로 받고 그 밖(false · 'full' · 오타)은 콜을 내기 전에 멈춘다
+const GONE_OPTS = ['craftAxes', 'crossRequiredFields', 'preserveLowConfidence', 'oracleField', 'judgmentSlots', 'catalogHits', 'evidenceForm', 'crossOutput']   // 없어진 옵션
+const isOn = (k, v) => k === 'crossOutput' ? v === 'delta' : v === true || v === 'true'   // 없어진 옵션의 켜는 값
+const badOpts = GONE_OPTS.filter(k => input[k] != null && !isOn(k, input[k])).map(k => `${k}=${JSON.stringify(input[k])}`).join(' · ')
+if (badOpts) return invalid(badOpts, `— ${badOpts}: 없어진 옵션이다(늘 켜져 있다) — 빼고 다시 부른다`)
 
 const evidenceLine = input.evidencePaths ? `\n[증거] ${input.evidencePaths}` : ''
 const baseLine = input.basePath ? `\n[증거] base 원본(prefetch): ${input.basePath} (Read로 로드)` : ''
@@ -379,58 +363,15 @@ const targetArchLine = typeof input.intentContext === 'string' && input.intentCo
   ? '\n[목표 구조 — 이 렌즈 전용] architecture · placement 축과 관례 판단의 선례 우선순위: ① [변경 의도] `## 목표 구조` 절의 닻이 가리키는 참조 모듈 → ' +
     '② 그 패턴을 목표가 말하지 않으면 최근 추가 파일 → ③ 목표가 선언된 저장소에서 저장소 전체 다수는 기준이 아니다(기록만). 레거시 줄의 경로는 선례가 아니다.'
   : ''
-// craft 축 — arch 렌즈에만(structuralLine 과 같은 이유 — modules/review-structural-axes.md §2·§6). ⛔ 기본 on — false 로 끄면 빈 문자열이다.
-// ⛔ projectRulesPath 는 craftAxes 의 하위 옵션이다 — craftAxes:false 와 함께 넘겨도 경로를 바꾸지 않는다.
-const craftOn = !(input.craftAxes === false || input.craftAxes === 'false')
-// 판정 한계 칸 — ⛔ 기본 on(false 로 끈다 · tests/workflows/review-schemas.js 가 본다)
-const slotsOn = !(input.judgmentSlots === false || input.judgmentSlots === 'false')
-// 판정 한계 칸 (round 2 S9 · F-559 · F-448 · F-178 · F-117) — 렌즈가 '판정하지 못한 것' 과 '한정이 붙은 것' 을 버리지 않게 하는 칸.
-//    ① axisCoverage status 에 gap(판정 못 함 — none 은 봤는데 없다) ② Stage 1 렌즈 결과 루트에 unverifiedPremises(재지 않은 전제)
-//    ③ 이슈 항목에 limits(한정 문구 — review_merge 가 suggestion 으로 낮춘다) ④ Stage 1 프롬프트에 동적 축 · 설계 대안 질문 블록.
-//    ⛔ 스키마는 **사본**에만 붙인다 — 끄면 모든 콜의 프롬프트 · 스키마가 기준과 바이트 단위로 같다(tests/workflows/default-off-regression.js).
-//    문구는 프롬프트 한 곳에만 길게 쓰고 스키마 설명은 짧게 둔다 — workflows 리터럴 상한(scripts/measure_constraint_load.py --ceiling).
-const AXIS_VOCAB = ['finding', 'none', ...(slotsOn ? ['gap'] : []), 'not_applicable'].join(' · ')
-const GAP_NOTE = !slotsOn ? '' : 'gap=판정 못 함(근거 · 입력 부족) — none(봤는데 없음)과 다르다. '
-const PREMISES_PROP = {
-  type: 'array', description: '코드로 확인하지 않고 기댄 전제 — 없으면 빈 배열',
-  items: {
-    type: 'object', required: ['claim', 'why', 'howToMeasure'],
-    properties: { claim: { type: 'string' }, why: { type: 'string' }, howToMeasure: { type: 'string' }, affects: { type: 'array', items: { type: 'string' } } },
-  },
-}
-const LIMITS_PROP = {
-  type: 'array', description: '있으면 병합이 severity 를 suggestion 으로 낮춘다',
-  items: {
-    type: 'object', required: ['kind', 'note'],
-    properties: { kind: { type: 'string', enum: ['final-state-ok', 'premise-island', 'weak-evidence'] }, note: { type: 'string' } },
-  },
-}
-function withSlots(schema) {
-  if (!slotsOn) return schema
-  const copy = JSON.parse(JSON.stringify(schema))
-  const p = copy.properties || {}
-  if (p.strengths || p.okAreas) {   // Stage 1 렌즈 결과 루트만 — 교차 · counter 응답에는 두지 않는다
-    copy.required = [...copy.required, 'unverifiedPremises']
-    p.unverifiedPremises = PREMISES_PROP
-  }
-  ;(function walk(n) {
-    if (!n || typeof n !== 'object') return
-    const q = n.properties
-    if (q && q.status && Array.isArray(q.status.enum) && q.status.enum.includes('not_applicable') && !q.status.enum.includes('gap')) {
-      q.status.enum = q.status.enum.flatMap(v => v === 'not_applicable' ? ['gap', v] : [v])
-    }
-    if (q && q.severity && q.evidence && !q.limits) q.limits = LIMITS_PROP
-    for (const v of Object.values(n)) walk(v)
-  })(copy)
-  return copy
-}
-const slotsLine = !slotsOn ? '' :
+// 판정 한계 칸 안내와 동적 축 · 설계 대안 질문(F-117) — Stage 1 프롬프트에만 붙는다
+const slotsLine =
   `\n[판정 한계 칸] 확인하지 않은 전제(주석 · SDK · 런타임 상태 · 다른 SDK 버전)에 기댄 판정은 이슈든 정상 판정이든 unverifiedPremises(claim · why · howToMeasure)에, ` +
   `발견의 한정은 그 이슈 limits 에 kind(final-state-ok=최종 상태 정상 · premise-island=확인 안 한 전제 위 · weak-evidence=근거 약함)로 적는다 — 산문에만 쓰면 병합에서 사라진다.` +
   `\n[동적 축 질문] 값의 수명(저장소 · set/consume · 상태 플래그)을 다루면 상태 × 사용자 이벤트(재진입 · 뒤로 가기 · 백그라운드 복귀 · 두 번 호출) 조합의 귀결을 따진다 — ` +
   `깨지면 재현 절차와 함께 이슈로, 못 따지면 unverifiedPremises 로. 설계 대안: 더 단순하거나 기존 패턴인 구현이 있으면 그 이슈 suggestion 에 적는다.`
-const craftLine = !craftOn ? '' :
-  `\n[craft 축 — 이 렌즈 전용] ${CRAFT_AXES.join(' · ')} — 축마다 axisCoverage 에 1행(${AXIS_VOCAB}, note 에 근거)을 쓴다. ${GAP_NOTE}` +
+// craft 축 — arch 렌즈에만(structuralLine 과 같은 이유 — modules/review-structural-axes.md §2·§6)
+const craftLine =
+  `\n[craft 축 — 이 렌즈 전용] ${CRAFT_AXES.join(' · ')} — 축마다 axisCoverage 에 1행(finding · none · gap · not_applicable, note 에 근거)을 쓴다. gap=판정 못 함(근거 · 입력 부족) — none(봤는데 없음)과 다르다. ` +
   `craft 발견에는 craftAxis 를 단다. severity: ruleRef 가 프로젝트 규칙을 인용할 때만 minor 이상, 그 밖 craft 지적은 suggestion 까지.` +
   (input.projectRulesPath
     ? `\n[프로젝트 규칙 — 이 렌즈 전용] ${input.projectRulesPath} (Read — 검증을 통과한 규칙 레코드. ruleRef 는 그 레코드 id)`
@@ -445,94 +386,33 @@ function craftSummary(issueList, archResult) {
     missingAxes: CRAFT_AXES.filter(ax => !seen.has(ax)),
   }
 }
-// 판별 방법 필드 (F-072) — ⛔ 기본 on(false 로 끈다). 이슈 항목(discoveryAxis · evidence 를 가진 객체)마다 oracle 을 필수로 더한 **사본**을 만든다.
-const oracleOn = !(input.oracleField === false || input.oracleField === 'false')
-const ORACLE_PROP = { type: 'string', description: '판별 방법 — 무엇을 보면 이 주장이 참·거짓으로 갈리는가. 코드로 확정되면 그 path:line, 런타임·시각 관측이 필요하면 무엇을 어떻게 볼지(시뮬레이터 · 로그 · 스크린샷). 모르면 "판별 방법 미상" 이라 쓴다' }
-function withOracle(schema) {
-  if (!oracleOn) return schema
-  const copy = JSON.parse(JSON.stringify(schema))
-  ;(function walk(n) {
-    if (!n || typeof n !== 'object') return
-    if (Array.isArray(n.required) && n.required.includes('discoveryAxis') && n.properties && n.properties.evidence) {
-      if (!n.required.includes('oracle')) n.required.push('oracle')
-      n.properties.oracle = ORACLE_PROP
-    }
-    for (const v of Object.values(n)) walk(v)
-  })(copy)
-  return copy
-}
-// 근거 꼴 (F-775) — ⛔ 기본 on(false 로 끈다). 이슈 항목 evidence 설명을 병합기가 대조하는 꼴로 바꾼 **사본**을 만든다(원 설명은 앞에 그대로 둔다).
-//    렌즈가 출처를 '이야기하는 파일' 로 적거나 코드를 줄여 적으면 병합기는 글자를 못 찾아 hold 한다(PR 사본 재생: 근거 hold 23/32).
-const evidenceFormOn = !(input.evidenceForm === false || input.evidenceForm === 'false')
-const EVIDENCE_FORM = '실제 diff/파일 인용 — 추측 금지. 병합기가 글자 그대로 대조한다: 인용마다 바로 앞에 그 글자가 든 파일의 `path:line`' +
-  '(diff 줄 번호나 이야기하는 다른 파일이 아니다) · 백틱 안은 그 파일 원문 그대로(한 줄이나 붙은 줄 — 줄이거나 합치거나 고치지 않는다 · ' +
-  '떨어진 두 조각은 … 로 순서대로). 심볼 이름 · 검색 패턴 · 요약은 백틱 밖 맨 글로'
-function withEvidenceForm(schema) {
-  if (!evidenceFormOn) return schema
-  const copy = JSON.parse(JSON.stringify(schema))
-  ;(function walk(n) {
-    if (!n || typeof n !== 'object') return
-    if (Array.isArray(n.required) && n.required.includes('discoveryAxis') && n.properties && n.properties.evidence)
-      n.properties.evidence = Object.assign({}, n.properties.evidence, { description: EVIDENCE_FORM })
-    for (const v of Object.values(n)) walk(v)
-  })(copy)
-  return copy
-}
-// 재고지 줄의 키 목록 — withOracle 과 같은 규칙(이슈 항목이면 oracle 을 더한다 · 동치는 tests/workflows/cross-required-fields.js 가 보낸 스키마와 대조)
-const oracleKeys = keys => oracleOn && keys.includes('discoveryAxis') && !keys.includes('oracle') ? [...keys, 'oracle'] : keys
-// 교차 스테이지 필수 필드 재고지 (S17) — ⛔ 기본 on(false 로 끈다). 켜면 Stage 2 프롬프트에 additions 항목의 required 키를 **스키마에서 읽어** 적는다.
-//    키 목록을 여기 박지 않는다 — 스키마가 바뀌면 재고지 문구가 저절로 따라간다. ⛔ oracleKeys 를 지난다 — 원본 상수 그대로면 보내는 사본(withOracle)의 oracle 이 빠진다. 교차 워커가 additions 에 required 필드를
-//    빠뜨려 스키마 재출력이 났다(4/18 run).
-const crossRequiredOn = !(input.crossRequiredFields === false || input.crossRequiredFields === 'false')
-const crossRequiredLine = !crossRequiredOn ? '' :
-  `\n[필수 필드 — additions] 새 항목마다 ${oracleKeys(CrossReviewSchema.properties.additions.items.required).join(' · ')} 를 모두 채운다(스키마 required — 하나라도 빠지면 출력이 거부돼 다시 쓰게 된다)`
-// 교차 delta 응답 (S19b) — ⛔ 기본 on('full' 이면 끈다). 켜면 교차 스키마를 CrossDeltaSchema 로 바꾸고 응답 모양을 한 줄로 알린다.
-const crossDeltaOn = input.crossOutput !== 'full'
-const crossSchema = crossDeltaOn ? CrossDeltaSchema : CrossReviewSchema
-const crossDeltaLine = !crossDeltaOn ? '' :
+// 교차 스테이지 필수 필드 재고지 (S17) — Stage 2 프롬프트에 additions 항목의 required 키를 **스키마에서 읽어** 적는다.
+//    키 목록을 여기 박지 않는다 — 스키마가 바뀌면 재고지 문구가 저절로 따라간다(tests/workflows/cross-required-fields.js).
+//    교차 워커가 additions 에 required 필드를 빠뜨려 스키마 재출력이 났다(4/18 run).
+const crossRequiredLine =
+  `\n[필수 필드 — additions] 새 항목마다 ${CrossDeltaSchema.properties.additions.items.required.join(' · ')} 를 모두 채운다(스키마 required — 하나라도 빠지면 출력이 거부돼 다시 쓰게 된다)`
+const crossDeltaLine =
   `\n[응답 모양 — delta] 위 목록에서 확인한 id 를 전부 reviewedIds 에 적는다. 동의는 reviewedIds 에만 두고 따로 쓰지 않는다. ` +
   `조정은 adjustments(id · newSeverity · note), 기각(false_positive)은 rejections(id · note — 실측 인용 필수)에 쓴다. 동의한 항목을 다시 서술하지 않는다.`
-// 발견 단계 후보 보존 (S16b) — ⛔ 기본 on(false 로 끈다). 켜면 OVERRIDE 의 조기 필터 문장과 이슈 스키마의 confidence 설명을 **사본에서만** 바꾼다.
-//    원본 상수는 그대로라 꺼지면 여섯 콜 모두 기준과 바이트 단위로 같다. 스키마 쪽 문구는 스키마에서 읽는다(두 번 박지 않는다).
-//    그 설명은 참조로 네 스키마(Stage 1 · ArchCraft · 교차 additions · counter missedIssues)에 퍼져 있어 콜마다 사본을 만든다.
-//    낮은 확신도 후보의 게시 여부는 병합이 정한다 — scripts/review_merge.py (MergeContract §10 게시 등급).
-const lowConfOn = !(input.preserveLowConfidence === false || input.preserveLowConfidence === 'false')
-const EARLY_FILTER_DESC = PeerReviewSchema.properties.issues.items.properties.confidence.description
-const LENS_OVERRIDE = !lowConfOn ? OVERRIDE : OVERRIDE.replace('confidence 80 미만은 보고하지 않는다. ',
-  '[후보 보존] confidence 는 0-100 값으로 달되 낮다고 빼지 않는다 — 게시 여부는 병합이 정한다. ')
-const lensSchema = schema => withSlots(withEvidenceForm(withOracle(!lowConfOn ? schema :
-  JSON.parse(JSON.stringify(schema).split(EARLY_FILTER_DESC).join('0-100 — 낮아도 보고한다(게시 등급은 병합이 정한다)')))))
-// 점검 카탈로그 (round 2 S19) — 기본 on(이 워크플로의 옵션 묶음). 카탈로그 본문은 agents/review-counter.md(매 spawn 주입)에 있고 여기는
-//    적용 결과 칸만 counter 스키마 **사본**에 붙인다 — false 면 콜 입력이 기준과 바이트 단위로 같다. 항목에 severity · evidence 를 두지 않는다
-const catalogOn = !(input.catalogHits === false || input.catalogHits === 'false')
-const CATALOG_HITS = { type: 'array', description: '점검 카탈로그 중 해당한 항목', items: { type: 'object', required: ['catalogId', 'target', 'verdict'],
-  properties: { catalogId: { type: 'string' }, target: { type: 'string' }, verdict: { type: 'string', enum: ['hit', 'clear', 'unchecked'] } } } }
-const withCatalog = s => {
-  if (!catalogOn) return s
-  const c = JSON.parse(JSON.stringify(s))
-  c.required = [...c.required, 'catalogHits']
-  c.properties.catalogHits = CATALOG_HITS
-  return c
-}
-const catalogLine = !catalogOn ? '' :
+const catalogLine =
   '\n[점검 카탈로그] 에이전트 정의의 점검 카탈로그를 이 diff 에 대 보고 해당 항목마다 catalogHits(catalogId · target · verdict)에 적는다 — hit 는 반론 · 누락 발견으로도 낸다.'
 
 // ════════ Stage 1: 독립 병렬 리뷰 (3-Model — Round 1 독립성) ════════
 phase('Stage 1: arch/quality/correctness 독립 리뷰')
 const [arch, quality, correctness] = await parallelWithRetry([
   () => callAgent(
-    `${LENS_OVERRIDE}\n[역할] 아키텍처 리뷰어(review-arch 렌즈) — 설계 결정·레이어 위반·확장성\n${TARGET}${structuralLine}${craftLine}${targetArchLine}\n` +
+    `${OVERRIDE}\n[역할] 아키텍처 리뷰어(review-arch 렌즈) — 설계 결정·레이어 위반·확장성\n${TARGET}${structuralLine}${craftLine}${targetArchLine}\n` +
     `[목표] 아키텍처 관점 issues (id는 A1, A2...) + strengths(max3) + overall_assessment. 각 issue에 evidence 인용 + origin.${slotsLine}`,
-    { label: 'stage1-arch', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: lensSchema(craftOn ? ArchCraftSchema : PeerReviewSchema) }),
+    { label: 'stage1-arch', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: ArchCraftSchema }),
   () => callAgent(
-    `${LENS_OVERRIDE}\n[역할] 품질 리뷰어(review-quality 렌즈) — 코드 품질·dead code·성능·일관성\n${TARGET}\n` +
+    `${OVERRIDE}\n[역할] 품질 리뷰어(review-quality 렌즈) — 코드 품질·dead code·성능·일관성\n${TARGET}\n` +
     `[목표] 품질 관점 issues (id는 Q1, Q2...) + strengths(max3) + overall_assessment. 각 issue에 evidence 인용 + origin.${slotsLine}`,
-    { label: 'stage1-quality', agentType: 'fz:review-quality', model: 'opus', effort: EFFORT, schema: lensSchema(PeerReviewSchema) }),
+    { label: 'stage1-quality', agentType: 'fz:review-quality', model: 'opus', effort: EFFORT, schema: PeerReviewSchema }),
   () => callAgent(
-    `${LENS_OVERRIDE}\n[역할] 정확성 리뷰어(review-correctness 렌즈) — 요구사항 충족·로직 정확성·엣지 케이스\n${TARGET}\n` +
+    `${OVERRIDE}\n[역할] 정확성 리뷰어(review-correctness 렌즈) — 요구사항 충족·로직 정확성·엣지 케이스\n${TARGET}\n` +
     `[목표] 정확성 관점 issues (id는 C1, C2...) + strengths(max3) + overall_assessment. 각 issue에 evidence 인용 + origin. ` +
     `함수 제거/책임 이전 감지 시 base 원본(prefetch)과 대조 — 원본 책임이 어디로 이전됐는지 추적.${slotsLine}`,
-    { label: 'stage1-correctness', agentType: 'fz:review-correctness', model: 'opus', effort: EFFORT, schema: lensSchema(PeerReviewSchema) }),
+    { label: 'stage1-correctness', agentType: 'fz:review-correctness', model: 'opus', effort: EFFORT, schema: PeerReviewSchema }),
 ])
 if (!arch && !quality && !correctness) { fallbackCount += 1; return { mode: 'fallback', reason: 'stage1 all null', metrics: metrics(0) } }
 if (!arch || !quality || !correctness) log('WARN stage1 일부 null — 단독 진행 (해당 렌즈 결측)')
@@ -554,7 +434,7 @@ const reviews = [
 phase('Stage 2: 교차 severity 조정 (arch·quality 가 서로 + correctness 를 본다)')
 let archOnPeers = null
 let qualityOnPeers = null
-let crossCoverage = null   // crossOutput='delta' 일 때만 — 렌즈별 reviewedIds 누락 id(null = 렌즈 결손)
+let crossCoverage = null   // 렌즈별 reviewedIds 누락 id(null = 렌즈 결손)
 if (arch && quality) {
   const correctnessIssues = correctness ? correctness.issues : []
   const peersOf = (own) => [].concat(own === 'arch' ? quality.issues : arch.issues, correctnessIssues)
@@ -564,25 +444,23 @@ if (arch && quality) {
     : ''
   const cross = await parallel([
     () => callAgent(
-      `${LENS_OVERRIDE}\n[역할] 아키텍처 리뷰어 — 교차 조정\n${TARGET}\n[상대 issues] ${peerFor('arch')}${cnote}\n` +
+      `${OVERRIDE}\n[역할] 아키텍처 리뷰어 — 교차 조정\n${TARGET}\n[상대 issues] ${peerFor('arch')}${cnote}\n` +
       `[목표] 각 issue의 아키텍처 함의로 severity 조정(adjust+newSeverity)/동의(agree)/기각(false_positive — 실측 인용 필수). 놓친 아키텍처 issue는 additions(id A-X)로.${crossRequiredLine}${crossDeltaLine}`,
-      { label: 'stage2-arch-on-peers', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: lensSchema(crossSchema) }),
+      { label: 'stage2-arch-on-peers', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: CrossDeltaSchema }),
     () => callAgent(
-      `${LENS_OVERRIDE}\n[역할] 품질 리뷰어 — 교차 보충\n${TARGET}\n[상대 issues] ${peerFor('quality')}${cnote}\n` +
+      `${OVERRIDE}\n[역할] 품질 리뷰어 — 교차 보충\n${TARGET}\n[상대 issues] ${peerFor('quality')}${cnote}\n` +
       `[목표] 각 issue의 품질/성능 영향 보충으로 verdict 반환. 놓친 품질 issue는 additions(id Q-X)로.${crossRequiredLine}${crossDeltaLine}`,
-      { label: 'stage2-quality-on-peers', agentType: 'fz:review-quality', model: 'opus', effort: EFFORT, schema: lensSchema(crossSchema) }),
+      { label: 'stage2-quality-on-peers', agentType: 'fz:review-quality', model: 'opus', effort: EFFORT, schema: CrossDeltaSchema }),
   ])
   archOnPeers = cross[0]
   qualityOnPeers = cross[1]
-  if (crossDeltaOn) {
-    const a = expandCrossDelta(archOnPeers, peersOf('arch').map(f => f.id))
-    const q = expandCrossDelta(qualityOnPeers, peersOf('quality').map(f => f.id))
-    archOnPeers = a.result
-    qualityOnPeers = q.result
-    crossCoverage = { arch: a.missing, quality: q.missing }
-    const lost = [a.missing, q.missing].filter(Boolean).reduce((n, m) => n + m.length, 0)
-    if (lost) log(`WARN 교차 delta — reviewedIds 에 없는 상대 id ${lost}건 (unreviewed 로 남긴다)`)
-  }
+  const a = expandCrossDelta(archOnPeers, peersOf('arch').map(f => f.id))
+  const q = expandCrossDelta(qualityOnPeers, peersOf('quality').map(f => f.id))
+  archOnPeers = a.result
+  qualityOnPeers = q.result
+  crossCoverage = { arch: a.missing, quality: q.missing }
+  const lost = [a.missing, q.missing].filter(Boolean).reduce((n, m) => n + m.length, 0)
+  if (lost) log(`WARN 교차 delta — reviewedIds 에 없는 상대 id ${lost}건 (unreviewed 로 남긴다)`)
   if (archOnPeers) archOnPeers.additions = archOnPeers.additions.map(f => ({ ...f, id: `XA:${f.id}` }))
   if (qualityOnPeers) qualityOnPeers.additions = qualityOnPeers.additions.map(f => ({ ...f, id: `XQ:${f.id}` }))
   if (!archOnPeers || !qualityOnPeers) log('WARN stage2 부분 null — 해당 측 조정 미반영')
@@ -595,10 +473,10 @@ const allIssues = []
   .concat(archOnPeers ? archOnPeers.additions : [], qualityOnPeers ? qualityOnPeers.additions : [])
 const allStrengths = [].concat(arch ? arch.strengths : [], quality ? quality.strengths : [], correctness ? correctness.strengths : [])
 const counter = await callAgent(
-  `${LENS_OVERRIDE}\n[역할] 반론자(review-counter 렌즈) — Devil's Advocate\n${TARGET}\n` +
+  `${OVERRIDE}\n[역할] 반론자(review-counter 렌즈) — Devil's Advocate\n${TARGET}\n` +
   `[issues] ${JSON.stringify(allIssues)}\n[strengths(정상/우수 판정)] ${JSON.stringify(allStrengths)}\n` +
   `[목표] (1) 각 issue를 실측 재검증 — 과장/오독이면 refute + 인용. (2) strengths에 "정말 문제 없나?" 반례 탐색 — 반례 발견 시 missedIssues(id CT-X)로. 라인 인용 오류를 특히 의심.${catalogLine}`,
-  { label: 'stage3-counter', agentType: 'fz:review-counter', model: 'opus', effort: EFFORT, schema: withCatalog(lensSchema(CounterSchema)) })
+  { label: 'stage3-counter', agentType: 'fz:review-counter', model: 'opus', effort: EFFORT, schema: CounterSchema })
 if (!counter) log('WARN counter null — DA 패스 미수행 (issues 원판정 유지)')
 
 // ════════ 병합 — 스크립트 binary 규칙 (id-기반 verdict 반영. Confidence Matrix/투표는 Lead) ════════
@@ -640,10 +518,8 @@ const dist = {
   // 구조 축 주입 여부 — structuralContext는 optional이라 누락 시 에러 없이 꺼진다. 반환값으로 판별 가능하게 남긴다.
   structuralAxes: !!input.structuralContext,
 }
-if (craftOn) {
-  dist.craftAxes = craftSummary(mergedIssues, arch)
-  log(`craft 축 — ${CRAFT_AXES.map(ax => `${ax} ${dist.craftAxes.counts[ax]}`).join(' / ')} · axisCoverage ${dist.craftAxes.axisCoverage ? dist.craftAxes.axisCoverage.length + '행' : '⛔없음'}${dist.craftAxes.missingAxes.length ? ` · ⛔빠진 축 ${dist.craftAxes.missingAxes.join('·')}` : ''}`)
-}
+dist.craftAxes = craftSummary(mergedIssues, arch)
+log(`craft 축 — ${CRAFT_AXES.map(ax => `${ax} ${dist.craftAxes.counts[ax]}`).join(' / ')} · axisCoverage ${dist.craftAxes.axisCoverage ? dist.craftAxes.axisCoverage.length + '행' : '⛔없음'}${dist.craftAxes.missingAxes.length ? ` · ⛔빠진 축 ${dist.craftAxes.missingAxes.join('·')}` : ''}`)
 log(`issues ${mergedIssues.length}건 — critical ${dist.critical} / major ${dist.major} / minor ${dist.minor} / suggestion ${dist.suggestion} / FP·refute 플래그 ${dist.fpFlagged} / 판정갈림 ${dist.contested} / 구조축 ${dist.structuralAxes ? 'ON' : '⛔OFF'} (최종 투표·Matrix는 Lead)`)
 
 // stagesCompleted = 완전 완주 stage 수 (stage2 미완주+stage3 완주 시 오보고 방지)
@@ -659,9 +535,9 @@ return {
   reviews,          // 원본 per-agent (strengths/overall_assessment 포함)
   issues: mergedIssues,
   crossAdjustments: { archOnPeers, qualityOnPeers },
-  ...(crossDeltaOn ? { crossCoverage } : {}),   // ⛔ 기본(delta)은 crossCoverage 를 더한다 — 'full'(롤백)이면 반환 모양이 기준과 같다
+  crossCoverage,
   strengthChallenges,  // counter의 strength 반례 (Lead 판정 입력)
-  ...(catalogOn ? { catalogHits: counter && Array.isArray(counter.catalogHits) ? counter.catalogHits : [] } : {}),   // false 면 반환 모양이 기준과 같다
+  catalogHits: counter && Array.isArray(counter.catalogHits) ? counter.catalogHits : [],
   distribution: dist,
   inputEcho: { intentContext: input.intentContext },   // 받은 글 그대로 — 깊은 실행 Curate · render 의 intent_echo_ok 입력
   metrics: metrics(stagesCompleted),  // Lead가 experiment-log §5.7 fz-peer-review 테이블 기록

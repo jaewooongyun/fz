@@ -24,7 +24,7 @@ risk.json `runtime_axes`(onChange · @State 캡처 · 제스처 · 상태 전환
 
 ## 5. 판정 한계 칸 (렌더러가 그린다)
 
-판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` = Workflow 반환 `reviews[].unverifiedPremises` 에 렌즈 이름(`lens`)을 달아 그대로(`judgmentSlots` 기본 on · F-448) · `axisCoverage` = `merged.json` 의 `axisCoverage` 그대로(gap = 판정 안 함 · F-514 · F-559) · 외부 렌즈(GPT)가 낸 이슈의 `alternatives` · `recommended` 는 원문 그대로 그 issue 에(추천을 다른 말로 바꾸면 렌더러가 거부한다 · F-115) · `--no-curate` 로 렌더할 때 Lead 가 판단으로 뺀 관찰은 `dismissed[{id, what, reason}]` — 리포트 `## Lead 기각 — 의도 확인 후보` 와 synthesized-issues.json disposition exclude + 사유로 남는다(F-517) · 큐레이션 경로(기본)는 후보로 올린 것을 `excluded` 로, 후보로 올리기 전에 기각한 것을 기본 실행의 Lead 입력 `observations[]`(SKILL.md § 기본 — Lead 와 다른 눈)로 남긴다 — 병합이 그 관찰을 exclude 후보로 싣고 커버리지가 `excluded` 처분을 요구한다(F-643)
+판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` = Workflow 반환 `reviews[].unverifiedPremises` 에 렌즈 이름(`lens`)을 달아 그대로(F-448) · `axisCoverage` = `merged.json` 의 `axisCoverage` 그대로(gap = 판정 안 함 · F-514 · F-559) · 외부 렌즈(GPT)가 낸 이슈의 `alternatives` · `recommended` 는 원문 그대로 그 issue 에(추천을 다른 말로 바꾸면 렌더러가 거부한다 · F-115) · `--no-curate` 로 렌더할 때 Lead 가 판단으로 뺀 관찰은 `dismissed[{id, what, reason}]` — 리포트 `## Lead 기각 — 의도 확인 후보` 와 synthesized-issues.json disposition exclude + 사유로 남는다(F-517) · 큐레이션 경로(기본)는 후보로 올린 것을 `excluded` 로, 후보로 올리기 전에 기각한 것을 기본 실행의 Lead 입력 `observations[]`(SKILL.md § 기본 — Lead 와 다른 눈)로 남긴다 — 병합이 그 관찰을 exclude 후보로 싣고 커버리지가 `excluded` 처분을 요구한다(F-643)
 
 ## 6. 카드 판정 전 확인
 

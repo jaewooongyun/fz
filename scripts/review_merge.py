@@ -110,7 +110,7 @@ CRAFT_AXES = ("idiom", "naming", "architecture", "ui_structure", "placement", "d
 AXIS_RANK = {"finding": 3, "found": 3, "gap": 2, "none": 1, "not_applicable": 0}
 AXIS_NAME = {3: "finding", 2: "gap", 1: "none", 0: "not_applicable"}
 RULE_UNSOURCED = "rule-unsourced"         # 병합이 다는 한정(F-768) — 렌즈 스키마(workflows/peer-review.js LIMITS_PROP)에는 없다
-LIMIT_KINDS = ("final-state-ok", "premise-island", "weak-evidence", RULE_UNSOURCED)   # 하나라도 있으면 severity 상한 suggestion(F-178 · 워크플로 judgmentSlots 의 limits)
+LIMIT_KINDS = ("final-state-ok", "premise-island", "weak-evidence", RULE_UNSOURCED)   # 하나라도 있으면 severity 상한 suggestion(F-178 · 워크플로 이슈 스키마의 limits)
 # 근거 hold 사유(C-8 summary.holdReasons) — 정의는 머리말 'hold 사유'
 HOLD_REASONS = ("notInHunk", "pathNotInDiff", "pathUnresolved", "quoteMismatch", "headFileMissing", "headLineMismatch", "baseQuoteMismatch",
                 "evidenceDocQuote", "noQuote")

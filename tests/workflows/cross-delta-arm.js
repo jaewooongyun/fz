@@ -1,16 +1,16 @@
-// 교차 delta arm (S19b) — args.crossOutput='delta' 에서 교차 워커가 동의를 id 로만 내도 병합 판정이 full 과 같다.
+// 교차 delta 응답 (S19b) — 교차 워커가 동의를 id 로만 내도 판정 하나하나가 병합 결과에 그대로 닿는다.
 //
-// ⛔ 병합 코드는 바뀌지 않는다 — PURE:cross-delta 의 expandCrossDelta 가 delta 를 full 모양으로 편다. 이 테스트는 두 층을 본다.
-//    ① 펴기 함수 단위 판정(peer-review 원본 블록을 추출해 실행)
-//    ② 워크플로를 harness 로 full · delta 각각 돌려 판정이 같다(peer-review)
-// ⛔ 동치 범위: 판정 필드(finalSeverity · crossVerdict · crossSeverity · 갈린 판정 목록 · counterVerdict)와 adjust · false_positive 의 note.
-//    agree 의 note 는 delta 가 버린다(출력을 줄이는 몫) — 비교하지 않는다.
+// ⛔ 이 테스트는 두 층을 본다.
+//    ① 펴기 함수 단위 판정(peer-review 의 PURE:cross-delta 블록을 추출해 실행)
+//    ② 워크플로를 harness 로 돌린 병합 판정 == 손으로 적은 기대표(peer-review)
+// ⛔ 보는 범위: 판정 필드(finalSeverity · crossVerdict · crossSeverity · 갈린 판정 목록 · counterVerdict)와 adjust · false_positive 의 note.
+//    agree 의 note 는 응답에 없다(출력을 줄이는 몫).
 // ⛔ reviewedIds 에서 빠진 id 는 agree 가 되면 안 된다 — unreviewed 로 남고 crossCoverage 에 보고된다(전수 확인 보존).
-// ⛔ FZ_WF_ROOT 로 기준 트리를 같은 셀로 돌리면 FAIL 줄이 나와야 한다(기준은 crossOutput 을 모른다).
+// ⛔ FZ_WF_ROOT 로 기준 트리를 같은 셀로 돌리면 FAIL 줄이 나와야 한다(기준에는 이 응답 꼴이 없다).
 'use strict'
 const fs = require('fs')
 const path = require('path')
-const { run } = require('../lib/wf_harness')
+const { ISSUE, lens, cross, runPeer } = require('../lib/peer_review_calls')
 
 const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
 const BEGIN = '>>> PURE:cross-delta'
@@ -57,81 +57,52 @@ if (orig) {
   check('펴기: 필드가 빠져도 throw 없이 편다(전부 missing)', !!e5 && !e5.threw && JSON.stringify(e5.missing) === '["a"]', JSON.stringify(e5))
 }
 
-// ── ③ harness 동치 ──
-const ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }
-const PR_ISSUE = (id, severity, file, line_range) => ({ id, file, line_range, severity, perspective: 'p', discoveryAxis: 'structure',
-  origin: 'regression', description: 'd', evidence: 'e', confidence: 90 })
-const adj = (id, verdict, newSeverity, note) => ({ id, verdict, newSeverity, note })
-
-// peer-review — 교차 입력: arch 는 Q:Q1 · Q:Q2 · C:C1, quality 는 A:A1 · C:C1 을 본다. C:C1 은 두 렌즈가 갈린다(contested)
-const PR = {
-  stage1: {
-    'stage1-arch': { issues: [PR_ISSUE('A1', 'major', 'F.swift', '10-20')], strengths: [], overall_assessment: 'o' },
-    'stage1-quality': { issues: [PR_ISSUE('Q1', 'minor', 'F.swift', '15-25'), PR_ISSUE('Q2', 'minor', 'G.swift', '5')], strengths: [], overall_assessment: 'o' },
-    'stage1-correctness': { issues: [PR_ISSUE('C1', 'major', 'H.swift', '1')], strengths: [], overall_assessment: 'o' },
-    'stage3-counter': { challenges: [], missedIssues: [] },
-  },
-  full: {
-    'stage2-arch-on-peers': { adjustments: [adj('Q:Q1', 'agree', undefined, 'arch 동의'), adj('Q:Q2', 'adjust', 'major', 'arch 조정'),
-      adj('C:C1', 'false_positive', undefined, 'arch 기각')], additions: [PR_ISSUE('X1', 'minor', 'K.swift', '3')] },
-    'stage2-quality-on-peers': { adjustments: [adj('A:A1', 'adjust', 'critical', 'quality 조정'), adj('C:C1', 'agree', undefined, 'quality 동의')], additions: [] },
-  },
-  delta: {
-    'stage2-arch-on-peers': { reviewedIds: ['Q:Q1', 'Q:Q2', 'C:C1'], adjustments: [{ id: 'Q:Q2', newSeverity: 'major', note: 'arch 조정' }],
-      rejections: [{ id: 'C:C1', note: 'arch 기각' }], additions: [PR_ISSUE('X1', 'minor', 'K.swift', '3')] },
-    'stage2-quality-on-peers': { reviewedIds: ['A:A1', 'C:C1'], adjustments: [{ id: 'A:A1', newSeverity: 'critical', note: 'quality 조정' }], rejections: [], additions: [] },
-  },
+// ── ② harness 병합 판정 ──
+const at = (id, severity, file, line_range) => ({ ...ISSUE, id, severity, file, line_range, discoveryAxis: 'structure' })
+// 교차 입력: arch 는 Q:Q1 · Q:Q2 · C:C1, quality 는 A:A1 · C:C1 을 본다. C:C1 은 두 렌즈가 갈린다(contested)
+const RESP = {
+  'stage1-arch': lens([at('A1', 'major', 'F.swift', '10-20')]),
+  'stage1-quality': lens([at('Q1', 'minor', 'F.swift', '15-25'), at('Q2', 'minor', 'G.swift', '5')]),
+  'stage1-correctness': lens([at('C1', 'major', 'H.swift', '1')]),
+  'stage2-arch-on-peers': cross({ reviewedIds: ['Q:Q1', 'Q:Q2', 'C:C1'], adjustments: [{ id: 'Q:Q2', newSeverity: 'major', note: 'arch 조정' }],
+    rejections: [{ id: 'C:C1', note: 'arch 기각' }], additions: [at('X1', 'minor', 'K.swift', '3')] }),
+  'stage2-quality-on-peers': cross({ reviewedIds: ['A:A1', 'C:C1'], adjustments: [{ id: 'A:A1', newSeverity: 'critical', note: 'quality 조정' }] }),
 }
-async function go(wf, fx, mode, extraArgs, patch) {
-  const table = Object.assign({}, fx.stage1, mode === 'delta' ? fx.delta : fx.full, patch || {})
-  const cross = []
-  const r = await run(path.join(ROOT, 'workflows', `${wf}.js`), {
-    args: Object.assign({}, ARGS, extraArgs, { crossOutput: mode === 'delta' ? 'delta' : 'full' }),   // ⛔ peer-review 기본이 delta(v4.42.0) — full 은 명시
-    responder: (prompt, opts) => {
-      if (/^stage2-/.test(opts.label)) cross.push({ prompt, schema: opts.schema })
-      return table[opts.label] ? JSON.parse(JSON.stringify(table[opts.label])) : null
-    },
-  })
-  const result = r.result || {}
-  return { result, cross, items: result.issues || result.findings || [] }
+// 위 응답에서 나와야 하는 판정 — 손으로 적었다(옛 전체 응답 경로로 돌린 결과와도 같음을 그 경로를 걷기 전에 확인했다 · 0.69.0)
+const WANT = [
+  { id: 'A:A1', severity: 'major', finalSeverity: 'critical', crossVerdict: 'adjust', crossSeverity: 'critical', counterVerdict: 'unchallenged', note: 'quality 조정' },
+  { id: 'C:C1', severity: 'major', finalSeverity: 'major', crossVerdict: 'contested', crossVerdicts: ['arch:false_positive:', 'quality:agree:'], counterVerdict: 'unchallenged' },
+  { id: 'Q:Q1', severity: 'minor', finalSeverity: 'minor', crossVerdict: 'agree', counterVerdict: 'unchallenged' },
+  { id: 'Q:Q2', severity: 'minor', finalSeverity: 'major', crossVerdict: 'adjust', crossSeverity: 'major', counterVerdict: 'unchallenged', note: 'arch 조정' },
+  { id: 'XA:X1', severity: 'minor', finalSeverity: 'minor', crossVerdict: 'unreviewed', counterVerdict: 'unchallenged' },
+]
+async function go(over) {
+  const { result, calls } = await runPeer(path.join(ROOT, 'workflows', 'peer-review.js'), {}, { ...RESP, ...over })
+  return { result: result || {}, cross: calls.filter(c => /^stage2-/.test(c.label)), items: (result && result.issues) || [] }
 }
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const decide = items => JSON.stringify(items.map(f => ({
   id: f.id, severity: f.severity, finalSeverity: f.finalSeverity, crossVerdict: f.crossVerdict, crossSeverity: f.crossSeverity,
   crossVerdicts: f.crossVerdicts && f.crossVerdicts.map(v => `${v.by}:${v.verdict}:${v.newSeverity || ''}`),
   counterVerdict: f.counterVerdict,
   note: f.crossVerdict === 'adjust' || f.crossVerdict === 'false_positive' ? f.crossNote : undefined,
-})).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)))
+})).sort(byId))
 const verdictOf = (o, id) => (o.items.find(f => f.id === id) || {}).crossVerdict
 const usesDelta = o => o.cross.length === 2 && o.cross.every(c => c.schema && c.schema.properties && c.schema.properties.reviewedIds && /\[응답 모양 — delta\]/.test(c.prompt))
 
-const CASES = [
-  { name: 'peer-review', wf: 'peer-review', fx: PR, args: {}, expect: ['adjust', 'agree', 'contested', 'unreviewed'], omit: ['stage2-arch-on-peers', 'Q:Q1'] },
-]
-
 ;(async () => {
-  for (const c of CASES) {
-    const full = await go(c.wf, c.fx, 'full', c.args)
-    const delta = await go(c.wf, c.fx, 'delta', c.args)
-    const seen = [...new Set(full.items.map(f => f.crossVerdict))].sort()
-    check(`${c.name}: full 결과에 판정 종류가 다 있다(동치가 공허하지 않다) — ${c.expect.join('·')}`,
-      JSON.stringify(seen) === JSON.stringify(c.expect), JSON.stringify(seen))
-    check(`${c.name}: full 은 delta 스키마 · 응답 모양 줄이 없고 crossCoverage 키도 없다`,
-      full.cross.length === 2 && !full.cross.some(x => x.schema && x.schema.properties && x.schema.properties.reviewedIds)
-      && !('crossCoverage' in full.result), JSON.stringify({ cross: full.cross.length, keys: Object.keys(full.result) }))
-    check(`${c.name}: delta 는 교차 두 콜에 delta 스키마 · 응답 모양 줄을 쓴다`, usesDelta(delta), `교차 ${delta.cross.length}콜`)
-    check(`${c.name}: delta 병합 판정 == full`, decide(delta.items) === decide(full.items), `\n    full  ${decide(full.items)}\n    delta ${decide(delta.items)}`)
-    check(`${c.name}: delta crossCoverage 누락 0`, !!delta.result.crossCoverage && delta.result.crossCoverage.arch.length === 0
-      && delta.result.crossCoverage.quality.length === 0, JSON.stringify(delta.result.crossCoverage))
+  const delta = await go()
+  check('delta 는 교차 두 콜에 delta 스키마 · 응답 모양 줄을 쓴다', usesDelta(delta), `교차 ${delta.cross.length}콜`)
+  check(`병합 판정 == 손으로 적은 기대 ${WANT.length}건`, decide(delta.items) === JSON.stringify(WANT), `\n    기대 ${JSON.stringify(WANT)}\n    실제 ${decide(delta.items)}`)
+  check('delta crossCoverage 누락 0', !!delta.result.crossCoverage && delta.result.crossCoverage.arch.length === 0
+    && delta.result.crossCoverage.quality.length === 0, JSON.stringify(delta.result.crossCoverage))
 
-    // 전수 확인 보존 — arch 가 reviewedIds 에서 id 하나를 빠뜨린다
-    const [label, gone] = c.omit
-    const dropped = JSON.parse(JSON.stringify(c.fx.delta[label]))
-    dropped.reviewedIds = dropped.reviewedIds.filter(id => id !== gone)
-    const miss = await go(c.wf, c.fx, 'delta', c.args, { [label]: dropped })
-    check(`${c.name}: reviewedIds 에서 빠진 ${gone} 은 agree 가 아니라 unreviewed · crossCoverage 에 보고`,
-      verdictOf(miss, gone) === 'unreviewed' && !!miss.result.crossCoverage && JSON.stringify(miss.result.crossCoverage.arch) === JSON.stringify([gone]),
-      JSON.stringify({ verdict: verdictOf(miss, gone), coverage: miss.result.crossCoverage }))
-  }
+  // 전수 확인 보존 — arch 가 reviewedIds 에서 id 하나를 빠뜨린다
+  const label = 'stage2-arch-on-peers', gone = 'Q:Q1'
+  const miss = await go({ [label]: { ...RESP[label], reviewedIds: RESP[label].reviewedIds.filter(id => id !== gone) } })
+  check(`reviewedIds 에서 빠진 ${gone} 은 agree 가 아니라 unreviewed · crossCoverage 에 보고`,
+    verdictOf(miss, gone) === 'unreviewed' && !!miss.result.crossCoverage && JSON.stringify(miss.result.crossCoverage.arch) === JSON.stringify([gone]),
+    JSON.stringify({ verdict: verdictOf(miss, gone), coverage: miss.result.crossCoverage }))
   console.log(`\n교차 delta arm ${fail ? '실패 ' + fail + '건' : '전건 통과'} (대상 ${path.relative(process.cwd(), ROOT) || '.'})`)
   process.exit(fail ? 1 : 0)
 })().catch(e => { console.log(`FAIL  실행 오류 — ${e.message}`); process.exit(1) })

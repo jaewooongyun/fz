@@ -49,7 +49,7 @@ Lead: Read(modules/review-structural-axes.md) → §3 축 + §4 경계 문구를
 
 비용(실측 기준): 축 블록 약 1,140자 → 1콜 주입 시 렌즈 셋 총량의 **약 0.2%**. 3콜 주입이면 0.6%.
 
-§6 craft 축(F~J)은 기본으로 함께 본다. fz-peer-review 의 깊은 실행에서 끄려면 `craftAxes:false` 를 주고 브리프에서 §6 을 뺀다(브리프는 Lead 가 조립해 Workflow 가 거르지 못한다 · v4.42.0). 규칙 레코드가 있으면 `projectRulesPath` 도 넘긴다.
+§6 craft 축(F~J)은 늘 함께 본다. 규칙 레코드가 있으면 `projectRulesPath` 도 넘긴다.
 
 ## 3. 축 5개
 
@@ -187,4 +187,4 @@ craft 축은 **결함이 아닌 솜씨**를 본다. 동작은 맞는데 이 프�
 - 규칙 레코드(`projectRulesPath` — `modules/project-rules.md`)를 `ruleRef` 로 인용할 때만 **minor 이상**이다
 - 규칙 없이 낸 craft 지적은 **suggestion 까지**다 — 취향을 결함처럼 올리지 않는다
 - 규칙 레코드가 없으면 워크플로가 "규칙 인용 지적 금지 — 코드 근거만" 줄을 넣는다
-- 축마다 `axisCoverage` 에 1행을 쓴다(`finding` · `none` · `not_applicable` · 판정 못 하면 `gap` — 워크플로 워커는 `judgmentSlots` 를 켠 경로의 스키마에만 이 값이 있다). `finding` 이 아니면 note 에 이유를 쓴다 — §3 머리의 "해당 없음도 이유를 쓴다" 와 같은 장치다
+- 축마다 `axisCoverage` 에 1행을 쓴다(`finding` · `none` · `not_applicable` · 판정 못 하면 `gap` — 워크플로 워커는 피어 리뷰 스키마에만 이 값이 있다). `finding` 이 아니면 note 에 이유를 쓴다 — §3 머리의 "해당 없음도 이유를 쓴다" 와 같은 장치다

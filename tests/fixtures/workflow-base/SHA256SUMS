@@ -1,8 +1,4 @@
-d12db6889e23be3e7d58dd7e706b06299d0e95f56aa0d72e302a8291350caa4b  default-off/workflows/discover-adversarial.js.base
-2c0bbf381abcc05d989e817bb4de296a000c0a5596c8ed0449fa66761e5b2f6a  default-off/workflows/peer-review.js.base
-1a84f413cb482c04a96e2d447b797b06ff66bb18de04bee3d929fd4c98ee18cc  default-off/workflows/plan-lean.js.base
-7e88bb3e78def7304ccd9cb1c4c9a8e846d0f0dcfa064074a66cb443c1bc4b01  default-off/workflows/search-cross-verify.js.base
 774709970bc594eb825f410c3c67c4cdcb2fec90666208f8dda1ea3c320a1a87  effort-arg/workflows/discover-adversarial.js.base
-0e47bdd7688bd986ad956f4ddf21805fcd9769f05f5867696839bbb0daa14c0a  effort-arg/workflows/peer-review.js.base
+8844535d521fe584550aefa4f166bd457781f8517459750fb9814b7fe086270f  effort-arg/workflows/peer-review.js.base
 f31dc90a0bfd88e9bc36a7c284076268ad4279ec93ad2fef6a969825775c83a3  effort-arg/workflows/plan-lean.js.base
 530176ab8b7a0661a162c82af6dd01c40172dc9c0a28064e7bd3ecfe189f2f7b  effort-arg/workflows/search-cross-verify.js.base
