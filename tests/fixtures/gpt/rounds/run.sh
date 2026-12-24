@@ -22,7 +22,7 @@
 #                           실제로 돌리면 원장에 guide-plan/verify 1라운드가 남는다
 #   prompt-no-anchor        gpt-skills/**/*.md · templates/**/* · modules/fz-gpt-*.md 에 '이전 지적' 0줄 — 반영 대조는 Lead 몫(F-508) ·
 #                           양성 대조: 같은 수집 · 같은 판정 함수로 'gpt-call.sh' 1줄 이상
-#   default-independent     fz-plan full 2.7 이 플래그 없이 독립 플랜을 띄운다(계열 plan · 끄기 --no-gpt-independent · opt-in 0) ·
+#   default-independent     fz-plan full 2.7 이 플래그 없이 독립 플랜을 띄운다(계열 plan · 켜고 끄는 플래그 0) ·
 #                           tests/fixtures/plan-wiring/parallel-arms 러너가 그대로 통과한다
 #   anchor-warn-gate        2라운드 verify 프롬프트에 앞 라운드 처분 대조 지시가 있으면 정문 stderr 'GPT-ROUNDS-WARN: anchored-recheck'
 #                           (거부 아님 — CLI 는 돈다) · 1라운드의 같은 지시는 경고하지 않는다(F-822)
@@ -579,7 +579,7 @@ for p in pages:
     except OSError as e:
         why.append("%s 를 읽지 못했다(%s)" % (os.path.relpath(p, root), type(e).__name__))
 lines = text.get(pages[0], "").split("\n")
-OPTIN = re.compile(r"(?<!no-)--gpt-independent")
+FLAG = re.compile(r"--(?:no-)?gpt-independent")
 launch = [ln for ln in lines if re.search(r"gpt-call\.sh[\"']?\s+independent-plan\s+--", ln)]
 if len(launch) != 1:
     why.append("2.7 독립 플랜 기동 줄이 %d개다(1 이어야 한다)" % len(launch))
@@ -587,17 +587,12 @@ else:
     ln = launch[0]
     if "FZ_GPT_ARTIFACT=plan" not in ln[:ln.find("gpt-call.sh")]:
         why.append("기동 줄에 FZ_GPT_ARTIFACT=plan 이 없다")
-    if "기본 off" in ln or OPTIN.search(ln):
+    if "기본 off" in ln:
         why.append("기동 줄이 아직 opt-in 이다")
-    if "--no-gpt-independent" not in ln:
-        why.append("기동 줄에 끄는 플래그(--no-gpt-independent)가 없다")
-optin = ["%s:%d" % (os.path.relpath(p, root), i) for p, t in text.items()
-         for i, ln in enumerate(t.split("\n"), 1) if OPTIN.search(ln)]
-if optin:
-    why.append("opt-in 플래그 --gpt-independent 가 남았다: " + ", ".join(optin[:4]))
-hint = next((ln for ln in lines if ln.startswith("argument-hint:")), "")
-if "--no-gpt-independent" not in hint:
-    why.append("argument-hint 에 --no-gpt-independent 가 없다")
+flags = ["%s:%d" % (os.path.relpath(p, root), i) for p, t in text.items()
+         for i, ln in enumerate(t.split("\n"), 1) if FLAG.search(ln)]
+if flags:
+    why.append("독립 플랜을 켜고 끄는 플래그가 남았다: " + ", ".join(flags[:4]))
 print(("FAIL " + " · ".join(why)) if why else "PASS")
 PY
   res="$(head -1 "$T/indep.out" 2>/dev/null)"
@@ -613,7 +608,7 @@ PY
   else
     add "parallel-arms 러너가 없다(tests/fixtures/plan-wiring/parallel-arms/run.sh)"
   fi
-  verdict default-independent "$WHY" "fz-plan full 2.7 이 플래그 없이 독립 플랜을 띄운다(계열 plan · 끄기 --no-gpt-independent · opt-in 문구 0) · parallel-arms 통과"
+  verdict default-independent "$WHY" "fz-plan full 2.7 이 플래그 없이 독립 플랜을 띄운다(계열 plan · 켜고 끄는 플래그 0) · parallel-arms 통과"
 }
 
 # ── anchor-warn-gate (F-822) ───────────────────────────────────────

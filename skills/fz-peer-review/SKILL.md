@@ -5,7 +5,7 @@ description: >-
   예: 팀원 PR 리뷰해줘, 피어리뷰, PR 검토 (비사용: 자기 코드 →fz-review, PR 해설 →fz-pr-digest)
 user-invocable: true
 disable-model-invocation: true
-argument-hint: "[PR번호 또는 브랜치명] [--gpt-independent | --no-gpt-independent] [--deep] [--post] [--render | --no-render] [--no-curate | --curate-only] [--explain [--light|--deep]]"
+argument-hint: "[PR번호 또는 브랜치명] [--deep] [--post] [--render | --no-render] [--no-curate | --curate-only] [--explain [--light|--deep]]"
 allowed-tools: >-
   mcp__plugin_fz_serena__find_symbol,
   mcp__plugin_fz_serena__get_symbols_overview,
@@ -42,7 +42,6 @@ metadata:
 /fz-peer-review feature/TKT-1234      # 브랜치 리뷰
 /fz-peer-review 123 --deep            # 깊은 실행 — 3-렌즈 + 상호 비판 + 반론
 /fz-peer-review 123 --post            # 인라인 라인 앵커로 리뷰 게시
-/fz-peer-review 123 --no-gpt-independent # GPT 독립 첫 패스 끔 — GPT challenger 로 (기본은 켬 · --gpt-independent 는 생략 가능)
 /fz-peer-review 123 --no-render          # 렌더 끔 — 리포트·코멘트를 직접 쓴다 (기본은 켬 · --render 는 생략 가능) · Curate 도 끈다
 /fz-peer-review 123 --no-curate          # Curate 끔 — 후보를 고르지 않고 렌더한다(옛 경로)
 /fz-peer-review 123 --explain         # 리뷰 후 해설 — 기능 흐름 + 동작↔코드 1:1 (Tutor, ~20-30K)
@@ -65,7 +64,7 @@ metadata:
 ## Prerequisites
 
 - 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` § 깊이 선택) (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
-- ⛔ **GPT 자리마다 직전**(독립 첫 패스(기본) · `--no-gpt-independent` 면 challenger · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나다. 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 가 대신한다(아래 § 새 Claude 눈). 호출에 모델·effort 를 적지 않는다
+- ⛔ **GPT 자리마다 직전**(독립 첫 패스 · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나다. 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 가 대신한다(아래 § 새 Claude 눈). 호출에 모델·effort 를 적지 않는다
 
 ## 참조
 
@@ -85,7 +84,7 @@ metadata:
 | `modules/review-structural-axes.md` | 구조 판정 5축 (fz-review 공유). ⛔ Analyze 전 **Read 후** §3+§4(+§6 craft — 이 스킬은 기본 · 롤백 때는 뺀다)를 `args.structuralContext`로 전달 — arch 렌즈에만 주입 |
 | `skills/arch-critic/SKILL.md` | 관점 1(Architecture Decision) + 관점 2(Extensibility) |
 | `skills/code-auditor/SKILL.md` | 관점 4(Decomposition) + 관점 5(Modern API) + 관점 6(Dependency) + 관점 7(Refactoring) |
-| GPT challenger 스킬 | 관점 3(Over-Engineering) + 관점 7 보조 + Devil's Advocate |
+| GPT challenger 스킬 | 깊은 실행의 DA · Curate 교차 판정(kind `peer-da`) |
 | `schemas/gpt_peer_review_schema.json` | GPT 응답 JSON 구조 |
 
 ## Step: Gather (컨텍스트 수집)
@@ -218,7 +217,7 @@ GOOD: 1,500줄 PR → 기본(Lead + 다른 눈 · 구조 신호면 구조 눈 �
 깊이에 따라 누가 보는지가 달라진다(`modules/peer-review-tiers.md` § 구성). 기본은 바로 아래 절이고, 깊은 실행은 그 뒤의 시퀀스를 따른다.
 
 ### 기본 — Lead 와 다른 눈
-- `modules/peer-review-tiers.md` § 기본 절차로 간다 + 다른 눈 — GPT 독립 첫 패스(아래 절 · `--no-gpt-independent` 면 challenger) 또는 새 Claude 눈. Gate 0 과 Workflow 시퀀스는 깊은 실행의 것이라 건너뛴다.
+- `modules/peer-review-tiers.md` § 기본 절차로 간다 + 다른 눈 — GPT 독립 첫 패스(아래 절) 또는 새 Claude 눈. Gate 0 과 Workflow 시퀀스는 깊은 실행의 것이라 건너뛴다.
 - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(행마다 Gate 4.9 `[관례 이탈]` · F-516) · risk.json `plugin_refs` 가 가리키는 `modules/plugin-refs.md` 항목(F-520)을 읽는다 — 읽지 않고 쓴 발견은 구조 축 · 형제 관례 · 플러그인 참조를 빠뜨린다
 - ⊕ **Lead 기각 관찰**(기본 실행 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` · `axisCoverage[{axis, status, note}]`(craft 6축 + §3 A~E) 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `curate/existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. GPT 를 못 썼어도 아래 § GPT 독립 첫 패스의 병합 줄을 `--gpt` 대신 `--gpt-unavailable` 로 부른다. 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
 
@@ -240,10 +239,9 @@ GOOD: 1,500줄 PR → 기본(Lead + 다른 눈 · 구조 신호면 구조 눈 �
 > ⛔ **깊은 실행 상세**(Workflow 시퀀스 · 에이전트 출력 스키마 · Evidence-Only Brief · 합치는 법):
 > `modules/peer-review-workflow.md`. 기본 실행은 Workflow 가 없어 **읽지 않는다**(GPT 는 아래 절).
 
-### GPT 독립 첫 패스 (기본 실행 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 로 끈다)
+### GPT 독립 첫 패스 (두 깊이 공통)
 - **Workflow 직전에** `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh peer-independent-review --evidence-root "${WORK_DIR}" --tier {5.5 에서 정한 숫자} --diff {review-surface.patch — 없으면 diff.patch} --base … --head … --deny "${WORK_DIR}" --repo {pr-tree.txt 경로} --deny {그 트리}/AI --deny {그 트리}/docs(있는 것만 · F-785) --requirement "${WORK_DIR}/review-perspective.md" --arm gpt --run-id peer --out-dir "${WORK_DIR}/gpt-independent" [--snapshot "${WORK_DIR}/target-ref"(있을 때)] [--pr-meta {pr-meta.json}] [--rules-index {원문 색인}]` 를 background 로 띄우고(정문이 GPT 전에 근거 폴더 결속(다르거나 없으면 10 · 못 읽으면 11)과 `check_evidence_slots.py --tier`(브리프 결속 포함)를 다시 본다 — 거부 10 · 11 이면 CLI 를 부르지 않았다 · 규칙 레코드 `projectRulesPath` 는 Workflow args 에만 — 런처에 넘기면 exit 11), 두 패스가 끝나면 `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {깊은 실행 = "${WORK_DIR}/workflow-result.json"(Workflow 반환 그대로) · 기본 = "${WORK_DIR}/review/lead-findings.json"} {--gpt "${WORK_DIR}/gpt-independent/gpt-{run}.json"({run} = 위 `--run-id` 값) · 못 썼으면 --gpt-unavailable "<사유>"} --diff {런처 --diff 와 같은 파일} --repo {git 루트} --sha {target sha} --base-tree "${WORK_DIR}/base" --evidence-dir "${WORK_DIR}/evidence" --out "${WORK_DIR}/merged.json"` 으로 합친다 — 두 깊이와 GPT 를 못 쓴 실행이 모두 이 한 줄을 쓴다(사유 글 = 런처가 10 ~ 17 로 끝났으면 `exit {n} — {note}` · 18 이면 `GPT 미사용 — {사유}` · ⛔ 병합본은 이 고정 경로 — Curate 후보 원본 · 없으면 렌더가 판정 불가로 멈춘다 · `--base-tree` 는 base 사본의 인용을 base 원문에서 확인하고, `--evidence-dir` 는 근거 문서에만 있는 인용을 확인으로 치지 않고 `evidenceDocQuote` 로 따로 센다 — `base/` 가 없는 실행이면 `--base-tree` 를 뺀다 · F-778 · 저장소를 못 읽으면 `--repo` · `--sha` 대신 `--tree {swarm-tree-<sha>}` — 트리가 없으면 hunk 밖 인용을 head 에서 대조하지 못한다 · F-765). 경로는 **플러그인 루트 기준**이고, Workflow 스크립트는 세션 working directory 밖이면 **사전 복사**한 경로로 부른다
 - ⛔ `review-perspective.md` 는 GPT 를 띄우기 전에 Lead 가 쓴다 — 원문 복사 절만(Gather 5.5 브리프 1 · `requirements.md` 전문 금지 · Claude 렌즈 `intentContext`(`intent-context.md`)와 같은 원천). 두 모델이 같은 관점을 받는다(입력 대칭 · F-762). ⛔ Claude 렌즈 발견 · Lead 가설 · 예상 결함은 넣지 않는다(InputHygiene 와 같은 금지 — 독립성). 규칙 원문이 없어도 구조 축(architecture · placement)은 판정한다 — 기준은 GPT 리뷰어 역할 스킬의 `When Project Guidelines Are Absent` 절과 `modules/project-rules.md` § 2
-- `--no-gpt-independent` 면 띄우지 않고 GPT challenger(`modules/peer-review-tiers.md` · `gpt-challenger-result.json`)를 쓴다 — 병합 없는 옛 경로다
 - 순서 · 거부(오염 · 실패 · stale) 규칙 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서. 깊은 실행의 GPT DA 는 병합 뒤다
 
 ### 새 Claude 눈 (기본 실행 · GPT 를 못 쓸 때 + 구조 신호)
@@ -398,7 +396,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 - `${WORK_DIR}/*-result.json` — 에이전트/GPT 원본 결과
 - ⊕ 기본으로(`--render` 생략 가능) 리포트·코멘트를 따로 쓰지 않는다 — 판정·문장만 `${WORK_DIR}/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review "${WORK_DIR}/review.json" --diff "${WORK_DIR}/diff.patch" --out-dir "${WORK_DIR}" --require-curation` 가 위 두 문서와 `payload.json` · `render-preview.json` 을 만든다(`--require-curation` 은 기본 경로 — `--no-curate` 일 때만 뺀다 · Curate 계약 위반이면 렌더가 파일 없이 멈춘다)(줄 앵커는 `skills/fz-peer-review/scripts/diff_anchors.py` · 입력 형식은 렌더러 머리말). ⛔ 위 두 문서를 손으로 다시 쓰지 않는다 — 렌더러 출력이 단일 출처다. `--no-render` 면 렌더러를 부르지 않고 두 문서를 직접 쓴다(옛 경로)
   - ⊕ 판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` · `axisCoverage` · 외부 렌즈의 `alternatives` · `recommended` · `dismissed` — 원천과 규칙은 `modules/peer-review-curate.md` § 5
-  - ⊕ 기존 스레드 대비 독립 발견(F-643): `curate/existing-threads.json` 에 diff 줄 스레드가 있으면 렌더러가 `merged-prethread.json`(스레드를 읽기 전 첫 병합본)과 대조해 `## 기존 스레드 대비 독립 발견`(스레드 id → 사전 후보 id | 관찰 id | 근접만 id | 없음 · 집계 줄)을 그린다 — 손으로 세지 않는다. 짝은 Curate 의 E5(duplicateOf = 그 스레드)다 — 같은 path ±3줄이어도 E5 짝이 없는 후보는 '근접만' 으로 따로 세고 독립 발견으로 치지 않는다(F-776). 고정본이 없거나 읽지 못하면 '셀 수 없음' 한 줄이다(challenger 경로 등 — 없음으로 세지 않는다) · 이 절은 리포트(로컬)에만 있고 게시 body 에서는 빠진다(내부 측정)
+  - ⊕ 기존 스레드 대비 독립 발견(F-643): `curate/existing-threads.json` 에 diff 줄 스레드가 있으면 렌더러가 `merged-prethread.json`(스레드를 읽기 전 첫 병합본)과 대조해 `## 기존 스레드 대비 독립 발견`(스레드 id → 사전 후보 id | 관찰 id | 근접만 id | 없음 · 집계 줄)을 그린다 — 손으로 세지 않는다. 짝은 Curate 의 E5(duplicateOf = 그 스레드)다 — 같은 path ±3줄이어도 E5 짝이 없는 후보는 '근접만' 으로 따로 세고 독립 발견으로 치지 않는다(F-776). 고정본이 없거나 읽지 못하면 '셀 수 없음' 한 줄이다(없음으로 세지 않는다) · 이 절은 리포트(로컬)에만 있고 게시 body 에서는 빠진다(내부 측정)
 
 #### --post 시 — 인라인 앵커 게시
 
@@ -433,7 +431,7 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 **Will Not**:
 - 코드를 직접 수정하지 않음 (리뷰만 수행)
 - 자기 코드 리뷰 (→ `/fz-review`)
-- GPT CLI 직접 호출 (→ 정문 `scripts/gpt-call.sh <kind>` 경유 — `modules/peer-review-tiers.md` § GPT Analyze 호출)
+- GPT CLI 직접 호출 (→ 정문 `scripts/gpt-call.sh <kind>` 경유 — § GPT 독립 첫 패스)
 - Safety/메모리/동시성 심층 분석 (→ CLAUDE.md `## Code Conventions` 위임)
 - ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로다.
 ## 에러 대응

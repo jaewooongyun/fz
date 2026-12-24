@@ -1444,7 +1444,7 @@ def self_test():
                ("usage", lambda m: os.path.join(rp, "CLAUDE.md") in m and "F-907" in m))
         own = os.path.join(t, "own-rules-tree"); os.makedirs(own); open(os.path.join(own, "CLAUDE.md"), "w").write("x\n")
         expect("f907-peer-da-own-rules-ok", lambda: resolve("peer-da", ["--cd", own] + da, env, cwd, reg=reg), ("ok", lambda p: p["argv"][2] == own))
-        expect("f907-unguarded-kind-unchanged", lambda: resolve("peer-challenger", ["--cd", rt] + da, env, cwd, reg=reg), ("ok",))
+        expect("f907-unguarded-kind-unchanged", lambda: resolve("adversarial", ["--cd", rt] + da, env, cwd, reg=reg), ("ok",))
         bad_guard = {"kinds": dict(reg["kinds"], **{"peer-da": dict(reg["kinds"]["peer-da"], cd_guard="nope")})}
         expect("f907-lint-cd-guard", lambda: lint(bad_guard), ("ok", lambda v: any("cd_guard" in x for x in v)))
         # launcher policy (R-06 · SC-2)

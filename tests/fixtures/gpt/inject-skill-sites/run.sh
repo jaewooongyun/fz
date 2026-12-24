@@ -49,7 +49,7 @@ def _crash(*exc):   # 판정기 고장은 3 — 미처리 예외의 기본 exit 
 sys.excepthook = _crash
 TREE, FROZEN, TMP = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 DOCS = ("skills/fz-modernize/SKILL.md", "modules/cross-validation.md", "modules/fz-gpt-subcommands-aux.md",
-        "modules/fz-gpt-subcommands-core.md", "modules/peer-review-tiers.md")
+        "modules/fz-gpt-subcommands-core.md")
 FLOOR = 7
 ROLE = re.compile(r'\b([A-Z_]*SKILL_PATH)=\$\(get_gpt_skill_path "([a-z-]+)"')
 EXEC_LINE = re.compile(r'/scripts/gpt-exec\.sh"')
@@ -164,12 +164,6 @@ def replay(body):
         else:
             v = f"FIXED-{n}"
         pre.append(f"{n}={json.dumps(v, ensure_ascii=False)}")
-    # 블록이 읽는 Lead 산출(`${WORK_DIR}/challenger-findings.md` 등)은 내용 있는 파일로 둔다 — 없으면 호출 전 채움 검사에서 멈춘다
-    for d, f in set(re.findall(r"\$\{?(WORK_DIR|GIT_ROOT)\}?/([\w.-]+)", body)):
-        (w / "dirs" / d).mkdir(exist_ok=True)
-        q = w / "dirs" / d / f
-        if not q.exists():
-            q.write_text(f"FIXED-{f}\n", encoding="utf-8")
     script = "\n".join([
         'get_gpt_skill_path() { local d="$FZ_STUB_SKILLS/fz-$1"; mkdir -p "$d";'
         ' printf \'# fz-%s — 고정 본문(fixture)\\nSTUB-BODY-%s\\n\' "$1" "$1" > "$d/SKILL.md"; printf \'%s\' "$d/SKILL.md"; }',
@@ -314,7 +308,7 @@ def main():
     src = f"동결 {FROZEN.name}"
     if len(sites) < FLOOR:
         raise Setup(f"사이트 {len(sites)}개 < {FLOOR} — 이 기준은 cat 사이트를 가진 판이 아니다({src})")
-    tree_text = {doc: read(TREE, doc) for doc in DOCS}           # 다섯 문서 읽기 확인 — 못 읽으면 준비 실패
+    tree_text = {doc: read(TREE, doc) for doc in DOCS}           # 네 문서 읽기 확인 — 못 읽으면 준비 실패
     print(f"사이트 {len(sites)}개 ({src}) · 대상 {TREE}")
 
     # ── harness — 판정기가 양성은 통과 · 음성은 거부하는가 ──────────────────

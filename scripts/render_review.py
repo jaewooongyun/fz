@@ -83,7 +83,7 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
   (관찰 = observation 표시 후보 · Lead 가 후보 전에 기각한 것)과 집계 줄을 그린다. 스레드 0개 · 스레드를 못 읽음이면 절이 없다 ·
   병합본이 없거나 읽지 못하면 '셀 수 없음' 한 줄이다(없음 행으로 그리지 않는다). 이 절은 리포트에만 있고 payload.body 에서는 빠진다(내부 측정 — 게시하지 않는다)
   추가 키: target{kind, ref, sha}(gather 의 target.json) · candidates(후보 원본 상대 경로) · issue.kind · evidence · repro · measure · refute · covers ·
-  distinctFrom · premiseCheck · citeExpect · gptPass(independent · challenger · none) · excluded[{id, what, code E1~E8, reason, covers?, duplicateOf?, reply?, refute?}] — 계약 정본은 check_comment_worthy.py 머리말
+  distinctFrom · premiseCheck · citeExpect · gptPass(independent · none) · excluded[{id, what, code E1~E8, reason, covers?, duplicateOf?, reply?, refute?}] — 계약 정본은 check_comment_worthy.py 머리말
   --self-test
 
 exit: 0=렌더 · 1=거부(구간 선택 필요 · 후보 밖 pick · body 상한 초과) · 2=입력 불가(⛔ 통과 아님 — 빈 JSON · 필수 키 없음)

@@ -35,7 +35,6 @@
 ## 독립 플랜 기본 on (사용자 결정 Q3 · F-508 · F-577)
 
 - 계획의 첫 GPT 호출은 독립 플랜(SKILL 1a)이고 플래그 없이 돈다 — 독립 계획이 먼저 서고 계획 대조(Phase 2)는 그 뒤의 보조다. 이것을 빼면 GPT 가 Claude 의 계획을 읽은 뒤에만 의견을 내게 된다
-- 끄기는 플래그 하나다 — `--no-gpt-independent` 면 1a · 1b 가 빠지고 Phase 2 는 기본 `verify` 다
 - '기본' 의 단위는 티켓이다 — 독립 계열 상한이 1 이고 1a 호출 줄의 `FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR}` 가 이 호출을 티켓 작업 폴더 원장에 센다. 같은 티켓에서 다시 부르면 정문 exit 19 다 — 입력이 같으면(`same-input`) 직전 독립 플랜이 답이고, 바뀌었으면(`budget-exhausted`) 1b 를 건너뛰고 기본 `verify` 로 간다
 - 독립 첫 패스는 검증이 아니다 — 그 거부를 통과로도 계획의 미해결로도 적지 않고 `[독립 플랜 없음 — GPT-ROUNDS: <사유>]` 만 남긴다(`gpt_rounds.py status` 의 `plan/independent` `unresolved` 는 검증 공백이 아니다)
 - 상한 · 세지 않는 실패 · 정문 거부(exit 19)의 정본은 `modules/cross-validation.md` § 재검증 라운드 상한 이다

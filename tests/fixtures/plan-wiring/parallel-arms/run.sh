@@ -7,7 +7,7 @@
 # ② Phase 2 절에 resume 교차(resume --session-file)와 병렬 계약 네 토큰이 있다(check_wf_text --section-has)
 # ③ 기본 verify 불변 — core 모듈 § verify 의 bash 블록을 고정 입력 · 가짜 CLI 로 **실제로 돌려** CLI 인자(프롬프트 포함)를
 #    verify-default.golden.json 과 바이트 단위로 대조한다.
-# ④ 독립 플랜 기본 on — 1a · Phase 2 문구(셀 independent-plan-launched · verify-cross-resumes · no-gpt-independent-off)
+# ④ 독립 플랜 기본 on — 1a · Phase 2 문구(셀 independent-plan-launched · verify-cross-resumes · independent-plan-skip)
 # ⑤ 재생 — light_replay.py: 차이표 → P_VERIFY → 정문 verify-cross → 가짜 CLI 인자 · 둘째 라운드 10 → verify 폴백(F-578) golden 은 S23 직전 모듈에서 `--capture` 로 잡았고, verify 가 본문을
 #    `--inject-skill` 로 넘기게 된 판(F-335 ㉒ — 프롬프트 앞 마커 줄 · `---` 만 달라졌다)에서 `bash run.sh --capture modules/fz-gpt-subcommands-core.md` 로 다시 잡았다
 #    (`bash run.sh --capture <(git show <기준>:modules/fz-gpt-subcommands-core.md)`). fz-discover --deep 도 같은 verify 를 쓴다.
@@ -93,14 +93,14 @@ else
   no "기본 verify: CLI 인자가 golden 과 다르다 — $(diff <(printf '%s\n' "$got") "$HERE/verify-default.golden.json" | head -4 | tr '\n' ' ')"
 fi
 
-# ④ 독립 플랜 기본 · 교차 · 끄기 — 조건 없이 도는 문구가 있고 모드로 가르는 문구가 없다
+# ④ 독립 플랜 기본 · 교차 · 생략 — 조건 없이 도는 문구가 있고 모드로 가르는 문구가 없다
 has() { /usr/bin/grep -qF -- "$1" "$R/$P"; }
 if has '### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)' && has 'Phase 1 을 시작할 때' && has '**백그라운드로** 한 번 띄우고'; then ok "independent-plan-launched"
 else no "independent-plan-launched — 1a 에 '기본 · Phase 1 시작 때 백그라운드' 문구가 없다"; fi
 if has '독립 플랜이 있으면 `verify` 자리를 resume 교차 `verify-cross` 가 맡는다' && has 'gpt-call.sh verify-cross --audit {감사}'; then ok "verify-cross-resumes"
 else no "verify-cross-resumes — Phase 2 에 resume 교차 문구가 없다"; fi
-if has '띄우지 않는 경우: `skip` · `--no-gpt-independent`' && has '독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다' && has '[--no-gpt-independent]'; then ok "no-gpt-independent-off"
-else no "no-gpt-independent-off — 끄기 플래그 · 끈 실행의 기본 verify 문구가 없다"; fi
+if has '띄우지 않는 경우: `skip` · 승인된 상위 계획의 범위만 자르는 파생 계획' && has '독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다'; then ok "independent-plan-skip"
+else no "independent-plan-skip — 띄우지 않는 경우 · 그때의 기본 verify 문구가 없다"; fi
 
 # ⑤ 재생 — 통과 줄은 light_replay.py 가 낸다
 python3 -B "$HERE/light_replay.py" || fail=1

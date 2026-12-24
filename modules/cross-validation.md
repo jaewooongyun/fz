@@ -308,7 +308,7 @@ printf '%s\n' "{과제 지시}" > "$P"
 - rollout 을 전부 감사한다 — turn 문맥이 허용 목록 꼴이 아니거나 금지 경로 · 홈 재귀 검색이 있으면 exit 15 와 `.contaminated` 다. 읽는 대상이 명령에 없는 읽기가 있어 읽기 로그만으로는 "안 읽었다"를 증명할 수 없다 — 감사는 보조다
 - 하위 에이전트는 격리 config(`[agents] enabled = false`)가 끈다(F-436) — 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
 - 산출은 `<arm>-<run>.json`(`schemas/gpt_independent_{plan,review}_schema.json`) · `.md` · `.audit.json` · `.rollouts/` 다. 호출법은 `modules/fz-gpt-subcommands-aux.md` § independent-plan · independent-review
-- 기본값은 스킬마다 다르다 — fz-peer-review · fz-plan 은 기본으로 쓰고 `--no-gpt-independent` 로 끈다. fz-modernize 도 기본으로 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
+- 기본값은 스킬마다 다르다 — fz-peer-review · fz-plan · fz-modernize 는 늘 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
 
 ## 참조 스킬
 

@@ -210,8 +210,8 @@ def lead_effort(env=None, projects: Path | None = None) -> dict:
 
 # ── 피어 리뷰의 깊이 ─────────────────────────────────────────────────────────
 # 알림만 정한다 — 없어진 옵션이 깊이까지 바꾸면 depth() 의 판정 줄도 함께 고친다(--tier 2 · 3)
-GONE = ((r"(?<!\S)--(tier|gpt(?!\S))", "⚠️ --tier · --gpt 는 없어졌다 — 깊이는 기본과 --deep 둘이고 GPT 는 기본으로 부른다"),)
-
+GONE = ((r"(?<!\S)--(tier|gpt(?!\S))", "⚠️ --tier · --gpt 는 없어졌다 — 깊이는 기본과 --deep 둘이고 GPT 는 기본으로 부른다"),
+        (r"(?<!\S)--no-gpt-independent(?!\S)", "⚠️ --no-gpt-independent 는 없어졌다 — GPT 독립 첫 패스를 그대로 한다. GPT 를 끄려면 scripts/gpt-choice.sh set --model off"))
 
 
 def depth(options: str, work_dir: str) -> dict:

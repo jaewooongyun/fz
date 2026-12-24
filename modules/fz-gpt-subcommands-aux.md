@@ -137,7 +137,7 @@ fz-peer-review(기본 실행)와 fz-review(`--gpt-independent` · 기본 off)가
 2. 입력을 나눠 준다 — 규칙 레코드(`projectRulesPath`)는 Claude 쪽에만, 지침 원문 색인은 런처 `--rules-index` 에만 준다(같은 파일이 아니다 — 위 bullet). Claude 발견에는 위치 필드(`line_range`)를 적는다 — 없으면 병합에서 GPT 의 같은 지적과 묶이지 않는다
 3. ⛔ GPT 팔이 끝나기 전에는 대상 트리를 고치지 않는다 — 감사(`.audit.json` 의 `inputs`)가 GPT 가 본 diff 의 sha256 을 남기고, 병합이 `--diff` 와 대조해 다르면 stale 로 거부한다
 4. 두 패스가 끝나면 병합한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {Claude 발견 JSON} --gpt {out-dir}/gpt-{run}.json --diff {런처 --diff 와 같은 파일}`(fz-peer-review 는 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스의 병합 줄을 쓴다 — 트리 · base · 근거 문서 인자가 더 있다. 깊은 실행은 Workflow 반환을 `{WORK_DIR}/workflow-result.json` 에 그대로 저장해 넘긴다). 옆 파일(`.contaminated` · `.audit.json`)이 오염 · 실패 · stale 을 말하면 exit 1(거부)이다. 런처가 10~17 로 끝났으면 `--gpt` 대신 `--gpt-unavailable "exit {n} — {note}"` 로, 18(GPT 미사용)이면 `--gpt-unavailable "GPT 미사용 — <사유>"` 로 부른다(사유 = `GPT-OFF:` 줄 · `modules/gpt-strategy.md` § GPT 미사용). Workflow 가 없으면(fz-review · fz-peer-review 기본 실행) Lead 발견을 `{"issues": [{id, severity, file, line_range, discoveryAxis, title, evidence}], "observations": [{id, file, line_range, what, reason}]}` 로 `{WORK_DIR}/review/lead-findings.json` 에 써서 `--claude` 로 준다(`observations` = 기존 스레드를 읽기 전에 Lead 가 기각한 관찰 — 병합본에 exclude 후보로 남는다 · F-643) — evidence 는 diff 원문을 백틱으로 인용한다(병합이 그 hunk 에서 다시 찾는다 · 계약은 `review_merge.py` 머리말 입력 계약)
-5. 병합 결과가 기존 GPT 리뷰 호출(fz-review 의 코드 눈 · fz-peer-review GPT challenger)을 대신한다 — 두 번 부르지 않는다. 깊은 실행의 GPT DA 는 병합 뒤 한 번이다
+5. 병합 결과가 fz-review 의 코드 눈을 대신한다 — 두 번 부르지 않는다. 깊은 실행의 GPT DA 는 병합 뒤 한 번이다
 - 경로는 **플러그인 루트 기준**이다 — `FZ_PLUGIN_ROOT` 는 `scripts/resolve-plugin-root.sh` 로 푼다(상대 경로는 대상 레포에서 조용히 빗나간다)
 
 ## micro-eval -- 단일 주장 독립 재평가 (Claim-Type 라우팅)
@@ -171,7 +171,7 @@ Full verify/validate보다 **경량** — 수백 토큰 단위 호출이다.
 | 스킬 | 사용 서브커맨드 |
 |------|----------------|
 | (자동 배선 없음) | final — 사람이 `/fz-gpt final` 로 부를 때만 |
-| /fz-plan | 1a → independent-plan (기본 · `--no-gpt-independent` 로 끈다), micro-eval (claim 재평가) |
+| /fz-plan | 1a → independent-plan (기본), micro-eval (claim 재평가) |
 | /fz-modernize | Phase 3 1.5 → independent-plan (초안과 동시 · 실패 · 거부면 Phase 4 modernize-verify) |
 | /fz (drift-check · `modules/pipelines.md` §15) | drift (전체 스캔) |
 | /fz | (plan-parallel · pipelines §16) → independent-plan (격리 첫 패스 · 작업 폴더(없으면 임시 폴더) deny) |

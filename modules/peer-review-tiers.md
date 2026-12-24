@@ -2,7 +2,7 @@
 
 깊이는 둘이다. 인자가 없으면 **기본**, 사용자가 `--deep` 을 주면 **깊은 실행**이다.
 
-> 깊은 실행의 Analyze 는 `workflows/peer-review.js` Workflow 로 돈다. 기본은 Workflow 를 부르지 않는다. 실패하면 `guides/skill-authoring.md` §12 판별 표를 따른다 — 깊이를 스스로 낮추지 않는다. GPT는 out-of-band (Lead 가 래퍼로 부른다 — § GPT Analyze 호출, 스크립트 내 스폰 금지).
+> 깊은 실행의 Analyze 는 `workflows/peer-review.js` Workflow 로 돈다. 기본은 Workflow 를 부르지 않는다. 실패하면 `guides/skill-authoring.md` §12 판별 표를 따른다 — 깊이를 스스로 낮추지 않는다. GPT는 out-of-band (Lead 가 정문 `scripts/gpt-call.sh` 로 부른다 — 스크립트 내 스폰 금지).
 
 ---
 
@@ -15,7 +15,6 @@
 - [근거 표](#근거-표)
 - [비용 · 소요 기록](#비용--소요-기록)
 - [깊은 실행 절차](#깊은-실행-절차)
-- [GPT Analyze 호출](#gpt-analyze-호출)
 
 ---
 
@@ -30,7 +29,7 @@
 >
 > ⊕ **Curate**(Synthesize 뒤 · Deliver 앞 · 기본 — `--no-curate` 로 끈다): 기본 = Lead 카드 · 깊은 실행 = swarm 1조각(카드 ≤ 8)마다 `fz:review-counter` — 절차 SKILL.md § Step: Curate · 계약 `scripts/check_comment_worthy.py`
 >
-> ⊕ **GPT 독립 첫 패스(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 면 challenger)**: GPT 슬롯 1 = **독립 리뷰어** — kind `peer-independent-review`(`gpt-call.sh peer-independent-review` — 정문이 GPT 전에 `--evidence-root` 근거 폴더의 결속(tier.txt 숫자 · diff 바이트 · `--requirement` 바이트 == 폴더의 `review-perspective.md`)과 슬롯(브리프 결속 포함)을 본다) 를 Workflow 와 **병렬**로 띄우고 `review_merge.py` 로 합친다(기본 실행은 Lead 발견을 JSON 으로 써서 병합한다). 깊은 실행의 GPT DA(슬롯 2)는 **두 패스가 끝난 뒤**다. 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
+> ⊕ **GPT 독립 첫 패스**: GPT 슬롯 1 = **독립 리뷰어** — kind `peer-independent-review`(`gpt-call.sh peer-independent-review` — 정문이 GPT 전에 `--evidence-root` 근거 폴더의 결속(tier.txt 숫자 · diff 바이트 · `--requirement` 바이트 == 폴더의 `review-perspective.md`)과 슬롯(브리프 결속 포함)을 본다) 를 Workflow 와 **병렬**로 띄우고 `review_merge.py` 로 합친다(기본 실행은 Lead 발견을 JSON 으로 써서 병합한다). 깊은 실행의 GPT DA(슬롯 2)는 **두 패스가 끝난 뒤**다. 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 >
 > ⛔ **모델은 스크립트가 single source** — `peer-review.js`의 `label: 'stage1-arch'`·`'stage1-quality'`·`'stage1-correctness'`(Stage1) · `'stage2-arch-on-peers'`·`'stage2-quality-on-peers'`(Stage2) · `'stage3-counter'`(Stage3) 전 호출이 `model:'opus'`다. 에이전트 frontmatter(`review-quality`·`review-correctness`·`review-counter` = `sonnet`)와 `skills/code-auditor/SKILL.md` `main: sonnet`은 **스크립트에 의해 override된다** — 실행 경로는 스크립트다.
 > ⛔ **재시도 포함 실제 호출 수는 더 클 수 있다** — `parallelWithRetry`(`peer-review.js`)가 Stage1 null 항목마다 1회 재호출하므로 최대 3 이 더해진다 — **9 까지**다. 부분 실패로 Stage2가 생략되면 6보다 적을 수도 있다. **권위 있는 수치는 반환값 `metrics.agentCalls`뿐이다.**
@@ -122,9 +121,7 @@ diff 에 다시 나타나고, 리뷰어는 이미 리뷰·머지된 코드를 �
 ⛔ **구조 축은 Lead가 직접 적용한다** — `modules/review-structural-axes.md` §3(축 5개)+§4(경계 문구)를 Read해 위 perspectives 와 **함께** 검토한다. 기본은 Workflow를 호출하지 않으므로 `args.structuralContext` 경로가 **존재하지 않는다**. 여기서 직접 적용하지 않으면 기본 실행의 구조 판정이 0건이 된다. 기본으로(`craftAxes` — 이 스킬은 기본 on) 같은 모듈 §6(F~J)도 함께 적용하고, 규칙 레코드(`check_project_rules.py --check` 통과본)와 axisCoverage 표(6축 × finding · gap · none · not_applicable)를 산출물에 남긴다. gap 은 '판정 못 함'이다(근거 문서가 색인에 없다 · 입력이 모자란다) — none(봤는데 없다)과 다르다. arch 렌즈도 `judgmentSlots`(기본 on)로 gap 을 낸다. 렌더 경로면 review.json `axisCoverage` 에 병합 행을 두면 렌더러가 `## 축 판정` 표를 그린다 — 손으로 그리지 않는다(F-514). GPT 독립 첫 패스는 `axis_coverage` 에 found · none · gap 을 쓴다. `review_merge.py` 가 두 어휘를 finding ≡ found > gap > none > not_applicable 로 축마다 병합하고, 모르는 값은 gap 으로 센다.
 
 ### Analyze — 다른 눈 하나
-- GPT 를 부르는 두 길 — 기본은 독립 첫 패스이고 `--no-gpt-independent` 면 challenger 다:
-  - **독립 첫 패스**: `gpt-call.sh peer-independent-review` 를 SKILL.md § GPT 독립 첫 패스의 명령 그대로 `--tier 1` 로 쓴다(브리프는 Gather 5.5) — 허용 입력만 격리 폴더로 들어가 Lead 요약 · 가설이 GPT 에 닿지 않는다. Synthesize 에서 Lead 발견 · 기각 관찰을 `{"issues": […], "observations": […]}` 로 써서 합친다 — 명령은 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스의 병합 줄이다(모양 · 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서 4)
-  - **challenger** 1회 — 호출은 § GPT Analyze 호출 한 형태다(래퍼 exec · `gpt_peer_review_schema` · 산출 `${WORK_DIR}/gpt-challenger-result.json`). GPT prompt는 압축 형태 (~5K input). evidence를 *인라인 embed* (자율 read 방지)
+- **GPT 독립 첫 패스**: `gpt-call.sh peer-independent-review` 를 SKILL.md § GPT 독립 첫 패스의 명령 그대로 `--tier 1` 로 쓴다(브리프는 Gather 5.5) — 허용 입력만 격리 폴더로 들어가 Lead 요약 · 가설이 GPT 에 닿지 않는다. Synthesize 에서 Lead 발견 · 기각 관찰을 `{"issues": […], "observations": […]}` 로 써서 합친다 — 명령은 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스의 병합 줄이다(모양 · 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서 4)
 - ⛔ 래퍼 exit 10~14 는 전부 측정 실패다(스키마 계약 위반 14 포함 — "이슈 0건" 아님). 선택 관련 실패(래퍼 stderr 의 `CHOICE-UNREADABLE` · `CHOICE-SCRIPT-ERROR` 태그, 모델·effort 거부 12)는 먼저 `modules/gpt-strategy.md` § 모델·effort 선택의 처방을 따른다. 그 밖이거나 처방 뒤에도 실패면 `skills/fz-peer-review/SKILL.md` § 에러 대응의 GPT 실패 규칙(새 Claude 눈이 대신한다)으로 간다 · ⛔ exit 18(`GPT-OFF` — 사용자 선택 · CLI 없음)은 실패가 아니다 — GPT 칸 `[GPT 미사용 — 사유]` · 병합 `--gpt-unavailable` · 새 Claude 눈(SKILL.md § 새 Claude 눈)
 - ⛔ **다른 눈을 하나도 띄우지 못하면 강등이다** — 깊이가 바뀐 것이 아니다. `tier.txt` 는 `1` 그대로 두고 표지와 감쇠는 `modules/peer-review-gates.md` § MergeContract § 9 의 강등 행을 따른다. 투표 없이 아래 표로 적는다. 지적이 0건이면 마감 검사가 통과시키지 않는다
 
@@ -149,7 +146,6 @@ diff 에 다시 나타나고, 리뷰어는 이미 리뷰·머지된 코드를 �
 - Lead + 다른 눈의 결과 dedup — 키는 § 3 (`파일` + `line_range` 겹침 + `discoveryAxis`)
 - 2-vote Confidence Matrix — § 9 기본 행
 - GPT verdict 처리는 § 6 — ⛔ `reverse` 는 제거가 아니라 `question` 전환
-- challenger 결과 소비: 결과(`gpt-challenger-result.json`)는 Lead 가 Synthesize 에서 `modules/peer-review-gates.md` § MergeContract § 6 을 적용한다 — `challenges[].action`(agree · challenge · supplement · reverse · abstain)이 § 6 verdict 어휘다(`issues[]` 는 위 § 3 dedup · § 9 투표). 이 결과는 `--no-gpt-independent` 로 challenger 를 고른 경로의 것이다 — 기본 경로(독립 첫 패스)는 `scripts/review_merge.py` 가 합친다
 - Independence: GPT sandbox 독립 = HIGH
 - Origin 보정(R/P/I), PR Intent Alignment Check는 그대로 적용 (SKILL.md Synthesize §2-§2.5 참조)
 
@@ -174,7 +170,7 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 | other | {n} | 어디에도 안 맞은 것 |
 ```
 
-> 리뷰 집계 스키마(`PeerReviewSchema`)는 깊은 실행 전용이다 — 그 `discoveryAxis` 가 이 집계를 담는다. GPT challenger 호출은 `gpt_peer_review_schema` 를 쓴다(축 집계 필드 없음). 기본은 **이 표가 그 자리를 대신한다** — 축 이름을 그대로 써야 경로 간 비교가 성립한다.
+> 리뷰 집계 스키마(`PeerReviewSchema`)는 깊은 실행 전용이다 — 그 `discoveryAxis` 가 이 집계를 담는다. 기본은 **이 표가 그 자리를 대신한다** — 축 이름을 그대로 써야 경로 간 비교가 성립한다.
 > ⛔ 0건인 축도 행을 지우지 않는다. **0이 관측인지 미탐색인지** 구별하려면 자리가 남아 있어야 한다.
 
 ---
@@ -263,43 +259,3 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 ## 깊은 실행 절차
 
 `modules/peer-review-workflow.md` 한 곳에 있다 — Workflow 호출과 반환 처리 · 병합 · DA · Deliver 전 검사. launch smoke 와 PR 테스트는 위 § 기본 절차의 '돌려 본다' 를 함께 쓴다.
-
----
-
-## GPT Analyze 호출
-
-> 정문 `scripts/gpt-call.sh <kind>` 호출 계약 · 역할 스킬 3-Tier 디스커버리: `modules/cross-validation.md` 참조. 모델·effort 는 호출에 적지 않는다 — 정본 `modules/gpt-strategy.md` § 모델·effort 선택.
-
-GPT challenger 프롬프트에 필수 포함:
-- Origin Classification(regression/pre-existing/improvement)
-- Inheritance Chain(base class init/willSet 변경 시 subclass 검색)
-- `schemas/gpt_peer_review_schema.json` 스키마 사용
-- 판정받을 발견 목록(id 포함 — 기본은 Lead 분석 결과) — `challenges[]` 의 `target_issue_id` 대상이다. 발견이 0건이면 목록 파일에 `(없음 — Lead 발견 0건)` 한 줄을 쓴다(빈 파일은 채움 누락으로 보고 멈춘다 — 빈 `challenges` 가 조용히 통과하지 않게)
-
-호출 — 기본과 깊은 실행의 challenger 공통 한 형태다(kind `peer-challenger` — 정문이 부르는 래퍼가 stdin 을 닫고 git repo 밖 실행 플래그를 붙인다 — 래퍼 직접 호출 금지):
-
-```bash
-# --cd WORK_DIR: GPT 작업 디렉터리를 diff · evidence 가 있는 WORK_DIR 로 둔다 — 현재 브랜치 ≠ PR head 인 레포 작업 트리를 기준으로 읽지 않게.
-#   cwd 에 레포 규칙 파일이 없으므로 규칙 원문 색인을 evidence 파일에 넣는다. 크기: 기본 ~5K · 깊은 실행은 modules/gpt-strategy.md § Diff 크기 적응 전략
-# Lead 가 **파일로** 쓴다: challenger-findings.md(발견 목록 — id 포함) · challenger-evidence.md(evidence · 규칙 원문 색인)
-# ⛔ 셸 변수로 옮기지 않는다 — 3자 코드(Swift 의 $0 · 백틱)가 따옴표 대입이나 인용 없는 heredoc 안에서 확장된다. 아래처럼 $(cat) 로만 넣는다(치환 결과는 다시 확장되지 않는다)
-for f in "${WORK_DIR}/challenger-findings.md" "${WORK_DIR}/challenger-evidence.md"; do
-  [ -s "$f" ] || { echo "채움 누락: $f — 0건이면 '(없음 — Lead 발견 0건)' 한 줄" >&2; exit 2; }
-done
-# challenger 본문은 정문이 래퍼로 주입한다 — 찾지 못하면 kind 의 폴백 지시("아래 인라인 규칙 색인과 evidence 로 …")를 앞에 붙인다
-cat > "${WORK_DIR}/gpt-challenger-prompt.txt" <<EOF
-아래 PR 변경을 검증하라. 파일을 수정하지 마라(읽기 전용 분석).
-- issues[]: evidence 로 독립 발견 — 각 이슈에 Origin Classification(regression/pre-existing/improvement). base class init/willSet 변경이면 subclass 를 찾는다(Inheritance Chain)
-- challenges[]: 아래 발견 목록의 각 id 에 agree|challenge|supplement|reverse|abstain 판정과 근거(반박 못 했다고 agree 를 고르지 않는다)
-발견 목록(id 포함):
-$(cat "${WORK_DIR}/challenger-findings.md")
-Evidence(인라인 — 규칙 원문 색인 포함):
-$(cat "${WORK_DIR}/challenger-evidence.md")
-EOF
-"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" peer-challenger --cd "${WORK_DIR}" --out "${WORK_DIR}/gpt-challenger-result.json" \
-  --prompt-file "${WORK_DIR}/gpt-challenger-prompt.txt"
-```
-
-결과: `${WORK_DIR}/gpt-challenger-result.json` — ⛔ exit 10~17 은 측정 실패다("이슈 0건" 아님). 선택 관련 실패(`CHOICE-UNREADABLE` · `CHOICE-SCRIPT-ERROR` · 모델·effort 거부 12)는 정본 `modules/gpt-strategy.md` § 모델·effort 선택, 강등은 `skills/fz-peer-review/SKILL.md` § 에러 대응 의 GPT 실패 규칙이다 · ⛔ exit 18(`GPT-OFF` — 사용자 선택 · CLI 없음)은 실패가 아니다 — GPT 칸 `[GPT 미사용 — 사유]` · 병합 `--gpt-unavailable` · 강등 · 감쇠 없음(`modules/gpt-strategy.md` § GPT 미사용).
-
-⛔ GPT CLI 를 background 로 직접 부르면 stdin lock — 정문이 부르는 래퍼 `scripts/gpt-exec.sh` 가 `< /dev/null` 로 닫는다(CLI · 래퍼 직접 호출 금지).

@@ -4,7 +4,7 @@ description: >-
   계획 수립 + 영향 범위 분석 + 설계. 요구사항 분해와 코드베이스 영향 탐색.
   예: 계획 세워줘, 설계해줘, 아키텍처 잡아줘, 요구사항 분석 (비사용: 접근 불명확 시 →fz-discover, 구현 →fz-code)
 user-invocable: true
-argument-hint: "[기능/요구사항 설명] [--no-gpt-independent]"
+argument-hint: "[기능/요구사항 설명]"
 allowed-tools: >-
   mcp__plugin_fz_serena__find_symbol,
   mcp__plugin_fz_serena__get_symbols_overview,
@@ -150,10 +150,11 @@ metadata:
 Phase 1 을 시작할 때 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 가 `run` · `config` 면 **백그라운드로** 한 번 띄우고 곧바로 계획을 세운다. 두 플랜은 서로를 보지 않는다.
 
 ```bash
-FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {요구 원문 파일} [--rules-index {원문 색인}] --repo {대상 레포} --deny {WORK_DIR} --keep-iso --arm gpt --run-id {run} --out-dir {WORK_DIR}/plan/gpt-independent   # 사용자가 --no-gpt-independent 를 주면 띄우지 않는다
+FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {요구 원문 파일} [--rules-index {원문 색인}] --repo {대상 레포} --deny {WORK_DIR} --keep-iso --arm gpt --run-id {run} --out-dir {WORK_DIR}/plan/gpt-independent
 ```
 
-- 띄우지 않는 경우: `skip` · `--no-gpt-independent` · 승인된 상위 계획의 범위만 자르는 파생 계획(`[독립 플랜 없음 — 파생 계획]` · F-815)
+- 없어진 인자를 받았으면 띄우기 **전에** `modules/mode-gate.md` § 흐름의 알림을 전하고 그대로 띄운다
+- 띄우지 않는 경우: `skip` · 승인된 상위 계획의 범위만 자르는 파생 계획(`[독립 플랜 없음 — 파생 계획]` · F-815)
 - 정문 exit 19(`GPT-ROUNDS:`) · 런처 exit 16(시간 초과)이면 다시 띄우지 않는다. `same-input` 이면 stderr 가 가리킨 직전 독립 플랜을 쓰고, 그 밖에는 `[독립 플랜 없음 — <사유>]` 를 남긴다 — 검증 미해결로 세지 않는다
 - 요구 문서가 커서 기본 상한 1800초가 빠듯하면 처음부터 `--timeout <초> --experimental` 을 준다
 - 독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다 — 근거 `references/rationale.md` § 독립 플랜 기본 on

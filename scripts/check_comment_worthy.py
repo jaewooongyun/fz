@@ -54,7 +54,7 @@ risk.json 슬롯   review.json 폴더 risk.json(gather)의 plugin_refs 가 비�
                  ⊆ issues ∪ excluded ∪ covers. covers: 대상 id 는 candidates 에 실재 · 한 후보는 소유자 하나 · 소유자 id 는 covers 대상이 아니다.
                  excluded 의 covers 는 묶음 제외다(대상 id 를 모두 적는다)
 GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 패스가 돌았다) merged.json 이 candidates 에 없으면 판정 불가 —
-                 review.json `gptPass` 가 있으면 폴더보다 선언이 먼저다 — `independent` 면 merged.json 필수 · `challenger` · `none` 이면 묻지 않는다
+                 review.json `gptPass` 가 있으면 폴더보다 선언이 먼저다 — `independent` 면 merged.json 필수 · `none` 이면 묻지 않는다
 교차 판정        Tier(review.json 폴더 tier.txt) ≥ 1 이고 gptPass=independent 면 GPT 가 찾지 않은 이슈마다 crossModel{verdict: agree | challenge |
                  supplement | reverse | abstain | unavailable, note, disposition, source{file, targetId}}(F-764 · T1 — GPT 가 찾은 것만 Claude 가
                  검증하고 Claude 가 찾은 것은 GPT 가 보지 않았다). GPT 발견 = 병합본 귀속 — 이슈 id · covers 가 병합본의 source gpt 후보이거나
@@ -64,7 +64,7 @@ GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 �
                  `..` 은 위반)이고 그 파일 challenges[] 에 target_issue_id == targetId · action == verdict 가 있어야 하며 targetId ∈ {이슈 id} ∪ covers
                  (다른 카드의 판정 인용 거부 · REV2-005 — 그중 claude 후보는 접두 `claude:` 를 뗀 Lead 발견 id 도 받는다 · 뗀 id 가 다른 카드의 id · covers
                  와 겹치면 받지 않는다 · F-796). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이 있어야 한다.
-                 Tier 0 · challenger · none 경로는 묻지 않는다 · tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 의무를 건너뛰고 통과하지 않는다) ·
+                 Tier 0 · none 경로는 묻지 않는다 · tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 의무를 건너뛰고 통과하지 않는다) ·
                  gptPass 선언이 없고 gpt-independent/ 가 있으면 independent 로 본다(병합본 요구와 같은 규칙)
 목표 구조        review-perspective.md 에 `## 목표 구조` 절이 있으면(review_brief.parse_target — 낡을 수 있는 brief-check.json 의 targetDeclared 가 아니다)
                  structure · quality 이슈마다 targetFit(follows | deviates |
@@ -86,7 +86,7 @@ swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swar
                  UTF-8 sha256 앞 12자 — 지금 값과 다르면 낡은 판정 위반(F-767 — 식별자는 실재해도 대안의 동작이 틀렸다). GPT 가 찾은 카드(병합본 귀속)의
                  게시 대안 조각이 GPT 원문(병합본 source gpt 후보의 suggestion)에 없으면(Lead 가 더하거나 바꿈) by: lead 는 위반 — by: gpt · swarm 이거나
                  crossModel 이 위 결과 파일 판정과 결속돼야 한다(F-899 · challenge · reverse · abstain 이면 disposition 도 · 원문 칸이 없는 옛 병합본은 WARN). Tier 0 · Tier 1
-                 challenger · none 경로는 묻지 않는다
+                 none 경로는 묻지 않는다
 브리프 결속      review_brief.brief_status(폴더, Tier) 가 ok 가 아니면 위반 — 목표 절이 있거나 Tier ≥ 2 면 brief-check.json(verdict ok · 지금 관점 ·
                  의도 글 해시) 필수 · Tier ≥ 2 면 intent_echo_ok(Workflow 가 받은 intentContext == intent-context.md 바이트)도(C-4 · REV2-002).
                  tier.txt 가 없거나 못 읽으면 위 Tier 의무 전체가 판정 불가(exit 2 · 하위 폴더 사본(vN · post-N)에서 다시 돌리면 작업 폴더의 tier.txt 를 함께 복사한다)
@@ -329,13 +329,8 @@ def load_candidates(review: dict, base: pathlib.Path, premise: dict | None = Non
                 if kinds:
                     premise.setdefault(str(it["id"]), (rel, kinds))
         used.append(rel)
-    # 이번 실행의 GPT 경로를 review.json `gptPass` 로 밝혔으면(challenger · none) 남은 gpt-independent/ 로 병합본을 요구하지 않는다 —
-    # 같은 작업 폴더에서 독립 패스 뒤 challenger 로 다시 돌린 경우다. 밝히지 않았으면 폴더가 안전망이다
-    merged = any(pathlib.PurePath(r).name == "merged.json" for r in used)
-    if review.get("gptPass") == "independent" and not merged:   # 선언이 폴더보다 먼저다
-        return None, used, "gptPass=independent 인데 merged.json 이 후보 원본에 없다 — GPT 전용 후보의 처분을 볼 수 없다"
-    if review.get("gptPass") not in ("challenger", "none", "independent") and (base / "gpt-independent").is_dir() and not merged:
-        return None, used, "GPT 독립 패스가 돌았는데(gpt-independent/) merged.json 이 후보 원본에 없다 — GPT 전용 후보의 처분을 볼 수 없다"
+    if gpt_pass(review, base) == "independent" and not any(pathlib.PurePath(r).name == "merged.json" for r in used):
+        return None, used, "GPT 독립 첫 패스가 돌았는데(gptPass · gpt-independent/) merged.json 이 후보 원본에 없다 — GPT 전용 후보의 처분을 볼 수 없다"
     return ids, used, None
 
 
@@ -560,10 +555,10 @@ def gpt_found(merged: list) -> set:
 
 
 def gpt_pass(review: dict, base: pathlib.Path):
-    """이번 실행의 GPT 경로 — review.json gptPass 선언이 먼저 · 선언이 없고 gpt-independent/ 가 있으면 independent(load_candidates 와 같은 규칙 —
-    선언을 빼서 교차 판정 · 게시 대안 의무를 끄지 못한다)."""
+    """이번 실행의 GPT 경로 — review.json gptPass 선언이 먼저다(none 이면 앞 실행이 남긴 gpt-independent/ 를 보지 않는다). 밝히지 않았거나 모르는
+    값이면 gpt-independent/ 가 안전망이다 — 선언을 빼서 병합본 · 교차 판정 · 게시 대안 의무를 끄지 못한다."""
     gp = review.get("gptPass")
-    if gp in ("challenger", "none", "independent"):
+    if gp in ("none", "independent"):
         return gp
     return "independent" if (base / "gpt-independent").is_dir() else gp
 
@@ -807,7 +802,7 @@ def cross_bound(base: pathlib.Path, cm, tids: list) -> bool:
 
 def suggestion_slots(issues: list, tier, gpt_pass=None, merged=(), base=None, taken=None, warn=None) -> list:
     """Tier ≥ 2 · Tier 1 independent — 게시 대안이 있는 include 이슈마다 suggestionVerdict(대안의 동작 판정 · F-767).
-    Tier 1 challenger · none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는 옛 경로는 지금과 같다.
+    Tier 1 none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는다.
     GPT 가 찾은 카드의 게시 대안이 GPT 원문(병합본 후보 suggestion)과 다르면(Lead 가 더하거나 바꿈) by: lead 자기 확인을 받지 않는다 —
     by: gpt · swarm 이거나 crossModel 이 GPT 결과 파일 판정과 결속돼야 한다(F-899). 원문 칸이 없는 옛 병합본은 대조하지 않고 WARN."""
     if tier is None or tier < 1 or (not review_brief.is_deep(tier) and gpt_pass != "independent"):
@@ -852,6 +847,8 @@ def check_review(review: dict, base: pathlib.Path):
     """(code, 위반 목록, WARN 목록, 정보 {thread_line, candidates})."""
     bad, warn = [], []
     info = {"thread_line": "", "candidates": 0}
+    if review.get("gptPass") not in (None, "none", "independent"):   # 모르는 값을 두면 교차 판정 의무가 말없이 꺼진다
+        bad.append(f"gptPass={review['gptPass']!r} — independent · none 만 받는다(GPT 가 돌지 않았으면 none)")
     tgt = review.get("target")
     sha = _txt(tgt.get("sha")).lower() if isinstance(tgt, dict) else ""
     if len(sha) < 7:
@@ -1314,7 +1311,11 @@ def self_test() -> int:
         case("no-target-unrun", run(mod(target=None))[0] == UNRUN)
         case("merged-missing-unrun", run(BASE, merged=None)[0] == UNRUN)
         case("evidence-path-with-newline", run(mi(evidence=["Sources/a\nb.swift:11@abc1234"]))[0] == OK)
-        case("stale-gpt-dir-challenger-ok", run(mod(candidates=["syn.json"], gptPass="challenger"), merged=None, gpt_dir=True, extra={"syn.json": MERGED})[0] == OK)
+        case("stale-gpt-dir-none-ok", run(mod(candidates=["syn.json"], gptPass="none"), merged=None, gpt_dir=True, extra={"syn.json": MERGED})[0] == OK)
+        case("stale-gpt-dir-unknown-pass-unrun — 모르는 gptPass 는 밝히지 않은 것과 같다",
+             run(mod(candidates=["syn.json"], gptPass="nope"), merged=None, gpt_dir=True, extra={"syn.json": MERGED})[0] == UNRUN)
+        case("unknown-gpt-pass-refused — 폴더가 없어도 모르는 gptPass 는 거부한다(교차 판정 의무가 말없이 꺼지지 않는다)",
+             run(mod(gptPass="nope"))[0] == VIOLATION and run(mod(gptPass="none"))[0] == OK)
         case("declared-independent-without-merged-unrun", run(mod(candidates=["syn.json"], gptPass="independent"), merged=None, extra={"syn.json": MERGED})[0] == UNRUN)
         case("stale-gpt-dir-undeclared-unrun", run(mod(candidates=["syn.json"]), merged=None, gpt_dir=True, extra={"syn.json": MERGED})[0] == UNRUN)
         case("gpt-ran-without-merged-unrun", run(mod(candidates=["syn.json"]), merged=None, gpt_dir=True)[0] == UNRUN)
@@ -1425,8 +1426,8 @@ def self_test() -> int:
         r, ok_ = run(**ctx(merged=other)), run(**ctx(merged=dict(MG, inputs={"headTree": {"sha": SHA}})))
         case("f780-merged-head-tree-sha — 병합본이 대조한 head 트리 sha 가 리뷰 대상과 다르면 위반 · 같으면 통과(F-780 M7)",
              r[0] == VIOLATION and any("다시 병합" in b for b in r[1]) and ok_[0] == OK, (r[:2], ok_[:2]))
-        r = run(**ctx(gpt="challenger", issue={"crossModel": None}))
-        case("f764-challenger-path-exempt", r[0] == OK, r[1])
+        r = run(**ctx(gpt="none", issue={"crossModel": None}))
+        case("f764-none-path-exempt", r[0] == OK, r[1])
         r, t2 = run(xm(), no_tier=True), run(**ctx(issue={"crossModel": CM}))
         case("f764-no-tier-unrun — tier.txt 가 없으면 교차 판정 의무를 건너뛰고 통과하지 않는다(판정 불가 · abstain 구멍) · Tier 가 있으면 그대로 판정",
              r[0] == UNRUN and any("tier.txt" in b for b in r[1]) and t2[0] == OK, (r[:2], t2[:2]))
@@ -1434,9 +1435,9 @@ def self_test() -> int:
         r = run(**ctx(1, issue={"crossModel": None}))
         case("t1-tier1-crossmodel — Tier 1 independent 에서 교차 판정 없는 Claude 단독 이슈는 위반 · 판정이 있으면 통과",
              r[0] == VIOLATION and r[1] and all("crossModel" in b for b in r[1]) and run(**ctx(1))[0] == OK, r[1])
-        ch = run(**ctx(1, gpt="challenger", issue={"crossModel": None}))
-        case("f764-challenger-path-unchanged — challenger 경로는 교차 판정을 묻지 않는다(같은 리뷰를 independent 로 밝히면 위반)",
-             ch[0] == OK and r[0] == VIOLATION, (ch[1], r[1]))
+        np = run(**ctx(1, gpt="none", issue={"crossModel": None}))
+        case("f764-none-path-tier1 — GPT 없이 돈 리뷰는 교차 판정을 묻지 않는다(같은 리뷰를 independent 로 밝히면 위반)",
+             np[0] == OK and r[0] == VIOLATION, (np[1], r[1]))
         r = run(xm(), merged=MG, trees={"tier.txt": "TIER=0 (auto)\n"})
         r1 = run(xm(), merged=MG, trees={"tier.txt": "TIER=1 (light)\n"})
         case("tier0-unchanged — Tier 0 independent 리뷰는 crossModel · suggestionVerdict · swarm · 브리프 없이 지금처럼 통과(같은 리뷰가 Tier 1 이면 위반)",
@@ -1564,9 +1565,9 @@ def self_test() -> int:
         r, bad_by = sv(suggestionVerdict=None), sv(suggestionVerdict=dict(SV, by="someone"))
         case("f767-suggestion-verdict-required — Tier ≥ 1 에서 게시 대안이 있는 이슈는 suggestionVerdict{verdict, by, note, suggestionSha} 필수(모르는 by 위반)",
              r[0] == VIOLATION and any("suggestionVerdict" in b for b in r[1]) and bad_by[0] == VIOLATION and run(**ctx(1))[0] == OK, (r[1], bad_by[1]))
-        r1c = run(**ctx(1, gpt="challenger", issue={"suggestionVerdict": None, "crossModel": None}))
-        r2c = run(**ctx(2, gpt="challenger", issue={"suggestionVerdict": None}))
-        case("f767-tier1-challenger-unchanged — Tier 1 challenger 는 suggestionVerdict 를 묻지 않는다(옛 경로 그대로) · Tier 2 는 challenger 여도 묻는다",
+        r1c = run(**ctx(1, gpt="none", issue={"suggestionVerdict": None, "crossModel": None}))
+        r2c = run(**ctx(2, gpt="none", issue={"suggestionVerdict": None}))
+        case("f767-none-path — Tier 1 none 은 suggestionVerdict 를 묻지 않는다 · Tier 2 는 none 이어도 묻는다",
              not any("suggestionVerdict" in b for b in r1c[1]) and any("suggestionVerdict" in b for b in r2c[1]), (r1c[1], r2c[1]))
         chal = pathlib.Path(SCRIPT_DIR).parent / "gpt-skills" / "fz-challenger" / "SKILL.md"
         enum_line = next((ln for ln in (chal.read_text(encoding="utf-8").splitlines() if chal.is_file() else []) if "`action` (challenge verdict)" in ln), "")

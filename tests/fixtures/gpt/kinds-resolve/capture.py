@@ -231,7 +231,6 @@ RECIPES = {
     "adversarial": ("adversarial", GC_CALL + 'adversarial --cd "$GIT_ROOT" --out "$K/adv.md" --prompt-file "$K/p.txt"\n', None, None),
     "drift": ("drift", GC_CALL + 'drift --cd "$GIT_ROOT" --out "$K/drift.md" --prompt-file "$K/p.txt"\n', None, None),
     "plan": ("plan", GC_CALL + 'plan --cd "$GIT_ROOT" --out "$K/plan.md" --prompt-file "$K/p.txt"\n', None, None),
-    "peer-challenger": ("peer-challenger", GC_CALL + 'peer-challenger --cd "$K" --out "$K/gpt-challenger-result.json" --prompt-file "$K/gpt-challenger-prompt.txt"\n', None, None),
     "modernize-verify": ("modernize-verify", 'mkdir -p "$K/verify"\n' + GC_CALL + 'modernize-verify --cd "$K" --out "$K/verify/gpt-verify-v1-result.json" --prompt-file "$K/verify-prompt.txt"\n', REVIEW_OK, None),
     "verify-cross": ("verify-cross", GC_CALL + 'verify-cross --audit "$K/audit.json" --cd "$GIT_ROOT" --out "$K/cross.json" --prompt-file "$K/p_verify.txt" --prompt-out "$K/p_cross.txt"\n', REVIEW_OK, None),
     "micro-eval": ("micro-eval", GC_CALL + 'micro-eval --cd "$GIT_ROOT" --out "$K/micro.md" --prompt-file "$K/p.txt"\n', None, None),

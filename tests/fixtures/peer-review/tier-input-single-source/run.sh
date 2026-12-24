@@ -34,6 +34,7 @@ cell "--deep --explain --deep"        "--deep --explain --deep"       3 n
 cell "--deep-dive 는 다른 낱말"       "--deep-dive"                   1 n
 cell "줄바꿈으로 갈린 옵션"           $'--post\n--deep'               3 n
 cell "--gpt-independent 는 알림 없음" "--gpt-independent"             1 n
+cell "없어진 --no-gpt-independent"    "--no-gpt-independent"          1 y
 cell "--tier 2"                       "--tier 2"                      3 y
 cell "--tier=3"                       "--tier=3"                      3 y
 cell "--tier 0"                       "--tier 0"                      1 y
@@ -44,6 +45,9 @@ cell "따옴표로 감싼 --deep"           '"--deep"'                      3 n
 cell "따옴표로 감싼 숫자"             '--tier "3"'                    3 y
 cell "붙여 쓴 --tier2"                "--tier2"                       3 y
 cell "숫자 없는 --tier"               "--tier"                        1 y
+# GPT 를 끄려던 사람에게는 끄는 법까지 말한다 — '없어졌다' 만으로는 GPT 가 도는 것을 막지 못한다
+mkdir -p "$TMP/off"
+if OPTS="--no-gpt-independent" WORK_DIR="$TMP/off" bash -c "$CMD" 2>&1 | grep -q 'gpt-choice.sh set --model off'; then echo "PASS  없어진 --no-gpt-independent 알림에 끄는 법이 있다"; else echo "FAIL  없어진 --no-gpt-independent 알림에 끄는 법이 없다"; FAIL=1; fi
 # 옵션 줄을 빠뜨리거나 = 없이 띄워 주면 기본으로 떨어지지 않고 멈춘다 — tier.txt 를 쓰지 않는다
 for form in "" "--options --deep"; do
   d="$TMP/bad${#form}"; mkdir -p "$d"

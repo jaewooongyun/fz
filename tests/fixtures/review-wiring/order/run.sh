@@ -2,7 +2,7 @@
 # 리뷰 배선 순서 러너 (S22) — GPT 독립 첫 패스 기동이 Claude 쪽 검토(peer 는 Workflow 호출 · fz-review 는 Lead 발견 기록)보다 **앞**, 병합이 **뒤**다.
 #
 # ⛔ 문서 순서 오라클이다 — 실행을 대신하지 않는다(두 패스가 실제로 동시에 도는지는 S25 가 잰다).
-# ⛔ 끄는 경로도 본다 — fz-review 기본(`/fz-gpt review`)과 fz-peer-review `--no-gpt-independent`(Tier 1 challenger)가 남아 있어야 한다.
+# ⛔ 독립 첫 패스가 없는 경로도 본다 — fz-review 기본(`/fz-gpt review`)이 남아 있어야 한다. 피어 리뷰의 GPT 길은 독립 첫 패스 하나다.
 set -u
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 fail=0
@@ -25,10 +25,11 @@ nohas() { /usr/bin/grep -qF -- "$2" "$R/$1" 2>/dev/null && no "$1: $3 — '$2' �
 order skills/fz-review/SKILL.md 'gpt-call.sh independent-review' 'review/lead-findings.json' 'scripts/review_merge.py'
 order modules/peer-review-workflow.md 'gpt-call.sh peer-independent-review' "Workflow({ scriptPath: '{WORK_DIR}/peer-review.js'" 'review_merge.py'
 
-# 끄는 경로 — fz-review 는 기본 off, fz-peer-review 는 --no-gpt-independent · --no-render 로 고른다(리뷰 A:A3 · Q:Q8)
+# 고르는 경로 — fz-review 는 기본 off, fz-peer-review 는 --no-render 로 고른다(리뷰 A:A3 · Q:Q8)
 has skills/fz-review/SKILL.md '/fz-gpt review "코드 리뷰"' 'fz-review 기본 경로의 GPT 리뷰 호출이 남아 있다'
-has modules/peer-review-tiers.md '--out "${WORK_DIR}/gpt-challenger-result.json"' '--no-gpt-independent 경로의 challenger 호출이 남아 있다'
-has skills/fz-peer-review/SKILL.md '--no-gpt-independent' 'GPT 독립 첫 패스를 끄는 플래그가 있다'
+for f in modules/peer-review-tiers.md modules/peer-review-workflow.md skills/fz-peer-review/SKILL.md skills/fz-plan/SKILL.md; do
+  nohas "$f" '-gpt-independent' '독립 첫 패스를 켜고 끄는 플래그가 없다'
+done
 has skills/fz-peer-review/SKILL.md '--no-render' '렌더를 끄는 플래그가 있다'
 
 # 런처 입력 — 규칙 레코드가 아니라 원문 색인 · 작업 폴더 deny(리뷰 C:C-1 · F7 · C:C-4)
