@@ -8,7 +8,7 @@ AI 개발 워크플로우를 오케스트레이션하는 [Claude Code](https://c
 
 ```bash
 /fz "로그인 화면 크래시 버그 찾아줘"      # 탐색 → 수정
-/fz "새 기능 계획하고 구현해줘" --team      # 계획 → 구현 (멀티에이전트)
+/fz "새 기능 계획하고 구현해줘"             # 계획 → 구현
 /fz-review "내 코드 리뷰해줘"              # 개별 스킬 직접 실행
 ```
 
@@ -42,10 +42,10 @@ fz 가 번들하는 MCP 는 Serena 하나고 나머지는 골라서 직접 등�
 |------|------|
 | Serena MCP | 심볼 탐색 |
 | GPT CLI | 교차 검증 |
-| SuperClaude | 리뷰 셋째 검증과 설명 · 조사 명령 |
+| SuperClaude | 설명 · 조사 명령 |
 | sequential-thinking | 구조화 분해 |
 | Context7 MCP | 라이브러리 문서 조회 |
-| pr-review-toolkit | fz-review 병렬 검토 |
+| pr-review-toolkit | 사용자가 요청할 때의 추가 검토 |
 | `gh` CLI | GitHub 조회와 PR |
 
 ### GPT 스킬 연결
@@ -98,7 +98,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | **개발** | `/fz-plan` | 요구사항 분석, 영향 범위, RTM |
 | | `/fz-code` | 계획에 따른 점진적 구현과 빌드 검증 |
 | | `/fz-fix` | 버그 수정 (4-Phase 디버깅) |
-| | `/fz-review` | 3중 검증 (Claude + GPT + 셋째 검증) |
+| | `/fz-review` | 만들지 않은 눈의 검토 (GPT 또는 새 Claude · 구조 신호면 한 명 더) |
 | | `/fz-commit`, `/fz-pr` | 커밋, PR |
 | | `/fz-rebase` | 롱텀 브랜치 리베이스와 양방향 유실 검사 |
 | **탐색** | `/fz-discover` | 풍경 탐색과 경로 매핑 |

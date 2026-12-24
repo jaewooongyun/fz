@@ -29,12 +29,7 @@
 
 ## 검증 게이트 용어
 
-> **direction-challenge**: review-direction 에이전트가 접근 방향 자체를 도전 (PROCEED/RECONSIDER/REDIRECT 판정). fz-plan TEAM Phase 0.5.
+> **direction-challenge**: 접근 방향 자체를 도전 (PROCEED/RECONSIDER/REDIRECT 판정). fz-plan Phase 0.5.
 > **stress-test**: fz-plan의 설계 스트레스 테스트(다중성/소비자/복잡도이동/경계/접근경계/이벤트스코프).
 > **friction-detect**: fz-code의 구현 마찰 감지(분기폭증/코드반복/소비자판별/workaround/잔존패턴).
 > **enforcement**: Plan의 Anti-Pattern Constraints 기반 금지 패턴 Grep + Module Boundary 검증. 리팩토링 파이프라인에서만 삽입.
-
-## TEAM 일몰 뒤 실행 주체
-
-> 멀티에이전트 실행은 네이티브 Workflow 결정적 스크립트가 소유한다 (TEAM 일몰, Wave 4). 스크립트가 fan-out/수렴/라운드를 구현 — P2P SendMessage 없음.
-

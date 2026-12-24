@@ -1,7 +1,7 @@
 #!/bin/bash
 # modes: --expect-fail caller=manual last-pass=none result=음성 대조 — 옛 기준 트리에서만 판정한다(HEAD 는 전 셀 통과라 해당 없음)
-# 모드 게이트 배선 — 스킬·모듈 문서의 **그 자리에** 모드 게이트 계약이 있는가(정적 단언). 셀 단위로 판정한다.
-#   재는 것: 절 안의 토큰 · 순서 · 표 행 · frontmatter 권한. ⛔ 재지 못하는 것: 런타임에 실제로 물었는가 — 실행 스모크가 본다.
+# 실행 방식 배선 — 스킬·모듈 문서의 **그 자리에** `modules/mode-gate.md` 계약(방식 하나 · 만들지 않은 쪽의 검토 한 번 · 깊은 실행은 요청할 때만)이 있는가(정적 단언). 셀 단위로 판정한다.
+#   재는 것: 절 안의 토큰 · 순서 · frontmatter 권한 · 없어진 인자와 절의 재등장. ⛔ 재지 못하는 것: 런타임에 실제로 띄웠는가 — 산출물 검사(check_evidence_slots.py --review-artifact)가 본다.
 #   인자: [--tree DIR] [--cells a,b,…] [--expect-fail]
 #     --tree        대상 트리(기본: 이 저장소)
 #     --cells       셀 선택(기본: 등록된 전부 — health-check 는 인자 없이 돈다)
@@ -70,11 +70,6 @@ def need(text, tokens, where):
         raise Fail(f"{where} 에 없음: {', '.join(miss)}")
 
 
-def table_row(text, token, where):
-    if not any(ln.startswith("|") and token in ln for ln in text.split("\n")):
-        raise Fail(f"{where} 표에 '{token}' 행 없음")
-
-
 def order_in(rel, title, first, then):
     sec = section(read(rel), title, rel)
     a, b = sec.find(first), sec.find(then)
@@ -84,14 +79,6 @@ def order_in(rel, title, first, then):
 
 GPT_DROP = re.compile(r"GPT[^\n]*(생략|미호출)|(생략|미호출)[^\n]*GPT")
 GPT_KEEP = re.compile(r"생략 금지|생략 불가")
-
-
-def light_ok(rel, gpt_token, extra=()):
-    sec = section(read(rel), "light 모드", rel)
-    need(sec, ["생략 불가", "modules/mode-gate.md", gpt_token, *extra], f"{rel} § light 모드")
-    bad = [ln for ln in sec.split("\n") if GPT_DROP.search(ln) and not GPT_KEEP.search(ln)]
-    if bad:
-        raise Fail(f"{rel} § light 모드 에 GPT 생략 지시: {bad[0][:80]}")
 
 
 def absent(rel, phrases):
@@ -108,191 +95,97 @@ def absent_in(text, phrases, where):
 
 
 # ── 셀 ────────────────────────────────────────────────────────────────────────
+STAGE = ("skills/fz-plan/SKILL.md", "skills/fz-code/SKILL.md", "skills/fz-fix/SKILL.md", "skills/fz-review/SKILL.md")   # 만들거나 고치는 단계 — 다른 눈이 본다
+DEEP = {"skills/fz-discover/SKILL.md": "discover-adversarial.js", "skills/fz-search/SKILL.md": "search-cross-verify.js",
+        "modules/peer-review-workflow.md": "peer-review.js", "modules/peer-review-tiers.md": "peer-review.js"}   # --deep 이 부르는 스크립트의 자리
+
+
+def live_docs():
+    return sorted(list((tree / "skills").rglob("*.md")) + list((tree / "modules").glob("*.md")) + list((tree / "guides").glob("*.md"))
+                  + list((tree / "templates").glob("*.md")))
+
+
 def cell_module():
-    # 2026-11-12 — 추천 full 일 때만 묻는다 · light · 측정 불가는 통보하고 light · 질문 불가면 light + 추천 보존 · /fz 는 명시 선택만
     m = read("modules/mode-gate.md")
-    for h in ("## 목차", "## 참조 스킬", "## 언제 묻나", "## 신호어", "## 측정", "## 기록", "## 질문 형식", "## 사용자 결정", "## 설계 원칙"):
-        if not re.search(rf"^{re.escape(h)}\s*$", m, re.M):
+    for h in ("흐름", "몇 명이 보나", "브리프", "지적 닫기", "깊은 실행", "기록", "effort", "사용자 결정"):
+        if not re.search(rf"^## {re.escape(h)}\s*$", m, re.M):
             raise Fail(f"mode-gate.md 절 없음: {h}")
-    when = section(m, "언제 묻나")
-    need(when, ["명시 인자", "명시로 고른", "신호어", "질문 도구를 쓸 수 없는", "light 로 진행", "**묻는 것은 6 뿐이다.**",
-                'autonomy_decide.py" --action mode_select --in-scope --reversible', "exit 0(PROCEED)만 자율",
-                "추천 light · 측정 불가", "측정 불가는 추천이 아니다", "`--recommended full`"], "§ 언제 묻나")
-    if not re.search(r"^4\. \*\*자율 모드 또는 질문 도구를 쓸 수 없는 실행\*\*", when, re.M):
-        raise Fail("§ 언제 묻나 4 가 자율 · 질문 도구 없음이 아니다 — gpt-strategy.md · tests/fixtures/gpt/off 가 이 번호를 참조한다")
-    absent_in(when, ["추천대로 진행", "자동 선택: 추천", "5. **그 밖**", "사용자가 고른 모드를 인자로 받는다"], "§ 언제 묻나")
-    need(section(m, "신호어"), ["정본 목록", "그냥", "가볍게", "`--seq` 단독은 신호어가 아니다"], "§ 신호어")
-    meas = section(m, "측정")
-    need(meas, ["mode_gate.py", "| 추천 full |", "| 추천 light |", "| 2 |", "측정 불가", "| 10 |", "입력 오류", "`default`", "`gate`", "추천 full 보존"], "§ 측정")
-    absent_in(meas, ["추천을 달고 묻는다", "추천 없이 \"측정 불가\" 를 보이고 묻는다", "추천대로 +"], "§ 측정")
-    rec = section(m, "기록")
-    need(rec, ["autonomous\\|default\\|gate", "5 추천 light · 측정 불가로 묻지 않음 `default`", "6 질문 `gate`", "`full` 로 적는다"], "§ 기록")
-    absent_in(rec, ["질문(5)", "경로(1~4)", "5 질문 `gate`"], "§ 기록")
-    ask = section(m, "질문 형식")
-    need(ask, ["추천이 full 일 때만", "full (Recommended)", "gpt-strategy.md", "추천 light · 측정 불가는 묻지 않는다"], "§ 질문 형식")
-    absent_in(ask, ["{추천 모드} (Recommended)", "측정 불가(exit 2)면 `(Recommended)` 를 달지 않는다"], "§ 질문 형식")
-    need(section(m, "사용자 결정"), ["2026-10-19", "2026-11-12", "추천이 full 일 때만 묻는다", "큼 AND 복잡", "질문 불가면 추천 모드 그대로 진행", "명시로 고른"], "§ 사용자 결정")
-    g = read("modules/governance.md")
-    table_row(section(g, "적용 경로", "governance.md"), "mode-gate.md", "governance § 적용 경로")
-    table_row(section(g, "Truth-of-Source", "governance.md"), "mode_gate.py", "governance § Truth-of-Source")
-    for rel, key in (("skills/fz/SKILL.md", "`simplified_keywords`"), ("modules/lead-action-default.md", "40차 (Simplified Request)")):
-        row = next((ln for ln in read(rel).split("\n") if ln.startswith("|") and key in ln), None)
-        if row is None or "mode-gate.md" not in row:
-            raise Fail(f"{rel} 의 신호어 행이 모듈을 가리키지 않는다")
+    need(section(m, "흐름"), ["만들지 않은 쪽이 한 번", "검증은 줄이지 않는다", "Coverage", "없어진 인자"], "§ 흐름")
+    need(section(m, "몇 명이 보나"), ['mode_gate.py" eyes --diff', "--recheck", "check_evidence_slots.py", "[검증 불능", "[fresh-context: claude]"], "§ 몇 명이 보나")
+    need(section(m, "브리프"), ["fz:review-correctness", "fz:arch-lens", "fz:plan-structure"], "§ 브리프")
+    need(section(m, "지적 닫기"), ["고침", "닫음", "물음", "check_evidence_slots.py"], "§ 지적 닫기")
+    need(section(m, "깊은 실행"), ["--deep", "크기로 권하거나 묻지 않는다", *sorted(set(DEEP.values()))], "§ 깊은 실행")
+    missing = [a for a in ("review-correctness", "arch-lens", "plan-structure") if not (tree / "agents" / f"{a}.md").is_file()]
+    if missing:
+        raise Fail(f"브리프가 띄우는 에이전트 정의가 없다: {', '.join(missing)}")
 
 
-# 소비 문서 — 게이트 줄이 2026-11-12 계약(full 만 질문 · 그 밖은 통보하고 light · /fz 명시 선택만)을 가리키고 임계 숫자를 복제하지 않는가
-GATE_LINES = [("skills/fz-plan/SKILL.md", "1.2. **모드 게이트**"), ("skills/fz-review/SKILL.md", "1.5. **모드 게이트**"),
-              ("skills/fz-code/SKILL.md", "0. **모드 게이트**"), ("skills/fz-fix/SKILL.md", "0. **모드 게이트**"),
-              ("skills/fz-discover/SKILL.md", "1.5. **모드 게이트**")]
-THRESH = re.compile(r"1,?000 ?줄|20 ?파일|파일 20|30 ?파일|5 ?모듈|모듈 5")
-
-
-def no_thresh(text, where):
-    m = THRESH.search(text)
-    if m:
-        raise Fail(f"{where} 에 임계 숫자 복제 '{m.group(0)}' — 정본 scripts/mode_gate.py")
-
-
-def line_with(rel, key, starts=True):
-    ln = next((x for x in read(rel).split("\n") if (x.startswith(key) if starts else key in x)), None)
-    if ln is None:
-        raise Fail(f"{rel} 에 '{key}' 줄 없음")
-    return ln
-
-
-def cell_consumers():
-    for rel, key in GATE_LINES:
-        ln = line_with(rel, key)
-        need(ln, ["추천 full 일 때만 묻는다", "light + 통보", "명시로 고른 모드면 재지 않는다", "§ 언제 묻나 5 · 6"], f"{rel} 게이트 줄")
-        absent_in(ln, ["추천을 달고 묻", "`/fz` 경유면 묻지 않는다"], f"{rel} 게이트 줄")
-        no_thresh(ln, f"{rel} 게이트 줄")
-    disc = section(read("skills/fz-discover/SKILL.md"), "발동 조건", "fz-discover")
-    need(disc, ["추천 full 일 때만 묻고"], "fz-discover § 발동 조건")
-    absent_in(disc, ["추천을 달고 묻"], "fz-discover § 발동 조건")
-    peer = "skills/fz-peer-review/SKILL.md"
-    ln = line_with(peer, "모드 게이트 + Tier", starts=False)
-    need(ln, ["추천 full(큼 AND 복잡)일 때만 질문", "light + 통보"], f"{peer} 요약 줄")
-    t55 = section(read(peer), "5.5. Tier Determination", peer)
-    need(t55, ["추천 full 일 때만 질문", "light + 통보"], f"{peer} § 5.5")
-    absent_in(t55, ["`/fz` 경유 · `--tier` 면 묻지 않는다"], f"{peer} § 5.5")
-    no_thresh(ln + t55, peer)
-    for rel in ("skills/fz-plan/SKILL.md", "skills/fz-review/SKILL.md", "skills/fz-code/SKILL.md"):
-        no_thresh(section(read(rel), "light 모드", rel), f"{rel} § light 모드")
-    plan_light = section(read("skills/fz-plan/SKILL.md"), "light 모드", "fz-plan")
-    need(plan_light, ["크고 복잡할 때"], "fz-plan § light 모드")
-    absent_in(plan_light, ["새 아키텍처 결정이면 1.2 가 full"], "fz-plan § light 모드")
-    gov = line_with("modules/governance.md", "| 모드 게이트 (무거운 경로")
-    need(gov, ["추천 full 일 때만 묻는다", "추천 full 을 기록에 보존", "2026-11-12"], "governance 모드 게이트 행")
-    absent_in(gov, ["자율이면 추천대로"], "governance 모드 게이트 행")
-    no_thresh(gov, "governance 모드 게이트 행")
-    gd = line_with("guides/skill-authoring.md", "light(Lead 단독)가 기본")   # 규칙을 다시 적지 않고 정본을 가리킨다
-    need(gd, ["`modules/mode-gate.md` § 언제 묻나"], "guides/skill-authoring.md")
-    absent_in(gd, ["light · full 을 묻고"], "guides/skill-authoring.md")
-    no_thresh(gd, "guides/skill-authoring.md")
-
-
-def cell_review_order():
-    order_in("skills/fz-review/SKILL.md", "실행 절차 (Lead)", "mode_gate.py", "Workflow({ scriptPath")
-
-
-def cell_review_light():
-    light_ok("skills/fz-review/SKILL.md", "GPT 단계는 full 과 같다", ("Phase 5 Lead 3중 검증",))
-    absent("skills/fz-review/SKILL.md", ["review-arch 단독", "full 모드 강제", "5 파일 미만", "100 LOC 미만"])
-
-
-# 리뷰 셋째 검증 — sc-analyze 가 목록에 있으면 그것, 없으면 읽기 전용 새 컨텍스트 에이전트 1회. 경로는 함수 하나
-# (check_evidence_slots.py --third-path)가 정하고 판정 기준 문장은 상태 줄 모듈 한 곳에만 있다. GPT 실패 폴백은 sc 로 끝나지 않는다
-THIRD_TAGS = ("[셋째 검증: sc-analyze]", "[셋째 검증: fresh-context]")
-THIRD_CRIT = "(별칭 `sc:analyze`)"
-SC_END = re.compile(r"(/sc:sc-analyze|sc:analyze)`? (단독|폴백)|Agent 미가용 시 `?/sc:")
-GPT_FALLBACK = ("skills/fz-review/SKILL.md", "skills/fz-plan/SKILL.md", "skills/fz-code/SKILL.md", "skills/fz-gpt/SKILL.md")
-
-
-def cell_review_third_path():
+def cell_eyes():
+    """만들거나 고치는 단계마다 다른 눈의 정본을 가리키고, 끈 세션의 갈래가 '표기만' 으로 끝나지 않는다."""
+    for rel in STAGE:
+        need(read(rel), ["modules/mode-gate.md", "새 Claude", "[GPT 미사용"], rel)
     rel = "skills/fz-review/SKILL.md"
-    doc = read(rel)
-    v3 = section(doc, "검증 3", rel)
-    need(v3, [*THIRD_TAGS, "--third-path", "modules/tool-status.md", "[검증 불능", "[GPT 미사용]"], f"{rel} § 검증 3")
-    if not re.search(r"fz:search-pattern[^\n]*opus|opus[^\n]*fz:search-pattern", v3):
-        raise Fail(f"{rel} § 검증 3 의 대체 에이전트 줄에 fz:search-pattern 과 모델(opus)이 함께 없다")
-    need(section(doc, "light 모드", rel), ["셋째 검증(검증 3)도 full 과 같다"], f"{rel} § light 모드")
-    need(read("modules/tool-status.md"), [THIRD_CRIT, "--third-path"], "modules/tool-status.md")
-    docs = sorted(list((tree / "skills").rglob("*.md")) + list((tree / "modules").glob("*.md")))
-    copies = [p.relative_to(tree).as_posix() for p in docs
-              if p.relative_to(tree).as_posix() != "modules/tool-status.md" and THIRD_CRIT in p.read_text(encoding="utf-8")]
-    if copies:
-        raise Fail(f"sc 판정 기준 문장의 사본: {', '.join(copies)} — 정본 modules/tool-status.md 를 가리킨다")
-    ends = [f"{p.relative_to(tree).as_posix()}:{i}" for p in docs
-            for i, ln in enumerate(p.read_text(encoding="utf-8").split("\n"), 1) if SC_END.search(ln)]
-    if ends:
-        raise Fail(f"GPT 실패 폴백이 sc 로 끝난다: {', '.join(ends[:4])}")
-    miss = [r for r in GPT_FALLBACK if "[fresh-context: claude]" not in read(r)]
-    if miss:
-        raise Fail(f"GPT 실패 폴백에 동종 검증 표지 `[fresh-context: claude]` 가 없다: {', '.join(miss)}")
+    need(read(rel), ['mode_gate.py" eyes --diff', "--recheck", "fz:review-correctness", "fz:arch-lens"], rel)
+    need(section(read("skills/fz-plan/SKILL.md"), "Phase 2", "fz-plan"), ["fz:plan-structure", "gpt-choice.sh"], "fz-plan § Phase 2")
+    need(read("skills/fz-peer-review/SKILL.md"), ['mode_gate.py" eyes --diff', "--gpt-unavailable"], "fz-peer-review")
+    m85 = re.search(r"^8\.5\..*?(?=^9\.)", read("skills/fz-code/SKILL.md"), re.M | re.S)
+    if not m85 or "fz-review" not in m85.group(0):
+        raise Fail("fz-code 8.5 가 이어지는 fz-review 로 넘기는 갈래를 말하지 않는다")
+
+
+# 없어진 방식 — 인자 · 절 · 하위 명령. `[옛 이름]` 이 든 줄은 없어졌다고 알리는 줄이라 센다 하지 않는다.
+#   fz-pr-digest 의 `--light` 는 해설 분량 옵션이라 뺀다. 이 fixture 와 이력(experiment-log · promotion-ledger)은 대상이 아니다
+OLD = re.compile(r"light · full|full 모드|light 모드|--(team|solo)\b|TEAM 모드|SOLO 모드|2-모드 시스템|추천 (full|light)|"
+                 r"§ (언제 묻나|신호어 표|스킬별 light · full|GPT 는 모드와 독립)|mode_gate\.py\"? (plan|review|peer|code|fix|discover)\b")
+OLD_SKIP = {"modules/experiment-log.md", "modules/promotion-ledger.md"}
+
+
+def cell_no_old_mode():
+    hit = []
+    for p in live_docs():
+        rel = p.relative_to(tree).as_posix()
+        if rel in OLD_SKIP or rel.endswith("references/rationale.md"):
+            continue
+        hit += [f"{rel}:{i}" for i, ln in enumerate(p.read_text(encoding="utf-8").split("\n"), 1) if OLD.search(ln) and "[옛 이름]" not in ln]
+    if hit:
+        raise Fail(f"없어진 방식의 표기 {len(hit)}곳: {', '.join(hit[:20])}")
+    for p in sorted((tree / "skills").glob("*/SKILL.md")):
+        m = re.search(r"^argument-hint:.*(?:\n[ \t]+.*)*", frontmatter(p.read_text(encoding="utf-8")), re.M)
+        rel = p.relative_to(tree).as_posix()
+        if m and re.search(r"\b(light|full)\b|--(solo|team)\b", m.group(0).replace("--light", "").replace("--full", "" if rel == "skills/fz-skill/SKILL.md" else "--full")):   # fz-skill 의 --full = optimize 의 전체 eval 루프(모드가 아니다)
+            raise Fail(f"{rel} argument-hint 에 없어진 인자가 남았다")
+
+
+def cell_deep_only():
+    """Workflow 를 부르는 자리는 깊은 실행 넷 + 가이드의 공용 swarm 뿐이고, 그 문서는 --deep 을 조건으로 말한다."""
+    call = re.compile(r"Workflow\(\{ scriptPath: '\{WORK_DIR\}/([\w-]+\.js)'")
+    for rel, js in DEEP.items():
+        if js not in call.findall(read(rel)):
+            raise Fail(f"{rel} 에 {js} 호출이 없다")
+    for rel in ("skills/fz-discover/SKILL.md", "skills/fz-search/SKILL.md"):
+        if not re.search(r"^#+ .*`--deep`", read(rel), re.M):
+            raise Fail(f"{rel} 의 Workflow 절 제목이 --deep 조건을 말하지 않는다")
+    used = {js for p in live_docs() for js in call.findall(p.read_text(encoding="utf-8"))}
+    gone = sorted(js for js in used if not (tree / "workflows" / js).is_file())
+    if gone:
+        raise Fail(f"없는 워크플로를 부른다: {', '.join(gone)}")
+    for rel in STAGE:
+        if call.search(read(rel)):
+            raise Fail(f"{rel} 가 Workflow 를 부른다 — 만드는 일은 Lead 가 한다")
 
 
 def cell_peer_tier():
     rel = "modules/peer-review-tiers.md"
-    doc = read(rel)
-    sec = section(doc, "자동 선택 실행 bash", rel)
-    for pat in (r"TIER=\$\(\(\s*TIER\s*\+", r"SIGNIFICANT_LINES -lt (100|200|500)\b.*TIER=", r"TIER_DELTA"):
+    sec = section(read(rel), "Tier 선택", rel)
+    need(sec, ["TIER_OPT", "tier.txt", "rationale:"], f"{rel} § Tier 선택")
+    for pat in (r"TIER=\$\(\(\s*TIER\s*\+", r"SIGNIFICANT_LINES", r"TIER_DELTA", r"--recommended"):
         if re.search(pat, sec):
-            raise Fail(f"{rel} § 자동 선택 실행 bash 에 자동 Tier 판정이 남았다: /{pat}/")
-    need(sec, ["mode_gate.py", "TIER=1", "TIER=2", "AskUserQuestion", "TIER_OPT", "--unmeasured"], f"{rel} § 자동 선택 실행 bash")
-    need(section(doc, "수집 축소의 검증 계약", rel), ["2026-10-19", "modules/mode-gate.md"], f"{rel} § ablation")
-    need(section(doc, "모드 선택 (측정 · 추천 · 질문)", rel), ["scripts/mode_gate.py", "modules/mode-gate.md", "light = Tier 1"], f"{rel} § 모드 선택")
-    skill = read("skills/fz-peer-review/SKILL.md")
-    row = next((ln for ln in skill.split("\n") if "모드 게이트 + Tier" in ln), "")
-    if "modules/mode-gate.md" not in row:
-        raise Fail("fz-peer-review SKILL.md 의 모드 게이트 요약 줄이 모듈을 가리키지 않는다")
+            raise Fail(f"{rel} § Tier 선택 에 크기로 정하는 판정이 남았다: /{pat}/")
 
 
-def cell_plan_order():
-    order_in("skills/fz-plan/SKILL.md", "실행 절차 (Lead)", "mode_gate.py", "cp {플러그인 루트}/workflows/plan-lean2.js")
-
-
-def cell_plan_light():
-    rel = "skills/fz-plan/SKILL.md"
-    light_ok(rel, "GPT 단계도 같다", ("Phase 2", "원장", "plan-final.md"))
-    absent(rel, ["full 모드 강제", "GPT verify 미호출"])
-    l31 = next((ln for ln in read(rel).split("\n") if "draft 원장 생성" in ln), "")
-    if not l31 or "full 모드" in l31:
-        raise Fail(f"{rel} 3.1 이 full 모드에만 원장을 만든다: {l31[:80]}")
-    absent("modules/gates.md", ["light 모드는 원장을 만들지 않는다"])
-
-
-def cell_code_order():
-    order_in("skills/fz-code/SKILL.md", "실행 절차 (Lead — Step 루프 소유)", "mode_gate.py", "Workflow({ scriptPath")
-
-
-def cell_code_light():
-    rel = "skills/fz-code/SKILL.md"
-    light_ok(rel, "GPT 교차 검증(8.5)은 full 과 같다", ("모든** Step",))
-    absent(rel, ["Step 1 (incremental", "GPT 교차 검증 생략", "SOLO 모드에서는 선택", "TEAM 모드 — 생략 금지"])
-    doc = read(rel)
-    h85 = next((ln for ln in doc.split("\n") if ln.startswith("8.5.")), "")
-    if "GPT 를 켠 세션" not in h85:
-        raise Fail(f"{rel} 8.5 의 GPT 조건이 사용 여부가 아니다: {h85[:80]}")
-    if "plan-light.md" not in doc:
-        raise Fail(f"{rel} 옛 plan-light.md 읽기 폴백이 사라졌다(호환)")
-
-
-def cell_fix_order():
-    order_in("skills/fz-fix/SKILL.md", "실행 절차 (Lead)", "mode_gate.py", "Workflow({ scriptPath")
-
-
-def cell_discover_auto():
-    rel = "skills/fz-discover/SKILL.md"
-    absent(rel, ["복잡도 4+ 또는"])
-    order_in(rel, "실행 절차 (Lead)", "mode_gate.py", "Workflow({ scriptPath")
-
-
-# Workflow 를 부르는 곳 — 준비 사이트 10곳(tests/fixtures/workflow-prep/copy-cmp --cells sites · guides 1 = swarm 정본 사이트) + fz-plan
-EFFORT_SITES = ["skills/fz-code/SKILL.md", "skills/fz-discover/SKILL.md", "skills/fz-fix/SKILL.md", "skills/fz-pr-digest/SKILL.md",
-                "skills/fz-review/SKILL.md", "skills/fz-search/SKILL.md", "skills/fz/SKILL.md", "modules/peer-review-workflow.md",
-                "modules/peer-review-tiers.md", "skills/fz-plan/SKILL.md", "guides/skill-authoring.md"]
-EFFORT_RE = re.compile(r"`?effort`?[^\n]*(lead-effort|mode_gate\.py|mode-gate\.json)")
+# Workflow 를 부르는 곳 — 준비 사이트(tests/fixtures/workflow-prep/copy-cmp --cells sites · guides 1 = swarm 정본 사이트)
+EFFORT_SITES = [*DEEP, "skills/fz-pr-digest/SKILL.md", "guides/skill-authoring.md"]
+EFFORT_RE = re.compile(r"`?effort`?[^\n]*(lead-effort|mode_gate\.py)")
 
 
 def cell_effort_args():
@@ -303,31 +196,15 @@ def cell_effort_args():
 
 def cell_effort_docs():
     for rel in ("guides/skill-authoring.md", "guides/model-guide.md", "modules/peer-review-tiers.md", "modules/native-agents.md"):
-        need(read(rel), ["Lead 세션 effort", "2026-10-19"], rel)
-    for rel in ("guides/skill-authoring.md", "guides/model-guide.md"):
-        need(read(rel), ["§5.8 ⑥"], rel)
-    absent("guides/model-guide.md", ["`xhigh`는 사용자가 유지를 택한 결정된 값", "36콜"])
-    absent("modules/peer-review-tiers.md", ["`xhigh` 는 관성이 아니라 **결정된 값**"])
-    absent("guides/skill-authoring.md", ["fz 는 `xhigh` 유지(사용자 결정 2026-09-25", "현행 워크플로는 전 호출 `'xhigh'` 단일값"])
+        need(read(rel), ["Lead 세션 effort"], rel)
     absent("CLAUDE.md", ["워크플로 콜 명시 `xhigh` 유지"])
 
 
-def cell_fz_phase4():
-    # 2026-11-12 — /fz 는 명시 선택만 인자로 · 그 밖은 스킬 게이트가 잰다 · Phase 5 는 스킬 게이트를 건너뛰지 않는다
+def cell_fz():
     fz = read("skills/fz/SKILL.md")
-    p4 = section(fz, "Phase 4: User Confirmation", "skills/fz/SKILL.md")
-    need(p4, ["modules/mode-gate.md", "인자", "**명시로 고른** 모드만", "스킬 모드를 정하지 않는다", "같은 게이트로 판정"], "fz SKILL § Phase 4")
-    absent_in(p4, ["사용자가 고른 모드를 스킬에 인자", "스킬은 다시 묻지 않는다"], "fz SKILL § Phase 4")
-    need(section(fz, "5.1 SOLO Execution", "skills/fz/SKILL.md"), ["모드 게이트도 그대로 거친다"], "fz SKILL § 5.1")
-    need(section(fz, "5.2 Workflow Execution", "skills/fz/SKILL.md"), ["5.2 는 스킬 게이트를 건너뛰는 길이 아니다", "최종 모드가 full 일 때만"], "fz SKILL § 5.2")
-    rel = "modules/fz-pipeline-proposal.md"
-    sel = section(read(rel), "AskUserQuestion 선택지", rel)
-    need(sel, ["**명시로 고른** 모드만", "모드 선택지를 두지 않는다", "Phase 3 의 SOLO/TEAM 을 모드 인자로 바꿔 넘기지 않는다"], f"{rel} § AskUserQuestion 선택지")
-    absent_in(sel, ["full (Phase 3 추천)", "light (Phase 3 추천)", "모드 변경 (full ↔ light)", "light (Recommended — 단순 요청)", "스킬은 다시 묻지 않는다"], f"{rel} § AskUserQuestion 선택지")
-    absent(rel, ["역전 금지", "TEAM 자동 전환"])
-    cx = read("modules/complexity.md")
-    need(cx, ["modules/mode-gate.md", "스킬 모드(light · full)는 정하지 않는다"], "modules/complexity.md")
-    absent_in(cx, ["SOLO(= light) / TEAM(= full) **추천**"], "modules/complexity.md")
+    need(fz, ["modules/mode-gate.md", "Phase 4", "gpt-choice.sh"], "skills/fz/SKILL.md")
+    absent("skills/fz/SKILL.md", ["modules/complexity.md", "modules/team-registry.md", "5차원"])
+    absent("modules/fz-pipeline-proposal.md", ["TEAM", "SOLO"])
 
 
 PERMS = {  # 스킬 → (python3 scripts, gpt-choice) 필요 여부 — 계획 S7 표
@@ -411,22 +288,14 @@ def cell_anti():
     a1 = [f"{p.name}:{i}" for p in js for i, ln in enumerate(p.read_text(encoding="utf-8").split("\n"), 1) if A1.search(ln)]
     if a1:
         raise Fail(f"A1 effort 리터럴: {', '.join(a1[:3])}")
-    for rel in ("skills/fz-plan/SKILL.md", "skills/fz-review/SKILL.md", "skills/fz-code/SKILL.md"):
-        sec = section(read(rel), "light 모드", rel)
-        if any(GPT_DROP.search(ln) and not GPT_KEEP.search(ln) for ln in sec.split("\n")):
-            raise Fail(f"A2 {rel} light 절 GPT 생략")
     copies = []
     for p in sorted(list((tree / "skills").glob("*/SKILL.md")) + list((tree / "modules").glob("*.md"))):
         rel = p.relative_to(tree).as_posix()
-        if rel == "modules/mode-gate.md":
+        if rel == "modules/lead-action-default.md":   # 신호어 정본
             continue
         copies += [f"{rel}:{i}" for i, ln in enumerate(p.read_text(encoding="utf-8").split("\n"), 1) if signal_copy(ln)]
     if copies:
         raise Fail(f"A3 신호어 목록 사본: {', '.join(copies[:3])}")
-    a4 = [p.relative_to(tree).as_posix() for p in (tree / "skills").rglob("*.md") if "full 모드 강제" in p.read_text(encoding="utf-8")]
-    if a4:
-        raise Fail(f"A4 full 모드 강제: {', '.join(a4)}")
-    absent("skills/fz-review/SKILL.md", ["review-arch 단독"])
     home = author_paths(tree)
     if home:
         raise Fail(f"A6 저자 경로: {', '.join(home[:3])}")
@@ -443,37 +312,25 @@ def cell_gpt_off():
 
 
 def cell_gpt_cond():
-    fz = read("skills/fz/SKILL.md")
-    if re.search(r"gpt (verify|check) \(TEAM\)", fz) or "모든 TEAM 스킬에 GPT CLI 포함" in fz:
-        raise Fail("fz SKILL.md 에 TEAM 에만 GPT 를 거는 문장이 남았다")
-    need(fz, ["GPT 켬 — light · full"], "skills/fz/SKILL.md")
-    absent("modules/cross-validation.md", ["SOLO 모드에서는 에이전트 스폰/GPT 교차 검증 없이", "| gpt check | **필수** (TEAM 코드/계획) | SOLO 모드",
-                                           "| Reflection Rate | **필수** (TEAM review) | SOLO 모드"])
-    need(read("modules/cross-validation.md"), ["GPT 켬"], "modules/cross-validation.md")
-    need(read("skills/fz-discover/SKILL.md"), ["--deep cross-model"], "fz-discover(명시 플래그 --deep GPT 유지)")
-    # fz-fix GPT check 는 켬이면 필수(2026-11-01 사용자 결정) — 옛 opt-in 문구가 돌아오면 FAIL(기준 트리 음성 대조: 옛 문구가 있어 이 셀이 FAIL)
-    absent("skills/fz-fix/SKILL.md", ["(옵션 `--gpt`) `/fz-gpt check`", "[--gpt]", "--gpt 옵션", "--gpt 처리 책임"])
-    need(read("skills/fz-fix/SKILL.md"), ["GPT 를 켠 세션이면 필수", "§ 단계 실행 판정", "gpt-choice.sh\" decide"], "fz-fix(GPT check — 켬이면 필수 · 공통 판정 decide)")
-    absent("modules/mode-gate.md", ["fz-fix 의 `--gpt` 는 명시 플래그"])
-    need(read("modules/mode-gate.md"), ["fz-fix 의 GPT check 는 켬이면 필수", "§ 단계 실행 판정"], "modules/mode-gate.md § GPT 는 모드와 독립")
+    """GPT 단계의 실행 여부는 단계 직전 decide 한 줄로만 정한다 — 스킬이 스스로 생략하지 않는다."""
+    for rel in STAGE:
+        doc = read(rel)
+        need(doc, ["gpt-choice.sh", "decide"], rel)
+        bad = [ln for ln in doc.split("\n") if GPT_DROP.search(ln) and not GPT_KEEP.search(ln)]
+        if bad:
+            raise Fail(f"{rel} 에 GPT 생략 지시: {bad[0][:80]}")
+    absent("skills/fz-fix/SKILL.md", ["[--gpt]", "--gpt 옵션"])
 
 
 CELLS = {
     "module": cell_module,
-    "consumers": cell_consumers,
-    "review-order": cell_review_order,
-    "review-light": cell_review_light,
-    "review-third-path": cell_review_third_path,
+    "eyes": cell_eyes,
+    "no-old-mode": cell_no_old_mode,
+    "deep-only": cell_deep_only,
     "peer-tier": cell_peer_tier,
-    "plan-order": cell_plan_order,
-    "plan-light": cell_plan_light,
-    "code-order": cell_code_order,
-    "code-light": cell_code_light,
-    "fix-order": cell_fix_order,
-    "discover-auto": cell_discover_auto,
     "effort-args": cell_effort_args,
     "effort-docs": cell_effort_docs,
-    "fz-phase4": cell_fz_phase4,
+    "fz": cell_fz,
     "perms": cell_perms,
     "anti": cell_anti,
     "a6-cache": cell_a6_cache,
@@ -496,6 +353,6 @@ if expect_fail:
     if ok_cells:
         print(f"음성 대조 실패 — 옛 트리에서 통과한 셀: {', '.join(ok_cells)}"); sys.exit(1)
     print(f"음성 대조 통과 — 선택 셀 {len(fail_cells)} 개 전부 FAIL (대상 {tree})"); sys.exit(0)
-print(f"모드 게이트 배선 {'실패 ' + str(len(fail_cells)) + '셀' if fail_cells else '전건 통과'} ({len(names)} 셀 · 대상 {tree})")
+print(f"실행 방식 배선 {'실패 ' + str(len(fail_cells)) + '셀' if fail_cells else '전건 통과'} ({len(names)} 셀 · 대상 {tree})")
 sys.exit(1 if fail_cells else 0)
 PY

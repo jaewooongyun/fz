@@ -5,17 +5,16 @@
 ## 사용 시점 예시
 
 ```bash
-/fz "OrderDetail 크래시 버그 찾아줘"         # → bug-hunt (SOLO)
-/fz "새 기능 계획 세워줘" --team               # → plan-to-code (TEAM)
-/fz "코드 리뷰하고 커밋해줘"                   # → review-to-ship (TEAM)
-/fz "기능 구현하고 리뷰" --deep                # → code-to-review (TEAM+deep)
-/fz "타임아웃 30초로 변경" --solo              # → quick-fix (강제 SOLO)
-/fz "이걸 어떻게 구현하면 좋을까?"              # → discover (SOLO)
+/fz "OrderDetail 크래시 버그 찾아줘"         # → bug-hunt
+/fz "새 기능 계획 세워서 구현해줘"             # → plan-to-code
+/fz "코드 리뷰하고 커밋해줘"                   # → review-to-ship
+/fz "이걸 어떻게 구현하면 좋을까?"              # → discover
+/fz "이 PR 리뷰해줘" --deep                    # → peer-review (깊은 실행)
 /fz "모듈 12개 용어 통일" --batch              # → BATCH (worktree 병렬 · PR 이 허용된 작업만)
 /fz "빌드 실패 반복" --loop                    # → LOOP (자동 반복)
-/fz "스킬 트리거 최적화해줘"                    # → skill-optimize (SOLO)
-/fz "드리프트 체크해줘"                        # → drift-check (SOLO, fz-gpt drift)
-/fz "독립 플랜 만들어줘"                       # → plan-parallel (SOLO, fz-gpt independent-plan)
+/fz "스킬 트리거 최적화해줘"                    # → skill-optimize
+/fz "드리프트 체크해줘"                        # → drift-check (fz-gpt drift)
+/fz "독립 플랜 만들어줘"                       # → plan-parallel (fz-gpt independent-plan)
 /fz "전체 봐줘"                               # → 짧은 요청(10글자 미만) → AskUserQuestion 먼저
 /fz "안됨"                                    # → 짧은 요청(10글자 미만) → AskUserQuestion 먼저
 ```
@@ -24,17 +23,16 @@
 
 | 모듈 | 용도 |
 |------|------|
-| modules/complexity.md | 5차원 복잡도 → 모드 결정 |
-| modules/team-registry.md | 에이전트 + 모델 자동 결정 |
+| modules/mode-gate.md | 다른 눈 — 누가 몇 번 보나 · 지적 닫기 · 실행 기록 |
 | modules/cross-validation.md | 검증 게이트 자동 삽입 |
 | modules/context-artifacts.md | 티켓 폴더 기반 compact recovery + 산출물 전달 |
 | modules/execution-modes.md | BATCH/LOOP/SIMPLIFY 실행 모드 |
 | modules/governance.md | kill-switch |
-| modules/pipelines.md | 19개 사전 정의 파이프라인 (트리거+체인+게이트+TEAM) |
+| modules/pipelines.md | 19개 사전 정의 파이프라인 (트리거 · 체인 · 게이트) |
 | modules/memory-guide.md | L1 auto memory 관리 정책 + 태깅 규칙 |
 | modules/plugin-refs.md | SwiftUI + Concurrency 플러그인 참조 가이드 |
 | modules/intent-registry.md | Phase 1 이 읽는 트리거 소스 — 스킬·파이프라인 트리거 + 구어체 보강 + Confidence 판정 |
-| modules/lead-action-default.md | 교훈 사전 로드 Trigger Matrix (Phase 0 Step 4) |
+| modules/lead-action-default.md | 행동 표(Trigger Matrix) · 신호어 (Phase 0 Step 4) |
 | modules/fz-pipeline-proposal.md | 파이프라인 시각화 + AskUserQuestion 형식 (Phase 4) |
 | modules/uncertainty-verification.md | Default-Deny — 미검증 주장 차단 (Phase 5 Brief) |
 | modules/lead-reasoning.md | Speculation-to-Fact Fallacy 방어 (Phase 5 Brief) |
@@ -55,11 +53,7 @@ Workflow agent() 프롬프트(OVERRIDE 블록 일부)에는 아래 1 · 2 · 4 �
 
 ## 스킬별 통신 패턴
 
-스킬별 Workflow 스크립트 — fz-discover `workflows/discover-adversarial.js` · fz-plan `workflows/plan-lean2.js`(롤백 `workflows/plan-collaborative.js`) · fz-code `workflows/code-pair.js` · fz-review `workflows/review-live.js` · fz-search --deep `workflows/search-cross-verify.js` · fz-fix(복잡) `workflows/code-pair.js` mode=light
-
-### 개별 스킬 TEAM 모드 (핵심 패턴)
-
-> 각 스킬 SKILL.md의 "팀 에이전트 모드" 섹션 참조.
+`--deep` 이 부르는 Workflow 스크립트는 `modules/mode-gate.md` § 깊은 실행 표에 있다. 공용 조각 검사는 `workflows/swarm.js`(fz-modernize · fz-peer-review).
 
 ## 단계 완료 보고 (각 단계)
 
