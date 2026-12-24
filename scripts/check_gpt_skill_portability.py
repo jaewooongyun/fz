@@ -109,7 +109,6 @@ CLAUDE_DOCS = {
     "skills/fz-code/SKILL.md": {
         "## 모듈 참조": "이름",
         "## 스택 스킬 (있으면 쓴다 · 없어도 진행)": "다른 조건",
-        "### 실행 절차 (Lead — Step 루프 소유)": "다른 조건",
         "## Phase 0.5: Swift Pattern Pre-detection (Swift/iOS 프로젝트 한정)": "다른 조건",
         "### Gate 0.5: Swift Pattern Pre-detection 통과": "다른 조건",
         "## 구현 절차": "미조건",

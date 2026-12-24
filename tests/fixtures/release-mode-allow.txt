@@ -67,8 +67,6 @@ skills/fz-peer-review/scripts/risk_scan.py
 tests/ab/faults.py
 tests/ab/integration.py
 tests/docs/check_agent_guide_memory.py
-tests/docs/check_workflow_first.py
-tests/fixtures/docs/workflow-first/run.sh
 tests/fixtures/gpt/config-permissions/run.sh
 tests/fixtures/gpt/frames/cells.py
 tests/fixtures/gpt/independent-arm/run.sh
