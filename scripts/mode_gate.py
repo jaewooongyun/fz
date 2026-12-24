@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # diff-parse: hunk-state — hunk 판독은 skills/fz-peer-review/scripts/risk_scan.py 의 added_lines_by_file 에 맡긴다 · 파일 목록은 `git apply --numstat`
-"""다른 눈 판정 — 만든 쪽이 아닌 검증자를 몇 명 붙일지 diff 에서 정한다. 워커에 넘길 effort 도 여기서 읽는다.
+"""다른 눈 판정 — 만든 쪽이 아닌 검증자를 몇 명 붙일지 diff 에서 정한다. 워커에 넘길 effort 와 피어 리뷰의 깊이도 여기서 읽는다.
 
 규칙(정본 modules/mode-gate.md): 만들지 않은 쪽이 늘 한 번 본다(eyes 1). 제품 코드가 새 타입 · 공개 표면 · 모듈 경계 · 동시성을
 바꾸면 구조를 보는 눈을 하나 더 붙인다(eyes 2). 크기는 보지 않는다 — 줄 수는 놓친 지적의 종류를 말해 주지 않았다.
@@ -10,11 +10,13 @@
 사용:
   mode_gate.py eyes --diff PATCH [--recheck]   --recheck = 고친 뒤 재확인: 제품 코드가 안 바뀌었으면 0 · 바뀌었으면 1
   mode_gate.py lead-effort
+  mode_gate.py depth --options='사용자 옵션 줄' --work-dir W   피어 리뷰의 깊이(modules/peer-review-tiers.md § 깊이 선택) — W/tier.txt 를 쓴다
   mode_gate.py --self-test
 
 출력(stdout JSON): eyes = {skill, eyes: 0|1|2, reasons[], files: {code, test, doc, data}, effort} · lead-effort = {skill, effort}
+  depth = {skill, tier: 1|3, why, notice: 없어진 인자 알림|null}
   effort = {value, source: transcript|env|none, note?, override?} — 띄우는 콜마다 넘길 값(value 가 null 이면 넘기지 않는다)
-exit: 0 성공 · 2 UNRUN 측정 불가(eyes 2 로 올려 낸다) · 10 입력 오류(인자 · 파일 없음 — eyes null)
+exit: 0 성공 · 2 UNRUN 측정 불가(eyes 2 로 올려 낸다) · 10 입력 오류(인자 · 파일 없음 — reasons 에 사유 · eyes 는 숫자를 내지 않는다)
 """
 from __future__ import annotations
 
@@ -206,6 +208,31 @@ def lead_effort(env=None, projects: Path | None = None) -> dict:
     return out
 
 
+# ── 피어 리뷰의 깊이 ─────────────────────────────────────────────────────────
+# 알림만 정한다 — 없어진 옵션이 깊이까지 바꾸면 depth() 의 판정 줄도 함께 고친다(--tier 2 · 3)
+GONE = ((r"(?<!\S)--(tier|gpt(?!\S))", "⚠️ --tier · --gpt 는 없어졌다 — 깊이는 기본과 --deep 둘이고 GPT 는 기본으로 부른다"),)
+
+
+
+def depth(options: str, work_dir: str) -> dict:
+    """사용자가 `--deep` 을 말했을 때만 3 이다. `--explain` 뒤의 --deep 은 해설 깊이라 보지 않는다. 없어진 --tier 2 · 3 은 깊은 실행으로 읽는다."""
+    if re.fullmatch(r"\s*\{.*\}\s*", options, re.S):
+        raise BadInput("--options 가 문서의 자리표시자 그대로다 — 사용자가 준 옵션 줄로 바꾼다(없으면 빈 글)")
+    if not Path(work_dir).is_absolute():   # 빈 WORK_DIR 이면 지금 폴더(리뷰 대상 저장소일 수 있다)에 쓴다
+        raise BadInput(f"--work-dir 가 절대 경로가 아니다 — {work_dir!r}")
+    line = " ".join(options.replace('"', "").replace("'", "").split())
+    line = re.sub(r"--tier[= ]*([0-9])", r"--tier \1", line)
+    tier, why = (3, "--deep") if "--deep" in line.split("--explain")[0].split() else (1, "기본")
+    if re.search(r"(?<!\S)--tier [23](?!\S)", line):
+        tier, why = 3, "--deep (없어진 --tier 인자를 깊은 실행으로 읽음)"
+    notice = [msg for pat, msg in GONE if re.search(pat, line)]
+    try:
+        Path(work_dir, "tier.txt").write_text(f"{tier}\nrationale: {why}\n", encoding="utf-8")
+    except OSError as e:
+        raise BadInput(f"tier.txt 를 쓰지 못했다 — {e}")
+    return {"tier": tier, "why": why, "notice": " / ".join(notice) or None}
+
+
 # ── 실행 ─────────────────────────────────────────────────────────────────────
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="다른 눈 판정 · 워커 effort")
@@ -215,6 +242,9 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--diff", required=True)
     e.add_argument("--recheck", action="store_true")
     sub.add_parser("lead-effort")
+    d = sub.add_parser("depth")
+    d.add_argument("--options", required=True)
+    d.add_argument("--work-dir", required=True)
     return ap
 
 
@@ -227,6 +257,11 @@ def evaluate(argv: list, env=None) -> tuple[int, dict]:
         return BAD_INPUT, {"eyes": None, "reasons": [f"인자 오류 — {(err.getvalue().strip().splitlines() or ['mode_gate.py -h'])[-1]}"]}
     if not args.skill:
         return BAD_INPUT, {"eyes": None, "reasons": ["하위 명령이 없다 — mode_gate.py -h"]}
+    if args.skill == "depth":   # 깊이만 낸다 — 눈 수도 effort 도 재지 않는다
+        try:
+            return OK, {"skill": "depth", **depth(args.options, args.work_dir)}
+        except BadInput as e:
+            return BAD_INPUT, {"skill": "depth", "reasons": [f"입력 오류 — {e}"]}
     out = {"skill": args.skill, "effort": lead_effort(env)}
     if args.skill == "lead-effort":
         return OK, out
@@ -310,6 +345,13 @@ def self_test() -> int:
         for argv in (["eyes", "--diff", str(t / "none.patch")], ["eyes"], [], ["review", "--diff", "x"]):
             c, o = evaluate(argv, base_env)
             check(f"입력 오류 {argv[:1]} → 10 · eyes null", c == BAD_INPUT and o["eyes"] is None, (c, o))
+
+        # 깊이 — 낱말 규칙의 칸은 tests/fixtures/peer-review/tier-input-single-source 가 문서의 명령으로 본다. 여기는 쓰기와 거부만 본다
+        c, o = evaluate(["depth", "--options=--deep", "--work-dir", str(t)], base_env)
+        check("depth → tier.txt 두 줄", c == OK and o == {"skill": "depth", "tier": 3, "why": "--deep", "notice": None} and (t / "tier.txt").read_text(encoding="utf-8") == "3\nrationale: --deep\n", (c, o))
+        for name, argv in (("옵션 줄이 없다", ["--work-dir", str(t)]), ("= 없이 준 --deep", ["--options", "--deep", "--work-dir", str(t)]), ("없는 폴더", ["--options=", "--work-dir", str(t / "none")]), ("빈 작업 폴더", ["--options=", "--work-dir", ""])):
+            c, o = evaluate(["depth", *argv], base_env)
+            check(f"depth 거부 — {name} → 10", c == BAD_INPUT and "tier" not in o and o["reasons"], (c, o))
 
         proj = t / ".claude" / "projects" / "-x"
         proj.mkdir(parents=True)

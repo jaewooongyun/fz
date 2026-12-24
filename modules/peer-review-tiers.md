@@ -41,16 +41,10 @@
 `--deep` 이면 깊은 실행, 없으면 기본이다. PR 크기나 위험으로 올리지 않고 묻지 않는다. `--explain` 뒤의 `--light` · `--deep` 은 해설 깊이라 보지 않는다.
 
 ```bash
-# OPTS = 사용자가 준 옵션 줄 그대로(옵션이 없으면 OPTS='') — 넣지 않으면 여기서 멈춘다
-: "${OPTS?사용자가 준 옵션 줄을 넣는다 — 없으면 빈 글}"
-O=" $(printf '%s' "$OPTS" | tr -d "\"'" | tr -s '[:space:]' ' ' | sed -E 's/--tier[= ]*([0-9])/--tier \1/g') "; TIER=1; WHY="기본"
-case "${O%%--explain*} " in *" --deep "*) TIER=3; WHY="--deep" ;; esac
-case "$O" in *" --tier 2 "*|*" --tier 3 "*) TIER=3; WHY="--deep (없어진 --tier 인자를 깊은 실행으로 읽음)" ;; esac
-case "$O" in *" --tier"*|*" --gpt "*) echo "⚠️ --tier · --gpt 는 없어졌다 — 깊이는 기본과 --deep 둘이고 GPT 는 기본으로 부른다" ;; esac
-printf '%s\nrationale: %s\n' "$TIER" "$WHY" > "${WORK_DIR}/tier.txt" && echo "▶ $([ "$TIER" = 3 ] && echo "깊은 실행" || echo "기본") · tier.txt $TIER ($WHY)"
+python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" depth --options='{사용자가 준 옵션 줄 그대로 — 없으면 빈 글}' --work-dir "${WORK_DIR}"
 ```
 
-알림 줄이 나오면 사용자에게 그대로 전한다. Workflow 도구가 없는 세션에서 깊은 실행이 나오면 기본으로 하고 `tier.txt` 를 `1` · `rationale: --deep 요청 · Workflow 도구 없음` 으로 다시 쓴 뒤 보고에 한 줄 적는다.
+`tier.txt` 에 숫자와 `rationale:` 를 쓰고 같은 값을 JSON(`tier` · `why` · `notice`)으로 낸다. 옵션 줄은 `=` 로 붙인다 — 띄우면 `--deep` 을 이 명령의 인자로 읽어 거부한다. exit 0 이 아니면 `tier.txt` 를 쓰지 않은 것이니 고쳐 다시 부른다. `notice` 가 있으면 사용자에게 그대로 전한다. Workflow 도구가 없는 세션에서 깊은 실행이 나오면 기본으로 하고 `tier.txt` 를 `1` · `rationale: --deep 요청 · Workflow 도구 없음` 으로 다시 쓴 뒤 보고에 한 줄 적는다.
 
 ### 리뷰 표면 진단 — stale merge-base
 

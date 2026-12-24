@@ -177,7 +177,7 @@ def cell_deep_only():
 def cell_peer_tier():
     rel = "modules/peer-review-tiers.md"
     sec = section(read(rel), "깊이 선택", rel)
-    need(sec, ["OPTS", "tier.txt", "rationale:"], f"{rel} § 깊이 선택")
+    need(sec, ["mode_gate.py\" depth --options='", "tier.txt", "rationale:", "notice"], f"{rel} § 깊이 선택")
     for pat in (r"TIER=\$\(\(\s*TIER\s*\+", r"SIGNIFICANT_LINES", r"TIER_DELTA", r"--recommended"):
         if re.search(pat, sec):
             raise Fail(f"{rel} § 깊이 선택 에 크기로 정하는 판정이 남았다: /{pat}/")

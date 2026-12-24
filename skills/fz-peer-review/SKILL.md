@@ -186,7 +186,7 @@ diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변�
 
 ### 5.5. 깊이 정하기
 
-**실행 bash**: `modules/peer-review-tiers.md` § 깊이 선택(SSOT) — `OPTS` 에 사용자가 준 옵션 줄을 그대로 넣는다(없으면 빈 글). `tier.txt` 에 숫자(기본 1 · 깊은 실행 3)와 사유를 쓴다.
+**명령**: `modules/peer-review-tiers.md` § 깊이 선택(SSOT) — `--options=` 에 사용자가 준 옵션 줄을 그대로 넣는다(없으면 빈 글). `tier.txt` 에 숫자(기본 1 · 깊은 실행 3)와 사유를 쓴다.
 
 상세 절차 (깊이별 순서, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `run_metrics.py start` 를 따로 부르지 않는다(`modules/mode-gate.md` § 기록).
 
@@ -209,7 +209,7 @@ GOOD: 1,500줄 PR → 기본(Lead + 다른 눈 · 구조 신호면 구조 눈 �
 ```
 
 #### Gate 5.5: 깊이 정함
-- [ ] 깊이 선택 bash 를 돌렸고 알림 줄이 나왔으면 사용자에게 전했는가?
+- [ ] 깊이 선택 명령이 exit 0 이고 `notice` 가 있으면 사용자에게 전했는가?
 - [ ] 숫자와 사유를 tier.txt 에 기록?
 - [ ] `check_evidence_slots.py --tier` exit 0?
 

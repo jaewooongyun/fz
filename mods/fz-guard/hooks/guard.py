@@ -1133,7 +1133,7 @@ READ.update({"claude": lambda a: len(a) == 1 and a[0].text == "--version" and no
 # 승인 전 창에서 부르는 플러그인 스크립트 — 읽기만 하거나 플러그인 자기 상태(~/.fz)만 쓴다. 이름: 받는 하위 명령(None = 전부) |
 #   판정 함수(인자 → 읽기 꼴인가). gate_check.py 는 `--status <원장>`(파싱만 · CHECK 미실행)만 읽기다 — 다른 인자는 원장을 쓸 수 있다.
 #   원장은 펼침(따옴표 밖 중괄호 펼침 · 글롭 포함) 없는 글자 그대로다(펼친 값은 옵션 하나 · 여럿이 될 수 있다) · 판정 함수 꼴은 앞에 환경 대입 · env 래퍼가 없을 때만(_plugin_reads)
-PLUGIN_READ = {"gpt-choice.sh": {"get", "decide", "options"}, "autonomy_decide.py": None, "mode_gate.py": None, "intent_route_probe.py": None,
+PLUGIN_READ = {"gpt-choice.sh": {"get", "decide", "options"}, "autonomy_decide.py": None, "mode_gate.py": {"eyes", "lead-effort"}, "intent_route_probe.py": None,
                "gate_check.py": lambda a: len(a) == 2 and a[0].text == "--status" and not a[1].expands and not a[1].text.startswith("-")}
 MOVERS = {"cd", "pushd", "popd"}
 # 대상이 보이는 쓰기 명령 — 받는 옵션 글자 묶음(값 받는 옵션 · 긴 옵션 · 표 밖 글자면 대상 미상) · `--` 뒤는 전부 대상
@@ -4071,10 +4071,11 @@ def self_test() -> int:
                   "python3 -c \"import sys; sys.stdout.write('x')\"", "python3 -m json.tool f", "python3 s.py -c x",
                   "node --require fs -e 'x'", "python3 -c \"$CODE\"", "python3 -c \"import os; os.spawnv(0, 'x', [])\"",
                   'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set gpt-x high', 'python3 "$R/scripts/run_metrics.py" start',
-                  'bash "$R/other/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" "$SUB"')
+                  'bash "$R/other/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" "$SUB"',
+                  'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" depth --options= --work-dir d')
         reads = ('bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide plan',
                  'python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible',
-                 'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff f')
+                 'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff f', 'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort')
         bad = [c for c in writes if bash_write(c) != (True, [])] + [c for c in reads if bash_write(c)[0]]
         case("r3-s1-inline-code-writes — 인터프리터(셸 · python · node · perl · ruby · dash)는 코드와 무관하게 대상 미상 쓰기다(쓰기 신호 표를 두지 "
              "않는다) · 승인 전 창 플러그인 스크립트(PLUGIN_READ 의 scripts/이름 · 하위 명령)만 읽기", not bad, bad)
