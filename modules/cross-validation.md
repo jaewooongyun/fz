@@ -2,17 +2,15 @@
 
 > **Sources (last audited: 2026-12-23 — Opus 5 · 5.6 프롬프팅 가이드의 검증 지시 문장, 원칙 A3 와 외부 모델 근거 논문의 초록만 대조. Opus 5.5 문단은 2026-09-25, 나머지는 2026-07-25 대조 그대로):** 모델 사실의 정본은 `guides/llm-references.md` §1 이다.
 >
-> fz Phase 3에서 파이프라인에 검증 게이트를 자동 삽입. 모든 모드에서 최소한의 검증 보장.
-> 핵심 원칙: GPT 사용 여부가 GPT 단계를 정한다 — 켠 세션이면 코드/계획 생산에 GPT CLI 가 light · full 모두 필수 참여(full = Claude 에이전트 N + GPT 1 · light = Lead + GPT 1), 끈 세션 · CLI 없음이면 두 모드 모두 `[GPT 미사용 — 사유]` 표기(`modules/gpt-strategy.md` § GPT 미사용 · `modules/mode-gate.md` § GPT 는 모드와 독립). 탐색 파이프라인(fz-search)에는 GPT 단계가 없다 — fz-discover 는 `--deep` 일 때 GPT verify(명시 플래그)다. 단계마다 실행 여부는 직전 `gpt-choice.sh decide` 한 줄이 정한다 — 켬이면 필수 · 명시 플래그 · 명시 호출 구분의 정본은 `modules/gpt-strategy.md` § 단계 실행 판정.
+> fz Phase 3에서 파이프라인에 검증 게이트를 넣는다. 누가 몇 번 보는지는 `modules/mode-gate.md`, GPT 단계를 돌릴지는 단계 직전 `gpt-choice.sh decide` 한 줄(`modules/gpt-strategy.md` § 단계 실행 판정)이 정한다.
 
 ## 목차
 
-- [이론 근거 — Heterogeneity + Blind-spot Complementarity (T1-E)](#이론-근거--heterogeneity--blind-spot-complementarity-t1-e)
 - [검증 유형별 전략](#검증-유형별-전략)
 - [검증 게이트 자동 삽입 규칙](#검증-게이트-자동-삽입-규칙)
 - [외부 모델 포함 원칙 (GPT 켬이면 필수)](#외부-모델-포함-원칙-gpt-켬이면-필수)
 - [Cross-Model Verification (2-Model)](#cross-model-verification-2-model)
-- [경량 검증 게이트](#경량-검증-게이트)
+- [micro-eval 호출 트리거](#micro-eval-호출-트리거)
 - [Reflection Rate (Authoritative Source)](#reflection-rate-authoritative-source)
 - [Gate 절차적 강제](#gate-절차적-강제)
 - [품질 에스컬레이션](#품질-에스컬레이션)
@@ -26,7 +24,7 @@
 - [origin-equivalence 게이트 (revert 전용)](#origin-equivalence-게이트-revert-전용)
 - [외부 피드백 검증 (External Feedback Gate)](#외부-피드백-검증-external-feedback-gate)
 - [런타임 동작 주장 검증 (Runtime Claim Gate)](#런타임-동작-주장-검증-runtime-claim-gate)
-- [SOLO 모드 검증 게이트 요약](#solo-모드-검증-게이트-요약)
+- [상시 검증 요약](#상시-검증-요약)
 - [Coverage Gate (문서/파일 분석 전수 보장)](#coverage-gate-문서파일-분석-전수-보장)
 - [Negative-Result Gate (0건·부재 주장의 도구 유효성)](#negative-result-gate-0건부재-주장의-도구-유효성)
 - [Transformation & Publication Gate (변환 검증의 독립성 · 공개 표면)](#transformation--publication-gate-변환-검증의-독립성--공개-표면)
@@ -34,135 +32,89 @@
 
 ---
 
-## 이론 근거 — Heterogeneity + Blind-spot Complementarity (T1-E)
-
-> fz의 GPT 교차 검증은 "debate / adversarial review" 프레임이 아닌 **"Self-preference bias 상쇄 + 이종 blind spot 보완 + Generator≠Evaluator 강제"** 프레임으로 이해.
-
-### 4 메커니즘
-
-| 메커니즘 | 출처 | fz 적용 |
-|---------|------|--------|
-| **Self-preference bias 상쇄** | 2025 LLM-as-Judge 연구 다수 — 같은 모델이 자기 출력을 우호적으로 평가 (메모리 23차 Self-review blind spot 메커니즘) | Generator (Claude) ≠ Evaluator (GPT) 강제. fz-gpt `verify`/`check`가 이 분리의 구체화 |
-| **이종 blind spot 보완** | MoA "collaborativeness" (Wang 2024, ICLR 2025 Spotlight, +7.6pp AlpacaEval) | Claude family blind spot을 GPT family가 catch (15차/23차 패턴 — GPT 단독 발견 누적 사례) |
-| **Generator≠Evaluator 강제** | Anthropic, Harness Design for Long-Running Apps — 자기 채점은 후하게 기운다(*"agents reliably skew positive when grading their own work"*) · 생성과 판정을 나누는 것이 강한 지렛대(*"proves to be a strong lever"*) [verified: https://www.anthropic.com/research/harness-design-long-running-apps 2026-11-16]; fresh-context 검증자는 self-critique 보다 나은 경향(*"tend to outperform self-critique"*) [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5 2026-11-16] | GPT 를 켠 세션이면 light · full 모두 GPT 필수 참여. 모드와 무관하게 결정론적 도구 호출 (Q-OBSERVE 경량). GPT 불능(켰는데 실패) 시 fresh-context Claude 검증자가 self-review blind spot(23차)을 부분 보강 — 동종 한계 명시. GPT 미사용(off · CLI 없음)은 표기만(`modules/gpt-strategy.md` § GPT 미사용) |
-| **Position bias 회피** | Order effect on judgment (LLM-Judge 연구) | T1-G ensemble: 출력 randomize + Source label anonymize (CP-1 Step 3 규칙 5/6/7) |
-
-### "Debate 프레임" 회의론 (X-3 기각 근거)
-
-ICLR 2025 Blogposts: Debate 효과 대부분이 **majority voting**으로 환원됨. "Adversarial debate"가 아닌 **"이종 모델 다관점 + Lead 종합"** 프레임이 학술적으로 더 정확. fz는 X-3 ("Debate 확장")을 기각하고 본 프레임 채택.
-
-### 적용 가이드
-
-- **fz-gpt 모든 서브커맨드** = Generator≠Evaluator 분리 구현체
-- **T1-G ensemble** = MoA-Lite 2-layer 를 **설계 목표**로 둔다 — 기본 흐름은 GPT 를 한 번 부르므로 구현돼 있지 않다. 질문 틀이 다른 GPT 호출(다각도)은 실험 kind(`scripts/gpt-kinds.json` · `--experimental`)로만 돌며 측정(E1) 뒤에 기본값을 정한다
-- **η-1** = Position bias 회피의 prompt-level 강화
-- **Reflection Rate 측정** = 이종 blind spot 보완 효과 정량화 (T1-B §5.5 schema)
-
----
-
 ## 검증 유형별 전략
 
-| 파이프라인 카테고리 | 검증 유형 | 메커니즘 | 모드 조건 |
+| 파이프라인 카테고리 | 검증 유형 | 메커니즘 | 언제 |
 |-------------------|----------|---------|----------|
-| code-changes 생산 | 빌드 검증 | modules/build.md 절차 | 모든 모드 |
-| code-changes 생산 | simplify check (조건부 필수 — `modules/execution-modes.md` § SIMPLIFY 게이트 상세) | /simplify | 모든 모드 |
-| code-changes 생산 | GPT check | `fz-gpt check` (팀 내 병렬) | GPT 켬이면 필수(light · full — `gpt-strategy.md` § 단계 실행 판정) |
-| code-changes 생산 (리팩토링) | enforcement 검증 | Anti-Pattern Grep + Module Boundary | 모든 모드 (Plan에 Constraints 있을 때) |
-| code-changes 생산 (모듈화/캡슐화) | consumer quality 검증 | 소비자 파일 전수 수집 + 사용 패턴 + 진입점 검증 | 모든 모드 (모듈화 작업 시) |
-| code-changes 생산 (시그니처 변경) | protocol conformance 검증 | find_referencing_symbols → 프로토콜 요구사항 양방향 확인 | 모든 모드 |
-| code-changes 생산 (init 변경) | inheritance DI conformance | 하위 클래스 전수(caller-analysis `## 구현`) → subclass init + 화면별 dependency 확인 (Gate 4.6.5) | 모든 모드 (init 변경 시) |
-| code-changes 생산 (제거/리팩토링) | implication-scan | lead-reasoning.md § Implication Scan | 모든 모드 (1차/2차 트리거) |
-| code-changes 생산 (모든) | Q-OBSERVE 경량 | lead-reasoning.md § 상시 경량 | 모든 모드 (상시) |
-| revert 작업 | origin-equivalence | lead-reasoning.md + cross-validation.md § origin-equivalence | 모든 모드 (revert 키워드) |
-| planning 생산 | 방향성 검증 (Phase 0.5) | full: plan-lean2 전체 플랜 콜이 잠정 플랜과 함께 `directionVerdict` 를 낸다(롤백 plan-collaborative 는 Stage 0 review-direction) · light: Lead(`modules/plan-direction-preflight.md`) | fz-plan Phase 0.5 발동 조건대로(light · full) |
-| planning 생산 (Workflow 반환 뒤) | 교훈 회상 | memory-curator recall — Lead 가 Workflow 밖에서 반환 후 수행(fz-plan 실행 절차 5) | full |
-| code-changes 생산 전 | 교훈 회상 | memory-curator recall — Lead 가 Workflow 밖에서 수행(fz-code 실행 절차 7) | full |
-| review 시작 전 | 교훈 회상 | memory-curator recall — Lead 가 Workflow 밖에서 수행(fz-review 실행 절차 5) | full |
-| planning 생산 (Phase 1 뒤 · 계획 검증 전) | Sprint Contract | kind `sprint-contract`(GPT 초안 → Lead 합의) + 합의본 반영 재생성 — fz-plan 실행 절차 5.5 · 5.7 | `modules/sprint-contract.md` § 발동 조건 + 직전 decide(`gpt-strategy.md` § 단계 실행 판정) |
-| planning 생산 | 계획 검증 | `fz-gpt verify` (팀 내 병렬 · ⊕ fz-plan 2.7 독립 플랜(light · full 기본) 뒤 resume 교차(`verify-cross`)를 마쳤으면 생략) | GPT 켬이면 필수(light · full — `gpt-strategy.md` § 단계 실행 판정) |
-| review 포함 | 다관점 리뷰 | review-arch + review-quality(review-live Workflow) + GPT | full — review-live Workflow (GPT 는 켠 세션이면 light 도 — fz-review Phase 5) |
+| code-changes 생산 | 빌드 검증 | modules/build.md 절차 | 늘 |
+| code-changes 생산 | 다른 눈 | `fz-gpt check` 또는 새 Claude — 바로 fz-review 로 이어지면 그쪽에서 한 번 | `modules/mode-gate.md` |
+| code-changes 생산 (리팩토링) | enforcement 검증 | Anti-Pattern Grep + Module Boundary | Plan에 Constraints 있을 때 |
+| code-changes 생산 (모듈화/캡슐화) | consumer quality 검증 | 소비자 파일 전수 수집 + 사용 패턴 + 진입점 검증 | 모듈화 작업 시 |
+| code-changes 생산 (시그니처 변경) | protocol conformance 검증 | find_referencing_symbols → 프로토콜 요구사항 양방향 확인 | 늘 |
+| code-changes 생산 (init 변경) | inheritance DI conformance | 하위 클래스 전수(caller-analysis `## 구현`) → subclass init + 화면별 dependency 확인 (Gate 4.6.5) | init 변경 시 |
+| code-changes 생산 (제거/리팩토링) | implication-scan | lead-reasoning.md § Implication Scan | 1차/2차 트리거 |
+| code-changes 생산 (모든) | Q-OBSERVE 경량 | lead-reasoning.md § 상시 경량 | 상시 |
+| revert 작업 | origin-equivalence | lead-reasoning.md + cross-validation.md § origin-equivalence | revert 키워드 |
+| planning 생산 | 방향성 검증 (Phase 0.5) | Lead(`modules/plan-direction-preflight.md`) + 계획 눈의 1번 질문 | fz-plan Phase 0.5 발동 조건대로 |
+| 시작 전 | 교훈 회상 | Lead 가 `/fz-memory recall` 절차로 직접 찾는다 | 관련 교훈이 있을 때 |
+| planning 생산 (Phase 1 뒤 · 계획 검증 전) | Sprint Contract | kind `sprint-contract`(GPT 초안 → Lead 합의) + 합의본 반영 재생성 | `modules/sprint-contract.md` § 발동 조건 + 직전 decide(`gpt-strategy.md` § 단계 실행 판정) |
+| planning 생산 | 계획 검증 | `fz-gpt verify`(독립 플랜 뒤면 `verify-cross`) 또는 새 Claude 계획 눈 | `modules/mode-gate.md` |
+| review 포함 | 다른 눈 | 코드 눈 + (구조 신호면) 구조 눈 | `modules/mode-gate.md` § 몇 명이 보나 |
 | search 포함 | 교차 검증 | search-symbolic + search-pattern (search-cross-verify Workflow — GPT 단계 없음) | --deep |
 | commit/pr 포함 | Pre-ship gate | `fz-gpt check` — 명시 호출 전용(fz-commit · fz-pr 에 자동 배선 없음) | 명시 호출 때 GPT 켬(`gpt-strategy.md` § 단계 실행 판정 — 그때도 decide) |
-| fix 포함 | 수정 검증 | `fz-gpt check` (fz-fix Step 4 — 플래그 없음) | GPT 켬이면 필수(light · full — `gpt-strategy.md` § 단계 실행 판정) |
-| review 포함 | L3 에러 처리 스캔 | pr-review-toolkit:silent-failure-hunter (Agent background · 미설치 시 생략) | fz-review Phase 5 병렬 4 — diff에 에러처리 코드 포함 시(`modules/native-agents.md` 조건표) |
-| review 포함 | L3 타입 설계 평가 | pr-review-toolkit:type-design-analyzer (Agent background · 미설치 시 생략) | fz-review Phase 5 병렬 5 — diff에 새 타입 정의 포함 시(`modules/native-agents.md` 조건표) |
-| review 포함 | L3 결과 반영 | Lead가 **다음 Workflow invoke의 args/브리프에 주입** — ⛔ Workflow 워커는 `SendMessage` 를 쓰지 않는 1-shot(OVERRIDE — P2P 통신 없음)이라 중간 채널 없음 | Workflow (L3 이슈 1건+, 다음 스테이지 전) |
+| fix 포함 | 다른 눈 | fz-fix Step 4 — `fz-gpt check` 또는 새 Claude | 늘 |
 | review 시작 전 | Scope Expansion 검증 | plan 영향 범위 ⊇ discover 범위 확인. plan이 더 좁으면 warning | discover 산출물 존재 시 |
 | code 시작 전 | 시야 축소 감지 | plan 영향 범위 vs discover 범위 비교 → 좁으면 마찰 신호 | discover 산출물 존재 시 |
-| planning 생산 (패턴 변환) | transformation spec | code-transform-validation.md Spec 작성 + Context7 확인 | 모든 모드 (패턴 변환 시) |
-| code-changes 생산 (패턴 변환) | behavioral equivalence | Spec 대비 구현 대조 (스레드/에러/추상화) | 모든 모드 (Spec 있을 때) |
-| review 포함 (패턴 변환) | transformation equivalence (4-K) | Spec 대비 diff 대조 | 모든 모드 (Spec 있을 때) |
-| planning 생산 (Spec v3.8) | spec-verify | GPT가 Spec의 기술적 정확성 검증 (스레드 모델, 파라미터 의미론, Default-Deny) | GPT 켬이면 필수(light · full — `gpt-strategy.md` § 단계 실행 판정) |
+| planning 생산 (패턴 변환) | transformation spec | code-transform-validation.md Spec 작성 + Context7 확인 | 패턴 변환 시 |
+| code-changes 생산 (패턴 변환) | behavioral equivalence | Spec 대비 구현 대조 (스레드/에러/추상화) | Spec 있을 때 |
+| review 포함 (패턴 변환) | transformation equivalence (4-K) | Spec 대비 diff 대조 | Spec 있을 때 |
+| planning 생산 (Spec v3.8) | spec-verify | GPT가 Spec의 기술적 정확성 검증 (스레드 모델, 파라미터 의미론, Default-Deny) | GPT 켬이면 필수(`gpt-strategy.md` § 단계 실행 판정) |
 | cross-model 불일치 감지 | confident-error | Claude vs GPT 판정 불일치 → 교훈 기록 + 상세 분석 (uncertainty-verification.md) | 자동 |
-| code/review (Spec v3.8) | default-deny enforcement | Spec 기술적 주장에 [verified] 없으면 fail-closed | 모든 모드 (spec-version 3.8) |
-| 외부 피드백 수신 시 | external-feedback-verify | Read(시그니처) + 기존 패턴 대조 → valid/invalid 판정 | 모든 모드 |
-| 런타임 동작 단정 시 | runtime-claim-verify | Bash Swift 스크립트 실행 또는 "미검증" 표기 | 모든 모드 [관찰] |
+| code/review (Spec v3.8) | default-deny enforcement | Spec 기술적 주장에 [verified] 없으면 fail-closed | spec-version 3.8 |
+| 외부 피드백 수신 시 | external-feedback-verify | Read(시그니처) + 기존 패턴 대조 → valid/invalid 판정 | 늘 |
+| 런타임 동작 단정 시 | runtime-claim-verify | Bash Swift 스크립트 실행 또는 "미검증" 표기 | 늘 |
 
 ---
 
 ## 검증 게이트 자동 삽입 규칙
 
-> ⚠️ **Opus 5 경계선 (2026-07-25) — 이 게이트들은 존치한다.** Opus 5 공식 프롬프팅 가이드는 *검증 지시를 삭제하라*고 명시한다("include a final verification step" / "use a subagent to verify" / "double-check your answer" → 제거 시 *"no loss in quality"*) [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23]. 원문은 모델에게 자기 작업을 재확인시키는 문구뿐 아니라 **별도 검증 단계를 더하는 옛 하네스 발판도 대상**이라고 적는다(*"legacy harness scaffolding that adds separate verification steps"*). fz 는 아래 이유로 게이트를 존치하되 ②③ 은 효과로 판정한다.
->
-> ⚠️ **Opus 5.5 (2026-09-25) — 이 방침을 뒤집지 않는다(상속).** *"Existing Claude Opus 5 prompts should perform well without changes, and the patterns in Prompting Claude Opus 5 remain a reasonable starting point."* 5.5 가 새로 권하는 것은 chat 시스템 프롬프트의 think-carefully 문구 제거다 — *"In chat applications, if your system prompt contains instructions that tell Claude to think carefully before answering, consider removing them for Claude Opus 5.5."* 이것도 **모델에게 주는 문구**가 대상이고, 아래 결정론적 게이트·이종 검증자와는 무관하다 [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5]. **Opus 5.6** 도 5.5 프롬프트를 그대로 쓰고 관찰한 문제만 고치라고 하며, 검증 게이트를 빼라는 새 권고는 없다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]
->
-> 아래 게이트는 성격이 다르다 — **① 하네스가 실행하는 결정론적 oracle**(build·enforcement·implication-scan: 모델 판단이 아니라 도구 실행) **② 이종 모델 교차검증**(gpt check/verify: 동종 self-eval이 못 잡는 blind-spot) **③ 다른 관점의 독립 분석**(direction challenge, review-arch/quality). 셋 다 자기재확인이 아니므로 **일괄 제거 금지**. 단 존치 근거의 종류가 다르다 — ①은 결과가 결정적이라 비용만 보면 되고, ②③은 모델을 한 번 더 부르는 단계라 **개별 존치를 효과로 판정**한다: 단계별 검증된 발견(critical·major)을 `run_metrics.py end` 의 `--gate-issues` · `--findings` 로 남기고(`modules/mode-gate.md`), 발견 0 이 이어지는 단계는 축소 후보로 올린다 — 후보로 올리는 표본 기준은 그 모듈의 리포터 줄이고, 줄일지는 오탐과 비용을 함께 보고 정한다(두 인자는 발견 수만 남긴다).
->
-> ⛔ 반대로, 워커 프롬프트 안에 "마지막에 스스로 검증하라" 류 문구가 있다면 그건 제거 대상이다. **게이트(구조) ≠ 지시(문구)** — 이 구분을 흐리면 load-bearing 게이트가 사라진다.
+> **공식 가이드와의 경계**: Opus 5 계열 가이드는 모델에게 자기 작업을 다시 확인시키는 문구와, 별도 검증 단계를 더하는 옛 하네스 발판을 빼라고 한다(*"legacy harness scaffolding that adds separate verification steps"*) [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23] · Opus 5.6 가이드에 새 권고는 없다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]. 그래서 남기는 것은 둘뿐이다 — ① 도구가 결정하는 검사(build · enforcement · implication-scan) ② 만들지 않은 쪽의 검토 한 번. ②는 단계별로 검증된 발견 수(`run_metrics.py end` 의 `--gate-issues` · `--findings`)로 존치를 판정하고, 발견 0 이 이어지면 축소 후보로 올린다. 워커 프롬프트의 "마지막에 스스로 검증하라" 류 문구는 지운다.
 
 ### 코드 생산 파이프라인
 
 ```
-[코드 생산 스텝] → build → conformance (시그니처 변경 시) → enforcement (리팩토링 시) → consumer quality (모듈화 시) → implication-scan (제거/리팩토링 시) → gpt check (GPT 켬) → [다음 스텝]
+[코드 생산 스텝] → build → conformance (시그니처 변경 시) → enforcement (리팩토링 시) → consumer quality (모듈화 시) → implication-scan (제거/리팩토링 시) → 다른 눈(이어지는 fz-review 또는 이 스텝의 끝) → [다음 스텝]
 
-예시 (fix-ship, TEAM):
-  /fz-fix → build → gpt check (fz-fix Step 4 · GPT 켬) → /fz-commit → /fz-pr
+예시 (fix-ship):
+  /fz-fix → build → 다른 눈(fz-fix Step 4) → /fz-commit → /fz-pr
 
-예시 (plan-to-code, 리팩토링, TEAM):
-  /fz-plan → gpt verify → /fz-code → build → enforcement → gpt check
-
-예시 (quick-fix, SOLO):
-  /fz-fix → build → gpt check (GPT 켬 · 끔이면 [GPT 미사용 — 사유]) → 완료
+예시 (code-to-review · 리팩토링):
+  /fz-code → build → enforcement → /fz-review(다른 눈은 여기서 한 번)
 ```
 
 > enforcement: Plan에 Anti-Pattern Constraints가 있을 때만 삽입.
-> gpt check · gpt verify: GPT 를 켠 세션이면 필수 — 단계 직전 `gpt-choice.sh decide` 줄로 가르고 `skip` 이면 `[GPT 미사용 — 사유]`(정본 `modules/gpt-strategy.md` § 단계 실행 판정).
+> 다른 눈 = GPT(`check` · `verify`), 못 쓰면 새 Claude 다 — 단계 직전 `gpt-choice.sh decide` 줄로 가른다.
 
 ### 계획 생산 파이프라인
 
 ```
-[계획 스텝 — full: ① Workflow(방향 판정 포함) ∥ GPT 독립 플랜(기본) → ② 잠정 플랜 + 방향 판정(RECONSIDER/REDIRECT · degraded 면 정지) → ③ 합치기 → Lead 몫(memory-recall informational · 스트레스 테스트 · RTM · Gate 1 · 1.5) / light: direction challenge(Lead · fz-plan Phase 0.5) → Phase 1 ∥ GPT 독립 플랜(기본) → 합치기(차이표)] → sprint contract (full · 발동 시 · 직전 decide — ④ 초안 · 합의 → ⑤ 재생성) → gpt verify ∥ verify-gates (⑥ · GPT 켬) → [코드 스텝]
+[계획 스텝 — direction challenge(Phase 0.5) → Phase 1 ∥ GPT 독립 플랜 → 합치기(차이표) → 스트레스 테스트 · RTM · Gate 1] → sprint contract (요청 시) → 계획 눈(gpt verify ∥ verify-gates, 또는 새 Claude) → [코드 스텝]
 ```
 
-> direction challenge: 접근 방향 자체를 도전한다(PROCEED/RECONSIDER/REDIRECT) — full 은 plan-lean2 전체 플랜 콜이 `directionVerdict` 로 함께 내고(롤백 plan-collaborative 는 Stage 0 review-direction) light 는 Lead 가 fz-plan Phase 0.5 로 한다. 순서 정본: `skills/fz-plan/SKILL.md` 실행 절차(4 → 4.5 → 5 → 5.5 → 5.7 → Phase 2) · Contract 발동: `modules/sprint-contract.md` § 발동 조건.
+> direction challenge: 접근 방향 자체를 도전한다(PROCEED/RECONSIDER/REDIRECT) — Lead 가 fz-plan Phase 0.5 로 한다. 순서 정본: `skills/fz-plan/SKILL.md` · Contract 발동: `modules/sprint-contract.md` § 발동 조건.
 
 ### 리뷰 포함 파이프라인
 
-fz-review가 이미 3중 검증을 수행하므로 추가 삽입 없음.
-TEAM 모드에서는 review-arch/review-quality가 팀 에이전트로 독립 다관점 분석.
+fz-review 가 다른 눈의 검토를 하므로 추가 삽입 없음.
 
 ---
 
 ## 외부 모델 포함 원칙 (GPT 켬이면 필수)
 
-> 핵심: GPT 를 켠 세션이면 코드/계획 생산에 GPT 필수 — light · full 같다(TEAM = Claude 에이전트(N) + GPT(1)). 끈 세션 · CLI 없음이면 `modules/gpt-strategy.md` § GPT 미사용(표기만). 단계 직전 판정은 같은 파일 § 단계 실행 판정(`gpt-choice.sh decide`).
-> **A3 (동종 합의 ≠ 독립검증)**: 동종 모델 에이전트 N명의 합의는 독립 검증이 아니다 — 같은 맹점을 공유하고 wrong-majority에 conform한다(debate ceiling) [미검증: 초록에 없다]. cross-model(GPT) 체크 후에만 합의를 신뢰하고, lone correct dissent를 majority보다 우선 검토한다. 교차 모델 합의도 정확성의 증거는 아니다 — *"Agreement is not accuracy: a model can agree with itself, and different models can agree with each other, out of shared bias"*, 합의는 약한 양의 예측자(rho 0.20~0.59) [verified: https://arxiv.org/abs/2607.08065v2 2026-12-23 — arxiv preprint 2026-07 · 초록]. 에이전트 사이의 어긋남은 멀티에이전트 실패의 세 범주 가운데 하나다 [verified: https://arxiv.org/abs/2503.13657v3 2026-12-23 — MAST 초록] → GPT 동의는 판정이 아니라 **대조할 근거**로 읽는다. (memory 23차 — self-review blind spot, cross-model이 마지막 안전판)
-> 근거:
-> - X-MAS(arxiv 2505.16997) — **이종 모델 조합이 동종보다 우수** (MATH 최대 +8.4% — chatbot 전용 구성 · AIME +47% — chatbot 과 reasoner 를 섞은 구성) [verified: https://arxiv.org/abs/2505.16997v1 2026-12-23 — 초록]
-> - VeriGuard(arxiv 2510.05156) — **dual-stage verification** — 오프라인에서 정책을 검증하고, 실행 전에 행동마다 감시하는 두 단계 구조(단일 검증과 견준 결과는 초록에 없다) [verified: https://arxiv.org/abs/2510.05156v1 2026-12-23 — 초록]. fz의 ✓ stress-test + ✓ gpt check 2단계와 구조적 정합
+> 핵심: GPT 를 켠 세션이면 만들지 않은 쪽의 검토는 GPT 가 한다. 끈 세션 · CLI 없음이면 새 Claude 다(`modules/gpt-strategy.md` § GPT 미사용).
+> **A3 (동종 합의 ≠ 독립검증)**: 동종 모델 에이전트 N명의 합의는 독립 검증이 아니다 — 같은 맹점을 공유하고 wrong-majority에 conform한다(debate ceiling) [미검증: 초록에 없다]. cross-model(GPT) 체크 후에만 합의를 신뢰하고, lone correct dissent를 majority보다 우선 검토한다. 교차 모델 합의도 정확성의 증거는 아니다 — *"Agreement is not accuracy: a model can agree with itself, and different models can agree with each other, out of shared bias"*, 합의는 약한 양의 예측자(rho 0.20~0.59) [verified: https://arxiv.org/abs/2607.08065v2 2026-12-23 — arxiv preprint 2026-07 · 초록]. 에이전트 사이의 어긋남은 멀티에이전트 실패의 세 범주 가운데 하나다 [verified: https://arxiv.org/abs/2503.13657v3 2026-12-23 — MAST 초록] → GPT 동의는 판정이 아니라 **대조할 근거**로 읽는다.
 
 | 스킬 | GPT | GPT 스킬 |
 |------|-------|-----------|
 | /fz-plan | `fz-gpt verify` | architect |
 | /fz-code | `fz-gpt check` | reviewer |
-| /fz-review | `fz-gpt validate` | guardian |
+| /fz-review | `fz-gpt review` · 고친 뒤 `validate` | reviewer · guardian |
 | /fz-fix | `fz-gpt check` | reviewer |
 
 > GPT 3-Tier 디스커버리: CLAUDE.md `## GPT Skills`(Tier 1) → 글로벌 fz-*(Tier 2) → 인라인(Tier 3).
 
 ---
 
-> 이론 근거: MAR — 여러 페르소나 토론자가 만든 반성이 단일 LLM 의 반성보다 정확도가 높았다(HotPotQA 47% EM · HumanEval 82.7%) [verified: https://arxiv.org/abs/2512.20845v2 2026-12-23 — 초록].
 
 ## Cross-Model Verification (2-Model)
 
@@ -170,10 +122,10 @@ Claude + GPT 교차 검증:
 
 | 트리거 | 프로바이더 |
 |--------|-----------|
-| code-changes (GPT 켬 — light · full) | GPT check |
-| planning (GPT 켬 — light · full) | GPT verify |
+| code-changes (GPT 켬) | GPT check |
+| planning (GPT 켬) | GPT verify |
 | `final` · `--deep` | GPT |
-| 불일치 시 | AskUserQuestion (사용자 판단) |
+| 불일치 시 | `modules/mode-gate.md` § 지적 닫기 — 코드 근거로 고치거나 닫고, 사용자가 정할 일만 묻는다 |
 
 ### Disagreement 기록
 - 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/verify/consensus-{YYYYMMDD_HHMMSS}.md` (timestamp suffix로 같은 날 다중 session overwrite 방지)
@@ -181,21 +133,7 @@ Claude + GPT 교차 검증:
 
 ---
 
-## 경량 검증 게이트
-
-| 모드 | 코드 생산 후 검증 | 계획 생산 후 검증 |
-|------|-----------------|-----------------|
-| SOLO (light) | 빌드 + GPT check | GPT verify |
-| TEAM | 빌드 + GPT check + 에이전트 확인 | GPT verify |
-| TEAM --deep | 빌드 + GPT | GPT verify |
-
-> GPT 칸은 GPT 사용 여부로 정한다 — 켠 세션이면 모드와 무관하게 돌고, 끈 세션 · CLI 없음이면 두 모드 모두 `[GPT 미사용 — 사유]` 로 남긴다(`modules/gpt-strategy.md` § GPT 미사용 · 단계 직전 판정은 § 단계 실행 판정).
-
-> GPT 모델·effort: 정본 `modules/gpt-strategy.md` § 모델·effort 선택 — 트리거·모드(`final` · `--deep` 포함)로 바꾸지 않는다. Review Gate OFF 도 그 절이다.
-
----
-
-### micro-eval 호출 트리거 (공통)
+## micro-eval 호출 트리거
 
 다음 조건 중 하나 충족 시 `/fz-gpt micro-eval` 자동 호출 후보:
 
@@ -208,7 +146,7 @@ Claude + GPT 교차 검증:
 /fz-gpt micro-eval "주장 원문" [컨텍스트]
 ```
 
-응답: `verdict: agree | disagree | partial | needs_verification` (참조: `modules/fz-gpt-subcommands-aux.md § micro-eval` 섹션 — 2026-05-27 모듈 분리로 경로 갱신)
+응답: `verdict: agree | disagree | partial | needs_verification` (참조: `modules/fz-gpt-subcommands-aux.md § micro-eval`)
 
 `needs_verification` 시: `modules/uncertainty-verification.md` Default-Deny 차단으로 연계.
 
@@ -224,7 +162,7 @@ Claude + GPT 교차 검증:
 - ⛔ 적용일 전 기록(experiment-log 의 과거 Rate 행)은 전체 분모다 — 두 시기를 비교할 때는 분모가 바뀐 것을 함께 적는다
 - R-C 한 Wave 동안은 **두 분모를 함께** 적는다(`결함 N · Rate` / `전체 N · Rate`) — 한정이 판정을 바꾼 사례가 보이게 한다
 
-**분모 한정 2 — 두 모델이 함께 거둔 지적 (2026-11-26 · 사용자 결정)**: Lead 가 코드 근거로 고치지 않기로 한 GPT 지적은 validate 프롬프트의 '근거를 갖춘 기각' 칸에 `path:line` · 사유와 함께 싣는다. 원 지적자 GPT 가 그 코드를 읽고 지적을 거두면(`withdrawn`) 분모에서 빠지고, 근거가 성립하지 않으면 `unresolved` 로 남는다.
+**분모 한정 2 — 두 모델이 함께 거둔 지적**: Lead 가 코드 근거로 고치지 않기로 한 GPT 지적은 validate 프롬프트의 '근거를 갖춘 기각' 칸에 `path:line` · 사유와 함께 싣는다. 원 지적자 GPT 가 그 코드를 읽고 지적을 거두면(`withdrawn`) 분모에서 빠지고, 근거가 성립하지 않으면 `unresolved` 로 남는다.
 - 왜: 기각을 분모에 두면 옳은 기각도 Rate 를 깎아 결함이 아닌 것을 고치는 압력이 생기고, Lead 단독으로 빼면 Lead 가 기각만으로 Rate 를 올린다 — 빼는 결정에 두 모델이 모두 필요하다
 - ⛔ 계산은 `scripts/reflection_rate.py` 가 상태 칸으로 다시 센다 — GPT 가 적은 숫자를 쓰지 않는다 · 기각 목록(`rejections.json`) 밖이거나 근거(`path:line` · 사유)가 없는 행의 withdrawn 은 unresolved 로 센다
 - 적용 뒤 첫 Wave 동안은 withdrawn 수를 Rate 옆에 함께 적는다 — 철회가 많은 run 은 GPT 지적 품질 신호다(분모만 보면 감춰진다)
@@ -242,7 +180,7 @@ Claude + GPT 교차 검증:
 | GPT | Reflection Rate 추적 | 기준 |
 |------|---------------------|------|
 | 미사용 (off · CLI 없음) | 추적 없음 — N/A(GPT 이슈 0건이 아니라 GPT 부재) | 사용자 직접 판단 |
-| 켬 (light · full) | Reflection Rate 추적 (N<10이면 preliminary) | N≥10에서만 ≥80% gating. N=0이면 vacuous pass |
+| 켬 | Reflection Rate 추적 (N<10이면 preliminary) | N≥10에서만 ≥80% gating. N=0이면 vacuous pass |
 
 > ⛔ `gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적을 분모에서 뺀 나머지가 fail 이 아닐 때다. 통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다 · regressed 가 있으면 미룸을 적용하지 않는다
 
@@ -255,20 +193,20 @@ Claude + GPT 교차 검증:
 | 게이트 | 강제 수준 | 스킵 조건 |
 |--------|----------|----------|
 | build | **필수** (코드 변경 시) | 코드 변경 없는 문서 전용 파이프라인만 예외 |
-| gpt check | **필수** (GPT 켠 코드/계획 — light · full) | GPT 미사용(decide `skip` — off · CLI 없음 · `[GPT 미사용 — 사유]` 표기 · `gpt-strategy.md` § 단계 실행 판정) 또는 탐색(--deep 없음) |
+| 다른 눈(`modules/mode-gate.md`) | **필수** (코드 · 계획) | 탐색 · 재확인에서 시험과 문서만 바뀐 때(`eyes` 0) |
 | stress-test | **필수** (fz-plan) | discover 결과에서 이미 검증된 제약은 재검증 생략 |
-| Reflection Rate | **필수** (GPT 켠 review — light · full) | GPT 미사용(N/A) |
+| Reflection Rate | **필수** (GPT 켠 review) | GPT 미사용(N/A) |
 
 Gate 실패 시: 해당 단계를 "완료"로 표시할 수 없다. 반드시 재시도/수정/사용자 에스컬레이션 중 하나를 수행해야 한다.
 
 ## 품질 에스컬레이션
 
-| 상황 | 모드 | 대응 |
-|------|------|------|
-| 빌드 실패 | 모든 모드 | 에스컬레이션 래더 (`modules/execution-modes.md` · Workflow 반환 실패는 `guides/skill-authoring.md` §12) |
-| gpt check 실패 | 모든 모드 | Lead 가 지적을 수정 → 빌드 → 같은 kind 재검증 (fz-code 8.5 · fz-fix Step 4) |
-| 검증 실패 (반복) | SOLO | 사용자에게 `/fz-review` 제안 |
-| Reflection Rate < 80% (N≥10 — § Reflection Rate threshold) | 모든 모드 | 에스컬레이션 래더 → 한도 후 사용자 에스컬레이션 (fz-review Phase 6 · §12 L4) |
+| 상황 | 대응 |
+|------|------|
+| 빌드 실패 | 에스컬레이션 래더 (`modules/execution-modes.md` · Workflow 반환 실패는 `guides/skill-authoring.md` §12) |
+| gpt check 실패 | Lead 가 지적을 수정 → 빌드 → 같은 kind 재검증 (fz-code 8.5 · fz-fix Step 4) |
+| 검증 실패 (반복) | 사용자에게 `/fz-review` 제안 |
+| Reflection Rate < 80% (N≥10 — § Reflection Rate threshold) | 에스컬레이션 래더 → 한도 후 사용자 에스컬레이션 (fz-review Phase 6 · §12 L4) |
 
 ## 재검증 라운드 상한
 
@@ -337,7 +275,7 @@ Tier 1: 호출자 cwd 의 `CLAUDE.md` `## GPT Skills` 테이블 → Tier 2a: `${
 
 ⛔ **GPT 호출(`scripts/gpt-call.sh`) 전에 반드시 1회 실행한다** — 호출부가 정문을 찾는 경로다(resolver 는 자기 위치에서 Tier 2b 를 해석하므로 역할 경로에는 이 값이 필요 없다). 절차는 **2단계**다 — ①Lead가 스크립트의 절대경로를 만들고 ②스크립트가 자기 위치에서 루트를 해석한다.
 
-⛔ **부트스트랩 순환 주의**: 셸 스니펫만으로는 해결되지 않는다. `{스킬 base directory}` 같은 토큰은 **치환되지 않는 리터럴**이라 `cd`가 실패한다 (2026-08-09 감사 ISSUE-PLAN-001). 첫 절대경로는 **Lead가 대화 컨텍스트에서** 만든다.
+⛔ **부트스트랩 순환 주의**: 셸 스니펫만으로는 해결되지 않는다. `{스킬 base directory}` 같은 토큰은 **치환되지 않는 리터럴**이라 `cd`가 실패한다. 첫 절대경로는 **Lead가 대화 컨텍스트에서** 만든다.
 
 **① Lead 절차 (셸 아님)**: 스킬 주입 헤더 `Base directory for this skill: …/skills/fz-gpt` 를 읽고 `../..` 를 적용해 **플러그인 루트 절대경로**를 얻는다. 그 값으로 아래 `<PLUGIN_ROOT_ABS>` 를 채운다.
 
@@ -368,7 +306,7 @@ printf '%s\n' "{과제 지시}" > "$P"
 ⛔ **`setup-gpt-skills.sh` 는 Tier 2a 심볼릭(`gpt-skills/`)을 만든다 — 디스커버리의 필수 조건은 아니다.** 미실행이어도 resolver(`scripts/gpt_kinds.py`)가 자기 위치의 번들 `SKILL.md`(Tier 2b)를 돌려주고, 번들이 없으면 Tier 3 로 폴백한다. setup 이 더하는 것은 GPT CLI 가 자기 스킬 폴더에서 역할 스킬을 스스로 싣게 하는 것이다.
 ⛔ Claude 스킬(`skills/`)을 그 폴더에 링크하면 GPT 가 역할 스킬 대신 Claude 스킬을 고른다(A2-02 실측: 링크 확장 뒤 fz-reviewer 로드 28세션 중 26회 → 31세션 중 1회). 그래서 setup 은 `gpt-skills/` 만 링크하고, 이 플러그인 `skills/` 를 가리키는 링크는 이름과 무관하게 지운다.
 
-### 독립 첫 패스 — `scripts/gpt_independent.sh` (fz-peer-review · fz-plan light · full · fz-modernize full 기본 · fz-review 는 opt-in `--gpt-independent`)
+### 독립 첫 패스 — `scripts/gpt_independent.sh` (fz-peer-review · fz-plan · fz-modernize 기본 · fz-review 는 opt-in `--gpt-independent`)
 
 위 호출 계약의 GPT 는 `--cd` 저장소의 사본을 본다 — 작업 폴더가 그 저장소 안에 있으면(git 이 무시하는 자리 · `.claude` · `.fz-work` 제외) 그 안의 Claude 산출물도 읽을 수 있다. 첫 패스를 Claude 결과와 독립으로 돌려야 할 때(SC-1)는 런처를 쓴다.
 
@@ -377,7 +315,7 @@ printf '%s\n' "{과제 지시}" > "$P"
 - rollout 을 전부 감사한다 — turn 문맥이 허용 목록 꼴이 아니거나 금지 경로 · 홈 재귀 검색이 있으면 exit 15 와 `.contaminated` 다. 읽는 대상이 명령에 없는 읽기가 있어 읽기 로그만으로는 "안 읽었다"를 증명할 수 없다 — 감사는 보조다
 - 하위 에이전트는 격리 config(`[agents] enabled = false`)가 끈다(F-436) — 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
 - 산출은 `<arm>-<run>.json`(`schemas/gpt_independent_{plan,review}_schema.json`) · `.md` · `.audit.json` · `.rollouts/` 다. 호출법은 `modules/fz-gpt-subcommands-aux.md` § independent-plan · independent-review
-- 기본값은 스킬마다 다르다 — fz-peer-review 와 fz-plan(light · full)은 기본으로 쓰고 `--no-gpt-independent` 로 끈다. fz-modernize 는 full 에서 기본으로 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
+- 기본값은 스킬마다 다르다 — fz-peer-review · fz-plan 은 기본으로 쓰고 `--no-gpt-independent` 로 끈다. fz-modernize 도 기본으로 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
 
 ## 참조 스킬
 
@@ -418,7 +356,7 @@ code-changes 후 → build → [implication-scan] → gpt check
 
 1. `lead-reasoning.md` 자문 체크리스트 실행 (Q-WHY/Q-COMPLETE/Q-EFFECT)
 2. `find_referencing_symbols` → 변경 심볼의 참조자 중 "이 변경을 위해 추가된" 코드 식별
-3. 실행 함의 발견 → [함의-A] 보고 + 사용자 확인
+3. 실행 함의 발견 → [함의-A] 포함하고 완료 보고에 적는다. 공개 표면을 바꾸거나 승인된 범위를 넓히면 먼저 묻는다(`modules/lead-reasoning.md`)
 4. 관찰 함의 발견 → [함의-B] 기록 (최대 2건, 출력은 Gate 완료 시)
 
 ---
@@ -503,11 +441,9 @@ code-changes 후 → build → [implication-scan] → gpt check
 
 ---
 
-## SOLO 모드 검증 게이트 요약
+## 상시 검증 요약
 
-> 하네스 원칙 4 + Gap G-R1: SOLO에서도 **결정론적 도구 호출**로 최소 Generator≠Evaluator 분리
-
-SOLO 모드에서는 에이전트 스폰 없이 결정론적 도구로 검증한다. GPT 교차 검증은 모드가 아니라 GPT 사용 여부를 따른다 — 켠 세션이면 SOLO(light)도 같은 GPT 단계를 돈다(`modules/mode-gate.md` § GPT 는 모드와 독립).
+에이전트를 띄우지 않아도 늘 하는 검증이다 — 판단이 아니라 도구 호출로 확인한다.
 
 | 상황 | 검증 방법 | 참조 |
 |------|----------|------|
@@ -517,17 +453,13 @@ SOLO 모드에서는 에이전트 스폰 없이 결정론적 도구로 검증한
 | "전체/모든" 키워드 분석 | ⛔ Coverage Gate: 단위 U 확정 → 전체 `N_U`, 검사 M, M/`N_U` 비율 보고 | § Coverage Gate |
 | 결론 보고 전 | Q-SCOPE + Q-COVERAGE 자문 의무. "분석하지 않은 영역" 명시 | lead-reasoning.md §3 |
 
-⛔ SOLO에서 **하지 않는 것** (AP1 과도한 구조화 방지):
-- 에이전트 스폰 (TEAM 전용)
-- 주관적 평가 분리가 필요하면 → TEAM 모드 전환 제안
-
 ---
 
 ## Coverage Gate (문서/파일 분석 전수 보장)
 
 > 트리거: 사용자 요청에 "전체", "모든", "생태계", "전수" 키워드 포함 시 — **또는 요청 어휘와 무관하게 산출물(보고)이 전수/카운트/부정 주장("~뿐", "N곳", "N개", "나머지는", "전부")을 생성할 때** (요청 어휘만 보면 "확인해줘"형 light 요청의 전수 산출물을 놓침) — **또는 비율 주장(%·오류율·recall — 같은 문장에 N/M 병기)을 쓸 때**(F-226: 비율만 적으면 분모가 무엇인지 보이지 않는다) — **승인 질문 · 선택지에 실은 개수도 산출물이다**: 그 종류를 정의하는 글자(절 제목 등)를 전체에서 grep 한 수로 적고 그 명령을 계획에 함께 적는다. 내가 읽은 파일 수는 분모가 아니다(F-664)
 > 본 트리거 정의가 **canonical** — Q-COVERAGE(lead-reasoning.md §3)·fz-search/fz-discover Gate·T8(system-reminders.md)은 이를 미러. 어휘 변경 시 4곳 동기화.
-> 근거: 2026-04-16 세션에서 모델이 95개 중 25개만 읽고 "완료" 보고 / 2026-06-12 전수 주장 오판 — `rg|head -5` 잘린 출력 "2곳뿐" 단정 4턴 생존 (실제 11곳)
+> 이유: 95개 중 25개만 읽고 "완료" 로 보고한 적이 있고, `head -5` 로 잘린 출력을 "2곳뿐" 으로 단정한 적이 있다(실제 11곳)
 
 ### 절차
 
@@ -625,7 +557,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 | 프로토콜 선언을 구현으로 집계 | `protocol` 블록 안의 `func x()` 는 **선언**이지 구현이 아니다. 파일:줄만 보면 갈리지 않는다 — 직전 최상위 선언(컨테이너)을 함께 확인한다 | — (컨테이너 확인) |
 | 리뷰 하위 컬렉션 `/pulls/{N}/reviews/{id}/comments` 로 앵커 대조 | 이 응답은 `line`·`side`·`start_*` 를 **null** 로 주고 `position`·`diff_hunk` 만 채운다 — 정상 게시가 전건 불일치로 읽혀 삭제 직전까지 갔다(F-150 · F-256 · F-282). 하위 컬렉션은 id 수집에만 쓰고 필드는 `/pulls/comments/{id}` 개별 조회로 본다 | `skills/fz-peer-review/scripts/verify_landing.py` |
 | 필드 null 을 값 불일치로 확정 | null 은 "다르다" 가 아니라 "이 응답이 그 값을 안 줬다" 일 수 있다. POST 와 조회 사이 PR head 가 움직이면 두 경우다 — 코멘트가 outdated 면 개별 조회도 `line` 이 null 이고 `original_line` 만 남는다(→ `UNVERIFIED`), 새 head 로 이월되면 `line` 이 다시 매겨지고 `commit_id` 가 전진한다(→ 응답 `original_commit_id` 가 payload `commit_id` 와 같을 때만 `original_line`·`original_start_line` 으로 대조, 아니면 `UNVERIFIED` — 다시 매긴 `line` 을 불일치로 확정하지 않는다 [미검증: 실 GitHub 의 이월 재매핑 — 실 API UNRUN]). 이 게이트의 발동 어휘(`0건`·`부재`)에 null 은 없다 — 판정은 `UNVERIFIED` 이고 삭제·재게시하지 않는다 | `verify_landing.py` `UNVERIFIED` |
-| 이름 정규식의 하이픈 누락 | `[a-z_]+` · `\w+` 로 이름을 뽑으면 `fz-code` · `plan-lean2` 같은 하이픈 이름이 잘리거나 빠진다 → 그 이름은 '없음' 으로 집계된다(F-225). 거꾸로 하이픈은 `\b` 의 경계라 `\breview\b` 가 `/fz-review` 의 `review` 도 센다 — 세는 토큰이 다른 이름과 같은 글자면 패턴을 넓혀 다시 재지 말고 관계(누가 부르나) 추적으로 바꾼다(F-137) | — (문자 클래스에 `-` · 하이픈 이름을 양성 대조로) |
+| 이름 정규식의 하이픈 누락 | `[a-z_]+` · `\w+` 로 이름을 뽑으면 `fz-code` · `peer-review` 같은 하이픈 이름이 잘리거나 빠진다 → 그 이름은 '없음' 으로 집계된다(F-225). 거꾸로 하이픈은 `\b` 의 경계라 `\breview\b` 가 `/fz-review` 의 `review` 도 센다 — 세는 토큰이 다른 이름과 같은 글자면 패턴을 넓혀 다시 재지 말고 관계(누가 부르나) 추적으로 바꾼다(F-137) | — (문자 클래스에 `-` · 하이픈 이름을 양성 대조로) |
 | `\|\| echo "0건"` · `\|\| true` | 명령이 실패해도 '0건' · 성공으로 남는다 — 부재 주장의 근거 경로에 쓰지 않는다. 같은 명령 · 같은 플래그로 반드시 걸리는 대조 심볼을 함께 돌린다(F-076) | — |
 | 코퍼스가 측정 대상 자신을 포함 | 어휘 · 규칙의 출현 수를 세는 코퍼스에 그 정의 파일(규칙 문서 · 탐지기 · 시험 픽스처)이 들어 있으면 정의 자체가 적중으로 세어진다. 정의 파일을 뺀 코퍼스로 다시 재고 두 수를 함께 적는다(F-035) | — |
 | 도구 답 영역 ≠ 질문 영역 | 로컬 추적 ref(`origin/x`)는 원격의 현재가 아니다(`git ls-remote` 로 본다). `ps` 에 없다는 것은 정상 종료가 아니다(완료 표지 · 로그 끝으로 본다). PR · 이슈 상태(`state:CLOSED` · `mergedAt:null`)는 그 PR 의 영역이다 — 코드가 들어갔는지는 `git log` · `git grep <ref>` 로 본다(F-102). 도구가 답하는 영역이 질문과 같은지 먼저 맞춘다(F-057). 도구의 동작 규모를 미리 잴 때는 도구의 판정 함수 · 래퍼를 부르거나 범위 조건만 뗀 사본에서 도구를 돌린다 — 다시 짠 판정 줄이 하나라도 있으면 보고에 '근사' 라고 적는다(F-635) | — |
@@ -674,7 +606,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 
 ## Transformation & Publication Gate (변환 검증의 독립성 · 공개 표면)
 
-> 근거: 2026-09-27 공개 이력 재작성(F-336 · F-337). 1차 리허설은 PASS 였지만 변환 규칙이 놓친 표기 변형(대소문자 · ref 이름 · 사람이 손으로 바꾼 파일명)이 남아 있었다. 릴리스 본문과 새 커밋의 신원은 계획 밖이었다. 전부 **검증이 변환 규칙을 되풀이한** 자리였다.
+> 이유: 검증이 변환 규칙을 되풀이하면 규칙이 놓친 표기 변형(대소문자 · ref 이름 · 손으로 바꾼 파일명)과 계획 밖 표면(릴리스 본문 · 커밋 신원)이 PASS 로 남는다(F-336 · F-337)
 
 **발동**: 규칙 기반 일괄 변환(치환 · 중립화 · 마이그레이션 · 이력 재작성)을 검증할 때 · 공개 범위에서 무언가를 지울 때.
 

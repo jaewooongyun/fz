@@ -170,7 +170,7 @@ skills/fz-code/
 modules/      ← Level 3 (공유 모듈)
 ├── gates.md
 ├── cross-validation.md
-├── team-registry.md
+├── mode-gate.md
 └── ...
 
 guides/       ← Level 3 (공유 가이드)
@@ -333,44 +333,29 @@ metadata:
 
 ---
 
-## 7. 팀 에이전트 모드 설계
+## 7. 에이전트 배치 설계
 
-### 언제 팀을 구성하는가?
+### 언제 에이전트를 띄우는가?
 
-| light — Lead 경로 | full — Workflow 멀티에이전트 |
-|------|------|
-| 단순 작업 (1 파일, 명확한 지시) | 복잡 작업 (여러 모듈, 설계 결정) |
-| 빠른 피드백 필요 | 다관점 검증 필요 |
-| fz-fix (대부분), fz-search (기본) | fz-plan, fz-code, fz-review |
+만드는 일은 Lead 가 끝까지 한다. 에이전트는 두 자리에만 둔다.
 
-light(Lead 단독)가 기본이고, 언제 재고 언제 묻는지는 정본이 정한다: `modules/mode-gate.md` § 언제 묻나 · § 스킬별 light · full · § 사용자 결정.
+| 자리 | 누가 | 정본 |
+|------|------|------|
+| 만들지 않은 쪽의 검토 | GPT, 못 쓰면 새 Claude. 구조 신호면 구조 눈 하나 더 | `modules/mode-gate.md` |
+| 깊은 실행 | 사용자가 `--deep` 을 말했을 때 Workflow 스크립트 | `modules/mode-gate.md` § 깊은 실행 |
 
-### 팀 구성 패턴
+### Workflow 안의 에이전트
 
-⛔ **스킬 YAML 에 `team-agents` 를 적지 않는다** — 팀 구성은 **스크립트가 소유**한다 (정본: `modules/governance.md` § Truth-of-Source):
+⛔ **스킬 YAML 에 `team-agents` 를 적지 않는다** — Workflow 를 쓸 때의 구성은 **스크립트가 소유**한다 (정본: `modules/governance.md` § Truth-of-Source):
 
 ```js
 // workflows/{skill}-{pattern}.js
-await agent(prompt, { label: 'stage1-impl', agentType: 'fz:impl-correctness',
-                      model: 'opus', effort: EFFORT, schema: ChangesetSchema })
+await agent(prompt, { label: 'stage1-arch', agentType: 'fz:review-arch',
+                      model: 'opus', effort: EFFORT, schema: ArchSchema })
 ```
 
-- Primary Worker는 1명만 지정한다
-- Supporting은 필요한 만큼 추가하되 3명 이하를 권장한다
 - 에이전트 파일은 `agents/`에 존재해야 한다
-- 에이전트 목록: `modules/team-registry.md` 참조
-
-### 통신 패턴 선택
-
-| 패턴 | 적용 스킬 | 핵심 동작 | 구현 스크립트 |
-|------|-----------|-----------|----------|
-| Collaborative Design | fz-plan | 만들면서 토론 | `workflows/plan-collaborative.js` (fz-plan 기본은 `plan-lean2.js`) |
-| Pair Programming | fz-code | 구현 중 실시간 피드백 | `workflows/code-pair.js` |
-| Live Review | fz-review | 분석하면서 발견 공유 | `workflows/review-live.js` |
-| Adversarial Discovery | fz-discover | 만들고 부수며 제약 발견 | `workflows/discover-adversarial.js` |
-| Cross-Verify | fz-search | 발견 즉시 교차 확인 | `workflows/search-cross-verify.js` |
-
-자세한 내용: `guides/agent-team-guide.md`
+- 에이전트 목록 · 스크립트 목록: `modules/native-agents.md` · `guides/agent-team-guide.md` § 3
 
 ---
 
@@ -379,16 +364,16 @@ await agent(prompt, { label: 'stage1-impl', agentType: 'fz:impl-correctness',
 | 역할 | 모델 | 근거 |
 |------|------|------|
 | Lead (오케스트레이터) | fable | 최종 판단, 게이트 실행 |
-| 판단 지점 (workflow merge·direction) | fable | capability-sensitive 단일 호출 (정적 3지점, lint `EXPECTED_FABLE=3`) |
-| 실질 분석·생산 워커 | opus | 계획·코드·설계·리뷰·비평 품질 |
+| Workflow 병합 판단 | fable | capability-sensitive 단일 호출 (정적 1곳, lint `EXPECTED_FABLE=1`) |
+| 판단하는 눈 · 리뷰 렌즈 | opus | 계획·코드·구조 검토 품질 |
 | 단순 (retrieval·breadth) 워커 | sonnet | 비용 효율, 충분한 품질 |
 | haiku | **미사용** | 프로젝트 정책 |
 
-### 승격 규칙
+### 배정 규칙
 
-- SOLO 모드: Lead(세션 모델, 보통 fable) 직접 수행 — 재배선 정책 비적용
-- 워커 모델은 **작업 실질 기준** 배정: 실질 분석·생산 = opus / 단순 retrieval·breadth = sonnet — "Supporting은 항상 sonnet"은 폐기(검증·비평도 실질이면 opus, 예: peer-review CC·review-live counter)
-- 판단 지점(workflow merge·direction)만 fable (정적 3지점 고정, lint `EXPECTED_FABLE=3`)
+- 만드는 일은 Lead(세션 모델)가 한다
+- 에이전트 모델은 **작업 실질 기준** 배정: 판단하는 검토·비평 = opus / 단순 retrieval·breadth = sonnet
+- 병합 판단(search-cross-verify)만 fable (정적 1곳 고정, lint `EXPECTED_FABLE=1`)
 - 상세·근거: `guides/model-guide.md` § 5 (fz 생태계 적용 전략)
 - 모델 세대를 옮길 때의 순서: `guides/model-migration.md`
 
@@ -441,7 +426,7 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 ### 상황별 항목
 
 - [ ] 파이프라인에 포함되는 스킬이면 `modules/pipelines.md`에 추가했는가?
-- [ ] 팀 에이전트가 필요하면 `agents/`에 에이전트 파일이 존재하는가? 같은 문안을 셋 이상의 받는 쪽(에이전트 · 스킬 · 워크플로)에 넣으면 받는 쪽마다 가진 도구 · 출력 틀 · 보는 트리 · 지켜졌는지 재는 자리를 먼저 대조하고, 시험 표본은 그 칸 값이 다른 쪽에서 고른다(F-657)
+- [ ] 에이전트를 부르면 `agents/`에 에이전트 파일이 존재하는가? 같은 문안을 셋 이상의 받는 쪽(에이전트 · 스킬 · 워크플로)에 넣으면 받는 쪽마다 가진 도구 · 출력 틀 · 보는 트리 · 지켜졌는지 재는 자리를 먼저 대조하고, 시험 표본은 그 칸 값이 다른 쪽에서 고른다(F-657)
 - [ ] 새 provides 토큰을 정의했으면 `templates/skill-template.md` 레지스트리에 추가했는가?
 - [ ] 500줄을 초과하면 겹치거나 낡은 문장부터 지우고, 그래도 넘을 때 공유 모듈(`modules/`)로 분리했는가?
 - [ ] ⛔ Phase 0 Work Dir Pre-flight가 포함되어 있는가? (`modules/context-artifacts.md` → Work Dir Resolution)
@@ -471,13 +456,13 @@ Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot �
 
 ## 10. 스킬 설계 패턴 5가지
 
-스킬이 **무엇을** 하는가의 아키타입. §7의 팀 통신 패턴(에이전트가 **어떻게** 협업하는가), 교차모델 검증(독립 모델이 **어떻게** 상호검증하는가)과 구별된다. [미검증: 공식 출처를 찾지 못했다]
+스킬이 **무엇을** 하는가의 아키타입. §7의 에이전트 배치(**누가** 맡는가), 교차모델 검증(독립 모델이 **어떻게** 상호검증하는가)과 구별된다. [미검증: 공식 출처를 찾지 못했다]
 
 | 패턴 | 적용 시점 | fz 적용 예시 |
 |------|----------|-------------|
 | Sequential Workflow | 순서 중요한 다단계 | fz-code (Phase별 순차 구현) |
 | Multi-MCP Coordination | 여러 MCP 서비스 조율 | fz-plan (Serena+Context7+sequential-thinking) |
-| Iterative Refinement | 품질 개선 반복 | fz-review (3중 검증 루프) |
+| Iterative Refinement | 품질 개선 반복 | fz-review (고친 줄 재확인) |
 | Context-Aware Tool Selection | 상황별 도구 선택 | fz-search (symbolic vs pattern 자동 선택) |
 | Domain-Specific Intelligence | 도메인 지식 임베딩 | fz-peer-review (리뷰 가이드라인 임베딩) |
 
@@ -527,7 +512,7 @@ fz-gpt는 GPT CLI의 네이티브 기능(review 모드·exec 의 schema 출력 �
 
 > §12와의 경계: 본 §11은 *스킬 내부 binary 검증 보조* 스크립트를 다룬다. 에이전트를 스폰하는 *오케스트레이션* 스크립트는 §12 참조.
 
-## 12. Workflow 오케스트레이션 (TEAM 대체 — 결정적 멀티에이전트)
+## 12. Workflow 오케스트레이션 (결정적 멀티에이전트)
 
 네이티브 Workflow 도구(결정적 JS 스크립트가 에이전트 fan-out/수렴을 소유)를 쓰는 스킬의 규약이다.
 
@@ -548,7 +533,7 @@ fz-gpt는 GPT CLI의 네이티브 기능(review 모드·exec 의 schema 출력 �
   - ⛔ **비ASCII 본문은 손으로 이스케이프하지 않는다** — MCP 도구 파라미터는 UTF-8 문자열을 그대로 받는다. `\uXXXX` 수동 변환은 안전장치가 아니라 **오류원**이다: 5천 자 한국어를 이스케이프해 보낸 호출이 **200 성공 + 본문 11곳 손상**으로 끝난 실측이 있다. 짧은 본문에서는 재현되지 않아 길이가 늘수록 위험하다.
   - ⛔ 외부 시스템(JIRA·GitHub·Slack)에 비ASCII 본문을 기록한 직후 **반환 본문을 1회 스캔**한다. 이 층에는 빌드도 린트도 없어 *성공 응답이 정확한 산출물을 뜻하지 않는다* — 유일한 오라클이 반환값 확인이다. 파일로 먼저 쓴 뒤 그 내용을 보내는 경로가 있으면 그쪽이 안전하다.
 - ⛔ 러너(run.sh)를 고치는 동안 그 러너가 든 배치는 멈추고 고친 뒤 다시 돈다 — bash 는 스크립트를 읽어 가며 실행해서 도는 러너를 고치면 거짓 문법 오류(rc 2)가 난다. 러너 실행기는 실행 중 바뀐 러너를 `UNRUN:` 으로 남긴다(F-948)
-- ⛔ **반환 배열 최소 길이는 스크립트가 잰다**(F-146) — StructuredOutput 스키마는 항목 수를 재지 못해 출력 상한에 걸린 부분 제출(steps 3/19)이 통과한다. 요구 수를 아는 호출은 args 로 넘기고(plan-lean2 `minSteps`) 스크립트가 반환 직후 `length < 요구 수` 면 `{mode:'fallback', reason:'partial-submit: …'}` 로 돌려준다 — 받은 쪽은 분할(L1 — 판별 표 2행) 뒤 다시 부른다
+- ⛔ **반환 배열 최소 길이는 스크립트가 잰다**(F-146) — StructuredOutput 스키마는 항목 수를 재지 못해 출력 상한에 걸린 부분 제출(항목 3/19)이 통과한다. 요구 수를 아는 호출은 args 로 넘기고스크립트가 반환 직후 `length < 요구 수` 면 `{mode:'fallback', reason:'partial-submit: …'}` 로 돌려준다 — 받은 쪽은 분할(L1 — 판별 표 2행) 뒤 다시 부른다
 - ⛔ **`schema` 는 설명을 뺀 4,096자 이하** — 2027-02-16 부터 auto mode 에서 넘으면 그 콜이 `null` 이 된다. 모순인 스키마는 시작 전에 실패하고, 다섯 번 시도해도 맞지 않으면 그 콜이 실패한다(횟수는 `MAX_STRUCTURED_OUTPUT_RETRIES`) [verified: https://code.claude.com/docs/en/workflows 2026-12-23]. 지금 최대는 2,626자다 [fz 실측 2026-12-23]
 - agent() 호출 시 `opts.model` + `opts.effort` **모두 명시 의무** — model 을 생략하고 `agentType` 을 준 호출은 에이전트 정의 `model:` 로 돌고(fz 에서는 sonnet 으로 강등), `agentType` 도 없으면 세션 모델로 돈다(`guides/model-guide.md` § 서브에이전트 · 워크플로), effort 를 생략한 워커는 메인과 같은 모델일 때만 세션 값을 따른다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. 전체 순서는 `modules/mode-gate.md` § effort. 특정 콜이 effort를 거부하면 그 콜만 effort 제거(model 유지) — 폴백 계약. 제거한 콜은 모델 기본 effort 로 돈다는 점을 결과 보고에 적는다. `scripts/lint-model-explicit.sh`가 model·effort 둘 다 기계 검증 — ⛔ **차단이 아니라 "요청 시 검출"이다.** `/fz-manage check`가 호출할 때만 돌고, 실제 차단은 훅 설치 시에만 성립한다(훅은 `settings.json` = 사용자 소관, `modules/governance.md` § Hook 최소 강제 권고)
 - **effort 값 선택**: 현행 워크플로는 전 호출 `effort: EFFORT` — 값은 args.effort 로 받은 **Lead 세션 effort**(미지정 `'xhigh'` · 2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort). 공식 기본값은 이와 다르다(`guides/llm-references.md` §1).
@@ -583,7 +568,7 @@ S=$(cd "{세션 디렉터리}" && pwd -P) && D=$(cd "{WORK_DIR}" && pwd -P) &&
 - ⛔ **agents 편집은 같은 세션에 반영되지 않는다**(F-228 · F-233) — `agents/*.md` 를 고친 효과는 CLI 를 다시 띄운 새 프로세스에서만 잰다. 같은 세션에서 렌즈 동작으로 편집 효과를 판정하면 미판정이다. `/clear` 는 새 세션이 아니다 — 같은 프로세스라 에이전트 정의를 다시 읽지 않는다. 공식은 `/reload-plugins`(경고가 나오면 `--force`)로 반영한다고 적는다 [verified: https://code.claude.com/docs/en/skills · https://code.claude.com/docs/en/prompt-caching 2026-12-23]. `--plugin-dir` 로 읽은 fz 에서는 [미검증]이라 판정은 새 프로세스에서 한다.
 - **cp 덮어쓰기 · 종료 코드** — 매 호출 원본을 **같은 basename** 으로 `{WORK_DIR}` 루트에 덮어쓴다. stale 복사본이 남지 않고, 텔레메트리(`scripts/fz_telemetry_report.py` 의 `norm_wf_name`)가 basename 으로 워크플로를 센다. `&&` 사슬이라 `cp` 가 비0 이면 뒤가 돌지 않는다.
 - **`cmp -s`** — 호출 직전 원본과 복사본이 바이트 단위로 같아야 한다. 같지 않으면 부르지 않는다.
-- ⛔ **비0 이면 어느 단계든 복사본을 부르지 않는다 — L4**(사용자 에스컬레이션). 원본 경로 직접 호출로 되돌리거나 SOLO 로 직행하지 않는다 — 스크립트가 시작조차 안 한 실패라 사다리 L1~L3 도 아니다.
+- ⛔ **비0 이면 어느 단계든 복사본을 부르지 않는다 — L4**(사용자 에스컬레이션). 원본 경로 직접 호출로 되돌리거나 Lead 단독으로 바꾸지 않는다 — 스크립트가 시작조차 안 한 실패라 사다리 L1~L3 도 아니다.
 - 이 블록은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 가 셀(없음 · stale · 정상 · 형제 접두사 · symlink · import · agentType 미등록 · 실워크플로 · cp 실패)로 실행하고, `--cells sites` 가 소비자 10곳의 준비 줄을 실제로 돌린다. ⛔ 블록이나 소비자 준비 줄을 고치면 그 fixture 를 함께 돈다.
 
 준비(0단계) 없이 원본 경로를 부르면 `Workflow` 호출이 스크립트를 실행하지 못하고 이렇게 거부될 수 있다:
@@ -595,16 +580,16 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 > 콜론 뒤에는 실제 절대경로가 온다 — 여기서는 이식성 때문에 치환했다(§ 이식성).
 
-⛔ **이 거부는 `mode:'fallback'` 이 아니다.** 스크립트가 시작조차 못 한 상태라 **반환에 `mode` 필드 자체가 없다**(에이전트 0 · 산출 0). `fallback` 으로 읽어 SOLO 로 강등하면 멀티에이전트 경로가 조용히 사라진다 — 아래 실패 복구 사다리 L1~L4 어디에도 해당하지 않는다.
+⛔ **이 거부는 `mode:'fallback'` 이 아니다.** 스크립트가 시작조차 못 한 상태라 **반환에 `mode` 필드 자체가 없다**(에이전트 0 · 산출 0). `fallback` 으로 읽어 Lead 단독으로 바꾸면 멀티에이전트 경로가 조용히 사라진다 — 아래 실패 복구 사다리 L1~L4 어디에도 해당하지 않는다.
 
 **우회 4단계** (⛔ 순서 고정 — 2를 건너뛰면 의존이 끊긴 복사본을 실행한다 · ⛔ 거부된 경로가 이미 0단계의 `{WORK_DIR}` 복사본이면 1~4 를 반복하지 않고 L4(사용자 에스컬레이션) — 같은 복사를 다시 해도 같은 게이트에 걸린다):
 
 1. **판별** — 에러가 `scriptPath must be a script path this tool returned, or a file you can already read` 로 시작하면 이 케이스다. 표기 문제가 아니므로 경로 표기를 고쳐 쓰는 것으로는 통과하지 않는다.
 2. **self-contained 확인** — `grep -c '^import\|require(' {플러그인 루트}/workflows/{파일}.js` 가 `0` 이어야 복사가 안전하다. ⛔ 이 식이 보는 것은 **모듈 import 부재 하나**다 — `__dirname` 기준 경로·상대 파일 읽기는 걸리지 않으니 눈으로 함께 본다. ⛔ 무출력은 `0` 이 아니라 경로 오류(측정 실패)다. 0 이 아니거나 상대 접근이 보이면 **복사하지 말고** L4(사용자 에스컬레이션)로 간다.
-3. **검증 후 복사** — 먼저 목적지를 본다: 0단계의 **경로 판정**이다 — `{WORK_DIR}` 의 실제 경로가 세션 working directory(또는 additional directory)의 실제 경로 **안**(경로 세그먼트 경계)에 있어야 한다. 위 거부 메시지가 읽을 수 있다고 말하는 범위가 그 둘뿐이다. ⛔ 문자열 접두사로 비교하지 않는다(형제 접두사 · 범위 밖 symlink). ⛔ 둘 중 하나라도 확정하지 못하면 **'하위 아님' 으로 처리한다** — 미확정을 '하위' 로 읽으면 어차피 거부될 복사를 그대로 진행한다(측정 실패는 통과가 아니다). `/tmp/fz-peer-review/` 같은 폴백 WORK_DIR [실측: `skills/fz-peer-review/SKILL.md` § Step: Gather "쓰기 불가 시 `/tmp/fz-peer-review/` 폴백"]은 그 밖이라 **복사본도 같은 게이트에 걸린다** — 복사하지 말고 L4(사용자 에스컬레이션)로 간다. 판정을 통과했을 때만 0단계 블록의 `cp` → `cmp -s` 로 `{WORK_DIR}/{파일}.js` 를 만든다 — 그 목적지라야 도구가 읽는다. ⛔ **목적지는 `{WORK_DIR}` 루트다 — 하위 디렉터리를 만들지 않는다.** `cp` 는 부모 디렉터리를 만들지 못하는데 아래 권한 bullet 이 요구하는 것은 `Bash(grep *)`·`Bash(cp *)`·`Bash(cmp *)` 뿐이라 `mkdir` 을 가정할 수 없다 — 없는 하위 경로로 복사하면 4단계 재시도 **전에** `No such file or directory` 로 죽는다. 평탄화의 이름 충돌 위험은 워크플로 스크립트명이 고유해(`code-pair.js` 등) 낮다.
+3. **검증 후 복사** — 먼저 목적지를 본다: 0단계의 **경로 판정**이다 — `{WORK_DIR}` 의 실제 경로가 세션 working directory(또는 additional directory)의 실제 경로 **안**(경로 세그먼트 경계)에 있어야 한다. 위 거부 메시지가 읽을 수 있다고 말하는 범위가 그 둘뿐이다. ⛔ 문자열 접두사로 비교하지 않는다(형제 접두사 · 범위 밖 symlink). ⛔ 둘 중 하나라도 확정하지 못하면 **'하위 아님' 으로 처리한다** — 미확정을 '하위' 로 읽으면 어차피 거부될 복사를 그대로 진행한다(측정 실패는 통과가 아니다). `/tmp/fz-peer-review/` 같은 폴백 WORK_DIR [실측: `skills/fz-peer-review/SKILL.md` § Step: Gather "쓰기 불가 시 `/tmp/fz-peer-review/` 폴백"]은 그 밖이라 **복사본도 같은 게이트에 걸린다** — 복사하지 말고 L4(사용자 에스컬레이션)로 간다. 판정을 통과했을 때만 0단계 블록의 `cp` → `cmp -s` 로 `{WORK_DIR}/{파일}.js` 를 만든다 — 그 목적지라야 도구가 읽는다. ⛔ **목적지는 `{WORK_DIR}` 루트다 — 하위 디렉터리를 만들지 않는다.** `cp` 는 부모 디렉터리를 만들지 못하는데 아래 권한 bullet 이 요구하는 것은 `Bash(grep *)`·`Bash(cp *)`·`Bash(cmp *)` 뿐이라 `mkdir` 을 가정할 수 없다 — 없는 하위 경로로 복사하면 4단계 재시도 **전에** `No such file or directory` 로 죽는다. 평탄화의 이름 충돌 위험은 워크플로 스크립트명이 고유해 낮다.
 4. **재시도** — `Workflow({ scriptPath: '{WORK_DIR}/{파일}.js', args })`. 복사본이 원본과 같으면 resume·캐시도 그대로 동작한다.
 
-[실측: 2026-09-03 세션 — 플러그인 루트 경로는 거부되고 `{WORK_DIR}/code/code-pair.js` 복사본 경로는 **6 invoke 전부 성공**(agent 17 · error 0 · resume 정상)] ⛔ 그 경로의 `code/` 는 복사 **이전에 이미 존재했다** — `cp` 가 부모를 만든 증거가 아니다. 계약이 `{WORK_DIR}` 루트를 쓰는 이유다.
+[실측: 2026-09-03 세션 — 플러그인 루트 경로는 거부되고 `{WORK_DIR}/code/` 아래의 복사본 경로는 **6 invoke 전부 성공**(agent 17 · error 0 · resume 정상)] ⛔ 그 경로의 `code/` 는 복사 **이전에 이미 존재했다** — `cp` 가 부모를 만든 증거가 아니다. 계약이 `{WORK_DIR}` 루트를 쓰는 이유다.
 
 - ⛔ **복사본은 산출물이 아니다** — 원본이 바뀌면 stale 이 된다. WORK_DIR 밖으로 옮기거나 커밋하지 않는다. 0단계가 매 호출 덮어쓰고 `cmp -s` 로 확인하므로 원본을 고쳐도 다음 호출은 새 본을 부른다.
 - ⛔ **소비자 SKILL.md `allowed-tools` 에 사전 승인이 없으면 0단계와 2·3 단계가 권한을 묻고, `-p` 실행 · `dontAsk` 모드에서는 거부된다** — `allowed-tools` 에 `Bash(grep *)`·`Bash(cp *)`·`Bash(cmp *)` 를 둔다(`cmp` 는 `schemas/tool-inventory.json` 에도 선언한다). 위 배치·호출 규약의 `Workflow` 추가 의무와 같은 계약이며, 없으면 준비는 정확히 그것이 필요한 상황에서 권한 질문에 멈추거나 거부된다. 경로 판정의 `cd`·`pwd -P` 는 셸 내장이다 [미검증: 권한 규칙이 명령 치환 안의 내장을 따로 묻는지 — 실세션 관측 전]. [실측: 2026-09-03 — `Workflow` 를 가진 소비자 9곳 전부에 두 권한이 0이었다]
@@ -614,12 +599,12 @@ scriptPath must be a script path this tool returned, or a file you can already r
 > 신설 정당화 (DELETE/MERGE-default): 소비자 SKILL.md 3곳(fz-review 절차 4 · fz-peer-review Will Not · fz-modernize Phase 2 절차 3)은 한 줄 포인터만 둔다 — 준비 줄과 호출 줄을 셋에 베끼면 한 곳만 고쳐진다. 실행할 줄은 여기 한 곳에 두고 `tests/fixtures/workflow-prep/copy-cmp/run.sh --cells sites` 가 이 사이트를 세 소비자의 권한과 함께 돌린다.
 
 - **언제 (선택)**: 서로 독립인 조각(발견 · 주장 · stale 항목 · diff 조각)을 조각마다 **한 SHA 의 고정 트리**만 읽어 판정할 수 있을 때. 조각 = `{ id, brief, sha, method }` — `sha` 는 브리프가 **주는** 입력이고 워커는 그것을 결과에 기록한다(워커는 git 을 돌리지 않는다). 기록이 빠진 결과는 스크립트가 버리고 그 조각을 한 번만 다시 띄운다
-- ⛔ **순서 — 주 Workflow(review-live · peer-review 등)가 반환한 뒤에 띄운다.** opus 동시 ≤3 은 세션 전역이다(정본 `guides/model-guide.md` §5) — swarm 의 concurrency 상한 3 은 swarm 안만 막는다. 다른 Workflow 가 도는 동안 띄우면 합이 상한을 넘는다
+- ⛔ **순서 — 주 Workflow(peer-review 등)가 반환한 뒤에 띄운다.** opus 동시 ≤3 은 세션 전역이다(정본 `guides/model-guide.md` §5) — swarm 의 concurrency 상한 3 은 swarm 안만 막는다. 다른 Workflow 가 도는 동안 띄우면 합이 상한을 넘는다
 
-1. **준비** (위 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js && cmp -s {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js` 가 exit 0 일 때만 이어간다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
+1. **준비** (위 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js && cmp -s {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js` 가 exit 0 일 때만 이어간다 — 비0 이면 L4(⛔ 원본 직접 호출·Lead 단독 아님)
 2. **고정 트리**: `python3 {플러그인 루트}/scripts/git_prep.py tree --repo {GIT_ROOT} --sha {sha} --into {WORK_DIR}` 가 exit 0 이고 경로 한 줄을 낼 때만 이어간다(래퍼가 git archive · tar 의 종료 코드를 둘 다 본다 — 셸 파이프의 종료 코드는 tar 의 것이라 git 실패를 가린다 · `{sha}` 는 16진 SHA 이고 리비전 식은 exit 10 · `{GIT_ROOT}` 는 `git rev-parse --show-toplevel` 의 절대 경로 — 공유 유틸의 상대 값도 exit 10). args `tree` = 그 경로(`{WORK_DIR}/swarm-tree-{sha}`) — 한 번 부를 때 SHA 하나, SHA 가 여럿이면 트리마다 따로 부른다. 권한: 소비자 `allowed-tools` 의 `Bash(python3 */scripts/*)`(무제한 `Bash` 면 그것) · `tar` 는 `schemas/tool-inventory.json` 에 선언돼 있다
 3. **호출**: `Workflow({ scriptPath: '{WORK_DIR}/swarm.js', args: { fragments, tree, effort } })` — `effort` = Lead 세션 effort(lead-effort · null 이면 넣지 않는다 — `modules/mode-gate.md` § effort). 선택 인자 `maxFragments`(기본 12) · `maxAgents`(기본 = 상한 2 × 돌릴 조각) · `concurrency`(기본 = 상한 3) · `agentType`(스크립트 `READ_ONLY_AGENTS` 안만 — 기본 `fz:review-correctness`)
-4. **반환**: `table` = 입력 조각마다 정확히 1행(`PASS` · `ISSUES` · `BLOCKED` — BLOCKED `reason` 은 budget · no-sha-method · worker-null · bad-status · worker-blocked). `mode:'fallback'` 이면 아래 § 실패 복구 사다리의 판별 표 — ⛔ SOLO 직행 아님 · 반환 뒤 심볼 도구 점검은 위 배치·호출 규약의 줄 그대로다(기본 워커 `fz:review-correctness` 는 심볼 도구를 가진다)
+4. **반환**: `table` = 입력 조각마다 정확히 1행(`PASS` · `ISSUES` · `BLOCKED` — BLOCKED `reason` 은 budget · no-sha-method · worker-null · bad-status · worker-blocked). `mode:'fallback'` 이면 아래 § 실패 복구 사다리의 판별 표 — ⛔ Lead 단독 직행 아님 · 반환 뒤 심볼 도구 점검은 위 배치·호출 규약의 줄 그대로다(기본 워커 `fz:review-correctness` 는 심볼 도구를 가진다)
 
 ### resume 계약 + advisor 상속 (2026-08-08 신설)
 
@@ -644,8 +629,8 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 ### 산출물·거버넌스 계약
 
-- 반환: `{ mode: 'workflow'|'fallback', ..., metrics: { agentCalls, nullCount, fallbackCount, 완주지표 } }` — 완주지표는 구조에 맞는 명칭(`roundsCompleted` 라운드형 / `stagesCompleted` 스테이지형 = **완전 완주 stage 수**), experiment-log §5.7 해당 스킬 칼럼명과 일치 의무 — ⛔ `mode='fallback'` 이면 **아래 § 실패 복구 사다리의 판별 표로 분기**한다(SOLO 직행 아님 — `fallback` 하나에 분할 요구·입력 오류·실행 실패가 함께 담긴다). wall-clock은 Lead 측정 (스크립트 내 시각 API 불가)
-  - ⛔ `nullCount` 는 **잔존 null** 이다 — 성공한 재시도는 앞 시도의 null 을 세지 않고(재시도도 실패하면 1), `agentCalls` 는 실제 호출 수다(재시도 래퍼 peer-review · plan-collaborative · swarm 공통)
+- 반환: `{ mode: 'workflow'|'fallback', ..., metrics: { agentCalls, nullCount, fallbackCount, 완주지표 } }` — 완주지표는 구조에 맞는 명칭(`roundsCompleted` 라운드형 / `stagesCompleted` 스테이지형 = **완전 완주 stage 수**), experiment-log §5.7 해당 스킬 칼럼명과 일치 의무 — ⛔ `mode='fallback'` 이면 **아래 § 실패 복구 사다리의 판별 표로 분기**한다(Lead 단독 직행 아님 — `fallback` 하나에 분할 요구·입력 오류·실행 실패가 함께 담긴다). wall-clock은 Lead 측정 (스크립트 내 시각 API 불가)
+  - ⛔ `nullCount` 는 **잔존 null** 이다 — 성공한 재시도는 앞 시도의 null 을 세지 않고(재시도도 실패하면 1), `agentCalls` 는 실제 호출 수다(재시도 래퍼 peer-review · swarm 공통)
 - 거버넌스: 동시 실행 ≤4 chunk (governance.md "5개+ 동시 차단" 정합) / **opus 동시 ≤3** (워커 기준 — Lead는 fable, fan-out은 sonnet. **정본 = `guides/model-guide.md` §5** — ⛔ 여기서 값을 재정의하지 않는다) · fable 동시 1 (Lead 제외) · 런타임 상한은 따로다 — 기본 동시 16(`CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS`) · 한 호출 4,096항목 · 실행당 1,000콜, 25개나 150만 토큰을 넘으면 경고만 [verified: https://code.claude.com/docs/en/workflows 2026-12-23] / budget 가드는 prose 금지·코드 배선 (`budget.total && budget.remaining() < ...`) — **가변 fan-out 스크립트 의무**, 고정-call 스크립트는 '해당 없음' 헤더 명시로 갈음
 - 해석 작업(병합·동일성 판정)은 **agent 언어 지시**, binary 규칙(등급 부여·집계)은 **스크립트 코드** — §11 판단 기준을 단계별로 적용
 - 검증 oracle: `node scripts/check_wf_syntax.js --root {플러그인 루트}`(AsyncFunction 컴파일 + `export const meta` 첫 문장 + agentType 리터럴의 이름 규칙(`[a-z0-9-]+`)과 `agents/<이름>.md` 실재 — health-check 가 같은 검사를 돈다. ⛔ 직접 `node --check` 는 판별력 0 이고, 함수로 감싼 파싱은 본문이 `})` 로 탈출하면 통과할 수 있어 판정에 쓰지 않는다) + **실 invoke ≥1** + 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 지표 기록
@@ -656,29 +641,29 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 #### ⛔ 먼저 상태를 판별한다 — 7종 (2026-09-18 · degraded 행 2026-09-27)
 
-> 판별은 처방을 새로 만들지 않는다 — 상태를 가른 뒤 기존 L1~L4 로 보낸다. `fallback` 을 SOLO 폴백으로 바로 읽지 않는다.
+> 판별은 처방을 새로 만들지 않는다 — 상태를 가른 뒤 기존 L1~L4 로 보낸다. `fallback` 을 'Lead 단독으로 하라' 로 읽지 않는다.
 
 | # | 상태 | 판별 근거 (반환·에러의 관측 가능한 형태) | 처방 |
 |---|---|---|:--:|
 | 1 | **scriptPath 거부** | 에러가 `scriptPath must be a script path this tool returned…` 로 시작 · ⛔ **반환에 `mode` 필드 자체가 없다**(스크립트 미실행 · 에이전트 0 · 산출 0) | § scriptPath 거부 우회 계약 — **사다리 아님** |
-| 2 | **분할 요구** | `mode:'split_required'` · 또는 `mode:'fallback'` + `splitSuggested:true` · 또는 `mode:'fallback'` + `reason` 이 `partial-submit:` 로 시작(plan-lean2 `minSteps` — 출력 상한에 걸린 부분 제출) | **L1** |
-| 3 | **입력 오류** | `mode:'fallback'` + args 파싱 실패·필수 키 누락 (설계된 fail-fast) · `reason:'changeset-defect'`(code-pair 최종 changeset 결함 — `defects` 를 buildFeedback 에 넣어 재invoke · 함께 오는 `openQuestions` 는 Lead 가 다음 invoke 전에 읽는다) | **L2** |
+| 2 | **분할 요구** | `mode:'split_required'` · 또는 `mode:'fallback'` + `splitSuggested:true` · 또는 `mode:'fallback'` + `reason` 이 `partial-submit:` 로 시작(출력 상한에 걸린 부분 제출) | **L1** |
+| 3 | **입력 오류** | `mode:'fallback'` + args 파싱 실패·필수 키 누락 (설계된 fail-fast) | **L2** |
 | 4 | **일시 장애** | 스테이지 스톨(`agent stalled` · `agent lost its reply` · `agent abandoned` 로 시작하는 오류 — 다섯 번 재시작한 뒤다) · 세션/rate limit · 타임아웃. 멈춘 시도가 바꾼 파일은 남는다 [verified: https://code.claude.com/docs/en/workflows 2026-12-23] | **L3** |
-| 5 | **스폰 실패** · 예외 없이 `null` 을 돌려준 콜 | agent 스폰 예외, 또는 예외 없이 `null` 을 돌려준 콜 — 워크플로는 던진 콜을 null 워커로 접는다: run 이 reject 하지 않고, 반환은 **같은 콜이 null 을 돌려준 때와 같다**(그래서 둘은 이 행 하나다). 꼴은 병렬 아래냐 직접 호출이냐가 아니라 그 콜 없이 진행하느냐로 갈린다 — 없으면 못 가는 콜이면 `mode:'fallback'`(`reason` 이 `args invalid` 로 시작하지 않고 `null` 이 든다, 예: `'merge null'` · `'stage1 both null'` · code-pair `'impl null — …'` · 함께 온 `splitSuggested:true` 는 2행), 아니면 `mode:'workflow'` 에 `metrics.nullCount` ≥ 1 · 완주 수 미달(직접 호출도 그렇다 — 예: plan-collaborative `stage5-recheck` · 6행 신호가 함께 나올 수 있다). `metrics.agentCalls` 는 콜을 내기 전에 세므로 실패한 콜도 들어 있다. ⛔ 반환만으로는 null 워커와 가를 수 없다 — 가르는 것은 로그다: 던진 콜은 `WARN <label> 실패 — <사유>` 와 `WARN <label> null` 을, 예외 없는 null 은 `WARN <label> null` 만 남긴다(재시도로 회복한 콜은 이 줄들만 남고 `nullCount` 에서 빠진다) | **L3** 우선(일시 장애 의심) → 미해소 시 **L4**. 사유가 스키마 크기 · 모순이면 스크립트부터 고친다 |
-| 6 | **렌즈 결손 (degraded)** | `mode:'workflow'` 인데 렌즈가 빠졌다 — 반환 형태가 정상이라 놓치기 쉽다. 워크플로마다 알리는 필드가 다르다: `plan-lean2.js` 는 `degraded:true` · `missingLenses`(비어 있지 않음), `code-pair.js` 는 `lensesCompleted < lensesExpected` · `residualNote`(죽은 렌즈 이름) — `reviewVerdict` 는 렌즈 일부만 죽으면 `'partial'`, 전부 죽으면(light 의 단독 렌즈 포함) `'skipped'` 다. ⛔ `'skipped'` 는 검토를 의도해 생략한 반환과 같은 값이라 verdict 로 가르지 않는다 — 생략은 `lensesExpected:0` · `residualNote:null` 이다 | ⛔ **완주로 세지 않는다.** **L3** 1회(죽은 렌즈의 null 이 캐시로 재생되면 즉시 같은 결과 — 비용이 거의 없다) → 여전히 degraded 면 **L4**(선택지: 새 invoke 재실행 — 워크플로 1회 전체 비용 · 범위 축소 · 중단). `code-pair.js` 의 렌즈 결손(`'partial'` · 렌즈가 죽은 `'skipped'`)은 `skills/fz-code/SKILL.md` 반환 처리 6 이 정한다(다음 Step 전 재invoke 여부를 Lead 가 판정) |
+| 5 | **스폰 실패** · 예외 없이 `null` 을 돌려준 콜 | agent 스폰 예외, 또는 예외 없이 `null` 을 돌려준 콜 — 워크플로는 던진 콜을 null 워커로 접는다: run 이 reject 하지 않고, 반환은 **같은 콜이 null 을 돌려준 때와 같다**(그래서 둘은 이 행 하나다). 꼴은 병렬 아래냐 직접 호출이냐가 아니라 그 콜 없이 진행하느냐로 갈린다 — 없으면 못 가는 콜이면 `mode:'fallback'`(`reason` 이 `args invalid` 로 시작하지 않고 `null` 이 든다, 예: `'merge null'` · `'stage1 both null'` · 함께 온 `splitSuggested:true` 는 2행), 아니면 `mode:'workflow'` 에 `metrics.nullCount` ≥ 1 · 완주 수 미달(직접 호출도 그렇다 · 6행 신호가 함께 나올 수 있다). `metrics.agentCalls` 는 콜을 내기 전에 세므로 실패한 콜도 들어 있다. ⛔ 반환만으로는 null 워커와 가를 수 없다 — 가르는 것은 로그다: 던진 콜은 `WARN <label> 실패 — <사유>` 와 `WARN <label> null` 을, 예외 없는 null 은 `WARN <label> null` 만 남긴다(재시도로 회복한 콜은 이 줄들만 남고 `nullCount` 에서 빠진다) | **L3** 우선(일시 장애 의심) → 미해소 시 **L4**. 사유가 스키마 크기 · 모순이면 스크립트부터 고친다 |
+| 6 | **렌즈 결손 (degraded)** | `mode:'workflow'` 인데 렌즈가 빠졌다 — 반환 형태가 정상이라 놓치기 쉽다. 알리는 필드는 워크플로마다 다르다(`metrics.nullCount` ≥ 1 · 완주 수 미달 · 로그의 `WARN <label> null`) — 부르는 스킬의 반환 처리 절차가 그 필드를 이름으로 읽는다 | ⛔ **완주로 세지 않는다.** **L3** 1회(죽은 렌즈의 null 이 캐시로 재생되면 즉시 같은 결과 — 비용이 거의 없다) → 여전히 degraded 면 **L4**(선택지: 새 invoke 재실행 — 워크플로 1회 전체 비용 · 범위 축소 · 중단) |
 | 7 | **알 수 없는 반환** | 위 여섯 중 어느 판별에도 걸리지 않음 (`mode` 값이 예상 밖이거나 metrics 부재) | **L4 직행** — ⛔ 판정 불가를 추측으로 메우지 않는다 |
 
-⛔ **일곱 중 어느 것도 SOLO 직행이 아니다.** Lead 단독 SOLO 수행은 **L4 에서 사용자 승인 후에만**
-성립한다(Lead=fable 자동 SOLO 금지). 소비자 문서가 이 표와 다르게 적으면 **이 표가 이긴다**.
+⛔ **일곱 중 어느 것도 Lead 단독 직행이 아니다.** 깊은 실행을 Lead 혼자 하는 것으로 바꾸는 일은 **L4 에서 사용자 승인 후에만**
+성립한다. 소비자 문서가 이 표와 다르게 적으면 **이 표가 이긴다**.
 
 | 단계 | 조건 | 행동 | 실측 선례 |
 |:--:|---|---|---|
 | **L1** | `mode:'split_required'` 또는 `mode:'fallback'`+`splitSuggested:true` · `mode:'fallback'`+`reason:'partial-submit: …'` | **Step 분할 후 재invoke** (과대 changeset scaffold collapse 방어 — H5) | — |
 | **L2** | `mode:'fallback'` + 입력 오류 (args 파싱·필수 키 누락) | **입력 수정 후 재invoke.** ⛔ 워크플로 실패가 아니라 **설계된 fail-fast**다 | §5.7 fz-code #1 (2026-07-10, args 유니코드 이스케이프 깨짐 → 수정 후 회복) |
 | **L3** | 스테이지 스톨·일시 장애(세션/rate limit) | **`resume` 우선** — `Workflow({ scriptPath, resumeFromRunId })`. 무엇이 다시 도는지 · 사용량 한도 · `nothing to resume` 은 § resume 계약에 있다. 되풀이되면 `stalled` 는 `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS`, `lost its reply` 는 `CLAUDE_STREAM_IDLE_TIMEOUT_MS` 를 늘린다. CC 를 종료했으면 `claude --resume` 으로 세션을 되살린 뒤 재개한다 | §5.7 fz-review #8 (2026-07-20, 초회 7287s 스톨 → resume 부분 재시도 성공) |
-| **L4** | L1~L3 미해소 | **사용자 에스컬레이션** — 선택지(재시도/범위축소/중단) 제시. ⛔ **Lead 단독 SOLO 수행은 사용자 승인 후에만** (Lead=fable 자동 SOLO 금지) | — |
+| **L4** | L1~L3 미해소 | **사용자 에스컬레이션** — 선택지(재시도/범위축소/중단) 제시. ⛔ **Lead 단독으로 바꾸는 것은 사용자 승인 후에만** | — |
 
-- ⛔ **호출 자체가 거부된 경우는 이 사다리가 아니다** — 반환에 `mode` 가 없다(스크립트 미실행). § scriptPath 거부 우회 계약으로 간다. `mode:'fallback'` 으로 읽어 SOLO 로 강등하는 것이 정확히 막으려는 실패다
+- ⛔ **호출 자체가 거부된 경우는 이 사다리가 아니다** — 반환에 `mode` 가 없다(스크립트 미실행). § scriptPath 거부 우회 계약으로 간다. `mode:'fallback'` 으로 읽어 Lead 단독으로 바꾸는 것이 정확히 막으려는 실패다
 - ⛔ **세션이 끝났으면 셸에서 `claude --resume` 으로 세션을 되살린 뒤 L3 를 시도한다** — 되살릴 수 없을 때만 티켓 폴더 아티팩트로 복원한다(`--resume` 없이 연 새 세션은 워크플로를 처음부터 시작한다)
 - ⛔ **재시도는 `buildFeedback` 등을 args에 넣어 캐시 키를 바꾼다** (resume 비의존 경로)
 - ⛔ **진단은 추측 금지** — `<transcriptDir>/journal.jsonl`이 agent별 실제 반환값을 기록한다. 빈 결과·이상 결과는 journal을 먼저 Read
@@ -690,10 +675,10 @@ scriptPath must be a script path this tool returned, or a file you can already r
 워커 프롬프트/args에 과제 목적 3요소를 전달하는 것을 권장한다 — 목적을 알면 워커가 관련 정보를 스스로 연결하고 의도를 오추론하지 않는다 (공식 Fable 5 Intent context: "Give the reason, not only the request" — 이 문장은 Fable 5(Legacy) 페이지에만 있다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5#give-the-reason-not-only-the-request]. 전 모델 공통 근거는 best-practices 페이지의 같은 취지 문장이다: "Providing context or motivation behind your instructions, such as explaining to Claude why such behavior is important, can give Claude more information about your goals and help it deliver more targeted responses." [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#add-context-to-improve-performance]).
 
 - **3요소**: (1) larger task — 지금 과제가 속한 상위 작업 · (2) 누구를 위한 것 — 수요자 · (3) 산출물이 가능하게 하는 것 — 이 산출물로 다음에 무엇을 하는가
-- **구현 선례**: review-live·peer-review는 `intentContext`를 **필수 args**로 받아(둘 다 누락 시 fail-fast `mode:'fallback'`) TARGET 문자열에 주입; plan-collaborative는 **선택 args**로 받아 CTX 목적 축에 조건부 주입 (`input.intentContext ? '[과제 목적] …' : ''`)
+- **구현 선례**: peer-review는 `intentContext`를 **필수 args**로 받아(누락 시 fail-fast `mode:'fallback'`) TARGET 문자열에 주입한다. 선택 args 로 받는 스크립트는 값이 있을 때만 붙인다
 - **OVERRIDE 오염 방어와의 관계**: intentContext는 **프롬프트 내부에 포함되는 정보**이지 외부 컨텍스트 pull이 아니다. OVERRIDE 블록(§ 표준 패턴 3종 1)이 금지하는 것은 에이전트 정의의 티켓 폴더·이전 세션·메모리 자동 로딩이며, Lead가 args로 명시 전달한 목적은 이에 해당하지 않는다 — 오염원이 아니라 과제 정의의 일부
 
-### TEAM 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성)
+### 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성)
 
 | 원칙 | Workflow 보존 |
 |------|--------------|

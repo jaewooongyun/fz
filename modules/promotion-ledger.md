@@ -24,11 +24,11 @@
 다음 두 조건을 모두 충족하는 {TICKET} 세션:
 
 (a) `/fz-plan` Phase 0.5 ~ Phase 3 중 하나 이상 실행
-(b) `/fz-gpt verify` 또는 `/fz-review --deep` 실행
+(b) `/fz-gpt verify` 또는 `/fz-review` 실행
 
 **또는 트랙 C (외부 리뷰어 catch — 별도 경로, a+b와 무관)**:
 
-(c) 외부 도구(CodeRabbit/팀원/GPT)가 `/fz-review --deep` 이후에도 actionable Major+ 이슈를 1건 이상 발견한 세션. 단 4-classify에서 `project-rule`/`valid-suggestion`으로 분류된 항목만 카운트 — `preference`/`needs-review`는 제외 (CodeRabbit precision ~55% 대응).
+(c) 외부 도구(CodeRabbit/팀원/GPT)가 `/fz-review` 이후에도 actionable Major+ 이슈를 1건 이상 발견한 세션. 단 4-classify에서 `project-rule`/`valid-suggestion`으로 분류된 항목만 카운트 — `preference`/`needs-review`는 제외 (CodeRabbit precision ~55% 대응).
 
 ## 관측 기록 형식
 
@@ -63,7 +63,7 @@
 
 ### ~~P1-B: Generator≠Evaluator Lead 독립 절차~~ — ✅ **구현 완료 종결 (2026-08-24)**
 - 관측 #0: OBS-03 (원본, 3차 설계 반영)
-- ⛔ **승격 절차를 거치지 않고 구현이 먼저 됐다** — `modules/scope-challenge.md:78` *"Phase 3.2 Lead 독립 판정"* + `skills/fz-plan/SKILL.md` Phase 3 1b(Scope Challenge — "GPT 결과를 읽기 전 독립 판정") 참조. 관측 2건 대기는 무의미해졌다
+- ⛔ **승격 절차를 거치지 않고 구현이 먼저 됐다** — `modules/scope-challenge.md` § Lead 독립 scope_disposition 절차 *"Phase 3.2 Lead 독립 판정"* + `skills/fz-plan/SKILL.md` Phase 3 1b(Scope Challenge) 참조. 관측 2건 대기는 무의미해졌다
 - 처분: **종결** (REMOVED 아님 — 폐기가 아니라 반영 확인). 사용자 결정 2026-08-24
 
 ### ~~P1-C: Drift telemetry (AskUserQuestion)~~ — ⛔ **REMOVED (2026-08-24)**
@@ -78,7 +78,7 @@
 
 ### ~~P2-A: Q-S5 Decision Re-open Gate~~ — ✅ **구현 완료 종결 (2026-08-24)**
 - 관측 #0: OBS-03 (Decision-Lock 패턴 단독 관측)
-- ⛔ 구현이 먼저 됐다 — `modules/scope-challenge.md:104` Appendix + `:56` `parent-reopen` 배선 + `skills/fz-plan/SKILL.md` § Phase 3 절차 5 `Refactoring Mode 감지` 발동 조건
+- ⛔ 구현이 먼저 됐다 — `modules/scope-challenge.md` § Appendix: Q-S5 + `parent-reopen` 배선 + `skills/fz-plan/SKILL.md` Phase 3 1b 의 발동 조건
 - 처분: **종결**. 사용자 결정 2026-08-24
 
 ### ~~P2-B: fz-fix 자동 전환 + complexity.md 보정~~ — ✅ **구현 완료 종결 (2026-08-24)**
@@ -275,7 +275,7 @@
 - ⚠️ **파생 규율은 L-11과 동축**: 본 사건의 2차 원인(외부 지적의 provenance 미분류 — 자작 계획서 권위를 코드 근거 위에 둠)은 L-11(검증자가 finder와 **권위 전제** 공유 → plan-authority 오판)과 같은 축이며 **발동 지점만 다름**(L-11=검증자 프롬프트 / 본건=Lead의 피드백 수용). ⇒ provenance 랭킹은 **독립 등재하지 않고** `fz-code` External Feedback Gate 행 보강 + `harness-engineering` §12 R8-A 파생규율로 흡수. cross-link: [[L-11]]
 - ⛔ 활성 차단: evidence 1 session → **candidate**. active 전환 = 트랙 A **5 sessions**.
 - ⛔ **외부 채점 미이행 (§5.5 규율 2 미충족)**: 본 항목은 등재 세션에 GPT 한도 소진으로 **cross-model 채점 없이** 자기 관측만으로 기술됐다. `harness-engineering.md` §5.5 규율 2("self-preference 단독 채택 금지 — 외부 채점 병행")상 **승격 조건에 5 sessions + 외부 채점 1회를 함께 요구**한다. 개념 정본 `§12 R8-A`에도 동일 경고 병기(출처 성격이 원칙 1~7과 다름 — 외부 권위 vs 자체 관측).
-- ⛔ **진단 정정 (2026-08-10, 3-렌즈 외부 검증)**: 최초 "post-state 축 부재" 판정은 **오진**. 형제 렌즈 6개 실재 [verified: `skill-authoring.md` §1 Sibling-Convention Check(**동일 실패 모드**) · `fz-review` §검증 1 "Grep → 변경 후 패턴 일관성" · `agents/impl-quality.md` "Codebase Pattern Consistency" · `gpt-skills/fz-reviewer` · `evidence-collection.md` · `agents/review-direction.md`]. 정확한 진술 = **입도 부족(같은 블록 형제 단위 없음) + 소유자 미배선(`workflows/code-pair.js`가 impl-quality를 "미포함 기본값")**. ⇒ **선행 과제**: 대안 A(impl-quality 배선 복구)·B(Lead 체크리스트 1줄) vs C(현행 신설) 비용·발화율 비교 **미수행**.
+- ⛔ **진단 정정 (2026-08-10, 3-렌즈 외부 검증)**: 최초 "post-state 축 부재" 판정은 **오진**. 형제 렌즈 6개 실재 [verified: `skill-authoring.md` §1 Sibling-Convention Check(**동일 실패 모드**) · `fz-review` §검증 1 "Grep → 변경 후 패턴 일관성" · `agents/impl-quality`(2026-12-24 삭제) "Codebase Pattern Consistency" · `gpt-skills/fz-reviewer` · `evidence-collection.md` · `agents/review-direction`(2026-12-24 삭제)]. 정확한 진술 = **입도 부족(같은 블록 형제 단위 없음) + 소유자 미배선(`workflows/code-pair`(2026-12-24 삭제)가 impl-quality를 "미포함 기본값")**. ⇒ **선행 과제**: 대안 A(impl-quality 배선 복구)·B(Lead 체크리스트 1줄) vs C(현행 신설) 비용·발화율 비교 **미수행**.
 - ⛔ **실효성 실측 (오탐 8/9)**: OBS-24 워크트리 peer slot 11곳 적용 → emit 9곳 중 진짜 1곳. "in-block 비용 0" 주장 **철회**(접근 수준·소유권은 소비처 결정 → 타 파일 Read + 리포 grep 필요). diff 앵커링 상속으로 **기존 비대칭 불가시**. ⇒ 4-P에 **형제 균일성 게이트 + 의미 비대칭 면제 + 소비처 의존 축 제외** 반영. 표본 소 — 일반화 금지.
 - ⛔ **활성 전 필수 (§5.5 규율 1 — 회귀·반증 게이트)**: 회귀 fixture 2개 — ① 형제 3절 중 1절만 리터럴인 switch에서 **검출**(TP) ② 형제가 정당한 의미 비대칭인 블록에서 **미검출**(FP=0). **현재 oracle 0개** [L-1 선례 형식 차용].
 - ⚡ 조치 (2026-08-10): `harness-engineering` §12 R8-A 신설(candidate) + 진단 정정 · `review-checks` 검증 4-P 신설 + 균일성 게이트 · `fz-code` friction-detect "peer slot 비대칭" 신호 + External Feedback Gate 행 provenance 보강 · `fz-review` 4-P 참조/체크리스트.
@@ -288,7 +288,7 @@
 - 관측 #1·#2: 구 `F5`(Decision-Type)·`F6`(Boundary-Sizing) | finding-source: **internal(사용자 catch)** — 구조/경계 포크에서 (가) 코드로 좁혀지는 엔지니어링 판단을 (나) 제품·팀 소유처럼 과잉 위임 · plan 분할 제안을 경계 권위로 답습
 - 내용: 구조/경계 결단 시 유형 분류가 없어 두 방향으로 어긋난다 — (가) `read`/`grep` 으로 정답이 1개로 좁혀지는 엔지니어링 판단인데 옵션 메뉴로 위임(확신 권고+근거+"이의 없으면 진행"이 맞음) (나) 제품·디자인·팀 컨벤션 소유인데 임의 결정. 경계(PR/커밋)에서는 **plan 분할 제안 = 판단 입력이지 경계 권위가 아니다**(1커밋 = 1관심사 + 컴파일 + 1결정 trace)
 - generalize: broad (언어·도메인 무관 — 모든 구조/경계 포크) | 과적합 위험: 中 (판정이 사람 해석에 의존)
-- 근거: [verified: `skills/fz-plan/SKILL.md:214` Gate 0.5 체크 항목 · `modules/lead-action-default.md:16` Trigger Matrix 행 — 두 소비자가 같은 신호를 참조]
+- 근거: [verified: `skills/fz-plan/SKILL.md` Gate 0.5 체크 항목 · `modules/lead-action-default.md:16` Trigger Matrix 행 — 두 소비자가 같은 신호를 참조]
 - ⛔ **활성 차단: evidence 2 sessions → candidate.** active 전환 = 트랙 A **5 sessions**
 - ⛔ **본 항목 신설 사유는 새 규칙이 아니라 카운터 귀속 복구다.** 이전에는 두 소비자가 임계 권위를 본 원장으로 지목하면서 실제 관측 카운터는 **플러그인 밖 작성자 로컬 메모리**를 참조했다 — 배포본만 가진 사용자는 그 카운터를 읽을 수 없다. `guides/skill-authoring.md § 이식성 — 플러그인은 배포물이다`(작성자 환경의 개인 메모리 내용은 배포물에 넣지 않는다) 위반이며, 권위와 카운터가 다른 경계에 있으면 관측이 발생해도 카운트가 오르지 않는다
 - ⚠️ 관측 요약만 옮겼다 — 개인 경로·파일명은 옮기지 않는다(같은 규약)
@@ -385,7 +385,7 @@ candidate 신설. `peer slot 비대칭` **바로 뒤**에 두어 두 방향이 �
 | **A. 작동하지 않는 코드 / 외부 상태 오염** | 공용 인자 배열이 서브커맨드에 거부됨 · fail-open 카운터 · 위임 프로세스가 대상 repo에 쓰기 | **즉시 조치** (승격 정책 비적용 — 규칙이 아니라 버그) | ⛔ 불요 |
 | **B. 기존 게이트의 배선 누락** | 게이트가 N곳에서 발화하나 특정 스킬에만 미연결 | **배선 복구** (새 규칙 0개) | ⛔ 불요 |
 | **C. 구현 마찰 신호** | 편집 중 감지 가능한 코드 패턴 (분기 폭증·형제 비대칭·reuse 미확인) | **트랙 A** — 5 sessions | ✅ candidate |
-| **D. 외부 도구가 `/fz-review --deep` 이후 잡은 Major+** | CodeRabbit·팀원·GPT catch | **트랙 C** — 4-classify 통과분만 | ✅ 관측 |
+| **D. 외부 도구가 `/fz-review` 이후 잡은 Major+** | CodeRabbit·팀원·GPT catch | **트랙 C** — 4-classify 통과분만 | ✅ 관측 |
 | **E. 그 외** | 하네스 결함 · 측정 실패 · 판정 오류 · 게이트 위음성 | **트랙 D** — 2 sessions + 회귀 fixture + 외부 채점 | ✅ candidate |
 
 ### 트랙 D — 하네스 결함 (2026-08-24 신설, 사용자 결정)
@@ -431,7 +431,7 @@ findings 22건 전수 분류 결과 **대다수가 E**다. 현행 4트랙 어디
 
 - **트랙 A**는 *"candidate **friction 신호**"* 전용이다(본 파일 § 2-트랙 구분). 하네스 결함은 fz-code 편집 중 감지되는 마찰이 아니다.
 - **트랙 B**(ledger-only → MEMORY.md)는 *"메모리 인덱스 한도 초과로 현재 비권장"*.
-- **트랙 C**는 *"`/fz-review --deep` **이후에도**"* 를 요구한다 — 대부분의 관측이 그 단계를 거치지 않은 세션에서 나온다.
+- **트랙 C**는 *"`/fz-review` **이후에도**"* 를 요구한다 — 대부분의 관측이 그 단계를 거치지 않은 세션에서 나온다.
 - **P-track**은 Eligible `(a)+(b)` 를 요구하고, 관측이 나온 세션은 `/fz-peer-review`·`/fz:fz`·`/fz-discover` 라 미충족이다.
 
 → 이 상태를 해소하려고 **트랙 D 를 신설했다**(위). ⛔ 임의로 기존 트랙에 밀어 넣지 않은 이유는 트랙마다 임계값이 그 트랙의 신호 성격을 전제로 정해졌기 때문이다 — 성격이 다른 항목을 넣으면 임계값의 근거가 사라진다.
@@ -514,7 +514,7 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 - F-481 · F-677 · 작성 세션 d5ede45a · 11-18 · 별개 세션 충족 2 · fixture 0 · 외부 채점 0 · 차단 fixture · 채점
 
 ### D-13: design-proposal-without-removal-history-check
-- F-043 · F-492 · F-495 · F-502 · 작성 세션 08-25 · d5ede45a · 별개 세션 충족 2 · fixture 있음(`removal_history.py --self-test`) · 외부 채점 없음 · 구현 확인 장치 `scripts/removal_history.py`(그 줄을 지운 커밋) · `agents/plan-edge-case.md` 카탈로그 F-043 행 · 차단 채점
+- F-043 · F-492 · F-495 · F-502 · 작성 세션 08-25 · d5ede45a · 별개 세션 충족 2 · fixture 있음(`removal_history.py --self-test`) · 외부 채점 없음 · 구현 확인 장치 `scripts/removal_history.py`(그 줄을 지운 커밋) · `templates/check-catalog-plan.md` F-043 행 · 차단 채점
 
 ### D-14: diagnostic-cause-inferred-not-measured
 - F-087 · F-680 · 작성 세션 08-28 · c305d1cf · 별개 세션 충족 2 · fixture 0 · 외부 채점 0 · 차단 fixture · 채점
@@ -645,11 +645,11 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 | 삭제한 사료 | 평탄화 구현 |
 |---|---|
 | `docs/history/team-core.md` | (공통 프로토콜 — `guides/skill-authoring.md` §12 Workflow 규약) |
-| `docs/history/patterns/collaborative.md` | `workflows/plan-collaborative.js` |
-| `docs/history/patterns/pair-programming.md` | `workflows/code-pair.js` |
+| `docs/history/patterns/collaborative.md` | `plan-collaborative`(2026-12-24 삭제) |
+| `docs/history/patterns/pair-programming.md` | `code-pair`(2026-12-24 삭제) |
 | `docs/history/patterns/cross-verify.md` | `workflows/search-cross-verify.js` |
 | `docs/history/patterns/adversarial.md` | `workflows/discover-adversarial.js` |
-| `docs/history/patterns/live-review.md` | `workflows/review-live.js` |
+| `docs/history/patterns/live-review.md` | `review-live`(2026-12-24 삭제) |
 
 스킬 문서는 이 항목을 가리키기만 한다.
 
@@ -665,8 +665,8 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 
 | 항목 | 구현 상태 | 근거 |
 |---|:--:|---|
-| **P1-B** Generator≠Evaluator Lead 독립 절차 | ✅ **구현됨** | `modules/scope-challenge.md:78` *"Phase 3.2 Lead 독립 판정"* + `skills/fz-plan/SKILL.md` Phase 3 1b(Scope Challenge — "GPT 결과를 읽기 전 독립 판정") 참조 |
-| **P2-A** Q-S5 Decision Re-open Gate | ✅ **구현됨** | `modules/scope-challenge.md:104` Appendix + `:56` `parent-reopen` 배선 + `skills/fz-plan/SKILL.md` § Phase 3 절차 5 `Refactoring Mode 감지` 발동 조건 |
+| **P1-B** Generator≠Evaluator Lead 독립 절차 | ✅ **구현됨** | `modules/scope-challenge.md` § Lead 독립 scope_disposition 절차 *"Phase 3.2 Lead 독립 판정"* + `skills/fz-plan/SKILL.md` Phase 3 1b(Scope Challenge) 참조 |
+| **P2-A** Q-S5 Decision Re-open Gate | ✅ **구현됨** | `modules/scope-challenge.md` § Appendix: Q-S5 + `parent-reopen` 배선 + `skills/fz-plan/SKILL.md` Phase 3 1b 의 발동 조건 |
 | **P2-B** fz-fix 자동 전환 + complexity 보정 | ✅ **구현됨** | `skills/fz-fix/SKILL.md` § 개요 "복잡도 초과 시 자동 전환 제안" · § 자동 전환 트리거 · 테스트 케이스는 `skills/fz-fix/references/test-spec.md`(2026-11-01 SKILL 에서 옮김) |
 | **P1-C** Drift telemetry (AskUserQuestion) | ⛔ **미구현** | 본 파일 밖 참조 **0건** |
 | **P1-D** Q4 재구성 + rule 11차 컴파일 가능 기준 | ⛔ **미구현** | 본 파일 밖 참조 **0건** |

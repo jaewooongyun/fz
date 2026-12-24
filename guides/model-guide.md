@@ -1,6 +1,6 @@
 # Model Guide — Fable 5.2 (Lead · `fable` alias) · Opus 5.6 (worker)
 
-> ✅ **운용 상태**: 이 블록은 **fz 운용 선택**(배선 · effort 결정 — 바꾸는 것은 별도 회귀 · sweep 뒤다)이고, alias 가 어느 판을 가리키는지와 그 예외(제공자 · 요금제 · fast mode)는 `llm-references.md` 머리에 적는다. Lead = 사용자 `/model fable` 세션(`fable` alias · effort **xhigh**), 실질 생산 워커 = `opus` alias, 단순(retrieval·breadth) 워커 = `sonnet` alias. 판단 지점 3곳(정적) explicit `'fable'` 배선 유지 — `search-cross-verify.js::stage3-merge` + `plan-collaborative.js::stage0-direction`/`::stage0-final` (`파일::label` 좌표 — `tests/fixtures/model-effort-baseline.json` 과 같은 형식 · §재배선 확정 배선), `scripts/lint-model-explicit.sh` 기계 감시. 단 기본 실행 경로에서 도는 fable 은 0 이다 — merge 는 `fz-search --deep` opt-in, direction ×2 는 롤백 경로(`plan-collaborative.js`)에만 있다 (§5 4-axes C)
+> ✅ **운용 상태**: 이 블록은 **fz 운용 선택**(배선 · effort 결정 — 바꾸는 것은 별도 회귀 · sweep 뒤다)이고, alias 가 어느 판을 가리키는지와 그 예외(제공자 · 요금제 · fast mode)는 `llm-references.md` 머리에 적는다. Lead = 사용자 `/model fable` 세션(`fable` alias · effort **xhigh**), 만들지 않은 눈 · 리뷰 렌즈 = `opus` alias, 단순(retrieval·breadth) 워커 = `sonnet` alias. 워크플로의 병합 판단 1곳만 explicit `'fable'` 이다 — `search-cross-verify.js::stage3-merge` (`파일::label` 좌표 — `tests/fixtures/model-effort-baseline.json` 과 같은 형식 · § 현행 배선), `scripts/lint-model-explicit.sh` 기계 감시. `fz-search --deep` 을 요청할 때만 돈다
 >
 > Lead 와 워커 모델의 사양 · API 동작 차이 · Claude Code 통합 · fz 생태계 적용 전략의 단일 참조.
 > 모델 무관 프롬프팅 원칙은 `prompt-optimization.md`, 하네스 설계는 `harness-engineering.md`, 모델을 옮기는 순서는 `model-migration.md` 참조.
@@ -31,7 +31,7 @@
 
 ## Opus 5.6 운용 (워커 기본 모델, 2026-12-21~)
 
-fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated는 `guides/llm-references.md` §1.2·§4·§5 + `prompt-optimization.md` 참조 (중복 회피).
+fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-gate.md`). 상세 프롬프팅·anti-패턴·deprecated는 `guides/llm-references.md` §1.2·§4·§5 + `prompt-optimization.md` 참조 (중복 회피).
 
 ℹ️ **프롬프트 상속**: 5.6 페이지는 5.5 에서 쓰던 프롬프트를 유지하라고 한다 — "Keep the prompts you run on Claude Opus 5.5, and change them only where you see a behavior that this guide describes." [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]. 5.5 페이지는 Opus 5 패턴을 출발점으로 둔다 — "Existing Claude Opus 5 prompts should perform well without changes, and the patterns in Prompting Claude Opus 5 remain a reasonable starting point." [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5 2026-12-23]. 그래서 5.6 페이지에 없는 행은 그 두 페이지를 출처로 남겼다. `claude-opus-5` 는 **Active**(퇴역 예정일 not sooner than 2027-07-24)이며 현행 워커 자리에서 교체됐을 뿐이다 [미검증: 2026-12-23 에 저장한 공식 원문에서 퇴역일을 찾지 못했다].
 
@@ -146,7 +146,7 @@ fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated�
 ### 현행 운용 (2026-09-06)
 
 - **세션 effort = `xhigh`** (사용자 `/model` 실측). 스킬 frontmatter 에는 `effort` 를 적지 않는다 (§ effort frontmatter 배선).
-- **워크플로 43콜 = `effort: EFFORT` 명시** — 값은 args.effort 로 받은 Lead 세션 effort(미지정 `'xhigh'` · 2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort). 생략하면 Lead 와 모델이 다른 워커는 세션 값을 받지 않고 그 모델의 저장값이나 기본값으로 돈다(2026-09-25 실측 · 규칙은 아래 § 서브에이전트 · 워크플로) — 그래서 명시한다. 공식 기본값은 Claude Code 모델 기본 `medium`(Fable 5.2 · Opus 5.6 — 위 우선순위 5)이고 Fable 5.2 의 API 기본은 `high` 이며, 변경 여부는 **fresh sweep 후 결정**한다 (이전: 사용자 결정 2026-09-25 `xhigh` 유지·하향 sweep 종결 · 재개 시 판정 절차: `modules/peer-review-tiers.md` § effort 배정 — 같은 입력에 `xhigh`/`high` 각 1회, 검증된 critical·major 손실 0이 통과 기준).
+- **워크플로 18콜 = `effort: EFFORT` 명시** — 값은 args.effort 로 받은 Lead 세션 effort(미지정 `'xhigh'` · 2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort). 생략하면 Lead 와 모델이 다른 워커는 세션 값을 받지 않고 그 모델의 저장값이나 기본값으로 돈다(2026-09-25 실측 · 규칙은 아래 § 서브에이전트 · 워크플로) — 그래서 명시한다. 공식 기본값은 Claude Code 모델 기본 `medium`(Fable 5.2 · Opus 5.6 — 위 우선순위 5)이고 Fable 5.2 의 API 기본은 `high` 이며, 변경 여부는 **fresh sweep 후 결정**한다 (이전: 사용자 결정 2026-09-25 `xhigh` 유지·하향 sweep 종결 · 재개 시 판정 절차: `modules/peer-review-tiers.md` § effort 배정 — 같은 입력에 `xhigh`/`high` 각 1회, 검증된 critical·major 손실 0이 통과 기준).
 - **`ultracode` 는 effort 단계가 아니다** — effort 를 그대로 두고 워크플로 자동 편성만 켜는 별도 스위치다 — 사용 가이드·배선 모두 대상 아님. 예외로 `--effort ultracode` 는 `xhigh` 도 함께 켠다. sweep 에서 다루는 법: `skill-testing.md` §8.1
 - **`ultrathink` 는 그 턴의 effort 를 `xhigh` 로 올린다** — 터미널(v2.1.311+) · VS Code · 데스크톱 Code 탭의 로컬 세션(v2.1.316+)에 직접 쳤을 때다. 따옴표 · 경로 안이나 `/` 로 시작하는 입력에서는 듣지 않고, `CLAUDE_CODE_EFFORT_LEVEL` 이나 effort 상한이 더 낮으면 오르지 않는다. 세션 설정은 바뀌지 않는다. 대상은 Opus 5.5+ · Sonnet 5.5+ · Haiku 5.5 · Fable 5.1+, 끄기는 `CLAUDE_CODE_DISABLE_ULTRATHINK=1` 이다. "think hard" 류는 키워드가 아니다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]
 
@@ -178,7 +178,7 @@ fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated�
   - 실제로 도는 모델은 `/tasks` 의 서브에이전트 행에서 본다(v2.1.242 이상). effort 는 그 서브에이전트에 따로 정한 값이 있을 때만 함께 나온다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]
   - 예외: `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`(2.1.257+)은 ①·② 를 무시하고 전부에 적용 — "apply `CLAUDE_CODE_SUBAGENT_MODEL` (or the main model) to every subagent, ignoring per-spawn and agent-definition model overrides" [verified: github.com/anthropics/claude-code/blob/main/CHANGELOG.md 2.1.257]. fork 와 `model: inherit` 인 스킬 서브에이전트는 그래도 부모 모델로 돈다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`(2.1.296 도입)은 현행 환경변수 문서에 없다 — 기대지 않는다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]
   - **effort 는 순서가 따로다** — 정본 `modules/mode-gate.md` § effort · 설명 `skill-testing.md` §8.1. 알아 둘 것은 둘이다. 직접 띄운 서브에이전트에서는 `CLAUDE_CODE_EFFORT_LEVEL` 이 호출별 effort 보다 위다(Workflow `opts.effort` 와 겹칠 때는 재지 않았다). effort 를 주지 않은 워커는 메인과 같은 모델일 때만 세션 값을 따른다
-  - **fz 현행 결과** (env 변수 미설정 전제): 정적 43콜 전부 `model` 을 명시한다(`scripts/lint-model-explicit.sh` PASS 43 · fable=3 [fz 실측 2026-11-02]) → 모두 ① 에서 결정(opus 34 · sonnet 6 · fable 3). `agentType` 만 주고 `model` 을 빼면 ② 가 이긴다 — fz `agents/*.md` 15개는 전부 `model: sonnet` 이므로 실제 위험은 **sonnet 강등**이다(`workflows/search-cross-verify.js` · `workflows/plan-collaborative.js` 주석과 같은 결론). `agentType` 도 없으면 ④ 세션 모델(Fable 세션이면 Fable)
+  - **fz 현행 결과** (env 변수 미설정 전제): 정적 18콜 전부 `model` 을 명시한다(`scripts/lint-model-explicit.sh` PASS 18 · fable=1 [fz 실측 2026-12-24]) → 모두 ① 에서 결정(opus 11 · sonnet 6 · fable 1). `agentType` 만 주고 `model` 을 빼면 ② 가 이긴다 — fz `agents/*.md` 8개는 전부 `model: sonnet` 이므로 실제 위험은 **sonnet 강등**이다(`workflows/search-cross-verify.js` 주석과 같은 결론). `agentType` 도 없으면 ④ 세션 모델(Fable 세션이면 Fable)
 - Workflow `agent()` `opts.model`: 생략 시 **메인 루프 모델 상속** — 세션이 Fable이면 model 미지정 워크플로 에이전트도 Fable로 실행됨. `agentType` 없는 호출에만 맞다 — 위 결정 순서 참조. model 명시 의무는 그대로다(단가 비율은 §1 가격 비교)
 - `CLAUDE_CODE_SUBAGENT_MODEL`: 기본값이다 — 호출별 `model` 파라미터·frontmatter 보다 **아래**다. "Changed `CLAUDE_CODE_SUBAGENT_MODEL` to set the default subagent model rather than override everything: an agent definition's `model:` and an explicit per-spawn model now take precedence over it" [verified: github.com/anthropics/claude-code/blob/main/CHANGELOG.md 2.1.251]. 이것만 두면 내장 Explore · Plan 의 모델은 바뀌지 않는다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]
 - `ANTHROPIC_DEFAULT_FABLE_MODEL`: `fable` alias 해석 대상 지정 (서드파티 프로바이더 폴백 식별에도 사용)
@@ -251,29 +251,28 @@ fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated�
 |------|------|----------|----------|------|
 | A. 재배선 이전 baseline (Lead=세션 모델, 워커 전반 sonnet) | 기준 | 기준 | 0 | 현행 아님 (재배선 확정으로 대체) |
 | **B. Lead만 Fable** (사용자가 `/model fable` — 설정 변경 불요) | Lead 추론·오케스트레이션 ↑ | Lead 호출만 Fable 단가(비율은 §1 가격 비교) | 0 (이미 가능) | **가동 중** |
-| C. Primary 선택 승격 (capability-sensitive 단일 호출만 `model: 'fable'`) | 병목 단계 ↑ | 해당 호출만 Fable 단가 | 워크플로/스킬 일부 | **정적 3 · 기본 경로 실행 0** (판단 3지점 fable 고정: merge + direction ×2, lint `EXPECTED_FABLE=3`). 기본 fz-plan 은 `plan-lean2.js`(fable 0)이고 direction ×2 는 롤백 경로 `plan-collaborative.js` 에만, merge 는 `fz-search --deep` opt-in 에만 있다 [fz 실측 2026-11-01 — `skills/fz-plan/SKILL.md` § 팀 에이전트 모드 · `modules/mode-gate.md` § 참조 스킬]. 추가 fable 승격(②③)은 측정 후 deferred |
+| C. Primary 선택 승격 (capability-sensitive 단일 호출만 `model: 'fable'`) | 병목 단계 ↑ | 해당 호출만 Fable 단가 | 워크플로/스킬 일부 | **정적 1 · 기본 경로 실행 0** (병합 1곳 fable 고정, lint `EXPECTED_FABLE=1` — `fz-search --deep` 을 요청할 때만 돈다 [fz 실측 2026-12-24]). 추가 fable 승격(②③)은 측정 후 deferred |
 | D. 전면 Fable | 최대 | 전 호출이 Fable 단가 — 입력·출력·캐시쓰기 2배 | 전체 | ⛔ 비권장 — 공식 출발점이 "start with Claude Opus 5.6 for most workloads"이고(§1 포지션 행), 단가 2배를 넘는 이득을 잰 적이 없다 |
 
-- **B가 공식 포지셔닝과 정합**: Fable의 강점(long-horizon 자율성, 모호성 처리, 위임 관리)은 Lead 역할 그 자체 — Fable 5.2: "For demanding reasoning and long-horizon agentic work" [verified: platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2]. 워커 중 단순(retrieval·breadth) lens 작업은 `sonnet` alias로 충분하고, 실질 분석·생산은 `opus` 가 담당
-- **C (판단 3지점 확정 · ②③ deferred)**: ① 워크플로 merge/synthesis 단계 — **적용됨** (search-cross-verify stage3-merge; plan-collaborative 통합/integrate 단계는 생산 스테이지라 opus 유지 — AC-1) ② fz-review Primary — **Deferred** (AC-5) ③ fz-discover landscape 합성 — **Deferred** (AC-5). 도입 방법(②③): Workflow `agent()` `opts.model: 'fable'` 또는 Agent tool `model: "fable"` [verified: 환경 실측]
+- **B가 공식 포지셔닝과 정합**: Fable의 강점(long-horizon 자율성, 모호성 처리, 위임 관리)은 Lead 역할 그 자체 — Fable 5.2: "For demanding reasoning and long-horizon agentic work" [verified: platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2]. 단순(retrieval·breadth) lens 작업은 `sonnet` alias로 충분하고, 만들지 않은 쪽의 검토는 `opus` 가 담당
+- **C (병합 1곳 확정 · ②③ deferred)**: ① 워크플로 merge 단계 — **적용됨** (search-cross-verify stage3-merge) ② 직접 띄우는 구조 눈 — **Deferred** (AC-5) ③ fz-discover landscape 합성 — **Deferred** (AC-5). 도입 방법(②③): Workflow `agent()` `opts.model: 'fable'` 또는 Agent tool `model: "fable"` [verified: 환경 실측]
 - ⛔ **동시 실행 상한 (불변)**: opus 동시 ≤3 · fable 에이전트 **동시 1개**(Lead 세션 제외) · 총 ≤4. 이 상한은 **세션 전역**이다 — Workflow · 백그라운드 Agent 를 띄우기 전에 지금 돌고 있는 것의 동시 수를 더하고, 합이 넘으면 앞 것이 끝난 뒤 띄운다(F-720). 상한 값은 fz 운용 선택이다. 지금 확인된 근거는 단가 비율(Fable 5.2 = Opus 5.6 의 2배)뿐이고 현행 모델의 지연은 재지 않았다. 판정: `scripts/agent_concurrency.py` — 백그라운드 Agent 를 띄울 때도 같다
-- ⚠️ **Workflow model 생략 함정**: `opts.model` 을 생략하고 `agentType` 을 준 호출은 에이전트 정의 `model:` 이 이겨 fz 에서는 sonnet 으로 강등되고, `agentType` 도 없을 때만 세션 모델을 따른다 — §3 서브에이전트 · 워크플로의 결정 순서. fz workflows는 현재 전 호출에 model + `effort: EFFORT`(Lead 세션 effort · 미지정 `'xhigh'`) 명시(opus/sonnet + 판단 3지점 fable)되어 있어 안전 (workflows/*.js 8파일 전수 명시). `scripts/lint-model-explicit.sh`가 기계 검증 (전 호출 model + effort 명시 + fable=3 고정)
+- ⚠️ **Workflow model 생략 함정**: `opts.model` 을 생략하고 `agentType` 을 준 호출은 에이전트 정의 `model:` 이 이겨 fz 에서는 sonnet 으로 강등되고, `agentType` 도 없을 때만 세션 모델을 따른다 — §3 서브에이전트 · 워크플로의 결정 순서. fz workflows는 현재 전 호출에 model + `effort: EFFORT`(Lead 세션 effort · 미지정 `'xhigh'`) 명시(opus/sonnet + 병합 1곳 fable)되어 있어 안전 (workflows/*.js 4파일 전수 명시). `scripts/lint-model-explicit.sh`가 기계 검증 (전 호출 model + effort 명시 + fable=1 고정)
 
-### 재배선 확정 배선 (정적 43콜) — 현행
+### 현행 배선 (정적 18콜)
 
-판단 3지점 fable 배선에 이어 비-Lead 워커의 opus/sonnet 분할이 확정됐다. 정적 콜사이트 43개(opus 34 · sonnet 6 · fable 3) 기준이 현행이다 (`scripts/lint-model-explicit.sh` PASS 43 · 기준선 `tests/fixtures/model-effort-baseline.json` 46 label 은 퇴역 워크플로 fixture `tests/fixtures/workflows/plan-lean.js` 3콜을 포함 [fz 실측 2026-11-02]):
+정적 콜사이트 18개(opus 11 · sonnet 6 · fable 1)가 현행이다 (`scripts/lint-model-explicit.sh` PASS 18 · 기준선 `tests/fixtures/model-effort-baseline.json` 21 label 은 퇴역 워크플로 fixture `tests/fixtures/workflows/plan-lean.js` 3콜을 포함 [fz 실측 2026-12-24]). Lead 가 직접 띄우는 눈은 콜사이트가 스크립트에 없어 이 수에 들지 않는다 — 모델 · effort 는 호출 인자로 준다(`modules/native-agents.md` § 띄울 때 지킬 것):
 
-- **판단 = fable 3** (불변, `fable` alias) — search-cross-verify merge + plan-collaborative direction ×2. lint `EXPECTED_FABLE=3` 고정. 정적 3 · 기본 경로 실행 0 (위 4-axes C)
-- **실질 분석·생산 워커 = opus 34** (`opus` alias) — plan/peer-review/review-live/code-pair의 impact·edge·arch·quality·correctness·cross-critique(CC)·counter·recheck·review 등 capability-sensitive 스테이지 (4-axes A의 "워커 전반 sonnet" baseline을 대체)
-- **fz-plan 기본 워크플로 = `plan-lean2.js`**(2단계 4콜). 롤백은 `skills/fz-plan/SKILL.md` 절차 2.5·3 의 스크립트명을 `plan-collaborative.js` 로 되돌리는 것이다. 전환 근거는 N=1 이다 — 실사용 3회 후 재평가한다(`experiment-log.md` §5.9)
+- **병합 판단 = fable 1** (`fable` alias) — search-cross-verify merge. lint `EXPECTED_FABLE=1` 고정 (위 4-axes C)
+- **판단하는 검토 = opus 11** (`opus` alias) — peer-review 의 arch·quality·correctness·cross·counter, discover 의 경로 생성·병합, swarm 의 조각 판정
 - **단순(retrieval·breadth) = sonnet 6** (`sonnet` alias) — search stage1·2 + discover lens fan-out·cost-lens. Sonnet 5.6 의 두 특성이 이 여섯에 바로 닿는다:
   - "sometimes leaves out important details when it reports on its work" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6 2026-12-23] → 반환 스키마에 필수 칸을 둔다
   - "On long research tasks, mostly at `max` effort, it can keep searching until the request ends with a context overflow error" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6 2026-12-23] → 탐색 워커를 `max` 로 돌리지 않는다
-- 전 43콜 `effort: EFFORT` 명시(값 = Lead 세션 effort · 미지정 `'xhigh'` — 2026-10-19) — 이유는 §3 현행 운용. ⛔ 값 변동은 `scripts/lint-model-explicit.sh --baseline tests/fixtures/model-effort-baseline.json` 이 **label 별로** 대조한다(줄 수 세기는 콜별 변경을 못 잡는다). sweep 결과는 `experiment-log.md` §5.8 ⑥ · 구조 ablation 은 §5.9. 변경 여부는 fresh sweep 후 결정한다(사용자 결정 2026-09-25: `xhigh` 유지·sweep 종결) (짝 비교 절차: `modules/peer-review-tiers.md` § effort 배정 — 같은 입력에 `xhigh`/`high` 각 1회, 검증된 critical·major 손실 0). ⛔ 이 문서는 하향을 권고하지 않는다 — 워커 effort 는 Lead 세션 effort 를 따른다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort)
+- 전 18콜 `effort: EFFORT` 명시(값 = Lead 세션 effort · 미지정 `'xhigh'` — 2026-10-19) — 이유는 §3 현행 운용. ⛔ 값 변동은 `scripts/lint-model-explicit.sh --baseline tests/fixtures/model-effort-baseline.json` 이 **label 별로** 대조한다(줄 수 세기는 콜별 변경을 못 잡는다). sweep 결과는 `experiment-log.md` §5.8 ⑥ · 구조 ablation 은 §5.9. 변경 여부는 fresh sweep 후 결정한다(사용자 결정 2026-09-25: `xhigh` 유지·sweep 종결) (짝 비교 절차: `modules/peer-review-tiers.md` § effort 배정 — 같은 입력에 `xhigh`/`high` 각 1회, 검증된 critical·major 손실 0). ⛔ 이 문서는 하향을 권고하지 않는다 — 워커 effort 는 Lead 세션 effort 를 따른다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort)
 - opus 동시 실행 ≤3 (Lead=fable 제외, 총 ≤4)
 - **runtime fan-out**: discover lens 등 정적 1콜이 런타임 N인스턴스로 전개 — 동시성·비용은 런타임 기준 별도 계산
 
-> **T2 긴장 (long-lived subagents vs one-shot Workflow)**: 공식 §4 "Async subagents" 권고는 long-lived subagent가 read를 캐시해 토큰을 절감한다고 본다. fz의 one-shot Workflow `agent()` 전환은 그 캐시 절감을 **결정성**(재현 가능한 model·effort·스폰 순서)과 TEAM 스톨 회피(실측)와 맞바꾼 의식적 이탈이다. 상실한 캐시 절감분은 `experiment-log.md` 관측 컬럼(정적 콜 비용·캐시 히트)에서 상쇄 가설로 추적한다. ℹ️ 5.1은 여기에 **시간 축 근거**를 추가했다 — "letting the lead continue while subagents run lowers average time to completion at similar quality, token usage, and cost" — Lead 비차단 위임은 재검토 입력이다.
+> **T2 긴장 (long-lived subagents vs one-shot Workflow)**: 공식 §4 "Async subagents" 권고는 long-lived subagent가 read를 캐시해 토큰을 절감한다고 본다. fz의 one-shot Workflow `agent()` 전환은 그 캐시 절감을 **결정성**(재현 가능한 model·effort·스폰 순서)과 워커 스톨 회피(실측)와 맞바꾼 의식적 이탈이다. 상실한 캐시 절감분은 `experiment-log.md` 관측 컬럼(정적 콜 비용·캐시 히트)에서 상쇄 가설로 추적한다. ℹ️ 5.1은 여기에 **시간 축 근거**를 추가했다 — "letting the lead continue while subagents run lowers average time to completion at similar quality, token usage, and cost" — Lead 비차단 위임은 재검토 입력이다.
 
 ### 운용 패턴 (Lead=`fable` alias 세션 — 2026-09-06)
 
@@ -307,18 +306,18 @@ fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated�
 | Anti-overplanning | **보강** | lead-action-default 33차 row가 동등 기능 기존재 — Fable 공식 출처 1구만 추가 |
 | Boundaries | 비채택 | lead-action-default 40차 row + MAST FM-2.2(AskUserQuestion 의무) 기존재 |
 | No-tidying | 비채택 | fz-code "관찰 보고 의무"(범위 외 발견 → 기록만, 실행 금지) + Scope Minimality 기존재 |
-| Memory | 비채택 | memory-curator + L1 topic file 체계 기존재 |
+| Memory | 비채택 | L1 topic file 체계 기존재(메모리는 Claude Code 가 세션 시작 때 싣는다) |
 | Readability | 비채택 | Claude Code 하네스 시스템 프롬프트 내장 영역 — 플러그인 중복 주입 회피 |
 | Async subagents | 비채택(이관) | 구조 트랙(오케스트레이션 레이어 background 위임) — 별도 사이클. 5.1 "lead 비차단" 진술로 재검토 입력 추가(T2) |
 | Brevity | 비채택 | Claude Code 하네스 output style 내장 영역 — 플러그인 중복 주입 회피 (Readability와 동일 근거) |
 | Checkpoint | **채택** | lead-action-default genuine-need Gate가 동등 판단 기준 — "genuinely requires"를 승인 게이트 판정선으로 성문화. 단 Phase 4 최상위 승인 등 non-overridable 게이트는 제외 |
-| Memory bootstrap | 비채택 | memory-curator + L1 topic file 회상 체계 기존재 |
+| Memory bootstrap | 비채택 | L1 topic file 회상 체계 기존재(메모리는 Claude Code 가 세션 시작 때 싣는다) |
 | Autonomous reminder | **채택** | execution-modes LOOP 모드 한정 배선 — 자율 반복 실행 프레이밍(상시 주입 아님) |
 | Context reassurance | **채택** | fz SKILL `/compact` 안내 문구를 "충분한 컨텍스트 잔량" 프레이밍으로 재구성 반영 — 조기 압축·종료 방어 |
 | Intent context | **채택** | skill-authoring §12 규약 성문화(agent 스폰 시 intentContext 3요소) + plan CTX 목적 축 |
 | **Batching nudge** (5.1) | ⛔ **비채택 — fz 추가 금지** | Claude Code가 이 문장을 **turn-scoped 시스템 메시지로 이미 주입**한다 [fz 실측 2026-09-06]. fz가 다시 넣으면 중복 주입 |
 | **Finish the whole task** (5.1) | 비채택(기존재) | `modules/execution-modes.md` § autonomous-reminder(LOOP 한정)가 동등 — "마지막 문단이 계획·의도·다음 단계 선언이면 해당 tool call을 실제로 실행하고, 종료는 작업 완료 또는 사용자만 줄 수 있는 입력 대기 시에만" [verified: 코드 실측 2026-09-06] |
-| **Compaction preserve** (5.1) | **미판정 (보강 후보)** | 접점은 Context reassurance 채택 행과 `skills/fz/SKILL.md` § 5.1 SOLO Execution "4스텝+ 시 /compact 안내". 그 트리거는 **스텝 수 기반**이지 비용 기반이 아니므로 5.1의 "later compaction points"와 직접 충돌하지는 않는다. 4스텝+ 임계가 여전히 적정인지는 **미측정** → P1 sweep 항목 |
+| **Compaction preserve** (5.1) | **미판정 (보강 후보)** | 접점은 Context reassurance 채택 행과 `skills/fz/SKILL.md` § 5.1 단계 실행 "4스텝+ 시 /compact 안내". 그 트리거는 **스텝 수 기반**이지 비용 기반이 아니므로 5.1의 "later compaction points"와 직접 충돌하지는 않는다. 4스텝+ 임계가 여전히 적정인지는 **미측정** → P1 sweep 항목 |
 | **Keep changes to the task** (5.1) | 비채택(기존재) | No-tidying 행과 동일 근거 — `skills/fz-code/SKILL.md` 마찰 신호 표의 '관찰 보고 의무' 행("실행 금지, 범위 외 정리 금지") + `modules/code-transform-validation.md` Scope Minimality [verified: 코드 실측 2026-09-06] |
 
 ### Fable 5.2 이행 점검
@@ -340,12 +339,12 @@ fz의 실질 생산 워커 모델. 상세 프롬프팅·anti-패턴·deprecated�
 
 ### 점검 항목 (후속 작업 후보)
 
-- [x] fz 스킬/모듈 중 "사고 과정·추론을 출력하라" 류 지시 전수 grep → `reasoning_extraction` refusal 위험 평가 — **실측 0건** (2026-06-12, skills/·modules/·agents/·workflows/ 전수. `reasoning`/`사고` 매치는 전부 추론 품질·모듈명 등 정상 용법). **2026-11-01 재실행 0건** — 같은 4개 디렉터리에 지시형 패턴(`사고 과정`·`추론 과정`·`show your reasoning`·`think step by step`·`chain of thought` 등) grep, 양성 대조 1문장 적중 확인. 일반어 `reasoning`/`사고` 60건은 모듈명·추론 품질·GPT 출력 필드 등 정상 용법 [fz 실측 2026-11-01]. 위험 범위는 프롬프트만이 아니라 스킬·도구 설명까지다 — "Prompts, skills, and tool descriptions that ask the model to write its thinking or reasoning might be declined with the `reasoning_extraction` category." [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1] (§4 Scaffolding 변경 권고의 reasoning 재현 지시 금지 항목과 같은 규칙)
+- [x] fz 스킬/모듈 중 "사고 과정·추론을 출력하라" 류 지시 전수 grep → `reasoning_extraction` refusal 위험 평가 — **실측 0건** (2026-06-12, skills/·modules/·agents/·workflows/ 전수. `reasoning`/`사고` 매치는 전부 추론 품질·모듈명 등 정상 용법). **2026-11-01 재실행 0건** — 같은 4개 디렉터리에 지시형 패턴(`사고 과정`·`추론 과정`·`show your reasoning`·`think step by step`·`chain of thought` 등) grep, 양성 대조 1문장 적중 확인. 일반어 `reasoning`/`사고` 60건은 모듈명·추론 품질·GPT 출력 필드 등 정상 용법 [fz 실측 2026-11-01]. **2026-12-24 정정**: `/fz` Phase 0 이 회상 추론을 세 단계로 적어 내게 하던 줄을 두 검색 모두 놓쳤다(낱말이 달랐다) — 그 줄은 걷었다. 위험 범위는 프롬프트만이 아니라 스킬·도구 설명까지다 — "Prompts, skills, and tool descriptions that ask the model to write its thinking or reasoning might be declined with the `reasoning_extraction` category." [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1] (§4 Scaffolding 변경 권고의 reasoning 재현 지시 금지 항목과 같은 규칙)
 - [ ] **`/doctor prompt-audit`** (Claude Code 2.1.283+) — "Added `/doctor prompt-audit` (also `/checkup prompt-audit`) to audit your CLAUDE.md files, skills, agents and commands for prompting patterns written for older models" [verified: code.claude.com/docs/en/changelog 2.1.283]. 기본 범위는 CLAUDE.md · AGENTS.md 와 `.claude/` · `~/.claude/` 아래라 플러그인 폴더는 들어 있지 않다. fz 는 경로를 넘겨 돌린다(예: `/doctor prompt-audit skills/fz`). 번들 `/claude-api` 스킬을 꺼 두면 쓸 수 없다 [verified: https://code.claude.com/docs/en/memory 2026-12-23]. 슬래시 명령이다 — 스킬 안에서 Lead 가 부를 수 있는지는 확인하지 않았다(필요하면 사용자에게 실행을 부탁한다). 결과는 위 이행 점검 절의 후보로만 쓰고, 바로 위 `reasoning_extraction` 손 grep 항목을 대신하지 않는다.
 - [ ] **`/claude-api harness-audit`** (Claude Code 2.1.335+) — 옛 모델용 하네스 코드(반복 상한 · 서브에이전트 · 컨텍스트 관리)를 찾아 diff 로 제안한다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. fz 에서는 `workflows/*.js` 가 볼 대상이다. 결과는 후보로만 쓴다.
 - [ ] Fable 세션에서 fz-review self-review 품질 재측정 → GPT cross-model 의존도 재조정 (단, 이종 blind-spot 안전망 자체는 유지 — 15차/23차). **→ 본 감사의 P1 sweep에 연결**: 짝 비교 절차는 `modules/peer-review-tiers.md` § effort 배정
-- [ ] **P1 effort sweep (신설)** — Lead 세션 effort `xhigh` ↔ `high` 짝 비교(워크플로 43콜은 Lead 값을 따른다 — arm 은 세션 레벨). 공식 근거는 §3 '이전 모델 effort 값 재사용 금지'. ⛔ 결과 전까지 하향 금지
-- [ ] **Compaction 임계 재측정 (신설)** — `skills/fz/SKILL.md` § 5.1 SOLO Execution 4스텝+ `/compact` 안내가 적정한지. Claude Code 가 네이티브 1M 모델에서 이미 약 367K 토큰에 자동 압축하므로(`auto` 창 400K) 두 규칙이 겹치는지부터 본다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. 5.5 에 저장한 자동 압축 창은 5.6 으로 넘어오지 않는다 [verified: https://code.claude.com/docs/en/changelog 2026-12-23]
+- [ ] **P1 effort sweep (신설)** — Lead 세션 effort `xhigh` ↔ `high` 짝 비교(워크플로 18콜은 Lead 값을 따른다 — arm 은 세션 레벨). 공식 근거는 §3 '이전 모델 effort 값 재사용 금지'. ⛔ 결과 전까지 하향 금지
+- [ ] **Compaction 임계 재측정 (신설)** — `skills/fz/SKILL.md` § 5.1 단계 실행 4스텝+ `/compact` 안내가 적정한지. Claude Code 가 네이티브 1M 모델에서 이미 약 367K 토큰에 자동 압축하므로(`auto` 창 400K) 두 규칙이 겹치는지부터 본다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. 5.5 에 저장한 자동 압축 창은 5.6 으로 넘어오지 않는다 [verified: https://code.claude.com/docs/en/changelog 2026-12-23]
 - [x] `/model` effort 세션 지속성 실측 — **해소** (2026-07-05 `/model` 피커 stdout 실측). ⚠️ 현행 값은 `xhigh` (2026-09-06)
 - [x] async subagent 권고 반영 — one-shot Workflow `agent()` 전환으로 대체 결정 (T2 긴장 참조).
 

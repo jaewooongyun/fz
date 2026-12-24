@@ -118,7 +118,7 @@ Heavy 트리거: Transformation Spec의 "실행 스레드" 또는 "요청 파라
 
 검증에서 [disproved] 발견 시:
 1. topic file 기록 (태그 값의 정본: `modules/memory-guide.md` § Tagging Convention): `[skill: {X}] [status: pending] [priority: P1]`
-2. 다음 세션: memory-curator가 관련 키워드로 교훈 로드
+2. 다음 세션: Claude Code 의 자동 메모리가 관련 항목을 불러온다
 3. 규칙 승격은 `modules/promotion-ledger.md` 트랙 A 기준(5 sessions)으로 검토
 
 ## 설계 원칙

@@ -1,8 +1,7 @@
 # Completion Gates (실행 가능한 완료 원장)
 
 > 완료 판정을 모델의 선언이 아니라 **프로세스 exit code**로 옮기는 모듈.
-> fz는 완료 강제 규칙을 산문으로 갖고 있으나(`cross-validation.md` Coverage Gate 등) 그 규칙이 지켜졌는지 판정하는 실행 코드가 없었다 — 모델이 "통과"라고 쓰면 그것이 통과였다.
-> 근거: "산문 규칙은 가드 아님" 교훈 · Coverage Gate 근거 기록 "95개 중 25개만 읽고 완료 보고"(2026-04-16) · "잘린 출력 '2곳뿐' 단정 4턴 생존, 실제 11곳"(2026-06-12).
+> 이유: 산문 규칙만 있으면 모델이 "통과"라고 쓴 것이 그대로 통과가 된다.
 
 ## 목차
 
@@ -155,7 +154,7 @@ DEFER: G4 R-B 소비자 전환은 다음 릴리즈에서 한다
 
 ### 같은 트리 위 재실행 줄이기 — `--reverify` 재사용 · 러너 한 번만(F-1056)
 
-`--reverify` 는 아래가 모두 참인 충족 게이트를 다시 돌리지 않고 `REUSE <id>` 로 표시한다(요약의 `stamp-only` 로 센다). 경계 검사 직후 같은 내용으로 다시 돌던 재검증(1347초 뒤 1550초)이 근거 사건이다.
+`--reverify` 는 아래가 모두 참인 충족 게이트를 다시 돌리지 않고 `REUSE <id>` 로 표시한다(요약의 `stamp-only` 로 센다).
 
 1. `SIDE_EFFECTS` 가 `none` · `tmp` 다
 2. 그 게이트의 마지막 `check` 사건이 `PASS` 이고 그 사건의 계약 칸이 지금 승인 도장과 같다(FAIL · UNRUN 뒤 · 다시 찍은 뒤는 돈다)
@@ -215,8 +214,7 @@ CHECK 를 쓰기 전에 **한 줄 묻는다.**
 > 이 게이트가 고정하는 형태보다 **더 단순한 등가 표현**이 있는가? 있으면 **그것을** 고정한다.
 
 ⛔ 반례 역검증은 **게이트의 민감도**만 잰다 — *대상의 적절성*은 안 잰다.
-실측(F-286): `.opacity` 3개의 **순서열을 계약으로 박고** 반례 10/10 통과로 "게이트 유효" 판정했다.
-그런데 세 항의 논리곱은 같은 커밋에서 도입한 계산 프로퍼티 하나와 **완전 등가**였다.
+예(F-286): `.opacity` 3개의 순서열을 계약으로 박고 반례 10/10 통과로 "게이트 유효" 판정했는데, 세 항의 논리곱은 같은 커밋의 계산 프로퍼티 하나와 **완전 등가**였다.
 검증을 통과한 게이트가 **미검토 결정을 더 단단히 굳혔다** — 통합하면 FAIL 하도록 잠근 것이다.
 
 부수 효과도 하나 더 있었다: 그 게이트는 계약이 아니라 **표면**에 묶여 있어 base 리베이스에서 깨졌다.
@@ -263,9 +261,9 @@ exit 1 로 드러낸다(F-245 — 변경을 재지 않는 게이트). 돌리는 
 
 `sig=…; exit=…; cwd=…; env=…; output=…` 형태다. `cwd` 와 `output` 은 `%`→`%25`, `;`→`%3B` 로 escape 한다.
 
-`env=` 는 실행 환경 지문(`SHELL` + `PATH` + `claude --version` 첫 줄 — F-629)이고 **서명에 묶인다.** 재계산은 현재 환경이 아니라 **기록된** 값을 쓴다 — 현재 환경을 쓰면 통과한 게이트가 다른 세션에서 unmet 으로 읽힌다(실측).
+`env=` 는 실행 환경 지문(`SHELL` + `PATH` + `claude --version` 첫 줄 — F-629)이고 **서명에 묶인다.** 재계산은 현재 환경이 아니라 **기록된** 값을 쓴다 — 현재 환경을 쓰면 통과한 게이트가 다른 세션에서 unmet 으로 읽힌다.
 
-⛔ 정상 출력이 `;` 를 담으면(예: `echo "done; cleanup=ok"`) 파싱이 잘려 재계산 서명이 어긋나고 **통과한 게이트가 나중에 unmet 으로 읽힌다**(fail-red, 2026-08-25 실측). 서명은 escape 된 값 위에서 계산하므로 양쪽이 같은 문자열을 본다.
+⛔ 정상 출력이 `;` 를 담으면(예: `echo "done; cleanup=ok"`) 파싱이 잘려 재계산 서명이 어긋나고 **통과한 게이트가 나중에 unmet 으로 읽힌다**(fail-red). 서명은 escape 된 값 위에서 계산하므로 양쪽이 같은 문자열을 본다.
 
 ## writeback CAS 범위
 
@@ -277,15 +275,13 @@ exit 1 로 드러낸다(F-245 — 변경을 재지 않는 게이트). 돌리는 
 
 ⛔ **이 좁히기는 교환이다 — 단일 writer를 가정한다.** 전체 파일 CAS는 위양성(형제 편집)을 만드는 대신 *다른* 것을 막고 있었다: 게이트 A와 B의 writeback이 겹치면 `write_atomic`이 파일 전체를 replace하므로 나중 쓰기가 앞 쓰기를 **덮는다**(lost update). 블록 CAS는 그 충돌을 보지 못한다.
 
-설계된 흐름에서는 창이 없다 — `evaluate()`는 한 프로세스의 순차 루프이고 배선 1~3은 Lead가 차례로 호출한다. 창이 열리는 것은 **Stop hook이 Lead 호출과 동시에 도는 경우**뿐이므로, 파일 lock은 2차 계층의 선행 조건으로 둔다.
-
-lock을 지금 넣지 않는 이유는 설계가 필요하기 때문이다. `write_atomic`이 `os.replace`로 inode를 바꾸므로 대상 파일에 `flock`을 걸면 replace 후 lock이 옛 inode에 남는다 — 별도 lock 파일이 필요하고, 그 수명·정리·stale 처리를 정해야 한다. 2차 계층에서 hook과 함께 정한다.
+차례로 부르는 흐름에서는 겹치지 않는다. Stop hook 이 Lead 호출과 동시에 돌 때만 창이 열린다 — 파일 잠금은 넣지 않았다(이유: `docs/rationale/gates.rationale.md`).
 
 ## 스킬 배선 5지점
 
 ### 1. fz-plan — 생성
 
-Phase 1 산출 시 `steps[].verify`를 읽어 `{WORK_DIR}/gates/plan.draft.md`를 만든다. `verify.kind`가 `command`면 `CHECK:`/`EXPECT:`, `manual`이면 `MANUAL:`+`CRITERION_HASH:`. `verify.tools`가 있으면 `TOOLS:`로, `verify.pin`(경로 문자열 배열 — 판정이 기대는 기대 표 · fixture)이 있으면 `PIN:`으로 옮긴다(수동 게이트는 거부 · F-622) — ⛔ VerifySpec이 `additionalProperties: false`라 스키마에 필드가 없으면 plan 저자가 채울 수 없다(`workflows/plan-collaborative.js`가 정의, `plan-lean2.js`도 같은 필드). `verify.timeout`(1..86400 정수 초) · `verify.side_effects`(none · tmp · `writes — <사유>`)가 있으면 `TIMEOUT:` · `SIDE_EFFECTS:`로 옮기고, 모르는 칸은 stderr 로 경고한다(F-579 — 버리면 TIMEOUT 은 기본 120초 · 기준선 프로브는 UNRUN 이었다). 두 칸은 Lead 가 쓰는 steps.json(light)에서 채운다 — Workflow VerifySpec 스키마에는 아직 없다.
+Phase 1 산출 시 `steps[].verify`(이름 = VerifySpec · 정의처는 이 절이다)를 읽어 `{WORK_DIR}/gates/plan.draft.md`를 만든다. 칸: `kind`(`command` · `manual`) · `criterion` · `command` · `expect` · `cwd` · `tools` · `env` · `timeout` · `side_effects` · `pin` · `instrument_review`. 앞의 둘은 늘 필수이고 `command` · `expect` 는 `kind: command` 에서 필수다. `verify.kind`가 `command`면 `CHECK:`/`EXPECT:`, `manual`이면 `MANUAL:`+`CRITERION_HASH:`. `verify.tools`가 있으면 `TOOLS:`로, `verify.pin`(경로 문자열 배열 — 판정이 기대는 기대 표 · fixture)이 있으면 `PIN:`으로 옮긴다(수동 게이트는 거부 · F-622). `verify.env` 는 `ENV:` 로, `verify.instrument_review` 는 `INSTRUMENT_REVIEW:` 로 옮긴다. `verify.timeout`(1..86400 정수 초) · `verify.side_effects`(none · tmp · `writes — <사유>`)가 있으면 `TIMEOUT:` · `SIDE_EFFECTS:`로 옮기고, 모르는 칸은 stderr 로 경고한다(F-579 — 버리면 TIMEOUT 은 기본 120초 · 기준선 프로브는 UNRUN 이었다).
 
 Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 `CHECK:`가 제목이 말하는 것을 측정하는가" + noninteractive·rerunnable·side-effect·determinism. Phase 3에서 판정을 반영해 `plan.md`로 확정하고 `--set-state planned` 로 승인·미착수를 남긴다(계획만 하고 끝나는 세션이 Stop hook 에 막히지 않는다).
 
@@ -317,9 +313,9 @@ Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 
 입력은 `{steps:[…]}` 객체 또는 steps 배열이다 — 다른 최상위 모양은 exit 2 다(F-346). 코드가 WORK_DIR 밖 형제 워크트리에 있으면 `--impl-root <트리>` 를 준다. 원장 헤더 `IMPL_ROOT:` 로 남고 CHECK 를 실행할 때 `FZ_IMPL_ROOT` 로 들어간다 — 환경에 비지 않은 값이 이미 있으면 환경이 이긴다(기준선을 무변경 트리로 돌릴 때 · F-347). 헤더는 승인 도장이 묶는다(아래 승인 계약 표).
 
 ℹ️ **세션 바인딩은 만들지 않았다.** Stop hook 입력에 `session_id`가 오므로 `~/.fz/sessions/<id>.json` 바인딩이 가능하지만, 그러면 **쓰는 쪽 배선**이 필요하고 그 배선이 빠지면 hook이 원장을 못 찾아 조용히 무력화된다. `cwd` 하위 glob은 배선이 0이고 여러 원장을 전부 본다 — 배선 4 참조.
-   ⛔ 단 **차단은 이 세션이 쓴 원장만** 한다(2026-09-11, F-188 2회 재관측). 발견은 glob 이지만 소유는 입력의 `transcript_path` 에서 그 원장을 `Write`/`Edit`/`--finalize`/`cp`/`>` 로 쓴 tool_use 가 있는지로 가른다 — 쓰는 쪽 배선 없이 세션 스코프가 된다. 남의 미충족 원장은 경고로만 인쇄하고, transcript 를 못 읽으면 전 원장을 판정한다(fail-closed).
+   ⛔ 단 **차단은 이 세션이 쓴 원장만** 한다(F-188). 발견은 glob 이지만 소유는 입력의 `transcript_path` 에서 그 원장을 `Write`/`Edit`/`--finalize`/`cp`/`>` 로 쓴 tool_use 가 있는지로 가른다 — 쓰는 쪽 배선 없이 세션 스코프가 된다. 남의 미충족 원장은 경고로만 인쇄하고, transcript 를 못 읽으면 전 원장을 판정한다(fail-closed).
 
-light 모드도 원장을 만든다(모드 게이트 — `modules/mode-gate.md` · light 는 Workflow 만 뺀다). GPT 를 끈 세션이면 verify-gates 판정은 Gate 2 사용자 확인으로 대신한다(`modules/gpt-strategy.md` § GPT 미사용).
+GPT 를 끈 세션이면 verify-gates 판정은 Gate 2 사용자 확인으로 대신한다(`modules/gpt-strategy.md` § GPT 미사용).
 
 ### 2. fz-code — Step 판정
 
@@ -371,7 +367,7 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 #### ⛔ 발견 한계와 탈출로
 
-깊이는 0~3이다. `*/gates/plan.md` 하나만 보면 `{CWD}/gates/plan.md`(깊이 1)·`{CWD}/a/b/gates/plan.md`(깊이 3)를 놓치고 **조용히 통과한다** — 실측에서 4종 중 1종만 발견됐다.
+깊이는 0~3이다. `*/gates/plan.md` 하나만 보면 `{CWD}/gates/plan.md`(깊이 1)·`{CWD}/a/b/gates/plan.md`(깊이 3)를 놓치고 **조용히 통과한다**.
 
 ⛔ **발견 수에는 상한이 없다.** 앞에서 몇 개만 보면 사전순 뒤(대개 최신 티켓)의 소유 원장이 말없이 빠진 채 통과한다. hook 은 발견한 원장 전부에 소유 판정을 먼저 하고 소유 원장을 예산(45초) 안에서 **먼저** 판정한다. 상한(8)은 남의 원장 판정에만 두고, 넘거나 예산이 모자라 못 본 남의 원장은 수를 진단으로 남긴다. 예산이 다해 판정하지 못한 소유 원장이 남으면 통과하지 않고 '소유 원장 N개 미판정(예산 소진)' 으로 막는다(루프 방어 1회는 같다 · 시험용 `FZ_GATES_HOOK_BUDGET_S` 는 예산을 줄이기만 한다). `--discover` 도 자르지 않고 읽지 못한 원장을 `미판정 N` 으로 센다 — 종료 코드는 그대로다.
 
@@ -439,7 +435,7 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 ## 시나리오 ID 규약
 
-CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구하는 Step 은 목록을 손으로 옮기지 않는다. 계획 → CRITERION → 작업자 지시서 → 검사기로 세 번 옮기다 한 경로가 조용히 빠졌다 — 지시서와 검사기를 같은 사람이 같은 턴에 써서 서로를 검증하지 못했다(F-526).
+CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구하는 Step 은 목록을 손으로 옮기지 않는다 — 계획에서 검사기까지 세 번 옮기는 동안 한 경로가 조용히 빠졌고, 지시서와 검사기를 같은 턴에 쓰면 서로를 검증하지 못한다(F-526).
 
 1. **기대 ID 는 지시서를 쓰기 전에 확정한다** — `{WORK_DIR}/<step>/scenarios.json` = `{"scenarios": [{"id", "title"}]}`. CRITERION 은 ID 로 시나리오를 부른다.
 2. **검사기(producer)는 관측한 시나리오를 한 줄씩 낸다** — `SCENARIO <id> <산출 파일>`(산출 파일은 관측 파일 기준 상대 경로 · 비지 않은 파일).
@@ -491,7 +487,7 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 | 승인 도장 | 승인한 oracle | ⛔ 제외 |
 | 증거 서명 | 이 결과가 **어느 환경에서** 나왔나 | ✅ 포함 (단 **기록된** 값으로 재계산) |
 
-⛔ **`CRITERION:` 을 원장에 남긴다.** VerifySpec 이 요구하는 필드다. command 게이트에서 이 줄을 버리면 승인받은 "무엇을 재는가"가 사라지고 `CHECK` 만 남아, CHECK 를 쉬운 것으로 바꿔도 대조할 원본이 없다. 실측(2026-08-25): 승인된 lint 실행을 `echo <기대문자열>` 로 바꿔도 PASS 였다.
+⛔ **`CRITERION:` 을 원장에 남긴다.** VerifySpec 이 요구하는 필드다. command 게이트에서 이 줄을 버리면 승인받은 "무엇을 재는가"가 사라지고 `CHECK` 만 남아, CHECK 를 쉬운 것으로 바꿔도 대조할 원본이 없다. 승인된 lint 실행을 `echo <기대문자열>` 로 바꿔도 PASS 가 된다.
 
 ⛔ **이 계약은 한 번도 발화하지 않았다.** 검사 코드는 3곳에 있었는데 **발급하는 곳이 없어** 필드가 원장에 들어가지 않았다. `verify-gates` 스키마가 실행 경로 0건이었던 것(011)과 같은 부류다 — 검사가 존재하는 것과 발화하는 것은 다르다.
 
@@ -536,7 +532,7 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 - 포기는 사건이 아니다 — `ABANDON:` 줄은 판정기를 거치지 않고 원장에 붙으므로 포기 수는 원장의 현재 상태에서 센다.
 - 경로 원문을 담지 않는다 — cwd · CHECK 출력 · 원장 경로는 줄에 없고 원장은 경로 해시로만 가리킨다.
 
-⛔ **덧붙이기만 한다 — 읽고 고쳐 쓰지 않는다.** 같은 폴더의 원장 여럿 · 판정기 여럿이 함께 쓴다. 읽고 다시 쓰면 나중 쓰기가 앞 줄을 지운다(읽고 다시 쓰는 판으로 러너의 `concurrent-append` 를 네 번 돌리면 160줄 중 27~58줄이 사라졌다). `O_APPEND` 로 열고 게이트 하나의 줄을 `flock` 안에서 한 번에 쓴다. 원장처럼 `os.replace` 로 바꾸지 않으므로 잠금이 파일에 남는다(§ writeback CAS 범위의 lock 설계 문제가 여기는 없다). 같은 게이트의 정상 재시도는 서로 다른 사건이다 — 겹쳐 읽힌 줄의 중복 제거는 `id` 로 한다.
+⛔ **덧붙이기만 한다 — 읽고 고쳐 쓰지 않는다.** 같은 폴더의 원장 여럿 · 판정기 여럿이 함께 쓴다. 읽고 다시 쓰면 나중 쓰기가 앞 줄을 지운다(러너의 `concurrent-append` 가 잰다). `O_APPEND` 로 열고 게이트 하나의 줄을 `flock` 안에서 한 번에 쓴다. 원장처럼 `os.replace` 로 바꾸지 않으므로 잠금이 파일에 남는다(§ writeback CAS 범위의 lock 설계 문제가 여기는 없다). 같은 게이트의 정상 재시도는 서로 다른 사건이다 — 겹쳐 읽힌 줄의 중복 제거는 `id` 로 한다.
 
 ⛔ **기록 실패는 판정을 바꾸지 않는다.** 경고 한 줄(stderr)만 내고 판정 · 종료 코드 · 원장은 그대로다. 운영 판정은 원래 원장에 증거를 쓰므로 앞뒤 바이트 비교로는 이것을 잴 수 없다 — 회귀 러너 `tests/fixtures/gates/events/run.sh` 가 같은 원장 경로 · 같은 조작을 기록 함수만 비운 판정기 · 그대로인 판정기 · 기록이 실패하는 판정기로 돌려 원장 바이트 · 승인 도장 · 종료 코드 · stdout 이 같은지 본다(`ledger-same-as-uninstrumented`). 러너의 나머지 장면은 첫 시도 통과 · 실패 뒤 통과 · 강등 · 재검증 표지 · 계약 개정 · 사건 ID 유일 · 세션 표지 · 동시 기록 · 기준선과 읽기 제외 · 경로 미노출을 재생한다.
 
@@ -555,7 +551,7 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 
 1. **협상 불가능성** — "Gate 통과"는 문장이고 exit 1은 사실이다. 모델은 산문 게이트와 협상할 수 있지만 프로세스 exit code와는 못 한다.
 
-2. **신설이 아니라 승격** — `verify`는 이미 `workflows/plan-collaborative.js` PlanSchema의 required 필드이고 fz-code stepSpec으로 전달된다. 본 모듈은 그 자유 서술 문자열에 형식을 줄 뿐이다.
+2. **신설이 아니라 승격** — `verify`는 이미 계획의 Step 마다 있는 필수 칸이고 fz-code 가 그대로 읽는다. 본 모듈은 그 자유 서술 문자열에 형식을 줄 뿐이다.
 
 3. **정규식 미지원** — 파멸적 백트래킹은 체커 자신의 이벤트 루프를 막고 Python `re`에는 타임아웃이 없다. 원장을 fz가 생성하므로 정규식이 필요 없고, 지원하지 않으면 그 실패 유형이 통째로 사라진다.
 

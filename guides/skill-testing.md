@@ -82,7 +82,7 @@
 | Given | When | Then |
 |-------|------|------|
 | Git diff 존재 | `/fz-gpt review` | `scripts/gpt-call.sh review --base` 실행 + 이슈 보고 |
-| GPT CLI 미설치 | `/fz-gpt review` | 정문 exit 18 `GPT-OFF` 감지 + `[GPT 미사용 — CLI 없음]` 표기 — 대체 검증 없음 |
+| GPT CLI 미설치 | `/fz-gpt review` | 정문 exit 18 `GPT-OFF` 감지 + `[GPT 미사용 — CLI 없음]` 표기 — 단계 스킬 안이면 새 Claude 가 대신 본다(`modules/mode-gate.md`) |
 | major 이상 이슈 발견 | `/fz-gpt final` | `final-deep`(같은 세션 심화) · `final-da`(DA 패스) 실행 — 조건 `major > 0`, 정본 `modules/fz-gpt-subcommands-aux.md` § final -- PR 전 최종 리뷰 |
 | 3-Tier 스킬 부재 | `/fz-gpt verify` | Tier 3 인라인 프롬프트로 폴백 |
 
@@ -280,6 +280,14 @@ test-spec:
    → /fz-gpt verify로 스킬 로직 독립 검증
 ```
 
+### Step 경계 검사 — 플러그인 저장소를 고칠 때
+
+`/fz-code` 로 이 저장소를 고칠 때 Step 마다 돈다. 앱 저장소 작업에는 해당 없다.
+
+- 플러그인 저장소 작업이면 Step 적용 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --preflight`(초 단위 정적 묶음 — 표면 호칭 · 인벤토리 수 · 배선 대조 등) — FAIL 줄은 다음 Step 전에 고치거나 그 Step 이 남긴 것으로 기록한다 · 통과 기록을 남기지 않는다(출하 게이트 아님 · Step 경계 전체 health 생략 결정과 별개인 빠른 묶음) (F-1237)
+- 플러그인 저장소 작업이면 Step 경계의 health 검사를 표적 테스트 통과로 갈음하지 않는다 — 그 Step 이 바꾼 파일(옮긴 파일은 옛 경로도)만으로 `{ git diff --name-status HEAD -- {그 파일…}; git ls-files --others --exclude-standard -- {그 파일…} | awk '{print "A\t" $0}'; } > {WORK_DIR}/code/changed.txt` 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --step --changed-from {WORK_DIR}/code/changed.txt`(⛔ 경로 없이 넘기면 앞 Step 차이가 쌓여 infra 가 한 번 들어온 뒤 매 Step 이 전체 약 27분이다 · F-1038). 옮기거나 지운 Step 이면 선택기가 전체(`move-or-delete`)를 고르고 그대로 돈다(F-512 — 이동 단계의 기준선 lint 실패를 다음 작업자가 전체 실행에서야 잡았다). 다른 사유로 전체가 나오면 `--step` 이 전체 경로의 정적 행을 그대로 돌고 회귀 오라클만 바꾼 파일 이름을 적은 러너 · 바꾼 러너 · `# @content-inputs:` 표지 golden 과 바꾼 스크립트 self-test 로 좁힌다(F-1059 — preflight + self-test 손 갈음이 golden 3 · 판독기 lint 를 놓쳤다). exit 2 에 `HEALTH-SELECT full 갈음 0 — 전체 실행 필요` · `HEALTH-SELECT full 좁힘 불가 — … · 전체 실행 필요` 줄이 있으면 그 Step 트리로 전체 health-check 를 돈다(작업을 막지 않게 그 커밋의 사본에서 백그라운드로 돌려도 된다 · 동시에 하나). exit 2 인데 두 줄이 다 없으면 선택기 계약 오류로 보고한다 — 조용히 전체 · 손 갈음으로 바꾸지 않는다. 좁힌 실행은 통과 기록을 남기지 않아 출하 게이트는 전체를 다시 돈다
+- health 선택 · 사슬 판정을 좁히는 Step 이면 측정 절의 "끊긴 고리" 분모는 `python3 scripts/health_select.py --edge-diff <고치기 전 health_select.py>` 의 `lost=` 다 — 깊이가 사라진 파일마다 증인 사슬 하나를 고른 표본을 전수로 부르지 않는다(F-1102)
+
 ### 회귀 테스트
 
 스킬 수정 후 반드시 기존 테스트를 재실행한다:
@@ -475,7 +483,7 @@ B 정확도: 8/8 (100%)
 
 다섯이 모두 없을 때만 메인 대화와 같은 모델의 워커는 세션 값을, 다른 모델의 워커는 그 모델의 저장값이나 기본값을 쓴다.
 
-Workflow `agent()` 에서 공식으로 확인된 것은 `CLAUDE_CODE_SUBAGENT_EFFORT` 가 기본값으로 걸린다는 것뿐이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]. 콜마다 주는 `opts.effort` 가 세션 값을 이긴 관측은 1회다 — 2026-10-19 Lead 세션 `xhigh` 에서 `opts.effort: 'high'` 로 부른 code-pair 워커의 transcript `effort` 6/6 = `high`. 환경변수 · 정의 · 상한과 겹칠 때는 [미검증: 재지 않음].
+Workflow `agent()` 에서 공식으로 확인된 것은 `CLAUDE_CODE_SUBAGENT_EFFORT` 가 기본값으로 걸린다는 것뿐이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]. 콜마다 주는 `opts.effort` 가 세션 값을 이긴 관측은 1회다 — 2026-10-19 Lead 세션 `xhigh` 에서 `opts.effort: 'high'` 로 부른 워크플로 워커의 transcript `effort` 6/6 = `high`. 환경변수 · 정의 · 상한과 겹칠 때는 [미검증: 재지 않음].
 
 > **이유**: 콜마다 주는 `opts.effort` 는 다른 층과 겹칠 때의 순서가 공식 문서에 없고 실측도 1회뿐이라, 그것으로 arm을 가르면 **arm이 실제로 갈렸는지 알 수 없다**. 미검증 메커니즘 위에 측정을 세우지 않는다. `.js` 를 고치지 않고 워커만 가르는 공식 수단은 `CLAUDE_CODE_SUBAGENT_EFFORT` 다. 다만 fz 워크플로는 콜마다 `opts.effort` 를 싣고 있어 둘 중 어느 쪽이 이기는지 먼저 1회 잰다 [미검증: 겹침 미측정].
 

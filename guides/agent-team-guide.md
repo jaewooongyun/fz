@@ -3,9 +3,9 @@
 > **Sources (last audited: 2026-12-23)**: Claude Code 공식 문서(sub-agents · workflows · worktrees · agent-teams)와 Claude 프롬프팅 페이지. 논문과 그 밖의 인용은 개별 `[verified:]` 태그를 따른다. 모델 사실의 정본은 `guides/llm-references.md` §1 이다.
 >
 > 에이전트 작성과 멀티에이전트 구성을 위한 가이드.
-> 에이전트는 `agents/*.md`에 위치하며, agentType(`fz:`)으로 `workflows/*.js` Workflow가 재사용한다.
+> 에이전트는 `agents/*.md`에 위치한다. 목록과 부르는 곳의 정본은 `modules/native-agents.md` 다.
 >
-> 멀티에이전트 실행은 `workflows/*.js` 결정적 Workflow 다 — 워커끼리 직접 대화하지 않고 스크립트가 단계 결과를 다음 단계 입력으로 넘긴다. 규약과 실패 복구 사다리 L1~L4: `guides/skill-authoring.md` §12.
+> 기본은 Lead 가 만들고 만들지 않은 눈이 한 번 보는 것이다(`modules/mode-gate.md`). 여러 워커를 쓰는 자리는 `workflows/*.js` 결정적 Workflow 다 — 워커끼리 직접 대화하지 않고 스크립트가 단계 결과를 다음 단계 입력으로 넘긴다. 규약과 실패 복구 사다리 L1~L4: `guides/skill-authoring.md` §12.
 
 ---
 
@@ -56,32 +56,27 @@ fz 워커는 에이전트 파일의 `tools:` 허용 목록에 적힌 도구만 �
 - **빌드 MCP 도구** -- Lead에게 요청하여 빌드/테스트 실행
 - **일부 LSP 도구** -- Lead가 빌드 검증 후 결과 공유
 
-에이전트가 이 도구들이 필요하면 **호출한 워크플로의 반환 스키마에 있는 칸**에 적고 Lead가 수행한다(예: `code-pair.js` 의 `openQuestions` · `buildExpectation`).
+에이전트가 이 도구들이 필요하면 **호출한 워크플로의 반환 스키마에 있는 칸**에 적고 Lead가 수행한다(예: `peer-review.js` 의 `unverifiedPremises`). 직접 띄운 눈은 반환 산문의 '확인하지 못한 것' 줄에 적는다.
 
 > Workflow 경로에는 P2P 채널이 없고
 > (`guides/skill-authoring.md` §12 OVERRIDE 블록이 명시 금지), 반환값이 유일한 출력 채널이다.
 
 ### 모델 선택 기준
 
-| 역할 | 기본 모델 | 승격 조건 | 승격 모델 |
-|------|----------|----------|----------|
-| Lead / Workflow 판단 지점 | fable | -- | -- |
-| Primary Worker | sonnet | 특정 팀에서 핵심 생산자 | opus |
-| Supporting (실질 분석·생산) | sonnet | 계획·구현·리뷰 산출물 생산·분석 | opus |
-| Supporting (retrieval·breadth) | sonnet | -- | -- |
+| 역할 | 모델 |
+|------|------|
+| Lead 세션 · Workflow 병합 판단 | fable |
+| 판단하는 눈 · 리뷰 렌즈 | opus |
+| 찾기만 하는 일 · 넓게 훑기 | sonnet |
 
-승격 예시:
-
-- **plan-structure**: plan / plan-to-code / full-cycle 팀에서 opus로 승격
-- **impl-correctness**: code / code-to-review / full-cycle 팀에서 opus로 승격
-- **review-arch**: review-only / peer-review 팀에서 opus로 승격
-
-에이전트 파일 `model:` 은 **기본값**(sonnet)을 유지하고, 실제 배정은 스크립트가 호출마다 명시한다:
+에이전트 파일 `model:` 은 표기용 기본값(`sonnet`)을 유지하고, 실제 배정은 부르는 쪽이 호출마다 명시한다:
 
 ```js
-// workflows/{skill}-{pattern}.js — ⛔ 이것이 모델 배정의 정본이다
+// workflows/{skill}-{pattern}.js — ⛔ Workflow 안에서는 이것이 모델 배정의 정본이다
 await agent(prompt, { agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: … })
 ```
+
+Lead 가 직접 띄울 때는 `Agent` 호출 인자의 `model` · `effort` 다(`modules/native-agents.md` § 띄울 때 지킬 것).
 
 ### Same-model Cross-Verify Reflection Rate 정책 (UC-5, v4.8.0)
 
@@ -102,7 +97,7 @@ await agent(prompt, { agentType: 'fz:review-arch', model: 'opus', effort: EFFORT
 
 ### 모델 배정
 
-⛔ **실제 모델은 `workflows/*.js`의 `opts.model`이 결정한다** (정본: `modules/governance.md` § Truth-of-Source). 에이전트 파일의 `model:` 과 `team-registry.md` `promoted` 열은 **기본값 표기**이며 스크립트가 override한다 — `modules/peer-review-tiers.md`가 이 override를 이미 문서화한다
+⛔ **실제 모델은 `workflows/*.js`의 `opts.model`, 직접 띄울 때는 호출 인자가 결정한다** (정본: `modules/governance.md` § Truth-of-Source). 에이전트 파일의 `model:` 은 **기본값 표기**이며 부르는 쪽이 override한다 — `modules/peer-review-tiers.md`가 이 override를 이미 문서화한다
 
 예외가 셋 있다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. 실제로 돈 모델은 `/tasks` 의 서브에이전트 행에서 확인한다.
 
@@ -120,7 +115,6 @@ await agent(prompt, { agentType: 'fz:review-arch', model: 'opus', effort: EFFORT
 - [ ] tools: 최소 필요 도구만 (4-tier 전략 포함)
 - [ ] 출력 채널 규칙 포함 (⛔ P2P SendMessage 아님 — Workflow OVERRIDE 블록이 P2P를 금지한다)
 - [ ] MCP 도구 4-tier 전략 포함
-- [ ] 워크플로우 번호 매김 (Step 1, 2, 3...)
 - [ ] 결과 보고 형식 명시 (Markdown 구조)
 
 Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
@@ -165,21 +159,18 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 
 ---
 
-## 3. 통신 패턴 5가지
+## 3. Workflow 넷
 
-> 상세 구현은 각 `workflows/*.js`(평탄화 구현)가 정본이다. 아래는 빠른 매핑만.
+> 상세 구현은 각 `workflows/*.js`가 정본이다. 아래는 빠른 매핑만. 규약: `guides/skill-authoring.md` §12.
 
-| 패턴 | 스킬 | 현행 동작 (스크립트가 단계 결과를 다음 단계 입력으로 넘긴다 — 에이전트 간 직접 대화 없음) | 구현 스크립트 |
-|------|------|------------------------------|------|
-| Collaborative Design | fz-plan | plan-structure 설계안 → arch-lens 검토 → 병합 (다단계 — 롤백 경로) | `workflows/plan-collaborative.js` (fz-plan 기본은 `plan-lean2.js` — 협업 패턴은 롤백 경로) |
-| Pair Programming | fz-code | impl-correctness changeset → arch-lens·impl-quality 병렬 검토 → 조건부 수정 (Step 단위 — `skills/fz-code/SKILL.md`) | `workflows/code-pair.js` |
-| Live Review | fz-review | review-arch ∥ review-quality → 교차 severity 조정 → review-counter DA (`skills/fz-review/SKILL.md`) | `workflows/review-live.js` |
-| Adversarial Constraint Discovery | fz-discover | plan-structure 가 경로를 만들고 조건에 도전하면 arch-lens 가 비용 · 위험을 매긴다 — 라운드마다 스크립트가 전달 | `workflows/discover-adversarial.js` |
-| Cross-Verify Search | fz-search --deep | search-symbolic(심볼) ∥ search-pattern(텍스트) → 서로의 결과를 교차 확인 | `workflows/search-cross-verify.js` |
+| 스크립트 | 스킬 | 하는 일 (스크립트가 단계 결과를 다음 단계 입력으로 넘긴다 — 에이전트 간 직접 대화 없음) |
+|------|------|------------------------------|
+| `workflows/discover-adversarial.js` | fz-discover `--deep` | plan-structure 가 경로를 만들고 조건에 도전하면 arch-lens 가 비용 · 위험을 매긴다 |
+| `workflows/peer-review.js` | fz-peer-review Tier 2/3 | 세 렌즈가 따로 보고 서로의 결과를 교차 확인한다 · Tier 3 은 review-counter 반론까지 |
+| `workflows/search-cross-verify.js` | fz-search `--deep` · fz-pr-digest | search-symbolic(심볼) ∥ search-pattern(텍스트) → 교차 확인 → 병합 |
+| `workflows/swarm.js` | 여러 스킬 공용 | 서로 독립인 조각을 조각당 워커 하나로 판정한다 |
 
-> 규약: `guides/skill-authoring.md` §12.
-
-공통: 에이전트끼리 직접 대화하지 않는다 — 스크립트가 단계 결과를 다음 단계 입력으로 넘긴다. 병합은 워크플로마다 다르다 — 스크립트 안의 통합 단계(예: plan-collaborative·search-cross-verify)가 하거나, 반환 뒤 Lead 가 한다. 최종 판정은 Lead 가 한다.
+병합은 워크플로마다 다르다 — 스크립트 안의 통합 단계(예: search-cross-verify)가 하거나, 반환 뒤 Lead 가 한다. 최종 판정은 Lead 가 한다.
 
 ---
 
@@ -189,32 +180,27 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 
 | Tier | 모델 | 역할 | 비용 |
 |------|------|------|------|
-| Tier 1 (판단) | fable | Lead 세션 + Workflow 판단 지점 3곳(plan direction ×2 · search merge) | 최상 |
-| Tier 2 (실질 워커) | opus | Primary Worker + 실질 분석·생산 에이전트 | 높음 |
-| Tier 3 (단순) | sonnet | retrieval·breadth 성격 (search 탐색, discover lens fan-out, memory-curator) | 중간 |
+| Tier 1 (판단) | fable | Lead 세션 + Workflow 병합 판단 1곳(search-cross-verify) | 최상 |
+| Tier 2 (눈) | opus | 만들지 않은 쪽에서 보는 눈 · 피어 리뷰 렌즈 · discover 경로 생성 | 높음 |
+| Tier 3 (단순) | sonnet | retrieval·breadth 성격 (search 탐색, discover lens fan-out) | 중간 |
 
 - **haiku**: 이 프로젝트에서 미사용. 고성능 추론이 목표이므로 품질 저하 불가. Haiku 5.5 를 retrieval 층에서 sonnet 과 비교한 적은 없다 — 비교 측정 후보다 `[미검증: 측정 없음]`.
 - **동시 opus ≤3 원칙**: 팀이 아니라 **세션 전역** 상한이다 — fable · 총합 상한까지 정본은 `guides/model-guide.md` §5 '동시 실행 상한' 이다.
   - **순차 승격** 허용: 병렬 opus 스폰은 순차 승격으로도 상한(≤3)을 넘지 않도록 유지한다.
-  - 예외: full-cycle / plan-to-code 파이프라인에서 plan과 code 각각 Primary가 다르므로 순차적으로 opus를 사용한다.
 - **sonnet 상한**: 명시적 제한 없음. 단, 거버넌스 리소스 초과(5개+ 동시 실행) 시 추가 스폰 차단.
 - **Lead 모델 — `fable` alias**(가리키는 모델은 `guides/llm-references.md` 머리): 판단 tier 모델. Lead는 세션 모델(`/model fable`)로 Fable이고, Workflow 판단 지점은 서브에이전트도 `model: "fable"` 지정 [verified: 환경 실측 2026-06-12, Agent tool model enum]. 승격 기준·옵션 비교는 `guides/model-guide.md` §5. 가격 정본은 `guides/llm-references.md` § 1.2 모델 프롬프팅의 about-claude/pricing 행 [verified: https://platform.claude.com/docs/en/about-claude/pricing].
 
-### 모델 승격 매트릭스
+### 자리별 모델
 
-상세 내용은 `modules/team-registry.md` 참조.
+| 자리 | opus | sonnet | fable |
+|-----------|----------------|------------------|----|
+| 직접 띄우는 눈 | review-correctness · arch-lens · plan-structure | -- | -- |
+| `peer-review.js` | review-arch · review-quality · review-correctness · review-counter | -- | -- |
+| `discover-adversarial.js` | plan-structure | plan-structure(lens fan-out) · arch-lens(cost) | -- |
+| `search-cross-verify.js` | -- | search-symbolic · search-pattern | plan-structure(병합) |
+| `swarm.js` | 기본 워커 review-correctness | -- | -- |
 
-| 파이프라인 | Primary (opus) | 실질 워커 (opus) | 단순 워커 (sonnet) |
-|-----------|----------------|------------------|--------------------|
-| plan-* (`plan-lean2.js` 기본 · `plan-lean.js`(측정 재현용 — `tests/fixtures/workflows/`) · `plan-collaborative.js` 롤백) | plan-structure | plan-edge-case, plan-impact(lean2·collaborative), plan-merge(lean2), arch-lens(collaborative) | -- (direction=fable ×2, collaborative) |
-| code-* (`code-pair.js`) | impl-correctness | arch-lens, impl-quality(full) | -- |
-| review-* (`review-live.js` · `peer-review.js`) | review-arch | review-quality, review-counter, review-correctness(peer-review 만) | -- |
-| discover (`discover-adversarial.js`) | plan-structure | -- | plan-structure(lens fan-out), arch-lens(cost) |
-| search --deep (`search-cross-verify.js`) | -- | -- | search-symbolic, search-pattern (merge=fable — plan-structure) |
-
-> 2026-11-01 `workflows/*.js` 정적 43콜(label·`agentType`·`model` 명시값)에서 다시 만든 표다. memory-curator 는 어느 워크플로도 부르지 않는다(recall 전용 — §8.1) · review-correctness 는 `peer-review.js` · `swarm.js`(기본 워커)에서만 불린다(`code-pair.js` 머리 주석 "review-correctness/memory-curator는 여전히 Lead 경로").
-
-Primary와 실질 분석·생산 워커는 opus, retrieval·breadth 단순 워커는 sonnet으로 실행된다 (동시 opus ≤3).
+호출마다의 값은 `tests/fixtures/model-effort-baseline.json` 이 label 별로 고정하고 `scripts/lint-model-explicit.sh --baseline` 이 대조한다.
 
 ---
 
@@ -225,7 +211,7 @@ Primary와 실질 분석·생산 워커는 opus, retrieval·breadth 단순 워�
 - GPT 호출은 스킬·단계별 kind 로 배선된다 — 정본 `scripts/gpt-kinds.json` · 생성 표 `skills/fz-gpt/SKILL.md` § 서브커맨드.
 - **Lead가 직접** `/fz-gpt`를 실행한다 (에이전트가 GPT를 직접 호출하지 않음).
 - Claude (opus/sonnet) + GPT (다른 모델)의 교차 검증으로 blind spot을 보완한다.
-- ⊕ **독립 첫 패스**(fz-peer-review · fz-plan light · full · fz-modernize full 기본 · fz-review 는 opt-in `--gpt-independent`): GPT 가 Claude 산출을 보기 **전에** 같은 입력으로 따로 리뷰 · 플랜한다(`scripts/gpt_independent.sh` — 강제 격리). 합치는 것은 스크립트다(`review_merge.py` · `plan_divergence.py`) — 교차 검증은 그 뒤의 일이다. 규약 `modules/cross-validation.md` § 독립 첫 패스
+- ⊕ **독립 첫 패스**(fz-peer-review · fz-plan · fz-modernize 기본 · fz-review 는 opt-in `--gpt-independent`): GPT 가 Claude 산출을 보기 **전에** 같은 입력으로 따로 리뷰 · 플랜한다(`scripts/gpt_independent.sh` — 강제 격리). 합치는 것은 스크립트다(`review_merge.py` · `plan_divergence.py`) — 교차 검증은 그 뒤의 일이다. 규약 `modules/cross-validation.md` § 독립 첫 패스
 
 ### 검증 게이트 삽입 위치
 
@@ -235,8 +221,8 @@ Primary와 실질 분석·생산 워커는 opus, retrieval·breadth 단순 워�
 |------|-----------|------|
 | plan 완료 후 (/fz-plan Phase 2) | `/fz-gpt verify` (+ `verify-gates`) | 설계 검증: 제약 위반, 누락 확인 |
 | 코드 리뷰 (/fz-review Phase 5) | `/fz-gpt review` | 코드 리뷰 (주력) |
-| 커밋 전 (/fz-fix) | `/fz-gpt check` | 커밋 전 빠른 검증 (verdict contract) |
-| PR 전 (/fz-pr 전) | `/fz-gpt final` (major 가 있으면 `final-deep` · `final-da`) | PR 전 최종 리뷰 |
+| 수정 뒤 (/fz-fix Step 4 · 단독으로 끝나는 /fz-code) | `/fz-gpt check` | 빠른 검증 (verdict contract) |
+| 사용자가 부를 때 | `/fz-gpt final` (major 가 있으면 `final-deep` · `final-da`) | PR 전 최종 리뷰 — 자동으로 부르지 않는다 |
 
 ### GPT 결과 처리 흐름
 
@@ -244,7 +230,7 @@ Primary와 실질 분석·생산 워커는 opus, retrieval·breadth 단순 워�
 Lead --> /fz-gpt verify --> GPT 결과 수신
   결과가 PASS --> 다음 단계 진행
   계획 검증이 needs_revision --> fz-plan Phase 3 에서 계획에 반영
-  코드 검증이 FAIL --> Lead가 고치거나 buildFeedback 을 넣어 그 Step 재invoke
+  코드 검증이 FAIL --> Lead가 고친다
     --> 수정 후 재검증(라운드 상한: `modules/cross-validation.md`)
 ```
 
@@ -256,16 +242,16 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 
 | Anti-Pattern | 이유 | 대안 |
 |-------------|------|------|
-| 단순 작업에 서브에이전트 과다 | 조율 비용이 이득보다 크다. Opus 워커는 위임을 쉽게 하므로 비용이 중요하면 위임에 상한을 두라는 것이 공식 처방이다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23] | SOLO for simple tasks + **명시 캡**. 방어선은 fz 상한(**opus 동시 ≤3 · 총 ≤4** — 정본 `guides/model-guide.md` §5)이다. 플랫폼 상한은 훨씬 느슨하다. Agent 도구 풀: **기본 동시 64**(메모리 4GB 이하 32 · v2.1.349 부터 · `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), **depth 3**(`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`) [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. Workflow 에이전트는 이 풀에 들지 않는다: **기본 동시 16**(CPU 가 적으면 더 적다 · `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` 로 1~256), **실행당 1,000** [verified: https://code.claude.com/docs/en/workflows 2026-12-23]. 세션 누적 스폰 상한은 없다 |
+| 단순 작업에 서브에이전트 과다 | 조율 비용이 이득보다 크다. Opus 는 위임을 쉽게 하므로 비용이 중요하면 위임에 상한을 두라는 것이 공식 처방이다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5 2026-12-23] | Lead 가 직접 한다 + **명시 캡**. 방어선은 fz 상한(**opus 동시 ≤3 · 총 ≤4** — 정본 `guides/model-guide.md` §5)이다. 플랫폼 상한은 훨씬 느슨하다. Agent 도구 풀: **기본 동시 64**(메모리 4GB 이하 32 · v2.1.349 부터 · `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), **depth 3**(`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`) [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. Workflow 에이전트는 이 풀에 들지 않는다: **기본 동시 16**(CPU 가 적으면 더 적다 · `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` 로 1~256), **실행당 1,000** [verified: https://code.claude.com/docs/en/workflows 2026-12-23]. 세션 누적 스폰 상한은 없다 |
 | ↳ Fable 5.2 (Lead) | 위임을 권하는 하네스에서는 쉽게 위임하고, `xhigh` 이상에서는 자기 작업을 검토시키려고 서브에이전트를 쓴다. 서브에이전트가 세션 비용의 큰 몫이 될 수 있다. 최소한의 서브에이전트 도구만 둔 짧은 과제에서는 거의 쓰지 않았다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2 2026-12-23] | 과하면 위임을 권하는 지시문(시스템 프롬프트 · 스킬 · 에이전트 파일)부터 고친다. 서브에이전트가 쓰는 모델도 확인한다 |
 | ↳ Opus 5.6 (현행 워커) | 5.6 과 5.5 프롬프팅 페이지에는 subagent 캡 절이 없다. 5.6 은 5.5 용 프롬프트를 유지하라 하고 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23], 5.5 는 Opus 5 패턴을 출발점으로 둔다 → **캡 절 부재는 캡 폐기 근거가 아니다**. 다중 에이전트 하네스에는 시간 예산 신호를 권한다 — *"give the model a time budget. Have your harness add a short line at the end of each message it sends back to the model, giving the elapsed time against that budget in seconds"* [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5 2026-12-23] | 위 명시 캡 유지 + 시간 예산. 모델이 예산보다 훨씬 일찍 끝낼 수 있어 원하는 시간보다 조금 넉넉히 잡는다 |
 | coupled 작업 fan-out | tightly-coupled 구현/리팩토링은 병렬 분해 시 MAST 실패(inter-agent misalignment·task verification 범주) [verified: https://arxiv.org/abs/2503.13657v3 "Why Do Multi-Agent LLM Systems Fail?" — 14 modes / 3 범주, Cemri Berkeley, v3, NeurIPS 2025]. 추론 토큰을 같게 두면 단일 에이전트가 멀티에이전트와 같거나 낫다는 결과는 다중 홉 추론 과제에서 나왔다 [verified: https://arxiv.org/abs/2604.02460v2 2026-12-23 — 초록 · 다중 홉 추론, 코딩 과제 아님]. | single-thread 구성 + fan-out 시 prior-agent trace 공유 (task blurb 아님) |
 | 단독 `Agent` 호출로 여러 단계 처리 | 단계 결과를 다음 단계로 넘기고 합칠 스크립트가 없다 | Workflow `agent()` 사용 (`skill-authoring.md` §12) |
-| Lead가 직접 생산 | 역할 혼재, 오케스트레이션 품질 저하 | Primary Worker에 위임 |
-| 모든 에이전트 opus | 비용 초과, 불필요한 자원 사용 | 3-Tier (판단=fable · 실질 워커=opus 동시 ≤3 · retrieval·breadth=sonnet) |
+| 만든 쪽이 자기 결과를 승인 | 자기 산출의 빈틈은 스스로 보기 어렵다 | 만들지 않은 눈이 한 번 본다(`modules/mode-gate.md`) |
+| 모든 에이전트 opus | 비용 초과, 불필요한 자원 사용 | 3-Tier (병합 판단=fable · 눈=opus 동시 ≤3 · retrieval·breadth=sonnet) |
 | 에이전트 간 Lead 중계 | 지연 + 컨텍스트 손실 | 스크립트가 단계 결과를 넘기도록 스테이지를 나눈다 |
 | MCP 도구 무분별 사용 | 실패 시 복구 불가 | 4-tier 도구 전략 |
-| 승격 조건 미명시 | 팀마다 모델이 달라 혼란 | `workflows/*.js` `opts.model`에 명시 (⛔ 에이전트 파일 주석 아님) |
+| 모델 미명시 | 부르는 자리마다 모델이 달라 혼란 | 호출마다 명시 (⛔ 에이전트 파일 주석 아님) |
 
 ---
 
@@ -274,35 +260,21 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 새 에이전트를 추가할 때 다음을 확인한다:
 
 - [ ] `templates/agent-template.md` 기반으로 작성했는가?
-- [ ] 기존 에이전트와 역할 중복이 없는가?
-  - plan-structure: 설계/계획 구조
-  - plan-edge-case: 경계 케이스 분석
-  - plan-impact: 영향 범위 분석
-  - review-arch: 아키텍처 비평
-  - review-quality: 코드 품질 감사
-  - review-correctness: 정확성 검증
-  - review-counter: 역방향 검증
-  - review-direction: 방향성 도전, PROCEED/RECONSIDER/REDIRECT 판정
-  - impl-correctness: 코드 구현
-  - impl-quality: 구현 품질
-  - search-symbolic: 심볼(정의 · 참조 · 타입) 기반 탐색
-  - search-pattern: 텍스트 패턴 기반 탐색
+- [ ] 기존 에이전트와 역할 중복이 없는가? (`modules/native-agents.md` § fz 에이전트 표의 '보는 것' 열과 대조)
 - [ ] MCP 도구 4-tier 전략을 명시했는가?
 - [ ] 출력 채널 규칙을 포함했는가? (⛔ P2P SendMessage 아님 — `skill-authoring.md` §12 OVERRIDE)
-- [ ] 모델 배정을 **`workflows/*.js` `opts.model`에 명시**했는가? (⛔ 에이전트 주석 아님 — `scripts/lint-model-explicit.sh`가 검출)
+- [ ] 모델 배정을 **부르는 쪽(`workflows/*.js` `opts.model` · `Agent` 호출 인자)에 명시**했는가? (⛔ 에이전트 주석 아님 — `scripts/lint-model-explicit.sh`가 검출)
 - [ ] `/fz-manage check` 통과 (에이전트 건강 체크 #7)?
 - [ ] `guides/prompt-optimization.md` 10대 원칙을 준수하는가?
 
 ### 추가 시 업데이트 필요 항목
 
-새 에이전트가 기존 팀에 참여하는 경우:
-
-1. `modules/team-registry.md`에 에이전트 1줄 추가
+1. `modules/native-agents.md` § fz 에이전트 표에 1줄 추가
 2. 관련 `workflows/*.js` 스크립트의 `agent()` 구성 업데이트
 3. 해당 `workflows/*.js` 스테이지의 입출력 계약(schema) 업데이트 (⛔ P2P 규칙 아님)
-4. 그 콜의 `opts.model` 지정 + 모델 승격 매트릭스 업데이트 (Section 4 참조)
+4. 그 콜의 `opts.model` 지정 + § 4 자리별 모델 표와 `tests/fixtures/model-effort-baseline.json` 갱신
 
-에이전트 목록 · 렌즈는 `modules/team-registry.md` 한 곳에만 적는다. 실제로 도는 모델은 `workflows/*.js` 의 `opts.model` 이 정하고 registry 의 모델 열은 그 표기다(`modules/governance.md` § Truth-of-Source 정책).
+에이전트 목록은 `modules/native-agents.md` 한 곳에만 적는다(`scripts/lint_contracts.py` #16 이 `agents/` 폴더와 대조한다).
 
 ---
 
@@ -323,11 +295,10 @@ memory: project
 ```
 
 - 시스템 프롬프트에 `MEMORY.md` 의 첫 200줄 또는 25KB(먼저 닿는 쪽)가 실린다. 넘으면 에이전트가 정리하라는 지시를 받는다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]
-- ⛔ **fz 워크플로 에이전트에는 쓰지 않는다** (2026-09-26, A2-01). 두 가지가 충돌한다:
-  1. `memory` 필드는 **Read/Write/Edit 도구를 자동 부여**한다(Claude Code sub-agents 문서 · 2026-09-25 감사에서 로더 코드로 확인 · 런타임 에이전트 목록에서도 `memory` 필드가 있는 5개만 Write·Edit 를 가졌다). 이 도구들은 메모리 폴더 밖에서도 동작한다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. Workflow 에이전트는 디스크를 쓰지 않는 계약이다(`agents/impl-correctness.md` 등 — changeset 을 반환하고 Lead 가 적용). 필드 하나가 스키마로 막은 쓰기 권한을 되살린다
+- ⛔ **fz 에이전트에는 쓰지 않는다** (2026-09-26, A2-01). 두 가지가 충돌한다:
+  1. `memory` 필드는 **Read/Write/Edit 도구를 자동 부여**한다(Claude Code sub-agents 문서 · 2026-09-25 감사에서 로더 코드로 확인 · 런타임 에이전트 목록에서도 `memory` 필드가 있는 5개만 Write·Edit 를 가졌다). 이 도구들은 메모리 폴더 밖에서도 동작한다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. fz 에이전트는 디스크를 쓰지 않는 계약이다(파일은 Lead 가 고친다). 필드 하나가 스키마로 막은 쓰기 권한을 되살린다
   2. 한 run 이 쓴 에이전트 메모리를 다음 run 이 읽는다(실측: 실험 run 의 메모리를 이후 run 이 25회 읽었다) — 같은 입력의 반복 측정(A/B)이 서로 다른 입력이 된다
-- 예외: `memory-curator`(`memory: user`) — 워크플로가 부르지 않는 recall 전용 에이전트다. A/B 측정 중에는 부르지 않는다
-- 재유입 방지: `scripts/lint_contracts.py` #N13 이 `agents/`(memory-curator 제외)·`templates/` 의 `memory:` 를 막는다. 위 예시 블록은 기능 설명이라 검사 범위 밖이다
+- 재유입 방지: `scripts/lint_contracts.py` #N13 이 `agents/`·`templates/` 의 `memory:` 를 막는다. 위 예시 블록은 기능 설명이라 검사 범위 밖이다
 
 ### 8.2 Skills Preloading (`skills` 필드)
 
@@ -335,9 +306,9 @@ memory: project
 
 ```yaml
 ---
-name: impl-correctness
+name: review-arch
 skills:
-  - fz-code
+  - arch-critic
 ---
 ```
 
@@ -363,7 +334,7 @@ hooks:
 ---
 ```
 
-⛔ 쓰기 도구를 실제로 가진 에이전트에만 적용되는 패턴이다 — `impl-correctness` 처럼 changeset JSON 만 반환하고 적용은 Lead 가 하는 에이전트에서는 `Edit`/`Write` PostToolUse 훅이 **영원히 발화하지 않는다**.
+⛔ 쓰기 도구를 실제로 가진 에이전트에만 적용되는 패턴이다 — fz 에이전트처럼 읽기만 하고 고치는 것은 Lead 가 하는 에이전트에서는 `Edit`/`Write` PostToolUse 훅이 **영원히 발화하지 않는다**.
 
 | 이벤트 | 용도 | 예시 |
 |--------|------|------|
@@ -387,7 +358,7 @@ isolation: worktree
 - 변경 파일 · 미추적 파일 · 새 커밋이 하나도 없으면 worktree 를 바로 정리할 수 있다. 하나라도 있으면 남는다
 - ⛔ 갈라지는 자리는 지금 `HEAD` 가 아니라 **저장소의 기본 브랜치**다. 기능 브랜치에서 병렬로 고치면 그 브랜치의 커밋이 빠진 트리에서 시작한다. 지금 `HEAD` 에서 시작하려면 `worktree.baseRef` 를 `"head"` 로 둔다 [verified: https://code.claude.com/docs/en/worktrees 2026-12-23]
 - **적용**: 디스크를 **직접 수정하는** 에이전트의 병렬 실행 시 충돌 방지
-- `impl-correctness`는 `tools:`에서 **쓰기 도구가 전부 제거**됐고 산출물이 **changeset JSON**이며 적용은 Lead다(`workflows/code-pair.js`) — 디스크를 수정하지 않으므로 worktree 격리가 **불필요**하다. 근거: `guides/harness-engineering.md` "capability ≠ authorization" + 스키마 수준 필터링
+- fz 에이전트는 `tools:`에 **쓰기 도구가 없다** — 디스크를 수정하지 않으므로 worktree 격리가 **불필요**하다. 근거: `guides/harness-engineering.md` "capability ≠ authorization" + 스키마 수준 필터링
 
 ### 8.5 기타 유용한 필드
 
@@ -395,9 +366,9 @@ isolation: worktree
 |------|------|---------|
 | `effort` | 에이전트별 effort. 세션 값을 이기고 `CLAUDE_CODE_EFFORT_LEVEL` 에는 진다 | 정의에 적지 않고 호출마다 `opts.effort` 로 넘긴다(순서의 정본: `modules/mode-gate.md` § effort) |
 | CLAUDE.md 생략 필드(이름은 공식 sub-agents 페이지) | 사용자 · 프로젝트 · 로컬 CLAUDE.md 를 싣지 않고 시작(v2.1.271 부터 · 관리 정책 파일은 실린다) | 미사용. 필요한 규칙을 브리프로 다 받는 에이전트에서만 후보다 |
-| `maxTurns` | 에이전트 턴 수 제한 | Supporting 에이전트의 과도한 분석 방지 |
+| `maxTurns` | 에이전트 턴 수 제한 | 과도한 분석 방지 |
 | `disallowedTools` | 도구 차단 (denylist) | `tools` allowlist의 보완 |
-| `permissionMode` | 에이전트별 권한 | ⛔ **fz 에이전트에는 적지 않는다 — 플러그인 에이전트는 이 필드를 지원하지 않는다**: 플러그인에서 불러올 때 `permissionMode` 가 무시된다 [verified: code.claude.com/docs/en/sub-agents, 2026-11-16]. fz 워커의 권한 방어는 **스키마 수준 `tools:` 허용 목록**이다(리뷰·분석·**changeset 생산** 에이전트에 쓰기 도구를 주지 않는다). 플러그인 밖에서 정의한 에이전트라면 **세션 모드가 먼저다** — 메인 대화가 `bypassPermissions` · `acceptEdits` · auto 모드면 서브에이전트도 그 모드로 돌고 이 필드는 무시된다. `default` · `dontAsk` 면 이 필드에 적은 모드로 돈다. 워크플로 서브에이전트도 같은 규칙으로 정해진다 [verified: code.claude.com/docs/en/sub-agents#permission-modes · code.claude.com/docs/en/workflows, 2026-11-16] |
+| `permissionMode` | 에이전트별 권한 | ⛔ **fz 에이전트에는 적지 않는다 — 플러그인 에이전트는 이 필드를 지원하지 않는다**: 플러그인에서 불러올 때 `permissionMode` 가 무시된다 [verified: code.claude.com/docs/en/sub-agents, 2026-11-16]. fz 워커의 권한 방어는 **스키마 수준 `tools:` 허용 목록**이다(어느 에이전트에도 쓰기 도구를 주지 않는다). 플러그인 밖에서 정의한 에이전트라면 **세션 모드가 먼저다** — 메인 대화가 `bypassPermissions` · `acceptEdits` · auto 모드면 서브에이전트도 그 모드로 돌고 이 필드는 무시된다. `default` · `dontAsk` 면 이 필드에 적은 모드로 돈다. 워크플로 서브에이전트도 같은 규칙으로 정해진다 [verified: code.claude.com/docs/en/sub-agents#permission-modes · code.claude.com/docs/en/workflows, 2026-11-16] |
 | `mcpServers` | 에이전트별 MCP | ⛔ **fz 에이전트에는 적지 않는다** — 플러그인에서 불러올 때 이 필드는 무시된다(§8.3 · [verified: code.claude.com/docs/en/sub-agents, 2026-11-16]). fz 에이전트는 이 필드를 쓰지 않고 `tools:` 에 MCP 도구를 직접 나열한다 — review-arch = serena `find_symbol`·`find_referencing_symbols`·`get_symbols_overview` + context7 `query-docs`, review-quality = 같은 구성에서 `get_symbols_overview` 제외 |
 | `background: true` | 항상 백그라운드 | 탐색/캐싱 에이전트에 적합 |
 
@@ -414,19 +385,19 @@ isolation: worktree
   3. 도구 4-tier 명시
   4. 출력 채널 규칙 추가
   5. 체크리스트 확인
-  6. team-registry.md에 등록
+  6. native-agents.md 표에 등록
 
 멀티에이전트 구성:
-  1. 스킬이 workflows/*.js 를 부른다 (규약: skill-authoring.md §12)
-  2. Lead(fable) + Primary(opus) + 실질 워커(opus, 동시 ≤3) + 단순 워커(sonnet) + GPT
-  3. Lead = 호출/게이트/통합
+  1. 기본은 Lead 가 만들고 만들지 않은 눈이 한 번 본다 (mode-gate.md)
+  2. 여러 워커가 필요한 스킬만 workflows/*.js 를 부른다 (규약: skill-authoring.md §12)
+  3. 눈(opus, 동시 ≤3) · 단순 워커(sonnet) · Lead = 호출/게이트/통합
 
 통신:
   에이전트 --> 구조화 반환(schema) --> Lead가 통합
 
 고급 (§8):
-  memory: project → 세션 간 학습 (⛔ 워크플로 에이전트 금지 — §8.1)
-  skills: [fz-code] → 스킬 사전 주입
+  memory: project → 세션 간 학습 (⛔ fz 에이전트 금지 — §8.1)
+  skills: [arch-critic] → 스킬 사전 주입
   hooks: PostToolUse → 자동 품질 게이트 (⛔ 플러그인 밖 에이전트 전용 — fz 에이전트에서는 무시된다 · §8.3)
   isolation: worktree → 코드 수정 격리
 ```

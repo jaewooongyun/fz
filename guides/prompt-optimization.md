@@ -275,7 +275,7 @@ Output: 빈 배열 []은 정상 응답. 404와 구분 필요 → /src/api/errorH
 BAD:  "코드를 작성하라"
 BAD:  "코드를 작성하고 스스로 리뷰하라" → self-evaluation은 unreliable (Anthropic 2026-03)
 GOOD: "코드를 작성하라. 완료 후 typecheck를 실행하고, 실패 시 수정하라. 3회 반복 후에도 실패하면 보고하라."
-BEST: "코드를 작성하라. GPT로 교차 검증 후, 불일치 시 수정. 3회 반복 후 에스컬레이션."
+BEST: "코드를 작성하라. 만들지 않은 쪽(GPT, 못 쓰면 새 Claude)이 한 번 보고, 고친 줄만 한 번 더 본다."
 ```
 
 ---
@@ -417,17 +417,17 @@ GOOD: "Check the relevant files before making changes"
 
 ---
 
-## 1b. TEAM 모드 추론 품질 3원칙 (2026-03-10 추가)
+## 1b. 다관점 검토의 추론 품질 3원칙 (2026-03-10 추가)
 
-> 옮긴 설명: `docs/rationale/prompt-optimization.rationale.md` § 1b. TEAM 모드 추론 품질 3원칙 (2026-03-10 추가)
+> 옮긴 설명: `docs/rationale/prompt-optimization.rationale.md` § 1b. 다관점 검토의 추론 품질 3원칙 (2026-03-10 추가)
 
 멀티에이전트 실행에서 고성능 추론을 보장하는 3축:
 
-> 아래 3원칙의 Workflow 대응은 `guides/skill-authoring.md` § TEAM 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성) 이 적는다.
+> 아래 3원칙의 Workflow 대응은 `guides/skill-authoring.md` § 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성) 이 적는다.
 
 ### 측정 (Measurement)
 
-**Reflection Rate**: 정의·threshold·gating 정본은 `modules/cross-validation.md` § Reflection Rate (Authoritative Source) 다 — 여기서 재정의하지 않는다(정본: GPT 를 켜면 light·full 모두 추적, N≥10 에서만 ≥80% gating).
+**Reflection Rate**: 정의·threshold·gating 정본은 `modules/cross-validation.md` § Reflection Rate (Authoritative Source) 다 — 여기서 재정의하지 않는다(정본: GPT 를 켜면 늘 추적, N≥10 에서만 ≥80% gating).
 - 정량 계산식이 있어야 "얼마나 잘 반영했는가"를 측정할 수 있다.
 
 **체크리스트:**
@@ -461,7 +461,7 @@ GOOD: "Check the relevant files before making changes"
 - 의견 차이가 묻히는 것을 방지. Lead가 판단 근거를 확보.
 
 **체크리스트:**
-- [ ] TEAM 모드 에이전트에 Task Brief 5요소 형식을 사용하고 있는가?
+- [ ] 띄우는 에이전트에 Task Brief 5요소 형식을 사용하고 있는가?
 - [ ] 에이전트 간 독립 분석 → 피드백 → 최종 보고 순서가 지켜지는가?
 - [ ] 합의/불합의가 명시적으로 보고되는가?
 
@@ -541,7 +541,7 @@ GOOD: head_limit 설정 + 필요한 파일만 선별 Read
 
 **D. 서브에이전트 효율** — 스폰마다 토큰이 든다(스폰당 양은 fz 가 재지 않았다). 워커는 Lead 세션 effort(미지정 `xhigh`)를 따른다 — `guides/model-guide.md` § 현행 운용 (2026-09-06)
 - 단순 작업은 서브에이전트 대신 직접 실행
-- 에이전트 스폰은 Workflow `agent()` 경로에서만 (standalone Agent 남발 금지).
+- 다른 눈은 Agent 도구로 하나(구조 신호면 둘)만 띄운다. Workflow 는 깊은 실행에서만 쓴다(`modules/mode-gate.md`).
 - 서브에이전트는 대화 기록, 이미 부른 스킬, 이미 읽은 파일을 보지 못한 채 시작한다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23] — 필요한 것은 브리프에 싣는다. Workflow 의 동시 실행(기본 16 · 1~256 으로 조정)과 실행당 1,000 상한은 Agent 도구 상한과 별도다 [verified: https://code.claude.com/docs/en/workflows 2026-12-23]
 - governance.md 에이전트 상한 준수
 
@@ -622,7 +622,7 @@ GOOD: "레지스트리에 재관측이 있는가?"(엔트리 `## 재관측` 절 
 
 fz 적용:
 - Claude(생성) + GPT/GPT(검증)의 cross-model 패턴이 이 원칙의 직접 구현
-- `/fz-review`의 3중 검증(Claude + GPT + 셋째 검증(sc-analyze · 없으면 새 컨텍스트 에이전트))이 Evaluator 다양성 확보
+- 만든 Lead 가 아닌 쪽(GPT, 못 쓰면 새 컨텍스트 Claude)이 한 번 보는 것이 fz 의 기본이다(`modules/mode-gate.md`)
 
 ### 원칙 H3: Context reset + structured handoff > compaction
 
@@ -670,7 +670,7 @@ fz 적용:
 
 | 프리미티브 | 설명 | fz 대응 |
 |-----------|------|---------|
-| **ReAct** | 관찰 → 추론 → 행동 반복 | fz-search, fz-fix (SOLO) |
+| **ReAct** | 관찰 → 추론 → 행동 반복 | fz-search, fz-fix |
 | **Generate-Test-Repair** | 생성 → 테스트 → 실패 시 수정 | fz-code (빌드 검증 루프) |
 | **Plan-Execute** | 계획 수립 → 순차 실행 | fz-plan → fz-code |
 | **Multi-Attempt Retry** | 동일 작업 N회 시도, 최선 선택 | 에스컬레이션 래더(`modules/execution-modes.md` · §12) |
@@ -710,7 +710,7 @@ fz 적용:
 | 모든 도구를 allowed-tools에 포함 · 도구를 막으려고 allowed-tools를 좁힘 | allowed-tools 는 부른 턴의 사전 승인이다 — 넣은 도구는 모두 묻지 않고 쓰이고, 목록 밖 도구도 그대로 호출할 수 있다(제한 효과 없음) | 묻지 않고 써야 하는 도구만 allowed-tools 에, 막을 도구는 disallowed-tools 에 둔다 |
 | 스킬 간 책임 범위 중복 | 충돌, 예측 불가 행동 | Will / Will Not 경계 명확히 설정 |
 | Base class 변경 후 상속 체인 미검증 | Subclass silent regression (컴파일러 미탐지) | Inheritance Chain Impact Gate: 하위 클래스 전수 → subclass init + 화면별 dependency 검증 |
-| TEAM에서 Gate를 "권고"로 취급 | 검증 누락, 품질 저하 | Gate 절차적 강제 (스킵 불가 조건 명시) |
+| Gate를 "권고"로 취급 | 검증 누락, 품질 저하 | Gate 절차적 강제 (스킵 불가 조건 명시) |
 | 에이전트 간 초안 공유 후 분석 | Sycophancy/동조 수렴 | Round 1 독립 분석 → Round 2 피드백 순서 강제 |
 | 비구조화 Task 전달 | 역할 혼동, 중복/누락 작업 | Task Brief 5요소 형식 사용 |
 | Self-evaluation으로 품질 보장 시도 | 생성자와 동일 맹점 공유 (Anthropic 2026-03) | 외부 Evaluator / cross-model 검증 |

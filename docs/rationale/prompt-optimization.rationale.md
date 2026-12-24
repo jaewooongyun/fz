@@ -48,7 +48,7 @@ Claude's reasoning frequently exceeds what a human would prescribe."
 
 **근거:** Anthropic — "evaluation-driven development." 평가 없이 작성한 프롬프트는 실제 효과를 알 수 없다.
 
-## 1b. TEAM 모드 추론 품질 3원칙 (2026-03-10 추가)
+## 1b. 다관점 검토의 추론 품질 3원칙 (2026-03-10 추가)
 
 > Sources: MAST (NeurIPS 2025, arXiv 2503.13657), Multi-Agent Collaboration Survey (arXiv 2501.06322), CONSENSAGENT (ACL 2025), Addy Osmani: The Code Agent Orchestra (2026)
 > Harness: Harness Design for Long-Running Apps (Anthropic 2026-03) — 자기 채점은 후하게 기운다(*"agents reliably skew positive when grading their own work"*) → cross-model 검증 정당화

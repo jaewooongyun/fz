@@ -800,17 +800,17 @@ GOOD: "세션당 1개 기능만. 매 세션 끝에 깨끗한 상태 인계."
 
 ### 원칙 7: 운영점(Operating Point)을 하네스 가정으로 인코딩하라
 
-> H1("모든 하네스 컴포넌트 = 모델이 혼자 못 하는 것에 대한 가정")의 확장 — 가정에는 *운영 설정*도 포함된다. 운영점이 고정되면(예: 세션 effort) 하네스는 그 설정을 못 바꾸는 전제 위에서 설계한다. 현행 운영점(2026-10-19 사용자 결정): 정적 43콜 워크플로 워커의 effort = Lead 세션 effort(읽지 못하면 워크플로 기본 `'xhigh'`) — `modules/mode-gate.md` § effort.
+> H1("모든 하네스 컴포넌트 = 모델이 혼자 못 하는 것에 대한 가정")의 확장 — 가정에는 *운영 설정*도 포함된다. 운영점이 고정되면(예: 세션 effort) 하네스는 그 설정을 못 바꾸는 전제 위에서 설계한다. 현행 운영점(2026-10-19 사용자 결정): 정적 18콜 워크플로 워커의 effort = Lead 세션 effort(읽지 못하면 워크플로 기본 `'xhigh'`) — `modules/mode-gate.md` § effort.
 > ⚠️ 5.6 으로 넘어간 Opus · Sonnet Lead 세션은 `medium` 으로 시작한다 — 5.5 에 저장한 effort 와 auto-compact 창은 이어지지 않으므로 운영점을 유지하려면 `/effort` · `/autocompact` 로 다시 정한다(v2.1.354) [verified: https://code.claude.com/docs/en/changelog 2026-12-23]. 사용자 설정 파일의 최상위 `effortLevel` 은 이 모델들과 Fable 5.2 에서 무시된다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. 이 초기화는 Fable 5.2 Lead 에는 해당하지 않는다.
 
 **레버 구분** (혼동 주의):
 - `effort`(추론 깊이) = 세션 설정. `CLAUDE_CODE_EFFORT_LEVEL` 로 고정했을 때만 하네스가 *못 바꾼다*. 그 밖에는 스킬 · 서브에이전트 frontmatter 의 `effort` 와 `CLAUDE_CODE_SUBAGENT_EFFORT`(서브에이전트 · 워크플로 에이전트의 기본값, v2.1.315+)로 바꿀 수 있고, `maxEffortLevel` · 조직 상한은 그래도 걸린다 [verified: https://code.claude.com/docs/en/model-config · https://code.claude.com/docs/en/env-vars 2026-12-23]. 레버 구분의 사실이지 바꾸라는 권고가 아니다.
-- `SOLO/TEAM`(에이전트 수) = `modules/complexity.md` 소유. fan-out을 제어하지 *추론 깊이가 아니다*.
-- → SOLO 게이팅으로는 overthinking(추론 깊이)을 못 막는다. 게이팅이 줄이는 것은 fan-out 비용·MAST 실패다.
+- 눈의 수(에이전트 수) = `modules/mode-gate.md` § 몇 명이 보나 소유. fan-out을 제어하지 *추론 깊이가 아니다*.
+- → 에이전트를 줄여도 overthinking(추론 깊이)은 못 막는다. 줄어드는 것은 fan-out 비용·MAST 실패다.
 
 **세션 effort 를 높게 둘 때의 함의**:
 - (a) token 비용은 *세션* binding 제약이 아니다 → 세션은 품질 최적화. 단 subagent leg 의 per-call effort·비용은 fz가 여전히 소유한다. GPT leg 의 모델·effort 는 세션 1회 선택(없으면 `config.toml`)이 모든 호출에 적용된다 — 호출마다 바꾸지 않는다(`modules/gpt-strategy.md` § 모델·effort 선택).
-- (b) effort 가 높으면 단순 작업도 깊게 추론한다(overthinking 가능). 세션 추론 깊이는 사용자가 정한 값이라 fz 가 낮추지 않는다. 대신 *task surface 축소*(light/simplified 모드 = 로드 instruction 감소)로 "무엇을 생각하는가"를 좁힌다 — 추론 깊이가 아니라 추론 *대상*을 줄이는 접근.
+- (b) effort 가 높으면 단순 작업도 깊게 추론한다(overthinking 가능). 세션 추론 깊이는 사용자가 정한 값이라 fz 가 낮추지 않는다. 대신 *task surface 축소*(읽히는 지시와 문서를 줄임)로 "무엇을 생각하는가"를 좁힌다 — 추론 깊이가 아니라 추론 *대상*을 줄이는 접근.
 - (c) effort 를 올리거나 Workflow 를 기본으로 써도 coupled 작업의 결합도는 바뀌지 않는다(§8 multi-agent 통신 + `guides/agent-team-guide.md` 참조). 비용 반론만 제거할 뿐 fan-out 정당화가 아니다.
 
 > 이유: 운영 설정을 하네스 가정으로 명시하면, 바꾸지 않기로 한 레버(세션 effort)에 헛된 게이팅을 걸지 않고 바꿀 수 있는 레버(surface·GPT effort·fan-out)에 집중하게 된다.
@@ -1045,7 +1045,7 @@ Q6: 에이전트가 실패했을 때 복구 경로가 있는가? (회복력)
 - **정보병목 (C_min)** (전제: 제약 그래프의 전형성 조건 · 에이전트 사이 통신 제한): "정보이론적 상한: 제약 그래프 분할로 생기는 정보 병목(minimum cut cost C_min)에 따라 MAS 성공확률이 지수적으로 감쇠. C_min이 높으면 에이전트/통신을 늘리지 말고 태스크를 재구조화하라." [arxiv preprint, 2026-06, v1 — 2606.13733 abstract 원문 일치, 2026-11-01 대조(C-35)]
 - **권한 병목**: "관리 병목은 지각이 아니라 권한 부여(workspace-permission precision 50% 를 넘은 모델이 없다), 비용과 관리 품질 decoupled(API 비용은 100배 넘게 차이 나는데 점수는 4배 미만)." [arxiv preprint, 2026-06, v2 — ClawArena-Team 2606.31174 abstract 원문 일치, 2026-11-01 대조(C-35)]
 
-→ fz 함의: 워커 수를 늘리기 전에 "정보병목이 큰가"를 먼저 본다(§10 역방향 게이트). C_min 정량 계산은 실무 불가 → `modules/complexity.md`의 coupling modifier로 정성 근사.
+→ fz 함의: 워커 수를 늘리기 전에 "정보병목이 큰가"를 먼저 본다(§10 역방향 게이트). C_min 정량 계산은 실무 불가 → §10 '결합이 강하면 나누지 않는다' 로 정성 근사.
 
 ---
 
@@ -1076,7 +1076,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 | **프롬프트 캐싱** (먼저 켠다) | 매 턴 다시 보내는 앞부분을 캐시 단가로 읽는다 | 캐시가 없으면 비용이 Opus 5.5 3.3배 · Sonnet 5.5 3.1배 (SWE-bench Pro) |
 | **모델 라우팅** | 주요 추론은 Opus, 경량 작업은 Sonnet | 약 1/3 — 창 하나를 넘는 작업에서 Opus 5.5 에 Sonnet 5.5 서브에이전트를 붙인 값 |
 | **조건부 컴포넌트** | Evaluator는 모델이 혼자 못 할 때만 | 확인된 측정값 없음 |
-| **적응형 깊이** | 단순 작업 → SOLO, 복잡 → TEAM | 작업별 |
+| **적응형 깊이** | 기본은 눈 하나, 구조 신호가 있을 때만 하나 더 | 작업별 |
 | **Early Exit** | 품질 충분 시 추가 반복 중단 | 확인된 측정값 없음 |
 
 > **Anthropic 실측 요점** [verified: https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence 2026-12-23]: 캐싱을 먼저 켜고, 둘째 모델을 더하기 전에 지금 모델의 effort 부터 재 본다. 위임이 앞선 경우는 둘뿐이다 — 비용 꼬리가 긴 반복 작업(이전 세대 모델)과 창 하나를 넘는 작업. 한 줄기로 이어지거나 창 하나에 드는 작업은 오케스트레이터 모델 하나를 낮은 effort 로 돌린 쪽이 잰 경우마다 앞섰다(이전 세대 모델). 위 표의 수치도 5.5 세대의 내부 측정이고 원문이 "directional, not guarantees" 라고 밝힌다.
@@ -1129,7 +1129,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 - **병렬은 비용이 먼저 는다**: 저장소를 새로 만드는 과제를 무작위로 뽑았을 때 병렬 서브에이전트의 이득은 시험 통과율 약 1~5%p 였고 비용은 최대 3.8배였다. 어려운 과제에서 이득이 더 큰 것은 두 벤치마크 가운데 ProgramBench 에서만이었다 [arxiv preprint, 2026-11: 2611.33893v1]. 부품을 하나씩 바꾼 다른 연구에서는 GPT CLI 의 서브에이전트를 켜자 Terminal-Bench 2.0 의 비용이 high effort 에서 3.0배가 됐고 성공률은 오르지 않았다 [arxiv preprint, 2026-12: 2612.05657v1].
 - **늘릴수록 소수만 아는 사실이 묻힌다**: 모두가 아는 사실이 틀린 답을 가리키도록 만든 과제에서는, 그 사실만 아는 에이전트를 늘릴수록 더 틀렸다 [arxiv preprint, 2026-12: 2612.24280v1]. 결과를 합칠 때 한 렌즈만 낸 발견을 지우지 않는다.
 - **오케스트레이션 프롬프팅 과신 금지**: 멀티에이전트 오케스트레이션 프롬프팅은 코딩과 별개의 능력이다 — *"average combined pass rate of only 17.2% (GPT-5.5 62.0%)"* · *"Opus 4.8 shows a notable weakness in orchestration prompting despite its strong coding performance"* [arxiv preprint, 2026-06, v2 — PerspectiveGap arXiv 2606.08878]. 강한 코딩 모델이라도 "무엇을 워커에게 전달하는가"는 별도 취약점 — 워커 추가가 자동으로 품질을 올리지 않는다.
-- **C_min 정량 계산은 실무 불가** → `modules/complexity.md` coupling modifier로 정성 근사(교체 아님, 기존 MAST 기반 fan-out 억제의 이론적 뒷받침).
+- **결합이 강하면 나누지 않는다**: 상호의존 결정이 많은 작업(대부분의 구현 · 리팩토링)은 한 줄기로 만들고 다른 눈이 검토한다. 나누는 이득은 병렬이고 읽기 위주이며 컨텍스트 하나를 넘는 작업(탐색 · 리뷰 · 감사)에서만 크다. 결합된 작업의 병렬 분해는 MAST 실패 모드(inter-agent misalignment · task verification 범주)를 부른다 [verified: arxiv 2503.13657 "Why Do Multi-Agent LLM Systems Fail?"]. 추론 토큰을 같게 두면 단일 에이전트가 멀티에이전트와 같거나 낫다는 결과는 다중 홉 추론 과제에서 나왔다 [arxiv preprint, 2026-04: 2604.02460v2 — 코딩 과제 아님 · 초록 대조 2026-12-23]. C_min 정량 계산은 실무 불가라 이 판별이 정성 근사다.
 
 ### 모델 세대별 하네스 조정
 
@@ -1144,7 +1144,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 > **Opus 5 (2026-07-24) → fz 적용** [verified: prompting-claude-opus-5 · whats-new-opus-5 · effort · code.claude.com/docs/en/changelog]:
 > - ⛔ **검증 스캐폴딩 제거 방향** — 모델이 시키지 않아도 자기 작업을 검증한다. "final verification step 넣어라"/"subagent로 검증해라" 류 **프롬프트 지시**는 over-verification을 유발하므로 제거 대상. 하네스도 같은 판단(v2.1.215 `/verify`·`/code-review` 자동 실행 중단). **⚠️ 단 fz의 교차검증 스테이지**(plan `stage5-recheck`, review `stage3-counter`, peer-review `stage2` 교차)는 *다른 관점의 검증*이지 *자기재확인*이 아니다 — **일괄 제거 금지, 개별 판단**.
 > - ⚠️ **위임 방향 역전** — 4.8은 subagent를 *덜* 쓰려 해서 유도가 필요했으나, Opus 5는 *과다* 위임한다. 4.8용으로 넣은 "더 위임하라" 문구가 있으면 **제거**하고 캡으로 대체. fz는 Workflow 스크립트가 fan-out을 결정적으로 제어하므로 영향이 제한적이나, `agent()` **내부**에서 Task/Agent 도구를 쓰는 경로가 있으면 캡 필요.
-> - **effort 운용 전환** — Opus 5 의 출발점은 `high` 였고 현행 워커 Opus 5.6 은 `medium` 이다 [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23]. `low`/`medium`이 비용·지연의 **1차 레버**. ⛔ 이전 모델 effort 값 재사용 금지 → **fresh sweep** 후 결정 (§5 원칙 7 운영점과 정합: 운영점은 측정으로 정한다). 공식 기본값은 하향 권고가 아니라 **fresh sweep의 출발점**이고, 변경 여부는 `modules/peer-review-tiers.md` § effort 배정 — 전 스테이지에 같은 effort (Lead 세션 effort) 이 규정한 짝 비교(`xhigh`/`high` 각 1회, critical·major 손실 0)로 측정한 뒤 사용자가 결정한다. **현행(2026-10-19 사용자 결정)**: 정적 43콜(2026-11-02 grep — `workflows/*.js` 8개의 `effort: EFFORT` 43건) 전부 워커 effort = Lead 세션 effort(읽지 못하면 워크플로 기본 `'xhigh'`) — `modules/mode-gate.md` § effort. 이 값은 위 "이전 모델 effort 값 재사용 금지 → fresh sweep" 규칙의 **사용자 결정 예외**다.
+> - **effort 운용 전환** — Opus 5 의 출발점은 `high` 였고 현행 워커 Opus 5.6 은 `medium` 이다 [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23]. `low`/`medium`이 비용·지연의 **1차 레버**. ⛔ 이전 모델 effort 값 재사용 금지 → **fresh sweep** 후 결정 (§5 원칙 7 운영점과 정합: 운영점은 측정으로 정한다). 공식 기본값은 하향 권고가 아니라 **fresh sweep의 출발점**이고, 변경 여부는 `modules/peer-review-tiers.md` § effort 배정 — 전 스테이지에 같은 effort (Lead 세션 effort) 이 규정한 짝 비교(`xhigh`/`high` 각 1회, critical·major 손실 0)로 측정한 뒤 사용자가 결정한다. **현행(2026-10-19 사용자 결정)**: 정적 18콜(2026-12-24 grep — `workflows/*.js` 4개의 `effort: EFFORT` 18건) 전부 워커 effort = Lead 세션 effort(읽지 못하면 워크플로 기본 `'xhigh'`) — `modules/mode-gate.md` § effort. 이 값은 위 "이전 모델 effort 값 재사용 금지 → fresh sweep" 규칙의 **사용자 결정 예외**다.
 > - **`max_tokens` 재점검** — thinking 기본 ON이라 `max_tokens`가 thinking+응답 **합산** 하드캡. 4.8 기준으로 타이트하게 잡은 경로는 응답 절단 위험. Opus 5.6 은 에이전트 코딩 128,000, 그 밖의 `xhigh`/`max` 작업 64,000 에서 출발한다 [verified: https://platform.claude.com/docs/en/build-with-claude/effort 2026-12-23].
 > - **길이는 프롬프트로** — 응답·산출물이 길어졌고 **effort로는 줄지 않는다**. 산출물 길이 계약이 필요한 스킬은 프롬프트에 명시.
 > - **하네스 상수** — nested subagent depth 기본 3, **동시** 스폰 기본 64(메모리 4GB 이하 32), dynamic workflow 크기 기본 medium(10개 미만 · v2.1.271 부터 Pro 요금제는 small, 5개 미만) [verified: https://code.claude.com/docs/en/sub-agents · https://code.claude.com/docs/en/workflows 2026-12-23]. fz governance 상한(opus 동시 ≤3 — 정본 `guides/model-guide.md` §5)은 **이보다 훨씬 보수적**이므로 상충 없음 — 단 문서상 두 층위를 구분해 기술할 것.
@@ -1163,7 +1163,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 | 신호 | 출처 | 쓰는 결정 | 기준선 | 재검토 |
 |---|---|---|---|---|
 | 질문 유형별 수와 대기 | 세션 기록의 질문 호출과 답(`fz_telemetry_report.py`) | 저장 질문 정책 · 모드 질문 규칙의 준수 | 질문 대기는 활성 시간의 1.6%(2026-12 감사) | 2027-01-31 |
-| 일의 크기(단계 수 · 승인 파일 수) | 실행 기록 `plan_steps` · `plan_files`(`run_metrics.py`) | 모드 게이트 임계 | 첫 리포트 | 2027-01-31 |
+| 일의 크기(단계 수 · 승인 파일 수) | 실행 기록 `plan_steps` · `plan_files`(`run_metrics.py`) | 구조 눈을 더하는 크기 임계 | 첫 리포트 | 2027-01-31 |
 | 첫 시도 통과율 | 원장 옆 게이트 사건 기록(`gate_check.py`) | 정지 규칙 전환의 사후 판정 | 첫 리포트 | 2027-01-31 |
 | 강등 수 · 포기 수 | 원장 옆 사건 기록 · 원장의 `ABANDON:` | 같음 | 첫 리포트 | 2027-01-31 |
 | 후속 수정 근사 | 실행 기록(같은 작업 폴더에서 완료 뒤 14일 안의 수정 · 구현 실행) | 같음 | 첫 리포트 · 되돌림은 재지 않는다 | 2027-01-31 |
@@ -1173,7 +1173,6 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 | 모델 행동 층 점수 | 플러그인 유무 대조 eval · 실패 과제 재실행 항목 | 절차를 덜어낼 스킬 선정 · 세대 교체 때 재측정 | 측정 전 | 2027-01-31 |
 | 비용(공식 단가 × usage) | `fz_telemetry_report.py` 의 비용 추정 | 모델 · effort 배정 | 리포트마다 | 세대 교체 때 |
 | GPT 교차 검증의 단독 발견 대 공통 발견 | 실행 기록 `findings` | GPT 단계 유지 | 단독 352 대 공통 37(2026-12 감사) | 2027-01-31 |
-| 변경 묶음 줄 상한(600줄) | `workflows/code-pair.js` `SPLIT_THRESHOLD` 와 그 실측 근거 | 상한 유지 · 조정 | 한 세대 전 실측 | 세대 교체 때 |
 
 > 2026-12-09: 계측이 배선되지 않은 옛 지표 일곱(Task Completion · Iteration Count · Cost per Feature · Evaluator Agreement · Gate Pass · Recovery · Context Utilization)을 이 표로 바꿨다. 그 가운데 지금 재는 것은 비용 한 줄이고 첫 시도 Gate 통과는 원장 사건 기록으로 새로 잰다. 나머지는 쓰는 판정이 없어 뺐다. fz 가 실제로 재는 지표는 세 스크립트에서 나온다 — `scripts/fz_wf_metrics.py`(Workflow 실행 1건의 stage별 소요 · wall · 크리티컬 패스 · 완결 턴 토큰 · advisor 호출/스톨), `scripts/fz_telemetry_report.py`(하네스 부하 · 비용 추정 · 응답 지연 · 위 표의 신호), `scripts/fz_stop_telemetry.py`(Stop 훅 — 턴 1건당 이벤트 1줄, 사용자가 `examples/hooks.json.example` 을 등록할 때만 기록). 실험별 임계는 `experiment-log.md` 에 사전등록한다.
 
@@ -1199,7 +1198,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 |-----------|---------|------|
 | Initializer 패턴 | 티켓 폴더 + index.md | 세션 간 상태 영속화 |
 | Three-Agent | /fz-plan → /fz-code → /fz-review | 파이프라인 체인 |
-| Generator≠Evaluator | impl-correctness(생산) ↔ arch-lens(평가 · full 모드는 impl-quality 병렬) | `workflows/code-pair.js` Workflow — stage1 impl → stage2 review |
+| Generator≠Evaluator | Lead(생산) ↔ 만들지 않은 눈(GPT · 못 쓰면 새 컨텍스트 Claude) | `modules/mode-gate.md` § 몇 명이 보나 |
 | 파일 기반 핸드오프 | context-artifacts.md + plan-final.md | 티켓 폴더 산출물 프로토콜 |
 | Context Reset | compact 후 티켓 폴더 Read로 복원 | Essential Context 패턴 |
 | Guardrail Rules | Gate 체크리스트 + cross-validation.md + 마찰 감지 | Gate 절차적 강제 |
@@ -1218,7 +1217,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 
 | NLAH 차원 | Gap ID | 내용 | 대응 |
 |----------|--------|------|------|
-| R (Roles) | G-R1 | SOLO에서 Generator≠Evaluator 무효화 | SOLO 결정론적 검증 삽입 (cross-validation.md § SOLO 모드) |
+| R (Roles) | G-R1 | Lead 단독이면 Generator≠Evaluator 무효화 | GPT 를 끈 세션에도 새 컨텍스트 Claude 눈을 붙인다 (`modules/mode-gate.md` · 2026-12-24) |
 | S (Stage) | G-S1 | 외부 이벤트(PR 코멘트) 진입점 없음 | pr-comment-review 파이프라인 (pipelines.md #19) |
 | F (Failure) | G-F1 | 추론 실패 자동 감지/복구 없음 | Runtime Claim Gate [관찰 모드] (cross-validation.md) |
 | Σ (State) | G-Σ1 | 컨텍스트 비용 높음 (스킬 1회 ~5K 토큰) | 인프라 제약 — 현재 전략(모듈 분리 + 500줄 제한) 유지 |
@@ -1265,19 +1264,18 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 
 | | 질문: **옳은가** | 질문: **일관적인가** |
 |---|---|---|
-| **diff 안** | 3중 리뷰 (`fz-review` 검증 1·2·3) | ⭐ **입도 부족** — 광역 렌즈는 있으나 *같은 블록 형제* 단위 없음 |
+| **diff 안** | `fz-review` 검증 1·2·3 | ⭐ **입도 부족** — 광역 렌즈는 있으나 *같은 블록 형제* 단위 없음 |
 | **diff 밖** | — | 검증 4 · 4-I |
 
-**형제 렌즈는 이미 있다** — `skill-authoring.md` §1 **Sibling-Convention Check**(*동류 항목 표기 grep*, **동일 실패 모드**) · `fz-review` §검증 1(*"Grep → 변경 후 패턴 일관성"*) · `agents/impl-quality.md`(*"Codebase Pattern Consistency"* 전담 소유자) 외 3건.
-**진단** = **(a) 입도 부족** + **(b) 소유자 미배선**(`workflows/code-pair.js`가 `impl-quality`를 스폰하지 않았음).
-⇒ **처방은 신설이 아니라 배선 복구가 먼저였다** — 2026-08-10 `code-pair.js` Stage 2를 arch+quality 병렬 2렌즈로 복구(대안 A 채택).
+**형제 렌즈는 이미 있다** — `skill-authoring.md` §1 **Sibling-Convention Check**(*동류 항목 표기 grep*, **동일 실패 모드**) · `fz-review` §검증 1(*"Grep → 변경 후 패턴 일관성"*) 외 3건.
+**진단** = **입도 부족**. 지금 이 물음의 소유자는 `modules/review-checks.md` 검증 4-P 다.
 
 ⛔ **실효성 실측**: peer slot 11곳 적용 → emit 9곳 중 진짜 결함 1곳. 비용은 0 이 아니다 — 접근수준·소유권은 소비처가 정해 다른 파일 Read·리포 grep 이 필요하다. diff 앵커링을 상속해 **기존 비대칭은 불가시**. ⇒ 4-P에 형제 균일성 게이트·의미 비대칭 면제 반영. (표본 소 — 일반화 금지)
 
 ⛔ **자기 적용 실패**: 처음에는 기존 렌즈를 3개로 **스스로 한정해 조사**하고 커버리지 실측 없이 "축 부재" 를 선언했다 — 본 관찰이 겨냥한 실패 모드 그대로다.
 
 > **파생 규율 — 피드백 provenance 랭킹**: 외부 지적 수용 시 근거 종류를 먼저 분류한다. (i) 코드/런타임 사실 · (ii) 사용자·팀 승인 제품 결정(권한) → **최우선** / (iii) **에이전트 자신이 작성한 계획/문서** → 코드 근거와 충돌하면 **문서를 고친다**(자작 문서가 코드를 판정하면 순환) / (iv) 일반론·선호 → 기존 컨벤션 종속.
-> ⚠️ **(ii)/(iii) 판별자 = 승인 여부**: `plan-final.md`(사용자 승인본)는 (ii)로 승격되며 **재승인 없이 Lead가 갱신 금지**. 초안(`plan-v{N}`)만 (iii)다. `promotion-ledger` **L-11 관측 #3**과 동축(발동 지점: 검증자 프롬프트 vs Lead의 피드백 수용).
+> ⚠️ **(ii)/(iii) 판별자 = 승인 여부**: `plan-final.md`(사용자 승인본)는 (ii)로 승격되며 **재승인 없이 Lead가 갱신 금지**. `상태: 초안` 인 계획만 (iii)다. `promotion-ledger` **L-11 관측 #3**과 동축(발동 지점: 검증자 프롬프트 vs Lead의 피드백 수용).
 
 ---
 

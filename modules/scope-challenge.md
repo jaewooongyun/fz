@@ -12,13 +12,12 @@
 - [origin ↔ scope_disposition 매핑](#origin--scope_disposition-매핑)
 - [Lead 독립 scope_disposition 절차 (P1-B Generator≠Evaluator)](#lead-독립-scope_disposition-절차-p1-b-generatorevaluator)
 - [Appendix: Q-S5 Decision Re-open Gate](#appendix-q-s5-decision-re-open-gate)
-- [Acceptance Criteria (P0-C 구현 완료 기준)](#acceptance-criteria-p0-c-구현-완료-기준)
 
 ---
 
 ## 목적
 
-GPT verify 응답의 각 이슈를 `scope_disposition`으로 분류하여 fz-plan Phase 3에서 additive 자동 번역을 차단한다. Claude(Lead)와 GPT는 독립적으로 분류하며 불일치 시 사용자에게 에스컬레이션한다.
+GPT verify 응답의 각 이슈를 `scope_disposition`으로 분류하여 fz-plan Phase 3에서 additive 자동 번역을 차단한다. Lead 와 GPT 가 따로 분류하고, 어긋나면 Lead 가 코드 근거로 정한다.
 
 ## Q-S1 ~ Q-S4 체크포인트
 
@@ -38,11 +37,11 @@ GPT verify 응답의 각 이슈를 `scope_disposition`으로 분류하여 fz-pla
 - (c) 콜백/클로저 실행 스레드 (미래 호출자 포함)
 - (d) 사이드이펙트 순서
 - (e) 재시도/재귀 경로
-- **Thought-terminator 어구 감지**: "보장해야", "반드시 처리", "invariant 위반", "graceful degradation" 등이 판정을 주도하면 자동 AskUserQuestion
+- **Thought-terminator 어구 감지**: "보장해야", "반드시 처리", "invariant 위반", "graceful degradation" 등은 근거로 세지 않는다 — 그 주장이 가리키는 코드를 열어 다시 판정한다
 
 ### Q-S4: 별도 ticket 분리 비용이 수용보다 큰가?
 - 큰 경우: scope-in 후보 (무리해서라도 현재 PR에서 처리)
-- 작은 경우: scope-out 후보 (후속 ticket)
+- 작은 경우: scope-out 후보(`물음`)
 
 ## scope_disposition 분류
 
@@ -51,10 +50,10 @@ Q-S1~S4 결과를 다음 5개 중 하나로 매핑:
 | disposition | 조건 | Phase 3 조치 |
 |-------------|------|-------------|
 | `scope-in` | Q-S1=Yes + Q-S2=No + Q-S3 Required + Q-S4=큰 | 플랜에 반영 |
-| `scope-out` | Q-S2=Yes 또는 Q-S4=작은 | 후속 ticket 생성, 플랜 제외 |
+| `scope-out` | Q-S2=Yes 또는 Q-S4=작은 | 물음 — 피한 변경의 크기(파일 수 · 줄 수)를 적어 한 번에 묻는다. 답이 오기 전에는 계획에 넣지 않는다 |
 | `invariant-risk` | Q-S3 Required이나 behavior 변화 수반 | AskUserQuestion |
 | `parent-reopen` | Q-S5 발동 (Appendix 참조) | AskUserQuestion + Phase 0.5 재진입 제안 |
-| `improvement` | Q-S1=No이지만 Q-S2=No (개선 기회) | 보류 또는 후속 ticket |
+| `improvement` | Q-S1=No이지만 Q-S2=No (개선 기회) | `scope-out` 과 같이 묻는다 |
 
 ## origin ↔ scope_disposition 매핑
 
@@ -63,7 +62,7 @@ Q-S1~S4 결과를 다음 5개 중 하나로 매핑:
 | origin | scope_disposition | 근거 |
 |--------|-------------------|------|
 | regression | scope-in | 이 PR이 만든 새 이슈, 수정 필수 |
-| pre-existing | scope-out | develop에 이미 존재, 후속 분리 |
+| pre-existing | scope-out | develop에 이미 존재 |
 | improvement | improvement | 품질 개선 기회, scope-in 강제 금지 |
 | (신규) — | invariant-risk | behavior 변화 — 사용자 판단 |
 | (신규) — | parent-reopen | 부모 결정 무효화 — 사용자 판단 |
@@ -86,7 +85,7 @@ Phase 3.2 Lead 독립 판정:
 
 3. 비교:
    - Lead_disposition == GPT_disposition → 채택
-   - 불일치 → AskUserQuestion (사용자 판정 + 근거)
+   - 불일치 → 코드의 파일:줄 근거로 Lead 가 정한다. 코드로 가를 수 없을 때만 묻는다
 
 4. 기록: schema에 disposition 값 + 메타데이터:
    {
@@ -94,7 +93,7 @@ Phase 3.2 Lead 독립 판정:
      "meta": {
        "gpt_verdict": "<GPT 분류>",
        "lead_verdict": "<Lead 분류>",
-       "resolution": "agreed | user_decided"
+       "resolution": "agreed | lead_decided | user_decided"
      }
    }
 ```
@@ -103,20 +102,9 @@ Phase 3.2 Lead 독립 판정:
 
 ## Appendix: Q-S5 Decision Re-open Gate
 
-> **발동 조건**: `skills/fz-plan/SKILL.md` Phase 3 의 Refactoring Mode 감지에서 사용자가 켰을 때만 쓴다. 켜지 않으면 Q-S1~S4 만 돈다.
+> **발동 조건**: 요구가 리팩토링 · 치환 · 이관일 때 쓴다(`skills/fz-plan/SKILL.md` Phase 3 의 1b). 그 밖에는 Q-S1~S4 만 돈다.
 
 ### Q-S5: 이 GPT 이슈가 **부모 결정 자체**를 재검토할 근거인가?
 
 - Yes → scope_disposition = `parent-reopen` + AskUserQuestion
 - No → Q-S1~S4 통상 진행
-
-### 발동 예시 (OBS-03)
-
-v3 "SCNetworkReachability bootstrap" 결정 후 v3.1에서 GPT가 "flag 정확 복제" 이슈 제기. 이 이슈가 bootstrap **자체**를 재평가할 근거라면 Q-S5 발동 → 사용자 확인 → Q0 Required 기준 재평가.
-
-## Acceptance Criteria (P0-C 구현 완료 기준)
-
-- [ ] `skills/fz-plan/SKILL.md` Phase 3에 본 모듈 참조 1줄 추가
-- [ ] 본 모듈이 자체 완결 (다른 `modules/` 재참조 없음)
-- [ ] Q-S1~S4 + Lead 독립 절차 + disposition 매핑 전부 포함
-- [ ] Q-S5는 Appendix 로 두고 fz-plan 이 켰을 때만 쓴다

@@ -228,7 +228,7 @@ fz 의 Workflow 워커는 `SendMessage` 로 소통하지 않고(OVERRIDE 블록 
 
 **솔루션 (Workflow 경로):**
 - ⛔ **추측 금지 — `<transcriptDir>/journal.jsonl` 을 먼저 Read** 한다. agent 별 실제 반환값이 1줄씩 기록된다
-- 렌즈 회계를 본다: `lensesCompleted` < `lensesExpected` 면 검토 렌즈가 죽었고 그 관점은 **적용되지 않았다** — `reviewVerdict` 는 일부만 죽으면 `'partial'`, 전부 죽으면(light 의 단독 렌즈 포함) `'skipped'` 다(의도한 생략은 `lensesExpected` 0 · `residualNote` null)
+- 렌즈 회계를 본다: `metrics.nullCount` ≥ 1 이거나 완주 수가 모자라면 그 렌즈가 죽었고 그 관점은 **적용되지 않았다**(`guides/skill-authoring.md` §12 판별 표 6행)
 - 대형 입력은 args 가 아니라 **파일 경로**로 전달한다 (`guides/skill-authoring.md` §12 배치·호출 규약)
 - 스톨·일시 장애는 **`resume` 우선** — 실패 분기는 §12 판별 표 7종을 따른다
 - `agent()` 오류가 `agent stalled on all 6 attempts` 로 시작하면 하네스가 이미 다섯 번 다시 시작하고도 출력을 못 받은 것이다 — 조절 수단은 `guides/skill-authoring.md` §12 실패 복구 사다리의 L3
@@ -239,7 +239,7 @@ fz 의 Workflow 워커는 `SendMessage` 로 소통하지 않고(OVERRIDE 블록 
 
 | 위반 | 원인 | 대응 |
 |------|------|------|
-| 동조 수렴 (모든 렌즈 동일 의견) | 초기 생성 호출에 피어 데이터가 주입됨 | ⛔ Workflow 는 **구조적으로 보장**한다 — 초기 생성 호출에 피어 산출을 넣지 않는다(`skill-authoring.md` §12 § TEAM 추론 품질 3원칙). 주입됐다면 스크립트 결함이다 |
+| 동조 수렴 (모든 렌즈 동일 의견) | 초기 생성 호출에 피어 데이터가 주입됨 | ⛔ Workflow 는 **구조적으로 보장**한다 — 초기 생성 호출에 피어 산출을 넣지 않는다(`skill-authoring.md` §12 § 추론 품질 3원칙). 주입됐다면 스크립트 결함이다 |
 | **동종 모델 맹점** (3/3 동일 모델이 동일 이슈 미탐지) | 같은 모델은 같은 지식 갭 공유 | GPT(이종 모델) cross-validation 필수. "diff에 부재가 나타나지 않는" 패턴(상속 체인, optional DI, willSet 연쇄)에서 발생. 대상 앱 PR 교훈 참조 |
 | Gate 스킵 | Lead가 Gate를 "선택"으로 인식 | cross-validation.md Gate 절차적 강제 참조 |
 | 합의/불합의 미보고 | 반환 schema 에 표현 필드 부재 | **schema 필드로 표현**한다(mutability/severity + evidence) — 프롬프트 요청이 아니라 스키마가 강제한다 |
@@ -283,7 +283,7 @@ fz 의 Workflow 워커는 `SendMessage` 로 소통하지 않고(OVERRIDE 블록 
 | #7 에이전트 파일 | `agents/` 내 YAML 필드 확인 |
 | #12 MCP 도구명 (agents) | DETERMINISTIC 4축 — 2형식 문법 · retired 접두 재등장 · 인벤토리 선언 정합 · 본문 Primary ↔ frontmatter 서버 정합 위반을 고친다. 서버가 실제로 떠 있는가는 #2 소관 |
 | #14 모듈 목차 | 100줄+ 모듈에 `## 목차` 추가. 형식 선례 `modules/review-structural-axes.md`·`guides/harness-engineering.md` |
-| #16 registry ↔ agents | `modules/team-registry.md` Capabilities 표와 `agents/*.md` 양방향 일치 |
+| #16 에이전트 목록 ↔ agents | `modules/native-agents.md` 「fz 에이전트」 표와 `agents/*.md` 양방향 일치 |
 | #N1~N15 (lint) | `--list`로 항목 확인. N1=스키마 $defs 정합 · N2=인벤토리 동기 · N3=줄번호 인용 · N4=ERE alternation · N5=신호 폐기 · N6=루트 앵커 · N7=셸 변수 정의-사용 · N8=목차 앵커 · N9=cross-file § 앵커 · N10=structured-output strict · N11=경량 경로 검증 계약 · N12=`/sc:` 네임스페이스 · N13=memory 필드 재도입 금지 · N14=빈 mktemp 치환 cd · N15=상대 Markdown 링크 · 앵커 해소(경로는 문서 폴더 기준) |
 
 > ⛔ **항목 목록의 SSOT는 `scripts/lint_contracts.py --list`다.** 위 표는 *실패 시 조치*만 담고 항목 정의를 재정의하지 않는다.

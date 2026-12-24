@@ -108,7 +108,7 @@ GOOD: "D2 이전 코드 [verified: git show <sha>^:{file}] — `.catch { _ in }`
 - 외부 판정 인용 + 원문/출처 태그 없음
 - 진단 · 지연 · 실패의 원인 서술 + 원인을 되돌린 대조군 1회 또는 그 구간 원기록 1건 이상의 인용 없음 — 조치가 통한 것은 원인의 증거가 아니고, 기록에 사유가 없으면 '사유는 기록에 없다' 로 적는다(F-087 · F-680)
 
-**Fail-Closed**: `memory-curator` 로드나 `system-reminders` T6/T7 발동 여부와 무관하게, Lead는 답변 생성 직전 위 표현 검출 → 실측 또는 `[미검증]` 태그 의무화.
+**Fail-Closed**: `system-reminders` T6/T7 발동 여부와 무관하게, Lead는 답변 생성 직전 위 표현 검출 → 실측 또는 `[미검증]` 태그 의무화.
 
 ### 복합 오류 (Compound Fallacy) — 엣지 케이스
 
@@ -134,7 +134,7 @@ GOOD: "public 싱글톤 → 다중 접근 가정" + "클라이언트/서버/대�
 - 지시된 작업의 논리적 완결을 위해 필수
 - 리터럴 범위 밖이지만 같은 의도 범위 안
 - 빠지면 dead code / 불일관성 / 빌드 경고가 남음
-- **정책**: 사용자 확인 후 포함 (status: `needs_user_confirmation` → `approved`)
+- **정책**: 포함하고 완료 보고에 적는다(status: `approved`). 공개 표면을 바꾸거나 승인된 범위를 넓히면 먼저 묻는다(status: `needs_user_confirmation`)
 
 판별: "이것 없이 '완료'라고 할 수 있는가?" → **No**이면 실행 함의
 
@@ -152,7 +152,6 @@ GOOD: "public 싱글톤 → 다중 접근 가정" + "클라이언트/서버/대�
 ### 경계 판단
 
 - 의심스러우면 **관찰 함의로 분류** (과잉 실행 방지)
-- 함의 확신 불가 → **AskUserQuestion** (임의 판단 금지 원칙)
 - 함의 2건+ 확인 필요 → 일괄 보고 (개별 질문 남발 금지)
 
 ---
@@ -175,7 +174,7 @@ GOOD: "public 싱글톤 → 다중 접근 가정" + "클라이언트/서버/대�
              → 발견 시 [함의-B] 형식 기록. 실행 금지. 보고 상한: 최대 2건.
 [Q-SCOPE]     "안전/OK" 결론의 범위가 질문 전체를 커버하는가?
              → 같은 객체의 다른 메서드, 다른 이해관계자(클라이언트/서버)를 분석했는가?
-             → "이 결론이 다루지 않는 측면은?" 명시. 빈 답변 = 분석 부족 의심.
+             → "이 결론이 다루지 않는 측면은?" 을 적는다. 없으면 무엇을 보고 없다고 했는지 적는다.
              → "측정했다/확인했다/스모크로 쟀다/하면 된다" 도 같은 결론이다 — 측정이 덮은 칸(대상 종류·언어 × 환경·켜진 서버 × 받는 쪽, 안내 문장이면 설치 꼴·명령 순서·도구 판·시작 상태)을 같은 문장에 적고, 사용자가 실제로 쓰는 칸과 다르면 그 차이를 붙인다 (F-659 · F-674)
 [Q-INHERENT]  이 판단은 본질적 속성인가, 현재 조건인가?
              → "현재 N곳/현재 단일 스레드/현재 사용하지 않음" = 현재 조건 (불안정)
@@ -184,7 +183,6 @@ GOOD: "public 싱글톤 → 다중 접근 가정" + "클라이언트/서버/대�
 [Q-COVERAGE]  분석 범위가 "전체/모든/생태계/전수"이거나 보고 · 승인 질문 선택지가 전수/카운트/부정 주장("~뿐"/"N곳"/"N개"/"나머지는"/"전부")을 포함하거나 비율 주장(%·오류율·recall — 같은 문장에 N/M 병기)을 하는데, 실제로 전체를 다뤘는가? (canonical: cross-validation.md §Coverage Gate 트리거 — ⛔ 어휘 9개 + 비율 주장 전부 canonical과 동기)
              → Glob/find 결과 N개 중 분석한 M개. M/N < 100%면 누락 목록 명시.
              → 근거 명령에 head/tail 잘림이 있으면 전수 주장 금지 — wc -l 재실행.
-             → "분석하지 않은 영역"이 빈 목록이면 분석 부족 의심.
 [Q-NEGATIVE]  "0건/부재/전부"를 결론으로 쓰는가? → 도구가 작동함을 먼저 증명(positive control) + exit code 판정 포함 + 다중 대상이면 라벨 (canonical: cross-validation.md §Negative-Result Gate)
 ```
 
@@ -196,12 +194,12 @@ plan 출력에 포함하여 code→review까지 cross-phase 전달.
 
 | ID | Type | Trigger | Locus | Reason | Policy | Status |
 |----|------|---------|-------|--------|--------|--------|
-| IMP-1 | exec | DI 제거 | CheckoutBuilder.override init | DI를 위해 추가된 구조 | confirm | pending |
+| IMP-1 | exec | DI 제거 | CheckoutBuilder.override init | DI를 위해 추가된 구조 | include | approved |
 | IMP-2 | obs | 작업 중 발견 | CouponUseCase.maxRetries | caller 주입 = DIP 위반 | report | report_only |
 
-- **exec** 항목: plan의 Step에 명시. code에서 승인 후 구현. review에서 누락 검증.
+- **exec** 항목: plan의 Step에 명시. code에서 구현. review에서 누락 검증.
 - **obs** 항목: plan의 별도 "관찰 사항" 섹션. code에서 수정 금지. review에서 보고 존재 확인.
-- Status: `pending` → `approved` (사용자 확인) / `dismissed` (사용자 거부) / `report_only` (관찰)
+- Status: `approved` (포함) / `needs_user_confirmation` (공개 표면 · 범위 확대 — 묻는다) / `dismissed` (사용자 거부) / `report_only` (관찰)
 
 ---
 
@@ -215,7 +213,7 @@ plan 출력에 포함하여 code→review까지 cross-phase 전달.
 목적 코드: {파일:심볼}
 함의 이유: "{지시}"가 완료되면 이 코드의 존재 이유({이유})가 해소됨.
 제안 행동: {삭제/수정} 필요
-포함 여부: 사용자 확인 요청
+포함 여부: 포함했다 | 묻는다 — {공개 표면 · 범위 확대 가운데 무엇}
 ```
 
 ### [함의-B] 관찰 함의
