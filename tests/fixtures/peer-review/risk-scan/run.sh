@@ -4,15 +4,15 @@
 # ⛔ 눈으로 보지 않는다. 표를 읽고 "맞네" 하는 것은 판정이 아니다 —
 #    다음 사람이 같은 표를 다시 읽어야 하고, 기대값이 어디에도 고정되지 않는다.
 #
-# 비교 키: risk · added_lines · tier_delta · files · removed_paths · categories · runtime_axes · doc_contract_deleted · plugin_refs ·
+# 비교 키: risk · added_lines · files · removed_paths · categories · runtime_axes · doc_contract_deleted · plugin_refs ·
 #   convention_deviations · pr_tests — 셀의 expected 에 적힌 키만 본다. 셀 이름 폴더 `<셀>.head/` 가 있으면 `--head` 로 넘긴다(F-516 형제 대조).
 #   셀의 `env`({이름: 값})는 그 셀의 risk_scan 실행에만 더한다(관점 축 프로젝트 토큰 env — F-083). 셀에 env 가 없으면 FZ_RISK_* 는 비운다.
 #   셀의 `convention_md_has`(문자열 목록)는 `--convention-md` 산출(렌즈가 읽는 evidence-convention.md)에 각 문자열이 있어야 한다(F-516).
 #   셀의 `detail_net`({카테고리: net_tokens})는 그 카테고리의 토큰별 순변화를 본다 — categories 만 보면 어느 갈래가 걸렸는지 모른다(F-083).
 #   removed_paths = 삭제 행이 1줄 이상 귀속된 경로(정렬). --json 출력에 없는 값이라 risk_scan.py 를 모듈로 읽어
 #   added_lines_by_file 의 removed 키를 본다(F-381 — 수정 전 트리는 삭제 파일을 '/dev/null' 한 키로 모았다).
-# 셀 tier-rerun-keeps-convention(F-909): gather 처럼 --head 로 risk.json 을 쓴 작업 폴더에서 modules/peer-review-tiers.md 자동 선택 bash 의
-#   risk_scan 재실행 줄(`if ! python3 … risk_scan.py` ~ 그 `fi`)을 문서에서 뽑아 그대로 돌린 뒤 risk.json 의 convention_deviations 가 남아 있어야 한다
+# 셀 risk-json-single-writer(F-909): risk.json 을 쓰는 곳은 gather.sh 하나이고 그 호출은 --head 를 넘긴다. 문서가 --head 없이 다시 쓰면
+#   convention_deviations 가 지워진다 — 그래서 peer-review 문서(SKILL · modules)에 risk.json 을 쓰는 줄이 0 이어야 한다
 #   (gather 값과 같음). --head 를 빼고 다시 돌리면 그 키가 사라진다 — 문서 줄을 되돌린 기준이 FAIL
 # usage: run.sh [--tree <플러그인 트리>]   그 트리의 risk_scan.py 를 이 폴더의 expected.json · patch 로 판정한다
 #        (기본: 이 fixture 가 든 트리 — health-check 는 인자 없이 부른다)
@@ -38,7 +38,7 @@ command -v python3 >/dev/null 2>&1 || { echo "PREP  python3 부재"; exit 3; }
 [ -f "$EXPECTED" ] || { echo "PREP  expected.json 이 없다"; exit 3; }
 
 out="$(PYTHONDONTWRITEBYTECODE=1 python3 -B - "$SCAN" "$EXPECTED" "$HERE" 2>&1 <<'PY'
-import importlib.util, json, os, shutil, subprocess, sys, tempfile, traceback
+import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, traceback
 
 
 def _crash(*exc):   # 단언기 고장은 3 — 미처리 예외의 기본 exit 1 은 '불일치' 와 구별되지 않는다
@@ -51,7 +51,7 @@ sys.excepthook = _crash
 sys.dont_write_bytecode = True
 scan, expected_path, here = sys.argv[1], sys.argv[2], sys.argv[3]
 cases = json.load(open(expected_path, encoding="utf-8"))["cases"]
-KEYS = ("risk", "added_lines", "tier_delta", "files", "removed_paths", "categories", "runtime_axes", "doc_contract_deleted",
+KEYS = ("risk", "added_lines", "files", "removed_paths", "categories", "runtime_axes", "doc_contract_deleted",
         "plugin_refs", "convention_deviations", "pr_tests")
 BASE_ENV = {k: v for k, v in os.environ.items() if not k.startswith("FZ_RISK_")}   # 사용자 셸의 토큰 env 가 셀 판정을 바꾸지 않게
 
@@ -108,41 +108,22 @@ try:
         else:
             print("PASS  %-32s risk=%d added=%d" % (name, got["risk"], got["added_lines"]))
 
-    # ── tier-rerun-keeps-convention (F-909) — Tier 결정 bash 가 gather 의 risk.json 을 다시 쓸 때 --head 를 넘기는가 ──
+    # ── risk-json-single-writer (F-909) — risk.json 을 쓰는 곳이 gather.sh 하나이고 그 호출이 --head 를 넘기는가 ──
     tree = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(scan)))))
-    doc = os.path.join(tree, "modules", "peer-review-tiers.md")
-    lines = open(doc, encoding="utf-8").read().splitlines() if os.path.isfile(doc) else []
-    start = next((k for k, ln in enumerate(lines) if ln.lstrip().startswith("if ! python3") and "risk_scan.py" in ln), None)
-    end = next((k for k in range((start or 0) + 1, len(lines)) if lines[k].strip() == "fi"), None) if start is not None else None
-    if start is None or end is None:
-        raise Prep("tier-rerun: %s 에서 risk_scan 재실행 줄을 찾지 못했다" % doc)
-    block = "\n".join(lines[start:end + 1])
-    src = "f516-convention-deviation-collected"
-    wd = os.path.join(tmp, "tier-rerun-wd")
-    os.makedirs(wd)
-    shutil.copy(os.path.join(here, src + ".patch"), os.path.join(wd, "diff.patch"))
-    shutil.copytree(os.path.join(here, src + ".head"), os.path.join(wd, "head"))
-    conv_md = os.path.join(wd, "evidence-convention.md")
-    g = subprocess.run([sys.executable, "-B", scan, os.path.join(wd, "diff.patch"), "--json", "--head", os.path.join(wd, "head"),
-                        "--convention-md", conv_md], capture_output=True, text=True, env=BASE_ENV)   # gather.sh 와 같은 인자
-    if g.returncode != 0:
-        raise Prep("tier-rerun: gather 꼴 risk_scan exit %d" % g.returncode)
-    open(os.path.join(wd, "risk.json"), "w", encoding="utf-8").write(g.stdout)
-    before = json.loads(g.stdout).get("convention_deviations")
-    md_before = open(conv_md, encoding="utf-8").read()
-    if not before:
-        raise Prep("tier-rerun: 전제 불성립 — gather 꼴 risk.json 에 convention_deviations 가 비었다")
-    t = subprocess.run(["bash", "-c", block], capture_output=True, text=True, env=dict(BASE_ENV, FZ_PLUGIN_ROOT=tree, WORK_DIR=wd))
-    try:
-        after = json.load(open(os.path.join(wd, "risk.json"), encoding="utf-8")).get("convention_deviations", "키 없음")
-    except (OSError, ValueError):
-        after = "risk.json 없음 · 판독 불가"
-    md_kept = os.path.isfile(conv_md) and open(conv_md, encoding="utf-8").read() == md_before
-    if t.returncode == 0 and after == before and md_kept:
-        print("PASS  %-32s convention_deviations %d행 유지 · evidence-convention.md 그대로" % ("tier-rerun-keeps-convention", len(before)))
+    gather = os.path.join(os.path.dirname(os.path.abspath(scan)), "gather.sh")
+    calls = [ln for ln in open(gather, encoding="utf-8") if "risk_scan.py" in ln and ln.lstrip().startswith("python3")] if os.path.isfile(gather) else []
+    if not calls:
+        raise Prep("risk-json-single-writer: gather.sh 에서 risk_scan 호출 줄을 찾지 못했다")
+    mods = os.path.join(tree, "modules")
+    docs = [os.path.join(tree, "skills", "fz-peer-review", "SKILL.md")] + sorted(
+        os.path.join(mods, f) for f in os.listdir(mods) if f.startswith("peer-review") and f.endswith(".md"))
+    writes = ["%s:%d" % (os.path.basename(d), n) for d in docs for n, ln in enumerate(open(d, encoding="utf-8"), 1)
+              if re.search(r">\s*\S*risk\.json", ln)]
+    if all("--head" in ln for ln in calls) and not writes:
+        print("PASS  %-32s gather 호출 %d줄이 --head 를 넘긴다 · 문서 %d개에 다시 쓰는 줄 0" % ("risk-json-single-writer", len(calls), len(docs)))
     else:
-        print("FAIL  %-32s 재실행 exit %d · convention_deviations: %s · evidence-convention.md 유지 %s"
-              % ("tier-rerun-keeps-convention", t.returncode, "같음" if after == before else str(after)[:80], md_kept)); fail += 1
+        print("FAIL  %-32s --head 없는 gather 호출 %d · 문서가 다시 쓰는 줄 %s"
+              % ("risk-json-single-writer", sum("--head" not in ln for ln in calls), writes)); fail += 1
     total = len(cases) + 1
 except Prep as e:
     print("PREP  %s" % e)

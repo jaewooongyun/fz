@@ -102,7 +102,7 @@ EOF
 > **C4 원칙**: Claude의 중간 작업물(계획 텍스트)을 전달하지 않는다. 요구사항만 공유.
 > **비교**: 결과는 JSON 한 객체다(`gpt-skills/fz-planner` 출력 형식 — `status` · `steps` · `riskMatrix` · `divergencePoints` · `projectRules`). `status` 가 `rejected` 면 계획이 아니다 — `reason` 을 보고 입력을 고친다. 차이표는 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {workflow-result.json} --gpt "$PLAN_FILE"` 로 만든다
 
-## independent-plan · independent-review -- 격리 첫 패스 (fz-peer-review · fz-plan light · full · fz-modernize full 기본 · fz-review 는 opt-in `--gpt-independent`)
+## independent-plan · independent-review -- 격리 첫 패스 (fz-peer-review · fz-plan · fz-modernize 기본 · fz-review 는 opt-in `--gpt-independent`)
 
 Claude 결과와 독립인 첫 패스를 강제 격리 아래에서 돌린다. 규약은 `modules/cross-validation.md` § 독립 첫 패스.
 
@@ -118,7 +118,7 @@ FZ_GPT_ARTIFACT="${ARTIFACT:?호출자의 산출물 계열 — fz-plan: plan · 
 - 역할 본문은 격리 사본 `gpt-skills/fz-planner` · `fz-reviewer` 를 래퍼 `--inject-skill` 로 넣는다. 모델·effort 기본값은 없다 — `--model` · `--effort` 를 주지 않으면 Lead 세션 선택 > 격리 config(실제 config 의 모델 관련 키 사본) 순이다(`modules/gpt-strategy.md` § 모델·effort 선택)
 - 하위 에이전트 — 격리 config 에 `[agents] enabled = false` 를 늘 넣어 spawn 도구를 끈다(F-436 — CLI 0.159.2 exec · resume 실측 `multi_agent_version: disabled`). 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
 - `--repo` 는 격리 폴더 안으로 복제하고 그 사본이 작업 폴더다 — 사본의 `.claude` · `.fz-work`(링크면 사본 안 대상도)와 `--deny` 는 막는다. 그 `.claude` · `.fz-work` 아래 파일 · 폴더를 입력으로 넘기면 exit 15 다(복사된 입력은 권한 프로필이 보지 못한다). review 의 `head/` 는 `skills/fz-peer-review/scripts/gather.sh` 가 만든다
-- `--deny "$WORK_DIR"` 는 늘 준다 — 작업 폴더가 `--repo` 안이면 저장소 사본에 함께 들어가므로 그 자리를 막는다. env `FZ_WORK_DIR` 과 같은 폴더면 사본을 따로 만들어 첫 패스에는 막아 두고 `verify-cross` 가 연다. 격리 폴더와 도구 뿌리 밖은 허용 목록이라 처음부터 읽히지 않는다. 작업 폴더가 없으면(`/fz` plan-parallel 의 SOLO 한 단계 등) `--out-dir` · `--deny` 둘 다 임시 폴더(`mktemp -d`) 하나를 쓴다 — 빈 `--deny ""` 는 정문이 exit 10 으로 거부한다
+- `--deny "$WORK_DIR"` 는 늘 준다 — 작업 폴더가 `--repo` 안이면 저장소 사본에 함께 들어가므로 그 자리를 막는다. env `FZ_WORK_DIR` 과 같은 폴더면 사본을 따로 만들어 첫 패스에는 막아 두고 `verify-cross` 가 연다. 격리 폴더와 도구 뿌리 밖은 허용 목록이라 처음부터 읽히지 않는다. 작업 폴더가 없으면(`/fz` plan-parallel 등) `--out-dir` · `--deny` 둘 다 임시 폴더(`mktemp -d`) 하나를 쓴다 — 빈 `--deny ""` 는 정문이 exit 10 으로 거부한다
 - `--rules-index` 는 지침 **원문 색인**이다(`extract_project_rules.py` 출력 — `modules/project-rules.md`). ⛔ 규칙 레코드(`projectRulesPath`)를 넘기면 런처가 모양으로 판별해 exit 11 로 거부한다 — Claude 의 해석이 GPT 첫 패스의 원문이 되기 때문이다
 - fz-peer-review 는 같은 입력에 `--evidence-root "$WORK_DIR" --tier N` 을 더해 kind `peer-independent-review` 로 부른다(`gpt-call.sh peer-independent-review`) — 정문이 GPT 전에 근거 폴더 결속(tier.txt Tier == `--tier` · `--diff` 바이트 == 폴더의 `review-surface.patch` · 없으면 `diff.patch` · `--requirement` 바이트 == 폴더의 `review-perspective.md` — 이것은 resolve 단계가 먼저 본다 · 다르거나 그 파일이 없으면 10 · 못 읽으면 11)과 `check_evidence_slots.py --tier`(브리프 결속 포함)를 보고, 어긋나면 CLI 를 부르지 않는다(10 · 11 · F-646). 근거 폴더는 정문이 런처 `--deny` 로 넣는다. `--repo` 는 gather 가 만든 PR head 고정 트리(`$WORK_DIR/pr-tree.txt` 한 줄)다 — 작업 트리는 PR head 가 아닐 수 있다 · 그 트리의 `AI` · `docs` 폴더는 `--deny` 로 막는다(팀 지침 문서 미투입 · 있는 폴더만 — 없는 폴더는 11) · 트리는 WORK_DIR 밖이다(안이면 `--deny "$WORK_DIR"` 에 같이 막힌다 · gather 가 확인한다 · F-785)
 - `$REVIEW_DIFF` 는 `review-surface.patch`(gather 가 중복 커밋을 뺀 patch)가 있으면 그것, 없으면 `diff.patch` 다 — Claude 렌즈의 1차 리뷰 대상과 같아야 두 패스가 같은 범위를 본다. 병합 `--diff` 도 이 파일이다. `head/` 는 그대로 쓴다(표면의 상위 집합이다)
@@ -126,18 +126,18 @@ FZ_GPT_ARTIFACT="${ARTIFACT:?호출자의 산출물 계열 — fz-plan: plan · 
 - peer-independent-review 의 `--requirement` 는 `$WORK_DIR/review-perspective.md` 다(필수) — 원문 복사 절만(`## 요청 원문` · `## 수용 기준` · `## 리뷰 요청 관점` · `## 목표 구조` · Lead 요약 · `requirements.md` 전문 금지 · 쓰는 법은 `skills/fz-peer-review/SKILL.md` Gather 5.5 브리프)이라 위 금지와 어긋나지 않는다. Claude 렌즈가 받는 관점과 같은 바이트여야 정문을 지난다(F-762)
 - 산출: `.json` · `.md` · `.audit.json`(rollout 수 · spawn 수 · 격리 적용 · 적중) · `.rollouts/`
 - exit: 0 성공 · 10 사용법 · 같은 --out 동시 실행 · 11 사전조건 · 12~14 래퍼 측정 실패(14 는 6축 후검사도) · 15 오염 · 16 시간 초과 · 17 planner 거부 — ⛔ 10~17 은 결과 0건이 아니다. 18 은 GPT 미사용(실패 아님 · 감사 `"gptOff"`) — `modules/gpt-strategy.md` § GPT 미사용
-- 횟수: independent-plan 재호출 상한 · 세지 않는 출구(실패 · exit 18) · 넘칠 때의 정문 exit 19 는 정본 `modules/cross-validation.md` § 재검증 라운드 상한 — 호출 줄의 `ARTIFACT` 는 호출자의 산출물 계열이다(fz-plan `plan` · fz-modernize `guide-plan` — 비면 가드가 멈춘다) · exit 19 면 다시 띄우지 않는다(처리는 호출 스킬 — fz-plan 실행 절차 2.7 · fz-modernize Phase 3 1.5)
+- 횟수: independent-plan 재호출 상한 · 세지 않는 출구(실패 · exit 18) · 넘칠 때의 정문 exit 19 는 정본 `modules/cross-validation.md` § 재검증 라운드 상한 — 호출 줄의 `ARTIFACT` 는 호출자의 산출물 계열이다(fz-plan `plan` · fz-modernize `guide-plan` — 비면 가드가 멈춘다) · exit 19 면 다시 띄우지 않는다(처리는 호출 스킬 — fz-plan § 1a · fz-modernize Phase 3 1.5)
 - ⛔ 옵션을 켜지 않으면 위 `plan` 서브커맨드 경로가 그대로다
 
 ### review — Lead 순서
 
 fz-peer-review(기본 실행)와 fz-review(`--gpt-independent` · 기본 off)가 함께 쓰는 정본이다. 두 스킬과 Tier 표는 이 절을 가리킨다.
 
-1. **Workflow 직전에** 런처를 `run_in_background` 로 띄운다 — 두 패스가 동시에 돈다. GPT 는 허용 입력만 받아 Claude 산출을 보지 않는다
-2. 입력을 나눠 준다 — 규칙 레코드(`projectRulesPath`)는 Workflow args 에만, 지침 원문 색인은 런처 `--rules-index` 에만 준다(같은 파일이 아니다 — 위 bullet). fz-review 는 Workflow args 에 `locatedFindings: true` 를 함께 준다 — 위치 필드(`line_range`)가 없는 Claude 발견은 병합에서 GPT 의 같은 지적과 묶이지 않는다
+1. **Claude 쪽 검토를 시작하기 직전에** 런처를 `run_in_background` 로 띄운다 — 두 패스가 동시에 돈다. GPT 는 허용 입력만 받아 Claude 산출을 보지 않는다
+2. 입력을 나눠 준다 — 규칙 레코드(`projectRulesPath`)는 Claude 쪽에만, 지침 원문 색인은 런처 `--rules-index` 에만 준다(같은 파일이 아니다 — 위 bullet). Claude 발견에는 위치 필드(`line_range`)를 적는다 — 없으면 병합에서 GPT 의 같은 지적과 묶이지 않는다
 3. ⛔ GPT 팔이 끝나기 전에는 대상 트리를 고치지 않는다 — 감사(`.audit.json` 의 `inputs`)가 GPT 가 본 diff 의 sha256 을 남기고, 병합이 `--diff` 와 대조해 다르면 stale 로 거부한다
-4. 두 패스가 끝나면 병합한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {Workflow 반환 JSON} --gpt {out-dir}/gpt-{run}.json --diff {런처 --diff 와 같은 파일}`(fz-peer-review 는 Workflow 반환을 `{WORK_DIR}/workflow-result.json` 에 그대로 저장해 넘기고 `--repo {git 루트} --sha {target sha}` · 못 읽으면 `--tree` 를 더한다 — 없으면 hunk 밖 인용을 head 에서 대조하지 못한다). 옆 파일(`.contaminated` · `.audit.json`)이 오염 · 실패 · stale 을 말하면 exit 1(거부)이다. 런처가 10~17 로 끝났으면 `--gpt` 대신 `--gpt-unavailable "exit {n} — {note}"` 로, 18(GPT 미사용)이면 `--gpt-unavailable "GPT 미사용 — <사유>"` 로 부른다(사유 = `GPT-OFF:` 줄 · `modules/gpt-strategy.md` § GPT 미사용). Tier 1(Workflow 없음)은 Lead 발견을 `{"issues": [{id, severity, file, line_range, discoveryAxis, title, evidence}], "observations": [{id, file, line_range, what, reason}]}` 로 `{WORK_DIR}/review/lead-findings.json` 에 써서 `--claude` 로 준다(`observations` = 기존 스레드를 읽기 전에 Lead 가 기각한 관찰 — 병합본에 exclude 후보로 남는다 · F-643) — evidence 는 diff 원문을 백틱으로 인용한다(병합이 그 hunk 에서 다시 찾는다 · 계약은 `review_merge.py` 머리말 입력 계약)
-5. 병합 결과가 기존 GPT 리뷰 호출(fz-review Phase 5 [병렬 2] · fz-peer-review GPT challenger)을 대신한다 — 두 번 부르지 않는다. Tier 3 GPT DA 는 병합 뒤 한 번이다
+4. 두 패스가 끝나면 병합한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {Claude 발견 JSON} --gpt {out-dir}/gpt-{run}.json --diff {런처 --diff 와 같은 파일}`(fz-peer-review 의 깊은 실행은 Workflow 반환을 `{WORK_DIR}/workflow-result.json` 에 그대로 저장해 넘기고 `--repo {git 루트} --sha {target sha}` · 못 읽으면 `--tree` 를 더한다 — 없으면 hunk 밖 인용을 head 에서 대조하지 못한다). 옆 파일(`.contaminated` · `.audit.json`)이 오염 · 실패 · stale 을 말하면 exit 1(거부)이다. 런처가 10~17 로 끝났으면 `--gpt` 대신 `--gpt-unavailable "exit {n} — {note}"` 로, 18(GPT 미사용)이면 `--gpt-unavailable "GPT 미사용 — <사유>"` 로 부른다(사유 = `GPT-OFF:` 줄 · `modules/gpt-strategy.md` § GPT 미사용). Workflow 가 없으면(fz-review · fz-peer-review Tier 1) Lead 발견을 `{"issues": [{id, severity, file, line_range, discoveryAxis, title, evidence}], "observations": [{id, file, line_range, what, reason}]}` 로 `{WORK_DIR}/review/lead-findings.json` 에 써서 `--claude` 로 준다(`observations` = 기존 스레드를 읽기 전에 Lead 가 기각한 관찰 — 병합본에 exclude 후보로 남는다 · F-643) — evidence 는 diff 원문을 백틱으로 인용한다(병합이 그 hunk 에서 다시 찾는다 · 계약은 `review_merge.py` 머리말 입력 계약)
+5. 병합 결과가 기존 GPT 리뷰 호출(fz-review 의 코드 눈 · fz-peer-review GPT challenger)을 대신한다 — 두 번 부르지 않는다. Tier 3 GPT DA 는 병합 뒤 한 번이다
 - 경로는 **플러그인 루트 기준**이다 — `FZ_PLUGIN_ROOT` 는 `scripts/resolve-plugin-root.sh` 로 푼다(상대 경로는 대상 레포에서 조용히 빗나간다)
 
 ## micro-eval -- 단일 주장 독립 재평가 (Claim-Type 라우팅)
@@ -171,8 +171,8 @@ Full verify/validate보다 **경량** — 수백 토큰 단위 호출이다.
 | 스킬 | 사용 서브커맨드 |
 |------|----------------|
 | (자동 배선 없음) | final — 사람이 `/fz-gpt final` 로 부를 때만 |
-| /fz-plan | 2.7 → independent-plan (light · full 기본 · `--no-gpt-independent` 로 끈다), micro-eval (claim 재평가) |
-| /fz-modernize | full Phase 3 1.5 → independent-plan (초안과 동시 · 실패 · 거부면 Phase 4 modernize-verify) |
+| /fz-plan | 1a → independent-plan (기본 · `--no-gpt-independent` 로 끈다), micro-eval (claim 재평가) |
+| /fz-modernize | Phase 3 1.5 → independent-plan (초안과 동시 · 실패 · 거부면 Phase 4 modernize-verify) |
 | /fz (drift-check · `modules/pipelines.md` §15) | drift (전체 스캔) |
 | /fz | (plan-parallel · pipelines §16) → independent-plan (격리 첫 패스 · 작업 폴더(없으면 임시 폴더) deny) |
 

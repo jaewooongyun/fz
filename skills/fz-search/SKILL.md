@@ -51,7 +51,7 @@ metadata:
 
 ## Prerequisites
 
-- 교차 검증 모드(Workflow pilot)는 네이티브 Workflow 도구 가용 환경 필요 — 미가용 시 기본 모드(순차) 폴백
+- 교차 검증(`--deep`)은 네이티브 Workflow 도구가 있어야 한다 — 없으면 순차로 하고 알린다
 
 ## 모듈 참조
 
@@ -80,7 +80,7 @@ metadata:
 
 > 참조: `modules/context-artifacts.md` → "Work Dir Resolution" 섹션
 
-**Phase 1 시작 전에 반드시 실행:**
+**다른 단계보다 먼저 실행한다:**
 
 1. 인자에서 `[A-Z]{2,6}-\d{2,5}` 패턴 추출
 2. 패턴 있으면 → `{CWD}/{TICKET}/` 폴더 + index.md 생성 (없으면) + WORK_DIR 설정
@@ -88,8 +88,7 @@ metadata:
 4. ⛔ **선택 도구 상태**: 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`
 
 ### Gate 0: Work Dir Ready
-- [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 — 정본 § Work Dir Resolution)
-- [ ] WORK_DIR 결정됨? (티켓 폴더 경로 / NOTASK 경로 / 저장 없이 진행)
+- [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] index.md 존재 확인 완료? (없으면 생성)
 
 ---
@@ -243,17 +242,17 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 
 ---
 
-## 병렬 교차 검증 (`--deep` 모드 — Workflow 오케스트레이션 pilot)
+## 병렬 교차 검증 (`--deep`)
 
 > Cross-Verify 패턴은 `workflows/search-cross-verify.js` 가 평탄화 구현한다.
 > 스크립트: `workflows/search-cross-verify.js` (플러그인 루트 상대) — agents/의 search-symbolic·search-pattern·**plan-structure** 정의를 agentType(`fz:`)으로 재사용. 규약: `guides/skill-authoring.md` §12.
-> **모델 배정**: Stage 1·2는 `search-*`(sonnet 성격 — retrieval·breadth), **Stage 3 병합은 `plan-structure` 렌즈 + `fable`** — 3-Tier 정책의 *수렴 merge* 판단 지점 3곳 중 하나다(`scripts/lint-model-explicit.sh`의 `fable=3`에 계상).
+> **모델 배정**: Stage 1·2는 `search-*`(sonnet 성격 — retrieval·breadth), **Stage 3 병합은 `plan-structure` 렌즈 + `fable`** — `workflows/*.js` 에서 fable 을 쓰는 유일한 자리다(`scripts/lint-model-explicit.sh` 의 `EXPECTED_FABLE` 이 센다).
 
 ### 실행 절차 (Lead)
 
-1. **args 조립**: `query`=탐색 질의 원문 / `codeContext`=탐색 허용 범위(경로·디렉토리 — 명시적으로 한정) / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort) — `--deep` 은 명시 opt-in 이라 모드 질문은 없다
-1.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
-2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
+1. **args 조립**: `query`=탐색 질의 원문 / `codeContext`=탐색 허용 범위(경로·디렉토리 — 명시적으로 한정) / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort)
+1.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
+2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — ⛔ 거부 시 Lead 단독 전환 아님: `guides/skill-authoring.md` §12 우회 계약
    - Stage 1 독립 병렬(symbolic+pattern, 피어 미주입) → Stage 2 교차(FP 판정+보완) → **Stage 3 병합(`fable` — 수렴 merge 판단 지점)** → 등급은 스크립트 binary 규칙. 총 5-call
 3. **반환 처리**: `mode:'workflow'` → results(신뢰도 포함)를 출력 형식으로 정리 / `mode:'fallback'` → ⛔ 자동 전환 아님 — `guides/skill-authoring.md` §12 판별 표로 분기(L3 `resume` 우선) · 순차 모드 강등은 L4 승인 뒤 · 사유 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록(규약: `experiment-log.md` 머리 문단)
 3.5. **심볼 팔 점검** (반환 뒤 · 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic` — 출력 낱말에 맞는 표지 `[심볼 팔: …]` 한 줄을 결과에 싣는다(낱말별 표지는 `modules/symbol-tools-audit.md` · 그 라벨의 워커가 없으면 표지 없이 판정 못 한 사실을 적는다)
@@ -303,6 +302,12 @@ Orchestrator가 Serena → Grep 순차 실행합니다.
 
 ---
 
+## ⛔ 아티팩트 기록 (항상)
+
+탐색 완료 후 결과를 기록한다.
+- 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/search/search-result.md` + `index.md` 업데이트
+- ⛔ 저장 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_citation_context.py" --transcript ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl --doc {WORK_DIR}/search/search-result.md` — 문서의 `경로:줄` 인용 중 이 세션에서 그 줄이 Read · `cat -n` · `sed -n 'A,Bp'` · `awk 'NR>=A && NR<=B'` 결과로 돌아온 적 없는 것(grep 줄로만 봤거나 안 본 것)을 `미열람` 줄로 낸다. exit 1 = 그 줄을 범위로 열어 본 뒤 고치거나 인용을 뺀다 · 2 = 미측정(통과 아님). 아티팩트를 쓰지 않았으면 보고 본문을 `--doc -` 로 넘긴다(F-1009 — grep 한 줄로 본 코드의 동작을 단정했다)
+
 ## Few-shot 예시
 
 ```
@@ -322,12 +327,6 @@ CheckoutBuilder → CheckoutInteractor → ProductUseCase → ProductRepository 
 - 간접: HomeRouter.swift (child RIB 인터페이스 변경 시)
 - 테스트: CheckoutInteractorTests.swift (Mock 업데이트 필요)
 ```
-
-### ⛔ 아티팩트 기록 (항상)
-
-탐색 완료 후 결과를 기록한다.
-- 티켓 폴더(WORK_DIR) 활성: `{WORK_DIR}/search/search-result.md` + `index.md` 업데이트
-- ⛔ 저장 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_citation_context.py" --transcript ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl --doc {WORK_DIR}/search/search-result.md` — 문서의 `경로:줄` 인용 중 이 세션에서 그 줄이 Read · `cat -n` · `sed -n 'A,Bp'` · `awk 'NR>=A && NR<=B'` 결과로 돌아온 적 없는 것(grep 줄로만 봤거나 안 본 것)을 `미열람` 줄로 낸다. exit 1 = 그 줄을 범위로 열어 본 뒤 고치거나 인용을 뺀다 · 2 = 미측정(통과 아님). 아티팩트를 쓰지 않았으면 보고 본문을 `--doc -` 로 넘긴다(F-1009 — grep 한 줄로 본 코드의 동작을 단정했다)
 
 ## Gate: Search Complete
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?

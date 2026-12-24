@@ -1,7 +1,7 @@
 ---
 name: fz-peer-review
 description: >-
-  팀원 PR 코드 리뷰. 3-Model Cross-Review + 9개 관점 독립 분석.
+  팀원 PR 코드 리뷰. Lead 와 다른 눈이 따로 읽고 합친다. --deep 이면 세 렌즈와 반론까지.
   예: 팀원 PR 리뷰해줘, 피어리뷰, PR 검토 (비사용: 자기 코드 →fz-review, PR 해설 →fz-pr-digest)
 user-invocable: true
 disable-model-invocation: true
@@ -26,26 +26,26 @@ metadata:
 
 # /fz-peer-review - 팀원 코드 피어 리뷰
 
-> **행동 원칙**: 팀원의 PR/브랜치를 3-렌즈 독립 분석 + GPT 교차검증으로 리뷰하고, Confidence Matrix 투표(적용 Tier 는 `modules/peer-review-gates.md` § MergeContract § 9)로 객관적 이슈를 도출한다. 칭찬할 건 칭찬하고, 지적할 건 근거와 대안을 함께 제시한다.
+> **행동 원칙**: 팀원의 PR/브랜치를 Lead 와 독립된 다른 눈이 각자 읽고, 두 발견을 병합 규칙(`modules/peer-review-gates.md` § MergeContract)으로 합쳐 근거 있는 이슈만 남긴다. 칭찬할 건 칭찬하고, 지적할 건 근거와 대안을 함께 제시한다.
 
 ## 개요
 
-> Gather → Analyze → Challenge → Synthesize → Deliver
+> 기본(Tier 1): Gather → Analyze → Synthesize → Curate → Deliver · `--deep`(Tier 3) 은 Analyze 뒤에 Challenge
 
 - **9개 관점**: Architecture Decision, Extensibility, Over-Engineering, Functional Decomposition, Modern API, Dependency Impact, **Refactoring Completeness**, **Concurrency Safety** (동시성 코드 포함 시), **Requirements Alignment**
-- **3-렌즈**: review-arch + review-quality + review-correctness (Tier 2/3에서 **전부 opus** — `peer-review.js`가 모델 single source) + GPT 독립 리뷰어(**Tier 1·2·3 상시** · `--no-gpt-independent` 면 challenger — SSOT는 `modules/peer-review-tiers.md` § Tier 구성 표. Tier 0은 `--gpt` 시 Tier 1 전환)
-- **Confidence Matrix**: 에이전트 투표 + Devil's Advocate로 편향 보정 (적용 Tier·산식은 `modules/peer-review-gates.md` § MergeContract § 9)
-- **모드 게이트 + Tier**: 크기·위험으로 추천 → 추천 full(큼 AND 복잡)일 때만 질문 · 그 밖은 묻지 않고 light + 통보 → light = Tier 1 · full = Tier 2 · `--deep` = Tier 3 · `--tier 0` 명시 = Tier 0 (`modules/mode-gate.md`) + 폴백 체인
+- **기본(Tier 1)**: Lead + 다른 눈 하나. 다른 눈은 GPT 독립 리뷰어이고, 끈 세션 · CLI 없음 · 실행 실패면 새 Claude 다. diff 가 구조를 바꾸면 구조 눈을 하나 더 띄운다(`modules/mode-gate.md` § 몇 명이 보나)
+- **깊은 실행(`--deep` · Tier 3)**: 3-렌즈 Workflow(review-arch + review-quality + review-correctness — 전부 opus · `peer-review.js` 가 모델 single source) + 상호 비판 + 반론. 요청할 때만 한다 — PR 이 크다고 권하거나 묻지 않는다
+- **Confidence Matrix**: 투표로 편향을 줄인다 (적용 Tier·산식은 `modules/peer-review-gates.md` § MergeContract § 9)
 
 ```bash
 /fz-peer-review 123                   # PR #123 리뷰
 /fz-peer-review feature/TKT-1234      # 브랜치 리뷰
-/fz-peer-review 123 --deep            # Cross-Critique 활성화 (추가 ~$0.5-1.5)
+/fz-peer-review 123 --deep            # 깊은 실행 — 3-렌즈 + 상호 비판 + 반론 (Tier 3)
 /fz-peer-review 123 --post            # 인라인 라인 앵커로 리뷰 게시
 /fz-peer-review 123 --no-gpt-independent # GPT 독립 첫 패스 끔 — GPT challenger 로 (기본은 켬 · --gpt-independent 는 생략 가능)
 /fz-peer-review 123 --no-render          # 렌더 끔 — 리포트·코멘트를 직접 쓴다 (기본은 켬 · --render 는 생략 가능) · Curate 도 끈다
 /fz-peer-review 123 --no-curate          # Curate 끔 — 후보를 고르지 않고 렌더한다(옛 경로)
-/fz-peer-review 123 --tier 2          # Tier 강제 지정
+/fz-peer-review 123 --tier 2          # Tier 직접 지정 (2 = 3-렌즈만 · 0 = Lead 단독)
 /fz-peer-review 123 --explain         # 리뷰 후 해설 — 기능 흐름 + 동작↔코드 1:1 (Tutor, ~20-30K)
 /fz-peer-review 123 --explain --light # 리뷰 후 해설 — Before/After 중심 (Standard, ~5-8K)
 /fz-peer-review 123 --explain --deep  # 리뷰 후 해설 — 기술 원리 + 학습 포인트 (Deep, ~10-15K)
@@ -57,25 +57,24 @@ metadata:
 
 | 입력 | 리뷰 깊이 | 해설 티어 |
 |------|----------|----------|
-| `--explain` | 기본 (모드 게이트) | `--tutor` |
-| `--explain --light` | 기본 (모드 게이트) | `--standard` |
-| `--explain --deep` | Cross-Critique 활성 | `--deep` |
-| `--deep` (explain 없음) | Cross-Critique 활성 | 해설 없음 |
+| `--explain` | 기본 (Tier 1) | `--tutor` |
+| `--explain --light` | 기본 (Tier 1) | `--standard` |
+| `--explain --deep` | 기본 (Tier 1) | `--deep` |
+| `--tier 3 --explain --deep` | 깊은 실행 (Tier 3) | `--deep` |
+| `--deep` (explain 없음) | 깊은 실행 (Tier 3) | 해설 없음 |
 
-⛔ `--explain --light`의 `--light`는 **해설만** Standard로 내린다. peer-review 자체를 경량 모드로 바꾸지 않는다
-— 리뷰 깊이는 모드 게이트(light = Tier 1 · full = Tier 2) 또는 `--tier` 로 정한다. 신호어(정본 `modules/mode-gate.md` § 신호어)는
-모드 게이트의 light 로 읽는다 — 이 자리의 `--light`(해설 Standard)와 섞이면 해설이 조용히 바뀌므로, 이 표가 유일한 판별 근거다.
+리뷰 깊이는 `--tier` 와, `--explain` 뒤에 오지 않은 `--deep` 만 정한다.
 
 ## Prerequisites
 
-- Tier 2/3 Analyze는 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 SOLO 리뷰 폴백(`mode:'fallback'`) (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
-- ⛔ **GPT 자리마다 직전**(독립 첫 패스(기본) · `--no-gpt-independent` 면 Tier 1·2·3 challenger · Tier 3 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — `ask` 면 § 모델·effort 선택의 `options` → `set` 후 다시 decide · `skip` 이면 그 자리에 `[GPT 미사용 — 사유]`(강등 · 감쇠 없음). 호출에 모델·effort 를 적지 않는다
+- Tier 2/3 Analyze는 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 Tier 1 로 하고 알린다 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
+- ⛔ **GPT 자리마다 직전**(독립 첫 패스(기본) · `--no-gpt-independent` 면 Tier 1·2·3 challenger · Tier 3 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나다. 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 가 대신한다(아래 § 새 Claude 눈). 호출에 모델·effort 를 적지 않는다
 
 ## 참조
 
 | 참조 | 용도 |
 |------|------|
-| `guides/skill-authoring.md` §12 | Workflow 규약 + **실패 복구 사다리 L1~L4** (팀 모드 정본) |
+| `guides/skill-authoring.md` §12 | Workflow 를 부르는 경우에만(Tier 2 · 3) — 규약 + **실패 복구 사다리 L1~L4** (정본) |
 | `modules/cross-validation.md` | 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
 | `modules/lead-reasoning.md` | Speculation-to-Fact Fallacy (§1.5) — 리뷰 주장 시 [verified] 태그 |
 | `modules/uncertainty-verification.md` | Default-Deny — 증거 없는 finding 차단 |
@@ -129,9 +128,9 @@ bash "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/gather.sh" \
 
 ⛔ **손으로 나눠 호출하지 않는다.** 병목은 fan-out 이 아니라 Lead 의 순차 도구 호출이다 — 결정론 구간을 한 번에 끝낸다. exit `2` 사용법 · `3` 대상 해석 실패 · `4` 수집 실패 · `6` 낡은 head(다시 fetch 하면 풀린다) — 넷 다 **산출물을 남기지 않는다**(staging 경유). ⛔ exit **`5`** 는 다르다: **base 원본 전건 실패**이고 **산출물을 남긴다**(diff 는 유효하고 origin 근거만 없다). 진행 여부는 Lead 판단, 진행하면 전 issue `origin` 을 `미지정` 으로 둔다 — 나머지 넷처럼 지우지 않는다.
 
-⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 빼고 Tier 를 재계산한다(`modules/peer-review-tiers.md` § 리뷰 표면 진단). **읽고 끝내지 않는다 — `review-surface.patch` 를 `reviewSurfacePatchPath` 로 넘긴다**(1차 리뷰 대상 · 전량 `diffPath` 는 부풀림 확인용 보조 — `modules/peer-review-workflow.md` 절차 1). 근거: `references/rationale.md` § 리뷰 표면
+⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 뺀다(`modules/peer-review-tiers.md` § 리뷰 표면 진단). **읽고 끝내지 않는다 — `review-surface.patch` 를 `reviewSurfacePatchPath` 로 넘긴다**(1차 리뷰 대상 · 전량 `diffPath` 는 부풀림 확인용 보조 — `modules/peer-review-workflow.md` 절차 1). 근거: `references/rationale.md` § 리뷰 표면
 
-⛔ 스크립트는 **원재료까지만** 만든다. `old-new-pairs`·`producer-consumer`·`caller-analysis`·`convention-samples`·`semantic-mapping` 은 Lead 가 채운다 (`modules/peer-review-tiers.md` § canonical set). ⛔ **패턴·일관성 이슈를 낼 때 `convention-samples` 를 건너뛰지 않는다** — 관례를 위반으로 판정하는 것도, 관례 이탈을 지적하는 것도 같은 N:M 카운트를 요구한다(실측: "형제 2곳이 다르다"로 적었는데 전수는 4:1이었다).
+⛔ 스크립트는 **원재료까지만** 만든다. `old-new-pairs`·`producer-consumer`·`caller-analysis`·`convention-samples`·`semantic-mapping` 은 Lead 가 채운다 (`modules/peer-review-tiers.md` § canonical set). ⛔ **패턴·일관성 이슈를 낼 때 `convention-samples` 를 건너뛰지 않는다** — 관례를 위반으로 판정하는 것도, 관례 이탈을 지적하는 것도 같은 N:M 카운트를 요구한다.
 
 ### 1.5. 요구사항 수집 → `${WORK_DIR}/requirements.md`
 
@@ -156,7 +155,7 @@ mkdir -p ${WORK_DIR}/evidence
 | 수집 대상 | 산출물 | 목적 |
 |----------|--------|------|
 | 변경 함수 old/new 페어 | `evidence/old-new-pairs.md` | origin 판정 근거 |
-| API/condition mapping atom (refactoring 시) | `evidence/semantic-mapping.md` | Mapping Layer SPOF 방어 (v4.4.0, Gate 4.4-A) |
+| API/condition mapping atom (refactoring 시) | `evidence/semantic-mapping.md` | Mapping Layer SPOF 방어 (Gate 4.4-A) |
 | Producer/Consumer 매핑 | `evidence/producer-consumer.md` | `_` destructuring, 값 출처 확인 |
 | 삭제 심볼 잔존 참조 | `evidence/deletion-verification.md` | compile break 주장 검증 |
 | base 코드 패턴 | `evidence/base-patterns.md` | regression vs pre-existing 판별 |
@@ -176,7 +175,7 @@ mkdir -p ${WORK_DIR}/evidence
 
 ### 4. ⛔ Fact + Mapping Verification Gate (Gather 완료 검증)
 
-Key Facts + **Mapping Facts** (v4.4.0)를 Analyze 전달 전에 **수집과 다른 도구로 교차 확인**. 도구 출력 잘림(grep -A 등) → 검증 없이 전달 시 전 에이전트 동일 오탐.
+Key Facts + **Mapping Facts** 를 Analyze 전달 전에 **수집과 다른 도구로 교차 확인**. 도구 출력 잘림(grep -A 등) → 검증 없이 전달 시 전 에이전트 동일 오탐.
 
 ```
 절차:
@@ -197,17 +196,9 @@ diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변�
 - diff의 After 코드가 원본과 동등한 동작을 보장하는지 검증
 - 불일치 시 리뷰 코멘트에 "transformation_deviation" 이슈 기록
 
-### 5. diff 크기별 모드 결정
+### 5.5. Tier Determination
 
-```
-DIFF_LINES=$(wc -l < ${WORK_DIR}/diff.patch)
-<500줄 → FULL_INLINE | 500-2000줄 → SUMMARY | >2000줄 → FILE_LIST_ONLY
-```
-
-### 5.5. Tier Determination (모드 게이트)
-
-> ⛔ Gather Step 5 직후 필수 실행 — 측정 → 추천(`scripts/mode_gate.py peer`) → 추천 full 일 때만 질문(그 밖은 묻지 않고 light + 통보 · 명시 인자 · 신호어 · `/fz` 명시 선택 · `--tier` 면 재지 않는다).
-> **실행 bash** (SIGNIFICANT_LINES = CHANGED − GENERATED · 위험 카테고리는 추천 근거): `modules/peer-review-tiers.md` "## 모드 선택 (측정 · 추천 · 질문)" → "### 자동 선택 실행 bash" 참조 (SSOT 단일 지점).
+`--tier N` 이면 그 Tier, `--deep` 이면 3, 둘 다 없으면 **1** 이다. 함께 주면 `--deep` 이 올린다. PR 크기로 올리지도 묻지도 않는다. **실행 bash**: `modules/peer-review-tiers.md` § Tier 선택(SSOT) — `tier.txt` 를 쓴다.
 
 상세 절차 (Tier 0/1 분기, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `run_metrics.py start` 를 따로 부르지 않는다(`modules/mode-gate.md` § 기록).
 
@@ -217,31 +208,30 @@ DIFF_LINES=$(wc -l < ${WORK_DIR}/diff.patch)
 3. `review_brief.py check` → `evidence/brief-check.json` — exit 2 = 판정 불가(⛔ 통과 아님) · 관점 · 의도 글을 고치면 다시 돈다
 4. `review_brief.py recent` → `review_brief.py snapshot` → `target-ref/` — exit 2 = 얕은 이력 · git 실패(0건이 아니다)
 
-⛔ **근거 슬롯 검사** — tier.txt 를 쓴 뒤, Analyze · GPT 독립 패스를 띄우기 **전에** 한 번 부른다. `--tier` 는 방금 정한 값을 적는다(재개 실행의 옛 tier.txt 를 믿지 않는다) · `--recommended` · `--source` 는 5.5 bash 끝 줄이 찍은 값 그대로다(출처 enum — `modules/mode-gate.md` § 기록):
+⛔ **근거 슬롯 검사** — tier.txt 를 쓴 뒤, Analyze · GPT 독립 패스를 띄우기 **전에** 한 번 부른다. `--tier` 는 방금 정한 값을 적는다(재개 실행의 옛 tier.txt 를 믿지 않는다):
 ```bash
-python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --tier {5.5 에서 정한 Tier} --recommended {추천} --source {선택 출처}
+python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --tier {5.5 에서 정한 Tier}
 ```
 exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 아님). 요구 슬롯은 `modules/peer-review-tiers.md` § Tier-Adaptive Evidence 의 ✓ 이고, `evidence/tools.md` 첫 줄(Serena 상태 · 리뷰 대상 SHA · 선택 도구 상태 — 형식 `modules/tool-status.md`)과 `caller-analysis.md` 의 `## 호출` · `## 구현` 도 본다 — 절차 `modules/evidence-collection.md`
 
 #### Few-shot
 ```
-BAD: 13줄 PR → Tier 2 Lite Team 디폴트 → ~375K tokens
-GOOD: 13줄 PR → 추천 light → Tier 1(Lead + GPT 독립 첫 패스) → Workflow 0콜
+BAD: 1,500줄 PR → 크다는 이유로 Tier 2 를 권하거나 묻는다
+GOOD: 1,500줄 PR → Tier 1(Lead + 다른 눈 · 구조 신호면 구조 눈 추가) → 사용자가 `--deep` 을 말하면 그때 Tier 3
 ```
 
 #### Gate 5.5: Tier Determined
-- [ ] CHANGED_LINES 계산 완료? (`gh pr view --json additions,deletions` 또는 `git diff --numstat`)
 - [ ] --tier 옵션 우선 적용?
-- [ ] 모드(추천 · 선택 출처)와 Tier 를 tier.txt 에 기록?
+- [ ] Tier 와 사유를 tier.txt 에 기록?
 - [ ] `check_evidence_slots.py --tier` exit 0?
 
 ## Step: Analyze (독립 리뷰, 병렬)
 
-Tier에 따라 팀 구성이 달라진다 (Tier 상세는 "4-Tier Graceful Degradation" 섹션 참조).
+Tier에 따라 누가 보는지가 달라진다 (Tier 상세는 "4-Tier Graceful Degradation" 섹션 참조).
 
 ### Tier 0/1 분기
 - **Tier 0** → `modules/peer-review-tiers.md` §Tier 0 절차로 위임. 본 SKILL.md Analyze 후속 섹션(Gate 0 / Tier 2 / Tier 3) 모두 skip.
-- **Tier 1** → `modules/peer-review-tiers.md` §Tier 1 절차로 위임 + GPT challenger 1회 (Lead Bash). Gate 0 / Tier 2 / Tier 3 시퀀스 skip. ⊕ 기본으로 challenger 자리에 독립 첫 패스(아래 절 — `--no-gpt-independent` 면 challenger)
+- **Tier 1**(기본) → `modules/peer-review-tiers.md` §Tier 1 절차로 위임 + 다른 눈 — GPT 독립 첫 패스(아래 절 · `--no-gpt-independent` 면 challenger) 또는 새 Claude 눈. Gate 0 / Tier 2 / Tier 3 시퀀스 skip.
 - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(행마다 Gate 4.9 `[관례 이탈]` · F-516) · risk.json `plugin_refs` 가 가리키는 `modules/plugin-refs.md` 항목(F-520)을 읽는다 — 읽지 않고 쓴 발견은 구조 축 · 형제 관례 · 플러그인 참조를 빠뜨린다
 - ⊕ **Lead 기각 관찰**(Tier 0/1 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` · `axisCoverage[{axis, status, note}]`(craft 6축 + §3 A~E) 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `curate/existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. Tier 0 은 GPT 가 없어도 같은 입력을 `--gpt-unavailable "Tier 0 — GPT 없음"` 으로 `--out "${WORK_DIR}/merged.json"` 에 병합한다(트리 인자 `--repo` · `--sha` 는 아래 § GPT 독립 첫 패스의 병합 줄과 같다). 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
 - **Tier 2/3** → 아래 기존 시퀀스 실행.
@@ -269,6 +259,18 @@ Tier에 따라 팀 구성이 달라진다 (Tier 상세는 "4-Tier Graceful Degra
 - ⛔ `review-perspective.md` 는 GPT 를 띄우기 전에 Lead 가 쓴다 — 원문 복사 절만(Gather 5.5 브리프 1 · `requirements.md` 전문 금지 · Claude 렌즈 `intentContext`(`intent-context.md`)와 같은 원천). 두 모델이 같은 관점을 받는다(입력 대칭 · F-762). ⛔ Claude 렌즈 발견 · Lead 가설 · 예상 결함은 넣지 않는다(InputHygiene 와 같은 금지 — 독립성). 규칙 원문이 없어도 구조 축(architecture · placement)은 판정한다 — 기준은 GPT 리뷰어 역할 스킬의 `When Project Guidelines Are Absent` 절과 `modules/project-rules.md` § 2
 - `--no-gpt-independent` 면 띄우지 않고 GPT challenger(`modules/peer-review-tiers.md` · `gpt-challenger-raw.txt`)를 쓴다 — 병합 없는 옛 경로다
 - 순서 · 거부(오염 · 실패 · stale) 규칙 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서. Tier 3 GPT DA 는 병합 뒤다
+
+### 새 Claude 눈 (Tier 1 · GPT 를 못 쓸 때 + 구조 신호)
+
+`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff "${WORK_DIR}/review-surface.patch"`(없으면 `diff.patch`)로 수를 정하고, 필요한 눈을 Lead 분석과 **동시에** 띄운다. 브리프는 `modules/mode-gate.md` § 브리프 그대로다 — 저장소 = {pr-tree.txt 경로}, 요구 = `${WORK_DIR}/review-perspective.md`.
+
+| 언제 | 눈 | 발견 id |
+|---|---|---|
+| GPT 를 쓰지 못한다 | 코드 눈 `fz:review-correctness` | `fresh:<n>` |
+| `eyes` 2 | 구조 눈 `fz:arch-lens` — GPT 를 쓴 세션에서도 | `arch:<n>` |
+
+- Lead 는 제 발견을 `lead-findings.json` 에 먼저 쓴 뒤 눈의 답을 읽는다. 눈의 발견은 위 id 로 같은 파일 `issues` 에 더한다 — `review_merge.py` 가 id 앞부분을 렌즈로 읽어 겹치면 합친다. 끝까지 본 눈은 같은 파일 `eyes` 배열에 적는다(`["fresh", "arch"]` 가운데 본 것만 — 마감 검사가 읽는다). GPT 를 못 썼으면 병합 줄은 `--gpt-unavailable "{사유}"` 다
+- 새 Claude 는 같은 계열 모델이다. 다른 모델의 확인으로 적지 않는다(표지 `[fresh-context: claude]`)
 
 ## Step: Challenge (상호 비판)
 
@@ -364,9 +366,9 @@ ${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+검증 �
 ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리 포인트
 ```
 
-⛔ **저장 직후 계약 검사** (F-530 — 생산자 두 모양 · 0건 완결 증거): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_synthesized.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1(별칭 충돌 · id 없음 · 모르는 severity)이면 고쳐 다시 저장한다. exit 2 는 통과가 아니다 — 0건이면 병합본의 `inputs`(GPT 완료 · 입력 0 · 근거 대조)와 `summary`(후보 0→0)가 있어야 한다. 후보를 손으로 뺀 0건은 0건이 아니라 Curate 의 `excluded` 처분 대상이다.
+⛔ **저장 직후 계약 검사** (F-530 — 생산자 두 모양 · 0건 완결 증거): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_synthesized.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1(별칭 충돌 · id 없음 · 모르는 severity)이면 고쳐 다시 저장한다. exit 2 는 통과가 아니다 — 0건이면 병합본의 `inputs`(다른 눈 완료 · 입력 0 · 근거 대조)와 `summary`(후보 0→0)가 있어야 한다. 후보를 손으로 뺀 0건은 0건이 아니라 Curate 의 `excluded` 처분 대상이다.
 
-⛔ **저장 직후 Gate 4.7-S 를 기계로 돌린다** (F-285 — 문서 규칙만으로는 발화하지 않았다): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_symptom_anchor.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1 이면 그 id 를 `suggestion` 으로 강등하거나 두 칸을 채운다. ⛔ exit 2 는 통과가 아니다(판정 불가). ⛔ `evidence_trace` 가 충실한 것은 통과 근거가 **아니다** — 실측 6건 모두 배선 추적은 완벽했다.
+⛔ **저장 직후 Gate 4.7-S 를 기계로 돌린다** (F-285): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_symptom_anchor.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1 이면 그 id 를 `suggestion` 으로 강등하거나 두 칸을 채운다. ⛔ exit 2 는 통과가 아니다(판정 불가). ⛔ `evidence_trace` 가 충실한 것은 통과 근거가 **아니다**.
 
 > review-index.md: Phase + Artifacts 목록 기록. Compact 감지 시 이 파일 읽어 산출물 로드 → 중단 지점 재개.
 
@@ -442,7 +444,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 
 ## 4-Tier Graceful Degradation
 
-> 참조: `modules/peer-review-tiers.md` — Tier 구성, 자동 선택, 타임아웃 + 폴백
+> 참조: `modules/peer-review-tiers.md` — Tier 구성, Tier 선택, 타임아웃 + 폴백
 
 ---
 
@@ -459,8 +461,8 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 ## Boundaries
 
 **Will**:
-- 팀원 PR/브랜치의 9개 관점 피어 리뷰
-- 3-Model Cross-Review + Confidence Matrix 투표 (적용 Tier 는 `modules/peer-review-gates.md` § MergeContract § 9)
+- 팀원 PR/브랜치 피어 리뷰
+- Lead · GPT(또는 새 Claude) 교차 + Confidence Matrix 투표 (적용 Tier 는 `modules/peer-review-gates.md` § MergeContract § 9)
 - GPT Devil's Advocate로 편향 보정
 - 인라인 라인 앵커 리뷰 게시 (`--post` — `gh api …/pulls/{N}/reviews`)
 - 4-Tier Graceful Degradation + 자동 폴백
@@ -469,10 +471,10 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 - 자기 코드 리뷰 (→ `/fz-review`)
 - GPT CLI 직접 호출 (→ 정문 `scripts/gpt-call.sh <kind>` 경유 — `modules/peer-review-tiers.md` § GPT Analyze 호출)
 - Safety/메모리/동시성 심층 분석 (→ CLAUDE.md `## Code Conventions` 위임)
-- ⛔ **standalone Agent() 호출 금지** — Gather 의 evidence 수집과 Tier 2/3 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로다.
+- ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 Tier 2/3 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로다.
 ## 에러 대응
 
-`gh auth` 실패→git 폴백, 에이전트 spawn 실패→Tier 하위 전환, **GPT 실패→(Tier 3) GPT 열을 빼고 렌즈 투표 진행 · (Tier 2) `modules/peer-review-gates.md` § MergeContract § 9 Tier 2 행 산식대로 병합 · ⛔(Tier 1) 렌즈가 없으므로 Lead 단독 = 실질 Tier 0 — `mode` 를 `solo (gpt 실패)` 로 적고 `[단일 렌즈 — 교차검증 없음]` 태그 + confidence **×0.7** 감쇠. ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 GPT 미사용이라 `solo (gpt 실패)` 강등 · ×0.7 감쇠 대상이 아니고 `[GPT 미사용 — 사유]` 만 적는다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff >2000줄→AskUserQuestion.
+`gh auth` 실패→git 폴백, 에이전트 spawn 실패→Tier 하위 전환, **GPT 실패→(Tier 3) GPT 열을 빼고 렌즈 투표 진행 · (Tier 2) `modules/peer-review-gates.md` § MergeContract § 9 Tier 2 행 산식대로 병합 · (Tier 1) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 실질 Tier 0 — `mode` 를 `solo (gpt 실패)` 로 적고 `[단일 렌즈 — 교차검증 없음]` 태그 + confidence **×0.7** 감쇠. ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff >2000줄→AskUserQuestion.
 
 ## Completion → Next
-`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 기록 `run_metrics.py end --skill fz-peer-review --work-dir "${WORK_DIR}" --status completed --gate-issues "<Gate>=<N>" …`(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).
+`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues "<Gate>=<N>" …` 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

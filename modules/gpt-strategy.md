@@ -6,7 +6,7 @@
 
 > **Authority Sources** (Cgap-1 보강, 2026-05-16):
 > - **Cross-model 검증 근거**: 자기 채점은 후하게 기운다 → 생성과 판정을 나눈다 → cross-model verify(출처 · 인용은 `modules/cross-validation.md` 근거 표)
-> - **Diff 크기 정책**: Context Rot (Chroma Research, 18 frontier models) — focused 300 tokens > unfocused 113K tokens. 이 수치를 잰 조건(입력인지 출력인지 · 실험 대상)은 원문으로 확인하지 못했다(조회 2026-11-16). Small (<2000) full diff / Medium (2000-8000) file-split / Large (>8000) key files + summary 경계는 fz 로컬 운영 휴리스틱이다 — 연구 수치에서 나온 값이 아니다
+> - **Diff 크기 정책**: Context Rot (Chroma Research, 18 frontier models) — focused 300 tokens > unfocused 113K tokens. [미검증: 잰 조건을 원문으로 확인하지 못했다] Small (<2000) full diff / Medium (2000-8000) file-split / Large (>8000) key files + summary 경계는 fz 로컬 운영 휴리스틱이다 — 연구 수치에서 나온 값이 아니다
 > - **CLI 버전**: 실제 모델은 세션 선택(없으면 `config.toml`)과 CLI 버전에 따른다 — 호출 문서는 모델을 적지 않는다(§ 모델·effort 선택). GPT CLI 모델 · 번들 기본값 전환 사실은 필요 시 `guides/llm-references.md` §1.4 에서 본다
 >   출처: https://learn.chatgpt.com/docs/changelog (구 `developers.openai.com/codex/changelog` 는 여기로 308)
 
@@ -39,7 +39,7 @@ review, final 서브커맨드에서 `--base` 브랜치가 필요합니다.
 
 **원칙**: 세션에서 GPT 를 처음 부르기 전에 모델과 effort 를 **한 번** 묻고(GPT 를 켠 이전 선택이 있으면 묻지 않고 이어 쓴다 — § 저장 `.last`), 그 값이 그 세션의 모든 GPT 호출(래퍼 · 독립 런처 · resume)에 적용된다. ⛔ 서브커맨드별 effort 는 없다 — 호출 종류에 따라 effort 를 올리거나 내리지 않는다. 묻지 않았으면 `config.toml` 그대로다(래퍼가 모델·effort 를 넘기지 않는다).
 
-GPT 교차 검증에는 자동 경량 게이트가 없다(Review Gate OFF — 품질 ROI 가 낮다) — "자동" 은 hook 이 호출마다 거는 게이트를 말한다. 스킬 절차가 Lead 에게 GPT 를 부르라고 적은 단계는 § 단계 실행 판정 정책 표의 범주(켬이면 필수 · 명시 플래그)를 따르고, **명시 호출**은 사용자가 부를 때만 도는 호출(commit · PR 전 `check` — `skills/fz/SKILL.md` § 3.4)만 뜻한다. 그 단계를 돌릴지는 모드(light · full)가 아니라 **GPT 사용 여부**로 정한다(§ GPT 미사용) — 단계 직전의 판정은 `gpt-choice.sh decide` 한 줄이다(§ 단계 실행 판정).
+GPT 교차 검증에는 자동 경량 게이트가 없다(Review Gate OFF — 품질 ROI 가 낮다) — "자동" 은 hook 이 호출마다 거는 게이트를 말한다. 스킬 절차가 Lead 에게 GPT 를 부르라고 적은 단계는 § 단계 실행 판정 정책 표의 범주(켬이면 필수 · 명시 플래그)를 따르고, **명시 호출**은 사용자가 부를 때만 도는 호출(commit · PR 전 `check` — `skills/fz/SKILL.md` § 3.3)만 뜻한다. 그 단계를 돌릴지는 **GPT 사용 여부**로 정한다(§ GPT 미사용) — 단계 직전의 판정은 `gpt-choice.sh decide` 한 줄이다(§ 단계 실행 판정).
 
 ### 결정 순서 (래퍼 한 곳)
 
@@ -71,7 +71,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get   # exit 로 분기한다 —
 |---|---|---|
 | exit 0 | 선택 있음 — stdout `model=… effort=…`. 세션 선택이 없어도 이전 선택(`.last` — § 저장)이 있고 그 모델이 지금 `options` 목록에 있으면 그 값이다(exit 3 자리에서만 — 세션 파일로 복사하고 stderr `이전 선택을 이어 쓴다` 한 줄) | 묻지 않는다(이미 선택 — 래퍼가 적용한다). 바꾸자고 하면 § 세션 중 변경 |
 | exit 0 · stdout `model=off effort=off` | GPT 미사용 — 사용자가 off 를 골랐거나, 선택이 없고 GPT CLI 가 없다(이때는 묻지 않고 off 를 기록하고 stderr 로 알린다 · 저장할 수 없는 세션이어도 off) | 묻지 않는다 — 이 세션의 GPT 단계는 § GPT 미사용 |
-| exit 3 | 선택 없음(이전 선택 `.last` 도 없거나 손상 · 그 모델이 지금 목록에 없음) | AskUserQuestion(아래 질문 형식) 후 `set`. ⛔ 질문 도구를 쓸 수 없는 실행(headless · 거부 · 오류)이면 exit 4 와 같다 — 스크립트는 그것을 알 수 없어 `FZ_AUTONOMY` 만 본다(`modules/mode-gate.md` § 언제 묻나 4) |
+| exit 3 | 선택 없음(이전 선택 `.last` 도 없거나 손상 · 그 모델이 지금 목록에 없음) | AskUserQuestion(아래 질문 형식) 후 `set`. ⛔ 질문 도구를 쓸 수 없는 실행(headless · 거부 · 오류)이면 exit 4 와 같다 — 스크립트는 그것을 알 수 없어 `FZ_AUTONOMY` 만 본다 |
 | exit 4 | 선택 없음 + 자율 모드(`FZ_AUTONOMY`) | 묻지 않는다 — config |
 | exit 5 | 저장할 수 없는 세션 — 세션 id 없음·불량 · 저장 위치를 정할 수 없음 · `FZ_GPT_CHOICE_DIR` 가 절대 경로가 아님(stderr 안내) | 묻지 않는다 — config. 사용자가 GPT 를 끄라고 하면 호출마다 `--model off`(§ GPT 미사용) |
 | exit 11 | 선택 파일 손상 | 다시 묻고 `set` 으로 덮어쓴다 |
@@ -118,7 +118,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set --model off                  
 
 `${FZ_GPT_CHOICE_DIR:-$HOME/.fz/gpt-choice}/${CLAUDE_CODE_SESSION_ID}` — 두 줄(`model=<slug|config>` · `effort=<level|config>`, off 면 두 줄 모두 `off`)이다. `set` 이 tmp+mv 로 원자 기록한다.
 
-- Claude Code `--resume` 은 같은 세션 id 를 유지한다(2026-09-30 실측: transcript `sessionId` 동일) → 선택이 유지된다
+- Claude Code `--resume` 은 같은 세션 id 를 유지한다→ 선택이 유지된다
 - `/clear` 뒤에는 세션 id 가 바뀐다(Bash · PowerShell · 훅 — MCP 서버 프로세스는 처음 id 를 유지한다) [verified: https://code.claude.com/docs/en/env-vars 2026-12-23] — 새 세션과 같이 다룬다(아래 `.last`)
 - 파일은 정리하지 않는다(세션당 수십 바이트)
 - 이전 선택 `${FZ_GPT_CHOICE_DIR:-$HOME/.fz/gpt-choice}/.last` — GPT 를 켜는 `set`(모델 · config)이 세션 파일을 쓴 뒤 같은 두 줄을 남긴다(마지막 그런 `set` 값 · 기록 실패는 무시 — 세션 기록이 계약이다). `set --model off` 는 세션 파일만 쓰고 `.last` 를 그대로 둔다 — off 는 고른 그 세션에만 남는다. 새 세션의 `get` 이 묻기(exit 3) 자리에서만, 그 모델이 지금 `options` 목록(config · `models[]` — 모델 목록 캐시를 읽지 못하면 config 만)에 있을 때 이 값을 세션 파일로 복사해 exit 0 으로 낸다(복사하지 못해도 그 값을 낸다). 목록에 없으면 묻는다(3). 자율(4) · 저장 불가(5) · CLI 없음(off)은 그대로이고, 손상된 `.last` 는 없는 것과 같다(3). CLI 없음으로 자동 기록한 off 는 `.last` 에 남지 않는다
@@ -129,7 +129,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set --model off                  
 
 ### 자율 모드
 
-`FZ_AUTONOMY=autonomous` 면 `get` 이 선택 없음을 exit 4 로 알린다 — 묻지 않고 config 다. 판정은 `scripts/autonomy_decide.py` 가 한다(공백·대소문자를 정규화하고 모르는 값은 묻기로 본다). ⛔ 선택 파일이 있으면 자율이어도 적용된다(exit 0 — off 포함) — A/B 러너는 run 마다 새 세션 id 라 파일이 없다. 이전 선택(`.last`)은 자율에서 쓰지 않는다 — exit 4 그대로다. 질문 도구를 쓸 수 없는 실행(headless · 거부 · 오류)도 같다 — `get` 은 그것을 알 수 없어 exit 3 을 내므로 Lead 가 exit 4 처럼 묻지 않고 config 로 간다(`modules/mode-gate.md` § 언제 묻나 4).
+`FZ_AUTONOMY=autonomous` 면 `get` 이 선택 없음을 exit 4 로 알린다 — 묻지 않고 config 다. 판정은 `scripts/autonomy_decide.py` 가 한다(공백·대소문자를 정규화하고 모르는 값은 묻기로 본다). ⛔ 선택 파일이 있으면 자율이어도 적용된다(exit 0 — off 포함) — A/B 러너는 run 마다 새 세션 id 라 파일이 없다. 이전 선택(`.last`)은 자율에서 쓰지 않는다 — exit 4 그대로다. 질문 도구를 쓸 수 없는 실행(headless · 거부 · 오류)도 같다 — `get` 은 그것을 알 수 없어 exit 3 을 내므로 Lead 가 exit 4 처럼 묻지 않고 config 로 간다.
 
 ### resume
 
@@ -146,10 +146,6 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set --model off                  
 - max · ultra 를 고르면 런처 `--timeout` 기본 1800초(exit 16)에 걸릴 수 있다 — 필요하면 정문에 `--timeout <초> --experimental` 을 준다(정문은 `--timeout` 을 `--experimental` 과 함께만 받는다)
 - 런처 exit 18 = GPT 미사용 — 격리 폴더를 만들지 않고 감사에 `"gptOff"` 를 남긴다(§ GPT 미사용)
 - 런처 exit 11 · `격리 폴더가 ~/.claude 아래에 생긴다` = `${TMPDIR:-/tmp}` 의 실경로가 실제 홈 `.claude` 아래다 — 격리 폴더를 만들기 전 · GPT 를 부르기 전에 멈춘다(F-509 · GPT 미사용 18 보다 뒤). TMPDIR 을 바꾸거나 unset 한 뒤 다시 돈다
-
-### 모드와 GPT
-
-GPT 는 모드(light · full)와 독립이다 — 켠 세션이면 두 모드가 같은 GPT 단계를 갖고, 끈 세션 · CLI 없음이면 두 모드 모두 § GPT 미사용 대로 건너뛴다. 정본 `modules/mode-gate.md` § GPT 는 모드와 독립.
 
 ### 긴 호출의 background 기준
 
@@ -182,36 +178,36 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 - exit 18 은 래퍼 · 런처 · 정문의 GPT 미사용 exit 와 같은 뜻이다. decide 없이 불러도 어댑터가 18 로 막지만(안전망) 소비 문서는 decide 줄로 미리 가른다
 - **off 세션의 한 호출**: decide 가 `skip reason=off-user` 이고 사용자가 그 호출 하나를 명시로 요청했을 때만 `--model` · `--effort` 를 둘 다 플래그로 준다(§ GPT 미사용 · 언제 미사용인가 — 선택을 읽지 않는다). 순서는 늘 decide → `skip` → 사용자의 명시 요청 → 두 플래그다. `off-no-cli` · `off-no-auth` 에는 이 길이 없다(CLI · 인증이 없다)
 - **off 저장 실패**: `set --model off` 가 exit 11 이었던 세션은 선택 파일에 off 가 없어 decide 가 off 를 모른다. 그 세션은 decide 줄과 상관없이 § off 저장 실패(호출마다 `--model off`)를 따르고 GPT 단계 자리에 `[GPT 미사용 — 사용자 선택]` 을 남긴다 — 다시 묻지 않는다
-- ⛔ 이 줄 밖의 이유(모드 light · full · TEAM · 날짜 · 직감 · "회복 시")로 GPT 단계를 돌리거나 건너뛰지 않는다. 켰는데 실패(10~17)는 § GPT 미사용 의 "켰는데 실패" 그대로다
+- ⛔ 이 줄 밖의 이유(작업 크기 · 날짜 · 직감 · "회복 시")로 GPT 단계를 돌리거나 건너뛰지 않는다. 켰는데 실패(10~17)는 § GPT 미사용 의 "켰는데 실패" 그대로다
 
 ### 정책 — 켬이면 필수 · 명시 플래그 · 명시 호출
 
 | 구분 | 단계 (kind) | 비고 |
 |---|---|---|
-| 켬이면 필수 | fz-plan 2.7 `independent-plan`(light · full 기본 — 끄기 `--no-gpt-independent` · 파생 계획의 생략 조건은 `skills/fz-plan/SKILL.md` 2.7) · Phase 2 `verify` ∥ `verify-gates`(draft 원장이 있을 때 · 2.7 을 띄웠으면 `verify` 자리를 `verify-cross`) | 끈 세션의 원장 판정은 아래 § fz-plan 원장 |
-| 켬이면 필수 | fz-code 8.5 `check` | |
-| 켬이면 필수 | fz-fix Step 4 `check` · 빌드 LOOP 한도의 보조 진단 `check` | 2026-11-01 사용자 결정 — `--gpt` opt-in 을 없앴다. check 는 외부 전송이 아니다 |
-| 켬이면 필수 | fz-review Phase 5 `review` · 5.5 `validate` · 5.5 `verify-gates`(확정 원장이 있을 때) | Phase 5 직전 `availability-probe`(불능 판별)도 같은 decide 줄을 따른다 — `skip` 이면 probe 도 부르지 않는다. `--gpt-independent` 면 Phase 5 `review` 자리를 병합이 맡는다. 5.5 `validate` 는 직전 GPT 리뷰 지적 0 · 적용 수정 0 이고 입력이 그대로면 부르지 않는다(조건 전체 `skills/fz-review/SKILL.md` Phase 5.5 생략 문단 — `verify-gates` 는 그대로) |
-| 켬이면 필수 | fz-modernize full Phase 3 `independent-plan`(초안과 동시 — 실패 · 거부면 Phase 4 그대로) · Phase 4 `modernize-verify` · light 의 `micro-eval` | 자기 적용 계약의 "non-skippable" 은 켠 세션의 뜻이다 |
-| 켬이면 필수 | fz-peer-review Tier 1 · 2 · 3 의 GPT 자리 — 독립 첫 패스(`peer-independent-review` · `--no-gpt-independent` 면 `peer-challenger`) · Tier 3 `peer-da` | Tier 0 은 GPT 가 없다(`--tier 0` 명시 때만 — `modules/peer-review-tiers.md`). 끈 세션이면 강등 · 감쇠 없이 표기만 |
+| 켬이면 필수 | fz-plan 1a `independent-plan`(끄기 `--no-gpt-independent` · 파생 계획의 생략 조건은 `skills/fz-plan/SKILL.md` 1a) · Phase 2 `verify` ∥ `verify-gates`(draft 원장이 있을 때 · 1a 를 띄웠으면 `verify` 자리를 `verify-cross`) | 끈 세션은 계획 눈이 새 Claude 다 · 원장 판정은 아래 § fz-plan 원장 |
+| 켬이면 필수 | fz-code 8.5 `check` | `/fz-review` 로 바로 이어지면 부르지 않는다 — 리뷰가 한 번 본다 |
+| 켬이면 필수 | fz-fix Step 4 `check` · 빌드 LOOP 한도의 보조 진단 `check` | Step 4 는 `/fz-review` 로 바로 이어지면 부르지 않는다 · check 는 외부 전송이 아니다 |
+| 켬이면 필수 | fz-review 검증 2 `review` · 5.5 `validate` · 5.5 `verify-gates`(확정 원장이 있을 때) | 불능 판별 `availability-probe` 도 같은 decide 줄을 따른다 — `skip` 이면 probe 도 부르지 않는다. `--gpt-independent` 면 `review` 자리를 병합이 맡는다. `validate` 는 고친 제품 코드가 있을 때만이다(`mode_gate.py eyes --recheck` 0 이면 부르지 않는다 — `verify-gates` 는 그대로) |
+| 켬이면 필수 | fz-modernize Phase 3 `independent-plan`(초안과 동시 — 실패 · 거부면 Phase 4 그대로) · Phase 4 `modernize-verify` · 줄인 절차의 `micro-eval` | 자기 적용 계약의 "non-skippable" 은 켠 세션의 뜻이다 |
+| 켬이면 필수 | fz-peer-review Tier 1 · 2 · 3 의 GPT 자리 — 독립 첫 패스(`peer-independent-review` · `--no-gpt-independent` 면 `peer-challenger`) · Tier 3 `peer-da` | Tier 0 은 GPT 가 없다(`--tier 0` 명시 때만 — `modules/peer-review-tiers.md`). 끈 세션의 Tier 1 은 새 Claude 가 대신한다(`skills/fz-peer-review/SKILL.md` § 새 Claude 눈) |
 | 켬이면 필수 | fz-manage reflect-to-module Step 4 reviewer(`/fz-gpt`) | `--skip-gpt` 는 DRY-RUN 전용이다 — GPT 미사용 `skip` 과 다르다 |
 | 명시 플래그 | fz-review `--gpt-independent`(`independent-review`) | 플래그가 있을 때만 — 있으면 decide 를 거친다 |
 | 명시 플래그 | fz-discover `--deep` `verify` | 같다 |
 | 명시 플래그 | fz-peer-review `--tier 0 --gpt` — Tier 0 을 Tier 1 로 올려 GPT 자리를 둔다 | 올린 뒤의 GPT 자리는 위 fz-peer-review 행(켬이면 필수)이다 |
-| 명시 호출 | commit · PR 전 `check` | 사용자가 부를 때만이다(`skills/fz/SKILL.md` § 3.4). 그때도 decide 를 먼저 부르고, `skip reason=off-user` 면 위 'off 세션의 한 호출' 순서다 |
+| 명시 호출 | commit · PR 전 `check` | 사용자가 부를 때만이다(`skills/fz/SKILL.md` § 3.3). 그때도 decide 를 먼저 부르고, `skip reason=off-user` 면 위 'off 세션의 한 호출' 순서다 |
 | 이 표 밖 | Sprint Contract(`sprint-contract`) | 발동 조건 · 순서는 `modules/sprint-contract.md` 가 정한다. 발동하면 decide 를 먼저 부른다 |
 
-- **규칙**: 소비 문서(스킬 · 모듈)는 단계 직전에 decide 를 부르고 그 줄로만 분기한다 — `run` · `config` → kind 호출 · `skip` → `[GPT 미사용 — <사유>]` 를 남기고 진행 · `ask` → 질문 → `set` → decide 다시
+- **규칙**: 소비 문서(스킬 · 모듈)는 단계 직전에 decide 를 부르고 그 줄로만 분기한다 — `run` · `config` → kind 호출 · `skip` → `[GPT 미사용 — <사유>]` 를 남기고 새 Claude 가 맡는 자리면 그쪽으로 진행(§ GPT 미사용 3) · `ask` → 질문 → `set` → decide 다시
 - 켬이면 필수 단계는 `run` · `config` 에서 건너뛰지 않는다. 명시 플래그 단계는 플래그가 없으면 decide 도 부르지 않는다. 명시 호출은 사용자가 부를 때만 decide 를 부른다
 - 표에 GPT 단계를 더하면 그 스킬 문서에도 decide 줄을 둔다 — `tests/fixtures/gpt/branch` 의 `all-consumers-use-common` 이 GPT kind 를 부르는 스킬마다 decide 또는 이 절을 가리키는지 본다(스킬 단위다 — 호출 자리마다의 검사는 아니다)
 - 이 표는 산문이다 — kind 레지스트리(`scripts/gpt-kinds.json`)의 `callers` 와 행을 잇는 기계 검사는 없다. 표를 고치면 레지스트리 호출자와 함께 본다
-- **재검증 횟수**: 정본 `modules/cross-validation.md` § 재검증 라운드 상한(세는 호출 · 같은 입력 멈춤 · 예산 소진 · 거부 exit 19)이고, 호출 줄 레시피(`FZ_GPT_ARTIFACT` · `FZ_WORK_DIR`)는 `modules/fz-gpt-subcommands-core.md` 다. 거부(19)면 다시 부르지 않는다. fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(fz-plan 실행 절차 2.7)
+- **재검증 횟수**: 정본 `modules/cross-validation.md` § 재검증 라운드 상한(세는 호출 · 같은 입력 멈춤 · 예산 소진 · 거부 exit 19)이고, 호출 줄 레시피(`FZ_GPT_ARTIFACT` · `FZ_WORK_DIR`)는 `modules/fz-gpt-subcommands-core.md` 다. 거부(19)면 다시 부르지 않는다. fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(`skills/fz-plan/SKILL.md` 1a)
 
 ## GPT 미사용 (off · CLI 없음)
 
 > 이 절이 정본이다 — GPT 를 끈 세션 · GPT CLI 가 없는 환경 · 로그인하지 않은 환경에서 GPT 단계를 어떻게 건너뛰는지 정한다. 소비 문서(스킬 · 모듈)는 이 절을 가리킨다. 구현: `scripts/gpt-exec.sh`(사전 게이트 · `cli-check` · `auth-check`) · `scripts/gpt_independent.sh`(사전 게이트 · 감사) · `scripts/gpt-call.sh`(어댑터 exit 전달) · `scripts/gpt-choice.sh`(off 기록 · CLI 없음 · 인증 없음 판정). 회귀: `tests/fixtures/gpt/off` · `tests/fixtures/gpt/choice`.
 
-GPT 는 모드와 독립이다(`modules/mode-gate.md` § GPT 는 모드와 독립) — 켰으면 light · full 이 같은 GPT 단계를 갖고, 껐으면 두 모드 모두 아래대로 건너뛴다. GPT 를 쓰지 않는 사용자도 흐름이 끊기지 않아야 하고(2026-10-19 사용자 결정 D5), 끈 GPT 가 조용히 다시 켜지면 안 된다.
+GPT 를 쓰지 않는 사용자도 흐름과 검증이 끊기지 않아야 하고(2026-10-19 · 2026-12-24 사용자 결정), 끈 GPT 가 조용히 다시 켜지면 안 된다.
 
 ### 언제 미사용인가
 
@@ -234,14 +230,14 @@ GPT 는 모드와 독립이다(`modules/mode-gate.md` § GPT 는 모드와 독�
 - 런처는 격리 폴더를 만들지 않고 감사 `<out-dir>/<arm>-<run-id>.audit.json` 에 `"exit": 18` · `"gptOff": "<사유>"` 를 남긴다 — `.contaminated` 도 측정 실패도 아니다. 같은 stem 의 옛 산출은 지운다
 - 호출 행(`gpt-calls.tsv`)은 남는다 — 12열 exit 가 18 이다(행 = 호출 1:1)
 
-### 소비자 규칙 (light · full 같음)
+### 소비자 규칙
 
 1. GPT 단계(정문 호출 · 독립 런처 · sprint contract · availability-probe)가 exit 18 이면 그 단계를 건너뛰고 흐름을 잇는다. 단계 직전 `gpt-choice.sh decide` 가 `skip` 이면 부르지 않고 건너뛴다(§ 단계 실행 판정) — 18 은 불렀을 때의 안전망이다
 2. 산출물(보고서 · 리뷰 표 · `verify-result.md` · Gate 표시) 그 단계 자리에 `[GPT 미사용 — 사용자 선택]` · `[GPT 미사용 — CLI 없음]` · `[GPT 미사용 — 격리 인증 파일 없음]` 중 하나를 남긴다 — 사유는 `GPT-OFF:` 줄이다. 사유 `플래그` 는 off 저장 실패의 우회이므로 `사용자 선택` 으로 적는다
-3. 대체 검증을 더하지 않는다 — **표기만**이다(2026-10-19 사용자 결정 · Gate 2). GPT 를 끈 것은 사용자이므로 fresh-context Claude 검증 같은 숨은 비용을 붙이지 않는다
+3. **만든 것을 보는 자리면 새 Claude 한 명이 대신 본다**(2026-12-24 사용자 결정 — `modules/mode-gate.md` § 브리프 · 결과 표지 `[fresh-context: claude]`). 해당 자리: fz-plan Phase 2 · fz-code 8.5 · fz-fix Step 4 · fz-review 검증 2 와 재확인 · fz-peer-review Tier 1. 그 밖의 GPT 단계(독립 플랜 · `verify-gates` · `modernize-verify` · 명시 플래그)는 표기만 한다
 4. 병합(`scripts/review_merge.py`)은 `--gpt` 대신 `--gpt-unavailable "GPT 미사용 — <사유>"` 로 부른다. exit 18 감사를 `--gpt` 로 넘기면 병합이 exit 1 로 거부한다
 5. Reflection Rate 는 N/A 다 — GPT 이슈 0건이 아니라 GPT 부재다. 기준 미달로 읽지 않는다
-6. 독립 첫 패스(fz-plan light · full 기본 · fz-modernize full 기본 · `--gpt-independent`) · Sprint Contract(kind `sprint-contract`)는 건너뛴다 — 각각 `[GPT 미사용 — 사유]`
+6. 독립 첫 패스(fz-plan · fz-modernize 기본 · `--gpt-independent`) · Sprint Contract(kind `sprint-contract`)는 건너뛴다 — 각각 `[GPT 미사용 — 사유]`
 
 ### fz-plan 원장 (verify-gates 없음)
 
@@ -289,7 +285,7 @@ DIFF_LINES=$(printf '%s\n' "$DIFF_RAW" \
 
 ## 장기 불능 인지 (기간 조건부)
 
-> GPT 가 **장기 불능**(quota · spend cap 등)이면 재시도를 생략하고 각 스킬의 GPT 불능 분기(fz-review Phase 5 검증 2 불능 분기 등)로 직행한다 — 매 호출 재시도 1회 오버헤드를 막는다. ⛔ 판별은 날짜 · 기록이 아니라 호출 직전 probe(kind `availability-probe` — fz-review 에러 대응)다. 로그인하지 않은 상태는 불능이 아니라 GPT 미사용이다(decide `skip reason=off-no-auth` — § 단계 실행 판정). 이종 blind-spot 안전망 상실은 폴백 산출물에 명시한다.
+> GPT 가 **장기 불능**(quota · spend cap 등)이면 재시도를 생략하고 각 스킬의 GPT 불능 분기(fz-review 검증 2 의 새 Claude 갈래 등)로 직행한다 — 매 호출 재시도 1회 오버헤드를 막는다. ⛔ 판별은 날짜 · 기록이 아니라 호출 직전 probe(kind `availability-probe` — fz-review 에러 대응)다. 로그인하지 않은 상태는 불능이 아니라 GPT 미사용이다(decide `skip reason=off-no-auth` — § 단계 실행 판정). 이종 blind-spot 안전망 상실은 폴백 산출물에 명시한다.
 
 ## CLI 모드 선택 전략
 

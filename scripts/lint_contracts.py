@@ -114,7 +114,7 @@ MIN_HITS = {
     "N8": 100,   # 목차 앵커 237건
     "N9": 50,    # cross-file § 참조 **실측 seen=149** (walk_files 전체) — 34%로 보수적
     "N10": 10,   # 배선된 응답 스키마 4개 × 객체 3~6 = 17 (실측) — 보수적으로 10
-    "N11": 3,    # 경량 경로 보유 스킬 **실측 5**(fz-code·fz-plan·fz-review·fz-modernize·fz-peer-review)
+    "N11": 2,    # 줄인 경로 보유 스킬 **실측 3**(fz-explain·fz-modernize·fz-peer-review — 2026-12-24 단일 방식 뒤)
                  #   ⛔ 0 으로 두면 walk 실패 시 대상 0개로 조용히 통과한다(fail-open)
                  #   ⛔ 121은 도입 판정 프로브(5개 디렉토리 한정) 값이니 하한 근거로 쓰지 말 것
     "N14": 70,   # 실행 코드의 `cd`/`pushd` 줄 **실측 147**(2026-10-08 · .sh 139 · .py 8 · .js 0 — 자기 파일 제외 · 지금 값은 `--only N14` 의 검사 대상) — 절반 이하로 보수적. 하한은 순회·확장자 집합
@@ -1905,7 +1905,7 @@ def chk_N10(root: Path | None = None):
 #   `fz-gpt` "Tier 1(CLAUDE.md 테이블) → Tier 2" = 디스커버리 등급
 # ⛔ 헤딩만 보면 미탐이 난다 — `fz-modernize` 는 `- **light 모드 (40차)**:` 불릿로 적는다
 #    (`## Boundaries` 안). 헤딩·볼드 라벨 둘 다 인정한다.
-LIGHT_SECTION = re.compile(r"^#{2,3} +light 모드|^\s*[-*] +\*\*light 모드", re.M)
+LIGHT_SECTION = re.compile(r"^#{2,3} +줄인 절차|^\s*[-*] +\*\*줄인 절차", re.M)
 TIERS_DELEGATE = re.compile(r"modules/([a-z0-9-]*tiers)\.md")
 # 선언 형식은 **관례를 따른다** — 형제 4스킬이 이미 쓰는 문구다. 새 마커를 발명하지 않는다.
 LIGHT_CONTRACT = re.compile(r"생략 불가")

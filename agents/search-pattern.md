@@ -2,7 +2,7 @@
 name: search-pattern
 description: >-
   패턴 탐색자 — Grep · Glob 으로 찾은 텍스트 · 파일 패턴 발견(파일 · 위치 · 근거)을 반환한다.
-  search-cross-verify 워크플로가 쓰고, Lead 가 직접 부르기도 한다(fz-review 의 새 컨텍스트 검증).
+  fz 워크플로 내부 워커(search-cross-verify) — 직접 쓰지 않는다.
 model: sonnet
 tools: Read, Grep, Glob
 ---

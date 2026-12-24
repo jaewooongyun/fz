@@ -16,7 +16,7 @@ F-516	modules/peer-review-gates.md	has	[관례 이탈] 이번 변경만 형제 �
 F-516	modules/peer-review-tiers.md	has	형제 관례 대조: `${WORK_DIR}/evidence-convention.md` — gather 가 Tier 결정 전에 이미 쓴다
 F-516	modules/peer-review-tiers.md	has	`evidence-convention.md` 를 발견 입력으로 읽고 행마다 Gate 4.9 `[관례 이탈]` 로 판정한다(INCLUDE 이슈가 없어도)
 F-516	modules/peer-review-tiers.md	has	파일이 없으면 review-report 에 `형제 대조 UNRUN — head/ 없음` 을 남긴다(0건으로 적지 않는다)
-F-516	modules/peer-review-tiers.md	has	Lead 단독 분석 (Tier 0와 동일 — 상시 5 + 조건부 2 + 형제 대조 1)
+F-516	modules/peer-review-tiers.md	has	Lead 단독 분석 (Tier 0와 동일 — 상시 5 + 조건부 3 + 형제 대조 1)
 F-516	modules/peer-review-gates.md	has	`evidence-convention.md` 의 행 전부(INCLUDE 이슈 유무와 무관 — F-516)
 F-516	modules/peer-review-gates.md	has	| **4.9 `[관례 이탈]` 형제 대조** | **생존** |
 F-520	skills/fz-peer-review/SKILL.md	has:replace	그 모듈 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값
@@ -374,8 +374,8 @@ F-205	modules/symbol-tools-audit.md	lacks	`--tools-md` 를 뺐다면
 # F-510 — 피어 리뷰 실행 기록의 시작은 Lead 가 건너뛸 수 있는 산문 단계가 아니라 근거 슬롯 검사가 남긴다 · 종료는 같은 작업 폴더로 부른다(다르면 열린 시도를 찾지 못한다)
 F-510	skills/fz-peer-review/SKILL.md	has:replace	실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다
 F-510	skills/fz-peer-review/SKILL.md	lacks	Tier 가 정해지면 기록 `run_metrics.py start`
-F-510	skills/fz-peer-review/SKILL.md	has	--tier {5.5 에서 정한 Tier} --recommended {추천} --source {선택 출처}
-F-510	skills/fz-peer-review/SKILL.md	has	`run_metrics.py end --skill fz-peer-review --work-dir "${WORK_DIR}" --status completed --gate-issues
+F-510	skills/fz-peer-review/SKILL.md	has	--tier {5.5 에서 정한 Tier}
+F-510	skills/fz-peer-review/SKILL.md	has	stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues
 F-510	modules/mode-gate.md	has	fz-peer-review 의 `start` 는 근거 슬롯 검사(`scripts/check_evidence_slots.py`)가 대신 부른다
 F-510	modules/mode-gate.md	lacks	fz-peer-review 는 Tier 0 · 1 을
 F-544	skills/fz-peer-review/SKILL.md	lacks	Bash(git -C * archive *)
@@ -493,8 +493,6 @@ F-792	modules/peer-review-tiers.md	has	status 는 빠진 상태가 있으면 `fi
 F-905	modules/peer-review-inline-anchoring.md	has	`state` 가 MERGED · CLOSED 이거나 새 리뷰 · 스레드가 있으면 게시하지 않고 AskUserQuestion 으로 묻는다
 F-798	modules/peer-review-inline-anchoring.md	has	| head ≠ 리뷰 대상 (F-798) |
 F-910	skills/fz-peer-review/SKILL.md	has	먼저 gather.sh `--threads-only` 로 다시 받는다
-F-787	skills/fz-peer-review/SKILL.md	has:replace	`--source` 는 5.5 bash 끝 줄이 찍은 값 그대로다(출처 enum
-F-787	skills/fz-peer-review/SKILL.md	lacks	선택 출처(`modules/mode-gate.md` § 기록의 값)다
 F-885	modules/cross-validation.md	has	`plan-addendum` = 승인된 계획에 덧붙인 보강의 재검증(원 계획 예산과 따로
 F-951	skills/fz/references/details.md	count=1	회사 자료에서 온 사건을 fixture 로 옮길 때는 합성 이름(Sample…)으로 쓴다
 F-951	scripts/check_release_sync.sh	has	leak_note "교차 축" cross_axis "$ROOT_DIR" "$REL_BASE" "$XCORPUS"

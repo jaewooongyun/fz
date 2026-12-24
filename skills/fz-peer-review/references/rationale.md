@@ -18,7 +18,7 @@ WORK_DIR이 없으면 이후 모든 산출물 저장이 실패한다. Gather 시
 
 ## 리뷰 표면 진단
 
-⛔ **`review-surface.md` 를 먼저 읽는다.** base 가 분기점보다 앞서 있으면 이미 base 에 있는 커밋이 diff 에 다시 나타나 Tier 와 리뷰 표면이 함께 부풀려진다(실측: 2.9배). `git cherry` 의 `-` 커밋은 대상에서 빼고 Tier 를 재계산한다. 상세·한계: `modules/peer-review-tiers.md` § 리뷰 표면 진단
+⛔ **`review-surface.md` 를 먼저 읽는다.** base 가 분기점보다 앞서 있으면 이미 base 에 있는 커밋이 diff 에 다시 나타나 리뷰 표면이 부풀려진다(실측: 2.9배). `git cherry` 의 `-` 커밋은 대상에서 뺀다. 상세·한계: `modules/peer-review-tiers.md` § 리뷰 표면 진단
 
 ⛔ **읽고 끝내지 않는다 — `review-surface.patch` 를 `reviewSurfacePatchPath` 로 넘긴다.** 진단 파일(`review-surface.md`)만 넘기면 무력하다: 렌즈는 Bash·git 이 없어 커밋 해시로 hunk 를 필터할 수 없다. gather 가 중복 커밋을 제외한 patch 를 함께 만들므로 그것이 1차 리뷰 대상이고 전량 `diffPath` 는 부풀림 확인용 보조다 (`modules/peer-review-workflow.md` 절차 1).
 

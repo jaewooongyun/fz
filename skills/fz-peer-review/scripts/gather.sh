@@ -644,12 +644,12 @@ fi
   fi
 } > "$STAGE_DIR/base-behavior.md"
 
-# ── 위험 판정 (모드 추천 입력) ────────────────────────────────
+# ── 위험 판정 (무엇을 더 볼지 고르는 근거) ────────────────────
 if [ -f "$HERE/risk_scan.py" ]; then
   # --head: 형제 관례 대조(F-516) — head/ 가 있으면 evidence-convention.md 를 함께 쓴다(렌즈 evidencePaths 입력)
   python3 "$HERE/risk_scan.py" "$STAGE_DIR/diff.patch" --json --head "$STAGE_DIR/head" --convention-md "$STAGE_DIR/evidence-convention.md" \
     > "$STAGE_DIR/risk.json" 2>/dev/null \
-    || echo '{"risk":null,"note":"risk_scan 실패 — 승격 근거 없음"}' > "$STAGE_DIR/risk.json"
+    || echo '{"risk":null,"note":"risk_scan 실패 — 위험 신호를 모른다"}' > "$STAGE_DIR/risk.json"
 fi
 
 # ── 커밋 ─────────────────────────────────────────────────────
@@ -792,6 +792,14 @@ added=$(awk '{a+=$1} END{print a+0}' "$WORK_DIR/numstat.txt")
 deleted=$(awk '{d+=$2} END{print d+0}' "$WORK_DIR/numstat.txt")
 echo "수집 완료 — base=$BASE / +$added −$deleted / base 원본 ${saved}/${expected}개 · head 원본 ${hsaved}/${hexpected}개"
 echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · curate/existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR) · pr-tree.txt(PR head 고정 트리 경로)"
+python3 - "$WORK_DIR/risk.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1], encoding="utf-8"))
+for name, d in (r.get("detail") or {}).items():
+    print(f"  ⭐ 위험 · 관점 신호 {name} — {d.get('label')}")
+if r.get("risk") is None:
+    print("  ⚠️  risk_scan 실패 — 위험 · 관점 신호를 모른다(0건 아님)")
+PY
 [ -f "$WORK_DIR/evidence-move-drift.md" ] && echo "  ⭐ evidence-move-drift.md — 이동 리팩토링 감지. 동등성과 **별개 축**이다"
 $is_pr && [ -f "$WORK_DIR/evidence/ci-status.md" ] && echo "  $(head -1 "$WORK_DIR/evidence/ci-status.md") — evidence/ci-status.md"
 grep -q '⛔ \*\*head 커밋' "$WORK_DIR/review-surface.md" 2>/dev/null && \

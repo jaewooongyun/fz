@@ -4,7 +4,7 @@ description: >-
   가이드/문서 모더나이제이션 — 외부 최신 자료(Tier 1+2)로 갱신 + stale 항목 정리 + 정량 검증.
   예: 최신화, 가이드 업데이트, 모더나이제이션, 문서 갱신, stale 정리 (비사용: 코드 구현 →fz-code, 스킬 구조 →fz-skill)
 user-invocable: true
-argument-hint: "[probe|audit|plan|verify|execute|validate|full|light] [target]"
+argument-hint: "[probe|audit|plan|verify|execute|validate] [target]"
 allowed-tools: >-
   Read, Edit, Write, Bash, Bash(*/scripts/gpt-call.sh*), Bash(grep *), Bash(cp *), Bash(cmp *), Grep, Glob,
   WebSearch, WebFetch,
@@ -39,8 +39,8 @@ metadata:
 ## 사용 시점
 
 ```bash
-/fz-modernize "fz 가이드 8개를 새 모델 출시 후 최신화"          # → full 파이프라인
-/fz-modernize light "그냥 가볍게 최신화"                       # → Phase 1+2 + GPT micro-eval (재검증 라운드에 세지 않는다)
+/fz-modernize "fz 가이드 8개를 새 모델 출시 후 최신화"          # → Phase 1~6
+/fz-modernize "그냥 가볍게 최신화"                             # → 줄인 절차: Phase 1+2 + GPT micro-eval (재검증 라운드에 세지 않는다)
 /fz-modernize probe "guides/harness-engineering.md"           # → Phase 1만
 /fz-modernize audit "guides/prompt-optimization.md"           # → Phase 2만
 /fz-modernize plan "audit 결과 기반 update-plan v1 작성"       # → Phase 3만
@@ -52,7 +52,7 @@ metadata:
 ## Prerequisites
 
 - **외부 자료 접근**: WebSearch + WebFetch + GPT CLI (cross-model verify)
-- **GPT CLI**: cross-model 검증 — ⛔ **GPT 단계마다 직전**(light micro-eval · full Phase 3 독립 플랜 · Phase 4): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정 — `ask` 면 § 모델·effort 선택의 `options` → `set` 후 다시 decide · 버전 플로어도 같은 파일).
+- **GPT CLI**: cross-model 검증 — ⛔ **GPT 단계마다 직전**(줄인 절차의 micro-eval · Phase 3 독립 플랜 · Phase 4): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정 — `ask` 면 § 모델·effort 선택의 `options` → `set` 후 다시 decide · 버전 플로어도 같은 파일).
 - **6+ 스텝 자동 티켓 폴더 생성**: `{CWD}/fz-modernize-{date}/` 또는 티켓 ID
 
 ## 모듈 참조
@@ -203,7 +203,7 @@ metadata:
    - Anti-Pattern Constraints 9개 (AC1-AC9, 아래 §AC 참조)
    - 출처 표기 규약 (Tier 분류 + Status)
    - 검증 게이트 정의 (Phase 3~6 의 점검 — 템플릿 §5)
-1.5. **(full) 초안과 동시에 GPT 독립 플랜** (직전 decide 가 `run`·`config` 면): 요청 원문 · Tier 합의 · `probe/probe-report.md` · AC1-AC9 표를 이은 `{WORK_DIR}/plan/gpt-independent-input.md`(Lead 초안 `plan/update-plan.md` 와 줄 단위 처리 결론 `audit/audit-report.md` 는 넣지 않는다 — InputHygiene)로 `FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {WORK_DIR}/plan/gpt-independent-input.md --repo {대상 레포} --deny {WORK_DIR} --arm gpt --run-id {run} --out-dir {WORK_DIR}/verify/gpt-independent` 를 background 로 띄운다. 끝나면 v1 Step 을 `{WORK_DIR}/plan/draft-steps.json`(`{steps:[{id, files}]}`)으로 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {WORK_DIR}/plan/draft-steps.json --gpt {WORK_DIR}/verify/gpt-independent/gpt-{run}.json` 차이표의 결정 항목을 Lead 가 v1 에 반영한다. 실패(10~17 · 오염 · planner 거부)나 정문 exit 19(`GPT-ROUNDS:` — 독립 계열은 작업 폴더당 1회)면 다시 띄우지 않고 차이표 없이 Phase 4 `modernize-verify` 로 간다(19 가 `same-input` 이면 stderr 가 가리킨 직전 독립 플랜으로 차이표를 만든다)
+1.5. **초안과 동시에 GPT 독립 플랜** (직전 decide 가 `run`·`config` 면): 요청 원문 · Tier 합의 · `probe/probe-report.md` · AC1-AC9 표를 이은 `{WORK_DIR}/plan/gpt-independent-input.md`(Lead 초안 `plan/update-plan.md` 와 줄 단위 처리 결론 `audit/audit-report.md` 는 넣지 않는다 — InputHygiene)로 `FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {WORK_DIR}/plan/gpt-independent-input.md --repo {대상 레포} --deny {WORK_DIR} --arm gpt --run-id {run} --out-dir {WORK_DIR}/verify/gpt-independent` 를 background 로 띄운다. 끝나면 v1 Step 을 `{WORK_DIR}/plan/draft-steps.json`(`{steps:[{id, files}]}`)으로 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {WORK_DIR}/plan/draft-steps.json --gpt {WORK_DIR}/verify/gpt-independent/gpt-{run}.json` 차이표의 결정 항목을 Lead 가 v1 에 반영한다. 실패(10~17 · 오염 · planner 거부)나 정문 exit 19(`GPT-ROUNDS:` — 독립 계열은 작업 폴더당 1회)면 다시 띄우지 않고 차이표 없이 Phase 4 `modernize-verify` 로 간다(19 가 `same-input` 이면 stderr 가 가리킨 직전 독립 플랜으로 차이표를 만든다)
 2. **사용자 Phase 4 합의**:
    - 범위 (전체 vs 핵심 1-2개)
    - 깊이 (Reference + 미검증 태그 해소 vs 본문 재구성 vs 새 원칙 추가)
@@ -373,7 +373,7 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 ## Few-shot 예시
 
 ```
-예시 1 — full 파이프라인:
+예시 1 — 전체 파이프라인:
   /fz-modernize "fz 가이드 8개를 새 모델 출시 후 최신화"
   → 티켓 폴더 자동 생성
   → Phase 1 (Probe): WebSearch 5건 + Tier 1+2 분류
@@ -423,9 +423,9 @@ Phase 6 AC8 link 검증 (WebFetch resolve, 200 OK) 후 인용.
 - AC8 link 자동 검증 (xargs 병렬)
 - verify-evidence-matrix.md 갱신
 - 사용자 합의 기반 깊이 제한
-- **light 모드 (40차)**: 사용자 신호(정본 목록 `modules/mode-gate.md` § 신호어) 감지 시 Phase 1+2 + GPT micro-eval만 실행
-  - ⛔ 단 산출물이 전수/카운트/부정 주장을 포함하면 **Coverage Gate**(`modules/cross-validation.md §Coverage Gate`)는 light에서도 **생략 불가** — light는 절차 생략이지 검증 생략이 아니다. 본 스킬은 *최신성 전수 판정*을 산출하므로 특히 해당한다. ⛔ **부정 주장(0건·부재)은 §Negative-Result Gate 도 함께** — Coverage 는 범위, Negative-Result 는 도구 유효성이며 N 오측정 시 0/0 으로 통과한다
-  - ⛔ **AC5·AC9 는 light 에서도 적용한다.** 나머지 AC 는 Phase 5 Execute 의 편집을 제약하므로 편집이 0인 light 에서 공허하지만, 이 둘은 **출처 표기**를 제약하고 그 표기를 만드는 것은 light 가 실제로 도는 Phase 1(Probe)·2(Audit) 다. AC 선언이 Phase 3, 집행이 Phase 5 에 있어 light 가 둘 다 건너뛰면 Tier 3 단독 발견이 `[verified]` 로 남는다 — `[partially-verified: G1; …]` 격하(AC9)와 미검증 사유 보존(AC5)은 Phase 2 산출 시점에 적용한다.
+- **줄인 절차 (40차)**: 사용자 신호(정본 목록 `modules/lead-action-default.md` § 신호어) 감지 시 Phase 1+2 + GPT micro-eval만 실행
+  - ⛔ 단 산출물이 전수/카운트/부정 주장을 포함하면 **Coverage Gate**(`modules/cross-validation.md §Coverage Gate`)는 줄인 절차에서도 **생략 불가** — 절차 생략이지 검증 생략이 아니다. 본 스킬은 *최신성 전수 판정*을 산출하므로 특히 해당한다. ⛔ **부정 주장(0건·부재)은 §Negative-Result Gate 도 함께** — Coverage 는 범위, Negative-Result 는 도구 유효성이며 N 오측정 시 0/0 으로 통과한다
+  - ⛔ **AC5·AC9 는 줄인 절차에서도 적용한다.** 나머지 AC 는 Phase 5 Execute 의 편집을 제약하므로 편집이 0인 줄인 절차에서 공허하지만, 이 둘은 **출처 표기**를 제약하고 그 표기를 만드는 것은 줄인 절차가 실제로 도는 Phase 1(Probe)·2(Audit) 다. AC 선언이 Phase 3, 집행이 Phase 5 에 있어 둘 다 건너뛰면 Tier 3 단독 발견이 `[verified]` 로 남는다 — `[partially-verified: G1; …]` 격하(AC9)와 미검증 사유 보존(AC5)은 Phase 2 산출 시점에 적용한다.
 
 **Will Not**:
 - 본문 단락 통째 재구성 (AC1 위반)

@@ -517,7 +517,8 @@ ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리포인트
 | 입력원 | Tier 0 | Tier 1 | Tier 2 | Tier 3 |
 |---|:---:|:---:|:---:|:---:|
 | 렌즈 (arch·quality·correctness) | — | — | 3 | 3 |
-| GPT challenger | `--gpt` 시 | ✓ | ✓ | ✓✓ |
+| GPT challenger | `--gpt` 시 | ✓ (못 쓰면 새 Claude `fresh:`) | ✓ | ✓✓ |
+| 구조 눈 (`arch:`) | — | `eyes` 2 일 때 | 렌즈에 포함 | 렌즈에 포함 |
 | Lead 실측 | ✓ | ✓ | ✓ | ✓ |
 
 ⛔ SSOT 는 `modules/peer-review-tiers.md` § Tier 구성 표다. 여기 표는 그것을 병합 관점으로 다시 쓴 것이며 **수치가 어긋나면 tiers 표가 이긴다**.
@@ -589,7 +590,7 @@ Lead 발견이 렌즈 판정을 이기려면 **증거 형식**을 갖춰야 한�
 | Tier | 산식 |
 |---|---|
 | 0 | 투표 없음 (렌즈 0) — Lead 판정 + §4 자격 |
-| 1 | **2-vote** (Lead + GPT) · 1/2(한쪽만 찾은 후보): GPT 단독 = Lead `[L실측]` 1줄이면 final = GPT 값 · Lead 단독 = Curate 교차 판정(peer-da) agree 면 final = Lead 값 · 아니면 Lead 처분 · Votes 칸 = `1/2 (gpt)` · `1/2 (lead)`(F-795) |
+| 1 | **2-vote** (Lead + GPT) · 1/2(한쪽만 찾은 후보): GPT 단독 = Lead `[L실측]` 1줄이면 final = GPT 값 · Lead 단독 = Curate 교차 판정(peer-da) agree 면 final = Lead 값 · 아니면 Lead 처분 · Votes 칸 = `1/2 (gpt)` · `1/2 (lead)`(F-795). GPT 를 못 쓰면 둘째 표는 새 Claude 다 — 같은 계열이라 둘 다 찾아도 확신을 올리지 않고, 한쪽만 찾았으면 Lead 가 코드로 확인해 처분한다(`1/2 (fresh)`). 구조 눈의 발견은 투표하지 않고 Lead 가 처분한다 |
 | **2** | ⛔ **투표 없음 — 단순 병합.** Matrix 를 만들지 않는다 |
 | 3 | **3-vote** + Stage2 교차 + Stage3 DA 반영 |
 
@@ -647,7 +648,7 @@ Lead 가 `crossVerdicts[]` 를 읽고 § 4(Lead 실측의 자격)로 판정한�
 Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(⛔ 스크립트는 `exclude` 를 매기지 않는다) · 그룹의 대표 선택과 문장 · `hold` 를 §4 자격으로 되살릴지 · `challenge`·`contested` 의 실측 판정
 
 입력원 계약:
-- Claude 렌즈 반환(`peer-review.js` · `review-live.js`)과 diff 는 필수다. ⚠️ `review-live.js` 반환은 렌즈 단계에서 이미 걸러진 입력이다 — 렌즈가 미리 올리는 스킬(arch-critic · code-auditor)의 '자체 confidence 80% 미만 미보고'를 끌 옵션이 없다(`preserveLowConfidence` 는 peer-review 에만 배선 · review-live 는 R-C). 병합은 그 필터 뒤에 남은 후보만 보존한다
+- Claude 렌즈 반환(`peer-review.js` 의 반환 또는 직접 띄운 눈의 지적)과 diff 는 필수다
 - **GPT 독립 첫 패스**(S13 — R-C 에서 배선)는 격리 dir 의 `head/` 스냅샷을 보므로, 경로의 `head/` 접두를 벗겨 레포 경로로 맞춘 뒤 §3 키를 비교한다
 - ⛔ GPT 독립 입력이 없으면 사유(`--gpt-unavailable`)를 요구한다 — 없으면 exit 2. 조용히 Claude 단독으로 병합하지 않는다
 - ⛔ 오염 표시(`contaminated` · `contamination`)가 붙은 GPT 입력은 거부한다 — 독립 첫 패스가 아니다(AC-2)

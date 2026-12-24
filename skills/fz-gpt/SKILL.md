@@ -93,12 +93,6 @@ metadata:
 
 스킬 위치: 정문의 resolver(`scripts/gpt_kinds.py skill-path`)가 정한다 — `${CODEX_HOME:-~/.codex}/skills/` → 플러그인 `gpt-skills/` (3-Tier 디스커버리). ⛔ `~/.codex/skills/` 를 경로에 직접 쓰지 않는다 — 격리 `CODEX_HOME` 을 우회해 설치된 다른 판의 스킬을 읽는다
 
-## 팀 에이전트 모드
-
-⛔ `composable` frontmatter는 2026-08-09 제거(소비처 0) — 파이프라인 연결은 `provides`/`needs`가 결정한다
-
----
-
 > 공통 설정 (Base Branch / 모델·effort 선택 / Diff 크기 / CLI 모드): `modules/gpt-strategy.md`
 
 ---
@@ -137,13 +131,13 @@ metadata:
 | **adversarial** | 래퍼 exec | Devil's Advocate 리뷰 — 설계 필요성 (반증 frame 아님) | modules/promotion-ledger.md 승격 판정(2건 누적 후) |
 | **drift** | 래퍼 exec | 아키텍처 드리프트 전체 스캔 | /fz drift-check (modules/pipelines.md §15) |
 | **plan** | 래퍼 exec | 독립이 아닌 플랜 — 작업 폴더를 막지 않는다 · 명시 호출(독립 첫 패스는 independent-plan) | 명시 호출 전용(`/fz-gpt plan`) |
-| **micro-eval** | 래퍼 exec | 단일 주장 독립 재평가 (claim-type 라우팅) | modules/cross-validation.md Gate · /fz-plan 0.5 선택 · /fz-modernize light |
+| **micro-eval** | 래퍼 exec | 단일 주장 독립 재평가 (claim-type 라우팅) | modules/cross-validation.md Gate · /fz-plan 0.5 선택 · /fz-modernize 줄인 절차 |
 | **sprint-contract** | 래퍼 exec | Sprint Contract 초안 (성공 기준) | /fz-plan Phase 0.7 |
-| **independent-plan** | 런처 plan | 격리 첫 패스 플랜 (fz-plan light · full 기본 — 끄기 --no-gpt-independent) | /fz-plan 2.7 · /fz-modernize Phase 3 · /fz plan-parallel (modules/pipelines.md §16) |
+| **independent-plan** | 런처 plan | 격리 첫 패스 플랜 (fz-plan 기본 — 끄기 --no-gpt-independent) | /fz-plan 1a · /fz-modernize Phase 3 · /fz plan-parallel (modules/pipelines.md §16) |
 | **independent-review** | 런처 review | 격리 첫 패스 리뷰 | /fz-review (opt-in --gpt-independent) |
 | **final-deep** | 래퍼 resume | final 심화 — final 세션을 잇는다 | 명시 호출 전용(`/fz-gpt final-deep`) |
 | **final-da** | 래퍼 exec | final 의 DA 패스 | 명시 호출 전용(`/fz-gpt final-da`) |
-| **verify-cross** | 래퍼 resume | 독립 플래너 세션을 이어 같은 틀로 교차 검증 | /fz-plan Phase 2 (2.7 독립 플랜 뒤) |
+| **verify-cross** | 래퍼 resume | 독립 플래너 세션을 이어 같은 틀로 교차 검증 | /fz-plan Phase 2 (1a 독립 플랜 뒤) |
 | **peer-challenger** | 래퍼 exec | PR 리뷰 challenger (Tier 1-3) | /fz-peer-review |
 | **peer-da** | 래퍼 exec | PR 리뷰 DA (Tier 3 Challenge · Tier 1 이상 Curate 교차 판정) | /fz-peer-review Tier 3 · /fz-peer-review Curate (Tier 1 이상) |
 | **modernize-verify** | 래퍼 exec | 현대화 계획 검증 | /fz-modernize Phase 4 |

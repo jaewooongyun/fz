@@ -4,7 +4,7 @@ description: >-
   접근 방식 탐색 + 트레이드오프 비교. 요구사항이 불명확할 때 제약 기반 탐색.
   예: 어떻게 하면 좋을까?, 트레이드오프 비교, 방식이 여러 개인데 (비사용: 방향 확정 후 계획 →fz-plan, 코드 위치 →fz-search)
 user-invocable: true
-argument-hint: "[해결하고 싶은 문제/질문]"
+argument-hint: "[해결하고 싶은 문제/질문] [--deep]"
 allowed-tools: >-
   mcp__plugin_fz_serena__find_symbol,
   mcp__plugin_fz_serena__get_symbols_overview,
@@ -42,13 +42,13 @@ metadata:
 
 ## Prerequisites
 
-- 팀 에이전트 모드(Workflow pilot)는 네이티브 Workflow 도구 가용 환경 필요 — 미가용 시 SOLO 폴백 (에러 대응 표) (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
+- 깊은 실행(`--deep`)은 네이티브 Workflow 도구가 있어야 한다 — 없으면 기본 절차로 하고 알린다 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
 
 ## 모듈 참조
 
 | 모듈 | 용도 |
 |------|------|
-| guides/skill-authoring.md §12 | Workflow 규약 + **실패 복구 사다리 L1~L4** (팀 모드 정본) |
+| guides/skill-authoring.md §12 | Workflow 규약 + **실패 복구 사다리 L1~L4** |
 | modules/memory-policy.md | Serena Memory 키 네이밍 + GC 정책 |
 | modules/cross-validation.md | Coverage Gate (전수 분석 보장) |
 | modules/lead-reasoning.md | Speculation-to-Fact Fallacy (§1.5) — 탐색 결과 주장 시 [verified] 태그 |
@@ -65,34 +65,30 @@ metadata:
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
 
 > 상태 줄(선택 도구 상태)의 `스택 스킬` 에 적힌 스킬이 지금 탐색하는 코드의 언어 · 프레임워크를 다루면, 그 코드를 다루기 전에 Skill 도구로 한 번 부른다. `없음` 이면 건너뛴다(막지 않는다).
-> 워커에는 Skill 도구가 없다 — full 모드에서는 부른 뒤 `스택 스킬 요구 사항`(그 스킬이 이 변경에 요구하는 것 몇 줄 · 출처 스킬 이름과 함께)을 워커에게 가는 기존 통로에 싣는다: 알려진 제약 인자(`constraintsKnown` — 실행 절차 2 의 args 에 한 항목 · 접근 탐색 워크플로가 모든 단계 프롬프트에 싣는다).
+> 워커에는 Skill 도구가 없다 — `--deep` 이면 부른 뒤 `스택 스킬 요구 사항`(그 스킬이 이 변경에 요구하는 것 몇 줄 · 출처 스킬 이름과 함께)을 워커에게 가는 기존 통로에 싣는다: 알려진 제약 인자(`constraintsKnown` — 실행 절차 2 의 args 에 한 항목 · 접근 탐색 워크플로가 모든 단계 프롬프트에 싣는다).
 > Swift 파일을 다루는 경우에만 `modules/plugin-refs.md` 를 읽는다(알려진 짝 · 최소 타겟 · 역방향 감지 트리거).
 
-## 팀 에이전트 모드 (Workflow 오케스트레이션 — pilot)
+## 깊은 실행 (`--deep`)
 
-> 스크립트: `workflows/discover-adversarial.js` (플러그인 루트 상대 경로) — agents/의 plan-structure·arch-lens 정의를 agentType(`fz:` 네임스페이스)으로 재사용.
+기본은 Lead 가 사용자와 대화하며 탐색한다(아래 Phase 0~4). 사용자가 `--deep` 을 말했을 때만 아래 Workflow 를 돌리고, 그 반환을 Phase 2 · 3 의 대화 재료로 쓴다. 문제가 커 보여도 권하거나 묻지 않는다.
 
-### 발동 조건
-
-모드 게이트(`modules/mode-gate.md`): `--team` · `--deep` · `full` 을 명시하면 Workflow · 그 밖은 실행 절차 1.5 에서 복잡도 점수(`modules/complexity.md` — 아래 SOLO vs TEAM 판단표)로 추천한다 — 추천 full 일 때만 묻고 그 밖은 묻지 않고 light + 통보 · light = SOLO 탐색. 사용자 대화형 탐색(Phase 2 ↔ 사용자)은 본 모드와 무관하게 SOLO가 담당 — Workflow는 **비대화 다라운드 탐색만** 대체한다.
+> 스크립트: `workflows/discover-adversarial.js` (플러그인 루트 상대 경로) — plan-structure · arch-lens 정의를 agentType(`fz:` 네임스페이스)으로 쓴다.
 
 ### 실행 절차 (Lead)
 
 1. **codeContext 선행 기록**: 심볼 탐색 산출 요약을 `{WORK_DIR}/discover/code-context.md`로 기록 (대형 입력은 파일 경로 전달 — §12)
-1.5. **모드 게이트** (명시 인자 · 신호어 · `/fz` 에서 명시로 고른 모드면 재지 않는다): `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" discover --complexity {점수} --estimate discover-adversarial` 로 잰다 — 추천 full 일 때만 묻는다(그 밖은 묻지 않고 light + 통보 — `modules/mode-gate.md` § 언제 묻나 5 · 6). **light** 면 2~4 를 건너뛰고 SOLO 탐색으로 간다 · **full** 이면 이어간다 · 모드가 정해지면(묻지 않은 경로 포함) 기록 `run_metrics.py start`(`modules/mode-gate.md` § 기록)
-2. **args 조립**: `problem`=사용자 요구사항 원문 / `codeContextPath`=요약 파일 절대 경로 / `constraintsKnown`=Phase 1 수집 제약 목록(스택 스킬을 불렀으면 그 요구 사항 한 항목 포함 — 위 `## 스택 스킬`) / `deep`=--deep 플래그 (ts 불요 — wall-clock은 Lead 측정, args 고정 시 resume 캐시 적중) / `effort`=1.5 `mode_gate.py` 결과 `effort.value`(lead-effort — null 이면 넣지 않는다)
-2.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js && cmp -s {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
-3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
-   - default: lean 5-call — 경로생성(opus) → 비용평가(sonnet) → R2 추가경로 → R2 비용 → 합성(opus). TEAM 2-agent 비용 동급대
-   - --deep: 렌즈 3 fan-out(sonnet, 독립 생성) → 병합(opus, 탈락 금지) → 경로별 평가(동시 ≤4 chunk) → 합성. budget 가드 내장
+2. **args 조립**: `problem`=사용자 요구사항 원문 / `codeContextPath`=요약 파일 절대 경로 / `constraintsKnown`=Phase 1 수집 제약 목록(스택 스킬을 불렀으면 그 요구 사항 한 항목 포함 — 위 `## 스택 스킬`) / `deep`=true (ts 불요 — wall-clock은 Lead 측정, args 고정 시 resume 캐시 적중) / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 넣지 않는다)
+2.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js && cmp -s {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
+3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부 시 Lead 단독 전환 아님: `guides/skill-authoring.md` §12 우회 계약
+   - 렌즈 3 fan-out(sonnet, 독립 생성) → 병합(opus, 탈락 금지) → 경로별 평가(동시 ≤4 chunk) → 합성. budget 가드 내장
 4. **반환 처리**:
    - `mode: 'workflow'` → `landscape`(Trade-off Table + Open Questions)를 Phase 2/3 사용자 대화 입력으로 사용. Lead가 `discover-journal.md` 기록 (canonical 경로 무변경)
-   - `mode: 'fallback'` → ⛔ **SOLO 직행 아님**. 스크립트는 `args invalid`(입력 오류)와 `agent null`(일시 장애)에만
+   - `mode: 'fallback'` → ⛔ **바로 Lead 단독으로 가지 않는다**. 스크립트는 `args invalid`(입력 오류)와 `agent null`(일시 장애)에만
      이 값을 돌려준다 — 도구 부재가 아니다. `guides/skill-authoring.md` §12 판별 표로 분기(L1 분할 → L2 입력 수정 → L3 `resume` →
      L4 사용자 에스컬레이션). Lead 단독 REP 는 **사용자 승인 후**에만. 사유는 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 에 기록(규약: `experiment-log.md` 머리 문단)
 4.5. **심볼 도구 점검** (`mode: 'workflow'` 반환 뒤): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md {WORK_DIR}/evidence/tools.md`(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것) — exit 1 · 2 는 통과가 아니다 · 낱말마다 할 일은 `modules/symbol-tools-audit.md`
 5. **지표 기록**: `return.metrics`(nullCount/roundsCompleted/agentCalls/fallbackCount) + wall-clock(Lead 측정) → `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` Workflow tracing 섹션에 수동 append
-6. **--deep cross-model**: Workflow 완료 후 Lead가 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 로 판정한다(명시 플래그 단계 — `modules/gpt-strategy.md` § 단계 실행 판정). `run` · `config` 면 `/fz-gpt verify` 별도 실행(`ARTIFACT=` 빈 값 — 산출물 계열 밖이라 재검증 라운드 상한에 세지 않는다 · `modules/fz-gpt-subcommands-core.md` § verify 호출자 표) · `skip` 이면 `[GPT 미사용 — 사유]` · `ask` 면 질문 → `set` → 다시 decide (스크립트 내 cross-provider 스폰 금지)
+6. **다른 모델의 확인**: Workflow 완료 후 Lead가 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 로 판정한다(명시 플래그 단계 — `modules/gpt-strategy.md` § 단계 실행 판정). `run` · `config` 면 `/fz-gpt verify` 별도 실행(`ARTIFACT=` 빈 값 — 산출물 계열 밖이라 재검증 라운드 상한에 세지 않는다 · `modules/fz-gpt-subcommands-core.md` § verify 호출자 표) · `skip` 이면 `[GPT 미사용 — 사유]` · `ask` 면 질문 → `set` → 다시 decide (스크립트 내 cross-provider 스폰 금지)
 
 ---
 
@@ -149,10 +145,11 @@ GOOD: "proxy에 @Published는 안 됩니다.
 ### Gate 0: Work Dir Ready
 - [ ] ⛔ 인자/브랜치에서 티켓 패턴 체크 완료?
 - [ ] 티켓 패턴 있으면 폴더 자동 생성 완료?
-- [ ] 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 — 정본 § Work Dir Resolution)
-- [ ] WORK_DIR 결정됨? (티켓 폴더 / NOTASK / 저장 없이 진행)
+- [ ] 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] DISCOVER_TAG 설정됨? (index.md Active Phase 기반)
 - [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile discover` exit 0? (아래 · WORK_DIR 없는 세션은 건너뜀을 보고)
+
+**실행 기록**: WORK_DIR 이 정해지면 `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-discover [--deep] --work-dir {WORK_DIR}` (`modules/mode-gate.md` § 기록)
 
 ⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile discover {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
 ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
@@ -287,7 +284,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 매 라운드: 새 제약 테이블 + 후보 평가 매트릭스(C1~CN × 후보) + 다음 질문.
 
 ### Gate 2: Constraints Sufficient
-- [ ] 핵심 제약이 3개 이상 식별되었는가?
+- [ ] 핵심 제약이 식별되었는가?
 - [ ] 남은 경로마다 조건 · 비용이 적혔는가? (개수를 줄이는 것이 목표가 아니다)
 - [ ] 사용자가 추가 우려를 제기하지 않았는가?
 - [ ] Phase 1.5 Constraint Probe 결과 반영? (verified 가정만 차원에 포함, 미검증 제외)
@@ -374,18 +371,6 @@ GOOD: "proxy에 @Published는 안 됩니다.
 
 ---
 
-## SOLO vs TEAM 판단
-
-| 기준 | SOLO | TEAM |
-|------|------|------|
-| 예상 제약 수 | 2-3개 | 5개+ |
-| 범위 | 단일 모듈/파일 | 여러 모듈/레이어 |
-| 아키텍처 판단 | 불필요 | 필요 |
-| 사용자 즉시 피드백 | 가능 | 사용자 대기 가능 |
-| 예시 | "이 함수를 어떻게 리팩토링?" | "상태 관리를 어떻게?" |
-
----
-
 ## Few-shot 예시
 
 ```
@@ -443,8 +428,8 @@ GOOD (본질 같은 옵션 합치기):
 | 사용자 응답이 없어 경로를 정할 수 없음 | 현재까지의 제약 매트릭스 출력 + 판단 보류 | AskUserQuestion |
 | 장기 대화 (5라운드+) | context budget 상태 안내 + 아티팩트 기록 확인 | 계속 진행 |
 | Serena 연결 실패 | Grep + Glob 폴백 | 코드 없이 원칙 기반 추론 |
-| Workflow **도구 미가용**(호출 자체 거부) | SOLO REP + 사유 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록 | Lead 단독 REP 실행 |
-| `mode: 'fallback'` 반환(실행 중 실패) | ⛔ SOLO 아님 — `guides/skill-authoring.md` §12 판별 표로 분기 | L1~L3 후 미해소면 L4 |
+| Workflow **도구 미가용**(호출 자체 거부) | 기본 절차(Lead REP) + 사유 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록 | Lead 단독 REP 실행 |
+| `mode: 'fallback'` 반환(실행 중 실패) | ⛔ 바로 Lead 단독 아님 — `guides/skill-authoring.md` §12 판별 표로 분기 | L1~L3 후 미해소면 L4 |
 | 모든 경로가 제약과 부딪침 | 제약 완화 제안 | 사용자에게 제약 우선순위 질문 |
 
 ## Completion → Next

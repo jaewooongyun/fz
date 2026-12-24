@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # diff-parse: hunk-state — `added_lines_by_file` 가 `in_hunk` 를 추적한다.
-"""diff 의 위험 신호를 카테고리 단위로 판정한다 — 모드 추천(mode_gate.py)의 위험 근거.
+"""diff 의 위험 신호를 카테고리 단위로 판정한다 — 무엇을 더 볼지 고르는 근거.
 
 왜 스크립트인가: 판정이 결정론적이고 binary 다 (guides/skill-authoring.md §11).
 인라인 `grep -cE` 로는 아래 셋을 동시에 지킬 수 없었다.
@@ -74,7 +74,7 @@ CATEGORIES = {
     ),
 }
 
-# 관점 카테고리 (round 2 S10) — 위험(Tier 승격)이 아니라 **리뷰 관점 신호**다. categories · detail 에 남고(axis_only) risk 합계에서 빠진다 —
+# 관점 카테고리 (round 2 S10) — 위험이 아니라 **리뷰 관점 신호**다. categories · detail 에 남고(axis_only) risk 합계에서 빠진다 —
 #   UI · 로그 PR 마다 Tier 가 오르면 승격 신호가 묽어진다. 판정 근거가 아니라 '이 축을 따로 보라' 는 표지다.
 #   analytics(F-515): 새 분기 술어의 입력 클래스(nil · 빈 값 · 스킴)마다 나가는 클릭 · 노출 로그 · 이동. 프로젝트 고유 트래커 이름은
 #     플러그인에 박지 않고 env FZ_RISK_ANALYTICS_TOKENS(정규식 갈래)로 더한다.
@@ -185,7 +185,7 @@ XCTEST_CLASS = re.compile(r"\b(?:class|struct)\s+(\w+)\s*:\s*(?:XCTest\.)?XCTest
 LOW_CONFIDENCE = {
     # ⛔ 카테고리에 속하지만 **단독으로는 그 카테고리를 성립시키지 못하는** 토큰.
     #    실측(F-165): 어떤 UI PR 이 `session` 을 지역 변수명으로 수십 번 써서
-    #    auth 적중이 그만큼 쌓여 tier_delta +2 가 났다. 인증과 무관한 PR 이다.
+    #    auth 적중이 그만큼 쌓였다. 인증과 무관한 PR 이다.
     #    ⛔ 경계(`\bsession\b`)를 더 조여도 못 막는다 — 이미 경계이고 변수명이 정확히 그 단어다.
     #    처방은 경계 강화가 아니라 **신뢰도 분리**: samples 에는 남겨 사람이 보되,
     #    같은 hunk 에 고신뢰 토큰이 없으면 risk 계수에서 뺀다.
@@ -290,7 +290,7 @@ def scan(diff_text):
 #    **0/7** 이다. 구멍(`await`→`Task {`)은 합성 patch 로 찾았다(관측 N=0). 유지하는 이유는
 #    엄격히 더 정확하고 측정된 downside 가 없어서다 — **필요했다는 주장이 아니다.**
 # ⚠️ 한계: 위험한 신호를 5개 지우고 1개를 **더 위험한 자리**에 추가하면 net 이 음수여서
-    #    세지 않는다. 위험 수는 모드 추천의 근거일 뿐이라 감수한다 —
+    #    세지 않는다. 위험 수는 무엇을 더 볼지 고르는 근거일 뿐이라 감수한다 —
     #    동시성 표면을 줄이는 변경이 실제로 더 안전하다는 판단이다.
     hits = {}
     axis = {}
@@ -606,13 +606,6 @@ def pr_tests(by_file, hunks):
     return out
 
 
-def escalation(risk):
-    """카테고리 수 → tier 증가분. 임계는 기존과 같고 세는 단위만 행에서 카테고리로 바뀐다."""
-    if risk >= 2:
-        return 2
-    return 1 if risk == 1 else 0
-
-
 def main(argv):
     args, opts, rest = [], {}, list(argv[1:])
     while rest:
@@ -635,7 +628,6 @@ def main(argv):
         return 2
 
     result = scan(text)
-    result["tier_delta"] = escalation(result["risk"])
     if "--head" in opts and os.path.isdir(opts["--head"]):
         result["convention_deviations"] = convention_deviations(text, opts["--head"])
         if "--convention-md" in opts:
@@ -645,8 +637,7 @@ def main(argv):
     if "--json" in argv:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:
-        print("risk=%d tier_delta=+%d (added %d lines / %d files)"
-              % (result["risk"], result["tier_delta"], result["added_lines"], result["files"]))
+        print("risk=%d (added %d lines / %d files)" % (result["risk"], result["added_lines"], result["files"]))
         ls = result["launch_surface"]
         if ls["flag"]:
             print("  launch_surface 실행 필요 표면 — %s" % ", ".join(ls["signals"][:3]))

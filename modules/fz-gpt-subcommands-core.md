@@ -75,7 +75,7 @@ EOF
 FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$GIT_ROOT" --out "$REVIEW_FILE" --prompt-file "$P_VERIFY"
 ```
 
-### resume 교차 (fz-plan Phase 2 · 2.7 독립 플랜을 띄운 run — light · full 기본)
+### resume 교차 (fz-plan Phase 2 · 1a 독립 플랜을 띄운 run — 기본)
 
 독립 플래너(kind `independent-plan` · `--keep-iso`)의 세션을 이어 위 틀(Q1–Q8 · `gpt_review_schema`)로 Claude 플랜을 검증한다 — 플래너가 이미 읽은 맥락을 다시 읽지 않는다. ⛔ 세션 파일이 없으면 위 기본 `verify` 다 — 그 프롬프트 · 인자는 바뀌지 않는다(`tests/fixtures/plan-wiring/parallel-arms/run.sh` 가 가짜 CLI 로 대조한다).
 
@@ -231,7 +231,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION
 | /fz-code | 8.5 → check |
 | /fz-plan | Phase 2 → verify |
 | /fz-fix | check verdict contract 분기 처리 |
-| /fz | cross-validation 게이트 주입 시 verify/validate — GPT 켬이면 light · full 모두(끔 · CLI 없음은 `modules/gpt-strategy.md` § GPT 미사용) |
+| /fz | cross-validation 게이트 주입 시 verify/validate — GPT 켬이면 늘(끔 · CLI 없음은 `modules/gpt-strategy.md` § GPT 미사용) |
 
 ## 설계 원칙
 

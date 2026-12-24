@@ -1,15 +1,15 @@
 # Peer Review 4-Tier Graceful Degradation
 
-diff 크기에 따라 구성과 비용을 자동 조절하는 티어 시스템.
+피어 리뷰의 깊이 네 단계. 기본은 Tier 1 이고, 그 위는 사용자가 요청할 때만 간다.
 
-> Tier 2/3 Analyze는 `workflows/peer-review.js` Workflow로 실행된다. Tier 0/1은 이미 Lead-solo. 폴백 체인 Tier3→2→1→0은 `mode:'workflow'` → `mode:'fallback'` → Lead SOLO로 매핑. GPT는 out-of-band (Lead 가 래퍼로 부른다 — § GPT Analyze 호출, 스크립트 내 스폰 금지).
+> Tier 2/3 Analyze는 `workflows/peer-review.js` Workflow로 실행된다. Tier 0/1 은 Workflow 가 없다. 실패하면 `guides/skill-authoring.md` §12 판별 표를 따른다 — Tier 를 스스로 낮추지 않는다. GPT는 out-of-band (Lead 가 래퍼로 부른다 — § GPT Analyze 호출, 스크립트 내 스폰 금지).
 
 ---
 
 ## 목차
 
 - [Tier 구성](#tier-구성)
-- [모드 선택 (측정 · 추천 · 질문)](#모드-선택-측정--추천--질문)
+- [Tier 선택](#tier-선택)
 - [Tier 0 (Solo) 절차](#tier-0-solo-절차)
 - [Tier 1 (Solo + GPT) 절차](#tier-1-solo--gpt-절차)
 - [Tier-Adaptive Evidence](#tier-adaptive-evidence)
@@ -27,13 +27,13 @@ diff 크기에 따라 구성과 비용을 자동 조절하는 티어 시스템.
 | Tier | review-arch | review-quality/correctness | GPT | Cross-Critique | 기본 agent call |
 |------|------------|----------------|-------|---------------|-----------|
 | **0 (Solo)** | Orchestrator 직접 | — | — | None | 0 |
-| **1 (Solo+GPT)** | Orchestrator 직접 | — | Lead ×1 (§ GPT Analyze 호출) · 독립 첫 패스면 ×2(+ Curate 교차 판정 peer-da — `gpt-crossmodel-result.json`) | None | 0 (+GPT 1 · 독립 첫 패스면 2) |
+| **1 (기본)** | Orchestrator 직접 · `eyes` 2 면 구조 눈 하나 | — (GPT 를 못 쓰면 새 Claude 하나) | Lead ×1 (§ GPT Analyze 호출) · 독립 첫 패스면 ×2(+ Curate 교차 판정 peer-da — `gpt-crossmodel-result.json`) | None | 0~2 (+GPT 1 · 독립 첫 패스면 2) |
 | **2 (Lite)** | peer-review.js Stage1 (**opus**) | Stage1 (**opus** ×2) | Lead ×2 (독립 첫 패스 + Curate 교차 판정 peer-da — F-764) | 미투표 (Lead 병합) · **Stage2 조건부** | **3 또는 5** (트리거 발화 시 5) |
 | **3 (Full)** | Stage1 + Stage2 (**opus**) | Stage1 (**opus** ×2) | Lead ×2 (§ GPT Analyze 호출 + DA — Curate 교차 판정은 이 DA 로 채우고 뒤에 생긴 카드만 peer-da 1회 더) | Workflow Stage2 교차 + Stage3 counter DA | **6** (전부 opus) |
 
 > ⊕ **Curate**(Synthesize 뒤 · Deliver 앞 · 기본 — `--no-curate` 로 끈다): Tier 0/1 = Lead 카드 · Tier 2/3 = swarm 1조각(카드 ≤ 8)마다 `fz:review-counter` — 절차 SKILL.md § Step: Curate · 계약 `scripts/check_comment_worthy.py`
 >
-> ⛔ **모드 게이트**(2026-10-19): light = **Tier 1** · full = **Tier 2** · `--deep` = Tier 3. Tier 0(GPT 없음)은 `--tier 0` 을 명시할 때만이다 — 계약 `modules/mode-gate.md`
+> ⛔ **기본 = Tier 1**(2026-12-24 사용자 결정 — `modules/mode-gate.md` § 사용자 결정). `--deep` = Tier 3 · Tier 2 와 Tier 0(다른 눈 없음)은 `--tier N` 을 명시할 때만이다
 >
 > ⊕ **GPT 독립 첫 패스(기본 — `--gpt-independent` 생략 가능 · `--no-gpt-independent` 면 challenger)**: GPT 슬롯 1 = **독립 리뷰어** — kind `peer-independent-review`(`gpt-call.sh peer-independent-review` — 정문이 GPT 전에 `--evidence-root` 근거 폴더의 결속(tier.txt Tier · diff 바이트 · `--requirement` 바이트 == 폴더의 `review-perspective.md`)과 슬롯(브리프 결속 포함)을 본다) 를 Workflow 와 **병렬**로 띄우고 `review_merge.py` 로 합친다(Tier 1 은 challenger 자리 — Lead 발견을 JSON 으로 써서 병합한다). Tier 3 의 GPT DA(슬롯 2)는 **두 패스가 끝난 뒤**다. 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 >
@@ -41,150 +41,30 @@ diff 크기에 따라 구성과 비용을 자동 조절하는 티어 시스템.
 > ⛔ **재시도 포함 실제 호출 수는 더 클 수 있다** — `parallelWithRetry`(`peer-review.js`)가 Stage1 null 항목마다 1회 재호출하므로 최대 3 이 더해진다 — **Tier 2는 6(트리거 발화 시 8), Tier 3는 9 까지**다. 부분 실패로 Stage2가 생략되면 Tier 3가 6보다 적을 수도 있다. **권위 있는 수치는 반환값 `metrics.agentCalls`뿐이다.**
 > ⛔ **비용 상한 수치 열을 제거했다.** 기존 `~$2.00`/`~$3.50`은 "opus 1 + sonnet 1" 전제로 산정된 값이라 실제(opus 3 / opus 6)와 맞지 않았다. 추정치를 다른 추정치로 바꾸는 대신 **검증 가능한 call 수**로 대체한다 — 실제 비용은 `scripts/fz_telemetry_report.py`(usage × 단가) · 소요와 모드는 `run_metrics.py` 행이 남긴다. [참고 실측: PR Tier 2 = 448K tokens]
 
-## 모드 선택 (측정 · 추천 · 질문)
+## Tier 선택
 
-> ⛔ 출처가 셋이다 — **측정**은 아래 bash(PR 스냅샷 · gh · 브랜치 diff · 판정 불가 처리) · **추천 임계**는 `scripts/mode_gate.py` · **언제 묻나 · 질문 형식**은 `modules/mode-gate.md`. SKILL.md 는 요약만 인용한다.
-
-```
-SIGNIFICANT_LINES = 추가 + 삭제 − 생성 파일 줄   (rename 은 차감하지 않는다 — 보수적)
-CHANGED_FILES     = 변경 파일 수
-위험 카테고리     = skills/fz-peer-review/scripts/risk_scan.py 의 risk
-
---tier N              → 그 Tier (재지 않는다)
---deep                → full = Tier 3 (명시 인자 — 재지 않는다)
-모드 인자 · /fz 명시 선택 · 신호어 → light = Tier 1 · full = Tier 2 (묻지 않는다)
-그 밖                 → mode_gate.py peer 로 잰다 — 추천 full 일 때만 묻는다(질문 전 자율 판정)
-                        추천 light · 측정 불가 → 묻지 않고 light + 통보 → light = Tier 1 · full = Tier 2
-```
-
-> 줄 수 · 파일 수 · 위험 카테고리는 셋 다 **추천 근거**이고 Tier 를 직접 바꾸지 않는다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § 사용자 결정). 추천 임계 숫자는 `scripts/mode_gate.py` 상수가 정본이다.
-
-### 자동 선택 실행 bash (Gather Step 5.5)
+`--tier N` 이면 그 Tier, `--deep` 이면 3, 둘 다 없으면 1 이다. 함께 주면 `--deep` 이 올린다 — N 이 0 · 1 이면 2, 2 · 3 이면 3. PR 크기나 위험으로 올리지 않고 묻지 않는다.
 
 ```bash
-# 1. Changed lines 측정 (PR 또는 branch). gh CLI는 .previous_filename (snake_case) 반환
-# ⛔ **snapshot 우선** — `gather.sh` 가 이미 `pr-meta.json` 에 `additions,deletions,files` 를
-#    한 번에 받아 저장한다(`gh pr view "$TARGET" --json baseRefName,headRefName,title,body,additions,deletions,files,url,baseRefOid`).
-#    같은 값을 다시 받으면 네트워크 4회 + **드리프트 표면**이 늘어난다 — gather 시점과 Tier 시점
-#    사이에 force-push 가 나면 두 값이 갈린다.
-#    회귀 고정: `tests/fixtures/peer-review/tier-input-single-source/run.sh`
-META="${WORK_DIR:-$STAGE_DIR}/pr-meta.json"
-if [ -f "$META" ]; then
-  ADDED=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('additions',0))" "$META" 2>/dev/null || echo 0)
-  DELETED=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('deletions',0))" "$META" 2>/dev/null || echo 0)
-  GENERATED_LINES=$(python3 -c "
-import json,re,sys
-d=json.load(open(sys.argv[1]))
-pat=re.compile(r'(package-lock|pnpm-lock|yarn-lock|Package\\.resolved|Gemfile\\.lock|Cargo\\.lock|\\.pbxproj|\\.storyboard)$')
-print(sum(f.get('additions',0)+f.get('deletions',0) for f in d.get('files',[]) if pat.search(f.get('path',''))))
-" "$META" 2>/dev/null || echo 0)
-  RENAMED_LINES=$(python3 -c "
-import json,sys
-d=json.load(open(sys.argv[1]))
-print(sum(f.get('additions',0)+f.get('deletions',0) for f in d.get('files',[])
-          if f.get('previous_filename') or f.get('previousFilename')))
-" "$META" 2>/dev/null || echo 0)
-  CHANGED_FILES=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1])).get('files',[])))" "$META" 2>/dev/null || echo 0)
-  echo "▶ Tier 입력 = gather snapshot (pr-meta.json) — gh 재조회 0회"
-elif [[ "$INPUT" =~ ^[0-9]+$ ]]; then
-  # ⚠️ snapshot 부재 폴백 — gather 를 거치지 않은 직접 호출 경로다
-  ADDED=$(gh pr view "$INPUT" --json additions -q '.additions' 2>/dev/null || echo 0)
-  DELETED=$(gh pr view "$INPUT" --json deletions -q '.deletions' 2>/dev/null || echo 0)
-  GENERATED_LINES=$(gh pr view "$INPUT" --json files -q '[.files[] | select(.path | test("(package-lock|pnpm-lock|yarn-lock|Package\\.resolved|Gemfile\\.lock|Cargo\\.lock|\\.pbxproj|\\.storyboard)$")) | .additions + .deletions] | add // 0' 2>/dev/null || echo 0)
-  # rename: gh CLI는 previous_filename (snake_case) 노출. 단, gh CLI 버전에 따라 다름 → fallback grep
-  RENAMED_LINES=$(gh pr view "$INPUT" --json files 2>/dev/null | jq '[.files[] | select(.previous_filename != null or .previousFilename != null) | .additions + .deletions] | add // 0' 2>/dev/null || echo 0)
-  CHANGED_FILES=$(gh pr view "$INPUT" --json files -q '.files | length' 2>/dev/null || echo 0)
-else
-  # branch input — BASE 존재 검증 · 로컬에 없으면 origin 에서 가져와 그 뒤로는 origin/$BASE 로 잰다(가져오기는 로컬 가지를 만들지 않는다)
-  case "$INPUT" in
-    feature/*) BASE="${BASE:-develop}";;
-    hotfix/*)  BASE="${BASE:-main}";;
-    *) BASE=$(AskUserQuestion "Base branch?");;
-  esac
-  git rev-parse --verify "$BASE" >/dev/null 2>&1 || { python3 "${FZ_PLUGIN_ROOT}/scripts/git_prep.py" fetch --repo "$(git rev-parse --show-toplevel)" --remote origin --ref "$BASE" 2>/dev/null && BASE="origin/$BASE"; } || { echo "⛔ BASE '$BASE' not found. Abort tier auto."; TIER=2; TIER_AUTO_BLOCKED=1; }
-  # ⛔ numstat 을 한 번 떠 git 종료 코드를 먼저 받는다(F-385). `git diff … 2>/dev/null | awk … END{print a+0}` 는
-  #    diff 실패(없는 INPUT 브랜치 등)를 변경량 0 으로 읽어 가장 낮은 Tier 로 기운다 — F-135 와 같은 클래스.
-  #    실패면 위 BASE 부재와 같이 TIER=2. 회귀: tests/fixtures/peer-review/tier-input-single-source/run.sh --cells branch
-  NUMSTAT=$(git diff --numstat "${BASE}...${INPUT}" 2>/dev/null); NUMSTAT_RC=$?
-  NAMESTAT=$(git diff --name-status "${BASE}...${INPUT}" 2>/dev/null); NAMESTAT_RC=$?
-  if [ "$NUMSTAT_RC" -ne 0 ] || [ "$NAMESTAT_RC" -ne 0 ]; then
-    echo "⛔ diff 실패 — Tier 자동 판정 불가 (git diff ${BASE}...${INPUT} exit ${NUMSTAT_RC}/${NAMESTAT_RC})"; TIER=2; TIER_AUTO_BLOCKED=1
-    ADDED=0; DELETED=0; GENERATED_LINES=0; RENAMED_LINES=0; CHANGED_FILES=0
-  else
-    ADDED=$(printf '%s\n' "$NUMSTAT" | awk '$1!="-"{a+=$1} END{print a+0}')
-    DELETED=$(printf '%s\n' "$NUMSTAT" | awk '$2!="-"{d+=$2} END{print d+0}')
-    GENERATED_LINES=$(printf '%s\n' "$NUMSTAT" | awk '/(package-lock|Package\.resolved|\.pbxproj|\.lock)/ {g+=$1+$2} END{print g+0}')
-    RENAMED_LINES=$(printf '%s\n' "$NAMESTAT" | awk '/^R[0-9]/ {r++} END {print r*5+0}')  # rename 1건당 ~5줄 추정
-    CHANGED_FILES=$(printf '%s\n' "$NUMSTAT" | awk 'NF>=3 {n++} END {print n+0}')
-  fi
+# TIER_OPT = --tier 값(없으면 빈 값) · OPTS = 나머지 옵션(--explain 뒤에 오는 깊이 인자는 해설 깊이라 뺀다)
+TIER="${TIER_OPT:-1}"
+case "$TIER" in [0-3]) ;; *) echo "⛔ --tier 는 0~3 이다: ${TIER_OPT}"; TIER="" ;; esac
+WHY="${TIER_OPT:+--tier}"; WHY="${WHY:-기본}"
+if [ -n "$TIER" ] && [[ "${OPTS:-}" == *"--deep"* ]]; then
+  if [ -n "${TIER_OPT:-}" ] && [ "$TIER" -lt 2 ]; then
+    echo "⚠️ --tier ${TIER_OPT} 와 --deep 이 부딪친다 — Tier 2 로 한다"; TIER=2
+  else TIER=3; fi
+  WHY="$WHY + --deep"
 fi
-CHANGED_LINES=$((ADDED + DELETED))
-SIGNIFICANT_LINES=$((CHANGED_LINES - GENERATED_LINES))  # rename은 실 편집 가능성 있어 *차감 안 함* (보수적)
-[ "$SIGNIFICANT_LINES" -lt 0 ] && SIGNIFICANT_LINES=0
-# 2. 모드 — --tier 명시가 최우선(묻지 않는다). 그 밖은 추천 → 추천 full 일 때만 질문 → light = Tier 1 · full = Tier 2
-#    MODE 는 Lead 가 미리 정할 수 있다: 모드 인자(light · full · --solo = light · --team = full) · /fz 명시 선택 · 신호어 — 그러면 묻지 않는다
-#    정본: modules/mode-gate.md(언제 묻나 · 질문 형식) · scripts/mode_gate.py(추천 임계)
-#    MODE_SRC = 선택 출처 enum(mode-gate.md § 기록 — 슬롯 검사기 --source 가 받는 값 그대로 · F-787) · MODE_WHY = 사람용 한글 사유(tier.txt 에만)
-#    Lead 가 MODE 를 미리 정했으면 MODE_SRC 도 준다(/fz 경유 fz · 신호어 signal · 없으면 arg)
-[[ "$OPTS" == *"--deep"* ]] && [ -z "${MODE:-}" ] && { MODE=full; MODE_SRC=arg; MODE_WHY="--deep"; }   # 명시 인자(§ 언제 묻나 1) — 묻지 않는다
-if [ -n "$TIER_OPT" ]; then
-  TIER=$TIER_OPT; MODE_SRC=arg; MODE_WHY="--tier"   # 사용자 명시 → 그대로. 위험 근거도 쓰지 않는다
-else
-  if [ -n "${TIER_AUTO_BLOCKED:-}" ]; then
-    # ⛔ 판정 불가(BASE 부재 · diff 실패) — 변경량 0 으로 읽어 가볍게 기울지 않는다(F-385). 추천 없이 light + '측정 불가' 통보
-    GATE_ARGS="peer --unmeasured"; RISK_CATS="측정 불가"   # risk.json 은 읽지 않는다(측정 못 한 diff · 지난 실행의 값일 수 있다) · 지우지도 않는다(launch smoke 등이 읽는다)
-  else
-    # 위험 카테고리는 추천 근거다(Tier 를 직접 올리지 않는다). ⛔ 인라인 grep 금지 — § 위험 판정. 경로는 절대경로로 해석한다
-    #   --head 는 gather 와 같게 — 빼면 gather 가 쓴 risk.json 의 convention_deviations 가 사라진다(F-909 · 회귀 risk-scan run.sh 의 tier-rerun 셀)
-    if ! python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/risk_scan.py" "${WORK_DIR}/diff.patch" --json --head "${WORK_DIR}/head" > "${WORK_DIR}/risk.json"; then
-      echo "⚠️ risk_scan 실패 — 위험 근거 없이 추천한다. tier.txt 에 기록"; rm -f "${WORK_DIR}/risk.json"
-    fi
-    GATE_ARGS="peer --lines $SIGNIFICANT_LINES --files $CHANGED_FILES"
-    [ -f "${WORK_DIR}/risk.json" ] && GATE_ARGS="$GATE_ARGS --risk-json ${WORK_DIR}/risk.json"
-    RISK_CATS=$(python3 -c "import json,sys;print(' · '.join(json.load(open(sys.argv[1])).get('categories') or []) or '없음')" "${WORK_DIR}/risk.json" 2>/dev/null || echo "측정 불가")
-  fi
-  python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" $GATE_ARGS --estimate peer-review > "${WORK_DIR}/mode-gate.json"
-  REC=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('recommend') or '')" "${WORK_DIR}/mode-gate.json" 2>/dev/null)
-  if [ -z "${MODE:-}" ] && [ "$REC" = full ]; then
-    # § 언제 묻나 6 — 질문 전에 자율인지 본다. exit 0(PROCEED)만 자율 → 묻지 않고 light(추천 full 은 tier.txt · 기록에 남는다)
-    if python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible >/dev/null 2>&1; then
-      MODE=light; MODE_SRC=autonomous; MODE_WHY="자율(추천 full)"
-      echo "▶ light 로 진행 — 추천 full · 근거 mode-gate.json · 위험 $RISK_CATS · 질문 불가(자율 모드)"
-    else
-      # 질문에 보일 것: 근거(큼 · 복잡 두 절) · 위험 카테고리 · full 의 Workflow 구간 추정 · rename 위주(SIGNIFICANT 10 미만 + rename)면 그 사실
-      MODE=$(AskUserQuestion "peer-review 를 full 로 할까요? — 추천 full · 근거 mode-gate.json · 위험 $RISK_CATS · rename 줄 $RENAMED_LINES" 2>/dev/null)
-      MODE_SRC=gate; MODE_WHY="질문"
-      # 답이 light · full 이 아니면(질문 도구 없음 · 거부 · 오류 · 빈 답) 질문할 사람이 없다 — light(§ 언제 묻나 4 · 추천 full 은 남긴다)
-      case "$MODE" in light|full) ;; *) MODE=light; MODE_SRC=autonomous; MODE_WHY="질문 불가(추천 full)"; echo "▶ light 로 진행 — 추천 full · 위험 $RISK_CATS · 질문 불가(답 없음)";; esac
-    fi
-  elif [ -z "${MODE:-}" ]; then
-    # § 언제 묻나 5 — 추천 light · 측정 불가는 묻지 않는다. 측정 불가를 '추천 light' 로 적지 않는다
-    MODE=light; MODE_SRC=default; MODE_WHY="통보(추천 ${REC:-없음})"
-    echo "▶ light 로 진행 — 추천 ${REC:-없음(측정 불가)} · 근거 mode-gate.json · 위험 $RISK_CATS"
-  else
-    MODE_SRC="${MODE_SRC:-arg}"; MODE_WHY="${MODE_WHY:-인자}"
-  fi
-  [ "$MODE" = full ] && TIER=2 || TIER=1
-fi
-case "${MODE_SRC:-}" in arg|fz|signal|autonomous|gate|default) ;; *) echo "⛔ MODE_SRC='${MODE_SRC:-}' 는 선택 출처 enum 이 아니다(arg · fz · signal · autonomous · gate · default)"; MODE_SRC=invalid;; esac
-
-# 3. --deep 옵션 처리 (Tier 2/3에서만 Cross-Critique 활성화)
-if [[ "$OPTS" == *"--deep"* ]]; then
-  [ "$TIER" -ge 2 ] && TIER=3 || echo "⚠️ --deep + Tier $TIER → warning. Tier 2 강제"
-  [ "$TIER" -lt 2 ] && TIER=2
-fi
-
-echo "$TIER" > ${WORK_DIR}/tier.txt
-echo "rationale: SIGNIFICANT=$SIGNIFICANT_LINES (added=$ADDED+del=$DELETED-gen=$GENERATED_LINES) files=$CHANGED_FILES, recommend=${REC:-none}, mode=${MODE:-} via ${MODE_SRC} (${MODE_WHY:-}), deep=${OPTS}" >> ${WORK_DIR}/tier.txt
-# 슬롯 검사 호출 줄 — 여기서 돌리지 않는다(브리프를 쓴 뒤 · SKILL.md Gather 5.5). 이 줄을 그대로 부른다(회귀: tier-input-single-source 의 slot 셀)
-echo "▶ 슬롯 검사(브리프 뒤): python3 \"${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py\" \"${WORK_DIR}\" --tier $TIER --recommended ${REC:-none} --source $MODE_SRC"
+[ -n "$TIER" ] && printf '%s\nrationale: %s\n' "$TIER" "$WHY" > "${WORK_DIR}/tier.txt" && echo "▶ Tier $TIER ($WHY)"
 ```
+
+`tier.txt` 가 쓰이지 않았으면(잘못된 값) 사용자에게 알리고 바른 값을 받는다. `--gpt` 는 `--tier 0` 을 명시했을 때 GPT challenger 를 1회 더한다(Tier 1 효과).
 
 ### 리뷰 표면 진단 — stale merge-base
 
 ⛔ **diff 는 merge-base 기준이다.** base 가 분기 후 앞서 나가면 **이미 base 에 있는 변경**이
-diff 에 다시 나타난다. 그러면 두 가지가 함께 틀린다 — Tier 판정이 위로 틀려 리뷰 예산이 낭비되고,
-리뷰어는 이미 리뷰·머지된 코드를 다시 본다.
+diff 에 다시 나타나고, 리뷰어는 이미 리뷰·머지된 코드를 다시 본다.
 
 **실측**
 
@@ -194,10 +74,9 @@ diff 에 다시 나타난다. 그러면 두 가지가 함께 틀린다 — Tier 
 | head 커밋 | 3개 — 그중 **2개가 이미 base 에 있다**(patch-id 일치) |
 | diff 가 보여준 것 | 이미 base 에 있는 커밋의 변경까지 포함 |
 | 실제 리뷰 표면 | diff 가 보여준 것보다 훨씬 작다 (**2.9배 차이**) |
-| Tier 오판 | Tier 1 크기인데 Tier 2 로 판정 = agent **0콜이 3콜**로 |
 
 `gather.sh` 가 `review-surface.md` 에 `git cherry` 판정을 적는다. `-` 는 이미 base 에 있는 커밋,
-`+` 는 신규다. Lead 는 `-` 커밋을 리뷰 대상에서 빼고 **Tier 를 재계산**한다.
+`+` 는 신규다. Lead 는 `-` 커밋을 리뷰 대상에서 뺀다.
 
 ⚠️ **`git cherry` 의 한계**: patch-id 로 판정하며 **머지 커밋을 제외**한다. 스쿼시·리베이스로
 해시가 바뀐 동일 패치는 잡지만, 내용이 조금이라도 다르면 `+` 로 남는다 — **놓침이 있는 도구다.**
@@ -207,35 +86,9 @@ diff 에 다시 나타난다. 그러면 두 가지가 함께 틀린다 — Tier 
 보여주므로 다른 리뷰어는 전체 diff 를 본다 — 스크립트가 조용히 범위를 줄이면 리뷰가 서로 어긋난다.
 진단만 내고 범위 결정은 Lead 에게 남긴다.
 
-### 위험 판정 — 카테고리 단위
+### 위험 판정
 
-판정체는 `skills/fz-peer-review/scripts/risk_scan.py` 다. 인라인 `grep -cE` 를 대체했다.
-
-**무엇이 달라졌나**
-
-| 축 | 기존 | 현행 |
-|---|---|---|
-| 대상 | diff 전체 (hunk 헤더·context·삭제 라인 포함) | **추가된 코드 라인만** |
-| 경계 | 없음 | 토큰 경계 — `actor` 가 `Interactor` 에 매칭되지 않는다 |
-| 단위 | 매칭 **행 수** | **카테고리 수** (같은 위험이 20줄에 걸쳐도 1) |
-| 역방향 | 없음 | `static let shared` + `var` 를 같은 파일에서 보면 동시성 위험 |
-
-⛔ **카테고리 수는 추천 근거다** — 추천 임계는 `scripts/mode_gate.py`(`PEER_RISK_FULL`). Tier 를 직접 올리지 않는다(이전의 `≥2 → +2` · `==1 → +1` 승격은 2026-10-19 추천으로 옮겼다). 질문에 카테고리를 보인다.
-
-**왜 바꿨나**: 한 리뷰에서 4건이 매칭됐는데 전부 오탐이었다. `Interactor` substring 매칭 + 전부 `@@` 헤더였고, Lead 가 수동으로 0 으로 내렸다. 자동 판정 그대로면 작은 PR 이 상위 Tier 로 올라가 3~6 agent call 을 유발한다 — **시간 목표를 직접 악화시킨다.**
-
-⛔ **실패 시 위험 근거 없이 추천한다.** 스크립트가 비정상 종료하면 근거가 없는 것이므로 추천에 쓰지 않고, 그 사실을 `tier.txt` 에 남긴다. 조용히 넘어가면 판정이 있었던 것처럼 보인다.
-
-회귀 자료: `tests/fixtures/peer-review/risk-scan/` — 음성 1(오탐 유발 형태) · 양성 2(직접 신호·역방향 신호).
-
-### 옵션 precedence
-1. `--tier N` (먼저 본다 — 묻지 않는다). `--deep` 을 함께 주면 그 뒤에 조정한다: N 이 2 이상이면 Tier 3 · 0 이나 1 이면 경고와 함께 Tier 2. invalid 값 → 위 실행 블록은 값을 검사하지 않으므로 Lead 가 돌리기 전에 알리고 모드 질문으로 간다
-2. `--deep` (= full + Cross-Critique → Tier 3)
-3. 모드 인자 `light` · `full`(`--solo` = light · `--team` = full) · `/fz` 경유 · 신호어 → 그 모드(light = Tier 1 · full = Tier 2)
-4. 그 밖 → 모드 게이트 질문(`modules/mode-gate.md`)
-5. `--gpt` (`--tier 0` 명시 때 GPT challenger 1회 추가 — Tier 1 효과)
-
----
+`gather.sh` 가 `skills/fz-peer-review/scripts/risk_scan.py` 로 `risk.json` 을 쓴다. 추가된 코드 줄만 토큰 경계로 보고, 같은 위험이 여러 줄에 걸쳐도 카테고리 하나로 센다. Tier 를 바꾸지 않는다 — 무엇을 더 볼지를 고른다(`plugin_refs` · `launch_surface` · `pr_tests` · `runtime_axes`). 스크립트가 실패하면 위험이 없는 것이 아니라 재지 못한 것이다 — 리포트에 그렇게 적는다. 회귀 자료: `tests/fixtures/peer-review/risk-scan/`.
 
 ### effort 배정 — 전 스테이지에 같은 effort (Lead 세션 effort)
 
@@ -253,7 +106,7 @@ Stage 2 는 상대 렌즈 issue 에 `agree`/`adjust`/`false_positive` 를 매기
 
 ⭐ **어느 스테이지도 순수 판정이 아니다.** effort 차등의 전제(일부는 판정만 하니 낮춰도 된다)가 이 워크플로에서는 성립하지 않는다.
 
-⛔ **값은 Lead 세션 effort 다**(2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort): Workflow args `effort` 로 받아 전 스테이지에 같게 싣는다(미지정이면 `'xhigh'`). 위 표는 "스테이지마다 다르게 두지 않는다" 의 근거로 남는다 — 이전 기록: 2026-09 사용자가 `xhigh` 고정을 택했다(v4.14.0).
+⛔ **값은 Lead 세션 effort 다**(`modules/mode-gate.md` § effort): Workflow args `effort` 로 받아 전 스테이지에 같게 싣는다(미지정이면 `'xhigh'`).
 
 **언제 다시 볼 것인가**: 위 표는 **N=1** 이다. Tier 3 실행이 3건 누적되면 아래를 본다.
 
@@ -279,11 +132,9 @@ Stage 2 는 상대 렌즈 issue 에 `agree`/`adjust`/`false_positive` 를 매기
 
 ⚠️ 짝 비교는 비싸다(같은 입력 2회). 게이팅을 **랜딩하기 전에** 하고, 이후에는 `stage2Ran` 처럼 반환 필드로 관측한다.
 
-> 2026-10-19 사용자 결정: **모드 게이트(Tier 1 · Tier 2 선택)** 는 이 짝 비교 대신 실행 스모크로 랜딩한다 — 품질은 현재 effort 로 담보하고 사용자가 매번 고른다(`modules/mode-gate.md` § 사용자 결정 · `experiment-log.md` 재등록 행). 이 계약은 Tier **안의** 수집 게이팅에는 그대로 적용된다.
-
 ## Tier 0 (Solo) 절차
 
-> Orchestrator(Lead) 단독 분석. sub-agent + GPT 호출 없음. `--tier 0` 을 명시할 때만이다 — 모드 게이트의 light 는 Tier 1(GPT 포함)이다.
+> Orchestrator(Lead) 단독 분석. sub-agent + GPT 호출 없음. `--tier 0` 을 명시할 때만이다.
 
 ### Gather
 - WORK_DIR 초기화 + diff 수집 (SKILL.md Gather Step 0-5 그대로)
@@ -306,16 +157,17 @@ Lead 단독으로 아래 perspectives 를 검토한다 (9 perspectives 중 선�
 4. Requirements Alignment — PR 이 같은 정책(멈춤 · 측정 · 노출 조건)을 화면 N 개에 새로 걸면 화면 × 덮는 상태 표를 만든다: 한 화면에서 센 상태 종류(스켈레톤 · 오류 · 패널 · 모달 · 백그라운드)를 다른 화면마다 있음 · 없음 · 처리로 채우고, 표를 review.json `axisCoverage` 에 화면마다 한 행 `{axis: "<정책> · <화면>", status, note: 상태별 칸}` 으로 병합본 행 뒤에 덧붙인다 — status 는 빠진 상태가 있으면 `finding` · 다 처리면 `none` · 못 본 화면은 `gap`(다른 값은 '판정 안 한 축' 으로 센다 · 병합본 행이 빠지면 검사기가 거부한다 · F-792 — risk.json `runtime_axes` 에 on_change 가 뜨면 같은 표)
 5. ⭐ **Concurrency Safety — Level 1(트리거 스캔)**
 
-**조건부 2**
+**조건부 3**
 6. Refactoring Completeness — 리팩토링·치환·제거가 diff 에 있을 때
 7. Dependency Impact — import·DI·초기화 경로가 바뀔 때 · 새로 주입한 의존성마다 같은 클래스가 이미 받는 의존성이 같은 사건을 내는지 묻는다(계약 주석 · 다른 자식 소비자 — F-786)
+9. Extensibility · Over-Engineering — 새 타입 · 추상화 · 공개 표면이 생겼을 때(`eyes` 2). 구조 눈을 띄웠으면 그 눈이 맡는다
 
 **형제 대조 1** (Tier 무관 — F-516)
 8. Sibling Convention — `evidence-convention.md` 를 발견 입력으로 읽고 행마다 Gate 4.9 `[관례 이탈]` 로 판정한다(INCLUDE 이슈가 없어도). 빠진 guard 가 동작을 바꾸면 bug, 의도를 모르면 intent-question 이고 measure 에 형제 N:M 을 적는다. 파일이 없으면 review-report 에 `형제 대조 UNRUN — head/ 없음` 을 남긴다(0건으로 적지 않는다)
 
 ⛔ **형제 대조를 경량 경로에 두는 이유**: 형제가 모두 가진 guard 를 이번 변경만 빠뜨린 자리는 변경 크기와 무관하다. 한 Tier 1 PR 에서 다른 리뷰어가 짚은 형제 guard 누락이 Lead 단독 분석에서 나오지 않았다 — 수집기는 있었는데 이 절차가 그 파일을 가리키지 않았다. 수집은 gather 가 Tier 결정 전에 이미 하므로 더해지는 비용은 읽기뿐이다.
 
-⛔ **Concurrency Safety 가 상시인 이유**: `<100줄` 이라도 `Task {}` 하나로 data race 가 생기고 크래시로 이어진다. 그런데 위험 판정(`risk_scan.py`)은 동시성 토큰이 **순증할 때**와 역방향 신호 하나(`static let`/`static var shared` + 저장 `var` 가 같은 파일의 추가 행에 함께 — 들여쓰기 근사 · 삭제 행에도 같은 조합이 있으면 개명으로 보고 제외)만 본다. 그 밖의 키워드 없는 동시성 위험(예: `static let shared` 가 아닌 경로로 공유되는 가변 상태)은 추천 근거에 잡히지 않고, `--tier` 를 명시하면 추천 자체를 쓰지 않는다. 즉 그런 위험은 Tier 0 · 1 에 남고, 여기서 보지 않으면 아무도 보지 않는다.
+⛔ **Concurrency Safety 가 상시인 이유**: `<100줄` 이라도 `Task {}` 하나로 data race 가 생기고 크래시로 이어진다. 그런데 위험 판정(`risk_scan.py`)은 동시성 토큰이 **순증할 때**와 역방향 신호 하나(`static let`/`static var shared` + 저장 `var` 가 같은 파일의 추가 행에 함께 — 들여쓰기 근사 · 삭제 행에도 같은 조합이 있으면 개명으로 보고 제외)만 본다. 그 밖의 키워드 없는 동시성 위험(예: `static let shared` 가 아닌 경로로 공유되는 가변 상태)은 여기서 보지 않으면 아무도 보지 않는다.
 
 ⛔ **Level 1 과 Level 2 를 나눈다** — Level 1 은 트리거 스캔이다(공유 가변 상태·비동기 진입점·콜백 스레드를 diff 에서 훑는다). **양성일 때만** Level 2 로 올라가 `modules/safety-audit.md` 의 참조 추적·API 확인까지 수행한다. Level 2 를 상시로 두면 Lead 순차 작업이 늘어 시간 목표와 충돌한다.
 
@@ -368,16 +220,16 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 
 ## Tier 1 (Solo + GPT) 절차
 
-> Tier 0 + GPT. 모드 게이트가 light 로 정했거나 `--tier 0 --gpt` · `--tier 1` 을 준 때다 — 줄 수로 정하지 않는다.
+> Tier 0 + 다른 눈 하나(GPT · 못 쓰면 새 Claude) + 구조 신호면 구조 눈. 인자가 없을 때의 기본이다.
 
 ### Gather
 - Tier 0 + 추가 evidence 1개: `${WORK_DIR}/evidence/base-patterns.md`
 - 합 4개 (requirements + old-new-pairs + base-behavior + base-patterns) + gather 산출 형제 대조 `evidence-convention.md`(Tier 0 과 같다)
 
 ### Analyze
-- Lead 단독 분석 (Tier 0와 동일 — 상시 5 + 조건부 2 + 형제 대조 1)
+- Lead 단독 분석 (Tier 0와 동일 — 상시 5 + 조건부 3 + 형제 대조 1)
 - + GPT challenger 1회 — 호출은 § GPT Analyze 호출 한 형태다(래퍼 exec · `gpt_peer_review_schema` · 산출 `${WORK_DIR}/gpt-challenger-result.json`)
-- ⛔ 래퍼 exit 10~14 는 전부 측정 실패다(스키마 계약 위반 14 포함 — "이슈 0건" 아님). 선택 관련 실패(래퍼 stderr 의 `CHOICE-UNREADABLE` · `CHOICE-SCRIPT-ERROR` 태그, 모델·effort 거부 12)는 먼저 `modules/gpt-strategy.md` § 모델·effort 선택의 처방을 따른다. 그 밖이거나 처방 뒤에도 실패면 `skills/fz-peer-review/SKILL.md` § 에러 대응의 Tier 1 GPT 실패 규칙(`solo (gpt 실패)` — 실질 Tier 0 강등)으로 간다 · ⛔ exit 18(`GPT-OFF` — 사용자 선택 · CLI 없음)은 실패가 아니다 — GPT 칸 `[GPT 미사용 — 사유]` · 병합 `--gpt-unavailable` · 강등 · 감쇠 없음(`modules/gpt-strategy.md` § GPT 미사용)
+- ⛔ 래퍼 exit 10~14 는 전부 측정 실패다(스키마 계약 위반 14 포함 — "이슈 0건" 아님). 선택 관련 실패(래퍼 stderr 의 `CHOICE-UNREADABLE` · `CHOICE-SCRIPT-ERROR` 태그, 모델·effort 거부 12)는 먼저 `modules/gpt-strategy.md` § 모델·effort 선택의 처방을 따른다. 그 밖이거나 처방 뒤에도 실패면 `skills/fz-peer-review/SKILL.md` § 에러 대응의 Tier 1 GPT 실패 규칙(새 Claude 눈이 대신한다)으로 간다 · ⛔ exit 18(`GPT-OFF` — 사용자 선택 · CLI 없음)은 실패가 아니다 — GPT 칸 `[GPT 미사용 — 사유]` · 병합 `--gpt-unavailable` · 새 Claude 눈(SKILL.md § 새 Claude 눈)
 - ⊕ 기본으로(`--no-gpt-independent` 면 위 challenger) 위 challenger 대신 `gpt-call.sh peer-independent-review` 를 SKILL.md § GPT 독립 첫 패스의 명령 그대로 `--tier 1` 로 쓴다(브리프는 Gather 5.5) — 허용 입력만 격리 폴더로 들어가 Lead 요약 · 가설이 GPT 에 닿지 않는다. Synthesize 에서 Lead 발견 · 기각 관찰을 `{"issues": […], "observations": […]}` 로 써서 `review_merge.py --claude … --repo {git 루트} --sha {target sha} --out "${WORK_DIR}/merged.json"` 로 합친다(병합본 고정 경로 — Curate 후보 원본 · 모양 · 순서 정본 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서 4)
 - GPT prompt는 압축 형태 (~5K input). evidence를 *인라인 embed* (자율 read 방지)
 - ⛔ **실행 필요 표면 — launch smoke** (F-366: 루트 화면을 바꾼 PR 의 검은 화면을 정적 리뷰만으로 놓쳤다): `python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/launch_smoke.py" --risk "${WORK_DIR}/risk.json" --rule "${WORK_DIR}/rules/rules.json" --repo {리뷰 대상 head 를 체크아웃한 트리} --expect-head {PR headRefOid · 브랜치면 그 팁} --out "${WORK_DIR}/launch-smoke.md"` — `risk.json` 의 `launch_surface.flag` 가 false 면 '대상 아님' 만 쓴다. 실행 방법(`launchSmoke` 레코드 — `modules/project-rules.md` §3)이 없거나 HEAD 가 다르면 실행하지 않고 '⛔ 실행 미검증' 배너다. 첫 줄이 리포트에 들어갈 요약 줄이다 — 기본(렌더) 경로면 `review.json` 의 `launchSmoke` 에 그 줄을 넣는다(`scripts/render_review.py` 가 리포트 · payload body 에 같이 싣는다)
@@ -421,8 +273,6 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 
 ⛔ **`runtime_safety` 는 새 축이 아니라 배선이다.** owner 가 이미 있다 — `agents/review-quality.md` 가 *"동시성 코드 포함 시 **또는 역방향 감지 트리거 활성 시**"* 로 Concurrency Safety 를 소유하고, `agents/review-correctness.md` 도 race 를 검사한다. 부족한 것은 **발화 조건과 입력의 배선**이지 축 자체가 아니다.
 
-⚠️ **`direction` 은 그대로 붙일 수 없다.** `agents/review-direction.md` 는 *계획·구현 전* 전용이다. 코드 리뷰에 쓰려면 입력과 판정 스키마를 따로 정의하거나 arch 렌즈의 조건부 질문으로 넣는다. **미해결로 남긴다** — 과장하지 않는다.
-
 ### 9 perspectives → 5축 매핑
 
 ⛔ `perspective` 를 이 축으로 **대체하지 않는다**. 소비 스키마가 9관점 어휘를 쓴다. 두 필드는 목적이 다르다 — `perspective` 는 어느 렌즈가 봤나, `discoveryAxis` 는 어떤 축의 발견인가.
@@ -439,14 +289,14 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 
 ### 관점 선별 근거 (Tier 0/1)
 
-9개를 다 올리면 Tier 0 이 Tier 2 가 되어 계층이 무의미해진다. 손실과 Lead 비용 두 축으로 갈랐다.
+늘 답이 있는 관점은 상시, 답이 생기는 조건이 따로 있는 관점은 조건부다.
 
 | 관점 | 판정 | 근거 |
 |---|---|---|
 | Concurrency Safety | **상시 (Level 1)** | 작은 diff 에서도 손실이 크고, 트리거 스캔은 비용이 낮다 |
 | Refactoring Completeness | 조건부 | diff 밖을 보는 유일한 축이나 리팩토링이 아니면 무의미 |
 | Dependency Impact | 조건부 | import·DI 변경 시에만 의미 |
-| Extensibility · Over-Engineering | **Tier 2 유지 ⚠️ provisional** | 작은 변경에서 우선순위가 낮고 판단 비용이 높다. ⛔ 단 `modules/review-structural-axes.md` 의 구조 축(대안 ≥2·스레드 가정·public API 모양)이 이미 일부를 커버한다 — **관점 이름을 세어 '빠졌다'고 한 것이지 질문 커버리지를 분석한 것이 아니다.** N 누적까지 잠정 |
+| Extensibility · Over-Engineering | 조건부 | 새 타입 · 추상화 · 공개 표면이 생길 때만 답이 있다 — 그때는 구조 눈이 맡는다 |
 
 ### 축이 실제로 배선됐는지 검사
 
@@ -505,9 +355,9 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 
 ```
 0. Lead: 준비 — cp {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js && cmp -s {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js   // §12 0단계(매 호출 · 경로 판정과 self-contained 확인 포함) — exit 0 일 때만 1 · 비0 이면 L4
-1. Lead: Workflow({ scriptPath: '{WORK_DIR}/peer-review.js',   // ⛔ 거부 시 정본 = guides/skill-authoring.md §12 우회 계약 (SOLO 폴백 아님)
+1. Lead: Workflow({ scriptPath: '{WORK_DIR}/peer-review.js',   // ⛔ 거부 시 정본 = guides/skill-authoring.md §12 우회 계약 (Lead 단독 전환 아님)
                     args: { diffPath, intentContext, evidencePaths, basePath, deep: false,
-                            structuralContext, effort } })   // ⛔ 누락 시 에러 없이 구조 축이 꺼진다 · effort = mode-gate.json 의 effort.value(lead-effort — null 이면 뺀다)
+                            structuralContext, effort } })   // ⛔ 누락 시 에러 없이 구조 축이 꺼진다 · effort = mode_gate.py lead-effort 의 effort.value(null 이면 뺀다)
 2. 스크립트: Stage1 3-병렬 (review-arch / review-quality / review-correctness — 전부 opus)
              → parallelWithRetry (null 항목 1회 순차 재시도 = rate-limit 폴백 계약)
 3. Lead: GPT challenger ×1 — § GPT Analyze 호출  (out-of-band — ⛔ 스크립트 내 cross-provider 스폰 금지)
@@ -554,7 +404,7 @@ Stage 3: review-counter DA — issues 반론 + strengths 도전
 → Lead: GPT DA ×1 추가 — kind `peer-da`(`gpt-call.sh peer-da --cd "$(cat "${WORK_DIR}/pr-tree.txt")" --out "${WORK_DIR}/gpt-da-result.json" --prompt-file …` — challenger 결과를 덮지 않는다). 프롬프트는 `modules/fz-gpt-subcommands-aux.md` § final 의 DA 모드 형태(이슈 목록 · agree|challenge|supplement|reverse), 역할 · `gpt_peer_review_schema` 는 kind 가 정한다
 ```
 
-> 교차는 **고정 1-pass** 다 — 여러 번 주고받는 수렴은 하지 않는다. 라운드 의미론은 `workflows/review-live.js` 가 구현한다.
+> 교차는 **고정 1-pass** 다 — 여러 번 주고받는 수렴은 하지 않는다. 라운드 의미론은 `workflows/peer-review.js` 가 구현한다.
 
 ---
 
