@@ -6,35 +6,35 @@
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
 [로드/조건부] modules/peer-review-gates.md             7231 글자÷4
-     ? L58: > ⊕ 워크플로 프롬프트에 `[후보 보존]` 문장(preserveLowConfidence 옵션 — `modules/peer-review-gates.md` §10)이 있으면 위 문장과 아래 `자체 신
+     ? L58: > ⊕ 워크플로 프롬프트에 `[후보 보존]` 문장(`modules/peer-review-gates.md` §10)이 있으면 위 문장과 아래 `자체 신뢰도 임계치` 행을 적용하지 않는다. confid
 [출처표기  ] modules/review-checks.md                 2948 글자÷4
      ~ L50: ⛔ **N 강도 임계는 미정이다 — severity를 부여하지 않는다.** 표본 1건(PR I3, N=5)으로는 등급 근거가 없다. 형제 N곳을 세어 **근거로 제시하고 관찰 보고로 남긴다.** 임
 
 ===== code-auditor =====
 참조 판정: skills/code-auditor/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 0 / ceiling(로드 전체) 7231 글자÷4  · 로드 아님(카탈로그·출처표기) 12746 제외
+  floor(무조건 로드) 0 / ceiling(로드 전체) 7231 글자÷4  · 로드 아님(카탈로그·출처표기) 12717 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
 [로드/조건부] modules/peer-review-gates.md             7231 글자÷4
-     ? L58: > ⊕ 워크플로 프롬프트에 `[후보 보존]` 문장(preserveLowConfidence 옵션 — `modules/peer-review-gates.md` §10)이 있으면 위 문장과 아래 `자체 신
+     ? L58: > ⊕ 워크플로 프롬프트에 `[후보 보존]` 문장(`modules/peer-review-gates.md` §10)이 있으면 위 문장과 아래 `자체 신뢰도 임계치` 행을 적용하지 않는다. confid
 [출처표기  ] modules/review-checks.md                 2948 글자÷4
      ~ L50: ⛔ **N 강도 임계는 미정이다 — severity를 부여하지 않는다.** 표본 1건(PR I3, N=5)으로는 등급 근거가 없다. 형제 N곳을 세어 **근거로 제시하고 관찰 보고로 남긴다.** 임
-[출처표기  ] modules/cross-validation.md              9798 글자÷4
+[출처표기  ] modules/cross-validation.md              9769 글자÷4
      ~ L280: 4. 사용처 0 은 `find_referencing_symbols`(호출) ∪ `find_implementations`(구현) ∪ `Grep` 전수를 교차한 뒤에만 낸다 — 참조 조회만 비었으면 삭
 
 ===== fz =====
 참조 판정: skills/fz/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 45405 / ceiling(로드 전체) 46329 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 45385 / ceiling(로드 전체) 46309 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L31: - **방식은 하나다**: 어느 스킬이든 Lead 가 끝까지 만들고, 만들지 않은 쪽이 한 번 본다(정본 `modules/mode-gate.md`). 여러 에이전트를 돌리는 깊은 실행은 사용자가 `
      ! L43: | `--deep` | 깊은 실행 — discover · peer-review · search 만 있다. 다른 스킬에서는 같은 방식으로 진행하고 알린다(`modules/mode-gate.md` § 
-[로드/무조건] modules/gpt-strategy.md                  6218 글자÷4
+[로드/무조건] modules/gpt-strategy.md                  6200 글자÷4
      ! L32: - **다른 눈**: GPT 를 켠 세션이면 GPT, 끈 세션 · CLI 없음이면 새 컨텍스트 Claude 다(`modules/gpt-strategy.md` § 단계 실행 판정)
      ? L200: > 시각화 형식·AskUserQuestion 선택지·적극적 확인 원칙: `modules/fz-pipeline-proposal.md` 참조. ⛔ **세션 모드를 먼저 판정한다** — 무엇을 자동 진행
 [로드/무조건] modules/execution-modes.md               1098 글자÷4
@@ -64,7 +64,7 @@
 [로드/무조건] modules/lead-action-default.md            937 글자÷4
      ! L79: 4. **행동 표 대조**: `modules/lead-action-default.md` § Trigger Matrix 에 이 요청과 맞는 행이 있으면 그대로 행동한다 — 대조한 과정은 출력하지 않는
      ! L116: | `simplified_keywords` | 신호어 — 정본 목록 `modules/lead-action-default.md` § 신호어 | 절차를 줄인다(40차). 산출물이 전수/카운트/부정 주장
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      ! L79: 4. **행동 표 대조**: `modules/lead-action-default.md` § Trigger Matrix 에 이 요청과 맞는 행이 있으면 그대로 행동한다 — 대조한 과정은 출력하지 않는
      ! L186: > 참조: `modules/cross-validation.md`
 [로드/무조건] modules/intent-registry.md               1587 글자÷4
@@ -84,14 +84,14 @@
 ===== fz-code =====
 참조 판정: skills/fz-code/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 40071 / ceiling(로드 전체) 47869 글자÷4  · 로드 아님(카탈로그·출처표기) 5210 제외
+  floor(무조건 로드) 40069 / ceiling(로드 전체) 47863 글자÷4  · 로드 아님(카탈로그·출처표기) 5210 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L39: - 만들지 않은 쪽의 검토는 한 번이다 — 바로 `/fz-review` 로 이어지면 그쪽이 맡는다(구현 절차 8.5 · 정본 `modules/mode-gate.md`)
      ! L274: 8.5. **⛔ 다른 눈** (모든 Step 구현 뒤 · Gate 3 전 — 정본 `modules/mode-gate.md`):
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      ! L40: - 전수 · 개수 · 부정 주장("0건" · "~뿐")을 산출물에 적으면 `modules/cross-validation.md` § Coverage Gate 를, 부정 주장에는 § Negative-R
      ! L204: | 외부 지적 | 리뷰어 · 도구의 지적을 받았다 | 시그니처와 기존 패턴을 연 뒤에 받거나 닫는다(`modules/cross-validation.md` § External Feedback Gate
 [로드/무조건] modules/session.md                        823 글자÷4
@@ -141,7 +141,7 @@
      ! L206: 표에 없는 것은 정본이 따로 있다 — 비동기 · 네트워크 · UI 패턴 변환의 어긋남은 `modules/code-transform-validation.md` 의 마찰 신호 표, 싱글톤 · 콜백 · 
 [로드/조건부] modules/stack-skill.md                    386 글자÷4
      ? L68: > 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 8.
-[로드/조건부] guides/skill-testing.md                  7412 글자÷4
+[로드/조건부] guides/skill-testing.md                  7408 글자÷4
      ? L228: - 플러그인 저장소를 고치는 경우에만 빌드 대신 `guides/skill-testing.md` § Step 경계 검사를 돈다
 [카탈로그  ] modules/plugin-refs.md                   2814 글자÷4
      · L59: | modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
@@ -165,7 +165,7 @@
 ===== fz-discover =====
 참조 판정: skills/fz-discover/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 38149 / ceiling(로드 전체) 41939 글자÷4  · 로드 아님(카탈로그·출처표기) 4749 제외
+  floor(무조건 로드) 38129 / ceiling(로드 전체) 41919 글자÷4  · 로드 아님(카탈로그·출처표기) 4749 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
@@ -176,11 +176,11 @@
      ! L82: 3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부 시 Lead 단독 전환
      ? L87: 이 값을 돌려준다 — 도구 부재가 아니다. `guides/skill-authoring.md` §12 판별 표로 분기(L1 분할 → L2 입력 수정 → L3 `resume` →
      ? L432: | `mode: 'fallback'` 반환(실행 중 실패) | ⛔ 바로 Lead 단독 아님 — `guides/skill-authoring.md` §12 판별 표로 분기 | L1~L3 후 미해소면 L
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      · L53: | modules/cross-validation.md | Coverage Gate (전수 분석 보장) |
      ~ L195: - [ ] "전체/모든/생태계/전수" 분석 요청이거나 **산출물이 전수/카운트/부정 주장("~뿐"/"N곳"/"N개"/"나머지는"/"전부") · 비율 주장(%·오류율·recall — 같은 문장에 N/
      ! L196: - [ ] "0건/부재" 결론이면 **Negative-Result Gate** 통과? (positive control + exit code + 라벨 — `modules/cross-validation
-[로드/무조건] modules/gpt-strategy.md                  6218 글자÷4
+[로드/무조건] modules/gpt-strategy.md                  6200 글자÷4
      ! L91: 6. **다른 모델의 확인**: Workflow 완료 후 Lead가 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 로 판정한다(명시 플래그 단계
 [로드/무조건] modules/fz-gpt-subcommands-core.md       3830 글자÷4
      ! L91: 6. **다른 모델의 확인**: Workflow 완료 후 Lead가 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 로 판정한다(명시 플래그 단계
@@ -190,7 +190,7 @@
      ! L271: - journal: 파일 전체를 매 라운드 갱신 (크기 기준: `modules/context-artifacts.md` § Phase-Tagged Discover). 상세하게 기록: 제약 매트릭스, 
      ! L274: 형식 참조: `modules/context-artifacts.md` → "예시 2: discover-journal.md (discover-journal 형식)"
      ! L278: > 형식 상세 + 예시: `modules/context-artifacts.md` → "예시 2: discover-journal.md (discover-journal 형식)" 참조.
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L152: **실행 기록**: WORK_DIR 이 정해지면 `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-discover [--de
      ! L357: 3. **완료 보고** (직전에 기록 `run_metrics.py end` — `modules/mode-gate.md` § 기록):
 [로드/무조건] modules/tool-status.md                    873 글자÷4
@@ -227,11 +227,11 @@
 ===== fz-fix =====
 참조 판정: skills/fz-fix/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 13229 / ceiling(로드 전체) 16043 글자÷4  · 로드 아님(카탈로그·출처표기) 19764 제외
+  floor(무조건 로드) 13256 / ceiling(로드 전체) 16070 글자÷4  · 로드 아님(카탈로그·출처표기) 19746 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L37: - 수정 확인(Step 4)은 필수다 — 재현 경로에서 확인하고, 만들지 않은 쪽이 한 번 본다(정본 `modules/mode-gate.md`)
      · L60: | modules/mode-gate.md | 다른 눈 — 누가 몇 번 보는지 · 브리프 · 지적 닫기 (Step 4) |
      ! L183: - **다른 눈** (정본 `modules/mode-gate.md`): 바로 `/fz-review` 로 이어지면 여기서 부르지 않고 넘겼다고 적는다. 여기서 끝나면 한 번 본다
@@ -265,51 +265,51 @@
      ~ L182: - **변이 셀** (수정 hunk 가 있는 Step 만 — 비용 상한): 수정의 핵심 호출을 지운(되돌린) 사본에서 이 수정을 검증한 같은 테스트 · 검사를 다시 돌려 FAIL 하는지 한 번 잰다
 [카탈로그  ] modules/uncertainty-verification.md      1523 글자÷4
      · L59: | modules/uncertainty-verification.md | Root-Cause 진단 시 기술적 주장의 Default-Deny 검증 |
-[카탈로그  ] modules/gpt-strategy.md                  6218 글자÷4
+[카탈로그  ] modules/gpt-strategy.md                  6200 글자÷4
      · L62: | modules/gpt-strategy.md | § 단계 실행 판정 — GPT 를 부르기 직전 `gpt-choice.sh decide` 한 줄 |
 
 ===== fz-gpt =====
 참조 판정: skills/fz-gpt/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 44206 / ceiling(로드 전체) 58789 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 44140 / ceiling(로드 전체) 58723 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/gpt-strategy.md                  6218 글자÷4
+[로드/무조건] modules/gpt-strategy.md                  6200 글자÷4
      ! L22: > ⛔ **첫 GPT 호출 전**: 단계 직전 `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — `ask` 면 세션에
      ! L22: > ⛔ **첫 GPT 호출 전**: 단계 직전 `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — `ask` 면 세션에
      ! L26: > - effort 수준: API `reasoning.effort` 는 **모델별**이다(출처 · 대조일: `guides/llm-references.md` 의 GPT CLI 절) — 지원 목록은 문
      ! L96: > 공통 설정 (Base Branch / 모델·effort 선택 / Diff 크기 / CLI 모드): `modules/gpt-strategy.md`
      ! L111: ⛔ **exit 10~17 = 측정 실패**이며 "이슈 0건"이 아니다. exit 18(stderr `GPT-OFF:`)은 GPT 미사용 — 실패가 아니라 그 단계를 건너뛰고 `[GPT 미사용 — 
-     ! L207: | 모델 미지원 (구버전 CLI가 config 모델·세션 선택 모델 미인식) | CLI 업데이트 권장, 불가 시 세션 선택을 다시 묻거나(`modules/gpt-strategy.md § 모델·eff
+     ! L206: | 모델 미지원 (구버전 CLI가 config 모델·세션 선택 모델 미인식) | CLI 업데이트 권장, 불가 시 세션 선택을 다시 묻거나(`modules/gpt-strategy.md § 모델·eff
 [로드/무조건] modules/session.md                        823 글자÷4
      · L54: | modules/session.md | 세션 감지, Issue Tracker 연동 |
-     ! L159: 검증 결과를 자동으로 Issue Tracker에 기록 (참조: modules/session.md). 결과 파일(`--out`)을 kind 의 출력 계약대로 읽어(json kind 는 jq · che
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+     ! L158: 검증 결과를 자동으로 Issue Tracker에 기록 (참조: modules/session.md). 결과 파일(`--out`)을 kind 의 출력 계약대로 읽어(json kind 는 jq · che
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      · L55: | modules/cross-validation.md | 검증 게이트, 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
      ! L59: > CLAUDE.md `## Directory Structure`에서 동적 추출. 상세: modules/cross-validation.md 참조.
      ! L63: > 3-Tier 디스커버리 정의: `modules/cross-validation.md § 역할 스킬 경로` 참조 — 구현은 `scripts/gpt_kinds.py` 한 곳이고 정문이 부른다.
      ! L134: | **micro-eval** | 래퍼 exec | 단일 주장 독립 재평가 (claim-type 라우팅) | modules/cross-validation.md Gate · /fz-plan 0.5 선
 [로드/무조건] modules/fz-gpt-bash-hygiene.md           3848 글자÷4
      ! L102: > 상세: `modules/fz-gpt-bash-hygiene.md` — Stdin 닫기 (§1) / Trusted Dir (§2) / `-o` 버퍼링 (§3) / Background Task (§
-     ! L151: ⛔ **Bash 호출 시 의무**: 모든 서브커맨드 호출은 `modules/fz-gpt-bash-hygiene.md` 준수 (stdin close / trusted dir / Base Verific
-     ! L209: | **`Reading additional input from stdin...` hang** (29차) | `< /dev/null` 추가하여 stdin 명시 close (`modules/fz-gpt
-     ! L210: | **`Not inside a trusted directory` 에러** (29차) | `--skip-git-repo-check` 추가 또는 git repo 내부에서 실행 (`modules/fz-
-     ! L211: | **`--profile` 사용 시 sandbox가 read-only로 force** (30차, Critical) | 정문으로 부른다 — 권한은 격리 config 의 프로필이 정하고 정문은 `--
+     ! L150: ⛔ **Bash 호출 시 의무**: 모든 서브커맨드 호출은 `modules/fz-gpt-bash-hygiene.md` 준수 (stdin close / trusted dir / Base Verific
+     ! L208: | **`Reading additional input from stdin...` hang** (29차) | `< /dev/null` 추가하여 stdin 명시 close (`modules/fz-gpt
+     ! L209: | **`Not inside a trusted directory` 에러** (29차) | `--skip-git-repo-check` 추가 또는 git repo 내부에서 실행 (`modules/fz-
+     ! L210: | **`--profile` 사용 시 sandbox가 read-only로 force** (30차, Critical) | 정문으로 부른다 — 권한은 격리 config 의 프로필이 정하고 정문은 `--
 [로드/무조건] modules/tool-status.md                    873 글자÷4
      ! L116: > ⛔ **선택 도구 상태**: 서브커맨드를 실행하기 전에 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`
 [로드/무조건] modules/fz-gpt-subcommands-core.md       3830 글자÷4
      ! L119: > - **Core (review/verify/validate/check)**: `modules/fz-gpt-subcommands-core.md`
-[로드/무조건] modules/fz-gpt-subcommands-aux.md        3077 글자÷4
+[로드/무조건] modules/fz-gpt-subcommands-aux.md        3058 글자÷4
      ! L120: > - **Aux (final/adversarial/drift/plan/micro-eval/independent-plan/independent-review)**: `modules/fz-gpt-sub
-     ! L149: > independent-review 는 호출 스킬이 Workflow 와 **동시에** 띄우고 `scripts/review_merge.py` 로 합친다 — 순서 정본 `modules/fz-gpt-s
+     ! L148: > independent-review 는 호출 스킬이 Workflow 와 **동시에** 띄우고 `scripts/review_merge.py` 로 합친다 — 순서 정본 `modules/fz-gpt-s
 [로드/무조건] modules/promotion-ledger.md             13269 글자÷4
      ! L131: | **adversarial** | 래퍼 exec | Devil's Advocate 리뷰 — 설계 필요성 (반증 frame 아님) | modules/promotion-ledger.md 승격 판정(2
 [로드/무조건] modules/pipelines.md                     1597 글자÷4
      ! L132: | **drift** | 래퍼 exec | 아키텍처 드리프트 전체 스캔 | /fz drift-check (modules/pipelines.md §15) |
-     ! L136: | **independent-plan** | 런처 plan | 격리 첫 패스 플랜 (fz-plan 기본 — 끄기 --no-gpt-independent) | /fz-plan 1a · /fz-moder
+     ! L136: | **independent-plan** | 런처 plan | 격리 첫 패스 플랜 (fz-plan 기본) | /fz-plan 1a · /fz-modernize Phase 3 · /fz plan-pa
 [로드/무조건] modules/scope-challenge.md                873 글자÷4
-     ! L178: 서브커맨드: 리뷰→`gpt-call.sh review`(래퍼 review 모드), 검증→`gpt-call.sh verify`(exec · 스키마는 kind 가 정한다), 심화→`gpt-call.sh
+     ! L177: 서브커맨드: 리뷰→`gpt-call.sh review`(래퍼 review 모드), 검증→`gpt-call.sh verify`(exec · 스키마는 kind 가 정한다), 심화→`gpt-call.sh
 [로드/조건부] guides/llm-references.md                14583 글자÷4
      ? L25: > - CLI 모델 · 판: 본문에 목록을 두지 않는다 — 고를 수 있는 모델은 `gpt-choice.sh options`(CLI 가 받은 `models_cache.json`)가 내고, 관찰 기록은
      ~ L26: > - effort 수준: API `reasoning.effort` 는 **모델별**이다(출처 · 대조일: `guides/llm-references.md` 의 GPT CLI 절) — 지원 목록은 문
@@ -317,7 +317,7 @@
 ===== fz-manage =====
 참조 판정: skills/fz-manage/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 9891 / ceiling(로드 전체) 9891 글자÷4  · 로드 아님(카탈로그·출처표기) 9798 제외
+  floor(무조건 로드) 9873 / ceiling(로드 전체) 9873 글자÷4  · 로드 아님(카탈로그·출처표기) 9769 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
@@ -326,9 +326,9 @@
      ! L52: | `governance` | `modules/governance.md` | 거버넌스 프레임워크 |
      ! L88: 2b. **실효 모델은 YAML이 아니라 스크립트에서 읽는다** — `Grep("agentType: 'fz:", "workflows/{skill}-*.js")` → `model`/`effort` 인
      ! L468: - 거버넌스 프레임워크 (`modules/governance.md`)
-[로드/무조건] modules/gpt-strategy.md                  6218 글자÷4
+[로드/무조건] modules/gpt-strategy.md                  6200 글자÷4
      ! L277: > **검증 조건**: O3 (Generator ≠ Evaluator) + O9 (Cross-Model Verification) — GPT 를 켠 세션이면 GPT 외부 검증 필수(`modules/g
-[출처표기  ] modules/cross-validation.md              9798 글자÷4
+[출처표기  ] modules/cross-validation.md              9769 글자÷4
      ~ L172: ⛔ **exit code를 판정에 포함한다** — `>/dev/null 2>&1`로 감싸지 않는다. `2`는 **PASS도 SKIP도 아니다**(configuration/parse error). 근
 
 ===== fz-memory =====
@@ -355,11 +355,11 @@
 ===== fz-modernize =====
 참조 판정: skills/fz-modernize/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 80153 / ceiling(로드 전체) 80153 글자÷4  · 로드 아님(카탈로그·출처표기) 2939 제외
+  floor(무조건 로드) 80106 / ceiling(로드 전체) 80106 글자÷4  · 로드 아님(카탈로그·출처표기) 2939 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      ! L34: - **GPT 재검증 상한** (18차 교훈): 횟수는 정본 `modules/cross-validation.md` § 재검증 라운드 상한(판정과 무관하게 유효 판정 라운드를 센다) — 소진(정문 e
      · L65: | modules/cross-validation.md | GPT 재검증 라운드 상한 + Reflection Rate |
      ! L230: 정본은 `skills/fz-modernize/scripts/ac8-link-check.sh` 하나다 — 여기에 사본을 두지 않는다(F-224: 스크립트 · 인라인 사본 모두 `rg` 였고 rg 없는
@@ -374,7 +374,7 @@
 [로드/무조건] guides/prompt-optimization.md            8687 글자÷4
      ! L45: /fz-modernize audit "guides/prompt-optimization.md"           # → Phase 2만
      · L62: | guides/prompt-optimization.md | Tier 1+2 인용 정책 + 헤더 갱신 패턴 |
-[로드/무조건] modules/gpt-strategy.md                  6218 글자÷4
+[로드/무조건] modules/gpt-strategy.md                  6200 글자÷4
      ! L55: - **GPT CLI**: cross-model 검증 — ⛔ **GPT 단계마다 직전**(줄인 절차의 micro-eval · Phase 3 독립 플랜 · Phase 4): `gpt-choice.sh
      ! L259: **핵심 원칙**: Plan을 GPT(또는 사용 가능한 cross-model)로 독립 검증. **재검증 횟수는 정본 `modules/cross-validation.md` § 재검증 라운드 상한**(
      ? L263: 1. **GPT 호출**: 직전에 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 한 줄로 분기한다(`modules/gpt-strategy.md`
@@ -413,127 +413,126 @@
 ===== fz-peer-review =====
 참조 판정: skills/fz-peer-review/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 67149 / ceiling(로드 전체) 78314 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 65951 / ceiling(로드 전체) 77116 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
 [로드/무조건] modules/peer-review-gates.md             7231 글자÷4
      ! L29: > **행동 원칙**: 팀원의 PR/브랜치를 Lead 와 독립된 다른 눈이 각자 읽고, 두 발견을 병합 규칙(`modules/peer-review-gates.md` § MergeContract)으로
      ! L38: - **Confidence Matrix**: 투표로 편향을 줄인다 (산식은 `modules/peer-review-gates.md` § MergeContract § 9)
-     ! L78: | `modules/peer-review-gates.md` | Synthesize 검증 게이트 4.4-4.10 전문 |
-     ! L271: sequential-thinking으로 Confidence Matrix를 계산한다 (산식은 `modules/peer-review-gates.md` § MergeContract § 9). (seq 목
-     ? L275: Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔
-     ! L307: dedup 키는 `modules/peer-review-gates.md` § MergeContract § 3, 투표 산식은 같은 계약 § 9 다(깊이마다 다르다).
-     ! L313: > ⛔ **적용 범위** — Confidence Matrix 를 만드는지는 `modules/peer-review-gates.md` § MergeContract § 9, 절 안 게이트가 기본 실행에도
-     ! L327: > 참조: `modules/peer-review-gates.md` — Factual Claim (4.4) + Line (4.5) + Compiler (4.6) + Behavior (4.7) + **
-     ! L336: ${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+검증 라인 — 투표 산식은 modules/peer-review-gates.md § MergeCon
-     ! L383: Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContract § 9) → Major 이슈(file:line + What/Impac
-     ! L430: - Lead · GPT(또는 새 Claude) 교차 + Confidence Matrix 투표 (산식은 `modules/peer-review-gates.md` § MergeContract § 9)
-     ? L441: `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+     ! L77: | `modules/peer-review-gates.md` | Synthesize 검증 게이트 4.4-4.10 전문 |
+     ! L269: sequential-thinking으로 Confidence Matrix를 계산한다 (산식은 `modules/peer-review-gates.md` § MergeContract § 9). (seq 목
+     ? L273: Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔
+     ! L305: dedup 키는 `modules/peer-review-gates.md` § MergeContract § 3, 투표 산식은 같은 계약 § 9 다(깊이마다 다르다).
+     ! L311: > ⛔ **적용 범위** — Confidence Matrix 를 만드는지는 `modules/peer-review-gates.md` § MergeContract § 9, 절 안 게이트가 기본 실행에도
+     ! L325: > 참조: `modules/peer-review-gates.md` — Factual Claim (4.4) + Line (4.5) + Compiler (4.6) + Behavior (4.7) + **
+     ! L334: ${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+검증 라인 — 투표 산식은 modules/peer-review-gates.md § MergeCon
+     ! L381: Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContract § 9) → Major 이슈(file:line + What/Impac
+     ! L428: - Lead · GPT(또는 새 Claude) 교차 + Confidence Matrix 투표 (산식은 `modules/peer-review-gates.md` § MergeContract § 9)
+     ? L439: `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L36: - **기본**: Lead + 다른 눈 하나. 다른 눈은 GPT 독립 리뷰어이고, 끈 세션 · CLI 없음 · 실행 실패면 새 Claude 다. diff 가 구조를 바꾸면 구조 눈을 하나 더 띄운다
-     ! L68: - ⛔ **GPT 자리마다 직전**(독립 첫 패스(기본) · `--no-gpt-independent` 면 challenger · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄
-     ! L191: 상세 절차 (깊이별 순서, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `r
-     ? L251: `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff "${WORK_DIR}/review-surface.patch"`(없으면 `diff.pa
-     ~ L444: `--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감
-[로드/무조건] modules/peer-review-tiers.md             5061 글자÷4
-     ? L67: - 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` §
-     ! L128: ⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 뺀다(`modules/peer-review-tiers.md` § 리뷰 표면 진단)
-     ! L130: ⛔ 스크립트는 **원재료까지만** 만든다. `old-new-pairs`·`producer-consumer`·`caller-analysis`·`convention-samples`·`semantic-m
-     ! L152: 무엇을 모으는지는 `modules/peer-review-tiers.md` § 근거 표가 정본이다(깊이마다 요구하는 ID — `requirements` · `base-behavior` 는 작업 폴더 
-     ? L189: **실행 bash**: `modules/peer-review-tiers.md` § 깊이 선택(SSOT) — `OPTS` 에 사용자가 준 옵션 줄을 그대로 넣는다(없으면 빈 글). `tier.txt`
-     ! L191: 상세 절차 (깊이별 순서, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `r
-     ! L203: exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 
-     ! L218: 깊이에 따라 누가 보는지가 달라진다(`modules/peer-review-tiers.md` § 구성). 기본은 바로 아래 절이고, 깊은 실행은 그 뒤의 시퀀스를 따른다.
-     ! L221: - `modules/peer-review-tiers.md` § 기본 절차로 간다 + 다른 눈 — GPT 독립 첫 패스(아래 절 · `--no-gpt-independent` 면 challenger) 
-     ! L246: - `--no-gpt-independent` 면 띄우지 않고 GPT challenger(`modules/peer-review-tiers.md` · `gpt-challenger-result.json`
-     ! L373: ⛔ 렌더 · 게시 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --test-run --tier {tie
-     ! L436: - GPT CLI 직접 호출 (→ 정문 `scripts/gpt-call.sh <kind>` 경유 — `modules/peer-review-tiers.md` § GPT Analyze 호출)
-[로드/무조건] modules/gpt-strategy.md                  6218 글자÷4
-     ! L68: - ⛔ **GPT 자리마다 직전**(독립 첫 패스(기본) · `--no-gpt-independent` 면 challenger · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄
-     ? L441: `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
-     ! L75: | `modules/cross-validation.md` | 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
-     ! L173: 4. ⛔ Fact 중 **"0건·부재·전부·~뿐"이 결론인 것**은 `modules/cross-validation.md` §Negative-Result Gate를 **Read 후 적용** — pos
-     ! L323: > ⛔ 이슈·리포트에 **전수·카운트·부정 주장**("N곳"·"사용처 0건"·"형제 5/5"·"나머지는")이 있으면 `modules/cross-validation.md` §Coverage Gate를
-     ! L387: > **⛔ 대화 출력 전에 반드시 Write 도구로 아래 파일들을 저장하세요. 저장 완료 후 사용자에게 경로를 안내합니다.** ⛔ 쓰기 경로는 **항상 절대경로**다 — cwd 는 도구 호출 사이에
+     ! L67: - ⛔ **GPT 자리마다 직전**(독립 첫 패스 · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판
+     ! L190: 상세 절차 (깊이별 순서, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `r
+     ? L249: `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff "${WORK_DIR}/review-surface.patch"`(없으면 `diff.pa
+     ~ L442: `--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감
+[로드/무조건] modules/peer-review-tiers.md             4102 글자÷4
+     ? L66: - 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` §
+     ! L127: ⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 뺀다(`modules/peer-review-tiers.md` § 리뷰 표면 진단)
+     ! L129: ⛔ 스크립트는 **원재료까지만** 만든다. `old-new-pairs`·`producer-consumer`·`caller-analysis`·`convention-samples`·`semantic-m
+     ! L151: 무엇을 모으는지는 `modules/peer-review-tiers.md` § 근거 표가 정본이다(깊이마다 요구하는 ID — `requirements` · `base-behavior` 는 작업 폴더 
+     ? L188: **명령**: `modules/peer-review-tiers.md` § 깊이 선택(SSOT) — `--options=` 에 사용자가 준 옵션 줄을 그대로 넣는다(없으면 빈 글). `tier.txt
+     ! L190: 상세 절차 (깊이별 순서, evidence 범위): `modules/peer-review-tiers.md` 참조. 실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다 — `r
+     ! L202: exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 
+     ! L217: 깊이에 따라 누가 보는지가 달라진다(`modules/peer-review-tiers.md` § 구성). 기본은 바로 아래 절이고, 깊은 실행은 그 뒤의 시퀀스를 따른다.
+     ! L220: - `modules/peer-review-tiers.md` § 기본 절차로 간다 + 다른 눈 — GPT 독립 첫 패스(아래 절) 또는 새 Claude 눈. Gate 0 과 Workflow 시퀀스는 
+     ! L371: ⛔ 렌더 · 게시 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --test-run --tier {tie
+[로드/무조건] modules/gpt-strategy.md                  6200 글자÷4
+     ! L67: - ⛔ **GPT 자리마다 직전**(독립 첫 패스 · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판
+     ? L439: `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
+     ! L74: | `modules/cross-validation.md` | 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
+     ! L172: 4. ⛔ Fact 중 **"0건·부재·전부·~뿐"이 결론인 것**은 `modules/cross-validation.md` §Negative-Result Gate를 **Read 후 적용** — pos
+     ! L321: > ⛔ 이슈·리포트에 **전수·카운트·부정 주장**("N곳"·"사용처 0건"·"형제 5/5"·"나머지는")이 있으면 `modules/cross-validation.md` §Coverage Gate를
+     ! L385: > **⛔ 대화 출력 전에 반드시 Write 도구로 아래 파일들을 저장하세요. 저장 완료 후 사용자에게 경로를 안내합니다.** ⛔ 쓰기 경로는 **항상 절대경로**다 — cwd 는 도구 호출 사이에
 [로드/무조건] modules/lead-reasoning.md                2362 글자÷4
-     ! L76: | `modules/lead-reasoning.md` | Speculation-to-Fact Fallacy (§1.5) — 리뷰 주장 시 [verified] 태그 |
+     ! L75: | `modules/lead-reasoning.md` | Speculation-to-Fact Fallacy (§1.5) — 리뷰 주장 시 [verified] 태그 |
 [로드/무조건] modules/uncertainty-verification.md      1523 글자÷4
-     ! L77: | `modules/uncertainty-verification.md` | Default-Deny — 증거 없는 finding 차단 |
+     ! L76: | `modules/uncertainty-verification.md` | Default-Deny — 증거 없는 finding 차단 |
 [로드/무조건] modules/peer-review-inline-anchoring.md   2824 글자÷4
-     ! L79: | `modules/peer-review-inline-anchoring.md` | Deliver `--post` 인라인 앵커 게시 7단계 + 확인 게이트 + 다지점 분할(SSOT). `Write` 
-     ! L405: 발견을 PR 대화창이 아니라 **코드 라인 옆**(Files changed)에 붙인다. 7단계 절차·실패 대응·다지점 분할 전문: `modules/peer-review-inline-anchoring
-     ! L411: > ⛔ **확인 게이트** — 미리보기는 항상 출력한다. 셋 중 하나면 `AskUserQuestion` 으로 승인받은 뒤 게시한다: (a) `event ≠ COMMENT` (b) `non_ancho
-     ~ L412: > ⛔ 게시 경로는 `gh api` 하나다 — `comments[]` 에 `start_line`·`start_side`·`side` 를 넣지 못하는 게시 도구로 바꾸면 범위 하이라이트·LEFT 앵커
+     ! L78: | `modules/peer-review-inline-anchoring.md` | Deliver `--post` 인라인 앵커 게시 7단계 + 확인 게이트 + 다지점 분할(SSOT). `Write` 
+     ! L403: 발견을 PR 대화창이 아니라 **코드 라인 옆**(Files changed)에 붙인다. 7단계 절차·실패 대응·다지점 분할 전문: `modules/peer-review-inline-anchoring
+     ! L409: > ⛔ **확인 게이트** — 미리보기는 항상 출력한다. 셋 중 하나면 `AskUserQuestion` 으로 승인받은 뒤 게시한다: (a) `event ≠ COMMENT` (b) `non_ancho
+     ~ L410: > ⛔ 게시 경로는 `gh api` 하나다 — `comments[]` 에 `start_line`·`start_side`·`side` 를 넣지 못하는 게시 도구로 바꾸면 범위 하이라이트·LEFT 앵커
 [로드/무조건] modules/peer-review-finding-anatomy.md    963 글자÷4
-     ! L80: | `modules/peer-review-finding-anatomy.md` | 발견 서술 원칙 3 + 형태 예시 4종 (필드 위에 얹는 서술 계약) |
-     ! L395: 서술 형태(인과가 한 문장으로 안 끝나는 결함): `modules/peer-review-finding-anatomy.md` — 필드 나열이 아니라 원칙. 결함마다 인과의 모양이 다르다
+     ! L79: | `modules/peer-review-finding-anatomy.md` | 발견 서술 원칙 3 + 형태 예시 4종 (필드 위에 얹는 서술 계약) |
+     ! L393: 서술 형태(인과가 한 문장으로 안 끝나는 결함): `modules/peer-review-finding-anatomy.md` — 필드 나열이 아니라 원칙. 결함마다 인과의 모양이 다르다
 [로드/무조건] modules/team-facing-writing.md            292 글자÷4
-     ! L81: | `modules/team-facing-writing.md` | 팀원에게 가는 글(코멘트 · 답글 · PR 본문)의 어조 · 형태 — Comment Style Guide 정본 |
-     ! L352: > 계약 정본: `scripts/check_comment_worthy.py` 머리말(카드 필드 · E1~E8 · 커버리지 · covers) · 칸 · 형식 세부(swarm 브리프 · 교차 판정 프롬
-     ! L377: 정본: `modules/team-facing-writing.md` — 단정하지 않는다 · 코드 펜스 밖 산문 4줄 이하 · 왜 중요한지 한 줄 · 마무리는 확인 요청이나 질문. ⛔ 칭찬으로 지적을 
+     ! L80: | `modules/team-facing-writing.md` | 팀원에게 가는 글(코멘트 · 답글 · PR 본문)의 어조 · 형태 — Comment Style Guide 정본 |
+     ! L350: > 계약 정본: `scripts/check_comment_worthy.py` 머리말(카드 필드 · E1~E8 · 커버리지 · covers) · 칸 · 형식 세부(swarm 브리프 · 교차 판정 프롬
+     ! L375: 정본: `modules/team-facing-writing.md` — 단정하지 않는다 · 코드 펜스 밖 산문 4줄 이하 · 왜 중요한지 한 줄 · 마무리는 확인 요청이나 질문. ⛔ 칭찬으로 지적을 
 [로드/무조건] modules/evidence-collection.md           4090 글자÷4
-     ! L83: | `modules/evidence-collection.md` | Gather 2.6-2.8 Evidence Collection 수집 절차 상세 (a~h: old-new-pairs, producer
-     ! L146: > 참조: `modules/evidence-collection.md` — 수집 절차 상세 (a~d)
-     ! L156: > 참조: `modules/evidence-collection.md` — 섹션 e (Caller Analysis), 섹션 f (Convention Sampling)
-     ! L193: ⛔ **브리프** — tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 목표 절이 있거나 깊은 실행이면 슬롯 검사가 `brief-check.json` 을 요구한다(
-     ! L203: exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 
-     ! L236: > ⛔ **경로별 구현**(깊은 실행은 브리프 검사 · 기본은 탐지·표시 + 강등 결정식) + `intentContext` 허용/금지 표: `modules/evidence-collection.md`
+     ! L82: | `modules/evidence-collection.md` | Gather 2.6-2.8 Evidence Collection 수집 절차 상세 (a~h: old-new-pairs, producer
+     ! L145: > 참조: `modules/evidence-collection.md` — 수집 절차 상세 (a~d)
+     ! L155: > 참조: `modules/evidence-collection.md` — 섹션 e (Caller Analysis), 섹션 f (Convention Sampling)
+     ! L192: ⛔ **브리프** — tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 목표 절이 있거나 깊은 실행이면 슬롯 검사가 `brief-check.json` 을 요구한다(
+     ! L202: exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 
+     ! L235: > ⛔ **경로별 구현**(깊은 실행은 브리프 검사 · 기본은 탐지·표시 + 강등 결정식) + `intentContext` 허용/금지 표: `modules/evidence-collection.md`
 [로드/무조건] modules/plugin-refs.md                   2814 글자÷4
-     ! L84: | `modules/plugin-refs.md` | SwiftUI Expert + Swift Concurrency 플러그인 — gather 의 risk.json `plugin_refs`(그 모듈 `
-     ! L222: - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(
-[로드/무조건] modules/review-structural-axes.md        1796 글자÷4
-     ! L85: | `modules/review-structural-axes.md` | 구조 판정 5축 (fz-review 공유). ⛔ Analyze 전 **Read 후** §3+§4(+§6 craft — 이 스킬
-     ! L222: - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(
-[로드/무조건] modules/peer-review-workflow.md          2275 글자÷4
-     ! L128: ⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 뺀다(`modules/peer-review-tiers.md` § 리뷰 표면 진단)
-     ! L241: > `modules/peer-review-workflow.md`. 기본 실행은 Workflow 가 없어 **읽지 않는다**(GPT 는 아래 절).
-     ! L265: Anti-Sycophancy 규칙(코드 증거 없는 self-reverse 금지), reverse 판정 절차, DA 호출: `modules/peer-review-workflow.md` § 실행 시퀀스
+     ! L83: | `modules/plugin-refs.md` | SwiftUI Expert + Swift Concurrency 플러그인 — gather 의 risk.json `plugin_refs`(그 모듈 `
+     ! L221: - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(
+[로드/무조건] modules/review-structural-axes.md        1762 글자÷4
+     ! L84: | `modules/review-structural-axes.md` | 구조 판정 5축 (fz-review 공유). ⛔ Analyze 전 **Read 후** §3+§4(+§6 craft)를 `arg
+     ! L221: - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(
+[로드/무조건] modules/peer-review-workflow.md          2145 글자÷4
+     ! L127: ⛔ **`review-surface.md` 를 먼저 읽는다** — `git cherry` 의 `-` 커밋은 대상에서 뺀다(`modules/peer-review-tiers.md` § 리뷰 표면 진단)
+     ! L240: > `modules/peer-review-workflow.md`. 기본 실행은 Workflow 가 없어 **읽지 않는다**(GPT 는 아래 절).
+     ! L263: Anti-Sycophancy 규칙(코드 증거 없는 self-reverse 금지), reverse 판정 절차, DA 호출: `modules/peer-review-workflow.md` § 실행 시퀀스
 [로드/무조건] modules/governance.md                    3673 글자÷4
-     ! L134: PR title/body에서 트래커 티켓 ID 추출 + acceptance criteria 수집. 티켓 조회는 CLAUDE.md 가 선언한 트래커 MCP 가 연결돼 있을 때만(`modules/gov
+     ! L133: PR title/body에서 트래커 티켓 ID 추출 + acceptance criteria 수집. 티켓 조회는 CLAUDE.md 가 선언한 트래커 MCP 가 연결돼 있을 때만(`modules/gov
 [로드/무조건] modules/code-transform-validation.md     1477 글자÷4
-     ! L182: - `modules/code-transform-validation.md` 참조
+     ! L181: - `modules/code-transform-validation.md` 참조
 [로드/무조건] modules/tool-status.md                    873 글자÷4
-     ! L203: exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 
+     ! L202: exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 
 [로드/무조건] modules/project-rules.md                 1604 글자÷4
-     ! L245: - ⛔ `review-perspective.md` 는 GPT 를 띄우기 전에 Lead 가 쓴다 — 원문 복사 절만(Gather 5.5 브리프 1 · `requirements.md` 전문 금지 · C
-[로드/무조건] modules/fz-gpt-subcommands-aux.md        3077 글자÷4
-     ! L247: - 순서 · 거부(오염 · 실패 · stale) 규칙 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서. 깊은 실행의 GPT DA 는 병합 뒤
+     ! L244: - ⛔ `review-perspective.md` 는 GPT 를 띄우기 전에 Lead 가 쓴다 — 원문 복사 절만(Gather 5.5 브리프 1 · `requirements.md` 전문 금지 · C
+[로드/무조건] modules/fz-gpt-subcommands-aux.md        3058 글자÷4
+     ! L245: - 순서 · 거부(오염 · 실패 · stale) 규칙 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서. 깊은 실행의 GPT DA 는 병합 뒤
 [로드/무조건] guides/agent-team-guide.md               5008 글자÷4
-     ! L323: > ⛔ 이슈·리포트에 **전수·카운트·부정 주장**("N곳"·"사용처 0건"·"형제 5/5"·"나머지는")이 있으면 `modules/cross-validation.md` §Coverage Gate를
-[로드/무조건] modules/peer-review-curate.md            1855 글자÷4
-     ! L352: > 계약 정본: `scripts/check_comment_worthy.py` 머리말(카드 필드 · E1~E8 · 커버리지 · covers) · 칸 · 형식 세부(swarm 브리프 · 교차 판정 프롬
-     ! L357: - 깊은 실행: 새 맥락 검증자 — `workflows/swarm.js` 를 `agentType: 'fz:review-counter'` 로 부른다(조각 · 브리프 · method · 반환 뒤 심볼 
-     ! L358: - 교차 모델 판정(GPT 독립 패스 — 기본 · F-764 · 두 깊이 모두): include 후보 카드 중 GPT 가 찾지 않은 카드를 `gpt-call.sh peer-da --cd {pr-tr
-     ! L360: 3. **판정** — 카드마다 코멘트 또는 제외. 코멘트는 review.json `issues[]`, 제외는 `excluded[]`(`{id, what, code, reason}`) — 칸 목록과 
-     ! L361: 4. **review.json 머리** — `target` · `meta.base_sha` · `candidates` · `gptPass` · `premiseChecks` · `runtimeAxes
-     ! L400: - ⊕ 판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` · `axisCoverage` · 외부 렌즈의 `alternatives` · `rec
+     ! L321: > ⛔ 이슈·리포트에 **전수·카운트·부정 주장**("N곳"·"사용처 0건"·"형제 5/5"·"나머지는")이 있으면 `modules/cross-validation.md` §Coverage Gate를
+[로드/무조건] modules/peer-review-curate.md            1819 글자÷4
+     ! L350: > 계약 정본: `scripts/check_comment_worthy.py` 머리말(카드 필드 · E1~E8 · 커버리지 · covers) · 칸 · 형식 세부(swarm 브리프 · 교차 판정 프롬
+     ! L355: - 깊은 실행: 새 맥락 검증자 — `workflows/swarm.js` 를 `agentType: 'fz:review-counter'` 로 부른다(조각 · 브리프 · method · 반환 뒤 심볼 
+     ! L356: - 교차 모델 판정(GPT 독립 패스 — 기본 · F-764 · 두 깊이 모두): include 후보 카드 중 GPT 가 찾지 않은 카드를 `gpt-call.sh peer-da --cd {pr-tr
+     ! L358: 3. **판정** — 카드마다 코멘트 또는 제외. 코멘트는 review.json `issues[]`, 제외는 `excluded[]`(`{id, what, code, reason}`) — 칸 목록과 
+     ! L359: 4. **review.json 머리** — `target` · `meta.base_sha` · `candidates` · `gptPass` · `premiseChecks` · `runtimeAxes
+     ! L398: - ⊕ 판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` · `axisCoverage` · 외부 렌즈의 `alternatives` · `rec
 [로드/조건부] guides/skill-authoring.md               11165 글자÷4
-     ? L67: - 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` §
-     ? L74: | `guides/skill-authoring.md` §12 | Workflow 를 부르는 경우에만(깊은 실행) — 규약 + **실패 복구 사다리 L1~L4** (정본) |
-     ~ L275: Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔
-     ? L275: Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔
-     ? L438: - ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/p
-     ? L441: `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행
+     ? L66: - 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` §
+     ? L73: | `guides/skill-authoring.md` §12 | Workflow 를 부르는 경우에만(깊은 실행) — 규약 + **실패 복구 사다리 L1~L4** (정본) |
+     ~ L273: Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔
+     ? L273: Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔
+     ? L436: - ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/p
+     ? L439: `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행
 
 ===== fz-plan =====
 참조 판정: skills/fz-plan/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 40033 / ceiling(로드 전체) 59352 글자÷4  · 로드 아님(카탈로그·출처표기) 3495 제외
+  floor(무조건 로드) 40031 / ceiling(로드 전체) 59350 글자÷4  · 로드 아님(카탈로그·출처표기) 3495 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L34: - **Lead 가 계획을 처음부터 끝까지 세운다.** 크기에 따라 방식을 바꾸지 않는다. 다 세우면 만들지 않은 쪽이 한 번 본다(정본 `modules/mode-gate.md`)
      · L56: | modules/mode-gate.md | 다른 눈 — 계획 눈 브리프 · 지적 닫기 · 실행 기록 |
-     ! L252: 직전에 `gpt-choice.sh decide` 한 줄로 가른다. 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나이고, 이 스킬에서 다른 것만 적는다.
-     ! L255: - **새 Claude**: `[GPT 미사용 — 사유]` 를 적고 `fz:plan-structure` 가 한 번 본다 — 브리프는 `modules/mode-gate.md` § 브리프 계획 눈. 원
-     ! L292: 1. **지적 닫기**: 심각도와 상관없이 지적마다 고침 · 닫음 · 물음 가운데 하나로 닫는다(`modules/mode-gate.md` § 지적 닫기). Critical 은 먼저 고친다
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+     ! L156: - 없어진 인자를 받았으면 띄우기 **전에** `modules/mode-gate.md` § 흐름의 알림을 전하고 그대로 띄운다
+     ! L253: 직전에 `gpt-choice.sh decide` 한 줄로 가른다. 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나이고, 이 스킬에서 다른 것만 적는다.
+     ! L256: - **새 Claude**: `[GPT 미사용 — 사유]` 를 적고 `fz:plan-structure` 가 한 번 본다 — 브리프는 `modules/mode-gate.md` § 브리프 계획 눈. 원
+     ! L293: 1. **지적 닫기**: 심각도와 상관없이 지적마다 고침 · 닫음 · 물음 가운데 하나로 닫는다(`modules/mode-gate.md` § 지적 닫기). Critical 은 먼저 고친다
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      ! L37: - 전수 · 개수 · 부정 주장("0건" · "~뿐")을 적으면 `modules/cross-validation.md` § Coverage Gate 를, 부정 주장에는 § Negative-Result
-     ~ L191: Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" --plan-doc {WORK_DIR}/plan/plan-final.m
-     ! L256: - 지적은 § 지적 닫기대로 닫는다. Critical 을 반영해 Step 이나 원장이 바뀌었으면 바뀐 계획을 한 번 더 보인다(새 Claude 는 그 한 번이 끝이고, GPT 의 상한은 `modul
+     ~ L192: Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" --plan-doc {WORK_DIR}/plan/plan-final.m
+     ! L257: - 지적은 § 지적 닫기대로 닫는다. Critical 을 반영해 Step 이나 원장이 바뀌었으면 바뀐 계획을 한 번 더 보인다(새 Claude 는 그 한 번이 끝이고, GPT 의 상한은 `modul
 [로드/무조건] modules/session.md                        823 글자÷4
      · L48: | modules/session.md | 세션 감지, Issue Tracker 연동 |
      ! L80: 1. **세션 감지**: 참조 `modules/session.md`
@@ -543,7 +542,7 @@
      ? L68: 3. 패턴 없으면 → 브랜치명 확인 → 없으면 기본 저장 — 날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 를 선점하고 한 줄로 알린다(같은 날 겹침 · 저장하지 말라는 답 · 쓰기 불
 [로드/무조건] modules/scope-challenge.md                873 글자÷4
      · L53: | modules/scope-challenge.md | Phase 3 GPT 이슈 scope_disposition 분류 + Lead 독립 판정 (additive 자동 번역 차단) |
-     ! L294: 1b. **⛔ Scope Challenge (이슈당 필수)**: 지적을 계획에 반영하기 전에 `modules/scope-challenge.md` Q-S1~S4 로 `scope_disposition`
+     ! L295: 1b. **⛔ Scope Challenge (이슈당 필수)**: 지적을 계획에 반영하기 전에 `modules/scope-challenge.md` Q-S1~S4 로 `scope_disposition`
 [로드/무조건] modules/tool-status.md                    873 글자÷4
      ! L84: - ⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬
      ? L85: - ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면
@@ -552,16 +551,16 @@
 [로드/무조건] modules/plan-deep-planning.md            2759 글자÷4
      ! L146: > **본문**: `modules/plan-deep-planning.md` 를 Read 해 절차 1 ~ 10 을 차례로 한다(5a · 5b · 5c 포함 — 요구 분해 · Exhaustive Imp
 [로드/무조건] modules/sprint-contract.md               1185 글자÷4
-     ! L224: 사용자가 구현 전에 성공 기준을 따로 합의하자고 할 때만 연다 — 발동 조건 · 절차 · 양식 · 재생성 규칙은 `modules/sprint-contract.md`. 열지 않으면 이 절과 Gate 
+     ! L225: 사용자가 구현 전에 성공 기준을 따로 합의하자고 할 때만 연다 — 발동 조건 · 절차 · 양식 · 재생성 규칙은 `modules/sprint-contract.md`. 열지 않으면 이 절과 Gate 
 [로드/무조건] modules/gates.md                        12023 글자÷4
-     ? L238: ### 2.1 draft 원장 (WORK_DIR 이 있으면 — `modules/gates.md` 배선 1)
-     ? L247: 입력 파일은 `{steps:[…], rtm:[…]}` 객체 또는 steps 배열이다 — 다른 최상위 모양은 exit 2 다(F-346). 코드가 WORK_DIR 밖 형제 워크트리에 있으면 `--im
-     ! L269: **`verify-gates` 의 계약** (draft 원장이 있을 때 — `modules/gates.md` 배선 1)
-     ! L309: 4.5. **⛔ 원장 확정** (draft 원장이 있을 때 — 절차 정본 `modules/gates.md`): 2.2 판정을 반영해 `gates/plan.draft.md` 를 `gates/plan.
+     ? L239: ### 2.1 draft 원장 (WORK_DIR 이 있으면 — `modules/gates.md` 배선 1)
+     ? L248: 입력 파일은 `{steps:[…], rtm:[…]}` 객체 또는 steps 배열이다 — 다른 최상위 모양은 exit 2 다(F-346). 코드가 WORK_DIR 밖 형제 워크트리에 있으면 `--im
+     ! L270: **`verify-gates` 의 계약** (draft 원장이 있을 때 — `modules/gates.md` 배선 1)
+     ! L310: 4.5. **⛔ 원장 확정** (draft 원장이 있을 때 — 절차 정본 `modules/gates.md`): 2.2 판정을 반영해 `gates/plan.draft.md` 를 `gates/plan.
 [로드/무조건] modules/fz-gpt-subcommands-core.md       3830 글자÷4
-     ? L254: - **GPT**: 계획(`verify`)과 원장(`verify-gates`)을 **동시에** 본다. 독립 플랜이 있으면 `verify` 자리를 resume 교차 `verify-cross` 가 맡는
-     ? L267: **`verify-cross`** — 1b 차이표(`plan_divergence.py --out`)를 P_VERIFY 의 계획 본문 뒤에 붙여 `FZ_GPT_ARTIFACT=plan FZ_WORK_
-     ! L271: `verify` 를 대체하지 않고 **추가로** 부른다 — 게이트 판정 스키마에는 `issues` · `verdict` 가 없다. 절차: `modules/fz-gpt-subcommands-core.
+     ? L255: - **GPT**: 계획(`verify`)과 원장(`verify-gates`)을 **동시에** 본다. 독립 플랜이 있으면 `verify` 자리를 resume 교차 `verify-cross` 가 맡는
+     ? L268: **`verify-cross`** — 1b 차이표(`plan_divergence.py --out`)를 P_VERIFY 의 계획 본문 뒤에 붙여 `FZ_GPT_ARTIFACT=plan FZ_WORK_
+     ! L272: `verify` 를 대체하지 않고 **추가로** 부른다 — 게이트 판정 스키마에는 `issues` · `verdict` 가 없다. 절차: `modules/fz-gpt-subcommands-core.
 [로드/조건부] modules/promotion-ledger.md             13269 글자÷4
      · L54: | modules/promotion-ledger.md | P1/P2 조치 eligible session 관측 기록 (학습 승격 금지) |
      ? L139: - [ ] 구조/경계 포크 결단 시 유형 분류 — (가) 코드 read/grep으로 정답이 1개로 좁혀지는 엔지니어링 판단 → 확신 권고+근거+"이의 없으면 진행"(옵션 메뉴화 금지) / (나) 제
@@ -574,11 +573,11 @@
 [로드/조건부] modules/lead-action-default.md            937 글자÷4
      ? L127: > **Default = action with proportional verification** (참조: `modules/lead-action-default.md`). verification esc
 [로드/조건부] modules/swift-anti-pattern-preblock.md   1134 글자÷4
-     ? L201: > 본문: `modules/swift-anti-pattern-preblock.md` 참조 (Level 3) — 3 원칙(P1 SwiftUI 결정 / P2 Concurrency isolation / 
-     ? L204: - [ ] Swift/iOS 프로젝트 + SwiftUI/Concurrency/패턴 변환 plan? (해당 시 `modules/swift-anti-pattern-preblock.md` Read 후 진
-     ? L210: > 발동 시 행동: `modules/swift-anti-pattern-preblock.md` Read + `modules/plugin-refs.md` 역방향 트리거 섹션 강제 참조 + 3 원칙 점검
+     ? L202: > 본문: `modules/swift-anti-pattern-preblock.md` 참조 (Level 3) — 3 원칙(P1 SwiftUI 결정 / P2 Concurrency isolation / 
+     ? L205: - [ ] Swift/iOS 프로젝트 + SwiftUI/Concurrency/패턴 변환 plan? (해당 시 `modules/swift-anti-pattern-preblock.md` Read 후 진
+     ? L211: > 발동 시 행동: `modules/swift-anti-pattern-preblock.md` Read + `modules/plugin-refs.md` 역방향 트리거 섹션 강제 참조 + 3 원칙 점검
 [로드/조건부] modules/plugin-refs.md                   2814 글자÷4
-     ? L210: > 발동 시 행동: `modules/swift-anti-pattern-preblock.md` Read + `modules/plugin-refs.md` 역방향 트리거 섹션 강제 참조 + 3 원칙 점검
+     ? L211: > 발동 시 행동: `modules/swift-anti-pattern-preblock.md` Read + `modules/plugin-refs.md` 역방향 트리거 섹션 강제 참조 + 3 원칙 점검
 [카탈로그  ] modules/rtm.md                            495 글자÷4
      · L50: | modules/rtm.md | Requirements Traceability Matrix — plan이 생성, code가 갱신, review가 검증 |
 [카탈로그  ] modules/code-transform-validation.md     1477 글자÷4
@@ -645,11 +644,11 @@
 ===== fz-review =====
 참조 판정: skills/fz-review/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 74043 / ceiling(로드 전체) 74429 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 73988 / ceiling(로드 전체) 74374 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L39: 누가 몇 번 보는지 · 브리프 · 닫는 규칙의 정본은 `modules/mode-gate.md` 다. 크기에 따라 방식을 바꾸지 않는다.
      ! L46: **GPT 를 부르는 자리마다**(검증 2 · Phase 5.5 의 validate 와 verify-gates) 직전에 `gpt-choice.sh decide` 한 줄로 가른다. 갈래마다 할 일은 
      ! L119: - **못 쓰는 세션**: `fz:review-correctness` 를 `modules/mode-gate.md` § 브리프의 코드 눈으로 띄우고 결과에 `[fresh-context: claude]
@@ -677,21 +676,21 @@
      ! L54: > 정본: `modules/context-artifacts.md` § Work Dir Resolution
 [로드/무조건] modules/tool-status.md                    873 글자÷4
      ! L59: 4. ⛔ **Serena 활성 기록 · 선택 도구 상태**: `modules/tool-status.md` § Serena 활성 기록대로 한다 — 앞 단계 기록을 이어 쓰는 조건도 거기 있다. 검사는
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      ! L110: 전수 · 개수 · 부정 주장("0건" · "~뿐")이 든 결론에는 `modules/cross-validation.md` § Coverage Gate 를, 부정 주장에는 § Negative-Resul
      ! L144: 정본: `modules/cross-validation.md` § Negative-Result Gate
      ! L211: > 상세 절차 · Gate 4.5: `modules/feedback-verification.md` · 판정 기준: `modules/cross-validation.md` § Reflection Rat
      ~ L214: - GPT 지적 가운데 닫은 것은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다. GPT 가 거두면 분모에서 
      ! L247: └─ fail     → 남은 지적을 고치고 Phase 5.5 로 (한도: modules/execution-modes.md · modules/cross-validation.md § 재검증 라운드 상
      ! L250: 통과 조건의 정본은 `modules/cross-validation.md` § Reflection Rate 다 — 남은 지적이 0 이어야 하고 비율은 기록이다. 새 Claude 의 재확인은 한 번뿐이
-     ! L257: - [ ] 남은 지적 0 — GPT 재확인이면 `gate=` 칸이 pass · vacuous(`deferred` 는 사용자가 미룸을 받아들였을 때만), 새 Claude 재확인이면 해결 안 됨 · 일
+     ! L257: - [ ] 남은 지적 0 — GPT 재확인이면 `gate=` 칸이 pass(`deferred` 는 사용자가 미룸을 받아들였을 때만), 새 Claude 재확인이면 해결 안 됨 · 일부 해결 · 다시 
 [로드/무조건] modules/fz-gpt-subcommands-core.md       3830 글자÷4
      ! L118: - **GPT 를 켠 세션**: `/fz-gpt review "코드 리뷰"` 를 배경으로 부른다(`--base {BASE}` · 출력 `{WORK_DIR}/review/gpt-review.md` —
      ! L228: - GPT 를 켠 세션이면 **`verify-gates` 를 더 부른다** — 확정 원장에서 아래가 고른 게이트만 담은 부분 원장이다. 절차: `modules/fz-gpt-subcommands-co
      ! L237: - ⛔ 응답은 `--verdict-check {응답.json} "$P" --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬
-[로드/무조건] modules/fz-gpt-subcommands-aux.md        3077 글자÷4
+[로드/무조건] modules/fz-gpt-subcommands-aux.md        3058 글자÷4
      ! L120: - ⊕ `--gpt-independent`(기본 off): GPT 가 격리된 폴더에서 따로 본다. `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-re
-[로드/무조건] modules/review-structural-axes.md        1796 글자÷4
+[로드/무조건] modules/review-structural-axes.md        1762 글자÷4
      ! L126: `fz:arch-lens` 를 `modules/mode-gate.md` § 브리프의 구조 눈으로 검증 2 와 동시에 띄운다. GPT 를 켠 세션에서도 새 Claude 다. `eyes` 1 이면 띄우
      ! L206: - [ ] ⛔ 형제 관례 판정이 **양방향**인가? (관례 존중 + 선례 이전 가능성 — `modules/review-structural-axes.md` §E)
 [로드/무조건] modules/review-checks.md                 2948 글자÷4
@@ -717,11 +716,11 @@
 ===== fz-search =====
 참조 판정: skills/fz-search/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 28101 / ceiling(로드 전체) 31891 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 28099 / ceiling(로드 전체) 31889 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
-[로드/무조건] modules/cross-validation.md              9798 글자÷4
+[로드/무조건] modules/cross-validation.md              9769 글자÷4
      · L61: | modules/cross-validation.md | Coverage Gate (전수 탐색 보장) |
      ~ L336: - [ ] "전체/모든/생태계/전수" 탐색 요청이거나 **산출물이 전수/카운트/부정 주장("~뿐"/"N곳"/"N개"/"나머지는"/"전부") · 비율 주장(%·오류율·recall — 같은 문장에 N/
      ! L337: - [ ] "0건/부재" 결론이면 **Negative-Result Gate** 통과? (positive control + exit code + 라벨 — `modules/cross-validation
@@ -736,7 +735,7 @@
      ! L255: 2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — ⛔ 거부 시 Lead 단독 전환 
      ? L257: 3. **반환 처리**: `mode:'workflow'` → results(신뢰도 포함)를 출력 형식으로 정리 / `mode:'fallback'` → ⛔ 자동 전환 아님 — `guides/skill
      ! L364: | --deep Workflow 실패 | `guides/skill-authoring.md` §12 판별 표(L3 `resume` 우선) | 순차 모드는 L4 승인 뒤 |
-[로드/무조건] modules/mode-gate.md                     2335 글자÷4
+[로드/무조건] modules/mode-gate.md                     2362 글자÷4
      ! L253: 1. **args 조립**: `query`=탐색 질의 원문 / `codeContext`=탐색 허용 범위(경로·디렉토리 — 명시적으로 한정) / `effort`=`python3 "${FZ_PLUGIN
 [로드/조건부] modules/plugin-refs.md                   2814 글자÷4
      · L60: | modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
@@ -747,7 +746,7 @@
 ===== fz-skill =====
 참조 판정: skills/fz-skill/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 39124 / ceiling(로드 전체) 39124 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 39121 / ceiling(로드 전체) 39121 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
@@ -771,9 +770,9 @@
      ! L85: > ⛔ **필수 필드 정본** = `modules/governance.md` § 스킬 최소 기준 (L1 fz 정책 4 + L2 fz 정책 2). ⛔ `team-agents`·`composable`·
 [로드/무조건] modules/pipelines.md                     1597 글자÷4
      ! L145: | provides/needs 변경 | `modules/pipelines.md` 영향 확인 |
-[로드/무조건] modules/native-agents.md                  709 글자÷4
+[로드/무조건] modules/native-agents.md                  710 글자÷4
      ! L186: - `name`: `{domain}-{specialty}` 형식 (이름 규칙: `modules/native-agents.md` § fz 에이전트)
      ! L197: 6. **목록 갱신**: `modules/native-agents.md` § fz 에이전트 표에 1줄 추가(`scripts/lint_contracts.py` #16 이 폴더와 대조한다)
-[로드/무조건] guides/skill-testing.md                  7412 글자÷4
+[로드/무조건] guides/skill-testing.md                  7408 글자÷4
      ! L205: 테스트 프레임워크: `guides/skill-testing.md` 참조.
      ! L240: 단일 트리거 정확도로는 리뷰 품질을 못 잡는다. `guides/skill-testing.md` §6.4 적용.
