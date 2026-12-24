@@ -26,7 +26,8 @@ from ab_ledger_transcript import (_launcher_ok, _same_path, gpt_home_sessions, m
 
 
 # 반환·하네스 계수가 없을 때의 대체 완주 오라클 — 건강한 run 에서 **항상** 도는 stage (base 트리 실측)
-#   peer-review 의 Stage 2 는 트리거·--deep, Stage 3 은 --deep 에서만 돈다 — 필수에 넣지 않는다
+#   peer-review 의 Stage 2 · 3 은 옛 버전에서 조건부였다 — 필수에 넣지 않고 required_stages 가 반환(stage2Ran · tier)을 보고 더한다.
+#   지금은 둘 다 늘 돈다. 빠지면 expected_stages_completed(3) 과 어긋나 미완주로 잡힌다
 # ⛔ 열쇠는 **워크플로 스크립트 이름**(transcript 의 Workflow 결과 `workflowName`)이다 — 스킬 이름이 아니다(F-335 ⑥).
 #    stage 는 스크립트가 낸다. 스킬 이름으로 찾으면 스킬이 다른 스크립트를 부른 run(예: 계획 스킬의 다른 변형)에
 #    엉뚱한 stage 를 요구하거나, 같은 스크립트를 다른 스킬 이름으로 수집한 run 이 '표 없음' 으로 미완주가 된다.
@@ -68,7 +69,7 @@ def required_stages(script, stage2_ran, tier=None, merge_skipped=None):
 
 def expected_stages_completed(script, stage2_ran, tier=None):
     """반환 metrics.stagesCompleted 의 기대값 — 스크립트 이름으로 찾는다(base 트리 실측 — plan-lean2:231 · review-live:220 ·
-    peer-review:385·449·511). 모르는 스크립트는 None(기대 없음 → 반환 metrics 가 있으면 미완주)."""
+    peer-review 는 반환 직전의 stagesCompleted 계산). 모르는 스크립트는 None(기대 없음 → 반환 metrics 가 있으면 미완주)."""
     if script == "plan-lean2":
         return 2
     if script == "review-live":

@@ -96,22 +96,17 @@ if (require.main === module) {
 
   const major = { id: 'Q1', file: 'a.swift', line_range: '10-12', severity: 'major', perspective: 'p', discoveryAxis: 'code_quality',
     origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
-  const table = fire => ({
+  const table = () => ({
     'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
-    'stage1-quality': { issues: fire ? [major] : [], strengths: [], overall_assessment: 'o' },
+    'stage1-quality': { issues: [major], strengths: [], overall_assessment: 'o' },
     'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
     'stage2-arch-on-peers': { adjustments: [], additions: [] },
     'stage2-quality-on-peers': { adjustments: [], additions: [] },
     'stage3-counter': { challenges: [], missedIssues: [] },
   })
-  const SCENARIOS = [
-    { name: 'Tier 2 · 트리거 미발화', args: {}, fire: false },
-    { name: 'Tier 2 · 트리거 발화', args: {}, fire: true },
-    { name: 'Tier 3 · deep', args: { deep: true }, fire: true },
-  ]
-  const capture = async (args, fire) => {
+  const capture = async (args) => {
     const calls = []
-    const t = table(fire)
+    const t = table()
     await run(WF, { args: Object.assign({ diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }, args), responder: (prompt, opts) => {
       calls.push({ label: opts.label, found: [...earlyExclusions(prompt), ...schemaExclusions(opts.schema || null)],
                    prompt: earlyExclusions(prompt).length > 0, schema: schemaExclusions(opts.schema || null).length > 0 })
@@ -121,17 +116,15 @@ if (require.main === module) {
   }
 
   ;(async () => {
-    for (const sc of SCENARIOS) {
-      const unset = await capture(Object.assign({ preserveLowConfidence: false }, sc.args), sc.fire)
-      const missed = unset.filter(c => !c.prompt || !c.schema)
-      check(`${sc.name} · 옵션 false: 콜 ${unset.length}개 모두 프롬프트·스키마가 걸린다(실데이터 양성 대조)`,
-        unset.length > 0 && missed.length === 0, missed.map(c => `${c.label}(프롬프트 ${c.prompt} · 스키마 ${c.schema})`).join(', ') || '콜 0개')
-      const on = await capture(Object.assign({ preserveLowConfidence: true }, sc.args), sc.fire)
-      const leaked = on.filter(c => c.found.length)
-      check(`${sc.name} · preserveLowConfidence: 콜 ${on.length}개 어디에도 조기 배제가 없다`,
-        on.length > 0 && leaked.length === 0, leaked.map(c => `${c.label}: ${c.found[0]}`).join(' | ') || '콜 0개')
-      check(`${sc.name}: 켠 실행과 미지정 실행의 콜 구성(label 다중집합)이 같다`, labels(on) === labels(unset), `켬 ${labels(on)} · 미지정 ${labels(unset)}`)
-    }
+    const unset = await capture({ preserveLowConfidence: false })
+    const missed = unset.filter(c => !c.prompt || !c.schema)
+    check(`옵션 false: 콜 ${unset.length}개 모두 프롬프트·스키마가 걸린다(실데이터 양성 대조)`,
+      unset.length > 0 && missed.length === 0, missed.map(c => `${c.label}(프롬프트 ${c.prompt} · 스키마 ${c.schema})`).join(', ') || '콜 0개')
+    const on = await capture({ preserveLowConfidence: true })
+    const leaked = on.filter(c => c.found.length)
+    check(`preserveLowConfidence: 콜 ${on.length}개 어디에도 조기 배제가 없다`,
+      on.length > 0 && leaked.length === 0, leaked.map(c => `${c.label}: ${c.found[0]}`).join(' | ') || '콜 0개')
+    check(`켠 실행과 미지정 실행의 콜 구성(label 다중집합)이 같다`, labels(on) === labels(unset), `켬 ${labels(on)} · 미지정 ${labels(unset)}`)
     console.log(`\n조기 배제 의미 검사 ${fail ? '실패 ' + fail + '건' : '전건 통과'} (대상 ${path.relative(process.cwd(), ROOT) || '.'})`)
     process.exit(fail ? 1 : 0)
   })().catch(e => { console.log(`FAIL  실행 오류 — ${e.message}`); process.exit(1) })

@@ -144,7 +144,7 @@ Orchestrator가 사전에 제공해야 한다.
 - 새로 추가된 init/factory (UseCase, Repository, ViewModel, Builder)
 - protocol 시그니처 변경
 - public/internal API 시그니처 변경
-- class init · willSet/didSet 변경 → 하위 클래스 전수(Gate 4.6.5 상속 체인 입력 · 수집 조건은 `modules/peer-review-tiers.md` § Tier-Adaptive Evidence 의 `caller-analysis` 행)
+- class init · willSet/didSet 변경 → 하위 클래스 전수(Gate 4.6.5 상속 체인 입력 · 수집 조건은 `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행)
 
 수집:
 0. **도구 상태** → `evidence/tools.md` 첫 줄(`scripts/check_evidence_slots.py` 가 읽는다):
@@ -209,7 +209,7 @@ Gather 중 Lead 가 눈으로 본 이상 신호 가운데 그 자리에서 판�
 
 - ⛔ 형식은 **인용 + 관측**까지만이다 — `파일:줄` 과 코드, 그리고 본 사실. "~인 것 같다" · "문제로 보인다" 는 쓰지 않는다(§ InputHygiene 그대로).
 - 판정 요청 문장을 붙이지 않는다 — 렌즈가 스스로 보게 두고, 렌즈가 보지 않으면 Lead 가 직접 판정한다.
-- 어느 Tier 에서 요구하는지와 skip 표기는 `modules/peer-review-tiers.md` § Tier-Adaptive Evidence 의 `open-observations` 행이 정한다.
+- 어느 깊이에서 요구하는지와 skip 표기는 `modules/peer-review-tiers.md` § 근거 표의 `open-observations` 행이 정한다.
 
 ### h. 목표 구조 → `evidence/brief-check.json` · `target-ref/`
 
@@ -224,10 +224,10 @@ Gather 중 Lead 가 눈으로 본 이상 신호 가운데 그 자리에서 판�
 
 **브리프 절차** (Gather 5.5 — tier.txt 뒤 · 근거 슬롯 검사 전 · SKILL 에서 옮긴 원문)
 
-tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 목표 절이 있거나 Tier ≥ 2 면 슬롯 검사가 `brief-check.json` 을 요구한다(목표 절 없는 Tier 0/1 은 1 만 쓰고 2 ~ 4 를 건너뛴다 — 지금과 같다). 저장소 = 리뷰 대상 저장소의 git 루트(절대) · SHA = `target.json` 의 `sha` — 저장소를 못 읽으면 `scripts/git_prep.py` tree 산출 `swarm-tree-<sha>` 를 `--tree` 로:
-1. `${WORK_DIR}/review-perspective.md` — GPT 독립 첫 패스면 Tier 와 무관하게 필수(정문 `--requirement` 결속 — 없으면 10) · 원문 복사 절만: `## 요청 원문` · `## 수용 기준`(티켓 · PR 본문 원문 · 선택) · `## 리뷰 요청 관점`(사용자가 지정한 축 원문 · 선택) · `## 목표 구조`(사용자가 지정한 목표 구조 노트 파일 복사 · 선택 · 줄 꼴 `modules/evidence-collection.md` § h). ⛔ Lead 요약 · 가설 · 발견 · 예상 결함 · `requirements.md` 전문은 넣지 않는다
-2. (Tier ≥ 2) `${WORK_DIR}/intent-context.md` — Workflow `args.intentContext` 로 넘길 글을 먼저 이 파일에 쓰고, 넘길 때 파일 내용을 바이트 그대로 쓴다(목표 절이 있으면 그 절을 글자 그대로 포함 · 허용 · 금지는 `modules/evidence-collection.md` § InputHygiene)
-3. `review_brief.py check` — `python3 "${FZ_PLUGIN_ROOT}/scripts/review_brief.py" check --perspective "${WORK_DIR}/review-perspective.md" [--intent "${WORK_DIR}/intent-context.md"(Tier ≥ 2 필수)] --repo {git 루트} --sha {target sha} --out "${WORK_DIR}/evidence/brief-check.json"` — exit 0 ok(stderr `NOTE-STALE` = 낡은 닻 · 닻 없는 줄 — 그 규칙은 근거로 쓰지 않는다) · 1 reject(의도 글의 저장소 밖 경로 · 목표 절 대칭 누락 — 고쳐 다시) · 2 판정 불가(⛔ 통과 아님). 관점 · 의도 글을 고치면 다시 돈다(해시 결속)
+tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 목표 절이 있거나 깊은 실행이면 슬롯 검사가 `brief-check.json` 을 요구한다(목표 절 없는 기본 실행은 1 만 쓰고 2 ~ 4 를 건너뛴다). 저장소 = 리뷰 대상 저장소의 git 루트(절대) · SHA = `target.json` 의 `sha` — 저장소를 못 읽으면 `scripts/git_prep.py` tree 산출 `swarm-tree-<sha>` 를 `--tree` 로:
+1. `${WORK_DIR}/review-perspective.md` — GPT 독립 첫 패스면 깊이와 무관하게 필수(정문 `--requirement` 결속 — 없으면 10) · 원문 복사 절만: `## 요청 원문` · `## 수용 기준`(티켓 · PR 본문 원문 · 선택) · `## 리뷰 요청 관점`(사용자가 지정한 축 원문 · 선택) · `## 목표 구조`(사용자가 지정한 목표 구조 노트 파일 복사 · 선택 · 줄 꼴 `modules/evidence-collection.md` § h). ⛔ Lead 요약 · 가설 · 발견 · 예상 결함 · `requirements.md` 전문은 넣지 않는다
+2. (깊은 실행) `${WORK_DIR}/intent-context.md` — Workflow `args.intentContext` 로 넘길 글을 먼저 이 파일에 쓰고, 넘길 때 파일 내용을 바이트 그대로 쓴다(목표 절이 있으면 그 절을 글자 그대로 포함 · 허용 · 금지는 `modules/evidence-collection.md` § InputHygiene)
+3. `review_brief.py check` — `python3 "${FZ_PLUGIN_ROOT}/scripts/review_brief.py" check --perspective "${WORK_DIR}/review-perspective.md" [--intent "${WORK_DIR}/intent-context.md"(깊은 실행은 필수)] --repo {git 루트} --sha {target sha} --out "${WORK_DIR}/evidence/brief-check.json"` — exit 0 ok(stderr `NOTE-STALE` = 낡은 닻 · 닻 없는 줄 — 그 규칙은 근거로 쓰지 않는다) · 1 reject(의도 글의 저장소 밖 경로 · 목표 절 대칭 누락 — 고쳐 다시) · 2 판정 불가(⛔ 통과 아님). 관점 · 의도 글을 고치면 다시 돈다(해시 결속)
 4. `review_brief.py recent --repo {git 루트} --base "$(cat "${WORK_DIR}/base-sha.txt")" --out "${WORK_DIR}/target-ref/recent-additions.tsv"`(base 커밋 시각 기준 6개월 창 · exit 2 = 얕은 이력 · git 실패 — 0건이 아니다) → `review_brief.py snapshot --perspective … --repo … --sha … [--recent …] --diff {review-surface.patch — 없으면 diff.patch} --out "${WORK_DIR}/target-ref"`(목표 절의 닻 · 최근 추가 본문 — 목표 절이 없으면 본문을 꺼내지 않는다). `target-ref/` 는 GPT `--snapshot` 과 Claude 렌즈 `evidencePaths` 가 함께 받는다(입력 대칭)
 
 ## 참조 스킬
@@ -265,10 +265,10 @@ tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 
 
 | 경로 | 무엇을 하는가 |
 |---|---|
-| **Tier 2/3** | 위 표로 브리프를 검사한다. 금지 항목이 있으면 다시 쓴다 |
-| **Tier 0/1** | 렌즈가 없어 오염을 *막을* 수단이 없다 → **탐지·표시**로 낮춘다 |
+| **깊은 실행** | 위 표로 브리프를 검사한다. 금지 항목이 있으면 다시 쓴다 |
+| **기본** | 렌즈가 없어 오염을 *막을* 수단이 없다 → **탐지·표시**로 낮춘다 |
 
-### Tier 0/1 — 탐지·표시
+### 기본 — 탐지·표시
 
 Lead 혼자 분석하므로 파일을 나눠 적어도 **같은 사람이 기억한 채 본다**. 분리는 blind holdout 이 아니라 **출처 기록**이다. 막는 대신 표시한다.
 

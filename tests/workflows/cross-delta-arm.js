@@ -2,7 +2,7 @@
 //
 // ⛔ 병합 코드는 바뀌지 않는다 — PURE:cross-delta 의 expandCrossDelta 가 delta 를 full 모양으로 편다. 이 테스트는 두 층을 본다.
 //    ① 펴기 함수 단위 판정(peer-review 원본 블록을 추출해 실행)
-//    ② 워크플로를 harness 로 full · delta 각각 돌려 판정이 같다(peer-review Tier 2 발화 · Tier 3 deep)
+//    ② 워크플로를 harness 로 full · delta 각각 돌려 판정이 같다(peer-review)
 // ⛔ 동치 범위: 판정 필드(finalSeverity · crossVerdict · crossSeverity · 갈린 판정 목록 · counterVerdict)와 adjust · false_positive 의 note.
 //    agree 의 note 는 delta 가 버린다(출력을 줄이는 몫) — 비교하지 않는다.
 // ⛔ reviewedIds 에서 빠진 id 는 agree 가 되면 안 된다 — unreviewed 로 남고 crossCoverage 에 보고된다(전수 확인 보존).
@@ -105,8 +105,7 @@ const verdictOf = (o, id) => (o.items.find(f => f.id === id) || {}).crossVerdict
 const usesDelta = o => o.cross.length === 2 && o.cross.every(c => c.schema && c.schema.properties && c.schema.properties.reviewedIds && /\[응답 모양 — delta\]/.test(c.prompt))
 
 const CASES = [
-  { name: 'peer-review Tier 2 · 트리거 발화', wf: 'peer-review', fx: PR, args: {}, expect: ['adjust', 'agree', 'contested', 'unreviewed'], omit: ['stage2-arch-on-peers', 'Q:Q1'] },
-  { name: 'peer-review Tier 3 · deep', wf: 'peer-review', fx: PR, args: { deep: true }, expect: ['adjust', 'agree', 'contested', 'unreviewed'], omit: ['stage2-arch-on-peers', 'Q:Q1'] },
+  { name: 'peer-review', wf: 'peer-review', fx: PR, args: {}, expect: ['adjust', 'agree', 'contested', 'unreviewed'], omit: ['stage2-arch-on-peers', 'Q:Q1'] },
 ]
 
 ;(async () => {

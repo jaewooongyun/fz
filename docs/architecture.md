@@ -63,7 +63,7 @@ Lead ─── Workflow({scriptPath}) 호출 + 반환 통합 + Gate 실행
 |------|---------|------|
 | /fz-discover --deep | discover-adversarial.js | 렌즈 3 fan-out → 병합 → 비용 평가 |
 | /fz-search --deep · /fz-pr-digest | search-cross-verify.js | 심볼/패턴 독립 병렬 → 교차 FP 제거 → 병합 |
-| /fz-peer-review | peer-review.js | arch/quality/correctness 3-병렬 → 교차(Tier 2 는 트리거가 발화할 때 · `--deep` 은 늘) → counter DA(`--deep` 만) |
+| /fz-peer-review --deep | peer-review.js | arch/quality/correctness 3-병렬 → 교차 → counter DA |
 | /fz-review · /fz-peer-review · /fz-modernize (선택 — 독립 조각 검사) | swarm.js | 주 Workflow 반환 뒤 · 고정 트리(SHA 1개) 읽기 전용 워커 조각당 1 · 동시 ≤3 묶음 → sha/method 미기록 결과 폐기 · 1회 재스폰 → 조각당 표 1행 PASS/ISSUES/BLOCKED (≤ 2×maxFragments call · budget 가드 · 정본 사이트 `guides/skill-authoring.md` §12 swarm 절) |
 
 > 멀티에이전트 라운드는 각 `workflows/*.js` 가 구현한다 — 호출 수는 각 스크립트 머리 주석에 있다. 규약: `guides/skill-authoring.md` §12.

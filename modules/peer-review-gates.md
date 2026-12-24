@@ -193,7 +193,7 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 - diff 에 class init · willSet/didSet 변경
 - INCLUDE 이슈 중 "DI 변경", "init 시그니처", "optional", "willSet/didSet" 키워드
 
-⛔ **하위 클래스 근거가 없다고 조용히 스킵하지 않는다.** 입력은 `evidence/caller-analysis.md` `## 구현` 의 하위 클래스 목록이다(Tier 3 상시 · Tier 0-2 는 init·DI·초기화 경로 · class init · willSet/didSet 변경 시 — `modules/peer-review-tiers.md` § Tier-Adaptive Evidence 의 `caller-analysis` 행). 목록이 없으면 Lead 가 `git grep` 으로 즉석 수집한다. 그래도 못 하면 이 게이트와 **관점 6(Dependency Impact) 전체**가 부분 수행이다 — 리포트에 **"관점 6·Gate 4.6.5 부분 수행 — 하위 클래스 근거 없음"**을 명시하고 confidence ceiling 70을 적용한다.
+⛔ **하위 클래스 근거가 없다고 조용히 스킵하지 않는다.** 입력은 `evidence/caller-analysis.md` `## 구현` 의 하위 클래스 목록이다(깊은 실행은 상시 · 기본은 init·DI·초기화 경로 · class init · willSet/didSet 변경 시 — `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행). 목록이 없으면 Lead 가 `git grep` 으로 즉석 수집한다. 그래도 못 하면 이 게이트와 **관점 6(Dependency Impact) 전체**가 부분 수행이다 — 리포트에 **"관점 6·Gate 4.6.5 부분 수행 — 하위 클래스 근거 없음"**을 명시하고 confidence ceiling 70을 적용한다.
 
 **처리 절차**:
 ```
@@ -495,7 +495,7 @@ GOOD (Gate 4.9 적용):
 게이트 실행 완료 후 반드시 파일로 저장:
 
 ```
-${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+게이트 검증 결과 — 투표 적용 Tier 는 § MergeContract § 9) · Confidence Matrix 를 만들었으면(Tier 1·3) 최상위 matrix(마크다운 문자열)를 함께 싣는다 — dict 모양 {issues, matrix}
+${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+게이트 검증 결과 — 투표 산식은 § MergeContract § 9) · Confidence Matrix 를 만들었으면 최상위 matrix(마크다운 문자열)를 함께 싣는다 — dict 모양 {issues, matrix}
 ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리포인트
 ```
 
@@ -506,37 +506,26 @@ ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리포인트
 
 **보장**: 최종 판정 규칙이 문서에 있고 Lead 의 즉흥 판단에 의존하지 않는다.
 
-⛔ **이 절이 병합의 SSOT 다.** 다른 문서와 어긋나면 여기가 이긴다 — 특히 두 지점:
-- `SKILL.md` § Synthesize 의 dedup·투표 서술은 **Tier 3 전용**이다. 전 경로 dedup 키는 §3(`discoveryAxis` 포함)을 따른다
-- GPT `reverse` 는 §6 대로 **`question` 전환**이다 — 이종 검증에 삭제 권한을 주지 않는다. `peer-review-tiers.md` § GPT Devil's Advocate 도 같은 규칙을 적고 여기를 가리킨다
+⛔ **이 절이 병합의 SSOT 다.** 다른 문서와 어긋나면 여기가 이긴다. GPT `reverse` 는 §6 대로 **`question` 전환**이다 — 이종 검증에 삭제 권한을 주지 않는다.
 
-> 배경: 한 Tier 2 실행에서 Lead 가 문서에 없는 `[L실측] 우선` 규칙을 그 자리에서 만들어 썼다. 그것으로 3건이 살아났고 렌즈가 못 찾아 Lead 가 직접 발굴한 2건도 들어갔다 — 최종 14건 중 5건이 **문서화되지 않은 판단**에 의존했다. 계약을 세우는 목적은 그 5건을 죽이는 것이 아니라 **정식 경로로 살리는 것**이다.
+> 배경: 한 실행에서 Lead 가 문서에 없는 `[L실측] 우선` 규칙을 그 자리에서 만들어 썼다. 그것으로 3건이 살아났고 렌즈가 못 찾아 Lead 가 직접 발굴한 2건도 들어갔다 — 최종 14건 중 5건이 **문서화되지 않은 판단**에 의존했다. 계약을 세우는 목적은 그 5건을 죽이는 것이 아니라 **정식 경로로 살리는 것**이다.
 
 ### 1. 입력원
 
-| 입력원 | Tier 0 | Tier 1 | Tier 2 | Tier 3 |
-|---|:---:|:---:|:---:|:---:|
-| 렌즈 (arch·quality·correctness) | — | — | 3 | 3 |
-| GPT challenger | `--gpt` 시 | ✓ (못 쓰면 새 Claude `fresh:`) | ✓ | ✓✓ |
-| 구조 눈 (`arch:`) | — | `eyes` 2 일 때 | 렌즈에 포함 | 렌즈에 포함 |
-| Lead 실측 | ✓ | ✓ | ✓ | ✓ |
-
-⛔ SSOT 는 `modules/peer-review-tiers.md` § Tier 구성 표다. 여기 표는 그것을 병합 관점으로 다시 쓴 것이며 **수치가 어긋나면 tiers 표가 이긴다**.
+누가 보는지는 `modules/peer-review-tiers.md` § 구성 표가 정본이다. 병합에는 그 눈들의 발견과 **Lead 실측**(§4)이 들어온다. 직접 띄운 눈은 id 앞부분으로 가른다 — GPT 를 대신한 새 Claude 는 `fresh:`, 구조 눈은 `arch:` 다(깊은 실행은 렌즈에 들어 있다).
 
 ### 2. 렌즈 상태 — 3분한다
 
-`scheduled`(예정대로 실행) · `skipped`(Tier 설계상 없음) · `failed`(실행 실패)
+`scheduled`(예정대로 실행) · `skipped`(그 깊이에 원래 없음) · `failed`(실행 실패)
 
-⛔ **`skipped` 와 `failed` 를 같은 "결측"으로 묶지 않는다.** Tier 0 에 렌즈가 없는 것은 설계이고, Tier 2 에서 렌즈가 null 인 것은 장애다. 판정이 달라야 한다 — 전자는 정상 경로, 후자는 신뢰도 감쇠 대상이다.
+⛔ **`skipped` 와 `failed` 를 같은 "결측"으로 묶지 않는다.** 기본에 렌즈가 없는 것은 설계이고, 깊은 실행에서 렌즈가 null 인 것은 장애다. 판정이 달라야 한다 — 전자는 정상 경로, 후자는 신뢰도 감쇠 대상이다.
 
 ### 3. dedup 키
 
 `파일` + `line_range 겹침` + `discoveryAxis`. 축이 다르면 같은 자리라도 별건이다 — 한 줄이 구조 문제이면서 동시성 문제일 수 있다.
 
-⛔ **같은 키를 `stage2Trigger` 의 `severityConflicts` 도 쓴다**(`peer-review.js` 의 `sameAxis`) — 트리거가 축을 무시하면
-이 규칙과 모순된다. 실측: 축 미반영 시 충돌 7건 중 **5건이 교차축 별건**이었다(세 렌즈가 신규 파일
-헤더 라인에 서로 다른 주제를 앵커해 위치만 겹쳤다).
-⚠️ 단 `unpairedMajor` 는 축을 보지 않는다 — 단독 major 는 축과 무관하게 교차가 필요하다.
+실측: 축을 빼고 위치만 보면 충돌 7건 중 **5건이 교차축 별건**이었다 — 세 렌즈가 신규 파일 헤더 라인에
+서로 다른 주제를 앵커해 위치만 겹쳤다.
 
 ### 4. Lead 실측의 자격
 
@@ -585,30 +574,35 @@ Lead 발견이 렌즈 판정을 이기려면 **증거 형식**을 갖춰야 한�
 | `observation` | 사실이나 이 PR 의 책임이 아님 |
 | `exclude` | 실측으로 기각. 사유 기록 |
 
-### 9. confidence 산식 — ⛔ Tier 별로 다르다
+### 9. confidence 산식 — ⛔ 깊이마다 다르다
 
-| Tier | 산식 |
+| 경로 | 산식 |
 |---|---|
-| 0 | 투표 없음 (렌즈 0) — Lead 판정 + §4 자격 |
-| 1 | **2-vote** (Lead + GPT) · 1/2(한쪽만 찾은 후보): GPT 단독 = Lead `[L실측]` 1줄이면 final = GPT 값 · Lead 단독 = Curate 교차 판정(peer-da) agree 면 final = Lead 값 · 아니면 Lead 처분 · Votes 칸 = `1/2 (gpt)` · `1/2 (lead)`(F-795). GPT 를 못 쓰면 둘째 표는 새 Claude 다 — 같은 계열이라 둘 다 찾아도 확신을 올리지 않고, 한쪽만 찾았으면 Lead 가 코드로 확인해 처분한다(`1/2 (fresh)`). 구조 눈의 발견은 투표하지 않고 Lead 가 처분한다 |
-| **2** | ⛔ **투표 없음 — 단순 병합.** Matrix 를 만들지 않는다 |
-| 3 | **3-vote** + Stage2 교차 + Stage3 DA 반영 |
+| 기본 | **2-vote** (Lead + GPT) · 1/2(한쪽만 찾은 후보): GPT 단독 = Lead `[L실측]` 1줄이면 final = GPT 값 · Lead 단독 = Curate 교차 판정(peer-da) agree 면 final = Lead 값 · 아니면 Lead 처분 · Votes 칸 = `1/2 (gpt)` · `1/2 (lead)`(F-795). GPT 를 못 쓰면 둘째 표는 새 Claude 다 — 같은 계열이라 둘 다 찾아도 확신을 올리지 않고, 한쪽만 찾았으면 Lead 가 코드로 확인해 처분한다(`1/2 (fresh)`). 구조 눈의 발견은 투표하지 않고 Lead 가 처분한다 |
+| 깊은 실행 | **3-vote**(아래 산식) + Stage2 교차 + Stage3 DA 반영 |
+| 강등 (다른 눈을 하나도 못 띄움) | 투표 없음 — Lead 판정 + §4 자격 · `[단일 렌즈 — 교차검증 없음]` · confidence ×0.7 |
 
-⛔ **"미투표"는 Tier 2 에만 해당한다.** Tier 1 은 2-vote 를, Tier 3 은 3-vote 를 쓴다. 전역 미투표로 구현하면 그 둘이 깨진다.
+**깊은 실행의 투표** — 표는 렌즈 셋이 갖는다. dedup 은 §3 키로 먼저 하고, 서로 충돌하는 이슈("확장성 부족" 과 "오버엔지니어링")를 짚어 둔다. GPT 는 표가 아니라 Matrix 의 GPT 열이다 — GPT 만 찾은 후보는 1/3 행처럼 Lead 가 `[L실측]` 로 확인한다.
 
-⛔ **Tier 2 반환 필드는 트리거 발화 여부로 갈린다** (D1 조건부 Stage 2):
+```
+투표 로직:
+├─ 3/3 동의: final = avg × 0.85 → INCLUDE
+│   └─ ⚠️ 3/3 동의는 신뢰를 증폭하지 않고 오히려 0.85로 할인한다.
+│      동일 Gather 데이터를 공유하면 같은 오류에 전원 동의한다 → ⛔ **Fact Verification Gate 재확인.**
+├─ 2/3 동의: final = avg × 0.9 → INCLUDE (소수 의견 주석)
+│   └─ 소수 반박이 있으면 해당 에이전트의 근거를 우선 검토
+├─ 1/3 동의: 투표 산식을 쓰지 않는다 — 옛 계수(0.6 배 · 0.7 배) 뒤 임계 70 은 confidence 상한 100 에서 도달할 수 없었다(F-038)
+│   └─ Lead 가 그 근거 위치를 직접 Read · 결정론 명령으로 확인하고 `[L실측]` 1줄(MergeContract § 4 형식)을 남기면 INCLUDE(final = 그 렌즈 값)
+│      · 확인 못 하면 observation(EXCLUDE 아님 — 렌즈를 나눈 목적이 단독 발견이다) · ⛔ 계수 · 임계를 고치면 상한 100 을 넣어 역산 1회
+└─ 0/3: EXCLUDE
+```
 
-| 필드 | 미발화 | 발화 | Tier 3 |
-|---|:---:|:---:|:---:|
-| `crossVerdict`·`crossSeverity` | 없음 | **있음** | 있음 |
-| `finalSeverity`·`counterVerdict` | 없음 | **없음** | 있음 |
+⛔ **깊은 실행의 반환에는 빈 판정이 섞일 수 있다** — 렌즈나 반론이 실패해도 필드는 남는다. 교차를 받지 않은 이슈는 `crossVerdict: unreviewed`, 반론을 받지 않은 이슈는 `counterVerdict: unchallenged` 이고 `finalSeverity` 는 원본 severity 다. 반환 `stage2Ran` 이 `false` 면 교차가, `stage3Ran` 이 `false` 면 반론이 돌지 않은 것이다 — 그 열을 "미수행"으로 적고 "이의 없음"으로 읽지 않는다.
 
-발화 시 `crossSeverity` 는 **조정 제안**이지 확정이 아니다 — Tier 2 는 투표하지 않으므로 최종 판정은 이 계약이 한다. 필드 유무는 반환 `stage2Ran` 으로 판별한다(하드코딩 아님 — 실제 응답 존재로 계산).
-
-⛔ 미발화 경로에서는 원본 `severity` 를 쓰고 교차·DA 열을 "미수행"으로 표기한다. 필드를 찾다 실패하면 병합이 멈춘다.
+교차 조정은 `finalSeverity` 에 이미 들어 있다 — `crossSeverity` 가 있으면 그 값, 없으면 원본이다. `crossSeverity` 는 조정이 있었다는 표시로 남는다.
 
 ⛔ **한 finding 이 판정을 두 개 받을 수 있다** — `correctness` issue 는 arch·quality **양쪽**
-교차 입력에 들어간다(발화 원인이 검증을 받게 하려고). 그래서 판정 개수는 finding 종류에 따라 다르다.
+교차 입력에 들어간다(단독 major 도 검증을 받게 하려고). 그래서 판정 개수는 finding 종류에 따라 다르다.
 
 | 판정 수 | `crossVerdict` | `crossSeverity` | `crossVerdicts[]` |
 |---|---|---|---|
@@ -617,8 +611,7 @@ Lead 발견이 렌즈 판정을 이기려면 **증거 형식**을 갖춰야 한�
 | 2 · 판정 일치 | 그 verdict | 제안 중 **더 심한 쪽** | 없음 |
 | 2 · 판정 갈림 | **`contested`** | **없음** (원본 severity 유지) | **있음** — 렌즈별 원본 판정 |
 
-⛔ **갈렸을 때 스크립트가 고르지 않는다.** § 9 가 "Tier 2 는 투표하지 않는다"고 한 이상,
-승자를 정하는 코드는 계약 밖에서 투표하는 것이다. `contested` 는 **판정 유보**이지 기각이 아니다 —
+⛔ **갈렸을 때 스크립트가 고르지 않는다.** 승자를 정하는 코드는 계약 밖에서 투표하는 것이다. `contested` 는 **판정 유보**이지 기각이 아니다 —
 Lead 가 `crossVerdicts[]` 를 읽고 § 4(Lead 실측의 자격)로 판정한다.
 
 ⛔ id 로 덮어쓰지 않는다. 덮어쓰면 **concat 순서가 판정을 정한다** — 뒤에 온 렌즈가
@@ -660,31 +653,27 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 ### 회귀 검증
 
 `tests/fixtures/peer-review/tier2-merge/` — 24건 입력 → 14건 기대. 계약을 바꿀 때 이 입력으로 같은 disposition 이 나오는지 본다.
-결정론 병합(§10)은 같은 입력 24건을 모두 보존하고 14개 그룹으로 묶는다 — `expected-output.json` 의 14건은 투표를 거친 병합(Tier 3 식)이라 스크립트 출력과 1:1 로 비교하지 않는다.
+결정론 병합(§10)은 같은 입력 24건을 모두 보존하고 14개 그룹으로 묶는다 — `expected-output.json` 의 14건은 투표를 거친 병합(깊은 실행 식)이라 스크립트 출력과 1:1 로 비교하지 않는다.
 
 ⛔ 그 fixture 는 **오염된 브리프**로 실행된 자료다. seed 파생 항목의 기대값은 `include` 가 아니라 `question`/`observation` 이다 (`modules/evidence-collection.md` § InputHygiene 참조).
 
 ---
 
-## 경량 경로에서 무엇이 살아남는가 (Tier 0/1)
+## 기본 실행의 게이트
 
-⛔ **경량은 절차 생략이지 검증 생략이 아니다** — 형제 4스킬(`fz-plan`·`fz-review`·`fz-code`·`fz-modernize`)이 쓰는 같은 규율이다.
+⛔ **렌즈를 띄우지 않는 것은 절차 생략이지 검증 생략이 아니다.** 아래는 두 깊이가 똑같이 돈다.
 
-> Coverage Gate 는 Confidence Matrix 와 따로 돈다 — Tier 0 은 Matrix 를 건너뛰므로 거기에 묶으면 이슈가 분모 없이 나간다(S8 파일럿 실측 2건).
+- Gate 4.4 ~ 4.10 — 각 Gate 의 조건이 맞을 때. **4.7-S 증상 관측 지점**(방어 도달 축 포함)과 **4.9 `[관례 이탈]` 형제 대조**(F-516)도 든다
+- **Coverage Gate** · **Negative-Result Gate** — Confidence Matrix 와 따로 돈다. 강등된 실행은 Matrix 를 만들지 않으므로 거기에 묶으면 이슈가 분모 없이 나간다
+- **MergeContract** — 위 절이 전 경로의 정본이다
 
-| 게이트 | Tier 0/1 | 근거 |
-|---|:---:|---|
-| **Coverage Gate** | **생존** | 전수·카운트·부정 주장의 분모는 경로와 무관하게 필요하다 |
-| **Negative-Result Gate** | **생존** | "0건" 이 도구 고장인지 대상 부재인지는 경로와 무관 |
-| **4.7-S 증상 관측 지점** | **생존** | `minor` 이상 이슈에 화면·도달을 요구하는 것은 이슈 *내용* 의 문제이므로 tier 와 무관하다. ⛔ 방어 도달 축(판정기가 여럿일 때 **차단하는** 쪽을 지목)도 같이 생존 |
-| **InputHygiene (C3)** | **생존 — 형태 변경** | Tier 0/1 은 차단이 아니라 **탐지·표시 + 강등**(§ InputHygiene 이 규정) |
-| **MergeContract (C1)** | **생존** | § MergeContract 가 전 경로 SSOT |
-| **채택률** | **조건부** | GPT 호출이 있을 때만. 기록이고 판정에 쓰지 않는다 |
-| Confidence Matrix | **Tier 0 미적용 · Tier 1 2-vote** | Tier 0 은 simple checklist · Tier 1 은 § 9 Tier 1 행의 2-vote(Lead + GPT — `modules/peer-review-tiers.md` Tier 1 절차) · Tier 2 는 미투표. Tier 0 · 2 는 **설계상 부재** (F-121) |
-| Stage 2 교차 조정 | **미적용** | Workflow 미사용 경로 |
-| **4.9 `[관례 이탈]` 형제 대조** | **생존** | 형제가 모두 가진 guard 를 이번 변경만 빠뜨린 자리는 크기와 무관하다 — gather 가 Tier 결정 전에 수집한다(F-516 · Tier 1 누락) |
+기본 실행이 다른 것은 셋이다.
 
-⛔ **"미적용"과 "생략"을 구분한다** — 전자는 설계, 후자는 누락(§ MergeContract § 2 `skipped`/`failed` 와 같은 규율). "미수행" 으로 뭉뚱그리면 빠뜨린 것인지 원래 없는 것인지 알 수 없다.
+- **InputHygiene** — 차단이 아니라 탐지 · 표시 + 강등이다(`modules/evidence-collection.md` § InputHygiene)
+- **Confidence Matrix** — 2-vote 다(§ 9 기본 행 · Lead + 다른 눈). 강등된 실행은 만들지 않는다(F-121)
+- **Stage 2 교차 · Stage 3 반론** — 없다. 설계이므로 "미적용" 으로 적고, 돌다 실패한 "미수행" 과 가른다(§ 2 `skipped` · `failed`)
+
+GPT 를 불렀으면 채택률을 적는다 — 기록이고 판정에 쓰지 않는다.
 
 **값싼 자가 점검** — 리포트 전에 자기 서술을 훑는다. `modules/cross-validation.md` § Coverage Gate 의 트리거 어휘가 있으면 분모를 댄다. `유일` · `이것만` · `형제 N/N` · `0건` 처럼 같은 뜻으로 쓴 말도 함께 본다.
 

@@ -55,11 +55,11 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
   axisCoverage 축마다 한 행 — Claude(finding · none · not_applicable)와 GPT(axis_coverage: found · none · gap)를
                finding ≡ found > gap > none > not_applicable 로 고른다. 모르는 값은 gap 으로 센다(판정 못 함을 none 에
                묻지 않는다 · F-514). 양쪽 원래 행(값 · 사유)은 그대로 남긴다. 어느 입력에도 축 정보가 없으면 키가 없다.
-               Tier 0/1 Lead 입력(`issues` 꼴 — Workflow 반환의 `mode` · `reviews` 없음)에 axisCoverage 가 없으면 stderr `AXIS WARN`(F-908 · F-914)
+               기본 실행의 Lead 입력(`issues` 꼴 — Workflow 반환의 `mode` · `reviews` 없음)에 axisCoverage 가 없으면 stderr `AXIS WARN`(F-908 · F-914)
   GPT 원문     GPT 후보의 suggestion · detail(문자열이면 빈 값도)을 그 후보에 그대로 싣는다 — Curate 검사기가 게시 대안을 이 원문과 대조한다(F-899)
   입력 계약     severity 는 네 값 · confidence 는 0-100 숫자(없어도 된다) · id 는 겹치지 않는다(reviews 는 겹친 id 에 렌즈를
                붙여 가른다) · verdict 는 §6 표의 값이고 대상이 Claude 후보에 있다 — 어기면 거부. 알아보지 못하는 형태는 exit 2
-  Lead 관찰     Claude 입력 최상위 observations[{id, file, line_range, what, reason}] — Tier 0/1 Lead 가 후보로 올리기 전에 검토하고
+  Lead 관찰     Claude 입력 최상위 observations[{id, file, line_range, what, reason}] — 기본 실행의 Lead 가 후보로 올리기 전에 검토하고
                기각한 관찰(F-643 — 머릿속 기각은 산출물에 흔적이 없어 '검토 후 기각' 과 '놓침' 을 가르지 못했다). 후보 claude:<id> 로
                싣고 disposition exclude · disposition_reason(= reason) · observation true 를 단다 — 등급 · 그룹 · 귀속 · verdict 대상 밖이고
                보고서는 report.exclude 에만 싣는다. Curate 커버리지(candidates ⊆ issues ∪ excluded ∪ covers)가 이 후보를 제외 표(E1~E8)로
@@ -546,7 +546,7 @@ def candidate(item: dict, source: str, lens) -> dict:
     if not isinstance(item, dict) or item.get("id") in (None, ""):
         raise Reject(f"{source} 후보가 id 를 가진 객체가 아니다 — {str(item)[:80]}")
     cid = f"{source}:{item['id']}"
-    sev = item.get("finalSeverity") or item.get("severity")   # Tier 3 는 finalSeverity 가 확정값이다. Tier 2 의 crossSeverity 는 제안이라 원본을 쓴다(§9)
+    sev = item.get("finalSeverity") or item.get("severity")   # finalSeverity 가 확정값이다. crossSeverity 만 있는 옛 반환은 제안이라 원본을 쓴다(§9)
     if sev not in SEVERITIES:
         raise Reject(f"{cid} — severity {sev!r} 는 {' · '.join(SEVERITIES)} 밖이다(없으면 게시 등급을 매길 수 없다)")
     conf = item.get("confidence")
@@ -934,7 +934,7 @@ def load(path: str):
 
 
 def lead_axis_missing(doc) -> bool:
-    """Tier 0/1 Lead 입력(lead-findings.json — 최상위 `issues` · Workflow 반환의 `mode` · `reviews` 없음)인데 axisCoverage 가 없다(F-908)."""
+    """기본 실행의 Lead 입력(lead-findings.json — 최상위 `issues` · Workflow 반환의 `mode` · `reviews` 없음)인데 axisCoverage 가 없다(F-908)."""
     return isinstance(doc, dict) and isinstance(doc.get("issues"), list) and not ({"mode", "reviews"} & set(doc)) \
         and axis_rows(doc, ("axisCoverage",)) is None
 
@@ -960,10 +960,12 @@ def run_merge(a) -> int:
                    observations(claude_doc), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
     if isinstance(claude_doc.get("eyes"), list) and claude_doc["eyes"]:   # 끝까지 본 새 Claude 눈(fresh · arch) — 0건이 '찾지 못함' 인지 check_synthesized 가 가른다
         result["inputs"]["eyes"] = claude_doc["eyes"]
+    elif claude_doc.get("mode") == "workflow" and (claude_doc.get("metrics") or {}).get("stagesCompleted") == 3:   # 깊은 실행 완주(렌즈 셋 · 교차 · 반론)
+        result["inputs"]["eyes"] = ["fresh"]
     for w in (result["inputs"].get("headTree") or {}).get("warnings") or []:
         print(f"MERGE WARN — 근거 대조 트리를 읽다 멈췄다 · 그 인용은 hunk 만 본다: {w}", file=sys.stderr)
     if lead_axis_missing(claude_doc):
-        print("AXIS WARN — Tier 0/1 Lead 입력에 axisCoverage[{axis, status, note}](craft 6축 + 구조 축 §3 A~E)가 없다 — "
+        print("AXIS WARN — 기본 실행의 Lead 입력에 axisCoverage[{axis, status, note}](craft 6축 + 구조 축 §3 A~E)가 없다 — "
               + ("축 판정이 GPT 행만으로 채워진다" if axis_rows(gpt_doc, ("axis_coverage", "axisCoverage")) else "축 판정 표가 없다")
               + " · lead-findings.json 에 축 행을 더해 다시 병합한다(F-908 · F-914)", file=sys.stderr)
     for c in result["candidates"]:
@@ -1300,6 +1302,13 @@ def self_test() -> int:
                                 "--gpt-unavailable", "GPT 끔", "--out", str(t / "zero.json")], capture_output=True, text=True)
             q = subprocess.run([sys.executable, str(me.with_name("check_synthesized.py")), str(t / "zero.json")], capture_output=True, text=True)
             case("fresh-eye-zero-closes — 새 Claude 눈이 끝난 0건은 병합본만으로 완결이다", (p.returncode, q.returncode) == (OK, OK), (p.stderr[-200:], q.stderr[-200:]))
+            got = []
+            for k in (3, 2):   # 깊은 실행 반환 — 세 단계를 완주했으면 완결 · 하나라도 빠졌으면 0건은 완결이 아니다
+                (t / "wf-zero.json").write_text(json.dumps({"mode": "workflow", "issues": [], "reviews": [{"agent": f"a{i}", "issues": []} for i in range(3)], "metrics": {"stagesCompleted": k}}), encoding="utf-8")
+                p = subprocess.run([sys.executable, str(me), "--claude", str(t / "wf-zero.json"), "--diff", str(t / "diff.patch"),
+                                    "--gpt-unavailable", "GPT 끔", "--out", str(t / "zero.json")], capture_output=True, text=True)
+                got += [p.returncode, subprocess.run([sys.executable, str(me.with_name("check_synthesized.py")), str(t / "zero.json")], capture_output=True, text=True).returncode]
+            case("workflow-zero-closes — 완주한 깊은 실행의 0건은 완결 · 단계가 빠졌으면 판정 불가", got == [OK, OK, OK, UNRUN], got)
             # 런처 옆 파일 — 본문은 멀쩡해도 옆 파일이 실패를 말하면 병합하지 않는다
             good = hashlib.sha256((t / "diff.patch").read_bytes()).hexdigest()
             def arm(name, audit=None, contaminated=False):
@@ -1924,7 +1933,7 @@ def self_test() -> int:
                 p = subprocess.run([sys.executable, str(me), "--claude", str(t / f"{name}.json"), "--gpt", str(t / "g.json"), "--diff", str(t / "diff.patch")],
                                    capture_output=True, text=True)
                 err[name] = (p.returncode, p.stderr.count("AXIS WARN"), "GPT 행만으로" in p.stderr)
-        case("f908-lead-input-axis-warn — Tier 0/1 Lead 입력(issues 꼴)에 axisCoverage 가 없으면 stderr AXIS WARN(GPT 행만으로 채워진다) · "
+        case("f908-lead-input-axis-warn — 기본 실행의 Lead 입력(issues 꼴)에 axisCoverage 가 없으면 stderr AXIS WARN(GPT 행만으로 채워진다) · "
              "축 행이 있거나 Workflow 반환(reviews)이면 없다",
              err == {"lead": (OK, 1, True), "lead-axes": (OK, 0, False), "workflow": (OK, 0, False)}, err)
 

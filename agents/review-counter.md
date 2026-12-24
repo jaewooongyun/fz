@@ -111,7 +111,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 ## Return
 
 - 반론은 호출 워크플로의 스키마로 반환하고 Lead 가 통합한다. 채널은 브리프가 정한다.
-- 부르는 곳: fz-peer-review `peer-review.js` **Tier 3 Stage 3** (Tier 2 의 `peer-review.js` 에는 counter 없음) · fz-peer-review Curate(Tier 2/3) `swarm.js`
+- 부르는 곳: fz-peer-review `peer-review.js` Stage 3 · fz-peer-review Curate(깊은 실행) `swarm.js`
 
 ---
 

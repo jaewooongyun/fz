@@ -425,7 +425,7 @@ Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (결정적 �
 - **심볼 팔 점검** (반환 뒤 · 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic` — 출력 낱말에 맞는 표지 `[심볼 팔: …]` 한 줄을 digest 의 교차 검증 결과에 함께 싣는다(낱말별 표지는 `modules/symbol-tools-audit.md` · 그 라벨의 워커가 없으면 표지 없이 판정 못 한 사실을 적는다)
 
 ### peer-review 연계
-- `/fz-peer-review <PR> --tier 3 --explain --deep` 시: Lead가 `workflows/peer-review.js`(`deep:true`) 실행 → reviews/issues 를 WORK_DIR 의 `workflow-result.json` 에 저장 → 사용자가 부른 `/fz-pr-digest … --deep` 이 그것을 읽어 해설과 결합.
+- `/fz-peer-review <PR> --deep --explain --deep` 시: Lead가 `workflows/peer-review.js` 실행 → reviews/issues 를 WORK_DIR 의 `workflow-result.json` 에 저장 → 사용자가 부른 `/fz-pr-digest … --deep` 이 그것을 읽어 해설과 결합.
 - `--explain` 단독(티어 플래그 없음)은 **Tutor**로 진입한다 — Deep Workflow를 타지 않고 §7-A~§7-E 폐포 탐색을 수행한다. 판별표: `skills/fz-peer-review/SKILL.md` §플래그 해석 규칙.
 
 ---

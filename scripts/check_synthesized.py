@@ -13,7 +13,7 @@
                               단 원본 칸(severity_raw · rawSeverity)을 따로 적고 최종 칸이 없으면 `severity` 는 최종이다(저장본 실측)
                               판정 값 = 최종이 있으면 최종 · 없으면 원본(check_symptom_anchor 의 기존 규칙과 같다)
 0건 완결 증거(그때만 0건이 통과다): 병합본 `inputs.claude == inputs.gpt == 0` · 만들지 않은 쪽이 끝까지 봤다(`inputs.gptUnavailable == null` = GPT · 또는
-  `inputs.eyes` 에 `fresh` = GPT 를 못 쓴 리뷰의 새 Claude 코드 눈) ·
+  `inputs.eyes` 에 `fresh` = GPT 를 못 쓴 리뷰의 새 Claude 코드 눈 — 깊은 실행은 세 단계를 완주했을 때 병합기가 적는다) ·
   `inputs.evidenceChecked == true` · `summary.candidatesIn == summary.candidatesOut == 0`. GPT 가 없고 새 Claude 눈도 끝나지 않았으면(Tier 0 포함)
   수치가 같아도 0건 완결이 아니다(UNRUN). 양수 후보를 전부 뺀 경우는 0건이 아니라 후보별 처분(Curate excluded) 대상이다.
 

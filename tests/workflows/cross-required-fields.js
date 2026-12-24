@@ -3,7 +3,7 @@
 //
 // ⛔ 기대 키를 이 테스트도 박지 않는다 — responder 가 잡은 Stage 2 콜의 opts.schema 에서 읽는다.
 // ⛔ 하드코딩 금지는 출력만으로는 못 본다(오늘의 스키마와 같게 박으면 통과한다) — 소스가 스키마 경로를 참조하는지도 본다.
-// ⛔ peer-review 의 deep 과 트리거 발화 두 경로를 본다. 기준 트리(FZ_WF_ROOT)는 FAIL 이 나와야 한다.
+// ⛔ peer-review 한 경로를 본다. 기준 트리(FZ_WF_ROOT)는 FAIL 이 나와야 한다.
 // ⛔ 옵션 미지정일 때 기준과 바이트 단위로 같은지는 tests/workflows/default-off-regression.js 가 본다.
 'use strict'
 const fs = require('fs')
@@ -15,7 +15,7 @@ const WF = { 'peer-review': path.join(ROOT, 'workflows', 'peer-review.js') }
 const ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }
 const LINE = /^\[필수 필드 — additions\] 새 항목마다 (.*?) 를 모두 채운다/m
 const PATHS = {
-  'peer-review': [{ name: 'deep', args: { deep: true } }, { name: 'Tier 2 트리거 발화', args: {} }],
+  'peer-review': [{ name: '기본', args: {} }],
 }
 
 const labels = calls => calls.map(c => c.label).sort().join(',')   // ⛔ 옵션은 콜을 더하거나 빼지 않는다 — 콜별 검사는 빠진 콜을 못 본다
@@ -30,7 +30,7 @@ function responses() {
     origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
   return {
     'stage1-arch': { issues: [], strengths: [], overall_assessment: 'o' },
-    'stage1-quality': { issues: [major], strengths: [], overall_assessment: 'o' },   // 단독 major — Tier 2 에서도 Stage 2 가 돈다
+    'stage1-quality': { issues: [major], strengths: [], overall_assessment: 'o' },
     'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
     'stage2-arch-on-peers': { adjustments: [], additions: [] },
     'stage2-quality-on-peers': { adjustments: [], additions: [] },

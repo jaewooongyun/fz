@@ -56,6 +56,13 @@ if SCRIPT_DIR not in sys.path:
 import md_section  # noqa: E402 — 형제 모듈(절 추출 공용 · F-335 ⑰)
 
 OK, REJECT, UNRUN = 0, 1, 2
+
+
+def is_deep(tier) -> bool:
+    """tier.txt 숫자 → 깊은 실행인가. 새 폴더는 1 · 3 이고 옛 폴더의 2(세 렌즈만)도 깊은 실행으로 읽는다."""
+    return tier is not None and tier >= 2
+
+
 SCHEMA = 1
 PERSPECTIVE, INTENT, TARGET_JSON, WORKFLOW_RESULT = "review-perspective.md", "intent-context.md", "target.json", "workflow-result.json"
 BRIEF_CHECK = os.path.join("evidence", "brief-check.json")
@@ -515,7 +522,7 @@ def brief_status(work_dir, tier) -> tuple:
     except OSError:
         ptext = None
     declared = ptext is not None and parse_target(ptext)["declared"]
-    big = tier is not None and tier >= 2
+    big = is_deep(tier)
     if not (declared or big):
         return False, True, []
     reasons = []

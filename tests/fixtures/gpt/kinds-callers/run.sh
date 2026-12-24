@@ -205,9 +205,9 @@ case("challenger-roundtrip", not problems, "; ".join(problems))
 # ── peer-independent-gate (F-646) ──────────────────────────────────
 SHIM = os.environ["SHIM_BIN"]   # 공용 도우미 shim 사본 폴더(홈 밖 — 저장소 안 shim 은 래퍼 cli-probe 가 11 cli-under-home 으로 닫는다)
 SAMPLE = os.path.join(ROOT, "tests", "fixtures", "gpt", "independent-arm", "sample-review-ok.json")
-TIER_SLOTS = {0: ["requirements", "old-new-pairs", "base-behavior"], 1: ["requirements", "old-new-pairs", "base-behavior", "base-patterns"]}
-TIER_SLOTS[2] = TIER_SLOTS[1] + ["producer-consumer", "convention-samples", "open-observations"]   # F-105
-TIER_SLOTS[3] = TIER_SLOTS[2] + ["caller-analysis", "semantic-mapping", "deletion-verification"]
+BASIC = ["requirements", "old-new-pairs", "base-behavior", "base-patterns"]
+DEEP = BASIC + ["producer-consumer", "convention-samples", "open-observations", "caller-analysis", "semantic-mapping", "deletion-verification"]
+TIER_SLOTS = {0: BASIC, 1: BASIC, 2: DEEP, 3: DEEP}   # 새 실행은 1 · 3 — 0 · 2 는 옛 폴더의 값(기본 열 · 깊은 실행 열로 읽는다)
 TOOLS = "[Serena 미사용 — fixture] · context7 목록✓ · sc 목록✓ · seq 목록✓ · pr-review 목록✓ · 스택 스킬 없음\n"
 DA = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n"
 DB = "diff --git a/src/z.ts b/src/z.ts\n--- a/src/z.ts\n+++ b/src/z.ts\n@@ -1 +1 @@\n-y\n+z\n"
@@ -283,7 +283,7 @@ def gate(cell, root, tier, diff, tree=ROOT, stem_of=None, requirement=None):
 
 
 def proxy_tree():
-    """표를 못 읽는 사본 — modules/peer-review-tiers.md 만 § Tier-Adaptive Evidence 머리를 지운 사본, 나머지는 링크(검사기가 UNRUN 2 로 끝난다)."""
+    """표를 못 읽는 사본 — modules/peer-review-tiers.md 만 § 근거 표 머리를 지운 사본, 나머지는 링크(검사기가 UNRUN 2 로 끝난다)."""
     px = os.path.join(T, "proxy")
     os.makedirs(px)
     for name in os.listdir(ROOT):
@@ -294,7 +294,7 @@ def proxy_tree():
         for name in os.listdir(os.path.join(ROOT, sub)):
             src = os.path.join(ROOT, sub, name)
             if sub == "modules" and name == "peer-review-tiers.md":
-                open(os.path.join(px, sub, name), "w", encoding="utf-8").write(open(src, encoding="utf-8").read().replace("## Tier-Adaptive Evidence", "## (fixture)"))
+                open(os.path.join(px, sub, name), "w", encoding="utf-8").write(open(src, encoding="utf-8").read().replace("## 근거 표", "## (fixture)"))
             else:
                 os.symlink(src, os.path.join(px, sub, name))
     return px

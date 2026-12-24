@@ -19,9 +19,8 @@
 #   gather.sh --work-dir DIR --target PR번호 --threads-only   기존 스레드만 다시 받아 curate/existing-threads.json 을 바꾸고 앞 판과의 차이를 낸다(F-910 ·
 #             Curate 0단계 · 게시 직전). 실패면 exit 4 · 옛 파일을 그대로 둔다 — 다른 산출물은 건드리지 않는다
 #
-# ⛔ Tier 인자를 받지 않는다. 이 스크립트는 Tier 와 무관하게 **원재료만** 만들고,
-#    무엇을 읽을지는 Lead 가 Tier 별 canonical set 으로 고른다 — 수집을 여기서
-#    줄이면 Tier 승격 시 다시 호출해야 한다.
+# ⛔ 깊이 인자를 받지 않는다. 이 스크립트는 깊이와 무관하게 **원재료만** 만들고,
+#    무엇을 읽을지는 Lead 가 근거 표(modules/peer-review-tiers.md § 근거 표)로 고른다.
 #
 # exit: 0 성공 / 2 사용법 / 3 대상 해석 실패 / 4 수집 실패 / 5 base 원본 전건 실패 / 6 낡은 head(로컬 pr-N ≠ PR headRefOid)
 #   ⛔ 5 는 산출물을 **남긴다** — diff 는 유효하고 origin 근거만 없다. 진행 여부는 호출자 판단.
@@ -364,14 +363,14 @@ if $is_pr; then
   fi
 fi
 
-# ── 변경 규모 (tier 판정 입력) ────────────────────────────────
+# ── 변경 규모 ────────────────────────────────
 # ⛔ numstat 의 **유일한 출처**는 diff.patch 다(PR · 브랜치 모두). `git diff --numstat "${BASE}...${TARGET}"` 를 쓰지 않는다 —
 #    PR 경로의 TARGET 은 PR 번호이고 git 은 그것을 SHA 접두로 푼다: 조상 커밋이면 exit 0 · 0바이트(F-135 — 완료 줄 `+0 −0`),
 #    다른 커밋이면 엉뚱한 범위(F-350 — 9파일 PR 이 1361파일). exit 0 이라 `||` 폴백도 돌지 않았다.
 #    최종 BASE 해석(위 원격 접두) 뒤에 둔다(AE-34). 셈 규칙과 근거는 `numstat_fallback.awk` 안에.
 #    회귀: tests/fixtures/peer-review/numstat-fallback/ · gather-pr-mode/ (--cells numstat)
 awk -f "$HERE/numstat_fallback.awk" "$STAGE_DIR/diff.patch" > "$STAGE_DIR/numstat.txt" || die 4 "numstat 계산 실패"
-# ⛔ PR 메타와 교차 대조한다(F-350) — 두 도구가 같은 PR 을 다르게 보면 Tier(pr-meta)와 완료 줄(numstat)이 갈린다.
+# ⛔ PR 메타와 교차 대조한다(F-350) — 두 도구가 같은 PR 을 다르게 보면 둘 중 하나는 틀린 diff 다.
 #    경고만 하고 진행한다(gh 응답 시점 · force-push 차이일 수 있다 — 판단은 읽는 사람에게).
 if $is_pr; then
   ns_sum=$(awk -F'\t' '{a+=$1; d+=$2} END{print a+0, d+0}' "$STAGE_DIR/numstat.txt")
@@ -379,7 +378,7 @@ if $is_pr; then
   if [ -z "$meta_sum" ]; then
     echo "GATHER-NOTE: pr-meta.json 에 additions·deletions 가 없다 — numstat 대조 생략" >&2
   elif [ "$meta_sum" != "$ns_sum" ]; then
-    echo "GATHER-WARN: numstat(+${ns_sum% *} −${ns_sum#* }) ≠ PR 메타(+${meta_sum% *} −${meta_sum#* }) — diff.patch 와 gh 메타가 갈렸다. Tier 는 메타를, 완료 줄은 numstat 을 본다" >&2
+    echo "GATHER-WARN: numstat(+${ns_sum% *} −${ns_sum#* }) ≠ PR 메타(+${meta_sum% *} −${meta_sum#* }) — diff.patch 와 gh 메타가 갈렸다. 완료 줄은 numstat 을 본다" >&2
   fi
 fi
 
@@ -448,7 +447,7 @@ git rev-parse --show-toplevel > "$STAGE_DIR/repo-root.txt" 2>/dev/null || rm -f 
 
 # ── 리뷰 표면 진단 (stale merge-base) ────────────────────────
 # ⛔ `diff` 는 merge-base 기준이라, base 가 분기 후 앞서 나가면 **이미 base 에 있는 변경**이
-#    diff 에 다시 나타난다. 그러면 Tier 판정이 위로 틀리고(리뷰 예산 낭비) 리뷰어는 이미
+#    diff 에 다시 나타난다. 그러면 리뷰어는 이미
 #    리뷰·머지된 코드를 다시 본다.
 #    실측: base 가 분기점보다 수십 커밋 앞. head 3커밋 중 **2개가 이미 base 에 있어**
 #    diff 가 실제 리뷰 표면의 2.9배로 보였다.
@@ -474,7 +473,7 @@ git rev-parse --show-toplevel > "$STAGE_DIR/repo-root.txt" 2>/dev/null || rm -f 
     if [ "${dup:-0}" -gt 0 ]; then
       printf '⛔ **head 커밋 %s개가 이미 base 에 있다** (patch-id 일치). 신규는 %s개다 —
 ' "$dup" "$new"
-      printf 'diff 와 Tier 판정이 그만큼 부풀려져 있다. 아래 `-` 커밋은 리뷰 대상이 아니다.
+      printf 'diff 가 그만큼 부풀려져 있다. 아래 `-` 커밋은 리뷰 대상이 아니다.
 
 '
       printf '```
@@ -681,7 +680,7 @@ if [ -f "$INCOMING/existing-threads.json" ]; then   # F-999 — 스레드 본문
     || die 4 "이동 실패: curate/existing-threads.json"
   rm -f "$WORK_DIR/existing-threads.json"
 fi
-# 새 수집 = 새 실행 — 앞 실행의 하류 교차 판정 결과(Curate peer-da · Tier 3 DA · WORK_DIR 바로 아래)를 치운다. 남기면 검사기가 같은 이슈 id 의
+# 새 수집 = 새 실행 — 앞 실행의 하류 교차 판정 결과(Curate peer-da · 깊은 실행 DA · WORK_DIR 바로 아래)를 치운다. 남기면 검사기가 같은 이슈 id 의
 #   옛 판정을 지금 카드의 출처로 받고, 이번에 건너뛴 정당한 unavailable 을 옛 판정과 대조해 막는다(GPT check P2 · F-764 · 회귀: gather-pr-mode --cells ci)
 for f in gpt-crossmodel-result.json gpt-da-result.json; do
   rm -f "$WORK_DIR/$f" "$WORK_DIR/$f.session" "$WORK_DIR/$f.stream.log"
@@ -749,7 +748,7 @@ else
 fi
 
 # ── head 고정 트리 (F-785 · F-907 · PR · 브랜치 둘 다) ────────
-# GPT 독립 첫 패스 `--repo` 와 Curate · Tier 3 peer-da `--cd` 가 diff 밖 파일을 읽는 리뷰 head 전체 트리 — 작업 트리는 리뷰 head 가 아닐 수 있다.
+# GPT 독립 첫 패스 `--repo` 와 Curate · 깊은 실행 peer-da `--cd` 가 diff 밖 파일을 읽는 리뷰 head 전체 트리 — 작업 트리는 리뷰 head 가 아닐 수 있다.
 # ⛔ WORK_DIR 밖에 둔다 — 안이면 독립 패스의 `--deny WORK_DIR` 에 트리가 같이 막힌다.
 # ⛔ 조상 폴더 어디에도 CLAUDE.md · AGENTS.md 가 없는 곳 — peer-da 역할 스킬이 그것을 대상 규칙으로 읽는다(gpt-call.sh 도 10 으로 거부한다).
 # 실패는 gather 를 멈추지 않는다 — pr-tree.txt 없이 GATHER-NOTE. 경로는 pr-tree.txt 한 줄이다.
@@ -803,5 +802,5 @@ PY
 [ -f "$WORK_DIR/evidence-move-drift.md" ] && echo "  ⭐ evidence-move-drift.md — 이동 리팩토링 감지. 동등성과 **별개 축**이다"
 $is_pr && [ -f "$WORK_DIR/evidence/ci-status.md" ] && echo "  $(head -1 "$WORK_DIR/evidence/ci-status.md") — evidence/ci-status.md"
 grep -q '⛔ \*\*head 커밋' "$WORK_DIR/review-surface.md" 2>/dev/null && \
-  echo "⚠️  중복 커밋 감지 — review-surface.md 를 먼저 읽어라. Tier 판정이 부풀려져 있다"
-echo "⛔ Lead 가 채울 것: old-new-pairs · producer-consumer · caller-analysis · convention-samples · semantic-mapping · open-observations(Tier 2/3) (Tier 별 canonical set 참조)"
+  echo "⚠️  중복 커밋 감지 — review-surface.md 를 먼저 읽어라. diff 가 부풀려져 있다"
+echo "⛔ Lead 가 채울 것: old-new-pairs · producer-consumer · caller-analysis · convention-samples · semantic-mapping · open-observations — 깊이별 요구는 modules/peer-review-tiers.md § 근거 표"

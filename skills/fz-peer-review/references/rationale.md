@@ -47,7 +47,7 @@ WORK_DIR이 없으면 이후 모든 산출물 저장이 실패한다. Gather 시
 ## 결측 에이전트
 
 Lead 보정 **불필요** — `peer-review.js`가 `reviews`를 `.filter(Boolean)`으로 구성해 실패 에이전트는 이미 빠져 있고, `PeerReviewSchema`에 `agent_status`가 없어 `partial`은 표현되지 않는다. Lead가 볼 것은 `reviews.length`뿐 — ⛔ 스크립트는 **전부 null일 때만** fallback을 반환하므로(`peer-review.js`의 `reason: 'stage1 all null'` 분기) 1-review 경로가 실재한다:
-3 → 3-vote / 2 → 3-vote 그대로(빠진 렌즈는 동의하지 않은 것으로 센다 — 둘 다 찾으면 §3 의 2/3 행 · 하나만 찾으면 1/3 행) / **1 → 투표 불가. 단독 렌즈 결과이므로 Confidence Matrix를 만들지 않고 `[단일 렌즈 — 교차검증 없음]` 태그와 함께 보고하며, 이슈 confidence는 ×0.7 감쇠** / 0 → `mode:'fallback'`(Tier 하위 전환) — ⛔ 이 투표 산식은 Tier 3 기준이다(`modules/peer-review-gates.md` § MergeContract § 9)
+3 → 3-vote / 2 → 3-vote 그대로(빠진 렌즈는 동의하지 않은 것으로 센다 — 둘 다 찾으면 2/3 행 · 하나만 찾으면 1/3 행) / **1 → 투표 불가. 단독 렌즈 결과이므로 Confidence Matrix를 만들지 않고 `[단일 렌즈 — 교차검증 없음]` 태그와 함께 보고하며, 이슈 confidence는 ×0.7 감쇠** / 0 → `mode:'fallback'`(`guides/skill-authoring.md` §12 판별 표) — ⛔ 이 투표 산식은 깊은 실행 기준이다(`modules/peer-review-gates.md` § MergeContract § 9)
 
 ## 파일로 영속화하는 이유
 

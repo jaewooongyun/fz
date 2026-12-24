@@ -42,5 +42,5 @@
 ## 관련 모듈
 
 - `modules/cross-validation.md` — cross-model 검증 원칙
-- `modules/peer-review-tiers.md` — 피어 리뷰의 4단계 티어(구성 · 비용)
+- `modules/peer-review-tiers.md` — 피어 리뷰의 기본 · 깊은 실행 절차
 - `modules/fz-gpt-subcommands-core.md` — `validate` 서브커맨드 상세 (2026-05-27 모듈 분리로 경로 갱신)

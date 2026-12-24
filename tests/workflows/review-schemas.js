@@ -92,22 +92,20 @@ async function capture(wf, extra, resp) {
   const off = (await capture('peer-review', { oracleField: false }, PEER_RESP)).schemas
   check('f072-oracle-off-absent', S1P.every(k => off[k] && issueItems(off[k]).every(it => !it.required.includes('oracle') && !it.properties.oracle)),
     'oracleField:false 인데 oracle 이 남았다')
-  const deep = (await capture('peer-review', { deep: true }, PEER_RESP)).schemas
-  const later = LATER_P.filter(k => deep[k])
-  check('f072-oracle-deep-all-calls', later.length === 3 && later.every(k => issueItems(deep[k]).length > 0 && issueItems(deep[k]).every(hasOracle)),
-    later.map(k => `${k}:${issueItems(deep[k]).map(hasOracle)}`).join(' ') || '교차 · counter 콜 0')
+  const later = LATER_P.filter(k => def[k])
+  check('f072-oracle-deep-all-calls', later.length === 3 && later.every(k => issueItems(def[k]).length > 0 && issueItems(def[k]).every(hasOracle)),
+    later.map(k => `${k}:${issueItems(def[k]).map(hasOracle)}`).join(' ') || '교차 · counter 콜 0')
 
   // ── F-775 · 근거 꼴 ──
   const evOff = (await capture('peer-review', { evidenceForm: false }, PEER_RESP)).schemas
   const formed = it => /`path:line`/.test(it.properties.evidence.description) && /원문 그대로/.test(it.properties.evidence.description)
   check('f775-evidence-form', s1.length === 3 && s1.every(k => issueItems(def[k]).every(formed)) && later.length === 3
-    && later.every(k => issueItems(deep[k]).every(formed)) && S1P.every(k => evOff[k] && issueItems(evOff[k]).every(it => !formed(it))),
+    && later.every(k => issueItems(def[k]).every(formed)) && S1P.every(k => evOff[k] && issueItems(evOff[k]).every(it => !formed(it))),
     s1.map(k => `${k}:${issueItems(def[k]).map(formed)}`).join(' ') + ' · off ' + S1P.map(k => evOff[k] && issueItems(evOff[k]).map(formed)).join(' '))
 
   // ── S9 · 판정 한계 칸 ──
   const peerDef = await capture('peer-review', {}, PEER_RESP)
   const peerOff = await capture('peer-review', { judgmentSlots: false }, PEER_RESP)
-  const peerDeep = await capture('peer-review', { deep: true }, PEER_RESP)
   const gapIn = c => statusEnums(c.schemas['stage1-arch']).some(e => e.includes('gap'))
   const gapLine = c => (c.prompts['stage1-arch'] || '').includes('finding · none · gap · not_applicable') && c.prompts['stage1-arch'].includes('gap=판정 못 함')
   check('f559-gap-in-enum', gapIn(peerDef) && gapLine(peerDef) && !gapIn(peerOff) && !gapLine(peerOff),
@@ -127,16 +125,16 @@ async function capture(wf, extra, resp) {
   check('f559-vocab-union-handled', claudeEnum.length > 0 && gptEnum.length > 0 && missing.length === 0,
     `Claude ${claudeEnum} ∪ GPT ${gptEnum} 중 AXIS_RANK(${rankKeys}) 밖: ${missing}`)
 
-  check('f448-premises-peer-review', S1P.every(k => hasPremises(peerDef.schemas[k])) && LATER_P.every(k => noPremises(peerDeep.schemas[k]))
+  check('f448-premises-peer-review', S1P.every(k => hasPremises(peerDef.schemas[k])) && LATER_P.every(k => noPremises(peerDef.schemas[k]))
     && S1P.every(k => noPremises(peerOff.schemas[k])),
-    `기본 ${S1P.map(k => hasPremises(peerDef.schemas[k]))} · 뒤 콜 ${LATER_P.map(k => noPremises(peerDeep.schemas[k]))} · 끔 ${S1P.map(k => noPremises(peerOff.schemas[k]))}`)
-  const peerItems = [...S1P.flatMap(k => findingItems(peerDef.schemas[k])), ...LATER_P.flatMap(k => findingItems(peerDeep.schemas[k]))]
+    `기본 ${S1P.map(k => hasPremises(peerDef.schemas[k]))} · 뒤 콜 ${LATER_P.map(k => noPremises(peerDef.schemas[k]))} · 끔 ${S1P.map(k => noPremises(peerOff.schemas[k]))}`)
+  const peerItems = [...S1P.flatMap(k => findingItems(peerDef.schemas[k])), ...LATER_P.flatMap(k => findingItems(peerDef.schemas[k]))]
   const offItems = S1P.flatMap(k => findingItems(peerOff.schemas[k]))
   check('f178-limits-slot-in-schema', peerItems.length >= 6 && peerItems.every(hasLimits)
     && offItems.length >= 3 && offItems.every(it => !it.properties.limits),
     `peer ${peerItems.map(hasLimits)} · 끔 ${offItems.map(it => !it.properties.limits)}`)
 
-  check('f117-dynamic-axis-prompt', S1P.every(k => hasDyn(peerDef.prompts[k])) && LATER_P.every(k => !hasDyn(peerDeep.prompts[k]))
+  check('f117-dynamic-axis-prompt', S1P.every(k => hasDyn(peerDef.prompts[k])) && LATER_P.every(k => !hasDyn(peerDef.prompts[k]))
     && S1P.every(k => !hasDyn(peerOff.prompts[k])),
     `peer ${S1P.map(k => hasDyn(peerDef.prompts[k]))} · 끔 ${S1P.map(k => hasDyn(peerOff.prompts[k]))}`)
 
@@ -148,8 +146,8 @@ async function capture(wf, extra, resp) {
   const noCatalog = s => !!s && !s.required.includes('catalogHits') && !s.properties.catalogHits
   const MARK = '[점검 카탈로그]'
   const HIT = { catalogId: 'F-556', target: 'a.swift:10', verdict: 'hit' }
-  const peerCat = await capture('peer-review', { deep: true }, { ...PEER_RESP, 'stage3-counter': { challenges: [], missedIssues: [], catalogHits: [HIT] } })
-  const peerCatOff = await capture('peer-review', { deep: true, catalogHits: false }, PEER_RESP)
+  const peerCat = await capture('peer-review', {}, { ...PEER_RESP, 'stage3-counter': { challenges: [], missedIssues: [], catalogHits: [HIT] } })
+  const peerCatOff = await capture('peer-review', { catalogHits: false }, PEER_RESP)
   const ctr = c => c.schemas['stage3-counter']
   const ctrP = c => c.prompts['stage3-counter'] || ''
   check('catalog-hits-counter-schema',

@@ -1,10 +1,10 @@
-// workflows/peer-review.js — fz-peer-review Tier 2/3 Analyze 코어
+// workflows/peer-review.js — fz-peer-review 깊은 실행(--deep) Analyze 코어
 //
 // [API 계약 — verified: guides/skill-authoring.md §12]
 //   표준 패턴 3종 적용. 대형 입력(diff/evidence)은 args가 아닌 파일 경로 전달 (§12).
 //   호출(Lead, SKILL.md Analyze Step): Lead가 Gather 산출물(diff/evidence/base-behavior)을 파일로 기록 후
 //     Workflow({ scriptPath: '{WORK_DIR}/peer-review.js',   // 원본 {plugin_root}/workflows/ 를 §12 0단계 준비(cp → cmp -s)로 복사
-//       args: { diffPath, intentContext, reviewSurfacePatchPath?, reviewSurfacePath?, evidencePaths?, basePath?, deep?, structuralContext?, craftAxes?, projectRulesPath?, crossRequiredFields?, crossOutput?, oracleField?, judgmentSlots? } })
+//       args: { diffPath, intentContext, reviewSurfacePatchPath?, reviewSurfacePath?, evidencePaths?, basePath?, structuralContext?, craftAxes?, projectRulesPath?, crossRequiredFields?, crossOutput?, oracleField?, judgmentSlots? } })
 //   reviewSurfacePatchPath: gather 가 만든 `review-surface.patch`(중복 커밋 제외분). 있으면 **이것이 1차 리뷰 대상**이 되고
 //     `diffPath` 는 부풀림 확인용 보조로 내려간다. ⛔ 렌즈는 Bash·git 이 없어 커밋 해시로 hunk 를 필터할 수 없다 —
 //     진단 파일만 넘기면 무력하다(GPT 리뷰 지적, 2026-09-01).
@@ -26,25 +26,24 @@
 //     심볼 이름 · 검색 패턴 · 요약은 백틱 밖(scripts/review_merge.py 근거 재실측이 글자 그대로 대조하는 꼴 · F-775). 끄면 스키마가 기준과 바이트 단위로 같다.
 //   judgmentSlots: 켜지면 판정 한계 칸이 생긴다 — axisCoverage gap · Stage 1 결과 unverifiedPremises(반환 reviews[] 에 그대로 실린다) ·
 //     이슈 limits · Stage 1 동적 축 질문 블록(F-559 · F-448 · F-178 · F-117 · tests/workflows/review-schemas.js). 사본에만 붙인다.
-//   catalogHits: 켜지면(Tier 3) counter 프롬프트에 [점검 카탈로그] 1줄 · 스키마 사본에 catalogHits(catalogId · target · verdict) 필수 칸 —
+//   catalogHits: 켜지면 counter 프롬프트에 [점검 카탈로그] 1줄 · 스키마 사본에 catalogHits(catalogId · target · verdict) 필수 칸 —
 //     카탈로그 본문은 agents/review-counter.md. 반환 catalogHits 로 올린다(round 2 S19 · tests/workflows/review-schemas.js).
 //   crossRequiredFields: 켜지면 Stage 2 교차 프롬프트에 additions 항목의 required 키(스키마에서 읽음)를 적는다(tests/workflows/cross-required-fields.js).
 //   crossOutput: 'delta'(기본) 면 Stage 2 교차가 동의를 id 로만(reviewedIds) 내고 조정 · 기각 · 신규만 쓴다(S19b). 'full' 이면 옛 전체 응답이다.
 //     PURE:cross-delta 가 full 모양으로 펴서 병합은 그대로다. 확인 목록에서 빠진 id 는 unreviewed 로 남고 crossCoverage 로 보고한다
 //     (tests/workflows/cross-delta-arm.js).
 //   effort 계약: 전 agent() 호출 model+effort 명시 — effort 값은 args.effort(Lead 세션 effort · 미지정 'xhigh' — modules/mode-gate.md § effort). 특정 콜에서 effort 옵션 거부 회귀 시 그 콜의 effort 키만 제거(모델 유지).
-//   deep=false → Tier 2 (Lite): Stage1 3-병렬 · 트리거가 발화하면 +Stage2 교차. Confidence Matrix 미투표 — Lead 단순 병합.
-//   deep=true  → Tier 3 (Full): +Stage2 교차(arch↔quality) +Stage3 counter DA. Lead full Matrix. 호출 수는 아래 budget 가드 줄.
-//   반환(Tier 3): { mode:'workflow', tier, reviews:[...], issues, crossAdjustments:{archOnPeers,qualityOnPeers},
-//                  strengthChallenges, distribution, metrics }  또는 { mode:'fallback', reason, metrics }.
+//   흐름은 하나다: Stage1 3-병렬 → Stage2 교차(arch↔quality) → Stage3 counter DA. Confidence Matrix 는 Lead. 호출 수는 아래 budget 가드 줄.
+//   반환: { mode:'workflow', tier, stage2Ran, stage3Ran, reviews:[...], issues, crossAdjustments:{archOnPeers,qualityOnPeers}, crossCoverage,
+//                  strengthChallenges, catalogHits, distribution, inputEcho, metrics }  또는 { mode:'fallback', reason, metrics }.
 //     ⛔ `counter` 키는 없다 — counter DA 산출은 `strengthChallenges`로 반환된다.
-//   inputEcho: mode:'workflow' 반환 셋(Tier 2 미발화 · Tier 2 교차 · Tier 3)에 { intentContext } — 받은 글 그대로(Workflow JS 엔 해시가 없다).
-//     Lead 가 반환을 workflow-result.json 에 저장하면 Tier ≥ 2 Curate 검사기 · render 가 scripts/review_brief.py intent_echo_ok 로
+//   inputEcho: mode:'workflow' 반환에 { intentContext } — 받은 글 그대로(Workflow JS 엔 해시가 없다).
+//     Lead 가 반환을 workflow-result.json 에 저장하면 깊은 실행의 Curate 검사기 · render 가 scripts/review_brief.py intent_echo_ok 로
 //     intent-context.md 바이트와 대조한다(tests/workflows/target-arch-arch-lens.js). fallback 반환에는 없다.
 //   Workflow 외부(Lead 책임 유지): Confidence Matrix 계산(독립성 가중=판단) / origin severity 보정 /
 //     GPT DA(스크립트 밖 — Lead가 /fz-gpt, cross-provider 스폰 금지 — 마이그레이션 결정) / dedup+투표 / wall-clock.
 //   base 원본은 Lead가 Gather에서 prefetch하여 basePath로 전달 (LB1 — 에이전트가 SendMessage로 요청하지 않음).
-//   budget 가드: 해당 없음 — Tier 2 는 3 또는 5 · Tier 3 은 6 call (가변 fan-out 없음). §12 거버넌스 단서.
+//   budget 가드: 해당 없음 — 6 call (가변 fan-out 없음). §12 거버넌스 단서.
 
 export const meta = {
   name: 'peer-review',
@@ -245,106 +244,8 @@ async function parallelWithRetry(thunks) {
 }
 // <<< PURE:null-count
 
-// ── Stage 2 트리거 (D1 조건부 실행) ─────────────────────────────────────
-// ⛔ 스키마를 늘리지 않는다. 렌즈는 자기 관점만 보므로 "전체 verdict" 를 요구하는 것은
-//    역할과 맞지 않는다. 이미 있는 severity + 위치로 **이견을 계산**한다.
-//
-// 발화 조건 (둘 중 하나):
-//   (a) 같은 자리를 본 서로 다른 렌즈가 severity 를 다르게 매겼다  → 조정할 것이 있다
-//   (b) 한 렌즈만 critical/major 를 냈다                          → 확증도 반증도 없다
-//
-// ⛔ 임계 1 은 **사전등록 값**이다. 표본 1건에서 역산했고(불일치 3쌍·단독 major 2건),
-//    발화율은 반환 `stage2Ran` 으로 관측한다. 잦으면 올리고, 놓치면 내린다.
-//    ⛔ 놓치는 쪽이 더 비싸다 — 교차가 필요한데 안 하면 품질이 조용히 깎인다.
-// >>> PURE:stage2-trigger — ⛔ 이 마커 사이는 **순수 함수**다(런타임 의존 없음).
-//     tests/workflows/s2-stage2-trigger.js 가 이 블록을 **추출해 실행**한다 —
-//     복사본을 두면 원본이 바뀔 때 테스트가 과거를 검증한다. 마커를 지우지 말 것.
-const SEVERITY_RANK = { critical: 3, major: 2, minor: 1, suggestion: 0 }
-
-// ⛔ 범위를 min-max 로 뭉치지 않는다. `41, 293-295` 를 41–295 로 만들면
-//    사이의 무관한 finding 이 전부 "같은 자리"가 되어 교차 조정이 오발화한다.
-//    (진단에서 같은 방식이 과대 병합을 낳는 것을 이미 관측했다.)
-//    구간 **목록**으로 파싱하고 하나라도 겹치면 같은 자리로 본다.
-function lineSpans(range) {
-  const text = String(range || '')
-  if (!text.trim()) return []
-  const spans = []
-  for (const part of text.split(/[,;]/)) {
-    const nums = part.match(/\d+/g)
-    if (!nums) continue
-    const ints = nums.map(Number)
-    spans.push([Math.min(...ints), Math.max(...ints)])
-  }
-  return spans
-}
-
-function spansOverlap(a, b) {
-  for (const x of a) for (const y of b) if (x[0] <= y[1] && y[0] <= x[1]) return true
-  return false
-}
-
-// ⛔ `line_range` 는 스키마상 **optional** 이다(required 에 없음). 위치를 모르는 finding 을
-//    "짝 없음"으로 처리하면 major 하나가 무조건 Stage 2 를 발화시켜 opus 2콜을 부른다.
-//    위치 미상은 **판단 불가**이지 단독이 아니다 — 아래 sameSite 는 false 를 주되
-//    unpairedMajor 집계에서는 별도로 제외한다.
-function hasLocation(x) {
-  return !!x.file && lineSpans(x.line_range).length > 0
-}
-
-// ⛔ `sameAxis` 는 **severityConflicts 에만** 쓴다. `MergeContract § 3` 이 dedup 키를
-//    `파일 + line_range 겹침 + discoveryAxis` 로 규정하고 **"축이 다르면 같은 자리라도 별건"** 이라
-//    못박는데, 트리거가 축을 안 보면 같은 세션의 두 규칙이 모순이 된다.
-//    실측(PR): severityConflicts 7건 중 **5건(71%)이 축이 다른 별건**이었다 —
-//    세 렌즈가 신규 파일 **헤더 라인(23-27)** 에 서로 다른 주제를 앵커해 위치만 겹쳤다.
-// ⚠️ 축이 **없으면** 비교를 건너뛴다(= 현행 동작). fail-close 하면 "덜 발화" 쪽이고,
-//    아래 임계 주석대로 놓치는 쪽이 더 비싸다. 스키마상 required 지만 방어적으로 둔다.
-// ⛔ `unpairedMajor` 에는 쓰지 않는다 — 단독 major 는 축과 무관하게 교차가 필요하다.
-function sameAxis(x, y) {
-  if (!x.discoveryAxis || !y.discoveryAxis) return true
-  return x.discoveryAxis === y.discoveryAxis
-}
-
-function sameSite(x, y) {
-  if (!hasLocation(x) || !hasLocation(y) || x.file !== y.file) return false
-  return spansOverlap(lineSpans(x.line_range), lineSpans(y.line_range))
-}
-
-function stage2Trigger(reviewList) {
-  const flat = []
-  for (const r of reviewList) for (const i of r.issues) flat.push({ agent: r.agent, i })
-
-  let severityConflicts = 0
-  for (let a = 0; a < flat.length; a += 1) {
-    for (let b = a + 1; b < flat.length; b += 1) {
-      if (flat[a].agent === flat[b].agent) continue
-      if (!sameSite(flat[a].i, flat[b].i)) continue
-      if (!sameAxis(flat[a].i, flat[b].i)) continue   // 축이 다르면 별건 — MergeContract § 3
-      if (flat[a].i.severity !== flat[b].i.severity) severityConflicts += 1
-    }
-  }
-
-  let unpairedMajor = 0
-  let unlocatedMajor = 0
-  for (let a = 0; a < flat.length; a += 1) {
-    if ((SEVERITY_RANK[flat[a].i.severity] || 0) < 2) continue
-    if (!hasLocation(flat[a].i)) { unlocatedMajor += 1; continue }   // 판단 불가 — 발화시키지 않는다
-    const paired = flat.some((o, b) => b !== a && o.agent !== flat[a].agent && sameSite(flat[a].i, o.i))
-    if (!paired) unpairedMajor += 1
-  }
-
-  return {
-    fire: severityConflicts >= 1 || unpairedMajor >= 1,
-    severityConflicts,   // ⛔ 같은 자리 **+ 같은 축** 만 센다 (교차축 공존은 별건)
-    unpairedMajor,       //    축 무관 — 단독 major 는 축과 상관없이 교차 대상
-    unlocatedMajor,   // 위치 미상이라 판정에서 뺀 수 — 0 이 아니면 리포트에 남긴다
-  }
-}
-// <<< PURE:stage2-trigger
-
 // >>> PURE:cross-merge — ⛔ 이 마커 사이도 **순수 함수**다.
 //     tests/workflows/s2-cross-merge.js 가 이 블록을 추출해 실행한다. 마커를 지우지 말 것.
-//     ⚠️ severity 순위표를 위 블록과 공유하지 않고 다시 적는다 — 블록마다 **독립 추출**이
-//        가능해야 하고, 위 블록을 참조하면 이 블록만 떼어냈을 때 죽는다.
 const CROSS_SEVERITY_RANK = { critical: 3, major: 2, minor: 1, suggestion: 0 }
 
 // ⛔ 한 finding 이 **두 렌즈에게** 판정받을 수 있다: correctness issue 는 arch·quality
@@ -363,7 +264,7 @@ function crossIndex(sources) {
   return byId
 }
 
-// ⛔ 갈리면 **고르지 않는다.** Tier 2 는 투표하지 않으므로(modules/peer-review-gates.md § MergeContract § 9)
+// ⛔ 갈리면 **고르지 않는다.** 투표는 Lead 가 한다(modules/peer-review-gates.md § MergeContract § 9) —
 //    여기서 승자를 정하면 계약 밖에서 투표하는 셈이다 — `contested` 로 표시해 Lead 에 넘긴다.
 function crossFields(entries) {
   if (!entries || entries.length === 0) return { crossVerdict: 'unreviewed' }
@@ -448,7 +349,6 @@ if (badOpts.length) {
   return { mode: 'fallback', reason: `args invalid: ${badOpts.join(' · ')}`, metrics: metrics(0) }
 }
 
-const deep = input.deep === true || input.deep === 'true'  // Tier 3 = full (교차+counter)
 const evidenceLine = input.evidencePaths ? `\n[증거] ${input.evidencePaths}` : ''
 const baseLine = input.basePath ? `\n[증거] base 원본(prefetch): ${input.basePath} (Read로 로드)` : ''
 // 리뷰 범위 — ⛔ **판정이 아니라 필터된 patch 를 넘긴다.**
@@ -648,36 +548,14 @@ const reviews = [
   correctness ? { agent: 'review-correctness', ...correctness } : null,
 ].filter(Boolean)
 
-// ── Stage 2 실행 여부 (D1) ──
-// ⛔ `if (!deep)` 조기 반환은 Stage 2 **와 Stage 3 둘 다** 막고 있었다. 조건부로 바꾸되
-//    !deep 이 Stage 3 까지 내려가면 Tier 2 가 tier:3 을 반환한다 — 아래에서 명시적으로 끊는다.
-const trigger = stage2Trigger(reviews)
-const shouldRunStage2 = deep || trigger.fire
-
-if (!deep && !trigger.fire) {
-  const allIssues = reviews.flatMap(r => r.issues)
-  log(`Tier2(Lite) — reviews ${reviews.length}, issues ${allIssues.length}. 트리거 미발화(불일치 ${trigger.severityConflicts}·단독major ${trigger.unpairedMajor}) → Stage2 생략. Matrix 미투표(Lead 병합).`)
-  return {
-    mode: 'workflow', tier: 2, reviews, issues: allIssues,
-    stage2Ran: false, stage2Trigger: trigger,
-    ...(craftOn ? { craftAxes: craftSummary(allIssues, arch) } : {}),
-    inputEcho: { intentContext: input.intentContext },
-    metrics: metrics(reviews.length === 3 ? 1 : 0),
-  }
-}
-if (!deep) log(`Tier2 — 트리거 발화(불일치 ${trigger.severityConflicts}·단독major ${trigger.unpairedMajor}) → Stage2 실행`)
-
 // ════════ Stage 2: 교차 조정 ════════
 // ⛔ correctness 는 교차 **입력**에 포함된다(리뷰어로는 불참 — 6-call 고정).
-//    트리거는 correctness 를 포함해 계산하므로, 빼면 **발화 원인이 검증을 못 받는다** —
-//    correctness 의 단독 major 가 opus 2콜을 유발하고도 `crossVerdict: unreviewed` 로 남았다.
-//    Tier 2 는 counter 이전에 반환하므로 Stage 3 도 그 자리를 메우지 못한다.
-//    입력만 늘리므로 call 수는 그대로다.
+//    빼면 correctness 의 단독 major 가 `crossVerdict: unreviewed` 로 남는다. 입력만 늘리므로 call 수는 그대로다.
 phase('Stage 2: 교차 severity 조정 (arch·quality 가 서로 + correctness 를 본다)')
 let archOnPeers = null
 let qualityOnPeers = null
 let crossCoverage = null   // crossOutput='delta' 일 때만 — 렌즈별 reviewedIds 누락 id(null = 렌즈 결손)
-if (shouldRunStage2 && arch && quality) {
+if (arch && quality) {
   const correctnessIssues = correctness ? correctness.issues : []
   const peersOf = (own) => [].concat(own === 'arch' ? quality.issues : arch.issues, correctnessIssues)
   const peerFor = (own) => JSON.stringify(peersOf(own))
@@ -708,41 +586,6 @@ if (shouldRunStage2 && arch && quality) {
   if (archOnPeers) archOnPeers.additions = archOnPeers.additions.map(f => ({ ...f, id: `XA:${f.id}` }))
   if (qualityOnPeers) qualityOnPeers.additions = qualityOnPeers.additions.map(f => ({ ...f, id: `XQ:${f.id}` }))
   if (!archOnPeers || !qualityOnPeers) log('WARN stage2 부분 null — 해당 측 조정 미반영')
-}
-
-// ⛔ Tier 2 는 여기서 끝난다. Stage 3(counter DA)은 --deep 전용이다.
-//    이 반환이 없으면 트리거 발화한 Tier 2 가 Stage 3 까지 내려가 tier:3 을 반환한다.
-if (!deep) {
-  const crossByIdT2 = crossIndex([
-    { by: 'arch', result: archOnPeers }, { by: 'quality', result: qualityOnPeers },
-  ])
-  const adjustments = []
-    .concat(archOnPeers ? archOnPeers.adjustments : [], qualityOnPeers ? qualityOnPeers.adjustments : [])
-
-  const tier2Issues = []
-    .concat(arch ? arch.issues : [], quality ? quality.issues : [], correctness ? correctness.issues : [])
-    .concat(archOnPeers ? archOnPeers.additions : [], qualityOnPeers ? qualityOnPeers.additions : [])
-    // ⛔ Tier 2 는 투표하지 않는다(Wave 4 확정). 교차 조정 결과는 **정보로** 싣고
-    //    최종 판정은 Lead 병합 계약이 한다 — peer-review-gates.md § MergeContract
-    .map((f) => ({ ...f, ...crossFields(crossByIdT2[f.id]) }))
-
-  // ⛔ stage2Ran 은 **실제 응답 존재**로 계산한다. 트리거가 발화해도 렌즈가 null 이면
-  //    `shouldRunStage2 && arch && quality` 가드에 걸려 Stage 2 는 0콜이다.
-  //    true 를 하드코딩하면 이 필드의 목적(조용한 off 방어)을 정면으로 배반한다.
-  //    Tier 3 반환과 같은 식을 써서 의미도 통일한다.
-  const stage2Actually = !!(archOnPeers || qualityOnPeers)
-  log(`Tier2 — Stage2 ${stage2Actually ? '완주' : '미실행(렌즈 결측)'}. issues ${tier2Issues.length}, 교차 조정 ${adjustments.length}건. Matrix 미투표(Lead 병합).`)
-  return {
-    mode: 'workflow', tier: 2, reviews, issues: tier2Issues,
-    crossAdjustments: { archOnPeers, qualityOnPeers },
-    stage2Ran: stage2Actually, stage2Trigger: trigger,
-    ...(crossDeltaOn ? { crossCoverage } : {}),   // ⛔ 기본(delta)은 crossCoverage 를 더한다 — 'full'(롤백)이면 반환 모양이 기준과 같다
-    ...(craftOn ? { craftAxes: craftSummary(tier2Issues, arch) } : {}),
-    inputEcho: { intentContext: input.intentContext },
-    // ⛔ 완주 = 완전 완주 stage 수(Tier 3 의 s1full 과 같은 식) — Stage 1 은 세 렌즈가 모두 있을 때만 완주다.
-    //    이전 판은 Stage 1 을 항상 1 로 셌다 — correctness 가 죽어도 교차가 돌면 "완주 2/2" 를 냈다(S24a 실패 주입 재현).
-    metrics: metrics((reviews.length === 3 ? 1 : 0) + (archOnPeers && qualityOnPeers ? 1 : 0)),
-  }
 }
 
 // ════════ Stage 3: Counter DA (strengths 도전 + issues 반론) ════════
@@ -801,7 +644,7 @@ if (craftOn) {
   dist.craftAxes = craftSummary(mergedIssues, arch)
   log(`craft 축 — ${CRAFT_AXES.map(ax => `${ax} ${dist.craftAxes.counts[ax]}`).join(' / ')} · axisCoverage ${dist.craftAxes.axisCoverage ? dist.craftAxes.axisCoverage.length + '행' : '⛔없음'}${dist.craftAxes.missingAxes.length ? ` · ⛔빠진 축 ${dist.craftAxes.missingAxes.join('·')}` : ''}`)
 }
-log(`Tier3 issues ${mergedIssues.length}건 — critical ${dist.critical} / major ${dist.major} / minor ${dist.minor} / suggestion ${dist.suggestion} / FP·refute 플래그 ${dist.fpFlagged} / 판정갈림 ${dist.contested} / 구조축 ${dist.structuralAxes ? 'ON' : '⛔OFF'} (최종 투표·Matrix는 Lead)`)
+log(`issues ${mergedIssues.length}건 — critical ${dist.critical} / major ${dist.major} / minor ${dist.minor} / suggestion ${dist.suggestion} / FP·refute 플래그 ${dist.fpFlagged} / 판정갈림 ${dist.contested} / 구조축 ${dist.structuralAxes ? 'ON' : '⛔OFF'} (최종 투표·Matrix는 Lead)`)
 
 // stagesCompleted = 완전 완주 stage 수 (stage2 미완주+stage3 완주 시 오보고 방지)
 const s1full = !!(arch && quality && correctness)
@@ -812,7 +655,7 @@ return {
   mode: 'workflow',
   tier: 3,
   stage2Ran: !!(archOnPeers || qualityOnPeers),
-  stage2Trigger: trigger,
+  stage3Ran: !!counter,
   reviews,          // 원본 per-agent (strengths/overall_assessment 포함)
   issues: mergedIssues,
   crossAdjustments: { archOnPeers, qualityOnPeers },
@@ -820,6 +663,6 @@ return {
   strengthChallenges,  // counter의 strength 반례 (Lead 판정 입력)
   ...(catalogOn ? { catalogHits: counter && Array.isArray(counter.catalogHits) ? counter.catalogHits : [] } : {}),   // false 면 반환 모양이 기준과 같다
   distribution: dist,
-  inputEcho: { intentContext: input.intentContext },   // 받은 글 그대로 — Tier ≥ 2 Curate · render 의 intent_echo_ok 입력
+  inputEcho: { intentContext: input.intentContext },   // 받은 글 그대로 — 깊은 실행 Curate · render 의 intent_echo_ok 입력
   metrics: metrics(stagesCompleted),  // Lead가 experiment-log §5.7 fz-peer-review 테이블 기록
 }

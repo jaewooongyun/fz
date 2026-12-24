@@ -153,7 +153,7 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 | 스킬 | `--deep` 이 부르는 것 |
 |---|---|
 | fz-discover | `workflows/discover-adversarial.js` |
-| fz-peer-review | `workflows/peer-review.js`(Tier 2 · 3 — `modules/peer-review-tiers.md`) |
+| fz-peer-review | `workflows/peer-review.js`(`modules/peer-review-tiers.md`) |
 | fz-search · fz-pr-digest | `workflows/search-cross-verify.js` |
 
 `--deep` 이 없는 fz-plan · fz-code · fz-fix · fz-review 에서 받으면 "이 스킬에는 깊은 실행이 없다 — 같은 방식으로 진행" 을 알린다.
@@ -189,5 +189,6 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 | 2026-12-24 | GPT 를 끈 세션에서도 새 Claude 한 명이 본다 | 끈 세션은 대체 검증을 더하지 않는다(2026-10-19) |
 | 2026-12-24 | fz-code 뒤에 fz-review 가 이어지면 검증은 fz-review 한 번이다 · 시험과 문서만 바뀐 수정은 다시 검증하지 않는다 | 구현 끝과 리뷰에서 각각 검증 |
 | 2026-12-24 | 깊은 실행은 요청할 때만 한다 | 크기 · 위험으로 권한다 |
+| 2026-12-24 | 피어 리뷰의 깊이는 기본과 `--deep` 둘이다 | 네 단계(Lead 단독 · 다른 눈 하나 · 세 렌즈 · 세 렌즈와 반론)를 번호로 고른다 |
 | 2026-12-24 | 재확인의 통과는 남은 지적 0 이다 — 반영률은 기록으로만 둔다 | 반영률 문턱과 표본 수 문턱 |
 | 2026-10-19 | 워커 effort = Lead 세션 effort · 사용자가 GPT 를 끌 수 있다 | 콜마다 `xhigh` 고정 |

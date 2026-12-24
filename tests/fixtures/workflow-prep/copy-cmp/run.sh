@@ -68,7 +68,6 @@ SITES = [
     ("skills/fz-pr-digest/SKILL.md", "search-cross-verify.js", "skills/fz-pr-digest/SKILL.md"),
     ("skills/fz-search/SKILL.md", "search-cross-verify.js", "skills/fz-search/SKILL.md"),
     ("modules/peer-review-workflow.md", "peer-review.js", "skills/fz-peer-review/SKILL.md"),
-    ("modules/peer-review-tiers.md", "peer-review.js", "skills/fz-peer-review/SKILL.md"),
     # swarm — 준비 · 호출 줄은 가이드 한 곳(§12 공용 읽기 전용 swarm 절)에 있고, 그 줄을 따르는 소비자 SKILL 의 권한을 함께 본다
     ("guides/skill-authoring.md", "swarm.js",
      ("skills/fz-peer-review/SKILL.md", "skills/fz-modernize/SKILL.md")),

@@ -17,7 +17,7 @@
 #   flag-false             flag false → '대상 아님' · 실행기 미실행 · --check-report 생략(exit 0)
 #   report-missing         리포트에 요약 줄 없음 → --check-report exit 1
 #   report-included        리포트에 요약 줄 있음 → --check-report exit 0(양성 대조)
-#   tier-call-lines        modules/peer-review-tiers.md — Tier 1 Analyze 에 산출기 · Tier 1 Deliver 에 --check-report · Tier 2 절에 둘 다
+#   tier-call-lines        modules/peer-review-tiers.md — 기본 절차 Analyze 에 산출기 · Deliver 에 --check-report · modules/peer-review-workflow.md 가 둘 다 가리킨다
 # 끝 — 판정한 셀 집합 = 기대 셀 집합(F-408)
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패
 # usage: run.sh [--tree <플러그인 트리>]
@@ -183,18 +183,18 @@ else r1=127 r2=127; fi
 [ "$r1" -eq 1 ] && ok "report-missing: 요약 줄 없는 리포트 → --check-report exit 1" || no "report-missing: exit 1" "exit $r1"
 [ "$r2" -eq 0 ] && ok "report-included: 요약 줄 있는 리포트 → exit 0" || no "report-included: exit 0" "exit $r2 · $(head -1 "$TMP/cr2.out" 2>/dev/null)"
 
-# ── 절차 호출 줄 — Tier 1 · Tier 2 절에 산출기, Deliver 에 --check-report ──
+# ── 절차 호출 줄 — 기본 · 깊은 실행 절에 산출기, Deliver 에 --check-report ──
 # 절 = 제목 줄부터 다음 `## ` 제목 전까지. ⛔ 코드 펜스 안의 `## …`(Deliver 의 집계 표 견본)는 제목이 아니다
 sec() { awk -v a="$1" -v b="$2" '/^```/{fence=!fence} index($0,a)==1{f=1} f&&!fence&&index($0,b)==1&&!index($0,a){exit} f' "$TIERS"; }
-t1=$(sec "## Tier 1 (Solo + GPT) 절차" "## ")
-t2=$(sec "## Tier 2: Lite" "## ")
+t1=$(sec "## 기본 절차" "## ")
+t2=$(cat "$(dirname "$TIERS")/peer-review-workflow.md")
 sub() { printf '%s\n' "$1" | awk -v a="$2" 'index($0,a)==1{f=1;next} f&&/^### /{exit} f'; }   # 절 안의 하위 절(### …) 본문
 a1=$(sub "$t1" "### Analyze" | grep -c 'launch_smoke.py" --risk')
 d1=$(sub "$t1" "### Deliver" | grep -c 'launch_smoke.py" --check-report')
-a2=$(printf '%s\n' "$t2" | grep -c 'launch_smoke.py" --risk')
-d2=$(printf '%s\n' "$t2" | grep -c 'launch_smoke.py" --check-report')
-if [ "$a1" -ge 1 ] && [ "$d1" -ge 1 ] && [ "$a2" -ge 1 ] && [ "$d2" -ge 1 ]; then ok "tier-call-lines: Tier 1 Analyze 산출기 $a1 · Deliver --check-report $d1 · Tier 2 산출기 $a2 · --check-report $d2"
-else no "tier-call-lines: Tier 1 · 2 절차 호출 줄" "Tier 1 Analyze $a1 · Deliver $d1 · Tier 2 산출기 $a2 · --check-report $d2 (Tier 1 절 $(printf '%s\n' "$t1" | grep -c .)줄)"; fi
+a2=$(printf '%s\n' "$t2" | grep -c '돌려 본다.*launch smoke.*§ 기본 절차')   # 줄은 기본 절차에 하나만 두고 깊은 실행은 그 절을 가리킨다
+d2=$(printf '%s\n' "$t2" | grep -c 'launch_smoke.py --check-report')
+if [ "$a1" -ge 1 ] && [ "$d1" -ge 1 ] && [ "$a2" -ge 1 ] && [ "$d2" -ge 1 ]; then ok "tier-call-lines: 기본 Analyze 산출기 $a1 · Deliver --check-report $d1 · 깊은 실행 산출기 $a2 · --check-report $d2"
+else no "tier-call-lines: 기본 · 깊은 실행 절차 호출 줄" "기본 Analyze $a1 · Deliver $d1 · 깊은 실행 산출기 $a2 · --check-report $d2 (기본 절 $(printf '%s\n' "$t1" | grep -c .)줄)"; fi
 
 want=$(printf '%s\n' $EXPECT_CELLS | LC_ALL=C sort -u); got=$(printf '%s\n' $RAN | LC_ALL=C sort -u)
 if [ "$want" = "$got" ]; then echo "PASS  셀 집합: 판정한 셀 = 기대 셀 ($(printf '%s\n' "$want" | grep -c .)개)"

@@ -166,7 +166,7 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 | 스크립트 | 스킬 | 하는 일 (스크립트가 단계 결과를 다음 단계 입력으로 넘긴다 — 에이전트 간 직접 대화 없음) |
 |------|------|------------------------------|
 | `workflows/discover-adversarial.js` | fz-discover `--deep` | plan-structure 가 경로를 만들고 조건에 도전하면 arch-lens 가 비용 · 위험을 매긴다 |
-| `workflows/peer-review.js` | fz-peer-review Tier 2/3 | 세 렌즈가 따로 보고 서로의 결과를 교차 확인한다 · Tier 3 은 review-counter 반론까지 |
+| `workflows/peer-review.js` | fz-peer-review `--deep` | 세 렌즈가 따로 보고 서로의 결과를 교차 확인한 뒤 review-counter 가 반론한다 |
 | `workflows/search-cross-verify.js` | fz-search `--deep` · fz-pr-digest | search-symbolic(심볼) ∥ search-pattern(텍스트) → 교차 확인 → 병합 |
 | `workflows/swarm.js` | 여러 스킬 공용 | 서로 독립인 조각을 조각당 워커 하나로 판정한다 |
 

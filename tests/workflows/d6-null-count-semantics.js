@@ -3,7 +3,7 @@
 // ⛔ 로직을 **복사하지 않는다.** `workflows/peer-review.js` 의 `>>> PURE:null-count`
 //    마커 블록을 런타임에 추출해 실행한다. 이전 판은 복사본을 검증했고, 그래서 원본의
 //    `nullCalls -= 1` 을 부숴도 4/4 로 통과했다 — 뮤테이션으로 실증된 위음성이다.
-//    형제 `s2-stage2-trigger.js` · `s2-cross-merge.js` 가 쓰는 패턴을 따른다.
+//    형제 `s2-cross-merge.js` 가 쓰는 패턴을 따른다.
 //
 //    Workflow 스크립트는 agent·parallel 런타임에 의존해 통째로는 못 불러온다. 마커 블록의
 //    외부 의존은 agent·log·parallel 셋뿐이라 주입으로 해결한다.

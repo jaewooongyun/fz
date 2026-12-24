@@ -189,11 +189,10 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 | 켬이면 필수 | fz-fix Step 4 `check` · 빌드 LOOP 한도의 보조 진단 `check` | Step 4 는 `/fz-review` 로 바로 이어지면 부르지 않는다 · check 는 외부 전송이 아니다 |
 | 켬이면 필수 | fz-review 검증 2 `review` · 5.5 `validate` · 5.5 `verify-gates`(확정 원장이 있을 때) | 불능 판별 `availability-probe` 도 같은 decide 줄을 따른다 — `skip` 이면 probe 도 부르지 않는다. `--gpt-independent` 면 `review` 자리를 병합이 맡는다. `validate` 는 고친 제품 코드가 있을 때만이다(`mode_gate.py eyes --recheck` 0 이면 부르지 않는다 — `verify-gates` 는 그대로) |
 | 켬이면 필수 | fz-modernize Phase 3 `independent-plan`(초안과 동시 — 실패 · 거부면 Phase 4 그대로) · Phase 4 `modernize-verify` · 줄인 절차의 `micro-eval` | 자기 적용 계약의 "non-skippable" 은 켠 세션의 뜻이다 |
-| 켬이면 필수 | fz-peer-review Tier 1 · 2 · 3 의 GPT 자리 — 독립 첫 패스(`peer-independent-review` · `--no-gpt-independent` 면 `peer-challenger`) · Tier 3 `peer-da` | Tier 0 은 GPT 가 없다(`--tier 0` 명시 때만 — `modules/peer-review-tiers.md`). 끈 세션의 Tier 1 은 새 Claude 가 대신한다(`skills/fz-peer-review/SKILL.md` § 새 Claude 눈) |
+| 켬이면 필수 | fz-peer-review 의 GPT 자리 — 독립 첫 패스(`peer-independent-review` · `--no-gpt-independent` 면 `peer-challenger`) · 깊은 실행의 `peer-da` | 끈 세션의 기본 실행은 새 Claude 가 대신한다(`skills/fz-peer-review/SKILL.md` § 새 Claude 눈) |
 | 켬이면 필수 | fz-manage reflect-to-module Step 4 reviewer(`/fz-gpt`) | `--skip-gpt` 는 DRY-RUN 전용이다 — GPT 미사용 `skip` 과 다르다 |
 | 명시 플래그 | fz-review `--gpt-independent`(`independent-review`) | 플래그가 있을 때만 — 있으면 decide 를 거친다 |
 | 명시 플래그 | fz-discover `--deep` `verify` | 같다 |
-| 명시 플래그 | fz-peer-review `--tier 0 --gpt` — Tier 0 을 Tier 1 로 올려 GPT 자리를 둔다 | 올린 뒤의 GPT 자리는 위 fz-peer-review 행(켬이면 필수)이다 |
 | 명시 호출 | commit · PR 전 `check` | 사용자가 부를 때만이다(`skills/fz/SKILL.md` § 3.3). 그때도 decide 를 먼저 부르고, `skip reason=off-user` 면 위 'off 세션의 한 호출' 순서다 |
 | 이 표 밖 | Sprint Contract(`sprint-contract`) | 발동 조건 · 순서는 `modules/sprint-contract.md` 가 정한다. 발동하면 decide 를 먼저 부른다 |
 
@@ -234,7 +233,7 @@ GPT 를 쓰지 않는 사용자도 흐름과 검증이 끊기지 않아야 하�
 
 1. GPT 단계(정문 호출 · 독립 런처 · sprint contract · availability-probe)가 exit 18 이면 그 단계를 건너뛰고 흐름을 잇는다. 단계 직전 `gpt-choice.sh decide` 가 `skip` 이면 부르지 않고 건너뛴다(§ 단계 실행 판정) — 18 은 불렀을 때의 안전망이다
 2. 산출물(보고서 · 리뷰 표 · `verify-result.md` · Gate 표시) 그 단계 자리에 `[GPT 미사용 — 사용자 선택]` · `[GPT 미사용 — CLI 없음]` · `[GPT 미사용 — 격리 인증 파일 없음]` 중 하나를 남긴다 — 사유는 `GPT-OFF:` 줄이다. 사유 `플래그` 는 off 저장 실패의 우회이므로 `사용자 선택` 으로 적는다
-3. **만든 것을 보는 자리면 새 Claude 한 명이 대신 본다**(2026-12-24 사용자 결정 — `modules/mode-gate.md` § 브리프 · 결과 표지 `[fresh-context: claude]`). 해당 자리: fz-plan Phase 2 · fz-code 8.5 · fz-fix Step 4 · fz-review 검증 2 와 재확인 · fz-peer-review Tier 1. 그 밖의 GPT 단계(독립 플랜 · `verify-gates` · `modernize-verify` · 명시 플래그)는 표기만 한다
+3. **만든 것을 보는 자리면 새 Claude 한 명이 대신 본다**(2026-12-24 사용자 결정 — `modules/mode-gate.md` § 브리프 · 결과 표지 `[fresh-context: claude]`). 해당 자리: fz-plan Phase 2 · fz-code 8.5 · fz-fix Step 4 · fz-review 검증 2 와 재확인 · fz-peer-review 기본 실행. 그 밖의 GPT 단계(독립 플랜 · `verify-gates` · `modernize-verify` · 명시 플래그)는 표기만 한다
 4. 병합(`scripts/review_merge.py`)은 `--gpt` 대신 `--gpt-unavailable "GPT 미사용 — <사유>"` 로 부른다. exit 18 감사를 `--gpt` 로 넘기면 병합이 exit 1 로 거부한다
 5. Reflection Rate 는 N/A 다 — GPT 이슈 0건이 아니라 GPT 부재다
 6. 독립 첫 패스(fz-plan · fz-modernize 기본 · `--gpt-independent`) · Sprint Contract(kind `sprint-contract`)는 건너뛴다 — 각각 `[GPT 미사용 — 사유]`

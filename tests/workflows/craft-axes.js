@@ -88,9 +88,8 @@ const labels = calls => calls.map(c => c.label).sort().join(',')
   for (const [name, list] of Object.entries(sources)) check(`craft 축 목록·순서 일치 — ${name} = AXES6`, same(list, axes), `${JSON.stringify(list)} ≠ ${JSON.stringify(axes)}`)
 
   for (const wf of ['peer-review']) {
-    const extra = { deep: true }
     // ── 2. 켜짐 · 규칙 없음 ──
-    const on = await capture(wf, Object.assign({ craftAxes: true }, extra), axes)
+    const on = await capture(wf, { craftAxes: true }, axes)
     const arch = byLabel(on.calls, 'stage1-arch')
     const others = on.calls.filter(c => c.label !== 'stage1-arch')
     const archItems = arch.schema && arch.schema.properties.issues.items
@@ -108,19 +107,19 @@ const labels = calls => calls.map(c => c.label).sort().join(',')
     const hit = 'naming'
     check(`${wf}: distribution.craftAxes 집계 — ${hit} 1 · axisCoverage 6행 · 빠진 축 없음`, !!dist && dist.counts[hit] === 1 && Array.isArray(dist.axisCoverage) &&
       dist.axisCoverage.length === 6 && Array.isArray(dist.missingAxes) && dist.missingAxes.length === 0, JSON.stringify(dist))
-    const dup = await capture(wf, Object.assign({ craftAxes: true }, extra), Array(6).fill(axes[0]))
+    const dup = await capture(wf, { craftAxes: true }, Array(6).fill(axes[0]))
     const dd = dup.result && dup.result.distribution && dup.result.distribution.craftAxes
     check(`${wf}: 같은 축 6행은 6축이 아니다 — missingAxes 가 나머지 5축`, !!dd && JSON.stringify(dd.missingAxes) === JSON.stringify(axes.slice(1)),
       JSON.stringify(dd && dd.missingAxes))
     check(`${wf}: 전 콜 opus · xhigh · advisor 금지 문구 유지`, on.calls.length > 0 && on.calls.every(c => c.model === 'opus' && c.effort === 'xhigh' && c.prompt.includes(ADVISOR_BAN)),
       on.calls.filter(c => !(c.model === 'opus' && c.effort === 'xhigh' && c.prompt.includes(ADVISOR_BAN))).map(c => c.label).join(','))
     // ── 3. 켜짐 · 규칙 레코드 있음 ──
-    const rules = await capture(wf, Object.assign({ craftAxes: true, projectRulesPath: RULES }, extra), axes)
+    const rules = await capture(wf, { craftAxes: true, projectRulesPath: RULES }, axes)
     const archR = byLabel(rules.calls, 'stage1-arch')
     check(`${wf}: projectRulesPath → arch 에만 규칙 줄 · 부재 줄은 사라진다`, archR.prompt.includes(`[프로젝트 규칙 — 이 렌즈 전용] ${RULES}`) &&
       !archR.prompt.includes('규칙 인용 지적 금지') && rules.calls.length > 1 && rules.calls.filter(c => c.label !== 'stage1-arch').every(c => !c.prompt.includes(RULES)), '규칙 줄 위치')
     // ── 4. 꺼짐 — 하위 옵션을 넘겨도 craft 가 켜지지 않는다(⛔ peer-review 는 기본 on 이라 끈 경로를 명시 false 로 부른다) ──
-    const sub = await capture(wf, Object.assign({ craftAxes: false, projectRulesPath: RULES }, extra), axes)
+    const sub = await capture(wf, { craftAxes: false, projectRulesPath: RULES }, axes)
     check(`${wf}: craftAxes:false 와 projectRulesPath → craft·규칙 줄 없음 · axisCoverage 없음`,
       sub.calls.length > 0 && sub.calls.every(c => !c.prompt.includes('[craft 축') && !c.prompt.includes('[프로젝트 규칙') && !has(c.schema, 'axisCoverage')), '하위 옵션이 새었다')
     // ⛔ 옵션은 콜을 더하거나 빼지 않는다 — 콜별 검사는 빠진 콜을 보지 못한다(빈 배열의 every 는 참이다)

@@ -138,7 +138,7 @@
 |------|---|
 | 트리거 | `피어리뷰, PR.*리뷰, 팀원.*코드` |
 | 체인 | fz-peer-review |
-| 깊은 실행 | `workflows/peer-review.js` (Tier 2 · 3) |
+| 깊은 실행 | `workflows/peer-review.js` |
 
 ### 15. drift-check
 

@@ -829,7 +829,7 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
     required, ok, why = rb.brief_status(str(base), tier)
     if not ok:
         raise Reject("브리프 결속 — " + " · ".join(why[:3]))
-    if tier >= 2:
+    if rb.is_deep(tier):
         eok, ewhy = rb.intent_echo_ok(str(base))
         if not eok:
             raise Reject(f"의도 글 결속(Tier {tier}) — " + " · ".join(ewhy[:3]))

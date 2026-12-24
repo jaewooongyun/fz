@@ -27,7 +27,7 @@ order modules/peer-review-workflow.md 'gpt-call.sh peer-independent-review' "Wor
 
 # 끄는 경로 — fz-review 는 기본 off, fz-peer-review 는 --no-gpt-independent · --no-render 로 고른다(리뷰 A:A3 · Q:Q8)
 has skills/fz-review/SKILL.md '/fz-gpt review "코드 리뷰"' 'fz-review 기본 경로의 GPT 리뷰 호출이 남아 있다'
-has modules/peer-review-tiers.md '--out "${WORK_DIR}/gpt-challenger-result.json"' '--no-gpt-independent 경로의 Tier 1 challenger 호출이 남아 있다'
+has modules/peer-review-tiers.md '--out "${WORK_DIR}/gpt-challenger-result.json"' '--no-gpt-independent 경로의 challenger 호출이 남아 있다'
 has skills/fz-peer-review/SKILL.md '--no-gpt-independent' 'GPT 독립 첫 패스를 끄는 플래그가 있다'
 has skills/fz-peer-review/SKILL.md '--no-render' '렌더를 끄는 플래그가 있다'
 
@@ -57,8 +57,8 @@ else
   ok "skills/fz-peer-review/SKILL.md: GPT CLI 직접 권한 없음"
 fi
 
-# 정본 절 — Tier 3 DA 는 두 패스 뒤 · 두 스킬과 Tier 표가 같은 절을 가리킨다
-has modules/fz-gpt-subcommands-aux.md 'Tier 3 GPT DA 는 병합 뒤 한 번이다' 'Tier 3 DA 는 병합 뒤'
+# 정본 절 — 깊은 실행의 DA 는 두 패스 뒤 · 두 스킬과 피어 리뷰 구성 표가 같은 절을 가리킨다
+has modules/fz-gpt-subcommands-aux.md '깊은 실행의 GPT DA 는 병합 뒤 한 번이다' '깊은 실행의 DA 는 병합 뒤'
 for f in skills/fz-review/SKILL.md skills/fz-peer-review/SKILL.md modules/peer-review-tiers.md modules/peer-review-workflow.md; do
   has "$f" '§ review — Lead 순서' '순서 정본 절을 가리킨다'
 done

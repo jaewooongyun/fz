@@ -13,12 +13,12 @@ F-115	modules/peer-review-curate.md	has	`alternatives` · `recommended` 는 원�
 F-517	modules/peer-review-curate.md	has	Lead 가 판단으로 뺀 관찰은 `dismissed[{id, what, reason}]`
 F-514	modules/peer-review-tiers.md	has	렌더러가 `## 축 판정` 표를 그린다
 F-516	modules/peer-review-gates.md	has	[관례 이탈] 이번 변경만 형제 관례와 다르다
-F-516	modules/peer-review-tiers.md	has	형제 관례 대조: `${WORK_DIR}/evidence-convention.md` — gather 가 Tier 결정 전에 이미 쓴다
+F-516	modules/peer-review-tiers.md	has	형제 관례 대조: `${WORK_DIR}/evidence-convention.md` — gather 가 깊이를 정하기 전에 이미 쓴다
 F-516	modules/peer-review-tiers.md	has	`evidence-convention.md` 를 발견 입력으로 읽고 행마다 Gate 4.9 `[관례 이탈]` 로 판정한다(INCLUDE 이슈가 없어도)
 F-516	modules/peer-review-tiers.md	has	파일이 없으면 review-report 에 `형제 대조 UNRUN — head/ 없음` 을 남긴다(0건으로 적지 않는다)
-F-516	modules/peer-review-tiers.md	has	Lead 단독 분석 (Tier 0와 동일 — 상시 5 + 조건부 3 + 형제 대조 1)
+F-516	modules/peer-review-tiers.md	has	상시 5 + 조건부 3 + 형제 대조 1
 F-516	modules/peer-review-gates.md	has	`evidence-convention.md` 의 행 전부(INCLUDE 이슈 유무와 무관 — F-516)
-F-516	modules/peer-review-gates.md	has	| **4.9 `[관례 이탈]` 형제 대조** | **생존** |
+F-516	modules/peer-review-gates.md	has	**4.9 `[관례 이탈]` 형제 대조**(F-516)도 든다
 F-520	skills/fz-peer-review/SKILL.md	has:replace	그 모듈 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값
 F-520	skills/fz-peer-review/SKILL.md	lacks	(diff에 `@MainActor\|actor\|async` 감지 시)
 F-004	modules/review-checks.md	has	'이 형태 목록에서 0건' 이지 '위반 없음' 이 아니다
@@ -104,11 +104,11 @@ F-243	modules/peer-review-gates.md	has	진입 함수의 **프로덕션 호출자
 F-262	modules/peer-review-gates.md	has	그 화면 listener 프로토콜 전수 확인
 F-125	modules/build.md	has	최소 세로 · 가로 둘 다
 F-252	agents/review-quality.md	lacks	CLAUDE.md `##
-F-121	modules/peer-review-gates.md	has	Tier 1 은 § 9 Tier 1 행의 2-vote
+F-121	modules/peer-review-gates.md	has	- **Confidence Matrix** — 2-vote 다(§ 9 기본 행 · Lead + 다른 눈)
 F-121	skills/fz-code/SKILL.md	has	정본 안에서 같은 대상을 말하는 진술끼리
 F-121	skills/fz-review/SKILL.md	has	정본 안에서 같은 대상을 말하는 진술끼리
-F-038	skills/fz-peer-review/SKILL.md	lacks	→ ≥70 INCLUDE, <70 EXCLUDE
-F-038	skills/fz-peer-review/SKILL.md	has:replace	`[L실측]` 1줄(MergeContract § 4 형식)을 남기면 INCLUDE
+F-038	modules/peer-review-gates.md	lacks	→ ≥70 INCLUDE, <70 EXCLUDE
+F-038	modules/peer-review-gates.md	has:replace	`[L실측]` 1줄(MergeContract § 4 형식)을 남기면 INCLUDE
 F-317	guides/harness-engineering.md	has	측정 도구는 긴 측정 전에 이종 모델 적대 검토를 1회 받는다
 F-419	modules/gates.md	has	리뷰 처분은 위치를 가리킨다
 F-073	skills/fz-peer-review/SKILL.md	has	셋 중 하나면 `AskUserQuestion` 으로 승인받은 뒤 게시한다
@@ -155,8 +155,8 @@ F-574	templates/check-catalog-review.md	has	| F-574 | severity 를 도달성으�
 F-574	agents/review-counter.md	has	| F-574 | 부동소수 → 정수 변환 앞에 유한성(무한 · NaN) · 범위 가드가 있는가
 F-574	gpt-skills/fz-reviewer/references/domain-ios.md	has	may be called several times in one pass with `.zero`, `.infinity` and `.unspecified` (`nil`) proposals
 F-134	modules/plugin-refs.md	has	| `withAnimation`, `.animation(`, `.transition(`, `Animatable`, `animatableData` | SwiftUI Expert | animation-basics, animation-transitions, animation-advanced |
-F-038	skills/fz-peer-review/SKILL.md	lacks	× 0.6
-F-038	skills/fz-peer-review/SKILL.md	lacks	× 0.7
+F-038	modules/peer-review-gates.md	lacks	× 0.6
+F-038	modules/peer-review-gates.md	lacks	× 0.7
 F-577	skills/fz-plan/SKILL.md	has:replace	### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)
 F-577	skills/fz-plan/SKILL.md	lacks	2.7 독립 플랜도 없다
 F-577	skills/fz-plan/references/rationale.md	has:replace	계획의 첫 GPT 호출은 독립 플랜(SKILL 1a)이고 플래그 없이 돈다
@@ -266,8 +266,8 @@ F-201	skills/fz-peer-review/SKILL.md	lacks	confidence-matrix.md
 F-201	modules/peer-review-gates.md	lacks	confidence-matrix
 F-201	modules/context-artifacts.md	lacks	confidence-matrix.md
 F-201	skills/fz-peer-review/references/test-spec.md	lacks	confidence-matrix.md
-F-201	skills/fz-peer-review/SKILL.md	has:replace	Confidence Matrix 를 만들었으면(Tier 1·3) 최상위 matrix(마크다운 문자열)를 함께 싣는다
-F-201	modules/peer-review-gates.md	has:replace	Confidence Matrix 를 만들었으면(Tier 1·3) 최상위 matrix(마크다운 문자열)를 함께 싣는다
+F-201	skills/fz-peer-review/SKILL.md	has:replace	Confidence Matrix 를 만들었으면 최상위 matrix(마크다운 문자열)를 함께 싣는다
+F-201	modules/peer-review-gates.md	has:replace	Confidence Matrix 를 만들었으면 최상위 matrix(마크다운 문자열)를 함께 싣는다
 F-201	modules/peer-review-curate.md	has	`matrix` = synthesized-issues.json 의 `matrix` 그대로
 F-201	modules/peer-review-gates.md	count=2	synthesized-issues.json 의 그 이슈에 기록
 # F-072 — 비용 파일을 Lead 가 손으로 쓰라는 지시와 그 형식 절이 돌아오지 않는다(쓰는 스크립트가 없다) · 비용과 소요의 출처는 집계기와 실행 기록이다
@@ -324,10 +324,10 @@ F-678	modules/context-artifacts.md	has:replace	파일 크기 5K tokens 초과 �
 F-678	skills/fz-discover/SKILL.md	lacks	1K tokens 초과
 F-678	skills/fz-discover/SKILL.md	lacks	~2K tokens
 F-678	skills/fz-discover/SKILL.md	has:replace	크기 기준: `modules/context-artifacts.md` § Phase-Tagged Discover
-# F-679 — 발견 축 집계 표의 사본은 Tier 0 Deliver 한 벌이다 — Tier 1 쪽 사본은 렌더 경로 안내가 빠진 채 갈라져 있었다
+# F-679 — 발견 축 집계 표의 사본은 기본 절차 Deliver 한 벌이다 — 옛 두 절차의 사본은 렌더 경로 안내가 빠진 채 갈라져 있었다
 F-679	modules/peer-review-tiers.md	count=1	## 발견 축 집계
 F-679	modules/peer-review-tiers.md	lacks	> 0건인 축도 행을 지우지 않는다
-F-679	modules/peer-review-tiers.md	has:replace	**축별 집계** — Tier 0 Deliver 와 같다
+F-679	modules/peer-review-tiers.md	has:replace	**축별 집계** — review-report.md 끝에 아래 표를 붙인다
 # F-481 — 세션 상태를 Serena 키에 두던 층을 걷어 낸 뒤: 두 모듈에도 그 키가 돌아오지 않는다 · 압축 뒤 복구는 후보 폴더가 여럿이면 고르는 규칙을 따른다 ·
 #   작업 폴더가 없는 세션의 RTM 은 대화에 둔 표를 갱신한다(저장하지 않았다고 보고한다)
 F-481	modules/sprint-contract.md	lacks	fz:checkpoint
@@ -341,7 +341,7 @@ F-205	modules/symbol-tools-audit.md	lacks	`--tools-md` 를 뺐다면
 # F-510 — 피어 리뷰 실행 기록의 시작은 Lead 가 건너뛸 수 있는 산문 단계가 아니라 근거 슬롯 검사가 남긴다 · 종료는 같은 작업 폴더로 부른다(다르면 열린 시도를 찾지 못한다)
 F-510	skills/fz-peer-review/SKILL.md	has:replace	실행 기록의 시작은 아래 근거 슬롯 검사가 통과할 때 그 스크립트가 남긴다
 F-510	skills/fz-peer-review/SKILL.md	lacks	Tier 가 정해지면 기록 `run_metrics.py start`
-F-510	skills/fz-peer-review/SKILL.md	has	--tier {5.5 에서 정한 Tier}
+F-510	skills/fz-peer-review/SKILL.md	has	--tier {5.5 에서 정한 숫자}
 F-510	skills/fz-peer-review/SKILL.md	has	stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues
 F-510	modules/mode-gate.md	has	fz-peer-review 의 `start` 는 근거 슬롯 검사(`scripts/check_evidence_slots.py`)가 대신 부른다
 F-510	modules/mode-gate.md	lacks	fz-peer-review 는 Tier 0 · 1 을
@@ -438,7 +438,7 @@ F-657	guides/skill-authoring.md	has	같은 문안을 셋 이상의 받는 쪽(�
 F-720	guides/model-guide.md	has	이 상한은 **세션 전역**이다
 F-643	skills/fz-peer-review/SKILL.md	has	이 절은 리포트(로컬)에만 있고 게시 body 에서는 빠진다
 F-650	modules/plan-direction-preflight.md	has	그 자산의 입력 계약과 대상의 실제 입력을 나란히 놓은 표
-F-580	skills/fz-peer-review/SKILL.md	has	--test-run --tier {Tier}` 가 exit 0 이어야 한다
+F-580	skills/fz-peer-review/SKILL.md	has	--test-run --tier {tier.txt 숫자}` 가 exit 0 이어야 한다
 F-623	modules/mode-gate.md	has	사용자가 생산을 워커에 맡기라고 정했으면 그 지시가 먼저다(F-623)
 F-724	skills/fz-review/SKILL.md	has	check_review_diff.py" --write --repo {GIT_ROOT} --base {BASE} --out {WORK_DIR}/review
 F-270	skills/fz-review/SKILL.md	has	손으로 이어 붙이지 않는다(F-270 · F-724)

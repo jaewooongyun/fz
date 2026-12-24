@@ -2,7 +2,7 @@
 //
 // ⛔ 실제 기본값은 **실행으로** 잰다 — default-off-regression.js 의 레지스트리 · 경로 · 하네스를 재사용해 옵션마다
 //    미지정 실행이 켠 실행과 같으면 on, 끈 실행과 같으면 off 다. 어느 쪽과도 다르면 판정 불가(FAIL).
-//    켬 == 끔 인 경로(applies 거짓 · 구조 옵션이 발화하지 않는 응답)는 기본값을 말하지 못해 건너뛴다 —
+//    켬 == 끔 인 경로(구조 옵션이 발화하지 않는 응답)는 기본값을 말하지 못해 건너뛴다 —
 //    대신 옵션마다 판정한 경로가 **하나 이상** 있어야 한다(증거 없는 통과 방지).
 // ⛔ 한 워크플로의 옵션은 묶음이다 — 측정 arm(S25 C)이 옵션을 한꺼번에 켰다. 묶음 안에서 on · off 가 섞이면 FAIL.
 // 기대값: --expect-from <A/B 원장 jsonl> 이면 원장 판정 — ab_ledger.py judge 를 게이트와 **같은 기준**으로 불러 exit 0 이면 on,
@@ -47,7 +47,6 @@ async function actual(wf) {
     if (!opt.workflows.includes(wf)) continue
     const seen = new Set()
     for (const sc of SCENARIOS[wf]) {
-      if (opt.applies && !opt.applies(sc)) continue
       const [unset, on, off] = [await callsOf(file, wf, sc, {}), await callsOf(file, wf, sc, opt.on), await callsOf(file, wf, sc, opt.off)]
       if (firstDiff(on, off) === null) continue   // 이 경로에는 옵션이 닿지 않는다
       seen.add(firstDiff(unset, on) === null ? 'on' : firstDiff(unset, off) === null ? 'off' : '판정 불가')

@@ -11,7 +11,7 @@
 
 실측 사례: 한 리뷰에서 4건이 매칭됐는데 전부 오탐이었다 — `Interactor` substring
 + 전부 `@@` 헤더. Lead 가 수동으로 0 으로 낮췄으니 망정이지 자동 판정 그대로면
-작은 PR 이 상위 Tier 로 올라가 3~6 agent call 을 유발했다.
+없는 위험이 리뷰의 관점 신호로 올라간다(당시에는 Tier 를 올려 3~6 agent call 을 유발했다).
 
 usage:
   risk_scan.py DIFF_PATH [--json] [--head HEAD_DIR [--convention-md OUT]]
@@ -75,12 +75,12 @@ CATEGORIES = {
 }
 
 # 관점 카테고리 (round 2 S10) — 위험이 아니라 **리뷰 관점 신호**다. categories · detail 에 남고(axis_only) risk 합계에서 빠진다 —
-#   UI · 로그 PR 마다 Tier 가 오르면 승격 신호가 묽어진다. 판정 근거가 아니라 '이 축을 따로 보라' 는 표지다.
+#   UI · 로그 PR 마다 위험으로 세면 위험 신호가 묽어진다. 판정 근거가 아니라 '이 축을 따로 보라' 는 표지다.
 #   analytics(F-515): 새 분기 술어의 입력 클래스(nil · 빈 값 · 스킴)마다 나가는 클릭 · 노출 로그 · 이동. 프로젝트 고유 트래커 이름은
 #     플러그인에 박지 않고 env FZ_RISK_ANALYTICS_TOKENS(정규식 갈래)로 더한다.
 #   animation(F-134): 가역 전환이면 정 · 역재생 두 시간 프로파일이 생긴다 — 코드를 읽어서는 둘째가 보이지 않는다.
 #   content_access(F-083): 등급 · 연령 · 성인 · 보호자 — 미성년 보호 게이팅을 뒤집은 diff 가 risk 0 · 카테고리 0 이었다(`gradeCode` · `isGrade19`
-#     가 어느 패턴에도 안 걸렸다). Tier 를 올릴 근거는 없어(엔트리 — 과승격 억제 압력) 표지만 붙인다. ⛔ 게이팅을 **지우는** 것이 반전이라
+#     가 어느 패턴에도 안 걸렸다). 위험으로 셀 근거는 없어(엔트리 — 과다 판정 억제 압력) 표지만 붙인다. ⛔ 게이팅을 **지우는** 것이 반전이라
 #     이 축은 양방향(TWO_WAY_AXES)으로 센다. 낱말 시작에만 건다(_camel_word) — `upgrade` · `usage` · `generating` 안의 grade · age · rating 은
 #     낱말 중간이다. 프로젝트 고유 토큰(블러 · 블라인드 처리 이름 등)은 env FZ_RISK_CONTENT_ACCESS_TOKENS(정규식 갈래)로 더한다.
 
@@ -146,7 +146,7 @@ SINGLETON = re.compile(r"\bstatic\s+(?:let|var)\s+shared\b")
 #   · 타입 본문 깊이(들여쓰기 1~4칸)를 요구해 함수 내부(8칸+)를 거른다
 #   · `private(set)` 같은 괄호 modifier 를 허용한다
 # ⛔ 한계: 들여쓰기는 근사다. 한 줄에 몰아쓴 코드나 비표준 포매팅은 놓친다 —
-#    정확히 하려면 파싱이 필요하고, 이 스크립트의 목적(승격 신호)에는 과하다.
+#    정확히 하려면 파싱이 필요하고, 이 스크립트의 목적(위험 신호)에는 과하다.
 MUTABLE = re.compile(
     r"^[ \t]{1,4}(?:(?:private|internal|public|fileprivate|open)(?:\(set\))?[ \t]+)*"
     r"(?:static[ \t]+|class[ \t]+)?var[ \t]+\w"
@@ -154,11 +154,11 @@ MUTABLE = re.compile(
 
 
 # 위험 판정에서 제외할 파일 — 문서 변경은 런타임 위험이 아니다.
-#   README 에 "auth token" 이라 쓴 것이 Tier 를 올리면 안 된다.
+#   README 에 "auth token" 이라 쓴 것을 위험으로 세면 안 된다.
 DOC_SUFFIXES = (".md", ".markdown", ".txt", ".rst", ".adoc")
 
 # 실행 필요 표면(launch_surface) — 앱이 뜨는 경로를 바꾼 변경은 정적 리뷰만으로 놓친다(F-366: 루트 화면 교체 PR 의
-#   검은 화면은 신규 설치 1회 실행이면 보였다). ⛔ 위험(risk)과 다른 축이다 — Tier 를 올리지 않고 launch_smoke.py 가
+#   검은 화면은 신규 설치 1회 실행이면 보였다). ⛔ 위험(risk)과 다른 축이다 — launch_smoke.py 가
 #   smoke 를 돌릴지 정하는 입력이다. 그래서 risk 합계에 넣지 않는다.
 # 범용 진입점만 둔다(플랫폼별 실행 방법은 project-rules 의 launchSmoke 레코드가 준다). 추가 · 삭제 양쪽을 본다 —
 #   루트 화면 설정을 지우는 것도 실행 경로 변경이다. ⛔ 바뀐 hunk 의 문맥 줄 · hunk 머리도 본다 — 진입점 안에서 루트만
@@ -173,7 +173,7 @@ LAUNCH_FILES = re.compile(
     r"|Info\.plist|AndroidManifest\.xml|MainActivity\.(?:kt|java))$")
 
 # PR 테스트(pr_tests · F-580) — diff 가 더하거나 고친 테스트 파일. 작성자가 고정하려는 동작의 신호인데 아무도 돌리지 않았다(새 테스트 17건 중
-#   1건이 결정적으로 실패했는데 정적 렌즈 · GPT 독립 패스 · Curate 가 모두 통과시켰다). ⛔ 위험(risk)이 아니다 — Tier 를 올리지 않고
+#   1건이 결정적으로 실패했는데 정적 렌즈 · GPT 독립 패스 · Curate 가 모두 통과시켰다). ⛔ 위험(risk)이 아니다 —
 #   PR 테스트 실행 단계(modules/peer-review-tiers.md)가 무엇을 돌릴지 정하는 입력이다. 지운 테스트 파일은 돌릴 것이 없어 뺀다(추가 행 1줄 이상).
 TEST_PATH = re.compile(
     r"(?:^|/)(?:[^/]*Tests?|tests?|__tests__|specs?)/"                     # 테스트 폴더 — Tests/ · FooTests/ · test/ · __tests__/ · spec/
@@ -284,8 +284,7 @@ def scan(diff_text):
     # ⛔ **net-new** 만 위험으로 센다. 삭제 라인에 같은 신호가 같은 수만큼 있으면
     #    이 PR 이 만든 위험이 아니다 — 개명·이동에서 신호가 양쪽에 똑같이 나타난다.
     #    실측(한 개명 PR): `-@MainActor var isGiftWrapped` / `+@MainActor var includesGiftWrap`
-    #    같은 쌍이 여럿. 추가 라인만 보면 concurrency 위험 1건으로 세어 Tier 1 크기의 PR 이 Tier 2 로 올라간다
-    #    (agent 0콜 → 3콜). `risk_scan.py` 가 만들어진 이유(`Interactor` 오탐)와 같은 실패 클래스다.
+    #    같은 쌍이 여럿. 추가 라인만 보면 없는 concurrency 위험 1건으로 센다. `risk_scan.py` 가 만들어진 이유(`Interactor` 오탐)와 같은 실패 클래스다.
     # ⚠️ **증분 가치 미증명 (2026-08-26 실측)**: 토큰 단위가 카테고리 단위와 판정이 갈린 실제 PR 은
 #    **0/7** 이다. 구멍(`await`→`Task {`)은 합성 patch 로 찾았다(관측 N=0). 유지하는 이유는
 #    엄격히 더 정확하고 측정된 downside 가 없어서다 — **필요했다는 주장이 아니다.**
@@ -324,7 +323,7 @@ def scan(diff_text):
             "net_tokens": {t: v[0] - v[1] for t, v in exceeded.items()},
         }
         # ⛔ 저신뢰 토큰만으로 성립한 카테고리는 **같은 hunk** 의 고신뢰 토큰 동반을 요구한다.
-        #    samples 는 그대로 둔다 — 사람이 보고 판정할 근거는 남기고, 자동 승격만 막는다.
+        #    samples 는 그대로 둔다 — 사람이 보고 판정할 근거는 남기고, 위험으로 세는 것만 막는다.
         lo = LOW_CONFIDENCE.get(name)
         if lo and set(exceeded) <= lo:
             hi = HIGH_CONFIDENCE[name]

@@ -713,7 +713,7 @@ def swarm_slots(review: dict, base: pathlib.Path, issues: list, tier, sha: str) 
     받는다 — SKILL Curate 가 누락 · BLOCKED 카드를 질문으로 보낸다. refuted(반례)는 질문으로 돌려도 위반이다(상충 · refuted 뿐).
     판정은 이슈 id 와 covers 의 카드 id(후보 id) 어느 쪽 머리로 와도 그 이슈에 센다."""
     issues = list(issues or [])
-    if tier is None or tier < 2 or not issues:
+    if not review_brief.is_deep(tier) or not issues:
         return []
     cur = review.get("curate")
     files = cur.get("swarmFiles") if isinstance(cur, dict) else None
@@ -810,7 +810,7 @@ def suggestion_slots(issues: list, tier, gpt_pass=None, merged=(), base=None, ta
     Tier 1 challenger · none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는 옛 경로는 지금과 같다.
     GPT 가 찾은 카드의 게시 대안이 GPT 원문(병합본 후보 suggestion)과 다르면(Lead 가 더하거나 바꿈) by: lead 자기 확인을 받지 않는다 —
     by: gpt · swarm 이거나 crossModel 이 GPT 결과 파일 판정과 결속돼야 한다(F-899). 원문 칸이 없는 옛 병합본은 대조하지 않고 WARN."""
-    if tier is None or tier < 1 or (tier < 2 and gpt_pass != "independent"):
+    if tier is None or tier < 1 or (not review_brief.is_deep(tier) and gpt_pass != "independent"):
         return []
     out = []
     for i in issues:
@@ -841,7 +841,7 @@ def brief_slots(review: dict, base: pathlib.Path, tier, warn: list) -> list:
     """브리프 결속(brief_status · Tier ≥ 2 는 intent_echo_ok)과 판정 한계 보존(limits_preserved) — review_brief 의 공용 판정(C-4 · C-7)."""
     _, ok, reasons = review_brief.brief_status(base, tier)
     out = [] if ok else [f"브리프 결속 — {r}" for r in reasons]
-    if tier is not None and tier >= 2:
+    if review_brief.is_deep(tier):
         eok, er = review_brief.intent_echo_ok(base)
         out += [] if eok else [f"의도 글 결속 — {r}" for r in er]
     out += [f"판정 한계 보존 — {m}" for m in review_brief.limits_preserved(review, base)]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 Tier 가 요구하는 만큼 찼는가 (Gather 5.5 뒤 · Analyze 앞).
+r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 깊이가 요구하는 만큼 찼는가 (Gather 5.5 뒤 · Analyze 앞).
 
 왜: 저장된 피어 리뷰 33회 중 18회가 Tier 의 상시(✓) 근거를 하나 이상 빠뜨렸다(2026-11-05 실측 — Tier 1 의
 `old-new-pairs` · `base-patterns` 가 각 10회). 워커 tools 에서 외부 참조 그래프 도구를 걷어내는 결정(F-536)은 "Lead 가 슬롯
@@ -8,7 +8,8 @@ r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 Tier 가 요구�
 판정 (`<WORK_DIR>` 하나):
   ① Tier = `--tier N`(우선 — 재개 실행의 옛 tier.txt 를 믿지 않는다) · 없으면 `tier.txt` 를 읽는다(실측 6형식, 아래 TIER_FORMS).
      둘 다 없거나 tier.txt 안에서 값이 엇갈리면 판정 불가.
-  ② 요구 슬롯 = `modules/peer-review-tiers.md` § Tier-Adaptive Evidence 표에서 그 Tier 열이 ✓ 인 ID — 표를 파싱한다(목록을 여기 베끼지 않는다).
+  ② 요구 슬롯 = `modules/peer-review-tiers.md` § 근거 표에서 그 깊이의 열이 ✓ 인 ID — 표를 파싱한다(목록을 여기 베끼지 않는다).
+     열은 tier 2 이상 = `깊은 실행` · 그 밖 = `기본` 이다. 새 실행은 1 과 3 만 쓴다 — 0(Lead 단독) · 2(세 렌즈만)는 옛 폴더의 값이다.
      각 ID 는 `<id>.md`(루트) 또는 `evidence/<id>.md` 가 있거나, `evidence/skipped.md` 에 `- <id>: <사유>` 줄이 있어야 한다.
   ③ `evidence/tools.md` 첫 줄 = `Serena: active <path> @<sha> (languages: <목록>)` 또는 `[Serena 미사용 — <사유>]`.
      active 면 언어 목록이 비지 않아야 하고(빈 목록 = 언어 서버 미활성) `@sha` 가 `target.json` 의 `sha` 와 같은 커밋이어야 한다
@@ -185,7 +186,7 @@ def record_start(work: str, tier: int) -> None:
     새 실행이 아니다(다른 세션이 열었거나 오래 열린 시도는 기록기가 닫고 새로 연다). 기록기의 출력 · 실패는 stderr 로만 보낸다 — 검사기의 exit code 와 stdout 줄은 기록과 무관하다.
     """
     cmd = [sys.executable, "-B", RUN_METRICS, "start", "--skill", "fz-peer-review", "--work-dir", work, "--reuse-open"]
-    if tier >= 2:
+    if review_brief.is_deep(tier):
         cmd.append("--deep")
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
@@ -197,12 +198,12 @@ def record_start(work: str, tier: int) -> None:
 
 
 def required_slots(doc_path: str, tier: int):
-    """§ Tier-Adaptive Evidence 의 첫 표에서 `Tier <tier>` 열이 ✓ 인 ID 목록. 표를 못 찾으면 None."""
+    """§ 근거 표의 첫 표에서 그 깊이(tier 2 이상 = 깊은 실행 · 그 밖 = 기본) 열이 ✓ 인 ID 목록. 표를 못 찾으면 None."""
     try:
         text = open(doc_path, encoding="utf-8").read()
     except OSError:
         return None
-    start = text.find("## Tier-Adaptive Evidence")
+    start = text.find("## 근거 표")
     if start < 0:
         return None
     header, out = None, []
@@ -220,7 +221,7 @@ def required_slots(doc_path: str, tier: int):
             continue
         if set("".join(cells)) <= set("-: "):
             continue
-        col = f"Tier {tier}"
+        col = "깊은 실행" if review_brief.is_deep(tier) else "기본"
         if col not in header:
             return None
         out.append((cells[0].strip("`"), cells[header.index(col)]))
@@ -795,7 +796,7 @@ def check(work: str, tier_arg, doc_path: str = TIERS_DOC, profile: str = "peer-r
         print(f"  참고: tier.txt={file_tier} 와 --tier={tier_arg} 가 다르다 — --tier 를 쓴다")
     req = required_slots(doc_path, tier)
     if req is None:
-        log(f"UNRUN: {doc_path} 의 § Tier-Adaptive Evidence 표를 파싱하지 못했다")
+        log(f"UNRUN: {doc_path} 의 § 근거 표를 파싱하지 못했다")
         return UNRUN
 
     bad = []
@@ -845,8 +846,11 @@ def self_test() -> int:
     case("tier-forms-6", got == forms, got)
     case("tier-conflict-unrun", tier_from_text("tier=1\nTIER=2") is None)
 
-    real = required_slots(TIERS_DOC, 1)
-    case("table-tier1", real == ["requirements", "old-new-pairs", "base-behavior", "base-patterns"], real)
+    basic = ["requirements", "old-new-pairs", "base-behavior", "base-patterns"]
+    deep = basic + ["producer-consumer", "convention-samples", "caller-analysis", "semantic-mapping", "deletion-verification", "open-observations"]
+    real = [required_slots(TIERS_DOC, k) for k in range(4)]
+    case("table-basic", real[:2] == [basic, basic], real)
+    case("table-deep", real[2:] == [deep, deep], real)
 
     tail = " · context7 목록✓ · sc 목록✓ · seq 목록✓ · 스택 스킬 없음"   # 선택 도구 꼬리 — Serena 부분만 보는 셀은 정상 꼬리를 붙여 Serena 판정만 남긴다
     with tempfile.TemporaryDirectory() as t:
@@ -1135,7 +1139,7 @@ def self_test() -> int:
             d = os.path.join(t, name)
             os.makedirs(os.path.join(d, "evidence"))
             for i in required_slots(TIERS_DOC, tier) or []:
-                open(os.path.join(d, "evidence", f"{i}.md"), "w").write("x\n")
+                open(os.path.join(d, "evidence", f"{i}.md"), "w").write("## 호출\nx\n\n## 구현\nx\n" if i == "caller-analysis" else "x\n")
             open(os.path.join(d, "evidence", "tools.md"), "w").write(tools)
             if with_brief or (with_brief is None and tier >= 2):
                 brief(d)
@@ -1212,10 +1216,10 @@ def self_test() -> int:
         case("record-quiet-stdout-exit", ok_run[0] == bad_run[0] == OK and ok_run[1] == bad_run[1] and "RUN" not in ok_run[1]
              and "RUN_METRICS_UNAVAILABLE" in bad_run[2], (ok_run[0], bad_run[0], ok_run[1][-80:], bad_run[2][-120:]))
 
-        # F-105 — Lead 미판정 관찰 슬롯: 표의 Tier 2/3 ✓ 가 실제 요구 슬롯이 된다(Tier 0/1 은 ⊕ — 요구하지 않는다)
+        # F-105 — Lead 미판정 관찰 슬롯: 표의 깊은 실행 ✓ 가 실제 요구 슬롯이 된다(기본은 ⊕ — 요구하지 않는다)
         d = slots("oo-miss", tier=2)
         oo = os.path.join(d, "evidence", "open-observations.md")
-        if os.path.exists(oo):   # 표가 Tier 2 에 ✓ 를 두지 않으면 slots() 가 만들지 않는다 — 그때 셀은 예외가 아니라 FAIL 로 끝난다
+        if os.path.exists(oo):   # 표가 깊은 실행에 ✓ 를 두지 않으면 slots() 가 만들지 않는다 — 그때 셀은 예외가 아니라 FAIL 로 끝난다
             os.remove(oo)
         got = {"req": tuple("open-observations" in (required_slots(TIERS_DOC, k) or []) for k in range(4)), "miss": check(d, 2)}
         open(os.path.join(d, "evidence", "skipped.md"), "w").write("- open-observations: 미판정 관찰 없음\n")

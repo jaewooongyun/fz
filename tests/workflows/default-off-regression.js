@@ -7,7 +7,7 @@
 //   레지스트리는 tests/workflows/default-arms.js 가 재사용한다(require — 실행부는 직접 실행할 때만 돈다).
 //
 // ⛔ 비교 대상은 **콜 입력**(label · prompt · schema · model · effort · agentType)이다. 반환값은 비교하지 않는다 —
-//    R-A 가 peer-review Tier 2 반환의 완주 수 계산을 고쳤다(프롬프트·스키마는 그대로). 반환까지 비교하면 그 수정이 회귀로 보인다.
+//    R-A 가 peer-review 옛 얕은 경로 반환의 완주 수 계산을 고쳤다(프롬프트·스키마는 그대로). 반환까지 비교하면 그 수정이 회귀로 보인다.
 //    하네스의 calls 는 스키마를 불리언으로만 남기므로 responder 가 opts.schema 를 직렬화해 잡는다.
 // ⛔ 기준 소스(앞이 이긴다 — resolveBase, effort-arg.js 도 이것을 쓴다): env FZ_REGRESSION_BASE_TREE 의 workflows/<wf>.js
 //    → env FZ_REGRESSION_BASE_SHA 의 이 저장소 이력 `git show <sha>:workflows/<wf>.js`(부르는 쪽 GIT_DIR 등 · 설정 주입을 지우고 부른다 —
@@ -29,7 +29,6 @@
 //    health-check 러너는 env 를 비우지 않고 부른다 — 호출자 env 를 그대로 물려받는다. 그래서 전용 이름만 읽는다: 범용 FZ_BASE_TREE · FZ_BASE_SHA 는
 //    A/B 기준 arm · 게이트 환경이 다른 뜻으로 내보낸다(F-363). 새 이름 없이 옛 이름만 있으면 WARN 줄을 내고 고정본으로 돈다.
 // ⛔ 옵션마다 세 가지를 본다: 미지정 == 기준(defaultOn 이면 미지정 == 켬) · false == 기준 · true != 기준(옵션이 실제로 배선돼 있다 — 헛돌이 방어).
-//    옵션이 닿지 않는 경로(예: Stage 2 가 없는 Tier 2 미발화)에서는 셋째를 true == 기준 으로 본다 — 옵션이 엉뚱한 경로로 새지 않는다.
 // 인자: --option NAME(여러 번) · --all-rb-options · 인자 없음 = 등록된 옵션 전부(health-check 러너가 인자 없이 돈다).
 'use strict'
 const crypto = require('crypto')
@@ -51,9 +50,9 @@ const PEER_ON = ['peer-review']
 const OPTIONS = {
   craftAxes: { workflows: ['peer-review'], on: { craftAxes: true }, off: { craftAxes: false }, defaultOn: PEER_ON },
   crossRequiredFields: { workflows: ['peer-review'], on: { crossRequiredFields: true }, off: { crossRequiredFields: false },
-    defaultOn: PEER_ON, applies: sc => sc.stage2 },   // Stage 2 교차 프롬프트에만 닿는다
+    defaultOn: PEER_ON },   // Stage 2 교차 프롬프트에만 닿는다
   // 렌즈 에이전트가 미리 올리는 스킬(arch-critic · code-auditor)의 '자체 confidence 80% 미만이면 보고하지 않는다' 는 [후보 보존] 문장에만
-  //   풀린다. OVERRIDE 문장이 모든 콜에 있어 applies 가 없다
+  //   풀린다. OVERRIDE 문장은 모든 콜에 있다
   preserveLowConfidence: { workflows: ['peer-review'], on: { preserveLowConfidence: true }, off: { preserveLowConfidence: false },
     defaultOn: PEER_ON },
   // 이슈 항목 스키마에 oracle(판별 방법) 필수 필드(F-072). 프롬프트는 그대로, 스키마 사본만 바뀐다
@@ -64,28 +63,26 @@ const OPTIONS = {
   judgmentSlots: { workflows: ['peer-review'], on: { judgmentSlots: true }, off: { judgmentSlots: false }, defaultOn: PEER_ON },
   // 교차 delta — 콜 수는 그대로, Stage 2 교차의 스키마 · 프롬프트만 바뀐다(동치는 tests/workflows/cross-delta-arm.js)
   crossOutput: { workflows: ['peer-review'], on: { crossOutput: 'delta' }, off: { crossOutput: 'full' },
-    defaultOn: PEER_ON, applies: sc => sc.stage2 },
-  // S19 — 점검 카탈로그 적용 결과 칸. Tier 3 의 counter 에만 닿는다
+    defaultOn: PEER_ON },
+  // S19 — 점검 카탈로그 적용 결과 칸. counter 에만 닿는다
   catalogHits: { workflows: ['peer-review'], on: { catalogHits: true }, off: { catalogHits: false },
-    defaultOn: PEER_ON, applies: sc => !sc.name.startsWith('Tier 2') },
+    defaultOn: PEER_ON },
 }
 
 const BASE_ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도', structuralContext: '합성 구조 축 브리프' }
-// 경로가 다른 시나리오 — peer-review 는 Tier 2(트리거 미발화 · 발화)와 Tier 3 을 다 탄다
+// 경로가 다른 시나리오 — peer-review 는 하나다. ⛔ deep 은 기준 고정본이 6콜 경로로 가게 하는 인자다(지금 스크립트는 읽지 않는다 — 없을 때의 6콜은 target-arch-arch-lens.js)
 const SCENARIOS = {
   'peer-review': [
-    { name: 'Tier 2 · 트리거 미발화', args: {}, fire: false, stage2: false },
-    { name: 'Tier 2 · 트리거 발화', args: {}, fire: true, stage2: true },
-    { name: 'Tier 3 · deep', args: { deep: true }, fire: true, stage2: true },
+    { name: '깊은 실행', args: { deep: true } },
   ],
 }
 
-function responses(fire) {
+function responses() {
   const major = { id: 'Q1', file: 'a.swift', line_range: '10-12', severity: 'major', perspective: 'p', discoveryAxis: 'code_quality',
     origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
   return {
     'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
-    'stage1-quality': { issues: fire ? [major] : [], strengths: [], overall_assessment: 'o' },
+    'stage1-quality': { issues: [major], strengths: [], overall_assessment: 'o' },
     'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
     'stage2-arch-on-peers': { adjustments: [], additions: [] },
     'stage2-quality-on-peers': { adjustments: [], additions: [] },
@@ -95,7 +92,7 @@ function responses(fire) {
 
 async function callsOf(file, wf, scenario, extraArgs) {
   const calls = []
-  const table = responses(scenario.fire)
+  const table = responses()
   await run(file, {
     args: Object.assign({}, BASE_ARGS, scenario.args, extraArgs),
     responder: (prompt, opts) => {
@@ -598,13 +595,11 @@ if (require.main === module) (async () => {
           const off = await callsOf(work, wf, sc, opt.off)
           const on = await callsOf(work, wf, sc, opt.on)
           const tag = `${name} · ${wf} · ${sc.name}`
-          const reaches = !opt.applies || opt.applies(sc)
           if ((opt.defaultOn || []).includes(wf)) {
             // 기본 on — 같은 워크플로의 다른 기본 on 옵션도 켜져 있어, 이 옵션 하나만 끈 결과는 기준이 아니다.
             //   그래서 옵션마다는 '미지정 == 켬' 과 '끔 != 켬'(배선)을 보고, 롤백(기본 on 을 전부 끔 == 기준)은 경로마다 1회 아래에서 본다
             check(`${tag}: 미지정 == ${JSON.stringify(opt.on)}(기본 on) — 콜 ${on.length}개`, on.length > 0 && firstDiff(unset, on) === null, firstDiff(unset, on) || '콜 0개')
-            if (reaches) check(`${tag}: ${JSON.stringify(opt.off)} != 켬(옵션이 배선돼 있다)`, firstDiff(off, on) !== null, '꺼도 콜 입력이 같다 — 헛돌이')
-            else check(`${tag}: ${JSON.stringify(opt.off)} == 켬(이 경로에는 옵션이 닿지 않는다)`, firstDiff(off, on) === null, firstDiff(off, on))
+            check(`${tag}: ${JSON.stringify(opt.off)} != 켬(옵션이 배선돼 있다)`, firstDiff(off, on) !== null, '꺼도 콜 입력이 같다 — 헛돌이')
             const key = `${wf}|${sc.name}`
             if (!rolledBack.has(key)) {
               rolledBack.add(key)
@@ -617,7 +612,7 @@ if (require.main === module) (async () => {
               // 끄는 값을 잘못 쓰면 조용히 기본(on)으로 읽히지 않는다 — fallback(args invalid) · 콜 0 (리뷰 F8 — 옛 판은 오타를 on 으로 읽었다)
               const v = Object.values(opt.on)[0]
               const typo = { [name]: typeof v === 'boolean' ? 'off' : String(v).toUpperCase() }
-              const table = responses(sc.fire), seen = []
+              const table = responses(), seen = []
               const r = (await run(work, { args: Object.assign({}, BASE_ARGS, sc.args, typo),
                 responder: (p, o) => { seen.push(o.label); return table[o.label] ? JSON.parse(JSON.stringify(table[o.label])) : null } })).result
               check(`${name} · ${wf}: 모르는 값 ${JSON.stringify(typo)} → fallback(args invalid) · 콜 0`,
@@ -630,8 +625,7 @@ if (require.main === module) (async () => {
           } else {
             check(`${tag}: 미지정 == 기준(${bases[wf].from}) — 콜 ${base.length}개`, base.length > 0 && firstDiff(unset, base) === null, firstDiff(unset, base) || '콜 0개')
             check(`${tag}: ${JSON.stringify(opt.off)} == 기준`, firstDiff(off, base) === null, firstDiff(off, base))
-            if (reaches) check(`${tag}: ${JSON.stringify(opt.on)} != 기준(옵션이 배선돼 있다)`, firstDiff(on, base) !== null, '켜도 콜 입력이 같다 — 헛돌이')
-            else check(`${tag}: ${JSON.stringify(opt.on)} == 기준(이 경로에는 옵션이 닿지 않는다)`, firstDiff(on, base) === null, firstDiff(on, base))
+            check(`${tag}: ${JSON.stringify(opt.on)} != 기준(옵션이 배선돼 있다)`, firstDiff(on, base) !== null, '켜도 콜 입력이 같다 — 헛돌이')
           }
           check(`${tag}: ${JSON.stringify(opt.on)} 의 콜 구성(label 다중집합) == 기준`, on.length > 0 && labels(on) === labels(base), `켬 ${labels(on)} · 기준 ${labels(base)}`)
         }

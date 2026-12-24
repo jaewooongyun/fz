@@ -286,7 +286,7 @@ def self_test() -> int:
             ("독립 플랜", "skills/fz-plan/SKILL.md", "### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)\n", "modules/g.md",
              "| /fz-plan | 1a → independent-plan (기본) |\nfz-plan 의 워커는 full 에서만 뜬다\n",
              "fz-plan 의 GPT 독립 플랜은 full 에서만 돈다\nfz-plan 의 독립 첫 패스는 full 에서만 돈다\nfz-plan 은 full 에서 기본으로 쓴다(`--no-gpt-independent` 로 끈다)\n"),
-            ("호출 수", "workflows/peer-review.js", "//   budget 가드: 해당 없음 — Tier 2 는 3 또는 5 · Tier 3 은 6 call\n", "docs/architecture.md",
+            ("호출 수", "workflows/peer-review.js", "//   budget 가드: 해당 없음 — 6 call (가변 fan-out 없음)\n", "docs/architecture.md",
              "| peer-review.js | 병렬 → 교차 |\n판 0.67.2 · 콜드 스타트\n",
              "| peer-review.js | 병렬 → 교차 (3 or 6-call) |\n(5 calls)\n호출 5회\n6콜\n3~6 agent call\n6 call이다\n"),
             ("Impact Scan", "modules/plan-deep-planning.md", "아래 단계(a~g)를 수행한다:\n", "workflows/w.js",

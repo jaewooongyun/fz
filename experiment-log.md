@@ -520,7 +520,7 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 > 등록: EXP-5.9
 
 > ⛔ `§5.7` freeze 와 `§5.8` ①~⑤ 는 불가침 — 본 절은 **신설만** 이다(`§5.8` 신설 선례 계승).
-> 측정 계약: `modules/peer-review-tiers.md` § 수집 축소의 검증 계약(ablation) 준용 — 같은 입력 2회(전량 control + 변형), 사전등록 기준, 사후 변경 금지.
+> 측정 계약: `docs/rationale/peer-review-tiers.rationale.md` § 수집 축소의 검증 계약(ablation) 준용 — 같은 입력 2회(전량 control + 변형), 사전등록 기준, 사후 변경 금지.
 > ⛔ **S8a(모델)와 S8b(구조)를 분리 평가한다** (GPT verify #4·#13): 한 번에 바꾸면 어느 것이 효과인지 갈리지 않는다. S8b 는 (i) S3 CC 제거와 (ii) S5→fresh-context refute 교체를 **다시 분리**한다.
 > ⛔ "최종 생존 0" 은 무가치의 증거가 아니다 — 통합 단계 유실일 수 있다. must-fix **개수**가 같아도 고유 발견이 바뀔 수 있으므로 독립 채점자가 **동일성·정확성·축 커버리지**를 판정한다.
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
@@ -573,9 +573,9 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 - ⛔ **증거 부재 = 위반**: `input` 의 `--plugin-root`·`--plugin-source`, `collect` 의 `--input-json`·`--state-end` 는 필수 인자다. "있으면 대조" 는 fail-open 이다 — 증거를 안 주면 그 검사가 조용히 빠진다(GPT 검토 3라운드, F-317).
 
 ### 3. 사람 대기 회피 (입력 설계)
-- 작업 폴더: 티켓 패턴이 있으면 질문 없이 `{PROJECT_ROOT}/{TICKET}/` 를 만든다 → 저장소에 `hotfix/ABT-1001-<이름>` 브랜치(= feature 커밋)를 만들어 checkout 한다. `hotfix/*` 는 base=main 으로 gather·Tier·GPT review 세 곳이 모두 질문 없이 풀린다.
+- 작업 폴더: 티켓 패턴이 있으면 질문 없이 `{PROJECT_ROOT}/{TICKET}/` 를 만든다 → 저장소에 `hotfix/ABT-1001-<이름>` 브랜치(= feature 커밋)를 만들어 checkout 한다. `hotfix/*` 는 base=main 으로 gather·GPT review 가 모두 질문 없이 풀린다.
 - fz-review: fixture 지침에 `## Build` 절(빌드 대상 없음)을 둔다 — 없으면 빌드 명령을 묻는다. 최종 산출물 = `{WORK_DIR}/review/self-review.md`.
-- fz-peer-review: `--tier 3` 고정(작은 diff 는 Tier 0 으로 떨어져 Workflow·GPT 를 부르지 않는다). 슬래시 명령을 그대로 프롬프트로 준다. `--post` 는 쓰지 않는다.
+- fz-peer-review: `--deep` 고정(기본 실행은 Workflow 를 부르지 않는다). 슬래시 명령을 그대로 프롬프트로 준다. `--post` 는 쓰지 않는다.
 - fz-plan: plan-final.md 는 Gate 2 승인 뒤에만 쓴다 → **표준 승인 턴** 1회를 같은 세션에 보낸다(같은 프로세스의 stdin — 첫 턴이 유휴가 된 뒤, §1): "Gate 2 승인·확정 — 추가 질문 없이 plan-final.md 를 기록해줘". wall 은 plan-final.md 기록에서 끝난다. 두 arm 이 같은 문구를 쓴다. 요구사항에서 리팩토링 어휘를 뺀다(추가 질문 트리거).
 
 ### 4. 순서 (교차)
@@ -588,7 +588,7 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 - **wall_gpt** = GPT 래퍼 기동 → 완료. 성공은 **GATE-PASS 증거**로만 인정한다 — 백그라운드면 알림의 상태·종료 코드 + 작업 출력 파일의 GATE-PASS, 포그라운드면 도구 결과의 GATE-PASS(래퍼는 비지 않은 출력을 확인한 뒤에만 찍는다), 출력 경로를 풀 수 있으면 그 파일도 비어 있지 않아야 한다. 실행 위치에서 래퍼를 부른 명령만 호출로 센다(검색·읽기는 제외). 성공한 호출마다 **자기** 배너(model·reasoning effort)를 1:1 로 붙인다 — 출력 경로의 `.stream.log`, 변수 경로면 그 호출의 시간창 안 로그 하나. 연결되지 않은 성공 호출이 있으면 AC-1 판정 불가로 무효, 실패한 호출이 하나라도 있으면 무효다. 묶음 비교에서 GPT effort 는 Lead 가 `--effort` 를 **명시하지 않은** 호출끼리만 맞춘다 — 명시 플래그는 측정 대상의 행동이고, 기본값 effort 가 다르면 환경 차이로 무효다(F-333). 변수 경로로 호출한 run 은 `collect --gpt-log-dir <run 폴더>` 를 준다.
 
 ### 6. 완주 오라클 (AC-5)
-- 주 오라클: Workflow 반환의 `metrics.agentCalls` = 하네스 `agentCount`(알림 결과가 온전해도 output-file 이 있으면 함께 대조) = Workflow 폴더 agent 수 = journal started 수 = journal result 수 · `mode:'workflow'` · nullCount·fallbackCount 0(필드가 없으면 0 으로 읽지 않고 미완주) · 빈·실패 결과(`ok:false`·`error`) 0 · 실행 모드별 필수 stage 전부(peer-review 는 Stage 2 발화 시 R2, Tier 3 이면 R3 까지) · `stagesCompleted` 기대값(fz-plan 2 · fz-review 3(조건부 Stage 2 미발화면 2) · peer-review Tier 3 이면 3 · Tier 2 는 Stage 2 여부로 2/1). 수동 교차는 `python3 scripts/fz_wf_metrics.py --wf <runId> --expect-agents <agentCalls>` 가 COMPLETE 를 내는지로 한다.
+- 주 오라클: Workflow 반환의 `metrics.agentCalls` = 하네스 `agentCount`(알림 결과가 온전해도 output-file 이 있으면 함께 대조) = Workflow 폴더 agent 수 = journal started 수 = journal result 수 · `mode:'workflow'` · nullCount·fallbackCount 0(필드가 없으면 0 으로 읽지 않고 미완주) · 빈·실패 결과(`ok:false`·`error`) 0 · 실행 모드별 필수 stage 전부(peer-review 는 R3 까지) · `stagesCompleted` 기대값(fz-plan 2 · fz-review 3(조건부 Stage 2 미발화면 2) · peer-review 깊은 실행 3). 수동 교차는 `python3 scripts/fz_wf_metrics.py --wf <runId> --expect-agents <agentCalls>` 가 COMPLETE 를 내는지로 한다.
 - 완료 알림의 `<result>` 는 8,000자에서 잘린다(실측) — collect 는 `<output-file>`(하네스 래퍼 JSON)을 읽고 원장 옆 `evidence/` 에 같은 파일명으로 사본을 남긴다(`/tmp` 는 지워질 수 있다). 러너가 run 직후 tasks 폴더를 복사했으면 `collect --tasks-dir` 로 준다.
 - 대체 오라클(반환을 못 읽은 경우): journal started = result = agent 수 + 필수 stage 전부. 어느 오라클을 썼는지 `wf.runs[].oracle` 에 남는다. ⛔ peer-review 는 실행 모드(tier·Stage 2)를 반환으로만 알 수 있어 대체 오라클을 쓰지 않는다(미완주). 알림의 반환과 하네스 래퍼의 반환이 둘 다 있는데 다르면 미완주다. JSON 문자열로 기록된 journal 결과의 오류(`ok:false`·`error`)도 실패로 센다.
 - 미완주 run 은 **0건이 아니라 무효**다 — 비교에서 빼고, 남은 유효 run 이 모자라면 FAIL 이다. 공백뿐인 산출물도 미완주다.

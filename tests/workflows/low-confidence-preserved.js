@@ -16,11 +16,6 @@ const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
 const WF = path.join(ROOT, 'workflows', 'peer-review.js')
 const FILTER = /80 미만 미보고|confidence 80 미만은 보고하지|confidence < 80 → 보고하지|confidence 80% 미만이면 보고하지/
 const MARK = '[후보 보존]'
-const SCENARIOS = [
-  { name: 'Tier 2 · 트리거 미발화', args: {}, fire: false },
-  { name: 'Tier 2 · 트리거 발화', args: {}, fire: true },
-  { name: 'Tier 3 · deep', args: { deep: true }, fire: true },
-]
 // 렌즈가 읽는 문서 — 미리 올라가는 스킬 둘 · Lead 절차 모듈 · 렌즈 에이전트 정의. min 은 검사기가 적어도 잡아야 하는 수(0건은 측정 실패)
 const DOCS = [
   { file: 'skills/arch-critic/SKILL.md', min: 2 },
@@ -31,20 +26,20 @@ const DOCS = [
 
 const LOW = { id: 'Q7', file: 'b.swift', line_range: '3-4', severity: 'minor', perspective: 'p', discoveryAxis: 'code_quality',
   origin: 'regression', description: 'd', evidence: 'e', confidence: 40 }
-function responses(fire) {
+function responses() {
   const major = { ...LOW, id: 'Q1', file: 'a.swift', line_range: '10-12', severity: 'major', confidence: 90 }   // 단독 major — Stage 2 가 돈다
   return {
     'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
-    'stage1-quality': { issues: fire ? [major, LOW] : [LOW], strengths: [], overall_assessment: 'o' },
+    'stage1-quality': { issues: [major, LOW], strengths: [], overall_assessment: 'o' },
     'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
     'stage2-arch-on-peers': { adjustments: [], additions: [] },
     'stage2-quality-on-peers': { adjustments: [], additions: [] },
     'stage3-counter': { challenges: [], missedIssues: [] },
   }
 }
-async function capture(args, fire) {
+async function capture(args) {
   const calls = []
-  const table = responses(fire)
+  const table = responses()
   const { result } = await run(WF, { args: Object.assign({ diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }, args), responder: (prompt, opts) => {
     calls.push({ label: opts.label, prompt, schema: JSON.stringify(opts.schema || null) })
     return table[opts.label] ? JSON.parse(JSON.stringify(table[opts.label])) : null
@@ -72,24 +67,22 @@ function check(name, cond, got) {
 }
 
 ;(async () => {
-  for (const sc of SCENARIOS) {
-    const on = await capture(Object.assign({ preserveLowConfidence: true }, sc.args), sc.fire)
-    const tag = `${sc.name} · preserveLowConfidence`
-    const leaked = on.calls.filter(c => FILTER.test(c.prompt) || FILTER.test(c.schema))
-    check(`${tag}: 콜 ${on.calls.length}개 프롬프트·스키마에 조기 필터 문구가 없다`, on.calls.length > 0 && leaked.length === 0,
-      leaked.map(c => c.label).join(',') || '콜 0개')
-    const unmarked = on.calls.filter(c => !c.prompt.includes(MARK))
-    check(`${tag}: 모든 콜 프롬프트에 ${MARK} 문장이 있다`, on.calls.length > 0 && unmarked.length === 0, unmarked.map(c => c.label).join(','))
-    const kept = on.result && Array.isArray(on.result.issues) ? on.result.issues.find(f => f.id === 'Q:Q7') : null
-    check(`${tag}: confidence 40 후보가 반환 issues 에 값 그대로 남는다`, !!kept && kept.confidence === 40,
-      kept ? `confidence ${kept.confidence}` : '반환에 없다')
+  const on = await capture({ preserveLowConfidence: true })
+  const tag = 'preserveLowConfidence'
+  const leaked = on.calls.filter(c => FILTER.test(c.prompt) || FILTER.test(c.schema))
+  check(`${tag}: 콜 ${on.calls.length}개 프롬프트·스키마에 조기 필터 문구가 없다`, on.calls.length > 0 && leaked.length === 0,
+    leaked.map(c => c.label).join(',') || '콜 0개')
+  const unmarked = on.calls.filter(c => !c.prompt.includes(MARK))
+  check(`${tag}: 모든 콜 프롬프트에 ${MARK} 문장이 있다`, on.calls.length > 0 && unmarked.length === 0, unmarked.map(c => c.label).join(','))
+  const kept = on.result && Array.isArray(on.result.issues) ? on.result.issues.find(f => f.id === 'Q:Q7') : null
+  check(`${tag}: confidence 40 후보가 반환 issues 에 값 그대로 남는다`, !!kept && kept.confidence === 40,
+    kept ? `confidence ${kept.confidence}` : '반환에 없다')
 
-    const off = await capture(Object.assign({ preserveLowConfidence: false }, sc.args), sc.fire)   // ⛔ peer-review 는 기본 on(v4.42.0) — 끈 경로는 명시
-    const lost = off.calls.filter(c => !FILTER.test(c.prompt))
-    check(`${sc.name} · 옵션 false: 모든 콜 프롬프트에 기존 조기 필터가 남아 있다(끈 경로 = 옛 기본)`, off.calls.length > 0 && lost.length === 0,
-      lost.map(c => c.label).join(',') || '콜 0개')
-    check(`${sc.name}: 켠 실행과 끈 실행의 콜 구성(label 다중집합)이 같다`, labels(on.calls) === labels(off.calls), `켬 ${labels(on.calls)} · 끔 ${labels(off.calls)}`)
-  }
+  const off = await capture({ preserveLowConfidence: false })   // ⛔ peer-review 는 기본 on(v4.42.0) — 끈 경로는 명시
+  const lost = off.calls.filter(c => !FILTER.test(c.prompt))
+  check(`옵션 false: 모든 콜 프롬프트에 기존 조기 필터가 남아 있다(끈 경로 = 옛 기본)`, off.calls.length > 0 && lost.length === 0,
+    lost.map(c => c.label).join(',') || '콜 0개')
+  check(`켠 실행과 끈 실행의 콜 구성(label 다중집합)이 같다`, labels(on.calls) === labels(off.calls), `켬 ${labels(on.calls)} · 끔 ${labels(off.calls)}`)
 
   for (const d of DOCS) {
     const f = path.join(ROOT, d.file)

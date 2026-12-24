@@ -1,5 +1,5 @@
 // 목표 구조 선례 줄 · inputEcho (G2 · C-11) — workflows/peer-review.js 를 가짜 런타임(tests/lib/wf_harness.js)에서 통째로 돌려
-//   **실제 콜 입력과 반환**을 본다. 경로 셋(Tier 2 미발화 · Tier 2 교차 발화 · Tier 3)마다:
+//   **실제 콜 입력과 반환**을 본다. 지적이 없을 때와 단독 major 가 있을 때 모두 끝까지 돈다. 경우마다:
 //   ① intentContext 에 `## 목표 구조` 제목 줄이 있으면 선례 우선순위 줄이 stage1-arch 프롬프트에만 한 번 들어간다
 //   ② 그 밖 콜(Stage 1 quality · correctness · Stage 2 교차 · Stage 3 counter)은 의도 글만 바꿔 끼우면 절 없는 실행과 프롬프트 · 스키마가 바이트 같다
 //   ③ stage1-arch 는 의도 글을 바꿔 끼우고 그 줄을 빼면 절 없는 실행과 바이트 같다 — 절이 없으면 어느 콜에도 줄이 없다
@@ -61,15 +61,12 @@ function responder(calls, archIssues) {
     return table[opts.label] ? JSON.parse(JSON.stringify(table[opts.label])) : null
   }
 }
-// 경로 셋 — 단독 major(위치 있음)가 Tier 2 교차를 발화시킨다(workflows/peer-review.js stage2Trigger)
-const SCENARIOS = [
-  { name: 'tier2-미발화', args: {}, archIssues: [], tier: 2, stage2: false, calls: 3 },
-  { name: 'tier2-교차', args: {}, archIssues: [MAJOR], tier: 2, stage2: true, calls: 5 },
-  { name: 'tier3', args: { deep: true }, archIssues: [], tier: 3, stage2: true, calls: 6 },
-]
+// 지적 유무와 상관없이 6콜이다 — 얕게 끝나는 길이 되살아나면 path 셀이 FAIL 한다
+const CALLS = 6
+const SCENARIOS = [{ name: '지적-없음', archIssues: [] }, { name: '단독-major', archIssues: [MAJOR] }]
 async function capture(sc, intent) {
   const calls = []
-  const r = await run(WF, { args: Object.assign({ diffPath: '/tmp/diff.patch', intentContext: intent }, sc.args),
+  const r = await run(WF, { args: { diffPath: '/tmp/diff.patch', intentContext: intent },
     responder: responder(calls, JSON.parse(JSON.stringify(sc.archIssues))) })
   return { calls, result: r.result }
 }
@@ -90,8 +87,8 @@ function targetHVerdicts(texts) {
     const no = await capture(sc, NO)
     const yes = await capture(sc, WITH)
     // ── 경로 — 이 시나리오가 의도한 경로를 실제로 탔는가(빈 콜 목록의 every 는 참이다) ──
-    const pathOk = r => r.result && r.result.mode === 'workflow' && r.result.tier === sc.tier && r.result.stage2Ran === sc.stage2 && r.calls.length === sc.calls
-    check(`path-${sc.name} — tier ${sc.tier} · stage2Ran ${sc.stage2} · 콜 ${sc.calls}(절 있음 · 없음 둘 다)`, pathOk(no) && pathOk(yes) && labels(no.calls) === labels(yes.calls),
+    const pathOk = r => r.result && r.result.mode === 'workflow' && r.result.tier === 3 && r.result.stage2Ran && r.result.stage3Ran && r.calls.length === CALLS
+    check(`path-${sc.name} — tier 3 · 교차와 반론이 돌고 콜 ${CALLS}(절 있음 · 없음 둘 다)`, pathOk(no) && pathOk(yes) && labels(no.calls) === labels(yes.calls),
       JSON.stringify([no, yes].map(r => ({ mode: r.result && r.result.mode, tier: r.result && r.result.tier, stage2Ran: r.result && r.result.stage2Ran, calls: labels(r.calls) }))))
     // ── ① 목표 절 → stage1-arch 에만 한 번 ──
     const placed = yes.calls.map(c => `${c.label}:${count(c.prompt, TAG)}`)
@@ -120,8 +117,8 @@ function targetHVerdicts(texts) {
   }
 
   // ── 선례 줄 내용 — ① 참조 모듈 → ② 최근 추가 → ③ 전체 다수는 기준 아님 순서 · 레거시는 선례 아님 ──
-  const t2 = await capture(SCENARIOS[0], WITH)
-  const line = lineOf((t2.calls.find(c => c.label === 'stage1-arch') || { prompt: '' }).prompt)
+  const r0 = await capture(SCENARIOS[0], WITH)
+  const line = lineOf((r0.calls.find(c => c.label === 'stage1-arch') || { prompt: '' }).prompt)
   const order = ['선례 우선순위', '참조 모듈', '최근 추가', '저장소 전체 다수는 기준이 아니다'].map(w => line.indexOf(w))
   check('arch-line-precedence-order — 선례 우선순위: 목표 닻 참조 모듈 → 최근 추가 → 전체 다수는 기준 아님 · 레거시 경로는 선례 아님',
     order.every(i => i >= 0) && order.every((i, k) => k === 0 || order[k - 1] < i) && line.includes('레거시') && line.includes('선례가 아니다'),
@@ -136,7 +133,7 @@ function targetHVerdicts(texts) {
     const r = await capture(SCENARIOS[0], text)
     const got = r.calls.some(c => c.prompt.includes(TAG))
     check(`section-detect-${i + 1} ${names[i]} — 선례 줄 ${want ? '있음' : '없음'} · review_brief parse_target 과 같다`,
-      r.calls.length === 3 && got === want && Array.isArray(py) && py[i] === want, `워크플로 ${got} · TARGET_H ${Array.isArray(py) ? py[i] : '?'} · 기대 ${want}`)
+      r.calls.length === CALLS && got === want && Array.isArray(py) && py[i] === want, `워크플로 ${got} · TARGET_H ${Array.isArray(py) ? py[i] : '?'} · 기대 ${want}`)
   }
 
   console.log(`\n목표 구조 선례 줄 · inputEcho ${fail ? '실패 ' + fail + '건' : '전건 통과'} (대상 ${path.relative(process.cwd(), ROOT) || '.'})`)

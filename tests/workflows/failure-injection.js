@@ -1,6 +1,6 @@
 // 실패 주입 A — 기존 워크플로의 렌즈별 null 이 "완주" 로 보고되지 않는다 (S24a).
 //
-// 대상: peer-review(Tier 2·3). 나머지 워크플로는 throw 셀만 둔다.
+// 대상: peer-review. 나머지 워크플로는 throw 셀만 둔다.
 // 셀마다 워커 하나를 죽이고(가짜 런타임에서 null 반환) 두 가지를 본다.
 //   ① 완주로 계산되지 않는다 — metrics.stagesCompleted < 그 경로의 완주 기준, 또는 mode:'fallback'
 //   ② 해당 신호가 나온다 — 워크플로가 결손을 알리는 필드(nullCount · reviews)
@@ -19,7 +19,7 @@
 //   끝에 'throw≡null 동치 N쌍 · 워크플로 W개' 를 찍는다.
 // 재시도 회복 셀: 병렬 재시도 래퍼(peer-review Stage 1)에서 같은 label 의 첫 호출만 null 이면
 //   nullCount 0(잔존 null) · agentCalls = 대조 + 1 · 완주 기준 도달 · 재시도 성공 로그. 재시도도 null 이면 nullCount 1 · 완주 아님.
-//   대상: peer-review Tier 2(Lite) 의 stage1-arch · stage1-quality · stage1-correctness.
+//   대상: peer-review 의 stage1-arch · stage1-quality · stage1-correctness.
 // ⛔ 스크립트를 통째로 돌린다(tests/lib/wf_harness.js). 워커 응답은 label 로 고른 최소 객체다.
 //   런처 · 병합 · divergence 가 실패한 GPT 산출로 판정을 만들지 않는지는 tests/fixtures/gpt/failure-injection/run.sh --scope launcher 가 본다.
 // 응답 표(RESP · responder)는 tests/workflows/stack-skill-channel.js 가 재사용한다(require — 실행부는 직접 실행할 때만 돈다).
@@ -65,21 +65,11 @@ module.exports = { RESP, responder }
 
 // 워크플로별 경로 · 완주 기준 · 결손 신호
 const SUITES = [
-  { name: 'peer-review Tier 3', file: 'peer-review.js', full: 3,
-    args: { diffPath: '/tmp/d.diff', intentContext: 'i', deep: true },
-    dead: ['stage1-arch', 'stage1-quality', 'stage1-correctness', 'stage2-arch-on-peers', 'stage2-quality-on-peers', 'stage3-counter'],
-    first: ['stage1-arch', 'stage1-quality', 'stage1-correctness'],
-    signal: (r, lab) => r.metrics && r.metrics.nullCount >= 1 && (!lab.startsWith('stage1-') || r.reviews.length < 3), signalName: 'nullCount·reviews' },
-  { name: 'peer-review Tier 2(교차 발화)', file: 'peer-review.js', full: 2,
-    args: { diffPath: '/tmp/d.diff', intentContext: 'i' }, extra: { 'stage1-arch': { issues: [MAJOR] } },
-    dead: ['stage1-quality', 'stage1-correctness', 'stage2-arch-on-peers', 'stage2-quality-on-peers'],
-    first: ['stage1-arch', 'stage1-quality', 'stage1-correctness'],
-    signal: (r, lab) => r.metrics && r.metrics.nullCount >= 1 && (!lab.startsWith('stage1-') || r.reviews.length < 3), signalName: 'nullCount·reviews' },
-  { name: 'peer-review Tier 2(Lite)', file: 'peer-review.js', full: 1,
+  { name: 'peer-review', file: 'peer-review.js', full: 3,
     args: { diffPath: '/tmp/d.diff', intentContext: 'i' },
-    dead: ['stage1-arch', 'stage1-quality', 'stage1-correctness'], first: ['stage1-arch', 'stage1-quality', 'stage1-correctness'],
-    retry: ['stage1-arch', 'stage1-quality', 'stage1-correctness'],
-    signal: r => r.metrics && r.metrics.nullCount >= 1 && r.reviews.length < 3, signalName: 'nullCount·reviews' },
+    dead: ['stage1-arch', 'stage1-quality', 'stage1-correctness', 'stage2-arch-on-peers', 'stage2-quality-on-peers', 'stage3-counter'],
+    first: ['stage1-arch', 'stage1-quality', 'stage1-correctness'], retry: ['stage1-arch', 'stage1-quality', 'stage1-correctness'],
+    signal: (r, lab) => r.metrics && r.metrics.nullCount >= 1 && (!lab.startsWith('stage1-') || r.reviews.length < 3), signalName: 'nullCount·reviews' },
   // throw 셀만 두는 묶음 — done 은 그 워크플로의 완주 수(대조 셀용)
   { name: 'search-cross-verify', file: 'search-cross-verify.js', full: 3, throwOnly: true,
     args: { query: 'q', codeContext: '/tmp' }, dead: ['stage1-symbolic', 'stage1-pattern', 'stage2-sym-on-pat', 'stage2-pat-on-sym', 'stage3-merge'] },
@@ -152,6 +142,12 @@ if (require.main === module) (async () => {
       const r = (await go(s, responder([lab], s.extra))).result
       check(`${s.name} · ${lab} null → 완주 아님(<${s.full})`, r.mode === 'fallback' || r.metrics.stagesCompleted < s.full, brief(r))
       check(`${s.name} · ${lab} null → 신호(${s.signalName})`, r.mode === 'fallback' || s.signal(r, lab), brief(r))
+    }
+    // 미수행 표시 — Lead 가 교차 · 반론 열을 '미수행' 으로 적는 근거다(null 이 섞여도 반환 필드는 남는다)
+    const ran = async dead => { const r = (await go(s, responder(dead, s.extra))).result; return `${r.stage2Ran} ${r.stage3Ran}` }
+    for (const [dead, want] of [[[], 'true true'], [['stage2-arch-on-peers', 'stage2-quality-on-peers'], 'false true'], [['stage2-arch-on-peers'], 'true true'], [['stage3-counter'], 'true false']]) {
+      const got = await ran(dead)
+      check(`${s.name} · ${dead.join('·') || '주입 없음'} → stage2Ran · stage3Ran = ${want}`, got === want, got)
     }
     const firstDead = [].concat(s.first)
     const f = (await go(s, responder(firstDead, s.extra))).result
