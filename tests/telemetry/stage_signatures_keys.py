@@ -8,7 +8,7 @@
 
 검사
   ① 기준 파일의 서명(키 튜플 → 스테이지)이 현재 표에 전부 있고 상대 순서도 같다 — 첫 일치가 분류를 정한다
-  ② craft 가 켜진 결과(axisCoverage 포함)의 분류가 꺼진 결과와 같다 — peer-review(review1) · review-live
+  ② craft 가 켜진 결과(axisCoverage 포함)의 분류가 꺼진 결과와 같다 — peer-review(review1) · findings 꼴(옛 실행 기록)
      분류는 실제 분류기(`classify_result`)로 한다. 꺼짐 결과가 어느 서명에도 안 맞는 쌍은 둘 다 other 일 뿐이라
      '동일'로 세지 않고 판별 불가로 따로 적는다(판별한 쌍이 0 이면 exit 2)
 
@@ -31,7 +31,7 @@ AXIS_ROWS = [{"axis": a, "status": "none", "note": "n"} for a in
 PAIRS = [
     ("peer-review stage1-arch", {"issues": [], "strengths": [], "overall_assessment": "o"},
      {"issues": [], "strengths": [], "overall_assessment": "o", "axisCoverage": AXIS_ROWS}),
-    ("review-live stage1-arch", {"findings": [], "okAreas": []},
+    ("findings 꼴 stage1-arch", {"findings": [], "okAreas": []},
      {"findings": [], "okAreas": [], "axisCoverage": AXIS_ROWS}),
 ]
 
@@ -100,9 +100,9 @@ def self_test() -> int:
     case("거부: 기존 서명 순서가 바뀌었다", any("순서" in x for x in run(list(reversed(SYN_TABLE)))[0]))
     stealer = [(("axisCoverage",), "craft")] + SYN_TABLE
     case("거부: axisCoverage 를 가로채는 서명이 앞에 섰다", any("분류가 다르다" in x for x in run(stealer)[0]))
-    case("판별 불가: 꺼짐 결과가 어느 서명에도 안 맞는 쌍은 '동일'로 세지 않는다", run(SYN_TABLE)[1] == ["review-live stage1-arch"])
+    case("판별 불가: 꺼짐 결과가 어느 서명에도 안 맞는 쌍은 '동일'로 세지 않는다", run(SYN_TABLE)[1] == ["findings 꼴 stage1-arch"])
     case("거부: 서명 없는 결과가 craft 로 서명에 걸리면(other → craft) 판별 불가가 아니라 분류 변경",
-         any(x.startswith("review-live stage1-arch: craft 켜짐") for x in run(stealer)[0]))
+         any(x.startswith("findings 꼴 stage1-arch: craft 켜짐") for x in run(stealer)[0]))
     print(f"self-test {sum(results)}/{len(results)} passed")
     return OK if all(results) else VIOLATION
 

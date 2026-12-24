@@ -26,19 +26,19 @@
 | EXP-5.6 | §5.6 Plugin Trigger Activation | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
 | EXP-5.7-discover | §5.7 확산 판정 임계(fz-discover) | 진행 | 2027-02-28 | - | - |
 | EXP-5.7-search | §5.7 fz-search | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
-| EXP-5.7-review | §5.7 fz-review | 진행 | 2027-02-28 | - | - |
-| EXP-5.7-plan | §5.7 fz-plan | 진행 | 2027-02-28 | - | - |
-| EXP-5.7-code-full | §5.7 fz-code(full) | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-review | §5.7 fz-review | 중단 | - | 2026-12-24 | 측정 대상 삭제(review-live — 단일 방식 전환) |
+| EXP-5.7-plan | §5.7 fz-plan | 중단 | - | 2026-12-24 | 측정 대상 삭제(plan-collaborative — 단일 방식 전환) |
+| EXP-5.7-code-full | §5.7 fz-code(full) | 중단 | - | 2026-12-24 | 측정 대상 삭제(code-pair — 단일 방식 전환) |
 | EXP-5.7-fix | §5.7 fz-fix | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
-| EXP-5.7-code | §5.7 fz-code(2026-07-10) | 진행 | 2027-02-28 | - | - |
+| EXP-5.7-code | §5.7 fz-code(2026-07-10) | 중단 | - | 2026-12-24 | 측정 대상 삭제(code-pair — 단일 방식 전환) |
 | EXP-5.7-peer-review | §5.7 fz-peer-review | 진행 | 2027-02-28 | - | - |
 | EXP-5.8-1 | §5.8 ① effort frontmatter | 중단 | - | 2026-06-14 | 철회 — 세션 effort 운용으로 대체 |
 | EXP-5.8-2 | §5.8 ② fresh-context 검증자 | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
 | EXP-5.8-3 | §5.8 ③ 절차 밀도 A/B | 진행 | 2027-02-28 | - | - |
 | EXP-5.8-4 | §5.8 ④ synthesis fable vs opus | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
 | EXP-5.8-5 | §5.8 ⑤ direction verdict | 중단 | - | 2026-12-09 | 재는 주체가 없음 |
-| EXP-5.8-6 | §5.8 ⑥ 세션 effort sweep | 진행 | 2027-02-28 | - | - |
-| EXP-5.9 | §5.9 구조 ablation | 진행 | 2027-02-28 | - | - |
+| EXP-5.8-6 | §5.8 ⑥ 세션 effort sweep | 중단 | - | 2026-12-24 | 측정 대상 삭제(plan-collaborative — 단일 방식 전환) |
+| EXP-5.9 | §5.9 구조 ablation | 중단 | - | 2026-12-24 | 측정 대상 삭제(plan-collaborative — 단일 방식 전환) |
 | EXP-5.11 | §5.11 GPT 다각도 원장 프로토콜 | 판정 | - | 2026-10-15 | ROLLBACK(저장소 밖 로그 결과 행) |
 | EXP-goal-slicing | guides/skill-testing.md §8 큰 목표 대 쪼갠 목표 | 진행 | 2027-02-28 | - | - |
 | EXP-TOK-STAGE | §5.12 단계 경계 새 세션 인계(시행 자격 대기) | 진행 | 2027-02-28 | - | - |

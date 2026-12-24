@@ -35,6 +35,8 @@ STAGES_BY_SCRIPT = {
     "review-live": ("R1-arch", "R1-quality", "R2-arch", "R2-quality", "R3-counter"),
     "peer-review": ("R1-arch", "R1-quality", "R1-correct"),
 }
+#    plan-lean2 · review-live 는 지금 저장소에 없다 — 그 워크플로로 돈 옛 실행을 다시 판정하려고 남긴 행이다.
+#    지금의 fz-plan · fz-review 는 워크플로를 부르지 않으므로 이 표를 쓰지 않는다.
 # 스킬 → 기본 스크립트 — 표시와 호환 보기(REQUIRED_STAGES · tests/workflows/stage-rules-real.js 가 스킬 배선을 대조)에만 쓴다
 SKILL_SCRIPTS = {"fz-plan": "plan-lean2", "fz-review": "review-live", "fz-peer-review": "peer-review"}
 REQUIRED_STAGES = {sk: STAGES_BY_SCRIPT[sc] for sk, sc in SKILL_SCRIPTS.items()}

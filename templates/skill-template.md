@@ -115,10 +115,10 @@ Input → Phase 1 → Phase 2 → ... → Output
 
 | 모듈 | 용도 |
 |------|------|
-| `guides/skill-authoring.md` §12 | 팀 모드 정본 — Workflow 규약 + 실패 복구 사다리 L1~L4. |
-| `modules/team-registry.md` | 에이전트 동적 구성 |
+| `modules/mode-gate.md` | 누가 만들고 몇 명이 보나 · 브리프 · 지적 닫기 |
+| `guides/skill-authoring.md` §12 | Workflow 규약 + 실패 복구 사다리 L1~L4(스킬이 Workflow 를 부를 때만) |
 
-## 팀 에이전트 모드
+## Workflow (이 스킬이 부를 때만 둔다)
 
 - **Workflow**: `workflows/{skill}-{pattern}.js` 결정적 스크립트가 fan-out/수렴 소유 (§12)
 - **Agents**: agentType(`fz:`)으로 재사용 — 구조화 출력 반환, Lead 통합

@@ -181,7 +181,7 @@ def self_test() -> int:
     try:
         git("init", "-q")
         git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
-            "commit", "-q", "--allow-empty", "-m", "init")   # 사용자 전역 훅 · 서명 설정과 끊는다(review_snapshot.sh 와 같다)
+            "commit", "-q", "--allow-empty", "-m", "init")   # 사용자 전역 훅 · 서명 설정과 끊는다
         (g / ".gitignore").write_text(".fz-work/\n", encoding="utf-8")
         (g / "README.md").write_text("neutral\n", encoding="utf-8")
         (g / ".fz-work").mkdir()

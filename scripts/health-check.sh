@@ -511,7 +511,7 @@ machine_load     # 시작 — 소요가 기계 부하 때문인지 가른다(F-4
 for dep in python3 git; do
   command -v "$dep" >/dev/null 2>&1 || { echo "⛔ 사전조건 부재: $dep" >&2; exit 2; }
 done
-for f in lint_contracts.py shell_tokens.py check_citation_context.py wf_recover.py check_adversarial_record.py removal_history.py measure_constraint_load.py check_catalog_hits.py catalog_hits_report.py lint-model-explicit.sh lint_doc_freshness.py gate_check.py gate_stop_hook.py lint_diff_parsers.py check-gpt-flags.sh check_g8_style.py eject_findings.py new_finding.py check_findings_hygiene.py check_release_closes.py freeze_baseline.py migrate_findings_frontmatter.py check_symptom_anchor.py check_external_commands.py check_global_budget.py check_asset_census.py check_release_sync.sh fz_wf_metrics.py report_stale_findings.py autonomy_decide.py check_failure_table.py check_single_source.py candidate_expiry.py check_wf_advisor_ban.py check_gpt_surface.py check_quality_fixtures.py ab_ledger.py check_ab_protocol.py check_wf_syntax.js check_wf_text.js plugin_validate.sh check_release_notes.py extract_project_rules.py check_project_rules.py review_merge.py review_brief.py plan_apply_delta.py plan_divergence.py plan_resolve_impact_requests.py check_gpt_skill_portability.py review_snapshot.sh md_section.py ab_ledger_base.py ab_ledger_transcript.py ab_ledger_collect.py ab_ledger_judge.py ab_ledger_gpt.py ab_ledger_selftest.py ab_ledger_selftest_r3.py gpt_kinds.py gpt-call.sh gpt_rounds.py mode_gate.py stage_close.py check_loaded_version.py harness_census.py measure_runtime_load.py check_report_regen.py lint_recurrence.py counter_adapter.py health_select.py check_retired_commands.py run_runners.py check_evidence_slots.py gpt_ab_decide.py gpt_merge.py plan_integrity_check.py check_health_wiring.py fz_snapshot.py fz_stop_telemetry.py fz_telemetry_report.py floor_audit.py run_metrics.py check_synthesized.py check_comment_worthy.py intent_route_probe.py check_finding_contracts.py check_unrun_except.py check_rule_copies.py check_marker_leak.py collect_env_axes.py call_set_diff.py check_moved_code.py scope_census.sh collect_weak_unwrap.py check_applied_escapes.py check_pr_template.py check_review_diff.py check_unmeasured_handoff.py check_verdict.py verdict_watch.py judge_corpus_diff.py leak_rules.py git_prep.py findings_candidates.py fz_readers.py lint_readers.py agent_concurrency.py adoption_record.py; do
+for f in lint_contracts.py shell_tokens.py check_citation_context.py wf_recover.py check_adversarial_record.py removal_history.py measure_constraint_load.py check_catalog_hits.py catalog_hits_report.py lint-model-explicit.sh lint_doc_freshness.py gate_check.py gate_stop_hook.py lint_diff_parsers.py check-gpt-flags.sh check_g8_style.py eject_findings.py new_finding.py check_findings_hygiene.py check_release_closes.py freeze_baseline.py migrate_findings_frontmatter.py check_symptom_anchor.py check_external_commands.py check_global_budget.py check_asset_census.py check_release_sync.sh fz_wf_metrics.py report_stale_findings.py autonomy_decide.py check_failure_table.py check_single_source.py candidate_expiry.py check_wf_advisor_ban.py check_gpt_surface.py check_quality_fixtures.py ab_ledger.py check_ab_protocol.py check_wf_syntax.js check_wf_text.js plugin_validate.sh check_release_notes.py extract_project_rules.py check_project_rules.py review_merge.py review_brief.py plan_divergence.py check_gpt_skill_portability.py md_section.py ab_ledger_base.py ab_ledger_transcript.py ab_ledger_collect.py ab_ledger_judge.py ab_ledger_gpt.py ab_ledger_selftest.py ab_ledger_selftest_r3.py gpt_kinds.py gpt-call.sh gpt_rounds.py mode_gate.py stage_close.py check_loaded_version.py harness_census.py measure_runtime_load.py check_report_regen.py lint_recurrence.py health_select.py check_retired_commands.py run_runners.py check_evidence_slots.py gpt_ab_decide.py gpt_merge.py plan_integrity_check.py check_health_wiring.py fz_snapshot.py fz_stop_telemetry.py fz_telemetry_report.py floor_audit.py run_metrics.py check_synthesized.py check_comment_worthy.py intent_route_probe.py check_finding_contracts.py check_unrun_except.py check_rule_copies.py check_marker_leak.py collect_env_axes.py call_set_diff.py check_moved_code.py scope_census.sh collect_weak_unwrap.py check_pr_template.py check_review_diff.py check_unmeasured_handoff.py check_verdict.py verdict_watch.py judge_corpus_diff.py leak_rules.py git_prep.py findings_candidates.py fz_readers.py lint_readers.py agent_concurrency.py adoption_record.py; do
   [ -f "$ROOT/scripts/$f" ] || { echo "⛔ 검사 스크립트 부재: scripts/$f" >&2; exit 2; }
 done
 
@@ -920,9 +920,9 @@ else
   esac
 fi
 
-# ── 4.8e fz-plan 기계 작업 — 델타 반영 plan_apply_delta · 독립 플랜 차이표 plan_divergence (S21) · impact 요청 해소 plan_resolve_impact_requests ──
-# ⛔ self-test 만 돈다 — 실데이터(lean2 반환 · GPT 독립 플랜)는 저장소에 없고 fz-plan 배선은 뒤 스텝이다. 질문형 impact 요청 셀은 tests/fixtures/plan-impact/question-form 이 아래 4.6 글롭에서 돈다.
-for PS in plan_apply_delta plan_divergence plan_resolve_impact_requests; do
+# ── 4.8e fz-plan 기계 작업 — 독립 플랜 차이표 plan_divergence (S21) ──
+# ⛔ self-test 만 돈다 — 실데이터(GPT 독립 플랜)는 저장소에 없다.
+for PS in plan_divergence; do
   PS_OUT="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/$PS.py" --self-test 2>&1)"; PS_CODE=$?
   case "$PS_CODE" in
     0) record "fz-plan 기계 작업 $PS" 0 "$(printf '%s\n' "$PS_OUT" | tail -1)" ;;
@@ -931,14 +931,6 @@ for PS in plan_apply_delta plan_divergence plan_resolve_impact_requests; do
        record "fz-plan 기계 작업 $PS" UNRUN "미실행 exit $PS_CODE — $(printf '%s\n' "$PS_OUT" | tail -1) (⛔ PASS 아님)" ;;
   esac
 done
-
-# ── 4.8f fz-review 사전 수집 스냅샷 review_snapshot (S22b) ──────────
-# ⛔ self-test 만 돈다 — 임시 git 저장소로 수정 · 삭제 · rename · 바이너리 · 공백 든 미추적 새 파일 · 종료 코드를 본다.
-RS_OUT="$(cd "${TMPDIR:-/tmp}" && bash "$ROOT/scripts/review_snapshot.sh" --self-test 2>&1)"; RS_CODE=$?
-case "$RS_CODE" in
-  0) record "사전 수집 스냅샷 review_snapshot" 0 "$(printf '%s\n' "$RS_OUT" | tail -1)" ;;
-  *) record "사전 수집 스냅샷 review_snapshot" 1 "⛔ $(printf '%s\n' "$RS_OUT" | grep -E '^FAIL' | head -1) · $(printf '%s\n' "$RS_OUT" | tail -1)" ;;
-esac
 
 # ── 4.8b A/B 원장 판정기 + 프로토콜 절 ──────────────────────────
 # ⛔ 판정기 self-test(SC-3·SC-6·교차 순서·AC-1·AC-5·AC-7·SC-4·SC-7·입력 해시)가 판정을 믿을 전제다.
@@ -969,7 +961,7 @@ fi
 # ⛔ 신설 근거: `chk_12` 는 lint_contracts 에 배선했으면서 **새 스크립트 2종의 self-test 는
 #    통합 검사에서 한 번도 돌지 않았다**(비대칭). 배선 안 된 검사는 회귀를 못 잡는다.
 # ⛔ 스크립트가 없으면 UNRUN 이 아니다 — 위 사전조건이 이미 부재를 exit 2 로 잡는다.
-for FS in check_release_notes check_report_regen wf_recover eject_findings new_finding check_findings_hygiene check_release_closes migrate_findings_frontmatter check_symptom_anchor check_external_commands check_global_budget check_asset_census report_stale_findings autonomy_decide check_failure_table check_single_source candidate_expiry check_wf_advisor_ban check_gpt_surface check_gpt_skill_portability gpt_kinds gpt_merge gpt_ab_decide mode_gate stage_close counter_adapter gpt_rounds health_select check_retired_commands run_runners check_evidence_slots fz_snapshot fz_stop_telemetry fz_telemetry_report floor_audit lint_contracts lint_doc_freshness run_metrics check_health_wiring check_synthesized check_comment_worthy intent_route_probe check_finding_contracts check_unrun_except check_rule_copies check_marker_leak collect_env_axes call_set_diff check_moved_code collect_weak_unwrap check_applied_escapes check_pr_template check_review_diff check_unmeasured_handoff removal_history measure_constraint_load check_catalog_hits catalog_hits_report check_verdict verdict_watch judge_corpus_diff leak_rules git_prep review_brief findings_candidates fz_readers agent_concurrency adoption_record; do
+for FS in check_release_notes check_report_regen wf_recover eject_findings new_finding check_findings_hygiene check_release_closes migrate_findings_frontmatter check_symptom_anchor check_external_commands check_global_budget check_asset_census report_stale_findings autonomy_decide check_failure_table check_single_source candidate_expiry check_wf_advisor_ban check_gpt_surface check_gpt_skill_portability gpt_kinds gpt_merge gpt_ab_decide mode_gate stage_close gpt_rounds health_select check_retired_commands run_runners check_evidence_slots fz_snapshot fz_stop_telemetry fz_telemetry_report floor_audit lint_contracts lint_doc_freshness run_metrics check_health_wiring check_synthesized check_comment_worthy intent_route_probe check_finding_contracts check_unrun_except check_rule_copies check_marker_leak collect_env_axes call_set_diff check_moved_code collect_weak_unwrap check_pr_template check_review_diff check_unmeasured_handoff removal_history measure_constraint_load check_catalog_hits catalog_hits_report check_verdict verdict_watch judge_corpus_diff leak_rules git_prep review_brief findings_candidates fz_readers agent_concurrency adoption_record; do
   FS_OUT="$(cd "$ROOT" && python3 "scripts/$FS.py" --self-test 2>&1)"; FS_CODE=$?
   # 통과 비고 = 분모가 보이는 요약 줄 — 같은 줄에 셈(`N/M` 또는 `N checks, M failed`)이 있는 `self-test …` · `N/M passed` · `… (N/M)` ·
   #   `… 전부 통과`. `^self-test` 만 보던 판은 다른 꼴로 요약하는 도구 다섯을 빈 비고로 통과시켰고, 셈 없는 `self-test PASS` 도 비고로 받았다.

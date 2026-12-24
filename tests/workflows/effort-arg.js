@@ -1,4 +1,4 @@
-// 워커 effort 전달 — 8개 워크플로가 args.effort(Lead 세션 effort)를 모든 콜에 싣고, 미지정이면 'xhigh' 로 기준 트리와 같다.
+// 워커 effort 전달 — 워크플로가 args.effort(Lead 세션 effort)를 모든 콜에 싣고, 미지정이면 'xhigh' 로 기준 트리와 같다.
 //   셀(워크플로마다): ① effort 'high' → 실행된 전 콜 effort 'high' · 콜 구성(label)은 미지정과 같다
 //                     ② 허용값 밖('turbo') → { mode: 'fallback' } · 콜 0
 //                     ③ 미지정 → 전 콜 'xhigh' · 콜 입력(label · agentType · model · effort · schema · prompt)이 기준 트리와 바이트 동일
@@ -12,12 +12,10 @@
 //   tests/fixtures/workflow-base/effort-arg/workflows/<wf>.js.base(콜 입력 = 커밋 26c42d3 의 workflows/*.js 에 workflows/*.js 와 똑같이 적용한 문자열 치환을 더한 것 — 이력 없는 사본에서도 돈다).
 //   고정본은 이 러너 옆에서 찾는다 — FZ_WF_ROOT 로 다른 트리를 대상으로 돌려도 기준 원문은 같다.
 //   ⛔ 명시한 선택자(빈 값 포함)를 읽지 못하면 고정본으로 내려가지 않는다. 고정본이 없어도 그 대조는 UNRUN(exit 2)이고 줄에 사유가 붙는다 — 통과가 아니다.
-//   ⛔ 고정본 편집 규칙은 default-off-regression.js 머리말과 같다 — 의도한 동작 변경은 고정본을 고쳐 맞추지 않고 비교 쪽(rollbackArgs · intended())에 적는다.
+//   ⛔ 고정본 편집 규칙은 default-off-regression.js 머리말과 같다 — 의도한 동작 변경은 고정본을 고쳐 맞추지 않고 비교 쪽(rollbackArgs)에 적는다.
 //   ⛔ 고정본은 해시 목록 tests/fixtures/workflow-base/SHA256SUMS 에 묶여 있다 — 대조는 resolveBase 가 기준을 고르기 전에 한다(이 파일에 사본을 두지 않는다).
-//      어긋나면 ③ · 스키마 대조가 UNRUN 이다. 목록을 다시 쓰는 명령과 규칙은 그 머리말에 있다.
+//      어긋나면 ③ 이 UNRUN 이다. 목록을 다시 쓰는 명령과 규칙은 그 머리말에 있다.
 // ⛔ FZ_WF_ROOT 로 기준 트리를 대상으로 돌리면 ① · ② 가 FAIL 이어야 한다(기준은 effort 를 읽지 않는다).
-// code-pair 스키마(S7): code-pair-schema-intended-only — 콜 스키마(키 정렬 JSON) == 기준 스키마 + 의도한 변환(spanLines · required · oldAnchor 설명 · openQuestions 칸).
-//   대조군 schema-compare-detects-{unrelated-field,required-change,description-change} — 그 셋을 바꾼 사본은 비교에서 떨어져야 한다.
 'use strict'
 const fs = require('fs')
 const os = require('os')
@@ -32,14 +30,9 @@ const BASE_SEL = { tree: 'FZ_EFFORT_BASE_TREE', sha: 'FZ_EFFORT_BASE_SHA', gitRo
 
 // 최소 유효 args — 첫 단계 콜이 나갈 만큼만. 응답이 null 이면 그 워크플로는 첫 단계에서 멈춘다(그래도 첫 단계 콜의 effort 는 보인다)
 const MIN_ARGS = {
-  'code-pair': { mode: 'full', stepSpec: { id: 'S1', title: 't', goal: 'g', files: ['a'], verify: { kind: 'manual', criterion: 'c' }, complexity: 3 },
-    contextPath: '/tmp/context.md', changesetTarget: '/tmp/changeset.json' },
   'discover-adversarial': { problem: '합성 문제', codeContextPath: '/tmp/code-context.md' },
   'peer-review': BASE_ARGS,
-  'plan-collaborative': { requirement: '합성 요구', codeContextPath: '/tmp/code-context.md' },
   'plan-lean': { requirement: '합성 요구', codeContextPath: '/tmp/code-context.md' },
-  'plan-lean2': { requirement: '합성 요구', codeContextPath: '/tmp/code-context.md' },
-  'review-live': BASE_ARGS,
   'search-cross-verify': { query: '합성 질의', codeContext: '/tmp' },
 }
 const WFS = Object.keys(MIN_ARGS)
@@ -71,33 +64,6 @@ async function callsAt(file, wf, extra) {
   return { result: r.result, calls: r.calls.map(c => ({ label: c.label, agentType: c.agentType, model: c.model, effort: c.effort,
     schema: String(c.schema), prompt: c.prompt })) }
 }
-
-// code-pair 스키마 바이트 대조(S7) — 하네스 calls[].schema 는 불리언이라 ③ 은 스키마를 보지 않는다. responder 가 opts.schema 를 키 정렬 JSON 으로 남긴다
-const sortedJSON = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
-  ? Object.keys(x).sort().reduce((o, kk) => { o[kk] = x[kk]; return o }, {}) : x))
-async function schemasAt(file) {
-  const seen = {}
-  const CS = { files: [{ path: 'a.js', changeKind: 'modify', symbolEdits: [{ symbol: 'f', intent: 'i', newBody: 'x', spanLines: 0 }], rationale: 'r' }],
-    summary: 's', buildExpectation: 'b' }
-  const ISSUE = { verdict: 'issues', issues: [{ id: 'R1', severity: 'minor', detail: 'd' }] }
-  await run(file, { args: argsOf('code-pair', {}), responder: (p, opts) => {
-    seen[opts.label] = sortedJSON(opts.schema)
-    return JSON.parse(JSON.stringify(opts.label.startsWith('stage2') ? ISSUE : CS))
-  } })
-  return seen
-}
-// 의도한 변환만 — symbolEdits 항목에 spanLines(정수 · required)와 oldAnchor 설명 교정(F-120) · 루트에 openQuestions(문자열 배열 · required 아님 —
-//   구현자의 설계 의문 · Redundant Import 신호를 돌려주는 칸). 이 밖의 차이는 전부 FAIL 이다
-const editItem = o => o.properties.files.items.properties.symbolEdits.items
-function intended(baseJson) {
-  const o = JSON.parse(baseJson), it = editItem(o)
-  it.required.push('spanLines')
-  it.properties.oldAnchor.description = '교체할 원문 전체(Edit old_string) — 시작 줄만 주면 나머지가 남는다(F-120)'
-  it.properties.spanLines = { type: 'integer', description: 'oldAnchor 가 있는 교체 편집에서 oldAnchor 의 줄 수, 없으면 0' }
-  o.properties.openQuestions = { type: 'array', items: { type: 'string' }, description: '설계 의문 · 마찰 신호(Redundant Import 등) — Lead 가 읽는다. 없으면 빈 배열' }
-  return sortedJSON(o)
-}
-const mutated = (json, f) => { const o = JSON.parse(json); f(o); return sortedJSON(o) }
 
 function baseFile(wf, tmp) { return resolveBase(wf, tmp, BASE_SEL) }   // { file, from } — 읽지 못하면 던진다(호출자가 사유와 함께 UNRUN)
 
@@ -132,23 +98,6 @@ function baseFile(wf, tmp) { return resolveBase(wf, tmp, BASE_SEL) }   // { file
         const dx = firstDiff(unset.calls, x.calls)
         check(`${wf}: ③b 기본 경로 — 미지정 콜 입력 == effort 'xhigh' 명시`, dx === null, dx)
       }
-    }
-    let cpBase = null
-    try { cpBase = baseFile('code-pair', tmp).file } catch (e) { console.log(`UNRUN  code-pair 스키마 대조 — 기준 소스를 얻지 못했다 — ${e.message.split('\n')[0]} (⛔ 통과 아님)`); unrun += 1 }
-    if (cpBase) {
-      const now = await schemasAt(path.join(ROOT, 'workflows', 'code-pair.js')), was = await schemasAt(cpBase)
-      const CSL = ['stage1-impl', 'stage3-revise'], RVL = ['stage2-review-arch', 'stage2-review-quality']
-      const ok = Object.keys(now).sort().join(',') === Object.keys(was).sort().join(',')
-        && CSL.every(l => now[l] && now[l] === intended(was[l])) && RVL.every(l => now[l] && now[l] === was[l])
-      check('code-pair-schema-intended-only', ok, `콜 ${Object.keys(now)} · 기준 ${Object.keys(was)}`)
-      const want = was['stage1-impl'] ? intended(was['stage1-impl']) : ''
-      const cur = now['stage1-impl'] || '{}'
-      check('schema-compare-detects-unrelated-field', !!want && cur === want
-        && mutated(cur, o => { o.properties.files.items.properties.extra = { type: 'string' } }) !== want, cur === want ? '무관 필드를 더해도 같다고 본다' : '전제 불성립 — 변형 전 스키마부터 의도한 변환과 다르다')
-      check('schema-compare-detects-required-change', !!want && cur === want
-        && mutated(cur, o => { editItem(o).required = editItem(o).required.filter(x => x !== 'spanLines') }) !== want, cur === want ? 'required 변경을 같다고 본다' : '전제 불성립 — 변형 전 스키마부터 의도한 변환과 다르다')
-      check('schema-compare-detects-description-change', !!want && cur === want
-        && mutated(cur, o => { editItem(o).properties.oldAnchor.description = '시작 지점' }) !== want, cur === want ? '설명 변경을 같다고 본다' : '전제 불성립 — 변형 전 스키마부터 의도한 변환과 다르다')
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   console.log(`\neffort 인자 전달 ${fail ? '실패 ' + fail + '건' : unrun ? '미실행 ' + unrun + '건' : '전건 통과'} (워크플로 ${WFS.length} · 대상 ${path.relative(process.cwd(), ROOT) || '.'})`)

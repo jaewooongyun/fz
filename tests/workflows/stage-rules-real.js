@@ -11,7 +11,7 @@
 //      — 빠짐 = 문구가 규칙에서 떨어졌다 · 더함 = 규칙 순서가 다른 라벨을 붙였다(예: 교차 콜이 Stage 1 로 읽힘)
 //   ③ 라벨 없는 워크플로(UNLABELED): 모든 문구가 '?' — 라벨 공간이 섞이면 임계 경로가 이중 합산된다
 //   ④ 분류되지 않은 워크플로 파일이 없다(새 워크플로는 위 두 표 중 하나에 넣는다)
-//   ⑤ 완주 오라클: REQUIRED_STAGES 의 스킬마다 그 스킬 SKILL.md 가 배선한 워크플로가 필수 stage 를 모두 낸다
+//   ⑤ 완주 오라클: 지금 워크플로를 부르는 스킬(SKILL_WF)마다 — REQUIRED_STAGES 의 나머지는 옛 실행을 읽는 이름이다 — 그 스킬 SKILL.md 가 배선한 워크플로가 필수 stage 를 모두 낸다
 // 문구 추출은 계측기와 같은 규칙이다 — `[역할]` 뒤 공백을 건너 줄 끝(소스의 `\n` · `${` · 백틱)까지, 앞 60자.
 // exit: 0 전건 통과 · 1 불일치 · 2 실행 불가(UNRUN — python3 · 계측기 적재 실패)
 'use strict'
@@ -25,15 +25,12 @@ const WF = path.join(ROOT, 'workflows')
 const RETIRED = { 'plan-lean.js': path.join(ROOT, 'tests', 'fixtures', 'workflows') }
 const dirOf = f => RETIRED[f] || WF
 const EXPECTED = {
-  'plan-lean2.js': ['L1-full', 'L1-edge', 'L1-impact', 'L2-merge'],
   'plan-lean.js': ['L1-full', 'L1-edge', 'L2-merge'],
-  'review-live.js': ['R1-arch', 'R1-quality', 'R2-arch', 'R2-quality', 'R3-counter'],
   'peer-review.js': ['R1-arch', 'R1-quality', 'R1-correct', 'R2-arch', 'R2-quality', 'R3-counter'],
-  'plan-collaborative.js': ['S0', 'S0-reb', 'S0-fin', 'S1', 'S2-impact', 'S2-edge', 'S2-arch', 'S3-imp', 'S3-edge', 'S4', 'S5'],
 }
-const UNLABELED = ['code-pair.js', 'discover-adversarial.js', 'search-cross-verify.js', 'swarm.js']
+const UNLABELED = ['discover-adversarial.js', 'search-cross-verify.js', 'swarm.js']
 // 완주 오라클의 스킬 → 그 스킬이 기본으로 부르는 워크플로(SKILL.md 에 `workflows/<파일>` 로 적혀 있어야 한다)
-const SKILL_WF = { 'fz-plan': 'plan-lean2.js', 'fz-review': 'review-live.js', 'fz-peer-review': 'peer-review.js' }
+const SKILL_WF = { 'fz-peer-review': 'peer-review.js' }
 
 let fail = 0
 const ran = []
@@ -106,7 +103,7 @@ for (const f of [...Object.keys(EXPECTED), ...UNLABELED]) {
   if (!files.includes(f)) check(f, false, '분류표의 워크플로가 실재한다', `${path.relative(ROOT, dirOf(f))}/${f} 없음 — 분류표를 고친다`)
 }
 
-const required = judged.required
+const required = Object.fromEntries(Object.entries(judged.required).filter(([skill]) => SKILL_WF[skill]))
 check('required-stages', Object.keys(required).length > 0, 'REQUIRED_STAGES 를 읽었다', '0개')
 for (const [skill, need] of Object.entries(required)) {
   const wf = SKILL_WF[skill]

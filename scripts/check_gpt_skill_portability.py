@@ -104,7 +104,6 @@ CLAUDE_DOCS = {
         "### 4. UI Framework Quality (CLAUDE.md 플러그인·최소 타겟 정보에 UI 프레임워크 플러그인 명시 시)": "다른 조건",
         "## Library Semantics (이슈 판정 전 확인)": "다른 조건",
     },
-    "agents/impl-correctness.md": {SYMBOL_TOOLS_HEAD: "예시"},
     "agents/plan-structure.md": {SYMBOL_TOOLS_HEAD: "예시"},
     "skills/fz-code/SKILL.md": {
         "## 모듈 참조": "이름",

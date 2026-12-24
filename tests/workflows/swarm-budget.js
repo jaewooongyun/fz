@@ -15,7 +15,7 @@
 //   throw-null-equivalence  조각 하나의 콜이 던지는 run 과 null 을 돌려주는 run — 반환 전체(table · metrics)가 같다(throw≡null · §12 판별 표 5행).
 //                        첫 시도만 · 재스폰도 두 경우 · 던진 사유는 로그에 남는다. swarm:<조각 id> 는 동적 label 이라 failure-injection.js 가 여기로 넘긴다
 // 출력: 케이스마다 `<case>: PASS|FAIL <why>` 한 줄 + 끝 줄 `swarm-budget: PASS|FAIL` · exit 0 전건 통과 / 1 하나라도 실패.
-// ⛔ FZ_WF_ROOT 로 swarm.js 가 없는 트리를 가리키면 케이스마다 FAIL 줄과 exit 1 이다 — 조용히 죽지 않는다(review-live-stage2-arm.js 와 같은 관용).
+// ⛔ FZ_WF_ROOT 로 swarm.js 가 없는 트리를 가리키면 케이스마다 FAIL 줄과 exit 1 이다 — 조용히 죽지 않는다.
 // ⛔ 예산 임계(BUDGET_RESERVE) 값에 묶지 않는다 — low-budget-stop 은 "중간에 멈춘다 · 안 돈 조각 = BLOCKED 'budget'" 만 단언한다.
 'use strict'
 const fs = require('fs')
@@ -221,9 +221,9 @@ async function everyFragmentRow(expect) {
 }
 
 async function agentTypeFallback(expect) {
-  // general-purpose = 쓰기 가능 내장 · memory-curator = memory 필드(쓰기 자동 부여) · plan-merge = 빈 tools · review-arch = 리뷰 전용 arch-critic 사전주입(B4) ·
+  // general-purpose = 쓰기 가능 내장 · review-arch = 리뷰 전용 arch-critic 사전주입(B4) ·
   // 네임스페이스 없음 · 미지 — ⬇ review-counter 는 2026-11-05 label 규약(F-531)으로 허용으로 옮겼다(아래 대조)
-  const rejected = ['general-purpose', 'fz:memory-curator', 'fz:plan-merge', 'fz:review-arch', 'review-correctness', 'fz:no-such-agent']
+  const rejected = ['general-purpose', 'fz:review-arch', 'review-correctness', 'fz:no-such-agent']
   for (const agentType of rejected) {
     const r = await go({ fragments: frags(2), tree: TREE, agentType }, () => ok('PASS'))
     expect(r.res.mode === 'fallback' && r.calls.length === 0, `agentType ${agentType} → mode ${r.res.mode} · 콜 ${r.calls.length}`)

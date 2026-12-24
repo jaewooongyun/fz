@@ -2,7 +2,7 @@
 name: review-counter
 description: >-
   반론 렌즈 — 다른 렌즈 판정에 대한 반론과 놓친 발견을 호출 워크플로 스키마로 반환한다.
-  fz 워크플로 내부 워커(review-live · peer-review Stage 3 · 피어 리뷰 Curate 의 swarm) — 직접 쓰지 않는다.
+  fz 워크플로 내부 워커(peer-review Stage 3 · 피어 리뷰 Curate 의 swarm) — 직접 쓰지 않는다.
 # ⛔ 모델은 `workflows/*.js` `opts.model`이 결정한다 (정본: modules/governance.md § Truth-of-Source)
 model: sonnet
 tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_referencing_symbols
@@ -111,7 +111,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 ## Return
 
 - 반론은 호출 워크플로의 스키마로 반환하고 Lead 가 통합한다. 채널은 브리프가 정한다.
-- 현재 활성 배정: fz-review `review-live.js` Stage 3, fz-peer-review `peer-review.js` **Tier 3 Stage 3** (Tier 2 의 `peer-review.js` 에는 counter 없음) · fz-peer-review Curate(Tier 2/3) `swarm.js`
+- 부르는 곳: fz-peer-review `peer-review.js` **Tier 3 Stage 3** (Tier 2 의 `peer-review.js` 에는 counter 없음) · fz-peer-review Curate(Tier 2/3) `swarm.js`
 
 ---
 

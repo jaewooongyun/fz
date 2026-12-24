@@ -16,8 +16,8 @@
 //    .js 가 아니어서 .js 글롭 검사가 옛 원문을 훑지 않는다 — 임시 <wf>.base.js 로 써서 넘긴다).
 //    명시한 선택자(빈 값 포함)를 읽지 못하면 고정본으로 내려가지 않고 UNRUN(exit 2)이다. 고정본이 없어도 UNRUN 이다. 검사 이름의 `기준(…)` 이 출처다.
 //    ⛔ 고정본은 두 가지 편집만 받는다 — 콜 입력 밖(주석)의 치환과, workflows/*.js 에 똑같이 적용한 문자열 치환. 유래 커밋과의 차이는 이 둘뿐이어야 한다.
-//       의도한 기본 경로 변경은 고정본을 고쳐 맞추지 않고 아래 INTENDED 변환으로 적는다 — 고정본을 고쳐 FAIL 을 지우면 회귀가 가려진다.
-//    ⛔ 고정본 16개(이 러너의 default-off/ 8개 + effort-arg.js 의 effort-arg/ 8개 — 어느 러너도 읽지 않는 사본 포함)는 해시 목록
+//       의도한 기본 경로 변경은 고정본을 고쳐 맞추지 않고 비교 직전의 변환으로 적는다 — 고정본을 고쳐 FAIL 을 지우면 회귀가 가려진다.
+//    ⛔ 고정본 8개(이 러너의 default-off/ 4개 + effort-arg.js 의 effort-arg/ 4개 — 어느 러너도 읽지 않는 사본 포함)는 해시 목록
 //       tests/fixtures/workflow-base/SHA256SUMS 에 묶여 있다(verifyPinned). 기준을 고르기 전에 — 선택자를 줬어도 — 전부 대조하고, 어긋나거나
 //       파일 집합이 다르거나 목록이 없으면 UNRUN(exit 2)이다. 견주는 파일 집합(pinnedFiles)은 그 폴더가 git 작업 트리 안이면 git 이 내보낼
 //       파일(추적 + 무시되지 않은 미추적 — .DS_Store 같은 무시된 부산물은 빠지고 통째로 무시된 폴더는 내려가지 않는다)이고, 밖이면 폴더의
@@ -30,8 +30,6 @@
 //    A/B 기준 arm · 게이트 환경이 다른 뜻으로 내보낸다(F-363). 새 이름 없이 옛 이름만 있으면 WARN 줄을 내고 고정본으로 돈다.
 // ⛔ 옵션마다 세 가지를 본다: 미지정 == 기준(defaultOn 이면 미지정 == 켬) · false == 기준 · true != 기준(옵션이 실제로 배선돼 있다 — 헛돌이 방어).
 //    옵션이 닿지 않는 경로(예: Stage 2 가 없는 Tier 2 미발화)에서는 셋째를 true == 기준 으로 본다 — 옵션이 엉뚱한 경로로 새지 않는다.
-// ⛔ `structural` 옵션(R-C 속도 arm)은 켜면 콜을 빼는 것이 목적이다 — 켠 쪽 두 검사(!= 기준 · 콜 구성 동일)를 여기서 하지 않고
-//    그 값이 가리키는 전용 테스트가 본다. 미지정 == 기준 · off == 기준 은 똑같이 본다.
 // 인자: --option NAME(여러 번) · --all-rb-options · 인자 없음 = 등록된 옵션 전부(health-check 러너가 인자 없이 돈다).
 'use strict'
 const crypto = require('crypto')
@@ -51,50 +49,25 @@ const BASE_SEL = { tree: 'FZ_REGRESSION_BASE_TREE', sha: 'FZ_REGRESSION_BASE_SHA
 //   ⛔ 바꾸려면 측정 판정이 먼저다 — tests/workflows/default-arms.js 가 원장 판정과 이 값을 대조한다.
 const PEER_ON = ['peer-review']
 const OPTIONS = {
-  craftAxes: { workflows: ['peer-review', 'review-live'], on: { craftAxes: true }, off: { craftAxes: false }, defaultOn: PEER_ON },
-  crossRequiredFields: { workflows: ['peer-review', 'review-live'], on: { crossRequiredFields: true }, off: { crossRequiredFields: false },
+  craftAxes: { workflows: ['peer-review'], on: { craftAxes: true }, off: { craftAxes: false }, defaultOn: PEER_ON },
+  crossRequiredFields: { workflows: ['peer-review'], on: { crossRequiredFields: true }, off: { crossRequiredFields: false },
     defaultOn: PEER_ON, applies: sc => sc.stage2 },   // Stage 2 교차 프롬프트에만 닿는다
-  // 두 워크플로 — 렌즈 에이전트가 미리 올리는 스킬(arch-critic · code-auditor)의 '자체 confidence 80% 미만이면 보고하지 않는다' 는
-  //   [후보 보존] 문장에만 풀린다. peer-review 는 OVERRIDE 문장을 바꾸고, review-live(R-C S22)는 문장을 덧붙이고 스키마 사본에
-  //   confidence 를 얹는다. OVERRIDE 가 모든 콜에 있어 applies 가 없다
-  preserveLowConfidence: { workflows: ['peer-review', 'review-live'], on: { preserveLowConfidence: true }, off: { preserveLowConfidence: false },
+  // 렌즈 에이전트가 미리 올리는 스킬(arch-critic · code-auditor)의 '자체 confidence 80% 미만이면 보고하지 않는다' 는 [후보 보존] 문장에만
+  //   풀린다. OVERRIDE 문장이 모든 콜에 있어 applies 가 없다
+  preserveLowConfidence: { workflows: ['peer-review'], on: { preserveLowConfidence: true }, off: { preserveLowConfidence: false },
     defaultOn: PEER_ON },
-  // peer-review 만 — 이슈 항목 스키마에 oracle(판별 방법) 필수 필드(F-072). 프롬프트는 그대로, 스키마 사본만 바뀐다
+  // 이슈 항목 스키마에 oracle(판별 방법) 필수 필드(F-072). 프롬프트는 그대로, 스키마 사본만 바뀐다
   oracleField: { workflows: ['peer-review'], on: { oracleField: true }, off: { oracleField: false }, defaultOn: PEER_ON },
-  // peer-review 만 — 이슈 항목 evidence 설명에 근거 꼴(F-775). 프롬프트는 그대로, 스키마 사본만 바뀐다
+  // 이슈 항목 evidence 설명에 근거 꼴(F-775). 프롬프트는 그대로, 스키마 사본만 바뀐다
   evidenceForm: { workflows: ['peer-review'], on: { evidenceForm: true }, off: { evidenceForm: false }, defaultOn: PEER_ON },
-  // 두 워크플로 — 판정 한계 칸(axisCoverage gap · unverifiedPremises · limits · 동적 축 질문 · F-559 · F-448 · F-178 · F-117).
-  //   Stage 1 프롬프트 · 렌즈 스키마 사본이 바뀐다. review-live 는 기본 off(S25 판정 전 · default-arms.js decided off)
-  judgmentSlots: { workflows: ['peer-review', 'review-live'], on: { judgmentSlots: true }, off: { judgmentSlots: false }, defaultOn: PEER_ON },
-  // review-live 만 — peer-review 는 기본 스키마에 위치 필드가 있다. Stage 1 두 콜의 스키마만 바뀐다
-  locatedFindings: { workflows: ['review-live'], on: { locatedFindings: true }, off: { locatedFindings: false } },
-  // R-C 속도 arm — 켜면 병합 콜을 뺄 수 있다(structural)
-  mergeMode: { workflows: ['plan-lean2'], on: { mergeMode: 'conditional' }, off: { mergeMode: 'always' },
-    structural: 'tests/workflows/plan-lean2-merge-arm.js' },
-  // R-C 속도 arm — 켜면 교차 2콜을 뺄 수 있다(structural)
-  stage2: { workflows: ['review-live'], on: { stage2: 'conditional' }, off: { stage2: 'always' },
-    structural: 'tests/workflows/review-live-stage2-arm.js' },
-  // R-C 교차 delta — 콜 수는 그대로, Stage 2 교차의 스키마 · 프롬프트만 바뀐다(동치는 tests/workflows/cross-delta-arm.js)
-  crossOutput: { workflows: ['peer-review', 'review-live'], on: { crossOutput: 'delta' }, off: { crossOutput: 'full' },
+  // 판정 한계 칸(axisCoverage gap · unverifiedPremises · limits · 동적 축 질문 · F-559 · F-448 · F-178 · F-117). Stage 1 프롬프트 · 렌즈 스키마 사본이 바뀐다
+  judgmentSlots: { workflows: ['peer-review'], on: { judgmentSlots: true }, off: { judgmentSlots: false }, defaultOn: PEER_ON },
+  // 교차 delta — 콜 수는 그대로, Stage 2 교차의 스키마 · 프롬프트만 바뀐다(동치는 tests/workflows/cross-delta-arm.js)
+  crossOutput: { workflows: ['peer-review'], on: { crossOutput: 'delta' }, off: { crossOutput: 'full' },
     defaultOn: PEER_ON, applies: sc => sc.stage2 },
-  // S13 — plan-lean2 적대 렌즈의 필수 축을 과제에서 받는다(F-383). 빈 배열은 미지정과 같다(기본 UI 축)
-  edgeAxes: { workflows: ['plan-lean2'], on: { edgeAxes: ['스크립트 종료 코드', '부분 입력'] }, off: { edgeAxes: [] } },
-  // S13 — 방어 항목 failurePath(F-438). 켜면 edge 스키마 사본과 프롬프트 한 줄이 바뀐다
-  defenseFailurePath: { workflows: ['plan-lean2'], on: { defenseFailurePath: true }, off: { defenseFailurePath: false } },
-  // S13 — 렌즈 재독 억제 문장(F-362 · 효과 측정 전). 켜면 네 콜의 코드 컨텍스트 줄이 바뀐다
-  noRereadContext: { workflows: ['plan-lean2'], on: { noRereadContext: true }, off: { noRereadContext: false } },
-  // R-C 사전 수집 스냅샷 — Stage 1 두 프롬프트에만 닿는다(콜 수 그대로). 빈 문자열은 미지정과 같다
-  snapshotDir: { workflows: ['review-live'], on: { snapshotDir: '/tmp/fz-snapshot' }, off: { snapshotDir: '' } },
-  // B11 측정 arm — '켬' 은 counter 를 끈 arm 이다(이름과 반대). 켜면 Stage 3 콜을 뺀다(structural)
-  counter: { workflows: ['review-live'], on: { counter: 'off' }, off: { counter: 'opus' },
-    structural: 'tests/workflows/review-live-counter-arm.js' },
-  // S19 — 렌즈 에이전트 정의의 점검 카탈로그 적용 결과 칸. counter(review-live · peer-review Tier 3) · 적대 렌즈(plan-lean2)에만 닿는다
-  catalogHits: { workflows: ['peer-review', 'review-live', 'plan-lean2'], on: { catalogHits: true }, off: { catalogHits: false },
+  // S19 — 점검 카탈로그 적용 결과 칸. Tier 3 의 counter 에만 닿는다
+  catalogHits: { workflows: ['peer-review'], on: { catalogHits: true }, off: { catalogHits: false },
     defaultOn: PEER_ON, applies: sc => !sc.name.startsWith('Tier 2') },
-  // F-587 — lean2-full 스키마 사본의 Step 칸 complexity · 프롬프트 Step 칸 나열. 끄면 기준과 같다
-  stepComplexity: { workflows: ['plan-lean2'], on: { stepComplexity: true }, off: { stepComplexity: false } },
-  // F-1198 — 심볼 도구 꺼짐 한 줄. 켜면 네 콜 프롬프트 끝에 한 줄이 붙는다(네 콜 모두인지는 tests/workflows/symbol-off-suffix.js 가 본다)
-  symbolToolsOff: { workflows: ['plan-lean2'], on: { symbolToolsOff: true }, off: { symbolToolsOff: false } },
 }
 
 const BASE_ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도', structuralContext: '합성 구조 축 브리프' }
@@ -105,46 +78,24 @@ const SCENARIOS = {
     { name: 'Tier 2 · 트리거 발화', args: {}, fire: true, stage2: true },
     { name: 'Tier 3 · deep', args: { deep: true }, fire: true, stage2: true },
   ],
-  'review-live': [{ name: '기본', args: {}, fire: false, stage2: true }],
-  // 둘째 경로 = Stage 1 의미 필드가 전부 빈 응답 — mergeMode 'conditional' 이 병합을 실제로 빼는 경로다(없으면 켬 == 끔 이라
-  //   default-arms.js 가 plan-lean2 의 기본값을 판정하지 못한다)
-  'plan-lean2': [{ name: '기본', args: { requirement: '합성 요구', codeContextPath: '/tmp/code-context.md' }, fire: false, stage2: false },
-    { name: 'Stage 1 의미 필드 빔', args: { requirement: '합성 요구', codeContextPath: '/tmp/code-context.md' }, fire: false, stage2: false, quiet: true }],
 }
 
-function responses(wf, fire, quiet) {
+function responses(fire) {
   const major = { id: 'Q1', file: 'a.swift', line_range: '10-12', severity: 'major', perspective: 'p', discoveryAxis: 'code_quality',
     origin: 'regression', description: 'd', evidence: 'e', confidence: 90 }
-  if (wf === 'peer-review') {
-    return {
-      'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
-      'stage1-quality': { issues: fire ? [major] : [], strengths: [], overall_assessment: 'o' },
-      'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
-      'stage2-arch-on-peers': { adjustments: [], additions: [] },
-      'stage2-quality-on-peers': { adjustments: [], additions: [] },
-      'stage3-counter': { challenges: [], missedIssues: [] },
-    }
-  }
-  if (wf === 'plan-lean2') {
-    return {
-      'lean2-full': { directionVerdict: 'PROCEED', directionAlternatives: [], steps: [{ id: 'S1', title: 't', files: ['a'] }], readScope: [], writeScope: [] },
-      'lean2-edge': { edgeCases: quiet ? [] : [{ id: 'E1', case: 'c', failureScenario: 'f', whereItBreaks: 'w' }], impactNotes: [], latentDefects: [] },
-      'lean2-impact-arch': { impactFiles: [], patternVerdicts: [] },
-      'lean2-merge': { addedEdgeCases: [], addedImpact: [], stepAmendments: [], implicationRegister: [], unresolved: [] },
-    }
-  }
   return {
-    'stage1-arch': { findings: [{ id: 'A1', severity: 'minor', category: 'c', title: 't', detail: 'd', evidence: 'e' }], okAreas: ['ok'] },
-    'stage1-quality': { findings: [], okAreas: [] },
-    'stage2-arch-on-quality': { adjustments: [], additions: [] },
-    'stage2-quality-on-arch': { adjustments: [], additions: [] },
-    'stage3-counter': { challenges: [], missedFindings: [] },
+    'stage1-arch': { issues: [], strengths: ['s'], overall_assessment: 'o' },
+    'stage1-quality': { issues: fire ? [major] : [], strengths: [], overall_assessment: 'o' },
+    'stage1-correctness': { issues: [], strengths: [], overall_assessment: 'o' },
+    'stage2-arch-on-peers': { adjustments: [], additions: [] },
+    'stage2-quality-on-peers': { adjustments: [], additions: [] },
+    'stage3-counter': { challenges: [], missedIssues: [] },
   }
 }
 
 async function callsOf(file, wf, scenario, extraArgs) {
   const calls = []
-  const table = responses(wf, scenario.fire, scenario.quiet)
+  const table = responses(scenario.fire)
   await run(file, {
     args: Object.assign({}, BASE_ARGS, scenario.args, extraArgs),
     responder: (prompt, opts) => {
@@ -155,89 +106,6 @@ async function callsOf(file, wf, scenario, extraArgs) {
   })
   return calls
 }
-
-// ⛔ R-D 의도된 기본 경로 변경 — 기준 트리의 콜 입력을 이 변환으로 옮긴 뒤 비교한다. 그 밖의 차이는 여전히 회귀다.
-//    변환은 정확한 치환이다 — 기준 콜이 전제(옛 agentType · 앵커 문장 있음 · 새 줄 없음)와 다르면 던져서 실패한다(변환이 헛돌면 회귀를 가린다).
-//    S32(plan-lean2 병합 콜 무탐색 · F-345): agentType plan-structure → plan-merge · 계약 한 줄. 새 모양은 plan-lean2-merge-no-explore.js 가 본다.
-const MERGE_CONTRACT = '⛔ 이 콜에는 탐색 도구가 없다 — 위 코드 컨텍스트 파일도 읽지 않는다. 입력 JSON 만으로 접고, 근거가 입력에 없어 접을 수 없으면 unresolved 에 적는다.\n'
-const MERGE_AT = '⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON.'
-// R-F4 F4-2(F-342): VerifySpec 에 env — 기준 lean2-full 스키마의 VerifySpec `tools` 바로 뒤에 `env` 를 넣는다. 새 모양의 정본은
-//   workflows/plan-lean2.js VerifySpec 이다(설명 문구가 어긋나면 이 비교가 실패한다 — 그것이 맞다). 기준에 tools 가 없거나 env 가 이미 있으면 던진다.
-const ENV_PROP = { type: 'array', items: { type: 'string' },
-  description: 'command 가 ${NAME:?} 등으로 요구하는 환경 변수 이름 (예: ["FZ_IMPL_ROOT"]). 없거나 비면 게이트를 돌리지 않고 미판정으로 남긴다 — 통과 증거를 강등하지 않기 위함(F-342)' }
-function addEnv(node, hit) {
-  if (Array.isArray(node)) return node.map(n => addEnv(n, hit))
-  if (!node || typeof node !== 'object') return node
-  const out = {}
-  for (const [k, v] of Object.entries(node)) {
-    out[k] = addEnv(v, hit)
-    if (k === 'tools' && v && v.type === 'array' && String(v.description || '').startsWith('command 가 필요로 하는 외부 명령')) {
-      if ('env' in node) throw new Error('기준 VerifySpec 에 이미 env 가 있다 — 기준 트리가 R-F4 이후인지 본다')
-      out.env = ENV_PROP
-      hit.n++
-    }
-  }
-  return out
-}
-// F-622: VerifySpec 에 pin — 위 변환이 넣은 `env` 바로 뒤에 `pin` 을 넣는다. 새 모양의 정본은 workflows/plan-lean2.js VerifySpec 이다
-//   (설명 문구가 어긋나면 이 비교가 실패한다). env 가 없거나 pin 이 이미 있으면 던진다.
-const PIN_PROP = { type: 'array', items: { type: 'string' },
-  description: '판정이 기대는 입력 파일(command 가 부르는 러너의 단언 표 · fixture) — ROOT 기준 · 절대 · ${env 변수}/… 경로, 항목 하나 = 경로 하나. 원장 PIN 으로 옮겨져 승인 뒤 그 파일이 바뀌면 게이트가 재승인을 요구한다(F-622)' }
-function addPin(node, hit) {
-  if (Array.isArray(node)) return node.map(n => addPin(n, hit))
-  if (!node || typeof node !== 'object') return node
-  const out = {}
-  for (const [k, v] of Object.entries(node)) {
-    out[k] = addPin(v, hit)
-    if (k === 'env' && v && v.type === 'array' && v.description === ENV_PROP.description) {
-      if ('pin' in node) throw new Error('기준 VerifySpec 에 이미 pin 이 있다 — 기준 트리가 F-622 이후인지 본다')
-      out.pin = PIN_PROP
-      hit.n++
-    }
-  }
-  return out
-}
-// F-779: VerifySpec 에 instrument_review — 위 변환이 넣은 `pin` 바로 뒤에 넣는다. 새 모양의 정본은 workflows/plan-lean2.js VerifySpec 이다
-//   (설명 문구가 어긋나면 이 비교가 실패한다). pin 이 없거나 instrument_review 가 이미 있으면 던진다.
-const INSTRUMENT_PROP = { type: 'string',
-  description: 'A/B 등 측정 도구로 결론을 내는 command 면 "<검토 산출 파일> before <첫 측정 산출 glob>" — 측정 전 이종 모델 적대 검토 기록. 원장 INSTRUMENT_REVIEW 로 옮겨져 검토가 없거나 측정보다 늦으면 게이트가 FAIL 한다(F-779)' }
-function addInstrument(node, hit) {
-  if (Array.isArray(node)) return node.map(n => addInstrument(n, hit))
-  if (!node || typeof node !== 'object') return node
-  const out = {}
-  for (const [k, v] of Object.entries(node)) {
-    out[k] = addInstrument(v, hit)
-    if (k === 'pin' && v && v.type === 'array' && v.description === PIN_PROP.description) {
-      if ('instrument_review' in node) throw new Error('기준 VerifySpec 에 이미 instrument_review 가 있다 — 기준 트리가 F-779 이후인지 본다')
-      out.instrument_review = INSTRUMENT_PROP
-      hit.n++
-    }
-  }
-  return out
-}
-const INTENDED = {
-  'plan-lean2': {
-    'lean2-full': c => {
-      const hit = { n: 0 }
-      const schema = addEnv(JSON.parse(c.schema), hit)
-      if (hit.n < 1) throw new Error('기준 lean2-full 스키마에 VerifySpec tools 가 없다 — F4-2 변환 전제와 다르다')
-      const pinHit = { n: 0 }
-      const pinned = addPin(schema, pinHit)
-      if (pinHit.n < 1) throw new Error('기준 lean2-full 스키마에 VerifySpec env 가 없다 — F-622 변환 전제와 다르다')
-      const irHit = { n: 0 }
-      const reviewed = addInstrument(pinned, irHit)
-      if (irHit.n < 1) throw new Error('기준 lean2-full 스키마에 VerifySpec pin 이 없다 — F-779 변환 전제와 다르다')
-      return Object.assign({}, c, { schema: JSON.stringify(reviewed) })
-    },
-    'lean2-merge': c => {
-      if (c.agentType !== 'fz:plan-structure' || c.prompt.split(MERGE_AT).length !== 2 || c.prompt.includes(MERGE_CONTRACT)) {
-        throw new Error(`기준 lean2-merge 콜이 S32 변환 전제와 다르다(agentType ${c.agentType}) — 기준 트리가 S32 이전인지 본다`)
-      }
-      return Object.assign({}, c, { agentType: 'fz:plan-merge', prompt: c.prompt.replace(MERGE_AT, MERGE_CONTRACT + MERGE_AT) })
-    },
-  },
-}
-const intended = (wf, calls) => calls.map(c => ((INTENDED[wf] || {})[c.label] ? INTENDED[wf][c.label](c) : c))
 
 // 고정본 해시 목록 대조 — root(기본: 저장소의 tests/fixtures/workflow-base) 아래 파일(pinnedFiles)을 SHA256SUMS 와 견준다. 반환 = 대조한 파일 수.
 //   목록 줄 = `<sha256 64자><공백 2><root 기준 상대 경로>`(`shasum -a 256` 출력 꼴). 목록 ↔ 폴더의 파일 집합이 같아야 하고 해시가 전부 같아야 한다.
@@ -404,10 +272,10 @@ if (require.main === module) (async () => {
         copyPinned(root)
         mutate(root)
         let msg = ''
-        try { resolveBase('plan-lean2', box, Object.assign({}, sel, { pinnedRoot: root })) } catch (e) { msg = e.message }
+        try { resolveBase('peer-review', box, Object.assign({}, sel, { pinnedRoot: root })) } catch (e) { msg = e.message }
         check(`pinned-sums-${name} — ${what}: resolveBase 가 던진다(사유에 ${SUMS_NAME})`, msg.includes(SUMS_NAME), msg || '던지지 않았다')
       }
-      const unread = path.join('default-off', 'workflows', 'code-pair.js.base')   // 이 러너가 읽지 않는 사본
+      const unread = path.join('default-off', 'workflows', 'code-pair.js.base')   // 이 러너가 읽지 않는 사본 [옛 이름]
       refused('tampered-unread-copy', '어느 러너도 읽지 않는 사본을 고쳤다', r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n'))
       refused('extra-file', '목록에 없는 사본이 생겼다', r => fs.writeFileSync(path.join(r, 'default-off', 'workflows', 'extra.js.base'), '// x\n'))
       refused('missing-file', '목록의 사본이 없다', r => fs.rmSync(path.join(r, 'effort-arg', 'workflows', 'plan-lean.js.base')))
@@ -419,7 +287,7 @@ if (require.main === module) (async () => {
           Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_TREE' }))
       } finally { delete process.env.FZ_PINNED_SELFTEST_TREE }
       const { spawnSync } = require('child_process')
-      const r = spawnSync(process.execPath, [__filename, '--option', 'mergeMode'], { encoding: 'utf8',
+      const r = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8',
         env: Object.assign({}, process.env, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: box, FZ_REGRESSION_BASE_TREE: path.join(box, 'no-such-tree') }) })
       const left = fs.readdirSync(box).filter(n => n.startsWith('fz-default-off-'))
       check('f406-unrun-leaves-no-tmp — 기준 소스 없음(UNRUN exit 2) 뒤 임시 폴더 0', r.status === 2 && /UNRUN/.test(r.stdout || '') && left.length === 0,
@@ -427,18 +295,18 @@ if (require.main === module) (async () => {
       // 빈 값도 명시한 선택자다 — 미지정으로 읽어 고정본으로 내려가면 자식이 끝까지 돌아 exit 0 이다
       const emptyEnv = Object.assign({}, process.env, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: box, FZ_REGRESSION_BASE_SHA: '' })
       delete emptyEnv.FZ_REGRESSION_BASE_TREE
-      const em = spawnSync(process.execPath, [__filename, '--option', 'mergeMode'], { encoding: 'utf8', env: emptyEnv })
+      const em = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8', env: emptyEnv })
       check('empty-selector-unrun — FZ_REGRESSION_BASE_SHA 빈 값은 고정본으로 내려가지 않는다(UNRUN exit 2)', em.status === 2 && /^UNRUN .*빈 값/m.test(em.stdout || ''),
         `exit ${em.status}`)
       // 읽지 못하는 SHA 도 명시한 선택자다 — 고정본으로 내려가면 자식이 끝까지 돌아 exit 0 이다
-      const bad = spawnSync(process.execPath, [__filename, '--option', 'mergeMode'], { encoding: 'utf8',
+      const bad = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8',
         env: Object.assign({}, emptyEnv, { FZ_REGRESSION_BASE_SHA: '0000000' }) })
       check('unreadable-selector-unrun — 읽지 못하는 FZ_REGRESSION_BASE_SHA 는 고정본으로 내려가지 않는다(UNRUN exit 2)', bad.status === 2 && /^UNRUN /m.test(bad.stdout || ''),
         `exit ${bad.status}`)
       // 있지만 읽지 못하는 기준(워크플로 자리에 폴더) — 없는 것과 같은 UNRUN 이다. 하네스가 읽다 던지면 exit 1(회귀)로 읽힌다
       const dirTree = path.join(box, 'dir-tree')
-      for (const wf of OPTIONS.mergeMode.workflows) fs.mkdirSync(path.join(dirTree, 'workflows', `${wf}.js`), { recursive: true })
-      const ur = spawnSync(process.execPath, [__filename, '--option', 'mergeMode'], { encoding: 'utf8',
+      for (const wf of OPTIONS.craftAxes.workflows) fs.mkdirSync(path.join(dirTree, 'workflows', `${wf}.js`), { recursive: true })
+      const ur = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8',
         env: Object.assign({}, process.env, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: box, FZ_REGRESSION_BASE_TREE: dirTree }) })
       check('unreadable-tree-file-unrun — 기준 트리의 워크플로 자리가 폴더면 고정본으로 내려가지 않는다(UNRUN exit 2)',
         ur.status === 2 && /^UNRUN .*읽지 못했다/m.test(ur.stdout || ''), `exit ${ur.status}`)
@@ -472,7 +340,7 @@ if (require.main === module) (async () => {
       if (prep.some(p => p.status !== 0) || pre.join(',') !== '0,0,1') {
         selfUnrun = `임시 git 작업 트리를 준비하지 못했다 — git exit ${prep.map(p => p.status).join(',')} · check-ignore ${pre.join(',')}(기대 0,0,1)`
       } else {
-        const kids = () => [['default-off-regression.js', '--option', 'mergeMode'], ['effort-arg.js']].map(([f, ...a]) =>
+        const kids = () => [['default-off-regression.js', '--option', 'craftAxes'], ['effort-arg.js']].map(([f, ...a]) =>
           spawnSync(process.execPath, [path.join(gitTree, 'tests', 'workflows', f), ...a], { cwd: gitTree, encoding: 'utf8',
             env: Object.assign({}, gitEnv, { FZ_DEFAULT_OFF_CHILD: '1', TMPDIR: kidTmp }) }))
         const said = ks => ks.map(k => `exit ${k.status} ${String(k.stdout || '').trim().split('\n').pop().slice(0, 140)}`).join(' · ')
@@ -522,7 +390,7 @@ if (require.main === module) (async () => {
           // 기준 SHA 선택자의 git show 도 같다 — 부르는 쪽 GIT_DIR 이 다른 저장소를 가리켜도 gitRoot 의 이력에서 읽는다. 선택자는 이 작업 트리
           //   인덱스의 트리 SHA(write-tree — 커밋 · 신원 · 서명 · 훅이 필요 없다)다. 전제: gitEnv 로는 그 트리에서 읽히고 다른 저장소로는 읽히지 않는다
           const wt = git('write-tree'), treeSha = String(wt.stdout || '').trim()
-          const shows = env => spawnSync('git', ['-C', gitTree, 'show', `${treeSha}:workflows/plan-lean2.js`], { encoding: 'utf8', env }).status
+          const shows = env => spawnSync('git', ['-C', gitTree, 'show', `${treeSha}:workflows/peer-review.js`], { encoding: 'utf8', env }).status
           const pre2 = [wt.status, shows(gitEnv), shows(otherEnv)]
           if (!treeSha || pre2[0] !== 0 || pre2[1] !== 0 || pre2[2] === 0) {
             selfUnrun = `다른 저장소를 가리키는 GIT_DIR 이 기준 SHA 의 git show 를 바꾸지 않는다 — write-tree · show · 다른 저장소 show exit ${pre2.join(',')}(기대 0,0,≠0)`
@@ -530,10 +398,10 @@ if (require.main === module) (async () => {
             let got = null, err = ''
             withEnv({ GIT_DIR: otherEnv.GIT_DIR, FZ_PINNED_SELFTEST_SHA: treeSha }, () => {
               try {
-                got = resolveBase('plan-lean2', box, Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_NO_TREE', sha: 'FZ_PINNED_SELFTEST_SHA', gitRoot: gitTree }))
+                got = resolveBase('peer-review', box, Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_NO_TREE', sha: 'FZ_PINNED_SELFTEST_SHA', gitRoot: gitTree }))
               } catch (e) { err = e.message.split('\n')[0] }
             })
-            const same = !!got && fs.readFileSync(got.file, 'utf8') === fs.readFileSync(path.join(gitTree, 'workflows', 'plan-lean2.js'), 'utf8')
+            const same = !!got && fs.readFileSync(got.file, 'utf8') === fs.readFileSync(path.join(gitTree, 'workflows', 'peer-review.js'), 'utf8')
             check('pinned-sums-git-env-sha-selector — 부르는 쪽 GIT_DIR 이 다른 저장소를 가리켜도 기준 SHA 선택자의 git show 는 gitRoot 의 이력에서 읽는다',
               !!got && got.from === `git ${treeSha}(FZ_PINNED_SELFTEST_SHA)` && same, got ? `출처 ${got.from} · 원문 같음 ${same}` : err)
           }
@@ -616,7 +484,7 @@ if (require.main === module) (async () => {
             withEnv({ [name]: path.join(box, 'git-elsewhere') }, () => {
               try {
                 pinnedFiles(gridPin)
-                resolveBase('plan-lean2', box, Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_NO_TREE', sha: 'FZ_PINNED_SELFTEST_SHA', gitRoot: gitTree, pinnedRoot: gridPin }))
+                resolveBase('peer-review', box, Object.assign({}, BASE_SEL, { tree: 'FZ_PINNED_SELFTEST_NO_TREE', sha: 'FZ_PINNED_SELFTEST_SHA', gitRoot: gitTree, pinnedRoot: gridPin }))
               } catch (e) { err = e.message.split('\n')[0] }
             })
             const calls = fs.readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map(l => l.split(' ')), kinds = calls.map(c => c[0])
@@ -683,12 +551,12 @@ if (require.main === module) (async () => {
           const simTmp = path.join(box, 'sim-readable-tmp'), simEnv = Object.assign({}, process.env, { FZ_DEFAULT_OFF_SIM_READABLE: '1', TMPDIR: simTmp })
           for (const k of ['FZ_DEFAULT_OFF_CHILD', 'FZ_REGRESSION_BASE_TREE', 'FZ_REGRESSION_BASE_SHA']) delete simEnv[k]
           fs.mkdirSync(simTmp)
-          const sim = spawnSync(process.execPath, [__filename, '--option', 'mergeMode'], { encoding: 'utf8', env: simEnv })
+          const sim = spawnSync(process.execPath, [__filename, '--option', 'craftAxes'], { encoding: 'utf8', env: simEnv })
           const out = String(sim.stdout || '')
           const skipped = ['pinned-sums-git-ignored-unreadable-dir', 'pinned-sums-git-unignored-unreadable-dir']
             .filter(n => new RegExp(`^NOTE  ${n} 건너뜀 — 권한 0 폴더`, 'm').test(out) && !new RegExp(`^PASS  ${n} `, 'm').test(out))
           check('pinned-sums-git-unreadable-dir-readable-skip — 권한 0 폴더가 읽히는 환경(읽기 탐침을 바꾼 자식)에서 두 셀은 NOTE 로 건너뛰고(PASS 없음) 러너는 회귀 비교까지 간다(exit 0)',
-            sim.status === 0 && skipped.length === 2 && /^PASS  mergeMode · plan-lean2 /m.test(out) && /^기본값 회귀 전건 통과/m.test(out),
+            sim.status === 0 && skipped.length === 2 && /^PASS  craftAxes · peer-review /m.test(out) && /^기본값 회귀 전건 통과/m.test(out),
             `자식 exit ${sim.status} · 건너뛴 셀 ${skipped.length}/2 · ${out.trim().split('\n').pop().slice(0, 160)}`)
         }
         const forced = git('add', '-f', 'tests/fixtures/workflow-base/effort-arg/.DS_Store')
@@ -725,7 +593,7 @@ if (require.main === module) (async () => {
       for (const wf of opt.workflows) {
         const work = path.join(ROOT, 'workflows', `${wf}.js`)
         for (const sc of SCENARIOS[wf]) {
-          const base = intended(wf, await callsOf(bases[wf].file, wf, sc, {}))
+          const base = await callsOf(bases[wf].file, wf, sc, {})
           const unset = await callsOf(work, wf, sc, {})
           const off = await callsOf(work, wf, sc, opt.off)
           const on = await callsOf(work, wf, sc, opt.on)
@@ -749,7 +617,7 @@ if (require.main === module) (async () => {
               // 끄는 값을 잘못 쓰면 조용히 기본(on)으로 읽히지 않는다 — fallback(args invalid) · 콜 0 (리뷰 F8 — 옛 판은 오타를 on 으로 읽었다)
               const v = Object.values(opt.on)[0]
               const typo = { [name]: typeof v === 'boolean' ? 'off' : String(v).toUpperCase() }
-              const table = responses(wf, sc.fire, sc.quiet), seen = []
+              const table = responses(sc.fire), seen = []
               const r = (await run(work, { args: Object.assign({}, BASE_ARGS, sc.args, typo),
                 responder: (p, o) => { seen.push(o.label); return table[o.label] ? JSON.parse(JSON.stringify(table[o.label])) : null } })).result
               check(`${name} · ${wf}: 모르는 값 ${JSON.stringify(typo)} → fallback(args invalid) · 콜 0`,
@@ -762,10 +630,6 @@ if (require.main === module) (async () => {
           } else {
             check(`${tag}: 미지정 == 기준(${bases[wf].from}) — 콜 ${base.length}개`, base.length > 0 && firstDiff(unset, base) === null, firstDiff(unset, base) || '콜 0개')
             check(`${tag}: ${JSON.stringify(opt.off)} == 기준`, firstDiff(off, base) === null, firstDiff(off, base))
-            if (opt.structural) {
-              check(`${tag}: ${JSON.stringify(opt.on)} 은 콜 구성을 바꿀 수 있다 — 켠 동작은 ${opt.structural} 가 본다(여기서는 실행만)`, on.length > 0, '켜니 콜 0개')
-              continue
-            }
             if (reaches) check(`${tag}: ${JSON.stringify(opt.on)} != 기준(옵션이 배선돼 있다)`, firstDiff(on, base) !== null, '켜도 콜 입력이 같다 — 헛돌이')
             else check(`${tag}: ${JSON.stringify(opt.on)} == 기준(이 경로에는 옵션이 닿지 않는다)`, firstDiff(on, base) === null, firstDiff(on, base))
           }

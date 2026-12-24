@@ -113,7 +113,7 @@ def run_block(P, root, block):
 
 # 심는 도구 — 이름 → (출력, exit). 출력 꼴은 이 트리 도구들의 실제 요약 줄 꼴을 따른다
 #   (`self-test N/M passed` · fz_snapshot 의 `N/M passed` · run_metrics 의 `… self-test: PASS (N/M)` · lint_contracts 의 `… 전부 통과` ·
-#    counter_adapter 의 분모 줄 + `… self-test: PASS` · gpt_kinds 의 `self-test X: OK (N checks, M failed)`)
+#    분모 줄 + `… self-test: PASS` · gpt_kinds 의 `self-test X: OK (N checks, M failed)`)
 PLANT = {
     "shape_selftest": ("case-a: PASS\nself-test 3/3 passed\n", 0),
     "shape_passed": ("PASS 스냅숏 기록\nPASS 플러그인 루트 아님 → exit 2\n26/26 passed\n", 0),

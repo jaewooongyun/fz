@@ -46,7 +46,7 @@ LIMIT_FABLE = re.compile(r"fable[^·\n]*?동시\s*\*{0,2}(\d+)\s*개")
 LIMIT_TOTAL = re.compile(r"총\s*[≤<=]+\s*(\d+)")
 # parallel([...]) 블록 — 괄호 균형으로 끝을 찾는다
 # ⛔ `parallel\w*` — 재시도 래퍼(`parallelWithRetry([…])`)도 동시 스폰이다. 이전 판은 `parallel(` 만 잡아
-#    peer-review Stage 1 · plan-collaborative Stage 2 의 opus 병렬을 분모에서 뺐다(A5-03 실측: 블록 9 → 11).
+#    peer-review Stage 1 의 opus 병렬을 분모에서 뺐다(A5-03).
 # ⛔ `(` 와 `[` 사이의 블록 주석도 허용한다 — `parallelWithRetry(/* x */ [` 가 블록 탐색을 빠져나갔다(2라운드 003)
 PARALLEL = re.compile(r"\bparallel\w*\s*\(\s*(?:/\*.*?\*/\s*)*\[", re.S)
 MODEL = re.compile(r"model:\s*'([a-z0-9.-]+)'")

@@ -43,14 +43,14 @@ TEMPLATES = {"review-core": "templates/review-shared-block.md", "project-rules":
              "catalog-plan": "templates/check-catalog-plan.md", "catalog-review": "templates/check-catalog-review.md",
              "catalog-code": "templates/check-catalog-code.md"}
 # 점검 카탈로그가 있어야 할 곳(round 3 S3) — copies 는 있는 사본이 같은지만 본다. 빠진 경로는 여기서 잡는다
-CATALOG_BLOCKS = {"catalog-plan": ("agents/plan-edge-case.md", "gpt-skills/fz-planner/SKILL.md", "gpt-skills/fz-architect/SKILL.md"),
+CATALOG_BLOCKS = {"catalog-plan": ("gpt-skills/fz-planner/SKILL.md", "gpt-skills/fz-architect/SKILL.md"),
                   "catalog-review": ("agents/review-counter.md", "gpt-skills/fz-reviewer/SKILL.md"),
-                  "catalog-code": ("agents/impl-correctness.md",)}
+                  "catalog-code": ()}   # 구현은 Lead 가 한다 — 아래 Read 경로만 있다
 CATALOG_READS = {"skills/fz-plan/SKILL.md": "templates/check-catalog-plan.md", "skills/fz-review/SKILL.md": "templates/check-catalog-review.md",
-                 "skills/fz-code/SKILL.md": "templates/check-catalog-code.md"}   # light Lead — Workflow 가 없어 템플릿을 직접 Read 한다
+                 "skills/fz-code/SKILL.md": "templates/check-catalog-code.md"}   # Lead 가 직접 Read 한다
 SHARED = re.compile(r"<!-- shared:([\w-]+) begin -->\n(.*?)<!-- shared:\1 end -->", re.S)
 OPERATIVE = ("agents/*.md", "skills/*/SKILL.md", "modules/*.md")
-TEAM_RE = re.compile(r"TeamCreate|SendMessage|-team\.md")   # 일몰된 장치를 쓰라는 실행 지시 — "TEAM" 은 지금도 full 추천 모드의 이름이라 대상이 아니다
+TEAM_RE = re.compile(r"TeamCreate|SendMessage|-team\.md")   # 일몰된 장치를 쓰라는 실행 지시
 TEAM_OK = re.compile(r"일몰|없음|없다|부재|아니다|아님|않|미사용|불필요|독립|이력|롤백|rollback|금지|sunset|retired|대체")   # 부정 · 이력 문장은 지시가 아니다
 REF_RE = re.compile(r"(?P<term>[A-Za-z가-힣][^:|`*\n]{2,40}?)\**\s*[:：]\s*`?(?P<file>(?:modules|guides)/[\w.-]+\.md)`?\s*참조")
 PROPER = re.compile(r"[A-Z][A-Za-z0-9]+(?:\s+[A-Z0-9][\w.]*)*")   # 대상의 고유 이름(영문) — 한국어 이름표(상세 · 절차)는 낱말 대조 대상이 아니다
@@ -291,7 +291,7 @@ def lint_catalog_required(root):
     for rel, tpl in CATALOG_READS.items():
         p = os.path.join(root, rel)
         if not os.path.isfile(p) or tpl not in _read(p):
-            v.append(f"{rel}: {tpl} Read 지시 없음 — light Lead 경로가 카탈로그를 받지 못한다")
+            v.append(f"{rel}: {tpl} Read 지시 없음 — Lead 가 카탈로그를 받지 못한다")
     return v, f"블록 경로 {sum(len(x) for x in CATALOG_BLOCKS.values())} · Read 경로 {len(CATALOG_READS)}"
 
 
@@ -458,13 +458,13 @@ def self_test():
         "agents/sym-c.md": sym_agent("mcp__plugin_fz_serena__find_implementations", sym),   # 다섯 가운데 뒤의 두 이름만 선언해도 절을 싣는다
         AGENT_TEMPLATE: "# t\n\n```markdown\n## 도구 전략\n\n" + sym + "## 핵심 역할\n```\n",
     }
-    for n, paths in CATALOG_BLOCKS.items():          # 카탈로그 원문 · 블록 배치 · light Read 지시(합성)
+    for n, paths in CATALOG_BLOCKS.items():          # 카탈로그 원문 · 블록 배치 · Lead Read 지시(합성)
         clean[TEMPLATES[n]] = f"| {n} |\n"
         for rel in paths:
             base = blk("project-rules", "rules\n") if rel.startswith("gpt-skills/") else ""   # GPT 스킬은 project-rules lint 도 받는다
             clean[rel] = clean.get(rel, base) + blk(n, f"| {n} |\n")
     for rel, tpl in CATALOG_READS.items():
-        clean[rel] = f"light: {tpl} 를 Read 한다\n"
+        clean[rel] = f"Lead: {tpl} 를 Read 한다\n"
     seeded = {
         "copies": {"agents/y.md": blk("pair", "DIFFERENT\n")},
         "project-rules": {"gpt-skills/b/SKILL.md": "no block\n"},

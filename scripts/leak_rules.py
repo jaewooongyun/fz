@@ -190,7 +190,7 @@ KEY_OK = frozenset({"ISO", "CVE", "RFC", "UTF", "SHA", "PEP", "GHSA", "ISSUE"})
 # 번호가 예약 번호(is_reserved)일 때만 통과하는 이름공간 — 플러그인 자신의 지적 id 접두다. 트리의 쓰임은 모두 0 으로 시작하는
 #   3자리라 그대로 통과하고, 같은 접두의 대역 밖 번호는 적중이다. 이름공간마다 통과 이유:
 #   ARCH · CODE · REV · VER  스키마(schemas/*.json)가 정한 리뷰 · 검증 id 접두
-#   GPT                      GPT 반론 출력의 지적 id(scripts/counter_adapter.py)
+#   GPT                      GPT 반론 출력의 지적 id
 #   PLAN                     계획 감사 지적 id 의 하위 접두 — 이슈 id 접두 뒤에 이어 적는다(`<이슈 접두>-PLAN-<번호>`). 경계가 영숫자라
 #                            이은 꼴의 뒤 조각도 키 꼴로 읽힌다
 KEY_RESERVED_ONLY = frozenset({"ARCH", "CODE", "REV", "VER", "GPT", "PLAN"})

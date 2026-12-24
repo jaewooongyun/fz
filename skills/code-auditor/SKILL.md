@@ -159,7 +159,7 @@ var body: some View {
 **Tier 1 — 필수 (위반 시 반드시 지적)**
 | 구버전 API | 권장 대체 | 비고 |
 |-----------|----------|------|
-| `NavigationView` | `NavigationStack` | Swift 5.9+ 런타임 |
+| `NavigationView` | `NavigationStack` | iOS 16+ |
 | `if/else` expressions | `if/switch` expressions | Swift 5.9+ |
 | callback 중심 비동기 | `async/await` | iOS 15+ |
 | `some`/`any` 불명시 | 명시적 표기 필수 | Swift 5.7+ |
@@ -168,9 +168,9 @@ var body: some View {
 | 구버전 API | 권장 대체 | 비고 |
 |-----------|----------|------|
 | `ObservableObject` | `@Observable` | iOS 17+ |
-| `@Published var` | `@Bindable` | @Observable 전환 시 |
+| `@Published var` | `@Observable` 타입의 일반 `var` | @Observable 전환 시 |
 | ScrollView 위치 추적 | `scrollPosition` | iOS 17+ |
-| `foregroundColor` | `foregroundStyle` | iOS 17+ |
+| `foregroundColor` | `foregroundStyle` | iOS 15+ |
 
 > **중요**: `ObservableObject → @Observable`은 공식 deprecated가 아닙니다.
 > "권장 전환"으로 표시하되 강제하지 마세요. 기존 코드베이스와의 일관성 고려.
@@ -315,7 +315,7 @@ major 이상 이슈에는 suggestion에 "현재 vs 추천" 형식 사용:
 "현재: [코드 패턴 한 줄]\n추천: [대안 패턴 한 줄]\n근거: [이유]"
 ```
 
-⛔ severity major 이상의 대안 비교는 **본문 서술 필드 안에** 인코딩한다 — `workflows/peer-review.js` 는 `description`, `workflows/review-live.js` 는 `detail` 이다. `alternatives` 배열 필드는 두 스키마 어디에도 없다. 형식은 `arch-critic` §Alternative Design과 동일.
+⛔ severity major 이상의 대안 비교는 **본문 서술 필드 안에** 인코딩한다 — `workflows/peer-review.js` 는 `description` 이다. `alternatives` 배열 필드는 스키마에 없다. 형식은 `arch-critic` §Alternative Design과 동일.
 
 ---
 
@@ -414,7 +414,6 @@ func routeToDetail() {
 
 분석이 끝나면 호출 워크플로의 스키마로 반환한다 — 파일로 저장하지 않는다. 채울 칸은 그 스키마가 정한다.
 
-- review-live: `findings`(항목마다 `id` · `severity` · `category` · `title` · `detail` · `evidence`)와 `okAreas`
 - peer-review: 아래 모양에 기본 옵션이 요구하는 칸을 더한다 — `unverifiedPremises`(항목마다 `claim` · `why` · `howToMeasure` · 없으면 빈 배열)
 
 > ⛔ `agent` · `agent_status` · `status_reason` 은 스키마에 없으니 넣지 않는다 — 부분 분석 상황은 `overall_assessment` 에 쓴다(호출 스키마에 그 칸이 없으면 발견의 서술 칸).

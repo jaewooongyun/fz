@@ -1,8 +1,8 @@
 // 교차 delta arm (S19b) — args.crossOutput='delta' 에서 교차 워커가 동의를 id 로만 내도 병합 판정이 full 과 같다.
 //
-// ⛔ 병합 코드는 바뀌지 않는다 — PURE:cross-delta 의 expandCrossDelta 가 delta 를 full 모양으로 편다. 이 테스트는 세 층을 본다.
-//    ① 펴기 함수 단위 판정(peer-review 원본 블록을 추출해 실행) ② review-live 사본이 원본과 글자까지 같다
-//    ③ 두 워크플로를 harness 로 full · delta 각각 돌려 판정이 같다(peer-review Tier 2 발화 · Tier 3 deep · review-live)
+// ⛔ 병합 코드는 바뀌지 않는다 — PURE:cross-delta 의 expandCrossDelta 가 delta 를 full 모양으로 편다. 이 테스트는 두 층을 본다.
+//    ① 펴기 함수 단위 판정(peer-review 원본 블록을 추출해 실행)
+//    ② 워크플로를 harness 로 full · delta 각각 돌려 판정이 같다(peer-review Tier 2 발화 · Tier 3 deep)
 // ⛔ 동치 범위: 판정 필드(finalSeverity · crossVerdict · crossSeverity · 갈린 판정 목록 · counterVerdict)와 adjust · false_positive 의 note.
 //    agree 의 note 는 delta 가 버린다(출력을 줄이는 몫) — 비교하지 않는다.
 // ⛔ reviewedIds 에서 빠진 id 는 agree 가 되면 안 된다 — unreviewed 로 남고 crossCoverage 에 보고된다(전수 확인 보존).
@@ -29,12 +29,9 @@ function blockOf(file) {
   return src.slice(src.lastIndexOf('\n', i) + 1, src.indexOf('\n', j))
 }
 
-// ── ① · ② 펴기 함수와 사본 동일성 ──
+// ── ① 펴기 함수 ──
 const orig = blockOf(path.join(ROOT, 'workflows', 'peer-review.js'))
-const copy = blockOf(path.join(ROOT, 'workflows', 'review-live.js'))
 check('peer-review 에 PURE:cross-delta 블록이 있다', orig !== null, '마커 없음')
-check('review-live 사본 == peer-review 원본 (마커 줄 포함 전문)', orig !== null && copy !== null && orig === copy,
-  copy === null ? 'review-live 에 마커 없음' : `원본 ${orig ? orig.length : 0}자 · 사본 ${copy.length}자`)
 if (orig) {
   const scope = {}
   new Function('exports', `${orig}\nexports.expandCrossDelta = expandCrossDelta`)(scope)
@@ -64,7 +61,6 @@ if (orig) {
 const ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }
 const PR_ISSUE = (id, severity, file, line_range) => ({ id, file, line_range, severity, perspective: 'p', discoveryAxis: 'structure',
   origin: 'regression', description: 'd', evidence: 'e', confidence: 90 })
-const RL_FINDING = (id, severity) => ({ id, severity, category: 'c', title: 't', detail: 'd', evidence: 'e' })
 const adj = (id, verdict, newSeverity, note) => ({ id, verdict, newSeverity, note })
 
 // peer-review — 교차 입력: arch 는 Q:Q1 · Q:Q2 · C:C1, quality 는 A:A1 · C:C1 을 본다. C:C1 은 두 렌즈가 갈린다(contested)
@@ -86,24 +82,6 @@ const PR = {
     'stage2-quality-on-peers': { reviewedIds: ['A:A1', 'C:C1'], adjustments: [{ id: 'A:A1', newSeverity: 'critical', note: 'quality 조정' }], rejections: [], additions: [] },
   },
 }
-// review-live — arch 는 Q:Q1 · Q:Q2, quality 는 A:A1 을 본다
-const RL = {
-  stage1: {
-    'stage1-arch': { findings: [RL_FINDING('A1', 'major')], okAreas: ['ok'] },
-    'stage1-quality': { findings: [RL_FINDING('Q1', 'minor'), RL_FINDING('Q2', 'minor')], okAreas: [] },
-    'stage3-counter': { challenges: [], missedFindings: [] },
-  },
-  full: {
-    'stage2-arch-on-quality': { adjustments: [adj('Q:Q1', 'agree', undefined, 'arch 동의'), adj('Q:Q2', 'false_positive', undefined, 'arch 기각')],
-      additions: [RL_FINDING('X1', 'minor')] },
-    'stage2-quality-on-arch': { adjustments: [adj('A:A1', 'adjust', 'critical', 'quality 조정')], additions: [] },
-  },
-  delta: {
-    'stage2-arch-on-quality': { reviewedIds: ['Q:Q1', 'Q:Q2'], adjustments: [], rejections: [{ id: 'Q:Q2', note: 'arch 기각' }], additions: [RL_FINDING('X1', 'minor')] },
-    'stage2-quality-on-arch': { reviewedIds: ['A:A1'], adjustments: [{ id: 'A:A1', newSeverity: 'critical', note: 'quality 조정' }], rejections: [], additions: [] },
-  },
-}
-
 async function go(wf, fx, mode, extraArgs, patch) {
   const table = Object.assign({}, fx.stage1, mode === 'delta' ? fx.delta : fx.full, patch || {})
   const cross = []
@@ -129,7 +107,6 @@ const usesDelta = o => o.cross.length === 2 && o.cross.every(c => c.schema && c.
 const CASES = [
   { name: 'peer-review Tier 2 · 트리거 발화', wf: 'peer-review', fx: PR, args: {}, expect: ['adjust', 'agree', 'contested', 'unreviewed'], omit: ['stage2-arch-on-peers', 'Q:Q1'] },
   { name: 'peer-review Tier 3 · deep', wf: 'peer-review', fx: PR, args: { deep: true }, expect: ['adjust', 'agree', 'contested', 'unreviewed'], omit: ['stage2-arch-on-peers', 'Q:Q1'] },
-  { name: 'review-live', wf: 'review-live', fx: RL, args: {}, expect: ['adjust', 'agree', 'false_positive', 'unreviewed'], omit: ['stage2-arch-on-quality', 'Q:Q1'] },
 ]
 
 ;(async () => {

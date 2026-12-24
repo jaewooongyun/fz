@@ -23,7 +23,7 @@
 | 네임스페이스 | 카테고리 | 예시 | 용도 |
 |------------|---------|------|------|
 | `fz` | `decision` | `fz:decision:{topic}` | 아키텍처 결정사항 (영속) · 생산자 `/fz-discover` |
-| `fz` | `pattern` | `fz:pattern:{name}` | 학습된 패턴 (영속) · ⛔ 생산자 없음(쓰는 절차 0 — memory-curator 읽기만 남았다) |
+| `fz` | `pattern` | `fz:pattern:{name}` | 학습된 패턴 (영속) · ⛔ 생산자 없음(쓰는 절차 0) |
 | `fz` | `peer` | `fz:peer:pr-{number}` | 피어 리뷰 결과 (임시) · ⛔ 생산자 없음(쓰는 절차 0) |
 
 ## 수명 정책 (GC)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # modes: --variant caller=manual last-pass=7b89bd4 result=--variant plan · 14 PASS(2026-11-05 배선 감사)
-# Workflow 준비 계약 fixture — `guides/skill-authoring.md` §12 우회 계약의 **0단계 준비** 블록과 소비자 10곳의 준비 줄을
+# Workflow 준비 계약 fixture — `guides/skill-authoring.md` §12 우회 계약의 **0단계 준비** 블록과 소비자의 준비 줄을
 # 문서에서 꺼내 **실제로 실행**한다. 문구 존재가 아니라 행동(종료 코드 · 복사본 바이트 · 만들지 말아야 할 파일)을 본다.
 #   --cells prep   0단계 블록(placeholder 를 임시 폴더로 치환)을 셀마다 돌린다
 #     없음         복사본이 없다 → exit 0 · 원본과 바이트 일치
@@ -9,11 +9,11 @@
 #     형제 접두사  WORK_DIR=<세션>-x (문자열 접두사만 같다) → 비0 · 복사본 0 / 대조: WORK_DIR=<세션> 자신 → exit 0
 #     symlink      WORK_DIR=<세션>/link → 범위 밖 → 비0 · 밖에 복사본 0 / 대조: 세션 안을 가리키는 link → exit 0
 #     import       원본에 require( 가 있다 → 비0 · 복사본 0 (self-contained 확인)
-#     agentType 미등록  로드된 플러그인 agents/ 에 arch-lens 가 없다 → 비0 · 복사본 0 · 이름 출력 / 대조: 같은 루트 → exit 0
+#     agentType 미등록  로드된 플러그인 agents/ 에 review-arch 가 없다 → 비0 · 복사본 0 · 이름 출력 / 대조: 같은 루트 → exit 0
 #                  (F-511 — 줄 `f511-agenttype-unregistered` 를 따로 찍는다)
 #     실워크플로   이 트리 workflows/*.js 전부를 원본으로 → exit 0 · 바이트 일치 (import 가 생기면 그 스킬은 운영에서 매 호출 L4)
 #     cp 실패      쓰기 불가 WORK_DIR → 비0 · cmp 로 넘어가 통과하지 않는다 (종료 코드 확인)
-#   --cells sites  소비자 10곳(skills 7 · modules 2 · guides 1 — 목록 고정)의 실제 준비 줄마다: scriptPath 가 같은 basename 의
+#   --cells sites  소비자(아래 SITES — 목록 고정)의 실제 준비 줄마다: scriptPath 가 같은 basename 의
 #                  `{WORK_DIR}` 복사본 · 준비 줄이 호출 줄보다 앞 · §12 0단계(경로 판정) 참조 · 준비 명령을 꺼내
 #                  없음/stale 로 돌려 exit 0 + 바이트 일치 · 없는 WORK_DIR 에서 비0 → `SITE-OK <파일>` 한 줄
 #   --cells all    둘 다 (기본 — 인자 없이 도는 회귀 글롭 경로)
@@ -23,7 +23,7 @@
 # 기준 트리(0단계 · 준비 줄 없음, 플러그인 루트 직접 호출)는 셀이 블록을 못 찾아 exit 1.
 #   f544           prep 과 함께: agents/*.md tools 의 `mcp__context7__X` 마다 공식 플러그인 이름 `mcp__plugin_context7_context7__X` 가 있다(F-544)
 # ⛔ 셀 집합 대조(F-408): prep 을 돌렸으면 판정한 셀 이름이 위 9셀(`PREP_CELLS`)과 정확히 같아야 한다 — root 권한으로 cp 실패 셀을
-#    만들 수 없으면 그 셀은 `skipped` 로 따로 센다. 끝 줄 `CELLS n=<수> ran=<…> skipped=<…>`(sites 를 돌렸으면 `sites=<OK>/10` 도).
+#    만들 수 없으면 그 셀은 `skipped` 로 따로 센다. 끝 줄 `CELLS n=<수> ran=<…> skipped=<…>`(sites 를 돌렸으면 `sites=<OK>/<SITES 수>` 도).
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패(인자 · 트리 · 임시 폴더 · 단언기 고장)
 #   ⛔ 준비 실패를 1 로 내면 '기준 트리 exit 1' 이 결함 재현 없이 통과한다 — 그래서 3 이다.
 # usage: run.sh [--tree <플러그인 루트>] [--variant contract|plan] [--cells prep|sites|all]
@@ -61,21 +61,17 @@ GUIDE = os.path.join(TREE, "guides", "skill-authoring.md")
 FAIL = []
 PREP_CELLS = ("없음", "stale", "정상", "형제 접두사", "symlink", "import", "agentType 미등록", "실워크플로", "cp 실패")   # 셀 이름 고정(F-408)
 RAN, SKIPPED = [], []             # 판정한 prep 셀(첫 단언 순) · root 로 건너뛴 셀
-# 소비자 10곳 — (파일, 부르는 워크플로 basename, allowed-tools 를 가진 SKILL — 정본 사이트 하나를 여러 SKILL 이 따르면 그 튜플).
-# 목록을 고정한다: 사이트가 줄면 SITE-OK 가 10 에 못 미친다
+# 소비자 — (파일, 부르는 워크플로 basename, allowed-tools 를 가진 SKILL — 정본 사이트 하나를 여러 SKILL 이 따르면 그 튜플).
+# 목록을 고정한다: 사이트를 지우려면 여기서 함께 지운다
 SITES = [
-    ("skills/fz-code/SKILL.md", "code-pair.js", "skills/fz-code/SKILL.md"),
     ("skills/fz-discover/SKILL.md", "discover-adversarial.js", "skills/fz-discover/SKILL.md"),
-    ("skills/fz-fix/SKILL.md", "code-pair.js", "skills/fz-fix/SKILL.md"),
     ("skills/fz-pr-digest/SKILL.md", "search-cross-verify.js", "skills/fz-pr-digest/SKILL.md"),
-    ("skills/fz-review/SKILL.md", "review-live.js", "skills/fz-review/SKILL.md"),
     ("skills/fz-search/SKILL.md", "search-cross-verify.js", "skills/fz-search/SKILL.md"),
-    ("skills/fz/SKILL.md", "{skill}-{pattern}.js", "skills/fz/SKILL.md"),
     ("modules/peer-review-workflow.md", "peer-review.js", "skills/fz-peer-review/SKILL.md"),
     ("modules/peer-review-tiers.md", "peer-review.js", "skills/fz-peer-review/SKILL.md"),
-    # swarm — 준비 · 호출 줄은 가이드 한 곳(§12 공용 읽기 전용 swarm 절)에 있고, 그 줄을 따르는 소비자 SKILL 3개의 권한을 함께 본다
+    # swarm — 준비 · 호출 줄은 가이드 한 곳(§12 공용 읽기 전용 swarm 절)에 있고, 그 줄을 따르는 소비자 SKILL 의 권한을 함께 본다
     ("guides/skill-authoring.md", "swarm.js",
-     ("skills/fz-review/SKILL.md", "skills/fz-peer-review/SKILL.md", "skills/fz-modernize/SKILL.md")),
+     ("skills/fz-peer-review/SKILL.md", "skills/fz-modernize/SKILL.md")),
 ]
 SAFE_PATH = re.compile(r"[A-Za-z0-9_./-]+")
 TMP_ROOT = os.path.realpath(tempfile.mkdtemp(prefix="fz-copy-cmp-"))
@@ -112,7 +108,7 @@ def fresh(name):
 
 def real_workflow():
     """원본 내용 — 이 트리의 실제 워크플로(self-contained 여야 한다)."""
-    with open(os.path.join(TREE, "workflows", "code-pair.js"), "rb") as fh:
+    with open(os.path.join(TREE, "workflows", "peer-review.js"), "rb") as fh:
         return fh.read()
 
 
@@ -240,15 +236,15 @@ def cells_prep():
     rc, out = go("import", sess, work, plug)
     check("CELL import", rc != 0 and not os.path.exists(os.path.join(work, "wf.js")),
           f"원본에 require( → 비0 · 복사본 0 (exit {rc})", out)
-    # agentType 미등록 — 개발 트리 워크플로를 옛 플러그인을 불러온 세션에서 부른다(F-511: 새 agentType fz:arch-lens 가 없어 렌즈가 죽었다)
+    # agentType 미등록 — 개발 트리 워크플로를 옛 플러그인을 불러온 세션에서 부른다(F-511: 새 agentType 이 없어 렌즈가 죽었다)
     sess = fresh("c9/sess"); work = os.path.join(sess, "wd"); os.makedirs(work)
     plug = plugin_root("c9/plug"); old = plugin_root("c9/loaded")
-    gone = os.path.join(old, "agents", "arch-lens.md")
+    gone = os.path.join(old, "agents", "review-arch.md")
     if os.path.exists(gone):
         os.remove(gone)
     rc, out = go("agentType 미등록", sess, work, plug, old)
-    ok511 = check("CELL agentType 미등록", b"fz:arch-lens" in real_workflow() and rc != 0 and not os.path.exists(os.path.join(work, "wf.js"))
-                  and "arch-lens" in out, f"로드된 플러그인에 arch-lens 없음 → 비0 · 복사본 0 · 빠진 이름 출력 (exit {rc})", out)
+    ok511 = check("CELL agentType 미등록", b"fz:review-arch" in real_workflow() and rc != 0 and not os.path.exists(os.path.join(work, "wf.js"))
+                  and "review-arch" in out, f"로드된 플러그인에 review-arch 없음 → 비0 · 복사본 0 · 빠진 이름 출력 (exit {rc})", out)
     rc, out = go("agentType 미등록 대조", sess, work, plug, plug)
     ok511 = check("CELL agentType 미등록", rc == 0 and filecmp.cmp(src_of(plug), os.path.join(work, "wf.js"), shallow=False),
                   f"대조 — 로드된 루트 = 플러그인 루트 → exit 0 · 일치 (exit {rc})", out) and ok511

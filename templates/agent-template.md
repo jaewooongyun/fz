@@ -11,12 +11,12 @@ description: >-                        # 필수: 반환물 한 줄 + 호출 계�
   {역할} — {무엇을 반환하는가}.
   fz 워크플로 내부 워커({호출 워크플로}) — 직접 쓰지 않는다.
 model: sonnet                          # sonnet|opus|inherit
-# Model upgrade note: upgraded to opus in {specific teams} (see team-registry.md)
+# 실제 모델은 부르는 쪽이 정한다 — Workflow `opts.model` · 직접 띄울 때는 호출 인자(modules/native-agents.md)
 tools: Read, Grep, Glob, Bash         # 도구 제한 — fz 에이전트는 이 줄을 늘 둔다(도구가 없으면 빈 `tools:`)
 # permissionMode: 필드를 넣지 않는다 — 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다(guides/agent-team-guide.md §8.5)
 maxTurns: 15                           # 합리적인 턴 제한
 # memory: 필드를 넣지 않는다 — Read/Write/Edit 가 자동 부여돼 Workflow 에이전트의 '쓰기 없음' 계약과 충돌하고
-#   세션 간 기록이 A/B 입력을 오염시킨다(guides/agent-team-guide.md §8.1). 예외는 워크플로 밖 memory-curator 뿐이다
+#   세션 간 기록이 A/B 입력을 오염시킨다(guides/agent-team-guide.md §8.1)
 skills:                                # 사전 로드 스킬
   - skill-name
 # hooks: · mcpServers: 필드를 넣지 않는다 — 플러그인 에이전트는 두 필드를 지원하지 않아 불러올 때 무시된다(guides/agent-team-guide.md §8.3 · §8.5)
@@ -29,11 +29,11 @@ skills:                                # 사전 로드 스킬
 |-------|----------|-------------|
 | `name` | Yes | 에이전트 식별자. lowercase + hyphen |
 | `description` | Yes | 두 줄 — 반환물 한 줄 + 호출 계약 한 줄. 워크플로 내부 워커는 `fz 워크플로 내부 워커({호출 워크플로}) — 직접 쓰지 않는다`, Lead 가 직접 부르는 에이전트는 그 호출처를 적고 '내부 워커' 문구를 쓰지 않는다 |
-| `model` | Yes | 기본 모델. Primary Worker는 opus, 지원 역할은 sonnet |
+| `model` | Yes | 표기용 기본값 `sonnet`. 실제 모델은 부르는 쪽이 정한다 |
 | `tools` | Yes (fz) | 허용 도구 목록. 생략하면 부모 컨텍스트 상속이지만 fz 에이전트는 줄을 늘 둔다(도구가 없으면 빈 `tools:`) — 종료 훅 훑기가 이 줄로 심볼 도구 보유를 가르고, 줄이 없는 정의는 재발 방지 lint `symbol-tools-block` 이 잡는다 |
 | `permissionMode` | ⛔ 넣지 않음 | 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다. 권한 방어는 `tools` 허용 목록이 맡는다(guides/agent-team-guide.md §8.5) |
 | `maxTurns` | No | 최대 턴 수. 10-20 권장 |
-| `memory` | ⛔ 넣지 않음 | Read/Write/Edit 가 자동 부여돼 Workflow '쓰기 없음' 계약과 충돌하고 A/B 입력을 오염시킨다(guides/agent-team-guide.md §8.1 · lint #N13). 예외는 워크플로 밖 memory-curator 뿐 |
+| `memory` | ⛔ 넣지 않음 | Read/Write/Edit 가 자동 부여돼 Workflow '쓰기 없음' 계약과 충돌하고 A/B 입력을 오염시킨다(guides/agent-team-guide.md §8.1 · lint #N13) |
 | `skills` | No | 자동 로드할 스킬 목록 |
 | `hooks` | ⛔ 넣지 않음 | 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다. fz 본체가 스스로 등록하는 훅은 `hooks/hooks.json` 의 종료 훅 하나뿐이다(`gate_stop_hook.py --audit-only` — 막지 않는다 · guides/agent-team-guide.md §8.3) |
 | `mcpServers` | ⛔ 넣지 않음 | 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다. MCP 도구는 `tools` 에 직접 나열한다(`agents/review-arch.md` · guides/agent-team-guide.md §8.5) |
@@ -56,7 +56,7 @@ You are a {role} for {domain/project}.
 ### Secondary (필요 시)
 - `mcp__context7__query-docs` → {purpose}
 
-### 사용 불가 (Team agent 제약)
+### 사용 불가
 - {tool} → 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
 
 ## Symbol tools — use them whenever they are in your tool list
@@ -105,9 +105,9 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 BAD:  "Helps review code"
 BAD:  "I am a code reviewer who checks quality"
 GOOD: "아키텍처 리뷰 렌즈 — 설계 결정 · 레이어 위반 · 확장성 발견을 리뷰 스키마로 반환한다.
-       fz 워크플로 내부 워커(review-live · peer-review) — 직접 쓰지 않는다."
-GOOD: "교훈 큐레이터 — 지금 작업에 맞는 교훈 · 결정을 검증 상태와 출처를 붙여 반환한다.
-       Lead 가 워크플로 밖에서 직접 부른다."
+       fz 워크플로 내부 워커(peer-review) — 직접 쓰지 않는다."
+GOOD: "코드 눈 — 만들지 않은 쪽에서 변경을 요구 원문과 대조해 누락 · 로직 오류를 지적으로 반환한다.
+       Lead 가 직접 부른다(GPT 를 끈 세션의 검토)."
 ```
 
 핵심: 반환물 한 줄, 호출 계약 한 줄 — 워크플로 내부 워커는 '직접 쓰지 않는다', Lead 가 직접 부르는 에이전트는 그 호출처를 적는다('내부 워커' 문구를 쓰지 않는다).
@@ -116,22 +116,21 @@ GOOD: "교훈 큐레이터 — 지금 작업에 맞는 교훈 · 결정을 검�
 
 | Model | When to use | Examples |
 |-------|------------|---------|
-| opus | Primary Worker로서 핵심 산출물 생성 (설계, 코드) | plan-structure (plan teams), impl-correctness (code teams) |
-| sonnet | 지원 역할 (비평, 검증, 탐색) | review-arch, review-quality, search-symbolic |
+| opus | 판단하는 눈 — 계획 · 코드 · 구조 검토, 병합 | review-correctness, arch-lens, plan-structure |
+| sonnet | 찾기만 하는 일 — 탐색, 넓게 훑기 | search-symbolic, search-pattern |
 | inherit | 부모 컨텍스트에서 상속 | -- |
 
-기본값은 sonnet이며, 특정 팀 구성에서 Primary Worker로 동작할 때 opus로 승격됩니다 (`modules/team-registry.md` 참조).
+정의 파일의 `model:` 은 `sonnet` 으로 두고, 부르는 쪽이 위 표대로 고릅니다 (`modules/native-agents.md` § 띄울 때 지킬 것).
 
 ## Tool Restriction Patterns
 
 | Pattern | tools 값 | Use case |
 |---------|----------|----------|
 | Read-only | `Read, Grep, Glob` | search-symbolic, review-quality |
-| **Changeset producer** | `Read, Grep, Glob` + Serena **읽기** 도구 | **impl-correctness** — ⛔ 쓰기 도구 없음 |
+| Symbol reader | `Read, Grep, Glob` + Serena **읽기** 도구 | review-correctness, plan-structure |
 | Pattern-restricted | `Bash(xcodebuild *)` | 특정 명령만 허용 |
-| Team agent 제약 | MCP tools (Atlassian, XcodeBuild) | Lead-only, subagent 사용 불가 |
 
-⛔ **구현 에이전트에 쓰기 도구를 주지 않는다**. 산출물은 **changeset JSON**이고 **적용은 Lead**다(`workflows/code-pair.js`) — 워커는 디스크에 닿을 필요가 없다. 근거: `guides/harness-engineering.md` "에이전트가 시도할 수 없는 것은 실패할 수 없다 — 런타임 체크가 아닌 스키마 수준 필터링" + "capability ≠ authorization".
+⛔ **에이전트에 쓰기 도구를 주지 않는다**. 파일은 Lead 가 고친다 — 워커는 디스크에 닿을 필요가 없다. 근거: `guides/harness-engineering.md` "에이전트가 시도할 수 없는 것은 실패할 수 없다 — 런타임 체크가 아닌 스키마 수준 필터링" + "capability ≠ authorization".
 
 ## Naming Convention
 
@@ -140,25 +139,25 @@ GOOD: "교훈 큐레이터 — 지금 작업에 맞는 교훈 · 결정을 검�
 | Domain | Agents |
 |--------|--------|
 | search | search-symbolic, search-pattern |
-| plan | plan-structure, plan-edge-case, plan-impact |
-| implement (impl) | impl-correctness, impl-quality |
+| plan | plan-structure |
+| arch | arch-lens |
 | review | review-arch, review-quality, review-correctness, review-counter |
 
-전체 에이전트 목록: `modules/team-registry.md` 참조.
+전체 에이전트 목록: `modules/native-agents.md` 참조.
 
 ## Pre-completion Checklist
 
 새 에이전트 파일 작성 후 확인하세요.
 
 - [ ] description이 반환물 한 줄 + 호출 계약 한 줄인가?
-- [ ] model이 역할에 맞는가 (sonnet for support, opus for primary)?
+- [ ] 부르는 쪽의 model이 역할에 맞는가 (판단 = opus, 찾기 = sonnet)?
 - [ ] tools가 최소한인가 (필요한 것만)?
 - [ ] 반환 규칙(호출 워크플로 스키마가 정본 · enum 값 복사 금지) 포함?
 - [ ] MCP 도구 전략이 4단계 모두 있는가 (Primary/Secondary/Fallback/Unavailable)?
 - [ ] 워크플로우가 번호 매긴 단계로 되어 있는가?
 - [ ] 결과 보고 형식이 명시되어 있는가?
 - [ ] 공격적 언어("CRITICAL", "MUST ALWAYS") 없는가?
-- [ ] `modules/team-registry.md`에 등록했는가?
+- [ ] `modules/native-agents.md` § fz 에이전트 표에 등록했는가?
 
 ---
 

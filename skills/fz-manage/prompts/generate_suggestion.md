@@ -40,7 +40,7 @@ Lead가 다음 변수들을 채워 프롬프트에 주입한다 (⛔ `SendMessag
 
 ### Type 2: section_add + procedural_call
 - **언제**: 에이전트 파일에 *새 절차*가 필요하고 *기존 workflow에 호출*도 박아야 할 때
-- **예**: impl-correctness.md에 "Cargo-Cult Detection" 섹션 + Implementation Workflow에 호출 단계 추가
+- **예**: review-correctness.md에 "Cargo-Cult Detection" 섹션 + 점검 순서에 호출 단계 추가
 - **diff 형태**: 두 부분 — 새 섹션 추가 + 기존 workflow 변경
 
 ### Type 3: bidirectional_extension
@@ -49,8 +49,8 @@ Lead가 다음 변수들을 채워 프롬프트에 주입한다 (⛔ `SendMessag
 - **diff 형태**: 기존 항목을 *2개 sub-item*으로 분리
 
 ### Type 4: perspective_addition
-- **언제**: review-quality 같은 에이전트에 *새 분석 관점*이 필요할 때
-- **예**: review-quality.md Analysis Perspectives section 8 추가
+- **언제**: review-correctness 같은 에이전트에 *새 분석 관점*이 필요할 때
+- **예**: review-correctness.md Analysis Perspectives section 8 추가
 - **diff 형태**: 기존 마지막 perspective 다음에 새 섹션
 
 ### Type 5: file_creation
@@ -96,7 +96,7 @@ Input:
 - parsed.id = "sibling_import_copied_unverified"
 - parsed.applied_location_explicit = ["fz-code 마찰 신호 카탈로그"]
 - parsed.signals.compiler_gap_signal = true
-- selected modules: fz-code/SKILL.md, fz-review/SKILL.md, impl-correctness.md, review-quality.md, .swiftlint.yml
+- selected modules: fz-code/SKILL.md, fz-review/SKILL.md, review-correctness.md, .swiftlint.yml
 
 Output:
 
@@ -111,9 +111,9 @@ confidence: 0.95
 
 ---
 
-module: agents/impl-correctness.md
+module: agents/review-correctness.md
 type: section_add + procedural_call
-position: Source Fidelity 섹션 다음, Implementation Workflow 직전 / Workflow 4번 단계에 호출 추가
+position: 심볼 도구 블록 다음 / 점검 순서에 호출 추가
 diff: |
   + ## Cargo-Cult Detection (새 파일 작성 시)
   + 
@@ -126,14 +126,14 @@ diff: |
   + 2. 0건이면 → "Redundant Import" 마찰 신호로 보고
   + 3. 제거/유지 결정은 사용자/GPT 최종 판정
   + 
-  + Implementation Workflow:
-  + 4. **새 파일 작성 시**: Cargo-Cult Detection 절차 실행 (위 섹션 참조)
-rationale: parsed.applied_location_explicit는 fz-code인데 *작성 단계 인지 보강*은 cascade로 impl-correctness 필요. parsed.signals.fan_out_count_estimate ≥ 1 → 다층화 정합
+  + 점검 순서:
+  + 4. **새 파일이 있으면**: Cargo-Cult Detection 절차 실행 (위 섹션 참조)
+rationale: parsed.applied_location_explicit는 fz-code인데 *검토 단계 인지 보강*은 cascade로 review-correctness 필요. parsed.signals.fan_out_count_estimate ≥ 1 → 다층화 정합
 confidence: 0.92
 
 ---
 
-(이하 fz-review/review-quality/.swiftlint.yml 동일 형식으로...)
+(이하 fz-review/review-correctness/.swiftlint.yml 동일 형식으로...)
 ```
 
 ## 마지막 단계: 사용자 적용 안내

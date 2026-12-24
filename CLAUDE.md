@@ -20,7 +20,7 @@
 7. 발행했으면 발행 뒤 검사 — 실제로 올라간 제목 · 본문을 같은 규칙으로 다시 본다: `python3 scripts/leak_rules.py --release-body vX.Y.Z --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다. 1 이면 발행된 제목 · 본문을 노트 파일 내용으로 바로잡고(노트 파일을 고쳤으면 3 부터) 다시 돌린다. 2(gh 부재 · 인증 만료 · 오프라인 · 그 태그의 릴리스 없음 · 빈 본문)는 통과가 아니다 — 원인을 고쳐 다시 돌린다
 8. ⛔ 릴리즈 노트·CHANGELOG 는 **마지막 게이트(`check_release_sync.sh --release` — ④ 가 health-check 를 안에서 돈다 · 같은 트리를 health-check 전체가 통과한 기록이 있으면 다시 돌지 않고 기록 있는 조상과 차이만 있으면 그 차이만 돈다(`health_select.py --plan-reuse`) · 따로 돌린 health-check 는 게이트가 아니다) 뒤에 고치지 않는다** — 고쳤으면 발행 전 검사(3)와 게이트(4)를 다시 돌린 뒤 발행한다. 노트의 검증 수치는 마지막 재실행 출력에서 옮긴다 (F-311: 게이트 뒤에 노트를 줄여 템플릿 게이트가 깨진 채 발행됐다)
    - ⛔ **finding 닫기**: 관리자 메모(공개 저장소 밖 — 공개 노트 · CHANGELOG 에는 내부 추적 번호를 적지 않고 '닫은 finding 없음.' 표지만 둔다 · v0.57.0 · F-759)에 `Closes:` 작성 → `python3 scripts/check_release_closes.py --findings-root <레지스트리> --note <관리자 메모> --expect-ref vX.Y.Z` exit 0(레지스트리 `applied: full` 전부 · partial 금지 · `applied_ref` 실재 · 원장 미등재 트랙 D 는 `Track-D-Review:` 줄 · `--repo`(기본: 이 트리)의 HEAD 가 출하 커밋 — 태그 전이면 태그 대신 출하할 커밋 SHA 를 넘긴다 · 풀리지 않으면 2 · F-725: 출하 저장소 밖에서 돌려 (c) 위반이 가려졌다) → 태그 뒤 `python3 scripts/eject_findings.py --root <레지스트리> --note … --version vX.Y.Z` → `--audit <레지스트리>`. `check_release_sync.sh --release --rules <비공개 규칙 파일>` ⑥ 은 공개 노트의 '닫은 finding 없음' 표지와 내부 추적 번호 부재만 본다 (F-550: 고쳤는데 Closes 를 빠뜨렸다)
-   - **지시 실행률 보고 (막지 않는다)**: 관리자 메모에 `python3 scripts/fz_telemetry_report.py --artifact-rate` 의 `ARTIFACT_RATE_*` · `TOOL_RATE` · `MCP_SWEEP` 세 줄을 옮긴다 — SKILL.md 가 이름 붙인 산출물이 실행 폴더에 생겼는지, 에이전트가 선언한 도구를 워커가 실제로 불렀는지, Stop 훅 심볼 도구 점검의 의심 수다. 조건이 붙은 경로(full · 옵션 켬일 때만)도 FAIL 로 섞이므로 출하를 막지 않고 읽는다. exit 2 는 잰 폴더 0 이다(통과 아님) (F-598)
+   - **지시 실행률 보고 (막지 않는다)**: 관리자 메모에 `python3 scripts/fz_telemetry_report.py --artifact-rate` 의 `ARTIFACT_RATE_*` · `TOOL_RATE` · `MCP_SWEEP` 세 줄을 옮긴다 — SKILL.md 가 이름 붙인 산출물이 실행 폴더에 생겼는지, 에이전트가 선언한 도구를 워커가 실제로 불렀는지, Stop 훅 심볼 도구 점검의 의심 수다. 조건이 붙은 경로(`--deep` · 옵션 켬일 때만)도 FAIL 로 섞이므로 출하를 막지 않고 읽는다. exit 2 는 잰 폴더 0 이다(통과 아님) (F-598)
    - ⛔ **재작성 전 표시**: 엔트리 머리말 `applied_ref_era: pre-rewrite` 는 `applied_ref` 가 이력을 다시 쓰기 전의 커밋이라 이 저장소에 없을 수 있다는 표시다 — 그런 엔트리에만 단다. `check_release_closes.py` 는 표시가 있고 그 SHA 객체가 이 저장소에 없을 때만 실재 · 조상 검사를 건너뛰고 엔트리마다 `NOTE` 줄을 낸다. 객체가 있으면 표시가 있어도 그대로 검사하고 hex 형식 검사는 늘 한다. 값은 `pre-rewrite` 하나다(다른 값 · 빈 값은 (g) 위반)
 9. ⛔ 다른 워크트리에서 출하했으면 **세션이 읽는 로드 체크아웃**(`--plugin-dir` 대상)을 태그로 옮기고 대조한다 — `git -C <로드 체크아웃> merge --ff-only vX.Y.Z` 다음 `python3 scripts/check_loaded_version.py --loaded-root <로드 체크아웃> --release-ref vX.Y.Z` 이 `LOADED_OK` 여야 한다(출하 게이트가 찍는 10단계는 검사한 커밋을 넘긴다 — 더 높은 로컬 태그가 있어도 같은 커밋을 읽는다 · 9단계 갱신 목록 = 판이 바뀐 플러그인 ∪ 설치본이 뒤처진 하위 플러그인) (F-507: 로드 체크아웃을 안 옮겨 4일간 옛 판이 돌았다)
 
@@ -58,14 +58,14 @@ bash scripts/setup-hooks.sh
 > ⛔ 아래 카운트는 `scripts/lint_contracts.py` **#N2가 실측과 대조**한다 — 손으로 세지 말고 lint를 돌려라 (2026-08-09까지 modules 20/guides 7로 stale했다).
 > ⛔ **형식 고정**: `` - `dir/` — 설명 (N개) `` — #N2는 백틱 경로 뒤의 `(N개` 를 찾는다. 형식이 다르면 **그 카테고리가 조용히 검사에서 빠진다** (2026-08-09 감사 ISSUE-002: `agents/`는 괄호 없어 미검사, `workflows/`는 선언 자체가 없었다).
 - `skills/` — fz 스킬 SKILL.md (22개)
-- `agents/` — fz 에이전트 (15개)
-- `modules/` — 공유 모듈 (53개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다
+- `agents/` — fz 에이전트 (8개)
+- `modules/` — 공유 모듈 (51개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다
 - `guides/` — 가이드 문서 (10개)
-- `workflows/` — 결정적 멀티에이전트 스크립트 (8개)
+- `workflows/` — 결정적 멀티에이전트 스크립트 (4개)
 - `templates/` — 스킬/에이전트/모듈/CLAUDE.md 템플릿
 - `gpt-skills/` — GPT 네이티브 스킬 (6개)
 - `schemas/` — JSON 스키마 (8개 — GPT 응답 7 · Issue Tracker 1) + `tool-inventory.json`
-- `scripts/` — lint·설치·호출·검증·계측 스크립트 (127개). ⛔ diff 라인 접두사(`+`/`-`)로 판정하는 새 파일은 `# diff-parse: hunk-state | not-a-diff | waived` 선언 1줄이 없으면 `health-check` 가 막는다 (`lint_diff_parsers.py` — hunk 안팎에서 접두사 뜻이 달라 같은 결함이 4회 재발했다). ⛔ `setup-gpt-skills.sh` 는 `${CODEX_HOME:-~/.codex}/skills/` 에 GPT 역할 스킬 심볼릭(Tier 2a)을 만든다 — 디스커버리의 필수 조건은 아니다(미실행이어도 resolver `gpt_kinds.py` 가 자기 위치의 번들 본문(Tier 2b)을 돌려준다 · `modules/cross-validation.md` § 역할 스킬 경로). ⛔ gpt 호출은 정문 `scripts/gpt-call.sh <kind>` 경유 의무 — 래퍼 `gpt-exec.sh` · 런처 `gpt_independent.sh` 는 그 어댑터다(`modules/fz-gpt-bash-hygiene.md` §8 · 레지스트리 `scripts/gpt-kinds.json`) · `FZ_PLUGIN_ROOT`는 `resolve-plugin-root.sh`로 해석 (호출부가 정문을 찾는 경로)
+- `scripts/` — lint·설치·호출·검증·계측 스크립트 (122개). ⛔ diff 라인 접두사(`+`/`-`)로 판정하는 새 파일은 `# diff-parse: hunk-state | not-a-diff | waived` 선언 1줄이 없으면 `health-check` 가 막는다 (`lint_diff_parsers.py` — hunk 안팎에서 접두사 뜻이 달라 같은 결함이 4회 재발했다). ⛔ `setup-gpt-skills.sh` 는 `${CODEX_HOME:-~/.codex}/skills/` 에 GPT 역할 스킬 심볼릭(Tier 2a)을 만든다 — 디스커버리의 필수 조건은 아니다(미실행이어도 resolver `gpt_kinds.py` 가 자기 위치의 번들 본문(Tier 2b)을 돌려준다 · `modules/cross-validation.md` § 역할 스킬 경로). ⛔ gpt 호출은 정문 `scripts/gpt-call.sh <kind>` 경유 의무 — 래퍼 `gpt-exec.sh` · 런처 `gpt_independent.sh` 는 그 어댑터다(`modules/fz-gpt-bash-hygiene.md` §8 · 레지스트리 `scripts/gpt-kinds.json`) · `FZ_PLUGIN_ROOT`는 `resolve-plugin-root.sh`로 해석 (호출부가 정문을 찾는 경로)
 - `.claude-plugin/` — plugin.json + marketplace.json
 - `mods/` — 선택형 하위 플러그인 둘. 설치는 각각 따로 한다(marketplace 둘째 · 셋째 항목). 루트 `hooks/hooks.json` 은 command 훅만 싣는다 — 최상위 키는 `hooks` 하나이고, 지금 항목은 본체의 감사 전용 Stop 하나(`gate_stop_hook.py --audit-only`)다. `modules` 키와 hooks 모듈은 루트에 두지 않고 `mods/` 하위 플러그인에 둔다(`gate_stop_hook.py --self-test` 의 `plugin-hook-registration` 셀이 최상위 키를 본다). 근거: Claude Code CHANGELOG 에서 플러그인의 command 훅은 플러그인이 처음 나온 2.0.12 부터 있고, hooks 모듈은 2.1.287 에 처음 나온다(외부 문서 — `anthropics/claude-code` 저장소의 `CHANGELOG.md`, 2026-11-18 읽음). 루트 `hooks/` 를 통째로 금하던 옛 문장('옛 CLI 가 fz 본체까지 거부할 수 있다')은 `modules` 키를 가진 `mods/fz-compact` 를 들일 때 함께 들어왔고 저장소에 다른 사유는 적혀 있지 않다 — 그 경고가 `modules` 키를 가진 파일을 두고 한 말이라는 것은 추론이다. 옛 CLI 에서 실제로 돌려 보지는 않았다 `[미검증]`. health-check 5.1 · 5.2 가 검증하고, `mods/*/` 이름이 모두 health-check 에 있는지도 본다
   - `fz-compact` — bg 세션의 로컬 마스킹 압축 · 기본 꺼짐. `/plugin install fz-compact@fz-orchestrator`. 검증: `bash scripts/plugin_validate.sh mods/fz-compact` · `claude plugin test mods/fz-compact`
@@ -89,4 +89,4 @@ bash scripts/setup-hooks.sh
 
 ⛔ **`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`을 설정하지 말 것.** 멀티에이전트 실행은 `workflows/*.js` Workflow 이고 이 플래그를 요구하지 않는다.
 
-- 팀 모드 정본: `guides/skill-authoring.md` §12 (Workflow 규약 + 실패 복구 사다리 L1~L4)
+- 정본: `modules/mode-gate.md`(만드는 쪽과 보는 쪽) · `guides/skill-authoring.md` §12 (Workflow 규약 + 실패 복구 사다리 L1~L4)

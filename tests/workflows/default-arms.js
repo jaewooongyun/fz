@@ -9,7 +9,7 @@
 //    1(미달)이면 off 다. 2(판정 불가)는 '판정 불가' 로 돌려줘 그 워크플로가 FAIL 한다 — off 로 읽으면 빈 원장 · 깨진 원장에서도
 //    기본값 대조가 통과한다(판정 불가가 통과로 샌다). 이때 v3.5 결정 표도 원장과 같아야 한다.
 //    인자가 없으면 결정 표와 대조한다(health-check 러너가 인자 없이 돈다).
-//    ⛔ 기준을 바꾸면 게이트 CHECK 도 같이 바꾼다: peer-review = S25p · review-live = S25(fz-review) · plan-lean2 = S26 첫 judge.
+//    ⛔ 기준을 바꾸면 게이트 CHECK 도 같이 바꾼다: peer-review = S25p.
 // exit: 0 일치 · 1 불일치 · 2 실행 불가(판정기를 부를 수 없음)
 'use strict'
 const path = require('path')
@@ -21,8 +21,6 @@ const S25 = 'SC-3,SC-4,SC-6,SC-7,AC-1,AC-4,AC-5,AC-7,crossover-order,blind-label
 // decided = 계획 v3.5 #2 결정(사용자 2026-09-30) · judge = 그 결정의 근거가 된 게이트의 판정 인자
 const ARMS = {
   'peer-review': { decided: 'on', gate: 'S25p', judge: ['--workflow', 'fz-peer-review', '--require', S25] },
-  'review-live': { decided: 'off', gate: 'S25', judge: ['--workflow', 'fz-review', '--require', S25] },
-  'plan-lean2': { decided: 'off', gate: 'S26', judge: ['--workflow', 'fz-plan', '--require', 'SC-3,SC-5,SC-6,SC-7,AC-1,AC-5,AC-7'] },
 }
 
 let fail = 0

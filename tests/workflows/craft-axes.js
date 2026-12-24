@@ -3,7 +3,7 @@
 // ⛔ 워크플로를 통째로 가짜 런타임(tests/lib/wf_harness.js)에서 돌려 **실제 콜 입력**을 본다.
 //    하네스의 calls 는 스키마를 불리언으로만 남기므로 responder 가 opts.schema 를 직접 잡는다.
 // ⛔ FZ_WF_ROOT 로 다른 트리(기준 트리)를 같은 셀로 돌린다 — 그때는 FAIL 줄이 나와야 한다(기준에는 craftAxes 가 없다).
-// ⛔ craft 축 목록은 네 곳이 같아야 한다: 두 워크플로의 CRAFT_AXES · modules/review-structural-axes.md §6 표 ·
+// ⛔ craft 축 목록은 세 곳이 같아야 한다: 워크플로의 CRAFT_AXES · modules/review-structural-axes.md §6 표 ·
 //    품질 fixture 검사기의 AXES6(SC-4 채점 축). GPT 독립 리뷰 스키마는 S13(R-C)이 만든다 — 있으면 같이 대조하고, 없으면 SKIP 을 찍는다.
 // ⛔ 옵션 미지정일 때 기준과 **바이트 단위로 같은지**는 tests/workflows/default-off-regression.js 가 본다 — 여기서는 켜진 쪽을 본다.
 'use strict'
@@ -12,7 +12,7 @@ const path = require('path')
 const { run } = require('../lib/wf_harness')
 
 const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
-const WF = { 'peer-review': path.join(ROOT, 'workflows', 'peer-review.js'), 'review-live': path.join(ROOT, 'workflows', 'review-live.js') }
+const WF = { 'peer-review': path.join(ROOT, 'workflows', 'peer-review.js') }
 const ARGS = { diffPath: '/tmp/diff.patch', intentContext: '합성 의도' }
 const ADVISOR_BAN = 'advisor 도 호출하지 않는다'
 const RULES = '/tmp/project-rules.records.json'
@@ -59,18 +59,9 @@ function responder(wf, axes, captured) {
     'stage2-quality-on-peers': { adjustments: [], additions: [] },
     'stage3-counter': { challenges: [], missedIssues: [] },
   }
-  const rl = {
-    'stage1-arch': { findings: [{ id: 'A1', severity: 'minor', category: 'c', title: 't', detail: 'd', evidence: 'e', craftAxis: 'placement' }],
-      okAreas: [], axisCoverage: AXIS_ROWS(axes) },
-    'stage1-quality': { findings: [], okAreas: [] },
-    'stage2-arch-on-quality': { adjustments: [], additions: [] },
-    'stage2-quality-on-arch': { adjustments: [], additions: [] },
-    'stage3-counter': { challenges: [], missedFindings: [] },
-  }
   return (prompt, opts) => {
     captured.push({ label: opts.label, prompt, schema: opts.schema || null, model: opts.model, effort: opts.effort })
-    const table = wf === 'peer-review' ? pr : rl
-    return table[opts.label] ? JSON.parse(JSON.stringify(table[opts.label])) : null
+    return pr[opts.label] ? JSON.parse(JSON.stringify(pr[opts.label])) : null
   }
 }
 async function capture(wf, args, axes) {
@@ -83,10 +74,9 @@ const has = (schema, key) => JSON.stringify(schema || {}).includes(`"${key}"`)
 const labels = calls => calls.map(c => c.label).sort().join(',')
 
 ;(async () => {
-  // ── 1. craft 축 목록 — 네 곳(+ GPT 스키마가 있으면 다섯 곳)이 같다 ──
+  // ── 1. craft 축 목록 — 세 곳(+ GPT 스키마가 있으면 네 곳)이 같다 ──
   const sources = {
     'peer-review.js CRAFT_AXES': literalList(WF['peer-review'], 'CRAFT_AXES'),
-    'review-live.js CRAFT_AXES': literalList(WF['review-live'], 'CRAFT_AXES'),
     'review-structural-axes.md §6 표': moduleAxes(),
     'check_quality_fixtures.py AXES6': literalList(path.join(ROOT, 'scripts', 'check_quality_fixtures.py'), 'AXES6'),
   }
@@ -97,13 +87,13 @@ const labels = calls => calls.map(c => c.label).sort().join(',')
   const axes = sources['check_quality_fixtures.py AXES6'] || []
   for (const [name, list] of Object.entries(sources)) check(`craft 축 목록·순서 일치 — ${name} = AXES6`, same(list, axes), `${JSON.stringify(list)} ≠ ${JSON.stringify(axes)}`)
 
-  for (const wf of ['peer-review', 'review-live']) {
-    const extra = wf === 'peer-review' ? { deep: true } : {}
+  for (const wf of ['peer-review']) {
+    const extra = { deep: true }
     // ── 2. 켜짐 · 규칙 없음 ──
     const on = await capture(wf, Object.assign({ craftAxes: true }, extra), axes)
     const arch = byLabel(on.calls, 'stage1-arch')
     const others = on.calls.filter(c => c.label !== 'stage1-arch')
-    const archItems = wf === 'peer-review' ? arch.schema && arch.schema.properties.issues.items : arch.schema && arch.schema.properties.findings.items
+    const archItems = arch.schema && arch.schema.properties.issues.items
     check(`${wf}: arch 스키마 required 에 axisCoverage`, !!arch.schema && arch.schema.required.includes('axisCoverage'), JSON.stringify(arch.schema && arch.schema.required))
     check(`${wf}: axisCoverage 축 enum = craft 축`, same(arch.schema && arch.schema.properties.axisCoverage && arch.schema.properties.axisCoverage.items.properties.axis.enum, axes), '축 enum 불일치')
     check(`${wf}: arch issue 에 craftAxis · ruleRef 선택 필드(required 아님)`,
@@ -115,7 +105,7 @@ const labels = calls => calls.map(c => c.label).sort().join(',')
     check(`${wf}: 규칙 레코드가 없으면 arch 에 '규칙 인용 지적 금지 — 코드 근거만'`, arch.prompt.includes('규칙 인용 지적 금지 — 코드 근거만') &&
       others.length > 0 && others.every(c => !c.prompt.includes('규칙 인용 지적 금지')), '규칙 부재 줄')
     const dist = on.result && on.result.distribution && on.result.distribution.craftAxes
-    const hit = wf === 'peer-review' ? 'naming' : 'placement'
+    const hit = 'naming'
     check(`${wf}: distribution.craftAxes 집계 — ${hit} 1 · axisCoverage 6행 · 빠진 축 없음`, !!dist && dist.counts[hit] === 1 && Array.isArray(dist.axisCoverage) &&
       dist.axisCoverage.length === 6 && Array.isArray(dist.missingAxes) && dist.missingAxes.length === 0, JSON.stringify(dist))
     const dup = await capture(wf, Object.assign({ craftAxes: true }, extra), Array(6).fill(axes[0]))
@@ -124,13 +114,6 @@ const labels = calls => calls.map(c => c.label).sort().join(',')
       JSON.stringify(dd && dd.missingAxes))
     check(`${wf}: 전 콜 opus · xhigh · advisor 금지 문구 유지`, on.calls.length > 0 && on.calls.every(c => c.model === 'opus' && c.effort === 'xhigh' && c.prompt.includes(ADVISOR_BAN)),
       on.calls.filter(c => !(c.model === 'opus' && c.effort === 'xhigh' && c.prompt.includes(ADVISOR_BAN))).map(c => c.label).join(','))
-    if (wf === 'review-live') {
-      const q = byLabel(on.calls, 'stage1-quality')
-      const qItems = q.schema && q.schema.properties.findings.items
-      check('review-live: craftAxes 만 켜면 Stage 1 에 위치 필드가 없다 — §3 병합 키는 locatedFindings 가 따로 켠다(S16c · located-findings.js)',
-        !!archItems && !!qItems && [archItems, qItems].every(it => !it.properties.line_range && !it.properties.discoveryAxis),
-        JSON.stringify(qItems && Object.keys(qItems.properties)))
-    }
     // ── 3. 켜짐 · 규칙 레코드 있음 ──
     const rules = await capture(wf, Object.assign({ craftAxes: true, projectRulesPath: RULES }, extra), axes)
     const archR = byLabel(rules.calls, 'stage1-arch')

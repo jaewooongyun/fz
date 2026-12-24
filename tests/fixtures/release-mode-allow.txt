@@ -13,7 +13,6 @@ scripts/call_set_diff.py
 scripts/candidate_expiry.py
 scripts/check_ab_protocol.py
 scripts/check_adversarial_record.py
-scripts/check_applied_escapes.py
 scripts/check_failure_table.py
 scripts/check_finding_contracts.py
 scripts/check_findings_hygiene.py
@@ -49,10 +48,8 @@ scripts/lint_contracts.py
 scripts/lint_diff_parsers.py
 scripts/md_section.py
 scripts/measure_constraint_load.py
-scripts/plan_apply_delta.py
 scripts/plan_divergence.py
 scripts/plan_integrity_check.py
-scripts/plan_resolve_impact_requests.py
 scripts/render_review.py
 scripts/report_stale_findings.py
 scripts/review_merge.py
@@ -75,7 +72,6 @@ tests/fixtures/gpt/kinds-resolve/capture.py
 tests/fixtures/gpt/merge-n/cells.py
 tests/fixtures/gpt/sprint-contract-format/run.sh
 tests/fixtures/lint/model-explicit-unlabeled/run.sh
-tests/fixtures/plan-impact/question-form/run.sh
 tests/fixtures/plan-wiring/parallel-arms/light_replay.py
 tests/fixtures/plan-wiring/rubric-leakage/run.sh
 tests/fixtures/telemetry/stage-class/check.py

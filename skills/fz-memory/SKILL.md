@@ -125,13 +125,13 @@ L1 stale 항목 정리 제안 + L3 잔존 티켓 폴더 정리 (+ `--persistent`
 
 1. **현재 컨텍스트 분석**: 어떤 스킬이 실행될 예정인지 파악
 2. **MEMORY.md 스캔**: topic file 링크 수집
-3. **topic file에서 태그 매칭**: `[skill: fz-{current}]` 패턴 Grep
+3. **topic file에서 태그 매칭**: Grep `skill:.*fz-{current}` — 태그 하나에 스킬 이름이 쉼표로 여럿 들어갈 수 있다
 4. **매칭된 교훈의 유효성 검증**:
    a. `find_symbol` → 교훈에 언급된 심볼이 아직 존재하는지
    b. `Grep` → 교훈에 언급된 패턴이 유효한지
    c. 라이브러리 관련 → Context7로 최신 API 확인
-5. **유효한 교훈만 요약** (3-5줄) + stale 교훈 표시
-6. **결과 주입**: SOLO → 대화 컨텍스트 / Workflow → 구조화 출력 반환 (Lead가 Primary Worker에 주입)
+5. **유효한 교훈만 요약** (3-5줄) — 교훈마다 상태와 출처를 붙인다: `verified`(지금 코드에서 확인) · `unverified`(확인하지 못함) · `stale`(심볼 · 패턴이 없어짐)
+6. **결과 주입**: 대화 컨텍스트에 적는다. 에이전트를 띄우면 그 프롬프트에 넣는다
 
 ### Gate: Recall Complete
 - [ ] 관련 교훈 검색 완료?
@@ -182,16 +182,6 @@ MEMORY.md 재구성 + topic file 분리/병합.
 - [ ] pending 항목 전수 검색?
 - [ ] 자동 업데이트 완료 (이미 적용된 항목)?
 - [ ] 사용자에게 미반영 항목 보고?
-
----
-
-## 팀 에이전트 모드
-
-### memory-curator (선택 — Lead 가 워크플로 밖에서 직접 부른다)
-
-- 스킬 자체는 기본 SOLO로 실행
-- recall 서브커맨드에서 필요하면 Lead 가 memory-curator 를 직접 띄운다(워크플로 안이 아니다)
-- memory-curator가 topic file + Serena Memory를 병렬 탐색하여 교훈 전달
 
 ---
 

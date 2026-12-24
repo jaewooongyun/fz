@@ -183,8 +183,8 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
 1. `Read(templates/agent-template.md)` → 템플릿 로드
 2. `Read(guides/agent-team-guide.md)` → 에이전트 작성법
 3. YAML frontmatter 채우기:
-   - `name`: `{domain}-{specialty}` 형식 (`modules/team-registry.md` 네이밍 규칙 준수)
-   - `description`: 역할+전문성+팀컨텍스트
+   - `name`: `{domain}-{specialty}` 형식 (이름 규칙: `modules/native-agents.md` § fz 에이전트)
+   - `description`: 반환물 한 줄 + 호출 계약 한 줄
    - `model`: 기본 sonnet (승격 조건 주석)
    - `tools`: 최소 필요 도구
 4. 프롬프트 본문 작성 (10대 원칙 적용):
@@ -194,7 +194,7 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
    - 워크플로우
    - 결과 보고 형식
 5. 파일 생성: `agents/{name}.md`
-6. **team-registry.md 업데이트**: `modules/team-registry.md`에 에이전트 1줄 추가
+6. **목록 갱신**: `modules/native-agents.md` § fz 에이전트 표에 1줄 추가(`scripts/lint_contracts.py` #16 이 폴더와 대조한다)
 7. 검증: agent-team-guide 체크리스트 적용
 
 ---

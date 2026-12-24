@@ -68,7 +68,7 @@ SKILL_TAG_PATTERN = re.compile(r"\[skill:\s*([^\]]+)\]", re.IGNORECASE)
 APPLIED_LOCATION_HINTS = [
     (r"fz-code(?:의|에|\.\w+)?(?:\s*마찰\s*신호|\s*친구\s*마찰\s*검사)?", "fz-code 마찰 신호 카탈로그"),
     (r"fz-review(?:의|에|\.\w+)?(?:\s*검증\s*4-E|\s*Symbol\s*Coverage)?", "fz-review 검증 4-E"),
-    (r"impl-correctness", "impl-correctness 에이전트"),
+    (r"review-correctness", "review-correctness 에이전트"),
     (r"review-quality", "review-quality 에이전트"),
     (r"review-arch", "review-arch 에이전트"),
     (r"lead-reasoning", "lead-reasoning.md"),

@@ -164,7 +164,7 @@ def _write_probe(root: str, kind: str) -> None:
             sub = os.path.join(root, "subagents")
             c7 = ("mcp__context7__query-docs", "/example/lib", (False, "Example docs: main() starts the run."))
             for n, (wid, meta, calls) in enumerate((("wf_sw1", "fz:plan-structure", [(S + "find_symbol", "scripts/run.sh", found), c7, read]),
-                                                  ("wf_sw2", "fz:plan-impact", [read, grep]))):
+                                                  ("wf_sw2", "fz:arch-lens", [read, grep]))):
                 dst = os.path.join(sub, "workflows", wid)
                 os.makedirs(dst, exist_ok=True)
                 with open(os.path.join(dst, "journal.jsonl"), "w", encoding="utf-8") as fh:
@@ -202,42 +202,42 @@ def _write_probe(root: str, kind: str) -> None:
                                "stage1-symbolic", wfm.OTHER_TREE_MARK),
                               ("a2", "fz:search-pattern", [grep], "stage1-pattern", "")],
             # 다른 트리 표지를 산출에 남긴 워커 — 심볼 읽기가 아닌 Serena 호출(안내) 하나 뒤 · 호출 없이(-unrun-). 둘 다 도구 작업은 0 이다
-            "mcp-info-othertree": [("a1", "fz:plan-impact", [(S + "initial_instructions", None, (False, "You are a professional coding agent."))],
+            "mcp-info-othertree": [("a1", "fz:arch-lens", [(S + "initial_instructions", None, (False, "You are a professional coding agent."))],
                                     "impact", wfm.OTHER_TREE_MARK)],
-            "mcp-unrun-othertree": [("a1", "fz:plan-impact", [], "impact", wfm.OTHER_TREE_MARK)],
+            "mcp-unrun-othertree": [("a1", "fz:arch-lens", [], "impact", wfm.OTHER_TREE_MARK)],
             # 켜진 언어(bash)의 파일을 물었는데 전부 오류 — 프로젝트가 활성화되지 않았을 때의 꼴
-            "mcp-allerr": [("a1", "fz:plan-impact", [(S + "find_symbol", "scripts/run.sh", no_project),
+            "mcp-allerr": [("a1", "fz:arch-lens", [(S + "find_symbol", "scripts/run.sh", no_project),
                                                      (S + "find_referencing_symbols", "scripts/run.sh", no_project), read],
                             "impact", "")],
             # 켜진 언어 밖의 파일만 물었고 전부 오류 — 언어 미지원 폴백
-            "mcp-uncovered": [("a1", "fz:plan-impact", [(S + "get_symbols_overview", "scripts/report.py", ignored("scripts/report.py")),
+            "mcp-uncovered": [("a1", "fz:arch-lens", [(S + "get_symbols_overview", "scripts/report.py", ignored("scripts/report.py")),
                                                         (S + "get_symbols_overview", "workflows/pipeline.js",
                                                          ignored("workflows/pipeline.js")), read], "impact", "")],
             # 파일을 지정하지 않은 찾기 하나가 `[]` 를 돌려줬다 — 결과도 아니고 켜진 언어 파일의 오류도 아니다
-            "mcp-nopath": [("a1", "fz:plan-impact", [(S + "find_symbol", None, (False, "[]")), grep], "impact", "")],
+            "mcp-nopath": [("a1", "fz:arch-lens", [(S + "find_symbol", None, (False, "[]")), grep], "impact", "")],
             # 심볼 읽기가 아닌 Serena 호출(안내) 하나는 성공 · 켜진 언어 파일을 물은 찾기 둘은 전부 오류
-            "mcp-nonsymbol": [("a1", "fz:plan-impact", [(S + "initial_instructions", None, (False, "You are a professional coding agent.")),
+            "mcp-nonsymbol": [("a1", "fz:arch-lens", [(S + "initial_instructions", None, (False, "You are a professional coding agent.")),
                                                         (S + "find_symbol", "scripts/run.sh", no_project),
                                                         (S + "find_referencing_symbols", "scripts/run.sh", no_project), read],
                                "impact", "")],
             # 대문자 확장자의 켜진 언어 파일을 물었는데 오류
-            "mcp-upper-ext": [("a1", "fz:plan-impact", [(S + "find_symbol", "scripts/RUN.SH", no_project), read], "impact", "")],
+            "mcp-upper-ext": [("a1", "fz:arch-lens", [(S + "find_symbol", "scripts/RUN.SH", no_project), read], "impact", "")],
             # 폴더 · 확장자 없는 경로를 물었고 빈 결과 — 불명 대상
-            "mcp-folder": [("a1", "fz:plan-impact", [(S + "find_symbol", "src/", (False, "[]")), read], "impact", "")],
-            "mcp-extless": [("a1", "fz:plan-impact", [(S + "find_symbol", "scripts", (False, "[]")), read], "impact", "")],
+            "mcp-folder": [("a1", "fz:arch-lens", [(S + "find_symbol", "src/", (False, "[]")), read], "impact", "")],
+            "mcp-extless": [("a1", "fz:arch-lens", [(S + "find_symbol", "scripts", (False, "[]")), read], "impact", "")],
             # 마지막 마디에 점이 든 폴더 이름(확장자 표 밖)을 물었고 오류 — 켜진 언어 밖 파일이 아니라 불명 대상
-            "mcp-dotted": [("a1", "fz:plan-impact", [(S + "find_symbol", "vendor/gopkg.in/yaml.v3", ignored("vendor/gopkg.in/yaml.v3")), read],
+            "mcp-dotted": [("a1", "fz:arch-lens", [(S + "find_symbol", "vendor/gopkg.in/yaml.v3", ignored("vendor/gopkg.in/yaml.v3")), read],
                             "impact", "")],
             # 켜진 언어 파일을 물은 호출 하나가 결과 줄 없이 남았다(기록이 끊겼다) · 그 앞에 켜진 언어 밖 파일의 오류 하나(-unanswered)
-            "mcp-noresult": [("a1", "fz:plan-impact", [(S + "find_symbol", "scripts/run.sh", None), read], "impact", "")],
-            "mcp-unanswered": [("a1", "fz:plan-impact", [(S + "get_symbols_overview", "scripts/report.py", ignored("scripts/report.py")),
+            "mcp-noresult": [("a1", "fz:arch-lens", [(S + "find_symbol", "scripts/run.sh", None), read], "impact", "")],
+            "mcp-unanswered": [("a1", "fz:arch-lens", [(S + "get_symbols_overview", "scripts/report.py", ignored("scripts/report.py")),
                                                          (S + "find_symbol", "scripts/run.sh", None), read], "impact", "")],
             # 심볼 도구가 없는 종류(글자 탐색 팔)의 워커뿐 · 그 워커와 정의 폴더에 없는 종류의 워커(-mixed)
             "mcp-na-kind": [("a1", "fz:search-pattern", [read, grep], "stage1-pattern", "")],
             "mcp-na-mixed": [("a1", "fz:search-pattern", [read, grep], "stage1-pattern", ""),
                              ("a2", "general-purpose", [grep], "impact", "")],
             # 켜진 언어 파일을 물은 찾기의 결과가 글이 아닌 블록(리소스) 하나 + Serena 오류 글 블록 하나다 — 오류 블록이 결과를 오류로 만든다
-            "mcp-mixed-err": [("a1", "fz:plan-impact", [(S + "find_symbol", "scripts/run.sh", (False, [
+            "mcp-mixed-err": [("a1", "fz:arch-lens", [(S + "find_symbol", "scripts/run.sh", (False, [
                 {"type": "resource", "resource": {"uri": "file:///tmp/x/scripts/run.sh", "mimeType": "text/x-sh", "text": "main() {"}},
                 {"type": "text", "text": no_project[1]}])), read], "impact", "")],
             # 구현 찾기만 · 선언 찾기만 선언한 종류의 워커가 파일만 읽었다(정의 폴더는 셀이 따로 쓴다)
@@ -522,9 +522,8 @@ def self_test() -> int:
     # 세션 훑기(--mcp-audit --sweep) — 심볼 도구를 가진 종류의 워커만 센다 · 같은 '전부 오류' 입력(넷째 실행)이 일반 · 직접 호출과 같은 판정 ·
     # 상태 기록이 하나가 아니거나 실행 뒤에 고쳐졌으면 0회 · 성공 0 은 미판정 · 이미 본 실행(열쇠 = 실행 id + 워커 기록 수)은 다시 세지 않는다
     sym = "mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_serena__find_referencing_symbols"
-    agent_defs = (("plan-structure", f"Read, Grep, Glob, {sym}, mcp__context7__query-docs"), ("plan-impact", f"Read, Grep, Glob, {sym}"),
+    agent_defs = (("plan-structure", f"Read, Grep, Glob, {sym}, mcp__context7__query-docs"), ("arch-lens", f"Read, Grep, Glob, {sym}"),
                   ("review-quality", f"Read, Grep, Glob, {sym}"), ("search-pattern", "Read, Grep, Glob"),
-                  ("memory-curator", "Read, Grep, Glob, mcp__plugin_fz_serena__read_memory, mcp__plugin_fz_serena__find_symbol"),
                   ("plan-merge", None))   # 머리에 도구 선언이 없다 — 본문의 `tools:` 줄은 선언이 아니다
 
     def write_agents(d, defs=agent_defs):
@@ -809,10 +808,10 @@ def self_test() -> int:
         with open(os.path.join(r8, "agents", "quoted.md"), "w", encoding="utf-8") as fh:   # F-847 ⑥ — 감싼 따옴표 · 주석은 값이 아니다(공용 판독)
             fh.write('---\nname: quoted\ntools: "mcp__plugin_fz_serena__find_symbol, Read"  # 메모\n---\n')
         got = wfm.symbol_holders(os.path.join(r8, "agents")) if hasattr(wfm, "symbol_holders") else "symbol_holders 없음"
-        if got == {"fz:plan-structure", "fz:plan-impact", "fz:review-quality", "fz:quoted"}:
+        if got == {"fz:plan-structure", "fz:arch-lens", "fz:review-quality", "fz:quoted"}:
             passed += 1
         else:
-            fails.append(f"mcp-sweep/holders: {got} (기대 심볼 도구 선언이 있는 네 종류 — 본문 줄 · 큐레이터 제외 · 따옴표 값 포함)")
+            fails.append(f"mcp-sweep/holders: {got} (기대 심볼 도구 선언이 있는 네 종류 — 본문 줄 · 따옴표 값 포함)")
     finally:
         shutil.rmtree(r8, ignore_errors=True)
     # 일반 모드(--wf · --only-agent 없음)는 정의 폴더에 정의돼 있고 심볼 도구가 없는 종류의 워커를 세지 않는다 — 남는 워커가 없으면 해당 없음.

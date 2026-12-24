@@ -2,7 +2,7 @@
 name: review-quality
 description: >-
   품질 리뷰 렌즈 — 기능 분리 · API 사용 · Dead Code · 성능 발견을 리뷰 스키마로 반환한다. code-auditor 를 미리 올린다.
-  fz 워크플로 내부 워커(review-live · peer-review) — 직접 쓰지 않는다.
+  fz 워크플로 내부 워커(peer-review) — 직접 쓰지 않는다.
 model: sonnet
 tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_serena__find_referencing_symbols, mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs
 skills:
@@ -82,7 +82,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 - 변환 후 코드에 원본에 없던 파라미터가 추가되지 않았는가?
 - git show 원본 비교로 추가/변경 사항이 의도적인지 확인
-- **Mapping atom 검증** (v4.4.0) ⛔ **peer-review 파이프라인 전용** — `fz-review`(`workflows/review-live.js`)에는 `semantic-mapping.md` 를 만드는 단계도 넘기는 길도 없다. 그 경로에서는 이 항목이 발화하지 않는 것이 정상이다: `${WORK_DIR}/evidence/semantic-mapping.md` 존재 시 — 각 mapping row의 `mapping_status` 확인. `lossy_atoms` 비어있지 않으면 finding 자동 생성 (severity: **critical** — Gate 4.4-A `mapping_status=lossy` auto-include와 정렬). `unverified` + 동등 결론 → confidence ceiling 65 적용.
+- **Mapping atom 검증** (v4.4.0) ⛔ **peer-review 파이프라인 전용**: `${WORK_DIR}/evidence/semantic-mapping.md` 존재 시 — 각 mapping row의 `mapping_status` 확인. `lossy_atoms` 비어있지 않으면 finding 자동 생성 (severity: **critical** — Gate 4.4-A `mapping_status=lossy` auto-include와 정렬). `unverified` + 동등 결론 → confidence ceiling 65 적용.
 
 ### 8. Cargo-Cult Import Detection (신규 파일/import 추가 컨텍스트)
 

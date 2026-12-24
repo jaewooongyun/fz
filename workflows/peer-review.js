@@ -1,6 +1,6 @@
-// workflows/peer-review.js — fz-peer-review Tier 2/3 Analyze 코어 (TEAM 대체, Wave 4)
+// workflows/peer-review.js — fz-peer-review Tier 2/3 Analyze 코어
 //
-// [API 계약 — verified: guides/skill-authoring.md §12 + review-live.js 동형 선례]
+// [API 계약 — verified: guides/skill-authoring.md §12]
 //   표준 패턴 3종 적용. 대형 입력(diff/evidence)은 args가 아닌 파일 경로 전달 (§12).
 //   호출(Lead, SKILL.md Analyze Step): Lead가 Gather 산출물(diff/evidence/base-behavior)을 파일로 기록 후
 //     Workflow({ scriptPath: '{WORK_DIR}/peer-review.js',   // 원본 {plugin_root}/workflows/ 를 §12 0단계 준비(cp → cmp -s)로 복사
@@ -14,7 +14,7 @@
 //   ⛔ 아래 옵션(craftAxes · crossRequiredFields · crossOutput · preserveLowConfidence · oracleField · judgmentSlots · evidenceForm · catalogHits)은 **기본 on**이다(v4.42.0 — S25p peer-review
 //     판정 PASS). 끄는 값(false · crossOutput 'full')을 주고 structuralContext 에서 §6 을 빼면 모든 콜의 프롬프트·스키마가 기준(v4.39.1)과
 //     바이트 단위로 같다 — 롤백 경로(브리프는 Lead 가 조립한다 — 이 스크립트는 §6 을 거르지 못한다).
-//     review-live 의 같은 이름 옵션은 기본 off 다(S25 미달). 워크플로별 기본값: tests/workflows/default-off-regression.js 의 defaultOn.
+//     기본값 목록: tests/workflows/default-off-regression.js 의 defaultOn.
 //     ⛔ 값은 정해진 것만 받는다 — 불리언 옵션은 true · false('true' · 'false'), crossOutput 은 'delta' · 'full'. 그 밖(오타 'off' · 'Full')은
 //     fallback(args invalid)이다 — 끄는 값을 잘못 써서 조용히 기본(on)으로 읽히면 롤백이 실패한 줄 모른다.
 //   craftAxes: craft 6축 판정. 켜지면 arch 렌즈에만 craft 줄과 axisCoverage(6축 필수) 스키마가 들어간다.
@@ -133,7 +133,7 @@ const CrossDeltaSchema = {
   },
 }
 
-// craft 6축 — ⛔ tests/fixtures/quality 의 AXES6(SC-4 채점 축)과 같은 목록·순서다. review-live.js · modules/review-structural-axes.md §6
+// craft 6축 — ⛔ tests/fixtures/quality 의 AXES6(SC-4 채점 축)과 같은 목록·순서다. modules/review-structural-axes.md §6
 //    과 함께 tests/workflows/craft-axes.js 가 일치를 단언한다. 한 줄 리터럴로 둔다(그 테스트가 이 줄을 추출한다).
 const CRAFT_AXES = ['idiom', 'naming', 'architecture', 'ui_structure', 'placement', 'design_alternative']
 
@@ -397,8 +397,8 @@ function crossFields(entries) {
 }
 // <<< PURE:cross-merge
 
-// >>> PURE:cross-delta — ⛔ 이 마커 사이는 **순수 함수**다. peer-review.js 와 review-live.js 에 **같은 글자로** 있다 —
-//     tests/workflows/cross-delta-arm.js 가 추출해 실행하고 두 사본이 같은지 단언한다. 한쪽만 고치지 말 것.
+// >>> PURE:cross-delta — ⛔ 이 마커 사이는 **순수 함수**다 —
+//     tests/workflows/cross-delta-arm.js 가 추출해 실행한다.
 //     delta 응답(동의는 reviewedIds 에만 둔다)을 기존 병합이 읽는 full 모양 { adjustments, additions } 로 편다 — 병합 코드는 그대로다.
 //     ⛔ 확인 목록(expectedIds)에 있는데 reviewedIds · adjustments · rejections 어디에도 없는 id 를 agree 로 채우지 않는다 —
 //        full 모드에서 판정이 빠진 id 와 같이 unreviewed 로 남고 missing 으로 보고된다(전수 확인 보존).
@@ -482,7 +482,7 @@ const targetArchLine = typeof input.intentContext === 'string' && input.intentCo
 // craft 축 — arch 렌즈에만(structuralLine 과 같은 이유 — modules/review-structural-axes.md §2·§6). ⛔ 기본 on — false 로 끄면 빈 문자열이다.
 // ⛔ projectRulesPath 는 craftAxes 의 하위 옵션이다 — craftAxes:false 와 함께 넘겨도 경로를 바꾸지 않는다.
 const craftOn = !(input.craftAxes === false || input.craftAxes === 'false')
-// 판정 한계 칸 — ⛔ 기본 on(false 로 끈다). 블록은 review-live.js 와 같은 글자다(tests/workflows/review-schemas.js 가 두 워크플로를 같이 본다)
+// 판정 한계 칸 — ⛔ 기본 on(false 로 끈다 · tests/workflows/review-schemas.js 가 본다)
 const slotsOn = !(input.judgmentSlots === false || input.judgmentSlots === 'false')
 // 판정 한계 칸 (round 2 S9 · F-559 · F-448 · F-178 · F-117) — 렌즈가 '판정하지 못한 것' 과 '한정이 붙은 것' 을 버리지 않게 하는 칸.
 //    ① axisCoverage status 에 gap(판정 못 함 — none 은 봤는데 없다) ② Stage 1 렌즈 결과 루트에 unverifiedPremises(재지 않은 전제)

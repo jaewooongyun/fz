@@ -471,7 +471,7 @@ def self_test():
         assert rc == UNRUN and "깨진 줄" in err, (rc, err)
 
     def c_wf_tail_completed(td):
-        # 출처: review-live C-1 · GPT validate ISSUE-002 — 쓰는 중이던 끝 줄은 한 번 다시 읽은 뒤 온전하면 그 시작을 센다(UNRUN 으로 막지 않는다)
+        # 출처: GPT validate ISSUE-002 — 쓰는 중이던 끝 줄은 한 번 다시 읽은 뒤 온전하면 그 시작을 센다(UNRUN 으로 막지 않는다)
         session(td, wf=[("wf_a", [], {"a1": (opus, 1)})])
         jp = os.path.join(td, "p", "s", "subagents", "workflows", "wf_a", "journal.jsonl")
         put(jp, '{"type": "started", "key": "k1", "agentId": "a1"')

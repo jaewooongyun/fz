@@ -1115,7 +1115,6 @@ def audit_verdict(agents, tools_md):
 #  기록 · 열쇠를 쓰지 못하면 `MCP_SWEEP_UNRUN` 줄 하나만 찍는다 — 기록하지 못한 판정은 알리지 않는다(열쇠가 없으니 다음 훑기가 기록 줄에서
 #  열쇠를 되살리거나 다시 판정한다).
 #  언제나 exit 0 — 판정은 요약 줄 `MCP_SWEEP runs=… used=… suspect=… fallback=… undecided=… n/a=…` 과 기록에만 남는다.
-SWEEP_SKIP_AGENTS = ("memory-curator",)   # 메모리 회상이 일이라 심볼 호출 0 이 정상이다 — 재지 않는다
 SWEEP_KEYS_MAX = 5000                     # 열쇠 파일 상한 — 넘으면 가장 오래 고치지 않은 열쇠부터 버린다
 SWEEP_RECORD_MAX = 1_000_000              # 기록 파일 돌림 크기(바이트) — 돌린 옛 파일 하나까지 이 머신에 남는 기록은 약 2MB 다
 SWEEP_VERDICTS = ("used", "suspect", "fallback", "undecided", "n/a")
@@ -1137,7 +1136,7 @@ def symbol_holders(agents_dir):
         except (OSError, UnicodeDecodeError):
             return None
         tools = {t.strip() for t in ((fz_readers.frontmatter(text) or {}).get("tools") or "").split(",")}
-        if n[:-3] not in SWEEP_SKIP_AGENTS and any(p + t in tools for p in MCP_PREFIXES for t in SYMBOL_READ_TOOLS):
+        if any(p + t in tools for p in MCP_PREFIXES for t in SYMBOL_READ_TOOLS):
             out.add("fz:" + n[:-3])
     return out if names else None
 

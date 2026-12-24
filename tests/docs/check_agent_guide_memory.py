@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agent-team-guide §8.1 문서 계약 (S02) — memory 필드 금지의 **이유와 예외**가 가이드에 남아 있는가.
+"""agent-team-guide §8.1 문서 계약 (S02) — memory 필드 금지의 **이유**가 가이드에 남아 있는가.
 
 lint #N13 이 agents/·templates/ 의 필드를 막는다면, 이 검사는 그 규칙을 설명하는 문장이 지워지지 않게 한다
 (규칙만 남고 이유가 사라지면 다음 편집자가 '학습 효과' 를 이유로 되살린다).
@@ -13,7 +13,6 @@ NEED = (
     ("도구 자동 부여", r"Read/Write/Edit"),
     ("Workflow 쓰기 없음 계약과 충돌", r"쓰기 없음|디스크를 쓰지 않는"),
     ("A/B 입력 오염", r"A/B"),
-    ("memory-curator 예외", r"memory-curator"),
     ("재유입 방지 lint", r"#N13"),
 )
 
@@ -38,8 +37,8 @@ def main():
         print(__doc__.strip().splitlines()[-3])
         return 2
     if sys.argv[1] == "--self-test":
-        good = "### 8.1 X\n- Read/Write/Edit 자동 부여 · 쓰기 없음 계약 · A/B 오염 · memory-curator 예외 · #N13\n### 8.2 Y\n"
-        cases = [(check(good) == []), (check(good.replace("memory-curator", "")) == ["memory-curator 예외"]),
+        good = "### 8.1 X\n- Read/Write/Edit 자동 부여 · 쓰기 없음 계약 · A/B 오염 · #N13\n### 8.2 Y\n"
+        cases = [(check(good) == []), (check(good.replace("A/B", "")) == ["A/B 입력 오염"]),
                  (check("### 8.2 only\n") is None)]
         print(f"self-test {sum(cases)}/{len(cases)} passed")
         return 0 if all(cases) else 1

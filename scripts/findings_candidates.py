@@ -894,8 +894,8 @@ def self_test() -> int:
     def warns_of(out):
         return [line for line in out.splitlines() if line.startswith("⚠️ RECORD_GAP")]
 
-    impact = "영향 범위 분석가(plan-impact 렌즈)"   # fz_wf_metrics stage S2-impact
-    edge = "경계 케이스 발굴자(plan-edge-case 렌즈)"  # stage S2-edge
+    impact = "영향 범위 분석가(plan-impact 렌즈)"   # [옛 이름] 옛 실행 기록의 글 꼴 — fz_wf_metrics stage S2-impact
+    edge = "경계 케이스 발굴자(plan-edge-case 렌즈)"  # [옛 이름] stage S2-edge
 
     # ── friction 셀 ──
     def c_t11(tmp):

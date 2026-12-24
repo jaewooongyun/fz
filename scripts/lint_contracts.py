@@ -44,7 +44,7 @@ ITEMS = [
     ("7",  "DETERMINISTIC", "agents",    "에이전트 파일 필드 (name/description/model/tools · tools 는 키 줄에)"),
     ("12", "DETERMINISTIC", "agents",    "MCP 도구명 — **4축**: 2형식 문법 + retired 접두 재등장 + 인벤토리 선언 정합 + 본문 Primary ↔ frontmatter 서버 정합 (⛔ 실제 **가용성**(서버가 떠 있는가)만 #2 SEMANTIC 소관 — 정적으로 닫히지 않는다. 선언 여부는 여기서 닫는다)"),
     ("14", "DETERMINISTIC", "modules",   "100줄+ 모듈의 목차 존재"),
-    ("16", "DETERMINISTIC", "agents",    "team-registry ↔ agents/ 양방향 일치"),
+    ("16", "DETERMINISTIC", "agents",    "modules/native-agents.md 「fz 에이전트」 표 ↔ agents/ 양방향 일치"),
     ("N1", "DETERMINISTIC", "schemas",   "gpt_base_issue $defs 값이 소비 스키마와 일치 — severity enum + confidence 경계 (⛔ 값은 **인라인**한다: fz 스키마는 `$ref` 를 쓰지 않는다(실측 0건) — 본 검사가 인라인 정합을 본다)"),
     ("N2", "DETERMINISTIC", "infra",     "인벤토리 선언 ↔ 실측 카운트 — `CLAUDE.md` + `docs/architecture.md` 트리 표기 **양쪽** (한 곳만 보면 나머지가 조용히 낡는다)"),
     ("N3", "DETERMINISTIC", "all",       "줄번호 인용 — 현행 문서 · 워크플로 주석은 이 트리의 파일을 줄 번호로 인용하지 않는다(§ 제목이나 찾을 문구로 적는다 — 줄은 편집마다 밀린다). 이력 문서(CITE_HISTORY)만 대상 실재 + 행 범위 내 + **빈 줄 아님**을 본다. 꼴: `경로.확장자:N` · `경로.확장자 LN` · 앞 경로에 이어 적은 `:N` · 워크플로 주석의 LN · 확장자 없는 `<이름>:N`(skills/<이름>/SKILL.md → agents/<이름>.md → modules/<이름>.md 순으로 풀리는 것만 — 어디서도 안 풀리면 인용이 아니라 건너뛴다) (⛔ 인용 *내용*의 정합은 여전히 검사하지 않는다 — 빈 줄만이 내용 판단 없이 닫히는 결정론 조각이다)"),
@@ -64,7 +64,7 @@ ITEMS = [
     ("N12", "DETERMINISTIC", "all",     "`/sc:` 네임스페이스 형식 — `/sc:sc-*` 만 유효 (v4.35.0 에서 86곳을 고쳤는데 **지키는 검사가 없었다**. B14: done 판정의 오라클이 `mcp__serena__` 0건이었고 그것은 다른 대상을 잰다)"),
     ("N11", "DETERMINISTIC", "skills", "경량 경로 검증 계약 — light/tier 경로를 가진 스킬은 **그 경로 절차가 있는 문서**에 어떤 검증이 살아남는지 선언한다. ⛔ 절차를 모듈로 위임하면 그 모듈에도 있어야 한다 — SKILL.md 에만 적으면 위임 절차를 따르는 Lead 가 못 본다 (실측: Coverage Gate 가 `### 4. Confidence Matrix 출력` 안에 있는데 Tier 0 은 그 섹션을 건너뛴다)"),
     ("N10", "DETERMINISTIC", "schemas", "structured-output strict 준수 — `--output-schema`/`--schema` 로 **실제 전달되는** 스키마의 모든 객체가 `additionalProperties:false` + `required ⊇ properties` (⛔ 대상은 사용처 grep 으로 정한다: 파일명 목록도, top-level properties 유무도 아니다. `issue_tracker_schema` 는 Issue Tracker 산출물이고 gpt 응답이 아니다)"),
-    ("N13", "DETERMINISTIC", "agents",   "memory 필드 재도입 금지 — `agents/`(memory-curator 제외)·`templates/` 에 `^memory:` 0 (A2-01·AC-7: 필드가 Read/Write/Edit 를 자동 부여해 Workflow 에이전트의 쓰기 없음 계약과 충돌하고, 세션 간 기록이 A/B 입력을 오염시킨다. guides 의 기능 설명 예시는 범위 밖)"),
+    ("N13", "DETERMINISTIC", "agents",   "memory 필드 재도입 금지 — `agents/`·`templates/` 에 `^memory:` 0 (A2-01·AC-7: 필드가 Read/Write/Edit 를 자동 부여해 Workflow 에이전트의 쓰기 없음 계약과 충돌하고, 세션 간 기록이 A/B 입력을 오염시킨다. guides 의 기능 설명 예시는 범위 밖)"),
     ("N9", "DETERMINISTIC", "all",       "cross-file 섹션 앵커 — `` `X.md` §N `` 의 대상 문서에 해당 번호 heading 실재 (⛔ 범위 외: 파일명 없는 `§N` — 대상 특정 불가, 실측 오탐 36%)"),
     ("N14", "DETERMINISTIC", "all",      "빈 mktemp 치환 cd — 실행 코드(.sh·.py·.js)의 `cd`/`pushd` 인자가 `$(mktemp …)` 치환 0 (F-355: mktemp 가 실패하면 `cd \"\"` 가 성공해 현재 폴더가 임시 폴더가 되고 정리가 그 폴더를 지운다. ⛔ 범위 외: 주석·`.sh` 따옴표 구분자 heredoc 본문·`.md` 의 BAD 예시 — 설명이다 · 결과를 확인 없이 변수로 받은 뒤 `cd \"$d\"` 하는 두 줄 꼴)"),
     ("N15", "DETERMINISTIC", "all",      "상대 Markdown 링크 · 앵커 해소 — `](경로#조각)` 의 경로는 **그 문서 폴더 기준**으로 실재(파일시스템)를 보고, `#조각` 은 대상 문서(조각만 있으면 그 문서)의 heading slug(#N8 규칙 + H1)에서 찾는다. 펜스 · 인라인 코드 스팬 · URL 은 뺀다. 꺾쇠 목적지 `<…>` 는 벗겨서 판정한다. 소관: 목차 블록의 같은 파일 앵커는 #N8 · 링크 목적지 밖의 경로 표기는 #6 (⛔ 범위 외 — 건너뛴다: 참조형 링크 · HTML 앵커 · .md 아닌 대상의 조각 · `%` 가 든 목적지 · `/` 로 시작하는 목적지)"),
@@ -89,9 +89,9 @@ MIN_HITS = {
     "4": 10,     # 합성 corpus 16문장
     "5": 15,     # 동일
     "6": 300,    # 참조 실측 1809건(백틱 1430 · 비백틱 .md 248 · 루트 변수 .md 131 — README 의 링크 목적지 9건은 #N15 소관) — 하한 300 은 보수적으로 유지
-    "7": 10,     # 에이전트 13개
+    "7": 5,      # 에이전트 8개
     "14": 20,    # 목차 보유 모듈 30개
-    "16": 10,    # 에이전트 13개
+    "16": 5,     # 에이전트 8개
     # ⛔ #12 는 agents + skills 의 `tools:`/`allowed-tools:` 를 함께 본다 — 실측 34파일.
     #    보수적으로 10. 0 으로 두면 walk 실패가 "위반 0건" 으로 조용히 통과한다(fail-open).
     "12": 10,
@@ -101,7 +101,7 @@ MIN_HITS = {
     # ⛔ #N1·#N2는 **여유 0**이 의도된 설계다. 하한은 *최소*이므로 항목 추가는 발화하지 않고
     #    **삭제만** 발화한다 — 소비 스키마나 INV 카테고리가 줄면 그때는 검토가 옳다.
     #    ⚠️ 미래 편집자: 여유가 0이라고 낮추지 말 것. 낮추면 "조용히 검사에서 빠짐"이 다시 가능해진다.
-    "N13": 10,   # agents 13 + templates — 순회가 죽으면 '위반 0건' 으로 통과한다(fail-open)
+    "N13": 5,    # agents 8 + templates — 순회가 죽으면 '위반 0건' 으로 통과한다(fail-open)
     "N1": 4,     # 소비 스키마 4개 — 삭제 시 발화(의도)
     "N2": 5,     # INV 카테고리 5개 전부 검사돼야 한다 (S6에서 3→5, 선언 형식 통일과 원자적)
     "N3": 10,    # 줄번호 인용 — 이력 문서에 남은 것만 센다(현행 문서는 0 이 정상)
@@ -573,11 +573,10 @@ def chk_14():
 
 # ⛔ 따옴표 키(`"memory": project`)도 YAML 에서 같은 키다 — 맨 앞 `memory:` 만 보면 재도입을 놓친다(GPT R-A 검토 001)
 MEMORY_FIELD = re.compile(r"^[\"']?memory[\"']?\s*:\s*\S", re.M)
-MEMORY_EXEMPT = {"memory-curator"}   # 워크플로가 부르지 않는 recall 전용 — A/B 중에는 부르지 않는다
 
 
 def chk_N13():
-    """#N13 — `agents/`(memory-curator 제외)·`templates/` 의 `memory:` 필드. 가이드 §8.1 이 이유를 설명한다."""
+    """#N13 — `agents/`·`templates/` 의 `memory:` 필드. 가이드 §8.1 이 이유를 설명한다."""
     v, seen = [], 0
     files = [p for p in AGENTS] + sorted((ROOT / "templates").glob("*.md"))
     for p in files:
@@ -587,8 +586,6 @@ def chk_N13():
         if not span:
             continue   # ⛔ frontmatter 를 못 찾은 파일은 검사한 것이 아니다 — 분모에 넣지 않는다(v4.40.0 리뷰: 템플릿 0줄 검사)
         seen += 1
-        if not tpl and p.stem in MEMORY_EXEMPT:
-            continue
         for i in span:
             if MEMORY_FIELD.match(lines[i]):
                 v.append(f"{p.parent.name}/{p.name}:{i + 1}: memory 필드 — Workflow 계약(쓰기 없음)과 A/B 입력 고정을 깬다(guides/agent-team-guide.md §8.1)")
@@ -611,18 +608,19 @@ def _frontmatter_span(lines, template=False):
 
 
 def chk_16():
-    reg = ROOT / "modules" / "team-registry.md"
+    reg = ROOT / "modules" / "native-agents.md"
     if not reg.exists():
-        raise ParseError("modules/team-registry.md 부재")
-    listed = set(re.findall(r"^\|\s*([a-z][a-z0-9-]+)\s*\|", read(reg), re.M))
+        raise ParseError("modules/native-agents.md 부재")
+    sec = re.search(r"^## fz 에이전트\n(.*?)(?=^## |\Z)", read(reg), re.M | re.S)
+    if not sec:
+        raise ParseError("modules/native-agents.md 에 '## fz 에이전트' 절이 없다")
+    listed = set(re.findall(r"^\|\s*([a-z][a-z0-9-]+)\s*\|", sec.group(1), re.M))
     actual = {p.stem for p in AGENTS}
     v = []
     for a in sorted(actual - listed):
-        v.append(f"agents/{a}.md: team-registry.md 미등재")
+        v.append(f"agents/{a}.md: native-agents.md 미등재")
     for a in sorted(listed - actual):
-        if a in {"에이전트", "스킬"}:
-            continue
-        v.append(f"team-registry.md: '{a}' 등재됐으나 agents/{a}.md 부재")
+        v.append(f"native-agents.md: '{a}' 등재됐으나 agents/{a}.md 부재")
     return v, len(actual)
 
 

@@ -1,4 +1,4 @@
-// workflows/discover-adversarial.js — fz-discover 비대화 다라운드 탐색 (TEAM 모드 대체 pilot)
+// workflows/discover-adversarial.js — fz-discover 비대화 다라운드 탐색
 //
 // [API 계약 전제 — verified: Claude Code Workflow 도구 사양 + 2026-06-05 세션 실측 3회 (S0 스모크 포함)]
 //   agent(prompt, {label, phase, schema, model, agentType}) → 서브에이전트 1개. schema 루트는 object,
@@ -15,7 +15,7 @@
 //     → mode='fallback'이면 Lead는 실패 복구 사다리(guides/skill-authoring.md §12 L1~L4) — ⛔ 즉시 SOLO 아님, L4는 사용자 승인 후. wall-clock 측정은 Lead 책임(스크립트는 시각 API 불가).
 //
 // [설계 근거 — 내부 마이그레이션 계획]
-//   default = lean 5-call (TEAM 2-agent 비용 동급). --deep = 렌즈 3 fan-out → merge(opus 언어 지시) →
+//   default = lean 5-call. --deep = 렌즈 3 fan-out → merge(opus 언어 지시) →
 //   경로별 평가 chunk ≤4 (agent-team-guide § 모델 배정의 동시 실행 상한) → 합성. refuter 없음 (harness-engineering
 //   § 패턴 D — 검증 단계의 이득은 과제마다 다르고 호출은 는다). 산출물 계약: LandscapeSchema → discover-journal.md 4섹션 (Lead 기록, 경로 무변경).
 
@@ -269,7 +269,7 @@ if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(EFFORT)) {
   return { mode: 'fallback', reason: `args invalid: effort=${JSON.stringify(input.effort)}`, metrics: metrics() }
 }
 // 알려진 제약(Lead 가 부른 스택 스킬의 요구 사항 포함 — skills/fz-discover/SKILL.md § 스택 스킬)은 첫 경로 생성(r1-paths · 렌즈)의 기존 줄에 더해
-//   그 뒤 단계(비용 평가 · 둘째 경로 · 병합 · 합성)에도 이것으로 싣는다. 한 항목 이상일 때만(빈 배열 · 미전달 · 배열 아님 → '' → 프롬프트 무변화 —
-//   plan-collaborative 의 KNOWN_CTX 와 같다). fail-fast 뒤에 둔다 — input 이 null 이면 위에서 이미 돌아갔다
+//   그 뒤 단계(비용 평가 · 둘째 경로 · 병합 · 합성)에도 이것으로 싣는다. 한 항목 이상일 때만(빈 배열 · 미전달 · 배열 아님 → '' → 프롬프트 무변화).
+//   fail-fast 뒤에 둔다 — input 이 null 이면 위에서 이미 돌아갔다
 const KNOWN_CTX = Array.isArray(input.constraintsKnown) && input.constraintsKnown.length ? `\n[기지 제약] ${JSON.stringify(input.constraintsKnown)}` : ''
 return input.deep ? await runDeep() : await runLean()

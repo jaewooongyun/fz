@@ -8,7 +8,7 @@ v2 redesign: 2-Pass 알고리즘 (cascade scoring)
 
 v1 발견 갭 (19차 e2e 검증):
 - fz-code 매칭 OK (0.832)
-- impl-correctness/review-quality cascade 누락 → score < 0.30
+- 에이전트 cascade 누락 → score < 0.30
 - fz-review symmetry-extended 매칭 누락
 - fz/SKILL.md substring false positive 0.724
 
@@ -23,7 +23,7 @@ Score 계산 (v2.1 calibrated, cap at 1.0):
   symmetry_bonus [0 or 0.20]   — symmetry pattern 보너스 (trigger와 별개)
 
 Calibration 근거 (19차 e2e 검증):
-- v2: cascade 0.55 → impl-correctness 0.67 (0.03 미달)
+- v2: cascade 0.55 → 구현 에이전트 0.67 (0.03 미달)
 - v2: lint 0.55 → .swiftlint.yml 0.575 (0.125 미달)
 - v2.1: cascade 0.65, lint 0.70 → 5개 모듈 모두 ≥ 0.70 PASS
 
@@ -44,16 +44,17 @@ from typing import Any
 
 
 SKILL_TO_AGENTS = {
-    "fz-code": ["impl-correctness", "review-arch"],
-    "fz-review": ["review-arch", "review-quality", "review-correctness", "review-direction", "review-counter"],
-    "fz-plan": ["plan-structure", "plan-impact", "plan-edge-case", "review-direction"],
-    "fz-discover": ["plan-structure", "review-arch"],
+    "fz-code": ["review-correctness", "arch-lens"],
+    "fz-review": ["review-correctness", "arch-lens"],
+    "fz-peer-review": ["review-correctness", "arch-lens", "review-arch", "review-quality", "review-counter"],
+    "fz-plan": ["plan-structure"],
+    "fz-discover": ["plan-structure", "arch-lens"],
     "fz-search": ["search-symbolic", "search-pattern"],
-    "fz-fix": ["impl-correctness"],
+    "fz-fix": ["review-correctness"],
     # v3.3 (A3 옵션 A, 2026-05-26): 17차 false negative 해결 — fz-manage SKILL.md § reflect-to-module 의 "메모리 17차" 를 잡는다
     "fz-manage": [],       # Lead 작업 (에이전트 매핑 X)
     "fz-gpt": [],        # GPT 외부 검증 (에이전트 매핑 X)
-    "fz-modernize": ["impl-correctness", "review-arch"],
+    "fz-modernize": ["review-correctness"],
 }
 
 DEFAULT_CANDIDATE_GLOBS = [

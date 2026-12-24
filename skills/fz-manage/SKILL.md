@@ -49,7 +49,6 @@ metadata:
 | 이전 서브커맨드 | 이동처 | 설명 |
 |---------------|--------|------|
 | `workflow` | `/fz` | 파이프라인 조합은 compositor가 담당 |
-| `team <pattern>` | `workflows/*.js` + `guides/skill-authoring.md` §12 | 각 스킬이 자기 Workflow를 소유 |
 | `governance` | `modules/governance.md` | 거버넌스 프레임워크 |
 
 ---
@@ -345,7 +344,7 @@ verdict: agree / disagree / partial / needs_verification
 | Module | Type | Confidence | GPT Verdict |
 |--------|------|:----------:|:-------------:|
 | skills/fz-code/SKILL.md | catalog_addition | 0.95 | agree |
-| agents/impl-correctness.md | section_add+procedural_call | 0.92 | agree |
+| agents/review-correctness.md | section_add+procedural_call | 0.92 | agree |
 | ... |
 ```
 
@@ -370,7 +369,7 @@ verdict: agree / disagree / partial / needs_verification
 |------|------|
 | Parser | Step 1 의 산출 필드 모두 추출 (id slug, meta_family 4건, signals 4건 모두 정확) |
 | Scorer trigger skills | `["fz-code", "fz-review"]` (direct + symmetry-extended) |
-| Scorer selected ≥ 0.70 | 5 modules: fz-code/SKILL.md (0.86), review-quality.md (0.925), fz-review/SKILL.md (0.805), impl-correctness.md (0.77), .swiftlint.yml (0.725) |
+| Scorer selected ≥ 0.70 | 5 modules — 스킬 둘(fz-code · fz-review) · 그 스킬의 에이전트 둘 · lint 설정 하나 |
 | Generator | 5 type 분류 정확 (Phase 1 결과와 1:1 매핑) |
 | Reviewer (GPT) | 5/5 agree (사용자 검증 시) |
 | **Pilot recall** | **100%** (Phase 1 변경 5건 모두 catch) |
@@ -473,7 +472,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 **Will Not**:
 - 개별 스킬 품질 평가 (→ `/fz-skill eval`)
 - 워크플로우 가이드 (→ `/fz`)
-- 팀 에이전트 생성 (→ 각 스킬의 `workflows/*.js`, 규약은 `guides/skill-authoring.md` §12)
+- 에이전트 생성 (→ `/fz-skill new-agent`)
 - 코드 수정 (→ 각 워크플로우 스킬)
 - 자동 적용 (`reflect-to-module`도 사용자 승인 필수, GPT 외부 검증 의무)
 

@@ -29,7 +29,7 @@ T0="$(mktemp -d)" || { echo "SETUP mktemp 실패"; exit 3; }; T="$(cd "$T0" && p
 trap 'rm -rf "${T:?}"' EXIT
 
 EXPECTED="clean unlabeled labeled comment"
-TARGET="code-pair.js"          # 심을 워크플로 — 사본 끝에 붙인다
+TARGET="discover-adversarial.js"          # 심을 워크플로 — 사본 끝에 붙인다
 RAN="" FAILS=0 N=0
 
 check() {   # $1 셀 · $2 0/1(참) · $3 단언 · $4 실패 상세

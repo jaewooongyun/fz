@@ -55,8 +55,8 @@ def downgrade(t):
 
 edit("workflows/search-cross-verify.js", lambda t: t + "\nconst plantedSyntax = (\n")                       # 문법
 edit("skills/fz-plan/SKILL.md", lambda t: one(t, "불변 입력", "입력 PLANTED"))                               # 문구 배선
-edit("workflows/plan-lean2.js", downgrade)                                                                  # 모델·effort 기준선
-edit("workflows/review-live.js",                                                                            # 동시 스폰 예산
+edit("workflows/discover-adversarial.js", downgrade)                                                                  # 모델·effort 기준선
+edit("workflows/peer-review.js",                                                                            # 동시 스폰 예산
      lambda t: t + "\nawait parallelWithRetry([\n" + "  a({ model: 'opus' }),\n" * 4 + "])\n")
 (c / "modules" / "zz-planted-orphan.md").write_text("# 어디서도 경로로 불리지 않는 자산\n", encoding="utf-8")  # 자산 census
 edit("modules/build.md", lambda t: t + "\n```bash\nfzplanted-tool --probe\n```\n")                          # 외부 명령 실존
@@ -66,8 +66,8 @@ out="$(bash "$C/scripts/health-check.sh" --realmode-only 2>&1)"; rc=$?
 [ "$rc" -eq 1 ] && ok "회귀 사본 exit 1" || no "회귀 사본 exit $rc (기대 1)"
 PLANTS="search-cross-verify.js
 불변 입력
-plan-lean2.js::
-review-live.js
+discover-adversarial.js::
+peer-review.js
 zz-planted-orphan.md
 fzplanted-tool"
 # ⛔ 행은 exit 1(위반)이어야 한다 — 판정 불가(exit 2)도 ⛔ 로 찍히므로 표지만 보면 측정 실패를 통과로 읽는다.
@@ -89,8 +89,8 @@ EOF
 }
 bad "workflow 문법" "search-cross-verify.js"
 bad "문구 배선" "불변 입력"
-bad "모델·effort 기준선" "plan-lean2.js::"
-bad "동시 스폰 예산" "review-live.js"
+bad "모델·effort 기준선" "discover-adversarial.js::"
+bad "동시 스폰 예산" "peer-review.js"
 bad "자산 census" "zz-planted-orphan.md"
 bad "외부 명령 실존" "fzplanted-tool"
 

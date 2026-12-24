@@ -1,8 +1,7 @@
 // workflows/plan-lean.js — fz-plan D1 구조: **3콜 · 2단계 직렬**.
 //
-// ⛔ 보존 사유 — **측정 재현**: 어떤 스킬도 이 파일을 부르지 않는다(fz-plan 기본은 `workflows/plan-lean2.js` · 롤백 경로는
-//    `plan-collaborative.js`). 아래 D1 측정(2026-09-11)을 같은 구조로 다시 돌릴 수 있게 남긴 기준 팔이다 — 고치면 그 수치와
-//    비교할 수 없게 되므로 고치지 않는다. 바꿀 일이 생기면 plan-lean2.js 처럼 새 파일로 둔다.
+// ⛔ 보존 사유 — D1 측정(2026-09-11)의 구조 기록이다. 어떤 스킬도 이 파일을 부르지 않는다. 이 파일이 부르는 plan-edge-case [옛 이름] 는
+//    2026-12-24 에 없어져 **이 트리에서는 돌릴 수 없다** — 다시 재려면 v0.68.0 태그에서 돌린다.
 //    예외 하나(2026-11-18): OVERRIDE 첫 줄의 부정문(SendMessage · 피어 회신 · Lead 보고 지시 미적용)을 workflows/*.js 와 같은 치환으로
 //    걷었다 — 에이전트 정의에서 그 지시를 지워 덮을 문장이 없다. 고정본 두 개(workflow-base/*/workflows/plan-lean.js.base)도 같은 치환을 받았다.
 //
@@ -177,7 +176,7 @@ const [full, edge] = await parallel([
     `⛔ **영향 범위 축도 스스로 훑는다** — 경계를 판 자리의 소비자·형제 구현·숨은 의존성을 impactNotes 로 남긴다(별도 렌즈가 없다).\n` +
     `⛔ **선존 결함**을 만나면 latentDefects 로 분리한다 — 이번 변경의 회귀로 오귀속되면 기기 검증이 틀린 결론을 낸다.\n` +
     `⛔ 출력 형식: StructuredOutput 인자는 유효한 JSON — 이스케이프를 손으로 하지 말 것.`,
-    { label: 'lean-edge', agentType: 'fz:plan-edge-case', model: 'opus', effort: EFFORT, schema: EdgeSchema }),
+    { label: 'lean-edge', agentType: 'fz:plan-edge-case', model: 'opus', effort: EFFORT, schema: EdgeSchema }),   // [옛 이름]
 ])
 
 if (!full) {

@@ -9,13 +9,9 @@
 #   ①-b 전 workflow 의 agent 호출 opts 에 effort: 명시 강제 (값 = 식별자 EFFORT — args.effort, 미지정 'xhigh')
 #      → agent() 는 model+effort 모두 명시 의무 (skill-authoring §12) — effort 생략 시 세션 값이 아니라 워커 모델 기본으로 돈다 (Opus 5.5 = medium, 2026-09-25 실측)
 #   ② repo 전체 model: 'fable' 총계 == EXPECTED_FABLE 고정
-#      기대 분포: search-cross-verify.js ×1 + plan-collaborative.js ×2 = 3
-#      → AC-1 ("fable 지정은 정확히 3곳") 양방향 강제: 무단 확산(>3) · 무단 제거(<3) 모두 차단
-#      ⚠️ AC-5(C안 확산 금지: plan integrate·recheck / discover merge·landscape / review arch)는
-#         *부분* 커버만 됨 — 이 검사는 총계 기반이라, 총계가 그대로 유지되는 swap(예: review-arch
-#         호출에 fable 추가 + 기존 3곳 중 1곳을 다른 model 로 동시 변경 → 총계 3 유지)은 미탐.
-#         단일 편집(총계 2/4 로 변화)은 정상 포착. same-total swap 은 AC-1 생산 스테이지 규칙 +
-#         코드리뷰가 backstop (완전 자동 차단은 label-set 검사 필요).
+#      기대 분포: search-cross-verify.js ×1(결과 병합)
+#      → AC-1 ("fable 지정은 정해진 수만") 양방향 강제: 무단 확산 · 무단 제거 모두 차단
+#      ⚠️ 총계 기반이라 총계가 그대로인 맞바꿈(한 곳에 넣고 다른 곳에서 빼기)은 아래 --baseline(label 별 대조)이 잡는다
 #      ⛔ fable 지정 지점을 의도적으로 늘리거나 줄이면 아래 EXPECTED_FABLE 값도 함께 갱신할 것
 #   ③ CLAUDE_CODE_SUBAGENT_MODEL_FORCE 또는 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL 설정 시 경고,
 #      CLAUDE_CODE_SUBAGENT_MODEL 단독은 정보 줄 (exit 0 유지 — 경고만)
@@ -51,7 +47,7 @@ if [ ! -d "$WORKFLOWS_DIR" ]; then
   exit 2
 fi
 
-EXPECTED_FABLE=3
+EXPECTED_FABLE=1
 
 # ── ①-c label 별 model/effort baseline 대조 (--baseline FILE) ──
 #   ⛔ 왜 필요한가: ①·①-b 는 "그 줄에 model·effort 키가 있는가" 만 본다. 콜마다 **값**을 바꾸고
@@ -169,7 +165,7 @@ if [ "$missing_effort" -gt 0 ]; then
   fail=1
 fi
 if [ "$fable_count" -ne "$EXPECTED_FABLE" ]; then
-  echo "❌ lint-model-explicit: fable 지정 수 ${fable_count} ≠ 기대 ${EXPECTED_FABLE} (AC-1 '정확히 3곳' 위반: >3 확산 / <3 제거) — 의도적 변경이면 EXPECTED_FABLE 갱신 필요. 현재 위치:" >&2
+  echo "❌ lint-model-explicit: fable 지정 수 ${fable_count} ≠ 기대 ${EXPECTED_FABLE} (AC-1 위반: 많으면 확산 · 적으면 제거) — 의도적 변경이면 EXPECTED_FABLE 갱신 필요. 현재 위치:" >&2
   grep -nHE "model[[:space:]]*:[[:space:]]*'fable'" "$WORKFLOWS_DIR"/*.js >&2 || true
   fail=1
 fi

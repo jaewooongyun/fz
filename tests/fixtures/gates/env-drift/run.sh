@@ -11,7 +11,7 @@
 #   env-empty-unrun    변수가 빈 값 → 같은 결과
 #   env-present-pass   변수 있음 → --reverify PASS(대조)
 #   env-from-plan      steps verify.env → 원장 `ENV:` 줄 · 잘못된 이름(`1X`)은 from_plan 이 거부
-#   env-verifyspec     두 Workflow VerifySpec 스키마에 env(문자열 배열) — 생산자 배선
+#   env-verifyspec     modules/gates.md § 1. fz-plan — 생성 이 gate_check 가 읽는 verify 칸(VERIFY_KEYS)을 빠짐없이 적는다 — 생산자 배선
 #   env-rollback       `ENV:` 줄을 지운 원장은 --status 미충족(ENV 선언은 승인 해시 안 — 재확정 필요 · 리뷰 R4)
 #   env-added-unmet    ENV 없이 승인 · 통과한 게이트에 `ENV:` 를 더하면 --status 미충족(재검증 회피 레버 차단)
 # 셀 (--cells status):
@@ -114,8 +114,16 @@ if want env; then
   "$PY" "$G" --from-plan "$TMP/bad/s.json" --root "$TMP/bad" --out "$TMP/bad/gates/plan.md" >/dev/null 2>&1; brc=$?
   if grep -q '^  ENV: FZPROBE_ENV$' "$L" 2>/dev/null && [ "$brc" -ne 0 ]; then ok "env-from-plan: verify.env → 'ENV: FZPROBE_ENV' 줄 · 잘못된 이름 1X 거부(exit $brc)"
   else no "env-from-plan: ENV 줄 · 이름 검사" "ENV 줄 $(grep -c '^  ENV:' "$L" 2>/dev/null) · 1X exit $brc"; fi
-  miss=""; for wf in plan-lean2 plan-collaborative; do grep -q "env: { type: 'array', items: { type: 'string' }" "$TREE/workflows/$wf.js" || miss="$miss $wf"; done
-  [ -z "$miss" ] && ok "env-verifyspec: 두 Workflow VerifySpec 에 env(문자열 배열)" || no "env-verifyspec: VerifySpec env" "없음:$miss"
+  miss="$("$PY" - "$TREE" <<'PYV'
+import re, sys
+sys.dont_write_bytecode = True
+tree = sys.argv[1]; sys.path.insert(0, tree + "/scripts")
+import gate_check
+sec = re.search(r"^### 1\. fz-plan — 생성\n(.*?)^### ", open(tree + "/modules/gates.md", encoding="utf-8").read(), re.M | re.S)
+print(" ".join(sorted(k for k in gate_check.VERIFY_KEYS if not sec or f"`{k}`" not in sec.group(1))))
+PYV
+)"; vrc=$?
+  [ "$vrc" -eq 0 ] && [ -z "$miss" ] && ok "env-verifyspec: gates.md § 1 이 verify 칸(env 포함)을 모두 적는다" || no "env-verifyspec: VerifySpec 칸 목록" "rc=$vrc 없음: $miss"
   d="$TMP/rollback"; mkled "$d" "$STEP_ENV"; L="$d/gates/plan.md"
   gc "$WITH" FZPROBE_ENV=x --only G1 "$L"; r1=$RC
   "$PY" - "$L" <<'PYX'

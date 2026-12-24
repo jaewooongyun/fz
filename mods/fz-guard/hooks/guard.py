@@ -25,7 +25,7 @@
       다른 경로 Read 는 상태를 열기 전에 돌아간다 — 모든 Read 에 훅이 붙는 비용을 잠금 · 저장 0 으로 둔다).
       하위 에이전트(입력에 agent_id)의 Read 는 분석 대상을 읽은 것이라 세지 않는다(F-769).
   WF  F-1233 — Workflow 를 띄우기 전에 scriptPath(절대 경로)의 실경로 폴더(작업 폴더 — §12 0단계 사본 자리)에서 evidence/tools.md 첫 줄이
-      '[Serena 미사용' 으로 시작하면 끔 신호(args.symbolToolsOff 가 true · args 직렬화 · args.contextPath 파일 본문의 '[symbol tools: off')가
+      '[Serena 미사용' 으로 시작하면 끔 신호(args 직렬화 · args.contextPath 파일 본문의 '[symbol tools: off')가
       있어야 한다 — 하나도 없으면 deny 한다(사유 = 붙일 자리 · 줄 꼴 · 규칙 출처 modules/tool-status.md § 워커 심볼 도구 · 경로 · 사용자 값은
       찍지 않는다). 상태 · 잠금 · fz 세션 표지와 무관한 무상태 판정이라 잠금 앞(CW 와 같은 자리)에서 돌고, 그래서 P4 보다 먼저다.
       scriptPath 없음(name 호출) · 상대 경로 · 기록 없음 · 첫 줄이 미사용이 아님 · 읽기 오류는 통과다(진단 없음).
@@ -100,8 +100,8 @@ AGENT_TOOLS = {"Agent", "Task"}
 # modules/native-agents.md 채택 표와 같아야 한다 — `--check-allowlist` 가 대조한다(health-check 5.2)
 ALLOW_AGENTS = {"pr-review-toolkit:silent-failure-hunter", "pr-review-toolkit:type-design-analyzer", "pr-review-toolkit:code-simplifier"}
 # 스킬이 Lead 에게 Agent 도구로 직접 띄우라고 적은 읽기 전용 fz 에이전트(정의의 tools: 에 쓰기 도구가 없다) —
-#   modules/native-agents.md 「fz 에이전트 — Lead 가 직접 띄우는 셋」 표와 같아야 한다(`--check-allowlist` 가 대조한다)
-LEAD_DIRECT_AGENTS = {"fz:review-correctness", "fz:search-pattern", "fz:memory-curator"}
+#   modules/native-agents.md 「Lead 가 직접 띄우는 fz 에이전트」 표와 같아야 한다(`--check-allowlist` 가 대조한다)
+LEAD_DIRECT_AGENTS = {"fz:review-correctness", "fz:arch-lens", "fz:plan-structure"}
 LEAD_TABLE_HEADER = "Lead 가 띄우는 때"
 PHASE4_HEADER = "Phase 4"
 NOT_APPROVAL = re.compile(r"커스텀|취소|거절|중단|cancel|reject|abort", re.I)
@@ -240,8 +240,7 @@ GP_DENY = ("fz-guard GP (F-297): this write puts the retired model name into an 
 WF_SERENA_OFF = "[Serena 미사용"
 WF_OFF_LINE = "[symbol tools: off"
 WF_DENY = ("fz-guard WF (F-1233): the status record of this work (evidence/tools.md) starts with '[Serena 미사용 — <reason>]' but the "
-           "worker input carries no off signal - without it the worker calls Serena before it reads its context. Workflows that take "
-           "arguments (code-pair · plan-lean2) get symbolToolsOff: true in args; for other workflows append the line "
+           "worker input carries no off signal - without it the worker calls Serena before it reads its context. Append the line "
            "'[symbol tools: off — <reason>]' to the end of the contextPath file or of the prompt argument, then start the Workflow "
            "again (rule: modules/tool-status.md § 워커 심볼 도구).")
 # F-1217 — EX: 바깥으로 나가는 입력(웹 가져오기 · 웹 검색 · context7 MCP). 도구 판정은 이 두 상수다(hooks.json matcher 는 거친 필터)
@@ -283,9 +282,9 @@ def wf_off_check(ti: dict):
     """WF(F-1233) — 끔 신호 없는 Workflow 인가. True = deny 대상(부르는 쪽이 decision("deny", WF_DENY) 로 감싼다) · 통과면 None.
     상태 · 잠금 · fz 세션 표지를 보지 않는 무상태 판정이라 run() 이 잠금 앞(CW 와 같은 자리 · handle 의 P4 보다 먼저)에서 부른다.
     작업 폴더 = scriptPath(절대 경로)의 실경로 폴더(guides/skill-authoring.md §12 0단계 사본 자리) · 상태 기록 = 그 폴더 evidence/tools.md 첫 줄.
-    끔 신호 = args.symbolToolsOff 가 true(인자를 받는 워크플로의 정문) · args 직렬화 · args.contextPath 파일 본문의 WF_OFF_LINE 중 하나.
+    끔 신호 = args 직렬화 · args.contextPath 파일 본문의 WF_OFF_LINE 중 하나.
     scriptPath 없음(name 호출) · 상대 경로 · 기록 없음 · 첫 줄이 미사용이 아님 → None. ⛔ 읽기 오류도 None 이다(진단 없음 · 훅은 세션을 막지 않는다).
-    인자를 받는 워크플로를 인자로만 통과시키도록 좁힐 때는 이 함수 안에서 scriptPath 파일 이름 집합으로 가른다."""
+    ⛔ 인자 이름만으로는 통과시키지 않는다 — 그 인자를 읽는 워크플로가 없으면 워커는 끔 신호를 못 받는다."""
     try:
         script = ti.get("scriptPath")
         if not isinstance(script, str) or not os.path.isabs(script):
@@ -294,8 +293,6 @@ def wf_off_check(ti: dict):
             if not f.readline().startswith(WF_SERENA_OFF):
                 return None
         args = ti.get("args")
-        if isinstance(args, dict) and args.get("symbolToolsOff") is True:
-            return None
         if WF_OFF_LINE in json.dumps(args, ensure_ascii=False):
             return None
         ctx = args.get("contextPath") if isinstance(args, dict) else None
@@ -4077,7 +4074,7 @@ def self_test() -> int:
                   'bash "$R/other/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" "$SUB"')
         reads = ('bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide plan',
                  'python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible',
-                 'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" code --no-plan')
+                 'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff f')
         bad = [c for c in writes if bash_write(c) != (True, [])] + [c for c in reads if bash_write(c)[0]]
         case("r3-s1-inline-code-writes — 인터프리터(셸 · python · node · perl · ruby · dash)는 코드와 무관하게 대상 미상 쓰기다(쓰기 신호 표를 두지 "
              "않는다) · 승인 전 창 플러그인 스크립트(PLUGIN_READ 의 scripts/이름 · 하위 명령)만 읽기", not bad, bad)
@@ -4602,11 +4599,11 @@ def self_test() -> int:
     @cell
     def c24():
         s = fz("c24")
-        o = s.pre("Agent", {"subagent_type": "fz:review-arch", "prompt": "x"})
-        again = s.pre("Agent", {"subagent_type": "fz:review-arch", "prompt": "y"})       # 같은 prompt · 같은 종류 — 경고는 한 번
+        o = s.pre("Agent", {"subagent_type": "fz:review-quality", "prompt": "x"})
+        again = s.pre("Agent", {"subagent_type": "fz:review-quality", "prompt": "y"})       # 같은 prompt · 같은 종류 — 경고는 한 번
         other = s.pre("Agent", {"subagent_type": "general-purpose", "prompt": "x"})      # 다른 종류는 따로 알린다
         s.prompt("/fz 다른 일", "p2")
-        later = s.pre("Agent", {"subagent_type": "fz:review-arch", "prompt": "x"})       # 새 prompt 는 다시 알린다
+        later = s.pre("Agent", {"subagent_type": "fz:review-quality", "prompt": "x"})       # 새 prompt 는 다시 알린다
         case("f058-ad-hoc-agent-warned — fz 세션의 허용 목록 밖 에이전트는 막지 않고 알린다(Workflow 경유 규칙 · prompt · 종류마다 1회)",
              kind(o) is None and warned(o, "fz-guard AG") and warned(o, "Workflow") and again is None and warned(other, "fz-guard AG")
              and warned(later, "fz-guard AG"), (o, again, other, later))
@@ -4637,26 +4634,18 @@ def self_test() -> int:
     @cell
     def c26d():
         s = fz("c26d")
-        got = [s.pre("Agent", {"subagent_type": t, "model": "opus", "prompt": "x"}) for t in ("fz:review-correctness", "fz:search-pattern")]
-        case("agent-fz-lead-direct-allowed", got == [None] * 2, got)
-
-    @cell
-    def rp_g07_memory_curator():
-        s = fz("rpg07")
-        cur = s.pre("Agent", {"subagent_type": "fz:memory-curator", "model": "sonnet", "prompt": "x"})
-        other = s.pre("Agent", {"subagent_type": "fz:plan-structure", "prompt": "x"})
-        case("rp-g07-memory-curator-lead-direct — 스킬이 Lead 에게 직접 띄우라고 적은 fz:memory-curator 는 알리지 않는다 · 목록 밖 fz 에이전트는 그대로 알린다",
-             cur is None and kind(other) is None and warned(other, "fz-guard AG"), (cur, other))
+        got = [s.pre("Agent", {"subagent_type": t, "model": "opus", "prompt": "x"}) for t in ("fz:review-correctness", "fz:arch-lens", "fz:plan-structure")]
+        case("agent-fz-lead-direct-allowed", got == [None] * 3, got)
 
     @cell
     def c26e():
         s = fz("c26e")
-        got = [s.pre("Agent", {"subagent_type": t}) for t in ("fz:impl-correctness", "fz:plan-structure", "search-pattern", "review-correctness")]
+        got = [s.pre("Agent", {"subagent_type": t}) for t in ("fz:search-pattern", "fz:review-counter", "plan-structure", "review-correctness")]
         case("agent-fz-other-or-unprefixed-warned", [kind(o) for o in got] == [None] * 4
              and all(warned(o, "Lead 가 직접 띄우는 fz 에이전트") for o in got), got)
 
     adopted = ["pr-review-toolkit:silent-failure-hunter", "pr-review-toolkit:type-design-analyzer", "pr-review-toolkit:code-simplifier"]
-    lead = ["fz:review-correctness", "fz:search-pattern", "fz:memory-curator"]
+    lead = ["fz:review-correctness", "fz:arch-lens", "fz:plan-structure"]
 
     def allow_check(tag, adopted_names, lead_names):
         """채택 표 · Lead 직접 표를 가진 합성 문서로 --check-allowlist 를 돈다 — 이름 목록이 None 이면 그 표가 없다."""
@@ -4679,7 +4668,7 @@ def self_test() -> int:
 
     @cell
     def c26g():
-        got = [allow_check("l-" + t, adopted, ln) for t, ln in (("doc-only", lead + ["fz:impl-correctness"]), ("guard-only", lead[1:]), ("missing", None))]
+        got = [allow_check("l-" + t, adopted, ln) for t, ln in (("doc-only", lead + ["fz:search-pattern"]), ("guard-only", lead[1:]), ("missing", None))]
         case("allowlist-lead-table-compared", [c for c, _ in got] == [1, 1, 1] and all("MISMATCH" in o for _, o in got), got)
 
     @cell
@@ -5238,7 +5227,7 @@ def self_test() -> int:
         ctx_off.write_text("ctx\n[symbol tools: off — 합성]\n", encoding="utf-8")
         line = "[symbol tools: off — 합성]"
         full = {"mode": "full", "contextPath": str(ctx_plain)}
-        sp = str(off_wd / "code-pair.js")
+        sp = str(off_wd / "swarm.js")
 
         def wf(tag, script, args, opener="구현해줘", **extra):
             s = S(tag, **extra)
@@ -5267,18 +5256,16 @@ def self_test() -> int:
         args_pass = [wf("wfa", sp, f"과제 본문\n{line}"), wf("wfa2", sp, {"prompt": f"과제 본문\n{line}", "contextPath": str(ctx_plain)})]
         case("wf-off-args-pass — 프롬프트 인자 끝에 끔 줄이 있으면(문자열 args — swarm 꼴 · args 안 글자) deny 아님",
              all(kind(x) != "deny" for x in args_pass), args_pass)
-        active = wf("wfo", str(on_wd / "code-pair.js"), full)    # 맥락 파일에 끔 줄이 없다 — 통과 사유는 기록뿐
+        active = wf("wfo", str(on_wd / "swarm.js"), full)    # 맥락 파일에 끔 줄이 없다 — 통과 사유는 기록뿐
         case("wf-off-active-pass — 상태 기록 첫 줄이 Serena 미사용이 아니면 deny 아님(둘째 줄의 옛 기록은 보지 않는다)", kind(active) != "deny", active)
         named = S("wfn3")
         named.prompt("구현해줘", "p1")
-        absent = [wf("wfn", str(bare_wd / "code-pair.js"), full), wf("wfn2", "code-pair.js", full),
-                  named.pre("Workflow", {"name": "code-pair", "args": full})]
+        absent = [wf("wfn", str(bare_wd / "swarm.js"), full), wf("wfn2", "swarm.js", full),
+                  named.pre("Workflow", {"name": "swarm", "args": full})]
         case("wf-off-no-record-pass — 작업 폴더에 상태 기록이 없거나 scriptPath 가 상대 경로 · 없음(name 호출)이면 deny 아님",
              all(kind(x) != "deny" for x in absent), absent)
         flag = wf("wff", sp, dict(full, symbolToolsOff=True))
-        flag_text = wf("wff2", sp, dict(full, symbolToolsOff="true"))
-        case("wf-off-flag-pass — args.symbolToolsOff 가 true 면 deny 아님(인자를 받는 워크플로의 정문) · 글자 'true' 는 신호가 아니다",
-             kind(flag) != "deny" and kind(flag_text) == "deny", f"{flag} · {flag_text}")
+        case("wf-off-flag-no-signal — 읽는 워크플로가 없는 인자(symbolToolsOff)는 끔 신호가 아니다", kind(flag) == "deny", flag)
 
     # F-1217 — EX: 바깥으로 나가는 입력(웹 가져오기 · 웹 검색 · context7 MCP 두 이름공간)의 홈 꼴 · git 전역 메일은 deny, 비공개 규칙은 ask.
     #   합성 홈은 /Users · /home 마디가 없는 임시 폴더 아래다 — 홈 경로 · 편 홈 · 경로 맥락 계정 판정이 셀마다 한 방어선으로만 맞게(제거 probe)

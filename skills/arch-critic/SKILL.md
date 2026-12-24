@@ -190,7 +190,7 @@ class OrderDetailViewController: UIViewController {
 
 ## Evidence Trace (코드 추적 증거)
 
-⛔ **`evidence_trace`는 스키마 필드가 아니다** — 아래 작성 규칙은 그대로 적용하되, 결과물은 **스키마 required 필드 `evidence`**(peer-review) / **`evidence`**(review-live)에 담는다. 별도 키로 emit하면 검증은 통과하지만 Lead의 Basis 열이 `evidence`를 읽으므로 추적이 **판정에 반영되지 않는다.** (본 문서에서 `evidence_trace`는 *작성 형식의 이름*으로만 쓴다.)
+⛔ **`evidence_trace`는 스키마 필드가 아니다** — 아래 작성 규칙은 그대로 적용하되, 결과물은 **스키마 required 필드 `evidence`** 에 담는다. 별도 키로 emit하면 검증은 통과하지만 Lead의 Basis 열이 `evidence`를 읽으므로 추적이 **판정에 반영되지 않는다.** (본 문서에서 `evidence_trace`는 *작성 형식의 이름*으로만 쓴다.)
 
 severity major 이상 이슈에는 반드시 이 추적 형식을 작성하세요.
 텍스트 설명 대신 **실제 코드 경로를 step-by-step으로 보여주어 코드가 스스로 문제를 증명**하도록 합니다.
@@ -298,7 +298,6 @@ window.addSubview(containerView)  // <- window 레벨, cleanupViews 범위 밖
 | 소비 워크플로 | 스키마 | 본문 서술 필드 |
 |---|---|---|
 | `workflows/peer-review.js` | `PeerReviewSchema` | **`description`** |
-| `workflows/review-live.js` | `ReviewFindingsSchema` | **`detail`** (⛔ `description` 없음) |
 
 실측 근거: 통제 A/B에서 에이전트가 필드 없이 `대안 A(현행)=… B=… C=…` 형태로 자체 인코딩해 대안 9/10을 냈다. 배열 필드를 emit하면 스키마 검증은 통과하지만(`additionalProperties` 미지정) Lead의 서술·매트릭스가 본문 필드만 읽으므로 **대안이 리포트에 도달하지 않는다.**
 
@@ -354,7 +353,7 @@ window.addSubview(containerView)  // <- window 레벨, cleanupViews 범위 밖
 
 분석이 끝나면 호출 워크플로의 스키마로 반환한다 — 파일로 저장하지 않는다. 채울 칸은 그 스키마가 정한다.
 
-- review-live: `findings`(항목마다 `id` · `severity` · `category` · `title` · `detail` · `evidence`)와 `okAreas`
+- 직접 띄운 구조 눈: 스키마가 없다 — 브리프가 정한 산문 형식으로 적는다
 - peer-review: 아래 모양에 기본 옵션이 요구하는 칸을 더한다 — `unverifiedPremises`(항목마다 `claim` · `why` · `howToMeasure` · 없으면 빈 배열) · `axisCoverage`(프롬프트가 준 여섯 축마다 `axis` · `status` · `note` 한 행)
 
 > ⛔ `agent` · `agent_status` · `status_reason` 은 스키마에 없으니 넣지 않는다 — 부분 분석 상황은 `overall_assessment` 에 쓴다(호출 스키마에 그 칸이 없으면 발견의 서술 칸).
