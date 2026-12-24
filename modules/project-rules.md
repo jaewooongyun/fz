@@ -33,7 +33,7 @@
 2. **규칙 레코드** — 모델이 색인(필요하면 코드)을 읽고 §3 형식으로 쓴다
 3. **검증** — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_project_rules.py" --check rules.json --index index.json --project {대상 저장소}`. **exit 0 인 레코드만** 쓴다
    - ⛔ exit 2 는 통과가 아니다. 관례 레코드(코드 인용)가 있는데 `--project` 를 주지 않으면 확인할 수 없어 exit 2 다
-4. **투영(fz-plan)** — `--project-arch rules.json` 의 출력이 Workflow `args.archConstraints` 다(§4)
+4. **투영(fz-plan)** — `--project-arch rules.json` 의 출력을 계획의 제약 근거로 쓴다(§4)
 5. **상충** — `conflicts` 는 사용자에게 **'규칙 상충'** 항목으로 1회 보고한다. 자동 승자를 고르지 않는다. 현재 런타임을 판별할 결정론적 입력이 없어서, peer 지침 사이의 우선순위를 세울 근거가 없다
 
 ## 3. 규칙 레코드
@@ -74,7 +74,7 @@
 
 축은 `architecturePattern` · `uiStack` · `dependencyDirection` · `naming` · `placement` · `conventions` 다.
 
-앞 넷이 plan 워크플로(`workflows/plan-lean2.js` 등)가 읽는 `archConstraints` 다. 투영은 그 4축 값과 **그 4축의** `conflicts` 만 담는다. 그래서 워크플로 쪽 계약(4축 + conflicts)은 바뀌지 않는다 — `tests/workflows/arch-constraints-projection.js` 가 워커 프롬프트에 들어간 줄로 확인한다.
+앞 넷이 `archConstraints` 투영이다 — 그 4축 값과 **그 4축의** `conflicts` 만 담는다.
 
 - 미확인 축은 `null` 이고 `gaps` 에 적는다
 - 상충 축은 `null` 이고 `conflicts` 에 적는다. 값을 채우지 않는다

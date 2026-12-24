@@ -10,15 +10,15 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T0="$(mktemp -d)" || { echo "mktemp 실패" >&2; exit 2; }; T="$(cd "$T0" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 CELL=r3-f185-gate1-invocation-warns
 
-run() {   # $1 = plan 문서 → Gate 1 Evidence 명령을 {WORK_DIR}=임시 폴더 · {N}=1 로 채워 실행한 출력(명령 줄이 없으면 exit 3)
-  mkdir -p "$T/wd/plan" && cp "$1" "$T/wd/plan/plan-v1.md" || return 2
+run() {   # $1 = plan 문서 → Gate 1 Evidence 명령을 {WORK_DIR}=임시 폴더로 채워 실행한 출력(명령 줄이 없으면 exit 3)
+  mkdir -p "$T/wd/plan" && cp "$1" "$T/wd/plan/plan-final.md" || return 2
   local cmd
   cmd="$(python3 - "$R/skills/fz-plan/SKILL.md" "$T/wd" <<'PY'
 import re, sys
 for ln in open(sys.argv[1], encoding="utf-8"):
     m = re.search(r"Evidence: `([^`]*plan_integrity_check\.py[^`]*)`", ln)
-    if m and "{WORK_DIR}/plan/plan-v{N}.md" in m.group(1):
-        print(m.group(1).replace("{WORK_DIR}", sys.argv[2]).replace("{N}", "1"))
+    if m and "{WORK_DIR}/plan/plan-final.md" in m.group(1):
+        print(m.group(1).replace("{WORK_DIR}", sys.argv[2]))
         break
 PY
 )"
@@ -30,7 +30,7 @@ pos="$(run "$HERE/../doc/claims.md")"; pc=$?
 printf '%s\n' "## 근거를 단 문서" "호출처는 4곳이다 [verified: git grep -c foo → 4]" > "$T/verified.md"
 neg="$(run "$T/verified.md")"; nc=$?
 if [ "$pc" -eq 3 ]; then
-  echo "FAIL  $CELL — skills/fz-plan/SKILL.md 에 Gate 1 Evidence 호출 줄(plan_integrity_check.py --plan-doc {WORK_DIR}/plan/plan-v{N}.md)이 없다"
+  echo "FAIL  $CELL — skills/fz-plan/SKILL.md 에 Gate 1 Evidence 호출 줄(plan_integrity_check.py --plan-doc {WORK_DIR}/plan/plan-final.md)이 없다"
   exit 1
 fi
 if [ "$pc" -eq 0 ] && [ "$nc" -eq 0 ] && printf '%s\n' "$pos" | grep -q "WARN 미검증 주장" && ! printf '%s\n' "$neg" | grep -q "WARN 미검증 주장"; then

@@ -15,7 +15,7 @@
   위험       riskMatrix[].risk 를 글자 bigram 겹침(Jaccard)으로 짝짓는다 — 임계 미만은 짝 없는 한쪽 위험이다
 
 입력
-  --claude FILE  plan-lean2 반환(workflow-result.json — plan 을 읽는다) 또는 plan 객체(light 의 steps.json — Lead 가 쓴
+  --claude FILE  plan 객체(steps.json — Lead 가 쓴
                  steps · rtm · riskMatrix). 작업 폴더 산출물(`{WORK_DIR}/…`)은 레포 변경 대상이 아니라 대조에서 뺀다 ·
                  riskMatrix 칸이 없으면 위험 대조는 판정 불가다(GPT 위험을 한쪽 위험으로 세지 않는다)
   --gpt FILE     GPT 독립 플랜 JSON — steps[{file | files, action?, why?}] · riskMatrix[{risk}]
@@ -100,7 +100,7 @@ def claude_plan(doc) -> dict:
         raise InputError("Claude 입력이 JSON 객체가 아니다")
     plan = doc["plan"] if isinstance(doc.get("plan"), dict) else doc
     if not isinstance(plan.get("steps"), list) or not plan["steps"]:
-        raise InputError("Claude 플랜에 steps 가 없다 — plan-lean2 반환이나 plan 객체를 준다")
+        raise InputError("Claude 플랜에 steps 가 없다 — steps.json(plan 객체)을 준다")
     return plan
 
 
@@ -476,7 +476,7 @@ def self_test() -> int:
         bare = dict(light)
         del bare["riskMatrix"]
         t = render(diverge(bare, g))
-        case("r3-divergence-accepts-light-steps — light steps.json 의 차이표가 plan-lean2 반환과 같고 riskMatrix 없으면 위험 판정 불가",
+        case("r3-divergence-accepts-light-steps — steps.json 의 차이표가 옛 Workflow 반환 꼴과 같고 riskMatrix 없으면 위험 판정 불가",
              d["files"] == base["files"] and d["risks"] == base["risks"] and d["requirements"] == base["requirements"]
              and "위험 대조 판정 불가" in t and "Claude riskMatrix 가 없다" in t and "| GPT |" not in t.split("## 위험")[1],
              (d["files"], t[-400:]))

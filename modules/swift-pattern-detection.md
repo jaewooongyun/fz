@@ -16,7 +16,7 @@
 
 ## 발동 조건
 
-CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + plan-final.md / plan-v*.md에 다음 trigger 중 하나 발견 시 활성:
+CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + plan-final.md 에 다음 trigger 중 하나 발견 시 활성:
 - SwiftUI / Concurrency 키워드 신규 도입
 - 위험 패턴 (싱글톤 가변 / 콜백 / @Published)
 - 패턴 변환 (PromiseKit / defer-await / enum catch)

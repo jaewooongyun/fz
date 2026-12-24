@@ -18,7 +18,7 @@
 
 ## 3. 판정 칸 — `## 스택 스킬 판정`
 
-읽은 참조의 점검 항목(요약 체크리스트 등)을 대상 코드에 대 보고, 그 스킬의 산출물에 칸을 남긴다 — fz-plan 은 플랜(`plan-v{N}.md`) · fz-code 는 Step 산출물(`code/step-N.md`) · fz-review 는 리뷰 산출물(`review/self-review.md`). light 도 같다.
+읽은 참조의 점검 항목(요약 체크리스트 등)을 대상 코드에 대 보고, 그 스킬의 산출물에 칸을 남긴다 — fz-plan 은 계획(`plan-final.md`) · fz-code 는 Step 산출물(`code/step-N.md`) · fz-review 는 리뷰 산출물(`review/self-review.md`).
 
 ```markdown
 ## 스택 스킬 판정

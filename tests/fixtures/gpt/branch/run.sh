@@ -210,9 +210,8 @@ PY
 }
 
 # ── contract-order ─────────────────────────────────────────────────
-# fz-plan full 순서(B2b · F-468) — 자리마다 `### 실행 절차 (Lead)` 머리 뒤에서 그 토큰이 처음 나오는 줄이다(기본 경로인 light 절이
-#   개요 바로 뒤에서 합치기 토큰을 먼저 담는다). verify-gates 만 Phase 2 절 머리 뒤에서 찾는다
-#   (Prerequisites 줄이 GPT 단계 목록으로 verify-gates 를 먼저 적는다). 이어서 parallel-arms 러너가 그대로 통과하는지 본다
+# fz-plan 순서(F-468) — 방향 판정이 풀린 뒤 독립 플랜을 띄우고, 대조 · Sprint Contract · 원장 생성이 verify-gates 앞에 온다.
+#   verify-gates 는 Phase 2 절 머리 뒤에서 찾는다(앞의 설명 줄이 먼저 말할 수 있다). 이어서 parallel-arms 러너가 그대로 통과하는지 본다
 case_contract_order() {
   local res rc arms="$ROOT/tests/fixtures/plan-wiring/parallel-arms/run.sh"
   WHY=""
@@ -235,21 +234,12 @@ def first(*tokens, start=1):
 
 
 p2 = first("## Phase 2: Plan Validation")
-blk = first("### 실행 절차 (Lead)")
-
-
-def at(*tokens):
-    """실행 절차 머리 뒤의 첫 줄 — 머리가 없으면 None(자리 없음)"""
-    return first(*tokens, start=blk) if blk else None
-
-
 marks = [
-    ("독립 플랜 기동", at("gpt-call.sh independent-plan")),
-    ("Workflow 호출", at("Workflow({ scriptPath:")),
-    ("방향 · 완주 정지", at("RECONSIDER", "degraded")),
-    ("합치기", at("plan_divergence.py")),
-    ("Sprint Contract", at("Sprint Contract", "directionVerdict")),
-    ("재생성", at("--from-plan")),
+    ("방향 정지", first("RECONSIDER", "Phase 1")),
+    ("독립 플랜 기동", first("gpt-call.sh independent-plan")),
+    ("대조", first("plan_divergence.py", "--claude")),
+    ("Sprint Contract", first("## Phase 0.7: Sprint Contract")),
+    ("원장 생성", first("--from-plan")),
     ("Phase 2 verify-gates", first("verify-gates", start=p2) if p2 else None),
 ]
 why = [f"{name} 자리 없음" for name, at in marks if at is None]
@@ -274,8 +264,8 @@ PY
 }
 
 # ── contract-regen ─────────────────────────────────────────────────
-# 재생성 규칙(⑤)은 modules/sprint-contract.md 한 곳 — 그 줄이 plan-v · RTM · 원장 · --from-plan 을 함께 말한다. TEAM 발동 줄은 없고
-#   입력 줄은 잠정 플랜 + directionVerdict 다. fz-plan 의 Sprint Contract 단계 줄(directionVerdict)은 그 모듈을 가리킨다.
+# 재생성 규칙(⑤)은 modules/sprint-contract.md 한 곳 — 그 줄이 plan-final · RTM · 원장 · --from-plan 을 함께 말한다. TEAM 발동 줄은 없고
+#   입력 줄은 잠정 플랜 + 방향 판정이다. fz-plan 의 Sprint Contract 단계 줄은 그 모듈을 가리킨다.
 #   cross-validation.md 는 이 Step 이 다시 쓴 행(방향성 검증 · 교훈 회상 · Sprint Contract)만 본다
 case_contract_regen() {
   local res
@@ -302,17 +292,17 @@ if sc:
     regen = [ln for ln in sc if "--from-plan" in ln]
     if len(regen) != 1:
         why.append(f"sprint-contract.md 의 재생성 규칙(--from-plan) 줄이 {len(regen)}개다 — 한 곳이어야 한다")
-    elif not all(t in regen[0] for t in ("plan-v", "RTM", "원장")):
+    elif not all(t in regen[0] for t in ("plan-final.md", "RTM", "원장")):
         why.append("sprint-contract.md 의 재생성 줄이 plan · RTM · 원장을 함께 말하지 않는다")
     team = [ln.strip() for ln in sc if "TEAM" in ln and (ln.lstrip().startswith("|") or re.search(r"발동|모드|mode|Step", ln))]
     if team:
         why.append("sprint-contract.md 에 TEAM 발동 줄이 남았다: " + team[0][:60])
-    if not any("directionVerdict" in ln and "잠정 플랜" in ln for ln in sc):
-        why.append("sprint-contract.md 입력 줄이 잠정 플랜 + directionVerdict 를 말하지 않는다")
+    if not any("방향 판정" in ln and "잠정 플랜" in ln and "입력" in ln for ln in sc):
+        why.append("sprint-contract.md 입력 줄이 잠정 플랜 + 방향 판정을 말하지 않는다")
 if plan:
-    step = next((ln for ln in plan if "Sprint Contract" in ln and "directionVerdict" in ln), "")
+    step = next((ln for ln in plan if "성공 기준" in ln and "방향 판정" in ln), "")
     if not step:
-        why.append("fz-plan 에 Sprint Contract 단계(directionVerdict) 줄이 없다")
+        why.append("fz-plan 에 Sprint Contract 단계(성공 기준 · 방향 판정) 줄이 없다")
     elif "modules/sprint-contract.md" not in step:
         why.append("fz-plan 의 Sprint Contract 단계 줄이 modules/sprint-contract.md 를 가리키지 않는다")
     old = [ln.strip() for ln in plan if "Sprint Contract" in ln and "TEAM" in ln]
@@ -332,8 +322,8 @@ if cv:
 if why:
     print("FAIL " + " · ".join(why))
 else:
-    msg = ["sprint-contract.md 재생성 규칙 1곳(plan-v · RTM · 원장 · --from-plan)", "TEAM 발동 줄 0",
-           "입력 = 잠정 플랜 + directionVerdict", "fz-plan Sprint Contract 단계가 그 모듈을 가리킨다",
+    msg = ["sprint-contract.md 재생성 규칙 1곳(plan-final · RTM · 원장 · --from-plan)", "TEAM 발동 줄 0",
+           "입력 = 잠정 플랜 + 방향 판정", "fz-plan Sprint Contract 단계가 그 모듈을 가리킨다",
            "cross-validation 방향 · 회상 · Contract 행에 TEAM 칸 0"]
     print("PASS " + " · ".join(msg))
 PY

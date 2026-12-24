@@ -3,14 +3,12 @@
 # golden 갱신 출처(F-047): d565033 = cli_argv 4원소(같은 판 구현 50a3d1f 의 출력 — 손 판정 아님)
 # fz-plan 배선 러너 (S23) — `--gpt-independent` 경로의 순서 · Phase 2 resume 교차 · 기본 verify 불변을 본다.
 #
-# ① 순서 — 독립 플랜 기동(gpt_independent.sh plan) < Workflow 호출 < 합치기(plan_divergence.py) · `### 실행 절차 (Lead)` 블록 안에서 잰다
-#    (기본 경로인 light 절이 개요 바로 뒤에 있어 합치기 토큰을 먼저 담는다 — 그 절은 ④ 가 본다)
+# ① 순서 — 독립 플랜 기동 < Gate 1 < 대조(plan_divergence.py) < Phase 2
 # ② Phase 2 절에 resume 교차(resume --session-file)와 병렬 계약 네 토큰이 있다(check_wf_text --section-has)
 # ③ 기본 verify 불변 — core 모듈 § verify 의 bash 블록을 고정 입력 · 가짜 CLI 로 **실제로 돌려** CLI 인자(프롬프트 포함)를
 #    verify-default.golden.json 과 바이트 단위로 대조한다.
-# ④ light 도 독립 플랜 기본 on(S13 · 2026-11-10) — light 절 · 2.7 · Phase 2 문구(셀 r3-light-independent-plan-launched ·
-#    r3-light-verify-cross-resumes · r3-light-no-gpt-independent-off)
-# ⑤ light 재생 — light_replay.py: 차이표 → P_VERIFY → 정문 verify-cross → 가짜 CLI 인자 · 둘째 라운드 10 → verify 폴백(F-578) golden 은 S23 직전 모듈에서 `--capture` 로 잡았고, verify 가 본문을
+# ④ 독립 플랜 기본 on — 1a · Phase 2 문구(셀 independent-plan-launched · verify-cross-resumes · no-gpt-independent-off)
+# ⑤ 재생 — light_replay.py: 차이표 → P_VERIFY → 정문 verify-cross → 가짜 CLI 인자 · 둘째 라운드 10 → verify 폴백(F-578) golden 은 S23 직전 모듈에서 `--capture` 로 잡았고, verify 가 본문을
 #    `--inject-skill` 로 넘기게 된 판(F-335 ㉒ — 프롬프트 앞 마커 줄 · `---` 만 달라졌다)에서 `bash run.sh --capture modules/fz-gpt-subcommands-core.md` 로 다시 잡았다
 #    (`bash run.sh --capture <(git show <기준>:modules/fz-gpt-subcommands-core.md)`). fz-discover --deep 도 같은 verify 를 쓴다.
 # ⛔ 실제 GPT CLI · 사용자 홈을 건드리지 않는다 — PATH 앞에 공용 도우미(tests/fixtures/gpt/_shim/shim_env.sh)의 홈 밖 shim 사본 · HOME 은 임시 폴더 ·
@@ -72,21 +70,13 @@ ok() { echo "PASS  $1"; }
 no() { echo "FAIL  $1"; fail=1; }
 P=skills/fz-plan/SKILL.md
 
-# ① 순서 — 실행 절차 (Lead) 블록([s, e) 줄)의 첫 등장만 센다. 블록이 없으면 s=0 이라 세 값이 비어 FAIL 이다
-read -r s e < <(python3 - "$R/$P" <<'PY'
-import re, sys
-L = open(sys.argv[1], encoding="utf-8").read().split("\n")
-s = next((i for i, l in enumerate(L, 1) if re.match(r"^### 실행 절차 \(Lead\)\s*$", l)), 0)
-e = next((i for i, l in enumerate(L, 1) if i > s and re.match(r"^#{2,3} ", l)), len(L) + 1) if s else 0
-print(s, e)
-PY
-)
-first_in() { /usr/bin/grep -nF -- "$2" "$R/$1" 2>/dev/null | cut -d: -f1 | awk -v s="$s" -v e="$e" '$1 > s && $1 < e { print; exit }'; }
-a="$(first_in "$P" 'gpt-call.sh independent-plan')"; b="$(first_in "$P" "Workflow({ scriptPath: '{2.5에서 정한 경로}'")"; c="$(first_in "$P" 'plan_divergence.py')"
-if [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]; then
-  ok "$P: 독립 플랜 기동($a) < Workflow($b) < 합치기($c)"
+# ① 순서 — 독립 플랜은 Phase 1 안에서 먼저 뜨고, 대조는 Gate 1 뒤 · Phase 2 앞이다
+at() { /usr/bin/grep -nF -- "$1" "$R/$P" 2>/dev/null | head -1 | cut -d: -f1; }
+a="$(at 'gpt-call.sh independent-plan')"; b="$(at '### Gate 1: Plan Ready')"; c="$(at 'plan_divergence.py" --claude {WORK_DIR}/plan/steps.json')"; d="$(at '## Phase 2: Plan Validation')"
+if [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ]; then
+  ok "$P: 독립 플랜 기동($a) < Gate 1($b) < 대조($c) < Phase 2($d)"
 else
-  no "$P: 순서가 틀렸거나 토큰이 없다 — 기동 '${a:-없음}' · Workflow '${b:-없음}' · 합치기 '${c:-없음}'"
+  no "$P: 순서가 틀렸거나 토큰이 없다 — 기동 '${a:-없음}' · Gate 1 '${b:-없음}' · 대조 '${c:-없음}' · Phase 2 '${d:-없음}'"
 fi
 
 # ② Phase 2 — resume 교차 + 병렬 계약
@@ -103,29 +93,16 @@ else
   no "기본 verify: CLI 인자가 golden 과 다르다 — $(diff <(printf '%s\n' "$got") "$HERE/verify-default.golden.json" | head -4 | tr '\n' ' ')"
 fi
 
-# ④ light 문구 — light 절(`## light 모드` · `### light 모드` ~ 다음 제목)을 뽑아 본다
-light="$(python3 - "$R/$P" <<'PY'
-import re, sys
-t = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"^#{2,3} light 모드.*?(?=^#{2,3} )", t, re.S | re.M)
-print(m.group(0) if m else "")
-PY
-)"
-has() { printf '%s' "$1" | /usr/bin/grep -qF -- "$2"; }
-if [ -n "$light" ] && has "$light" '2.7 GPT 독립 플랜은 full 과 같이 기본으로 띄운다' && has "$light" 'Phase 1 을 시작할 때 백그라운드로' \
-   && ! /usr/bin/grep -qF '2.7 독립 플랜도 없다' "$R/$P" && /usr/bin/grep -qF '2.7. **GPT 독립 플랜 (light · full 기본' "$R/$P"; then
-  ok "r3-light-independent-plan-launched"
-else no "r3-light-independent-plan-launched — light 절 · 2.7 머리에 '독립 플랜 기본(light · full)' 문구가 없거나 옛 문구가 남았다"; fi
-if has "$light" 'Phase 2 resume 교차(`verify-cross`)' && has "$light" 'plan_divergence.py --claude {WORK_DIR}/plan/steps.json' \
-   && /usr/bin/grep -qF '2.7 독립 플랜을 띄웠으면(light · full 기본) `verify` 자리를 **resume 교차**가 맡는다 — 4.5 차이표' "$R/$P"; then
-  ok "r3-light-verify-cross-resumes"
-else no "r3-light-verify-cross-resumes — light 절 또는 Phase 2 에 resume 교차 · 차이표 입력 문구가 없다"; fi
-if has "$light" '끄기 `--no-gpt-independent` · 두 모드 공통' && has "$light" '끈 run 은 기본 `verify`' \
-   && /usr/bin/grep -qF -- '[--no-gpt-independent]' "$R/$P"; then
-  ok "r3-light-no-gpt-independent-off"
-else no "r3-light-no-gpt-independent-off — light 의 끄기 플래그 · 끈 run 의 기본 verify 문구가 없다"; fi
+# ④ 독립 플랜 기본 · 교차 · 끄기 — 조건 없이 도는 문구가 있고 모드로 가르는 문구가 없다
+has() { /usr/bin/grep -qF -- "$1" "$R/$P"; }
+if has '### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)' && has 'Phase 1 을 시작할 때' && has '**백그라운드로** 한 번 띄우고'; then ok "independent-plan-launched"
+else no "independent-plan-launched — 1a 에 '기본 · Phase 1 시작 때 백그라운드' 문구가 없다"; fi
+if has '독립 플랜이 있으면 `verify` 자리를 resume 교차 `verify-cross` 가 맡는다' && has 'gpt-call.sh verify-cross --audit {감사}'; then ok "verify-cross-resumes"
+else no "verify-cross-resumes — Phase 2 에 resume 교차 문구가 없다"; fi
+if has '띄우지 않는 경우: `skip` · `--no-gpt-independent`' && has '독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다' && has '[--no-gpt-independent]'; then ok "no-gpt-independent-off"
+else no "no-gpt-independent-off — 끄기 플래그 · 끈 실행의 기본 verify 문구가 없다"; fi
 
-# ⑤ light 재생 — 통과 줄은 light_replay.py 가 낸다
+# ⑤ 재생 — 통과 줄은 light_replay.py 가 낸다
 python3 -B "$HERE/light_replay.py" || fail=1
 
 echo

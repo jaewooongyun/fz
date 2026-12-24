@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 # lint:no-root-anchor — 플러그인 루트를 참조하지 않는다. 검사 대상 JSON 과 fixture 디렉토리를 인자로
 #   받고, 문서 경로는 주석 인용뿐이다 (lint #N6 면제 형태 c).
-"""plan_integrity_check.py — plan-collaborative 반환의 **참조 무결성**을 본다. 구조 검사다.
+"""plan_integrity_check.py — 계획의 **참조 무결성**을 본다. 구조 검사다.
 
 ⛔ 이 스크립트가 재는 것과 아닌 것 (이름이 과대 주장하지 않도록 명시 — GPT verify #7):
   재는 것: 문서 **내부 참조**가 서로를 가리키는가 —
     · `rtm[].stepId` 가 `steps[].id` 에 있는가        (계획이 자기 Step 을 가리키는가)
-    · CC `links[].sourceId` 가 `edgeCases[].id` 에 있는가 (교차가 실재하는 케이스를 가리키는가)
     · `readScope` · `writeScope[].file` 한 항목에 경로가 하나인가(F-599 — 묶음이면 분해 제안을 내고 실패한다)
     · `writeScope[].file` 이 `readScope` 안에 있는가   (⛔ 읽지도 않은 파일을 고치기로 하지 않았는가)
       — 단 **신규 생성 파일은 면제**한다. 존재하지 않는 파일은 읽을 수 없으므로 readScope 에 있을 수 없다.
@@ -27,8 +26,7 @@
      verify 가 제목이 말하는 것을 측정하는가. 앞의 둘은 Lead·GPT 판정이고, 마지막은
      `gpt-exec.sh verify-gates` 의 measurement_fit 축이다.
 
-입력: `plan-collaborative.js` 반환 JSON (`plan` + `lensOutputs`). ⛔ `lensOutputs` 가 없으면
-  CC 참조 검사는 **skip 이 아니라 'unavailable' 로 보고**한다 — 볼 수 없었던 것을 통과로 쓰지 않는다.
+입력: 계획 JSON(`steps` · `rtm` · `readScope` · `writeScope` — 최상위 또는 `plan` 아래 · steps 배열만 있어도 된다) 또는 위의 마크다운 모드.
 
 exit: 0=전부 충족 / 1=위반 또는 입력 결함(측정 실패) / 2=사용법
 Python 3.9 stdlib 전용.
@@ -127,7 +125,7 @@ def _bundle_violation(field: str, raw, parts: list) -> str:
 def check(doc: dict) -> tuple:
     """반환 (violations, notes). notes 는 'unavailable' 류 관측(통과가 아니다)."""
     v, notes = [], []
-    plan = doc.get("plan")
+    plan = doc.get("plan") if "plan" in doc else doc if "steps" in doc else None   # 워크플로 반환(`plan` 아래) · plan/steps.json(최상위)
     if not isinstance(plan, dict):
         return ["plan 객체가 없다 (입력 결함 — 측정 실패)"], notes
 
@@ -147,6 +145,8 @@ def check(doc: dict) -> tuple:
             continue
         ver = s.get("verify")
         sid = s.get("id", "?")
+        if isinstance(ver, str) and ver.strip():
+            continue   # 옛 꼴 — gate_check.py --from-plan 도 manual 게이트로 낮춰 받는다(원장은 되고 마감은 막히는 일이 없게)
         if not isinstance(ver, dict):
             v.append(f"{sid}: verify 객체 없음")
             continue
@@ -223,26 +223,6 @@ def check(doc: dict) -> tuple:
     if not read:
         notes.append("readScope 가 비어 있어 writeScope 포함 관계는 unavailable")
 
-    # ④ CC links → edgeCases.id  (lensOutputs 필요)
-    lens = doc.get("lensOutputs")
-    if not isinstance(lens, dict):
-        notes.append("lensOutputs 없음 — CC 참조 검사 unavailable (plan-collaborative S5a 이전 산출)")
-    else:
-        edge = (lens.get("edge") or {}).get("edgeCases") or []
-        case_ids = {e.get("id") for e in edge if isinstance(e, dict) and e.get("id")}
-        if not case_ids:
-            notes.append("edgeCases 가 비어 있어 CC 참조는 unavailable")
-        for tag in ("impactOnEdge", "edgeOnImpact"):
-            cc = lens.get(tag)
-            if not isinstance(cc, dict):
-                continue
-            for l in cc.get("links") or []:
-                if not isinstance(l, dict):
-                    v.append(f"{tag}.links 항목이 객체가 아니다")
-                    continue
-                src = l.get("sourceId")
-                if case_ids and src not in case_ids:
-                    v.append(f"{tag}: sourceId {src!r} 가 edgeCases.id 에 없다")
     return v, notes
 
 
@@ -521,9 +501,11 @@ def run_one(path: str, quiet: bool = False) -> int:
         if not quiet:
             print(f"FAIL: 입력을 읽을 수 없다: {path} ({type(exc).__name__}: {exc})")
         return 1
+    if isinstance(doc, list):   # plan/steps.json 은 steps 배열만 담아도 된다(gate_check.py --from-plan 과 같은 입력)
+        doc = {"steps": doc}
     if not isinstance(doc, dict):
         if not quiet:
-            print(f"FAIL: 최상위가 객체가 아니다: {path}")
+            print(f"FAIL: 최상위가 객체나 배열이 아니다: {path}")
         return 1
     v, notes = check(doc)
     if not quiet:
@@ -585,6 +567,15 @@ def self_test(fixture_dir: str) -> int:
     else:
         fails.append(f"{cell} — {sp}")
         print(f"FAIL {cell}: {sp}")
+    cell = "string-verify-like-ledger"                  # 원장(gate_check.py --from-plan)이 받는 옛 꼴을 마감이 막지 않는다 · 빈 문자열은 여전히 위반
+    sv = [check({"steps": [{"id": "S1", "verify": x}]})[0] for x in ("빌드 성공", " ")]
+    if not sv[0] and sv[1]:
+        passed += 1
+        if listing:
+            print(f"PASS {cell}")
+    else:
+        fails.append(f"{cell} — {sv}")
+        print(f"FAIL {cell}: {sv}")
     doc = os.path.join(fixture_dir, "doc")
     doc_cells = 0
     if os.path.isdir(doc):                              # plan 문서 셀(round 2 S17) — 셀마다 양성(good.md) 대조를 함께 본다

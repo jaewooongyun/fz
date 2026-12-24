@@ -82,13 +82,13 @@ FACTS = [
         "mention_re": r"합성 (?:입력 )?케이스",
     },
     {
-        # 독립 플랜은 light · full 두 모드의 기본이다 — full 에서만 돈다고 적은 사본이 light 실행을 빠뜨리게 한다
-        "name": "fz-plan 독립 플랜 적용 모드 (light · full 기본)",
+        # 독립 플랜은 조건 없는 기본이다 — 특정 실행에서만 돈다고 적은 사본이 나머지 실행을 빠뜨리게 한다
+        "name": "fz-plan 독립 플랜은 조건 없는 기본",
         "canonical_file": "skills/fz-plan/SKILL.md",
-        "canonical_re": r"^2\.7\. \*\*GPT 독립 플랜 \(light · full 기본",
+        "canonical_re": r"^### 1a\. 독립 플랜 띄우기 \(GPT 켬 — 기본\)",
         "consumer_globs": ["modules/*.md", "guides/*.md", "skills/fz/SKILL.md", "skills/fz-gpt/SKILL.md"],
-        "declaration_re": r"\bfull 2\.7\b|독립 (?:플랜|첫 패스)(?:은|는) full 에서|^(?=.*--no-gpt-independent).*fz-plan(?! `)[^|\n]{0,20}(?:은|는) full 에서",
-        "reference_re": r"light · full|2\.7",
+        "declaration_re": r"독립 (?:플랜|첫 패스)(?:은|는) (?:full|깊은 실행) ?에서|^(?=.*--no-gpt-independent).*fz-plan(?! `)[^|\n]{0,20}(?:은|는) full 에서",
+        "reference_re": r"fz-plan 1a|기본",
         "mention_re": r"fz-plan[^|\n]{0,20}독립 플랜",
     },
     {
@@ -283,9 +283,9 @@ def self_test() -> int:
             ("fz-guard 자체", "mods/fz-guard/hooks/guard.py", "  --self-test    합성 입력 케이스마다 `PASS <case>` 줄\n", "scripts/health-check.sh",
              "# fz-guard — self-test(합성 케이스) · 다른 시험은 합성 26건\n# 다른 시험 — 합성 입력 26 케이스\n# fz-compact guard_test.sh — 합성 입력 26 케이스\n",
              "# guard.py --self-test — 합성 입력 153 케이스\n# guard.py --self-test — 케이스 249개\n# guard.py 합성 입력 153 케이스\n- `--self-test` — 합성 입력 249 케이스\nfz-guard 합성 입력 249 케이스 · fz-compact 는 기본 꺼짐\n"),
-            ("독립 플랜", "skills/fz-plan/SKILL.md", "2.7. **GPT 독립 플랜 (light · full 기본 — 끄기)**\n", "modules/g.md",
-             "| /fz-plan | 2.7 → independent-plan (light · full 기본) |\nfz-plan 의 워커는 full 에서만 뜬다\n",
-             "| /fz-plan | full 2.7 → independent-plan |\nfz-plan 의 GPT 독립 플랜은 full 에서만 돈다\nfz-plan 의 독립 첫 패스는 full 에서만 돈다\nfz-plan 은 full 에서 기본으로 쓴다(`--no-gpt-independent` 로 끈다)\n"),
+            ("독립 플랜", "skills/fz-plan/SKILL.md", "### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)\n", "modules/g.md",
+             "| /fz-plan | 1a → independent-plan (기본) |\nfz-plan 의 워커는 full 에서만 뜬다\n",
+             "fz-plan 의 GPT 독립 플랜은 full 에서만 돈다\nfz-plan 의 독립 첫 패스는 full 에서만 돈다\nfz-plan 은 full 에서 기본으로 쓴다(`--no-gpt-independent` 로 끈다)\n"),
             ("호출 수", "workflows/peer-review.js", "//   budget 가드: 해당 없음 — Tier 2 는 3 또는 5 · Tier 3 은 6 call\n", "docs/architecture.md",
              "| peer-review.js | 병렬 → 교차 |\n판 0.67.2 · 콜드 스타트\n",
              "| peer-review.js | 병렬 → 교차 (3 or 6-call) |\n(5 calls)\n호출 5회\n6콜\n3~6 agent call\n6 call이다\n"),

@@ -44,8 +44,8 @@
 │   ├── discover-code.md     # code 실행 중 ad-hoc (Phase-Tagged)
 │   └── discover-review.md   # review 실행 중 ad-hoc (Phase-Tagged)
 ├── plan/
-│   ├── plan-v1.md ~ plan-vN.md
-│   ├── plan-final.md
+│   ├── plan-final.md        # 계획 하나 — `상태: 초안` 으로 시작해 고쳐 쓰고 승인되면 `상태: 승인`
+│   ├── steps.json           # Step · verify — 원장(gates/)의 입력
 │   ├── direction-challenge.md  # Phase 0.5 방향성 도전 결과 (PROCEED/RECONSIDER/REDIRECT)
 │   └── verify-result.md        # Phase 2 검증 verdict + 이슈 요약
 ├── code/
@@ -96,7 +96,6 @@ index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `##
 ## Active Phase: code
 
 ## Essential Context (매 Phase 완료 시 /fz가 덮어쓰기)
-- Mode: TEAM
 - Key Decisions:
   - [plan] ObservableObject 채택 (iOS 16 호환)
   - [code] Step 1/3 완료, Repository 구현
@@ -116,7 +115,7 @@ index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `##
 
 `plan-final.md`는 다음 3개 섹션을 분리 명시 (scope creep 차단):
 
-- **§X Read Scope (Impact Scan)**: plan-impact Exhaustive Impact Scan 결과 전체. 탐색 범위를 좁히지 않는다.
+- **§X Read Scope (Impact Scan)**: Exhaustive Impact Scan(`modules/plan-deep-planning.md` 절차 2) 결과 전체. 탐색 범위를 좁히지 않는다.
 - **§Y Write Scope (Implementation)**: §X 중 실제 변경하는 항목만 (`write-in` 판정). 각 항목에 근거 명시 — (1) 요구사항 직접 충족 / (2) obstacle 해제 / (3) Q0 Behavior Preservation 예외.
 - **§Z Acceptance Criteria**: §Y 각 항목의 검증 가능한 완료 기준 (컴파일 가능 / test 통과 / grep 패턴 매칭). criteria 미명시 항목은 §Y 포함 불가 (→ §X 이동 + 후속 ticket).
 
@@ -239,7 +238,6 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 ## Artifacts
 - [discover] discover-journal.md — Round 2 기준, 제약 5개(C1-C5), 경로 4개
-- [plan] plan-v1.md — 3-Step 계획 초안
 - [plan] plan-final.md — 사용자 승인 계획
 - [code] step-1.md — Repository 구현 완료, 빌드 성공
 - [code] progress.md — Step 1/3 완료
@@ -327,7 +325,7 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 > 반성 4차 교훈 + 5차 교훈: 직접 호출 시에도 폴더가 초기화되어야 하며, 비-티켓 세션에서도 파일 저장이 가능해야 한다.
 
-**모든 fz-* 스킬은 Phase 1 시작 전에 이 체크를 실행한다:**
+**모든 fz-* 스킬은 다른 단계보다 먼저 이 체크를 실행한다:**
 
 ```
 1. 인자에서 [A-Z]{2,6}-\d{2,5} 패턴 추출
@@ -371,7 +369,7 @@ auto-compact는 맥락 손실을 수반한다. 그래서 컨텍스트를 덜 채
 compact 후 복원은 context summary보다 **파일 Read가 더 정확**하다. 따라서:
 - L3(파일)가 canonical — 위치는 `index.md` 가 가리킨다
 - compact 발생 시: `index.md` 읽기 → L3 파일 경로 파악 → L3 Read로 상세 복원
-- 압축 요약에서 온 문장은 근거가 아니다 — Active Recall 에 적은 메모리는 요약의 회상 줄로 대신하지 않고 그 턴에 본문을 Read 하고(F-632), 게시 · 보고의 사실 문장은 파일:줄이나 측정 출력과 짝짓고 짝이 없으면 다시 재거나 뺀다(F-752)
+- 압축 요약에서 온 문장은 근거가 아니다 — 근거로 드는 메모리는 요약의 회상 줄로 대신하지 않고 그 턴에 본문을 Read 하고(F-632), 게시 · 보고의 사실 문장은 파일:줄이나 측정 출력과 짝짓고 짝이 없으면 다시 재거나 뺀다(F-752)
 
 ### Context Decay 방어 (4유형 — 프로젝트 자체 분류)
 
