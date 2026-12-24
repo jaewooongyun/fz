@@ -3,5 +3,5 @@
 # ⛔ 한 벌만 고치면 해시가 갈려 FAIL 한다 — 나열된 스킬을 함께 고치고 이 행의 해시를 새로 적는다
 fb7adbad7391	arch-critic,code-auditor	피어 리뷰 렌즈 두 스킬이 같은 N 강도 규칙을 각각 싣는다 — 렌즈는 따로 로드된다
 3eb31c33ba5f	arch-critic,code-auditor	피어 리뷰 렌즈 두 스킬의 후보 보존 규칙 — 렌즈는 따로 로드된다
-dd7bf662e79a	fz-code,fz-plan,fz-review	light 경로 검증 경계 — 각 스킬의 light 절차 문서에 있어야 한다(lint #N11)
-22bbc5ed4f11	fz-code,fz-plan,fz-review	Workflow 실패 처방 표 행 — 스킬마다 자기 실패 표를 싣는다(정본 guides/skill-authoring.md §12)
+dd7bf662e79a	fz-code,fz-plan	light 경로 검증 경계 — 각 스킬의 light 절차 문서에 있어야 한다(lint #N11)
+22bbc5ed4f11	fz-code,fz-plan	Workflow 실패 처방 표 행 — 스킬마다 자기 실패 표를 싣는다(정본 guides/skill-authoring.md §12)

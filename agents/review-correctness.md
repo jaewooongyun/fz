@@ -1,10 +1,10 @@
 ---
 name: review-correctness
 description: >-
-  정확성 리뷰 렌즈 — 구현이 요구사항 · 계획과 맞는지 본 발견(누락 요구 · 로직 오류 · 누락 경계)을 반환한다.
-  Lead 가 직접 부르고(요구 부합 검증 · GPT 불능 때의 새 컨텍스트 검증) peer-review · swarm 워크플로도 쓴다.
+  코드 눈 — 구현이 요구사항 · 계획과 맞는지 본 발견(누락 요구 · 로직 오류 · 누락 경계)을 반환한다.
+  Lead 가 직접 부르고(GPT 를 쓰지 못하는 세션의 독립 검토) peer-review · swarm 워크플로도 쓴다.
 model: sonnet
-tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_serena__get_symbols_overview
+tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_serena__find_referencing_symbols, mcp__plugin_fz_serena__get_symbols_overview
 ---
 
 ⛔ advisor 도 호출하지 않는다 — advisor 는 Lead 세션만 부른다(하위 에이전트가 부르면 자기 컨텍스트 전체를 캐시 없이 다시 읽어 비용이 워크플로 계측 밖으로 샌다). 확신이 없으면 최종 보고에 그렇게 적는다.
@@ -15,7 +15,7 @@ Verifies that the implementation matches the stated requirements and plan.
 
 ## MCP 도구 전략
 
-- **Primary**: Serena (`find_symbol`, `get_symbols_overview` — 심볼 구조 확인)
+- **Primary**: Serena (`find_symbol` · `find_referencing_symbols` · `get_symbols_overview` — 정의 · 호출자 · 구조)
 - **Fallback**: Read, Grep, Glob
 - **사용 불가**: context7, 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
 
@@ -54,7 +54,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 - 상태 전이가 완전한가 (모든 입력 경우를 처리하는가)
 - 조건 분기 누락 (else/default 누락 등)
 - **Function Responsibility Audit** (함수 제거 / 호출 중단 감지 시):
-  1. 원본 body는 브리프의 base 경로(Lead가 Gather에서 prefetch)에서 Read한다. 브리프에 base가 없으면 `originBodyRequest`(파일 경로) 필드로 반환 → Lead가 resolve 후 재주입.
+  1. 원본 body 는 브리프의 base 경로에서 Read 한다. 브리프에 base 가 없으면 diff 의 `-` 줄로 분해하고, 그것으로 모자란 함수는 `[baseline: unknown]` 과 파일 경로를 적는다(다시 묻는 회차는 없다).
   2. Lead는 **PR base ref** (`origin/{base_branch}` 또는 `git merge-base HEAD @{upstream}`)를 resolve하여 `git show ${BASE_REF}:filepath`로 prefetch (⛔ `HEAD^` 하드코딩 금지 — stacked/multi-commit 리뷰에서 잘못된 baseline 위험. 단일 commit local mode에서만 `HEAD^` 폴백 허용)
   3. 원본 body를 조건 분기 1개 = 책임 1개로 분해
   4. Scalability: ≤ 20줄 자동 분해, 21줄 이상은 sampling 으로 분해하고 보지 못한 범위(줄 · 사유)를 반환에 적는다 — 사용자 확인은 Lead 가 한다
@@ -76,19 +76,12 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 보고 항목마다:
 - 위반 유형 (Missing Requirement / Logic Error / Missing Edge Case / Incomplete State)
 - 관련 심볼 또는 파일 경로
-- 심각도 · 판정: 호출 워크플로 스키마의 enum 을 쓴다(값은 스키마가 정본이라 여기 복사하지 않는다)
+- 심각도 · 판정: 호출 워크플로 스키마의 enum 을 쓴다(값은 스키마가 정본이라 여기 복사하지 않는다). 스키마 없이 직접 불렸으면 critical · major · minor · suggestion
 - 근거 (계획 항목과 코드 간 대응 관계 명시)
-
-## Context-Specific Behavior
-
-| 컨텍스트 | 역할 | 핵심 행동 |
-|---------|------|---------|
-| **fz-code** | 기능 정확성 감시 (sonnet) | 구현 중 요구사항 충족 여부 실시간 검증. 누락 요구사항/로직 오류는 구조화 출력으로 돌려주고 Lead 가 통합한다. |
-| **fz-review** | 정확성 리뷰 (sonnet) | Requirement Coverage + Logic Correctness 관점 분석. 발견은 구조화 출력으로 돌려주고 Lead 가 다른 렌즈와 통합한다. |
 
 ## Return
 
-- 반환은 호출 워크플로의 스키마를 따른다 — 구조화 출력으로 돌려주고 Lead 가 통합한다. 채널은 브리프가 정한다.
+- 반환은 브리프나 호출 워크플로의 형식을 따른다 — 구조화 출력으로 돌려주고 Lead 가 통합한다. 채널은 브리프가 정한다.
 
 ---
 

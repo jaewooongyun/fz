@@ -174,7 +174,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 > ⚠️ **Candidate 상태**: evidence 1 session (OBS-24, `promotion-ledger` **L-13**). `modules/memory-guide.md` Lesson Intake Decision Tree 명시. **활성 강제 X.** 5 sessions 관측 + 외부 채점 1회 후 활성화 결정.
 > **발동**: 편집이 **동종 슬롯이 열거된 구조**(아래 peer slot taxonomy)에 닿을 때만. 전 hunk 상시 적용 아님.
 >
-> **형제 렌즈**: `skill-authoring.md` §1 **Sibling-Convention Check**(동류 항목 표기 grep — **본 검사와 같은 실패 모드**) · `fz-review` §검증 1("Grep → 변경 후 패턴 일관성") · `agents/impl-quality.md`("Codebase Pattern Consistency" — `workflows/code-pair.js` Stage 2 가 부른다). 본 검사가 더하는 것은 **같은 블록 형제 단위** 하나다.
+> **형제 렌즈**: `skill-authoring.md` §1 **Sibling-Convention Check**(동류 항목 표기 grep — **본 검사와 같은 실패 모드**) · `fz-review` §검증 1("Grep → 변경 후 패턴 일관성"). 본 검사가 더하는 것은 **같은 블록 형제 단위** 하나다.
 >
 > ⛔ **오탐 실측 (표본 소, 일반화 금지)**: OBS-24 워크트리 peer slot 11곳 적용 → emit 9곳 중 **진짜 결함 1곳**. 오탐의 공통 형태 = *표현 비대칭이 **의미 비대칭**(소비처 범위·값 결정 규칙·조건부 포함)을 정확히 반영*하는데 본 검사에 그 구분 축이 없음.
 > ⛔ **비용은 0 이 아니다**: 접근 수준·상수 소유권은 **정의상 소비처가 결정**하므로 in-block 판정 불가 [실측: `badgeIcon` non-private 근거가 `ShelfCell.swift` 프로토콜에 있음 / `Metric` public 정당성 판정에 리포 grep 4회 필요].

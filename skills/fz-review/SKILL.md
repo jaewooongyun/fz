@@ -1,20 +1,19 @@
 ---
 name: fz-review
 description: >-
-  자기 코드 3중 검증(Claude+GPT+셋째 검증) + 역방향 검증.
+  자기 코드 검증 — 만들지 않은 쪽이 한 번 보고, 지적을 하나씩 닫고, 고친 줄을 다시 확인한다.
   예: 리뷰해줘, 검증해줘, 품질 확인, 괜찮아?, 내 코드 봐줘 (비사용: 팀원 PR → 사용자가 /fz-peer-review 로 직접 실행, 직접 수정 →fz-fix)
 user-invocable: true
-argument-hint: "[리뷰 대상 설명] [light|full] [--render] [--gpt-independent]"
+argument-hint: "[리뷰 대상 설명] [--render] [--gpt-independent]"
 allowed-tools: >-
   mcp__plugin_fz_serena__activate_project,
   mcp__plugin_fz_serena__find_symbol,
   mcp__plugin_fz_serena__find_implementations,
   mcp__plugin_fz_serena__find_referencing_symbols,
   mcp__plugin_fz_serena__get_symbols_overview,
-  mcp__sequential-thinking__sequentialthinking,
   mcp__plugin_fz_serena__get_diagnostics_for_file,
   LSP,
-  Bash(grep *), Bash(cp *), Bash(cmp *), Bash(*/scripts/gpt-call.sh*), Bash(*/scripts/gpt_independent.sh*), Bash(*/scripts/gpt-exec.sh*), Bash(*/scripts/gpt-choice.sh*), Bash(python3 */scripts/*), Read, Grep, Glob, Workflow
+  Bash(grep *), Bash(*/scripts/gpt-call.sh*), Bash(*/scripts/gpt_independent.sh*), Bash(*/scripts/gpt-exec.sh*), Bash(*/scripts/gpt-choice.sh*), Bash(python3 */scripts/*), Read, Grep, Glob
 metadata:
   provides: [review-results]
   needs: [code-changes]
@@ -23,141 +22,71 @@ metadata:
     - "review|validate|quality|check"
 ---
 
-# /fz-review - 리뷰 + 품질 보증 스킬
+# /fz-review — 만들지 않은 쪽이 한 번 본다
 
-> **Sources (last audited: 2026-12-23 — MAR · OpenCodeReview 초록만 대조):** arxiv 2512.20845(MAR) · `code.claude.com/docs/en/{best-practices, sub-agents}`.
+> **Sources (last audited: 2026-12-23):** code.claude.com/docs/en/best-practices · platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices(새 컨텍스트 검증자가 자기 비평보다 낫다)
 
-> **행동 원칙**: 3중 검증(Claude+GPT+셋째 검증)으로 코드 품질을 확보하고, GPT 역방향 검증으로 피드백 반영을 정량화한다. 검증 결과가 기준 미달이면 반복 개선한다.
->
-> ⛔ **자산 추가/수정 시 가이드 명시 참조 의무**: 이 스킬이나 메모리에 항목을 더하거나 고치기 전에 `guides/skill-authoring.md` · `modules/memory-guide.md` 를 읽는다(근거 세션 3회 이상 · 태깅 · MEMORY.md 200줄).
+> **행동 원칙**: 만든 사람은 자기가 못 본 것을 다시 읽어도 못 본다. 그래서 만들지 않은 쪽이 diff 를 보고, Lead 는 diff 밖(호출자 · 요구 · 안 바뀐 옛 코드)을 본다. 지적은 고치거나, 틀렸다는 근거로 닫거나, 사용자에게 묻는다.
 
 ## 개요
 
-> ⛔ Phase 0 (Work Dir Pre-flight) → Phase 5 (3중 검증: Serena // /fz-gpt review // 셋째 검증(sc-analyze · 없으면 새 컨텍스트 에이전트)) → Phase 5.5 (/fz-gpt validate) → Rate gating(**N≥10 시**) → Phase 7 완료 | Phase 6 (개선) → 반복
-> 루프 프리미티브: Evaluator-Optimizer + Multi-Attempt Retry (H6, Inside the Scaffold)
+1. **준비** — 작업 폴더 · 도구 기록 · 실행 기록 (Phase 0)
+2. **대상** — diff 를 뜨고 몇 명이 볼지 잰다 (Phase 1)
+3. **검토** — 코드 눈(필요하면 구조 눈까지)을 배경으로 먼저 띄우고, 도는 동안 Lead 가 요구 부합과 diff 밖을 본다 (Phase 4.5 · 5)
+4. **닫기와 재확인** — 지적마다 닫고, 고친 줄만 한 번 더 본다 (Phase 5.5 · 6)
+5. **마감** — 산출물을 쓰고 검사를 한 번에 돌린다 (Phase 7)
 
-3중 검증(Claude+GPT+셋째 검증(sc-analyze · 없으면 새 컨텍스트 에이전트)) + 역방향 검증 + Reflection Rate 정량화.
-⛔ **threshold gating은 `N≥10`에서만** — `N<10`은 `preliminary`(measurement only, verdict 보류)다. **정본 = `modules/cross-validation.md §Reflection Rate threshold`**. 본 스킬은 정본을 인용하며 자체 임계를 정의하지 않는다.
-
-> 이론 근거: MAR — Multi-Agent Reflexion — 여러 페르소나 토론자가 만든 반성이 단일 LLM 의 반성보다 정확도가 높았다(추론 · 코딩 벤치마크) [verified: https://arxiv.org/abs/2512.20845v2 2026-12-23 — 초록]. Claude(acting) + GPT(critiquing/diagnosing) + Lead(aggregating) 로 나누는 것은 fz 의 해석이다.
-> 보강 근거: OpenCodeReview (arxiv 2608.09290 [arxiv preprint, 2026-08]) — 리뷰 에이전트의 약점은 *"non-determinism--unbounded tool use makes review outcomes unstable"* 이고, 결정론 쪽으로 옮긴 구성이 SEM-F1 최대 2.17x · 토큰 5-15x 절감 → fz 리뷰 루프가 판정을 스크립트 oracle(게이트)에 두는 근거.
+누가 몇 번 보는지 · 브리프 · 닫는 규칙의 정본은 `modules/mode-gate.md` 다. 크기에 따라 방식을 바꾸지 않는다.
 
 ```bash
 /fz-review "구현한 코드 리뷰해줘"     /fz-review "현재 Reflection Rate 얼마야?"
 /fz-review "GPT 피드백 반영, 재검증" /fz-review "Gate 5 통과 확인해줘"
 ```
 
-## light 모드 (기본 경로 — 모드 게이트 `modules/mode-gate.md`)
+**GPT 를 부르는 자리마다**(검증 2 · Phase 5.5 의 validate 와 verify-gates) 직전에 `gpt-choice.sh decide` 한 줄로 가른다. 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나다 — 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 가 대신한다.
 
-진입: 실행 절차 1.5 에서 light 를 고르거나 명시 인자 `light` · 신호어(정본 `modules/mode-gate.md` § 신호어).
-- review-live 를 띄우지 않고 Phase 5 Lead 3중 검증 · Phase 5.5 역방향 검증 · Reflection Rate 를 그대로 한다 — GPT 단계는 full 과 같다(끈 세션이면 `[GPT 미사용]`) · 산출물도 full 과 같다
-- ⊕ `--gpt-independent` 면 실행 절차 2.5 를 Workflow 없이 그대로 background 로 띄운다(`locatedFindings` 는 없다). 4.5 병합의 `--claude` 는 Lead 발견을 `{WORK_DIR}/review/lead-findings.json` 으로 쓴 파일이다(형식 · `line_range` · evidence 인용 규칙 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서 4) · 작업 폴더가 없으면 이 파일 · 런처 `--out-dir` · `--deny` 셋 다 실행 절차 1 의 임시 폴더를 쓴다(그 폴더를 deny 해 런처가 Lead 발견을 읽지 못하게 한다) · 검증 2 기본 GPT review 는 부르지 않는다(병합이 대신한다)
-- 셋째 검증(검증 3)도 full 과 같다 — 경로 판정 · 두 표지 · sc 가 없을 때의 새 컨텍스트 에이전트가 그대로다(sc 가 없다고 건너뛰지 않는다)
-- ⛔ **구조 축은 Lead가 직접 적용** — Workflow 의 `args.structuralContext` 경로가 없다 (`modules/review-structural-axes.md` §3+§4 Read). craft 를 쓰기로 했을 때만(R-B 기본 off) §6(F~J)과 규칙 레코드 · axisCoverage 표를 더한다
-- 점검 카탈로그: `templates/check-catalog-review.md` 를 Read 해 리뷰 산출물에 대 본다(Workflow 워커 · GPT 역할 스킬과 같은 정본 — 공용 블록). `catalogHits` 인자를 주면 리뷰 산출물에 `## 점검 카탈로그 판정` 표(id · target · verdict — verdict 는 hit · clear · unchecked 중 하나 · 해당 없는 항목은 표에서 빼고 한 줄로 적는다)를 남기고 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_catalog_hits.py" <review 산출물> --catalog "${FZ_PLUGIN_ROOT}/templates/check-catalog-review.md"` 로 잰다
-- 단 산출물이 전수/카운트/부정 주장 포함 시 Coverage Gate(cross-validation.md §Coverage Gate) 적용 — light에서도 생략 불가 (검증 경계) ⛔ **그중 부정 주장(0건·부재·"~뿐")은 §Negative-Result Gate 도 함께 적용**(positive control + exit code) — Coverage Gate 는 *범위*(N 중 M)를 보고 Negative-Result Gate 가 *도구 유효성*을 본다. **N 자체가 오측정이면 0/0 으로 통과한다**(`skills/fz-peer-review/SKILL.md` Synthesize 인용)
-- compact 뒤 절차가 보이지 않으면 이 SKILL.md 를 다시 Read 한다
-
-## Prerequisites
-
-- 팀 에이전트 모드(Workflow pilot)는 네이티브 Workflow 도구 가용 환경 필요 — 미가용 시 SOLO 3중 검증 폴백 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
-- ⛔ **GPT 단계마다 직전**(2.5 독립 첫 패스 · Phase 5 검증 2 · 5.5 validate · verify-gates · probe): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — `ask` 면 § 모델·effort 선택의 `options` → `set` 후 다시 decide · `skip` 이면 그 자리에 `[GPT 미사용 — 사유]`. 호출에 모델·effort 를 적지 않는다 · 정문 exit 19(`GPT-ROUNDS:` 재검증 라운드 거부)면 다시 부르지 않는다 — `same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓰고, 그 밖(`budget-exhausted` · `recall-used`)은 그 키를 미해결로 보고한다(`python3 "${FZ_PLUGIN_ROOT}/scripts/gpt_rounds.py" status --work-dir {WORK_DIR}` — 통과 아님 · 정본 `modules/cross-validation.md` § 재검증 라운드 상한)
-
-## 모듈 참조
-
-| 모듈 | 용도 |
-|------|------|
-| modules/session.md | 세션 감지, Issue Tracker 연동 |
-| modules/build.md | 빌드 검증 |
-| modules/execution-modes.md | LOOP + SIMPLIFY 실행 모드 |
-| modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
-| modules/rtm.md | RTM 검증 — Phase 4.5에서 Req-ID 상태 확인 |
-| modules/native-agents.md | L3 에이전트 스폰 — Phase 5 병렬 검증 |
-| modules/safety-audit.md | 검증 4-J Concurrency Safety Audit — 역방향 안전성 감사 |
-| modules/uncertainty-verification.md | 4-K enforcement — [verified] 없는 주장 violation 판정 |
-| modules/cross-validation.md | 검증 게이트 + 외부 피드백 검증 + 런타임 주장 검증 + Coverage Gate + Reflection Rate 정본 |
-| modules/review-structural-axes.md | 구조 판정 5축 (fz-peer-review 공유). ⛔ Phase 5 전 **Read 후** §3+§4를 `args.structuralContext`로 전달 — arch 렌즈에만 주입 |
+필요할 때 읽는 모듈: `modules/session.md`(이슈 상태) · `modules/build.md`(빌드) · `modules/rtm.md`(요구 추적) · `modules/plugin-refs.md`(Swift 참조) · `modules/uncertainty-verification.md`(`[verified]` 태그) · `modules/execution-modes.md`(반복 한도).
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
-> 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸 — light 포함).
-> 워커에는 Skill 도구가 없다 — full 모드에서는 부른 뒤 `스택 스킬 요구 사항`(그 스킬이 이 변경에 요구하는 것 몇 줄 · 출처 스킬 이름과 함께)을 워커에게 가는 기존 통로에 싣는다: 의도 맥락(`intentContext`)의 참조 가이드 칸 — 출처가 있는 바깥 요구만 싣는다(실행 절차 2 의 '자기 설계 판단은 넣지 않는다' 그대로).
+> 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 이 변경에 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
 
-## 팀 에이전트 모드 (Review Squad)
+## ⛔ Phase 0: Work Dir Pre-flight
+> 정본: `modules/context-artifacts.md` § Work Dir Resolution
 
-> 팀 모드 규칙 정본: `guides/skill-authoring.md` §12 (Workflow 규약 + 실패 복구 사다리 L1~L4)
+1. 인자의 티켓 번호(`[A-Z]{2,6}-\d{2,5}`) → 브랜치 이름 → 기본 저장(`{CWD}/NOTASK-{YYYYMMDD}/`) 순서로 작업 폴더를 정한다. 기본 저장이면 한 줄로 알린다
+2. `index.md` 가 없으면 만든다
+3. 앞 단계 산출물이 있으면 읽는다: `plan/plan-final.md`(승인된 계획) · `code/progress.md` 와 `code/step-*.md`(구현) · `discover/discover-review.md`
+4. ⛔ **Serena 활성 기록 · 선택 도구 상태**: `modules/tool-status.md` § Serena 활성 기록대로 한다 — 앞 단계 기록을 이어 쓰는 조건도 거기 있다. 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile review {WORK_DIR}` — exit 1 이면 기록을 고친다
+5. 실행 기록을 시작한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-review --work-dir {WORK_DIR}`
 
-> Live Review 패턴은 `workflows/review-live.js` 가 평탄화 구현한다.
-> 스크립트: `workflows/review-live.js` (플러그인 루트 상대) — agents/의 review-arch·review-quality·review-counter 정의를 agentType(`fz:`)으로 재사용. 규약: `guides/skill-authoring.md` §12.
-
-### 실행 절차 (Lead)
-
-> ⛔ **Workflow 먼저 기동** — Workflow 는 백그라운드로 돈다. args(1 · 2)가 확정되면 곧바로 띄우고, 입력이 아닌 일(외부 자문 · 참조 무결성 확인 · L3 에이전트)은 Workflow 가 도는 동안 한다 — 방향이 아직 정해지지 않았을 때만 자문을 먼저 한다. GPT 독립 첫 패스(2.5)는 백그라운드 한 줄이라 그대로 직전에 둔다(S22). 실측(R-C 18 run): 기동 앞 자문이 16 run 에서 102~283s 를 Workflow 앞에 붙였다
-1. **리뷰 대상 기록**(세 번째 리뷰부터는 앞 것을 `diff.prev.patch` 로 남긴다 — Phase 6 절차 6): diff를 `{WORK_DIR}/review/diff.patch`로 기록 (untracked 신규 파일은 `git diff --no-index /dev/null {file}` append). 작업 폴더가 없으면 diff 는 임시 폴더(`mktemp -d`)의 `diff.patch` 에 쓰고, 그 절대 경로를 이 단계 · 1.5 · 검증 3 브리프의 diff 경로로 그대로 쓴다. **대형 diff는 args가 아닌 파일 경로 전달** (§12) · ⛔ 기록 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_review_diff.py" --diff {WORK_DIR}/review/diff.patch --repo {GIT_ROOT} --work-dir {WORK_DIR}` — exit 1 이면 `MISSING` 신규 파일을 덧붙이고 다시 돈다(F-270: 신규 파일을 빠뜨려 변경의 60% 가 리뷰 밖에 있었다) · `MISSING-DELETED` 면 diff 를 `git diff HEAD` 로 다시 뜬다(`git add -N . ; git diff` 꼴은 지운 파일을 잃는다 · F-724) · exit 2 는 대조 불가(통과 아님)
-1.2. **이동 후보 표시**: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_moved_code.py" {BASE} WORKTREE --repo {GIT_ROOT}`(리뷰 대상이 커밋 범위면 `WORKTREE` 대신 그 끝 커밋) — `MOVE-CANDIDATE` 파일은 신규 코드로 읽기 전에 BASE 의 출처를 본다(F-078 · 신규성 판정은 사람) · `DUP-ADDED`(같은 변경이 만든 헬퍼를 쓰지 않고 본문을 다시 적은 꼴 · F-172) · `COPY-BLOCK`(새 파일이 선례를 값만 바꿔 복사한 꼴 · F-706)은 리뷰 지적 후보다
-1.5. **모드 게이트** (`modules/mode-gate.md` — 명시 인자 · 신호어 · `/fz` 에서 명시로 고른 모드면 재지 않는다): `python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" review --diff {WORK_DIR}/review/diff.patch --estimate review-live` 로 잰다 — 추천 full 일 때만 묻는다(그 밖은 묻지 않고 light + 통보 — `modules/mode-gate.md` § 언제 묻나 5 · 6). **light** 면 2~4.5 를 건너뛰고(⊕ `--gpt-independent` 면 2.5 는 그대로 띄우고 4.5 는 Lead 발견 JSON 으로 병합한다) Phase 5 Lead 3중 검증으로 간다(위 light 모드) · **full** 이면 이어간다 · 모드가 정해지면(묻지 않은 경로 포함) 기록 `run_metrics.py start`(`modules/mode-gate.md` § 기록)
-   - ⊕ (`snapshotDir` · 기본 off) `bash "${FZ_PLUGIN_ROOT}"/scripts/review_snapshot.sh --repo {GIT_ROOT} --out {WORK_DIR}/review/snapshot-{run} [--base {ref}] [--rules {projectRulesPath}]` 폴더를 args `snapshotDir` 로 넘긴다 — 같은 base/ · head/ 를 독립 첫 패스 `--base` · `--head` 에 주면 두 패스가 같은 입력을 본다
-2. **args 조립**: `diffPath`=diff 파일 절대 경로 / `intentContext`=변경 의도 + 대체 대상 + 참조 가이드(스택 스킬을 불렀으면 그 요구 사항 — 위 `## 스택 스킬`) (기존 Intent Context 계약 승계 — ⛔ `plan-final.md` 등에서 온 자기 설계 판단 · 위험 추정은 넣지 않는다: 렌즈가 내 판단을 확인만 하게 된다 · F-042) / `structuralContext`=`modules/review-structural-axes.md` Read 후 §3 축 + §4 경계 문구 (미전달 시 구조 축 미적용) / `effort`=1.5 `mode_gate.py` 결과 `effort.value`(lead-effort — null 이면 넣지 않는다 · `modules/mode-gate.md` § effort)
-   - ⊕ (`judgmentSlots` · 기본 off — 이 워크플로의 옵션 묶음은 S25 판정 전까지 off) `judgmentSlots: true` 면 렌즈가 재지 않은 전제 · 한정 문구 · 동적 축 질문 답을 낸다 — 반환 `unverifiedPremises` 를 Phase 5 판정 입력으로 읽고, finding `limits` 가 있으면 그 지적은 suggestion 까지다(peer-review 병합기와 같은 규칙 · F-448 · F-178)
-2.5. **(`--gpt-independent` · 기본 off) GPT 독립 첫 패스 — Workflow 직전 background 기동**(직전 `gpt-choice.sh decide` — `skip` 이면 띄우지 않고 병합은 `--gpt-unavailable`): `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-review --diff {diff.patch} --deny {WORK_DIR} --arm gpt --run-id review --out-dir {WORK_DIR}/gpt-independent [--rules-index {원문 색인}] …` — 켜면 Workflow args 에 `locatedFindings: true` 를 함께 준다(위치 필드가 없는 발견은 병합에서 GPT 의 같은 지적과 묶이지 않는다). ⛔ 규칙 레코드(`projectRulesPath`)는 런처에 넘기지 않는다(exit 11). 경로는 **플러그인 루트 기준**. 순서 · 거부 규칙 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
-2.8. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/review-live.js {WORK_DIR}/review-live.js && cmp -s {플러그인 루트}/workflows/review-live.js {WORK_DIR}/review-live.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
-3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/review-live.js', args })` — ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약. 복사본은 2.8 준비가 매 호출 만든다(fz-plan 절차 2.5 와 같은 규칙)
-   - Stage 1 독립 병렬(review-arch opus + review-quality opus — 동시 opus 2, Lead 세션 fable 별도) → Stage 2 id-기반 교차 severity 조정(opus) → Stage 3 review-counter DA(opus; okAreas 도전 포함, 항상 실행 — UC-14 승계) → 병합은 스크립트 binary 규칙. 총 5-call
-3.5. **기본 GPT review 동시 기동**(F-473): Workflow 를 띄운 직후 Phase 5 검증 2 의 GPT review 를 background 로 함께 띄운다 — 입력이 diff 범위라 Workflow 반환을 기다릴 이유가 없다. 직전 `gpt-choice.sh decide` 가 `run` · `config` 면 `"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" review --cd {GIT_ROOT} --out {WORK_DIR}/review/gpt-review.md --base {BASE}`(`modules/fz-gpt-subcommands-core.md` § review) · `skip` 이면 `[GPT 미사용 — 사유]`. 2.5 독립 첫 패스를 띄운 run 에는 이 단계가 없다(4.5 가 대신)
-4. **반환 처리**: `mode:'workflow'` → findings(finalSeverity/crossVerdict/counterVerdict)를 Phase 5 결과로 통합. **false_positive/refute 플래그의 최종 기각은 Lead 판정** (live-review Lead 역할 보존) / `mode:'fallback'` → ⛔ **SOLO 직행 아님** — `guides/skill-authoring.md` §12 판별 표로 분기. SOLO 3중 검증은 **L4 사용자 승인 후**. 사유는 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록(규약: `experiment-log.md` 머리 문단) · (선택) 서로 독립인 조각 검사(조각마다 한 SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때는 이 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로다
-   - ⛔ **심볼 도구 점검** (`mode:'workflow'` 반환 뒤 · swarm 을 따로 돌렸으면 그 runId 에도): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md {WORK_DIR}/evidence/tools.md`(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것) — exit 1 · 2 는 통과가 아니다 · 낱말마다 할 일은 `modules/symbol-tools-audit.md`
-4.5. **(`--gpt-independent`) 병합**: 두 패스가 끝난 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {Workflow 반환} --gpt {독립 첫 패스 .json} --diff {같은 diff.patch}` — 런처 옆 파일로 오염 · 실패 · stale 을 거부한다. 결과가 Phase 5 [병렬 2] GPT 리뷰를 대신한다(두 번 부르지 않는다)
-5. **Workflow 외부 Lead 책임 (이관 아님 — 회귀 확인 의무)**: L3 에이전트 통합(Phase 5 병렬 4/5) + review-correctness 검증(Phase 4.5, RTM/plan 존재 시) + GPT validate(Phase 5.5) + memory-curator recall은 기존 Phase 절차대로 Lead가 수행 — Workflow는 Phase 5의 [병렬 1] Claude 검증 부분만 대체
-6. **지표 기록**: `return.metrics` + wall-clock(Lead 측정) → `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-review 테이블.
-### 티켓 폴더 컨텍스트 로딩 (티켓 폴더(WORK_DIR) 활성 시):
-- `{WORK_DIR}/plan/plan-final.md` 읽기 → 승인된 계획 복원
-- `{WORK_DIR}/code/progress.md` 읽기 → 구현 진행 상태 복원
-- `{WORK_DIR}/code/step-*.md` 읽기 → 전체 구현 Step 상세 (1M context 활용)
-- `{WORK_DIR}/discover/discover-review.md` 읽기 → mid-pipeline discover 결과 (있으면)
-
-### ⛔ 모듈화 리뷰 원칙 (Modularization Review Scope)
-
-> **원칙**: 리뷰 범위 = 패키지 코드 + 앱 측 소비자 코드 + 진입점. 경계 양쪽을 모두 검증.
-
-Lead가 리뷰 대상 구성 시 필수 포함:
-1. **패키지 내부 코드**
-2. **앱 측 소비자 코드**: `Grep("import {모듈명}")` → 소비자 파일 목록. 사용 패턴이 설계 의도와 일치하는지
-3. **진입점 코드**: AppDelegate, SceneDelegate, UIWindow extension 등 (글로벌 hook 포함)
-
-TEAM 모드 Intent Context 추가: `[소비자 코드]: {파일 목록}` + `[진입점]: {AppDelegate 등}`
-
----
-
-## ⛔ Phase 0: Work Dir Pre-flight (반성 4차)
-> 참조: `modules/context-artifacts.md` → "Work Dir Resolution" 섹션. **Phase 1 전에 반드시 실행.**
-
-1. 인자에서 `[A-Z]{2,6}-\d{2,5}` 패턴 추출
-2. 패턴 있으면 → `{CWD}/{TICKET}/` 폴더 + index.md 생성 (없으면) + WORK_DIR 설정
-3. 패턴 없으면 → 브랜치명 확인 → 없으면 기본 저장 — 날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 를 선점하고 한 줄로 알린다(같은 날 겹침 · 저장하지 말라는 답 · 쓰기 불가 처리는 정본 `modules/context-artifacts.md` § Work Dir Resolution)
-4. ⛔ **Serena 활성 기록 (첫 단계 — fz-fix 와 같은 기록)**: 같은 작업 폴더에 앞 단계(plan · fix 등)가 남긴 `{WORK_DIR}/evidence/tools.md` 의 트리 · `@sha` 가 지금 대상(작업할 git root · HEAD)과 같으면 기록을 다시 쓰지 않는다 — ⛔ 기록이 있다고 활성화를 건너뛰지 않는다: 활성 프로젝트는 세션(MCP 프로세스)마다 따로라 이 세션에서 그 트리로 `activate_project` 를 아직 부르지 않았으면 부르고(실패하거나 언어 목록이 비면 기록을 `[Serena 미사용 — <사유>]` 로 다시 적는다) 검사한다 · 꼬리가 옛 형식이면(검사 exit 1) 재사용하지 않고 다시 적는다. 그 밖에는 순서 · 기록 꼴 · 대상 파일이 `modules/tool-status.md` § Serena 활성 기록과 같다 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile review {WORK_DIR}` 이고 exit 1(기록 없음 · 다른 트리 활성 · 빈 언어 목록 · 옛 꼬리)이면 기록을 고친다. WORK_DIR 이 없는 세션(저장 없이 진행)은 기록 · 검사를 건너뛰고 그 사실을 보고한다. 이유: 이 기록이 없으면 워커 심볼 도구 점검이 '도구가 없는 환경' 과 '배선 고장' 을 가르지 못한다
-5. ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
+저장 없이 진행하는 세션은 4 의 기록 · 검사를 건너뛰고(도구 상태는 화면 한 줄) 그 사실을 보고한다. 아래의 `{WORK_DIR}/review` 자리에는 임시 폴더(`mktemp -d`)를 쓴다.
 
 ### Gate 0: Work Dir Ready
-- [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 — 정본 § Work Dir Resolution)
-- [ ] WORK_DIR 결정됨? (티켓 폴더 경로 / NOTASK 경로 / 저장 없이 진행)
+- [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] index.md 존재 확인 완료? (없으면 생성)
 - [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile review` exit 0? (위 4 · WORK_DIR 없는 세션은 건너뜀을 보고)
 
-## Phase 4.5: Requirements Alignment (요구사항 부합)
-### 절차
+## Phase 1: 대상 — diff 와 눈의 수
 
+```bash
+S="${FZ_PLUGIN_ROOT}/scripts"
+python3 "$S/check_review_diff.py" --write --repo {GIT_ROOT} --base {BASE} --out {WORK_DIR}/review --work-dir {WORK_DIR}   # diff.patch · 커밋 범위면 --end {끝 커밋}
+python3 "$S/check_moved_code.py" {BASE} WORKTREE --repo {GIT_ROOT}                               # 커밋 범위면 WORKTREE 대신 끝 커밋
+python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 ```
-1. ⛔ RTM 기반 기계적 확인 (참조: modules/rtm.md):
-   - plan-final.md 에서 RTM 로드
-   - 모든 Req-ID가 implemented 상태인지 확인
-   - pending 잔존 → requirements_gap 이슈
-2. 요구사항 목록화 → 체크리스트 — 요구가 대상을 갈래(표 · 목록)로 나눴으면 갈래 수 N 과 구현 메커니즘 수 M 을 대조한다(N≠M 이면 requirements_gap) · 사용자 발언을 원칙으로 인용하면 그 발언이 속한 갈래를 함께 적는다(F-113)
-   - 세션 내 task/plan에서 구현 대상 추출
-   - 커밋 메시지에서 의도 추출
-3. diff에서 각 요구사항 구현 여부 확인
-   - Serena find_symbol → 신규 심볼이 요구사항에 매핑되는지
-4. 미구현/부분구현 → 이슈 (category: requirements_gap)
-5. 범위 외 변경 → 이슈 (category: scope_creep). **⛔ plan-final.md §Y Write Scope 존재 시 diff 파일 ⊆ §Y 검증 필수** (없으면 plan 기반 소프트 판정)
-```
+
+- 첫 줄이 추적하지 않는 새 파일 · 지운 파일까지 담는다. 손으로 이어 붙이지 않는다(F-270 · F-724). exit 2 면 리뷰를 시작하지 않는다
+- `MOVE-CANDIDATE` 파일은 새 코드로 읽기 전에 BASE 의 출처를 본다(F-078). `DUP-ADDED`(같은 변경이 만든 헬퍼를 쓰지 않고 본문을 다시 적음 · F-172)와 `COPY-BLOCK`(선례를 값만 바꿔 복사 · F-706)은 지적 후보다
+- 모듈화 변경이면 대상은 패키지 코드 · 앱 쪽 소비자(`Grep("import {모듈명}")`) · 진입점(AppDelegate · SceneDelegate · UIWindow extension 과 전역 hook) 셋이다. 소비자와 진입점 파일 목록을 브리프에 함께 준다
+
+## Phase 4.5: Requirements Alignment (요구사항 부합)
+
+눈을 띄운 뒤(Phase 5 첫 단락) Lead 가 직접 한다.
+
+1. ⛔ `plan-final.md` 에 RTM 이 있으면(`modules/rtm.md`) Req-ID 가 모두 implemented 인지 센다 — pending 이 남으면 `requirements_gap`
+2. 요구를 목록으로 적는다(세션 요청 · 계획 · 커밋 메시지). 요구가 대상을 갈래로 나눴으면 갈래 수 N 과 구현 메커니즘 수 M 을 대조한다(N≠M 이면 `requirements_gap`). 사용자 발언을 원칙으로 인용하면 그 발언이 속한 갈래를 함께 적는다(F-113)
+3. 요구마다 diff 에서 구현한 자리를 찾는다. 빠졌거나 일부면 `requirements_gap`
+4. 요구 밖 변경은 `scope_creep`. ⛔ `plan-final.md` 에 §Y Write Scope 가 있으면 diff 파일이 모두 그 안에 있어야 한다
 
 ### 체크리스트
 
@@ -165,7 +94,7 @@ TEAM 모드 Intent Context 추가: `[소비자 코드]: {파일 목록}` + `[진
 - [ ] 커밋 메시지에 명시된 변경이 실제 diff에 반영되었는가?
 - [ ] 범위 외 변경 (scope creep)이 포함되어 있지 않은가? (§Y Write Scope 정의 시 diff ⊆ §Y 검증)
 
-### ⛔ B3: Follow-up 아티팩트 재검증 + Phase A 효과 측정 (v3.2.2)
+### ⛔ B3: Follow-up 아티팩트 재검증 + Phase A 효과 측정
 
 **Follow-up 재검증** (follow-up-tasks.md / codex-review*.md / plan-v*.md 인용 시):
 - [ ] 판단 날짜 + 근거 유형(실측/추정/외부 리뷰) 분류
@@ -182,70 +111,33 @@ TEAM 모드 Intent Context 추가: `[소비자 코드]: {파일 목록}` + `[진
 - [ ] 최종 보고 "## Phase A Metrics" 섹션 포함
 - [ ] **canonical sink**: 세션 결과는 완료 직전 `run_metrics.py end` 의 `--gate-issues` · `--findings` 로 실행 기록에 남긴다 — B1/B2 진입 판정(Gate 10회부터 neutral-candidate · load-bearing)은 `fz_telemetry_report.py` 의 harness 절이 낸다. 다른 sink는 backlink만 허용 (3중화 금지).
 
-## Phase 5: Cross-Review (3중 검증)
-> **프로젝트 규칙**: CLAUDE.md `## Code Conventions` 섹션을 따른다.
+## Phase 5: Cross-Review
 
-### 병렬 검증 전략
+**검증 2 · 3 을 배경으로 먼저 띄우고**, 도는 동안 Phase 4.5 와 검증 1 · 4 · 5 를 한다. Lead 의 발견은 두 눈의 결과를 열기 전에 적어 둔다 — 먼저 읽으면 같은 것만 보인다. 프로젝트 규칙은 CLAUDE.md `## Code Conventions` 를 따른다.
 
-```
-Phase 5: Cross-Review (5+2 검증)
-├─ [병렬 1] Claude + Serena: 참조 무결성 검증
-├─ [병렬 2] → /fz-gpt review: GPT 코드 리뷰
-├─ [병렬 3] 셋째 검증: /sc:sc-analyze 정적 분석 · 없으면 새 컨텍스트 에이전트 (검증 3)
-├─ [병렬 4] L3 pr-review-toolkit:silent-failure-hunter: 에러 처리 스캔 (조건부 · 미설치면 생략·고지 — modules/native-agents.md)
-└─ [병렬 5] L3 pr-review-toolkit:type-design-analyzer: 타입 설계 평가 (조건부 · 미설치면 생략·고지 — modules/native-agents.md)
+브리프에는 diff 경로 · 저장소 · 요구 원문 · 스택 스킬 요구 사항만 싣는다. ⛔ `plan-final.md` 등에서 온 자기 설계 판단 · 위험 추정은 넣지 않는다 — 보는 쪽이 내 판단을 확인만 하게 된다(F-042).
 
-    ↓ 모든 결과 수집
+전수 · 개수 · 부정 주장("0건" · "~뿐")이 든 결론에는 `modules/cross-validation.md` § Coverage Gate 를, 부정 주장에는 § Negative-Result Gate 도 적용한다. 앞의 것은 범위를, 뒤의 것은 도구가 찾을 수 있었는지를 본다.
 
-Results Merge & Dedup → Issue Tracker 통합
-```
+### 검증 1: 참조 무결성 (Lead)
 
-### 검증 1: Claude + Serena (참조 무결성)
+바뀐 심볼의 참조를 `find_referencing_symbols` 로 모두 보고, `Grep` 으로 바뀐 뒤의 표기가 한결같은지 본다. 소비자를 정본에 맞춘 변경이면 정본 안에서 같은 대상을 말하는 진술끼리 먼저 대조한다 — 정본이 두 말을 하면 정합 작업이 그 모호함을 소비자로 복제한다(F-121).
 
-```
-mcp__plugin_fz_serena__find_referencing_symbols → 변경된 심볼의 모든 참조 확인
-Grep → 변경 후 패턴 일관성
-mcp__sequential-thinking__sequentialthinking → diff↔요구사항 매핑 분석 (요구사항별 충족 여부 단계별 검증) (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
-```
+### ⛔ 검증 2: 코드 눈
 
-⛔ 소비자를 정본에 맞춘 변경이면 정본 안에서 같은 대상을 말하는 진술끼리 먼저 대조한다 — 정본이 두 말을 하면 정합 작업이 그 모호함을 소비자로 복제한다 (F-121)
+- **GPT 를 켠 세션**: `/fz-gpt review "코드 리뷰"` 를 배경으로 부른다(`--base {BASE}` · 출력 `{WORK_DIR}/review/gpt-review.md` — `modules/fz-gpt-subcommands-core.md` § review)
+- **못 쓰는 세션**: `fz:review-correctness` 를 `modules/mode-gate.md` § 브리프의 코드 눈으로 띄우고 결과에 `[fresh-context: claude]` 를 적는다. 장기 불능인지는 기억이 아니라 직전 `gpt-call.sh availability-probe` 1회로 가른다(출력이 있고 exit 0 이면 산 것 · `--version` 성공은 한도를 증명하지 않는다)
+- ⊕ `--gpt-independent`(기본 off): GPT 가 격리된 폴더에서 따로 본다. `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-review --diff {diff.patch} --deny {WORK_DIR} --arm gpt --run-id review --out-dir {WORK_DIR}/gpt-independent [--rules-index {원문 색인}]` 를 위 GPT 리뷰 대신 띄우고, Lead 발견을 `{WORK_DIR}/review/lead-findings.json` 으로 쓴 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {lead-findings.json} --gpt {독립 첫 패스 .json} --diff {diff.patch}` 로 합친다. 순서 · 파일 형식 · 거부 규칙은 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 
-### ⛔ 검증 2: GPT 코드 리뷰 (GPT 를 켠 세션이면 필수)
+점검 카탈로그(`templates/check-catalog-review.md`)는 코드 눈의 역할 스킬에 같은 블록으로 들어 있다.
 
-```bash
-# 독립 스킬로 위임
-/fz-gpt review "코드 리뷰"
-```
-> ⊕ `--gpt-independent` 면 이 검증을 실행 절차 2.5 · 4.5 가 대신한다 — GPT 가 Claude 산출을 보기 전에 따로 리뷰한 결과를 `review_merge.py` 가 합친다 · full 이면 실행 절차 3.5 가 Workflow 와 함께 띄운 결과를 읽는다(다시 부르지 않는다)
-> ⊘ 직전 `gpt-choice.sh decide`(`modules/gpt-strategy.md` § 단계 실행 판정 — 켬이면 필수)가 `skip` 이거나 정문이 exit 18 `GPT-OFF`(사용자 선택 · CLI 없음)면 light · full 모두 이 검증을 `[GPT 미사용 — 사유]` 표기로 대신한다 — 실행 실패(아래 불능 분기)와 다르다 · 정본 `modules/gpt-strategy.md` § GPT 미사용
+### 검증 3: 구조 눈 (`eyes` 2 일 때)
 
-fz-gpt가 수행하는 작업:
-- GPT CLI에 변경 심볼 + diff 전송
-- 결과 본문(`review` 는 스키마 없는 글이다)에서 이슈를 읽어 Issue Tracker 기록
-- 이슈 요약 반환
-
-> **GPT 불능 분기** (통신 실패 재시도 1회 후, 또는 장기 불능 기간(quota/spend cap 등) — 에러 대응 표 참조): Agent tool 가용 시 **fresh-context Agent 1-spawn**(agentType `fz:review-correctness` — review-correctness 관점, `model` **명시** — 기본 `opus`(검증 깊이 우선), 소규모 diff(<100 LOC·5파일 미만)는 `sonnet`. 미지정 시 부모 세션 모델(현행 Lead=`fable` alias) 상속 — 소규모 diff에 과투자)으로 검증 2를 대체한다. 결과 인용 태그는 `[외부: GPT]` 대신 `[fresh-context: claude]` — **이종 안전망 상실 명시** (동종 Claude 검증, 15/23차). Workflow 가용 여부와 무관한 직교 조건 (Workflow 폴백 ≠ GPT 폴백). Agent 도 띄우지 못하면 `[검증 불능 — 사유]` 로 적고 사용자에게 알린다(대체 경로 없음 — 검증 2 를 마친 것으로 적지 않는다). 근거: "Separate, fresh-context verifier subagents tend to outperform self-critique" [verified: platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5 2026-11-16]
->
-> **review-correctness 점검**: Phase 4.5 나 이 분기에서 `fz:review-correctness` 를 띄웠으면 끝난 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --direct --only-agent fz:review-correctness --session '{세션 id 앞 8자}*' --tools-md {WORK_DIR}/evidence/tools.md`(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것) — 낱말마다 할 일은 `modules/symbol-tools-audit.md`
->
-> **⛔ 폴백 검증자도 읽기 전용**: 프롬프트에 "파일 수정 금지 — 발견만 보고" 를 명시하고, 쓰기 도구가 없는 agentType 을 우선 고른다. GPT 호출의 쓰기 금지는 격리 폴더의 성질이지 검증 계약이 아니어서 대체 경로(fresh-context Agent)로 **상속되지 않는다**.
-> **검증 전후 `git diff --shortstat` 대조**: `modules/fz-gpt-bash-hygiene.md` §8 게이트 4 의 근거는 남겨진 산출물(추가) 이고, 되돌림·삭제 규모는 그 근거 밖이다.
-> **⛔ retain cycle 점검 (rank3b, 2026-06-18 · 원장 `promotion-ledger.md` **P2-C** candidate `active=false`)**: fresh-context 검증자는 retain cycle 검사 시 `gpt-skills/fz-reviewer/SKILL.md` Memory and Resource Management(소유자를 강하게 잡는 closure·콜백·구독)와, Swift 저장소면 `gpt-skills/fz-reviewer/references/domain-ios.md` 의 `[weak self]` 항목을 명시 적용한다 — GPT 부재 시 이종 parity 복원. 저장 프로퍼티 보유 closure·completion handler·Rx subscription 포함 (View 파일 한정 아님).
-> **보조 이종 소스 (rank6)**: PR이 열려 있으면 `/fz` pr-comment-review로 CodeRabbit 코멘트를 보조 이종 소스로 활용 가능 (강제 아닌 Lead 판단).
-
-### 검증 3: 셋째 검증 (sc-analyze · 없으면 새 컨텍스트 에이전트)
-
-경로는 함수 하나가 정한다 — Lead 의 스킬 목록에서 `sc:` 로 시작하는 이름들을 넘긴다(하나도 없으면 빈 값 `""`): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --third-path --skills "<sc: 이름, …>"`. 판정 기준은 `modules/tool-status.md` 의 `sc 목록✓` 와 같다. 작업 폴더 기록을 읽지 않으므로 상태를 화면에만 알린 실행도 같은 판정이다. `undetermined`(exit 3)는 목록을 넘기지 않은 것이다 — 목록을 넣어 다시 부른다.
-
-- `sc-analyze` → `/sc:sc-analyze` 로 코드 품질, 보안, 성능, 아키텍처를 종합 분석한다. 결과에 `[셋째 검증: sc-analyze]`
-- `fresh-context` → 읽기 전용 새 컨텍스트 에이전트 1회로 대신한다: `Agent(subagent_type="fz:search-pattern", model="opus")` — 그 정의의 기본 모델은 sonnet 이라 모델을 적는다. 브리프에 보안 · 성능 · 자원 점검표(입력 검증 · 비밀 노출 · 권한 경계 / 반복 안의 비싼 호출 · 불필요한 복사 / 닫지 않은 자원 · 해제 누락 · 끝나지 않는 대기)와 변경 파일 목록 · diff 파일 경로(실행 절차 1 의 `{WORK_DIR}/review/diff.patch` — 작업 폴더가 없으면 실행 절차 1 의 임시 경로)를 싣는다 — 그 정의에는 Bash 가 없다. "파일 수정 금지 — 발견만 보고" 를 적고, 앞 검증(1 · 2)의 결과는 주지 않는다. 결과에 `[셋째 검증: fresh-context]` — 같은 모델 계열이라 독립 검증이 아니라 각도를 더한 것이다. GPT 불능 분기의 `fz:review-correctness` 와 다른 정의라 GPT 도 sc 도 없을 때 같은 정의가 두 번 돌지 않는다
-- 에이전트도 띄우지 못하면 `[검증 불능 — 사유]` 로 적고 사용자에게 알린다(셋째 검증을 마친 것으로 적지 않는다)
-- GPT 를 끈 세션(`[GPT 미사용]` — 실행 실패와 다른 길)에서도 이 검증은 돈다
-- 처분 뒤: `modules/feedback-verification.md` § 채택 기록
+`fz:arch-lens` 를 `modules/mode-gate.md` § 브리프의 구조 눈으로 검증 2 와 동시에 띄운다. GPT 를 켠 세션에서도 새 Claude 다. `eyes` 1 이면 띄우지 않고, Lead 가 `modules/review-structural-axes.md` § 3 · § 4 를 읽어 직접 본다.
 
 ### 검증 4: Refactoring Completeness (리팩토링 완성도)
 
-> 3중 리뷰가 모두 diff 기반이므로 "안 바뀐 dead code"를 놓침. 이 검증이 유일하게 diff **밖**을 봄.
+두 눈은 diff 에서 출발한다. 안 바뀐 dead code 는 이 검증만 본다.
 
 ```
 절차: 새 심볼 식별→대체 의도 추론→대상 사용처 역추적(find_referencing_symbols)→deprecated 검색→사용처 0이면 "삭제 권고"
@@ -264,17 +156,11 @@ fz-gpt가 수행하는 작업:
 
 ### 검증 4-D~4-H: 조건부 정밀 검증 → `modules/review-checks.md`
 
-> 모듈화/리팩토링/마이그레이션 시 실행. 상세 절차+체크리스트는 `modules/review-checks.md` 참조.
-> 4-D Constraint Matrix · 4-E Module Boundary+Consumer · 4-F Anti-Pattern Enforcement · 4-G Protocol Conformance · 4-H Source Fidelity
+모듈화 · 리팩토링 · 마이그레이션이면 해당 절을 읽고 한다: 4-D Constraint Matrix · 4-E Module Boundary+Consumer · 4-F Anti-Pattern Enforcement · 4-G Protocol Conformance · 4-H Source Fidelity. 같은 문서의 4-N Swift Naming · 4-O Session-added Assets · 4-P Post-State Consistency(`guides/harness-engineering.md` §12 R8-A)는 후보라 강제하지 않는다.
 
-### 검증 4-I: Implication Coverage (함의 커버리지) — `modules/lead-reasoning.md` 참조. 제거/리팩토링 시 실행. 검증 4는 diff 안(judge), 4-I는 지시→diff 밖(auditor). 완료 보고에 "관찰 사항" 추가(§5).
+### 검증 4-I: Implication Coverage — 제거 · 리팩토링이면 `modules/lead-reasoning.md` 로 지시가 함의한 diff 밖 변경을 찾고, 완료 보고에 "관찰 사항" 을 더한다(§5)
 
-### 검증 4-J: Concurrency Safety Audit (역방향 — 항상 실행) — `modules/safety-audit.md` 참조. diff에 동시성 키워드가 없어도 실행. 싱글톤 가변 상태 동기화+비대칭 동기화(L1 필수) + 콜백 스레드/@Published/기본값/SDK 래퍼/Task 프로퍼티 쓰기/check-then-act(L2 권장) 검사.
-
-### 검증 4-N/4-O/4-P: candidate self-check → `modules/review-checks.md`
-
-> ⚠️ candidate (활성 강제 X). 상세 절차 · 체크리스트 · 활성화 조건은 `modules/review-checks.md` 의 각 절을 본다.
-> 4-N Swift Naming Compliance · 4-O Session-added Assets Application · **4-P Post-State Consistency**(편집 라인이 놓인 *자리*의 일관성 — **(diff 안 스코프 × 일관성 질문)** 셀. `guides/harness-engineering.md` §12 **R8-A**, candidate)
+### 검증 4-J: Concurrency Safety Audit — diff 에 동시성 낱말이 없어도 `modules/safety-audit.md` 를 실행한다. 싱글톤 가변 상태 동기화 · 비대칭 동기화(L1 필수), 콜백 스레드 · @Published · 기본값 · SDK 래퍼 · Task 프로퍼티 쓰기 · check-then-act(L2 권장)
 
 ### 검증 4-K: Transformation Equivalence (코드 변환 동등성 — Plan에 Transformation Spec 있을 때)
 
@@ -309,8 +195,8 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 ### Gate 4: Review Passed
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?
 - [ ] 참조 무결성 확인? (Serena)
-- [ ] ⛔ GPT 리뷰 통과? (**Critical 0건 + Major는 결함(회귀·버그·영향범위)에 한해 차단** — ⛔ 구조 개선 제안은 major여도 **non-blocking**. `ReviewFindingsSchema`에 `origin`이 없어 기계 판별이 불가하므로 **Lead가 결함/개선을 판정**한다. 이 구분이 없으면 "제안"이 강제 수정이 된다. GPT 를 켠 세션이면 실행이 필수이고, 끈 세션 · exit 18 이면 `[GPT 미사용 — 사유]` 표기가 이 항목을 대신한다) — 통신 불능이면 검증 2 의 새 컨텍스트 리뷰 결과가 대신하고, 그것도 못 돌렸으면 미충족이다
-- [ ] 셋째 검증 통과? (`[셋째 검증: sc-analyze]` 또는 `[셋째 검증: fresh-context]` · 심각한 문제 없음 · `[검증 불능 — 사유]` 면 사용자에게 알렸는가)
+- [ ] ⛔ 코드 눈 통과? (Critical 0건 · Major 는 결함(회귀 · 버그 · 영향 범위)만 차단한다. 구조 개선 제안은 Major 여도 막지 않는다 — 결함인지 개선인지는 Lead 가 정한다. 띄우지 못했으면 미충족이다)
+- [ ] ⛔ 구조 눈 통과? (`eyes` 2 일 때 — 지적마다 고침 · 닫음 · 물음 가운데 하나로 닫혔는가. 띄우지 못했으면 `[검증 불능 — 사유]` 를 사용자에게 알렸는가)
 - [ ] Constraint Matrix Compliance 통과? (제약 매트릭스 부합, /fz-discover 산출물 있을 때)
 - [ ] Refactoring Completeness 통과? (deprecated dead code 없음)
 - [ ] Module Boundary 통과? (access control이 의도와 일치)
@@ -320,40 +206,36 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 - [ ] Protocol Conformance 통과? (시그니처 변경 시, 프로토콜 선언부 동기화 확인)
 - [ ] Source Fidelity 통과? (리팩토링 시, 원본 대비 추가된 파라미터/로직 없음)
 - [ ] Transformation Equivalence 통과? (Spec 있을 때, 스레드/에러/추상화 요구사항 준수)
-- [ ] Concurrency Safety Audit 통과? (싱글톤 가변 상태 동기화, 콜백 스레드, @Published 스레드 — modules/safety-audit.md)
-- [ ] ⛔ Concurrency Safety Audit **실행 여부** 확인? (diff에 class/struct 타입 변경이 포함되면 safety-audit.md 절차 실행 필수 — "해당 없음" 판정에도 판정 근거 명시)
+- [ ] ⛔ Concurrency Safety Audit 을 **실행했고** 통과했는가? (싱글톤 가변 상태 동기화 · 콜백 스레드 · @Published 스레드 — modules/safety-audit.md · "해당 없음" 이면 판정 근거를 적는다)
 - [ ] ⛔ Zero-Exception Thread Rule 통과? (main queue 변환에 @MainActor 누락 없음)
 - [ ] ⛔ Wrapper Scope Minimality 통과? (이동 래퍼 블록 내 불필요 문장 없음 — 단언 API 제외 · F-237) [ablation: scope-min-v1]
 - [ ] ⛔ 요청 파라미터 키 동등성 통과? (원본 대비 추가/삭제 키 없음)
 - [ ] ⛔ Default-Deny 통과? (Spec 기술적 주장에 [verified] 태그 존재)
 - [ ] ⚠️ Swift Naming Compliance 권장 통과? (검증 4-N **candidate** — 활성 강제 X)
 - [ ] ⚠️ Session-added Assets Application 권장 통과? (검증 4-O **candidate** — 활성 강제 X)
-- [ ] ⛔ 형제 관례 판정이 **양방향**인가? (관례 존중 + 선례 이전 가능성 — `modules/review-structural-axes.md` §E. light 는 Workflow 미호출이라 Lead 가 직접 적용)
+- [ ] ⛔ 형제 관례 판정이 **양방향**인가? (관례 존중 + 선례 이전 가능성 — `modules/review-structural-axes.md` §E)
 - [ ] ⚠️ Post-State Consistency 권장 통과? (검증 4-P **candidate** — 활성 강제 X. **형제 균일성 게이트 통과 시에만** 발화, 접근수준·소유권 축 제외)
 
-## Phase 5.5: Feedback Verification (역방향 검증)
+## Phase 5.5: Feedback Verification (지적 닫기 · 고친 줄 재확인)
 
-> **Default = action with proportional verification** (참조: `modules/lead-action-default.md`). 추가 verify round는 명시적 critical 발견 시에만.
->
-> 상세 절차·Gate 4.5·판정 기준·채택 기록: `modules/feedback-verification.md` 참조
->
-> 요약: 직전 `gpt-choice.sh decide`(`skip` 이면 `[GPT 미사용 — 사유]` · Reflection Rate N/A) → `/fz-gpt validate "피드백 반영 검증"` 실행(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 작업 폴더가 없으면 `WORK_DIR=` 빈 값 — `modules/fz-gpt-subcommands-core.md` § validate 호출자) → Reflection Rate 계산(`scripts/reflection_rate.py` — GPT 가 적은 숫자 대신 상태 칸을 다시 센다 · 고치지 않기로 한 GPT 지적은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다 — GPT 가 거두면 분모에서 빠진다 · `modules/cross-validation.md` § Reflection Rate 분모 한정 2) → N≥10에서만 threshold gating (참조: `modules/cross-validation.md` § Reflection Rate threshold).
->
-> **validate 생략 (지적 0 · 적용 수정 0)** — 다섯이 모두 확인될 때만 validate 를 부르지 않는다: ① 직전 GPT 리뷰(Phase 5 검증 2 · 2.5 를 띄운 run 은 4.5 가 병합한 독립 첫 패스)가 exit 0 으로 끝났고 ② 그 산출이 유효하며(출력 파일이 비어 있지 않고 지적 · 판정을 읽을 수 있다 · 2.5 경로는 `review_merge.py` 가 받아들였다) ③ 그 리뷰의 지적이 0 이고 ④ 그 뒤 적용한 수정이 0 이며 ⑤ 리뷰가 본 입력이 그대로다 — 실행 절차 1 의 diff 를 같은 방법으로 다시 뜨되 기록한 `diff.patch` 옆의 `diff.recheck.patch` 에 쓰고(기록한 파일은 덮어쓰지 않는다) 둘을 `cmp -s` 로 대조한다. 그러면 그 자리에 `[validate 생략 — 지적 0 · 적용 수정 0]` 과 Reflection Rate N/A(`modules/cross-validation.md` § Reflection Rate — N=0)를 적는다. 하나라도 확인하지 못하면(기록한 diff 가 없거나 대조가 실패하면 포함) validate 를 부른다. 원장 재검증(`--reverify`)과 `verify-gates` 는 이 생략과 상관없이 그대로 돈다. 근거: 지적 0 · 수정 0 이면 validate 는 Phase 5 가 본 같은 입력을 다시 묻는 호출이다.
+> 상세 절차 · Gate 4.5 · 판정 기준: `modules/feedback-verification.md`
+
+1. **닫기** — 두 눈과 Lead 의 지적마다 고침 · 닫음 · 물음 가운데 하나로 정한다(`modules/mode-gate.md` § 지적 닫기). 고치는 것은 Lead 가 직접 한다. 지적은 결함의 종류로 읽어 같은 꼴을 한 번에 고친다. 고친 뒤 빌드(`modules/build.md`)와 시험을 돌린다
+   - GPT 지적 가운데 닫은 것은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다. GPT 가 거두면 분모에서 빠진다(`modules/cross-validation.md` § Reflection Rate 분모 한정 2)
+2. **고친 줄을 뜬다** — `check_review_diff.py --write-fix --repo {GIT_ROOT} --out {WORK_DIR}/review --work-dir {WORK_DIR}` 뒤 `mode_gate.py eyes --diff {WORK_DIR}/review/fix.patch --recheck`
+   - `files=0`(고친 것이 없다)이거나 `eyes` 0(시험 · 문서만 바뀌었다)이면 재확인을 부르지 않는다. 그 자리에 `[재확인 생략 — 사유]` 와 Reflection Rate N/A 를 적는다. 원장 재검증은 생략과 상관없이 돈다
+3. **재확인** — GPT 를 켠 세션이면 `/fz-gpt validate "피드백 반영 검증"`(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 저장 없는 세션은 빈 값), 아니면 코드 눈을 `fix.patch` 와 닫은 지적 목록만 주고 한 번 더 띄운다. validate 결과는 `scripts/reflection_rate.py` 가 상태 칸을 다시 세어 판정한다 — GPT 가 적은 숫자를 쓰지 않는다. 새 Claude 재확인에는 Reflection Rate 가 없다(N/A)
 
 ### 게이트 재검증 (원장이 있을 때 — `modules/gates.md` 배선 3)
 
-Lead가 Workflow 반환을 통합할 때 **워커 자기보고 대신 게이트를 재실행**한다.
+보는 쪽의 "통과했다" 대신 게이트를 다시 실행한다. `FZ_PLUGIN_ROOT` 는 `scripts/resolve-plugin-root.sh` 로 푼다 — 상대 경로는 대상 레포에서 exit 2 로 조용히 지나간다.
 
 ```bash
 python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/plan.md
 ```
-⛔ `FZ_PLUGIN_ROOT`는 `scripts/resolve-plugin-root.sh`로 해석한다 — 상대 경로는 대상 레포에서 exit 2로 조용히 통과한다.
 
-- `--reverify`는 이미 `- [x]`인 게이트도 실행하고, 통과 못 하면 `- [ ]` + `EVIDENCE: pending`(재실행 전 진행 기록이 있던 게이트는 `pending; demoted`)으로 **강등**한다
-- ⛔ `--status`는 재검증이 아니다 — 파싱만 하고 과거 증거를 그대로 읽는다
-- `/fz-gpt validate`(fz-guardian) 판정에 `regressed` 가 하나라도 있으면 통합 차단 — 판정값 정본: `schemas/gpt_verification_schema.json`
-- 원장이 있으면 **`verify-gates`를 추가 호출**해(같은 decide 판정 — `skip` 이면 부르지 않고 `[GPT 미사용 — 사유]`) 게이트별 판정을 받는다 — 대상은 **확정 원장** `{WORK_DIR}/gates/plan.md` 에서 아래 검증 범위가 고른 게이트만 담은 부분 원장이다(draft는 Phase 2 산출물이다). 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · `LEDGER="$P"` · `VERIFIED={WORK_DIR}/gates/verified.json` — validate 와 같은 라운드의 게이트 슬롯)
+- `--reverify` 는 이미 `- [x]` 인 게이트도 실행하고, 통과 못 하면 `- [ ]` + `EVIDENCE: pending` 으로 **강등**한다. `--status` 는 파싱만 하므로 재검증이 아니다
+- GPT 를 켠 세션이면 **`verify-gates` 를 더 부른다** — 확정 원장에서 아래가 고른 게이트만 담은 부분 원장이다. 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · `LEDGER="$P"` · `VERIFIED={WORK_DIR}/gates/verified.json`). `skip` 이면 부르지 않는다 — 위 `--reverify` 는 그대로 돈다
 - ⛔ **검증 범위(F-826)** — 수정 반영이 끝난 트리에서 바뀐 파일 목록을 리뷰 diff 기준으로 다시 얻고(`--name-status` · 미추적 포함 · 이름이 바뀐 줄은 두 경로) `--verify-scope` 로 다시 실을 게이트만 고른다:
   ```bash
   G="${FZ_PLUGIN_ROOT}/scripts/gate_check.py"; C={WORK_DIR}/review/changed-files.txt; P={WORK_DIR}/review/verify-scope.md
@@ -361,35 +243,24 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
   python3 "$G" --verify-scope {WORK_DIR}/gates/plan.md --steps {WORK_DIR}/plan/steps.json --changed-files "$C" --verified {WORK_DIR}/gates/verified.json --out "$P"
   ```
   고름 = 검증 기록(fz-plan 사후 대조 · 앞 리뷰의 `--record`) 없음 · 기록 ≠ 지금 · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음 — 생략 게이트마다 `VERIFY_SKIP <id>` 사유 줄이 나온다. 앞 revise 의 계약 · 자기 Step 파일 지문이 그대로면 `VERIFY_KEEP <id>` — 싣지 않고 앞 revise 처분을 처분 표에 그대로 옮기며 충족으로 세지 않는다(KEEP 이 있으면 `VERIFY_SKIP: none` 도 전부 통과가 아니다). `VERIFY_SKIP: none` 이면 verify-gates 를 부르지 않는다(고른 게이트 0). 아니면 프롬프트 · 사후 대조 · 1회 재호출 · 마지막 `--record --prompt-file` 까지 같은 `$P` 로 한다. 목록 수집이 실패하면(목록 파일 없음) 전부 고른다 — `--changed-files` 없이 부른 것과 같은 전체 verify-gates다. exit 2 · 3 이면 `$P` 대신 `{WORK_DIR}/gates/plan.md` 전체를 싣는다
-- **validate ∥ verify-gates** — 두 호출은 서로의 산출을 읽지 않는다(validate = 원본 이슈 + 적용 수정 · verify-gates = 확정 원장에서 고른 부분 원장). validate 는 수정이 끝나면 바로 background 로 띄우고, verify-gates 는 위 `--reverify` 가 원장을 고쳐 쓴 뒤에 띄운다(먼저 띄우면 옛 원장을 판정한다). 출력 파일을 따로 두고 둘 다 끝난 뒤 판정한다 — `skills/fz-plan/SKILL.md` Phase 2 병렬 실행 계약과 같다. 직전 decide 판정 하나가 두 호출을 덮는다 · validate 를 생략한 run(위 생략 문단)은 verify-gates 만 돈다
-- ⛔ 응답은 `--verdict-check {응답.json} "$P" --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬프트}` 로 전수 판정을 확인하고 accept · revise 판정을 계약과 함께 기록한다(다음 `--verify-scope` 가 그대로인 accept 는 빼고 revise 는 KEEP 으로 둔다). exit 1이면 재호출 1회(`FZ_GPT_RECALL=post-check` — 그 라운드를 잇고 라운드를 쓰지 않는다 · `modules/fz-gpt-subcommands-core.md` § 사후 검증 블록) 후 **미판정으로 기록**
-- ⛔ validate를 대체하지 않는다 — 역검증과 게이트 판정은 관심사가 다르다
-- 전 게이트 충족 시 `--set-state closed` (전진은 조건부 — 미충족이면 거부된다)
+- validate 는 수정이 끝나면 바로, verify-gates 는 `--reverify` 가 원장을 고쳐 쓴 뒤에 배경으로 띄운다. 서로의 산출을 읽지 않으므로 겹쳐 돌고, 둘 다 끝난 뒤 판정한다. validate 판정에 `regressed` 가 하나라도 있으면 통합을 막는다
+- ⛔ 응답은 `--verdict-check {응답.json} "$P" --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬프트}` 로 전수 판정을 확인하고 기록한다. exit 1 이면 재호출 1회(`FZ_GPT_RECALL=post-check` — `modules/fz-gpt-subcommands-core.md` § 사후 검증 블록) 뒤 미판정으로 기록한다
+- 전 게이트 충족 시 `--set-state closed`(미충족이면 거부된다)
 
 ## Phase 6: Iterative Improvement
-### 반복 조건
 
 ```
 reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단이 먼저 — 미룸도 적용되지 않는다)
 ├─ vacuous · preliminary → Rate는 measurement only, verdict 보류 → Gate 5의 Rate 항목 N/A 처리
 ├─ pass     → Gate 5 통과 (완료)
 ├─ deferred → 통과 아님(F-977) — 미룸 목록(계산기가 인정한 행마다 낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣고 사용자에게 묻는다.
-│             받아들이면 그 목록을 완료 보고에 싣고 Phase 7 · 아니면 미룬 지적을 아래 절차로 고친다
-└─ fail     → 에스컬레이션 래더 적용 (참조: modules/execution-modes.md · Workflow 반환 실패는 guides/skill-authoring.md §12)
+│             받아들이면 그 목록을 완료 보고에 싣고 Phase 7 · 아니면 미룬 지적을 고친다
+└─ fail     → 남은 지적을 고치고 Phase 5.5 로 (한도: modules/execution-modes.md · modules/cross-validation.md § 재검증 라운드 상한)
 ```
-> 정본: `modules/cross-validation.md §Reflection Rate threshold`. ⛔ N<10에서 Rate 미달을 이유로 반복 루프를 돌리지 않는다 (통계적 소음).
 
-### 절차
+임계의 정본은 `modules/cross-validation.md` § Reflection Rate threshold 다. N<10 에서 Rate 미달을 이유로 반복하지 않는다 — 표본이 작아 소음이다. 새 Claude 의 재확인은 한 번뿐이다: 그래도 남은 지적은 미해결로 보고한다.
 
-1. **미해결 이슈 로드**: Issue Tracker에서 미해결 이슈 추출
-2. **이슈 수정** (Lead 직접 — `review-live.js`는 수정 에이전트를 스폰하지 않는다): `mcp__plugin_fz_serena__replace_symbol_body` → 심볼 단위 수정
-3. **빌드 재검증**: 참조 `modules/build.md` — 빌드 검증 절차
-4. **Issue Tracker 상태 업데이트**: addressed로 변경
-5. **Phase 5.5로 돌아가 재검증**: `/fz-gpt validate`
-6. **수렴**(다시 부른 때도): 같은 변경을 세 번째 볼 때부터 Lead 는 앞 diff 와 달라진 부분과 그 영향만 본다(렌즈 · GPT 는 전체). 지적은 결함의 종류로 적어 한 번에 고친다. 낸 지적을 새 지적으로 다시 올리지 않는다(미해결은 validate 의 원본 이슈에 그대로 싣는다). `modules/cross-validation.md` § 재검증 라운드 상한에 닿으면 접근부터 다시 묻는다 [근거: https://claude.dev/blog/solving-code-review-at-anthropic/ 2026-12-23 — 원문은 '처음 몇 번 뒤']
-
-### 사용자 에스컬레이션
-반복 한도 도달 시: 상태 보고(총/해결/미해결/Rate) + 선택지(접근을 바꿔 추가 반복 / DEFERRED / 수동 해결 / 중단)
+재확인은 `fix.patch` 와 그 영향만 본다. 이미 낸 지적을 새 지적으로 다시 올리지 않는다. 한도에 닿으면 상태(총 · 해결 · 미해결)와 선택지(접근을 바꿔 반복 · 미룸 · 수동 해결 · 중단)를 사용자에게 묻는다.
 
 ### Gate 5: Final Quality
 - [ ] 모든 Critical 이슈 수정 완료?
@@ -402,21 +273,18 @@ reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단�
 ## Phase 7: Completion (완료 처리)
 
 Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 — 미룸 목록을 완료 보고에 싣는다):
-1. **잔여 작업 확인**: sequential-thinking → 완료 체크리스트 (Gate 통과, 미해결 이슈, 범위 외 변경) (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
-2. **최종 이슈 보고 정리**: Issue Tracker 이슈를 상태별로 묶는다(상태 정의 `modules/session.md` § 이슈 상태 머신) — 보고 형식은 3번 아티팩트(`self-review.md` · `--render` 면 `review.json`)다(F-474)
-3. **아티팩트 기록** (티켓 폴더(WORK_DIR) 활성 시): `{WORK_DIR}/review/self-review.md` + `index.md` 업데이트
-   - ⛔ 쓴 직후 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" {WORK_DIR} --review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시(`## Lead 처분` 표도) · 2 판정 불가(통과 아님) · 작업 폴더가 없으면 건너뜀을 보고(F-1018)
-   - ⛔ `## Lead 처분` 표 `| id | 심각도 | 처분 | 재현 |` — Lead 지적마다 한 행(없으면 `없음` 한 줄) · 정확성 지적을 그대로 · 관찰 · 다음 관측으로 두면 재현 칸에 백틱 명령과 결과(`rc N` · `exit N` · `출력: …`) 또는 `재현 불가: <사유>`(F-1050)
-   - ⊕ `--render`(기본 off)면 이슈 목록을 손으로 다시 쓰지 않는다 — 판정·문장만 `{WORK_DIR}/review/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review {WORK_DIR}/review/review.json --diff {WORK_DIR}/review/diff.patch --out-dir {WORK_DIR}/review --no-tier "fz-review — Tier 없음"` 가 `review-report.md` 를 만든다(`--no-tier` = Tier 의무가 없는 리뷰의 명시 면제 — 빠지면 exit 2)(PR 이 없으면 payload 는 만들지 않는다). review.json 형식은 `render_review.py --example` 이 내는 최소 예시를 따른다 — 렌더러 코드를 다시 읽지 않는다. 미지정이면 위 절차 그대로다
-4. **Git 연계** (사용자 확인 후): `/fz-commit` → `/fz-pr`
 
-완료 보고(직전에 기록 `run_metrics.py end --skill fz-review --work-dir {WORK_DIR} --status completed --gate-issues "<Gate>=<N>" … --findings gpt=…,claude=…,convergent=…` — `--gate-issues` 를 빼면 `{WORK_DIR}/review/self-review.md` 의 Harness Metrics 표를 읽는다 · 돌지 않은 Gate 는 `-` · `modules/mode-gate.md` § 기록): 총이슈→해결/보류, 반복횟수, 변경파일, 다음단계 — 세션 식별자 · 반영률 수치는 `{WORK_DIR}/review/self-review.md` 에 남기고 사용자 보고에는 적지 않는다(F-744)
+1. **산출물** — `{WORK_DIR}/review/self-review.md` 를 쓰고 `index.md` 를 갱신한다. 담는 것:
+   - `눈: {eyes} — {reasons}` 줄과 눈마다 한 줄 · 발동했으면 `검증 5` 절 · `## 스택 스킬 판정` 칸
+   - ⛔ `## Lead 처분` 표 `| id | 심각도 | 처분 | 재현 |` — 지적마다 한 행(없으면 `없음` 한 줄). id 머리글자는 본 쪽이다: 코드 눈 `C1` · 구조 눈 `S1` · Lead `L1`. 정확성 지적을 닫으면 재현 칸에 백틱 명령과 결과(`rc N` · `exit N` · `출력: …`) 또는 `재현 불가: <사유>`(F-1050)
+   - `## Harness Metrics` 표(아래)
+   - ⊕ `--render`(기본 off)면 목록을 손으로 다시 쓰지 않는다 — 판정과 문장만 `{WORK_DIR}/review/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review {WORK_DIR}/review/review.json --diff {WORK_DIR}/review/diff.patch --out-dir {WORK_DIR}/review --no-tier "fz-review — Tier 없음"` 이 `review-report.md` 를 만든다. 형식은 `render_review.py --example` 을 따른다
+2. ⛔ **마감 검사는 명령 하나다** — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" review --work-dir {WORK_DIR}`. 도구 기록 · 산출물 칸(`check_evidence_slots.py {WORK_DIR} --review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시) · 수동 이관 · 새 Claude 의 심볼 도구 · 원장을 한 번에 재고, 모두 통과하면 실행 기록을 닫는다. exit 1 · 2 는 통과가 아니다 — `CLOSE` 줄이 가리킨 칸을 고쳐 다시 부른다. `SKIP` 줄은 완료 보고에 옮긴다. 저장 없는 세션은 건너뜀을 보고한다
+3. **완료 보고** — 총 이슈 → 고침 · 닫음 · 물음, 바뀐 파일, 다음 단계(`/fz-commit` → `/fz-pr`). 세션 식별자와 반영률 수치는 `self-review.md` 에만 둔다(F-744)
 
-### Harness Metrics (v3.8+)
+### Harness Metrics
 
-> **Canonical sink**: 누적은 실행 기록이다 — 이 표의 Gate 별 이슈 수와 cross-model 발견 수를 `run_metrics.py end --gate-issues … --findings …` 로 넘기면 `fz_telemetry_report.py` 가 Gate 를 판정한다(B1/B2 진입 판정용 · `modules/mode-gate.md` § 기록). 본 섹션은 세션 보고 형식만 정의한다. experiment-log 의 옛 누적 표는 이력이다.
-
-리뷰 완료 보고에 Gate별 이슈 수를 기록한다:
+Gate 별 이슈 수다. 실행 기록을 닫을 때(`run_metrics.py end`) 이 표를 읽고 `fz_telemetry_report.py` 가 Gate 를 판정한다. 돌지 않은 Gate 는 `-` 다(0 이 아니다). 이름은 아래 표의 것을 그대로 쓴다(게이트 이름 목록 — `run_metrics.py` 의 `GATE_NAMES` 와 같다). 목록 밖 이름은 따로 쌓여 판정에 닿지 못한다.
 
 ```markdown
 ## Harness Metrics
@@ -430,14 +298,12 @@ Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 �
 | Confident Error (cross-model 불일치) | {N} | Claude {판정} vs GPT {판정} |
 ```
 
----
-
 ## Few-shot 예시
 
 ```
 예시 1 — 리뷰 완료 보고:
   BAD:  "리뷰 완료. 문제 없음." → 근거 없음, Rate 없음
-  GOOD: 이슈 N개(해결 · 보류) + GPT 교차 검증 결과 — 반영률 수치는 self-review.md 에
+  GOOD: 이슈 N개(고침 · 닫음 · 물음) + 코드 눈과 구조 눈의 결과 — 반영률 수치는 self-review.md 에
 
 예시 2 — Anti-Pattern 잔존 검증 (검증 4-F → 절차: modules/review-checks.md):
   BAD:  diff 삭제 라인만 확인 → "패턴 제거" 판정 (다른 파일에 잔존)
@@ -450,19 +316,16 @@ Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 �
 
 ## Boundaries
 
-**Will**: 3중 검증(Claude+GPT+셋째 검증), 역방향 검증, Reflection Rate 정량화, 반복 개선, 완료 처리
-**Will Not**: 대규모 구현 (→ /fz-code), GPT 직접 호출 (→ /fz-gpt), 계획 수립 (→ /fz-plan)
+**Will**: 만들지 않은 쪽의 검토 1회, 지적 닫기, 고친 줄 재확인, Reflection Rate(GPT), 완료 처리
+**Will Not**: 대규모 구현 (→ /fz-code), GPT CLI 직접 호출 (→ /fz-gpt), 계획 수립 (→ /fz-plan)
 
 ## 에러 대응
 
-| 에러 | 대응 | 폴백 |
-|------|------|------|
-| fz-gpt 통신 실패 | 재시도 1회 → 실패 사실 기록 후 검증 2 불능 분기(Phase 5 — fresh-context Agent · `[fresh-context: claude]`, Agent 도 못 띄우면 `[검증 불능 — 사유]` + 사용자 고지) | fresh-context Claude 검증자 |
-| fz-gpt 불능 (probe 실패) | ⛔ **날짜·기록 기반 선제 생략 금지** — 호출 직전 probe 1회로 판별한다(직전 `gpt-choice.sh decide` 가 `skip` 이면 probe 도 부르지 않고 `[GPT 미사용 — 사유]`). probe 성립 = kind `availability-probe`(`gpt-call.sh availability-probe` — 역할 없음 · ephemeral) 가 **non-empty 산출 + exit 0**(`--version` 성공은 quota를 증명하지 않는다). probe 실패 시에만 검증 2 불능 분기(Phase 5) 직행 | fresh-context Claude 검증자 |
-| Reflection Rate `gate=fail` 이 래더 한도까지 이어짐 | 사용자 에스컬레이션 | DEFERRED 마킹 |
-| Issue Tracker 손상 | 새 세션 시작 | 수동 관리 |
-| pr-review-toolkit 에이전트 없음 (Agent 도구의 agentType 목록에 접두 포함 이름이 없다) | 그 다리(Phase 5 병렬 4 · 5)를 생략하고 보고에 `[L3 생략 — pr-review-toolkit 없음]` 한 줄 (`modules/native-agents.md` 스폰 규칙 6) | 병렬 1~3 과 GPT 검증으로 진행 |
-| Workflow 준비 실패 · scriptPath 거부 | `guides/skill-authoring.md` §12 우회 계약 — 0단계 준비(경로 판정 · self-contained · cp · `cmp -s`)가 비0 이면 부르지 않는다. 준비한 복사본까지 거부되면 원본 경로로 낮추지 않는다 | 사용자 에스컬레이션(L4) — ⛔ **SOLO 폴백 아님** |
+| 에러 | 대응 |
+|------|------|
+| GPT 실패 · 불능 · 에이전트를 띄우지 못함 | `modules/mode-gate.md` § 누가 보나 |
+| Reflection Rate `gate=fail` 이 한도까지 이어짐 | 사용자에게 묻는다(Phase 6) |
+| `check_review_diff.py --write` exit 2 | 저장소 · 기준 커밋을 고쳐 다시. 손으로 만든 diff 로 대신하지 않는다 |
 
 ## Completion → Next
 Gate 5 통과 후: `/fz-commit` → `/fz-pr`

@@ -1,12 +1,12 @@
 # Review Structural Axes — 구조 판정 축 (공유)
 
-> 소비자: `skills/fz-peer-review/SKILL.md`(Analyze) · `skills/fz-review/SKILL.md`(Phase 5). 두 스킬이 같은 축을 쓴다.
-> ⛔ 적용 경계: **리뷰 스킬 전용.** 구현 중 판정(`fz-code` impl-quality)은 대상이 아니다 — 그쪽은 마찰 감지가 소관이다.
+> 소비자: 구조 눈의 브리프(`modules/mode-gate.md` § 브리프 — fz-review · fz-code · fz-fix · fz-peer-review) · `skills/fz-peer-review/SKILL.md`(Analyze).
+> ⛔ 적용 경계: 다 만든 변경을 보는 눈만 쓴다. 구현하는 중의 판정은 fz-code 의 마찰 감지가 맡는다.
 
 ## Module Role
 
 - **Role**: Producer (구조 판정 축 정의)
-- **Consumed by**: `skills/fz-peer-review/SKILL.md` Analyze · `skills/fz-review/SKILL.md` Phase 5 — Lead가 Read해 `args.structuralContext`로 전달
+- **Consumed by**: 구조 눈이 직접 Read 한다(§3 · §4 · §6) · `skills/fz-peer-review/SKILL.md` 의 깊은 실행은 Lead 가 Read 해 `args.structuralContext` 로 전달
 - **Depth**: SKILL.md → 본 모듈 = **1단계** (`guides/prompt-optimization.md` 원칙 3 준수)
 - **Note**: §5가 `modules/review-checks.md` 4-N 표기 형식을, §3-E가 `skills/arch-critic/SKILL.md` 분석 제약을 인용하는 것은 **procedure cross-reference**이지 dependency edge가 아니다 — Read 체인을 늘리지 않는다 (`modules/peer-review-gates.md` §Module Role 선례와 동형)
 
@@ -17,7 +17,7 @@
 - [3. 축 5개](#3-축-5개)
 - [4. 경계 문구 (필수)](#4-경계-문구-필수)
 - [5. ablation 기록](#5-ablation-기록)
-- [6. craft 축 F~J — craftAxes 옵션 전용](#6-craft-축-fj--craftaxes-옵션-전용)
+- [6. craft 축 F~J](#6-craft-축-fj)
 
 ---
 
@@ -40,8 +40,7 @@
 
 ```
 Lead: Read(modules/review-structural-axes.md) → §3 축 + §4 경계 문구를 args로 전달
-  peer-review: Workflow({ …, args: { …, structuralContext } })  → arch 프롬프트에만 주입
-  fz-review:   Workflow({ …, args: { …, structuralContext } })  → arch 프롬프트에만 주입
+  peer-review --deep: Workflow({ …, args: { …, structuralContext } })  → arch 프롬프트에만 주입
 ```
 
 ⛔ **arch 렌즈에만 주입한다.** 이유 둘:
@@ -50,7 +49,7 @@ Lead: Read(modules/review-structural-axes.md) → §3 축 + §4 경계 문구를
 
 비용(실측 기준): 축 블록 약 1,140자 → 1콜 주입 시 Tier 2 총량의 **약 0.2%**. 3콜 주입이면 0.6%.
 
-⛔ **§6 craft 축(F~J)의 기본값은 스킬마다 다르다.** fz-peer-review 는 기본으로 §6 을 브리프에 더한다(끌 때는 `craftAxes:false` 와 함께 브리프에서 §6 을 뺀다 — 브리프는 Lead 가 조립해 Workflow 가 거르지 못한다 · v4.42.0). fz-review 는 `craftAxes:true` 로 부를 때만 더한다(기본 off). 규칙 레코드가 있으면 어느 쪽이든 `projectRulesPath` 도 넘긴다. Lead 가 직접 적용하는 경로도 같다 — Tier 0/1(fz-peer-review)은 기본으로 §6 을 적용하고, fz-review light 는 craft 를 쓰기로 했을 때만 적용한다.
+§6 craft 축(F~J)은 기본으로 함께 본다. fz-peer-review 의 깊은 실행에서 끄려면 `craftAxes:false` 를 주고 브리프에서 §6 을 뺀다(브리프는 Lead 가 조립해 Workflow 가 거르지 못한다 · v4.42.0). 규칙 레코드가 있으면 `projectRulesPath` 도 넘긴다.
 
 ## 3. 축 5개
 
@@ -136,9 +135,9 @@ Lead: Read(modules/review-structural-axes.md) → §3 축 + §4 경계 문구를
 
 **축별로 분리해 세고, 카운트를 혼합하지 않는다.** — 이 형식이 필요한 전부다 (`modules/review-checks.md` 4-N과 동형이지만 그 파일을 Read할 필요는 없다).
 
-## 6. craft 축 F~J — craftAxes 옵션 전용
+## 6. craft 축 F~J
 
-> ⛔ 기본값은 스킬마다 다르다 — fz-peer-review 는 §2 의 기본 브리프(§3 + §4)에 §6 을 더하고(끌 때는 `craftAxes:false` 와 함께 §6 을 뺀다), fz-review 는 `craftAxes:true` 로 부를 때만 더한다. Lead 가 직접 적용하는 경로(Tier 0/1 · fz-review light)도 그 스킬의 기본을 따른다.
+> 구조 눈과 fz-peer-review 가 §3 · §4 와 함께 읽는다. 깊은 실행에서 끄는 법은 §2.
 
 craft 축은 **결함이 아닌 솜씨**를 본다. 동작은 맞는데 이 프로젝트의 규칙·관례나 언어 관용과 어긋나는 자리다. 축 목록은 품질 fixture 의 채점 축(`tests/fixtures/quality` · SC-4)과 같고, 여섯 중 `design_alternative` 는 위 B 가 이미 묻는다.
 
@@ -151,7 +150,7 @@ craft 축은 **결함이 아닌 솜씨**를 본다. 동작은 맞는데 이 프�
 | `placement` | J. 배치 |
 | `design_alternative` | B. 구조 대안 ≥2 |
 
-⛔ 이 표의 첫 열은 `workflows/peer-review.js` · `workflows/review-live.js` 의 `CRAFT_AXES` 와 같은 목록·순서다. `tests/workflows/craft-axes.js` 가 두 워크플로와 이 표, 품질 fixture 검사기의 축 목록을 대조한다.
+⛔ 이 표의 첫 열은 `workflows/peer-review.js` 의 `CRAFT_AXES` 와 같은 목록·순서다. `tests/workflows/craft-axes.js` 가 그 워크플로와 이 표, 품질 fixture 검사기의 축 목록을 대조한다.
 
 ### F. 관용
 
