@@ -94,22 +94,12 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 - [ ] 커밋 메시지에 명시된 변경이 실제 diff에 반영되었는가?
 - [ ] 범위 외 변경 (scope creep)이 포함되어 있지 않은가? (§Y Write Scope 정의 시 diff ⊆ §Y 검증)
 
-### ⛔ B3: Follow-up 아티팩트 재검증 + Phase A 효과 측정
+### ⛔ B3: 과거 판단 재검증 — `follow-up-tasks.md` · `codex-review*.md` · `plan-v*.md` 를 인용할 때
 
-**Follow-up 재검증** (follow-up-tasks.md / codex-review*.md / plan-v*.md 인용 시):
 - [ ] 판단 날짜 + 근거 유형(실측/추정/외부 리뷰) 분류
 - [ ] 추정/외부 리뷰 기반 → 현재 시점 재실측 (`git show`/`Read`/`grep`)
 - [ ] 재실측 결과 ≠ 아티팩트 → 업데이트 이슈 생성 (category: artifact_stale)
-- [ ] 참조: `${CLAUDE_PROJECT_DIR}/memory/<교훈>.md`, `cross-validation.md § Follow-up Re-audit Gate` (Phase B1/B2 후 활성)
-
-**Phase A 효과 측정** (B1/B2 진입 조건 5개 지표 1:1 매핑):
-- [ ] 지표①: T6/T7 발동 건수 + Speculation-to-Fact Fallacy 차단 사례 (세션당)
-- [ ] 지표②: 실제 사전 차단 사례 (발동 후 실측으로 뒤집기 방지된 실증)
-- [ ] 지표③: `[verified]` / `[미검증]` 태그 빈도 + 무태그 과거 주장("원본/기존/이전/D{N} 이전") 위반 건수
-- [ ] 지표④: 세션 reversal 횟수 (사용자 판정 뒤집기 — 기준선 4회)
-- [ ] 지표⑤: A5 micro-eval 호출 건수 N + confirmed C + false positive F → precision = C/N
-- [ ] 최종 보고 "## Phase A Metrics" 섹션 포함
-- [ ] **canonical sink**: 세션 결과는 완료 직전 `run_metrics.py end` 의 `--gate-issues` · `--findings` 로 실행 기록에 남긴다 — B1/B2 진입 판정(Gate 10회부터 neutral-candidate · load-bearing)은 `fz_telemetry_report.py` 의 harness 절이 낸다. 다른 sink는 backlink만 허용 (3중화 금지).
+- [ ] 참조: `${CLAUDE_PROJECT_DIR}/memory/<교훈>.md`, `cross-validation.md § Follow-up Re-audit Gate`
 
 ## Phase 5: Cross-Review
 

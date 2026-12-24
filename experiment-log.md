@@ -67,8 +67,6 @@
 
 **§5.7 특별 사항**: §5.7의 N은 Phase B 진입 semantics가 아니라 TEAM→Workflow **확산/롤백 게이트**다 — 본 표에는 가시성 목적으로만 등재 (canonical은 §5.7 freeze 블록, 이중 정의 아님).
 
-**fz-review/SKILL.md "Phase B1/B2 후 활성"**: §5.6 (Phase A 효과 측정) → Phase B (Load-bearing Test) → B1/B2 ablation 단계 abstraction. 본 표 §5.6 row 참조.
-
 ---
 
 ## 5.1 JSON Plan 실험

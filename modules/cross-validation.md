@@ -20,7 +20,7 @@
 - [참조 스킬](#참조-스킬)
 - [GPT 검증 결과 보존 정책](#gpt-검증-결과-보존-정책)
 - [Implication Scan 게이트](#implication-scan-게이트)
-- [Follow-up Re-audit Gate (Phase B1/B2 활성 시)](#follow-up-re-audit-gate-phase-b1b2-활성-시)
+- [Follow-up Re-audit Gate](#follow-up-re-audit-gate)
 - [origin-equivalence 게이트 (revert 전용)](#origin-equivalence-게이트-revert-전용)
 - [외부 피드백 검증 (External Feedback Gate)](#외부-피드백-검증-external-feedback-gate)
 - [런타임 동작 주장 검증 (Runtime Claim Gate)](#런타임-동작-주장-검증-runtime-claim-gate)
@@ -361,7 +361,7 @@ code-changes 후 → build → [implication-scan] → gpt check
 
 ---
 
-## Follow-up Re-audit Gate (Phase B1/B2 활성 시)
+## Follow-up Re-audit Gate
 
 > 트리거: 과거 판단 아티팩트 (`follow-up-tasks.md`, `codex-review*.md`, `plan-v*.md`) 인용 시 (T7 트리거 연계) · 커밋 제목 · 색인 줄 · 릴리스 노트를 근거로 '이미 됐다' 를 말할 때(F-662)
 
