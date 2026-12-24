@@ -241,7 +241,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
 
 ```
 reflection_rate.py 첫 줄의 gate= 칸 (regressed 는 미룰 수 없다 — 남아 있으면 fail)
-├─ pass · vacuous → 남은 지적 0 — Gate 5 로
+├─ pass → 남은 지적 0 — Gate 5 로
 ├─ deferred → 통과 아님(F-977) — 미룸 목록(계산기가 인정한 행마다 낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣고 사용자에게 묻는다.
 │             받아들이면 그 목록을 완료 보고에 싣고 Phase 7 · 아니면 미룬 지적을 고친다
 └─ fail     → 남은 지적을 고치고 Phase 5.5 로 (한도: modules/execution-modes.md · modules/cross-validation.md § 재검증 라운드 상한)
@@ -254,7 +254,7 @@ reflection_rate.py 첫 줄의 gate= 칸 (regressed 는 미룰 수 없다 — 남
 ### Gate 5: Final Quality
 - [ ] 모든 Critical 이슈 수정 완료?
 - [ ] 최종 빌드 성공? (modules/build.md 절차)
-- [ ] 남은 지적 0 — GPT 재확인이면 `gate=` 칸이 pass · vacuous(`deferred` 는 사용자가 미룸을 받아들였을 때만), 새 Claude 재확인이면 해결 안 됨 · 일부 해결 · 다시 생김이 0. 그래도 남은 것은 사용자가 `물음` 에 그대로 두기로 답한 지적뿐이고 그 목록을 싣는다 (정본: `modules/cross-validation.md` § Reflection Rate)
+- [ ] 남은 지적 0 — GPT 재확인이면 `gate=` 칸이 pass(`deferred` 는 사용자가 미룸을 받아들였을 때만), 새 Claude 재확인이면 해결 안 됨 · 일부 해결 · 다시 생김이 0. 그래도 남은 것은 사용자가 `물음` 에 그대로 두기로 답한 지적뿐이고 그 목록을 싣는다 (정본: `modules/cross-validation.md` § Reflection Rate)
 - [ ] 최대 반복 횟수 미초과?
 - [ ] ⛔ 아티팩트 기록 완료? (티켓 폴더: 파일, 저장 없이 진행: 건너뜀)
 - [ ] ⛔ `[미측정: 자동화 불가]` 시나리오마다 수동 이관 줄(`수동 이관: 요청 · 결과 · 거절`)이 있는가? — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_unmeasured_handoff.py" {리뷰 보고}` exit 0 (F-524: 측정 못 한 구역을 넘기지 않아 그 구역의 결함이 리뷰 뒤에 발견됐다)

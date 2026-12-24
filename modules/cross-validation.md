@@ -158,7 +158,7 @@ Claude + GPT 교차 검증:
 
 **통과 = 남은 지적이 0 이다.** 남은 지적은 `unresolved` · `partially_resolved` · `regressed` 다. 하나라도 있으면 고치거나, 근거(`path:line`)로 닫거나, 사용자에게 묻는다(`modules/mode-gate.md` § 지적 닫기). 비율과 표본 수는 통과를 정하지 않는다 — 비율은 다섯에 하나를 남겨도 통과시키고, 표본이 작으면 남은 지적을 보지 않았다(2026-12-24 사용자 결정).
 
-**반영률은 기록이다**: (GPT 가 낸 지적 가운데 반영한 수) / N. `partially_resolved` 는 0.5 로 센다(계산식 정본 `schemas/gpt_verification_schema.json`). N=0 이면 `N/A` 다. 시기나 모델을 견줄 때 쓰고, 표본 표시(N<10 `preliminary` · 10≤N<30 `provisional` · N≥30 `stable`)를 함께 적는다.
+**반영률은 기록이다**: (GPT 가 낸 지적 가운데 반영한 수) / N. `partially_resolved` 는 0.5 로 센다(계산식 정본 `schemas/gpt_verification_schema.json`). N=0 이면 `N/A` 다. 시기나 모델을 견줄 때 쓰고, N 을 함께 적는다.
 
 **분모 한정 (2026-09-29 적용 · 사용자 결정 · IR-07)**: N 은 GPT 가 제기한 **결함 이슈**다. craft 항목(`craftAxis` 가 있는 항목 — GPT 독립 첫 패스의 `craft` 배열 포함)은 분모에 넣지 않고 **별 채널**로 제기 수 · 반영 수를 따로 적는다. craft 는 대부분 suggestion 이라 반영하지 않는 것이 정상이다 — validate 의 원본 이슈에 싣지 않는다. 실으면 반영하지 않은 제안이 남은 지적으로 세어져 통과를 막는다.
 - ⛔ 적용일 전 기록(experiment-log 의 과거 Rate 행)은 전체 분모다 — 두 시기를 비교할 때는 분모가 바뀐 것을 함께 적는다
@@ -169,8 +169,7 @@ Claude + GPT 교차 검증:
 
 | `gate=` 칸(`scripts/reflection_rate.py` 첫 줄) | 뜻 |
 |---|---|
-| `pass` | 남은 지적 0 |
-| `vacuous` | GPT 지적이 없거나 모두 거뒀다(N=0) — 통과 |
+| `pass` | 남은 지적 0 — GPT 지적이 없거나 모두 거둔 `N=0` 도 여기다 |
 | `fail` | 남은 지적이 있다 — 통과 아님. 한도까지 고쳐도 남으면 하나씩 `물음` 으로 올린다. 사용자가 그대로 두기로 답한 것만 목록을 완료 보고에 싣고 닫는다 |
 | `deferred` | 아래 줄 |
 

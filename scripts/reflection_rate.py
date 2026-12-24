@@ -9,8 +9,7 @@ GPT 가 적은 `feedback_reflection_rate` 숫자는 읽지 않는다 — 상태 
   withdrawn = 원 지적자(GPT)가 Lead 의 반박 근거를 코드에서 확인하고 지적을 거둔 것. 두 모델이 모두 '결함 아님' 이라 할 때만 분모에서 빠진다
   ⛔ 인정 조건: 그 issue_id 가 --rejections 목록에 있고 그 행에 evidence(`path:line`)와 reason 이 있다.
      목록 밖 · 근거 없는 행의 withdrawn 은 unresolved 로 센다(WARN) — Lead 가 근거 없이 빼거나 GPT 가 혼자 거두는 길을 막는다
-Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
-표본 상태: N<10 preliminary · 10≤N<30 provisional · N≥30 stable — 기록용이다
+Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A
 통과(gate) = 남은 지적(unresolved · partially_resolved · regressed)이 0. 비율과 N 은 통과를 정하지 않는다(2026-12-24)
 
 미룸(F-977) = 레지스트리의 열린 엔트리(entries/ 에 있는 F-ID)로 넘긴 지적. 분모에서 빼고 `deferred k` 로 따로 낸다
@@ -29,8 +28,8 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
 --deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "validate_sha256": "<shasum -a 256 그 validate 파일>",
                   "origin_sha256": "<shasum -a 256 원본 리뷰 파일>"(선택), "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
   레지스트리 루트 = --findings-root · 없으면 env FZ_FINDINGS_ROOT · 루트가 없거나 entries/ 를 읽지 못하면 판정 불가(exit 2)
-stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=fail · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
-  gate = vacuous(N=0) · pass(남은 지적 0) · fail(1건이라도 남음) · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
+stdout 첫 줄: `reflection-rate: R=0.750 N=6 gate=fail · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
+  gate = pass(남은 지적 0 — 볼 지적이 없던 N=0 도) · fail(1건이라도 남음) · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
   인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
   인정한 미룸 행마다 다음 줄에 `DEFER: <issue_id> <F-ID>` — 승인 질문은 이 줄들을 싣는다(WARN 으로 거르지 않는다 · F-984)
   stdout 은 한 줄이 한 레코드다 — 값 안 줄 경계(str.splitlines 가 줄로 보는 글자 전부)는 글자(`\n` · `\u2028` …)로 내서 WARN 값이
@@ -149,10 +148,6 @@ def deferral_rows(dfr, val, val_sha=None, origin_sha=None):
     return rows, []
 
 
-def gate_of(n, denom):
-    return "vacuous" if denom == 0 else "fail" if any(n[s] for s in OPEN) else "pass"
-
-
 def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sha=None):
     """반환 (요약 줄, WARN 줄 목록, 값 dict — accepted = 인정한 (issue_id, F-ID) 목록). val_sha = --validate 파일 바이트 sha256."""
     items = val.get("issue_resolutions") if isinstance(val, dict) else None
@@ -197,14 +192,13 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sh
             deferred += 1
     denom = len(items) - n["withdrawn"] - deferred
     rate = None if denom == 0 else (n["resolved"] + 0.5 * n["partially_resolved"]) / denom
-    status = "vacuous" if denom == 0 else "preliminary" if denom < 10 else "provisional" if denom < 30 else "stable"
     r = "N/A" if rate is None else f"{rate:.3f}"
-    gate = gate_of(n, denom)
+    gate = "fail" if any(n[s] for s in OPEN) else "pass"
     if deferred and gate != "fail":
         gate = "deferred"   # 통과가 아니다 — 미룸 목록을 싣고 묻는다(F-977)
-    line = (f"reflection-rate: R={r} N={denom} status={status} gate={gate} · resolved {n['resolved']} · partial {n['partially_resolved']} · "
+    line = (f"reflection-rate: R={r} N={denom} gate={gate} · resolved {n['resolved']} · partial {n['partially_resolved']} · "
             f"unresolved {n['unresolved']} · regressed {n['regressed']} · withdrawn {n['withdrawn']}" + (f" · deferred {deferred}" if deferred else ""))
-    return line, warn, {"rate": rate, "n": denom, "status": status, "gate": gate, "deferred": deferred, "accepted": accepted, **n}
+    return line, warn, {"rate": rate, "n": denom, "gate": gate, "deferred": deferred, "accepted": accepted, **n}
 
 
 def self_test() -> int:
@@ -237,12 +231,9 @@ def self_test() -> int:
     got = [compute(v(*base, "withdrawn"), rj("ISSUE-007", reason=r))[2]["n"] for r in ("이번 범위 밖이다", "공개 API 라서 바꾸지 않는다", "범위 밖 — TICKET-0123 으로 넘김", "공개 API 는 그대로다 — 호출자 영향 없음")]
     case("withdrawn-cost-excuse — 범위 · 공개 표면이 사유면 인정하지 않는다 · 넘긴 티켓이 있거나 비용 말이 아니면 인정", got == [7, 7, 6, 6], got)
     line, _, x = compute(v("withdrawn"), rj("ISSUE-001"))
-    case("all-withdrawn — N=0 이면 R=N/A · vacuous", x["rate"] is None and x["n"] == 0 and "R=N/A" in line and "vacuous" in line, line)
+    case("all-withdrawn — N=0 이면 R=N/A · 남은 지적이 없으니 pass", x["rate"] is None and x["gate"] == "pass" and "R=N/A N=0 gate=pass " in line, line)
     line, w, x = compute(v(*base, rate=0.9))
     case("gpt-rate-ignored — GPT 가 적은 비율은 읽지 않는다(같은 출력 · WARN 없음)", x["rate"] == 0.75 and not w and line == compute(v(*base))[0], (line, w))
-    st = [compute(v(*("resolved",) * k))[2]["status"] for k in (9, 10, 29, 30)]
-    case("sample-status — 9 preliminary · 10 provisional · 29 provisional · 30 stable",
-         st == ["preliminary", "provisional", "provisional", "stable"], st)
     bad = []
     for d, r in ((v("resolved", "fixed"), None), ({"issue_resolutions": [{"issue_id": "ISSUE-001", "resolution_status": "resolved"}] * 2}, None),
                  ({}, None), (v("resolved"), {"rows": []}), (v("resolved"), {"rejections": [{"evidence": "a:1"}]})):

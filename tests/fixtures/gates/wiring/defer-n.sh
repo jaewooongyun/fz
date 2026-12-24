@@ -20,9 +20,9 @@ run() {
   [ "$rc" = 0 ] || { echo "$name: exit $rc — $out"; exit 1; }
   [ "$out" = "$want"$'\n'"${ids%$'\n'}" ] || { printf '%s: 출력이 다르다\n--- 기대\n%s\n%s\n--- 실제\n%s\n' "$name" "$want" "${ids%$'\n'}" "$out"; exit 1; }
 }
-run n0 0 0 2 "reflection-rate: R=N/A N=0 status=vacuous gate=deferred · resolved 0 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · deferred 2"
-run n8 8 0 3 "reflection-rate: R=1.000 N=8 status=preliminary gate=deferred · resolved 8 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · deferred 3"
-run n10-pass 10 0 3 "reflection-rate: R=1.000 N=10 status=provisional gate=deferred · resolved 10 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · deferred 3"
-run n8-open 7 1 3 "reflection-rate: R=0.875 N=8 status=preliminary gate=fail · resolved 7 · partial 0 · unresolved 1 · regressed 0 · withdrawn 0 · deferred 3"
-run n10-open 9 1 3 "reflection-rate: R=0.900 N=10 status=provisional gate=fail · resolved 9 · partial 0 · unresolved 1 · regressed 0 · withdrawn 0 · deferred 3"
+run n0 0 0 2 "reflection-rate: R=N/A N=0 gate=deferred · resolved 0 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · deferred 2"
+run n8 8 0 3 "reflection-rate: R=1.000 N=8 gate=deferred · resolved 8 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · deferred 3"
+run n10-pass 10 0 3 "reflection-rate: R=1.000 N=10 gate=deferred · resolved 10 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · deferred 3"
+run n8-open 7 1 3 "reflection-rate: R=0.875 N=8 gate=fail · resolved 7 · partial 0 · unresolved 1 · regressed 0 · withdrawn 0 · deferred 3"
+run n10-open 9 1 3 "reflection-rate: R=0.900 N=10 gate=fail · resolved 9 · partial 0 · unresolved 1 · regressed 0 · withdrawn 0 · deferred 3"
 echo DEFER_N_OK
