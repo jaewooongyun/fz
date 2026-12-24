@@ -680,25 +680,6 @@ def stop_rule_counts(q, rows):
     return out
 
 
-def mode_question_rows(rows, mode_keys, sessions):
-    """추천 light · 출처 질문(`source=gate`)인 행 → {confirmed, none, undetermined}. 행에 칸을 더하지 않고 질문 귀속과 대조한다.
-
-    confirmed = 그 실행에 모드 질문이 귀속됐다 · none = 그 세션 기록을 읽었는데 귀속된 모드 질문이 없다 · undetermined = 세션 id 가
-    없거나 그 세션 기록을 이번 기간에 읽지 않았다."""
-    out = {"confirmed": 0, "none": 0, "undetermined": 0}
-    for row in rows:
-        if row.get("recommended") != "light" or not str(row.get("reason") or "").startswith("source=gate"):
-            continue
-        sid = row.get("session_id")
-        if (row.get("run_id"), row.get("attempt")) in mode_keys:
-            out["confirmed"] += 1
-        elif isinstance(sid, str) and sid and sid in sessions:
-            out["none"] += 1
-        else:
-            out["undetermined"] += 1
-    return out
-
-
 def summarize_questions(agg, rows=None, window_rows=None):
     """1b 의 호출 · 답 → 유형별 호출 · 문항 · 대기(분) · 답 종류와 실행 귀속. 원문은 없다 — 유형 · 수 · 분만 낸다.
 
@@ -756,10 +737,7 @@ def summarize_questions(agg, rows=None, window_rows=None):
         group["runs"].add(key)
         group["calls"] += 1
         group["types"][call_type(calls[call_id]["types"])] += 1
-    mode_keys = {key for call_id, (kind, key) in attributed.items()
-                 if key is not None and call_type(calls[call_id]["types"]) == "mode"}
     window = rows if window_rows is None else window_rows   # 귀속은 기간 무관 행으로 · 수는 기간 안 행으로(옛 실행을 세지 않는다)
-    out["mode_rows"] = mode_question_rows(window, mode_keys, agg.q_sessions)
     out["stop_rules"] = stop_rule_counts(out, window)
     out["attribution"] = {
         "rows_without_session": sum(1 for row in rows if not (isinstance(row.get("session_id"), str) and row.get("session_id"))),
@@ -837,11 +815,6 @@ def render_question_section(q):
                   + " — 크기 정지는 승인된 범위 안에서 크기만 넘은 경우 · 범위 이탈은 범위도 벗어난 경우다",
                   "수정에서 구현으로 전환(같은 세션 · 실행 행): %s" % ("n/a" if st["fix_to_code"] is None else st["fix_to_code"]),
                   "최소 쓰기 범위 규칙: 관측할 사건이 없어 재지 못한다 — 재검토일에 소유자가 판단한다", ""]
-    mr = q.get("mode_rows")
-    if mr:
-        lines.append("추천 light · 출처 질문(`source=gate`) 실행 %d — 모드 질문 대조: 물음 확인 %d · 물음 없음 %d · 판정 불가 %d"
-                     "(세션 id 없음 · 이번 기간에 읽지 않은 세션)" % (sum(mr.values()), mr["confirmed"], mr["none"], mr["undetermined"]))
-        lines.append("")
     return lines
 
 
@@ -1094,19 +1067,29 @@ LABEL_STAGE = {
     "stage1-correctness": "lens",
     "stage1-symbolic": "lens",
     "stage1-pattern": "lens",
-    "stage2-arch-on-quality": "cross",
-    "stage2-quality-on-arch": "cross",
     "stage2-arch-on-peers": "cross",
     "stage2-quality-on-peers": "cross",
     "stage2-sym-on-pat": "cross",
     "stage2-pat-on-sym": "cross",
     "stage3-counter": "counter",
     "stage3-merge": "merge",
+    # ⬇ 2026-11-05 label 규약(F-531) — 워크플로 label 은 이 표의 키 또는 `<키>:<세부>` 다. 스테이지명은 예전 키 서명 판정이 붙이던 이름을 따른다
+    "r1-paths": "discover-paths",
+    "r2-paths": "discover-paths",
+    "landscape": "discover-landscape",
+    "merge": "merge",
+    "lens": "lens",
+    "cost": "discover-cost",
+    "swarm": "swarm",
+}
+# 지운 워크플로(plan-lean2 · plan-collaborative · code-pair · review-live)의 라벨 — 옛 실행을 읽을 때만 쓴다. 새 라벨을 여기에 넣지 않는다
+RETIRED_LABEL_STAGE = {
+    "stage2-arch-on-quality": "cross",
+    "stage2-quality-on-arch": "cross",
     "lean2-full": "plan-full",
     "lean2-edge": "plan-edge",
     "lean2-impact-arch": "plan-impact",
     "lean2-merge": "plan-merge",
-    # ⬇ 2026-11-05 label 규약(F-531) — 워크플로 label 은 이 표의 키 또는 `<키>:<세부>` 다. 스테이지명은 예전 키 서명 판정이 붙이던 이름을 따른다
     "stage1-impl": "changeset",
     "stage2-review-arch": "verify",
     "stage2-review-quality": "verify",
@@ -1123,13 +1106,6 @@ LABEL_STAGE = {
     "stage3-edge-on-impact": "cross",
     "stage4-integrate": "plan-merge",
     "stage5-recheck": "verify",
-    "r1-paths": "discover-paths",
-    "r2-paths": "discover-paths",
-    "landscape": "discover-landscape",
-    "merge": "merge",
-    "lens": "lens",
-    "cost": "discover-cost",
-    "swarm": "swarm",
 }
 # agentType 은 스크립트가 넘길 때만 `workflow-subagent` 가 아니다. 한 스테이지에만 쓰이는 것만 둔다 —
 # review-arch·quality·correctness(렌즈·교차 겸용) · plan-structure · plan-edge-case · plan-impact(여러 워크플로의
@@ -1179,7 +1155,8 @@ def classify_stage(result, label=None, agent_type=None):
     `other` 는 '분류했는데 기타' 로 읽혀 분류 실패가 보이지 않는다(F-462). `classify_result` 의 'other' 는
     서명 단계 안의 미매치 표지로 남는다(tests/telemetry/stage_signatures_keys.py 가 그 값으로 판별 불가 쌍을 가른다).
     """
-    stage = LABEL_STAGE.get(label_stem(label))
+    stem = label_stem(label)
+    stage = LABEL_STAGE.get(stem) or RETIRED_LABEL_STAGE.get(stem)
     if stage is None and isinstance(agent_type, str):
         stage = AGENT_TYPE_STAGE.get(agent_type)
     if stage is not None:
@@ -1981,6 +1958,7 @@ def summarize_harness(rows, review_date=None):
     findings 합도 findings 를 적은 행만 더한다 — 그런 행이 없으면 합은 0 이 아니라 None 이다.
     형식이 깨진 칸(정수 아님 · 음수 · total 이 세 값의 합과 다름)은 malformed 로 세고 판정에 넣지 않는다.
     """
+    import run_metrics   # 갈라진 게이트 이름을 모으는 한 곳(canonical_gates) — 맨 위에서 부르면 A/B 계측기 지문 밖 파일이 함께 적재된다
     gates = {}
     sums = dict.fromkeys(HARNESS_FINDINGS, 0)
     finding_runs = malformed = 0
@@ -1992,7 +1970,7 @@ def summarize_harness(rows, review_date=None):
             if (isinstance(issues, dict) and issues
                     and all(isinstance(gate, str) and gate and (n is None or _harness_count(n)) for gate, n in issues.items())):
                 review_with += 1 if row.get("skill") in HARNESS_REVIEW_SKILLS else 0
-                for gate, n in issues.items():
+                for gate, n in run_metrics.canonical_gates(str(row.get("skill")), issues).items():
                     slot = gates.setdefault((str(row.get("skill")), gate), [0, 0, 0])
                     if n is None:
                         slot[2] += 1
@@ -3626,6 +3604,9 @@ def self_test():
            ("fz-review", "B", 10, 5, "load-bearing"), ("fz-review", "C", 9, 0, "preliminary")])
     check("Harness — findings 합은 적은 행만 · 깨진 칸은 malformed", (harness["findings"], harness["malformed"]),
           ({"runs": 10, "gpt_unique_findings": 10, "claude_unique_findings": 20, "convergent_findings": 30, "total_findings": 60}, 3))
+    alias_h = summarize_harness([{"skill": "fz-review", "gate_issues": {n: 1}} for n in ("Default-Deny", "Default-Deny violation")])
+    check("Harness — 갈라진 이름은 한 게이트로 센다", [(g["gate"], g["runs"], g["issues"]) for g in alias_h["gates"]],
+          [("Default-Deny violation", 2, 2)])
     empty_h = summarize_harness([{"skill": "fz-review"}])
     check("Harness — 기록 없음은 0 이 아니라 None", (empty_h["gates"], empty_h["findings"]),
           ([], {"runs": 0, "gpt_unique_findings": None, "claude_unique_findings": None, "convergent_findings": None, "total_findings": None}))
@@ -3659,12 +3640,6 @@ def self_test():
           (harness_review_date(guide), harness_review_date(guide_no), harness_review_date(os.path.join(base, "없음")), harness_review_date(guide_bad),
            "| fz-review | H | 1 | 2 | preliminary | 0 | 날짜 없음 |" in "\n".join(render_harness_section(no_due))),
           ("2027-01-31", None, None, None, True))
-    mq_rows = [{"run_id": "r1", "attempt": 1, "recommended": "light", "reason": "source=gate", "session_id": "s1"},
-               {"run_id": "r2", "attempt": 1, "recommended": "light", "reason": "source=gate · x", "session_id": "s1"},
-               {"run_id": "r3", "attempt": 1, "recommended": "light", "reason": "source=gate", "session_id": "s9"},
-               {"run_id": "r4", "attempt": 1, "recommended": "light", "reason": "source=gate"},
-               {"run_id": "r5", "attempt": 1, "recommended": "full", "reason": "source=gate", "session_id": "s1"},
-               {"run_id": "r6", "attempt": 1, "recommended": "light", "reason": "source=default", "session_id": "s1"}]
     check("정지 질문 유형 — 정본 머리표 넷(범위 확인 · 크기 정지 · 범위 이탈 · 마찰 정지)을 유형으로 가르고 변형 머리표는 그 밖",
           [question_type({"header": h}) for h in ("범위 확인", "크기 정지", "범위 이탈", "마찰 정지", "크기정지", " 크기 정지 ")],
           ["scope", "size_stop", "scope_exit", "friction", "other", "size_stop"])
@@ -3681,8 +3656,6 @@ def self_test():
           {"session_id": "d", "skill": "fz-code", "started_at": "2026-08-01T11:00:00Z"},
           {"skill": "fz-fix", "started_at": "2026-08-01T10:00:00Z"}, {"skill": "fz-code", "started_at": "2026-08-01T11:00:00Z"}]
     check("수정에서 구현으로 전환 — 같은 세션에서 fz-fix 다음 fz-code 만(역순 · 다른 세션 · 세션 없는 행은 세지 않는다)", fix_to_code(ft), 1)
-    check("모드 질문 대조 — 추천 light · 출처 질문 행을 물음 확인 · 물음 없음 · 판정 불가로(다른 행은 세지 않는다)",
-          mode_question_rows(mq_rows, {("r1", 1)}, {"s1"}), {"confirmed": 1, "none": 1, "undetermined": 2})
 
     # --json 경로도 실제로 실행한다 — 한 번도 안 돈 직렬화는 검증된 것이 아니다.
     args_json = argparse.Namespace(**vars(args))

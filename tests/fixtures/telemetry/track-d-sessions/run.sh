@@ -160,12 +160,9 @@ cands = lambda t: [ln for ln in t.splitlines() if "— 트랙 D 후보(" in ln] 
 root_text, root_err = render(ENTRIES, findings="root", with_err=True)
 check("root-normalized", alive and cands(root_text) == cands(text) and "NOTE findings-dir → entries/" in root_err,
       "루트 입력 = entries 입력 후보 줄 · stderr NOTE")
-# mode_gate 는 리포터를 --findings-dir 없이 부른다(env 기본값) — 그 꼴로 루트를 줘도 후보가 비지 않는다
-mg = (TREE / "scripts" / "mode_gate.py").read_text(encoding="utf-8")
-mg_call = next((ln for ln in mg.splitlines() if "reporter, \"--json\"" in ln), "")
+# 리포터를 --findings-dir 없이 불러도(env 기본값 = 루트) 후보가 비지 않는다
 env_text = render(ENTRIES, findings="env-root")
-check("mode-gate-root-default", bool(mg_call) and "--findings-dir" not in mg_call and cands(env_text) == cands(text),
-      f"mode_gate 호출 꼴(인자 없음 · FZ_FINDINGS_DIR=루트) 후보 줄 동일 — {mg_call.strip()[:80]!r}")
+check("env-root-default", alive and cands(env_text) == cands(text), "인자 없음 · FZ_FINDINGS_DIR=루트 후보 줄 동일")
 # 같은 번호가 live 와 archive 에 함께 있으면 live 가 이긴다 — archive 가 덮으면 live 묶음이 사라진다
 dup = render({("entries", "F-070", "2026-10-01", "dup-live", "", ""), ("entries", "F-071", "2026-10-02", "dup-live", "", ""),
               (".archive", "F-070", "2026-09-01", "dup-zombie", "", ""), (".archive", "F-072", "2026-09-02", "dup-zombie", "", "")})

@@ -1,176 +1,192 @@
-# Mode Gate — 무거운 경로 앞에서 light / full 을 정한다
+# 다른 눈 — 만들지 않은 쪽이 한 번 본다
 
-> Workflow(멀티 에이전트)를 띄우기 직전에 작업 크기를 잰다. 추천이 full(큼 AND 복잡)일 때만 사용자에게 묻고, 그 밖은 묻지 않고 light 로 진행한다. 언제 묻고 무엇을 보이며 무엇을 넘기는지의 정본이다. 추천 임계 숫자는 `scripts/mode_gate.py` 가 정본이다.
+> 계획 · 코드를 만든 뒤 누가 몇 번 보는지, 지적을 어떻게 닫는지, 그 실행을 어떻게 기록하는지의 정본이다. 눈의 수는 `scripts/mode_gate.py eyes` 가 정한다 — 문서에 판정 규칙을 다시 쓰지 않는다.
 
-> 신설 정당화 (DELETE/MERGE-default): 스킬마다 다르던 light 절 · 신호어 목록 네 벌 · "full 모드 강제" 세 줄 · peer-review 자동 Tier 경계를 이 모듈과 `scripts/mode_gate.py` 로 합친다. 소비 문서는 가리키기만 한다.
-
-> **Sources (last audited: 2026-11-16 — § effort 의 env `CLAUDE_EFFORT` 인용 한 줄만 공식 페이지와 대조):** code.claude.com/docs/en/env-vars
+> **Sources (last audited: 2026-12-24):** code.claude.com/docs/en/env-vars · platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices(새 컨텍스트 검증자)
 
 ## 목차
 
 - [참조 스킬](#참조-스킬)
-- [언제 묻나](#언제-묻나)
-- [신호어](#신호어)
-- [측정](#측정)
+- [흐름](#흐름)
+- [몇 명이 보나](#몇-명이-보나)
+- [브리프](#브리프)
+- [지적 닫기](#지적-닫기)
+- [깊은 실행](#깊은-실행)
 - [기록](#기록)
-- [질문 형식](#질문-형식)
-- [스킬별 light · full](#스킬별-light--full)
-- [GPT 는 모드와 독립](#gpt-는-모드와-독립)
 - [effort](#effort)
 - [사용자 결정](#사용자-결정)
-- [설계 원칙](#설계-원칙)
 
 ## 참조 스킬
 
 | 스킬 | 참조 이유 |
 |------|----------|
-| fz-plan | plan-lean2 기동 전 모드 게이트 |
-| fz-review | review-live 기동 전 모드 게이트 |
-| fz-peer-review | Gather 5.5 — Tier 1 / Tier 2 선택 |
-| fz-code | code-pair 기동 전 모드 게이트 |
-| fz-fix | code-pair 를 부를 상황에서 모드 게이트 |
-| fz-discover | discover-adversarial 기동 전 모드 게이트 |
-| fz-search · fz-pr-digest | `--deep` 명시 opt-in — 질문 없음, Workflow args 의 effort 만 |
-| fz | Phase 4 에서 사용자가 **명시로 고른** 모드만 인자로 넘긴다 — 그 밖은 각 스킬 게이트가 잰다 |
+| fz-plan | 계획을 만든 뒤 계획 눈 |
+| fz-code · fz-fix | 구현 뒤 눈 — 바로 fz-review 로 이어지면 그쪽이 맡는다 |
+| fz-review | 코드 눈 · 구조 눈 · 지적 닫기 · 재확인 |
+| fz-peer-review · fz-discover · fz-search · fz-pr-digest | `--deep` 과 워커 effort |
+| fz | 단계마다 이 흐름을 그대로 쓴다 |
 
-## 언제 묻나
+## 흐름
 
-스킬이 Workflow 를 띄우기 **직전**에 정한다. 1~3 은 측정 전에 정해지고, 걸리면 재지 않는다. 그 밖은 측정 뒤 추천으로 갈린다 — 추천 light · 측정 불가는 5, 추천 full 은 6(6 이 4 인지 판정한다). **묻는 것은 6 뿐이다.**
+1. 만드는 일은 Lead 가 끝까지 한다. 워커에게 나누지 않는다 — 사용자가 생산을 워커에 맡기라고 정했으면 그 지시가 먼저다(F-623)
+2. 다 만들면 **만들지 않은 쪽이 한 번** 본다 — GPT 를 켰으면 GPT, 못 쓰면 새 컨텍스트 Claude 다(§ 누가 보나). 둘을 겹쳐 부르지 않는다
+3. 코드가 새 타입 · 공개 표면 · 모듈 경계 · 동시성을 바꾸면 **구조 눈**을 하나 더, 2 와 동시에 띄운다
+4. 지적마다 [닫는다](#지적-닫기)
+5. 고친 줄만 한 번 더 본다 — 시험 · 문서만 바뀌었으면 다시 부르지 않는다. 새 Claude 의 재확인은 한 번이고, GPT 재확인의 상한은 `modules/cross-validation.md` § 재검증 라운드 상한이다. 그래도 남은 지적은 미해결로 보고한다
 
-1. **명시 인자** — `light` · `full` · `--solo`(= light) · `--team`(= full) · `--deep`(= full, 그 스킬의 deep 경로) · peer-review `--tier N`
-2. **`/fz` 경유** — Phase 4 에서 사용자가 **명시로 고른** 모드만 인자로 받는다. 고르지 않았으면 인자가 없고 이 스킬 게이트가 재서 정한다(Phase 3 의 SOLO/TEAM 은 모드를 정하지 않는다)
-3. **신호어** — 아래 정본 목록의 말이 요청에 있으면 light
-4. **자율 모드 또는 질문 도구를 쓸 수 없는 실행** — 질문할 사람이 없다. 추천이 full 이어도 **light 로 진행**하고 결과에 `light 로 진행 — 추천 full · {reasons} · 질문 불가({사유})` 를 남긴다. 원래 추천은 [기록](#기록) `--recommended full` 로 보존한다. GPT 선택 질문도 같은 규칙이다 — 기존 선택(off 포함)은 그대로, 선택이 없으면 config(`modules/gpt-strategy.md` § 모델·effort 선택의 exit 4 동작)
-5. **추천 light · 측정 불가** — 묻지 않고 light 로 진행하고 한 줄 통보한다: `light 로 진행 — 추천 {light | 없음(측정 불가)} · {reasons} · 위험 {risk categories | 없음}`. 측정 불가는 추천이 아니다 — "추천 light" 로 적지 않는다
-   - 섞인 범위(fz-plan) — 저장소를 정할 수 없는 경로(`.git` 없음 · 절대 루트 여럿)가 섞이면 모듈 수는 루트를 찾은 경로로 센 하한이고 `metrics.unrooted` 가 그 경로 수다(파일 수에서 별칭으로 접힌 경로도 센다). 큼인데 하한 · 새 아키텍처로 복잡을 못 채우고 그 경로가 남으면 판정 불가다 — 사유 `판정 불가` 와 추천 full 로 6 에 간다(질문할 수 없으면 4 · F-1196)
-6. **추천 full** — 질문 **전에** `python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible` 로 4 인지 본다. exit 0(PROCEED)만 자율 → 4. exit 1(ASK) · 2(측정 실패) · 3(BLOCK)은 대화형으로 보고 [질문 형식](#질문-형식)대로 묻는다. 질문 도구가 없거나 거부 · 오류 · 빈 답이면 4 와 같다
+이 흐름은 크기와 무관하게 같다. 작업이 크면 눈을 늘리지 않고 Step 을 나눈다. `light` · `full` · `--solo` · `--team`[옛 이름] 은 없어진 인자다 — 받으면 "없어진 인자 — 같은 방식으로 진행" 한 줄을 알리고 그대로 간다.
 
-⛔ 묻는 이유는 "사용자만 줄 수 있는 입력"(시간·비용 선호)이다(`modules/lead-action-default.md` Genuine-Need Pause 셋째 조건). full 은 몇 배 느리므로 그 비용을 쓸지 묻는 자리는 큼 AND 복잡일 때뿐이다(plan 은 `판정 불가` 도 — 위 5 섞인 범위) — light 를 확인받는 질문은 승인 피로만 쌓는다.
-⛔ "백그라운드 실행" 자체는 4 의 신호가 아니다 — bg 세션에서도 사용자가 답한다. 신호는 6 의 판정과 질문 도구 부재 · 거부 · 오류 · 빈 답이다.
+⛔ 눈을 줄여도 검증은 줄이지 않는다 — 빌드 · 시험 · 원장 게이트, Coverage · Negative-Result · External Feedback Gate 는 늘 그대로다.
 
-## 신호어
+## 몇 명이 보나
 
-**정본 목록**: 그냥 · 가볍게 · 단순 · 빠르게 · light · 확인해줘 · 해도 돼? · 맞아? · 한 번 봐줘
+fz-review · fz-code · fz-fix 가 같은 명령을 쓴다. 저장 없는 세션은 `{WORK_DIR}/review` 자리에 임시 폴더(`mktemp -d`)를 쓴다.
 
-- `--deep` · `--team` 이 함께 있으면 신호어는 무력하다(명시 인자가 이긴다)
-- `--seq` 단독은 신호어가 아니다(`modules/lead-action-default.md`)
-- light 는 절차 축소이지 검증 생략이 아니다 — Coverage · Negative-Result · External Feedback Gate 와 빌드 · 원장은 그대로다
+```bash
+S="${FZ_PLUGIN_ROOT}/scripts"
+# 첫 검토 — 커밋 범위를 보면 --end {끝 커밋} 을 더한다
+python3 "$S/check_review_diff.py" --write --repo {GIT_ROOT} --base {BASE} --out {WORK_DIR}/review --work-dir {WORK_DIR}
+python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
+# 고친 뒤 — 고친 것만 담은 diff
+python3 "$S/check_review_diff.py" --write-fix --repo {GIT_ROOT} --out {WORK_DIR}/review --work-dir {WORK_DIR}
+python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/fix.patch --recheck
+```
 
-## 측정
+| `eyes` | 하는 일 |
+|---|---|
+| 0 | 재확인 불요(`--recheck` 만 낸다) — 시험과 게이트만 다시 돌린다 |
+| 1 | 코드 눈 하나 |
+| 2 | 코드 눈 + 구조 눈(동시에) |
 
-`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" <하위 명령> … [--estimate <workflow>]` — stdout JSON 한 덩이. 추천 임계는 스크립트 상수가 정본이다(문서에 숫자를 다시 쓰지 않는다).
+- exit 2(측정 불가)는 2 로 낸다 — 못 잰 것을 작다고 읽지 않는다. exit 10 은 입력을 고쳐 다시 부른다. `--write-fix` 가 `files=0` 이면 고친 것이 없다 — `eyes` 를 부르지 않고 재확인을 생략한다
+- 피어 리뷰는 gather 가 뜬 diff 를 쓴다 — `review-surface.patch`, 없으면 `diff.patch`
+- 계획의 눈은 하나다(diff 가 없다). GPT 독립 플랜과 원장 검사(`verify-gates`)는 눈의 수에 넣지 않는다
+- **적는 자리와 꼴** — `눈: {eyes} — {reasons}` 한 줄과 실제로 본 눈마다 한 줄이다. 값은 `GPT` · `새 Claude — 사유` · `[검증 불능 — 사유]` 셋뿐이다(예: `- 코드 눈: 새 Claude — GPT 끔`). fz-review · fz-code 는 `scripts/check_evidence_slots.py` 가 그 수를 같은 diff 로 다시 재서 대조한다. 그 밖은 수를 대조하지 않는다 — fz-plan 은 줄이 있는지, fz-peer-review 는 GPT 없이 지적이 0건일 때 코드 눈이 끝났는지만 보고, fz-fix 는 검사가 없다
 
-| 스킬 | 하위 명령 · 입력 | 재는 자리 |
-|---|---|---|
-| fz-review | `review --diff {WORK_DIR}/review/diff.patch` | diff.patch 작성 직후 · Workflow 준비 앞 |
-| fz-peer-review | `peer --numstat {WORK_DIR}/numstat.txt --risk-json {risk.json}` | Gather Step 5.5 |
-| fz-plan | `plan --read-scope {WORK_DIR}/plan/read-scope.txt --new-arch yes\|no` (한 줄 1경로) | code-context 기록 직후 · cp 앞 |
-| fz-code | `code --steps {WORK_DIR}/plan/steps.json` (없으면 `--plan-doc` · `--no-plan`) | Phase 0.4 직후 |
-| fz-fix | `fix --files N` | code-pair 를 부르기 직전 |
-| fz-discover | `discover --complexity N` (`modules/complexity.md` 점수) | Workflow 준비 앞 |
+| 스킬 | 자리 |
+|---|---|
+| fz-review | `review/self-review.md` |
+| fz-code | 마지막 `code/step-{N}.md` — 넘겼으면 `눈: fz-review 로 넘김` |
+| fz-fix | `fix/fix-analysis.md` |
+| fz-plan | `plan/verify-result.md` — `눈: 1 — plan` · `- 계획 눈: …` |
+| fz-peer-review | `review/lead-findings.json` 의 `eyes` 배열 — 끝난 눈만 `"fresh"`(코드 눈) · `"arch"`(구조 눈) |
 
-fz-fix `--files N` 의 단위 = 이번 code-pair 한 번이 고칠 소스 파일 수다 — 테스트 파일과 커밋 수는 세지 않는다. 독립 수정 여러 갈래를 code-pair 따로 돌리면 갈래마다 재고, 나눈 근거를 `run_metrics.py` 의 `--reason` 에 남긴다(F-1021 — 갈래를 합치면 full 추천 · 나누면 셋 다 light 로 갈렸다)
+### 누가 보나
 
-결과 계약:
+부르기 직전에 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 한 줄로 가른다(줄의 뜻은 `modules/gpt-strategy.md` § 단계 실행 판정). 구조 눈은 늘 새 Claude 다 — 버그가 아니라 더 나은 구조를 보는 일이라 GPT 의 검토와 겹치지 않는다.
 
-| 결과 | exit | 대화형 | 비대화형(§ 언제 묻나 4) |
-|---|---|---|---|
-| 추천 full | 0 | 자율 판정(§ 언제 묻나 6) 뒤 묻는다 → 고른 모드로 [기록](#기록) `gate` · 빈 답 · 오류는 light | light + 통보 + [기록](#기록) `autonomous` · 추천 full 보존 |
-| 추천 light | 0 | 묻지 않고 light + 통보 → [기록](#기록) `default` | 같음 |
-| 측정 불가(git 실패 · 빈 diff) | 2 | 묻지 않고 light + "측정 불가" 통보 → [기록](#기록) `default` · 추천 `none` | 같음 |
-| 입력 오류(인자 · 파일 없음) | 10 | 입력을 고쳐 1회 재실행, 또 실패면 측정 불가와 같게 | 같음 |
+| 판정 | 코드 눈 · 계획 눈 |
+|---|---|
+| `run` · `config` | GPT — 하위 명령은 스킬이 정한다. 실패하면 한 번 더 부르고, 그래도 실패하면 새 Claude |
+| `skip`(정문 exit 18 도 같다) | 새 Claude. 그 자리에 `[GPT 미사용 — 사유]` 를 적는다 |
+| `ask` | 모델 · effort 를 묻고 `set` 한 뒤 다시 decide |
+| 정문 exit 19(라운드 거부) | 다시 부르지 않는다. `same-input` 이면 stderr 가 가리킨 직전 판정을 쓰고, 그 밖에는 미해결로 보고한다 |
 
-`--estimate` 는 full 이 더하는 Workflow 구간의 이 환경 기록 중앙값과 N 이다(`scripts/fz_telemetry_report.py` · 근사 · 20초 상한). 실패하거나 N 이 0 이면 "실측 없음" 으로 보인다.
+- 새 Claude 의 결과에는 `[외부: GPT]` 가 아니라 `[fresh-context: claude]` 를 적는다 — 같은 계열 모델이라 다른 모델의 안전망은 아니다
+- 에이전트도 띄우지 못하면 `[검증 불능 — 사유]` 를 적고 사용자에게 알린다. 본 것으로 적지 않는다
+
+## 브리프
+
+GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래를 채워 `Agent` 로 띄운다 — `model` 은 `opus`, `effort` 는 [effort](#effort), 동시 opus 3 이하. 앞 검증의 결과와 Lead 의 의견은 넣지 않는다.
+
+**코드 눈** — `subagent_type: "fz:review-correctness"`
+
+```
+이 변경을 만든 사람은 네가 아니다. 파일을 고치지 말고 발견만 보고하라.
+입력: diff {경로} · 저장소 {경로} · 요구 {파일 경로 또는 원문} · {바뀌기 전 본문 경로 — 함수를 지우거나 부르기를 멈췄으면} · {스택 스킬 요구 사항 — 있으면}
+먼저 {플러그인 루트}/gpt-skills/fz-reviewer/SKILL.md 의 규칙과 점검 기준(Project Rules · Review Criteria · Check Catalog · Context Scope)을 읽고 그대로 적용하라. 그 파일의 출력 형식은 따르지 않는다.
+프로젝트 규칙은 절 제목이 아니라 내용으로 찾고, 찾지 못한 규칙은 `[규칙 미발견: {무엇}]` 으로 적는다.
+요구를 빠뜨린 곳, 틀린 로직, 빠진 경계, 바뀐 심볼의 호출자에서 깨지는 곳을 찾아라. diff 밖의 호출자도 연다.
+삼킨 오류(빈 catch · 기본값으로 덮은 실패 · 로그만 남기고 이어 가는 곳)와, 새로 받은 입력을 옛 경로가 무시하는 곳도 찾아라.
+그다음 셋을 따로 본다 — 보안(입력 검증 · 비밀 노출 · 권한 경계), 성능(반복 안의 비싼 호출 · 불필요한 복사 · 화면 무효화 범위), 자원(닫지 않은 것 · 해제 누락 · 순환 참조 · 끝나지 않는 대기).
+지적마다: 파일:줄 · 어떤 입력에서 무엇이 잘못되는가 · 심각도 · 고치는 방법. 확인하지 못한 것은 못 했다고 적는다.
+```
+
+**구조 눈** — `subagent_type: "fz:arch-lens"`
+
+```
+이 변경을 만든 사람은 네가 아니다. 파일을 고치지 말고 발견만 보고하라.
+입력: diff {경로} · 저장소 {경로} · 요구 {파일 경로 또는 원문} · {스택 스킬 요구 사항 — 있으면}
+먼저 {플러그인 루트}/modules/review-structural-axes.md 의 § 3 · § 4 · § 6 을 읽어라.
+버그는 다른 사람이 본다. 동작은 맞다고 보고 "이 코드가 취할 수 있는 더 나은 구조"만 본다.
+새로 생긴 타입 · 인자 · 플래그 · 상태마다 하나씩 물어라:
+- 없어도 되는가. 이미 있는 것(이 저장소 · 표준 라이브러리 · 프레임워크)으로 되는가
+- 같은 일을 하는 코드가 옆에 있는가. 있으면 한 곳으로 모을 수 있는가
+- 이 책임이 여기 있어야 하는가. 부르는 쪽이 알아야 할 것이 늘었는가
+- 밖에 열린 것 가운데 안에 둘 수 있는 것이 있는가. 서로 어긋난 조합을 만들 수 있는 모양인가
+- 이름이 하는 일과 맞는가
+고치려면 변경이 커지거나 공개 표면을 건드려야 하는 지적도 빼지 말고, 그 크기를 적어라.
+지적마다: 파일:줄 · 지금 모습 · 바꾼 모습(짧은 코드) · 줄어드는 줄 수 또는 번지는 범위 · 심각도.
+```
+
+**계획 눈** — `subagent_type: "fz:plan-structure"`
+
+```
+이 계획을 세운 사람은 네가 아니다. 파일을 고치지 말고 발견만 보고하라.
+입력: 계획 {경로} · 요구 {원문 경로} · 저장소 {경로} · 읽은 범위 {plan/read-scope.txt}
+계획이 말하는 파일 · 심볼 · 호출자를 직접 열어 확인하라. 계획의 문장을 근거로 쓰지 않는다.
+1. 방향 — 요구를 만족하는 더 작은 길이 있는가. 있으면 무엇이 사라지는지 적어라
+2. 영향 — 바꾸는 심볼의 소비자 가운데 계획에 없는 것은
+3. 경계 — 실패 · 빈 값 · 순서 · 동시에 부를 때 계획이 답하지 않은 것은
+4. 검증 — Step 의 완료 검사가 그 Step 을 되돌려도 통과하는가
+5. 요구 — 맡는 Step 이 없는 요구와, 요구에 없는 Step 은
+6. 순서 — 앞 Step 만 끝난 상태에서 빌드와 뒤 Step 이 성립하는가
+지적마다: 계획의 Step · 근거 파일:줄 · 무엇이 잘못되는가 · 고친 문장.
+```
+
+## 지적 닫기
+
+지적은 규칙이 아니라 확인할 것이다 — 그 줄을 열어 맞는지 본 뒤 닫는다. 심각도와 상관없이 모든 지적을 셋 중 하나로 닫고, 눈을 적은 자리(fz-review 는 `## Lead 처분` 표)에 그 말로 적는다.
+
+| 처분 | 조건 |
+|---|---|
+| 고침 | 고친 자리 |
+| 닫음 | 지적이 틀렸다는 근거를 코드의 `파일:줄` 로 댄다 |
+| 물음 | 사용자가 정할 일 — 피한 변경의 크기(파일 수 · 줄 수)를 함께 적어 묻는다 |
+
+⛔ **"범위 밖" · "공개 표면이라서" · "변경이 커져서" 는 닫는 근거가 아니다 — 물음이다.** 지적이 맞는데 비용 때문에 안 고치는 것은 사용자의 선택이다. `scripts/check_evidence_slots.py` 가 이 사유로 닫은 행을 거부한다. 다른 티켓으로 이미 넘어간 일이면 그 티켓을 적은 `닫음` 이다. 재확인 뒤에도 못 고친 지적은 `물음` 으로 적고 보고에 미해결로 올린다.
+
+## 깊은 실행
+
+여러 에이전트를 돌리는 실행은 사용자가 `--deep` 을 말할 때만 한다. 크기로 권하거나 묻지 않는다.
+
+| 스킬 | `--deep` 이 부르는 것 |
+|---|---|
+| fz-discover | `workflows/discover-adversarial.js` |
+| fz-peer-review | `workflows/peer-review.js`(Tier 2 · 3 — `modules/peer-review-tiers.md`) |
+| fz-search · fz-pr-digest | `workflows/search-cross-verify.js` |
+
+`--deep` 이 없는 fz-plan · fz-code · fz-fix · fz-review 에서 받으면 "이 스킬에는 깊은 실행이 없다 — 같은 방식으로 진행" 을 알린다.
 
 ## 기록
 
-모드가 정해지면 그 실행을 `scripts/run_metrics.py` 로 남긴다 — 위 결과 계약의 "기록" 이 이것이다. 저장은 `${FZ_RUN_STATE:-~/.fz/runs}/<pipeline>/runs.jsonl` 한 곳이고 시도 1회가 1행이다(스킬 · 모드 · 추천 · 상태 · 실효 model · effort · 시각). 프롬프트 · 본문 · 토큰은 담지 않는다.
+실행 1회를 `scripts/run_metrics.py` 로 한 행 남긴다(저장 `${FZ_RUN_STATE:-~/.fz/runs}` · 스킬 · 방식 · 상태 · model · effort · 시각). 프롬프트 · 본문 · 토큰은 담지 않는다.
 
 | 시점 | 명령 |
 |---|---|
-| 모드가 정해진 직후 — 질문(6)으로 정했든 묻지 않는 경로(1~5)로 정했든 | `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill {스킬} --mode light\|full --recommended light\|full\|none --source arg\|fz\|signal\|autonomous\|default\|gate [--work-dir {WORK_DIR}]` |
-| 완료 보고 직전 | `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" end --skill {스킬} [--work-dir {WORK_DIR}] --status completed\|interrupted\|failed [--workflow-run-id wf_…] [--gate-issues {Gate}={N} …] [--findings gpt={N},claude={N},convergent={N}]` |
+| 스킬 첫 단계 — WORK_DIR 이 정해진 직후 | `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill {스킬} [--deep] [--work-dir {WORK_DIR}]` |
+| 완료 보고 직전 | `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" {plan\|code\|review\|peer} --work-dir {WORK_DIR}` — 마감 검사를 모두 돌린 뒤 통과면 `end` 까지 한다 |
+| 끝내지 못했을 때 · 마감 묶음이 없는 스킬 | `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" end --skill {스킬} [--work-dir {WORK_DIR}] --status completed\|interrupted\|failed` |
 
-- `mode_gate.py` 는 결과 JSON 뒤 stderr 에 이 `start` 줄을 채운 `RECORD-NEXT:` 한 줄을 낸다(F-806) — full 추천이면 고른 모드 · 질문 여부에 따라 `--mode` · `--source` 를 바꾼다
-- `--gate-issues` · `--findings` 는 리뷰 계열이 Gate 별 이슈 수와 cross-model 고유 · 일치 발견 수를 남기는 선택 인자다 — 리포터(`fz_telemetry_report.py`)가 Gate 를 10회 기록부터 neutral-candidate · load-bearing 으로 판정한다(그 전은 preliminary · experiment-log §5.4 손 기록을 대체). 없으면 그 키를 남기지 않는다(0 이 아니다)
-- `--source` 는 위 「언제 묻나」 의 순번이다 — 1 명시 인자 `arg` · 2 `/fz` 경유 `fz` · 3 신호어 `signal` · 4 자율 · 질문 도구 없음 `autonomous` · 5 추천 light · 측정 불가로 묻지 않음 `default` · 6 질문 `gate`. `default` 와 `gate` 를 나눠야 "실제로 몇 번 물었나" 를 잰다. `--recommended` 는 `mode_gate.py` 결과의 `recommend` 그대로다 — 4 로 light 진행해도 `full` 로 적는다. 게이트를 돌리지 않았거나 측정 불가(exit 2)면 `none`
-- fz-peer-review 는 `start` 를 직접 부르지 않는다 — 근거 슬롯 검사(`scripts/check_evidence_slots.py`)가 통과할 때 그 스크립트가 Tier 0 · 1 을 `light`, Tier 2 · 3 을 `full` 로 적는다(`--recommended` · `--source` 는 검사기 인자로 넘긴다). 근거를 보완해 검사기를 다시 불러도 열린 시도를 그대로 쓴다(`start --reuse-open` — 새 attempt 가 아니다 · 같은 세션이 같은 WORK_DIR 에서 `end` 전에 리뷰를 처음부터 다시 시작해도 한 실행으로 합쳐진다). 다른 세션이 열었거나 `RUN_OPEN_STALE_HOURS`(24시간) 넘게 열린 시도는 이어 쓰지 않는다 — `interrupted` 로 닫고 다음 attempt 를 연다. `end` 는 Deliver 가 끝날 때 같은 `--work-dir` 로 부른다
-- fz-fix 는 게이트(팀 에이전트 모드 0)가 모든 실행의 경로에 있지 않다 — 게이트 없이 Mode A 로 시작하면 Mode A 첫 줄에서 `--mode light --recommended none` 으로 `start` 하고(`--source` 없음), 게이트를 거쳤으면 게이트 줄에서만 `start` 한다
-- `--work-dir` 는 WORK_DIR 이 있을 때만, `start` 와 `end` 에 같은 값으로 준다(없으면 세션 단위로 묶인다). `--workflow-run-id` 는 full 경로 Workflow 결과의 `Transcript dir` 끝 `wf_…` 다(여럿이면 마지막)
-- 재개: 같은 WORK_DIR 에서 같은 스킬을 다시 `start` 하면 같은 run_id 의 다음 attempt 가 되고, `end` 없이 남은 앞 시도는 `interrupted` 1행으로 닫힌다. 같은 실행 안에서 모드를 바꿔 다시 `start` 해도(예: fz-fix Mode A 에서 팀 모드 게이트로 넘어감) 같다 — 앞 시도는 `interrupted`, 바꾼 모드는 다음 attempt
-- 완료 보고 없이 끝나면(포기 · 실패 보고 · 사용자 중단) 그 보고 직전에 `--status failed` 또는 `interrupted` 로 `end` 한다. `end` 가 끝내 불리지 않은 시도는 리포트에 「열린 채 남은 시도」로 따로 센다(완료 · 중단 · 실패 어디에도 넣지 않는다)
-- 기록 실패(쓰기 불가 · 디스크 오류)는 stderr 에 `RUN_METRICS_UNAVAILABLE <사유>` 를 남기고 exit 0 이다 — 스킬 진행을 막지 않는다. 같은 시도에 `end` 를 두 번 불러도 1행이다(두 번째는 `already ended`)
-- 일의 크기: `end` 가 작업 폴더의 `plan/steps.json` 에서 Step 수(`plan_steps`)와 겹치지 않는 쓰기 파일 수(`plan_files`)를 행에 적는다 — fz-code · fz-review 는 `start` 때 읽은 값(채택한 승인본), fz-plan 은 `end` 때 읽은 값이다. 계획이 승인한 크기이며 계획이 읽은 파일 수와 실제로 바뀐 파일 수는 재지 않는다. 파일이 없거나 못 읽으면 · 다른 스킬 · 자동으로 닫힌 행은 키가 없다(0 이 아니다)
-- 집계: `scripts/fz_telemetry_report.py` 리포트의 「실행 기록」 절(스킬 · 모드별 실행 · 완료 · 중단 · 실패 · wall 중앙값 · 열린 채 남은 시도) · 행 목록은 `--runs-json`
-- `HANDOFF` 줄이 보이면 `modules/stage-handoff.md` 대로 한다 — /fz 가 부르는 `run_metrics.py handoff` 만 그 줄을 낸다(기본 꺼짐)
-
-## 질문 형식
-
-추천이 full 일 때만(§ 언제 묻나 6) AskUserQuestion 한 번. 모드 질문 하나에 GPT 선택이 필요하면 모델 · effort 두 질문을 붙인다(합계 4 이하 — `modules/gpt-strategy.md` § 모델·effort 선택).
-
-```
-질문: {스킬} 을 full 로 할까요? 크기 {metrics 요약} · {reasons — 큼 · 복잡 두 절} · 워커 effort {effort.value}({effort.source})
-선택지:
-  1. full (Recommended) — {full 이 하는 일} · "Workflow 구간 이 환경 중앙 {estimate.wall_median_min}분(N={estimate.n}, 근사)"
-  2. light — {light 가 하는 일}
-```
-
-- 머리표: 모드 — 질문 도구의 header 칸에 이 글자 그대로 쓴다(붙인 GPT 질문은 제 머리표를 쓴다). 리포터(`scripts/fz_telemetry_report.py` § 10 질문)가 이 머리표로 모드 질문을 센다
-- 추천 light · 측정 불가는 묻지 않는다 — 통보 형식은 § 언제 묻나 5
-- peer-review 는 위험 카테고리(`risk.json` categories)를 질문에 보인다 — 위험한 PR 을 가볍게 보내는 선택이 보이게
-- `effort.override` 가 있으면 "CLAUDE_CODE_EFFORT_LEVEL={override} 설정됨 — 워커의 실제 effort 는 transcript 로 확인" 을 덧붙인다
-
-## 스킬별 light · full
-
-light 는 새 모드가 아니라 각 스킬이 이미 가진 **Workflow 없는 Lead 경로**다.
-
-| 스킬 | light | full |
-|---|---|---|
-| fz-plan | Phase 1 을 Lead 가 수행 → Phase 2 · 3 · 원장 그대로 | `workflows/plan-lean2.js` |
-| fz-review | Phase 5 Lead 3중 검증(GPT review · 5.5 validate 포함) | `workflows/review-live.js` |
-| fz-peer-review | Tier 1 (`--tier 0` 은 명시할 때만 — GPT 없음) | Tier 2 · `--deep` 은 Tier 3 |
-| fz-code | Lead 가 Step 마다 직접 구현(세션 위임 규율이 있으면 Step 수행은 워커 — fz-code light 절 · F-623) · Step 마다 빌드 · 원장 게이트 | `workflows/code-pair.js` `mode:'full'` Step 마다 |
-| fz-fix | Lead 직접 수정 | `workflows/code-pair.js` `mode:'light'` (code-pair 의 내부 인자 이름이다 — 모드 이름과 별개) |
-| fz-discover | Lead 탐색 | `workflows/discover-adversarial.js` |
-
-## GPT 는 모드와 독립
-
-- GPT 를 켠 세션이면 light · full 이 **같은** GPT 단계를 갖는다. 실행 조건은 모드가 아니라 GPT 사용 여부다
-- 끈 세션(`off`) · CLI 미설치면 두 모드 모두 `[GPT 미사용 — 사유]` 를 남기고 이어간다 — 정본 `modules/gpt-strategy.md` § GPT 미사용
-- 단계마다 실행 여부는 직전 `gpt-choice.sh decide` 한 줄이 정한다 — 켬이면 필수 · 명시 플래그 구분은 `modules/gpt-strategy.md` § 단계 실행 판정. fz-fix 의 GPT check 는 켬이면 필수(플래그 없음 — 2026-11-01)이고, fz-discover 의 `--deep` GPT verify 는 명시 플래그라 두 모드에서 같다
+- 마감 줄 끝의 `— 보고에 옮긴다` 는 마감을 막지 않지만 완료 보고에 옮긴다 — 사람이 볼 게이트(MANUAL)만 남은 원장과, 새 Claude 가 심볼 도구를 쓰지 않은 실행이다
+- fz-peer-review 의 `start` 는 근거 슬롯 검사(`scripts/check_evidence_slots.py`)가 대신 부른다
+- `--work-dir` 는 `start` 와 `end` 에 같은 값으로 준다. 같은 WORK_DIR 에서 다시 `start` 하면 다음 attempt 가 되고, 끝나지 않은 앞 시도는 `interrupted` 로 닫힌다
+- 리뷰 계열은 `end` 에 `--gate-issues {Gate}={N}` · `--findings gpt={N},claude={N},convergent={N}` 을 더한다 — 돌지 않은 Gate 는 `=-`, 재지 않은 것은 적지 않는다(0 이 아니다). `stage_close.py` 는 `--` 뒤의 인자를 그대로 넘긴다
+- 기록 실패는 stderr `RUN_METRICS_UNAVAILABLE` 와 exit 0 이다 — 스킬을 막지 않는다. 행 키 · 집계 · 인계(`HANDOFF`)의 뜻은 스크립트 머리말과 `modules/stage-handoff.md` 가 정본이다
 
 ## effort
 
-- Workflow 를 부르는 모든 곳의 args 에 `effort` = `mode_gate.py lead-effort` 의 `effort.value` 를 넣는다. `value` 가 null 이면 넣지 않는다(워크플로 미지정 = `'xhigh'`)
-- 출처 순서: 세션 id 에 묶인 transcript 의 최신 assistant `effort` → env `CLAUDE_EFFORT`. 둘이 다르면 transcript 를 쓰고 결과 `note` 에 남는다
-- ⛔ effort 는 늘 명시로 넘긴다(`guides/skill-authoring.md` §12) — 다른 모델의 워커는 세션 값을 물려받지 않는다. 직접 띄운 Agent 의 순서: `CLAUDE_CODE_EFFORT_LEVEL`(결과 `override`) → 호출 인자 → 정의 → 띄운 쪽 → `CLAUDE_CODE_SUBAGENT_EFFORT`
-- Workflow `opts.effort` 는 세션 값을 이긴다(실측 1회 · 그 밖의 겹침은 미측정). 근거: `guides/skill-testing.md`
-- 한계: Lead 와 워커의 모델이 다르면 같은 수준 이름이 같은 사고량은 아니다(`guides/model-guide.md`). env `CLAUDE_EFFORT` 는 Bash 도구 서브프로세스 · 훅 명령이 시작될 때의 effort 설정값이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]. transcript 를 1순위로 두는 이유는 그것이 그 턴에 실제로 기록된 effort 이고 env 는 설정값이기 때문이다(둘이 다르면 transcript 를 쓴다)
-- Lead 를 `xhigh` 아래로 내리면 워커도 내려간다. `experiment-log.md` §5.8 ⑥ 에 `high` 가 plan 에서 major 손실을 낸 기록이 있다
+- 띄우는 콜마다 `effort` = `mode_gate.py lead-effort` 의 `effort.value` 를 넣는다(`eyes` 출력에도 있다). `value` 가 null 이면 넣지 않는다
+- 출처 순서: 세션 transcript 의 최신 assistant `effort` → env `CLAUDE_EFFORT`. 둘이 다르면 transcript 다 — 그 턴에 실제로 기록된 값이기 때문이다. env 는 명령이 시작될 때의 설정값이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]
+- ⛔ 늘 명시로 넘긴다(`guides/skill-authoring.md` §12) — 다른 모델의 워커는 세션 값을 물려받지 않는다. 직접 띄운 Agent 의 순서: `CLAUDE_CODE_EFFORT_LEVEL`(결과 `override`) → 호출 인자 → 정의 → 띄운 쪽 → `CLAUDE_CODE_SUBAGENT_EFFORT`. Workflow `opts.effort` 는 세션 값을 이긴다(실측 1회 — `guides/skill-testing.md`)
+- 모델이 다르면 같은 수준 이름이 같은 사고량은 아니다(`guides/model-guide.md`)
 
 ## 사용자 결정
 
-2026-10-19 사용자 결정으로 아래가 이전 규칙을 갈음한다.
-
-| 결정 | 갈음한 것 |
-|---|---|
-| 무거운 경로 앞에서 **매번** 묻고 Lead 가 크기로 추천한다 | 직접 호출은 Lead 판단으로 Workflow · 비용은 통보(2026-09 선택) |
-| GPT 는 light · full 에 같다 · 사용자가 끌 수 있다 | light 는 GPT 를 부르지 않는다 |
-| 워커 effort = Lead 세션 effort | 워크플로 콜마다 `xhigh` 고정 |
-| 품질은 현재 effort 로 담보 · 기본값 전환 검증은 실행 스모크 | 기본값 전환 전 사전등록 짝 측정(`experiment-log.md` 재등록 행) |
-
-2026-11-12 사용자 결정으로 아래가 위 첫 행과 2026-10-19 의 추천 결합을 갈음한다. 근거는 full 이 몇 배 느린데 품질 차이가 작았다는 사용 경험과, 질문 대부분이 light 확인이었다는 실측이다.
-
-| 결정 | 갈음한 것 |
-|---|---|
-| 추천이 full 일 때만 묻는다 · 추천 light · 측정 불가는 묻지 않고 light + 통보 | 무거운 경로 앞에서 매번 묻는다 |
-| full 추천 = 큼 AND 복잡(review · peer · plan · code — 숫자 정본 `scripts/mode_gate.py`) | 한 조건만 넘어도 full 추천(OR) |
-| 질문할 사람이 없으면 추천 full 이어도 light · 원래 추천은 기록에 보존 | 질문 불가면 추천 모드 그대로 진행 |
-| `/fz` 는 사용자가 명시로 고른 모드만 넘긴다 — 그 밖은 스킬 게이트가 잰다 | Phase 4 에서 고른(추천 포함) 모드를 인자로 넘긴다 |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 — 무거운 경로를 띄우는 스킬이 그 직전에 Read
-- 숫자는 `scripts/mode_gate.py`, 계약은 이 모듈 — 둘을 섞지 않는다
-- full 추천은 질문이다 — 임계는 실사용으로 고친다(run_metrics `default` · `gate` 행이 묻지 않은 수와 물은 수를 잰다)
-- 500줄 이하 유지
+| 날짜 | 결정 | 갈음한 것 |
+|---|---|---|
+| 2026-12-24 | 방식을 하나로 한다 — light · full[옛 이름] 을 나누지 않고, 크기로 묻지 않는다 | 추천이 full 일 때만 묻는다(2026-11-12) |
+| 2026-12-24 | GPT 를 끈 세션에서도 새 Claude 한 명이 본다 | 끈 세션은 대체 검증을 더하지 않는다(2026-10-19) |
+| 2026-12-24 | fz-code 뒤에 fz-review 가 이어지면 검증은 fz-review 한 번이다 · 시험과 문서만 바뀐 수정은 다시 검증하지 않는다 | 구현 끝과 리뷰에서 각각 검증 |
+| 2026-12-24 | 깊은 실행은 요청할 때만 한다 | 크기 · 위험으로 권한다 |
+| 2026-10-19 | 워커 effort = Lead 세션 effort · 사용자가 GPT 를 끌 수 있다 | 콜마다 `xhigh` 고정 |

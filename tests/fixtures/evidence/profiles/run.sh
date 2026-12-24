@@ -13,15 +13,15 @@
 #                                          (구현 · 리뷰 스킬의 기록 — 워커 심볼 도구 점검이 이 기록으로 미사용 환경과 배선 고장을 가른다)
 #   toolstate-tail-cli                     tools.md 첫 줄의 선택 도구 꼬리 — 꼬리 붙은 줄 → exit 0 · 꼬리 없는 줄 · 둘째 줄의 꼬리 → exit 1
 #   tail-seq                               seq 목록✗ 만 있으면 빠지는 단계를 붙이지 않는다(표로 대신한다) → exit 0 · seq 때문에 붙이면 → exit 1
-#   tail-pr-review                         pr-review 목록✗ + 빠지는 단계 → exit 0 · 빠지는 단계 없이 → exit 1
+#   tail-pr-review                         옛 기록의 pr-review 칸은 세지 않는다 — ✗ 여도 빠지는 단계 없이 → exit 0 · 그 칸 때문에 붙이면 → exit 1
 #   tail-stack-skills                      스택 스킬 이름 목록 → exit 0 · `없음` → exit 0 · 빈 값 → exit 1
 #   tail-old-format                        옛 꼬리(context7 · sc 뿐) → exit 1 · 메시지가 새 꼬리로 다시 적게 한다
-#   tail-missing-seq · tail-missing-pr-review · tail-missing-stack
-#                                          다른 토큰은 다 있고 그 토큰 하나만 빠진 줄 → exit 1(토큰이 선택 사항이 되면 FAIL)
+#   tail-missing-seq · tail-missing-stack  다른 토큰은 다 있고 그 토큰 하나만 빠진 줄 → exit 1(토큰이 선택 사항이 되면 FAIL)
+#   tail-no-pr-review                      지금 꼴(pr-review 칸 없음) → exit 0
 #   toolstate-skill-notice                frontmatter allowed-tools 에 선택 도구(Serena · context7 · sequential-thinking)가 있는
 #                                          스킬마다 `선택 도구 상태` 줄이 형식 모듈 경로를 같이 적고, 꼬리 문법은 그 모듈 한 곳에만 있다
 #                                          (다른 modules · SKILL.md 에 사본이 있으면 FAIL)
-#   toolstate-format-copy-partial         꼬리 문법 토큰 다섯 가운데 하나만 · 뒷부분(seq · pr-review · 스택 스킬)만 베낀 사본도
+#   toolstate-format-copy-partial         꼬리 문법 토큰 넷 가운데 하나만 · 뒷부분(seq · 스택 스킬)만 베낀 사본도
 #                                          정본 밖 modules · SKILL.md 에서 형식사본으로 잡고 정본 자리는 잡지 않는다
 # exit: 0 통과 · 1 단언 실패 · 3 준비 실패
 set -uo pipefail
@@ -86,8 +86,8 @@ r=$(tl seq-table "$U · $C · seq 목록✗ · pr-review 목록✓ · 스택 스
 r=$(tl seq-skip "$U · $C · seq 목록✗ · pr-review 목록✓ · 스택 스킬 없음 — 빠지는 단계: 단계별 분해"); [ "$r" = 1 ] || fail="$fail skip=$r"
 cell tail-seq "$fail"
 fail=""
-r=$(tl pr-skip "$U · $C · seq 목록✓ · pr-review 목록✗ · 스택 스킬 없음 — 빠지는 단계: 리뷰 병렬 4·5"); [ "$r" = 0 ] || fail="$fail skip=$r($(why pr-skip))"
-r=$(tl pr-noskip "$U · $C · seq 목록✓ · pr-review 목록✗ · 스택 스킬 없음"); [ "$r" = 1 ] || fail="$fail noskip=$r"
+r=$(tl pr-skip "$U · $C · seq 목록✓ · pr-review 목록✗ · 스택 스킬 없음 — 빠지는 단계: 리뷰 병렬 4·5"); [ "$r" = 1 ] || fail="$fail skip=$r"
+r=$(tl pr-noskip "$U · $C · seq 목록✓ · pr-review 목록✗ · 스택 스킬 없음"); [ "$r" = 0 ] || fail="$fail noskip=$r($(why pr-noskip))"
 cell tail-pr-review "$fail"
 fail=""
 r=$(tl stack-names "$U · $C · seq 목록✓ · pr-review 목록✓ · 스택 스킬 lang-kit:lang-kit-guide, web-kit:web-kit-review"); [ "$r" = 0 ] || fail="$fail names=$r($(why stack-names))"
@@ -98,7 +98,7 @@ cell tail-stack-skills "$fail"
 r=$(tl old-tail "$U · context7 목록✗ · sc 목록✓ — 빠지는 단계: 라이브러리 문서 조회")
 { [ "$r" = 1 ] && grep -q '새 꼬리로 다시 적는다' "$T/out.old-tail"; } && cell tail-old-format "" || cell tail-old-format " exit=$r($(why old-tail))"
 r=$(tl miss-seq "$U · $C · pr-review 목록✓ · 스택 스킬 없음"); [ "$r" = 1 ] && cell tail-missing-seq "" || cell tail-missing-seq " exit=$r"
-r=$(tl miss-pr "$U · $C · seq 목록✓ · 스택 스킬 없음"); [ "$r" = 1 ] && cell tail-missing-pr-review "" || cell tail-missing-pr-review " exit=$r"
+r=$(tl miss-pr "$U · $C · seq 목록✓ · 스택 스킬 없음"); [ "$r" = 0 ] && cell tail-no-pr-review "" || cell tail-no-pr-review " exit=$r($(why miss-pr))"
 r=$(tl miss-stack "$U · $C · seq 목록✓ · pr-review 목록✓"); [ "$r" = 1 ] && cell tail-missing-stack "" || cell tail-missing-stack " exit=$r"
 
 FMT="modules/tool-status.md"
@@ -108,9 +108,9 @@ for f in "$ROOT"/skills/*/SKILL.md; do
   n=$((n + 1))
   grep -F '선택 도구 상태' "$f" | grep -qF "$FMT" || miss="$miss $(basename "$(dirname "$f")")"
 done
-grep -qF 'context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · pr-review 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' "$ROOT/$FMT" || miss="$miss $FMT(꼬리 문법 없음)"
+grep -qF 'context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' "$ROOT/$FMT" || miss="$miss $FMT(꼬리 문법 없음)"
 # 꼬리 문법 토큰 — 공통 앞부분(context7 · sc)만 찾으면 뒷부분만 떼어 베낀 사본이 빠지므로 토큰마다 따로 찾는다
-TOK=('context7 목록✓|목록✗' 'sc 목록✓|목록✗' 'seq 목록✓|목록✗' 'pr-review 목록✓|목록✗' '스택 스킬 <이름, …>|없음')
+TOK=('context7 목록✓|목록✗' 'sc 목록✓|목록✗' 'seq 목록✓|목록✗' '스택 스킬 <이름, …>|없음')
 copies() {   # $1 트리 → 정본($FMT) 밖 modules · SKILL.md 가운데 꼬리 문법 토큰을 하나라도 품은 파일마다 ` 형식사본:<트리 기준 경로>`
   local f t
   for f in "$1"/modules/*.md "$1"/skills/*/SKILL.md; do
@@ -125,18 +125,17 @@ miss="$miss$(copies "$ROOT")"
 if [ "$n" -gt 0 ] && [ -z "$miss" ]; then echo "PASS  toolstate-skill-notice  (스킬 $n)"
 else echo "FAIL  toolstate-skill-notice  — 선택 도구 스킬 $n · 고지 줄(형식 $FMT)이 없다:$miss"; rc=1; fi
 
-# 토큰 부분집합(하나씩 다섯 · 뒷부분 연속 · 전체) × 위치(modules · skills · 정본 자리) — 정본 밖 두 곳만 사본으로 센다
+# 토큰 부분집합(하나씩 넷 · 뒷부분 연속 · 전체) × 위치(modules · skills · 정본 자리) — 정본 밖 두 곳만 사본으로 센다
 fail=""
 want=" 형식사본:modules/x.md 형식사본:skills/s/SKILL.md"
-for k in c7 sc seq pr stack back full none; do
+for k in c7 sc seq stack back full none; do
   case "$k" in
     c7) s='context7 목록✓|목록✗' ;;
     sc) s='sc 목록✓|목록✗' ;;
     seq) s='seq 목록✓|목록✗' ;;
-    pr) s='pr-review 목록✓|목록✗' ;;
     stack) s='스택 스킬 <이름, …>|없음' ;;
-    back) s='seq 목록✓|목록✗ · pr-review 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' ;;
-    full) s='context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · pr-review 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' ;;
+    back) s='seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' ;;
+    full) s='context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' ;;
     none) s="선택 도구 상태 — 형식은 $FMT" ;;   # 대조군 — 형식 모듈 경로만 적은 고지 줄은 사본이 아니다
   esac
   rm -rf "$T/fmt" && mkdir -p "$T/fmt/modules" "$T/fmt/skills/s" || exit 3

@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""stage_close.py — 단계 마감 검사를 한 번에 돌리고, 모두 통과하면 실행 기록을 닫는다.
+
+  stage_close.py plan|code|review|peer --work-dir W [--root 대상 레포(plan 만)] [-- run_metrics end 에 넘길 인자…]
+
+검사마다 자식의 출력 뒤에 한 줄을 낸다: `CLOSE <칸> rc=<N>` · 입력이 없어 돌지 않은 칸은 `CLOSE <칸> SKIP — <사유>`(통과 아님 — 완료 보고에
+옮긴다). 끝줄은 `STAGE-CLOSE <단계> pass|fail|unrun`.
+둘은 줄에 적되 마감을 막지 않는다(`— 보고에 옮긴다` 가 붙는다): ① 남은 원장 게이트가 모두 사람이 볼 MANUAL 이다 ② 새 Claude 가 심볼 도구를 쓰지 않았다(rc 1) — 이미
+끝난 워커라 고칠 수 없고, 문서만 본 실행이면 정상이다(modules/symbol-tools-audit.md). 막으면 거짓 기록을 적어야만 닫힌다.
+리뷰를 닫을 때 구조 눈이 본 실행이면 그 지적의 처분 수를 `adoption_record.py`(층 structure-eye)에 남긴다 — 구조 눈이 값을 하는지 나중에 재는 자료다.
+exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 위반이 있다 · 2 = 판정하지 못한 칸이 있거나 `run_metrics.py end` 가 실패했다(⛔ 통과 아님) — 1 · 2 면 기록을 닫지 않는다.
+원장을 바꾸는 호출(`gate_check.py --set-state` 등)과 화면 산출물(`render_review.py`)은 여기서 부르지 않는다 — 부르는 스킬이 한다.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import check_evidence_slots as slots  # noqa: E402 — 눈 줄의 문법은 그 검사와 한 벌이다
+import fz_readers  # noqa: E402
+import gate_check  # noqa: E402
+
+SKILL = {"plan": "fz-plan", "code": "fz-code", "review": "fz-review", "peer": "fz-peer-review"}
+# 새 Claude 가 본 눈(modules/mode-gate.md § 몇 명이 보나) — 그 에이전트가 심볼 도구를 실제로 썼는지 잰다
+CLAUDE_EYE = {"코드 눈": "fz:review-correctness", "구조 눈": "fz:arch-lens", "계획 눈": "fz:plan-structure"}
+PEER_EYE = {"fresh": "코드 눈", "arch": "구조 눈"}   # 피어 리뷰는 `review/lead-findings.json` 의 `eyes` 에 끝난 눈을 적는다
+CHILD_TIMEOUT = 600
+
+
+def newest_plan(w):
+    final = os.path.join(w, "plan", "plan-final.md")
+    if os.path.isfile(final):
+        return final
+    num = lambda p: int(re.search(r"plan-v(\d+)\.md$", p).group(1))   # noqa: E731
+    docs = [p for p in glob.glob(os.path.join(w, "plan", "plan-v*.md")) if re.search(r"plan-v\d+\.md$", p)]
+    return max(docs, key=num) if docs else final
+
+
+def text_of(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def checks(stage, w, root, session):
+    """(칸 이름, 명령 인자 목록 | None, 건너뛴 사유) 목록. 있어야 하는 입력이 없으면 건너뛰지 않고 자식이 제 말로 거부하게 둔다."""
+    p = lambda *a: os.path.join(w, *a)   # noqa: E731
+    out = []
+
+    def ledger():
+        led = p("gates", "plan.md")
+        out.append(("ledger", ["gate_check.py", "--status", led], "") if os.path.isfile(led) else ("ledger", None, "원장이 없다"))
+
+    def symbols(seen):
+        for eye in seen:
+            out.append((f"symbols:{eye}", ["fz_wf_metrics.py", "--mcp-audit", "--direct", "--only-agent", CLAUDE_EYE[eye], "--session", f"{session[:8]}*",
+                                          "--tools-md", p("evidence", "tools.md")], ""))
+
+    def eyes(doc):
+        symbols(k for k, who in slots.eye_rows(fz_readers.outside_fences(text_of(doc))).items() if who == "새 Claude")
+
+    if stage == "peer":
+        syn = p("synthesized-issues.json")
+        out += [("synthesized", ["check_synthesized.py", syn], ""), ("symptom", ["check_symptom_anchor.py", syn], ""),
+                ("worthy", ["check_comment_worthy.py", p("review.json")], ""), ("test-run", ["check_evidence_slots.py", w, "--test-run"], "")]
+        symbols(PEER_EYE[k] for k in peer_eyes(w))
+        return out
+    out.append(("evidence", ["check_evidence_slots.py", "--profile", stage, w], ""))
+    if stage == "plan":
+        doc, steps, eye = newest_plan(w), p("plan", "steps.json"), p("plan", "verify-result.md")
+        out += [("lang", ["check_evidence_slots.py", "--lang-cover", w], ""),
+                ("integrity", ["plan_integrity_check.py", "--plan-doc", doc] + (["--root", root] if root else []), ""),
+                ("steps", ["plan_integrity_check.py", steps], "") if os.path.isfile(steps) else ("steps", None, "plan/steps.json 이 없다(원장을 만들지 않은 계획)"),
+                ("eye", ["check_evidence_slots.py", "--plan-eye", eye], "")]
+        eyes(eye)
+    elif stage == "code":
+        num = lambda f: [int(x) for x in re.findall(r"\d+", os.path.basename(f))]   # noqa: E731 — step-10 은 step-2 뒤다
+        steps = sorted(glob.glob(p("code", "step-*.md")), key=num) or [p("code", "step-1.md")]   # 하나도 없으면 자식이 '파일 없음' 으로 2 를 낸다
+        diff = p("review", "diff.patch")   # fz-code 8.5 가 눈의 수를 잰 diff
+        for s in steps:
+            name = os.path.basename(s)[:-3]
+            eye = ["--need-eye"] + (["--diff", diff] if os.path.isfile(diff) else []) if s == steps[-1] else []
+            out.append((name, ["check_evidence_slots.py", "--step-artifact", s] + eye, ""))
+        eyes(steps[-1])   # 만들지 않은 쪽이 봤는지는 마지막 Step 에 적는다(fz-code 8.5)
+    else:
+        doc = p("review", "self-review.md")
+        out += [("artifact", ["check_evidence_slots.py", w, "--review-artifact", doc], ""), ("handoff", ["check_unmeasured_handoff.py", doc], "")]
+        eyes(doc)
+    ledger()
+    return out
+
+
+def call(argv):
+    try:
+        r = subprocess.run([sys.executable, "-B", os.path.join(HERE, argv[0]), *argv[1:]], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=CHILD_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 2, f"{type(e).__name__}: {e}"
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def peer_eyes(w):
+    """피어 리뷰에서 끝까지 본 새 Claude 눈 — `review/lead-findings.json` 의 `eyes` 배열(`fresh` · `arch`)."""
+    try:
+        got = json.loads(text_of(os.path.join(w, "review", "lead-findings.json"))).get("eyes") or []
+    except (ValueError, AttributeError):
+        return []
+    return [k for k in PEER_EYE if k in got]
+
+
+def manual_only(text, w):
+    """`gate_check.py --status` 가 미충족으로 낸 게이트가 모두 MANUAL 이면 그 id 들 · CHECK 나 도구 부재가 하나라도 섞였으면 []."""
+    ids = re.findall(r"^  (\S+)$", text.partition("\nUNMET: ")[2], re.M)
+    try:
+        manual = {g.id for g in gate_check.load(Path(w, "gates", "plan.md")).gates if g.is_manual}
+    except (OSError, ValueError, gate_check.LedgerError):
+        return []
+    return ids if set(ids) <= manual else []
+
+
+def structure_eye(w):
+    """구조 눈(새 Claude)이 본 실행의 처분 수 → (adoption_record 인자 | None, 못 센 사유). `## Lead 처분` 절에서 id 가 S 로 시작하는 행을 센다."""
+    text = fz_readers.outside_fences(text_of(os.path.join(w, "review", "self-review.md")))
+    if slots.eye_rows(text).get("구조 눈") != "새 Claude":
+        return None, ""
+    rows = re.findall(r"^\|\s*([^|]*?)\s*\|[^|]*\|\s*(고침|닫음|물음)", slots.md_section(text, slots.LEAD_HEAD) or "", re.M)
+    odd = [i for i, _ in rows if not re.fullmatch(r"[A-Z]+\d+", i)]
+    if odd:   # 0 건과 못 센 것을 같은 값으로 남기지 않는다
+        return None, f"id 가 `C1` · `S1` · `L1` 꼴이 아니라 누구 지적인지 모른다 — {', '.join(odd[:3])}"
+    got = [d for i, d in rows if i.startswith("S")]
+    n = {k: got.count(k) for k in ("고침", "물음", "닫음")}
+    # ponytail: round 는 기본값 1 — 같은 작업 폴더의 두 번째 리뷰는 앞 행을 갈음한다(다시 닫아도 두 번 세지 않는 쪽을 골랐다)
+    return ["adoption_record.py", "add", "--work-dir", w, "--layer", "structure-eye", "--raised", str(len(got)), "--adopted", str(n["고침"]),
+            "--partial", str(n["물음"]), "--rejected", str(n["닫음"]), "--source", "review/self-review.md"], ""
+
+
+def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
+    rcs = []
+    for name, argv, why in checks(stage, w, root, session):
+        if argv is None:
+            out(f"CLOSE {name} SKIP — {why}")
+            continue
+        rc, text = run(argv)
+        if text:
+            out(text)
+        note = ""
+        if rc == 1 and name == "ledger" and manual_only(text, w):
+            note = f"사람이 볼 게이트만 남았다({', '.join(manual_only(text, w))})"
+        elif name.startswith("symbols:") and (rc == 1 or rc == 0 and re.search(r"앞선 직접 호출\S*[^\n]* serena 0 ", text)):
+            note = "심볼 도구를 쓰지 않은 눈이다" if rc else "앞서 띄운 같은 눈은 심볼 도구를 쓰지 않았다"
+        if not note:
+            rcs.append(rc)
+        out(f"CLOSE {name} rc={rc}" + (f" — {note} · 보고에 옮긴다" if note else ""))
+    verdict = "unrun" if any(r not in (0, 1) for r in rcs) or not rcs else "fail" if any(rcs) else "pass"
+    if verdict == "pass":
+        eye, why = structure_eye(w) if stage == "review" else (None, "")
+        if eye:
+            rc, text = run(eye)
+            out(text)
+            why = f"rc={rc}" if rc else ""
+        if why:
+            out(f"CLOSE adoption 기록 없음 — {why} · 보고에 옮긴다")
+        rc, text = run(["run_metrics.py", "end", "--skill", SKILL[stage], "--work-dir", w, "--status", "completed", *end_args])
+        out(text)
+        if rc:   # 인자 오류 — 검사는 통과했지만 실행 기록이 열린 채다
+            out(f"CLOSE end rc={rc}")
+            verdict = "unrun"
+        elif "RUN_METRICS_UNAVAILABLE" in text:
+            out("CLOSE end 기록 불가 — 저장소에 쓰지 못했다 · 보고에 옮긴다")
+    out(f"STAGE-CLOSE {stage} {verdict}" + ("" if verdict == "pass" else " — 기록을 닫지 않았다(고친 뒤 다시 부른다)"))
+    return {"pass": 0, "fail": 1, "unrun": 2}[verdict]
+
+
+def self_test() -> int:
+    import tempfile
+    rows = []
+
+    def case(name, ok, got=None):
+        rows.append(bool(ok))
+        print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f" — {got}"))
+
+    with tempfile.TemporaryDirectory() as t:
+        for d in ("plan", "code", "review", "gates", "evidence"):
+            os.makedirs(os.path.join(t, d))
+
+        def put(rel, s="x\n"):
+            open(os.path.join(t, rel), "w", encoding="utf-8").write(s)
+
+        def go(stage, rcs=None, texts=None, **kw):
+            seen, lines = [], []
+
+            def fake(argv):
+                seen.append(argv)
+                key = next((k for k in (rcs or {}) if k in " ".join(argv)), None)
+                return (rcs or {}).get(key, 0), (texts or {}).get(key, "")
+            return close(stage, t, run=fake, out=lines.append, session="abcdef1234", **kw), seen, "\n".join(lines)
+
+        rc, seen, text = go("review")
+        ended = lambda s: [a for a in s if a[:2] == ["run_metrics.py", "end"]]   # noqa: E731
+        case("pass-ends-run", rc == 0 and len(ended(seen)) == 1 and seen[-1][3] == "fz-review" and "STAGE-CLOSE review pass" in text, (rc, seen, text))
+        case("skip-is-shown", "CLOSE ledger SKIP — " in text, text)
+        got = {k: go("review", {"--review-artifact": k})[0] for k in (1, 2, 3, 127, -9)}
+        case("child-rc-not-folded", got == {1: 1, 2: 2, 3: 2, 127: 2, -9: 2}, got)
+        rc, seen, _ = go("review", {"--review-artifact": 1, "handoff": 2})
+        case("unrun-beats-fail · no-end", rc == 2 and not ended(seen), (rc, seen))
+        case("fail-still-runs-the-rest", any("check_unmeasured_handoff.py" in a[0] for a in go("review", {"--review-artifact": 1})[1]))
+        rc, seen, _ = go("review", end_args=["--gate-issues", "4-K=2"])
+        case("end-args-forwarded", seen[-1][-2:] == ["--gate-issues", "4-K=2"], seen[-1])
+        case("no-structure-eye-no-row", not any(a[0] == "adoption_record.py" for a in seen))
+        rc, seen, text = go("review", {"end --skill": 2})
+        case("end-failure-is-not-closed", rc == 2 and "CLOSE end rc=2" in text and "STAGE-CLOSE review unrun" in text, (rc, text))
+        rc, _, text = go("review", {"end --skill": 0}, {"end --skill": "RUN_METRICS_UNAVAILABLE x"})
+        case("record-unavailable-is-said", rc == 0 and "기록 불가" in text, text)
+        put("review/self-review.md", "눈: 2 — x\n- 코드 눈: GPT\n- 구조 눈: 새 Claude\n## 다른 표\n| S9 | x | 고침 | |\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n"
+            "| C1 | 정확성 | 고침 | a.py:1 |\n| S1 | 구조 | 고침 | b.py:2 |\n| S2 | 구조 | 물음 — 3줄 | |\n| S3 | 구조 | 닫음 b.py:3 | |\n| S4 | 구조 | 고침 | |\n")
+        put("gates/plan.md")
+        _, seen, text = go("review")
+        agents = [a[a.index("--only-agent") + 1] for a in seen if "--only-agent" in a]
+        rec = [a for a in seen if a[0] == "adoption_record.py"]
+        case("structure-eye-adoption", len(rec) == 1 and [rec[0][i] for i in (7, 9, 11, 13)] == ["4", "2", "1", "1"], rec)
+        real = call(rec[0]) if rec else (9, "")   # 진짜 기록기가 그 인자를 받는다
+        case("structure-eye-accepted-by-recorder", real[0] == 0 and "structure-eye raised=4 adopted=2 partial=1 rejected=1" in real[1], real)
+        case("fail-writes-no-adoption", not any(a[0] == "adoption_record.py" for a in go("review", {"--review-artifact": 1})[1]))
+        case("claude-eye-audited · ledger", agents == ["fz:arch-lens"] and "SKIP" not in text, (agents, text))
+        rc, seen, text = go("review", {"--only-agent": 1})
+        case("no-symbol-calls-warns-not-blocks", rc == 0 and len(ended(seen)) == 1 and "보고에 옮긴다" in text, (rc, text))
+        case("symbol-audit-unrun-blocks", go("review", {"--only-agent": 2})[0] == 2)
+        old = lambda n: go("review", {"--only-agent": 0}, {"--only-agent": f"  앞선 직접 호출(정보 — 판정하지 않는다): agent-a.jsonl serena {n} · 성공 {n}"})[2]   # noqa: E731
+        case("earlier-eye-without-symbols-is-said", "앞서 띄운 같은 눈" in old(0) and "앞서 띄운 같은 눈" not in old(10), old(0))
+        put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n| arch:1 | 구조 | 고침 | |\n")
+        _, seen, text = go("review")
+        case("unknown-id-is-not-zero", not any(a[0] == "adoption_record.py" for a in seen) and "CLOSE adoption 기록 없음" in text, text)
+        # 원장 — MANUAL 만 남으면 막지 않는다 · CHECK 가 하나라도 남으면 막는다
+        put("gates/plan.md", f"# Gates: 시험\nROOT: {t}\nSTATE: active\n\n- [ ] M1: 화면을 본다\n  MANUAL: 보인다\n  EVIDENCE: pending\n\n- [ ] C1: 돈다\n  CRITERION: 돈다\n  CHECK: true\n  EXPECT: exit 0\n  EVIDENCE: pending\n")
+        led = {k: go("review", {"gate_check.py": 1}, {"gate_check.py": f"plan.md: 2 gates\nUNMET: 1 (met: 1)\n" + v}) for k, v in (("manual", "  M1"), ("check", "  C1"), ("both", "  M1\n  C1"), ("none", ""))}
+        case("manual-only-ledger-closes", [led[k][0] for k in ("manual", "check", "both", "none")] == [0, 1, 1, 1] and "사람이 볼 게이트만 남았다(M1)" in led["manual"][2], {k: v[2] for k, v in led.items()})
+        for n in (2, 9, 10):
+            put(f"plan/plan-v{n}.md")
+        a = newest_plan(t)
+        put("plan/plan-final.md")
+        case("newest-plan-by-number · final-first", a.endswith("plan-v10.md") and newest_plan(t).endswith("plan-final.md"), (a, newest_plan(t)))
+        _, seen, text = go("plan")
+        case("plan-eye-and-steps", any("--plan-eye" in a and a[-1].endswith("verify-result.md") for a in seen) and "CLOSE steps SKIP" in text, seen)
+        put("plan/verify-result.md", "눈: 1 — plan\n- 계획 눈: 새 Claude — GPT 끔\n"), put("plan/steps.json", "{}")
+        _, seen, _ = go("plan")
+        case("plan-eye-audited-where-it-is-written", any("fz:plan-structure" in a for a in seen) and any(a[-1].endswith("steps.json") for a in seen), seen)
+        _, none, _ = go("code")
+        put("code/step-1.md"), put("code/step-10.md", "눈: 1 — x\n- 코드 눈: 새 Claude — GPT 끔\n"), put("code/step-2.md")
+        _, two, _ = go("code")
+        eyed = [a[2] for a in two if "--need-eye" in a]
+        put("review/diff.patch")
+        case("code-eye-count-gets-the-diff", any("--diff" in a and "--need-eye" in a for a in go("code")[1]))
+        case("code-last-step-has-the-eye", [os.path.basename(x) for x in eyed] == ["step-10.md"] and any("fz:review-correctness" in a for a in two), two)
+        n = [sum("--step-artifact" in a for a in s) for s in (none, two)]
+        case("code-step-each · none-still-asked", n == [1, 3], n)
+        case("peer-four", len(go("peer")[1]) == 5, go("peer")[1])
+        put("review/lead-findings.json", '{"issues": [], "eyes": ["arch", "fresh", "x"]}')
+        case("peer-eyes-audited", [a[4] for a in go("peer")[1] if "--only-agent" in a] == ["fz:review-correctness", "fz:arch-lens"], go("peer")[1])
+        # 진짜 자식: 빈 작업 폴더의 code 마감은 통과가 아니고 기록을 닫지 않는다
+        with tempfile.TemporaryDirectory() as e:
+            lines = []
+            rc = close("code", e, out=lines.append)
+            case("real-children-empty-workdir-not-pass", rc == 2 and "CLOSE step-1 rc=2" in "\n".join(lines) and not any(x.startswith("RUN ") for x in lines), (rc, lines))
+        names = {a[0] for s in SKILL for a in go(s)[1]}
+        case("children-exist", all(os.path.isfile(os.path.join(HERE, n)) for n in names) and len(names) >= 9, sorted(names))
+    print(f"self-test {sum(rows)}/{len(rows)} passed")
+    return 0 if all(rows) else 1
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--self-test"]:
+        return self_test()
+    rest = argv[argv.index("--") + 1:] if "--" in argv else []
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("stage", choices=sorted(SKILL))
+    ap.add_argument("--work-dir", required=True)
+    ap.add_argument("--root", help="plan: 계획이 가리키는 파일을 찾을 레포")
+    a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
+    if a.root and a.stage != "plan":
+        ap.error("--root 는 plan 단계만 읽는다")
+    if not os.path.isdir(a.work_dir):
+        print(f"UNRUN: 작업 폴더가 없다 — {a.work_dir}", file=sys.stderr)
+        return 2
+    return close(a.stage, os.path.abspath(a.work_dir), a.root, rest, os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,11 +2,12 @@
 # lint:no-root-anchor — 플러그인 루트를 참조하지 않는다. 작업 폴더(--work-dir)와 합산 루트(--root)를 인자로만 받는다
 """adoption_record.py — 채택 기록: 자료가 부족한 검증 층의 처분 한 건을 작업 폴더 adoption.jsonl 의 한 행으로 쓰고 층마다 합친다.
 
-층(--layer) 셋과 그 층의 stage — 그 밖은 거부한다(plan-lean2 · review-counter 는 journal 이 이미 기계 판독이라 여기서 쓰지 않는다):
-  independent-plan     stage plan     fz-plan 실행 절차 4.5 — GPT 독립 플랜 차이표의 결정 항목을 처분한 뒤(light 모드 절도 4.5 를 가리킨다)
-  third-verification   stage review   fz-review 검증 3 — 셋째 검증 지적을 처분한 뒤
+층(--layer)과 그 층의 stage — 그 밖은 거부한다:
+  independent-plan     stage plan     fz-plan 1b — GPT 독립 플랜 차이표의 결정 항목을 처분한 뒤
+  structure-eye        stage review   fz-review 검증 3 — 구조 눈 지적의 처분. `stage_close.py review` 가 `## Lead 처분` 표의 S 행을 세어 부른다
+  third-verification   stage review   쓰지 않는다 — 옛 작업 폴더의 행을 읽으려고 남긴 이름이다(그 자리는 structure-eye 가 맡는다)
   review-verify-gates  stage review   fz-review Phase 5.5 게이트 재검증 — 리뷰 단계 verify-gates 판정을 처분한 뒤
-  호출 줄은 skills/fz-plan/SKILL.md 4.5 와 modules/feedback-verification.md § 채택 기록에 있다
+  호출 줄은 skills/fz-plan/SKILL.md Phase 1b 와 modules/feedback-verification.md § 채택 기록에 있다
 
 행 = {"schema": 1, "stage", "layer", "raised", "adopted", "partial", "rejected", "source", "round"}
   raised = 그 층이 낸 지적 수 · adopted + partial + rejected = raised(아니면 거부) · stage = 위 표에서 층이 정한 값(--stage 를 빼면 그 값 · 주었는데 다르면 거부)
@@ -18,8 +19,8 @@
   ⛔ 건너뛴 검증(검증 불능 · GPT 미사용 · 독립 플랜 없음 · 미판정)은 처분이 아니다 — add 를 부르지 않는다. 지적 0 으로 돈 검증은 0 으로 쓴다
 
 사용:
-  python3 adoption_record.py add --work-dir <작업 폴더> --layer third-verification [--stage review]
-                                 --raised 3 --adopted 1 --partial 1 --rejected 1 --source review/self-review.md [--round 1|next]
+  python3 adoption_record.py add --work-dir <작업 폴더> --layer review-verify-gates [--stage review]
+                                 --raised 3 --adopted 1 --partial 1 --rejected 1 --source gates/plan.md [--round 1|next]
   python3 adoption_record.py summary --root <폴더>   # 깊이 3 이하(<루트>/a/b/c/adoption.jsonl 까지)의 adoption.jsonl 합
   python3 adoption_record.py --self-test
 summary stdout: 첫 줄 `adoption-summary: files=<n> records=<n> bad=<n> unreadable=<n>` · 이어 층마다
@@ -46,7 +47,7 @@ import tempfile
 
 OK, REJECT, UNRUN = 0, 1, 2
 SCHEMA = 1
-LAYERS = {"independent-plan": "plan", "third-verification": "review", "review-verify-gates": "review"}   # 층 → 그 층의 stage(다르면 거부)
+LAYERS = {"independent-plan": "plan", "structure-eye": "review", "third-verification": "review", "review-verify-gates": "review"}   # 층 → 그 층의 stage(다르면 거부)
 COUNTS = ("raised", "adopted", "partial", "rejected")
 FILE_NAME = "adoption.jsonl"
 MAX_DEPTH = 3   # summary 가 내려가는 깊이 — 루트 바로 아래 파일이 0 · <루트>/a/b/c/ 아래 파일이 3
@@ -291,7 +292,7 @@ def self_test() -> int:
         log = os.path.join(w1, FILE_NAME)
         with open(log, "rb") as f:
             before = f.read()
-        refused = [put(w1, layer="plan-lean2"), put(w1, n=(3, 1, 1, 0)), put(w1, n=(1, 2, -1, 0)), put(w1, stage="plan"),
+        refused = [put(w1, layer="no-such-layer"), put(w1, n=(3, 1, 1, 0)), put(w1, n=(1, 2, -1, 0)), put(w1, stage="plan"),
                    put(w1, stage="Review"), put(w1, rnd=0), put(w1, source="../review/self-review.md"),
                    put(w1, source=os.path.join(t, "abs.md")), put(w1, source=".")]
         missing = put(os.path.join(t, "absent"))

@@ -113,6 +113,18 @@ def _calls(text):
             if "gate_check.py" in s and s.strip().startswith("python3 ")]
 
 
+def _block_calls(text, row):
+    """그 줄 바로 뒤 bash 블록의 판정기 호출 — `G=` · `L=` 대입을 풀고 줄 끝 주석을 뗀다."""
+    m = re.match(r"\n[ \t]*```bash\n(.*?)^[ \t]*```", text[text.index(row) + len(row):], re.S | re.M)
+    if m is None:
+        return []
+    var = dict(re.findall(r'(?:^|;)\s*([GL])=("[^"]*"|[^\s;]+)', m.group(1), re.M))
+    out = [re.sub(r"\s+#.*$", "", l.strip()) for l in m.group(1).split("\n") if l.strip().startswith('python3 "$G"')]
+    for k, v in var.items():
+        out = [l.replace(f'"${k}"', '"' + v.strip('"') + '"') for l in out]
+    return out
+
+
 def _section(text, heading):
     """`heading` 으로 시작하는 `## ` 제목부터 다음 `## ` 제목 앞까지."""
     lines = text.split("\n")
@@ -136,7 +148,7 @@ def extract():
     rows = [l for l in plan.split("\n") if re.match(r"^4\.5\. ", l) and "원장 확정" in l]
     if len(rows) != 1:
         raise Setup(f"fz-plan 4.5 `원장 확정` 줄 {len(rows)}개 — 추출 불가")
-    plan_calls = _calls(rows[0])
+    plan_calls = _calls(rows[0]) or _block_calls(plan, rows[0])
     if not plan_calls:
         raise Setup("fz-plan 4.5 줄에 판정기 호출 span 0건 — 추출 불가")
     p04 = _section(code, "## Phase 0.4")

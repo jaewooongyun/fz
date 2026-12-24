@@ -611,7 +611,7 @@ def _in_index(rel: str, index) -> bool:
 
 def premises(doc) -> list | None:
     """렌즈의 재지 않은 전제(F-763) — 최상위 unverifiedPremises 와 reviews[].unverifiedPremises 를 [{lens, …원래 칸}] 로.
-    lens = 그 review 의 agent, 없으면 그 review 의 lens, 없으면 행의 lens(최상위 행 · review-live 꼴) · 그래도 없으면 None(키는 늘 있다 —
+    lens = 그 review 의 agent, 없으면 그 review 의 lens, 없으면 행의 lens(최상위 행) · 그래도 없으면 None(키는 늘 있다 —
     limits_preserved 가 (lens, claim) 으로 대조한다). 어디에도 키가 없으면 None — 0행과 구분한다(axis_rows 와 같다)."""
     if not isinstance(doc, dict):
         return None
@@ -958,6 +958,8 @@ def run_merge(a) -> int:
     base, docs = open_base_side(a)
     result = merge(claude_candidates(claude_doc), gpt, verdicts, texts, None if a.gpt else a.gpt_unavailable.strip(), axes,
                    observations(claude_doc), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
+    if isinstance(claude_doc.get("eyes"), list) and claude_doc["eyes"]:   # 끝까지 본 새 Claude 눈(fresh · arch) — 0건이 '찾지 못함' 인지 check_synthesized 가 가른다
+        result["inputs"]["eyes"] = claude_doc["eyes"]
     for w in (result["inputs"].get("headTree") or {}).get("warnings") or []:
         print(f"MERGE WARN — 근거 대조 트리를 읽다 멈췄다 · 그 인용은 hunk 만 본다: {w}", file=sys.stderr)
     if lead_axis_missing(claude_doc):
@@ -1293,6 +1295,11 @@ def self_test() -> int:
             got = json.loads((t / "tier1.json").read_text(encoding="utf-8"))["candidates"] if p.returncode == OK else p.stderr[-200:]
             case("tier1-shape — 문서가 정한 Lead 발견 모양을 병합한다(근거 재실측 verified)",
                  p.returncode == OK and len(got) == 1 and got[0]["evidenceVerified"] is True, got)
+            (t / "lead-zero.json").write_text(json.dumps({"issues": [], "eyes": ["fresh"]}), encoding="utf-8")
+            p = subprocess.run([sys.executable, str(me), "--claude", str(t / "lead-zero.json"), "--diff", str(t / "diff.patch"),
+                                "--gpt-unavailable", "GPT 끔", "--out", str(t / "zero.json")], capture_output=True, text=True)
+            q = subprocess.run([sys.executable, str(me.with_name("check_synthesized.py")), str(t / "zero.json")], capture_output=True, text=True)
+            case("fresh-eye-zero-closes — 새 Claude 눈이 끝난 0건은 병합본만으로 완결이다", (p.returncode, q.returncode) == (OK, OK), (p.stderr[-200:], q.stderr[-200:]))
             # 런처 옆 파일 — 본문은 멀쩡해도 옆 파일이 실패를 말하면 병합하지 않는다
             good = hashlib.sha256((t / "diff.patch").read_bytes()).hexdigest()
             def arm(name, audit=None, contaminated=False):

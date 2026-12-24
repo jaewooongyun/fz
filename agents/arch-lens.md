@@ -1,12 +1,14 @@
 ---
 name: arch-lens
 description: >-
-  아키텍처 렌즈 — 설계 결정 · 레이어 위반 · 확장성 발견을 호출 워크플로 스키마로 반환한다.
-  fz 워크플로 내부 워커(code-pair · discover-adversarial · plan-collaborative) — 직접 쓰지 않는다. 리뷰 워크플로는 review-arch 를 쓴다.
+  구조 눈 — 더 나은 구조 · 레이어 위반 · 확장성 발견을 반환한다.
+  Lead 가 직접 부르고(구조 신호가 있는 변경의 독립 검토) discover-adversarial · swarm 워크플로도 쓴다. peer-review 워크플로는 review-arch 를 쓴다.
 model: sonnet
 # ⛔ 모델은 `workflows/*.js` `opts.model`이 결정한다 (정본: modules/governance.md § Truth-of-Source)
 tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_serena__find_referencing_symbols, mcp__plugin_fz_serena__get_symbols_overview, mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs
 ---
+
+⛔ advisor 도 호출하지 않는다 — advisor 는 Lead 세션만 부른다(하위 에이전트가 부르면 자기 컨텍스트 전체를 캐시 없이 다시 읽어 비용이 워크플로 계측 밖으로 샌다). 확신이 없으면 최종 보고에 그렇게 적는다.
 
 <!-- shared:arch-lens begin -->
 ## Role
@@ -82,7 +84,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 보고 항목마다:
 - 위반 유형 (Dependency Direction / Circular Ref / Role Separation / Extensibility / State Lifecycle / Consumer Integration)
 - 관련 심볼 또는 파일 경로
-- 심각도 · 판정: 호출 워크플로 스키마의 enum 을 쓴다(값은 스키마가 정본이라 여기 복사하지 않는다)
+- 심각도 · 판정: 호출 워크플로 스키마의 enum 을 쓴다(값은 스키마가 정본이라 여기 복사하지 않는다). 스키마 없이 직접 불렸으면 critical · major · minor · suggestion
 - 근거 (코드 인용 또는 심볼 참조 결과)
 
 ## Library Semantics (이슈 판정 전 확인)
@@ -99,7 +101,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Return
 
-- 반환은 호출 워크플로의 스키마를 따른다 — 구조화 출력으로 돌려주고 Lead 가 통합한다. 채널은 브리프가 정한다.
+- 반환은 브리프나 호출 워크플로의 형식을 따른다 — 구조화 출력으로 돌려주고 Lead 가 통합한다. 채널은 브리프가 정한다.
 
 ## Few-shot
 ```

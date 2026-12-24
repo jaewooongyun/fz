@@ -45,6 +45,8 @@ import os
 import re
 import sys
 
+import fz_readers
+
 STATUSES = ("resolved", "partially_resolved", "unresolved", "regressed", "withdrawn")
 THRESHOLD, GATE_MIN_N = 0.80, 10   # 정본: modules/cross-validation.md § Reflection Rate threshold(N≥10 에서만 ≥80% gating · N=0 vacuous)
 EVIDENCE_RE = re.compile(r"\S+:\d+")
@@ -91,7 +93,7 @@ def load_validate(path):
 
 
 def accepted_ids(rej):
-    """근거를 갖춘 기각 id — evidence 가 `path:line` 꼴이고 reason 이 비지 않은 행만."""
+    """근거를 갖춘 기각 id — evidence 가 `path:line` 꼴이고 reason 이 비지 않으며 비용(범위 밖 · 공개 표면)뿐이 아닌 행만."""
     if rej is None:
         return set(), []
     rows = rej.get("rejections") if isinstance(rej, dict) else None
@@ -102,7 +104,8 @@ def accepted_ids(rej):
         iid = r.get("issue_id") if isinstance(r, dict) else None
         if not isinstance(iid, str):
             raise Unrun(f"rejections 행에 issue_id 가 없다 — {r!r}")
-        if EVIDENCE_RE.search(str(r.get("evidence") or "")) and str(r.get("reason") or "").strip():
+        reason = str(r.get("reason") or "")
+        if EVIDENCE_RE.search(str(r.get("evidence") or "")) and reason.strip() and not fz_readers.cost_excuse(reason):
             ok.add(iid)
         else:
             weak.append(iid)
@@ -155,7 +158,7 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sh
     if not isinstance(items, list):
         raise Unrun("issue_resolutions 배열이 없다")
     ok, weak = accepted_ids(rej)
-    warn = [f"근거 없는 기각 행(evidence `path:line` · reason 필요) — withdrawn 으로 인정하지 않는다: {', '.join(weak)}"] if weak else []
+    warn = [f"근거 없는 기각 행(evidence `path:line` · reason 필요 · 범위나 공개 표면은 사유가 아니라 물음) — withdrawn 으로 인정하지 않는다: {', '.join(weak)}"] if weak else []
     seen, n = set(), dict.fromkeys(STATUSES, 0)
     unlisted = []
     for it in items:
@@ -236,6 +239,8 @@ def self_test() -> int:
     case("withdrawn-weak-evidence — evidence 에 path:line 이 없으면 인정하지 않는다", x["n"] == 7 and any("근거 없는" in s for s in w), (x, w))
     _, w, x = compute(v(*base, "withdrawn"), rj("ISSUE-007", reason=" "))
     case("withdrawn-no-reason — reason 이 비면 인정하지 않는다", x["n"] == 7, x)
+    got = [compute(v(*base, "withdrawn"), rj("ISSUE-007", reason=r))[2]["n"] for r in ("이번 범위 밖이다", "공개 API 라서 바꾸지 않는다", "범위 밖 — TICKET-0123 으로 넘김", "공개 API 는 그대로다 — 호출자 영향 없음")]
+    case("withdrawn-cost-excuse — 범위 · 공개 표면이 사유면 인정하지 않는다 · 넘긴 티켓이 있거나 비용 말이 아니면 인정", got == [7, 7, 6, 6], got)
     line, _, x = compute(v("withdrawn"), rj("ISSUE-001"))
     case("all-withdrawn — N=0 이면 R=N/A · vacuous", x["rate"] is None and x["n"] == 0 and "R=N/A" in line and "vacuous" in line, line)
     _, w, x = compute(v(*base, rate=0.9))
@@ -460,7 +465,7 @@ def self_test() -> int:
                 for extra, want in ((full, ["--validate", full["VERIFICATION_FILE"], "--rejections", full["REJECTIONS_FILE"],
                                             "--deferrals", full["DEFERRALS_FILE"], "--origin", full["REVIEW_FILE"]]),
                                     ({"VERIFICATION_FILE": full["VERIFICATION_FILE"]}, ["--validate", full["VERIFICATION_FILE"]])):
-                    r = subprocess.run([sh, "-c", calls[0]], env={"PATH": os.environ.get("PATH", ""), "FZ_PLUGIN_ROOT": td, **extra},
+                    r = subprocess.run([sh, "-c", calls[0]], env={"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "FZ_PLUGIN_ROOT": td, **extra},
                                        capture_output=True, text=True)
                     seen.append((os.path.basename(sh), len(extra), r.returncode, r.stdout.strip() == json.dumps(want)))
     case("f992-doc-final-call-shells — 문서 최종 호출 줄 하나를 zsh · bash × 선택 파일 있음 · 없음으로 돌려 플래그 · 값이 따로 넘어간다"

@@ -2,7 +2,7 @@
 name: review-arch
 description: >-
   아키텍처 리뷰 렌즈 — 설계 결정 · 레이어 위반 · 확장성 발견을 리뷰 스키마로 반환한다. arch-critic 을 미리 올린다.
-  fz 워크플로 내부 워커(review-live · peer-review) — 직접 쓰지 않는다. 리뷰 밖 워크플로는 arch-lens 를 쓴다.
+  fz 워크플로 내부 워커(peer-review) — 직접 쓰지 않는다. Lead 의 구조 눈과 그 밖의 워크플로는 arch-lens 를 쓴다.
 model: sonnet
 # ⛔ 모델은 `workflows/*.js` `opts.model`이 결정한다 (정본: modules/governance.md § Truth-of-Source)
 tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_serena__find_referencing_symbols, mcp__plugin_fz_serena__get_symbols_overview, mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs
@@ -84,7 +84,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 보고 항목마다:
 - 위반 유형 (Dependency Direction / Circular Ref / Role Separation / Extensibility / State Lifecycle / Consumer Integration)
 - 관련 심볼 또는 파일 경로
-- 심각도 · 판정: 호출 워크플로 스키마의 enum 을 쓴다(값은 스키마가 정본이라 여기 복사하지 않는다)
+- 심각도 · 판정: 호출 워크플로 스키마의 enum 을 쓴다(값은 스키마가 정본이라 여기 복사하지 않는다). 스키마 없이 직접 불렸으면 critical · major · minor · suggestion
 - 근거 (코드 인용 또는 심볼 참조 결과)
 
 ## Library Semantics (이슈 판정 전 확인)
@@ -101,7 +101,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Return
 
-- 반환은 호출 워크플로의 스키마를 따른다 — 구조화 출력으로 돌려주고 Lead 가 통합한다. 채널은 브리프가 정한다.
+- 반환은 브리프나 호출 워크플로의 형식을 따른다 — 구조화 출력으로 돌려주고 Lead 가 통합한다. 채널은 브리프가 정한다.
 
 ## Few-shot
 ```

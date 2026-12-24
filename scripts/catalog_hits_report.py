@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """catalog_hits_report.py — 점검 카탈로그 적중 집계(round 3 S3) — 경로마다 기록 상태 · 항목별 hit · clear · unchecked 수.
 
-입력은 산출물 파일들이다 — .json(워크플로 반환 · GPT 출력의 catalogHits) · .md(light Lead 산출물의 `## 점검 카탈로그 판정` 표).
+입력은 산출물 파일들이다 — .json(워크플로 반환 · GPT 출력의 catalogHits) · .md(옛 Lead 산출물의 `## 점검 카탈로그 판정` 표).
 경로 이름은 파일 이름이다. 상태는 셋이다.
   recorded        배열 · 표가 있다(빈 배열 = 해당 항목 없음)
   null-unchecked  GPT 출력이 null — 카탈로그 블록을 못 받은 경로다. ⛔ 0건으로 세지 않고 경로 단위 unchecked 로 센다

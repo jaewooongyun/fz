@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # lint:no-root-anchor — 플러그인 루트를 참조하지 않는다. 인자로 받은 diff 파일과 저장소만 읽는다.
 # diff-parse: hunk-state — 파일 헤더(`---` · `+++`)는 `diff --git` 뒤 첫 `@@` 전에서만 읽는다. hunk 안의 `--- …` 는 '-- ' 로 시작하는 삭제 줄이다
-"""check_review_diff.py — 리뷰에 넘길 diff 가 untracked 신규 파일 · 지운 파일을 빠뜨리지 않았는지 대조한다(F-270 · F-724).
+"""check_review_diff.py — 리뷰에 넘길 diff 를 뜬다(`--write` · `--write-fix`). 이미 있는 diff 가 신규 · 지운 파일을 빠뜨렸는지도 대조한다(F-270 · F-724).
+
+뜨기: 지금 작업 트리를 임시 인덱스로 트리 하나에 담고(추적하지 않는 신규 · 지운 · 옮긴 파일 포함 · .gitignore 와 `--out` · `--work-dir` 폴더 제외 — 만든 쪽의 계획과
+기록이 보는 쪽에 섞이지 않는다. 사용자의 인덱스와 파일은 건드리지 않는다. 신규 파일 내용은 `.git/objects` 에 참조 없는 객체로 남고 git 이 치운다) 기준과 그 트리를 비교한다. 손으로 이어 붙이지 않으므로 빠뜨릴 자리가 없다.
+  --write      <out>/diff.patch(앞 것은 diff.prev.patch) 와 <out>/diff.tree(그때의 작업 트리 — `--end` 여도 작업 트리다)를 쓴다
+  --write-fix  <out>/diff.tree 뒤로 바뀐 것만 <out>/fix.patch 에 쓴다 — 리뷰가 본 뒤 고친 줄이다. 바뀐 것이 없으면 빈 파일이다
 
 왜: `git diff` 는 추적하지 않는 신규 파일을 내지 않는다. 리뷰 diff 가 신규 파일을 빠뜨려 변경의 60% 가 검증 대상에서
 누락됐다. fz-review 1단계는 신규 파일을 `git diff --no-index /dev/null {file}` 로 덧붙이라고 하지만 덧붙였는지 보는 검사가 없었다.
@@ -13,22 +18,42 @@
 삭제 대조(F-724): 같은 status 의 삭제 경로(` D` · `D ` — 개명의 원래 경로는 세지 않는다) ⊆ diff 의 삭제 파일(`deleted file mode` ·
 `+++ /dev/null`). `git add -N . ; git diff` 꼴은 삭제를 인덱스에 올려 diff 에서 지운다 — wave 다섯 곳의 리뷰 입력 빌더가 이 꼴로 삭제를 빠뜨렸다.
 
-사용: check_review_diff.py --diff FILE --repo DIR [--work-dir DIR] | --self-test
-exit: 0 신규 · 삭제 파일 전부 포함 · 1 빠진 신규 · 삭제 파일 있음(경로 출력) · 2 대조 불가(diff 를 못 읽음 · git 저장소 아님 — ⛔ 통과 아님)
+사용: check_review_diff.py --write --repo DIR --out DIR [--work-dir DIR] [--base REF(기본 HEAD)] [--end COMMIT(작업 트리 대신)]
+      check_review_diff.py --write-fix --repo DIR --out DIR [--work-dir DIR]
+      check_review_diff.py --diff FILE --repo DIR [--work-dir DIR] | --self-test
+exit(뜨기): 0 썼다(`review-diff: files=N …` · 변경 0 이면 `files=0` 줄을 낸다) · 2 뜨지 못했다(git 저장소 아님 · 기준 없음 · 앞 트리 없음)
+exit(대조): 0 신규 · 삭제 파일 전부 포함 · 1 빠진 신규 · 삭제 파일 있음(경로 출력) · 2 대조 불가(diff 를 못 읽음 · git 저장소 아님 — ⛔ 통과 아님)
 """
 import argparse
 import codecs
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
 
+class GitFail(Exception):
+    pass
+
+
+GIT_TIMEOUT = 300   # 큰 저장소의 add -A 도 끝날 만큼 — 멈춘 git 을 무한히 기다리지 않는다
+
+
+def _run(repo, *args, env=None):
+    try:
+        return subprocess.run(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise GitFail(f"git {args[0]} 이 {GIT_TIMEOUT}초 안에 끝나지 않았다")
+
+
 def status_sets(repo):
-    """(untracked 경로 집합, 지운 경로 집합) · git 이 아니면 (None, None). -z 의 개명 · 복사(R · C)는 다음 항목이 원래 경로다 — 건너뛴다."""
-    p = subprocess.run(["git", "-C", repo, "status", "--porcelain", "-z", "--untracked-files=all"],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    """(untracked 경로 집합, 지운 경로 집합) · git 이 아니거나 끝나지 않으면 (None, None). -z 의 개명 · 복사(R · C)는 다음 항목이 원래 경로다 — 건너뛴다."""
+    try:
+        p = _run(repo, "status", "--porcelain", "-z", "--untracked-files=all")
+    except GitFail:
+        return None, None
     if p.returncode != 0:
         return None, None
     ents, unt, gone, i = p.stdout.decode("utf-8", "surrogateescape").split("\0"), set(), set(), 0
@@ -168,6 +193,63 @@ def run(diff, repo, out=sys.stdout, work_dir=None):
     return 1 if missing or lost else 0
 
 
+def _git(repo, *args, env=None):
+    p = _run(repo, *args, env=env)
+    if p.returncode != 0:
+        raise GitFail(f"git {args[0]} rc {p.returncode} — {p.stderr.decode('utf-8', 'replace').strip()[-200:]}")
+    return p.stdout
+
+
+def snapshot(repo, skip_dirs):
+    """작업 트리 전체의 트리 id. 진짜 인덱스를 복사해 쓰므로 바뀌지 않은 파일은 다시 읽지 않는다. skip_dirs = 담지 않을 폴더(저장소 밖이면 그대로 둔다)."""
+    top = os.path.realpath(_git(repo, "rev-parse", "--show-toplevel").decode().rstrip("\n"))
+    index = _git(top, "rev-parse", "--path-format=absolute", "--git-path", "index").decode().rstrip("\n")
+    rels = [os.path.relpath(os.path.realpath(d), top) for d in skip_dirs if d]
+    if os.curdir in rels:
+        raise GitFail("산출물 · 작업 폴더가 저장소 루트다 — 빼면 변경 전부가 빠진다. 폴더를 하나 정한다")
+    # git 이 무시하는 폴더는 add 가 원래 담지 않는다 — 그런 폴더를 제외 경로로 적으면 git add 가 exit 1 을 낸다
+    skip = [f":(exclude,top,literal){r}" for r in rels
+            if r.split(os.sep)[0] != os.pardir and _run(top, "check-ignore", "-q", "--", r).returncode != 0]
+    with tempfile.TemporaryDirectory(prefix="fz-review-index-") as d:
+        tmp = os.path.join(d, "index")
+        if os.path.exists(index):
+            shutil.copyfile(index, tmp)
+        env = dict(os.environ, GIT_INDEX_FILE=tmp)
+        _git(top, "add", "-A", "--", ".", *skip, env=env)
+        return top, _git(top, "write-tree", env=env).decode().strip()
+
+
+def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None):
+    os.makedirs(out_dir, exist_ok=True)
+    tree_file = os.path.join(out_dir, "diff.tree")
+    try:
+        if fix:
+            try:
+                base = open(tree_file, encoding="utf-8").read().strip()
+            except OSError as e:
+                raise GitFail(f"앞 트리가 없다 — --write 를 먼저 돌린다({e})")
+        top, work = snapshot(repo, [out_dir, work_dir])
+        tree = work
+        if end:
+            tree = _git(top, "rev-parse", "--verify", f"{end}^{{tree}}").decode().strip()
+        names = _git(top, "-c", "core.quotePath=false", "diff", "--name-status", "-z", base, tree)
+        body = _git(top, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
+    except GitFail as e:
+        print(f"UNRUN: diff 를 뜨지 못했다 — {e} (⛔ 통과 아님)", file=out)
+        return 2
+    path = os.path.join(out_dir, "fix.patch" if fix else "diff.patch")
+    if not fix:
+        if os.path.exists(path):
+            os.replace(path, os.path.join(out_dir, "diff.prev.patch"))
+        with open(tree_file, "w", encoding="utf-8") as fh:
+            fh.write(work + "\n")
+    with open(path, "wb") as fh:
+        fh.write(body)
+    kinds = [k for k in names.decode("utf-8", "surrogateescape").split("\0") if re.fullmatch(r"[AMDT]|[RC]\d+", k)]
+    print(f"review-diff: files={len(kinds)} new={kinds.count('A')} deleted={kinds.count('D')} → {path}", file=out)
+    return 0
+
+
 def self_test():
     listing = bool(os.environ.get("FZ_SELFTEST_LIST"))
     passed, fails = 0, []
@@ -270,6 +352,65 @@ def self_test():
               f"{rc8} {s8.text.strip()[-200:]} / {rc9} {s9.text.strip()[-200:]}")
         s4 = Sink()
         check("unreadable-or-not-repo-unrun", rc3 == 2 and run(os.path.join(d, "none.patch"), repo, s4) == 2, f"{rc3} {s3.text}")
+        # 뜨기 — 신규 · 삭제 · 바이너리 · 비ASCII · 옮긴 파일이 한 번에 들어가고, 인덱스 · 산출물 폴더는 그대로다. add -N 이 올라간 인덱스에서도 같다
+        out_dir = os.path.join(wd, "review")
+        before = sub("status", "--porcelain", "-z")
+        s10, s11, s12, s13 = Sink(), Sink(), Sink(), Sink()
+        rc10 = write(repo, out_dir, out=s10)
+        text10 = open(os.path.join(out_dir, "diff.patch"), encoding="utf-8").read()
+        rc_check = run(os.path.join(out_dir, "diff.patch"), repo, Sink(), work_dir=out_dir)
+        sub("add", "-N", ".")
+        rc11 = write(repo, out_dir, out=s11)
+        text11 = open(os.path.join(out_dir, "diff.patch"), encoding="utf-8").read()
+        sub("reset", "-q")
+        check("write-covers-everything", rc10 == 0 and rc_check == 0 and text10 == text11 and "b/한글.txt" in text10 and "review/diff" not in text10
+              and "gone.txt" in deleted_in_diff(text10, repo) and before == sub("status", "--porcelain", "-z")
+              and os.path.exists(os.path.join(out_dir, "diff.prev.patch")), f"{rc10} {rc_check} {rc11} {s10.text} {text10[:300]}")
+        rc12 = write(repo, out_dir, fix=True, out=s12)
+        empty = open(os.path.join(out_dir, "fix.patch"), encoding="utf-8").read()
+        with open(os.path.join(repo, "b.txt"), "a") as fh:
+            fh.write("fixed\n")
+        write(repo, out_dir, fix=True, out=s13)
+        fixed = open(os.path.join(out_dir, "fix.patch"), encoding="utf-8").read()
+        check("write-fix-only-later-lines", rc12 == 0 and empty == "" and "files=0" in s12.text and "+fixed" in fixed and "+new" not in fixed
+              and "files=1" in s13.text, f"{rc12} {s12.text} {fixed[:200]}")
+        # 작업 폴더의 계획 · 기록은 diff 에도 고친 줄에도 섞이지 않는다 · --end 뒤의 --write-fix 는 그 뒤에 고친 것만 낸다
+        s17, s18 = Sink(), Sink()
+        write(repo, out_dir, out=s17, work_dir=wd)
+        body17 = open(os.path.join(out_dir, "diff.patch"), encoding="utf-8").read()
+        with open(os.path.join(wd, "plan", "plan-final.md"), "a") as fh:
+            fh.write("later\n")
+        write(repo, out_dir, fix=True, out=s18, work_dir=wd)
+        check("work-dir-left-out", "TICKET-1/" not in body17 and "b/한글.txt" in body17 and "files=0" in s18.text, f"{s17.text} {s18.text}")
+        # .gitignore 에 든 작업 폴더 — 실제 저장소의 흔한 배치다. 제외 경로로 적으면 git add 가 거부한다
+        ig = os.path.join(repo, "IGNORED")
+        os.makedirs(os.path.join(ig, "plan"))
+        with open(os.path.join(ig, "plan", "x.md"), "w") as fh:
+            fh.write("p\n")
+        with open(os.path.join(repo, ".git", "info", "exclude"), "a") as fh:
+            fh.write("IGNORED/\n")
+        s22, s23 = Sink(), Sink()
+        rc22 = write(repo, os.path.join(ig, "review"), out=s22, work_dir=ig)
+        rc23 = write(repo, os.path.join(ig, "review"), fix=True, out=s23, work_dir=ig)
+        body22 = open(os.path.join(ig, "review", "diff.patch"), encoding="utf-8").read() if rc22 == 0 else ""
+        check("ignored-work-dir", rc22 == 0 and rc23 == 0 and "IGNORED/" not in body22 and "b/한글.txt" in body22 and "files=0" in s23.text, f"{rc22} {s22.text} {s23.text}")
+        global GIT_TIMEOUT
+        keep, GIT_TIMEOUT = GIT_TIMEOUT, 0.0001
+        try:
+            rc24, sets24 = write(repo, os.path.join(d, "slow"), out=Sink()), status_sets(repo)
+        finally:
+            GIT_TIMEOUT = keep
+        check("git-timeout-is-unrun", rc24 == 2 and sets24 == (None, None), f"{rc24} {sets24}")
+        s19, s20 = Sink(), Sink()
+        write(repo, out_dir, base="HEAD", end="HEAD", out=s19, work_dir=wd)
+        write(repo, out_dir, fix=True, out=s20, work_dir=wd)
+        check("fix-after-end-starts-from-work-tree", "files=0" in s19.text and "files=0" in s20.text, f"{s19.text} {s20.text}")
+        s21 = Sink()
+        check("work-dir-is-repo-root-unrun", write(repo, out_dir, out=s21, work_dir=repo) == 2 and "저장소 루트" in s21.text, s21.text)
+        s14, s15, s16 = Sink(), Sink(), Sink()
+        fresh = os.path.join(d, "fresh")
+        rcs = (write(d, fresh, out=s14), write(repo, fresh, fix=True, out=s15), write(repo, fresh, base="no-such-ref", out=s16))
+        check("write-unrun", rcs == (2, 2, 2) and "앞 트리가 없다" in s15.text and not os.path.exists(os.path.join(fresh, "diff.patch")), rcs)
     print(f"self-test {passed}/{passed + len(fails)} passed")
     return 0 if not fails else 1
 
@@ -278,10 +419,20 @@ def main(argv):
     if argv[:1] == ["--self-test"]:
         return self_test()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--diff", required=True)
+    how = ap.add_mutually_exclusive_group(required=True)
+    how.add_argument("--diff", help="이미 뜬 diff — 빠진 파일을 대조한다")
+    how.add_argument("--write", action="store_true", help="<out>/diff.patch 를 뜬다")
+    how.add_argument("--write-fix", action="store_true", help="마지막 --write 뒤로 바뀐 것만 <out>/fix.patch 에 뜬다")
+    ap.add_argument("--out", help="뜬 diff 를 둘 폴더")
+    ap.add_argument("--base", default="HEAD", help="비교 기준(--write · 기본 HEAD)")
+    ap.add_argument("--end", help="작업 트리 대신 이 커밋까지(--write)")
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--work-dir", help="리뷰 산출물 폴더 — 저장소 안이면 untracked 대조에서 뺀다")
+    ap.add_argument("--work-dir", help="작업 폴더 — 저장소 안이면 뜨는 diff 와 untracked 대조에서 뺀다")
     a = ap.parse_args(argv)
+    if a.write or a.write_fix:
+        if not a.out:
+            ap.error("--write · --write-fix 에는 --out 이 있어야 한다")
+        return write(a.repo, a.out, base=a.base, end=a.end, fix=a.write_fix, work_dir=a.work_dir)
     return run(a.diff, a.repo, work_dir=a.work_dir)
 
 

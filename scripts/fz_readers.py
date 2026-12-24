@@ -236,6 +236,22 @@ def unfenced_lines(text: str):
 
 
 # ── 사람 프롬프트 ───────────────────────────────────────────────────────────
+# 비용을 이유로 지적을 닫는 말(정본 modules/mode-gate.md § 지적 닫기) — 지적이 틀렸다는 근거가 아니라 사용자가 정할 일이다
+COST_EXCUSE = re.compile(r"범위\s*(?:밖|외)|스코프\s*(?:밖|외)|out[- ]of[- ]scope|(?:변경|수정|파급|영향)\S*\s*(?:너무\s*)?(?:커(?:서|져|졌|질|집|진|지|요|짐|[^가-힣]|$)|크(?:다|고|며|므로|니|기 때문|지만)|큼|큽|큰\s*(?:편|변경|수정)|넓(?:다|어|고|은|음))|별도\s*(?:PR|티켓|작업)|후속\s*(?:PR|티켓|작업|으로)"
+                         r"|공개\s*(?:표면|API|인터페이스)\S*\s*(?:라서|이라|이므로|때문|바꿔야|바뀌|바꾸|변경|건드)|(?:public|open)\s*(?:API|표면)?\s*(?:라서|이라|이므로|때문)", re.I)
+TICKET = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]*)-\d{2,}\b")   # 이미 다른 곳으로 넘어간 일의 이름표
+
+
+def cost_excuse(text: str):
+    """닫은 사유가 비용뿐이면 그 말 · 아니면 None. 넘긴 티켓이 적혀 있으면 닫힌 일이다."""
+    m = COST_EXCUSE.search(text or "")
+    if not m:
+        return None
+    from leak_rules import KEY_OK, KEY_RESERVED_ONLY   # 여기서만 싣는다 — 이 모듈은 종료 훅도 부른다
+    other = {"F"} | KEY_OK | KEY_RESERVED_ONLY   # 표준 번호 · fz 자신의 지적 id 는 넘긴 티켓이 아니다
+    return None if any(k not in other for k in TICKET.findall(text)) else m.group(0)
+
+
 SKILL_BASE = "Base directory for this skill"   # 옛 꼴 CLI 의 스킬 본문 주입 — isMeta 없이 user 메시지로 왔다(2026-09 A/B 대화록 실측)
 PASTED = re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>", re.S)   # 닫는 태그에도 id 가 붙는다(`</pasted_content id="…">`)
 COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)

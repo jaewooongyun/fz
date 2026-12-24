@@ -12,8 +12,9 @@
                               충돌은 **같은 칸의 별칭끼리만** 본다 — 원본 ≠ 최종은 정상(병합기의 pre-existing 강등이 일부러 만든다)
                               단 원본 칸(severity_raw · rawSeverity)을 따로 적고 최종 칸이 없으면 `severity` 는 최종이다(저장본 실측)
                               판정 값 = 최종이 있으면 최종 · 없으면 원본(check_symptom_anchor 의 기존 규칙과 같다)
-0건 완결 증거(그때만 0건이 통과다): 병합본 `inputs.claude == inputs.gpt == 0` · `inputs.gptUnavailable == null`(GPT 가 돌아 끝났다) ·
-  `inputs.evidenceChecked == true` · `summary.candidatesIn == summary.candidatesOut == 0`. GPT 실패 · 시간 초과 · 끔 · Tier 0 은
+0건 완결 증거(그때만 0건이 통과다): 병합본 `inputs.claude == inputs.gpt == 0` · 만들지 않은 쪽이 끝까지 봤다(`inputs.gptUnavailable == null` = GPT · 또는
+  `inputs.eyes` 에 `fresh` = GPT 를 못 쓴 리뷰의 새 Claude 코드 눈) ·
+  `inputs.evidenceChecked == true` · `summary.candidatesIn == summary.candidatesOut == 0`. GPT 가 없고 새 Claude 눈도 끝나지 않았으면(Tier 0 포함)
   수치가 같아도 0건 완결이 아니다(UNRUN). 양수 후보를 전부 뺀 경우는 0건이 아니라 후보별 처분(Curate excluded) 대상이다.
 
 사용: check_synthesized.py FILE [--normalize OUT]   (원본은 고치지 않는다 — OUT 에 정규형을 쓴다)
@@ -103,8 +104,9 @@ def zero_evidence(data) -> str | None:
     inp, summ = data.get("inputs"), data.get("summary")
     if not isinstance(inp, dict) or not isinstance(summ, dict):
         return "병합본 inputs · summary 가 없다(Lead 0건만으로는 '찾지 못함' 과 '안 돌림' 을 가를 수 없다)"
-    if "gptUnavailable" not in inp or inp.get("gptUnavailable") is not None:
-        return f"GPT 패스가 완료되지 않았다(gptUnavailable={inp.get('gptUnavailable', '키 없음')!r}) — 0건이 '찾지 못함' 인지 모른다"
+    if "gptUnavailable" not in inp or (inp["gptUnavailable"] is not None and "fresh" not in (inp.get("eyes") or [])):
+        return (f"만들지 않은 쪽이 끝까지 보지 않았다(gptUnavailable={inp.get('gptUnavailable', '키 없음')!r} · eyes={inp.get('eyes')!r}) — "
+                "0건이 '찾지 못함' 인지 모른다. 새 Claude 눈이 끝났으면 lead-findings.json 의 `eyes` 에 `fresh` 를 적고 다시 병합한다")
     if inp.get("claude") != 0 or inp.get("gpt") != 0:
         return f"입력 후보가 0 이 아니다(claude={inp.get('claude')!r} · gpt={inp.get('gpt')!r}) — 후보를 뺐다면 Curate excluded 로 처분한다"
     if inp.get("evidenceChecked") is not True:
@@ -138,7 +140,7 @@ def check(path: pathlib.Path, out=None):
         if why:
             print(f"UNRUN: 0건인데 완결 증거가 없다 — {why}", file=sys.stderr)
             return UNRUN
-        print("  0건 — 완결 증거 있음(GPT 완료 · 입력 0 · 근거 대조 · 후보 0→0)")
+        print("  0건 — 완결 증거 있음(만들지 않은 쪽 완료 · 입력 0 · 근거 대조 · 후보 0→0)")
     return OK
 
 
@@ -200,6 +202,11 @@ def self_test() -> int:
         case("zero-with-evidence", run("z1", ZERO) == OK)
         to = json.loads(json.dumps(ZERO)); to["inputs"]["gptUnavailable"] = "exit 16 — GPT 시간 초과"
         case("zero-gpt-timeout-unrun", run("z2", to) == UNRUN)
+        got = []
+        for k, eyes in enumerate((["fresh"], ["fresh", "arch"], ["arch"], [])):
+            fe = json.loads(json.dumps(to)); fe["inputs"]["eyes"] = eyes
+            got.append(run(f"z2e{k}", fe))
+        case("zero-fresh-eye-done-ok — 구조 눈만으로는 완결이 아니다", got == [OK, OK, UNRUN, UNRUN], got)
         ni = {k: v for k, v in ZERO.items() if k != "inputs"}
         case("zero-no-inputs-unrun", run("z3", ni) == UNRUN)
         case("zero-bare-lead-unrun", run("z4", {"issues": []}) == UNRUN)

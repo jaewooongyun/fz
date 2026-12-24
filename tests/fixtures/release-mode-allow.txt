@@ -77,7 +77,6 @@ tests/fixtures/gpt/kinds-resolve/capture.py
 tests/fixtures/gpt/merge-n/cells.py
 tests/fixtures/gpt/sprint-contract-format/run.sh
 tests/fixtures/lint/model-explicit-unlabeled/run.sh
-tests/fixtures/mode-gate/_lib.sh
 tests/fixtures/plan-impact/question-form/run.sh
 tests/fixtures/plan-wiring/parallel-arms/light_replay.py
 tests/fixtures/plan-wiring/rubric-leakage/run.sh

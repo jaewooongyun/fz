@@ -2,8 +2,8 @@
 # diff-parse: not-a-diff — `startswith("-")` 는 셸 명령 단어가 옵션인지 가르는 데만 쓴다(기록 신호 계수). diff 를 파싱하지 않는다
 """run_metrics.py — 스킬 실행 1회(시도 1회)를 한 줄로 남기는 기록기.
 
-무엇을 남기나: 그 실행이 고른 모드 · 추천 · 실효 model · effort · 시작과 끝 · 완료 여부.
-  light 경로는 Workflow journal 을 남기지 않아 `mode_gate.py --estimate` 가 그 시간을 보지 못했다 — 이 행이 그 빈칸을 채운다.
+무엇을 남기나: 그 실행의 방식(base · deep) · 실효 model · effort · 시작과 끝 · 완료 여부.
+  Workflow 를 쓰지 않는 실행은 journal 을 남기지 않는다 — 이 행이 그 시간을 잰다. 옛 행의 mode 는 light · full 이고 그대로 둔다(바꾸기 전과 뒤를 갈라 본다).
 ⛔ 프롬프트 · 트랜스크립트 본문 · 파일 본문 · 토큰 수는 담지 않는다. 행 키는 ROW_KEYS 밖으로 나가지 않는다.
 ⛔ 기록기는 스킬 실행을 깨지 않는다 — 기록 실패는 stderr `RUN_METRICS_UNAVAILABLE <사유>` + exit 0(`--strict` 면 1 · 테스트용).
 
@@ -17,8 +17,7 @@
   기준은 두 파일에 같은 이름(DEFAULT_RUN_STATE · RUN_SCHEMA · RUN_STATUSES · RUN_OPEN_STALE_HOURS)으로 둔다 — 한쪽 이름을 grep 하면 다른 쪽이 보인다.
 
 사용:
-  run_metrics.py start --skill S --mode light|full --recommended light|full|none
-                       [--source arg|fz|signal|autonomous|default|gate] [--work-dir W] [--reason TEXT] [--reuse-open]
+  run_metrics.py start --skill S [--deep] [--work-dir W] [--reuse-open]
   run_metrics.py end   --skill S [--work-dir W] --status completed|interrupted|failed [--workflow-run-id wf_x]
                        [--gate-issues GATE=N ...] [--findings gpt=N,claude=N,convergent=N]
   run_metrics.py sweep [--older-than-hours N]
@@ -39,7 +38,6 @@ end    열린 표지를 1행으로 닫는다. model = 세션 트랜스크립트�
        같은 시도에 두 번 부르면 두 번째는 `RUN <run_id> already ended` 이고 행을 더 쓰지 않는다.
 sweep  RUN_OPEN_STALE_HOURS(24) 시간보다 오래 열린 표지를 interrupted 로 닫는다. 아무도 닫지 않은 표지는 리포터가 「열린 채 남은 시도」로 센다.
 자동으로 닫은 interrupted 행의 ended_at 은 null 이다 — 멈춘 시각을 모르므로 닫은 시각을 끝으로 쓰지 않는다.
---source · --reason 은 행 키가 아니라 reason(200자 이하) 한 칸에 `source=…` 로 들어간다.
 
 handoff 단계 경계 인계 판정(기본 꺼짐 · 읽기 전용) — /fz 가 승인된 체인의 다음 단계를 시작하기 직전에 부른다. env FZ_STAGE_HANDOFF 가 정확히
         fresh 이고 넷이 모두 참일 때만 stdout `HANDOFF next=<--next> work_dir=<--work-dir 그대로> mode=fresh` 한 줄이다 —
@@ -107,18 +105,13 @@ OPEN_DIR = "open"
 LOCK_FILE = ".lock"
 LOCK_WAIT_SEC = 10.0                    # 넘으면 기록 불가로 물러난다 — 스킬을 기다리게 하지 않는다
 TAIL_BYTES = 4_000_000                  # mode_gate.last_transcript_effort 와 같은 꼬리 크기
-REASON_MAX = 200
 UNKNOWN = "unknown"
 TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 STAGE_HANDOFF_ENV = "FZ_STAGE_HANDOFF"   # 단계 인계 스위치(기본 꺼짐) — handoff 는 값이 정확히 HANDOFF_MODE 일 때만 판정한다
 HANDOFF_MODE = "fresh"                    # 지원 값은 하나다 — bg 자동 시작은 이 판에 없다(미지원 값은 꺼짐과 같다 · modules/stage-handoff.md)
 
-MODES = ("light", "full")
-RECOMMENDS = ("light", "full", "none")
-# modules/mode-gate.md § 언제 묻나 순번 — default = 추천 light · 측정 불가라 묻지 않고 light(5). 질문 행(gate)과 섞으면 "몇 번 물었나" 를 못 잰다
-SOURCES = ("arg", "fz", "signal", "autonomous", "gate", "default")
 # 행 키 허용 집합 — 이 밖의 키는 쓰지 않는다(원장 게이트가 그 밖의 키를 거부한다)
-ROW_KEYS = ("schema", "run_id", "attempt", "pipeline_id", "skill", "mode", "recommended", "reason", "started_at",
+ROW_KEYS = ("schema", "run_id", "attempt", "pipeline_id", "skill", "mode", "started_at",
             "ended_at", "status", "model", "effort", "active_min", "session_id", "work_dir", "workflow_run_id", "plugin_root",
             "plugin_version", "plugin_sha", "plugin_dirty", "gate_issues", "findings", "plan_steps", "plan_files")
 # 일의 크기 — 작업 폴더 plan/steps.json 의 Step 수와 겹치지 않는 쓰기 파일 수. 계획이 승인한 크기다(계획이 읽은 파일 · 실제로 바뀐 파일은 아니다).
@@ -488,16 +481,6 @@ def plugin_info() -> tuple:
 
 
 # ── 행 ──────────────────────────────────────────────────────────────────────
-def reason_text(source, reason):
-    parts = []
-    if source:
-        parts.append(f"source={source}")
-    if reason:
-        parts.append(" ".join(str(reason).split()))
-    text = " · ".join(parts)
-    return text[:REASON_MAX] or None
-
-
 def active_of(sid, projects_root, started_at, ended_at):
     """close_marker 의 active_min — 끝 시각이 없거나(자동 닫음) 트랜스크립트를 못 읽으면 None."""
     if not ended_at:
@@ -534,8 +517,6 @@ def close_marker(pdir: Path, path: Path, run_id: str, attempt: int, status: str,
         "pipeline_id": pdir.name,
         "skill": marker.get("skill") or skill or UNKNOWN,
         "mode": marker.get("mode") or UNKNOWN,
-        "recommended": marker.get("recommended") or UNKNOWN,
-        "reason": reason_text(marker.get("source"), marker.get("reason")),
         "started_at": marker.get("started_at"),
         "ended_at": ended_at,
         "status": status,
@@ -552,7 +533,7 @@ def close_marker(pdir: Path, path: Path, run_id: str, attempt: int, status: str,
         "gate_issues": gate_issues,
         "findings": findings,
     }
-    for optional in ("reason", "workflow_run_id", "plugin_sha", "plugin_dirty", "gate_issues", "findings"):
+    for optional in ("workflow_run_id", "plugin_sha", "plugin_dirty", "gate_issues", "findings"):
         if row[optional] is None:
             del row[optional]
     row.update(plan_size_fields(plan_sizes))
@@ -594,11 +575,8 @@ def cmd_start(args, env) -> int:
             return 0
         rows = read_rows(pdir, rid)
         attempt = 1 + max([len(rows)] + attempts_of(rows))
-        marker = {"run_id": rid, "attempt": attempt, "skill": args.skill, "mode": args.mode,
-                  "recommended": args.recommended, "source": args.source, "started_at": now_iso(),
+        marker = {"run_id": rid, "attempt": attempt, "skill": args.skill, "mode": "deep" if args.deep else "base", "started_at": now_iso(),
                   "session_id": session_of(env) or None, "work_dir": real_work_dir(args.work_dir)}
-        if args.reason:
-            marker["reason"] = " ".join(args.reason.split())[:REASON_MAX]
         if args.skill in PLAN_SIZE_AT_START:
             size = plan_size(args.work_dir)
             if size:
@@ -630,6 +608,8 @@ def cmd_end(args, env) -> int:
         gates = args.gate_issues
         if gates is None and args.skill == "fz-review" and args.status == "completed":   # 이번 시도가 끝까지 돌아 쓴 표만
             gates = gate_table_counts(args.work_dir, _epoch(read_marker(path).get("started_at"))) or None
+        if gates:
+            gates = canonical_gates(args.skill, gates)
         if gates is None and args.skill in REVIEW_SKILLS and args.status == "completed":
             print(f"GATE_ISSUES_MISSING {args.skill} — Gate 칸 없이 끝났다(리포트 Gate 기여도의 기록 덮임에서 빠진다 · 막지 않는다)",
                   file=sys.stderr)
@@ -990,6 +970,30 @@ REVIEW_SKILLS = ("fz-review", "fz-peer-review")   # Gate 칸을 남기는 리뷰
 GATE_TABLE = ("review", "self-review.md")         # fz-review 산출물 — `## Harness Metrics` 의 `| Gate | 이슈 발견 | … |` 표
 
 
+# fz-review 의 게이트 이름 목록 — skills/fz-review/SKILL.md § Harness Metrics 표와 같다. 판정이 10회 기록을 기다리므로 이름이 갈라지면 닿지 못한다.
+GATE_NAMES = {"fz-review": ("4-K Transformation", "Zero-Exception Thread", "Parameter Presence", "Wrapper Scope Minimality",
+                            "Default-Deny violation", "Confident Error (cross-model 불일치)")}
+
+
+def canonical_gate(skill: str, name: str) -> str:
+    """갈라진 게이트 이름을 목록의 이름으로 — 머리의 `Gate <숫자>` 를 떼고, 낱말 둘 이상이 목록 이름 하나의 앞부분과 같으면 그 이름이다.
+    낱말 하나(`4`)는 4-K 의 앞부분이지만 다른 게이트(Gate 4)라 합치지 않는다. 모르는 이름은 그대로 둔다."""
+    name = re.sub(r"^Gate (?=\d)", "", name)
+    words = re.findall(r"\w+", name.lower())
+    hits = [g for g in GATE_NAMES.get(skill, ()) if len(words) > 1 and re.findall(r"\w+", g.lower())[:len(words)] == words]
+    return hits[0] if len(hits) == 1 else name
+
+
+def canonical_gates(skill: str, gates: dict) -> dict:
+    """행 하나의 {Gate: N | None} 를 목록 이름으로 모은다. 같은 이름이 되면 건수를 더하고, 미실행(None)은 실행한 쪽에 진다."""
+    out = {}
+    for gate, n in gates.items():
+        key = canonical_gate(skill, gate)
+        old = out.get(key)
+        out[key] = n if old is None else old if n is None else old + n
+    return out
+
+
 def gate_table_counts(work_dir, since=None) -> dict:
     """fz-review 산출물의 Harness Metrics 표 → {Gate: N | None}. 표가 없거나 건수 칸 하나라도 정수 · `-` 가 아니면 {}(채우지 않는다).
     since(epoch)가 있으면 그 뒤에 고친 표만 읽는다 — 같은 작업 폴더의 앞 시도가 남긴 표를 이번 실행의 근거로 세지 않는다."""
@@ -1057,13 +1061,10 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--strict", action="store_true", help="기록 불가를 exit 1 로 낸다(테스트용)")
     sub = ap.add_subparsers(dest="cmd")
     skill = _matching(SKILL_RE, "스킬 이름")
-    s = sub.add_parser("start", parents=[common], help="모드가 정해진 직후")
+    s = sub.add_parser("start", parents=[common], help="스킬 첫 단계 — WORK_DIR 이 정해진 직후")
     s.add_argument("--skill", required=True, type=skill)
-    s.add_argument("--mode", required=True, choices=MODES)
-    s.add_argument("--recommended", required=True, choices=RECOMMENDS)
-    s.add_argument("--source", choices=SOURCES)
+    s.add_argument("--deep", action="store_true", help="사용자가 --deep 을 말한 실행(행 mode = deep · 없으면 base)")
     s.add_argument("--work-dir")
-    s.add_argument("--reason")
     s.add_argument("--reuse-open", action="store_true",
                    help="그 run_id 의 가장 새 열린 시도를 닫지 않고 그대로 쓴다(같은 실행 안에서 다시 부르는 호출자) — "
                         f"연 지 {RUN_OPEN_STALE_HOURS:g}시간 미만이고 세션 id 가 같을 때만(한쪽 세션을 모르면 나이만 본다) · 아니면 보통 start")
@@ -1123,7 +1124,7 @@ def self_test() -> int:
             return proc.returncode, proc.stdout, proc.stderr
 
         def start(state, skill, wd, *extra, strict=True):
-            return cli(state, "start", "--skill", skill, "--mode", "light", "--recommended", "light", "--source", "gate",
+            return cli(state, "start", "--skill", skill, 
                        "--work-dir", str(wd), *extra, strict=strict)
 
         def end(state, skill, wd, strict=True):
@@ -1148,7 +1149,7 @@ def self_test() -> int:
             st, wd, n = base / "s-concurrent", base / "wd-concurrent", 8
             errors = []
             names = sorted(p.name for p in (SCRIPT_DIR.parent / "skills").iterdir() if (p / "SKILL.md").is_file())[:n]   # 정규화(F-532)는 모르는 이름을 거부한다
-            for phase, extra in (("start", ("--mode", "light", "--recommended", "light", "--source", "gate")),
+            for phase, extra in (("start", ()),
                                  ("end", ("--status", "completed"))):
                 procs = [subprocess.Popen(argv(phase, "--skill", names[i], "--work-dir", str(wd), *extra),
                                           env=env_for(st), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1216,28 +1217,23 @@ def self_test() -> int:
 
         def c_no_body_copy():
             st, wd = base / "s-body", base / "wd-body"
-            first = start(st, "fz-search", wd, "--reason", "긴 사유 " * 80)
+            first = start(st, "fz-search", wd)
             second = end(st, "fz-search", wd)
             rows, _ = rows_of(st)
             row = rows[0] if len(rows) == 1 else {}
             extra = sorted(set(row) - set(ROW_KEYS))
             blob = json.dumps(row, ensure_ascii=False)
-            reason = row.get("reason") or ""
-            ok = ((first[0], second[0]) == (0, 0) and len(rows) == 1 and not extra and 0 < len(reason) <= REASON_MAX
-                  and reason.startswith("source=gate") and CANARY not in blob
+            ok = ((first[0], second[0]) == (0, 0) and len(rows) == 1 and not extra and CANARY not in blob
                   and row.get("model") == "claude-selftest-model" and row.get("effort") == "high")
-            return ok, (f"rows={len(rows)} extra={extra} reason_len={len(reason)} model={row.get('model')!r} "
+            return ok, (f"rows={len(rows)} extra={extra} model={row.get('model')!r} "
                         f"effort={row.get('effort')!r} canary_copied={CANARY in blob}")
 
-        def c_source_default():
-            st, wd = base / "s-default", base / "wd-default"
-            outs = [cli(st, "start", "--skill", "fz-review", "--mode", "light", "--recommended", "none", "--source", "default",
-                        "--work-dir", str(wd), "--reason", "측정 불가 — 묻지 않음"), end(st, "fz-review", wd)]
-            rows, _ = rows_of(st)
-            row = rows[0] if len(rows) == 1 else {}
-            ok = (all(o[0] == 0 for o in outs) and row.get("mode") == "light" and row.get("recommended") == "none"
-                  and str(row.get("reason", "")).startswith("source=default"))
-            return ok, f"rc={[o[0] for o in outs]} rows={len(rows)} row={ {k: row.get(k) for k in ('mode', 'recommended', 'reason')} }"
+        def c_mode_base_deep():
+            st, wd = base / "s-mode", base / "wd-mode"
+            outs = [start(st, "fz-review", wd), end(st, "fz-review", wd), start(st, "fz-review", wd, "--deep"), end(st, "fz-review", wd)]
+            got = [r.get("mode") for r in sorted(rows_of(st)[0], key=lambda r: r["attempt"])]
+            old = cli(st, "start", "--skill", "fz-review", "--mode", "light", "--work-dir", str(wd))
+            return all(o[0] == 0 for o in outs) and got == ["base", "deep"] and old[0] == 2, f"modes={got} 옛 인자 rc={old[0]}(기대 2)"
 
         def c_resume_attempt():
             st, wd = base / "s-resume", base / "wd-resume"
@@ -1265,7 +1261,7 @@ def self_test() -> int:
             return ok, f"rc={[o[0] for o in outs]} open={first} → {after} rows={len(rows)} out={outs[1][1].strip()!r}"
 
         def reuse_full(st, wd, session=sid):   # 앞 시도(light)와 다른 값의 --reuse-open — 새 시도가 열리면 이 값이 표지에 실린다
-            return cli(st, "start", "--skill", "fz-search", "--mode", "full", "--recommended", "full", "--source", "gate",
+            return cli(st, "start", "--skill", "fz-search", "--deep",
                        "--work-dir", str(wd), "--reuse-open", session=session)
 
         def age_marker(st, attempt, hours):   # 열린 표지의 started_at 을 hours 시간 전으로 되돌린다
@@ -1274,15 +1270,15 @@ def self_test() -> int:
                 marker["started_at"] = datetime.fromtimestamp(time.time() - hours * 3600.0, timezone.utc).strftime(TS_FORMAT)
                 path.write_text(json.dumps(marker), encoding="utf-8")
 
-        def state_of(st):   # ([(attempt, mode, recommended, session_id)] 열린 표지, [(attempt, status, mode)] 끝난 행)
+        def state_of(st):   # ([(attempt, mode, session_id)] 열린 표지, [(attempt, status, mode)] 끝난 행)
             marks = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(st.glob(f"*/{OPEN_DIR}/*.json"))]
             rows, _ = rows_of(st)
-            return ([(m.get("attempt"), m.get("mode"), m.get("recommended"), m.get("session_id")) for m in marks],
+            return ([(m.get("attempt"), m.get("mode"), m.get("session_id")) for m in marks],
                     [(r.get("attempt"), r.get("status"), r.get("mode")) for r in rows])
 
         def reopened(outs, st, session=sid):   # 앞 시도는 interrupted 1행 · 이번 호출의 값으로 attempt 2 가 열렸다
             got = state_of(st)
-            ok = (all(o[0] == 0 for o in outs) and got == ([(2, "full", "full", session or None)], [(1, "interrupted", "light")])
+            ok = (all(o[0] == 0 for o in outs) and got == ([(2, "deep", session or None)], [(1, "interrupted", "base")])
                   and re.search(r"^RUN [0-9a-f]{12} attempt 1 interrupted\nRUN [0-9a-f]{12} attempt 2$", outs[-1][1], re.M) is not None)
             return ok, f"rc={[o[0] for o in outs]} open={got[0]} rows={got[1]} out={outs[-1][1].strip()!r}"
 
@@ -1306,7 +1302,7 @@ def self_test() -> int:
             outs.append(reuse_full(st, wd, session=""))   # 세션 모름 · 오래된 표지 → 닫고 새 시도(세션 없는 표지)
             stale, why = reopened(outs, st, session="")
             outs.append(reuse_full(st, wd))   # 표지 쪽 세션 모름 · 새 표지 → 그대로 쓴다
-            again = (outs[-1][0] == 0 and state_of(st) == ([(2, "full", "full", None)], [(1, "interrupted", "light")])
+            again = (outs[-1][0] == 0 and state_of(st) == ([(2, "deep", None)], [(1, "interrupted", "base")])
                      and re.search(r"^RUN [0-9a-f]{12} attempt 2 reused$", outs[-1][1], re.M) is not None)
             return fresh and stale and again, f"fresh={fresh} stale={stale} again={again} {why} last={outs[-1][1].strip()!r}"
 
@@ -1318,7 +1314,7 @@ def self_test() -> int:
                 path.with_name(path.name[:-len(".1.json")] + ".2.json").write_text(json.dumps(marker), encoding="utf-8")
             outs.append(start(st, "fz-search", wd, "--reuse-open"))
             got = state_of(st)
-            ok = (all(o[0] == 0 for o in outs) and got == ([(2, "light", "light", sid)], [(1, "interrupted", "light")])
+            ok = (all(o[0] == 0 for o in outs) and got == ([(2, "base", sid)], [(1, "interrupted", "base")])
                   and re.search(r"^RUN [0-9a-f]{12} attempt 1 interrupted\nRUN [0-9a-f]{12} attempt 2 reused$", outs[1][1], re.M) is not None)
             return ok, f"rc={[o[0] for o in outs]} open={got[0]} rows={got[1]} out={outs[1][1].strip()!r}"
 
@@ -1367,7 +1363,7 @@ def self_test() -> int:
             st = base / "st-split"
             wd = base / "wd-split"
             wd.mkdir()
-            r1 = cli(st, "start", "--skill", "fz-plan", "--mode", "light", "--recommended", "light", "--source", "gate")
+            r1 = cli(st, "start", "--skill", "fz-plan", )
             rid = r1[1].split()[1] if r1[1].startswith("RUN ") else "?"
             rc, _, err = end(st, "fz-plan", wd)
             st2 = base / "st-split-none"
@@ -1496,6 +1492,19 @@ def self_test() -> int:
                           strict=False)[0]
             return got == want and bad_arg == 2, f"got={got} bad_arg={bad_arg} rcs={[o[0] for o in outs]}"
 
+        def c_canonical_gate():   # 실제 기록에 있던 갈래 — 합칠 것과 합치면 안 되는 것(`4` · `4-J` · 다른 스킬)
+            pairs = [("fz-review", "4-K", "4-K Transformation"), ("fz-review", "Default-Deny", "Default-Deny violation"),
+                     ("fz-review", "Confident-Error", "Confident Error (cross-model 불일치)"), ("fz-review", "Zero-Exception-Thread", "Zero-Exception Thread"),
+                     ("fz-review", "Wrapper-Scope", "Wrapper Scope Minimality"), ("fz-review", "4", "4"), ("fz-review", "Gate 4", "4"),
+                     ("fz-review", "4-J", "4-J"), ("fz-review", "Gate A", "Gate A"), ("fz-peer-review", "Gate 4.7-S", "4.7-S"),
+                     ("fz-fix", "Default-Deny", "Default-Deny")]
+            got = [canonical_gate(s, n) for s, n, _ in pairs]
+            merged = canonical_gates("fz-review", {"Default-Deny": None, "Default-Deny violation": 2, "4-K": 1, "4-K Transformation": 3, "4": None})
+            doc = (SCRIPT_DIR.parent / "skills" / "fz-review" / "SKILL.md").read_text(encoding="utf-8")
+            table = re.findall(r"^\| ([^|]+?) \| \{N\} \|", doc, re.M)
+            return (got == [w for _, _, w in pairs] and merged == {"Default-Deny violation": 2, "4-K Transformation": 4, "4": None}
+                    and tuple(table) == GATE_NAMES["fz-review"]), f"got={got} merged={merged} table={table}"
+
         def c_gate_missing_note():
             st = base / "s-gate-note"
             wd = base / "wd-gate-note"
@@ -1536,7 +1545,7 @@ def self_test() -> int:
             for name, shift, write in (("a", 1, False), ("b", -3600, False), ("c", 1, True)):
                 wd = base / f"wd-signal-{name}"
                 wd.mkdir()
-                cli(st, "start", "--skill", "fz-code", "--mode", "light", "--recommended", "light", "--source", "gate",
+                cli(st, "start", "--skill", "fz-code", 
                     "--work-dir", str(wd), session=sid2)
                 at = (datetime.now(timezone.utc).timestamp() + shift)
                 stamp = datetime.fromtimestamp(at, timezone.utc).strftime(TS_FORMAT)
@@ -1571,7 +1580,7 @@ def self_test() -> int:
                 (reg / "entries" / "F-009-x.md").symlink_to(reg / "nowhere.md" if name == "gone" else lock / "real.md")
                 wd = base / f"wd-entry-{name}"
                 wd.mkdir()
-                cli(st, "start", "--skill", "fz-code", "--mode", "light", "--recommended", "light", "--source", "gate",
+                cli(st, "start", "--skill", "fz-code", 
                     "--work-dir", str(wd), session=sid3)
                 stamp = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() + 1, timezone.utc).strftime(TS_FORMAT)
                 rows = [{"type": "assistant", "message": {"content": [
@@ -1785,17 +1794,17 @@ def self_test() -> int:
             def ask(value, frm="fz-plan", w=wd, session=sid):
                 proc = call(value, "handoff", "--from", frm, "--work-dir", str(w), "--next", "fz-code", session=session)
                 return proc.returncode, proc.stdout
-            outs = [call("fresh", "start", *plan, "--mode", "light", "--recommended", "light"),
+            outs = [call("fresh", "start", *plan),
                     call("fresh", "end", *plan, "--status", "completed")]   # 스위치가 켜져도 end 는 HANDOFF 를 내지 않는다
             got = {"unset": ask(None), "empty": ask(""), "bg": ask("bg"), "fresh": ask("fresh"), "again": ask("fresh"),
                    "other-skill": ask("fresh", frm="fz-code"), "other-session": ask("fresh", session="selftest-session-0009"),
                    "no-session": ask("fresh", session=""), "no-dir": ask("fresh", w=base / "wd-handoff-none")}
             typo = call("fresh", "handoff", "--from", "fz-plan", "--work-dir", str(wd), "--next", "fz-nope-skill")   # 모르는 이름 — 오류가 받은 인자를 가리킨다
-            outs.append(call("fresh", "start", *plan, "--mode", "light", "--recommended", "light"))
+            outs.append(call("fresh", "start", *plan))
             got["open"] = ask("fresh")   # 새 시도가 열렸다 — 옛 completed 로 넘기지 않는다
             outs.append(call("fresh", "end", *plan, "--status", "failed"))
             got["failed"] = ask("fresh")   # 가장 최근 행이 failed — 앞의 completed 로 넘기지 않는다
-            outs.append(call("fresh", "start", *plan, "--mode", "light", "--recommended", "light"))
+            outs.append(call("fresh", "start", *plan))
             outs.append(call("fresh", "end", *plan, "--status", "completed"))
             runs_file = next(st.rglob(RUNS_FILE))
             with open(runs_file, "a", encoding="utf-8") as fh:
@@ -1803,7 +1812,7 @@ def self_test() -> int:
             got["broken-last"] = ask("fresh")   # 마지막 줄이 깨졌다 — 그 앞의 completed 로 넘기지 않는다
             wd2 = base / "wd-handoff\u2028x"   # GPT validate ISSUE-012 — 값 안의 U+2028 은 줄 경계가 아니다(append_row 는 그대로 쓴다)
             wd2.mkdir()
-            outs.append(call("fresh", "start", "--skill", "fz-plan", "--work-dir", str(wd2), "--mode", "light", "--recommended", "light"))
+            outs.append(call("fresh", "start", "--skill", "fz-plan", "--work-dir", str(wd2)))
             outs.append(call("fresh", "end", "--skill", "fz-plan", "--work-dir", str(wd2), "--status", "completed"))
             got["u2028"] = ask("fresh", w=wd2)
             line = f"HANDOFF next=fz-code work_dir={wd} mode=fresh\n"
@@ -1815,14 +1824,14 @@ def self_test() -> int:
                         f"{typo.stderr.strip()[-120:]!r} diff={ {k: v for k, v in got.items() if v != want[k]} }")
 
         cases = (("concurrent", c_concurrent), ("duplicate-end", c_duplicate_end), ("interrupted", c_interrupted),
-                 ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("source-default", c_source_default),
+                 ("write-failure", c_write_failure), ("no-body-copy", c_no_body_copy), ("mode-base-deep", c_mode_base_deep),
                  ("resume-attempt", c_resume_attempt), ("reuse-open", c_reuse_open),
                  ("reuse-open-other-session", c_reuse_open_other_session), ("reuse-open-stale", c_reuse_open_stale),
                  ("reuse-open-no-session", c_reuse_open_no_session), ("reuse-open-newest", c_reuse_open_newest),
                  ("harness-fields", c_harness_fields), ("skill-alias", c_skill_alias),
                  ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
-                 ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
+                 ("canonical-gate", c_canonical_gate), ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
                  ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry),
                  ("record-signals-user-events-only", c_record_signals_user_only), ("record-signals-blob-first", c_record_signals_blob_first),
                  ("findings-nudge-entries-dir-locked", c_findings_nudge_entries_dir_locked),

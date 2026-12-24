@@ -91,21 +91,21 @@ with tempfile.TemporaryDirectory(prefix="fz-run-roundtrip-") as td:
 
     # record-to-report — start → end → 리포터 --runs-json 에 그 run_id 가 가짜 트랜스크립트의 model · effort 로
     wd1 = tmp / "wd1"
-    c1, o1 = rm("start", "--skill", "fz-plan", "--mode", "light", "--recommended", "light", "--source", "gate", "--work-dir", wd1)
+    c1, o1 = rm("start", "--skill", "fz-plan", "--work-dir", wd1)
     rid1 = run_id_at(o1, 1)
     c2, o2 = rm("end", "--skill", "fz-plan", "--work-dir", wd1, "--status", "completed")
     rc, rows, tail = runs_json()
     mine = [r for r in rows or [] if isinstance(r, dict) and r.get("run_id") == rid1]
     got = [(r.get("model"), r.get("effort"), r.get("status"), r.get("mode")) for r in mine]
     case("record-to-report",
-         c1 == 0 and c2 == 0 and rid1 is not None and rc == 0 and got == [(MODEL, "high", "completed", "light")],
+         c1 == 0 and c2 == 0 and rid1 is not None and rc == 0 and got == [(MODEL, "high", "completed", "base")],
          "start rc=%s end rc=%s run_id=%s report rc=%s rows=%s · %s" % (c1, c2, rid1, rc, got, tail if rc else (o1 + o2).strip()[-200:]))
 
     # resume-attempt-2 — end 없이 다시 start 하면 같은 run_id 의 attempt 1 은 interrupted, 2 는 completed
     wd2 = tmp / "wd2"
     same = ("--skill", "fz-code", "--work-dir", wd2)
-    c1, o1 = rm("start", *same, "--mode", "full", "--recommended", "full", "--source", "gate")
-    c2, o2 = rm("start", *same, "--mode", "full", "--recommended", "none", "--source", "arg")
+    c1, o1 = rm("start", *same, "--deep")
+    c2, o2 = rm("start", *same, "--deep")
     c3, o3 = rm("end", *same, "--status", "completed")
     rid_a, rid_b = run_id_at(o1, 1), run_id_at(o2, 2)
     rc, rows, tail = runs_json()
@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix="fz-run-roundtrip-") as td:
     groups = sorted((str(g.get("skill")), str(g.get("mode")), g.get("n")) for g in runs.get("by_skill_mode") or [] if isinstance(g, dict))
     case("schema-version",
          rc1 == 0 and rc2 == 0 and runs.get("unreadable") == 1 and ALIEN not in listed and len(listed) == 3
-         and groups == [("fz-code", "full", 2), ("fz-plan", "light", 1)],
+         and groups == [("fz-code", "deep", 2), ("fz-plan", "base", 1)],
          "report rc=%s runs-json rc=%s unreadable=%s listed=%d groups=%s · %s"
          % (rc1, rc2, runs.get("unreadable"), len(listed), groups, (o1 + e1).strip()[-200:]))
 
@@ -160,7 +160,7 @@ with tempfile.TemporaryDirectory(prefix="fz-run-roundtrip-") as td:
 
     # 시도 11회(같은 스킬 · 같은 WORK_DIR — start/end 짝). 1~10: Gate A 이슈 0 · Gate B i%3 · findings 1/2/3. 1~9 만 Gate C. 11: 플래그 없음
     for i in range(11):
-        rmh("start", "--skill", "fz-review", "--mode", "full", "--recommended", "full", "--source", "gate", "--work-dir", h_wd)
+        rmh("start", "--skill", "fz-review", "--work-dir", h_wd)
         flags = []
         if i < 10:
             flags = ["--gate-issues", "Gate A=0", "--gate-issues", "Gate B (cross-model)=%d" % (i % 3),
