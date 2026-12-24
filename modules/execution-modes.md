@@ -86,7 +86,7 @@ fz-plan · fz-code 는 PR 이 허용된 작업에서 아래 조건이면 제안 
 | fz-plan | STRESS_TEST_PASS | 2 | 설계 스트레스 테스트 (Critical < 2) |
 | fz-code | BUILD_SUCCESS | 3 | 빌드 검증 |
 | fz-fix | FIX_VERIFIED | 3 | 빌드 검증 |
-| fz-review | REFLECTION_80 | 3 | Reflection Rate ≥ 80% (N≥10에서만 gating — 참조: `modules/cross-validation.md § Reflection Rate threshold`) |
+| fz-review | FINDINGS_CLOSED | 3 | 재확인 뒤 남은 지적 0 (`modules/cross-validation.md` § Reflection Rate) |
 
 ### autonomous-reminder (LOOP 한정)
 
@@ -110,7 +110,7 @@ fz-plan · fz-code 는 PR 이 허용된 작업에서 아래 조건이면 제안 
 | /fz | 모드 결정 + 실행 오케스트레이션 |
 | /fz-code | LOOP(빌드 Gate) |
 | /fz-fix | LOOP(빌드 Gate) |
-| /fz-review | LOOP(Reflection Rate) |
+| /fz-review | LOOP(남은 지적) |
 
 ## 설계 원칙
 

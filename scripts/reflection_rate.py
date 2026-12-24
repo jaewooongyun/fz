@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 # lint:no-root-anchor — 플러그인 루트를 참조하지 않는다. validate 판정 · 기각 목록 파일을 인자로만 받는다
-"""reflection_rate.py — validate 판정(gpt_verification_schema)의 상태 칸으로 Reflection Rate 를 다시 센다.
+"""reflection_rate.py — validate 판정(gpt_verification_schema)의 상태 칸으로 남은 지적을 세어 통과를 정한다. 반영률은 기록이다.
 
-GPT 가 적은 `feedback_reflection_rate` 숫자는 쓰지 않는다 — 상태 칸(issue_resolutions[].resolution_status)이 정본이고,
-숫자가 다르면 WARN 으로 알린다. 정책 정본: modules/cross-validation.md § Reflection Rate.
+GPT 가 적은 `feedback_reflection_rate` 숫자는 읽지 않는다 — 상태 칸(issue_resolutions[].resolution_status)이 정본이다.
+정책 정본: modules/cross-validation.md § Reflection Rate.
 
 분모 N = 판정 이슈 수 − 인정된 withdrawn
   withdrawn = 원 지적자(GPT)가 Lead 의 반박 근거를 코드에서 확인하고 지적을 거둔 것. 두 모델이 모두 '결함 아님' 이라 할 때만 분모에서 빠진다
   ⛔ 인정 조건: 그 issue_id 가 --rejections 목록에 있고 그 행에 evidence(`path:line`)와 reason 이 있다.
      목록 밖 · 근거 없는 행의 withdrawn 은 unresolved 로 센다(WARN) — Lead 가 근거 없이 빼거나 GPT 가 혼자 거두는 길을 막는다
 Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
-표본 상태: N<10 preliminary · 10≤N<30 provisional · N≥30 stable
+표본 상태: N<10 preliminary · 10≤N<30 provisional · N≥30 stable — 기록용이다
+통과(gate) = 남은 지적(unresolved · partially_resolved · regressed)이 0. 비율과 N 은 통과를 정하지 않는다(2026-12-24)
 
 미룸(F-977) = 레지스트리의 열린 엔트리(entries/ 에 있는 F-ID)로 넘긴 지적. 분모에서 빼고 `deferred k` 로 따로 낸다
   ⛔ 인정 조건: --deferrals 파일의 review_id 가 validate 응답의 original_review_id 와 같고(다르거나 없으면 미룸 0)
      · 그 파일의 validate_sha256 이 --validate 파일 바이트의 sha256 과 같고(review_id 는 모델이 쓰는 REV 번호라 리뷰마다 같을 수 있다 — 다르거나 없으면 미룸 0 · F-983)
      · 그 파일에 origin_sha256 이 있으면 --origin(원본 리뷰 — validate 의 원본 이슈를 뽑은 파일) 바이트 sha256 과 같고(다르거나
      --origin 이 없으면 미룸 0 · 필드 없는 옛 형식은 이 조건 없이 센다 · F-992) 그 행의 finding 이 열린 엔트리다. regressed · 인정된 withdrawn 은 미룰 수 없다. 근거 없는 행은 WARN 뒤 원래 상태로 센다
-  판정: regressed ≠ 0 이면 미룸을 적용하지 않는다(기존 판정 그대로) · 미룸을 뺀 나머지가 fail 이면 fail · 그 밖에 미룸이 있으면 gate=deferred
-  ⛔ deferred 는 통과가 아니다 — 미룸 목록을 싣고 사용자에게 묻는다(modules/cross-validation.md § Reflection Rate threshold)
+  판정: 미룸을 뺀 나머지에 남은 지적(regressed 포함)이 있으면 fail · 그 밖에 미룸이 있으면 gate=deferred
+  ⛔ deferred 는 통과가 아니다 — 미룸 목록을 싣고 사용자에게 묻는다(modules/cross-validation.md § Reflection Rate)
 
 사용:
   python3 scripts/reflection_rate.py --validate gpt-validate.json [--rejections review/rejections.json]
@@ -28,8 +29,8 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A(vacuous)
 --deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "validate_sha256": "<shasum -a 256 그 validate 파일>",
                   "origin_sha256": "<shasum -a 256 원본 리뷰 파일>"(선택), "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
   레지스트리 루트 = --findings-root · 없으면 env FZ_FINDINGS_ROOT · 루트가 없거나 entries/ 를 읽지 못하면 판정 불가(exit 2)
-stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=preliminary · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
-  gate = 임계 판정(반올림 전 값) — vacuous(N=0) · preliminary(N<10 · 판정 보류) · pass(≥0.80) · fail · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
+stdout 첫 줄: `reflection-rate: R=0.750 N=6 status=preliminary gate=fail · resolved 4 · partial 1 · unresolved 1 · regressed 0 · withdrawn 2`
+  gate = vacuous(N=0) · pass(남은 지적 0) · fail(1건이라도 남음) · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
   인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
   인정한 미룸 행마다 다음 줄에 `DEFER: <issue_id> <F-ID>` — 승인 질문은 이 줄들을 싣는다(WARN 으로 거르지 않는다 · F-984)
   stdout 은 한 줄이 한 레코드다 — 값 안 줄 경계(str.splitlines 가 줄로 보는 글자 전부)는 글자(`\n` · `\u2028` …)로 내서 WARN 값이
@@ -48,7 +49,7 @@ import sys
 import fz_readers
 
 STATUSES = ("resolved", "partially_resolved", "unresolved", "regressed", "withdrawn")
-THRESHOLD, GATE_MIN_N = 0.80, 10   # 정본: modules/cross-validation.md § Reflection Rate threshold(N≥10 에서만 ≥80% gating · N=0 vacuous)
+OPEN = ("unresolved", "partially_resolved", "regressed")   # 남은 지적 — 하나라도 있으면 통과가 아니다(modules/cross-validation.md § Reflection Rate)
 EVIDENCE_RE = re.compile(r"\S+:\d+")
 LINE_BREAKS = str.maketrans({c: repr(c)[1:-1] for c in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"})   # str.splitlines 의 줄 경계 전부 → 글자(F-991)
 
@@ -148,8 +149,8 @@ def deferral_rows(dfr, val, val_sha=None, origin_sha=None):
     return rows, []
 
 
-def gate_of(rate, denom):
-    return "vacuous" if rate is None else "preliminary" if denom < GATE_MIN_N else "pass" if rate >= THRESHOLD else "fail"
+def gate_of(n, denom):
+    return "vacuous" if denom == 0 else "fail" if any(n[s] for s in OPEN) else "pass"
 
 
 def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sha=None):
@@ -177,9 +178,7 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sh
     rows, w = deferral_rows(dfr, val, val_sha, origin_sha)
     warn += w
     deferred, accepted = 0, []
-    if rows and n["regressed"]:
-        warn.append("regressed 가 있어 미룸을 적용하지 않는다 — 기존 판정 그대로")
-    elif rows:
+    if rows:
         opened = open_findings(findings_root)
         final = {it.get("issue_id"): ("unresolved" if it.get("issue_id") in unlisted else it.get("resolution_status")) for it in items}
         done = set()
@@ -199,12 +198,8 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sh
     denom = len(items) - n["withdrawn"] - deferred
     rate = None if denom == 0 else (n["resolved"] + 0.5 * n["partially_resolved"]) / denom
     status = "vacuous" if denom == 0 else "preliminary" if denom < 10 else "provisional" if denom < 30 else "stable"
-    gpt = val.get("feedback_reflection_rate")
-    if isinstance(gpt, (int, float)) and rate is not None and abs(gpt - rate) > 0.005:
-        warn.append(f"GPT 가 적은 feedback_reflection_rate {gpt} ≠ 상태 칸 재계산 {rate:.2f} — 재계산 값을 쓴다")
     r = "N/A" if rate is None else f"{rate:.3f}"
-    # 임계 판정은 반올림 전 값으로 — 0.795 가 R=0.80 으로 찍혀 통과로 읽히지 않게(GPT check P2)
-    gate = gate_of(rate, denom)
+    gate = gate_of(n, denom)
     if deferred and gate != "fail":
         gate = "deferred"   # 통과가 아니다 — 미룸 목록을 싣고 묻는다(F-977)
     line = (f"reflection-rate: R={r} N={denom} status={status} gate={gate} · resolved {n['resolved']} · partial {n['partially_resolved']} · "
@@ -243,10 +238,8 @@ def self_test() -> int:
     case("withdrawn-cost-excuse — 범위 · 공개 표면이 사유면 인정하지 않는다 · 넘긴 티켓이 있거나 비용 말이 아니면 인정", got == [7, 7, 6, 6], got)
     line, _, x = compute(v("withdrawn"), rj("ISSUE-001"))
     case("all-withdrawn — N=0 이면 R=N/A · vacuous", x["rate"] is None and x["n"] == 0 and "R=N/A" in line and "vacuous" in line, line)
-    _, w, x = compute(v(*base, rate=0.9))
-    case("gpt-rate-mismatch — GPT 숫자와 다르면 WARN · 재계산 값", x["rate"] == 0.75 and any("재계산" in s for s in w), w)
-    _, w, _ = compute(v(*base, rate=0.75))
-    case("gpt-rate-match — 같으면 WARN 없음", not w, w)
+    line, w, x = compute(v(*base, rate=0.9))
+    case("gpt-rate-ignored — GPT 가 적은 비율은 읽지 않는다(같은 출력 · WARN 없음)", x["rate"] == 0.75 and not w and line == compute(v(*base))[0], (line, w))
     st = [compute(v(*("resolved",) * k))[2]["status"] for k in (9, 10, 29, 30)]
     case("sample-status — 9 preliminary · 10 provisional · 29 provisional · 30 stable",
          st == ["preliminary", "provisional", "provisional", "stable"], st)
@@ -271,11 +264,9 @@ def self_test() -> int:
         case("cli — 계산 exit 0 · 첫 줄 요약 · 파일 없음 exit 2",
              ok.returncode == 0 and ok.stdout.startswith("reflection-rate: R=0.750 N=6") and miss.returncode == 2,
              (ok.returncode, ok.stdout[:80], miss.returncode))
-    g = [compute(v(*(("resolved",) * 79 + ("partially_resolved",) + ("unresolved",) * 20)))[2], compute(v(*(("resolved",) * 8 + ("unresolved",) * 2)))[2],
-         compute(v(*(("resolved",) * 4 + ("unresolved",) * 6)))[2], compute(v(*(("resolved",) * 8 + ("unresolved",) * 1)))[2]]
-    case("threshold-before-rounding — 0.795(N=100)는 gate=fail · 0.80(N=10) pass · 0.40(N=10) fail · N<10 preliminary(판정 보류)",
-         [x["gate"] for x in g] == ["fail", "pass", "fail", "preliminary"] and compute(v(*(("resolved",) * 79 + ("partially_resolved",) + ("unresolved",) * 20)))[0].startswith("reflection-rate: R=0.795"),
-         [(round(x["rate"], 4), x["gate"]) for x in g])
+    rows = [((9, s), "fail") for s in OPEN] + [((99, s), "fail") for s in OPEN] + [((1, None), "pass"), ((99, None), "pass")]
+    got = [compute(v(*(("resolved",) * k + ((s,) if s else ()))))[2]["gate"] for (k, s), _ in rows]
+    case("open-findings-gate — 남은 지적 1건이면 N · 비율과 무관하게 fail(R=0.99 도) · 0건이면 N 이 작아도 pass", got == [w for _, w in rows], got)
     with tempfile.TemporaryDirectory() as td:
         reg, other = os.path.join(td, "reg"), os.path.join(td, "other")
         for d in (reg, other):
@@ -303,7 +294,7 @@ def self_test() -> int:
              x["gate"] == "deferred" and x["n"] == 8 and line.endswith(" · deferred 3") and base_line.startswith("reflection-rate: R=0.727 N=11 ")
              and " gate=fail " in base_line, (line, base_line))
         line, _, x = cmpd(vd(*(("resolved",) * 6 + ("unresolved",) * 5)), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
-        case("deferred-remaining-fail-stays-fail — 유효 미룸 1 + 나머지 R=0.6 N=10 → gate=fail · deferred 1",
+        case("deferred-remaining-fail-stays-fail — 유효 미룸 1 + 나머지에 남은 지적 4 → gate=fail · deferred 1",
              x["gate"] == "fail" and x["deferred"] == 1 and x["n"] == 10, line)
         line, w, x = cmpd(vd(*eleven), dfr=df(("ISSUE-009", "F-999")), findings_root=reg)
         case("deferred-needs-open-entry — 열린 엔트리가 아닌 F-ID 는 미룸이 아니다(WARN · 원래 상태)",
@@ -345,8 +336,8 @@ def self_test() -> int:
              and any("이미 분모 밖(withdrawn)" in s for s in w), (line, w))
         sts = ("resolved",) * 10 + ("unresolved", "regressed")
         line, w, x = cmpd(vd(*sts), dfr=df(("ISSUE-011", "F-901")), findings_root=reg)
-        case("deferred-with-regressed — 유효 미룸 + 별도 regressed → 미룸 적용 안 함 · 기존 판정 그대로",
-             x["deferred"] == 0 and line == cmpd(vd(*sts))[0] and any("regressed 가 있어" in s for s in w), (line, w))
+        case("deferred-with-regressed — 유효 미룸 + 별도 regressed → 미룸은 세되 gate=fail",
+             x["deferred"] == 1 and x["regressed"] == 1 and x["gate"] == "fail" and not w, (line, w))
         line, w, x = cmpd(vd(*eleven), dfr=df(*three, sha="sha-of-earlier-round"), findings_root=reg)
         x2 = cmpd(vd(*eleven), dfr=df(*three, sha=None), findings_root=reg)[2]
         x3 = compute(vd(*eleven), dfr=df(*three, sha=None), findings_root=reg)[2]

@@ -1,6 +1,6 @@
 # Feedback Verification — 역방향 피드백 검증 프로토콜
 
-> fz-review Phase 5.5 가 쓴다. 고친 줄을 만들지 않은 쪽이 다시 보고, GPT 를 켠 세션이면 Reflection Rate 로 판정한다. 새 Claude 가 본 재확인에는 Rate 가 없다(N/A) — 아래 Gate 4.5 의 첫 칸과 마지막 두 칸으로 닫는다.
+> fz-review Phase 5.5 가 쓴다. 고친 줄을 만들지 않은 쪽이 다시 보고, 남은 지적이 0 이면 통과다(`modules/cross-validation.md` § Reflection Rate). 새 Claude 가 본 재확인에는 `gate=` 칸이 없다 — 아래 Gate 4.5 의 나머지 칸으로 닫는다.
 
 ---
 
@@ -14,7 +14,7 @@
 `/fz-gpt validate`가 수행하는 작업:
 - 이전 이슈 목록 + Claude 수정 내용 + 근거를 갖춘 기각(`path:line` · 사유) → GPT에 전송
 - 이슈별 해결 상태 검증 (`resolved` / `partially_resolved` / `unresolved` / `regressed` / `withdrawn` — withdrawn 은 기각 목록의 이슈를 GPT 가 거둔 것)
-- Reflection Rate 계산 (계산식 canonical: `schemas/gpt_verification_schema.json`; 계산기: `scripts/reflection_rate.py`; threshold/gating 정책: `modules/cross-validation.md § Reflection Rate`):
+- Reflection Rate 계산 (계산식 canonical: `schemas/gpt_verification_schema.json`; 계산기: `scripts/reflection_rate.py`; 통과 조건: `modules/cross-validation.md § Reflection Rate`):
   `(resolved × 1.0 + partially_resolved × 0.5) / (total_issues − withdrawn)`
 - Issue Tracker 상태 업데이트
 
@@ -23,21 +23,8 @@
 ## Gate 4.5: Feedback Verified
 
 - [ ] GPT가 이전 이슈들의 해결 상태를 검증했는가? (고친 것이 없거나 시험 · 문서만 고쳤으면 N/A — 재확인을 부르지 않는다. GPT 를 끈 세션은 새 Claude 의 재확인이 이 칸이다 — `skills/fz-review/SKILL.md` Phase 5.5)
-- [ ] Feedback Reflection Rate 판정 — `reflection_rate.py` 첫 줄의 `gate=` 칸을 먼저 읽는다(regressed 차단이 먼저 · `deferred` 는 아래 표 첫 행 · 참조: `modules/cross-validation.md § Reflection Rate threshold`)
-- [ ] 새로 발견된 Critical 이슈가 없는가?
-- [ ] Regressed 이슈가 없는가?
-
----
-
-## 판정 기준
-
-| `gate=` 칸 | 판정 | 다음 단계 |
-|---------|------|----------|
-| `gate=deferred` | 통과 아님(F-977) | N · 비율 행으로 가지 않는다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다 |
-| `gate=vacuous` | 셀 이슈가 없다(N=0) | 비율로 판정하지 않는다 — 위 체크리스트의 나머지 칸으로 닫는다 |
-| `gate=preliminary` | 판정 보류(표본 부족) | 임계로 가르지 않고 표본을 더 모은다 — `modules/cross-validation.md § Reflection Rate threshold` |
-| `gate=pass` | 임계 이상 | Gate 5 통과 → Phase 7 완료 |
-| `gate=fail` | 임계 미만 | Phase 6 (재수정 — 래더 한도 뒤 사용자 에스컬레이션) |
+- [ ] 남은 지적이 0 인가(다시 생긴 것도 남은 지적이다)? — GPT 재확인이면 `reflection_rate.py` 첫 줄의 `gate=` 칸(뜻: `modules/cross-validation.md` § Reflection Rate · `deferred` 는 통과가 아니다 — F-977), 새 Claude 면 닫은 목록마다 해결로 답했는가
+- [ ] 재확인이 새로 낸 지적도 닫았는가(고침 · 닫음 · 물음)? 새 Critical 은 없는가?
 
 ---
 

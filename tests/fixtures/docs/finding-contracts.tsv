@@ -517,12 +517,12 @@ F-826	modules/fz-gpt-subcommands-core.md	lacks	accept 계약을 병합한다 · 
 F-977	modules/cross-validation.md	has	`gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적
 F-977	modules/cross-validation.md	has	통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다
 F-977	modules/fz-gpt-subcommands-core.md	has	${DEFERRALS_FILE:+--deferrals} ${DEFERRALS_FILE:+"$DEFERRALS_FILE"}
-F-977	skills/fz-review/SKILL.md	has	reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단이 먼저
+F-977	skills/fz-review/SKILL.md	has	(regressed 는 미룰 수 없다 — 남아 있으면 fail)
 F-977	skills/fz-review/SKILL.md	has	├─ deferred → 통과 아님(F-977) — 미룸 목록
 F-977	skills/fz-review/SKILL.md	has	Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤
 F-977	skills/fz-review/SKILL.md	lacks	N (GPT 제기 이슈 수) >= 10 ?
 F-977	skills/fz-review/SKILL.md	lacks	**N≥10이면 ≥80%, N<10이면 `preliminary` 기록 후 N/A**
-F-977	modules/feedback-verification.md	has	| `gate=deferred` | 통과 아님(F-977) | N · 비율 행으로 가지 않는다
+F-977	modules/feedback-verification.md	has	`deferred` 는 통과가 아니다 — F-977
 F-977	modules/feedback-verification.md	lacks	Feedback Reflection Rate threshold pass? (N<10이면 preliminary
 F-977	scripts/reflection_rate.py	has	gate = "deferred"   # 통과가 아니다
 F-984	skills/fz-review/SKILL.md	has	낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣고 사용자에게 묻는다

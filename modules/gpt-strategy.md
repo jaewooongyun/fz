@@ -236,7 +236,7 @@ GPT 를 쓰지 않는 사용자도 흐름과 검증이 끊기지 않아야 하�
 2. 산출물(보고서 · 리뷰 표 · `verify-result.md` · Gate 표시) 그 단계 자리에 `[GPT 미사용 — 사용자 선택]` · `[GPT 미사용 — CLI 없음]` · `[GPT 미사용 — 격리 인증 파일 없음]` 중 하나를 남긴다 — 사유는 `GPT-OFF:` 줄이다. 사유 `플래그` 는 off 저장 실패의 우회이므로 `사용자 선택` 으로 적는다
 3. **만든 것을 보는 자리면 새 Claude 한 명이 대신 본다**(2026-12-24 사용자 결정 — `modules/mode-gate.md` § 브리프 · 결과 표지 `[fresh-context: claude]`). 해당 자리: fz-plan Phase 2 · fz-code 8.5 · fz-fix Step 4 · fz-review 검증 2 와 재확인 · fz-peer-review Tier 1. 그 밖의 GPT 단계(독립 플랜 · `verify-gates` · `modernize-verify` · 명시 플래그)는 표기만 한다
 4. 병합(`scripts/review_merge.py`)은 `--gpt` 대신 `--gpt-unavailable "GPT 미사용 — <사유>"` 로 부른다. exit 18 감사를 `--gpt` 로 넘기면 병합이 exit 1 로 거부한다
-5. Reflection Rate 는 N/A 다 — GPT 이슈 0건이 아니라 GPT 부재다. 기준 미달로 읽지 않는다
+5. Reflection Rate 는 N/A 다 — GPT 이슈 0건이 아니라 GPT 부재다
 6. 독립 첫 패스(fz-plan · fz-modernize 기본 · `--gpt-independent`) · Sprint Contract(kind `sprint-contract`)는 건너뛴다 — 각각 `[GPT 미사용 — 사유]`
 
 ### fz-plan 원장 (verify-gates 없음)

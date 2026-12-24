@@ -236,7 +236,7 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 - ⛔ **PR 테스트 실행** (F-580: PR 이 더한 테스트 17건 중 1건이 결정적으로 실패했는데 정적 렌즈 · GPT 독립 패스(격리 샌드박스라 실행 불가) · Curate 가 모두 통과시켰다): `risk.json` 의 `pr_tests`(diff 가 더하거나 고친 테스트 파일 · 스위트)가 비지 않으면 리뷰 대상 head 트리에서 그 스위트만 돌린다 — 패키지 스킴 `-only-testing` 부터(앱 타깃 테스트는 앱 전체 빌드라 비용 축이 다르다). 결과 한 줄(통과 · 실패 건수와 실패 이름 · 미실행 사유 — 어떤 스킴에서도 돌지 않는 테스트 포함)을 `review.json` 의 `testRun` 에 넣는다. 실패는 bug 카드 `repro.status = reproduced` 의 근거다. 돌리지 않으면 `evidence/skipped.md` 에 `- test-run: <사유>`. ⚠️ 렌더러는 아직 `testRun` 을 리포트에 싣지 않는다(launchSmoke 와 달리 미배선)
 
 ### Synthesize
-⛔ **Coverage Gate**·**Negative-Result Gate** 는 경량 경로에서도 **생략 불가**(검증 경계). GPT 호출이 있으므로 **Reflection Rate** 도 산출 — ⛔ `N<10` 은 preliminary, verdict 없음. 목록: `modules/peer-review-gates.md` § 경량 경로.
+⛔ **Coverage Gate**·**Negative-Result Gate** 는 경량 경로에서도 **생략 불가**(검증 경계). GPT 를 불렀으면 **채택률**도 적는다(기록이고 판정에 쓰지 않는다). 목록: `modules/peer-review-gates.md` § 경량 경로.
 
 ⛔ **병합·판정 규칙은 `modules/peer-review-gates.md` § MergeContract 를 따른다.**
 아래는 그 계약의 Tier 1 적용 요약이며, 어긋나면 계약이 이긴다.

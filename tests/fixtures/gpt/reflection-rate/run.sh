@@ -16,9 +16,9 @@ out="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/reflection_rate.py" --self
 ok $rc "self-test — $(printf '%s\n' "$out" | tail -1)" "$(printf '%s\n' "$out" | grep '^FAIL' | head -3)"
 python3 "$VG" "$HERE/sample.json" "$SC" > "$T/vg.txt" 2>&1; ok $? "표본이 스키마 계약을 지킨다(withdrawn 포함)" "$(tail -2 "$T/vg.txt")"
 line="$(python3 "$RR" --validate "$HERE/sample.json" --rejections "$HERE/rejections.json" 2>&1)"; rc=$?
-want="reflection-rate: R=0.500 N=3 status=preliminary gate=preliminary · resolved 1 · partial 1 · unresolved 1 · regressed 0 · withdrawn 1"
-[ $rc = 0 ] && [ "$(printf '%s\n' "$line" | head -1)" = "$want" ] && printf '%s\n' "$line" | grep -q '목록 밖' && printf '%s\n' "$line" | grep -q '재계산'
-ok $? "같은 표본 재계산 — 목록 안 withdrawn 은 분모에서 빠지고 목록 밖은 unresolved · GPT 숫자 0.75 와 다르면 WARN" "$line"
+want="reflection-rate: R=0.500 N=3 status=preliminary gate=fail · resolved 1 · partial 1 · unresolved 1 · regressed 0 · withdrawn 1"
+[ $rc = 0 ] && [ "$(printf '%s\n' "$line" | head -1)" = "$want" ] && printf '%s\n' "$line" | grep -q '목록 밖'
+ok $? "같은 표본 재계산 — 목록 안 withdrawn 은 분모에서 빠지고 목록 밖은 unresolved" "$line"
 python3 - "$HERE/sample.json" "$T/renamed.json" <<'PY'
 import json, sys; d = json.load(open(sys.argv[1])); d["issue_verifications"] = d.pop("issue_resolutions"); json.dump(d, open(sys.argv[2], "w"))
 PY

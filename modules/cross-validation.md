@@ -154,35 +154,29 @@ Claude + GPT 교차 검증:
 
 ## Reflection Rate (Authoritative Source)
 
-> 본 섹션이 fz 생태계 Reflection Rate **threshold/gating 정책**의 **단일 진실 원천**(authoritative source)입니다. 계산식 정밀 정의(partially_resolved 0.5 가중치 포함)는 `schemas/gpt_verification_schema.json`이 canonical. 다른 모듈/SKILL.md는 본 섹션으로 backlink만 허용 (history rewrite 금지, 기존 본문은 유지).
+> GPT 재확인의 통과 조건과 반영률 기록의 정본이다. 다른 문서는 이 절을 가리키기만 한다.
 
-**계산식**: Reflection Rate = (GPT가 제기한 이슈 N개 중 Claude가 수정 반영한 수) / N × 100% (정밀 계산식 — `partially_resolved`에 0.5 가중 — 은 `schemas/gpt_verification_schema.json` canonical). **N=0 (GPT가 이슈 0개 제기) 시 `N/A`로 기록** — division-by-zero 방지 + 기준 미달 판정 아님 (vacuously passes).
+**통과 = 남은 지적이 0 이다.** 남은 지적은 `unresolved` · `partially_resolved` · `regressed` 다. 하나라도 있으면 고치거나, 근거(`path:line`)로 닫거나, 사용자에게 묻는다(`modules/mode-gate.md` § 지적 닫기). 비율과 표본 수는 통과를 정하지 않는다 — 비율은 다섯에 하나를 남겨도 통과시키고, 표본이 작으면 남은 지적을 보지 않았다(2026-12-24 사용자 결정).
 
-**분모 한정 (2026-09-29 적용 · 사용자 결정 · IR-07)**: N 은 GPT 가 제기한 **결함 이슈**다. craft 항목(`craftAxis` 가 있는 항목 — GPT 독립 첫 패스의 `craft` 배열 포함)은 분모에 넣지 않고 **별 채널**로 제기 수 · 반영 수를 따로 적는다. craft 는 대부분 suggestion 이라 반영하지 않는 것이 정상이고, 분모에 넣으면 Rate 가 낮아져 Phase 6 반복이 는다.
+**반영률은 기록이다**: (GPT 가 낸 지적 가운데 반영한 수) / N. `partially_resolved` 는 0.5 로 센다(계산식 정본 `schemas/gpt_verification_schema.json`). N=0 이면 `N/A` 다. 시기나 모델을 견줄 때 쓰고, 표본 표시(N<10 `preliminary` · 10≤N<30 `provisional` · N≥30 `stable`)를 함께 적는다.
+
+**분모 한정 (2026-09-29 적용 · 사용자 결정 · IR-07)**: N 은 GPT 가 제기한 **결함 이슈**다. craft 항목(`craftAxis` 가 있는 항목 — GPT 독립 첫 패스의 `craft` 배열 포함)은 분모에 넣지 않고 **별 채널**로 제기 수 · 반영 수를 따로 적는다. craft 는 대부분 suggestion 이라 반영하지 않는 것이 정상이다 — validate 의 원본 이슈에 싣지 않는다. 실으면 반영하지 않은 제안이 남은 지적으로 세어져 통과를 막는다.
 - ⛔ 적용일 전 기록(experiment-log 의 과거 Rate 행)은 전체 분모다 — 두 시기를 비교할 때는 분모가 바뀐 것을 함께 적는다
-- R-C 한 Wave 동안은 **두 분모를 함께** 적는다(`결함 N · Rate` / `전체 N · Rate`) — 한정이 판정을 바꾼 사례가 보이게 한다
 
 **분모 한정 2 — 두 모델이 함께 거둔 지적**: Lead 가 코드 근거로 고치지 않기로 한 GPT 지적은 validate 프롬프트의 '근거를 갖춘 기각' 칸에 `path:line` · 사유와 함께 싣는다. 원 지적자 GPT 가 그 코드를 읽고 지적을 거두면(`withdrawn`) 분모에서 빠지고, 근거가 성립하지 않으면 `unresolved` 로 남는다.
 - 왜: 기각을 분모에 두면 옳은 기각도 Rate 를 깎아 결함이 아닌 것을 고치는 압력이 생기고, Lead 단독으로 빼면 Lead 가 기각만으로 Rate 를 올린다 — 빼는 결정에 두 모델이 모두 필요하다
 - ⛔ 계산은 `scripts/reflection_rate.py` 가 상태 칸으로 다시 센다 — GPT 가 적은 숫자를 쓰지 않는다 · 기각 목록(`rejections.json`) 밖이거나 근거(`path:line` · 사유)가 없는 행의 withdrawn 은 unresolved 로 센다
-- 적용 뒤 첫 Wave 동안은 withdrawn 수를 Rate 옆에 함께 적는다 — 철회가 많은 run 은 GPT 지적 품질 신호다(분모만 보면 감춰진다)
 
-### Reflection Rate threshold (Sample Size Confidence Gate)
+| `gate=` 칸(`scripts/reflection_rate.py` 첫 줄) | 뜻 |
+|---|---|
+| `pass` | 남은 지적 0 |
+| `vacuous` | GPT 지적이 없거나 모두 거뒀다(N=0) — 통과 |
+| `fail` | 남은 지적이 있다 — 통과 아님. 한도까지 고쳐도 남으면 하나씩 `물음` 으로 올린다. 사용자가 그대로 두기로 답한 것만 목록을 완료 보고에 싣고 닫는다 |
+| `deferred` | 아래 줄 |
 
-| Sample N | Status | Verdict 가능 |
-|----------|--------|------------|
-| N < 10 | **preliminary** | ❌ verdict 보류 — measurement only. threshold 80%는 N≥10 데이터 누적 후 재설정 |
-| 10 ≤ N < 30 | provisional | ⚠️ 점수 + 95% CI 발표 |
-| N ≥ 30 | stable | ✅ trend analysis 가능 |
+GPT 를 끄거나 못 쓰면 반영률은 N/A 다(지적 0건이 아니라 GPT 부재다). 새 Claude 재확인도 남은 지적이 0 이어야 통과다.
 
-**왜**: N=3-5 sample에서 73%-86% 변동 관측. 통계적 유의성 부재 → 작은 표본에서 threshold gating 시 false positive/negative 위험.
-
-| GPT | Reflection Rate 추적 | 기준 |
-|------|---------------------|------|
-| 미사용 (off · CLI 없음) | 추적 없음 — N/A(GPT 이슈 0건이 아니라 GPT 부재) | 사용자 직접 판단 |
-| 켬 | Reflection Rate 추적 (N<10이면 preliminary) | N≥10에서만 ≥80% gating. N=0이면 vacuous pass |
-
-> ⛔ `gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적을 분모에서 뺀 나머지가 fail 이 아닐 때다. 통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다 · regressed 가 있으면 미룸을 적용하지 않는다
+> ⛔ `gate=deferred`(F-977) = 레지스트리 열린 엔트리로 넘긴 지적을 뺀 나머지에 남은 지적이 없을 때다. 통과가 아니다 — 미룸 목록을 완료 보고와 출하 승인 질문에 싣고 묻는다 · regressed 는 미룰 수 없다
 
 ---
 
@@ -195,7 +189,7 @@ Claude + GPT 교차 검증:
 | build | **필수** (코드 변경 시) | 코드 변경 없는 문서 전용 파이프라인만 예외 |
 | 다른 눈(`modules/mode-gate.md`) | **필수** (코드 · 계획) | 탐색 · 재확인에서 시험과 문서만 바뀐 때(`eyes` 0) |
 | stress-test | **필수** (fz-plan) | discover 결과에서 이미 검증된 제약은 재검증 생략 |
-| Reflection Rate | **필수** (GPT 켠 review) | GPT 미사용(N/A) |
+| 남은 지적 0(§ Reflection Rate) | **필수** (review 재확인) | 재확인할 것이 없을 때(고친 것이 없거나 시험 · 문서만) |
 
 Gate 실패 시: 해당 단계를 "완료"로 표시할 수 없다. 반드시 재시도/수정/사용자 에스컬레이션 중 하나를 수행해야 한다.
 
@@ -206,7 +200,7 @@ Gate 실패 시: 해당 단계를 "완료"로 표시할 수 없다. 반드시 �
 | 빌드 실패 | 에스컬레이션 래더 (`modules/execution-modes.md` · Workflow 반환 실패는 `guides/skill-authoring.md` §12) |
 | gpt check 실패 | Lead 가 지적을 수정 → 빌드 → 같은 kind 재검증 (fz-code 8.5 · fz-fix Step 4) |
 | 검증 실패 (반복) | 사용자에게 `/fz-review` 제안 |
-| Reflection Rate < 80% (N≥10 — § Reflection Rate threshold) | 에스컬레이션 래더 → 한도 후 사용자 에스컬레이션 (fz-review Phase 6 · §12 L4) |
+| 재확인 뒤 남은 지적(`gate=fail`) | 에스컬레이션 래더 → 한도 후 사용자 에스컬레이션 (fz-review Phase 6 · §12 L4) |
 
 ## 재검증 라운드 상한
 

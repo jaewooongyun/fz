@@ -427,17 +427,17 @@ GOOD: "Check the relevant files before making changes"
 
 ### 측정 (Measurement)
 
-**Reflection Rate**: 정의·threshold·gating 정본은 `modules/cross-validation.md` § Reflection Rate (Authoritative Source) 다 — 여기서 재정의하지 않는다(정본: GPT 를 켜면 늘 추적, N≥10 에서만 ≥80% gating).
+**Reflection Rate**: 정의와 통과 조건의 정본은 `modules/cross-validation.md` § Reflection Rate (Authoritative Source) 다 — 여기서 재정의하지 않는다. 비율은 기록이고, 통과는 남은 지적이 0 인 것이다.
 - 정량 계산식이 있어야 "얼마나 잘 반영했는가"를 측정할 수 있다.
 
 **체크리스트:**
 - [ ] GPT 교차검증 결과에 이슈 수와 반영 수가 명시되어 있는가?
-- [ ] Reflection Rate가 Gate 조건으로 적용되고 있는가?
+- [ ] 재확인 뒤 남은 지적 0 이 Gate 조건으로 적용되고 있는가?
 
 ### 강제 (Enforcement)
 
 **Gate 절차적 강제**: 검증 게이트는 "권고"가 아닌 **절차적 강제**. 스킵 불가.
-- build, gpt check, stress-test, Reflection Rate — 각각 스킵 조건이 정의됨
+- build, gpt check, stress-test, 남은 지적 0 — 각각 스킵 조건이 정의됨
 - Gate 실패 시 해당 단계를 "완료"로 표시할 수 없다
 
 **Evaluator-Optimizer 패턴**: fz-plan stress-test에서 Critical 리스크 2개+ 발견 시 자동 재작성 (최대 2회).

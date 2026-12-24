@@ -1796,8 +1796,7 @@ def canonical_run_skill(name):
     if not os.path.isfile(os.path.join(skills, s, "SKILL.md")) and os.path.isfile(os.path.join(skills, "fz-" + s, "SKILL.md")):
         return "fz-" + s
     return s
-# Harness 판정(experiment-log.md §5.4 "10건 → 이슈 0건 Gate = Neutral 후보") — 실행 수 경계는
-# modules/cross-validation.md § Reflection Rate threshold 의 N<10 preliminary 와 같다
+# Harness 판정의 실행 수 경계 — experiment-log.md §5.4 "10건 → 이슈 0건 Gate = Neutral 후보"
 HARNESS_MIN_RUNS = 10
 # 행 findings 객체의 키 — run_metrics.py FINDINGS_PARTS · FINDINGS_TOTAL 과 같은 이름(§5.4 의 이름 그대로)
 HARNESS_FINDINGS = ("gpt_unique_findings", "claude_unique_findings", "convergent_findings", "total_findings")
@@ -2003,8 +2002,7 @@ def render_harness_section(harness):
     lines = ["## 8. Gate 기여도 (Harness Metrics)", ""]
     lines.append("> `run_metrics.py end --gate-issues` 로 남긴 Gate별 이슈 수다(기간은 §7 과 같다). Gate 를 적은 행만 그 Gate 의 "
                  "실행으로 센다 — 적지 않은 행은 이슈 0 이 아니라 미기록이다. 실행 %d 미만은 preliminary(판정 보류), 그 이상에서 "
-                 "이슈 0 은 neutral-candidate · 이슈가 있으면 load-bearing 이다(experiment-log.md §5.4 · "
-                 "modules/cross-validation.md § Reflection Rate threshold)." % harness["min_runs"])
+                 "이슈 0 은 neutral-candidate · 이슈가 있으면 load-bearing 이다(experiment-log.md §5.4)." % harness["min_runs"])
     lines.append("")
     cov = harness.get("coverage") or {"review_rows": 0, "with_gates": 0}
     lines.append("리뷰 계열(%s) Gate 칸 기록 덮임: %d / %d 행%s — 칸 없는 행은 미기록이다(이슈 0 이 아니다)." % (

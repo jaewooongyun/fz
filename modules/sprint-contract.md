@@ -62,6 +62,8 @@ scope_boundary:
   deferred: <조건부 deferred 항목>
 ```
 
+> `reflection_rate_min` 은 옛 칸이다 — 읽는 곳이 없다. 통과는 남은 지적 0 이 정한다(`modules/cross-validation.md` § Reflection Rate). 블록은 녹화한 GPT 입력과 묶여 있어 다음 재녹화 때 지운다.
+
 ## Lead Decision Matrix
 
 | GPT Sprint Contract 평가 | Lead 결정 |

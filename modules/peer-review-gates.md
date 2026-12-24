@@ -679,7 +679,7 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 | **4.7-S 증상 관측 지점** | **생존** | `minor` 이상 이슈에 화면·도달을 요구하는 것은 이슈 *내용* 의 문제이므로 tier 와 무관하다. ⛔ 방어 도달 축(판정기가 여럿일 때 **차단하는** 쪽을 지목)도 같이 생존 |
 | **InputHygiene (C3)** | **생존 — 형태 변경** | Tier 0/1 은 차단이 아니라 **탐지·표시 + 강등**(§ InputHygiene 이 규정) |
 | **MergeContract (C1)** | **생존** | § MergeContract 가 전 경로 SSOT |
-| **Reflection Rate** | **조건부** | GPT 호출이 있을 때만(Tier 1). `N<10` 은 preliminary — verdict 보류 |
+| **채택률** | **조건부** | GPT 호출이 있을 때만. 기록이고 판정에 쓰지 않는다 |
 | Confidence Matrix | **Tier 0 미적용 · Tier 1 2-vote** | Tier 0 은 simple checklist · Tier 1 은 § 9 Tier 1 행의 2-vote(Lead + GPT — `modules/peer-review-tiers.md` Tier 1 절차) · Tier 2 는 미투표. Tier 0 · 2 는 **설계상 부재** (F-121) |
 | Stage 2 교차 조정 | **미적용** | Workflow 미사용 경로 |
 | **4.9 `[관례 이탈]` 형제 대조** | **생존** | 형제가 모두 가진 guard 를 이번 변경만 빠뜨린 자리는 크기와 무관하다 — gather 가 Tier 결정 전에 수집한다(F-516 · Tier 1 누락) |

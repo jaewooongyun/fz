@@ -39,7 +39,7 @@ metadata:
 누가 몇 번 보는지 · 브리프 · 닫는 규칙의 정본은 `modules/mode-gate.md` 다. 크기에 따라 방식을 바꾸지 않는다.
 
 ```bash
-/fz-review "구현한 코드 리뷰해줘"     /fz-review "현재 Reflection Rate 얼마야?"
+/fz-review "구현한 코드 리뷰해줘"     /fz-review "고친 뒤 남은 지적 있어?"
 /fz-review "GPT 피드백 반영, 재검증" /fz-review "Gate 5 통과 확인해줘"
 ```
 
@@ -208,13 +208,13 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 
 ## Phase 5.5: Feedback Verification (지적 닫기 · 고친 줄 재확인)
 
-> 상세 절차 · Gate 4.5 · 판정 기준: `modules/feedback-verification.md`
+> 상세 절차 · Gate 4.5: `modules/feedback-verification.md` · 판정 기준: `modules/cross-validation.md` § Reflection Rate
 
 1. **닫기** — 두 눈과 Lead 의 지적마다 고침 · 닫음 · 물음 가운데 하나로 정한다(`modules/mode-gate.md` § 지적 닫기). 고치는 것은 Lead 가 직접 한다. 지적은 결함의 종류로 읽어 같은 꼴을 한 번에 고친다. 고친 뒤 빌드(`modules/build.md`)와 시험을 돌린다
    - GPT 지적 가운데 닫은 것은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다. GPT 가 거두면 분모에서 빠진다(`modules/cross-validation.md` § Reflection Rate 분모 한정 2)
 2. **고친 줄을 뜬다** — `check_review_diff.py --write-fix --repo {GIT_ROOT} --out {WORK_DIR}/review --work-dir {WORK_DIR}` 뒤 `mode_gate.py eyes --diff {WORK_DIR}/review/fix.patch --recheck`
-   - `files=0`(고친 것이 없다)이거나 `eyes` 0(시험 · 문서만 바뀌었다)이면 재확인을 부르지 않는다. 그 자리에 `[재확인 생략 — 사유]` 와 Reflection Rate N/A 를 적는다. 원장 재검증은 생략과 상관없이 돈다
-3. **재확인** — GPT 를 켠 세션이면 `/fz-gpt validate "피드백 반영 검증"`(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 저장 없는 세션은 빈 값), 아니면 코드 눈을 `fix.patch` 와 닫은 지적 목록만 주고 한 번 더 띄운다. validate 결과는 `scripts/reflection_rate.py` 가 상태 칸을 다시 세어 판정한다 — GPT 가 적은 숫자를 쓰지 않는다. 새 Claude 재확인에는 Reflection Rate 가 없다(N/A)
+   - `files=0`(고친 것이 없다)이거나 `eyes` 0(시험 · 문서만 바뀌었다)이면 재확인을 부르지 않는다. 그 자리에 `[재확인 생략 — 사유]` 를 적는다. 원장 재검증은 생략과 상관없이 돈다
+3. **재확인** — GPT 를 켠 세션이면 `/fz-gpt validate "피드백 반영 검증"`(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 저장 없는 세션은 빈 값), 아니면 코드 눈을 `fix.patch` 와 닫은 지적 목록만 주고 한 번 더 띄운다. validate 결과는 `scripts/reflection_rate.py` 가 상태 칸을 다시 세어 판정한다 — GPT 가 적은 숫자를 쓰지 않는다. 새 Claude 재확인은 닫은 지적마다 해결 여부를 답하게 한다. 어느 쪽이든 새로 낸 지적은 1 로 돌아가 닫는다
 
 ### 게이트 재검증 (원장이 있을 때 — `modules/gates.md` 배선 3)
 
@@ -240,22 +240,21 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
 ## Phase 6: Iterative Improvement
 
 ```
-reflection_rate.py 첫 줄의 gate= 칸 (regressed 가 있으면 Gate 5 차단이 먼저 — 미룸도 적용되지 않는다)
-├─ vacuous · preliminary → Rate는 measurement only, verdict 보류 → Gate 5의 Rate 항목 N/A 처리
-├─ pass     → Gate 5 통과 (완료)
+reflection_rate.py 첫 줄의 gate= 칸 (regressed 는 미룰 수 없다 — 남아 있으면 fail)
+├─ pass · vacuous → 남은 지적 0 — Gate 5 로
 ├─ deferred → 통과 아님(F-977) — 미룸 목록(계산기가 인정한 행마다 낸 `DEFER: <issue_id> <F-ID>` 줄)을 싣고 사용자에게 묻는다.
 │             받아들이면 그 목록을 완료 보고에 싣고 Phase 7 · 아니면 미룬 지적을 고친다
 └─ fail     → 남은 지적을 고치고 Phase 5.5 로 (한도: modules/execution-modes.md · modules/cross-validation.md § 재검증 라운드 상한)
 ```
 
-임계의 정본은 `modules/cross-validation.md` § Reflection Rate threshold 다. N<10 에서 Rate 미달을 이유로 반복하지 않는다 — 표본이 작아 소음이다. 새 Claude 의 재확인은 한 번뿐이다: 그래도 남은 지적은 미해결로 보고한다.
+통과 조건의 정본은 `modules/cross-validation.md` § Reflection Rate 다 — 남은 지적이 0 이어야 하고 비율은 기록이다. 새 Claude 의 재확인은 한 번뿐이다: 그래도 남은 지적은 미해결로 보고한다.
 
 재확인은 `fix.patch` 와 그 영향만 본다. 이미 낸 지적을 새 지적으로 다시 올리지 않는다. 한도에 닿으면 상태(총 · 해결 · 미해결)와 선택지(접근을 바꿔 반복 · 미룸 · 수동 해결 · 중단)를 사용자에게 묻는다.
 
 ### Gate 5: Final Quality
 - [ ] 모든 Critical 이슈 수정 완료?
 - [ ] 최종 빌드 성공? (modules/build.md 절차)
-- [ ] Reflection Rate — `gate=` 칸: pass · vacuous · preliminary(N/A 기록)는 통과 · `deferred` 는 사용자가 미룸을 받아들였을 때만 · fail 은 미통과 (정본: `cross-validation.md §Reflection Rate threshold`)
+- [ ] 남은 지적 0 — GPT 재확인이면 `gate=` 칸이 pass · vacuous(`deferred` 는 사용자가 미룸을 받아들였을 때만), 새 Claude 재확인이면 해결 안 됨 · 일부 해결 · 다시 생김이 0. 그래도 남은 것은 사용자가 `물음` 에 그대로 두기로 답한 지적뿐이고 그 목록을 싣는다 (정본: `modules/cross-validation.md` § Reflection Rate)
 - [ ] 최대 반복 횟수 미초과?
 - [ ] ⛔ 아티팩트 기록 완료? (티켓 폴더: 파일, 저장 없이 진행: 건너뜀)
 - [ ] ⛔ `[미측정: 자동화 불가]` 시나리오마다 수동 이관 줄(`수동 이관: 요청 · 결과 · 거절`)이 있는가? — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_unmeasured_handoff.py" {리뷰 보고}` exit 0 (F-524: 측정 못 한 구역을 넘기지 않아 그 구역의 결함이 리뷰 뒤에 발견됐다)
@@ -292,7 +291,7 @@ Gate 별 이슈 수다. 실행 기록을 닫을 때(`run_metrics.py end`) 이 �
 
 ```
 예시 1 — 리뷰 완료 보고:
-  BAD:  "리뷰 완료. 문제 없음." → 근거 없음, Rate 없음
+  BAD:  "리뷰 완료. 문제 없음." → 근거 없음, 지적 처분 없음
   GOOD: 이슈 N개(고침 · 닫음 · 물음) + 코드 눈과 구조 눈의 결과 — 반영률 수치는 self-review.md 에
 
 예시 2 — Anti-Pattern 잔존 검증 (검증 4-F → 절차: modules/review-checks.md):
@@ -306,7 +305,7 @@ Gate 별 이슈 수다. 실행 기록을 닫을 때(`run_metrics.py end`) 이 �
 
 ## Boundaries
 
-**Will**: 만들지 않은 쪽의 검토 1회, 지적 닫기, 고친 줄 재확인, Reflection Rate(GPT), 완료 처리
+**Will**: 만들지 않은 쪽의 검토 1회, 지적 닫기, 고친 줄 재확인, 완료 처리
 **Will Not**: 대규모 구현 (→ /fz-code), GPT CLI 직접 호출 (→ /fz-gpt), 계획 수립 (→ /fz-plan)
 
 ## 에러 대응
@@ -314,7 +313,7 @@ Gate 별 이슈 수다. 실행 기록을 닫을 때(`run_metrics.py end`) 이 �
 | 에러 | 대응 |
 |------|------|
 | GPT 실패 · 불능 · 에이전트를 띄우지 못함 | `modules/mode-gate.md` § 누가 보나 |
-| Reflection Rate `gate=fail` 이 한도까지 이어짐 | 사용자에게 묻는다(Phase 6) |
+| 재확인 뒤에도 남은 지적(`gate=fail`)이 한도까지 이어짐 | 사용자에게 묻는다(Phase 6) |
 | `check_review_diff.py --write` exit 2 | 저장소 · 기준 커밋을 고쳐 다시. 손으로 만든 diff 로 대신하지 않는다 |
 
 ## Completion → Next

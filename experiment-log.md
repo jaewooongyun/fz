@@ -51,19 +51,19 @@
 ## Phase B 시작점 정의 (cross-experiment 통합 표)
 
 > 모든 §5.X 실험의 Phase B 진입 N 값을 단일 표로 명시. UC-17 fz v4.7.0 통일.
-> 본 표 + cross-validation.md `Reflection Rate threshold` 가 Phase B 정의의 single source.
+> 본 표가 Phase B 정의의 single source.
 
 | 실험 | Phase B 진입 N | 표현 (본문에서 사용) | 출처 모듈 정합 |
 |------|:---:|---|---|
 | §5.1 JSON Plan 무결성 | 3건 (1 기준선 + 2 실험) | "3건 누적" | (자체 정의) |
 | §5.3 Gate 증거 동작 | 5건 + 60% catch rate | "5건 누적, 60%+" | (자체 정의) |
 | §5.4 Harness Metrics (Severity Calibration) | 5 sprint | "5 sprint 누적" | (자체 정의) |
-| §5.5 Agent Teams Tracing (Reflection Rate) | **N≥10** | "N≥10 (preliminary if N<10)" | **cross-validation.md `§ Reflection Rate threshold`** |
+| §5.5 Agent Teams Tracing (Reflection Rate) | **N≥10** | "N≥10 — 표본 표시일 뿐 통과 조건이 아니다" | `modules/cross-validation.md` § Reflection Rate |
 | §5.6 Plugin Trigger Activation | 10건 | "10건 누적" | (자체 정의) |
 | §5.7 Workflow Tracing (TEAM→Workflow) | 5건 전수 (discover) / 3건 (search·review) | "null률 0% + 완주율 100% + fallback 0건" — **확산/롤백 게이트 (Phase B 진입 N 아님)** | **experiment-log.md §5.7 확산 판정 임계 (freeze)** |
 | §5.8 Fable 5 효율 배선 측정 큐 | ①effort **철회(frontmatter 제거)** / ②fresh-context N=5 / ③절차밀도 A/B쌍 1 / ④synthesis **동결(fable 제재 — 해제 시 재개)** | "§5.8 사전등록 임계 참조" | **experiment-log.md §5.8 사전등록 임계 (freeze)** |
 
-**§5.5 특별 사항**: cross-validation.md "N<10이면 preliminary, gating 보류"를 single source로 사용. UC-1 (Reflection Rate CP-3) gating은 N≥10에서만 발화.
+**§5.5 특별 사항**: 반영률은 기록이다. 통과는 남은 지적 0 이 정한다(2026-12-24 — `modules/cross-validation.md` § Reflection Rate). 그 전 기록의 판정은 옛 문턱 기준이다.
 
 **§5.7 특별 사항**: §5.7의 N은 Phase B 진입 semantics가 아니라 TEAM→Workflow **확산/롤백 게이트**다 — 본 표에는 가시성 목적으로만 등재 (canonical은 §5.7 freeze 블록, 이중 정의 아님).
 
@@ -107,7 +107,7 @@
 > 판단 기준: 10건 → 이슈 0건 Gate = Neutral 후보
 > 데이터 소스 1 (Markdown table): /fz-review 완료 보고의 ## Harness Metrics 섹션
 > 데이터 소스 2 (jsonl): `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log-traces.jsonl` — T1-B Observability 구현으로 도입된 Agents SDK Tracing schema. `workflow_name=fz_tier1g_ensemble` 또는 `fz_review_run` group_id별 누적
-> Reflection Rate threshold rule: 참조 `modules/cross-validation.md § Reflection Rate threshold` (N<10 preliminary, gating 보류)
+> 반영률: 기록만 한다 — `modules/cross-validation.md` § Reflection Rate
 
 ### Codex Unique Findings 추적 (cross-model 가치 정량화)
 
@@ -231,7 +231,7 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
 
 ### CP-3 진단
 
-- **Threshold**: Rate ≥ 80% (TEAM review, Plan v3.1.3 §CP-3) — **gating는 N≥10에서만** (참조: `modules/cross-validation.md § Reflection Rate threshold`)
+- **Threshold**: 없앴다(2026-12-24) — 통과는 남은 지적 0 이다(`modules/cross-validation.md` § Reflection Rate)
 
 > 측정 기록은 저장소 밖 로그(`${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md`)의 같은 절에 있다.
 
