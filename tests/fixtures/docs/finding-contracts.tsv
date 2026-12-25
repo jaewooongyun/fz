@@ -581,17 +581,12 @@ F-1116	modules/plan-deep-planning.md	has	심볼 도구의 빈 답은 양성 대�
 F-1177	modules/plan-deep-planning.md	has	같은 질문을 다시 보내지 않고 대체 경로로 간다: Apple 프레임워크면 Xcode MCP `DocumentationSearch`
 F-1177	modules/tool-status.md	has	한도 · 인증 오류가 나면 그 줄에 ` — 대체: <실제로 쓴 문서 경로>` 를 붙인다
 F-1135	modules/plan-deep-planning.md	has	결정 표에 `상위 계획에서 찾은 낱말 · 맞은 줄` 칸을 둔다
-F-1135	templates/check-catalog-plan.md	has	`swiftc -swift-version 5` 와 `6` 으로 무라벨 후행 클로저가 옮겨 가는지
 F-1154	modules/plan-deep-planning.md	has	상위 원장의 같은 Step 문언에서 반대 진술(바꾼다 · 바꾸지 않는다)을 찾아
 F-1155	modules/plan-deep-planning.md	has	현행 원장 판정 낱말과 나란히 대조한 표를 남긴다. 증거를 다시 쓰는 조건은 허용 목록
 F-1278	modules/plan-deep-planning.md	has	수정 전 화면에서 한 번 보고 결과를 적는다
 F-1129	modules/plan-deep-planning.md	has	그것을 정하는 게이트 본문 문장(기준선 · 확인 장면 · 제목 조건)을 인용한다
 F-1327	modules/plan-deep-planning.md	has	`이 티켓이 시그니처를 바꾸는 타입 · 함수` 칸을 둔다
-F-1270	templates/check-catalog-plan.md	has	그 장면을 실제 앱에서 한 번 만들어 본 기록(사진 또는 좌표)이 있는가 — 없으면 Step 을 만들지 않고 사용자에게 묻는다
 F-1270	skills/fz-plan/SKILL.md	has	장면이 없거나 재지 않았으면 추천 선택지는 보류나 제외다
-F-1272	templates/check-catalog-plan.md	has	행마다 실제 화면 관측(사진 · 뷰 트리)이나 도달 경로
-F-1276	templates/check-catalog-plan.md	has	그 갈래가 실제 앱의 어느 장면에서 타는지 관측(로그 · 뷰 트리)을 구현 앞에 두었는가
-F-1268	templates/check-catalog-plan.md	has	제스처가 살아 있는 동안 그 값만 바뀌는 장면을 표에 넣었는가
 F-1268	templates/check-catalog-review.md	has	제스처가 살아 있는 동안 그 값만 바뀌는 장면을 표에 넣었는가
 F-1277	modules/mode-gate.md	has	판정에 쓰는 값 전부를 '어느 순간의 값인가'
 F-1337	agents/review-correctness.md	has	그 사이 같은 상태를 비우는 다른 경로(로그아웃 · 삭제 · 만료)를 전부 적고
@@ -626,7 +621,6 @@ F-1060	modules/cross-validation.md	has	그 낱말이 상위 폴더 이름과 겹
 F-1246	skills/fz-fix/SKILL.md	has	기기 실행 상태(세션 · 권한 · 네트워크 · 캐시) 축을 OS 축과 함께 연다
 F-1191	skills/fz-review/SKILL.md	has	비싼 시각 증거 게이트는 지적이 모두 닫힌 뒤 한 번만 다시 돌린다
 F-1147	modules/context-artifacts.md	has	마감 사실은 한 파일에만 적는다
-F-1156	templates/check-catalog-plan.md	has	그 장면을 넣을 도구가 실제로 내는 간격
 F-1066	skills/fz-discover/SKILL.md	has	--tree {GIT_ROOT} --tree-only
 F-1290	templates/check-catalog-code.md	has	옛 동작의 낱말(옛 인자 · 설정 이름 · 결과 표현)로 문서 전체를 찾아
 F-1086	modules/peer-review-curate.md	has	base 쪽 같은 구간에서 같은 효과를 내는 경로
