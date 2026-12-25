@@ -22,7 +22,7 @@ claude plugin install fz --marketplace jaewooongyun/fz   # Claude Code 2.1.292+ 
 claude plugin marketplace add jaewooongyun/fz   # 최초 1회
 claude plugin install fz
 claude plugin install fz-compact@fz-orchestrator  # 선택. bg 세션 로컬 마스킹 압축, 기본 꺼짐
-claude plugin install fz-guard@fz-orchestrator    # 선택. Phase 4 승인 생략과 보호 경로 아래 Bash 를 막고, 알던 셸 함정은 경고한다
+claude plugin install fz-guard@fz-orchestrator    # 선택. Phase 4 승인 생략과 보호 경로 아래 Bash 를 막는다. 반드시 실패할 셸 명령은 첫 호출을 막고 다른 셸 함정은 경고한다
 
 claude
 > /fz "안녕"                                     # 응답하면 정상

@@ -486,7 +486,7 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 - 관측 #1~#3: F-654 · F-673 · F-727
 - 검출 밖(관측 아님 · open): F-610 · F-612 · F-647 · F-649 · F-745 · 분리 자식 F-734 · F-735 · F-736 · F-737 · F-739 · F-740
 - 작성 세션 c305d1cf · 96fbd609 = 별개 세션 2 · fixture guard.py t-pitfall 3셀 · 외부 채점 3회(1 accept · 2 revise → 지적 처분 · 3 accept · F-746) · 차단 없음
-- ✅ **승격 완료 (2026-11-23)**: 반영처 = fz-guard `run()` T-pitfall 경고(설치자만 · 막지 않음)
+- ✅ **승격 완료 (2026-11-23)**: 반영처 = fz-guard `run()` T-pitfall 경고(설치자만 · 결과가 정해진 꼴은 0.70.0 부터 첫 호출을 막는다)
 
 ### D-5: count-tool-domain-narrower-than-target
 - 관측 #1·#2: F-611 · F-726 · 분리 자식(관측 아님 · open) F-741

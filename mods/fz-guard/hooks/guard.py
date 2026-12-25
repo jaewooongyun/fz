@@ -37,11 +37,14 @@
   보호 경로 F-024 — env FZ_GUARD_PROTECTED(os.pathsep 구분) · <상태 폴더>/protected(줄마다 경로 · # 주석) 가 있으면 그 아래에서
       도는 Bash(cwd · `git -C` · 경로 인자)와 대상을 모르는 Bash(못 읽는 명령 · 확장이 든 cd · pushd · git -C 대상)를 ask 한다
       (거부 아님 · 사유 표시 · P4 deny 를 덮지 않는다). 기본은 비어 있어 아무 일도 하지 않는다 · 상태 파일을 열지 않는다.
-  T-pitfall F-610 · F-654 · F-673 · F-727 · F-735 · F-772 · F-782 — 적어 둔 셸 함정 꼴이 든 Bash 에 경고한다(systemMessage · 막지 않는다 · prompt · 꼴마다 1회):
+  T-pitfall F-610 · F-654 · F-673 · F-727 · F-735 · F-772 · F-782 — 적어 둔 셸 함정 꼴이 든 Bash 에 경고한다(systemMessage · prompt · 꼴마다 1회):
       근거 명령(grep 류 · rg · find · git grep) 뒤 칸의 `| head` · 지금 아무것도 맞추지 않거나 펼침을 품은 따옴표 밖 글롭(zsh 는 무매칭이면
-      명령 전체를 끊는다) · 서브셸 밖 `cd X &&`(세션 작업 폴더가 바뀐다). 꼴 판정(pitfall_hits)은 상태 · 잠금 없이 읽기 Bash 조기 반환 앞에서
-      돌고, 맞은 명령만 끄기 판정 · 잠금 · 상태 경로로 간다. 규칙 이름이 따로 없다 — FZ_GUARD_DISABLE=all 일 때 꺼진다.
+      명령 전체를 끊는다) · 서브셸 밖 `cd X &&`(세션 작업 폴더가 바뀐다) 등. 막는 꼴의 정본은 PITFALL_STOP 이다 — 결과가
+      정해진 실패는 그 명령의 첫 호출만, 저장소 명령의 zsh 수식어는 늘 막는다. 꼴 판정(pitfall_hits)은 상태 · 잠금 없이 읽기 Bash 조기 반환 앞에서
+      돌고, 맞은 명령만 끄기 판정 · 잠금 · 상태 경로로 간다. 끄기 이름은 T-PITFALL 이다.
       못 읽는 명령은 판정 불가 = 경고 없이 통과다.
+  THREADS F-1182 · F-1249 — 피어 리뷰 작업 폴더에서 Lead 발견이 아직 없을 때 팀원 스레드 본문을 여는 Read · Grep · Bash 를 deny 한다.
+      상태 · 잠금 없이 잠금 앞에서 판정한다(threads_opened_early). 못 푸는 경로 · 못 읽는 명령은 통과다.
 
 상태 정리(F-564) — UserPromptSubmit 마다 마지막 기록이 STALE_DAYS 지난 다른 세션의 상태 · 잠금을 지운다(사건 1회에 최대 PRUNE_MAX).
 
@@ -50,7 +53,7 @@ transcript 에서는 굳은 사실 하나만 읽는다: 첫 줄들의 entrypoint
 
 상태   ${FZ_RUN_STATE:-~/.fz/runs}/fz-guard/<session_id>.json — 세션별 잠금(<session_id>.lock · fcntl.flock)으로
        읽기 · 병합 · 판정 · 저장을 직렬화하고 mkstemp + os.replace 로 원자 교체한다. 플러그인 폴더 안이면 쓰지 않는다
-끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW,LG,WF,EX|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
+끄기   env FZ_GUARD_DISABLE=P4,AG,FR,GP,CW,LG,WF,EX,T-PITFALL,THREADS|all · 파일 플래그 <상태 폴더>/disable(내용 = 규칙 목록 · 비면 all) — 매 실행 확인
 실패   ⛔ 입력 · 의존성 · 잠금 · 상태 오류는 전부 exit 0 · 결정 없음(fail-open). 진단은 stderr `fz-guard diag:` 로만 낸다
 
 모드
@@ -64,8 +67,10 @@ transcript 에서는 굳은 사실 하나만 읽는다: 첫 줄들의 entrypoint
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import fcntl
+import fnmatch
 import glob
 import hashlib
 import importlib.util
@@ -74,6 +79,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -89,7 +95,7 @@ except Exception:                                   # noqa: BLE001 — 권한 ·
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLUGIN_ROOT = HERE.parent
-RULES = ("P4", "AG", "FR", "GP", "CW", "LG", "WF", "EX")
+RULES = ("P4", "AG", "FR", "GP", "CW", "LG", "WF", "EX", "T-PITFALL", "THREADS")
 WRITE_EXACT = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 SERENA_WRITE = re.compile(r"^mcp__.*serena__(replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_content|"
                           r"replace_in_files|rename_symbol|safe_delete_symbol)$")
@@ -142,9 +148,26 @@ WARN_LONG = "FZ-GUARD-WARN P4-LONG-ANSWER"
 WARN_PITFALL = "FZ-GUARD-WARN T-PITFALL"
 PITFALL_EVIDENCE = frozenset(("grep", "egrep", "fgrep", "rg", "ag", "ack", "find"))   # 근거를 찾는 명령 — `git grep` 은 하위 명령으로 본다
 PITFALL_GLOB = re.compile(r"[*?\[]")
+GLOB_DIRS = 1000                                   # `**/` 를 잴 때 여는 폴더 수 상한 — 넘으면 재지 못한 것으로 둔다
+HEREDOC_MAX = 64                                   # 원문의 `<<` 가 이보다 많으면 heredoc 을 걷지 않는다 — 끝 표지 없는 `<<` 마다 끝까지 훑어 제곱이 된다
+DECLARE = frozenset(("export", "local", "readonly", "typeset", "declare"))   # 인자 `이름=값` 이 대입이다 — zsh 는 그 값의 글롭을 펴지 않는다
+ZSH_SPLIT = re.compile(r"sh_?word_?split|\bemulate\s|\bset\s+-y\b", re.I)   # zsh 가 낱말을 나누게 하는 옵션 — 보이면 틀린 결과를 단정하지 않는다
+# 결과가 정해진 실패를 막는 법 — once = 처음 한 번(같은 명령을 그대로 다시 내면 통과한다 · 오탐 출구 · F-1239 · F-1234 · F-1266) ·
+# always = 늘(`${이름}:` 로 언제나 고칠 수 있다 · F-1172). 여기 없는 꼴은 알리기만 한다
+PITFALL_STOP = {"glob-none": "once", "py-long-utf8": "once", "var-nonascii": "once", "zsh-nosplit-sure": "once", "zsh-modifier-repo": "always"}
+COUNTED = re.compile(r"\bwc\s+-l\b|\bgrep\s+(?:-\S+\s+)*-[A-Za-z]*c\b|--count\b")   # F-1181 — 같은 명령이 개수를 함께 낸다
+FG_LIMIT = 600_000                                 # Bash 전경 상한(ms) — 넘으면 백그라운드로 넘어가기까지 턴이 묶인다(F-1153)
+FG_QUICK = ("--preflight", "--select-only", "--help")   # health-check.sh 의 짧은 모드
+# gate_check.py 의 CHECK 를 돌리지 않는(또는 고른 게이트만 도는) 모드 — 여기 없는 옵션(--reverify · --budget …)은 원장 전체를 돈다
+GATE_QUICK = ("--only", "--status", "--confirm", "--set-state", "--from-plan", "--discover", "--cross-session", "--oracle-fields", "--finalize",
+              "--verdict-check", "--affected-by", "--verify-scope", "--criterion-drift", "--scenario-check", "--help", "-h")
 PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말) — 처방은 Coverage Gate 5항 · F-673 · F-654 와 같다
     "head": "`%s … | head` 는 근거 목록을 잘라 전수로 읽힌다 — 자르지 말고 개수(`wc -l`)를 먼저 본다(F-727 ②)",
     "glob": "글롭 `%s` 가 맞출 파일이 없을 수 있다 — zsh 는 무매칭이면 명령 전체를 끊는다 · 있을지 모르는 경로는 `find … -name` 으로 찾는다(F-673 · F-727 ③)",
+    "glob-none": "글롭 `%s` 가 지금 맞추는 파일이 없다 — zsh 는 명령 전체를 끊어 0건처럼 보인다 · 경로를 고치거나 `find … -name` 으로 찾고, 옵션 값이면 따옴표로 감싼다(F-1062 · F-1239)",
+    "zsh-nosplit-sure": "zsh 는 공백 든 `%s` 를 한 인자로 넘긴다 — 목록은 배열 `L=(a b)` 나 `${=L}` 로 쓴다(F-1234)",
+    "zsh-modifier-repo": "zsh 가 `%s` 의 `:글자` 를 수식어로 풀어 저장소 명령의 인자가 깨진다 — `${이름}:` 로 감싼다(F-1172)",
+    "fg-long": "%s 를 전경으로 띄우면 최대 10분 턴이 묶인다 — `run_in_background: true` 로 띄우고 예상 소요와 제한 값을 알린다(F-1153)",
     "cd": "`%s &&` 는 세션 작업 폴더를 바꾼다 — 절대 경로 · 도구의 폴더 인자(`git -C`) · `( cd … && … )` 로 쓴다(F-610 · F-654)",
     "shared-rm": "`rm … %s` 는 공용 임시 폴더를 글롭으로 지운다 — 다른 세션이 쓰는 같은 이름 폴더까지 지운다 · 내가 만든 경로(mktemp 가 돌려준 값)만 지우고, GPT 격리 폴더는 `gpt_independent.sh cleanup --iso <폴더>` 로 지운다(F-640)",
     "tracked-census": "`%s` 의 개수 · 파일 목록은 추적 파일만 센다 — 커밋하지 않은 새 파일이 있는 트리면 `--untracked` 를 붙이고, 수를 알릴 때 센 집합(추적만 · 미추적 포함)을 함께 적는다(F-611)",
@@ -153,7 +176,7 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "zsh-cond-alt": "zsh 는 따옴표 없는 대체어 `%s` 를 낱말로 나누지 않는다(`${X:+--flag \"$X\"}` 가 `--flag <값>` 한 인자로 넘어가 argparse 가 거부한다) — "
                     "플래그와 값을 `${X:+--flag} ${X:+\"$X\"}` 처럼 따로 쓴다(F-1096)",
     "zsh-nosplit": "zsh 는 따옴표 없는 `%s` 도 낱말로 나누지 않는다(`for a in $L` 가 한 번만 돌고 · `$G --opt` 가 exit 127) — 목록은 배열 · `${=L}` 로, 명령은 함수 · `bash -c` 로 쓴다(F-735)",
-    "py-long-utf8": "`%s` 소스에 1000바이트가 넘는 비 ASCII 줄이 있는데 coding 선언이 없다 — macOS python3 3.9 는 그 줄을 읽다 멀티바이트를 갈라 `SyntaxError: Non-UTF-8 code` 를 낸다(파일 · `-X utf8` 도 같다) · 첫 줄에 `# -*- coding: utf-8 -*-` 를 둔다(F-791 ②)",
+    "py-long-utf8": "`%s` 소스에 1000바이트가 넘는 비 ASCII 줄이 있는데 coding 선언이 없다 — 이 python 은 그 줄을 읽다 멀티바이트를 갈라 `SyntaxError: Non-UTF-8 code` 를 낸다(파일 · `-X utf8` 도 같다) · 첫 줄에 `# -*- coding: utf-8 -*-` 를 둔다(F-791 ②)",
     "silent-count": "`%s … 2>/dev/null` 을 개수로만 읽으면 실패(없는 경로 · 문법 오류 · 권한)도 0건으로 읽힌다 — `; echo rc=$?` 로 exit 를 함께 찍거나 있다고 아는 대조 하나를 같은 명령으로 센다(F-799)",
     "uniq-locale": "`%s` 는 macOS 기본 로캘에서 서로 다른 한글 줄을 같은 줄로 합친다 — 한글 · CJK 줄을 세거나 중복을 지울 때는 `LC_ALL=C` 를 앞에 붙인다(F-821)",
     "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
@@ -165,10 +188,11 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
 SIM_TOOL = re.compile(r"(?:^|[\s;&|(/'\"\[,])(?:axe|simctl|devicectl|lldb)\b")
 # F-857 — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(2026-12-10 실측: zsh 는 `"$v한글"` 을 빈 값 · bash 3.2 는 깨진 바이트로 낸다)
 VAR_NONASCII = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]")
-# F-791 ② — python 명령 · coding 선언 · 1000바이트 넘는 비 ASCII 줄(3.9.6 실측: 848바이트 통과 · 1028바이트 SyntaxError)
-PY_CMD = re.compile(r"(?:^|[\s;&|(])(?:/usr/bin/)?python3?(?:\.\d+)?(?=\s)")
+SH_CODE = re.compile(r'(?:[^"#]+|"(?:[^"\\]|\\.)*"|"|(?<=\S)#)*')   # 셸 한 줄에서 주석 앞까지 — 큰따옴표 안 `#` 는 주석이 아니다
+# F-791 ② — coding 선언 · 1000바이트 넘는 비 ASCII 줄(3.9.6 실측: 848바이트 통과 · 1028바이트 SyntaxError)
 CODING_DECL = re.compile(r"coding[:=]\s*[-\w.]+")
 PY_LONG_LINE = 1000
+PY_LONG_SEEN: dict = {}   # python 이름 → 긴 한글 줄을 못 읽는가(`_py_long_fails` 가 한 번만 잰다)
 # F-799 — 근거 명령의 stderr 를 버리고 개수만 읽는 꼴(`… 2>/dev/null | wc -l` · `grep -c … 2>/dev/null`) · exit 를 함께 찍으면 조용하다
 SILENT_COUNT = re.compile(r"\b(grep|egrep|fgrep|rg|find)\b[^|;&\n]*2>\s*/dev/null[^;&\n]*\|\s*wc\s+-l"
                           r"|\b(grep|egrep|fgrep|rg)\s(?:[^|;&\n]*\s)?-[A-Za-z]*c[A-Za-z]*\s[^|;&\n]*2>\s*/dev/null")
@@ -189,7 +213,8 @@ PIPEFAIL_SET = re.compile(r"\bset\s+(?:-\w+\s+)*-o\s+pipefail\b|\bsetopt\s+pipe_
 PIPESTATUS_READ = re.compile(r"pipestatus|PIPESTATUS")                                                  # runner-tail — tail 뒤에서만 센다
 P4_DENY = ("fz-guard P4 (F-368): this session ran /fz and the Phase 4 approval has not been given. Show the pipeline and ask "
            "the user with AskUserQuestion (header 'Phase 4') before writing files or starting a Workflow. Writes to the "
-           "fz-findings registry entries/ are allowed. Autonomous runs start the CLI with FZ_AUTONOMY=autonomous.")
+           "fz-findings registry entries/ are allowed. Plugin scripts allowed before approval, each as its own Bash call: %s. "
+           "Autonomous runs start the CLI with FZ_AUTONOMY=autonomous.")
 P4_STOP = ("fz-guard P4 (F-368): /fz ran in this session but the turn is ending without the Phase 4 approval. Ask the user "
            "with AskUserQuestion (header 'Phase 4' - options = the pipeline choices) before going on.")
 FR_STOP = ("fz-guard FR (F-518): this turn wrote an fz lesson to a memory file but wrote no registry entry "
@@ -507,6 +532,115 @@ def opens_window(token: str) -> bool:
 def fz_marker(name: str) -> bool:
     name = name[1:] if name.startswith("/") else name
     return name == "fz" or name.startswith("fz-") or name.startswith("fz:")
+
+
+# F-1182 · F-1249 — 피어 리뷰 작업 폴더에서 Lead 발견을 쓰기 전에 기존 스레드 본문을 여는 읽기
+THREADS_FILE = "existing-threads.json"
+THREADS_AFTER = ("review/lead-findings.json", "merged-prethread.json", "merged.json", "workflow-result.json", "review.json")   # 하나라도 있으면 발견이 끝났다
+THREADS_FILTERS = frozenset("grep egrep fgrep rg sed awk jq".split())   # 첫 피연산자가 패턴 · 프로그램이다
+THREADS_READERS = THREADS_FILTERS | frozenset("cat head tail less more nl cut sort uniq tac strings fold column diff bat python python3 node ruby perl".split())
+TURN_OFF = "끄기: 파일 `${FZ_RUN_STATE:-~/.fz/runs}/fz-guard/disable` 에 `%s` 를 적는다 · CLI 를 켜기 전이면 env FZ_GUARD_DISABLE=%s"   # env 는 켤 때 값만 훅에 닿는다
+THREADS_DENY = ("fz-guard: 기존 스레드 본문은 Lead 발견을 쓰고 병합한 뒤에 연다 — 먼저 보면 그 뒤의 발견을 독립 발견으로 셀 수 없다(F-1182). "
+                "`review/lead-findings.json` 을 쓰고 `review_merge.py` 로 합친 다음, Curate 를 시작하며 `gather.sh --threads-only` 로 다시 받아 읽는다. " + TURN_OFF % ("THREADS", "THREADS"))
+
+
+NAMES_ONLY = r"-[bBhHinoprRsvwxEFGPSUzZ]*[lcq]|--(?:files|count|quiet|silent)"
+
+
+def _search_globs(words: list, rg: bool) -> tuple:
+    """검색 명령의 인자에서 파일 고르는 옵션(`--include` · `--exclude` · rg `-g`)을 뺀 것 · 그 옵션이 스레드 파일을 빼는가."""
+    rest, keep, drop, it = [], [], [], iter(words)
+    for w in it:
+        m = re.match(r"--(include|exclude|i?glob)(?:=(.*))?$" + (r"|-(g)(.*)$" if rg else ""), w)
+        if not m:
+            rest.append(w)
+            continue
+        kind = m[1] or "glob"
+        v = m[2] if m[1] else m[4] or None
+        v = next(it, "") if v is None else v
+        out = kind == "exclude" or v.startswith("!")
+        (drop if out else keep).append(fnmatch.fnmatch(THREADS_FILE, os.path.basename(v.lstrip("!"))))
+    return rest, any(drop) or bool(keep) and not any(keep)
+
+
+def _opened_threads(tool: str, ti: dict, cur: str) -> list:
+    """이 도구 입력이 본문을 여는 스레드 파일들(실제로 있는 것만). Bash 는 내용을 내는 명령의 인자 · 입력 · heredoc 만 보고(패턴 자리는 빼고 글롭은 편다),
+    변수는 같은 명령 안에서 한 번 대입한 글자 값만 푼다. 본문을 내는 검색이 `curate` 폴더를 훑는 것도 여는 것이다 — 작업 폴더 전체를 훑는 검색은 아니다.
+    ⛔ 못 푸는 경로 · 못 읽는 명령은 빼고, ls · 존재 확인 · 수집 스크립트는 여는 것이 아니다."""
+    text = ti.get({"Read": "file_path", "Grep": "path"}.get(tool, "command"))
+    if not isinstance(text, str) or THREADS_FILE not in text and "curate" not in text + cur and not (tool == "Bash" and PITFALL_GLOB.search(text)):
+        return []
+
+    def swept(q):                                  # curate 폴더를 통째로 훑으면 그 안의 스레드 파일
+        f = os.path.join(q, THREADS_FILE)
+        return [f] if os.path.basename(os.path.normpath(q)) == "curate" and os.path.isfile(f) else []
+    if tool != "Bash":
+        q = os.path.join(cur, text)
+        if tool == "Grep" and ti.get("output_mode") != "content":
+            return []                              # 다른 출력 모드는 파일 이름 · 개수만 낸다
+        if os.path.basename(q) == THREADS_FILE:
+            return [q] if os.path.isfile(q) else []
+        return swept(q) if tool == "Grep" and fnmatch.fnmatch(THREADS_FILE, str(ti.get("glob") or "*")) else []
+    toks = shell_tokens.lex(text) if shell_tokens is not None else None
+    cmds = shell_tokens.commands(toks, shells=True) if toks is not None else None
+    if cmds is None or shell_tokens.is_unknown(cmds):
+        return []
+    var, found = {n: v for n, (v, _) in _literals(text, toks).items()}, []
+
+    def path(t):                                   # 풀린 절대 경로 · 못 풀면 None
+        t = os.path.expanduser(re.sub(r"\$\{?([A-Za-z_]\w*)\}?", lambda m: var.get(m[1], m[0]), t))
+        return None if not t or "$" in t or "`" in t or "\n" in t else os.path.join(cur, t)
+    for ws, _, _ in shell_tokens.simple_commands(toks):   # `이름=값 bash -c '…'` — 넘긴 본문도 같은 눈으로 본다
+        ts = [w.text for w in ws or () if not w.assign]
+        k = next((i for i, x in enumerate(ts) if re.fullmatch(r"-[A-Za-z]*c", x)), 0) if ts and os.path.basename(ts[0]) in ("bash", "sh", "zsh") else 0
+        if k and k + 1 < len(ts):
+            found += _opened_threads(tool, {"command": "".join(f"{n}={shlex.quote(v)}; " for n, v in var.items()) + ts[k + 1]}, cur)
+    for c in cmds:
+        name = os.path.basename(c.name.text) if c.name is not None and not c.deferred else ""
+        words = [w.text for w in c.args]
+        if name == "cd" and words:
+            cur = path(words[0]) or cur
+            continue
+        if name not in THREADS_READERS:
+            continue
+        rec = name == "rg" or name.endswith("grep") and any(re.match(r"-[A-Za-z]*[rR]|--(?:dereference-)?recursive$", w) for w in words)
+        skipped = False
+        if name == "rg" or name.endswith("grep"):
+            if any(re.match(NAMES_ONLY if name == "rg" else NAMES_ONLY + r"|-[bBhHinoprRsvwxEFGPSUzZ]*L", w) for w in words):
+                continue                           # 파일 이름 · 개수만 낸다
+            words, skipped = _search_globs(words, name == "rg")
+        if name in THREADS_FILTERS and not any(re.match(r"-[A-Za-z]*f$|-[A-Za-z]*e.|--(?:regexp|expression|file|from-file)\b", w) for w in words):
+            k = next((i for i, w in enumerate(words) if not w.startswith("-")), len(words))
+            words = words[:k] + words[k + 1:]      # 패턴에 적힌 이름은 여는 파일이 아니다
+        src = words + [r.target.text for r in c.redirs if r.op == "<" and r.target is not None]
+        code = "\n".join([w for w in words if "(" in w] + [r.heredoc["body"] for r in c.redirs if r.heredoc])
+        src += re.findall(r"""["']([^"'\n]*/[^"'\n]*|existing-threads\.json)["']""", code)
+        hits = [q for q in map(path, src) if q]
+        found += [f for q in hits if fnmatch.fnmatch(THREADS_FILE, os.path.basename(q)) for f in glob.glob(os.path.join(os.path.dirname(q), THREADS_FILE))]
+        if rec and not skipped:
+            here = [] if any(not w.startswith("-") for w in words) or re.search(r"\|\s*rg\b", text) else [cur]   # 자리를 안 적으면 지금 폴더를 훑는다
+            found += [f for q in hits + here for f in swept(q)]
+        if THREADS_FILE in "\n".join(src + [code]):   # 폴더를 인자로 받아 코드가 이름을 붙인다
+            found += [f for q in hits for f in (os.path.join(q, THREADS_FILE), os.path.join(q, "curate", THREADS_FILE)) if os.path.isfile(f)]
+    return found
+
+
+def threads_opened_early(inp: dict, env) -> bool:
+    """Lead 발견 전에 스레드 파일을 여는 PreToolUse(Read · Grep · Bash)인가. 작업 폴더 = target.json 이 있는 폴더(스레드 파일은 그 아래 curate/ · 옛 자리는
+    바로 아래). 상태 · 잠금을 열지 않는다. ⛔ 오류는 통과다 — 훅은 세션을 막지 않는다."""
+    tool, ti = inp.get("tool_name"), inp.get("tool_input")
+    if inp.get("hook_event_name") != "PreToolUse" or tool not in ("Read", "Grep", "Bash") or not isinstance(ti, dict):
+        return False
+    try:
+        for q in _opened_threads(tool, ti, str(inp.get("cwd") or "/")):
+            d = os.path.dirname(os.path.normpath(q))
+            d = os.path.dirname(d) if os.path.basename(d) == "curate" else d
+            if os.path.isfile(os.path.join(d, "target.json")) and not any(os.path.exists(os.path.join(d, x)) for x in THREADS_AFTER) \
+                    and "THREADS" not in disabled_rules(env, state_dir(env))[0]:
+                return True
+    except Exception:                              # noqa: BLE001 — 읽지 못한 입력으로 세션을 막지 않는다
+        return False
+    return False
 
 
 def paths_of(ti: dict) -> list:
@@ -1648,7 +1782,7 @@ def disabled_rules(env, sdir: pathlib.Path) -> tuple:
     tokens = {t.strip().upper() for t in re.split(r"[,\s]+", raw) if t.strip()}
     unknown = sorted(tokens - set(RULES) - {"ALL"})
     if unknown:
-        return set(RULES), f"끄기 값 {unknown} 를 모른다(P4 · AG · FR · GP · CW · LG · WF · EX · all) — 전부 끈다"
+        return set(RULES), f"끄기 값 {unknown} 를 모른다({' · '.join(RULES)} · all) — 전부 끈다"
     return (set(RULES) if "ALL" in tokens else tokens), ""
 
 
@@ -1710,13 +1844,15 @@ def _tracked_census(args) -> bool:
 
 
 ZSH_COND_HEAD = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+]")
-HEREDOC_BODY = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+HEREDOC_BODY = re.compile(r"<<-?[ \t]*(?:(?P<q>['\"])(?P<a>[^'\"\n]+)(?P=q)|(?P<e>\\?)(?P<b>[^\s'\"\\;&|()<>`$]+))[^\n]*\n(?:.*?\n)?[ \t]*(?:(?P=a)|(?P=b))[ \t]*(?=\n|$)", re.S)
 
 
 def _zsh_cond_alt(src: str):
     """F-1096 — 작은따옴표 · 큰따옴표 밖 `${이름:+…}` · `${이름:-…}` 대체어 원문 중 대체어 안 큰따옴표 밖 공백이 있는 첫 것 · 없으면 None.
     bash 는 그 공백에서 낱말을 나누고 zsh 는 한 낱말로 넘긴다. 원문으로 읽는다 — 대체어 안에 따옴표가 있으면 lexer 가 명령을
     parameter-complex 로 포기해 낱말 판정이 비기 때문이다. heredoc 본문은 셸이 낱말을 나누지 않으니 지우고 본다."""
+    if src.count("<<") > HEREDOC_MAX:
+        return None                                # 본문을 걷지 못하면 셸이 펴는 글자인지 모른다 — 판정하지 않는다
     src = HEREDOC_BODY.sub("<<H", src)
     i, n, sq, dq = 0, len(src), False, False
     while i < n:
@@ -1737,14 +1873,19 @@ def _zsh_cond_alt(src: str):
         if not m:
             i += 1
             continue
-        j, depth, idq, gap = m.end(), 1, False, False
+        j, depth, idq, isq, gap = m.end(), 1, False, False, False
         while j < n and depth:
             c = src[j]
+            if isq:                                # F-1110 — 홑따옴표 안은 공백 · 괄호도 글자다
+                isq, j = c != "'", j + 1
+                continue
             if c == "\\":
                 j += 2
                 continue
             if c == '"':
                 idq = not idq
+            elif c == "'" and not idq:
+                isq = True
             elif not idq and c == "{" and src[j - 1] == "$":
                 depth += 1
             elif not idq and c == "}":
@@ -1756,6 +1897,63 @@ def _zsh_cond_alt(src: str):
             return src[i:j]
         i = j
     return None
+
+
+def _literals(src: str, toks) -> dict:
+    """{이름: (값, 대입 자리)} — 이 원문에서 글자 값으로 한 번만 대입한 변수. 두 번 이상 대입(export · local 의 인자 포함) · `+=` · for · read 로
+    다시 묶인 이름과 대입 전에 쓴 이름은 뺀다 — 그 자리의 값을 모른다. `export 이름=값` 과 `이름=값 bash -c '…'` 도 대입이다."""
+    first = {}                                     # 이름마다 처음 쓴 자리
+    for m in re.finditer(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", src):
+        first.setdefault(m[1], m.start())
+    got, times = {}, collections.Counter(re.findall(r"\b(?:for|read(?:\s+-\w+)*)\s+([A-Za-z_][A-Za-z0-9_]*)", src))
+    for ws, _, _ in shell_tokens.simple_commands(toks):
+        head = next((w.text for w in ws or () if not w.assign), "")
+        known = not head or head in DECLARE or head in ("bash", "sh", "zsh") and any(w.text == "-c" for w in ws)
+        for w in ws or ():
+            if not w.assign:
+                continue
+            n, _, v = w.text.partition("=")
+            times[n.rstrip("+")] += 2 if n.endswith("+") else 1
+            if known and not w.expands and isinstance(w.start, int):
+                raw = src[w.start:w.end].partition("=")[2]
+                got[n] = (os.path.expanduser(v) if raw.startswith("~/") else v, w.start)
+    return {n: v for n, v in got.items() if times[n] == 1 and first.get(n, v[1]) >= v[1]}
+
+
+# F-1093 — 여러 값을 이어 내는 것이 글자로 보이는 치환(`$(seq 1 9)` · `$(git diff --name-only)` · `$(… tr '\\n' ' ')` · python `' '.join` · `print(*…)`)
+#   seq · jot · git 은 치환의 마지막 칸일 때만이다 — `$(seq 1 9 | wc -l)` 은 한 값이다
+LIST_SUBST = re.compile(r"""\$\([^)]*?(?:(?:\b(?:seq|jot)\s[^|)]*|\bgit\s[^|)]*(?:--name-only|\bls-files)\b[^|)]*)\)["']?\Z|\btr\s+\S+\s+['"]\s['"]|['"]\s['"]\.join\(|print\(\*)""", re.S)
+
+
+def _nosplit_certain(src: str, toks, cwd) -> bool:
+    """F-1234 — zsh 가 나누지 않아 틀린 결과가 정해진 꼴인가: 공백 든 글자 값 하나를 for 목록으로 돌거나,
+    그 값 전체는 파일이 아닌데 조각은 있는 파일인 변수를 따옴표 없이 인자로 준다. `echo $D` 처럼 한 인자로 넘어가도 되는 자리는 아니다.
+    셸 옵션을 바꾸는 명령(`setopt sh_word_split`)이면 단정하지 않는다."""
+    if ZSH_SPLIT.search(src):
+        return False
+    spaced = {n: v for n, (v, _) in _literals(src, toks).items() if len(v.split()) > 1}
+    m = ZSH_FOR_BARE.search(_no_quoted_text(src))
+    if m and m.group(1).strip("${}") in spaced:
+        return True
+
+    def there(x):
+        return os.path.exists(x if x.startswith("/") else os.path.join(cwd, x)) if x.startswith("/") or isinstance(cwd, str) and cwd.startswith("/") else False
+    for x in shell_tokens.commands(toks):
+        for a in x.args if not x.unsure and x.name is not None else ():
+            raw = src[a.start:a.end] if isinstance(a.start, int) and isinstance(a.end, int) else ""
+            v = spaced.get(raw.strip("${}")) if ZSH_BARE_VAR.fullmatch(raw) else None
+            if v and not there(v) and any(map(there, v.split())):
+                return True
+    return False
+
+
+def _no_quoted_text(src: str) -> str:
+    """작은따옴표 글자와 따옴표(`'이름'` · `\\이름`) heredoc 본문을 뺀 원문 — 그 본문을 셸이 돌리는 경우는 `_run_sources` 가 따로 낸다(F-1151).
+    heredoc 이 HEREDOC_MAX 를 넘어 본문을 걷지 못하면 빈 글이다 — 셸이 펴지 않는 글자를 편 것으로 읽지 않는다."""
+    if src.count("<<") > HEREDOC_MAX:
+        return ""
+    src = HEREDOC_BODY.sub(lambda m: "<<H" if m["q"] or m["e"] else m[0], src)
+    return re.sub(r"'[^']*'", "''", src)
 
 
 def _zsh_nosplit(src: str, toks):
@@ -1770,17 +1968,18 @@ def _zsh_nosplit(src: str, toks):
 
     def bare(w):
         return ZSH_BARE_VAR.fullmatch(raw(w)) and raw(w).strip("${}") not in arrays
+    single = {n for n, (v, _) in _literals(src, toks).items() if v and not re.search(r"\s", v)}   # F-1151 — 나눌 공백이 없다
     spaced = {}
     for ws, _, _ in shell_tokens.simple_commands(toks):
         if ws and all(w.assign for w in ws):
             for w in ws:
                 n, _, v = w.text.partition("=")
-                if not w.expands and re.search(r"\s", v) and isinstance(w.start, int):
+                if isinstance(w.start, int) and (LIST_SUBST.search(src[w.start:w.end]) if w.expands and isinstance(w.end, int) else re.search(r"\s", v)):
                     spaced[n] = w.start
     for x in shell_tokens.commands(toks):
         if x.unsure or x.name is None:
             continue
-        if x.name.expands and bare(x.name):
+        if x.name.expands and bare(x.name) and raw(x.name).strip("${}") not in single:
             return raw(x.name)
         if x.name.text == "set" and x.args and x.args[0].text == "--":
             w = next((a for a in x.args[1:] if bare(a)), None)
@@ -1790,41 +1989,90 @@ def _zsh_nosplit(src: str, toks):
                   and spaced.get(raw(a).strip("${}"), a.start) < a.start), None)
         if w is not None:
             return raw(w)
-    m = ZSH_FOR_BARE.search(re.sub(r"'[^']*'", "''", src))
+    m = ZSH_FOR_BARE.search(_no_quoted_text(src))
     if m and m.group(1).strip("${}") not in arrays:
         return m.group(1)
     return None
 
 
-def _zsh_script_nosplit(cmd: str, toks, cwd):
-    """F-1019 — 같은 명령이 zsh 로 돌리는 스크립트(`source` · `.` · `zsh` 의 첫 파일 인자) 본문에서 `_zsh_nosplit`.
-    본문 = 같은 명령의 작은따옴표 · 큰따옴표 heredoc(`<<'EOF'`)이 `>` 로 쓴 파일 · 없으면 디스크 파일(256KiB 까지 · 못 읽으면 건너뛴다).
-    따옴표 없는 heredoc 은 쓰는 셸이 `$x` 를 먼저 펼치므로 본문이 파일과 달라 보지 않는다. `bash` · `sh` 로 돌리면 그 셸이 나눈다 — 보지 않는다."""
-    cs = shell_tokens.commands(toks)
-    written = {}
+def _script_at(words: list, shell: bool) -> int:
+    """인터프리터 인자 가운데 스크립트(또는 표준 입력 `-` · `-s`)의 자리 — 값을 받는 옵션(셸 `-o 이름` · 묶음 `-euo 이름` · python `-X` · `-W`)은
+    그 값까지 건너뛴다. 없으면 len(words)."""
+    i = 0
+    while i < len(words) and words[i] not in ("-", "-s") and words[i][:1] in ("-", "+"):
+        i += 2 if (re.fullmatch(r"[-+][A-Za-z]*[oO]", words[i]) if shell else words[i] in ("-X", "-W")) else 1
+    return i
+
+
+def _run_sources(toks, cwd, runner: str, ext: str = "") -> list:
+    """같은 명령이 runner(이름 정규식)로 돌리는 소스마다 (이름, 본문, 부른 명령) — 표준 입력으로 받는 heredoc, 아니면 첫 파일 인자(끝이 ext):
+    같은 명령의 따옴표 heredoc 이 `>` 로 쓴 본문 · 없으면 디스크 파일(256KiB 까지 · 못 읽으면 뺀다).
+    셸은 따옴표 heredoc(`<<'EOF'`)만 본다 — 따옴표가 없으면 쓰는 셸이 `$x` 를 먼저 펼쳐 본문이 달라진다."""
+    cs, written, out = shell_tokens.commands(toks), {}, []
     for x in cs:
         hd = next((r.heredoc for r in x.redirs if r.heredoc and r.heredoc.get("quoted")), None)
         for r in x.redirs if hd else ():
-            if r.op in (">", ">|", ">>") and r.target is not None and not r.target.expands:
-                written[r.target.text] = hd.get("body") or ""
+            if r.op in (">", ">|", ">>") and r.target is not None:
+                written[os.path.normpath(r.target.text)] = hd.get("body") or ""
     for x in cs:
-        if x.unsure or x.name is None or x.name.expands or os.path.basename(x.name.text) not in ("source", ".", "zsh"):
+        if x.unsure or x.name is None or x.name.expands or not re.fullmatch(runner, os.path.basename(x.name.text)):
             continue
-        a = next((w for w in x.args if not w.text.startswith("-")), None)
-        if a is None or a.expands:
+        a = next(iter(x.args[_script_at([w.text for w in x.args], ext != ".py"):]), None)
+        if a is None or a.text in ("-", "-s"):
+            out += [(os.path.basename(x.name.text), r.heredoc.get("body") or "", x.name.text) for r in x.redirs
+                    if r.heredoc and (r.heredoc.get("quoted") or ext == ".py")]
             continue
-        body = written.get(a.text)
+        if not a.text.endswith(ext):
+            continue
+        body = written.get(os.path.normpath(a.text))   # 변수가 든 경로는 쓴 자리와 글자가 같을 때만 안다
         if body is None:
-            f = a.text if a.text.startswith("/") else os.path.join(cwd, a.text) if isinstance(cwd, str) and cwd.startswith("/") else None
+            if a.expands or not a.text.startswith("/") and not (isinstance(cwd, str) and cwd.startswith("/")):
+                continue
             try:
-                body = open(f, encoding="utf-8", errors="replace").read(262144) if f else ""
+                with open(os.path.join(cwd or "/", a.text), encoding="utf-8", errors="replace") as fh:
+                    body = fh.read(262144)
             except OSError:
                 continue
+        out.append((os.path.basename(a.text), body, x.name.text))
+    return out
+
+
+def _py_long_fails(py: str) -> bool:
+    """이 python 이 긴 한글 줄을 못 읽는가 — 판 번호로 짐작하지 않고 합성 줄 하나를 먹여 본다(3.9.6 은 실패 · 3.14.3 은 정상). 못 재면 False 다 —
+    결과가 정해진 꼴만 막는다. ⛔ 이 판정은 명령이 승인되기 전에 돈다 — PATH 의 이름과 시스템 폴더의 python 만 부르고, 명령이 적은 다른 경로는 부르지 않는다."""
+    if py not in PY_LONG_SEEN:
+        at = os.path.normpath(py) if "/" in py else py    # `/usr/bin/../../tmp/x` 는 시스템 폴더가 아니다
+        exe = shutil.which(at) if "/" not in py or os.path.dirname(at) in ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin") else None
+        try:
+            PY_LONG_SEEN[py] = bool(exe) and b"Non-UTF-8" in subprocess.run([exe, "-"], input=("x = '" + "가" * 700 + "'\n").encode(), capture_output=True, timeout=3).stderr
+        except (OSError, subprocess.SubprocessError):
+            PY_LONG_SEEN[py] = False
+    return PY_LONG_SEEN[py]
+
+
+def _zsh_script_nosplit(toks, cwd):
+    """F-1019 — 같은 명령이 zsh 로 돌리는 스크립트(`source` · `.` · `zsh`) 본문에서 `_zsh_nosplit`. `bash` · `sh` 로 돌리면 그 셸이 나눈다 — 보지 않는다."""
+    for name, body, _ in _run_sources(toks, cwd, r"source|\.|zsh"):
         bt = shell_tokens.lex(body)
         w = None if shell_tokens.is_unknown(bt) else _zsh_nosplit(body, bt)
         if w:
-            return f"{os.path.basename(a.text)} 본문 {w}"
+            return f"{name} 본문 {w}"
     return None
+
+
+def _glob_miss(path: str) -> str:
+    """절대 경로 글롭을 zsh 뜻으로 재서 맞추는 파일이 없으면 'glob-none' · 폴더가 GLOB_DIRS 를 넘어 다 못 봤으면 'glob' · 맞거나 재지 않는 꼴이면 ''.
+    `[^x]` 는 `[!x]` 로 바꾸고 `**/` 는 여러 단계로 편다. 파이썬 glob 이 모르는 꼴(`[[:digit:]]` · `***/` · 둘째 `**/`)은 재지 않는다."""
+    path = path.replace("[^", "[!")
+    head, deep, tail = path.partition("**/")
+    if "[[:" in path or deep and head.endswith("*") or "**/" in tail:
+        return ""
+    for n, d in enumerate(glob.iglob(head + deep, recursive=True) if deep else ("",)):
+        if n >= GLOB_DIRS:
+            return "glob"
+        if next(glob.iglob(glob.escape(d) + tail if deep else path), None) is not None:
+            return ""
+    return "glob-none"
 
 
 def _pitfall_hits(cmd: str, cwd) -> list:
@@ -1845,14 +2093,19 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             cur.append(t)
     if cur:
         segs.append((cur, "", at))
+    zsh = os.path.basename(os.environ.get("SHELL") or "") == "zsh"   # F-735 · F-772 — bash 에서는 맞는 코드다(셋째 검증 #8)
     hits, pipe, moved, runners = [], [], False, []
-    for ts, op, at in segs:
+    heads, counts, ops = [], [], set()              # ops = 이 파이프라인의 옵션 아닌 인자(치환 안 명령 포함) — 개수가 같은 대상을 센 것인지 가른다
+    lits = {n: v for n, v in _literals(cmd, toks).items() if re.fullmatch(r"[\w./+@%,:=-]+", v[0])}   # 글롭 · 공백 없는 값만 편다
+    for k, (ts, op, at) in enumerate(segs):
         top = [c for c in shell_tokens.commands(ts) if c.depth == 0][:1]
         c = top[0] if top and top[0].name is not None and not top[0].unsure else None
         name = os.path.basename(c.name.text) if c and not c.name.expands else ""
         pipe.append("git grep" if name == "git" and _git_sub(c.args) == "grep" else name if name in PITFALL_EVIDENCE else "")
+        begin = ts[0].start if len(pipe) == 1 else begin
+        ops |= {a.text for x in shell_tokens.commands(ts) for a in x.args if not a.text.startswith("-")}
         if name == "head" and any(pipe[:-1]):
-            hits.append(("head", next(x for x in pipe[:-1] if x)))
+            heads.append((next(x for x in pipe[:-1] if x), ops))
         args = [a.text for a in c.args] if c else []
         if (name == "uniq" or name == "sort" and any(re.fullmatch(r"-[A-Za-z]*u[A-Za-z]*", a) for a in args)) \
                 and not C_LOCALE.search(cmd) and not any(k == "uniq-locale" for k, _ in hits):
@@ -1864,7 +2117,9 @@ def _pitfall_hits(cmd: str, cwd) -> list:
         if at_tail is not None and any(runners[:-1]) and not (PIPEFAIL_SET.search(cmd[:at_tail]) or PIPESTATUS_READ.search(cmd[at_tail:])):
             hits.append(("runner-tail", next(x for x in runners[:-1] if x)))
         if op not in ("|", "|&"):
-            pipe, runners = [], []
+            if COUNTED.search(cmd[begin:ts[-1].end]):
+                counts.append(ops)
+            pipe, runners, ops = [], [], set()
         if name == "rm":                           # F-640 — 공용 임시 폴더 아래 따옴표 밖 글롭(펼침 앞머리 포함)
             for a in c.args:
                 raw = cmd[a.start:a.end] if isinstance(a.start, int) and isinstance(a.end, int) else a.text
@@ -1876,86 +2131,74 @@ def _pitfall_hits(cmd: str, cwd) -> list:
         # F-751 — 글롭 축은 치환 안 단순 명령의 인자도 본다(zsh 무매칭은 치환만 끊어 변수가 조용히 빈다) · head 축의 치환 제외는 그대로
         inner = [x for x in shell_tokens.commands(ts) if x.depth > 0 and x.name is not None and not x.unsure
                  and os.path.basename(x.name.text) != "[["]
-        for w in [a for cc in ([c] if c and name != "[[" else []) + inner for a in cc.args]:
-            bare = _EXPANSION.sub("", w.text)
+        ends = next((o for _, o, _ in segs[k:] if o not in ("|", "|&")), "")   # 파이프라인을 닫는 연산자 — `ls *.x | grep -q . || …` 도 받는 갈래다
+        caught = ends == "||" or name in ("[", "[[", "test") or getattr(ts[0], "text", "") in ("if", "elif", "while", "until") or any(
+            isinstance(t, shell_tokens.Op) and t.text == "||" for t in _deep(ts))   # 무매칭 실패를 받는 갈래가 있다 — 있는지 묻는 글롭은 맞는 답을 낸다
+        for w in [a for cc in ([c] if c and name != "[[" else []) + inner for a in cc.args if not (a.assign and cc.name.text in DECLARE)]:
             raw = cmd[w.start:w.end] if isinstance(w.start, int) and isinstance(w.end, int) else w.text
+            names = [x.strip("${}") for x in _EXPANSION.findall(raw)]
+            known = bool(names) and isinstance(w.start, int) and all(n in lits and lits[n][1] < w.start for n in names)
+            if known:                              # F-1181 — 같은 명령에서 정한 경로 변수는 값으로 바꿔 실제로 잰다
+                raw = _EXPANSION.sub(lambda m: lits[m.group(0).strip("${}")][0], raw)
+            bare = _EXPANSION.sub("", w.text)
             pat = _glob_pattern(_EXPANSION.sub("", raw))
             if pat is None or "{" in bare or w.text.startswith("~") and not (pat.startswith("~/") and not w.expands):
                 continue                           # 따옴표 · 이스케이프 안 글롭 · 중괄호 펼침 · `~user` 는 보지 않는다(셸이 다르게 푼다)
             if pat.startswith("~/"):
                 pat = os.path.join(os.path.expanduser("~"), pat[2:])   # F-791 — `~/…` 는 HOME 아래로 펴서 잰다
-            if w.expands:
+            if w.expands and not known:
                 hits.append(("glob", w.text))      # 펼친 값을 모른다 — 맞출 파일이 있는지 잴 수 없다
                 continue
             base = None if moved else cwd if isinstance(cwd, str) and cwd.startswith("/") else None
             path = pat if pat.startswith("/") else os.path.join(glob.escape(base), pat) if base else None
-            if path is not None and next(glob.iglob(path), None) is None:
-                hits.append(("glob", w.text))
+            miss = _glob_miss(path) if path is not None else ""
+            if miss:                               # zsh 는 풀어쓴(NFD) 한글 이름에도 맞춘다 — ASCII 밖 글자가 든 무매칭은 단정하지 않는다
+                hits.append(("glob" if caught and not w.text.startswith("-") or not pat.isascii() else miss, w.text))
         moved = moved or name in ("cd", "pushd", "popd")   # 이동 뒤 상대 글롭은 어디서 풀리는지 모른다 — 재지 않는다
         # F-611 — 추적 파일만 보는 집계(맨 바깥 · 명령 치환 안 — `n=$(git grep -l x | wc -l)` 이 흔한 꼴이다)
         if not any(k == "tracked-census" for k, _ in hits) and any(
                 os.path.basename(x.name.text) == "git" and _git_sub(x.args) == "grep" and _tracked_census(x.args)
                 for x in ([c] if c else []) + inner):
             hits.append(("tracked-census", "git grep"))
+    hits += [("head", x) for x, o in heads if not any(n and (n <= o or o <= n) for n in counts)]   # F-1181 — 같은 대상의 개수를 함께 냈으면 조용하다
+    if any(k == "glob-none" for k, _ in hits) and (not zsh or bash_write(cmd, cwd)[0]):   # 같은 명령이 먼저 만들 수도 있으면 막지 않는다
+        hits = [("glob" if k == "glob-none" else k, w) for k, w in hits]
     for t in _deep(toks):                          # 모든 깊이 — 치환 안 단어도 원문 좌표를 쓴다
         if isinstance(t, shell_tokens.Word) and isinstance(t.start, int) and isinstance(t.end, int):
             m = ZSH_SUBSCRIPT.search(re.sub(r"'[^']*'", "", cmd[t.start:t.end]))
             if m:
                 hits.append(("subscript", m.group(0)[:-1]))
                 break
-    zsh = os.path.basename(os.environ.get("SHELL") or "") == "zsh"   # F-735 · F-772 — bash 에서는 맞는 코드다(셋째 검증 #8)
     if zsh:                                        # F-735 · F-1019 — 모든 깊이(치환 안 포함) · 같은 명령이 zsh 로 돌리는 스크립트 본문
-        w = _zsh_nosplit(cmd, toks) or _zsh_script_nosplit(cmd, toks, cwd)
+        w = _zsh_nosplit(cmd, toks) or _zsh_script_nosplit(toks, cwd)
         if w:
-            hits.append(("zsh-nosplit", w))
+            hits.append(("zsh-nosplit-sure" if _nosplit_certain(cmd, toks, cwd) else "zsh-nosplit", w))
         if cond:
             hits.append(("zsh-cond-alt", cond))
-    for t in (_deep(toks) if zsh else []):         # F-772 — 같은 방식(작은따옴표 밖 원문)으로 zsh 수식어
-        if isinstance(t, shell_tokens.Word) and isinstance(t.start, int) and isinstance(t.end, int):
-            m = ZSH_MODIFIER.search(re.sub(r"'[^']*'", "", cmd[t.start:t.end]))
-            if m:
-                hits.append(("zsh-modifier", m.group(0)))
-                break
-    m = VAR_NONASCII.search(re.sub(r"'[^']*'", "", cmd))                    # F-857 — 셸 둘 다 깨진다
+    if zsh:                                        # F-772 — 셸이 펴는 글자에서만 본다 · 저장소 명령의 인자를 먼저 찾는다(F-1172)
+        def modifier(ws):
+            return next((m for w in ws if isinstance(w, shell_tokens.Word) and isinstance(w.start, int) and isinstance(w.end, int)
+                         for m in [ZSH_MODIFIER.search(_no_quoted_text(cmd[w.start:w.end]))] if m and m.group(0) in w.text), None)   # 백틱 안 좌표는 원문 좌표가 아니다
+        repo = modifier([a for x in shell_tokens.commands(toks) if x.name is not None and os.path.basename(x.name.text) in ("gh", "git") for a in x.args])
+        m = repo or modifier(_deep(toks))
+        if m:
+            hits.append(("zsh-modifier-repo" if repo else "zsh-modifier", m.group(0)))
+    m = VAR_NONASCII.search(_no_quoted_text(" ".join(cmd[t.start:t.end] for t in toks)))   # F-857 — 셸 둘 다 깨진다 · 토큰만 이으면 주석이 빠진다
     if m:
         hits.append(("var-nonascii", m.group(0)))
-    else:                                                                   # `bash|sh X.sh` 로 도는 스크립트 본문(주석 줄 · 작은따옴표 안 제외)
-        for x in shell_tokens.commands(toks):
-            if x.unsure or x.name is None or os.path.basename(x.name.text) not in ("bash", "sh") or not x.args:
-                continue
-            a = x.args[0]
-            if a.expands or not a.text.endswith(".sh"):
-                continue
-            f = a.text if a.text.startswith("/") else os.path.join(cwd, a.text) if isinstance(cwd, str) and cwd.startswith("/") else None
-            try:
-                body = open(f, encoding="utf-8", errors="replace").read(262144) if f else ""
-            except OSError:
-                continue
+    else:                                                                   # 같은 명령이 셸로 돌리는 본문(주석 · 작은따옴표 안 제외)
+        for name, body, _ in _run_sources(toks, cwd, "bash|sh|zsh", ".sh"):
             for i, line in enumerate(body.splitlines(), 1):
-                mm = None if line.lstrip().startswith("#") else VAR_NONASCII.search(re.sub(r"'[^']*'", "", line))
+                mm = VAR_NONASCII.search(SH_CODE.match(re.sub(r"'[^']*'", "", line)).group(0))
                 if mm:
-                    hits.append(("var-nonascii", f"{os.path.basename(f)}:{i} {mm.group(0)}"))
+                    hits.append(("var-nonascii", f"{name}:{i} {mm.group(0)}"))
                     break
-    if PY_CMD.search(cmd) and ("<<" in cmd or " -c " in cmd) and not CODING_DECL.search(cmd) and any(
-            len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in cmd.splitlines()):
-        hits.append(("py-long-utf8", "python3"))                            # F-791 ②
-    elif PY_CMD.search(cmd):                                                # F-925 — `python3 X.py` 로 도는 생성 스크립트 본문
-        for x in shell_tokens.commands(toks):
-            if x.unsure or x.name is None or not re.fullmatch(r"python3?(?:\.\d+)?", os.path.basename(x.name.text)):
-                continue
-            a = next((w for w in x.args if not w.text.startswith("-")), None)
-            if a is None or a.expands or not a.text.endswith(".py"):
-                continue
-            f = a.text if a.text.startswith("/") else os.path.join(cwd, a.text) if isinstance(cwd, str) and cwd.startswith("/") else None
-            try:
-                body = open(f, encoding="utf-8", errors="replace").read(262144) if f else ""
-            except OSError:
-                continue
-            lines = body.splitlines()
-            if not any(CODING_DECL.search(ln) for ln in lines[:2]) and any(
-                    len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in lines):
-                hits.append(("py-long-utf8", os.path.basename(f)))
-                break
+    for name, body, py in _run_sources(toks, cwd, r"python3?(?:\.\d+)?", ".py"):   # F-791 ② · F-925 — `-c` 는 파일로 읽지 않아 깨지지 않는다(3.9.6 실측)
+        lines = body.splitlines()
+        if not any(CODING_DECL.search(ln) for ln in lines[:2]) and any(len(ln.encode("utf-8")) >= PY_LONG_LINE and not ln.isascii() for ln in lines) \
+                and _py_long_fails(py):
+            hits.append(("py-long-utf8", name))
+            break
     if SIM_TOOL.search(cmd):                                                # F-942 — 시뮬레이터 도구 출력 사전 통째 출력
         for x in shell_tokens.commands(toks):
             if x.unsure or x.name is None or not re.fullmatch(r"python3?(?:\.\d+)?", os.path.basename(x.name.text)):
@@ -2000,10 +2243,10 @@ def pitfall_hits(cmd, cwd) -> list:
         tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611) ·
         zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 명령에서 공백 값을 따로 대입한 변수의 인자 · 같은 명령이 source · . · zsh 로 돌리는 스크립트 본문(F-1019) · zsh-cond-alt — 따옴표 밖 `${이름:+…}` · `${이름:-…}` 대체어의 따옴표 밖 공백(원문 판정 · lexer 포기 꼴 포함 · F-1096) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
-        var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · `bash|sh X.sh` 스크립트 본문 — F-857) · py-long-utf8 — python heredoc · -c 소스에
+        var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · 같은 명령이 bash · sh · zsh 로 돌리는 heredoc · `X.sh` 본문 — F-857) · py-long-utf8 — python 이 돌리는 heredoc · 파일에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
         meta-dump — 시뮬레이터 도구(axe · simctl · devicectl · lldb)가 든 명령의 파이썬(`-c` · heredoc) print 가 사전을 통째로 낸다(F-942).
-    ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(이 판정은 무엇도 막지 않는다)."""
+    ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(막을지 경고만 할지는 `pitfall_warn` 이 꼴로 정한다)."""
     if shell_tokens is None or not isinstance(cmd, str):
         return []
     try:
@@ -2330,6 +2573,36 @@ def trim(st: dict) -> None:
 
 
 # ── 결정 ───────────────────────────────────────────────────────────
+def long_foreground(ti: dict) -> list:
+    """F-1153 — 전경 Bash 가 도구 상한까지 턴을 묶는 꼴: timeout 이 상한 이상이거나 오래 걸리는 플러그인 명령이다."""
+    cmd, t = ti.get("command"), ti.get("timeout")
+    if ti.get("run_in_background") is True or not isinstance(cmd, str):
+        return []
+    if isinstance(t, (int, float)) and t >= FG_LIMIT:
+        return [("fg-long", f"제한 {t / 1000:.0f}초인 명령")]
+    try:
+        m = _long_command(cmd)
+    except Exception:                              # noqa: BLE001 — 훅은 세션을 막지 않는다
+        return []
+    return [("fg-long", f"`{m}`")] if m else []
+
+
+def _long_command(cmd: str) -> str:
+    """오래 걸리는 플러그인 명령의 이름 — 원장 전체를 도는 gate_check(재지 않는 하위 동작 · `--only` 는 아니다) · 전체 health-check · 없으면 ''."""
+    toks = shell_tokens.lex(cmd) if shell_tokens is not None else None
+    for x in shell_tokens.commands(toks) if toks is not None and not shell_tokens.is_unknown(toks) else ():
+        words = [w.text for w in ([x.name] if x.name is not None else []) + list(x.args)]
+        if words and re.fullmatch(r"python3?(?:\.\d+)?|bash|sh|zsh", os.path.basename(words[0])):
+            i = 1 + _script_at(words[1:], not os.path.basename(words[0]).startswith("python"))
+            words = [] if "-n" in words[:i] else words[i:]   # 인터프리터 옵션 뒤가 스크립트다 · `bash -n` 은 구문만 본다
+        name, rest = (os.path.basename(words[0]), words[1:]) if words else ("", [])
+        if name == "health-check.sh" and not any(a.startswith(FG_QUICK) for a in rest):
+            return name
+        if name == "gate_check.py" and rest and ("--self-test" in rest or not any(a.startswith(GATE_QUICK) for a in rest)):
+            return name
+    return ""
+
+
 def decision(kind: str, reason: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": kind, "permissionDecisionReason": reason}}
 
@@ -2342,7 +2615,8 @@ def warn_once(st: dict, key: str, text: str):
 
 
 def pitfall_warn(out, st: dict, pid, hits, cmd=""):
-    """T-pitfall 경고를 결정에 붙인다 — 두 칸이다. 결정(deny · ask)은 그대로 둔다.
+    """T-pitfall 경고를 결정에 붙인다 — 두 칸이다. 이미 난 deny 는 그대로 두고, 막는 꼴의 deny 는 보호 경로 ask 보다 앞선다.
+    `PITFALL_STOP` 의 once 꼴은 그 명령의 첫 호출을 막고 같은 명령의 재제출은 통과시킨다 · always 꼴은 늘 막는다 — 막을 때는 같은 명령의 다른 경고도 사유에 싣는다.
     사용자 화면 `systemMessage` = prompt · 꼴마다 1회(warn_once · 기존 systemMessage 뒤에 잇는다).
     모델 칸 `hookSpecificOutput.additionalContext` = 명령 · 꼴마다 1회(F-1036 — systemMessage 는 모델에 닿지 않는다 · 2026-12-15
     `claude -p` 실측). 같은 prompt 의 다른 명령에도 다시 싣고, 같은 명령 문자열 재시도에는 싣지 않는다. 키는 `st['ctx_warned']` 에
@@ -2350,18 +2624,26 @@ def pitfall_warn(out, st: dict, pid, hits, cmd=""):
     if not isinstance(st.get("ctx_warned"), list):
         st["ctx_warned"] = []
     h = hashlib.sha1(cmd.encode("utf-8", "replace")).hexdigest()[:12] if isinstance(cmd, str) else ""
-    msgs, ctx = [], []
+    msgs, ctx, stop = [], [], []
     for k, w in dict.fromkeys(hits):
         text = PITFALL_TEXT[k] % w
+        if PITFALL_STOP.get(k) == "always" or k in PITFALL_STOP and f"{h}:{k}" not in st["ctx_warned"]:
+            stop.append((k, text))
         if warn_once(st, f"pitfall:{pid}:{k}", text) and text not in msgs:
             msgs.append(text)
         if f"{h}:{k}" not in st["ctx_warned"]:
             st["ctx_warned"].append(f"{h}:{k}")
             if text not in ctx:
                 ctx.append(text)
-    if not (msgs or ctx):
+    if not (msgs or ctx or stop):
         return out
     out = dict(out or {})
+    if stop and (out.get("hookSpecificOutput") or {}).get("permissionDecision") != "deny":
+        again = "" if any(PITFALL_STOP[k] == "always" for k, _ in stop) else " · 틀린 판정이면 같은 명령을 그대로 다시 낸다"
+        why = [t for _, t in stop]
+        rest = [t for t in ctx if t not in why]    # 막은 꼴 밖의 경고 — 이미 '알렸다' 로 적혀 다시 나오지 않으니 여기서 함께 싣는다
+        return {**out, **decision("deny", "fz-guard T-PITFALL: " + " · ".join(why) + again + "".join(f" · 함께 볼 것: {t}" for t in rest)
+                                  + " · " + TURN_OFF % ("T-PITFALL", "T-PITFALL"))}
     if msgs:
         text = f"{WARN_PITFALL} — " + " · ".join(msgs) + " · 막지 않는다"
         out["systemMessage"] = " · ".join(x for x in (out.get("systemMessage"), text) if x)
@@ -2376,6 +2658,11 @@ def pitfall_warn(out, st: dict, pid, hits, cmd=""):
 def open_window(st: dict, pid) -> None:
     if pid:
         st["window"] = {"promptId": pid, "approved": False, "unparseable": False}
+
+
+def p4_allowed() -> str:
+    """F-1176 — 승인 전에 부를 수 있는 플러그인 명령(PLUGIN_READ) — 거부 문구가 표를 베끼지 않고 그대로 읽는다."""
+    return ", ".join(n + (f" {'|'.join(sorted(v))}" if isinstance(v, (set, frozenset)) else " --status <ledger>" if v else "") for n, v in PLUGIN_READ.items())
 
 
 def p4_pre(inp: dict, env, st: dict, ti: dict, pid, paths=None):
@@ -2398,7 +2685,7 @@ def p4_pre(inp: dict, env, st: dict, ti: dict, pid, paths=None):
     paths = paths_of(ti) if paths is None else paths
     if paths and all(exempt(p, env, inp.get("cwd")) for p in paths):
         return None                                # ⛔ 발견 등재(F-518) · Phase 0 WORK_DIR index.md(F-553)는 Phase 0~3 중에도 막지 않는다
-    return decision("deny", P4_DENY)
+    return decision("deny", P4_DENY % p4_allowed())
 
 
 def record_answer(inp: dict, st: dict) -> None:
@@ -2422,6 +2709,11 @@ def record_answer(inp: dict, st: dict) -> None:
         return
     q = qs[0]
     labels = [o.get("label") for o in q.get("options") or [] if isinstance(o, dict)]
+    # F-1063 — 하네스는 긴 질문의 답 키를 앞 토막 + `…` 로 자른다. 이 질문의 앞 토막인 키가 하나뿐이면 그 답이다(둘이면 어느 답인지 모른다)
+    cut = [k for k in answers if isinstance(k, str) and len(k) > 1 and k.endswith("…") and str(q.get("question") or "").startswith(k[:-1])]
+    same = [x for x in ti["questions"] if isinstance(x, dict) and cut and str(x.get("question") or "").startswith(cut[0][:-1])]   # 앞 토막이 같은 질문이 둘이면 한 키로 합쳐진다
+    if len(cut) == 1 and len(same) == 1:
+        answers = {q.get("question"): answers[cut[0]], **answers}
     if answers and q.get("question") not in answers and PHASE4_HEADER not in answers:
         # F-566 — 답은 왔는데 키가 질문 본문 · header 어느 쪽과도 맞지 않는다. 조용히 not-approved 로 떨어뜨리지 않고
         #    해석 불가와 같은 fail-open(경고 후 허용)으로 둔다 — verdict 로 어긋남을 남긴다
@@ -2712,6 +3004,10 @@ def run(stdin_text: str, env) -> tuple:
             return compact_reread(inp), ""
         except Exception as e:                     # noqa: BLE001 — 훅은 세션을 막지 않는다
             return "", f"fz-guard diag: compact 재독 안내 오류 {type(e).__name__} — 통과(fail-open)"
+    if threads_opened_early(inp, env):             # F-1182 — 스레드 본문을 Lead 발견 전에 여는 읽기
+        return json.dumps(decision("deny", THREADS_DENY), ensure_ascii=False), ""
+    if inp.get("hook_event_name") == "PreToolUse" and inp.get("tool_name") in ("Read", "Grep"):
+        return "", ""                              # 다른 읽기는 여기서 끝난다 — 상태를 열지 않는다
     if inp.get("hook_event_name") == "PostToolUse" and inp.get("tool_name") == "Read":
         ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
         if not (isinstance(ti.get("file_path"), str) and (REVIEW_SKILL_FILE.search(ti["file_path"]) or PEER_SKILL_FILE.search(ti["file_path"]))):
@@ -2736,7 +3032,7 @@ def run(stdin_text: str, env) -> tuple:
             cw = None
         if cw:
             return json.dumps(decision("deny", CW_DENY % cw), ensure_ascii=False), diag
-        tp = pitfall_hits(cmd, inp.get("cwd"))    # T-pitfall — 상태 · 잠금 없는 순수 판정(아래 조기 반환 앞)
+        tp = pitfall_hits(cmd, inp.get("cwd")) + long_foreground(ti)    # T-pitfall — 상태 · 잠금 없는 순수 판정(아래 조기 반환 앞)
         if not isinstance(cmd, str) or not (bash_write(cmd, inp.get("cwd"))[0] or gpt_review_invoked(cmd) or PR_COMMENTS.search(cmd)):
             fast = json.dumps(pp, ensure_ascii=False) if pp else ""
             if not tp:
@@ -2770,7 +3066,7 @@ def run(stdin_text: str, env) -> tuple:
             path = sdir / f"{sid}.json"
             st = load_state(path)
             out = handle(inp, env, st, off, sid)
-            if tp:
+            if tp and "T-PITFALL" not in off:
                 out = pitfall_warn(out, st, inp.get("prompt_id"), tp, cmd)
             trim(st)
             save_state(path, st)
@@ -2850,6 +3146,7 @@ def bench(path: str) -> None:
 def self_test() -> int:
     """합성 입력만 쓴다. ⛔ 환경을 상속하지 않는다 — HOME · FZ_RUN_STATE 를 임시 폴더로 새로 짓는다(실제 상태 오염 · 셸 변수 누수 차단)."""
     results = []
+    PY_LONG_SEEN["python3"] = True   # 셀은 긴 한글 줄을 못 읽는 python 을 가정한다 — 잰 값은 f1239-py-measured 가 본다
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="fz-guard-test-"))
     fx = PLUGIN_ROOT / "tests" / "fixtures"
     t_cli, t_sdk, t_none = fx / "transcript-cli.jsonl", fx / "transcript-sdk-cli.jsonl", fx / "transcript-no-entrypoint.jsonl"
@@ -3105,7 +3402,7 @@ def self_test() -> int:
         hooks = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         rx = [re.compile(h["matcher"]) for h in hooks.get("PreToolUse", []) if h.get("matcher")]
         hit = lambda name: any(r.search(name) for r in rx)
-        case("f119-hook-routes-bash", bool(rx) and hit("Bash") and hit("Write") and not hit("Read") and not hit("BashOutput"),
+        case("f119-hook-routes-bash", bool(rx) and hit("Bash") and hit("Write") and hit("Read") and not hit("BashOutput"),
              [r.pattern for r in rx])
 
     @cell
@@ -3445,7 +3742,8 @@ def self_test() -> int:
         bad = []
         for i, (fid, cmd, needles) in enumerate(rows):
             s.prompt("근거를 찾아 줘", f"p{i}")
-            o = bash_at(s, cmd, cwd=str(tp_root))
+            with login_shell("/bin/bash"):         # zsh 세션의 무매칭 글롭은 한 번 막는다 — pitfall-block 이 잰다
+                o = bash_at(s, cmd, cwd=str(tp_root))
             if kind(o) is not None or not all(n in pit(o) for n in needles):
                 bad.append((fid, o))
         st = load_state(pathlib.Path(s.env["FZ_RUN_STATE"]) / "fz-guard" / "s1.json")
@@ -3482,7 +3780,7 @@ def self_test() -> int:
         got_pos = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
         got_neg = [(c, pitfall_hits(c, str(tp_root))) for c in neg]
         case("t-pitfall-substitution-glob — 치환 안 명령의 무매칭 · 펼침 글롭도 경고한다 · 맞는 글롭 · 치환 안 head · 따옴표 글롭은 조용하다(F-751)",
-             all(any(k == "glob" for k, _ in h) for _, h in got_pos) and all(h == [] for _, h in got_neg), (got_pos, got_neg))
+             all(any(k in ("glob", "glob-none") for k, _ in h) for _, h in got_pos) and all(h == [] for _, h in got_neg), (got_pos, got_neg))
 
     @cell
     def tpit_zsh_subscript():
@@ -3508,8 +3806,8 @@ def self_test() -> int:
             got_bash = [(c, pitfall_hits(c, str(tp_root))) for c in pos]
         case("t-pitfall-zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>` 는 zsh 가 수식어로 풀어 경고한다 · `${…}` · 작은따옴표 · 경로 · 포트 · "
              "zsh 가 적용하지 않는 글자(x · S)는 조용하다 · 세션 셸이 bash 면 조용하다(F-772)",
-             all(any(k == "zsh-modifier" for k, _ in h) for _, h in got_pos)
-             and all(not any(k == "zsh-modifier" for k, _ in h) for _, h in got_neg + got_bash), (got_pos, got_neg, got_bash))
+             all(any(k.startswith("zsh-modifier") for k, _ in h) for _, h in got_pos)
+             and all(not any(k.startswith("zsh-modifier") for k, _ in h) for _, h in got_neg + got_bash), (got_pos, got_neg, got_bash))
 
     @cell
     def tpit_zsh_nosplit():
@@ -3548,6 +3846,243 @@ def self_test() -> int:
         return ((o or {}).get("hookSpecificOutput") or {}).get("additionalContext") or ""
 
     @cell
+    def drain_1225_quiet():
+        # F-1062 · F-1110 · F-1151 · F-1181 — 짝 셀: 앞 = 걸려야 하는 꼴 · 뒤 = 조용해야 하는 꼴
+        (tp_root / "a b.md").write_text("x\n", encoding="utf-8")
+        table = {
+            "glob-none": (["grep -rn x entries --include=*.swift", f"R={tp_root}/entries; ls $R/*.none"],
+                          ["grep -rn x entries '--include=*.swift'", "grep -rn x entries --include='*.swift'", f"R={tp_root}/entries; ls $R/*.md"]),
+            "glob": (["for id in F-594 F-600; do ls entries/$id-*.md; done", "ls $UNSEEN/*.md", f"R={tp_root}; R=/x; ls $R/*.md"],
+                     [f"R={tp_root}/entries; ls $R/*.md", f'R="{tp_root}/entries"; grep -n x "$R"/*.md']),
+            "zsh-cond-alt": (["f ${X:-one argument}"], ["f ${X:-'one argument'}", "f ${X:-'a }b'}"]),
+            "zsh-nosplit": (['G="python3 s.py"; $G --x', "$AX press 1"],
+                            ["AX=/opt/ax; $AX press 1", "bash <<'EOF'\nfor f in $F; do echo $f; done\nEOF"]),
+            "head": (["grep -rn x entries | head"], ["grep -rn x entries | wc -l; grep -rn x entries | head", "grep -c x entries/F-594-x.md; grep -n x entries/F-594-x.md | head"]),
+        }
+        names = {"glob-none": "옵션 값 글롭이 맞추는 파일 0(F-1062)", "zsh-cond-alt": "대체어 안 홑따옴표는 조용(F-1110)",
+                 "zsh-nosplit": "공백 없는 명령 변수 · 따옴표 heredoc 은 조용(F-1151)", "glob": "값이 보이는 경로 변수의 글롭은 펴서 잰다(F-1181)",
+                 "head": "개수를 함께 낸 head 는 조용(F-1181)"}
+        for k, (pos, neg) in table.items():
+            with login_shell("/bin/zsh"):
+                bad = [("놓침", c) for c in pos if not any(kk == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+                bad += [("오탐", c) for c in neg if any(kk.split("-sure")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+            case(f"pitfall-quiet-{k} — {names[k]}", not bad, bad)
+
+    @cell
+    def drain_1225_block():
+        # F-1239 · F-1234 · F-1266 · F-1172 — 결과가 정해진 실패는 처음 한 번 막고, 같은 명령을 다시 내면 통과한다
+        long_ko = "x = \"" + "가" * 340 + "\""
+        split = ['F="entries/F-594-x.md sub"; for x in $F; do echo $x; done', 'F="entries/F-594-x.md sub"; git diff -- $F']
+        once = {"무매칭 글롭 · 긴 한글 python 줄(F-1239)": ["grep -rn x entries --include=*.swift", f"python3 - <<'PY'\n{long_ko}\nPY"],
+                "변수 뒤 한글(F-1266)": ['n=3; echo "$n개 중"'], "공백 든 목록 변수(F-1234)": split}
+        always = ['gh pr create --head "$U:feature/x"', 'git show $SHA:src/a.swift']
+        free = ['F="a b"; echo $F', 'grep -rn x entries "--include=*.swift"', 'echo "${n}개"', 'git show "${SHA}:src/a.swift"', 'echo "$U:feature"', "ls entries/*.md"]
+        bad = []
+        with login_shell("/bin/zsh"):
+            b = S("d25")
+            b.prompt("찾아 줘", "p1")
+            for name, cmds in once.items():
+                got = [(c[:60], [kind(bash_at(b, c, cwd=str(tp_root))) for _ in range(2)]) for c in cmds]
+                case(f"pitfall-block — {name} 은 한 번 막고 재제출은 통과한다", all(g == ["deny", None] for _, g in got), got)
+            got = [(c, [kind(bash_at(b, c, cwd=str(tp_root))) for _ in range(2)]) for c in always]
+            case("pitfall-block-always — 저장소 명령의 zsh 수식어는 다시 내도 막는다(F-1172)", all(g == ["deny", "deny"] for _, g in got), got)
+            bad += [(c, "막힘") for c in free if kind(bash_at(b, c, cwd=str(tp_root))) is not None]
+        with login_shell("/bin/bash"):
+            b = S("d25b")
+            b.prompt("찾아 줘", "p1")
+            bad += [(c, "bash 에서 막힘") for c in (*split, *always) if kind(bash_at(b, c, cwd=str(tp_root))) is not None]
+        case("pitfall-block-free — 고친 꼴과 bash 세션은 막지 않는다", not bad, bad)
+
+    @cell
+    def drain_1225_list_args():
+        pos = ["set -- $c", 'ts="0.1 0.2 0.3"; swift grab.swift a.mov out $ts', "ts=$(seq 1 9); swift grab.swift a.mov out $ts",
+               "ts=$(python3 -c \"print(' '.join(map(str, range(9))))\"); swift grab.swift a.mov out $ts", "ts=$(printf '%s\\n' a b | tr '\\n' ' ')\nswift g.swift $ts"]
+        neg = ['ts=$(date +%s); swift grab.swift a.mov out $ts', "ts=$(seq 1 9); swift grab.swift a.mov out ${=ts}", 'f=$(basename "$x"); cat $f',
+               'ts=$(seq 1 9); echo "$ts"', 'case "$f" in *.md) echo d;; esac']
+        with login_shell("/bin/zsh"):
+            f = lambda c: [k for k, _ in pitfall_hits(c, str(tp_root)) if k.startswith("zsh-nosplit") or k == "glob-none"]
+            bad = [("놓침", c) for c in pos if not f(c)] + [("오탐", c, f(c)) for c in neg if f(c)]
+        case("pitfall-list-args — 여러 값이 든 변수를 따옴표 없이 여러 인자 자리에 주면 경고한다 · 한 값 치환과 `${=이름}` · case 꼴 글롭은 조용하다(F-1093)", not bad, bad)
+        b = S("d25m")
+        b.prompt("찾아 줘", "p1")
+        with login_shell("/bin/zsh"):
+            why = ((bash_at(b, "grep -rn x entries --include=*.swift | head -5", cwd=str(tp_root)) or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+        case("pitfall-block-carries-rest — 막을 때 같은 명령의 다른 경고(head)도 사유에 함께 싣는다(F-1239)", "함께 볼 것" in why, why)
+        real = globals()["_long_command"]
+        try:
+            globals()["_long_command"] = lambda c: 1 / 0
+            got = long_foreground({"command": "ls"})
+        finally:
+            globals()["_long_command"] = real
+        case("pitfall-foreground-open — 긴 명령 판정이 터져도 통과한다(F-1153)", got == [], got)
+
+    @cell
+    def drain_1225_foreground():
+        pos = [{"command": "ls", "timeout": 3000000}, {"command": "ls", "timeout": 600000}, {"command": "python3 scripts/gate_check.py --self-test"},
+               {"command": "python3 /p/scripts/gate_check.py /w/gates/plan.md"}, {"command": "bash scripts/health-check.sh"}]
+        neg = [{**x, "run_in_background": True} for x in pos] + [{"command": "ls", "timeout": 120000}, {"command": "bash scripts/health-check.sh --preflight"},
+               {"command": "python3 scripts/gate_check.py --only S1 /w/gates/plan.md"}, {"command": "python3 scripts/gate_check.py --status /w/gates/plan.md"},
+               {"command": "grep -n x scripts/gate_check.py scripts/health-check.sh.bak"}, {"command": "echo 'gate_check.py --self-test'"}]
+        b = S("d25f")
+        b.prompt("돌려 줘", "p1")
+        o = b.pre("Bash", pos[2])
+        bad = [("놓침", x) for x in pos if not long_foreground(x)] + [("오탐", x) for x in neg if long_foreground(x)]
+        case("pitfall-foreground — 제한 10분 이상 · 오래 걸리는 플러그인 명령을 전경으로 띄우면 경고한다 · 백그라운드면 조용하다(F-1153)",
+             not bad and kind(o) is None and "run_in_background" in ctx(o), (bad, o))
+
+    def zsh_kinds(c, cwd=None):                    # zsh 세션에서 그 명령이 내는 꼴들
+        with login_shell("/bin/zsh"):
+            return [k for k, _ in pitfall_hits(c, str(cwd or tp_root))]
+
+    @cell
+    def f1239_zsh_globs():
+        import unicodedata
+        z = tmp / "zg"
+        (z / "src" / "a" / "b").mkdir(parents=True)
+        (z / "nfd").mkdir()
+        for p in ("src/X.swift", "src/a/b/Y.swift", ".hid", "9.md", "nfd/" + unicodedata.normalize("NFD", "가나.md")):
+            (z / p).write_text("x\n", encoding="utf-8")
+        k = lambda c: zsh_kinds(c, z)
+        stop = ["ls src/**/*.none", "ls -d [^.a-z0-9]*", "ls src/*.none; ls src/**/*.swift"]
+        ok = ["ls src/**/X.swift", "ls src/**/Y.swift", "ls -d .[^.]*", "ls [[:digit:]]*"]
+        got = [(c, k(c)) for c in stop if k(c) != ["glob-none"]] + [(c, k(c)) for c in ok if k(c)]
+        case("f1239-glob-zsh-grammar — `**/`(0단계 이상) · `[^x]` · `[[:digit:]]` 를 zsh 뜻으로 잰다 · 정말 맞추는 파일이 없으면 막는다", not got, got)
+        got = [k(c) for c in ("ls nfd/가*", "ls nfd/ga*")]
+        case("f1239-glob-decomposed-name — 풀어쓴 한글 이름에 맞을 수 있는 글롭은 막지 않고 알린다 · ASCII 무매칭은 막는다", got == [["glob"], ["glob-none"]], got)
+        real = globals()["GLOB_DIRS"]
+        try:
+            globals()["GLOB_DIRS"] = 2
+            got = [k("ls src/**/*.none"), k("ls src/**/X.swift")]
+        finally:
+            globals()["GLOB_DIRS"] = real
+        case("f1239-glob-dir-limit — 폴더 수 상한을 넘으면 '없음' 으로 단정하지 않고 알린다 · 상한 안에서 찾으면 조용하다", got == [["glob"], []], got)
+        asks = ["ls *.none 2>/dev/null || echo 없음", "ls *.none 2>/dev/null | grep -q . || echo 없음", "if ls *.none >/dev/null 2>&1; then echo y; fi", "x=$(ls *.none 2>/dev/null || true)",
+                '[ -z "$(ls *.none 2>/dev/null)" ] && echo 비었다']
+        got = [(c, k(c)) for c in asks if k(c) != ["glob"]] + [(c, k(c)) for c in ("export P=*.none", "local P=*.none") if k(c)]
+        got += [(c, k(c)) for c in ("ls *.none", "ls *.none && echo 있음", "ls *.none | wc -l", "ls *.none | wc -l; false || echo 없음", "grep -rn x src --include=*.none || echo 없음") if k(c) != ["glob-none"]]
+        case("f1239-glob-handled-failure — 있는지 묻는 글롭(`||` · if · `[`)은 알리기만 하고 선언 값은 보지 않는다 · 옵션 값 글롭과 그냥 읽기는 막는다", not got, got)
+
+    @cell
+    def f1172_modifier_words():
+        k = lambda c: [x for x in zsh_kinds(c) if x.startswith("zsh-modifier")]
+        body = "$(cat <<'EOF'\n$SHA:src/a.swift 를 읽던 자리를 고친다\nEOF\n)"
+        stop = ['echo "$T:end"; git show $SHA:src/a.swift', "x=$(git show $SHA:src/a.swift)", 'gh pr create --body "$(cat <<EOF\n$SHA:refs\nEOF\n)"']
+        got = [(c, k(c)) for c in stop if k(c) != ["zsh-modifier-repo"]]
+        got += [(c, k(c)) for c in ('echo "$T:end"; git show "${SHA}:src/a.swift"', 'A=x"$n:end"; x=`git show abcdefgh`') if k(c) != ["zsh-modifier"]]
+        case("f1172-modifier-later-word — 앞에 다른 수식어가 있어도 저장소 명령의 수식어를 막는다 · 저장소 명령이 바르면 알리기만 한다", not got, got)
+        got = [(c, k(c)) for c in (f'git commit -m "{body}"', f'gh pr create --title "it\'s" --body "{body}"', "git commit -m \"it's $(cat <<'끝'\n$SHA:src\n끝\n)\"",
+                                      body.replace("EOF", "PR-BODY").join(('gh pr create --body "', '"')), 'gh pr create --body "$(cat <<\\EOF\n$SHA:src/a.swift\nEOF\n)"') if k(c)]
+        case("f1172-modifier-quoted-body — 따옴표 heredoc 으로 준 커밋 · PR 본문의 `$이름:글자` 는 셸이 펴지 않는다 — 조용하다", not got, got)
+
+    @cell
+    def f1239_python_source():
+        long_ko = 'x = "' + "가" * 340 + '"'
+        k = lambda c: "py-long-utf8" in zsh_kinds(c)
+        stop = [f"python3 - <<'PY'\n{long_ko}\nPY", f"python3 -X utf8 - <<'PY'\n{long_ko}\nPY", f"python3 <<PY\n{long_ko}\nPY", f"cat > gen.py <<'EOF'\n{long_ko}\nEOF\npython3 gen.py",
+                f"cat > \"$J/gen.py\" <<'EOF'\n{long_ko}\nEOF\npython3 $J/gen.py"]
+        ok = [f"cat > notes.md <<'EOF'\npython3 s.py 로 돌린다\n{long_ko}\nEOF", f"python3 -c 'print(1)'; cat > n.md <<'EOF'\n{long_ko}\nEOF",
+              f"python3 -c '{long_ko}'", f"python3 s.py <<'EOF'\n{long_ko}\nEOF", f"python3 - <<'PY'\n# -*- coding: utf-8 -*-\n{long_ko}\nPY"]
+        got = [("놓침", c[:50]) for c in stop if not k(c)] + [("오탐", c[:50]) for c in ok if k(c)]
+        PY_LONG_SEEN["python3"] = False
+        quiet = [c[:50] for c in stop if k(c)]
+        PY_LONG_SEEN["python3"] = True
+        (tp_root / "python3").write_text("#!/bin/sh\ntouch \"$0.ran\"\n", encoding="utf-8")
+        (tp_root / "python3").chmod(0o755)
+        for p in (str(tp_root), "/usr/bin/../.." + os.path.realpath(tp_root)):
+            k(f"{p}/python3 - <<'PY'\n{long_ko}\nPY")
+        path = os.environ["PATH"]
+        for name, out in (("python3.98", ":"), ("python3.99", "echo 'SyntaxError: Non-UTF-8 code' >&2; exit 1")):   # 읽는 python · 못 읽는 python
+            (tp_root / name).write_text(f"#!/bin/sh\ncat > /dev/null\n{out}\n", encoding="utf-8")
+            (tp_root / name).chmod(0o755)
+        os.environ["PATH"] = f"{tp_root}{os.pathsep}{path}"
+        try:
+            probe = [_py_long_fails(n) for n in ("python3.98", "python3.99", "python3.97")]
+        finally:
+            os.environ["PATH"] = path
+        real = "/usr/bin/python3"
+        run = os.path.exists(real) and subprocess.run([real, "-"], input=(long_ko + "\n").encode(), capture_output=True).returncode != 0
+        case("f1239-py-measured — 긴 한글 줄을 읽는 python 이면 조용하다 · 판정이 실제로 돌린 결과와 같다 · 명령이 적은 낯선 경로의 python 은 부르지 않는다",
+             not quiet and probe == [False, True, False] and _py_long_fails(real) == run and not (tp_root / "python3.ran").exists(), (quiet, run, probe))
+        case("f1239-py-source-only — python 이 읽는 heredoc · 같은 명령이 쓴 `.py` 의 긴 한글 줄만 막는다 · 문서 heredoc · `-c` · 표준 입력 자료는 조용하다", not got, got)
+
+    @cell
+    def f857_shell_bodies():
+        (tp_root / "tail.sh").write_text("echo \"${n}개\" # $n개\necho it\\'s # $n개\n", encoding="utf-8")
+        (tp_root / "hash.sh").write_text('echo "번호 # $n개"\n', encoding="utf-8")
+        k = lambda c: "var-nonascii" in zsh_kinds(c)
+        stop = ["bash <<'EOF'\nn=3; echo \"$n개\"\nEOF", "bash -euo pipefail <<'EOF'\necho \"$n개\"\nEOF", "cat > a.sh <<'EOF'\necho \"$n개\"\nEOF\nbash a.sh", "zsh -s <<'EOF'\necho \"$n개\"\nEOF", "bash hash.sh"]
+        ok = ["cat > a.md <<'EOF'\n가격 $n개\nEOF", "cat > a.md <<'END-MSG'\n가격 $n개\nEND-MSG", "cat <<'A'\nA\ncat <<'B'\n가격 $n개\nB", "cat <<'E'\n가격 $n개\nE\n" * 65, "bash run.sh <<'EOF'\n가격 $n개\nEOF", "bash tail.sh", "ls entries # $n개"]
+        got = [("놓침", c) for c in stop if not k(c)] + [("오탐", c) for c in ok if k(c)]
+        case("f857-shell-stdin-body — 셸이 표준 입력 heredoc · 같은 명령이 쓴 `.sh` 로 돌리는 본문도 본다 · 자료 heredoc · 줄 끝 주석은 조용하다", not got, got)
+        got = [[x for x in zsh_kinds(f"{sh} <<'EOF'\nF=\"a b\"\nfor f in $F; do echo $f; done\nEOF") if x.startswith("zsh-nosplit")] for sh in ("zsh", "bash")]
+        case("f1019-zsh-stdin-body — zsh 가 표준 입력으로 돌리는 본문의 안 나뉘는 목록을 알린다 · bash 면 조용하다", got == [["zsh-nosplit"], []], got)
+
+    @cell
+    def f1151_heredoc_limit():
+        t = time.monotonic()
+        for f in (_zsh_cond_alt, _no_quoted_text):
+            f("<<x a\n" * 10000)
+        spent = time.monotonic() - t
+        kept = _no_quoted_text("cat <<'EOF'\n$n개\nEOF\necho 끝")
+        many = _zsh_cond_alt("cat <<'E'\n${X:+--flag \"$X\"}\nE\n" * (HEREDOC_MAX + 1))
+        case("f1151-heredoc-limit — 끝 표지 없는 `<<` 가 만 개여도 바로 끝나고, 보통 명령의 따옴표 heredoc 본문은 그대로 걷는다 · 상한을 넘어 못 걷으면 판정하지 않는다",
+             spent < 0.5 and "$n개" not in kept and many is None, (spent, kept, many))
+
+    @cell
+    def f1181_values():
+        k = lambda c, kind: kind in zsh_kinds(c)
+        r = tp_root
+        got = [c for c in (f"D={r}; export D={r}/entries; ls $D/F-*.md", f"D={r}; D+=/entries; ls $D/F-*.md", f"local D={r}; D={r}/entries; ls $D/F-*.md") if not k(c, "glob")]
+        got += [c for c in (f"D={r}/entries; ls $D/F-*.md", f"D={r}/entries; export X=1; ls $D/F-*.md", f"export D={r}/entries; ls $D/F-*.md") if k(c, "glob") or k(c, "glob-none")]
+        case("f1181-literal-reassigned — export · local · `+=` 로 다시 묶인 변수는 옛 값으로 재지 않는다 · 한 번만 묶은 값은 편다", not got, got)
+        got = [c for c in ("wc -l notes.md; grep -rn x src | head", "grep -c x notes.md; grep -rn x src | head") if not k(c, "head")]
+        got += [c for c in ("grep -rn x src | head -5; n=$(grep -rn x src | wc -l); echo $n", "grep -c x src/a.md; grep -n x src/a.md | head") if k(c, "head")]
+        case("f1181-head-same-target — 다른 대상의 개수는 잘린 목록을 덮지 않는다 · 같은 대상의 개수를 함께 내면 조용하다", not got, got)
+
+    @cell
+    def f1151_order_and_option():
+        k = lambda c: [x for x in zsh_kinds(c) if x.startswith("zsh-nosplit")]
+        got = [k("$G --x; G=/opt/ax"), k("G=/opt/ax; $G --x")]
+        case("f1151-used-before-assigned — 대입보다 먼저 쓴 명령 변수는 값을 모른다 · 대입 뒤에 쓰면 조용하다", got == [["zsh-nosplit"], []], got)
+        loop = 'F="a b"; for x in $F; do echo $x; done'
+        got = [k(p + loop) for p in ("setopt sh_word_split; ", "emulate sh; ", "", "set -o pipefail; ")]
+        case("f1234-split-option — 낱말을 나누게 하는 옵션이 보이면 막지 않고 알린다 · 상관없는 옵션이면 그대로 막는다",
+             got == [["zsh-nosplit"]] * 2 + [["zsh-nosplit-sure"]] * 2, got)
+        stop = ["F=$(git diff --name-only); git add $F", "F=$(git ls-files '*.md'); cat $F", "F=$(seq 1 9); swift g.swift $F"]
+        ok = ["n=$(seq 1 9 | wc -l); echo $n", "F=$(git diff --name-only | head -1); git add $F", "F=$(git rev-parse HEAD); git show $F"]
+        got = [("놓침", c) for c in stop if not k(c)] + [("오탐", c) for c in ok if k(c)]
+        case("f1093-list-last-stage — 파일 목록을 내는 git 치환도 여러 값이다 · 뒤 칸이 한 값으로 줄이면 조용하다", not got, got)
+
+    @cell
+    def f1153_options():
+        g = "scripts/gate_check.py"
+        long = [f"python3 -B {g} --self-test", f"python3 -X utf8 {g} plan.md", f"python3 {g} --reverify --budget 590 plan.md", f"python3 {g} --baseline-probe plan.md --allow-pass G1",
+                "bash -x scripts/health-check.sh", "bash -euo pipefail scripts/health-check.sh"]
+        short = [f"python3 -B {g} --status plan.md", f"python3 {g} --only G1 --budget 590 plan.md", f"python3 {g} --verdict-check a.json plan.md", f"python3 {g} --help",
+                 "bash -n scripts/health-check.sh", f"python3 -m py_compile {g}", f"python3 - {g} plan.md <<'EOF'\nprint(1)\nEOF", "bash -x scripts/health-check.sh --preflight"]
+        got = [("놓침", c) for c in long if not long_foreground({"command": c})] + [("오탐", c) for c in short if long_foreground({"command": c})]
+        case("f1153-options — 인터프리터 옵션 · `--budget` · `--allow-pass` 가 붙어도 원장 전체를 도는 호출을 알린다 · 고른 게이트 · 읽기 모드 · 구문 검사는 조용하다", not got, got)
+
+    @cell
+    def f1239_named_off():
+        got = []
+        with login_shell("/bin/zsh"):
+            for i, off in enumerate(("T-PITFALL", "CW")):
+                b = S(f"off{i}", FZ_GUARD_DISABLE=off)
+                b.prompt("찾아 줘", "p1")
+                got.append(bash_at(b, "grep -rn x entries --include=*.none", cwd=str(tp_root)))
+        why = ((got[1] or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+        case("f1239-named-off — FZ_GUARD_DISABLE=T-PITFALL 이면 막음 · 경고가 없다 · 다른 규칙을 꺼도 그대로 막고, 문구가 끄는 이름을 적는다",
+             got[0] is None and kind(got[1]) == "deny" and "FZ_GUARD_DISABLE=T-PITFALL" in why and "fz-guard/disable" in why and "fz-guard/disable" in THREADS_DENY, got)
+
+    @cell
+    def drain_1225_p4_text():
+        o = fz("d25p").pre("Bash", {"command": "bash scripts/gpt-choice.sh get; echo x > a.txt"})
+        why = (o.get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+        case("pitfall-p4-allowed — P4 거부 문구가 승인 전 허용 명령(PLUGIN_READ 전부)을 단독 호출로 부르라고 적는다(F-1176)",
+             kind(o) == "deny" and all(n in why for n in PLUGIN_READ) and "decide|get|options" in why and "own Bash call" in why, why)
+
+    @cell
     def f1036_ctx():
         # F-1036 — 셸 함정 경고는 모델 칸(additionalContext)에도 간다 · systemMessage 는 사용자 화면뿐(2026-12-15 claude -p 실측)
         s = S("f1036a")
@@ -3578,8 +4113,9 @@ def self_test() -> int:
             r = S("f1036r")
             r.prompt("PR 만들어 줘", "p1")
             real = bash_at(r, 'gh pr create --base main --head "$U:feature/x" --title t --body b')
-        case("f1036-real-f1008 — F-1008 실제 꼴(`--head \"$U:f…\"`)에 additionalContext 경고(zsh 수식어)",
-             WARN_PITFALL in ctx(real) and "$U:f" in ctx(real), real)
+        why = (real.get("hookSpecificOutput") or {}).get("permissionDecisionReason") or ""
+        case("f1036-real-f1008 — F-1008 실제 꼴(`--head \"$U:f…\"`)은 사유를 모델에 싣고 막는다(zsh 수식어 · F-1172)",
+             kind(real) == "deny" and "$U:f" in why, real)
 
     @cell
     def f1019_script_and_args():
@@ -3933,8 +4469,8 @@ def self_test() -> int:
         }
         bad = []
         for k, (pos, neg) in table.items():
-            bad += [("놓침", k, c) for c in pos if not any(kk == k for kk, _ in pitfall_hits(c, str(tp_root)))]
-            bad += [("오탐", k, c) for c in neg if any(kk == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+            bad += [("놓침", k, c) for c in pos if not any(kk.split("-none")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+            bad += [("오탐", k, c) for c in neg if any(kk.split("-none")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
         case("t-pitfall-drain-1211 — 물결 무매칭 글롭 · coding 없는 긴 한글 python 줄 · stderr 버린 개수 · 로캘 uniq · 변수 뒤 한글(명령 · 스크립트)을 "
              "경고하고 처방대로 고친 꼴은 조용하다(F-791 · F-799 · F-821 · F-857)", not bad, bad)
 
@@ -4596,6 +5132,24 @@ def self_test() -> int:
         lr = last_response(s)
         case("f566-guard-answer-key-mismatch", kind(o) is None and warned(o, WARN_UNDECIDED) and lr.get("verdict") == "mismatch",
              f"{o} {lr}")
+
+    @cell
+    def c23c():
+        got = []
+        for sid, keys in (("c23c", ["{q}…"]), ("c23d", ["{q}…", "{p}…"])):
+            s, ti = fz(sid), p4q()
+            long_q = ti["questions"][0]["question"] = "승인할 계획의 범위와 순서를 " * 20
+            names = [k.format(q=long_q[:240], p=long_q[:100]) for k in keys]
+            s.post("AskUserQuestion", ti, {"questions": ti["questions"], "answers": {k: ti["questions"][0]["options"][0]["label"] for k in names}})
+            got.append((kind(s.pre("Write", W)), last_response(s).get("verdict")))
+        case("f1063-guard-cut-answer-key", got == [(None, "approved"), (None, "mismatch")], got)
+        s, ti = fz("c23e"), p4q()
+        q = ti["questions"][0]
+        q["question"] = "승인할 계획의 범위와 순서를 " * 20
+        ti["questions"].append({**q, "header": "다른 결정", "question": q["question"] + "다시 본다"})
+        s.post("AskUserQuestion", ti, {"questions": ti["questions"], "answers": {q["question"][:240] + "…": q["options"][0]["label"]}})
+        got = last_response(s).get("verdict")
+        case("f1063-cut-key-shared — 앞 토막이 같은 질문이 둘이면 잘린 키 하나를 승인으로 읽지 않는다(하나면 읽는다 — 앞 셀)", got == "mismatch", got)
 
     @cell
     def c24():
@@ -5439,6 +5993,67 @@ def self_test() -> int:
              "guard 의 도구 판정도 같다",
              all(re.fullmatch(hk, n) for n in names) and not any(re.fullmatch(hk, n) for n in ("WebFetchX", "WebSearch2", "mcp__context7x__q"))
              and all(egress_tool(n) for n in names) and not any(egress_tool(n) for n in ("WebFetchX", "mcp__context7x__q", "Read")), hk[:120])
+
+    @cell
+    def early_thread_reads():
+        W = tmp / "th" / "peer-review-9"
+        (W / "curate").mkdir(parents=True)
+        (W / "target.json").write_text("{}", encoding="utf-8")
+        f = W / "curate" / THREADS_FILE
+        f.write_text("{}", encoding="utf-8")
+        old = tmp / "th" / "plain"                  # 리뷰 작업 폴더가 아니다(target.json 없음)
+        old.mkdir()
+        (old / THREADS_FILE).write_text("{}", encoding="utf-8")
+
+        def rd(p, **extra):
+            return kind(S("thr", **extra).pre("Read", {"file_path": str(p)}))
+
+        def sh(c, **extra):
+            return kind(S("th", **extra).pre("Bash", {"command": c}))
+        opens = [f"cat {f}", f"head -c 3000 '{f}'", f'W={W}; head -c 3000 "$W/curate/{THREADS_FILE}"', f'cd "{W}" && jq . curate/{THREADS_FILE}',
+                 f'export W={W}; cat "$W/curate/{THREADS_FILE}"', f"W={W} bash -c 'cat \"$W/curate/{THREADS_FILE}\"'", f"bash -lc 'cat {f}'",
+                 f"python3 -c \"import json;print(json.load(open('{f}')))\"", f"python3 - '{W}' <<'PY'\nimport sys\nprint(open(sys.argv[1] + '/curate/{THREADS_FILE}').read())\nPY",
+                 f"cat < {f}"]
+        calm = [f"ls -l {W}/curate/{THREADS_FILE}", f"[ -f {f} ] && echo 있음", f"bash gather.sh --work-dir {W} --target 9 --threads-only",
+                f"cat {W}/target.json", f"cat {old}/{THREADS_FILE}", f'cat "$UNKNOWN_DIR/curate/{THREADS_FILE}"', f"grep -rn {THREADS_FILE} skills"]
+        hk = json.loads((HERE / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["matcher"]
+        got = [rd(f)] + [sh(c) for c in opens]
+        entry = subprocess.run([sys.executable, str(HERE / "guard_launcher.py")], input=json.dumps(
+            {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": "/", "tool_input": {"file_path": str(f)}}),
+            capture_output=True, text=True, env=dict(S("th").env, PYTHONPYCACHEPREFIX=str(tmp / "th" / "pyc")), timeout=30)
+        case("f1182-early-thread-open-denied — review/lead-findings.json 이 없는 작업 폴더의 스레드 파일을 Read · cat · head · jq · python(변수 · cd · heredoc)으로 열면 "
+             "deny 하고 순서를 알려 준다 · hooks.json 이 Read 를 들여보내고 훅 진입점도 deny",
+             got == ["deny"] * len(got) and bool(re.fullmatch(hk, "Read")) and bool(re.fullmatch(hk, "Grep")) and kind(json.loads(entry.stdout or "{}")) == "deny" and "lead-findings" in entry.stdout, (got, entry.stdout[-200:]))
+        quiet = [sh(c) for c in calm] + [rd(W / "target.json"), rd(old / THREADS_FILE), rd(f, FZ_GUARD_DISABLE="all")]
+        state = (pathlib.Path(S("thr").env["FZ_RUN_STATE"]) / "fz-guard").exists()
+        case("f1182-other-reads-pass — 목록 · 존재 확인 · 재수집 · 다른 파일 · 리뷰 밖 폴더 · 못 푸는 변수 · 전부 끔은 막지 않고, Read 는 상태 파일을 만들지 않는다",
+             quiet == [None] * len(quiet) and not state, (quiet, state))
+        def at(c, d=W, **extra):
+            return kind(bash_at(S("tho", **extra), c, cwd=str(d)))
+        cur = W / "curate"
+        got = [at(c) for c in ("cat curate/*.json", f"sort curate/{THREADS_FILE}", f"grep -n body curate/{THREADS_FILE}", f"grep -e x curate/{THREADS_FILE}",
+                               "jq -r '.a' curate/e*.json", f"sed -n 1,5p curate/{THREADS_FILE}", "grep -rn body curate", f"rg body {W}/curate/",
+                               f"grep -ebody curate/{THREADS_FILE}", f"sed -ne1,5p curate/{THREADS_FILE}", "grep -rn --include='*.json' body curate", "rg -g '*.json' body curate")]
+        got += [at(c, cur) for c in ("cat *.json", "grep -rn body .", "grep -rn body", "rg body")]
+        gt = lambda **ti: kind(S("tho").pre("Grep", {"pattern": "body", "output_mode": "content", **ti}))   # noqa: E731
+        got += [gt(path=str(f)), gt(path=str(cur)), gt(path=str(cur), glob="*.json")]
+        case("f1182-open-by-glob — 글롭 · sort 로 열어도, 패턴 뒤 파일 자리로 열어도, curate 폴더를 검색으로 훑어도(Bash · Grep) deny", got == ["deny"] * len(got), got)
+        got = [at(c) for c in (f"grep -n {THREADS_FILE} index.md", f"rg -n {THREADS_FILE} index.md", f"sed -n 's/{THREADS_FILE}/x/p' index.md", "cat target*.json", "ls curate/*.json",
+                               f"python3 x.py --name {THREADS_FILE}", f"cat {THREADS_FILE}")] + [at(f"grep -n {THREADS_FILE} ../index.md", cur), rd(W / THREADS_FILE)]
+        got += [at(c) for c in ("grep -rl body curate", "rg -l body curate", "grep -rc body curate", "rg --files curate", f"grep -rn --exclude={THREADS_FILE} body curate",
+                                "grep -rn --include='swarm-*.json' body curate", f"rg -g '!{THREADS_FILE}' body curate")] + [at("jq . a.json | rg body", cur)]
+        got += [at("grep -rn body ."), at("grep -n body curate"), gt(path=str(cur), output_mode="files_with_matches"), gt(path=str(cur), glob="swarm-*.json"), gt(path=str(W)), gt()]
+        case("f1182-name-only-passes — 패턴 자리의 이름 · 그 자리에 없는 파일 · 다른 파일만 맞추는 글롭 · 이름만 내는 검색 · 작업 폴더 전체 검색은 막지 않는다", got == [None] * len(got), got)
+        got = [at(f"cat curate/{THREADS_FILE}", FZ_GUARD_DISABLE=x) for x in ("THREADS", "T-PITFALL")]
+        case("f1182-named-off — FZ_GUARD_DISABLE=THREADS 면 막지 않는다 · 다른 규칙을 꺼도 그대로 막는다", got == [None, "deny"], got)
+        after = []
+        for name in THREADS_AFTER:
+            (W / name).parent.mkdir(exist_ok=True)
+            (W / name).write_text("{}", encoding="utf-8")
+            after += [rd(f), sh(f"cat {f}")]
+            (W / name).unlink()
+        case("f1249-thread-open-after-findings — Lead 발견 · 병합본 · 워크플로 결과 · review.json 이 있으면(발견이 끝났다) 스레드를 연다 · 지우면 다시 막는다",
+             after == [None] * len(after) and rd(f) == "deny", after)
 
     try:
         for fn in cells:
