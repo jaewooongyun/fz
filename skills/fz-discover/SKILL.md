@@ -147,6 +147,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 - [ ] 티켓 패턴 있으면 폴더 자동 생성 완료?
 - [ ] 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] DISCOVER_TAG 설정됨? (index.md Active Phase 기반)
+- [ ] 시작 트리를 적었는가? `python3 "${FZ_PLUGIN_ROOT}/scripts/check_journal_claims.py" {WORK_DIR} --tree {GIT_ROOT} --tree-only` — 끝날 때 늘어난 파일과 견준다(F-1066)
 - [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile discover` exit 0? (아래 · WORK_DIR 없는 세션은 건너뜀을 보고)
 
 **실행 기록**: WORK_DIR 이 정해지면 `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-discover [--deep] --work-dir {WORK_DIR}` (`modules/mode-gate.md` § 기록)
@@ -326,6 +327,8 @@ GOOD: "proxy에 @Published는 안 됩니다.
 - [ ] 조건의 불변성(🔒/🔓)이 구분되었는가?
 - [ ] 열린 질문이 정리되었는가?
 - [ ] ⛔ 아티팩트 기록 완료?
+- [ ] ⛔ 저널의 단정 문장이 근거 칸을 갖고, 경로를 가르는 미확인이 남지 않았는가? (WORK_DIR 이 있을 때)
+      Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_journal_claims.py" {WORK_DIR} [--spec {스펙 사본}] [--component {대상 컴포넌트 폴더}] [--tree {GIT_ROOT}]` → exit 0. 문장 꼴마다 적을 칸은 `modules/context-artifacts.md` § 저널 문장 칸
 
 ---
 
