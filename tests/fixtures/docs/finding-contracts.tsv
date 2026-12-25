@@ -650,6 +650,9 @@ F-1346	skills/fz-peer-review/SKILL.md	has	diff 가 커도 크기로 묻지 않�
 F-1346	skills/fz/SKILL.md	has	**단계 사이에서 멈출지**는 `modules/fz-pipeline-proposal.md` § 적극적 확인 원칙의 '승인 뒤' 로 정한다
 F-1347	modules/pipelines.md	has	승인 라벨에 할 일을 낱낱이 적는다: 커밋 · 브랜치 push · 태그 push · 릴리스 발행
 F-1347	modules/intent-registry.md	has	pr-comment-review 와 release 는 스킬 행과 같이 걸려도 먼저다
+F-1348	modules/plan-deep-planning.md	has	수정 전 사진도 여기서 찍는다
+F-1348	skills/fz-code/SKILL.md	has	화면이 바뀌는 일이면 이때 수정 전 사진을 찍는다
+F-1348	skills/fz-fix/SKILL.md	has	화면이 바뀌는 수정이면 고치기 전에 수정 전 사진을 찍는다
 F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/peer-review-finding-anatomy.md" "${FZ_PLUGIN_ROOT}/modules/team-facing-writing.md"`
 F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/code-transform-validation.md"`
 F-1349	scripts/render_review.py	has	def skipped_lines(r: dict) -> list:

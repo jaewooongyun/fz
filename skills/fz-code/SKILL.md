@@ -171,12 +171,12 @@ metadata:
    - plan 영향 범위가 discover 범위보다 **좁으면** → ⚠️ 마찰 신호 "시야 축소 위험" 보고
    - plan이 discover보다 넓거나 같으면 → OK (Scope Expansion 작동 확인)
 
-2. **계획의 각 Step을 순서대로 구현** — 첫 Step 전에 점검 카탈로그 `templates/check-catalog-code.md` 를 Read 하고 Step 산출물에 대 본다. MANUAL 기록 게이트에 들어가기 전에는 `modules/gates.md` § 사람 확인 4 · 5
+2. **계획의 각 Step을 순서대로 구현** — 첫 Step 전에 점검 카탈로그 `templates/check-catalog-code.md` 를 Read 하고 Step 산출물에 대 본다. 화면이 바뀌는 일이면 이때 수정 전 사진을 찍는다(`{WORK_DIR}/evidence/` · 계획의 첫 Step 이 찍었으면 그것) — 고친 뒤에는 얻을 수 없다. 못 찍으면 사유를 적는다. MANUAL 기록 게이트에 들어가기 전에는 `modules/gates.md` § 사람 확인 4 · 5
    - 각 Step 완료 시 확인 (다음 Step 전제조건):
      - □ 빌드 성공 (modules/build.md)
      - □ 시그니처 변경 시: conformance 보존 확인 (`find_referencing_symbols`)
      - □ 타입 변경 시: caller 1개 샘플 확인 (의도대로 호출되는지)
-     - □ UI · 제스처 · 애니메이션 Step 이면 visual oracle — 앱을 띄워 그 화면을 본다(launch_app_sim + screenshot 또는 실기기 · 범위는 `modules/build.md` Gate 체크리스트). 빌드 · 정적 검사 통과는 완료가 아니다. 못 보면 그 Step 은 **미충족**으로 남긴다(원장은 MANUAL · 사유 `기계화 불가` — `modules/gates.md` § 원장 운용 규율) (F-230: 검증 6단계를 다 통과했는데 화면에서는 아무 일도 없었다)
+     - □ UI · 제스처 · 애니메이션 Step 이면 visual oracle — 앱을 띄워 그 화면을 보고 사진을 수정 전 사진 옆에 둔다(launch_app_sim + screenshot 또는 실기기 · 범위는 `modules/build.md` Gate 체크리스트). 빌드 · 정적 검사 통과는 완료가 아니다. 못 보면 그 Step 은 **미충족**으로 남긴다(원장은 MANUAL · 사유 `기계화 불가` — `modules/gates.md` § 원장 운용 규율) (F-230: 검증 6단계를 다 통과했는데 화면에서는 아무 일도 없었다)
      - □ Bash · python 인라인 편집이면 `git diff` **본문**(`--stat` 아님)을 읽고 삽입 앵커가 1회인지 확인 (F-231)
      - □ 소비자를 정본에 맞추는 Step 이면 먼저 정본 안에서 같은 대상을 말하는 진술끼리 맞는지 본다 — 정본이 두 말을 하면 정합 작업이 그 모호함을 소비자로 복제한다 (F-121)
    - ⛔ RTM 갱신: 해당 Step의 Req-ID를 `implemented`로 갱신 (참조: modules/rtm.md)
