@@ -109,7 +109,7 @@ Swift Concurrency/SwiftUI 플러그인 활성 여부와 **무관하게** 항상 
 | performance-patterns | 렌더링 최적화, 불필요한 재평가 방지 |
 | latest-apis | deprecated API 대신 최신 API 사용 |
 
-### 리뷰 시 (fz-review, review-quality)
+### 리뷰 시 (fz-review · fz-peer-review)
 
 | 참조 항목 | 체크 항목 |
 |----------|----------|
@@ -186,7 +186,7 @@ Swift Concurrency/SwiftUI 플러그인 활성 여부와 **무관하게** 항상 
 | actors | diff 가 isolation 경계를 옮겼는가 — 옮겼으면 소비자 전부가 그 경계를 아는가 |
 | sendable | 새로 경계를 넘게 된 타입이 있는가 |
 
-### 리뷰 시 (fz-review, review-quality)
+### 리뷰 시 (fz-review · fz-peer-review)
 
 - Structured concurrency 우선? (TaskGroup > 단독 Task)
 - @MainActor가 진정 필요한 곳에만 적용?

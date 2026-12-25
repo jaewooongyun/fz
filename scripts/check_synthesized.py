@@ -17,8 +17,14 @@
   `inputs.evidenceChecked == true` · `summary.candidatesIn == summary.candidatesOut == 0`. GPT 가 없고 새 Claude 눈도 끝나지 않았으면(Tier 0 포함)
   수치가 같아도 0건 완결이 아니다(UNRUN). 양수 후보를 전부 뺀 경우는 0건이 아니라 후보별 처분(Curate excluded) 대상이다.
 
+Votes 대조(F-1254): 최상위 `matrix` 표의 Votes 2/2 행은 같은 폴더 merged.json 에서 두 모델이 모두 찾은 것이어야 한다 — 표는 독립 발견이고
+  Lead 확인 · GPT 보완은 표가 아니다. 렌더러도 이 판독(matrix_vote_rows)을 쓴다. Lead 가 claude 후보와 gpt 후보를 한 행으로
+  합친 것(귀속은 claude_only + gpt_only)은 자리가 달라 병합기가 못 묶은 것일 수 있어 렌더러 WARN(F-915)에 맡긴다 · GPT 가 없던 리뷰는 귀속이
+  두 Claude 눈을 가르지 못해 묻지 않는다. 2/2 행이 있는데 merged.json 을 못 읽으면 UNRUN 이다.
+칸 이름(F-1091): 렌즈가 매긴 값을 따로 남기려면 `severity_lens` 에 적는다 — 위 두 칸의 별칭이 아니라 충돌로 세지 않는다.
+
 사용: check_synthesized.py FILE [--normalize OUT]   (원본은 고치지 않는다 — OUT 에 정규형을 쓴다)
-exit: 0 PASS · 1 VIOLATION(별칭 충돌 · id 없음 · 모르는 severity) · 2 UNRUN(파일 · 모양 · 증거 없는 0건 — ⛔ 통과 아님)
+exit: 0 PASS · 1 VIOLATION(별칭 충돌 · id 없음 · 모르는 severity · 2/2 인데 한쪽만 찾음) · 2 UNRUN(파일 · 모양 · 증거 없는 0건 — ⛔ 통과 아님)
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
@@ -27,12 +33,15 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 
 OK, VIOLATION, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, SCRIPT_DIR)
+import fz_readers  # noqa: E402 — 형제 모듈(표 판독)
 RAW = ("severity_raw", "severity", "rawSeverity")
 FINAL = ("severity_final", "finalSeverity", "effectiveSeverity")
 SEVERITIES = ("critical", "major", "minor", "suggestion", "excluded")
@@ -116,6 +125,53 @@ def zero_evidence(data) -> str | None:
     return None
 
 
+def matrix_vote_rows(review: dict, docs: list) -> list:
+    """Confidence Matrix 의 Votes 2/2 행 가운데 병합본 귀속(candidates[].attribution)이 both 가 아닌 것 — [(행, {후보 id: 귀속})].
+    행 → 후보 = 행 낱말이 병합본 후보 id(접두 뗀 id 포함) · review 이슈 id(→ id · covers)와 같은 것. 관찰 후보는 그룹 밖이라 both 가 아니다 ·
+    후보로 잇지 못한 행 · Votes 열이 없는 표는 묻지 않는다. check_synthesized 가 같은 행으로 위반을 낸다(F-1254)."""
+    if not isinstance(review.get("matrix"), str):
+        return []
+    attr, bare = {}, {}
+    for _, doc in docs:
+        for c in doc.get("candidates") or []:
+            if isinstance(c, dict) and c.get("id"):
+                attr[str(c["id"])] = c.get("attribution")
+                bare.setdefault(str(c["id"]).split(":")[-1], set()).add(str(c["id"]))
+    owns = {str(i.get("id")): {str(i.get("id"))} | {str(x) for x in i.get("covers") or []} for i in review.get("issues") or [] if isinstance(i, dict)}
+    out, col = [], None
+    for line in review["matrix"].splitlines():
+        cells = [c.strip("*_ ") for c in fz_readers.md_cells(line)] if line.strip().startswith("|") else None
+        if cells is None:
+            col = None
+        elif col is None:
+            col = next((n for n, c in enumerate(cells) if c.lower() == "votes"), None)
+        elif col < len(cells) and re.match(r"2\s*/\s*2(?!\d)", cells[col]):
+            ids = set()
+            for tok in re.findall(r"[\w:.-]+", line):
+                ids |= {x for t in owns.get(tok, {tok}) for x in ({t} if t in attr else bare.get(t, set()))}
+            if ids and not any(attr[x] == "both" for x in ids):
+                out.append((line.strip(), {x: attr[x] for x in sorted(ids)}))
+    return out
+
+
+def vote_problems(data, base: pathlib.Path) -> tuple:
+    """(위반 목록, 못 잰 사유 | None) — matrix 의 Votes 2/2 행 ↔ merged.json 귀속(F-1254)."""
+    matrix = data.get("matrix") if isinstance(data, dict) else None
+    if not isinstance(matrix, str) or not re.search(r"\|[\s*_]*2\s*/\s*2(?!\d)", matrix):
+        return [], None
+    try:
+        doc = json.loads((base / "merged.json").read_text(encoding="utf-8"))
+        if not isinstance(doc.get("candidates"), list):
+            raise ValueError("candidates 가 없다")
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError) as e:
+        return [], f"Votes 2/2 행의 귀속을 대조할 merged.json 을 읽지 못했다 — {type(e).__name__}"
+    if (doc.get("inputs") or {}).get("gptUnavailable"):
+        return [], None
+    return [f"matrix 행 {line[:60]!r} 이 Votes 2/2 인데 {' · '.join(ids)} 는 한쪽만 찾았다({' · '.join(sorted({a or '관찰' for a in ids.values()}))}) — "
+            "확인 · 보완은 표가 아니다 · 1/2 로 적는다(F-1254)" for line, ids in matrix_vote_rows(data, [("merged.json", doc)])
+            if not {"claude_only", "gpt_only"} <= set(ids.values())], None
+
+
 def check(path: pathlib.Path, out=None):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -130,11 +186,16 @@ def check(path: pathlib.Path, out=None):
         pathlib.Path(out).write_text(json.dumps({"schema": "fz-synthesized/1", "shape": shape, "items": items,
                                                  "inputs": data.get("inputs") if isinstance(data, dict) else None},
                                                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    votes, unread = vote_problems(data, path.parent)
+    problems += votes
     print(f"synthesized 계약 — 모양 {shape} · 항목 {len(items)} · 위반 {len(problems)}")
     for p in problems[:10]:
         print(f"  ✗ {p}")
     if problems:
         return VIOLATION
+    if unread:
+        print(f"UNRUN: {unread}", file=sys.stderr)
+        return UNRUN
     if not items:
         why = zero_evidence(data)
         if why:
@@ -214,6 +275,20 @@ def self_test() -> int:
         case("zero-missing-gpt-key-unrun", run("z5", nk) == UNRUN)
         ev = json.loads(json.dumps(ZERO)); ev["inputs"]["evidenceChecked"] = False
         case("zero-unchecked-evidence-unrun", run("z6", ev) == UNRUN)
+        table = "| # | Issue | Votes |\n|---|---|---|\n| 1 | claude:C1 캐시 | %s |\n"
+        both = {"candidates": [{"id": "claude:C1", "source": "claude", "attribution": "claude_only"}, {"id": "claude:C2", "source": "claude", "attribution": "both"},
+                               {"id": "gpt:G9", "source": "gpt", "attribution": "gpt_only"}]}
+        syn = {"issues": [{"id": "claude:C1", "severity": "minor"}, {"id": "claude:C2", "severity": "minor"}]}
+        (T / "none").mkdir()
+        got = [run("none/m0", dict(syn, matrix=table % "2/2"))]   # merged.json 이 없는 폴더
+        (T / "merged.json").write_text(json.dumps(both), encoding="utf-8")
+        got += [run("m1", dict(syn, matrix=table % "2/2")), run("m2", dict(syn, matrix=table % "1/2 (lead)")), run("m3", dict(syn, matrix=(table % "2/2").replace("claude:C1", "claude:C2"))),
+                run("m4", dict(syn, matrix=table % "2/3")), run("m5", syn), run("m6", dict(syn, matrix=(table % "2/2").replace("캐시", "gpt:G9"))),
+                run("m8", dict(syn, matrix=table % "**2/2**"))]
+        (T / "merged.json").write_text(json.dumps(dict(both, inputs={"gptUnavailable": "exit 16"})), encoding="utf-8")
+        got.append(run("m7", dict(syn, matrix=table % "2/2")))
+        case("f1254-votes-from-attribution — Votes 2/2 인데 병합 귀속이 한쪽뿐이면 위반(exit 1) · merged.json 이 없으면 판정 불가 · 1/2 · both · 렌즈 투표 · 표 없음 · "
+             "두 모델 후보를 합친 행 · GPT 없던 리뷰는 통과 · 굵게 쓴 2/2 도 읽는다", got == [UNRUN, VIOLATION] + [OK] * 5 + [VIOLATION, OK], got)
         case("unknown-shape-unrun", run("u1", {"findings_x": []}) == UNRUN)
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1

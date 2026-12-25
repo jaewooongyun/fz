@@ -35,7 +35,23 @@ issue(코멘트할 것) 필수:
                    붙은 후보면 premiseCheck{how: measured, note}(전제 · 근거를 잰 기록) 필수 — 없거나 measured 가 아니면 위반 · 재지 못했으면
                    E1 로 제외한다. final-state-ok 는 대상이 아니다. 한정은 review.json 이 아니라 원본에서 읽는다(F-644 — 병합기의 한정은
                    severity 만 깎고 Curate 에 닿지 않았다)
+  후보가 둘 이상 한정을 지면 premiseCheck.of 에 그 후보 id 를 모두 적는다(owner 의 전제를 잰 것이 covers 의 전제를 잰 것이 아니다 · F-1164)
+  judgedBy         GPT 만 찾은 후보의 severity · origin 을 그대로 옮긴 카드는 judgedBy{how: legacy | head-code | sibling | reach, note} — 레거시 대조 ·
+                   head 코드 결정 · 형제 N:M · 기존 코드면 도달. ⛔ reach 는 regression 의 근거가 아니다 — 지금 쓰는 곳이 0 이어도 새 코드의 흠은 흠이다(F-1164)
+  valueSources     what · comment 의 수치(두 자리 이상 · 소수)마다 [{token, kind: measured | fixture | diff, file}] — 그 값이 출처 파일(diff 는 diff.patch)에
+                   없거나 출처 칸이 없으면 WARN(F-1243)
+  주장 범위 WARN   refute · what · comment 가 '그 소비자는 해당 없음' 인데 measure 에 호출처 N:M(전수 : 추적한 수)이 없다(F-1125) · measure · conventionBasis 의
+                   base 항을 `base/` 사본으로만 셌다 — 바뀐 파일만 든 부분 사본이다(F-1166) · what · comment 의 화면 이름이 evidence/caller-analysis.md
+                   `## 호출` 의 그 함수 행에 없다(F-1184)
 excluded[]       {id, what, code E1~E8, reason} · E5 = duplicateOf(+선택 reply 답글 초안) · E8 = refute
+                 E1 = 코드로 판정하지 못했다. cannotJudge(코드로 정하지 못한 까닭)가 있어야 하는 때: 사유가 도달 · 생산 · 노출 · 호출 없음을 말한다(F-1165) ·
+                 후보 원본이 origin regression 이다(F-1252) · 후보 줄이 이 PR 이 더한 줄이다(F-1256). cannotJudge 자신이 '호출처 0' 꼴이어도 위반이다 —
+                 코드로 판정했으면 코멘트로 올려 도달을 severity 에만 반영하거나 E3 · E8 로 둔다
+                 E8 의 근거가 프로브 · 시뮬레이터 실측이면 scope{claimed, measured, covers: true}(review_merge.probe_gap) — 덮지 못하면 E1 · E2 다(F-1090)
+                 E1 · E8 이 '경로 0 · 호출 없음' 을 근거로 들면 scope{forms: [검색한 꼴], overloads: 그 API 의 같은 이름 형제 수(API 가 아니면 0)} — forms 가 overloads 보다 적으면
+                 위반이다(F-1162). 병합본 관찰 후보가 이미 든 scope 는 그대로 읽는다
+                 cites{"<카드 id>": 그 카드 comment 의 sha256 앞 12자} — reason(premiseChecks 는 note)이 include 카드를 부르면 적는다. 없으면 WARN ·
+                 카드 문안이 바뀌어 값이 다르면 위반 — 부른 문장을 다시 읽고 맞춘다(F-1161)
                  E5 duplicateOf 는 스레드(답글 포함) id 다 — 스레드 목록이 있으면 render_review.tid 로 접어 대조하고 맞는 id 가 없으면 위반(자유 글 ·
                  F-1000 — 렌더러의 독립 발견 표가 짝을 못 찾아 '근접만' 으로 조용히 내렸다)
 산문 인용        issue comment · excluded reason · reply 의 `path:line[-line]` 을 review.json 폴더 head/<path> 원문과 대조한다 — 그 줄이 없거나
@@ -44,10 +60,11 @@ excluded[]       {id, what, code E1~E8, reason} · E5 = duplicateOf(+선택 repl
                  @sha 를 붙인 인용은 대조하지 않고, head/<path> 가 없으면 대상 sha 트리(repo-root.txt 의 저장소 · 폴더의 swarm-tree-<sha>)에서
                  읽어 같은 대조를 한다(F-900 — head/ 는 바뀐 파일뿐이다) · 거기서도 못 읽으면 WARN(미검증)이다(F-645 — 눈으로 센 줄 번호가 어긋난 채 통과했다)
 strengths        string[] 그대로 · 원소마다 strengthGaps[{claim(= 그 강점), uncovered(그 강점이 못 막는 시나리오 — 비지 않음)}](F-117 · F-517)
-  E1 도달 경로 미확인(코드 경로만 있음)       E2 SDK · 바이너리 내부 동작 가정       E3 결함 없는 설계 선호(측정값 없음)
+  E1 코드로 판정하지 못함                   E2 SDK · 바이너리 내부 동작 가정       E3 결함 없는 설계 선호(측정값 없음)
   E4 원래 있던 문제 — 리포트 ④ 참고          E5 기존 스레드와 중복(스레드 id)        E6 작성자가 할 조치가 없음
   E7 작업 트리에서 읽은 사실(대상 SHA 아님)   E8 재검증에서 반박됨(반박 근거 인용)
-risk.json 슬롯   review.json 폴더 risk.json(gather)의 plugin_refs 가 비지 않으면 pluginRefsRead[{plugin, refs}] 가 플러그인마다(F-520) ·
+risk.json 슬롯   review.json 폴더 risk.json(gather)의 plugin_refs 가 비지 않으면 pluginRefsRead[{plugin, refs, skipped{참조: 사유}}] 가 플러그인마다(F-520) — 참조 이름은
+                 하나씩 refs(읽음) 또는 skipped(안 읽은 사유)에 있어야 한다(F-1306) ·
                  runtime_axes 가 비지 않으면 runtimeAxes[{axis, how: probe | gpt | none, note}] 가 축마다(none 은 note 사유 · F-258).
                  risk.json 이 없거나 판독 불가면 대조하지 않는다(info)
 커버리지         candidates(review.json `candidates` 가 가리키는 merged.json `candidates[].id` ∪ synthesized `issues[].id`)
@@ -63,7 +80,8 @@ GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 �
                  `gpt-crossmodel-result.json`(Curate peer-da) · `gpt-da-result.json`(Tier 3 DA) 둘 중 하나(WORK_DIR 상대 — 다른 이름 · 절대 경로 ·
                  `..` 은 위반)이고 그 파일 challenges[] 에 target_issue_id == targetId · action == verdict 가 있어야 하며 targetId ∈ {이슈 id} ∪ covers
                  (다른 카드의 판정 인용 거부 · REV2-005 — 그중 claude 후보는 접두 `claude:` 를 뗀 Lead 발견 id 도 받는다 · 뗀 id 가 다른 카드의 id · covers
-                 와 겹치면 받지 않는다 · F-796). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이 있어야 한다.
+                 와 겹치면 받지 않는다 · F-796). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이나 기록과 맞는 실패 줄이 있어야 한다 — 교차 판정 실패는
+                 `gpt-crossmodel.wrapper.log`, 독립 패스 실패는 병합본 gptUnavailable + gpt-independent/ 산출과 대조한다(F-1244).
                  Tier 0 · none 경로는 묻지 않는다 · tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 의무를 건너뛰고 통과하지 않는다) ·
                  gptPass 선언이 없고 gpt-independent/ 가 있으면 independent 로 본다(병합본 요구와 같은 규칙)
 목표 구조        review-perspective.md 에 `## 목표 구조` 절이 있으면(review_brief.parse_target — 낡을 수 있는 brief-check.json 의 targetDeclared 가 아니다)
@@ -74,7 +92,8 @@ GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 �
                  그 도구 줄 원문. follows = 위반(목표를 따른 새 코드는 지적하지 않는다 — E3 · G4) · deviates 는 severity suggestion 만.
                  선언이 없으면 새 칸을 묻지 않는다(지금과 같다) · measure N:M(F-053)은 선언과 무관하게 그대로
 렌즈 전제        병합본(candidates 중 `groups` 키가 있는 JSON — review_brief.limits_preserved 와 같은 해석)에 unverifiedPremises 가 있으면
-                 review.json premiseChecks[{lens, claim, how: measured | swarm | unmeasured, note}] 가 그 (lens, claim) 전부를 덮는다 · note 빈 값 위반
+                 review.json premiseChecks[{lens, claim, how: measured | swarm | unmeasured, note}] 가 그 (lens, claim) 전부를 덮는다 · note 빈 값 위반 ·
+                 unmeasured 행은 disposition(question = card 에 질문 카드 id · local = why 에 로컬에만 두는 사유)도(F-1123)
                  (F-763 — 이슈별 premiseCheck(F-644)와 다른 칸 · 서로 대신하지 않는다)
 swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swarmFiles(이번 실행 swarm 반환 — WORK_DIR 상대 경로 목록)의 파일 table[] 행 중
                  sha 가 review target.sha 인 행의 findings[].title 머리 `<이슈 id>: upheld` 가 있어야 한다. 목록 밖 파일(옛 실행) · sha 가 없거나 다른
@@ -87,6 +106,15 @@ swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swar
                  게시 대안 조각이 GPT 원문(병합본 source gpt 후보의 suggestion)에 없으면(Lead 가 더하거나 바꿈) by: lead 는 위반 — by: gpt · swarm 이거나
                  crossModel 이 위 결과 파일 판정과 결속돼야 한다(F-899 · challenge · reverse · abstain 이면 disposition 도 · 원문 칸이 없는 옛 병합본은 WARN). Tier 0 · Tier 1
                  none 경로는 묻지 않는다
+                 아래 둘은 Lead 가 스스로 적는 기록이라 깊이 · GPT 와 무관하게 묻는다 — by: lead(칸이 없어도 Lead 로 본다)이고 대안에 Swift 코드가 있으면
+                 typecheck{cmd, rc: 0}(타입 검사 명령과 종료 코드 · 못 돌리면 verdict unverifiable · F-1124) · 주석 · 문서 문구를 바꾸는 대안이면
+                 docRule{rule, reason, stillValid: "path:line"} — 바꾸기 전 문장의 규칙과 이유를 나누고, 규칙이 아직 유효함을 보이는 head 코드 줄(F-1304) ·
+                 그 문장에 규칙이 없으면 docRule{na: 사유}(WARN 으로 드러난다). 지운 주석을 되살리는 대안은 stillValid 에 외부 문서 URL 도 받고 na 는 받지 않는다(F-1253)
+스레드 시점      PR 대상이고 merged-prethread.json 에 pinnedAt 이 있으면 existing-threads.json fetchedAt 이 그 뒤여야 한다 — Curate 를 시작하며
+                 `gather.sh --threads-only` 로 다시 받은 기록이다(F-1243) · 받으려다 실패한 기록(curate/threads-refetch-failed.json)이 그 뒤에 있으면 막지 않고 WARN 이다. 그 파일의 headRefOid 가 target.sha 와 다르면 위반(F-1257).
+                 pinnedAt 이 없는 옛 병합본은 묻지 않는다
+처분 없는 파일   diff.patch 에서 UNDISPOSED_MIN 줄 이상 더한 파일이 후보 · 카드 · 제외 사유 어디에도 없고 review.json fileDispositions[{path,
+                 status: seen | generated | skipped, note}]에도 없으면 WARN 과 리포트 절 '판정 안 한 파일'(F-1258)
 브리프 결속      review_brief.brief_status(폴더, Tier) 가 ok 가 아니면 위반 — 목표 절이 있거나 Tier ≥ 2 면 brief-check.json(verdict ok · 지금 관점 ·
                  의도 글 해시) 필수 · Tier ≥ 2 면 intent_echo_ok(Workflow 가 받은 intentContext == intent-context.md 바이트)도(C-4 · REV2-002).
                  tier.txt 가 없거나 못 읽으면 위 Tier 의무 전체가 판정 불가(exit 2 · 하위 폴더 사본(vN · post-N)에서 다시 돌리면 작업 폴더의 tier.txt 를 함께 복사한다)
@@ -115,6 +143,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from check_synthesized import normalize  # noqa: E402 — 두 생산자 모양을 같은 규칙으로 읽는다(F-530)
 from check_evidence_slots import tier_file  # noqa: E402 — tier.txt 실측 형식을 한 파서로 읽는다(F-764)
+import review_merge  # noqa: E402 — 실행 근거 꼴(PROBE_RE) · 범위 칸(probe_gap)을 관찰 병합과 함께 쓴다(F-1090)
 import review_brief  # noqa: E402 — 브리프 결속 · 판정 한계 보존을 세 소비자(정문 슬롯 · 이 검사기 · render)가 같은 함수로 잰다(C-4 · C-7)
 import render_review  # noqa: E402 — 스레드 id 접기(tid) · 축 이름(AXES)은 렌더러 한 곳에서 읽는다(F-1000 · F-1004)
 try:                                                       # 공용 토크나이저(F-458) — JS 템플릿 보간식 경계를 정한다
@@ -138,6 +167,29 @@ CITE_RE = re.compile(r"(?<![\w./+-])(?P<path>[\w./+-]*\w\.[A-Za-z]\w*):(?P<a>\d+
 # (`/// 문장` — F-645 에서 바르게 고친 인용 :398)과 `#if` · `#selector` 같은 지시어는 내용이 있는 줄이다
 EMPTY_CITE_LINE = re.compile(r"(?://+|#+)?")
 NEAR = 3
+# E1 사유가 도달 · 생산 · 노출 · 호출 없음을 말하는 꼴(F-1165). '호출 순서를 정할 수 없다' 처럼 '…할 수 없다' 는 판정 불가의 말이라 뺀다 — '호출할 수 없다' ·
+#   '부르는 곳을 찾을 수 없다' 는 도달을 말하므로 남긴다
+REACH_RE = re.compile(r"(?:도달|생산(?:자|처)?|노출|소비(?:자|처)|호출(?:처|자|부)?|(?:쓰는|읽는|부르는|만드는) (?:곳|화면|뷰))"
+                      r"(?:(?!판정|실측|재지|측정|(?<![가-힣])(?!(?:할|될|찾을|부를|닿을|쓸)\s*수\s*없)[가-힣]+\s*수\s*없)[^.;·\n]){0,16}?(?:(?<![\d.])0(?![\d.])|없|미확인|미확정|못 찾|찾지 못|확인되지 않)")
+ABSENT_RE = re.compile(r"(?:경로|호출(?:처|부)?)[가은는이]?\s*(?:0(?![\d.])|없(?:다|음|고|습니다|어(?!도)))")
+CONSUMER_NA_RE = re.compile(r"(?:소비|호출|경로|쓰는|부르)[^.\n]{0,40}(?:해당 없|해당하지 않|같은 문제(?:가|는|도)? 없|영향(?:이|은)? 없)")
+BASE_COPY_RE = re.compile(r"(?<![\w./-])base/")
+TREE_COUNT_RE = re.compile(r"\bgit\b[^`\n]*\b(?:grep|show|ls-tree)\b")
+# 화면 이름 → 호출처 경로에 나오는 낱말(소문자). 앱마다 다른 이름은 넣지 않는다 — 표에 없는 화면은 묻지 않는다. 동작 이름으로도 쓰는 낱말은 '화면' 까지 본다
+SCREENS = {"홈": ("home",), "검색": ("search",), "상세": ("detail",), "설정 화면": ("setting",), "로그인 화면": ("login", "signin"),
+           "결제 화면": ("purchase", "payment", "checkout"), "플레이어 화면": ("player",), "다운로드 화면": ("download",), "프로필 화면": ("profile",)}
+NUMBER_RE = re.compile(r"(?<![\w.:/@#-])(\d{2,}(?:\.\d+)?|\d\.\d+)(?:pt|px|dp|ms|s|x)?(?![A-Za-z0-9_:/-]|\.\d)")   # 단위가 붙은 값(48pt)도 값이다 — 숫자만 잡는다
+NOT_VALUE_RE = re.compile(r"```.*?```|`[^`\n]*`|[\w./+-]+\.[A-Za-z]\w*:\d+(?:-\d+)?(?:@\w+)?|\b(?:iOS|iPadOS|macOS|watchOS|tvOS|visionOS|Xcode|Swift|Android|API)\s*\d[\d.]*(?:\s*[·~,/–-]\s*\d[\d.]*)*", re.S)
+VALUE_KINDS = ("measured", "fixture", "diff")
+JUDGE_HOW = ("legacy", "head-code", "sibling", "reach")
+SWIFT_CODE_RE = re.compile(r"\b(?:let|var|func|static|guard|await|struct|class|enum|extension|protocol|init)\b|@[A-Z]\w+|\w\.\w+\s*=(?!=)|\.\w+(?:\([^()]*\))?\s*\{")   # 대입 · 꼬리 클로저도 코드다
+DOC_EDIT_RE = re.compile(r"(?:주석(?!\s*처리)|문서(?!대로|에 따라|에 맞)|docstring)[^.\n]{0,30}(?:고[치쳐친칩]|바[꾸꿔꾼꿉꿈]|수정|정정|갱신|지[우워운웁]|[빼뺀뺍]|줄[이여인입])")
+DOC_RESTORE_RE = re.compile(r"(?:주석|문서|docstring)[^.\n]{0,30}(?:복원|되살|되돌)")
+COMMENT_LINE_RE = re.compile(r"\s*(?://|/\*|\*|#(?!if|else|end|selector|available))")
+PIN_AT_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+UNDISPOSED_MIN = 40        # 이만큼 더한 파일이면 '봤음' 한 줄이라도 있어야 한다 — 옛 리뷰 한 건이 더한 78줄짜리 화면을 아무도 보지 않고 넘겼다(F-1258)
+FILE_STATUS = ("seen", "generated", "skipped")
+GENERATED_RE = re.compile(r"\.(?:pbxproj|xcstrings|strings|stringsdict|lock|resolved|snap|svg|png|jpe?g|gif|pdf|ttf|otf|json|xib|storyboard)$|(?:^|/)(?:Generated|generated|__Snapshots__)/")
 SHA_RE = re.compile(r"[0-9a-f]{7,40}\Z")
 MAJOR_UP = ("critical", "major")
 CHAIN_GRADES = ("code", "comment", "inference")
@@ -300,38 +352,30 @@ def prose_lines(comment: str) -> list:
     return out
 
 
-def load_candidates(review: dict, base: pathlib.Path, premise: dict | None = None):
-    """(후보 id 집합, 출처 목록, UNRUN 사유 | None). premise 를 주면 원본 limits 에 PREMISE_KINDS 한정이 붙은 후보 id → (출처, 한정 kind 들)을
-    채운다(normalize 는 limits 를 옮기지 않는다 — review.json 쪽 사본이 아니라 원본 항목에서 읽는다 · F-644)."""
+def load_candidates(review: dict, base: pathlib.Path):
+    """([(출처, 원본 항목)], UNRUN 사유 | None) — 처분할 후보 전부. normalize 가 옮기지 않는 칸(limits · source)도 읽게 원본 항목 그대로 준다."""
     srcs = review.get("candidates")
     if not isinstance(srcs, list) or not srcs or not all(isinstance(s, str) and s for s in srcs):
-        return None, [], "candidates(후보 원본 파일 목록 — merged.json · synthesized-issues.json)가 없다"
-    ids, used = set(), []
+        return None, "candidates(후보 원본 파일 목록 — merged.json · synthesized-issues.json)가 없다"
+    out = []
     for rel in srcs:
         p = base / rel
         if not p.is_file():
-            return None, used, f"후보 원본 {rel} 이 없다 — 어떤 후보가 처분됐는지 판정할 수 없다"
+            return None, f"후보 원본 {rel} 이 없다 — 어떤 후보가 처분됐는지 판정할 수 없다"
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            return None, used, f"후보 원본 {rel} 을 읽지 못했다 — {type(e).__name__}"
+            return None, f"후보 원본 {rel} 을 읽지 못했다 — {type(e).__name__}"
         shape, items, problems = normalize(data)
         if shape is None:
-            return None, used, f"후보 원본 {rel} 의 모양을 모른다(issues[] · candidates[] 없음)"
+            return None, f"후보 원본 {rel} 의 모양을 모른다(issues[] · candidates[] 없음)"
         if problems:   # 깨진 후보를 버리고 남은 것만 세면 커버리지가 그 후보를 놓친다
-            return None, used, f"후보 원본 {rel} 에 판정할 수 없는 항목 — {problems[0]}"
-        ids |= {str(x["id"]) for x in items}
-        if premise is not None:   # problems 가 없으면 원본 항목은 전부 객체다 — normalize 와 같은 목록을 읽는다
-            raw = data if isinstance(data, list) else data["issues"] if shape == "lead" else data["candidates"]
-            for it in raw:
-                lim = it.get("limits")
-                kinds = [k for k in PREMISE_KINDS if isinstance(lim, list) and any(isinstance(x, dict) and x.get("kind") == k for x in lim)]
-                if kinds:
-                    premise.setdefault(str(it["id"]), (rel, kinds))
-        used.append(rel)
-    if gpt_pass(review, base) == "independent" and not any(pathlib.PurePath(r).name == "merged.json" for r in used):
-        return None, used, "GPT 독립 첫 패스가 돌았는데(gptPass · gpt-independent/) merged.json 이 후보 원본에 없다 — GPT 전용 후보의 처분을 볼 수 없다"
-    return ids, used, None
+            return None, f"후보 원본 {rel} 에 판정할 수 없는 항목 — {problems[0]}"
+        # problems 가 없으면 원본 항목은 전부 id 가 있는 객체다 — normalize 와 같은 목록을 읽는다
+        out += [(rel, it) for it in (data if isinstance(data, list) else data["issues"] if shape == "lead" else data["candidates"])]
+    if gpt_pass(review, base) == "independent" and not any(pathlib.PurePath(r).name == "merged.json" for r in srcs):
+        return None, "GPT 독립 첫 패스가 돌았는데(gptPass · gpt-independent/) merged.json 이 후보 원본에 없다 — GPT 전용 후보의 처분을 볼 수 없다"
+    return out, None
 
 
 def threads_file(base: pathlib.Path) -> pathlib.Path:
@@ -503,10 +547,18 @@ def risk_slots(review: dict, base: pathlib.Path, info: dict) -> list:
         return []
     out = []
     refs = risk.get("plugin_refs") if isinstance(risk.get("plugin_refs"), dict) else {}
-    read = {str(x.get("plugin")) for x in review.get("pluginRefsRead") or [] if isinstance(x, dict) and x.get("refs")}
+    read = {str(x.get("plugin")) for x in review.get("pluginRefsRead") or [] if isinstance(x, dict) and (x.get("refs") or x.get("skipped"))}
     miss = sorted(set(refs) - read)
     if miss:
         out.append(f"risk.json plugin_refs {', '.join(miss)} 를 읽은 기록이 없다 — pluginRefsRead[{{plugin, refs}}](F-520)")
+    for plugin in sorted(set(refs) & read):   # 플러그인 하나를 읽었다는 말이 참조 여럿을 덮지 않는다(F-1306)
+        rec = [x for x in review.get("pluginRefsRead") or [] if isinstance(x, dict) and str(x.get("plugin")) == plugin]
+        done = {str(r) for x in rec for r in (x["refs"] if isinstance(x.get("refs"), list) else [x.get("refs")])} \
+            | {str(k) for x in rec if isinstance(x.get("skipped"), dict) for k, why in x["skipped"].items() if _txt(why)}
+        left = [r for r in refs[plugin] or [] if str(r) not in done]
+        if left:
+            out.append(f"risk.json plugin_refs {plugin} 의 참조 {', '.join(map(str, left))} 가 빠졌다 — pluginRefsRead 의 refs(읽음) 또는 "
+                       "skipped{참조: 안 읽은 사유} 에 하나씩 적는다(F-1306)")
     axes = risk.get("runtime_axes") if isinstance(risk.get("runtime_axes"), list) else []
     done = {str(x.get("axis")) for x in review.get("runtimeAxes") or []
             if isinstance(x, dict) and x.get("how") in RUNTIME_HOW and (x.get("how") != "none" or _txt(x.get("note")))}
@@ -521,6 +573,7 @@ CROSS_DISPOSE = ("challenge", "reverse", "abstain")                     # Lead �
 CROSS_SOURCES = ("gpt-crossmodel-result.json", "gpt-da-result.json")    # Curate peer-da · Tier 3 DA 결과(WORK_DIR 바로 아래 · C-11)
 RECENT_OFF_LINE = re.compile(r"(?m)^[ \t]*review_brief: 판정 불가 — \S")   # recent 창을 못 쟀을 때(얕은 이력 · git 실패) 도구가 찍은 줄 그대로
 CROSS_OFF_LINE = re.compile(r"(?m)^[ \t]*(?:GPT-DECIDE skip\b|GPT-OFF:[ \t]*\S)")   # GPT 를 못 돌린 사유 — 도구가 찍은 줄 그대로
+CROSS_LOG = "gpt-crossmodel.wrapper.log"    # 교차 판정 호출의 래퍼 출력(modules/peer-review-curate.md § 2)
 TARGET_FITS = ("follows", "deviates", "n/a")
 BASIS_SOURCES = ("target", "recent")
 PREMISE_HOW = ("measured", "swarm", "unmeasured")
@@ -582,6 +635,21 @@ def target_ids(i: dict, taken: dict) -> list:
     return list(dict.fromkeys(own + alias))
 
 
+def gpt_failed(note: str, base: pathlib.Path, merged: list) -> bool:
+    """note 의 실패 줄이 도구가 남긴 기록과 맞는가(F-1244) — note 글만 믿지 않는다. 교차 판정 실패는 CROSS_LOG 에 그 줄이 있어야 한다.
+    독립 패스 실패는 병합본이 GPT 를 못 쓴 것으로 적었을 때만(inputs.gptUnavailable — 앞 실행의 실패 기록이 이번 성공을 덮지 않게) 받고,
+    GATE-FAIL 줄은 gpt-independent/*.wrapper.log 에 그대로, 런처 INDEPENDENT FAIL(N) 은 감사(*.audit.json)의 exit 나 병합본 사유의 번호가 N 이어야 한다."""
+    def lines_of(paths):
+        return {ln.strip() for p in paths if p.is_file() for ln in p.read_text(encoding="utf-8", errors="replace").splitlines()}
+    said, d = [(m.group(1).strip(), int(m.group(2))) for m in render_review.GPT_FAIL_LINE.finditer(note)], base / "gpt-independent"
+    logged, exits = lines_of([base / CROSS_LOG]), set()
+    down = " ".join(str((doc.get("inputs") or {}).get("gptUnavailable") or "") for _, doc in merged).strip()
+    if down:
+        logged |= lines_of(sorted(d.glob("*.wrapper.log")))
+        exits = {(review_brief.load_json(str(p)) or {}).get("exit") for p in sorted(d.glob("*.audit.json"))} | {int(x) for x in re.findall(r"(?<![\d.:/-])1[0-7](?![\d.:/-])", down)}   # 날짜 · 시각 속 숫자는 종료 코드가 아니다
+    return any(ln in logged or (ln.startswith("INDEPENDENT") and code in exits) for ln, code in said)
+
+
 def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list, tier, merged: list) -> list:
     """Tier ≥ 1 + GPT 독립 패스 — GPT 가 찾지 않은 이슈(병합본 귀속)마다 교차 모델 판정 칸과 그 원본 결속(F-764 · T1 · REV2-005)."""
     if gpt_pass(review, base) != "independent":
@@ -611,9 +679,9 @@ def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list
                        "note}} 가 필요하다(note 는 비지 않는다) — Curate 의 peer-da 교차 판정(F-764)")
             continue
         if v == "unavailable":
-            if not CROSS_OFF_LINE.search(cm["note"]):
-                out.append(f"{iid}: crossModel unavailable 의 note 에 `GPT-DECIDE skip …` 또는 `GPT-OFF: …` 원문 줄이 없다 — GPT 를 못 돌린 사유를 "
-                           "도구가 찍은 줄 그대로 옮긴다(F-764)")
+            if not CROSS_OFF_LINE.search(cm["note"]) and not gpt_failed(cm["note"], base, merged):
+                out.append(f"{iid}: crossModel unavailable 의 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄도, 기록({CROSS_LOG} · 독립 패스는 병합본 "
+                           "gptUnavailable + gpt-independent/)과 맞는 실패 줄(`GATE-FAIL(N): …` · `INDEPENDENT FAIL(N) …`)도 없다 — GPT 를 못 돌린 사유를 도구가 찍은 줄 그대로 옮긴다(F-764 · F-1244)")
             judged = [f for f in CROSS_SOURCES if acts_in(f, set(tids))]
             if judged:   # 판정 원본이 있는데 '못 돌렸다' — note 를 믿지 않고 원본과 대조한다(F-780 M3 · Tier 3 DA 원본 포함)
                 out.append(f"{iid}: crossModel unavailable 인데 {' · '.join(judged)} 에 이 이슈({', '.join(own)}) 판정이 있다 — 결과 파일의 판정을 옮긴다(F-780)")
@@ -671,9 +739,19 @@ def target_fit_problems(i: dict) -> list:
     return out
 
 
+def unmeasured_gap(p: dict, question_ids) -> str | None:
+    """재지 못한 전제의 처분 — question 은 실제 카드 id · local 은 사유(F-1123). 빠진 것 문구 | None."""
+    d = p.get("disposition")
+    if d == "question":
+        return None if str(p.get("card")) in question_ids else f"disposition question 의 card {p.get('card')!r} 가 질문 카드(kind intent-question)가 아니다"
+    if d == "local":
+        return None if _txt(p.get("why")) else "disposition local 에 why(로컬에만 두는 사유)가 없다"
+    return "재지 못한 전제에 처분이 없다 — disposition: question(+card 질문 카드 id) | local(+why)"
+
+
 def premise_check_slots(review: dict, merged: list) -> list:
     """병합본 unverifiedPremises 의 (lens, claim) 전부를 review.json premiseChecks 가 덮는가(F-763)."""
-    key = lambda r: json.dumps([r.get("lens"), r.get("claim")], ensure_ascii=False)   # noqa: E731 — limits_preserved 와 같은 행 열쇠
+    key = lambda r: json.dumps(render_review.premise_key(r), ensure_ascii=False)   # noqa: E731 — 렌더러가 잇는 열쇠와 같다
     want = []
     for _, doc in merged:
         rows = doc.get("unverifiedPremises")
@@ -694,6 +772,10 @@ def premise_check_slots(review: dict, merged: list) -> list:
             out.append(f"premiseChecks {str(p.get('claim'))[:40]!r}: how 는 {' · '.join(PREMISE_HOW)} 중 하나다 — {p.get('how')!r}(F-763)")
         elif not _txt(p.get("note")):
             out.append(f"premiseChecks {str(p.get('claim'))[:40]!r}: note 가 비었다 — 잰 결과 · 못 잰 사유를 적는다(F-763)")
+        elif p["how"] == "unmeasured" and (gap := unmeasured_gap(p, {str(i.get("id")) for i in review.get("issues") or []
+                                                                    if isinstance(i, dict) and i.get("kind") == "intent-question"})):
+            out.append(f"premiseChecks {str(p.get('claim'))[:40]!r}: {gap}(F-1123)")
+            done.add(key(p))
         else:
             done.add(key(p))
     miss = [k for k in want if k not in done]
@@ -800,6 +882,67 @@ def cross_bound(base: pathlib.Path, cm, tids: list) -> bool:
     return any(isinstance(c, dict) and str(c.get("target_issue_id")) == tid and str(c.get("action")) == cm["verdict"] for c in rows)
 
 
+def _swift_code(i: dict) -> bool:
+    """게시 대안에 Swift 코드가 있나 — swift 펜스 · Swift 파일 카드의 언어 표시가 없거나 suggestion · diff 인 펜스와 suggestion 백틱 중 선언 · 제어 · 대입이 든 것(이름만 적은 백틱 ·
+    다른 언어 펜스는 아니다)."""
+    sug = _txt(i.get("suggestion"))
+    fences = [(m.group(1).lower(), m.group(2)) for m in re.finditer(r"```(\w*)(.*?)```", "\n".join([sug, _txt(i.get("comment")), *posted_parts(i)]), re.S)]
+    if any(lang == "swift" for lang, _ in fences):
+        return True
+    paths = [str(x.get("path")) for x in i.get("sites") or [] if isinstance(x, dict)] + [m["path"] for m in map(EVIDENCE_RE.match, map(str, i.get("evidence") or [])) if m]
+    code = [body for lang, body in fences if lang in ("", "suggestion", "diff")]
+    code += [c for c in re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", " ", sug, flags=re.S)) if re.search(r"[\s=({]", c)]   # 한 낱말(`guard` · `@MainActor`)은 이름이다
+    return any(p.endswith(".swift") for p in paths) and any(SWIFT_CODE_RE.search(c) for c in code)
+
+
+def typecheck_gap(i: dict, sv: dict) -> str | None:
+    """Lead 가 스스로 확인한 Swift 대안은 타입 검사 기록이 있어야 한다 — 이름이 실재해도 꼴이 틀리면 컴파일되지 않는다(F-1124)."""
+    if sv.get("by", "lead") != "lead" or sv.get("verdict", "ok") != "ok" or not _swift_code(i):
+        return None
+    tc = sv.get("typecheck") if isinstance(sv.get("typecheck"), dict) else {}
+    if not _txt(tc.get("cmd")) or isinstance(tc.get("rc"), bool) or not isinstance(tc.get("rc"), int):
+        return "Lead 가 확인한 Swift 대안에 suggestionVerdict.typecheck{cmd, rc}(타입 검사 명령 · 종료 코드)가 없다 — 못 돌리면 verdict unverifiable 이다(F-1124)"
+    return None if tc["rc"] == 0 else f"typecheck rc {tc['rc']} — 컴파일되지 않는 대안이다 · 대안을 고치거나 뺀다(F-1124)"
+
+
+def doc_rule_gap(i: dict, sv: dict, base, sha: str, warn=None) -> str | None:
+    """주석 · 문서 문구를 바꾸는 대안 — 바꾸기 전 문장의 규칙과 이유를 나누고 규칙이 아직 유효한지 코드 줄로 본다(F-1304 · 복원은 F-1253)."""
+    sug = _txt(i.get("suggestion"))
+    bodies = [[ln for ln in m.group(1).splitlines() if ln.strip()] for f in ("suggestion", "comment") for m in FENCE_BODY.finditer(_txt(i.get(f)))]
+    restore = DOC_RESTORE_RE.search(sug)
+    if not (restore or DOC_EDIT_RE.search(sug) or any(b and not b[0].lstrip().startswith("* ") and all(COMMENT_LINE_RE.match(ln) for ln in b) for b in bodies)):
+        return None
+    dr = sv.get("docRule") if isinstance(sv.get("docRule"), dict) else {}
+    if not restore and _txt(dr.get("na")):   # 새 주석 · 주석을 인용만 한 대안 — 바꾸기 전 문장이 없다. 막지 않되 드러낸다
+        if warn is not None:
+            warn.append(f"{i.get('id')}: docRule.na — 바꾸는 문장이 없다고 적었다: {_txt(dr['na'])[:60]}(F-1304)")
+        return None
+    still = _txt(dr.get("stillValid"))
+    if restore and not still:
+        return "지운 주석을 되살리는 대안인데 docRule.stillValid(그 주석의 주장을 지금 코드 줄 `path:line` · 외부 문서 URL 로 다시 확인한 곳)가 없다(F-1253)"
+    if not (_txt(dr.get("rule")) and _txt(dr.get("reason")) and still):
+        return "주석 · 문서 문구를 바꾸는 대안은 docRule{rule, reason, stillValid: \"path:line\"} 가 필요하다 — 바꾸기 전 문장의 규칙과 이유를 나누고 규칙이 아직 유효함을 보이는 코드 줄(F-1304)"
+    if restore and re.match(r"https?://\S", still):
+        return None
+    if not CITE_RE.search(still):
+        return f"docRule.stillValid {still[:40]!r} 가 `path:line` 이 아니다(F-1304)"
+    probs, unread = cite_problems(base, sha, {"stillValid": still}, ("stillValid",), lambda: sha_tree(base, sha)) if base is not None else ([], [])
+    if unread and warn is not None:
+        warn.append(f"{i.get('id')}: docRule.stillValid {', '.join(unread[:2])} 를 head/ · 대상 sha 트리에서 못 읽었다(미검증 · F-1304)")
+    return f"docRule.stillValid — {probs[0]}(F-1304)" if probs else None
+
+
+def alt_record_slots(issues: list, base, sha: str, warn=None) -> list:
+    """게시 대안에 대한 Lead 의 자기 기록 — 다른 모델이 필요 없으므로 깊이 · GPT 와 무관하게 묻는다(F-1124 · F-1304)."""
+    out = []
+    for i in issues:
+        if suggestion_sha(i) is None:
+            continue
+        sv = i.get("suggestionVerdict") if isinstance(i.get("suggestionVerdict"), dict) else {}
+        out += [f"{i.get('id')}: {gap}" for gap in (typecheck_gap(i, sv), doc_rule_gap(i, sv, base, sha, warn)) if gap]
+    return out
+
+
 def suggestion_slots(issues: list, tier, gpt_pass=None, merged=(), base=None, taken=None, warn=None) -> list:
     """Tier ≥ 2 · Tier 1 independent — 게시 대안이 있는 include 이슈마다 suggestionVerdict(대안의 동작 판정 · F-767).
     Tier 1 none 과 Tier 0 은 묻지 않는다 — F-767 의 요구(swarm · 교차 판정 경로)가 닿지 않는다.
@@ -832,6 +975,183 @@ def suggestion_slots(issues: list, tier, gpt_pass=None, merged=(), base=None, ta
     return out
 
 
+def diff_lines(base: pathlib.Path) -> dict:
+    """diff.patch 의 {새 경로: {이 PR 이 더한 줄 번호}} — diff 가 없으면 {}(그 표지로는 묻지 않는다)."""
+    try:
+        got = render_review.anchors_module().line_texts((base / "diff.patch").read_text(encoding="utf-8", errors="replace"))
+    except (OSError, render_review.InputError):
+        return {}
+    return {p: v["added"] for p, v in got.items()}
+
+
+def new_code(row: dict, added: dict) -> bool:
+    """후보 줄이 이 PR 이 더한 줄인가 — 새 파일은 모든 줄이 그렇다."""
+    lines = added.get(str(row.get("file") or ""), ())
+    return any(a <= n <= b for a, b in review_merge.spans(row.get("line_range")) for n in lines)
+
+
+def excluded_scope(x: dict, rows: dict, added: dict, warn=None) -> list:
+    """제외 사유의 주장과 근거 — E1 은 코드로 판정하지 못한 것뿐이고, 잰 범위가 주장을 덮어야 한다."""
+    out, code, own = [], x.get("code"), [str(x.get("id"))] + [str(c) for c in x.get("covers") or []]
+    raws = [rows[c] for c in own if c in rows]
+    reason, refute, why = _txt(x.get("reason")), _txt(x.get("refute")), _txt(x.get("cannotJudge"))
+    if code == "E1":
+        asked = [n for n, hit in (("사유가 도달 · 생산 · 노출 · 호출 없음이다(F-1165)", REACH_RE.search(reason)),
+                                  ("후보가 regression 이다(F-1252)", any(r.get("origin") == "regression" for r in raws)),
+                                  ("이 PR 이 더한 줄 위의 후보다(F-1256)", any(new_code(r, added) for r in raws))) if hit]
+        if asked and not why:
+            out.append(f"E1 인데 {' · '.join(asked)} — cannotJudge(코드로 판정하지 못한 까닭)를 적는다. 코드로 판정했으면 코멘트로 올려 도달을 severity 에만 "
+                       "반영하거나 E3 · E8 로 둔다")
+        elif why and REACH_RE.search(why):
+            out.append(f"cannotJudge 가 도달만 말한다({REACH_RE.search(why).group(0)!r}) — 지금 쓰는 곳이 없다는 것은 코드로 판정하지 못한 까닭이 아니다(F-1165)")
+    elif code == "E3" and warn is not None and REACH_RE.search(reason) and not NM_RE.search(reason) and not CITE_RE.search(reason):
+        warn.append(f"excluded {x.get('id')}: E3 사유가 도달 · 호출 없음뿐이다 — 결함이 아니라는 판정은 형제 N:M · 코드 줄로 적는다(F-1165)")
+    scope = x.get("scope") if isinstance(x.get("scope"), dict) else next((r["scope"] for r in raws if isinstance(r.get("scope"), dict)), {})
+    if code == "E8" and review_merge.PROBE_RE.search(f"{reason}\n{refute}") and (gap := review_merge.probe_gap(scope)):
+        out.append(f"E8 근거가 실행 실측인데 {gap} — 덮지 못하면 E1 · E2 로 내린다(F-1090)")
+    if code in ("E1", "E8") and (m := ABSENT_RE.search(f"{reason}\n{refute}")):
+        forms, sib = {_txt(f) for f in scope["forms"]} - {""} if isinstance(scope.get("forms"), list) else set(), scope.get("overloads")
+        if not (forms and isinstance(sib, int) and not isinstance(sib, bool)):
+            out.append(f"없음을 근거로 드는데({m.group(0)!r}) scope{{forms: [검색한 꼴], overloads: 그 API 의 같은 이름 형제 수}} 가 없다(F-1162)")
+        elif len(forms) < sib:
+            out.append(f"검색한 꼴 {len(forms)}개 < 같은 이름 형제 {sib}개 — 세지 않은 형제 꼴이 남았다. 마저 세고 사유를 맞춘다(F-1162)")
+    return out
+
+
+def comment_sha(i: dict) -> str:
+    return hashlib.sha256(_txt(i.get("comment")).encode("utf-8")).hexdigest()[:12]
+
+
+def cite_card_slots(review: dict, issues: list, excluded: list, warn: list) -> list:
+    """제외 사유 · 전제 장부가 부른 include 카드 — 카드 문안이 바뀌면 부른 문장을 다시 읽게 한다(F-1161)."""
+    out, cards = [], {str(i.get("id")): comment_sha(i) for i in issues}
+    rows = [(f"excluded {x.get('id')}", x, "reason") for x in excluded if isinstance(x, dict)] \
+        + [(f"premiseChecks {str(p.get('claim'))[:30]!r}", p, "note") for p in review.get("premiseChecks") or [] if isinstance(p, dict)]
+    for name, x, field in rows:
+        cites = x.get("cites") if isinstance(x.get("cites"), dict) else {}
+        for cid, want in cards.items():
+            if not re.search(rf"(?<![A-Za-z0-9_:-]){re.escape(cid)}(?![A-Za-z0-9_-])", _txt(x.get(field))):
+                continue
+            if cid not in cites:
+                warn.append(f"{name}: {field} 가 카드 {cid} 를 부른다 — 지금 카드 문안과 맞는지 읽고 cites{{{cid}: {want}}} 를 적는다(F-1161)")
+            elif cites[cid] != want:
+                out.append(f"{name}: 카드 {cid} 의 comment 가 바뀌었는데(cites {cites[cid]} ≠ 지금 {want}) {field} 는 옛 문안을 부른다 — "
+                           "그 문장을 다시 읽고 맞춘 뒤 cites 를 고친다(F-1161)")
+    return out
+
+
+REFETCH_FAILED = "curate/threads-refetch-failed.json"   # gather.sh --threads-only 가 실패했을 때 남기는 {at, reason} — 스레드 파일은 그대로 둔다
+
+
+def thread_slots(review: dict, base: pathlib.Path, sha: str, warn: list) -> list:
+    """Curate 를 시작하며 스레드를 다시 받았나 — 파일 시각이 아니라 산출물 안 시각으로 본다(사본 폴더에서도 같다). 받으려다 실패한 기록이
+    있으면 막지 않고 드러낸다 — 받지 못한 것을 받은 것으로 읽지도, 풀 수 없는 거부로 두지도 않는다. PR 머리 대조는 시각과 따로 한다."""
+    pre = review_brief.load_json(str(base / render_review.PRETHREAD))
+    at = (pre.get("prethread") or {}).get("pinnedAt") if isinstance(pre, dict) and isinstance(pre.get("prethread"), dict) else None
+    doc, fail = (d if isinstance(d, dict) else {} for d in (review_brief.load_json(str(threads_file(base))), review_brief.load_json(str(base / REFETCH_FAILED))))
+    out, after = [], lambda t: bool(PIN_AT_RE.fullmatch(str(t))) and str(t) >= str(at)
+    if review["target"].get("kind") == "pr" and PIN_AT_RE.fullmatch(str(at)) and not (doc.get("status") == "ok" and after(doc.get("fetchedAt"))):
+        if after(fail.get("at")) or (doc.get("status") == "unavailable" and after(doc.get("fetchedAt"))):
+            warn.append(f"기존 스레드를 다시 받지 못했다 — {_txt(fail.get('reason')) or _txt(doc.get('reason')) or '사유 없음'} · 새 스레드와 대조하지 않은 판정이다(F-1243)")
+        else:
+            out.append(f"기존 스레드를 받은 시각 {doc.get('fetchedAt')} 이 첫 병합 {at} 보다 앞이거나 없다 — Curate 를 시작하며 `gather.sh --threads-only` 로 다시 받는다(F-1243)")
+    head = _txt(doc.get("headRefOid")).lower()
+    if head and not _same_sha(head, sha):
+        out.append(f"PR 머리가 {head[:12]} 로 옮겨졌다(리뷰 대상 {sha[:12]}) — `retarget_review.py` 로 대상을 옮기거나 새 커밋을 다시 리뷰한다(F-1257)")
+    elif "headRefOid" in doc and not head:
+        warn.append("기존 스레드 파일의 headRefOid 가 비었다 — PR 머리가 옮겨졌는지 대조하지 못했다(미검증 · F-1257)")
+    return out
+
+
+def gpt_card_slots(issues: list, rows: dict, added: dict) -> list:
+    """GPT 만 찾은 후보의 severity · origin 을 그대로 옮긴 카드 — Lead 가 무엇으로 판정했는지 적는다(F-1164)."""
+    out = []
+    for i in issues:
+        raws = [rows[c] for c in [str(i.get("id"))] + [str(c) for c in i.get("covers") or []] if c in rows and rows[c].get("source")]   # 종합본 행은 귀속이 없다
+        if not raws or any(r["source"] != "gpt" for r in raws) or not any(i.get(k) and i.get(k) == r.get(k) for r in raws for k in ("severity", "origin")):
+            continue
+        j = i.get("judgedBy") if isinstance(i.get("judgedBy"), dict) else {}
+        if j.get("how") not in JUDGE_HOW or not _txt(j.get("note")):
+            out.append(f"{i.get('id')}: GPT 만 찾은 후보의 severity · origin 을 그대로 옮겼다 — judgedBy{{how: {' | '.join(JUDGE_HOW)}, note}}(레거시 대조 · head 코드 결정 · "
+                       "형제 N:M · 기존 코드면 도달)를 적는다(F-1164)")
+        elif j["how"] == "reach" and (i.get("origin") == "regression" or any(new_code(r, added) for r in raws)):
+            out.append(f"{i.get('id')}: judgedBy reach 는 기존 코드의 근거다 — 이 PR 이 더한 코드는 지금 쓰는 곳 수로 판정하지 않는다(F-1164)")
+    return out
+
+
+def caller_rows(base: pathlib.Path) -> list:
+    """evidence/caller-analysis.md `## 호출` 표의 [(선언 칸, 호출 칸)] — 파일이나 절이 없으면 []."""
+    try:
+        text = (base / "evidence" / "caller-analysis.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    m = re.search(r"(?ms)^## 호출[^\n]*\n(.*?)(?=^## |\Z)", text)
+    cells = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in (m.group(1).splitlines() if m else []) if ln.strip().startswith("|")]
+    return [(c[0], c[1]) for c in cells if len(c) > 1 and not re.fullmatch(r"[-: ]*", c[0]) and not c[0].startswith("Declaration")]
+
+
+def claim_warns(i: dict, base: pathlib.Path, callers: list) -> list:
+    """카드 문장의 주장 범위와 잰 범위 — 걸려도 막지 않는다(낱말로 가르는 판정이라 WARN 이다)."""
+    out, iid, measure = [], i.get("id"), _txt(i.get("measure"))
+    said = "\n".join(_txt(i.get(k)) for k in ("refute", "what", "comment"))
+    if (m := CONSUMER_NA_RE.search(said)) and not NM_RE.search(measure):
+        out.append(f"{iid}: '{m.group(0)[-24:]}' 라고 적었는데 measure 에 호출처 N:M(전수 : 추적한 수)이 없다 — 정의(함수 · modifier)의 호출처를 모두 센다(F-1125)")
+    counted = measure + "\n" + json.dumps(i.get("conventionBasis") or "", ensure_ascii=False)
+    if any(BASE_COPY_RE.search(c) and not TREE_COUNT_RE.search(c) for c in re.split(r"\s·\s|[;\n]", counted)):   # 절마다 — head 항을 git 으로 센 것이 base 항을 덮지 않는다
+        out.append(f"{iid}: base 항을 `base/` 사본으로 셌다 — 바뀐 파일만 든 폴더다 · `git grep <base sha> -- <범위>` 로 다시 센다(F-1166)")
+    text = _txt(i.get("what")) + "\n" + _txt(i.get("comment"))
+    sites = [str(s["path"]) for s in i.get("sites") or [] if isinstance(s, dict) and s.get("path")]
+    mine = [(d, c) for d, c in callers if any(pathlib.PurePath(p).stem in d for p in sites)]
+    named = [(d, c) for d, c in mine if any(n in said for n in re.findall(r"\w+", d) if len(n) > 5 and n not in {pathlib.PurePath(p).stem for p in sites})]
+    if callers:
+        seen = " ".join([f"{d} {c}" for d, c in named or mine] + sites).lower()
+        lost = [k for k, words in SCREENS.items() if re.search(rf"(?<![가-힣]){k}(?![어하한해했])", text) and not any(w in seen for w in words)]
+        if lost:
+            out.append(f"{iid}: 화면 {' · '.join(lost)} 이 caller-analysis.md `## 호출` 의 그 함수 행에 없다{'' if mine else '(이 카드 파일의 호출 행이 하나도 없다)'} — 호출처로 확인한 화면만 적는다(F-1184)")
+    return out
+
+
+def value_warns(i: dict, base: pathlib.Path) -> list:
+    """카드 수치의 출처 — 적은 값이 그 값을 잰 파일에 실제로 있는가(F-1243)."""
+    text = NOT_VALUE_RE.sub(" ", _txt(i.get("what")) + "\n" + _txt(i.get("comment")))
+    src = {str(v.get("token")): v for v in i.get("valueSources") or [] if isinstance(v, dict)}
+    none, lost = [], []
+    for t in dict.fromkeys(NUMBER_RE.findall(text)):
+        v = src.get(t)
+        if v is None or v.get("kind") not in VALUE_KINDS:
+            none.append(t)
+            continue
+        rel = pathlib.PurePosixPath("diff.patch" if v["kind"] == "diff" else str(v.get("file")))
+        try:   # 리뷰 문서 자신은 출처가 아니다
+            body = "" if rel.is_absolute() or ".." in rel.parts or rel.name == "review.json" else (base / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            body = ""
+        if not re.search(rf"(?<![\d.]){re.escape(t)}(?![\d]|\.\d)", body):
+            lost.append(f"{t}({rel})")
+    return ([f"{i.get('id')}: 수치 {', '.join(none[:4])} 의 출처 칸이 없다 — valueSources[{{token, kind: {' | '.join(VALUE_KINDS)}, file}}](F-1243)"] if none else []) \
+        + ([f"{i.get('id')}: 수치 {', '.join(lost[:4])} 가 적은 출처 파일에 없다 — 잰 출력에서 옮긴다(F-1243)"] if lost else [])
+
+
+def undisposed_files(review: dict, rows: dict, added: dict) -> tuple:
+    """(처분 없는 실질 변경 파일 [(경로, 더한 줄 수)], fileDispositions 형식 위반) — 카드도 관찰도 '봤음' 도 없는 파일(F-1258)."""
+    bad, told = [], set()
+    for d in review.get("fileDispositions") or []:
+        if not isinstance(d, dict) or not _txt(d.get("path")) or d.get("status") not in FILE_STATUS or not _txt(d.get("note")):
+            bad.append(f"fileDispositions {str(d)[:60]} — {{path, status: {' | '.join(FILE_STATUS)}, note}} 다(F-1258)")
+        else:
+            told.add(d["path"])
+    told |= {str(r.get("file")) for r in rows.values() if r.get("file")}
+    prose = []
+    for x in (review.get("issues") or []) + (review.get("excluded") or []):
+        if isinstance(x, dict):
+            told |= {str(s.get("path")) for s in x.get("sites") or [] if isinstance(s, dict)}
+            prose += [_txt(x.get(k)) for k in ("reason", "refute", "comment", "what", "measure")] + [str(e) for e in x.get("evidence") or []]
+    told |= {m["path"] for t in prose for m in CITE_RE.finditer(t)}
+    hit = lambda p: any(p == t or p.endswith("/" + t) for t in told)   # noqa: E731 — 산문은 이름만 적기도 한다
+    return sorted(((p, len(n)) for p, n in added.items() if len(n) >= UNDISPOSED_MIN and not GENERATED_RE.search(p) and not hit(p)),
+                  key=lambda r: (-r[1], r[0])), bad
+
+
 def brief_slots(review: dict, base: pathlib.Path, tier, warn: list) -> list:
     """브리프 결속(brief_status · Tier ≥ 2 는 intent_echo_ok)과 판정 한계 보존(limits_preserved) — review_brief 의 공용 판정(C-4 · C-7)."""
     _, ok, reasons = review_brief.brief_status(base, tier)
@@ -853,8 +1173,14 @@ def check_review(review: dict, base: pathlib.Path):
     sha = _txt(tgt.get("sha")).lower() if isinstance(tgt, dict) else ""
     if len(sha) < 7:
         return UNRUN, ["target.sha 가 없다 — evidence 의 @sha 를 대조할 기준이 없다(gather 의 target.json 을 review.json target 으로)"], warn, info
-    premise = {}
-    cands, _, why = load_candidates(review, base, premise)
+    rows, why = load_candidates(review, base)
+    premise, origs = {}, {}   # 후보 id → (한정이 붙은 첫 원본의 출처, 한정 kind 들) · 후보 id → 첫 원본 항목
+    for rel, it in rows or []:
+        origs.setdefault(str(it["id"]), it)
+        kinds = [k for k in PREMISE_KINDS if any(isinstance(x, dict) and x.get("kind") == k for x in (it["limits"] if isinstance(it.get("limits"), list) else []))]
+        if kinds:
+            premise.setdefault(str(it["id"]), (rel, kinds))
+    cands = set(origs)
     if why:
         return UNRUN, [why], warn, info
     info["candidates"] = len(cands)
@@ -863,6 +1189,9 @@ def check_review(review: dict, base: pathlib.Path):
     tree = tree_idents(base)
     bad.extend(risk_slots(review, base, info))
     issues = [i for i in review.get("issues") or [] if isinstance(i, dict)]
+    added, callers = diff_lines(base), caller_rows(base)
+    bad.extend(thread_slots(review, base, sha, warn))
+    bad.extend(gpt_card_slots(issues, origs, added))
     try:
         tier = tier_file(str(base))
     except OSError as e:
@@ -883,6 +1212,7 @@ def check_review(review: dict, base: pathlib.Path):
     bad.extend(cross_model_slots(review, base, issues, warn, tier, merged))
     bad.extend(swarm_slots(review, base, issues, tier, sha))
     bad.extend(suggestion_slots(issues, tier, gpt_pass(review, base), merged, base, card_owners(review, issues), warn))
+    bad.extend(alt_record_slots(issues, base, sha, warn))
     # 목표 구조 선언은 지금 관점 파일에서 읽는다 — 재사용 폴더에 남은 brief-check.json 의 targetDeclared 는 낡을 수 있다(GPT check P2 ·
     # 선언이 있으면 brief_slots 가 그 brief 의 결속을 이미 요구한다 · 없으면 새 칸을 묻지 않는다 — G3 · G4)
     try:
@@ -892,6 +1222,12 @@ def check_review(review: dict, base: pathlib.Path):
     excluded = review.get("excluded")
     if not isinstance(excluded, list):
         return VIOLATION, ["excluded 가 배열이 아니다"], warn, info
+    info["undisposed"], fbad = undisposed_files(review, origs, added)
+    bad.extend(fbad)
+    if info["undisposed"]:
+        warn.append(f"판정 안 한 파일 {len(info['undisposed'])}개 — {', '.join(f'{p}(+{n})' for p, n in info['undisposed'][:4])} · 카드도 관찰도 없다. 열어 보고 "
+                    "fileDispositions[{path, status, note}] 를 적는다(F-1258)")
+    bad.extend(cite_card_slots(review, issues, excluded, warn))
     # ⛔ regression 은 base 커밋에서 보인 근거가 필요하다(F-037) — evidence(@head)만으로는 '원래 없었다' 를 증명하지 못하고,
     #    base 를 낡은 로컬 develop 으로 읽으면 틀린 근거로 충족된다(F-240). 기준은 gather 가 base/ 를 뜬 커밋 하나다
     regress = [i for i in issues if i.get("origin") == "regression"]
@@ -990,6 +1326,7 @@ def check_review(review: dict, base: pathlib.Path):
                        "센 수로 적거나, 세지 못했으면 E3 로 제외한다(F-1003)")
         elif k in ("structure", "quality") and not METHOD_RE.search(_txt(i.get("measure"))):
             warn.append(f"{iid}: measure N:M 옆에 센 방법(백틱 명령 · 파일 경로 · 전수 집합)이 없다(F-1003)")
+        warn.extend(claim_warns(i, base, callers) + value_warns(i, base))
         if declared and k in ("structure", "quality"):
             bad.extend(target_fit_problems(i))
             cb = i.get("conventionBasis") if isinstance(i.get("conventionBasis"), dict) else {}
@@ -1061,6 +1398,9 @@ def check_review(review: dict, base: pathlib.Path):
             bad.append(f"{iid}: 후보 {', '.join(lim)} 는 원본 {premise[lim[0]][0]} 에 "
                        f"{' · '.join(f'{k} 한정({PREMISE_KINDS[k]})' for k in kinds)}이 있다 — "
                        "전제 · 근거를 잰 기록 premiseCheck{how: measured, note} 없이는 코멘트가 아니다 · 재지 못했으면 E1 로 제외한다(F-644)")
+        elif len(lim) > 1 and not set(lim) <= {str(x) for x in pc.get("of") or []}:
+            bad.append(f"{iid}: 한정이 붙은 후보 {', '.join(lim)} 를 묶었는데 premiseCheck.of 가 그 전부를 적지 않았다 — 후보마다 전제가 다르다. 재지 못한 후보는 "
+                       "묶지 말고 따로 E1 로 둔다(F-1164)")
         if threads:
             ds = {str(d.get("thread")) for d in i.get("distinctFrom") or [] if isinstance(d, dict) and _txt(d.get("why"))}
             for s in i.get("sites") or []:
@@ -1089,6 +1429,7 @@ def check_review(review: dict, base: pathlib.Path):
                        "적는다. 자유 글이면 렌더러의 독립 발견 표가 짝을 못 찾는다(F-1000)")
         if x.get("code") == "E8" and not _txt(x.get("refute")):
             bad.append(f"excluded {xid}: E8 은 refute(반박 근거)가 필요하다")
+        bad.extend(f"excluded {xid}: {w}" for w in excluded_scope(x, origs, added, warn))
     # 산문 속 줄 인용(F-645) — issue comment · excluded reason · reply 의 `path:line` 을 head/ 원문(없으면 대상 sha 트리 · F-900)과 대조한다
     held = []
 
@@ -1225,7 +1566,7 @@ def self_test() -> int:
         case("f063-known-or-declared-ok", run(mi(suggestion="`rollStep()` 을 부른다"), trees=head)[0] == OK
              and run(mi(suggestion="`rollOneStep()` 을 새로 만든다", symbol_notes={"rollOneStep": "new"}), trees=head)[0] == OK)
         # 저장소를 갖춘 형태로 잰다 — 저장소가 없으면 없는 이름이 미검증으로 빠져 이 셀이 늘 통과한다
-        lit = lambda s: run(at(mi(suggestion=s)), trees=heads)[0]
+        lit = lambda s: run(at(mi(suggestion=s, suggestionVerdict={"by": "lead", "verdict": "unverifiable"})), trees=heads)[0]   # 타입 검사는 따로 잰다
         case("f063-literals-keywords-not-symbols — 문자열 · 주석 · 템플릿 · 지원 언어 키워드는 심볼이 아니다(Swift 지시어는 남긴다)",
              all(lit(s) == OK for s in ('```\nthrow new Error("Connection refused") // retry later\n```',
                                          '```\nif ok:\n    pass  # Connection refused\n```',
@@ -1414,6 +1755,18 @@ def self_test() -> int:
                run(**ctx(3, issue=UN, drop=("gpt-crossmodel-result.json",), files={"gpt-da-result.json": xres(("claude:C1", "reverse"))}))]
         case("f780-unavailable-but-judged — 결과 원본(peer-da · Tier 3 DA 둘 다)에 그 이슈 판정이 있는데 crossModel unavailable 이면 위반(F-780 M3)",
              all(x[0] == VIOLATION and any("unavailable 인데" in b for b in x[1]) for x in got), [x[1] for x in got])
+        gf = "GATE-FAIL(12): GPT CLI 비정상 종료 — log: x"
+        fl = {"gpt-independent/gpt-peer.wrapper.log": f"GPT-CHOICE model=m (config)\n{gf}\n", "gpt-independent/gpt-peer.audit.json": '{"exit": 12}'}
+        down = dict(MG, inputs=dict(MG.get("inputs") or {}, gptUnavailable="exit 12 — 크레딧 소진"))
+        pl, cf = {CROSS_LOG: gf + "\n"}, "GPT-CALL-FAIL(11): 등록되지 않은 종류"
+        dated = dict(MG, inputs=dict(MG.get("inputs") or {}, gptUnavailable="2026-12-13 크레딧 소진"))
+        got = [run(**ctx(issue={"crossModel": {"verdict": "unavailable", "note": n}}, drop=("gpt-crossmodel-result.json",), files=f, merged=m)) for n, f, m in
+               ((gf, fl, down), ("INDEPENDENT FAIL(12) mode=review", fl, down), ("INDEPENDENT-FAIL(12): 격리 준비 실패", {}, down), (gf, pl, MG),
+                (cf, {CROSS_LOG: cf + "\n"}, MG),
+                (gf, {}, down), ("INDEPENDENT FAIL(16) mode=review", fl, down), ("GATE-FAIL(12): 지어낸 줄", fl, down), (gf, fl, MG), ("INDEPENDENT FAIL(12) mode=review", {}, dated))]
+        case("f1244-gpt-failure-line-ok — 독립 패스 실패는 병합본이 GPT 불가로 적었을 때 래퍼 로그 줄 · 감사 exit · 병합본 사유 번호와 맞으면 받는다 · 교차 판정 실패는 그 호출의 "
+             "래퍼 · 정문 로그 줄로 받는다 · 산출이 없거나 다른 줄 · 다른 exit · 앞 실행의 실패 기록(병합본은 GPT 성공) · 사유 속 날짜의 숫자는 위반",
+             [x[0] for x in got] == [OK] * 5 + [VIOLATION] * 5, [x[1] for x in got])
         mixed = {"gpt-crossmodel-result.json": xres(("A1", "agree"), ("A1", "reverse"))}
         cross_da = {"gpt-da-result.json": xres(("A1", "challenge"))}
         got = [run(**ctx(files=mixed)), run(**ctx(files=cross_da)),
@@ -1488,7 +1841,8 @@ def self_test() -> int:
         MP = dict(MG, unverifiedPremises=[{"lens": "arch", "claim": "호출 순서가 고정이다", "howToMeasure": "로그", "why": "w", "affects": ["A1"]},
                                           {"lens": "concurrency", "claim": "메인 스레드에서만 부른다", "howToMeasure": "단언", "why": "w", "affects": []}])
         P1 = {"lens": "arch", "claim": "호출 순서가 고정이다", "how": "measured", "note": "순서 로그로 쟀다"}
-        P2 = {"lens": "concurrency", "claim": "메인 스레드에서만 부른다", "how": "unmeasured", "note": "재현 환경 없음"}
+        P2 = {"lens": "concurrency", "claim": "메인 스레드에서만 부른다", "how": "unmeasured", "note": "재현 환경 없음",
+              "disposition": "local", "why": "결론에 쓰지 않았다"}
         got = [run(BASE, merged=MP)[0], run(mod(premiseChecks=[P1]), merged=MP)[0], run(mod(premiseChecks=[P1, dict(P2, note=" ")]), merged=MP)[0],
                run(mod(premiseChecks=[P1, dict(P2, how="guessed")]), merged=MP)[0], run(mod(premiseChecks=[P1, dict(P2, lens="arch")]), merged=MP)[0],
                run(mod(premiseChecks=[P1, P2]), merged=MP)[0], run(BASE, merged=MG)[0]]
@@ -1841,6 +2195,195 @@ def self_test() -> int:
         finally:
             render_review.AXES = saved
         case("f1004-axes-follow-source", r[0] == OK, r[1])
+
+        # 제외 사유 · 주장 범위 · 스레드 시점 · 대안 문구 — 번호마다 걸려야 하는 견본과 조용해야 하는 견본을 한 칸에 둔다
+        ex = lambda **kw: dict({"id": "claude:C1", "what": "w"}, **kw)   # noqa: E731
+        PATCH = ("diff --git a/src/a.swift b/src/a.swift\n--- a/src/a.swift\n+++ b/src/a.swift\n@@ -10,2 +10,3 @@\n let items = load()\n+func fresh() {}\n tail\n"
+                 "diff --git a/src/New.swift b/src/New.swift\nnew file mode 100644\n--- /dev/null\n+++ b/src/New.swift\n@@ -0,0 +1,2 @@\n+struct New {\n+}\n")
+
+        def exc(x, cand=None, trees=None, tag="", warn=False):   # 제외 하나(claude:C1)만 바꾼 리뷰 — 그 번호의 위반(WARN)이 있나
+            m = dict(MERGED, candidates=[dict(c, **(cand or {})) if c["id"] == "claude:C1" else c for c in MERGED["candidates"]])
+            r = run(mod(issues=[], excluded=BASE["excluded"] + [x]), merged=m, trees=trees)
+            return any(tag in b for b in r[2 if warn else 1])
+        CJ = "구독 순서가 서버 응답 시각에 달렸다"
+        got = [exc(ex(code="E1", reason=x), tag="F-1165") for x in ("지금 생산 0 — 매퍼가 만들지 않는다", "호출처 0 이다", "기기 도달 0", "도달 장면을 찾지 못했다",
+                                                                       "소비자 미확정", "값을 쓰는 곳이 없다", "도달할 수 없다", "부르는 곳을 찾을 수 없다")]
+        got += [exc(ex(code="E1", reason="호출처 0", cannotJudge="지금 호출처 0 이라서"), tag="F-1165")]
+        calm = [exc(x, tag="F-1165") for x in (ex(code="E1", reason="생산 0", cannotJudge=CJ), ex(code="E1", reason="도달 순서를 코드로 판정할 수 없다", cannotJudge=CJ),
+                                              ex(code="E1", reason="생산 0", cannotJudge="호출 순서를 코드로 정할 수 없다"),
+                                              ex(code="E1", reason="생산 0", cannotJudge="소비자 앱의 설정값을 알 수 없다"),
+                                              ex(code="E1", reason="생산 0", cannotJudge="호출 순서를 코드로 판단할 수 없다"), ex(code="E1", reason="생산 0", cannotJudge="호출 시점을 확인할 수 없다"),
+                                              ex(code="E3", reason="형제 4:1 로 같은 형태 — 쓰는 곳 0"), ex(code="E8", reason="head 가 이미 막는다 — 생산 0", refute="src/a.swift:11 의 guard"))]
+        e3 = [exc(ex(code="E3", reason=x), tag="F-1165", warn=True) for x in ("쓰는 곳 0", "형제 4:1 로 같은 형태 — 쓰는 곳 0", "src/a.swift:11 이 막는다 — 호출 없음")]
+        case("f1165-reach-only-e3-warns — 도달만 든 E3 은 WARN 이다 · 형제 수나 코드 줄이 있으면 조용하다", e3 == [True, False, False], e3)
+        case("f1165-reach-only-e1 — 도달 · 생산 · 노출 · 호출 없음만 든 E1 은 위반(그 말을 cannotJudge 에 옮겨도) · 코드로 판정 못 한 까닭이 있거나 코드 판정을 쓴 "
+             "E3 · E8 은 묻지 않는다", all(got) and not any(calm), (got, calm))
+        plain = {"code": "E1", "reason": "동시 탭 순서"}
+        far = {"file": "src/Far.swift", "line_range": "3"}
+        got = [exc(ex(**plain), {"origin": "regression", **far}, tag="F-1252"), exc(ex(**plain, cannotJudge=CJ), {"origin": "regression", **far}, tag="F-1252"),
+               exc(ex(**plain), {"origin": "pre-existing", **far}, tag="F-1252"), exc(ex(code="E3", reason="r"), {"origin": "regression", **far}, tag="F-1252")]
+        case("f1252-regression-e1-needs-reason — 후보 원본이 regression 이면 E1 은 cannotJudge 가 있어야 한다 · 기존 코드 후보 · 다른 코드는 묻지 않는다",
+             got == [True, False, False, False], got)
+        dp = {"diff.patch": PATCH}
+        got = [exc(ex(**plain), {"file": f, "line_range": n}, dp, "F-1256") for f, n in (("src/New.swift", "1-2"), ("src/a.swift", "11"), ("src/a.swift", "10"), ("src/Far.swift", "1"))]
+        got.append(exc(ex(**plain, cannotJudge=CJ), {"file": "src/New.swift", "line_range": "1"}, dp, "F-1256"))
+        case("f1256-added-line-e1-needs-reason — 새 파일 · 더한 줄 위 후보의 E1 은 cannotJudge 가 있어야 한다 · 문맥 줄 · diff 밖 후보는 묻지 않는다",
+             got == [True, True, False, False, False], got)
+        sc = {"claimed": "iOS 17 앱 경로", "measured": "iOS 26.4 시뮬레이터 프로브"}
+        e8 = lambda **kw: ex(code="E8", reason="동작이 같다", **kw)   # noqa: E731
+        got = [exc(x, tag="F-1090") for x in (e8(refute="프로브 로그에서 차이 없음"), e8(refute="프로브 로그", scope=sc), e8(refute="프로브 로그", scope=dict(sc, covers=False)),
+                                             e8(refute="프로브 로그", scope=dict(sc, measured="앱을 iOS 17 에서 돌림", covers=True)), e8(refute="src/a.swift:11 이 먼저 돈다"), e8(refute="프로브가 아니라 코드로 확인했다"),
+                                             ex(code="E1", reason="프로브로만 봤다"))]
+        case("f1090-e8-runtime-scope — 실행 실측으로 반박한 E8 은 주장 범위와 잰 범위를 나란히 적고 덮어야 한다(덮지 못하면 E1 · E2) · 코드 반박은 묻지 않는다",
+             got == [True, True, True, False, False, False, False], got)
+        ab = {"code": "E8", "reason": "끝에서 멈추는 이동 경로 0", "refute": "scrollTo(offset:) 호출이 모두 .zero"}
+        got = [exc(ex(**ab, **kw), tag="F-1162") for kw in ({}, {"scope": {"forms": ["scrollTo(offset:"]}}, {"scope": {"forms": ["scrollTo(offset:"], "overloads": 2}},
+                                                           {"scope": {"forms": ["scrollTo(offset:", "scrollTo(id:"], "overloads": 2}},
+                                                           {"scope": {"forms": ["scrollTo(offset:", " "], "overloads": 2}}, {"scope": {"forms": [{"a": 1}], "overloads": 1}})]
+        got.insert(0, exc(ex(code="E8", reason="동작이 같다", refute="호출처가 없습니다"), tag="F-1162"))
+        got += [exc(ex(code="E8", reason="동작이 같다", refute="호출 없어도 초기값이 같다"), tag="F-1162"), exc(ex(code="E3", reason="호출 0"), tag="F-1162"), exc(ex(code="E8", reason="앞에서 막는다", refute="guard 가 있다"), tag="F-1162"),
+                exc(ex(**ab), {"scope": {"forms": ["scrollTo("], "overloads": 1}}, tag="F-1162")]
+        case("f1162-absence-forms-cover-overloads — 없음을 근거로 든 E1 · E8 은 검색한 꼴과 같은 이름 형제 수를 적고 꼴이 형제보다 적으면 위반 · 다른 근거 · 원본 "
+             "관찰이 든 scope 는 통과 · 빈 꼴은 세지 않고 '없어도' 는 부재 주장이 아니다", got == [True] * 4 + [False, True, True] + [False] * 4, got)
+        # 카드 쪽 — 범위 WARN
+        w = lambda tag, trees=None, **kw: any(tag in x for x in run(mi(**kw), trees=trees)[2])   # noqa: E731
+        got = [w("F-1125", refute="그 소비자는 UIKit 으로 떼는 경로라 해당 없음"), w("F-1125", refute="그 소비자는 UIKit 으로 떼는 경로라 해당 없음", measure="소비자 3:3 — `git grep .skeleton(`"),
+               w("F-1125", refute="반박 실패 — 호출 1곳")]
+        case("f1125-consumer-premise-count — '그 소비자는 해당 없음' 전제에 호출처 N:M(전수 : 추적)이 없으면 WARN · 세었거나 그 전제가 없으면 조용하다",
+             got == [True, False, False], got)
+        st = {"kind": "structure", "repro": None}
+        got = [w("F-1166", **st, measure="폭 0 시작 0 : 3 — base/Packages/Band 를 grep"), w("F-1166", **st, measure="폭 0 시작 1 : 4 — `git grep '= 0' 0123456 -- Packages/Band`"),
+               w("F-1166", **st, measure="4 : 1 — head/ 전수"), w("F-1166", **st, measure="1:4 전수", conventionBasis={"note": "base/src 에 0파일"}),
+               w("F-1166", **st, measure="1 : 4 — head `git grep x` · base/ 에 0파일")]
+        case("f1166-base-count-on-partial-copy — base 항을 바뀐 파일만 든 base/ 사본으로 세면 WARN(measure · conventionBasis) · base 커밋을 git grep 으로 세면 조용하다(head 항만 센 것은 아니다)",
+             got == [True, False, False, True, True], got)
+        table = ("# 호출\n\n## 호출\n\n| Declaration (file:line) | Caller (file:line) | Layer |\n|---|---|---|\n"
+                 "| `Mapper.pickItems(_:)` (src/Mapper.swift:3) | src/ItemDetail/DetailInteractor.swift:10 | App |\n"
+                 "| `Mapper.basicItem(_:)` (src/Mapper.swift:9) | src/Search/CallerScreen.swift:7 | App |\n\n## 구현\n\n| `Mapper` | src/Home/HomeMapper.swift |\n")
+        ca = {"evidence/caller-analysis.md": table}
+        site = {"sites": [{"path": "src/Mapper.swift", "start": 3, "end": 3}]}
+        got = [w("F-1184", ca, **site, what="pickItems 규칙이 상세 · 검색의 목록에서 바뀐다"), w("F-1184", ca, **site, what="pickItems 규칙이 상세의 목록에서 바뀐다"),
+               w("F-1184", ca, **site, what="basicItem 이 검색 결과에서 바뀐다"), w("F-1184", ca, **site, what="매퍼 전체가 홈에서 바뀐다"),
+               w("F-1184", None, **site, what="pickItems 이 검색에서 바뀐다"), w("F-1184", ca, **site, what="검색해 보니 값이 다르다"),
+               w("F-1184", ca, sites=[{"path": "src/Other.swift", "start": 1, "end": 1}], what="규칙이 검색에서 바뀐다")]
+        case("f1184-screen-named-without-caller — 카드의 화면 이름이 그 함수의 `## 호출` 행에 없으면 WARN(다른 절 · 다른 함수의 행으로 채우지 않는다) · 행이 있는 화면 · "
+             "표 없음 · 동사는 조용하다 · 표에 그 파일의 행이 하나도 없으면 WARN", got == [True, False, False, True, False, False, True], got)
+        vf = {"evidence/probe.log": "height=132.5\ncount 48\n", "diff.patch": PATCH + "+let gap = 77\n"}
+        val = "높이가 132.5 에서 48 로 줄고 여백은 77 입니다. 확인 부탁드립니다."
+        vs = [{"token": "132.5", "kind": "measured", "file": "evidence/probe.log"}, {"token": "48", "kind": "measured", "file": "evidence/probe.log"}, {"token": "77", "kind": "diff"}]
+        got = [w("F-1243", vf, comment=val), w("F-1243", vf, comment=val, valueSources=vs), w("F-1243", vf, comment=val.replace("48", "84"), valueSources=[*vs, dict(vs[1], token="84")]),
+               w("F-1243", vf, comment=val, valueSources=vs[:2] + [{"token": "77", "kind": "measured", "file": "evidence/none.log"}]),
+               w("F-1243", vf, comment="iOS 26.4 · 27.2 의 `src/a.swift:120` 에서 3곳이 바뀝니다. 확인 부탁드립니다."),
+               w("F-1243", vf, comment="높이가 48pt 로 줄어듭니다. 확인 부탁드립니다."), w("F-1243", vf, comment="높이가 48pt 로 줄어듭니다. 확인 부탁드립니다.", valueSources=vs[1:2]),
+               w("F-1243", vf, comment="높이가 48pt 로 줄어듭니다. 확인 부탁드립니다.", valueSources=[dict(vs[1], file="review.json")])]
+        case("f1243-card-values-traced — 카드 수치는 출처 칸이 있고 그 파일에 실제로 있어야 한다(없으면 WARN) · 버전 · 줄 인용 · 한 자리 수는 묻지 않는다 · 단위가 붙어도 값이고 리뷰 문서 자신은 출처가 아니다",
+             got == [True, False, True, True, False, True, False, True], got)
+        # 스레드 시점 — 파일 시각이 아니라 산출물 안 시각
+        pin = {render_review.PRETHREAD: {"prethread": {"pinnedAt": "2026-01-01T10:00:00Z"}}}
+
+        def thr(tag, pre=pin, review=BASE, fail=None, warn=False, **doc):
+            r = run(review, extra=pre, threads=dict({"status": "ok", "comments": []}, **doc), trees={REFETCH_FAILED: json.dumps(fail)} if fail else None)
+            return any(tag in b for b in r[2 if warn else 1])
+        got = [thr("F-1243", fetchedAt="2026-01-01T09:59:59Z"), thr("F-1243"), any("F-1243" in b for b in run(BASE, extra=pin)[1]), thr("F-1243", fetchedAt="2026-01-01T10:20:00Z"),
+               thr("F-1243", pre={render_review.PRETHREAD: {"prethread": {}}}), thr("F-1243", review=mod(target={"kind": "branch", "ref": "x", "sha": SHA}))]
+        case("f1243-threads-refetched-after-pin — 첫 병합 뒤에 다시 받은 스레드가 아니면 위반(시각 없음 · 파일 없음도) · 시각 없는 옛 병합본 · 브랜치 대상은 묻지 않는다",
+             got == [True, True, True, False, False, False], got)
+        late = {"fetchedAt": "2026-01-01T10:20:00Z"}
+        old_, tried = {"fetchedAt": "2026-01-01T09:00:00Z"}, {"at": "2026-01-01T10:20:00Z", "reason": "gh 인증 없음"}
+        got = [(thr("F-1243", **kw), thr("F-1243", warn=True, **kw)) for kw in (dict(old_, fail=tried), dict(late, status="unavailable", reason="gh 실패"),
+                                                                                dict(old_, status="unavailable"), dict(old_, fail=dict(tried, at="2026-01-01T09:30:00Z")))]
+        case("f1243-refetch-failure-recorded — 첫 병합 뒤에 다시 받으려다 실패한 기록이 있으면 막지 않고 WARN 이다 · 받지 못한 파일의 새 시각을 받은 것으로 읽지 않는다 · 옛 실패 기록은 "
+             "근거가 아니다", got == [(False, True), (False, True), (True, False), (True, False)], got)
+        got = [thr("F-1257", **late, headRefOid="f" * 40), thr("F-1257", **late, headRefOid=SHA + "0" * 26), thr("F-1257", **late),
+               thr("F-1257", pre=None, review=mod(target={"ref": "pr-1", "sha": SHA}), headRefOid="f" * 40), thr("F-1257", warn=True, **late, headRefOid=None)]
+        case("f1257-head-moved — 다시 받은 스레드의 PR 머리가 리뷰 대상과 다르면 위반(첫 병합 시각 · kind 가 없어도) · 같거나 머리 칸이 없으면 조용하고 빈 머리는 WARN",
+             got == [True, False, False, True, True], got)
+        # 카드를 부른 문장 · 전제 처분 · 참조 · 판정 근거
+        cid = "A1"
+        old = comment_sha({"comment": "옛 문안입니다. 확인 부탁드립니다."})
+        nowsha = comment_sha(ISSUE)
+
+        def cite(reason, cites=None, **kw):
+            r = run(mod(excluded=[BASE["excluded"][0], dict(BASE["excluded"][1], reason=reason, **({"cites": cites} if cites else {}))], **kw))
+            return any("F-1161" in b for b in r[1]), any("F-1161" in x for x in r[2])
+        got = [cite("SDK 가정 — A1 이 이 부분을 묻는다", {cid: old}), cite("SDK 가정 — A1 이 이 부분을 묻는다"), cite("SDK 가정 — A1 이 이 부분을 묻는다", {cid: nowsha}),
+               cite("SDK 가정 — BA1 · A11 은 다른 말"), cite("SDK 가정"),
+               cite("SDK 가정 — A1이 이 부분을 묻는다")]
+        case("f1161-cited-card-changed — 카드를 부른 제외 사유는 그 카드 문안 해시를 적고, 문안이 바뀌면 위반 · 해시가 없으면 WARN · 부르지 않으면 조용하다",
+             got == [(True, False), (False, True)] + [(False, False)] * 3 + [(False, True)], got)
+        ask = {"id": "Q9", "kind": "intent-question", "comment": "의도가 X 인지 여쭙습니다"}
+        pmc = lambda **kw: any("F-1123" in b for b in run(mod(issues=[ISSUE, ask], premiseChecks=[P1, dict({k: v for k, v in P2.items() if k not in ("disposition", "why")}, **kw)]), merged=MP)[1])   # noqa: E731
+        got = [pmc(), pmc(disposition="question"), pmc(disposition="question", card="A9"), pmc(disposition="local"), pmc(disposition="question", card="A1"), pmc(disposition="question", card="Q9"),
+               pmc(disposition="local", why="결론에 쓰지 않았다"), pmc(how="measured")]
+        case("f1123-unmeasured-premise-disposed — 재지 못한 전제는 질문 카드(결함 카드는 아니다) 또는 로컬에만 두는 사유로 처분해야 한다 · 잰 전제는 묻지 않는다",
+             got == [True] * 5 + [False] * 3, got)
+        spaced = run(mod(premiseChecks=[dict(P1, claim=P1["claim"] + " "), P2]), merged=MP)
+        case("f1085-premise-key-shared — 주장 끝 공백은 짝을 가르지 않는다(렌더러와 같은 열쇠)", not any("F-763" in b for b in spaced[1]), spaced[1])
+        rk2 = {"risk.json": {"risk": 0, "plugin_refs": {"UI Guide": ["layout", "state"]}}}
+        rd_ = lambda **kw: any("F-1306" in b or "F-520" in b for b in run(mod(pluginRefsRead=[dict({"plugin": "UI Guide"}, **kw)]), extra=rk2)[1])   # noqa: E731
+        got = [rd_(refs=["layout"]), rd_(refs=["layout"], skipped={"state": " "}), rd_(refs=["layout"], skipped={"state": "상태 줄은 이름만 바뀌었다"}), rd_(refs=["layout", "state"]),
+               rd_(refs=[], skipped={"layout": "배치 변경 없음", "state": "상태 줄은 이름만 바뀌었다"})]
+        case("f1306-each-plugin-ref-read-or-skipped — 플러그인의 참조 이름마다 읽음 또는 안 읽은 사유가 있어야 한다(전부 건너뛰어도 사유가 있으면 된다)", got == [True, True, False, False, False], got)
+        gm = dict(MERGED, candidates=[dict(c, origin="regression") if c["id"] == "gpt:G1" else c for c in MERGED["candidates"]])
+
+        def card(merged=gm, trees=None, cands=("merged.json",), **kw):
+            base_ = dict(ISSUE, id="G1", covers=["gpt:G1"], severity="minor")
+            rv = mod(issues=[ISSUE, patch(base_, kw)], excluded=BASE["excluded"][:1], candidates=list(cands))
+            return any("F-1164" in b for b in run(rv, merged=merged, trees=trees)[1])
+        syn = {"synthesized-issues.json": json.dumps({"issues": [{"id": "G1", "severity": "minor"}]})}
+        onadd = dict(gm, candidates=[dict(c, file="src/New.swift", line_range="1") if c["id"] == "gpt:G1" else c for c in gm["candidates"]])
+        reach = {"how": "reach", "note": "지금 쓰는 곳 0"}
+        got = [card(), card(judgedBy={"how": "legacy"}), card(judgedBy={"how": "reach", "note": "지금 쓰는 곳 0"}), card(judgedBy={"how": "legacy", "note": "옛 화면은 비우지 않았다"}),
+               card(severity="suggestion", origin="improvement"), any("F-1164" in b for b in run(mi(covers=["claude:C1", "gpt:G1"]), merged=gm)[1]),
+               card(cands=("merged.json", "synthesized-issues.json"), trees=syn), card(merged=onadd, trees=dp, origin="improvement", judgedBy=reach),
+               card(merged=onadd, origin="improvement", judgedBy=reach)]
+        case("f1164-gpt-severity-carried — GPT 만 찾은 후보의 severity · origin 을 그대로 옮기면 판정 근거가 있어야 하고 regression 의 근거로 도달은 못 쓴다 · Lead 가 "
+             "다시 매긴 카드 · 둘 다 찾은 카드는 묻지 않는다 · 종합본 행이 섞여도 묻고, 더한 줄 위 카드도 도달을 못 쓴다", got == [True, True, True, False, False, False, True, True, False], got)
+        two = dict(MERGED, candidates=[dict(c, limits=[{"kind": "premise-island", "note": c["id"]}]) if c["id"] != "claude:C2" else c for c in MERGED["candidates"]])
+        pcs = {"how": "measured", "note": "순서 로그로 쟀다"}
+        grp = lambda **pc: run(patch(mi(covers=["claude:C1", "gpt:G1"], premiseCheck=dict(pcs, **pc)), {"excluded": BASE["excluded"][:1]}), merged=two)   # noqa: E731
+        got = [any("F-1164" in b for b in grp(**kw)[1]) for kw in ({}, {"of": ["claude:C1"]}, {"of": ["claude:C1", "gpt:G1"]})]
+        case("f1164-covers-premise-differs — 전제가 다른 후보를 covers 로 묶으면 premiseCheck.of 가 한정 후보를 모두 적어야 한다(owner 전제만 잰 기록은 아니다)",
+             got == [True, True, False], got)
+        # 처분 없는 파일
+        body = lambda f, n: f"diff --git a/{f} b/{f}\nnew file mode 100644\n--- /dev/null\n+++ b/{f}\n@@ -0,0 +1,{n} @@\n" + "+x\n" * n   # noqa: E731
+        big = {"diff.patch": body("src/Footer.swift", 78) + body("src/Small.swift", 5) + body("src/a.swift", 60) + body("App.xcodeproj/project.pbxproj", 90)}
+        fd = {"path": "src/Footer.swift", "status": "seen", "note": "봤음 · 발견 없음"}
+        rs = [run(BASE, trees=big), run(mod(fileDispositions=[fd]), trees=big), run(mod(fileDispositions=[dict(fd, note="")]), trees=big)]
+        got = [r[3].get("undisposed") for r in rs]
+        case("f1258-undisposed-file — 40줄 넘게 더했는데 카드 · 관찰 · 처분이 없는 파일을 짚는다(작은 파일 · 생성 파일 · 카드가 있는 파일은 아니다) · 처분 한 줄이면 조용하고 "
+             "사유 없는 처분은 위반", got[0] == [("src/Footer.swift", 78)] and any("F-1258" in x for x in rs[0][2]) and got[1] == [] and rs[1][0] == OK
+             and any("F-1258" in b for b in rs[2][1]), (got, rs[2][1]))
+        # 대안 문구
+        def sug(tag, text, files=None, at=(2, "independent"), warn=False, **kw):
+            i = {"suggestion": text}
+            r = run(**ctx(*at, issue=dict(i, suggestionVerdict={**SV, "by": "lead", "suggestionSha": suggestion_sha(dict(ISSUE, **i)), **kw}), files=files))
+            return any(tag in b for b in r[2 if warn else 1])
+        solo = (1, "none")   # 다른 모델이 없는 기본 실행 — Lead 의 자기 기록은 그래도 묻는다
+        code = "곡선 값은 `static let curve = 1` 로 한 번만 만든다"
+        got = [sug("F-1124", code), sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift", "rc": 1}), sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift"}),
+               sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift", "rc": 0}), sug("F-1124", code, by="swarm"), sug("F-1124", code, verdict="unverifiable"),
+               sug("F-1124", "`rollStep` 을 한 번만 부른다"), sug("F-1124", code, at=solo), sug("F-1124", "`view.layer.cornerRadius = 8` 로 맞춘다"),
+               sug("F-1124", "`.task(id: x) { reload() }` 로 옮긴다"), sug("F-1124", "`a.b == c` 를 본다"), sug("F-1124", "```suggestion\nlet a = 1\n```"), sug("F-1124", "```json\nlet a = 1\n```"),
+               sug("F-1124", "`guard` 로 먼저 나간다"), sug("F-1124", "`@MainActor` 를 붙인다")]
+        case("f1124-lead-swift-alternative-typechecked — Lead 가 확인한 Swift 대안은 타입 검사 rc 0 이 있어야 한다 · 다른 판정자 · 못 돌림 · 이름만 적은 제안은 묻지 않는다",
+             got == [True, True, True, False, False, False, False, True, True, True, False, True, False, False, False], got)
+        hd = {"head/src/a.swift": "func rollStep() {}\nlet items = load()\n"}
+        dr = {"rule": "로드는 한 번만 부른다", "reason": "두 번이면 목록이 깜빡인다", "stillValid": "src/a.swift:2"}
+        got = [sug("F-1304", "주석 문구를 '한 번만 부른다' 로 바꾼다", files=hd), sug("F-1304", "주석 문구를 바꾼다", files=hd, docRule=dict(dr, reason="")),
+               sug("F-1304", "주석 문구를 바꾼다", files=hd, docRule=dict(dr, stillValid="지금도 맞다")), sug("F-1304", "주석 문구를 바꾼다", files=hd, docRule=dict(dr, stillValid="src/a.swift:90")),
+               sug("F-1304", "설명을 줄인다\n```\n/// 목록을 읽는다\n```", files=hd),
+               sug("F-1304", "주석 문구를 바꾼다", files=hd, at=solo),
+               sug("F-1304", "주석 문구를 바꾼다", files=hd, docRule=dr), sug("F-1304", "guard 를 앞에 둔다", files=hd),
+               sug("F-1304", "주석 처리된 옛 코드를 지운다", files=hd), sug("F-1304", "서버 문서대로 키를 바꾼다", files=hd),
+               sug("F-1304", "설명을 붙인다\n```\n/// 목록을 읽는다\n```", files=hd, docRule={"na": "새 주석이라 바꾸기 전 문장이 없다"})]
+        case("f1304-doc-wording-rule-and-reason — 주석 문구를 바꾸는 대안은 규칙 · 이유 · 규칙이 아직 유효한 코드 줄(실재하는 줄)을 적는다 · 코드 대안 · 바꿀 문장이 "
+             "없다고 적은 대안은 묻지 않는다", got == [True] * 6 + [False] * 5, got)
+        got = [sug("F-1304", "주석 문구를 바꾼다", files=hd, warn=True, docRule=d) for d in (dict(dr, stillValid="src/None.swift:1"), {"na": "새 주석이다"}, dr)]
+        case("f1304-unread-line-warns — 읽지 못한 stillValid 줄과 na 선언은 WARN 으로 드러난다", got == [True, True, False], got)
+        got = [sug("F-1253", "지운 주석을 되살린다", files=hd), sug("F-1253", "지운 주석을 되살린다", files=hd, docRule=dict(dr, stillValid="https://example.com/doc")),
+               sug("F-1253", "지운 주석을 되살린다", files=hd, docRule=dr), sug("F-1253", "주석을 새로 적는다", files=hd)]
+        case("f1253-restored-comment-rechecked — 지운 주석을 되살리는 대안은 그 주장을 지금 코드 줄 · 외부 문서로 다시 확인한 곳을 적는다", got == [True, False, False, False], got)
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

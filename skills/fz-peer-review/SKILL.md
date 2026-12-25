@@ -60,6 +60,7 @@ metadata:
 | `--explain --deep` | 기본 | `--deep` |
 | `--deep --explain --deep` | 깊은 실행 | `--deep` |
 | `--deep` (explain 없음) | 깊은 실행 | 해설 없음 |
+| `effort <값>` (깊이 인자가 아니다 — 워커 effort · F-1250) | 기본 | 해설 없음 |
 
 ## Prerequisites
 
@@ -219,7 +220,7 @@ GOOD: 1,500줄 PR → 기본(Lead + 다른 눈 · 구조 신호면 구조 눈 �
 ### 기본 — Lead 와 다른 눈
 - `modules/peer-review-tiers.md` § 기본 절차로 간다 + 다른 눈 — GPT 독립 첫 패스(아래 절) 또는 새 Claude 눈. Gate 0 과 Workflow 시퀀스는 깊은 실행의 것이라 건너뛴다.
 - lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(행마다 Gate 4.9 `[관례 이탈]` · F-516) · risk.json `plugin_refs` 가 가리키는 `modules/plugin-refs.md` 항목(F-520)을 읽는다 — 읽지 않고 쓴 발견은 구조 축 · 형제 관례 · 플러그인 참조를 빠뜨린다
-- ⊕ **Lead 기각 관찰**(기본 실행 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` · `axisCoverage[{axis, status, note}]`(craft 6축 + §3 A~E) 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `curate/existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. GPT 를 못 썼어도 아래 § GPT 독립 첫 패스의 병합 줄을 `--gpt` 대신 `--gpt-unavailable` 로 부른다. 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
+- ⊕ **Lead 기각 관찰**(기본 실행 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` · `axisCoverage[{axis, status, note}]`(craft 6축 + §3 A~E) · 확인하지 못하고 기댄 전제 `unverifiedPremises[{claim, why, howToMeasure}]` 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `curate/existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). "범위가 같다" · "~뿐이다" · 두 경로가 같다 · 프로브로 봤다로 기각하면 `scope{…}` 에 센 수 · 진입점 · 잰 대상을 적는다 — 없으면 병합기가 거부하고 칸 이름을 알려 준다(못 재면 기각하지 않고 질문으로 올린다). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. GPT 를 못 썼어도 아래 § GPT 독립 첫 패스의 병합 줄을 `--gpt` 대신 `--gpt-unavailable` 로 부른다. 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
 
 ### Orchestrator Bias 방지 규칙 (InputHygiene 계약)
 
@@ -280,7 +281,7 @@ Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠
 |--------|------|------------|
 | regression | severity 유지 (PR이 만든 문제) | — |
 | pre-existing | severity cap → suggestion | `[기존 동작 동일]` |
-| improvement | **cap 없음** — 에이전트 판정 유지. `raw`(에이전트)와 `adj`(보정 후)를 **병기**하고 ⛔ **non-blocking**(verdict를 막지 않음) | `[개선 제안]` |
+| improvement | **cap 없음** — 에이전트 판정 유지. 보정한 값은 `severity`, 에이전트가 매긴 값은 `severity_lens` 에 **병기**하고 ⛔ **non-blocking**(verdict를 막지 않음) | `[개선 제안]` |
 | 미지정 | base-behavior.md 교차 확인 후 Orchestrator 직접 판정 | — |
 
 핵심 원칙: **PR 리뷰는 PR이 만든 변화를 평가한다.**
@@ -335,7 +336,7 @@ ${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+검증 �
 ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리 포인트
 ```
 
-⛔ **저장 직후 계약 검사** (F-530 — 생산자 두 모양 · 0건 완결 증거): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_synthesized.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1(별칭 충돌 · id 없음 · 모르는 severity)이면 고쳐 다시 저장한다. exit 2 는 통과가 아니다 — 0건이면 병합본의 `inputs`(다른 눈 완료 · 입력 0 · 근거 대조)와 `summary`(후보 0→0)가 있어야 한다. 후보를 손으로 뺀 0건은 0건이 아니라 Curate 의 `excluded` 처분 대상이다.
+⛔ **저장 직후 계약 검사** (F-530 — 생산자 두 모양 · 0건 완결 증거): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_synthesized.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1(별칭 충돌 · id 없음 · 모르는 severity · Votes 2/2 인데 `merged.json` 귀속은 한쪽)이면 고쳐 다시 저장한다. exit 2 는 통과가 아니다 — 0건이면 병합본의 `inputs`(다른 눈 완료 · 입력 0 · 근거 대조)와 `summary`(후보 0→0)가 있어야 한다. 후보를 손으로 뺀 0건은 0건이 아니라 Curate 의 `excluded` 처분 대상이다.
 
 ⛔ **저장 직후 Gate 4.7-S 를 기계로 돌린다** (F-285): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_symptom_anchor.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1 이면 그 id 를 `suggestion` 으로 강등하거나 두 칸을 채운다. ⛔ exit 2 는 통과가 아니다(판정 불가). ⛔ `evidence_trace` 가 충실한 것은 통과 근거가 **아니다**.
 
@@ -349,14 +350,14 @@ ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리 포인트
 > `--no-render` 는 `--no-curate` 를 강제한다 — 손으로 쓴 리포트 머리 줄에 `curate=off(no-render)` 를 남겨 건너뛴 사실이 보이게 한다.
 > 계약 정본: `scripts/check_comment_worthy.py` 머리말(카드 필드 · E1~E8 · 커버리지 · covers) · 칸 · 형식 세부(swarm 브리프 · 교차 판정 프롬프트 · 판정 칸 · review.json 머리 · 판정 한계 칸): `modules/peer-review-curate.md` · 어조: `modules/team-facing-writing.md`
 
-1. **카드** — 후보(`${WORK_DIR}/merged.json` 의 `candidates[]` ∪ `synthesized-issues.json` 의 이슈)마다 카드 1장: 카드 id(후보 id) · 한 줄 주장 · 근거(`path:line@<target.sha 접두>`) · kind(bug · structure · quality · intent-question) · 재현 상태 · 같은 path ±3줄의 기존 스레드(`curate/existing-threads.json` — 먼저 gather.sh `--threads-only` 로 다시 받는다 · F-910) · 근거 hold 후보는 병합본 후보의 `holdReason`(집계 `summary.holdReasons` · 벗기지 못한 절대 경로 수 `summary.pathWarnings` — 뜻은 `scripts/review_merge.py` 머리말)을 읽고 그 사유를 재검증에서 푼다
+1. **카드** — 후보(`${WORK_DIR}/merged.json` 의 `candidates[]` ∪ `synthesized-issues.json` 의 이슈)마다 카드 1장: 카드 id(후보 id) · 한 줄 주장 · 근거(`path:line@<target.sha 접두>`) · kind(bug · structure · quality · intent-question) · 재현 상태 · 같은 path ±3줄의 기존 스레드(`curate/existing-threads.json` — 첫 카드보다 먼저 gather.sh `--threads-only` 로 다시 받는다 — 첫 병합보다 먼저 받은 스레드나 옮겨진 PR 머리는 검사기가 거부한다 · F-910) · 근거 hold 후보는 병합본 후보의 `holdReason`(집계 `summary.holdReasons` · 벗기지 못한 절대 경로 수 `summary.pathWarnings` — 뜻은 `scripts/review_merge.py` 머리말)을 읽고 그 사유를 재검증에서 푼다
 2. **재검증** — 카드마다 반박을 시도한다
    - 기본: Lead 가 카드를 하나씩 반박해 보고 결과를 `refute` 에 적는다(Lead 카드)
    - 깊은 실행: 새 맥락 검증자 — `workflows/swarm.js` 를 `agentType: 'fz:review-counter'` 로 부른다(조각 · 브리프 · method · 반환 뒤 심볼 도구 점검 — 공용 읽기 전용 swarm 절: `modules/peer-review-curate.md` § 1). ⛔ 반환 JSON 은 고치지 않고 `${WORK_DIR}/curate/swarm-<n>.json` 에 저장하고 review.json `curate.swarmFiles` 에 그 경로(WORK_DIR 상대)를 적는다 — 검사기는 이 목록 파일의 대상 sha 행만 센다(F-764)
-   - 교차 모델 판정(GPT 독립 패스 — 기본 · F-764 · 두 깊이 모두): include 후보 카드 중 GPT 가 찾지 않은 카드를 `gpt-call.sh peer-da --cd {pr-tree.txt 경로} --out "${WORK_DIR}/gpt-crossmodel-result.json" --prompt-file …` **1회**로 묶어 보낸다 — `gpt-choice.sh decide` 먼저 · 대상 카드 · 프롬프트 · skip 때 기록 · 결과 칸 `crossModel` 은 `modules/peer-review-curate.md` § 2. challenge · reverse · abstain 은 Lead 가 코드 근거로 처분해 `disposition` 에 적는다
+   - 교차 모델 판정(GPT 독립 패스 — 기본 · F-764 · 두 깊이 모두): include 후보 카드 중 GPT 가 찾지 않은 카드를 `gpt-call.sh peer-da --cd {pr-tree.txt 경로} --out "${WORK_DIR}/gpt-crossmodel-result.json" --prompt-file … > "${WORK_DIR}/gpt-crossmodel.wrapper.log" 2>&1` **1회**로 묶어 보낸다 — `gpt-choice.sh decide` 먼저 · 대상 카드 · 프롬프트 · skip 때 기록 · 결과 칸 `crossModel` 은 `modules/peer-review-curate.md` § 2. challenge · reverse · abstain 은 Lead 가 코드 근거로 처분해 `disposition` 에 적는다
    - ⛔ Lead 는 **카드 id 집합 = findings 의 id 집합**인지 대조한다 — 누락 · BLOCKED · 예산 부족 카드는 코멘트로 두지 않고 ③ 질문 또는 excluded(E1)로 보낸다. `refute` 칸에 swarm run id 를 인용한다
-3. **판정** — 카드마다 코멘트 또는 제외. 코멘트는 review.json `issues[]`, 제외는 `excluded[]`(`{id, what, code, reason}`) — 칸 목록과 붙는 조건(`premiseCheck` · `targetFit` · `conventionBasis` · `suggestionVerdict` · `citeExpect` · `chain` · `severity_basis` · `base_quote` …)은 `modules/peer-review-curate.md` § 3. 같은 결함을 여러 후보가 말하면 `covers` 로 묶는다(한 후보는 소유자 하나) · 제외 코드 E1~E8 의 뜻은 검사기 머리말이 정본이다
-4. **review.json 머리** — `target` · `meta.base_sha` · `candidates` · `gptPass` · `premiseChecks` · `runtimeAxes` · `pluginRefsRead` · `matrix` · `strengthGaps` · 깊은 실행이면 `curate.swarmFiles` — 칸과 원천은 `modules/peer-review-curate.md` § 4
+3. **판정** — 카드마다 코멘트 또는 제외. 코멘트는 review.json `issues[]`, 제외는 `excluded[]`(`{id, what, code, reason}`) — 칸 목록과 붙는 조건(`premiseCheck` · `judgedBy` · `cannotJudge` · `scope` · `targetFit` · `conventionBasis` · `suggestionVerdict` · `citeExpect` · `chain` · `severity_basis` · `base_quote` …)은 `modules/peer-review-curate.md` § 3. 같은 결함을 여러 후보가 말하면 `covers` 로 묶는다(한 후보는 소유자 하나) · 제외 코드 E1~E8 의 뜻은 검사기 머리말이 정본이다
+4. **review.json 머리** — `target` · `meta.base_sha` · `candidates` · `gptPass` · `premiseChecks` · `runtimeAxes` · `pluginRefsRead` · `fileDispositions` · `matrix` · `strengthGaps` · 깊은 실행이면 `curate.swarmFiles` — 칸과 원천은 `modules/peer-review-curate.md` § 4
 5. **검사** — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_comment_worthy.py" "${WORK_DIR}/review.json"` 이 exit 0 이어야 Deliver 로 간다(렌더러가 `--require-curation` 으로 같은 검사를 한 번 더 한다). exit 1 은 고친다 · exit 2 는 판정 불가다(⛔ 통과 아님 — tier.txt · target · 후보 원본 · GPT 병합본을 확인한다)
 
 #### Gate Curate
@@ -439,4 +440,4 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff >2000줄→AskUserQuestion.
 
 ## Completion → Next
-`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues "<Gate>=<N>" …` 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).
+`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues 4.4=1 --gate-issues 4.5=0 --gate-issues 4.6=-`(플래그를 Gate 마다 반복한다) 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

@@ -180,6 +180,9 @@ TEST_PATH = re.compile(
     r"|(?:Tests?|Spec)\.(?:swift|kt|java|m|mm)$|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$")
 TEST_NAME = re.compile(r"(?:Tests?|Spec)\.(?:swift|kt|java|m|mm)$|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$")
 XCTEST_CLASS = re.compile(r"\b(?:class|struct)\s+(\w+)\s*:\s*(?:XCTest\.)?XCTestCase\b")
+# Swift Testing 스위트 — `@Suite` 가 붙은 선언(특성 줄이 끼어도) · 이름이 `…Tests` 인 선언. 한 파일에 스위트가 여럿이라 파일 이름 줄기로 대신하지 못한다(F-1080)
+SWIFT_SUITE = re.compile(r"@Suite\b(?:\"[^\"\n]*\"|(?!\b(?:struct|class|actor|enum)[ \t]+\w)[^\n\"])*(?:\n[ \t]*@(?:\"[^\"\n]*\"|(?!\b(?:struct|class|actor|enum)[ \t]+\w)[^\n\"])*)*\s*(?:[a-z@][\w()]*[ \t]+)*?(?:struct|class|actor|enum)[ \t]+(\w+)"
+                         r"|^[^\n/\"]*?\b(?:struct|class|actor|enum)[ \t]+(\w+Tests)\b", re.M)
 
 
 LOW_CONFIDENCE = {
@@ -259,7 +262,7 @@ def added_lines_by_file(diff_text):
             in_hunk = True
             # ⛔ hunk 단위 묶음 — 저신뢰 토큰의 **동반 판정**에 쓴다. 파일 단위로 보면
             #    파일 어딘가에 auth 가 있다는 이유로 무관한 hunk 의 session 이 성립한다.
-            cur_hunk = {"path": current, "added": [], "text": [line], "changed": False}   # text · changed — launch_surface 의 문맥 판정
+            cur_hunk = {"path": current, "added": [], "removed": [], "text": [line], "changed": False}   # text · changed — launch_surface 의 문맥 판정
             hunks.append(cur_hunk)
         elif in_hunk and current is not None:
             if cur_hunk is not None:
@@ -271,6 +274,8 @@ def added_lines_by_file(diff_text):
                     cur_hunk["added"].append(line[1:])
             elif line.startswith("-"):
                 removed[current].append(line[1:])
+                if cur_hunk is not None:
+                    cur_hunk["removed"].append(line[1:])
     return files, removed, hunks
 
 
@@ -594,14 +599,21 @@ def launch_surface(by_file, removed_by_file, hunks):
 
 
 def pr_tests(by_file, hunks):
-    """추가 행이 있는 테스트 파일 — [{path, suites}]. suites = 바뀐 hunk(추가 · 문맥 · 머리)의 XCTestCase 클래스 이름,
-    없으면 파일 이름이 테스트 꼴일 때 그 줄기(XCTest 관례상 클래스 이름 · pytest 모듈 이름), 그도 아니면 빈 목록(테스트 폴더의 보조 파일)."""
+    """추가 행이 있는 테스트 파일 — [{path, suites, existing?}]. suites = 추가 줄이 선언한 스위트 · existing = 같은 hunk 의 문맥 · 머리에 있던 선언
+    (있을 때만). 더한 선언이 없으면 suites 가 그 기존 선언이고, 선언이 하나도 안 보이면 파일 이름이 테스트 꼴일 때 그 줄기(XCTest 관례상
+    클래스 이름 · pytest 모듈 이름), 그도 아니면 빈 목록(테스트 폴더의 보조 파일)."""
+    def names(text):
+        return set(XCTEST_CLASS.findall(text)) | {a or b for a, b in SWIFT_SUITE.findall(text)}
     out = []
     for path in sorted(p for p, lines in by_file.items() if p and lines and TEST_PATH.search(p)):
-        names = sorted({n for h in hunks if h["path"] == path for n in XCTEST_CLASS.findall("\n".join(h["text"]))})
-        if not names and TEST_NAME.search(path):
-            names = [os.path.splitext(os.path.basename(path))[0]]
-        out.append({"path": path, "suites": names})
+        mine = [h for h in hunks if h["path"] == path]
+        added = set().union(*(names("\n".join(h["added"])) for h in mine))
+        gone = set().union(*(names("\n".join(h["removed"])) for h in mine))   # 지운(이름을 바꾼) 스위트는 돌릴 것이 없다
+        old = set().union(*(names("\n".join(h["text"])) for h in mine)) - added - gone
+        found = sorted(added or old)
+        if not found and TEST_NAME.search(path):
+            found = [os.path.splitext(os.path.basename(path))[0]]
+        out.append(dict({"path": path, "suites": found}, **({"existing": sorted(old)} if added and old else {})))
     return out
 
 

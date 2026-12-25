@@ -55,6 +55,7 @@
 #   existing-threads-unavailable    pulls/comments 응답이 없다(shim 거부) → gather exit 0 · status unavailable · GATHER-WARN · comments 0
 #   existing-threads-paginate       2페이지 · 겹친 id 1 → 평탄화 · id 로 중복 제거(3건)
 #   existing-threads-midpage-fail   첫 페이지만 내고 exit 1 → 부분 결과를 버린다(status unavailable · comments 0)
+#   f1257-refetch-reads-head        PR 머리가 옮겨진 뒤의 --threads-only → 파일의 headRefOid = 지금 머리 · 리뷰 대상과 다르다는 줄(같으면 0줄)
 #   threads-refresh-delta           gather 뒤 코멘트 1 · 진행 중 봇 요약(codex-review-state status running)이 붙는다 → --threads-only exit 0 ·
 #                                   existing-threads.json 만 바뀐다(코멘트 3 · fetchedAt · botRunning 1) · 새 코멘트 id 와 봇 진행 줄을 낸다 · diff.patch 그대로(F-910)
 #   f999-recollect-fail-keeps-bytes 재수집 응답이 없다 → --threads-only exit 4 · curate/existing-threads.json 바이트 그대로(F-910 · F-999)
@@ -109,7 +110,7 @@ expect_of() {
     base) echo "base-stale-local base-upstream-not-base-repo base-tracking-stale base-no-match-fallback base-prefixed-remote" ;;
     shim-fields) echo "shim-fields-real shim-fields-unknown shim-fields-absent shim-fields-gather" ;;
     freshness) echo "stale-in-surface stale-in-behavior head-mismatch-stops remote-rule-aligned head-refspec-forced" ;;
-    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta f999-recollect-replaces-ids f999-recollect-fail-keeps-bytes f999-threads-under-curate f997-repo-flag-both-calls f997-outside-cwd-threads-only f999-consumer-prefers-curate f999-consumer-legacy-fallback pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
+    threads) echo "existing-threads-ok existing-threads-unavailable existing-threads-paginate existing-threads-midpage-fail threads-refresh-delta f1257-refetch-reads-head f999-recollect-replaces-ids f999-recollect-fail-keeps-bytes f999-threads-under-curate f997-repo-flag-both-calls f997-outside-cwd-threads-only f999-consumer-prefers-curate f999-consumer-legacy-fallback pr-head-tree pr-tree-rerun-removes-old branch-head-tree tree-rules-ancestor" ;;
     ci) echo "ci-gather-unrun ci-gather-evidence-kept ci-gather-no-workflows ci-gather-gh-fail ci-branch-clears-stale ci-gather-ls-tree-fail rerun-clears-cross-results" ;;
   esac
 }
@@ -143,6 +144,7 @@ mkdir -p "$TMP/home" "$TMP/t" "$TMP/cells" || setup_fail "임시 하위 폴더 �
 for v in $(env | sed -n 's/^\(GH_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
 unset GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY \
       GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CEILING_DIRECTORIES
+PATH="$(dirname "$(python3 -c 'import sys;print(sys.executable)')"):$PATH"   # HOME 을 읽어 실물을 찾는 python3 대리 실행 파일이 아래 HOME 교체 뒤 깨지지 않게
 export HOME="$TMP/home" GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
        GIT_ALLOW_PROTOCOL=file TMPDIR="$TMP/t" PATH="$SHIM:$PATH"
 export GIT_AUTHOR_NAME=f GIT_AUTHOR_EMAIL=f@f.f GIT_COMMITTER_NAME=f GIT_COMMITTER_EMAIL=f@f.f \
@@ -659,6 +661,22 @@ PY
   else
     no "threads-refresh-delta: 재수집 · 차이 · 봇 진행" "exit $RC · $(th '[c["id"] for c in d["comments"]]') · bot $(th 'd.get("botRunning")') · $(head -3 "$D/out2" | tr '\n' '|') $(head -2 "$D/err2")"
   fi
+  # F-1257 — 재수집이 지금 PR 머리를 함께 받는다 · 리뷰 대상과 다르면 알린다(같으면 조용하다)
+  t_sha="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["sha"])' "$D/wd/target.json")"
+  same_head="$(th 'd["headRefOid"]')"; quiet=$(grep -c 'PR 머리가 옮겨졌다' "$D/out2")
+  python3 - "$D/pr.json" <<'PY' || setup_fail "f1257 pr.json 손질 실패"
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+d["headRefOid"] = "f" * 40
+json.dump(d, open(sys.argv[1], "w", encoding="utf-8"))
+PY
+  (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out2h" 2> "$D/err2h"
+  RC=$?
+  if [ "$RC" -eq 0 ] && [ "$same_head" = "$t_sha" ] && [ "$quiet" -eq 0 ] && [ "$(th 'd["headRefOid"]')" = "$(printf 'f%.0s' $(seq 40))" ] && grep -q "PR 머리가 옮겨졌다 — 리뷰 대상 ${t_sha:0:12} " "$D/out2h"; then
+    ok "f1257-refetch-reads-head: --threads-only 가 지금 PR 머리를 싣는다 · 리뷰 대상과 다르면 알리고 같으면 조용하다"
+  else
+    no "f1257-refetch-reads-head: 머리 대조" "exit $RC · 같은 머리 $same_head · 대상 $t_sha · $(th 'd.get("headRefOid")') · $(tail -2 "$D/out2h" | tr '\n' '|')"
+  fi
   # F-999(wave2 S17) — 재수집 응답이 옛 id 와 서로소여도 파일은 새 응답 그대로다(합치면 옛 11 · 12 · 13 이 남는다 — 위 셀은 상위집합이라 못 가린다)
   printf '%s\n' '[[{"id":21,"path":"f.txt","line":4,"user":{"login":"rev2"},"body":"b4"}]]' > "$D/$TH_SLUG.json"
   (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out2r" 2> "$D/err2r"
@@ -671,8 +689,9 @@ PY
   rm -f "$D/$TH_SLUG.json"; cp "$D/wd/curate/existing-threads.json" "$D/threads.before"
   (cd "$CL" && FZ_GH_SHIM_DIR="$D" FZ_GH_SHIM_PR="$N_U" bash "$GATHER" --work-dir "$D/wd" --target "$N_U" --threads-only) > "$D/out3" 2> "$D/err3"
   RC=$?
-  if [ "$RC" -eq 4 ] && cmp -s "$D/threads.before" "$D/wd/curate/existing-threads.json" && grep -q 'GATHER-FAIL(4): 스레드 재수집 실패' "$D/err3"; then
-    ok "f999-recollect-fail-keeps-bytes: 응답 없음 → exit 4 · curate/existing-threads.json 바이트 그대로"
+  if [ "$RC" -eq 4 ] && cmp -s "$D/threads.before" "$D/wd/curate/existing-threads.json" && grep -q 'GATHER-FAIL(4): 스레드 재수집 실패' "$D/err3" \
+     && python3 -c "import json,re,sys;d=json.load(open(sys.argv[1]));sys.exit(not (re.fullmatch(r'\d{4}-\d\d-\d\dT[\d:]{8}Z',d['at']) and d['reason']))" "$D/wd/curate/threads-refetch-failed.json"; then
+    ok "f999-recollect-fail-keeps-bytes: 응답 없음 → exit 4 · curate/existing-threads.json 바이트 그대로 · 실패 시각과 사유를 옆 파일에 남긴다(F-1243)"
   else
     no "f999-recollect-fail-keeps-bytes: exit 4 · 옛 파일 유지" "exit $RC · $(grep -m1 GATHER "$D/err3")"
   fi
@@ -688,7 +707,7 @@ PY
     no "f999-threads-under-curate: curate/ 에 쓰고 옛 자리 지움" "exit $RC · curate $(th '[c["id"] for c in d["comments"]]') · 옛 자리 $([ -e "$D/wd/existing-threads.json" ] && echo 남음 || echo 없음)"
   fi
   rq="--repo base-owner/base-repo"
-  if grep -qx "CALL pr view $N_U --json reviews,comments,latestReviews,reviewDecision $rq" "$D/gh-calls.log" \
+  if grep -qx "CALL pr view $N_U --json reviews,comments,latestReviews,reviewDecision,headRefOid $rq" "$D/gh-calls.log" \
      && grep -qx "CALL pr view $N_U --json statusCheckRollup,isCrossRepository $rq" "$D/gh-calls.log" && ! grep -q '^UNSUPPORTED' "$D/gh-calls.log"; then
     ok "f997-repo-flag-both-calls: gh pr view 두 호출(reviews · statusCheckRollup) 모두 $rq · 거부 0"
   else
@@ -840,11 +859,11 @@ PY
   fi
 
   cur_seed() { mkdir -p "$1/wd" && for f in gpt-crossmodel-result.json gpt-da-result.json; do printf '{"challenges":[]}\n' > "$1/wd/$f" && printf 's\n' > "$1/wd/$f.session"; done \
-    && printf 'keep\n' > "$1/wd/review.json"; }   # 앞 실행의 Curate 결과 + Lead 산출(남아야 한다)
+    && printf 'GATE-FAIL(12): x\n' > "$1/wd/gpt-crossmodel.wrapper.log" && printf 'keep\n' > "$1/wd/review.json"; }   # 앞 실행의 Curate 결과 + Lead 산출(남아야 한다)
   RUN_PR_HOOK=cur_seed; run_pr rerun-clears-cross-results "$N_U" 3 5; RUN_PR_HOOK=""
-  left=$(ls -A "$D/wd" 2>/dev/null | grep -E '^gpt-(crossmodel|da)-result' | tr '\n' ' ')
+  left=$(ls -A "$D/wd" 2>/dev/null | grep -E '^gpt-(crossmodel|da)[-.]' | tr '\n' ' ')
   if [ "$RC" -eq 0 ] && [ -z "$left" ] && [ "$(cat "$D/wd/review.json" 2>/dev/null)" = keep ]; then
-    ok "rerun-clears-cross-results: 재수집이 앞 실행 교차 판정 결과 · sidecar 를 치운다 · review.json 은 그대로 · exit 0"
+    ok "rerun-clears-cross-results: 재수집이 앞 실행 교차 판정 결과 · sidecar · 실패 로그를 치운다 · review.json 은 그대로 · exit 0"
   else
     no "rerun-clears-cross-results: 앞 실행 결과 정리" "exit $RC · 남음 [${left}] · review.json '$(cat "$D/wd/review.json" 2>/dev/null)'"
   fi

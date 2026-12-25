@@ -6,6 +6,7 @@
 #
 # 비교 키: risk · added_lines · files · removed_paths · categories · runtime_axes · doc_contract_deleted · plugin_refs ·
 #   convention_deviations · pr_tests — 셀의 expected 에 적힌 키만 본다. 셀 이름 폴더 `<셀>.head/` 가 있으면 `--head` 로 넘긴다(F-516 형제 대조).
+#   `f1080-*` 는 pr_tests 가 더한 스위트(suites)와 있던 스위트(existing)를 가르는지 본다(F-1080).
 #   셀의 `env`({이름: 값})는 그 셀의 risk_scan 실행에만 더한다(관점 축 프로젝트 토큰 env — F-083). 셀에 env 가 없으면 FZ_RISK_* 는 비운다.
 #   셀의 `convention_md_has`(문자열 목록)는 `--convention-md` 산출(렌즈가 읽는 evidence-convention.md)에 각 문자열이 있어야 한다(F-516).
 #   셀의 `detail_net`({카테고리: net_tokens})는 그 카테고리의 토큰별 순변화를 본다 — categories 만 보면 어느 갈래가 걸렸는지 모른다(F-083).

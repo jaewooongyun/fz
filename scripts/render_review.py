@@ -338,12 +338,19 @@ def head_lines(r: dict, plans: list, ctx: dict | None) -> list:
     return out
 
 
+GPT_FAIL_LINE = re.compile(r"(?m)^[ \t]*((?:GATE-FAIL|GPT-CALL-FAIL|INDEPENDENT[ -]FAIL)\((1[0-7])\)[^\n]*)")   # (줄, 코드) — 래퍼 · 정문 · 독립 런처가 찍은 실패 줄(10~17 — 18 은 미사용이라 실패가 아니다)
+
+
 def cross_lines(i: dict, ctx: dict | None = None) -> list:
-    """이슈 아래 교차 모델 판정 한 줄(F-764) — verdict · note · disposition. crossModel 이 없으면 빈 목록 · 게시 body 에는 싣지 않는다."""
+    """이슈 아래 교차 모델 판정 한 줄(F-764) — verdict · note · disposition. crossModel 이 없으면 빈 목록 · 게시 body 에는 싣지 않는다.
+    unavailable 인데 note 에 실패 줄이 있으면 '[GPT 실패 — exit N]' 으로 그린다 — 켰는데 실패한 것과 쓰지 않은 것을 섞지 않는다(F-1244)."""
     cm = i.get("crossModel")
     if not isinstance(cm, dict) or (ctx or {}).get("posted"):
         return []
     one = [str(cm.get(k) or "").strip().replace("\n", " ") for k in ("verdict", "note", "disposition")]
+    hit = GPT_FAIL_LINE.search(str(cm.get("note") or "")) if one[0] == "unavailable" else None
+    if hit:
+        one[0] = f"[GPT 실패 — exit {hit.group(2)}]"
     return [f"**교차 모델 판정** — {one[0]} · {one[1] or '—'}" + (f" · 처분: {one[2]}" if one[2] else ""), ""]
 
 
@@ -367,12 +374,24 @@ def alt_lines(i: dict) -> list:
     return out + ([""] + [f"**추천** — {i['recommended'].strip()}"] if i.get("recommended") else []) + [""]
 
 
+def premise_key(x: dict) -> tuple:
+    """렌즈 전제 한 줄의 열쇠 — Curate 검사기(premiseChecks 대조)와 이 렌더러가 같은 짝을 잇는다."""
+    return str(x.get("lens") or ""), str(x.get("claim") or "").strip()
+
+
 def premise_lines(r: dict) -> list:
-    """`## 재지 않은 전제` — 렌즈가 확인하지 않고 기댄 전제(F-448). 참 · 거짓에 따라 위 판정이 바뀐다."""
+    """`## 재지 않은 전제` — 렌즈가 확인하지 않고 기댄 전제(F-448). 참 · 거짓에 따라 위 판정이 바뀐다.
+    Curate 가 잰 전제(premiseChecks how measured · swarm — 짝은 검사기와 같은 (lens, claim))는 결과와 함께 따로 적는다(F-1085)."""
     ps = r.get("unverifiedPremises") or []
     if not ps:
         return []
-    out = [f"## 재지 않은 전제 {len(ps)}건", "", "판정이 기댔지만 코드로 확인하지 않은 전제다 — 참 · 거짓에 따라 위 판정이 바뀔 수 있다.", ""]
+    key = premise_key
+    done = {key(c): c for c in r.get("premiseChecks") or [] if isinstance(c, dict) and c.get("how") in ("measured", "swarm") and str(c.get("note") or "").strip()}
+    known, ps = [x for x in ps if key(x) in done], [x for x in ps if key(x) not in done]
+    out = [f"## 렌즈가 남긴 전제 — 리뷰에서 잰 것 {len(known)}건", ""] + [f"- {_cell(x['claim'])} — 쟀음 — {_cell(done[key(x)]['note'])}" for x in known] + [""] if known else []
+    if not ps:
+        return out
+    out += [f"## 재지 않은 전제 {len(ps)}건", "", "판정이 기댔지만 코드로 확인하지 않은 전제다 — 참 · 거짓에 따라 위 판정이 바뀔 수 있다.", ""]
     for x in ps:
         tail = [f"못 잰 이유: {_cell(x.get('why'))}" if x.get("why") else "", f"판별: {_cell(x.get('howToMeasure'))}" if x.get("howToMeasure") else "",
                 f"기댄 판정: {', '.join(map(str, x['affects']))}" if x.get("affects") else "", f"렌즈: {x['lens']}" if x.get("lens") else ""]
@@ -519,6 +538,9 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
     lines += ["", "## 기존 스레드 대조", "", info.get("thread_line") or "—", ""]
     if not posted:   # ⛔ 독립 발견 표는 fz 내부 측정이다 — 리포트(로컬)에만 두고 게시 body 에는 싣지 않는다(F-643 · 답글 초안과 같은 규칙)
         lines += ([info["bot_line"], ""] if info.get("bot_line") else []) + prethread_lines(info)   # 봇 진행 중 줄도 리포트에만(F-910)
+    if info.get("undisposed") and not posted:   # 카드도 관찰도 처분도 없는 파일 — 리뷰가 본 범위로 읽히지 않게 로컬 리포트에 남긴다(F-1258)
+        lines += [f"## 판정 안 한 파일 {len(info['undisposed'])}개", "", "바뀐 줄이 많은데 카드 · 관찰 · 처분이 없는 파일이다 — 본 것으로 세지 않는다.", ""]
+        lines += [f"- `{p}` (+{n})" for p, n in info["undisposed"]] + [""]
     if info.get("symbol_check"):   # 제안 코드 식별자를 대조하지 못했다 — 검증 통과로 읽히지 않게 리포트에 남긴다(F-063 리뷰)
         lines += ["## 제안 식별자 대조", "", info["symbol_check"], ""]
     replies = [x for x in ex if x.get("code") == "E5" and str(x.get("reply") or "").strip()]
@@ -753,34 +775,11 @@ def merged_fill(review: dict, base: Path) -> dict:
 
 
 def matrix_vote_warns(review: dict, docs: list) -> list:
-    """Confidence Matrix 의 Votes 가 2/2 인 행이 병합본 귀속(candidates[].attribution)으로 both 가 아니면 WARN(F-915 — 관찰 기각 · 대안만
-    겹친 것을 표로 셌다 · Tier 1 1/2 규칙은 `modules/peer-review-gates.md` § 9). 행 → 후보 = 행 낱말이 병합본 후보 id(접두 뗀 id 포함) ·
-    review 이슈 id(→ id · covers)와 같은 것. 관찰 후보는 그룹 밖이라 both 가 아니다 · 후보로 잇지 못한 행 · Votes 열이 없는 표는 묻지 않는다."""
-    if not isinstance(review.get("matrix"), str):
-        return []
-    attr, bare = {}, {}
-    for _, doc in docs:
-        for c in doc.get("candidates") or []:
-            if isinstance(c, dict) and c.get("id"):
-                attr[str(c["id"])] = c.get("attribution")
-                bare.setdefault(str(c["id"]).split(":")[-1], set()).add(str(c["id"]))
-    owns = {str(i.get("id")): {str(i.get("id"))} | {str(x) for x in i.get("covers") or []} for i in review.get("issues") or [] if isinstance(i, dict)}
-    out, col = [], None
-    for line in review["matrix"].splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.strip().startswith("|") else None
-        if cells is None:
-            col = None
-        elif col is None:
-            col = next((n for n, c in enumerate(cells) if c.lower() == "votes"), None)
-        elif col < len(cells) and re.match(r"2\s*/\s*2(?!\d)", cells[col]):
-            ids = set()
-            for tok in re.findall(r"[\w:.-]+", line):
-                ids |= {x for t in owns.get(tok, {tok}) for x in ({t} if t in attr else bare.get(t, set()))}
-            if ids and not any(attr[x] == "both" for x in ids):
-                got = ", ".join(f"{x} {attr[x] or '관찰(그룹 밖)'}" for x in sorted(ids))
-                out.append(f"Confidence Matrix 행 {line.strip()[:60]!r} 이 Votes 2/2 인데 병합본 귀속이 both 가 아니다({got}) — "
-                           "관찰 기각 · 대안만 겹친 것은 표가 아니다 · 1/2 로 적는다(F-915)")
-    return out
+    """Votes 2/2 인데 귀속이 both 가 아닌 행의 WARN 줄(F-915 — 관찰 기각 · 대안만 겹친 것을 표로 셌다 · 1/2 규칙은 `modules/peer-review-gates.md` § 9)."""
+    import check_synthesized   # 잎 모듈 — run_render 가 scripts 폴더를 sys.path 에 넣었다
+    return [f"Confidence Matrix 행 {line[:60]!r} 이 Votes 2/2 인데 병합본 귀속이 both 가 아니다("
+            + ", ".join(f"{x} {a or '관찰(그룹 밖)'}" for x, a in ids.items())
+            + ") — 관찰 기각 · 대안만 겹친 것은 표가 아니다 · 1/2 로 적는다(F-915)" for line, ids in check_synthesized.matrix_vote_rows(review, docs)]
 
 
 PEER_MARKERS = ("target.json", "base-sha.txt")   # 피어 리뷰 gather 산출물 — 이 폴더는 Tier 가 정해진 리뷰다(--no-tier 거부)
@@ -1582,6 +1581,10 @@ def self_test() -> int:
              and gcode.returncode == 0 and renders[0] == renders[1], (m1, gcode.stdout[-200:], renders[0] == renders[1]))
         unv = curated_report({"verdict": "v", "excluded": []}, [], {"thread_line": "t", "symbol_check": "제안 식별자 X 미검증"})
         ok_ = curated_report({"verdict": "v", "excluded": []}, [], {"thread_line": "t"})
+        und = {"thread_line": "t", "undisposed": [("src/Footer.swift", 78)]}
+        got = [curated_report({"verdict": "v", "excluded": []}, [], und), curated_report({"verdict": "v", "excluded": []}, [], und, posted=True)]
+        case("f1258-undisposed-file-in-report — 판정 안 한 파일을 로컬 리포트에 절로 남긴다 · 게시 본문과 없는 리뷰에는 절이 없다",
+             "## 판정 안 한 파일 1개" in got[0] and "- `src/Footer.swift` (+78)" in got[0] and "판정 안 한 파일" not in got[1] + ok_, got)
         case("f063-unverified-symbols-in-report — 대조 못 한 제안 식별자는 리포트에 미검증으로 남는다",
              "## 제안 식별자 대조" in unv and "미검증" in unv and "제안 식별자 대조" not in ok_, unv[-200:])
 
@@ -1600,6 +1603,8 @@ def self_test() -> int:
         m = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "review_merge.py"), "--claude", str(pdir / "lead.json"),
                             "--diff", str(diff), "--gpt-unavailable", "시험", "--out", str(pdir / "merged.json")], capture_output=True, text=True)
         pin = (pdir / PRETHREAD).read_bytes() if (pdir / PRETHREAD).is_file() else b""
+        nopin = json.dumps(dict(json.loads(pin), prethread={k: v for k, v in json.loads(pin)["prethread"].items() if k != "pinnedAt"}), ensure_ascii=False).encode() if pin else b""
+        late = {"fetchedAt": "2099-01-01T00:00:00Z"}   # 첫 병합 뒤에 다시 받은 스레드(F-1243)
         th = {"status": "ok", "reviews": [], "comments": [
             {"id": 104, "path": "src/b.swift", "line": 2, "in_reply_to_id": None},
             {"id": 102, "path": "src/a.swift", "line": None, "original_line": 33, "in_reply_to_id": None},
@@ -1610,7 +1615,7 @@ def self_test() -> int:
             (ex / "existing-threads.json").unlink(missing_ok=True)
             (ex / PRETHREAD).unlink(missing_ok=True)
             if threads is not None:
-                (ex / "existing-threads.json").write_text(json.dumps(threads, ensure_ascii=False), encoding="utf-8")
+                (ex / "existing-threads.json").write_text(json.dumps(dict(late, **threads), ensure_ascii=False), encoding="utf-8")
             if pinned is not None:
                 (ex / PRETHREAD).write_bytes(pinned)
             r = subprocess.run([sys.executable, __file__, "--review", str(ex / review), "--diff", str(diff), "--out-dir", str(tmp / name),
@@ -1628,11 +1633,11 @@ def self_test() -> int:
             return {"status": "ok", "reviews": [], "comments": [{"id": i, "path": "src/b.swift", "line": 2, "in_reply_to_id": None}]}
         cur = ex / "curate" / "existing-threads.json"
         cur.parent.mkdir(exist_ok=True)
-        cur.write_text(json.dumps(th1(201)), encoding="utf-8")
+        cur.write_text(json.dumps(dict(th1(201), **late)), encoding="utf-8")
         rb, repb = rend("pre-both", th1(301), pin)
         cur.unlink()
         rl, repl = rend("pre-legacy", th1(301), pin)
-        rn, repn = rend("pre-none", None, pin)
+        rn, repn = rend("pre-none", None, nopin)
         sec = "## 기존 스레드 대비 독립 발견"
         case("f999-curate-threads-first — 둘 다 있으면 curate/ 의 스레드만 · 옛 자리만 있으면 그것 · 둘 다 없으면 독립 발견 절 없음",
              rb.returncode == 0 and "| 201 |" in repb and "| 301 |" not in repb and rl.returncode == 0 and "| 301 |" in repl
@@ -1678,7 +1683,7 @@ def self_test() -> int:
              and "봇 리뷰" not in paybot["body"] and "봇 리뷰" not in rep, (rbot.returncode, rbot.stderr[-200:], paybot["body"][-200:]))
         quiet = [rend("pre-zero", {"status": "ok", "reviews": [], "comments": [], "conversation": [{"author": "x", "body": "대화"}]}, pin),
                  rend("pre-reply-only", {"status": "ok", "reviews": [], "comments": [th["comments"][2]]}, pin),
-                 rend("pre-unavailable", {"status": "unavailable", "reason": "gh 실패", "comments": []}, pin), rend("pre-no-file", None, pin)]
+                 rend("pre-unavailable", {"status": "unavailable", "reason": "gh 실패", "comments": []}, pin), rend("pre-no-file", None, nopin)]
         case("f643-prethread-no-threads-no-section — diff 줄 스레드 0개(빈 목록 · 대화 · 답글뿐) · 스레드를 못 읽음 · 파일 없음이면 절이 없다",
              all(q.returncode == 0 and "## 기존 스레드 대비" not in t for q, t in quiet), [(q.returncode, q.stderr[-120:]) for q, _ in quiet])
         stale = json.loads(pin.decode() or "{}") if pin else {}
@@ -1700,7 +1705,8 @@ def self_test() -> int:
         (ex / "merged.json").write_text(json.dumps(exm, ensure_ascii=False), encoding="utf-8")
         lost = rend("pre-obs-lost", None, None)[0]
         rv = json.loads((ex / "review.json").read_text(encoding="utf-8"))
-        rv["excluded"].append({"id": "claude:O1", "what": o1.get("title"), "code": "E1", "reason": o1.get("disposition_reason")})
+        rv["excluded"].append({"id": "claude:O1", "what": o1.get("title"), "code": "E1", "reason": o1.get("disposition_reason"),
+                               "cannotJudge": "호출 순서가 서버 응답에 달렸다", "scope": {"forms": ["row("], "overloads": 1}})
         (ex / "obs.json").write_text(json.dumps(rv, ensure_ascii=False), encoding="utf-8")
         ok, rep = rend("pre-obs-ok", None, None, review="obs.json")
         case("f643-observation-in-excluded-table — 병합본의 관찰을 처분하지 않으면 렌더 거부(exit 1 · 파일 0) · excluded 로 두면 제외 표에 사유와 함께",
@@ -1769,6 +1775,13 @@ def self_test() -> int:
         case("f763-premises-from-merged — unverifiedPremises 가 없으면 병합본의 렌즈 전제로 `## 재지 않은 전제`(렌즈 · 판별 방법 · 기댄 판정)",
              "## 재지 않은 전제 2건" in rep and "- SDK 콜백은 메인 스레드다 — 못 잰 이유: SDK 소스 없음 · 판별: 콜백에서 Thread.isMainThread 로그 · "
              "기댄 판정: A1 · 렌즈: arch" in rep and "- 재진입 때 캐시가 비어 있다 — 못 잰 이유: 실행 안 함 · 판별: 재진입 로그 · 렌즈: runtime" in rep, rep[-600:])
+        pcs = [{"lens": "arch", "claim": "SDK 콜백은 메인 스레드다", "how": "measured", "note": "로그 3회 모두 메인"},
+               {"lens": "runtime", "claim": "재진입 때 캐시가 비어 있다", "how": "unmeasured", "note": "환경 없음", "disposition": "local", "why": "결론에 쓰지 않았다"}]
+        r2, rep2 = go(work("f1085", review(base, candidates=["merged.json"], premiseChecks=pcs), files={"merged.json": merged_doc}))
+        r3, rep3 = go(work("f1085-lens", review(base, candidates=["merged.json"], premiseChecks=[dict(pcs[0], lens="runtime")]), files={"merged.json": merged_doc}))
+        case("f1085-measured-premise-shown — Curate 가 잰 전제는 '쟀음' 과 결과로 · 못 잰 전제만 `## 재지 않은 전제` 에 남는다 · 렌즈가 다른 기록은 짝이 아니다(옛 바이트)",
+             "- SDK 콜백은 메인 스레드다 — 쟀음 — 로그 3회 모두 메인" in rep2 and "## 재지 않은 전제 1건" in rep2 and "SDK 콜백" not in rep2.split("## 재지 않은 전제")[1]
+             and rep3 == rep, (r2.stderr[-200:], rep2[-500:], r3.stderr[-200:]))
         rl = rep.splitlines()
         at = next((k for k, x in enumerate(rl) if x.startswith("**판정**")), -9)
         q = json.loads(json.dumps(base))
@@ -1862,6 +1875,15 @@ def self_test() -> int:
         case("f764-crossmodel-line — crossModel 이 있는 이슈 아래 한 줄(verdict · note · 처분) · 두 리포트 모두 · 없는 이슈엔 없다",
              line in blk and plain.count("교차 모델 판정") == 1 and line in cur.split("#### [major] A1", 1)[-1] and cur.count("교차 모델 판정") == 1,
              (blk[-300:], cur[-300:]))
+        def drawn(verdict, note):
+            iss[0]["crossModel"] = {"verdict": verdict, "note": note}
+            rep = render(review(iss), SELF_DIFF)["review-report.md"]
+            return next((ln for ln in rep.splitlines() if ln.startswith("**교차 모델 판정**")), "")
+        got = [drawn("unavailable", "GATE-FAIL(12): GPT CLI 비정상 종료"), drawn("unavailable", "사유:\nINDEPENDENT FAIL(16) mode=review"),
+               drawn("unavailable", "GPT-DECIDE skip reason=off-user"), drawn("unavailable", "GPT-OFF: 인증 없음"),
+               drawn("agree", "GATE-FAIL(12) 를 내는 분기도 확인했다")]
+        case("f1244-gpt-failure-drawn — unavailable 의 실패 줄은 '[GPT 실패 — exit N]' · 끔(skip · GPT-OFF)과 판정이 있는 이슈는 그대로",
+             [g.split(" · ", 1)[0].split(" — ", 1)[-1] for g in got] == ["[GPT 실패 — exit 12]", "[GPT 실패 — exit 16]", "unavailable", "unavailable", "agree"], got)
         ci = "CI 신호: 미실행 1 · 확인 불가 0 · cross-repo true"
         w = work("ci", review(base), files={"evidence/ci-status.md": f"{ci}\n\n## 미실행\n\n- lint (.github/workflows/lint.yml) — 미실행(사유 후보: fork)\n"})
         r, rep = go(w)

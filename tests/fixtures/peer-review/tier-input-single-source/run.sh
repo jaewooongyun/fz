@@ -1,6 +1,7 @@
 #!/bin/bash
 # 깊이 선택 회귀 — `modules/peer-review-tiers.md` § 깊이 선택의 명령을 뽑아 옵션 자리만 채워 실행한다(bash · zsh 둘 다).
 #   기본은 1 · `--deep` 이면 3 이다. 크기로 올리지 않는다(2026-12-24). `--explain` 뒤의 --deep 은 해설 깊이라 보지 않는다.
+#   SKILL.md 의 예시 · 칸 이름도 문서에서 뽑아 실제 도구에 넣는다 — 마감 인자(F-1081) · Lead 입력 칸(F-1091) · effort 인자(F-1250) · 규칙 원천 한계(F-1259)
 #   없어진 인자(--tier · --gpt)는 알림 한 줄을 내고 --tier 2 · 3 만 깊은 실행으로 읽는다
 # usage: run.sh [--tree <플러그인 트리>] · exit 0 통과 / 1 불일치 / 2 실행 오류
 set -uo pipefail
@@ -45,6 +46,64 @@ cell "따옴표로 감싼 --deep"           '"--deep"'                      3 n
 cell "따옴표로 감싼 숫자"             '--tier "3"'                    3 y
 cell "붙여 쓴 --tier2"                "--tier2"                       3 y
 cell "숫자 없는 --tier"               "--tier"                        1 y
+cell "F-1250 effort 만 = 워커 effort"  "effort xhigh"                  1 n
+cell "F-1250 effort + --deep"         "effort high --deep"            3 n
+# SKILL.md 에서 뽑은 예시 · 칸 이름을 실제 도구에 넣는다 — 문서와 도구가 갈리면 여기서 걸린다
+python3 - "$TREE" "$TMP" <<'PY' || FAIL=1
+import json, pathlib, re, shlex, subprocess, sys
+root, tmp = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(root / "scripts"))
+skill = (root / "skills/fz-peer-review/SKILL.md").read_text(encoding="utf-8")
+bad = 0
+
+
+def say(name, ok, detail=""):
+    global bad
+    bad += not ok
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else f" — {str(detail)[-400:]}"))
+
+
+row = [ln for ln in skill.splitlines() if ln.startswith("|") and "effort <값>" in ln]
+say("F-1250 플래그 표에 effort 행 — 깊이는 기본", len(row) == 1 and row[0].split("|")[2].strip() == "기본", row)
+import run_metrics
+m = re.search(r'stage_close\.py" peer --work-dir "\$\{WORK_DIR\}" -- ([^`]*)`', skill)
+argv = shlex.split(m.group(1)) if m else []
+try:
+    got = run_metrics.build_parser().parse_args(["end", "--skill", "fz-peer-review", "--status", "completed", *argv]).gate_issues
+except SystemExit as e:
+    got = f"exit {e.code}"
+say("F-1081 마감 예시를 그대로 복사하면 받는다(플래그 반복)", isinstance(got, dict) and len(got) >= 2, (argv, got))
+# Lead 입력 — 문서가 적은 칸 이름만으로 쓴 두 파일이 병합기 · 계약 검사기를 통과한다
+prem = re.search(r"`unverifiedPremises\[\{([^}]*)\}\]`", skill)
+lens = re.search(r"보정한 값은 `(\w+)`, 에이전트가 매긴 값은 `(\w+)`", skill)
+(tmp / "d.patch").write_text("diff --git a/a.swift b/a.swift\n--- a/a.swift\n+++ b/a.swift\n@@ -1 +1,2 @@\n let a = 1\n+let b = 2\n", encoding="utf-8")
+(tmp / "lead.json").write_text(json.dumps({
+    "issues": [{"id": "C1", "severity": "minor", "file": "a.swift", "line_range": "2", "discoveryAxis": "correctness", "title": "t", "evidence": "`let b = 2`"}],
+    "unverifiedPremises": [{k.strip(): "글" for k in (prem.group(1) if prem else "").split(",")}] if prem else "문서에 꼴 없음"}, ensure_ascii=False), encoding="utf-8")
+r = subprocess.run([sys.executable, str(root / "scripts/review_merge.py"), "--claude", str(tmp / "lead.json"), "--diff", str(tmp / "d.patch"),
+                    "--gpt-unavailable", "시험", "--out", str(tmp / "merged.json")], capture_output=True, text=True)
+final, raw = lens.groups() if lens else ("severity", "severity_raw")
+import check_synthesized
+own = raw not in check_synthesized.RAW + check_synthesized.FINAL   # 원본 · 최종 칸의 별칭이면 값이 다를 때 충돌로 거부된다
+(tmp / "synthesized-issues.json").write_text(json.dumps({"issues": [{"id": "C1", final: "suggestion", raw: "major"}]}), encoding="utf-8")
+q = subprocess.run([sys.executable, str(root / "scripts/check_synthesized.py"), str(tmp / "synthesized-issues.json")], capture_output=True, text=True)
+kept = json.loads((tmp / "merged.json").read_text(encoding="utf-8")).get("unverifiedPremises") if r.returncode == 0 else None
+say("F-1091 문서 꼴 그대로 쓴 Lead 입력이 병합기 · 계약 검사기를 통과한다", r.returncode == 0 and len(kept or []) == 1 and q.returncode == 0 and own,
+    (raw, r.returncode, r.stderr[-200:], q.returncode, q.stdout[-200:]))
+# 규칙 색인은 봇 설정 파일의 경로 지침을 원천으로 읽지 않는다(사용자 결정) — 문서의 한계 문장과 추출기 동작이 같다
+proj = tmp / "proj"
+proj.mkdir()
+(proj / "CLAUDE.md").write_text("# 규칙\n\n- 색은 토큰만 쓴다\n", encoding="utf-8")
+(proj / ".coderabbit.yaml").write_text('reviews:\n  path_instructions:\n    - path: "**"\n      instructions: "글자 크기 대응을 지킨다"\n', encoding="utf-8")
+subprocess.run(["git", "init", "-q", str(proj)], check=True)
+subprocess.run(["git", "-C", str(proj), "add", "-A"], check=True)
+x = subprocess.run([sys.executable, str(root / "scripts/extract_project_rules.py"), "--project", str(proj)], capture_output=True, text=True)
+limits = (root / "modules/project-rules.md").read_text(encoding="utf-8").split("## 7. 한계")[-1]
+say("F-1259 규칙 색인은 .coderabbit.yaml 을 읽지 않고 § 7 이 그 결정과 근거 수치를 적는다",
+    x.returncode == 0 and json.loads(x.stdout)["files"] == ["CLAUDE.md"] and "글자 크기" not in x.stdout
+    and "`.coderabbit.yaml` 의 경로 지침은 규칙 입력에 넣지 않는다" in limits and "지적 5건" in limits, (x.returncode, x.stdout[-200:]))
+sys.exit(1 if bad else 0)
+PY
 # GPT 를 끄려던 사람에게는 끄는 법까지 말한다 — '없어졌다' 만으로는 GPT 가 도는 것을 막지 못한다
 mkdir -p "$TMP/off"
 if OPTS="--no-gpt-independent" WORK_DIR="$TMP/off" bash -c "$CMD" 2>&1 | grep -q 'gpt-choice.sh set --model off'; then echo "PASS  없어진 --no-gpt-independent 알림에 끄는 법이 있다"; else echo "FAIL  없어진 --no-gpt-independent 알림에 끄는 법이 없다"; FAIL=1; fi

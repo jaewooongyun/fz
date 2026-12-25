@@ -104,7 +104,7 @@ if $is_pr; then
     TH_ERR="PR url 에서 owner/repo 를 읽지 못했다"
   elif ! gh api "repos/$OR/pulls/$TARGET/comments" --paginate --slurp > "$STAGE_DIR/.threads-comments.json" 2>/dev/null; then
     TH_ERR="gh api pulls/$TARGET/comments 실패 — 부분 페이지는 버린다"
-  elif ! gh pr view "$TARGET" --json reviews,comments,latestReviews,reviewDecision --repo "$OR" > "$STAGE_DIR/.threads-reviews.json" 2>/dev/null; then
+  elif ! gh pr view "$TARGET" --json reviews,comments,latestReviews,reviewDecision,headRefOid --repo "$OR" > "$STAGE_DIR/.threads-reviews.json" 2>/dev/null; then
     TH_ERR="gh pr view reviews 실패"
   fi
 fi
@@ -165,7 +165,8 @@ else:
             conversation = [{"author": login(x.get("author")), "body": x.get("body"), "createdAt": x.get("createdAt")}
                             for x in rv.get("comments") or [] if isinstance(x, dict)]
             th = {"status": "ok", "comments": comments, "reviews": reviews, "conversation": conversation, "reviewDecision": rv.get("reviewDecision"),
-                  "fetchedAt": at, "botRunning": bot_running(conversation + reviews)}
+                  "fetchedAt": at, "botRunning": bot_running(conversation + reviews),
+                  "headRefOid": rv.get("headRefOid")}   # 스레드를 받은 때의 PR 머리 — 리뷰 대상과 다르면 Curate 검사기가 거부한다(F-1257)
         except (OSError, ValueError, AttributeError, TypeError) as e:
             err = "응답 해석 실패 — " + type(e).__name__
     if th is None:
@@ -179,14 +180,17 @@ PY
 rm -f "$STAGE_DIR/.threads-comments.json" "$STAGE_DIR/.threads-reviews.json"
 if $THREADS_ONLY; then   # 앞 판과 차이를 내고 성공일 때만 바꾼다 — 실패한 재수집이 옛 스레드를 '없음' 으로 덮지 않게
   TH_OLD="$WORK_DIR/curate/existing-threads.json"; [ -f "$TH_OLD" ] || TH_OLD="$WORK_DIR/existing-threads.json"   # F-999 — 옛 자리 판과도 차이를 낸다
-  python3 - "$TH_OLD" "$STAGE_DIR/existing-threads.json" <<'PY' || die 4 "스레드 재수집 실패 — 옛 existing-threads.json 을 그대로 둔다"
-import json, sys
+  python3 - "$TH_OLD" "$STAGE_DIR/existing-threads.json" "$WORK_DIR/target.json" "$WORK_DIR/curate" <<'PY' || die 4 "스레드 재수집 실패 — 옛 existing-threads.json 을 그대로 둔다"
+import json, os, sys
 try:
     old = json.load(open(sys.argv[1], encoding="utf-8"))
 except (OSError, ValueError):
     old = {}
 new = json.load(open(sys.argv[2], encoding="utf-8"))
-if new.get("status") != "ok":
+if new.get("status") != "ok":   # 스레드 파일은 그대로 두고 받으려다 실패했다는 기록만 옆에 남긴다 — Curate 검사기가 막지 않고 WARN 으로 드러낸다
+    if os.path.isdir(sys.argv[4]):
+        with open(os.path.join(sys.argv[4], "threads-refetch-failed.json"), "w", encoding="utf-8") as fh:
+            json.dump({"at": new.get("fetchedAt"), "reason": new.get("reason")}, fh, ensure_ascii=False)
     sys.exit(1)
 key = {"comments": lambda c: c.get("id"), "reviews": lambda r: (r.get("author"), r.get("submittedAt"), r.get("state")),
        "conversation": lambda c: (c.get("author"), c.get("createdAt"))}
@@ -199,11 +203,17 @@ for k, f in key.items():
             print("  새 %s: %s" % (k, " · ".join(str(x.get(n)) for n in ("id", "path", "line", "user", "author", "state", "submittedAt", "createdAt") if x.get(n) is not None)))
 for b in new.get("botRunning") or []:
     print("  ⚠️ 봇 리뷰 진행 중 — %s %s %s" % (b.get("author"), b.get("marker"), b.get("state")))
+try:
+    want = json.load(open(sys.argv[3], encoding="utf-8")).get("sha")
+except (OSError, ValueError, AttributeError):
+    want = None
+if want and new.get("headRefOid") and want != new["headRefOid"]:
+    print("  ⚠️ PR 머리가 옮겨졌다 — 리뷰 대상 %s → 지금 %s · 카드를 쓰기 전에 retarget_review.py 로 대상을 옮길 수 있는지 본다" % (want[:12], new["headRefOid"][:12]))
 PY
   mkdir -p "$WORK_DIR/curate" && cp "$STAGE_DIR/existing-threads.json" "$WORK_DIR/curate/.existing-threads.json.$$" \
     && mv "$WORK_DIR/curate/.existing-threads.json.$$" "$WORK_DIR/curate/existing-threads.json" \
     || { rm -f "$WORK_DIR/curate/.existing-threads.json.$$"; die 4 "curate/existing-threads.json 교체 실패"; }
-  rm -f "$WORK_DIR/existing-threads.json"   # F-999 — 옛 자리
+  rm -f "$WORK_DIR/existing-threads.json" "$WORK_DIR/curate/threads-refetch-failed.json"   # F-999 — 옛 자리 · 앞 실패 기록
   rm -rf "$STAGE_DIR"
   exit 0
 fi
@@ -685,6 +695,7 @@ fi
 for f in gpt-crossmodel-result.json gpt-da-result.json; do
   rm -f "$WORK_DIR/$f" "$WORK_DIR/$f.session" "$WORK_DIR/$f.stream.log"
 done
+rm -f "$WORK_DIR/gpt-crossmodel.wrapper.log"   # 앞 실행의 실패 줄이 이번 '못 돌렸다' 의 근거가 되지 않게(F-1244)
 
 # ── CI 신호 (F-766 · PR 만) ──────────────────────────────────
 # fork PR 은 pull_request 워크플로가 조용히 돌지 않을 수 있다 — 검사 목록에 실패가 없어 리뷰가 'CI 통과' 로 읽혔다.
@@ -790,7 +801,7 @@ rm -rf "$STAGE_DIR"
 added=$(awk '{a+=$1} END{print a+0}' "$WORK_DIR/numstat.txt")
 deleted=$(awk '{d+=$2} END{print d+0}' "$WORK_DIR/numstat.txt")
 echo "수집 완료 — base=$BASE / +$added −$deleted / base 원본 ${saved}/${expected}개 · head 원본 ${hsaved}/${hexpected}개"
-echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · curate/existing-threads.json · target.json · base-sha.txt · evidence/ci-status.md(PR) · pr-tree.txt(PR head 고정 트리 경로)"
+echo "  diff.patch · requirements.md · base-behavior.md · base/ · head/ · base-manifest.tsv · review-surface.md · review-surface.patch(중복 커밋 시) · numstat.txt · risk.json · evidence-convention.md(head/ 가 있을 때) · curate/existing-threads.json(Curate 전 열지 않음) · target.json · base-sha.txt · evidence/ci-status.md(PR) · pr-tree.txt(PR head 고정 트리 경로)"
 python3 - "$WORK_DIR/risk.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1], encoding="utf-8"))

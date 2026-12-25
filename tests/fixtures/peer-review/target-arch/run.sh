@@ -234,7 +234,8 @@ def main():
         same = [f for f in OUTS if got.get(f) == r1.get(f)]
         w4c = copy_wd(w4b, "stale-merged-listed")   # 양성 대조 — 같은 파일을 candidates 에 넣으면 그 축 행이 리포트에 실린다
         edit_review(w4c, lambda r: (r["candidates"].append("merged-old.json"),
-                                    r["excluded"].append({"id": "claude:OLD1", "what": "지난 실행의 후보", "code": "E1", "reason": "지난 실행의 후보다"})))
+                                    r["excluded"].append({"id": "claude:OLD1", "what": "지난 실행의 후보", "code": "E1", "reason": "지난 실행의 후보다",
+                                                         "cannotJudge": "지난 실행의 트리라 지금 코드로 정해지지 않는다"})))
         rcc, sec, gotc, _ = render(w4c, "--require-curation")
         legacy = ["legacy-axis" in g.get("review-report.md", b"").decode("utf-8") for g in (got, gotc)]
         check("모드4 merged-unlisted-ignored — candidates 밖 옛 병합본(merged-old.json)이 있어도 렌더 산출물 넷이 없을 때와 바이트 같다"

@@ -1,0 +1,44 @@
+diff --git a/Tests/appTests/LinkSchemeTests.swift b/Tests/appTests/LinkSchemeTests.swift
+--- a/Tests/appTests/LinkSchemeTests.swift
++++ b/Tests/appTests/LinkSchemeTests.swift
+@@ -40,6 +40,22 @@ struct LinkWebviewTests {
+     @Test func opensWebview() {
+         #expect(open("a") == .webview)
+     }
+ }
+ 
++@Suite("더 보기 링크")
++@MainActor
++struct MoreLink {
++    @Test func opensMore() {
++        #expect(open("b") == .more)
++    }
++}
++
++// struct NotDeclaredTests 는 설명이다
++struct VoteLinkTests {
++    @Test func opensVote() {
++        #expect(open("c") == .vote)
++    }
++}
++
+diff --git a/Tests/appTests/ParserTests.swift b/Tests/appTests/ParserTests.swift
+--- a/Tests/appTests/ParserTests.swift
++++ b/Tests/appTests/ParserTests.swift
+@@ -10,6 +10,9 @@ final class ParserTests: XCTestCase {
+     func testEmpty() {
+         XCTAssertNil(parse(""))
+     }
++    func testBlank() {
++        XCTAssertNil(parse(" "))
++    }
+ }
+diff --git a/Tests/appTests/RenamedTests.swift b/Tests/appTests/RenamedTests.swift
+--- a/Tests/appTests/RenamedTests.swift
++++ b/Tests/appTests/RenamedTests.swift
+@@ -1,4 +1,4 @@
+ import Testing
+-struct OldNameTests {
++struct RenamedTests {
+     @Test func ok() {}
+ }

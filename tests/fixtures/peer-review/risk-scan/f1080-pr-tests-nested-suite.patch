@@ -1,0 +1,14 @@
+diff --git a/Tests/appTests/StubTests.swift b/Tests/appTests/StubTests.swift
+--- a/Tests/appTests/StubTests.swift
++++ b/Tests/appTests/StubTests.swift
+@@ -1,2 +1,10 @@
+ import Testing
+ 
++@Suite struct Links {
++    struct Stub {}
++    @Test func ok() {}
++}
++@Suite struct Small {}
++@Suite struct Other {}
++@Suite("enum parsing") struct ParserTests {}
++

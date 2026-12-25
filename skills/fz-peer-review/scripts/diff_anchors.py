@@ -119,7 +119,9 @@ def parse_hunks(diff_text):
 
 
 def line_texts(diff_text):
-    """diff 텍스트 → {경로: {'new': {줄번호: 내용}, 'old': {줄번호: 내용}}} — hunk 안 줄의 내용.
+    """diff 텍스트 → {경로: {'new': {줄번호: 내용}, 'old': {줄번호: 내용}, 'added': {줄번호, …}}} — hunk 안 줄의 내용.
+
+    added = 그중 `+` 줄 번호(문맥 줄 제외) — scripts/check_comment_worthy.py 가 이 PR 이 더한 줄 위의 후보 · 처분 없는 파일을 가른다.
 
     소비자: scripts/render_review.py 의 게시 코멘트 줄 대조(F-069 — 앵커 가능 판정은 줄이 diff 안인지만 보고
     **맞는 줄인지**는 보지 않는다). 헤더 규칙은 parse_hunks 와 같다(`diff --git` 경계 · 첫 ---/+++ 쌍만 헤더).
@@ -145,7 +147,7 @@ def line_texts(diff_text):
                 header_done = True
                 for p in (new_path, old_path):
                     if p and p != "/dev/null":
-                        out.setdefault(p, {"new": {}, "old": {}})
+                        out.setdefault(p, {"new": {}, "old": {}, "added": set()})
                 continue
         m = HUNK_RE.match(line)
         if m:
@@ -156,6 +158,8 @@ def line_texts(diff_text):
         tag, body = (line[:1], line[1:]) if line else (" ", "")
         if tag in (" ", "+") and new_path in out:
             out[new_path]["new"][nn] = body
+            if tag == "+":
+                out[new_path]["added"].add(nn)
         if tag in (" ", "-") and old_path in out:
             out[old_path]["old"][on] = body
         if tag in (" ", "+"):

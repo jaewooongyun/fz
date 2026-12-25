@@ -66,10 +66,16 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
                끌어올린다. 다섯 칸 중 하나라도 비면 거부 · 배열이 아니면 exit 2 · 관찰이 없으면 출력은 예전 그대로(새 키 없음).
                reason 에 미측정 표지('재지 못' · '측정 안 함' · 'unmeasured')가 있으면 거부 — 잰 결과 없는 기각은 관찰이 아니라
                재지 않은 전제다. 최상위 unverifiedPremises 로 옮긴다(F-1003)
+               reason 이 아래 꼴을 주장하면 scope{} 에 잰 범위를 적는다 — 빠지면 거부(SCOPE_CLAIMS · 주장 꼴이 아니면 묻지 않는다)
+                 집합이 같다 · '~곳뿐이다'     scope.count = 그 집합의 원소를 센 줄 — 종류의 수가 아니다. 못 세면 기각하지 않고 질문으로 둔다(F-1084)
+                 두 경로가 같다 · 갈릴 곳은 X 뿐  scope.entry = 사용자 동작 · 외부 입력이 처음 닿는 함수 `path:line` · 그 파일이 이 diff 안이면
+                                              scope.entryNote 로 그 위에 부르는 곳이 없음도 적는다(issues 의 같은 주장도 묻는다 · F-1130)
+                 프로브 · 시뮬레이터 실측        scope{claimed, measured, covers: true} — 잰 대상(API · 기기 · 상태)과 주장 대상(F-1336)
                경로를 diff 에서 못 풀면(diff 밖 · 같은 basename 여럿) 거부하지 않고 pathNote 와 stderr 경고를 남긴다(스레드 대조에서 빠진다)
   사전 병합본   --out 의 파일 이름이 merged.json 이면 옆 merged-prethread.json 에 첫 병합본을 고정한다(F-643 — 스레드를 읽은 뒤
                재병합하면 사전 판이 덮였다). 같은 diff 의 고정본이 있으면 덮지 않는다 · 다른 diff 의 것(같은 작업 폴더의 지난 실행)은 바꾼다 ·
-               읽지 못하는 고정본은 두고 경고한다(나중 병합을 스레드 전 판으로 세지 않는다). 고정본에는 prethread.diffSha256 이 붙는다.
+               읽지 못하는 고정본은 두고 경고한다(나중 병합을 스레드 전 판으로 세지 않는다). 고정본에는 prethread.diffSha256 · pinnedAt(UTC)이 붙는다 —
+               check_comment_worthy 가 스레드를 이 시각 뒤에 다시 받았는지 본다(F-1243).
                렌더러(render_review.py)가 curate/existing-threads.json 과 대조해 '기존 스레드 대비 독립 발견' 표를 그린다
 
 모드
@@ -86,6 +92,7 @@ from __future__ import annotations
 import argparse
 import collections
 import contextlib
+import datetime
 import functools
 import hashlib
 import importlib.util
@@ -100,6 +107,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 OK, REJECT, UNRUN = 0, 1, 2
 SEVERITIES = ("critical", "major", "minor", "suggestion")
@@ -141,6 +149,14 @@ RULE_WORD_RE = re.compile(r"규칙|지침|컨벤션|(?i:\b(?:rules?|guidelines?|
 DOMAIN_RULE_RE = re.compile(r"(?i:\b(?:business|validation|domain|pricing|billing|matching|routing|parsing|retry|access|firewall)\s+rules?\b)"
                             r"|(?:업무|비즈니스|검증|도메인|정산|요금|과금|매칭|라우팅|파싱|재시도|접근)\s*규칙")
 UNMEASURED_RE = re.compile(r"재지\s*(?:못|않)|못\s*쟀|측정\s*(?:안\s*함|하지\s*(?:못|않))|unmeasured|not\s+measured", re.I)   # F-1003
+SCOPE_SET_RE = re.compile(r"범위[가는은]?\s*(?:=|같(?!지)|동일(?!하지))")
+SCOPE_ONLY_RE = re.compile(r"(?:곳|경우|때|분기|종류|타입|소비자|호출처|사용처)(?:이|만|은|는|에서|일)?\s*뿐(?!\s*(?:만\s*)?아니)")   # '셋뿐' 은 이미 센 말이라 묻지 않는다
+COUNTED_RE = re.compile(r"\d+\s*(?:곳|개|건|행|줄|파일|종|군데)")
+SCOPE_SAME_RE = re.compile(r"갈(?:릴|라질|리는)\s*(?:수\s*있는\s*)?(?:곳|자리)|(?:같은|동일한)\s*(?:화면|결과)(?:으?로|에|을|를|이)|두\s*(?:쪽|경로)[^.\n]{0,20}(?:같다|동일(?!하지))|동등(?:하다|성(?!\s*비교))")
+# 발견(issues)은 두 경로를 견준 말만 본다 — '같은 화면에 두 번 뜬다' 는 결함 설명이지 동등성 주장이 아니다. 한 건이 병합 전체를 막는다
+PATHS_SAME_RE = re.compile(r"갈(?:릴|라질|리는)\s*(?:수\s*있는\s*)?(?:곳|자리)|두\s*(?:쪽|경로)[^.\n]{0,20}(?:같(?:다|고|아|으며|으므로|습니다)|동일(?:하다|하고|해|하며|하므로|합니다)|동등|(?:같은|동일한)\s*(?:화면|결과)(?:으?로|을|를|이))")
+PROBE_RE = re.compile(r"프로브(?!가\s*아니|\s*없이)|격리\s*(?:실행|재현|측정)|(?:시뮬레이터|실기기)(?:[^.\n]|\.(?=\d)){0,24}?(?:실측|쟀|측정했|로그|에서 확인|재현|돌려|켜 보|실행해)|런타임\s*실측")   # 코드가 아니라 실행으로 잰 근거
+ENTRY_RE = re.compile(r"(?P<path>[\w./+-]*\w\.[A-Za-z]\w*):\d+")
 OBS_FIELDS = ("id", "file", "line_range", "what", "reason")   # Lead 관찰(F-643) — 위치가 없으면 기존 스레드와 대조하지 못한다
 MERGED_NAME, PRETHREAD_NAME = "merged.json", "merged-prethread.json"   # 피어 리뷰 병합본 고정 경로 · 그 옆 사전 병합본(F-643)
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -353,18 +369,26 @@ def quote_found(forms: list, text) -> bool:
                                     for f in forms)
 
 
+class Cite(NamedTuple):
+    """인용 옆 위치 표기 — path 없으면 None · plain = 백틱 밖 맨 글 · carried = 앞 줄에서 물려받음."""
+    path: str | None = None
+    plain: bool = False
+    carried: bool = False
+
+
 def quote_spans(evidence, hunk=None) -> list:
-    """[(대조 꼴, 옆 `path:line` 경로 | None, 맨 글 여부, 앞 줄에서 물려받았나)]. 백틱 구간이 없으면 전문 하나 · 백틱 `path:line` 은 위치 표기다(인용이 아니다) —
+    """[(대조 꼴, 출처 Cite, 대안 출처 Cite | None)]. 백틱 구간이 없으면 전문 하나 · 백틱 `path:line` 은 위치 표기다(인용이 아니다) —
     단 그 글자가 후보 파일 hunk 에 그대로 있으면 인용이다(원문 먼저 — `host.name:8080` 같은 코드 · 문서 줄).
     백틱 밖 `이름.확장자:줄` 도 위치 표기로 센다(맨 글 — 약한 표지: 트리에서 파일로 못 풀면 쓰지 않는다) · 파일 이름 없는 `(:N)` 은 같은 줄 앞쪽
     마지막 파일 출처의 파일이다(없으면 후보 파일 · F-794 — 뒤쪽 다른 파일 출처에 귀속되지 않게).
     인용 옆 = 같은 줄에서 가장 가까운 위치 표기(앞뒤 · 거리가 같으면 앞 — 근거 꼴은 인용 바로 앞에 출처를 적는다) · 없으면 그 앞 줄들의
-    위치상 마지막 위치 표기(백틱 · 맨 글을 위치순으로 섞어 고른다)."""
+    위치상 마지막 위치 표기(백틱 · 맨 글을 위치순으로 섞어 고른다).
+    대안 출처 = 고른 출처가 인용 **뒤**일 때만 — 다음 인용의 출처를 가장 가깝다고 잘못 물었을 수 있다(F-1122)."""
     ev = "\n".join(l for l in str(evidence or "").split("\n") if not REPORT_LINE_RE.match(l))
     ticks = list(QUOTE_RE.finditer(ev))
     if not ticks:
         forms = quote_forms(ev)
-        return [(forms, None, False, False)] if forms else []
+        return [(forms, Cite(), None)] if forms else []
     cites, out, cite_ids = [], [], set()
     for m in ticks:
         cm = CITE_SPAN_RE.fullmatch(m.group(1).strip())
@@ -392,8 +416,15 @@ def quote_spans(evidence, hunk=None) -> list:
         line = ev.count("\n", 0, m.start())
         same = [(max(s - m.end(), m.start() - e), e > m.start(), p, w) for s, e, ln, p, w in cites if ln == line]
         before = [(p, w) for s, e, ln, p, w in cites if ln < line]
-        near = (*min(same)[2:], False) if same else ((*before[-1], True) if before else (None, False, False))
-        out.append((forms, *near))
+        up = Cite(*before[-1], True) if before else Cite()
+        near, alt = up, None
+        if same:
+            _, after, path, plain = min(same)
+            near = Cite(path, plain)
+            if after:
+                ahead = [(p, w) for s, e, ln, p, w in cites if ln == line and e <= m.start()]
+                alt = Cite(*ahead[-1]) if ahead else up
+        out.append((forms, near, alt))
     return out
 
 
@@ -501,8 +532,14 @@ def evidence_verdict(cand: dict, texts, path_why, tree=None, ctx=None) -> tuple:
         return False, "3자 이상의 인용이 없다", "noQuote"
     ctx = {} if ctx is None else ctx
     fails, via = [], set()
-    for forms, cite, plain, carried in quotes:
-        key, head, _ = check_quote(forms, cite, plain, cand["file"], hunk, texts, tree, ctx, carried)
+    for forms, cite, alt in quotes:
+        key, head, _ = check_quote(forms, cite.path, cite.plain, cand["file"], hunk, texts, tree, ctx, cite.carried)
+        if key and alt:                                # 뒤 출처에서 못 찾았다 — 후보 파일 hunk · 앞 출처에 있으면 확인이다(F-1122)
+            if quote_found(forms, hunk):
+                key = None
+            elif alt.path:
+                key2, head2, _ = check_quote(forms, alt.path, alt.plain, cand["file"], hunk, texts, tree, ctx, alt.carried)
+                key, head = (key, head) if key2 else (None, head2)
         if head:
             via.add(head)
         if key and key != "baseQuoteMismatch" and any(quote_found(forms, d) for d in (ctx.get("docs") or {}).values()):
@@ -631,7 +668,44 @@ def premises(doc) -> list | None:
     return rows if seen else None
 
 
-def observations(doc) -> list:
+def probe_gap(scope: dict) -> str | None:
+    """실행으로 잰 근거에 기댄 판정이 주장 범위를 덮는가 — 빠진 칸 문구 | None. 관찰(F-1336)과 E8 제외(F-1090)가 함께 쓴다."""
+    if not all(str(scope.get(k) or "").strip() for k in ("claimed", "measured")) or not isinstance(scope.get("covers"), bool):
+        return "scope{claimed: 주장 범위, measured: 잰 범위(API · 런타임 · 기기 · 상태), covers: true|false} 가 없다"
+    return None if scope["covers"] else "scope.covers 가 false 다 — 잰 범위가 주장을 덮지 못한다"
+
+
+def set_gap(text: str, sc: dict) -> str | None:
+    """집합이 같다 · 그것뿐이라는 주장에 센 수(scope.count)가 있는가 — 빠진 칸 문구 | None(F-1084)."""
+    only = any(SCOPE_ONLY_RE.search(x) and not COUNTED_RE.search(x) for x in re.split(r"[;\n]|\.\s", text))   # 같은 문장에서 센 수만 센 것이다
+    if not (SCOPE_SET_RE.search(text) or only) or re.search(r"\d", str(sc.get("count") or "")):
+        return None
+    return ("집합이 같다 · 그것뿐이라고 적었는데 scope.count(그 집합의 원소를 센 줄 — 코드 · 응답 견본 · 테스트 데이터)가 없다. "
+            "종류를 센 것은 개수가 아니다 · 못 세면 기각하지 않고 질문으로 둔다(F-1084)")
+
+
+def entry_gap(text: str, sc: dict, texts, same) -> str | None:
+    """두 경로가 같다는 주장(same 꼴)에 바깥 진입점(scope.entry)이 있는가 — 빠진 칸 문구 | None. texts = diff 의 {경로: …}(F-1130)."""
+    if not same.search(text):
+        return None
+    m = ENTRY_RE.search(str(sc.get("entry") or ""))
+    if not m:
+        return "두 경로가 같다고 적었는데 scope.entry(사용자 동작 · 외부 입력이 처음 닿는 함수 `path:line`)가 없다(F-1130)"
+    if any(_same_file(m["path"], f) for f in texts or ()) and not str(sc.get("entryNote") or "").strip():
+        return (f"scope.entry {m['path']} 는 이 diff 안 파일이다 — 그 함수를 부르는 바깥 함수부터 다시 재거나, 위에 부르는 곳이 없음을 "
+                "scope.entryNote 에 적는다(F-1130)")
+    return None
+
+
+def lead_scope(doc, texts) -> None:
+    """Lead 입력(issues 최상위)의 동등성 주장 — 관찰과 같은 진입점 칸을 요구한다(F-1130). 렌즈 반환(reviews)은 묻지 않는다."""
+    for i in doc.get("issues") or [] if isinstance(doc, dict) else []:
+        text = " ".join(str(i.get(k) or "") for k in ("title", "what", "description", "detail")) if isinstance(i, dict) else ""
+        if text and (gap := entry_gap(text, i["scope"] if isinstance(i.get("scope"), dict) else {}, texts, PATHS_SAME_RE)):
+            raise Reject(f"발견 {i.get('id')} — {gap}")
+
+
+def observations(doc, texts=None) -> list:
     """Claude 입력 최상위 observations — Lead 가 검토하고 기각한 관찰을 disposition exclude 후보로 옮긴다(F-643). 키가 없으면 []."""
     raw = doc.get("observations") if isinstance(doc, dict) else None
     if raw is None:
@@ -649,9 +723,15 @@ def observations(doc) -> list:
         if um:
             raise Reject(f"관찰 {o['id']} — reason 이 재지 못한 사유다({um.group(0)!r}). 잰 결과 없는 기각은 관찰이 아니라 재지 않은 전제다 — "
                          "최상위 unverifiedPremises[{claim, …}] 로 옮긴다(F-1003)")
+        reason, sc = str(o["reason"]), o["scope"] if isinstance(o.get("scope"), dict) else {}
+        probe = probe_gap(sc) if PROBE_RE.search(reason) else None
+        gaps = [g for g in (set_gap(reason, sc), entry_gap(reason, sc, texts, SCOPE_SAME_RE), probe and f"실행으로 잰 근거인데 {probe}(F-1336)") if g]
+        if gaps:
+            raise Reject(f"관찰 {o['id']} — {' · '.join(gaps)}")
         out.append({"id": f"claude:{o['id']}", "source": "claude", "lens": "observation", "observation": True,
                     "file": o["file"], "line_range": o["line_range"], "title": o["what"],
-                    "disposition": "exclude", "disposition_reason": o["reason"]})
+                    "disposition": "exclude", "disposition_reason": o["reason"],
+                    **({"scope": o["scope"]} if isinstance(o.get("scope"), dict) else {})})
     return out
 
 
@@ -956,8 +1036,9 @@ def run_merge(a) -> int:
         raise Unrun(f"diff 를 읽을 수 없다 — {e}")
     tree = open_head_tree(a)
     base, docs = open_base_side(a)
+    lead_scope(claude_doc, texts)
     result = merge(claude_candidates(claude_doc), gpt, verdicts, texts, None if a.gpt else a.gpt_unavailable.strip(), axes,
-                   observations(claude_doc), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
+                   observations(claude_doc, texts), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
     if isinstance(claude_doc.get("eyes"), list) and claude_doc["eyes"]:   # 끝까지 본 새 Claude 눈(fresh · arch) — 0건이 '찾지 못함' 인지 check_synthesized 가 가른다
         result["inputs"]["eyes"] = claude_doc["eyes"]
     elif claude_doc.get("mode") == "workflow" and (claude_doc.get("metrics") or {}).get("stagesCompleted") == 3:   # 깊은 실행 완주(렌즈 셋 · 교차 · 반론)
@@ -1045,7 +1126,7 @@ def pin_prethread(out: pathlib.Path, result: dict, diff_path: str):
         if old == sha:
             return f"PRETHREAD 유지 — {pin.name} 는 같은 diff 의 첫 병합본이다(재병합은 덮지 않는다)"
         verb = "교체(다른 diff — 지난 실행의 고정본)"
-    doc = dict(result, prethread={"diffSha256": sha})
+    doc = dict(result, prethread={"diffSha256": sha, "pinnedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
     tmp = pin.with_name(f".{pin.name}.tmp")
     try:
         tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -1409,6 +1490,35 @@ def self_test() -> int:
         case("f1003-merge-unmeasured-reject — observations reason 의 미측정 표지('재지 못' · '측정 안 함' · 'unmeasured')는 거부 · 잰 기각 사유는 그대로",
              all(raises(lambda o=o: observations({"observations": [o]}), Reject) for o in um)
              and len(observations({"observations": obs_in})) == len(obs_in))
+        one = lambda o, **kw: observations({"observations": [dict(obs_in[0], **o, **kw)]}, texts)   # noqa: E731
+        ok = lambda o, **kw: not raises(lambda: one(o, **kw), Reject)   # noqa: E731
+        same_set = {"reason": "보드는 card · list 밴드만 만든다 → 필터 범위 = 옛 범위"}
+        got = [ok(same_set), ok(same_set, scope={"count": "종류만 봤다"}), ok({"reason": "값이 갈리는 경우는 nil 일 때뿐이다"}),
+               ok(same_set, scope={"count": "밴드 2 : 1 — splitGroups 가 bands 를 그대로 돌려준다"}),
+               ok({"reason": "부르는 곳뿐 아니라 정의 3곳뿐이다(전수 grep)"}), ok({"reason": "표시 분기 셋뿐이고 모두 같은 비율을 쓴다"}), ok({"reason": "도달 경로 없음"}),
+               ok({"reason": "값이 갈리는 경우는 nil 일 때뿐이다. 호출은 2건이다"}), ok({"reason": "두 분기의 범위가 같지 않다"}), ok({"reason": "이 경우뿐 아니라 다른 화면도 그렇다"})]
+        case("f1084-set-claim-needs-count — '범위가 같다' · '~때뿐이다' 로 기각하면 원소를 센 scope.count 가 있어야 한다(숫자 없는 칸은 아니다) · "
+             "같은 문장에서 이미 센 말 · 부정문 · 다른 사유는 묻지 않는다", got == [False, False, False, True, True, True, True, False, True, True], got)
+        eq = {"reason": "안쪽 링크와 바깥 링크가 갈릴 수 있는 곳은 앞 분기의 가로챔이다"}
+        lead = lambda **kw: not raises(lambda: lead_scope({"issues": [dict(issue("L9"), description="두 경로가 결국 같은 화면으로 간다", **kw)]}, texts), Reject)   # noqa: E731
+        plain = [raises(lambda x=x: lead_scope({"issues": [dict(issue("L9"), description=x)]}, texts), Reject)
+                 for x in ("같은 화면에 배너가 두 번 뜬다", "View 의 동등성 비교가 없어 매번 다시 그린다", "두 경로가 서로 같지 않은 값을 쓴다", "두 경로가 같은 캐시를 동시에 쓴다",
+                           "두 경로가 동일한 상태를 덮어쓴다", "두 경로가 동일하지 않은 값을 쓴다")]
+        case("f1130-plain-finding-not-equivalence — 결함을 설명하는 '같은 화면' · 동등성 비교 · 부정문은 두 경로가 같다는 주장이 아니다", plain == [False] * 6, plain)
+        said = [bool(PATHS_SAME_RE.search(x)) for x in ("두 경로가 결국 같다", "두 쪽의 값이 같으므로 하나를 지운다", "두 경로는 동일합니다", "두 경로가 동일한 결과를 낸다")]
+        case("f1130-equivalence-forms — 서술어로 끝난 '같다 · 동일하다' 와 같은 결과를 낸다는 말은 동등성 주장이다", all(said), said)
+        got = [ok(eq), ok(eq, scope={"entry": "HomeFlow.parse"}), ok(eq, scope={"entry": "src/a.swift:11 parse(_:)"}), lead(),
+               ok(eq, scope={"entry": "src/Root.swift:348 handle(_:)"}),
+               ok(eq, scope={"entry": "src/a.swift:11 parse(_:)", "entryNote": "시스템이 직접 부른다 — 위 호출자 0(git grep)"}),
+               lead(scope={"entry": "src/Root.swift:348"}), ok({"reason": "설정값이 같아 중복이다"}), ok({"reason": "두 경로가 동일하지 않은 값을 쓰는 것은 의도다"})]
+        case("f1130-equivalence-needs-entry — 두 경로가 같다는 관찰 · Lead 발견은 진입점 `path:line` 이 있어야 하고, 그 파일이 diff 안이면 위 호출자가 없다는 "
+             "entryNote 까지다 · 바깥 진입점 · 다른 사유는 통과", got == [False] * 4 + [True] * 5, got)
+        pr = {"reason": "macOS 프로브에서 부모 크기를 따라간다"}
+        sc = {"claimed": "iOS 화면 배치", "measured": "macOS 레이아웃 엔진"}
+        got = [ok(pr), ok(pr, scope=sc), ok(pr, scope=dict(sc, covers=False)), ok(pr, scope=dict(sc, covers=True)), ok({"reason": "PR 본문은 시뮬레이터 실행 결과를 적었다"}),
+               ok({"reason": "프로브 없이 코드로 확인했다"}), ok({"reason": "시뮬레이터(iOS 26.4) 재현에서 차이 없음"}), ok({"reason": "시뮬레이터에서 돌려 보니 차이 없음"}), ok({"reason": "프로브가 아니라 코드로 확인했다"})]
+        case("f1336-observation-probe-scope — 프로브로 기각한 관찰은 잰 대상과 주장 대상을 나란히 적고 덮는지 밝힌다 · 프로브가 아닌 언급은 묻지 않는다 · 런타임 판을 적은 문장도 잰 것이다",
+             got == [False, False, False, True, True, True, False, False, True], got)
         far = dict(obs_in[0], id="O3", file="nowhere.swift")
         r = merge(claude, [], [], texts, None, obs=observations({"observations": [obs_in[0], far]}))
         notes = {c["id"]: c.get("pathNote") for c in r["candidates"] if c.get("observation")}
@@ -1435,11 +1545,14 @@ def self_test() -> int:
             rv = {"verdict": "v", "target": {"kind": "pr", "ref": "pr-1", "sha": "abc1234def5678"}, "candidates": ["merged.json"], "issues": [],
                   "excluded": [{"id": "claude:L1", "what": "w", "code": "E3", "reason": "측정값 없는 설계 선호"}]}
 
+            (t / "existing-threads.json").write_text(json.dumps({"status": "ok", "comments": [], "fetchedAt": "2099-01-01T00:00:00Z"}), encoding="utf-8")   # 첫 병합 뒤 재수집(F-1243)
+
             def curate(excluded):
                 (t / "review.json").write_text(json.dumps(dict(rv, excluded=excluded), ensure_ascii=False), encoding="utf-8")
                 return subprocess.run([sys.executable, str(me.parent / "check_comment_worthy.py"), str(t / "review.json")], capture_output=True, text=True)
             lost = curate(rv["excluded"])
-            kept = curate(rv["excluded"] + [{"id": "claude:O1", "what": "w-o1", "code": "E1", "reason": "도달 경로 없음"}])
+            kept = curate(rv["excluded"] + [{"id": "claude:O1", "what": "w-o1", "code": "E1", "reason": "도달 경로 없음", "cannotJudge": "서버 응답 순서라 코드로 정해지지 않는다",
+                                             "scope": {"forms": ["parse("], "overloads": 1}}])
             case("f643-curate-coverage-forces-exclusion — 병합본의 관찰을 excluded 에 두지 않으면 Curate 검사가 사라진 후보로 거부(exit 1) · 두면 통과",
                  p.returncode == OK and "관찰 1(exclude)" in p.stderr and lost.returncode == 1 and "claude:O1" in lost.stdout + lost.stderr
                  and kept.returncode == 0, (p.returncode, p.stderr[-200:], lost.returncode, (lost.stdout + lost.stderr)[-200:], kept.returncode))
@@ -1468,6 +1581,8 @@ def self_test() -> int:
             case("f643-prethread-pinned — --out merged.json 이면 첫 병합본(관찰 포함)을 merged-prethread.json 에 고정 · diff 해시 · 고정 줄",
                  p1.returncode == OK and doc.get("candidates") == merged.get("candidates") and len(doc.get("candidates") or []) == 2
                  and (doc.get("prethread") or {}).get("diffSha256") == sha(DIFF) and "PRETHREAD 고정" in p1.stderr, (p1.returncode, p1.stderr[-200:]))
+            case("f1243-pin-time — 고정본에 고정 시각(UTC · pinnedAt)이 붙는다 — 스레드를 그 뒤에 다시 받았는지 검사기가 본다",
+                 bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str((doc.get("prethread") or {}).get("pinnedAt")))), doc.get("prethread"))
             p2 = run({"issues": [issue("L1"), issue("L2", axis="correctness")]})   # 스레드를 읽은 뒤의 재병합 — 후보가 바뀌었다
             now = json.loads((t / "merged.json").read_text(encoding="utf-8")) if p2.returncode == OK else {}
             case("f643-prethread-write-once — 같은 diff 재병합은 고정본을 바이트 그대로 둔다(merged.json 만 새 판) · 유지 줄",
@@ -1742,15 +1857,15 @@ def self_test() -> int:
     def t_f775_adversarial():
         # F-775 적대 검토(GPT) 지적 — 출처 짝짓기 · 다른 파일 출처 · hunk 두 판
         ev = "`src/a.swift:10` 앞 줄\nOther.swift:3 도 봤다 · `src/b.swift:1`\n`let x = 9`"
-        got = [q[1] for q in quote_spans(ev)]
+        got = [q[1].path for q in quote_spans(ev)]
         case("f765-cite-position-order — 앞 줄들의 출처는 위치상 마지막 것(백틱 · 맨 글 섞임) — 목록에 넣은 순서가 아니다", got == ["src/b.swift"], got)
         tie = "`src/z.swift:1` — `let alpha = 1` — `src/b.swift:2` `let beta = 2`"
-        got = [q[1] for q in quote_spans(tie)]
+        got = [q[1].path for q in quote_spans(tie)]
         case("f765-same-line-tie-preceding — 같은 줄 앞뒤 출처가 같은 거리면 앞 출처(이름순이 아니다)", got == ["src/z.swift", "src/b.swift"], got)
         dock = hunk_text("diff --git a/Dockerfile b/Dockerfile\n--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1 +1 @@\n-FROM a\n+RUN make build\n")
         rd = M([issue("K1", file="Dockerfile", lr="1", ev="`Dockerfile:1` `RUN make build`")], t=dock)
         case("f765-extensionless-cite — 확장자 없는 파일 출처(`Dockerfile:1`)는 위치 표기다 — 인용으로 읽어 hold 하지 않는다",
-             ev_of(rd, "K1") == [(True, None)] and [q[1] for q in quote_spans("`Dockerfile:1` `RUN make build`")] == ["Dockerfile"], ev_of(rd, "K1"))
+             ev_of(rd, "K1") == [(True, None)] and [q[1].path for q in quote_spans("`Dockerfile:1` `RUN make build`")] == ["Dockerfile"], ev_of(rd, "K1"))
         sides = hunk_text("diff --git a/src/s.swift b/src/s.swift\n--- a/src/s.swift\n+++ b/src/s.swift\n@@ -1 +1 @@\n-let old = 1\n+let new = 2\n")
         rs = M([issue("H1", file="src/s.swift", lr="1", ev="`let old = 1 let new = 2`"),
                 issue("H2", file="src/s.swift", lr="1", axis="correctness", ev="`let old … let new`"),
@@ -1776,7 +1891,7 @@ def self_test() -> int:
         sample = "`src/a.swift:10` `let service = APIClient.shared`"
         case("f775-producer-evidence-form-stated — 렌즈 스키마 evidence 설명(EVIDENCE_FORM)이 병합기가 읽는 꼴(인용 앞 `path:line` · 백틱 안 원문 그대로 · "
              "심볼 · 패턴은 백틱 밖)을 적고, 그 꼴로 쓴 근거를 병합기가 출처 · 인용으로 나눈다",
-             all(k in form for k in ("`path:line`", "원문 그대로", "백틱 밖")) and quote_spans(sample, None)[0][1] == "src/a.swift",
+             all(k in form for k in ("`path:line`", "원문 그대로", "백틱 밖")) and quote_spans(sample, None)[0][1].path == "src/a.swift",
              (src.is_file(), form[:80], quote_spans(sample, None)))
 
     def t_f765_tree_io():
@@ -1903,7 +2018,17 @@ def self_test() -> int:
             tree = brief().open_tree(tree=str(head_dir(tmp)))
             r = merge([candidate(c, "claude", "l") for c in (issue("B1", ev=ev), issue("B2", axis="correctness", ev="`makeHelper()` (src/c.swift:2)"))],
                       [], [], texts, None, tree=tree, docs=docs)
-        cites = [q[1] for q in quote_spans(ev)] + [q[1] for q in quote_spans("`makeHelper()` (:3) · `x = 1` (src/c.swift:2)")]
+        cites = [q[1].path for q in quote_spans(ev)] + [q[1].path for q in quote_spans("`makeHelper()` (:3) · `x = 1` (src/c.swift:2)")]
+        two = "`APIClient.shared` · 부른 쪽 src/c.swift:2 가 그대로 남는다"                  # 인용은 후보 파일 hunk 에 있고 가까운 출처는 뒤의 다른 파일
+        mid = f"src/a.swift:3 은 {pad} `makeHelper()` · src/c.swift:2 도 같은 순서다"   # 앞 출처 원문에 있고 뒤 출처가 더 가깝다
+        gone = mid.replace("makeHelper", "noSuchCall")
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-f1122-") as tmp:
+            tree = brief().open_tree(tree=str(head_dir(tmp)))
+            r2 = merge([candidate(c, "claude", "l") for c in (issue("T1", ev=two), issue("T2", file="src/b.swift", lr="1", ev=mid),
+                                                              issue("T3", ev=gone), issue("T4", ev="src/c.swift:2 `APIClient.shared`"))], [], [], texts, None, tree=tree)
+        got = ev_of(r2, "T1", "T2", "T3", "T4")
+        case("f1122-following-cite-not-binding — 다파일 근거 한 문단에서 인용이 후보 파일 hunk 나 앞 출처 파일에 있으면 뒤 출처에 묶어 실패시키지 않는다 · "
+             "어디에도 없는 인용 · 앞에 적은 다른 파일 출처는 그대로 실패", [g[0] for g in got] == [True, True, False, False], got)
         case("f794-bare-line-cite — 파일 이름 없는 `(:N)` 은 같은 줄 앞쪽 마지막 파일 출처(없으면 후보 파일)다 — 뒤쪽 다른 파일 출처에 귀속하지 않아 "
              "후보 파일 head 에 있는 인용을 확인한다",
              cites == ["src/a.swift", "src/a.swift", "src/c.swift", None, "src/c.swift"] and ev_of(r, "B1") == [(True, None)]
