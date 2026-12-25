@@ -565,3 +565,5 @@ F-1267	guides/agent-team-guide.md	has	같은 명령을 기준 트리(출하 태�
 F-1267	guides/agent-team-guide.md	has	마지막 통과 기록이 오래됐다는 것만으로는 분류하지 않는다
 F-1269	guides/agent-team-guide.md	has	변이 시험을 검사를 지우는 삭제 변이로만 요구하지 않는다
 F-1269	guides/agent-team-guide.md	has	그럴듯한 오구현 변이(일부 꼴만 거부 · 첫 후보만 고름 · 언급을 실행으로 셈 등)를 1개 이상 요구하고
+F-1325	modules/tool-status.md	has	`get_current_config` 의 서버 상태나 심볼 조회 1회로 다시 재고, 그 결과가 비어 있거나 오류일 때만 `[Serena 미사용 — <사유>]` 를 적는다
+F-1325	modules/tool-status.md	lacks	실패하거나 언어 목록이 비면 기록을

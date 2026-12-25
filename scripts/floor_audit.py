@@ -28,7 +28,10 @@ uses = 성공 신호 수(호출 성공 · 주입 · 귀속 메시지 · agentTyp
               plugin.json hooks — 훅 사용은 대화록으로 볼 수 없다) · hooks-unknown(plugin.json 을 읽지 못함) · 플러그인이 낸 스킬 · 서버만:
               owner-<주인 판정>(주인 plugin 줄이 UNUSED 가 아니다 — 그 토글은 쓰는 · 판정할 수 없는 플러그인을 끈다) ·
               owner-not-enabled(주인이 켜진 플러그인이 아니다 — 끌 대상이 없다)
-  UNUSED      목록에 있고 사용 0 — 끄기 후보는 이 줄뿐이다(ATTEMPTED · UNSURE · UNOBSERVED 는 넘기지 않는다). 플러그인이 낸 스킬 · 서버는
+  DEPENDED    plugin 만 — 사용 0 이지만 켜진 다른 플러그인(이 파일이 든 플러그인 포함)의 본문(BODY_DIRS)이 그 id · 이름 · 스킬 이름을 부른다.
+              끄면 그 플러그인의 기능이 빠진다 — 끄기 후보 아님(F-1218). 이름은 낱말 단위로 찾는다: 한 글자 이름은 `<이름>:<스킬>` 꼴만 ·
+              붙임표 없는 스킬 이름은 `<플러그인>:<스킬>` 이나 백틱 안 명령(`/<스킬>`)만 참조로 센다(보통 낱말과 겹친다)
+  UNUSED      목록에 있고 사용 0 — 끄기 후보는 이 줄뿐이다(ATTEMPTED · UNSURE · DEPENDED · UNOBSERVED 는 넘기지 않는다). 플러그인이 낸 스킬 · 서버는
               주인 plugin 줄도 UNUSED 일 때만 UNUSED 다 — 그 토글은 주인 plugin 줄과 같은 대상이고 설치 범위는 plugin 줄의 scope 로 본다
 꺼진 플러그인의 잔존(enabledPlugins false · 켜지지 않은 플러그인의 pluginConfigs)은 LEFTOVER 줄로 따로 보인다(끄기 후보 아님).
 
@@ -36,8 +39,10 @@ uses = 성공 신호 수(호출 성공 · 주입 · 귀속 메시지 · agentTyp
   USED <kind> <name> uses=<n> failed=<n> missing=<n> listed=<첨부,…|-> [scope=<범위>]
   ATTEMPTED <kind> <name> failed=<n> missing=<n> listed=… toggle=<끄는 곳> [scope=…]
   UNUSED · UNOBSERVED <kind> <name> listed=… toggle=… [scope=…]  ·  UNSURE <kind> <name> listed=… reason=<사유,…> toggle=… [scope=…]
+  DEPENDED plugin <name> listed=… reason=<부르는 플러그인,…> refs=<파일 수> toggle=… scope=…
   LEFTOVER plugin <name> enabledPlugins=<false|absent> pluginConfigs=<none|present|enabled:true>
-  SUMMARY parse_failed=<n> read_failed=<n> skipped_old=<n> files=<n> install_record=<ok|missing|bad>   ← 끝줄
+  SUMMARY parse_failed=<n> read_failed=<n> skipped_old=<n> files=<n> install_record=<ok|missing|bad> deps_unread=<n>   ← 끝줄
+          deps_unread = 켜졌는데 설치 폴더가 없어 본문을 대조하지 못한 플러그인 수 — 1 이상이면 UNUSED 를 끄기 전에 그 플러그인을 손으로 본다
   name: plugin = enabledPlugins 키(true) · mcp = 도구 이름 안의 서버 꼴(`plugin:fz:serena` → plugin_fz_serena) · skill = 목록 이름
   toggle: plugin → enabledPlugins · 플러그인이 낸 서버 · 스킬 → plugin:<이름@마켓>(플러그인 단위로만 끈다) · 켜지지 않은 플러그인의 것 →
           plugin[:<이름>] · 플러그인 밖 스킬 → skills-dir · 그 밖 서버 → claude_ai_ 로 시작하면 claude.ai-connector, 설정 파일 ·
@@ -66,7 +71,9 @@ import sys
 import tempfile
 import time
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))   # 형제 모듈 import 에만 쓴다 — 플러그인의 다른 파일은 읽지 않는다
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+HOST_ROOT = os.path.dirname(SCRIPT_DIR)   # 이 파일이 든 플러그인 — 설정의 enabledPlugins 밖(--plugin-dir 등)으로 떠도 켜진 것이다
+BODY_DIRS = ("skills", "modules", "scripts", "agents", "hooks", "workflows", "commands")   # 참조를 찾는 플러그인 본문 폴더
 sys.path.insert(0, SCRIPT_DIR)
 import fz_readers  # noqa: E402 — 형제 모듈(메시지 글 · 도구 결과 판별 · 스킬 본문 주입 머리말의 한 곳)
 import fz_telemetry_report  # noqa: E402 — 형제 모듈(MCP 호출–결과 짝 TranscriptAgg._scan_mcp · 결과 분류 lead_mcp_kind)
@@ -272,6 +279,45 @@ def install_facts(recs):
     return scope, sorted(why)
 
 
+def reference_rx(key, listed):
+    """플러그인 id 와 목록 이름들 → 그 플러그인을 부르는 글의 정규식(머리말 DEPENDED 의 이름 규칙)."""
+    p = key.partition("@")[0]
+    own = sorted(n for n in listed if plugin_of(n) == p)
+    words = {key, *own} | ({p} if "-" in p else set())   # 한 낱말 이름(github)은 보통 글에도 나온다 — 아래처럼 부르는 꼴만 센다
+    short = {n[len(p) + 1:] for n in own}
+    words |= {s for s in short if "-" in s}
+    pats = [r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(map(re.escape, sorted(words))), re.escape(PLUGIN_TOOL + norm(p) + "_")]
+    if "-" not in p:
+        pats.append(r"(?<![\w/.-])%s(?::[a-z]|[`'\"*]*\s?(?:플러그인|plugin\b))" % re.escape(p))
+    pats.append(r"`/(?:%s)`" % "|".join(map(re.escape, sorted(short | {p}))))
+    return re.compile("|".join(pats))
+
+
+def plugin_bodies(keys, records, host_root):
+    """켜진 플러그인 본문 → ({플러그인 이름: [파일 글]}, 폴더를 못 읽은 켜진 플러그인 수). 이 파일이 든 플러그인(host_root)도 넣는다."""
+    roots, unread = collections.defaultdict(set), 0
+    for key in keys:
+        found = {os.path.realpath(r["installPath"]) for r in records.get(key, [])
+                 if isinstance(r.get("installPath"), str) and os.path.isdir(r["installPath"])}
+        unread += 0 if found else 1
+        roots[key.partition("@")[0]] |= found
+    host, _ = load_json(os.path.join(host_root, ".claude-plugin", "plugin.json"))
+    if isinstance(host, dict) and isinstance(host.get("name"), str):
+        roots[host["name"]].add(os.path.realpath(host_root))
+    bodies = {}
+    for name, tops in roots.items():
+        texts = bodies.setdefault(name, [])
+        for folder, subdirs, files in (w for top in sorted(tops) for d in BODY_DIRS for w in os.walk(os.path.join(top, d))):
+            subdirs[:] = [d for d in subdirs if d not in ("node_modules", "__pycache__")]
+            for n in files:
+                try:
+                    with open(os.path.join(folder, n), "rb") as fh:
+                        texts.append(fh.read().decode("utf-8", "replace"))
+                except OSError:
+                    continue
+    return bodies, unread
+
+
 def plugin_of(name):
     """`<플러그인>:<이름>` → 플러그인 · 콜론이 없으면 None."""
     head, sep, _ = name.partition(":")
@@ -398,8 +444,10 @@ def render(status, kind, name, t, listed, toggle, reasons, scope=None):
     if status in ("USED", "ATTEMPTED"):
         parts += [f"failed={t['failed']}", f"missing={t['missing']}"]
     parts.append("listed=" + (",".join(sorted(listed)) or "-"))
-    if status == "UNSURE":
+    if status in ("UNSURE", "DEPENDED"):
         parts.append("reason=" + ",".join(reasons))
+    if status == "DEPENDED":
+        parts.append(f"refs={t['refs']}")
     if status != "USED":
         parts.append("toggle=" + toggle)
     if scope is not None:
@@ -407,7 +455,7 @@ def render(status, kind, name, t, listed, toggle, reasons, scope=None):
     return " ".join(parts)
 
 
-def report(a) -> int:
+def report(a, host_root) -> int:
     audit = collect(os.path.expanduser(a.projects_root), a.days)
     if audit is None or not audit.files:
         print("UNRUN: --projects-root 아래 기간 안 대화록(*.jsonl) 0개 — 목록 · 사용을 볼 근거가 없다 (⛔ 통과 아님)", file=sys.stderr)
@@ -433,13 +481,21 @@ def report(a) -> int:
         owners = tool_owners(n, plugins)
         if len(owners) > 1:
             amb_listed.update(owners)
+    bodies, unread = plugin_bodies(keys, records, host_root)
     for key in keys:
         p = key.partition("@")[0]
         scope, why = install_facts(records.get(key, []))
         listed, t = plugin_listed(audit, p, plugins), by_plugin[p]
         why = why + (["owner-ambiguous"] if t["ambiguous"] or p in amb_listed else [])
-        verdicts[key] = judge(t, listed, read_why + why)
-        lines.append(render(verdicts[key], "plugin", key, t, listed, "enabledPlugins", read_why + why, scope))
+        why = read_why + why
+        verdicts[key] = judge(t, listed, why)
+        if verdicts[key] == "UNUSED":
+            rx = reference_rx(key, audit.listed["skill_listing"] | audit.listed["agent_listing"])
+            refs = {o: sum(1 for text in texts if rx.search(text)) for o, texts in bodies.items() if o != p}
+            why = sorted(o for o, n in refs.items() if n)
+            if why:
+                verdicts[key], t = "DEPENDED", collections.Counter(refs=sum(refs.values()))
+        lines.append(render(verdicts[key], "plugin", key, t, listed, "enabledPlugins", why, scope))
     servers = server_listing(audit)
     for key in sorted(set(servers) | ({server_of(n) for n in by_tool} - {None})):
         t = collections.Counter()
@@ -466,7 +522,7 @@ def report(a) -> int:
         lines.append(f"LEFTOVER plugin {key} enabledPlugins={'false' if enabled.get(key) is False else 'absent'} "
                      f"pluginConfigs={config_state(configs, key)}")
     lines.append(f"SUMMARY parse_failed={audit.parse_failed} read_failed={audit.read_failed} skipped_old={audit.skipped_old} "
-                 f"files={audit.files} install_record={rec_state}")
+                 f"files={audit.files} install_record={rec_state} deps_unread={unread}")
     print("\n".join(lines))
     return OK
 
@@ -478,10 +534,10 @@ def self_test() -> int:
         cases.append(bool(ok))
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f" — {got}"))
 
-    def run(*argv):
+    def run(*argv, host="no-host"):   # 합성 플러그인 이름을 이 저장소 본문에서 찾지 않는다
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            rc = main(list(argv))
+            rc = main(list(argv), host)
         return rc, out.getvalue()
 
     def use(i, name, inp=None, side=False):
@@ -630,7 +686,7 @@ def self_test() -> int:
              [ln for ln in got if ln.startswith("LEFTOVER ")] == ["LEFTOVER plugin cfg@m enabledPlugins=absent pluginConfigs=enabled:true",
                                                                    "LEFTOVER plugin off@m enabledPlugins=false pluginConfigs=present"], out)
         case("summary-privacy-readonly — SUMMARY 가 끝줄 · 경로 · 세션 ID · 도구 결과 본문 표식 · 대화록 파일 이름 없음 · 입력 트리 해시 전후 같음",
-             got[-1:] == ["SUMMARY parse_failed=0 read_failed=0 skipped_old=1 files=3 install_record=ok"] and t not in out
+             got[-1:] == ["SUMMARY parse_failed=0 read_failed=0 skipped_old=1 files=3 install_record=ok deps_unread=2"] and t not in out
              and os.path.realpath(t) not in out and "SIDMARK7f3" not in out and "BODYMARK9q2" not in out and ".jsonl" not in out
              and before == after, out)
         rc2, out2 = run(*args, "--days", "36500")
@@ -638,7 +694,7 @@ def self_test() -> int:
         case("skipped-old — 기간 밖 파일은 읽지 않는다(skipped_old=1 · b 는 UNUSED) · 기간을 넓히면 같은 파일의 성공 호출로 USED",
              "UNUSED plugin b@m listed=skill_listing toggle=enabledPlugins scope=user" in got and rc2 == OK
              and "USED plugin b@m uses=1 failed=0 missing=0 listed=skill_listing scope=user" in got2
-             and got2[-1:] == ["SUMMARY parse_failed=0 read_failed=0 skipped_old=0 files=4 install_record=ok"], out2)
+             and got2[-1:] == ["SUMMARY parse_failed=0 read_failed=0 skipped_old=0 files=4 install_record=ok deps_unread=2"], out2)
         case("component-owner — UNUSED 스킬 · 서버 줄의 plugin 토글은 UNUSED plugin 줄만 가리킨다 · 기간을 넓혀 주인 b 가 USED 가 되면 "
              "b:y 는 UNSURE owner-used(그 토글이 쓰는 플러그인을 끈다)",
              owned_unused(got) == (["plugin:b@m"], True) and owned_unused(got2) == ([], True)
@@ -654,7 +710,7 @@ def self_test() -> int:
              rc == OK and no_unused(got) and "UNSURE plugin b@m listed=skill_listing reason=parse-failed toggle=enabledPlugins scope=user" in got
              and "UNSURE mcp idle_srv listed=mcp_instructions reason=parse-failed toggle=mcpServers" in got
              and "UNSURE skill idle listed=skill_listing reason=parse-failed toggle=skills-dir" in got and "BODYMARK9q2" not in out
-             and got[-1:] == ["SUMMARY parse_failed=4 read_failed=0 skipped_old=1 files=4 install_record=ok"], out)
+             and got[-1:] == ["SUMMARY parse_failed=4 read_failed=0 skipped_old=1 files=4 install_record=ok deps_unread=2"], out)
         scope2, why2 = install_facts([{"scope": "user", "installPath": os.path.join(t, "plug", "a")},
                                       {"scope": "project", "installPath": os.path.join(t, "plug", "gone")}])
         case("install-path-missing — 설치 기록 중 하나라도 폴더가 없으면(다른 범위) 읽은 폴더가 있어도 그 사유를 남긴다",
@@ -693,6 +749,36 @@ def self_test() -> int:
              and "UNSURE mcp plugin_demo_tools_search listed=deferred_tools,mcp_instructions reason=owner-ambiguous "
                  "toggle=plugin:demo@m,demo_tools@m" in got
              and "UNSURE plugin demo_tools@m listed=deferred_tools reason=owner-ambiguous toggle=enabledPlugins scope=user" in got, out)
+        dep = os.path.join(t, "dep")
+        body = {"caller": ("skills/x/SKILL.md", "eval 은 `tool-maker` 의 run_loop.py 를 쓴다. release notes 는 `notes` 칸에 쓴다 · https://quiet.com/quiet 의 quiet 모드"), "tool-maker": ("skills/x/SKILL.md", "x"),
+                "quiet": ("skills/x/SKILL.md", "quiet · quiet:notes 자기 이름은 참조가 아니다"), "host": ("scripts/x.py", "# /quiet:notes 를 부른다")}
+        for k, (rel, text) in body.items():
+            os.makedirs(os.path.dirname(os.path.join(dep, "plug", k, rel)))
+            os.makedirs(os.path.join(dep, "plug", k, ".claude-plugin"))
+            for path, value in ((rel, text), (".claude-plugin/plugin.json", json.dumps({"name": k}))):
+                with open(os.path.join(dep, "plug", k, path), "w", encoding="utf-8") as fh:
+                    fh.write(value)
+        on = ["caller", "tool-maker", "quiet"]
+        write(os.path.join(dep, "plugins", "installed_plugins.json"), [
+            {"plugins": {k + "@m": [{"scope": "user", "installPath": os.path.join(dep, "plug", k)}] for k in on}}])
+        write(os.path.join(dep, "settings.json"), [{"enabledPlugins": {k + "@m": True for k in on}}])
+        write(os.path.join(dep, "projects", "p", "SIDMARK7f3.jsonl"), [
+            listing("skill_listing", "names", ["caller:x", "tool-maker:tool-maker", "quiet:notes"]), use("d1", "Skill", {"skill": "caller:x"}), result("d1")])
+        dep_args = ("--projects-root", os.path.join(dep, "projects"), "--settings", os.path.join(dep, "settings.json"),
+                    "--plugins-root", os.path.join(dep, "plugins"), "--claude-json", os.path.join(dep, "absent.json"), "--days", "30")
+        rc, out = run(*dep_args)
+        got = out.splitlines()
+        case("f1218-depended — 켜진 다른 플러그인 본문이 이름을 부르면 끄기 후보(UNUSED)가 아니라 DEPENDED reason=<부르는 플러그인> · 그 스킬도 후보가 아니다 · "
+             "보통 낱말(notes · quiet.com)과 자기 본문은 참조가 아니라 quiet 는 UNUSED 그대로",
+             rc == OK and "DEPENDED plugin tool-maker@m listed=skill_listing reason=caller refs=1 toggle=enabledPlugins scope=user" in got
+             and "UNSURE skill tool-maker:tool-maker listed=skill_listing reason=owner-depended toggle=plugin:tool-maker@m" in got
+             and "UNUSED plugin quiet@m listed=skill_listing toggle=enabledPlugins scope=user" in got, out)
+        rc, out = run(*dep_args, host=os.path.join(dep, "plug", "host"))
+        case("f1218-host-counts — 이 파일이 든 플러그인은 설정에 없어도 켜진 것으로 대조한다",
+             rc == OK and "DEPENDED plugin quiet@m listed=skill_listing reason=host refs=1 toggle=enabledPlugins scope=user" in out.splitlines(), out)
+        rx = reference_rx("quiet@m", set())
+        named = [bool(rx.search(x)) for x in ("`quiet` 플러그인을 켠다", "**quiet** plugin", "quiet 플러그인", "`quiet` 상태로 둔다")]
+        case("f1218-quoted-plugin-name — 백틱 · 굵은 글씨로 감싼 플러그인 이름도 부르는 말이다 · 보통 낱말은 아니다", named == [True, True, True, False], named)
         if os.geteuid() == 0:   # root 는 권한 000 파일도 읽는다 — 이 경우를 만들 수 없다
             print("SKIP  read-failed — root 는 권한 000 파일도 읽어 이 경우를 만들 수 없다")
         else:
@@ -707,7 +793,7 @@ def self_test() -> int:
             got = out.splitlines()
             case("read-failed — 읽지 못한 대화록(권한 000)이 있으면 SUMMARY read_failed=1 · UNUSED 없이 UNSURE reason=read-failed",
                  rc == OK and no_unused(got) and "UNSURE plugin b@m listed=skill_listing reason=read-failed toggle=enabledPlugins scope=user" in got
-                 and got[-1:] == ["SUMMARY parse_failed=0 read_failed=1 skipped_old=1 files=4 install_record=ok"], out)
+                 and got[-1:] == ["SUMMARY parse_failed=0 read_failed=1 skipped_old=1 files=4 install_record=ok deps_unread=2"], out)
         empty = os.path.join(t, "empty")
         os.makedirs(empty)
         stale = os.path.join(t, "stale", "p", "x.jsonl")
@@ -725,7 +811,7 @@ def self_test() -> int:
     return OK if all(cases) else 1
 
 
-def main(argv=None) -> int:
+def main(argv=None, host_root=HOST_ROOT) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--projects-root", default="~/.claude/projects", help="대화록 루트 — 아래 모든 *.jsonl(하위 대화록 포함)을 읽는다")
     ap.add_argument("--settings", default="~/.claude/settings.json", help="enabledPlugins · pluginConfigs 를 읽는 설정(쓰지 않는다)")
@@ -734,7 +820,7 @@ def main(argv=None) -> int:
     ap.add_argument("--days", type=float, default=30.0, help="이 날 수 안에 고친 대화록만 읽는다(밖은 skipped_old)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
-    return self_test() if a.self_test else report(a)
+    return self_test() if a.self_test else report(a, host_root)
 
 
 if __name__ == "__main__":

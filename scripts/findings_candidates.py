@@ -35,6 +35,7 @@
     `⚠️ RECORD_GAP <신호> <n>줄 — …`  경계 뒤 신호가 있는데 레지스트리 entries/ 에 그 뒤 쓴 파일이 0 — 신호 종류마다 한 줄
     `RECORD_GAP 0 — …`               신호 없음 · 또는 경계 뒤 쓴 엔트리가 있음(재관측 절을 붙인 기존 엔트리도 센다)
     `RECORD_GAP 미측정 — …`          대화록 판독 불가 · 신호 줄의 시각 판독 불가 · 레지스트리 없음 · 레지스트리 조회 실패
+    신호 = 검사기 UNRUN · GPT issues>0 · 사용자의 비용 · 필요성 불평(fz_readers.cost_complaint · F-1275)
     경계 = --since(ISO 8601) · 없으면 대화록 첫 사건 시각 — 줄에 경계와 그 출처를 밝힌다. 레지스트리 = --findings-root · 없으면 env FZ_FINDINGS_ROOT
     --since-phase4(F-972) = 이 시도의 시작 — 마지막 Phase 4 승인 답 시각과 마지막 `/fz` 프롬프트(사람이 친 `/fz` · `/fz:fz` 슬래시 명령 ·
       같은 uuid 는 첫 줄만) 시각 중 늦은 것. 질문 없이 다시 시작한 시도(자율 모드 · 재요청)는 `/fz` 프롬프트가 경계다.
@@ -44,17 +45,21 @@
   경계(--since · --since-phase4)를 주면 T11 · T12 · T14 반복 후보와 시간 줄도 경계 시각 이후 사건만 본다(F-972 · F-1029) — 경계가 없으면
     대화록 전체. 경계가 있는데 시각 없는 사람 프롬프트 · 도구 호출이 있으면 `경계 판정 불가 — 시각 없는 줄 <n>개(후보 · 시간 줄에서 뺐다)` 한 줄
 
+  friction 은 후보나 RECORD_GAP 경고가 있으면 `기록 처분 필요 — …` 한 줄을 더 낸다 — 완료 보고에 `적음 F-<번호>` 또는 `안 적음 — <사유>` 를
+    적는다. 앞서 후보를 낸 friction 뒤로 턴이 넘어갔는데 그 줄이 없으면 `⚠️ 기록 처분 누락 — …`(F-1275 · 막지 않는다)
+
 friction 판정
   사람 프롬프트 = 공용 판별 fz_readers.human_prompt 가 돌려준 사람이 친 글 — user 메시지와 작업 중 끼어든 queued_command 첨부를
             origin 으로 가른다(작업 알림 · peer 는 하네스 · 압축 요약 · 스킬 본문 주입은 사람 글 아님 · 슬래시 명령은 인자만)
   T11  사람 프롬프트의 비용 낱말(T11_WORDS) — 낱말 하나 = 후보 하나 · 비용 = 맞은 프롬프트 수
-       기록 지시문은 뺀다(F-1029) — finding 범주 낱말(DIRECTIVE_WORDS: 실수 · 홀 · 병목 · 하네스 · 잘못된 판단) 둘 이상을 담은 문장의 낱말은
+       기록 지시문은 뺀다(F-1029) — finding 범주 낱말(fz_readers.DIRECTIVE_WORDS: 실수 · 홀 · 병목 · 하네스 · 잘못된 판단) 둘 이상을 담은 문장의 낱말은
        불만이 아니다('실수, 홀, 과한 하네스 … 기록해줘'). 문장 = `.` · `?` · `!` 뒤 공백 · 줄바꿈으로 끊은 토막
   T12  도구 결과가 `PreToolUse:<도구> hook error:` 로 시작하고, 그 호출 **다음**의 같은 도구 · 같은 입력(키 정렬 JSON · 공백 정규화)
        호출이 오류 없는 결과로 돈 경우. 원인 키 = (도구, 거부 글 첫 마디 — 앞의 `[훅 명령]` 은 건너뛴다). 증거 = 거부 줄 · 재실행 줄.
        재실행 없음 · 다른 도구나 다른 입력의 재시도 · 다음 같은 호출도 실패면 후보 아님
   T3   Step 산출물 검사(F-1089) — 앞 커밋(또는 경계) 뒤로 `check_evidence_slots.py --step-artifact` 호출 없이 들어간 `git commit` 마다
-       센 한 행(검사를 한 번도 부르지 않은 시도는 행 없음) · 비용 = 그런 커밋 수 · 증거 = 커밋 줄
+       센 한 행(검사를 한 번도 부르지 않은 시도는 행 없음) · 비용 = 그런 커밋 수 · 증거 = 커밋 줄 · 한 호출 안은 적힌 순서(F-1109) ·
+       리뷰 · validate 수리 커밋은 세지 않는다(F-1115)
   T14  반복 — Bash 명령(공백 정규화)이 같은 것 3회 이상 · 비용 = 횟수
   T14  전경(F-1031) — 시간 한도에 걸린 전경 호출마다 한 행(아래 `전경 한도 걸림` 판정과 같다 · 비용 = 호출 길이 초) ·
        걸림 밖 LONG_AGENT_SEC(10분 · T14 순차와 같은 임계) 이상 전경 호출 상위 3 행(AskUserQuestion 제외 · 길이 순). 경계 뒤 호출만
@@ -114,9 +119,6 @@ LONG_AGENT_SEC = 600
 UNCHECKED = "미확인 — Lead 가 채운다"
 T14_NO_WF_LINE = "T14 순차 미측정 — --wf 없음(Workflow 를 돌린 세션이면 run 마다 --wf 를 준다)"
 T13_LINE = "T13 미측정 — 같은 게이트의 반복은 run 여러 개에 걸친다(run_metrics 행의 gate_issues) · 이 도구는 세션 하나를 본다"
-# T11 기록 지시문(F-1029) — finding 범주 낱말 둘 이상을 담은 문장. 실측(6세션 T11 적중 12 = 지시문 9 · 참 불만 3)에서 12/12 를 가른다
-DIRECTIVE_WORDS = tuple(re.compile(p) for p in (r"실수", r"홀", r"병목", r"하네[스서]", r"잘못된 판단"))
-SENTENCE_CUT = re.compile(r"(?<=[.?!])\s+|\n")
 FZ_COMMAND = re.compile(r"<command-name>/fz(?::fz)?</command-name>|\A\s*/fz(?::fz)?(?:\s|\Z)")   # `/fz:fz-code` 같은 하위 스킬은 아니다
 TIMEOUT_RX = re.compile(r"Command did not complete within its (\d+)s timeout")   # 전경 명령이 한도에 걸려 백그라운드로 넘어간 표지(F-1031)
 LOOKUP_DESC = re.compile(r"(Read|Find|List|Show|Inspect|Locate|Check|Search|Outline|Extract|Look|Print|Count|Diff|Fetch)", re.I)   # F-1033 측정 규칙
@@ -258,18 +260,13 @@ def hook_node(rest: str) -> str:
     return node[:NODE_SHOWN] or "미상"
 
 
-def directive_free(text: str) -> str:
-    """T11 이 볼 글 — finding 범주 낱말(DIRECTIVE_WORDS) 둘 이상을 담은 문장(기록 지시문)을 뺀다(F-1029)."""
-    return "\n".join(s for s in SENTENCE_CUT.split(text) if sum(1 for rx in DIRECTIVE_WORDS if rx.search(s)) < 2)
-
-
 def friction_candidates(prompts, uses, results) -> list:
     """세션 신호(T11 · T12 · T14 반복 · T12+T14) → 후보 튜플(범위, 트리거, 원인 키, 비용, 증거, 규칙 위치) 목록."""
     cands = []
     # T11 — 낱말마다 맞은 프롬프트 줄
     t11 = collections.OrderedDict((label, []) for label, _ in T11_WORDS)
     for n, text in prompts:
-        body = directive_free(text)
+        body = _readers().directive_free(text)
         for label, rx in T11_WORDS:
             if rx.search(body):
                 t11[label].append(n)
@@ -365,8 +362,8 @@ def phase4_approval_epoch(rm, path):
     """이 대화록의 마지막 Phase 4 승인 답 시각(epoch) — 없으면 None(F-972).
     승인 = header 'Phase 4' AskUserQuestion 의 원본 답(같은 tool_use_id 의 첫 tool_result · is_error 아님 · 답 맵 toolUseResult.answers)이
     그 질문 선택지 라벨과 글자 그대로 같고 NOT_APPROVAL 에 걸리지 않는다 — fz-guard record_answer 와 같은 기준(답 키 = 질문 본문 · 없으면 header).
-    커스텀 · 거절 · 판독 불가 · 도구 거절 답은 승인이 아니다."""
-    asks, seen, last = {}, set(), None
+    커스텀 · 거절 · 판독 불가 · 도구 거절 답은 승인이 아니다. 긴 질문은 답 키가 잘려 온다 — 찾기는 fz_readers.answer_of(F-1063)."""
+    asks, seen, last, answer_of = {}, set(), None, _readers().answer_of
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             if "AskUserQuestion" not in line and "tool_result" not in line:
@@ -393,7 +390,7 @@ def phase4_approval_epoch(rm, path):
                     answers = (ev.get("toolUseResult") or {}).get("answers") if isinstance(ev.get("toolUseResult"), dict) else None
                     if b.get("is_error") or not isinstance(answers, dict):
                         continue
-                    a = answers.get(q.get("question"), answers.get(PHASE4_HEADER))
+                    a = answer_of(answers, q.get("question"), PHASE4_HEADER)
                     labels = [o.get("label") for o in q.get("options") or [] if isinstance(o, dict)]
                     at = rm._epoch(ev["timestamp"]) if ev.get("timestamp") else None
                     if isinstance(a, str) and a in labels and not NOT_APPROVAL.search(a) and at is not None:
@@ -457,25 +454,65 @@ def fg_candidates(calls) -> list:
 
 
 COMMIT_RX = re.compile(r"(?:^|[;&|(])\s*git(?:\s+-[Cc]\s+\S+)*\s+commit\b(?!-)", re.M)   # 명령 자리의 git commit — 인용 · 패턴 속 낱말은 앞이 구분자가 아니다
-STEP_ART_RX = re.compile(r"check_evidence_slots\.py\b.*--step-artifact\b")
+STEP_ART_RX = re.compile(r"check_evidence_slots\.py\b(?:[^\n;&|\\]|\\.|\\\n)*--step-artifact\b")   # 한 명령 안 — `;` · `&&` 를 넘지 않는다(F-1109)
 INIT_RX = re.compile(r"\bgit(?:\s+-[Cc]\s+\S+)*\s+init\b")   # 같은 명령에서 만든 임시 저장소 — 그 커밋은 작업 트리 커밋이 아니다
+
+
+# 리뷰 단계의 시작 · 새 계획 · 구현의 시작(F-1115) — 명령 자리의 호출만 본다(패턴 · 문서 속 낱말은 앞이 구분자가 아니다)
+CMD_HEAD = r"(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:(?:bash|sh|python3)\s+)?[^\s;&|()]*"
+REVIEW_RX = re.compile(CMD_HEAD + r"(?:gpt-call\.sh[\"']?\s+(?:review|validate|independent-review|final)\b"
+                       r"|run_metrics\.py[\"']?\s+start\s+[^\n;&|]*--skill\s+fz-(?:peer-)?review\b)", re.M)
+BUILD_RX = re.compile(CMD_HEAD + r"(?:gpt-call\.sh[\"']?\s+(?:independent-plan|verify|verify-cross)(?![\w-])"
+                      r"|run_metrics\.py[\"']?\s+start\s+[^\n;&|]*--skill\s+fz-(?:plan|code|fix)\b)", re.M)
+STEP_FILE = r"[^\s\"'|;&<>]*\bcode/step-[\w.-]+\.md"
+STEP_WRITE_RX = re.compile(r"(?:>\s*|\btee\s+(?:-a\s+)?)[\"']?(" + STEP_FILE + ")")
+STEP_PY_RX = re.compile(r"[\"'](" + STEP_FILE + r")[\"']\s*(?:,\s*[\"'][wax]|\)\s*\.write_)")   # python 의 open(…, "w") · Path(…).write_text
+
+
+def _step_events(name, inp) -> list:
+    """호출 하나 → 적힌 자리 순 [(종류, 값)] — 검사(art) · 커밋(commit) · 리뷰 시작(review) · 계획 · 구현 시작(build) · Step 산출물 쓰기(step)."""
+    inp = inp if isinstance(inp, dict) else {}
+    if name in ("Write", "Edit"):
+        path = str(inp.get("file_path") or "")
+        return [("step", path)] if re.fullmatch(STEP_FILE, path) else []
+    if name in ("Skill", "Workflow"):
+        call = str(inp.get("skill") or inp.get("name") or "").rsplit(":", 1)[-1]
+        if call in ("fz-review", "fz-peer-review", "peer-review"):
+            return [("review", "")]
+        return [("build", "")] if call in ("fz", "fz-plan", "fz-code", "fz-fix") else []
+    cmd = bash_command(name, inp) or ""
+    rows = [(m.start(), kind, "") for kind, rx in (("art", STEP_ART_RX), ("review", REVIEW_RX), ("build", BUILD_RX)) for m in rx.finditer(cmd)]
+    rows += [(m.start(), "step", m.group(1)) for rx in (STEP_WRITE_RX, STEP_PY_RX) for m in rx.finditer(cmd)]
+    if not INIT_RX.search(cmd):
+        rows += [(m.start(), "commit", "") for m in COMMIT_RX.finditer(cmd)]
+    return [(kind, value) for _, kind, value in sorted(rows)]
 
 
 def step_artifact_candidates(uses) -> list:
     """T3 후보(F-1089) — 이 시도에서 `--step-artifact` 를 한 번이라도 불렀는데, 앞 커밋(또는 경계) 뒤로 그 검사 호출 없이 들어간
     `git commit` 이 있으면 한 행(비용 = 그런 커밋 수 · 증거 = 그 커밋 줄). Step 산출물 칸 검사는 Lead 가 산출물을 쓰고 부를 때만 발화한다 —
-    횟수 대조는 뒤늦게 몰아 돌린 재검사가 수를 채워 생략을 가린다(실대화록: 생략 3 → 1). 검사를 한 번도 부르지 않은 시도는 행이 없다."""
-    cmds = [(n, bash_command(name, inp) or "") for n, _, name, inp in uses]
-    if not any(STEP_ART_RX.search(c) for _, c in cmds):
+    횟수 대조는 뒤늦게 몰아 돌린 재검사가 수를 채워 생략을 가린다(실대화록: 생략 3 → 1). 검사를 한 번도 부르지 않은 시도는 행이 없다.
+    한 호출 안에서도 적힌 자리 순으로 본다 — 커밋 뒤에 적힌 검사는 그 커밋을 검사한 것이 아니다(F-1109).
+    커밋이 있은 뒤 시작한 리뷰 · validate 단계의 커밋은 앞 커밋 뒤로 새 Step 산출물을 썼을 때만 Step 커밋이다 — 나머지는 리뷰 수리다
+    (F-1115 · 실대화록: 14건 중 리뷰 수리 8). 커밋 전에 시작한 리뷰는 단계를 바꾸지 않는다 — 리뷰 뒤에 몰아 하는 Step 커밋은 그대로 센다."""
+    events = [(n, kind, value) for n, _, name, inp in uses for kind, value in _step_events(name, inp)]
+    if not any(kind == "art" for _, kind, _ in events):
         return []
-    bare, seen = [], False
-    for n, c in cmds:
-        if STEP_ART_RX.search(c):
+    bare, files = [], set()
+    seen = fresh = committed = review = False
+    for n, kind, value in events:
+        if kind == "art":
             seen = True
-        if COMMIT_RX.search(c) and not INIT_RX.search(c):
-            if not seen:
+        elif kind == "step":
+            fresh, files = fresh or value not in files, files | {value}
+        elif kind == "review":
+            review = review or committed
+        elif kind == "build":
+            review = committed = False
+        else:
+            if not seen and (fresh or not review):
                 bare.append(n)
-            seen = False
+            seen, fresh, committed = False, False, True
     return [("session", "T3", "Step 산출물 검사 없이 커밋", f"{len(bare)} 건", _lines(bare), UNCHECKED)] if bare else []
 
 
@@ -500,21 +537,22 @@ def time_lines(rm, since, uses, results, events) -> list:
     top = sorted((c for c in calls if c[3] is not None and c[1] != "AskUserQuestion"), key=lambda c: -c[3])[:3]
     out.append(f"전경 한도 걸림 {len(hits)}건 · 정체 {sum(c[3] for c in hits):.0f}초" + (f" · {_lines(c[0] for c in hits)}" if hits else "")
                + " · 긴 호출 상위 3: " + (" · ".join(f"{c[1]} {c[3]:.0f}초 L{c[0]}" for c in top) or "없음"))
-    runs, cur, prev_end, blind, bash = [], [], None, 0, 0   # F-1033 측정 규칙 그대로(결과 없는 호출의 길이는 0)
+    runs, cur, prev_end, blind, bash = [], [], None, 0, 0   # F-1033 — 끝 시각이 확인된 호출 뒤에만 잇는다
+    known = True
     for n, name, a, d, _, inp in calls:
-        d = d or 0.0
+        ended, d = d is not None, d or 0.0
         if name == "Bash":
             bash += 1
             blind += not str(inp.get("description") or "").strip()
         desc = " ".join(str(inp.get("description") or inp.get("command") or inp.get("file_path") or "").split())
         ok = name in ("Bash", "Read") and d < BURST_TOOL_SEC and (name == "Read" or LOOKUP_DESC.match(desc) is not None)
-        if ok and cur and prev_end is not None and 0 <= a - prev_end < BURST_GAP_SEC:   # 음수 = 앞 호출과 겹친 병렬 호출
+        if ok and cur and known and 0 <= a - prev_end < BURST_GAP_SEC:   # 음수 = 앞 호출과 겹친 병렬 호출
             cur.append(n)
         else:
             if len(cur) >= BURST_MIN:
                 runs.append(cur)
             cur = [n] if ok else []
-        prev_end = a + d
+        prev_end, known = max(prev_end or 0.0, a + d), ended   # 더 일찍 시작해 아직 도는 호출의 끝도 본다
     if len(cur) >= BURST_MIN:
         runs.append(cur)
     out.append(f"조회 직렬 묶음 {len(runs)}개 · 호출 합 {sum(map(len, runs))}" + "".join(f" · L{r[0]}~L{r[-1]}({len(r)})" for r in runs)
@@ -558,6 +596,32 @@ def record_gap_lines(rm, path, since, src, findings_root) -> list:
         return [f"RECORD_GAP 0 — 기록 신호 {summary} · 경계 뒤 쓴 엔트리 {written}개 · {label}"]
     return [f"⚠️ RECORD_GAP {k} {v}줄 — 경계 뒤 레지스트리 신규 엔트리 0 · {label} — 그 신호를 fz-findings 에 적었는가(막지 않는다 · F-793)"
             for k, v in counts.items() if v]
+
+
+FRICTION_RX = re.compile(r"findings_candidates\.py[\"']?\s+friction\b")
+CAND_LINE = re.compile(r"^후보 \| ", re.M)
+DISPOSED_RX = re.compile(r"(?<!안 )적음[\s:—-]*F-\d{3,}|안 적음\s*[:—-]\s*(?!<)\S")   # `<사유>` 꼴 예시를 그대로 옮긴 줄은 처분이 아니다
+
+
+def disposal_lines(path, prompts, uses, results, n_cands, gaps) -> list:
+    """기록 처분 줄(F-1275) — 이번에 후보 · 경고를 냈으면 완료 보고에 옮길 한 줄의 꼴을 요구하고, 앞서 후보를 낸 friction 뒤로 턴이
+    넘어갔는데(사람 프롬프트가 왔다) 그 뒤 Lead 글에 처분 줄이 없으면 누락 경고를 낸다. 막지 않는다."""
+    out = []
+    warned = sum(line.startswith("⚠️ RECORD_GAP") for line in gaps)
+    if n_cands or warned:
+        out.append(f"기록 처분 필요 — 후보 {n_cands} · 경고 {warned} · 완료 보고에 한 줄을 적는다: `적음 F-<번호>` 또는 `안 적음 — <사유>`(F-1275)")
+    ran = [results[uid][0] for _, uid, name, inp in uses
+           if uid in results and FRICTION_RX.search(bash_command(name, inp) or "") and CAND_LINE.search(results[uid][2])]
+    if not ran or not any(n > ran[-1] for n, _ in prompts):
+        return out
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for n, line in enumerate(fh, 1):
+            if n <= ran[-1] or "적음" not in line:
+                continue
+            ev = json.loads(line)   # read_transcript 가 이미 전 줄을 읽었다
+            if ev.get("type") == "assistant" and DISPOSED_RX.search(_text((ev.get("message") or {}).get("content"))):
+                return out
+    return out + [f"⚠️ 기록 처분 누락 — L{ran[-1]} 의 friction 이 후보를 냈는데 그 뒤 보고에 `적음 F-<번호>` · `안 적음 — <사유>` 줄이 없다(F-1275)"]
 
 
 def cmd_friction(args) -> int:
@@ -665,7 +729,8 @@ def cmd_friction(args) -> int:
         print(line)
     if since is None:
         since, src = first_event_epoch(rm, path), "대화록 첫 사건"
-    for line in record_gap_lines(rm, path, since, src, args.findings_root or os.environ.get("FZ_FINDINGS_ROOT")):
+    gaps = record_gap_lines(rm, path, since, src, args.findings_root or os.environ.get("FZ_FINDINGS_ROOT"))
+    for line in gaps + disposal_lines(path, prompts, uses, results, len(cands), gaps):
         print(line)
     print(T13_LINE)
     return OK
@@ -1454,6 +1519,80 @@ def self_test() -> int:
         code, out = friction(tmp)
         expect(code == 0 and t3_rows(out) == [], f"검사 0 시도: {out}")
 
+    def chain(*cmds):   # 시각 단 Bash 호출 여럿 — 10초 간격 · 첫 줄은 사람 프롬프트라 k 번째 호출은 L(2k)
+        rows = [human("시작", timestamp=ts(0))]
+        for k, c in enumerate(cmds, 1):
+            rows += tsig(f"c{k}", c, "ok", 10 * k)
+        return rows
+
+    def c_f1109_order(tmp):   # F-1109 — 한 호출에서 커밋 뒤에 적힌 검사는 다음 커밋의 것이다: 첫 커밋(L2)이 미검사 · 둘째는 아님 · 검사가 먼저면 행 없음
+        transcript(tmp, chain(f"git commit -q -F a.txt && {art}", "git commit -q -F b.txt"))
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [["session", "T3", "Step 산출물 검사 없이 커밋", "1 건", "L2", UNCHECKED]], f"커밋 뒤 검사: {out}")
+        transcript(tmp, chain(f"{art} && git commit -q -F a.txt", art, "git commit -q -F b.txt"))
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [], f"검사 뒤 커밋(대조): {out}")
+
+    gpt_review = 'W=/w; bash "$W/scripts/gpt-call.sh" review --cd "$W" --out r.md'
+
+    def c_f1115_repair(tmp):   # F-1115 — 커밋이 있은 뒤의 리뷰 · validate 수리 커밋은 T3 행이 아니다
+        transcript(tmp, chain(art, "git commit -q -F s1.txt", gpt_review, "git commit -q -F fix1.txt",
+                              "cd /w && bash scripts/gpt-call.sh validate --cd /w", "git commit -q -F fix2.txt"))
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [], f"리뷰 수리 커밋: {out}")
+
+    def c_f1115_step_kept(tmp):   # F-1115 — Step 커밋은 계속 센다: 리뷰 글자만 인용한 명령 뒤 · 리뷰 단계에서 새 산출물을 쓴 Step · 커밋 전에 한 리뷰 뒤
+        transcript(tmp, chain(art, "git commit -q -F s1.txt", "grep -n 'gpt-call.sh review' notes.md", "git commit -q -F s2.txt",
+                              gpt_review, "cat > /d/code/step-3.md <<'E'\n# S3\nE", "git commit -q -F s3.txt", "git commit -q -F fix.txt"))
+        code, out = friction(tmp)
+        expect(code == 0 and t3_rows(out) == [["session", "T3", "Step 산출물 검사 없이 커밋", "2 건", "L8 · L14", UNCHECKED]], f"Step 커밋: {out}")
+        for write in ("tee /d/code/step-3.md < draft.md", "python3 - <<'E'\nopen('/d/code/step-3.md', 'w').write(t)\nE",
+                      "python3 - <<'E'\nPath(\"/d/code/step-3.md\").write_text(t)\nE"):   # 다른 꼴로 쓴 산출물도 산출물이다
+            transcript(tmp, chain(art, "git commit -q -F s1.txt", gpt_review, write, "git commit -q -F s3.txt"))
+            code, out = friction(tmp)
+            expect([r[4] for r in t3_rows(out)] == ["L10"], f"{write[:24]}: {out}")
+        transcript(tmp, chain(gpt_review, "git commit -q -F s1.txt", art, "git commit -q -F s2.txt"))
+        code, out = friction(tmp)
+        expect([r[4] for r in t3_rows(out)] == ["L4"], f"커밋 전에 한 리뷰: {out}")
+
+    def c_f1063_long_question(tmp):   # F-1063 — 321자 질문의 답 키가 앞 239자 + … 로 잘려 와도 경계 = 그 승인 시각 · 다른 질문의 잘린 키는 승인이 아니다
+        reg, q = registry(tmp), "이대로 진행할까요? " + "가" * 310
+        for key, at, why in ((q[:239] + "…", 40, "잘린 키"), ("다른 질문…", 10, "다른 질문")):
+            row = answer("q2", "진행", 40)
+            row["toolUseResult"]["answers"] = {key: "진행"}
+            transcript(tmp, [human("시작", timestamp=ts(0)), ask("q1"), answer("q1", "진행", 10), ask("q2", question=q), row,
+                             *tsig("s1", plug, "UNRUN: 판정 불가\n", 50)])
+            code, out = friction(tmp, "--since-phase4", "--findings-root", reg)
+            expect(len(q) == 321 and code == 0 and f"경계 {ts(at)}(마지막 Phase 4 승인)" in out, f"{why}({len(q)}자): {out}")
+
+    grumble = "겨우 이거하는데 왜이렇게 오래걸린거야? 이해가 안가네"
+
+    def c_f1275_signal(tmp):   # F-1275 — 비용 불평 프롬프트는 기록 신호다(재개 사본은 한 번) · 엔트리를 쓰면 조용하고 · 화면 얘기는 신호가 아니다
+        reg = registry(tmp)
+        row = human(grumble, timestamp=ts(20), uuid="u-1")
+        transcript(tmp, [human("설명 문구는 필요없어. 왜 이렇게 작성했는지도 알려줘", timestamp=ts(5)), row, dict(row, timestamp=ts(30))])
+        code, out = friction(tmp, "--findings-root", reg)
+        expect(code == 0 and [w.split(" — ")[0] for w in warns_of(out)] == ["⚠️ RECORD_GAP 사용자 불평 1줄"], f"불평 신호: {out}")
+        code, out = friction(tmp, "--since", ts(35), "--findings-root", reg)
+        expect(code == 0 and not warns_of(out), f"경계 앞 불평: {out}")
+        code, out = friction(tmp, "--findings-root", registry(tmp, ("F-002-new.md", 60)))
+        expect(code == 0 and not warns_of(out) and "기록 신호 사용자 불평 1줄 · 경계 뒤 쓴 엔트리 1개" in out, f"엔트리 쓴 뒤: {out}")
+
+    def c_f1275_disposal(tmp):   # F-1275 — 후보를 낸 friction 은 처분 한 줄을 요구하고, 그 줄 없이 다음 턴이 오면 누락 경고 · 적었거나 후보 0 이면 조용하다
+        def said(text):
+            return {"type": "assistant", "timestamp": ts(40), "message": {"content": [{"type": "text", "text": text}]}}
+
+        run_line = "python3 scripts/findings_candidates.py friction --session x"
+        cand, zero = "후보 | session | T11 | 오래 | 1 회 | L1 | 미확인", "후보 0"
+        for result, report, missing in ((cand, "끝났다.", True), (cand, "안 적음: 사유는 나중에", False), (cand, "안 적음 — <사유>", True), (cand, "- 적음 F-1234", False),
+                                        (cand, "적음 여부는 다음에 정한다", True), (zero, "끝났다.", False)):
+            transcript(tmp, [human("시작", timestamp=ts(0)), *tsig("f1", run_line, result, 30), said(report), human("다음", timestamp=ts(50))])
+            code, out = friction(tmp)
+            expect(code == 0 and ("⚠️ 기록 처분 누락 — L3" in out) is missing and "기록 처분 필요" not in out, f"{result[:6]} · {report}: {out}")
+        transcript(tmp, [human(grumble, timestamp=ts(0)), *tsig("f1", run_line, cand, 30)])
+        code, out = friction(tmp, "--findings-root", registry(tmp))
+        expect(code == 0 and "기록 처분 필요 — 후보 1 · 경고 1" in out and "누락" not in out and out.splitlines()[-1] == T13_LINE, f"처분 요구 줄: {out}")
+
     def c_f1031_no_row(tmp):   # 걸림 0 · 짧은 호출 · 한도 문구를 인용한 짧은 호출 · 긴 사용자 답 대기 → 전경 행 없음 · `후보 0`
         transcript(tmp, [human("시작", timestamp=ts(0)), tuse("a1", "Bash", {"command": "grep -n x log"}, 10), tres("a1", f"3: {th6}", 12),
                          dict(ask("q1"), timestamp=ts(20)), answer("q1", "진행", 2000),
@@ -1505,6 +1644,16 @@ def self_test() -> int:
         code, out = friction(tmp)
         line = next((x for x in out.splitlines() if x.startswith("조회 직렬 묶음")), "")
         expect(code == 0 and line == "조회 직렬 묶음 0개 · 호출 합 0 · 설명 없는 Bash 0/0", f"병렬 묶음 줄: {line!r} · {out}")
+
+    def c_f1033_unfinished_not_serial(tmp):   # 끝 시각이 없는 함께 띄운 Read 5개 · 오래 도는 호출과 겹친 짧은 Read 5개는 직렬 묶음이 아니다
+        reads = lambda t: [tuse(f"p{k}", "Read", {"file_path": f"/p{k}"}, t + k * 2) for k in range(5)]
+        done = lambda t: [tres(f"p{k}", "x", t + 1 + k * 2) for k in range(5)]
+        slow = [tuse("s", "Bash", {"command": "make", "description": "Build app"}, 10), tres("s", "x", 100)]
+        for name, rows in (("끝 없음", reads(20)), ("겹침", slow + [r for pair in zip(reads(20), done(20)) for r in pair])):
+            transcript(tmp, [human("시작", timestamp=ts(0))] + rows)
+            code, out = friction(tmp)
+            line = next((x for x in out.splitlines() if x.startswith("조회 직렬 묶음")), "")
+            expect(code == 0 and line.startswith("조회 직렬 묶음 0개"), f"{name}: {line!r} · {out}")
 
     def c_t13_unmeasured(tmp):
         transcript(tmp, [human("시작")])
@@ -1818,7 +1967,10 @@ def self_test() -> int:
                      ("f1031-fg-timeout-line", c_f1031_timeout_line),
                      ("f1031-fg-limit-candidate-row", c_f1031_limit_row), ("f1031-fg-long-candidate-row", c_f1031_long_row),
                      ("f1031-no-hit-no-row", c_f1031_no_row), ("f1089-commit-without-step-artifact-row", c_f1089_commit_row), ("f1089-no-row-equal-quoted-none", c_f1089_no_row), ("f1089-late-recheck-still-row", c_f1089_late_recheck_row), ("f1031-candidate-rows-multi-top3", c_f1031_multi_top3), ("f1033-serial-burst-line", c_f1033_burst_line),
-                     ("f1033-parallel-not-serial", c_f1033_parallel_not_serial),
+                     ("f1033-parallel-not-serial", c_f1033_parallel_not_serial), ("f1033-unfinished-not-serial", c_f1033_unfinished_not_serial),
+                     ("f1109-check-after-commit-in-one-call", c_f1109_order), ("f1115-review-repair-no-row", c_f1115_repair),
+                     ("f1115-step-commit-still-counted", c_f1115_step_kept), ("f1063-long-question-cut-key", c_f1063_long_question),
+                     ("f1275-complaint-is-signal", c_f1275_signal), ("f1275-disposal-line", c_f1275_disposal),
                      ("record-gap-warns", c_record_gap_warns),
                      ("record-gap-quiet-with-entry", c_record_gap_quiet),
                      ("record-gap-ignores-non-plugin-and-selftest", c_record_gap_ignores),

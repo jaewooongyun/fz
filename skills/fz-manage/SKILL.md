@@ -158,7 +158,7 @@ fz- 스킬 + 에이전트를 일괄 검증합니다.
 {플러그인 루트}/scripts/health-check.sh --strict-freshness   # 최신성 findings 도 실패로 취급
 {플러그인 루트}/scripts/health-check.sh --changed <경로>...   # 바뀐 경로로 검사를 고른다(--changed-from <파일> = 목록 파일) — 전부 문서면 부분 실행(출하 게이트 아님) · --ship 은 전체 · --select-only 는 선택 줄(HEALTH-SELECT)만 출력하고 exit 0 · --step 은 Step 경계(full 이면 정적 행 그대로 · 회귀 오라클만 좁힘 · 좁힐 것 0 · 간접 사슬이면 exit 2 = 전체 실행 필요)
 python3 {플러그인 루트}/scripts/fz_telemetry_report.py   # (선택) 기간 계측 리포트 — 판정 아님, 관측용
-python3 {플러그인 루트}/scripts/floor_audit.py   # (선택) 바닥 감사 — 목록에 실렸는데 대화록에서 안 쓴 플러그인 · MCP 서버 · 스킬(읽기 전용 · 끄기 후보는 UNUSED 줄만 · exit 2 = UNRUN: 기간 안 대화록 0 · 설정 못 읽음)
+python3 {플러그인 루트}/scripts/floor_audit.py   # (선택) 바닥 감사 — 목록에 실렸는데 대화록에서 안 쓴 플러그인 · MCP 서버 · 스킬(읽기 전용 · 끄기 후보는 UNUSED 줄만 · DEPENDED = 안 쓰였지만 다른 플러그인이 부른다 · exit 2 = UNRUN: 기간 안 대화록 0 · 설정 못 읽음)
 ```
 
 ⛔ **인라인 블록으로 조립하지 말 것** — 인라인 블록에서 `$0` 은 셸이라 루트가 `/` 나 호출자 CWD 로 해석되고, status 를 잡지 않은 순차 실행은 **마지막 명령의 exit 이 앞의 실패를 덮는다**. 최신성 검사는 경고만 있으면 findings 를 출력하고도 exit 0 이라(계약 오류는 1) 마지막에 두면 **lint 실패가 사라진다**.

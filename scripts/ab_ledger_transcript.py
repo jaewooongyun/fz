@@ -96,7 +96,7 @@ def _redirect_targets(cmd: str):
 def _call_segment(cmd, call):
     """래퍼 호출 하나의 인자 구간 — 따옴표 **밖**의 첫 명령 구분자(줄바꿈·`;`·`&`·`|`) 앞까지.
     ⛔ 명령 끝까지 보면 뒤 명령의 `--effort`·`--out` 이 앞 호출 것으로 읽힌다(v4.40.0 리뷰). ⛔ 따옴표 안의 `;` 는 경계가 아니다 —
-       정규식으로 끊으면 `"one;two"` 에서 잘려 명시 effort 를 놓친다(v4.40.0 validate 2차). `\` 줄 잇기와 `2>&1`·`&>` 리다이렉트는 잇는다."""
+       정규식으로 끊으면 `"one;two"` 에서 잘려 명시 effort 를 놓친다(v4.40.0 validate 2차). `\\` 줄 잇기와 `2>&1`·`&>` 리다이렉트는 잇는다."""
     i, n, q = call.end(), len(cmd), None
     while i < n:
         c = cmd[i]
@@ -1189,6 +1189,8 @@ def token_usage(lead_paths, worker_dirs=()):
                 continue
             if its and any(isinstance(it, dict) and it.get("type") == "advisor_message" and not _usage_ok(it) for it in its):
                 adv_bad = True   # Lead usage 는 최종 줄(stop_reason)을 고르는데 advisor 는 긴 목록을 고른다 — 줄마다 막는다
+            if its and not (msg.get("id") or ev.get("requestId")) and any(isinstance(it, dict) and it.get("type") == "advisor_message" for it in its):
+                adv_bad = True   # 요청 키가 없는 줄의 advisor 몫은 정본 판독기가 버린다(F-1208)
             if msg.get("model") in SYNTHETIC_MODELS:   # 합성 응답 — 요청을 보내지 않아 비용이 없다
                 continue
             mid = msg.get("id") if isinstance(msg.get("id"), str) else None

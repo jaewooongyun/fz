@@ -214,6 +214,7 @@ def read_agent(path: str) -> dict:
     effort_raw = {}
     ext_mcp = {}   # (세션, 호출 id) → [도구, 결과 종류] — 결과가 오지 않은 호출은 unresolved(미측정 — 유입 없음으로 읽지 않는다)
     sym = {}       # (세션, 호출 id) → [도구, 지목한 파일(relative_path), 결과 종류, 결과 글 앞부분] — 심볼 읽기 도구(`is_symbol_call` · --mcp-audit)
+    reads = set()        # Read 가 연 파일(file_path) — 심볼 도구 0회일 때 켜진 언어 파일을 열었는지 가른다(--mcp-audit · F-1202)
     other_tree = False   # 워커가 돌려준 글 · 산출에 다른 트리 표지가 있다
     skills = collections.Counter()   # Skill 호출의 스킬 이름별 횟수(종료 훅 훑기의 기록)
     last_stop = None                 # 마지막 완결 응답의 stop_reason — 직접 호출이 끝났는가(`tool_use` · 없음 = 아직 돈다)
@@ -316,6 +317,8 @@ def read_agent(path: str) -> dict:
                                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                                 sym.setdefault((ev.get("sessionId") or "", b.get("id") or f"anon-{total_lines}"),
                                                [nm, inp.get("relative_path"), "unresolved", ""])
+                            if nm == CONTROL_TOOL and isinstance(b.get("input"), dict):
+                                reads.add(str(b["input"].get("file_path") or ""))
                             if nm == "Skill" and isinstance(b.get("input"), dict):
                                 skills[str(b["input"].get("skill") or "")] += 1
                             if b.get("name") == "StructuredOutput":
@@ -362,6 +365,7 @@ def read_agent(path: str) -> dict:
         "effort_raw": effort_raw,
         "mcp_external": [{"session": k[0], "id": k[1], "name": v[0], "kind": v[1]} for k, v in ext_mcp.items()],
         "symbol_calls": [{"name": v[0], "target": v[1], "kind": v[2], "text": v[3]} for v in sym.values()],
+        "read_targets": sorted(reads),
         "other_tree": other_tree,
         "skills": dict(skills),
         "last_stop": last_stop,
@@ -1086,6 +1090,12 @@ def audit_verdict(agents, tools_md):
         return "UNRUN", 2, (f"UNRUN: serena 0건 · {CONTROL_TOOL} {c['control']}건인데 상태 기록이 없다 — 상태 기록 없이는 '이 머신에 심볼 서버가 "
                             "없다' 와 '배선이 끊겼다' 를 가를 수 없다. 세션의 상태를 상태 기록 꼴로 파일에 적어 --tools-md 로 넘겨라 (⛔ 통과 아님)")
     if c["serena"] == 0:
+        langs = tools_md["langs"]
+        exts = {e for x in langs for e in LANG_EXTS[x]} if langs and all(x in LANG_EXTS for x in langs) else None
+        sides = set() if exts is None else {target_side(t, exts) for a in agents for t in a["read_targets"]} - {"unknown"}
+        if sides == {"uncovered"}:   # 언어를 아는 대상이 전부 켜진 언어 밖 — 심볼 도구를 부르지 않는 것이 맞다. 하나도 모르면 의심 그대로다
+            return "MCP_FALLBACK_UNCOVERED", 0, (f"MCP_FALLBACK_UNCOVERED: serena 0건 · {CONTROL_TOOL} {c['control']}건 — 언어를 아는 대상이 "
+                                                 f"전부 켜진 언어({', '.join(langs)}) 밖이다 · 글자 검색 폴백")
         return "MCP_WIRING_SUSPECT", 1, (f"MCP_WIRING_SUSPECT: serena 0건인데 {CONTROL_TOOL} {c['control']}건 — "
                                          "워커는 파일 작업을 했다. 배선을 확인하라")
     if unused:

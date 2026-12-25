@@ -320,7 +320,7 @@ Gate 실패 시:
 1. **세션 저장** (모든 파이프라인):
    - 티켓 폴더가 있으면 `index.md` Essential Context 를 갱신한다 — 다음 세션은 이것으로 복원한다
 
-⛔ 완료 보고 전에 Workflow 여부와 무관하게 `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" --since-phase4 [--wf <runId>…]`(지금 세션 · 이 시도 — 마지막 Phase 4 승인과 마지막 `/fz` 프롬프트 중 늦은 것 — 뒤 · 이 파이프라인이 띄운 run 마다 `--wf`)로 하네스 비용 후보(T11 · T12 · T14)와 기록 신호 대조(`RECORD_GAP` — 플러그인 검사기 `UNRUN` 줄 · GPT `issues>0` 줄이 있는데 레지스트리 새 엔트리 0)를 본다 — 읽기 전용이다. `⚠️ RECORD_GAP` 줄이 있으면 그 신호를 엔트리로 적을지 그 턴에 정한다. 엔트리는 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3 · 보고 칸: `references/details.md` § 파이프라인 완료 보고)
+⛔ 완료 보고 전에 Workflow 여부와 무관하게 `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" --since-phase4 [--wf <runId>…]`(지금 세션 · 이 시도 — 마지막 Phase 4 승인과 마지막 `/fz` 프롬프트 중 늦은 것 — 뒤 · 이 파이프라인이 띄운 run 마다 `--wf`)로 하네스 비용 후보(T11 · T12 · T14)와 기록 신호 대조(`RECORD_GAP` — 플러그인 검사기 `UNRUN` 줄 · GPT `issues>0` 줄 · 사용자의 비용 불평이 있는데 레지스트리 새 엔트리 0)를 본다 — 읽기 전용이다. `기록 처분 필요` 줄이 나오면 적을지 그 턴에 정하고 완료 보고에 처분 한 줄을 적는다(F-1275). 사용자가 비용 · 필요성을 불평한 턴에도 다시 돌린다. 엔트리는 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3 · 보고 칸: `references/details.md` § 파이프라인 완료 보고)
 
 2. **상황별 안내**:
    - 코드 변경 있음 → `/fz-commit` 제안

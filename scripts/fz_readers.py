@@ -180,6 +180,9 @@ def value_blank(value) -> bool:
     return not (value or "").strip()
 
 
+APPLIED_VALUES = ("full", "partial")   # 엔트리 `applied:` 문법의 정본(F-1223) — 반영하지 않았으면 칸을 두지 않는다(`none` 은 값이 아니다)
+
+
 # ── 코드 울타리 ─────────────────────────────────────────────────────────────
 FENCE_LINE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 
@@ -233,6 +236,31 @@ def unfenced_lines(text: str):
     """(줄 번호, 줄) — 울타리 밖 줄만. 줄 번호는 1부터(splitlines 기준)."""
     lines = text.splitlines()
     return [(n, ln) for n, (ln, inside) in enumerate(zip(lines, fence_mask(lines)), 1) if not inside]
+
+
+# ── 마크다운 표 ─────────────────────────────────────────────────────────────
+def md_cells(row: str) -> list:
+    """표 행의 칸 — 인라인 코드 안 `|` 와 `\\|` 는 칸 경계가 아니다."""
+    t = re.sub(r"`[^`]*`", lambda m: m.group(0).replace("|", "\0"), row.strip()).replace("\\|", "\0")
+    t = t[1:] if t.startswith("|") else t
+    t = t[:-1] if t.endswith("|") else t
+    return [c.replace("\0", "|").strip() for c in t.split("|")]
+
+
+def md_tables(lines) -> list:
+    """(줄 번호, 줄) 목록(`unfenced_lines` 꼴) → [(머리 칸, [(줄 번호, 칸)])]. 머리 다음 줄이 구분선인 표만 표다."""
+    out, rows, prev = [], None, None
+    for n, ln in lines:
+        if not ln.lstrip().startswith("|"):
+            rows = prev = None
+            continue
+        if rows is not None:
+            rows.append((n, md_cells(ln)))         # 본문의 `| - | - |` 는 빈 칸을 적은 행이지 새 표의 구분선이 아니다
+        elif prev and re.fullmatch(r"[\s|:\-]+", ln):
+            rows = []
+            out.append((md_cells(prev), rows))
+        prev = ln
+    return out
 
 
 # ── 사람 프롬프트 ───────────────────────────────────────────────────────────
@@ -317,6 +345,39 @@ def human_prompt(ev):
         if HARNESS_TAG.match(rest) and not COMMAND_ARGS.search(rest) or rest.startswith(SKILL_BASE):
             return None
     return raw, typed_text(raw)
+
+
+# ── 기록 지시문 · 비용 불평 ─────────────────────────────────────────────────
+# 기록 지시문(F-1029) — finding 범주 낱말 둘 이상을 담은 문장. 실측(6세션 T11 적중 12 = 지시문 9 · 참 불만 3)에서 12/12 를 가른다
+DIRECTIVE_WORDS = tuple(re.compile(p) for p in (r"실수", r"홀", r"병목", r"하네[스서]", r"잘못된 판단"))
+SENTENCE_CUT = re.compile(r"(?<=[.?!])\s+|\n")
+# 비용 · 필요성 불평(F-1275) — 홑낱말은 화면 · 문구 얘기도 센다. 사람 프롬프트 2,437개에서 손으로 가른 참 비율: `오래` 21/28 ·
+# `왜 이렇게`(오래 없이) 2/5 · `필요 없` 3/33 · `차이 없` 1/4 → 뒤 셋은 일 · 검사 낱말이 함께 있을 때만 센다
+COMPLAINT_RX = re.compile(r"오래\s*(?:걸[^리]|걸리(?!는 (?:단계|작업|일))|기다|해[?!]|몇)|몇\s*시간[을이]|왜\s*이렇게\s*(?:많이|자주|수시)|낭비(?!되지)"
+                          r"|(?:검사|검증|테스트)\S*\s*(?:\S+\s+){0,2}필요\s*(?:가\s*)?없|필요\s*없\S*\s*(?:검사|검증|테스트|단계|절차)"
+                          r"|작업[^.?!\n]*차이(?:가|는|도)?\s*없")
+
+
+def directive_free(text: str) -> str:
+    """finding 범주 낱말(DIRECTIVE_WORDS) 둘 이상을 담은 문장(기록 지시문)을 뺀 글(F-1029)."""
+    return "\n".join(s for s in SENTENCE_CUT.split(text) if sum(1 for rx in DIRECTIVE_WORDS if rx.search(s)) < 2)
+
+
+def cost_complaint(typed: str) -> bool:
+    """사람이 친 글(typed_text)이 하네스 비용 · 필요성을 불평하는가 — 기록 지시문은 불평이 아니다(F-1275)."""
+    return bool(COMPLAINT_RX.search(directive_free(typed)))
+
+
+# ── 질문 답 찾기 ────────────────────────────────────────────────────────────
+def answer_of(answers, question, header=None):
+    """AskUserQuestion 의 답 맵(질문 본문 → 답)에서 이 질문의 답 — 없으면 None(F-1063).
+    하네스는 긴 질문의 키를 앞 토막 + `…` 로 자른다(실측 321자 → 240자). 전문 → 잘린 키 → header 순으로 찾고,
+    잘린 키는 이 질문의 앞 토막인 것이 정확히 하나일 때만 읽는다(둘이면 어느 답인지 모른다)."""
+    cut = [k for k in answers if isinstance(k, str) and len(k) > 1 and k.endswith("…") and str(question or "").startswith(k[:-1])]
+    for key in (question, *(cut if len(cut) == 1 else ()), header):
+        if key in answers:
+            return answers[key]
+    return None
 
 
 # ── 셸 명령 비교 키 ─────────────────────────────────────────────────────────

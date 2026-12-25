@@ -38,7 +38,7 @@ INSTRUMENTS = ("ab_ledger.py", "ab_ledger_base.py", "ab_ledger_transcript.py", "
 #    (셀 r3-adv-corpus-guard-launcher-closure 가 런처 셋과 그 .sh 가 부르는 파일을 저장소 전체에서 찾아 대조한다)
 CORPUS_GUARD_EXTRA = ("scripts/gpt-call.sh", "scripts/gpt_independent.sh", "scripts/gpt-exec.sh", "scripts/gpt_iso.py", "scripts/gpt_kinds.py",
                       "scripts/gpt-kinds.json", "scripts/gpt_rounds.py", "scripts/gpt-choice.sh", "scripts/autonomy_decide.py",
-                      "scripts/validate-gpt-output.py", "scripts/extract_project_rules.py", "skills/fz-peer-review/scripts/diff_anchors.py")
+                      "scripts/check_verdict.py", "scripts/validate-gpt-output.py", "scripts/extract_project_rules.py", "skills/fz-peer-review/scripts/diff_anchors.py")
 # 구현한 run 기준 목록(IMPLEMENTED)은 판정 표 CRITERIA 의 키다 — ab_ledger_judge.py. S27 의 SC-1 · SC-2 · AC-2 · AC-3 은
 #    run 행이 아니라 gpt-pass 행(런처 첫 패스)을 판정한다 — `GPT_PASS_CRIT` · judge_gpt(run 기준과 섞지 않는다).
 SOURCE_KINDS = ("transcript", "wf-metrics", "start-state", "input-hash", "instrument-sha")

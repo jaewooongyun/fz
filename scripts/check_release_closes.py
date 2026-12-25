@@ -45,7 +45,6 @@ OK, VIOLATION, UNRUN = 0, 1, 2
 HERE = pathlib.Path(__file__).resolve().parent
 SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")
 ID = re.compile(r"^F-\d{3,}[a-z]?$")
-APPLIED_VALUES = (None, "full", "partial")
 # 재작성 전 표시 — applied_ref 가 이력을 다시 쓰기 전의 커밋이라는 머리말 키 `applied_ref_era:`. 값은 PRE_REWRITE 하나다
 # (모르는 값 · 빈 값은 (g) 위반 — 표시를 단 뜻이 조용히 사라지지 않게)
 PRE_REWRITE = "pre-rewrite"
@@ -197,7 +196,7 @@ def check(root: pathlib.Path, note: pathlib.Path, repo: pathlib.Path, ledger: pa
     good, bad = closes_tokens(note_text)
     viol += [f"(f) Closes 토큰 {t!r} — ID · slug 만 적는다(산문 · 괄호 주석 · 부분 표기는 노트 본문으로)" for t in bad]
     viol += [f"(g) {r['id']}: applied 값 {r['applied']!r} 를 모른다(full · partial · 없음) — 고친 뒤 대조한다 ({r['slug']})"
-             for r in rows if r["applied"] not in APPLIED_VALUES]
+             for r in rows if r["applied"] is not None and r["applied"] not in fz_readers.APPLIED_VALUES]
     viol += [f"(g) {r['id']}: applied_ref_era 값 {r['era']!r} 를 모른다({PRE_REWRITE} · 없음) — 고친 뒤 대조한다 ({r['slug']})"
              for r in rows if r["era"] not in ERA_VALUES]
     viol += [f"(g) {n}: 엔트리 이름이 F-NNN-slug 꼴이 아니다 — 대조에서 빠진다" for n in odd_names(entries)]
@@ -205,7 +204,7 @@ def check(root: pathlib.Path, note: pathlib.Path, repo: pathlib.Path, ledger: pa
     for r in rows:
         if r["applied"] == "full" and r["id"] not in closed:
             viol.append(f"(a) {r['id']}: applied: full 인데 Closes 에 없다 ({r['slug']})")
-        if r["applied"] in ("full", "partial"):
+        if r["applied"] in fz_readers.APPLIED_VALUES:
             absent = pre_rewrite_absent(repo, r["ref"], r["era"])
             if absent is None:
                 print(f"UNRUN: {r['id']}: applied_ref {r['ref']} 를 조회하지 못했다(git cat-file 실패 · 모호한 SHA) — 객체가 없다고 "
@@ -350,6 +349,24 @@ def self_test() -> int:
             rc, out = run(root, n)
             assert rc == OK, f"rc={rc}\n{out}"
         case("closes-after-inline-backticks", inline_tick_closes)
+
+        def f1223_same_verdict():   # 같은 엔트리의 applied 값을 위생 검사와 이 대조가 같게 판정한다 — 한쪽만 값을 더 받으면 여기서 갈린다
+            import contextlib
+            import io
+            import check_findings_hygiene as hyg
+            got = {}
+            for v in ("none", "bogus", "", "partial", None):
+                body = "" if v is None else f"applied: {v}\napplied_ref: {anc[:7]}\n"
+                root, n = reg([("F-050", full), ("F-055", body)], "Closes: F-050\n")
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    hyg.check(root, False)
+                hits = re.findall(r"\[WARN\] applied 값 위반: (\d+)", buf.getvalue())
+                assert len(hits) == 1, f"위생 검사 출력에 applied 값 줄이 없다\n{buf.getvalue()}"
+                got[v] = (hits[0] != "0", "(g) F-055: applied 값" in run(root, n)[1])
+            want = {"none": (True, True), "bogus": (True, True), "": (True, True), "partial": (False, False), None: (False, False)}
+            assert got == want, f"(위생 위반, 출하 위반) {got} != {want}"
+        case("f1223-applied-grammar-same-in-both", f1223_same_verdict)
 
         def pre_rewrite_lookup_error():
             # 조회 실패는 '없음' 이 아니다 — cat-file 만 128 로 죽는 git 대역으로 부른다(다른 하위 명령은 그대로 넘긴다)

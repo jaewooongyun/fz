@@ -1861,7 +1861,7 @@ def collect_runs(runs_root, since=None, until=None):
 
 
 def summarize_runs(collected):
-    """스킬 · 모드별 실행 · 완료 · 중단 · 실패 수와 완료 행 wall 중앙값(분). 중단 행은 끝 시각을 몰라 wall 에 넣지 않는다."""
+    """스킬 · 모드별 실행 · 완료 · 중단 · 실패 수와 완료 행 wall 중앙값(분). 중단 행은 끝 시각을, 모드 unknown 행(시작을 부르지 않은 실행 · 깨진 표지)은 시작 시각을 몰라 wall 에 넣지 않는다."""
     groups = {}
     for row in collected["rows"]:
         group = groups.setdefault((str(row.get("skill")), str(row.get("mode"))),
@@ -1870,7 +1870,7 @@ def summarize_runs(collected):
         status = row.get("status")
         if status in RUN_STATUSES:
             group[status] += 1
-        if status == "completed":
+        if status == "completed" and row.get("mode") != "unknown":
             start, end = _run_ts(row.get("started_at")), _run_ts(row.get("ended_at"))
             if start is not None and end is not None and end >= start:
                 group["walls"].append((end - start).total_seconds() / 60.0)
@@ -3518,6 +3518,10 @@ def self_test():
     check("실행 기록 — 열린 표지 2 · 24시간 넘은 것 1", (runs["open"], runs["open_stale"]), (2, 1))
     check("실행 기록 — 스킬·모드 묶음 · wall 은 완료 행만", summarize_runs(runs)["by_skill_mode"],
           [{"skill": "fz-plan", "mode": "light", "n": 2, "completed": 1, "interrupted": 1, "failed": 0, "wall_median_min": 10.0}])
+    lost = {"rows": [{"skill": "fz-fix", "mode": "unknown", "status": "completed", "started_at": "2026-08-01T00:00:00Z", "ended_at": "2026-08-01T00:00:00Z"}],
+            "unreadable": 0, "open": 0, "open_stale": 0}
+    check("실행 기록 — 시작을 모르는 행(mode unknown)은 완료로 세되 wall 은 n/a(0분이 아니다)",
+          [(g["completed"], g["wall_median_min"]) for g in summarize_runs(lost)["by_skill_mode"]], [(1, None)])
     late = collect_runs(runs_root, parse_day("2026-08-02"), until)
     check("실행 기록 — 기간 밖 행은 빠지고 못 읽은 행 · 열린 표지는 그대로 센다", (len(late["rows"]), late["unreadable"], late["open"]), (1, 2, 2))
     sized = [{"mode": "light", "status": "completed", "plan_steps": 2, "plan_files": 3},

@@ -707,7 +707,7 @@ def _eject(root: pathlib.Path, note: pathlib.Path, version: str, dry: bool, touc
         v = _applied_value(by_slug[slug])
         if v == "partial":
             rejects.append(f"{slug}: applied: partial — 남은 축이 있다. 새 엔트리로 쪼갠 뒤 full 만 Closes 에 적는다")
-        elif v not in (None, "full"):           # ⛔ 오타 · 따옴표 · 빈 값을 full 로 읽어 배출하지 않는다
+        elif v is not None and v not in fz_readers.APPLIED_VALUES:   # ⛔ 오타 · 따옴표 · 빈 값을 full 로 읽어 배출하지 않는다
             rejects.append(f"{slug}: applied 값 {v!r} 를 모른다(full · partial 만) — 값을 고친 뒤 배출한다")
 
     print(f"대상 {len(toks)} · 배출 {len(plan)} · skip {len(skipped)} · 거부 {len(rejects)}")
@@ -1192,6 +1192,10 @@ def new_entry(root: pathlib.Path, slug: str, src: pathlib.Path, env=None, projec
     own = (fz_readers.frontmatter(body) or {}).get("owner")
     if own is not None and not hyg.owner_ok(own):
         log(f"REJECT: owner `{own}` 는 표 밖 값이다 — {hyg.OWNER_HELP} (아무것도 쓰지 않았다 · S3)")
+        return REJECT
+    ax = (fz_readers.frontmatter(body) or {}).get("axis")
+    if ax and ax not in hyg.AXES:             # 쓴 뒤에 재면 한 건이 남아 다음 엔트리와 출하 대조까지 --strict 위반을 물려받는다(F-1315)
+        log(f"REJECT: axis `{ax}` 는 정규 목록 밖이다 — {' · '.join(sorted(hyg.AXES))} 중 하나 (아무것도 쓰지 않았다)")
         return REJECT
     body = _with_observed(body, env, projects_root, claude, timeout)   # 검증 뒤 · 잠금 전 — `claude --version` 상한을 잠금 안에서 기다리지 않는다
     slots, _ = _id_slots(body)                # observed_with 줄이 frontmatter 끝에 들어가 H1 자리가 밀렸다 — 다시 잰다

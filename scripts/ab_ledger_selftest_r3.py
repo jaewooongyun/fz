@@ -1143,6 +1143,26 @@ def register(reg, base):
             shutil.rmtree(td, ignore_errors=True)
 
     @reg
+    def f1208_advisor_without_request_key():
+        # 요청 키(message.id · requestId)가 둘 다 없는 응답 줄의 advisor 몫은 어느 요청 것인지 모른다 — 판정 불가
+        td = tempfile.mkdtemp(prefix="abu-")
+        try:
+            it = dict(us(5, 0, 0, 7), type="advisor_message", model="claude-opus-5-5")
+            row = asst("m7", "claude-opus-5-5", us(1, 0, 0, 1, iterations=[it]))
+            keyed = json.loads(json.dumps(row))
+            row.pop("requestId")
+            row["message"].pop("id")
+            out = []
+            for name, r in (("a", row), ("b", keyed)):
+                with open(os.path.join(td, name + ".jsonl"), "w", encoding="utf-8") as fh:
+                    fh.write(json.dumps(r) + "\n")
+                out.append(token_usage([os.path.join(td, name + ".jsonl")]))
+            bad = ["usage_malformed" in x["unpriced_reasons"] for x in out]
+            return bad == [True, False] and out[0]["priced"] is False, [str(x) for x in out]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
     def s4_tokens_advisor_symbols_direct():
         # advisor 호출 = server_tool_use 블록 id · usage = iterations 의 advisor_message(줄 반복은 한 번) — total 에 한 번만 더한다.
         #   iterations 가 없으면 advisor_usage_missing(advisor 값 · total null) · iteration 의 분할 없는 캐시 쓰기는 TTL 가정 사유다.

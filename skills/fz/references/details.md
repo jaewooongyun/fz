@@ -69,7 +69,7 @@ Workflow agent() 프롬프트(OVERRIDE 블록 일부)에는 아래 1 · 2 · 4 �
 
 Phase 4 시각화와 동일 형식 + 각 스텝의 상태(OK/FAIL) + 다음 행동 제안.
 
-모든 파이프라인은 `하네스 비용 후보` 칸을 더한다(`FZ_PLUGIN_ROOT` 가 비어 있으면 먼저 `scripts/resolve-plugin-root.sh` 로 해석한다) — `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" --since-phase4 [--wf <runId>…]`(이 파이프라인이 띄운 run 마다 `--wf`)의 후보 줄 수와 트리거(T11 · T12 · T14 · T12+T14), 그리고 `RECORD_GAP` 줄(`⚠️` 경고 수 · `0` · `미측정`). 시간 한 줄도 더한다 — friction 의 `구간 시간` 줄(이 시도 경계 뒤 벽시계 · 모델 · 도구 · 사용자 · 기타 분)을 그대로 옮기고, `전경 한도 걸림` · `조회 직렬 묶음` 이 0 이 아니면 그 수를 함께 적는다(손으로 재지 않는다 · F-1031 · F-1033). 후보가 없으면 `후보 0`, exit 2 면 `미판정`(⛔ 후보 0 이 아니다). 읽기 전용이다 — 엔트리는 Lead 가 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3).
+모든 파이프라인은 `하네스 비용 후보` 칸을 더한다(`FZ_PLUGIN_ROOT` 가 비어 있으면 먼저 `scripts/resolve-plugin-root.sh` 로 해석한다) — `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" friction --session "$CLAUDE_CODE_SESSION_ID" --since-phase4 [--wf <runId>…]`(이 파이프라인이 띄운 run 마다 `--wf`)의 후보 줄 수와 트리거(T11 · T12 · T14 · T12+T14), 그리고 `RECORD_GAP` 줄(`⚠️` 경고 수 · `0` · `미측정`). 시간 한 줄도 더한다 — friction 의 `구간 시간` 줄(이 시도 경계 뒤 벽시계 · 모델 · 도구 · 사용자 · 기타 분)을 그대로 옮기고, `전경 한도 걸림` · `조회 직렬 묶음` 이 0 이 아니면 그 수를 함께 적는다(손으로 재지 않는다 · F-1031 · F-1033). `기록 처분 필요` 줄이 나왔으면 `적음 F-<번호>` 나 `안 적음 — <사유>` 한 줄을 적는다(F-1275). 후보가 없으면 `후보 0`, exit 2 면 `미판정`(⛔ 후보 0 이 아니다). 읽기 전용이다 — 엔트리는 Lead 가 C1 · C2 를 채울 수 있을 때만 쓴다(레지스트리 README §3).
 
 ## 세대 교체 sweep 행
 

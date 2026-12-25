@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# diff-parse: not-a-diff — `startswith("-")` 는 파이프 뒤 명령의 낱말이 옵션인지 가르는 데만 쓴다. diff 를 파싱하지 않는다
 """문맥 미열람 인용 검출(F-1009) — 문서의 `경로:줄` 인용 중 세션 대화록에서 그 줄이 읽기 결과로 돌아온 적 없는 것을 낸다.
 
 덮임은 허용 목록이다. 결과에 실제로 돌아온 줄만 센다.
@@ -43,7 +44,9 @@ READ_NUM = re.compile(r"^\s*(\d+)(?:\t|→)")
 OUT_NUM = re.compile(r"^\s*(\d+)[\t: ]")          # cat -n 의 탭 · awk `print NR": "$0` · `print NR, $0`
 HARNESS_LINE = re.compile(r"^Shell cwd was reset to ")
 TRUNCATED = re.compile(r"<persisted-output>|Output too large|\[\d+ lines? truncated\]")
-PIPE_OK = frozenset(("cut", "head"))
+PIPE_OK = {"cut": re.compile(r"-[nswz]*[bcdf]|--(?:bytes|characters|delimiter|fields)"),   # 값 = 다음 낱말을 값으로 먹는 옵션 꼴
+           "head": re.compile(r"-[qvz]*[nc]|--(?:lines|bytes)")}
+SHOWN_DEV = re.compile(r"/dev/(?:stderr|stdout|tty|fd/\d+)")   # 여기로 돌린 출력도 호출 결과에 섞인다 — 파일로 보낸 것이 아니다
 NO_STDOUT = frozenset(("cd", "export", "mkdir", "rm", "cp", "mv", "touch", "true", ":", "test", "[", "set", "unset", "wait", "sleep"))
 INF = float("inf")
 
@@ -137,6 +140,27 @@ def range_reader(words, cwd, env):
     return None
 
 
+def passes_stdin(cmd):
+    """파이프 뒤 단계가 앞 단계의 출력만 지나 보내나 — 파일 인자나 입력 리다이렉트가 있으면 그 파일의 줄을 낸다(F-1107)."""
+    name, ws, rs = cmd
+    if name not in PIPE_OK or any(r.op.startswith("<") for r in rs):
+        return False
+    rest = [w.text for w in ws[1:]]
+    while rest:
+        t = rest.pop(0)
+        if PIPE_OK[name].fullmatch(t):
+            rest = rest[1:]
+        elif t != "-" and not t.startswith("-"):
+            return False
+    return True
+
+
+def shows(cmd):
+    """명령이 터미널 장치나 stderr 로 출력을 돌리나 — 파이프 가운데 단계여도 호출 결과에 보인다."""
+    return any(r.op == ">&" and r.fd in ("", "1") and r.target.text == "2" for r in cmd[2]) or any(
+        SHOWN_DEV.fullmatch(w.text) for w in [*cmd[1], *(r.target for r in cmd[2] if r.op.startswith((">", "&>")))])
+
+
 def bash_plan(cmd, cwd):
     """Bash 명령 → (범위 읽기 [(파일, 선언 범위, 번호 찍힘)], 출력 파이프라인 수) — 셸을 못 읽으면 None."""
     toks = st.lex(cmd)
@@ -182,10 +206,11 @@ def bash_plan(cmd, cwd):
                     env[k] = v
             return
         to_file = any(r.op in (">", ">>", ">|", "&>", "&>>") and r.fd in ("", "1") for r in last[2])
-        if last[0] is None or last[0] in NO_STDOUT or to_file:
+        shown = any(map(shows, cmds))
+        if not shown and (last[0] is None or last[0] in NO_STDOUT or to_file):
             return
         outputs += 1
-        if first[0] and not first[2] and all(c[0] in PIPE_OK for c in cmds[1:]):
+        if first[0] and not first[2] and not shown and all(map(passes_stdin, cmds[1:])):
             r = range_reader(first[1], cwd, env)
             if r:
                 readers.append(r)
@@ -374,6 +399,18 @@ def self_test() -> int:
     case("f1009-awk-whole-file-numbered-covers", g == ["src/a.py:31"], g)
     g = flagged([bash("cat -n src/a.py | head -n 1; grep -n target src/b.py", "     1\tx\n45:target")], "`src/a.py:45`")
     case("gr2-10-other-output-command-no-credit", g == ["src/a.py:45"], g)
+    # F-1107 — 번호 줄을 낸 것이 번호 읽기가 아닌 꼴: 파이프 뒤 단계의 파일 인자 · 입력 리다이렉트 · stderr 나 터미널로 돌린 다른 출력
+    other = ["cat -n src/a.py | head -n 1 src/b.py", "cat -n src/a.py | head -n 1 < src/b.py", "cat -n src/a.py | cut -c 1-80 src/b.py",
+             "cat -n src/a.py | head -n 1; grep -n target src/b.py > /dev/stderr", "cat -n src/a.py | head -n 1; grep -n target src/b.py >&2",
+             "cat -n src/a.py | head -n 1; grep -n target src/b.py >/dev/stderr | wc -l > /dev/null",
+             "cat -n src/a.py | head -n 1; grep -n target src/b.py | tee /dev/stderr > /dev/null"]
+    miss = [c for c in other if flagged([bash(c, "45:target")], "`src/a.py:45`") != ["src/a.py:45"]]
+    case("f1107-other-output-numbers-not-credited", miss == [], miss)
+    plain = ["cat -n src/a.py | head -n 60", "cat -n src/a.py | head -60 | cut -c1-80", "cat -n src/a.py | cut -c 1-80 -", "cat -n src/a.py | head -qn 60",
+             "cat -n src/a.py | cut -d ' ' -f 1-9 | head --lines=60", "cat -n src/a.py; grep -n target src/b.py > /tmp/hits.txt",
+             "cat -n src/a.py; grep -n target src/b.py 2>/dev/null > /tmp/hits.txt"]
+    miss = [c for c in plain if flagged([bash(c, _numbered(1, 60))], "`src/a.py:45`") != []]
+    case("f1107-stdin-only-stages-still-credited", miss == [], miss)
     g = flagged([bash("awk 'NR>=1 && NR<=99 && /alpha/ {print NR\": \"$0}' src/a.py", "12: alpha()"),
                  bash("awk '/alpha/ {print NR\": \"$0}' src/b.py", "12: alpha()")], "`src/a.py:12` · `src/b.py:12`")
     case("f1009-awk-pattern-filter-no-cover", g == ["src/a.py:12", "src/b.py:12"], g)

@@ -200,6 +200,30 @@ def c_fm_value_written_blank():   # 적은 값 · 빈 값 — migrate(적은 칸
     assert value_blank(field_value('"   "')) and not value_blank(field_value('" x "'))
 
 
+def c_md_table():   # 인라인 코드 안 `|` · `\\|` 는 칸 경계가 아니다 · 구분선 없는 `|` 줄은 표가 아니다 · 표 두 개가 섞이지 않는다
+    assert md_cells(r"| `a|b` | x \| y |  |") == ["`a|b`", "x | y", ""], md_cells(r"| `a|b` | x \| y |  |")
+    got = md_tables(list(enumerate(["| 홑 줄 |", "", "| A | B |", "|---|:-:|", "| 1 | `x|y` |", "글", "| C |", "|---|", "| 2 |", "| - |", "| 3 |"], 1)))
+    assert got == [(["A", "B"], [(5, ["1", "`x|y`"])]), (["C"], [(9, ["2"]), (10, ["-"]), (11, ["3"])])], got   # 본문의 `| - |` 는 빈 칸이지 새 구분선이 아니다
+
+
+def c_f1063_answer_of():      # F-1063 — 잘린 키(앞 239자 + …) · 전문 · header 로 찾고, 다른 질문의 잘린 키 · 두 키가 맞는 꼴은 None
+    q = "가" * 321
+    assert answer_of({q[:239] + "…": "진행"}, q, "Phase 4") == "진행"
+    assert answer_of({q: "진행", q[:239] + "…": "중단"}, q) == "진행" and answer_of({"Phase 4": "진행"}, q, "Phase 4") == "진행"
+    assert answer_of({"Phase 4": "중단", q[:239] + "…": "진행"}, q, "Phase 4") == "진행"   # 두 키가 다 있으면 이 질문의 토막이 먼저다 — fz-guard 와 같은 순서
+    assert answer_of({"다른 질문…": "진행"}, q, "Phase 4") is None and answer_of({q[:200]: "진행"}, q) is None
+    assert answer_of({q[:239] + "…": "a", q[:100] + "…": "b"}, q) is None and answer_of({"…": "a"}, q) is None
+
+
+def c_f1275_cost_complaint():   # F-1275 — 비용 · 필요성 불평은 센다 · 화면 · 문구 얘기와 기록 지시문은 세지 않는다
+    yes = ("겨우 이거하는데 왜이렇게 오래걸린거야?", "너무 오래 기다리는데", "몇시간을 검증하는거야", "왜 이렇게 수시로 체크해",
+           "필요없는 테스트 같아", "굳이 검사를 할 필요없지 않아?", "작업 전과 후가 별 차이가 없는데", "토큰 낭비가 심해")
+    no = ("오래된 가이드는 지워줘", "오래 걸리는 단계는 예상 시간을 알린다", "왜 이렇게 작성했는지 설명해줘", "설명 문구는 필요없어",
+          "가로와 세로는 별차이 없어", "실수, 홀, 오래 걸린 병목은 기록해줘", "")
+    got = ([t for t in yes if not cost_complaint(t)], [t for t in no if cost_complaint(t)])
+    assert got == ([], []), got
+
+
 def c_runtime_carries_no_cells():   # 셀은 이 모듈에만 — fz_readers 는 A/B 계측기 지문(INSTRUMENTS)에 들므로 사례를 싣지 않는다
     import fz_readers
     carried = [n for n in dir(fz_readers) if n in ("CELLS", "self_test") or n.startswith("c_")]
@@ -217,6 +241,7 @@ CELLS = (("fm-same-line-value", c_fm_same_line_value), ("fm-comment-rule", c_fm_
          ("human-typed-pasted-args", c_human_typed_pasted_args), ("human-old-format-tag", c_human_old_format_tag),
          ("squash-multiline-quoted", c_squash_multiline_quoted), ("journal-order", c_journal_order),
          ("fm-folded", c_fm_folded), ("fm-value-written-blank", c_fm_value_written_blank),
+         ("md-table", c_md_table), ("f1063-answer-of", c_f1063_answer_of), ("f1275-cost-complaint", c_f1275_cost_complaint),
          ("runtime-carries-no-cells", c_runtime_carries_no_cells))
 
 

@@ -68,7 +68,6 @@ ONELINER_OTHER_MIN, ONELINER_MARGIN, ONELINER_HEAD = 0.6, 0.15, 120
 ISO_DAY_HEAD = re.compile(r"\d{4}-\d{2}-\d{2}")   # `date:` 값 앞머리의 날짜 — 클래스 불일치 계수의 기준일
 # 재발 사슬 관측이 이만큼 쌓이고 live 가 남았으면 apply-now 후보로 낸다(F-071 — 관측 3개든 1개든 대기열의 같은 줄에 있었다)
 APPLY_NOW_MIN = 3
-APPLIED_VALUES = ("full", "partial", "none")
 RECURS_ALIGN_FROM = "2026-11-08"   # 이날부터 쓴 엔트리만 클래스 불일치를 WARN 으로 센다 — 그 전은 INFO
 PROMOTED_MARK = "✅ **승격 완료"
 OBS_ID = re.compile(r"\bF-\d{3,}[a-z]?\b")
@@ -536,9 +535,9 @@ def _drain_axes(arc: pathlib.Path, texts: dict, ledger_text: str | None):
         fm = fm_of[d]
         sid = SLUG.match(d.split("/", 1)[1]).group(1)
         val = applied_of[sid]
-        if "applied" in fm and val not in APPLIED_VALUES:
+        if "applied" in fm and val not in fz_readers.APPLIED_VALUES:
             bad_val.append(f"{d}: applied={val or '(빈 값)'}")
-        if val in ("full", "partial") and not fm.get("applied_ref"):
+        if val in fz_readers.APPLIED_VALUES and not fm.get("applied_ref"):
             no_ref.append(f"{d}: applied={val} 인데 applied_ref 가 없다")
         rec = _recurs(fm)
         if not rec or fm.get("distinct_cause"):
@@ -1464,6 +1463,12 @@ def self_test():
         rc, out = both(r)
         assert rc == OK and "[WARN] applied 값 위반: 1" in out, f"⛔ 비정규 applied 를 놓쳤거나 exit 가 바뀌었다 rc={rc}\n{out}"
 
+    def c_f1223_applied_none(tmp):   # 값 문법은 fz_readers.APPLIED_VALUES 한 곳이다 — `none` 은 규약 밖(출하 대조 · 배출과 같은 판정)
+        r = full(tmp)
+        fm_add(r, "F-002-beta", "applied: none\n")
+        rc, out = both(r)
+        assert rc == OK and "[WARN] applied 값 위반: 1" in out, f"⛔ applied: none 을 정규 값으로 읽었다 rc={rc}\n{out}"
+
     def c_applied_ref_missing(tmp):
         r = full(tmp)
         fm_add(r, "F-002-beta", "applied: full\n")
@@ -1653,7 +1658,8 @@ def self_test():
         cases += 1
         case(n, f)
 
-    for n, f in [("applied-value-invalid-warn", c_applied_value_invalid), ("applied-ref-missing-warn", c_applied_ref_missing),
+    for n, f in [("applied-value-invalid-warn", c_applied_value_invalid), ("f1223-applied-none-outside-grammar", c_f1223_applied_none),
+                 ("applied-ref-missing-warn", c_applied_ref_missing),
                  ("applied-ref-pending-ok", c_applied_ref_pending), ("fm-value-rule-quoted-comment-empty", c_fm_value_rule),
                  ("index-inline-backticks-not-fence", c_index_inline_backticks),
                  ("reflect-heading-only-no-warn", c_reflect_heading_only),

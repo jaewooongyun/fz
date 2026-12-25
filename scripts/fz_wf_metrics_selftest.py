@@ -100,7 +100,8 @@ def _write_probe(root: str, kind: str) -> None:
     if kind in ("mcp-arm", "mcp-arm-err", "mcp-nolabel", "mcp-othertree", "mcp-allerr", "mcp-uncovered", "mcp-nopath",
                 "mcp-nonsymbol", "mcp-upper-ext", "mcp-folder", "mcp-extless", "mcp-noresult", "mcp-unanswered",
                 "mcp-na-kind", "mcp-na-mixed", "mcp-direct", "mcp-sweep", "mcp-sweep-nostate", "mcp-sweep-latestate",
-                "mcp-mixed-err", "mcp-impl-only", "mcp-decl-only", "mcp-info-othertree", "mcp-unrun-othertree", "mcp-dotted"):
+                "mcp-mixed-err", "mcp-impl-only", "mcp-decl-only", "mcp-info-othertree", "mcp-unrun-othertree", "mcp-dotted",
+                "mcp-read-uncovered", "mcp-read-covered", "mcp-read-unknown"):
         # 심볼 도구 결과 · 단계 라벨 · 다른 트리 표지 · 직접 호출 · 세션 훑기. 호출 = (도구, 지목한 파일 | None, 결과 | None) · 결과 = (is_error, 글)
         # · 결과가 None 이면 그 호출의 결과 줄을 쓰지 않는다(기록이 중간에 끊긴 꼴) · 글 자리에 블록 목록을 두면 그 목록이 결과 본문이다.
         # 결과 글은 Serena 의 실제 꼴이다 — 찾기는 JSON 목록(없으면 `[]`) · 오류는 is_error 없는 `Error…` 글.
@@ -210,6 +211,9 @@ def _write_probe(root: str, kind: str) -> None:
                                                      (S + "find_referencing_symbols", "scripts/run.sh", no_project), read],
                             "impact", "")],
             # 켜진 언어 밖의 파일만 물었고 전부 오류 — 언어 미지원 폴백
+            "mcp-read-uncovered": [("a1", "fz:arch-lens", [("Read", "scripts/report.py", read[2]), ("Read", "docs/report.md", read[2])], "impact", "")],
+            "mcp-read-covered": [("a1", "fz:arch-lens", [("Read", "scripts/report.py", read[2]), read], "impact", "")],
+            "mcp-read-unknown": [("a1", "fz:arch-lens", [("Read", "docs/report.md", read[2])], "impact", "")],
             "mcp-uncovered": [("a1", "fz:arch-lens", [(S + "get_symbols_overview", "scripts/report.py", ignored("scripts/report.py")),
                                                         (S + "get_symbols_overview", "workflows/pipeline.js",
                                                          ignored("workflows/pipeline.js")), read], "impact", "")],
@@ -424,6 +428,8 @@ def self_test() -> int:
                 fails.append(f"mcp-audit/{name}: " + " · ".join(why))
             else:
                 passed += 1
+                if os.environ.get("FZ_SELFTEST_LIST"):
+                    print(f"  ok   mcp-audit/{name}")
         finally:
             shutil.rmtree(r2, ignore_errors=True)
 
@@ -477,6 +483,11 @@ def self_test() -> int:
     audit("mixed-block-error", "mcp-mixed-err", 1, "MCP_CALLED_NO_RESULT", state="active")
     audit("mcp-uncovered", "mcp-uncovered", 0, "MCP_FALLBACK_UNCOVERED", state="active")
     audit("mcp-nopath", "mcp-nopath", 2, "MCP_UNDECIDED", state="active")
+    # F-1202 — 0회도 읽은 파일의 언어로 가른다: 켜진 언어 밖만 읽었으면 폴백 · 켜진 언어 파일이 하나라도 있거나 아는 언어가 없으면 의심 그대로
+    audit("f1202-zero-calls-read-uncovered-only", "mcp-read-uncovered", 0, "MCP_FALLBACK_UNCOVERED: serena 0건", state="active")
+    audit("f1202-zero-calls-read-covered", "mcp-read-covered", 1, "MCP_WIRING_SUSPECT", state="active")
+    audit("f1202-zero-calls-read-unknown-only", "mcp-read-unknown", 1, "MCP_WIRING_SUSPECT", state="active")
+    audit("f1202-zero-calls-lang-table-miss", "mcp-read-uncovered", 1, "MCP_WIRING_SUSPECT", state="unknown-lang")
     audit("lang-table-miss", "mcp-allerr", 2, "UNRUN: 상태 기록의 언어", state="unknown-lang")
     # 심볼 읽기 도구만 심볼 호출이다 — 성공한 안내 호출이 전부 오류인 찾기를 가리지 않고, 정보 줄에만 찍힌다
     audit("nonsymbol-serena", "mcp-nonsymbol", 1, "MCP_CALLED_NO_RESULT", state="active")
@@ -995,7 +1006,7 @@ def self_test() -> int:
             fails.append(f"낱말-표 짝: 원문 낱말 {len(words)}개 · 어긋남 {gaps or '없음'} · 못 잡은 표 변이 {missed or '없음'}")
 
     # 요약 줄의 묶음 수는 손으로 적는다 — 묶음 합이 총수와 다르면 셀을 더하고 묶음 수를 고치지 않은 것이다(요약이 셀 수를 속이지 않게)
-    groups = (("양성", 1), ("음성", 7), ("mcp-audit", 53), ("심볼 결과 판독", 3), ("mcp-sweep", 23), ("sweep-row", 3),
+    groups = (("양성", 1), ("음성", 7), ("mcp-audit", 57), ("심볼 결과 판독", 3), ("mcp-sweep", 23), ("sweep-row", 3),
               ("stage 규칙", 1), ("usage 중복", 1), ("advisor 스톨", 3), ("시도 구분", 1), ("낱말-표 짝", 1),
               ("전달 요청", 1))
     total = passed + len(fails)

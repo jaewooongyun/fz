@@ -88,6 +88,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
+    import fz_readers     # 사람 글 · 비용 불평 판독(F-1275)
+except ImportError:       # 형제 파일 없이 복사된 사본 — 기록 신호는 미측정이다
+    fz_readers = None
+try:
     import shell_tokens   # 공용 셸 토크나이저(F-458) — 기록 신호의 명령 자리 판정(F-990)
 except ImportError:       # 형제 파일 없이 복사된 사본 — 근사 파서로 돌아가지 않고 단어 언급으로 센다(_plugin_command)
     shell_tokens = None
@@ -314,7 +318,7 @@ def read_rows(pdir: Path, run_id: str) -> list:
     except FileNotFoundError:
         return []
     rows = []
-    for line in text.splitlines():
+    for line in text.split("\n"):   # 줄 경계는 \n 하나(append_row) — splitlines 는 값 안의 U+2028 도 자른다(F-1207)
         try:
             row = json.loads(line)
         except ValueError:
@@ -591,7 +595,7 @@ def cmd_end(args, env) -> int:
     rid = run_id_of(pid, args.skill)
     pdir = state_root(env) / pid
     with locked(pdir):
-        markers = open_markers(pdir, rid)
+        markers, unstarted = open_markers(pdir, rid), False
         if not markers:
             done = attempts_of(read_rows(pdir, rid))
             if not done:
@@ -599,21 +603,26 @@ def cmd_end(args, env) -> int:
                 if other:
                     raise Unavailable(f"no open run for --skill {args.skill} (run {rid}) — start 는 다른 키에 열려 있다: {other} "
                                       "— start 와 같은 --work-dir 로 end 하라(자동으로 닫지 않는다 · F-758)")
-                raise Unavailable(f"no open run for --skill {args.skill} (run {rid}) — start was not recorded")
-            print(f"RUN {rid} already ended (attempt {max(done)})")
-            return 0
+                # 시작을 부르지 않은 실행도 한 행 남긴다(F-1194) — 방식 · 걸린 시간은 모른다(mode unknown 은 리포트에서 따로 센다)
+                print(f"START_MISSING {args.skill} (run {rid}) — start was not recorded · 끝 시각만 남긴다(mode {UNKNOWN})", file=sys.stderr)
+                write_marker(pdir, {"run_id": rid, "attempt": 1, "skill": args.skill, "mode": UNKNOWN, "started_at": now_iso(),
+                                    "session_id": session_of(env) or None, "work_dir": real_work_dir(args.work_dir)})
+                markers, unstarted = open_markers(pdir, rid), True
+            else:
+                print(f"RUN {rid} already ended (attempt {max(done)})")
+                return 0
         for attempt, _, path in markers[:-1]:   # start 가 앞 표지를 닫으므로 보통 없다
             close_marker(pdir, path, rid, attempt, "interrupted", None, env, args.projects_root, skill=args.skill)
         attempt, _, path = markers[-1]
         gates = args.gate_issues
-        if gates is None and args.skill == "fz-review" and args.status == "completed":   # 이번 시도가 끝까지 돌아 쓴 표만
-            gates = gate_table_counts(args.work_dir, _epoch(read_marker(path).get("started_at"))) or None
+        since = None if unstarted else _epoch(read_marker(path).get("started_at"))   # 시작을 모르면 경계도 모른다 — 지금 시각을 경계로 쓰면 앞서 한 일이 0 으로 세어진다
+        if gates is None and args.skill == "fz-review" and args.status == "completed" and since is not None:   # 이번 시도가 끝까지 돌아 쓴 표만
+            gates = gate_table_counts(args.work_dir, since) or None
         if gates:
             gates = canonical_gates(args.skill, gates)
         if gates is None and args.skill in REVIEW_SKILLS and args.status == "completed":
             print(f"GATE_ISSUES_MISSING {args.skill} — Gate 칸 없이 끝났다(리포트 Gate 기여도의 기록 덮임에서 빠진다 · 막지 않는다)",
                   file=sys.stderr)
-        since = _epoch(read_marker(path).get("started_at"))
         try:   # 막지 않는 안내 — 레지스트리 조회 실패(권한 등)는 미측정 한 줄로 두고 아래 기록 닫기로 간다
             if args.skill == "fz-peer-review" and args.status == "completed":
                 note = findings_nudge(args.work_dir, since, env)
@@ -663,7 +672,7 @@ TIMEOUT_OPT_ARG = {"-s", "-k", "--signal", "--kill-after"}   # timeout 은 공�
 DECLARE = {"export", "local", "readonly", "declare"}
 VARREF = re.compile(r"\$\{?(\w+)\}?")   # 단어 전체가 변수 하나
 ENTRY_SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")   # check_findings_hygiene.SLUG 와 같은 문법 — 엔트리 파일 이름(.md 앞)
-SIGNAL_KINDS = ("UNRUN", "GPT issues>0")
+SIGNAL_KINDS = ("UNRUN", "GPT issues>0", "사용자 불평")
 
 
 def _is_plugin_script(word):
@@ -765,20 +774,29 @@ def record_signals(transcript, since):
     """기록 신호 계수 한 곳(F-793) — end 의 FINDINGS_NUDGE 와 findings_candidates friction 의 RECORD_GAP 이 같이 부른다.
     대화록 원본 사건(type user — 같은 결과를 싣는 시각 없는 api-request-blob 사본은 읽지 않고 · 같은 tool_use_id 는 첫 줄만 · F-981)의 도구 결과에서 (가) 플러그인 scripts/ 실행 파일을 부른 Bash 명령의 `UNRUN` 머리 줄(머리 줄 없이 `Exit code 2` 로 시작한 결과 = 검사기 판정 불가는 1줄 · T5) (나) `GATE-PASS contract_ok issues=N`(N>0) 줄 —
     (나) 는 명령을 가리지 않는다(백그라운드 GPT 의 판정 줄은 로그로만 와서 tail · cat · Read 로 읽는다) · 둘 다 --self-test · 러너 run.sh
-    시험 출력은 뺀다 — 을, 결과 사건 시각이 since(epoch) 이상인 것만 센다.
+    시험 출력은 뺀다 — 과 (다) 하네스 비용 · 필요성을 불평한 사람 프롬프트(fz_readers.cost_complaint · 같은 uuid 는 첫 줄만 · F-1275)를,
+    사건 시각이 since(epoch) 이상인 것만 센다.
     → ({종류: 줄 수}, "") · 미측정이면 (None, 사유) — 대화록 없음 · 못 읽음 · 판독 불가 줄 · 신호 줄의 시각 판독 불가 · 신호가 있는데 경계 없음."""
     if transcript is None:
         return None, "대화록 없음"
+    if fz_readers is None:
+        return None, "공용 판독기 없음"
     cmds, hits, seen = {}, [], set()
     try:
         with open(transcript, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if '"tool_use"' not in line and '"tool_result"' not in line:
-                    continue   # 명령도 결과도 없는 줄은 풀지 않는다(긴 대화록) — 신호 없는 첫 결과도 그 id 를 등록해야 사본을 거른다(F-993)
+                if '"tool_use"' not in line and '"tool_result"' not in line and '"user"' not in line and '"queued_command"' not in line:
+                    continue   # 명령 · 결과 · 사람 글이 없는 줄은 풀지 않는다(긴 대화록) — 신호 없는 첫 결과도 그 id 를 등록해야 사본을 거른다(F-993)
                 try:
                     ev = json.loads(line)
                 except ValueError:
                     return None, "판독 불가 줄"
+                said = fz_readers.human_prompt(ev)
+                if said and ("uuid", ev.get("uuid")) not in seen:
+                    if ev.get("uuid") is not None:
+                        seen.add(("uuid", ev["uuid"]))
+                    if fz_readers.cost_complaint(said[1]):
+                        hits.append((None, ev.get("timestamp"), {"사용자 불평": 1}))
                 msg = ev.get("message") if isinstance(ev, dict) else None
                 content = msg.get("content") if isinstance(msg, dict) else None
                 for b in content if isinstance(content, list) else []:
@@ -792,9 +810,9 @@ def record_signals(transcript, since):
                             continue   # 재개 사본 — 같은 결과를 다시 싣는다
                         seen.add(uid)
                         text = _result_text(b.get("content"))
-                        n = (len(SIGNAL_UNRUN.findall(text)) or int(SIGNAL_EXIT2.match(text) is not None),
-                             sum(int(m.group(1)) > 0 for m in SIGNAL_GPT.finditer(text)))
-                        if any(n):
+                        n = {"UNRUN": len(SIGNAL_UNRUN.findall(text)) or int(SIGNAL_EXIT2.match(text) is not None),
+                             "GPT issues>0": sum(int(m.group(1)) > 0 for m in SIGNAL_GPT.finditer(text))}
+                        if any(n.values()):
                             hits.append((b.get("tool_use_id"), ev.get("timestamp"), n))
     except OSError as e:
         return None, f"대화록을 못 읽었다({type(e).__name__})"
@@ -803,8 +821,9 @@ def record_signals(transcript, since):
         cmd = cmds.get(uid, "")
         if "--self-test" in cmd or "run.sh" in cmd:
             continue   # 시험 출력
-        n = (n[0] if _plugin_command(cmd) else 0, n[1])
-        if not any(n):
+        if not _plugin_command(cmd):
+            n.pop("UNRUN", None)
+        if not any(n.values()):
             continue
         at = _epoch(stamp) if stamp else None
         if at is None:
@@ -812,7 +831,7 @@ def record_signals(transcript, since):
         if since is None:
             return None, "경계 시각 없음"
         if at >= since:
-            for kind, v in zip(SIGNAL_KINDS, n):
+            for kind, v in n.items():
                 counts[kind] += v
     return counts, ""
 
@@ -994,15 +1013,15 @@ def canonical_gates(skill: str, gates: dict) -> dict:
     return out
 
 
-def gate_table_counts(work_dir, since=None) -> dict:
+def gate_table_counts(work_dir, since) -> dict:
     """fz-review 산출물의 Harness Metrics 표 → {Gate: N | None}. 표가 없거나 건수 칸 하나라도 정수 · `-` 가 아니면 {}(채우지 않는다).
-    since(epoch)가 있으면 그 뒤에 고친 표만 읽는다 — 같은 작업 폴더의 앞 시도가 남긴 표를 이번 실행의 근거로 세지 않는다."""
+    since(epoch) 뒤에 고친 표만 읽는다 — 같은 작업 폴더의 앞 시도가 남긴 표를 이번 실행의 근거로 세지 않는다."""
     wd = real_work_dir(work_dir)
     if not wd:
         return {}
     table = Path(wd).joinpath(*GATE_TABLE)
     try:
-        if since is not None and table.stat().st_mtime < since:
+        if table.stat().st_mtime < since:
             return {}
         text = table.read_text(encoding="utf-8")
     except (OSError, ValueError):
@@ -1371,8 +1390,21 @@ def self_test() -> int:
             wd2.mkdir()
             rc2, _, err2 = end(st2, "fz-plan", wd2)
             ok = (r1[0] == 0 and rc == 1 and rid in err and "다른 키에 열려 있다" in err and "work_dir=없음" in err
-                  and rc2 == 1 and "start was not recorded" in err2 and "다른 키" not in err2)
+                  and rc2 == 0 and "start was not recorded" in err2 and "다른 키" not in err2)
             return ok, f"start={r1[1].strip()[:60]} rc={rc} err={err.strip()[:160]} | none rc={rc2} err={err2.strip()[:80]}"
+
+        def c_end_without_start():
+            # F-1194 — 시작을 부르지 않은 리뷰의 end 도 한 행을 남긴다(UNAVAILABLE 0) · 두 번째 end 는 새 행을 만들지 않는다 · 언제 쓴 표인지 모르니
+            # 폴더에 남은 Harness Metrics 표는 싣지 않는다 · 기록 신호는 '엔트리 0' 이 아니라 미측정이다
+            st, wd = base / "st-nostart", base / "wd-nostart"
+            (wd / "review").mkdir(parents=True)
+            (wd / "review" / "self-review.md").write_text("## Harness Metrics\n| Gate | 이슈 발견 | 상세 |\n|---|---|---|\n| Zero-Exception Thread | 2 | x |\n", encoding="utf-8")
+            r1, r2 = end(st, "fz-review", wd), end(st, "fz-review", wd)
+            rows, _ = rows_of(st)
+            row = rows[0] if len(rows) == 1 else {}
+            ok = (r1[0] == r2[0] == 0 and "RUN_METRICS_UNAVAILABLE" not in r1[2] + r2[2] and "START_MISSING" in r1[2] and "already ended" in r2[1]
+                  and row.get("status") == "completed" and row.get("mode") == UNKNOWN and "gate_issues" not in row and "FINDINGS_NUDGE" not in r1[2])
+            return ok, f"rc={r1[0]},{r2[0]} rows={len(rows)} row={ {k: row.get(k) for k in ('status', 'mode', 'gate_issues')} } err={r1[2].strip()[:200]}"
 
         def c_active_min():
             t = base / "active.jsonl"
@@ -1612,7 +1644,7 @@ def self_test() -> int:
                     {"type": "api-request-blob", "message": {"content": [result]}}]
             path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             counts, why = record_signals(str(path), 0.0)
-            return counts == {"UNRUN": 0, "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
+            return counts == {**dict.fromkeys(SIGNAL_KINDS, 0), "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
 
         def c_record_signals_blob_first():   # F-981 — 시각 없는 api-request-blob 사본이 원본(type user)보다 먼저 와도 원본의 시각으로 센다
             path = base / "t-blob-first.jsonl"
@@ -1624,7 +1656,7 @@ def self_test() -> int:
                     {"type": "user", "timestamp": stamp, "message": {"content": [result]}}]
             path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             counts, why = record_signals(str(path), 0.0)
-            return counts == {"UNRUN": 0, "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
+            return counts == {**dict.fromkeys(SIGNAL_KINDS, 0), "GPT issues>0": 1} and why == "", f"counts={counts} why={why!r}"
 
         def c_findings_nudge_entries_dir_locked():   # F-793 — entries/ 를 읽지 못하면 조회 실패(OSError)다 · 신규 0 으로 세어 경고하지 않는다
             if os.geteuid() == 0:   # root 는 잠긴 폴더도 읽는다 — 주입 셀(registry-eio-unmeasured)이 같은 경로를 잰다
@@ -1709,7 +1741,7 @@ def self_test() -> int:
             rows = u1 + [u1[1]] + call("u2", 1)
             path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             counts, why = record_signals(str(path), datetime.now(timezone.utc).timestamp() - 60)
-            return counts == {"UNRUN": 0, "GPT issues>0": 2}, f"counts={counts} why={why!r}"
+            return counts == {**dict.fromkeys(SIGNAL_KINDS, 0), "GPT issues>0": 2}, f"counts={counts} why={why!r}"
 
         def c_record_signals_external_script():   # F-980 · S6 — 플러그인과 basename 이 같은 외부 절대 경로 · 경로를 읽기만 한 명령의 UNRUN 은 0 · 명령 자리의 플러그인 스크립트는 1씩(end 진입점)
             reg, path = base / "reg-ext", base / "t-ext.jsonl"
@@ -1777,8 +1809,15 @@ def self_test() -> int:
                 path = base / f"t-f993-{k}.jsonl"
                 path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in (use, res(first), res(copy))), encoding="utf-8")
                 got.append(record_signals(str(path), datetime.now(timezone.utc).timestamp() - 60)[0])
-            want = [{"UNRUN": 0, "GPT issues>0": 0}, {"UNRUN": 1, "GPT issues>0": 0}]
+            want = [{**dict.fromkeys(SIGNAL_KINDS, 0), "UNRUN": n} for n in (0, 1)]
             return got == want, f"got={got}"
+
+        def c_f1207_rows_u2028():   # F-1207 — 값 안의 U+2028 은 줄 경계가 아니다: 그 행 뒤의 반복 end 가 끝난 시도를 찾는다(start was not recorded 가 아니다)
+            st, wd = base / "s-u2028", base / "wd-u2028\u2028x"
+            wd.mkdir()
+            key = ("--skill", "fz-plan", "--work-dir", str(wd))
+            outs = [cli(st, "start", *key), cli(st, "end", *key, "--status", "completed"), cli(st, "end", *key, "--status", "completed")]
+            return [o[0] for o in outs] == [0, 0, 0] and "already ended (attempt 1)" in outs[2][1], f"{outs}"
 
         def c_stage_handoff():   # 단계 인계(기본 꺼짐) — fresh · 가장 최근 행 completed · --from 같음 · 같은 세션 · 열린 시도 없음일 때만 한 줄 · 멱등 · end 는 내지 않는다
             st, wd = base / "s-handoff", base / "wd-handoff"
@@ -1829,7 +1868,7 @@ def self_test() -> int:
                  ("reuse-open-other-session", c_reuse_open_other_session), ("reuse-open-stale", c_reuse_open_stale),
                  ("reuse-open-no-session", c_reuse_open_no_session), ("reuse-open-newest", c_reuse_open_newest),
                  ("harness-fields", c_harness_fields), ("skill-alias", c_skill_alias),
-                 ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("active-min", c_active_min),
+                 ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("f1194-end-without-start-leaves-row", c_end_without_start), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
                  ("canonical-gate", c_canonical_gate), ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
                  ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry),
@@ -1839,7 +1878,8 @@ def self_test() -> int:
                  ("record-signals-resume-dup-once", c_record_signals_resume_dup_once),
                  ("record-signals-external-script", c_record_signals_external_script),
                  ("f990-plugin-command-cells", c_f990_plugin_command_cells), ("f985-substitution-boundary", c_f985_substitution_boundary),
-                 ("f993-first-result-registers", c_f993_first_result_registers), ("stage-handoff", c_stage_handoff))
+                 ("f993-first-result-registers", c_f993_first_result_registers), ("stage-handoff", c_stage_handoff),
+                 ("f1207-rows-u2028-repeat-end", c_f1207_rows_u2028))
         passed = 0
         for name, fn in cases:
             try:
