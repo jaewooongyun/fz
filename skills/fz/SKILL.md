@@ -294,7 +294,7 @@ Gate 실패 시:
 - 스킬 자체 로직 수행 (스킬 SKILL.md 지침에 위임)
 - 사용자 승인 없이 실행 (Phase 4 필수 — 예외는 `modules/governance.md` § 자율 모드뿐)
 - 코드를 직접 수정 (각 스킬에 위임)
-- opus 과다 사용 (실질 워커 동시 ≤3 · fable ≤1[Lead 제외] · 총 ≤4 — Lead는 fable이라 opus 카운트 제외. 전 워커 effort 명시 의무(값 = Lead 세션 effort). 비용 envelope ≈ Lead(fable) + opus 3 — governance.md 상한 행 정합)
+- opus 과다 사용 (동시 opus ≤3 · fable ≤1 · 총 ≤4 — 모두 Lead 를 뺀 수이고 총은 sonnet 도 센다. 전 워커 effort 명시 의무(값 = Lead 세션 effort). 비용 envelope ≈ Lead(fable) + opus 3 — governance.md 상한 행 정합)
 - haiku 모델 사용
 
 ## 에러 대응

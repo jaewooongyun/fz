@@ -201,7 +201,7 @@ def self_test():
         r = mk(tmp / "r", "await parallel([ a({model:'fable'}), a({model:'fable'}) ])\n")
         assert check(r) == VIOLATION, "⛔ fable 2 동시를 놓쳤다"
 
-    def c_total_over(tmp):
+    def c_total_over(tmp):   # F-1207 — agent_concurrency 의 f1207 셀과 같은 입력 · 같은 판정: 총은 모델을 가리지 않는다
         r = mk(tmp / "r", "await parallel([ a({model:'opus'}), a({model:'opus'}), "
                           "a({model:'opus'}), a({model:'sonnet'}), a({model:'sonnet'}) ])\n")
         assert check(r) == VIOLATION, "⛔ 총 5 를 놓쳤다 (opus·fable 각각은 이내)"
@@ -283,7 +283,7 @@ def self_test():
     for n, f in [("within-limit-passes", c_within_passes),
                  ("opus-over-detected", c_opus_over),
                  ("fable-over-detected", c_fable_over),
-                 ("total-over-detected", c_total_over),
+                 ("f1207-opus3-sonnet2-total-over-detected", c_total_over),
                  ("limits-read-from-canon", c_limits_read_from_canon),
                  ("parallel-with-retry-counted", c_parallel_with_retry_counted),
                  ("comment-line-not-counted", c_comment_line_not_counted),

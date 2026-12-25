@@ -187,7 +187,7 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 - **haiku**: 이 프로젝트에서 미사용. 고성능 추론이 목표이므로 품질 저하 불가. Haiku 5.5 를 retrieval 층에서 sonnet 과 비교한 적은 없다 — 비교 측정 후보다 `[미검증: 측정 없음]`.
 - **동시 opus ≤3 원칙**: 팀이 아니라 **세션 전역** 상한이다 — fable · 총합 상한까지 정본은 `guides/model-guide.md` §5 '동시 실행 상한' 이다.
   - **순차 승격** 허용: 병렬 opus 스폰은 순차 승격으로도 상한(≤3)을 넘지 않도록 유지한다.
-- **sonnet 상한**: 명시적 제한 없음. 단, 거버넌스 리소스 초과(5개+ 동시 실행) 시 추가 스폰 차단.
+- **sonnet 상한**: 모델별 상한은 없고 총 상한에 든다(Lead 제외 · 모델 무관) — 띄우기 전에 함께 잰다(`--add` 에 줄 수: `guides/skill-authoring.md` §12 0단계).
 - **Lead 모델 — `fable` alias**(가리키는 모델은 `guides/llm-references.md` 머리): 판단 tier 모델. Lead는 세션 모델(`/model fable`)로 Fable이고, Workflow 판단 지점은 서브에이전트도 `model: "fable"` 지정 [verified: 환경 실측 2026-06-12, Agent tool model enum]. 승격 기준·옵션 비교는 `guides/model-guide.md` §5. 가격 정본은 `guides/llm-references.md` § 1.2 모델 프롬프팅의 about-claude/pricing 행 [verified: https://platform.claude.com/docs/en/about-claude/pricing].
 
 ### 자리별 모델

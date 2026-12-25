@@ -256,7 +256,7 @@ fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-g
 
 - **B가 공식 포지셔닝과 정합**: Fable의 강점(long-horizon 자율성, 모호성 처리, 위임 관리)은 Lead 역할 그 자체 — Fable 5.2: "For demanding reasoning and long-horizon agentic work" [verified: platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2]. 단순(retrieval·breadth) lens 작업은 `sonnet` alias로 충분하고, 만들지 않은 쪽의 검토는 `opus` 가 담당
 - **C (병합 1곳 확정 · ②③ deferred)**: ① 워크플로 merge 단계 — **적용됨** (search-cross-verify stage3-merge) ② 직접 띄우는 구조 눈 — **Deferred** (AC-5) ③ fz-discover landscape 합성 — **Deferred** (AC-5). 도입 방법(②③): Workflow `agent()` `opts.model: 'fable'` 또는 Agent tool `model: "fable"` [verified: 환경 실측]
-- ⛔ **동시 실행 상한 (불변)**: opus 동시 ≤3 · fable 에이전트 **동시 1개**(Lead 세션 제외) · 총 ≤4. 이 상한은 **세션 전역**이다 — Workflow · 백그라운드 Agent 를 띄우기 전에 지금 돌고 있는 것의 동시 수를 더하고, 합이 넘으면 앞 것이 끝난 뒤 띄운다(F-720). 상한 값은 fz 운용 선택이다. 지금 확인된 근거는 단가 비율(Fable 5.2 = Opus 5.6 의 2배)뿐이고 현행 모델의 지연은 재지 않았다. 판정: `scripts/agent_concurrency.py` — 백그라운드 Agent 를 띄울 때도 같다
+- ⛔ **동시 실행 상한 (불변)**: opus 동시 ≤3 · fable 에이전트 **동시 1개**(Lead 세션 제외) · 총 ≤4. 총은 Lead 를 뺀 하위 에이전트 전부다 — sonnet 도 센다. 이 상한은 **세션 전역**이다 — Workflow · 백그라운드 Agent 를 띄우기 전에 지금 돌고 있는 것의 동시 수를 더하고, 합이 넘으면 앞 것이 끝난 뒤 띄운다(F-720). 상한 값은 fz 운용 선택이다. 지금 확인된 근거는 단가 비율(Fable 5.2 = Opus 5.6 의 2배)뿐이고 현행 모델의 지연은 재지 않았다. 판정: `scripts/agent_concurrency.py` — 백그라운드 Agent 를 띄울 때도 같다
 - ⚠️ **Workflow model 생략 함정**: `opts.model` 을 생략하고 `agentType` 을 준 호출은 에이전트 정의 `model:` 이 이겨 fz 에서는 sonnet 으로 강등되고, `agentType` 도 없을 때만 세션 모델을 따른다 — §3 서브에이전트 · 워크플로의 결정 순서. fz workflows는 현재 전 호출에 model + `effort: EFFORT`(Lead 세션 effort · 미지정 `'xhigh'`) 명시(opus/sonnet + 병합 1곳 fable)되어 있어 안전 (workflows/*.js 4파일 전수 명시). `scripts/lint-model-explicit.sh`가 기계 검증 (전 호출 model + effort 명시 + fable=1 고정)
 
 ### 현행 배선 (정적 18콜)
@@ -269,7 +269,7 @@ fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-g
   - "sometimes leaves out important details when it reports on its work" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6 2026-12-23] → 반환 스키마에 필수 칸을 둔다
   - "On long research tasks, mostly at `max` effort, it can keep searching until the request ends with a context overflow error" [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6 2026-12-23] → 탐색 워커를 `max` 로 돌리지 않는다
 - 전 18콜 `effort: EFFORT` 명시(값 = Lead 세션 effort · 미지정 `'xhigh'` — 2026-10-19) — 이유는 §3 현행 운용. ⛔ 값 변동은 `scripts/lint-model-explicit.sh --baseline tests/fixtures/model-effort-baseline.json` 이 **label 별로** 대조한다(줄 수 세기는 콜별 변경을 못 잡는다). sweep 결과는 `experiment-log.md` §5.8 ⑥ · 구조 ablation 은 §5.9. 변경 여부는 fresh sweep 후 결정한다(사용자 결정 2026-09-25: `xhigh` 유지·sweep 종결) (짝 비교 절차: `docs/rationale/peer-review-tiers.rationale.md` § effort 배정 — 같은 입력에 `xhigh`/`high` 각 1회, 검증된 critical·major 손실 0). ⛔ 이 문서는 하향을 권고하지 않는다 — 워커 effort 는 Lead 세션 effort 를 따른다(2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort)
-- opus 동시 실행 ≤3 (Lead=fable 제외, 총 ≤4)
+- opus 동시 실행 ≤3 · 총 ≤4 — 뜻과 셈 대상은 위 '동시 실행 상한' 줄
 - **runtime fan-out**: discover lens 등 정적 1콜이 런타임 N인스턴스로 전개 — 동시성·비용은 런타임 기준 별도 계산
 
 > **T2 긴장 (long-lived subagents vs one-shot Workflow)**: 공식 §4 "Async subagents" 권고는 long-lived subagent가 read를 캐시해 토큰을 절감한다고 본다. fz의 one-shot Workflow `agent()` 전환은 그 캐시 절감을 **결정성**(재현 가능한 model·effort·스폰 순서)과 워커 스톨 회피(실측)와 맞바꾼 의식적 이탈이다. 상실한 캐시 절감분은 `experiment-log.md` 관측 컬럼(정적 콜 비용·캐시 히트)에서 상쇄 가설로 추적한다. ℹ️ 5.1은 여기에 **시간 축 근거**를 추가했다 — "letting the lead continue while subagents run lowers average time to completion at similar quality, token usage, and cost" — Lead 비차단 위임은 재검토 입력이다.

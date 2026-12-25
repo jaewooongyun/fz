@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agent_concurrency.py — 한 세션에서 지금 도는 opus · fable 에이전트 수를 세고, 더 띄워도 세션 전역 상한 안인지 판정한다 (F-1204).
+"""agent_concurrency.py — 한 세션에서 지금 도는 하위 에이전트 수를 모델별로 세고, 더 띄워도 세션 전역 상한 안인지 판정한다 (F-1204).
 
 왜: `guides/model-guide.md` §5 의 동시 실행 상한은 세션 전역인데 띄우기 전 판정은 Workflow 개수를 세는 눈대중에 맡겨져 있었다 —
 Workflow 하나가 opus 를 여럿 띄우고 백그라운드 Agent 도 같은 상한을 나눠 쓴다. 그래서 Workflow 개수가 아니라 세션 기록에서
@@ -16,14 +16,15 @@ Workflow 하나가 opus 를 여럿 띄우고 백그라운드 Agent 도 같은 �
      알림 뒤 다시 쓰였으면 재개로 보고 센다. 블록 밖의 task-id 는 알림이 아니다.
      background 가 아니면 대화록에 그 meta 의 toolUseId 를 tool_use_id 로 가진 tool_result 가 있으면 끝났다.
   에이전트 기록의 마지막 쓰기가 --stale-min 분보다 오래되면 세지 않고 STALE 로 따로 낸다.
-  모델 이름에 opus · fable 이 든 것만 센다 — 나머지(sonnet · 모델 미상)는 other 로 보고만 한다. Lead 세션 자신은 subagents 밖이라 세지 않는다.
+  모델은 이름에 opus · fable 이 들었는지로 가르고 나머지(sonnet · 모델 미상)는 other 다. Lead 세션 자신은 subagents 밖이라 세지 않는다.
 
-판정: --add opus=N · fable=N 을 주면 (지금 수 + N) 이 opus ≤3 · fable ≤1 · opus+fable ≤4 중 하나라도 넘을 때 exit 1.
+판정: --add opus=N · fable=N · sonnet=N 을 주면 (지금 수 + N) 이 opus ≤3 · fable ≤1 · 총 ≤4 중 하나라도 넘을 때 exit 1.
+  총 = Lead 를 뺀 하위 에이전트 전부다 — 모델을 가리지 않는다(정본 줄의 뜻 · check_global_budget 과 같은 셈 · F-1207).
   값의 정본은 `guides/model-guide.md` §5 '동시 실행 상한' 줄이다 — 아래 상수는 새 정의가 아니다. --add 로 판정할 때마다
   check_global_budget.read_limits 로 정본을 읽어 상수와 대조하고, 못 읽거나 다르면 UNRUN 이다(옛 값으로 판정하지 않는다).
   출력은 개수 · 원천 · 모델 · 나이만 낸다(경로 · 세션 ID 를 내지 않는다).
 
-usage: agent_concurrency.py --session <id> [--root <세션 기록 루트>] [--stale-min 30] [--add opus=N] [--add fable=N] | --self-test
+usage: agent_concurrency.py --session <id> [--root <세션 기록 루트>] [--stale-min 30] [--add opus=N] [--add fable=N] [--add sonnet=N] | --self-test
 exit: 0 상한 안(--add 가 없으면 보고만) · 1 더하면 상한을 넘는다(앞 것이 끝난 뒤 띄운다) ·
       2 UNRUN — 세션 기록 · 상한 정본을 못 찾거나 못 읽었다(stderr 첫 줄 'UNRUN:' · ⛔ 통과 아님)
 Python 3.9 stdlib 전용.
@@ -69,11 +70,11 @@ class Unrun(Exception):
 
 def _jsonl(path, what, keep=None, broken=None):
     """JSONL 파일 → dict 줄을 차례로. 못 읽으면 Unrun. `keep` 이 있으면 그 글자 중 하나가 든 줄만 파싱한다.
-    `broken` 이 list 면 못 읽은 줄(JSON 아님 · dict 아님 · 줄바꿈 없는 끝 조각 포함)마다 1 을 붙인다 — journal 은 이것으로 agentId 를
+    `broken` 이 list 면 못 읽은 줄(JSON 아님 · dict 아님 · 줄바꿈 없는 끝 줄 · UTF-8 깨짐)마다 1 을 붙인다 — journal 은 이것으로 agentId 를
     못 읽은 줄처럼 다룬다(덜 세지 않는다 · 쓰는 중이던 끝 줄인지는 workflow_agents 가 한 번 다시 읽어 가른다).
     ponytail: 대화록의 깨진 줄(쓰는 중인 끝 줄 포함)은 건너뛴다 — 그 줄이 결과 · 알림이면 더 센다(띄우기를 막는 쪽)."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
+        with open(path, encoding="utf-8", errors="replace" if broken is None else "surrogateescape") as fh:
             for line in fh:
                 if keep and not any(k in line for k in keep):
                     continue
@@ -81,6 +82,8 @@ def _jsonl(path, what, keep=None, broken=None):
                     ev = json.loads(line)
                 except ValueError:
                     ev = None
+                if broken is not None and (not line.endswith("\n") or re.search("[\udc80-\udcff]", line)):   # 못 푼 바이트 — 글에 든 정상 문자 U+FFFD 는 깨진 것이 아니다
+                    ev = None   # 쓰는 중인 끝 줄 · UTF-8 이 깨진 줄은 JSON 으로 읽혀도 온전한 기록이 아니다(F-1208)
                 if isinstance(ev, dict):
                     yield ev
                 elif broken is not None and line.strip():
@@ -238,12 +241,13 @@ def count(root, sid, stale_min, now=None):
 
 
 def parse_add(items):
-    """--add 값들 → {opus, fable}. 꼴이 틀리면 Unrun(판정 불가)."""
-    add = {"opus": 0, "fable": 0}
+    """--add 값들 → {opus, fable, other} — sonnet · haiku 는 other 다(총에만 든다). 꼴이 틀리면 Unrun(판정 불가)."""
+    add = {"opus": 0, "fable": 0, "other": 0}
     for it in items:
         k, _, v = it.partition("=")
+        k = "other" if k in ("sonnet", "haiku") else k
         if k not in add or not re.fullmatch(r"[0-9]+", v):
-            raise Unrun(f"--add 는 opus=N · fable=N 꼴이다 — {it!r}")
+            raise Unrun(f"--add 는 opus=N · fable=N · sonnet=N 꼴이다 — {it!r}")
         add[k] += int(v)
     return add
 
@@ -260,14 +264,14 @@ def canon_limits(root=PLUGIN_ROOT):
 
 
 def judge(tally, add):
-    """(지금 수 + 더할 수) 가 넘는 상한 목록 — 비면 상한 안.
-    합은 opus+fable 만 센다(sonnet 등 other 는 보고만 · F-1204). check_global_budget 은 같은 줄의 '총' 을 병렬 블록 안 모든 모델 수로
-    센다 — 두 판정기가 같은 정본을 다르게 읽는다. 지금 값(3 · 1 · 4)에서는 opus · fable 상한이 먼저 걸려 합 상한이 혼자 걸리는 입력이 없다."""
+    """(지금 수 + 더할 수) → (합계 글, 넘는 상한 목록) — 목록이 비면 상한 안.
+    총은 모델을 가리지 않는다 — sonnet · 모델 미상도 든다(check_global_budget 이 같은 정본 줄을 읽는 뜻 · F-1207)."""
     o, f = tally["opus"] + add["opus"], tally["fable"] + add["fable"]
+    n = sum(tally.values()) + sum(add.values())
     over = [f"opus {o}>{MAX_OPUS}"] if o > MAX_OPUS else []
     over += [f"fable {f}>{MAX_FABLE}"] if f > MAX_FABLE else []
-    over += [f"opus+fable {o + f}>{MAX_TOTAL}"] if o + f > MAX_TOTAL else []
-    return over
+    over += [f"총 {n}>{MAX_TOTAL}"] if n > MAX_TOTAL else []
+    return f"opus {o} · fable {f} · 총 {n}", over
 
 
 def report(tally, running, stale, stale_min):
@@ -278,7 +282,7 @@ def report(tally, running, stale, stale_min):
         for kind, src, model, age in rows:
             when = "?" if age is None else f"{age:.0f}분 전"
             print(f"  {tag} {kind:<5} {src:<6} {model or '모델 미상'} · 마지막 쓰기 {when}")
-    print(f"상한(정본 guides/model-guide.md §5): opus ≤{MAX_OPUS} · fable ≤{MAX_FABLE} · opus+fable ≤{MAX_TOTAL}")
+    print(f"상한(정본 guides/model-guide.md §5): opus ≤{MAX_OPUS} · fable ≤{MAX_FABLE} · 총 ≤{MAX_TOTAL}(모델 무관 · Lead 제외)")
 
 
 def self_test():
@@ -381,7 +385,7 @@ def self_test():
         assert tally(td)["opus"] == 1, tally(td)
 
     def c_sonnet_other(td):
-        # 출처: 머리말 원천 — 모델 이름에 opus · fable 이 든 것만 센다 · 나머지는 other 로 보고만 한다
+        # 출처: 머리말 원천 — 이름에 opus · fable 이 없는 모델은 other 다(opus 로 세지 않는다)
         session(td, wf=[("wf_a", [ev("started", "k1", "a1")], {"a1": (sonnet, 1)})])
         t = tally(td)
         assert t["opus"] == 0 and t["other"] == 1, t
@@ -411,7 +415,20 @@ def self_test():
         rc, out, err = run(td, "--add", "opus=2", "--add", "fable=1")
         assert rc == OK, (rc, out, err)
         rc, out, err = run(td, "--add", "opus=3", "--add", "fable=1")
-        assert rc == OVER and "opus+fable 5>4" in out, (rc, out, err)
+        assert rc == OVER and "총 5>4" in out, (rc, out, err)
+
+    def c_f1207_total_any_model(td):
+        # 출처: guides/model-guide.md §5 — 총은 모델을 가리지 않는다: opus 3 + sonnet 2 는 넘고(check_global_budget 의 f1207 셀과 같은 입력 ·
+        #   같은 판정) opus 3 + sonnet 1 은 상한 안이다 · 지금 도는 sonnet 도 총에 든다
+        one_opus(td)
+        rc, out, err = run(td, "--add", "opus=2", "--add", "sonnet=2")
+        assert rc == OVER and "총 5>4" in out and "opus 3>" not in out, (rc, out, err)
+        rc, out, err = run(td, "--add", "opus=2", "--add", "sonnet=1")
+        assert rc == OK, (rc, out, err)
+        busy = os.path.join(td, "busy")
+        session(busy, wf=[("wf_a", [ev("started", f"k{i}", f"a{i}") for i in range(3)], {f"a{i}": (sonnet, 1) for i in range(3)})])
+        rc, out, err = run(busy, "--add", "opus=2")
+        assert rc == OVER and "총 5>4" in out, (rc, out, err)
 
     def c_no_session(td):
         # 출처: 머리말 exit — 세션 기록을 못 찾으면 stderr 첫 줄이 'UNRUN:' 으로 시작하고 exit 2(통과 아님)
@@ -469,6 +486,21 @@ def self_test():
         os.utime(jp, None)
         rc, _, err = run(td)
         assert rc == UNRUN and "깨진 줄" in err, (rc, err)
+
+    def c_wf_unfinished_tail(td):
+        # 출처: GPT validate 2라운드 — 줄바꿈 없이 끝난 유효 JSON 끝 줄 · UTF-8 이 깨진 시작 줄도 다시 읽은 뒤 그대로면 UNRUN(F-1208)
+        session(td, wf=[("wf_a", [], {})])
+        jp = os.path.join(td, "p", "s", "subagents", "workflows", "wf_a", "journal.jsonl")
+        good = json.dumps(ev("started", "k1", "a1")).encode()
+        for name, raw in (("줄바꿈 없음", good), ("UTF-8 깨짐", good.replace(b"a1", b"a\xff1") + b"\n")):
+            with open(jp, "wb") as fh:
+                fh.write(raw)
+            rc, _, err = run(td)
+            assert rc == UNRUN and "깨진 줄" in err, (name, rc, err)
+        with open(jp, "wb") as fh:   # 결과 글에 정상 문자 U+FFFD 가 든 줄은 온전하다 — 끝난 워크플로가 띄우기를 막지 않는다
+            fh.write(good + b"\n" + (json.dumps(dict(ev("result", "k1", "a1"), result="앞\ufffd뒤"), ensure_ascii=False) + "\n").encode())
+        rc, _, err = run(td)
+        assert rc == OK, (rc, err)
 
     def c_wf_tail_completed(td):
         # 출처: GPT validate ISSUE-002 — 쓰는 중이던 끝 줄은 한 번 다시 읽은 뒤 온전하면 그 시작을 센다(UNRUN 으로 막지 않는다)
@@ -534,10 +566,10 @@ def self_test():
              ("bg-task-id-outside-notice-block-counted", c_bg_outside_block),
              ("fg-tool-result-not-counted", c_fg_result), ("sonnet-is-other-not-opus", c_sonnet_other),
              ("add-opus-exactly-3-exit0", c_add_opus_3), ("add-opus-4-exit1", c_add_opus_4), ("add-fable-2-exit1", c_add_fable_2),
-             ("opus3-fable1-ok-sum5-exit1", c_total), ("no-session-unrun-exit2", c_no_session),
+             ("opus3-fable1-ok-sum5-exit1", c_total), ("f1207-opus3-sonnet2-total-exit1", c_f1207_total_any_model), ("no-session-unrun-exit2", c_no_session),
              ("no-add-report-only-exit0", c_report_only), ("resume-old-agent-counted-or-stale", c_resume),
              ("wf-unreadable-key-counted", c_wf_bad_key), ("wf-unreadable-agentid-unrun", c_wf_bad_agent),
-             ("wf-broken-line-unrun", c_wf_broken_line), ("wf-tail-completed-on-reread", c_wf_tail_completed),
+             ("wf-broken-line-unrun", c_wf_broken_line), ("wf-tail-completed-on-reread", c_wf_tail_completed), ("f1208-wf-unfinished-tail-unrun", c_wf_unfinished_tail),
              ("wf-empty-agentid-unrun", c_wf_empty_agent), ("config-dir-root", c_config_dir_root),
              ("model-guide-limits", c_model_guide), ("canon-mismatch-unrun", c_canon_mismatch)]
     passed = 0
@@ -558,11 +590,11 @@ def self_test():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="세션 전역 opus · fable 동시 수 판정 — 띄우기 전에 부른다 (F-1204)")
+    ap = argparse.ArgumentParser(description="세션 전역 하위 에이전트 동시 수 판정 — 띄우기 전에 부른다 (F-1204)")
     ap.add_argument("--session", help='세션 id — 보통 "$CLAUDE_CODE_SESSION_ID"')
     ap.add_argument("--root", help="세션 기록 루트 (기본 $CLAUDE_CONFIG_DIR/projects · 없으면 ~/.claude/projects)")
     ap.add_argument("--stale-min", type=float, default=30.0, help="에이전트 기록의 마지막 쓰기가 이 분보다 오래되면 세지 않는다(STALE)")
-    ap.add_argument("--add", action="append", default=[], metavar="KIND=N", help="더 띄울 수 opus=N · fable=N — 주면 상한을 판정한다")
+    ap.add_argument("--add", action="append", default=[], metavar="KIND=N", help="더 띄울 수 opus=N · fable=N · sonnet=N — 주면 상한을 판정한다")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
@@ -579,12 +611,11 @@ def main(argv=None):
     if not a.add:
         print("판정 없음 — --add 가 없어 보고만 한다")
         return OK
-    over = judge(tally, add)
-    o, f = tally["opus"] + add["opus"], tally["fable"] + add["fable"]
+    total, over = judge(tally, add)
     if over:
-        print(f"OVER: 더하면 opus {o} · fable {f} · 합 {o + f} — {' · '.join(over)} (앞 것이 끝난 뒤 띄운다)")
+        print(f"OVER: 더하면 {total} — {' · '.join(over)} (앞 것이 끝난 뒤 띄운다)")
         return OVER
-    print(f"OK: 더해도 opus {o} · fable {f} · 합 {o + f} — 상한 안")
+    print(f"OK: 더해도 {total} — 상한 안")
     return OK
 
 
