@@ -26,7 +26,7 @@ metadata:
 
 > Phase 0 (Session) → Phase 1 (Intent) → Phase 2 (실행 모드) → Phase 3 (Pipeline) → Phase 4 (Confirm) → Phase 5 (Execute)
 
-- **사전 정의 파이프라인** (19개): 자주 쓰는 조합을 즉시 매칭 (빠른 경로)
+- **사전 정의 파이프라인**: 자주 쓰는 조합을 즉시 매칭 (빠른 경로)
 - **동적 파이프라인**: `provides`/`needs` 그래프 기반 자동 구성 (폴백)
 - **방식은 하나다**: 어느 스킬이든 Lead 가 끝까지 만들고, 만들지 않은 쪽이 한 번 본다(정본 `modules/mode-gate.md`). 여러 에이전트를 돌리는 깊은 실행은 사용자가 `--deep` 을 말한 discover · peer-review · search 에서만 한다
 - **다른 눈**: GPT 를 켠 세션이면 GPT, 끈 세션 · CLI 없음이면 새 컨텍스트 Claude 다(`modules/gpt-strategy.md` § 단계 실행 판정)
@@ -149,7 +149,7 @@ metadata:
 
 ### 3.1 파이프라인 해결
 
-> 참조: `modules/pipelines.md` — 19개 사전 정의 파이프라인 (트리거 패턴 + 체인 + 게이트)
+> 참조: `modules/pipelines.md` — 사전 정의 파이프라인 (트리거 패턴 + 체인 + 게이트)
 
 의도 키워드와 사전 정의 파이프라인의 트리거를 대조하여 최적 매칭합니다.
 매칭되지 않으면 3.2 동적 파이프라인으로 폴백 — 스킬 매칭도 0 이면 아래 total-miss 다(3.2 로 가지 않는다).

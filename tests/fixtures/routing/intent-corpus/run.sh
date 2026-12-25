@@ -5,4 +5,18 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 R="$(cd "$HERE/../../../.." && pwd)"
-PYTHONDONTWRITEBYTECODE=1 python3 "$R/scripts/intent_route_probe.py" --root "$R" --cases "$HERE/cases.tsv"
+PYTHONDONTWRITEBYTECODE=1 python3 "$R/scripts/intent_route_probe.py" --root "$R" --cases "$HERE/cases.tsv" || exit $?
+# 두 문서에 함께 있는 트리거는 글자까지 같아야 한다(pipelines 는 영문을 이어 붙이거나 뺀다) — 한쪽만 고치면 Phase 1 과 3.1 이 다른 길을 고른다
+python3 - "$R/modules/intent-registry.md" "$R/modules/pipelines.md" <<'PY'
+import re, sys
+reg, pipe = (open(p, encoding="utf-8").read() for p in sys.argv[1:3])
+bad = 0
+for name in ("pr-comment-review", "release", "drift-check", "plan-parallel"):
+    row = re.search(rf"^\| {name} \| `(.*?)` \| `(.*?)` \|", reg, re.M)
+    sec = re.search(rf"^### \d+\. {name}\n.*?^\| 트리거 \| `(.*?)` \|", pipe, re.M | re.S)
+    if not row or not sec:
+        print(f"FAIL same-trigger {name} — 행을 찾지 못했다"); sys.exit(2)
+    if sec[1] not in (row[1], row[1] + r"\|" + row[2]):
+        print(f"FAIL same-trigger {name} — 두 문서의 정규식이 다르다"); bad = 1
+sys.exit(bad)
+PY

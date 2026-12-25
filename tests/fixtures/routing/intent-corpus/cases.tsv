@@ -15,7 +15,7 @@ is this comment worth posting	fz-peer-review	-	Curate · 영문
 버그가 계속 나서 고쳐줘	fz-fix	(이어 하기)	`계속` = 부사 — 재개 요청이 아니다(S21 GPT)
 계속 로딩만 돌아	-	(이어 하기)	증상 묘사 — 재개 요청 아님(S21 GPT validate)
 연결이 끊어졌어	-	(이어 하기)	상태 보고 — 재개 요청 아님
-다음 주 배포를 진행할까	-	(이어 하기)	새 질문 — 재개 요청 아님
+다음 주 배포를 진행할까	-	(이어 하기),release	새 질문 — 재개 요청 아님
 설치가 계속 진행 중이야	-	(이어 하기)	상태 보고(S21 GPT validate 2차)
 계속 진행하지 마	-	(이어 하기)	중단 요청
 다음 단계 해시값이 뭐야	-	(이어 하기)	질문 — `해` 부분 문자열
@@ -34,3 +34,72 @@ GPT 6번 호출했어	-	fz-modernize	수량 함정 — 모델 이름 뒤 한글 
 haiku 5개 써줘	-	fz-modernize	수량 함정 — 모델 이름 뒤 한글 단위
 GPT 6시간 돌렸어	-	fz-modernize	수량 함정 — 모델 이름 뒤 시간 단위
 Opus 4.8 반영해줘	fz-modernize	-	옛 세대 이름도 최신화 대상으로 본다
+팀원이 코멘트를 달았어 분석해줘	pr-comment-review	-	받은 코멘트 — 피어 리뷰가 아니다
+팀원이 남긴 코멘트 반영해줘	pr-comment-review	-	받은 코멘트
+팀원이 리뷰 남겼는데 답변 써줘	pr-comment-review	-	받은 리뷰
+이 코멘트 타당한지 봐줘 팀원이 달았어	pr-comment-review	-	받은 코멘트 · 어순 반대
+코드래빗 코멘트 분석해줘	pr-comment-review	-	봇 이름 표기 둘(레 · 래)
+코드 레빗이 지적한 거 확인해줘	pr-comment-review	-	봇 이름 · 띄어쓰기
+팀원 브랜치 보고 남길 코멘트 분석해줘	fz-peer-review	pr-comment-review	달 코멘트 — 받은 것이 아니다
+팀원 PR 보고 코멘트 달아줘 근거 타당한 것만	fz-peer-review	pr-comment-review	달 코멘트
+팀원이 리뷰 요청 남겼어 PR 리뷰해줘	fz-peer-review	pr-comment-review	리뷰 요청 — 받은 코멘트가 아니다
+챗봇 댓글 화면 다크모드 대응해줘	-	pr-comment-review	앱의 댓글 화면
+커밋하고 태그 푸시, 릴리즈 노트 작성 및 배포해줘	release,fz-commit	-	출하 묶음
+다음 마이너 버전 태그 푸시해줘	release	-	출하 — 커밋 낱말 없음
+새 버전 출하해줘	release	-	출하
+깃허브 릴리스 발행해줘	release	-	표기 둘(즈 · 스)
+0.71.0 태그 만들어서 올려줘	release	-	버전 숫자
+publish the release	release	-	영문
+릴리즈 노트 읽고 요약해줘	-	release	읽기 — 출하가 아니다
+HTML 태그 고치고 커밋해서 푸시해줘	fz-commit	release	코드의 태그
+분석 태그 추가하고 푸시해줘	-	release	코드의 태그
+해시태그 눌러도 푸시가 안 와	-	release	증상
+출하 게이트가 왜 실패했는지 찾아줘	-	release	조사
+배포 스크립트 버그 고쳐줘	fz-fix	release	수정
+이전 버전 태그랑 비교해줘	-	release	비교 — 출하가 아니다
+전체 봐줘	drift-check	-	짧아도 묻지 않는다
+안됨	fz-fix	-	짧아도 묻지 않는다 — 대상이 없으면 그것만 묻는다
+챗봇이 댓글 달았을 때 배경 바꿔줘	-	pr-comment-review	앱의 챗봇 — 봇 리뷰가 아니다
+봇이 코멘트 달았어 봐줘	pr-comment-review	-	봇 리뷰
+팀원들이 남긴 코멘트 분석해줘	pr-comment-review	-	호칭 뒤 들 · 분 · 님
+PR에 코멘트 달렸어 봐줘	pr-comment-review	-	주어 없이 온 코멘트
+PR 에 달린 리뷰 답변해줘	pr-comment-review	-	주어 없이 온 리뷰
+내가 팀원 PR 에 코멘트 남겼는데 다시 봐줘	fz-peer-review	pr-comment-review	내가 단 코멘트
+팀원 PR 리뷰해줘. 코멘트에 팀 규칙 반영해줘	fz-peer-review	pr-comment-review	달 코멘트
+팀원이 PR 리뷰해달라고 남겼어	fz-peer-review	pr-comment-review	리뷰 부탁
+커밋하고 릴리즈해줘	release,fz-commit	-	출하 — 발행 낱말 없음
+릴리즈 노트 올려줘	release	-	출하
+출하까지 진행해줘	release	-	출하
+tag를 push해줘	release	-	영문 낱말에 조사가 붙은 꼴
+태크 0.62.1 로 푸시해줘	release	-	오타 · 버전이 뒤에 온다
+cut a release	release	-	영문
+해시태그 푸시 알림이 안 와	-	release	증상
+태그 푸시가 왜 실패했어?	-	release	조사
+릴리즈 배포가 왜 실패했는지 찾아줘	-	release	조사
+릴리즈 노트 작성법 알려줘	-	release	질문
+새 버전에서 이미지 내보내기 버그 고쳐줘	fz-fix	release	수정
+다음 버전 배포해도 될까	-	release	질문
+버전 태그 컴포넌트 만들어줘	-	release	코드의 태그
+add a tag to the push payload	-	release	코드의 태그 · 영문
+개선할 수 있는 부분이 있을지 분석해줘	fz-discover	-	무엇을 고칠지부터 찾는다
+지금 개선한 것까지만 커밋해줘	fz-commit	fz-discover	이미 고친 것
+태그 푸시가 안 돼	-	release	증상
+태그 푸시는 하지 말고 커밋만 해줘	fz-commit	release	거절
+릴리즈하고 나서 로그인이 깨졌어 고쳐줘	fz-fix	release	지난 일
+새 버전 배포하고 나서 앱이 죽어 고쳐줘	fz-fix	release	지난 일
+릴리즈 노트 작성한 거 검토해줘	-	release	검토
+릴리즈 노트 작성 스킬 만들어줘	-	release	스킬 만들기
+릴리즈 진행 상황 알려줘	-	release	질문
+0.71.0 태그 만들고 푸시해줘	release	-	두 동작
+태그 v0.71.0 푸시해줘	release	-	v 가 붙은 버전
+새 버전으로 배포해줘	release	-	조사 으로
+릴리즈 노트 만들어줘	release	-	노트 쓰기
+팀원이 PR에 남긴 코멘트 봐줘	pr-comment-review	-	사이에 PR에 가 낀 꼴
+리뷰어님께서 댓글 남겨주셨어 봐줘	pr-comment-review	-	높임
+PR 코멘트 반영해줘	pr-comment-review	-	분석 낱말 없음
+팀원 PR 리뷰하면서 코멘트에 팀 규칙 반영해줘	fz-peer-review	pr-comment-review	달 코멘트 · 마침표 없음
+팀원이 올린 PR에 코멘트 남겼는데 답이 없어	-	pr-comment-review	내가 단 코멘트
+팀원 PR에 달린 코멘트랑 겹치지 않게 리뷰해줘	fz-peer-review	pr-comment-review	겹침 대조
+개선점 찾아줘	fz-discover	-	무엇을 고칠지부터 찾는다
+탭바 개선하고 싶어	fz-discover	-	목적만 있는 요청
+27은 다른 티켓에서 개선할게	-	fz-discover	약속 — 요청이 아니다

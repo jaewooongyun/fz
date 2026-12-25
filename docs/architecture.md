@@ -30,7 +30,7 @@ fz-plugin/
 Phase 0  Session Bootstrap ─── 인덱스, PRJ 폴더
 Phase 1  Intent Analysis ───── 키워드 → intent-triggers 매칭
 Phase 2  실행 모드 ───────────── STANDARD / BATCH / LOOP
-Phase 3  Pipeline ───────────── 19개 파이프라인 매칭 + 검증 게이트
+Phase 3  Pipeline ───────────── 사전 정의 파이프라인 매칭 + 검증 게이트
 Phase 4  User Confirmation ─── 시각화 → 승인
 Phase 5  Execute ────────────── 스킬 체인 실행 + Gate 검증
     ↓

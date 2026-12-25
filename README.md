@@ -122,8 +122,9 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | **code-to-review** | "구현하고 리뷰" | fz-code → fz-review |
 | **review-to-ship** | "리뷰하고 커밋" | fz-review → fz-commit → fz-pr |
 | **full-cycle** | "처음부터 끝까지" | fz-plan → fz-code → fz-review → fz-commit → fz-pr |
+| **release** | "커밋하고 태그 푸시, 릴리즈 노트 발행" | fz-commit → 프로젝트의 릴리스 절차 |
 
-빌드와 GPT 교차 검증 게이트는 파이프라인마다 자동으로 들어가서 체인 칸에서는 뺐다. 전체 19개와 게이트 위치는 `modules/pipelines.md` 에 있다.
+빌드와 GPT 교차 검증 게이트는 파이프라인마다 자동으로 들어가서 체인 칸에서는 뺐다. 전체 목록과 게이트 위치는 `modules/pipelines.md` 에 있다.
 
 ---
 

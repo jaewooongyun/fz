@@ -644,7 +644,10 @@ F-1303	skills/fz-modernize/SKILL.md	has	변경 LOC > Plan 예상 1.5x
 F-1342	skills/fz-code/SKILL.md	has	끝에 한꺼번에 만든 기록은 마감이 막는다
 F-1346	skills/fz-peer-review/SKILL.md	lacks	diff >2000줄→AskUserQuestion
 F-1346	skills/fz-peer-review/SKILL.md	has	diff 가 커도 크기로 묻지 않는다
+F-1347	modules/pipelines.md	has	승인 라벨에 할 일을 낱낱이 적는다: 커밋 · 브랜치 push · 태그 push · 릴리스 발행
+F-1347	modules/intent-registry.md	has	pr-comment-review 와 release 는 스킬 행과 같이 걸려도 먼저다
 F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/peer-review-finding-anatomy.md" "${FZ_PLUGIN_ROOT}/modules/team-facing-writing.md"`
 F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/code-transform-validation.md"`
 F-1349	scripts/render_review.py	has	def skipped_lines(r: dict) -> list:
 F-1349	modules/peer-review-curate.md	has	status: seen|generated|skipped
+F-1350	modules/intent-registry.md	has	고르는 순서이지 실행 순서가 아니다

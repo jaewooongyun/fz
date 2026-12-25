@@ -8,6 +8,8 @@
 /fz "OrderDetail 크래시 버그 찾아줘"         # → bug-hunt
 /fz "새 기능 계획 세워서 구현해줘"             # → plan-to-code
 /fz "코드 리뷰하고 커밋해줘"                   # → review-to-ship
+/fz "커밋하고 태그 푸시, 릴리즈 노트 발행해줘"  # → release (커밋 → 프로젝트의 릴리스 절차)
+/fz "팀원이 코멘트를 달았어 분석해줘"           # → pr-comment-review (받은 코멘트 판정)
 /fz "이걸 어떻게 구현하면 좋을까?"              # → discover
 /fz "이 PR 리뷰해줘" --deep                    # → peer-review (깊은 실행)
 /fz "모듈 12개 용어 통일" --batch              # → BATCH (worktree 병렬 · PR 이 허용된 작업만)
@@ -28,7 +30,7 @@
 | modules/context-artifacts.md | 티켓 폴더 기반 compact recovery + 산출물 전달 |
 | modules/execution-modes.md | BATCH/LOOP/SIMPLIFY 실행 모드 |
 | modules/governance.md | kill-switch |
-| modules/pipelines.md | 19개 사전 정의 파이프라인 (트리거 · 체인 · 게이트) |
+| modules/pipelines.md | 사전 정의 파이프라인 (트리거 · 체인 · 게이트) |
 | modules/memory-guide.md | L1 auto memory 관리 정책 + 태깅 규칙 |
 | modules/plugin-refs.md | SwiftUI + Concurrency 플러그인 참조 가이드 |
 | modules/intent-registry.md | Phase 1 이 읽는 트리거 소스 — 스킬·파이프라인 트리거 + 구어체 보강 + Confidence 판정 |
