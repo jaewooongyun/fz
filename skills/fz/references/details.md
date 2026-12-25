@@ -17,8 +17,8 @@
 /fz "스킬 트리거 최적화해줘"                    # → skill-optimize
 /fz "드리프트 체크해줘"                        # → drift-check (fz-gpt drift)
 /fz "독립 플랜 만들어줘"                       # → plan-parallel (fz-gpt independent-plan)
-/fz "전체 봐줘"                               # → 짧은 요청(10글자 미만) → AskUserQuestion 먼저
-/fz "안됨"                                    # → 짧은 요청(10글자 미만) → AskUserQuestion 먼저
+/fz "전체 봐줘"                               # → drift-check (짧아도 갈 곳이 하나면 묻지 않는다)
+/fz "안됨"                                    # → fz-fix (무엇이 안 되는지 모르면 그것 하나만 묻는다)
 ```
 
 ## 모듈 참조

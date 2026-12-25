@@ -14,7 +14,7 @@
 | 40차 (Simplified Request) | 신호어(아래 § 신호어) + 검토 산출물 존재 + `--deep` 없음 | 절차(Phase · 문서)를 줄이고 바로 답한다 — 단 산출물이 전수/카운트/부정 주장이면 Coverage Gate, **외부 피드백 수용/기각 판정이면 External Feedback Gate** 는 그대로 돈다(cross-validation.md §Coverage Gate·§External Feedback Gate) |
 | 40차-MUST3 | `--seq` 는 sequential thinking 지정이지 신호어가 아니다 | `--seq` 만 보고 절차를 줄이지 않는다 |
 | F5/F6 (Decision-Type+Boundary) *[candidate: 2 session evidence]* | 구조/경계 포크 결단 시 | (가) 코드사실로 좁혀지는 엔지니어링 판단: 확신 권고+근거+"이의 없으면 진행"(메뉴 금지). (나) 제품·디자인·팀 컨벤션 소유: AskUserQuestion. plan 분할=판단 입력≠경계 권위. (`modules/promotion-ledger.md` **L-14**) |
-| MAST FM-2.2 (Fail to ask for clarification) | 두 해석이 실질적으로 다른 작업이 된다 | 묻는다. 한 작업으로 모이면 그 해석을 한 줄로 밝히고 진행한다 |
+| MAST FM-2.2 (Fail to ask for clarification) | 두 해석이 실질적으로 다른 작업이 되거나 대상이 없어 시작할 수 없다 | 묻는다. 한 작업으로 모이면 그 해석을 한 줄로 밝히고 진행한다 |
 | Fable checkpoint (Genuine-Need Pause) *[intra-pipeline runtime]* | 스텝 진행 중 재확인 또는 promise-종료 pause를 고려하는 시점 | 3조건(파괴적·비가역 행동 / 실질 scope 변경 / 사용자만 줄 수 있는 입력) 중 하나면 pause, 아니면 승인된 outcome 위임 범위 내 진행. non-overridable allowlist는 본 기준으로 우회 불가 (하단 § Genuine-Need Pause) |
 
 > 출처: MAST (NeurIPS 2025, arXiv 2503.13657 v3) — FM-2.2 "Fail to ask for clarification" = **6.80% 오류율** [verified: v3 §4 원문 "(FM-2.2, 6.80%)"]. 모호한 요청을 그대로 진행하면 trigger (MAST-Data 7개 프레임워크 / 1642 traces).

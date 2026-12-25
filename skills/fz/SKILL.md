@@ -101,7 +101,7 @@ metadata:
 1. **키워드 추출**: 자연어에서 핵심 키워드 + 추가 신호 분리
 2. **트리거 매칭**: `modules/intent-registry.md` 의 트리거 표와 대조한다(스킬 YAML `intent-triggers` 는 스킬 자체 문서 — 아래 참조)
 
-3. **후보 스킬 목록 생성**: 매칭된 스킬 + confidence 점수
+3. **후보 스킬 목록 생성**: 매칭된 스킬 + 매칭 꼴(High · Medium · Low)
 4. **추가 신호 추출**: 실행 모드와 범위 확인에 쓸 부가 정보
 
 > ⛔ **Phase 1 이 읽는 트리거 소스는 `modules/intent-registry.md` 다** — 스킬 YAML `intent-triggers` 는 `fz-skill` eval 용 문서이므로 **스킬을 추가·수정할 때 registry 도 함께 고친다**(동기화 기계 검사 없음 · 근거: `references/rationale.md` § 트리거 소스).
@@ -120,8 +120,8 @@ metadata:
       (⛔ `guides/skill-authoring.md` § 파이프라인 매칭 흐름이 규정한 3단 폴백이다.
        Gate 1 에서 바로 질문으로 빠지면 `pipelines.md` 가 잡을 요청까지 막힌다 —
        실측 예 `처음부터 끝까지 해줘` 는 full-cycle 트리거에 있으나 스킬 매칭은 0이다 — `scripts/intent_route_probe.py --check-skill-example skills/fz/SKILL.md` 가 이 문장이 지금도 참인지 잰다)
-- [ ] 두 해석이 실질적으로 다른 작업이 될 때만 AskUserQuestion 으로 물었는가? (한 스킬 · 파이프라인으로 모이면 묻지 않고 진행)
-- [ ] 동점 파이프라인 있으면 사용자 선택 완료?
+- [ ] 두 해석이 실질적으로 다른 작업이 될 때와 대상이 없어 시작할 수 없을 때만 AskUserQuestion 으로 물었는가? (한 스킬 · 파이프라인으로 모이면 묻지 않고 진행)
+- [ ] 둘 이상 걸렸으면 한 체인으로 이어지는지 먼저 보고, 서로 다른 작업일 때만 물었는가?
 - [ ] 매칭된 스킬 간 의존성이 파악되었는가?
 - [ ] 추가 신호가 추출되었는가?
 
@@ -202,7 +202,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 ### Gate 4: Pipeline Approved
 - [ ] 파이프라인 시각화 출력 완료?
 - [ ] 사용자가 승인했는가?
-- [ ] 두 해석이 실질적으로 다를 때만 의도를 따로 물었는가?
+- [ ] 의도는 Gate 1 의 두 경우에만 따로 물었는가?
 - [ ] GPT 모델·effort 질문을 정본 `get` 결과 표대로 처리했는가? (GPT 를 부를 수 있는 파이프라인이면 `gpt-choice.sh get` 을 불렀는가)
 - [ ] 승인 질문의 header 가 `Phase 4` 인가? 승인 = 제시한 선택지 중 커스텀이 아닌 것이다. 커스텀 · 자유 입력으로 답하면 변경안을 반영해 다시 Phase 4 질문으로 묻는다 — 기계 강제 = fz-guard(설치한 머신 · `modules/fz-pipeline-proposal.md` § AskUserQuestion 선택지)
 

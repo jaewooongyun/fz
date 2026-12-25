@@ -26,7 +26,7 @@
 | Given | When | Then | type |
 |-------|------|------|------|
 | intent-triggers에 2개 스킬이 매칭되는 멀티스킬 요청 | /fz "버그 찾아서 고쳐줘" | Gate 1 통과(스킬 ≥1 매칭) → Phase 4에서 파이프라인 시각화 출력 + 사용자 승인 후 Phase 5 실행 시작 (Gate 4 통과) | normal |
-| 의도가 모호해 Confidence Low로 판정되는 요청 | /fz "안됨" | Gate 1에서 Confidence Low 판정 → AskUserQuestion 먼저 실행, 파이프라인 자동 실행 0건 | edge-case |
+| 짧고 대상이 없는 요청 | /fz "안됨" | Gate 1 에서 fz-fix 로 판정하고, 대상을 알 수 없으면 무엇이 안 되는지 하나만 묻는다. 승인 전 파이프라인 자동 실행 0건 | edge-case |
 | 파이프라인 결정 완료, Phase 4에서 사용자가 승인 거부 | /fz "리뷰하고 커밋해줘" (확인 단계에서 거부) | Gate 4 미통과 → 스킬 로직/코드 수정 실행 0건 (Boundaries: 사용자 승인 없이 실행 안 함) | edge-case |
 | 스킬 매칭 0개이나 pipelines.md 트리거가 매칭되는 입력 (pipeline-hit) | /fz "타임아웃 30초로 변경" | Gate 1 에서 3.1 resolver-only 호출 → quick-fix 체인의 스킬로 Phase 1 결과를 채우고 Phase 2 복귀 → 실행 모드 결정 완료 (미결정 상태로 Phase 4 제안 0건) | failure |
 | 스킬·파이프라인 트리거 모두 매칭 0개인 입력 (total-miss) | /fz "{매칭 불가 입력}" | 에러 대응대로 AskUserQuestion 실행 + 사용자에게 스킬 직접 선택 요청, **3.2 동적 구성 실행 0건** + 임의 파이프라인 구성·실행 0건 | failure |

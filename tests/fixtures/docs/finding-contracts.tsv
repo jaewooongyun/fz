@@ -642,6 +642,9 @@ F-1175	modules/fz-gpt-subcommands-core.md	has	정문 `check` 는 본문을 남�
 F-1303	skills/fz-modernize/scripts/ac8-link-check.sh	has	RATIO = 1.5 
 F-1303	skills/fz-modernize/SKILL.md	has	변경 LOC > Plan 예상 1.5x
 F-1342	skills/fz-code/SKILL.md	has	끝에 한꺼번에 만든 기록은 마감이 막는다
+F-1346	modules/intent-registry.md	lacks	점수 차 < 15점
+F-1346	modules/intent-registry.md	lacks	의도 재확인 AskUserQuestion 먼저
+F-1346	skills/fz/references/details.md	lacks	짧은 요청(10글자 미만)
 F-1346	skills/fz-peer-review/SKILL.md	lacks	diff >2000줄→AskUserQuestion
 F-1346	skills/fz-peer-review/SKILL.md	has	diff 가 커도 크기로 묻지 않는다
 F-1347	modules/pipelines.md	has	승인 라벨에 할 일을 낱낱이 적는다: 커밋 · 브랜치 push · 태그 push · 릴리스 발행
