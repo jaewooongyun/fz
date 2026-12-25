@@ -180,7 +180,7 @@ else
 fi
 
 # ── script-selftest-row (F-861) — 선택만이 아니라 부분 실행이 그 self-test 를 실제로 돌려 행을 남기는가
-S2_FILE="scripts/check_verdict"".py"
+S2_FILE="scripts/check_unmeasured_handoff"".py"   # 다른 스크립트가 부르지 않는 것 — 부르면 묶음 · 전체로 넓어져 이 셀의 장면이 아니다
 run_hc --changed "$S2_FILE" --select-only
 sel="$(checks_of)"
 if [ "$RC" -ne 0 ] || ! printf '%s\n' "$sel" | grep -qxF "selftest:$S2_FILE" || printf '%s\n' "$sel" | grep -q '^tests/'; then

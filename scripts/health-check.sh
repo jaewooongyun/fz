@@ -27,6 +27,8 @@
 #                        정적 행을 그대로 돌고 회귀 오라클만 선택 러너(바꾼 파일 이름을 적은 러너 · 바꾼 러너 · @content-inputs 표지 golden)와
 #                        바꾼 스크립트 self-test 로 좁힌다. 좁힐 것이 0 이거나 간접 사슬 미해소면 그 줄을 내고 exit 2(전체 실행 필요).
 #                        좁힌 실행은 통과 기록을 남기지 않는다 — 출하 게이트가 아니다
+#   시작 알림(막지 않는다) : 러너를 도는 실행은 다른 러너 · 게이트가 돌고 있으면 `HEALTH-OVERLAP` 줄을, 전체 실행(인자 없음 · --ship)은 작업 트리가
+#                        더러우면 `HEALTH-PASS-NOTE` 줄을 표보다 먼저 낸다. 결과 표 바로 뒤 `HEALTH-ROWS rows= pass= other=` 가 표 행 수다
 #   --preflight        : 출하 선검사 — PREFLIGHT 배열의 빠른 검사만(문서 lint 는 --contracts-only · claude CLI 미호출) 돌리고 같은 표 · 같은 규칙
 #                        (0 통과 · 1 실패 · 2 미실행)으로 끝난다. 통과 기록(health_select --record-pass)을 남기지 않는다 — 출하 게이트가 아니다
 #   ⛔ 네 인자가 없으면 이전과 같은 전체 실행이다. 부분 실행은 출하 게이트가 아니다 — 표 아래 `⛔ 부분 실행(PARTIAL)` 줄이 표시다
@@ -130,6 +132,28 @@ record3() {
        fi
        record "$1" 1 "$5$why" ;;
   esac
+}
+
+# viol <출력> <위반 줄 패턴(ERE)> [옮길 줄 수=1] — 실패 비고. 앞 줄만 옮기면 고친 뒤에야 다음 위반이 보인다 — 남은 수를 '외 N건' 으로 붙인다(F-1309).
+#    패턴은 위반 한 건이 한 줄인 꼴만 잡는다(요약 줄이 섞이면 수가 부푼다). 맞는 줄이 없으면 마지막 줄을 옮긴다
+CELL_FAIL='^ *FAIL|^[^ ]+: FAIL|Traceback'   # 자가 시험의 실패 셀 — 끝의 '… self-test: FAIL' 요약 줄은 세지 않는다
+viol() {
+  local hits rest
+  hits="$(printf '%s\n' "$1" | grep -v '^self-test: FAIL' | grep -E -- "$2")" || hits="$(printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | tail -1)"
+  hits="$(printf '%s\n' "$hits" | grep .)"
+  printf '%s' "$(printf '%s\n' "$hits" | head -"${3:-1}" | tr '\n' ' ' | sed 's/ $//')"
+  rest=$(( $(printf '%s\n' "$hits" | grep -c .) - ${3:-1} ))
+  [ "$rest" -gt 0 ] && printf ' · 외 %d건' "$rest"
+  return 0
+}
+last_line() { printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | tail -1; }
+# self_ok <이름> <self-test exit> <self-test 출력> — 검사기 self-test 가 실패면 본 검사의 답을 믿지 않는다: 그 행을 미실행(판정 불가)으로 적고 1 을 돌려준다.
+#    부르는 쪽은 `self_ok … || return 0`(함수) · `if self_ok …; then`(인라인 절). self-test 명령은 호출 자리에 그대로 둔다(배선 검사가 그 줄을 읽는다)
+self_ok() {
+  [ "$2" -eq 0 ] && return 0
+  UNRUN=$((UNRUN + 1))
+  record "$1" UNRUN "⛔ 검사기 self-test 실패 — 판정 불가 ($(viol "$3" "$CELL_FAIL"))"
+  return 1
 }
 
 # ── 공용 검사 블록 (H2-9) — 전체 실행은 각 절 자리에서, 부분 실행(--changed)은 0.1 선택 블록에서 **같은 함수**를 부른다.
@@ -245,19 +269,19 @@ chk_single_source() {   # @preflight
   SS="$(cd "$ROOT" && python3 scripts/check_single_source.py 2>&1)"; SS_CODE=$?
   record3 "단일 출처 계약" "$SS_CODE" "$SS" \
     "$(printf '%s\n' "$SS" | grep -E 'canonical=' | tail -1)" \
-    "⛔ $(printf '%s\n' "$SS" | grep -E 'VIOLATION|UNRUN|⛔' | tail -1)"
+    "⛔ $(viol "$SS" '^  ⛔ |^UNRUN')"
 }
 chk_finding_contracts() {   # @preflight — 문서로 고친 finding 의 계약 표 전체 — 부분 지정(--ids) 없이 표의 모든 행
   FC_OUT="$(cd "$ROOT" && python3 scripts/check_finding_contracts.py --root "$ROOT" 2>&1)"; FC_CODE=$?
   record3 "finding 계약 표 전체" "$FC_CODE" "$FC_OUT" \
     "ID $(printf '%s\n' "$FC_OUT" | grep -c '^ok ') 충족" \
-    "⛔ $(printf '%s\n' "$FC_OUT" | grep -E '^FAIL|^UNRUN' | head -3 | tr '\n' ' ')"
+    "⛔ $(viol "$FC_OUT" '^FAIL|^UNRUN' 3)"
 }
 chk_recurrence() {   # @preflight
   LR_OUT="$( (python3 "$ROOT/scripts/lint_recurrence.py" --self-test && python3 "$ROOT/scripts/lint_recurrence.py" --root "$ROOT") 2>&1)"; LR_CODE=$?
   record3 "재발 방지 lint" "$LR_CODE" "$LR_OUT" \
     "$(printf '%s\n' "$LR_OUT" | grep -E '^lint_recurrence: ' | tail -1) · $(printf '%s\n' "$LR_OUT" | grep -E 'self-test: PASS')" \
-    "⛔ $(printf '%s\n' "$LR_OUT" | grep -E ': FAIL|: UNRUN|self-test: FAIL' | head -3 | tr '\n' ' ')"
+    "⛔ $(viol "$LR_OUT" ': FAIL|: UNRUN' 3)"
 }
 # 퇴역 slash command 참조(H1-3) — 설치 · 활성화되지 않은 명령을 산문 · 표 · 코드 블록이 부르면 실패. 전체 실행 제자리와 출하 선검사가 부른다
 chk_ledgers() {   # 2.7 게이트 원장 상태 — 탐색 기준은 호출 CWD(작업 트리에 원장이 있다)
@@ -323,21 +347,21 @@ chk_stop_hook() {
 chk_retired_commands() {   # @preflight
   RC_OUT="$(python3 "$ROOT/scripts/check_retired_commands.py" --root "$ROOT" 2>&1)"; RC_CODE=$?
   record3 "퇴역 명령 참조" "$RC_CODE" "$RC_OUT" "$(printf '%s\n' "$RC_OUT" | tail -1)" \
-    "⛔ $(printf '%s\n' "$RC_OUT" | grep -E ' → ' | head -2 | tr '\n' ' ')"
+    "⛔ $(viol "$RC_OUT" ' → |^UNRUN' 2)"
 }
 # health-check 배선 대조(F-529) — 전체 실행은 4.9a 자리에서 부르고 출하 선검사에도 든다(F-975 · 1~2초)
 chk_health_wiring() {   # @preflight
   HW_OUT="$(cd "$ROOT" && python3 scripts/check_health_wiring.py 2>&1)"; HW_CODE=$?
   record3 "health-check 배선 대조" "$HW_CODE" "$HW_OUT" \
     "$(printf '%s\n' "$HW_OUT" | head -1)" \
-    "⛔ $(printf '%s\n' "$HW_OUT" | grep -E '✗' | head -2 | tr '\n' ' ')"
+    "⛔ $(viol "$HW_OUT" '✗|^UNRUN' 2)"
 }
-# fz-guard 원문을 읽는 검사 셋 — 전체 실행은 제 자리(4.9c · 규칙 사본 · 5.2)에서 부르고, 부분 실행은 선택기가 guard:fz-guard 를
-#    고르면 셋을 함께 부른다(F-1037 — fz-guard 한 파일만 고친 Step 경계가 전체 실행이 되던 것). 행 이름은 전체 실행과 같다
-chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test · 허용 목록
+# fz-guard 원문을 읽는 검사 넷 — 전체 실행은 제 자리(4.9c · 규칙 사본 · 5.2)에서 부르고, 부분 실행은 선택기가 guard:fz-guard 를
+#    고르면 넷을 함께 부른다(F-1037 — fz-guard 한 파일만 고친 Step 경계가 전체 실행이 되던 것). 행 이름은 전체 실행과 같다
+chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test (허용 목록은 chk_guard_allowlist)
   if command -v claude >/dev/null 2>&1; then
     FG_VAL="$(bash "$ROOT/scripts/plugin_validate.sh" "$ROOT/mods/fz-guard" 2>&1)"; FG_VAL_CODE=$?
-    record3 "fz-guard validate" "$FG_VAL_CODE" "$FG_VAL" "$(printf '%s\n' "$FG_VAL" | tail -1)" "⛔ $(printf '%s\n' "$FG_VAL" | grep -E 'FAIL|UNRUN' | head -2 | tr '\n' ' ')"
+    record3 "fz-guard validate" "$FG_VAL_CODE" "$FG_VAL" "$(printf '%s\n' "$FG_VAL" | tail -1)" "⛔ $(viol "$FG_VAL" 'FAIL|UNRUN' 2)"
   else
     UNRUN=$((UNRUN + 1)); record "fz-guard validate" UNRUN "미실행 — claude CLI 부재 (⛔ PASS 아님)"
   fi
@@ -345,10 +369,8 @@ chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test · 허용 목록
   if [ "$FG_TEST_CODE" -eq 0 ]; then
     record "fz-guard self-test" 0 "$(printf '%s\n' "$FG_TEST" | tail -1)"
   else
-    record "fz-guard self-test" 1 "⛔ $(printf '%s\n' "$FG_TEST" | grep -E '^FAIL|Traceback' | head -2 | tr '\n' ' ')"
+    record "fz-guard self-test" 1 "⛔ $(viol "$FG_TEST" '^FAIL|Traceback' 2)"
   fi
-  FG_AL="$(python3 "$ROOT/mods/fz-guard/hooks/guard.py" --check-allowlist "$ROOT/modules/native-agents.md" 2>&1)"; FG_AL_CODE=$?
-  record3 "fz-guard allowlist" "$FG_AL_CODE" "$FG_AL" "$FG_AL" "⛔ $FG_AL"
 }
 chk_guard_tokenizer_copy() {   # @preflight — 4.9c — scripts/shell_tokens.py 와 fz-guard 사본 바이트 대조
   if cmp -s "$ROOT/scripts/shell_tokens.py" "$ROOT/mods/fz-guard/hooks/shell_tokens.py"; then
@@ -361,83 +383,170 @@ chk_rule_copies() {   # @preflight — 같은 규칙 사본 대조(F-982) — fz
   RC="$(cd "$ROOT" && python3 scripts/check_rule_copies.py 2>&1)"; RC_CODE=$?
   record3 "규칙 사본 대조" "$RC_CODE" "$RC" \
     "$(printf '%s\n' "$RC" | grep -E '^rule-copies' | tail -1)" \
-    "⛔ $(printf '%s\n' "$RC" | grep -E 'VIOLATION|UNRUN' | head -1)"
+    "⛔ $(viol "$RC" '^VIOLATION|^UNRUN')"
 }
 chk_diff_parsers() {   # @preflight — 1.5 diff 파서 hunk 상태 선언(F-982 · self-test 선행)
   DP_SELF="$(python3 "$ROOT/scripts/lint_diff_parsers.py" --self-test 2>&1)"; DP_SELF_CODE=$?
-  if [ "$DP_SELF_CODE" -ne 0 ]; then
-    record "diff 파서 선언" 2 "⛔ 검사기 self-test 실패 — 판정 불가 ($(printf '%s\n' "$DP_SELF" | tail -1))"
-    UNRUN=$((UNRUN+1))
-  else
-    DP_OUT="$(python3 "$ROOT/scripts/lint_diff_parsers.py" 2>&1)"; DP_CODE=$?
-    DP_N="$(printf '%s\n' "$DP_OUT" | grep -c '  ⛔ ' || true)"
-    case "$DP_CODE" in
-      0) record "diff 파서 선언" 0 "선언 누락 0건 · self-test $(printf '%s\n' "$DP_SELF" | tail -1)" ;;
-      1) record "diff 파서 선언" 1 "⛔ 선언 누락 ${DP_N}건 — 첫 40행에 \`# diff-parse:\` 1줄" ;;
-      *) record "diff 파서 선언" "$DP_CODE" "⛔ UNKNOWN(읽기 실패) 포함 — 통과로 읽지 않는다" ;;
-    esac
-  fi
+  self_ok "diff 파서 선언" "$DP_SELF_CODE" "$DP_SELF" || return 0
+  DP_OUT="$(python3 "$ROOT/scripts/lint_diff_parsers.py" 2>&1)"; DP_CODE=$?
+  record3 "diff 파서 선언" "$DP_CODE" "$DP_OUT" "선언 누락 0건 · self-test $(last_line "$DP_SELF")" \
+    "⛔ $(viol "$DP_OUT" '^  (⛔|⚠️ UNKNOWN) ') — 첫 40행에 \`# diff-parse:\` 1줄"
 }
 # 값싼 저장소 전체 lint(합쳐 약 2초) — 배출 wave 경계 검사가 선택 full 일 때 전체 실행을 갈음하며 이 검사들을 빠뜨렸다(F-1043 · F-626 재발). 선검사에 넣어 Step 경계 첫 단계에서 돈다
 chk_gpt_kinds_lint() {   # @preflight
   GKL="$(cd "$ROOT" && python3 scripts/gpt_kinds.py lint --root "$ROOT" 2>&1)"; GKL_CODE=$?
   record3 "GPT kind 레지스트리 lint" "$GKL_CODE" "$GKL" \
     "$(printf '%s\n' "$GKL" | grep -E '^GPT-KINDS-LINT' | tail -1)" \
-    "⛔ $(printf '%s\n' "$GKL" | grep -E '^LINT|^GPT-KINDS-LINT' | head -1)"
+    "⛔ $(viol "$GKL" '^LINT ')"
 }
 chk_gpt_kinds_consumers() {   # @preflight
   GKC="$(cd "$ROOT" && python3 scripts/gpt_kinds.py lint --consumers --allowed-tools --root "$ROOT" 2>&1)"; GKC_CODE=$?
   record3 "GPT 소비자 lint (정문 경유 · allowed-tools)" "$GKC_CODE" "$GKC" \
     "$(printf '%s\n' "$GKC" | grep -E '^GPT-KINDS-CONSUMERS' | tail -1)" \
-    "⛔ $(printf '%s\n' "$GKC" | grep -E '^LINT|^GPT-KINDS-CONSUMERS' | head -1)"
+    "⛔ $(viol "$GKC" '^LINT ')"
 }
 chk_gpt_kinds_table() {   # @preflight
   GKT="$(cd "$ROOT" && python3 scripts/gpt_kinds.py table --check --root "$ROOT" 2>&1)"; GKT_CODE=$?
   record3 "GPT kind 생성 표 drift" "$GKT_CODE" "$GKT" \
     "$(printf '%s\n' "$GKT" | grep -E '^GPT-KINDS-TABLE' | tail -1)" \
-    "⛔ $(printf '%s\n' "$GKT" | grep -E '^TABLE|^GPT-KINDS-TABLE' | head -1)"
+    "⛔ $(viol "$GKT" '^TABLE ')"
 }
 chk_failure_table() {   # @preflight
   FT="$(cd "$ROOT" && python3 scripts/check_failure_table.py 2>&1)"; FT_CODE=$?
   record3 "실패 처방 표 계약" "$FT_CODE" "$FT" \
     "$(printf '%s\n' "$FT" | grep -E 'expected=' | tail -1)" \
-    "⛔ $(printf '%s\n' "$FT" | grep -E 'VIOLATION|UNRUN|⛔' | tail -1)"
+    "⛔ $(viol "$FT" '^  ⛔ |^UNRUN')"
 }
 chk_wf_advisor_ban() {   # @preflight
   AB="$(cd "$ROOT" && python3 scripts/check_wf_advisor_ban.py 2>&1)"; AB_CODE=$?
   record3 "워크플로 advisor 억제" "$AB_CODE" "$AB" \
     "$(printf '%s\n' "$AB" | grep -E '^advisor-ban' | tail -1)" \
-    "⛔ $(printf '%s\n' "$AB" | grep -E 'VIOLATION|UNRUN' | head -1)"
+    "⛔ $(viol "$AB" '^VIOLATION|^UNRUN')"
 }
 chk_gpt_surface() {   # @preflight
   GS="$(cd "$ROOT" && python3 scripts/check_gpt_surface.py 2>&1)"; GS_CODE=$?
   record3 "GPT 표면 계약" "$GS_CODE" "$GS" \
     "$(printf '%s\n' "$GS" | grep -E '^gpt-surface' | tail -1)" \
-    "⛔ $(printf '%s\n' "$GS" | grep -E 'VIOLATION|UNRUN' | head -1)"
+    "⛔ $(viol "$GS" '^VIOLATION|^UNRUN')"
 }
 chk_gpt_skill_portability() {   # @preflight
   GP="$(cd "$ROOT" && python3 scripts/check_gpt_skill_portability.py 2>&1)"; GP_CODE=$?
   record3 "GPT 스킬 이식성" "$GP_CODE" "$GP" \
     "$(printf '%s\n' "$GP" | grep -E '^gpt-skill-portability' | tail -1)" \
-    "⛔ $(printf '%s\n' "$GP" | grep -E 'VIOLATION|UNRUN' | head -1)"
+    "⛔ $(viol "$GP" '^VIOLATION|^UNRUN')"
 }
 chk_claude_doc_portability() {   # @preflight
   GC="$(cd "$ROOT" && python3 scripts/check_gpt_skill_portability.py --claude-docs 2>&1)"; GC_CODE=$?
   record3 "Claude 문서 이식성" "$GC_CODE" "$GC" \
     "$(printf '%s\n' "$GC" | grep -E '^claude-doc-portability' | tail -1)" \
-    "⛔ $(printf '%s\n' "$GC" | grep -E 'VIOLATION|UNRUN' | head -1)"
+    "⛔ $(viol "$GC" '^VIOLATION|^UNRUN')"
 }
 chk_unrun_except() {   # @preflight
   UE="$(cd "$ROOT" && python3 scripts/check_unrun_except.py 2>&1)"; UE_CODE=$?
   record3 "넓은 except UNRUN · 성공 꼴 사유" "$UE_CODE" "$UE" \
     "$(printf '%s\n' "$UE" | grep -E '^unrun-except' | tail -1)" \
-    "⛔ $(printf '%s\n' "$UE" | grep -E 'VIOLATION|UNRUN' | head -1)"
+    "⛔ $(viol "$UE" '^VIOLATION|^UNRUN')"
 }
 chk_constraint_ceiling() {   # @preflight — 제약 부하 상한(F-1078) — Step 마다 도는 선검사가 상한을 재지 않아 초과가 커밋 여럿 동안 통과했다
   CC2="$(cd "$ROOT" && python3 scripts/measure_constraint_load.py --ceiling tests/fixtures/constraint-ceiling.json 2>&1)"; CC2_CODE=$?
   record3 "제약 부하 상한" "$CC2_CODE" "$CC2" \
     "$(printf '%s\n' "$CC2" | grep -E '^ceiling:' | tail -1)" \
-    "⛔ $(printf '%s\n' "$CC2" | grep -E '^FAIL' | head -1)"
+    "⛔ $(viol "$CC2" '^FAIL')"
+}
+# 이 트리의 문서 · 워크플로 · 스크립트만 읽어 답이 정해지는 검사(하나에 2초 안쪽) — 전체 흐름에 인라인으로 두면 선검사가 부르지 못한다(F-1281).
+#    선검사 밖에서 적는 행 · 부르는 lint · check 스크립트는 전부 tests/fixtures/health/gate-fail-detail 의 사유 표와 대조한다
+chk_wf_syntax() {   # @preflight
+  command -v node >/dev/null 2>&1 || { UNRUN=$((UNRUN + 1)); record "workflow 문법" UNRUN "미실행 — node 부재 (⛔ PASS 아님)"; return 0; }
+  WS_SELF="$(node "$ROOT/scripts/check_wf_syntax.js" --self-test 2>&1)"; WS_SELF_CODE=$?
+  WS_OUT="$(node "$ROOT/scripts/check_wf_syntax.js" --root "$ROOT" 2>&1)"; WS_CODE=$?
+  if [ "$WS_SELF_CODE" -ne 0 ]; then
+    record "workflow 문법" 1 "⛔ 검사기 self-test 실패 — $(viol "$WS_SELF" "$CELL_FAIL" 2)"
+  elif [ "$WS_CODE" -eq 0 ]; then
+    record "workflow 문법" 0 "$(printf '%s\n' "$WS_OUT" | tail -1) · $(printf '%s\n' "$WS_SELF" | tail -1)"
+  else
+    record "workflow 문법" "$WS_CODE" "⛔ $(viol "$WS_OUT" '^ *FAIL|^UNRUN' 2)"
+  fi
+}
+chk_wf_text() {   # @preflight
+  command -v node >/dev/null 2>&1 || { UNRUN=$((UNRUN + 1)); record "문구 배선" UNRUN "미실행 — node 부재 (⛔ PASS 아님)"; return 0; }
+  WT_SELF="$(node "$ROOT/scripts/check_wf_text.js" --self-test 2>&1)"; WT_SELF_CODE=$?
+  WT_PAR="$(node "$ROOT/scripts/check_wf_text.js" --section-has 'Phase 2: Plan Validation' '불변 입력' '별도 출력' '양쪽 완료' 'schema' "$ROOT/skills/fz-plan/SKILL.md" 2>&1)"; WT_PAR_CODE=$?
+  # ⛔ 준비 순서(cp → cmp -s → 복사본 호출)는 워크플로를 부르는 문서 전부를 본다 — 목록과 개수의 정본은 그 시험의 SITES 다
+  WT_SITE="$(bash "$ROOT/tests/fixtures/workflow-prep/copy-cmp/run.sh" --tree "$ROOT" --cells sites 2>&1)"; WT_SITE_CODE=$?; WT_SITE_N=$(printf '%s\n' "$WT_SITE" | grep -c '^SITE-OK ')
+  if [ "$WT_SELF_CODE" -eq 0 ] && [ "$WT_PAR_CODE" -eq 0 ] && [ "$WT_SITE_CODE" -eq 0 ] && [ "$WT_SITE_N" -gt 0 ]; then
+    record "문구 배선" 0 "fz-plan ${WT_PAR%% *} · 준비 사이트 ${WT_SITE_N}곳 · $(printf '%s\n' "$WT_SELF" | tail -1)"
+  else
+    record "문구 배선" 1 "⛔ $(viol "$WT_SELF"$'\n'"$WT_PAR"$'\n'"$WT_SITE" 'FAIL' 2) (준비 사이트 ${WT_SITE_N}곳)"
+  fi
+}
+chk_model_baseline() {   # @preflight
+  MB_OUT="$(bash "$ROOT/scripts/lint-model-explicit.sh" --baseline 2>&1)"; MB_CODE=$?
+  record3 "모델·effort 기준선" "$MB_CODE" "$MB_OUT" "$(last_line "$MB_OUT")" "⛔ $(viol "$MB_OUT" '❌' 2)"
+}
+chk_global_budget() {   # @preflight
+  GB_OUT="$(python3 "$ROOT/scripts/check_global_budget.py" --root "$ROOT" 2>&1)"; GB_CODE=$?
+  # 통과 비고 = 분모 줄 + 미측정 병렬 수 — 분모만 남기면 '블록 N개 이내' 가 전수처럼 읽힌다
+  record3 "동시 스폰 예산" "$GB_CODE" "$GB_OUT" \
+    "$(printf '%s\n' "$GB_OUT" | grep -E '^분모' | tail -1) · $(printf '%s\n' "$GB_OUT" | grep -oE 'unmeasured_parallel=[0-9]+' | tail -1)" \
+    "⛔ $(viol "$(printf '%s\n' "$GB_OUT" | sed '/unmeasured_parallel=/,/advisor 는/d')" '^      ' 2)"
+}
+chk_asset_census() {   # @preflight
+  AC_OUT="$(python3 "$ROOT/scripts/check_asset_census.py" --root "$ROOT" 2>&1)"; AC_CODE=$?
+  record3 "자산 census" "$AC_CODE" "$AC_OUT" "$(printf '%s\n' "$AC_OUT" | grep -E '^분모' | tail -1)" "⛔ $(viol "$AC_OUT" '^      ' 2)"
+}
+chk_external_commands() {   # @preflight
+  EC_OUT="$(python3 "$ROOT/scripts/check_external_commands.py" --root "$ROOT" 2>&1)"; EC_CODE=$?
+  record3 "외부 명령 실존" "$EC_CODE" "$EC_OUT" "$(printf '%s\n' "$EC_OUT" | grep -E '^분모' | tail -1)" "⛔ $(viol "$EC_OUT" '^      |^⛔' 2)"
+}
+chk_readers() {   # @preflight
+  RD_SELF="$(python3 "$ROOT/scripts/lint_readers.py" --self-test 2>&1)"; RD_SELF_CODE=$?
+  self_ok "판독기 공용" "$RD_SELF_CODE" "$RD_SELF" || return 0
+  RD_OUT="$(python3 "$ROOT/scripts/lint_readers.py" --root "$ROOT" 2>&1)"; RD_CODE=$?
+  record3 "판독기 공용" "$RD_CODE" "$RD_OUT" "$(last_line "$RD_OUT") · $(last_line "$RD_SELF")" \
+    "⛔ $(viol "$RD_OUT" '^(VIOLATION|UNKNOWN)[ :]') — fz_readers 를 쓰거나 첫 40줄에 \`# fz-readers: waived <종류> — <사유>\`"
+}
+chk_model_explicit() {   # @preflight
+  MODEL_OUT="$(bash "$ROOT/scripts/lint-model-explicit.sh" 2>&1)"; MODEL_CODE=$?
+  # 위반 한 건이 한 줄인 꼴만 센다 — 끝의 '… 누락 N건' 요약은 빼고, 수가 어긋난 것(fable 지정 수) · 대상 0개는 그 줄이 위반이다
+  record3 "model·effort 명시" "$MODEL_CODE" "$MODEL_OUT" "$(last_line "$MODEL_OUT")" "⛔ $(viol "$MODEL_OUT" '❌ (model 누락|effort 누락|lint-model-explicit: (fable|agent|workflows))' 2)"
+}
+chk_style_fixture() {   # @preflight
+  G8_SELF="$(cd "$ROOT" && python3 scripts/check_g8_style.py --self-test 2>&1)"; G8_SELF_CODE=$?
+  self_ok "G8 문체 fixture" "$G8_SELF_CODE" "$G8_SELF" || return 0
+  G8_OUT="$(cd "$ROOT" && python3 scripts/check_g8_style.py --fixture-check 2>&1)"; G8_CODE=$?
+  record3 "G8 문체 fixture" "$G8_CODE" "$G8_OUT" "$(last_line "$G8_OUT") · self-test $(last_line "$G8_SELF")" "⛔ $(viol "$G8_OUT" '^FAIL')"
+}
+chk_ab_protocol() {   # @preflight
+  ABP_SELF="$(cd "$ROOT" && python3 scripts/check_ab_protocol.py --self-test 2>&1)"; ABP_SELF_CODE=$?
+  self_ok "A/B 프로토콜 절" "$ABP_SELF_CODE" "$ABP_SELF" || return 0
+  ABP_OUT="$(cd "$ROOT" && python3 scripts/check_ab_protocol.py experiment-log.md 2>&1)"; ABP_CODE=$?
+  record3 "A/B 프로토콜 절" "$ABP_CODE" "$ABP_OUT" "$(last_line "$ABP_OUT") · $(last_line "$ABP_SELF")" "⛔ $(viol "$ABP_OUT" '^  (MISSING|RUN-ROW) ')"
+}
+chk_stage_signatures() {   # @preflight
+  local base="$ROOT/tests/fixtures/telemetry/stage-signatures-base.json"
+  TS_SELF="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/tests/telemetry/stage_signatures_keys.py" --baseline "$base" --self-test 2>&1)"; TS_SELF_CODE=$?
+  self_ok "텔레메트리 스테이지 서명" "$TS_SELF_CODE" "$TS_SELF" || return 0
+  TS_OUT="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/tests/telemetry/stage_signatures_keys.py" --baseline "$base" 2>&1)"; TS_CODE=$?
+  record3 "텔레메트리 스테이지 서명" "$TS_CODE" "$TS_OUT" "$(last_line "$TS_OUT") · $(last_line "$TS_SELF")" "$(viol "$TS_OUT" '⛔')"
+}
+chk_guard_allowlist() {   # @preflight — 채택 표 · Lead 직접 표(modules/native-agents.md) == guard 상수
+  FG_AL="$(python3 "$ROOT/mods/fz-guard/hooks/guard.py" --check-allowlist "$ROOT/modules/native-agents.md" 2>&1)"; FG_AL_CODE=$?
+  record3 "fz-guard allowlist" "$FG_AL_CODE" "$FG_AL" "$FG_AL" "⛔ $FG_AL"
+}
+chk_worktree_leak() {   # @preflight — 커밋 훅과 같은 정본 판정을 작업 트리(추가 줄 · 새 파일)에 — 훅은 커밋 때에야 돌아 전체 점검을 마친 뒤에 막았다(F-1282)
+  # 읽기만 한다. 자리 · 사유에 든 식별자는 도구가 가린다 — 이 출력이 점검 기록에 남는다. .git 이 있는데 git 이 읽지 못하면 도구가 판정 불가를 낸다
+  [ -e "$ROOT/.git" ] || { record "작업 트리 누수" 0 "해당 없음 — 이 트리에 .git 이 없다"; return 0; }
+  local tail_line note
+  LK_OUT="$(python3 "$ROOT/scripts/leak_rules.py" -C "$ROOT" --worktree --hook-policy 2>&1)"; LK_CODE=$?
+  tail_line="$(printf '%s\n' "$LK_OUT" | tail -1)"
+  case "$tail_line" in   # 판정 줄 없이 끝난 출력(traceback 등)은 옮기지 않는다 — 가리지 않은 글자다
+    LEAK_*|UNRUN:*) ;;
+    *) LK_OUT="  ❌ leak_rules.py 가 판정 줄 없이 죽었다(exit $LK_CODE · ${tail_line%%:*})"; LK_CODE=1 ;;   # 죽은 검사기는 미실행이 아니라 실패다(classify 와 같다)
+  esac
+  note="$tail_line"; case "$LK_OUT" in *"NOTE: 텍스트가"*) note="$note · ⚠️ $(viol "$LK_OUT" '^NOTE: 텍스트가')" ;; esac
+  record3 "작업 트리 누수" "$LK_CODE" "$LK_OUT" "$note" \
+    "⛔ $(viol "$LK_OUT" '^  ❌ ' 2) — 커밋 · push 훅이 막는다 · 원문은 leak_rules.py --range HEAD --hook-policy"
+  [ "$LK_CODE" -eq 0 ] || detail "작업 트리 누수" "$(printf '%s\n' "$LK_OUT" | grep -E '^(  ❌ |UNRUN)')"
 }
 # 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것은 함수 정의 줄 끝 주석에
 #    `@preflight` 표지를 단다 — 선검사 목록은 이 파일의 표지에서 뽑는다(손 목록 배열이 없다 · 표지를 빼거나 달면 선검사 행이 따라 바뀐다).
@@ -445,12 +554,30 @@ chk_constraint_ceiling() {   # @preflight — 제약 부하 상한(F-1078) — S
 #    상한(제약 부하 상한)도 표지 행이다 — Step 경계는 --preflight 만 부르므로 출하 게이트 ④-0 에만 두면 Step 루프에서 빈다(F-1078)
 PREFLIGHT=($(sed -n 's/^\(chk_[a-z_]*\)() {.*@preflight.*/\1/p' "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")"))
 
+# 선검사는 서로 기대지 않는다 — 하위 셸로 함께 돌리고 결과를 표지 순서대로 모은다(차례로 돌면 20초 안팎이라 Step 마다 부르기에 길다 · F-966).
+#    행을 하나도 적지 않고 끝난 검사는 표에서 사라지지 않고 미실행이 된다
+preflight_rows() {
+  local d fn i
+  d="$(mktemp -d "${TMPDIR:-/tmp}/fz-preflight-rows.XXXXXX")" || { echo "UNRUN: 선검사 결과 폴더를 만들지 못했다" >&2; exit 2; }
+  for fn in "${PREFLIGHT[@]}"; do
+    ( "$fn"; [ "${#NAMES[@]}" -gt 0 ] && { for i in "${!NAMES[@]}"; do printf 'record %q %q %q\n' "${NAMES[$i]}" "${CODES[$i]}" "${NOTES[$i]}"; done
+      printf 'UNRUN=$((UNRUN + %d)); DETAIL_OUT="$DETAIL_OUT"%q\n' "$UNRUN" "$DETAIL_OUT"
+      [ "$fn" != chk_contract_lint ] || printf 'LINT_OUT=%q SKIP_N=%q\n' "$LINT_OUT" "$SKIP_N"; echo '# end'; } > "$d/$fn" ) &
+  done
+  wait
+  for fn in "${PREFLIGHT[@]}"; do
+    if [ "$(tail -1 "$d/$fn" 2>/dev/null)" = "# end" ]; then . "$d/$fn"; else   # 끝 표지가 없으면 다 적지 못한 파일이다
+      UNRUN=$((UNRUN + 1)); record "$fn" UNRUN "⛔ 검사가 결과를 남기지 못하고 끝났다 (PASS 아님)"; fi
+  done
+  rm -rf "$d"
+}
+
 selftest_row() {   # $1 = scripts/ 아래 바뀐 스크립트 — 부분 실행(selftest:) · Step 경계(step-selftest=) 가 같은 함수로 부른다 · 전체 흐름 검사가 아니다(chk_ 아님)
   local st="$1" run
   case "$st" in *.py) run=(python3) ;; *.sh) run=(bash) ;; *) run=(node) ;; esac
   ST_OUT="$(cd "$ROOT" && "${run[@]}" "$st" --self-test 2>&1)"; ST_CODE=$?
   record3 "바뀐 스크립트 self-test (${st#scripts/})" "$ST_CODE" "$ST_OUT" "$(printf '%s\n' "$ST_OUT" | grep -v '^[[:space:]]*$' | tail -1)" \
-    "⛔ $(printf '%s\n' "$ST_OUT" | grep -E 'FAIL|Traceback' | head -2 | tr '\n' ' ')"
+    "⛔ $(viol "$ST_OUT" "$CELL_FAIL" 2)"
 }
 report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행이다(이전 판과 같은 출력)
   echo
@@ -459,13 +586,16 @@ report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행�
   # ⛔ 4R ISSUE-001: UNRUN 행을 exit 0 으로 기록해 **✅ 가 찍혔다**. 미실행은 `-` 로 표기하고
   #    ✅(통과)·⛔(실패)와 **3분** 한다. 총평은 실패·미실행 **양쪽**을 반영한다.
   FAILED=0
+  local passed=0
   for i in "${!NAMES[@]}"; do
     code="${CODES[$i]}"
     if [ "$code" = "UNRUN" ]; then mark="⏸"
     elif [ "$code" -ne 0 ]; then mark="⛔"; FAILED=1
-    else mark="✅"; fi
+    else mark="✅"; passed=$((passed + 1)); fi
     printf "%s %-20s %-6s %s\n" "$mark" "${NAMES[$i]}" "$code" "${NOTES[$i]}"
   done
+  # 릴리스 노트가 옮겨 적는 수 — 출력에서 '^✅' 를 세면 표 밖 총평 줄까지 들어간다(F-1222)
+  echo "HEALTH-ROWS rows=${#NAMES[@]} pass=$passed other=$(( ${#NAMES[@]} - passed ))"
   machine_load end   # 끝 — exit 분기 앞이라 어느 경로로 끝나도 남는다(소요 elapsed 는 이 줄에만)
 
   echo
@@ -505,6 +635,11 @@ echo "════════════════════════�
 echo "fz 건강 체크 — root $ROOT"
 echo "══════════════════════════════════════════════════════════════"
 machine_load     # 시작 — 소요가 기계 부하 때문인지 가른다(F-446 · F-546: TIMEOUT 산정 근거)
+# 러너를 도는 실행만 — 겹친 무거운 실행(F-1285)과 남지 않을 통과 기록(F-1317)은 수십 분을 쓰기 전에 알아야 값이 있다. 막지 않는다
+if [ "$PREFLIGHT_ONLY$REALMODE_ONLY$SELECT_ONLY" = 000 ] && [ -z "$BLOCK" ]; then
+  FULL_NOTE=(); [ "$STEP$HAS_FROM${#CHANGED[@]}" = 000 ] && FULL_NOTE=(--full)
+  python3 "$ROOT/scripts/health_select.py" --start-notes "$ROOT" ${FULL_NOTE[@]+"${FULL_NOTE[@]}"} || true
+fi
 
 # ── 0. 사전조건 — ⛔ 4R ISSUE-001: python3·lint 스크립트 부재가 "일반 실패"로 분류됐다.
 #    도구·자산 부재는 **미실행**이며 실패와 구별해야 한다.
@@ -535,7 +670,7 @@ fi
 # ── 0.0 출하 선검사 (F-966) — `--preflight` 일 때만. PREFLIGHT 배열의 검사만 돌고 부분 실행 표지로 끝난다(통과 기록을 남기지 않는다)
 if [ "$PREFLIGHT_ONLY" -eq 1 ]; then
   [ "${#PREFLIGHT[@]}" -gt 0 ] || { echo "⛔ 선검사 표지(@preflight) 0개 — 함수 정의 줄을 읽지 못했다" >&2; exit 2; }
-  for fn in "${PREFLIGHT[@]}"; do "$fn"; done
+  preflight_rows
   report_and_exit "⛔ 선검사(PREFLIGHT) — 출하 게이트 아님 · 검사 ${#PREFLIGHT[@]}개"
 fi
 
@@ -565,7 +700,7 @@ if [ "$SELECT" -eq 1 ]; then
     esac
     SEL_LIST+=("$c")
   done < <(printf '%s\n' "$SEL_OUT" | sed -n 's/^HEALTH-SELECT check=\([^ ]*\).*/\1/p')
-  STEP_STOP=""
+  STEP_STOP="" STEP_STATIC=0
   while IFS= read -r c; do
     case "$c" in
       "HEALTH-SELECT step-run="*)
@@ -579,10 +714,12 @@ if [ "$SELECT" -eq 1 ]; then
         case "$r" in scripts/*.py|scripts/*.sh|scripts/*.js) ;; *) echo "⛔ 선택기 출력 계약 위반 — 모르는 step self-test: $r" >&2; exit 2 ;; esac
         [ -f "$ROOT/$r" ] || { echo "⛔ 선택기 출력 계약 위반 — 없는 스크립트: $r" >&2; exit 2; }
         STEP_SELFTESTS+=("$r") ;;
+      "HEALTH-SELECT step-static=lint_doc_freshness.py --contracts-only") STEP_STATIC=1 ;;   # 좁힌 실행의 정적 행 '출처 최신성' 이 이 검사를 돈다(F-1199)
+      "HEALTH-SELECT step-static="*) echo "⛔ 선택기 출력 계약 위반 — 모르는 step 정적 검사: ${c#HEALTH-SELECT step-static=}" >&2; exit 2 ;;
       "HEALTH-SELECT full 갈음 0 — 전체 실행 필요"|"HEALTH-SELECT full 좁힘 불가 — "*" · 전체 실행 필요") STEP_STOP="$c" ;;
     esac
   done < <(printf '%s\n' "$SEL_OUT")
-  STEP_N=$(( ${#STEP_RUNNERS[@]} + ${#STEP_SELFTESTS[@]} ))
+  STEP_N=$(( ${#STEP_RUNNERS[@]} + ${#STEP_SELFTESTS[@]} + STEP_STATIC ))
   if [ "$STEP" -eq 0 ] && { [ "$STEP_N" -gt 0 ] || [ -n "$STEP_STOP" ]; }; then
     echo "⛔ 선택기 출력 계약 위반 — --step 없이 step 줄이 있다" >&2; exit 2
   fi
@@ -618,7 +755,7 @@ if [ "$SELECT" -eq 1 ]; then
     want check_single_source.py && chk_single_source
     want check_finding_contracts.py && chk_finding_contracts
     want lint_recurrence.py && chk_recurrence
-    want guard:fz-guard && { chk_guard_tokenizer_copy; chk_rule_copies; chk_fz_guard; }
+    want guard:fz-guard && { chk_guard_tokenizer_copy; chk_rule_copies; chk_fz_guard; chk_guard_allowlist; }
     for c in "${SEL_LIST[@]}"; do
       case "$c" in selftest:*) selftest_row "${c#selftest:}" ;; esac
     done
@@ -637,55 +774,12 @@ fi
 #    오귀속하고, 통과로 적으면 SKIP을 PASS로 만든다.
 # ⛔ `--realmode-only` 는 이 블록만 돌리고 멈춘다 — 배선 fixture(tests/fixtures/health/wiring-failure) 전용이며
 #    나머지를 안 돌렸으므로 **초록으로 끝나지 않는다**(실패 1 · 그 외 2).
-if command -v node >/dev/null 2>&1; then
-  WS_SELF="$(node "$ROOT/scripts/check_wf_syntax.js" --self-test 2>&1)"; WS_SELF_CODE=$?
-  WS_OUT="$(node "$ROOT/scripts/check_wf_syntax.js" --root "$ROOT" 2>&1)"; WS_CODE=$?
-  if [ "$WS_SELF_CODE" -ne 0 ]; then
-    record "workflow 문법" 1 "⛔ 검사기 self-test 실패 — $(printf '%s\n' "$WS_SELF" | grep -E 'FAIL|self-test' | head -2 | tr '\n' ' ')"
-  elif [ "$WS_CODE" -eq 0 ]; then
-    record "workflow 문법" 0 "$(printf '%s\n' "$WS_OUT" | tail -1) · $(printf '%s\n' "$WS_SELF" | tail -1)"
-  else
-    record "workflow 문법" "$WS_CODE" "⛔ $(printf '%s\n' "$WS_OUT" | grep -E 'FAIL|UNRUN' | head -2 | tr '\n' ' ')"
-  fi
-  WT_SELF="$(node "$ROOT/scripts/check_wf_text.js" --self-test 2>&1)"; WT_SELF_CODE=$?
-  WT_PAR="$(node "$ROOT/scripts/check_wf_text.js" --section-has 'Phase 2: Plan Validation' '불변 입력' '별도 출력' '양쪽 완료' 'schema' "$ROOT/skills/fz-plan/SKILL.md" 2>&1)"; WT_PAR_CODE=$?
-  # ⛔ 준비 순서(cp → cmp -s → 복사본 호출)는 워크플로를 부르는 문서 전부를 본다 — 목록과 개수의 정본은 그 시험의 SITES 다
-  WT_SITE="$(bash "$ROOT/tests/fixtures/workflow-prep/copy-cmp/run.sh" --tree "$ROOT" --cells sites 2>&1)"; WT_SITE_CODE=$?; WT_SITE_N=$(printf '%s\n' "$WT_SITE" | grep -c '^SITE-OK ')
-  if [ "$WT_SELF_CODE" -eq 0 ] && [ "$WT_PAR_CODE" -eq 0 ] && [ "$WT_SITE_CODE" -eq 0 ] && [ "$WT_SITE_N" -gt 0 ]; then
-    record "문구 배선" 0 "fz-plan ${WT_PAR%% *} · 준비 사이트 ${WT_SITE_N}곳 · $(printf '%s\n' "$WT_SELF" | tail -1)"
-  else
-    record "문구 배선" 1 "⛔ $(printf '%s\n' "$WT_SELF" "$WT_PAR" "$WT_SITE" | grep -E 'FAIL' | head -2 | tr '\n' ' ') (준비 사이트 ${WT_SITE_N}곳)"
-  fi
-else
-  UNRUN=$((UNRUN + 2))
-  record "workflow 문법" UNRUN "미실행 — node 부재 (⛔ PASS 아님)"
-  record "문구 배선" UNRUN "미실행 — node 부재 (⛔ PASS 아님)"
-fi
-MB_OUT="$(bash "$ROOT/scripts/lint-model-explicit.sh" --baseline 2>&1)"; MB_CODE=$?
-if [ "$MB_CODE" -eq 0 ]; then
-  record "모델·effort 기준선" 0 "$(printf '%s\n' "$MB_OUT" | tail -1)"
-else
-  record "모델·effort 기준선" "$MB_CODE" "⛔ $(printf '%s\n' "$MB_OUT" | grep -E '❌' | head -2 | tr '\n' ' ')"
-fi
-GB_OUT="$(python3 "$ROOT/scripts/check_global_budget.py" --root "$ROOT" 2>&1)"; GB_CODE=$?
-if [ "$GB_CODE" -eq 0 ]; then
-  # 통과 비고 = 분모 줄 + 미측정 병렬 수 — 분모만 남기면 '블록 N개 이내' 가 전수처럼 읽힌다
-  record "동시 스폰 예산" 0 "$(printf '%s\n' "$GB_OUT" | grep -E '^분모' | tail -1) · $(printf '%s\n' "$GB_OUT" | grep -oE 'unmeasured_parallel=[0-9]+' | tail -1)"
-else
-  record "동시 스폰 예산" "$GB_CODE" "⛔ $(printf '%s\n' "$GB_OUT" | grep -E '^      |UNRUN' | head -2 | tr '\n' ' ')"
-fi
-AC_OUT="$(python3 "$ROOT/scripts/check_asset_census.py" --root "$ROOT" 2>&1)"; AC_CODE=$?
-if [ "$AC_CODE" -eq 0 ]; then
-  record "자산 census" 0 "$(printf '%s\n' "$AC_OUT" | grep -E '^분모' | tail -1)"
-else
-  record "자산 census" "$AC_CODE" "⛔ $(printf '%s\n' "$AC_OUT" | grep -E '^      |UNRUN' | head -2 | tr '\n' ' ')"
-fi
-EC_OUT="$(python3 "$ROOT/scripts/check_external_commands.py" --root "$ROOT" 2>&1)"; EC_CODE=$?
-if [ "$EC_CODE" -eq 0 ]; then
-  record "외부 명령 실존" 0 "$(printf '%s\n' "$EC_OUT" | grep -E '^분모' | tail -1)"
-else
-  record "외부 명령 실존" "$EC_CODE" "⛔ $(printf '%s\n' "$EC_OUT" | grep -E '^      |UNRUN|⛔' | head -2 | tr '\n' ' ')"
-fi
+chk_wf_syntax
+chk_wf_text
+chk_model_baseline
+chk_global_budget
+chk_asset_census
+chk_external_commands
 if [ "$REALMODE_ONLY" -eq 1 ]; then
   RM_FAILED=0
   for i in "${!NAMES[@]}"; do
@@ -712,23 +806,10 @@ chk_diff_parsers
 #    ⛔ 신설 근거: frontmatter 값 · 코드 울타리 · 사람 글 · journal 짝짓기를 스크립트마다 따로 짜서, 한 곳을 고쳐도 다른 곳이
 #       옛 규칙으로 남았다(같은 결함 6건). 판독은 scripts/fz_readers.py 한 곳 — 밖에서 새로 짜면 첫 40줄 면제 선언이 있어야 한다.
 #    ⛔ self-test 선행 — 검사기 고장(exit≠0)을 "위반 0건"으로 읽지 않는다.
-RD_SELF="$(python3 "$ROOT/scripts/lint_readers.py" --self-test 2>&1)"; RD_SELF_CODE=$?
-if [ "$RD_SELF_CODE" -ne 0 ]; then
-  record "판독기 공용" 2 "⛔ 검사기 self-test 실패 — 판정 불가 ($(printf '%s\n' "$RD_SELF" | tail -1))"
-  UNRUN=$((UNRUN+1))
-else
-  RD_OUT="$(python3 "$ROOT/scripts/lint_readers.py" --root "$ROOT" 2>&1)"; RD_CODE=$?
-  RD_N="$(printf '%s\n' "$RD_OUT" | grep -c '^VIOLATION ' || true)"
-  case "$RD_CODE" in
-    0) record "판독기 공용" 0 "$(printf '%s\n' "$RD_OUT" | tail -1) · $(printf '%s\n' "$RD_SELF" | tail -1)" ;;
-    1) record "판독기 공용" 1 "⛔ 위반 ${RD_N}건 — fz_readers 를 쓰거나 첫 40줄에 \`# fz-readers: waived <종류> — <사유>\`" ;;
-    *) record "판독기 공용" "$RD_CODE" "⛔ UNKNOWN(읽기 실패) 포함 — 통과로 읽지 않는다" ;;
-  esac
-fi
+chk_readers
 
 # ── 2. workflow model·effort 명시
-MODEL_OUT="$(bash "$ROOT/scripts/lint-model-explicit.sh" 2>&1)"; MODEL_CODE=$?
-record "model·effort 명시" "$MODEL_CODE" "$(printf '%s\n' "$MODEL_OUT" | tail -1)"
+chk_model_explicit
 
 # ── 2.5 게이트 판정기 self-test (⛔ 0/1/2 구분 — 2는 매니페스트·fixture 부재)
 #    이 검사가 없으면 gate_check.py 가 회귀해도 통합 건강 체크가 통과한다.
@@ -834,19 +915,7 @@ for st in ${STEP_SELFTESTS[@]+"${STEP_SELFTESTS[@]}"}; do selftest_row "$st"; do
 #    실행된 적이 없었다**. 기대값은 실행돼야 오라클이다.
 # ⛔ 원시 위반 수가 아니라 **계약**을 본다: clean 은 0, defect 는 1건 이상.
 #    defect 가 0 이면 검사기가 죽은 것이므로 그것도 실패다(positive control).
-G8_SELF="$(cd "$ROOT" && python3 scripts/check_g8_style.py --self-test 2>&1)"; G8_SELF_CODE=$?
-if [ "$G8_SELF_CODE" -ne 0 ]; then
-  UNRUN=$((UNRUN + 1))
-  record "G8 문체 fixture" UNRUN "⛔ 검사기 self-test 실패 — 판정 불가 (PASS 아님)"
-else
-  G8_OUT="$(cd "$ROOT" && python3 scripts/check_g8_style.py --fixture-check 2>&1)"; G8_CODE=$?
-  case "$G8_CODE" in
-    0) record "G8 문체 fixture" 0 "$(printf '%s\n' "$G8_OUT" | tail -1) · self-test $(printf '%s\n' "$G8_SELF" | tail -1)" ;;
-    1) record "G8 문체 fixture" 1 "⛔ $(printf '%s\n' "$G8_OUT" | tail -1)" ;;
-    *) UNRUN=$((UNRUN + 1))
-       record "G8 문체 fixture" UNRUN "미실행 — fixture 부재 (⛔ PASS 아님)" ;;
-  esac
-fi
+chk_style_fixture
 
 # ── 4.8 합성 품질 fixture 계약 ────────────────────────────────
 # ⛔ A/B 의 정답 라벨이 diff 밖 줄·축 오타·평문 지침을 품으면 채점이 틀린다.
@@ -855,17 +924,9 @@ fi
 EA_OUT="$(cd "$ROOT" && python3 scripts/check_quality_fixtures.py --experiment-age 2>&1 | tail -1)"
 record "비교 실험 경과일 (INFO)" 0 "${EA_OUT:-EXPERIMENT_AGE 판독 실패}"
 QF_SELF="$(cd "$ROOT" && python3 scripts/check_quality_fixtures.py --self-test 2>&1)"; QF_SELF_CODE=$?
-if [ "$QF_SELF_CODE" -ne 0 ]; then
-  UNRUN=$((UNRUN + 1))
-  record "품질 fixture 계약" UNRUN "⛔ 검사기 self-test 실패 — 판정 불가 ($(printf '%s\n' "$QF_SELF" | tail -1))"
-else
+if self_ok "품질 fixture 계약" "$QF_SELF_CODE" "$QF_SELF"; then
   QF_OUT="$(cd "$ROOT" && python3 scripts/check_quality_fixtures.py --root "$ROOT" 2>&1)"; QF_CODE=$?
-  case "$QF_CODE" in
-    0) record "품질 fixture 계약" 0 "$(printf '%s\n' "$QF_OUT" | tail -1) · $(printf '%s\n' "$QF_SELF" | tail -1)" ;;
-    1) record "품질 fixture 계약" 1 "⛔ $(printf '%s\n' "$QF_OUT" | grep -E 'VIOLATION|표본 분리 FAIL' | head -1)" ;;
-    *) UNRUN=$((UNRUN + 1))
-       record "품질 fixture 계약" UNRUN "미실행 — $(printf '%s\n' "$QF_OUT" | tail -1) (⛔ PASS 아님)" ;;
-  esac
+  record3 "품질 fixture 계약" "$QF_CODE" "$QF_OUT" "$(last_line "$QF_OUT") · $(last_line "$QF_SELF")" "⛔ $(viol "$QF_OUT" 'VIOLATION|표본 분리 FAIL')"
 fi
 
 # ── 4.8a 프로젝트 규칙 원문 색인 (S15) ────────────────────────────
@@ -873,51 +934,22 @@ fi
 #    추출기를 실제로 돌린다 — 추출기가 바뀌어 golden 이 깨지는 것을 게이트 재실행 전에 본다.
 #    루트 밖에서 돌린다(F-338 — 결과가 호출 위치와 무관해야 한다).
 PR_SELF="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/extract_project_rules.py" --self-test 2>&1 && python3 "$ROOT/scripts/check_project_rules.py" --self-test 2>&1)"; PR_SELF_CODE=$?
-if [ "$PR_SELF_CODE" -ne 0 ]; then
-  UNRUN=$((UNRUN + 1))
-  record "프로젝트 규칙 색인" UNRUN "⛔ 도구 self-test 실패 — 판정 불가 ($(printf '%s\n' "$PR_SELF" | grep -E '^FAIL|^self-test' | tail -1))"
-else
+if self_ok "프로젝트 규칙 색인" "$PR_SELF_CODE" "$PR_SELF"; then
   PR_OUT="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/check_project_rules.py" --fixtures "$ROOT/tests/fixtures/quality" 2>&1)"; PR_CODE=$?
-  case "$PR_CODE" in
-    0) record "프로젝트 규칙 색인" 0 "$(printf '%s\n' "$PR_OUT" | tail -1) · $(printf '%s\n' "$PR_SELF" | grep -E '^self-test' | tr '\n' ' ')" ;;
-    1) record "프로젝트 규칙 색인" 1 "⛔ $(printf '%s\n' "$PR_OUT" | grep -E 'FIXTURE FAIL' | head -1)" ;;
-    *) UNRUN=$((UNRUN + 1))
-       record "프로젝트 규칙 색인" UNRUN "미실행 — $(printf '%s\n' "$PR_OUT" | tail -1) (⛔ PASS 아님)" ;;
-  esac
+  record3 "프로젝트 규칙 색인" "$PR_CODE" "$PR_OUT" "$(last_line "$PR_OUT") · $(printf '%s\n' "$PR_SELF" | grep -E '^self-test' | tr '\n' ' ')" "⛔ $(viol "$PR_OUT" 'FIXTURE FAIL')"
 fi
 
 # ── 4.8c 텔레메트리 스테이지 서명 (S16) ──────────────────────────
 # ⛔ craft 옵션이 arch 결과에 키(axisCoverage)를 더해도 스테이지 분류가 그대로여야 한다. 서명 표를 고치다
 #    기존 서명이 빠지면 과거 run 이 조용히 other 로 집계된다. self-test 가 먼저 통과해야 실제 판정을 믿는다.
-TS_BASE="$ROOT/tests/fixtures/telemetry/stage-signatures-base.json"
-TS_SELF="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/tests/telemetry/stage_signatures_keys.py" --baseline "$TS_BASE" --self-test 2>&1)"; TS_SELF_CODE=$?
-if [ "$TS_SELF_CODE" -ne 0 ]; then
-  UNRUN=$((UNRUN + 1))
-  record "텔레메트리 스테이지 서명" UNRUN "⛔ self-test 실패 — 판정 불가 ($(printf '%s\n' "$TS_SELF" | tail -1))"
-else
-  TS_OUT="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/tests/telemetry/stage_signatures_keys.py" --baseline "$TS_BASE" 2>&1)"; TS_CODE=$?
-  case "$TS_CODE" in
-    0) record "텔레메트리 스테이지 서명" 0 "$(printf '%s\n' "$TS_OUT" | tail -1) · $(printf '%s\n' "$TS_SELF" | tail -1)" ;;
-    1) record "텔레메트리 스테이지 서명" 1 "$(printf '%s\n' "$TS_OUT" | grep -E '⛔' | head -1 | sed 's/^[[:space:]]*//')" ;;
-    *) UNRUN=$((UNRUN + 1))
-       record "텔레메트리 스테이지 서명" UNRUN "미실행 — $(printf '%s\n' "$TS_OUT" | tail -1) (⛔ PASS 아님)" ;;
-  esac
-fi
+chk_stage_signatures
 
 # ── 4.8d 결정론 병합 review_merge (S20) ──────────────────────────
 # ⛔ self-test(축 분리 · 후보 보존 · 근거 재실측 · reverse→question · GPT 입력 계약)가 먼저 통과해야 fixture 대조를 믿는다.
 RM_SELF="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/review_merge.py" --self-test 2>&1)"; RM_SELF_CODE=$?
-if [ "$RM_SELF_CODE" -ne 0 ]; then
-  UNRUN=$((UNRUN + 1))
-  record "결정론 병합 review_merge" UNRUN "⛔ self-test 실패 — 판정 불가 ($(printf '%s\n' "$RM_SELF" | tail -1))"
-else
+if self_ok "결정론 병합 review_merge" "$RM_SELF_CODE" "$RM_SELF"; then
   RM_OUT="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/review_merge.py" --check-fixture "$ROOT/tests/fixtures/peer-review/tier2-merge" 2>&1)"; RM_CODE=$?
-  case "$RM_CODE" in
-    0) record "결정론 병합 review_merge" 0 "$(printf '%s\n' "$RM_OUT" | tail -1) · $(printf '%s\n' "$RM_SELF" | tail -1)" ;;
-    1) record "결정론 병합 review_merge" 1 "$(printf '%s\n' "$RM_OUT" | grep -E 'FIXTURE FAIL' | head -1)" ;;
-    *) UNRUN=$((UNRUN + 1))
-       record "결정론 병합 review_merge" UNRUN "미실행 — $(printf '%s\n' "$RM_OUT" | tail -1) (⛔ PASS 아님)" ;;
-  esac
+  record3 "결정론 병합 review_merge" "$RM_CODE" "$RM_OUT" "$(last_line "$RM_OUT") · $(last_line "$RM_SELF")" "⛔ $(viol "$RM_OUT" 'FIXTURE FAIL')"
 fi
 
 # ── 4.8e fz-plan 기계 작업 — 독립 플랜 차이표 plan_divergence (S21) ──
@@ -926,7 +958,7 @@ for PS in plan_divergence; do
   PS_OUT="$(cd "${TMPDIR:-/tmp}" && python3 "$ROOT/scripts/$PS.py" --self-test 2>&1)"; PS_CODE=$?
   case "$PS_CODE" in
     0) record "fz-plan 기계 작업 $PS" 0 "$(printf '%s\n' "$PS_OUT" | tail -1)" ;;
-    1) record "fz-plan 기계 작업 $PS" 1 "⛔ $(printf '%s\n' "$PS_OUT" | grep -E '^FAIL' | head -1) · $(printf '%s\n' "$PS_OUT" | tail -1)" ;;
+    1) record "fz-plan 기계 작업 $PS" 1 "⛔ $(viol "$PS_OUT" '^FAIL') · $(printf '%s\n' "$PS_OUT" | tail -1)" ;;
     *) UNRUN=$((UNRUN + 1))   # ⛔ exit 2 는 측정 불가다 — 실패로도 통과로도 세지 않는다(4.8c 와 같은 규약)
        record "fz-plan 기계 작업 $PS" UNRUN "미실행 exit $PS_CODE — $(printf '%s\n' "$PS_OUT" | tail -1) (⛔ PASS 아님)" ;;
   esac
@@ -937,25 +969,8 @@ done
 #    collect→score→judge 통합(원천 파서·증거 사본·원천 재대조·측정값 고정)은
 #    tests/fixtures/ab/mini-ledger/run.sh 가 회귀 오라클로 돈다.
 ABL_SELF="$(cd "$ROOT" && python3 scripts/ab_ledger.py --self-test 2>&1)"; ABL_CODE=$?
-if [ "$ABL_CODE" -eq 0 ]; then
-  record "A/B 원장 판정기" 0 "$(printf '%s\n' "$ABL_SELF" | tail -1)"
-else
-  UNRUN=$((UNRUN + 1))
-  record "A/B 원장 판정기" UNRUN "⛔ self-test 실패 — 판정 불가 ($(printf '%s\n' "$ABL_SELF" | tail -1))"
-fi
-ABP_SELF="$(cd "$ROOT" && python3 scripts/check_ab_protocol.py --self-test 2>&1)"; ABP_SELF_CODE=$?
-if [ "$ABP_SELF_CODE" -ne 0 ]; then
-  UNRUN=$((UNRUN + 1))
-  record "A/B 프로토콜 절" UNRUN "⛔ 검사기 self-test 실패 — 판정 불가 ($(printf '%s\n' "$ABP_SELF" | tail -1))"
-else
-  ABP_OUT="$(cd "$ROOT" && python3 scripts/check_ab_protocol.py experiment-log.md 2>&1)"; ABP_CODE=$?
-  case "$ABP_CODE" in
-    0) record "A/B 프로토콜 절" 0 "$(printf '%s\n' "$ABP_OUT" | tail -1) · $(printf '%s\n' "$ABP_SELF" | tail -1)" ;;
-    1) record "A/B 프로토콜 절" 1 "⛔ $(printf '%s\n' "$ABP_OUT" | grep -E 'MISSING|RUN-ROW' | head -1)" ;;
-    *) UNRUN=$((UNRUN + 1))
-       record "A/B 프로토콜 절" UNRUN "미실행 — $(printf '%s\n' "$ABP_OUT" | tail -1) (⛔ PASS 아님)" ;;
-  esac
-fi
+self_ok "A/B 원장 판정기" "$ABL_CODE" "$ABL_SELF" && record "A/B 원장 판정기" 0 "$(last_line "$ABL_SELF")"
+chk_ab_protocol
 
 # ── 4.9 발견 레지스트리 도구 self-test ────────────────────────────
 # ⛔ 신설 근거: `chk_12` 는 lint_contracts 에 배선했으면서 **새 스크립트 2종의 self-test 는
@@ -971,7 +986,7 @@ for FS in check_release_notes check_report_regen wf_recover eject_findings new_f
     record "레지스트리 도구 self-test ($FS)" 1 "⛔ 분모 없는 통과 — 비고 줄 없음"
   else
     record3 "레지스트리 도구 self-test ($FS)" "$FS_CODE" "$FS_OUT" "$FS_NOTE" \
-      "⛔ $(printf '%s\n' "$FS_OUT" | grep -E 'FAIL|self-test' | tail -1)"
+      "⛔ $(viol "$FS_OUT" "$CELL_FAIL")"
   fi
 done
 
@@ -979,7 +994,7 @@ done
 CC_OUT="$(cd "$ROOT" && python3 "scripts/check_citation_context.py" --self-test 2>&1)"; CC_CODE=$?
 record3 "문맥 미열람 인용 검출기 self-test" "$CC_CODE" "$CC_OUT" \
   "$(printf '%s\n' "$CC_OUT" | tail -1)" \
-  "⛔ $(printf '%s\n' "$CC_OUT" | grep -E 'FAIL|Traceback' | head -2 | tr '\n' ' ')"
+  "⛔ $(viol "$CC_OUT" "$CELL_FAIL" 2)"
 
 # ── 4.9c 공용 셸 · JS 토크나이저 (F-458) · 적대 재검토 기록 판정기 (F-329) ─────
 # ⛔ 세 소비자(fz-guard · Stop 훅 · check_comment_worthy)가 같은 토크나이저를 부른다. fz-guard 설치본은 하위 플러그인 폴더만
@@ -988,7 +1003,7 @@ for TS in shell_tokens check_adversarial_record; do
   TS_OUT="$(cd "$ROOT" && python3 "scripts/$TS.py" --self-test 2>&1)"; TS_CODE=$?
   record3 "토크나이저 · 적대 기록 self-test ($TS)" "$TS_CODE" "$TS_OUT" \
     "$(printf '%s\n' "$TS_OUT" | tail -1)" \
-    "⛔ $(printf '%s\n' "$TS_OUT" | grep -E '^FAIL|Traceback' | head -2 | tr '\n' ' ')"
+    "⛔ $(viol "$TS_OUT" "$CELL_FAIL" 2)"
 done
 chk_guard_tokenizer_copy
 
@@ -1014,7 +1029,7 @@ chk_gpt_kinds_table
 WM="$(cd "$ROOT" && python3 scripts/fz_wf_metrics.py --self-test 2>&1)"; WM_CODE=$?
 record3 "Workflow 계측기 self-test" "$WM_CODE" "$WM" \
   "$(printf '%s\n' "$WM" | grep -E 'SELFTEST_OK' | tail -1)" \
-  "⛔ $(printf '%s\n' "$WM" | grep -E 'FAIL|self-test' | tail -1)"
+  "⛔ $(viol "$WM" "$CELL_FAIL")"
 
 # ── Workflow 실패 처방 표 계약 (C2) ───────────────────────────
 # ⛔ self-test 와 별도로 **실제 표**를 검사한다 — self-test 는 검사기가 살아 있는지만 본다.
@@ -1027,7 +1042,7 @@ chk_failure_table
 PI="$(cd "$ROOT" && python3 scripts/plan_integrity_check.py --self-test tests/fixtures/plan-integrity 2>&1)"; PI_CODE=$?
 record3 "plan 계약 왕복" "$PI_CODE" "$PI" \
   "$(printf '%s\n' "$PI" | grep -E 'INTEGRITY_SELFTEST_OK' | tail -1)" \
-  "⛔ $(printf '%s\n' "$PI" | grep -E 'FAIL|SELFTEST' | tail -1)"
+  "⛔ $(viol "$PI" "$CELL_FAIL")"
 
 # ── 단일 출처 계약 (C4) ───────────────────────────────────────
 # ⛔ 정수 단언이다 — "있다/없다" 는 두 벌로 늘어난 것을 놓친다.
@@ -1061,20 +1076,24 @@ chk_constraint_ceiling
 # ⛔ 한 규칙의 사본(정규식 리터럴 · 훅 matcher · 스킬 간 블록 · Serena 키 표)이 갈라지면 한쪽만 고쳐진다 — 실제 트리에서 상시 대조한다.
 chk_rule_copies
 
+# ── 작업 트리 누수 (F-1282) ───────────────────────────────────
+# ⛔ 커밋되지 않은 추가 줄 · 새 파일만 본다 — 이미 커밋된 내용은 출하 게이트가 출하 범위로 본다.
+chk_worktree_leak
+
 # ── 릴리즈 동기 검사기 self-test (B1/S7) ──────────────────────
 # ⛔ **`--self-test` 만 부른다.** 기본·`--release` 모드는 health-check 를 **자기가 호출하므로**
 #    여기서 부르면 무한 재귀가 된다. self-test 경로는 그보다 앞에서 exit 하므로 안전하다.
 RS="$(cd "$ROOT" && bash scripts/check_release_sync.sh --self-test 2>&1)"; RS_CODE=$?
 record3 "릴리즈 동기 self-test" "$RS_CODE" "$RS" \
   "$(printf '%s\n' "$RS" | grep -E '^self-test' | tail -1)" \
-  "⛔ $(printf '%s\n' "$RS" | grep -E 'FAIL|self-test|픽스처' | tail -1)"
+  "⛔ $(viol "$RS" "$CELL_FAIL")"
 
 # ── 범위 census self-test (F-302) ─────────────────────────────
 # 좁힌 범위와 저장소 전체를 함께 세는 도구 — 고정 목록 밖 루트 폴더(templates/ 등)가 범위 밖 적중으로 나오는지 임시 저장소로 잰다.
 SCN="$(cd "$ROOT" && bash scripts/scope_census.sh --self-test 2>&1)"; SCN_CODE=$?
 record3 "범위 census self-test" "$SCN_CODE" "$SCN" \
   "$(printf '%s\n' "$SCN" | grep -E '^self-test' | tail -1)" \
-  "⛔ $(printf '%s\n' "$SCN" | grep -E 'FAIL|SETUP' | head -1)"
+  "⛔ $(viol "$SCN" "$CELL_FAIL|SETUP")"
 
 # ── 4.10 baseline 기준점 (B15) ────────────────────────────────
 # ⛔ self-test 만 돌린다. `--verify` 를 여기 넣으면 **트리를 고칠 때마다 빨개진다** —
@@ -1083,7 +1102,7 @@ record3 "범위 census self-test" "$SCN_CODE" "$SCN" \
 FB="$(cd "$ROOT" && python3 scripts/freeze_baseline.py --self-test 2>&1)"; FB_CODE=$?
 record3 "baseline 동결기 self-test" "$FB_CODE" "$FB" \
   "$(printf '%s\n' "$FB" | grep -E '^self-test' | tail -1)" \
-  "⛔ $(printf '%s\n' "$FB" | grep -E 'FAIL|self-test' | tail -1)"
+  "⛔ $(viol "$FB" "$CELL_FAIL")"
 if [ -f "$ROOT/tests/fixtures/baseline-manifest.json" ]; then
   record "baseline manifest 실재" 0 "$(python3 -c "
 import json;d=json.load(open('$ROOT/tests/fixtures/baseline-manifest.json'))
@@ -1140,7 +1159,7 @@ fi
 HM_OUT="$( (python3 "$ROOT/scripts/harness_census.py" --self-test && python3 "$ROOT/scripts/measure_runtime_load.py" --self-test) 2>&1)"; HM_CODE=$?
 record3 "하네스 계측기 self-test" "$HM_CODE" "$HM_OUT" \
   "$(printf '%s\n' "$HM_OUT" | grep -E 'self-test: PASS' | tr '\n' ' ')" \
-  "⛔ $(printf '%s\n' "$HM_OUT" | grep -E 'FAIL' | head -2 | tr '\n' ' ')"
+  "⛔ $(viol "$HM_OUT" "$CELL_FAIL" 2)"
 
 # ── 4.8j 재발 방지 lint (B6) ──────────────────────────────────────
 # 종류 목록의 정본은 scripts/lint_recurrence.py LINTS 다 — 여기에 수 · 이름을 적지 않는다(lint 를 더할 때마다 낡는다).
@@ -1160,11 +1179,11 @@ if command -v claude >/dev/null 2>&1; then
   VAL_SELF="$(bash "$ROOT/scripts/plugin_validate.sh" --self-test 2>&1)"; VAL_SELF_CODE=$?
   VAL_OUT="$(bash "$ROOT/scripts/plugin_validate.sh" "$ROOT" 2>&1)"; VAL_CODE=$?
   if [ "$VAL_SELF_CODE" -ne 0 ]; then
-    record "plugin validate" 1 "⛔ 판정기 self-test 실패 — $(printf '%s\n' "$VAL_SELF" | grep -E 'FAIL|self-test' | head -2 | tr '\n' ' ')"
+    record "plugin validate" 1 "⛔ 판정기 self-test 실패 — $(viol "$VAL_SELF" "$CELL_FAIL" 2)"
   elif [ "$VAL_CODE" -eq 0 ]; then
     record "plugin validate" 0 "$(printf '%s\n' "$VAL_OUT" | tail -1) · $(printf '%s\n' "$VAL_SELF" | tail -1)"
   else
-    record "plugin validate" "$VAL_CODE" "⛔ $(printf '%s\n' "$VAL_OUT" | grep -E 'FAIL|UNRUN' | head -2 | tr '\n' ' ')"
+    record "plugin validate" "$VAL_CODE" "⛔ $(viol "$VAL_OUT" 'FAIL|UNRUN' 2)"
   fi
 else
   UNRUN=$((UNRUN + 1))
@@ -1175,15 +1194,14 @@ fi
 #    plugin test: rc 0 = 통과 · `(fail)` 줄이 있으면 실패 · 그 밖(하위 명령이 없는 옛 CLI 등)은 미실행(⛔ PASS 아님).
 if command -v claude >/dev/null 2>&1; then
   FC_VAL="$(bash "$ROOT/scripts/plugin_validate.sh" "$ROOT/mods/fz-compact" 2>&1)"; FC_VAL_CODE=$?
-  record3 "fz-compact validate" "$FC_VAL_CODE" "$FC_VAL" "$(printf '%s\n' "$FC_VAL" | tail -1)" "⛔ $(printf '%s\n' "$FC_VAL" | grep -E 'FAIL|UNRUN' | head -2 | tr '\n' ' ')"
+  record3 "fz-compact validate" "$FC_VAL_CODE" "$FC_VAL" "$(printf '%s\n' "$FC_VAL" | tail -1)" "⛔ $(viol "$FC_VAL" 'FAIL|UNRUN' 2)"
   FC_TEST="$(cd "$ROOT" && claude plugin test "$ROOT/mods/fz-compact" 2>&1)"; FC_TEST_CODE=$?
-  FC_FAIL="$(printf '%s\n' "$FC_TEST" | grep '^(fail) ' | head -2 | tr '\n' ' ')"
-  if [ "$FC_TEST_CODE" -ne 0 ] && [ -z "$FC_FAIL" ]; then
+  if [ "$FC_TEST_CODE" -ne 0 ] && ! printf '%s\n' "$FC_TEST" | grep -q '^(fail) '; then
     UNRUN=$((UNRUN + 1)); record "fz-compact test" UNRUN "미실행 — plugin test 가 돌지 않았다 (rc $FC_TEST_CODE · ⛔ PASS 아님)"
   elif [ "$FC_TEST_CODE" -eq 0 ]; then
     record "fz-compact test" 0 "$(printf '%s\n' "$FC_TEST" | grep -E '^ *[0-9]+ pass' | head -1 | tr -s ' ')"
   else
-    record "fz-compact test" 1 "⛔ $FC_FAIL"
+    record "fz-compact test" 1 "⛔ $(viol "$FC_TEST" '^\(fail\) ' 2)"
   fi
 else
   UNRUN=$((UNRUN + 2))
@@ -1202,6 +1220,7 @@ fi
 # ── 5.2 fz-guard 하위 플러그인 (mods/fz-guard) — validate(claude CLI) · self-test(합성 케이스) · 허용 목록(채택 표 · Lead 직접 표 == guard 상수).
 #    self-test 와 허용 목록은 python3 만 써서 CLI 분기 밖에서 돈다. self-test 는 HOME · 상태 폴더를 임시로 새로 짓는다.
 chk_fz_guard
+chk_guard_allowlist
 # 하위 플러그인 전수 — 위 절들은 이름으로 고정돼 있다. 새 mods/<이름>/ 이 검증 없이 지나가면 공백이다(AE-37)
 # ⛔ 이 파일 소스를 grep 하지 않는다(F-563 — 주석에 이름만 있어도 통과했다). 이 실행에서 `<이름> …` 검증 행이
 #    UNRUN 이 아닌 값으로 남았는지 본다 — 실제로 돈 검증만 센다

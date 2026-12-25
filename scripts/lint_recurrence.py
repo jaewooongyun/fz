@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""재발 방지 lint 11종 (B6) — 고친 문서 결함이 다시 생기면 잡는다.
+"""재발 방지 lint (B6) — 고친 문서 결함이 다시 생기면 잡는다.
 
 결함을 고치기만 하면 다시 생긴다. 등재된 결함마다 기계 검사를 하나씩 둔다.
 
@@ -16,11 +16,12 @@
 | audit-wiring | 워크플로 호출 지시(`Workflow({ scriptPath …`)가 적힌 스킬 · 모듈 · 가이드에 워커 심볼 도구 점검 줄(`--mcp-audit` 이 든 줄 — 직접 호출 `--direct` 줄은 세지 않는다)이 없다 · 그 지시 없이 문장으로 swarm 을 부르는 문서(`` `workflows/swarm.js` 를 … 부른다 `` · `` `workflows/swarm.js` 조각으로 돌린다 ``)에 점검 줄도 정본 절 포인터 줄(같은 줄에 '심볼 도구 점검' · '공용 읽기 전용 swarm 절')도 없다 | 점검이 호출 지시 파일 11개 중 1개에만 있었다 — 새 스킬이 빠뜨리지 않게 |
 | stack-skill-channel | `## 스택 스킬` 절이 있는 스킬의 그 절에 소비 경로 낱말(`스택 스킬 요구 사항` · `스택 스킬은 Lead 판단용`)이 정확히 하나가 아니다 · 워커에게 가는 통로가 있는 스킬(구현 · 수정 · 계획 · 리뷰 · 접근 탐색)이 앞의 것이 아니다 | 스택 스킬을 Lead 만 읽고 코드를 쓰는 워커는 모르는 일을 막는다 |
 | symbol-tools-block | frontmatter `tools:` 에 Serena 심볼 도구(`find_symbol` · `find_referencing_symbols` · `get_symbols_overview` · `find_implementations` · `find_declaration` — 종료 훅 점검이 세는 목록과 같은 다섯)가 있는 에이전트에 `## Symbol tools` 절(그 제목 줄부터 다음 `## ` 제목 전까지)이 정확히 하나가 아니다 · 그 절이 에이전트끼리 · `templates/agent-template.md` 와 글자가 다르다 · 그 도구가 없는 에이전트에 절이 있다 · frontmatter 가 있는데 `tools:` 줄이 없다 | 같은 절의 사본이 에이전트 13개와 템플릿에 있는데 저장소 안에서 같음을 지키는 검사가 없었다 |
+| agent-names | 문서 한 문장이 워크플로(또는 그 워크플로를 쓰는 스킬)와 에이전트를 함께 말하는데 그 스크립트 · 스킬이 그 에이전트를 부르지 않는다 | F-1293 |
 
 ⛔ 미실행은 PASS 가 아니다 — 검사 대상이 0개면 그 lint 는 UNRUN 이고 전체도 PASS 가 아니다.
 
 usage: lint_recurrence.py [--root R] [--only NAME]   ·   --self-test
-출력: lint 마다 `<name>: PASS|WARN|FAIL|UNRUN …` · 끝에 `lint_recurrence: k/11 PASS`
+출력: lint 마다 `<name>: PASS|WARN|FAIL|UNRUN …` · 끝에 `lint_recurrence: k/12 PASS`
 exit: 0 전부 PASS(WARN 포함) · 1 위반 · 2 미실행 있음
 """
 from __future__ import annotations
@@ -37,8 +38,6 @@ import fz_readers   # 형제 모듈 — 머리 범위 · 코드 울타리 판독
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
-LINTS = ("copies", "project-rules", "team-residue", "head-declaration", "module-size", "broken-refs", "count-mismatch", "catalog-required",
-         "audit-wiring", "stack-skill-channel", "symbol-tools-block")
 TEMPLATES = {"review-core": "templates/review-shared-block.md", "project-rules": "templates/project-rules-block.md",
              "catalog-plan": "templates/check-catalog-plan.md", "catalog-review": "templates/check-catalog-review.md",
              "catalog-code": "templates/check-catalog-code.md"}
@@ -396,10 +395,41 @@ def lint_symbol_tools_block(root):
     return v, f"심볼 도구 선언 에이전트 {len(holders)}개 · 템플릿 절 {len(tsecs)}개"
 
 
+AGENT_DOCS = ("agents/*.md", "modules/*.md", "guides/*.md", "docs/*.md", "skills/**/*.md", "CLAUDE.md", "README.md")
+
+
+def lint_agent_names(root):
+    """문장이 든 에이전트 이름을 그 문장의 워크플로 · 스킬이 실제로 부르는 이름(`fz:<이름>`)과 대조한다. `… 와 같은` 은 비교라 부른다는 말이 아니다."""
+    stem = lambda p: os.path.splitext(os.path.basename(p))[0]   # noqa: E731
+    agents = {stem(p) for p in _files(root, ("agents/*.md",))}
+    named = lambda text: set(re.findall(r"fz:([a-z-]+)", text)) & agents   # noqa: E731
+    calls = {stem(p): named(_read(p)) for p in _files(root, ("workflows/*.js",))}
+    if not agents or not calls:
+        return None, "에이전트 · 워크플로 0개"
+    who = {re.compile(rf"(?<![\w-]){re.escape(w)}(?:\.js|`?\s*워크플로)"): (w, a) for w, a in calls.items()}
+    for p in _files(root, ("skills/fz-*/SKILL.md",)):   # `fz` 스킬 이름은 `fz:<에이전트>` 접두사와 겹쳐 뺀다
+        t, name = _read(p), os.path.basename(os.path.dirname(p))
+        used = named(t).union(*[calls.get(w, set()) for w in re.findall(r"workflows/([\w-]+)\.js", t)])
+        who[re.compile(rf"(?<![\w:-]){re.escape(name)}(?![\w-])")] = (name, used)
+    v = []
+    for p in _files(root, AGENT_DOCS):
+        for n, ln in fz_readers.unfenced_lines(_read(p)):
+            for sent in re.split(r"(?<=다)\.\s", ln):
+                hit = [x for r, x in who.items() if r.search(sent)]
+                said = {a for a in agents if re.search(rf"(?<![\w-]){re.escape(a)}(?![\w-])(?!`?\s*[와과] 같은)", sent)}
+                said -= {a for a in said if re.search(rf"(?<![\w-]){re.escape(a)}(?![\w-])(?:(?!부르(?!지)|부른|불러).)*?부르지\s*(?:않|말)", sent)}   # 부르지 않는다고 말한 이름만 뺀다
+                wrong = said - set().union(*[a for _, a in hit]) if hit else set()
+                if wrong:
+                    v.append(f"{os.path.relpath(p, root)}:{n}: {' · '.join(sorted(wrong))} — {' · '.join(sorted(w for w, _ in hit))} 이(가) 부르지 않는 에이전트다")
+    return v, f"에이전트 {len(agents)} · 워크플로 {len(calls)}"
+
+
 FUNCS = {"copies": lint_copies, "project-rules": lint_project_rules, "team-residue": lint_team_residue,
          "head-declaration": lint_head_declaration, "module-size": lint_module_size, "broken-refs": lint_broken_refs,
          "count-mismatch": lint_count_mismatch, "catalog-required": lint_catalog_required, "audit-wiring": lint_audit_wiring,
-         "stack-skill-channel": lint_stack_skill_channel, "symbol-tools-block": lint_symbol_tools_block}
+         "stack-skill-channel": lint_stack_skill_channel, "symbol-tools-block": lint_symbol_tools_block,
+         "agent-names": lint_agent_names}
+LINTS = tuple(FUNCS)
 
 
 def run(root, only=None):
@@ -456,6 +486,9 @@ def self_test():
         "agents/sym-a.md": sym_agent("mcp__plugin_fz_serena__find_symbol", sym),
         "agents/sym-b.md": sym_agent("mcp__plugin_fz_serena__get_symbols_overview", sym),
         "agents/sym-c.md": sym_agent("mcp__plugin_fz_serena__find_implementations", sym),   # 다섯 가운데 뒤의 두 이름만 선언해도 절을 싣는다
+        "workflows/pair.js": "agent({ agentType: 'fz:sym-a' })\n",   # 한 줄에 둘 — 부르는 짝 · 비교(`와 같은`) · 스킬이 직접 부르는 짝은 어긋남이 아니다
+        mod + "names.md": "`pair.js` 는 `sym-a` 를 부른다\n`pair.js` 의 `sym-a` 는 sym-b 와 같은 본문이다. `sym-c` 는 따로 부른다\n`pair.js` 는 `sym-c` 를 부르지 않는다\n`pair.js` 는 `sym-b` 와 `sym-c` 를 부르지 않고 `sym-a` 를 부른다\nfz-direct 는 `sym-c` 를 부른다\n",
+        "skills/fz-direct/SKILL.md": "fz:sym-c 를 직접 부른다\n",
         AGENT_TEMPLATE: "# t\n\n```markdown\n## 도구 전략\n\n" + sym + "## 핵심 역할\n```\n",
     }
     for n, paths in CATALOG_BLOCKS.items():          # 카탈로그 원문 · 블록 배치 · Lead Read 지시(합성)
@@ -477,6 +510,7 @@ def self_test():
         "catalog-required": {"gpt-skills/fz-reviewer/SKILL.md": "블록 없음\n"},
         "audit-wiring": {"guides/g.md": wf_call + direct},   # 직접 호출 줄만 있다 — 워크플로 점검 줄로 세지 않는다
         "stack-skill-channel": {"skills/fz-plan/SKILL.md": "## 스택 스킬\n부른 뒤 Lead 가 읽는다\n"},   # 둘 다 없음
+        "agent-names": {mod + "names.md": "`work" "flows/pair.js` 의 렌즈는 `sym-b` 다\n"},
         "symbol-tools-block": {"agents/sym-b.md": sym_agent("mcp__plugin_fz_serena__get_symbols_overview", sym.replace("before Grep", "after Grep"))},
     }
     # stack-skill-channel 의 나머지 꼴 — 절에 두 낱말이 다 있음 · 워커 통로가 있는 스킬인데 Lead 판단용(절 밖의 낱말은 세지 않는다 ·
@@ -536,6 +570,9 @@ def self_test():
             "broken-refs-stopped-with-other-skill": (mod + "s.md", "지표를 `experiment-log.md` §9.1 의 fz-x 행에 기록한다\n"),
             "broken-refs-stopped-table-with-order": (mod + "s.md", "중단된 실험 표인 `experiment-log.md` §9.1 에 새 관측을 기록한다\n"),
             "broken-refs-stopped-noun-ending": (mod + "s.md", "중단된 세션도 세션당 1행 → `experiment-log.md` §9.1 표에 기록\n"),
+            "agent-names-f1293-workflow-word": (mod + "s.md", "pair 워크플로의 sym-c 렌즈\n"),
+            "agent-names-f1293-skill-of-other-agent": (mod + "s.md", "### 리뷰 시 (fz-direct, sym-b)\n"),
+            "agent-names-f1293-called-and-not-called": (mod + "s.md", "`pair.js` 는 `sym-c` 를 부르고 `sym-b` 는 부르지 않는다\n"),
             "count-mismatch-word-ending-yak": (mod + "s.md", "**제약 5개**:\n\n- 하나\n"),
             "count-mismatch-ten": (mod + "s.md", "### 열 가지 원칙\n\n- 하나\n"),
             "count-mismatch-copula": (mod + "s.md", "**출력은 5종이다**\n\n- 하나\n"),

@@ -548,7 +548,7 @@ F-1017	skills/fz-review/SKILL.md	lacks	View 파일 패턴: *View.swift
 F-1018	skills/fz-review/SKILL.md	has	--review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시
 F-898	modules/peer-review-curate.md	has	덮개 아래 세 곳을 인용한다 — ① 그 시점 뷰 계층과 데이터 ② 컨테이너 제스처(`.refreshable` · 스크롤 · 드래그) ③ 가려짐을 처리하는 코드와 그 플래그의 쓰기 줄
 F-901	modules/peer-review-curate.md	has	카드를 고치면 고친 주장의 기제 낱말로 review.json 전체(excluded reason · severityNote · strengthGaps · synthesized 제목)를 grep 해 옛 문구를 함께 맞춘다
-F-1237	guides/skill-testing.md	has	플러그인 저장소 작업이면 Step 적용 뒤 `bash "${FZ_PLUGIN_ROOT}/scripts/health-check.sh" --preflight`
+F-1237	guides/skill-testing.md	has	플러그인 저장소 작업이면 Step 적용 뒤 고치는 트리의 루트에서 `bash scripts/health-check.sh --preflight`
 F-1237	guides/skill-testing.md	has	통과 기록을 남기지 않는다(출하 게이트 아님 · Step 경계 전체 health 생략 결정과 별개인 빠른 묶음) (F-1237)
 F-1240	modules/plan-deep-planning.md	has	그 진입점을 부르는 시험 소비자(tests/fixtures 러너 · 공용 shim · fixture)를 Grep 으로 전수 수집해 각 소비자를 소유 Step 에 배정하고
 F-1240	modules/plan-deep-planning.md	has	배정 못 한 소비자는 계획의 틈으로 올린다(F-1240)
@@ -606,6 +606,7 @@ F-1325	modules/tool-status.md	has	`get_current_config` 의 서버 상태나 심�
 F-1325	modules/tool-status.md	lacks	실패하거나 언어 목록이 비면 기록을
 F-1305	modules/uncertainty-verification.md	has	계정 상태 셋(볼 수 있음 · 로그인 안 함 · 로그인했지만 안 보임)
 F-1296	templates/check-catalog-code.md	has	Step 마다 누적 사본을 남기고 사본마다 그 Step 의 검사를 돌렸는가
+F-1298	guides/skill-testing.md	has	조건을 하나씩 되돌려 그 셀이 실패하는지 본다
 F-1279	templates/check-catalog-code.md	has	실제 산출 표본 1개 이상을 떠서 픽스처 꼴의 출처로 적었는가
 F-1283	templates/check-catalog-code.md	has	옛 폴더의 파일 목록과 재실행이 만드는 목록의 차를 냈는가
 F-1271	templates/check-catalog-code.md	has	그 대역을 넘길 호스트 타입 이름으로 기존 시험을 먼저 찾아
@@ -636,7 +637,13 @@ F-1164	modules/peer-review-curate.md	has	GPT 만 찾은 후보의 severity · or
 F-1164	modules/peer-review-curate.md	has	전제가 서로 다른 후보를 `covers` 로 묶었으면 `of: [전제를 잰 후보 id]` 에 모두 적는다
 F-1253	modules/peer-review-curate.md	has	삭제된 주석 복원 제안은 그 주석의 주장을 현재 코드 · 외부 문서로 재검증한 뒤에만 낸다
 F-1292	skills/fz-plan/SKILL.md	has	입력 파일은 `~/.claude` 밖에 둔다(백그라운드 작업의 임시 폴더도 그 아래다)
+F-1311	guides/skill-testing.md	has	사본 예행의 첫 줄은 그 사본 루트의 `bash scripts/health-check.sh --preflight` 다
 F-1238	skills/fz-plan/SKILL.md	has	stderr 에 `GPT-ROUNDS-ASK:` 줄이 있으면 그 질문을 Phase 3 승인 물음에 싣는다
+F-1222	guides/skill-testing.md	has	결과 표 바로 뒤 `HEALTH-ROWS rows=… pass=… other=…` 줄을 그대로 인용한다
+F-1285	guides/skill-testing.md	has	전체 점검은 같은 머신에서 다른 무거운 실행(게이트 묶음 · 다른 트리의 점검 · GPT 실호출)과 겹치지 않는다
+F-1285	skills/fz-code/SKILL.md	has	전체 health-check 는 같은 머신에서 다른 무거운 실행(게이트 묶음 · 다른 점검)과 겹치지 않는다
+F-1317	guides/skill-testing.md	has	커밋 전의 전체 통과는 기록되지 않아 게이트가 처음부터 다시 돈다
+F-1317	CLAUDE.md	has	순서: 기능 커밋 → 전체 1회(기록이 남는다) → 버전 · 노트 커밋 → 게이트(문서 차이만)
 F-1175	modules/fz-gpt-subcommands-core.md	has	정문 `check` 는 본문을 남기고 `GATE-UNRUN` · exit 14 로 끝난다
 F-1303	skills/fz-modernize/scripts/ac8-link-check.sh	has	RATIO = 1.5 
 F-1303	skills/fz-modernize/SKILL.md	has	변경 LOC > Plan 예상 1.5x

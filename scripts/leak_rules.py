@@ -56,6 +56,7 @@ IDENTITY_SUFFIX)만 통과한다. 훅 정책의 커밋마다 축(push 훅)은 �
 
 읽기 계약: 검사 대상은 UTF-8 로 읽는다. 읽기 실패 · 디코드 실패 · NUL 바이트(UTF-16 · 바이너리) · 규칙 파일 읽기 실패 ·
   규칙 정규식 오류는 건너뛰지 않고 판정 불가(Unrun · exit 2)다 — 건너뛰면 그 안의 식별자가 검사 없이 지나간다.
+  예외는 하나다 — --worktree 의 미추적 파일이 텍스트가 아니면 이름만 보고 알린다.
   git 축은 git 실행 · 종료 실패 · 풀리지 않는 ref 와 git 이 바이너리로 본 파일(numstat 의 `-` — 모든 git 축)도 판정 불가다 —
   추가 줄을 텍스트로 잴 수 없으면 0(쟀고 깨끗하다)을 내지 않는다. 커밋 · 태그 객체의 신원 · 메시지 · 머리 · 주석도 같은 계약으로
   읽고 어느 칸도 건너뛰지 않는다(구조 값인 객체 이름 · 종류 머리만 텍스트로 보지 않는다).
@@ -70,6 +71,10 @@ IDENTITY_SUFFIX)만 통과한다. 훅 정책의 커밋마다 축(push 훅)은 �
                   켜지면 개명한 파일 속 남은 식별자가 '안 바뀐 줄' 로 빠진다)
   --staged        스테이징 축 — 인덱스가 HEAD 에 더한 줄과 새 경로 이름만(문서 정책 · 작업 트리 · 미추적 파일은 보지 않는다). 개명은 옛
                   경로와 짝지어(-M) 실제로 바뀐 줄만 본다 — 개명만으로 기존 정당 참조가 막히지 않고, 남은 내용은 커밋 범위 축이 잡는다
+  --worktree      선검사 축 — 커밋되지 않은 것 전부(HEAD 대비 추가 줄 · 새 경로 이름 · 미추적 파일 전문 — `--range HEAD` 와 같은 대상).
+                  첫 커밋 전이면 빈 트리 대비다. 미추적 파일이 텍스트가 아니면 이름만 보고 `NOTE:` 로 알린다(다른 축은 판정 불가다).
+                  ⛔ 출력이 점검 기록에 남는다 — 적중 줄에 토큰을 싣지 않고(`  ❌ 자리: 라벨`) 자리 · 사유에 든 식별자는 `<비공개>` 로 가린다.
+                  -C 가 저장소의 꼭대기가 아니면 판정 불가다(손상된 .git 을 지나쳐 바깥 저장소를 재지 않는다)
   --commits SPEC  커밋마다 축 — 범위의 커밋을 하나씩 본다: 신원(author · committer — 신원 정책) · 메시지 · 그 밖의 머리(서명
                   gpgsig 등) · 추가 줄 · 새 경로 이름(문서 정책). 병합 태그 머리(mergetag)에 박힌 태그 객체는 --tag 와 같은 판정이다. SPEC 문법은
                   --range 와 같다 — `A..B` = B 에서 닿고 A 에서 닿지 않는 커밋(빈 쪽은 HEAD) · REF = REF 에서 닿는 커밋 전부(루트부터
@@ -296,6 +301,10 @@ class Unrun(Exception):
     """판정 불가 — 부른 쪽은 exit 2 로 끝낸다(⛔ 통과 아님). 메시지는 사유 한 줄이다."""
 
 
+class NotText(Unrun):
+    """텍스트가 아닌 내용(디코드 실패 · NUL) — --worktree 만 미추적 파일에서 이것을 경고로 낮춘다. 나머지 축은 Unrun 그대로다."""
+
+
 # ── 규칙 계열 등록표 — 등록 순서가 판정 순서다 ────────────────────────────────────────────
 # 항목 = (안정 id, 표시 라벨, 본문). 본문은 (줄, 정책, taken) → [토큰]. taken 은 번호 계열이 함께 쓰는 '이미 판정한 숫자 자리'
 #   목록이다 — 같은 번호를 두 계열이 겹쳐 세지 않게, 먼저 잡은 계열이 그 자리를 가진다. 새 계열은 `@family` 로 덧붙인다
@@ -505,9 +514,9 @@ def decode_text(data: bytes, shown: str) -> str:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as e:
-        raise Unrun(f"UTF-8 로 읽지 못했다: {shown} — 바이트 {e.start}")
+        raise NotText(f"UTF-8 로 읽지 못했다: {shown} — 바이트 {e.start}")
     if "\0" in text:
-        raise Unrun(f"NUL 바이트가 있다(UTF-16 · 바이너리): {shown} — 텍스트 규칙으로 판정할 수 없다")
+        raise NotText(f"NUL 바이트가 있다(UTF-16 · 바이너리): {shown} — 텍스트 규칙으로 판정할 수 없다")
     return text
 
 
@@ -657,8 +666,8 @@ def tree_files(top: str):
     return out, "walk"
 
 
-def scan_paths(top: str, rels, policy: Policy, rules):
-    """상대 경로 목록 → (읽은 파일 수, [(경로, Hit)], [판정 불가 사유]).
+def scan_paths(top: str, rels, policy: Policy, rules, nottext=None):
+    """상대 경로 목록 → (읽은 파일 수, [(경로, Hit)], [판정 불가 사유]). nottext 목록을 주면 텍스트가 아닌 파일의 사유는 그쪽에 담는다.
     심볼릭 링크는 가리키는 경로 문자열이 내용이다(git 이 담는 것과 같다). 경로 이름도 본다(name_hits) — 폴더를 건너뛰기 전에
     목록 전부를 넘긴다(하위 저장소 경로의 이름도 공개된다)."""
     n, hits, unrun = 0, name_hits(rels, policy, rules), []
@@ -670,7 +679,7 @@ def scan_paths(top: str, rels, policy: Policy, rules):
         try:
             text = os.readlink(p) if os.path.islink(p) else read_text(p, rel)
         except Unrun as e:
-            unrun.append(str(e))
+            (unrun if nottext is None or not isinstance(e, NotText) else nottext).append(str(e))
             continue
         except OSError as e:
             unrun.append(f"링크를 읽지 못했다: {rel} — {e.strerror or type(e).__name__}")
@@ -687,6 +696,17 @@ def _printable(s: str) -> str:
         return s.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
     except UnicodeEncodeError:   # surrogateescape 대역 밖의 홀로 선 서로게이트
         return s.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _tokens(line: str, rules) -> set:
+    """줄 하나에서 가릴 토큰 — 경로 이름 축은 마디 앞에 `/` 를 붙여 보므로(name_hits) 낱말마다 `/` 를 붙인 꼴도 본다."""
+    return {f.token for s in (line, *("/" + w for w in line.split())) for f in line_hits(s, POLICY_DOC, rules)}
+
+
+def _redacted(lines, rules) -> list:
+    """점검 기록에 남는 줄들 → 식별자를 가린 줄들. 가릴 낱말 = 그 줄을 같은 규칙으로 다시 훑어 나온 토큰(적중의 자리 · 적중 목록에 없는
+    사유 속 경로 모두) · 토큰 앞 · 뒤의 `/` 를 뗀 꼴(저장소 루트의 홈 꼴 폴더는 앞 `/` 없이, 홈 폴더 자신은 뒤 `/` 없이 나온다)."""
+    return [_mask(ln, {v for t in _tokens(ln, rules) for v in (t, t.lstrip("/"), t.rstrip("/"), t.strip("/")) if v.strip("/ ")}) for ln in lines]
 
 
 def report(label: str, nfiles: int, source: str, rules, hits, unrun) -> int:
@@ -803,9 +823,11 @@ RANGE_RENAMES, STAGED_RENAMES = "--no-renames", "-M"
 
 def _gitb(top: str, *args, stdin=None):
     """git 을 top 에서 부른다 — 출력은 바이트 그대로(줄바꿈 변환 · 디코드 없음). stdin 은 git 에 넘길 바이트다(None 이면
-    넘기지 않는다 — 지금까지의 호출과 같다). git 실행 파일이 없으면 None."""
+    넘기지 않는다 — 지금까지의 호출과 같다). git 실행 파일이 없으면 None. diff 가 색인을 새로 고쳐 쓰지 않게 한다 — 검사는
+    저장소를 바꾸지 않는다(core.splitIndex 면 .git 에 sharedindex 파일까지 생긴다)."""
     try:
-        return subprocess.run([*GIT, "-C", top, "-c", "core.quotepath=off", *args], input=stdin, capture_output=True)
+        return subprocess.run([*GIT, "-C", top, "-c", "core.quotepath=off", "-c", "diff.autoRefreshIndex=false", *args],
+                              input=stdin, capture_output=True)
     except OSError:
         return None
 
@@ -972,13 +994,28 @@ def range_scan(top: str, spec: str, rules):
     미추적 파일 전문. 같은 폴더 마디의 이름 적중이 두 목록(추적한 새 경로 · 미추적 경로)에서 나오면 한 번만 센다.
     ⛔ ref · git · 목록 실패는 Unrun 으로 올린다."""
     revs, worktree = range_revs(top, spec)
+    return _with_untracked(top, revs, rules) if worktree else added_scan(top, RANGE_RENAMES, revs, rules)
+
+
+def _with_untracked(top: str, revs, rules, nottext=None):
+    """REF 대비 작업 트리 — added_scan 에 미추적 파일 전문을 더한다(nottext 는 scan_paths 와 같다)."""
     n, hits, unrun = added_scan(top, RANGE_RENAMES, revs, rules)
-    if worktree:
-        ls = _git_out(top, "ls-files --others", "ls-files", "-z", "--others", "--exclude-standard")
-        rels = sorted({p for p in ls.decode("utf-8", "surrogateescape").split("\0") if p})
-        m, uhits, uunrun = scan_paths(top, rels, POLICY_DOC, rules)
-        n, hits, unrun = n + m, hits + [h for h in uhits if h not in hits], unrun + uunrun
-    return n, hits, unrun
+    ls = _git_out(top, "ls-files --others", "ls-files", "-z", "--others", "--exclude-standard")
+    rels = sorted({p for p in ls.decode("utf-8", "surrogateescape").split("\0") if p})
+    m, uhits, uunrun = scan_paths(top, rels, POLICY_DOC, rules, nottext)
+    return n + m, hits + [h for h in uhits if h not in hits], unrun + uunrun
+
+
+def worktree_scan(top: str, rules):
+    """선검사 축 → (읽은 파일 수, [(경로, Hit)], [판정 불가 사유], [텍스트가 아닌 미추적 파일의 사유]). `--range HEAD` 와 같은 대상이고
+    둘만 다르다 — 첫 커밋 전이면 빈 트리 대비다(HEAD 가 없다) · 미추적 파일이 텍스트가 아니면 이름만 보고 막지 않는다(커밋할
+    파일인지 아직 모른다 — 스테이징하면 --staged 가 판정 불가로 막는다)."""
+    born = _gitb(top, "rev-parse", "--verify", "--quiet", "HEAD")
+    if born is None:
+        raise Unrun("git 을 실행하지 못했다 — rev-parse HEAD")
+    nottext = []
+    n, hits, unrun = _with_untracked(top, [resolve_commit(top, "HEAD") if born.returncode == 0 else _empty_tree(top)], rules, nottext)
+    return n, hits, unrun, nottext
 
 
 def staged_scan(top: str, rules):
@@ -1234,6 +1271,26 @@ def run_range(base: str, spec: str, rules, source: str) -> int:
     return report(f"range:{spec}", n, source, rules, hits, unrun)
 
 
+def run_worktree(base: str, rules, source: str) -> int:
+    """선검사 축 → exit. 출력이 점검 기록에 남으므로 토큰을 싣지 않고 자리 · 사유에 든 식별자도 가린다(_redacted)."""
+    n, hits, unrun, nottext = 0, [], [], []
+    try:
+        top = git_top(base)
+        if not _same_dir(top, base):
+            raise Unrun(f"-C 대상이 저장소의 꼭대기가 아니다: {base} — 바깥 저장소({top})를 대신 재지 않는다")
+        n, hits, unrun, nottext = worktree_scan(top, rules)
+    except Unrun as e:
+        unrun = [str(e)]
+    out = [f"  ❌ {rel if h.line is None else f'{rel}:{h.line}'}: {h.label}" for rel, h in hits]
+    out += [f"NOTE: 텍스트가 아닌 미추적 파일이라 이름만 봤다 — {why}" for why in nottext]
+    out += [f"UNRUN: {why} (⛔ 통과 아님)" for why in unrun]
+    code, word = (UNRUN, "UNRUN") if unrun else (HIT, "HIT") if hits else (OK, "CLEAN")
+    counts = f" nottext={len(nottext)}" * bool(nottext) + f" unrun={len(unrun)}" * bool(unrun) + f" hits={len(hits)}" * bool(hits)
+    for ln in _redacted(out, rules) + [f"LEAK_{word} worktree files={n} rules={len(rules)}({source}){counts}"]:
+        print(_printable(ln))
+    return code
+
+
 def run_staged(base: str, rules, source: str) -> int:
     try:
         n, hits, unrun = staged_scan(git_top(base), rules)
@@ -1445,6 +1502,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--commits", metavar="SPEC")
     mode.add_argument("--cross", metavar="SPEC")
     mode.add_argument("--staged", action="store_true")
+    mode.add_argument("--worktree", action="store_true")
     mode.add_argument("--identity-mail", metavar="MAIL")
     mode.add_argument("--release-body", metavar="TAG")
     mode.add_argument("--self-test", action="store_true")
@@ -1480,7 +1538,8 @@ def main(argv=None) -> int:
             # 신원 축은 커밋마다 축에만 있다 — 다른 모드에서는 표지를 읽지 않는다(커밋 훅 --staged 의 결과가 표지 값으로 바뀌지 않게)
             strict_identity = identity_strict(base, a.hook_policy)
     except Unrun as e:
-        print(_printable(f"UNRUN: {e} (⛔ 통과 아님)"))
+        line = f"UNRUN: {e} (⛔ 통과 아님)"
+        print(_printable(_redacted([line], [])[0] if a.worktree else line))
         return UNRUN
     if a.hook_policy and source == "없음":
         # 공개 기여자 머신 — 막지 않고 무엇을 보지 않았는지 한 줄로 알린다(유지관리자 표지가 있으면 resolve_rules 가 이미 Unrun 이다)
@@ -1499,6 +1558,8 @@ def main(argv=None) -> int:
                            a.ref_name or [])
     if a.staged:
         return run_staged(base, rules, source)
+    if a.worktree:
+        return run_worktree(base, rules, source)
     if a.identity_mail is not None:
         return run_identity_mail(a.identity_mail, a.identity_name or "", rules, source)
     if a.release_body is not None:
@@ -2086,6 +2147,85 @@ def _c_staged_index(tmp):
     rc, out = _cli(tmp, ["--staged"], cwd=root)
     ok = rc == HIT and "a.md:2: 개인 홈 경로" in out and " hits=1" in out and "b.md" not in out and "u.md" not in out
     return ok, f"rc={rc} {out[-300:]}"
+
+
+@cell("worktree-output-redacted")
+def _c_worktree_redacted(tmp):
+    # 식별자가 이름에 든 파일 — 자리(내용 적중 · 이름 적중) · 바이너리 사유 · 텍스트 아님 알림 · 홈 꼴 폴더(앞 `/` 없음) 어디에도 원문이 없다
+    root = _repo(tmp, {"a.md": "깨끗\n", _CORP + ".bin": b"\x00a"})
+    _commit_all(tmp, root, "base")
+    _w(root, "notes/" + _CORP + ".md", "담당 " + _CORP + "\n")
+    _w(root, (H + "alice/w.md").lstrip("/"), "깨끗\n")
+    _w(root, "a.md", "깨끗\n작업 " + H + "bob/w\n")
+    hit = _cli(tmp, ["--worktree"], cwd=root)
+    _w(root, "img-" + _CORP + ".png", b"\x89PNG\x00")
+    _w(root, _CORP + ".bin", b"\x00b")
+    unrun = _cli(tmp, ["--worktree"], cwd=root)
+    norule = _cli(tmp, ["--worktree"], cwd=root, extra={"FZ_NEUTRALIZE_RULES": os.path.join(tmp, "no-" + _CORP)})   # 규칙 파일 경로를 적는 사유
+    bare = _redacted([f"-C 대상이 저장소의 꼭대기가 아니다: {H}alice/w — 바깥 저장소({H}alice)를 대신 재지 않는다"], [])[0]   # 홈 폴더 자신이 저장소인 기기
+    raw = [t for t in (_CORP, H[1:] + "alice", H[1:] + "bob") for out in (hit[1], unrun[1], norule[1], bare) if t in out]
+    ok = (hit[0] == HIT and unrun[0] == norule[0] == UNRUN and "<비공개>" in norule[1] and not raw and "a.md:2: 개인 홈 경로\n" in hit[1] and "notes/<비공개>:1: 메일 주소\n" in hit[1]
+          and "❌ <비공개>: 경로 이름 · 개인 홈 경로\n" in hit[1] and "바이너리로 본 파일이다: <비공개>" in unrun[1] and "NOTE: " in unrun[1])
+    return ok, f"rc={hit[0]}/{unrun[0]} 원문 {len(raw)}곳 {hit[1][-300:] if not raw else ''} {unrun[1][-300:] if not raw else ''}"
+
+
+@cell("worktree-untracked-binary-note")
+def _c_worktree_binary(tmp):
+    # 미추적 PNG 는 막지 않고 알린다 · 스테이징하면 커밋 훅처럼 판정 불가 · 이름은 그대로 본다 · 읽지 못한 미추적 파일은 알림으로 낮추지 않는다
+    root = _repo(tmp, {"a.md": "깨끗\n"}, {"b.png": b"\x89PNG\x00", "c.bin": b"caf\xe9"})
+    _commit_all(tmp, root, "base")
+    _w(root, "u.png", b"\x89PNG\x00")
+    _w(root, "v.bin", b"caf\xe9")
+    soft, wide = _cli(tmp, ["--worktree"], cwd=root), _cli(tmp, ["--range", "HEAD"], cwd=root)
+    _w(root, "shut.md", "깨끗\n")
+    os.chmod(os.path.join(root, "shut.md"), 0)
+    shut = _cli(tmp, ["--worktree"], cwd=root)
+    os.remove(os.path.join(root, "shut.md"))
+    _tgit(tmp, root, "add", "u.png")
+    hard = _cli(tmp, ["--worktree"], cwd=root)
+    ok = soft[0] == OK and " nottext=2" in soft[1] and "u.png" in soft[1] and wide[0] == shut[0] == hard[0] == UNRUN
+    return ok, f"미추적 rc={soft[0]} · --range rc={wide[0]} · 못 읽음 rc={shut[0]} · 스테이징 rc={hard[0]} {soft[1][-200:]}"
+
+
+@cell("worktree-unborn-head-and-nested")
+def _c_worktree_unborn(tmp):
+    # 첫 커밋 전(색인 없음) · 커밋 없는 중첩 저장소 — 잴 수 있으면 잰다
+    root = _repo(tmp, {}, {"a.md": "깨끗\n", "in/n.md": "안쪽 " + H + "alice/w\n"})
+    _tgit(tmp, os.path.join(root, "in"), "init", "-q")
+    clean = _cli(tmp, ["--worktree"], cwd=root)
+    _w(root, "b.md", "작업 " + H + "bob/w\n")
+    loose = _cli(tmp, ["--worktree"], cwd=root)
+    _tgit(tmp, root, "add", "b.md")
+    staged = _cli(tmp, ["--worktree"], cwd=root)
+    ok = clean[0] == OK and all(rc == HIT and "b.md:1: 개인 홈 경로" in out for rc, out in (loose, staged))
+    return ok, f"rc={clean[0]}/{loose[0]}/{staged[0]} {clean[1][-160:]}"
+
+
+@cell("worktree-broken-git-exit2")
+def _c_worktree_broken(tmp):
+    # 바깥 저장소 안에 손상된 .git 을 가진 폴더 — git 은 바깥 저장소로 풀지만 그것을 대신 재지 않는다
+    root = _repo(tmp, {"a.md": "깨끗\n"})
+    _commit_all(tmp, root, "base")
+    _w(root, "sub/.git/HEAD", "broken\n")
+    rc, out = _cli(tmp, ["-C", os.path.join(root, "sub"), "--worktree"])
+    return rc == UNRUN and "꼭대기가 아니다" in out, f"rc={rc} {out[-160:]}"
+
+
+@cell("worktree-leaves-git-dir")
+def _c_worktree_readonly(tmp):
+    root = _repo(tmp, {"a.md": "깨끗\n", "b.md": "깨끗\n"})
+    _commit_all(tmp, root, "base")
+    _tgit(tmp, root, "config", "core.splitIndex", "true")
+    _w(root, "u.md", "미추적\n")
+    os.utime(os.path.join(root, "a.md"), (1, 1))   # 시각만 바뀐 파일 — diff 가 색인을 새로 고치려 드는 상태
+
+    def snap():
+        with open(os.path.join(root, ".git", "index"), "rb") as fh:
+            return sorted(os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, ".git")) for f in fs), fh.read()
+    before = snap()
+    rc, out = _cli(tmp, ["--worktree"], cwd=root)
+    after = snap()
+    return rc == OK and before == after, f"rc={rc} 새 파일 {len(after[0]) - len(before[0])} · 색인 같음 {before[1] == after[1]}"
 
 
 @cell("staged-rename-paired-ok")

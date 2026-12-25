@@ -72,7 +72,11 @@ def pieces(text):
     if not m:
         raise Setup("record 함수(한 줄)를 찾지 못했다")
     got["record"] = m.group(0)
-    for name in ("classify", "record3", "chk_contract_lint"):
+    m = re.search(r"^CELL_FAIL=[^\n]*$", text, re.M)
+    if not m:
+        raise Setup("CELL_FAIL 줄을 찾지 못했다")
+    got["cell"] = m.group(0)
+    for name in ("classify", "record3", "viol", "chk_contract_lint"):
         m = re.search(r"^%s\(\) \{[^\n]*\n.*?^\}$" % name, text, re.M | re.S)   # 여는 줄 꼬리(`# @preflight` 표지 등)를 허용한다
         if not m:
             raise Setup(f"{name} 함수를 찾지 못했다")
@@ -91,7 +95,7 @@ def run_block(P, root, block):
         "ROOT=" + shlex.quote(str(root)),
         'NAMES=() CODES=() NOTES=()',
         'UNRUN=0 LINT_OUT="" SKIP_N=0',
-        P["record"], P["classify"], P["record3"], P["chk_contract_lint"],
+        P["record"], P["cell"], P["viol"], P["classify"], P["record3"], P["chk_contract_lint"],
         block,
         'for i in "${!NAMES[@]}"; do printf \'ROW\\t%s\\t%s\\t%s\\n\' "${NAMES[$i]}" "${CODES[$i]}" "${NOTES[$i]}"; done',
         "printf 'SKIPN\\t%s\\n' \"$SKIP_N\"",

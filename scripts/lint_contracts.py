@@ -65,9 +65,11 @@ ITEMS = [
     ("N11", "DETERMINISTIC", "skills", "경량 경로 검증 계약 — light/tier 경로를 가진 스킬은 **그 경로 절차가 있는 문서**에 어떤 검증이 살아남는지 선언한다. ⛔ 절차를 모듈로 위임하면 그 모듈에도 있어야 한다 — SKILL.md 에만 적으면 위임 절차를 따르는 Lead 가 못 본다 (실측: Coverage Gate 가 `### 4. Confidence Matrix 출력` 안에 있는데 Tier 0 은 그 섹션을 건너뛴다)"),
     ("N10", "DETERMINISTIC", "schemas", "structured-output strict 준수 — `--output-schema`/`--schema` 로 **실제 전달되는** 스키마의 모든 객체가 `additionalProperties:false` + `required ⊇ properties` (⛔ 대상은 사용처 grep 으로 정한다: 파일명 목록도, top-level properties 유무도 아니다. `issue_tracker_schema` 는 Issue Tracker 산출물이고 gpt 응답이 아니다)"),
     ("N13", "DETERMINISTIC", "agents",   "memory 필드 재도입 금지 — `agents/`·`templates/` 에 `^memory:` 0 (A2-01·AC-7: 필드가 Read/Write/Edit 를 자동 부여해 Workflow 에이전트의 쓰기 없음 계약과 충돌하고, 세션 간 기록이 A/B 입력을 오염시킨다. guides 의 기능 설명 예시는 범위 밖)"),
-    ("N9", "DETERMINISTIC", "all",       "cross-file 섹션 앵커 — `` `X.md` §N `` 의 대상 문서에 해당 번호 heading 실재 (⛔ 범위 외: 파일명 없는 `§N` — 대상 특정 불가, 실측 오탐 36%)"),
+    ("N9", "DETERMINISTIC", "all",       "cross-file 섹션 앵커 — `` `X.md` §N `` 의 번호 heading · `` `X.md` § 제목 `` 의 절 이름(F-1295)이 대상 문서에 실재 (⛔ 범위 외: 파일명 없는 `§N` — 대상 특정 불가, 실측 오탐 36%)"),
     ("N14", "DETERMINISTIC", "all",      "빈 mktemp 치환 cd — 실행 코드(.sh·.py·.js)의 `cd`/`pushd` 인자가 `$(mktemp …)` 치환 0 (F-355: mktemp 가 실패하면 `cd \"\"` 가 성공해 현재 폴더가 임시 폴더가 되고 정리가 그 폴더를 지운다. ⛔ 범위 외: 주석·`.sh` 따옴표 구분자 heredoc 본문·`.md` 의 BAD 예시 — 설명이다 · 결과를 확인 없이 변수로 받은 뒤 `cd \"$d\"` 하는 두 줄 꼴)"),
     ("N15", "DETERMINISTIC", "all",      "상대 Markdown 링크 · 앵커 해소 — `](경로#조각)` 의 경로는 **그 문서 폴더 기준**으로 실재(파일시스템)를 보고, `#조각` 은 대상 문서(조각만 있으면 그 문서)의 heading slug(#N8 규칙 + H1)에서 찾는다. 펜스 · 인라인 코드 스팬 · URL 은 뺀다. 꺾쇠 목적지 `<…>` 는 벗겨서 판정한다. 소관: 목차 블록의 같은 파일 앵커는 #N8 · 링크 목적지 밖의 경로 표기는 #6 (⛔ 범위 외 — 건너뛴다: 참조형 링크 · HTML 앵커 · .md 아닌 대상의 조각 · `%` 가 든 목적지 · `/` 로 시작하는 목적지)"),
+    ("N16", "DETERMINISTIC", "scripts",  "파이썬 컴파일 경고 — `scripts/*.py` · `mods/*/hooks/*.py` 를 컴파일해 SyntaxWarning(잘못된 이스케이프) 0 (F-1152: 부를 때마다 stderr 에 경고가 섞였다)"),
+    ("N17", "DETERMINISTIC", "all",      "로드본 검사 호출 — 문서가 `${FZ_PLUGIN_ROOT}/scripts/` · `{플러그인 루트}/scripts/` 로 부르는 스크립트 가운데 자기 위치의 부모 트리를 검사하는데 그 호출에 `--root` 가 없는 것 0 (F-1301: 고치는 트리가 아니라 로드된 판을 검사한다 — 그 트리의 루트에서 상대 경로로 부른다)"),
 ]
 DET = {i for i, k, _, _ in ITEMS if k == "DETERMINISTIC"}
 
@@ -112,13 +114,15 @@ MIN_HITS = {
     "N6": 5,     # 스크립트 10개
     "N7": 5,     # 셸 테스트 15건
     "N8": 100,   # 목차 앵커 237건
-    "N9": 50,    # cross-file § 참조 **실측 seen=149** (walk_files 전체) — 34%로 보수적
+    "N9": 200,   # cross-file § 참조 실측 610(번호 177 · 제목 433) — 한쪽 식이 죽어도 드러나게 번호만의 수보다 높인다
     "N10": 10,   # 배선된 응답 스키마 4개 × 객체 3~6 = 17 (실측) — 보수적으로 10
     "N11": 2,    # 줄인 경로 보유 스킬 **실측 3**(fz-explain·fz-modernize·fz-peer-review — 2026-12-24 단일 방식 뒤)
                  #   ⛔ 0 으로 두면 walk 실패 시 대상 0개로 조용히 통과한다(fail-open)
                  #   ⛔ 121은 도입 판정 프로브(5개 디렉토리 한정) 값이니 하한 근거로 쓰지 말 것
     "N14": 70,   # 실행 코드의 `cd`/`pushd` 줄 **실측 147**(2026-10-08 · .sh 139 · .py 8 · .js 0 — 자기 파일 제외 · 지금 값은 `--only N14` 의 검사 대상) — 절반 이하로 보수적. 하한은 순회·확장자 집합
                  #   붕괴를 잡는다 — 주석·heredoc 과잉 제거(fail-open)는 하한 위에서도 남으므로 self-test·통합 fixture 가 잡는다
+    "N16": 60,   # 파이썬 파일 실측 107(2026-12-25)
+    "N17": 60,   # `${FZ_PLUGIN_ROOT}/scripts/` · `{플러그인 루트}/scripts/` 호출 실측 152
     "N15": 10,   # 링크 **실측 30**(파일 링크 18 · 목차 밖 같은 파일 앵커 12 — #N8 소관으로 건너뛴 목차 앵커 275건은 세지 않는다) — 보수적으로 10
 }
 
@@ -360,6 +364,48 @@ REF_ALLOW = {
 }
 
 
+# 절 제목 참조 — `` `파일.md` § 제목 ``(F-1295). 번호 절은 SECREF 다(둘 다 #N9). 제목 뒤에 본문이 조사까지 붙어 이어지므로 '제목이 어디서 끝나는가'
+#   를 정하지 않는다 — 대상 문서의 이름 하나라도 참조 글의 앞머리이거나, 참조 첫 토막(4자 이상 — 짧으면 아무 절에나 맞는다)이 이름의 앞머리이거나, 앞 12자가 같으면 있는 절로 본다.
+#   오탐 실측: 출하본 0.69.0 의 제목 참조 427건에서 0 · 0.68.0 의 458건에서 1(제목 일부만 적음) · 0.60.0 의 415건에서 8(없는 제목 3 · 일부만 적은 것 5).
+#   ponytail: 앞 12자가 같은 다른 제목이 남아 있으면 지운 절을 놓친다 — 놓침이 관측되면 낱말 단위 대조로 바꾼다.
+SECTITLE = re.compile(r"`([A-Za-z0-9_./\-]+\.md)`\s*§\s*(?=[^\s§0-9])")
+_SEC_NUM = re.compile(r"^§?\s*(?:[0-9]+[a-z]?(?:[.\-][0-9]+[a-z]?)*|([a-z]))[.)]?\s+")
+_SEC_BOLD = re.compile(r"^(?:[>\-*]\s+)*(?:[⛔⭐✅]\s*)?\*\*([^*]+)\*\*", re.M)
+_SEC_CUT = re.compile(r"\s*[(:—]|\s+[-–]+\s")
+_SEC_CHUNK = re.compile(r"\s*[—(),;:|§→]|\s+[·+/]\s|\.(?:\s|$)")
+
+
+def _sec_norm(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[`*\"'“”‘’「」\[\]⛔⭐✅]", "", s)).strip().lower()
+
+
+def sec_names(txt: str) -> set[str]:
+    """문서가 절 이름으로 불릴 수 있는 글 — heading(번호 뗀 것 · 괄호 · 대시 앞까지 · 괄호 안 별칭)과 줄 머리 굵은 글. 글자 번호 절(`### e. …`)은 `e!`."""
+    out: set[str] = set()
+    for h in iter_headings(txt, h1=True):
+        n = _sec_norm(h)
+        m = _SEC_NUM.match(n)
+        if m and m.group(1):
+            out.add(m.group(1) + "!")
+        for x in (n, _SEC_NUM.sub("", n)):
+            out |= {x, _SEC_CUT.split(x)[0].strip()} | {a.strip() for a in re.findall(r"\(([^()]{4,})\)", x)}
+    for b in _SEC_BOLD.findall(txt):
+        n = _sec_norm(b)
+        out |= {n, _SEC_CUT.split(n)[0].rstrip(" .")}
+    return {x for x in out if len(x) > 1}
+
+
+def sec_found(rest: str, names: set[str]) -> bool:
+    """참조 글(§ 뒤 줄 끝까지)이 가리키는 절이 있는가."""
+    rest = _sec_norm(rest)
+    head = _SEC_CHUNK.split(rest)[0].strip()
+    if not rest:
+        return True
+    return any((rest[0] == n[0] and not re.match(r"[a-z0-9]", rest[1:2])) if n[1:] == "!" else
+               rest.startswith(n) or (len(head) > 3 and n.startswith(head)) or len(os.path.commonprefix([rest, n])) >= 12
+               for n in names)
+
+
 def chk_6(root: Path | None = None):
     """깨진 파일 참조. 백틱 경로는 .md · .js · .py 전부, 비백틱 경로 · 루트 변수 경로는 .md 만 본다(PATHREF_BARE · PATHREF_ROOT 주석).
 
@@ -417,9 +463,6 @@ def chk_7():
         if _tools_off_key_line(read(p)):
             v.append(f"agents/{p.name}: tools 는 키 줄에 쉼표로 적는다 — 아래로 이어 쓰면 같은 줄만 읽는 소비자가 다른 목록을 읽는다")
     return v, seen
-
-
-SECREF = re.compile(r"CLAUDE\.md\s*`##\s*([^`]+)`")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1598,6 +1641,28 @@ INTEG_TREE = {
                          '앞 경계 x.n3t:2 · a/n3t:2 · -n3t:2 · _n3t:2 · a-n3t:2 · an3t:2\n'
                          '이력의 구조 판정 CLAUDE.md:99\n',
     "skills/n3s/references/rationale.md": '이력 문서는 줄 번호를 적는다 modules/n3t.md:3\n',
+    # #N9 절 제목 — 없는 제목만 든다. 음성: 조사 · 본문이 이어진 제목 · 괄호 안 별칭 · 줄 머리 굵은 글 · 글자 번호 절 · 모르는 파일
+    "modules/t9s.md": '# T9\n\n## 남은 절 (Alias Title)\n\n**굵은 머리(근거).** 본문\n\n### e. 글자 번호 절\n\n## 맺음\n\n```\n## 7. 울타리 안\n```\n',
+    "modules/bad_9s.md": '지운 절 `t9s.md` § 지운 제목 을 본다\n'
+                         '남은 절 `t9s.md` § 남은 절의 표 · `t9s.md` § Alias Title) · `t9s.md` § 굵은 머리 · `t9s.md` § E 가 정본\n'
+                         '모르는 파일 `none_9s.md` § 아무 제목\n'
+                         '짧은 머리 `t9s.md` § 남은 · 짧은 이름 `t9s.md` § 맺음 · 울타리 안 번호 `t9s.md` §7\n',
+    # #N16 — 두 폴더 하나씩
+    "scripts/bad_n16.py": "# lint:no-root-anchor — 경로를 쓰지 않는 합성 사본\nX = 'a\\d'\n",
+    "mods/m16/hooks/bad_n16.py": 'Y = 1\nX = "a\\`b"\n',
+    # 참조를 문서로 푸는 순서 — 같은 이름이 셋이라 스킬 폴더 기준 · 적은 문서의 폴더 기준으로만 정해진다
+    "skills/s9a/references/r9.md": '## 1. 하나\n', "skills/s9b/references/r9.md": '## 2. 둘\n', "guides/n9/r9.md": '## 3. 셋\n',
+    "skills/s9a/references/from9.md": '`references/r9.md` §1 · `references/r9.md` §2\n', "guides/n9/from9.md": '`r9.md` §3 · `./r9.md` §1\n이름이 하나뿐인 문서 `t9s.md` §4\n',
+    "scripts/ok_n16.py": "# lint:no-root-anchor — 이스케이프가 아닌 문법 경고\nX = 1 is 1\n",
+    # #N17 — 자기 트리를 훑는 스크립트만 든다. 음성: `--root` 를 넘긴 호출 · 자산 하나만 읽는 것 · 상대 경로 호출
+    "scripts/own17.py": 'from pathlib import Path\nROOT = Path(__file__).resolve().parent.parent\nprint(list((ROOT / "skills").glob("*")))\n',
+    "scripts/own17.sh": 'SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\nROOT="$(cd "$SELF_DIR/.." && pwd)"\nfor d in "$ROOT"/skills/*/; do echo "$d"; done\n',
+    "scripts/rooted17.py": 'from pathlib import Path\nROOT = Path(__file__).resolve().parent.parent\nA = "--root"\nprint(list((ROOT / "skills").glob("*")))\n',
+    "scripts/asset17.py": 'from pathlib import Path\nROOT = Path(__file__).resolve().parent.parent\nprint((ROOT / "skills" / "x.json").read_text())\n',
+    "modules/bad_n17.md": 'python3 "${FZ_PLUGIN_ROOT}/scripts/own17.py"\nbash "$FZ_PLUGIN_ROOT/scripts/own17.sh"\n'
+                          'python3 "${FZ_PLUGIN_ROOT}/scripts/rooted17.py" --root . · "${FZ_PLUGIN_ROOT}/scripts/asset17.py"\npython3 scripts/own17.py\n'
+                          '{플러그인 루트}/scripts/own17.sh\n"${FZ_PLUGIN_ROOT}/scripts/rooted17.py" · "${FZ_PLUGIN_ROOT}/scripts/asset17.py" --root .\n'
+                          '`${FZ_PLUGIN_ROOT}/scripts/own17.py` 를 부른다 — 다른 도구는 `--root` 를 받는다\npython3 "${FZ_PLUGIN_ROOT}/scripts/own17.py" \\\n  --root .\n',
     # 정상 대조군 — 위반 0이어야 한다
     "modules/ok.md": '# T\n\n## 목차\n\n- [실제절](#실제절)\n\n## 실제절\n\n본문\n',
     "scripts/ok.py": 'from pathlib import Path\nroot = Path(__file__).resolve().parent\n',
@@ -1614,7 +1679,8 @@ INTEG_EXPECT = {
     "N6": ["scripts/bad_n6.py", "scripts/bad_n6.sh"],
     "N7": ["modules/bad_n7.md:2"],
     "N8": ["modules/bad_n8.md"],
-    "N9": ["modules/bad_n9.md:4"],
+    "N9": ["modules/bad_n9.md:4", "modules/bad_9s.md:1", "modules/bad_9s.md:4", "modules/bad_9s.md:4",
+           "skills/s9a/references/from9.md:1", "guides/n9/from9.md:1", "guides/n9/from9.md:2"],
     "N3": ["modules/bad_n3c.md:14", "modules/bad_n3c.md:15", "modules/bad_n3c.md:16", "modules/bad_n3c.md:17", "modules/bad_n3c.md:18", "docs/design/bad_n3.md:8",
            "docs/design/bad_n3.md:1", "docs/design/bad_n3.md:2", "docs/design/bad_n3.md:3", "docs/design/bad_n3.md:3",
            "docs/design/bad_n3.md:4", "docs/design/bad_n3.md:5",
@@ -1626,9 +1692,14 @@ INTEG_EXPECT = {
           "modules/bad_6.md:8", "modules/bad_6.md:13", "modules/bad_6.md:14",
           "skills/s6/SKILL.md:10", "skills/s6/SKILL.md:11", "tests/bad_6.py:1",
           "skills/s6r/SKILL.md:2", "skills/s6r/scripts/run_6r.py:1", "gpt-skills/g6r/SKILL.md:2", "modules/bad_6r.md:1"],
+    "N16": ["scripts/bad_n5.py:4", "scripts/bad_n16.py:2", "mods/m16/hooks/bad_n16.py:2"],
+    "N17": ["modules/bad_n17.md:1", "modules/bad_n17.md:2", "modules/bad_n17.md:5", "modules/bad_n17.md:6", "modules/bad_n17.md:7"],
     "N15": ["modules/bad_n15.md:4", "modules/bad_n15.md:5", "modules/bad_n15.md:6", "modules/bad_n15.md:10",
             "modules/bad_n15.md:11", "guides/n15/linker.md:4", "guides/n15/linker.md:5"],
 }
+
+
+INTEG_WHY = {"N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기"}
 
 
 def run_integration_tests() -> list[str]:
@@ -1777,7 +1848,7 @@ def run_self_tests() -> list[str]:
     return fails
 
 
-# ⛔ #N9 — cross-file 섹션 앵커. 파일명이 **명시된** `§N` 만 본다 (ITEMS 주석의 (a)/(b) 구분 참조).
+# ⛔ #N9 — cross-file 섹션 앵커. 파일명이 **명시된** `§N` · `§ 제목`(SECTITLE)만 본다 (ITEMS 주석의 (a)/(b) 구분 참조).
 SECREF = re.compile(r"`([A-Za-z0-9_./\-]+\.md)`\s*§([0-9]+(?:\.[0-9]+)*)")
 # heading 앞머리의 번호 토큰: `## 5. fz…` → '5' · `### 1.2 Harness…` → '1.2'
 # ⛔ `re.M` 필수 — 없으면 `^`가 문자열 시작으로만 해석돼 첫 줄만 보고, 앵커 집합이 비어
@@ -1940,31 +2011,38 @@ def chk_N11(root: Path | None = None):
 
 def chk_N9(root: Path | None = None):
     base = root or ROOT
-    by_base = defaultdict(list)
-    for rel, _ in walk_files(root=root):
-        by_base[Path(rel).name].append(rel)
     existing = {rel for rel, _ in walk_files(root=root)}
-    anchors: dict[str, set[str]] = {}
+    by_name = defaultdict(list)
+    for r in existing:
+        by_name[Path(r).name].append(r)
+    anchors: dict[str, tuple[set[str], set[str]]] = {}
 
-    def nums(target: str) -> set[str]:
-        if target not in anchors:
-            anchors[target] = {m.group(1) for m in HEADNUM.finditer(read(base / target))}
-        return anchors[target]
+    def doc(raw: str, rel: str) -> str | None:
+        """참조가 가리키는 문서 — 저장소 루트 · 그 스킬 폴더 · 적은 문서의 폴더 순, 다 없으면 이름이 트리에 하나뿐인 것. 정하지 못하면 None(경로가 깨졌으면 #6 이 든다)."""
+        raw, parts, same = raw.removeprefix("./"), rel.split("/"), by_name.get(Path(raw).name, [])
+        skill = f"{parts[0]}/{parts[1]}/" if len(parts) > 2 and parts[0] in ("skills", "gpt-skills") else ""
+        cands = (raw, skill + raw, os.path.normpath(os.path.join(os.path.dirname(rel), raw)), *(same if len(same) == 1 else ()))
+        return next((c for c in cands if c in existing), None)
 
     v, seen = [], 0
     for rel, p in walk_files(".md", root=root):
         if rel == "CHANGELOG.md":
             continue
         for i, line in enumerate(read(p).split("\n"), 1):
-            for m in SECREF.finditer(line):
-                raw, sec = m.group(1).lstrip("./"), m.group(2)
-                cands = by_base.get(Path(raw).name, [])
-                target = raw if raw in existing else (cands[0] if len(cands) == 1 else None)
-                if target is None:
-                    continue
-                seen += 1
-                if sec not in nums(target):
-                    v.append(f"{rel}:{i}: → `{target}` §{sec} — 대상 문서에 해당 번호 heading 부재")
+            for pat in (SECREF, SECTITLE):
+                for m in pat.finditer(line):
+                    target = doc(m.group(1), rel)
+                    if target is None:
+                        continue
+                    seen += 1
+                    if target not in anchors:
+                        txt = read(base / target)
+                        anchors[target] = {m2.group(1) for h in iter_headings(txt, h1=True) if (m2 := HEADNUM.match(f"# {h} "))}, sec_names(txt)
+                    nums, names = anchors[target]
+                    if pat is SECREF and m.group(2) not in nums:
+                        v.append(f"{rel}:{i}: → `{target}` §{m.group(2)} — 대상 문서에 해당 번호 heading 부재")
+                    elif pat is SECTITLE and not sec_found(line[m.end():], names):
+                        v.append(f"{rel}:{i}: → `{target}` § {_SEC_CHUNK.split(line[m.end():])[0].strip()[:40]} — 그 제목의 절이 없다")
     return v, seen
 
 
@@ -2043,12 +2121,65 @@ def chk_N14(root: Path | None = None):
     return v, seen
 
 
+def chk_N16(root: Path | None = None):
+    import warnings
+    base, v, other, seen = root or ROOT, [], [], 0
+    for p in sorted([*(base / "scripts").glob("*.py"), *base.glob("mods/*/hooks/*.py")]):
+        seen += 1
+        rel = p.relative_to(base).as_posix()
+        with warnings.catch_warnings(record=True) as got:
+            warnings.simplefilter("always")
+            try:
+                compile(read(p), rel, "exec", dont_inherit=True)
+            except SyntaxError as e:
+                v.append(f"{rel}:{e.lineno}: 컴파일 실패 — {e.msg}")
+        # 3.12 앞 판은 같은 경고를 DeprecationWarning 으로 낸다
+        for w in got:
+            if issubclass(w.category, (SyntaxWarning, DeprecationWarning)):
+                (v if "escape" in str(w.message) else other).append(f"{rel}:{w.lineno}: {w.category.__name__} — {w.message}")
+    if other and root is None:   # 새 파이썬이 더한 다른 문법 경고 — 이 항목의 위반은 아니다
+        print("   ℹ️  #N16 이스케이프가 아닌 컴파일 경고: " + " · ".join(other), file=sys.stderr)
+    return v, seen
+
+
+# 자기 위치의 부모 트리에서 본문 폴더를 훑는 스크립트 = 검사 대상이 '그 스크립트가 놓인 트리' 다. 자산 하나를 읽는 데만 쓰는 스크립트(스키마 ·
+#   표)는 어느 판에서 불러도 답이 같아 세지 않는다. 그 호출이 `--root` 를 넘기면 대상을 정한 것이라 뺀다(스크립트가 받기만 하는 것은 근거가 아니다)
+_TREE_DIRS = r"(?:skills|guides|modules|agents|workflows|docs|mods)"
+_SELF_PY = re.compile(r"^([A-Za-z_]\w*)\s*=\s*Path\(__file__\)\.resolve\(\)\.parent(?:\.parent|s\[1\])\b", re.M)
+_SELF_SH = re.compile(r'^\s*([A-Za-z_]\w*)="\$\(cd "[^\n]*/\.\."?[^\n]*pwd', re.M)
+LOADED_CALL = re.compile(r"(?:\$\{?FZ_PLUGIN_ROOT\}?\"?|\{플러그인 루트\})/scripts/([A-Za-z0-9_.\-]+\.(?:py|sh))")
+
+
+def checks_own_tree(txt: str, suffix: str) -> bool:
+    if suffix == ".py":
+        return any(
+            re.search(rf"\b{v}\s*/\s*[\"']{_TREE_DIRS}[\"']\s*\)\.(?:r?glob|iterdir)\(|os\.walk\({v}\b", txt) for v in set(_SELF_PY.findall(txt)))
+    return any(re.search(rf"\$\{{?{v}\}}?\"?/{_TREE_DIRS}/[^\s\"']*\*", txt) for v in set(_SELF_SH.findall(txt)))
+
+
+def chk_N17(root: Path | None = None):
+    base, v, seen = root or ROOT, [], 0
+    own = {p.name for p in (base / "scripts").glob("*") if p.suffix in (".py", ".sh") and checks_own_tree(read(p), p.suffix)}
+    for rel, p in walk_files(".md", root=root):
+        lines = read(p).split("\n")
+        for i, line in enumerate(lines, 1):
+            for m in LOADED_CALL.finditer(line):
+                seen += 1
+                rest, j = line[m.end():], i
+                while rest.endswith("\\") and j < len(lines):   # 이어진 줄은 같은 명령이다
+                    rest, j = rest[:-1] + lines[j], j + 1
+                if m.group(1) in own and "--root" not in re.split(r"[`#|;·]|&&", rest)[0]:   # 그 명령의 인자만 본다 — 뒤 산문 속 글자는 인자가 아니다
+                    v.append(f"{rel}:{i}: `{m.group(1)}` 는 자기가 놓인 트리를 검사한다 — 고치는 트리의 루트에서 `scripts/{m.group(1)}` 로 부른다")
+    return v, seen
+
+
 CHECKS = {
     "1": chk_1, "3": chk_3, "4": chk_4, "5": chk_5, "6": chk_6, "7": chk_7,
     "12": chk_12, "14": chk_14, "16": chk_16, "N12": chk_N12,
     "N1": chk_N1, "N2": chk_N2, "N3": chk_N3, "N4": chk_N4, "N5": chk_N5, "N6": chk_N6,
     "N7": chk_N7, "N8": chk_N8, "N9": chk_N9, "N10": chk_N10,
     "N11": chk_N11, "N13": chk_N13, "N14": chk_N14, "N15": chk_N15,
+    "N16": chk_N16, "N17": chk_N17,
 }
 
 
@@ -2150,6 +2281,11 @@ def main() -> int:
             print(f"   {m}", file=sys.stderr)
         return 2
     if a.self_test:
+        if os.environ.get("FZ_SELFTEST_LIST"):   # 통과한 셀 이름 — 여기 왔으면 전부 통과다
+            for item, _, _, why in SELF_TESTS:
+                print(f"  ok   #{item} {why}")
+            for item, locs in INTEG_EXPECT.items():
+                print(f"  ok   통합 #{item} {len(locs)}곳 {INTEG_WHY.get(item, '')}".rstrip())
         print(f"양성 대조 {SELF_TEST_COUNT}건 + 통합 fixture {len(INTEG_EXPECT)}검사({sum(len(x) for x in INTEG_EXPECT.values())} 위치) 전부 통과")
         return 0
 

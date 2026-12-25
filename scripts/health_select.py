@@ -41,10 +41,11 @@
 
 출력: 첫 줄 `HEALTH-SELECT mode=full|subset reason=<…>` · subset 이면 이어서 `HEALTH-SELECT check=<이름> by=<근거>` 줄들
   (lint 는 스크립트 파일 이름 · 러너는 루트 기준 경로 · health-check 4.6 과 같은 순서). full 이면 check 줄이 없다 — 전부다.
+  full 의 이유가 버전 파일(plugin.json · marketplace.json)뿐이면 `HEALTH-SELECT note=` 한 줄이 출하 게이트 갈래(--plan-reuse)를 가리킨다
 
 usage: health_select.py [--ship | --step] [--from-file FILE] [--] [PATH ...]  ·  --self-test
   --from-file : 한 줄에 경로 하나(빈 줄 무시) — `git diff --name-only` 출력을 그대로 받는다
-  --step      : Step 경계(F-1059) — full 이면 `HEALTH-SELECT step-run=<러너>` · `HEALTH-SELECT step-selftest=<스크립트>` 줄(회귀 오라클을
+  --step      : Step 경계(F-1059) — full 이면 `HEALTH-SELECT step-run=<러너>` · `HEALTH-SELECT step-selftest=<스크립트>` · `HEALTH-SELECT step-static=<정적 검사>` 줄(회귀 오라클을
                 좁힐 대상 · mode=full 의 check 줄 0 은 그대로) 또는 좁히지 않는 이유 한 줄(`full 갈음 0 — 전체 실행 필요` ·
                 `full 좁힘 불가 — 간접 사슬 미해소 … · 전체 실행 필요`). subset · 이동 · 삭제는 --step 없을 때와 같다
 exit: 0 선택 출력 · 2 사용법 오류(알 수 없는 옵션 · 읽지 못한 --from-file · 플러그인 루트 아님)
@@ -54,6 +55,8 @@ exit: 0 선택 출력 · 2 사용법 오류(알 수 없는 옵션 · 읽지 못�
   usage: health_select.py --record-pass ROOT [--via 표지]  ·  --plan-reuse ROOT --out FILE
   · --record-pass — health-check 전체가 exit 0 으로 끝날 때 health-check 가 부른다. 작업 트리가 깨끗할 때만
     `${FZ_RUN_STATE:-~/.fz/runs}/health-pass/<HEAD 트리 해시>` 를 쓴다(내용이 같은 트리는 clone 이 달라도 같은 기록이다)
+  · --start-notes ROOT [--full] — health-check 가 러너를 돌기 전에 부른다. 다른 러너 · 게이트가 돌고 있으면 `HEALTH-OVERLAP` 줄,
+    --full 이고 작업 트리가 더러우면(기록이 남지 않는다) `HEALTH-PASS-NOTE` 줄. 알림일 뿐 막지 않는다
   · --plan-reuse — 출하 게이트 ④ 가 부른다. 한 줄로 답한다:
       `PLAN reuse …` HEAD 트리의 기록이 있다 — 다시 돌지 않는다
       `PLAN delta base=<sha> … file=<FILE>` 기록 있는 조상(first-parent 50개 안) — FILE 에 `git diff --name-status` 를 쓴다.
@@ -78,6 +81,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루트
 
+GATE_MANIFEST = "tests/fixtures/gates/manifest.json"
 LINTS = ("lint_contracts.py", "lint_recurrence.py", "lint_doc_freshness.py", "check_single_source.py")
 # 문서만 바꾼 변경에도 늘 돈다 — 계약 표는 문서 문구를 잰다(표 파일만 읽어 러너 의존 탐지에 걸리지 않는다)
 DOC_ALWAYS = ("check_finding_contracts.py",)
@@ -341,7 +345,8 @@ def _py_imports(text: str) -> set:
 SH_INTERP = {"python", "python3", "bash", "sh", "zsh", "node", "exec", "source", ".", "env", "timeout", "nice", "time", "command"}
 SH_SEP = re.compile(r"(?:;|&&|\|\||\||\$\(|`|\(|\bthen\b|\bdo\b|\belse\b)")
 SH_ASSIGN = re.compile(r"[A-Za-z_]\w*=\S*\Z")
-SH_SUBST = re.compile(r"\$\([^()]*\)|`[^`]*`")   # 닫힌 명령 치환 — 이름 앞 경로 머리("$(dirname "$0")/")를 낱말 하나로 접는다(GR2-09)
+# 닫힌 명령 치환 — 이름 앞 경로 머리("$(dirname "$0")/")를 낱말 하나로 접는다(GR2-09). 셋째 갈래 = 따옴표 안에 괄호가 든 치환(F-1106)
+SH_SUBST = re.compile(r"""\$\([^()]*\)|`[^`]*`|\$\((?:[^()"']|"[^"]*"|'[^']*')*\)""")
 PY_HEREDOC = re.compile(r"\bpython3?\b[^\n]*?<<-?\s*['\"]?(\w+)['\"]?")   # 셸 안 파이썬 heredoc 머리 — 본문은 파이썬 판정으로 잰다
 PY_CALLS = {"run", "call", "check_call", "check_output", "Popen", "system", "run_path", "execv", "execvp", "spawnv",
             "spec_from_file_location", "__import__", "import_module"}   # 뒤 셋 = importlib 동적 적재(파일 경로 · 모듈 이름)
@@ -564,6 +569,22 @@ def decide(paths: list[str], ship: bool, root: Path):
     return "subset", f"scripts:{len(scripts)}" + tail, checks + picked
 
 
+VERSION_FILES = (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
+VERSION_NOTE = "HEALTH-SELECT note=출하 게이트는 버전 값만 바뀐 파일을 뺀다 · --plan-reuse 로 확인"
+
+
+def version_note(paths: list[str], root: Path) -> list[str]:
+    """F-1318 — 전체를 고른 이유가 버전 파일뿐이면 붙이는 한 줄. 경로 인자 갈래는 내용을 읽지 않아 버전만 올린 커밋도 전체로 답한다 —
+    출하 게이트(--plan-reuse)의 답과 다르다. 버전 파일을 빼도 전체면 이유가 따로 있다 — 붙이지 않는다."""
+    def ver(p):
+        m = STATUS_RE.match(p)
+        return norm(m.group(3) if m and m.group(1) == "M" else p, root) in VERSION_FILES
+    rest = [p for p in paths if not ver(p)]
+    if len(rest) == len(paths) or (rest and decide(rest, False, root)[0] == "full"):
+        return []
+    return [VERSION_NOTE]
+
+
 CONTENT_INPUTS = re.compile(r"^# @content-inputs:[ \t]*(.+)$", re.M)   # 러너 머리 표지 — 본문을 내용으로 싣는 golden 러너가 읽는 경로 글롭
 STEP_ZERO = "HEALTH-SELECT full 갈음 0 — 전체 실행 필요"
 
@@ -609,6 +630,8 @@ def step_pick(paths: list[str], root: Path):
         hit = hit or any(s.name not in SCRIPT_HARNESS and g in t for g in guards + moved for s, t in texts)
         if hit:
             steps.append(("run", rel))
+    if GATE_MANIFEST in rels:   # F-1199 — 셀 수를 인용한 문서가 함께 낡는다. Step 실행의 정적 행이 이 검사를 돈다 — 손으로 고른 시험만 돌리는 쪽이 이 줄을 보고 함께 돌린다
+        steps.append(("static", "lint_doc_freshness.py --contracts-only"))
     return mode, reason, [], steps, (None if steps else STEP_ZERO)
 
 
@@ -627,6 +650,40 @@ def _pass_dir() -> Path:
 
 def _clean(root) -> bool:
     return _git(root, "status", "--porcelain=v1", "--untracked-files=normal") == ""   # git 실패(None)도 깨끗하지 않다
+
+
+# 시간 민감 러너가 부하로 실패하게 만드는 실행 — 인터프리터가 직접 부른 스크립트만 센다(편집기 · 로그 보기의 인자는 아니다). 가벼운 health 모드는 뺀다
+HEAVY = re.compile(r"^\S*?(?:ba|z)?(?:sh|python[0-9.]*|node)\s+(?:-\S+\s+)*\S*(?:health-check\.sh(?!.*\s--(?:preflight|select-only|block)\b)|"
+                   r"check_release_sync\.sh|run_runners\.py|gate_check\.py|gpt-exec\.sh|tests/fixtures/\S+/run\.sh)(?:\s|$)", re.I)
+
+
+def overlaps(ps_text: str, me: int) -> int:
+    """나와 무관하게 도는 무거운 실행 묶음 수(F-1285). ps_text = `ps -axo pid=,ppid=,command=`. 내 조상 가운데 가장 위 무거운 실행 아래는
+    모두 같은 묶음이라 세지 않는다(점검이 부른 러너 · 게이트가 부른 점검). 남은 것은 맨 위 프로세스만 센다."""
+    procs = {int(m[1]): (int(m[2]), m[3]) for m in re.finditer(r"^\s*(\d+)\s+(\d+)\s+(.*)$", ps_text, re.M)}
+
+    def chain(pid):
+        out = []
+        while pid in procs and pid not in out:
+            out.append(pid)
+            pid = procs[pid][0]
+        return out
+    heavy = {pid for pid, (_, cmd) in procs.items() if HEAVY.match(cmd)}
+    mine = ([p for p in chain(me) if p in heavy] or [me])[-1]
+    return sum(1 for p in heavy if mine not in chain(p) and not heavy & set(chain(p)[1:]))
+
+
+def start_notes(root, full: bool) -> list:
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, errors="replace", timeout=20)
+        n = overlaps(ps.stdout, os.getpid()) if ps.returncode == 0 and ps.stdout.strip() else None
+    except (OSError, subprocess.SubprocessError):
+        n = None
+    out = ["HEALTH-OVERLAP 모름 — 프로세스 목록을 읽지 못했다"] if n is None else [
+        f"HEALTH-OVERLAP 다른 러너 · 게이트 실행 {n}개가 돌고 있다 — 시간 민감 러너가 부하로 실패할 수 있다 · 끝난 뒤 단독으로 돌린다"] if n else []
+    if full and not _clean(root):
+        out.append("HEALTH-PASS-NOTE 작업 트리가 깨끗하지 않다 — 이 통과는 기록되지 않는다 · 커밋 뒤에 돌리면 출하 게이트가 다시 쓴다")
+    return out
 
 
 def record_pass(root, via: str) -> int:
@@ -924,6 +981,9 @@ GOLD, HUB, UNREL = "tests/fixtures/gpt/golden/run.sh", "tests/fixtures/g/hubread
 CALLER, CITES = "tests/fixtures/g/caller/run.sh", "tests/fixtures/g/cites/run.sh"   # 바꾼 러너를 경로로 부름 · run.sh 를 낱말로만 적음
 # (이름, 경로, 기대 mode, reason 접두, 멈춤('zero' · 'deep' · None), 반드시 든 step, 들면 안 되는 step)
 STEP_CASES = [
+    ("f1199-step-gate-manifest-doc-count", ["tests/fixtures/gates/manifest.json"], "full", "infra:", None,
+     {("static", "lint_doc_freshness.py --contracts-only")}, set()),
+    ("f1199-step-other-manifest-quiet", ["scripts/leaf.py", "tests/x.txt"], "full", "infra:", None, set(), {("static", "lint_doc_freshness.py --contracts-only")}),
     ("f1059-step-golden-gpt-skills", ["gpt-skills/x/SKILL.md"], "full", "infra:", None, {("run", GOLD)}, {("run", UNREL), ("run", HUB)}),
     ("f1059-step-golden-agents", ["agents/a.md"], "full", "infra:", None, {("run", GOLD)}, {("run", UNREL)}),
     ("f1059-step-golden-templates", ["templates/t.md"], "full", "infra:", None, {("run", GOLD)}, {("run", UNREL)}),
@@ -1050,6 +1110,10 @@ def self_test() -> int:
         "scripts/dnlib.py": "x = 1\n",
         "scripts/dnmid.sh": '    python3 "$(dirname "$0")/dnlib.py" --action x >/dev/null 2>&1; rc=$?\n',
         "scripts/dntop.sh": 'OUT="$(bash "$(dirname "$0")/dnmid.sh" get 2> "$E")"; RC=$?\n',
+        # F-1106 — 경로 머리의 명령 치환 안 따옴표 속에 괄호가 있어도 바깥 인터프리터의 호출이다
+        "scripts/qplib.py": "x = 1\n",
+        "scripts/qpmid.sh": """python3 "$(dirname -- '/project (test)/launcher.sh')/qplib.py"\n""",
+        "scripts/qptop.sh": 'bash "$R/scripts/qpmid.sh"\n',
         "scripts/sslib.py": "x = 1\n",
         "scripts/ssmid.sh": 'X="$(python3 "$R/scripts/sslib.py")"\n',
         "scripts/sstop.sh": 'bash "$R/scripts/ssmid.sh"\n',
@@ -1144,6 +1208,8 @@ def self_test() -> int:
          set(), set()),
         ("gr2-09-dirname-subst-chain-deep", ["scripts/dnlib.py"], False, "full", "infra:scripts/dnlib.py (deep dnlib.py<-dnmid.sh<-dntop.sh",
          set(), set()),
+        ("f1106-quoted-paren-subst-chain-deep", ["scripts/qplib.py"], False, "full", "infra:scripts/qplib.py (deep qplib.py<-qpmid.sh<-qptop.sh",
+         set(), set()),
         ("gr2-09-inner-subst-chain-deep", ["scripts/sslib.py"], False, "full", "infra:scripts/sslib.py (deep sslib.py<-ssmid.sh<-sstop.sh",
          set(), set()),
         ("gr2-09-shell-heredoc-python-chain-deep", ["scripts/hdlib.py"], False, "full", "infra:scripts/hdlib.py (deep hdlib.py<-hdmid.sh<-hdtop.sh",
@@ -1188,7 +1254,8 @@ def self_test() -> int:
         # F-1102 — 옛 판정(이름 언급)과 지금 판정(실제 호출)의 고리 차이 전체 · 같은 판정끼리는 0
         lost, added, _, _ = edge_diff(root, lambda n, t: named_code(t))
         same = edge_diff(root, called_code)
-        want = [("namemid.py", "namelib.py"), ("namemidsh.sh", "namelib.py"), ("ringb.py", "ringa.py")]   # 한 이름을 둘이 부른다 — 표본이면 빠진다
+        want = [("namemid.py", "namelib.py"), ("namemidsh.sh", "namelib.py"), ("qpmid.sh", "launcher.sh"),
+                ("ringb.py", "ringa.py")]   # 한 이름을 둘이 부른다 — 표본이면 빠진다
         if lost != want or added or same[:2] != ([], []):
             fails.append(f"f1102-edge-diff-full-set: lost {lost[:4]} · added {added[:3]} · same {same[:2]}")
         elif os.environ.get("FZ_SELFTEST_LIST"):
@@ -1207,9 +1274,44 @@ def self_test() -> int:
             fails.append(f"f1102-edge-diff-cli: rc {rc} · {line!r} · 옛 판 아님 rc {bad}")
         elif os.environ.get("FZ_SELFTEST_LIST"):
             print("  ok   f1102-edge-diff-cli")
+        # F-1318 — 버전 파일만으로 전체가 되면 출하 게이트 갈래를 가리킨다 · 다른 이유가 있거나 --ship 이면 조용하다
+        global ROOT
+        keep, ROOT, got = ROOT, root, {}
+        try:
+            for k, av in (("ver", [VERSION_FILES[0]]), ("both", ["M\t" + VERSION_FILES[0], VERSION_FILES[1], f"{T}/a.md"]),
+                          ("other", [VERSION_FILES[0], "schemas/x.json"]), ("moved", ["D\t" + VERSION_FILES[0]]),
+                          ("doc", [f"{T}/a.md"]), ("ship", ["--ship", VERSION_FILES[0]])):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    main(av)
+                got[k] = VERSION_NOTE in buf.getvalue().splitlines()
+        finally:
+            ROOT = keep
+        want = {"ver": True, "both": True, "other": False, "moved": False, "doc": False, "ship": False}
+        if got != want:
+            fails.append(f"f1318-version-files-note: {got}")
+        elif os.environ.get("FZ_SELFTEST_LIST"):
+            print("  ok   f1318-version-files-note")
+    # F-1285 — 나와 무관한 무거운 실행 묶음만 센다. 100 은 나(점검 90 이 부른 python)
+    base = "1 0 /sbin/launchd\n50 1 claude\n60 50 /bin/zsh -c cd /r && bash scripts/health-check.sh\n90 60 bash scripts/health-check.sh\n100 90 python3 scripts/health_select.py\n"
+    ps_cases = {   # 더한 줄 → 기대 묶음 수
+        "": 0,
+        "91 90 python3 scripts/run_runners.py --jobs 4\n92 91 bash /r/tests/fixtures/a/b/run.sh\n": 0,           # 내가 부른 러너
+        "70 50 python3 -B /r/scripts/gate_check.py x.md\n71 70 bash /r/tests/fixtures/a/b/run.sh\n": 1,          # 다른 게이트 — 그 아래 러너는 같은 묶음
+        "70 50 /opt/Python scripts/gate_check.py x.md\n80 1 /bin/bash /q/tests/fixtures/a/b/run.sh --tree /q\n": 2,
+        "70 50 vim scripts/health-check.sh\n71 50 tail -f /tmp/health-check.sh.log\n72 50 grep run_runners.py x\n": 0,   # 읽는 것은 실행이 아니다
+        "70 50 bash scripts/health-check.sh --preflight\n71 50 bash scripts/health-check.sh --changed a --select-only\n": 0,
+    }
+    got = {k: overlaps(base + k, 100) for k in ps_cases}
+    nested = overlaps("40 1 python3 scripts/gate_check.py x.md\n41 40 bash scripts/health-check.sh\n42 41 python3 h.py\n"
+                      "43 40 bash tests/fixtures/a/b/run.sh\n", 42)   # 게이트가 부른 점검 — 그 게이트의 다른 실행은 같은 묶음
+    if got != ps_cases or nested:
+        fails.append(f"f1285-overlap-counts-unrelated-only: {[(k, v) for k, v in got.items() if v != ps_cases[k]]} · nested {nested}")
+    elif os.environ.get("FZ_SELFTEST_LIST"):
+        print("  ok   f1285-overlap-counts-unrelated-only")
     fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
     fails += [f"{n}: 하네스 러너 셀" for n in harness_cells()]
-    total = len(cases) + len(STEP_CASES) + 3 + PASS_CELLS + HARNESS_CELLS
+    total = len(cases) + len(STEP_CASES) + 5 + PASS_CELLS + HARNESS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
     print(f"self-test {total - len(fails)}/{total} passed")
@@ -1223,13 +1325,17 @@ def main(argv: list[str]) -> int:
         return record_pass(argv[1], argv[3] if len(argv) == 4 else "full")
     if argv[:1] == ["--plan-reuse"] and len(argv) == 4 and argv[2] == "--out":
         return plan_reuse(argv[1], argv[3])
+    if argv[:1] == ["--start-notes"] and len(argv) in (2, 3) and argv[2:] in ([], ["--full"]):
+        for ln in start_notes(argv[1], len(argv) == 3):
+            print(ln)
+        return 0
     if argv[:1] == ["--harness-skip"] and len(argv) == 2:
         print("\n".join(harness_skip(argv[1])))
         return 0
     if argv[:1] == ["--edge-diff"] and len(argv) in (2, 3):
         return edge_diff_cli(argv[1], Path(argv[2]) if len(argv) == 3 else ROOT)
-    if argv[:1] in (["--record-pass"], ["--plan-reuse"], ["--edge-diff"], ["--harness-skip"]):
-        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT] · "
+    if argv[:1] in (["--record-pass"], ["--plan-reuse"], ["--edge-diff"], ["--harness-skip"], ["--start-notes"]):
+        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --start-notes ROOT [--full] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT] · "
               "--harness-skip ROOT", file=sys.stderr)
         return 2
     ship, step, paths, i = False, False, [], 0
@@ -1271,7 +1377,7 @@ def main(argv: list[str]) -> int:
         mode, reason, checks, steps, stop = step_pick(paths, ROOT)
     else:
         mode, reason, checks = decide(paths, ship, ROOT)
-    print("\n".join(step_lines(mode, reason, checks, steps, stop)))
+    print("\n".join(step_lines(mode, reason, checks, steps, stop) + ([] if ship else version_note(paths, ROOT))))
     return 0
 
 

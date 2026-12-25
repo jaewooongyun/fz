@@ -189,7 +189,7 @@ def fixture_check(root):
     for name, rule in spec:
         f = os.path.join(base, name)
         if not os.path.isfile(f):
-            sys.stderr.write("⛔ fixture 부재: %s\n" % name)
+            sys.stderr.write("UNRUN: fixture 부재: %s\n" % name)
             return 2
         n = len(check(f))
         ok = (n == 0) if rule == "eq0" else (n >= 1)

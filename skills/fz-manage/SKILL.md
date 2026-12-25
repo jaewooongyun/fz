@@ -154,9 +154,9 @@ fz- 스킬 + 에이전트를 일괄 검증합니다.
 ### 절차 (⛔ 스크립트 실행 — 언어 판정 아님)
 
 ```bash
-{플러그인 루트}/scripts/health-check.sh                 # 전 검사 집계 (exit 0=전부 통과 / 1=실패 있음 / 2=사전조건)
-{플러그인 루트}/scripts/health-check.sh --strict-freshness   # 최신성 findings 도 실패로 취급
-{플러그인 루트}/scripts/health-check.sh --changed <경로>...   # 바뀐 경로로 검사를 고른다(--changed-from <파일> = 목록 파일) — 전부 문서면 부분 실행(출하 게이트 아님) · --ship 은 전체 · --select-only 는 선택 줄(HEALTH-SELECT)만 출력하고 exit 0 · --step 은 Step 경계(full 이면 정적 행 그대로 · 회귀 오라클만 좁힘 · 좁힐 것 0 · 간접 사슬이면 exit 2 = 전체 실행 필요)
+bash scripts/health-check.sh                 # ⛔ 고치는 트리의 루트에서 부른다 — 로드된 플러그인 경로로 부르면 그 판을 검사한다(F-1301) · 전 검사 집계 (exit 0=전부 통과 / 1=실패 있음 / 2=사전조건)
+bash scripts/health-check.sh --strict-freshness   # 최신성 findings 도 실패로 취급
+bash scripts/health-check.sh --changed <경로>...   # 바뀐 경로로 검사를 고른다(--changed-from <파일> = 목록 파일) — 전부 문서면 부분 실행(출하 게이트 아님) · --ship 은 전체 · --select-only 는 선택 줄(HEALTH-SELECT)만 출력하고 exit 0 · --step 은 Step 경계(full 이면 정적 행 그대로 · 회귀 오라클만 좁힘 · 좁힐 것 0 · 간접 사슬이면 exit 2 = 전체 실행 필요)
 python3 {플러그인 루트}/scripts/fz_telemetry_report.py   # (선택) 기간 계측 리포트 — 판정 아님, 관측용
 python3 {플러그인 루트}/scripts/floor_audit.py   # (선택) 바닥 감사 — 목록에 실렸는데 대화록에서 안 쓴 플러그인 · MCP 서버 · 스킬(읽기 전용 · 끄기 후보는 UNUSED 줄만 · DEPENDED = 안 쓰였지만 다른 플러그인이 부른다 · exit 2 = UNRUN: 기간 안 대화록 0 · 설정 못 읽음)
 ```
@@ -176,7 +176,7 @@ python3 {플러그인 루트}/scripts/floor_audit.py   # (선택) 바닥 감사 
 ⛔ **항목 목록의 SSOT는 `scripts/lint_contracts.py`다.** 여기서 재정의하지 않는다 — 두 곳에 쓰면 드리프트한다(플러그인 자기 감사에서 F-5·F-19로 실측된 실패 모드).
 
 ```bash
-{플러그인 루트}/scripts/lint_contracts.py --list        # 항목 id · 판정자 · 설명
+python3 scripts/lint_contracts.py --list        # 고치는 트리의 루트에서 · 항목 id · 판정자 · 설명
 ```
 
 판정자 3분류 — **DETERMINISTIC**(스크립트 판정) / **THRESHOLD**(임계·문법 미정 → SKIP, 정하면 승격) / **SEMANTIC**(사람·모델 판정 → SKIP).

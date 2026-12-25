@@ -284,7 +284,7 @@ fz 의 Workflow 워커는 `SendMessage` 로 소통하지 않고(OVERRIDE 블록 
 | #12 MCP 도구명 (agents) | DETERMINISTIC 4축 — 2형식 문법 · retired 접두 재등장 · 인벤토리 선언 정합 · 본문 Primary ↔ frontmatter 서버 정합 위반을 고친다. 서버가 실제로 떠 있는가는 #2 소관 |
 | #14 모듈 목차 | 100줄+ 모듈에 `## 목차` 추가. 형식 선례 `modules/review-structural-axes.md`·`guides/harness-engineering.md` |
 | #16 에이전트 목록 ↔ agents | `modules/native-agents.md` 「fz 에이전트」 표와 `agents/*.md` 양방향 일치 |
-| #N1~N15 (lint) | `--list`로 항목 확인. N1=스키마 $defs 정합 · N2=인벤토리 동기 · N3=줄번호 인용 · N4=ERE alternation · N5=신호 폐기 · N6=루트 앵커 · N7=셸 변수 정의-사용 · N8=목차 앵커 · N9=cross-file § 앵커 · N10=structured-output strict · N11=경량 경로 검증 계약 · N12=`/sc:` 네임스페이스 · N13=memory 필드 재도입 금지 · N14=빈 mktemp 치환 cd · N15=상대 Markdown 링크 · 앵커 해소(경로는 문서 폴더 기준) |
+| #N1~N17 (lint) | `--list`로 항목 확인. N1=스키마 $defs 정합 · N2=인벤토리 동기 · N3=줄번호 인용 · N4=ERE alternation · N5=신호 폐기 · N6=루트 앵커 · N7=셸 변수 정의-사용 · N8=목차 앵커 · N9=cross-file § 앵커 · N10=structured-output strict · N11=경량 경로 검증 계약 · N12=`/sc:` 네임스페이스 · N13=memory 필드 재도입 금지 · N14=빈 mktemp 치환 cd · N15=상대 Markdown 링크 · 앵커 해소(경로는 문서 폴더 기준) · N16=파이썬 컴파일 경고 · N17=로드본 경로로 부른 자기 트리 검사기 |
 
 > ⛔ **항목 목록의 SSOT는 `scripts/lint_contracts.py --list`다.** 위 표는 *실패 시 조치*만 담고 항목 정의를 재정의하지 않는다.
 

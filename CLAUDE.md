@@ -7,18 +7,21 @@
 ## Git Workflow
 
 ### 릴리즈 (변경사항 배포)
+순서: 기능 커밋 → 전체 1회(기록이 남는다) → 버전 · 노트 커밋 → 게이트(문서 차이만). 아래 1 · 2 는 셋째 자리의 일이다.
+
 1. `.claude-plugin/plugin.json` version bump — **변경 성격에 따른다**
    - `[MINOR]` = 새 검사·스킬·모듈 추가 등 기능 증가 (실측: v4.15.0~v4.23.0 전부 MINOR)
    - `[PATCH]` = 배선 복구·문구 정정 등 (예: v4.23.1)
 2. `.claude-plugin/marketplace.json` version bump (동일 버전)
 3. 발행 전 검사 — 릴리즈 노트를 누수 규칙 정본으로 본다: `python3 scripts/leak_rules.py --text-file docs/releases/vX.Y.Z.md --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다. 1(적중) · 2(판정 불가 — 통과 아님)면 노트를 고치거나 원인을 없앤 뒤 다시 돌린다. 비공개 규칙 파일은 공개 트리 밖에 두고, 없으면 빈 파일을 준다(내장 규칙만)
 4. `git commit` 뒤 출하 게이트 `bash scripts/check_release_sync.sh --release --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다 — `--release` 는 비공개 규칙 파일을 명시로 요구한다(env · 유지관리자 표지로 추정하지 않는다). 그다음 `git push origin main`
-   - 출하 게이트는 ④-0 상한 대조 뒤 출하 선검사(`bash scripts/health-check.sh --preflight` — 계약 lint · 문서 계약 규칙(`lint_doc_freshness.py --contracts-only`) · 단일 출처 · finding 계약 표 · 재발 방지 lint · 수 초 · claude CLI 미호출)를 먼저 돈다. 선검사가 실패하면 긴 health-check 를 돌지 않고 exit 1 · 검사기가 없으면 exit 2 다. 커밋 전에도 같은 명령으로 문서 숫자 · 계약 실수를 먼저 잡는다 — 선검사는 통과 기록을 남기지 않으므로 ④ 의 재사용 판정에 끼지 않는다
+   - 커밋한 뒤 긴 점검을 돌리기 전에 비공개 낱말 교차 축부터 본다 — `python3 scripts/leak_rules.py -C . --cross=<앞 태그>..HEAD --corpus=<비공개 원천 목록>` exit 0. 게이트 안에만 두면 적중이 긴 점검을 다 마친 뒤에 나온다
+   - 출하 게이트는 ④-0 상한 대조 뒤 출하 선검사(`bash scripts/health-check.sh --preflight` — 계약 lint · 문서 계약 규칙(`lint_doc_freshness.py --contracts-only`) · 단일 출처 · finding 계약 표 · 재발 방지 lint 등 정적 검사 전부 · 동시에 돌아 수 초 · claude CLI 미호출)를 먼저 돈다. 선검사가 실패하면 긴 health-check 를 돌지 않고 exit 1 · 검사기가 없으면 exit 2 다. 커밋 전에도 같은 명령으로 문서 숫자 · 계약 실수를 먼저 잡는다 — 선검사는 통과 기록을 남기지 않으므로 ④ 의 재사용 판정에 끼지 않는다
 5. `git tag vX.Y.Z` + `git push origin vX.Y.Z` — ⛔ 이번 판 태그 하나만 올린다. 로컬 태그를 한꺼번에 올리는 push(`--tags`)는 쓰지 않는다 — 원격에서 지운 옛 태그가 로컬에 남아 있으면 그 push 로 되살아난다
 6. (선택) 발행: `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md` — 본문은 3 에서 검사한 노트 파일로만 올린다
    - ⛔ 본문을 짓는 발행 옵션(`--generate-notes` · `--notes-from-tag`)은 쓰지 않는다 — 본문이 노트 파일이 아니라 커밋 메시지 · 태그 주석에서 와 3 의 검사를 거치지 않는다
 7. 발행했으면 발행 뒤 검사 — 실제로 올라간 제목 · 본문을 같은 규칙으로 다시 본다: `python3 scripts/leak_rules.py --release-body vX.Y.Z --rules <비공개 규칙 파일>` 이 exit 0 이어야 한다. 1 이면 발행된 제목 · 본문을 노트 파일 내용으로 바로잡고(노트 파일을 고쳤으면 3 부터) 다시 돌린다. 2(gh 부재 · 인증 만료 · 오프라인 · 그 태그의 릴리스 없음 · 빈 본문)는 통과가 아니다 — 원인을 고쳐 다시 돌린다
-8. ⛔ 릴리즈 노트·CHANGELOG 는 **마지막 게이트(`check_release_sync.sh --release` — ④ 가 health-check 를 안에서 돈다 · 같은 트리를 health-check 전체가 통과한 기록이 있으면 다시 돌지 않고 기록 있는 조상과 차이만 있으면 그 차이만 돈다(`health_select.py --plan-reuse`) · 따로 돌린 health-check 는 게이트가 아니다) 뒤에 고치지 않는다** — 고쳤으면 발행 전 검사(3)와 게이트(4)를 다시 돌린 뒤 발행한다. 노트의 검증 수치는 마지막 재실행 출력에서 옮긴다 (F-311: 게이트 뒤에 노트를 줄여 템플릿 게이트가 깨진 채 발행됐다)
+8. ⛔ 릴리즈 노트·CHANGELOG 는 **마지막 게이트(`check_release_sync.sh --release` — ④ 가 health-check 를 안에서 돈다 · 같은 트리를 health-check 전체가 통과한 기록이 있으면 다시 돌지 않고 기록 있는 조상과 차이만 있으면 그 차이만 돈다(`health_select.py --plan-reuse`) · 따로 돌린 health-check 는 게이트가 아니다) 뒤에 고치지 않는다** — 고쳤으면 발행 전 검사(3)와 게이트(4)를 다시 돌린 뒤 발행한다. 노트의 검사 행 수는 기능 커밋 뒤 전체 1회가 찍은 `HEALTH-ROWS` 줄에서 옮긴다 (F-311: 게이트 뒤에 노트를 줄여 템플릿 게이트가 깨진 채 발행됐다)
    - ⛔ **finding 닫기**: 관리자 메모(공개 저장소 밖 — 공개 노트 · CHANGELOG 에는 내부 추적 번호를 적지 않고 '닫은 finding 없음.' 표지만 둔다 · v0.57.0 · F-759)에 `Closes:` 작성 → `python3 scripts/check_release_closes.py --findings-root <레지스트리> --note <관리자 메모> --expect-ref vX.Y.Z` exit 0(레지스트리 `applied: full` 전부 · partial 금지 · `applied_ref` 실재 · 원장 미등재 트랙 D 는 `Track-D-Review:` 줄 · `--repo`(기본: 이 트리)의 HEAD 가 출하 커밋 — 태그 전이면 태그 대신 출하할 커밋 SHA 를 넘긴다 · 풀리지 않으면 2 · F-725: 출하 저장소 밖에서 돌려 (c) 위반이 가려졌다) → 태그 뒤 `python3 scripts/eject_findings.py --root <레지스트리> --note … --version vX.Y.Z` → `--audit <레지스트리>`. `check_release_sync.sh --release --rules <비공개 규칙 파일>` ⑥ 은 공개 노트의 '닫은 finding 없음' 표지와 내부 추적 번호 부재만 본다 (F-550: 고쳤는데 Closes 를 빠뜨렸다)
    - **지시 실행률 보고 (막지 않는다)**: 관리자 메모에 `python3 scripts/fz_telemetry_report.py --artifact-rate` 의 `ARTIFACT_RATE_*` · `TOOL_RATE` · `MCP_SWEEP` 세 줄을 옮긴다 — SKILL.md 가 이름 붙인 산출물이 실행 폴더에 생겼는지, 에이전트가 선언한 도구를 워커가 실제로 불렀는지, Stop 훅 심볼 도구 점검의 의심 수다. 조건이 붙은 경로(`--deep` · 옵션 켬일 때만)도 FAIL 로 섞이므로 출하를 막지 않고 읽는다. exit 2 는 잰 폴더 0 이다(통과 아님) (F-598)
    - ⛔ **재작성 전 표시**: 엔트리 머리말 `applied_ref_era: pre-rewrite` 는 `applied_ref` 가 이력을 다시 쓰기 전의 커밋이라 이 저장소에 없을 수 있다는 표시다 — 그런 엔트리에만 단다. `check_release_closes.py` 는 표시가 있고 그 SHA 객체가 이 저장소에 없을 때만 실재 · 조상 검사를 건너뛰고 엔트리마다 `NOTE` 줄을 낸다. 객체가 있으면 표시가 있어도 그대로 검사하고 hex 형식 검사는 늘 한다. 값은 `pre-rewrite` 하나다(다른 값 · 빈 값은 (g) 위반)
