@@ -143,7 +143,7 @@ metadata:
 ## Phase 1: Deep Planning
 
 > **프로젝트 규칙**: CLAUDE.md `## Architecture` 섹션을 따른다.
-> **본문**: `modules/plan-deep-planning.md` 를 Read 해 절차 1 ~ 10 을 차례로 한다(5a · 5b · 5c 포함 — 요구 분해 · Exhaustive Impact Scan a~g · 문서 확인 · 스트레스 테스트 · 경계 질문 · RTM · 계획 출력 · Transformation Spec · 파일 기록 · 점검 카탈로그 `templates/check-catalog-plan.md`). Step 은 `{WORK_DIR}/plan/steps.json` 에도 쓴다(`riskMatrix` 포함 — 1b 와 Phase 2 원장의 입력).
+> **본문**: `modules/plan-deep-planning.md` 를 Read 해 절차 1 ~ 10 을 차례로 하고, 절차 11 표의 '때' 칸을 훑어 맞는 행만 더 한다(5a · 5b · 5c 포함 — 요구 분해 · Exhaustive Impact Scan a~g · 문서 확인 · 스트레스 테스트 · 경계 질문 · RTM · 계획 출력 · Transformation Spec · 파일 기록 · 점검 카탈로그 `templates/check-catalog-plan.md`). Step 은 `{WORK_DIR}/plan/steps.json` 에도 쓴다(`riskMatrix` 포함 — 1b 와 Phase 2 원장의 입력).
 
 ### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)
 
@@ -155,7 +155,8 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 
 - 없어진 인자를 받았으면 띄우기 **전에** `modules/mode-gate.md` § 흐름의 알림을 전하고 그대로 띄운다
 - 띄우지 않는 경우: `skip` · 승인된 상위 계획의 범위만 자르는 파생 계획(`[독립 플랜 없음 — 파생 계획]` · F-815)
-- 정문 exit 19(`GPT-ROUNDS:`) · 런처 exit 16(시간 초과)이면 다시 띄우지 않는다. `same-input` 이면 stderr 가 가리킨 직전 독립 플랜을 쓰고, 그 밖에는 `[독립 플랜 없음 — <사유>]` 를 남긴다 — 검증 미해결로 세지 않는다
+- 입력 파일은 `~/.claude` 밖에 둔다(백그라운드 작업의 임시 폴더도 그 아래다) — `{WORK_DIR}` 아래에 쓴다(F-1292)
+- 정문 exit 19(`GPT-ROUNDS:`) · 런처 exit 16(시간 초과)이면 다시 띄우지 않는다. `same-input` 이면 stderr 가 가리킨 직전 독립 플랜을 쓰고, 그 밖에는 `[독립 플랜 없음 — <사유>]` 를 남긴다 — 검증 미해결로 세지 않는다. stderr 에 `GPT-ROUNDS-ASK:` 줄이 있으면 그 질문을 Phase 3 승인 물음에 싣는다(F-1238)
 - 요구 문서가 커서 기본 상한 1800초가 빠듯하면 처음부터 `--timeout <초> --experimental` 을 준다
 - 독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다 — 근거 `references/rationale.md` § 독립 플랜 기본 on
 
@@ -189,7 +190,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 - [ ] 구조 결정 옵션 테이블 포함 + 사용자 보고 제시? (답습/미러링이면 3축 필수 — 45차)
 - [ ] ⛔ 계획 기록 완료? (티켓 폴더: 파일, 저장 없이 진행: 건너뜀)
 - [ ] 플랜 산문의 수치 · 건수 · `경로:줄` 주장에 출처를 달았는가? (F-185 — WARN 은 차단이 아니다. 줄마다 `[verified: 출처]` 나 code-context 행 참조를 달거나 주장을 고친다)
-      Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" --plan-doc {WORK_DIR}/plan/plan-final.md` → WARN 미검증 주장 {N}건 · WARN 대조값 없는 부재 주장 {M}건(같은 줄에 `[대조: …]` — 근거 `modules/cross-validation.md` § Negative-Result Gate)
+      Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" --plan-doc {WORK_DIR}/plan/plan-final.md` → WARN 미검증 주장 {N}건 · WARN 대조값 없는 부재 주장 {M}건(같은 줄에 `[대조: …]` — 근거 `modules/cross-validation.md` § Negative-Result Gate). exit 1 은 막는다 — 뺀 항목에 알린 자리도 `## 승인 항목` 절도 없으면 그 절이나 `승인 항목: 없음 — <사유>` 한 줄을 적는다(F-1288)
 
 > **Gate 증거 첨부** (H2 원칙 — self-check 보완): 결정론적 도구 출력이 있는 Gate 항목은
 > `Evidence:` 행에 도구 결과 요약을 기록한다. self-check "완료?"보다 도구 출력이 신뢰할 수 있다.
@@ -280,7 +281,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
 
 ### 2.3 검증 결과 기록 (항상)
 
-- `{WORK_DIR}/plan/verify-result.md` 에 `눈: 1 — plan` · `- 계획 눈: {GPT | 새 Claude — 사유}` 두 줄과 verdict, 지적마다의 처분을 적는다. 티켓 폴더가 없으면 대화에 둔다
+- `{WORK_DIR}/plan/verify-result.md` 에 `눈: 1 — plan` · `- 계획 눈: {GPT | 새 Claude — 사유}` 두 줄과 verdict, 지적마다의 처분을 적는다. 돌려 봐야 아는 지적은 게이트를 더하고 `미확인 — 실행 필요 → {게이트 id}` 로 적는다. 티켓 폴더가 없으면 대화에 둔다
 
 ### Gate 2 전제조건
 - 검증 verdict가 `approved` 또는 사용자 승인
@@ -300,6 +301,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
    - 수정 후 Phase 2 재검증
    - 현재 계획으로 구현 진행
    - 추가 논의
+   ⛔ 옛 기능을 되살리거나 새 방어를 더하는 항목은 그 장면이 실제 앱에 나온 기록(사진 · 좌표)을 함께 싣는다. 장면이 없거나 재지 않았으면 추천 선택지는 보류나 제외다(F-1270).
    ⛔ Gate 2 절 WARN 줄은 질문 전에 재측정(F-1230) — `plan_integrity_check.py --plan-doc` 이 그 절의 미검증 주장 수를 따로 낸다.
 
 4. **⛔ 계획 기록** (항상 — compact recovery 필수 + `/fz-code` Phase 0.4 핸드오프 소스인 `{WORK_DIR}/plan/` 파일):

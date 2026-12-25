@@ -20,6 +20,10 @@
     · 보강 표지 `⊕` 가 남았는가 · Step 제목 id 가 겹치는가(F-315 — 중간본도 단일 최신 상태로 접는다)
     · (WARN) 수치 주장의 출처(F-185) · '0건 · 없다 · 미발견' 주장의 같은 줄 대조값(F-611 · F-726) ·
       위험 표 완화 칸의 '결정 · decided · expected by decision' 주장의 같은 행 결정 출처(F-636)
+    · 경계(E-*) 줄이 말한 현행 동작의 퇴화가 되살리는 줄이나 의도적 제거 근거 없이 남았는가(F-1173) · `## 승인 항목` 절에서 뺀 항목을 알린 자리가 있는가(F-1288 —
+      plan-final 이 '하지 않는 것 · 범위 밖 · 다음 판' 항목을 알린 자리 없이 두면 그 절이나 `승인 항목: 없음 — <사유>` 한 줄이 있어야 한다 · 다른 문서는 WARN)
+    · (WARN) plan-final 이 앞 판(plan-v*)과 파일 목록이 다른데 결정 표 이유 칸의 '모두 · 전부' 문장이 그대로인가(F-1314)
+  `<steps.json> --requirement MD` 는 요구 원문의 제외 문구(제외 · 빼고 · 만)가 가리키는 대상마다 추적표 행이 있는지 본다(F-1338)
   `--work-dir WD` 는 같은 문서 검사를 `WD/discover/*.md` · `WD/plan/*.md` 전부에 돈다(F-801 — 원장 · 집계 절의 개수 문장이 표와
     다섯 번 어긋났다 · 출처 없는 수치 줄 WARN 이 문서마다 나온다). 문서가 0개면 측정 실패(1)다
   ⛔ 재지 못하는 것: 계획이 **요구사항을 충족하는가** · 그 파일이 실제로 존재하는가 ·
@@ -32,13 +36,15 @@ exit: 0=전부 충족 / 1=위반 또는 입력 결함(측정 실패) / 2=사용�
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
-# fz-readers: waived fence — 계획 문서의 수치 주장 · 절을 울타리 밖에서 센다(gate_check 와 같은 계획 문서 규칙 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import glob
 import json
 import os
 import re
+import shutil
 import sys
+
+import fz_readers
 
 VERIFY_REQUIRED = {"command": ("criterion", "command", "expect"), "manual": ("criterion",)}
 # 신규 생성 표기 — 이 표기가 있으면 readScope 포함 검사를 면제하고 note 로만 남긴다.
@@ -311,12 +317,9 @@ def check_doc(text: str, root=None, findings=None) -> tuple:
 def unverified_claims(text: str) -> list:
     """F-185 — 수치 · 건수(`12건`) · 경로 줄(`a.py:30`) 주장 중 같은 줄에 `[verified:` 나 code-context 행 참조가 없는 것 → [(줄, 원문)].
     위반이 아니라 WARN 이다 — 주장마다 출처를 달라는 신호이고, 판정(사실인가)은 Lead · GPT 몫이다. 코드 블록 · 인라인 코드 안 숫자는 주장이 아니다."""
-    out, fence = [], False
-    for i, ln in enumerate(text.split("\n"), 1):
-        if ln.lstrip().startswith("```"):
-            fence = not fence
-            continue
-        if fence or CLAIM_EVIDENCE.search(ln):
+    out = []
+    for i, ln in fz_readers.unfenced_lines(text):
+        if CLAIM_EVIDENCE.search(ln):
             continue
         if COUNT_CLAIM.search(re.sub(r"`[^`]*`", "", ln)) or PATH_LINE_CLAIM.search(ln):
             out.append((i, ln.strip()))
@@ -330,17 +333,14 @@ MD_HEADING = re.compile(r"^(#{1,6})\s")
 def gate2_lines(text: str) -> set:
     """F-1230 — Gate 2 절의 줄 번호. 절 = `## Gate 2` · `### Gate 2` 머리부터 같은 수준(또는 더 높은 수준) 다음 머리 전까지 — 하위 절을 포함한다.
     코드 블록 안 머리는 머리가 아니다. 미검증 주장 WARN 이 이 절에 있으면 사용자 질문(Gate 2 승인)에 재지 않은 수치가 실린다."""
-    out, fence, level = set(), False, 0
-    for i, ln in enumerate(text.split("\n"), 1):
-        if ln.lstrip().startswith("```"):
-            fence = not fence
-        elif not fence:
-            h = MD_HEADING.match(ln)
-            if h and level and len(h.group(1)) <= level:
-                level = 0
-            g = GATE2_HEAD.match(ln)
-            if g:
-                level = len(g.group(1))
+    out, level = set(), 0
+    for i, ln in fz_readers.unfenced_lines(text):
+        h = MD_HEADING.match(ln)
+        if h and level and len(h.group(1)) <= level:
+            level = 0
+        g = GATE2_HEAD.match(ln)
+        if g:
+            level = len(g.group(1))
         if level:
             out.add(i)
     return out
@@ -360,13 +360,8 @@ def gpt_kind_inputs(text: str, kinds=None) -> list:
                 kinds = {k: v["inputs"] for k, v in json.load(fh)["kinds"].items()}
         except (OSError, ValueError, KeyError, TypeError):
             return [(0, "", None)]
-    out, fence = [], False
-    for i, ln in enumerate(text.split("\n"), 1):
-        if ln.lstrip().startswith("```"):
-            fence = not fence
-            continue
-        if fence:
-            continue
+    out = []
+    for i, ln in fz_readers.unfenced_lines(text):
         for m in GPT_KIND_LINE.finditer(ln):
             inp = kinds.get(m.group(1))
             if inp is None or not set(FREEFORM_INPUTS) & set(inp.get("required", []) + inp.get("optional", [])):
@@ -381,24 +376,13 @@ def absence_without_control(text: str) -> list:
 
     - Note: 표지에는 단위가 붙은 양수 적중 수(`3건` · `12파일`)가 있어야 한다. 대조값의 영역(기간 · 언어 · 파일 집합)이 주장과 같은지는 보지 않는다 —
       문장 규칙(`modules/cross-validation.md` § Negative-Result Gate)이 맡는다. 0 이 아닌 과소 집계(F-611)도 이 경고 밖이다."""
-    out, fence = [], False
-    for i, ln in enumerate(text.split("\n"), 1):
-        if ln.lstrip().startswith("```"):
-            fence = not fence
-            continue
-        if fence or CONTROL_VALUE.search(ln):
+    out = []
+    for i, ln in fz_readers.unfenced_lines(text):
+        if CONTROL_VALUE.search(ln):
             continue
         if ABSENCE_CLAIM.search(re.sub(r"`[^`]*`", "", ln)):
             out.append((i, ln.strip()))
     return out
-
-
-def _cells(row: str) -> list:
-    """마크다운 표 행의 칸 — 인라인 코드 안 `|` 와 `\\|` 는 칸 경계가 아니다."""
-    t = re.sub(r"`[^`]*`", lambda m: m.group(0).replace("|", "\0"), row.strip()).replace("\\|", "\0")
-    t = t[1:] if t.startswith("|") else t
-    t = t[:-1] if t.endswith("|") else t
-    return [c.replace("\0", "|").strip() for c in t.split("|")]
 
 
 def decided_without_source(text: str) -> list:
@@ -410,27 +394,156 @@ def decided_without_source(text: str) -> list:
     - Note: 출처는 꼴만 본다 — 문서 · 기록 파일(md · txt · tsv · json · yaml …)의 `파일:줄` 이나 따옴표 인용이 같은 행에 있으면 출처로 센다
       (코드 `파일:줄` 은 세지 않는다). 그 줄 · 인용이 그 결정을 적었는지는 Lead · 사람 몫이다. 한국어 맨 '결정'(사용자 결정 · 결정한다)은
       결정 주장으로 세지 않는다 — 끝난 결정을 맨 낱말로만 적으면 놓친다."""
-    out, fence, col = [], False, None
-    lines = text.split("\n")
+    out, col = [], None
+    lines = fz_readers.outside_fences(text).split("\n")
     for i, ln in enumerate(lines, 1):
-        if ln.lstrip().startswith("```"):
-            fence, col = not fence, None
-            continue
-        if fence or not ln.lstrip().startswith("|"):
+        if not ln.lstrip().startswith("|"):
             col = None                                  # 표가 끝났다 — 다음 표는 머리 행에서 완화 칸을 다시 잡는다
             continue
         if TABLE_SEP.match(ln):
             continue
         if i < len(lines) and TABLE_SEP.match(lines[i]):   # 머리 행(다음 줄이 구분 행)
-            col = next((k for k, h in enumerate(_cells(ln)) if MITIGATION_HEAD.search(h)), None)
+            col = next((k for k, h in enumerate(fz_readers.md_cells(ln)) if MITIGATION_HEAD.search(h)), None)
             continue
-        cells = _cells(ln)
+        cells = fz_readers.md_cells(ln)
         if col is None or col >= len(cells):
             continue
         claim = re.sub(r"`[^`]*`", "", cells[col])
         if DECIDED_CLAIM.search(claim) and not NOT_DECIDED.search(claim) and not DECISION_SOURCE.search(ln):
             out.append((i, ln.strip()))
     return out
+
+
+BOUNDARY_LINE = re.compile(r"^\s*[-*]\s+(?:\*\*)?경계\s+(E-[A-Z]{0,2}\d+)")
+CURRENT_BEHAVIOUR = re.compile(r"현행|기존|지금(?!은 [^.]*미)|옛 ")
+LOST_BEHAVIOUR = re.compile(r"겹친다|겹칠|사라진다|사라짐|없어진다|빠진다|잃는다|덮는다|가려진다|멈춘다|풀린다|걷어|깨진다|(?:더는|더 이상)[^.]*않|못 한다"
+                            r"|(?:뜨|보이|나오|나타나)지 않게|(?:현행|기존)\s[^.은는]{0,20}[이가] (?:뜨|보이|나오|나타나)지 않는다")   # `현행 앱은 … 뜨지 않는다` 는 지금 동작의 서술이다
+RESTORE_WORDS = "되살린다 · 복원 · 유지 · 보존 · 재현 · 피한다 · 지킨다 · 다시 넣는다 · 현행 그대로 · 머리가 `확인:` 인 줄"   # 정본 문서: modules/plan-deep-planning.md 의 F-1173 행
+RESTORED = re.compile(r"^(?!.*(?:다음 판|다음 단계|후속|나중))(?:.*(?:되살|복원|살린|유지|보존|재현|지킨|지켜|피한|피해|다시\s*(?:넣|놓|켜|보이)|그대로(?!\s*(?:둔|두))|(?:현행|기존)[^.]*그대로)"
+                      r"|\s*[-*]\s+(?:\*\*)?확인(?:\*\*)?\s*[:：])")   # 그 id 를 말하기만 한 줄(`참고: E-D3 는 그대로 둔다`)은 되살리는 줄이 아니다
+BOUNDARY_SETTLED = re.compile(r"\[Lead 처분|의도적 제거\s*[—–:-]\s*\S")
+
+
+def lost_behaviour(text: str) -> list:
+    """F-1173 — Step 절의 경계(E-*) 줄이 현행 동작의 제거 · 퇴화를 말하는데, 같은 Step(하위 절까지)의 다른 줄이 그 id 로 되살리는 일을 적지 않았고
+    그 줄에 처분(`[Lead 처분 …]` · `의도적 제거 — 근거`)도 없는 것 → [(줄, id, Step, 원문)]. 메모로만 남은 퇴화는 티켓 · 완료 조건에 닿지 않는다."""
+    out, step, level, block = [], None, 0, []
+
+    def close():
+        for n, eid, ln in [(n, m.group(1), ln) for n, ln in block for m in [BOUNDARY_LINE.match(ln)] if m]:
+            if CURRENT_BEHAVIOUR.search(ln) and LOST_BEHAVIOUR.search(ln) and not BOUNDARY_SETTLED.search(ln) \
+                    and not any(re.search(re.escape(eid) + r"(?!\d)", x) and RESTORED.search(x) for k, x in block if k != n):
+                out.append((n, eid, step, ln.strip()))
+    for n, ln in fz_readers.unfenced_lines(text):
+        h, m = MD_HEADING.match(ln), STEP_HEADING.match(ln)
+        if m or h and len(h.group(1)) <= level:   # Step 안의 하위 제목은 그 Step 이다
+            close()
+            step, level, block = (m.group(1), len(h.group(1)), []) if m else (None, 0, [])
+        elif step:
+            block.append((n, ln))
+    close()
+    return out
+
+
+REASON_HEAD = re.compile(r"이유|근거|까닭")
+ALL_CLAIM = re.compile(r"모두|전부|뿐이|유일|하나도")
+CODE_FILE = re.compile(r"(?<![\w-])[\w+-]+\.(?:swift|py|jsx?|tsx?|sh|mm?|h|cc?|cpp|kts?|java|go|rs|rb|plist|pbxproj|ya?ml|xcconfig|css|html)\b")
+
+
+def stale_reasons(old: str, new: str) -> tuple:
+    """F-1314 — 계획을 고치며 파일이 늘거나 빠졌는데 결정 표의 이유 칸이 옛 '모두 · 전부 · 뿐 · 유일' 문장을 글자 그대로 둔 행 → (는 파일, 빠진 파일, [(줄, 원문)])."""
+    a, b = set(CODE_FILE.findall(old)), set(CODE_FILE.findall(new))
+    kept, out, col, lines = {ln.strip() for ln in old.split("\n")}, [], None, fz_readers.outside_fences(new).split("\n")
+    for i, ln in enumerate(lines, 1):
+        if not ln.lstrip().startswith("|"):
+            col = None
+        elif i < len(lines) and TABLE_SEP.match(lines[i]):
+            col = next((k for k, h in enumerate(fz_readers.md_cells(ln)) if REASON_HEAD.search(h)), None)
+        elif a != b and col is not None and ln.strip() in kept and ALL_CLAIM.search("".join(fz_readers.md_cells(ln)[col:col + 1])):
+            out.append((i, ln.strip()))
+    return sorted(b - a), sorted(a - b), out
+
+
+APPROVED_HEAD = re.compile(r"^#{2,4}\s+승인 항목\b")
+NOTHING_APPROVED = re.compile(r"^\s*(?:[-*]\s+)?승인 항목\s*[:：]\s*없음\s*[—–-]\s*\S", re.M)   # 승인받은 문서 없이 시작한 계획
+LIST_ROW = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+\S")
+DROPPED_HEAD = re.compile(r"^#{2,4}\s+.*(?:하지 않는 것|하지 않는다|범위 밖|다음 판|뺀 것)")
+TOLD_AT = re.compile(r"알림\s*[:：]\s*\S")
+
+
+def _items(lines: list) -> list:
+    """절의 항목(목록 · 번호 · 표 행) → [(줄, 원문, 처분을 읽을 글, 부모 번호 | None)]. 부모 번호는 이 목록의 자리다."""
+    out, stack = [], []
+    for n, ln in lines:
+        m = LIST_ROW.match(ln)
+        if m:
+            depth = len(m.group(1).expandtabs(4))
+            stack = [s for s in stack if s[0] < depth]
+            out.append((n, ln.strip(), ln, stack[-1][1] if stack else None))
+            stack.append((depth, len(out) - 1))
+    for _, rows in fz_readers.md_tables(lines):
+        for n, c in rows:                          # 처분 칸은 `S3` · `뺌` 으로 시작하는 첫 칸부터다 — 앞의 번호 칸은 항목이다
+            at = next((i for i, x in enumerate(c) if i and re.match(r"(?:→\s*)?(?:S\d|뺌)", x)), 1)
+            out.append((n, " | ".join(c), "→ " + " ".join(c[at:]), None))
+    return out
+
+
+def untold_drops(text: str) -> tuple:
+    """F-1288 — (위반, 알리지 않은 뺀 항목). `## 승인 항목` 절의 줄은 `- <항목> → S3` 이나 `- <항목> → 뺌 — 알림: <적은 자리>` 다(표 행은 항목 뒤 칸 · 하위 항목은
+    부모의 처분을 따른다). 그 절도 `승인 항목: 없음 — <사유>` 줄도 없으면 '하지 않는 것 · 범위 밖 · 다음 판' 절의 항목 가운데 알린 자리가 없는 것을 낸다."""
+    lines, secs, cur, level = fz_readers.unfenced_lines(text), {"ok": [], "drop": []}, None, 0
+    for n, ln in lines:
+        h = MD_HEADING.match(ln)
+        if cur == "ok" and h and len(h.group(1)) > level:
+            continue                               # 승인 항목 절 안의 `### 뺀 것` 도 승인 항목이다
+        kind = "ok" if APPROVED_HEAD.match(ln) else "drop" if DROPPED_HEAD.match(ln) else None
+        if h and (kind or len(h.group(1)) <= level):
+            cur, level = kind, len(h.group(1)) if kind else 0
+        elif cur:
+            secs[cur].append((n, ln))
+    settled = lambda t: re.search(r"→\s*S\d", t) or ("→" in t and "뺌" in t.split("→")[-1] and TOLD_AT.search(t))   # noqa: E731
+    bad, items = [], _items(secs["ok"])
+    parents, done = {p for *_, p in items}, []
+    for i, (n, ln, said, up) in enumerate(items):
+        done.append(bool(settled(said)) or up is not None and done[up])
+        if not done[i] and i not in parents:
+            bad.append(f"승인 항목 줄 {n}: 알린 자리 없음 — `→ S<번호>` 나 `→ 뺌 — 알림: <승인 질문 · 진행 보고 자리>` 를 적는다(F-1288): {ln[:80]}")
+    has = any(APPROVED_HEAD.match(ln) for _, ln in lines) or NOTHING_APPROVED.search(fz_readers.outside_fences(text))
+    return bad, [] if has else [(n, ln) for n, ln, _, up in _items(secs["drop"]) if up is None and not TOLD_AT.search(ln)]
+
+
+EXCLUDE = re.compile(r"([^()（）|:：.。\n]{1,60}?)\s*(?:은|는|을|를)?\s*(?:제외|빼고)(?![가-힣]*(?:하지|되지))(?![가-힣]*\s*\d+\s*(?:자|글자|줄|바이트|단어|개|건))")   # `공백 제외 200자` · `공백을 제외한 200자` 는 세는 법이지 대상이 아니다
+ONLY = re.compile(r"대상\s*[:：]\s*([^()（）|.\n]{1,40}?)만(?![가-힣])")
+is_name = lambda t: len(t) <= 20 and len(t.split()) <= 3   # noqa: E731 — 더 긴 글은 문장이다. 추적표에서 글자로 찾을 수 없어 판정하지 않고 알린다
+
+
+def excluded_targets(requirement: str) -> list:
+    """요구 원문의 제외 문구(`대상: A만 (B · C 제외)` · `B 는 빼고`)가 가리키는 대상 → [(줄, 대상)]. 같은 줄에 제외가 있으면 '만' 은 세지 않는다(같은 말의 뒷면이다)."""
+    out = []
+    for n, ln in enumerate(requirement.split("\n"), 1):
+        hits = EXCLUDE.findall(ln) or ONLY.findall(ln)
+        out += [(n, t) for h in hits for t in (re.sub(r"^[\W_]+|(?:에서|에는|에선|에게)?[\W_]*$", "", x) for x in re.split(r"\s*[·,/、]\s*|\s+및\s+", h)) if t]
+    return out
+
+
+def run_requirement(path: str, req: str) -> int:
+    """F-1338 — 요구 원문의 제외 대상마다 추적표(rtm)에 그 이름이 든 행이 있는가. 파일을 못 읽으면 2."""
+    try:
+        doc, text = json.load(open(path, encoding="utf-8")), open(req, encoding="utf-8").read()
+    except (OSError, ValueError) as exc:
+        print(f"UNRUN: {type(exc).__name__}: {exc}")
+        return 2
+    plan = doc.get("plan") if isinstance(doc, dict) and isinstance(doc.get("plan"), dict) else doc
+    rtm = [json.dumps(r, ensure_ascii=False) for r in (plan.get("rtm") or [])] if isinstance(plan, dict) else []
+    found = excluded_targets(text)
+    for n, t in [x for x in found if not is_name(x[1])]:
+        print(f"  WARN 요구 {n}줄의 제외 문구는 대상 이름을 가르지 못해 판정하지 않았다: '{t}' — 추적표에 그 대상의 행이 있는지 눈으로 본다(F-1338)")
+    found = [x for x in found if is_name(x[1])]
+    miss = [(n, t) for n, t in found if not any(t in r for r in rtm)]
+    for n, t in miss:
+        print(f"  VIOLATION 요구 {n}줄의 제외 대상 '{t}' 이 추적표에 행으로 없다 — 대상마다 한 행을 두고, 구현이 그 문구와 다르면 이탈 이유와 결정한 사람을 적는다(modules/rtm.md · F-1338)")
+    print(f"requirement-exclusions: 대상 {len(found)} · 행 없음 {len(miss)}")
+    return 1 if miss else 0
 
 
 def run_doc(path: str, root=None, findings=None, quiet: bool = False) -> int:
@@ -442,7 +555,33 @@ def run_doc(path: str, root=None, findings=None, quiet: bool = False) -> int:
             print(f"FAIL: plan 문서를 읽을 수 없다: {path} ({type(exc).__name__})")
         return 1
     v, notes = check_doc(text, root, findings)
+    v += [f"줄 {n}: 경계 {eid} 가 현행 동작의 퇴화를 말하는데 {step} 의 수정 지시 · 확인에 {eid} 를 되살리는 줄이 없다 — 되살리면 그 동작이 지금 앱에 나타나는 장면(사진 · 좌표)과 함께 적고(받는 말: {RESTORE_WORDS}), "
+          f"아니면 그 줄에 `의도적 제거 — <근거>` 를 단다(F-1173): {ln[:80]}" for n, eid, step, ln in lost_behaviour(text)]
+    drops, untold = untold_drops(text)
+    v += drops
+    if untold and os.path.basename(path) == "plan-final.md":   # 확정본 — 빠진 근거는 경고가 아니다
+        v.append(f"뺀 항목 {len(untold)}줄(줄 {[n for n, _ in untold][:5]})에 알린 자리가 없고 `## 승인 항목` 절도 없다 — 승인받은 문서가 있으면 항목마다 "
+                 "`- <항목> → S<번호>` 나 `→ 뺌 — 알림: <자리>`, 없으면 `승인 항목: 없음 — <사유>` 한 줄을 적는다(F-1288)")
+    here, older = glob.escape(os.path.dirname(path) or "."), []
+    if os.path.basename(path) == "plan-final.md":   # 앞 판 = 마감을 통과한 판의 사본(stage_close 가 남긴다) 중 마지막 · 없으면 손으로 나눠 쓴 판 모두
+        closed = [p for p in glob.glob(os.path.join(here, "closed", "plan-v*.md")) if re.search(r"plan-v\d+\.md$", p)]
+        older = [max(closed, key=lambda p: int(re.search(r"(\d+)\.md$", p)[1]))] if closed else sorted(glob.glob(os.path.join(here, "plan-v*.md")))
     if not quiet:
+        for n, ln in untold:
+            print(f"  WARN 알린 자리 없음 줄 {n}: {ln[:100]} — 승인받은 항목이면 `## 승인 항목` 에 `→ 뺌 — 알림: <자리>` 로 적는다(F-1288)")
+        seen = {}
+        if not older and os.path.basename(path) == "plan-final.md":
+            print("  낡은 근거 미측정 — 견줄 앞 판이 없다(첫 마감이면 정상 · F-1314)")
+        for p in older:
+            old = _lines_of(p)
+            if old is None:
+                notes.append(f"앞 판 {os.path.basename(p)} 을 못 읽어 낡은 근거를 대조하지 못했다(통과가 아니다 · F-1314)")
+                continue
+            more, less, rows = stale_reasons("\n".join(old), text)
+            for n, ln in rows:
+                seen.setdefault(n, (ln, os.path.basename(p), more, less))
+        for n, (ln, name, more, less) in sorted(seen.items()):
+            print(f"  WARN 낡은 근거 줄 {n}: {ln[:110]} — {name} 뒤 는 파일 {' · '.join(more[:4]) or '없음'} · 빠진 파일 {' · '.join(less[:4]) or '없음'} 에 이 문장을 다시 대 본다(F-1314)")
         for n in notes:
             print(f"  ⚠️ {n}")
         claims = unverified_claims(text)
@@ -704,6 +843,100 @@ def self_test(fixture_dir: str) -> int:
         else:
             fails.append(f"{cell} — 경고 {got} rc={rc_doc}")
             print(f"FAIL {cell}: 경고 {got} rc={rc_doc}")
+    # S9 — 계획 문서의 네 검사: 퇴화 경계 · 알리지 않은 뺌 · 파일이 바뀐 뒤 낡은 이유 · 제외 대상의 추적표 행
+    def lines_of(fn, *a):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = fn(*a)
+        return rc, buf.getvalue()
+
+    import tempfile
+    step = "#### S4 앱 배선\n\n- 확인: 네 조합의 최종 프레임\n- 수정 지시: 물리 쪽을 넘긴다{add}\n- 경계 E-D3: 현행 바는 카메라 자리를 피해 칸을 놓는다. 새 바는 아래 24 고정이라 카메라와 겹친다{mark}\n- 경계 E-D4: 창이 넓으면 새 값을 쓴다\n"
+    ok_items = "## 승인 항목\n\n- 검사기를 넓힌다 → S3\n- 문서를 고친다 → 뺌 — 알림: 승인 질문 2번\n"
+    with tempfile.TemporaryDirectory() as d:
+        def doc_of(body, name="plan-x.md"):
+            q = os.path.join(d, name)
+            with open(q, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            return q
+        got = [lines_of(run_doc, doc_of(step.format(add=a, mark=m))) for a, m in (("", ""), (" · E-D3 카메라 회피를 되살린다(장면 shot-1.png)", ""), ("", " 의도적 제거 — 27.1 전용 화면에서만 나온다"), ("", " 의도적 제거 — "))]
+        s9 = [("f1173-lost-behaviour-needs-step-or-reason", [r for r, _ in got] == [1, 0, 0, 1] and "E-D3" in got[0][1] and "S4" in got[0][1] and "E-D4" not in got[0][1], got)]
+        t = lambda add="", mark="": step.format(add=add, mark=mark)   # noqa: E731
+        lost = "- 경계 E-D3: 현행 이동이 사라진다\n"
+        got = {k: lines_of(run_doc, doc_of(b))[0] for k, b in {
+            "sub-heading": "### S3 배선\n\n#### 경계\n\n" + lost, "bash-comment": "### S3 배선\n\n```bash\n# 빌드\nmake\n```\n\n" + lost, "mention": t(" ") + "- 참고: E-D3 는 다음 판에서 본다\n",
+            "deferred": t(" ") + "- 확인: E-D3 는 다음 판에서 확인한다\n", "no-longer": "### S3 배선\n\n- 경계 E-1: 현행 앱은 더는 부르지 않는다\n",
+            "left-as-is": t(" ") + "- 참고: E-D3 는 그대로 둔다\n", "asked-only": t(" ") + "- 참고: E-D3 는 디자이너에게 확인한다\n",
+            "not-shown": "### S3 배선\n\n- 경계 E-1: 기존 토스트가 뜨지 않는다\n", "becomes-hidden": "### S3 배선\n\n- 경계 E-1: 기존 토스트가 보이지 않게 된다\n"}.items()}
+        fine = {k: lines_of(run_doc, doc_of(b))[0] for k, b in {
+            "next-section": "### S3 배선\n\n- 수정 지시: 넘긴다\n\n### 위험\n\n" + lost, "fenced": "### S3 배선\n\n```\n" + lost + "```\n", "negative-current": "### S3 배선\n\n- 경계 E-1: 현행 앱은 로그인 없이 부르지 않는다. 새 코드도 같다\n",
+            "avoids": t(" · E-D3 카메라 자리를 피해 칸을 놓는다(장면 shot-1.png)"), "puts-back": t(" · E-D3 회피를 다시 넣는다"), "check-line": t(" ") + "- 확인: E-D3 를 장면 shot-1.png 로 본다\n",
+            "keeps-current": t(" · E-D3 현행 계산을 그대로 둔다"), "current-is-hidden": "### S3 배선\n\n- 경계 E-1: 현행 앱은 로그아웃 때 배너가 뜨지 않는다. 새 코드도 같다\n",
+            "sub-heading-restores": "### S3 배선\n\n" + lost + "\n#### 확인\n\n- E-D3 이동을 유지한다(장면 shot-2.png)\n"}.items()}
+        s9.append(("f1173-sub-heading-fence-and-mention", set(got.values()) == {1} and set(fine.values()) == {0}, (got, fine)))
+        got = [lines_of(run_doc, doc_of(b)) for b in (ok_items, ok_items.replace(" — 알림: 승인 질문 2번", ""), ok_items.replace(" → S3", ""), "## 6. 하지 않는 것\n\n- 기존 검사기를 넓혀 재발을 막는다\n- 문서 정리 — 알림: 진행 보고\n")]
+        s9.append(("f1288-dropped-approved-item-needs-told-at", [r for r, _ in got] == [0, 1, 1, 0] and "WARN 알린 자리 없음 줄 3" in got[3][1] and got[3][1].count("알린 자리 없음") == 1, got))
+        head = "## 승인 항목\n\n"
+        got = {k: lines_of(run_doc, doc_of(b))[1].count("VIOLATION") for k, b in {
+            "indented": head + "- 묶음\n  - 검사기를 넓힌다 → S3\n  - 문서를 고친다\n", "numbered": head + "1. 검사기를 넓힌다\n", "sub-heading": head + "### 검사\n\n- 검사기를 넓힌다\n",
+            "table": head + "| 항목 | 처분 |\n|---|---|\n| 검사기 | S3 |\n| 문서 | 뺌 |\n", "dropped-inside": head + "### 반영\n\n- 검사기 → S3\n\n### 뺀 것\n\n- 문서를 고친다\n",
+            "after-dropped": head + "### 하지 않는 것\n\n- 검사기 → 뺌 — 알림: 승인 질문\n\n### 2차 반영\n\n- 문서를 고친다\n"}.items()}
+        fine = {k: lines_of(run_doc, doc_of(b))[1].count("VIOLATION") for k, b in {
+            "children-follow-parent": head + "- 검사기를 넓힌다 → S3\n  - 셀을 더한다\n", "group-of-settled": head + "- 묶음\n  - 검사기 → S3\n", "table": head + "| 항목 | 처분 |\n|---|---|\n| 검사기 | S3 |\n| 문서 | 뺌 — 알림: 승인 질문 |\n",
+            "numbered-table": head + "| # | 항목 | 처분 | 자리 |\n|---|---|---|---|\n| 1 | 검사기 | S3 | |\n| 2 | 문서 | 뺌 | 알림: 승인 질문 |\n",
+            "next-section": head + "- 검사기 → S3\n\n## 위험\n\n- 느리다\n"}.items()}
+        kids = lines_of(run_doc, doc_of("## 하지 않는 것\n\n- 묶음\n  - 기존 검사기를 넓힌다\n"))[1].count("알린 자리 없음 줄")   # 하위 항목은 부모 한 줄로 센다
+        s9.append(("f1288-every-item-shape", set(got.values()) == {1} and set(fine.values()) == {0} and kids == 1, (got, fine, kids)))
+        drops_ = "## 하지 않는 것\n\n- 기존 검사기를 넓힌다\n"
+        got = {k: lines_of(run_doc, doc_of(b, f))[0] for k, (b, f) in {
+            "final-untold": (drops_, "plan-final.md"), "fenced-head": ("```\n## 승인 항목\n```\n\n" + drops_, "plan-final.md"), "bare-none": ("승인 항목: 없음\n\n" + drops_, "plan-final.md"),
+            "draft": (drops_, "plan-x.md"), "declared-none": ("승인 항목: 없음 — 승인받은 문서 없이 시작했다\n\n" + drops_, "plan-final.md"), "told": (drops_.replace("넓힌다", "넓힌다 — 알림: 진행 보고"), "plan-final.md")}.items()}
+        s9.append(("f1288-final-plan-needs-approved-items", list(got.values()) == [1, 1, 1, 0, 0, 0], got))
+        table = "| 결정 | 채택 | 이유 |\n|---|---|---|\n| 통로 | 앱 메서드 | 부르는 곳이 모두 앱 타깃이다 |\n| 관찰 | 하나 | 주인이 있다 |\n\n파일: `App.swift`{more}\n"
+        doc_of(table.format(more=""), "plan-v1.md")
+        got = [lines_of(run_doc, doc_of(table.format(more=m).replace(*r), "plan-final.md"))[1].count("낡은 근거")
+               for m, r in ((" · `HomeFeed.swift`", ("\0", "")), ("", ("\0", "")), (" · `HomeFeed.swift`", ("모두 앱 타깃이다", "모두 앱과 홈 패키지다")))]
+        s9.append(("f1314-reason-outlives-file-change", got == [1, 0, 0], got))
+        os.makedirs(os.path.join(d, "closed"))
+        wide = table.format(more=" · `HomeFeed.swift`")
+        for n, body in ((2, table.format(more="")), (10, wide)):   # 번호로 고른다 — 글자 순이면 v2 가 마지막이다
+            with open(os.path.join(d, "closed", f"plan-v{n}.md"), "w", encoding="utf-8") as fh:
+                fh.write(body)
+        got = [lines_of(run_doc, doc_of(b, "plan-final.md"))[1].count("낡은 근거") for b in (wide, table.format(more=""))]
+        shutil.rmtree(os.path.join(d, "closed"))
+        os.rename(os.path.join(d, "plan-v1.md"), os.path.join(d, "kept"))
+        none = [lines_of(run_doc, doc_of(wide, f))[1].count("낡은 근거 미측정") for f in ("plan-final.md", "plan-x.md")]
+        os.rename(os.path.join(d, "kept"), os.path.join(d, "plan-v1.md"))
+        s9.append(("f1314-last-closed-plan · nothing-to-compare-is-said", got == [0, 1] and none == [1, 0], (got, none)))
+        fenced = lines_of(run_doc, doc_of("파일: `App.swift` · `HomeFeed.swift`\n\n```\n" + table.format(more="") + "```\n", "plan-final.md"))[1].count("낡은 근거")
+        with open(os.path.join(d, "plan-v2.md"), "wb") as fh:
+            fh.write(b"\xff\xfe")
+        unread = lines_of(run_doc, doc_of(table.format(more=""), "plan-final.md"))[1]
+        os.unlink(os.path.join(d, "plan-v2.md"))
+        s9.append(("f1314-fenced-table · unreadable-old-plan-is-said", fenced == 0 and "plan-v2.md 을 못 읽어" in unread, (fenced, unread)))
+        got = [t for _, t in excluded_targets("태블릿에서는 제외한다\n공백 제외 200자 이내\n공백을 제외한 200자\n공백 제외하고 200자 이내\n> 대상: 모바일만（폴더블 제외）\n")]
+        with open(os.path.join(d, "steps.json"), "w", encoding="utf-8") as fh:
+            json.dump({"steps": [], "rtm": []}, fh)
+        long_ = lines_of(run_requirement, os.path.join(d, "steps.json"), doc_of("화면이 바뀌는 동안 새로 들어온 알림은 제외\n가이드를 잘 보고 뺄 것은 빼고\n", "req.md"))
+        s9.append(("f1338-particle-count-and-long-targets", got == ["태블릿", "폴더블"] and long_[0] == 0 and long_[1].count("판정하지 않았다") == 2, (got, long_)))
+        req = doc_of("> 대상: 모바일만 (태블릿 · 폴더블 제외)\n> 다크 모드는 빼고 만든다\n> 이 줄은 제외하지 않는다\n", "req.md")
+        rows = [{"reqId": "R1", "requirement": "폴더블은 그대로"}, {"reqId": "R2", "requirement": "다크 모드 변경 없음"}]
+        got = []
+        for extra in ([], [{"reqId": "R3", "requirement": "태블릿 제외 — 폭 기준으로 가름 · 결정: 사용자"}]):
+            with open(os.path.join(d, "steps.json"), "w", encoding="utf-8") as fh:
+                json.dump({"steps": [], "rtm": rows + extra}, fh, ensure_ascii=False)
+            got.append(lines_of(run_requirement, os.path.join(d, "steps.json"), req))
+        only = [t for _, t in excluded_targets("대상: 모바일만\n")]
+        s9.append(("f1338-excluded-target-needs-row", [r for r, _ in got] == [1, 0] and got[0][1].count("VIOLATION") == 1 and "'태블릿'" in got[0][1] and "대상 3" in got[0][1]
+                   and only == ["모바일"] and lines_of(run_requirement, os.path.join(d, "none.json"), req)[0] == 2, (got, only)))
+    for cell, ok, seen_ in s9:
+        if ok:
+            passed += 1
+            if listing:
+                print(f"PASS {cell}")
+        else:
+            fails.append(cell)
+            print(f"FAIL {cell}: {str(seen_)[:600]}")
     # F-801 — --work-dir 는 discover/*.md · plan/*.md 둘 다 돈다(출처 없는 개수 줄 WARN 이 두 폴더 문서에서 나온다) · 문서 0개는 1
     import tempfile
     with tempfile.TemporaryDirectory() as wd:
@@ -744,6 +977,7 @@ def main() -> int:
     ap.add_argument("--plan-doc", metavar="MD", help="plan 마크다운(plan-v{N} · plan-final) 검사 — 인용 · finding 근거 · 단일 최신 상태")
     ap.add_argument("--root", help="--plan-doc 의 `경로:줄` 인용을 대조할 저장소 루트")
     ap.add_argument("--findings-dir", help="--plan-doc 의 finding 포인터를 대조할 레지스트리 entries/")
+    ap.add_argument("--requirement", metavar="MD", help="요구 원문 — 제외 문구의 대상마다 추적표에 행이 있는지 본다(target 과 함께 · F-1338)")
     ap.add_argument("--work-dir", metavar="WD", help="WD/discover/*.md · WD/plan/*.md 전부에 --plan-doc 검사(F-801)")
     args = ap.parse_args()
     if args.self_test:
@@ -755,7 +989,8 @@ def main() -> int:
     if not args.target:
         ap.print_help()
         return 2
-    return run_one(args.target)
+    rc = run_one(args.target)
+    return max(rc, run_requirement(args.target, args.requirement)) if args.requirement else rc
 
 
 if __name__ == "__main__":

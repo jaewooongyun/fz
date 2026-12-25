@@ -38,6 +38,7 @@ Phase 1 산출물의 "구조화된 계획 출력"에 RTM 테이블을 필수 포
 - discover의 정제된 요구사항이 있으면 1:1 매핑
 - 하나의 요구사항이 여러 Step에 걸칠 수 있음
 - 검증 방법: 빌드, 테스트, Grep, 시각 확인 등 구체적 명시
+- 요구 원문의 제외 문구(제외 · 빼고 · 만)는 대상마다 한 행이다. 구현이 그 문구와 다르게 가면 그 행에 이탈 이유와 결정한 사람을 적는다. 요구 원문 파일이 있으면 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" {WORK_DIR}/plan/steps.json --requirement {요구 원문 파일}` 로 빠진 대상을 뽑는다(F-1338)
 
 ### fz-code (갱신)
 
