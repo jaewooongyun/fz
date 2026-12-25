@@ -141,8 +141,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.69.0
+## What's New — v0.70.0
 
-light · full · TEAM 구분을 없앴다. 어떤 작업이든 Claude 하나가 만들고, 만들지 않은 쪽(GPT 또는 새 Claude)이 한 번 검토한다. 여러 에이전트를 돌리는 깊은 실행은 `/fz-discover` · `/fz-search` · `/fz-peer-review` 에서 `--deep` 을 적을 때만 한다. 옛 인자를 적으면 없어졌다고 알리고 같은 방식으로 진행한다.
+되풀이되던 실수를 도구가 직접 잡는다. fz-guard 는 반드시 실패할 셸 명령을 첫 호출에서 막고 고친 꼴을 보여 준다. 피어 리뷰에서는 Claude 가 코드를 먼저 본 뒤에야 팀원 스레드를 연다. 완료 게이트 · 계획 · 탐색 기록 · 리뷰 검사기는 잰 근거가 없는 통과와 단정을 걸러 낸다. 옛 판에서 만든 피어 리뷰는 다시 그릴 때 거부될 수 있다.
 
-→ [릴리즈 노트](docs/releases/v0.69.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.70.0.md) · [CHANGELOG](CHANGELOG.md)
