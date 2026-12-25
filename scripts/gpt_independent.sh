@@ -21,7 +21,7 @@
 #   역할 · 스키마 · spawn 문장 · frame 은 이 런처가 정하지 않는다 — resolver(`gpt_kinds.py launcher-policy`)가 레지스트리에서 답한다(R-06).
 #             정문 경유면 정문이 넘긴 kind 라벨(FZ_GPT_CALL_LABEL)로, 직접 호출이면 모드의 기본 kind 로 묻는다 — argv 는 그대로다
 #   gpt_independent.sh cleanup --iso D   --keep-iso 로 남긴 격리 폴더 · 그 상태 파일을 지운다(resume 교차 뒤 · iso 가 만든 폴더도 — gpt_iso.py cleanup:
-#             이름 fz-gpt-iso.XXXXXX · gpt-home/ · 부모가 지금 TMPDIR 일 때만)
+#             이름 fz-gpt-iso.XXXXXX · gpt-home/ · 부모가 지금 TMPDIR 일 때만). 부르지 못한 채 남은 폴더는 48시간 뒤 다음 격리 준비가 치운다
 #   gpt_independent.sh iso [--repo D] [--deny D]...   격리 폴더만 만든다 — 런처 밖에서 래퍼를 부르는 쪽(재녹화 러너
 #             tests/fixtures/gpt/sprint-contract-format/run.sh --live)이 같은 격리를 쓴다(격리 config 를 쓰는 코드는 make_iso 한 벌).
 #             --repo · --deny 는 메인 경로와 같은 뜻이다. 만들기 전에 메인 경로와 같은 순서의 GPT 미사용 게이트(CLI 없음 ·
@@ -45,6 +45,8 @@
 # 산출(out-dir): <arm>-<run-id>.json (스키마 출력) · .md (사람용) · .audit.json · .rollouts/ (세션 로그 사본) · .contaminated (오염 시) · .json.session(세션 ID — 감사 sessionFile · --keep-iso 면 감사 iso · resume 입력)
 #   감사 inputRefs = 격리 입력 폴더를 가리킨 rollout 명령 수(관측치 — 전체 열람 증명이 아니다) · rollout 이 없으면 "unknown"(추적 불가 · F-595)
 #   ⛔ 시작할 때 같은 stem 의 옛 산출을 지우고 감사를 'running'(exit null)으로 먼저 쓴다 — 중간에 멈춘 run 의 산출은 병합 · 차이표가 거부한다
+#   실패로 끝나면 감사에 "exit": <종료 코드> · "note": "INDEPENDENT-FAIL(N): …" 이 남는다(그 뒤의 칸은 그대로). 남지 않는 것 = 감사를 쓰기 전의 실패(사용법 10 ·
+#   같은 --out 동시 실행 10 · 정책 해석 10 · 11 · --out-dir 생성 11)와 시그널로 죽은 실행(exit null) · cleanup · iso 하위 명령
 # stderr: 래퍼의 적용값 줄 'GPT-CHOICE model=<값> (출처) effort=<값> (출처)' 을 그대로 한 줄 옮긴다(래퍼가 그 줄 전에 멈추면 없다)
 # exit: 0=성공 · 10=사용법 · 같은 --out 동시 실행 · 11=사전조건(격리 폴더 자리 ${TMPDIR:-/tmp} 가 실제 홈 ~/.claude 아래인 경우(F-509) · 그 실경로가 --repo 와 같은 경우 포함 — GPT 호출 전) · 12~14=래퍼 측정 실패 그대로(14 는 6축 후검사도)
 #       15=오염 — 금지 입력 · 격리 미적용 · rollout 감사 적중 · 16=시간 초과(프로세스 그룹째 종료) · 17=planner 가 status=rejected
@@ -61,7 +63,26 @@ PLUGIN_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 #   ⛔ 범용 이름(payload.json · *-result.json)은 여기 넣지 않는다 — 저장소 파일에 흔하다. 직접 입력에만 따로 댄다(GUARD)
 FZ_ART_NAMES='code-context\.md|plan-v[0-9][^/]*\.md|plan-final[^/]*\.md|workflow-result[^/]*\.json|review-report\.md|pr-comments\.md|self-review\.md|triage\.md|render-preview\.json'
 
-die() { echo "INDEPENDENT-FAIL($1): $2" >&2; exit "$1"; }
+AUDIT=""   # 이번 실행의 감사 파일 — 잠금을 쥐고 'running' 을 먼저 쓴 뒤에만 찬다(잠금 충돌이 남의 감사를 덮지 않게)
+# 실패 줄은 stderr 와 감사(exit · note)에 같은 글자로 남는다 — 리뷰 기록 검사가 그 줄을 감사와 대조해 받는다(F-1244)
+die() {
+  echo "INDEPENDENT-FAIL($1): $2" >&2
+  if [ -n "$AUDIT" ]; then
+    python3 - "$AUDIT" "$1" "INDEPENDENT-FAIL($1): $2" <<'PY' || echo "감사 기록 실패: $AUDIT" >&2
+import json, os, sys
+path, code, line = sys.argv[1], int(sys.argv[2]), sys.argv[3].split("\n", 1)[0]
+try:
+    audit = json.load(open(path, encoding="utf-8"))
+except (OSError, ValueError):
+    audit = {}
+audit.update(exit=code, note=line)
+with open(path + ".part", "w", encoding="utf-8", errors="backslashreplace") as fh:
+    json.dump(audit, fh, ensure_ascii=False)
+os.replace(path + ".part", path)
+PY
+  fi
+  exit "$1"
+}
 need() { [ "$1" -ge 2 ] || die 10 "$2 는 값이 필요하다"; }
 
 MODE="${1:-}"; shift || true
@@ -345,22 +366,6 @@ if [ -n "$OFF_WHY" ]; then
   exit 18
 fi
 
-# ── 사전 게이트: 격리 폴더 자리(⛔ exit 11) — gate_iso_place(위 · iso 하위 명령과 같은 한 벌)
-#    ⛔ GPT 미사용 사전 게이트(18) 뒤다 — GPT 를 쓰지 않는 세션은 여기까지 오지 않는다(18 이 11 을 이긴다 · tests/fixtures/gpt/off).
-REAL_HOME="$(cd "${HOME:?HOME 미설정}" && pwd -P)"
-gate_iso_place
-
-# ── 사전 게이트: 입력 실재 · 금지 입력(⛔ exit 15 — gate_inputs(위 · iso 하위 명령과 같은 한 벌))
-for f in "$REQ" "$SC" "$RULES" "$DIFF" "$META"; do [ -z "$f" ] || [ -s "$f" ] || die 11 "입력 파일 없음/빈 파일: $f"; done
-for d in "$BASE_DIR" "$HEAD_DIR" "$REPO" "${SNAPS[@]+"${SNAPS[@]}"}" "${DENIES[@]+"${DENIES[@]}"}"; do [ -z "$d" ] || [ -d "$d" ] || die 11 "입력 폴더 없음: $d"; done
-gate_inputs "$REQ" "$SC" "$RULES" "$DIFF" "$META" -- "$BASE_DIR" "$HEAD_DIR" "${SNAPS[@]+"${SNAPS[@]}"}" -- "$REPO"
-# ⛔ --rules-index 는 원문 색인이다 — 규칙 레코드(Claude 의 해석)를 넘기면 GPT 가 그 해석을 원문으로 알고 받아쓴다(독립 붕괴 · 리뷰 C:C-1)
-if [ -n "$RULES" ] && python3 -c 'import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(0 if isinstance(d, dict) and "rules" in d and "sections" not in d else 1)' "$RULES" 2>/dev/null; then
-  die 11 "--rules-index 에 규칙 레코드(rules · axes — Claude 가 해석한 통과본)를 넘겼다. 지침 원문 색인(extract_project_rules.py 의 files · sections)을 넘긴다"
-fi
-
 # ── 같은 --out 동시 실행 거부 (mkdir 는 원자적이다)
 mkdir -p "$OUT_DIR" || die 11 "--out-dir 생성 실패: $OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"
@@ -377,8 +382,26 @@ trap cleanup EXIT
 
 # ── 같은 stem 의 옛 산출 정리 + 감사 선기록 — 다시 돌린 run 이 옛 `.contaminated` 로 거부되거나, 옛 성공 감사가 새 미감사 출력을 보증하지 않게.
 #    ⛔ 지울 파일은 명시 목록이다(글롭 금지). 감사는 'running'(exit null)으로 먼저 쓰고 끝에 덮는다 — 중간에 멈춘 run 은 병합 · 차이표가 거부한다
+#    ⛔ 아래 사전 게이트(11 · 15)보다 먼저다 — 입력에서 막힌 실행도 자기 종료 코드와 실패 줄을 감사에 남긴다(die)
 clear_stem
-printf '{"exit": null, "note": "running — 감사가 끝나기 전에 런처가 멈췄다(중단 · 시그널 · 감사 실패). 결과가 아니다"}\n' > "$OUT_DIR/$BASE_NAME.audit.json"
+printf '{"exit": null, "note": "running — 감사가 끝나기 전에 런처가 멈췄다(중단 · 시그널). 결과가 아니다"}\n' > "$OUT_DIR/$BASE_NAME.audit.json"
+AUDIT="$OUT_DIR/$BASE_NAME.audit.json"
+
+# ── 사전 게이트: 격리 폴더 자리(⛔ exit 11) — gate_iso_place(위 · iso 하위 명령과 같은 한 벌)
+#    ⛔ GPT 미사용 사전 게이트(18) 뒤다 — GPT 를 쓰지 않는 세션은 여기까지 오지 않는다(18 이 11 을 이긴다 · tests/fixtures/gpt/off).
+REAL_HOME="$(cd "${HOME:?HOME 미설정}" && pwd -P)"
+gate_iso_place
+
+# ── 사전 게이트: 입력 실재 · 금지 입력(⛔ exit 15 — gate_inputs(위 · iso 하위 명령과 같은 한 벌))
+for f in "$REQ" "$SC" "$RULES" "$DIFF" "$META"; do [ -z "$f" ] || [ -s "$f" ] || die 11 "입력 파일 없음/빈 파일: $f"; done
+for d in "$BASE_DIR" "$HEAD_DIR" "$REPO" "${SNAPS[@]+"${SNAPS[@]}"}" "${DENIES[@]+"${DENIES[@]}"}"; do [ -z "$d" ] || [ -d "$d" ] || die 11 "입력 폴더 없음: $d"; done
+gate_inputs "$REQ" "$SC" "$RULES" "$DIFF" "$META" -- "$BASE_DIR" "$HEAD_DIR" "${SNAPS[@]+"${SNAPS[@]}"}" -- "$REPO"
+# ⛔ --rules-index 는 원문 색인이다 — 규칙 레코드(Claude 의 해석)를 넘기면 GPT 가 그 해석을 원문으로 알고 받아쓴다(독립 붕괴 · 리뷰 C:C-1)
+if [ -n "$RULES" ] && python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(0 if isinstance(d, dict) and "rules" in d and "sections" not in d else 1)' "$RULES" 2>/dev/null; then
+  die 11 "--rules-index 에 규칙 레코드(rules · axes — Claude 가 해석한 통과본)를 넘겼다. 지침 원문 색인(extract_project_rules.py 의 files · sections)을 넘긴다"
+fi
 
 # ── 입력 · 격리 폴더 — 입력을 먼저 모은 폴더(STAGE)에 둔다. --repo 가 없으면 그 폴더를 make_iso 가 w/ 로 복제한다(cwd = 입력 · 저장소 보고 R2).
 #    --repo 가 있으면 cwd 는 저장소 사본이고 입력은 격리 io/input 으로 map(홈 꼴 → 자리표시)해 옮긴 뒤 송신 전 검사(preflight --kind input)로 본다 —
@@ -457,7 +480,9 @@ CHOICE_DIR="${FZ_GPT_CHOICE_DIR:-$REAL_HOME/.fz/gpt-choice}"   # ⛔ 같은 이�
 #    ⛔ 상대 경로여도 절대 경로로 바꾸지 않고 그대로 넘긴다 — get 이 exit 5('선택 없음' · config)로 처리하는 것이 계약이다(set 도 거부한다).
 #       런처가 자기 cwd 로 풀면 격리 팔만 규칙을 조용히 다시 해석해 다른 폴더를 읽는다. 세션 id(CLAUDE_CODE_SESSION_ID — 선택 파일 이름)는 env 가 그대로 물려준다
 # SCHEMA 는 위 정책(resolver)이 정했다
-perl -e 'setpgrp(0, 0); exec @ARGV' env HOME="$ISO/home" CODEX_HOME="$ISO/gpt-home" FZ_GPT_ISO_STATE="$ISO_STATE" FZ_TELEMETRY_DIR="$TEL" FZ_GPT_CHOICE_DIR="$CHOICE_DIR" \
+FZ_PYTHON3="$(python3 -c 'import sys; print(sys.executable)')"   # ⛔ HOME 을 바꾸기 전에 해석기를 절대 경로로 고정한다(F-1261 — 래퍼가 python3 이름으로 쓴다)
+[ -x "$FZ_PYTHON3" ] || die 11 "python3 해석기 실경로를 구하지 못했다"
+perl -e 'setpgrp(0, 0); exec @ARGV' env HOME="$ISO/home" CODEX_HOME="$ISO/gpt-home" FZ_PYTHON3="$FZ_PYTHON3" FZ_GPT_ISO_STATE="$ISO_STATE" FZ_TELEMETRY_DIR="$TEL" FZ_GPT_CHOICE_DIR="$CHOICE_DIR" \
   bash "$SCRIPT_DIR/gpt-exec.sh" exec --cd "$CD" --out "$OUT" --prompt-file "$ISO/prompt.txt" --schema "$SCHEMA" \
   ${CHOICE_ARGS[@]+"${CHOICE_ARGS[@]}"} --gpt-skill "$ROLE" --inject-skill "$ISO/gpt-home/skills/fz-$ROLE/SKILL.md" --config-permissions \
   > "$OUT_DIR/$BASE_NAME.wrapper.log" 2>&1 &
@@ -476,6 +501,7 @@ TIMED_OUT=0; [ -f "$ISO/.timed-out" ] && TIMED_OUT=1
 #    ⛔ 리다이렉션 순서 — 찾은 줄은 stderr(>&2)로 보내고, 그 뒤의 2>/dev/null 은 grep 자신의 오류만 버린다
 grep -m1 '^GPT-CHOICE ' "$OUT_DIR/$BASE_NAME.wrapper.log" >&2 2>/dev/null
 grep -m1 '^GPT-OFF: ' "$OUT_DIR/$BASE_NAME.wrapper.log" >&2 2>/dev/null   # 래퍼가 GPT 미사용(18)으로 끝났으면 그 사유 줄도 옮긴다
+grep -m1 '^GATE-FAIL(' "$OUT_DIR/$BASE_NAME.wrapper.log" >&2 2>/dev/null   # 래퍼가 멈춘 원인 줄 — 요약의 '래퍼 exit N' 만으로는 원인이 보이지 않는다
 
 # ── 감사 · 후검사 · 렌더 — rollout 은 세션 폴더의 jsonl **전부**(격리 config `[agents] enabled = false` 가 spawn 도구를 끈다 —
 #    R-G2 실 CLI exec · resume 프로브 `multi_agent_version: disabled` · F-436. 감사는 그래도 spawn 수를 센다)
@@ -1049,7 +1075,7 @@ sys.exit(code)
 PY
 ARC=$?
 # ⛔ 감사 블록이 예외로 죽으면(파이썬 exit 1) 감사는 'running' 그대로다 — 결과가 아니므로 사전조건 실패로 끝낸다(10~17 밖의 코드는 Lead 규칙이 못 본다)
-if [ "$ARC" -ne 0 ] && grep -q '"exit": null' "$OUT_DIR/$BASE_NAME.audit.json" 2>/dev/null; then
-  die 11 "감사 블록 실패(exit $ARC) — 감사는 running 으로 남는다(병합 · 차이표가 거부한다)"
+if [ "$ARC" -ne 0 ] && grep -q '"exit": null' "$AUDIT" 2>/dev/null; then
+  die 11 "감사 블록 실패(exit $ARC) — 결과가 아니다(병합 · 차이표가 거부한다)"
 fi
 exit "$ARC"

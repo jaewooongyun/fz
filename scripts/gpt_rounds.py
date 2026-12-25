@@ -471,7 +471,18 @@ def open_grant(k: dict):
     return next((g for g in k.get("grants") or [] if g.get("seq") not in used), None)
 
 
-def plan_reservation(k: dict, slot: str, manifest, recall: bool, out_real):
+def replan_ask(k: dict, last, digest):
+    """F-1238 — 독립 플랜 예산이 앞 계획에 쓰였는데 요구 원문이 그때와 다르다(방향을 바꾼 새 계획일 수 있다) → 사용자에게 물을 문안. 아니면 None.
+    상한을 스스로 열지 않는다 — 요구 파일을 고치는 것만으로 열리면 상한이 없는 것과 같다. 여는 것은 사용자 답(grant)이다."""
+    prior = (last or {}).get("prompt_digest")
+    if k["family"] != "independent" or prior in (None, digest):   # 끝난 슬롯이 없거나 옛 원장이라 앞 원문을 모르면 '다르다' 고 말하지 않는다
+        return None
+    return ("GPT-ROUNDS-ASK: 요구 원문이 앞 독립 플랜 때와 다르다 — 승인 물음에 이 질문을 싣는다: \"방향을 바꾼 새 계획입니다. 이 작업 폴더의 GPT 독립 플랜 예산은 "
+            "앞 계획에 썼습니다. 새 계획용으로 한 번 더 띄울까요?\" · 허락하면 `gpt_rounds.py grant --kind independent-plan --artifact "
+            f"{k['artifact']} --reason \"<사용자 답 인용>\"` 뒤 같은 호출을 다시 한다")
+
+
+def plan_reservation(k: dict, slot: str, manifest, recall: bool, out_real, digest=None):
     """→ (라운드, None, 허용 seq | None) 또는 (None, 거부 dict{reason, detail[, prior_out, keep_out]}, None). 원장 잠금 안에서만 부른다."""
     live = [s for s in k["slots"] if s.get("state") in LIVE]
     done = [s for s in k["slots"] if s.get("slot") == slot and s.get("state") == "completed"]
@@ -502,7 +513,7 @@ def plan_reservation(k: dict, slot: str, manifest, recall: bool, out_real):
         if grant:               # 사용자 허용 1회 — 라운드 하나를 더 연다(F-831)
             return latest + 1, None, grant.get("seq")
         prior = last.get("out") if last else None      # 마지막 판정 = 미해결 보고의 근거 — 같은 --out 이면 정문이 지우지 않는다
-        return None, {"reason": "budget-exhausted", "prior_out": prior, "keep_out": bool(out_real) and out_real == prior,
+        return None, {"reason": "budget-exhausted", "ask": replan_ask(k, last, digest), "prior_out": prior, "keep_out": bool(out_real) and out_real == prior,
                       "detail": f"누적 {cap} 라운드를 다 썼다 — 미해결로 보고한다(통과 아님) · 마지막 판정 {prior or '없음'} · "
                                 "사용자가 한 번 더 허용하면 `gpt_rounds.py grant` 로 남긴 뒤 다시 부른다"}, None
     return latest + 1, None, None
@@ -559,14 +570,15 @@ def cmd_reserve(args, call, env) -> int:
     ledger, pid, wd = ledger_location(args.work_dir, env)
     manifest, note = manifest_of(kind, pairs, env, ledger)      # 잠금 밖 — git 명령이 원장 잠금을 쥐지 않게
     owner = args.owner_pid if args.owner_pid is not None else os.getppid()
-    # 프롬프트 내용 지문 — verify-gates 검증 기록이 응답과 한 호출의 짝인지 이 칸으로 대조한다(F-971) · 못 읽으면 None
-    prompt_digest = verdict_digest(next((v for key, v in pairs if key == "prompt-file" and v), None))
+    # 프롬프트 내용 지문 — verify-gates 검증 기록이 응답과 한 호출의 짝인지 이 칸으로 대조한다(F-971) · independent-plan 은 요구 원문 지문이다
+    #   (F-1238 — 새 계획인지 가른다) · 못 읽으면 None
+    prompt_digest = verdict_digest(next((v for key, v in pairs if key in ("prompt-file", "requirement") and v), None))
     sid, last_round, cap_total = "", False, FAMILY_CAP[family]
     with locked(ledger):
         data, created = load_or_new(ledger)
         recover_orphans(data)
         name, k = key_of(data, artifact, family)
-        rnd, refusal, grant = plan_reservation(k, slot, manifest, recall, out_real)
+        rnd, refusal, grant = plan_reservation(k, slot, manifest, recall, out_real, prompt_digest)
         if refusal:
             k["refusals"].append({"seq": next_seq(data), "kind": kind, "reason": refusal["reason"], "manifest": manifest,
                                   "at": run_metrics.now_iso()})
@@ -592,6 +604,8 @@ def cmd_reserve(args, call, env) -> int:
             print("ROUND-KEEP-OUT=1")
         print(f"GPT-ROUNDS: {refusal['reason']} — {name} {kind}: {refusal['detail']} · 원장 {ledger} · "
               "정본 modules/cross-validation.md § 재검증 라운드 상한", file=sys.stderr)
+        if refusal.get("ask"):
+            print(refusal["ask"], file=sys.stderr)
         return REFUSED
     print(f"ROUND-LEDGER={ledger}")
     print(f"ROUND-SLOT={sid}")
@@ -981,6 +995,39 @@ def self_test() -> int:
                   and s_rc == 0 and key.get("unresolved") is True and key.get("rounds_used") == 1)
             return ok, f"first={first[:2]} second={second[:2]} third=rc{third[0]} status=rc{s_rc} key={key}"
 
+        def c_replan_ask():
+            root, env = world("replan")
+            r1, r2 = write(root, "req1.md", "요구 1"), write(root, "req2.md", "방향을 바꾼 요구")
+
+            def ind(req, run_id, code="code"):
+                return ["independent-plan", "--requirement", req, "--repo", str(root / code), "--arm", "gpt", "--run-id", run_id,
+                        "--out-dir", str(root / "out" / run_id)]
+
+            def asks(r):
+                return [ln for ln in r[3].splitlines() if ln.startswith("GPT-ROUNDS-ASK: ")]
+            (root / "code2").mkdir()
+            first = run(env, ind(r1, "a"))
+            new = run(env, ind(r2, "b"))                     # 요구 원문이 바뀐 재계획 — 질문 문안이 있다
+            same = run(env, ind(r1, "c", "code2"))           # 요구는 같고 저장소만 다르다 — 묻지 않는다
+            ver = [run(env, vcall(root, "verify", write(root, f"p{n}.md", f"계획 {n}"), f"v{n}")) for n in range(4)]   # 다른 계열의 소진도 묻지 않는다
+            g_rc, _, _ = cli(env, "grant", "--kind", "independent-plan", "--artifact", "plan", "--reason", "네 새 계획으로 한 번 더")
+            opened = run(env, ind(r2, "d"))
+            led = root / "wd" / LEDGER_FILE                  # 앞 원문을 모르는 거부 둘 — 옛 정문이 남긴 끝난 슬롯(digest 없음) · 끝난 슬롯 없이 예약만
+            keep = led.read_text(encoding="utf-8")
+            unknown = []
+            for state in ("completed", "reserved"):
+                data = json.loads(keep)
+                for s in data["keys"]["plan/independent"]["slots"]:
+                    s.pop("prompt_digest", None) if state == "completed" else s.update(state=state, owner_pid=os.getpid(), host=socket.gethostname())
+                led.write_text(json.dumps(data), encoding="utf-8")
+                r = run(env, ind(r1, "u-" + state, "code2"))
+                unknown.append((r[0], r[2].get("ROUND-REFUSED"), len(asks(r))))
+            ok = (first[:2] == (0, "1") and new[0] == REFUSED and new[2].get("ROUND-REFUSED") == "budget-exhausted" and len(asks(new)) == 1
+                  and "띄울까요" in asks(new)[0] and "grant --kind independent-plan --artifact plan" in asks(new)[0]
+                  and same[0] == REFUSED and not asks(same) and ver[-1][0] == REFUSED and not asks(ver[-1])
+                  and g_rc == 0 and opened[:2] == (0, "2") and unknown == [(REFUSED, "budget-exhausted", 0)] * 2)
+            return ok, f"unknown={unknown} first={first[:2]} new=rc{new[0]}/{len(asks(new))} same=rc{same[0]}/{len(asks(same))} verify=rc{ver[-1][0]}/{len(asks(ver[-1]))} opened={opened[:2]}"
+
         def c_lock_reserve():
             root, env = world("lock")
             for n in (1, 2):
@@ -1207,6 +1254,7 @@ def self_test() -> int:
                         f"plan={str(pk)[:120]} add={str(ak)[:160]}")
 
         for name, fn in (("cap-3", c_cap3), ("addendum", c_addendum), ("same-input-stop", c_same_input), ("budget-exhausted", c_budget),
+                         ("f1238-replan-asks-grant", c_replan_ask),
                          ("lock-reserve", c_lock_reserve), ("orphan-recovery", c_orphan),
                          ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
                          ("grant-extra-round", c_grant), ("anchor-warn", c_anchor), ("last-round-note", c_last_round),

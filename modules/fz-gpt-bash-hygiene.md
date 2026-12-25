@@ -205,6 +205,7 @@ GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-
 | 1 | `gpt` 종료코드 == 0 | **12** | 측정 실패 |
 | 2 | `-o` 파일 존재 + 비어있지 않음 | **13** | 측정 실패 |
 | 3 | `--schema` 지정 시 **스키마 계약** 충족 (`scripts/validate-gpt-output.py`) | **14** | 측정 실패 |
+| 3 | kind `check` 의 본문에 판정 신호가 있음 (`scripts/check_verdict.py` — 스키마 없는 자유 서식) | **14** | 판정 미실행(stdout `GATE-UNRUN`) — `--out` 은 남는다. 다시 부르지 않고 본문을 읽고 판정한다 |
 | 4 | **cwd 오염 없음** — 호출 전후 `git status --porcelain` 동일 | 경고 | 위임 프로세스가 대상 repo에 파일을 남겼다 |
 
 ⛔ **게이트 4의 근거**: 격리가 없던 때 팀 레포를 `--cd`로 준 호출이 산출물 17개를 그 안에 남긴 실측이 있다(gitignore 미적용). 지금 CLI 는 저장소 사본에서 쓰기 권한 없이 돈다 — 게이트 4 는 그 격리가 회귀로 풀렸을 때를 호출자가 잡는 확인이다.
@@ -218,7 +219,7 @@ AFTER="$(git -C "$CD" status --porcelain 2>/dev/null)"
 
 ⛔ 게이트 3은 **문법이 아니라 계약**을 본다 — required·type·enum·`additionalProperties`·`$ref`를 재귀 검사한다. 1차 구현은 `json.load` 성공만 봐서 **`{}` 가 `GATE-PASS issues=0` 으로 통과**했다(감사 ISSUE-013). ⛔ `jsonschema` 부재(실측)로 표준 라이브러리 부분집합 구현 — 미지원 키워드(oneOf/allOf/pattern 등)는 검사하지 않고 통과시키며 그 범위를 스크립트 docstring에 명시한다.
 
-- 통과 시 `GATE-PASS json_ok issues=N verdict=V` (또는 `text_ok bytes=N`)를 **stdout에 출력**한다 — 호출자가 결과 유효성을 눈으로 확인할 수 있다
+- 통과 시 `GATE-PASS json_ok issues=N verdict=V` (스키마가 없으면 `text_ok bytes=N` — kind `check` 는 판정 신호가 있을 때만)를 **stdout에 출력**한다 — 호출자가 결과 유효성을 눈으로 확인할 수 있다
 - ⛔ **exit 10~14는 전부 측정 실패다** — "이슈 0건"·"승인"으로 해석 금지. 실패 시 `${OUT}.stream.log`를 Read
 - ⛔ **exit 18 은 측정 실패가 아니다** — GPT 미사용(세션 선택 off · `--model off` · GPT CLI 없음)이라 래퍼가 CLI 를 부르지 않았다. 사후 게이트까지 가지 않고 stderr 머리가 `GPT-OFF:` 다. 그 단계를 건너뛰고 `[GPT 미사용 — 사유]` 를 남긴다(정본 `modules/gpt-strategy.md` § GPT 미사용)
 - ⛔ `GPT-CALL-FAIL(10): 같은 --out 이 이미 실행 중이다(또는 이전 실행의 잠금이 남았다)` 인데 같은 `--out` 의 다른 실행이 없으면 앞선 정문이 trap 없이 끝난 것이다(SIGKILL 등) — 그 실행의 GPT CLI 프로세스가 남지 않았는지 확인한 뒤 메시지의 `<OUT>.lock` 폴더를 `rmdir` 한다

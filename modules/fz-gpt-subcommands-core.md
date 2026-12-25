@@ -215,7 +215,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION
 | `pass` | 지적 0건 — 지적이 없다는 문장이 있다 | 다음 단계 진행 |
 | `warn` | `[P2]` · `[P3]` 또는 minor · suggestion 지적 1건+ · fail 신호 0건 | 사용자 보고 + 진행 옵션 |
 | `fail` | `[P0]` · `[P1]` 또는 critical · major 지적 1건+ | 차단, 사용자 결정 필수 |
-| `unrun` | 파일 없음 · 빈 파일 · 판정 신호가 없는 본문 | 본문을 읽고 판정한다 — 지적 0 으로 읽지 않는다 |
+| `unrun` | 파일 없음 · 빈 파일 · 판정 신호가 없는 본문 | 정문 `check` 는 본문을 남기고 `GATE-UNRUN` · exit 14 로 끝난다 — 본문을 읽고 판정한다. 지적 0 으로 읽지 않는다 |
 
 **판정**: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_verdict.py" "$REVIEW_FILE"` 가 stdout 한 줄로 위 넷 중 하나를 낸다. 손 grep 으로 대신하지 않는다 — check 는 리뷰 모드 자유 서식이라 지적 머리가 `- [P2] 제목 — 경로:줄` 꼴이고 `severity` 낱말이 없다. severity 낱말만 보던 옛 grep 은 지적 6건이 든 출력을 pass 로 읽었다(F-581).
 

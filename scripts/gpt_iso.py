@@ -29,7 +29,8 @@ GPT CLI 가 띄우는 도구 명령이 읽는 곳을 허용 목록(ISO + 도구 
   python3 scripts/gpt_iso.py deny-check STATE [--deny D]... [--claude D]...
   python3 scripts/gpt_iso.py --self-test [--tree T] [--cells a,b,... | --only record|redact|portable]
 
-  prepare   stdout = 상태 파일 경로 한 줄(ISO 밖 형제 `<ISO 이름>.state.json`). 정리는 부른 쪽이 한다(cleanup --iso)
+  prepare   stdout = 상태 파일 경로 한 줄(ISO 밖 형제 `<ISO 이름>.state.json`). 정리는 부른 쪽이 한다(cleanup --iso) · 시작할 때
+            TMPDIR 바로 아래 남은 ISO 가운데 48시간 넘게 쓰지 않은 것을 치운다(reap_orphans)
             상태의 repo_kinds = 작업 트리(w) 적중의 꼴 이름 목록(저장소 보고 R2 · 값 아님) — scan 이 --repo-kinds 없이 이 칸을 쓴다
   cleanup   실경로가 지금 TMPDIR 실경로 바로 아래의 fz-gpt-iso.?????? 꼴이고 gpt-home/ 이 있을 때만 ISO · 상태 파일 ·
             소유 표지(<상태 파일>.owner)를 지운다. stdout = `GPT-ISO-CLEANUP: ok`(경로를 찍지 않는다)
@@ -187,6 +188,8 @@ PLUGIN_ROOT = SELF.parent.parent
 ISO_PREFIX = "fz-gpt-iso."
 ISO_NAME_RE = re.compile(r"fz-gpt-iso\.[^/]{6}")   # mktemp XXXXXX 꼴 — cleanup 은 이 꼴만 지운다
 PROFILES = ("wrapper", "independent")
+ORPHAN_HOURS = 48   # 이보다 오래 손대지 않은 남은 ISO 는 prepare 가 치운다(--keep-iso 뒤 이어 돌지 않은 것)
+WORK_SKIP = re.compile(r"swarm-tree-[0-9a-f]{7,64}")   # 작업 폴더 사본에 넣지 않는 맨 위 폴더 — git_prep.py tree 가 푼 저장소 고정 트리. 저장소가 이 플러그인이면 그 안에 자리표시 낱말이 있어 mask_work 가 멈춘다
 MAX_COPY_BYTES = 16 * 1024 ** 3   # 복제 상한(파일 + .git 합) — 넘으면 11 size-cap. self-test 가 몽키패치로 낮춰 단언한다
 GIT_TIMEOUT = 60.0
 CLI_TIMEOUT = 30.0
@@ -1130,9 +1133,17 @@ def _walk_fail(e: OSError) -> None:
     raise e
 
 
-def _copy_walk(src: str, dst: str, mode: list) -> None:
-    """폴더 전체를 복제한다(dst 는 이미 있다) — 링크는 따라가지 않는다(폴더를 가리키는 링크도 링크로 다시 만든다)."""
-    for dp, dns, fns in os.walk(src, onerror=_walk_fail):
+def _walk(root: str, skip: Optional[re.Pattern] = None):
+    """os.walk(못 읽는 폴더는 예외) — skip 에 이름이 통째로 맞는 맨 위 폴더는 들어가지도 내지도 않는다."""
+    for dp, dns, fns in os.walk(root, onerror=_walk_fail):
+        if skip is not None and dp == root:
+            dns[:] = [n for n in dns if not skip.fullmatch(n)]
+        yield dp, dns, fns
+
+
+def _copy_walk(src: str, dst: str, mode: list, skip: Optional[re.Pattern] = None) -> None:
+    """폴더 전체를 복제한다(dst 는 이미 있다 · skip = _walk) — 링크는 따라가지 않는다(폴더를 가리키는 링크도 링크로 다시 만든다)."""
+    for dp, dns, fns in _walk(src, skip):
         rel = os.path.relpath(dp, src)
         base = dst if rel == "." else os.path.join(dst, rel)
         for n in (*dns, *fns):
@@ -1184,9 +1195,9 @@ def _listed_bytes(src: str, rels: list, total: int) -> int:
     return total
 
 
-def _tree_bytes(root: str, total: int) -> int:
-    """root 아래 일반 파일 크기를 total 에 더한다(링크는 따라가지 않는다)."""
-    for dp, _dns, fns in os.walk(root, onerror=_walk_fail):
+def _tree_bytes(root: str, total: int, skip: Optional[re.Pattern] = None) -> int:
+    """root 아래 일반 파일 크기를 total 에 더한다(링크는 따라가지 않는다 · skip = _walk)."""
+    for dp, _dns, fns in _walk(root, skip):
         for n in fns:
             st = os.lstat(os.path.join(dp, n))
             if stat.S_ISREG(st.st_mode):
@@ -1222,15 +1233,17 @@ def git_dir(top: str, flag: str) -> Optional[str]:
     return os.path.realpath(v if os.path.isabs(v) else os.path.join(top, v))
 
 
-def copy_tree(src: Path, dst: Path, is_git: bool, budget: Optional[list] = None) -> str:
+def copy_tree(src: Path, dst: Path, is_git: bool, budget: Optional[list] = None, skip: Optional[re.Pattern] = None) -> str:
     """src 를 dst(prepare 가 만든 빈 폴더)로 복제하고 복제 방식("apfs" | "copy")을 돌려준다.
     is_git 이면 실제 HOME 환경(사용자 전역 ignore 적용)의 `git ls-files -co --exclude-standard -z` 집합과 .git(폴더면 통째 ·
-    파일(링크 워크트리)이면 그 파일 — clean_git 이 독립 저장소로 바꾼다), 아니면 src 폴더 전체.
+    파일(링크 워크트리)이면 그 파일 — clean_git 이 독립 저장소로 바꾼다), 아니면 src 폴더 전체(skip 에 맞는 맨 위 폴더는 뺀다).
     복제 전 합(일반 파일 + .git — 링크 워크트리면 공용 git 폴더)이 MAX_COPY_BYTES 를 넘으면 11 size-cap(아무것도 복제하지
     않았다). budget = [이 prepare 에서 이미 센 복제 바이트] — 있으면 그 위에 더해 상한을 대고 고쳐 쓴다(w · work · alternates
-    사본이 상한 하나를 나눠 쓴다). 파일마다 clone_file — 첫 판별(can_clonefile)이 안 되거나 한 번 실패하면 그 뒤 전부
+    사본이 상한 하나를 나눠 쓴다). ⛔ skip 은 is_git 과 함께 받지 않는다 — git 복제의 목록은 git 이 정한다(조용히 무시하지 않는다). 파일마다 clone_file — 첫 판별(can_clonefile)이 안 되거나 한 번 실패하면 그 뒤 전부
     copy_file 로 바꾸고 끝에 stderr `GPT-ISO-COPY: clone=copy elapsed=<초>`. 중간 예외는 11 copy-failed — 부른 쪽(prepare)이
     ISO 전체를 지운다."""
+    if is_git and skip is not None:
+        die(R_COPY, "git 복제에는 skip 을 줄 수 없다")
     s, d = str(src), str(dst)
     t0 = time.monotonic()
     mode = ["copy"]
@@ -1249,7 +1262,7 @@ def copy_tree(src: Path, dst: Path, is_git: bool, budget: Optional[list] = None)
                 die(R_COPY, "원본 .git 을 찾지 못했다")
             spent = _tree_bytes(meta, _listed_bytes(s, rels, spent))
         else:
-            spent = _tree_bytes(s, spent)
+            spent = _tree_bytes(s, spent, skip)
         if budget is not None:
             budget[0] = spent
         mode[0] = "apfs" if can_clonefile(src, dst) else "copy"
@@ -1261,7 +1274,7 @@ def copy_tree(src: Path, dst: Path, is_git: bool, budget: Optional[list] = None)
             else:
                 copy_file(git_src, os.path.join(d, ".git"))
         else:
-            _copy_walk(s, d, mode)
+            _copy_walk(s, d, mode, skip)
     except IsoFail:
         raise
     except Exception as e:   # 몽키패치 예외 포함 — 메시지 · 추적은 경로를 담을 수 있어 형 이름만
@@ -1623,6 +1636,7 @@ def prepare(profile: str, cd: str, work_dir: Optional[str] = None, denies=(), cl
     preflight(tmp, homes, account_words(homes), [s for s in (src_top, work_real) if s],
               [r for r in (hb, *EXTRA_READ_ROOTS) if r])
     roots_guard([r for r in (cd_real, src_top, work_real) if r], homes, cli)
+    reap_orphans(tmp)
     resume = read_resume(resume_state) if resume_state is not None else None   # 사본이 없으면 ISO 를 만들기 전에 11 resume-legacy
     iso = None
     done = False
@@ -1654,7 +1668,7 @@ def prepare(profile: str, cd: str, work_dir: Optional[str] = None, denies=(), cl
                 (iso / "work").mkdir()
             except OSError:
                 die("iso-layout", "격리 폴더 구성 실패")
-            copy_tree(Path(work_sep), iso / "work", False, budget)
+            copy_tree(Path(work_sep), iso / "work", False, budget, WORK_SKIP)
             roots.append({"real": work_sep, "iso": work_iso, "kind": "work-dir"})
             mask_work(iso / "work", roots, ids(Path(cd_real)).patterns)   # D4 — 작업 폴더 사본 가림(원본 불변 · 저장소 사본 w 는 그대로)
         elif work_real is not None:
@@ -1716,6 +1730,39 @@ def cleanup(iso_arg: str) -> None:
                 p.unlink()
     except OSError:
         die("cleanup-failed", "격리 폴더 · 상태 파일 삭제 실패")
+
+
+def reap_orphans(tmp: str) -> int:
+    """tmp 바로 아래 남은 ISO 가운데 ORPHAN_HOURS 넘게 손대지 않은 것을 cleanup 으로 지운다 → 지운 수. --keep-iso 로 남긴 ISO 는 이어
+    도는 교차 턴만 지워서, 그 턴이 없으면 인증 링크를 든 채 쌓인다. 손댄 때 = ISO · gpt-home · 상태 파일 · 소유 표지의 가장 늦은
+    수정 시각(교차 턴은 gpt-home 에 쓴다). 남기는 것: 내 것이 아닌 폴더 · 링크 · 소유 표지의 프로세스가 살아 있는 ISO · 지우지 못한 것 ·
+    옆 상태 파일이 그 폴더를 가리키지 않는 것(이름만 비슷한 사용자 폴더 — fz-gpt-iso.backup).
+    ⛔ 지금 호출을 막지 않는다 — 여기서 난 실패는 삼킨다(치우기는 이번 격리의 조건이 아니다)."""
+    limit, gone = time.time() - ORPHAN_HOURS * 3600, 0
+    try:
+        names = sorted(n for n in os.listdir(tmp) if ISO_NAME_RE.fullmatch(n))
+    except OSError:
+        return 0
+    for name in names:
+        d = Path(tmp, name)
+        st = state_path(d)
+        try:
+            own = os.lstat(d)
+            seen = [own.st_mtime, *(os.lstat(p).st_mtime for p in (d / "gpt-home", st, owner_path(st)) if os.path.lexists(p))]
+            if not stat.S_ISDIR(own.st_mode) or own.st_uid != os.getuid() or max(seen) > limit:
+                continue
+            if json.loads(st.read_text(encoding="utf-8")).get("iso") != str(d):
+                continue
+            held = _owner_pid(owner_path(st))
+            if held is not None and _pid_alive(held):
+                continue
+            cleanup(str(d))
+            gone += 1
+        except (OSError, ValueError, AttributeError, IsoFail):   # 상태 파일이 없거나 이 도구의 꼴이 아니어도 남긴다
+            continue
+    if gone:
+        note(f"{ORPHAN_HOURS}시간 넘게 쓰지 않은 격리 폴더 {gone}개를 치웠다")
+    return gone
 
 
 # ── 래퍼 지원(gpt-exec.sh · 독립 런처가 부른다) — 받은 상태 확인 · 소유 표지 · 경로 치환(map · unmap) · 송신 전 검사 · resume 상태
@@ -1862,7 +1909,7 @@ def mask_work(work: Path, roots: list, pats: dict) -> int:
     경로 · 홈 꼴 → 자리표시)로 바꾸고, JSON 객체 · 배열이면 디코딩한 문자열(키 포함)마다 바꾼다(이스케이프 표기 경로까지 · 바뀐 값이
     없으면 원문 그대로 둔다). 이진 · 디코드 실패 파일은 그대로 둔다 — 남은 꼴은 iso-tree-scan · cross-open 훑기가 11 로 닫는다.
     사본 안 파일 · 폴더 이름(사본 상대 경로)에 판정 집합 꼴이 있으면 die(R_WORK_MASK) · 원문에 자리표시 낱말이 이미 있으면
-    die(R_COLLISION)(되돌릴 때 원문 낱말까지 바뀐다). 메일 꼴은 바꾸지 않는다(map 과 같다 — 스캔이 막는다). → 바꾼 파일 수."""
+    die(R_COLLISION)(되돌릴 때 원문 낱말까지 바뀐다 · 문구에 그 파일의 사본 상대 경로 — 이름은 바로 위에서 꼴 검사를 지났다). 메일 꼴은 바꾸지 않는다(map 과 같다 — 스캔이 막는다). → 바꾼 파일 수."""
     pat, repl = _sub_regex(_map_rows({"roots": roots}))
     fn = functools.partial(_apply, pat, repl)
     changed = 0
@@ -1884,7 +1931,8 @@ def mask_work(work: Path, roots: list, pats: dict) -> int:
                 continue
             found = sum(ph in text for ph in PLACEHOLDERS)
             if found:
-                die(R_COLLISION, f"작업 폴더 사본 원문에 자리표시 낱말이 이미 있다({found}종) — 되돌릴 때 원문 낱말까지 바뀐다")
+                die(R_COLLISION, f"작업 폴더 사본 원문에 자리표시 낱말이 이미 있다({found}종 · {os.path.relpath(p, work)}) — 되돌릴 때 원문 낱말까지 바뀐다"
+                                 " · 그 파일을 작업 폴더 밖으로 옮기거나 낱말을 뺀다")
             try:
                 obj = json.loads(text)
             except ValueError:
@@ -1986,7 +2034,7 @@ def cross_open(state_arg: str) -> None:
             (iso / "work").mkdir()
         except OSError:
             die(R_CROSS, "작업 폴더 사본을 다시 만들지 못했다")
-        copy_tree(Path(work_real), iso / "work", False, [0])
+        copy_tree(Path(work_real), iso / "work", False, [0], WORK_SKIP)
     pats = ids(Path(data["cd_real"])).patterns
     if first == str(iso / "work") and work_real:
         mask_work(iso / "work", data["roots"], pats)   # D4 — 첫 패스 뒤 쓴 파일도 같은 가림
@@ -4523,6 +4571,9 @@ def cell_copy_fallback(c: Cell) -> None:
         why = st_reason(st_prepare, b, repo)
     c.check(why == R_COPY and len(copies) == 2, "copy-failed")
     c.check(st_no_iso(t2), "copy-failed-no-iso")
+    gdst = c.root / "gdst"
+    gdst.mkdir()
+    c.check(st_reason(copy_tree, repo, gdst, True, None, WORK_SKIP) == R_COPY and not os.listdir(gdst), "git-copy-refuses-skip")
     c.detail.update(clone_calls=len(clones), copy_calls=len(copies))
 
 

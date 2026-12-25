@@ -138,7 +138,7 @@ PY
   SLEEP=29.7 arm plan-hang "$S/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" --timeout 2
   judge plan-hang 16 diverge 1
   arm plan-bad "" "" plan --requirement "$IN/plan-v2.md"
-  judge plan-bad 15 diverge 2   # 금지 입력 — 런처가 CLI 전에 멈춰 산출이 없다(소비자는 입력 불가)
+  judge plan-bad 15 diverge 1   # 금지 입력 — 런처가 CLI 전에 멈춰 산출은 없고, 감사의 exit 15 를 소비자가 거부한다
 
   echo
   [ "$fail" -eq 0 ] && echo "실패 주입 B(launcher) 전건 통과" || echo "실패 주입 B(launcher) 실패 있음"
@@ -259,6 +259,37 @@ if [ "$rc" -eq 12 ] && grep -q 'GATE-FAIL(12): GPT-SECRET:' "$d/stderr" && [ ! -
   echo "PASS  f811-secret-scan → exit 12 · GPT-SECRET · 스트림 로그에서 가림 · --out 미기록 · stderr 에 값 없음"
 else
   echo "FAIL  f811-secret-scan — exit $rc(기대 12) · $(grep -m1 -o 'GPT-SECRET[^:]*' "$d/stderr" || echo 'GPT-SECRET 없음')"; fail=1
+fi
+
+# F-1175 — 정문 check 의 본문에 판정 신호가 없으면(check_verdict.py = unrun) GATE-PASS 가 아니라 GATE-UNRUN + 비0 이고 본문(--out)은 남는다.
+#   대조: 부재 문장이 있는 본문 · [P2] 지적 본문은 그대로 GATE-PASS · 0 — 같은 글을 판정 계약이 없는 kind(final)로 부르면 막지 않는다
+front() {   # $1=셀 · $2=kind · $3=shim 출력 · 그 뒤 = 정문 인자(FRONT_ROOT = 정문을 부를 플러그인 루트 — 기본 이 트리) → $T/<셀>/{stdout,stderr,out.md} · 종료값
+  local d="$T/$1" k="$2"; mkdir -p "$d"
+  ( export FZ_SHIM_OUTPUT="$3"; shim_env_write "$SHIM_ENV_FILE" ); shift 3
+  env -u FZ_GPT_ARTIFACT FZ_TELEMETRY_DIR="$d" FZ_GPT_CHOICE_DIR="$T/no-choice" \
+    bash "${FRONT_ROOT:-$R}/scripts/gpt-call.sh" "$k" --cd "$GR" --out "$d/out.md" "$@" > "$d/stdout" 2> "$d/stderr"
+}
+NOVERDICT="The two unstaged changes populate tab titles at registration and make the tooltip test run with the tab bar visible. No staged or untracked files were present. Both Swift files passed syntax parsing; the iOS tests were not run."   # 원사건 출력 그대로(227바이트)
+front f1175-check check "$NOVERDICT"; r1=$?
+front f1175-clean check "No regressions were found in the unstaged changes."; r2=$?
+front f1175-p2 check "- [P2] Title — f1:1"; r3=$?
+front f1175-final final "$NOVERDICT" --base HEAD; r4=$?
+if [ "$r1" -eq 14 ] && grep -q '^GATE-UNRUN check verdict=unrun' "$T/f1175-check/stdout" && ! grep -q 'GATE-PASS' "$T/f1175-check/stdout" \
+   && [ "$(cat "$T/f1175-check/out.md" 2>/dev/null)" = "$NOVERDICT" ] \
+   && [ "$r2$r3$r4" = 000 ] && [ "$(cat "$T"/f1175-{clean,p2,final}/stdout | grep -c '^GATE-PASS text_ok')" = 3 ]; then
+  echo "PASS  f1175-check-verdictless-gate-unrun → 판정 신호 없는 check 본문은 GATE-UNRUN · exit 14 · 본문 보존 · 지적 없음 문장 · [P2] · kind final 은 GATE-PASS"
+else
+  echo "FAIL  f1175-check-verdictless-gate-unrun — exit $r1/$r2/$r3/$r4(기대 14/0/0/0) · $(grep -m1 '^GATE-' "$T/f1175-check/stdout" || grep -m1 'GATE-FAIL' "$T/f1175-check/stderr")"; fail=1
+fi
+# 판정기가 값 없이 죽는 사본 — 지적 없음 본문이어도 GATE-PASS 가 아니다(빈 값은 unrun 도 pass 도 아니다)
+mkdir -p "$T/nojudge" && for x in "$R"/*; do [ "$x" = "$R/scripts" ] || ln -s "$x" "$T/nojudge/"; done; cp -R "$R/scripts" "$T/nojudge/scripts"
+echo 'raise SystemExit(1)' > "$T/nojudge/scripts/check_verdict.py"
+FRONT_ROOT="$T/nojudge" front f1175-nojudge check "No regressions were found in the unstaged changes."; r5=$?
+if [ "$r5" -eq 14 ] && grep -q '^GATE-UNRUN check verdict=none' "$T/f1175-nojudge/stdout" && ! grep -q 'GATE-PASS' "$T/f1175-nojudge/stdout" \
+   && grep -q '판정기(check_verdict.py)가 값을 내지 못했다' "$T/f1175-nojudge/stderr"; then
+  echo "PASS  f1175-judge-crash-gate-unrun → 판정기가 죽으면 GATE-UNRUN · exit 14"
+else
+  echo "FAIL  f1175-judge-crash-gate-unrun — exit $r5(기대 14) · $(grep -hm1 '^GATE-' "$T/f1175-nojudge/stdout" "$T/f1175-nojudge/stderr")"; fail=1
 fi
 
 echo

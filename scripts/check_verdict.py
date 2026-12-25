@@ -25,7 +25,14 @@ SEV_WARN = re.compile(r"severity.*\b(minor|suggestion)\b", re.I)
 _KO_END = r"(?:발견하지 못(?:했습니다|했다|함)|발견되지 않(?:았습니다|았다|음|습니다|는다)|없(?:습니다|다(?![고면는])|음))(?![가-힣])"
 # 영어 부재 문장은 `no` 와 명사 사이 허용 형용사 두 개까지(F-825 — 리뷰 모드의 'No actionable defects were found') · 목록 밖 낱말('no way to verify issues')은 세지 않는다
 _EN_ADJ = r"(?:(?:actionable|discrete|new|additional|further|remaining|outstanding|significant|blocking|material|substantive|obvious|correctness|other)[ ,]+(?:(?:or|and) )?){0,2}"
-NO_FINDINGS = re.compile(rf"\bno {_EN_ADJ}(?:issues|findings|problems|defects)\b|\bdid(?: not|n't) find\b|\bnothing to (?:report|flag)\b"
+# 명사와 같은 절(쉼표 · 쌍반점 · 쌍점 · 괄호 · 줄표 · 마침표 앞까지)의 동사가 '확인하지 못했다' 쪽이면('No regressions could yet be ruled out' · 'No regressions
+#   or issues were tested') 부재 문장이 아니다(F-1286). 찾았다는 동사 · 다른 주어를 여는 말(_EN_ELSE)이 먼저 오면('were found in the files that were tested')
+#   그 뒤는 보지 않는다. 'could … be' 는 나열의 쉼표를 넘어 본다('No regressions, crashes, or defects could be ruled out')
+_EN_ELSE = r"\b(?:found|identified|detected|observed|that|which|after|once|because|since|but|though|although|however|and (?:all|every|each|the))\b"
+_EN_DONE = r"(?:checked|tested|verified|ruled out|excluded|evaluated|reviewed|assessed|examined)\b"
+_EN_UNCHECKED = (rf"(?! {_EN_DONE}|(?:(?!{_EN_ELSE})[^.,;:()—–\n])*\b(?:are|were|be|been) (?:\w+ ){{0,3}}{_EN_DONE}"
+                 rf"|(?:(?!{_EN_ELSE})[^.;:()—–\n])*\bcould (?:\w+ ){{0,2}}be (?:\w+ ){{0,3}}{_EN_DONE})")
+NO_FINDINGS = re.compile(rf"\bno {_EN_ADJ}(?:issues|findings|problems|defects|regressions)\b{_EN_UNCHECKED}|\bdid(?: not|n't) find\b|\bnothing to (?:report|flag)\b"
                          rf"|지적(?:이|할 것이|사항이)? {_KO_END}|문제(?:가|를)? {_KO_END}|발견(?:된|한) (?:문제|이슈|지적)(?:가|이|는)? {_KO_END}"
                          rf"|(?:결함|회귀|이슈)(?:은|는|이|가)? {_KO_END}", re.I)
 # ⛔ F-625 — 한국어 부재 문장(지적 · 문제 · 발견된 문제 · 결함 · 회귀 · 이슈)은 끝맺는 꼴(_KO_END)만 센다('발견하지 못했습니다|했다|함' · '발견되지 않았습니다|았다|음|습니다|는다' · '없습니다|없다|없음' — 뒤에 한글이 이어지면 아니다). '결함이 없는지 확인하지 못했다' 같은
@@ -89,6 +96,22 @@ def self_test() -> int:
            verdict("There is no way to verify issues in this diff.\n"), verdict("No confidence that defects were fixed.\n")]
     case("f825-english-absence-adjective — 'no' 와 명사 사이 허용 형용사 두 개까지는 pass · [P2] 와 함께면 warn · 목록 밖 낱말은 unrun",
          got == ["pass", "pass", "pass", "warn", "pass", "unrun", "unrun"], got)
+    got = [verdict("No regressions were found in static review.\n"), verdict("No issues were found in static review.\n"),
+           verdict("- [P1] Title — a.py:1\nNo other regressions were found.\n"), verdict("No regression tests were run.\n"),
+           verdict("No regressions could be ruled out.\n"), verdict("No regressions were tested in this pass.\n")]
+    case("f1286-english-regressions — 'No regressions were found' 는 pass · [P1] 과 함께면 fail · 시험을 돌리지 않았다 · 배제하지 못했다는 문장은 unrun",
+         got == ["pass", "pass", "fail", "unrun", "unrun", "unrun"], got)
+    # 식의 조건마다 문장 하나 — 조건을 하나 지우면 그 문장의 답이 바뀐다(F-1298)
+    unchecked = ["No regressions tested.", "No regressions could yet be ruled out.", "No regressions or issues were ruled out.", "No regressions are ruled out by this review.",
+                 "No defects have been fully verified.", "No defects have been fully and independently checked.",
+                 "No regressions, crashes, or defects could be ruled out.", "No regressions, crashes, or defects could not yet be ruled out.",
+                 *(f"No regressions could be {w}." for w in ("checked", "tested", "verified", "ruled out", "excluded", "evaluated", "reviewed", "assessed", "examined"))]
+    absent = ["No issues, all changed paths were tested.", "No issues; all changed paths were tested.", "No issues. All changed paths were tested.", 
+              "No issues\nAll changed paths were tested.", "No findings (all 12 files were checked).", "No issues — all changed paths were tested.", "No issues: all paths were tested.",
+              "No issues in the changed files that were tested.", "No issues remain after the previously reported ones were verified as fixed.", "No issues and all changed paths were tested.",
+              "No issues, but one old race could not be ruled out.", *(f"No issues were {w} in the files that were tested." for w in ("found", "identified", "detected", "observed"))]
+    got = [t for t in unchecked if verdict(t + "\n") != "unrun"] + [t for t in absent if verdict(t + "\n") != "pass"]
+    case("f1286-english-unchecked-clause — 같은 절의 동사가 확인 · 배제 쪽이면 unrun(낱말마다) · 찾지 못했다는 문장 뒤 다른 절의 '시험했다' 는 pass 를 막지 않는다", not got, got)
     print(f"self-test {sum(res)}/{len(res)} passed (check_verdict)")
     return 0 if all(res) else 1
 

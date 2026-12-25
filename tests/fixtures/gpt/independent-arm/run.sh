@@ -428,10 +428,11 @@ check "하위 에이전트: rollout 2 감사" "$(audit sub rollouts)" 2
 check "하위 에이전트: spawn 1" "$(audit sub spawnAgent)" 1
 
 # ⑥ 같은 --out 동시 실행 → exit 10 · CLI 미호출
-mkdir -p "$T/c-lock/out/A-lock.json.lock"
+mkdir -p "$T/c-lock/out/A-lock.json.lock"; echo '{"exit": 0, "note": "도는 중인 실행의 감사"}' > "$T/c-lock/out/A-lock.audit.json"
 run lock "" "" plan --requirement "$IN/requirement.md"
 check "잠금: exit 10" "$(rc lock)" 10
 check "잠금: CLI 미호출" "$(called lock)" 0
+check "잠금: 먼저 도는 실행의 감사를 덮지 않는다" "$(audit lock exit)|$(audit lock note)" "0|도는 중인 실행의 감사"
 
 # ⑦ 멈춘 CLI → 시간 초과 exit 16 · 프로세스 그룹째 종료(CLI 의 자식 sleep 도 죽는다)
 SLEEP=29.7 run hang "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" --timeout 2
@@ -666,12 +667,16 @@ run mirrorgen "$HERE/sample-review-ok.json" "$T/r-ok.jsonl" review --diff "$IN/d
 check "미러 범용 이름(payload.json): exit 0" "$(rc mirrorgen)" 0
 run mirrorfz "" "" review --diff "$IN/diff.patch" --base "$IN/base" --head "$IN/head-fz"
 check "미러 fz 고유 이름(plan-final.md): exit 15" "$(rc mirrorfz)" 15
-# ⑬h 감사 블록이 예외로 죽으면 exit 11 · 감사는 running 그대로(F2 — 옛 판은 exit 1 · 감사 없음이라 병합이 '런처 밖 입력'으로 받았다)
+# ⑬h 감사 블록이 예외로 죽으면 exit 11(F2 — 옛 판은 exit 1 · 감사 없음이라 병합이 '런처 밖 입력'으로 받았다)
 #     .md 자리에 폴더를 두면 감사 블록의 렌더 쓰기가 IsADirectoryError 로 죽는다(결정적 주입)
 mkdir -p "$T/c-auditcrash/out/A-auditcrash.md"
 run auditcrash "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md"
 check "감사 블록 예외: exit 11" "$(rc auditcrash)" 11
-check "감사 블록 예외: 감사 exit null(running)" "$(audit auditcrash exit)" None
+# ⑬h2 런처가 스스로 멈추면 감사에 그 종료 코드와 실패 줄이 stderr 와 같은 글자로 남는다(F-1244 — 리뷰 기록 검사가 둘을 대조한다)
+run noinput "" "" plan --requirement "$IN/no-such.md"
+for c in "noinput 11" "tmpfail 11" "rulesrec 11" "mirrorfz 15" "auditcrash 11"; do set -- $c
+  check "실패 감사($1): exit $2 · note = stderr 실패 줄" "$(rc "$1")|$(audit "$1" exit)|$(audit "$1" note)" "$2|$2|$(grep -m1 '^INDEPENDENT-FAIL(' "$T/c-$1/stderr" || echo '실패 줄 없음')"
+done
 # ⑭ 모델·effort — 런처는 기본값이 없고 주어진 --model · --effort 만 그대로 넘긴다. 안 주면 래퍼가 Lead 세션 선택(실제 홈 선택 폴더) > 격리 config 로 정한다
 mkdir -p "$H/.fz/gpt-choice"; printf 'model=m-sel\neffort=low\n' > "$H/.fz/gpt-choice/arm-sel"
 CSID=arm-sel run sel "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md"
@@ -729,6 +734,49 @@ for c in mbad ebad; do
   check "플래그 불량($c): 거부한 쪽은 래퍼(감사 wrapperExit 10 · 래퍼 로그에 $flg 거부 줄 1 · 런처 INDEPENDENT-FAIL 0)" \
     "$(audit $c wrapperExit)|$(wfail $c "$flg")|$(lfail $c)" "10|1|0"
 done
+
+# F-1261 — PATH 앞의 HOME 기준 python3 shim(`exec "$HOME/…/python3"`)은 런처 HOME 에서만 풀린다. 런처가 HOME 을 바꾸기 전에 해석기를 고정하므로
+#   격리 HOME 의 래퍼 판정(권한 프로필 포함)이 통과한다. 래퍼를 고정 없이 그 PATH 로 부르면 11 이고 원인 문구에 해석기 stderr 가 있다(경로는 없다)
+mkdir -p "$T/hpy" "$H/.tools" "$T/c-hpydirect"; printf '#!/bin/sh\nexec /usr/bin/python3 "$@"\n' > "$H/.tools/python3"
+printf '#!/bin/sh\nexec "$HOME/.tools/python3" "$@"\n' > "$T/hpy/python3"; chmod 755 "$H/.tools/python3" "$T/hpy/python3"
+( export PATH="$T/hpy:$PATH"; run hpy "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" )
+env PATH="$T/hpy:$PATH" HOME="$T/no-such-home" CODEX_HOME="$H/.codex" FZ_GPT_CHOICE_DIR="$T/no-choice" bash "$R/scripts/gpt-exec.sh" exec --cd "$IN" \
+  --out "$T/c-hpydirect/out" --prompt-file "$IN/requirement.md" > /dev/null 2> "$T/c-hpydirect/stderr"; HRC=$?
+check "f1261-home-relative-python — 런처는 해석기를 고정해 exit 0 · 고정 없는 래퍼 호출은 exit 11 · 문구에 해석기 stderr · 문구에 경로 없음" \
+  "$(rc hpy)|$HRC|$(grep -c '^GATE-FAIL(11): .*해석기 stderr: .*python3' "$T/c-hpydirect/stderr")|$(grep '^GATE-FAIL' "$T/c-hpydirect/stderr" | grep -c '\.tools/')" "0|11|1|0"
+
+# F-1219 — --keep-iso 로 남고 이어 돌지 않은 ISO 는 다음 호출이 치운다. 셋을 같은 TMPDIR 에 남기고(앞 둘은 시각을 49시간 앞으로) 평범한
+#   호출을 한 번 더 한다: 낡은 것만 사라진다 — 소유 프로세스가 살아 있는 낡은 것 · 방금 만든 것은 상태 파일째 남는다. 이름만 비슷한 낡은
+#   사용자 폴더도 남는다 — 옆 상태 파일이 없는 것(backup) · 다른 폴더를 가리키는 것(sample)
+OT="$T/orphan-tmp"; mkdir -p "$OT"; OLD49="$(python3 -c 'import time; print(time.strftime("%Y%m%d%H%M", time.localtime(time.time() - 49 * 3600)))')"
+kiso() { sed -n 's/^CODEX_HOME=\(.*\)\/gpt-home$/\1/p' "$T/c-$1/env.txt"; }
+for c in orphold orphheld orphnew; do TMPX="$OT" run "$c" "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" --keep-iso; done
+O1="$(kiso orphold)" O2="$(kiso orphheld)" O3="$(kiso orphnew)"
+mkdir -p "$O2.state.json.owner" && echo $$ > "$O2.state.json.owner/pid"   # 표지는 래퍼가 이미 잡았다(그 프로세스는 끝났다) — 산 pid 로 바꾼다
+for d in "$O1" "$O2"; do touch -t "$OLD49" "$d/gpt-home" "$d" "$d.state.json" "$d.state.json.owner"; done
+KEPT3="$(leftover "$OT")"; mkdir -p "$OT/fz-gpt-iso.backup/gpt-home" "$OT/fz-gpt-iso.sample/gpt-home"; echo '{"iso": "/elsewhere"}' > "$OT/fz-gpt-iso.sample.state.json"
+for d in backup sample; do touch -t "$OLD49" "$OT/fz-gpt-iso.$d/gpt-home" "$OT/fz-gpt-iso.$d"; done; touch -t "$OLD49" "$OT/fz-gpt-iso.sample.state.json"
+TMPX="$OT" run orphnext "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md"
+here() { if [ -d "$1" ] && [ -f "$1.state.json" ]; then echo 있음; elif [ ! -e "$1" ] && [ ! -e "$1.state.json" ]; then echo 없음; else echo 반쪽; fi; }
+check "f1219-orphan-iso-reaped — 교차 없이 끝난 ISO 셋 → 다음 호출 exit 0 · 48시간 넘은 것만 상태 파일째 사라진다(산 소유자 · 새 것은 남는다)" \
+  "$(rc orphold)$(rc orphheld)$(rc orphnew)|$KEPT3|$(rc orphnext)|$(here "$O1")|$(here "$O2")|$(here "$O3")|$(leftover "$OT")" "000|9|0|없음|있음|있음|9"
+check "f1219-lookalike-kept — 이름만 비슷한 낡은 폴더 둘(상태 파일 없음 · 다른 곳을 가리킴)은 남는다" \
+  "$(ls -d "$OT/fz-gpt-iso.backup/gpt-home" "$OT/fz-gpt-iso.sample/gpt-home" 2>/dev/null | wc -l | tr -d ' ')" 2
+for d in "$O2" "$O3"; do isoclean "$d"; done
+
+# F-1294 — 작업 폴더에 고정 트리(git_prep.py tree 산출 이름)가 남아 있어도 독립 플랜이 돈다. 사본 · 교차 턴 다시 복사 둘 다 그 트리를 빼고, 옆
+#   글은 그대로 들어간다. 트리 밖 파일의 자리표시 낱말은 그대로 막고(11) 어느 파일인지 상대 경로로 말한다(실경로는 없다)
+WD="$T/wd"; ST_NAME="swarm-tree-$(printf '7%.0s' $(seq 40))"; PH="@FZ""USER@"
+mkdir -p "$WD/$ST_NAME/scripts" "$WD/notes"; echo "mask = \"$PH\"" > "$WD/$ST_NAME/scripts/x.py"; echo "WD-NOTE" > "$WD/notes/n.md"
+FZ_WORK_DIR="$WD" run swt "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" --deny "$WD" --keep-iso
+WISO="$(kiso swt)"; wtree() { echo "$([ -f "$WISO/work/notes/n.md" ] && echo note)$(ls "$WISO/work" 2>/dev/null | grep -c '^swarm-tree')"; }
+W1="$(wtree)"; TMPDIR="${WISO%/*}" HOME="$H" CODEX_HOME="$H/.codex" python3 "$R/scripts/gpt_iso.py" cross-open "$WISO.state.json" > /dev/null 2> "$T/c-swt/cross"; WC=$?
+check "f1294-swarm-tree-left-out — 고정 트리가 든 작업 폴더: exit 0 · 사본에 옆 글만 · 교차 턴이 다시 복사해도 같다" "$(rc swt)|$W1|$WC|$(wtree)" "0|note0|0|note0"
+isoclean "$WISO"
+echo "mask = \"$PH\"" > "$WD/notes/ph.md"
+FZ_WORK_DIR="$WD" run swc "" "" plan --requirement "$IN/requirement.md" --deny "$WD"
+check "f1294-collision-names-file — 트리 밖 자리표시 낱말: exit 11 · CLI 미호출 · 문구에 사본 상대 경로 · 작업 폴더 실경로 없음" \
+  "$(rc swc)|$(called swc)|$(grep -c 'placeholder-collision.*notes/ph\.md' "$T/c-swc/stderr")|$(grep 'placeholder-collision' "$T/c-swc/stderr" | grep -cF "$WD")" "11|0|1|0"
 
 # 끝 — 실제 CLI 가 아니라 shim 사본이 불렸다(호출 수 > 0) · 이 run 의 ISO 가 시스템 TMPDIR 에 생기지 않았다(셀 ISO 는 전부 셀 TMPDIR) —
 #   ⛔ 시스템 TMPDIR 의 fz-gpt-iso.* 전체 수는 동시에 도는 다른 러너가 바꾼다 — 상태 파일이 이 run 의 임시 폴더($T)를 가리키는 것만 센다

@@ -57,6 +57,8 @@
 #                        미끼가 바늘에 걸린다 · 대조 수 ≥ 입력 수 판정 = 공용 도우미 shim_leak_zero_check)
 #   resume-legacy-11     resume 상태 사본(${OUT}.iso.json)을 지운 세션 resume → 11 resume-legacy · shim 미호출(대조: 사본이 있으면 exit 0)
 #   review-turn-from     (원장 목록 밖) review 주 rollout 에 turn 문맥 없음 + source.subagent=review 하위 rollout → exit 0 · turn_source turn-from
+#   f1138-ancestor-rules-outside  조상 폴더에 규칙 문서 둘(CLAUDE.md · AGENTS.md)이 있는 저장소로 exec · review → 둘 다 exit 0 · shim 이 cwd 에서
+#                        뿌리까지 올라가며 읽은 규칙 문서 = 저장소 자신의 AGENTS.md 하나뿐(대조: 원본 자리에서는 같은 걷기가 셋을 읽는다)
 #   review-no-turn       (원장 목록 밖) review 주 rollout 에 turn 문맥 없음 · 하위 없음 → 12 GPT-LEAK-UNCHECKED scan-input · 결과 없음
 # 끝 — 판정한 셀 집합 = 기대 셀 집합(F-408) · 설치 트리 scripts/gpt-autoload.json 실행 전후 같음 · 마지막 줄 ISO_WRAPPER_FIXTURE_OK
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패
@@ -81,8 +83,8 @@ while [ $# -gt 0 ]; do
     *) setup_fail "알 수 없는 인자 — usage: run.sh [--tree <플러그인 트리>]" ;;
   esac
 done
-# 원장 S2 셀 24 + 원장 목록 밖 넷(skill-source · cli-under-home · review-turn-from · review-no-turn)
-EXPECT_CELLS="preflight-prompt preflight-title preflight-autoload preflight-skill preflight-paths preflight-env preflight-schema fake-home-preflight argv-clean cfgperm-env-filter session-pin statusless-home adddir-outside iso-gone out-unmapped autoload-unknown autoload-local-table preroll-link concurrent-resume publish-order post-scan-12 post-scan-r2-attribution artifacts-no-real-path resume-legacy-11 skill-source cli-under-home review-turn-from review-no-turn"
+# 원장 S2 셀 24 + 원장 목록 밖 다섯(skill-source · cli-under-home · review-turn-from · review-no-turn · f1138-ancestor-rules-outside)
+EXPECT_CELLS="preflight-prompt preflight-title preflight-autoload preflight-skill preflight-paths preflight-env preflight-schema fake-home-preflight argv-clean cfgperm-env-filter session-pin statusless-home adddir-outside iso-gone out-unmapped autoload-unknown autoload-local-table preroll-link concurrent-resume publish-order post-scan-12 post-scan-r2-attribution artifacts-no-real-path resume-legacy-11 skill-source cli-under-home review-turn-from review-no-turn f1138-ancestor-rules-outside"
 WRAP="$TREE/scripts/gpt-exec.sh"
 ISO_PY="$TREE/scripts/gpt_iso.py"
 SHIPPED="$TREE/scripts/gpt-autoload.json"
@@ -257,7 +259,7 @@ cat > "$T/shim" <<'SHIM' || setup_fail "shim 작성 실패"
 #   SHIM_INPUT 모델 입력(user 메시지) 글 · SHIM_TOOLOUT 도구 출력(function_call_output) 글 · SHIM_CHILD review 면 이 세션을 부모로 둔
 #   review 하위 rollout(첫 줄 session_meta · turn_context)을 같은 날 폴더에 쓴다
 # 기록 = 옆 rec/ — version(--version 마다 한 줄) · calls(그 밖 호출마다 앞 두 인자 한 줄) · argv.<n>(NUL 구분) · env.<n> · cwd.<n> ·
-#   config.<n>.toml(CODEX_HOME/config.toml 사본) · out.<n>(-o 에 쓴 글)
+#   config.<n>.toml(CODEX_HOME/config.toml 사본) · rules.<n>(cwd 에서 뿌리까지 있는 CLAUDE.md · AGENTS.md 본문) · out.<n>(-o 에 쓴 글)
 # rollout = CODEX_HOME/sessions/2026/12/21/rollout-2026-12-21T00-00-00-<세션>.jsonl — 없으면 첫 줄 session_meta · 늘 turn_context 한 줄을 잇는다
 here="${0%/*}"
 rec="$here/rec"
@@ -275,6 +277,7 @@ printf '%s\0' "$@" > "$rec/argv.$n"
 /usr/bin/env > "$rec/env.$n"
 cwd="$(pwd -P)"
 printf '%s\n' "$cwd" > "$rec/cwd.$n"
+up="$cwd"; while :; do /bin/cat "$up/CLAUDE.md" "$up/AGENTS.md" 2> /dev/null; [ -n "$up" ] || break; up="${up%/*}"; done > "$rec/rules.$n"
 [ -n "${CODEX_HOME:-}" ] || exit 96
 [ ! -f "$CODEX_HOME/config.toml" ] || /bin/cp "$CODEX_HOME/config.toml" "$rec/config.$n.toml"
 out="" prev="" dd="" pos1=""
@@ -954,6 +957,21 @@ cell_review_no_turn() {
   verdict review-no-turn "rc=$(rc_of v) why=$(leak_of v) $(counts)"
 }
 
+cell_ancestor_rules_outside() {   # F-1138 — 격리 사본으로 옮겨 돌므로 원본 자리의 조상 규칙 문서가 CLI 의 상위 폴더에 없다
+  new_cell; local n
+  { mkdir -p "$C/up" && printf 'UP-RULE-C\n' > "$C/up/CLAUDE.md" && printf 'UP-RULE-A\n' > "$C/up/AGENTS.md" \
+    && mkrepo "$C/up/repo" "OWN-RULE" && printf 'change\n' >> "$C/up/repo/README.md"; } || setup_fail "f1138 저장소 준비 실패"
+  wrap e exec --cd "$C/up/repo" --prompt-file "$T/p-clean.txt"
+  wrap r review --cd "$C/up/repo" --uncommitted
+  expect_rc e 0; expect_rc r 0
+  [ "$(n_exec)" = 2 ] || miss "shim 호출 $(n_exec)건(기대 2)"
+  for n in 1 2; do [ "$(cat "$(recf rules.$n)" 2>/dev/null)" = "OWN-RULE" ] || miss "호출 $n 이 cwd 위에서 읽은 규칙 문서 $(grep -c . "$(recf rules.$n)" 2>/dev/null)줄(기대 저장소 자신의 1줄)"; done
+  (cd "$C/up/repo" && CODEX_HOME="$C/ctl" "$SHIM_DIR/codex" exec probe > /dev/null 2>&1)
+  [ "$(grep -c 'RULE' "$(recf rules.3)" 2>/dev/null)" = 3 ] || miss "대조: 원본 자리의 같은 걷기가 규칙 문서 셋을 읽지 못했다"
+  expect_shim_cli
+  verdict f1138-ancestor-rules-outside "exec $(detail e) · review $(detail r) $(counts)"
+}
+
 cell_preflight_prompt
 cell_preflight_title
 cell_preflight_autoload
@@ -982,6 +1000,7 @@ cell_artifacts_no_real_path
 cell_resume_legacy_11
 cell_review_turn_from
 cell_review_no_turn
+cell_ancestor_rules_outside
 
 want=$(printf '%s\n' $EXPECT_CELLS | LC_ALL=C sort -u); got=$(printf '%s\n' $RAN | LC_ALL=C sort -u)
 if [ "$want" = "$got" ]; then echo "PASS  셀 집합: 판정한 셀 = 기대 셀 ($(printf '%s\n' "$want" | grep -c .)개)"

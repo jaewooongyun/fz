@@ -71,6 +71,7 @@
 # exit: 0=성공(결과 유효) / 10=사용법·플래그 충돌 / 11=사전조건(세션 선택 판독 실패 · review --base 의 merge-base · 변경 파일 조회 실패 ·
 #       격리 준비 · 권한 프로필 · 송신 전 검사 실패 포함 — 'GPT-ISO(<단계>): <사유 낱말>') / 12=gpt 비정상종료
 #       13=출력 없음·빈 파일(결과를 실경로로 되돌리지 못함 · 게시 실패 GPT-PUBLISH 포함) / 14=출력이 계약 위반(파싱·필수키·타입·enum)
+#          · kind check 의 본문에 판정 신호가 없음(stdout GATE-UNRUN — --out 은 남긴다 · F-1175)
 #       18=GPT 미사용 — 세션 선택 off · 플래그 --model off · GPT CLI 없음 · 격리 인증 파일 없음(CLI 홈에 auth.json 이 없다). CLI 를 부르지 않고
 #          stderr 에 'GPT-OFF: <사유> — …' 한 줄
 #   ⛔ 10~14는 전부 **측정 실패**다 — "이슈 0건"으로 해석하면 안 된다.
@@ -83,6 +84,10 @@
 set -u
 
 die() { echo "GATE-FAIL($1): $2" >&2; exit "$1"; }
+# F-1261 — 독립 런처는 HOME 을 격리 홈으로 바꿔 래퍼를 띄운다. HOME 기준 사용자 shim(`exec "$HOME/…/python3"`)은 그 HOME 에서 풀리지 않으므로
+#    런처가 바꾸기 전에 고정한 해석기(FZ_PYTHON3)를 python3 이름으로 쓴다(bash 자식 gpt-choice.sh 까지). PATH 로 넘기지 않는다 — CLI env 의 PATH 가 바뀐다
+if [ -x "${FZ_PYTHON3:-}" ]; then python3() { "$FZ_PYTHON3" "$@"; }; export FZ_PYTHON3; export -f python3; fi
+py_err() { sed -E '/^[[:space:]]*$/d; s#/[^[:space:]:"]*/##g' "$1" 2>/dev/null | tail -1 | cut -c1-200; }   # 해석기 stderr 끝 줄(경로는 파일 이름만)
 # GPT 미사용 — CLI 를 부르지 않고 18. 머리 토큰 GPT-OFF 와 사유(사용자 선택 · 플래그 · CLI 없음)를 소비자가 읽는다(GATE-FAIL 이 아니다 — 측정 실패가 아니므로)
 gpt_off() { echo "GPT-OFF: $1 — GPT CLI 를 부르지 않았다(GPT 미사용 · 측정 실패 아님 — 그 단계를 건너뛰고 [GPT 미사용 — 사유] 를 남긴다 · modules/gpt-strategy.md § GPT 미사용)${2:+ · $2}" >&2; exit 18; }
 # ⛔ 값 옵션의 arity 가드 — 없으면 `set -u` 하에서 `$2` 참조가 **exit 1(unbound variable)** 로 죽어
@@ -510,7 +515,9 @@ iso_fail() {  # $1=단계 · $2=gpt_iso.py 종료 코드 — 18 = GPT 미사용(
     18) gpt_off "격리 인증 파일 없음" "GPT CLI 홈에 auth.json 이 없다 — API 키 env · 자격 증명 저장소 로그인만으로는 격리 호출을 하지 않는다" ;;
     12) die 12 "GPT-LEAK: GPT-ISO($1): $(iso_why) — 판정 집합 적중(측정 실패 — 결과를 쓰지 않는다 · 이미 GPT 로 나갔을 수 있다)" ;;
   esac
-  die 11 "GPT-ISO($1): $(iso_why) — 본 호출 전 격리 단계 실패(exit $2)"
+  local w e=""; w="$(iso_why)"
+  [ "$w" != internal ] || e="$(py_err "$ISO_ERR")"
+  die 11 "GPT-ISO($1): $w — 본 호출 전 격리 단계 실패(exit $2)${e:+ · 해석기 stderr: $e}"
 }
 # GPT CLI 기동 판정(cli-probe — gpt_iso.py _probe_cli · 복제 전) — 홈 아래 PATH 항목을 뺀 PATH 로 GPT CLI 와 그 #! 해석기(env 꼴이면 그 이름)를
 #    푼다. 못 찾거나 홈 아래로 풀리면 11 cli-under-home — 홈 아래 설치(nvm 등)는 거른 PATH 로 뜨지 않고, 홈 항목을 남기면 모델이 보는 env 에 홈
@@ -658,8 +665,8 @@ net = section("network")
 if not net or any(re.fullmatch(r"enabled[ \t]*=[ \t]*false", x) is None for x in net):
     fail("권한 프로필 network 표가 enabled = false 하나가 아니다(망을 연다)")
 PY
-PERMS_ERR="$(python3 -c "$PERMS_PY" "$ISO_GH/config.toml" "$PIN_PROFILE" "$ISO_STATE" 2>/dev/null)" \
-  || die 11 "GPT-ISO(profile): ${PERMS_ERR:-권한 프로필 판정 실패} — GPT CLI 를 부르지 않았다"
+PERMS_ERR="$(python3 -c "$PERMS_PY" "$ISO_GH/config.toml" "$PIN_PROFILE" "$ISO_STATE" 2> "$WRAP_TMP/perms.err")" \
+  || die 11 "GPT-ISO(profile): ${PERMS_ERR:-권한 프로필 판정 실패 · 해석기 stderr: $(py_err "$WRAP_TMP/perms.err")} — GPT CLI 를 부르지 않았다"
 
 # ⛔ 공용 ARGS에는 **review·exec 양쪽이 수용하는 플래그만** 넣는다 (F-015).
 #    `-C/--cd` 와 `--add-dir` 는 `codex exec review` 가 거부한다 → exec 전용 배열로 분리.
@@ -1088,6 +1095,12 @@ if [ -n "$SCHEMA" ]; then
        die 14 "출력이 스키마 계약 위반 (측정 실패)" ;;
     *) die 11 "스키마 로드·사용법 실패 (validator exit=$VAL_RC) — 출력 문제가 아니다" ;;
   esac
+elif [ "${FZ_GPT_CALL_LABEL:-}" = "check" ] && { VERDICT="$(python3 "$(dirname "$0")/check_verdict.py" "$OUT")"; case "$VERDICT" in pass|warn|fail) false ;; esac; }; then
+  # F-1175 — check 는 판정 계약(check_verdict.py)이 있는 자유 서식이다. 판정 신호가 없는 본문을 GATE-PASS 로 적으면 그 줄만 읽는 쪽이 통과로 읽는다.
+  #   ⛔ 통과 조건은 'unrun 이 아님' 이 아니라 '세 값 가운데 하나' 다 — 판정기가 죽으면 값이 비고, 빈 값은 통과가 아니다
+  echo "GATE-UNRUN check verdict=${VERDICT:-none} bytes=$(wc -c < "$OUT" | tr -d ' ')"
+  [ -n "$VERDICT" ] || die 14 "check 판정기(check_verdict.py)가 값을 내지 못했다(위 오류) — 통과도 지적 0 도 아니다. $OUT 본문을 읽고 판정한다"
+  die 14 "check 출력에 판정 신호(지적 머리 · severity · 지적 없음 문장)가 없다 — 통과도 지적 0 도 아니다. $OUT 본문을 읽고 판정한다"
 else
   echo "GATE-PASS text_ok bytes=$(wc -c < "$OUT" | tr -d ' ')"
 fi

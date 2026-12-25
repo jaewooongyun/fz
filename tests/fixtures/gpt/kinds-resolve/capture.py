@@ -116,7 +116,7 @@ class Env:
         e = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "FZ_GPT_CHOICE_DIR", "CLAUDE_CODE_SESSION_ID", "FZ_SHIM_CAPTURE")}
         e.update({"HOME": self.H, "PATH": f"{self.T}/bin:{e['PATH']}", "SHIM_REAL": SHIM, "CAPDIR": f"{kd}/cap", "FZ_ENTRY_LOG": f"{kd}/entry.jsonl",
                   "FZ_PLUGIN_ROOT": self.PX, "GC": self.GC, "K": kd, "GIT_ROOT": self.REPO, "FZ_TELEMETRY_DIR": f"{kd}/tel",
-                  "FZ_SHIM_OUTPUT": shim_output if shim_output is not None else "ok"})
+                  "FZ_SHIM_OUTPUT": shim_output if shim_output is not None else "No issues found."})   # kind check refuses a body without a verdict (14)
         # CLI home = the temp home's .codex (fake auth + config) — always, helper mode or not. Unset, the isolated wrapper's prepare falls back to
         # the account database home's .codex: the real CLI home (its auth link and config keys would enter the isolation folder)
         e["CODEX_HOME"] = f"{self.H}/.codex"

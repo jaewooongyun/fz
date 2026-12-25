@@ -90,6 +90,13 @@ shim_env_setup() {
     || { echo "SETUP shim_env_setup: shim 복사 실패" >&2; return 1; }
   [ "$("$real/shimbin/codex" --version 2>/dev/null)" = "codex-cli $SHIM_ENV_VER" ] \
     || { echo "SETUP shim_env_setup: shim --version 판이 로컬 자동 로드 표 행 키($SHIM_ENV_VER)와 다르다" >&2; return 1; }
+  # HOME 기준 사용자 shim(`exec "$HOME/…/python3"`)은 셀이 HOME 을 바꾸면 풀리지 않는다(F-1261) — 그 머신에서만 해석기 절대 경로를 부르는
+  #   python3 를 shim 옆에 둔다. 다른 머신은 아무것도 만들지 않는다
+  if ! HOME=/nonexistent python3 -c pass >/dev/null 2>&1; then
+    { h="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && [ -x "$h" ] \
+        && printf '#!/bin/bash\nexec %q "$@"\n' "$h" > "$real/shimbin/python3" && chmod 755 "$real/shimbin/python3"; } \
+      || { echo "SETUP shim_env_setup: python3 가 HOME 을 바꾸면 풀리지 않고 실제 해석기 경로도 못 구했다" >&2; return 1; }
+  fi
   grep -qF -- "$SHIM_ENV_MARK" "$real/shimbin/codex" \
     || { echo "SETUP shim_env_setup: shim 이 지시 파일 꼴 표지를 모른다 — 도우미와 shim 의 판이 어긋났다" >&2; return 1; }
   mkdir -p "$real/shimbin/rec" || { echo "SETUP shim_env_setup: shim 기록 자리(rec/) 실패" >&2; return 1; }
