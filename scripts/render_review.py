@@ -282,12 +282,20 @@ def inline(us: list) -> tuple:
     return comments, rows
 
 
+def skipped_lines(r: dict) -> list:
+    """열지 못했다고 적은 파일 — 처분은 있지만 본 것이 아니다. 빼면 정직하게 적을수록 리포트에 덜 보인다. 게시 본문에는 싣지 않는다."""
+    skipped = [d for d in r.get("fileDispositions") or [] if isinstance(d, dict) and d.get("status") == "skipped"]
+    return [f"## 열지 못한 파일 {len(skipped)}개", ""] + [f"- `{d.get('path')}` — {_cell(d.get('note'))}" for d in skipped] + [""] if skipped else []
+
+
 def report(r: dict, plans: list, cost: dict | None = None, ctx: dict | None = None) -> str:
     pr = r.get("pr") or {}
     lines = [f"# PR #{pr['number']} 리뷰" if pr.get("number") is not None else "# 리뷰 보고서", "",
              f"**판정**: {r['verdict'].strip()}", ""] + head_lines(r, plans, ctx)
     if r.get("launchSmoke"):   # launch_smoke.py 요약 줄 — 리포트 · payload body 에 같이 실린다(손으로 리포트를 고치지 않는다 · F-366)
         lines += [r["launchSmoke"].strip(), ""]
+    if not (ctx or {}).get("posted"):
+        lines += skipped_lines(r)
     if r.get("matrix"):
         lines += ["## Confidence Matrix", "", r["matrix"].strip(), ""]
     counts = " · ".join(f"{s} {c}" for s in SEVERITIES if (c := sum(p["issue"]["severity"] == s for p in plans)))
@@ -541,6 +549,8 @@ def curated_report(r: dict, plans: list, info: dict, cost: dict | None = None, p
     if info.get("undisposed") and not posted:   # 카드도 관찰도 처분도 없는 파일 — 리뷰가 본 범위로 읽히지 않게 로컬 리포트에 남긴다(F-1258)
         lines += [f"## 판정 안 한 파일 {len(info['undisposed'])}개", "", "바뀐 줄이 많은데 카드 · 관찰 · 처분이 없는 파일이다 — 본 것으로 세지 않는다.", ""]
         lines += [f"- `{p}` (+{n})" for p, n in info["undisposed"]] + [""]
+    if not posted:
+        lines += skipped_lines(r)
     if info.get("symbol_check"):   # 제안 코드 식별자를 대조하지 못했다 — 검증 통과로 읽히지 않게 리포트에 남긴다(F-063 리뷰)
         lines += ["## 제안 식별자 대조", "", info["symbol_check"], ""]
     replies = [x for x in ex if x.get("code") == "E5" and str(x.get("reply") or "").strip()]
@@ -1585,6 +1595,13 @@ def self_test() -> int:
         got = [curated_report({"verdict": "v", "excluded": []}, [], und), curated_report({"verdict": "v", "excluded": []}, [], und, posted=True)]
         case("f1258-undisposed-file-in-report — 판정 안 한 파일을 로컬 리포트에 절로 남긴다 · 게시 본문과 없는 리뷰에는 절이 없다",
              "## 판정 안 한 파일 1개" in got[0] and "- `src/Footer.swift` (+78)" in got[0] and "판정 안 한 파일" not in got[1] + ok_, got)
+        skp = {"verdict": "v", "excluded": [], "fileDispositions": [{"path": "src/Big.swift", "status": "skipped", "note": "도구 한도"},
+                                                                     {"path": "src/Seen.swift", "status": "seen", "note": "봤음"}]}
+        got = [curated_report(skp, [], {"thread_line": "t"}), curated_report(skp, [], {"thread_line": "t"}, posted=True)]
+        got += [report(skp, []), report(skp, [], ctx={"posted": True})]
+        case("skipped-file-in-report — 열지 못했다고 적은 파일을 두 로컬 리포트(Curate 켬 · 끔)에 남긴다 · 본 파일과 게시 본문에는 없다",
+             all("## 열지 못한 파일 1개" in g and "- `src/Big.swift` — 도구 한도" in g and "src/Seen.swift" not in g for g in (got[0], got[2]))
+             and "열지 못한 파일" not in got[1] + got[3] + ok_, got)
         case("f063-unverified-symbols-in-report — 대조 못 한 제안 식별자는 리포트에 미검증으로 남는다",
              "## 제안 식별자 대조" in unv and "미검증" in unv and "제안 식별자 대조" not in ok_, unv[-200:])
 

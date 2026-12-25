@@ -1,6 +1,6 @@
 # Peer Review — 발견 서술의 해부
 
-> `skills/fz-peer-review/SKILL.md` Deliver 단계에서 참조. 확정된 결함 하나를 사람에게 설명하는 방법.
+> `skills/fz-peer-review/SKILL.md` 의 Curate 3 에서 코멘트 문장을 쓰기 전에, Deliver 에서 리포트 본문을 쓸 때 읽는다. 확정된 결함 하나를 사람에게 설명하는 방법.
 > 필드 목록이 아니라 **원칙**인 이유: 결함마다 인과의 모양이 다르다. 부정 주장("~할 방법이 없다")과 순서 의존 결함은 같은 틀에 안 들어간다.
 
 ## 목차

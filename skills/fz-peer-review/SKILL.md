@@ -179,7 +179,7 @@ Key Facts + **Mapping Facts** 를 Analyze 전달 전에 **수집과 다른 도�
 ### 4.5. ⛔ 패턴 변환 감지 (diff에 비동기/네트워크/UI 패턴 변경 포함 시)
 
 diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변환이 감지되면:
-- `modules/code-transform-validation.md` 참조
+- 대조 규칙을 찍어 읽는다(막히면 Read): `cat "${FZ_PLUGIN_ROOT}/modules/code-transform-validation.md"`
 - 변경 전 코드의 스레드/에러 특성 확인 (`git show` 또는 base branch)
 - diff의 After 코드가 원본과 동등한 동작을 보장하는지 검증
 - 불일치 시 리뷰 코멘트에 "transformation_deviation" 이슈 기록
@@ -356,13 +356,14 @@ ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리 포인트
    - 깊은 실행: 새 맥락 검증자 — `workflows/swarm.js` 를 `agentType: 'fz:review-counter'` 로 부른다(조각 · 브리프 · method · 반환 뒤 심볼 도구 점검 — 공용 읽기 전용 swarm 절: `modules/peer-review-curate.md` § 1). ⛔ 반환 JSON 은 고치지 않고 `${WORK_DIR}/curate/swarm-<n>.json` 에 저장하고 review.json `curate.swarmFiles` 에 그 경로(WORK_DIR 상대)를 적는다 — 검사기는 이 목록 파일의 대상 sha 행만 센다(F-764)
    - 교차 모델 판정(GPT 독립 패스 — 기본 · F-764 · 두 깊이 모두): include 후보 카드 중 GPT 가 찾지 않은 카드를 `gpt-call.sh peer-da --cd {pr-tree.txt 경로} --out "${WORK_DIR}/gpt-crossmodel-result.json" --prompt-file … > "${WORK_DIR}/gpt-crossmodel.wrapper.log" 2>&1` **1회**로 묶어 보낸다 — `gpt-choice.sh decide` 먼저 · 대상 카드 · 프롬프트 · skip 때 기록 · 결과 칸 `crossModel` 은 `modules/peer-review-curate.md` § 2. challenge · reverse · abstain 은 Lead 가 코드 근거로 처분해 `disposition` 에 적는다
    - ⛔ Lead 는 **카드 id 집합 = findings 의 id 집합**인지 대조한다 — 누락 · BLOCKED · 예산 부족 카드는 코멘트로 두지 않고 ③ 질문 또는 excluded(E1)로 보낸다. `refute` 칸에 swarm run id 를 인용한다
-3. **판정** — 카드마다 코멘트 또는 제외. 코멘트는 review.json `issues[]`, 제외는 `excluded[]`(`{id, what, code, reason}`) — 칸 목록과 붙는 조건(`premiseCheck` · `judgedBy` · `cannotJudge` · `scope` · `targetFit` · `conventionBasis` · `suggestionVerdict` · `citeExpect` · `chain` · `severity_basis` · `base_quote` …)은 `modules/peer-review-curate.md` § 3. 같은 결함을 여러 후보가 말하면 `covers` 로 묶는다(한 후보는 소유자 하나) · 제외 코드 E1~E8 의 뜻은 검사기 머리말이 정본이다
+3. **판정** — 코멘트 문장을 쓰기 전에 서술 원칙과 어조를 찍어 읽는다(막히면 Read): `cat "${FZ_PLUGIN_ROOT}/modules/peer-review-finding-anatomy.md" "${FZ_PLUGIN_ROOT}/modules/team-facing-writing.md"` — 실제 PR 리뷰에서 얻은 규칙이다. 표와 줄 근거는 리포트 본문과 `evidence` 칸에 두고 코멘트는 코드 펜스 밖 산문 4줄 이하로 쓴다. 카드마다 코멘트 또는 제외. 코멘트는 review.json `issues[]`, 제외는 `excluded[]`(`{id, what, code, reason}`) — 칸 목록과 붙는 조건(`premiseCheck` · `judgedBy` · `cannotJudge` · `scope` · `targetFit` · `conventionBasis` · `suggestionVerdict` · `citeExpect` · `chain` · `severity_basis` · `base_quote` …)은 `modules/peer-review-curate.md` § 3. 같은 결함을 여러 후보가 말하면 `covers` 로 묶는다(한 후보는 소유자 하나) · 제외 코드 E1~E8 의 뜻은 검사기 머리말이 정본이다
 4. **review.json 머리** — `target` · `meta.base_sha` · `candidates` · `gptPass` · `premiseChecks` · `runtimeAxes` · `pluginRefsRead` · `fileDispositions` · `matrix` · `strengthGaps` · 깊은 실행이면 `curate.swarmFiles` — 칸과 원천은 `modules/peer-review-curate.md` § 4
 5. **검사** — `python3 "${FZ_PLUGIN_ROOT}/scripts/check_comment_worthy.py" "${WORK_DIR}/review.json"` 이 exit 0 이어야 Deliver 로 간다(렌더러가 `--require-curation` 으로 같은 검사를 한 번 더 한다). exit 1 은 고친다 · exit 2 는 판정 불가다(⛔ 통과 아님 — tier.txt · target · 후보 원본 · GPT 병합본을 확인한다)
 
 #### Gate Curate
 - [ ] (깊은 실행) 카드 id 집합 = 재검증 findings id 집합? 누락 · BLOCKED 는 ③ 또는 E1 로 보냈는가?
 - [ ] (GPT 독립 패스) GPT 가 찾지 않은 include 카드마다 `crossModel` 이 있는가? challenge · reverse · abstain 은 `disposition` 까지?
+- [ ] 코멘트 문장을 쓰기 전에 두 문서를 읽었는가?
 - [ ] `check_comment_worthy.py` exit 0?
 
 ---
@@ -437,7 +438,7 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 - ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로다.
 ## 에러 대응
 
-`gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff >2000줄→AskUserQuestion.
+`gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff 가 커도 크기로 묻지 않는다 — 열지 못한 파일은 줄 수와 상관없이 review.json `fileDispositions` 에 `skipped` 와 사유로 남긴다(`modules/peer-review-curate.md` § 4 · 리포트가 '열지 못한 파일' 로 그린다).
 
 ## Completion → Next
 `--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues 4.4=1 --gate-issues 4.5=0 --gate-issues 4.6=-`(플래그를 Gate 마다 반복한다) 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

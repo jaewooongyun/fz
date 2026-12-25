@@ -642,3 +642,9 @@ F-1175	modules/fz-gpt-subcommands-core.md	has	정문 `check` 는 본문을 남�
 F-1303	skills/fz-modernize/scripts/ac8-link-check.sh	has	RATIO = 1.5 
 F-1303	skills/fz-modernize/SKILL.md	has	변경 LOC > Plan 예상 1.5x
 F-1342	skills/fz-code/SKILL.md	has	끝에 한꺼번에 만든 기록은 마감이 막는다
+F-1346	skills/fz-peer-review/SKILL.md	lacks	diff >2000줄→AskUserQuestion
+F-1346	skills/fz-peer-review/SKILL.md	has	diff 가 커도 크기로 묻지 않는다
+F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/peer-review-finding-anatomy.md" "${FZ_PLUGIN_ROOT}/modules/team-facing-writing.md"`
+F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/code-transform-validation.md"`
+F-1349	scripts/render_review.py	has	def skipped_lines(r: dict) -> list:
+F-1349	modules/peer-review-curate.md	has	status: seen|generated|skipped
