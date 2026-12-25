@@ -61,6 +61,23 @@
 
 ## 4. Step 분해
 
+### 변경 줄 예상 (Step 끝마다 `ac8-link-check.sh size` 가 이 표와 실제 변경 줄을 맞춘다 — 합의 1.5배를 넘으면 멈춘다)
+
+| 파일 | 지금 | 추가 | 삭제 | 합 |
+|---|---:|---:|---:|---:|
+| `guides/{가이드}.md` | | | | |
+| `modules/ skills/` | - | | | |
+
+> `파일` 칸은 고치는 트리의 상대 경로(파일 · 폴더, 여럿은 공백)다. 표에 없는 파일이 바뀌면 `size` 가 exit 1 로 멈춘다 — 표에 더하거나 되돌린다.
+
+### 약속 행 (승인본 보고서의 표 밖 산문 문장 · 목록 항목 — 한 행에 하나)
+
+정본은 `plan/edit-table.json` 이다. 발견 행과 같은 표에 둬야 처분 대조가 함께 센다.
+
+| 번호 | 보고서 글(그대로) | Step | 약속이 아니면 사유(`skip`) |
+|---|---|---|---|
+| P-1 | | | |
+
 ### Step 1: {가이드 1} 업데이트 (1순위, ~{LOC})
 
 **작업**:
@@ -79,6 +96,12 @@
 ### Step N: {기타 가이드}
 
 (동일 형식)
+
+### 출처 문장의 원문 조건 (Phase 5 에서 채운다 — 정본 `execute/conditions.json`)
+
+| 번호 | 파일 | 문장 | 원문 | 원문의 조건(표본 · 난도 · 대상 · 횟수) → 문장 속 말 |
+|---|---|---|---|---|
+| C-1 | | | | |
 
 ## 5. 검증 게이트
 
@@ -129,7 +152,7 @@ Phase 6: AC8 link + Impact Scan + 최종 검토
 | 장치 | 트리거 | 대응 |
 |------|------|------|
 | GPT 재검증 상한 (18차) | 정문 exit 19 `budget-exhausted`(횟수 정본 `modules/cross-validation.md` § 재검증 라운드 상한 — 판정과 무관하게 유효 라운드를 센다) | 사용자 에스컬레이션 |
-| Scope Inflation (18차) | LOC > Plan 예상 1.5x | 즉시 중단 |
+| Scope Inflation (18차) | LOC > Plan 예상 1.5x(Step 끝 `size` exit 1) | 즉시 중단 |
 | Speculation 감지 | "원본/기존/이전" | git show / Read 실측 |
 | Reflection Gap (17차) | Plan stale | Phase 5 시작 전 plan 재검토 |
 | Cross-model 안전망 (17차/16차) | self-review 사실 오류 | GPT 단독 발견 우선 적용 |

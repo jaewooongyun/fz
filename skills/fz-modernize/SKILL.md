@@ -203,6 +203,8 @@ metadata:
    - Anti-Pattern Constraints 9개 (AC1-AC9, 아래 §AC 참조)
    - 출처 표기 규약 (Tier 분류 + Status)
    - 검증 게이트 정의 (Phase 3~6 의 점검 — 템플릿 §5)
+   - 변경 줄 예상 표(템플릿 §4 — `파일` · `합` 칸)
+   - **약속 행**: 승인본 보고서의 약속(표 밖 산문 문장 · 목록 항목)을 하나씩 번호 행으로 `plan/edit-table.json`(`{번호: {text, step}}` · 약속이 아닌 글은 `skip` 에 사유)에 옮긴다 — 발견 목록에서만 행을 뽑으면 산문 약속이 처분 대조 밖에 남는다(F-1307)
 1.5. **초안과 동시에 GPT 독립 플랜** (직전 decide 가 `run`·`config` 면): 요청 원문 · Tier 합의 · `probe/probe-report.md` · AC1-AC9 표를 이은 `{WORK_DIR}/plan/gpt-independent-input.md`(Lead 초안 `plan/update-plan.md` 와 줄 단위 처리 결론 `audit/audit-report.md` 는 넣지 않는다 — InputHygiene)로 `FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {WORK_DIR}/plan/gpt-independent-input.md --repo {대상 레포} --deny {WORK_DIR} --arm gpt --run-id {run} --out-dir {WORK_DIR}/verify/gpt-independent` 를 background 로 띄운다. 끝나면 v1 Step 을 `{WORK_DIR}/plan/draft-steps.json`(`{steps:[{id, files}]}`)으로 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {WORK_DIR}/plan/draft-steps.json --gpt {WORK_DIR}/verify/gpt-independent/gpt-{run}.json` 차이표의 결정 항목을 Lead 가 v1 에 반영한다. 실패(10~17 · 오염 · planner 거부)나 정문 exit 19(`GPT-ROUNDS:` — 독립 계열은 작업 폴더당 1회)면 다시 띄우지 않고 차이표 없이 Phase 4 `modernize-verify` 로 간다(19 가 `same-input` 이면 stderr 가 가리킨 직전 독립 플랜으로 차이표를 만든다)
 2. **사용자 Phase 4 합의**:
    - 범위 (전체 vs 핵심 1-2개)
@@ -247,8 +249,11 @@ bad=$(printf '%s\n' "$targets" | /usr/bin/grep '\[verified:' | /usr/bin/grep -vE
 echo "AC9_OK (대상 $(printf '%s\n' "$targets" | /usr/bin/grep -c '\[verified:')건 · control ${control})"
 ```
 
+⛔ 본문에 싣는 판정 셸은 거부되는 입력을 한 건 실행한 기록이 있어야 한다(F-1291 — 거부한 적 없는 조각이 출하됐다). 이 조각의 기록 = `tests/fixtures/modernize/step-checks/run.sh`(통과 · 거부 · 판정 불가 세 경우).
+
 ### Gate 3: Plan Approved
 - [ ] AC1-AC9 명시?
+- [ ] 보고서의 약속이 모두 번호 행인가? (`ac8-link-check.sh promises {보고서} {WORK_DIR}/plan/edit-table.json --section {절}` exit 0)
 - [ ] 사용자 Phase 4 합의 (범위/깊이/Work Dir)?
 - [ ] (Phase 4 뒤에 돌아와 확인) 판정이 통과인가, needs_revision 이면 정정했는가? (GPT 를 못 쓴 판의 판정은 Gate 4 첫 항목)
 
@@ -313,18 +318,24 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 2. **각 Edit 시 정확한 old_string 매칭**:
    - 본문 의미 변경 0 (AC1)
    - Reference 추가 + 태그 교체만
-3. **Step 완료 후 검증**:
+3. **Step 완료 후 검증** — 앞의 둘이 exit 0 이 아니면 그 Step 에서 멈춘다(크기 초과는 사용자에게 알린다 · 2 는 통과가 아니다):
    ```bash
+   CK="${FZ_PLUGIN_ROOT:?}/skills/fz-modernize/scripts/ac8-link-check.sh"   # 고치는 트리의 루트에서
+   bash "$CK" size {고치기 전 ref} . {WORK_DIR}/plan/update-plan.md            # 파일마다 변경 줄 ÷ 예상 합 — 1.5배 초과 = 1 (F-1303)
+   bash "$CK" conditions {고치기 전 ref} . {WORK_DIR}/execute/conditions.json   # 출처 문장에서 빠진 원문 조건 (F-1310)
    grep -nE "\[미검증" guides/{filename} | wc -l
    # 의도된 미검증만 남아야 함 (예: Korean tokenizer 실측 부재)
    ```
+   - 출처 문장을 새로 쓰거나 고칠 때마다 `execute/conditions.json` 에 `{번호: {file, sentence, source: 원문, conditions: [{source: 원문의 조건, ours: 문장 속 말}]}}` 을 적는다. 조건 = 표본 · 난도 · 대상 · 횟수. 문장에 넣지 않은 조건은 `ours` 를 비우고 `why` 를 적는다. 출처 문장을 고치지 않은 Step 은 `{}` 한 줄을 둔다(파일이 없으면 exit 3)
+   - 행마다 처분을 `execute/disp/{Step}.json`(`{번호: {result: fixed|already|skipped, note}}`)에 적는다
 4. **사용자 검토 체크포인트** (Step 1 완료 후 권장)
 5. **⛔ 소비처 전파 확인**: 가이드 canonical 수정 후, 변경된 개념/태그를 소비처(modules/skills/agents)에 grep 전수 → stale 잔존 0 확인. 가이드만 고치고 소비처 미전파 = "guide 새 vs consumer stale" 불일치(전파 완전성).
 
 ### Gate 5: Execute Complete
 - [ ] 모든 Step Edit 완료?
 - [ ] AC1-AC9 grep 통과?
-- [ ] git diff LOC ≤ Plan 예상 1.5x?
+- [ ] Step 마다 `size`(변경 줄 ≤ Plan 예상 1.5x) · `conditions` exit 0?
+- [ ] 약속 행까지 모두 처분? (`promises … --disp {WORK_DIR}/execute/disp` exit 0)
 - [ ] 의도된 미검증 태그만 잔존?
 
 ---
@@ -361,7 +372,7 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 |------|------|------|-----|
 | GPT 재검증 상한 | 정문 exit 19 `budget-exhausted`(횟수 정본 `modules/cross-validation.md` § 재검증 라운드 상한 — 판정과 무관하게 유효 라운드를 센다) | 사용자 에스컬레이션 의무 | 18차 |
 | Self-application contract | 대상이 fz-modernize/* 자체 | Phase 4 GPT 검증 non-skippable(GPT 켬일 때 — 끈 세션 · CLI 없음은 decide `skip` → `[GPT 미사용 — 사유]` · `modules/gpt-strategy.md` § 단계 실행 판정) + 사용자 ASR 의무 | 23차 (16차 meta) |
-| Scope Inflation | 변경 LOC > Plan 예상 1.5x | 즉시 중단, 사용자 확인 | 18차 |
+| Scope Inflation | 변경 LOC > Plan 예상 1.5x · 계획 표에 없는 파일 변경(Step 끝 `size` exit 1) | 즉시 중단, 사용자 확인 | 18차 |
 | Speculation Fallacy | "원본/기존/이전" 표현 사용 | git show / Read 실측 후 진술 | CLAUDE.md Verification Discipline |
 | Reflection Gap | Plan 자체 stale 가능 | Phase 5 시작 전 plan 재검토 1회 | 17차 |
 | Cross-model 안전망 | self-review로 발견 못한 사실 오류 | GPT 단독 발견 우선 적용 | 17차/16차 |

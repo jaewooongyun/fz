@@ -604,6 +604,7 @@ F-1088	modules/cross-validation.md	has	앱이 받은 값(시작-끝 간격)을 �
 F-1069	skills/fz-discover/SKILL.md	has	경로를 가르는 미확인이 남지 않았는가
 F-1325	modules/tool-status.md	has	`get_current_config` 의 서버 상태나 심볼 조회 1회로 다시 재고, 그 결과가 비어 있거나 오류일 때만 `[Serena 미사용 — <사유>]` 를 적는다
 F-1325	modules/tool-status.md	lacks	실패하거나 언어 목록이 비면 기록을
+F-1305	modules/uncertainty-verification.md	has	계정 상태 셋(볼 수 있음 · 로그인 안 함 · 로그인했지만 안 보임)
 F-1296	templates/check-catalog-code.md	has	Step 마다 누적 사본을 남기고 사본마다 그 Step 의 검사를 돌렸는가
 F-1279	templates/check-catalog-code.md	has	실제 산출 표본 1개 이상을 떠서 픽스처 꼴의 출처로 적었는가
 F-1283	templates/check-catalog-code.md	has	옛 폴더의 파일 목록과 재실행이 만드는 목록의 차를 냈는가
@@ -637,4 +638,6 @@ F-1253	modules/peer-review-curate.md	has	삭제된 주석 복원 제안은 그 �
 F-1292	skills/fz-plan/SKILL.md	has	입력 파일은 `~/.claude` 밖에 둔다(백그라운드 작업의 임시 폴더도 그 아래다)
 F-1238	skills/fz-plan/SKILL.md	has	stderr 에 `GPT-ROUNDS-ASK:` 줄이 있으면 그 질문을 Phase 3 승인 물음에 싣는다
 F-1175	modules/fz-gpt-subcommands-core.md	has	정문 `check` 는 본문을 남기고 `GATE-UNRUN` · exit 14 로 끝난다
+F-1303	skills/fz-modernize/scripts/ac8-link-check.sh	has	RATIO = 1.5 
+F-1303	skills/fz-modernize/SKILL.md	has	변경 LOC > Plan 예상 1.5x
 F-1342	skills/fz-code/SKILL.md	has	끝에 한꺼번에 만든 기록은 마감이 막는다
