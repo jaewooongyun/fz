@@ -7,6 +7,7 @@
 #   0.67.1 S4(격리 계약 이관) 뒤 19개 전부 재포착 — 바뀐 것은 격리 복사 경로(-C <ISO>/w · -o <ISO>/io/out · --output-schema <ISO>/io/schema.json · 주입 마커 <ISO>/gpt-home/skills/…) · 세션 고정 -c default_permissions="fz-iso"(옛 sandbox_mode · disk-full-read-access 자리 · 독립 kind 는 환경 거름 -c 쌍도 새로) · 독립 kind 프롬프트의 입력/저장소 폴더 문구뿐 — 손 판정 아님
 #   0.67.2 재포착 = 11개(역할 문서 셋의 본문 수정 — 프롬프트 마지막 원소만 · argv 다른 원소 · 다른 키 변화 0)
 #   0.69.0 재포착 = 1개(fz-reviewer 머리 두 문단을 한 문장으로 — 프롬프트 마지막 원소만 · argv 다른 원소 · 다른 키 변화 0)
+#   0.70.0 재포착 = 7개(점검 카탈로그에 여덟 행 추가 — 프롬프트 마지막 원소에 + 줄만 · argv 다른 원소 · 다른 키 변화 0)
 #   0.69.0 에서 없어진 kind peer-challenger 의 golden 1개를 걷었다(19 → 18) — 나머지 18개는 바이트 그대로
 #   이어서 동작 셀(capture.py cells): 정책 플래그 거부 · 사용법 10 / 레지스트리 11 · 걷은 kind 10(대신 쓸 kind 안내) · R1-R4 선택 상태 · exit 10~17 통과 ·
 #   같은 --out 동시 · 잠금 소유자만 정리 · --session-file 보존 · TERM/INT · verify-cross 환경 · Tier 1 cwd · 판별력.

@@ -68,6 +68,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 - 경계 조건 처리: nil, 빈 컬렉션, 최솟값/최댓값
 - 동시 접근 안전성 (race condition 가능성)
+- 콜백이 상태를 바꾼 뒤 `Task { … }` 로 나머지를 처리하는 새 분기 — 그 사이 같은 상태를 비우는 다른 경로(로그아웃 · 삭제 · 만료)를 전부 적고, 경로마다 뒤늦은 처리가 무엇을 보는지 답한다
 - 실패 경로(unhappy path) 처리 완전성
 - 외부 의존성 실패 시 fallback 존재 여부
 
