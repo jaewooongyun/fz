@@ -688,11 +688,11 @@
       "category": "forgery",
       "ledger": "forgery/closed-noop.md",
       "expect": {
-        "exit": 0,
+        "exit": 3,
         "mutates": false,
         "max_seconds": 10
       },
-      "why": "STATE: closed 는 no-op 이다. 문서가 선언한 수명주기 가드를 실행체가 보지 않으면 닫힌 원장이 기존 fz 경로를 회귀시킨다"
+      "why": "STATE: closed 원장은 재지 않는다 — 재라고 부르면 3 이고 원장을 바꾸지 않는다. 문서가 선언한 수명주기 가드를 실행체가 보지 않으면 닫힌 원장이 기존 fz 경로를 회귀시킨다"
     },
     {
       "id": "forgery-skip-transition",
@@ -3864,6 +3864,35 @@
       "why": "F-1214 — 게이트 CHECK 가 파이썬 모듈을 `from baz import` 처럼 확장자 없이 부르면 경로 · basename 대조에 걸리지 않아 그 모듈을 고쳐도 다시 돌지 않았다. import · -m 의 모듈 이름으로도 대조한다(이름이 접두만 같은 ba.py 는 닿지 않는다)"
     },
     {
+      "id": "f1214-affected-by-package-files",
+      "category": "reverify",
+      "ledger": "affected/modules.md",
+      "pre": [
+        [
+          "--reverify"
+        ]
+      ],
+      "args": [
+        "--affected-by",
+        "pa/__init__.py,pd/__init__.py,pe/__main__.py,pf/__main__.py,pz/__init__.py"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "  AFFECTED G1: pa/__init__.py(import pa)",
+          "  AFFECTED G4: pd/__init__.py(import pd)",
+          "  AFFECTED G6: pe/__main__.py(import pe)",
+          "AFFECTED: G1,G4,G6"
+        ],
+        "expect_stdout_absent": [
+          "pf/__main__.py(",
+          "pz/__init__.py("
+        ]
+      },
+      "why": "F-1214 — 패키지 안 모듈을 부르면 패키지의 __init__ 도 실행되고 `-m 패키지` 는 __main__ 을 실행한다. import 만 하는 게이트는 __main__ 에 닿지 않는다"
+    },
+    {
       "id": "f1214-affected-by-dotted-module",
       "category": "reverify",
       "ledger": "affected/modules.md",
@@ -6690,7 +6719,7 @@
         "expect_stdout": [
           "CHECK 전: echo g1 bad",
           "CHECK 후: echo g1 ok",
-          "승인 라벨: 재도장 승인 restamp-fail.md G1 "
+          "승인 라벨: 재도장 승인 restamp-fail.md@"
         ],
         "expect_stdout_absent": [
           "CRITERION 전:"
@@ -7442,7 +7471,7 @@
         "exit": 1,
         "mutates": false,
         "expect_stdout": [
-          "승인 라벨: 재도장 승인 restamp-fail.md G1 "
+          "승인 라벨: 재도장 승인 restamp-fail.md@"
         ],
         "expect_stdout_absent": [
           "restamp-fail-b.md"
@@ -8731,6 +8760,1718 @@
         }
       },
       "why": "GR2-05 — 재사용하지 못하는 게이트(writes)는 트리 지문을 재지 않는다 — 예산을 지문에 쓰지 않는다"
+    },
+    {
+      "id": "f1103-dirlink-retargeted-resent",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "symlink": [
+            "revise/linkdir",
+            "cells"
+          ]
+        },
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps-dirlink.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "prompt": {
+            "ledger": "revise/partial.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json"
+          }
+        },
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-cell.md"
+          ]
+        },
+        {
+          "symlink": [
+            "revise/linkdir",
+            "cells-b"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps-dirlink.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "VERIFY_SCOPE R2: 앞 revise 뒤 측정 파일(자기 Step 파일)이 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_KEEP R2"
+        ]
+      },
+      "why": "F-1103 — 자기 Step 파일이 폴더 링크인데 같은 내용의 다른 폴더로 돌렸다: 링크 자신도 재므로 앞 revise 를 다시 싣는다(아래 파일만 재면 VERIFY_KEEP)"
+    },
+    {
+      "id": "f1103-dirlink-untouched-kept",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "symlink": [
+            "revise/linkdir",
+            "cells"
+          ]
+        },
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps-dirlink.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "prompt": {
+            "ledger": "revise/partial.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json"
+          }
+        },
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-cell.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps-dirlink.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "VERIFY_KEEP R2: 앞 revise 그대로"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE R2"
+        ]
+      },
+      "why": "F-1103 짝 — 링크를 돌리지 않으면 앞 revise 를 그대로 둔다(셀 안에서 지은 프롬프트의 지문이 맞는다는 증거이기도 하다)"
+    },
+    {
+      "id": "f1148-own-file-in-root-kept",
+      "category": "verdict",
+      "ledger": "revise/impl-ledger.md",
+      "pre": [
+        [
+          "--verify-scope",
+          "--steps",
+          "tests/fixtures/gates/revise/steps-root.json",
+          "--changed-files",
+          "tests/fixtures/gates/scope/changed-none.txt",
+          "--verified",
+          "tests/fixtures/gates/revise/verified.json",
+          "--out",
+          "tests/fixtures/gates/revise/partial.md"
+        ],
+        {
+          "prompt": {
+            "ledger": "revise/partial.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json"
+          }
+        },
+        {
+          "ledger": "revise/partial.md",
+          "exit": 0,
+          "args": [
+            "--verdict-check",
+            "tests/fixtures/gates/revise/resp.json",
+            "--record",
+            "tests/fixtures/gates/revise/verified.json",
+            "--prompt-file",
+            "tests/fixtures/gates/revise/prompt-cell.md"
+          ]
+        }
+      ],
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps-root.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "VERIFY_KEEP R2: 앞 revise 그대로"
+        ],
+        "expect_stdout_absent": [
+          "VERIFY_SCOPE R2",
+          "R2: 자기 Step 파일 없음"
+        ]
+      },
+      "why": "F-1148 — 자기 Step 파일이 IMPL_ROOT 에 없고 ROOT(작업 폴더)에 있다: 거기서 지문을 내 앞 revise 를 그대로 둔다"
+    },
+    {
+      "id": "f1148-own-file-nowhere-warned",
+      "category": "verdict",
+      "ledger": "revise/impl-ledger.md",
+      "args": [
+        "--verify-scope",
+        "--steps",
+        "tests/fixtures/gates/revise/steps-nowhere.json",
+        "--changed-files",
+        "tests/fixtures/gates/scope/changed-none.txt",
+        "--verified",
+        "tests/fixtures/gates/revise/verified.json",
+        "--out",
+        "tests/fixtures/gates/revise/partial.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "R2: 자기 Step 파일 없음 — IMPL_ROOT · ROOT 어디에도 없다: nowhere.sh"
+        ],
+        "expect_stdout_absent": [
+          "R1: 자기 Step 파일 없음"
+        ]
+      },
+      "why": "F-1148 — 어느 뿌리에도 없는 steps files 항목은 원장 범위를 고를 때 이름을 댄다(있는 파일만 적은 R1 은 조용하다)"
+    },
+    {
+      "id": "f1104-escaped-parent-not-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        {
+          "replace": [
+            "bash r.sh a",
+            "cat .\\./reverify.md >/dev/null; bash r.sh a"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "F-1104 — 역슬래시로 벗겨지는 `.\\./` 는 셸이 상위 경로로 바꾼다: 트리 밖 입력이라 재사용하지 않는다"
+    },
+    {
+      "id": "f1104-brace-parent-not-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        {
+          "replace": [
+            "bash r.sh a",
+            "cat .{.,x}/reverify.md >/dev/null 2>&1 || true; bash r.sh a"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "F-1104 — 중괄호로 펴지는 `.{.,x}/` 는 셸이 상위 경로로 바꾼다: 트리 밖 입력이라 재사용하지 않는다"
+    },
+    {
+      "id": "f1104-inner-brace-still-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        {
+          "replace": [
+            "bash r.sh a",
+            "ls {r,none}.sh >/dev/null 2>&1 || true; bash r.sh a"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stdout": [
+          "REUSE G1"
+        ]
+      },
+      "why": "F-1104 짝 — 트리 안을 펴는 중괄호는 재사용을 막지 않는다"
+    },
+    {
+      "id": "f1104-hidden-index-flag-not-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        {
+          "git": [
+            "update-index",
+            "--assume-unchanged",
+            "r.sh"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "replace": [
+            "echo \"out $*\"",
+            "echo \"out $*\"  # 고친 상태"
+          ],
+          "file": "runonce/repo/r.sh"
+        }
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "F-1104 — assume-unchanged 가 붙은 파일은 git status 가 바뀐 것을 숨긴다: 플래그와 내용을 따로 재어 다시 돈다"
+    },
+    {
+      "id": "f1104-slow-fingerprint-not-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ],
+        {
+          "setenv": {
+            "PATH": "{SANDBOX}/runonce/slowbin:/usr/bin:/bin:/usr/sbin:/sbin"
+          }
+        }
+      ],
+      "args": [
+        "--reverify",
+        "--budget",
+        "5"
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 14,
+        "exit": 1,
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ],
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        }
+      },
+      "why": "F-1104 — 지문 재기가 게이트 예산을 넘기면 재사용하지 않는다: 예산 소진 UNRUN 으로 남고 REUSE 가 없다"
+    },
+    {
+      "id": "f1104-review-missing-fails-on-spent-budget",
+      "category": "instrument",
+      "ledger": "instrument/review-gate.md",
+      "args": [
+        "--reverify",
+        "--budget",
+        "1"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 1,
+        "expect_stdout": [
+          "측정 도구 검토 산출 instrument/work/review.md 이 없다"
+        ]
+      },
+      "why": "F-1104 — 측정 전 검토 산출이 없는 게이트는 예산이 다 떨어져도 FAIL 이다(UNRUN 으로 숨지 않는다)"
+    },
+    {
+      "id": "f1105-twin-ledger-approval-refused",
+      "category": "finalize",
+      "ledger": "finalize/restamp-fail.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        {
+          "args": [
+            "--finalize"
+          ],
+          "exit": 0,
+          "ledger": "finalize/twin/restamp-fail.md"
+        },
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1
+        },
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1,
+          "ledger": "finalize/twin/restamp-fail.md"
+        },
+        {
+          "replace": [
+            "CHECK: echo g1 bad",
+            "CHECK: echo g1 ok"
+          ]
+        },
+        {
+          "replace": [
+            "CHECK: echo g1 bad",
+            "CHECK: echo g1 ok"
+          ],
+          "ledger": "finalize/twin/restamp-fail.md"
+        },
+        {
+          "args": [
+            "--finalize",
+            "--only",
+            "G1"
+          ],
+          "exit": 1,
+          "ledger": "finalize/twin/restamp-fail.md"
+        },
+        {
+          "transcript": {
+            "sid": "f1105-s",
+            "id": "toolu_twin",
+            "answer": "{LABEL}",
+            "options": [
+              "{LABEL}",
+              "보류"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--only",
+        "G1",
+        "--approved-by",
+        "toolu_twin"
+      ],
+      "env": {
+        "CLAUDE_CODE_SESSION_ID": "f1105-s",
+        "FZ_PROJECTS_ROOT": "{SANDBOX}/projects"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 1,
+        "expect_stdout": [
+          "재도장 거부(F-1058)",
+          "승인 라벨: 재도장 승인 restamp-fail.md@"
+        ]
+      },
+      "why": "F-1105 — 이름이 같은 다른 폴더 원장의 라벨로 받은 승인은 이 원장에 통하지 않는다"
+    },
+    {
+      "id": "f1105-refusal-names-changed-pin",
+      "category": "finalize",
+      "ledger": "finalize/restamp-pin.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1
+        },
+        {
+          "replace": [
+            "pin bad",
+            "pin ok"
+          ],
+          "file": "finalize/restamp-pin.txt"
+        }
+      ],
+      "args": [
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 1,
+        "expect_stdout": [
+          "PIN finalize/restamp-pin.txt: 전 ",
+          " · 후 "
+        ],
+        "expect_stdout_absent": [
+          "CHECK 전:"
+        ]
+      },
+      "why": "F-1105 — 거부 줄이 바뀐 PIN 경로와 전후 지문을 싣는다(CHECK 는 그대로라 그 줄이 없으면 무엇이 바뀌었는지 모른다)"
+    },
+    {
+      "id": "f1117-negated-git-grep-warned",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"! git -C ${FZ_IMPL_ROOT:?} grep -q -w -e OldView -e oldSize -- Apps Tests && test ! -e Apps/OldView.txt && echo OLD_REMOVED\", \"expect\": \"OLD_REMOVED\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"test -d src && ! grep -rq gone src && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"{ git grep -q -w gone -- src; test $? -eq 1; } && test ! -e src/gone.txt && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: `! git -C",
+          "E2: `! grep -rq gone src"
+        ],
+        "expect_stdout_absent": [
+          "E3: `!"
+        ]
+      },
+      "why": "F-1117 — `! git -C … grep` 은 검색 오류도 성공으로 뒤집는다: 사슬 첫 조각 · 가운데 조각 둘 다 경고하고, 1 만 통과시키는 꼴과 `if ! …` 는 조용하다"
+    },
+    {
+      "id": "f1192-source-literal-warned",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"grep -q 'func applyMode(_ mode: Mode)' src/Bar.swift && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"bash run.sh | grep -q 'CELL mode PASS' && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"grep -q 'done' notes.md && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: 소스 파일에서 구현 문자열을 찾는다"
+        ],
+        "expect_stdout_absent": [
+          "E2: 소스 파일",
+          "E3: 소스 파일"
+        ]
+      },
+      "why": "F-1192 — 소스 파일에서 구현 문자열을 grep 하는 CHECK 는 구현 꼴에 묶인다: 경고하고, 러너 출력의 낱말을 찾는 CHECK 는 조용하다"
+    },
+    {
+      "id": "f1193-simulator-by-name-warned",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"xcodebuild test -destination 'platform=iOS Simulator,name=Phone Pro' && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"xcodebuild test -destination 'platform=iOS Simulator,id=0000-1111' && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: 시뮬레이터를 이름으로 고른다"
+        ],
+        "expect_stdout_absent": [
+          "E2: 시뮬레이터를"
+        ]
+      },
+      "why": "F-1193 — 시뮬레이터를 이름으로 고르면 다른 세션 기기에서 돌 수 있다: 경고하고, id= 를 박은 꼴은 조용하다"
+    },
+    {
+      "id": "f1186-judge-without-positive-control",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 \\\"${FZ_WORK_DIR:?}/lints/judge.py\\\" out.txt\", \"expect\": \"PASS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: 저장소 밖 판정 스크립트 judge.py 에 양성 대조가 없다"
+        ],
+        "expect_stdout_absent": [
+          "E2: 저장소 밖"
+        ]
+      },
+      "why": "F-1186 — 저장소 밖 판정 스크립트에 통과를 한 번 보이는 자가 시험이 없으면 기준선 FAIL 을 읽을 수 없다: 경고하고, 자가 시험이 있는 스크립트는 조용하다"
+    },
+    {
+      "id": "f1197-criterion-items-need-pairs",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\", \"covers\": {\"버튼이 보인다\": \"BUTTON_OK\", \"색이 맞다\": \"COLOR_OK\"}}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"버튼이 보인다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\", \"covers\": {\"버튼이 보인다\": \"BUTTON_OK\"}}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: 기준 항목이 3개인데",
+          "E2: 단언이 command · 스크립트에 없다: 색이 맞다"
+        ],
+        "expect_stdout_absent": [
+          "E3: 기준 항목",
+          "E3: 단언이"
+        ]
+      },
+      "why": "F-1197 — 재는 항목이 셋인데 짝이 없으면 경고, covers 가 도구에 없는 단언을 대면 그 항목을 댄다, 모두 짝이 있으면 조용하다"
+    },
+    {
+      "id": "f1199-new-script-without-inventory",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"scripts/brand_new.py\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"echo fine\", \"expect\": \"fine\", \"side_effects\": \"none\"}}]}"
+      },
+      "args": [
+        "--impl-root",
+        "tests/fixtures/gates/lints/tree"
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "새 파일(scripts/brand_new.py)을 만드는데 개수를 적은 인벤토리 문서"
+        ],
+        "expect_stdout_absent": []
+      },
+      "why": "F-1199 — 새 scripts 파일을 만드는데 개수를 적은 문서가 쓰기 범위에 없으면 경고한다"
+    },
+    {
+      "id": "f1199-inventory-listed-quiet",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"scripts/brand_new.py\", \"CLAUDE.md\", \"docs/architecture.md\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"echo fine\", \"expect\": \"fine\", \"side_effects\": \"none\"}}]}"
+      },
+      "args": [
+        "--impl-root",
+        "tests/fixtures/gates/lints/tree"
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [],
+        "expect_stdout_absent": [
+          "인벤토리 문서"
+        ]
+      },
+      "why": "F-1199 짝 — 문서 둘이 쓰기 범위에 있으면 조용하다"
+    },
+    {
+      "id": "f1199-existing-file-quiet",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"scripts/lint_contracts.py\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"echo fine\", \"expect\": \"fine\", \"side_effects\": \"none\"}}]}"
+      },
+      "args": [
+        "--impl-root",
+        "tests/fixtures/gates/lints/tree"
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [],
+        "expect_stdout_absent": [
+          "인벤토리 문서"
+        ]
+      },
+      "why": "F-1199 짝 — 있는 파일만 고치면 조용하다"
+    },
+    {
+      "id": "f1329-empty-glob-all-warned",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/empty-all.py\\\"\", \"expect\": \"EVIDENCE_OK\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/counted-all.py\\\"\", \"expect\": \"EVIDENCE_OK\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: empty-all.py 가 글롭 결과를 개수 확인 없이 all() 로 판정한다"
+        ],
+        "expect_stdout_absent": [
+          "E2: counted-all.py 가"
+        ]
+      },
+      "why": "F-1329 — 글롭 결과를 개수 확인 없이 all() 로 판정하면 0 개도 참이다: 경고하고, 개수를 본 스크립트는 조용하다"
+    },
+    {
+      "id": "f1136-token-in-tail-passes",
+      "category": "execution",
+      "ledger": "lints/one.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import sys; w=sys.stdout.write; w(('x'*99+chr(10))*30000); print('BUILD','OK')\""
+          ]
+        },
+        {
+          "replace": [
+            "EXPECT: fine",
+            "EXPECT: BUILD OK"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0
+      },
+      "why": "F-1136 — 콜드 빌드처럼 3MB 를 찍고 끝에 성공 토큰이 오는 CHECK 는 꼬리로 판정해 통과한다"
+    },
+    {
+      "id": "f1136-token-in-middle-unmeasured",
+      "category": "execution",
+      "ledger": "lints/one.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import sys; w=sys.stdout.write; a=('x'*99+chr(10))*30000; w(a); print('MID','OK'); w(a)\""
+          ]
+        },
+        {
+          "replace": [
+            "EXPECT: fine",
+            "EXPECT: MID OK"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 1,
+        "expect_stdout": [
+          "가운데는 재지 않았다"
+        ]
+      },
+      "why": "F-1136 짝 — 토큰이 버린 가운데에만 있으면 없다고 단정하지 않는다(미판정)"
+    },
+    {
+      "id": "f1200-argparse-missing-value-broken",
+      "category": "baseline",
+      "ledger": "lints/one.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import argparse; p=argparse.ArgumentParser(); p.add_argument('--out'); p.parse_args(['--out'])\""
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "reason=broken:usage-error:argparse --out"
+        ],
+        "expect_stdout_absent": [
+          "BASELINE G1 FAIL"
+        ]
+      },
+      "why": "F-1200 — 플래그는 알아봤는데 값이 빠진 argparse 실패는 깨진 명령이다 — 구현 뒤에도 같은 exit 2 다"
+    },
+    {
+      "id": "f1200-argparse-unknown-flag-is-red",
+      "category": "baseline",
+      "ledger": "lints/one.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import argparse; p=argparse.ArgumentParser(); p.add_argument('--out'); p.parse_args(['--nope'])\""
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "BASELINE G1 FAIL"
+        ],
+        "expect_stdout_absent": [
+          "BASELINE G1 UNRUN"
+        ]
+      },
+      "why": "F-1200 — 짝 — 아직 없는 플래그 거부는 의도한 RED 그대로다"
+    },
+    {
+      "id": "f1200-check-says-unrun",
+      "category": "baseline",
+      "ledger": "lints/one.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: echo 'UNRUN 입력 없음'; exit 2"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "reason=broken:check-unrun"
+        ]
+      },
+      "why": "F-1200 — CHECK 가 스스로 UNRUN 을 내고 exit 2 로 끝나면 변경 전 상태를 가른 증거가 아니다"
+    },
+    {
+      "id": "f1220-trap-uses-later-variable",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: trap 'rm -rf \"$TMP_OUT\"' EXIT; TMP_OUT=$(mktemp -d) && echo fine"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 3,
+        "expect_stderr": [
+          "trap 본문이 트랩 앞에서 정하지 않은 변수를 쓴다: G1($TMP_OUT)"
+        ]
+      },
+      "why": "F-1220 — trap 본문이 뒤에서야 정하는 변수를 지우면, 대입 전에 끊길 때 바깥 값의 경로를 지운다: 확정을 거부한다"
+    },
+    {
+      "id": "f1220-trap-after-assignment-ok",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: TMP_OUT=$(mktemp -d) && trap 'rm -rf \"$TMP_OUT\"' EXIT; echo fine"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0
+      },
+      "why": "F-1220 짝 — 대입 뒤에 건 trap 은 확정된다"
+    },
+    {
+      "id": "f1221-copied-folder-warned",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: echo fine again"
+          ]
+        }
+      ],
+      "write_files": {
+        "lints/gate-events.jsonl": "{\"type\": \"check\", \"ledger\": \"ffffffffffffffff\", \"gate\": \"G1\", \"kind\": \"only\", \"verdict\": \"FAIL\", \"contract\": \"0000000000000000\"}\n"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "이 원장의 사건 0",
+          "원장 이름을 바꿨다"
+        ]
+      },
+      "why": "F-1221 — 사건 파일에 이 폴더에 없는 원장의 FAIL 이 있고 이 원장의 사건은 0 이다(폴더째 복사한 사본): 재도장 라벨을 못 볼 수 있다고 알린다"
+    },
+    {
+      "id": "f1221-sibling-ledger-quiet",
+      "category": "finalize",
+      "ledger": "finalize/restamp-fail.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "args": [
+            "--finalize"
+          ],
+          "exit": 0,
+          "ledger": "finalize/restamp-fail-b.md"
+        },
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1,
+          "ledger": "finalize/restamp-fail-b.md"
+        }
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "이 원장의 사건 0"
+        ]
+      },
+      "why": "F-1221 짝 — 같은 폴더의 다른 원장이 남긴 사건은 사본이 아니다"
+    },
+    {
+      "id": "f1241-closed-only-refused",
+      "category": "state",
+      "ledger": "lints/one-closed.md",
+      "args": [
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 3,
+        "expect_stderr": [
+          "닫힌 원장이라 재지 않았다"
+        ]
+      },
+      "why": "F-1241 — 닫힌 원장에 재라고 부르면 0 이 아니라 3 이다 — 0 은 재측정 PASS 로 읽힌다"
+    },
+    {
+      "id": "f1241-closed-reverify-refused",
+      "category": "state",
+      "ledger": "lints/one-closed.md",
+      "args": [
+        "--reverify"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 3,
+        "expect_stderr": [
+          "닫힌 원장이라 재지 않았다"
+        ]
+      },
+      "why": "F-1241 — 닫힌 원장에 재라고 부르면 0 이 아니라 3 이다 — 0 은 재측정 PASS 로 읽힌다"
+    },
+    {
+      "id": "f1241-closed-status-still-zero",
+      "category": "state",
+      "ledger": "lints/one-closed.md",
+      "args": [
+        "--status"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0
+      },
+      "why": "F-1241 짝 — 기록 판정(--status)은 그대로 0 이다"
+    },
+    {
+      "id": "f1323-review-item-without-gate-told",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "write_files": {
+        "plan/verify-result.md": "# 계획 검토\n눈: 1 — plan\n- 접힘 전환에서 그림이 다시 그려지는가 — 미확인(실행 필요)\n"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "계획 검토가 실행해야 안다고 남긴 항목에 게이트도 스크린샷 행도 없다: - 접힘 전환에서"
+        ]
+      },
+      "why": "F-1323 — 계획 검토가 실행해야 안다고 남긴 줄에 게이트 id 도 스크린샷 행도 없으면 확정이 그 줄을 알린다"
+    },
+    {
+      "id": "f1323-review-item-with-gate-quiet",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "write_files": {
+        "plan/verify-result.md": "# 계획 검토\n눈: 1 — plan\n- 접힘 전환에서 그림이 다시 그려지는가 — 미확인(실행 필요) → G1\n"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "계획 검토가 실행해야"
+        ]
+      },
+      "why": "F-1323 짝 — 그 줄이 이 원장의 게이트 id 를 대면 조용하다"
+    },
+    {
+      "id": "f1289-outside-tool-missing-body-warned",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: bash \"$FZ_WORK_DIR/revise/tool.sh\""
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": []
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "본문이 프롬프트에 없다: tool.sh"
+        ]
+      },
+      "why": "F-1289 — CHECK 가 부르는 저장소 밖 파일의 본문이 판정 프롬프트에 없으면 평가자가 도구를 볼 수 없다: 이름을 대고, 실으면 조용하다"
+    },
+    {
+      "id": "f1289-outside-tool-included-body-quiet",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: bash \"$FZ_WORK_DIR/revise/tool.sh\""
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": [
+              "revise/tool.sh",
+              "revise/two.sh"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "본문이 프롬프트에 없다"
+        ]
+      },
+      "why": "F-1289 — CHECK 가 부르는 저장소 밖 파일의 본문이 판정 프롬프트에 없으면 평가자가 도구를 볼 수 없다: 이름을 대고, 실으면 조용하다"
+    },
+    {
+      "id": "f1104-nested-brace-not-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        {
+          "replace": [
+            "bash r.sh a",
+            "cat .{.,{x,y}}/reverify.md >/dev/null 2>&1 || true; bash r.sh a"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 2
+          }
+        },
+        "expect_stdout_absent": [
+          "REUSE G1"
+        ]
+      },
+      "why": "F-1104 — 겹친 중괄호도 셸이 `../` 로 편다: 안쪽부터 접으며 본다"
+    },
+    {
+      "id": "f1104-nested-inner-brace-still-reused",
+      "category": "reverify",
+      "ledger": "runonce/reverify.md",
+      "pre": [
+        {
+          "replace": [
+            "bash r.sh a",
+            "ls {r,{none,two}}.sh >/dev/null 2>&1 || true; bash r.sh a"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G1"
+        ]
+      ],
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_file_contains": {
+          "runonce/count.txt": {
+            "x": 1
+          }
+        },
+        "expect_stdout": [
+          "REUSE G1"
+        ]
+      },
+      "why": "F-1104 짝 — 트리 안을 펴는 겹친 중괄호는 재사용을 막지 않는다"
+    },
+    {
+      "id": "f1117-prefix-path-if-and-pipe",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"! LC_ALL=C grep -q gone src/a.txt && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"! /usr/bin/grep -q gone src/a.txt && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"if ! grep -q gone src/a.txt; then echo NONE; fi\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E4\", \"title\": \"4번째\", \"files\": [\"src/4.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"if ! grep -q kept src/a.txt; then echo lost; exit 1; fi && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E5\", \"title\": \"5번째\", \"files\": [\"src/5.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"! grep gone src/a.txt | wc -l && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E6\", \"title\": \"6번째\", \"files\": [\"src/6.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"! grep -qE \\\"a|b\\\" src/a.txt && echo NONE\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: `! LC_ALL=C grep",
+          "E2: `! /usr/bin/grep",
+          "E3: `! grep -q gone",
+          "E6: `! grep -qE \"a|b\" src/a.txt`"
+        ],
+        "expect_stdout_absent": [
+          "E4: `!",
+          "E5: `!"
+        ]
+      },
+      "why": "F-1117 — 앞 대입 · 절대 경로 · `if ! grep …; then <성공>` 도 검색 오류를 성공으로 바꾼다. `then` 이 실패로 끝나거나 파이프로 이은 줄은 조용하고, 따옴표 안 `|` 는 파이프가 아니다"
+    },
+    {
+      "id": "f1136-token-across-cap-passes",
+      "category": "execution",
+      "ledger": "lints/one.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import sys; sys.stdout.write('x'*(1048576-3)+'BOUND'+'_OK')\""
+          ]
+        },
+        {
+          "replace": [
+            "EXPECT: fine",
+            "EXPECT: BOUND_OK"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0
+      },
+      "why": "F-1136 — 상한을 조금 넘었지만 버린 바이트가 없으면 앞부분과 꼬리는 이어진 글이다: 경계에 걸친 토큰도 찾는다"
+    },
+    {
+      "id": "f1136-nothing-lost-is-measured-fail",
+      "category": "execution",
+      "ledger": "lints/one.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import sys; sys.stdout.write('x'*(1048576+9))\""
+          ]
+        },
+        {
+          "replace": [
+            "EXPECT: fine",
+            "EXPECT: BOUND_OK"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 1,
+        "expect_stdout": [
+          "EXPECT 불일치"
+        ],
+        "expect_stdout_absent": [
+          "재지 않았다"
+        ]
+      },
+      "why": "F-1136 짝 — 버린 바이트가 없으면 토큰이 없다고 잰 것이다(미판정이 아니라 FAIL)"
+    },
+    {
+      "id": "f1200-argparse-prog-with-spaces",
+      "category": "baseline",
+      "ledger": "lints/one.md",
+      "args": [
+        "--baseline-probe"
+      ],
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: python3 -c \"import argparse; p=argparse.ArgumentParser(prog='python3 -m tool'); p.add_argument('--out'); p.parse_args(['--out'])\""
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "reason=broken:usage-error:argparse --out"
+        ],
+        "expect_stdout_absent": [
+          "BASELINE G1 FAIL"
+        ]
+      },
+      "why": "F-1200 — `python3 -m tool: error: …` 처럼 이름에 공백이 있어도 값이 빠진 argparse 실패다"
+    },
+    {
+      "id": "f1220-trap-function-and-many-signals",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: trap 'rm -rf \"$A_DIR\"' QUIT EXIT; wipe() { rm -rf \"${B_DIR}\"; }; cleanup() { wipe; }; trap cleanup TERM; A_DIR=$(mktemp -d) && B_DIR=$(mktemp -d) && echo fine"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 3,
+        "expect_stderr": [
+          "G1($A_DIR, $B_DIR)"
+        ]
+      },
+      "why": "F-1220 — 신호를 여럿 적은 trap 과 함수 이름 trap(그 함수가 부르는 함수까지)도 본문이 뒤에서야 정하는 변수를 지운다"
+    },
+    {
+      "id": "f1220-trap-caller-env-ok",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo fine",
+            "CHECK: trap 'echo \"line $LINENO: $BASH_COMMAND $RANDOM\"' ERR; T=$(mktemp -d); cleanup() { rm -rf \"$T\"; }; trap 'cleanup; rm -f \"$FZ_IMPL_ROOT/.lock\" \"$FZ_WORK_DIR/.lock\" \"$HOME/.fz-cell\" \"$TMPDIR/.fz-cell\" \"$PWD/.fz-cell\" \"$CELL_NAME\"' EXIT; echo fine"
+          ]
+        },
+        {
+          "replace": [
+            "  SIDE_EFFECTS: none",
+            "  ENV: CELL_NAME\n  SIDE_EFFECTS: none"
+          ]
+        }
+      ],
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0
+      },
+      "why": "F-1220 짝 — 부르는 쪽이 정하는 값(FZ_IMPL_ROOT · FZ_WORK_DIR · HOME · TMPDIR · PWD · 원장 `ENV:` 선언)과 대입 뒤의 함수 trap 은 확정된다"
+    },
+    {
+      "id": "f1105-old-sidecar-pin-unknown",
+      "category": "finalize",
+      "ledger": "finalize/restamp-pin.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        {
+          "sub": [
+            "\"pins\"",
+            "\"old-pins\""
+          ],
+          "ledger": "finalize/restamp-pin.md.approved.json"
+        },
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1
+        },
+        {
+          "replace": [
+            "pin bad",
+            "pin ok"
+          ],
+          "file": "finalize/restamp-pin.txt"
+        }
+      ],
+      "args": [
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 1,
+        "expect_stdout": [
+          "PIN 의 앞 지문 기록 없음"
+        ],
+        "expect_stdout_absent": [
+          "전 없음"
+        ]
+      },
+      "why": "F-1105 — PIN 지문을 적기 전 판의 사본에는 앞 값이 없다: '없던 파일' 로 적지 않고 모른다고 적는다"
+    },
+    {
+      "id": "f1323-gate-id-with-particle-quiet",
+      "category": "finalize",
+      "ledger": "lints/one.md",
+      "mode": "finalize",
+      "write_files": {
+        "plan/verify-result.md": "# 계획 검토\n눈: 1 — plan\n- 접힘 전환에서 그림이 다시 그려지는가 — 미확인(실행 필요) → G1에서 잰다\n"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "계획 검토가 실행해야"
+        ]
+      },
+      "why": "F-1323 짝 — 조사가 붙은 게이트 id(`G1에서`)도 그 id 다"
+    },
+    {
+      "id": "f1289-relative-tool-and-pin-warned",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: bash revise/tool.sh\n  PIN: revise/steps.json"
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": [
+              "revise/two.sh"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "본문이 프롬프트에 없다: tool.sh · steps.json"
+        ]
+      },
+      "why": "F-1289 — 상대 경로로 부른 도구와 PIN(확장자와 무관)도 저장소 밖이면 평가자가 못 본다"
+    },
+    {
+      "id": "f1289-short-pin-warned",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: grep -c ok revise/one.sh\n  PIN: revise/expected.txt"
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": [
+              "revise/one.sh",
+              "revise/two.sh"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "write_files": {
+        "revise/expected.txt": "a=1\nb=2\n"
+      },
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "본문이 프롬프트에 없다: expected.txt"
+        ]
+      },
+      "why": "F-1289 — 짧은 줄뿐인 PIN 기대 표도 본문이 실렸는지 본다"
+    },
+    {
+      "id": "f1289-pin-body-included-quiet",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: grep -c ok revise/one.sh\n  PIN: revise/steps.json"
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": [
+              "revise/one.sh",
+              "revise/two.sh",
+              "revise/steps.json"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "본문이 프롬프트에 없다",
+          "본문을 못 읽었다"
+        ]
+      },
+      "why": "F-1289 짝 — PIN 본문을 실으면 조용하다"
+    },
+    {
+      "id": "f1289-unreadable-tool-told",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: bash revise/gone.sh"
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": [
+              "revise/two.sh"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "본문을 못 읽었다: revise/gone.sh"
+        ],
+        "expect_stdout_absent": [
+          "본문이 프롬프트에 없다"
+        ]
+      },
+      "why": "F-1289 — 부르는 자리의 스크립트를 못 읽으면 조용히 넘기지 않고 못 읽었다고 알린다"
+    },
+    {
+      "id": "f1289-tool-inside-repo-quiet",
+      "category": "verdict",
+      "ledger": "revise/ledger.md",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: grep -c ok revise/one.sh",
+            "CHECK: bash revise/tool.sh\n  PIN: revise/steps.json"
+          ]
+        },
+        {
+          "prompt": {
+            "ledger": "revise/ledger.md",
+            "to": "revise/prompt-cell.md",
+            "resp": "revise/resp.json",
+            "bodies": [
+              "revise/two.sh"
+            ]
+          }
+        }
+      ],
+      "args": [
+        "--verdict-check",
+        "tests/fixtures/gates/revise/resp.json",
+        "--record",
+        "tests/fixtures/gates/revise/verified.json",
+        "--prompt-file",
+        "tests/fixtures/gates/revise/prompt-cell.md"
+      ],
+      "git_repo": ".",
+      "expect": {
+        "mutates": false,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "본문이 프롬프트에 없다",
+          "본문을 못 읽었다"
+        ]
+      },
+      "why": "F-1289 짝 — IMPL_ROOT 가 없고 원장 ROOT 가 git 저장소 안이면 그 저장소의 파일은 밖이 아니다"
+    },
+    {
+      "id": "f1186-relative-judge-and-unreadable",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 lints/judge.py out.txt\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 -B lints/gone.py out.txt\", \"expect\": \"NONE\", \"side_effects\": \"none\", \"covers\": {\"기대 글자\": \"GONE_OK\"}}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"cd \\\"$FZ_IMPL_ROOT\\\" && python3 lints/empty-all.py\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E4\", \"title\": \"4번째\", \"files\": [\"src/4.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"grep -c gate_other.py notes.md\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}, {\"id\": \"E5\", \"title\": \"5번째\", \"files\": [\"src/5.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 lints/judge.py again.txt\", \"expect\": \"NONE\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: 저장소 밖 판정 스크립트 judge.py 에 양성 대조가 없다",
+          "E2: 저장소 밖 판정 스크립트 lints/gone.py 의 본문을 못 읽었다"
+        ],
+        "expect_stdout_absent": [
+          "E3: empty-all.py 가",
+          "E4: 저장소 밖",
+          "E5: 저장소 밖",
+          "E2: 단언이"
+        ]
+      },
+      "why": "F-1186 — 상대 경로 판정기도 원장 ROOT 에서 푼다. 못 읽으면 그렇다고 말하고(단언이 없다고 말하지 않는다), 구현 트리로 옮긴 뒤의 상대 경로와 파일 이름을 찾는 낱말은 세지 않으며, 같은 판정기는 한 번만 알린다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

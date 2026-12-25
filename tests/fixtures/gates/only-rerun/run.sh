@@ -9,7 +9,7 @@
 #   default-run-stamp-only   선택자 없는 기본 실행은 그대로 — MET 줄 · stamp-only 1 · 카운터 · 바이트 불변             (대조)
 #   status-only-no-run       `--status --only G1` 은 CHECK 를 돌리지 않는다 · 바이트 불변                              (대조)
 #   reverify-only-reruns     `--reverify --only G1` 은 원래대로 다시 돈다                                              (대조)
-#   closed-only-noop         STATE closed 원장에 `--only G1` · 기본 실행 → `STATE closed — no-op` · 카운터 · 바이트 불변  (대조)
+#   closed-only-noop         STATE closed 원장에 `--only G1` · 기본 실행 → exit 3 `재지 않았다`(F-1241) · 카운터 · 바이트 불변  (대조)
 # 기준 트리(4.44.0)는 `--only` 로 이름을 댄 충족 게이트를 도장만 읽고 넘긴다 — 판별 셀 3개가 FAIL 해 exit 1.
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패(인자 · 파일 · 임시 폴더 · 단언기 고장 · 돈 셀 집합이 기대 집합과 다름)
 #   ⛔ 끝 줄은 실제로 끝까지 돈 셀 목록과 수다(`CELLS n=<돈 수>/<기대 수> ran=…`). 셀을 하나 지우거나 건너뛰면 집합이 달라져 3 이다.
@@ -187,7 +187,7 @@ try:
         check(c.name, rc == 0 and "PASS  G1" in out and c.count() == 2,
               "--reverify --only G1 → PASS · 카운터 2", f"rc={rc} 카운터={c.count()} {out[-200:]}")
 
-    # ── closed-only-noop — 닫힌 원장은 새 재실행 규칙에도 no-op ───────────────────────────────
+    # ── closed-only-noop — 닫힌 원장은 새 재실행 규칙에도 돌지 않는다 ───────────────────────────────
     with Cell("closed-only-noop") as c:
         c.met_once("--only", "G1")
         for tgt in ("ready_for_review", "closed"):
@@ -197,8 +197,8 @@ try:
         before = c.text()
         for args in (("--only", "G1"), ()):
             rc, out = c.gc(*args)
-            check(c.name, rc == 0 and "STATE closed — no-op" in out and c.count() == 1 and c.text() == before,
-                  f"closed 원장 {' '.join(args) or '기본 실행'} → no-op · 카운터 1 · 바이트 불변",
+            check(c.name, rc == 3 and "닫힌 원장이라 재지 않았다" in out and c.count() == 1 and c.text() == before,
+                  f"closed 원장 {' '.join(args) or '기본 실행'} → exit 3 · 카운터 1 · 바이트 불변",
                   f"rc={rc} 카운터={c.count()} {out[-200:]}")
 except Setup as e:
     print(f"SETUP {e}")

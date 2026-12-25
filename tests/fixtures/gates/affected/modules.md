@@ -27,3 +27,13 @@ Scope: 점으로 이은 패키지 모듈 이름 — -m · import · from-import 
   CHECK: echo g5 ok
   EXPECT: g5 ok
   EVIDENCE: pending
+
+- [ ] G6: -m 으로 부르는 패키지
+  CHECK: python3 -m pe 2>/dev/null; echo g6 ok
+  EXPECT: g6 ok
+  EVIDENCE: pending
+
+- [ ] G7: 패키지를 import 만 하는 게이트
+  CHECK: python3 -c 'import pf' 2>/dev/null; echo g7 ok
+  EXPECT: g7 ok
+  EVIDENCE: pending

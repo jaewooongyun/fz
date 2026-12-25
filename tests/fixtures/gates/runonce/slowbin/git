@@ -1,0 +1,4 @@
+#!/bin/bash
+# F-1104 견본 — 지문 재기가 예산을 넘기는 느린 git
+sleep 4
+exec /usr/bin/git "$@"

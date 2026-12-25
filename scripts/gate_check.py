@@ -63,7 +63,9 @@ ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루�
 # ── 한계값 (⛔ single source — 문서가 아니라 여기가 정답) ────────────────────
 DEFAULT_TIMEOUT_S = 120        # 게이트 1개 기본 상한
 MIN_PER_CHECK_S = 2            # 총예산 배분 시 하한
-MAX_OUTPUT_BYTES = 1024 * 1024  # 결합 출력 상한. 초과는 경성 실패
+MAX_OUTPUT_BYTES = 1024 * 1024  # 앞부분 보존 상한 — 넘으면 그 뒤는 꼬리만 남긴다(F-1136)
+TAIL_BYTES = 256 * 1024         # 상한을 넘은 출력의 꼬리 — 성공 토큰은 끝에 온다
+HARD_OUTPUT_BYTES = 64 * MAX_OUTPUT_BYTES   # 폭주 상한 — 넘으면 죽이고 미판정
 DRAIN_GRACE_S = 1.0            # killpg 후 파이프 강제 종료까지의 유예
 HASH_LEN = 12                  # sha256 앞 N자
 
@@ -643,22 +645,30 @@ def item_digest(path, root=None):
     return sha("|".join(parts))
 
 
-def tree_fingerprint(cwd):
+def tree_fingerprint(cwd, deadline=None):
     """`cwd` 가 든 git 작업 트리의 내용 지문 — HEAD 트리 해시 + 바뀐 · 새 파일마다 `item_digest`. 못 재면 None.
 
-    None = 저장소 아님 · 커밋 없음 · git 실패 · 트리 밖을 가리키는 링크(추적 중이든 새 파일이든). 무시(ignored) 파일은 넣지 않는다.
+    None = 저장소 아님 · 커밋 없음 · git 실패 · 트리 밖을 가리키는 링크(추적 중이든 새 파일이든) · `deadline`(monotonic 초)을 넘김. 무시(ignored) 파일은 넣지 않는다.
+    색인 플래그(assume-unchanged · skip-worktree)가 붙은 파일은 `git status` 가 바뀐 것을 숨기므로 플래그와 내용을 따로 잰다(F-1104).
     """
+    def left():
+        return 60.0 if deadline is None else min(60.0, deadline - time.monotonic())
+
     def git(*args):
+        if left() <= 0:
+            return None
         try:
-            r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+            r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=left())
         except (OSError, subprocess.SubprocessError):
             return None
         return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None
     top = (git("rev-parse", "--show-toplevel") or "").strip()
     head = (git("rev-parse", "HEAD^{tree}") or "").strip()
     status, staged = git("status", "--porcelain=v1", "-z", "--untracked-files=all"), git("ls-files", "-s", "-z")
-    if not top or not head or status is None or staged is None:
+    tags = git("-C", top, "ls-files", "-v", "-z") if top else None
+    if not top or not head or status is None or staged is None or tags is None:
         return None
+    hidden = [e for e in tags.split("\0") if len(e) > 2 and (e[0].islower() or e[0] == "S")]
     links = [e.split("\t", 1)[1] for e in staged.split("\0") if e.startswith("120000 ") and "\t" in e]
     for rel in links:
         if item_digest(os.path.join(top, rel), top) is None:
@@ -673,9 +683,14 @@ def tree_fingerprint(cwd):
         if e[0] in "RC":
             i += 1   # 이름 바꿈 · 복사는 원래 이름이 다음 칸에 온다 — 새 이름만 잰다(원래 이름은 HEAD 트리가 묶는다)
         d = item_digest(os.path.join(top, e[3:]), top)
-        if d is None:
+        if d is None or left() <= 0:
             return None
         parts.append(f"{e[3:]}={d}")
+    for e in hidden:
+        d = item_digest(os.path.join(top, e[2:]), top)
+        if d is None or left() <= 0:
+            return None
+        parts.append(f"{e}={d}")
     def fp(text):   # 경로 바이트 그대로(surrogateescape) — UTF-8 아닌 이름도 잰다 · UTF-8 입력이면 sha() 와 같은 값(GR2-06 · 공용 sha 는 엄격 그대로)
         return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:HASH_LEN]
     return fp(head + "|" + fp(staged) + "|" + "|".join(sorted(parts)))   # 색인(ls-files -s)도 — 스테이징만 바뀌어도 지문이 달라진다(GR2-04)
@@ -686,6 +701,8 @@ CD_IMPL_RE = re.compile(r'^\s*(?:set\s+-[a-z]+\s*;\s*)?(?:export\s+\w+=[^\s;]*\s
 _ABS_PATH_RE = re.compile(r"""(?:^|[\s"'=(:<>|;`])(/[^\s"';|&)`]*)""")
 _HOME_RE = re.compile(r"""(?:^|[\s"'=(:])~""")
 _PARENT_RE = re.compile(r"""(?:^|[\s"'=(:<>|;`/])\.\.(?:/|$|[\s"';|&)`])""")
+_BRACE_DOT_RE = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}\.*/|\.\{[^{}\s]*,[^{}\s]*\}|\{[^{}\s]*\.[^{}\s]*,[^{}\s]*\}|\{[^{}\s]*,[^{}\s]*\.[^{}\s]*\}")
+_BRACE_RE = re.compile(r"\{[^{}\s]*\}")
 _VAR_REF_RE = re.compile(r"\$\{?([A-Za-z_]\w*)")
 _VAR_DEF_RES = (re.compile(r"(?:^|[\s;&|({])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)="),
                 re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\b"), re.compile(r"\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)"))
@@ -702,20 +719,24 @@ def check_external_inputs(check: str) -> list:
     out = [p for p in _ABS_PATH_RE.findall(check) if p not in ("/dev/null", "/dev/stderr", "/dev/stdout")]
     if _HOME_RE.search(check):
         out.append("~")
-    if _PARENT_RE.search(check):
+    # 셸이 역슬래시 · 따옴표를 벗기고 중괄호를 펴면 `..` 이 되는 꼴도 센다(`\\../x` · `.{.,x}/y` — F-1104). 겹친 중괄호는 안쪽부터 접으며 본다
+    text, folded = "", check
+    while text != folded and not _BRACE_DOT_RE.search(folded):
+        text, folded = folded, _BRACE_RE.sub("x", folded)
+    if _PARENT_RE.search(check) or _PARENT_RE.search(re.sub(r"""[\\"']""", "", check)) or text != folded:
         out.append("..")   # 트리 밖 형제 파일을 상대 경로로 읽는다 — 지문이 덮지 않는다(GR2-03)
     defined = {n for rx in _VAR_DEF_RES for n in rx.findall(check)} | {"FZ_IMPL_ROOT"}
     out += sorted({"$" + n for n in _VAR_REF_RE.findall(check)} - {"$" + n for n in defined})
     return out
 
 
-def reuse_tree(gate, cwd: str, env) -> str | None:
+def reuse_tree(gate, cwd: str, env, deadline=None) -> str | None:
     """재사용 키의 트리 칸 — 구현 루트(있으면) · cwd(CHECK 가 먼저 구현 루트로 옮기지 않으면) 각각의 정규 경로와 트리 지문. 못 재면 None."""
     impl = ((env if env is not None else os.environ).get("FZ_IMPL_ROOT") or "").strip()
     roots = [impl] if impl and CD_IMPL_RE.match(gate.attrs.get("CHECK", "")) else [cwd] + ([impl] if impl else [])
     parts = []
     for r in dict.fromkeys(os.path.realpath(x) for x in roots):
-        fp = tree_fingerprint(r)
+        fp = tree_fingerprint(r, deadline)
         if fp is None:
             return None
         parts.append(f"{r}={fp}")
@@ -863,6 +884,12 @@ def pin_items(gate: Gate) -> list:
 
 def pin_digest(gate: Gate, root: str):
     """선언한 핀 파일 내용의 다이제스트(부재 = absent). `${변수}` 가 지금 환경에 없으면 None — 계산할 수 없다."""
+    got = pin_parts(gate, root)
+    return None if got is None else sha("|".join(f"{k}={v}" for k, v in got))
+
+
+def pin_parts(gate: Gate, root: str):
+    """핀 파일마다 (선언한 경로, 내용 지문) — `pin_digest` 의 재료 · 재도장 거부 줄의 전후 값(F-1105)."""
     parts = []
     for item in pin_items(gate):
         m = PIN_VAR_RE.match(item)
@@ -883,8 +910,8 @@ def pin_digest(gate: Gate, root: str):
             print(f"WARN {gate.id}: PIN 경로 {item} 가 없다 — 오타라면 핀이 '없음' 을 승인한다(F-566)", file=sys.stderr)
         except OSError as e:
             raise InfraError(f"{gate.id}: PIN 파일 읽기 실패 — {item}: {e}")
-        parts.append(f"{item}={d}")
-    return sha("|".join(parts))
+        parts.append((item, d))
+    return parts
 
 
 def pin_changed(gate: Gate, ledger) -> bool:
@@ -945,8 +972,33 @@ class Result:
         self.killed = killed
 
 
-def _drain(stream, sink: bytearray, lock: threading.Lock, state: dict) -> None:
-    """실행 중 streaming capture — 앞부분을 보존하고 상한 초과 시 플래그.
+class Capture:
+    """한 스트림의 출력 — 앞부분(head)과 넘친 뒤의 꼬리(tail). `lost` = 둘 사이에서 버린 바이트 수(0 이면 둘은 이어져 있다)."""
+
+    def __init__(self) -> None:
+        self.head, self.tail, self.lost = bytearray(), bytearray(), 0
+
+    def add(self, chunk: bytes, room: int) -> None:
+        room = max(room, 0)
+        self.head.extend(chunk[:room])
+        self.tail.extend(chunk[room:])
+        if len(self.tail) > 2 * TAIL_BYTES:
+            self.lost += len(self.tail) - TAIL_BYTES
+            del self.tail[:-TAIL_BYTES]
+
+    def contains(self, needle: bytes) -> bool:
+        """⛔ decode 하지 않는다 — 1MiB 를 50ms 마다 디코딩하면 120초 대기에서 누적 2.4GiB 이고 그 동안 drain lock 을 잡는다. UTF-8 은
+        자기 동기화하므로 bytes 부분 문자열 검색이 문자 경계를 깨지 않는다. `bytearray.find` 는 복사 없이 찾는다."""
+        return self.head.find(needle) >= 0 or self.tail.find(needle) >= 0
+
+    def text(self) -> str:
+        if not self.lost:
+            return (self.head + self.tail).decode("utf-8", "replace")
+        return (self.head.decode("utf-8", "replace") + f"\n…({self.lost} 바이트 버림 · 뒤는 꼬리만)…\n" + self.tail.decode("utf-8", "replace"))
+
+
+def _drain(stream, sink: Capture, lock: threading.Lock, state: dict) -> None:
+    """실행 중 streaming capture — 앞부분을 보존하고, 넘친 뒤는 꼬리만 남긴다 · 폭주 상한을 넘으면 플래그(F-1136 — 콜드 빌드 로그).
 
     ⛔ `read(n)` 이 아니라 `read1(n)` 이다. `BufferedReader.read(8192)` 는 **8192바이트가
        모이거나 EOF 가 될 때까지 블록**한다. 그래서 `read` 를 쓰면 "실행 중 capture"가
@@ -961,11 +1013,9 @@ def _drain(stream, sink: bytearray, lock: threading.Lock, state: dict) -> None:
             if not chunk:
                 break
             with lock:
-                room = MAX_OUTPUT_BYTES - state["bytes"]
-                if room > 0:
-                    sink.extend(chunk[:room])
+                sink.add(chunk, MAX_OUTPUT_BYTES - state["bytes"])
                 state["bytes"] += len(chunk)
-                if state["bytes"] > MAX_OUTPUT_BYTES:
+                if state["bytes"] > HARD_OUTPUT_BYTES:
                     state["overflow"] = True
     except (OSError, ValueError):
         pass
@@ -1053,6 +1103,9 @@ PARAM_UNSET_RE = re.compile(rf"^{_SH_PREFIX}([A-Za-z_][A-Za-z0-9_]*): (?:paramet
 # r3 — 셸이 CHECK 를 파싱하지 못했다(`/bin/sh: -c: line 0: syntax error …` · dash `Syntax error` · zsh `parse error`) — 어느 명령도
 #    돌지 않은 FAIL 이라 구현 뒤에도 영영 통과하지 못한다
 SH_SYNTAX_RE = re.compile(r"^(?:/(?:usr/)?bin/)?(?:ba|da|z|k)?sh:[ \t]*(?:-c:[ \t]*)?(?:\d+:[ \t]*)?(?:line \d+:[ \t]*)?(?:[Ss]yntax error|parse error)", re.M)
+# F-1200 — 플래그는 알아봤는데 값이 빠졌다(argparse) — 구현 뒤에도 같은 exit 2 다. 아직 없는 플래그(`unrecognized arguments`)는 의도한 RED 다.
+#    CHECK 가 스스로 `UNRUN` 줄 + exit 2 로 '못 쟀다' 고 말한 실패도 변경 전 상태를 가른 증거가 아니다
+ARGPARSE_VALUE_RE = re.compile(r"^\S[^\n]*?: error: argument (\S+?):? expected (?:one|\d+|at least one) arguments?", re.M)
 GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|invalid option|illegal option|option requires an argument"
                            r"|invalid argument|unknown --[\w-]+ option)|[Uu]sage: (?:\S*/)?[ef]?grep )", re.M)
 
@@ -1068,6 +1121,11 @@ def broken_command(result) -> str:
         return "param-unset:" + m.group(1)
     if SH_SYNTAX_RE.search(out):
         return "shell-syntax"
+    m = ARGPARSE_VALUE_RE.search(out)
+    if m:
+        return "usage-error:argparse " + m.group(1)
+    if result.exit_code == 2 and _last_line(out).startswith("UNRUN"):
+        return "check-unrun"
     return "usage-error:grep" if GREP_USAGE_RE.search(out) else ""
 
 
@@ -1305,7 +1363,7 @@ def instrument_review_problem(gate: Gate, cwd: str):
 
 def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
     timeout = min(float(gate.attrs.get("TIMEOUT", DEFAULT_TIMEOUT_S)), budget_s)
-    out, err = bytearray(), bytearray()
+    out, err = Capture(), Capture()   # 스트림마다 따로 — 섞으면 경계에서 EXPECT 가 합성된다
     lock = threading.Lock()
     state = {"bytes": 0, "overflow": False}
 
@@ -1369,14 +1427,9 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
         개행 없이 이어 붙이면 경계에서 needle 을 **합성**한다 — stdout=`he`,
         stderr=`llo` 가 EXPECT=`hello` 에 걸려 조기 kill 을 유발하고, 최종 매칭은
         실패해 불필요한 FAIL 이 된다 (2026-08-25 실측).
-
-        ⛔ decode 하지 않는다. 1MiB 스냅샷을 50ms 마다 디코딩하면 120초 대기에서
-        누적 2.4GiB 를 디코딩하고, 그 동안 drain lock 을 잡는다. UTF-8 은 자기
-        동기화하므로 bytes 부분 문자열 검색이 문자 경계를 깨지 않는다.
-        `bytearray.find` 는 복사 없이 찾는다.
         """
         with lock:
-            return out.find(needle_b) >= 0 or err.find(needle_b) >= 0
+            return out.contains(needle_b) or err.contains(needle_b)
 
     forced_kill = False
     for t in threads:
@@ -1409,13 +1462,12 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
         for t in threads:
             t.join(timeout=DRAIN_GRACE_S)
 
-    stdout = out.decode("utf-8", "replace")
-    stderr = err.decode("utf-8", "replace")
+    stdout, stderr = out.text(), err.text()
     combined = stdout + ("\n" if stdout and stderr else "") + stderr
 
     if state["overflow"]:
         return Result(False, proc.returncode, combined,
-                      f"출력이 {MAX_OUTPUT_BYTES} 바이트를 초과", killed=forced_kill, measured=False)
+                      f"출력이 {HARD_OUTPUT_BYTES} 바이트를 초과", killed=forced_kill, measured=False)
     if timed_out:
         return Result(False, proc.returncode, combined,
                       f"{timeout:.0f}초 timeout", killed=forced_kill, measured=False)
@@ -1427,6 +1479,9 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
     matched = gate.attrs["EXPECT"] in combined
     ok = proc.returncode == 0 and matched
     error = None
+    if not matched and proc.returncode == 0 and (out.lost or err.lost):   # 가운데를 버렸다 — 없다고 단정하지 않는다
+        return Result(False, 0, combined, f"출력 {state['bytes']} 바이트 — 앞 {MAX_OUTPUT_BYTES} · 끝 {TAIL_BYTES} 에 EXPECT 가 없다(가운데는 재지 않았다)",
+                      killed=forced_kill, measured=False)
     if not ok:
         error = ("EXPECT 불일치" if proc.returncode == 0
                  else f"exit={proc.returncode}" + ("" if matched else " + EXPECT 불일치"))
@@ -1728,6 +1783,8 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
         print("FZ_GATES_OFF=1 — 게이트 판정을 건너뛴다 (원장 STATE 는 불변)")
         return EXIT_OK
     if ledger.state == "closed":
+        if mode != "status":   # F-1241 — 재라고 부른 호출에 0 을 내면 재측정 PASS 로 읽힌다(planned 와 같은 3)
+            raise LedgerError(f"{ledger.path.name}: STATE closed — 닫힌 원장이라 재지 않았다. 기록 판정은 `--status`")
         print(f"{ledger.path.name}: STATE closed — no-op")
         return EXIT_OK
     if ledger.state == RELEASED and mode != "status":
@@ -1856,16 +1913,17 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
         baseline = gate_block_hash(load(ledger.path), gate.id)
         why = instrument_review_problem(gate, cwd)   # 측정 전 검토가 없으면 CHECK 를 돌리지 않고 FAIL(F-779)
         reusable = gate.attrs.get("SIDE_EFFECTS", "").strip() in REUSE_SIDE_EFFECTS
-        tree = reuse_tree(gate, cwd, run_env) if reusable else None   # CHECK 가 읽을 트리 — 실행 전에 잰다(F-1056 재사용 키 · 재사용 못 하는 게이트는 재지 않는다)
+        tree = reuse_tree(gate, cwd, run_env, started + budget_s) if reusable else None   # CHECK 가 읽을 트리 — 실행 전에 잰다(F-1056 재사용 키 · 재사용 못 하는 게이트는 재지 않는다)
         # F-1056 — 같은 계약 · 같은 트리 지문 위 마지막 PASS 는 다시 돌리지 않는다. `--only` 로 이름을 댄 게이트는 늘 돈다.
         #   ⛔ 도장 대조 · PIN · 도구 · 환경 변수 · 측정 전 검토를 다 통과한 뒤에만 — 앞에 두면 도구를 지워도 REUSE 였다(GR2-02)
-        if not why and mode == "reverify" and state == "met" and not only and reuse_pass(gate, ledger, cwd, run_env, tree):
+        #   ⛔ 지문을 재다 예산을 넘겼으면 재사용하지 않는다 — 측정 전 검토 실패는 예산과 무관하게 FAIL 로 남긴다(F-1104)
+        remaining = budget_s - (time.monotonic() - started)
+        if remaining > MIN_PER_CHECK_S and not why and mode == "reverify" and state == "met" and not only and reuse_pass(gate, ledger, cwd, run_env, tree):
             met.append(gate)
             stamp_only += 1
             print(f"  REUSE {gate.id}: 같은 계약 · 같은 트리 지문 위 마지막 PASS — 다시 돌리지 않았다(F-1056 · 재실행은 --reverify --only {gate.id})")
             continue
-        remaining = budget_s - (time.monotonic() - started)
-        if remaining <= MIN_PER_CHECK_S:
+        if remaining <= MIN_PER_CHECK_S and not why:
             unmet.append(gate)
             print(f"  BUDGET {gate.id}: 예산 소진 — 미판정은 통과가 아니다")
             continue
@@ -2106,6 +2164,19 @@ def _fill_round_digests(sandbox: Path):
     return None
 
 
+def _write_cell_prompt(sandbox: Path, spec: dict) -> None:
+    """self-test — 측정 지문이 셀 안에서 정해지는 원장의 기록 단계 프롬프트를 쓰고, 그 응답 · 프롬프트 짝의 완료 슬롯을 라운드 원장에 더한다."""
+    body = (sandbox / spec["ledger"]).read_text(encoding="utf-8")
+    extra = "".join(f"\n[{rel}]\n" + (sandbox / rel).read_text(encoding="utf-8") for rel in spec.get("bodies") or [])
+    (sandbox / spec["to"]).write_text(f"[원장 경로] {sandbox / spec['ledger']}\n[원장 내용]\n{body}{extra}\n각 게이트마다 판정 1행.\n", encoding="utf-8")
+    p = sandbox / ROUNDS_LEDGER
+    data = json.loads(p.read_text(encoding="utf-8"))
+    slots = next(iter(data["keys"].values()))["slots"]
+    slots.append({**slots[-1], "id": f"cell{len(slots)}", **{k: "file:" + hashlib.sha256((sandbox / spec[n]).read_bytes()).hexdigest()
+                                                           for k, n in (("out_digest", "resp"), ("prompt_digest", "to"))}})
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
 def _rounds_call(sandbox: Path, spec: dict):
     """self-test — 정문처럼 gpt_rounds reserve → finish(rc 0)를 실제로 돌려 verify-gates 완료 슬롯을 만든다(F-971). 반환: 실패 사유 · 없으면 None."""
     script = str(Path(__file__).resolve().parent / "gpt_rounds.py")
@@ -2287,6 +2358,10 @@ def self_test() -> int:
                 # 대화록 `{"transcript": {...}}` — 사용자가 거부 줄의 라벨을 고른 AskUserQuestion 한 쌍(`{LABEL}` = 앞 거부 줄 라벨)
                 if isinstance(step, dict) and "transcript" in step:
                     _write_selftest_transcript(sandbox, step["transcript"], last_label)
+                    continue
+                # `{"prompt": {"ledger", "to", "resp", "bodies"?}}` — 셀 안에서 만든 원장을 그대로 실은 프롬프트 · 그 짝의 라운드 완료 슬롯(F-1103)
+                if isinstance(step, dict) and "prompt" in step:
+                    _write_cell_prompt(sandbox, step["prompt"])
                     continue
                 # `{"args": [...], "exit": N}` — 비0 이 정상인 사전 단계(허용 밖 PASS 기준선처럼 기록은 남기고 exit 1)
                 step_args, step_exit = (step["args"], step["exit"]) if isinstance(step, dict) else (step, EXIT_OK)
@@ -3073,13 +3148,147 @@ def _count_only(cmd: str) -> list:
     return mds
 
 
-def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_root: str = "") -> list:
+# 파이프로 이으면 `!` 가 뒤집는 것은 뒤 명령의 종료값이라 세지 않는다 — 따옴표 안 `|` 와 `2>&1` 은 명령의 일부다
+NEG_GREP_RE = re.compile(r"""(?:^|&&|\|\||[;({]|\bthen\b|\bdo\b|\b(?P<cond>if|elif)\b)\s*!\s+(?P<cmd>(?:\w+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?grep|(?:/[\w./-]*/)?(?:[efz]?grep|rg))\b"""
+                         r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[<>]&|&>|[^|;&'"\\])*)(?=$|;|&&|\|\||&\s|["']\s*(?:$|[;&]))""")
+FAILS_RE = re.compile(r"\bexit\s+(?:[1-9]|\$)|\breturn\s+[1-9]|\bfalse\b")
+
+
+def _neg_greps(cmd: str) -> list:
+    """F-1117 — 검색 오류(exit 2)도 성공이 되는 `! grep …` 들. `if ! grep …; then <실패>` 는 오류도 실패로 가므로 세지 않는다."""
+    return [m.group("cmd").strip() for m in NEG_GREP_RE.finditer(cmd)
+            if not (m.group("cond") and FAILS_RE.search(re.split(r"\b(?:else|elif|fi)\b", cmd[m.end():])[0]))]
+
+
+SRC_GREP_RE = re.compile(r"""\bgrep\s+((?:-[\w-]+(?:=\S+)?\s+)*)(?:-e\s+)?('[^']+'|"[^"]+")\s+((?:"[^"]*"|'[^']*'|[^\s;&|)])+)""")
+SRC_EXT_RE = re.compile(r"\.(?:swift|kt|java|m|mm|h|c|cc|cpp|ts|tsx|js|jsx|go|rs|rb)[\"']?$")
+CODE_LIT_RE = re.compile(r"[A-Za-z_]\w*\s*(?:[=(:]|\.\w)|[a-z][A-Z]|\b(?:func|class|struct|enum|deinit|init|let|var|private|import|return|override|isolated)\b")
+SIM_NAME_RE = re.compile(r"-destination\s+(?:'[^']*'|\"[^\"]*\"|\S+)")
+SELF_CHECK_RE = re.compile(r"self[-_]?test|positive|양성", re.I)
+GLOB_ALL_RE = re.compile(r"\ball\((?:[^()]|\([^()]*\))*\bin\s+(?:sorted\()?([\w.]+)")
+RUNS_FILE_RE = re.compile(r"\.(?:py|sh)$")
+
+
+INTERPRETER_RE = re.compile(r"^(?:\S*/)?(?:python[\d.]*|bash|zsh|sh|source|\.)$")
+ROOT_VAR_RE = re.compile(r"^\$(?:(FZ_WORK_DIR|FZ_IMPL_ROOT)|\{(FZ_WORK_DIR|FZ_IMPL_ROOT)(?::\?[^}]*)?\})(?=/|$)")
+
+
+def _repo_top(path: str) -> str:
+    """path 를 담은 git 저장소의 뿌리 | ''."""
+    return next((str(d) for d in (Path(path), *Path(path).parents) if path and (d / ".git").exists()), "")
+
+
+def _outside_files(cmd: str, root: str, impl_root: str, cwd: str = "", pins=()) -> list:
+    """CHECK 가 부르는 스크립트와 PIN 파일 가운데 저장소 밖의 것 — [(적힌 경로, 본문 | None)]. None = 있어야 할 자리에서 못 읽었다.
+    저장소 = 구현 트리(없으면 root 를 담은 git 저장소). 상대 경로는 CHECK 가 도는 폴더(cwd · 앞선 `cd`) · PIN 은 root 에서 푼다. 그 밖 변수가 든 경로는 모른다."""
+    roots = {"FZ_WORK_DIR": root, "FZ_IMPL_ROOT": impl_root}
+
+    def solve(p, base):
+        m = ROOT_VAR_RE.match(p)
+        p = (roots[m.group(1) or m.group(2)] or "$") + p[m.end():] if m else p
+        return None if "$" in p or re.search(r"[*?\[\]=<>`]", p) else p if os.path.isabs(p) else base and os.path.join(base, p)
+
+    here, before, named = cwd or root, "", []
+    for raw, lead in _shell_words(cmd):
+        word = "" if lead is None else re.sub(r"[\"']", "", raw)
+        if before == "cd":
+            here = solve(word, here)
+        elif RUNS_FILE_RE.search(word) and not word.startswith("-"):
+            named.append((word, solve(word, here), bool(INTERPRETER_RE.match(before)) or before == ""))
+        if not (word.startswith("-") and INTERPRETER_RE.match(before)):   # `python3 -B x.py` — 옵션은 건너뛴다
+            before = word
+    named += [(p, solve(p, root), True) for p in pins]
+    out, seen, inside = [], set(), os.path.realpath(impl_root or _repo_top(root) or os.devnull) + os.sep
+    for shown, path, needed in named:
+        real = path and os.path.realpath(path)
+        if not real or real in seen or real.startswith(inside):
+            continue
+        seen.add(real)
+        try:
+            out.append((shown, Path(real).read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            if needed:   # 부르는 자리(인터프리터 뒤 · 명령 자리)나 PIN 이 아닌 낱말은 파일 이름이 아닐 수 있다
+                out.append((shown, None))
+    return out
+
+
+def _empty_all(text: str) -> str:
+    """F-1329 — 글롭 결과를 그대로 `all(…)` 에 넣고 개수를 보지 않는 이름 | ''. 빈 글롭이면 all([]) 이 참이다."""
+    for m in GLOB_ALL_RE.finditer(text):
+        name = m.group(1)
+        if "glob" in m.group(0):
+            return m.group(0)[:48]
+        if re.search(rf"^\s*{re.escape(name)}\s*=.*\b(?:glob|rglob|iglob)\(", text, re.M) and not re.search(
+                rf"len\({re.escape(name)}\)|(?:if|assert)\s+(?:not\s+)?{re.escape(name)}\b", text):
+            return name
+    return ""
+
+
+def check_lints(gid, cmd: str, tools: list) -> list:
+    """CHECK 한 줄과 그것이 부르는 저장소 밖 스크립트(`tools` = `_outside_files` 의 답 · 이미 알린 것은 부르는 쪽이 뺀다)만 보고 내는 경고 — 원장 생성과 확정이 함께 부른다. 막지 않는다."""
+    warns = []
+    for neg in _neg_greps(cmd):
+        warns.append(f"⚠️  {gid}: `! {neg[:48]}` — 검색 오류(경로 오타 · 저장소 아님 · exit 2)도 성공이 된다. "
+                     "`{ cmd; test $? -eq 1; }` 꼴로 쓴다(F-1117)")
+    lits = sorted({q[1:-1] for _o, q, f in SRC_GREP_RE.findall(cmd) if SRC_EXT_RE.search(f) and CODE_LIT_RE.search(q[1:-1])})
+    if lits:
+        warns.append(f"⚠️  {gid}: 소스 파일에서 구현 문자열을 찾는다({' · '.join('`' + x[:32] + '`' for x in lits[:3])}) — 구현 꼴만 바뀌어도 깨지고 동작 회귀는 못 잡는다. "
+                     "같은 계약을 동작 시험이나 변이로 잰다(F-1192)")
+    for m in SIM_NAME_RE.finditer(cmd):
+        if "Simulator" in m.group(0) and "name=" in m.group(0) and "id=" not in m.group(0):
+            warns.append(f"⚠️  {gid}: 시뮬레이터를 이름으로 고른다 — 같은 이름의 다른 세션 기기에서 돌거나 못 찾는다. 이 작업이 만든 기기의 `id=` 를 박는다(F-1193)")
+            break
+    for shown, text in tools:
+        if text is None:
+            warns.append(f"⚠️  {gid}: 저장소 밖 판정 스크립트 {shown} 의 본문을 못 읽었다 — 양성 대조가 있는지 보지 못했다. 경로를 확인하고, 아직 안 만든 것이면 만든 뒤 다시 본다(F-1186)")
+        elif not SELF_CHECK_RE.search(text):
+            warns.append(f"⚠️  {gid}: 저장소 밖 판정 스크립트 {os.path.basename(shown)} 에 양성 대조가 없다 — 기준선 FAIL 이 '아직 구현 전' 인지 판정기 결함인지 못 가른다. "
+                         "통과해야 할 입력으로 PASS 를 한 번 보이는 --self-test 를 넣는다(F-1186)")
+    for where, text in [("CHECK", cmd)] + [(os.path.basename(p), t) for p, t in tools if t is not None]:
+        hit = _empty_all(text)
+        if hit:
+            warns.append(f"⚠️  {gid}: {where} 가 글롭 결과를 개수 확인 없이 all() 로 판정한다(`{hit}`) — 0 개면 참이다. 모은 개수를 찍고 0 이면 실패시킨다(F-1329)")
+    return warns
+
+
+ITEM_SPLIT_RE = re.compile(r"\s+·\s+|;\s*|,\s+|(?<=고)\s+")
+
+
+def _uncovered(crit: str, cmd: str, covers, tools: list) -> str:
+    """F-1197 — criterion 의 재는 항목마다 판정 단언이 짝지어졌는가 — 문제 한 줄 | ''. `covers` = {항목: 단언 글자} · 단언 글자는 command 나 그것이 부르는 스크립트에 있어야 한다."""
+    if covers is not None:
+        if not isinstance(covers, dict) or not covers:
+            return "verify.covers 는 {항목: 단언 글자} 객체다"
+        hay, blind = "\n".join([cmd] + [t for _p, t in tools if t is not None]), any(t is None for _p, t in tools)   # 못 읽은 스크립트가 있으면 없다고 말하지 않는다
+        gone = [k for k, v in covers.items() if not str(v).strip() or (str(v) not in hay and not blind)]
+        lost = [k for k in covers if str(k) not in crit]
+        return " · ".join(([f"단언이 command · 스크립트에 없다: {', '.join(gone[:4])}"] if gone else []) + ([f"criterion 에 없는 항목: {', '.join(lost[:4])}"] if lost else []))
+    items = [x for x in ITEM_SPLIT_RE.split(crit) if len(x.strip()) >= 2]
+    if len(items) < 3 or not (any(t is not None for _p, t in tools) or "xcodebuild" in cmd):
+        return ""
+    return f"기준 항목이 {len(items)}개인데 어느 단언이 재는지 짝이 없다 — verify.covers 에 {{항목: 단언 글자}} 를 적는다"
+
+
+INVENTORY_DIRS = re.compile(r"^(?:(?:scripts|modules|agents|workflows|guides)/[^/]+|skills/[^/]+/SKILL\.md)$")
+INVENTORY_DOCS = ("CLAUDE.md", "docs/architecture.md")
+
+
+def _inventory_gap(steps, impl_root: str) -> list:
+    """F-1199 — 새 파일(트리에 없는 scripts/ · modules/ 등)을 만드는데 개수를 적은 인벤토리 문서가 쓰기 범위에 없으면 그 새 파일들."""
+    if not impl_root or not os.path.isfile(os.path.join(impl_root, "scripts/lint_contracts.py")):
+        return []
+    files = {_norm_file(f) for s in steps if isinstance(s, dict) for f in s.get("files") or []}
+    new = sorted(f for f in files if f and INVENTORY_DIRS.match(f) and not os.path.exists(os.path.join(impl_root, f)))
+    return new if new and not set(INVENTORY_DOCS) <= files else []
+
+
+def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_root: str = "", root: str = "") -> list:
     """원장 생성 때의 경고 — 차단하지 않는다. 사람이 읽는 제목 · 기준과 기계가 도는 command 의 어긋남을 드러낸다.
 
     ⛔ 경고만 하는 이유: 토큰이 command 밖에서 재지는 정당한 경우(fixture 안 단언)를 가를 수 없다.
     impl_root — command 가 부르는 러너를 읽는 뿌리(F-1227 · `--impl-root` · 없으면 환경 FZ_IMPL_ROOT). 비면 상대 경로 러너는 읽지 않는다.
     """
-    warns, runner_texts = [], {}
+    warns, runner_texts, told = [], {}, set()
     ids = [str(s.get("id", "")) for s in steps]
     for i, s in enumerate(steps):
         gid, v = s.get("id"), s.get("verify")
@@ -3144,6 +3353,12 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_r
         for arg in _grep_dash_args(cmd):
             warns.append(f"⚠️  {gid}: grep 인자 {arg[:48]} 가 '-' 로 시작한다 — 따옴표를 벗긴 뒤 옵션으로 읽혀 exit 2 다"
                          f"(앞에 ! 면 늘 통과 · 아니면 늘 실패). -e {arg[:48]} 또는 -- {arg[:48]} 로 쓴다(F-848)")
+        tools = _outside_files(cmd, root, impl_root, str(v.get("cwd") or ""))
+        warns.extend(check_lints(gid, cmd, [t for t in tools if t[0] not in told]))   # 여러 게이트가 같은 판정기를 불러도 한 번만 알린다
+        told |= {p for p, _t in tools}
+        gap = _uncovered(crit, cmd, v.get("covers"), tools)
+        if gap:
+            warns.append(f"⚠️  {gid}: {gap}(F-1197)")
         for seg in _negated_inert(cmd):
             warns.append(f"⚠️  {gid}: set -e 아래 `{seg[:48]}` 는 실패해도 멈추지 않는다 — errexit 는 부정 명령을 보지 않는다"
                          "(`! cmd || exit 1` 또는 `if cmd; then exit 1; fi` · F-731)")
@@ -3160,6 +3375,9 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_r
         if "기본 off" in title + crit and ABSENCE_GREP.search(cmd):
             warns.append(f"⚠️  {gid}: [기본 off] 인데 command 가 작업 트리 부재를 단언한다(! grep … \"$R/…\") — "
                          "기본 off 는 트리 상태가 아니라 설정 기본값으로 잰다(F-341)")
+    new = _inventory_gap(steps, impl_root)
+    if new:
+        warns.append(f"⚠️  원장: 새 파일({' · '.join(new[:4])})을 만드는데 개수를 적은 인벤토리 문서({' · '.join(INVENTORY_DOCS)})가 files 에 없다(F-1199)")
     # F-760 — 계획이 레지스트리 · 판 상태를 바꾸는데 판 끝 절차 머리가 없으면 절대값 · 스냅숏 CHECK 가 계획 자신의 처분 뒤 깨진다
     if not release_procedure:
         hits = sorted({m.group(0) for s in steps if isinstance(s, dict)
@@ -3323,8 +3541,12 @@ def _touching(gate: Gate, files, need_parent: bool = False) -> list:
         if not m and not need_parent and base.endswith(".py"):   # 모듈 이름의 점 조각이 경로 꼬리와 같으면 닿는다(pkg/baz.py ← baz · pkg.baz)
             refs = _module_refs(hay) if refs is None else refs
             parts = f.rstrip("/")[:-3].split("/")
-            parts = parts[:-1] if parts[-1] == "__init__" else parts
-            hit = sorted((r for r in refs if r.split(".") == parts[-len(r.split(".")):]), key=lambda r: (-len(r), r))   # 긴 이름 먼저 · 같으면 글자 순(출력이 실행마다 같다)
+            pool = refs
+            if parts[-1] == "__init__":     # 하위 모듈을 부르면 상위 패키지의 __init__ 도 실행된다
+                parts, pool = parts[:-1], refs | {r.rsplit(".", k)[0] for r in refs for k in range(1, r.count(".") + 1)}
+            elif parts[-1] == "__main__":   # `-m 패키지` 만 __main__ 을 실행한다
+                parts, pool = parts[:-1], set(_RUN_MODULE.findall(hay))
+            hit = sorted((r for r in pool if r.split(".") == parts[-len(r.split(".")):]), key=lambda r: (-len(r), r))   # 긴 이름 먼저 · 같으면 글자 순(출력이 실행마다 같다)
             m = f"import {hit[0]}" if hit else None
         if m:
             why.append(f"{f}({m})")
@@ -3352,16 +3574,25 @@ MEASURE_HEADER = "MEASURE_DIGEST"   # --verify-scope 가 부분 원장 머리에
 MEASURE_VERSION = "m2"   # 측정 지문 정의 판 — 이 접두가 없는 기록(내용만 잰 옛 지문)은 한 번 다시 싣는다(F-1053)
 
 
+def _own_base(ledger: Ledger, rel: str) -> str:
+    """자기 Step 파일의 뿌리 — 원장 `IMPL_ROOT` 에 있으면 그것, 없고 ROOT 에 있으면 ROOT. 둘 다 없으면 앞 것(지문은 absent)."""
+    bases = [b for b in ((ledger.headers.get("IMPL_ROOT") or "").strip(), ledger.root) if b]
+    return next((b for b in bases if os.path.lexists(os.path.join(b, rel))), bases[0])
+
+
 def _measure_digest(ledger: Ledger, own):
     """자기 Step 파일(steps 의 files · 디렉토리는 아래 항목 전부)의 지문 — revise 기록이 판정 때 값과 대조한다(F-826).
     항목마다 `item_digest`(유형 · 실행 비트 · 링크 대상 · 내용)를 잰다 — 내용만 재면 chmod · 파일↔링크 · 링크 대상 바꿈을 못 본다(F-1053).
-    뿌리는 원장 `IMPL_ROOT` · 없으면 ROOT 다(환경 FZ_IMPL_ROOT 는 보지 않는다 — 셸마다 지문이 갈리지 않게). 항목이 하나도 없으면
+    뿌리는 원장 `IMPL_ROOT` · 거기 없는 항목은 ROOT 다(F-1148 — 작업 폴더 쪽 파일 · 환경 FZ_IMPL_ROOT 는 보지 않는다 — 셸마다 지문이 갈리지 않게).
+    항목이 폴더 링크면 아래 항목에 더해 링크 자신도 잰다(F-1103). 항목이 하나도 없으면
     None — 지문 없음은 '바뀌지 않았다' 의 근거가 아니다. 값은 `MEASURE_VERSION:` 접두를 단다."""
-    base = (ledger.headers.get("IMPL_ROOT") or "").strip() or ledger.root
     files = []
     for rel in sorted(own or ()):
+        base = _own_base(ledger, rel)
         p = os.path.join(base, rel)
         if os.path.isdir(p):
+            if os.path.islink(p):
+                files.append((rel, p))
             for d, dirs, names in os.walk(p):
                 dirs.sort()
                 links = [n for n in dirs if os.path.islink(os.path.join(d, n))]   # 폴더 링크는 따라 내려가지 않고 항목으로 잰다
@@ -3452,6 +3683,11 @@ def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_
         print("REJECT: 원장 본문이 프롬프트에 글자 그대로 없다 — 프롬프트를 만든 뒤 원장이 바뀌었다(stale 판정) · "
               "기록하지 않는다(앞 기록 그대로)")
         return EXIT_UNMET
+    unseen, unread = _tools_not_in(prompt, ledger)
+    if unread:
+        print(f"⚠️  CHECK · PIN 이 쓰는 저장소 밖 파일의 본문을 못 읽었다: {' · '.join(unread[:6])} — 프롬프트에 실렸는지 보지 못했다. 경로를 확인한다(F-1289)")
+    if unseen:
+        print(f"⚠️  CHECK · PIN 이 쓰는 저장소 밖 파일의 본문이 프롬프트에 없다: {' · '.join(unseen[:6])} — 평가자가 도구를 못 봐 '볼 수 없다' 로 revise 한다. 본문을 싣고 다시 부른다(F-1289)")
     paired, why = _rounds_pair(rounds, "file:" + hashlib.sha256(raw).hexdigest(), "file:" + hashlib.sha256(prompt_raw).hexdigest())
     if not paired:
         print(f"RECORD: 짝 없음 — {why} · 기록하지 않는다(앞 기록 그대로 · 판정 exit 그대로)")
@@ -3476,6 +3712,20 @@ def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_
                                                sort_keys=True) + "\n")
     print(f"RECORD: accept {kept} 기록 · revise {revised} 기록(계약 · 측정 파일 지문) · 앞 기록 {dropped} 지움(demote_to_manual)")
     return EXIT_OK
+
+
+def _tools_not_in(prompt: str, ledger: Ledger) -> tuple:
+    """F-1289 — CHECK · PIN 의 저장소 밖 파일 가운데 (본문이 프롬프트에 실리지 않은 것, 못 읽은 것). 실렸다 = 12자 이상인 줄의 절반 이상이 보인다(그런 줄이 없으면 본문 전체)."""
+    impl, unseen, unread = (ledger.headers.get("IMPL_ROOT") or "").strip(), {}, {}
+    for g in ledger.gates:
+        for p, text in _outside_files(g.attrs.get("CHECK", ""), ledger.root, impl, resolve_cwd(g, ledger), pin_items(g)) if g.is_runnable else []:
+            if text is None:
+                unread[p] = 1
+                continue
+            rows = [ln.strip() for ln in text.splitlines() if len(ln.strip()) >= 12] or [x for x in [text.strip()] if x]
+            if sum(r in prompt for r in rows) * 2 < len(rows):
+                unseen[os.path.basename(p)] = 1
+    return list(unseen), list(unread)
 
 
 def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_path: str) -> int:
@@ -3529,6 +3779,10 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
         rec = rows.get(g.id) if rows is not None else None
         own = (own_by_id or {}).get(g.id, set())
         now_m = _measure_digest(ledger, own) if own else None
+        lost = sorted(f for f in own if not os.path.lexists(os.path.join(_own_base(ledger, f), f)))
+        if lost or (own_by_id is not None and not own):
+            print(f"  ⚠️  {g.id}: 자기 Step 파일 없음 — " + (f"IMPL_ROOT · ROOT 어디에도 없다: {' · '.join(lost[:4])}" if lost else "steps 의 files 가 비었다")
+                  + " · 측정 지문을 낼 수 없으면 revise 뒤 늘 다시 싣는다(F-1148)")
         if rows is None:
             why.append(f"검증 기록이 깨졌다({why_rec})")
         elif rec is None:
@@ -3683,7 +3937,7 @@ def from_plan(plan_path: Path, root: str, out: Path, impl_root: str = "") -> int
     load(out)
     print(f"원장 생성: {out} (게이트 {len(steps)}개)")
     for w in plan_lints(steps, data.get("rtm"), _old_checks(old_text), str(data.get("releaseProcedure", "")).strip(),
-                        impl_real or os.environ.get("FZ_IMPL_ROOT", "").strip()):
+                        impl_real or os.environ.get("FZ_IMPL_ROOT", "").strip(), root_real):
         print(w)
     if impl_real:
         dirty, outside = _dirty_scope(steps, impl_real)
@@ -3906,8 +4160,45 @@ def _ledger_events(ledger_path: Path) -> list:
     return out
 
 
+def _foreign_checks(ledger_path: Path) -> bool:
+    """같은 사건 파일에 이 폴더에 없는 원장(정규 경로 해시)의 check 사건이 있는가 — 폴더째 복사했거나 원장 이름을 바꿨다(F-1221). 해시만 남아 둘은 못 가른다."""
+    here = {sha(str(p.resolve())) for p in ledger_path.parent.glob("*.md")} | {sha(str(ledger_path))}
+    try:
+        rows = events_path(ledger_path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for raw in rows:
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("type") == "check" and rec.get("ledger") not in here:
+            return True
+    return False
+
+
+TRAP_RE = re.compile(r"""\btrap\s+(?:--\s+)?('[^']*'|"(?:\\.|[^"\\])*"|[A-Za-z_]\w*)\s+(?:[A-Z][A-Z0-9]+|\d+)\b""")
+SH_FUNC_RE = re.compile(r"(?<![\w$])([A-Za-z_]\w*)\s*\(\s*\)\s*\{(.*?)[;\n]\s*\}", re.S)   # ponytail: 본문 속 `; }` 에서 끊긴다 — 겹친 중괄호 함수가 나오면 짝을 센다
+TRAP_ENV = frozenset(("FZ_IMPL_ROOT", "FZ_WORK_DIR", "HOME", "TMPDIR", "PWD")) | frozenset(   # 부르는 쪽 · 셸이 정하는 값 — 뒤에서야 정하는 이름이 아니다
+    "PATH USER LOGNAME SHELL OLDPWD IFS PPID UID EUID RANDOM SECONDS LINENO HOSTNAME OSTYPE PIPESTATUS FUNCNAME EPOCHSECONDS EPOCHREALTIME "
+    "BASH BASHPID BASH_COMMAND BASH_LINENO BASH_REMATCH BASH_SOURCE BASH_SUBSHELL BASH_VERSION ZSH_VERSION".split())
+
+
+def _trap_unset(check: str, env=()) -> list:
+    """F-1220 — trap 본문(부르는 함수의 본문까지)이 쓰는데 trap 앞에서도 본문 안에서도 정하지 않은 변수 이름. `env` = 원장이 `ENV:` 로 선언한 이름."""
+    out = []
+    for m in TRAP_RE.finditer(check):
+        funcs, parts = dict(SH_FUNC_RE.findall(check)), [m.group(1).strip("'\"")]
+        for part in parts:                         # 부르는 함수가 또 부르는 함수까지 — 한 번 편 함수는 빼서 끝난다
+            parts += [funcs.pop(w) for w in re.findall(r"[A-Za-z_]\w*", part) if w in funcs]
+        body = "\n".join(parts)
+        known = {n for rx in _VAR_DEF_RES for part in (check[:m.start()], body) for n in rx.findall(part)} | TRAP_ENV | set(env)
+        out += [n for n in _VAR_REF_RE.findall(body) if n not in known and n not in out]
+    return out
+
+
 def _restamp_label(ledger: Ledger, gid: str, contract: str) -> str:
-    return f"재도장 승인 {ledger.path.name} {gid} {contract}"
+    return f"재도장 승인 {ledger.path.name}@{sha(str(ledger.path))[:8]} {gid} {contract}"   # 같은 이름 원장 둘을 가른다(F-1105)
 
 
 def _approved_labels(ids: list) -> tuple:
@@ -4034,6 +4325,12 @@ def restamp_refusals(ledger: Ledger, wanted, approved_by) -> list:
             for attr, key in RESTAMP_FIELDS:
                 if before.get(key, "") != _field(g, attr):
                     rows += [f"    {attr} 전: {before.get(key, '')}", f"    {attr} 후: {_field(g, attr)}"]
+            pins, now = before.get("pins"), dict(pin_parts(g, ledger.root) or [])
+            if pins is None and now:
+                rows.append("    PIN 의 앞 지문 기록 없음(그 기록이 없던 판이 찍은 도장이다) — PIN 이 바뀌었는지는 모른다")
+            for k in sorted(set(pins) | set(now)) if pins is not None else []:
+                if pins.get(k) != now.get(k):
+                    rows.append(f"    PIN {k}: 전 {str(pins.get(k, '없음'))[:12]} · 후 {str(now.get(k, '없음'))[:12]}")
         if why:
             rows.append(f"    표지 판정 불가 — {why}")
         rows.append(f"    승인 라벨: {label}")
@@ -4052,9 +4349,22 @@ def _write_sidecar(ledger: Ledger, gids) -> None:
             h = g.attrs.get("APPROVED_ORACLE_HASH")
             if g.id in gids and h:
                 data[h] = {"gate": g.id, **{key: _field(g, attr) for attr, key in RESTAMP_FIELDS}}
+                if "PIN" in g.attrs:
+                    data[h]["pins"] = dict(pin_parts(g, ledger.root) or [])
         write_atomic(_sidecar_path(ledger.path), json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     except (OSError, InfraError) as e:
         print(f"⚠️  확정 문언 사본 기록 실패 — 확정은 그대로다 ({e})", file=sys.stderr)
+
+
+def _open_review_items(ledger: Ledger) -> list:
+    """F-1323 — 계획 검토 결과(`plan/verify-result.md`)가 '미확인 … 실행 필요' 로 남겼는데 이 원장의 게이트 id 도 스크린샷 행도 가리키지 않는 줄."""
+    try:
+        text = Path(ledger.root, "plan", "verify-result.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    ids = {g.id for g in ledger.gates}
+    return [ln.strip()[:160] for ln in text.splitlines() if "미확인" in ln and "실행" in ln and "필요" in ln
+            and "스크린샷" not in ln and not ids & set(re.findall(r"[A-Za-z][\w-]*", ln, re.A))]   # re.A — 조사(`G1에서`)는 id 가 아니다
 
 
 def finalize(ledger: Ledger, only=None, no_baseline=None, approved_by=None) -> int:
@@ -4107,6 +4417,23 @@ def finalize(ledger: Ledger, only=None, no_baseline=None, approved_by=None) -> i
             raise LedgerError(
                 f"확정 보강 거부 — --only 밖에 도장 없는 게이트 {naked} · 계약이 바뀐 게이트 {changed}. "
                 "바꾼 게이트를 재승인하려면 --only 에 명시한다(다른 게이트를 몰래 재승인하지 않는다)")
+    trap = {g.id: v for g in ledger.gates if g.is_runnable and (wanted is None or g.id in wanted) 
+            for v in [_trap_unset(g.attrs.get("CHECK", ""), [t.strip() for t in g.attrs.get("ENV", "").split(",")])] if v}
+    if trap:
+        raise LedgerError("확정 거부 — trap 본문이 트랩 앞에서 정하지 않은 변수를 쓴다: " + " · ".join(f"{k}({', '.join('$' + n for n in v)})" for k, v in trap.items())
+                          + " — 대입 전에 사슬이 끊기면 바깥에서 물려받은 같은 이름의 경로를 지운다. 대입을 trap 앞으로 옮기거나, 바깥에서 받는 값이면 `ENV:` 에 적는다(F-1220)")
+    if not _ledger_events(ledger.path) and _foreign_checks(ledger.path):
+        print("⚠️  이 원장의 사건 0 — 같은 사건 파일에 다른 원장의 실행 기록이 있다(폴더째 복사했거나 원장 이름을 바꿨다). 마지막 실행이 FAIL 인 게이트의 "
+              "재도장 라벨을 여기서는 못 볼 수 있다 — 라벨은 진짜 원장(이름을 바꿨으면 앞 이름)에서 승인 없이 불러 본다(F-1221)")
+    told, impl = set(), (ledger.headers.get("IMPL_ROOT") or "").strip()
+    for g in ledger.gates:
+        if g.is_runnable and (wanted is None or g.id in wanted):
+            tools = _outside_files(g.attrs.get("CHECK", ""), ledger.root, impl, resolve_cwd(g, ledger))
+            for w in check_lints(g.id, g.attrs.get("CHECK", ""), [t for t in tools if t[0] not in told]):
+                print(w)
+            told |= {p for p, _t in tools}
+    for ln in _open_review_items(ledger):
+        print(f"⚠️  계획 검토가 실행해야 안다고 남긴 항목에 게이트도 스크린샷 행도 없다: {ln} — 게이트를 더하고 그 줄에 id 를 적는다(F-1323)")
     # F-779 — A/B 측정으로 결론을 내는 게이트는 승인 때 측정 전 검토(INSTRUMENT_REVIEW)를 선언한다 — 문서 규칙(§5.6)만으로는 순서가 뒤집혔다
     ab = sorted(g.id for g in ledger.gates if g.is_runnable and (wanted is None or g.id in wanted) and "INSTRUMENT_REVIEW" not in g.attrs
                 and AB_WORD_RE.search(" ".join((g.title, g.attrs.get("CRITERION", ""), g.attrs.get("CHECK", "")))))

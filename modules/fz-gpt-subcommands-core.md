@@ -115,7 +115,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운�
 FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="$WORK_DIR" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-gates --cd "$GIT_ROOT" --out "$GATE_VERDICT_FILE" --prompt-file "$PROMPT"
 ```
 
-프롬프트에 **원장 경로와 내용을 함께** 넣는다. 현재 `verify` 템플릿에는 WORK_DIR·ledger 변수가 없어 그대로는 게이트를 볼 수 없다.
+프롬프트에 **원장 경로와 내용을 함께** 넣는다. CHECK · PIN 이 부르는 파일 가운데 저장소(`--cd`) 밖의 것은 본문도 싣는다 — 평가자는 그 파일을 열 수 없다. 빠지면 `--verdict-check` 가 이름을 댄다(F-1289). 현재 `verify` 템플릿에는 WORK_DIR·ledger 변수가 없어 그대로는 게이트를 볼 수 없다.
 
 ```
 [원장 경로] {LEDGER 절대경로}

@@ -908,7 +908,13 @@ def owned_ledgers(transcript_path, ledgers: list, cwd: Path, session: str = "", 
                 pre[k] = _unknown_matcher(bs, c, lits, at, rs)
             hits.extend((led, ts, bg, done_at.get(tid)) for led, res in resolved.items() if _matcher_hits(pre[k], res, rs))
         touched = {led for led, ts, _bg, _d in hits if _touched_since(resolved[led], ts)}
-        cand = {led for led, ts, bg, done in hits if _touched_since(resolved[led], ts) and _explained(resolved[led], ts, bg, done)}
+        real = [(led, bg) for led, ts, bg, done in hits if _touched_since(resolved[led], ts) and _explained(resolved[led], ts, bg, done)]
+        cand = {led for led, _bg in real}
+        # F-1322 — 백그라운드 쓰기는 끝나는 시각을 몰라 그동안 바뀐 옆 원장까지 후보가 된다. 그것만으로 후보가 된 원장은 이 세션이 그 작업
+        #    폴더를 도구 입력에서 한 번이라도 썼을 때만 남긴다
+        only_bg = cand - owned - {led for led, bg in real if not bg}
+        here = {rs(Path(b)) for _t, bs, *_ in unknown for b in bs or ()}   # 그 쓰기가 작업 폴더 안에서 돌았으면 쓴 것이다 — 폴더 링크로 들어갔으면 도구 줄에 링크 이름만 있다
+        cand -= _never_used(tp, {led: d for led in only_bg for d in [resolved[led].parent.parent] if not any(b and d in (b, *b.parents) for b in here)})
         stale = len({led for led, _ts, _bg, _d in hits} - touched - owned)
         foreign = len(touched - cand - owned)
         # F-890 — 작업 루트를 함께 쓰는 동시 세션의 원장이 '그 폴더 아래 · 그 쓰기 뒤 바뀜' 으로 후보가 됐다. 다른 세션의 쓰기 기록
@@ -1191,6 +1197,23 @@ def _explained(path: Path, ts, background: bool, done) -> bool:
         return os.stat(path).st_mtime <= done + UNKNOWN_WRITE_SLACK_S
     except OSError:
         return True
+
+
+def _never_used(tp: Path, dirs: dict) -> set:
+    """이 세션이 도구 입력(명령 · 파일 경로)이나 그 줄의 작업 폴더로 한 번도 쓰지 않은 작업 폴더의 키 — 폴더 이름이 도구 사용 줄에 글자로 없다(F-1322).
+    원장을 변수로만 부르고 그 폴더를 한 번도 적지 않은 세션은 옆 세션과 가를 수 없어 여기 든다.
+    도구 결과 · 훅 되먹임에 나온 이름은 쓴 것이 아니다. 못 읽으면 빈 집합(빼지 않는다 — fail-closed)."""
+    left = dict(dirs)
+    try:
+        with tp.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh if left else ():
+                if '"tool_use"' in line:
+                    left = {k: d for k, d in left.items() if d.name not in line}
+                    if not left:
+                        break
+    except OSError:
+        return set()
+    return set(left)
 
 
 def _touched_since(path: Path, ts) -> bool:
@@ -2062,6 +2085,10 @@ SELF_TEST_CASES = (
     ("f757-own-change-in-window", "unmet", {"transcript": "f757-own"}, {}, 2, "대상 미상 쓰기"),
     ("f757-background-write-kept", "unmet", {"transcript": "f757-bg"}, {}, 2, "대상 미상 쓰기"),
     ("f757-parallel-result-first-kept", "unmet", {"transcript": "f757-parallel"}, {}, 2, "대상 미상 쓰기"),
+    # F-1322 — 백그라운드의 대상 미상 쓰기만으로 후보가 된 원장: 이 세션이 그 작업 폴더를 쓴 적이 없으면 막지 않는다(결과 글에만 나온 이름은 쓴 것이 아니다)
+    ("f1322-background-neighbor-passes", "unmet", {"transcript": "f1322-neighbor"}, {}, 0, ""),
+    ("f1322-name-only-in-result-passes", "unmet", {"transcript": "f1322-seen-only"}, {}, 0, ""),
+    ("f1322-linked-folder-kept", "unmet", {"transcript": "f1322-linked"}, {}, 2, "대상 미상 쓰기"),   # 폴더 링크 안에서 썼다 — 도구 줄에 링크 이름만 있다
 )
 # 반복 발사가 필요한 케이스 — 이름 → 발사 횟수
 REPEAT_CASES = {"loop-guard": MAX_BLOCKS + 1, "loop-guard-churn": MAX_BLOCKS + 1}
@@ -2180,17 +2207,31 @@ def _write_probe_transcript(root, kind: str, ledger: Path) -> Path:
         ts = {"unknown-ts-future": iso(mtime + 3600), "unknown-ts-past": iso(mtime - 3600), "unknown-ts-slack": iso(mtime + 1.0),
               "unknown-ts-bad": "not-a-time", "unknown-ts-naive": "2099-01-01T00:00:00.000"}[kind]
         lines.append(tool_use("Bash", {"command": 'python3 gate_check.py --only G1 "$LEDGER_FROM_PROFILE"'}, ts=ts))
-    elif kind.startswith("f757-"):
+    elif kind.startswith(("f757-", "f1322-")):
         # F-757 — 쓰기 · 그 결과 줄 · 뒤 사건. 원장 수정 시각 기준: foreign = 쓰기 2시간 전 · 결과 10초 뒤 · 원장은 그 뒤(멈춘 동안) 바뀜 ·
         # own = 쓰기 5초 전 · 결과가 원장 수정 뒤 · bg = foreign 과 같은 시각이지만 백그라운드(끝나는 시각 미상)
         iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         mtime = ledger.stat().st_mtime
         w_ts, r_ts = {"f757-foreign": (mtime - 7200, mtime - 7190), "f757-own": (mtime - 5, mtime + 1),
-                      "f757-bg": (mtime - 7200, mtime - 7190), "f757-parallel": (mtime - 7200, mtime + 1)}[kind]
+                      "f757-bg": (mtime - 7200, mtime - 7190), "f1322-neighbor": (mtime - 7200, mtime - 7190),
+                      "f1322-seen-only": (mtime - 7200, mtime - 7190), "f1322-linked": (mtime - 7200, mtime - 7190), "f757-parallel": (mtime - 7200, mtime + 1)}[kind]
         cmd_inp = {"command": 'python3 gate_check.py --only G1 "$LEDGER_FROM_PROFILE"'}
-        if kind == "f757-bg":
+        if kind.startswith("f1322-"):              # 공통 줄의 `grep … 원장` 은 그 폴더를 쓴 것이다 — 뺀다
+            del lines[1]
+        if kind in ("f757-bg", "f1322-neighbor", "f1322-seen-only", "f1322-linked"):
             cmd_inp["run_in_background"] = True
-        lines.append(tool_use("Bash", cmd_inp, ts=iso(w_ts), tid="toolu_w"))
+        if kind == "f757-bg":                      # 이 세션이 그 작업 폴더를 쓴 적이 있다
+            lines.append(tool_use("Bash", {"command": f"ls {ledger.parent.parent}"}, ts=iso(w_ts - 60)))
+        if kind == "f1322-seen-only":              # 폴더 이름이 도구 결과에만 나왔다 — 쓴 것이 아니다
+            lines.append(json.dumps({"type": "user", "timestamp": iso(w_ts - 60),
+                                     "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_x", "content": str(ledger)}]}}))
+        work = ledger.parent.parent
+        if kind == "f1322-linked":
+            real = root / "a" / "b" / "c" / "d" / "real"      # 원장 찾기 깊이 밖 — 링크 자리만 찾힌다
+            real.parent.mkdir(parents=True)
+            work.rename(real)
+            work.symlink_to(real)
+        lines.append(tool_use("Bash", cmd_inp, cwd=work if kind == "f1322-linked" else None, ts=iso(w_ts), tid="toolu_w"))
         if kind == "f757-parallel":   # 다른 도구의 결과가 먼저 온다(쓰기는 아직 돈다) — 끝 시각은 짝 결과 줄이다
             lines.append(json.dumps({"type": "user", "timestamp": iso(w_ts + 1),
                                      "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_other", "content": "ok"}]}}))

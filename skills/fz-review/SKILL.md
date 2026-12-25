@@ -235,7 +235,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/pl
   고름 = 검증 기록(fz-plan 사후 대조 · 앞 리뷰의 `--record`) 없음 · 기록 ≠ 지금 · PIN 내용 변화 · 자기 Step 밖 바뀐 파일이 CHECK · CRITERION · PIN 에 닿음 — 생략 게이트마다 `VERIFY_SKIP <id>` 사유 줄이 나온다. 앞 revise 의 계약 · 자기 Step 파일 지문이 그대로면 `VERIFY_KEEP <id>` — 싣지 않고 앞 revise 처분을 처분 표에 그대로 옮기며 충족으로 세지 않는다(KEEP 이 있으면 `VERIFY_SKIP: none` 도 전부 통과가 아니다). `VERIFY_SKIP: none` 이면 verify-gates 를 부르지 않는다(고른 게이트 0). 아니면 프롬프트 · 사후 대조 · 1회 재호출 · 마지막 `--record --prompt-file` 까지 같은 `$P` 로 한다. 목록 수집이 실패하면(목록 파일 없음) 전부 고른다 — `--changed-files` 없이 부른 것과 같은 전체 verify-gates다. exit 2 · 3 이면 `$P` 대신 `{WORK_DIR}/gates/plan.md` 전체를 싣는다
 - validate 는 수정이 끝나면 바로, verify-gates 는 `--reverify` 가 원장을 고쳐 쓴 뒤에 배경으로 띄운다. 서로의 산출을 읽지 않으므로 겹쳐 돌고, 둘 다 끝난 뒤 판정한다. validate 판정에 `regressed` 가 하나라도 있으면 통합을 막는다
 - ⛔ 응답은 `--verdict-check {응답.json} "$P" --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬프트}` 로 전수 판정을 확인하고 기록한다. exit 1 이면 재호출 1회(`FZ_GPT_RECALL=post-check` — `modules/fz-gpt-subcommands-core.md` § 사후 검증 블록) 뒤 미판정으로 기록한다
-- 전 게이트 충족 시 `--set-state closed`(미충족이면 거부된다)
+- 전 게이트 충족 시 `--set-state closed`(미충족이면 거부된다). MANUAL 만 남았으면 전이하지 않고 PR 마감의 확인으로 넘긴다
 
 ## Phase 6: Iterative Improvement
 

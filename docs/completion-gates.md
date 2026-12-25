@@ -22,15 +22,15 @@ APPROVED: yes
   APPROVED_ORACLE_HASH: 4e7e65bdc54c
   EVIDENCE: pending
 
-- [ ] S2: 시트 마진이 48pt 다
-  MANUAL: 시뮬레이터에서 마진을 눈으로 확인
+- [ ] S2: 시트 여백이 시안의 인상과 맞는다
+  MANUAL: 사용자 결정 — 시트 여백이 시안의 의도한 인상과 맞는가
   CRITERION_HASH: 37378c7a4cc3
   EVIDENCE: pending
 ```
 
 `CHECK` 가 실제로 도는 명령이고 `EXPECT` 는 그 출력에 있어야 하는 문자열이다. **둘 다** 만족해야 통과다. 종료 코드만 보면 "실행됐다"만 증명하고, 출력만 보면 실패한 프로세스가 에러 메시지에 성공 토큰을 담고 있을 때 통과한다.
 
-눈으로 봐야 하는 항목은 `MANUAL:` 로 적는다. 명령으로 억지로 판정하지 않는다.
+사람만 정할 수 있는 제품 · 디자인 판단은 `MANUAL:` 로 적는다. 세션이 돌려서 잴 수 있는 것(화면의 값 · 시험 · 로그)은 명령 게이트로 둔다.
 
 ## 어디서 발화하나
 
@@ -153,7 +153,7 @@ exec python3 "$H"
 
 ```bash
 python3 --version
-python3 <플러그인>/scripts/gate_stop_hook.py --self-test   # 108/108 passed
+python3 <플러그인>/scripts/gate_stop_hook.py --self-test   # 111/111 passed
 ```
 
 ### 5. 상태 파일을 홈에 만든다

@@ -239,7 +239,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 ### 2.1 draft 원장 (WORK_DIR 이 있으면 — `modules/gates.md` 배선 1)
 
 `{WORK_DIR}/plan/steps.json` 을 원장으로 바꾼다. ⛔ **이 단계가 없으면 원장이 생기지 않아 뒤의 게이트가 전부 헛돈다.** Phase 0.7 이 원장을 이미 다시 만들었으면 그대로 쓴다.
-Step 의 `verify` 는 명령으로 판정하면 `{kind:'command', criterion, command, expect}`, 사람 확인만 되면 `{kind:'manual', criterion}` 이다 — 명령 판정이 기대 표 · fixture 파일에 기대면 `pin: [경로]` 를 함께 싣는다(원장 `PIN:` · 승인 뒤 그 파일이 바뀌면 거부)(칸 정의 · 원장으로 옮기는 규칙은 위 배선 1). ⛔ 바꾸기 전 트리에서 이미 통과하는 명령은 변화를 재지 못한다 — 그런 Step 은 명령을 고치거나 manual 로 둔다.
+Step 의 `verify` 는 명령으로 판정하면 `{kind:'command', criterion, command, expect}`, 사람만 정할 수 있으면 `{kind:'manual', criterion}` 이다(세션이 실행해 잴 수 있으면 manual 이 아니다 — `modules/gates.md` § 사람 확인) — 명령 판정이 기대 표 · fixture 파일에 기대면 `pin: [경로]` 를 함께 싣는다(원장 `PIN:` · 승인 뒤 그 파일이 바뀌면 거부)(칸 정의 · 원장으로 옮기는 규칙은 위 배선 1). ⛔ 바꾸기 전 트리에서 이미 통과하는 명령은 변화를 재지 못한다 — 그런 Step 은 명령을 고친다. 고칠 수 없고 사람 판단이 남을 때만 manual 로 둔다.
 ```bash
 python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
   --from-plan {WORK_DIR}/plan/steps.json --root {WORK_DIR} --out {WORK_DIR}/gates/plan.draft.md \

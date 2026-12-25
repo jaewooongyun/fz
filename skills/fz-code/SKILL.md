@@ -171,7 +171,7 @@ metadata:
    - plan 영향 범위가 discover 범위보다 **좁으면** → ⚠️ 마찰 신호 "시야 축소 위험" 보고
    - plan이 discover보다 넓거나 같으면 → OK (Scope Expansion 작동 확인)
 
-2. **계획의 각 Step을 순서대로 구현** — 첫 Step 전에 점검 카탈로그 `templates/check-catalog-code.md` 를 Read 하고 Step 산출물에 대 본다
+2. **계획의 각 Step을 순서대로 구현** — 첫 Step 전에 점검 카탈로그 `templates/check-catalog-code.md` 를 Read 하고 Step 산출물에 대 본다. MANUAL 기록 게이트에 들어가기 전에는 `modules/gates.md` § 사람 확인 4 · 5
    - 각 Step 완료 시 확인 (다음 Step 전제조건):
      - □ 빌드 성공 (modules/build.md)
      - □ 시그니처 변경 시: conformance 보존 확인 (`find_referencing_symbols`)
@@ -240,19 +240,19 @@ metadata:
    - ⛔ [verified] 태그 확인 (fail-closed): Spec에 [verified] 없는 주장 → 구현 전 검증 강제 (uncertainty-verification.md)
 
 6.4. **⛔ 게이트 판정** (원장이 있을 때 — `modules/gates.md` 배선 2):
-   Step 완료 선언 **전** 해당 Step 게이트를 실행한다. 실패면 다음 Step으로 진행하지 않는다.
+   Step 완료 선언 **전** 해당 Step 게이트를 실행한다. 실행 게이트가 실패면 다음 Step으로 진행하지 않는다. MANUAL 미충족은 막지 않는다 — 다음 Step 으로 가고 사람 확인은 PR 마감에 한 번 묶는다(`modules/gates.md` § 사람 확인).
    ```bash
    G="${FZ_PLUGIN_ROOT}/scripts/gate_check.py"                     # resolve-plugin-root.sh 로 해석
    A="$(python3 "$G" --affected-by {이 Step 이 바꾼 파일,…} {WORK_DIR}/gates/plan.md | sed -n 's/^AFFECTED: //p')"
    python3 "$G" --only "{StepID}${A:+,$A}" {WORK_DIR}/gates/plan.md   # ⛔ 해당 Step 게이트 + 바뀐 파일이 근거인 앞 게이트
-   python3 "$G" --set-state ready_for_review {WORK_DIR}/gates/plan.md   # 전 Step 완료 시
+   python3 "$G" --set-state ready_for_review {WORK_DIR}/gates/plan.md   # 전 Step 완료 시 · MANUAL 이 남았으면 PR 마감의 확인 뒤
    ```
    `--affected-by` 는 바뀐 파일의 경로 · basename(`.py` 는 import · `-m` 모듈 이름도)을 CHECK · CRITERION · PIN 에 담은 **충족** 게이트 id 를 낸다(읽기 전용) — 뒤 Step 이 앞 Step 게이트의 근거 코드나 공유 스크립트를 바꿔도 그 게이트가 다시 돈다(F-349 · F-552 · F-1214)
    - 버그 수정 Step 이면 **변이 셀**: 수정의 핵심 호출을 지운(되돌린) 사본에서 그 Step 테스트가 FAIL 하는지 한 번 잰다 — 통과하면 테스트가 수정을 보지 않는다(F-447 · 정본 `modules/gates.md` § 원장 운용 규율). hunk 가 여럿이면 hunk 마다 따로 되돌려 기대는 테스트 · 재현 관측이 없는 hunk 는 빼거나 사용자 선택지로 올리고(F-702), 수정의 핵심이 식이면 그럴듯한 오구현 변이도 1개 이상 돌려 살아남으면 그것을 죽이는 케이스를 더한다(F-707)
    - 자유 꼴 입력(셸 명령 · 매니페스트 · 경로 · 문서)을 해석하는 검사는 **허용 목록**이다 — 확인한 꼴만 판정하고 나머지는 미판정 한 줄로 낸다. 거부할 꼴을 하나씩 막으면 다음 리뷰에서 이웃 꼴이 다시 나온다. 셀은 입력 모양 축(경로 모양 · 따옴표 꼴 · 방언 · 읽기 실패 · 주석 · 중첩 · 중복 · 0개)마다 판정이나 미판정을 단언한다(F-961)
    - 게이트를 오탐으로 판정하면 그 게이트가 잡은 대상 집합을 새 기준으로 **전수 재분류**해 건수(분모)를 보고하고, 계획이 `파일:줄` 로 지목한 항목은 `git diff` 로 하나씩 확인해 Step 기록에 적는다(F-236: '과잉 55건' 안에 진짜 갭 1건이 섞여 있었다)
    ⛔ **상대 경로 금지** — 설치된 플러그인에서는 대상 레포에 `scripts/gate_check.py`가 없다. exit 2(인프라 통과)로 떨어져 강제력이 조용히 사라진다.
-   - 원장 부재 · `ROOT:` 불일치 · `STATE: closed` → no-op (기존 경로 무회귀) · `STATE: planned` → exit 3 (Phase 0.4 착수 전환 누락)
+   - 원장 부재 → no-op (기존 경로 무회귀) · `ROOT:` 불일치 · `STATE: closed` · `STATE: planned` → exit 3 (`planned` 는 Phase 0.4 착수 전환 누락)
    - `--set-state`는 **전 게이트 충족 시만** 전진한다 — 실행 게이트만 통과하고 MANUAL이 미확인이면 거부된다
 
 6.5. **⛔ 아티팩트 기록** (항상 — compact recovery 필수):

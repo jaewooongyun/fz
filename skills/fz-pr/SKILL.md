@@ -77,6 +77,7 @@ EOF
 
 - **커밋이 없으면** PR 생성 불가 → `/fz-commit` 먼저 실행
 - ⛔ 리뷰 · 검증 보고에 `[미측정: 자동화 불가]` 시나리오가 있으면 PR 을 만들기 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_unmeasured_handoff.py" {보고}` 가 exit 0 이어야 한다 — 항목마다 `수동 이관: 요청 · 결과 · 거절` 줄(F-524). 요청 상태면 PR 본문 확인 사항에 그 시나리오를 적는다
+- ⛔ **남은 사람 확인 (F-1160)**: `{WORK_DIR}/gates/plan.md` 에 미충족 MANUAL 이 있으면 PR 을 만들기 직전에 **한 번에** 묻는다 — 절차 `modules/gates.md` § 사람 확인 2
 - **PR이 이미 존재하면** 기존 PR URL 안내 후 종료
 
 ---
