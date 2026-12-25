@@ -1203,8 +1203,8 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
 | Context Reset | compact 후 티켓 폴더 Read로 복원 | Essential Context 패턴 |
 | Guardrail Rules | Gate 체크리스트 + cross-validation.md + 마찰 감지 | Gate 절차적 강제 |
 | Feature List | RTM (Requirements Traceability Matrix) | Req-ID 추적 |
-| Sprint Contract | Plan의 Anti-Pattern Constraints | 금지 패턴 + Grep 자동 검증 |
-| Evaluator Tuning | 반성 기록 (1-10차) + 교훈 topic file | 실패에서 학습 |
+| Sprint Contract | `modules/sprint-contract.md`(사용자가 청할 때만) · Plan의 Anti-Pattern Constraints | 구현 전 성공 기준 합의 · 금지 패턴 + Grep 자동 검증 |
+| Evaluator Tuning | 실패 기록 등록부(fz-findings) → `modules/promotion-ledger.md` → 규칙 · 시험 | 실패에서 학습 |
 | Implication Reasoning | lead-reasoning.md (2026.04 추가) | 표면→의미론 추론 |
 | Cross-model Verification | fz-gpt (Claude + GPT; cross-provider 확장 비채택) | 이종 family blind spot 보완 |
 | Lazy Tool Discovery | modules/ Progressive Disclosure Level 3 | 필요 시에만 로드 |

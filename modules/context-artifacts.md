@@ -211,7 +211,7 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 
 | 파이프라인 길이 | 전략 | 이유 |
 |---------------|------|------|
-| 1-5 스텝 | 티켓 폴더가 있으면 파일, 없으면 대화 컨텍스트만(이어받기 없음) | compact 위험 낮음. context-heavy 스킬 포함 시 티켓 폴더 권장 |
+| 1-5 스텝 | 스킬이 자기 Work Dir 단계에서 정한 폴더(티켓 · 없으면 날짜 폴더) | compact 위험 낮음. context-heavy 스킬 포함 시 티켓 폴더 권장 |
 | 6+ 스텝 또는 context-heavy | 티켓 폴더 파일 기반 (이 모듈) | compact 후 Read로 복원 |
 | 10+ 스텝 | 티켓 폴더 필수 + compact 주의 안내 | 장기 파이프라인 |
 

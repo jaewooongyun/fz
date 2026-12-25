@@ -87,7 +87,7 @@ Lead 가 직접 띄울 때는 `Agent` 호출 인자의 `model` · `effort` 다(`
 - **동종 모델 cross-verify** (search-symbolic ↔ search-pattern 양쪽 sonnet, review-arch ↔ review-quality 양쪽 opus 등):
   - **Headline Reflection Rate에서 제외**
   - 이유: 같은 모델은 같은 지식 갭 공유 → false high reflection rate 방지
-- **이종 모델 cross-verify** (Claude ↔ GPT/GPT, sonnet ↔ opus):
+- **이종 모델 cross-verify** (Claude ↔ GPT, sonnet ↔ opus):
   - Headline Reflection Rate에 포함 (full credit, weight 1.0)
 
 **Auxiliary Weighted Rate (별도 보고)**:
