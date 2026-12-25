@@ -14,12 +14,18 @@
       없으면 `없음` 한 줄. 행마다 ID 와 기제 이름이 본문(HTML 주석 밖)에 있어야 한다 — 템플릿에 전용 절이 없어도 같다(F-523:
       구현 중 드문 경우로 기각한 위험이 PR 까지 오지 않아 리뷰어가 같은 기제를 다시 찾았다). 절이 없거나 행 꼴이 어긋나면 대조 불가.
 
-사용: check_pr_template.py [--template FILE] --body FILE|- [--allow-missing 제목]... [--allow-extra 제목]... [--risks STEP_FILE]... | --self-test
-      (`--template` 은 `--risks` 가 있을 때만 생략할 수 있다 — 템플릿 없는 저장소는 위험 이송만 잰다)
+초안 뒤 검증(`--evidence DIR`, 여러 번 · F-1027): 그 폴더의 검증 산출물(EVIDENCE_EXT)이 본문 파일보다 나중에 바뀌었으면 막는다 —
+      초안을 쓴 뒤 끝난 검증의 판정 · 처분이 본문 주장에 닿지 않은 채 게시됐다. 대조해 초안을 고쳐 저장하면 풀린다. 대조했는데 고칠 것이 없으면
+      그 줄이 찍은 지문을 `--seen <지문>` 으로 준다 — 산출물 내용이 바뀌면 지문도 바뀌어 다시 막는다. 본문이 `-` 면 초안 시각을 몰라 대조 불가다.
+      EVIDENCE_EXT 밖 확장자(`.log` 제외)의 새 파일 · 산출물 0개인 폴더는 막지 않고 WARN 한 줄로 알린다.
+
+사용: check_pr_template.py [--template FILE] --body FILE|- [--allow-missing 제목]... [--allow-extra 제목]... [--risks STEP_FILE]... [--evidence DIR]... [--seen 지문]... | --self-test
+      (`--template` 은 `--risks` · `--evidence` 가 있을 때만 생략할 수 있다 — 템플릿 없는 저장소는 그것만 잰다)
 exit: 0 일치(허용한 차이만) · 1 섹션 차이 · 위험 누락 · 2 대조 불가(파일 없음 · 템플릿에서 섹션 0개 · 위험 원천 형식 밖 — ⛔ 통과 아님)
 """
 import argparse
 import collections
+import hashlib
 import os
 import re
 import sys
@@ -31,6 +37,29 @@ FENCE = re.compile(r"^ {0,3}(```|~~~)")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 RISK_HEAD = re.compile(r"^##\s+기각한 위험\s*$")
 RISK_ROW = re.compile(r"^-\s+`([^`]+)`\s+—\s+(.+?)\s+·\s+근거:\s+(.+?)\s+·\s+재현:\s+(.+?)\s*$")
+
+
+EVIDENCE_EXT = (".md", ".json", ".patch", ".tsv", ".png", ".jpg", ".mov", ".mp4", ".gif")
+
+
+def newer_evidence(body, dirs, seen=()):
+    """(본문 파일보다 나중에 바뀐 검증 산출물 [(경로, 내용 지문)], WARN 줄). 본문 자신 · seen 지문은 뺀다. 폴더가 없으면 OSError — 볼 것이 없다는 뜻이 아니다."""
+    at, me, late, warn = os.stat(body).st_mtime_ns, os.path.realpath(body), [], []
+    for d in dirs:
+        os.listdir(d)
+        files = [p for root, _, fs in os.walk(d) for p in (os.path.join(root, f) for f in fs if not f.startswith(".")) if os.path.realpath(p) != me]
+        if not any(p.lower().endswith(EVIDENCE_EXT) for p in files):
+            warn.append(f"{d} 에 검증 산출물이 0개다 — 대조한 것이 없다")
+        new = [p for p in files if (p.lower().endswith(EVIDENCE_EXT) or os.path.exists(p)) and os.stat(p).st_mtime_ns > at]   # 산출물이 아닌 깨진 링크는 볼 것이 없다
+        late += [p for p in new if p.lower().endswith(EVIDENCE_EXT)]
+        other = sorted(os.path.basename(p) for p in new if not p.lower().endswith(EVIDENCE_EXT + (".log",)))
+        if other:
+            warn.append(f"초안보다 나중에 생겼지만 종류를 모르는 파일: {' · '.join(other)} — 검증 결과면 본문과 대조한다")
+    marks = []
+    for p in sorted(late):
+        with open(p, "rb") as fh:
+            marks.append((p, hashlib.sha256(fh.read()).hexdigest()[:12]))
+    return [(p, m) for p, m in marks if m not in seen], warn
 
 
 def norm(title):
@@ -104,8 +133,11 @@ def compare(template_text, body_text, allow_missing=(), allow_extra=()):
             "allowed": [t for t in missing if t in am] + [t for t in extra if t in ae]}
 
 
-def run(template, body, allow_missing=(), allow_extra=(), out=sys.stdout, risks=()):
+def run(template, body, allow_missing=(), allow_extra=(), out=sys.stdout, risks=(), evidence=(), seen_marks=()):
     try:
+        if evidence and body == "-":
+            raise ValueError("--evidence 는 초안 파일이 있어야 잰다(--body FILE) — 표준 입력은 쓴 시각을 모른다")
+        late, warn = newer_evidence(body, evidence, seen_marks) if evidence else ([], [])
         tpl = None
         if template is not None:
             with open(template, encoding="utf-8") as fh:
@@ -135,10 +167,15 @@ def run(template, body, allow_missing=(), allow_extra=(), out=sys.stdout, risks=
     lost = [(rp, rid, mech) for rp, rid, mech in need if rid not in seen or mech not in seen]
     for rp, rid, mech in lost:
         print(f"RISK-MISSING {rid} — 기각한 위험의 ID · 기제 '{mech}' 가 본문에 없다({os.path.basename(rp)})", file=out)
+    for p, mark in late:
+        print(f"STALE-BODY {p} — 초안보다 나중에 생긴 검증 산출물이다: 그 판정 · 처분을 본문 주장과 하나씩 대조해 초안을 고쳐 저장하고 다시 돌린다 · "
+              f"대조했는데 고칠 것이 없으면 --seen {mark}(F-1027)", file=out)
+    for w in warn:
+        print(f"WARN {w}", file=out)
     print(f"pr-template: style={r['style']} template={len(r['template'])} body={len(r['body'])} "
           f"missing={len(r['missing'])} extra={len(r['extra'])} allowed={len(r['allowed'])}"
-          + (f" risks={len(need)} risk_missing={len(lost)}" if risks else ""), file=out)
-    return 1 if r["missing"] or r["extra"] or lost else 0
+          + (f" risks={len(need)} risk_missing={len(lost)}" if risks else "") + (f" stale={len(late)}" if evidence else ""), file=out)
+    return 1 if r["missing"] or r["extra"] or lost or late else 0
 
 
 def self_test():
@@ -198,6 +235,37 @@ def self_test():
         rc1 = run(os.path.join(d, "no-such.md"), put("b2.md", "x"), (), (), s1)
         rc2 = run(put("empty.md", "제목 없는 템플릿\n"), put("b3.md", "## 개요\n"), (), (), s2)
         check("unreadable-or-empty-template-unrun", rc1 == 2 and rc2 == 2 and "UNRUN" in s1.text + s2.text, f"{rc1} {rc2}")
+        # F-1027 — 초안 뒤에 끝난 검증 · 초안을 고쳐 저장하면 풀린다 · 로그는 산출물이 아니다 · 표준 입력 · 없는 폴더는 대조 불가
+        ev = os.path.join(d, "review")
+        os.makedirs(ev)
+        draft = os.path.join(ev, "pr-body.md")
+        for name, at in (("review/gpt-validate.json", 2000), ("review/run.log", 3000), ("review/self-review.md", 500), ("review/pr-body.md", 1000)):
+            put(name, filled)
+            os.utime(os.path.join(d, name), (at, at))
+
+        def st(body=draft, folder=ev, seen=()):
+            s = Sink()
+            return run(t, body, (), (), s, evidence=(folder,), seen_marks=seen), s.text
+        (rc, out), (rc_in, out_in), rc_gone = st(), st("-"), st(folder=os.path.join(d, "none"))[0]
+        mark = re.search(r"--seen (\w+)", out).group(1)
+        rc_seen, _ = st(seen=(mark,))
+        put("review/gpt-validate.json", filled + "\n새 판정\n")
+        os.utime(os.path.join(ev, "gpt-validate.json"), (2000, 2000))
+        rc_changed, _ = st(seen=(mark,))
+        check("f1027-seen-mark-is-content — 대조를 끝낸 산출물의 지문을 주면 풀리고, 그 산출물 내용이 바뀌면 다시 막는다", (rc_seen, rc_changed) == (0, 1), f"{rc_seen} {rc_changed}")
+        os.makedirs(os.path.join(d, "shots"))
+        put("review/clip.webm", "x")
+        put("review/.DS_Store", "x")
+        os.symlink(os.path.join(d, "gone"), os.path.join(ev, "latest"))
+        put("shots/none.txt", "x")
+        _, out_warn = st()
+        rc_empty, out_empty = st(folder=os.path.join(d, "shots"))
+        check("f1027-unknown-kind-warns — 종류를 모르는 새 파일 · 산출물 0개 폴더는 WARN 한 줄(로그는 조용)",
+              "clip.webm" in out_warn and "run.log" not in out_warn and ".DS_Store" not in out_warn and rc_empty == 0 and "0개다" in out_empty, f"{out_warn} | {out_empty}")
+        os.utime(draft, (2500, 2500))
+        rc_ok, out_ok = st()
+        check("f1027-draft-older-than-verification", rc == 1 and out.count("STALE-BODY") == 1 and "gpt-validate.json" in out and (rc_ok, rc_in, rc_gone) == (0, 2, 2) and "stale=0" in out_ok and "표준 입력" in out_in,
+              f"{rc} {rc_ok} {rc_in} {rc_gone} {out}")
 
     total = passed + len(fails)
     print(f"self-test {passed}/{total} passed")
@@ -213,10 +281,12 @@ def main(argv):
     ap.add_argument("--allow-missing", action="append", default=[], metavar="제목")
     ap.add_argument("--allow-extra", action="append", default=[], metavar="제목")
     ap.add_argument("--risks", action="append", default=[], metavar="STEP_FILE", help="`## 기각한 위험` 절이 있는 Step 산출물(F-523)")
+    ap.add_argument("--evidence", action="append", default=[], metavar="DIR", help="검증 산출물 폴더 — 초안보다 나중에 생긴 것이 있으면 막는다(F-1027)")
+    ap.add_argument("--seen", action="append", default=[], metavar="지문", help="대조했는데 본문에 고칠 것이 없던 산출물의 내용 지문(STALE-BODY 줄이 찍는다)")
     a = ap.parse_args(argv)
-    if a.template is None and not a.risks:
-        ap.error("--template 이 필요하다(--risks 만 줄 때만 생략한다)")
-    return run(a.template, a.body, a.allow_missing, a.allow_extra, risks=a.risks)
+    if a.template is None and not a.risks and not a.evidence:
+        ap.error("--template 이 필요하다(--risks · --evidence 만 줄 때만 생략한다)")
+    return run(a.template, a.body, a.allow_missing, a.allow_extra, risks=a.risks, evidence=a.evidence, seen_marks=a.seen)
 
 
 if __name__ == "__main__":

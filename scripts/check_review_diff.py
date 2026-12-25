@@ -6,7 +6,8 @@
 뜨기: 지금 작업 트리를 임시 인덱스로 트리 하나에 담고(추적하지 않는 신규 · 지운 · 옮긴 파일 포함 · .gitignore 와 `--out` · `--work-dir` 폴더 제외 — 만든 쪽의 계획과
 기록이 보는 쪽에 섞이지 않는다. 사용자의 인덱스와 파일은 건드리지 않는다. 신규 파일 내용은 `.git/objects` 에 참조 없는 객체로 남고 git 이 치운다) 기준과 그 트리를 비교한다. 손으로 이어 붙이지 않으므로 빠뜨릴 자리가 없다.
   --write      <out>/diff.patch(앞 것은 diff.prev.patch) 와 <out>/diff.tree(그때의 작업 트리 — `--end` 여도 작업 트리다)를 쓴다
-  --write-fix  <out>/diff.tree 뒤로 바뀐 것만 <out>/fix.patch 에 쓴다 — 리뷰가 본 뒤 고친 줄이다. 바뀐 것이 없으면 빈 파일이다
+  --write-fix  <out>/diff.tree 뒤로 바뀐 것만 <out>/fix.patch 에 쓴다 — 리뷰가 본 뒤 고친 줄이다. 바뀐 것이 없으면 빈 파일이다.
+               바뀐 파일 이름을 한 줄로 낸다 — 눈이 읽는 동안 고친 자리다(F-1213)
 
 왜: `git diff` 는 추적하지 않는 신규 파일을 내지 않는다. 리뷰 diff 가 신규 파일을 빠뜨려 변경의 60% 가 검증 대상에서
 누락됐다. fz-review 1단계는 신규 파일을 `git diff --no-index /dev/null {file}` 로 덧붙이라고 하지만 덧붙였는지 보는 검사가 없었다.
@@ -245,8 +246,14 @@ def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_
             fh.write(work + "\n")
     with open(path, "wb") as fh:
         fh.write(body)
-    kinds = [k for k in names.decode("utf-8", "surrogateescape").split("\0") if re.fullmatch(r"[AMDT]|[RC]\d+", k)]
+    left, rows = iter(names.decode("utf-8", "replace").split("\0")), []
+    for kind in left:   # `종류 \0 경로 \0` — 이름 바꾸기 · 복사(R · C)는 경로가 둘이다
+        if kind:
+            rows.append((kind, [next(left) for _ in range(2 if kind[0] in "RC" else 1)]))
+    kinds = [k for k, _ in rows]
     print(f"review-diff: files={len(kinds)} new={kinds.count('A')} deleted={kinds.count('D')} → {path}", file=out)
+    if fix and kinds:   # 눈이 읽는 동안 고쳤으면 그 눈의 지적은 옛 줄을 본 것일 수 있다
+        print(f"⚠️ 리뷰 diff 를 뜬 뒤 바뀐 파일: {' · '.join(p[-1] for _, p in rows)} — 이 파일의 지적은 지금 줄과 다시 대 본다(F-1213)", file=out)
     return 0
 
 
@@ -374,6 +381,8 @@ def self_test():
         fixed = open(os.path.join(out_dir, "fix.patch"), encoding="utf-8").read()
         check("write-fix-only-later-lines", rc12 == 0 and empty == "" and "files=0" in s12.text and "+fixed" in fixed and "+new" not in fixed
               and "files=1" in s13.text, f"{rc12} {s12.text} {fixed[:200]}")
+        check("f1213-later-files-listed", "바뀐 파일: b.txt —" in s13.text
+              and "⚠️" not in s12.text, f"{s12.text} {s13.text}")
         # 작업 폴더의 계획 · 기록은 diff 에도 고친 줄에도 섞이지 않는다 · --end 뒤의 --write-fix 는 그 뒤에 고친 것만 낸다
         s17, s18 = Sink(), Sink()
         write(repo, out_dir, out=s17, work_dir=wd)

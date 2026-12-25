@@ -92,8 +92,14 @@ def load_validate(path):
         raise Unrun(f"{path} 를 읽지 못했다 — {e}")
 
 
-def accepted_ids(rej):
-    """근거를 갖춘 기각 id — evidence 가 `path:line` 꼴이고 reason 이 비지 않으며 비용(범위 밖 · 공개 표면)뿐이 아닌 행만."""
+EMPTY_RE = re.compile(r"\s*(?:(?:해당\s*|(?:추가|남은)\s*작업\s*)?없(?:음|습니다|다)(?:\s*[-—]\s*(?:완료|끝|반영함|처리함))?|none|n/?a|[-—])?\.?\s*", re.I)   # 처방 칸을 비운 말 — 처방이 아니다
+
+
+def accepted_ids(rej, val):
+    """근거를 갖춘 기각 id — evidence 가 `path:line` 꼴이고 reason 이 비지 않으며 비용(범위 밖 · 공개 표면)뿐이 아닌 행만.
+    판정 파일이 그 지적에 처방(`remaining_work`)을 적었으면 `simpler`(결함이 아니어도 이 처방이 더 단순한가 — 답 한 줄)도 있어야 한다(F-1313)."""
+    items = val.get("issue_resolutions") or []
+    prescribed = {i.get("issue_id") for i in items if isinstance(i, dict) and not EMPTY_RE.fullmatch(str(i.get("remaining_work") or ""))}
     if rej is None:
         return set(), []
     rows = rej.get("rejections") if isinstance(rej, dict) else None
@@ -105,7 +111,8 @@ def accepted_ids(rej):
         if not isinstance(iid, str):
             raise Unrun(f"rejections 행에 issue_id 가 없다 — {r!r}")
         reason = str(r.get("reason") or "")
-        if EVIDENCE_RE.search(str(r.get("evidence") or "")) and reason.strip() and not fz_readers.cost_excuse(reason):
+        if EVIDENCE_RE.search(str(r.get("evidence") or "")) and reason.strip() and not fz_readers.cost_excuse(reason) \
+                and (iid not in prescribed or str(r.get("simpler") or "").strip()):
             ok.add(iid)
         else:
             weak.append(iid)
@@ -153,8 +160,8 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sh
     items = val.get("issue_resolutions") if isinstance(val, dict) else None
     if not isinstance(items, list):
         raise Unrun("issue_resolutions 배열이 없다")
-    ok, weak = accepted_ids(rej)
-    warn = [f"근거 없는 기각 행(evidence `path:line` · reason 필요 · 범위나 공개 표면은 사유가 아니라 물음) — withdrawn 으로 인정하지 않는다: {', '.join(weak)}"] if weak else []
+    ok, weak = accepted_ids(rej, val)
+    warn = [f"근거 없는 기각 행(evidence `path:line` · reason 필요 · 범위나 공개 표면은 사유가 아니라 물음 · 판정에 remaining_work 가 있으면 simpler 답 한 줄) — withdrawn 으로 인정하지 않는다: {', '.join(weak)}"] if weak else []
     seen, n = set(), dict.fromkeys(STATUSES, 0)
     unlisted = []
     for it in items:
@@ -230,6 +237,14 @@ def self_test() -> int:
     case("withdrawn-no-reason — reason 이 비면 인정하지 않는다", x["n"] == 7, x)
     got = [compute(v(*base, "withdrawn"), rj("ISSUE-007", reason=r))[2]["n"] for r in ("이번 범위 밖이다", "공개 API 라서 바꾸지 않는다", "범위 밖 — TICKET-0123 으로 넘김", "공개 API 는 그대로다 — 호출자 영향 없음")]
     case("withdrawn-cost-excuse — 범위 · 공개 표면이 사유면 인정하지 않는다 · 넘긴 티켓이 있거나 비용 말이 아니면 인정", got == [7, 7, 6, 6], got)
+    got = []
+    for work, simpler in (("뷰를 지난번 값과 비교해 알린다", None), ("뷰를 지난번 값과 비교해 알린다", " "), ("뷰를 지난번 값과 비교해 알린다", "더 단순하다 — 감시 자리 하나로 준다 · 고침으로 옮김"), (None, None), ("없음", None), ("N/A", None), ("없음 처리한 분기를 되살린다", None),
+                          ("없습니다", None), ("추가 작업 없음", None), ("없음 — 완료", None), ("없음 — 다만 시험을 더한다", None)):
+        d, r = v(*base, "withdrawn"), rj("ISSUE-007")
+        d["issue_resolutions"][-1]["remaining_work"] = work
+        r["rejections"][0]["simpler"] = simpler
+        got.append(compute(d, r)[2]["n"])
+    case("f1313-rejected-prescription-needs-answer — 기각한 지적에 처방이 있는데 '더 단순한가' 답이 없으면 인정하지 않는다 · 처방 칸의 '없음 · N/A' 는 처방이 아니다", got == [7, 7, 6, 6, 6, 6, 7, 6, 6, 6, 7], got)
     line, _, x = compute(v("withdrawn"), rj("ISSUE-001"))
     case("all-withdrawn — N=0 이면 R=N/A · 남은 지적이 없으니 pass", x["rate"] is None and x["gate"] == "pass" and "R=N/A N=0 gate=pass " in line, line)
     line, w, x = compute(v(*base, rate=0.9))
@@ -434,27 +449,32 @@ def self_test() -> int:
     doc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules", "fz-gpt-subcommands-core.md")
     head = 'python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate'
     calls = [ln for ln in open(doc, encoding="utf-8").read().splitlines() if ln.startswith(head)] if os.path.isfile(doc) else []
-    zsh = "/bin/zsh" if os.path.exists("/bin/zsh") else shutil.which("zsh")
-    seen = []
-    if len(calls) == 1 and zsh:
+    # FZ_SELFTEST_ZSH — zsh 자리를 바꾼다(러너가 없는 경로를 줘 zsh 없는 머신을 만든다)
+    given = os.environ.get("FZ_SELFTEST_ZSH")
+    zsh = shutil.which(given) if given else shutil.which("/bin/zsh") or shutil.which("zsh")
+    shells, seen = {"bash": "/bin/bash", **({"zsh": zsh} if zsh else {})}, {}
+    if len(calls) == 1:
         with tempfile.TemporaryDirectory() as td:
             os.makedirs(os.path.join(td, "scripts"))
             with open(os.path.join(td, "scripts", "reflection_rate.py"), "w", encoding="utf-8") as f:
                 f.write("import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
             sp = os.path.join(td, "a b")
             full = {"VERIFICATION_FILE": sp + "/v.json", "REJECTIONS_FILE": sp + "/r.json", "DEFERRALS_FILE": sp + "/d.json", "REVIEW_FILE": sp + "/rv.md"}
-            for sh in (zsh, "/bin/bash"):
+            for name, sh in shells.items():
                 for extra, want in ((full, ["--validate", full["VERIFICATION_FILE"], "--rejections", full["REJECTIONS_FILE"],
                                             "--deferrals", full["DEFERRALS_FILE"], "--origin", full["REVIEW_FILE"]]),
                                     ({"VERIFICATION_FILE": full["VERIFICATION_FILE"]}, ["--validate", full["VERIFICATION_FILE"]])):
                     r = subprocess.run([sh, "-c", calls[0]], env={"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "FZ_PLUGIN_ROOT": td, **extra},
                                        capture_output=True, text=True)
-                    seen.append((os.path.basename(sh), len(extra), r.returncode, r.stdout.strip() == json.dumps(want)))
-    case("f992-doc-final-call-shells — 문서 최종 호출 줄 하나를 zsh · bash × 선택 파일 있음 · 없음으로 돌려 플래그 · 값이 따로 넘어간다"
-         "(zsh 없음 · 줄 수 ≠ 1 은 판정 불가 — 통과 아님)",
-         len(calls) == 1 and len(seen) == 4 and all(rc == 0 and ok for _, _, rc, ok in seen), (len(calls), zsh, seen))
-    print(f"self-test {sum(cases)}/{len(cases)} passed")
-    return 0 if all(cases) else 1
+                    seen.setdefault(name, []).append((len(extra), r.returncode, r.stdout.strip() == json.dumps(want)))
+    for name in shells:
+        got = seen.get(name, [])
+        case(f"f992-doc-final-call-shells({name}) — 문서 최종 호출 줄 하나를 선택 파일 있음 · 없음으로 돌려 플래그 · 값이 따로 넘어간다(줄 수 ≠ 1 은 실패)",
+             len(got) == 2 and all(rc == 0 and ok for _, rc, ok in got), (len(calls), got))
+    if not zsh:
+        print("UNRUN: f992-doc-final-call-shells(zsh) — zsh 가 없어 그 셀을 재지 못했다(통과 아님)")
+    print(f"self-test {sum(cases)}/{len(cases)} passed" + ("" if zsh else " · 미실행 1"))
+    return 1 if not all(cases) else 0 if zsh else 2
 
 
 def main_args(argv, val, dfr):

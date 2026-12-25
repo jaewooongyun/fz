@@ -89,6 +89,8 @@ fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용:
 
 index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `## Artifacts`(append-only).
 
+**마감 사실은 한 파일에만 적는다(F-1147)**: 수치 · 판정 · 거부 · 남은 공백의 정본은 그 단계의 산출물 하나(예: `review/self-review.md`)다. index · 보고 · PR 본문 초안은 그 절을 가리키거나 필요한 줄만 옮긴다. 같은 사실을 여러 문서에 다시 쓰면 늦게 드러난 정정 하나가 문서 수만큼 늘어난다.
+
 ```markdown
 # {TICKET} Context Index
 세션: {세션 id — 환경 변수 CLAUDE_CODE_SESSION_ID · 없으면 `모름`(소유 판정 불가 — 최근 수정 순으로 고른다)}

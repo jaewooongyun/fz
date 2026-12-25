@@ -124,11 +124,21 @@ def child_env() -> dict:
     return {k: v for k, v in os.environ.items() if k not in names}
 
 
+def drop_worktree_setting(g: Path) -> None:
+    """복제본 `.git` 에서 원본을 가리키는 작업 트리 설정을 지운다 — 없으면 .git 옆이 작업 트리다(검증 ISSUE-016)."""
+    for cfg in ("config", "config.worktree"):
+        if (g / cfg).is_file():
+            subprocess.run(["git", "config", "--file", str(g / cfg), "--unset-all", "core.worktree"], capture_output=True)
+
+
 def detach_worktree_git(src: Path, dst: Path, clone: str):
     """원본이 링크된 워크트리(`.git` 이 파일)면 복제본 `.git` 을 독립 저장소로 바꾼다 — 공용 폴더(commondir)
     사본에서 worktrees/ 와 주 워크트리 몫(대문자 의사 ref · index · logs/HEAD · 진행 중 rebase 등)을 지우고 그
     워크트리 관리 폴더(gitdir · commondir · locked 제외)를 덮는다. commondir 이 없으니 복제본 안 git 쓰기는 원본에
-    닿지 않는다(F-1052). 공용 폴더가 bare 면 core.bare 를 끈다. 실패 사유를 돌려준다(성공이면 None)."""
+    닿지 않는다(F-1052). 공용 폴더가 bare 면 core.bare 를 끈다. `.git` 이 폴더인 원본은 그대로 복제돼 있으니 원본을 가리키는
+    작업 트리 설정만 지운다(F-1114). 실패 사유를 돌려준다(성공이면 None)."""
+    if (dst / ".git").is_dir():
+        drop_worktree_setting(dst / ".git")
     if not (dst / ".git").is_file():
         return None
     m = re.match(r"gitdir:\s*(.+)", (src / ".git").read_text(errors="replace").strip())
@@ -161,9 +171,7 @@ def detach_worktree_git(src: Path, dst: Path, clone: str):
                           capture_output=True, text=True)
     if bare.stdout.strip() == "true":
         subprocess.run(["git", "config", "--file", str(g / "config"), "core.bare", "false"], check=True)
-    for cfg in ("config", "config.worktree"):   # 원본을 가리키는 작업 트리 설정은 남기지 않는다 — 없으면 .git 옆이 작업 트리다(검증 ISSUE-016)
-        if (g / cfg).is_file():
-            subprocess.run(["git", "config", "--file", str(g / cfg), "--unset-all", "core.worktree"], capture_output=True)
+    drop_worktree_setting(g)
     return None
 
 
@@ -774,6 +782,18 @@ def c_clone_drops_linked_worktree_config(tmp):
     return rc == 0 and top in log, f"rc {rc} · {log.strip()[-200:]}"
 
 
+def c_clone_drops_plain_repo_worktree(tmp):
+    # 원본 .git 이 폴더이고 config 에 절대 core.worktree 가 있어도 복제본 최상위는 복제 폴더다(F-1114)
+    if _no_git():
+        return _no_git()
+    env = _git_env(tmp)
+    main, _, _ = _repo(tmp, "r", env)
+    _git(main, "config", "core.worktree", str(main), env=env)
+    rc, log = _probe(tmp, main, tmp / "wd", ["git|rev-parse|--show-toplevel"], env)
+    top = f"out={(tmp / 'wd' / 'clone').resolve()}"
+    return rc == 0 and top in log, f"rc {rc} · {log.strip()[-200:]}"
+
+
 def c_bare_common_status_works(tmp):
     # 공용 폴더가 bare 저장소인 워크트리 — 복제본이 작업 트리로 돈다
     if _no_git():
@@ -842,6 +862,7 @@ CELLS = (("f957-kill-after-grace", c_kill_after_grace),
          ("f1052-clone-drops-main-worktree-state", c_clone_drops_main_state),
          ("gr2-01-clone-drops-main-worktree-config", c_clone_drops_main_worktree_config),
          ("v-016-clone-drops-linked-worktree-config", c_clone_drops_linked_worktree_config),
+         ("f1114-clone-drops-plain-repo-worktree", c_clone_drops_plain_repo_worktree),
          ("f1052-bare-common-status-works", c_bare_common_status_works))
 
 

@@ -565,10 +565,40 @@ F-1267	guides/agent-team-guide.md	has	같은 명령을 기준 트리(출하 태�
 F-1267	guides/agent-team-guide.md	has	마지막 통과 기록이 오래됐다는 것만으로는 분류하지 않는다
 F-1269	guides/agent-team-guide.md	has	변이 시험을 검사를 지우는 삭제 변이로만 요구하지 않는다
 F-1269	guides/agent-team-guide.md	has	그럴듯한 오구현 변이(일부 꼴만 거부 · 첫 후보만 고름 · 언급을 실행으로 셈 등)를 1개 이상 요구하고
+F-1280	modules/mode-gate.md	has	그 Step 게이트의 CHECK · EXPECT 원문을 함께 싣고, 바꾸는 CLI 계약(필수 인자 · 출력 낱말 · 종료 코드)을 그 문언과 대조한다
 F-1289	modules/fz-gpt-subcommands-core.md	has	저장소(`--cd`) 밖의 것은 본문도 싣는다
 F-1329	modules/gates.md	has	모은 개수를 찍고 0 이면 실패
+F-1137	templates/check-catalog-review.md	has	그 값을 만드는 수정자 · 애니메이션 경로를 전부 세고, 동시에 진행할 수 있는 둘의 합성(곱 · 합)이 상한 안인지
+F-1142	templates/check-catalog-review.md	has	그 값을 낳은 측정 · 계획 식과 같은 기준 변 · 방향인가
+F-1187	templates/check-catalog-code.md	has	시험 본문이 그 호출부 코드 줄을 순서대로 옮겨 적었는가
+F-1187	modules/mode-gate.md	has	회귀 시험이 그 호출부 코드 줄을 순서대로 옮겨 적고
+F-1293	modules/mode-gate.md	has	그 이름이나 값으로 저장소 전체를 한 번 찾고 형제 수를 처분 줄에 적는다
+F-1299	modules/mode-gate.md	has	두 값의 정의(단위 · 뜻)를 나란히 인용한다
+F-1114	modules/mode-gate.md	has	같은 기제를 다른 입력 꼴로 한 번 더 찔러 보고
+F-1027	skills/fz-pr/SKILL.md	has	게시 직전 `--body {초안 파일} --evidence {WORK_DIR}/review`
 F-1325	modules/tool-status.md	has	`get_current_config` 의 서버 상태나 심볼 조회 1회로 다시 재고, 그 결과가 비어 있거나 오류일 때만 `[Serena 미사용 — <사유>]` 를 적는다
 F-1325	modules/tool-status.md	lacks	실패하거나 언어 목록이 비면 기록을
+F-1296	templates/check-catalog-code.md	has	Step 마다 누적 사본을 남기고 사본마다 그 Step 의 검사를 돌렸는가
+F-1279	templates/check-catalog-code.md	has	실제 산출 표본 1개 이상을 떠서 픽스처 꼴의 출처로 적었는가
+F-1283	templates/check-catalog-code.md	has	옛 폴더의 파일 목록과 재실행이 만드는 목록의 차를 냈는가
+F-1271	templates/check-catalog-code.md	has	그 대역을 넘길 호스트 타입 이름으로 기존 시험을 먼저 찾아
+F-1242	templates/check-catalog-code.md	has	메모리 · 조사 도구 인덱스를 그 도구 낱말로 찾아
+F-1248	modules/gates.md	has	`-collect-test-diagnostics never` 를 붙인다
+F-1332	templates/check-catalog-code.md	has	`재료가 그리는 부품: …`(시험 재료)
+F-1157	modules/gates.md	has	실행 환경 조건을 담으면 첫 행동으로 그 조건을 잰다
+F-1158	modules/gates.md	has	첫 회차만이 아니라 회차마다 먼저 하고 결과를 회차 머리에 적는다
+F-1160	modules/gates.md	has	MANUAL 은 제품 · 디자인 판단이 남는 항목에만 둔다
+F-1160	modules/gates.md	has	남은 확인은 PR 마감에 한 번 묶는다
+F-1160	skills/fz-code/SKILL.md	has	MANUAL 미충족은 막지 않는다
+F-1160	skills/fz-pr/SKILL.md	has	미충족 MANUAL 이 있으면 PR 을 만들기 직전에 **한 번에** 묻는다
+F-1302	skills/fz-code/SKILL.md	has	더한 앱 줄마다 되돌린 사본에서 새 시험이 실패한 기록을 적는다
+F-1160	modules/gates.md	lacks	그 Step 이 끝난 자리에서 사유와 함께 한다
+F-1160	skills/fz-plan/SKILL.md	has	세션이 실행해 잴 수 있으면 manual 이 아니다
+F-1060	modules/cross-validation.md	has	그 낱말이 상위 폴더 이름과 겹치는지 먼저 본다
+F-1246	skills/fz-fix/SKILL.md	has	기기 실행 상태(세션 · 권한 · 네트워크 · 캐시) 축을 OS 축과 함께 연다
+F-1191	skills/fz-review/SKILL.md	has	비싼 시각 증거 게이트는 지적이 모두 닫힌 뒤 한 번만 다시 돌린다
+F-1147	modules/context-artifacts.md	has	마감 사실은 한 파일에만 적는다
+F-1290	templates/check-catalog-code.md	has	옛 동작의 낱말(옛 인자 · 설정 이름 · 결과 표현)로 문서 전체를 찾아
 F-1086	modules/peer-review-curate.md	has	base 쪽 같은 구간에서 같은 효과를 내는 경로
 F-1086	modules/peer-review-curate.md	has	프로브 모형은 앱 경로를 대신하지 않는다
 F-1336	modules/peer-review-curate.md	has	잰 대상(API · 기기 · 상태)이 주장의 대상과 같은지
@@ -577,3 +607,4 @@ F-1164	modules/peer-review-curate.md	has	GPT 만 찾은 후보의 severity · or
 F-1164	modules/peer-review-curate.md	has	전제가 서로 다른 후보를 `covers` 로 묶었으면 `of: [전제를 잰 후보 id]` 에 모두 적는다
 F-1253	modules/peer-review-curate.md	has	삭제된 주석 복원 제안은 그 주석의 주장을 현재 코드 · 외부 문서로 재검증한 뒤에만 낸다
 F-1175	modules/fz-gpt-subcommands-core.md	has	정문 `check` 는 본문을 남기고 `GATE-UNRUN` · exit 14 로 끝난다
+F-1342	skills/fz-code/SKILL.md	has	끝에 한꺼번에 만든 기록은 마감이 막는다

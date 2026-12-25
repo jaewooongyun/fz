@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,18 @@ def newest_plan(w):
     num = lambda p: int(re.search(r"plan-v(\d+)\.md$", p).group(1))   # noqa: E731
     docs = [p for p in glob.glob(os.path.join(w, "plan", "plan-v*.md")) if re.search(r"plan-v\d+\.md$", p)]
     return max(docs, key=num) if docs else final
+
+
+def keep_plan(w):
+    """마감을 통과한 계획을 `plan/closed/plan-v{N}.md` 로 남긴다 — 다음 개정이 이 판과 파일 목록 · 이유 문장을 견준다(F-1314). 남긴 이름, 앞 사본과 같으면 ''."""
+    src, kept = os.path.join(w, "plan", "plan-final.md"), os.path.join(w, "plan", "closed")
+    nums = [int(m[1]) for f in (os.listdir(kept) if os.path.isdir(kept) else ()) if (m := re.fullmatch(r"plan-v(\d+)\.md", f))]
+    last = max(nums, default=0)
+    if not os.path.isfile(src) or last and text_of(os.path.join(kept, f"plan-v{last}.md")) == text_of(src):
+        return ""
+    os.makedirs(kept, exist_ok=True)
+    shutil.copyfile(src, os.path.join(kept, f"plan-v{last + 1}.md"))
+    return f"plan/closed/plan-v{last + 1}.md"
 
 
 def text_of(path):
@@ -92,10 +105,17 @@ def checks(stage, w, root, session):
             name = os.path.basename(s)[:-3]
             eye = ["--need-eye"] + (["--diff", diff] if os.path.isfile(diff) else []) if s == steps[-1] else []
             out.append((name, ["check_evidence_slots.py", "--step-artifact", s] + eye, ""))
+        out.append(("reverts", ["check_evidence_slots.py", w, "--revert-table"], "") if os.path.isfile(diff)
+                   else ("reverts", None, "review/diff.patch 가 없다(바로 리뷰로 넘김 — 리뷰 마감이 잰다)"))
         eyes(steps[-1])   # 만들지 않은 쪽이 봤는지는 마지막 Step 에 적는다(fz-code 8.5)
     else:
         doc = p("review", "self-review.md")
         out += [("artifact", ["check_evidence_slots.py", w, "--review-artifact", doc], ""), ("handoff", ["check_unmeasured_handoff.py", doc], "")]
+        steps, req = p("plan", "steps.json"), p("review", "requirement.md")
+        if os.path.isfile(steps) and os.path.isfile(req):   # 요구 원문의 제외 대상마다 추적표 행(F-1338)
+            out.append(("requirement", ["plan_integrity_check.py", steps, "--requirement", req], ""))
+        if glob.glob(p("code", "step-*.md")):
+            out.append(("reverts", ["check_evidence_slots.py", w, "--revert-table"], ""))
         eyes(doc)
     ledger()
     return out
@@ -134,7 +154,7 @@ def structure_eye(w):
     text = fz_readers.outside_fences(text_of(os.path.join(w, "review", "self-review.md")))
     if slots.eye_rows(text).get("구조 눈") != "새 Claude":
         return None, ""
-    rows = re.findall(r"^\|\s*([^|]*?)\s*\|[^|]*\|\s*(고침|닫음|물음)", slots.md_section(text, slots.LEAD_HEAD) or "", re.M)
+    rows = [(c[0], m.group()) for c in slots.table_rows(slots.md_section(text, slots.LEAD_HEAD)) if len(c) > 2 for m in [re.match(r"고침|닫음|물음", c[2])] if m]
     odd = [i for i, _ in rows if not re.fullmatch(r"[A-Z]+\d+", i)]
     if odd:   # 0 건과 못 센 것을 같은 값으로 남기지 않는다
         return None, f"id 가 `C1` · `S1` · `L1` 꼴이 아니라 누구 지적인지 모른다 — {', '.join(odd[:3])}"
@@ -178,6 +198,8 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
             verdict = "unrun"
         elif "RUN_METRICS_UNAVAILABLE" in text:
             out("CLOSE end 기록 불가 — 저장소에 쓰지 못했다 · 보고에 옮긴다")
+        if verdict == "pass" and stage == "plan" and (kept := keep_plan(w)):
+            out(f"CLOSE plan 사본 {kept} — 다음 개정이 이 판과 견준다")
     out(f"STAGE-CLOSE {stage} {verdict}" + ("" if verdict == "pass" else " — 기록을 닫지 않았다(고친 뒤 다시 부른다)"))
     return {"pass": 0, "fail": 1, "unrun": 2}[verdict]
 
@@ -238,6 +260,9 @@ def self_test() -> int:
         case("symbol-audit-unrun-blocks", go("review", {"--only-agent": 2})[0] == 2)
         old = lambda n: go("review", {"--only-agent": 0}, {"--only-agent": f"  앞선 직접 호출(정보 — 판정하지 않는다): agent-a.jsonl serena {n} · 성공 {n}"})[2]   # noqa: E731
         case("earlier-eye-without-symbols-is-said", "앞서 띄운 같은 눈" in old(0) and "앞서 띄운 같은 눈" not in old(10), old(0))
+        put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n| S1 | 구조 `a|b` | 고침 | |\n| S2 | 구조 a\\|b | 닫음 b.py:3 | |\n")
+        rec = [a for a in go("review")[1] if a[0] == "adoption_record.py"]
+        case("structure-eye-piped-cell-counted", len(rec) == 1 and [rec[0][i] for i in (7, 9, 13)] == ["2", "1", "1"], rec)
         put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n| arch:1 | 구조 | 고침 | |\n")
         _, seen, text = go("review")
         case("unknown-id-is-not-zero", not any(a[0] == "adoption_record.py" for a in seen) and "CLOSE adoption 기록 없음" in text, text)
@@ -251,6 +276,16 @@ def self_test() -> int:
         put("plan/plan-final.md")
         case("newest-plan-by-number · final-first", a.endswith("plan-v10.md") and newest_plan(t).endswith("plan-final.md"), (a, newest_plan(t)))
         _, seen, text = go("plan")
+        saved = lambda: sorted(os.listdir(os.path.join(t, "plan", "closed"))) if os.path.isdir(os.path.join(t, "plan", "closed")) else []   # noqa: E731
+        first = saved()
+        go("plan")
+        again = saved()
+        put("plan/plan-final.md", "고친 판\n")
+        go("plan", {"--plan-doc": 1})
+        failed = saved()
+        go("plan")
+        case("f1314-closed-plan-kept-once-per-revision", (first, again, failed, saved()) == (["plan-v1.md"], ["plan-v1.md"], ["plan-v1.md"], ["plan-v1.md", "plan-v2.md"])
+             and text_of(os.path.join(t, "plan", "closed", "plan-v2.md")) == "고친 판\n", (first, again, failed, saved()))
         case("plan-eye-and-steps", any("--plan-eye" in a and a[-1].endswith("verify-result.md") for a in seen) and "CLOSE steps SKIP" in text, seen)
         put("plan/verify-result.md", "눈: 1 — plan\n- 계획 눈: 새 Claude — GPT 끔\n"), put("plan/steps.json", "{}")
         _, seen, _ = go("plan")
@@ -272,6 +307,20 @@ def self_test() -> int:
             lines = []
             rc = close("code", e, out=lines.append)
             case("real-children-empty-workdir-not-pass", rc == 2 and "CLOSE step-1 rc=2" in "\n".join(lines) and not any(x.startswith("RUN ") for x in lines), (rc, lines))
+            # 더한 측정 도구 — 작업 전체 diff 는 되돌림 표 검사가 본다: 두 단계 모두 그 칸이 막고, `메모리 검색:` 줄을 적으면 그 말이 사라진다
+            for d in ("code", "review"):
+                os.makedirs(os.path.join(e, d))
+            tool = "diff --git a/tools/probe_width.py b/tools/probe_width.py\nnew file mode 100644\n--- /dev/null\n+++ b/tools/probe_width.py\n@@ -0,0 +1,2 @@\n+def measure_width(view):\n+    return view.width\n"
+            open(os.path.join(e, "review", "diff.patch"), "w", encoding="utf-8").write(tool)
+            got = {}
+            for stage in ("code", "review"):
+                for memo in ("", "메모리 검색: 너비 측정 → 0건\n"):
+                    open(os.path.join(e, "code", "step-1.md"), "w", encoding="utf-8").write("# Step 1\n\n- tools/probe_width.py 를 더했다\n" + memo)
+                    lines = []
+                    close(stage, e, out=lines.append)
+                    seen_ = "\n".join(lines)
+                    got[stage, bool(memo)] = ("CLOSE reverts rc=0" in seen_, "메모리 검색" in seen_)
+            case("real-children-new-measure-tool-needs-memory-line", all(got[s, False] == (False, True) and not got[s, True][1] for s in ("code", "review")), got)
         names = {a[0] for s in SKILL for a in go(s)[1]}
         case("children-exist", all(os.path.isfile(os.path.join(HERE, n)) for n in names) and len(names) >= 9, sorted(names))
     print(f"self-test {sum(rows)}/{len(rows)} passed")

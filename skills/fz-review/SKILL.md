@@ -84,7 +84,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 눈을 띄운 뒤(Phase 5 첫 단락) Lead 가 직접 한다.
 
 1. ⛔ `plan-final.md` 에 RTM 이 있으면(`modules/rtm.md`) Req-ID 가 모두 implemented 인지 센다 — pending 이 남으면 `requirements_gap`
-2. 요구를 목록으로 적는다(세션 요청 · 계획 · 커밋 메시지). 요구가 대상을 갈래로 나눴으면 갈래 수 N 과 구현 메커니즘 수 M 을 대조한다(N≠M 이면 `requirements_gap`). 사용자 발언을 원칙으로 인용하면 그 발언이 속한 갈래를 함께 적는다(F-113)
+2. 요구를 목록으로 적는다(세션 요청 · 계획 · 커밋 메시지). `self-review.md` 의 `## 요구 부합` 표 `| 요구 | 구현 | 확인 |` 다. 요구가 대상을 갈래로 나눴으면 갈래 수 N 과 구현 메커니즘 수 M 을 대조한다(N≠M 이면 `requirements_gap`). 확인 칸에 시험 이름을 적으면 그 시험의 인자 · 고정값을 열어 갈래마다 `<갈래> = <시험 이름 | 화면 | 안 봄>` 으로 적는다 — 한 축을 고정한 시험은 그 축을 덮지 않는다(F-1297). 사용자 발언을 원칙으로 인용하면 그 발언이 속한 갈래를 함께 적는다(F-113)
 3. 요구마다 diff 에서 구현한 자리를 찾는다. 빠졌거나 일부면 `requirements_gap`
 4. 요구 밖 변경은 `scope_creep`. ⛔ `plan-final.md` 에 §Y Write Scope 가 있으면 diff 파일이 모두 그 안에 있어야 한다
 
@@ -211,7 +211,7 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 > 상세 절차 · Gate 4.5: `modules/feedback-verification.md` · 판정 기준: `modules/cross-validation.md` § Reflection Rate
 
 1. **닫기** — 두 눈과 Lead 의 지적마다 고침 · 닫음 · 물음 가운데 하나로 정한다(`modules/mode-gate.md` § 지적 닫기). 고치는 것은 Lead 가 직접 한다. 지적은 결함의 종류로 읽어 같은 꼴을 한 번에 고친다. 고친 뒤 빌드(`modules/build.md`)와 시험을 돌린다
-   - GPT 지적 가운데 닫은 것은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다. GPT 가 거두면 분모에서 빠진다(`modules/cross-validation.md` § Reflection Rate 분모 한정 2)
+   - GPT 지적 가운데 닫은 것은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다(판정에 `remaining_work` 가 있으면 `simpler` 답도 — F-1313). GPT 가 거두면 분모에서 빠진다(`modules/cross-validation.md` § Reflection Rate 분모 한정 2)
 2. **고친 줄을 뜬다** — `check_review_diff.py --write-fix --repo {GIT_ROOT} --out {WORK_DIR}/review --work-dir {WORK_DIR}` 뒤 `mode_gate.py eyes --diff {WORK_DIR}/review/fix.patch --recheck`
    - `files=0`(고친 것이 없다)이거나 `eyes` 0(시험 · 문서만 바뀌었다)이면 재확인을 부르지 않는다. 그 자리에 `[재확인 생략 — 사유]` 를 적는다. 원장 재검증은 생략과 상관없이 돈다
 3. **재확인** — GPT 를 켠 세션이면 `/fz-gpt validate "피드백 반영 검증"`(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 저장 없는 세션은 빈 값), 아니면 코드 눈을 `fix.patch` 와 닫은 지적 목록만 주고 한 번 더 띄운다. validate 결과는 `scripts/reflection_rate.py` 가 상태 칸을 다시 세어 판정한다 — GPT 가 적은 숫자를 쓰지 않는다. 새 Claude 재확인은 닫은 지적마다 해결 여부를 답하게 한다. 어느 쪽이든 새로 낸 지적은 1 로 돌아가 닫는다
@@ -224,6 +224,7 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --reverify {WORK_DIR}/gates/plan.md
 ```
 
+- 촬영 · 렌더처럼 비싼 시각 증거 게이트는 지적이 모두 닫힌 뒤 한 번만 다시 돌린다. 그 뒤 바뀐 파일이 그 화면을 그리지 않으면 재사용하고 이유를 적는다(F-1191)
 - `--reverify` 는 이미 `- [x]` 인 게이트도 실행하고, 통과 못 하면 `- [ ]` + `EVIDENCE: pending` 으로 **강등**한다. `--status` 는 파싱만 하므로 재검증이 아니다
 - GPT 를 켠 세션이면 **`verify-gates` 를 더 부른다** — 확정 원장에서 아래가 고른 게이트만 담은 부분 원장이다. 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · `LEDGER="$P"` · `VERIFIED={WORK_DIR}/gates/verified.json`). `skip` 이면 부르지 않는다 — 위 `--reverify` 는 그대로 돈다
 - ⛔ **검증 범위(F-826)** — 수정 반영이 끝난 트리에서 바뀐 파일 목록을 리뷰 diff 기준으로 다시 얻고(`--name-status` · 미추적 포함 · 이름이 바뀐 줄은 두 경로) `--verify-scope` 로 다시 실을 게이트만 고른다:
@@ -265,7 +266,9 @@ Gate 5 통과 후(`gate=deferred` 면 사용자가 미룸을 받아들인 뒤 �
 
 1. **산출물** — `{WORK_DIR}/review/self-review.md` 를 쓰고 `index.md` 를 갱신한다. 담는 것:
    - `눈: {eyes} — {reasons}` 줄과 눈마다 한 줄 · 발동했으면 `검증 5` 절 · `## 스택 스킬 판정` 칸
-   - ⛔ `## Lead 처분` 표 `| id | 심각도 | 처분 | 재현 |` — 지적마다 한 행(없으면 `없음` 한 줄). id 머리글자는 본 쪽이다: 코드 눈 `C1` · 구조 눈 `S1` · Lead `L1`. 정확성 지적을 닫으면 재현 칸에 백틱 명령과 결과(`rc N` · `exit N` · `출력: …`) 또는 `재현 불가: <사유>`(F-1050)
+   - ⛔ `## Lead 처분` 표 `| id | 심각도 | 처분 | 재현 |` — 지적마다 한 행(없으면 `없음` 한 줄). id 머리글자는 본 쪽이다: 코드 눈 `C1` · 구조 눈 `S1` · Lead `L1`. 정확성 지적을 닫으면 재현 칸에 백틱 명령과 결과(`rc N` · `exit N` · `출력: …`)를 적는다. `재현 불가: <사유>` 도 시도한 명령과 결과가 있어야 한다(F-1050 · F-1113)
+   - `## 같은 기제 · 다른 입력 꼴` — 고친 지적마다 한 줄(`modules/mode-gate.md` § 지적 닫기 · F-1114)
+   - `## 문서 주석 대조` 표 `| 줄 | 출처 | 판정 |` — 추가한 문서 주석이 위아래 · 앞뒤 · 순서 · 호출 시점을 말하면 API 문서 원문이나 코드 자리와 대조해 `맞음` · `고침` 을 적는다. 대조할 줄은 마감 검사가 `대조 필요` 로 뽑는다(F-1245)
    - `## Harness Metrics` 표(아래)
    - ⊕ `--render`(기본 off)면 목록을 손으로 다시 쓰지 않는다 — 판정과 문장만 `{WORK_DIR}/review/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review {WORK_DIR}/review/review.json --diff {WORK_DIR}/review/diff.patch --out-dir {WORK_DIR}/review --no-tier "fz-review — Tier 없음"` 이 `review-report.md` 를 만든다. 형식은 `render_review.py --example` 을 따른다
 2. ⛔ **마감 검사는 명령 하나다** — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" review --work-dir {WORK_DIR}`. 도구 기록 · 산출물 칸(`check_evidence_slots.py {WORK_DIR} --review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시) · 수동 이관 · 새 Claude 의 심볼 도구 · 원장을 한 번에 재고, 모두 통과하면 실행 기록을 닫는다. exit 1 · 2 는 통과가 아니다 — `CLOSE` 줄이 가리킨 칸을 고쳐 다시 부른다. `SKIP` 줄은 완료 보고에 옮긴다. 저장 없는 세션은 건너뜀을 보고한다

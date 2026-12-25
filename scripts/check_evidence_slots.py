@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# diff-parse: hunk-state — 추가 줄은 diff_anchors · risk_scan 이 hunk 를 따라 센다. 이 파일은 `@@` 가 하나도 없는 글에서만 `+++` 머리를 본다
 r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 깊이가 요구하는 만큼 찼는가 (Gather 5.5 뒤 · Analyze 앞).
 
 왜: 저장된 피어 리뷰 33회 중 18회가 Tier 의 상시(✓) 근거를 하나 이상 빠뜨렸다(2026-11-05 실측 — Tier 1 의
@@ -77,8 +78,20 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
 Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직후 — F-1051): `## 같은 판정에 닿는 다른 입력 꼴` 절이 있어야 하고 울타리 밖에
   목록 항목 하나 이상이거나 `없음 — <사유>` 여야 한다. 울타리 밖 `경계:` 줄도 있어야 한다 — 값은 `--step rc=<N>` · `전체 <커밋>`(그 커밋
   트리의 전체 health-check 로 넘김) · `해당 없음 — <사유>` 중 하나(F-1075 — 한 Step 의 좁힘 불가를 뒤 Step 에 넘겨 짚고 경계 검사를 생략했다).
+  마지막 Step 을 볼 때(`--need-eye`)는 Step 기록 셋 이상이 1분 안에 저장됐는지도 본다 — 끝에 한꺼번에 만든 기록에는 재지 않은 값이 섞인다(F-1342).
+  사본 폴더는 시각이 뭉개지므로 계획 파일이 10분 넘게 앞선 폴더만 판정한다. 정말 한꺼번에 썼으면 `기록 시점: 한꺼번에 — <잰 기록의 자리>` 를 적는다.
   `--need-eye` 를 더하면 울타리 밖 `눈: fz-review 로 넘김` 또는 ④ 와 같은 눈 줄을 요구한다 — `--diff` 를 주면 수도 그 diff 로 다시 잰다.
   작업 폴더 인자는 쓰지 않는다 · 파일이 없으면 판정 불가(2).
+  더 보는 줄 둘 — ① 측정 · 렌더 · 파서 도구(시험 helper 포함)를 새로 더한 Step 은 `메모리 검색: <낱말> → <파일 | 0건>` 줄(F-1242 — 이미 만든 도구와
+  알려진 함정을 다시 겪었다). 산출물 글과, `--diff` 가 그 Step 의 diff 면 그 추가 줄에서 찾는다. `--need-eye` 의 `--diff` 는 작업 전체라 어느 Step 이
+  더했는지 모른다 — 그 대조는 아래 되돌림 표 검사가 한다. ② 계획 기대값을 구현하지 않았다고 적은 줄은 같은
+  줄에 `파일:줄` 이나 `실행: <명령 · 결과>` 를 댄다(F-1167 — '신호가 없다' 를 재지 않고 적었다). 취소선 속 글은 보지 않는다.
+되돌림 표(`<WORK_DIR> --revert-table [--diff <patch>]` · 마감이 diff 가 있을 때): diff 의 시험 · 문서 · 데이터 밖 추가 줄 묶음마다 `code/step-*.md` 의
+  `## 되돌리면 실패하는 시험` 표 `| 더한 줄 | 시험 | 본 결과 |` 에 덮는 행이 있어야 한다. 더한 줄 = `파일:줄` · `파일:줄-줄`(새 파일은 이름만) ·
+  뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
+  `실패하지 않음` · `실패 0` 은 실패가 아니다. 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
+  면제한다. 전체 시험 통과는 새 시험이 새 줄을 본다는 뜻이 아니다(F-1302). 같은 diff 로 측정 도구를 더한 파일마다, 그 파일을 적은 Step(없으면 아무
+  Step)에 `메모리 검색:` 줄이 있는지도 본다(F-1242).
 계획 눈(`--plan-eye <verify-result.md>`): `- 계획 눈: …` 줄이 있어야 한다. 값의 문법은 눈 줄 모두 같다 — `GPT` · `새 Claude — 사유` · `[검증 불능 — 사유]`.
 
 exit code:
@@ -94,6 +107,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import glob
 import io
 import json
 import os
@@ -147,7 +161,7 @@ NOT_VERDICT = re.compile(r"^\s*(?:#|[-*+]\s+\[ \])|[:：]\s*$")
 LEAD_HEAD, LEAD_COLS = re.compile(r"Lead 처분"), ["id", "심각도", "처분", "재현"]
 CORRECTNESS, CLOSED = re.compile(r"정확성|거짓 통과|데이터"), re.compile(r"^닫음")
 REPRO_CMD, REPRO_RESULT = re.compile(r"`[^`]+`"), re.compile(r"\b(?:rc|exit)\s*[=:]?\s*-?\d+\b|출력\s*[:：]\s*\S")
-UNREPRO = re.compile(r"재현 불가\s*[:：]\s*\S")
+UNREPRO = re.compile(r"재현 불가")
 DISPOSITION, CODE_REF, ASK_SIZE = re.compile(r"^(?:고침|닫음|물음)(?!\w)"), re.compile(r"[\w./+-]+\.\w+:\d+"), re.compile(r"\d+\s*(?:줄|파일|곳|개)|파일\s*\d+")
 EYES_LINE = re.compile(r"^\s*(?:[-*]\s*)?눈\s*[:：]\s*(\d)\b", re.M)
 # 눈마다 한 줄의 문법 — `GPT` · `새 Claude`(뒤에 ` — 사유`) · `[검증 불능 — 사유]`. stage_close.py 도 eye_rows() 로 읽는다
@@ -155,10 +169,37 @@ EYE_ROW = re.compile(r"^[ \t]*[-*][ \t]*(코드 눈|구조 눈|계획 눈)[ \t]*
 STEP_SHAPES_HEAD = re.compile(r"같은 판정에 닿는 다른 입력 꼴")
 STEP_ITEM, NONE_REASON = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S"), re.compile(r"^\s*없음\s*[—–-]\s*\S")
 STEP_BOUNDARY = re.compile(r"^\s*(?:[-*+]\s+)?경계:\s*(?:--step rc=\d+|전체 [0-9a-f]{7,40}\b|해당 없음\s*[—–-]\s*\S)")
+STRUCK = re.compile(r"~~[^~]*~~")
+MEASURE_CODE = re.compile(r"\bdrawHierarchy\b|\bImageRenderer\b|\blayer\.render\(|\bXCT\w*Metric\b|\bsimctl io\b|(?:func|def)\s+_?(?:measure(?!d)|probe)\w*\s*[(<]")   # 측정 코드의 꼴
+HELPER_CODE = re.compile(r"(?:func|def)\s+_?(?:render(?!er)|snapshot|parse(?!_?args\b|Args\b))\w*\s*[(<]")   # 제품 코드에도 흔한 이름 — 시험 파일에서만 도구로 본다
+MEASURE_WORDS = re.compile(r"(?:측정|렌더|계측|파서|판독)\s*(?:도구|하니스|헬퍼|helper|스크립트|함수)\S*[^.\n]{0,40}(?:새로|더했|더함|만들|추가|썼)"
+                           r"|(?:새로|새)\s*(?:만든\s*)?(?:측정|렌더|계측)\s*(?:도구|하니스|헬퍼|helper|스크립트)")
+MEMORY_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?메모리 검색[ \t]*[:：][ \t]*\S.*→[ \t]*\S", re.M)
+# 계획이 정한 대로 뺀 것 · 계획 밖은 버린 기대값이 아니다. 마침표는 문장 끝(뒤가 빈칸)만 끊는다 — `§3.2` 는 문장 끝이 아니다
+PLAN_DROPPED = re.compile(r"계획(?! 밖|대로| 눈|이 정한 대로)(?![^\n]*(?:결정으로|만 정했))(?:[^.\n]|\.(?!\s|$))*(?:구현하지 않|넣지 않|구현에서 (?:뺐|뺀|제외)|미구현|생략(?:했|함|한다)|제외(?:했|함))")
+RAN = re.compile(r"실행\s*[:：]\s*\S")
+REVERT_HEAD = re.compile(r"되돌리면 실패하는 시험")
+# `실패` 가 실패를 보았다는 말이 아닌 꼴 — 부정 · 0 · 예상
+NOT_FAILED = re.compile(r"실패한?(?:\s*(?:시험|테스트|건수?|횟수|수|확인))?[은는이가도를]?\s*[:=]?\s*(?:하지|되지|없|안(?:\s*[함했남났]|(?![가-힣]))|못|예상|여부|할\s*것|0(?![\d.]|\s*(?:!=|≠|==))"
+                        r"|(?:나|보이|보|생기|잡히|일어나|(?:재현|관측|확인)[하되])지\s*(?:않|못))|(?<!\d)0\s*[개건]?\s*실패|안\s*실패")
+STEP_AT_ONCE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?기록 시점[ \t]*[:：][ \t]*한꺼번에[ \t]*[—–-][ \t]*\S.{7,}", re.M)
 STEP_HANDED = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?눈[ \t]*[:：][ \t]*fz-review 로 넘김", re.M)
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 CALL_LINE = re.compile(r"\*\*호출\*\*:\s*`/?([^`\s]+)`")
 VERDICTS = ("hit", "clear")
+# 수리마다 같은 기제를 다른 입력으로 찔러 본 칸(F-1114) · 요구 표의 갈래별 확인(F-1297) · 스택 스킬 호출 줄(F-1324) · API 동작을 말하는 문서 주석(F-1245)
+FIX_SHAPES_HEAD = re.compile(r"같은 기제\s*·\s*다른 입력 꼴")
+REQ_HEAD, REQ_COLS = re.compile(r"요구\s*부합"), ["요구", "구현", "확인"]
+TEST_REF = re.compile(r"`[^`]*(?:[a-z0-9][A-Z]|[Tt]est|_)[^`]*`|시험|테스트")   # 백틱 낙타 표기 · test 가 든 이름
+# 갈래를 말하는 요구 — `·` 나열은 축(방향 · 기기 · 외관 · 켜짐)을 댈 때만 갈래다(`아이콘 · 이름표 크기` 는 한 요구의 대상 나열)
+MANY_BRANCHES = re.compile(r"조합|갈래|각각|모든|모두|\b(?:LTR|RTL)\b|^(?=.*\s·\s).*(?:가로|세로|왼쪽|오른쪽|iPhone|iPad|다크|라이트|펼침|접힘|켜짐|꺼짐)")
+BRANCH_CHECK = re.compile(r"(?:^|·)\s*(?![^=·|]*\d\s*/\s*\d)([^=·|]+?)\s*=\s*([^·|(]+)")   # `11/11 = 통과` 는 갈래가 아니라 시험 수다
+SKILL_CALLED = re.compile(r"^[ \t]*(?:[-*][ \t]*)?호출[ \t]*[:：][ \t]*(?!(?:해당\s*)?없음|안\s*(?:함|했|부)|못\s|미호출|생략|건너|부르지|.*\s[—–-]\s*(?:안\s*(?:함|했|부)|못\s|미호출|생략|건너|부르지))(\S.*)$", re.M)
+DOC_COMMENT, STAR_LINE = re.compile(r"^\s*(?:///|/\*\*|\*(?!/))"), re.compile(r"^\s*\*")
+BLOCK_COMMENT_EXT = (".swift", ".kt", ".java", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".c", ".h", ".m", ".mm", ".cc", ".cpp", ".hpp", ".cs", ".go", ".rs")   # `*` 로 시작하는 줄이 주석일 수 있는 언어 — 셸 `*)` 갈래는 주석이 아니다
+API_ORDER = re.compile(r"위에|아래에|앞에|뒤에|먼저|순서|겹쳐|겹치|얹|깔[고아린]|직전|직후|즉시|불린다|불리[는고며]|호출된|호출되|"
+                       r"\b(?:before|after|above|below|behind|on top of|in front of|immediately|called (?:when|once|on))\b", re.I)
+DOC_HEAD, DOC_SOURCE = re.compile(r"문서 주석 대조"), re.compile(r"https?://\S|[\w./+-]+\.\w+:\d+|`[^`]+`")
 
 
 def log(*a):
@@ -214,7 +255,7 @@ def required_slots(doc_path: str, tier: int):
             if header and out:
                 break   # 첫 표만 — 요구 슬롯 표다(절 안에 표가 더 생겨도 읽지 않는다)
             continue
-        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        cells = fz_readers.md_cells(ln)
         if header is None:
             if cells and cells[0] == "ID":
                 header = cells
@@ -508,6 +549,7 @@ def error_path_problems(work: str) -> list:
     return bad
 
 
+SYMBOL_TOOL_OUT = re.compile(r"^[-*\s]*심볼 도구 (?:대체|실패)\s*[:：—–-]\s*\S", re.M)
 IMPACT_HEAD = ("심볼", "글자 검색", "심볼 도구", "글자 검색에만", "심볼 도구에만")
 
 
@@ -517,14 +559,17 @@ def impact_scan_problems(work: str) -> list:
     if not os.path.isfile(p):
         print("  영향 스캔 표(evidence/impact-scan.md) 없음 — 꼴 검사를 건너뛴다(통과)")
         return []
-    rows = [[c.strip() for c in ln.strip().strip("|").split("|")]
-            for ln in open(p, encoding="utf-8").read().split("\n") if ln.lstrip().startswith("|")]
+    rows = [fz_readers.md_cells(ln) for ln in open(p, encoding="utf-8").read().split("\n") if ln.lstrip().startswith("|")]
     if not rows or tuple(rows[0]) != IMPACT_HEAD:
         return ["impact-scan: 머리가 `| " + " | ".join(IMPACT_HEAD) + " |` 가 아니다"]
     body = [r for r in rows[1:] if not all(set(c) <= set("-: ") for c in r)]
     if not body:
         return ["impact-scan: 행이 없다 — 심볼마다 한 행을 적거나 파일을 지운다"]
     bad = []
+    nums = [r for r in body if len(r) == len(IMPACT_HEAD) and all(re.fullmatch(r"\d+", c) for c in r[1:3])]
+    if not any(int(r[1]) and int(r[2]) for r in nums) and not SYMBOL_TOOL_OUT.search(open(p, encoding="utf-8").read()):
+        bad.append("impact-scan: 글자 검색과 심볼 도구가 함께 1건 이상 찾은 행이 없다 — 양성 대조가 없으면 심볼 도구의 0 은 '참조 없음' 이 아니라 빈 답일 수 있다. "
+                   "찾은 심볼 하나를 대조 행으로 더하거나, 도구가 답하지 않으면 표 밖에 `심볼 도구 대체: <사유>` 한 줄을 적고 그 칸을 글자 검색으로 채운다(F-1116)")
     for r in body:
         name = r[0] if r else "?"
         if len(r) != len(IMPACT_HEAD) or not name:
@@ -624,15 +669,58 @@ def md_section(text: str, head):
     return None
 
 
+def table_rows(sec) -> list:
+    """절 속 표의 칸 목록(머리 행 포함 · 구분 줄 제외)."""
+    return [fz_readers.md_cells(ln) for ln in (sec or "").splitlines() if ln.lstrip().startswith("|") and not TABLE_SEP.match(ln)]
+
+
+def fix_shape_problems(art: str) -> list:
+    """F-1114 — `고침` 행마다 같은 기제를 다른 입력으로 찔러 본 줄이 있는가. 지적된 꼴 하나만 막은 수리가 옆 꼴에서 두 번 더 샜다."""
+    fixed = [r[0] for r in table_rows(md_section(art, LEAD_HEAD))[1:] if len(r) == 4 and r[2].startswith("고침")]
+    items = [ln for ln in (md_section(art, FIX_SHAPES_HEAD) or "").splitlines() if STEP_ITEM.match(ln) and ("→" in ln or re.search(r"없음\s*[—–-]\s*\S", ln))]
+    miss = [i for i in fixed if not any(re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", ln) for ln in items)]
+    return [f"`## 같은 기제 · 다른 입력 꼴` 절에 {', '.join(miss)} 의 줄이 없다 — 고친 지적마다 `- <id>: <다른 입력 꼴> → <시도 결과>`, "
+            "다른 꼴이 없으면 `- <id>: 없음 — <사유>`(F-1114)"] if miss else []
+
+
+def branch_states(cell: str) -> list:
+    """확인 칸의 `갈래 = 확인` → [(갈래, 돈다 · 화면으로만 봄 · 안 봄)]. 시험 이름이 화면보다 먼저다."""
+    return [(name.strip(), "돈다" if TEST_REF.search(how) else "화면으로만 봄" if "화면" in how else "안 봄") for name, how in BRANCH_CHECK.findall(cell)]
+
+
+def requirement_problems(art: str) -> tuple:
+    """F-1297 — 요구 부합 표에서 갈래가 여럿인 요구를 시험 이름 하나로 덮은 행. (위반, 갈래별 상태 줄) · 표가 없으면 볼 것이 없다."""
+    bad, seen = [], []
+    for r in table_rows(md_section(art, REQ_HEAD)):
+        if len(r) < 3 or r[:3] == REQ_COLS:
+            continue
+        got, many = branch_states(r[2]), MANY_BRANCHES.search(r[0])
+        seen += [f"{r[0][:40]} — {name}: {state}" for name, state in got if many]
+        if not got and TEST_REF.search(r[2]) and many:
+            bad.append(f"요구 '{r[0][:40]}' 는 갈래가 여럿인데 확인 칸이 시험 이름뿐이다 — 그 시험의 인자 · 고정값을 열어 갈래마다 "
+                       "`<갈래> = <시험 이름 | 화면 | 안 봄>` 으로 적는다(F-1297)")
+    return bad, seen
+
+
+def doc_comment_problems(art: str, by_file: dict) -> tuple:
+    """F-1245 — 추가된 문서 주석 가운데 API 동작(위아래 · 앞뒤 · 순서 · 호출 시점)을 말하는 줄은 출처와 대조한다. (위반, 대조할 줄)"""
+    lines = [f"{p}: {ln.strip()[:110]}" for p, added in by_file.items() for ln in added
+             if DOC_COMMENT.match(ln) and API_ORDER.search(ln) and (p.lower().endswith(BLOCK_COMMENT_EXT) or not STAR_LINE.match(ln))]
+    rows = [r for r in table_rows(md_section(art, DOC_HEAD))[1:] if len(r) >= 3 and r[0] and DOC_SOURCE.search(r[1]) and re.match(r"맞음|고침", r[2])]
+    return ([f"`## 문서 주석 대조` 표에 줄마다 한 행이 없다(대조할 줄 {len(lines)} · 채운 행 {len(rows)}) — `| 줄 | 출처 | 판정 |` 에 "
+             "API 문서 원문이나 코드 자리를 대고 `맞음` · `고침` 을 적는다(F-1245)"] if len(rows) < len(lines) else []), lines
+
+
 def lead_table_problems(art: str) -> list:
-    """F-1050 — `## Lead 처분` 표의 위반 문장들(울타리 밖 글 `art`). 정확성 지적을 낮춘 행은 같은 행에 재현 명령과 결과 또는 사유."""
+    """F-1050 — `## Lead 처분` 표의 위반 문장들(울타리 밖 글 `art`). 정확성 지적을 닫은 행은 같은 행에 재현 명령과 결과 —
+    `재현 불가` 도 같다: 시도한 명령과 그 결과가 없으면 한 길만 막은 사유가 사실로 퍼진다(F-1113)."""
     sec = md_section(art, LEAD_HEAD)
     if sec is None:
         return ["`## Lead 처분` 절이 없다 — `| id | 심각도 | 처분 | 재현 |` 표 · Lead 지적이 없으면 본문 `없음` 한 줄(F-1050)"]
     lines = [ln.strip() for ln in sec.splitlines() if ln.strip()]
     if lines == ["없음"]:
         return []
-    rows = [[c.strip() for c in re.split(r"(?<!\\)\|", ln.strip("|"))] for ln in lines if ln.startswith("|") and not TABLE_SEP.match(ln)]   # 칸 안 `\|` 는 나눔이 아니다(GR2-13)
+    rows = table_rows(sec)
     if not rows or [c.lower() for c in rows[0]] != LEAD_COLS or len(rows) == 1:
         return ["`## Lead 처분` 표가 `| id | 심각도 | 처분 | 재현 |` 머리와 행 하나 이상이 아니다 · 지적이 없으면 본문 `없음` 한 줄(F-1050)"]
     bad = []
@@ -648,10 +736,10 @@ def lead_table_problems(art: str) -> list:
             bad.append(f"Lead 처분 {r[0]}: '{excuse}' 는 닫는 근거가 아니다 — 피한 변경의 크기를 적어 `물음` 으로 돌리거나 넘긴 티켓을 적는다")
         elif r[2].startswith("물음") and not ASK_SIZE.search(why):
             bad.append(f"Lead 처분 {r[0]}: `물음` 에 피한 변경의 크기(파일 수 · 줄 수)가 없다")
-        elif CORRECTNESS.search(r[1]) and CLOSED.match(r[2]) and not (UNREPRO.search(r[3]) or repro):
-            bad.append(f"Lead 처분 {r[0]}: 정확성 지적을 '{r[2]}' 로 두면서 같은 행에 재현 명령(백틱)과 결과(rc · exit · 출력:) 또는 "
-                       "`재현 불가: <사유>` 가 없다(F-1050)")
-        elif CLOSED.match(r[2]) and not (CODE_REF.search(why) or repro or UNREPRO.search(r[3])):
+        elif CLOSED.match(r[2]) and not repro and (CORRECTNESS.search(r[1]) or UNREPRO.search(r[3])):
+            bad.append(f"Lead 처분 {r[0]}: '{r[2]}' 인데 같은 행에 재현 명령(백틱)과 결과(rc · exit · 출력:)가 없다 — 재현하지 못했으면 "
+                       "`재현 불가: <사유>` 뒤에 시도한 명령과 그 결과를 적는다(F-1050 · F-1113)")
+        elif CLOSED.match(r[2]) and not (CODE_REF.search(why) or repro):
             bad.append(f"Lead 처분 {r[0]}: `닫음` 에 지적이 틀렸다는 근거(`파일:줄` 또는 재현 명령과 결과)가 없다")
     return bad
 
@@ -683,6 +771,15 @@ def plan_eye_check(path: str) -> int:
     return OK if ok else VIOLATION
 
 
+def written_at_once(path: str) -> int:
+    """F-1342 — 같은 폴더의 Step 기록이 한꺼번에 저장됐으면 그 수, 아니거나 시각을 믿을 수 없으면(계획 파일이 앞서지 않은 사본) 0."""
+    code = os.path.dirname(os.path.abspath(path))
+    at = lambda pat: [os.path.getmtime(p) for p in glob.glob(pat) if os.path.isfile(p)]   # noqa: E731
+    steps = at(os.path.join(glob.escape(code), "step-*.md"))
+    plan = at(os.path.join(glob.escape(os.path.dirname(code)), "plan", "*"))
+    return len(steps) if len(steps) > 2 and max(steps) - min(steps) <= 60 and plan and min(steps) - min(plan) > 600 else 0
+
+
 def step_artifact_check(path: str, need_eye: bool = False, diff=None) -> int:
     """F-1051 — Step 산출물의 `## 같은 판정에 닿는 다른 입력 꼴` 칸(울타리 밖 목록 · 사유 있는 없음) · F-1075 — `경계:` 줄."""
     if not os.path.isfile(path):
@@ -699,12 +796,115 @@ def step_artifact_check(path: str, need_eye: bool = False, diff=None) -> int:
     if not any(STEP_BOUNDARY.match(ln) for ln in text.splitlines()):
         bad.append(("울타리 밖 `경계:` 줄이 없거나 값이 틀렸다",
                     "`경계: --step rc=<N>` · `경계: 전체 <커밋>` · `경계: 해당 없음 — <사유>` 중 하나로 그 Step 경계 검사를 적는다(F-1075)"))
+    live = STRUCK.sub("", text)
+    try:
+        own = {} if need_eye or not diff else measure_tools(open(diff, encoding="utf-8", errors="replace").read())   # need_eye 의 diff 는 작업 전체다 — 그 대조는 revert_table_check 가 한다
+    except OSError as e:
+        log(f"UNRUN: diff 판독 불가 — {diff}: {type(e).__name__} (판정 불가 · 통과 아님)")
+        return UNRUN
+    tool = next((m.group(0) for m in (MEASURE_CODE.search(live), MEASURE_WORDS.search(live)) if m), None) or next(iter(own.values()), None)
+    if tool and not MEMORY_LINE.search(live):
+        bad.append((f"측정 · 렌더 · 파서 도구를 더했는데(`{tool[:50]}`) `메모리 검색:` 줄이 없다", MEMORY_HINT))
+    for ln in live.splitlines():
+        if PLAN_DROPPED.search(ln) and not CODE_REF.search(ln) and not RAN.search(ln):
+            bad.append((f"구현하지 않은 계획 기대값에 실측 근거가 없다: {ln.strip()[:90]}",
+                        "그 시점을 알리는 호출을 찾아 읽은 `파일:줄` 이나 `실행: <명령 · 결과>` 를 같은 줄에 적는다(F-1167)"))
+    at_once = written_at_once(path) if need_eye and not STEP_AT_ONCE.search(text) else 0
+    if at_once:
+        bad.append((f"Step 기록 {at_once}장이 1분 안에 저장됐다", "재지 않은 값을 지운다. 잰 기록이 따로 있으면 마지막 Step 에 `기록 시점: 한꺼번에 — <그 기록의 자리>` 를 적고, "
+                    "없으면 마감하지 않은 것으로 보고한다(F-1342)"))
     if need_eye and not STEP_HANDED.search(text):
         bad += [(b, "만들지 않은 쪽이 봤으면 `눈: <수> — <사유>` 와 눈마다 한 줄, 바로 이어지는 리뷰가 보면 `눈: fz-review 로 넘김`(fz-code 8.5)") for b in eyes_problems(text, diff)]
     print(f"Step 산출물 칸 검사 — {os.path.basename(path)}")
     for b, hint in bad:
         print(f"  ✗ {b} — {hint}")
     return VIOLATION if bad else OK
+
+
+MEMORY_HINT = "쓰기 전에 메모리 · 조사 도구 인덱스를 그 도구 낱말로 찾고 `메모리 검색: <낱말> → <파일 | 0건>` 을 적는다(F-1242)"
+
+
+def measure_tools(diff_text: str) -> dict:
+    """측정 도구를 더한 파일 → 걸린 글(파일마다 하나)."""
+    rs, out = _risk_scan(), {}
+    for path, lines in rs.added_lines_by_file(diff_text)[0].items():
+        m = next(filter(None, (MEASURE_CODE.search(ln) or rs.TEST_PATH.search(path) and HELPER_CODE.search(ln) for ln in lines)), None)
+        if m and mode_gate.kind_of(path, rs) in ("code", "test"):
+            out[path] = m.group(0)
+    return out
+
+
+def added_runs(diff_text: str) -> dict:
+    """시험 · 문서 · 데이터 밖 추가 줄의 이어진 묶음 — {경로: ([(첫 줄, 끝 줄, 첫 코드 글, 묶음 전체 글)], 새 파일인가)}. 빈 줄 · 주석 · import · 닫는 괄호뿐인 묶음은 뺀다."""
+    rs, out = _risk_scan(), {}
+    from diff_anchors import line_texts   # risk_scan 이 그 폴더를 sys.path 에 넣었다
+    fresh = {h["path"] for h in rs.added_lines_by_file(diff_text)[2] if h["text"][0].startswith("@@ -0,0 ")}
+    for path, t in line_texts(diff_text).items():
+        if not t["added"] or mode_gate.kind_of(path, rs) != "code":
+            continue
+        runs = []
+        for n in sorted(t["added"]):
+            ln = t["new"][n]
+            if not (runs and runs[-1][1] == n - 1):
+                runs.append([n, n, "", ""])
+            runs[-1][1], runs[-1][3] = n, runs[-1][3] + ln + "\n"
+            if not runs[-1][2] and not re.match(r"\s*(?:$|//|/?\*|#|@?import\b|from \S+ import\b|[)}\]]+[,;]?\s*$)", ln):
+                runs[-1][2] = ln.strip()
+        if any(r[2] for r in runs):
+            out[path] = ([tuple(r) for r in runs if r[2]], path in fresh)
+    return out
+
+
+def revert_table_check(work: str, diff=None) -> int:
+    """F-1302 — 더한 줄 묶음마다 되돌리면 실패하는 시험이 적혔는가(모듈 docstring '되돌림 표')."""
+    diff = diff or os.path.join(work, "review", "diff.patch")
+    try:
+        text = open(diff, encoding="utf-8", errors="replace").read()
+    except OSError as e:
+        log(f"UNRUN: diff 판독 불가 — {diff}: {type(e).__name__} (판정 불가 · 통과 아님)")
+        return UNRUN
+    if not re.search(r"^@@ ", text, re.M) and (re.search(r"^\+\+\+ ", text, re.M) or not re.search(r"^diff --git ", text, re.M)):   # 이름 바꿈 · 그림뿐인 diff 는 hunk 가 없는 것이 맞다
+        log(f"UNRUN: diff 에 hunk 가 없다 — {diff} (판독 실패 · 통과 아님)")
+        return UNRUN
+    steps, rows, waived, blank = {}, [], [], []
+    for f in sorted(glob.glob(os.path.join(glob.escape(work), "code", "step-*.md"))):
+        steps[os.path.basename(f)] = body = fz_readers.outside_fences(open(f, encoding="utf-8", errors="replace").read())
+        sec = md_section(body, REVERT_HEAD)
+        rows += [r for r in table_rows(sec) if len(r) >= 2 and r[0] != "더한 줄"]
+        waived += [ln.strip() for ln in (sec or "").splitlines() if NONE_REASON.match(ln)]
+    proven = [r[0].replace("`", "") for r in rows
+              if re.match(r"못 지킴\s*[—–-]\s*\S", r[1]) or (r[1].strip("—-– ") and len(r) > 2 and "실패" in NOT_FAILED.sub("", r[2]))]
+    added = added_runs(text)
+    from diff_anchors import resolve_path
+
+    def covers(cell, path, a, b, code, fresh):
+        name, at, said = re.match(r"([^:—–]*)(?::([^—–]*))?(?:[—–]\s*(.*))?", cell).groups()
+        if resolve_path(name.strip(), added)[0] != path:   # 이름이 같은 파일이 둘이면 어느 것도 덮지 않는다
+            return False
+        spans = [(int(x), int(y or x)) for x, y in re.findall(r"(\d+)(?:\s*[-–~]\s*(\d+))?", at or "")]
+        return any(x <= b and a <= y for x, y in spans) or len((said or "").strip()) > 3 and said.strip() in code or not spans and fresh
+    named = lambda path, line: any(resolve_path(w, added)[0] == path for w in re.findall(r"[\w./+@-]+\.\w+", line))   # noqa: E731 — 사유가 이름을 댄 파일만 면제한다
+    total = 0
+    for path, (runs, fresh) in sorted(added.items()):
+        for a, b, first, code in runs:
+            total += 1
+            if not any(covers(c, path, a, b, code, fresh) for c in proven) and not any(named(path, w) for w in waived):
+                blank.append(f"{path}:{a}" + (f"-{b}" if b != a else "") + f" — {first[:80]}")
+    print(f"되돌림 표 검사 — 더한 줄 묶음 {total} · 표 {len(rows)}행 · 빈칸 {len(blank)}")
+    if waived:
+        print("  INFO 표 대신 사유: " + " / ".join(waived))
+    for x in blank:
+        print(f"  ✗ 빈칸 {x}")
+    if blank:
+        print("    그 줄을 되돌린 사본에서 새 시험을 돌려 실패를 보고 `| 더한 줄 | 시험 | 본 결과 |` 행을 적는다. 지킬 수 없으면 시험 칸에 `못 지킴 — <사유>`, "
+              "뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`, 표 대신이면 `없음 — <파일 이름과 사유>`(F-1302)")
+    tools = []
+    for path, got in measure_tools(text).items():
+        owners = {n: s for n, s in steps.items() if os.path.basename(path) in s} or steps
+        if not any(MEMORY_LINE.search(STRUCK.sub("", s)) for s in owners.values()):
+            tools.append(path)
+            print(f"  ✗ {path} 에 측정 · 렌더 · 파서 도구를 더했는데(`{got[:50]}`) {' · '.join(sorted(owners)) or 'step-*.md'} 에 `메모리 검색:` 줄이 없다 — {MEMORY_HINT}")
+    return VIOLATION if blank or tools else OK
 
 
 def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> int:
@@ -727,6 +927,9 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
     try:
         rs = _risk_scan(scanner)
         by_file = rs.added_lines_by_file(text)[0]
+        fix = os.path.join(work, "review", "fix.patch")   # 지적을 고친 줄도 같은 판독으로 잰다 — 반영하며 새로 들어온 주제를 놓치지 않는다(F-1324)
+        for p, added in (rs.added_lines_by_file(open(fix, encoding="utf-8", errors="replace").read())[0] if os.path.isfile(fix) else {}).items():
+            by_file[p] = [*by_file.get(p, []), *added]
         refs = rs.plugin_refs(by_file)
     except Exception as e:  # noqa: BLE001 — 판독기 적재 · 실행 예외는 환경 실패다 — 조건 불성립(통과)으로 읽지 않고 판정 불가로 낸다
         log(f"UNRUN: risk_scan.py hunk 판독 실패 — {type(e).__name__}: {e}")
@@ -757,10 +960,12 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
         listed = {s.strip().lstrip("/") for s in stack.split(",")}
         calls = stack_calls()
         need = sorted({r for plug, rr in refs.items() if calls.get(plug) in listed for r in rr})
+        called = " ".join(SKILL_CALLED.findall(md_section(art, STACK_SLOT_HEAD) or ""))
+        uncalled = sorted({calls[plug] for plug in refs if calls.get(plug) in listed and calls[plug] not in called})
+        if uncalled:
+            bad.append(f"`## 스택 스킬 판정` 절에 호출 줄이 없다 — `- 호출: {', '.join(uncalled)}`(부른 뒤 적는다 · 지적을 고치며 새로 걸린 스킬도 부른다 · F-1324)")
         body = md_section(art, STACK_SLOT_HEAD) or ""
-        rows = [c for c in ([x.strip().strip("`").strip() for x in ln.strip().strip("|").split("|")]
-                            for ln in body.splitlines() if ln.lstrip().startswith("|"))
-                if not set("".join(c)) <= set("-: ") and not c[0].startswith("참조")]
+        rows = [c for c in ([x.strip("`").strip() for x in r] for r in table_rows(body)) if not c[0].startswith("참조")]
         if not rows:
             bad.append("`## 스택 스킬 판정` 칸이 없거나 행이 없다 — `| 참조 | 항목 | hit|clear |`(modules/stack-skill.md)")
         for c in rows:
@@ -769,9 +974,15 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
         miss = [r for r in need if not any(r in c[0] for c in rows)]
         if rows and miss:
             bad.append(f"스택 스킬 판정에 감지 표가 고른 참조가 빠졌다 — {', '.join(miss)}")
-    bad += lead_table_problems(art) + eyes_problems(art, diff)
+    req_bad, branches = requirement_problems(art)
+    doc_bad, doc_lines = doc_comment_problems(art, by_file)
+    bad += lead_table_problems(art) + fix_shape_problems(art) + req_bad + doc_bad + eyes_problems(art, diff)
     print(f"리뷰 산출물 칸 검사 — 검증 5 {'요구' if views else '불요'} · 스택 스킬 판정 {'요구' if need_slot else '불요'} · Lead 처분 · 눈 요구"
           f" (감지 표 {', '.join(refs) or '없음'} · 스택 스킬 {stack or '-'})")
+    for x in branches:
+        print(f"  갈래 {x}")
+    for x in doc_lines:
+        print(f"  대조 필요 {x}")
     for b in bad:
         print(f"  ✗ {b}")
     return VIOLATION if bad else OK
@@ -894,6 +1105,13 @@ def self_test() -> int:
             w(d, "evidence/impact-scan.md", ihead + "| `Foo.bar` | 12 | 9 | 0 | 0 |\n")   # 공통 자리 12 ≠ 9 — 두 집합이 될 수 없다
             sd.append(quiet())
             sd.append(check(d, None, profile="code"))                                       # plan 밖 프로필은 표를 보지 않는다
+            # F-1116 — 양성 대조 행이 하나도 없으면(심볼 도구가 조용히 빈 답) 대체 표지 한 줄이 있어야 한다
+            pos = []
+            for text in ("| `Foo` | 7 | 0 | 7 | 0 |\n| `Bar` | 3 | 0 | 3 | 0 |\n", "| `Foo` | 7 | 0 | 7 | 0 |\n| `Bar` | 3 | 3 | 0 | 0 |\n",
+                         "| `Foo` | 7 | 0 | 7 | 0 |\n\n심볼 도구 대체: 색인이 없는 작업 트리라 빈 답을 준다\n", "| `Foo` | 7 | 0 | 7 | 0 |\n\n심볼 도구 대체:\n"):
+                w(d, "evidence/impact-scan.md", ihead + text)
+                pos.append(quiet())
+        case("impact-scan-f1116-positive-control", pos == [VIOLATION, OK, OK, VIOLATION], pos)
         case("impact-scan-setdiff", sd == [VIOLATION, VIOLATION, OK, VIOLATION, OK], sd)
         d = mk("miss")
         os.remove(os.path.join(d, "evidence", "base-patterns.md"))
@@ -1310,8 +1528,8 @@ def self_test() -> int:
     def refs_of(diff):
         return sorted({r for rr in (rs.plugin_refs(rs.added_lines_by_file(diff)[0]) or {}).values() for r in rr})
 
-    def slot(diff, drop=(), verdict="clear"):
-        return "## 스택 스킬 판정\n| 참조 | 항목 | 판정 |\n|---|---|---|\n" + "".join(
+    def slot(diff, drop=(), verdict="clear", called=(ui_skill, conc_skill)):
+        return "## 스택 스킬 판정\n" + "".join(f"- 호출: {s}\n" for s in called) + "\n| 참조 | 항목 | 판정 |\n|---|---|---|\n" + "".join(
             f"| {r} | 합성 항목 | {verdict} |\n" for r in refs_of(diff) if r not in drop)
 
     with tempfile.TemporaryDirectory() as t2:
@@ -1394,7 +1612,8 @@ def self_test() -> int:
         case("f1055-verify5-sentence-ok", set(got.values()) == {OK}, got)
         # F-1050 — Lead 처분 표: 정확성 지적을 낮춘 행은 같은 행에 재현 명령과 결과(또는 재현 불가 사유) · 조건과 무관한 diff(비UI)로 그 칸만 잰다
         head = "## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n"
-        lt = lambda *rows: ra(non_ui, "없음", head + "".join(f"| {' | '.join(r)} |\n" for r in rows), lead=False)   # noqa: E731
+        shapes = "\n## 같은 기제 · 다른 입력 꼴\n- L1 · L2 · L3 · L4: 없음 — 시험 입력\n"   # 고침 행의 칸을 채워 둔다 — 다른 칸을 재는 셀이 이 칸으로 떨어지지 않게
+        lt = lambda *rows, tail=shapes: ra(non_ui, "없음", head + "".join(f"| {' | '.join(r)} |\n" for r in rows) + tail, lead=False)   # noqa: E731
         case("f1050-correctness-keep-no-repro", lt(("L1", "정확성(거짓 통과)", "닫음", "-")) == VIOLATION, lt(("L1", "정확성(거짓 통과)", "닫음", "-")))
         case("f1050-observe-no-repro-violation", lt(("L1", "데이터 손실", "닫음", "도달 미검증")) == VIOLATION, None)
         case("f1050-next-observe-no-repro-violation", lt(("L1", "거짓 통과", "닫음 — F-957 다음 관측", "")) == VIOLATION, None)
@@ -1403,7 +1622,19 @@ def self_test() -> int:
         got = {"rc": lt(("L1", "정확성", "닫음", "`python3 probe.py` → rc 0")), "exit": lt(("L1", "정확성", "닫음", "`bash run.sh` exit 1")),
                "out": lt(("L1", "거짓 통과", "닫음", "`grep -c x f` 출력: 3"))}
         case("f1050-repro-same-row-ok", set(got.values()) == {OK}, got)
-        case("f1050-unreproducible-reason-ok", lt(("L1", "정확성", "닫음", "재현 불가: 실제 러너의 묶음 사이 무출력 길이가 필요")) == OK, None)
+        tried = "재현 불가: 실제 러너의 묶음 사이 무출력 길이가 필요 — `python3 probe.py --gap 30` → rc 0"
+        case("f1050-unreproducible-reason-ok", lt(("L1", "정확성", "닫음", tried)) == OK, None)
+        got = {"reason-only": lt(("L1", "정확성", "닫음", "재현 불가: 파일 시스템이 그런 이름을 못 만든다")),
+               "command-only": lt(("L1", "정확성", "닫음", "재현 불가: 그런 이름을 못 만든다 — `touch x`")),
+               "structure-row": lt(("L1", "구조", "닫음 — a.py:3", "재현 불가: 환경이 없다")), "tried": lt(("L1", "구조", "닫음", tried))}
+        case("f1113-unreproducible-needs-tried-command", got == {"reason-only": VIOLATION, "command-only": VIOLATION, "structure-row": VIOLATION, "tried": OK}, got)
+        fixed, none_ = ("C1", "정확성", "고침", "a.py:3"), "\n## 같은 기제 · 다른 입력 꼴\n"
+        got = {"no-section": lt(fixed, tail=""), "empty-list": lt(fixed, tail=none_), "no-result": lt(fixed, tail=none_ + "- C1: 링크 워크트리\n"),
+               "other-id": lt(fixed, tail=none_ + "- C10: 폴더 .git → 복제본 최상위가 복제 폴더\n"),
+               "tried": lt(fixed, tail=none_ + "- C1: 폴더 .git → 복제본 최상위가 복제 폴더\n"), "none-reason": lt(fixed, tail=none_ + "- C1: 없음 — 문구만 고쳤다\n"),
+               "bare-none": lt(fixed, tail=none_ + "- C1: 없음\n"), "closed-row": lt(("C1", "구조", "닫음", "a.py:3"), tail="")}
+        case("f1114-fix-shapes-empty-list-reject", got == dict(dict.fromkeys(("no-section", "empty-list", "no-result", "other-id", "bare-none"), VIOLATION),
+                                                               **{"tried": OK, "none-reason": OK, "closed-row": OK}), got)
         got = {"bare": lt(("L1", "정확성", "닫음", "재현 불가")), "colon": lt(("L1", "정확성", "닫음", "재현 불가:"))}
         case("f1050-unreproducible-no-reason-violation", set(got.values()) == {VIOLATION}, got)
         case("f1050-repro-other-row", lt(("L1", "정확성", "닫음", "-"), ("L2", "구조", "고침", "`python3 probe.py` → rc 0")) == VIOLATION, None)
@@ -1428,6 +1659,47 @@ def self_test() -> int:
                "ask": lt(("L1", "구조", "물음 — 공개 표면을 바꿔야 한다", "호출자 4파일 · 60줄")), "api-fact": lt(("L1", "구조", "닫음 — 공개 API 는 그대로다", "a.py:3")),
                "commit": lt(("L1", "구조", "닫음 — 앞 수정 커밋에서 이미 막았다", "a.py:3")), "size-word": lt(("L1", "구조", "닫음 — 변경 크기는 그대로다", "a.py:3")), "fixed": lt(("L1", "구조", "고침", "-"))}
         case("closing-allowed", set(got.values()) == {OK}, got)
+        # F-1297 — 요구 표의 확인 칸: 갈래가 여럿인 요구를 시험 이름 하나로 덮지 않는다(원래 행 꼴 · 고친 행 꼴)
+        rq = lambda req, chk: ra(non_ui, "없음", f"## 요구 부합(Phase 4.5)\n| 요구 | 구현 | 확인 |\n|---|---|---|\n| {req} | x | {chk} |\n")   # noqa: E731
+        got = {"count-is-not-a-branch": rq("배선 · RTL", "`bandFollowsEdge` · 11/11 = 통과"), "device-axis": rq("iPhone · iPad 배선", "`bandFollowsEdge`"), "object-list": rq("아이콘 · 이름표 크기", "`bandFollowsEdge`")}
+        case("f1297-count-and-object-list", got == {"count-is-not-a-branch": VIOLATION, "device-axis": VIOLATION, "object-list": OK}, got)
+        got = {"axis-pinned": rq("배선 · RTL", "`bandFollowsEdge` · 앱 시험 11/11"), "four-sets": rq("좌우 네 조합", "시험 11/11"),
+               "split": rq("배선 · RTL", "LTR 두 조합 = `bandFollowsEdge` · RTL 두 조합 = 확인용 화면만(시험은 LTR 로 고정)"),
+               "one-branch": rq("여백 22", "`bandFollowsEdge`"), "no-test": rq("배선 · RTL", "diff 9파일 = Write Scope 안")}
+        case("f1297-branch-row-needs-branch-check", got == {"axis-pinned": VIOLATION, "four-sets": VIOLATION, "split": OK, "one-branch": OK, "no-test": OK}, got)
+        got = branch_states("LTR 두 조합 = `bandFollowsEdge` · RTL 두 조합 = 확인용 화면만(처음에는 시험이 덮는다고 적음) · iPad = 안 봄")
+        case("f1297-branch-states", got == [("LTR 두 조합", "돈다"), ("RTL 두 조합", "화면으로만 봄"), ("iPad", "안 봄")], got)
+        # F-1324 — 지적을 고친 diff(review/fix.patch)에 새 감지 표가 걸리면 그 스킬을 부른 기록까지 본다
+        both = f"{ui_skill}, {conc_skill}"
+
+        def rf(art, stack=both, fix=conc):
+            d, a = rv(view, stack, v5 + art)
+            open(os.path.join(d, "review", "fix.patch"), "w").write(fix)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return review_artifact_check(d, a)
+        rows_all = slot(view + conc, called=())
+        call = lambda *s: rows_all.replace("## 스택 스킬 판정\n", "## 스택 스킬 판정\n" + "".join(f"- 호출: {x}\n" for x in s))   # noqa: E731
+        got = {"ui-only-called": rf(call(ui_skill)), "both-called": rf(call(ui_skill, conc_skill)), "none-called": rf(rows_all),
+               "ui-refs-only": rf(slot(view)), "not-installed": rf(slot(view), stack=ui_skill), "empty-fix": rf(slot(view), fix="")}
+        case("f1324-fix-diff-new-stack-needs-call", got == {"ui-only-called": VIOLATION, "both-called": OK, "none-called": VIOLATION,
+                                                            "ui-refs-only": VIOLATION, "not-installed": OK, "empty-fix": OK}, got)
+        got = {v: rf(rows_all.replace("## 스택 스킬 판정\n", f"## 스택 스킬 판정\n- 호출: {ui_skill}\n- 호출: {v}\n")) for v in (f"안 함 — {conc_skill}", f"없음 — {conc_skill}", f"해당 없음 — {conc_skill}", f"생략 — {conc_skill}", f"{conc_skill} — 안 함", conc_skill, f"{conc_skill} — 지적 2건")}
+        case("f1324-not-called-line-is-not-a-call", list(got.values()) == [VIOLATION] * 5 + [OK, OK], got)
+        # F-1245 — 문서 주석이 API 동작(위아래 · 순서 · 호출 시점)을 말하면 출처와 대조한다(사건의 주석 꼴)
+        dc = dg("Sources/App/Material.swift", ("    /// 채움은 검정 위에 시스템 글래스를 얹고 외관을 고정해 같은 색으로 그린다.", "    /// 바의 폭."))
+        dh = "## 문서 주석 대조\n| 줄 | 출처 | 판정 |\n|---|---|---|\n"
+        two_doc = dg("Sources/App/Material.swift", ("    /// 글래스는 뷰 뒤에 그려진다.", "    /// Called once before layout."))
+        got = {"none": ra(dc, "없음", ""), "no-source": ra(dc, "없음", dh + "| Material:1 | 기억 | 맞음 |\n"), "no-verdict": ra(dc, "없음", dh + "| Material:1 | `glassEffect(_:in:)` | 봤다 |\n"),
+               "row": ra(dc, "없음", dh + "| Material:1 | `glassEffect(_:in:)` \"anchored behind a view\" | 고침 — 유리가 뒤다 |\n"),
+               "one-of-two": ra(two_doc, "없음", dh + "| Material:1 | `glassEffect(_:in:)` | 맞음 |\n"),
+               "plain-doc": ra(dg("Sources/App/Material.swift", ("    /// 바의 폭.", "    // 순서를 지킨다")), "없음", "")}
+        star = [ra(dg(p, (ln,)), "없음", "") for p, ln in (("Scripts/run.sh", '  *) echo "먼저 인자를 준다" >&2; exit 2 ;;'), ("Sources/App/a.kt", " * 먼저 부른다"))]
+        case("f1245-shell-case-arm-is-not-a-comment", star == [OK, VIOLATION], star)
+        case("f1245-api-doc-comment-needs-source", got == {"none": VIOLATION, "no-source": VIOLATION, "no-verdict": VIOLATION, "row": OK, "one-of-two": VIOLATION, "plain-doc": OK}, got)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            review_artifact_check(*rv(dc, "없음", ""))
+        case("f1245-incident-comment-listed", "대조 필요 Sources/App/Material.swift: /// 채움은 검정 위에 시스템 글래스를 얹고" in buf.getvalue() and "바의 폭" not in buf.getvalue(), buf.getvalue()[:300])
         two = view   # 새 타입이 있어 눈 둘
         rowc, rowa = "- 코드 눈: GPT\n", "- 구조 눈: 새 Claude\n"
         got = {"none": ra(two, "없음", v5, eyes=""), "wrong": ra(two, "없음", v5, eyes="눈: 1 — x\n" + rowc), "one-row": ra(two, "없음", v5, eyes="눈: 2 — x\n" + rowc),
@@ -1475,6 +1747,90 @@ def self_test() -> int:
             "bare-narrow": "- 경계: 좁힘 불가", "na-no-reason": "- 경계: 해당 없음", "full-no-sha": "- 경계: 전체",
             "empty": "- 경계:", "full-ref": "- 경계: 전체 HEAD", "step-no-rc": "- 경계: --step 돌림"}.items()}
         case("f1075-boundary-bad-values", set(got.values()) == {VIOLATION}, got)
+        # F-1342 — 끝에 한꺼번에 만든 Step 기록
+        def batch(n, gap=0, plan_ago=3600, line=""):
+            w = os.path.join(t2, f"batch-{next(seq)}")
+            os.makedirs(os.path.join(w, "code")), os.makedirs(os.path.join(w, "plan"))
+            body, now = lst + bline + "\n눈: fz-review 로 넘김\n", 1_700_000_000
+            for rel, text, at in [("plan/plan-final.md", "x", now - plan_ago)] + [(f"code/step-{i}.md", body + (line if i == n else ""), now + gap * i) for i in range(1, n + 1)]:
+                f = os.path.join(w, rel)
+                open(f, "w").write(text), os.utime(f, (at, at))
+            with contextlib.redirect_stdout(io.StringIO()):
+                return step_artifact_check(f, True)
+        got = {"batch": batch(3), "bare": batch(3, line="기록 시점: 한꺼번에\n"), "told": batch(3, line="- 기록 시점: 한꺼번에 — measure/cells.out 에 잰 값\n"),
+               "spaced": batch(3, gap=300), "two": batch(2), "copied": batch(3, plan_ago=0)}
+        case("f1342-records-written-at-once", got == {"batch": VIOLATION, "bare": VIOLATION, "told": OK, "spaced": OK, "two": OK, "copied": OK}, got)
+        # F-1242 · F-1167 — 측정 도구를 더한 Step 의 메모리 검색 줄 · 구현하지 않은 계획 기대값의 근거
+        dp = os.path.join(t2, "helper.patch")
+        open(dp, "w").write("diff --git a/Tests/BarTests.swift b/Tests/BarTests.swift\n--- a/Tests/BarTests.swift\n+++ b/Tests/BarTests.swift\n@@ -1,0 +2 @@\n+    func renderBar(_ v: UIView) -> UIImage { v.drawHierarchy(in: v.bounds) }\n")
+        mem = lst + "\n메모리 검색: `drawHierarchy` → 0건\n"
+        got = {"text": sa(lst + "\n시험 helper 는 `drawHierarchy` 로 썼다\n"), "words": sa(lst + "\n렌더 하니스를 새로 만들었다\n"), "diff": sa(lst, diff=dp), "empty": sa(mem.replace("0건", ""), diff=dp),
+               "ok": sa(mem, diff=dp), "plain": sa(lst + "\n기존 렌더 하니스로 다시 쟀다\n"), "unread": sa(lst, diff=dp + ".none")}
+        case("f1242-measure-helper-needs-memory-line", list(got.values()) == [VIOLATION] * 4 + [OK, OK, UNRUN], got)
+        ap_ = os.path.join(t2, "plain.patch")   # 이름만 비슷한 제품 코드 — 도구가 아니다
+        open(ap_, "w").write("".join(f"diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1,0 +2 @@\n+{ln}\n" for p, ln in (
+            ("Src/List.swift", "    func applySnapshot(animating: Bool) {}"), ("tool.py", "def parse_args(argv):"), ("Src/Bar.swift", "    func render(_ m: Model) {}"), ("tests/test_a.py", "def parse_args(argv):"))))
+        hp = os.path.join(t2, "named.patch")
+        open(hp, "w").write("diff --git a/Src/Bar.swift b/Src/Bar.swift\n--- a/Src/Bar.swift\n+++ b/Src/Bar.swift\n@@ -1,0 +2 @@\n+    func measureBarHeight() {}\n")
+        got = [sa(lst, diff=ap_), sa(lst, diff=hp)]
+        case("f1242-product-names-are-not-tools", got == [OK, VIOLATION], got)
+        drop = "- 계획 §3 의 '0개 = 0' 은 신호가 없어 구현하지 않음"
+        got = [sa(lst + "\n" + x + "\n") for x in ("- 계획 §3.2 의 기대값은 구현하지 않음", "- 계획 기대값 둘은 미구현", "- 계획 기대값 하나는 생략했다", "- 계획을 고쳤다. 새 가드는 넣지 않는다")]
+        case("f1167-dot-in-section-number-and-other-words", got == [VIOLATION] * 3 + [OK], got)
+        got = [sa(lst + "\n" + x + "\n") for x in (drop + "(기록 있음)", drop + " — `Router.swift:41` 등록이 비동기다", drop + " — 실행: 콜드 실행 3회 0건", f"- ~~{drop[2:]}~~ 정정함", "- F-1 경고 — 계획 밖이라 넣지 않음", "- 계획 결정으로 가드는 넣지 않는다",
+                                                     "- 계획대로 로그 추가는 생략했다", "- 계획 눈은 생략했다 — GPT 한도")]
+        case("f1167-dropped-expectation-needs-evidence", got == [VIOLATION] + [OK] * 7, got)
+        # F-1302 — 더한 줄 묶음마다 되돌리면 실패하는 시험
+        rw = os.path.join(t2, "revert")
+        os.makedirs(os.path.join(rw, "code"))
+        rp = os.path.join(rw, "d.patch")
+        open(rp, "w").write("".join(f"diff --git a/{p} b/{p}\n--- {o}\n+++ b/{p}\n{h}" for p, o, h in (
+            ("Src/HomeFeed.swift", "a/Src/HomeFeed.swift", "@@ -10,2 +10,4 @@\n a\n+    notify(view)\n+    // 까닭\n b\n@@ -30,1 +32,2 @@\n c\n+    if changed { redraw() }\n@@ -50,1 +53,2 @@\n d\n+    }\n"),
+            ("Src/New.swift", "/dev/null", "@@ -0,0 +1,2 @@\n+import UIKit\n+struct New {}\n"), ("Tests/ATests.swift", "a/Tests/ATests.swift", "@@ -1,0 +2 @@\n+func t() {}\n"))))
+
+        def rt(*body, patch=rp):
+            open(os.path.join(rw, "code", "step-1.md"), "w").write("## 되돌리면 실패하는 시험\n" + "\n".join(body) + "\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                return revert_table_check(rw, patch), buf.getvalue()
+        hd, ok_ = ("| 더한 줄 | 시험 | 본 결과 |", "|---|---|---|"), ("| `HomeFeed.swift:11` | `asksOnce` | 되돌리니 실패(0 != 1) |", "| New.swift | 못 지킴 — 모양만 있다 |")
+        some = rt(*hd, *ok_, "| HomeFeed.swift:33 | redrawOnce | 통과 |")
+        full = rt(*hd, *ok_, "| HomeFeed.swift:33 | redrawOnce | 되돌리니 실패 |")
+        case("f1302-added-line-needs-failing-test", some[0] == VIOLATION and some[1].count("빈칸 Src/") == 1 and "HomeFeed.swift:33 — if changed" in some[1] and full[0] == OK, (some, full))
+        got = [rt(), rt(*hd, "| HomeFeed.swift | asksOnce | 실패 |", ok_[1]), rt(patch=rp + ".none")]
+        case("f1302-empty-table-and-bare-name", [x[0] for x in got] == [VIOLATION, VIOLATION, UNRUN] and got[0][1].count("빈칸 Src/") == 3 and got[1][1].count("빈칸 Src/") == 2, got)
+        got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("되돌려도 실패하지 않음", "되돌려도 실패가 나지 않음", "실패가 보이지 않았다", "실패 수 0", "실패 안함", "실패를 재현하지 못함", "실패 0", "통과 9 · 실패: 0", "실패한 시험 없음", "0건 실패", "실패할 것으로 예상")}
+        case("f1302-not-failed-is-not-proof", set(got.values()) == {VIOLATION}, got)
+        got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("실패 1건", "실패 0.2초", "실패(0 != 1)", "되돌리니 실패: 0 != 1", "실패 0 ≠ 1", "실패하지 않던 시험이 실패", "10개 실패")}
+        case("f1302-seen-failure-ok", set(got.values()) == {OK}, got)
+        got = [rt("없음 — 문서만 바꿨다")[1].count("빈칸 Src/"), rt("없음 — HomeFeed.swift 는 변이 표가 잰다")[1].count("빈칸 Src/"), rt("없음 — `Src/HomeFeed.swift` · New.swift 는 변이 표가 잰다")[0]]
+        case("f1302-waiver-covers-only-named-files", got == [3, 1, OK], got)   # 한 Step 의 '없음' 이 다른 Step 의 코드까지 면제하지 않는다
+        got = [rt(*hd, *ok_, f"| HomeFeed.swift{x} | redrawOnce | 실패 |")[0] for x in (":29", ":29 — `if changed { redraw() }`", " — if changed { redraw() }", " — 다른 글이다")]
+        case("f1302-moved-line-matched-by-its-text", got == [VIOLATION, OK, OK, VIOLATION], got)
+        tp = os.path.join(rw, "twins.patch")
+        open(tp, "w").write("".join(f"diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1,1 +1,2 @@\n a\n+    go()\n" for p in ("A/Foo.swift", "B/Foo.swift")))
+        got = [rt(*hd, f"| {x}Foo.swift:2 | t | 실패 |", f"| {y}Foo.swift:2 | t | 실패 |", patch=tp) for x, y in (("", ""), ("A/", ""), ("A/", "B/"))]
+        case("f1302-same-name-files-need-a-path", [(x[0], x[1].count("✗ 빈칸")) for x in got] == [(VIOLATION, 2), (VIOLATION, 1), (OK, 0)], got)
+        mv = os.path.join(rw, "move.patch")
+        open(mv, "w").write("diff --git a/A.swift b/B.swift\nsimilarity index 100%\nrename from A.swift\nrename to B.swift\n")
+        cut = os.path.join(rw, "cut.patch")
+        open(cut, "w").write("diff --git a/A.swift b/A.swift\n--- a/A.swift\n+++ b/A.swift\n")
+        got = [rt("없음 — 이름만 바꿨다", patch=mv)[0], rt("없음 — 이름만 바꿨다", patch=cut)[0]]
+        case("f1302-rename-only-diff-has-no-lines", got == [OK, UNRUN], got)
+        # F-1242 — 작업 전체 diff 가 더한 측정 도구: 그 파일을 적은 Step 에, 아무도 적지 않았으면 어느 Step 에든 메모리 검색 줄(step-1 은 되돌림 사유가 이름을 댄다)
+        two_ = os.path.join(rw, "code", "step-2.md")
+        waive, memo = "없음 — Bar.swift 는 화면으로 본다", "메모리 검색: `measureBarHeight` → 0건"
+
+        def tool(first, second):
+            open(two_, "w").write(second + "\n")
+            return rt(waive, first, patch=hp)[0]
+        got = [tool("", ""), tool(memo, ""), tool("", memo), tool("", "Bar.swift 를 고쳤다\n" + memo)]
+        case("f1242-whole-diff-tool-needs-memory-line", got == [VIOLATION, OK, VIOLATION, OK], got)
+        open(two_, "w").write(memo + "\n")
+        got = ["메모리 검색:` 줄이 없다" in rt("표 없음", patch=hp)[1]]   # 어느 Step 도 그 파일을 적지 않았다 — 줄이 어디든 있으면 된다
+        os.unlink(two_)
+        got.append("step-1.md 에 `메모리 검색:` 줄이 없다" in rt("표 없음", patch=hp)[1])
+        case("f1242-whole-diff-tool-unnamed-file", got == [False, True], got)
         me_ = [sa(lst, f"\n경계: --step rc=0\n{x}\n", True) for x in ("눈: 1 — small\n- 코드 눈: GPT", "- 눈: fz-review 로 넘김", "", "눈:", "```\n눈: 1 — x\n```", "눈: 1 — small", "눈: 없음", "눈: 2 — x\n- 코드 눈: GPT")]
         case("step-need-eye", me_ == [OK, OK] + [VIOLATION] * 6, me_)
         two_diff = os.path.join(rv(view, "없음", None)[0], "review", "diff.patch")
@@ -1541,9 +1897,10 @@ def main() -> int:
                     help="계획 범위(plan/read-scope.txt ∪ plan/write-scope.txt)의 코드 언어 ↔ tools.md 첫 줄의 켜진 언어 · 미덮임 표지(실행 기록 없음)")
     ap.add_argument("--review-artifact", metavar="FILE",
                     help="리뷰 산출물(self-review.md)의 `검증 5` 절 · `스택 스킬 판정` 칸 — diff 토큰으로 요구를 정한다(F-1016 · F-1017 · F-1018 · 실행 기록 없음)")
-    ap.add_argument("--diff", help="--review-artifact · --step-artifact --need-eye 의 diff — 앞의 것은 기본 <WORK_DIR>/review/diff.patch")
+    ap.add_argument("--diff", help="--review-artifact(기본 <WORK_DIR>/review/diff.patch) · --step-artifact 의 diff — 그 Step 의 것이면 더한 측정 도구를, --need-eye 와 함께면 작업 전체의 것으로 눈의 수를 본다")
     ap.add_argument("--step-artifact", help="Step 산출물(step-N.md)의 '같은 판정에 닿는 다른 입력 꼴' 칸만 본다 — 작업 폴더 인자 불요(F-1051)")
     ap.add_argument("--need-eye", action="store_true", help="--step-artifact 와 함께 — 마지막 Step 산출물에 `눈:` 줄도 있어야 한다(fz-code 8.5)")
+    ap.add_argument("--revert-table", action="store_true", help="더한 줄 묶음마다 `## 되돌리면 실패하는 시험` 행이 있는가 — WORK_DIR 의 code/step-*.md ↔ diff(F-1302)")
     ap.add_argument("--plan-eye", metavar="FILE", help="계획 검증 결과(plan/verify-result.md)에 누가 계획을 봤는지 적혔는가 — 작업 폴더 인자 불요")
     a = ap.parse_args()
     if a.self_test:
@@ -1558,6 +1915,8 @@ def main() -> int:
     if not a.work_dir:
         log("UNRUN: WORK_DIR 인자가 필요하다")
         return UNRUN
+    if a.revert_table:
+        return revert_table_check(a.work_dir, a.diff)
     if a.review_artifact is not None:
         return review_artifact_check(a.work_dir, a.review_artifact, a.diff)
     if a.test_run:
