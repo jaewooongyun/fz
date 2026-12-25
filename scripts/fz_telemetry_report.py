@@ -1200,7 +1200,7 @@ def count_judgments(stage, result):
     교차 세 형태(2026-11-01 실 journal):
       · review-live 쌍 `adjustments[{id, newSeverity, note, verdict}]` — verdict 를 공용 어휘로 센다
       · peer-review delta `{reviewedIds, adjustments, rejections}` — verdict 문자열이 없다. 규칙은
-        workflows/peer-review.js `expandCrossDelta` 와 같다: agree = reviewedIds(중복 제거) 중 adjustments ·
+        workflows/peer-review.js `expandCross` 와 같다: agree = reviewedIds(중복 제거) 중 adjustments ·
         rejections 의 id 에 없는 것 · adjust = len(adjustments) · false_positive = len(rejections). 차집합이라 음수가 없다.
       · search 쌍 `reviewed[{id, note, verdict}]` — 동의 어휘가 `confirmed` 다(SEARCH_UPHOLD_WORDS)
     counter: `challenges[].verdict` uphold · refute + 옛 refute 워커의 최상위 `refuted` bool.
@@ -2589,7 +2589,7 @@ def render_markdown(payload):
                 sj.get("false_positive", sj.get("refute", 0)), sj.get("additions", 0)))
     lines.append("")
     lines.append("> peer-review delta 교차는 verdict 문자열이 없어 agree 를 `reviewedIds` 중 adjustments · rejections 의 id 에 없는 것의 수로 낸다"
-                 "(workflows/peer-review.js `expandCrossDelta` 와 같은 규칙). search 교차의 `confirmed` 는 agree 다. counter 의 additions 는 `missedFindings` 를 포함한다.")
+                 "(workflows/peer-review.js `expandCross` 와 같은 규칙). search 교차의 `confirmed` 는 agree 다. counter 의 additions 는 `missedFindings` 를 포함한다.")
     lines.append(">")
     lines.append("> `review1` 은 started 라벨이 없는 journal 의 Stage 1 렌즈와 같은 형태다(라벨이 있으면 `lens`). "
                  "라벨 있는 실행과 없는 실행이 섞인 기간이면 §3 · §3b · §3c 에서 두 행으로 갈린다.")
@@ -3304,8 +3304,8 @@ def self_test():
     check("판정 peer delta — agree 는 reviewedIds 중 판정 안 된 id",
           count_judgments("cross", {"reviewedIds": ["A", "B", "C", "D"], "adjustments": [{"id": "B"}], "rejections": [{"id": "C"}], "additions": [1]}),
           {"agree": 2, "adjust": 1, "false_positive": 1, "additions": 1})
-    # workflows/peer-review.js expandCrossDelta 와 같은 값 — reviewedIds 중복 · reviewedIds 밖 판정 id(X) · 조정과 기각 양쪽의 id(B)
-    check("판정 peer delta — expandCrossDelta 와 같은 agree",
+    # workflows/peer-review.js expandCross 와 같은 값 — reviewedIds 중복 · reviewedIds 밖 판정 id(X) · 조정과 기각 양쪽의 id(B)
+    check("판정 peer delta — expandCross 와 같은 agree",
           count_judgments("cross", {"reviewedIds": ["A", "A", "B"], "adjustments": [{"id": "B"}, {"id": "X"}], "rejections": [{"id": "B"}]}),
           {"agree": 1, "adjust": 2, "false_positive": 1, "additions": 0})
     check("판정 search 교차 — 동의 어휘 confirmed",

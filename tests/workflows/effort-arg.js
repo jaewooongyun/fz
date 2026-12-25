@@ -8,7 +8,7 @@
 // ⛔ swarm.js 의 effort 는 tests/workflows/swarm-budget.js 가 본다(sha-missing-respawn: 미지정 xhigh · opus-concurrency: high 전달 ·
 //    args-fallback: turbo → 콜 0). 기준 원문(고정본 · 그 유래 SHA)에 swarm.js 가 없어 MIN_ARGS 에 넣으면 UNRUN 이다.
 // ⛔ 콜이 실제로 effort 식별자를 쓰는지(리터럴이 남지 않았는지)는 lint-model-explicit.sh --baseline 이 정적으로 본다 — 여기서는 런타임 전달을 본다.
-// 기준 원문은 pinned-base.js 의 resolveBase 가 고른다 — env FZ_EFFORT_BASE_TREE → FZ_EFFORT_BASE_SHA(ROOT 이력) → 저장소 고정본. 고르는 순서 · 고정본
+// 기준 원문은 pinned-base.js 의 resolveBase 가 고른다 — env FZ_WF_BASE_TREE → FZ_WF_BASE_SHA(ROOT 이력) → 저장소 고정본. 고르는 순서 · 고정본
 //   편집 규칙 · 해시 목록은 그 머리말에 있다. 고정본은 그 파일 옆에서 찾는다 — FZ_WF_ROOT 로 다른 트리를 대상으로 돌려도 기준 원문은 같다.
 //   ⛔ 기준을 얻지 못하면 그 대조는 UNRUN(exit 2)이고 줄에 사유가 붙는다 — 통과가 아니다.
 // ⛔ FZ_WF_ROOT 로 effort 를 읽지 않던 옛 트리(26c42d3)를 대상으로 돌리면 ① · ② 가 FAIL 이어야 한다.

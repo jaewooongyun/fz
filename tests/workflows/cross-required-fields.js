@@ -22,8 +22,8 @@ function check(name, cond, got) {
 ;(async () => {
   const src = fs.existsSync(WF) ? fs.readFileSync(WF, 'utf8') : ''
   const def = src.match(/const crossRequiredLine =[\s\S]*?\n\n?(?=\S)/)
-  check('재고지 키를 스키마에서 읽는다(소스가 CrossDeltaSchema…additions.items.required 를 참조)',
-    !!def && def[0].includes('CrossDeltaSchema.properties.additions.items.required'), def ? '스키마 경로 참조 없음 — 하드코딩 의심' : 'crossRequiredLine 정의 없음')
+  check('재고지 키를 스키마에서 읽는다(소스가 CrossSchema…additions.items.required 를 참조)',
+    !!def && def[0].includes('CrossSchema.properties.additions.items.required'), def ? '스키마 경로 참조 없음 — 하드코딩 의심' : 'crossRequiredLine 정의 없음')
 
   const { calls } = await runPeer(WF)
   const stage2 = calls.filter(c => c.label.startsWith('stage2-'))

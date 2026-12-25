@@ -105,8 +105,8 @@ const lensOf = (issueExtra = {}, root = {}) => ({
 const PeerReviewSchema = lensOf()
 
 // Stage 2 교차 응답 (S19b) — 동의는 id 만(reviewedIds) 쓰고 조정 · 기각 · 신규만 적는다.
-//    expandCrossDelta(PURE:cross-delta)가 판정 목록(id · verdict · newSeverity · note)으로 펴서 병합에 넘긴다.
-const CrossDeltaSchema = {
+//    expandCross(PURE:cross-expand)가 판정 목록(id · verdict · newSeverity · note)으로 펴서 병합에 넘긴다.
+const CrossSchema = {
   type: 'object', required: ['reviewedIds', 'adjustments', 'rejections', 'additions'],
   properties: {
     reviewedIds: { type: 'array', items: { type: 'string' }, description: '확인한 상대 id 전부 — 동의는 여기에만 둔다' },
@@ -288,13 +288,13 @@ function crossFields(entries) {
 }
 // <<< PURE:cross-merge
 
-// >>> PURE:cross-delta — ⛔ 이 마커 사이는 **순수 함수**다 —
-//     tests/workflows/cross-delta-arm.js 가 추출해 실행한다.
+// >>> PURE:cross-expand — ⛔ 이 마커 사이는 **순수 함수**다 —
+//     tests/workflows/cross-expand.js 가 추출해 실행한다.
 //     delta 응답(동의는 reviewedIds 에만 둔다)을 병합이 읽는 판정 목록 { adjustments, additions } 로 편다.
 //     ⛔ 확인 목록(expectedIds)에 있는데 reviewedIds · adjustments · rejections 어디에도 없는 id 를 agree 로 채우지 않는다 —
 //        unreviewed 로 남고 missing 으로 보고된다(전수 확인 보존).
 //     ⛔ agree 에는 note 가 없다 — 출력을 줄이는 몫이 이것이다. adjust · false_positive 의 note 는 그대로 옮긴다.
-function expandCrossDelta(delta, expectedIds) {
+function expandCross(delta, expectedIds) {
   if (!delta) return { result: null, missing: null }
   const list = k => (Array.isArray(delta[k]) ? delta[k] : [])
   const judged = new Set(list('adjustments').concat(list('rejections')).map(e => e.id))
@@ -310,7 +310,7 @@ function expandCrossDelta(delta, expectedIds) {
     missing: (expectedIds || []).filter(id => !reviewed.has(id)),
   }
 }
-// <<< PURE:cross-delta
+// <<< PURE:cross-expand
 
   // ⛔ 내용 게이트는 **의도적으로 없다** (2026-08-25 사용자 결정). C3 InputHygiene 는
   //    문서 규율(`SKILL.md § Orchestrator Bias 방지 규칙`)로만 지킨다 — 대상이 자연어라
@@ -390,8 +390,8 @@ function craftSummary(issueList, archResult) {
 //    키 목록을 여기 박지 않는다 — 스키마가 바뀌면 재고지 문구가 저절로 따라간다(tests/workflows/cross-required-fields.js).
 //    교차 워커가 additions 에 required 필드를 빠뜨려 스키마 재출력이 났다(4/18 run).
 const crossRequiredLine =
-  `\n[필수 필드 — additions] 새 항목마다 ${CrossDeltaSchema.properties.additions.items.required.join(' · ')} 를 모두 채운다(스키마 required — 하나라도 빠지면 출력이 거부돼 다시 쓰게 된다)`
-const crossDeltaLine =
+  `\n[필수 필드 — additions] 새 항목마다 ${CrossSchema.properties.additions.items.required.join(' · ')} 를 모두 채운다(스키마 required — 하나라도 빠지면 출력이 거부돼 다시 쓰게 된다)`
+const crossFormatLine =
   `\n[응답 모양 — delta] 위 목록에서 확인한 id 를 전부 reviewedIds 에 적는다. 동의는 reviewedIds 에만 두고 따로 쓰지 않는다. ` +
   `조정은 adjustments(id · newSeverity · note), 기각(false_positive)은 rejections(id · note — 실측 인용 필수)에 쓴다. 동의한 항목을 다시 서술하지 않는다.`
 const catalogLine =
@@ -445,17 +445,17 @@ if (arch && quality) {
   const cross = await parallel([
     () => callAgent(
       `${OVERRIDE}\n[역할] 아키텍처 리뷰어 — 교차 조정\n${TARGET}\n[상대 issues] ${peerFor('arch')}${cnote}\n` +
-      `[목표] 각 issue의 아키텍처 함의로 severity 조정(adjust+newSeverity)/동의(agree)/기각(false_positive — 실측 인용 필수). 놓친 아키텍처 issue는 additions(id A-X)로.${crossRequiredLine}${crossDeltaLine}`,
-      { label: 'stage2-arch-on-peers', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: CrossDeltaSchema }),
+      `[목표] 각 issue의 아키텍처 함의로 severity 조정(adjust+newSeverity)/동의(agree)/기각(false_positive — 실측 인용 필수). 놓친 아키텍처 issue는 additions(id A-X)로.${crossRequiredLine}${crossFormatLine}`,
+      { label: 'stage2-arch-on-peers', agentType: 'fz:review-arch', model: 'opus', effort: EFFORT, schema: CrossSchema }),
     () => callAgent(
       `${OVERRIDE}\n[역할] 품질 리뷰어 — 교차 보충\n${TARGET}\n[상대 issues] ${peerFor('quality')}${cnote}\n` +
-      `[목표] 각 issue의 품질/성능 영향 보충으로 verdict 반환. 놓친 품질 issue는 additions(id Q-X)로.${crossRequiredLine}${crossDeltaLine}`,
-      { label: 'stage2-quality-on-peers', agentType: 'fz:review-quality', model: 'opus', effort: EFFORT, schema: CrossDeltaSchema }),
+      `[목표] 각 issue의 품질/성능 영향 보충으로 verdict 반환. 놓친 품질 issue는 additions(id Q-X)로.${crossRequiredLine}${crossFormatLine}`,
+      { label: 'stage2-quality-on-peers', agentType: 'fz:review-quality', model: 'opus', effort: EFFORT, schema: CrossSchema }),
   ])
   archOnPeers = cross[0]
   qualityOnPeers = cross[1]
-  const a = expandCrossDelta(archOnPeers, peersOf('arch').map(f => f.id))
-  const q = expandCrossDelta(qualityOnPeers, peersOf('quality').map(f => f.id))
+  const a = expandCross(archOnPeers, peersOf('arch').map(f => f.id))
+  const q = expandCross(qualityOnPeers, peersOf('quality').map(f => f.id))
   archOnPeers = a.result
   qualityOnPeers = q.result
   crossCoverage = { arch: a.missing, quality: q.missing }

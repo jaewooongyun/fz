@@ -1,7 +1,7 @@
 // 교차 delta 응답 (S19b) — 교차 워커가 동의를 id 로만 내도 판정 하나하나가 병합 결과에 그대로 닿는다.
 //
 // ⛔ 이 테스트는 두 층을 본다.
-//    ① 펴기 함수 단위 판정(peer-review 의 PURE:cross-delta 블록을 추출해 실행)
+//    ① 펴기 함수 단위 판정(peer-review 의 PURE:cross-expand 블록을 추출해 실행)
 //    ② 워크플로를 harness 로 돌린 병합 판정 == 손으로 적은 기대표(peer-review)
 // ⛔ 보는 범위: 판정 필드(finalSeverity · crossVerdict · crossSeverity · 갈린 판정 목록 · counterVerdict)와 adjust · false_positive 의 note.
 //    agree 의 note 는 응답에 없다(출력을 줄이는 몫).
@@ -13,8 +13,8 @@ const path = require('path')
 const { ISSUE, lens, cross, runPeer } = require('../lib/peer_review_calls')
 
 const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
-const BEGIN = '>>> PURE:cross-delta'
-const END = '<<< PURE:cross-delta'
+const BEGIN = '>>> PURE:cross-expand'
+const END = '<<< PURE:cross-expand'
 
 let fail = 0
 function check(name, cond, got) {
@@ -31,11 +31,11 @@ function blockOf(file) {
 
 // ── ① 펴기 함수 ──
 const orig = blockOf(path.join(ROOT, 'workflows', 'peer-review.js'))
-check('peer-review 에 PURE:cross-delta 블록이 있다', orig !== null, '마커 없음')
+check('peer-review 에 PURE:cross-expand 블록이 있다', orig !== null, '마커 없음')
 if (orig) {
   const scope = {}
-  new Function('exports', `${orig}\nexports.expandCrossDelta = expandCrossDelta`)(scope)
-  const X = scope.expandCrossDelta
+  new Function('exports', `${orig}\nexports.expandCross = expandCross`)(scope)
+  const X = scope.expandCross
   const e1 = X({ reviewedIds: ['a', 'b', 'c'], adjustments: [{ id: 'b', newSeverity: 'critical', note: 'nb' }],
     rejections: [{ id: 'c', note: 'nc' }], additions: [{ id: 'n' }] }, ['a', 'b', 'c'])
   check('펴기: 동의 · 조정 · 기각 → agree · adjust · false_positive',
@@ -92,9 +92,9 @@ const usesDelta = o => o.cross.length === 2 && o.cross.every(c => c.schema && c.
 
 ;(async () => {
   const delta = await go()
-  check('delta 는 교차 두 콜에 delta 스키마 · 응답 모양 줄을 쓴다', usesDelta(delta), `교차 ${delta.cross.length}콜`)
+  check('교차 두 콜이 delta 응답 스키마 · 응답 모양 줄을 쓴다', usesDelta(delta), `교차 ${delta.cross.length}콜`)
   check(`병합 판정 == 손으로 적은 기대 ${WANT.length}건`, decide(delta.items) === JSON.stringify(WANT), `\n    기대 ${JSON.stringify(WANT)}\n    실제 ${decide(delta.items)}`)
-  check('delta crossCoverage 누락 0', !!delta.result.crossCoverage && delta.result.crossCoverage.arch.length === 0
+  check('crossCoverage 누락 0', !!delta.result.crossCoverage && delta.result.crossCoverage.arch.length === 0
     && delta.result.crossCoverage.quality.length === 0, JSON.stringify(delta.result.crossCoverage))
 
   // 전수 확인 보존 — arch 가 reviewedIds 에서 id 하나를 빠뜨린다
@@ -103,6 +103,6 @@ const usesDelta = o => o.cross.length === 2 && o.cross.every(c => c.schema && c.
   check(`reviewedIds 에서 빠진 ${gone} 은 agree 가 아니라 unreviewed · crossCoverage 에 보고`,
     verdictOf(miss, gone) === 'unreviewed' && !!miss.result.crossCoverage && JSON.stringify(miss.result.crossCoverage.arch) === JSON.stringify([gone]),
     JSON.stringify({ verdict: verdictOf(miss, gone), coverage: miss.result.crossCoverage }))
-  console.log(`\n교차 delta arm ${fail ? '실패 ' + fail + '건' : '전건 통과'} (대상 ${path.relative(process.cwd(), ROOT) || '.'})`)
+  console.log(`\n교차 응답 펴기 ${fail ? '실패 ' + fail + '건' : '전건 통과'} (대상 ${path.relative(process.cwd(), ROOT) || '.'})`)
   process.exit(fail ? 1 : 0)
 })().catch(e => { console.log(`FAIL  실행 오류 — ${e.message}`); process.exit(1) })

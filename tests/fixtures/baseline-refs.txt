@@ -84,7 +84,7 @@
 ===== fz-code =====
 참조 판정: skills/fz-code/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 40069 / ceiling(로드 전체) 47863 글자÷4  · 로드 아님(카탈로그·출처표기) 5210 제외
+  floor(무조건 로드) 40069 / ceiling(로드 전체) 47862 글자÷4  · 로드 아님(카탈로그·출처표기) 5210 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
@@ -141,7 +141,7 @@
      ! L206: 표에 없는 것은 정본이 따로 있다 — 비동기 · 네트워크 · UI 패턴 변환의 어긋남은 `modules/code-transform-validation.md` 의 마찰 신호 표, 싱글톤 · 콜백 · 
 [로드/조건부] modules/stack-skill.md                    386 글자÷4
      ? L68: > 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 8.
-[로드/조건부] guides/skill-testing.md                  7408 글자÷4
+[로드/조건부] guides/skill-testing.md                  7407 글자÷4
      ? L228: - 플러그인 저장소를 고치는 경우에만 빌드 대신 `guides/skill-testing.md` § Step 경계 검사를 돈다
 [카탈로그  ] modules/plugin-refs.md                   2814 글자÷4
      · L59: | modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
@@ -746,7 +746,7 @@
 ===== fz-skill =====
 참조 판정: skills/fz-skill/SKILL.md
 정의: floor = 무조건 참조 문서(modules · guides) 글자÷4 합(토큰 수 아님) · SKILL.md 본문 제외 · ceiling = 로드 지시 참조 전체 합 · 둘 다 정적 판정
-  floor(무조건 로드) 39121 / ceiling(로드 전체) 39121 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
+  floor(무조건 로드) 39120 / ceiling(로드 전체) 39120 글자÷4  · 로드 아님(카탈로그·출처표기) 0 제외
 ⛔ 휴리스틱 3-버킷 — catalog(모듈 참조 표) / citation(출처 표기) / load(로드 지시).
    조건 판정은 참조가 적힌 *그 줄*의 마커 기준. 기본값 unconditional(보수적).
 ------------------------------------------------------------------------------
@@ -773,6 +773,6 @@
 [로드/무조건] modules/native-agents.md                  710 글자÷4
      ! L186: - `name`: `{domain}-{specialty}` 형식 (이름 규칙: `modules/native-agents.md` § fz 에이전트)
      ! L197: 6. **목록 갱신**: `modules/native-agents.md` § fz 에이전트 표에 1줄 추가(`scripts/lint_contracts.py` #16 이 폴더와 대조한다)
-[로드/무조건] guides/skill-testing.md                  7408 글자÷4
+[로드/무조건] guides/skill-testing.md                  7407 글자÷4
      ! L205: 테스트 프레임워크: `guides/skill-testing.md` 참조.
      ! L240: 단일 트리거 정확도로는 리뷰 품질을 못 잡는다. `guides/skill-testing.md` §6.4 적용.

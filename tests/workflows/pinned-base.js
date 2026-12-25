@@ -1,10 +1,10 @@
 // 워크플로 고정본 — 기준 원문을 고르고(resolveBase) 저장소 고정본이 해시 목록과 같은지 대조한다(verifyPinned). 직접 돌리면 이 둘의 자기 시험이다.
 //   지금 워크플로의 콜 입력을 기준과 견주는 곳은 tests/workflows/effort-arg.js ③ 하나다(네 워크플로 · 미지정 == 기준).
 //
-// ⛔ 기준 소스(앞이 이긴다): env FZ_EFFORT_BASE_TREE 의 workflows/<wf>.js
-//    → env FZ_EFFORT_BASE_SHA 의 gitRoot 이력 `git show <sha>:workflows/<wf>.js`(부르는 쪽 GIT_DIR 등 · 설정 주입을 지우고 부른다 —
+// ⛔ 기준 소스(앞이 이긴다): env FZ_WF_BASE_TREE 의 workflows/<wf>.js
+//    → env FZ_WF_BASE_SHA 의 gitRoot 이력 `git show <sha>:workflows/<wf>.js`(부르는 쪽 GIT_DIR 등 · 설정 주입을 지우고 부른다 —
 //    늘 gitRoot 의 이력이다) → 둘 다 없을 때만 저장소 고정본
-//    tests/fixtures/workflow-base/effort-arg/workflows/<wf>.js.base(유래는 아래 PINNED_FROM — 이력 없는 사본에서도 돈다.
+//    tests/fixtures/workflow-base/workflows/<wf>.js.base(유래는 아래 PINNED_FROM — 이력 없는 사본에서도 돈다.
 //    .js 가 아니어서 .js 글롭 검사가 옛 원문을 훑지 않는다 — 임시 <wf>.base.js 로 써서 넘긴다).
 //    명시한 선택자(빈 값 포함)를 읽지 못하면 고정본으로 내려가지 않고 던진다 — 부르는 러너가 UNRUN(exit 2)으로 끝낸다. 고정본이 없어도 같다.
 //    ⛔ 고정본은 세 가지 편집만 받는다 — 콜 입력 밖(주석)의 치환 · workflows/*.js 에 똑같이 적용한 문자열 치환 · 기본 경로를 일부러 바꾸기 **전**
@@ -115,32 +115,32 @@ function verifyPinned(root = PINNED_ROOT) {
 //   ⛔ 기준을 고르기 전에 고정본 전부를 해시 목록과 대조한다 — 선택자를 줘서 고정본을 읽지 않는 실행도 같다(변조된 고정본을 둔 채 통과하지 않는다).
 function resolveBase(wf, tmp, { gitRoot = ROOT, pinnedRoot = PINNED_ROOT } = {}) {
   verifyPinned(pinnedRoot)
-  const tree = process.env.FZ_EFFORT_BASE_TREE, sha = process.env.FZ_EFFORT_BASE_SHA
+  const tree = process.env.FZ_WF_BASE_TREE, sha = process.env.FZ_WF_BASE_SHA
   const noFallback = '명시한 선택자는 고정본으로 내려가지 않는다'
   if (tree !== undefined) {
-    if (!tree) throw new Error(`FZ_EFFORT_BASE_TREE 가 빈 값이다 — ${noFallback}`)
+    if (!tree) throw new Error(`FZ_WF_BASE_TREE 가 빈 값이다 — ${noFallback}`)
     const f = path.join(tree, 'workflows', `${wf}.js`)
-    if (!fs.existsSync(f)) throw new Error(`FZ_EFFORT_BASE_TREE 에 ${wf}.js 가 없다 — ${f} (${noFallback})`)
+    if (!fs.existsSync(f)) throw new Error(`FZ_WF_BASE_TREE 에 ${wf}.js 가 없다 — ${f} (${noFallback})`)
     // 있는 것과 읽히는 것은 다르다 — 그 자리가 폴더이거나 권한이 없으면 하네스가 UNRUN 갈래 밖에서 읽다 던져 exit 1(회귀)로 읽힌다
-    try { fs.readFileSync(f, 'utf8') } catch (e) { throw new Error(`FZ_EFFORT_BASE_TREE 의 ${wf}.js 를 읽지 못했다 — ${f}: ${e.code || e.message} (${noFallback})`) }
-    return { file: f, from: 'FZ_EFFORT_BASE_TREE' }
+    try { fs.readFileSync(f, 'utf8') } catch (e) { throw new Error(`FZ_WF_BASE_TREE 의 ${wf}.js 를 읽지 못했다 — ${f}: ${e.code || e.message} (${noFallback})`) }
+    return { file: f, from: 'FZ_WF_BASE_TREE' }
   }
   let src
   if (sha !== undefined) {
-    if (!sha) throw new Error(`FZ_EFFORT_BASE_SHA 가 빈 값이다 — ${noFallback}`)
+    if (!sha) throw new Error(`FZ_WF_BASE_SHA 가 빈 값이다 — ${noFallback}`)
     try {
       src = execFileSync('git', ['-C', gitRoot, 'show', `${sha}:workflows/${wf}.js`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: repoFreeEnv() })
     } catch (e) {
-      throw new Error(`git show ${sha}:workflows/${wf}.js 실패(FZ_EFFORT_BASE_SHA) — ${String(e.stderr || e.message).trim().split('\n')[0]} (${noFallback})`)
+      throw new Error(`git show ${sha}:workflows/${wf}.js 실패(FZ_WF_BASE_SHA) — ${String(e.stderr || e.message).trim().split('\n')[0]} (${noFallback})`)
     }
   } else {
-    const p = path.join(pinnedRoot, 'effort-arg', 'workflows', `${wf}.js.base`)
+    const p = path.join(pinnedRoot, 'workflows', `${wf}.js.base`)
     if (!fs.existsSync(p)) throw new Error(`저장소 고정본이 없다 — ${p}`)
     src = fs.readFileSync(p, 'utf8')
   }
   const f = path.join(tmp, `${wf}.base.js`)
   fs.writeFileSync(f, src)
-  return { file: f, from: sha !== undefined ? `git ${sha}(FZ_EFFORT_BASE_SHA)` : `고정본 ${PINNED_FROM[wf]}` }
+  return { file: f, from: sha !== undefined ? `git ${sha}(FZ_WF_BASE_SHA)` : `고정본 ${PINNED_FROM[wf]}` }
 }
 
 let fail = 0
@@ -194,37 +194,37 @@ if (require.main === module) {
         try { resolveBase('peer-review', box, { pinnedRoot: root }) } catch (e) { msg = e.message }
         check(`pinned-sums-${name} — ${what}: resolveBase 가 던진다(사유에 ${SUMS_NAME})`, msg.includes(SUMS_NAME), msg || '던지지 않았다')
       }
-      const unread = path.join('effort-arg', 'workflows', 'plan-lean.js.base')   // 지금 고르는 워크플로(peer-review)가 아닌 사본
+      const unread = path.join('workflows', 'plan-lean.js.base')   // 지금 고르는 워크플로(peer-review)가 아닌 사본
       refused('tampered-unread-copy', '지금 고르지 않는 워크플로의 사본을 고쳤다', r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n'))
-      refused('extra-file', '목록에 없는 사본이 생겼다', r => fs.writeFileSync(path.join(r, 'effort-arg', 'workflows', 'extra.js.base'), '// x\n'))
-      refused('missing-file', '목록의 사본이 없다', r => fs.rmSync(path.join(r, 'effort-arg', 'workflows', 'plan-lean.js.base')))
+      refused('extra-file', '목록에 없는 사본이 생겼다', r => fs.writeFileSync(path.join(r, 'workflows', 'extra.js.base'), '// x\n'))
+      refused('missing-file', '목록의 사본이 없다', r => fs.rmSync(path.join(r, 'workflows', 'plan-lean.js.base')))
       refused('missing-list', '목록 파일이 없다', r => fs.rmSync(path.join(r, SUMS_NAME)))
       // 선택자를 준 실행도 대조를 건너뛰지 않는다 — 트리 선택자가 가리키는 기준은 멀쩡하고 고정본만 변조된 경우
-      withEnv({ FZ_EFFORT_BASE_TREE: ROOT }, () => refused('checked-before-selector', '트리 선택자를 줬고 고정본이 변조됐다',
+      withEnv({ FZ_WF_BASE_TREE: ROOT }, () => refused('checked-before-selector', '트리 선택자를 줬고 고정본이 변조됐다',
         r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n')))
       const { spawnSync } = require('child_process')
       const USER = path.join(__dirname, 'effort-arg.js')   // 기준을 쓰는 러너
       const r = spawnSync(process.execPath, [USER], { encoding: 'utf8',
-        env: Object.assign({}, process.env, { TMPDIR: box, FZ_EFFORT_BASE_TREE: path.join(box, 'no-such-tree') }) })
+        env: Object.assign({}, process.env, { TMPDIR: box, FZ_WF_BASE_TREE: path.join(box, 'no-such-tree') }) })
       const left = fs.readdirSync(box).filter(n => n.startsWith('fz-effort-arg-'))
       check('f406-unrun-leaves-no-tmp — 기준 소스 없음(UNRUN exit 2) 뒤 임시 폴더 0', r.status === 2 && /UNRUN/.test(r.stdout || '') && left.length === 0,
         `exit ${r.status} · 남은 폴더 ${left.length}`)
       // 빈 값도 명시한 선택자다 — 미지정으로 읽어 고정본으로 내려가면 자식이 끝까지 돌아 exit 0 이다
-      const emptyEnv = Object.assign({}, process.env, { TMPDIR: box, FZ_EFFORT_BASE_SHA: '' })
-      delete emptyEnv.FZ_EFFORT_BASE_TREE
+      const emptyEnv = Object.assign({}, process.env, { TMPDIR: box, FZ_WF_BASE_SHA: '' })
+      delete emptyEnv.FZ_WF_BASE_TREE
       const em = spawnSync(process.execPath, [USER], { encoding: 'utf8', env: emptyEnv })
-      check('empty-selector-unrun — FZ_EFFORT_BASE_SHA 빈 값은 고정본으로 내려가지 않는다(UNRUN exit 2)', em.status === 2 && /^UNRUN .*빈 값/m.test(em.stdout || ''),
+      check('empty-selector-unrun — FZ_WF_BASE_SHA 빈 값은 고정본으로 내려가지 않는다(UNRUN exit 2)', em.status === 2 && /^UNRUN .*빈 값/m.test(em.stdout || ''),
         `exit ${em.status}`)
       // 읽지 못하는 SHA 도 명시한 선택자다 — 고정본으로 내려가면 자식이 끝까지 돌아 exit 0 이다
       const bad = spawnSync(process.execPath, [USER], { encoding: 'utf8',
-        env: Object.assign({}, emptyEnv, { FZ_EFFORT_BASE_SHA: '0000000' }) })
-      check('unreadable-selector-unrun — 읽지 못하는 FZ_EFFORT_BASE_SHA 는 고정본으로 내려가지 않는다(UNRUN exit 2)', bad.status === 2 && /^UNRUN /m.test(bad.stdout || ''),
+        env: Object.assign({}, emptyEnv, { FZ_WF_BASE_SHA: '0000000' }) })
+      check('unreadable-selector-unrun — 읽지 못하는 FZ_WF_BASE_SHA 는 고정본으로 내려가지 않는다(UNRUN exit 2)', bad.status === 2 && /^UNRUN /m.test(bad.stdout || ''),
         `exit ${bad.status}`)
       // 있지만 읽지 못하는 기준(워크플로 자리에 폴더) — 없는 것과 같은 UNRUN 이다. 하네스가 읽다 던지면 exit 1(회귀)로 읽힌다
       const dirTree = path.join(box, 'dir-tree')
       fs.mkdirSync(path.join(dirTree, 'workflows', 'peer-review.js'), { recursive: true })
       const ur = spawnSync(process.execPath, [USER], { encoding: 'utf8',
-        env: Object.assign({}, process.env, { TMPDIR: box, FZ_EFFORT_BASE_TREE: dirTree }) })
+        env: Object.assign({}, process.env, { TMPDIR: box, FZ_WF_BASE_TREE: dirTree }) })
       check('unreadable-tree-file-unrun — 기준 트리의 워크플로 자리가 폴더면 고정본으로 내려가지 않는다(UNRUN exit 2)',
         ur.status === 2 && /^UNRUN .*읽지 못했다/m.test(ur.stdout || ''), `exit ${ur.status}`)
       // git 작업 트리 안에서는 git 이 내보낼 파일만 목록과 견준다 — 임시 git 작업 트리에 러너가 읽는 파일과 고정본을 옮겨 두고 자식으로 돌린다.
@@ -232,7 +232,7 @@ if (require.main === module) {
       //   바깥 git 환경(훅이 건 GIT_DIR 등)과 기준 선택자 · 대상 트리 env 는 넘기지 않는다 — 자식은 고정본으로 돈다
       const gitTree = path.join(box, 'git-tree'), kidTmp = path.join(box, 'git-kid-tmp')
       const gitEnv = Object.assign({}, process.env)
-      for (const k of [...GIT_REPO_ENV, 'FZ_EFFORT_BASE_TREE', 'FZ_EFFORT_BASE_SHA', 'FZ_WF_ROOT']) delete gitEnv[k]
+      for (const k of [...GIT_REPO_ENV, 'FZ_WF_BASE_TREE', 'FZ_WF_BASE_SHA', 'FZ_WF_ROOT']) delete gitEnv[k]
       const git = (...a) => spawnSync('git', ['-C', gitTree, ...a], { encoding: 'utf8', env: gitEnv })
       for (const rel of [['workflows'], ['tests', 'lib'], ['tests', 'workflows'], ['tests', 'fixtures', 'workflows']]) {
         copyTree(path.join(ROOT, ...rel), path.join(gitTree, ...rel))
@@ -249,7 +249,7 @@ if (require.main === module) {
         prep.push(git('add', '-A'))
       }
       const drop = Buffer.from([0, 0, 0, 1, 0x42, 0x75, 0x64, 0x31])   // 폴더를 열면 OS 가 남기는 .DS_Store 꼴(NUL 바이트)
-      const drops = [['.DS_Store'], ['effort-arg', '.DS_Store']]
+      const drops = [['.DS_Store'], ['workflows', '.DS_Store']]
       for (const d of drops) fs.writeFileSync(path.join(wb, ...d), drop)
       // 전제 — 놓은 부산물은 무시되고(check-ignore 0) 아래 메모 파일은 무시되지 않는다(1)
       const ign = rel => git('check-ignore', '-q', path.posix.join('tests/fixtures/workflow-base', rel)).status
@@ -305,14 +305,14 @@ if (require.main === module) {
             selfUnrun = `다른 저장소를 가리키는 GIT_DIR 이 기준 SHA 의 git show 를 바꾸지 않는다 — write-tree · show · 다른 저장소 show exit ${pre2.join(',')}(기대 0,0,≠0)`
           } else {
             let got = null, err = ''
-            withEnv({ GIT_DIR: otherEnv.GIT_DIR, FZ_EFFORT_BASE_TREE: undefined, FZ_EFFORT_BASE_SHA: treeSha }, () => {
+            withEnv({ GIT_DIR: otherEnv.GIT_DIR, FZ_WF_BASE_TREE: undefined, FZ_WF_BASE_SHA: treeSha }, () => {
               try {
                 got = resolveBase('peer-review', box, { gitRoot: gitTree })
               } catch (e) { err = e.message.split('\n')[0] }
             })
             const same = !!got && fs.readFileSync(got.file, 'utf8') === fs.readFileSync(path.join(gitTree, 'workflows', 'peer-review.js'), 'utf8')
             check('pinned-sums-git-env-sha-selector — 부르는 쪽 GIT_DIR 이 다른 저장소를 가리켜도 기준 SHA 선택자의 git show 는 gitRoot 의 이력에서 읽는다',
-              !!got && got.from === `git ${treeSha}(FZ_EFFORT_BASE_SHA)` && same, got ? `출처 ${got.from} · 원문 같음 ${same}` : err)
+              !!got && got.from === `git ${treeSha}(FZ_WF_BASE_SHA)` && same, got ? `출처 ${got.from} · 원문 같음 ${same}` : err)
           }
         }
         // 명령 범위 설정(GIT_CONFIG_PARAMETERS · GIT_CONFIG_COUNT/KEY/VALUE)은 저장소 로컬 core.excludesFile(여기서는 /dev/null)을 이긴다 —
@@ -386,7 +386,7 @@ if (require.main === module) {
         const gridPin = path.join(box, 'pin-grid')
         copyPinned(gridPin)   // 가짜 git 은 무시 집합을 비운다 — 무시된 부산물이 없는 사본을 견주고, PATH 를 바꾸기 전에 만든다
         const leaked = [], gridBad = []
-        withEnv({ PATH: `${fakeDir}${path.delimiter}${process.env.PATH || ''}`, [gridProbe]: '1', FZ_EFFORT_BASE_TREE: undefined, FZ_EFFORT_BASE_SHA: 'grid' }, () => {
+        withEnv({ PATH: `${fakeDir}${path.delimiter}${process.env.PATH || ''}`, [gridProbe]: '1', FZ_WF_BASE_TREE: undefined, FZ_WF_BASE_SHA: 'grid' }, () => {
           for (const name of gridNames) {
             fs.writeFileSync(callLog, '')
             let err = ''
@@ -458,7 +458,7 @@ if (require.main === module) {
         //   간다(exit 0 · 그 뒤 셀 · 끝 줄). 자식은 이 셀을 다시 돌지 않고 기준 선택자를 받지 않는다(고정본으로 돈다)
         if (!process.env.FZ_PINNED_SIM_READABLE) {
           const simTmp = path.join(box, 'sim-readable-tmp'), simEnv = Object.assign({}, process.env, { FZ_PINNED_SIM_READABLE: '1', TMPDIR: simTmp })
-          for (const k of ['FZ_EFFORT_BASE_TREE', 'FZ_EFFORT_BASE_SHA']) delete simEnv[k]
+          for (const k of ['FZ_WF_BASE_TREE', 'FZ_WF_BASE_SHA']) delete simEnv[k]
           fs.mkdirSync(simTmp)
           const sim = spawnSync(process.execPath, [__filename], { encoding: 'utf8', env: simEnv })
           const out = String(sim.stdout || '')
@@ -468,10 +468,10 @@ if (require.main === module) {
             sim.status === 0 && skipped.length === 2 && /^PASS  pinned-sums-git-tracked-ignored /m.test(out) && /^고정본 대조 전건 통과/m.test(out),
             `자식 exit ${sim.status} · 건너뛴 셀 ${skipped.length}/2 · ${out.trim().split('\n').pop().slice(0, 160)}`)
         }
-        const forced = git('add', '-f', 'tests/fixtures/workflow-base/effort-arg/.DS_Store')
+        const forced = git('add', '-f', 'tests/fixtures/workflow-base/workflows/.DS_Store')
         k = kid()
-        check(`pinned-sums-git-tracked-ignored — 무시 규칙에 걸려도 추적하는 파일은 목록에 없는 파일이다: 러너 UNRUN(exit 2 · 사유 = ${SUMS_NAME} 에 없는 effort-arg/.DS_Store 하나)`,
-          forced.status === 0 && onlyExtra(k, 'effort-arg/.DS_Store'), `git add -f exit ${forced.status} · ${said(k)}`)
+        check(`pinned-sums-git-tracked-ignored — 무시 규칙에 걸려도 추적하는 파일은 목록에 없는 파일이다: 러너 UNRUN(exit 2 · 사유 = ${SUMS_NAME} 에 없는 workflows/.DS_Store 하나)`,
+          forced.status === 0 && onlyExtra(k, 'workflows/.DS_Store'), `git add -f exit ${forced.status} · ${said(k)}`)
       }
     } finally { fs.rmSync(box, { recursive: true, force: true }) }
   }
