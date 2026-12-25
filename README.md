@@ -141,8 +141,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.68.0
+## What's New — v0.69.0
 
-가이드를 지금 모델(Opus 5.6 · Sonnet 5.6)과 공식 문서에 맞췄다. 대조해 찾은 357건을 처분했고, 다음 모델이 나왔을 때 볼 자리와 순서는 새 가이드 [`model-migration.md`](guides/model-migration.md) 에 두었다. `/fz --batch` 는 이제 PR 을 열어도 되는 작업에만 쓴다.
+light · full · TEAM 구분을 없앴다. 어떤 작업이든 Claude 하나가 만들고, 만들지 않은 쪽(GPT 또는 새 Claude)이 한 번 검토한다. 여러 에이전트를 돌리는 깊은 실행은 `/fz-discover` · `/fz-search` · `/fz-peer-review` 에서 `--deep` 을 적을 때만 한다. 옛 인자를 적으면 없어졌다고 알리고 같은 방식으로 진행한다.
 
-→ [릴리즈 노트](docs/releases/v0.68.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.69.0.md) · [CHANGELOG](CHANGELOG.md)
