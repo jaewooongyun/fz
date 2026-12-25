@@ -647,10 +647,14 @@ F-1346	modules/intent-registry.md	lacks	의도 재확인 AskUserQuestion 먼저
 F-1346	skills/fz/references/details.md	lacks	짧은 요청(10글자 미만)
 F-1346	skills/fz-peer-review/SKILL.md	lacks	diff >2000줄→AskUserQuestion
 F-1346	skills/fz-peer-review/SKILL.md	has	diff 가 커도 크기로 묻지 않는다
+F-1346	skills/fz/SKILL.md	has	**단계 사이에서 멈출지**는 `modules/fz-pipeline-proposal.md` § 적극적 확인 원칙의 '승인 뒤' 로 정한다
 F-1347	modules/pipelines.md	has	승인 라벨에 할 일을 낱낱이 적는다: 커밋 · 브랜치 push · 태그 push · 릴리스 발행
 F-1347	modules/intent-registry.md	has	pr-comment-review 와 release 는 스킬 행과 같이 걸려도 먼저다
 F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/peer-review-finding-anatomy.md" "${FZ_PLUGIN_ROOT}/modules/team-facing-writing.md"`
 F-1345	skills/fz-peer-review/SKILL.md	has	`cat "${FZ_PLUGIN_ROOT}/modules/code-transform-validation.md"`
 F-1349	scripts/render_review.py	has	def skipped_lines(r: dict) -> list:
 F-1349	modules/peer-review-curate.md	has	status: seen|generated|skipped
+F-1350	skills/fz/SKILL.md	has	각 스킬이 정한 승인 게이트 · '묻는다' 자리 · Gate 실패에도 들지 않으면
 F-1350	modules/intent-registry.md	has	고르는 순서이지 실행 순서가 아니다
+F-1350	modules/governance.md	has	지금 파이프라인의 Phase 4 승인 라벨에 그 이름이 적혔을 때만 한다
+F-1350	modules/fz-pipeline-proposal.md	has	라벨에 없던 되돌릴 수 없는 일과 밖으로 나가는 일은 묶지 않고 하나씩 묻는다

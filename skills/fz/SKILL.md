@@ -197,7 +197,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 결정된 파이프라인과 검증 게이트를 보여 주고 사용자 승인을 받습니다.
 
-> 시각화 형식·AskUserQuestion 선택지·적극적 확인 원칙: `modules/fz-pipeline-proposal.md` 참조. ⛔ **세션 모드를 먼저 판정한다** — 무엇을 자동 진행하고 무엇을 묻고 무엇을 막는지는 `modules/governance.md` § 자율 모드가 정본이고 판정은 `scripts/autonomy_decide.py` 가 한다(commit · push 는 모드와 무관하게 막는다). **GPT 모델·effort**: 확정 파이프라인에 GPT 를 부를 수 있는 스킬이 있으면(모르면 묻는다) `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get` 을 부르고 정본의 `get` 결과 표대로 한다 — 묻기로 나오면 모델·effort 질문 2개를 이 AskUserQuestion 에 합치고 답을 `set` 한다(자율 판정도 `get` 이 한다). 선택이 있으면 제안 시각화에 표시만 한다 — 정본 `modules/gpt-strategy.md` § 모델·effort 선택
+> 시각화 형식·AskUserQuestion 선택지·적극적 확인 원칙: `modules/fz-pipeline-proposal.md` 참조. ⛔ **세션 모드를 먼저 판정한다** — 무엇을 자동 진행하고 무엇을 묻고 무엇을 막는지는 `modules/governance.md` § 자율 모드가 정본이고 판정은 `scripts/autonomy_decide.py` 가 한다(승인 없는 commit · push 는 모드와 무관하게 막는다). **GPT 모델·effort**: 확정 파이프라인에 GPT 를 부를 수 있는 스킬이 있으면(모르면 묻는다) `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get` 을 부르고 정본의 `get` 결과 표대로 한다 — 묻기로 나오면 모델·effort 질문 2개를 이 AskUserQuestion 에 합치고 답을 `set` 한다(자율 판정도 `get` 이 한다). 선택이 있으면 제안 시각화에 표시만 한다 — 정본 `modules/gpt-strategy.md` § 모델·effort 선택
 
 ### Gate 4: Pipeline Approved
 - [ ] 파이프라인 시각화 출력 완료?
@@ -221,6 +221,8 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 3. 대화 컨텍스트에 산출물 축적 → 다음 단계가 자연 참조
 4. Gate 체크 → 통과 시 다음 단계, 실패 시 § Gate 실패 처리
 ```
+
+**단계 사이에서 멈출지**는 `modules/fz-pipeline-proposal.md` § 적극적 확인 원칙의 '승인 뒤' 로 정한다 — 셋에도, 각 스킬이 정한 승인 게이트 · '묻는다' 자리 · Gate 실패에도 들지 않으면 묻지 않고 다음 단계로 간다.
 
 **컨텍스트 패싱**: 대화 기반. 4스텝+ 시 /compact 안내 (작업은 중단 없이 계속 — 티켓 폴더로 복원 가능).
 

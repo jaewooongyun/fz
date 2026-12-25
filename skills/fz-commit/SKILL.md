@@ -21,14 +21,14 @@ metadata:
 ## 규칙 참조
 
 CLAUDE.md 에 팀 커밋 스킬이 선언되어 있으면(절 제목과 무관 — 스킬 경로나 이름) 그 스킬로 위임한다. 없으면 Conventional Commits 표준을 따른다.
-정본: `modules/governance.md` § 팀 스킬 위임 — 커밋은 사용자가 이 턴에 요청했을 때만 한다.
+정본: `modules/governance.md` § 팀 스킬 위임 — 커밋은 사용자가 이 턴에 요청했거나 지금 파이프라인의 승인 라벨에 적혔을 때만 한다.
 팀 스킬이 확인 대화창과 `git commit` 을 한 셸 블록(heredoc · 루프)에 담으면 명령 가드가 그 블록을 해석하지 못해 막을 수 있다 — 대화창은 스크립트 파일로 따로 띄우고, `git commit -F <편집본>` 은 단독 한 줄 명령으로 나눈다(팀 스킬 파일은 고치지 않는다).
 
 ---
 
 ## 사용 도구
 
-팀 커밋 스킬이 없을 때만 `git commit` 으로 커밋한다(위 § 규칙 참조 — 요청 없는 커밋은 하지 않는다).
+팀 커밋 스킬이 없을 때만 `git commit` 으로 커밋한다(위 § 규칙 참조 — 승인 없는 커밋은 하지 않는다).
 
 `allowed-tools` 는 조회 꼴(`git status` · `git diff` · `git log` · `git fetch`)만 사전 승인한다 — 쓰기(`git add` · `git commit` · `git reset`)는 권한 프롬프트를 거친다. 패턴은 부명령을 승인할 뿐 보안 경계가 아니다 — 승인된 조회 부명령도 쓰거나 실행하는 옵션(`git diff --output=<파일>` · `git fetch --upload-pack=<명령>`)을 받고, `git fetch` 는 그 자체로 ref 를 갱신하고 네트워크를 쓴다. 프롬프트 없이 쓰려면 자기 설정의 허용 목록(`permissions.allow`)에 그 꼴을 넣는다.
 
