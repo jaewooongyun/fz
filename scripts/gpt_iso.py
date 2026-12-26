@@ -89,7 +89,7 @@ GPT CLI 가 띄우는 도구 명령이 읽는 곳을 허용 목록(ISO + 도구 
   live-check  원장 S7 게이트 — LIVEDIR 의 live-*.json 마다(다른 이름 — 자동 로드 증거 gpt-autoload-<판>.json — 은 보지 않는다) 증거
             결속(sha256) · CLI 판 == 설치 판이고 그 행이 자동 로드 표에 있음 · 트리 sha == 지금 R(live_tree_rels — 호출 사슬 9 파일 · 그
             파일들이 import · 실행하는 모듈 · kind 스키마) · 저장소 결속(기록 때 --repo 실경로 sha256 이 모두 이번 --repo 에 있다 — 그 저장소
-            메일로 다시 훑는다 · --repo 없이 부르면 결속 · 재스캔을 건너뛰고 기록 결속이 비지 않았는지만) · 보낸 본문(prompt-file 을 받는 래퍼 kind 는 sent.txt 가 있어야 한다) · 증거 목록 바이트 재스캔 · sent-scan 표지(ephemeral 이 아니면 recorded · ephemeral 이면 래퍼 unrecorded 꼴 그대로)
+            메일로 다시 훑는다 · --repo 없이 부르면 결속 · 재스캔을 건너뛰고 기록 결속이 비지 않았는지만) · 보낸 본문(프롬프트를 보내는 래퍼 kind 는 sent.txt 가 있어야 한다) · 증거 목록 바이트 재스캔 · sent-scan 표지(ephemeral 이 아니면 recorded · ephemeral 이면 래퍼 unrecorded 꼴 그대로)
             · 모드 일치(스키마 kind 출력은 JSON · ephemeral 은 rollout 없음 · 재개 kind 만 since_bytes > 0) · 출력 사본에 ISO 경로 · 자리표시 0 ·
             주입 kind 의 주입 표지 · rollout 재스캔(sent-scan 건수는 믿지 않는다 — 판정 집합으로 모든 기록 · 모든 문자열 적중 0) · rollout 지문
             결속(sent-scan 주 · 하위 rollout_sha256) · turn cwd 가 ISO 사본 안 · turn 문맥 실효 권한(파일 권한 항목이 기대 허용 목록 그대로 ·
@@ -3880,7 +3880,7 @@ def _live_judge(call: dict, calls: list, kinds: dict, version: str, sha_now: str
     저장소 결속(repo-binding — 증거의 repo_sha256 이 비었거나 그중 이번 --repo 실경로 sha256(repo_shas)에 없는 것이 있으면 그 저장소 메일로
     다시 훑지 못한다 · repo_shas None(--repo 없음)이면 비지 않았는지만 — 기록기가 그 저장소로 훑었다) · sent-scan 표지(ephemeral → LIVE_EPH_SCAN 그대로가 아니면 ephemeral-marker ·
     rollout 증거가 있으면 mode-mismatch · 아니면 unrecorded 면 unrecorded-nonephemeral · recorded 가 아니면 scan-marker) · 출력 사본(output-iso ·
-    output-placeholder · 스키마 kind 면 JSON 으로 읽혀야 한다 — output-not-json) · 보낸 본문(prompt-file 을 받는 래퍼 kind · 독립 런처 kind(런처가
+    output-placeholder · 스키마 kind 면 JSON 으로 읽혀야 한다 — output-not-json) · 보낸 본문(프롬프트를 보내는 래퍼 kind · 독립 런처 kind(런처가
     gpt-exec.sh --out <out-dir>/<arm>-<run-id>.json 으로 그 옆에 게시한다) 인데 sent.txt 가 없거나 비었으면 sent-missing — 빈 바이트로 대신 훑지 않는다) · 주입 표지(래퍼 exec 주입 kind — `[fz-gpt-skill-injected] fz-<역할> (` · inject-missing) · 보낸 본문
     적중(leak — 있을 때) · rollout(_live_judge_rolls — ephemeral 이 아닌데 없으면 rollout-missing) · 증거 파일 전체 적중(stored-identifier — _live_hits) ·
     파싱한 증거 목록 바이트 적중(manifest-identifier — 같은 _live_hits)."""
@@ -3920,7 +3920,7 @@ def _live_judge(call: dict, calls: list, kinds: dict, version: str, sha_now: str
         except ValueError:
             lf("output-not-json", "스키마 kind 인데 출력(OUT 사본)이 JSON 으로 읽히지 않는다")
     sent_b = blobs.get("sent")
-    prompted = k.get("launcher") == "independent" or (k.get("launcher") == "wrapper" and "prompt-file" in ((k.get("inputs") or {}).get("required") or ()))
+    prompted = k.get("launcher") == "independent" or (k.get("launcher") == "wrapper" and bool(k.get("prompt") or "prompt-file" in ((k.get("inputs") or {}).get("required") or ())))
     if prompted and not sent_b:
         lf("sent-missing", "프롬프트를 보내는 kind(래퍼 prompt-file · 독립 런처 — gpt-exec.sh --prompt-file)인데 보낸 본문(OUT.sent.txt)이 증거에 없거나 "
                            "비었다 — 보낸 글을 훑을 수 없다")
@@ -6348,8 +6348,8 @@ def cell_live_neg_leak(c: Cell) -> None:
 def cell_live_neg_unrecorded(c: Cell) -> None:
     """live-neg-unrecorded — ephemeral 이 아닌 호출의 sent-scan 이 unrecorded → unrecorded-nonephemeral · sent-scan 없음 → scan-marker · ephemeral 호출
     (availability-probe)의 sent-scan 이 recorded → ephemeral-marker · 주입 kind(verify)의 보낸 본문에 주입 표지가 없음 → inject-missing. 보낸 본문
-    (sent.txt)이 없음 — prompt-file 을 받는 래퍼 kind: ephemeral(availability-probe) · 주입(verify) · 재개(final-deep) · 독립 런처 kind
-    (independent-plan) → sent-missing(빈 바이트로 대신 훑지 않는다) · 0 바이트 sent.txt(availability-probe) → sent-missing. 대조 — prompt-file 을 받지 않는 kind(review)는 sent.txt 없이 통과한다."""
+    (sent.txt)이 없음 — 프롬프트를 보내는 래퍼 kind: ephemeral(availability-probe) · 주입(verify) · 재개(final-deep) · 독립 런처 kind
+    (independent-plan) → sent-missing(빈 바이트로 대신 훑지 않는다) · 0 바이트 sent.txt(availability-probe) → sent-missing. 대조 — 프롬프트를 보내지 않는 kind(review)는 sent.txt 없이 통과한다."""
     L = st_live(c.root)
     with inproc(L.on, **L.patches):
         specs = st_live_ready(c, L)

@@ -33,7 +33,7 @@
 #       18 = GPT 미사용 — 어댑터가 CLI 를 부르지 않았다(세션 선택 off · 입력 --model off · GPT CLI 없음 · stderr 'GPT-OFF: <사유> — …').
 #            측정 실패가 아니다 — 소비자는 그 단계를 건너뛰고 [GPT 미사용 — 사유] 를 남긴다(정본 modules/gpt-strategy.md § GPT 미사용).
 #            판정은 어댑터 몫이다 — 정문은 --model 값을 그대로 넘기고(E1) 사용법 거부(10 · 11)가 그보다 먼저다
-#       정문 자신: 10 사용법(모르는 kind · 입력 누락/금지/미지 · 실험 kind 에 --experimental 없음 · 같은 --out 동시 · 상위 폴더 없음 ·
+#       정문 자신: 10 사용법(모르는 kind · 입력 누락/금지/미지 · 측정용 입력에 --experimental 없음 · 같은 --out 동시 · 상위 폴더 없음 ·
 #                     peer-independent-review 의 근거 폴더 결속 불일치(다른 Tier · 다른 리뷰의 diff · --requirement 바이트 ≠ 폴더의
 #                     review-perspective.md 또는 그 파일 없음) · 근거 슬롯 미충족)
 #                  11 레지스트리 · 의존성(python3 없음 · 레지스트리 손상 · resolver 오류 · 합성 실패 · 어댑터 없음 · 라운드 원장 판정 불가 ·

@@ -116,7 +116,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 ### ⛔ 검증 2: 코드 눈
 
 - **GPT 를 켠 세션**: `/fz-gpt review "코드 리뷰"` 를 배경으로 부른다(`--base {BASE}` · 출력 `{WORK_DIR}/review/gpt-review.md` — `modules/fz-gpt-subcommands-core.md` § review)
-- **못 쓰는 세션**: `fz:review-correctness` 를 `modules/mode-gate.md` § 브리프의 코드 눈으로 띄우고 결과에 `[fresh-context: claude]` 를 적는다. 장기 불능인지는 기억이 아니라 직전 probe 1회로 가른다 — `P=$(mktemp); O=$(mktemp); echo '한 단어로 답한다: ok' > "$P"; "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh availability-probe --cd "{GIT_ROOT}" --out "$O" --prompt-file "$P"`(세 입력을 다 줘야 한다 · 출력이 있고 exit 0 이면 산 것 · `--version` 성공은 한도를 증명하지 않는다)
+- **못 쓰는 세션**: `fz:review-correctness` 를 `modules/mode-gate.md` § 브리프의 코드 눈으로 띄우고 결과에 `[fresh-context: claude]` 를 적는다. 장기 불능인지는 기억이 아니라 직전 probe 1회로 가른다 — `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh availability-probe --cd "{GIT_ROOT}"`(exit 0 이면 산 것 · 실패 로그를 남기려면 `--out <파일>` · `--version` 성공은 한도를 증명하지 않는다)
 - ⊕ `--gpt-independent`(기본 off): GPT 가 격리된 폴더에서 따로 본다. `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-review --diff {diff.patch} --deny {WORK_DIR} --arm gpt --run-id review --out-dir {WORK_DIR}/gpt-independent [--rules-index {원문 색인}]` 를 위 GPT 리뷰 대신 띄우고, Lead 발견을 `{WORK_DIR}/review/lead-findings.json` 으로 쓴 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/review_merge.py" --claude {lead-findings.json} --gpt {독립 첫 패스 .json} --diff {diff.patch}` 로 합친다. 순서 · 파일 형식 · 거부 규칙은 `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
 
 점검 카탈로그(`templates/check-catalog-review.md`)는 코드 눈의 역할 스킬에 같은 블록으로 들어 있다.

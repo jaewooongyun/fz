@@ -83,7 +83,7 @@ def cells(env, tag0):
     for name, args, want in (("no kind", "", 10), ("unknown kind", "nope --cd x", 10), ("missing input", 'verify --cd "$GIT_ROOT" --out "$K/o"', 10),
                              ("out parent missing", 'verify --cd "$GIT_ROOT" --out "$K/nodir/o" --prompt-file "$K/run.sh"', 10),
                              ("E8 input without --experimental", 'independent-review --diff "$K/run.sh" --arm a --run-id r --out-dir "$K/od" --timeout 60', 10),
-                             ("--experimental on stable", 'check --cd "$GIT_ROOT" --out "$K/o" --experimental', 10)):
+                             ("--experimental on a wrapper kind", 'check --cd "$GIT_ROOT" --out "$K/o" --experimental', 10)):
         p, entry, cli = gate(env, kd, args)
         check(f"(c) {name} -> {want}", p.returncode == want and not cli, f"rc={p.returncode} {p.stderr.strip()[-120:]}")
     # a caller written for an older version names a kind taken out of the registry: 10 · nothing runs · the message names a live kind to use instead
@@ -302,8 +302,8 @@ def cells(env, tag0):
           f"rc={p.returncode} old_out={os.path.exists(f'{kd}/o.txt')}")
     # availability-probe (fz-review error table): exec · --ephemeral · no role label
     kd = env.kdir("probe", "verify")
-    p, entry, cli = gate(env, kd, 'availability-probe --cd "$GIT_ROOT" --out "$K/probe.txt" --prompt-file "$K/p.txt"')
-    check("availability-probe: exit 0 · --ephemeral · no role skill", p.returncode == 0 and "--ephemeral" in str(entry) and "--gpt-skill" not in str(entry) and "--inject-skill" not in str(entry),
+    p, entry, cli = gate(env, kd, 'availability-probe --cd "$GIT_ROOT"')
+    check("availability-probe: --cd alone · exit 0 · OUT in the gate's temp folder · --ephemeral · no role skill", p.returncode == 0 and bool(cli) and "/fz-gpt-call." in str(entry) and "--ephemeral" in str(entry) and "--gpt-skill" not in str(entry) and "--inject-skill" not in str(entry),
           f"rc={p.returncode} entry={str(entry)[:200]}")
 
     # signals (P-13 · R-04): TERM / INT to the gate end the adapter group, release the lock, exit 128+N
@@ -346,7 +346,6 @@ def discrimination():
     reg = json.load(open(os.path.join(R, "scripts", "gpt-kinds.json"), encoding="utf-8"))
     reg["kinds"]["check"]["fixed_args"] = ["--uncommitted"]          # drop --ephemeral
     reg["kinds"]["verify"]["schema"] = "schemas/gpt_peer_review_schema.json"
-    reg["kinds"]["plan"].update(status="experimental", evidence=["E1"])
     env = Env(json.dumps(reg))
     try:
         kd = env.kdir("check")
@@ -356,12 +355,6 @@ def discrimination():
         kd = env.kdir("verify")
         p, entry, _ = gate(env, kd, 'verify --cd "$GIT_ROOT" --out "$K/verify.json" --prompt-file "$K/p.txt"')
         check("discrimination: registry change (verify schema) changes argv", "<R>/schemas/gpt_peer_review_schema.json" in (entry[0] if entry else []), str(entry))
-        kd = env.kdir("rf", "verify")
-        call = 'plan --cd "$GIT_ROOT" --out "$K/o.json" --prompt-file "$K/p.txt"'
-        off, off_entry, _ = gate(env, kd, call)
-        on, on_entry, _ = gate(env, kd, call + " --experimental")
-        check("experimental gate is registry-driven (status in a proxy copy: 10 without the flag, runs with it)",
-              off.returncode == 10 and not off_entry and on.returncode != 10 and bool(on_entry), f"rc={off.returncode},{on.returncode}")
     finally:
         env.close()
 

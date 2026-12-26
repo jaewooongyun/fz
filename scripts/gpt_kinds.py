@@ -44,7 +44,7 @@ usage:
 
 exit: 0 ok · 10 usage (unknown kind, removed kind — the message names the kind to use instead (registry removed_kinds),
       removed input — the message names it and why (registry removed_inputs), missing / unknown / forbidden input,
-      experimental kind without --experimental, bad audit, an evidence-slots kind whose --requirement is not its
+      measurement input without --experimental, bad audit, an evidence-slots kind whose --requirement is not its
       --evidence-root's review-perspective.md — C-12) · 11 registry or dependency failure (unreadable registry,
       missing schema, unreadable --requirement of an evidence-slots kind, internal error).
       ⛔ never 1 or 2 — those mean something else elsewhere in fz (XE-02).
@@ -88,7 +88,6 @@ def fixed_ok(kind):
 LAUNCHERS = {"wrapper": ("gpt-exec.sh", ("review", "exec", "resume")), "independent": ("gpt_independent.sh", ("plan", "review"))}
 DELIVERY = {None, "implicit", "inject", "path", "iso-copy"}
 INDEPENDENCE = {"plain", "resumes-session", "isolated-fresh"}
-STATUS = {"stable", "experimental"}
 # The launcher's no-spawn sentence (SC-2) — the text lives here, so the launcher holds no policy of its own. ⛔ Byte-for-byte the S0 default prompt line.
 NO_SPAWN_LINE = "하위 에이전트를 만들지 않는다."
 INDEP_KEYS = {"required", "optional", "repeatable", "flags", "experimental_only"}
@@ -187,13 +186,10 @@ def _gone_input(key, removed):
 
 
 def parse_inputs(tokens, removed=None):
-    """Caller tokens after KIND -> ({input: value}, experimental). Refuses forbidden, unknown and repeated flags."""
-    got, experimental, i = {}, False, 0
+    """Caller tokens after KIND of a wrapper kind -> {input: value}. Refuses forbidden, unknown and repeated flags."""
+    got, i = {}, 0
     while i < len(tokens):
         t = tokens[i]
-        if t == "--experimental":
-            experimental, i = True, i + 1
-            continue
         flag = t.split("=", 1)[0]
         if flag in FORBIDDEN_FLAGS:
             raise Usage(f"{flag} is not a caller input — the registry and the adapters own it (Z-04)")
@@ -216,10 +212,10 @@ def parse_inputs(tokens, removed=None):
         else:
             _gone_input(key, removed)
             raise Usage(f"unknown input: --{key}")
-    return got, experimental
+    return got
 
 
-def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
+def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None, plan_dir=""):
     """-> plan dict {adapter, argv, lock, session_in, codex_home, cleanup_iso, compose}. Raises Usage / Broken."""
     reg = load() if reg is None else reg
     k = reg["kinds"].get(kind)
@@ -241,8 +237,7 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
         plan["argv"] = [k["mode"]] + toks
         return plan
 
-    got, experimental = parse_inputs(tokens, reg.get("removed_inputs"))
-    _status_gate(kind, k, experimental)
+    got = parse_inputs(tokens, reg.get("removed_inputs"))
     inputs = k.get("inputs") or {}
     req, opt = list(inputs.get("required") or []), set(inputs.get("optional") or [])
     allowed = (set(req) | opt) - {"scope"}
@@ -270,6 +265,10 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
         if hits:
             raise Usage(f"kind {kind}: --cd {got['cd']} has rule files in its ancestor folders ({', '.join(hits[:4])}) — the role skill would "
                         "read them as the target's rules; unpack the PR tree where no ancestor holds CLAUDE.md / AGENTS.md (e.g. /tmp/fzpr<N>-<unique>) (F-907)")
+    if k.get("prompt"):                             # the registry holds the whole prompt — it and a missing OUT live in the gate's temp folder
+        got.setdefault("out", os.path.join(plan_dir, "out.txt"))
+        got["prompt-file"] = os.path.join(plan_dir, "prompt.txt")
+        plan["compose"] = {"to": got["prompt-file"], "parts": [{"text": k["prompt"]}]}
     out = got["out"]
     for key in ("out", "prompt-out"):               # a missing parent is a usage error, not "another run holds the lock"
         if key in got and not os.path.isdir(os.path.dirname(os.path.abspath(got[key]))):
@@ -368,7 +367,7 @@ def rules_ancestors(cd, names):
 def _independent_tokens(kind, k, tokens, removed=None):
     """Explicit inputs of an independent kind (D6): the caller's tokens are checked against the registry list and handed
     to the launcher in the caller's order — the argv stays byte-identical to the S0 golden. Measurement inputs (E8 —
-    experimental_only) need --experimental; --experimental on a stable kind is accepted only to unlock them."""
+    experimental_only) need --experimental, which is accepted only to unlock them."""
     ins = k.get("inputs") or {}
     req, opt = list(ins.get("required") or []), set(ins.get("optional") or [])
     repeat, flags, exp_only = set(ins.get("repeatable") or []), set(ins.get("flags") or []), set(ins.get("experimental_only") or [])
@@ -411,10 +410,8 @@ def _independent_tokens(kind, k, tokens, removed=None):
             raise Usage(f"kind {kind} needs --{r}")
     if used_exp and not experimental:
         raise Usage(f"--{sorted(used_exp)[0]} is a measurement input (E8) — kind {kind} takes it only with --experimental")
-    if k.get("status") == "experimental":
-        _status_gate(kind, k, experimental)
-    elif experimental and not used_exp:
-        raise Usage(f"kind {kind} is not experimental — drop --experimental (it only unlocks {sorted(exp_only) or 'nothing'})")
+    if experimental and not used_exp:
+        raise Usage(f"kind {kind}: drop --experimental (it only unlocks {sorted(exp_only) or 'nothing'})")
     return out
 
 
@@ -576,14 +573,6 @@ def launcher_policy(kind, root=ROOT, reg=None):
     return {"ROLE": k.get("role") or "", "SCHEMA": schema, "SPAWN_LINE": NO_SPAWN_LINE}
 
 
-def _status_gate(kind, k, experimental):
-    status = k.get("status")
-    if status == "experimental" and not experimental:
-        raise Usage(f"kind {kind} is experimental — it runs only with --experimental and is in no default flow")
-    if status != "experimental" and experimental:
-        raise Usage(f"kind {kind} is not experimental — drop --experimental")
-
-
 def _read_audit(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -672,10 +661,6 @@ def lint(reg=None, root=ROOT):
             v.append(f"{name}: independence {k.get('independence')!r}")
         if k.get("mode") == "resume" and k.get("independence") != "resumes-session":
             v.append(f"{name}: a resume kind continues a session — independence must be resumes-session")
-        if k.get("status") not in STATUS:
-            v.append(f"{name}: status {k.get('status')!r}")
-        if k.get("status") == "experimental" and (not k.get("evidence") or k.get("callers")):
-            v.append(f"{name}: an experimental kind needs evidence ids and no default-flow callers")
         if any(f not in fixed_ok(name) for f in (k.get("fixed_args") or [])):
             v.append(f"{name}: fixed_args {k.get('fixed_args')} outside {sorted(fixed_ok(name))}")
         if name in SCHEMA_NULL and k.get("schema"):
@@ -711,8 +696,8 @@ def lint(reg=None, root=ROOT):
             body = open(rp, encoding="utf-8").read() if os.path.isfile(rp) else ""
             if not re.search(r'gpt-call\.sh["\']?\s+' + re.escape(name) + r'(\s|$|`)', body):
                 v.append(f"{name}: recipe {rec} shows no `gpt-call.sh {name}` call — a stale pointer or a recipe that bypasses the gate")
-        elif k.get("status") == "stable":
-            v.append(f"{name}: a stable kind needs a recipe — the document that shows its gate call")
+        else:
+            v.append(f"{name}: a kind needs a recipe — the document that shows its gate call")
     return v
 
 
@@ -1062,13 +1047,10 @@ def _delivery(k):
 
 def render(reg, root=ROOT):
     kinds = reg["kinds"]
-    stable = [n for n, k in kinds.items() if k.get("status") == "stable"]
-    exp = [n for n, k in kinds.items() if k.get("status") == "experimental"]
-    core = [n for n in stable if kinds[n].get("tier") == "core"]
-    out = {"count": [f"> 호출 kind {len(stable)}개 = core {len(core)} · 보조 {len(stable) - len(core)}"
-                     + (f" — 실험 {len(exp)}개({', '.join(exp)})는 `--experimental` 로만 돈다(기본 흐름에 없다)" if exp else "") + ". 정본 `scripts/gpt-kinds.json` · 호출 `scripts/gpt-call.sh <kind>`"]}
+    core = [n for n in kinds if kinds[n].get("tier") == "core"]
+    out = {"count": [f"> 호출 kind {len(kinds)}개 = core {len(core)} · 보조 {len(kinds) - len(core)}. 정본 `scripts/gpt-kinds.json` · 호출 `scripts/gpt-call.sh <kind>`"]}
     roles = {}
-    for n in stable:
+    for n in kinds:
         r = kinds[n].get("role")
         if r:
             roles.setdefault(r, []).append(n)
@@ -1079,7 +1061,7 @@ def render(reg, root=ROOT):
         rows.append(f"| {r} | {skill} | {', '.join(ns)} | {' / '.join(ways)} |")
     out["roles"] = rows
     rows = ["| kind | 실행 | 용도 | 호출자 |", "|------|------|------|--------|"]
-    for n in stable:
+    for n in kinds:
         k = kinds[n]
         how = f"런처 {k['mode']}" if k.get("launcher") == "independent" else f"래퍼 {k['mode']}"
         rows.append(f"| **{n}** | {how} | {k.get('purpose', '')} | {' · '.join(k.get('callers') or []) or f'명시 호출 전용(`/fz-gpt {n}`)'} |")
@@ -1269,7 +1251,7 @@ def self_test():
         base = ["--cd", cwd, "--out", os.path.join(t, "o.txt")]
         pf = os.path.join(t, "p.txt"); open(pf, "w").write("P\n")
         reg = load()
-        # every stable kind resolves with its required inputs
+        # every kind resolves with its required inputs
         sample = {"cd": cwd, "out": os.path.join(t, "o.txt"), "prompt-file": pf, "base": "main", "session-file": os.path.join(t, "s"),
                   "audit": os.path.join(t, "audit.json"), "prompt-out": os.path.join(t, "pc.txt")}
         os.makedirs(os.path.join(t, "fz-gpt-iso.ABCDEF", "gpt-home"))
@@ -1291,12 +1273,13 @@ def self_test():
             for r in k["inputs"]["required"]:
                 v = sample.get(r)
                 toks += ["--base", "main"] if r == "scope" else [f"--{r}", v]
-            if k["status"] == "experimental":
-                expect(f"experimental {name} without flag", lambda toks=toks, name=name: resolve(name, toks, env, cwd, reg=reg), ("usage",))
-                toks = toks + ["--experimental"]
-            expect(f"resolve {name}", lambda toks=toks, name=name: resolve(name, toks, env, cwd, reg=reg),
+            expect(f"resolve {name}", lambda toks=toks, name=name: resolve(name, toks, env, cwd, reg=reg, plan_dir=t),
                    ("ok", lambda p, k=k, toks=toks: p["argv"][0] == k["mode"] and p["argv"][1:5][0::2] == ["--cd", "--out"]
-                    and p["lock"] == toks[toks.index("--out") + 1]))
+                    and p["lock"] == (toks[toks.index("--out") + 1] if "--out" in toks else os.path.join(t, "out.txt"))))
+        expect("own prompt: the caller's --out wins · the prompt is composed next to the plan",
+               lambda: resolve("availability-probe", base, env, cwd, reg=reg, plan_dir=t),
+               ("ok", lambda p: p["lock"] == base[3] and p["compose"]["to"] == os.path.join(t, "prompt.txt") == p["argv"][p["argv"].index("--prompt-file") + 1]))
+        expect("own prompt: --prompt-file is not an input", lambda: resolve("availability-probe", base + ["--prompt-file", pf], env, cwd, reg=reg, plan_dir=t), ("usage",))
         # independent kinds: explicit inputs (D6) · E8 inputs need --experimental · order kept
         ir = ["--diff", pf, "--arm", "a", "--run-id", "r", "--out-dir", os.path.join(t, "od")]
         expect("independent unknown input", lambda: resolve("independent-review", ir + ["--bogus", "x"], env, cwd, reg=reg), ("usage",))
@@ -1315,7 +1298,7 @@ def self_test():
         expect("E8 --timeout without --experimental", lambda: resolve("independent-review", ir + ["--timeout", "60"], env, cwd, reg=reg), ("usage",))
         expect("E8 with --experimental, order kept", lambda: resolve("independent-review", ["--deny", cwd] + ir + ["--timeout", "60", "--experimental"], env, cwd, reg=reg),
                ("ok", lambda p: p["argv"] == ["review", "--deny", cwd] + ir + ["--timeout", "60"]))
-        expect("--experimental alone on stable independent", lambda: resolve("independent-review", ir + ["--experimental"], env, cwd, reg=reg), ("usage",))
+        expect("--experimental alone on an independent kind", lambda: resolve("independent-review", ir + ["--experimental"], env, cwd, reg=reg), ("usage",))
         expect("repeatable --deny", lambda: resolve("independent-review", ir + ["--deny", cwd, "--deny", t], env, cwd, reg=reg), ("ok", lambda p: p["argv"].count("--deny") == 2))
         # F-646 — peer-independent-review: the gate's inputs never reach the launcher · the folder is denied once · tier 0-3 · a folder only
         pir = ["--evidence-root", ev, "--tier", "2", "--diff", pf, "--requirement", pf, "--deny", ev, "--arm", "a", "--run-id", "r", "--out-dir", os.path.join(t, "od")]
@@ -1408,10 +1391,6 @@ def self_test():
         expect("policy review", lambda: launcher_policy("independent-review", reg=reg),
                ("ok", lambda d: d["ROLE"] == "reviewer" and d["SPAWN_LINE"] == NO_SPAWN_LINE and d["SCHEMA"].endswith("gpt_independent_review_schema.json")))
         expect("policy wrapper kind", lambda: launcher_policy("verify", reg=reg), ("usage",))
-        # an experimental kind (none in the registry today) runs only with --experimental — judged on a copy of the registry
-        xreg = dict(reg, kinds=dict(reg["kinds"], plan=dict(reg["kinds"]["plan"], status="experimental", evidence=["E1"])))
-        expect("experimental kind without the flag", lambda: resolve("plan", base + ["--prompt-file", pf], env, cwd, reg=xreg), ("usage", lambda m: "is experimental" in m))
-        expect("experimental kind with the flag", lambda: resolve("plan", base + ["--prompt-file", pf, "--experimental"], env, cwd, reg=xreg), ("ok",))
         # canonical order and registry-owned flags
         expect("check fixed args", lambda: resolve("check", base, env, cwd, reg=reg)["argv"],
                ("ok", lambda a: a[5:] == ["--uncommitted", "--ephemeral", "--gpt-skill", "reviewer"]))
@@ -1444,7 +1423,7 @@ def self_test():
         expect("input not of kind", lambda: resolve("check", base + ["--base", "main"], env, cwd, reg=reg), ("usage",))
         expect("two scopes", lambda: resolve("review", base + ["--base", "main", "--uncommitted"], env, cwd, reg=reg), ("usage",))
         expect("repeated flag", lambda: resolve("verify", base + ["--prompt-file", pf, "--prompt-file", pf], env, cwd, reg=reg), ("usage",))
-        expect("--experimental on stable", lambda: resolve("verify", base + ["--prompt-file", pf, "--experimental"], env, cwd, reg=reg), ("usage",))
+        expect("--experimental on a wrapper kind", lambda: resolve("verify", base + ["--prompt-file", pf, "--experimental"], env, cwd, reg=reg), ("usage",))
         # registry damage -> 11
         bad = os.path.join(t, "bad.json"); open(bad, "w").write("{not json")
         expect("broken registry", lambda: load(bad), ("broken",))
@@ -1526,14 +1505,12 @@ def self_test():
                ("profile in fixed_args (XE-10)", mut("review", fixed_args=["-p", "fast"]), "fixed_args"),
                ("review mode with injected role", mut("review", skill_delivery="inject"), "implicit"),
                ("verify kind on the launcher (XE-11)", mut("verify", launcher="independent", mode="review", skill_delivery="iso-copy"), "XE-11"),
-               ("experimental kind with a default-flow caller", mut("review", status="experimental", evidence=["E1"]), "experimental"),
-               ("experimental kind without evidence", mut("plan", status="experimental", evidence=[]), "experimental"),
                ("independent passthrough (D6)", mut("independent-review", inputs={"passthrough": True}), "passthrough"),
                ("resume kind marked fresh", mut("final-deep", independence="plain"), "resumes-session"),
                ("missing role skill", mut("verify", role="no-such-role"), "role skill"),
                ("core kind removed", {"kinds": {k: x for k, x in reg["kinds"].items() if k != "drift"}}, "core kind missing"),
                ("recipe without the kind's gate call", mut("drift", recipe="CLAUDE.md"), "recipe"),
-               ("stable kind without a recipe", mut("drift", recipe=None), "recipe")]
+               ("kind without a recipe", mut("drift", recipe=None), "recipe")]
         for label, r, needle in neg:
             expect(f"lint negative: {label}", lambda r=r: lint(r), ("ok", lambda v, needle=needle: any(needle in x for x in v)))
         pin_root = os.path.join(t, "pinroot")
@@ -1855,7 +1832,7 @@ def main(argv):
         d, kind, tokens = argv[2], argv[3], argv[4:]
         plan = {}
         try:
-            plan = resolve(kind, tokens)
+            plan = resolve(kind, tokens, plan_dir=d)
         except Usage as e:
             write_plan(d, _partial(kind, tokens), f"GPT-CALL-USAGE(10): {e}")
             print(f"GPT-CALL-USAGE(10): {e}", file=sys.stderr)

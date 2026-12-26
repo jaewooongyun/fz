@@ -233,7 +233,7 @@ def gate_calls(body, fn):
 def other_kind(role):
     """같은 입력(cd · out · prompt-file)을 받는 다른 역할의 주입 kind — 잘못된 경로 변이용."""
     for n, k in KINDS.items():
-        if k.get("status") == "stable" and k.get("skill_delivery") == "inject" and k.get("role") != role \
+        if k.get("skill_delivery") == "inject" and k.get("role") != role \
                 and (k.get("inputs") or {}).get("required") == ["cd", "out", "prompt-file"]:
             return n
     raise Setup("레지스트리에 다른 역할의 주입 kind 가 없다 — 잘못된 경로 변이를 만들 수 없다")
