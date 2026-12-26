@@ -140,8 +140,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.71.0
+## What's New — v0.71.1
 
-커밋, 태그, 릴리스를 한 번에 부탁하면 프로젝트의 릴리스 절차를 따라 발행까지 이어진다. Phase 4 에서 고른 선택지에 커밋이나 push 가 적혀 있으면 다시 묻지 않고, 적히지 않은 것은 전처럼 묻는다. 짧은 요청이라고 되묻지 않으며, 뜻이 갈리거나 대상이 없을 때만 묻는다. 피어 리뷰는 코멘트를 쓰기 직전에 쌓인 리뷰 지식을 읽고, 열지 못한 파일을 로컬 리포트에 남긴다.
+쓰이지 않는 기능과 도구를 걷어 냈다. 스킬 `fz-recording` · `fz-new-file` 과 하위 플러그인 `fz-compact` 가 없어졌고, `fz-compact` 를 설치했다면 직접 지워야 한다. 작업 중 점검은 바뀐 파일과 이어진 시험만 고르고, GPT 가용성 확인은 `--cd` 하나로 부른다. 검증 단계와 피어 리뷰 지식은 줄이지 않았다.
 
-→ [릴리즈 노트](docs/releases/v0.71.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.71.1.md) · [CHANGELOG](CHANGELOG.md)
