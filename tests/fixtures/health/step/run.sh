@@ -9,9 +9,9 @@
 #          tests/fixtures/zzstep/other/run.sh — 무관 러너(골라지면 안 된다) · 돌면 사본 밖 표지 파일을 만든다
 #   스크립트 scripts/zz_step_probe.py          — 바꾼 스크립트 · `--self-test` 가 FAIL exit 1
 #          단일 출처 검사기(scripts/ · 이름은 아래에서 나눠 적는다) — 정적 행 스텁 · 위반 exit 1(self-test 는 통과)
-#          scripts/zz_deep{lib,mid,top}.py      — 간접 사슬(lib ← mid ← top)
+#          scripts/zz_deep{lib,mid,top}.py      — 간접 사슬(lib ← mid ← top) · 끝을 부르는 러너 zzstep/deep
 # 무거운 실행 두 번(같은 사본 · 같은 심기): 전체 1 · --step 1 — 정적 행 이름 집합 대조 · 세 주입 실패가 각각 ⛔ 행 · 무관 러너 표지
-#   (전체 실행에서는 만들어져야 한다 — 대조군). 가벼운 실행 셋: 갈음 0 · 간접 사슬 · 이동 --select-only(선택 블록에서 끝난다).
+#   (전체 실행에서는 만들어져야 한다 — 대조군). 가벼운 실행 넷: 고를 시험 0 · 섞인 변경의 고를 시험 0 · 간접 사슬 · 이동(뒤 둘은 --select-only — 선택 블록에서 끝난다).
 # exit: 0 전건 통과 · 1 셀 FAIL · 2 중첩 실행(UNRUN) · 3 준비 실패
 # ⛔ 중첩 가드: 사본 health-check 가 이 러너를 다시 부르면 UNRUN exit 2(사본의 러너는 지우지만 가드도 둔다 — 지우기가 빠지면
 #    사본이 사본을 부른다). 이 러너는 health-check.sh 를 적어 --step 이 허브 변경에 이 러너를 고른다.
@@ -53,6 +53,7 @@ probe = (   # 심을 코드 문자열 — 따옴표로 시작하는 줄이라 �
 stub = (
     "import sys\nif '--self-test' in sys.argv:\n    print('self-test planted-stub'); sys.exit(0)\n"
     "print('VIOLATION zz-step-planted-static'); sys.exit(1)\n")
+put("tests/fixtures/zzstep/deep/run.sh", "#!/bin/bash\npython3 \"$R/scripts/zz_deeptop.py\"\n")
 put("scripts/zz_step_probe.py", probe)
 # 스크립트 이름은 나눠 적는다 — 이 러너는 그 파일을 스텁으로 덮어써 실제 내용에 기대지 않는다. 이름을 그대로 적으면 선택기가
 #   그 파일이 읽는 스킬 문서 글롭을 이 러너의 의존으로 읽어 문서 한 줄 변경에도 이 러너를 고른다(F-1101)
@@ -71,7 +72,8 @@ rm -f "$X/other-ran"
 run --step --changed scripts/zz_step_probe.py --changed tests/fixtures/zzstep/fail/run.sh > "$X/step.out"; step_rc=$?
 [ -f "$X/other-ran" ]; other_step=$?
 run --step --changed hooks/zz-zero-probe.sh > "$X/zero.out"; zero_rc=$?
-run --step --changed scripts/zz_deeplib.py --changed tests/x.txt > "$X/deep.out"; deep_rc=$?
+run --step --select-only --changed scripts/zz_deeplib.py > "$X/deep.out"; deep_rc=$?
+run --step --changed scripts/zz_step_probe.py --changed schemas/zz.json > "$X/mixed.out"; mixed_rc=$?
 printf 'R100\tscripts/zz_deeplib.py\tscripts/zz_deeplib2.py\n' > "$X/move.txt"
 run --step --select-only --changed-from "$X/move.txt" > "$X/move.out"; move_rc=$?
 # F-1067 — 실패 상세가 범주의 항목을 전부 싣는가: 같은 범주(cited-selftest-count)에 낡은 수 세 곳을 심고 선검사를 돈다
@@ -88,11 +90,11 @@ for rel, pat in (("docs/completion-gates.md", r"gate_stop_hook\.py --self-test\s
 PY
 run --preflight > "$X/fresh.out"; fresh_rc=$?
 
-python3 - "$X" "$full_rc" "$step_rc" "$other_full" "$other_step" "$zero_rc" "$deep_rc" "$move_rc" "$fresh_rc" "$C" <<'PY'
+python3 - "$X" "$full_rc" "$step_rc" "$other_full" "$other_step" "$zero_rc" "$deep_rc" "$move_rc" "$fresh_rc" "$mixed_rc" "$C" <<'PY'
 import pathlib, re, subprocess, sys
 X = pathlib.Path(sys.argv[1])
-full_rc, step_rc, other_full, other_step, zero_rc, deep_rc, move_rc, fresh_rc = map(int, sys.argv[2:10])
-out = {k: (X / f"{k}.out").read_text(encoding="utf-8", errors="replace") for k in ("full", "step", "zero", "deep", "move", "fresh")}
+full_rc, step_rc, other_full, other_step, zero_rc, deep_rc, move_rc, fresh_rc, mixed_rc = map(int, sys.argv[2:11])
+out = {k: (X / f"{k}.out").read_text(encoding="utf-8", errors="replace") for k in ("full", "step", "zero", "deep", "mixed", "move", "fresh")}
 TABLE = re.compile(r"^검사\s+exit\s+비고", re.M)   # 표 머리 — 있으면 검사를 돌렸다
 ROW = re.compile(r"^(✅|⛔|⏸) (.+?)\s+(-?\d+|UNRUN)(?:\s|$)", re.M)
 rows = {k: {m.group(2): m.group(1) for m in ROW.finditer(out[k])} for k in ("full", "step")}
@@ -126,7 +128,7 @@ cell("f1059-step-not-selected-not-run", other_full == 0 and other_step != 0,
 RECORDER = (   # 심을 기록기 — 따옴표로 시작하는 줄이라 배선 대조가 이 러너의 플래그로 읽지 않는다
     "import pathlib, sys\na = sys.argv\nif '--record-pass' in a:\n"
     "    pathlib.Path(a[a.index('--record-pass') + 1], 'RECORDED').write_text(a[a.index('--via') + 1] if '--via' in a else '')\n")
-fn = re.search(r"^report_and_exit\(\) \{.*?^\}", (pathlib.Path(sys.argv[10]) / "scripts/health-check.sh").read_text(encoding="utf-8"), re.S | re.M)
+fn = re.search(r"^report_and_exit\(\) \{.*?^\}", (pathlib.Path(sys.argv[11]) / "scripts/health-check.sh").read_text(encoding="utf-8"), re.S | re.M)
 def recorded(narrow):
     fake = X / f"rae{narrow}"
     (fake / "scripts").mkdir(parents=True)
@@ -139,12 +141,15 @@ marker = "⛔ Step 경계(--step) — 회귀 오라클을 러너 1개 · 바꾼 
 narrow_rec, control_rec = recorded(1), recorded(0)
 cell("f1059-step-no-pass-receipt", fn is not None and marker in out["step"].splitlines() and not narrow_rec and control_rec,
      f"함수 {'있음' if fn else '없음'} · 표지 {'있음' if marker in out['step'] else '없음'} · 좁힘 기록 {narrow_rec} · 대조 기록 {control_rec}")
-zl = "HEALTH-SELECT full 갈음 0 — 전체 실행 필요"
+zl = "HEALTH-SELECT full 좁힘 불가 — 고를 시험 0: hooks/zz-zero-probe.sh · 전체 실행 필요"
 cell("f1059-step-zero-exit2", zero_rc == 2 and zl in out["zero"].splitlines() and not TABLE.search(out["zero"]),
      f"rc {zero_rc} · 줄 {'있음' if zl in out['zero'] else '없음'}")
-dl = "HEALTH-SELECT full 좁힘 불가 — 간접 사슬 미해소 zz_deeplib.py<-zz_deepmid.py<-zz_deeptop.py · 전체 실행 필요"
-cell("f1059-step-indirect-exit2", deep_rc == 2 and dl in out["deep"].splitlines() and not TABLE.search(out["deep"]),
+dl = "HEALTH-SELECT step-run=tests/fixtures/zzstep/deep/run.sh"
+cell("f1101-step-indirect-chain-followed", deep_rc == 0 and dl in out["deep"].splitlines() and "전체 실행 필요" not in out["deep"],
      f"rc {deep_rc} · 줄 {'있음' if dl in out['deep'] else '없음'}")
+ml = "HEALTH-SELECT full 좁힘 불가 — 고를 시험 0: schemas/zz.json · 전체 실행 필요"
+cell("f1357-step-mixed-zero-exit2", mixed_rc == 2 and ml in out["mixed"].splitlines() and not TABLE.search(out["mixed"]),
+     f"rc {mixed_rc} · 줄 {'있음' if ml in out['mixed'] else '없음'}")
 msel = [ln for ln in out["move"].splitlines() if ln.startswith("HEALTH-SELECT ")]
 cell("f1059-step-move-select-only-full",
      move_rc == 0 and msel[:1] == ["HEALTH-SELECT mode=full reason=move-or-delete:R:scripts/zz_deeplib.py"]
@@ -154,6 +159,6 @@ want = ("docs/completion-gates.md:", "modules/gates.md:", "examples/hooks.json.e
 # 사본은 러너를 지워 미실행 범주가 함께 나온다 — 선검사가 통과하지 않았는지(비0)와 상세 내용만 본다
 cell("f1067-fresh-detail-all-items", fresh_rc != 0 and "■ cited-selftest-count (3건)" in det and all(w in det for w in want),
      f"rc {fresh_rc} · 상세에 {[w for w in want if w in det]}")
-print(f"step: {'PASS' if not fails else 'FAIL'} ({10 - fails}/10)")
+print(f"step: {'PASS' if not fails else 'FAIL'} ({11 - fails}/11)")
 sys.exit(1 if fails else 0)
 PY

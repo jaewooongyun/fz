@@ -25,7 +25,7 @@
 #   --select-only      : 선택 결과(HEALTH-SELECT 줄)만 출력하고 exit 0 — 검사를 돌리지 않는다
 #   --step             : Step 경계(F-1059) — --changed · --changed-from 과 함께. 선택기가 subset 이면 그대로, full(이동 · 삭제 제외)이면 전체 경로의
 #                        정적 행을 그대로 돌고 회귀 오라클만 선택 러너(바꾼 파일 이름을 적은 러너 · 바꾼 러너 · @content-inputs 표지 golden)와
-#                        바꾼 스크립트 self-test 로 좁힌다. 좁힐 것이 0 이거나 간접 사슬 미해소면 그 줄을 내고 exit 2(전체 실행 필요).
+#                        바꾼 스크립트 self-test 로 좁힌다. 고를 시험이 0인 파일이 있으면 그 이름을 대고 exit 2(전체 실행 필요).
 #                        좁힌 실행은 통과 기록을 남기지 않는다 — 출하 게이트가 아니다
 #   시작 알림(막지 않는다) : 러너를 도는 실행은 다른 러너 · 게이트가 돌고 있으면 `HEALTH-OVERLAP` 줄을, 전체 실행(인자 없음 · --ship)은 작업 트리가
 #                        더러우면 `HEALTH-PASS-NOTE` 줄을 표보다 먼저 낸다. 결과 표 바로 뒤 `HEALTH-ROWS rows= pass= other=` 가 표 행 수다
@@ -716,7 +716,7 @@ if [ "$SELECT" -eq 1 ]; then
         STEP_SELFTESTS+=("$r") ;;
       "HEALTH-SELECT step-static=lint_doc_freshness.py --contracts-only") STEP_STATIC=1 ;;   # 좁힌 실행의 정적 행 '출처 최신성' 이 이 검사를 돈다(F-1199)
       "HEALTH-SELECT step-static="*) echo "⛔ 선택기 출력 계약 위반 — 모르는 step 정적 검사: ${c#HEALTH-SELECT step-static=}" >&2; exit 2 ;;
-      "HEALTH-SELECT full 갈음 0 — 전체 실행 필요"|"HEALTH-SELECT full 좁힘 불가 — "*" · 전체 실행 필요") STEP_STOP="$c" ;;
+      "HEALTH-SELECT full 좁힘 불가 — "*" · 전체 실행 필요") STEP_STOP="$c" ;;
     esac
   done < <(printf '%s\n' "$SEL_OUT")
   STEP_N=$(( ${#STEP_RUNNERS[@]} + ${#STEP_SELFTESTS[@]} + STEP_STATIC ))
@@ -1098,7 +1098,7 @@ record3 "범위 census self-test" "$SCN_CODE" "$SCN" \
 # ── 4.10 baseline 기준점 (B15) ────────────────────────────────
 # ⛔ self-test 만 돌린다. `--verify` 를 여기 넣으면 **트리를 고칠 때마다 빨개진다** —
 #    baseline 은 "바뀌면 안 되는 것" 이 아니라 "무엇과 비교하는지" 의 기준점이다
-#    (§3 freshness·§4.8 부하추세와 같은 클래스). 실제 대조는 감량·측정 작업이 명시적으로 부른다.
+#    (§3 freshness·§4.8 부하추세와 같은 클래스). 저장소에 둔 기준 파일은 없다 — A/B 도구가 이 파일의 트리 해시 함수를 쓴다.
 FB="$(cd "$ROOT" && python3 scripts/freeze_baseline.py --self-test 2>&1)"; FB_CODE=$?
 record3 "baseline 동결기 self-test" "$FB_CODE" "$FB" \
   "$(printf '%s\n' "$FB" | grep -E '^self-test' | tail -1)" \
@@ -1147,8 +1147,8 @@ else
 fi
 
 # ── 4.8i 하네스 계측기 self-test (H0) ─────────────────────────────
-# ⛔ 모집단 대조기 · 런타임 로드 계측기는 원장과 트랜스크립트를 인자로 받는다 — 여기서는 검사기만 본다(원장 대조는 계획 단계 몫).
-HM_OUT="$( (python3 "$ROOT/scripts/harness_census.py" --self-test) 2>&1)"; HM_CODE=$?
+# ⛔ 모집단 대조기는 원장을 인자로 받는다 — 여기서는 검사기만 본다(원장 대조는 계획 단계 몫).
+HM_OUT="$(python3 "$ROOT/scripts/harness_census.py" --self-test 2>&1)"; HM_CODE=$?
 record3 "하네스 계측기 self-test" "$HM_CODE" "$HM_OUT" \
   "$(printf '%s\n' "$HM_OUT" | grep -E 'self-test: PASS' | tr '\n' ' ')" \
   "⛔ $(viol "$HM_OUT" "$CELL_FAIL" 2)"
