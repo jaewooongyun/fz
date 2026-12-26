@@ -2394,7 +2394,7 @@ def _rollout_records(raw: bytes, reason: str) -> list:
 
 def _model_items(typ: str, p: dict) -> list:
     """기록 하나 → 모델로 가는 항목 [("input" | "output", 값)]. 입력 = response_item message 의 INPUT_ROLES 역할 · 하위 에이전트가 낸
-    agent_message(author 가 ROOT_AGENT 가 아닌 것 — 주 모델 문맥에 들어간다 · gpt-exec.sh calls_row · gpt_independent.sh 감사의 자식 결과
+    agent_message(author 가 ROOT_AGENT 가 아닌 것 — 주 모델 문맥에 들어간다 · gpt-exec.sh calls_row 의 자식 결과
     꼴 · author 가 없으면 입력으로 센다) · INPUT_RECORDS 기록(additional_tools · world_state — host_skills 본문 포함) 통째 · 다른 기록
     (session_meta · turn_context 등)은 그 이름 칸과 host_skills 칸만. 출력 = response_item 의 `*_output`(이번 턴 도구 출력). assistant
     메시지 · reasoning · 도구 호출 인자 · 주 세션이 낸 agent_message 는 모델이 낸 것이라 세지 않는다 · event_msg 는 화면 사건(메시지 ·

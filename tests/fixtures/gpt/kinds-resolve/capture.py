@@ -25,7 +25,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 R = os.path.realpath(os.path.join(HERE, "..", "..", "..", ".."))
-# A runner that sourced the shared shim helper (tests/fixtures/gpt/_shim/shim_env.sh — frames · plan-wiring parallel-arms) exports SHIM_BIN ·
+# A runner that sourced the shared shim helper (tests/fixtures/gpt/_shim/shim_env.sh — launcher-audit · plan-wiring parallel-arms) exports SHIM_BIN ·
 # SHIM_ENV_HELPER · SHIM_ENV_FILE. With all three (HELPER mode) Env runs that shim copy (outside home — the wrapper's cli-probe refuses a CLI
 # under home), gives the wrapper a CLI home and hands each run's FZ_SHIM_* to the shim through the copy's directive file (the wrapper starts
 # the CLI under env -i, so env never reaches it). Without them: the in-repo shim via env, as before (kinds-resolve runner).

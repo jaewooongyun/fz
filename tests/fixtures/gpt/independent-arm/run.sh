@@ -93,9 +93,8 @@ meta = {"id": "00000000-0000-7000-8000-000000000002", "parent_thread_id": sid, "
 rows = [{"type": "session_meta", "payload": meta},
         {"type": "turn_context", "payload": {"cwd": "@CWD@", "permission_profile": {"type": "managed", "file_system": {"type": "restricted", "entries": ents}, "network": {"enabled": False}}}}]
 for c in cmds:
-    if c == "SPAWN" or c.startswith("SPAWN:"):
-        args = json.dumps({"agent_type": c.split(":", 1)[1]}) if ":" in c else "{}"
-        rows.append({"type": "response_item", "payload": {"type": "function_call", "name": "spawn_agent", "arguments": args}})
+    if c == "SPAWN":
+        rows.append({"type": "response_item", "payload": {"type": "function_call", "name": "spawn_agent", "arguments": "{}"}})
     elif c.startswith("RAWINPUT:"):   # input 그대로 — 실제 rollout 은 JS 프로그램이라 작은따옴표 문자열도 온다
         rows.append({"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": c[len("RAWINPUT:"):]}})
     else:

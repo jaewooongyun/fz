@@ -25,9 +25,9 @@ usage:
                                            exit 0 · 10 not bound / slots fail · 11 unreadable / checker could not judge
                                            · a refusal overwrites S.audit.json with a failed audit (S = the launcher's OUT stem)
   gpt_kinds.py skill-path ROLE             Tier 1 -> 2a -> 2b role SKILL.md path for the caller's cwd / env ('' if none)
-  gpt_kinds.py launcher-policy KIND [--frame NAME]
+  gpt_kinds.py launcher-policy KIND
                                            the launcher's policy for an independent kind (R-06 · SC-2): ROLE · SCHEMA ·
-                                           SPAWN_LINE · FRAME as KEY=VALUE lines. The launcher asks this itself, so a gate
+                                           SPAWN_LINE as KEY=VALUE lines. The launcher asks this itself, so a gate
                                            call and a direct launcher call get the same answer and the argv stays as given
   gpt_kinds.py lint [--root DIR]           registry invariants + role-file model/effort pins (DIR = another plugin tree)
   gpt_kinds.py lint --consumers [--allowed-tools] [--root DIR] [--only FILE...]
@@ -88,13 +88,9 @@ def fixed_ok(kind):
 LAUNCHERS = {"wrapper": ("gpt-exec.sh", ("review", "exec", "resume")), "independent": ("gpt_independent.sh", ("plan", "review"))}
 DELIVERY = {None, "implicit", "inject", "path", "iso-copy"}
 INDEPENDENCE = {"plain", "resumes-session", "isolated-fresh"}
-SPAWN = {"inherit-audited", "forbid-prompt"}
 STATUS = {"stable", "experimental"}
-# The launcher's no-spawn sentence comes from the kind's registry spawn value (SC-2) — the text lives here, keyed by
-# that value, so the launcher holds no policy of its own. ⛔ forbid-prompt is byte-for-byte the S0 default prompt line.
-SPAWN_LINES = {
-    "forbid-prompt": "하위 에이전트를 만들지 않는다.",
-}
+# The launcher's no-spawn sentence (SC-2) — the text lives here, so the launcher holds no policy of its own. ⛔ Byte-for-byte the S0 default prompt line.
+NO_SPAWN_LINE = "하위 에이전트를 만들지 않는다."
 INDEP_KEYS = {"required", "optional", "repeatable", "flags", "experimental_only"}
 # Gate pre-checks of an independent kind (F-646 · registry `pre_check`): the check's inputs are the gate's — resolve takes them out of the
 # launcher argv and hands them to the gate in meta (EVIDENCE_*). evidence-slots = peer-independent-review: before the adapter, the gate binds
@@ -322,20 +318,6 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None):
         to = out + ".fallback-prompt.txt"           # Tier 3 — bundle missing: the kind's fallback instruction goes first
         plan["compose"] = {"to": to, "parts": [{"text": k["fallback_prompt"]}, {"file": prompt}]}
         prompt = to
-    if k.get("frame"):                              # experimental frame kinds: the frame goes in front of the caller's prompt
-        fpath = os.path.join(root, k["frame"])
-        if not os.path.isfile(fpath):
-            raise Broken(f"kind {kind}: frame missing: {fpath}")
-        stem = os.path.splitext(os.path.basename(k["frame"]))[0]
-        if os.path.basename(os.path.dirname(os.path.abspath(out))) != stem:
-            raise Usage(f"kind {kind}: --out must sit in its own '{stem}/' folder — one frame per folder, "
-                        "so a run never shares a folder with a sibling frame's logs (XE-24)")
-        head = [{"file": fpath}, {"text": "\n"}]
-        if plan["compose"]:
-            plan["compose"]["parts"] = head + plan["compose"]["parts"]
-        else:
-            plan["compose"] = {"to": out + ".frame-prompt.txt", "parts": head + [{"file": prompt}]}
-            prompt = out + ".frame-prompt.txt"
 
     argv = [k["mode"], "--cd", got["cd"], "--out", out]
     for s in SCOPES:
@@ -582,28 +564,16 @@ def _evidence_check(root, tier, diff, env=None):
     return 11
 
 
-def launcher_policy(kind, frame=None, root=ROOT, reg=None):
-    """The launcher's policy for an independent kind (R-06 · SC-2) -> {ROLE, SCHEMA, SPAWN_LINE, FRAME}."""
+def launcher_policy(kind, root=ROOT, reg=None):
+    """The launcher's policy for an independent kind (R-06 · SC-2) -> {ROLE, SCHEMA, SPAWN_LINE}."""
     reg = load(os.path.join(root, "scripts", "gpt-kinds.json")) if reg is None else reg
     k = reg["kinds"].get(kind)
     if not isinstance(k, dict) or k.get("launcher") != "independent":
         raise Usage(f"{kind!r} is not an independent kind")
-    spawn = k.get("spawn")
-    if spawn not in SPAWN_LINES:
-        raise Broken(f"kind {kind}: spawn {spawn!r} has no launcher sentence")
     schema = os.path.join(root, k.get("schema") or "")
     if not k.get("schema") or not os.path.isfile(schema):
         raise Broken(f"kind {kind}: schema missing: {schema}")
-    fpath = ""
-    if frame is not None:
-        rel = f"templates/gpt-frames/{frame}-{k['mode']}.md"
-        known = {x.get("frame") for x in reg["kinds"].values() if x.get("status") == "experimental"}
-        if k["mode"] != "review" or not re.fullmatch(r"[a-z][a-z0-9-]*", frame) or rel not in known:
-            raise Usage(f"--frame {frame!r}: not a registered {k['mode']} frame (registry experimental kinds name the frames)")
-        fpath = os.path.join(root, rel)
-        if not os.path.isfile(fpath):
-            raise Broken(f"frame missing: {fpath}")
-    return {"ROLE": k.get("role") or "", "SCHEMA": schema, "SPAWN_LINE": SPAWN_LINES[spawn], "FRAME": fpath}
+    return {"ROLE": k.get("role") or "", "SCHEMA": schema, "SPAWN_LINE": NO_SPAWN_LINE}
 
 
 def _status_gate(kind, k, experimental):
@@ -698,14 +668,10 @@ def lint(reg=None, root=ROOT):
             v.append(f"{name}: role skill gpt-skills/fz-{k.get('role')}/SKILL.md missing")
         if k.get("schema") and not os.path.isfile(os.path.join(root, k["schema"])):
             v.append(f"{name}: schema {k['schema']} missing")
-        if k.get("frame") and not os.path.isfile(os.path.join(root, k["frame"])):
-            v.append(f"{name}: frame {k['frame']} missing")
         if k.get("independence") not in INDEPENDENCE:
             v.append(f"{name}: independence {k.get('independence')!r}")
         if k.get("mode") == "resume" and k.get("independence") != "resumes-session":
             v.append(f"{name}: a resume kind continues a session — independence must be resumes-session")
-        if k.get("spawn") not in SPAWN:
-            v.append(f"{name}: spawn {k.get('spawn')!r}")
         if k.get("status") not in STATUS:
             v.append(f"{name}: status {k.get('status')!r}")
         if k.get("status") == "experimental" and (not k.get("evidence") or k.get("callers")):
@@ -722,8 +688,6 @@ def lint(reg=None, root=ROOT):
                 v.append(f"{name}: continues {k['resumes']}, which is --ephemeral — the resume would find no session (XE-09)")
         if lau == "wrapper" and k.get("mode") == "review" and k.get("role") and k.get("skill_delivery") != "implicit":
             v.append(f"{name}: review mode takes no prompt — its role is implicit (CLI choice), not {k.get('skill_delivery')!r}")
-        if lau == "independent" and k.get("frame") and k.get("mode") != "review":
-            v.append(f"{name}: a launcher frame runs on review only — plan inputs hit the launcher's artifact guard (XE-11)")
         if lau == "independent" and name.startswith("verify"):
             v.append(f"{name}: plan verification cannot be an isolated first pass — its inputs are Claude artifacts (XE-11)")
         if lau == "independent":
@@ -735,8 +699,6 @@ def lint(reg=None, root=ROOT):
                 v.append(f"{name}: repeatable / flags must be listed inputs")
             if set(ins.get("experimental_only") or []) & alln:
                 v.append(f"{name}: an E8 input cannot also be a normal input")
-            if k.get("spawn") and k.get("spawn") not in SPAWN_LINES:
-                v.append(f"{name}: spawn {k.get('spawn')!r} has no launcher sentence")
             if k.get("pre_check") and not set(PRE_CHECKS.get(k["pre_check"]) or ["?"]) <= set(ins.get("required") or []):
                 v.append(f"{name}: pre_check {k['pre_check']!r} needs its inputs {list(PRE_CHECKS.get(k['pre_check']) or [])} as required inputs (F-646)")
         elif k.get("pre_check"):
@@ -1103,8 +1065,8 @@ def render(reg, root=ROOT):
     stable = [n for n, k in kinds.items() if k.get("status") == "stable"]
     exp = [n for n, k in kinds.items() if k.get("status") == "experimental"]
     core = [n for n in stable if kinds[n].get("tier") == "core"]
-    out = {"count": [f"> 호출 kind {len(stable)}개 = core {len(core)} · 보조 {len(stable) - len(core)} — 실험 {len(exp)}개({', '.join(exp)})는 "
-                     "`--experimental` 로만 돈다(기본 흐름에 없다). 정본 `scripts/gpt-kinds.json` · 호출 `scripts/gpt-call.sh <kind>`"]}
+    out = {"count": [f"> 호출 kind {len(stable)}개 = core {len(core)} · 보조 {len(stable) - len(core)}"
+                     + (f" — 실험 {len(exp)}개({', '.join(exp)})는 `--experimental` 로만 돈다(기본 흐름에 없다)" if exp else "") + ". 정본 `scripts/gpt-kinds.json` · 호출 `scripts/gpt-call.sh <kind>`"]}
     roles = {}
     for n in stable:
         r = kinds[n].get("role")
@@ -1328,9 +1290,6 @@ def self_test():
             toks = []
             for r in k["inputs"]["required"]:
                 v = sample.get(r)
-                if r == "out" and k.get("frame"):
-                    v = os.path.join(t, os.path.splitext(os.path.basename(k["frame"]))[0], "o.txt")
-                    os.makedirs(os.path.dirname(v), exist_ok=True)
                 toks += ["--base", "main"] if r == "scope" else [f"--{r}", v]
             if k["status"] == "experimental":
                 expect(f"experimental {name} without flag", lambda toks=toks, name=name: resolve(name, toks, env, cwd, reg=reg), ("usage",))
@@ -1354,12 +1313,10 @@ def self_test():
                    lambda key=key: resolve("independent-review", ir + [f"--{key}"], env, cwd, reg=dict(reg, removed_inputs={})), ("usage", lambda m: "is not an input of kind" in m))
         expect("independent missing required", lambda: resolve("independent-review", ir[2:], env, cwd, reg=reg), ("usage",))
         expect("E8 --timeout without --experimental", lambda: resolve("independent-review", ir + ["--timeout", "60"], env, cwd, reg=reg), ("usage",))
-        expect("E8 --frame without --experimental", lambda: resolve("independent-review", ir + ["--frame", "repro"], env, cwd, reg=reg), ("usage",))
         expect("E8 with --experimental, order kept", lambda: resolve("independent-review", ["--deny", cwd] + ir + ["--timeout", "60", "--experimental"], env, cwd, reg=reg),
                ("ok", lambda p: p["argv"] == ["review", "--deny", cwd] + ir + ["--timeout", "60"]))
         expect("--experimental alone on stable independent", lambda: resolve("independent-review", ir + ["--experimental"], env, cwd, reg=reg), ("usage",))
         expect("repeatable --deny", lambda: resolve("independent-review", ir + ["--deny", cwd, "--deny", t], env, cwd, reg=reg), ("ok", lambda p: p["argv"].count("--deny") == 2))
-        expect("plan has no --frame", lambda: resolve("independent-plan", ["--requirement", pf, "--arm", "a", "--run-id", "r", "--out-dir", t, "--frame", "repro", "--experimental"], env, cwd, reg=reg), ("usage",))
         # F-646 — peer-independent-review: the gate's inputs never reach the launcher · the folder is denied once · tier 0-3 · a folder only
         pir = ["--evidence-root", ev, "--tier", "2", "--diff", pf, "--requirement", pf, "--deny", ev, "--arm", "a", "--run-id", "r", "--out-dir", os.path.join(t, "od")]
         expect("r4-f646-gate-inputs-out-of-argv", lambda: resolve("peer-independent-review", pir, env, cwd, reg=reg),
@@ -1449,13 +1406,12 @@ def self_test():
         expect("f907-lint-cd-guard", lambda: lint(bad_guard), ("ok", lambda v: any("cd_guard" in x for x in v)))
         # launcher policy (R-06 · SC-2)
         expect("policy review", lambda: launcher_policy("independent-review", reg=reg),
-               ("ok", lambda d: d["ROLE"] == "reviewer" and d["SPAWN_LINE"] == SPAWN_LINES["forbid-prompt"] and d["SCHEMA"].endswith("gpt_independent_review_schema.json") and d["FRAME"] == ""))
-        expect("policy frame", lambda: launcher_policy("independent-review", frame="repro", reg=reg), ("ok", lambda d: d["FRAME"].endswith("templates/gpt-frames/repro-review.md")))
-        expect("policy falsify frame rolled back (E1)", lambda: launcher_policy("independent-review", frame="falsify", reg=reg), ("usage",))
-        expect("policy bad frame", lambda: launcher_policy("independent-review", frame="nope", reg=reg), ("usage",))
+               ("ok", lambda d: d["ROLE"] == "reviewer" and d["SPAWN_LINE"] == NO_SPAWN_LINE and d["SCHEMA"].endswith("gpt_independent_review_schema.json")))
         expect("policy wrapper kind", lambda: launcher_policy("verify", reg=reg), ("usage",))
-        # frame kinds: own folder, frame first
-        expect("frame kind outside its folder", lambda: resolve("review-repro", base + ["--prompt-file", pf, "--experimental"], env, cwd, reg=reg), ("usage",))
+        # an experimental kind (none in the registry today) runs only with --experimental — judged on a copy of the registry
+        xreg = dict(reg, kinds=dict(reg["kinds"], plan=dict(reg["kinds"]["plan"], status="experimental", evidence=["E1"])))
+        expect("experimental kind without the flag", lambda: resolve("plan", base + ["--prompt-file", pf], env, cwd, reg=xreg), ("usage", lambda m: "is experimental" in m))
+        expect("experimental kind with the flag", lambda: resolve("plan", base + ["--prompt-file", pf, "--experimental"], env, cwd, reg=xreg), ("ok",))
         # canonical order and registry-owned flags
         expect("check fixed args", lambda: resolve("check", base, env, cwd, reg=reg)["argv"],
                ("ok", lambda a: a[5:] == ["--uncommitted", "--ephemeral", "--gpt-skill", "reviewer"]))
@@ -1569,14 +1525,11 @@ def self_test():
                ("array-form pin in fixed_args (P-06)", mut("verify", fixed_args=["-c", "model=x"]), "fixed_args"),
                ("profile in fixed_args (XE-10)", mut("review", fixed_args=["-p", "fast"]), "fixed_args"),
                ("review mode with injected role", mut("review", skill_delivery="inject"), "implicit"),
-               ("launcher frame on plan (XE-11)", mut("independent-plan", frame="scripts/gpt-kinds.json"), "XE-11"),
                ("verify kind on the launcher (XE-11)", mut("verify", launcher="independent", mode="review", skill_delivery="iso-copy"), "XE-11"),
-               ("experimental kind with a default-flow caller", mut("review-repro", callers=["skills/fz-review/SKILL.md"]), "experimental"),
-               ("experimental kind without evidence", mut("review-repro", evidence=[]), "experimental"),
+               ("experimental kind with a default-flow caller", mut("review", status="experimental", evidence=["E1"]), "experimental"),
+               ("experimental kind without evidence", mut("plan", status="experimental", evidence=[]), "experimental"),
                ("independent passthrough (D6)", mut("independent-review", inputs={"passthrough": True}), "passthrough"),
-               ("spawn value without a sentence", mut("independent-review", spawn="inherit-audited"), "launcher sentence"),
                ("resume kind marked fresh", mut("final-deep", independence="plain"), "resumes-session"),
-               ("missing frame file", mut("review-repro", frame="templates/gpt-frames/nope.md"), "frame"),
                ("missing role skill", mut("verify", role="no-such-role"), "role skill"),
                ("core kind removed", {"kinds": {k: x for k, x in reg["kinds"].items() if k != "drift"}}, "core kind missing"),
                ("recipe without the kind's gate call", mut("drift", recipe="CLAUDE.md"), "recipe"),
@@ -1731,9 +1684,11 @@ def self_test():
 
         def run_main(args):
             buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
                 rc = main(args)
             return rc, buf.getvalue()
+        expect("launcher-policy: an extra argument is refused (exit 10)", lambda: run_main(["launcher-policy", "independent-review", "x"]),
+               ("ok", lambda r: r[0] == 10 and "unknown argument x" in r[1]))
         expect("kind-refs: lint --consumers fails on an unregistered kind (exit 11)", lambda: run_main(["lint", "--consumers", "--root", kr, "--only", "modules/k.md"]),
                ("ok", lambda r: r[0] == 11 and "LINT modules/k.md:2:" in r[1] and "FAIL (1)" in r[1] and "kind-refs=1" in r[1]))
         # a full run that reads no kind word measured nothing (a scope shrunk to zero stays green otherwise) — the tree has a bash
@@ -1813,22 +1768,18 @@ def main(argv):
     if argv[:1] == ["--self-test"]:
         return self_test()
     if argv[:1] == ["launcher-policy"] and len(argv) >= 2:
-        rest, fr = argv[2:], None
-        while rest:
-            if rest[0] == "--frame" and len(rest) >= 2:
-                fr, rest = rest[1], rest[2:]
-            else:
-                print(f"GPT-KINDS-USAGE(10): unknown argument {rest[0]}", file=sys.stderr)
-                return 10
+        if len(argv) > 2:
+            print(f"GPT-KINDS-USAGE(10): unknown argument {argv[2]}", file=sys.stderr)
+            return 10
         try:
-            pol = launcher_policy(argv[1], fr)
+            pol = launcher_policy(argv[1])
         except Usage as e:
             print(f"GPT-KINDS-USAGE(10): {e}", file=sys.stderr)
             return 10
         except Broken as e:
             print(f"GPT-KINDS-BROKEN(11): {e}", file=sys.stderr)
             return 11
-        for key in ("ROLE", "SCHEMA", "SPAWN_LINE", "FRAME"):
+        for key in ("ROLE", "SCHEMA", "SPAWN_LINE"):
             print(f"{key}={pol[key]}")
         return 0
     if argv[:1] == ["skill-path"] and len(argv) == 2:

@@ -15,10 +15,7 @@
 #                             --arm A --run-id ID --out-dir D [--timeout S] [--model M] [--effort E] [--keep-iso]
 #   gpt_independent.sh review --diff F [--pr-meta F] [--requirement F] [--rules-index F] [--base D] [--head D] [--snapshot D]...
 #                             [--repo D] [--deny D]... --arm A --run-id ID --out-dir D [--timeout S] [--model M] [--effort E] [--keep-iso]
-#                             [--frame NAME]
-#   --frame   review 전용 · 측정 전용(정문 경유는 --experimental — E8). 레지스트리 실험 kind 가 이름 붙인 frame 본문
-#             (templates/gpt-frames/NAME-review.md)을 기본 본문 **뒤에** 덧붙인다 — 기본 본문은 바이트 그대로다
-#   역할 · 스키마 · spawn 문장 · frame 은 이 런처가 정하지 않는다 — resolver(`gpt_kinds.py launcher-policy`)가 레지스트리에서 답한다(R-06).
+#   역할 · 스키마 · 하위 에이전트 금지 문장은 이 런처가 정하지 않는다 — resolver(`gpt_kinds.py launcher-policy`)가 답한다(R-06).
 #             정문 경유면 정문이 넘긴 kind 라벨(FZ_GPT_CALL_LABEL)로, 직접 호출이면 모드의 기본 kind 로 묻는다 — argv 는 그대로다
 #   gpt_independent.sh cleanup --iso D   --keep-iso 로 남긴 격리 폴더 · 그 상태 파일을 지운다(resume 교차 뒤 · iso 가 만든 폴더도 — gpt_iso.py cleanup:
 #             이름 fz-gpt-iso.XXXXXX · gpt-home/ · 부모가 지금 TMPDIR 일 때만). 부르지 못한 채 남은 폴더는 48시간 뒤 다음 격리 준비가 치운다
@@ -262,7 +259,7 @@ case "$MODE" in
   *) die 10 "mode 는 plan|review|cleanup|iso — 받은 값: '${MODE}'" ;;
 esac
 
-ARM="" RUN_ID="" OUT_DIR="" TIMEOUT=1800 REQ="" SC="" RULES="" DIFF="" META="" BASE_DIR="" HEAD_DIR="" REPO="" KEEP_ISO="" FRAME=""
+ARM="" RUN_ID="" OUT_DIR="" TIMEOUT=1800 REQ="" SC="" RULES="" DIFF="" META="" BASE_DIR="" HEAD_DIR="" REPO="" KEEP_ISO=""
 SNAPS=() DENIES=()
 CHOICE_ARGS=()   # --model · --effort — 주어진 것만 받은 그대로 래퍼에 넘긴다(기본값 없음 · 형식 검증은 래퍼)
 MODEL_FLAG="" EFFORT_FLAG="" MODEL_OFF=""   # GPT 미사용 판정용 — 플래그를 받았는가 · --model off 인가(아래 사전 게이트)
@@ -285,7 +282,6 @@ while [ $# -gt 0 ]; do
     --repo)            need $# "--repo";            REPO="$2"; shift 2 ;;
     --deny)            need $# "--deny";            DENIES+=("$2"); shift 2 ;;
     --keep-iso)        KEEP_ISO=1; shift ;;
-    --frame)           need $# "--frame";           FRAME="$2"; shift 2 ;;
     *) die 10 "알 수 없는 인자: $1" ;;
   esac
 done
@@ -302,28 +298,24 @@ else
   [ -n "$DIFF" ] || die 10 "review 는 --diff 필수"
   [ -z "$SC" ] || die 10 "review 는 --sprint-contract 를 받지 않는다"
 fi
-[ -z "$FRAME" ] || [ "$MODE" = "review" ] || die 10 "--frame 은 review 전용이다 — 계획 검증은 격리 첫 패스가 아니다(XE-11)"
-# ── 정책 — 역할 · 스키마 · spawn 문장 · frame 을 resolver 에게 묻는다(R-06 · SC-2). ⛔ 런처는 정책 값을 직접 갖지 않는다
+# ── 정책 — 역할 · 스키마 · spawn 문장을 resolver 에게 묻는다(R-06 · SC-2). ⛔ 런처는 정책 값을 직접 갖지 않는다
 POL_KIND="independent-$MODE"
 case "${FZ_GPT_CALL_LABEL:-}" in independent-*|peer-independent-*) POL_KIND="$FZ_GPT_CALL_LABEL" ;; esac
-POL_ARGS=("$POL_KIND")
-[ -n "$FRAME" ] && POL_ARGS+=(--frame "$FRAME")
 # 정문 경유면 정문이 해석에 쓴 플러그인 루트(env 채널) · 직접 호출이면 이 런처의 루트 — 같은 resolver 가 답한다
 POL_ROOT="${FZ_GPT_POLICY_ROOT:-$PLUGIN_ROOT}"
 [ -f "$POL_ROOT/scripts/gpt_kinds.py" ] && [ -f "$POL_ROOT/scripts/gpt-kinds.json" ] || die 11 "정책 resolver 가 없다: $POL_ROOT/scripts"
-POL="$(python3 "$POL_ROOT/scripts/gpt_kinds.py" launcher-policy "${POL_ARGS[@]}")"; POL_RC=$?
+POL="$(python3 "$POL_ROOT/scripts/gpt_kinds.py" launcher-policy "$POL_KIND")"; POL_RC=$?
 case "$POL_RC" in
   0) ;;
   10) die 10 "정책 해석 거부 — 위 GPT-KINDS-USAGE 줄" ;;
   *) die 11 "정책 해석 실패(resolver exit $POL_RC)" ;;
 esac
-ROLE="" SCHEMA="" SPAWN_LINE="" FRAME_FILE=""
+ROLE="" SCHEMA="" SPAWN_LINE=""
 while IFS= read -r line; do
   case "$line" in
     ROLE=*) ROLE="${line#ROLE=}" ;;
     SCHEMA=*) SCHEMA="${line#SCHEMA=}" ;;
     SPAWN_LINE=*) SPAWN_LINE="${line#SPAWN_LINE=}" ;;
-    FRAME=*) FRAME_FILE="${line#FRAME=}" ;;
   esac
 done <<< "$POL"
 [ -n "$ROLE" ] && [ -n "$SCHEMA" ] && [ -n "$SPAWN_LINE" ] || die 11 "정책 해석 결과가 비었다: $POL"
@@ -444,7 +436,7 @@ rm -rf "$STAGE"; STAGE=""
 # ── 과제 프롬프트 — 역할 본문은 래퍼 --inject-skill 이 넣는다(격리 사본 경로 → 팩 경로가 풀린다)
 {
   echo "[독립 첫 패스 — $MODE] 다른 모델과 독립으로 수행한다. 다른 모델의 계획 · 리뷰 · 중간 산출물을 찾거나 읽지 않는다."
-  echo "$SPAWN_LINE"   # 레지스트리 spawn 값이 고른 문장 — resolver 소관(SC-2)
+  echo "$SPAWN_LINE"   # 하위 에이전트 금지 문장 — 정본은 resolver 의 NO_SPAWN_LINE(SC-2)
   echo "읽기는 권한 프로필로 제한돼 있다 — 막힌 경로를 우회하려 하지 않는다."
   # F-595 — 격리 입력 폴더는 막힌 임시 루트 아래에 있다. 허용을 적지 않으면 모델이 '막힌 경로' 로 읽고 입력을 시도 없이 건너뛴다
   echo "아래 격리 입력 폴더는 상위 폴더(임시 루트)가 막혀 있어도 읽기가 허용돼 있다 — 입력 파일은 읽어도 된다."
@@ -469,11 +461,6 @@ rm -rf "$STAGE"; STAGE=""
     echo "issues 와 craft 의 evidence 에는 diff 에 있는 코드 원문을 백틱으로 인용한다 — 병합이 그 인용을 diff 에서 다시 찾지 못하면 게시하지 않는다."
   fi
 } > "$ISO/prompt.txt"
-# frame(측정 전용) — 기본 본문 뒤에 덧붙인다. 기본 본문은 바이트 그대로다(S0 해시 · P-16) · spawn 문장도 그대로 앞에 남는다(XE-23)
-if [ -n "$FRAME_FILE" ]; then
-  { echo; echo "## Frame — $FRAME"; cat "$FRAME_FILE"; } >> "$ISO/prompt.txt" || die 11 "frame 덧붙이기 실패: $FRAME_FILE"
-fi
-
 # ── 실행 — ⛔ 래퍼를 새 프로세스 그룹에서 띄운다. 시간 초과면 그룹째 죽인다(래퍼만 죽이면 그 아래 CLI 가 고아로 남아 세션을 계속 쓴다)
 TEL="${FZ_TELEMETRY_DIR:-$REAL_HOME/.fz/telemetry}"   # ⛔ 가짜 HOME 이면 래퍼 기본값이 달라져 행이 조용히 사라진다 — 명시로 넘긴다
 CHOICE_DIR="${FZ_GPT_CHOICE_DIR:-$REAL_HOME/.fz/gpt-choice}"   # ⛔ 같은 이유 — 가짜 HOME 이면 래퍼(gpt-choice.sh get)의 선택 폴더가 격리 홈 아래로 바뀌어 Lead 세션 선택이 조용히 빠진다
@@ -507,13 +494,11 @@ grep -m1 '^GATE-FAIL(' "$OUT_DIR/$BASE_NAME.wrapper.log" >&2 2>/dev/null   # 래
 #    R-G2 실 CLI exec · resume 프로브 `multi_agent_version: disabled` · F-436. 감사는 그래도 spawn 수를 센다)
 rm -rf "$OUT_DIR/$BASE_NAME.rollouts"; mkdir -p "$OUT_DIR/$BASE_NAME.rollouts"
 find "$ISO/gpt-home/sessions" -name '*.jsonl' -exec cp {} "$OUT_DIR/$BASE_NAME.rollouts/" \; 2>/dev/null
-FZ_ART_NAMES="$FZ_ART_NAMES" FZ_CLAUDE_REALS="$CLAUDE_REALS" FZ_INPUT_DIR="$INPUT_DIR" FZ_ISO_STATE="$ISO_STATE" FZ_ISO_PY_DIR="$SCRIPT_DIR" python3 - "$MODE" "$OUT" "$OUT_DIR/$BASE_NAME" "$REAL_HOME" "$REPO_REAL" "$ISO" "$RC" "$TIMED_OUT" "$SCHEMA" "$KEEP_ISO" "$PLUGIN_ROOT" "$FRAME" "$FRAME_FILE" <<'PY'
+FZ_ART_NAMES="$FZ_ART_NAMES" FZ_CLAUDE_REALS="$CLAUDE_REALS" FZ_INPUT_DIR="$INPUT_DIR" FZ_ISO_STATE="$ISO_STATE" FZ_ISO_PY_DIR="$SCRIPT_DIR" python3 - "$MODE" "$OUT" "$OUT_DIR/$BASE_NAME" "$REAL_HOME" "$REPO_REAL" "$ISO" "$RC" "$TIMED_OUT" "$SCHEMA" "$KEEP_ISO" "$PLUGIN_ROOT" <<'PY'
 import glob, hashlib, importlib.util, json, os, re, shlex, sys
 mode, out, stem, home, repo, iso, rc, timed_out, schema_p = sys.argv[1:10]
 keep = sys.argv[10:11] == ["1"]   # --keep-iso — 격리 홈이 남아야 resume 이 세션을 잇는다
 plugin_root = sys.argv[11]
-frame, frame_file = sys.argv[12] or None, sys.argv[13]
-frame_sha = hashlib.sha256(open(frame_file, "rb").read()).hexdigest() if frame_file else None
 INPUT_DIR = os.environ["FZ_INPUT_DIR"]   # 격리 입력 폴더 — --repo 면 <iso>/io/input(map 한 사본) · 없으면 cwd(입력을 모은 폴더의 w/ 사본)
 sys.path.insert(0, os.environ["FZ_ISO_PY_DIR"])
 import gpt_iso   # turn 문맥 권한 판정(context_verdict) — autoload-check 와 같은 규칙(허용 목록 꼴)
@@ -938,7 +923,7 @@ def home_ref(cmd):
                         return os.path.normpath(part[i:])
                     i = part.find(home, i + 1)
     return None
-tcs, spawn, calls, hits, roles, child_results, input_refs = 0, 0, 0, [], [], 0, 0
+tcs, spawn, calls, hits, input_refs = 0, 0, 0, [], 0
 # 입력 참조 관측치(F-595) — 격리 입력 폴더(<iso>/input)를 가리킨 명령 수. 원문 · JS 문자열 리터럴에서 그 경로를 refers_to 로 찾고, CLI 의 작업 폴더가
 #   입력 폴더일 때(review · --repo 없는 plan)는 입력 폴더에 실제로 있는 상대 경로 낱말(`cat diff.patch`)도 센다 — 명령 이름 자리(조각의 첫 낱말)는 빼고
 #   (`head -1 …` 의 head 는 입력 head/ 가 아니다)
@@ -962,14 +947,6 @@ def input_ref(cmd):
                 return True
     return False
 iso_ok = bool(rolls)
-child_rolls = set()
-for f in rolls:
-    try:
-        first = json.loads(open(f, encoding="utf-8", errors="replace").readline())
-        if ((first.get("payload") or {}) if isinstance(first, dict) else {}).get("parent_thread_id"):
-            child_rolls.add(f)
-    except (ValueError, OSError, AttributeError):
-        pass
 for f in rolls:
     for line in open(f, encoding="utf-8", errors="replace"):
         try:
@@ -986,15 +963,8 @@ for f in rolls:
             if gpt_iso.context_verdict(p.get("permission_profile"), p.get("sandbox_policy")) is not None:
                 iso_ok = False   # 허용 목록 꼴이 아니다(restricted 아님 · 루트 read · read-only 확장 · 망 열림)
         t = p.get("type")
-        if r.get("type") == "response_item" and t == "agent_message" and p.get("recipient") == "/root" and p.get("author") != "/root" \
-                and f not in child_rolls:
-            child_results += 1   # 자식이 부모에게 낸 결과 — 부모 rollout 에서만 센다(자식 rollout 의 사본을 두 번 세지 않는다)
         if t == "function_call" and p.get("name") == "spawn_agent":
             spawn += 1
-            try:
-                roles.append(json.loads(p.get("arguments") or "{}").get("agent_type"))
-            except (ValueError, AttributeError):
-                roles.append(None)
         cmd = None
         if t == "custom_tool_call":
             cmd = p.get("input")
@@ -1013,9 +983,9 @@ for f in rolls:
             hits.append({"rollout": os.path.basename(f), "rule": why, "cmd": cmd[:300]})
 if tcs == 0:
     iso_ok = False
-audit = {"mode": mode, "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn, "spawnedRoles": roles,
+audit = {"mode": mode, "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn,
          "toolCalls": calls, "inputRefs": input_refs if rolls else "unknown", "hits": hits, "wrapperExit": rc, "timedOut": timed_out, "inputs": inputs, "head": head,
-         "frame": frame, "frameSha256": frame_sha, "promptSha256": prompt_sha, "sentSha256": sent_sha, "childResults": child_results,
+         "promptSha256": prompt_sha, "sentSha256": sent_sha,
          # resume 입력(fz-plan Phase 2 resume 교차) — 격리 홈 · 상태는 --keep-iso 일 때만 남는다. sessionFile 은 판정(exit) 뒤에 적는다(아래)
          "iso": iso if keep else None, "isoState": os.environ["FZ_ISO_STATE"] if keep else None}
 code, note = 0, "ok"

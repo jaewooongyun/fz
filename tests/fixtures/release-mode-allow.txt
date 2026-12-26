@@ -39,8 +39,6 @@ scripts/extract_project_rules.py
 scripts/fz_snapshot.py
 scripts/fz_telemetry_report.py
 scripts/fz_wf_metrics.py
-scripts/gpt_ab_decide.py
-scripts/gpt_merge.py
 scripts/judge_corpus_diff.py
 scripts/lint_contracts.py
 scripts/lint_diff_parsers.py
@@ -63,11 +61,10 @@ tests/ab/faults.py
 tests/ab/integration.py
 tests/docs/check_agent_guide_memory.py
 tests/fixtures/gpt/config-permissions/run.sh
-tests/fixtures/gpt/frames/cells.py
 tests/fixtures/gpt/independent-arm/run.sh
 tests/fixtures/gpt/inject-skill-sites/run.sh
 tests/fixtures/gpt/kinds-resolve/capture.py
-tests/fixtures/gpt/merge-n/cells.py
+tests/fixtures/gpt/launcher-audit/cells.py
 tests/fixtures/gpt/sprint-contract-format/run.sh
 tests/fixtures/lint/model-explicit-unlabeled/run.sh
 tests/fixtures/plan-wiring/parallel-arms/light_replay.py

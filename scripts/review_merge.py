@@ -555,11 +555,6 @@ def evidence_verdict(cand: dict, texts, path_why, tree=None, ctx=None) -> tuple:
     return False, f"인용 {len(fails)}/{len(quotes)} 구간을 확인하지 못했다 — 첫 구간: {HOLD_TEXT[fails[0]]}", fails[0]
 
 
-def evidence_check(cand: dict, texts, path_why, tree=None) -> tuple:
-    """(판정, 사유) — evidence_verdict 의 앞 둘(gpt_merge.py 가 이 꼴로 부른다)."""
-    return evidence_verdict(cand, texts, path_why, tree)[:2]
-
-
 # ── 입력 정규화 ────────────────────────────────────────────────────
 def spans(line_range) -> list:
     out = []
