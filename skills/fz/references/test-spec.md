@@ -19,7 +19,6 @@
 | "이 함수 어디서 쓰여?" | NOT trigger | → fz-search | 단일 탐색 — 오케스트레이션 불필요 (description "Do NOT use for single-skill tasks") |
 | "내 코드 리뷰만 해줘" | NOT trigger | → fz-review | 단일 리뷰 — 체이닝 없음 |
 | "메모리 정리해줘" | NOT trigger | → fz-memory | 단일 메모리 관리 |
-| "녹음 파일 회의록으로 변환" | NOT trigger | → fz-recording | 단일 작업 — 코드/스킬 조합 아님 |
 
 ### Functional Test (Given / When / Then)
 

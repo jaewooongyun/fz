@@ -146,7 +146,7 @@ metadata:
 | 새 메서드/프로퍼티 추가 | `mcp__plugin_fz_serena__insert_after_symbol` | 기존 심볼 뒤에 삽입 |
 | 파일 시작에 코드 추가 | `mcp__plugin_fz_serena__insert_before_symbol` | import 등 |
 | 심볼 이름 변경 | 정의부 `Edit` + `find_referencing_symbols`(호출) ∪ `find_implementations`(구현) ∪ `Grep` 전수로 소비자를 열거한 뒤 개별 치환 | ⛔ `rename_symbol` 은 배선에서 뺐다 — dry-run 실측에서 프로토콜 메서드 이름 변경 시 편집 대상이 **선언 1파일뿐**이고 conformance 구현부를 빠뜨렸다(빌드 파손) |
-| 새 파일 생성 | `Write` + `/fz-new-file` | 헤더 규칙 준수 |
+| 새 파일 생성 | `Write` | 파일 헤더는 대상 저장소 지침(`CLAUDE.md` 등)의 규칙을 따르고, 규칙이 없으면 같은 폴더의 기존 파일 헤더를 따른다 |
 | 단순 텍스트 수정 | `Edit` | 간단한 인라인 수정 |
 
 ---

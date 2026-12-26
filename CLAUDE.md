@@ -60,7 +60,7 @@ bash scripts/setup-hooks.sh
 ## Directory Structure
 > ⛔ 아래 카운트는 `scripts/lint_contracts.py` **#N2가 실측과 대조**한다 — 손으로 세지 말고 lint를 돌려라 (2026-08-09까지 modules 20/guides 7로 stale했다).
 > ⛔ **형식 고정**: `` - `dir/` — 설명 (N개) `` — #N2는 백틱 경로 뒤의 `(N개` 를 찾는다. 형식이 다르면 **그 카테고리가 조용히 검사에서 빠진다** (2026-08-09 감사 ISSUE-002: `agents/`는 괄호 없어 미검사, `workflows/`는 선언 자체가 없었다).
-- `skills/` — fz 스킬 SKILL.md (22개)
+- `skills/` — fz 스킬 SKILL.md (20개)
 - `agents/` — fz 에이전트 (8개)
 - `modules/` — 공유 모듈 (50개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다
 - `guides/` — 가이드 문서 (10개)

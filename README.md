@@ -90,7 +90,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ## Skills
 
-사용자가 직접 부르는 스킬은 19개다. 나머지 3개(`arch-critic` · `code-auditor` · `fz-new-file`)는 다른 스킬이 안에서 쓴다.
+사용자가 직접 부르는 스킬은 18개다. 나머지 2개(`arch-critic` · `code-auditor`)는 다른 스킬이 안에서 쓴다.
 
 | 카테고리 | 스킬 | 설명 |
 |---------|------|------|
@@ -110,7 +110,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | | `/fz-skill` | 스킬 관리와 문서 작성(`write`) |
 | | `/fz-manage` | 인벤토리와 건강 체크 |
 | | `/fz-modernize` | 가이드 최신화 |
-| **보조** | `/fz-recording`, `/fz-pr-digest` | 회의록, PR 요약 |
+| **보조** | `/fz-pr-digest` | PR 요약 |
 
 ## Pipelines (주요)
 

@@ -30,7 +30,6 @@
 | fz-skill | `스킬.*만들\|스킬.*생성\|스킬.*수정\|스킬.*삭제\|에이전트.*만들\|에이전트.*생성\|스킬.*평가\|스킬.*최적화\|description.*최적화\|트리거.*테스트\|트리거.*정확도\|문서.*작성\|글쓰기\|프롬프트.*최적화\|description.*개선\|가이드.*작성` | `create.*skill\|new.*skill\|update.*skill\|delete.*skill\|create.*agent\|new.*agent\|eval.*skill\|optimize.*skill\|optimize.*description\|trigger.*test\|trigger.*accuracy\|document\|write.*skill\|improve.*description\|optimize.*prompt` |
 | fz-manage | `관리\|스킬.*목록\|의존성\|체크\|벤치마크\|일괄.*평가\|건강.*체크\|생태계.*점검\|트리거.*벤치마크\|메모리.*반영\|교훈.*반영` | `manage\|skill.*list\|depend\|check\|benchmark\|batch.*eval\|health.*check\|trigger.*benchmark\|reflect.*module\|lessons.*module` |
 | fz-modernize | `최신화\|모더나이제이션\|모더나이즈\|가이드 업데이트\|문서 갱신\|문서 업데이트\|stale 정리\|deprecated 정리\|구버전 정리\|새 모델 출시\|최신 모델` | `modernize\|reference 업데이트\|[Oo]pus ?-?5\|[Ss]onnet ?-?5\|[Ff]able ?-?5\|(?<![A-Za-z0-9])[Hh]aiku[ -]?5(?![A-Za-z0-9]\|[개번명건회줄초분축턴월종장]\|라운드\|차례\|시간)\|(?<![A-Za-z0-9])[Gg][Pp][Tt][ -]?6(?![A-Za-z0-9]\|[개번명건회줄초분축턴월종장]\|라운드\|차례\|시간)\|GPT.*5\.\d\|[Oo]pus.*4\.\d` |
-| fz-recording | `녹음\|회의록\|녹취\|(화자\|음성\|오디오\|파일\|m4a\|mp3\|wav).*분리\|화자\|STT\|음성` | `recording\|meeting.*notes\|transcri\|diariz\|speaker` |
 | fz-memory | `메모리.*정리\|메모리.*관리\|메모리.*감사\|교훈.*회상\|기억.*떠올려` | `memory.*audit\|memory.*gc\|memory.*recall\|memory.*organize\|cleanup.*memory` |
 
 ## 파이프라인 전용 트리거

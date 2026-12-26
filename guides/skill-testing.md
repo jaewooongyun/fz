@@ -173,7 +173,7 @@ description 조정 → "Ask Claude" 질문 → 인식 확인 → 트리거 테�
 
 YAML 기반으로 테스트 케이스를 정의한다. SKILL.md에 직접 포함하거나 별도 파일로 관리한다.
 
-> 표(markdown table) 형식도 허용 — §1.1/§1.2 예시 및 기존 스킬(fz-memory·fz-recording) 컨벤션. 필드(triggering should/should-NOT · functional Given/When/Then · type · oracle) 충족이 기준.
+> 표(markdown table) 형식도 허용 — §1.1/§1.2 예시 및 기존 스킬(fz-memory) 컨벤션. 필드(triggering should/should-NOT · functional Given/When/Then · type · oracle) 충족이 기준.
 
 ### 형식
 

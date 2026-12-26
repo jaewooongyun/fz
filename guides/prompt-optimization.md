@@ -366,7 +366,6 @@ GOOD: "Check the relevant files before making changes"
 **Will Not:**
 - 코드 직접 수정 -> use `fz-fix` skill
 - 구현·빌드 검증 -> use `fz-code` skill
-- 새 파일 생성 -> use `fz-new-file` skill
 ```
 
 ---

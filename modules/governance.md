@@ -188,7 +188,7 @@
 
 ### Utility 스킬 예외
 
-Query/Utility 스킬(fz-commit, fz-pr, fz-new-file 등)은 Phase/Gate/Few-shot 면제.
+Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
 단, Description 4요소와 Boundaries는 필수.
 
 ### Agent-Payload 스킬 범주
