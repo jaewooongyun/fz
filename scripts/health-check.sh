@@ -1095,12 +1095,9 @@ record3 "범위 census self-test" "$SCN_CODE" "$SCN" \
   "$(printf '%s\n' "$SCN" | grep -E '^self-test' | tail -1)" \
   "⛔ $(viol "$SCN" "$CELL_FAIL|SETUP")"
 
-# ── 4.10 baseline 기준점 (B15) ────────────────────────────────
-# ⛔ self-test 만 돌린다. `--verify` 를 여기 넣으면 **트리를 고칠 때마다 빨개진다** —
-#    baseline 은 "바뀌면 안 되는 것" 이 아니라 "무엇과 비교하는지" 의 기준점이다
-#    (§3 freshness·§4.8 부하추세와 같은 클래스). 저장소에 둔 기준 파일은 없다 — A/B 도구가 이 파일의 트리 해시 함수를 쓴다.
+# ── 4.10 트리 파일 목록 · 해시 도우미 — A/B 판정기가 쓴다 ────────────────────
 FB="$(cd "$ROOT" && python3 scripts/freeze_baseline.py --self-test 2>&1)"; FB_CODE=$?
-record3 "baseline 동결기 self-test" "$FB_CODE" "$FB" \
+record3 "트리 해시 self-test" "$FB_CODE" "$FB" \
   "$(printf '%s\n' "$FB" | grep -E '^self-test' | tail -1)" \
   "⛔ $(viol "$FB" "$CELL_FAIL")"
 
