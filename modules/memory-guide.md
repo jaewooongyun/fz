@@ -11,9 +11,7 @@
 - [Tagging Convention](#tagging-convention)
 - [Staleness Policy](#staleness-policy)
 - [L1 ↔ L3 경계](#l1--l3-경계)
-- [참조 스킬](#참조-스킬)
 - [Claude Memory tool과의 관계](#claude-memory-tool과의-관계)
-- [설계 원칙](#설계-원칙)
 
 ---
 
@@ -111,13 +109,6 @@ GC 품질은 recall/staleness만이 아니라 다음 2축으로 점검한다:
 - L2 persistent 키는 L1 승격 후보 (30일+ 유지 시 topic file로 승격 고려)
 - 상세: `modules/context-artifacts.md` (L3 구조), `modules/memory-policy.md` (L2 키)
 
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-memory | 전체 메모리 관리 (audit/gc/recall/organize/remind) |
-| /fz | Completion에서 L1 저장 판단 |
-
 ## Claude Memory tool과의 관계
 
 **Claude Memory tool**은 API 도구다 — *"Claude requests file operations, and your application runs them."* 대화가 바뀌어도 메모리 파일이 남는다 [verified: https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool 2026-12-23].
@@ -129,8 +120,3 @@ GC 품질은 recall/staleness만이 아니라 다음 2축으로 점검한다:
 - 향후 Claude Memory tool 연계 어댑터 옵션 검토 가능 (현재는 별도 운영)
 
 상세: `modules/memory-policy.md` "Claude Memory tool과의 관계" 섹션 참조
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (필요 시에만 로드)
-- 500줄 이하 유지

@@ -165,17 +165,3 @@ Full verify/validate보다 **경량** — 수백 토큰 단위 호출이다.
 
 > **사용 시점**: 단일 심각도/분류 주장 → full review 대신 경량 호출로 교차 검증.
 > **비용**: `[미검증: 운영 초기 호출 후 기준선 설정]` — Phase A 운영 후 실측.
-
-## 참조 스킬
-
-| 스킬 | 사용 서브커맨드 |
-|------|----------------|
-| (자동 배선 없음) | final — 사람이 `/fz-gpt final` 로 부를 때만 |
-| /fz-plan | 1a → independent-plan (기본), micro-eval (claim 재평가) |
-| /fz-modernize | Phase 3 1.5 → independent-plan (초안과 동시 · 실패 · 거부면 Phase 4 modernize-verify) |
-| /fz (drift-check · `modules/pipelines.md` §15) | drift (전체 스캔) |
-| /fz | (plan-parallel · pipelines §16) → independent-plan (격리 첫 패스 · 작업 폴더(없으면 임시 폴더) deny) |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (fz-gpt 호출 시 *명시 Read*. 자동 로드 X — GPT 검증 §추가 발견 정정)

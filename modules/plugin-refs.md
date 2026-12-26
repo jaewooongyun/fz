@@ -14,9 +14,7 @@
 - [역방향 감지 트리거 (부재 패턴)](#역방향-감지-트리거-부재-패턴)
 - [SwiftUI Expert](#swiftui-expert)
 - [Swift Concurrency](#swift-concurrency)
-- [참조 스킬](#참조-스킬)
 - [GPT 스킬의 프레임워크 지식 — 조건부 도메인 팩](#gpt-스킬의-프레임워크-지식--조건부-도메인-팩)
-- [설계 원칙](#설계-원칙)
 
 ---
 
@@ -199,16 +197,6 @@ Swift Concurrency/SwiftUI 플러그인 활성 여부와 **무관하게** 항상 
 
 diff의 Swift 파일에 `@MainActor`, `actor`, `async`, `await`, `Task`, `Sendable`, `AsyncStream` 패턴 감지 시 활성화.
 
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-code | SwiftUI View 구현, Concurrency 패턴 참조 |
-| /fz-fix | SwiftUI/Concurrency 관련 버그 수정 |
-| /fz-review | SwiftUI/Concurrency 코드 리뷰 |
-| /fz-peer-review | SwiftUI/Concurrency 피어 리뷰 |
-| /fz-search | Swift 심볼 탐색 |
-
 ## GPT 스킬의 프레임워크 지식 — 조건부 도메인 팩
 
 > GPT 는 Claude 플러그인(swiftui-expert · swift-concurrency)에 접근하지 못한다. 그렇다고 스택 지식을 스킬 본문에 박으면 비-iOS 저장소나 지침이 없는 저장소에서도 그 규칙이 적용된다(AC-3). 그래서 본문과 스택 지식을 나눈다.
@@ -225,8 +213,3 @@ diff의 Swift 파일에 `@MainActor`, `actor`, `async`, `await`, `Task`, `Sendab
 
 ### 암묵 호출 정책
 `gpt-skills/*/agents/openai.yaml` 의 `policy.allow_implicit_invocation` 은 fz-reviewer 만 `true` 이고 나머지 5개는 `false` 다. 프롬프트가 없는 review 모드 호출(`gpt-exec.sh review`)에서 CLI 가 암묵으로 고를 수 있는 fz 스킬이 fz-reviewer 하나가 된다. 나머지 스킬은 래퍼(`--inject-skill`)가 본문을 프롬프트에 넣어서만 쓴다(`modules/cross-validation.md` 호출 계약).
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (필요 시에만 로드)
-- 500줄 이하 유지

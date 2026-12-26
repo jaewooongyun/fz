@@ -1,6 +1,6 @@
 # Phase 0c·0.5 Direction Pre-flight 본문
 
-> 본 모듈은 fz-plan SKILL.md Phase 0c(Constraint Probe Pre-flight) + Phase 0.5(Direction Challenge)의 절차 본문을 담는다. SKILL은 Phase 헤딩 + 발동 요약 + Gate 체크리스트만 유지 (Progressive Disclosure Level 3).
+> 본 모듈은 fz-plan SKILL.md Phase 0c(Constraint Probe Pre-flight) + Phase 0.5(Direction Challenge)의 절차 본문을 담는다. SKILL은 Phase 헤딩 + 발동 요약 + Gate 체크리스트만 유지.
 > 발동: fz-plan Phase 0c / Phase 0.5 진입 시 조건부 Read. Phase 0c 는 외부 primitive 의존 시, Phase 0.5 는 아래 발동 조건표를 따른다.
 
 ---

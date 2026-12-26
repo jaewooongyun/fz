@@ -1,7 +1,6 @@
 # Intent Registry
 
 > /fz Phase 1에서 참조. 스킬별 트리거 패턴 + Confidence 판정 규칙.
-> Progressive Disclosure Level 3 (/fz Phase 1에서만 로드).
 
 ## 목차
 

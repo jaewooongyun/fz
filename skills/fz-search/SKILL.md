@@ -53,13 +53,6 @@ metadata:
 
 - 교차 검증(`--deep`)은 네이티브 Workflow 도구가 있어야 한다 — 없으면 순차로 하고 알린다
 
-## 모듈 참조
-
-| 모듈 | 용도 |
-|------|------|
-| modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
-| modules/cross-validation.md | Coverage Gate (전수 탐색 보장) |
-
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
 
 > 상태 줄(선택 도구 상태)의 `스택 스킬` 에 적힌 스킬이 지금 찾는 코드의 언어 · 프레임워크를 다루면, 그 코드를 다루기 전에 Skill 도구로 한 번 부른다. `없음` 이면 건너뛴다(막지 않는다).

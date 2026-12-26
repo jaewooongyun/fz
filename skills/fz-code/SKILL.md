@@ -52,14 +52,8 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/build.md | 빌드 검증 |
-| modules/execution-modes.md | 반복 한도(LOOP) |
-| modules/context-artifacts.md | 티켓 폴더 기반 compact recovery + 산출물 전달 |
 | modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
-| modules/rtm.md | RTM 상태 갱신 — Step 완료 시 Req-ID를 implemented로 |
-| modules/code-transform-validation.md | 코드 변환 동등성 — BEC 절차 + 마찰 신호 (패턴 변환 시) |
 | modules/uncertainty-verification.md | BEC fail-closed — [verified] 없는 주장 구현 전 검증 강제 |
-| modules/lead-reasoning.md | Implication Scan — 제거/리팩토링 시 의미론적 완결성 |
 | modules/system-reminders.md | Instruction fade-out 대응 — 트리거 기반 리마인더 |
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)

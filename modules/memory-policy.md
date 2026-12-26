@@ -8,9 +8,7 @@
 
 - [키 네이밍 컨벤션](#키-네이밍-컨벤션)
 - [수명 정책 (GC)](#수명-정책-gc)
-- [참조 스킬](#참조-스킬)
 - [Context 계층 요약](#context-계층-요약)
-- [설계 원칙](#설계-원칙)
 
 ---
 
@@ -33,13 +31,6 @@
 | `decision` | 영속 | `/fz-memory gc --persistent` 시 30일+ 미참조 키 목록화 → 사용자 확인 후 삭제 |
 | `pattern` | 영속 | `/fz-memory gc --persistent` 시 30일+ 미참조 키 목록화 → 사용자 확인 후 삭제 |
 | `peer` | 임시 | 리뷰 완료 후 7일 내 삭제 권장 |
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-memory | 전체 메모리 관리 (audit/gc/recall/organize/remind) |
-| /fz-discover | 결정사항 영속화 |
 
 ## Context 계층 요약
 
@@ -70,8 +61,3 @@
 **현재 정책**: fz는 자체 L1/L3 (+ L2 영속 키) 유지. 이유 — (a) 명시적 정책/태깅 제어, (b) 영속 키는 Serena MCP와 직접 연동, (c) fz 파이프라인 Gate 연계. **미래 전환 판단 기준**: Memory tool을 fz L2 수준 정책(태깅/GC/읽기 권한)으로 감싸는 어댑터를 만들 가치가 생기면 재검토. [미검증: 2026-04 시점 공식 문서 기반, 실사용 실측 부재]
 
 상세: `modules/context-artifacts.md` 참조 / L1 관리: `modules/memory-guide.md` 참조
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (필요 시에만 로드)
-- 500줄 이하 유지

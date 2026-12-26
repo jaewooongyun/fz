@@ -200,7 +200,6 @@ echo "SWIFT_PATTERN_CONTRACT_OK (원칙 ${N}/5)"
 
 ## 설계 원칙
 
-- Progressive Disclosure Level 3 (필요 시에만 로드)
 - if-then trigger 나열 대신 5 원칙+이유로 둔다
 - 원칙 G가 Phase 1.5 P3와 explicit mirror — Cross-skill consistency 보장 (F3 fix)
 - BAD/GOOD Few-shot 의무 (원칙 F + G 각각 1쌍)

@@ -81,7 +81,7 @@ Lead 가 직접 띄울 때는 `Agent` 호출 인자의 `model` · `effort` 다(`
 ### Same-model Cross-Verify Reflection Rate 정책 (UC-5, v4.8.0)
 
 > Single source: `guides/skill-troubleshooting.md` §3 위반 대응표의 "동종 모델 맹점" 행.
-> 본 §은 Reflection Rate 측정 시 가중치 정책만 정의.
+> 본 §은 Reflection Rate 측정에서 무엇을 빼는지만 정한다.
 
 **Canonical Rule (exclusion)**:
 - **동종 모델 cross-verify** (search-symbolic ↔ search-pattern 양쪽 sonnet, review-arch ↔ review-quality 양쪽 opus 등):
@@ -89,11 +89,6 @@ Lead 가 직접 띄울 때는 `Agent` 호출 인자의 `model` · `effort` 다(`
   - 이유: 같은 모델은 같은 지식 갭 공유 → false high reflection rate 방지
 - **이종 모델 cross-verify** (Claude ↔ GPT, sonnet ↔ opus):
   - Headline Reflection Rate에 포함 (full credit, weight 1.0)
-
-**Auxiliary Weighted Rate (별도 보고)**:
-- 동종 모델 발견을 가중치 0.5로 헌정 표시할 보조 지표
-- experiment-log §5.5 schema 확장: `weighted_rate_pct` 필드 (canonical headline_rate_pct와 분리)
-- 두 metric은 **혼용 금지** — canonical은 exclusion, weighted는 auxiliary 별도 컬럼
 
 ### 모델 배정
 

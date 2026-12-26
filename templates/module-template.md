@@ -1,6 +1,6 @@
 # Module Template
 
-> Progressive Disclosure Level 3 template for creating shared module files in `modules/`
+> Template for creating shared module files in `modules/`
 
 ## Overview
 
@@ -15,12 +15,6 @@ Modules are reusable knowledge resources loaded by Claude via Read tool only whe
 
 > {One-line purpose describing what this module provides}
 
-## 참조 스킬
-| 스킬 | 참조 이유 |
-|------|----------|
-| fz-{name} | {why this skill references this module} |
-| fz-{name} | {why this skill references this module} |
-
 ## {Core Content Section 1}
 {Tables, procedures, patterns, or reference data}
 
@@ -28,9 +22,7 @@ Modules are reusable knowledge resources loaded by Claude via Read tool only whe
 {Additional structured content as needed}
 
 ## 설계 원칙
-- Progressive Disclosure Level 3 (필요 시에만 로드)
-- 500줄 이하 유지
-- 100줄+ 시 목차 포함
+- {이 모듈을 고칠 때 지킬 것 — 없으면 절을 두지 않는다}
 ```
 
 ---
@@ -49,7 +41,7 @@ Modules are reusable knowledge resources loaded by Claude via Read tool only whe
 
 ## Pre-completion Checklist
 
-- [ ] 참조 스킬 table includes all skills that reference this module?
+- [ ] No list of the skills that read this module? (it drifts — search the path instead)
 - [ ] Module content under 500 lines?
 - [ ] Table of contents included if content is 100+ lines?
 - [ ] Explicit absolute paths when referencing other files?
@@ -75,6 +67,6 @@ Modules are reusable knowledge resources loaded by Claude via Read tool only whe
 
 **Best Practices:**
 - Keep modules focused and single-purpose
-- Use Korean for 참조 스킬 and 설계 원칙 sections
+- Use Korean for the 설계 원칙 section
 - Structure with tables for lookup efficiency
 - Reference modules by their full path: `modules/{module-name}.md`

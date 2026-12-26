@@ -220,20 +220,3 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION
 **판정**: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_verdict.py" "$REVIEW_FILE"` 가 stdout 한 줄로 위 넷 중 하나를 낸다. 손 grep 으로 대신하지 않는다 — check 는 리뷰 모드 자유 서식이라 지적 머리가 `- [P2] 제목 — 경로:줄` 꼴이고 `severity` 낱말이 없다. severity 낱말만 보던 옛 grep 은 지적 6건이 든 출력을 pass 로 읽었다(F-581).
 
 > severity enum: `critical | major | minor | suggestion` (review schemas 정의). `warn`/`warning`은 매칭 대상 아님.
-
----
-
-## 참조 스킬
-
-| 스킬 | 사용 서브커맨드 |
-|------|----------------|
-| /fz-review | Phase 5 → review, Phase 5.5 → validate |
-| /fz-code | 8.5 → check |
-| /fz-plan | Phase 2 → verify |
-| /fz-fix | check verdict contract 분기 처리 |
-| /fz | cross-validation 게이트 주입 시 verify/validate — GPT 켬이면 늘(끔 · CLI 없음은 `modules/gpt-strategy.md` § GPT 미사용) |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (fz-gpt 호출 시 *명시 Read*. 자동 로드 X — GPT 검증 §추가 발견 정정)
-- 200줄 한도 — 본 모듈은 verify Q1-Q8 + verdict contract 포함으로 약간 초과 가능

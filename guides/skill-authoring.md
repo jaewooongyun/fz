@@ -419,9 +419,7 @@ git grep -n "$HOME" -- 'skills/*' 'modules/*' 'guides/*'   # 0건이어야 한�
 
 ### Utility 스킬 예외
 
-Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
-단, 아래 항목은 필수: Description 4요소, Boundaries, 에러 대응 테이블.
-상세: `modules/governance.md` — Utility 스킬 예외 섹션.
+면제 항목과 필수 항목의 정본은 `modules/governance.md` § Utility 스킬 예외다.
 
 ### 상황별 항목
 

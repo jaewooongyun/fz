@@ -10,7 +10,6 @@
 - [산출물 경로](#산출물-경로)
 - [수집 절차](#수집-절차)
 - [참조 스킬](#참조-스킬)
-- [설계 원칙](#설계-원칙)
 
 ---
 
@@ -236,12 +235,6 @@ tier.txt 를 쓴 뒤 · 아래 슬롯 검사 **전에** Lead 가 쓰고 잰다. 
 |------|----------|
 | /fz-peer-review | Gather Phase 2.6에서 호출 |
 | modules/peer-review-gates.md | Gate 4.4, 4.7-A에서 evidence 파일 소비 |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (필요 시에만 로드)
-- 500줄 이하 유지
-
 
 ---
 

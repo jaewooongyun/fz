@@ -1,6 +1,6 @@
 # 프로젝트 규칙 — 런타임 추출 정본
 
-> 대상 저장소의 지침(`CLAUDE.md`·`AGENTS.md` 등)에서 규칙을 뽑아 쓰는 절차의 **정본**이다. `skills/fz-plan/SKILL.md` 절차 1.5 는 이 문서를 가리킨다.
+> 대상 저장소의 지침(`CLAUDE.md`·`AGENTS.md` 등)에서 규칙을 뽑아 쓰는 절차의 **정본**이다. `skills/fz-plan/SKILL.md` Phase 0b 의 프로젝트 규칙 단계는 이 문서를 가리킨다.
 > 도구: `scripts/extract_project_rules.py`(원문 색인) · `scripts/check_project_rules.py`(검증 · 투영 · fixture 대조)
 
 ## 목차

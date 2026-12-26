@@ -50,14 +50,8 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/build.md | 빌드 검증 |
 | modules/gates.md | 버그 수정 변이 셀 정본 — § 원장 운용 규율 3 (Step 4) |
-| modules/execution-modes.md | LOOP 실행 모드 |
-| modules/context-artifacts.md | 티켓 폴더 기반 compact recovery + 산출물 전달 |
-| modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
-| modules/code-transform-validation.md | 코드 변환 동등성 — 패턴 변환 수정 시 BEC 적용 |
 | modules/uncertainty-verification.md | Root-Cause 진단 시 기술적 주장의 Default-Deny 검증 |
-| modules/mode-gate.md | 다른 눈 — 누가 몇 번 보는지 · 브리프 · 지적 닫기 (Step 4) |
 | skills/fz-gpt/SKILL.md | GPT check 위임 (check verdict contract) |
 | modules/gpt-strategy.md | § 단계 실행 판정 — GPT 를 부르기 직전 `gpt-choice.sh decide` 한 줄 |
 

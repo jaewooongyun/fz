@@ -158,6 +158,5 @@ Transformation Spec이 있는 Step 완료 후:
 
 ## 설계 원칙
 
-- Progressive Disclosure Level 3
 - 트리거 기반: 패턴 변환 감지 시에만 활성. 단순 치환은 생략
 - 3중 검증: Plan(Spec) → Code(BEC) → Review(4-K)

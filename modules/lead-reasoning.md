@@ -15,7 +15,6 @@
 - [7. 변경 유형별 구조적 잔존물 체크리스트](#7-변경-유형별-구조적-잔존물-체크리스트)
 - [8. 트리거 조건](#8-트리거-조건)
 - [9. 검증 4 vs 4-I 경계](#9-검증-4-vs-4-i-경계)
-- [참조 스킬](#참조-스킬)
 
 ---
 
@@ -275,13 +274,3 @@ plan의 Anti-Pattern Constraints 작성 시 참조.
 > **검증 4 (Refactoring Completeness)**: diff 기준 — "새 심볼이 기존을 대체했는가? deprecated dead code?" → **구조적 완결성** (judge)
 > **검증 4-I (Implication Coverage)**: 지시 기준 — "지시의 의미론적 범위 전체가 diff에 포함됐는가?" → **의미론적 완결성** (auditor)
 > 검증 4는 diff **안**을 보고, 4-I는 지시에서 diff **밖**으로 시야를 확장한다.
-
-## 참조 스킬
-
-| 스킬/모듈 | 참조 이유 |
-|----------|----------|
-| fz-code | 마찰 감지 테이블 — 구조적 잔존물 + 관찰 보고 의무 |
-| fz-review | 검증 4-I + 완료 보고 관찰 섹션 |
-| fz-plan | Implication Register 출력 + Anti-Pattern 가이드 참조 |
-| fz-gpt | Q8 함의 커버리지 |
-| cross-validation.md | Implication Scan 게이트 + origin-equivalence |

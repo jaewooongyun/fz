@@ -45,14 +45,10 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/context-artifacts.md | 티켓 폴더 기반 compact recovery |
 | modules/rtm.md | Requirements Traceability Matrix — plan이 생성, code가 갱신, review가 검증 |
 | modules/code-transform-validation.md | 코드 변환 동등성 — Transformation Spec + 검증 체크리스트 (패턴 변환 시) |
 | modules/uncertainty-verification.md | 기술적 주장 → Default-Deny 검증 (하네스 원칙, Transformation Spec Pilot) |
-| modules/scope-challenge.md | Phase 3 GPT 이슈 scope_disposition 분류 + Lead 독립 판정 (additive 자동 번역 차단) |
 | modules/promotion-ledger.md | P1/P2 조치 eligible session 관측 기록 (학습 승격 금지) |
-| modules/plan-direction-preflight.md | Phase 0c·0.5 절차 본문 (Phase 0c·0.5 진입 시 Read — 조건부) |
-| modules/mode-gate.md | 다른 눈 — 계획 눈 브리프 · 지적 닫기 · 실행 기록 |
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
 > 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
@@ -77,23 +73,23 @@ metadata:
 ### 절차
 
 1. **이전 세션 복원**: WORK_DIR 이 있으면 `index.md` 의 `## Essential Context` 를 읽어 결정사항 · 잔여 이슈를 이어받는다
-3. **프로젝트 활성화**:
+2. **프로젝트 활성화**:
    - `mcp__plugin_fz_serena__activate_project` → LSP 서버 활성화
    - ⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile plan {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
    - ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
-4. **대상 모듈 심볼 파악**:
+3. **대상 모듈 심볼 파악**:
    - `mcp__plugin_fz_serena__get_symbols_overview` → 작업 대상 파일 심볼 구조
    - `mcp__plugin_fz_serena__find_symbol` → 컴포넌트 탐색
    - `mcp__plugin_fz_serena__find_implementations` → 프로토콜 메서드 · 오버라이드의 구현 — `find_referencing_symbols` 는 호출 지점만 준다(F-535)
 
-5. **이전 Discover 결과 로드** (티켓 폴더(WORK_DIR) 활성 시):
+4. **이전 Discover 결과 로드** (티켓 폴더(WORK_DIR) 활성 시):
    - `{WORK_DIR}/discover/discover-journal.md` 읽기 → Landscape Map + Trade-off Table + Open Questions 복원
    - `{WORK_DIR}/discover/discover-plan.md` 읽기 → mid-pipeline discover 결과 (있으면)
    - **⛔ discover 결과는 "전제"가 아닌 "참고"**: plan은 discover의 경로 중 하나를 선택하거나, 새 경로를 설계할 수 있음
    - 🔒불변 조건만 plan의 제약으로 채택. 🔓가변 조건은 비용 비교 대상으로만 활용
    - Open Questions는 plan Phase 1에서 추가 탐색 대상
    - ⛔ **Scope Expansion**: discover 변경 대상의 상위 모듈/프로토콜에서 `get_symbols_overview` → 놓친 형제 타입/간접 소비자를 탐색 범위에 추가
-6. **프로젝트 규칙**: 착수 전 `extract_project_rules.py` 원문 색인 1회 — 절차 · 레코드 형식 · 검증기는 `modules/project-rules.md`. `check_project_rules.py --check` 통과본의 `conflicts[]` 가 비지 않으면(지침끼리 모순) 이긴 쪽을 정하지 않고 사용자에게 1회 보고한다. 확정하지 못한 축은 코드 실측 1회로 보완하고, 안 되면 그 축의 제약을 적용하지 않는다고 적는다
+5. **프로젝트 규칙**: 착수 전 `extract_project_rules.py` 원문 색인 1회 — 절차 · 레코드 형식 · 검증기는 `modules/project-rules.md`. `check_project_rules.py --check` 통과본의 `conflicts[]` 가 비지 않으면(지침끼리 모순) 이긴 쪽을 정하지 않고 사용자에게 1회 보고한다. 확정하지 못한 축은 코드 실측 1회로 보완하고, 안 되면 그 축의 제약을 적용하지 않는다고 적는다
 
 ### Gate 0b: Context Ready
 - [ ] 프로젝트 활성화 완료?

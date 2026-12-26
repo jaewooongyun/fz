@@ -228,18 +228,3 @@ AFTER="$(git -C "$CD" status --porcelain 2>/dev/null)"
 ### 검증 상태 (양성 대조 — 2026-08-09 실측)
 
 사전 게이트 8종 전부 발화(exit 10×6 / 11×2) + 성공 경로 `GATE-PASS text_ok` exit 0. ⛔ 통과만 확인한 게이트는 무용하므로 **발화 가능성**을 함께 실측했다 (`modules/cross-validation.md` §Negative-Result Gate).
-
----
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-gpt | 본 모듈의 직접 소비자 — 모든 서브커맨드가 본 hygiene 준수 |
-| /fz | GPT 호출 게이트 주입 시 본 hygiene 인용 |
-| /fz-review · /fz-modernize | §8 의 종료 코드 · 산출물 계약 |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (필요 시 *명시 Read* — 자동 로드 X. GPT 검증 §추가 발견 정정)
-- 200줄 한도 — 본 모듈은 *실용 wrapper 포함*으로 약간 초과 가능

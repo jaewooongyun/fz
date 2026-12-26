@@ -2,9 +2,10 @@
 
 > fz-* 생태계의 변경 통제, 품질 게이트, 긴급 정지 정책. (last audited: 2026-12-23 — 이 날짜 태그 줄만)
 
+> 근거와 이력: `docs/rationale/governance.rationale.md`
+
 ## 목차
 
-- [참조 스킬](#참조-스킬)
 - [Kill-Switch](#kill-switch)
 - [자율 모드 (S18)](#자율-모드-s18)
 - [적용 경로 (D2)](#적용-경로-d2)
@@ -15,16 +16,8 @@
 - [품질 게이트](#품질-게이트)
 - [Truth-of-Source 정책](#truth-of-source-정책)
 - [모듈 분리 기준](#모듈-분리-기준)
-- [설계 원칙](#설계-원칙)
 
 ---
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz | kill-switch 판단 |
-| /fz-manage | 거버넌스 프레임워크 전체 참조 |
 
 ## Kill-Switch
 
@@ -189,7 +182,7 @@
 ### Utility 스킬 예외
 
 Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
-단, Description 4요소와 Boundaries는 필수.
+단, Description 4요소 · Boundaries · 에러 대응 테이블은 필수.
 
 ### Agent-Payload 스킬 범주
 
@@ -244,8 +237,3 @@ Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
 2. **크기 초과 + 참조 빈도 낮음** → 스킬 내 섹션 축소 우선 시도
 3. **크기 미초과 + 참조 빈도 높음** → 공유 모듈로 승격 검토
 4. **크기 미초과 + 참조 빈도 낮음** → 현상 유지
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (거버넌스 판단 시에만 로드)
-- 500줄 이하 유지

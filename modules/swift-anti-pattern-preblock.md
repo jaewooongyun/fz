@@ -133,7 +133,6 @@ grep -q 'BAD:' "$M" && grep -q 'GOOD:' "$M"
 
 ## 설계 원칙
 
-- Progressive Disclosure Level 3 (필요 시에만 로드)
 - 9 if-then 항목 → 3 원칙+이유로 압축 (출처: prompt-optimization.md 원칙 4a)
 - 각 원칙당 구체적 token (Claude/GPT가 검색해 차단할 패턴) 제공
 - BAD/GOOD Few-shot 1쌍 의무 (출처: prompt-optimization.md 원칙 5)

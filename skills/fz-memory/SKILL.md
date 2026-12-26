@@ -49,8 +49,6 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/memory-guide.md | L1 auto memory 관리 정책 + 태깅 규칙 |
-| modules/memory-policy.md | L2 Serena 영속 키 네이밍 + GC 정책 |
 | modules/context-artifacts.md | L3 티켓 폴더 관리 |
 
 ---

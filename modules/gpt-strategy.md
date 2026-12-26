@@ -284,7 +284,7 @@ DIFF_LINES=$(printf '%s\n' "$DIFF_RAW" \
 
 ## 장기 불능 인지 (기간 조건부)
 
-> GPT 가 **장기 불능**(quota · spend cap 등)이면 재시도를 생략하고 각 스킬의 GPT 불능 분기(fz-review 검증 2 의 새 Claude 갈래 등)로 직행한다 — 매 호출 재시도 1회 오버헤드를 막는다. ⛔ 판별은 날짜 · 기록이 아니라 호출 직전 probe(kind `availability-probe` — fz-review 에러 대응)다. 로그인하지 않은 상태는 불능이 아니라 GPT 미사용이다(decide `skip reason=off-no-auth` — § 단계 실행 판정). 이종 blind-spot 안전망 상실은 폴백 산출물에 명시한다.
+> GPT 가 **장기 불능**(quota · spend cap 등)이면 재시도를 생략하고 각 스킬의 GPT 불능 분기(fz-review 검증 2 의 새 Claude 갈래 등)로 직행한다 — 매 호출 재시도 1회 오버헤드를 막는다. ⛔ 판별은 날짜 · 기록이 아니라 호출 직전 probe(kind `availability-probe` — fz-review 검증 2)다. 로그인하지 않은 상태는 불능이 아니라 GPT 미사용이다(decide `skip reason=off-no-auth` — § 단계 실행 판정). 이종 blind-spot 안전망 상실은 폴백 산출물에 명시한다.
 
 ## CLI 모드 선택 전략
 

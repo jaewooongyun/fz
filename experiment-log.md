@@ -190,7 +190,6 @@ Sprint Contract 4차원 (Correctness/Coverage/Severity/Actionability) 기반 Mul
     issues_resolved: N
     rate_pct: NN | null            # null = vacuous (N=0). LEGACY (호환성 유지)
     headline_rate_pct: NN | null   # UC-5 (v4.8.0): 이종 모델 only (canonical exclusion). DP3v2 정합
-    weighted_rate_pct: NN | null   # UC-5 (v4.8.0): 동종 모델 0.5 가중 포함 (auxiliary 별도 보고)
   cost_proxy:                       # UC-6 (v4.8.0) cost_blast 측정. DP3v2-4 deterministic formula:
     opus_turns: <int>               # = sum(agents[].turns where agents[].model == "opus")
     opus_minutes: <float>            # = sum(agents[].completed - agents[].created where agents[].model == "opus") in minutes

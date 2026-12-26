@@ -20,7 +20,6 @@
 - [실행 기록](#실행-기록)
 - [Few-shot 예시](#few-shot-예시)
 - [Edge Case 대응](#edge-case-대응)
-- [참조 스킬](#참조-스킬)
 - [⛔ Work Dir Resolution (모든 fz-* 스킬 필수)](#-work-dir-resolution-모든-fz--스킬-필수)
 - [사전 예방적 Context 관리](#사전-예방적-context-관리)
 - [설계 원칙](#설계-원칙)
@@ -61,7 +60,7 @@
 
 ### Standalone Work Dir (peer-review)
 
-fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용:
+fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용한다(깊이는 `tier.txt` · Serena checkpoint 는 쓰지 않는다):
 
 ```
 {PROJECT_ROOT}/peer-review-{PR_NUMBER}/
@@ -331,17 +330,6 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
 | 같은 티켓을 두 세션이 함께 씀 | 지원하지 않는다 — 원장은 세션마다 소유를 가르지만(종료 훅은 이 세션이 쓴 원장만 막는다) 같은 폴더를 함께 쓰는 충돌은 사용자 책임이다. 같은 날 티켓 없는 두 작업의 폴더는 아래 Work Dir Resolution 이 가른다 |
 | Compact 중 파일 쓰기 | Write 완료 후 index.md 업데이트 (atomic ordering) |
 
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz | Work Dir Resolution |
-| /fz-discover | discover-journal.md 누적 기록 |
-| /fz-plan | plan 버전 기록 |
-| /fz-code | step/progress 기록 |
-| /fz-review | self-review 기록 |
-| /fz-peer-review | review-index.md + 파일 산출물 (synthesized-issues.json, pr-comments.md, tier.txt) — Serena checkpoint 미사용. |
-
 ## ⛔ Work Dir Resolution (모든 fz-* 스킬 필수)
 
 > 반성 4차 교훈 + 5차 교훈: 직접 호출 시에도 폴더가 초기화되어야 하며, 비-티켓 세션에서도 파일 저장이 가능해야 한다.
@@ -412,6 +400,4 @@ compact 후 복원은 context summary보다 **파일 Read가 더 정확**하다.
 
 ## 설계 원칙
 
-- Progressive Disclosure Level 3 (필요 시에만 로드)
-- 500줄 이하 유지
 - Context 여유 = 실행 품질 (사전 예방 > 사후 복구)

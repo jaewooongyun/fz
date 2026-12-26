@@ -70,16 +70,3 @@ Phase 4.5(Requirements Alignment)에서 RTM 기반 기계적 확인:
 | quick-fix, bug-hunt | **생략** | 단일 수정, 추적 과잉 |
 | explore, discover | **생략** | 코드 변경 없음 |
 | review-only | **RTM 검증만** | 기존 RTM이 있으면 검증 |
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-plan | RTM 생성 (Phase 1 산출물) |
-| /fz-code | RTM 갱신 (Step 완료 시) |
-| /fz-review | RTM 검증 (Phase 4.5) |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (plan/code/review에서 필요 시 로드)
-- 500줄 이하 유지

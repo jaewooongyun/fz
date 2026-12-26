@@ -4,6 +4,8 @@
 >
 > fz Phase 3에서 파이프라인에 검증 게이트를 넣는다. 누가 몇 번 보는지는 `modules/mode-gate.md`, GPT 단계를 돌릴지는 단계 직전 `gpt-choice.sh decide` 한 줄(`modules/gpt-strategy.md` § 단계 실행 판정)이 정한다.
 
+> 근거와 이력: `docs/rationale/cross-validation.rationale.md`
+
 ## 목차
 
 - [검증 유형별 전략](#검증-유형별-전략)
@@ -17,7 +19,6 @@
 - [재검증 라운드 상한](#재검증-라운드-상한)
 - [검증 게이트 시각화](#검증-게이트-시각화)
 - [공유 유틸리티](#공유-유틸리티)
-- [참조 스킬](#참조-스킬)
 - [GPT 검증 결과 보존 정책](#gpt-검증-결과-보존-정책)
 - [Implication Scan 게이트](#implication-scan-게이트)
 - [Follow-up Re-audit Gate](#follow-up-re-audit-gate)
@@ -28,7 +29,6 @@
 - [Coverage Gate (문서/파일 분석 전수 보장)](#coverage-gate-문서파일-분석-전수-보장)
 - [Negative-Result Gate (0건·부재 주장의 도구 유효성)](#negative-result-gate-0건부재-주장의-도구-유효성)
 - [Transformation & Publication Gate (변환 검증의 독립성 · 공개 표면)](#transformation--publication-gate-변환-검증의-독립성--공개-표면)
-- [설계 원칙](#설계-원칙)
 
 ---
 
@@ -309,15 +309,6 @@ printf '%s\n' "{과제 지시}" > "$P"
 - 하위 에이전트는 격리 config(`[agents] enabled = false`)가 끈다(F-436) — 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
 - 산출은 `<arm>-<run>.json`(`schemas/gpt_independent_{plan,review}_schema.json`) · `.md` · `.audit.json` · `.rollouts/` 다. 호출법은 `modules/fz-gpt-subcommands-aux.md` § independent-plan · independent-review
 - 기본값은 스킬마다 다르다 — fz-peer-review · fz-plan · fz-modernize 는 늘 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-gpt | 검증 게이트 + 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`) |
-| /fz | 파이프라인 검증 게이트 자동 삽입 |
-| modules/lead-reasoning.md | Implication Scan + origin-equivalence 추론 원칙 |
-| modules/system-reminders.md | Instruction fade-out 대응 트리거 정책 |
 
 ## GPT 검증 결과 보존 정책
 
@@ -633,7 +624,3 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 - [ ] 규칙과 정의를 공유하지 않는 탐지기를 1개 이상 돌렸는가?
 - [ ] 리허설이 최종 명령의 인자 집합을 모두 탔는가? (분기 인자 포함)
 - [ ] 공개 표면 3칸을 칸마다 실측했는가? (0 포함)
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (필요 시에만 로드)

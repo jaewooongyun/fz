@@ -17,7 +17,6 @@
 - [승인 계약 (APPROVED_ORACLE_HASH)](#승인-계약-approved_oracle_hash)
 - [관측 (FZ_GATES_TRACE)](#관측-fz_gates_trace)
 - [실행 사건 (gate-events.jsonl)](#실행-사건-gate-eventsjsonl)
-- [참조 스킬](#참조-스킬)
 - [설계 원칙](#설계-원칙)
 
 ---
@@ -300,7 +299,7 @@ Phase 1 산출 시 `steps[].verify`(이름 = VerifySpec · 정의처는 이 절�
 
 Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 `CHECK:`가 제목이 말하는 것을 측정하는가" + noninteractive·rerunnable·side-effect·determinism. Phase 3에서 판정을 반영해 `plan.md`로 확정하고 `--set-state planned` 로 승인·미착수를 남긴다(계획만 하고 끝나는 세션이 Stop hook 에 막히지 않는다).
 
-⛔ **`verify`를 대체하지 않고 추가한다.** `gpt_gate_verdict_schema`에는 `issues`·`verdict`가 없어서, 스키마를 바꿔치기하면 fz-plan의 지적 기록·scope challenge·Gate 2 승인 입력이 사라진다. 두 호출은 관심사가 다르다 — 계획이 옳은가(`verify`)와 게이트가 그 계획을 측정하는가(`verify-gates`).
+⛔ **`verify`를 대체하지 않고 추가한다**(이유: `modules/fz-gpt-subcommands-core.md` § verify-gates). 두 호출은 관심사가 다르다 — 계획이 옳은가(`verify`)와 게이트가 그 계획을 측정하는가(`verify-gates`).
 
 ⛔ **스키마 선택만으로는 N/N이 보장되지 않는다.** 스키마는 `gates: []`(빈 배열)·중복 id·원장에 없는 id·거짓 `summary` 합계를 전부 통과시킨다.
 
@@ -560,17 +559,6 @@ CRITERION 이 시나리오 여럿(복귀 경로 · 화면 상태 …)을 요구�
 ⛔ **덧붙이기만 한다 — 읽고 고쳐 쓰지 않는다.** 같은 폴더의 원장 여럿 · 판정기 여럿이 함께 쓴다. 읽고 다시 쓰면 나중 쓰기가 앞 줄을 지운다(러너의 `concurrent-append` 가 잰다). `O_APPEND` 로 열고 게이트 하나의 줄을 `flock` 안에서 한 번에 쓴다. 원장처럼 `os.replace` 로 바꾸지 않으므로 잠금이 파일에 남는다(§ writeback CAS 범위의 lock 설계 문제가 여기는 없다). 같은 게이트의 정상 재시도는 서로 다른 사건이다 — 겹쳐 읽힌 줄의 중복 제거는 `id` 로 한다.
 
 ⛔ **기록 실패는 판정을 바꾸지 않는다.** 경고 한 줄(stderr)만 내고 판정 · 종료 코드 · 원장은 그대로다. 운영 판정은 원래 원장에 증거를 쓰므로 앞뒤 바이트 비교로는 이것을 잴 수 없다 — 회귀 러너 `tests/fixtures/gates/events/run.sh` 가 같은 원장 경로 · 같은 조작을 기록 함수만 비운 판정기 · 그대로인 판정기 · 기록이 실패하는 판정기로 돌려 원장 바이트 · 승인 도장 · 종료 코드 · stdout 이 같은지 본다(`ledger-same-as-uninstrumented`). 러너의 나머지 장면은 첫 시도 통과 · 실패 뒤 통과 · 강등 · 재검증 표지 · 계약 개정 · 사건 ID 유일 · 세션 표지 · 동시 기록 · 기준선과 읽기 제외 · 경로 미노출을 재생한다.
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz-plan | Phase 1 draft 생성 · Phase 2 게이트별 판정 · Phase 3 확정 (배선 1) |
-| /fz-code | 절차 6.4에서 Step 게이트 실행 + STATE 전진 (배선 2) |
-| /fz-review | Phase 5.5에서 `--reverify` 강등 + guardian 이슈 역검증 (배선 3) |
-| /fz-gpt | `verify-gates`(계획 확정 전 · 코드 변경 뒤 — `verify`에 **추가**) · `validate`(변경 후) — 역할 · 스키마는 `scripts/gpt-kinds.json` |
-| modules/context-artifacts.md | WORK_DIR 결정 — 원장 경로의 전제 |
-| modules/governance.md | 이탈 경로 2종 (`ABANDON:` · `FZ_GATES_OFF`) |
 
 ## 설계 원칙
 

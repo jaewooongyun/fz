@@ -62,8 +62,6 @@ metadata:
 | guides/prompt-optimization.md | Tier 1+2 인용 정책 + 헤더 갱신 패턴 |
 | guides/skill-authoring.md | 본 스킬 작성 시 표준 |
 | guides/model-migration.md | 새 모델 · 새 CLI 판이 나왔을 때만 — 볼 자리와 순서 |
-| modules/cross-validation.md | GPT 재검증 라운드 상한 + Reflection Rate |
-| modules/context-artifacts.md | 티켓 폴더 + 산출물 보존 |
 | modules/memory-guide.md | feedback_* 교훈 태깅 규칙 |
 | Bash background+redirect 교훈 | xargs 병렬 패턴 (AC8 enforcement) |
 

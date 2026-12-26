@@ -113,9 +113,11 @@ Input → Phase 1 → Phase 2 → ... → Output
 
 ## 모듈 참조
 
+> 본문이 이름을 대지 않는 모듈만 적는다 — 단계가 이미 가리키는 모듈은 다시 적지 않는다.
+
 | 모듈 | 용도 |
 |------|------|
-| `modules/mode-gate.md` | 누가 만들고 몇 명이 보나 · 브리프 · 지적 닫기 |
+| `modules/{name}.md` | {언제 왜 읽나} |
 | `guides/skill-authoring.md` §12 | Workflow 규약 + 실패 복구 사다리 L1~L4(스킬이 Workflow 를 부를 때만) |
 
 ## Workflow (이 스킬이 부를 때만 둔다)

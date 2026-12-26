@@ -10,8 +10,6 @@
 - [BATCH 모드 상세](#batch-모드-상세)
 - [LOOP 모드 상세](#loop-모드-상세)
 - [SIMPLIFY](#simplify)
-- [참조 스킬](#참조-스킬)
-- [설계 원칙](#설계-원칙)
 
 ---
 
@@ -102,17 +100,3 @@ fz-plan · fz-code 는 PR 이 허용된 작업에서 아래 조건이면 제안 
 - fz 는 스스로 부르지 않는다. 과한 추상화와 중복은 구조 눈(`modules/mode-gate.md`)이 본다. 사용자가 부르면 쓴다
 - 부르기 전 `git diff` 와 미추적 파일을 `{WORK_DIR}/code/` 에 남긴다(Step 편집과 섞인다)
 - 지킬 설계 결정(Plan의 핵심 결정 · Anti-Pattern Constraints)을 `/simplify` 가 지킨다는 보장이 없다. 끝난 뒤 diff 와 대조해 어긋난 변경은 되돌리고 빌드 Gate 를 다시 본다
-
-## 참조 스킬
-
-| 스킬 | 참조 이유 |
-|------|----------|
-| /fz | 모드 결정 + 실행 오케스트레이션 |
-| /fz-code | LOOP(빌드 Gate) |
-| /fz-fix | LOOP(빌드 Gate) |
-| /fz-review | LOOP(남은 지적) |
-
-## 설계 원칙
-
-- Progressive Disclosure Level 3 (BATCH/LOOP 트리거 시에만 로드)
-- 500줄 이하 유지
