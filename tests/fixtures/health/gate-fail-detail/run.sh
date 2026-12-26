@@ -175,10 +175,10 @@ ROWS = {   # 선검사 밖에서 적는 행의 사유 — 새 절을 전체 흐�
     "자가 시험만 돈다(이 트리의 위반을 재지 않는다)": [
         "게이트 self-test", "Stop hook 계약", "바뀐 스크립트 self-test (${st#scripts/})", "fz-plan 기계 작업 $PS", "A/B 원장 판정기", "레지스트리 도구 self-test ($FS)",
         "문맥 미열람 인용 검출기 self-test", "토크나이저 · 적대 기록 self-test ($TS)", "Workflow 계측기 self-test", "plan 계약 왕복", "릴리즈 동기 self-test",
-        "범위 census self-test", "baseline 동결기 self-test", "하네스 계측기 self-test", "fz-guard self-test", "fz-compact guard"],
+        "범위 census self-test", "baseline 동결기 self-test", "하네스 계측기 self-test", "fz-guard self-test"],
     "앞서야 하는 자가 시험이나 합성 저장소 복원이 3초를 넘는다": ["품질 fixture 계약", "프로젝트 규칙 색인", "결정론 병합 review_merge"],
     "러너를 돈다(수십 분)": ["회귀 오라클", "회귀 오라클 미실행", "하네스 러너 재사용"],
-    "GPT CLI · Claude CLI 를 부른다": ["gpt 플래그 호환성", "plugin validate", "fz-compact validate", "fz-compact test", "fz-guard validate"],
+    "GPT CLI · Claude CLI 를 부른다": ["gpt 플래그 호환성", "plugin validate", "fz-guard validate"],
     "이 트리가 아니라 사용자 상태 · 저장소 밖 기록을 본다": ["게이트 원장 상태", "GPT 스킬 링크", "로드본 대조", "비교 실험 경과일 (INFO)", "정적 부하 추세"],
     "같은 실행의 다른 행이 다 있어야 답이 나온다": ["mods 전수 등록"],
     "선검사 행을 모으다 결과가 없는 검사를 적는다": ["$fn"],

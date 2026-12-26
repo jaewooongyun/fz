@@ -2,7 +2,7 @@
 
 > `/fz` 가 승인된 체인을 돌다가 fz-plan → fz-code · fz-code → fz-review 경계에서 다음 단계를 **새 세션**에 넘기는 절차의 정본이다. 앞 단계 대화가 다음 단계의 문맥을 채우지 않게 하는 토큰 절약 장치이고, 기본은 꺼져 있다. 넘길지는 `scripts/run_metrics.py` 의 `handoff` 하위 명령이 판정하고, 이 모듈은 줄이 나왔을 때 Lead 가 할 일을 적는다.
 
-> 신설 정당화 (DELETE/MERGE-default): 인계는 /fz 루프를 멈추는 동작 절이라 상한 · census 에 보이는 `modules/` 에 둔다. 같은 문제를 푸는 기존 장치(F-543)는 아래 「같은 목적의 다른 수단」에 적는다.
+> 신설 정당화 (DELETE/MERGE-default): 인계는 /fz 루프를 멈추는 동작 절이라 상한 · census 에 보이는 `modules/` 에 둔다.
 
 ## 켜기
 
@@ -46,7 +46,3 @@ stdout `HANDOFF next=<다음 스킬> work_dir=<W> mode=fresh` 한 줄은 넷이 
 ## 이번 판에 없는 것
 
 - bg 자동 시작(다음 세션을 `claude --bg` 로 띄움)은 뺐다. 동시 재시도 · 세션 소유권 · 시작 실패 분기의 계약이 먼저 필요하다(다음 판 후보). `FZ_STAGE_HANDOFF=bg` 는 미지원 값이라 0줄이다
-
-## 같은 목적의 다른 수단
-
-- bg 세션 유휴 압축 `mods/fz-compact`(기본 꺼짐 · 따로 설치) — 쉬는 bg 세션의 큰 도구 결과를 로컬에서 가린다. 내장 `cc-plugin-sec-default` 가 앉은 세션에서는 마스킹하지 못하고, 이 수단의 시행(C1)은 2026-12-07 판정 없이 끝났다. 좌석 판정과 켜기 전 확인은 `mods/fz-compact/CLAUDE.md` § 알려진 한계 · § 켜기 전 확인이다

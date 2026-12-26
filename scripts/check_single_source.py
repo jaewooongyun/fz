@@ -281,8 +281,8 @@ def self_test() -> int:
     # 재복제 판정 사실 — 고친 문장은 통과하고, 고치기 전 문장을 되살리면 걸린다
     for key, canon_rel, canon_line, use_rel, ok_line, bad_line in (
             ("fz-guard 자체", "mods/fz-guard/hooks/guard.py", "  --self-test    합성 입력 케이스마다 `PASS <case>` 줄\n", "scripts/health-check.sh",
-             "# fz-guard — self-test(합성 케이스) · 다른 시험은 합성 26건\n# 다른 시험 — 합성 입력 26 케이스\n# fz-compact guard_test.sh — 합성 입력 26 케이스\n",
-             "# guard.py --self-test — 합성 입력 153 케이스\n# guard.py --self-test — 케이스 249개\n# guard.py 합성 입력 153 케이스\n- `--self-test` — 합성 입력 249 케이스\nfz-guard 합성 입력 249 케이스 · fz-compact 는 기본 꺼짐\n"),
+             "# fz-guard — self-test(합성 케이스) · 다른 시험은 합성 26건\n# 다른 시험 — 합성 입력 26 케이스\n# fz-other guard_test.sh — 합성 입력 26 케이스\n",
+             "# guard.py --self-test — 합성 입력 153 케이스\n# guard.py --self-test — 케이스 249개\n# guard.py 합성 입력 153 케이스\n- `--self-test` — 합성 입력 249 케이스\nfz-guard 합성 입력 249 케이스 · fz-other 는 기본 꺼짐\n"),
             ("독립 플랜", "skills/fz-plan/SKILL.md", "### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)\n", "modules/g.md",
              "| /fz-plan | 1a → independent-plan (기본) |\nfz-plan 의 워커는 full 에서만 뜬다\n",
              "fz-plan 의 GPT 독립 플랜은 full 에서만 돈다\nfz-plan 의 독립 첫 패스는 full 에서만 돈다\n"),

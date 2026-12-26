@@ -4,7 +4,7 @@
 출하는 한 워크트리에서 하고 세션은 다른 체크아웃(`--plugin-dir`)을 읽으면, 로드 체크아웃을
 앞으로 옮기지 않는 한 세션은 옛 fz 로 돈다(F-507: 4일간 옛 판이 모드 질문 없이 Workflow 를 띄웠다).
 출하 저장소의 최신 `v*` 태그(또는 `--release-ref`)와 로드 체크아웃 HEAD 를 git 조상 관계로 비교한다.
-하위 플러그인(marketplace 의 `./` 밖 source — fz-guard · fz-compact)은 따로 설치돼 marketplace 캐시 판으로 돈다 — 본체가 같아도
+하위 플러그인(marketplace 의 `./` 밖 source — fz-guard)은 따로 설치돼 marketplace 캐시 판으로 돈다 — 본체가 같아도
 설치본이 옛 판이면 출하된 훅이 돌지 않는다(F-835: fz-guard 설치본 0.4.0 · 출하 0.6.1 인데 LOADED_OK). 설치 기록
 installed_plugins.json 의 판을 출하 ref 의 하위 플러그인 plugin.json 판과 대조한다.
 

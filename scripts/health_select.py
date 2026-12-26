@@ -1221,8 +1221,8 @@ def self_test() -> int:
           "tests/fixtures/g/harnessuse/run.sh"}),
         ("f1037-guard-plus-doc-subset", ["mods/fz-guard/hooks/guard.py", f"{T}/a.md"], False, "subset", "guard:1 docs:1",
          lints | {GUARD_CHECK, "tests/fixtures/g/guarduse/run.sh", "tests/fixtures/g/names/run.sh"}, {"tests/fixtures/g/unrelated/run.sh"}),
-        ("f1037-guard-plus-other-mods-full", ["mods/fz-guard/hooks/guard.py", "mods/fz-compact/x.py"], False, "full",
-         "unknown:mods/fz-compact/x.py", set(), set()),
+        ("f1037-guard-plus-other-mods-full", ["mods/fz-guard/hooks/guard.py", "mods/fz-other/x.py"], False, "full",
+         "unknown:mods/fz-other/x.py", set(), set()),
         ("f1037-guard-runner-fullpath-only", ["mods/fz-guard/CLAUDE.md"], False, "subset", "guard:1", lints | {GUARD_CHECK},
          {"tests/fixtures/g/rootdoc/run.sh", "tests/fixtures/g/guardbase/run.sh", "tests/fixtures/g/guarduse/run.sh"}),
     ]

@@ -4,8 +4,6 @@
 # 아래는 셔뱅으로 시작하지만 인터프리터로만 부르는 스크립트다(`python3 <파일>` · `bash <파일>` · `node <파일>`).
 # 새 스크립트는 여기에 더하지 말고 실행 비트를 준다.
 
-mods/fz-compact/hooks/guard.sh
-mods/fz-compact/tests/guard_test.sh
 mods/fz-guard/hooks/shell_tokens.py
 scripts/ab_ledger.py
 scripts/autonomy_decide.py

@@ -253,7 +253,7 @@ UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 #   …0001 ~ …0004  rollout-replay 표본(provenance.json 이 sha256 을 고정한다 — 표본을 다시 쓰지 않는다)
 #   …0011          mini-ledger 스트림 로그와 그 기대값(scripts/ab_ledger_selftest_r3.py)
 #   1111…5555      가짜 GPT CLI 계열(tests/fixtures/gpt/_shim · kinds-resolve 입력)
-#   ⛔ 목록 밖 값을 여기 더하지 않는다 — 세션 ID 자리가 더 필요한 시험(spawn-audit · ticket-prefix · fz-compact spill)은 위 값을
+#   ⛔ 목록 밖 값을 여기 더하지 않는다 — 세션 ID 자리가 더 필요한 시험(spawn-audit · ticket-prefix)은 위 값을
 #      다시 쓴다(셀 · 시험마다 따로라 겹쳐도 된다)
 #   ⛔ 값은 [0-9a-f-]{36} 꼴이어야 한다 — 수집기 · 래퍼가 그 꼴로 세션을 읽는다(밖이면 세션이 빈 값이 되어 배너 연결 판정이 바뀐다)
 #   ⛔ 값은 이어 붙여 만든다 — 이 파일에 UUID 를 글자 그대로 두지 않는다
