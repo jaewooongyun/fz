@@ -45,7 +45,7 @@ metadata:
 
 **GPT 를 부르는 자리마다**(검증 2 · Phase 5.5 의 validate 와 verify-gates) 직전에 `gpt-choice.sh decide` 한 줄로 가른다. 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나다 — 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 가 대신한다.
 
-필요할 때 읽는 모듈: `modules/session.md`(이슈 상태) · `modules/build.md`(빌드) · `modules/rtm.md`(요구 추적) · `modules/plugin-refs.md`(Swift 참조) · `modules/uncertainty-verification.md`(`[verified]` 태그) · `modules/execution-modes.md`(반복 한도).
+필요할 때 읽는 모듈: `modules/build.md`(빌드) · `modules/rtm.md`(요구 추적) · `modules/plugin-refs.md`(Swift 참조) · `modules/uncertainty-verification.md`(`[verified]` 태그) · `modules/execution-modes.md`(반복 한도).
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
 > 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 이 변경에 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.

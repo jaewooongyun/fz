@@ -7,7 +7,7 @@
 실재를 아는 방법이 없기 때문이다.
 
 ⛔ **술어를 좁힌다.** 코드블록 첫 토큰을 전부 명령으로 보면 오탐이 쏟아진다 —
-실측(2026-09-21): `import`(Python) · `elif`(셸 키워드) · `init_or_use_session`(문서 내 함수)이
+실측(2026-09-21): `import`(Python) · `elif`(셸 키워드) · `load_or_make_state`(문서 내 함수)이
 후보 15종 중 3종을 차지했다. 그래서 **선언 목록**(`DECLARED`)을 정본으로 두고,
 문서 스캔은 *선언에 없는 새 명령이 등장했는지* 만 본다(fail-closed).
 
@@ -101,7 +101,7 @@ def scan_commands(root: pathlib.Path):
                     tok = m.group(1)
                     if tok in NOT_A_COMMAND or tok in POSIX_UTILS or tok in SHELL_BUILTINS:
                         continue
-                    if "_" in tok:          # 문서 내 함수 관례 (init_or_use_session)
+                    if "_" in tok:          # 문서 내 함수 관례 (load_or_make_state)
                         continue
                     found.add(tok)
     return found, n
@@ -237,7 +237,7 @@ def self_test():
     def c_keyword_not_flagged(tmp):
         """⛔ 오탐 방어 — 실측 3종(`import`·`elif`·함수명)이 명령으로 잡히면 안 된다."""
         r = mk(tmp / "r", "# x\n\n```bash\nimport json\nelif true; then :; fi\n"
-                          "init_or_use_session arg\n```\n")
+                          "load_or_make_state arg\n```\n")
         rc = check(r)
         assert rc == OK, f"⛔ 언어 키워드·함수명을 명령으로 오탐했다 (rc={rc})"
 

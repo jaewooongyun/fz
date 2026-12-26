@@ -63,7 +63,7 @@ ITEMS = [
     #        정적으로 대상 문서를 특정할 수 없다. 도입하면 오탐률이 CLAUDE.md 섹션 참조 검사를 내린 선례(89건 전부 오탐)를 재현한다.
     ("N12", "DETERMINISTIC", "all",     "`/sc:` 네임스페이스 형식 — `/sc:sc-*` 만 유효 (v4.35.0 에서 86곳을 고쳤는데 **지키는 검사가 없었다**. B14: done 판정의 오라클이 `mcp__serena__` 0건이었고 그것은 다른 대상을 잰다)"),
     ("N11", "DETERMINISTIC", "skills", "경량 경로 검증 계약 — light/tier 경로를 가진 스킬은 **그 경로 절차가 있는 문서**에 어떤 검증이 살아남는지 선언한다. ⛔ 절차를 모듈로 위임하면 그 모듈에도 있어야 한다 — SKILL.md 에만 적으면 위임 절차를 따르는 Lead 가 못 본다 (실측: Coverage Gate 가 `### 4. Confidence Matrix 출력` 안에 있는데 Tier 0 은 그 섹션을 건너뛴다)"),
-    ("N10", "DETERMINISTIC", "schemas", "structured-output strict 준수 — `--output-schema`/`--schema` 로 **실제 전달되는** 스키마의 모든 객체가 `additionalProperties:false` + `required ⊇ properties` (⛔ 대상은 사용처 grep 으로 정한다: 파일명 목록도, top-level properties 유무도 아니다. `issue_tracker_schema` 는 Issue Tracker 산출물이고 gpt 응답이 아니다)"),
+    ("N10", "DETERMINISTIC", "schemas", "structured-output strict 준수 — `--output-schema`/`--schema` 로 **실제 전달되는** 스키마의 모든 객체가 `additionalProperties:false` + `required ⊇ properties` (⛔ 대상은 사용처 grep 으로 정한다: 파일명 목록도, top-level properties 유무도 아니다. gpt 에 넘기지 않는 스키마는 이 규칙의 대상이 아니다)"),
     ("N13", "DETERMINISTIC", "agents",   "memory 필드 재도입 금지 — `agents/`·`templates/` 에 `^memory:` 0 (A2-01·AC-7: 필드가 Read/Write/Edit 를 자동 부여해 Workflow 에이전트의 쓰기 없음 계약과 충돌하고, 세션 간 기록이 A/B 입력을 오염시킨다. guides 의 기능 설명 예시는 범위 밖)"),
     ("N9", "DETERMINISTIC", "all",       "cross-file 섹션 앵커 — `` `X.md` §N `` 의 번호 heading · `` `X.md` § 제목 `` 의 절 이름(F-1295)이 대상 문서에 실재 (⛔ 범위 외: 파일명 없는 `§N` — 대상 특정 불가, 실측 오탐 36%)"),
     ("N14", "DETERMINISTIC", "all",      "빈 mktemp 치환 cd — 실행 코드(.sh·.py·.js)의 `cd`/`pushd` 인자가 `$(mktemp …)` 치환 0 (F-355: mktemp 가 실패하면 `cd \"\"` 가 성공해 현재 폴더가 임시 폴더가 되고 정리가 그 폴더를 지운다. ⛔ 범위 외: 주석·`.sh` 따옴표 구분자 heredoc 본문·`.md` 의 BAD 예시 — 설명이다 · 결과를 확인 없이 변수로 받은 뒤 `cd \"$d\"` 하는 두 줄 꼴)"),
@@ -1857,8 +1857,7 @@ def chk_N10(root: Path | None = None):
        파싱되면 통과했으므로 어느 검사도 잡지 못했다.
 
     ⛔ **대상은 사용처가 정한다.** 파일명 목록(#N1 의 과거 결합)도, top-level
-       `properties` 유무도 기준이 아니다 — `issue_tracker_schema.json` 은 top-level
-       properties 를 갖지만 Issue Tracker **산출물** 형식이고 gpt 응답이 아니다.
+       `properties` 유무도 기준이 아니다.
        `gpt_base_issue_schema.json` 은 `$defs` 참조용이다. 실제 전달되는 것만 본다.
 
     ⛔ `type` 이 리스트인 객체도 대상이다. nullable 로 만들면 `"object"` →

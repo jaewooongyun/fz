@@ -52,7 +52,6 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/session.md | 세션 감지, Issue Tracker 연동 |
 | modules/build.md | 빌드 검증 |
 | modules/execution-modes.md | 반복 한도(LOOP) |
 | modules/context-artifacts.md | 티켓 폴더 기반 compact recovery + 산출물 전달 |
@@ -156,9 +155,7 @@ metadata:
 
 > **프로젝트 규칙**: CLAUDE.md `## Architecture` 섹션을 따른다.
 
-1. **세션 감지**: 참조 `modules/session.md`
-
-1.5. **티켓 폴더 컨텍스트 로딩** (티켓 폴더(WORK_DIR) 활성 시):
+1. **티켓 폴더 컨텍스트 로딩** (티켓 폴더(WORK_DIR) 활성 시):
    - plan-final: **Phase 0.4에서 복원된 것을 사용** — ⛔ 여기서 다시 로드하지 않는다 (늦은 로드는 Phase 0.4/0.5의 검사를 건너뛴 뒤 plan을 얻는 순서 역전을 만든다)
    - `{WORK_DIR}/plan/direction-challenge.md` 읽기 → 방향 판정 + 대안 비교 (있으면)
    - `{WORK_DIR}/discover/discover-journal.md` 읽기 → 제약 조건 복원 (있으면)
@@ -271,7 +268,7 @@ metadata:
    - 조건: 전체 Step이 3개 이상인 구현의 중간 지점에서 실행
    - 목적: 방향 이탈 조기 발견 → 토큰 낭비 방지
 
-8. **Issue Tracker에 빌드 이슈 기록** (실패 시)
+8. **빌드 실패 기록**: 빌드나 시험이 한 번이라도 실패했으면 그 Step 의 `code/step-{N}.md` 에 오류 원문 한 줄 · 원인 · 고친 자리를 적는다(WORK_DIR 이 없으면 대화에 남긴다)
 
 8.5. **⛔ 다른 눈** (모든 Step 구현 뒤 · Gate 3 전 — 정본 `modules/mode-gate.md`):
    - **바로 `/fz-review` 로 이어지면**(승인된 파이프라인 · 사용자의 요청) 여기서 부르지 않는다. 그쪽이 같은 diff 를 처음부터 본다 — 마지막 `step-{N}.md` 에 `눈: fz-review 로 넘김` 한 줄을 적는다

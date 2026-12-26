@@ -45,7 +45,6 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/session.md | 세션 감지, Issue Tracker 연동 |
 | modules/context-artifacts.md | 티켓 폴더 기반 compact recovery |
 | modules/rtm.md | Requirements Traceability Matrix — plan이 생성, code가 갱신, review가 검증 |
 | modules/code-transform-validation.md | 코드 변환 동등성 — Transformation Spec + 검증 체크리스트 (패턴 변환 시) |
@@ -77,8 +76,7 @@ metadata:
 ## Phase 0b: Context Loading
 ### 절차
 
-1. **세션 감지**: 참조 `modules/session.md`
-2. **이전 세션 복원**: WORK_DIR 이 있으면 `index.md` 의 `## Essential Context` 를 읽어 결정사항 · 잔여 이슈를 이어받는다
+1. **이전 세션 복원**: WORK_DIR 이 있으면 `index.md` 의 `## Essential Context` 를 읽어 결정사항 · 잔여 이슈를 이어받는다
 3. **프로젝트 활성화**:
    - `mcp__plugin_fz_serena__activate_project` → LSP 서버 활성화
    - ⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile plan {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)

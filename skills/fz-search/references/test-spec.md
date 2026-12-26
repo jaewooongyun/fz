@@ -20,7 +20,6 @@
 | "이 버그 고쳐줘" | NOT trigger | → /fz-fix | Boundaries Will Not "코드 수정" |
 | "이 코드 리뷰해줘" | NOT trigger | → /fz-review | Boundaries Will Not "코드 리뷰" |
 | "어떤 방식이 좋을지 트레이드오프 비교해줘" | NOT trigger | → /fz-discover | description 비사용 "접근 방식 탐색 →fz-discover" |
-| "세션/이슈 정리해줘" | NOT trigger | → /fz-manage | Boundaries Will Not "세션/Issue Tracker 관리" |
 
 ### Functional Test (Given/When/Then)
 

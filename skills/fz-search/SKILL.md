@@ -354,7 +354,6 @@ CheckoutBuilder → CheckoutInteractor → ProductUseCase → ProductRepository 
 - 코드 수정 (→ /fz-fix 또는 /fz-code)
 - 빌드 실행 (→ /fz-fix 또는 /fz-code)
 - 코드 리뷰 (→ /fz-review)
-- 세션/Issue Tracker 관리 (→ /fz-manage)
 
 ## 에러 대응
 

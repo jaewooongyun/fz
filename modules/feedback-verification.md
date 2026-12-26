@@ -16,7 +16,7 @@
 - 이슈별 해결 상태 검증 (`resolved` / `partially_resolved` / `unresolved` / `regressed` / `withdrawn` — withdrawn 은 기각 목록의 이슈를 GPT 가 거둔 것)
 - Reflection Rate 계산 (계산식 canonical: `schemas/gpt_verification_schema.json`; 계산기: `scripts/reflection_rate.py`; 통과 조건: `modules/cross-validation.md § Reflection Rate`):
   `(resolved × 1.0 + partially_resolved × 0.5) / (total_issues − withdrawn)`
-- Issue Tracker 상태 업데이트
+- 이슈별 상태를 `review/self-review.md` 의 `## Lead 처분` 표에 반영(Lead)
 
 ---
 

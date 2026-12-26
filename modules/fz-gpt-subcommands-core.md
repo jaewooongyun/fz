@@ -93,7 +93,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운�
 
 ## verify-gates -- 게이트 원장 판정 (fz-plan Phase 2 추가 호출)
 
-⛔ **`verify`를 대체하지 않는다 — 별도 호출로 추가한다.** `gpt_gate_verdict_schema`에는 `issues`·`verdict`가 없어, 교체하면 fz-plan의 Issue Tracker 기록·scope challenge·Gate 2 승인 입력이 사라진다.
+⛔ **`verify`를 대체하지 않는다 — 별도 호출로 추가한다.** `gpt_gate_verdict_schema`에는 `issues`·`verdict`가 없어, 교체하면 fz-plan의 지적 기록·scope challenge·Gate 2 승인 입력이 사라진다.
 
 발동: 원장이 있을 때만. 원장이 없으면 게이트 판정이 무의미하다.
 

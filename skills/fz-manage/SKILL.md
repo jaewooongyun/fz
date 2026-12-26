@@ -74,7 +74,7 @@ metadata:
 | ... | ... | ... | ... |
 
 ## 공유 모듈
-build.md, governance.md, session.md, ...
+build.md, governance.md, gates.md, ...
 ```
 
 ---
@@ -448,12 +448,6 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 /fz-skill delete fz-old                              # 스킬 삭제
 /fz-skill new-agent test-runner "테스트 실행 에이전트" # 새 에이전트 생성
 ```
-
----
-
-## 세션 관리
-
-세션 데이터 경로: `$HOME/.claude/sessions`
 
 ---
 

@@ -16,7 +16,7 @@
 검증이 수행하는 작업:
 - 계획 전송 (cross-model 검증)
 - 응답 파싱
-- Issue Tracker에 이슈 자동 기록
+- 지적과 처분을 `plan/verify-result.md` 에 기록
 - 이슈 요약 반환
 
 ## plan-final 하나만 남기는 이유

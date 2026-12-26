@@ -51,7 +51,6 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/session.md | 세션 감지, Issue Tracker 연동 |
 | modules/cross-validation.md | 검증 게이트, 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
 
 ## GIT_ROOT 추출
@@ -153,15 +152,15 @@ metadata:
 
 ---
 
-## Issue Tracker 연동
+## 결과 기록
 
-검증 결과를 자동으로 Issue Tracker에 기록 (참조: modules/session.md). 결과 파일(`--out`)을 kind 의 출력 계약대로 읽어(json kind 는 jq · check 는 `check_verdict.py` · text kind 는 본문) phase/status 태그 후 통합.
+결과 파일(`--out`)을 kind 의 출력 계약대로 읽는다(json kind 는 jq · check 는 `check_verdict.py` · text kind 는 본문). 읽은 지적과 처분은 부른 스킬의 작업 폴더 산출물에 적는다 — 계획은 `plan/verify-result.md`, 코드는 `code/step-{N}.md`, 리뷰는 `review/self-review.md` 의 `## Lead 처분` 표다. 처분의 뜻과 재확인은 `modules/mode-gate.md` § 지적 닫기다. 작업 폴더 없이 직접 불렀으면 지적마다 처분을 답에 적는다.
 
 ---
 
 ## Gate: GPT Verification Complete
 - [ ] 서브커맨드 실행 완료?
-- [ ] Issue Tracker에 결과 기록?
+- [ ] 지적과 처분을 작업 폴더 산출물에 적었는가? (작업 폴더가 없으면 답에)
 - [ ] verdict 판정 — kind 의 출력 계약(json kind 는 스키마 enum · check 는 pass/warn/fail/unrun · text kind 는 본문)?
 
 ---
@@ -180,7 +179,7 @@ metadata:
 
 ## Boundaries
 
-GPT CLI 응답 실패 시에도 Issue Tracker에 기록하고 폴백을 실행한다.
+GPT CLI 응답 실패 시에도 그 사실을 같은 산출물에 적고 폴백을 실행한다.
 
 **Will**:
 - kind `review`(정문 → 래퍼 review 모드) + `--out`으로 구조화된 리뷰 캡처
