@@ -21,11 +21,7 @@ const { execFileSync } = require('child_process')
 
 const ROOT = path.join(__dirname, '..', '..')
 const WF = path.join(ROOT, 'workflows')
-// 노출을 거둔 워크플로 — 측정 재현용으로 tests/fixtures/workflows/ 에 옮겨 둔다(H1-9 — 그 뒤 바뀐 것은 OVERRIDE 부정문 치환 하나다 · 파일 머리). 분류표 검사는 그 자리에서 계속한다
-const RETIRED = { 'plan-lean.js': path.join(ROOT, 'tests', 'fixtures', 'workflows') }
-const dirOf = f => RETIRED[f] || WF
 const EXPECTED = {
-  'plan-lean.js': ['L1-full', 'L1-edge', 'L2-merge'],
   'peer-review.js': ['R1-arch', 'R1-quality', 'R1-correct', 'R2-arch', 'R2-quality', 'R3-counter'],
 }
 const UNLABELED = ['discover-adversarial.js', 'search-cross-verify.js', 'swarm.js']
@@ -43,7 +39,7 @@ function unrun(msg) { console.log(`UNRUN  ${msg}`); process.exit(2) }
 
 function roles(file) {
   const out = []
-  for (const line of fs.readFileSync(path.join(dirOf(file), file), 'utf8').split('\n')) {
+  for (const line of fs.readFileSync(path.join(WF, file), 'utf8').split('\n')) {
     if (/^\s*(\/\/|\*)/.test(line)) continue          // 주석의 [역할] 은 프롬프트가 아니다
     const re = /\[역할\]\s*/g
     let m
@@ -56,8 +52,7 @@ function roles(file) {
   return out
 }
 
-const files = fs.readdirSync(WF).filter(f => f.endsWith('.js'))
-  .concat(Object.keys(RETIRED).filter(f => fs.existsSync(path.join(RETIRED[f], f)))).sort()
+const files = fs.readdirSync(WF).filter(f => f.endsWith('.js')).sort()
 if (!files.length) unrun(`workflows/*.js 0건 — ${WF}`)
 const byFile = Object.fromEntries(files.map(f => [f, roles(f)]))
 
@@ -100,7 +95,7 @@ for (const f of files) {
   }
 }
 for (const f of [...Object.keys(EXPECTED), ...UNLABELED]) {
-  if (!files.includes(f)) check(f, false, '분류표의 워크플로가 실재한다', `${path.relative(ROOT, dirOf(f))}/${f} 없음 — 분류표를 고친다`)
+  if (!files.includes(f)) check(f, false, '분류표의 워크플로가 실재한다', `${path.relative(ROOT, WF)}/${f} 없음 — 분류표를 고친다`)
 }
 
 const required = Object.fromEntries(Object.entries(judged.required).filter(([skill]) => SKILL_WF[skill]))

@@ -287,7 +287,7 @@
         "array",
         "null"
       ],
-      "description": "점검 카탈로그(역할 스킬 Check Catalog) 중 해당한 항목. null 은 카탈로그 블록을 받지 못한 경로다(catalog_hits_report.py 가 경로 단위 unchecked 로 센다). 해당 항목이 없으면 빈 배열",
+      "description": "점검 카탈로그(역할 스킬 Check Catalog) 중 해당한 항목. null 은 카탈로그 블록을 받지 못한 경로다. 해당 항목이 없으면 빈 배열",
       "items": {
         "type": "object",
         "additionalProperties": false,

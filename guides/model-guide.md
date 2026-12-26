@@ -261,7 +261,7 @@ fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-g
 
 ### 현행 배선 (정적 18콜)
 
-정적 콜사이트 18개(opus 11 · sonnet 6 · fable 1)가 현행이다 (`scripts/lint-model-explicit.sh` PASS 18 · 기준선 `tests/fixtures/model-effort-baseline.json` 21 label 은 퇴역 워크플로 fixture `tests/fixtures/workflows/plan-lean.js` 3콜을 포함 [fz 실측 2026-12-24]). Lead 가 직접 띄우는 눈은 콜사이트가 스크립트에 없어 이 수에 들지 않는다 — 모델 · effort 는 호출 인자로 준다(`modules/native-agents.md` § 띄울 때 지킬 것):
+정적 콜사이트 18개(opus 11 · sonnet 6 · fable 1)가 현행이다 (`scripts/lint-model-explicit.sh` PASS 18 · 기준선 `tests/fixtures/model-effort-baseline.json` 18 label [fz 실측 2026-12-24]). Lead 가 직접 띄우는 눈은 콜사이트가 스크립트에 없어 이 수에 들지 않는다 — 모델 · effort 는 호출 인자로 준다(`modules/native-agents.md` § 띄울 때 지킬 것):
 
 - **병합 판단 = fable 1** (`fable` alias) — search-cross-verify merge. lint `EXPECTED_FABLE=1` 고정 (위 4-axes C)
 - **판단하는 검토 = opus 11** (`opus` alias) — peer-review 의 arch·quality·correctness·cross·counter, discover 의 경로 생성·병합, swarm 의 조각 판정

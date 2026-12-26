@@ -26,7 +26,6 @@ const ROOT = process.env.FZ_WF_ROOT || path.join(__dirname, '..', '..')
 const MIN_ARGS = {
   'discover-adversarial': { problem: '합성 문제', codeContextPath: '/tmp/code-context.md' },
   'peer-review': { diffPath: '/tmp/diff.patch', intentContext: '합성 의도', structuralContext: '합성 구조 축 브리프' },
-  'plan-lean': { requirement: '합성 요구', codeContextPath: '/tmp/code-context.md' },
   'search-cross-verify': { query: '합성 질의', codeContext: '/tmp' },
 }
 const WFS = Object.keys(MIN_ARGS)
@@ -58,8 +57,7 @@ function firstDiff(a, b) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-effort-arg-'))
   try {
     for (const wf of WFS) {
-      // plan-lean 은 노출을 거두고 tests/fixtures/workflows/ 로 옮겼다(H1-9) — 기준 쪽(트리 · SHA · 고정본)은 옛 이름 plan-lean 그대로 읽는다
-      const file = wf === 'plan-lean' ? path.join(ROOT, 'tests', 'fixtures', 'workflows', 'plan-lean.js') : path.join(ROOT, 'workflows', `${wf}.js`)
+      const file = path.join(ROOT, 'workflows', `${wf}.js`)
       const unset = await callsAt(file, wf, {})
       const high = await callsAt(file, wf, { effort: 'high' })
       const bad = await callsAt(file, wf, { effort: 'turbo' })

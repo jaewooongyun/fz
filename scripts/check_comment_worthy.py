@@ -581,7 +581,6 @@ SWARM_MARKS = ("upheld", "refuted", "blocked")
 SUGGEST_VERDICTS = ("ok", "trap", "unverifiable")
 SUGGEST_BY = ("swarm", "gpt", "lead")
 FENCE_BODY = re.compile(r"```(?:[^\n`]*\n)?(.*?)```", re.S)            # 코드 펜스 본문 — 여는 줄의 언어 표시는 뺀다
-BRIEF_INPUTS = (review_brief.PERSPECTIVE, review_brief.INTENT, review_brief.BRIEF_CHECK)
 
 
 def merged_docs(review: dict, base: pathlib.Path) -> list:

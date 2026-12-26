@@ -552,12 +552,6 @@ def _tilde(path: str, env: dict) -> str:
     return path if "$" in home else home + path[1:]
 
 
-def _in_quotes(seg: str, pos: int) -> bool:
-    """`seg[pos]` 가 따옴표 · 이스케이프 구간 안인가 — 공용 토크나이저가 정한다(치환 `$( )` 안은 실행되는 코드라 밖이다).
-    못 읽으면 밖으로 본다 — 쓰기 연산자를 데이터로 접어 '대상 미상' 을 빠뜨리지 않는다(fail-closed · F-458)."""
-    return shell_tokens is not None and shell_tokens.in_quotes(seg, pos, fragment=True) is True
-
-
 def _loop_spans(segs: list) -> dict:
     """`for NAME in …` 조각 index → (이름, 짝 done 조각 index | None, 지원 여부).
 

@@ -48,18 +48,6 @@
    "effort": "EFFORT",
    "model": "opus"
   },
-  "plan-lean.js::lean-edge": {
-   "effort": "EFFORT",
-   "model": "opus"
-  },
-  "plan-lean.js::lean-full": {
-   "effort": "EFFORT",
-   "model": "opus"
-  },
-  "plan-lean.js::lean-merge": {
-   "effort": "EFFORT",
-   "model": "opus"
-  },
   "search-cross-verify.js::stage1-pattern": {
    "effort": "EFFORT",
    "model": "sonnet"

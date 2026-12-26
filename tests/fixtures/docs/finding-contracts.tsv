@@ -233,7 +233,6 @@ F-482	workflows/discover-adversarial.js	lacks	SendMessage/피어 회신/Lead 보
 F-482	workflows/peer-review.js	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	workflows/search-cross-verify.js	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	workflows/swarm.js	lacks	SendMessage/피어 회신/Lead 보고 지시
-F-482	tests/fixtures/workflows/plan-lean.js	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	guides/skill-authoring.md	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	agents/arch-lens.md	lacks	T6/T7
 F-482	agents/plan-structure.md	lacks	T6/T7

@@ -153,7 +153,6 @@ ABANDON_RE = re.compile(r"^ABANDON: ([A-Za-z0-9_.-]+)[ \t]*(.*)$")
 DEFER_RE = re.compile(r"^DEFER: ([A-Za-z0-9_.-]+) ([A-Za-z0-9_.-]+)[ \t]*(.*)$")
 RELEASE_RE = re.compile(r"[A-Za-z0-9_.-]+\Z")
 
-RUNNABLE_ATTRS = {"CHECK", "EXPECT"}
 KNOWN_ATTRS = {
     "CHECK", "EXPECT", "CWD", "TIMEOUT", "MANUAL", "CRITERION",
     "CRITERION_HASH", "CONFIRMED", "APPROVED_ORACLE_HASH", "EVIDENCE",

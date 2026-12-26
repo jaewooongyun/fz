@@ -787,28 +787,6 @@ def chk_N2():
     return v, seen
 
 
-def _chk_N2_legacy():
-    cm = ROOT / "CLAUDE.md"
-    if not cm.exists():
-        raise ParseError("CLAUDE.md 부재")
-    txt = read(cm)
-    v, seen = [], 0
-    for key, counter in INV.items():
-        m = re.search(rf"`{key}/`[^\n]*?\((\d+)\s*개", txt)
-        seen += 1
-        if not m:
-            # ⛔ 2026-08-09 정정 (외부 감사 ISSUE-002): 이전에는 `continue` 로 **조용히 skip**했다.
-            #    INV에 5개를 등재하고도 `agents/`(괄호 없음)·`workflows/`(선언 부재) 2개가 빠져
-            #    `[검사 대상 3]`으로 통과했다 — 선언을 지우면 enforcement가 사라지는 구조였다.
-            v.append(f"CLAUDE.md: `{key}/` 카운트 선언 부재 또는 형식 불일치 "
-                     f"— 형식은 `` - `{key}/` — 설명 (N개) `` (⛔ skip 아님)")
-            continue
-        declared, actual = int(m.group(1)), counter()
-        if declared != actual:
-            v.append(f"CLAUDE.md: `{key}/` 선언 {declared}개 ≠ 실측 {actual}개")
-    return v, seen
-
-
 # 숫자 뒤 경계는 ASCII 로 본다 — 한글도 \w 라 조사가 붙은 `x.md:12에` 를 놓친다. 띄어 쓴 `L3` 한 자리는 단계 이름(L1~L4)이라 뺀다
 CITE = re.compile(r"([A-Za-z0-9_./\-]+\.(?:md|js|py|sh|json))(?::L?|#L|`?\s+line\s+|`?\s+\(?L(?=\d\d))(\d+)\b", re.A)
 ANY_REPO = ("CLAUDE.md", "README.md")   # 어느 저장소에나 있는 이름 — 폴더 없이 적으면 대상 저장소의 파일일 수 있다

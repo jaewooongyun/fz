@@ -101,15 +101,6 @@ note() { echo "  ❌ $1"; fail=$((fail + 1)); }
 #    (health-check 의 규약과 같다 — 미판정이 실패보다 앞선다). 그 밖의 축 미판정은 note 로 센다(불일치 · exit 1)
 unrun_note() { echo "  ⚠️ $1 — 판정 불가(⛔ 통과 아님)"; unrun=$((unrun + 1)); }
 
-json_version() {   # $1=파일경로 · stdout=version (실패 시 빈 문자열)
-  python3 -c '
-import json,sys
-try: d=json.load(open(sys.argv[1]))
-except Exception: sys.exit(0)
-p=d["plugins"][0] if isinstance(d.get("plugins"),list) and d["plugins"] else d
-print(p.get("version",""))' "$1" 2>/dev/null
-}
-
 experiments_axis() {   # $1=루트 · $2=기준일(YYYY-MM-DD) · exit 0 통과 · 1 막음 · 2 판정 불가(표 없음 · 빈 표 · 읽기 실패 · 날짜 인자 오류)
   python3 - "$1/experiment-log.md" "$2" <<'PY'
 import datetime, os, re, sys

@@ -30,7 +30,7 @@ const { execFileSync } = require('child_process')
 const ROOT = path.join(__dirname, '..', '..')
 // 고정본의 유래 — 검사 이름에 적는 출처 표기일 뿐 git 에서 읽지 않는다
 const OLD_BASE = '26c42d3 + 같은 문자열 치환'
-const PINNED_FROM = { 'discover-adversarial': OLD_BASE, 'peer-review': '4ce0034 원문', 'plan-lean': OLD_BASE, 'search-cross-verify': OLD_BASE }
+const PINNED_FROM = { 'discover-adversarial': OLD_BASE, 'peer-review': '4ce0034 원문', 'search-cross-verify': OLD_BASE }
 
 // 고정본 해시 목록 대조 — root(기본: 저장소의 tests/fixtures/workflow-base) 아래 파일(pinnedFiles)을 SHA256SUMS 와 견준다. 반환 = 대조한 파일 수.
 //   목록 줄 = `<sha256 64자><공백 2><root 기준 상대 경로>`(`shasum -a 256` 출력 꼴). 목록 ↔ 폴더의 파일 집합이 같아야 하고 해시가 전부 같아야 한다.
@@ -194,10 +194,10 @@ if (require.main === module) {
         try { resolveBase('peer-review', box, { pinnedRoot: root }) } catch (e) { msg = e.message }
         check(`pinned-sums-${name} — ${what}: resolveBase 가 던진다(사유에 ${SUMS_NAME})`, msg.includes(SUMS_NAME), msg || '던지지 않았다')
       }
-      const unread = path.join('workflows', 'plan-lean.js.base')   // 지금 고르는 워크플로(peer-review)가 아닌 사본
+      const unread = path.join('workflows', 'search-cross-verify.js.base')   // 지금 고르는 워크플로(peer-review)가 아닌 사본
       refused('tampered-unread-copy', '지금 고르지 않는 워크플로의 사본을 고쳤다', r => fs.appendFileSync(path.join(r, unread), '\n// tamper\n'))
       refused('extra-file', '목록에 없는 사본이 생겼다', r => fs.writeFileSync(path.join(r, 'workflows', 'extra.js.base'), '// x\n'))
-      refused('missing-file', '목록의 사본이 없다', r => fs.rmSync(path.join(r, 'workflows', 'plan-lean.js.base')))
+      refused('missing-file', '목록의 사본이 없다', r => fs.rmSync(path.join(r, 'workflows', 'search-cross-verify.js.base')))
       refused('missing-list', '목록 파일이 없다', r => fs.rmSync(path.join(r, SUMS_NAME)))
       // 선택자를 준 실행도 대조를 건너뛰지 않는다 — 트리 선택자가 가리키는 기준은 멀쩡하고 고정본만 변조된 경우
       withEnv({ FZ_WF_BASE_TREE: ROOT }, () => refused('checked-before-selector', '트리 선택자를 줬고 고정본이 변조됐다',
@@ -234,7 +234,7 @@ if (require.main === module) {
       const gitEnv = Object.assign({}, process.env)
       for (const k of [...GIT_REPO_ENV, 'FZ_WF_BASE_TREE', 'FZ_WF_BASE_SHA', 'FZ_WF_ROOT']) delete gitEnv[k]
       const git = (...a) => spawnSync('git', ['-C', gitTree, ...a], { encoding: 'utf8', env: gitEnv })
-      for (const rel of [['workflows'], ['tests', 'lib'], ['tests', 'workflows'], ['tests', 'fixtures', 'workflows']]) {
+      for (const rel of [['workflows'], ['tests', 'lib'], ['tests', 'workflows']]) {
         copyTree(path.join(ROOT, ...rel), path.join(gitTree, ...rel))
       }
       fs.mkdirSync(path.join(gitTree, 'scripts'))
