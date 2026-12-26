@@ -531,9 +531,9 @@ def segments(src):
     return out
 
 
-def in_quotes(src, pos, fragment=False):
+def in_quotes(src, pos):
     """`src[pos]` 가 맨 바깥 따옴표 · 이스케이프 구간 안인가 — 치환 안은 실행되는 코드라 따옴표 밖이다. 못 읽으면 Unknown."""
-    lx, toks = _lexer(src, fragment) if isinstance(src, str) else (None, Unknown("not-text", 0))
+    lx, toks = _lexer(src) if isinstance(src, str) else (None, Unknown("not-text", 0))
     if is_unknown(toks):
         return toks
     return any(a <= pos < b for a, b in lx.quoted)

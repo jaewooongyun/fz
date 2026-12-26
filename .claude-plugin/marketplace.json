@@ -29,7 +29,7 @@
       "name": "fz-guard",
       "description": "Optional fz add-on: hooks that check fz rules at the tool call, such as Phase 4 approval before writes (including writing Bash) after /fz, a warning for ad-hoc agents in fz sessions, a registry entry when FZ_FINDINGS_ROOT is set and a turn writes an fz lesson to memory, and a GPT review (or its skip reason) in fz-review turns plus no retired model name in fz plugin files. In every session it also blocks web and docs lookups whose input carries your home path or git email. It also stops the first run of a shell command that is certain to fail (known zsh pitfalls) and warns on the rest, and in a peer-review folder it blocks opening teammates' threads before your own findings exist. Opt-in: asks before Bash that runs under configured protected paths. Fails open on any error. Off by env FZ_GUARD_DISABLE or a flag file.",
       "repository": "https://github.com/jaewooongyun/fz",
-      "version": "0.7.4",
+      "version": "0.7.5",
       "author": {
         "name": "Jaewoong Yun"
       },
