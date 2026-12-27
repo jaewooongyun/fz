@@ -49,7 +49,7 @@ disable-model-invocation: false          # true: 사용자 명시 호출만 허�
 | `allowed-tools` | **required (L1 fz 정책)** · 공식은 선택 | Tools Claude may use without asking permission during the turn that invokes this skill — 사전 승인이지 제한이 아니다 | List only what must run without a prompt. 승인은 사용자의 다음 메시지에서 풀린다. 목록 밖 도구도 그대로 호출할 수 있다 — 막을 도구는 `disallowed-tools` 에 둔다. Bash 승인은 패턴으로 좁힌다: `Bash(xcodebuild *)`, `Bash(git diff *)`. 쓰기 꼴은 로컬(add · commit · rebase)도 원격(push · PR 생성 · `gh api`)도 사전 승인하지 않는다 — 임의 인자로 쓰기가 되는 꼴(`gh api *` 등)은 조회처럼 보여도 넣지 않는다. 예외로 `guides/skill-authoring.md` §12 가 요구하는 Workflow 준비 꼴(`Bash(grep *)` · `Bash(cp *)` · `Bash(cmp *)`)은 다른 인자에도 맞지만 둔다 — 보호가 아니라 Workflow 를 위한 편의다 · 패턴은 보안 경계가 아니다 — `*` 는 공백을 넘어 맞아서 부명령 앞 와일드카드(`git -C * status *`)는 인자에 그 낱말이 든 다른 부명령도 사전 승인하고, 끝 와일드카드는 옵션(`--output` 등)을 막지 못한다. 부명령 앞 와일드카드는 꼭 필요한 꼴에만 쓴다 |
 | `provides` | **required (L2 fz)** | Capability tokens this skill outputs | See registry below. `/fz` §3.2 동적 파이프라인이 실제 소비한다 |
 | `needs` | **required (L2 fz)** | Capability tokens required as input | Use `[none]` if self-contained |
-| `intent-triggers` | **required if `user-invocable: true`** (except `fz` itself) | Patterns for `/fz` orchestrator | Korean and English trigger phrases. ⛔ **`/fz` Phase 1 reads `modules/intent-registry.md`, not this field** — add the pattern there too, or `/fz` will never route to this skill. This field documents the skill and feeds `fz-skill eval`. |
+| `intent-triggers` | **required if `user-invocable: true`** (except `fz` itself) | Patterns for `/fz` orchestrator | Korean and English trigger phrases. ⛔ **`/fz` Phase 1 reads `modules/intent-registry.md`, not this field** — add a row for this skill there with the same patterns, or `/fz` will never route to it. `python3 scripts/lint_contracts.py --only 4` fails when the row or a pattern from this field is missing there. This field documents the skill and feeds `fz-skill eval`. |
 | `disable-model-invocation` | optional | Claude의 자동 스킬 호출 방지 | `true` 설정 시 사용자 명시 호출만 허용 |
 | `compatibility` | optional | 환경 요구사항 | OS, 패키지, 네트워크 접근 등 |
 
@@ -79,6 +79,10 @@ Tokens used in `provides` / `needs` fields across existing skills:
 | `structure-explanation` | Feature-level structure walkthrough with 1:1 behavior-to-code mapping |
 | `refined-requirements` | Clarified requirements |
 | `constraint-matrix` | Constraint analysis output |
+| `landscape-map` | Candidate approaches mapped against constraints |
+| `trade-off-table` | Side-by-side comparison of candidate approaches |
+| `open-questions` | Questions left for planning to resolve |
+| `doc-modernization` | Guides and docs refreshed against current external sources |
 | `memory-management` | Memory lifecycle operations (audit, gc, organize) |
 | `memory-recall` | Context-aware learning retrieval from topic files |
 

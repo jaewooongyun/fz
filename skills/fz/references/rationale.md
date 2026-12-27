@@ -16,7 +16,8 @@
 > `intent-triggers` 는 스킬 자체 문서이며 `fz-skill` eval 이 소비한다 — 두 곳이 어긋나면
 > `/fz` 는 registry 만 보므로, **스킬을 추가·수정할 때 registry 도 함께 고쳐야 한다**.
 > 담긴 것: 스킬 트리거 · 파이프라인 전용 트리거 · 구어체 보강 · Confidence 판정.
-> ⛔ 현재 이 동기화를 강제하는 기계 검사는 없다 (2026-08-25 시도했으나 오라클이 부정확해 철회).
+> `scripts/lint_contracts.py` #4 가 한 방향만 본다: user-invocable 스킬마다 registry 행이 있고 YAML 갈래가 그 행에 글자 그대로 있어야 한다.
+> registry 에만 있는 갈래는 보지 않는다 — registry 는 구어체를 더 갖는 정본이라 양쪽 일치로 재면 맞는 차이까지 걸린다(2026-08-25 에 양쪽 일치 오라클이 부정확해 철회한 까닭).
 
 ## total-miss 에서 3.2 로 내려가지 않는 이유
 

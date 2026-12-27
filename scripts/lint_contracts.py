@@ -19,10 +19,12 @@ Python 표준 라이브러리 전용. 루트는 자기 위치에서 해석한다
 from __future__ import annotations
 import argparse
 import ast
+import io
 import json
 import os
 import re
 import sys
+import tokenize
 from collections import defaultdict
 from pathlib import Path
 # fz-readers: waived frontmatter,fence — 템플릿 ```yaml 예시 머리(문서 머리가 아니라 본문 울타리 안 예시) · GitHub 앵커 재현용 GFM 울타리(3칸 들여쓰기 · setext) · ```bash 블록 추출
@@ -37,8 +39,8 @@ ITEMS = [
     # id,   판정자,          대상,        설명
     ("1",  "DETERMINISTIC", "fz-*",      "YAML 필수 필드 (L1 fz 정책 4 + L2 fz 정책 2) — 정본 modules/governance.md §스킬 최소 기준"),
     ("2",  "SEMANTIC",      "fz-*",      "MCP 유효성 — allowed-tools의 MCP 도구 실존 (서버 상태 의존)"),
-    ("3",  "DETERMINISTIC", "fz-*",      "provides/needs 충족 + DAG 사이클 부재"),
-    ("4",  "DETERMINISTIC", "fz-*",      "intent-triggers 겹침 · 누수 — 합성 corpus(tests/fixtures/routing/intent-corpus/cases.tsv)의 필수 · 금지 라벨을 scripts/intent_route_probe.py 로 판정(F-528 — 임계를 문장 단언으로 정했다)"),
+    ("3",  "DETERMINISTIC", "fz-*",      "provides/needs 충족 + DAG 사이클 부재 + 쓰는 토큰이 templates/skill-template.md § Capability Token Registry 표에 있는가(표를 못 읽으면 판정 불가 · 쓰는 스킬이 없는 등록 토큰은 보지 않는다)"),
+    ("4",  "DETERMINISTIC", "fz-*",      "intent-triggers 겹침 · 누수 — 합성 corpus(tests/fixtures/routing/intent-corpus/cases.tsv)의 필수 · 금지 라벨을 scripts/intent_route_probe.py 로 판정(F-528 — 임계를 문장 단언으로 정했다) · user-invocable 스킬마다 modules/intent-registry.md 에 행이 있고 스킬 YAML 의 갈래가 그 행에 글자 그대로 있는가(한 방향 — registry 에만 있는 갈래는 보지 않는다)"),
     ("5",  "DETERMINISTIC", "fz-*",      "SKILL.md ≤500줄"),
     ("6",  "DETERMINISTIC", "all",       "깨진 파일 참조 — 백틱 경로(.md · .js · .py) + 비백틱 경로(.md 의 표 칸 · 산문 · 코드블록 — .py/.js 문자열은 범위 밖) + 루트 변수 경로(.md — `${FZ_PLUGIN_ROOT}/경로` · `$PLUGIN_ROOT/경로`, 중괄호 유무 무관 · 저장소 루트 기준만 · 다른 변수는 보지 않는다) · `skills/<이름>/` · `gpt-skills/<이름>/` 안 파일은 루트에서 못 찾으면 그 스킬 폴더 기준으로도 푼다(`references/` · `prompts/` 는 그 기준으로만 풀린다) · Markdown 링크 목적지는 #N15 소관(두 번 세지 않는다)"),
     ("7",  "DETERMINISTIC", "agents",    "에이전트 파일 필드 (name/description/model/tools · tools 는 키 줄에)"),
@@ -47,7 +49,7 @@ ITEMS = [
     ("16", "DETERMINISTIC", "agents",    "modules/native-agents.md 「fz 에이전트」 표 ↔ agents/ 양방향 일치"),
     ("N1", "DETERMINISTIC", "schemas",   "gpt_base_issue $defs 값이 소비 스키마와 일치 — severity enum + confidence 경계 (⛔ 값은 **인라인**한다: fz 스키마는 `$ref` 를 쓰지 않는다(실측 0건) — 본 검사가 인라인 정합을 본다)"),
     ("N2", "DETERMINISTIC", "infra",     "인벤토리 선언 ↔ 실측 카운트 — `CLAUDE.md` + `docs/architecture.md` 트리 표기 **양쪽** (한 곳만 보면 나머지가 조용히 낡는다)"),
-    ("N3", "DETERMINISTIC", "all",       "줄번호 인용 — 현행 문서 · 워크플로 주석은 이 트리의 파일을 줄 번호로 인용하지 않는다(§ 제목이나 찾을 문구로 적는다 — 줄은 편집마다 밀린다). 이력 문서(CITE_HISTORY)만 대상 실재 + 행 범위 내 + **빈 줄 아님**을 본다. 꼴: `경로.확장자:N` · `경로.확장자 LN` · 앞 경로에 이어 적은 `:N` · 워크플로 주석의 LN · 확장자 없는 `<이름>:N`(skills/<이름>/SKILL.md → agents/<이름>.md → modules/<이름>.md 순으로 풀리는 것만 — 어디서도 안 풀리면 인용이 아니라 건너뛴다) (⛔ 인용 *내용*의 정합은 여전히 검사하지 않는다 — 빈 줄만이 내용 판단 없이 닫히는 결정론 조각이다)"),
+    ("N3", "DETERMINISTIC", "all",       "줄번호 인용 — 현행 문서 · 워크플로 주석은 이 트리의 파일을 줄 번호로 인용하지 않는다(§ 제목이나 찾을 문구로 적는다 — 줄은 편집마다 밀린다). 이력 문서(CITE_HISTORY)만 대상 실재 + 행 범위 내 + **빈 줄 아님**을 본다. 꼴: `경로.확장자:N` · `경로.확장자 LN` · 앞 경로에 이어 적은 `:N` · 워크플로 주석의 LN · 스크립트(.py · .sh) 주석의 `폴더/파일.md:N`(이 트리에 있는 문서만 · 문자열은 보지 않는다) · 확장자 없는 `<이름>:N`(skills/<이름>/SKILL.md → agents/<이름>.md → modules/<이름>.md 순으로 풀리는 것만 — 어디서도 안 풀리면 인용이 아니라 건너뛴다) (⛔ 인용 *내용*의 정합은 여전히 검사하지 않는다 — 빈 줄만이 내용 판단 없이 닫히는 결정론 조각이다)"),
     ("N4", "DETERMINISTIC", "all",       "ERE alternation 오용 — `grep -E` 같은 줄의 `\\|` · 스킬 · 모듈 본문 `git grep -E` 안의 Perl 계열 이스케이프(F-788)"),
     ("N5", "DETERMINISTIC", "scripts",   "측정 명령의 신호 폐기 (`>/dev/null 2>&1` + exit 미사용)"),
     ("N6", "DETERMINISTIC", "scripts",   "루트 앵커 — **줄 단위 화이트리스트**(fail-closed). ⛔ 일반 분석 아님: 미지 형태는 거부하고 `ANCHOR_LINES` 에 명시 추가한다. `.sh` 는 첫 `<<` 이후를 데이터로 취급"),
@@ -274,9 +276,23 @@ def chk_1():
     return v, seen
 
 
-def chk_3():
+TOKEN_ROW = re.compile(r"^\| `([A-Za-z][A-Za-z0-9_-]*)` \|", re.M)
+
+
+def token_registry(root: Path) -> set[str]:
+    """templates/skill-template.md 의 토큰 표 — 못 읽으면 ParseError(빈 표로 통과시키지 않는다)."""
+    p = root / "templates" / "skill-template.md"
+    m = re.search(r"^## Capability Token Registry[ \t]*\n(.*?)(?=^## |\Z)", read(p) if p.is_file() else "", re.M | re.S)
+    toks = set(TOKEN_ROW.findall(m.group(1))) if m else set()
+    if not toks:
+        raise ParseError("templates/skill-template.md 의 Capability Token Registry 표를 읽지 못했다 — 토큰 등록 여부 판정 불가")
+    return toks
+
+
+def chk_3(root: Path | None = None):
     prov, need, seen = {}, {}, 0
-    for p in SKILLS:
+    table = token_registry(root or ROOT)
+    for p in sorted((root / "skills").glob("*/SKILL.md")) if root else SKILLS:
         name = p.parent.name
         fm, _ = frontmatter(p)
         if fm is None:
@@ -289,6 +305,8 @@ def chk_3():
         for t in ts:
             producer[t].add(s)
     v = [f"{s}: needs '{t}' — provides 하는 스킬 없음" for s, ts in need.items() for t in ts if t not in producer]
+    v += [f"{s}: {field} '{t}' — templates/skill-template.md 의 Capability Token Registry 표에 없음"
+          for field, used in (("provides", prov), ("needs", need)) for s, ts in used.items() for t in ts if t != "none" and t not in table]
     # DAG 사이클
     edges = defaultdict(set)
     for s, ts in need.items():
@@ -313,18 +331,20 @@ def chk_3():
     return v, seen
 
 
-def chk_4():
-    """intent-triggers 겹침 · 누수 — 합성 corpus 단언을 intent_route_probe 로 판정한다(F-528). 표가 깨지면 위반 1건(판정 불가 사유)."""
+def chk_4(root: Path | None = None):
+    """intent-triggers 겹침 · 누수 — 합성 corpus 단언과 스킬 YAML 갈래의 등록 여부를 intent_route_probe 로 판정한다(F-528). 표가 깨지면 위반 1건(판정 불가 사유)."""
     import importlib.util
+    base = root or ROOT
     probe = ROOT / "scripts" / "intent_route_probe.py"
-    cases = ROOT / "tests" / "fixtures" / "routing" / "intent-corpus" / "cases.tsv"
+    cases = base / "tests" / "fixtures" / "routing" / "intent-corpus" / "cases.tsv"
     if not probe.is_file() or not cases.is_file():
         return [f"#4 판정 불가 — {probe.name} 또는 cases.tsv 가 없다"], 0
     spec = importlib.util.spec_from_file_location("intent_route_probe", probe)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     try:
-        return mod.run_cases(cases, mod.rows_of(ROOT))
+        v, n = mod.run_cases(cases, mod.rows_of(base))
+        return v + mod.yaml_gap(base), n
     except mod.Unrun as e:
         return [f"#4 판정 불가 — {e}"], 0
 
@@ -803,6 +823,16 @@ PORT_AFTER = re.compile(r"`?\s*(?:번\s*)?(?:포트|port)", re.I)
 #   `ledger:81`) 인용이 아니라 건너뛴다. 확장자 있는 꼴은 basename 이 둘 이상이면 건너뛰므로 이 꼴을 하나도 보지 못했다.
 CITE_BARE = re.compile(r"(?<![\w./-])([a-z][a-z0-9-]+)(?::|\s+line\s+)(\d+)")
 CITE_BARE_TARGETS = ("skills/{}/SKILL.md", "agents/{}.md", "modules/{}.md")
+# 스크립트는 주석의 `폴더/파일.md:N` 만 본다 — 이름만 적은 꼴과 문자열은 시험 자료 · 출력 예시가 대부분이다
+SCRIPT_CITE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)+[\w.-]+\.md):L?\d+\b", re.A)
+SH_COMMENT = re.compile(r"""^(?:[^'"\\]|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)*?(?<!\S)(#.*)""")   # 따옴표 밖 낱말 머리의 `#` 부터
+
+
+def script_comments(txt: str, suffix: str) -> list[tuple[int, str]]:
+    """(줄 번호, 주석 글) — .py 는 토큰으로 읽는다(문자열 안의 `#` 은 주석이 아니다) · .sh 는 줄마다 SH_COMMENT."""
+    if suffix == ".py":
+        return [(t.start[0], t.string) for t in tokenize.generate_tokens(io.StringIO(txt).readline) if t.type == tokenize.COMMENT]
+    return [(i, m.group(1)) for i, m in enumerate(map(SH_COMMENT.match, txt.split("\n")), 1) if m]
 
 
 def chk_N3(root: Path | None = None):
@@ -872,6 +902,15 @@ def chk_N3(root: Path | None = None):
                     #    편집되며 앵커가 공백으로 흘러간 상태다. 이것이 이 검사에서 내용 판단
                     #    없이 닫히는 유일한 결정론 조각이라 여기까지만 자동화한다.
                     v.append(f"{rel}:{i}: → {target}:{num} 은 **빈 줄** — 앵커가 밀렸다")
+    for rel, p in walk_files(".py", ".sh", root=base):
+        txt = read(p)
+        if CITE_HISTORY.search(rel) or not SCRIPT_CITE.search(txt):
+            continue
+        for i, note in script_comments(txt, p.suffix):
+            for m in SCRIPT_CITE.finditer(note):
+                if m.group(1).lstrip("./") in existing:
+                    seen += 1
+                    v.append(f"{rel}:{i}: 줄 번호 인용 `{m.group(0)}` — § 제목이나 찾을 문구로 적는다")
     return v, seen
 
 
@@ -1334,6 +1373,23 @@ class ParseError(Exception):
 # ─────────────────────────────────────────────────────────────────────────────
 SELF_TESTS: list[tuple[str, str, bool, str]] = [
     # (항목, 입력, 매칭 기대, 설명)
+    ("3",   "provides: [planning]\nneeds: [none]",           False, "token-in-registry — 표에 있는 토큰과, 표에만 있고 쓰는 스킬이 없는 토큰은 통과"),
+    ("3",   "provides: [planning, zz-token]\nneeds: [none]", True,  "token-not-in-registry — 스킬이 내는 토큰이 등록표에 없으면 위반"),
+    ("3",   "provides: [planning]\nneeds: [zz-token]",       True,  "token-not-in-registry-needs — 스킬이 받는 토큰도 같다"),
+    ("3",   "provides: [none]\nneeds: [none]",               False, "token-none — `none` 은 토큰이 아니라 없음이라는 말이다"),
+    ("3",   "표 파일 없음",                 True,  "token-registry-missing-file — 틀 파일이 없으면 판정 불가"),
+    ("3",   "표 절 없음",                   True,  "token-registry-missing-section — 표의 절이 없으면 판정 불가"),
+    # #4 — 첫 줄 = 스킬 이름 · user-invocable 값, 뒤 = intent-triggers 목록 줄. registry 의 fz-fix 행은 YAML_GAP_REGISTRY 다
+    ("4",   'fz-none true\n- "고쳐"',          True,  "yaml-gap-missing-row — registry 에 행이 없는 스킬은 위반"),
+    ("4",   'fz-none false\n- "고쳐"',         False, "yaml-gap-not-invocable — 부를 수 없는 스킬은 행이 없어도 통과"),
+    ("4",   'fz-fix true\n- "고쳐|없는말"',      True,  "yaml-gap-yaml-only — YAML 에만 있는 갈래는 스킬 이름과 갈래를 대며 위반"),
+    ("4",   'fz-fix true\n- "고쳐"',           False, "yaml-gap-registry-only — registry 에만 있는 갈래는 통과"),
+    ("4",   'fz-fix true\n- "FIX|v5\\\\.\\\\d|[(|]x|(a|b)c"  # 영문\n- \'안 돼\'', False,
+                                              "yaml-gap-forms — 대소문자 · 큰따옴표의 역슬래시 둘 · 묶음 안의 `|` · 줄 끝 주석 · 작은따옴표 · 구어체 표"),
+    ("4",   'fz-fix true\n- "(a|d)c"',         True,  "yaml-gap-group-mix — registry 의 다른 두 묶음에서 조각을 이어 붙인 갈래는 통과하지 않는다"),
+    ("4",   "fz-fix true\n- 고쳐",             True,  "yaml-gap-unread-form — 따옴표 없는 목록 줄은 조용히 통과하지 않는다"),
+    ("4",   'fz-none true unclosed\n- "고쳐"', True,  "yaml-gap-broken-head — 머리가 닫히지 않은 스킬은 판정 불가"),
+    ("4",   'fz-none false alone\n- "고쳐"',   True,  "yaml-gap-no-skill — 부를 수 있는 스킬을 하나도 못 읽으면 판정 불가"),
     ("7",   "TOOLS_ONE_LINE",                 True,  "tools-key-line — 에이전트 tools 를 키 줄 아래로 이어 쓰면 위반 · 키 줄에 쉼표로 적으면 통과 · 뒤 주석 줄은 값이 아니다"),
     ("N13", "memory: project",                True,  "frontmatter 의 memory 필드"),
     ("N13", '"memory": project',              True,  "따옴표 키도 같은 필드"),
@@ -1610,6 +1666,12 @@ INTEG_TREE = {
                           '틀린 폴더 `skills/n3t.md:3`\n'
                           '엘 붙임 n3t.md:L12\n',
     "workflows/bad_n3.js": '// 근거 collaborative L47-55\n// const L123 = 3 · `L99`\nconst L12 = `:8080`\nrun(L123)\n// 근거 n3t.md L47-55 · 조사 L48에\n',
+    #      스크립트는 주석의 `폴더/파일.md:N` 만 — 음성: 문자열(안에 `#` 이 있어도) · 이름만 · 없는 문서 · 문서 아닌 파일 · tests/
+    "scripts/bad_n3.py": '#!/usr/bin/env python3\n# lint:no-root-anchor — 줄 번호 인용 시험 파일이다\nx = 1   # 근거(modules/n3t.md:3)에\n'
+                         'y = "a # modules/n3t.md:3"   # 이름만 n3t.md:3 · 없는 문서 a/none_n3.md:3 · 코드 scripts/ok.py:3\n"""\n# modules/n3t.md:3\n"""\n',
+    "scripts/bad_n3.sh": '#!/bin/bash\n# lint:no-root-anchor — 줄 번호 인용 시험 파일이다\n# 근거: ../modules/n3t.md:3\n'
+                         'echo "it\'s"   # 근거 modules/n3t.md:3\necho "a # modules/n3t.md:3" \'b # modules/n3t.md:3\' ${x# modules/n3t.md:3}\n',
+    "tests/ok_n3.sh": '# 이력 modules/n3t.md:3\n',
     "docs/design/bad_n3.md": '확장자 없음 · 모듈 · 빈 줄 n3t:2\n'
                          '확장자 없음 · 스킬 · 빈 줄 n3s:2\n'
                          '확장자 없음 · 범위 밖 n3t:9 · n3s:9\n'
@@ -1664,7 +1726,8 @@ INTEG_EXPECT = {
            "docs/design/bad_n3.md:4", "docs/design/bad_n3.md:5",
            "modules/bad_n3c.md:1", "modules/bad_n3c.md:1", "modules/bad_n3c.md:1", "modules/bad_n3c.md:2", "modules/bad_n3c.md:3",
            "modules/bad_n3c.md:4", "modules/bad_n15.md:7", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10",
-           "workflows/bad_n3.js:1", "workflows/bad_n3.js:5", "workflows/bad_n3.js:5"],
+           "workflows/bad_n3.js:1", "workflows/bad_n3.js:5", "workflows/bad_n3.js:5",
+           "scripts/bad_n3.py:3", "scripts/bad_n3.sh:3", "scripts/bad_n3.sh:4"],
     "N14": ["tests/bad_n14.sh:7", "tests/bad_n14.sh:8", "tests/bad_n14.py:2", "tests/bad_n14.js:2"],
     "6": ["modules/bad_6.md:3", "modules/bad_6.md:4", "modules/bad_6.md:5", "modules/bad_6.md:6",
           "modules/bad_6.md:8", "modules/bad_6.md:13", "modules/bad_6.md:14",
@@ -1677,7 +1740,7 @@ INTEG_EXPECT = {
 }
 
 
-INTEG_WHY = {"N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기"}
+INTEG_WHY = {"N3": "n3-script-comment-cite — 스크립트 주석의 문서 줄 번호 인용 포함(문자열 · tests/ 는 뺀다)", "N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기"}
 
 
 def run_integration_tests() -> list[str]:
@@ -1729,6 +1792,54 @@ def run_integration_tests() -> list[str]:
     return fails
 
 
+def _on_tree(files: dict, chk):
+    """임시 트리에 파일을 두고 검사 함수를 그 트리로 부른다."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for rel, body in files.items():
+            fp = Path(td, rel)
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_text(body, encoding="utf-8")
+        return chk(Path(td))
+
+
+def _token_cell(src: str) -> bool:
+    """스킬 하나와 등록표를 두고 `chk_3` 을 부른다 — True = 등록표에 없다는 위반(`표 …` 는 판정 불가) · False = 위반 0 · None = 다른 결과."""
+    table = "| Token | Meaning |\n|---|---|\n| `planning` | x |\n| `unused` | x |\n"
+    files = {"skills/fz-a/SKILL.md": "---\nname: fz-a\nmetadata:\n" + "".join(f"  {x}\n" for x in src.split("\n")) + "---\n",
+             "templates/skill-template.md": "# T\n\n" + ("" if src == "표 절 없음" else "## Capability Token Registry\n\n") + table + "\n## 다음 절\n\n| `zz-token` | 다른 절의 표 |\n"}
+    if src == "표 파일 없음":
+        del files["templates/skill-template.md"]
+    try:
+        v, _ = _on_tree(files, chk_3)
+    except ParseError:
+        return src.startswith("표") or None
+    return (any("Capability Token Registry 표에 없음" in x for x in v) or None) if v else False
+
+
+YAML_GAP_REGISTRY = ("## 스킬별\n| 스킬 | 한 | 영 |\n|---|---|---|\n| fz-fix | `고쳐\\|버그` | `fix\\|v5\\.\\d\\|(a\\|b)c\\|(e\\|d)c\\|[(\\|]x` |\n"
+                     "| fz-pass | `통과` | — |\n"
+                     "## 구어체\n| 스킬 | 추가 |\n|---|---|\n| fz-fix | `안 돼` |\n## Confidence\n")
+
+
+def _yaml_gap_cell(src: str):
+    """임시 트리에 스킬 하나를 두고 `chk_4` 를 통째로 부른다 — True = 그 스킬(과 YAML 에만 있는 갈래)을 댄 위반 · False = 위반 0 · None = 다른 까닭의 위반."""
+    head, _, items = src.partition("\n")
+    name, flag, *opt = head.split()
+
+    def doc(n, invocable, lines, close="---\n"):
+        return f"---\nname: {n}\nuser-invocable: {invocable}\nmetadata:\n  intent-triggers:\n" + "".join(f"    {x}\n" for x in lines) + close
+    tree = {f"skills/{name}/SKILL.md": doc(name, flag, items.split("\n"), "" if "unclosed" in opt else "---\n"),
+            "modules/intent-registry.md": YAML_GAP_REGISTRY, "modules/pipelines.md": "",
+            "tests/fixtures/routing/intent-corpus/cases.tsv": "버그\tfz-fix\t-\t-\n"}
+    if "alone" not in opt:
+        tree["skills/fz-pass/SKILL.md"] = doc("fz-pass", "true", ['- "통과"'])
+    v, hits = _on_tree(tree, chk_4)
+    if opt:                                              # 판정 불가 — 하한 미달(hits 0)이라 main 이 exit 2 로 끝낸다
+        return hits == 0 and len(v) == 1 and "판정 불가" in v[0]
+    return (any(f"skills/{name}/" in x and ("없는말" in x) == ("없는말" in src) for x in v) or None) if v else False
+
+
 def run_self_tests() -> list[str]:
     """실패 메시지 목록 반환 (빈 목록 = 전부 통과)."""
     fails = []
@@ -1746,6 +1857,10 @@ def run_self_tests() -> list[str]:
                 enum, err = resolve_ref("other.json#/$defs/severity",
                                         base_doc, "gpt_base_issue_schema.json")
                 got = enum is None and err is not None
+        elif item == "3":
+            got = _token_cell(src)
+        elif item == "4":
+            got = _yaml_gap_cell(src)
         elif item == "7":
             bad = "---\nname: a\ndescription: d\nmodel: opus\ntools: >-\n  Read, Grep\n---\n본문\n"
             ok = "---\nname: a\ndescription: d\nmodel: opus\ntools: Read, Grep\n---\n본문\n"

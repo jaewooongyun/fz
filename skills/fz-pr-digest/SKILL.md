@@ -18,7 +18,7 @@ metadata:
   provides: [pr-digest, code-understanding]
   needs: [none]
   intent-triggers:
-    - "해설|이해|학습|뭐가.*바뀐|어떻게.*개선|PR.*설명|변경.*설명"
+    - "해설|이해|학습|뭐가.*바뀐|어떻게.*개선|(?<![A-Za-z])PR(?![A-Za-z]).*설명|변경.*설명"
     - "digest|what.*changed|learn"
 ---
 

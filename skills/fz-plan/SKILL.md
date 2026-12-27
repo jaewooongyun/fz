@@ -20,7 +20,7 @@ metadata:
   intent-triggers:
     - "계획|설계|아키텍처|요구사항"
     - "plan|design|architect|requirement"
-    - "리팩토링|치환|흡수|이전|migration|refactor"
+    - "리팩토링|치환|흡수|migration|refactor"
 ---
 
 # /fz-plan - 계획 + 설계 스킬

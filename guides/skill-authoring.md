@@ -291,7 +291,7 @@ GOOD: "Use this tool when reading or modifying files"
 ```
 사용자 요청
   → /fz intent 분석
-  → intent-triggers 매칭
+  → registry 매칭 (modules/intent-registry.md)
   → 사전 정의 파이프라인 (modules/pipelines.md) 매칭
   → 미매칭 시 provides/needs 그래프로 동적 구성
 ```

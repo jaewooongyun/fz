@@ -12,8 +12,8 @@ metadata:
   provides: []
   needs: [none]
   intent-triggers:
-    - "관리|스킬|의존성|체크|벤치마크|일괄.*평가"
-    - "manage|skill|depend|check|benchmark|batch.*eval"
+    - "관리|의존성|체크|벤치마크|일괄.*평가"
+    - "manage|depend|check|benchmark|batch.*eval"
     - "메모리.*반영|교훈.*반영|reflect.*module|lessons.*module"
 ---
 

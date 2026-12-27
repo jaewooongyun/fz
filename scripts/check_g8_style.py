@@ -14,7 +14,7 @@
 #    게이트에 걸린다**. 줄머리 `**라벨**:` 은 구조 표시이지 강조가 아니므로 세지 않는다.
 #
 # ⛔ 라벨 줄표 예외: 그 정본은 담당 코드 줄에서 경로와 심볼을 줄표로 가른다
-#    (`**담당 코드**: path:120 — Symbol`, modules/explanation-output.md:65). 블록이 늘면
+#    (`**담당 코드**: path:120 — Symbol`, modules/explanation-output.md § C. 동작↔코드 1:1 매핑). 블록이 늘면
 #    줄표도 함께 늘어 같은 충돌이 줄표 축에서 되풀이된다. 그 줄에서 줄표 **1개**만 뺀다 —
 #    둘이면 나머지 하나는 산문 줄표로 남는다(전량 면제가 아니다).
 #    ⛔ 예외는 담당 코드 줄의 **형태**(CODE_LABEL_LINE)에만 건다. 라벨 줄 전부에서 빼면
@@ -44,7 +44,7 @@ ROOT = os.path.dirname(HERE)
 BOLD = re.compile(r"\*\*[^*\n]+\*\*")
 LABEL_LINE = re.compile(r"^\s*\*\*[^*\n]+\*\*\s*:")   # 줄머리 라벨 — 강조 아님
 DASH = "—"                                        # 줄표(em dash)
-# 담당 코드 줄의 정본 형태 — 백틱 경로 + 줄표 + 백틱 심볼 (modules/explanation-output.md:65).
+# 담당 코드 줄의 정본 형태 — 백틱 경로 + 줄표 + 백틱 심볼 (modules/explanation-output.md § C. 동작↔코드 1:1 매핑).
 # ⛔ 줄표는 DASH 를 재사용한다. 리터럴로 복제하면 한 문자에 정본이 둘이 된다.
 CODE_LABEL_LINE = re.compile(
     r"^\s*\*\*[^*\n]+\*\*\s*:\s*`[^`\n]+`\s*" + re.escape(DASH) + r"\s*`[^`\n]+`")

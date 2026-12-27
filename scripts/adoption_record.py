@@ -217,7 +217,7 @@ def self_test() -> int:
         cases.append(bool(ok))
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f" — {got}"))
 
-    errs = []   # 호출마다 stderr — UNRUN 셀이 사유를 assert 한다(같은 exit 2 의 사유가 여럿 · guides/skill-testing.md:297)
+    errs = []   # 호출마다 stderr — UNRUN 셀이 사유를 assert 한다(같은 exit 2 의 사유가 여럿 · guides/skill-testing.md § 테스트가 자기 이름의 축을 보는가 2항)
 
     def run(*argv):
         out, err = io.StringIO(), io.StringIO()

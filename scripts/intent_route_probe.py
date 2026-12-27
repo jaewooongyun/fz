@@ -8,6 +8,7 @@ lint #4(과도한 겹침)는 임계 미정이라 SKIP 이었다. 이 프로브�
   modules/intent-registry.md   `## 스킬별 …` 부터 `## Confidence` 앞까지의 모든 표 — 첫 칸 = 라벨 · 나머지 칸의 백틱 = 정규식(`\\|` 는 |)
   modules/pipelines.md          `### N. <이름>` 아래 `| 트리거 | \\`…\\` |` — 쉼표 목록 또는 정규식(Phase 3.1 resolver 와 같은 표)
 라벨 = 스킬 이름(fz-…) · 파이프라인 이름 · 특수 행(괄호 이름 — 예: `(이어 하기)`). total-miss = 어느 행에도 안 걸린 문장.
+`yaml_gap(root)` 은 스킬 YAML `intent-triggers` 의 갈래가 이 표에 있는지 본다 — 명령 인자는 없고 lint #4 가 부른다.
 
 사용:
   intent_route_probe.py --sentence "…" [--sentence …]           문장마다 걸린 라벨
@@ -27,11 +28,15 @@ import re
 import sys
 import tempfile
 
+import fz_readers   # 스킬 머리(경계 · 이어진 줄 · metadata 하위 칸)
+
 OK, FAIL, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 START, STOP = "## 스킬별", "## Confidence"
 EXAMPLE_RE = re.compile(r"실측 예 `([^`]+)` (?:은|는) ([A-Za-z0-9-]+) 트리거에 있으나 스킬 매칭은 0")
+# YAML 목록 줄 하나 — 따옴표로 감싼 값 · 뒤 주석. 판독기가 목록 줄을 공백 하나로 이어 주므로 주석은 다음 항목 앞에서 끝난다
+YAML_ITEM = re.compile(r"""- (?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)')(?:\s+#.*?(?=\s- ["']|\Z))?""")
 
 
 class Unrun(Exception):
@@ -81,6 +86,59 @@ def rows_of(root: pathlib.Path):
 
 def match(sentence: str, rows) -> list:
     return sorted({label for label, _, ps in rows if any(p.search(sentence) for p in ps)})
+
+
+def branches(pat: str) -> list:
+    """정규식의 최상위 갈래 — 괄호와 문자 묶음 밖의 `|` 로만 나눈다."""
+    out, cur, depth, cls, i = [], "", 0, False, 0
+    while i < len(pat):
+        c = pat[i]
+        if c == "\\":
+            cur += pat[i:i + 2]
+            i += 2
+            continue
+        if c == "|" and not depth and not cls:
+            out.append(cur)
+            cur = ""
+        else:
+            depth += 0 if cls else (c == "(") - (c == ")")
+            cls = c != "]" if cls else c == "["
+            cur += c
+        i += 1
+    return [x for x in out + [cur] if x]
+
+
+def yaml_gap(root: pathlib.Path) -> list:
+    """user-invocable 스킬(`fz` 제외)마다 registry 행이 있고 YAML 갈래가 그 행에 글자 그대로(대소문자 무시) 있는가 — 어긋난 것의 목록.
+
+    한 방향만 본다: registry 는 구어체를 더 갖는 정본이라 registry 에만 있는 갈래는 어긋남이 아니다.
+    """
+    table: dict = {}
+    for label, src, ps in rows_of(root):
+        if src == "registry":
+            table.setdefault(label, set()).update(b.lower() for p in ps for b in branches(p.pattern))
+    bad, seen = [], 0
+    for f in sorted((root / "skills").glob("*/SKILL.md")):
+        name, got = f.parent.name, fz_readers.folded_frontmatter(f.read_text(encoding="utf-8"))
+        if got is None:
+            raise Unrun(f"skills/{name}/SKILL.md 의 머리를 읽지 못했다")
+        if name == "fz" or got[0].get("user-invocable", "").lower() != "true":
+            continue
+        seen += 1
+        if name not in table:
+            bad.append(f"skills/{name}/SKILL.md: modules/intent-registry.md 에 `{name}` 행이 없다 — /fz 가 이 스킬을 고르지 못한다")
+            continue
+        raw = got[1].get("intent-triggers", "")
+        if YAML_ITEM.sub("", raw).strip() not in ("", "[]"):
+            bad.append(f"skills/{name}/SKILL.md: intent-triggers 를 읽지 못했다 — `- \"갈래|갈래\"` 처럼 따옴표로 감싼 목록 줄로 적는다")
+            continue
+        for m in YAML_ITEM.finditer(raw):
+            pat = re.sub(r'\\(["\\])', r"\1", m[1]) if m[2] is None else m[2].replace("''", "'")   # 큰따옴표 값은 `\\` 둘이 하나다
+            bad += [f"skills/{name}/SKILL.md: intent-triggers 갈래 `{b}` 가 modules/intent-registry.md 의 `{name}` 행에 없다 — /fz 는 registry 만 읽는다"
+                    for b in branches(pat) if b.lower() not in table[name]]
+    if not seen:
+        raise Unrun("user-invocable 스킬을 하나도 읽지 못했다")
+    return bad
 
 
 def load_corpus(path: pathlib.Path):

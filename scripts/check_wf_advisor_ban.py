@@ -228,7 +228,7 @@ def self_test() -> int:
     import tempfile
     passed, fails = 0, []
 
-    def case(name, sources, want, reason=None):   # reason — 같은 exit 을 내는 사유가 여럿이면 사유를 assert 한다(guides/skill-testing.md:297)
+    def case(name, sources, want, reason=None):   # reason — 같은 exit 을 내는 사유가 여럿이면 사유를 assert 한다(guides/skill-testing.md § 테스트가 자기 이름의 축을 보는가 2항)
         nonlocal passed
         d = pathlib.Path(tempfile.mkdtemp(prefix="fz-adv-"))
         try:

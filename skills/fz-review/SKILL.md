@@ -19,7 +19,7 @@ metadata:
   needs: [code-changes]
   intent-triggers:
     - "리뷰|검증|품질|검토"
-    - "review|validate|quality|check"
+    - "review|validate|quality"
 ---
 
 # /fz-review — 만들지 않은 쪽이 한 번 본다

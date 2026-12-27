@@ -104,7 +104,7 @@ metadata:
 3. **후보 스킬 목록 생성**: 매칭된 스킬 + 매칭 꼴(High · Medium · Low)
 4. **추가 신호 추출**: 실행 모드와 범위 확인에 쓸 부가 정보
 
-> ⛔ **Phase 1 이 읽는 트리거 소스는 `modules/intent-registry.md` 다** — 스킬 YAML `intent-triggers` 는 `fz-skill` eval 용 문서이므로 **스킬을 추가·수정할 때 registry 도 함께 고친다**(동기화 기계 검사 없음 · 근거: `references/rationale.md` § 트리거 소스).
+> ⛔ **Phase 1 이 읽는 트리거 소스는 `modules/intent-registry.md` 다** — 스킬 YAML `intent-triggers` 는 `fz-skill` eval 용 문서이므로 **스킬을 추가·수정할 때 registry 도 함께 고친다**(YAML 갈래가 registry 에 없으면 `scripts/lint_contracts.py` #4 가 잡는다 · 근거: `references/rationale.md` § 트리거 소스).
 
 ### 추가 신호 추출
 

@@ -85,6 +85,7 @@ metadata:
    > ⛔ **필수 필드 정본** = `modules/governance.md` § 스킬 최소 기준 (L1 fz 정책 4 + L2 fz 정책 2). ⛔ `team-agents`·`composable`·`model-strategy`는 **2026-08-09 제거** — 멀티에이전트 구성·모델은 `workflows/{skill}-{pattern}.js`가 소유한다
 
 3. 디렉토리 생성: `skills/fz-{name}/`
+4. `modules/intent-registry.md` 에 행을 넣고 `python3 scripts/lint_contracts.py --only 4` 통과를 확인한다 — `/fz` 는 YAML 이 아니라 이 표를 읽는다(`user-invocable: false` 면 행이 없어도 된다)
 
 ### Phase 3: 본문 작성 (10대 원칙 적용)
 
@@ -120,6 +121,7 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
 - [ ] description에 무엇+언제+언제아닌지+한영?
 - [ ] provides/needs가 기존 체인과 정합?
 - [ ] intent-triggers 중복 없음?
+- [ ] `modules/intent-registry.md` 에 행을 넣고 `python3 scripts/lint_contracts.py --only 4` 가 통과했는가?
 - [ ] 본문 500줄 이하?
 - [ ] Boundaries 섹션 포함?
 - [ ] 10대 원칙 검증 통과?
