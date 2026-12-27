@@ -118,7 +118,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | **bug-hunt** | "크래시 버그 찾아줘" | fz-search → fz-fix |
 | **plan-to-code** | "계획하고 구현" | fz-plan → fz-code |
 | **code-to-review** | "구현하고 리뷰" | fz-code → fz-review |
-| **review-to-ship** | "리뷰하고 커밋" | fz-review → fz-commit → fz-pr |
+| **review-to-ship** | "리뷰하고 커밋" | fz-review → fz-commit (요청에 PR 이 있으면 → fz-pr) |
 | **full-cycle** | "처음부터 끝까지" | fz-plan → fz-code → fz-review → fz-commit → fz-pr |
 | **release** | "커밋하고 태그 푸시, 릴리즈 노트 발행" | fz-commit → 프로젝트의 릴리스 절차 |
 

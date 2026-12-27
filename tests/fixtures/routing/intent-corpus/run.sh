@@ -18,5 +18,20 @@ for name in ("pr-comment-review", "release", "drift-check", "plan-parallel"):
         print(f"FAIL same-trigger {name} — 행을 찾지 못했다"); sys.exit(2)
     if sec[1] not in (row[1], row[1] + r"\|" + row[2]):
         print(f"FAIL same-trigger {name} — 두 문서의 정규식이 다르다"); bad = 1
+# 커밋이 든 체인은 요청이 PR 을 말했을 때만 PR 로 끝난다. full-cycle 은 끝까지 가는 것이 뜻이라 뺀다
+COND, seen = "(요청에 PR 이 있으면 → fz-pr)", 0
+for sec in re.split(r"^(?=### \d+\. )", pipe, flags=re.M)[1:]:
+    name = re.match(r"### \d+\. (\S+)", sec)[1]
+    trig, chain = (re.search(rf"^\| {k} \| (.*?) \|$", sec, re.M) for k in ("트리거", "체인"))
+    if not trig or not chain or "fz-commit" not in chain[1] or name == "full-cycle":
+        continue
+    seen += 1
+    says = ["PR" in alt for alt in trig[1].strip("`").split(", ")]
+    if any(says) and "fz-pr" not in chain[1]:
+        print(f"FAIL chain-pr {name} — PR 을 말하는 트리거가 있는데 체인에 fz-pr 이 없다"); bad = 1
+    if "fz-pr" in chain[1].replace(COND, "") and not all(says):
+        print(f"FAIL chain-pr {name} — PR 을 말하지 않은 요청에도 fz-pr 까지 간다({COND} 로 적는다)"); bad = 1
+if not seen:
+    print("FAIL chain-pr — fz-commit 이 든 체인을 찾지 못했다"); sys.exit(2)
 sys.exit(bad)
 PY

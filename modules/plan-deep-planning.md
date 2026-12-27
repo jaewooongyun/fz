@@ -120,7 +120,7 @@ a~g 로 찾은 것에 아래를 더해 본다 — 심볼 검색만으로는 안 
 - **Evaluator-Optimizer**: Q1-Q6에서 Critical 리스크 2개+ 발견 시 → 계획 자동 재작성 (최대 2회 반복)
   - 1회차: Critical 리스크를 계획에 반영하여 재작성 → 스트레스 테스트 재실행
   - 2회차: 여전히 Critical 2개+ → 사용자 에스컬레이션 (AskUserQuestion: "리스크 수용/계획 변경/중단")
-  - LOOP 모드 파라미터: 완주 신호 `STRESS_TEST_PASS`, `max-iterations: 2`
+  - 반복 파라미터: 완주 신호 `STRESS_TEST_PASS`, `max-iterations: 2`
 
 ### 절차 5c. 경계 질문 — 어디서 깨지는가
 

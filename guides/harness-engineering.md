@@ -319,7 +319,7 @@ Working Memory (현재 대화 — 빠르지만 휘발적)
 
 > 요청을 직접 만드는 하네스에 해당한다. 시점에 맞춘 주입이 상시 문구보다 낫다 — 느린 명령 뒤에 보낸 리마인더는 평균 시간을 약 15% 줄였고(비용은 조금 늘었다), 같은 글을 시스템 프롬프트에 넣으면 약 8% 였다(Opus 5.6, Anthropic 시험) [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23]. 지난 리마인더를 고치면 앞 턴 편집이 되어 그 뒤의 thinking 블록이 무효가 된다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2 2026-12-23].
 
-**fz 생태계 대응**: `modules/execution-modes.md`의 LOOP 에스컬레이션, 마찰 감지의 조건부 보고
+**fz 생태계 대응**: `modules/execution-modes.md`의 게이트 반복의 에스컬레이션, 마찰 감지의 조건부 보고
 
 #### 서브시스템 5: Adaptive Compaction
 

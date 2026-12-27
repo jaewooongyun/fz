@@ -12,8 +12,8 @@
 /fz "팀원이 코멘트를 달았어 분석해줘"           # → pr-comment-review (받은 코멘트 판정)
 /fz "이걸 어떻게 구현하면 좋을까?"              # → discover
 /fz "이 PR 리뷰해줘" --deep                    # → peer-review (깊은 실행)
-/fz "모듈 12개 용어 통일" --batch              # → BATCH (worktree 병렬 · PR 이 허용된 작업만)
-/fz "빌드 실패 반복" --loop                    # → LOOP (자동 반복)
+/fz "모듈 12개 용어 통일 구현해줘"              # → fz-code (커도 에이전트를 늘리지 않고 Step 을 나눈다)
+/fz "빌드 실패가 반복돼 고쳐줘"                 # → fz-fix (래더 한도까지 고치고 그래도 실패면 묻는다)
 /fz "스킬 트리거 최적화해줘"                    # → skill-optimize
 /fz "드리프트 체크해줘"                        # → drift-check (fz-gpt drift)
 /fz "독립 플랜 만들어줘"                       # → plan-parallel (fz-gpt independent-plan)
@@ -28,13 +28,13 @@
 | modules/mode-gate.md | 다른 눈 — 누가 몇 번 보나 · 지적 닫기 · 실행 기록 |
 | modules/cross-validation.md | 검증 게이트 자동 삽입 |
 | modules/context-artifacts.md | 티켓 폴더 기반 compact recovery + 산출물 전달 |
-| modules/execution-modes.md | BATCH/LOOP/SIMPLIFY 실행 모드 |
+| modules/execution-modes.md | 게이트 반복 래더 · 스킬별 반복 한도 · /simplify |
 | modules/governance.md | kill-switch |
 | modules/pipelines.md | 사전 정의 파이프라인 (트리거 · 체인 · 게이트) |
 | modules/memory-guide.md | L1 auto memory 관리 정책 + 태깅 규칙 |
 | modules/plugin-refs.md | SwiftUI + Concurrency 플러그인 참조 가이드 |
 | modules/intent-registry.md | Phase 1 이 읽는 트리거 소스 — 스킬·파이프라인 트리거 + 구어체 보강 + Confidence 판정 |
-| modules/lead-action-default.md | 행동 표(Trigger Matrix) · 신호어 (Phase 0 Step 4) |
+| modules/lead-action-default.md | 행동 표(Trigger Matrix) · 신호어 (Phase 0 Step 2) |
 | modules/fz-pipeline-proposal.md | 파이프라인 시각화 + AskUserQuestion 형식 (Phase 4) |
 | modules/uncertainty-verification.md | Default-Deny — 미검증 주장 차단 (Phase 5 Brief) |
 | modules/lead-reasoning.md | Speculation-to-Fact Fallacy 방어 (Phase 5 Brief) |
@@ -73,7 +73,7 @@ Workflow agent() 프롬프트(OVERRIDE 블록 일부)에는 아래 1 · 2 · 4 �
 
 1. 첫 문장이 전체 결과를 말한다 — 이것만 읽어도 무엇이 끝났고 무엇이 남았는지 안다. 앞서 알린 결정이 뒤집혔으면 정정도 이 맨 위 단락에 넣는다(F-638)
 2. Phase 4 시각화와 같은 꼴로 각 스텝의 상태(OK/FAIL)
-3. 사용자가 정할 것에는 번호를 붙여 권장안과 함께 적는다 — 번호로 답할 수 있다
+3. 사용자가 정할 것에는 번호를 붙여 권장안과 함께 적는다 — 번호로 답할 수 있다. 묻지 않고 정한 것 가운데 요구 문장과 다르거나 '그대로 둠' 으로 처분했거나 되돌리기 어려운 것은 이 자리에 모아 적는다 — 무엇을 · 왜 · 되돌리는 법. 계획의 위험 표를 옮길 때 범위를 좁히지 않는다
 4. 확인하지 못한 것
 5. 다음 행동 제안
 6. 하네스 묶음 — 아래 칸은 모두 여기에 모은다

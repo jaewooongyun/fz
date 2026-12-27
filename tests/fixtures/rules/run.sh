@@ -7,6 +7,9 @@
 #   duplicate-trigger   registry 트리거 표에서 두 스킬에 같은 패턴이 있으면 동점 규칙이 있어야 한다 — 동점 처리 줄은 정확히 1개
 #   colloquial-stem     구어체 리뷰 행의 어간 4(괜찮 · 문제없 · 잘 된 거 · 맞게 했) × 꼴 3(낱말+? · 낱말 · 다른 낱말 속 어간) 격자 —
 #                       앞의 두 꼴만 fz-review 에 걸린다(`?` 가 앞 글자를 선택으로 만드는 수량자로 남으면 '괜찮은' 까지 걸린다)
+#   phase0-known-values /fz Phase 0 절차가 아직 모르는 값(파이프라인 이름 · 스텝 수)으로 가르지 않는다 — 그 판정은 § 3.4 이고 Gate 0 의 칸 셋이 그곳을 가리킨다
+#   start-command       /fz Phase 0 의 시작 명령 한 줄을 본문에서 뽑아 그대로 돌리면 라벨 · 체인 · GPT 선택의 종료 코드 · 행동 표 · 승인 형식이 다 나온다
+#   compact-window      /fz 본문의 앞 5,000자 안에서 실행 중 규칙 세 절이 끝나고(압축 뒤에는 앞부분만 다시 실린다) Gate 의 확인 칸이 줄지 않았다
 #   ask-rule            Medium/Low 에서 묻는 조건이 fz SKILL Gate 1 과 registry Medium · Low 행에서 같다 — 두 해석이 실질적으로 다른 작업일 때만
 #   autonomous         autonomy_decide: 자율 + 범위 안 + 가역 → PROCEED · 비가역 → ASK · 대화형 → ASK · 미지 모드 → ASK
 #   commit-push-matrix  autonomy_decide: {interactive, autonomous} × {commit, push} → 넷 다 BLOCK (범위 안 · 가역이어도)
@@ -24,7 +27,7 @@ for f in modules/intent-registry.md modules/governance.md modules/lead-action-de
 done
 
 PYTHONDONTWRITEBYTECODE=1 python3 -B - "$ROOT" <<'PY'
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, tempfile
 ROOT = sys.argv[1]
 fails = []
 
@@ -102,6 +105,52 @@ g1 = re.search(r"^### Gate 1\b.*?(?=^#|^---)", skill, re.M | re.S)
 if not g1 or not re.search(ASK + r"[^\n]*AskUserQuestion", g1.group(0)) or "Medium/Low이면 AskUserQuestion" in g1.group(0):
     p.append("fz SKILL Gate 1 does not ask only when two readings are different tasks")
 case("ask-rule", p)
+
+# phase0-known-values
+p = []
+phase0 = re.search(r"^## Phase 0:.*?(?=^## )", skill, re.M | re.S)
+steps, _, gate0 = (phase0.group(0) if phase0 else "").partition("### Gate 0")
+s34 = re.search(r"^### 3\.4 .*?(?=^### )", skill, re.M | re.S)
+early = [w for w in ("스텝", "explore-plan") if w in steps]
+if not gate0 or early:
+    p.append(f"fz SKILL Phase 0 branches on values fixed in Phase 3: {early or 'Gate 0 missing'}")
+late = [w for w in ("modules/context-artifacts.md", "PROJECT_INDEX.md") if not s34 or w not in s34.group(0)]
+if late:
+    p.append(f"fz SKILL § 3.4 does not name {late}")
+boxes = re.findall(r"^- \[ \] (.*)$", gate0, re.M)
+if len(boxes) != 5 or sum(b.startswith("(§ 3.4 에서 판정) ") for b in boxes) != 3:
+    p.append(f"fz SKILL Gate 0 must keep 5 boxes with 3 pointing to § 3.4 (got {len(boxes)})")
+case("phase0-known-values", p)
+
+# start-command — 사용자 선택 폴더를 건드리지 않게 임시 폴더와 고정 세션 id 로 돌린다
+p = []
+START = ("intent_route_probe.py", "gpt-choice.sh", "lead-action-default.md", "fz-pipeline-proposal.md")
+cmds = [c for c in re.findall(r"`([^`\n]+)`", phase0.group(0) if phase0 else "") if all(n in c for n in START)]
+if len(cmds) != 1:
+    p.append(f"fz SKILL Phase 0 must hold exactly one start command (got {len(cmds)})")
+else:
+    with tempfile.TemporaryDirectory() as t:
+        env = dict(os.environ, FZ_PLUGIN_ROOT=ROOT, FZ_GPT_CHOICE_DIR=t, CODEX_HOME=t, CLAUDE_CODE_SESSION_ID="rules-start-command")
+        out = subprocess.run(["bash", "-c", cmds[0].replace("<시키는 문장>", "계획부터 PR까지 해줘")], capture_output=True, text=True, env=env, cwd=t).stdout
+    for what, pat in (("label", r"-> .*full-cycle"), ("chain row", r"\| 체인 \| fz-plan → fz-code"), ("gpt choice rc", r"^get rc=(0|3|4|5|11)$"),
+                      ("trigger matrix", r"^## Trigger Matrix"), ("approval format", r"^## AskUserQuestion 선택지")):
+        if not re.search(pat, out, re.M):
+            p.append(f"start command output lacks the {what}")
+case("start-command", p)
+
+# compact-window
+p = []
+body = skill[skill.index("\n---\n", 4) + 5:]
+for h in ("### 5.1 ", "### Gate 실패 처리", "### Essential Context 업데이트"):
+    m = re.search(rf"^{re.escape(h)}.*?(?=^(?:#{{1,3}} |---$)|\Z)", body, re.M | re.S)
+    if not m or m.end() > 5000:
+        p.append(f"'{h.strip()}' ends at {m.end() if m else 'nowhere'} of the fz SKILL body (limit 5000)")
+for g, least in (("0", 5), ("1", 5), ("3", 3), ("4", 5)):
+    m = re.search(rf"^### Gate {g}:.*?(?=^#{{1,3}} |\Z)", body, re.M | re.S)
+    n = len(re.findall(r"^- \[ \] ", m.group(0), re.M)) if m else 0
+    if n < least:
+        p.append(f"fz SKILL Gate {g} has {n} boxes < {least}")
+case("compact-window", p)
 
 # autonomous · commit-push-matrix
 AD = os.path.join(ROOT, "scripts", "autonomy_decide.py")

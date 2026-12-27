@@ -103,3 +103,5 @@ PR 코멘트 반영해줘	pr-comment-review	-	분석 낱말 없음
 개선점 찾아줘	fz-discover	-	무엇을 고칠지부터 찾는다
 탭바 개선하고 싶어	fz-discover	-	목적만 있는 요청
 27은 다른 티켓에서 개선할게	-	fz-discover	약속 — 요청이 아니다
+커밋하고 PR 올려줘	fz-commit,fz-pr	review-to-ship,fix-to-ship	사전 정의에 없다 — 동적 구성으로 간다
+계획 세워서 구현하고 리뷰까지	fz-plan,fz-code,fz-review	full-cycle	말한 리뷰를 체인 뒤에 잇는다

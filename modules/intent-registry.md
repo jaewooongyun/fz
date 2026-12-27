@@ -83,9 +83,9 @@ pr-comment-review 와 release 는 스킬 행과 같이 걸려도 먼저다 — �
 
 | Confidence | 조건 | 행동 |
 |-----------|------|------|
-| High (뚜렷함) | 트리거 2개+ 매칭, 단일 파이프라인 | Phase 2로 자동 진행 |
-| Medium (경쟁) | 트리거 1개 매칭 or 복수 파이프라인 경쟁 | 두 해석이 실질적으로 다른 작업이면 AskUserQuestion · 아니면 Phase 2 |
-| Low (약함) | 부분 매칭 or 키워드 1개 | 두 해석이 실질적으로 다른 작업이면 AskUserQuestion · 아니면 Phase 2 |
+| High (뚜렷함) | 트리거 2개+ 매칭, 단일 파이프라인 | Phase 3로 자동 진행 |
+| Medium (경쟁) | 트리거 1개 매칭 or 복수 파이프라인 경쟁 | 두 해석이 실질적으로 다른 작업이면 AskUserQuestion · 아니면 Phase 3 |
+| Low (약함) | 부분 매칭 or 키워드 1개 | 두 해석이 실질적으로 다른 작업이면 AskUserQuestion · 아니면 Phase 3 |
 | Zero | 매칭 없음 | `/fz` Phase 3.1 resolver-only(파이프라인 트리거 대조) → total-miss 면 AskUserQuestion. 3.2 동적 구성 · 다른 추천기로 재매핑하지 않는다(절차 `skills/fz/SKILL.md` § 3.1) |
 
 **동점 처리**: 둘 이상이 걸리면 한 체인으로 이어지는지 먼저 본다(예: fz-commit 과 release 는 release 하나다). 이어지지 않고 서로 다른 작업이면 묻는다.

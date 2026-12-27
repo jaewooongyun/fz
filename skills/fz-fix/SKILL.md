@@ -195,7 +195,7 @@ metadata:
 | 코드 탐색/구조 분석 | `/fz-search` |
 | 리뷰 검증 원하는 경우 | `/fz-review` |
 | 3회 이상 수정 반복 | `/fz-plan` 전환 |
-| 빌드 3회 실패 (LOOP 한도) | `gpt-choice.sh decide` 가 `run` · `config` 면 `/fz-gpt check` 보조 진단 1회(`skip` 이면 `[GPT 미사용 — 사유]`) → 결과 보고 → AskUser |
+| 빌드 3회 실패 (반복 한도) | `gpt-choice.sh decide` 가 `run` · `config` 면 `/fz-gpt check` 보조 진단 1회(`skip` 이면 `[GPT 미사용 — 사유]`) → 결과 보고 → AskUser |
 
 ---
 

@@ -12,6 +12,8 @@
 
 ## 파이프라인 목록
 
+> 체인은 요청이 말한 데까지다. 말하지 않은 커밋과 PR 을 붙이지 않고, 말한 리뷰 · 커밋 · PR 이 체인에 없으면 뒤에 잇는다. full-cycle 의 트리거(처음부터 끝까지 · 전체 사이클)는 커밋과 PR 까지 말한 것이다.
+>
 > `깊은 실행` 행은 사용자가 `--deep` 을 말했을 때만 도는 스크립트다 — 에이전트 구성은 그 스크립트가 소유한다(정본 `modules/governance.md` § Truth-of-Source).
 >
 > `다른 눈` = 만들지 않은 쪽의 검토 한 번(GPT, 못 쓰면 새 Claude — `modules/mode-gate.md`). 뒤 스킬이 fz-review 면 그쪽에서 한 번만 한다.
@@ -104,7 +106,7 @@
 | 항목 | 값 |
 |------|---|
 | 트리거 | `리뷰.*커밋, 검토.*PR` |
-| 체인 | fz-review → fz-commit → fz-pr |
+| 체인 | fz-review → fz-commit (요청에 PR 이 있으면 → fz-pr) |
 | 게이트 | gpt check (커밋 전) — 명시 호출 전용(fz-commit · fz-pr 에 자동 배선 없음 · `skills/fz/SKILL.md` § 3.3) |
 
 ### 12. fix-to-ship
@@ -112,7 +114,7 @@
 | 항목 | 값 |
 |------|---|
 | 트리거 | `고쳐서.*커밋, 수정.*PR` |
-| 체인 | fz-fix → fz-review → fz-commit |
+| 체인 | fz-fix → fz-review → fz-commit (요청에 PR 이 있으면 → fz-pr) |
 | 게이트 | ✓ build + ✓ 다른 눈 |
 
 ### 13. full-cycle
@@ -216,7 +218,7 @@ needs=commit:        fz-pr
 
 알고리즘:
 1. 최종 목표 스킬의 metadata.needs 확인
-2. 그 토큰을 metadata.provides 하는 스킬 역추적 (재귀)
+2. 그 토큰을 metadata.provides 하는 스킬 역추적 (재귀). 이미 있는 산출물은 needs 를 채운 것으로 본다 — 작업 트리의 변경은 code-changes, 아직 올리지 않은 커밋은 commit, 확정된 계획 파일은 planning 이다
 3. 토폴로지 정렬 → 선형 파이프라인
 4. 끊어진 체인 → AskUserQuestion
 

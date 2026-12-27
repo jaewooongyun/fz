@@ -11,7 +11,7 @@ lint #4(과도한 겹침)는 임계 미정이라 SKIP 이었다. 이 프로브�
 `yaml_gap(root)` 은 스킬 YAML `intent-triggers` 의 갈래가 이 표에 있는지 본다 — 명령 인자는 없고 lint #4 가 부른다.
 
 사용:
-  intent_route_probe.py --sentence "…" [--sentence …]           문장마다 걸린 라벨
+  intent_route_probe.py --sentence "…" [--sentence …]           문장마다 걸린 라벨 — --chains 를 더하면 걸린 파이프라인의 표 행(체인 · 게이트 …)도 pipelines.md 의 글자 그대로
   intent_route_probe.py --corpus FILE [--json]                   FILE = [{request, …}] JSON 또는 한 줄 한 문장 — --json 은 {rows:[{request, matched}]}
   intent_route_probe.py --cases TSV                              합성 corpus 단언(문장 \\t 반드시 걸릴 라벨 \\t 걸리면 안 될 라벨 \\t 메모) — lint #4 가 쓴다
   intent_route_probe.py --check-skill-example skills/fz/SKILL.md "실측 예 `<문장>` 은 <파이프라인> 트리거에 있으나 스킬 매칭은 0" 문장이 지금 참인가
@@ -25,6 +25,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -81,6 +82,19 @@ def rows_of(root: pathlib.Path):
             out.append((label, src, [re.compile(p, re.I) for p in pats]))
         except re.error as e:
             raise Unrun(f"{src} `{label}` 정규식 오류 — {e}")
+    return out
+
+
+def chain_rows(root: pathlib.Path) -> dict:
+    """{파이프라인: [표 행]} — 머리 · 트리거를 뺀 행을 글자 그대로. 값을 해석하지 않는다(뜻은 Lead 가 읽는다)."""
+    out: dict = {}
+    name = None
+    for ln in (root / "modules" / "pipelines.md").read_text(encoding="utf-8").splitlines():
+        if ln.startswith("#"):
+            m = re.match(r"### \d+\. ([A-Za-z0-9-]+)", ln)
+            name = m[1] if m else None
+        elif name and ln.startswith("| ") and not ln.startswith(("| 항목 |", "| 트리거 |")):
+            out.setdefault(name, []).append(ln)
     return out
 
 
@@ -218,6 +232,15 @@ def self_test() -> int:
         case("skill-example-true", check_example(sk, rows)[0] is True)
         sk.write_text("실측 예 `버그 타임아웃 30초로 변경` 은 quick-fix 트리거에 있으나 스킬 매칭은 0이었다\n", encoding="utf-8")
         case("skill-example-false", check_example(sk, rows)[0] is False)
+        raw = "| 체인 | fz-fix →  (선택) `x\\|y` |"
+        (r / "modules" / "pipelines.md").write_text("### 3. quick-fix\n| 항목 | 값 |\n|---|---|\n| 트리거 | `값.*바꿔` |\n" + raw + "\n\n## 다음 절\n| 체인 | 남의 표 |\n", encoding="utf-8")
+        cli = [sys.executable, "-B", os.path.abspath(__file__), "--root", t, "--sentence"]
+        ask = lambda s, *o: subprocess.run(cli + [s, *o], capture_output=True, text=True).stdout   # noqa: E731
+        got = ask("값 하나 바꿔", "--chains").splitlines()
+        case("chains-printed-verbatim", raw in [x.strip() for x in got] and not any("트리거" in x or "남의 표" in x for x in got), got)
+        case("chains-silent-when-skill-only", ask("버그 있어", "--chains") == ask("버그 있어") != "", ask("버그 있어", "--chains"))
+        rcs = [subprocess.run(cli[:-1] + o, capture_output=True, text=True).returncode for o in (["--chains"], ["--chains", "--json", "--sentence", "값 하나 바꿔"])]
+        case("chains-without-sentence-or-with-json-refused", rcs == [2, 2], rcs)
         (r / "modules" / "pipelines.md").write_text("### 3. quick-fix\n| 트리거 | `(` |\n", encoding="utf-8")
         try:
             rows_of(r)
@@ -232,17 +255,21 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--root", default=os.path.join(SCRIPT_DIR, ".."))
     ap.add_argument("--sentence", action="append", default=[])
+    ap.add_argument("--chains", action="store_true", help="걸린 파이프라인의 표 행도 찍는다")
     ap.add_argument("--corpus")
     ap.add_argument("--cases")
     ap.add_argument("--check-skill-example", metavar="SKILL_MD")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
+    if a.chains and (a.json or not a.sentence):
+        ap.error("--chains 는 --sentence 와 함께, --json 없이 쓴다")   # 받고 무시하면 행이 없다는 뜻으로 읽힌다
     if a.self_test:
         return self_test()
     root = pathlib.Path(a.root).resolve()
     try:
         rows = rows_of(root)
+        chains = chain_rows(root) if a.chains else {}
         if a.check_skill_example:
             ok, s, pipe, got = check_example(root / a.check_skill_example if not os.path.isabs(a.check_skill_example) else pathlib.Path(a.check_skill_example), rows)
             print(f"{'OK' if ok else 'FALSE'}: `{s}` → {got or '(매칭 0)'} — {pipe} 매칭 · 스킬 매칭 0 이어야 한다")
@@ -266,6 +293,9 @@ def main() -> int:
     else:
         for r in res:
             print(f"{len(r['matched'])}  {r['request'][:90]}\n     -> {', '.join(r['matched']) or '(매칭 0)'}")
+            for p in r["matched"]:
+                if p in chains:
+                    print("\n".join([f"     [{p}]"] + ["     " + x for x in chains[p]]))
         print(f"총 {len(res)} · 매칭 0 {sum(not r['matched'] for r in res)} · 2행 이상 {sum(len(r['matched']) >= 2 for r in res)}")
     return OK
 

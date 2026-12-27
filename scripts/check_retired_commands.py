@@ -7,7 +7,8 @@
 
 대상   skills/**/*.md · modules/**/*.md · guides/*.md · agents/*.md · gpt-skills/**/*.md · templates/** · CLAUDE.md · README.md
        (CHANGELOG.md · docs/ 는 이력이라 대상이 아니다)
-규칙   RETIRED 의 명령이 산문 · 표 · 코드 블록 어디에 나와도 위반이다 — 대체 경로는 RETIRED 값이 가리킨다
+규칙   RETIRED 의 명령 · 옵션 · 모드 이름이 산문 · 표 · 코드 블록 어디에 나와도 위반이다 — 대체 경로는 RETIRED 값이 가리킨다.
+       낱말 경계는 ASCII 로 본다 — 조사가 붙은 꼴(`BATCH로`)도 잡는다. `--batch` 는 fz-manage 명령의 옵션이라 넣지 않는다
 
 usage: check_retired_commands.py [--root R]   ·   --self-test
 출력:  위반마다 `<파일>:<줄>: <명령> → <대체>` · 끝에 `retired commands: 0` 또는 `retired commands: FAIL (N)`
@@ -26,10 +27,12 @@ ROOT = os.path.dirname(SCRIPT_DIR)
 RETIRED = {   # 명령 → 대체 경로
     "/ralph-loop": "modules/execution-modes.md 에스컬레이션 래더 · guides/skill-authoring.md §12 실패 복구 사다리",
     "/sc:sc-business-panel": "없음 — 설치 목록에 없다(H1-2)",
+    "BATCH": "없음 — /fz 는 단계를 차례대로 한다. 작업이 크면 Step 을 나눈다",
+    "--loop": "modules/execution-modes.md 게이트 반복 — 옵션 없이 래더 한도까지 돈다",
 }
 GLOBS = ("skills/**/*.md", "modules/**/*.md", "guides/*.md", "agents/*.md", "gpt-skills/**/*.md", "templates/**/*",
          "CLAUDE.md", "README.md")
-PATTERN = re.compile("|".join(r"(?<![\w/-])" + re.escape(c) + r"(?![\w-])" for c in RETIRED))
+PATTERN = re.compile("|".join(r"(?<![\w/-])" + re.escape(c) + r"(?![\w-])" for c in RETIRED), re.ASCII)
 
 
 def targets(root):
@@ -68,6 +71,8 @@ def self_test():
         "table": ("skills/x/SKILL.md", "| 빌드 실패 | /ralph-loop 래더 |\n", 1),
         "code-block": ("guides/g.md", "```bash\n/ralph-loop --max-iterations 3\n```\n", 1),
         "clean": ("modules/b.md", "에스컬레이션 래더(§12). ralph-loop-like 이름 · path/ralph-loop 는 명령이 아니다.\n", 0),
+        "removed-modes": ("modules/c.md", "독립 대상이 셋이면 BATCH 로 돈다.\nBATCH로 돈다.\n| `--loop` | 다시 돈다 |\n"
+                          "`--batch` 는 다른 명령의 옵션이다. FZ_BATCH · --loop-count 는 다른 이름이다.\n", 3),
     }
     fails = []
     for name, (rel, text, want) in cases.items():
