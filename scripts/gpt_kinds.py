@@ -29,6 +29,8 @@ usage:
                                            the launcher's policy for an independent kind (R-06 · SC-2): ROLE · SCHEMA ·
                                            SPAWN_LINE as KEY=VALUE lines. The launcher asks this itself, so a gate
                                            call and a direct launcher call get the same answer and the argv stays as given
+  gpt_kinds.py help [KIND]                 the kinds with their purpose, or one kind's inputs as the registry lists them
+                                           (gpt-call.sh [KIND] --help ends here)
   gpt_kinds.py lint [--root DIR]           registry invariants + role-file model/effort pins (DIR = another plugin tree)
   gpt_kinds.py lint --consumers [--allowed-tools] [--root DIR] [--only FILE...]
                                            --allowed-tools: a skill that may call GPT has Bash(*/scripts/gpt-call.sh*)
@@ -215,15 +217,33 @@ def parse_inputs(tokens, removed=None):
     return got
 
 
-def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None, plan_dir=""):
-    """-> plan dict {adapter, argv, lock, session_in, codex_home, cleanup_iso, compose}. Raises Usage / Broken."""
-    reg = load() if reg is None else reg
+def kind_entry(kind, reg):
+    """The registry entry of a kind. An unknown or removed name raises Usage with the names to use."""
     k = reg["kinds"].get(kind)
     if not isinstance(k, dict):
         gone = (reg.get("removed_kinds") or {}).get(kind)
         if isinstance(gone, dict) and gone.get("use"):   # a caller written for an older version — say what replaced it
             raise Usage(f"kind '{kind}' was removed — use '{gone['use']}' instead ({gone.get('why') or 'scripts/gpt-kinds.json removed_kinds'})")
         raise Usage(f"unknown kind: '{kind}' (known: {', '.join(sorted(reg['kinds']))})")
+    return k
+
+
+def help_text(kind="", reg=None):
+    """help [KIND] — read from the registry on every call, so a changed input list needs no second edit."""
+    reg = load() if reg is None else reg
+    if not kind:
+        return "\n".join(["usage: gpt-call.sh KIND [inputs...] · inputs of one kind: gpt-call.sh KIND --help"]
+                         + [f"  {n} — {k.get('purpose') or ''}" for n, k in reg["kinds"].items()])
+    k = kind_entry(kind, reg)
+    shown = {"scope": f"scope (exactly one of {' / '.join('--' + s for s in SCOPES)})"}
+    return "\n".join([f"{kind} — {k.get('purpose') or ''}"]
+                     + [f"  {key}: {' · '.join(shown.get(n, '--' + n) for n in names)}" for key, names in (k.get("inputs") or {}).items()])
+
+
+def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None, plan_dir=""):
+    """-> plan dict {adapter, argv, lock, session_in, codex_home, cleanup_iso, compose}. Raises Usage / Broken."""
+    reg = load() if reg is None else reg
+    k = kind_entry(kind, reg)
     launcher = k.get("launcher")
     if launcher not in LAUNCHERS or k.get("mode") not in LAUNCHERS[launcher][1]:
         raise Broken(f"kind {kind}: bad launcher/mode {launcher}/{k.get('mode')}")
@@ -1419,6 +1439,20 @@ def self_test():
         expect("forbidden --profile=x", lambda: resolve("verify", base + ["--prompt-file", pf, "--profile=x"], env, cwd, reg=reg), ("usage",))
         expect("forbidden on independent", lambda: resolve("independent-plan", ["--config-permissions"], env, cwd, reg=reg), ("usage",))
         expect("unknown kind", lambda: resolve("nope", base, env, cwd, reg=reg), ("usage",))
+        # help — asked through main, so dropping the subcommand fails too; the names are read back from the `required:` line
+        def answer(*a):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return main(["help", *a]), out.getvalue(), err.getvalue()
+
+        def told(kind):
+            rc, out, _ = answer(kind)
+            return set(re.findall(r"[a-z][a-z-]*", " ".join(ln for ln in out.splitlines() if ln.startswith("  required:")))) if rc == 0 else set()
+        expect("help-lists-required-inputs", lambda: {n: sorted(set(k["inputs"]["required"]) - told(n)) for n, k in reg["kinds"].items()},
+               ("ok", lambda r: len(r) >= 10 and not any(r.values())))
+        expect("help-names-real-scope-flags", lambda: answer("review")[1], ("ok", lambda r: all(f"--{s}" in r for s in ("base", "commit", "uncommitted")) and "--scope" not in r))
+        expect("help with no kind names every kind", lambda: answer(), ("ok", lambda r: r[0] == 0 and all(f"  {n} — " in r[1] for n in reg["kinds"])))
+        expect("help on an unknown kind is refused with the known names", lambda: answer("nope"), ("ok", lambda r: r[0] == 10 and not r[1] and "verify-gates" in r[2]))
         expect("missing required", lambda: resolve("verify", base, env, cwd, reg=reg), ("usage",))
         expect("input not of kind", lambda: resolve("check", base + ["--base", "main"], env, cwd, reg=reg), ("usage",))
         expect("two scopes", lambda: resolve("review", base + ["--base", "main", "--uncommitted"], env, cwd, reg=reg), ("usage",))
@@ -1759,6 +1793,16 @@ def main(argv):
         for key in ("ROLE", "SCHEMA", "SPAWN_LINE"):
             print(f"{key}={pol[key]}")
         return 0
+    if argv[:1] == ["help"] and len(argv) <= 2:
+        try:
+            print(help_text(*argv[1:]))
+        except Usage as e:
+            print(f"GPT-KINDS-USAGE(10): {e}", file=sys.stderr)
+            return 10
+        except Broken as e:
+            print(f"GPT-KINDS-BROKEN(11): {e}", file=sys.stderr)
+            return 11
+        return 0
     if argv[:1] == ["skill-path"] and len(argv) == 2:
         print(skill_path(argv[1]))
         return 0
@@ -1843,7 +1887,7 @@ def main(argv):
             return 11
         write_plan(d, plan)
         return 0
-    print("usage: gpt_kinds.py resolve --plan-dir DIR KIND [inputs...] | compose --plan-dir DIR | skill-path ROLE | lint | --self-test", file=sys.stderr)
+    print("usage: gpt_kinds.py resolve --plan-dir DIR KIND [inputs...] | compose --plan-dir DIR | help [KIND] | skill-path ROLE | lint | --self-test", file=sys.stderr)
     return 10
 
 

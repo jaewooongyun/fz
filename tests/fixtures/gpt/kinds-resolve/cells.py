@@ -93,6 +93,16 @@ def cells(env, tag0):
         use = re.search(r"use '([a-z][a-z0-9-]*)' instead", p.stderr)
         check(f"(c) removed kind {gone} -> 10 · names the kind to use instead", p.returncode == 10 and not entry and not cli and gone not in live
               and f"'{gone}'" in p.stderr and bool(use) and use.group(1) in live, f"rc={p.returncode} {p.stderr.strip()[-160:]}")
+    # --help is an answer, not a call: 0 · nothing run · no row in gpt-calls.tsv. Control: a refused call in the same folder leaves its one gate row
+    hd = env.kdir("help")
+    os.makedirs(f"{hd}/tel")
+    tsv = f"{hd}/tel/gpt-calls.tsv"
+    asked = [gate(env, hd, a) for a in ("--help", "-h", "verify --help", "peer-independent-review -h")]
+    quiet = not os.path.exists(tsv)
+    p, _, _ = gate(env, hd, "verify")
+    rows = open(tsv, encoding="utf-8").read().splitlines() if os.path.exists(tsv) else []
+    check("help-exit0-no-call-row", all(a.returncode == 0 and a.stdout and not e and not c for a, e, c in asked) and quiet and p.returncode == 10 and len(rows) == 1,
+          f"rc={[a.returncode for a, _, _ in asked]} quiet={quiet} control rc={p.returncode} rows={len(rows)}")
     p, _, _ = gate(env, kd, 'verify --cd "$GIT_ROOT" --out "$K/nodir/o" --prompt-file "$K/run.sh"')
     check("(c) out parent missing says so (not 'running')", "parent folder" in p.stderr and "실행 중" not in p.stderr, p.stderr[-160:])
     nopy = f"{T}/nopy"

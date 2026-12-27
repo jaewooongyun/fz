@@ -10,6 +10,7 @@
 #       gpt-call.sh verify-cross --audit "$AUDIT" --cd "$GIT_ROOT" --out "$OUT" --prompt-file "$P_VERIFY" --prompt-out "$P_CROSS"
 #       gpt-call.sh independent-review --diff "$D" --deny "$WORK_DIR" --arm gpt --run-id "$RUN" --out-dir "$WORK_DIR/gpt-independent"
 #       gpt-call.sh peer-independent-review --evidence-root "$WORK_DIR" --tier "$TIER" --diff "$D" --requirement "$WORK_DIR/review-perspective.md" --arm gpt --run-id "$RUN" --out-dir "$WORK_DIR/gpt-independent"
+#   도움말: gpt-call.sh [KIND] --help(-h) — 종류 목록 또는 그 종류의 입력을 등록부에서 찍고 끝낸다(exit 0). 호출이 아니라 gpt-calls.tsv 행이 없다
 #   ⛔ 정책 플래그(-p · --profile · --ignore-user-config · --config-permissions · -c · --schema · --inject-skill · --gpt-skill(-path) ·
 #      --ephemeral · --sandbox)는 거부(10). --model · --effort 는 값 그대로 어댑터에 넘긴다(E1 — 판정은 래퍼).
 #
@@ -45,6 +46,10 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() { echo "GPT-CALL-FAIL($1): $2" >&2; exit "$1"; }
+# 도움말 — 아래 기록 trap 을 걸기 전에 끝낸다. 모르는 kind 는 아는 이름과 함께 10 이다
+kind_help() { command -v python3 >/dev/null 2>&1 || die 11 "python3 없음 — 도움말을 낼 수 없다"; exec python3 "$HERE/gpt_kinds.py" help "$@"; }
+case "${1:-}" in -h|--help) kind_help ;; esac
+case "${2:-}" in -h|--help) kind_help "$1" ;; esac
 # 호출 행 — 어댑터(래퍼)가 쓰는 gpt-calls.tsv 에 정문 거부(어댑터를 띄우기 전 종료)는 정문이 origin=gate 행으로 남긴다(P-08).
 #   어댑터가 이번 call_id 행 없이 끝나도(런처가 래퍼를 띄우기 전에 거부) 같은 행을 남긴다 — 행 = 호출 1:1.
 #   어댑터에는 call_id · 라벨(= kind)을 env 로 넘긴다 — 독립 kind 는 런처를 거쳐 래퍼까지 이어진다
