@@ -12,12 +12,17 @@
 원장 = JSONL, append-only. 같은 run_id 는 **마지막 행**이 이긴다(recollect·재채점은 새 행을 쓴다).
   {"type":"run",   run_id, workflow, arm, run, order, phase, release, fixture,
                    lead{model, models, effort, efforts, cli_versions, out_tok, messages, tool_errors,
-                        bash_arg_chars, heredoc_targets, inline_python, followup_prompts, advisor},
+                        bash_arg_chars, heredoc_targets, inline_python, followup_prompts, advisor,
+                        sessions[{sha256, start, cwd, resume, prompt_sha, handoff, followups, queued}] — fz-chain 만},
                    plugin{root, roots, sha, dirty, tree_hash}, injected{User, Project, AutoMem}, instrument_sha,
                    input{hash, fixture, commits, prompt_sha},
                    wall{total_s, start, end, mtime_delta_s, workflows[{run_id, wf_s, lead_s, delta_pct}], gpt_s},
                    wf{runs[…], agents, out_tok, turns, advisor, models, efforts, stages, stage2_ran,
                       stages_completed, rejections},
+                   direct{calls[{type, agent_id, ok, models, efforts}], out_tok, turns, so_retries,
+                          eye{gpt, agents, unread, missing, models, efforts, advisor} — 워크플로 없이 돈 fz-plan · fz-review · fz-chain 만,
+                          fork{models, efforts} — fz-commit · fz-pr 만(fork 기록이 없으면 null)},
+                   commit{tree, new} — fz-commit 만(입력 저장소 HEAD 의 트리 해시 · run 전 HEAD 뒤의 커밋 수),
                    gpt{calls, models, efforts, versions, launcher, launcher_ok, launcher_failed},
                    state{start_hash, pristine_hash, end_hash, leak, writes}, sleep{count, source, sha256, note},
                    external_mcp{calls, returned, errors, empty, tools, workflows, unmeasured},
@@ -34,6 +39,7 @@
   · 완료 시각은 task-notification 의 가장 이른 기록이다(queue-operation enqueue ≤ user 메시지).
   · wall_total = 첫 사람 발화 → 최종 산출물 기록 이벤트(Write·Edit·Bash 리다이렉트)의 결과 시각.
     파일 mtime 은 **교차 검사에만** 쓴다(mtime 자는 -36% 편향 — 판정에 쓰지 않는다).
+    fz-commit 은 산출이 커밋이라 성공한 마지막 `git commit` 호출의 결과 시각에서 끝난다.
   · wall_workflow 는 두 자 — 에이전트 timestamp(fz_wf_metrics) 와 Lead 의 Workflow 기동→완료 알림 — 끼리만
     교차하고 5% 를 넘으면 그 run 은 무효다. 두 값과 차이를 함께 인쇄한다.
   · 입력 해시 = sha256(fixture 이름 · fixture 저장소 main/feature 커밋 · 첫 사람 발화). build-repo.sh 가 커밋
@@ -102,6 +108,9 @@ from ab_ledger_gpt import (EVIDENCE_KINDS, GPT_BAD_INPUT_RE, GPT_CMD_STR_RE, GPT
 
 
 # ── CLI ────────────────────────────────────────────────────────────────
+WORKFLOWS = ("fz-plan", "fz-review", "fz-peer-review", "fz-chain", "fz-commit", "fz-pr")   # 원장이 행으로 받는 실행
+
+
 def cmd_snapshot(a):
     if not a.watch:
         print("UNRUN: --watch 가 없다 — 감시 대상 없는 스냅샷은 AC-7 을 판정하지 못한다")
@@ -129,7 +138,8 @@ def cmd_input(a):
         print(f"UNRUN: 커밋을 읽지 못했다 — {a.root}")
         return UNRUN
     st = fb.git(pathlib.Path(a.root), "status", "--porcelain", "--untracked-files=all")
-    rec = {"fixture": a.fixture, "commits": commits, "root": os.path.realpath(a.root),
+    rec = {"fixture": a.fixture, "commits": commits, "head": (fb.git(pathlib.Path(a.root), "rev-parse", "HEAD") or "").strip() or None,
+           "root": os.path.realpath(a.root),
            "clean": st is not None and not st.strip(), "tree_hash": tree_digest(a.root)}
     if not rec["tree_hash"]:
         print(f"UNRUN: 입력 트리 해시를 잴 수 없다(git 목록·읽기 실패) — {a.root}")
@@ -146,16 +156,22 @@ def cmd_input(a):
         json.dump(rec, fh, ensure_ascii=False, indent=1)
     print(f"input {a.fixture}: " + " · ".join(f"{k}={v[:10]}" for k, v in commits.items())
           + f" · clean={rec['clean']} · tree {str(rec['tree_hash'])[:12]}")
-    return PASS if rec["clean"] else FAIL
+    return PASS if rec["clean"] is (getattr(a, "workflow", None) != "fz-commit") else FAIL   # fz-commit 의 입력은 미커밋 변경이다 — 깨끗하면 커밋할 것이 없다
 
 
 def cmd_collect(a):
     if a.phase not in PHASES:
         print(f"UNRUN: --phase 는 {PHASES} 중 하나")
         return UNRUN
-    if not os.path.isfile(a.transcript):
-        print(f"UNRUN: transcript 없음 — {a.transcript}")
+    trs = [a.transcript] if isinstance(a.transcript, str) else a.transcript
+    lost = [p for p in trs if not os.path.isfile(p)]
+    if lost:
+        print(f"UNRUN: transcript 없음 — {' · '.join(lost)}")
         return UNRUN
+    if len(trs) > 1 and a.workflow != "fz-chain":
+        print(f"UNRUN: {a.workflow} 는 대화록 하나만 받는다(받은 수 {len(trs)}) — 세션 여럿은 fz-chain 의 행이다")
+        return UNRUN
+    a.transcript, a.more_transcripts = trs[0], trs[1:] or None
     try:
         new = build_row(collect_spec_args(a))
         json.dumps(new, ensure_ascii=False, sort_keys=True)   # 형이 틀린 원천 값이 섞인 행(정렬 불가 키)도 쓰기 전에 거른다
@@ -570,11 +586,12 @@ def main() -> int:
     p.add_argument("--out", required=True)
     p.add_argument("--plugin-root", required=True, help="이 run 이 --plugin-dir 로 쓸 플러그인 사본 — 시작 신원을 남긴다")
     p.add_argument("--plugin-source", required=True, help="사본의 원본 트리(B=FZ_BASE_TREE · C=FZ_TREE) — 사본 충실도를 대조한다")
+    p.add_argument("--workflow", choices=WORKFLOWS, help="fz-commit 이면 미커밋 변경이 있어야 통과한다 — 그 밖은 저장소가 깨끗해야 한다")
     p.set_defaults(func=cmd_input)
 
     p = sub.add_parser("collect", help="run 1건을 원천에서 읽어 원장에 한 행 추가")
     p.add_argument("--ledger", required=True)
-    p.add_argument("--workflow", required=True, choices=("fz-plan", "fz-review", "fz-peer-review"))
+    p.add_argument("--workflow", required=True, choices=WORKFLOWS)
     p.add_argument("--arm", required=True)
     p.add_argument("--run", type=int, required=True)
     p.add_argument("--order", type=int, required=True, help="전역 실행 순서 — 교차 순서 판정 입력")
@@ -582,7 +599,7 @@ def main() -> int:
     p.add_argument("--release")
     p.add_argument("--run-id")
     p.add_argument("--fixture", required=True)
-    p.add_argument("--transcript", required=True, help="Lead transcript (.jsonl)")
+    p.add_argument("--transcript", action="append", required=True, help="Lead transcript (.jsonl) — fz-chain 은 세션을 연 차례대로 반복")
     p.add_argument("--artifact", action="append", help="최종 산출물 (반복) — wall 끝점")
     p.add_argument("--input-root", help="fixture 저장소 (run 뒤 커밋을 읽는다)")
     p.add_argument("--input-json", required=True, help="`input` 이 run 전에 쓴 입력 신원(필수 — 없으면 입력을 증명 못 한다)")

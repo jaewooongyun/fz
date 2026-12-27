@@ -35,7 +35,7 @@
 4. **GPT DA ×1** (Lead · 병합 뒤): kind `peer-da` — `gpt-call.sh peer-da --cd "$(cat "${WORK_DIR}/pr-tree.txt")" --out "${WORK_DIR}/gpt-da-result.json" --prompt-file …`. 프롬프트는 `modules/fz-gpt-subcommands-aux.md` § final 의 DA 모드 형태(이슈 목록 · agree|challenge|supplement|reverse), 역할과 스키마는 kind 가 정한다. 현재 브랜치가 PR head 가 아니면 프롬프트에 "diff 기준" 경고를 넣고, reverse 는 `git show pr-{PR}:{file}` 로 다시 확인한다. 판정마다 할 일은 `modules/peer-review-gates.md` § MergeContract § 6 이다
 5. **Deliver 전** (Lead): `modules/peer-review-tiers.md` § 기본 절차 Deliver 의 `launch_smoke.py --check-report` 와 `check_evidence_slots.py --test-run --tier 3` — 둘 다 exit 0 이어야 한다
 
-> 산출물 계약(Confidence Matrix, origin severity 보정, 확신도가 낮은 항목은 버리지 않고 hold — `modules/peer-review-gates.md` §10, dedup+투표)은 Synthesize Step에 보존 — Matrix·투표 산식은 `modules/peer-review-gates.md` § MergeContract § 9. metrics는 Lead가 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.7 fz-peer-review 테이블에 기록(규약: `experiment-log.md` 머리 문단).
+> 산출물 계약(Confidence Matrix, origin severity 보정, 확신도가 낮은 항목은 버리지 않고 hold — `modules/peer-review-gates.md` §10, dedup+투표)은 Synthesize Step에 보존 — Matrix·투표 산식은 `modules/peer-review-gates.md` § MergeContract § 9.
 
 ### 에이전트 출력 스키마
 

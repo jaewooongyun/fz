@@ -305,7 +305,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
 4. **⛔ 계획 기록** (항상 — compact recovery 필수 + `/fz-code` Phase 0.4 핸드오프 소스인 `{WORK_DIR}/plan/` 파일):
    ⛔ **이슈 0건 승인이어도 이 기록은 발화한다.** `### Gate 2 전제조건`이 본 Phase보다 앞에 있어, 피드백이 없으면 본 Phase를 건너뛰어 `plan-final`이 생성되지 않는 경로가 생긴다.
    - **WORK_DIR 존재(티켓 폴더 또는 NOTASK)**: `plan-final.md` 를 고쳐 쓰고 `index.md` 를 갱신한다
-     ⛔ 승인되면 `상태:` 줄을 바꾸고 `plan-final.md`·`plan/steps.json`·`gates/plan.md` 를 같은 내용으로 완전 재생성한다(해당 구역만 고쳐 쓰는 것도 허용 — 요구는 *결과가 단일 최신 상태*라는 것). 고친 자리 옆에 옛 내용을 남기지 않는다.
+     ⛔ 승인되면 `상태:` 줄을 바꾸고 `plan-final.md`·`plan/steps.json`·`gates/plan.md` 를 같은 내용으로 완전 재생성한다(해당 구역만 고쳐 쓰는 것도 허용 — 요구는 *결과가 단일 최신 상태*라는 것). 고친 자리 옆에 옛 내용을 남기지 않는다. 검토로 Step 의 파일이 바뀌었으면 `plan/read-scope.txt` · `plan/write-scope.txt` 도 다시 쓰고 Gate 1 의 언어 덮임 검사를 한 번 더 돌린다.
 
 4.5. **⛔ 원장 확정** (draft 원장이 있을 때 — 절차 정본 `modules/gates.md`): 2.2 판정을 반영해 `gates/plan.draft.md` 를 `gates/plan.md` 로 복사한다. `revise` 는 CHECK · EXPECT 를 고치고 `demote_to_manual` 은 `MANUAL:` 로 바꾼다. 실행 게이트마다 `SIDE_EFFECTS: none|tmp|writes — <사유>` 를 선언한 뒤 순서대로 돌린다.
    ```bash
@@ -325,7 +325,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
 
 ## 마감
 
-저장하는 세션이면 `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" plan --work-dir {WORK_DIR} --root {GIT_ROOT}`. 도구 기록 · 언어 덮임 · 계획 문서 주장 · 새 Claude 의 심볼 도구 · 원장을 한 번에 재고, 모두 통과하면 실행 기록을 닫는다. exit 1 · 2 는 통과가 아니다 — `CLOSE` 줄이 가리킨 칸을 고쳐 다시 부른다. `SKIP` 줄은 완료 보고에 옮긴다.
+저장하는 세션이면 `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" plan --work-dir {WORK_DIR} --root {GIT_ROOT} -- --gate-issues "1 Evidence"={N}`. N 은 Gate 1 의 Evidence 대조가 계획을 고치게 한 건수이고, 대조를 돌지 않았으면 `=-` 이다. 도구 기록 · 언어 덮임 · 계획 문서 주장 · 새 Claude 의 심볼 도구 · 원장을 한 번에 재고, 모두 통과하면 실행 기록을 닫는다. exit 1 · 2 는 통과가 아니다 — `CLOSE` 줄이 가리킨 칸을 고쳐 다시 부른다. `SKIP` 줄은 완료 보고에 옮긴다.
 
 ---
 

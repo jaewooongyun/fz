@@ -94,4 +94,3 @@ scope_boundary:
 
 - `fz-plan` Phase 0.7 (발동 조건은 위 § 발동 조건 한 곳)
 - GPT Sprint Contract 는 §절차 2 대로 kind `sprint-contract`(`scripts/gpt-call.sh sprint-contract` — architect)로 작성한다 — 형식은 `tests/fixtures/gpt/sprint-contract-format/run.sh` 가 본다
-- 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.5 에 sprint_contract 메타 기록 (Reflection Rate 측정의 baseline · 규약: `experiment-log.md` 머리 문단)

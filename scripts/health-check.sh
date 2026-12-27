@@ -372,6 +372,10 @@ chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test (허용 목록은
     record "fz-guard self-test" 1 "⛔ $(viol "$FG_TEST" '^FAIL|Traceback' 2)"
   fi
 }
+chk_instrument_size() {   # @preflight — A/B 계측기 파일의 줄 상한 — 상한과 예외는 structure-d 의 split-size 셀이 갖는다
+  local out code; out="$(bash "$ROOT/tests/fixtures/ab/structure-d/run.sh" --cells split-size 2>&1)"; code=$?
+  record3 "계측기 줄 상한" "$code" "$out" "$(printf '%s\n' "$out" | head -1 | cut -c1-120)" "⛔ $(printf '%s\n' "$out" | head -1 | cut -c1-200)"
+}
 chk_guard_tokenizer_copy() {   # @preflight — 4.9c — scripts/ 의 토크나이저 · 읽기 표와 fz-guard 사본 바이트 대조
   local f bad=""
   for f in shell_tokens.py command_reads.py; do
@@ -1010,6 +1014,7 @@ for TS in shell_tokens check_adversarial_record; do
     "⛔ $(viol "$TS_OUT" "$CELL_FAIL" 2)"
 done
 chk_guard_tokenizer_copy
+chk_instrument_size
 
 # ── 4.9a health-check 배선 대조 (F-529) ─────────────────────────
 # ⛔ 위 등록 목록(존재 확인 · self-test 루프)은 손으로 관리한다 — `--self-test` 를 가진 스크립트가 어디서도 안 돌거나

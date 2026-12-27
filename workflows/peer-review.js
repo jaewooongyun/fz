@@ -540,5 +540,5 @@ return {
   catalogHits: counter && Array.isArray(counter.catalogHits) ? counter.catalogHits : [],
   distribution: dist,
   inputEcho: { intentContext: input.intentContext },   // 받은 글 그대로 — 깊은 실행 Curate · render 의 intent_echo_ok 입력
-  metrics: metrics(stagesCompleted),  // Lead가 experiment-log §5.7 fz-peer-review 테이블 기록
+  metrics: metrics(stagesCompleted),
 }

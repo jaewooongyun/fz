@@ -78,6 +78,6 @@ def print_row(wf: dict) -> None:
         if wf["reused_agents"]:
             att += f" · reused {len(wf['reused_agents'])} ({sec(wf['reused_span'])})"
     print(f"| N | DATE | {wf['n_agents']} | {max(0, wf['n_agents'] - wf['journal_results'])} | "
-          f"{stages} | 0 | {_secs(wf, 'wall')} | "
+          f"{stages} | {fmt(None)} | {_secs(wf, 'wall')} | "   # fallback 칸은 이 도구가 재지 않는다
           f"advisor {wf['advisor']} · advisor_stalled {fmt(wf['advisor_stalled'])} · so_retries {wf['so_retries']} · out_tok {lb}{wf['out_tok']:,} "
           f"(thinking {wf['thinking']:,}) · critical_path {_secs(wf, 'critical_path')}{att} |")

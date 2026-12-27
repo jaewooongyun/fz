@@ -504,6 +504,19 @@ B 정확도: 8/8 (100%)
 >
 > 큰 목표 대 쪼갠 목표 비교 — 결정 기한 · 상태는 `experiment-log.md` 등록 표
 
+| 칸 | 등록 값 |
+|---|---|
+| 팔 | B 는 요구를 `/fz:fz-code` 에 통째로 한 번 준다. C 는 같은 요구를 셋으로 나눠, 앞 턴이 유휴가 된 뒤 같은 세션에서 하나씩 준다. 두 팔의 플러그인 트리는 같다 |
+| 입력 | `tests/fixtures/ab/goal-slicing/` 의 요구 여섯. C 가 받는 `slices/` 세 파일을 이어 붙인 글이 B 의 요구다 |
+| 1차 지표 | `acceptance.py` 가 낸 요구별 통과 수(run 마다 0 ~ 6) |
+| 2차 지표 | 네 run 이 모두 6/6 일 때만 `ab_ledger.py tokens` 의 `total_usd`(이 절 지표 표의 '1차 통과분에 한해 비교') (중단 ④ 가 있어 판정에는 쓰이지 않고 기록만 한다) |
+| 반복 · 순서 | 팔마다 유효 run 2개. B1 → B2 → C1 → C2, run 사이 1시간 이상 |
+| 임계 | 통과 수 바닥 = B1 과 B2 의 통과 수 차, 비용 바닥 = B1 과 B2 의 `total_usd` 차. C 의 통과 수 평균이 B 평균보다 통과 수 바닥의 2배 넘게 많으면 채택한다. 네 run 이 모두 6/6 이면 C 의 `total_usd` 평균이 B 평균보다 비용 바닥의 2배 넘게 낮을 때 채택한다. 그 밖은 지금대로 둔다. 채택은 '큰 요구는 나눠 준다' 는 안내를 넣을지 묻는 자격이다 |
+| 중단 | ① B1 · B2 뒤에 두 길이 모두 닫히면 C 를 돌리지 않는다. 통과 수 길은 B 평균에 통과 수 바닥의 2배를 더한 값이 6 이상이면 닫힌다. 비용 길은 B1 · B2 가운데 하나라도 6/6 이 아니거나 비용 바닥의 2배가 B 의 `total_usd` 평균 이상이면 닫힌다. ② B 두 번이 모두 통과한 요구를 C1 이 놓치면 C2 를 돌리지 않고 기각한다. ③ 상한을 넘거나 결정 기한이 지나면 판정 없이 중단으로 닫는다. ④ B1 · B2 가 모두 6/6 이면 C 를 돌리지 않고 '입력 포화' 로 적은 뒤 더 큰 입력으로 다시 잴지 묻는다 |
+| 이 절과 다른 점 | 채점은 모델 채점자 없이 `acceptance.py` 로 한다(객관 시험이라 채점자가 필요 없다). 시험은 run 마다 새로 되살린 저장소에서 돌고 따로 sandbox 를 두지 않는다(실험 세션이 같은 코드를 같은 기기에서 이미 돌린다). 요구가 새 기능뿐이라 resolved · regressed 라벨은 두지 않는다 |
+
+두 팔의 입력이 달라 A/B 원장(`experiment-log.md` §5.10)은 이 비교를 무효로 본다. 원장에 넣지 않고 아래 격리 계약과 `tokens` 로 잰다.
+
 스킬이 트리거되느냐(§1)·description이 정확하냐(§7)를 넘어, **스킬이 실제 코딩 결과를 개선하는가**(VALUE 축)를 측정하는 프로토콜. §0의 세 원칙(객관 oracle + fresh-context 검증자 + 채점하는 쪽의 시험)을 실제 과제에 적용한다.
 
 ### 왜 별도 절차인가
@@ -655,6 +668,8 @@ Claude Code 2.1.269+ 가 플러그인 기여도를 재는 공식 수단을 제�
 - **WITH / W/OUT Δ** — "a case's runs are repeated without it, which produces two scores, `WITH` and `W/OUT`. Their difference, `Δ`, is what the plugin contributed. If a case scores 1.0 both with and without the plugin, the plugin isn't what made it pass." 케이스는 기본 3회씩 돈다. 다음 세 경우는 WITH 만 돌아 `Δ` 가 없다: `--ablation none` 을 줬을 때, 대상이 경로인데 케이스가 `context.history_file` 로 대화를 이어받을 때(기본값 — `--ablation with-without` 을 주면 두 arm 을 다 돈다), 케이스의 플러그인을 찾지 못했을 때 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]
 - **채점기** — regex · tool_used · tool_order · file_exists(추가 모델 호출 없음) · llm/baseline(judge 모델 호출). `claude plugin eval init` 이 케이스와 채점기를 제안한다
 - **트리거 정확도 재기** — 두 arm 으로 돌리면 `tool_used: Skill` 채점기는 점수에서 빠진다. 플러그인 없이는 통과할 수 없는 검사라서다(케이스의 채점기가 모두 그런 것이면 빠지지 않는다). 두 경우 모두 `input_match` 로 대상 스킬 이름을 고정한다(예: `'"skill"\s*:\s*"(?:[\w-]+:)?fz-review"'`) — 없으면 다른 스킬 호출도 센다. 트리거돼야 하는 프롬프트는 이 채점기를 두고 `--ablation none` 으로 돌린다. 트리거되면 안 되는 프롬프트는 `min: 0` · `max: 0` 에 `arm: both` 를 준다. 케이스가 `max_turns`(기본 10)에 걸리면 run 오류로 남고 점수가 대개 내려간다. fz 스킬은 단계가 많으니 `max_turns` 와 `timeout_seconds`(기본 300)를 넉넉히 두고 비용은 `--max-cost-usd` 로 막는다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]. §1.1 의 fz 실측을 다시 잴 수단이다
+- **두 판 견주기** — 이 도구는 플러그인이 있을 때와 없을 때를 견준다. 옛 판과 새 판은 판마다 `--ablation none` 으로 따로 돌려 WITH 점수끼리 견준다. 케이스 · 모델 · 반복 수는 두 판이 같아야 한다
+- **게시 막기** — `--no-publish` 는 필수다. 주지 않으면 결과가 claude.ai 에 게시된다(`claude plugin eval --help` 2.1.354)
 - **CI** — `--model`·`--judge-model` 고정, `--threshold` 설정, exit code 로 게이트. 여기에 `--trust-plugin`(없으면 신뢰를 물을 수 없는 job 이 exit 1 로 거부된다) · `--no-publish` · `--max-cost-usd` · `--json` 을 더한다. exit 0 은 통과, 1 은 실패, 2 는 비용 상한이나 자격 증명 거부로 일부만 돈 것이다. `Δ` 는 exit code 를 바꾸지 않는다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]
 - **judge** — 기본은 Claude Code 가 배경 작업에 쓰는 모델이다. 작은 judge 는 형식이 다르다는 이유로 맞는 답을 틀렸다고 할 수 있다. `tool_used: Skill` 은 통과했는데 `Δ` 가 음수면 `--judge-model sonnet` 으로 다시 잰다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]
 

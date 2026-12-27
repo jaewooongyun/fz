@@ -21,8 +21,8 @@ import tempfile
 import freeze_baseline as fb  # noqa: E402 — 형제 모듈(트리 파일 목록·해시)
 import fz_wf_metrics as wfm   # noqa: E402 — 형제 모듈(Workflow 폴더 집계)
 from ab_ledger_base import (MTIME_TOL_S, SCHEMA, STATE_SCHEMA, instrument_sha, iso, iter_jsonl, norm_model, read_json, secs,
-    sha_obj)
-from ab_ledger_transcript import (_launcher_ok, _same_path, gpt_home_sessions, mcp_summary, parse_transcript, token_usage)
+    sha_obj, sha_text)
+from ab_ledger_transcript import (CHAIN_SKILLS, _launcher_ok, _same_path, gpt_home_sessions, mcp_summary, parse_transcript, token_usage)
 
 
 # 반환·하네스 계수가 없을 때의 대체 완주 오라클 — 건강한 run 에서 **항상** 도는 stage (base 트리 실측)
@@ -41,6 +41,12 @@ STAGES_BY_SCRIPT = {
 # 스킬 → 기본 스크립트 — 표시와 호환 보기(REQUIRED_STAGES · tests/workflows/stage-rules-real.js 가 스킬 배선을 대조)에만 쓴다
 SKILL_SCRIPTS = {"fz-plan": "plan-lean2", "fz-review": "review-live", "fz-peer-review": "peer-review"}
 REQUIRED_STAGES = {sk: STAGES_BY_SCRIPT[sc] for sk, sc in SKILL_SCRIPTS.items()}
+# 워크플로를 부르지 않는 스킬 → 만들지 않은 눈을 새 Claude 가 맡을 때의 에이전트(modules/mode-gate.md § 브리프)
+EYE_AGENTS = {"fz-plan": "fz:plan-structure", "fz-review": "fz:review-correctness"}
+# 행의 워크플로 → 눈이 있어야 하는 단계(차례대로) — 체인은 계획 눈과 리뷰 눈이 모두 있어야 한다
+EYE_STAGES = {"fz-plan": ("fz-plan",), "fz-review": ("fz-review",), "fz-chain": ("fz-plan", "fz-review")}
+# 눈도 워크플로도 없이 산출로 완주를 정하는 스킬 — fz-commit 의 산출은 입력 저장소의 새 커밋이고, fz-pr 의 산출은 PR 본문 파일(--artifact)이다
+OUTPUT_SKILLS = ("fz-commit", "fz-pr")
 
 
 # ── Workflow 폴더 · 상태 · 입력 · 플러그인 · GPT 로그 ─────────────────────────
@@ -82,19 +88,83 @@ def expected_stages_completed(script, stage2_ran, tier=None):
     return None
 
 
+def _model_counts(agents):
+    """read_agent 판독들 → (model 별 · effort 별) 응답 수. 합성 응답(`<synthetic>`)은 뺀다."""
+    models, efforts = collections.Counter(), collections.Counter()
+    for ag in agents:
+        for m, e in ag["msg_models"]:
+            if m and m != "<synthetic>":
+                models[norm_model(m)] += 1
+                if e:
+                    efforts[e] += 1
+    return dict(models), dict(efforts)
+
+
+def direct_summary(workflow, tp, subs):
+    """Workflow 밖 직접 호출 → {calls, out_tok, turns, so_retries, eye}. 기록은 subs(세션마다의 `<대화록 이름>/subagents`)의 `agent-<id>.jsonl` 이다.
+    eye = 만들지 않은 눈의 증거 — 성공한 GPT 검증 호출 수(gpt) · 오류 없이 끝난 눈 에이전트 수(agents)와 그 기록의 model · effort ·
+    눈이 없는 단계(missing). 워크플로로만 도는 스킬은 None 이다. ⛔ 눈이 아닌 호출은 calls 에 적기만 한다.
+    ⛔ 기록이 없거나 형식을 어긴 호출이 있으면 합은 0 이 아니라 None(미측정)이다."""
+    calls, recs, eyes = [], [], []
+    stages = EYE_STAGES.get(workflow, ())
+    found = collections.Counter()   # 단계 → 눈의 증거 수
+    for c in tp["agents"]:
+        name = f"agent-{c['agent_id']}.jsonl"
+        try:
+            rec = wfm.read_agent(next((p for s in subs for p in [os.path.join(s, name)] if os.path.isfile(p)), name))
+        except OSError:
+            rec = None
+        if rec and (rec["bad_lines"] or rec["format_problems"]):
+            rec = None
+        models, efforts = _model_counts([rec] if rec else [])
+        calls.append(dict(c, models=models, efforts=efforts))
+        recs.append(rec)
+        for sk in stages:
+            if c["ok"] and c["type"] == EYE_AGENTS[sk]:
+                eyes.append(rec)
+                found[sk] += 1
+    out = {"calls": calls, "eye": None}
+    for k in ("out_tok", "turns", "so_retries"):
+        out[k] = None if None in recs else sum(r[k] for r in recs)
+    if stages:
+        # 계획과 리뷰가 같은 꼴로 부르는 호출(verify)은 앞 단계의 눈으로만 센다 — 계획을 두 번 본 체인이 리뷰까지 본 것으로 남지 않게
+        gpt = [next(sk for sk in stages if sk in g["eye"]) for g in tp["gpt"] if g["ok"] and set(stages) & set(g["eye"])]
+        found.update(gpt)
+        read = [r for r in eyes if r]
+        models, efforts = _model_counts(read)
+        out["eye"] = {"gpt": len(gpt), "agents": len(eyes), "unread": len(eyes) - len(read), "missing": [sk for sk in stages if not found[sk]],
+                      "models": models, "efforts": efforts, "advisor": sum(r["advisor"] for r in read)}
+    return out
+
+
+def fork_records(subs):
+    """세션의 subagents 폴더들 → `context: fork` 로 돈 스킬의 기록 파일. Agent · Task 호출의 기록은 meta 에 그 호출 id(toolUseId)가 있고 fork 의 기록에는 없다.
+    ⛔ meta 를 읽지 못한 기록은 fork 로 세지 않는다 — Lead 에 응답이 없는 run 이면 미완주로 남는다."""
+    out = []
+    for p in sorted(str(x) for s in subs for x in pathlib.Path(s).glob("agent-*.jsonl")):
+        try:
+            meta = read_json(p[:-len(".jsonl")] + ".meta.json")
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and "toolUseId" not in meta:
+            out.append(p)
+    return out
+
+
+def commit_info(root, head):
+    """fz-commit 의 산출 → {tree, new} — 입력 저장소 HEAD 의 트리 해시와 run 전 HEAD(head) 뒤에 생긴 커밋 수. 읽지 못한 칸은 None 이다."""
+    git = lambda *x: (fb.git(pathlib.Path(root), *x) or "").strip() if root and head else ""   # noqa: E731
+    new = git("rev-list", "--count", f"{head}..HEAD")
+    return {"tree": git("rev-parse", "HEAD^{tree}") or None, "new": int(new) if new else None}
+
+
 def wf_summary(folder):
     if not folder or not os.path.isdir(folder):
         return None
     # ⛔ journal.jsonl · agent-*.jsonl 은 fz_wf_metrics 가 한 번씩만 읽는다 — 여기서 다시 열지 않고 그 판독을 쓴다(F-335 ⑤).
     #    journal started 수 · 빈·오류 결과 수(건수만 세면 빈 결과도 완주로 읽힌다) · 응답별 model · effort 가 그 판독에 있다
     w = wfm.read_wf(folder)
-    models, efforts = collections.Counter(), collections.Counter()
-    for ag in w["agents"]:
-        for m, e in ag["msg_models"]:
-            if m and m != "<synthetic>":
-                models[norm_model(m)] += 1
-                if e:
-                    efforts[e] += 1
+    models, efforts = _model_counts(w["agents"])
     return {
         "run_id": w["wf"], "dir": folder, "n_agents": w["n_agents"], "journal_results": w["journal_results"],
         "journal_started": w["journal_started"], "journal_empty_results": w["journal_empty_results"],
@@ -106,7 +176,7 @@ def wf_summary(folder):
         "bad_lines": sum(a["bad_lines"] for a in w["agents"]),
         "workers": [{"stage": a["stage"], "out_tok": a["out_tok"], "turns": a["turns"], "tools": a["tools"],
                      "dur_s": a["dur"]} for a in w["agents"]],
-        "models": dict(models), "efforts": dict(efforts),
+        "models": models, "efforts": efforts,
         # F-325 — 워커의 플러그인 밖 MCP 호출. 워커 로그를 못 읽었으면(agent-*.jsonl 0건 · 읽기 오류) 0 이 아니라 미측정이다
         "mcp_external": [c for a in w["agents"] for c in a.get("mcp_external") or []],
         "mcp_unmeasured": not w["agents"] or any(x.startswith("agent-") for x in w["errors"])   # journal 없음 등은 워커 로그 문제가 아니다
@@ -315,7 +385,8 @@ COLLECT_SPEC = (("ledger", None), ("workflow", None), ("arm", None), ("run", Non
                 ("release", None), ("run_id", None), ("fixture", None), ("transcript", None), ("artifact", None),
                 ("input_root", None), ("input_json", None), ("state_pristine", None), ("state_start", None),
                 ("state_end", None), ("gpt_log", None), ("gpt_log_dir", None), ("evidence_dir", None), ("tasks_dir", None),
-                ("endpoint_clock", None), ("endpoint_clock_source", None), ("sleep_log", None))
+                ("endpoint_clock", None), ("endpoint_clock_source", None), ("sleep_log", None),
+                ("more_transcripts", None))   # fz-chain 의 둘째 세션부터(차례대로) — transcript 는 언제나 첫 세션이다
 
 
 def collect_spec_args(src):
@@ -576,7 +647,7 @@ def source_scope(row):
     items = []
     for k in ("transcript", "state_pristine", "state_start", "state_end", "input_root", "input_json", "gpt_home", "plugin_record"):
         items.append((k, src.get(k)))
-    for k in ("artifacts", "wf_dirs", "tasks_dirs") + (() if src.get("plugin_record") else ("plugin_roots",)):
+    for k in ("more_transcripts", "artifacts", "wf_dirs", "direct_dirs", "tasks_dirs") + (() if src.get("plugin_record") else ("plugin_roots",)):
         items += [(k, p) for p in src.get(k) or []]
     for k in ("endpoint_clock", "sleep_log"):
         items.append((k, (src.get(k) or {}).get("path")))
@@ -603,6 +674,28 @@ def source_scope_lines(row):
     return lines
 
 
+def chain_problems(heads):
+    """fz-chain 세션 목록(session_heads)의 계약 위반 — 하나라도 있으면 미완주다. 목록은 끝까지 간 세션 하나이거나, 단계마다 하나씩 인계로 이어진 셋이다."""
+    why = []
+    if len(heads) not in (1, len(CHAIN_SKILLS)):
+        why.append(f"세션 {len(heads)}개 — 끝까지 간 하나이거나 단계마다 하나씩 {len(CHAIN_SKILLS)}개여야 한다")
+    if heads[0]["resume"]:
+        why.append(f"첫 세션이 {heads[0]['resume']} 를 이어받았다 — 앞 세션의 대화록이 목록에 없다")
+    if heads[-1]["handoff"]:
+        why.append(f"마지막 세션이 {heads[-1]['handoff']} 로 넘겼다 — 이어받은 대화록이 목록에 없거나 넘기지 말아야 할 세션이 넘겼다")
+    starts = [h["start"] or "" for h in heads]
+    if starts != sorted(starts):
+        why.append("세션 목록이 시작 시각의 차례가 아니다")
+    if len({h["cwd"] for h in heads}) > 1:
+        why.append("세션의 작업 폴더가 서로 다르다")
+    for n, (a, b, nxt) in enumerate(zip(heads, heads[1:], CHAIN_SKILLS[1:]), 2):
+        if not a["handoff"] == b["resume"] == nxt:
+            why.append(f"세션 {n}: 앞 세션의 인계 {a['handoff']} · 첫 발화 {b['resume']} — 둘 다 {nxt} 여야 한다")
+        elif a["handoff_work_dir"] != b["resume_work_dir"]:
+            why.append(f"세션 {n}: 앞 세션이 인계한 WORK_DIR 과 첫 발화의 WORK_DIR 이 다르다")
+    return why
+
+
 def build_row(a, dry=False) -> dict:
     """원천 → 원장 행. dry=True 는 원천 대조용 재구성이다(증거 사본을 쓰지 않는다).
     - Important: 인자는 CollectSpec 필드로 읽는다 — 옛 행의 collect_args 를 그대로 Namespace 로 넘겨도 없는 필드는 기본값이다."""
@@ -614,8 +707,14 @@ def build_row(a, dry=False) -> dict:
     rec_path = os.path.join(arch, PLUGIN_RECORD)
     rec = _plugin_record(rec_path)
     # 기록이 있으면 collect 때 실재를 확인한 플러그인 루트는 사본이 사라져도 루트로 센다
-    tp = parse_transcript(a.transcript, a.artifact or [], list(a.tasks_dir or []) + [evdir], known_roots=(rec or {}).get("roots") or ())
-    why = []
+    trs = [a.transcript, *(a.more_transcripts or [])]
+    subs = [os.path.join(os.path.splitext(os.path.abspath(p))[0], "subagents") for p in trs]   # 세션마다의 직접 호출 기록 폴더
+    # `context: fork` 스킬을 슬래시로 부르면 Lead 대화록에는 사람 발화만 남는다 — 스킬 본문 · 도구 호출 · 산출은 fork 기록에서 함께 읽고, lead 칸은 Lead 만 센다
+    forks = fork_records(subs) if a.workflow in OUTPUT_SKILLS else []
+    tp = parse_transcript(trs + forks, a.artifact or [], list(a.tasks_dir or []) + [evdir], known_roots=(rec or {}).get("roots") or ())
+    if forks:
+        tp["lead"] = parse_transcript(trs)["lead"]
+    why = chain_problems(tp["sessions"]) if a.workflow == "fz-chain" else []
     clock = None
     if getattr(a, "endpoint_clock", None):
         # 러너 끝점 시계(F-335 ⑫) — 명령 문자열 파서(동결)가 모르는 쓰기도 러너가 본 시각으로 끝점을 정한다
@@ -699,9 +798,31 @@ def build_row(a, dry=False) -> dict:
         wf_s, lead_s = s["wall_s"], w["lead_s"]
         delta = round(abs(wf_s - lead_s) / max(wf_s, lead_s) * 100, 2) if wf_s and lead_s else None
         walls.append({"run_id": w["run_id"], "wf_s": wf_s, "lead_s": lead_s, "delta_pct": delta})
-    if not wf_runs:
+    dcalls = direct_summary(a.workflow, tp, subs)
+    # 비용 자에 넘길 워커 폴더 — 바로 아래에 기록이 있을 때만(Workflow 폴더만 든 subagents 는 워커 폴더가 아니다). ⛔ 기록이 없는 호출이 섞였으면
+    #   넘기지 않는다 — 있는 몫만 더한 값이 priced=true 로 남지 않게 direct_subagents_unmeasured 로 둔다
+    ddirs = [s for s in subs if any(pathlib.Path(s).glob("agent-*.jsonl"))] if all(c["models"] for c in dcalls["calls"] if c["agent_id"]) else []
+    eye = dcalls["eye"]
+    seen = bool(eye and not eye["missing"])   # 만들지 않은 쪽이 단계마다 한 번 끝까지 봤다
+    if a.workflow in OUTPUT_SKILLS:
+        dcalls["fork"] = dict(zip(("models", "efforts"), _model_counts([wfm.read_agent(p) for p in forks]))) if forks else None
+        if a.workflow not in tp["skills"] and not re.match(rf"/(?:fz:)?{a.workflow}(?!\S)", tp["prompt"] or ""):
+            why.append(f"{a.workflow} 를 부른 흔적 없음 — 읽은 스킬 {tp['skills']} · 첫 발화가 그 명령이 아니다")
+        if not forks and not tp["lead"]["messages"]:
+            why.append(f"Lead 대화록에 응답이 없는데 fork 기록도 없다 — {subs[0]} 이 함께 있어야 한다")
+        if forks and not ddirs:
+            why.append("fork 가 부른 하위 에이전트의 기록이 빠졌다 — 토큰 합에 fork 를 넣지 못한다(미측정)")
+    elif not wf_runs and eye is None:
         why.append("Workflow 미기동")
-    if not a.artifact:
+    elif not wf_runs and not seen:
+        why += [f"만들지 않은 눈의 기록 없음 — 성공한 GPT 검증 호출도, 오류 없이 끝난 {EYE_AGENTS[sk]} 직접 호출도 없다" for sk in eye["missing"]]
+    elif not wf_runs and eye["unread"]:
+        why.append(f"눈의 기록을 읽지 못했다 {eye['unread']}건(subagents 파일 없음 · 형식 위반)")
+    if a.workflow == "fz-commit":
+        tp["end"] = max(tp["commits"], default=None)   # 산출이 파일이 아니라 커밋이다 — 끝점은 성공한 마지막 git commit 호출의 결과 시각
+        if not tp["end"]:
+            why.append("커밋 기록 이벤트 없음 — 성공한 git commit 호출을 찾지 못했다")
+    elif not a.artifact:
         why.append("--artifact 없음")
     elif not tp["end"]:
         why.append("최종 산출물 기록 이벤트 없음")
@@ -739,10 +860,16 @@ def build_row(a, dry=False) -> dict:
     if inp:
         if inp.get("fixture") != a.fixture:
             why.append(f"입력 기록의 fixture {inp.get('fixture')} ≠ {a.fixture}")
-        if inp.get("clean") is not True:
+        if a.workflow == "fz-commit":
+            if inp.get("clean") is not False:
+                why.append("입력 저장소에 미커밋 변경이 없었다 — fz-commit 이 커밋할 입력이 없다")
+        elif inp.get("clean") is not True:
             why.append("입력 저장소가 run 전에 깨끗하지 않았다(미커밋·미추적 파일)")
         if not inp.get("tree_hash"):
             why.append("입력 트리 해시 없음 — 입력 신원을 증명하지 못한다")
+    commit = commit_info(root, (inp or {}).get("head")) if a.workflow == "fz-commit" else None
+    if commit and not (commit["tree"] and commit["new"]):
+        why.append(f"새 커밋 없음 — run 전 HEAD 뒤의 커밋 {commit['new']}(None 은 입력 기록의 head 나 저장소를 읽지 못한 것이다)")
     if root and tp["cwd"] and not (os.path.realpath(tp["cwd"]) + os.sep).startswith(root + os.sep):
         why.append(f"Lead 작업 폴더 {tp['cwd']} 가 입력 저장소 {root} 밖이다")
     pstart = (inp or {}).get("plugin")
@@ -816,13 +943,15 @@ def build_row(a, dry=False) -> dict:
     gw = [g["wall_s"] for g in tp["gpt"] if g["wall_s"] is not None]
     wsum = [s for s in (r["summary"] for r in wf_runs) if s]
     stages_completed = [(r["metrics"] or {}).get("stagesCompleted") for r in wf_runs]
+    # fork 팔만 첫 발화의 꼴이 달라 원문 해시로는 두 팔의 같은 요청이 갈린다
+    prompt_sha = sha_text(tp["prompt"]) if a.workflow in OUTPUT_SKILLS and tp["prompt"] else tp["prompt_sha"]
     row = {
         "type": "run", "schema": SCHEMA, "run_id": run_id,
         "workflow": a.workflow, "arm": a.arm, "run": a.run, "order": a.order, "phase": a.phase,
         "release": a.release, "fixture": a.fixture,
         "lead": tp["lead"], "plugin": plugin, "injected": tp["injected"], "instrument_sha": instrument_sha(),
-        "input": {"hash": input_hash(a.fixture, commits, tp["prompt_sha"], (inp or {}).get("tree_hash")),
-                  "fixture": a.fixture, "root": root, "commits": commits, "prompt_sha": tp["prompt_sha"],
+        "input": {"hash": input_hash(a.fixture, commits, prompt_sha, (inp or {}).get("tree_hash")),
+                  "fixture": a.fixture, "root": root, "commits": commits, "prompt_sha": prompt_sha,
                   "tree_hash": (inp or {}).get("tree_hash")},
         "wall": {"total_s": secs(tp["start"], tp["end"]), "start": iso(tp["start"]), "end": iso(tp["end"]),
                  "mtime_delta_s": tp["mtime_delta_s"], "workflows": walls, "gpt_s": round(sum(gw), 3) if gw else None},
@@ -840,6 +969,8 @@ def build_row(a, dry=False) -> dict:
                                   any(st.startswith("R2-") for s in wsum for st in s["stages"]) if wsum else None),
                "stages_completed": (min(stages_completed) if stages_completed and None not in stages_completed else None),
                "rejections": sum(1 for w in tp["workflows"] if w["rejected"])},
+        # 워크플로가 없는 행에서만 judge 가 워커 칸을 여기서 읽는다(eye · 합). 워크플로가 있으면 눈은 wf 의 워커다
+        "direct": dict(dcalls, eye=None if wf_runs else eye),
         "gpt": {"calls": len(tp["gpt"]), "ok": sum(1 for g in tp["gpt"] if g["ok"]),
                 "failed": sum(1 for g in tp["gpt"] if not g["ok"]), "banners": len(banners), "unlinked": unlinked,
                 "models": sorted({b["model"] for b in banners} | {x["model"] for x in invisible}),
@@ -852,8 +983,9 @@ def build_row(a, dry=False) -> dict:
                 "real_home_skill_refs": sum(1 for g in tp["gpt"] if g.get("real_home_skill")),
                 "sessions": None if sessions is None else len(sessions), "invisible": len(invisible)},
         "state": state_info(a.state_pristine, a.state_start, a.state_end, root),
-        "sources": {"transcript": os.path.abspath(a.transcript), "artifacts": [os.path.abspath(x) for x in a.artifact or []],
-                    "wf_dirs": [w["dir"] for w in tp["workflows"] if not w["rejected"]],
+        "sources": {"transcript": os.path.abspath(a.transcript), "more_transcripts": [os.path.abspath(p) for p in trs[1:]],
+                    "artifacts": [os.path.abspath(x) for x in a.artifact or []],
+                    "wf_dirs": [w["dir"] for w in tp["workflows"] if not w["rejected"]], "direct_dirs": ddirs,
                     "state_pristine": a.state_pristine, "state_start": a.state_start, "state_end": a.state_end,
                     "input_root": a.input_root, "input_json": a.input_json, "tasks_dirs": list(a.tasks_dir or []),
                     # 재구성은 run 별 플러그인 사본(roots 는 실재 경로만 · plugin_info 해시) 또는 그 기록(sources.plugin_record —
@@ -861,6 +993,8 @@ def build_row(a, dry=False) -> dict:
                     "plugin_roots": roots or ([pstart["root"]] if (pstart or {}).get("root") else [])},
         "collect_args": dict({k: getattr(a, k, v) for k, v in COLLECT_SPEC}, spec=COLLECT_SPEC_VERSION),
     }
+    if commit:
+        row["commit"] = commit
     # F-423 — 보관 사본을 가리킨다: recollect · 원천 대조(collect_args)와 원천 범위(sources)가 원래 자리 대신 사본을 읽는다
     row["collect_args"].update(archived)
     row["sources"].update({("tasks_dirs" if k == "tasks_dir" else k): v for k, v in archived.items()})
@@ -886,12 +1020,12 @@ def build_row(a, dry=False) -> dict:
         sl = dict(sl, source=copy)
     row["sleep"] = sl
     row["external_mcp"] = external_mcp_merge(tp.get("external_mcp_calls"), wf_runs)   # F-325 — Lead + 워커 · 판정은 judge(row_invalid)
-    # 토큰 · 비용(Lead + 거부되지 않은 Workflow 폴더의 워커 · 응답당 한 번). ⛔ complete · row_invalid 는 읽지 않는다 — judge
+    # 토큰 · 비용(Lead + 거부되지 않은 Workflow 폴더의 워커 + 직접 부른 하위 에이전트 · 응답당 한 번). ⛔ complete · row_invalid 는 읽지 않는다 — judge
     #   --metric tokens 만 읽는다(--metric 없는 judge 의 판정 · 출력은 그대로). 원천 대조는 ab_ledger_judge.TOKEN_VERIFY_FIELDS 가 --metric tokens 판정에서만 다시 잰다.
     #   ⛔ F-335 ⑤ 의 예외 — agent-*.jsonl 을 wf_summary(fz_wf_metrics) 판독과 따로 한 번 더 읽는다. 그 판독은 응답별 usage · model 을
     #   내지 않아 단가 · TTL 분할을 매길 수 없다
     try:
-        row["tokens"] = token_usage([a.transcript], [w["dir"] for w in tp["workflows"] if not w["rejected"]])
+        row["tokens"] = token_usage(trs, [w["dir"] for w in tp["workflows"] if not w["rejected"]] + ddirs)
     except Exception as e:  # noqa: BLE001 — 토큰 자 결함이 품질 판정이 읽는 행 전체를 무효로 만들지 않게 — priced=false 사유로 남긴다
         row["tokens"] = {"priced": False, "unpriced_reasons": [f"instrument_error:{type(e).__name__}"]}
     # S26 — GPT 독립 플랜 wall 이 Workflow wall 을 넘으면 임계 경로가 GPT 로 바뀐 것이다(계획 S26: 기록형 판정)
@@ -901,11 +1035,14 @@ def build_row(a, dry=False) -> dict:
                        "launchers": tp.get("launcher") or [],
                        "path": None if not (lp and ws) else ("gpt" if max(lp) > max(ws) else "workflow")}
     row["lead"]["queued_followups"] = tp.get("queued_followups", 0)
+    if a.workflow == "fz-chain":
+        row["lead"]["sessions"] = [{k: v for k, v in h.items() if not k.endswith("_work_dir")} for h in tp["sessions"]]
     if tp.get("queued_followups"):
         why.append(f"후속 턴이 모델 작업 중에 끼어들었다 {tp['queued_followups']}회(queued_command) — 표준 후속 턴 계약 위반")
-    if a.workflow == "fz-plan" and tp.get("plan_phase2") is None:
+    phase2 = True if a.workflow != "fz-plan" or seen else tp.get("plan_phase2")   # GPT 를 못 쓰는 세션은 새 Claude 눈이 Phase 2 를 맡는다
+    if phase2 is None:
         why.append("plan Phase 2 GPT 검증 판정 불가(호출 글자가 있는 명령을 읽지 못했다) — 미측정")
-    elif a.workflow == "fz-plan" and not tp.get("plan_phase2"):
+    elif not phase2:
         why.append("plan Phase 2 GPT 검증 흔적 없음(verify · resume 교차 미실행) — 절차 미완주")
     row["complete"] = {"ok": not why, "why": why}
     return row

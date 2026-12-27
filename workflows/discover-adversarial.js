@@ -250,7 +250,7 @@ async function synth(allPaths, allCost, roundsCompleted) {
     landscape: map,
     paths: allPaths,
     costs: allCost,
-    metrics: { nullCount: nullCalls, roundsCompleted, agentCalls, fallbackCount }, // Lead가 experiment-log §5.7 기록
+    metrics: { nullCount: nullCalls, roundsCompleted, agentCalls, fallbackCount },
   }
 }
 

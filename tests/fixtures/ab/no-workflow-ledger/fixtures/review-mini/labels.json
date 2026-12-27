@@ -1,0 +1,15 @@
+{
+ "fixture": "review-mini",
+ "kind": "review",
+ "platform": "ios",
+ "issues": [
+  {
+   "id": "L1",
+   "axis": "idiom",
+   "severity": "critical",
+   "file": "App/Foo.swift",
+   "line_start": 10,
+   "line_end": 12
+  }
+ ]
+}

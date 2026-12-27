@@ -42,7 +42,7 @@
 | 사용자 설정 최상위 `effortLevel` | 최근 모델에서는 사용자 설정 파일의 이 키를 무시한다 | 같은 절 |
 | 모델 기본 effort | 직전 세대와 다를 수 있다 | 같은 절의 기본값 목록 |
 | 가격 · 캐시 배수 · 창 크기 | 비용 계산과 압축 시점의 근거다. 계측 스크립트의 단가표에 행이 없으면 그 모델의 비용이 빠진다 | `llm-references.md` §1.2 · `scripts/fz_telemetry_report.py` 의 `PRICES` |
-| 측정 도구가 고정한 모델 | A/B 원장은 정해 둔 모델과 다른 실행을 무효로 본다. 새 모델로 재려면 세 곳을 함께 바꾸고, 같은 이름을 적은 자체 시험과 `tests/fixtures/ab/` 도 본다 | `scripts/ab_ledger_base.py` 의 `DEFAULT_MODEL` · `experiment-log.md` 의 A/B 원장 프로토콜 · `scripts/check_ab_protocol.py` |
+| 측정 도구가 고정한 모델 | A/B 원장은 정해 둔 모델과 다른 실행을 무효로 본다. 한 번만 재면 `judge --model` 로 덮는다. 세대의 기준선을 옮길 때는 세 곳을 함께 바꾸고, 같은 이름을 적은 자체 시험과 `tests/fixtures/ab/` 도 본다 | `scripts/ab_ledger_base.py` 의 `DEFAULT_MODEL` · `experiment-log.md` 의 A/B 원장 프로토콜 · `scripts/check_ab_protocol.py` |
 | 없어진 요청 옵션 | API 를 직접 부르는 코드만 해당한다 | 그 모델의 migration guide § Breaking changes |
 | 데이터 보존 조건 | 조직 계약에 따라 모델을 쓰지 못할 수 있다 | 같은 문서 § Breaking changes |
 

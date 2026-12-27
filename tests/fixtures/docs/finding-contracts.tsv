@@ -696,6 +696,8 @@ F-1382	guides/agent-team-guide.md	lacks	skill-troubleshooting
 F-1382	guides/llm-references.md	lacks	skill-troubleshooting
 F-1382	modules/governance.md	lacks	skill-troubleshooting
 F-1382	guides/skill-testing.md	lacks	(대체 검증 없음)
+F-1383	modules/peer-review-workflow.md	lacks	§5.7 fz-peer-review 테이블에 기록
+F-1383	skills/fz-discover/SKILL.md	lacks	Workflow tracing 섹션에 수동 append
 F-1376	modules/context-artifacts.md	lacks	fz-code는 §Y + §Z만 참조 (Read Scope 무관). fz-review Phase 4.5는 §Y 기준으로 scope_creep 판정.
 F-1376	skills/fz-review/SKILL.md	lacks	⛔ `plan-final.md` 에 §Y Write Scope 가 있으면 diff 파일이 모두 그 안에 있어야 한다
 F-1376	skills/fz-review/SKILL.md	lacks	(§Y Write Scope 정의 시 diff ⊆ §Y 검증)

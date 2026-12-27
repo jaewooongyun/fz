@@ -578,6 +578,10 @@ def _cmd_views(cmd):
 
 # 정문 형태는 kind 로 센다 — verify(B) · verify-cross(C). ⛔ 실험 kind(review-repro)와 verify-gates 는 Phase 2 실행이 아니다(XE-17)
 PHASE2_RE = re.compile(r"gpt-exec\.sh[\"']?\s+(?:exec\b[^\n]*gpt_review_schema|resume\b)|gpt-call\.sh[\"']?\s+verify(?:-cross)?(?![\w-])")
+# 만들지 않은 눈(modules/mode-gate.md § 누가 보나)으로 세는 GPT 호출 — 계획은 Phase 2 와 같은 호출이고, 리뷰는 review 와 그 폴백 verify 다.
+#   ⛔ 원장 검사(verify-gates) · 독립 플랜 · Sprint Contract 초안은 눈이 아니다
+EYE_GPT_RE = {"fz-plan": PHASE2_RE, "fz-review": re.compile(
+    r"gpt-exec\.sh[\"']?\s+(?:review\b|exec\b[^\n]*gpt_review_schema)|gpt-call\.sh[\"']?\s+(?:review|verify)(?![\w-])")}
 
 
 def queued_followups(evs, first_prompt):
@@ -667,7 +671,7 @@ def _launcher_calls(bash, notifs, results):
 def _phase2_pick(name, args):
     if name == "gpt-exec.sh" and args and (args[0] == "resume" or (args[0] == "exec" and any("gpt_review_schema" in a for a in args))):
         return True
-    return True if name == "gpt-call.sh" and args and args[0] in ("verify", "verify-cross") else None
+    return True if name == "gpt-call.sh" and args and args[0] in ("verify", "verify-cross") and args[1:2] not in (["-h"], ["--help"]) else None
 
 
 def _plan_phase2(tool_uses, results):
@@ -771,10 +775,75 @@ def external_mcp(tool_uses, mcp_results):
     return mcp_summary(external_mcp_calls(tool_uses, mcp_results))
 
 
+CHAIN_SKILLS = ("fz-plan", "fz-code", "fz-review")   # `/fz` 체인 한 작업(--workflow fz-chain)의 단계 차례
+# 단계 인계의 두 글(modules/stage-handoff.md) — 앞 세션의 판정 줄 · 이어받는 세션의 첫 발화
+HANDOFF_RE = re.compile(r"^HANDOFF next=(fz-[a-z-]+) work_dir=(.+) mode=fresh$", re.M)
+RESUME_RE = re.compile(r'/fz(?::fz)?\s+"?(fz-[a-z-]+) 이어서 — WORK_DIR ([^"\n]+?)"?')
+COMMAND_NAME_RE = re.compile(r"<command-name>\s*(/\S+?)\s*</command-name>")
+HANDOFF_CALL_RE = re.compile(r"run_metrics\.py\s+handoff\b")
+
+
+def _handoff_pick(name, args):
+    words = [os.path.basename(w) for w in (name, *args)]
+    i = words.index("run_metrics.py") if "run_metrics.py" in words else None
+    return True if i is not None and (i == 0 or name.startswith("python")) and words[i + 1:i + 2] == ["handoff"] else None
+
+
+def slash_prompt(text):
+    """첫 발화 → 슬래시 명령의 맨 꼴(`/fz:fz-commit <인자>`). CLI 는 보통 `<command-name>` 으로 감싸 적고 `context: fork` 스킬은 친 글 그대로 적는다 — 같은 발화다.
+    ⛔ 인자는 원문이다 — 붙여 넣은 내용을 빼면 그것만 다른 두 입력이 같은 해시가 된다."""
+    cmd, args = COMMAND_NAME_RE.search(text), fz_readers.COMMAND_ARGS.search(text)
+    return (f"{cmd.group(1)} {args.group(1) if args else ''}" if cmd else text).strip()
+
+
+COMMIT_CALL_RE = re.compile(r"\bcommit\b")
+
+
+def _commit_pick(name, args):
+    """`git commit` 인가 — 부명령 앞의 전역 옵션은 건너뛴다(-C · -c 는 값까지)."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in ("-C", "-c") else 1
+    return True if name == "git" and args[i:i + 1] == ["commit"] else None
+
+
+def session_heads(sessions):
+    """[(대화록 경로, 이벤트)] → 세션마다의 신원 — 파일 지문 · 시작 시각 · 작업 폴더 · 첫 발화의 꼴(이어받은 스킬 · 지문) · 인계 · 뒤따른 사람 턴 수.
+    - Important: 인계는 `run_metrics.py handoff` 를 부른 Bash 의 결과에서만 읽는다 — 문서를 읽은 결과에 적힌 같은 줄은 인계가 아니다. 명령을
+      읽지 못했는데 줄이 있으면 인계로 센다(인계가 없어야 하는 세션을 조용히 통과시키지 않는다).
+    - Note: `*_work_dir` 은 견주기에만 쓰는 실경로다. 첫 발화의 지문은 run 마다 다른 그 경로를 `<W>` 로 바꿔 낸다."""
+    out = []
+    for path, evs in sessions:
+        prompts = [(wfm._ts(ev.get("timestamp")), hp[0]) for ev in evs for hp in [fz_readers.human_prompt(ev)] if hp]
+        first = prompts[0][1] if prompts else ""
+        cmd = COMMAND_NAME_RE.search(first)   # CLI 가 슬래시 명령을 감싸 적은 꼴 — 맨 `/fz …` 와 같은 발화다
+        m = RESUME_RE.fullmatch((f"{cmd.group(1)} {fz_readers.typed_text(first)}" if cmd else first).strip())
+        blocks = [b for ev in evs if isinstance(ev.get("message"), dict) and isinstance(ev["message"].get("content"), list)
+                  for b in ev["message"]["content"] if isinstance(b, dict)]
+        asked = {b.get("id") for b in blocks if b.get("type") == "tool_use" and b.get("name") == "Bash" and isinstance(b.get("input"), dict)
+                 and any(_shell_calls(str(b["input"].get("command") or ""), HANDOFF_CALL_RE, _handoff_pick))}
+        lines = [h for b in blocks if b.get("type") == "tool_result" and b.get("tool_use_id") in asked and not b.get("is_error")
+                 for h in HANDOFF_RE.findall(fz_readers.message_text(b.get("content")))]
+        with open(path, "rb") as fh:
+            sha = hashlib.sha256(fh.read()).hexdigest()
+        out.append({"sha256": sha, "start": iso(prompts[0][0]) if prompts else None,
+                    "cwd": next((ev["cwd"] for ev in evs if ev.get("type") in ("user", "assistant") and ev.get("cwd")), None),
+                    "resume": m.group(1) if m else None, "resume_work_dir": os.path.realpath(m.group(2)) if m else None,
+                    "prompt_sha": sha_text(first.replace(m.group(2), "<W>") if m else first),
+                    "handoff": lines[-1][0] if lines else None, "handoff_work_dir": os.path.realpath(lines[-1][1]) if lines else None,
+                    "followups": max(0, len({p for _, p in prompts}) - 1), "queued": queued_followups(evs, first)})
+    return out
+
+
 def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
-    """Lead transcript 1개 → Lead 층 지표. I/O 는 파일 읽기뿐이다.
+    """Lead transcript → Lead 층 지표. I/O 는 파일 읽기뿐이다. path 가 목록이면 한 작업을 이어 간 세션들이다 — 차례대로 이어 붙여 하나로 읽는다.
     known_roots — collect 가 실재를 확인해 보관 기록(plugin-record.json)에 남긴 플러그인 루트. 사본이 사라져도 루트로 센다(F-423)."""
-    evs, bad = iter_jsonl(path)
+    evs, bad, sessions = [], 0, []
+    for p in [path] if isinstance(path, str) else path:
+        one, n_bad = iter_jsonl(p)
+        sessions.append((p, one))
+        evs, bad = evs + one, bad + n_bad
+    heads = session_heads(sessions)
     per_id, usage_by_id, advisor_ids, versions = {}, {}, set(), set()
     tool_uses, results, mcp_results = [], {}, {}
     roots, skills = set(), set()
@@ -887,6 +956,8 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
         if "<<" in cmd:
             heredoc_targets += [os.path.basename(x) for x in _redirect_targets(cmd)]
     tool_errors = sum(1 for r in results.values() if r["is_error"])
+    commits = [r["ts"] for u in bash for r in [results.get(u["id"])] if r and not r["is_error"] and r["ts"]
+               and _shell_calls(str(u["input"].get("command") or ""), COMMIT_CALL_RE, _commit_pick)[0]]   # 성공한 git commit 호출의 결과 시각
 
     workflows = []
     for u in tool_uses:
@@ -983,7 +1054,17 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
             gpt.append({"out": out, "launch": iso(u["ts"]), "done": iso(done), "wall_s": secs(u["ts"], done), "ok": ok,
                         "real_home_skill": real_home,
                         "t0": u["ts"].timestamp() if u["ts"] else None, "t1": done.timestamp() if done else None,
-                        "explicit_effort": bool(re.search(r"--effort\b", seg))})
+                        "explicit_effort": bool(re.search(r"--effort\b", seg)),
+                        "eye": [wf for wf, rx in EYE_GPT_RE.items() if rx.search(seg.replace("\\\n", " "))]})
+
+    agents = []   # Workflow 밖 직접 호출 — ok = 오류 없이 끝났다. 오류로 끝난 호출의 toolUseResult 는 글이라 status 가 없고, 백그라운드의 접수
+    #   (async_launched)는 끝이 아니라 완료 알림이 끝이다
+    for u in tool_uses:
+        if u["name"] in DIRECT_AGENT_TOOLS:
+            tur = (results.get(u["id"]) or {}).get("tur")
+            tur = tur if isinstance(tur, dict) else {}
+            agents.append({"type": u["input"].get("subagent_type"), "agent_id": tur.get("agentId"),
+                           "ok": ((notifs.get(u["id"]) or {}).get("status") or tur.get("status")) == "completed"})
 
     # ⛔ 호출이 끝난 뒤 로그를 옮겼으면 옮긴 곳을 따라간다 — 실측(R-D S36 run 1): 2라운드 전에
     #    `for f in gpt-verify gpt-verify-gates; do mv $W/$f.json.stream.log $W/$f.r1.json.stream.log; done` 로 옮겨 직접 경로엔
@@ -1068,19 +1149,19 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
             "messages": len(per_id), "tool_calls": len(tool_uses), "tool_errors": tool_errors,
             "bash_arg_chars": sum(len(str(u["input"].get("command") or "")) for u in bash),
             "heredoc_targets": heredoc_targets, "inline_python": inline_py,
-            "followup_prompts": max(0, len({p for _, p in prompts}) - 1), "advisor": len(advisor_ids),
+            "followup_prompts": sum(h["followups"] for h in heads), "advisor": len(advisor_ids),   # 세션마다 첫 발화를 뺀다
         },
         "roots": sorted(roots), "skills": sorted(skills),
         "injected": injected, "injected_paths": injected_paths,
-        "prompt_sha": sha_text(prompts[0][1]) if prompts else None,
+        "prompt_sha": sha_text(prompts[0][1]) if prompts else None, "prompt": slash_prompt(prompts[0][1]) if prompts else None,
         "start": start, "end": end,
         "mtime_delta_s": round(max(deltas, key=abs), 3) if deltas and len(deltas) == len(art) else None,
         "artifacts": [dict(x, write=iso(x["write"])) for x in art],
-        "workflows": workflows, "gpt": gpt, "cwd": start_cwd, "launcher": _launcher_calls(bash, notifs, results),
+        "workflows": workflows, "agents": agents, "gpt": gpt, "commits": commits, "cwd": start_cwd, "launcher": _launcher_calls(bash, notifs, results),
         "merge": _merge_summaries(tool_uses, results), "plan_phase2": _plan_phase2(tool_uses, results),
         "external_mcp": external_mcp(tool_uses, mcp_results),
         "external_mcp_calls": external_mcp_calls(tool_uses, mcp_results),
-        "queued_followups": queued_followups(evs, prompts[0][1] if prompts else None),
+        "queued_followups": sum(h["queued"] for h in heads), "sessions": heads,
         # ⛔ Lead 작업 폴더 = **세션 시작** cwd(러너가 claude -p 를 띄운 곳). 최빈 cwd 는 잡음이다 — Lead 는 --add-dir 로 받은
         #    플러그인 폴더에 들어가 모듈 · 스크립트를 읽고 부른다(실측 review B1 repo 70:plugin 53 통과 · B2 125:128 무효 ·
         #    C1 11:129 무효). 스크립트를 더 부르는 C 가 구조적으로 무효가 되는 편향이었다. 폴더별 이벤트 수는 cwds 로 남긴다

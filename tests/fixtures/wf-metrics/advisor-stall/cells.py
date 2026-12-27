@@ -290,7 +290,7 @@ def check_stall(m, script, truth, tags):
 
 def cell_wall(text, row):
     if row:
-        mm = re.search(r"^\| N \| DATE \| \d+ \| \d+ \| \d+ \| 0 \| ([^|]+?) \|", text, re.M)
+        mm = re.search(r"^\| N \| DATE \| \d+ \| \d+ \| \d+ \| unavailable \| ([^|]+?) \|", text, re.M)
     else:
         mm = re.search(r"^wf \S+  agents=\d+  wall=(\S+)  critical_path=", text, re.M)
     return mm.group(1) if mm else None

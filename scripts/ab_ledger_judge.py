@@ -18,7 +18,7 @@ import statistics
 import fz_readers
 from ab_ledger_base import (AXES6, AXES_ALLOWED, CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, GATED, GPT_PASS_CRIT,
     INSTRUMENTS, LINE_TOL, MTIME_TOL_S, PASS, SEVERITIES, UNRUN, WALL_XCHECK_PCT, instrument_sha, norm_model, read_json, sha_text)
-from ab_ledger_collect import (_clock_time, build_row, collect_spec_args)
+from ab_ledger_collect import (OUTPUT_SKILLS, _clock_time, build_row, collect_spec_args)
 
 
 # ── score (순수) — ⛔ 진성 여부는 가린 검증자가 정한다. 위치 매칭은 검증자에게 주는 힌트뿐이다 ──────────────
@@ -360,15 +360,26 @@ def row_invalid(row, score, opts):
             why.append(f"AC-4 입력 후보 수 ≠ 출력 {bad}")
         if not sm and not mg.get("violations"):
             why.append("AC-4 병합 흔적 없음 — 후보 보존을 확인하지 못한다")
-    if norm_model(lead.get("model")) != opts["model"]:
+    # fz-commit · fz-pr 의 `context: fork` 기록 — model · effort 는 후보 팔의 처치라 값이 달라도 무효가 아니다. 하나로 정해지지 않으면 거부 · 강등이 섞인 것이다
+    fork = (row.get("direct") or {}).get("fork")
+    if fork and not len(fork.get("models") or {}) == len(fork.get("efforts") or {}) == 1:
+        why.append(f"AC-1 fork model {sorted(fork.get('models') or {})} · effort {sorted(fork.get('efforts') or {})} — 하나로 정해지지 않는다")
+    fork_only = bool(fork) and not lead.get("messages")   # Lead 가 응답하지 않아 Lead 의 model 이 없다 — fork 기록이 그 자리다
+    if not fork_only and norm_model(lead.get("model")) != opts["model"]:
         why.append(f"AC-1 Lead model {lead.get('model')}≠{opts['model']}")
-    if lead.get("effort") != opts["effort"]:
+    if not fork_only and lead.get("effort") != opts["effort"]:
         why.append(f"AC-1 Lead effort {lead.get('effort')}≠{opts['effort']}")
-    wm = sorted({norm_model(m) for m in wf.get("models") or {}})
-    we = sorted(wf.get("efforts") or {})
-    if wm != [opts["model"]]:
+    # 워크플로 없이 돈 fz-plan · fz-review · fz-chain 의 워커는 만들지 않은 눈이다(direct.eye — 체인은 세션 전부의 눈). 그 칸이 없는 행은 wf 를 읽는다
+    eye = (row.get("direct") or {}).get("eye")
+    wk = wf if eye is None else eye
+    wm = sorted({norm_model(m) for m in wk.get("models") or {}})
+    we = sorted(wk.get("efforts") or {})
+    # Claude 워커가 없는 행 — GPT 만 본 눈(model 은 배너가 본다) · 눈도 워크플로도 없는 fz-commit · fz-pr
+    no_worker = (eye is not None and (eye.get("gpt") or 0) > 0 and not eye.get("agents")
+                 or row.get("workflow") in OUTPUT_SKILLS and not wf.get("agents"))
+    if wm != [opts["model"]] and not no_worker:
         why.append(f"AC-1 워커 model {wm or 'unavailable'}")
-    if we != [opts["effort"]]:
+    if we != [opts["effort"]] and not no_worker:
         why.append(f"AC-1 워커 effort {we or 'unavailable'}")
     if (g.get("ok") or 0) > (g.get("banners") or 0) or (g.get("unlinked") or 0) > 0:
         why.append(f"AC-1 GPT 배너 {g.get('banners')}/{g.get('ok')} (미연결 {g.get('unlinked')}) — 성공 호출의 model·effort 판정 불가")
@@ -423,8 +434,8 @@ def row_invalid(row, score, opts):
         why.append(f"AC-7 시작 상태가 기준과 다르다: {st['leak']}")
     if not (row.get("input") or {}).get("hash") or not (row.get("input") or {}).get("tree_hash"):
         why.append("input-hash 없음(또는 입력 트리 해시 없음)")
-    if (wf.get("advisor") or 0) > 0:
-        why.append(f"워커 advisor {wf['advisor']}회 (0 이어야 한다)")
+    if (wk.get("advisor") or 0) > 0:
+        why.append(f"워커 advisor {wk['advisor']}회 (0 이어야 한다)")
     wall = row.get("wall") or {}
     for w in wall.get("workflows") or []:
         if w.get("delta_pct") is None:
@@ -433,7 +444,8 @@ def row_invalid(row, score, opts):
             why.append(f"wall_workflow 두 자 차이 {w['delta_pct']}% > {WALL_XCHECK_PCT}% "
                        f"({w.get('run_id')}: 에이전트 {w.get('wf_s')}s · Lead {w.get('lead_s')}s)")
     md = wall.get("mtime_delta_s")
-    if not isinstance(md, (int, float)) or not math.isfinite(md) or abs(md) > MTIME_TOL_S:   # NaN 은 어떤 비교도 거짓이다(S14 2차 ISSUE-006)
+    if row.get("workflow") != "fz-commit" and (   # 커밋은 파일 mtime 이 없다 — 그 행의 산출은 commit 칸(새 커밋 · 트리)이 증명한다
+            not isinstance(md, (int, float)) or not math.isfinite(md) or abs(md) > MTIME_TOL_S):   # NaN 은 어떤 비교도 거짓이다(S14 2차 ISSUE-006)
         why.append(f"최종 산출물 mtime 교차 실패 Δ={md}s (허용 {MTIME_TOL_S}s)")
     if opts.get("plugin_sha"):
         p = row.get("plugin") or {}
@@ -478,6 +490,8 @@ def _key_fields(row, score):
          "cli": tuple(lead.get("cli_versions") or ()),
          # arm 마다 트리가 하나여야 한다 — 키 이름에 arm 을 넣어 B·C 풀을 나눈다
          f"plugin-tree:{row.get('arm')}": (row.get("plugin") or {}).get("tree_hash")}
+    if row.get("workflow") == "fz-commit":   # 같은 변경을 커밋했으면 트리가 같다 — 다르면 비용 차이가 처치의 효과가 아니다
+        k["commit-tree"] = (row.get("commit") or {}).get("tree")
     # ⛔ GPT 배너는 **배너가 있는 run 끼리만** 비교한다 — 호출 유무 자체는 변경안이 바꿀 수 있는 대상이다
     if g.get("models") or g.get("efforts"):
         k["gpt"] = (tuple(g.get("models") or ()), tuple(g.get("versions") or ()))
@@ -647,10 +661,13 @@ SC7_FIELDS = (("lead", "out_tok"), ("lead", "messages"), ("lead", "tool_errors")
 def crit_sc7(B, C):
     """Lead·워커 출력·메시지·도구 오류·재시도(워커)·후속 요청 필드 필수 + 필수 검증(B 공통 stage · 성공한 GPT 호출 수) 보존.
     성공한 GPT 호출 = 직접 호출(`gpt.ok`) + 런처 호출(`gpt.launcher_ok` — 감사 exit 0). ⛔ 런처를 빼면 GPT 리뷰를
-    런처로 옮긴 후보가 검증을 잃은 것처럼 보인다(실측 review C 4 run: 직접 0 · 런처 1)."""
+    런처로 옮긴 후보가 검증을 잃은 것처럼 보인다(실측 review C 4 run: 직접 0 · 런처 1).
+    워크플로 없이 돈 행(direct.eye 가 있다)의 wf 칸은 직접 호출의 합(direct)으로 읽는다."""
     ok, lines = True, []
     for r in B + C:
-        miss = [f"{a}.{b}" for a, b in SC7_FIELDS if (r.get(a) or {}).get(b) is None]
+        d = r.get("direct") or {}
+        src = dict(r, wf=d) if d.get("eye") is not None else r
+        miss = [f"{a}.{b}" for a, b in SC7_FIELDS if (src.get(a) or {}).get(b) is None]
         if miss:
             ok = False
             lines.append(f"{r['run_id']} 필드 없음 {miss}")
@@ -993,6 +1010,9 @@ def judge_tokens(runs, scores, opts, source_check=None):
         stop, line = (False, None) if base else treatment_gate(label, valid[opts["arm"]])
         if line:
             out.append(line)
+        forks = [(r["run_id"], (r.get("direct") or {}).get("fork")) for r in C if r.get("workflow") in OUTPUT_SKILLS]
+        if forks:   # 처치가 돌았는지는 judge 가 정하지 않는다 — 읽는 사람이 이 줄로 본다
+            out.append(f"  fork 기록 {label}: " + " · ".join(f"{i}={'/'.join([*f['models'], *f['efforts']]) if f else '없음'}" for i, f in forks))
         unrun = []
         for a, _ in arms:
             need = max(2, opts["runs"] if a != "B" and opts["phase"] == "release-smoke" else opts["min_runs"])
@@ -1033,14 +1053,14 @@ def judge_tokens(runs, scores, opts, source_check=None):
 VERIFY_FIELDS = {
     "transcript": ("lead.model", "lead.effort", "lead.out_tok", "lead.messages", "lead.cli_versions", "lead.tool_errors",
                    "lead.followup_prompts", "plugin.roots", "plugin.sha", "plugin.tree_hash", "injected",
-                   "wall.total_s", "wall.start", "wall.end", "wall.mtime_delta_s", "artifacts", "gpt.calls", "gpt.ok",
+                   "wall.total_s", "wall.start", "wall.end", "wall.mtime_delta_s", "artifacts", "commit", "gpt.calls", "gpt.ok",
                    "gpt.failed", "gpt.unlinked", "gpt.banners", "gpt.models", "gpt.efforts", "gpt.efforts_default", "gpt.versions",
                    "plugin.dirty", "plugin.source", "plugin.source_tree_hash", "input.prompt_sha",
                    # row_invalid 가 읽는 필드는 전부 원천 대조에 든다(셀 r3-adv-verify-covers-invalidation-fields)
                    "gpt.launcher", "gpt.launcher_ok", "gpt.launcher_failed", "gpt.launcher_unmeasured",
-                   "sleep.count", "sleep.note", "sleep.sha256", "external_mcp", "merge"),
+                   "sleep.count", "sleep.note", "sleep.sha256", "external_mcp", "merge", "lead.sessions"),
     "wf-metrics": ("wf.agents", "wf.out_tok", "wf.turns", "wf.so_retries", "wf.advisor", "wf.models", "wf.efforts",
-                   "wf.stages", "wf.stage2_ran", "wall.workflows", "complete.ok"),
+                   "wf.stages", "wf.stage2_ran", "wall.workflows", "complete.ok", "direct"),
     "start-state": ("state.start_hash", "state.pristine_hash", "state.leak", "state.problems"),
     "input-hash": ("input.hash", "input.commits", "input.root", "input.tree_hash"),
 }

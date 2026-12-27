@@ -19,7 +19,7 @@ import fz_wf_metrics as wfm
 from ab_ledger_base import CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, INSTRUMENTS, PASS, UNRUN, instrument_sha, sha_text
 from ab_ledger_collect import external_mcp_merge, launcher_unmeasured, sleep_count, wf_summary
 from ab_ledger_gpt import RULE_FIXTURES, agents_record, judge_gpt
-from ab_ledger_judge import VERIFY_FIELDS, freeze_corpus, judge_tokens, row_invalid, verify_sources
+from ab_ledger_judge import VERIFY_FIELDS, crit_sc7, freeze_corpus, judge_tokens, row_invalid, verify_sources
 from ab_ledger_transcript import mcp_summary, parse_transcript, token_usage
 from ab_ledger_selftest import _judge, _mk, _write_lines
 
@@ -733,9 +733,9 @@ def register(reg, base):
         # 006 — 검색 인자 안 문구(`rg 'gpt-call.sh verify' docs`)는 Phase 2 실행이 아니다 · 실제 호출은 실행 · 함수 본문 안은 판정 불가(None)
         from ab_ledger_transcript import _plan_phase2
         cases = [bash_uses("rg 'gpt-call.sh verify' docs"), bash_uses('bash "$P/scripts/gpt-call.sh" verify --cd g --out o'),
-                 bash_uses("f() { bash scripts/gpt-call.sh verify --out o; }; echo x")]
+                 bash_uses("f() { bash scripts/gpt-call.sh verify --out o; }; echo x"), bash_uses("bash scripts/gpt-call.sh verify --help")]
         got = tuple(_plan_phase2(u, {x["id"]: {"is_error": False} for x in u}) for u in cases)
-        return got == (False, True, None), [str(got)]
+        return got == (False, True, None, False), [str(got)]
 
     @reg
     def r3_s14_launcher_wrapped_forms():
@@ -1363,3 +1363,117 @@ def register(reg, base):
                    and rc_e == PASS and any("C↔B" in x and "total_usd=0.2(노이즈 안 · 1.0배)" in x for x in out_e)
                    and rc_n == PASS and any("C↔B" in x and "total_usd=미측정" in x for x in out_n))
         return ok_main and ok_unrun and ok_warn and ok_edge, out + out_p[-2:] + out_t[-2:] + out_o[:3] + out_bb[:1] + out_e[-1:]
+
+    # ── 워크플로 없는 fz-plan · fz-review — 만들지 않은 눈(GPT 검증 호출 · 새 Claude 직접 호출)이 워커 자리다 ─────────────
+    def nowf(td, rid, workflow, calls, say="go", lead=True, **kw):
+        """워크플로 없는 run 하나를 collect 로 만든다 → (행, 미완주 사유 + AC-1 워커 · advisor 무효 사유 글). calls 는 called · agent 가 낸 사건 묶음이다. lead=False 면 Lead 의 응답이 없다."""
+        import argparse
+        import contextlib
+        import io
+        import ab_ledger
+        tr, led = os.path.join(td, rid + ".jsonl"), os.path.join(td, "ledger.jsonl")
+        jl(tr, [{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": say}}]
+           + [e for c in calls for e in c] + [asst(rid + "-end", "claude-opus-5-5", us(10, 0, 0, 5))] * lead)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ab_ledger.cmd_collect(argparse.Namespace(ledger=led, workflow=workflow, arm="B", run=1, order=1, phase="baseline", run_id=rid,
+                                                     fixture="fx", transcript=tr, **kw))
+        row = ab_ledger.load(led)[0][rid]
+        return row, " | ".join(row["complete"]["why"] + [x for x in row_invalid(row, None, opts()) if "워커" in x])
+
+    def called(tid, name, inp, text, tur=None):
+        """Lead 의 도구 호출 하나와 그 결과."""
+        r = {"type": "user", "timestamp": "2026-01-01T00:00:02Z", "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": text}]}}
+        return [asst("m-" + tid, "claude-opus-5-5", us(1, 0, 0, 1), stop="tool_use",
+                     content=[{"type": "tool_use", "id": tid, "name": name, "input": inp}]), dict(r, toolUseResult=tur) if tur else r]
+
+    def agent(td, rid, tid, kind, model="claude-opus-5-5", record=True, status="completed", extra=(), more=()):
+        """직접 호출 하나 — 기록은 <대화록 이름>/subagents/agent-<id>.jsonl 에 쓴다."""
+        if record:
+            d = os.path.join(td, rid, "subagents")
+            os.makedirs(d, exist_ok=True)
+            jl(os.path.join(d, f"agent-{tid}.jsonl"), [dict(asst("s-" + tid, model, us(2, 0, 0, 7), content=[{"type": "text", "text": "a"}, *extra]),
+                                                            effort=DEFAULT_EFFORT, isSidechain=True), *more])
+        return called(tid, "Agent", {"subagent_type": kind}, "끝", {"status": status, "agentId": tid, "agentType": kind})
+
+    @reg
+    def no_workflow_gpt_eye():
+        # 성공한 GPT 검증 호출 하나가 눈이다 — 실패한 호출 · 원장 검사(verify-gates)는 눈이 아니고, fz-peer-review 는 워크플로가 있어야 한다
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            out = os.path.join(td, "gpt.md")
+            with open(out, "w", encoding="utf-8") as fh:
+                fh.write("지적 없음\n")
+            gpt = lambda tid, call, text="GATE-PASS text_ok bytes=9": [called(tid, "Bash", {"command": f"bash /p/scripts/{call} --cd /r --out {out}"}, text)]   # noqa: E731
+            exec_ = "gpt-exec.sh exec \\\n --output-schema /p/schemas/gpt_review_schema.json"   # 줄 이음
+            ok = {n: nowf(td, n, wf, gpt("t" + n, c)) for n, wf, c in (
+                ("G1", "fz-review", "gpt-call.sh review"), ("G2", "fz-review", "gpt-call.sh verify"), ("G3", "fz-review", exec_),
+                ("G4", "fz-plan", "gpt-call.sh verify-cross"))}
+            none = {n: nowf(td, n, wf, gpt("t" + n, *c)) for n, wf, c in (
+                ("N1", "fz-review", ("gpt-call.sh verify-gates",)), ("N2", "fz-review", ("gpt-call.sh review", "exit 12")))}
+            peer = nowf(td, "W1", "fz-peer-review", gpt("tW1", "gpt-call.sh review"))
+            good = all(r["direct"]["eye"]["gpt"] == 1 and "눈의 기록" not in w and "워커" not in w for r, w in ok.values())
+            bad = all("만들지 않은 눈의 기록 없음" in w and "AC-1 워커 model unavailable" in w for _, w in none.values())
+            return (good and bad and "Workflow 미기동" in peer[1] and peer[0]["direct"]["eye"] is None), \
+                [w for _, w in (*ok.values(), *none.values(), peer)]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
+    def no_workflow_plan_phase2_eye():
+        # fz-plan 의 Phase 2 는 계획 눈(fz:plan-structure)이 끝까지 본 것으로도 채워진다 — 워커 model · advisor · SC-7 합은 그 기록에서 읽는다
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            PS = "fz:plan-structure"
+            one = lambda rid, *a, **kw: nowf(td, rid, "fz-plan", [agent(td, rid, "a" + rid, *a, **kw)])   # noqa: E731
+            r_ok, ok = one("P1", PS)
+            other = [one("P2", "Explore")[1], one("P3", "fz:review-correctness")[1], one("P4", PS, status="async_launched")[1],
+                     nowf(td, "PE", "fz-plan", [called("aPE", "Agent", {"subagent_type": PS}, "API Error: 529", "Error: API Error: 529")])[1]]
+            note = {"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-01-01T00:00:03Z", "content":
+                    "<task-notification>\n<task-id>aP5</task-id>\n<tool-use-id>aP5</tool-use-id>\n<status>completed</status>\n</task-notification>"}
+            bg = nowf(td, "P5", "fz-plan", [agent(td, "P5", "aP5", PS, status="async_launched"), [note]])[1]
+            r_lost, lost = one("P6", PS, record=False)
+            broken = [one("PB%d" % i, PS, more=[m])[1] for i, m in enumerate(([1], {"type": "assistant"}))]   # 객체가 아닌 줄 · message 없는 응답 줄
+            model = one("P7", PS, model="claude-sonnet-5-5")[1]
+            adv = one("P8", PS, extra=[{"type": "advisor_tool_result", "tool_use_id": "v1"}])[1]
+            both = nowf(td, "P9", "fz-plan", [agent(td, "P9", "aE", "Explore", model="claude-sonnet-5-5"), agent(td, "P9", "aP9", PS)])
+            clean = lambda w: "Phase 2" not in w and "눈의 기록" not in w and "워커" not in w   # noqa: E731
+            sc7 = lambda r: any("필드 없음" in x for x in crit_sc7([r], [r])[1])   # noqa: E731
+            good = (all(clean(w) for w in (ok, bg, both[1])) and all("Phase 2" in w and "만들지 않은 눈의 기록 없음" in w for w in other)
+                    and all("눈의 기록을 읽지 못했다 1건" in w for w in (lost, *broken)) and "AC-1 워커 model ['claude-sonnet-5-5']" in model and "워커 advisor 1회" in adv
+                    and [r_ok["direct"][k] for k in ("out_tok", "turns", "so_retries")] == [7, 1, 0] and both[0]["direct"]["out_tok"] == 14
+                    and both[0]["direct"]["calls"][0]["models"] == {"claude-sonnet-5-5": 1}
+                    and not sc7(r_ok) and r_lost["direct"]["out_tok"] is None and sc7(r_lost))
+            return good, [ok, bg, both[1], *other, lost, *broken, model, adv, str(r_ok["direct"])]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    @reg
+    def direct_subagents_priced():
+        # collect 행의 tokens 가 직접 부른 하위 에이전트의 기록 폴더를 센다 — 그 아래 Workflow 폴더와 두 번 세지 않고, 기록이 빠진 호출이 있으면 미측정이다
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            RC = "fz:review-correctness"
+            run = lambda rid, *calls: nowf(td, rid, "fz-review", calls)[0]   # noqa: E731
+            sub = lambda rid: os.path.join(td, rid, "subagents")   # noqa: E731
+            wfd = {rid: os.path.join(sub(rid), "workflows", "wf_x") for rid in ("D3", "D4")}
+            for d in wfd.values():
+                os.makedirs(d)
+                jl(os.path.join(d, "agent-w.jsonl"), [asst("w1", "claude-opus-5-5", us(2, 0, 0, 70))])
+            wf = lambda rid: called("w" + rid, "Workflow", {}, "launched", {"status": "async_launched", "runId": "wf_x", "transcriptDir": wfd[rid],   # noqa: E731
+                                                                           "workflowName": "review-live"})
+            one, none = run("D1", agent(td, "D1", "aD1", RC)), run("D2", agent(td, "D2", "aD2", RC, record=False))
+            both, only = run("D3", agent(td, "D3", "aD3", RC), wf("D3")), run("D4", wf("D4"))
+            half = run("D5", agent(td, "D5", "aD5", RC), agent(td, "D5", "aD6", RC, record=False))
+            tk = lambda r: (r["tokens"]["priced"], r["tokens"]["workers"]["output"], r["tokens"]["unpriced_reasons"])   # noqa: E731
+            gone = (False, None, ["direct_subagents_unmeasured"])
+            from ab_ledger_collect import source_scope
+            listed = [p for n, p, ok in source_scope(one)["original"] if n == "direct_dirs" and ok]
+            good = (tk(one) == (True, 7, []) and tk(both) == (True, 77, []) and tk(only) == (True, 70, []) and tk(none) == tk(half) == gone
+                    and one["sources"]["direct_dirs"] == listed == [sub("D1")] and only["sources"]["direct_dirs"] == [])
+            return good, [str(tk(r)) for r in (one, none, both, only, half)] + [str(one["sources"]["direct_dirs"]), str(listed)]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    # ── fz-commit · fz-pr 의 사례는 ab_ledger_selftest_output.py 에 있다(이 파일 1500줄 상한)
+    import ab_ledger_selftest_output
+    ab_ledger_selftest_output.register(reg, cli, jl, asst, us, opts, nowf, called)

@@ -1,0 +1,48 @@
+{
+ "runs": [
+  {
+   "run_id": "B1",
+   "workflow": "fz-review",
+   "arm": "B",
+   "run": 1,
+   "order": 1,
+   "phase": "baseline",
+   "release": null,
+   "fixture": "review-mini",
+   "transcript": "@FIX@/raw/transcripts/b1.jsonl",
+   "artifact": [
+    "@FIX@/raw/artifacts/b1-review-report.md"
+   ],
+   "input": "@INPUT_B1@",
+   "plugin": "@PLUGIN@",
+   "state_pristine": "@FIX@/raw/state/pristine.json",
+   "state_start": "@FIX@/raw/state/start-b1.json",
+   "state_end": "@FIX@/raw/state/start-b1.json",
+   "evidence_dir": "@WORK@/evidence"
+  },
+  {
+   "run_id": "B2",
+   "workflow": "fz-review",
+   "arm": "B",
+   "run": 2,
+   "order": 2,
+   "phase": "baseline",
+   "release": null,
+   "fixture": "review-mini",
+   "transcript": "@FIX@/raw/transcripts/b2.jsonl",
+   "artifact": [
+    "@FIX@/raw/artifacts/b2-review-report.md"
+   ],
+   "input": "@INPUT_B2@",
+   "plugin": "@PLUGIN@",
+   "state_pristine": "@FIX@/raw/state/pristine.json",
+   "state_start": "@FIX@/raw/state/start-b2.json",
+   "state_end": "@FIX@/raw/state/start-b2.json",
+   "evidence_dir": "@WORK@/evidence"
+  }
+ ],
+ "mtimes": {
+  "@FIX@/raw/artifacts/b1-review-report.md": "2026-01-01T00:25:02.000Z",
+  "@FIX@/raw/artifacts/b2-review-report.md": "2026-01-02T00:25:02.000Z"
+ }
+}
