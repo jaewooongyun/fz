@@ -67,7 +67,7 @@ metadata:
 
 **L2 검사 (Serena 영속 키)**:
 1. `list_memories()` → 전체 키 수집
-2. 영속 키(decision · pattern)를 수명 정책과 대조 (`modules/memory-policy.md`)
+2. 영속 키(decision · pattern)를 수명 정책과 대조 (`modules/memory-guide.md` § Serena 키 (L2))
 3. orphan 키 (정의에 없는 패턴) 감지 — 지난 판의 세션 상태 키(`fz:session:*` · `fz:checkpoint:*` · `fz:artifact:*` · `fz:rtm:*` · `fz:consensus:*`)는 gc 5단계(은퇴한 키 묶음 일회 정리)로 지운다
 4. stale persistent 키 (30일+ 미참조) 목록
 
@@ -123,7 +123,7 @@ L1 stale 항목 정리 제안 + L3 잔존 티켓 폴더 정리 (+ `--persistent`
 
 1. **현재 컨텍스트 분석**: 어떤 스킬이 실행될 예정인지 파악
 2. **MEMORY.md 스캔**: topic file 링크 수집
-3. **topic file에서 태그 매칭**: Grep `skill:.*fz-{current}` — 태그 하나에 스킬 이름이 쉼표로 여럿 들어갈 수 있다
+3. **색인과 description 으로 찾기**: 색인 줄과 description 을 이번 일의 낱말(하려는 동작 · 도구 이름 · 화면 · 오류 글)로 찾아 그 파일을 연다. 태그가 있으면 함께 본다. 스킬 이름만으로는 찾지 않는다
 4. **매칭된 교훈의 유효성 검증**:
    a. `find_symbol` → 교훈에 언급된 심볼이 아직 존재하는지
    b. `Grep` → 교훈에 언급된 패턴이 유효한지
@@ -147,7 +147,7 @@ MEMORY.md 재구성 + topic file 분리/병합.
 1. `sequential-thinking` → 현재 구조 분석 + 재구성 계획 (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
 2. MEMORY.md 200줄 · 25KB(크기는 글자 수로 잰다) 한도 확인 → 초과 시 상세 내용을 topic file로 분리
 3. topic file 간 중복 검사 → 병합 대상 식별
-4. 태그 정합성 검사 → 누락 태그 추가
+4. description 이 없는 파일과 색인에 없는 파일을 찾는다(태그는 쓰던 파일만 본다)
 
 ### Gate: Organize Complete
 - [ ] MEMORY.md 200줄 · 25KB(크기는 글자 수로 잰다) 이하?
@@ -162,7 +162,7 @@ MEMORY.md 재구성 + topic file 분리/병합.
 
 ### 절차
 
-1. **topic file 전체 스캔**: Grep으로 `[status: pending]` 검색
+1. **topic file 전체 스캔**: Grep으로 `[status: pending]` 검색 — 태그가 없는 메모는 이 목록에 들지 않는다고 결과에 적는다
 2. **현재 상태 검증**:
    a. `find_symbol` / `Grep` → 이미 수정되었는지 확인
    b. 이미 적용됨 → `[status: applied]`로 자동 업데이트
@@ -197,7 +197,7 @@ MEMORY.md 재구성 + topic file 분리/병합.
 - 코드 구현 (→ /fz-code)
 - 코드 리뷰 (→ /fz-review)
 - 계획 수립 (→ /fz-plan)
-- Serena Memory 스키마 변경 (→ memory-policy.md 수정)
+- Serena Memory 스키마 변경 (→ memory-guide.md § Serena 키 (L2) 수정)
 
 ## 에러 대응
 

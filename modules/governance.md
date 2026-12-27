@@ -211,7 +211,7 @@ Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
 | **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | `modules/native-agents.md` 표 — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
 | **모델 배정** | **`workflows/*.js`의 `opts.model`** | agents/*.md(기본값 표기만). 감시 = `scripts/lint-model-explicit.sh` · ⛔ 스킬 YAML `model-strategy`는 **제거** |
 | **opus 동시 상한** | **`guides/model-guide.md` §5** | governance.md kill-switch 행, agent-team-guide.md, skill-authoring.md §12 |
-| **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 fz 정책 4 + L2 fz 정책 2) | fz-manage check #1, skill-troubleshooting.md #1, templates/skill-template.md |
+| **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 fz 정책 4 + L2 fz 정책 2) | fz-manage check #1, templates/skill-template.md |
 | 에이전트 도구 | 에이전트 YAML `tools` | 본문 설명 |
 | 파이프라인 정의 | modules/pipelines.md | fz SKILL.md 인라인 |
 | **다른 눈의 수 — 구조 신호 판정** | **`scripts/mode_gate.py` `eyes`** | modules/mode-gate.md(계약만 — 판정 규칙 없음). 감시 = `scripts/check_single_source.py` |

@@ -9,7 +9,7 @@ fz 가 번들하는 MCP 는 Serena 하나다. 나머지는 직접 등록한다. 
 | **Claude Code** | 동작 불가 | 네이티브 설치(권장) [설치 문서](https://code.claude.com/docs/en/setup) 또는 `npm install -g @anthropic-ai/claude-code` |
 | **SuperClaude** | 설명 · 조사 명령은 건너뛴다 | `/plugin marketplace add SuperClaude-Org/SuperClaude_Plugin` 다음 `/plugin install sc@superclaude` |
 | **Serena MCP** | 심볼 탐색이 Grep 으로 | 자동 등록. `uv` 가 필요하다(`brew install uv`). 첫 기동 전에 캐시를 채운다(아래) |
-| **GPT CLI** (`@openai/codex`) | `[GPT 미사용 — CLI 없음]` 표기만 남는다. 켠 GPT 호출이 실패하면 교차 검증이 새 컨텍스트 Claude 검증자로 — 동종 검증 `[fresh-context: claude]` | `npm install -g @openai/codex` 뒤 CLI 로그인 1회 |
+| **GPT CLI** (`@openai/codex`) | `[GPT 미사용 — CLI 없음]` 표기가 남고, 만든 것을 보는 자리는 새 컨텍스트 Claude 한 명이 대신 본다. 켠 GPT 호출이 실패하면 교차 검증이 새 컨텍스트 Claude 검증자로 — 동종 검증 `[fresh-context: claude]` | `npm install -g @openai/codex` 뒤 CLI 로그인 1회 |
 | **sequential-thinking** | 없으면 같은 분해를 표로 직접 쓴다 | `claude mcp add sequential-thinking -- npx -y @modelcontextprotocol/server-sequential-thinking` |
 | **Context7 MCP** | 라이브러리 문서가 WebSearch 로 | `claude plugin install context7@claude-plugins-official` |
 | **pr-review-toolkit** | 사용자가 그 관점의 검토를 따로 요청해도 띄울 수 없다고 알린다(fz 절차는 스스로 부르지 않는다) | 공식 마켓플레이스에서 `/plugin` 으로 설치 |

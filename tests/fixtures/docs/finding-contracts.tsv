@@ -207,7 +207,7 @@ F-204	docs/tools.md	lacks	폴백 사슬의 끝이 사라진다
 F-481	skills/fz/SKILL.md	lacks	fz:checkpoint:essential
 F-481	skills/fz-code/SKILL.md	lacks	read_memory("fz:checkpoint:plan-final")
 F-481	modules/context-artifacts.md	lacks	fz:session:current
-F-481	modules/memory-policy.md	lacks	| `fz` | `checkpoint` |
+F-481	modules/memory-guide.md	lacks	| `fz` | `checkpoint` |
 F-481	modules/context-artifacts.md	has	저장하지 말라는 답 → 저장 없이 진행(이어받기 없음)
 F-481	modules/context-artifacts.md	has	/fz 없이 직접 호출된 스킬은 그 스킬의 Lead 가 완료할 때 Essential Context
 F-534	modules/tool-status.md	has	작업 폴더가 없는 세션
@@ -688,6 +688,12 @@ F-1376	guides/skill-authoring.md	lacks	세 소비자
 F-1376	guides/model-guide.md	lacks	탐색 워커를 `max` 로 돌리지 않는다
 F-1376	guides/skill-authoring.md	lacks	sweep 사전등록(임계 · arm)은 `experiment-log.md` §5.8 ⑥
 F-1376	guides/model-guide.md	lacks	sweep 결과는 `experiment-log.md` §5.8 ⑥
+F-1382	guides/skill-authoring.md	lacks	skill-troubleshooting
+F-1382	guides/skill-testing.md	lacks	skill-troubleshooting
+F-1382	guides/agent-team-guide.md	lacks	skill-troubleshooting
+F-1382	guides/llm-references.md	lacks	skill-troubleshooting
+F-1382	modules/governance.md	lacks	skill-troubleshooting
+F-1382	guides/skill-testing.md	lacks	(대체 검증 없음)
 F-1376	modules/context-artifacts.md	lacks	fz-code는 §Y + §Z만 참조 (Read Scope 무관). fz-review Phase 4.5는 §Y 기준으로 scope_creep 판정.
 F-1376	skills/fz-review/SKILL.md	lacks	⛔ `plan-final.md` 에 §Y Write Scope 가 있으면 diff 파일이 모두 그 안에 있어야 한다
 F-1376	skills/fz-review/SKILL.md	lacks	(§Y Write Scope 정의 시 diff ⊆ §Y 검증)

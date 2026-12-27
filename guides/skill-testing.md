@@ -58,6 +58,76 @@
 | "코드 직접 고쳐줘" | NOT trigger | → fz-fix |
 | "새 스킬 만들어줘" | NOT trigger | → fz-skill |
 
+#### 트리거되지 않을 때 (Undertriggering)
+
+**증상:**
+- 관련 쿼리에서 스킬이 자동 트리거되지 않음
+- 사용자가 매번 `/fz-{name}`으로 수동 호출해야 함
+- "이 스킬이 있는 줄 몰랐어요" 피드백 발생
+
+**진단:**
+1. `/이름` 은 되는데 자동 트리거만 안 되면 frontmatter YAML 부터 본다. YAML 이 깨지면 본문은 실리고 description 은 비어 있다. `--debug` 의 파싱 오류나 `claude plugin validate <스킬 폴더>`(v2.1.233 부터)로 찾는다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+2. "Ask Claude" 테스트 실행 (§3)
+3. Claude가 description을 정확히 인용하는지 확인
+4. 누락된 키워드 식별
+5. 키워드가 맞으면 목록 예산에 밀려 description 이 빠졌는지 본다(위 ⚠️). 트리거율은 §8.3 의 방법으로 잰다
+
+**솔루션:**
+
+| 원인 | 조치 |
+|------|------|
+| 키워드 부족 | description에 기술 용어 추가 (한국어+영어) |
+| 트리거 구문 협소 | intent-triggers에 동의어/관련어 확대 |
+| 너무 전문적 | 일반적인 표현도 포함 ("고쳐줘" + "fix") |
+
+**Few-shot: fz-search description 개선**
+
+```
+BEFORE:
+  "프로젝트 코드 구조 분석 스킬"
+  → "코드 어디 있어?" 쿼리에 트리거 안 됨
+
+AFTER:
+  "프로젝트 코드 탐색 + 구조 분석 + 의존성 추적 스킬.
+   Use when exploring code structure, tracing symbol dependencies,
+   finding architecture relationships.
+   Do NOT use for code modification (use fz-fix or fz-code)."
+  → "코드 어디 있어?", "구조 분석해줘", "의존성 추적" 모두 트리거
+```
+
+#### 과도하게 트리거될 때 (Overtriggering)
+
+**증상:**
+- 무관한 쿼리에서 스킬이 활성화됨
+- 사용자가 스킬을 비활성화하거나 우회함
+- 다른 스킬과 충돌 (의도치 않은 스킬이 선택됨)
+
+**진단:**
+1. Triggering Test에서 should-NOT-trigger 실패율 확인
+2. intent-triggers 패턴이 너무 광범위한지 검토
+3. description에 과격한 표현이 있는지 확인
+
+**솔루션:**
+
+| 원인 | 조치 |
+|------|------|
+| 광범위한 키워드 | 구체적 키워드로 교체 ("코드" → "코드 탐색") |
+| 부정 트리거 부재 | "Do NOT use for X (use Y)" 추가 |
+| 과격한 표현 | "MUST", "ALWAYS" 제거 (원칙 8 적용) |
+| 수동 호출만 원함 | `disable-model-invocation: true` — Claude 가 스스로 부르지 않고 description 도 목록에 실리지 않는다 |
+
+**Few-shot: 범위 좁히기**
+
+```
+BEFORE:
+  intent-triggers:
+    - "코드|개발|프로젝트"    # 모든 개발 관련 쿼리에 매칭
+AFTER:
+  intent-triggers:
+    - "탐색|구조|의존성|심볼"  # 탐색 전용 키워드로 한정
+    - "explore|structure|dependency|symbol"
+```
+
 ### 1.2 Functional Test — Given/When/Then 형식
 
 스킬이 유효한 출력을 생성하는지 확인한다.
@@ -251,7 +321,7 @@ test-spec:
 
     - given: "GPT CLI 미설치"
       when: "/fz-gpt review"
-      then: "정문 exit 18 GPT-OFF 감지 + [GPT 미사용 — CLI 없음] 표기 (대체 검증 없음)"
+      then: "정문 exit 18 GPT-OFF 감지 + [GPT 미사용 — CLI 없음] 표기 (직접 부른 실행이라 대신 보는 눈이 없다)"
       type: edge-case
 
     - given: "3-Tier 디스커버리에서 Tier 1 부재"
@@ -590,12 +660,32 @@ Claude Code 2.1.269+ 가 플러그인 기여도를 재는 공식 수단을 제�
 
 **§8 과의 관계**: 이 도구의 baseline arm 은 "플러그인 미로드" 다. §8 same-agent A/B 격리 프로토콜의 **대조군 설계를 공식 도구로 대체할 후보**다. run 마다 임시 홈 · 작업 폴더 · 설정을 쓰고, 개인과 프로젝트의 설정 · 훅 · CLAUDE.md · MCP 서버와 다른 플러그인 · 메모리 · 스킬은 싣지 않는다. 관리 설정의 제한은 run 안에서도 걸린다 [verified: https://code.claude.com/docs/en/plugin-evals 2026-12-23]. 셸 환경변수는 허용 목록만 넘어가는데, 문서는 `CLAUDE_CODE_*` 를 '대부분' 넘긴다고만 적는다. `CLAUDE_CODE_EFFORT_LEVEL` 이 두 arm 에 똑같이 전달되는지는 [미검증: 문서에 이름이 없음]. 채택 전 §8 의 arm 적용 검증(트랜스크립트 effort 필드 대조)과 같은 방식으로 **W/OUT arm 이 실제로 플러그인 없이 돌았는지** 1회 실측한다.
 
+---
+
+## 9. `/fz-manage check` 점검 항목별 조치
+
+| 항목 | 실패 시 조치 |
+|------|------------|
+| #1 YAML 필수 필드 | 정본 `modules/governance.md` § 스킬 최소 기준 확인 — L1 Agent Skills 규격 필수(`name`·`description` — Claude Code 에서는 선택) + L1 fz 정책(`user-invocable`·`allowed-tools`) + L2 fz 정책(`metadata.provides`·`metadata.needs`). ⛔ 여기서 목록 재정의 금지 |
+| #2 MCP 유효성 | MCP 서버 상태 확인, allowed-tools에서 무효 도구 제거 |
+| #3 metadata.provides/metadata.needs 체인 | 누락된 metadata.provides 토큰 추가, metadata.needs 체인 DAG 검증 |
+| #4 intent-triggers 중복 | `guides/skill-authoring.md` § 6 중복 체크 방법대로 키워드 분리 |
+| #5 스킬 크기 | 500줄 초과 → 겹치거나 낡은 문장 삭제 · 병합 → 그래도 넘으면 모듈 분리 (Level 3) |
+| #6 깨진 파일 참조 | 경로 오류 수정, 삭제된 파일 참조 제거 |
+| #7 에이전트 파일 | `agents/` 내 YAML 필드 확인 |
+| #12 MCP 도구명 (agents) | DETERMINISTIC 4축 — 2형식 문법 · retired 접두 재등장 · 인벤토리 선언 정합 · 본문 Primary ↔ frontmatter 서버 정합 위반을 고친다. 서버가 실제로 떠 있는가는 #2 소관 |
+| #14 모듈 목차 | 100줄+ 모듈에 `## 목차` 추가. 형식 선례 `modules/review-structural-axes.md`·`guides/harness-engineering.md` |
+| #16 에이전트 목록 ↔ agents | `modules/native-agents.md` 「fz 에이전트」 표와 `agents/*.md` 양방향 일치 |
+| #N 항목 (lint) | `--list`로 항목 확인 |
+
+> ⛔ **항목 목록의 SSOT는 `scripts/lint_contracts.py --list`다.** 위 표는 *실패 시 조치*만 담고 항목 정의를 재정의하지 않는다.
+
+---
 
 ## 참조
 
 - 권위 자료 단일 참조점: `guides/llm-references.md` (Tier 1/2/3)
 - 스킬 작성법: `guides/skill-authoring.md`
-- 트러블슈팅: `guides/skill-troubleshooting.md`
 - 프롬프트 최적화: `guides/prompt-optimization.md`
 - GPT 교차검증: `skills/fz-gpt/SKILL.md`
 - 스킬 품질 평가: `/fz-skill eval` (`skills/fz-skill/SKILL.md`)

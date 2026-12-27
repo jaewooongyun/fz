@@ -137,15 +137,15 @@
 | 2608.09290 | OpenCodeReview: Determinism over Non-Determinism for Cost-Effective Agent-Based Code Review | Li (11인) | 2026-08 | 무제한 도구 사용이 리뷰 결과를 불안정하게 만든다 — 결정론 파이프라인이 주류 코딩 에이전트 대비 SEM-F1 최대 2.17배, 토큰 5~15배 절감(AACR-Bench 200 PR). → fz-review 결정론 스테이지 설계 근거. abs meta 대조 2026-09-25 |
 | 2608.16068 | CAPO: Constraint-Aware Prompt Optimization for LLM Agents | Dong (4인) | 2026-08 | 운영 제약 하 시스템 프롬프트 최적화(primal-dual) — *"more reliably reaches empirically feasible operating points while improving task performance"*. → 프롬프트 개정 시 제약(길이·비용) 명시 최적화. abs meta 대조 2026-09-25 |
 | 2210.03629 | ReAct: Synergizing Reasoning and Acting in Language Models | Yao | 2022-10 | 트리 인용 등재(2026-11-09) — 인용처: gpt-skills/fz-planner |
-| 2307.03172 | Lost in the Middle: How Language Models Use Long Contexts | Liu | 2023-07 | 트리 인용 등재(2026-11-09) — 인용처: guides/prompt-optimization.md · skill-troubleshooting.md |
+| 2307.03172 | Lost in the Middle: How Language Models Use Long Contexts | Liu | 2023-07 | 트리 인용 등재(2026-11-09) — 인용처: guides/prompt-optimization.md |
 | 2309.11495 | Chain-of-Verification Reduces Hallucination in Large Language Models | Dhuliawala | 2023-09 | 트리 인용 등재(2026-11-09) — 인용처: gpt-skills/fz-guardian · schemas/gpt_verification_schema.json · skills/fz-gpt |
 | 2505.16997 | X-MAS: Towards Building Multi-Agent Systems with Heterogeneous LLMs | Ye | 2025-05 | 트리 인용 등재(2026-11-09) — 인용처: gpt-skills/fz-planner · modules/cross-validation.md |
 | 2510.04618 | Agentic Context Engineering: Evolving Contexts for Self-Improving Language Models | Zhang | 2025-10 | 트리 인용 등재(2026-11-09) — 인용처: guides/prompt-optimization.md · docs/rationale |
 | 2510.05156 | VeriGuard: Enhancing LLM Agent Safety via Verified Code Generation | Miculicich | 2025-10 | 트리 인용 등재(2026-11-09) — 인용처: gpt-skills/fz-guardian · schemas · modules/cross-validation.md |
-| 2510.05381 | Context Length Alone Hurts LLM Performance Despite Perfect Retrieval | Du | 2025-10 | 트리 인용 등재(2026-11-09) — 인용처: modules/memory-policy.md |
+| 2510.05381 | Context Length Alone Hurts LLM Performance Despite Perfect Retrieval | Du | 2025-10 | 트리 인용 등재(2026-11-09) — 인용처: modules/memory-guide.md |
 | 2510.07777 | Drift No More? Context Equilibria in Multi-Turn LLM Interactions | Dongre | 2025-10 | 트리 인용 등재(2026-11-09) — 인용처: modules/system-reminders.md |
 | 2512.20845 | MAR:Multi-Agent Reflexion Improves Reasoning Abilities in LLMs | Ozer | 2025-12 | 트리 인용 등재(2026-11-09) — 인용처: skills/fz-review · modules/cross-validation.md |
-| 2601.15300 | Intelligence Degradation in Long-Context LLMs: Critical Threshold Determination via Natural Length Distribution Analysis | Wang | 2026-01 | 트리 인용 등재(2026-11-09) — 인용처: modules/memory-policy.md |
+| 2601.15300 | Intelligence Degradation in Long-Context LLMs: Critical Threshold Determination via Natural Length Distribution Analysis | Wang | 2026-01 | 트리 인용 등재(2026-11-09) — 인용처: modules/memory-guide.md |
 | 2603.12123 | Cross-Context Review: Improving LLM Output Quality by Separating Production and Review Sessions | Song | 2026-03 | 트리 인용 등재(2026-11-09) — 인용처: guides/skill-testing.md |
 | 2604.03515 | Inside the Scaffold: A Source-Code Taxonomy of Coding Agent Architectures | Rombaut | 2026-04 | 트리 인용 등재(2026-11-09) — 인용처: guides/prompt-optimization.md · docs/rationale |
 | 2606.15903 | Control-Plane Placement Shapes Forgetting: An Architectural Study of Agent Memory Across Thirteen System Configurations | Yang | 2026-06 | 트리 인용 등재(2026-11-09) — 인용처: modules/memory-guide.md |
@@ -161,7 +161,7 @@
 | 2609.38812v1 | Can Terminal Agents Trust Their Own Verification? Diagnosing and Improving Self-Verification | Luo | 2026-09 `[arxiv preprint]` | 터미널 에이전트 10종. 첫 완성 답을 낸 뒤 거의 모두 스스로 확인하지만, 틀린 답 가운데 61.43% 만 알아채고 알아챈 것 가운데 49.36% 만 고쳤다. fz 에서 볼 자리: 자기 확인을 교차 검증의 대체로 쓰지 않는 근거 |
 | 2610.34491v1 | What Effort Level Should I Choose? On the Economics of Reasoning Effort in LLM Agents | Sun | 2026-10 `[arxiv preprint]` | effort 를 올리면 평균은 오를 수 있어도 낮은 effort 가 푼 과제를 놓치는 일이 잦다. 모든 단계가 푸는 쉬운 과제에서 최고 단계의 비용은 최대 42배였다. 가장 낮은 단계에서 시작해 확인된 실패 뒤에만 올리는 방식이 최고 단계 고정과 같거나 나았다. fz 에서 볼 자리: effort sweep(`guides/skill-testing.md`) |
 | 2610.27465v1 | Recoverability and Verifier Strength: Two Measured Preconditions for Unattended Agent Self-Improvement | Wang | 2026-10 (NeurIPS 2026 Workshop on AgenticOS) | 사람 없이 고쳐도 되는 조건 둘: 옛 판을 보관해 되돌릴 수 있고, 검증기의 세기를 쟀다. 한 플랫폼에서 LLM 심판은 37설정 중 9설정에서 무엇을 보여도 같은 점수를 냈다. fz 에서 볼 자리: 검사기마다 실패하는 입력을 먼저 보이는 규칙 |
-| 2611.22179v1 | RAG in a Trenchcoat: When Minimal Memory Is Enough for Agentic Systems, and When It Isn't | Liu | 2026-11 (NeurIPS 2026 Main) | 단순한 검색 메모리가 기존 기억 벤치마크에서 복잡한 방식과 비슷했다. 기억한 규칙이나 패턴을 스스로 적용해야 하는 시험 다섯에서는 모두 이긴 구조가 없었다 — 규칙 적용은 사실 단위 추출(LangMem)이, 패턴 유도는 묶음 요약(BRIDGE)이 앞섰다. BRIDGE 는 규칙을 찾고도 쓰지 못했고, 규칙을 더 눈에 띄게 두면 그 차이가 대부분 줄었다. fz 에서 볼 자리: `modules/memory-policy.md` |
+| 2611.22179v1 | RAG in a Trenchcoat: When Minimal Memory Is Enough for Agentic Systems, and When It Isn't | Liu | 2026-11 (NeurIPS 2026 Main) | 단순한 검색 메모리가 기존 기억 벤치마크에서 복잡한 방식과 비슷했다. 기억한 규칙이나 패턴을 스스로 적용해야 하는 시험 다섯에서는 모두 이긴 구조가 없었다 — 규칙 적용은 사실 단위 추출(LangMem)이, 패턴 유도는 묶음 요약(BRIDGE)이 앞섰다. BRIDGE 는 규칙을 찾고도 쓰지 못했고, 규칙을 더 눈에 띄게 두면 그 차이가 대부분 줄었다. fz 에서 볼 자리: `modules/memory-guide.md` |
 
 > ℹ️ 위 표에서 `[arxiv preprint]` 가 붙은 행은 저자가 학회 채택을 적지 않은 원고다. 학회 이름은 저자가 arXiv 에 적은 값이고 학회 목록과 대조하지 않았다.
 
@@ -215,7 +215,7 @@ fz는 항상 현행 모델만 타깃한다 — 상단 SSOT 의 두 역할(Lead *
 | **clean-architecture** | (외부 LLM 출처 없음 — Robert C. Martin 원전 교리) |
 | prompt-optimization | §5(구버전) · §4(anti-패턴) · P2·P3 |
 | agent-team-guide | MAST(2503.13657) · 2604.02460 · O4 · O6 · O10 · O12 · O18 · O21 · O22 · §1.2 pricing |
-| skill-authoring · skill-troubleshooting | O5 · O4 · O3 · **O12(§12 Workflow 규약) · O14(`fz:` 네임스페이스)** |
+| skill-authoring | O5 · O4 · O3 · **O12(§12 Workflow 규약) · O14(`fz:` 네임스페이스)** |
 | skill-testing | §4-2(verifier) · O2·O6 · **O11·O15·O16(effort 우선순위 arm 검증)** |
 | **model-guide** | **O11**(모델 별칭·치환) · O9 · O21 · O22 · O23 |
 | **governance / execution-modes** | **O12**(워크플로 캡·권한 모드 규칙) · **O13**(worktree 격리) · **O17**(`/batch`·`/simplify` 실체) |

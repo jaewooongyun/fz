@@ -16,7 +16,7 @@
   skill-dup       skills/*/SKILL.md 에서 300B 이상 줄이 두 스킬 이상에 글자 그대로 있으면 허용 목록
                   (tests/fixtures/lint/skill-dup-allow.tsv · `sha12<TAB>스킬,…<TAB>사유`)에 있어야 하고,
                   허용 행의 사본은 나열된 스킬 모두에 그대로 있어야 한다(한 벌만 고치면 FAIL)
-  serena-census   modules/memory-policy.md 키 표의 fz 범주 = write_memory("fz:<범주> 생산자 —
+  serena-census   modules/memory-guide.md 키 표의 fz 범주 = write_memory("fz:<범주> 생산자 —
                   표 밖 생산 접두 · 생산자 0 인데 `생산자 없음` 표지가 없는 범주 · 생산자가 생겼는데 표지가 남은 범주
   home-allow-names
                   커밋 훅(.githooks/pre-commit)의 셸 정규식 사본 ⊆ 정본(scripts/leak_rules.py) — 자리표시 홈 · dev 이름
@@ -49,7 +49,7 @@ GUARD, HOOKS = "mods/fz-guard/hooks/guard.py", "mods/fz-guard/hooks/hooks.json"
 ID_GLOBS = ("scripts/*.py", "skills/*/scripts/*.py", "mods/*/hooks/*.py")
 DUP_ALLOW = "tests/fixtures/lint/skill-dup-allow.tsv"
 DUP_MIN = 300
-POLICY = "modules/memory-policy.md"
+POLICY = "modules/memory-guide.md"
 PRODUCER_DIRS = ("skills", "modules", "agents", "workflows", "scripts", "guides", "templates")
 NO_PRODUCER = "생산자 없음"
 PRE_COMMIT, LEAK_RULES = ".githooks/pre-commit", "scripts/leak_rules.py"

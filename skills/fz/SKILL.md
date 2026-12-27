@@ -104,7 +104,7 @@ metadata:
 3. **후보 스킬 목록 생성**: 매칭된 스킬 + 매칭 꼴(High · Medium · Low)
 4. **추가 신호 추출**: 실행 모드와 범위 확인에 쓸 부가 정보
 
-> ⛔ **Phase 1 이 읽는 트리거 소스는 `modules/intent-registry.md` 다** — 스킬 YAML `intent-triggers` 는 `fz-skill` eval 용 문서이므로 **스킬을 추가·수정할 때 registry 도 함께 고친다**(YAML 갈래가 registry 에 없으면 `scripts/lint_contracts.py` #4 가 잡는다 · 근거: `references/rationale.md` § 트리거 소스).
+> ⛔ **Phase 1 이 읽는 트리거 소스는 `modules/intent-registry.md` 다** — 스킬 YAML `intent-triggers` 는 `fz-skill` eval 용 문서이므로 **스킬을 추가·수정할 때 registry 도 함께 고친다**(YAML 갈래가 registry 에 없으면 `lint_contracts.py` #4 가 잡는다 · 근거: `references/rationale.md` § 트리거 소스).
 
 ### 추가 신호 추출
 
@@ -316,8 +316,8 @@ Gate 실패 시:
 파이프라인 완료 후:
 
 0. **L1 저장 판단** (필수):
-   - L1: 새 교훈 발생 여부 판단 → 있으면 topic file에 태깅하여 저장
-   - L1 저장 시 `modules/memory-guide.md` 정책 준수: `[skill: X]` `[status: Y]` `[priority: Z]` 태깅
+   - L1: 새 교훈 발생 여부 판단 → 있으면 topic file 에 description 한 줄과 색인 줄을 함께 적어 저장(태그는 선택)
+   - 저장할 곳 · 남길 값인지의 기준은 `modules/memory-guide.md` 다
 
 1. **세션 저장** (모든 파이프라인):
    - 티켓 폴더가 있으면 `index.md` Essential Context 를 갱신한다 — 다음 세션은 이것으로 복원한다

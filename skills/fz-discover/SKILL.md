@@ -49,7 +49,7 @@ metadata:
 | 모듈 | 용도 |
 |------|------|
 | guides/skill-authoring.md §12 | Workflow 규약 + **실패 복구 사다리 L1~L4** |
-| modules/memory-policy.md | Serena Memory 키 네이밍 + GC 정책 |
+| modules/memory-guide.md | § Serena 키 (L2) — 결정을 기록할 때만 읽는다(키 네이밍 · 수명) |
 | modules/lead-reasoning.md | Speculation-to-Fact Fallacy (§1.5) — 탐색 결과 주장 시 [verified] 태그 |
 | modules/uncertainty-verification.md | Default-Deny — 증거 없는 옵션/제약 주장 차단 |
 

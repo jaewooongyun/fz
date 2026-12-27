@@ -121,6 +121,16 @@ FACTS = [
         "reference_re": r"격리 호출|fz-gpt-bash-hygiene",
         "mention_re": r"역할별 샌드박스",
     },
+    {
+        # 삭제 금지의 예외가 문서마다 조금씩 다르게 적히면 넓은 쪽이 지울 근거가 된다 — 문단은 하나만 두고 나머지는 '보충 3a' 를 가리킨다
+        "name": "트리밍 예외 셋 (보충 3a)",
+        "canonical_file": "guides/prompt-optimization.md",
+        "canonical_re": r"^\*\*예외 셋 — 왼쪽 칸이라도 줄일 수 있다\*\*",
+        "consumer_globs": ["skills/**/*.md", "modules/**/*.md", "guides/*.md"],
+        "declaration_re": r"예외 셋 — 왼쪽 칸|검사가 강제하게 된 규칙의 산문|표본이 쌓인 뒤에도 열림이 0",
+        "reference_re": r"보충 3a",
+        "mention_re": r"예외 셋",
+    },
 ]
 
 
@@ -294,7 +304,10 @@ def self_test() -> int:
              "// Exhaustive Impact Scan a-f\n// Exhaustive Impact Scan a~f를 한다\n// Exhaustive Impact Scan 단계(a~f)\n// Exhaustive Impact Scan 6단계\n"),
             ("격리 방식", "modules/fz-gpt-bash-hygiene.md", "### 격리 호출 (허용 목록 권한 프로필)\n", "modules/g.md",
              "역할별 샌드박스는 없다 — `modules/fz-gpt-bash-hygiene.md` §8 격리 호출\n⛔ `--sandbox read-only` 를 직접 붙이지 않는다\n⛔ `-s read-only` 금지\n디스크 전체 읽기는 없다\n",
-             "래퍼가 `-c sandbox_mode=\"read-only\"` 를 강제한다\n`sandbox_mode = \"read-only\"` 를 적는다\n`--sandbox=read-only` 를 붙인다\n30차 trust_level 확인 → 재시도\n프로필은 디스크 전체 읽기에서 HOME 만 막는다\n전 디스크 읽기 허용이다\n`--sandbox read-only` 를 강제해 파일 쓰기를 금지한다\n`--sandbox read-only` 로 돌아 파일을 고치지 않는다\n`-s read-only` 를 붙인다\n`trust_level = \"trusted\"` 로 둔다\n디스크 전체를 읽어 온다\n")):
+             "래퍼가 `-c sandbox_mode=\"read-only\"` 를 강제한다\n`sandbox_mode = \"read-only\"` 를 적는다\n`--sandbox=read-only` 를 붙인다\n30차 trust_level 확인 → 재시도\n프로필은 디스크 전체 읽기에서 HOME 만 막는다\n전 디스크 읽기 허용이다\n`--sandbox read-only` 를 강제해 파일 쓰기를 금지한다\n`--sandbox read-only` 로 돌아 파일을 고치지 않는다\n`-s read-only` 를 붙인다\n`trust_level = \"trusted\"` 로 둔다\n디스크 전체를 읽어 온다\n"),
+            ("트리밍 예외 셋", "guides/prompt-optimization.md", "**예외 셋 — 왼쪽 칸이라도 줄일 수 있다**(fz 저장소 안에서만): (1) 검사가 강제하게 된 규칙의 산문.\n", "guides/skill-authoring.md",
+             "위 3개는 보충 3a 의 예외 셋에 들 때만 줄인다.\n왼쪽 칸은 지우지 않는다.\n",
+             "**예외 셋 — 왼쪽 칸이라도 줄일 수 있다**\n(1) 검사가 강제하게 된 규칙의 산문\n(2) 새 방식의 표본이 쌓인 뒤에도 열림이 0 인 것\n")):
         fact = [f for f in FACTS if key in f["name"]]
         for tag, line, want in (("current", ok_line, "PASS"), ("revived", bad_line, "VIOLATION")):
             case(f"{key}-{tag}", None, "x\n", want, f"소비자 선언 수 {len(bad_line.splitlines())} " if want == "VIOLATION" else None, facts=fact,
@@ -305,7 +318,8 @@ def self_test() -> int:
             ("FAMILY_CAP", rounds, "FAMILY_CAP = 3\n", (SUB, REF)),
             ("독립 플랜", {"skills/fz-plan/SKILL.md": "### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)\n"}, "독립 플랜은 full 에서 돈다\n", (SUB,)),
             ("Impact Scan", {"modules/plan-deep-planning.md": "아래 단계(a~g)를 수행한다:\n"}, "Impact Scan 단계(a~f)\n", (SUB, REF)),
-            ("격리 방식", {"modules/fz-gpt-bash-hygiene.md": "### 격리 호출 (허용 목록 권한 프로필)\n"}, "`-s read-only` 를 붙인다\n", (SUB, REF))):
+            ("격리 방식", {"modules/fz-gpt-bash-hygiene.md": "### 격리 호출 (허용 목록 권한 프로필)\n"}, "`-s read-only` 를 붙인다\n", (SUB, REF)),
+            ("트리밍 예외 셋", {"guides/prompt-optimization.md": "**예외 셋 — 왼쪽 칸이라도 줄일 수 있다**\n"}, "검사가 강제하게 된 규칙의 산문\n", (SUB, REF))):
         case(f"{key}-subdir", None, "x\n", "VIOLATION", f"소비자 선언 수 {len(rels)} ", facts=[f for f in FACTS if key in f["name"]],
              files={**canon, **{rel: bad_line for rel in rels}})
 

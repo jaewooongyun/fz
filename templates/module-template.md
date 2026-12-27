@@ -33,7 +33,7 @@ Modules are reusable knowledge resources loaded by Claude via Read tool only whe
 |---------|---------|-----|
 | `{domain}-core.md` | fz-gpt-subcommands-core.md | Core protocols, absolute rules |
 | `{domain}-registry.md` | intent-registry.md | Agent/capability registries |
-| `{domain}-policy.md` | memory-policy.md | Policies, rules, constraints |
+| `{domain}-guide.md` | memory-guide.md | Policies, rules, constraints |
 | `{function}.md` | mode-gate.md, pipelines.md | Functional modules, domain knowledge |
 | `{reference}-refs.md` | plugin-refs.md | Reference collections, lookup tables |
 

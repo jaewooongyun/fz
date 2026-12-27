@@ -38,6 +38,8 @@ GOOD: "You are an architecture critic for a RIBs + Clean Architecture iOS projec
 
 > 심볼 도구(Serena `find_symbol` · `find_referencing_symbols` · `get_symbols_overview` · `find_implementations` · `find_declaration`)의 사용 · 폴백 · 보고는 등급 줄이 아니라 본문의 공통 블록 `## Symbol tools — use them whenever they are in your tool list` 가 정한다. 그 도구를 `tools:` 에 가진 에이전트는 이 블록을 글자 그대로 싣는다(원문: `templates/agent-template.md`). 끔 신호 줄은 `modules/tool-status.md` § 워커 심볼 도구, 점검 낱말마다 할 일은 `modules/symbol-tools-audit.md` 에 있다.
 
+> 스킬의 코드 탐색 폴백은 Serena MCP → LSP 도구(스킬 `allowed-tools` 에 있을 때) → Grep/Glob → Read 순이다. Context7 은 코드 탐색 폴백이 아니다 — 외부 라이브러리·API 의 버전별 문서를 가져오는 도구다: "Context7 pulls up-to-date, version-specific documentation and code examples straight from the source" [verified: https://github.com/upstash/context7]. 라이브러리·플랫폼 API 시그니처를 확인할 때 쓰고, 프로젝트 코드 위치를 찾는 데는 쓰지 않는다. 스킬별 실제 폴백은 그 스킬의 에러 표를 따른다(예: `skills/fz-search/SKILL.md` — Serena 연결 실패 → Grep + Glob).
+
 에이전트 파일의 도구 전략 절에는 등급 줄(Primary · Secondary · Fallback · Unavailable)을 선언한다 — 심볼 도구 규칙은 등급 줄이 아니라 위 공통 블록이다:
 
 ```markdown
@@ -80,7 +82,7 @@ Lead 가 직접 띄울 때는 `Agent` 호출 인자의 `model` · `effort` 다(`
 
 ### Same-model Cross-Verify Reflection Rate 정책 (UC-5, v4.8.0)
 
-> Single source: `guides/skill-troubleshooting.md` §3 위반 대응표의 "동종 모델 맹점" 행.
+> **동종 모델 맹점** (3/3 동일 모델이 동일 이슈 미탐지): 같은 모델은 같은 지식 갭 공유 → GPT 를 켠 세션이면 GPT(이종 모델) cross-validation 필수. "diff에 부재가 나타나지 않는" 패턴(상속 체인, optional DI, willSet 연쇄)에서 발생. 대상 앱 PR 교훈 참조
 > 본 §은 Reflection Rate 측정에서 무엇을 빼는지만 정한다.
 
 **Canonical Rule (exclusion)**:

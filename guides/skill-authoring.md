@@ -45,7 +45,6 @@
 - 파이프라인 내에서도 테스트한다: `/fz` 경유 호출
 - 상세 테스트 방법론: `guides/skill-testing.md` 참조
 - Ask Claude 디버깅: `guides/skill-testing.md` §3 참조
-- 트러블슈팅: `guides/skill-troubleshooting.md` 참조
 
 ### Eval (품질 평가)
 
@@ -124,8 +123,27 @@ GOOD: "버그 수정 경량 스킬. 원인 분석 → 수정 → 빌드 검증�
 - 여기서 정보가 과하면 모든 요청에 불필요한 토큰이 소비된다
 - 스킬 多 시 description이 listing budget에 맞춰 자동 축약 — `skillListingBudgetFraction` / `SLASH_COMMAND_TOOL_CHAR_BUDGET`로 조정 [verified: code.claude.com/docs/en/skills]
   - 예산은 모델 컨텍스트 윈도우의 1%이고, 넘치면 **가장 덜 호출한 스킬의 description 부터** 뺀다 — "The budget scales at 1% of the model's context window. When the listing overflows, Claude Code drops descriptions starting with the skills you invoke least" [verified: https://code.claude.com/docs/en/skills]. ⚠️ **마켓플레이스에서 설치한** 플러그인 스킬은 `skillOverrides` 대상이 아니다 — `/plugin` 으로 관리한다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+  - 스킬별 컨텍스트 비용·호출 빈도는 `/skill-doctor` 로 본다 — "Run `/skill-doctor` to see what each of your skills costs and how often it gets used, so you can decide which ones to turn off" [verified: https://code.claude.com/docs/en/skills].
 - `disable-model-invocation: true` → Claude 가 스스로 부르지 못하고 description 도 목록에 없다. 메시지에 `/name` 을 따로 떨어진 낱말로 쓰면 그 메시지에서만 부를 수 있다
-- 필드 20개의 표와 무시되는 이름: `guides/skill-troubleshooting.md` § 1.4 · 깨진 YAML: § 1.1
+- 깨진 YAML 을 찾는 법: `guides/skill-testing.md` § 1.1
+
+#### frontmatter 필드 — 이름이 틀리면 조용히 무시된다
+
+Claude Code 가 읽는 필드는 20개다. 전부 선택이고 `description` 만 권장이다. ⛔ 표에 없는 이름은 오류 없이 무시되므로 오타를 잡아 주지 않는다 — "Claude Code ignores a field it doesn't recognize without reporting an error" [verified: https://code.claude.com/docs/en/skills 2026-12-23].
+
+| 쓰임 | 필드 |
+|------|------|
+| 발견 | `name` `description` `when_to_use` `paths` |
+| 호출 | `argument-hint` `arguments` `disable-model-invocation` `user-invocable` |
+| 권한 | `allowed-tools` `disallowed-tools` |
+| 실행 | `model` `effort` `context` `agent` `background` `hooks` `shell` |
+| 기록 | `metadata` `license` `compatibility` |
+
+- `description` 의 꺾쇠는 화면에 `&lt;` · `&gt;` 로 보인다. 자리표시는 대괄호로 쓴다. 항목별 상한 1,536자는 `skillListingMaxDescChars` 로 바꾼다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+- `disable-model-invocation: true` 는 서브에이전트 미리 올리기와 예약 작업 실행도 막는다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. 다른 스킬이 이어 부르는 스킬에 넣으면 그 연결이 끊긴다
+- 프로젝트나 플러그인의 스킬 · 명령 · 에이전트는 frontmatter 가 64KB 를 넘으면 로드되지 않는다(v2.1.340 · `/status` 가 파일 이름을 보인다) [verified: https://code.claude.com/docs/en/changelog 2026-12-23]
+- `metadata` 는 자유 칸이다. Agent Skills 규격은 값을 문자열로 정의하므로 [verified: https://agentskills.io/specification 2026-12-23] fz 의 목록 값(`intent-triggers` 등)은 다른 클라이언트로 옮길 때 문제가 될 수 있다
+- fz 가 스킬에 요구하는 최소 필드의 정본은 `modules/governance.md` 다
 
 ### Level 2: SKILL.md 본문 (관련 시 로드)
 
@@ -136,7 +154,21 @@ GOOD: "버그 수정 경량 스킬. 원인 분석 → 수정 → 빌드 검증�
   빌드 검증 세부 절차는 `modules/build.md` 참조.
   ```
 - 공식 모범 사례는 같은 상한을 성능 이유로 든다 — *"Keep the `SKILL.md` body under 500 lines for optimal performance."* [verified: https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices 2026-11-16]. 규격은 5,000 토큰 미만도 권한다 [verified: https://agentskills.io/specification 2026-12-23]
-- ⛔ **압축 뒤에는 본문의 앞 5,000 토큰만 남는다**(스킬 합계 25,000) [verified: https://code.claude.com/docs/en/skills 2026-12-23] — Gate · Boundaries 를 앞쪽에 둔다. 다시 부르면 전체가 돌아온다
+- ⛔ **압축 뒤에는 본문의 앞 5,000 토큰만 남는다**(최근에 부른 스킬부터 합계 25,000 — 오래된 스킬은 통째로 빠질 수 있다) [verified: https://code.claude.com/docs/en/skills 2026-12-23] — Gate · Boundaries 를 앞쪽에 둔다. 다시 부르면 전체가 돌아온다
+- 실행 중 컨텍스트 윈도우가 소진돼 후반부 지시를 무시하면: 불필요한 모듈 참조 제거
+- 지시가 너무 장황해 Claude가 SKILL.md의 일부 지시를 무시하거나 순서를 건너뛰면:
+  - 산문 → 불릿 포인트로 전환
+  - 핵심 지시만 남기고 세부는 Level 3 참조로 분리
+
+```
+BAD:  "코드를 분석할 때는 먼저 파일 구조를 파악하고, 그 다음에 핵심 함수를
+       찾아서 의존성을 추적하는데, 이때 Serena의 find_symbol을 사용하면
+       효과적입니다. 그런 다음..."
+
+GOOD: 1. 파일 구조 파악 (Glob)
+      2. 핵심 함수 탐색 (mcp__plugin_fz_serena__find_symbol)
+      3. 의존성 추적 (mcp__plugin_fz_serena__find_referencing_symbols)
+```
 
 #### ⛔ 트리밍 비저하 원칙
 
@@ -148,7 +180,7 @@ GOOD: "버그 수정 경량 스킬. 원인 분석 → 수정 → 빌드 검증�
 - Few-shot BAD/GOOD 예시 — 삭제하면 행동 정확도 하락
 - 절차적 Step (순서 중요한 다단계) — 삭제하면 Step 누락
 
-**500줄 초과 시 우선순위**: 겹치거나 낡은 문장의 **삭제 · 병합**을 먼저 하고, 그래도 넘으면 **모듈 분리**(`modules/`)를 한다. 위 3개는 지우지 않는다.
+**500줄 초과 시 우선순위**: 겹치거나 낡은 문장의 **삭제 · 병합**을 먼저 하고, 그래도 넘으면 **모듈 분리**(`modules/`)를 한다. 위 3개는 보충 3a 의 예외 셋에 들 때만 줄인다.
 
 > **모델 전이 강건성** (2026-07 추가 — 위 삭제 금지 3개의 외부 수렴 근거): 절차적 규칙(체크리스트·Gate·Step)이 서술적 prose 조언보다 모델 교체에 강건하다 — "'factual 구조는 전이되나 prose 전략은 전이 안 됨'(2604.25850), AdaCoM의 '유사 능력 에이전트 간 전이가 최선'이 시사하듯, 하네스가 모델·태스크·도메인을 넘어 얼마나 이식되는지가 미해결." [외부: harness-paper §6 미해결과제4 — 원 논문 미대조] → 2026-11-01 원문 대조(2604.25850 부분만): 문장은 실재한다 — "Ablations localize the gain to tools, middleware, and long-term memory rather than the system prompt, suggesting factual harness structure transfers while prose-level strategy does not." [arxiv preprint, 2026-04, v4]. 단 논문의 '구조'는 도구·미들웨어·장기 메모리이고 시스템 프롬프트가 아니다 — 스킬 본문 안의 체크리스트 > prose 로 옮기는 아래 함의는 **fz 의 추론**이다. AdaCoM 은 arXiv ID 가 없어 [미검증: 원문 미취득]. 함의(추론): 스킬 작성 시 절차적 체크리스트 > prose 조언, 모델 교체·재배선(예: Fable 5) 시 스킬 회귀 점검 축으로 활용. ⚠️ 근거 등급 낮음 — 2604.25850은 배경 논문(서베이 CONFIRMED 86편 밖). 기존 원칙 보강이지 신규 규칙 아님.
 
@@ -245,6 +277,20 @@ Step 1: OrderDetailBuilder 생성 (DI: OrderRepository, ReceiptCacheUseCase)
 - 최대 반복 횟수를 설정한다 (무한 루프 방지)
 - **Gate는 절차적 강제**: 스킵 불가. 실패 시 해당 단계를 "완료"로 표시할 수 없다 (`modules/cross-validation.md` 참조)
 - **Evaluator-Optimizer 패턴**: stress-test 등에서 Critical 2개+ 발견 시 자동 재작성 (최대 2회). 초과 시 사용자 에스컬레이션
+- **모호한 언어** — Claude가 지시를 임의로 해석하여 일관성 없는 결과를 낸다: 모호한 표현 → 구체적 동사 + 검증 가능한 조건
+
+```
+BAD:  "코드 품질을 확인하라"
+GOOD: "빌드 성공 여부를 xcodebuild로 검증하라. 실패 시 에러 메시지를 분석하고 수정하라."
+
+BAD:  "적절히 처리하라"
+GOOD: "에러 시 테이블의 폴백 전략을 순서대로 실행하라."
+
+BAD:  "테스트를 돌려라"
+GOOD: "편집할 때마다 테스트를 돌려라"
+```
+
+마지막 예는 한 번 하는 일과 매번 하는 일의 구별이다. 스킬 본문은 부를 때 한 번 실리고 다시 읽히지 않으므로, 과제 내내 지킬 지침은 전체에 걸리는 문장으로 쓴다 [verified: https://code.claude.com/docs/en/skills 2026-12-23].
 
 ### 원칙 8: 과격 표현 제거 (instruction-following 일관성)
 
@@ -261,6 +307,9 @@ GOOD: "Use this tool when reading or modifying files"
 
 - "CRITICAL", "MUST ALWAYS", "NEVER EVER" → 자연스러운 표현으로 대체
 - Anti-laziness가 필요하면 SKILL.md가 아닌 user prompt 쪽에 배치
+- Gate 체크를 건너뛰거나 검증 없이 완료를 보고하면:
+  - 매번 지켜야 하는 규칙은 hook 으로 옮긴다. hook 은 Claude 가 스킬을 따르고 있는지와 무관하게 이벤트마다 돈다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]
+  - GPT-6 Astra 글(현행 Sol 적용은 [미검증])은 강한 경계 문구 대신 완료 기준을 먼저 정하라고 한다 — "This is where it helps to define completion before starting." [verified: https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra]
 - 참조: `guides/prompt-optimization.md` 동일 원칙 8 (instruction-following 일관성 상세)
 
 ### 원칙 9: 추론 과정을 응답에 쓰라고 하지 않는다
@@ -330,6 +379,14 @@ metadata:
 ```bash
 /fz-manage check   # intent-triggers 중복 검증 (항목 #4)
 ```
+
+**해결 절차:**
+1. 중복 키워드 식별 (예: "코드"가 fz-code, fz-fix, fz-search에 동시 존재)
+2. 각 스킬의 핵심 키워드와 공유 키워드를 분리
+3. 공유 키워드를 더 구체적인 표현으로 교체
+4. description의 부정 트리거로 상호 경계 명시
+
+> 비슷한 스킬이 함께 깔리면 5회 중 1회는 다른 스킬이 대신 돌았다 [arxiv preprint, 2026-10: 2610.11647v2]
 
 ---
 
