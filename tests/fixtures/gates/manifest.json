@@ -2649,10 +2649,12 @@
           "WARN U3",
           "BASELINE U4 UNRUN",
           "reason=broken:param-unset:FZ_BASELINE_U4_SURELY_UNSET",
-          "reason=broken:command-not-found:fz-no-such-cmd-xyz"
+          "reason=broken:command-not-found:fz-no-such-cmd-xyz",
+          "BASELINE U5 UNRUN",
+          "reason=broken:param-unset:FZ_BASELINE_U5_SURELY_UNSET"
         ]
       },
-      "why": "도구 · 환경 부재는 실패가 아니라 미실행이다(S20 · F-342 와 같은 축) — WARN 이고 프로브는 exit 0 · 명령이 깨진 CHECK 의 실패도 RED 증명이 아니라 미실행이다(F-656)"
+      "why": "도구 · 환경 부재는 실패가 아니라 미실행이다(S20 · F-342 와 같은 축) — WARN 이고 프로브는 exit 0 · 명령이 깨진 CHECK 의 실패도 RED 증명이 아니라 미실행이다(F-656) · 정하지 않은 변수로 시작한 경로를 못 연 실패도 같다(F-1386)"
     },
     {
       "id": "f656-baseline-red-not-broken",
@@ -2669,10 +2671,14 @@
           "BASELINE R2 FAIL",
           "BASELINE R3 FAIL",
           "BASELINE R4 FAIL",
-          "BASELINE R5 FAIL"
+          "BASELINE R5 FAIL",
+          "BASELINE R6 FAIL",
+          "BASELINE R7 FAIL",
+          "BASELINE R8 FAIL",
+          "BASELINE R9 FAIL"
         ]
       },
-      "why": "F-656 음성 — CHECK 가 찍은 'not found' 줄 · 아직 만들지 않은 경로 산출물의 부재는 정상 RED 다. 셸이 낸 이름 부재 · 변수 미설정만 UNRUN · F-848 음성 — grep 이 아직 없는 파일을 읽는 exit 2(R4)와 시험 대상 도구가 새 플래그를 거부하는 usage 줄(R5)도 정상 RED 다"
+      "why": "F-656 음성 — CHECK 가 찍은 'not found' 줄 · 아직 만들지 않은 경로 산출물의 부재는 정상 RED 다. 셸이 낸 이름 부재 · 변수 미설정만 UNRUN · F-848 음성 — grep 이 아직 없는 파일을 읽는 exit 2(R4)와 시험 대상 도구가 새 플래그를 거부하는 usage 줄(R5)도 정상 RED 다 · F-1386 음성 — CHECK 가 정하는 변수의 값이 아직 없는 산출물에서 오는 것(R6)과 환경에 있는 변수 아래 파일의 부재(R7) · awk 필드 나누기(R8) · 뿌리가 아닌 경로의 끝부분(R9)도 정상 RED 다"
     },
     {
       "id": "f848-baseline-grep-usage-unrun",

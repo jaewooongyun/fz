@@ -1115,8 +1115,21 @@ GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|inva
                            r"|invalid argument|unknown --[\w-]+ option)|[Uu]sage: (?:\S*/)?[ef]?grep )", re.M)
 
 
-def broken_command(result) -> str:
-    """기준선 FAIL 이 RED 증명이 아니라 명령이 깨져서 난 것인가 — 사유 한 줄, 아니면 빈 문자열(F-656 · F-848)."""
+# F-1386 — 정하지 않은 변수로 시작한 경로(`"$X/checks/a.py"` → `/checks/a.py`)를 못 연 실패. 셸은 말없이 빈 값을 펴므로 `PARAM_UNSET_RE` 가 못 본다
+_VAR_PATH_RE = re.compile(r"""\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(/[^\s"';|&)}`$]+)""")
+
+
+def unset_path_var(check: str, env, out: str) -> str:
+    """CHECK 가 `$이름/나머지` 를 쓰고, 이름이 CHECK 안에도 넘긴 환경에도 없고, 출력에 `/나머지` 가 뿌리 경로로 나오면 그 이름.
+    ⛔ 셋을 다 본다 — awk 의 `$NF/2` 나 정해진 변수로 부른 '아직 만들지 않은 파일' 의 실패는 의도한 RED 다."""
+    env = os.environ if env is None else env
+    defined = {n for rx in _VAR_DEF_RES for n in rx.findall(check)}
+    return next((n for n, rest in ((a or b, r) for a, b, r in _VAR_PATH_RE.findall(check)) if n not in defined and not env.get(n)
+                 and re.search(r"""(?:^|[\s"'(:=`])""" + re.escape(rest) + r"""(?![\w./-])""", out, re.M)), "")
+
+
+def broken_command(result, check: str, env) -> str:
+    """기준선 FAIL 이 RED 증명이 아니라 명령이 깨져서 난 것인가 — 사유 한 줄, 아니면 빈 문자열(F-656 · F-848 · F-1386)."""
     out = result.output or ""
     m = BROKEN_CMD_RE.search(out)
     if m:
@@ -1124,6 +1137,9 @@ def broken_command(result) -> str:
     m = PARAM_UNSET_RE.search(out)
     if m:
         return "param-unset:" + m.group(1)
+    name = unset_path_var(check, env, out)
+    if name:
+        return "param-unset:" + name
     if SH_SYNTAX_RE.search(out):
         return "shell-syntax"
     m = ARGPARSE_VALUE_RE.search(out)
@@ -4066,11 +4082,12 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
                 result = run_check(gate, cwd, remaining, impl_env(ledger))
                 elapsed = time.monotonic() - t0
                 res = "PASS" if result.ok else ("FAIL" if result.measured else "UNRUN")
+                broken = broken_command(result, gate.attrs["CHECK"], impl_env(ledger)) if res == "FAIL" else ""
                 if res == "UNRUN":
                     reason = "error:" + (result.error or "판정 불가")
-                elif res == "FAIL" and broken_command(result):
-                    # F-656 — 셸이 낸 명령 부재(경로 없는 이름) · 변수 미설정 · grep 사용법 오류(F-848)의 실패는 RED 증명이 아니다
-                    res, reason = "UNRUN", "broken:" + broken_command(result)
+                elif broken:
+                    # F-656 — 셸이 낸 명령 부재(경로 없는 이름) · 변수 미설정(F-1386) · grep 사용법 오류(F-848)의 실패는 RED 증명이 아니다
+                    res, reason = "UNRUN", "broken:" + broken
                 elif res == "FAIL":   # F-773 — 멈춘 자리를 남긴다(사슬 앞에서 멈췄으면 뒤 조각은 재지 않았다) · 추적은 모든 게이트 뒤
                     reason = fail_reason(result)
                     shapes.append((gate, cwd, elapsed))

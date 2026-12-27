@@ -41,3 +41,35 @@ STATE: active
   SIDE_EFFECTS: none
   TIMEOUT: 30
   EVIDENCE: pending
+
+- [ ] R6: CHECK 가 정하는 변수의 값이 아직 없는 산출물에서 온다(F-1386 음성)
+  CRITERION: 산출물이 적은 폴더의 스크립트가 돈다
+  CHECK: D=$(cat fz-not-yet-created-r6.txt 2>/dev/null); python3 -B "$D/fz-r6.py" && echo OK
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R7: 환경에 있는 변수 아래의 아직 없는 파일을 알림 글이 상대 꼴로 적는다(F-1386 음성)
+  CRITERION: 홈 아래 새 파일이 있다
+  CHECK: test -f "$HOME/fz-not-yet-created-r7.txt" || { echo "HOME 아래 /fz-not-yet-created-r7.txt 가 없다"; exit 1; }
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R8: awk 의 필드 변수를 나누는 꼴(F-1386 음성)
+  CRITERION: 새 산출물의 끝 칸이 있다
+  CHECK: awk '{print $NF/2}' /dev/null | grep . || { echo "값이 없다"; exit 1; }
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R9: 출력에 뿌리가 아닌 경로의 끝부분으로만 나온다(F-1386 음성)
+  CRITERION: 새 폴더에 파일이 있다
+  CHECK: awk '{print $NF/r9new}' /dev/null; echo "없다 out/r9new · /r9new.txt"; exit 1
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending

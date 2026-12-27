@@ -66,6 +66,9 @@ def text_of(path):
         return ""
 
 
+WF_RUN = re.compile(r"\bwf_[0-9a-f]{8}-[0-9a-f]{3}\b")
+
+
 def checks(stage, w, root, session):
     """(칸 이름, 명령 인자 목록 | None, 건너뛴 사유) 목록. 있어야 하는 입력이 없으면 건너뛰지 않고 자식이 제 말로 거부하게 둔다."""
     p = lambda *a: os.path.join(w, *a)   # noqa: E731
@@ -75,19 +78,21 @@ def checks(stage, w, root, session):
         led = p("gates", "plan.md")
         out.append(("ledger", ["gate_check.py", "--status", led], "") if os.path.isfile(led) else ("ledger", None, "원장이 없다"))
 
-    def symbols(seen):
-        for eye in seen:
-            out.append((f"symbols:{eye}", ["fz_wf_metrics.py", "--mcp-audit", "--direct", "--only-agent", CLAUDE_EYE[eye], "--session", f"{session[:8]}*",
+    def symbols(seen):   # 눈 이름 → 그 눈을 띄운 워크플로 실행 번호(없으면 빈 글자 = 직접 호출)
+        for eye, wf in seen.items():
+            out.append((f"symbols:{eye}", ["fz_wf_metrics.py", "--mcp-audit", *(["--wf", wf] if wf else ["--direct"]), "--only-agent", CLAUDE_EYE[eye], "--session", f"{session[:8]}*",
                                           "--tools-md", p("evidence", "tools.md")], ""))
 
     def eyes(doc):
-        symbols(k for k, who in slots.eye_rows(fz_readers.outside_fences(text_of(doc))).items() if who == "새 Claude")
+        text = fz_readers.outside_fences(text_of(doc))
+        lines = {m.group(1): text[m.start():].split("\n", 1)[0] for m in slots.EYE_ROW.finditer(text)}   # 번호는 그 눈의 줄에서만 읽는다(F-1387)
+        symbols({k: (WF_RUN.findall(lines[k]) or [""])[0] for k, who in slots.eye_rows(text).items() if who == "새 Claude"})
 
     if stage == "peer":
         syn = p("synthesized-issues.json")
         out += [("synthesized", ["check_synthesized.py", syn], ""), ("symptom", ["check_symptom_anchor.py", syn], ""),
                 ("worthy", ["check_comment_worthy.py", p("review.json")], ""), ("test-run", ["check_evidence_slots.py", w, "--test-run"], "")]
-        symbols(PEER_EYE[k] for k in peer_eyes(w))
+        symbols({PEER_EYE[k]: "" for k in peer_eyes(w)})
         return out
     out.append(("evidence", ["check_evidence_slots.py", "--profile", stage, w], ""))
     if stage == "plan":
@@ -258,6 +263,12 @@ def self_test() -> int:
         rc, seen, text = go("review", {"--only-agent": 1})
         case("no-symbol-calls-warns-not-blocks", rc == 0 and len(ended(seen)) == 1 and "보고에 옮긴다" in text, (rc, text))
         case("symbol-audit-unrun-blocks", go("review", {"--only-agent": 2})[0] == 2)
+        wf1, wf2 = "wf_" + "a" * 8 + "-bbb", "wf_" + "1" * 8 + "-aaa"
+        put("review/self-review.md", f"눈: 2 — x\n- 코드 눈: 새 Claude — GPT 끔 · {wf1}\n- 구조 눈: 새 Claude — GPT 끔 · {wf2}\n")
+        how = lambda: [a[2:-6] for a in go("review")[1] if "--only-agent" in a]   # noqa: E731 — --mcp-audit 와 --only-agent 사이
+        case("eye-run-id-read-per-eye", how() == [["--wf", wf1], ["--wf", wf2]], how())
+        put("review/self-review.md", f"눈: 2 — x\n- 코드 눈: 새 Claude — GPT 끔\n- 구조 눈: 새 Claude — GPT 끔 · {wf2}\n본문의 {wf1}\n")
+        case("eye-without-run-id-is-direct", how() == [["--direct"], ["--wf", wf2]], how())
         old = lambda n: go("review", {"--only-agent": 0}, {"--only-agent": f"  앞선 직접 호출(정보 — 판정하지 않는다): agent-a.jsonl serena {n} · 성공 {n}"})[2]   # noqa: E731
         case("earlier-eye-without-symbols-is-said", "앞서 띄운 같은 눈" in old(0) and "앞서 띄운 같은 눈" not in old(10), old(0))
         put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n| S1 | 구조 `a|b` | 고침 | |\n| S2 | 구조 a\\|b | 닫음 b.py:3 | |\n")

@@ -50,7 +50,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/fix.patch --recheck
 - exit 2(측정 불가)는 2 로 낸다 — 못 잰 것을 작다고 읽지 않는다. exit 10 은 입력을 고쳐 다시 부른다. `--write-fix` 가 `files=0` 이면 고친 것이 없다 — `eyes` 를 부르지 않고 재확인을 생략한다
 - 피어 리뷰는 gather 가 뜬 diff 를 쓴다 — `review-surface.patch`, 없으면 `diff.patch`
 - 계획의 눈은 하나다(diff 가 없다). GPT 독립 플랜과 원장 검사(`verify-gates`)는 눈의 수에 넣지 않는다
-- **적는 자리와 꼴** — `눈: {eyes} — {reasons}` 한 줄과 실제로 본 눈마다 한 줄이다. 값은 `GPT` · `새 Claude — 사유` · `[검증 불능 — 사유]` 셋뿐이다(예: `- 코드 눈: 새 Claude — GPT 끔`). fz-review · fz-code 는 `scripts/check_evidence_slots.py` 가 그 수를 같은 diff 로 다시 재서 대조한다. 그 밖은 수를 대조하지 않는다 — fz-plan 은 줄이 있는지, fz-peer-review 는 GPT 없이 지적이 0건일 때 코드 눈이 끝났는지만 보고, fz-fix 는 검사가 없다
+- **적는 자리와 꼴** — `눈: {eyes} — {reasons}` 한 줄과 실제로 본 눈마다 한 줄이다. 값은 `GPT` · `새 Claude — 사유` · `[검증 불능 — 사유]` 셋뿐이다(예: `- 코드 눈: 새 Claude — GPT 끔`). 워크플로로 띄운 눈은 사유 뒤에 실행 번호(`wf_…`)를 적는다 — 단계 마감이 그 번호로 기록을 찾는다. fz-review · fz-code 는 `scripts/check_evidence_slots.py` 가 그 수를 같은 diff 로 다시 재서 대조한다. 그 밖은 수를 대조하지 않는다 — fz-plan 은 줄이 있는지, fz-peer-review 는 GPT 없이 지적이 0건일 때 코드 눈이 끝났는지만 보고, fz-fix 는 검사가 없다
 
 | 스킬 | 자리 |
 |---|---|

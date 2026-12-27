@@ -31,3 +31,10 @@ STATE: active
   EXPECT: never-u4
   SIDE_EFFECTS: none
   EVIDENCE: pending
+
+- [ ] U5: 정하지 않은 변수로 시작한 경로 — 셸이 빈 값을 펴 뿌리 경로를 연다(F-1386)
+  CRITERION: 판정 스크립트를 열지 못해 실패한다
+  CHECK: python3 -B "$FZ_BASELINE_U5_SURELY_UNSET/checks/u5.py"
+  EXPECT: never-u5
+  SIDE_EFFECTS: none
+  EVIDENCE: pending

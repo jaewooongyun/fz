@@ -89,7 +89,8 @@ Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직�
 되돌림 표(`<WORK_DIR> --revert-table [--diff <patch>]` · 마감이 diff 가 있을 때): diff 의 시험 · 문서 · 데이터 밖 추가 줄 묶음마다 `code/step-*.md` 의
   `## 되돌리면 실패하는 시험` 표 `| 더한 줄 | 시험 | 본 결과 |` 에 덮는 행이 있어야 한다. 더한 줄 = `파일:줄` · `파일:줄-줄`(새 파일은 이름만) ·
   뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
-  `실패하지 않음` · `실패 0` 은 실패가 아니다. 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
+  `실패하지 않음` · `실패 0` 은 실패가 아니다. 같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 묻지 않는다 — 조건 낱말(`not` · `if` · `return` · `!` 류 · 목록은 COND_WORD)을
+  뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
   면제한다. 전체 시험 통과는 새 시험이 새 줄을 본다는 뜻이 아니다(F-1302). 같은 diff 로 측정 도구를 더한 파일마다, 그 파일을 적은 Step(없으면 아무
   Step)에 `메모리 검색:` 줄이 있는지도 본다(F-1242).
 계획 눈(`--plan-eye <verify-result.md>`): `- 계획 눈: …` 줄이 있어야 한다. 값의 문법은 눈 줄 모두 같다 — `GPT` · `새 Claude — 사유` · `[검증 불능 — 사유]`.
@@ -116,6 +117,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import PurePath
 
 OK, VIOLATION, UNRUN, UNDETERMINED = 0, 1, 2, 3
@@ -179,6 +181,8 @@ MEMORY_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?메모리 검색[ \t]*[:：][ 
 PLAN_DROPPED = re.compile(r"계획(?! 밖|대로| 눈|이 정한 대로)(?![^\n]*(?:결정으로|만 정했))(?:[^.\n]|\.(?!\s|$))*(?:구현하지 않|넣지 않|구현에서 (?:뺐|뺀|제외)|미구현|생략(?:했|함|한다)|제외(?:했|함))")
 RAN = re.compile(r"실행\s*[:：]\s*\S")
 REVERT_HEAD = re.compile(r"되돌리면 실패하는 시험")
+LINE_WORDS = re.compile(r"\w+|[<>=!&|?+*/%^~-]+|\S")   # 이어 쓴 연산자는 낱말 하나다 — `>=` 를 `>` 로 바꾼 것은 뺀 것이 아니다
+COND_WORD = re.compile(r"(?i)(?:not|and|or|if|elif|else|guard|while|for|case|switch|return|raise|throws?|try|catch|except|finally|break|continue|assert)|.*[!&|?].*")
 # `실패` 가 실패를 보았다는 말이 아닌 꼴 — 부정 · 0 · 예상
 NOT_FAILED = re.compile(r"실패한?(?:\s*(?:시험|테스트|건수?|횟수|수|확인))?[은는이가도를]?\s*[:=]?\s*(?:하지|되지|없|안(?:\s*[함했남났]|(?![가-힣]))|못|예상|여부|할\s*것|0(?![\d.]|\s*(?:!=|≠|==))"
                         r"|(?:나|보이|보|생기|잡히|일어나|(?:재현|관측|확인)[하되])지\s*(?:않|못))|(?<!\d)0\s*[개건]?\s*실패|안\s*실패")
@@ -834,8 +838,21 @@ def measure_tools(diff_text: str) -> dict:
     return out
 
 
+def only_shrunk(line: str, gone: list) -> bool:
+    """지운 줄(낱말 목록) 하나에서 조건 아닌 낱말만 빼면 이 줄이 되는가(F-1364). 빈 줄은 참이다."""
+    new = LINE_WORDS.findall(line)
+    for old in gone:
+        rest = iter(old)
+        if all(w in rest for w in new):   # 차례를 지킨 부분 나열
+            lost = Counter(old) - Counter(new)
+            if lost and not any(COND_WORD.fullmatch(w) for w in lost):
+                return True
+    return not new
+
+
 def added_runs(diff_text: str) -> dict:
-    """시험 · 문서 · 데이터 밖 추가 줄의 이어진 묶음 — {경로: ([(첫 줄, 끝 줄, 첫 코드 글, 묶음 전체 글)], 새 파일인가)}. 빈 줄 · 주석 · import · 닫는 괄호뿐인 묶음은 뺀다."""
+    """시험 · 문서 · 데이터 밖 추가 줄의 이어진 묶음 — {경로: ([(첫 줄, 끝 줄, 첫 코드 글, 묶음 전체 글)], 새 파일인가)}. 빈 줄 · 주석 · import · 닫는 괄호뿐인 묶음과
+    같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 뺀다."""
     rs, out = _risk_scan(), {}
     from diff_anchors import line_texts   # risk_scan 이 그 폴더를 sys.path 에 넣었다
     fresh = {h["path"] for h in rs.added_lines_by_file(diff_text)[2] if h["text"][0].startswith("@@ -0,0 ")}
@@ -851,7 +868,9 @@ def added_runs(diff_text: str) -> dict:
             if not runs[-1][2] and not re.match(r"\s*(?:$|//|/?\*|#|@?import\b|from \S+ import\b|[)}\]]+[,;]?\s*$)", ln):
                 runs[-1][2] = ln.strip()
         if any(r[2] for r in runs):
-            out[path] = ([tuple(r) for r in runs if r[2]], path in fresh)
+            context = Counter(ln for n, ln in t["new"].items() if n not in t["added"])
+            gone = [LINE_WORDS.findall(ln) for ln in Counter(t["old"].values()) - context]
+            out[path] = ([tuple(r) for r in runs if r[2] and not all(only_shrunk(ln, gone) for ln in r[3].splitlines())], path in fresh)
     return out
 
 
@@ -1799,6 +1818,22 @@ def self_test() -> int:
         case("f1302-added-line-needs-failing-test", some[0] == VIOLATION and some[1].count("빈칸 Src/") == 1 and "HomeFeed.swift:33 — if changed" in some[1] and full[0] == OK, (some, full))
         got = [rt(), rt(*hd, "| HomeFeed.swift | asksOnce | 실패 |", ok_[1]), rt(patch=rp + ".none")]
         case("f1302-empty-table-and-bare-name", [x[0] for x in got] == [VIOLATION, VIOLATION, UNRUN] and got[0][1].count("빈칸 Src/") == 3 and got[1][1].count("빈칸 Src/") == 2, got)
+        # F-1364 — 지운 줄의 낱말을 빼기만 한 줄은 묻지 않는다
+        sp = os.path.join(rw, "shrink.patch")
+
+        def asked(old, new):
+            open(sp, "w").write(f"diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,9 +1,9 @@\n a = 1\n" + "".join(f"{t}{x}\n" for t, xs in (("-", old), ("+", new)) for x in xs) + " b = 2\n")
+            return int(re.search(r"더한 줄 묶음 (\d+)", rt(patch=sp)[1]).group(1))
+        call = "    result = compute(alpha, beta, verbose)"
+        got = [asked([call], ["    result = compute(alpha, beta)"]), asked(["if go(a, b):", "", "    return log(a, b)"], ["if go(a):", "", "    return log(a)"])]   # 남은 조건 낱말은 뺀 것이 아니다
+        case("revert-word-removal-only-exempt", got == [0, 0], got)
+        got = [asked([call], [x]) for x in ("    result = compute(alpha, beta, verbose, extra)", "    result = compute(alpha, extra)", "    result = compute(beta, alpha)")]
+        got += [asked([call], ["    result = compute(alpha)", "    notify(result)"]), asked([call], [call.strip()]), asked([], ["b"])]   # 끝 둘: 들여쓰기만 바뀐 줄 · 문맥 줄 `b = 2` 의 일부
+        case("revert-one-word-added-asked", got == [1] * 6, got)
+        got = {o: asked([o], [n]) for o, n in (("ready = loaded and not busy", "ready = loaded"), ("let ok = !flag", "let ok = flag"), ("let ok = a && b", "let ok = a"), ("let ok = a || b", "let ok = a"),
+                                               ("let x = a ? b : c", "let x = b"), ("wait = n >= 3", "wait = n > 3"),
+                                               *((f"{w} go(a)", "go(a)") for w in "or if elif else guard while for case switch return raise throw throws try catch except finally break continue assert".split()))}
+        case("revert-condition-removed-asked", set(got.values()) == {1}, got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("되돌려도 실패하지 않음", "되돌려도 실패가 나지 않음", "실패가 보이지 않았다", "실패 수 0", "실패 안함", "실패를 재현하지 못함", "실패 0", "통과 9 · 실패: 0", "실패한 시험 없음", "0건 실패", "실패할 것으로 예상")}
         case("f1302-not-failed-is-not-proof", set(got.values()) == {VIOLATION}, got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("실패 1건", "실패 0.2초", "실패(0 != 1)", "되돌리니 실패: 0 != 1", "실패 0 ≠ 1", "실패하지 않던 시험이 실패", "10개 실패")}
