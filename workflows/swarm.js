@@ -205,6 +205,7 @@ function workerPrompt(f, retryWhy) {
     `[고정 트리] read only under ${TREE} (pinned at ${f.sha}); method: ${f.method}\n` +
     `[기록 의무] record sha and method in your result — sha 에 ${f.sha} 를, method 에 위 method 를 그대로 적는다. 빠지거나 다르면 결과를 버리고 이 조각을 한 번 다시 띄운다.\n` +
     (retryWhy ? `[재스폰] ${RETRY_NOTE[retryWhy]} — 이번이 마지막 시도다.\n` : '') +
+    `[후보 보존] 확신이 낮다고 빼지 않는다 — 확신의 정도를 근거와 함께 적는다. 쓸지는 부르는 쪽이 정한다.\n` +
     `[목표] 브리프의 질문을 [고정 트리] 아래 파일만 읽어 판정한다 — PASS(문제 없음) · ISSUES(findings 마다 고정 트리 인용) · BLOCKED(고정 트리로 판정할 수 없음 — evidence 에 이유). 파일을 만들거나 고치지 않는다.`
 }
 

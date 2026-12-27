@@ -702,6 +702,8 @@ F-1376	skills/fz-review/SKILL.md	lacks	(§Y Write Scope 정의 시 diff ⊆ §Y 
 F-1376	templates/agent-template.md	lacks	최대 턴 수. 10-20 권장
 F-1376	templates/agent-template.md	lacks	maxTurns: 15
 F-1376	templates/agent-template.md	lacks	| Read-only | `Read, Grep, Glob` | search-symbolic, review-quality |
+F-1384	agents/review-correctness.md	lacks	who calls or uses it: call it first
+F-1384	modules/tool-status.md	lacks	- 워커를 띄우기 전: 상태 기록 첫 줄이
 F-1376	skills/fz-rebase/SKILL.md	lacks	claude plugin path
 F-1376	skills/fz-manage/SKILL.md	lacks	claude plugin path
 F-1376	skills/fz-manage/SKILL.md	lacks	Verifier: sonnet

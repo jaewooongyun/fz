@@ -1,5 +1,6 @@
 // 발견 단계 후보 보존 (S16b) — peer-review 의 여섯 콜 어디에도 조기 필터가 없고,
 // 확신도 낮은 후보가 반환에 값 그대로 남는다. 렌즈 스킬·모듈의 조기 필터 문장은 모두 `[후보 보존]` 조건부 절 아래 있다.
+// swarm-candidate-kept — swarm 의 조각 워커도 같은 스킬을 미리 싣는 렌즈일 수 있다(review-quality). 재스폰을 포함한 모든 콜에 표지 줄이 목표 줄 앞에 있어야 한다.
 //
 // ⛔ 조기 필터 문구는 원장 CHECK 의 리터럴 넷으로 본다(문구 변형은 early-exclusion-semantics.js 가 본다). 표지 문장이 있는지만 보면
 //    옛 문장이 되돌아온 채 표지도 남은 경우를 못 잡는다 — 옛 문구의 **부재**를 본다.
@@ -9,6 +10,7 @@
 'use strict'
 const fs = require('fs')
 const path = require('path')
+const { run } = require('../lib/wf_harness')
 const { ISSUE, lens, runPeer } = require('../lib/peer_review_calls')
 const { earlyExclusions } = require('./early-exclusion-semantics')
 
@@ -52,6 +54,13 @@ function check(name, cond, got) {
   const kept = on.result && Array.isArray(on.result.issues) ? on.result.issues.find(f => f.id === 'Q:Q7') : null
   check(`confidence 40 후보가 반환 issues 에 값 그대로 남는다`, !!kept && kept.confidence === 40,
     kept ? `confidence ${kept.confidence}` : '반환에 없다')
+
+  const frag = id => ({ id, brief: '합성 질문', sha: 'f8eb56f', method: 'read once' })
+  let n = 0   // 첫 콜만 죽인다 — 재스폰 콜의 프롬프트도 본다
+  const swarm = await run(path.join(ROOT, 'workflows', 'swarm.js'), { args: { fragments: [frag('A'), frag('B')], tree: '/tmp/tree' },
+    responder: () => (n++ ? { sha: 'f8eb56f', method: 'read once', status: 'PASS', findings: [], evidence: '' } : null) })
+  const lacks = swarm.calls.filter(c => !/\n\[후보 보존\] [^\n]+\n\[목표\] /.test(c.prompt))
+  check('swarm-candidate-kept', swarm.calls.length === 3 && lacks.length === 0, `콜 ${swarm.calls.length}(기대 3) · 줄 없는 콜 ${lacks.length}`)
 
   for (const d of DOCS) {
     const f = path.join(ROOT, d.file)

@@ -125,6 +125,9 @@ if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(EFFORT)) {
   return { mode: 'fallback', reason: `args invalid: effort=${JSON.stringify(input.effort)}`, metrics: metrics(0) }
 }
 
+// 질문과 범위 — 1단계 프롬프트의 두 줄과 같은 글이다. 교차 · 병합 단계에도 싣는다(OVERRIDE 가 이 두 칸을 과제 범위로 가리킨다)
+const TASK_CTX = `\n[질의] ${input.query}\n[탐색 범위] ${input.codeContext}`
+
 // ════════ Stage 1: 독립 병렬 탐색 (Round 1 독립성 — 피어 데이터 미주입) ════════
 phase('Stage 1: 심볼/패턴 독립 탐색')
 const [sym, pat] = await parallel([
@@ -153,11 +156,11 @@ let crossOnSymbolic = null // pattern이 symbolic 결과를 텍스트로 보완
 if (sym && pat) {
   const crossResults = await parallel([
     () => callAgent(
-      `${OVERRIDE}\n[역할] 심볼 탐색자 — 교차 검증\n[상대(패턴) 발견] ${JSON.stringify(pat.findings)}\n` +
+      `${OVERRIDE}\n[역할] 심볼 탐색자 — 교차 검증${TASK_CTX}\n[상대(패턴) 발견] ${JSON.stringify(pat.findings)}\n` +
       `[목표] 각 발견을 심볼 레벨로 확인 — false_positive 판정은 교차 실측 인용 시만. 패턴이 놓친 심볼 발견은 additions로.`,
       { label: 'stage2-sym-on-pat', agentType: 'fz:search-symbolic', model: 'sonnet', effort: EFFORT, schema: CrossSchema }),
     () => callAgent(
-      `${OVERRIDE}\n[역할] 패턴 탐색자 — 교차 보완\n[상대(심볼) 발견] ${JSON.stringify(sym.findings)}\n` +
+      `${OVERRIDE}\n[역할] 패턴 탐색자 — 교차 보완${TASK_CTX}\n[상대(심볼) 발견] ${JSON.stringify(sym.findings)}\n` +
       `[목표] 각 발견을 텍스트 레벨로 확인 + 추가 사용처(주석/문서/설정) additions로. false_positive는 실측 인용 시만.`,
       { label: 'stage2-pat-on-sym', agentType: 'fz:search-pattern', model: 'sonnet', effort: EFFORT, schema: CrossSchema }),
   ])
@@ -169,7 +172,7 @@ if (sym && pat) {
 // ════════ Stage 3: 병합 (fable 언어 지시 — 동일성 판정은 해석 작업) ════════
 phase('Stage 3: 병합 + 등급')
 const merged = await callAgent(
-  `${OVERRIDE}\n[역할] 검색 결과 병합자\n` +
+  `${OVERRIDE}\n[역할] 검색 결과 병합자${TASK_CTX}\n` +
   `[심볼 발견] ${JSON.stringify(sym ? sym.findings : [])}\n[패턴 발견] ${JSON.stringify(pat ? pat.findings : [])}\n` +
   `[교차 판정(패턴측에 대한)] ${JSON.stringify(crossOnPattern)}\n[교차 판정(심볼측에 대한)] ${JSON.stringify(crossOnSymbolic)}\n` +
   `[목표] 동일 발견을 병합하고 sources에 출처(symbolic/pattern) 전부 표기. ` +

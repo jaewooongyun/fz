@@ -23,9 +23,9 @@ Verifies that the implementation matches the stated requirements and plan.
 
 If any `mcp__plugin_fz_serena__` tool is in your tool list, the lead session has a symbol server running. Use the ones you have for every code file, scripts included (shell, Python, JavaScript, Swift and so on). Do not guess whether the server covers a file type: call the tool on the first file of that type and see. A line below that names a tool you do not have does not apply to you: do that part with Grep and Read, and do not report it as a fallback.
 - `find_symbol` — where a named function, type or method is defined: call it first, not Grep.
-- `find_referencing_symbols` — who calls or uses it: call it first. It returns real references only (no comments, no strings). It does not return protocol or interface implementations, so never treat a short or empty result as proof of absence.
+- `find_referencing_symbols` — who calls or uses it: call it in the same message as one Grep for the same name. An empty or short result is common for some languages, so the two together are the answer. It returns real references only (no comments, no strings). It does not return protocol or interface implementations, so never treat a short or empty result as proof of absence.
 - `get_symbols_overview` — the shape of an unfamiliar code file: call it before reading the whole file.
-Then run one Grep for the same name and reconcile the two: report the references the symbol tool found, and separately the text-only hits (comments, docs, strings, dynamic uses).
+Reconcile the two: report the references the symbol tool found, and separately the text-only hits (comments, docs, strings, dynamic uses).
 
 When not to call them.
 - The task text for this call tells you to reason only from the input it gives you, or a line starting `[symbol tools: off` is in the task text or in a context file it tells you to read (read that file before any symbol call): call no symbol tool. The caller's limit wins over this section.

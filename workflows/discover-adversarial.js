@@ -137,7 +137,7 @@ async function callAgent(prompt, opts) {
 // ── 공통: 경로 묶음 비용 평가 (default·deep 공유) ──
 function evalCostThunk(pathBundle, lensLabel) {
   return () => callAgent(
-    `${OVERRIDE}\n[역할] 비용/리스크 평가자(review-arch 렌즈)\n` +
+    `${OVERRIDE}\n[역할] 비용/리스크 평가자(review-arch 렌즈)${TASK_CTX}\n` +
     `[경로] ${JSON.stringify(pathBundle)}${KNOWN_CTX}\n` +
     `[채점축] 각 경로 cost/risk(low/mid/high) + 조건 불변성(locked/unlocked) 1회 판정 + 근거 코드 인용(evidence) + 확신도(confidence). ` +
     `부수지 말고 비용을 밝힌다.`,
@@ -161,7 +161,7 @@ async function runLean() {
 
   phase('Round 2: 추가 경로 + 조건 도전')
   const r2paths = await callAgent(
-    `${OVERRIDE}\n[역할] 경로 생성자\n[기존 경로+비용] ${JSON.stringify({ r1paths, r1cost })}${KNOWN_CTX}\n` +
+    `${OVERRIDE}\n[역할] 경로 생성자${TASK_CTX}\n[기존 경로+비용] ${JSON.stringify({ r1paths, r1cost })}${KNOWN_CTX}\n` +
     `[목표] unlocked(🔓) 조건을 무시한 새 경로 탐색 + 기존 경로 조건 업데이트.`,
     { label: 'r2-paths', agentType: 'fz:plan-structure', model: 'opus', effort: EFFORT, schema: PathSetSchema })
   const r2cost = r2paths ? await evalCostThunk(r2paths.paths, 'r2')() : null
@@ -199,7 +199,7 @@ async function runDeep() {
   // merge = opus agent 언어 지시 (해석 필요 작업 — skill-authoring §11 분류. 기계적 유사도 판정 금지)
   phase('Round 1.5 (deep): 렌즈 경로 병합')
   const merged = await callAgent(
-    `${OVERRIDE}\n[역할] 경로 병합자\n[렌즈별 경로] ${JSON.stringify(lensResults)}${KNOWN_CTX}\n` +
+    `${OVERRIDE}\n[역할] 경로 병합자${TASK_CTX}\n[렌즈별 경로] ${JSON.stringify(lensResults)}${KNOWN_CTX}\n` +
     `[목표] 본질이 같은 경로는 병합하되 mergedFrom에 출처 렌즈 표기. 어떤 경로도 제거하지 말 것 — ` +
     `병합은 표기이지 탈락이 아니다. 진짜 다른 축만 분리 유지(REP 규칙 2).`,
     { label: 'merge', agentType: 'fz:plan-structure', model: 'opus', effort: EFFORT, schema: MergedPathSetSchema })
@@ -238,7 +238,7 @@ function metrics() {
 async function synth(allPaths, allCost, roundsCompleted) {
   phase('합성: Landscape Map')
   const map = await callAgent(
-    `${OVERRIDE}\n[역할] Landscape 통합자\n[경로] ${JSON.stringify(allPaths)}\n` +
+    `${OVERRIDE}\n[역할] Landscape 통합자${TASK_CTX}\n[경로] ${JSON.stringify(allPaths)}\n` +
     `[비용/조건] ${JSON.stringify(allCost)}${KNOWN_CTX}\n` +
     `[목표] Trade-off Table + Open Questions 3개 이상. 병합 경로는 mergedFrom 유지. ` +
     `결론을 내리지 말 것 — 경로 선택은 plan의 몫.`,
@@ -272,4 +272,6 @@ if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(EFFORT)) {
 //   그 뒤 단계(비용 평가 · 둘째 경로 · 병합 · 합성)에도 이것으로 싣는다. 한 항목 이상일 때만(빈 배열 · 미전달 · 배열 아님 → '' → 프롬프트 무변화).
 //   fail-fast 뒤에 둔다 — input 이 null 이면 위에서 이미 돌아갔다
 const KNOWN_CTX = Array.isArray(input.constraintsKnown) && input.constraintsKnown.length ? `\n[기지 제약] ${JSON.stringify(input.constraintsKnown)}` : ''
+// 문제와 코드 컨텍스트 — 첫 경로 생성의 두 줄과 같은 글이다. 그 뒤 네 자리에도 싣는다(OVERRIDE 가 이 두 칸을 과제 범위로 가리킨다)
+const TASK_CTX = `\n[문제] ${input.problem}\n[코드 컨텍스트] 요약 파일: ${input.codeContextPath} (Read로 로드)`
 return input.deep ? await runDeep() : await runLean()

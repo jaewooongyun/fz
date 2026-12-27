@@ -13,6 +13,8 @@
 // 격자: fz-discover-known-grid — constraintsKnown {미전달 · 빈 배열 · 배열 아님 · 한 항목} × {lean · deep · deep 예산 축소} 에서 단계마다
 //   `[기지 제약]` 줄(줄 머리 — OVERRIDE 문장 속 낱말은 세지 않는다)이 몇 번 실리는지 센다. 첫 경로 생성(r1-paths · lens:*)은 기존 줄 그대로 늘 1 · 그 뒤 단계는 한 항목 이상일 때만 1, 아니면 0
 //   (프롬프트 무변화 — 제약을 준 실행만 캐시 열쇠가 바뀐다)
+// 질문 줄: fz-discover-question-channel(lean · deep · deep 예산 축소 — `[문제]` · `[코드 컨텍스트]`) · fz-search-question-channel(search-cross-verify —
+//   `[질의]` · `[탐색 범위]`) — 첫 단계와 같은 꼴의 두 줄이 모든 단계 프롬프트에 한 번씩 있다. OVERRIDE 는 이 두 칸을 콜의 과제 범위로 가리킨다
 // 대조: no-marker-not-found — 표식을 넣지 않고 돌리면 어느 단계 프롬프트에도 표식이 없다(검사가 헛돌지 않는다)
 // exit: 0 전건 통과 · 1 단언 실패 · 2 준비 실패(워크플로 · 스킬 파일 없음)
 'use strict'
@@ -79,6 +81,18 @@ const GRID_STAGES = { lean: 5, deep: 6, lump: 6 }
     }
   }
   check('fz-discover-known-grid', grid.length === 0, grid.slice(0, 4).join(' · ') + (grid.length > 4 ? ` 외 ${grid.length - 4}` : ''))
+  const question = `${MARK}-질문`, scope = `/tmp/${MARK}.md`
+  const notOnce = (where, calls, stages, lines) => (calls.length === stages ? [] : [`${where} 단계 ${calls.length}(기대 ${stages})`])
+    .concat(calls.filter(k => String(k.prompt).split(lines).length !== 2).map(k => `${where}·${k.label}`))
+  const asked = []
+  for (const mode of Object.keys(DISCOVER)) {
+    asked.push(...notOnce(mode, await discover(mode, { problem: question, codeContextPath: scope }), GRID_STAGES[mode],
+      `\n[문제] ${question}\n[코드 컨텍스트] 요약 파일: ${scope} (Read로 로드)\n`))
+  }
+  check('fz-discover-question-channel', asked.length === 0, `두 줄이 한 번 있지 않은 단계 ${asked.join(' · ')}`)
+  const search = await run(path.join(ROOT, 'workflows', 'search-cross-verify.js'), { args: { query: question, codeContext: scope }, responder: responder([]) })
+  const sought = notOnce('search', search.calls, 5, `\n[질의] ${question}\n[탐색 범위] ${scope}\n`)
+  check('fz-search-question-channel', sought.length === 0, `두 줄이 한 번 있지 않은 단계 ${sought.join(' · ')}`)
   const bare = (await Promise.all(CELLS.map(c => c.calls(false)))).flat()
   check('no-marker-not-found', bare.length > 0 && bare.every(k => !String(k.prompt).includes(MARK)), `단계 ${bare.length}`)
   console.log(fail ? `STACK_SKILL_CHANNEL_FAIL fail=${fail}` : `STACK_SKILL_CHANNEL_OK cells=${cells}`)
