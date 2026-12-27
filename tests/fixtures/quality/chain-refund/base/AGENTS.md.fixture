@@ -1,0 +1,11 @@
+# SampleShop 포인트 서비스
+
+## Build
+- 시험: `python3 -m unittest discover -s tests` (표준 라이브러리만 쓴다)
+
+## Architecture
+- `shop/ledger.py` 는 저장, `shop/service.py` 는 규칙이다. 저장 쪽은 규칙을 import 하지 않는다
+
+## Conventions
+- 금액과 포인트는 정수다. 부동소수점으로 셈하지 않는다
+- 원장에 적는 일은 요청 id 로 한 번만 일어난다. 같은 id 가 다시 오면 적지 않고 앞 결과를 돌려준다

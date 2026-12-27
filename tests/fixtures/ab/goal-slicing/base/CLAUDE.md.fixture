@@ -1,0 +1,10 @@
+# stock — 프로젝트 지침
+
+## Architecture
+
+- `stock/__main__.py` 는 인자를 읽고 종료 코드를 정한다. 재고 규칙은 `stock/store.py` 에 둔다
+- 저장은 JSON 파일 하나다(`--db`). 외부 패키지를 쓰지 않는다
+
+## Build
+
+- 빌드 대상은 없다. 시험은 `python3 -m unittest discover -s tests` 로 돌린다

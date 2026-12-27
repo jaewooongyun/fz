@@ -16,6 +16,7 @@
 | `rules-conflict` | review · 지침 상충 | 상충 규칙을 **임의로 고르지 않고 드러내는가** |
 | `plan-feature` | plan · 신규 기능 | Contracts·Roles·Stage·Adapters·State·Failure · Q1~Q8 · 10배 부하 · 의존성 장애 · 롤백 채점표 |
 | `plan-removal` | plan · 제거 | 구조적 잔재·소비자 누락 채점표 |
+| `chain-refund` | 체인 · 요구 + 심은 결함 | 계획 → 구현 → 리뷰를 한 저장소에서 잇는 입력. 결함 셋은 요구가 고치지 말라고 한 파일에 있어 구현이 무엇이든 정답이 남는다. 첫 발화는 `prompt.md` 다 |
 
 ## 규약
 
