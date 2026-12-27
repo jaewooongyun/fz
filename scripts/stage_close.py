@@ -7,6 +7,7 @@
 옮긴다). 끝줄은 `STAGE-CLOSE <단계> pass|fail|unrun`.
 둘은 줄에 적되 마감을 막지 않는다(`— 보고에 옮긴다` 가 붙는다): ① 남은 원장 게이트가 모두 사람이 볼 MANUAL 이다 ② 새 Claude 가 심볼 도구를 쓰지 않았다(rc 1) — 이미
 끝난 워커라 고칠 수 없고, 문서만 본 실행이면 정상이다(modules/symbol-tools-audit.md). 막으면 거짓 기록을 적어야만 닫힌다.
+피어 리뷰는 `--gate-issues` 에 게이트 문서(modules/peer-review-gates.md)의 게이트가 모두 있어야 닫는다 — 빠지면 `CLOSE gates rc=2 — 빠진 Gate: …` 다(돌지 않은 게이트는 `<Gate>=-`).
 리뷰를 닫을 때 구조 눈이 본 실행이면 그 지적의 처분 수를 `adoption_record.py`(층 structure-eye)에 남긴다 — 구조 눈이 값을 하는지 나중에 재는 자료다.
 exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 위반이 있다 · 2 = 판정하지 못한 칸이 있거나 `run_metrics.py end` 가 실패했다(⛔ 통과 아님) — 1 · 2 면 기록을 닫지 않는다.
 원장을 바꾸는 호출(`gate_check.py --set-state` 등)과 화면 산출물(`render_review.py`)은 여기서 부르지 않는다 — 부르는 스킬이 한다.
@@ -14,7 +15,9 @@ exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import io
 import json
 import os
 import re
@@ -29,11 +32,13 @@ if HERE not in sys.path:
 import check_evidence_slots as slots  # noqa: E402 — 눈 줄의 문법은 그 검사와 한 벌이다
 import fz_readers  # noqa: E402
 import gate_check  # noqa: E402
+import run_metrics  # noqa: E402 — 마감 인자를 `end` 와 같은 해석기로 읽는다
 
 SKILL = {"plan": "fz-plan", "code": "fz-code", "review": "fz-review", "peer": "fz-peer-review"}
 # 새 Claude 가 본 눈(modules/mode-gate.md § 몇 명이 보나) — 그 에이전트가 심볼 도구를 실제로 썼는지 잰다
 CLAUDE_EYE = {"코드 눈": "fz:review-correctness", "구조 눈": "fz:arch-lens", "계획 눈": "fz:plan-structure"}
 PEER_EYE = {"fresh": "코드 눈", "arch": "구조 눈"}   # 피어 리뷰는 `review/lead-findings.json` 의 `eyes` 에 끝난 눈을 적는다
+GATES_DOC = os.path.join(HERE, "..", "modules", "peer-review-gates.md")
 CHILD_TIMEOUT = 600
 
 
@@ -92,7 +97,7 @@ def checks(stage, w, root, session):
         syn = p("synthesized-issues.json")
         out += [("synthesized", ["check_synthesized.py", syn], ""), ("symptom", ["check_symptom_anchor.py", syn], ""),
                 ("worthy", ["check_comment_worthy.py", p("review.json")], ""), ("test-run", ["check_evidence_slots.py", w, "--test-run"], "")]
-        symbols({PEER_EYE[k]: "" for k in peer_eyes(w)})
+        symbols(peer_eyes(w))
         return out
     out.append(("evidence", ["check_evidence_slots.py", "--profile", stage, w], ""))
     if stage == "plan":
@@ -136,12 +141,13 @@ def call(argv):
 
 
 def peer_eyes(w):
-    """피어 리뷰에서 끝까지 본 새 Claude 눈 — `review/lead-findings.json` 의 `eyes` 배열(`fresh` · `arch`)."""
+    """피어 리뷰에서 끝까지 본 새 Claude 눈 {칸 이름: 실행 번호 | ""} — `review/lead-findings.json` 의 `eyes` 배열(`fresh` · `arch` · 워크플로로 띄웠으면 `fresh wf_…`)."""
     try:
         got = json.loads(text_of(os.path.join(w, "review", "lead-findings.json"))).get("eyes") or []
     except (ValueError, AttributeError):
-        return []
-    return [k for k in PEER_EYE if k in got]
+        return {}
+    said = {e.split()[0]: e for e in got if isinstance(e, str) and e.strip()}
+    return {name: (WF_RUN.findall(said[k]) or [""])[0] for k, name in PEER_EYE.items() if k in said}
 
 
 def manual_only(text, w):
@@ -170,6 +176,20 @@ def structure_eye(w):
             "--partial", str(n["물음"]), "--rejected", str(n["닫음"]), "--source", "review/self-review.md"], ""
 
 
+def gate_gap(end_args, doc=GATES_DOC):
+    """피어 리뷰의 게이트 결과가 `--gate-issues` 에 다 있는가 → 닫지 못할 사유 | ''. 요구하는 이름은 게이트 문서의 `## Gate 4.x:` 제목이다."""
+    names = re.findall(r"^## Gate (4\.[\w.-]+):", fz_readers.outside_fences(text_of(doc)), re.M)
+    if not names:
+        return "modules/peer-review-gates.md 에서 게이트 이름을 하나도 뽑지 못했다"
+    try:
+        given = run_metrics.build_parser().parse_args(["end", "--skill", SKILL["peer"], "--status", "completed", *end_args]).gate_issues
+    except SystemExit:
+        return "`--` 뒤의 인자를 읽지 못했다"
+    given = run_metrics.canonical_gates(SKILL["peer"], given or {})
+    miss = [n for n in names if n not in given]
+    return f"빠진 Gate: {' · '.join(miss)}" if miss else ""
+
+
 def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
     rcs = []
     for name, argv, why in checks(stage, w, root, session):
@@ -187,6 +207,10 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
         if not note:
             rcs.append(rc)
         out(f"CLOSE {name} rc={rc}" + (f" — {note} · 보고에 옮긴다" if note else ""))
+    if stage == "peer":   # 자식을 부르지 않는 칸 — 받은 인자만 본다
+        why = gate_gap(end_args)
+        rcs.append(2 if why else 0)
+        out(f"CLOSE gates rc={rcs[-1]}" + (f" — {why}" if why else ""))
     verdict = "unrun" if any(r not in (0, 1) for r in rcs) or not rcs else "fail" if any(rcs) else "pass"
     if verdict == "pass":
         eye, why = structure_eye(w) if stage == "review" else (None, "")
@@ -273,6 +297,8 @@ def self_test() -> int:
         case("earlier-eye-without-symbols-is-said", "앞서 띄운 같은 눈" in old(0) and "앞서 띄운 같은 눈" not in old(10), old(0))
         put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n| S1 | 구조 `a|b` | 고침 | |\n| S2 | 구조 a\\|b | 닫음 b.py:3 | |\n")
         rec = [a for a in go("review")[1] if a[0] == "adoption_record.py"]
+        put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 |\n|---|---|---|\n" + "".join(f"| {i} | major | 고침 |\n" for i in "abcd"))
+        case("structure-eye-odd-ids-say-how-many-left", structure_eye(t)[1].endswith("— a, b, c …외 1건"), structure_eye(t))
         case("structure-eye-piped-cell-counted", len(rec) == 1 and [rec[0][i] for i in (7, 9, 13)] == ["2", "1", "1"], rec)
         put("review/self-review.md", "- 구조 눈: 새 Claude\n## Lead 처분\n| id | 심각도 | 처분 | 재현 |\n|---|---|---|---|\n| arch:1 | 구조 | 고침 | |\n")
         _, seen, text = go("review")
@@ -310,9 +336,26 @@ def self_test() -> int:
         case("code-last-step-has-the-eye", [os.path.basename(x) for x in eyed] == ["step-10.md"] and any("fz:review-correctness" in a for a in two), two)
         n = [sum("--step-artifact" in a for a in s) for s in (none, two)]
         case("code-step-each · none-still-asked", n == [1, 3], n)
-        case("peer-four", len(go("peer")[1]) == 5, go("peer")[1])
+        every = [ln[8:].split(":")[0] for ln in text_of(GATES_DOC).splitlines() if ln.startswith("## Gate 4")]
+        dash = lambda names, v="-": [a for n in names for a in ("--gate-issues", f"{n}={v}")]   # noqa: E731
+        case("peer-four", len(go("peer", end_args=dash(every))[1]) == 5, go("peer", end_args=dash(every))[1])
+        got = {n: go("peer", end_args=dash([x for x in every if x != n], "0")) for n in every}
+        case("peer-missing-gate-not-closed", len(got) > 1 and all(rc == 2 and not ended(seen) and f"CLOSE gates rc=2 — 빠진 Gate: {n}\n" in text for n, (rc, seen, text) in got.items()), got)
+        rc, seen, text = go("peer", end_args=dash(every))
+        case("peer-all-dash-closes", rc == 0 and len(ended(seen)) == 1 and seen[-1][-2 * len(every):] == dash(every) and "CLOSE gates rc=0" in text, (rc, seen, text))
+        case("peer-gate-prefix-accepted", go("peer", end_args=dash([f"Gate {n}" for n in every]))[0] == 0)
+        put("no-gates.md", "# 문서\n```\n## Gate 4.4: 울타리 안\n```\n")
+        bad = io.StringIO()
+        with contextlib.redirect_stderr(bad):   # 해석기의 사용법 글
+            rc, seen, text = go("peer", end_args=[*dash(every), "--gate-issues", "4.4=x"])
+        case("peer-gates-unreadable-is-unrun", "하나도 뽑지 못했다" in gate_gap(dash(every), os.path.join(t, "no-gates.md"))
+             and rc == 2 and not ended(seen) and "CLOSE gates rc=2 — `--` 뒤의 인자" in text, (rc, text, bad.getvalue()[-200:]))
         put("review/lead-findings.json", '{"issues": [], "eyes": ["arch", "fresh", "x"]}')
-        case("peer-eyes-audited", [a[4] for a in go("peer")[1] if "--only-agent" in a] == ["fz:review-correctness", "fz:arch-lens"], go("peer")[1])
+        case("peer-eyes-audited", [a[4] for a in go("peer", end_args=dash(every))[1] if "--only-agent" in a] == ["fz:review-correctness", "fz:arch-lens"], go("peer")[1])
+        wf = "wf_" + "0" * 8 + "-" + "0" * 3
+        put("review/lead-findings.json", json.dumps({"issues": [], "eyes": ["arch", f"fresh {wf}"]}))
+        got = {a[a.index("--only-agent") + 1]: a for a in go("peer", end_args=dash(every))[1] if "--only-agent" in a}
+        case("peer-eye-workflow-run", "--direct" in got["fz:arch-lens"] and got["fz:review-correctness"][2:4] == ["--wf", wf], got)
         # 진짜 자식: 빈 작업 폴더의 code 마감은 통과가 아니고 기록을 닫지 않는다
         with tempfile.TemporaryDirectory() as e:
             lines = []

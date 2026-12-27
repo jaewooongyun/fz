@@ -55,7 +55,7 @@ metadata:
 
 ## GIT_ROOT 추출
 
-> CLAUDE.md `## Directory Structure`에서 동적 추출. 상세: modules/cross-validation.md 참조.
+> 추출 순서와 명령: `modules/cross-validation.md` § GIT_ROOT 추출
 
 ## GPT 스킬 3-Tier 디스커버리
 

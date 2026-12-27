@@ -33,7 +33,7 @@ metadata:
 > 2가지 실행 방식: 순차(기본) | 병렬 교차 검증(--deep)
 > 루프 프리미티브: ReAct (H6, Inside the Scaffold)
 
-- CLAUDE.md `## Directory Structure`의 git-root 기준으로 탐색
+- git 저장소 루트 기준으로 탐색(찾는 순서 — `modules/cross-validation.md` § GIT_ROOT 추출)
 - 프로젝트 아키텍처 구조를 이해하는 전용 탐색
 - Symbolic(Serena) + Pattern(Grep/Glob) 이중 경로
 - **코드 수정 절대 금지** (Read-Only)

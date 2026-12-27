@@ -1,7 +1,7 @@
 #!/bin/bash
 # 깊이 선택 회귀 — `modules/peer-review-tiers.md` § 깊이 선택의 명령을 뽑아 옵션 자리만 채워 실행한다(bash · zsh 둘 다).
 #   기본은 1 · `--deep` 이면 3 이다. 크기로 올리지 않는다(2026-12-24). `--explain` 뒤의 --deep 은 해설 깊이라 보지 않는다.
-#   SKILL.md 의 예시 · 칸 이름도 문서에서 뽑아 실제 도구에 넣는다 — 마감 인자(F-1081) · Lead 입력 칸(F-1091) · effort 인자(F-1250) · 규칙 원천 한계(F-1259)
+#   SKILL.md 의 예시 · 칸 이름도 문서에서 뽑아 실제 도구에 넣는다 — 마감 인자(F-1081) · Lead 입력 칸(F-1091) · effort 인자(F-1250) · 규칙 원천 한계(F-1259) · 검사 묶음(F-1381)
 #   없어진 인자(--tier · --gpt)는 알림 한 줄을 내고 --tier 2 · 3 만 깊은 실행으로 읽는다
 # usage: run.sh [--tree <플러그인 트리>] · exit 0 통과 / 1 불일치 / 2 실행 오류
 set -uo pipefail
@@ -50,7 +50,7 @@ cell "F-1250 effort 만 = 워커 effort"  "effort xhigh"                  1 n
 cell "F-1250 effort + --deep"         "effort high --deep"            3 n
 # SKILL.md 에서 뽑은 예시 · 칸 이름을 실제 도구에 넣는다 — 문서와 도구가 갈리면 여기서 걸린다
 python3 - "$TREE" "$TMP" <<'PY' || FAIL=1
-import json, pathlib, re, shlex, subprocess, sys
+import json, os, pathlib, re, shlex, subprocess, sys
 root, tmp = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 sys.path.insert(0, str(root / "scripts"))
 skill = (root / "skills/fz-peer-review/SKILL.md").read_text(encoding="utf-8")
@@ -102,6 +102,30 @@ limits = (root / "modules/project-rules.md").read_text(encoding="utf-8").split("
 say("F-1259 규칙 색인은 .coderabbit.yaml 을 읽지 않고 § 7 이 그 결정과 근거 수치를 적는다",
     x.returncode == 0 and json.loads(x.stdout)["files"] == ["CLAUDE.md"] and "글자 크기" not in x.stdout
     and "`.coderabbit.yaml` 의 경로 지침은 규칙 입력에 넣지 않는다" in limits and "지적 5건" in limits, (x.returncode, x.stdout[-200:]))
+
+
+# 검사 묶음 — 본문의 명령을 글자 그대로 돌린다. 하나라도 실패하면 전체가 실패하고, 실패한 검사의 이름과 rc 가 남는다
+def bundle(names, file, text):
+    """names 를 모두 부르는 백틱 구절 하나를, file 에 text 를 둔 작업 폴더에서 돌린다 → (rc, 출력 · 남은 파일)."""
+    cmds = [c for c in re.findall(r"`([^`\n]+)`", skill) if all(n + ".py" in c for n in names)]
+    if len(cmds) != 1:
+        return None, f"{names[0]} 묶음이 하나가 아니다({len(cmds)})"
+    work = tmp / "bundle" / str(len(list(tmp.glob("bundle/*"))))
+    work.mkdir(parents=True)
+    (work / file).write_text(text, encoding="utf-8")
+    p = subprocess.run(["bash", "-c", cmds[0].replace("{tier.txt 숫자}", "1")], env={**os.environ, "WORK_DIR": str(work)}, capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr + " ".join(sorted(f.name for f in work.iterdir()))
+
+
+got = []
+votes = "| # | Votes |\n|---|---|\n| C1 | 2/2 |"   # 대조할 merged.json 이 없다
+# 둘 다 실패(모르는 severity) · 앞만 실패 · 뒤만 실패(증상 칸 없음) · 둘 다 통과
+for sev, extra, want in (("blocker", {}, (1, 1, 2)), ("suggestion", {"matrix": votes}, (1, 2, 0)), ("minor", {}, (1, 0, 1)), ("suggestion", {}, (0, 0, 0))):
+    rc, out = bundle(("check_synthesized", "check_symptom_anchor"), "synthesized-issues.json", json.dumps({"issues": [{"id": "C1", "severity": sev}], **extra}))
+    got.append((rc, out, rc == want[0] and all(f"{n} rc={k}\n" in out for n, k in zip(("check_synthesized", "check_symptom_anchor"), want[1:]))))
+rc, out = bundle(("check_comment_worthy", "check_evidence_slots", "render_review"), "review.json", "")   # 앞에서 멈추고 렌더는 돌지 않는다
+got.append((rc, out, rc == 2 and "멈춘 검사: check_comment_worthy rc=2\n" in out and "review-report.md" not in out))
+say("bundle-failure-is-loud", all(g[2] for g in got), [g[:2] for g in got if not g[2]])
 sys.exit(1 if bad else 0)
 PY
 # GPT 를 끄려던 사람에게는 끄는 법까지 말한다 — '없어졌다' 만으로는 GPT 가 도는 것을 막지 못한다

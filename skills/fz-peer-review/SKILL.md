@@ -104,7 +104,7 @@ mkdir -p "${WORK_DIR}" && WORK_DIR="$(cd "${WORK_DIR}" && pwd)" && echo "${WORK_
 
 ```bash
 gh auth status  # 성공→gh 사용, 실패→git 폴백 (python3 "${FZ_PLUGIN_ROOT}/scripts/git_prep.py" fetch --repo "$(git rev-parse --show-toplevel)" --remote upstream + git diff)
-# --repo 는 절대 경로만 받는다(상대 경로는 exit 10) — 공유 유틸의 GIT_ROOT(실패 시 `.`)를 넘기지 않는다
+# --repo 는 절대 경로만 받는다(상대 경로는 exit 10) — 공유 유틸의 GIT_ROOT(지금 폴더에서 찾은 저장소라 리뷰 대상과 다를 수 있다)를 넘기지 않는다
 ```
 
 ### 0.5. PR 브랜치 fetch
@@ -195,6 +195,8 @@ diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변�
 2. (깊은 실행) `${WORK_DIR}/intent-context.md` — Workflow `args.intentContext` 로 바이트 그대로 넘길 글
 3. `review_brief.py check` → `evidence/brief-check.json` — exit 2 = 판정 불가(⛔ 통과 아님) · 관점 · 의도 글을 고치면 다시 돈다
 4. `review_brief.py recent` → `review_brief.py snapshot` → `target-ref/` — exit 2 = 얕은 이력 · git 실패(0건이 아니다)
+
+⛔ 3 · 4 를 도는 실행은 아래 근거 슬롯 검사까지 한 Bash 로 부른다(인자는 `modules/evidence-collection.md` § h 브리프 절차). 앞이 실패하면 뒤는 돌지 않고, 멈춘 검사의 이름과 rc 를 찍는다: `s=brief_check && review_brief.py check … && s=brief_recent && review_brief.py recent … && s=brief_snapshot && review_brief.py snapshot … && s=check_evidence_slots && check_evidence_slots.py "${WORK_DIR}" --tier {5.5 에서 정한 숫자} || { r=$?; echo "멈춘 검사: $s rc=$r"; (exit $r); }`
 
 ⛔ **근거 슬롯 검사** — tier.txt 를 쓴 뒤, Analyze · GPT 독립 패스를 띄우기 **전에** 한 번 부른다. `--tier` 는 방금 정한 값을 적는다(재개 실행의 옛 tier.txt 를 믿지 않는다):
 ```bash
@@ -323,8 +325,22 @@ dedup 키는 `modules/peer-review-gates.md` § MergeContract § 3, 투표 산식
 
 ### 4.4-4.10. Verification Gates
 
-> 참조: `modules/peer-review-gates.md` — Factual Claim (4.4) + Line (4.5) + Compiler (4.6) + Behavior (4.7) + **증상 관측 (4.7-S)** + Deleted Logic (4.7-A) + RxSwift Error Path (4.8) + **Call-site & Convention (4.9)** + Implication Falsification (4.10) 게이트 전문
->
+⛔ 게이트마다 아래 조건을 보고, 조건이 맞은 게이트를 돌리기 직전에 `modules/peer-review-gates.md` 에서 그 절만(제목 줄부터 다음 `## ` 앞까지) Read 로 연다. 맞지 않은 게이트의 절은 열지 않는다. 조건의 정본은 그 절이고 아래는 고르기 위한 요지다.
+
+| 조건 | 여는 절 제목 |
+|---|---|
+| Major 이상 INCLUDE 이슈 | `Gate 4.4: Factual Claim Verification` 과 `Gate 4.10: Implication Falsification` |
+| API 이름 바꾸기 · 패턴 변환 · 타입 치환이 든 리팩토링 PR | `Gate 4.4-A: Mapping Fidelity Gate` |
+| 리포트만이면 Major 이상, `--post` 면 게시할 코멘트 전부 | `Gate 4.5: Line Verification` |
+| 컴파일러가 판정하는 주장(경고 · Sendable · 격리)이 있거나 perspective 가 concurrency · sendable 인 이슈 | `Gate 4.6: Compiler-Verifiable Claim Gate` |
+| diff 에 class init · willSet/didSet 변경이 있거나 DI · init · optional 이슈가 있음 | `Gate 4.6.5: Inheritance Chain Impact Gate` |
+| guard 누락이나 '발생할 수 있다' 류의 주장, 그리고 minor 이상 이슈의 증상 관측(4.7-S) | `Gate 4.7: Behavior-Verifiable Claim Gate` |
+| regression 이슈이거나 모듈화 · 리팩토링 PR | `Gate 4.7-A: Deleted Logic Migration Check` |
+| 스트림 종료 · onError · 에러 전파 주장 | `Gate 4.8: Reactive Error Path Gate` |
+| init · DI · API 설계 이슈가 있거나 `evidence-convention.md` 에 행이 있음 | `Gate 4.9: Call-site & Convention Verification` |
+
+마감은 열 게이트의 결과를 모두 받는다. 돌지 않은 게이트는 `-` 로 적는다. 게이트가 끝나면 같은 문서의 § Session-added Assets Application 과 § Checkpoint 를 연다.
+
 > 게이트 실행 전: `synthesized-issues-partial.json` 중간 저장 필수 (compact 방지)
 
 ### 5. ⛔ CHECKPOINT — 산출물 저장 (Compact Recovery)
@@ -335,6 +351,8 @@ dedup 키는 `modules/peer-review-gates.md` § MergeContract § 3, 투표 산식
 ${WORK_DIR}/synthesized-issues.json  — 병합된 이슈 (Dedup+투표+검증 라인 — 투표 산식은 modules/peer-review-gates.md § MergeContract § 9) · Confidence Matrix 를 만들었으면 최상위 matrix(마크다운 문자열)를 함께 싣는다 — dict 모양 {issues, matrix}
 ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리 포인트
 ```
+
+⛔ 아래 두 검사는 한 Bash 로 부른다. 둘 다 돌고, 이름과 rc 를 찍고, 하나라도 실패하면 전체가 실패한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_synthesized.py" "${WORK_DIR}/synthesized-issues.json"; a=$?; echo "check_synthesized rc=$a"; python3 "${FZ_PLUGIN_ROOT}/scripts/check_symptom_anchor.py" "${WORK_DIR}/synthesized-issues.json"; b=$?; echo "check_symptom_anchor rc=$b"; [ "$a$b" = 00 ]`
 
 ⛔ **저장 직후 계약 검사** (F-530 — 생산자 두 모양 · 0건 완결 증거): `python3 "${FZ_PLUGIN_ROOT}/scripts/check_synthesized.py" "${WORK_DIR}/synthesized-issues.json"` → exit 1(별칭 충돌 · id 없음 · 모르는 severity · Votes 2/2 인데 `merged.json` 귀속은 한쪽)이면 고쳐 다시 저장한다. exit 2 는 통과가 아니다 — 0건이면 병합본의 `inputs`(다른 눈 완료 · 입력 0 · 근거 대조)와 `summary`(후보 0→0)가 있어야 한다. 후보를 손으로 뺀 0건은 0건이 아니라 Curate 의 `excluded` 처분 대상이다.
 
@@ -370,6 +388,8 @@ ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리 포인트
 
 ## Step: Deliver (전달)
 
+⛔ 카드 검사 · 테스트 실행 검사 · 렌더는 한 Bash 로 부른다. 앞이 실패하면 뒤는 돌지 않고, 멈춘 검사의 이름과 rc 를 찍는다: `s=check_comment_worthy && python3 "${FZ_PLUGIN_ROOT}/scripts/check_comment_worthy.py" "${WORK_DIR}/review.json" && s=check_evidence_slots && python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --test-run --tier {tier.txt 숫자} && s=render_review && python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review "${WORK_DIR}/review.json" --diff "${WORK_DIR}/diff.patch" --out-dir "${WORK_DIR}" --require-curation || { r=$?; echo "멈춘 검사: $s rc=$r"; (exit $r); }` 이 꼴은 기본 경로다. `--no-curate` 면 카드 검사와 `--require-curation` 을 빼고, `--no-render` 면 렌더와 카드 검사를 뺀다. 게시 직전 렌더에는 아래의 `--head-sha` 를, 프로젝트 응답 언어가 한국어면 `--lang ko` 를 붙인다.
+
 ⛔ 렌더 · 게시 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --test-run --tier {tier.txt 숫자}` 가 exit 0 이어야 한다 — PR 이 더한 · 고친 테스트(`risk.json` `pr_tests`)를 돌린 결과 `review.json` `testRun` 또는 skipped `- test-run: <사유>` (F-580 · 절차 `modules/peer-review-tiers.md`)
 
 ### Comment Style Guide (PR 코멘트 톤)
@@ -384,7 +404,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 
 #### ⛔ CHECKPOINT — 문서 출력 (Deliver 완료 전 반드시 저장)
 
-> **⛔ 대화 출력 전에 반드시 Write 도구로 아래 파일들을 저장하세요. 저장 완료 후 사용자에게 경로를 안내합니다.** ⛔ 쓰기 경로는 **항상 절대경로**다 — cwd 는 도구 호출 사이에 리셋되므로 상대경로는 그때의 cwd(팀 레포·PR 워크트리)에 착지한다. ⛔ **종료 전** 리뷰에 쓴 레포와 PR 워크트리 각각에 `python3 "${FZ_PLUGIN_ROOT}/scripts/git_prep.py" status --repo <절대경로>` 를 1회 실행한다(`git status --porcelain` 의 출력과 종료 코드를 그대로 낸다) — 경로는 `git rev-parse --show-toplevel` 로 얻은 절대값이어야 하고, ⛔ **이 검사에는** `${GIT_ROOT}` 를 쓰지 않는다(공유 유틸은 추출 실패 시 `.` 로 떨어져 검사 자체가 cwd 의존이 된다). `??` 에 `review-report.md`·`pr-comments.md`·`*-result.json` 이 보이면 산출물 오착지다. ⛔ 출력이 비어도 **exit code 를 본다** — `fatal: not a git repository` 는 clean 이 아니라 측정 실패다(`modules/cross-validation.md` § Negative-Result Gate).
+> **⛔ 대화 출력 전에 반드시 Write 도구로 아래 파일들을 저장하세요. 저장 완료 후 사용자에게 경로를 안내합니다.** ⛔ 쓰기 경로는 **항상 절대경로**다 — cwd 는 도구 호출 사이에 리셋되므로 상대경로는 그때의 cwd(팀 레포·PR 워크트리)에 착지한다. ⛔ **종료 전** 리뷰에 쓴 레포와 PR 워크트리 각각에 `python3 "${FZ_PLUGIN_ROOT}/scripts/git_prep.py" status --repo <절대경로>` 를 1회 실행한다(`git status --porcelain` 의 출력과 종료 코드를 그대로 낸다) — 경로는 `git rev-parse --show-toplevel` 로 얻은 절대값이어야 하고, ⛔ **이 검사에는** `${GIT_ROOT}` 를 쓰지 않는다(공유 유틸은 지금 폴더에서 저장소를 찾으므로 검사 자체가 cwd 의존이 된다). `??` 에 `review-report.md`·`pr-comments.md`·`*-result.json` 이 보이면 산출물 오착지다. ⛔ 출력이 비어도 **exit code 를 본다** — `fatal: not a git repository` 는 clean 이 아니라 측정 실패다(`modules/cross-validation.md` § Negative-Result Gate).
 > ```
 > 📁 산출물 저장: ${WORK_DIR}/
 >    ├── review-report.md
@@ -441,4 +461,4 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 `gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff 가 커도 크기로 묻지 않는다 — 열지 못한 파일은 줄 수와 상관없이 review.json `fileDispositions` 에 `skipped` 와 사유로 남긴다(`modules/peer-review-curate.md` § 4 · 리포트가 '열지 못한 파일' 로 그린다).
 
 ## Completion → Next
-`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues 4.4=1 --gate-issues 4.5=0 --gate-issues 4.6=-`(플래그를 Gate 마다 반복한다) 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).
+`--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues 4.4=1 --gate-issues 4.4-A=- --gate-issues 4.5=0 --gate-issues 4.6=- --gate-issues 4.6.5=- --gate-issues 4.7=0 --gate-issues 4.7-A=- --gate-issues 4.8=- --gate-issues 4.9=0 --gate-issues 4.10=0`(플래그를 Gate 마다 반복한다) 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

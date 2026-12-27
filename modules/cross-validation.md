@@ -58,7 +58,7 @@
 | planning 생산 (패턴 변환) | transformation spec | code-transform-validation.md Spec 작성 + Context7 확인 | 패턴 변환 시 |
 | code-changes 생산 (패턴 변환) | behavioral equivalence | Spec 대비 구현 대조 (스레드/에러/추상화) | Spec 있을 때 |
 | review 포함 (패턴 변환) | transformation equivalence (4-K) | Spec 대비 diff 대조 | Spec 있을 때 |
-| planning 생산 (Spec v3.8) | spec-verify | GPT가 Spec의 기술적 정확성 검증 (스레드 모델, 파라미터 의미론, Default-Deny) | GPT 켬이면 필수(`gpt-strategy.md` § 단계 실행 판정) |
+| planning 생산 (Spec v3.8) | 계획 검증에 포함(kind `verify` · 독립 플랜 뒤면 `verify-cross`) | GPT 계획 검증의 architect 역할이 Spec 의 기술적 정확성(스레드 모델, 파라미터 의미론, Default-Deny)을 함께 본다 — 따로 부르는 kind 는 없다 | GPT 켬이면 필수(`gpt-strategy.md` § 단계 실행 판정) |
 | cross-model 불일치 감지 | confident-error | Claude vs GPT 판정 불일치 → 교훈 기록 + 상세 분석 (uncertainty-verification.md) | 자동 |
 | code/review (Spec v3.8) | default-deny enforcement | Spec 기술적 주장에 [verified] 없으면 fail-closed | spec-version 3.8 |
 | 외부 피드백 수신 시 | external-feedback-verify | Read(시그니처) + 기존 패턴 대조 → valid/invalid 판정 | 늘 |
@@ -76,7 +76,7 @@
 [코드 생산 스텝] → build → conformance (시그니처 변경 시) → enforcement (리팩토링 시) → consumer quality (모듈화 시) → implication-scan (제거/리팩토링 시) → 다른 눈(이어지는 fz-review 또는 이 스텝의 끝) → [다음 스텝]
 
 예시 (fix-ship):
-  /fz-fix → build → 다른 눈(fz-fix Step 4) → /fz-commit → /fz-pr
+  /fz-fix → build → /fz-review(다른 눈은 여기서 한 번) → /fz-commit (요청에 PR 이 있으면 → /fz-pr)
 
 예시 (code-to-review · 리팩토링):
   /fz-code → build → enforcement → /fz-review(다른 눈은 여기서 한 번)
@@ -247,10 +247,14 @@ Phase 4(User Confirmation)에서 검증 게이트도 함께 표시.
 
 ### GIT_ROOT 추출
 
+찾는 순서: CLAUDE.md 의 `GIT_ROOT` 줄(어느 절에 있든 · 그 폴더가 저장소일 때) → 지금 폴더의 저장소 → 사용자에게 묻는다. 줄이 먼저인 까닭은 바깥 저장소 안에서 CLAUDE.md 가 다른 하위 저장소를 적은 구조가 있어서다.
+
 ```bash
-GIT_ROOT_REL=$(grep -A 5 "^## Directory Structure" CLAUDE.md 2>/dev/null | \
-  grep -i "git.root" | awk -F: '{print $2}' | xargs)
-GIT_ROOT="${GIT_ROOT_REL:-.}"
+GIT_ROOT=""
+GIT_ROOT_REL=$(sed -nE 's/^[-* ]*GIT_ROOT[* ]*:[* `]*([^` (][^` ]*).*/\1/p' CLAUDE.md 2>/dev/null | sed -n 1p)
+[ -n "$GIT_ROOT_REL" ] && GIT_ROOT=$(git -C "$GIT_ROOT_REL" rev-parse --show-toplevel 2>/dev/null)
+[ -n "$GIT_ROOT" ] || GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+[ -n "$GIT_ROOT" ] || echo "GIT_ROOT 를 찾지 못했다 — 저장소 경로를 사용자에게 묻는다" >&2
 ```
 
 ### 역할 스킬 경로 — 3-Tier 디스커버리 (`scripts/gpt_kinds.py skill-path`)
@@ -359,15 +363,15 @@ code-changes 후 → build → [implication-scan] → gpt check
 
 ### 외부 memory 경로 정책 (단일 변수)
 
-`memory/feedback_*.md` 류 외부 아티팩트 참조 시 `${CLAUDE_PROJECT_DIR}/memory/...` 변수형 절대 경로만 허용. glob (`*`) 사용 금지.
+`memory/feedback_*.md` 류 외부 아티팩트 참조 시 `~/.claude/projects/{project}/memory/...` 변수형 절대 경로만 허용. glob (`*`) 사용 금지.
 
 ```
-✅ ${CLAUDE_PROJECT_DIR}/memory/<교훈>.md
+✅ ~/.claude/projects/{project}/memory/<교훈>.md
 ❌ ~/.claude/projects/*/memory/feedback_*.md  (glob 사용)
 ❌ memory/<교훈>.md  (상대 경로)
 ```
 
-참조: `${CLAUDE_PROJECT_DIR}/memory/<교훈>.md` (Follow-up 재감사 교훈)
+참조: `~/.claude/projects/{project}/memory/<교훈>.md` (Follow-up 재감사 교훈)
 
 ---
 
@@ -501,7 +505,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 ## Negative-Result Gate (0건·부재 주장의 도구 유효성)
 
 > ⛔ `system-reminders.md` T8 이 넘긴 수신처다 — Coverage Gate 는 **범위**(N개 중 M개)를, 이 Gate 는 **도구 유효성**을 본다.
-> 근거: 한 세션 12건 중 *0건 자체를 의심해* 잡은 것은 **0건** — 전부 외부 지적 · 재측정 · 도구 오류로 드러났다(`guides/harness-engineering.md` H1 자문 NO).
+> 근거: 한 세션 12건 중 *0건 자체를 의심해* 잡은 것은 **0건** — 전부 외부 지적 · 재측정 · 도구 오류로 드러났다(`guides/prompt-optimization.md` § 원칙 H1 자문 NO).
 
 **발동**: "0건" · "부재" · "전부" · "~뿐" · 전후 · 두 판 비교의 "같다 · 차 0" 을 **산출물의 결론**으로 쓸 때(같음도 차이의 부재 주장이다 — 양성 대조는 그 무대에서 두 후보가 다른 값을 낼 수 있음을 보이는 것이다).
 ⛔ **면제**: 탐색 중 중간 grep. (범위를 좁히지 않으면 모든 grep에 붙어 IFScale 과부하가 된다 — Coverage Gate의 "산출물 기준" 트리거 규약과 동형)

@@ -53,7 +53,7 @@ Synthesize 단계에서 실행하는 검증 게이트.
 
    | 주장 유형 | 예시 | 검증 방법 |
    |----------|------|----------|
-   | Existence | "파일 X에 심볼 Y가 잔존" | git grep {Y} pr-{PR} -- '*.swift' '*.m' |
+   | Existence | "파일 X에 심볼 Y가 잔존" | git grep -nF {Y} pr-{PR} |
    | Source | "이 값이 서버에서 온다" | git show pr-{PR}:{file} → 값 생성 site 확인 |
    | Behavior | "새 코드에서 W 동작이 누락" | git show pr-{PR}:{file} + base:{file} → 비교 |
    | Origin | "이것은 regression이다" | git show base:{file} → old 코드에 동일 패턴? |
@@ -61,9 +61,9 @@ Synthesize 단계에서 실행하는 검증 게이트.
 2. 주장 유형별 기계적 검증 (Orchestrator가 Bash로 직접 실행):
 
    Existence Claim:
-     git grep {symbol} pr-{PR} -- '*.swift' '*.m' '*.h'
-     → 0건: 주장 반증 → EXCLUDE
+     git grep -nF {symbol} pr-{PR} (확장자로 거르지 않는다)
      → 1건+: 주장 확인 → INCLUDE 유지
+     → 0건: 그 파일에 확실히 있는 낱말을 같은 명령으로 한 번 찾는다. 그것도 0건이면 명령이 틀린 것이라 판정하지 않는다. 잡히면 주장 반증 → EXCLUDE
 
    Source Claim:
      git show pr-{PR}:{file} | grep -A5 '{context}'
@@ -168,9 +168,11 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 **처리 절차**:
 ```
 1. INCLUDE 이슈 중 Compiler-Verifiable 이슈 식별
-2. swiftc -strict-concurrency=complete -swift-version 5 minimal_repro.swift 실행
+2. xcrun --sdk iphonesimulator swiftc -emit-sil -o /dev/null -strict-concurrency=complete -swift-version 5 -target arm64-apple-ios{최소 버전}-simulator minimal_repro.swift 실행
    - minimal_repro: git show pr-{PR}:{FILE}에서 해당 함수/클로저 추출
-   - swiftc 경로: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc
+   - 화면 프레임워크를 쓰지 않는 조각은 xcrun swiftc -emit-sil … 로 충분하다(--sdk · -target 만 뺀 같은 인자)
+   - 조각 자체가 컴파일되지 않는 오류(no such module · 심볼 없음 · 타입 오류)나 주장과 다른 error 가 하나라도 있으면 경고 판정이 아니라 검증 불가로 둔다 — 컴파일러가 앞 단계에서 멈춰 뒤 단계의 경고를 내지 않는다 · -typecheck 는 sending 경고를 내지 않는다
+   - 주장한 동시성 진단이 error 로 나왔으면 아래의 경고가 나온 것으로 센다 — Swift 6 모드는 같은 진단을 error 로 내고, 격리 위반은 Swift 5 모드에서도 대개 error 다
 3. 결과 해석:
    ├─ "경고 발생한다" 주장 + 실제 경고 없음 → EXCLUDE (이슈 DROP)
    ├─ "경고 발생한다" 주장 + 실제 경고 있음 → INCLUDE 유지

@@ -104,7 +104,7 @@ diff에서 아래 패턴 감지 시 producer site 수집:
 diff에서 삭제된 파일/심볼 목록 추출. 각 심볼에 대해:
 
 ```bash
-git grep {symbol} pr-${PR_NUMBER} -- '*.swift' '*.m' '*.h'
+git grep -nF {symbol} pr-${PR_NUMBER}
 ```
 
 형식:
@@ -155,7 +155,7 @@ Orchestrator가 사전에 제공해야 한다.
    - `activate_project` 의 `session` 값은 `initial_instructions` 결과에서 받는다 — v2.0.0 부터 Serena 가 세션을 직접 관리해 이 값 없이는 활성화를 거부한다
    - 신뢰하지 않은 프로젝트에서는 심볼릭 링크로 들어온 파일을 보지 않는다(v2.0.0) — 링크된 소스의 결과가 0건이면 "참조 없음" 으로 읽기 전에 신뢰 설정(`trusted_project_path_patterns`)부터 확인한다
 1. diff에서 신규/변경 init · protocol 요구사항 식별 (함수 시그니처 추출)
-2. **호출** = `find_referencing_symbols` ∪ `git grep "TypeName(" pr-{PR} -- '*.swift'` → 호출자 파일:라인 · 대상이 프로퍼티면 `<prop> *=` 직접 대입도 세고 함수 호출 집합과의 차집합(대입으로만 바뀌는 자리)을 적는다(F-197)
+2. **호출** = `find_referencing_symbols` ∪ `git grep -nF "TypeName(" pr-{PR}` → 호출자 파일:라인 · 대상이 프로퍼티면 `<prop> *=` 직접 대입도 세고 함수 호출 집합과의 차집합(대입으로만 바뀌는 자리)을 적는다(F-197)
 3. **구현** = `find_implementations` ∪ `git grep` 전수 — 프로토콜 메서드 · 오버라이드의 conformance 구현. 하위 클래스(`: Base` · override init)는 `super.init` 에 새 파라미터를 넘기는지도 적는다. `find_referencing_symbols` 는 호출 지점만 주고 구현은 주지 않는다(F-535). 해당 없으면 `해당 없음 — <사유>`
 4. 각 호출자의 해당 라인 ±5줄 추출 (default param이 있으면 호출자의 default 값도 포함)
 5. 호출자가 참조하는 concrete 타입 목록 추출
@@ -184,7 +184,7 @@ PR의 핵심 패턴과 **같은 패턴의 다른 모듈** 코드를 수집한다
 
 수집:
 1. PR의 핵심 아키텍처 패턴 식별 (max 3)
-2. 각 패턴에 대해 `git grep <pattern> ${BASE_REF} -- '*.swift'` → 같은 프로젝트의 다른 모듈에서 동일 패턴 2-3개 수집 (⛔ PR head 가 아니라 **base** 다 — PR 이 바꾼 파일이 표본에 들어가면 PR 이 자기 관례의 증거가 된다. `${BASE_REF}` 는 Gather 가 해석한 base 이고 `upstream/` 접두를 고정하지 않는다)
+2. 각 패턴에 대해 `git grep <pattern> ${BASE_REF} -- '*.{이 PR 이 바꾼 파일의 확장자}'`(확장자가 여럿이면 하나씩 더 적는다) → 같은 프로젝트의 다른 모듈에서 동일 패턴 2-3개 수집 (⛔ PR head 가 아니라 **base** 다 — PR 이 바꾼 파일이 표본에 들어가면 PR 이 자기 관례의 증거가 된다. `${BASE_REF}` 는 Gather 가 해석한 base 이고 `upstream/` 접두를 고정하지 않는다)
 3. 패턴 일관성 판정:
    - 3+ 모듈이 동일 → "Convention" (에이전트에 전달)
    - 1-2 모듈만 → "Minority"
