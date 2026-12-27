@@ -152,10 +152,9 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
 
 ### 절차
 
-1. **역의존성 확인**:
-   - `Grep("fz-{name}", "skills/")` → 참조하는 스킬
-   - `Grep("fz-{name}", "modules/")` → 참조하는 모듈
-   - `Grep("fz-{name}", "agents/")` → 참조하는 에이전트
+1. **역의존성 확인**: 플러그인 루트 전체에서 한 번 찾는다
+   - `Grep("fz-{name}", "./")` → 참조하는 파일 목록. skills · modules · agents 밖에서는 scripts · tests · workflows · guides · templates · gpt-skills · README 를 놓치기 쉽다
+   - 지난 릴리즈 노트(`docs/releases/`)와 `CHANGELOG.md` 의 언급은 이력이라 뺀다
 
 2. **영향 보고**:
    ```markdown
@@ -172,7 +171,7 @@ Gate 통과 후 실측 트리거율 기반 description 최적화를 제안한다
 
 4. **삭제 실행**: 디렉토리 전체 삭제
 
-5. **후처리**: pipelines.md, skill-template.md 토큰 레지스트리 정리 안내
+5. **후처리**: pipelines.md, skill-template.md 토큰 레지스트리, `modules/intent-registry.md` 의 스킬 행 정리 안내
 
 ---
 
@@ -294,7 +293,7 @@ BAD (역의존성 미확인 삭제):
 
 GOOD (역의존성 분석 후 삭제):
 /fz-skill delete fz-old
-Phase 1: Grep("fz-old") → skills/, modules/, agents/ 역참조 확인
+Phase 1: Grep("fz-old", "./") → 플러그인 루트 전체의 역참조 확인 (지난 릴리즈 노트 · CHANGELOG 는 뺀다)
 Phase 2: 영향 보고 + 사용자 확인 → 삭제 + 후처리 안내
 ```
 

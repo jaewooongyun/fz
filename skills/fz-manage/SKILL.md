@@ -85,7 +85,7 @@ build.md, governance.md, gates.md, ...
 
 1. `Read("skills/fz-{name}/SKILL.md")` → YAML frontmatter + 본문
 2. YAML에서 `allowed-tools`, `metadata.provides`, `metadata.needs`, `metadata.intent-triggers` 추출
-2b. **실효 모델은 YAML이 아니라 스크립트에서 읽는다** — `Grep("agentType: 'fz:", "workflows/{skill}-*.js")` → `model`/`effort` 인자 표시. ⛔ frontmatter 에 `model-strategy` 를 적지 않는다(런타임 효과 0). 정본: `modules/governance.md` § Truth-of-Source
+2b. **실효 모델은 YAML이 아니라 스크립트에서 읽는다** — `Grep("agentType: 'fz:", "workflows/")` → `model`/`effort` 인자 표시. ⛔ frontmatter 에 `model-strategy` 를 적지 않는다(런타임 효과 0). 정본: `modules/governance.md` § Truth-of-Source
 3. `Grep("fz-{name}", "skills/")` → 역참조 (이 스킬을 참조하는 다른 스킬)
 4. 파일 크기 (줄 수) 계산
 
@@ -101,7 +101,7 @@ build.md, governance.md, gates.md, ...
 | provides | planning, architecture-analysis |
 | needs | none |
 | intent-triggers | 계획, 설계, 아키텍처, 요구사항 |
-| 모델 전략 | Main: opus / Verifier: sonnet |
+| 모델 전략 | 부르는 워크플로의 콜마다 model · effort (없으면 `워크플로 없음`) |
 | 역참조 | fz-manage, fz-code |
 ```
 
@@ -287,7 +287,7 @@ Lead가 보고에 추가할 것:
 
 ### 5-Step 절차
 
-> 표기 규약: `<FZ_ROOT>` = fz-plugin 루트 (예: `claude plugin path fz` 결과). `<MEMORY_DIR>` = 메모리 파일 디렉토리. 사용자가 본인 설치 경로로 치환.
+> 표기 규약: `<FZ_ROOT>` = fz-plugin 루트 (`scripts/resolve-plugin-root.sh` 로 정한다). `<MEMORY_DIR>` = 메모리 파일 디렉토리. 사용자가 본인 설치 경로로 치환.
 
 #### Step 1: Memory Parser (D+2 component)
 

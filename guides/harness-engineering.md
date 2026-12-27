@@ -380,8 +380,10 @@ Layer 4: Optimization — 토큰 예산에 맞춰 압축/선택
 
 **에스컬레이션 래더 상세** (fz 의 `modules/execution-modes.md` 래더 · Workflow 실패는 `guides/skill-authoring.md` §12):
 
+아래는 하네스를 설계할 때 쓰는 일반형이다. fz 의 횟수와 단계는 정본을 따른다.
+
 ```
-Level 1: 동일 전략으로 재시도 (최대 2회)
+Level 1: 동일 전략으로 재시도
 Level 2: 전략 변경 (다른 도구, 다른 접근)
 Level 3: 범위 축소 (부분 구현, 단순화)
 Level 4: 계획 재수립 (원인 분석 → 새 계획)

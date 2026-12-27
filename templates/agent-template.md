@@ -14,7 +14,6 @@ model: sonnet                          # sonnet|opus|inherit
 # 실제 모델은 부르는 쪽이 정한다 — Workflow `opts.model` · 직접 띄울 때는 호출 인자(modules/native-agents.md)
 tools: Read, Grep, Glob, Bash         # 도구 제한 — fz 에이전트는 이 줄을 늘 둔다(도구가 없으면 빈 `tools:`)
 # permissionMode: 필드를 넣지 않는다 — 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다(guides/agent-team-guide.md §8.5)
-maxTurns: 15                           # 합리적인 턴 제한
 # memory: 필드를 넣지 않는다 — Read/Write/Edit 가 자동 부여돼 Workflow 에이전트의 '쓰기 없음' 계약과 충돌하고
 #   세션 간 기록이 A/B 입력을 오염시킨다(guides/agent-team-guide.md §8.1)
 skills:                                # 사전 로드 스킬
@@ -32,7 +31,7 @@ skills:                                # 사전 로드 스킬
 | `model` | Yes | 표기용 기본값 `sonnet`. 실제 모델은 부르는 쪽이 정한다 |
 | `tools` | Yes (fz) | 허용 도구 목록. 생략하면 부모 컨텍스트 상속이지만 fz 에이전트는 줄을 늘 둔다(도구가 없으면 빈 `tools:`) — 종료 훅 훑기가 이 줄로 심볼 도구 보유를 가르고, 줄이 없는 정의는 재발 방지 lint `symbol-tools-block` 이 잡는다 |
 | `permissionMode` | ⛔ 넣지 않음 | 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다. 권한 방어는 `tools` 허용 목록이 맡는다(guides/agent-team-guide.md §8.5) |
-| `maxTurns` | No | 최대 턴 수. 10-20 권장 |
+| `maxTurns` | 두지 않음 | fz 에이전트는 이 칸을 쓰지 않는다 — 턴 상한은 부르는 쪽이 정한다 |
 | `memory` | ⛔ 넣지 않음 | Read/Write/Edit 가 자동 부여돼 Workflow '쓰기 없음' 계약과 충돌하고 A/B 입력을 오염시킨다(guides/agent-team-guide.md §8.1 · lint #N13) |
 | `skills` | No | 자동 로드할 스킬 목록 |
 | `hooks` | ⛔ 넣지 않음 | 플러그인 에이전트는 이 필드를 지원하지 않아 불러올 때 무시된다. fz 본체가 스스로 등록하는 훅은 `hooks/hooks.json` 의 종료 훅 하나뿐이다(`gate_stop_hook.py --audit-only` — 막지 않는다 · guides/agent-team-guide.md §8.3) |
@@ -44,6 +43,8 @@ frontmatter 아래에 마크다운으로 시스템 프롬프트를 작성합니�
 
 ```markdown
 You are a {role} for {domain/project}.
+
+⛔ advisor 도 호출하지 않는다 — advisor 는 Lead 세션만 부른다. 확신이 없으면 최종 보고에 그렇게 적는다.
 
 ## 작업 디렉토리
 프로젝트 루트: `/path/to/project`
@@ -126,8 +127,8 @@ GOOD: "코드 눈 — 만들지 않은 쪽에서 변경을 요구 원문과 대�
 
 | Pattern | tools 값 | Use case |
 |---------|----------|----------|
-| Read-only | `Read, Grep, Glob` | search-symbolic, review-quality |
-| Symbol reader | `Read, Grep, Glob` + Serena **읽기** 도구 | review-correctness, plan-structure |
+| Read-only | `Read, Grep, Glob` | search-pattern |
+| Symbol reader | `Read, Grep, Glob` + Serena **읽기** 도구 | review-correctness, plan-structure, search-symbolic, review-quality |
 | Pattern-restricted | `Bash(xcodebuild *)` | 특정 명령만 허용 |
 
 ⛔ **에이전트에 쓰기 도구를 주지 않는다**. 파일은 Lead 가 고친다 — 워커는 디스크에 닿을 필요가 없다. 근거: `guides/harness-engineering.md` "에이전트가 시도할 수 없는 것은 실패할 수 없다 — 런타임 체크가 아닌 스키마 수준 필터링" + "capability ≠ authorization".

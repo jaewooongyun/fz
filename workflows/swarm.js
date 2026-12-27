@@ -42,7 +42,7 @@
 
 export const meta = {
   name: 'swarm',
-  description: 'fz-review · fz-peer-review · fz-modernize 내부 공용 조각 검사 — 스킬이 조각 목록을 준비해 부른다. 직접 실행하지 않는다',
+  description: 'fz-peer-review · fz-modernize 내부 공용 조각 검사 — 스킬이 조각 목록을 준비해 부른다. 직접 실행하지 않는다',
 }
 
 const STATUSES = ['PASS', 'ISSUES', 'BLOCKED']

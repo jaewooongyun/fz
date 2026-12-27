@@ -85,7 +85,7 @@ fi
 > 스크립트 경로: 스킬 주입 헤더 `Base directory for this skill: <경로>` 의 그 경로가 이 스킬의 디렉토리다.
 > 아래 명령의 `{SKILL_DIR}` 자리에 그 절대경로를 **글자 그대로** 적어 `bash "{SKILL_DIR}"/scripts/verify-rebase.sh <부명령> …` 꼴로 쓴다 — 셸 변수가 아니다(Bash 호출마다 셸이 새로 떠 값이 이어지지 않는다). Step 0 에서 정한 `${BASE}` · `${LTB}` · `${TRACK}` · `${PUSH_REMOTE}` 자리도 그 값을 그대로 적는다. 따옴표를 `/scripts` 앞에서 닫아야 명령 글자에 `/scripts/verify-rebase.sh ` 가 남아 사전 승인 패턴에 맞는다.
 > ⛔ 헤더가 없으면 추측하지 않는다 — 사용자에게 설치 경로를 묻는다. 잘못된 경로로 진행하면 게이트 없는 리베이스가 된다.
-> 흔한 두 곳: `~/.claude/skills/fz-rebase/scripts/` (스킬 단독 설치) · `$(claude plugin path fz)/skills/fz-rebase/scripts/` (플러그인 경유).
+> 흔한 두 곳: `~/.claude/skills/fz-rebase/scripts/` (스킬 단독 설치) · 스킬 헤더의 base directory 아래 `scripts/` (플러그인 경유).
 
 ---
 

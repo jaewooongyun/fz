@@ -170,7 +170,7 @@ metadata:
 ```
 예시 1 — review: BAD gpt "LGTM" 자체판단없이 approved / GOOD gpt 3 issues + Claude 독립 1 = 4 issues + verdict
 예시 2 — verify: BAD gpt "승인" → 단일모델 Phase 2 통과 / GOOD gpt 가 계획 본문을 Q1~Q8 로 대조 → issues · verdict 기록(계획 없이 자기 계획을 세우는 것은 independent-plan)
-예시 3 — validate: BAD Rate 85% 수치만 보고 pass (regressed 놓침) / GOOD 이슈마다 해결 상태 → regressed 0 + Rate 80+ 동시
+예시 3 — validate: BAD Rate 85% 수치만 보고 pass (regressed 놓침) / GOOD 이슈마다 해결 상태를 적고, 남은 지적(unresolved · partially_resolved · regressed)이 0 이면 통과한다. 비율은 기록일 뿐이다
 ```
 
 서브커맨드: 리뷰→`gpt-call.sh review`(래퍼 review 모드), 검증→`gpt-call.sh verify`(exec · 스키마는 kind 가 정한다), 심화→`gpt-call.sh final-deep --session-file`. Schema version: `--schema …gpt_review_schema.json` 출력은 `"1.1"` 만 통과한다(다른 값·`scope_disposition` null 은 validate-gpt-output 이 거부 → exit 14) → `scope_disposition` read. `schemaVersion` 미존재면 Lead가 `modules/scope-challenge.md` 수동 실행 (`jq '.schemaVersion // empty'`).

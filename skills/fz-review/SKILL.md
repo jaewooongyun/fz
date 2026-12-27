@@ -86,20 +86,20 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 1. ⛔ `plan-final.md` 에 RTM 이 있으면(`modules/rtm.md`) Req-ID 가 모두 implemented 인지 센다 — pending 이 남으면 `requirements_gap`
 2. 요구를 목록으로 적는다(세션 요청 · 계획 · 커밋 메시지). `self-review.md` 의 `## 요구 부합` 표 `| 요구 | 구현 | 확인 |` 다. 요구가 대상을 갈래로 나눴으면 갈래 수 N 과 구현 메커니즘 수 M 을 대조한다(N≠M 이면 `requirements_gap`). 확인 칸에 시험 이름을 적으면 그 시험의 인자 · 고정값을 열어 갈래마다 `<갈래> = <시험 이름 | 화면 | 안 봄>` 으로 적는다 — 한 축을 고정한 시험은 그 축을 덮지 않는다(F-1297). 사용자 발언을 원칙으로 인용하면 그 발언이 속한 갈래를 함께 적는다(F-113)
 3. 요구마다 diff 에서 구현한 자리를 찾는다. 빠졌거나 일부면 `requirements_gap`
-4. 요구 밖 변경은 `scope_creep`. ⛔ `plan-final.md` 에 §Y Write Scope 가 있으면 diff 파일이 모두 그 안에 있어야 한다
+4. 요구 밖 변경은 `scope_creep`. ⛔ `plan/write-scope.txt` 가 있으면(없으면 `plan-final.md` 의 §Y) 그 목록 밖 diff 파일마다 `code/scope-additions.txt` 의 까닭에 잇거나 `scope_creep` 으로 적는다
 
 ### 체크리스트
 
 - [ ] 세션 task/plan의 모든 요구사항이 구현되었는가?
 - [ ] 커밋 메시지에 명시된 변경이 실제 diff에 반영되었는가?
-- [ ] 범위 외 변경 (scope creep)이 포함되어 있지 않은가? (§Y Write Scope 정의 시 diff ⊆ §Y 검증)
+- [ ] 범위 외 변경 (scope creep)이 포함되어 있지 않은가? (승인한 쓰기 범위 밖 파일마다 까닭이 있거나 `scope_creep` 으로 적혔는가)
 
 ### ⛔ B3: 과거 판단 재검증 — `follow-up-tasks.md` · `codex-review*.md` · `plan-v*.md` 를 인용할 때
 
 - [ ] 판단 날짜 + 근거 유형(실측/추정/외부 리뷰) 분류
 - [ ] 추정/외부 리뷰 기반 → 현재 시점 재실측 (`git show`/`Read`/`grep`)
 - [ ] 재실측 결과 ≠ 아티팩트 → 업데이트 이슈 생성 (category: artifact_stale)
-- [ ] 참조: `${CLAUDE_PROJECT_DIR}/memory/<교훈>.md`, `cross-validation.md § Follow-up Re-audit Gate`
+- [ ] 참조: `~/.claude/projects/{project}/memory/<교훈>.md`, `cross-validation.md § Follow-up Re-audit Gate`
 
 ## Phase 5: Cross-Review
 
@@ -123,7 +123,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 ### 검증 3: 구조 눈 (`eyes` 2 일 때)
 
-`fz:arch-lens` 를 `modules/mode-gate.md` § 브리프의 구조 눈으로 검증 2 와 동시에 띄운다. GPT 를 켠 세션에서도 새 Claude 다. `eyes` 1 이면 띄우지 않고, Lead 가 `modules/review-structural-axes.md` § 3 · § 4 를 읽어 직접 본다.
+`fz:arch-lens` 를 `modules/mode-gate.md` § 브리프의 구조 눈으로 검증 2 와 동시에 띄운다. GPT 를 켠 세션에서도 새 Claude 다. `eyes` 1 이면 띄우지 않고, Lead 가 `modules/review-structural-axes.md` § 3 · § 4 · § 6 을 읽어 직접 본다.
 
 ### 검증 4: Refactoring Completeness (리팩토링 완성도)
 
@@ -146,7 +146,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 ### 검증 4-D~4-H: 조건부 정밀 검증 → `modules/review-checks.md`
 
-모듈화 · 리팩토링 · 마이그레이션이면 해당 절을 읽고 한다: 4-D Constraint Matrix · 4-E Module Boundary+Consumer · 4-F Anti-Pattern Enforcement · 4-G Protocol Conformance · 4-H Source Fidelity. 같은 문서의 4-N Swift Naming · 4-O Session-added Assets · 4-P Post-State Consistency(`guides/harness-engineering.md` §12 R8-A)는 후보라 강제하지 않는다.
+모듈화 · 리팩토링 · 마이그레이션 · 메서드 시그니처 변경이면 해당 절을 읽고 한다: 4-D Constraint Matrix · 4-E Module Boundary+Consumer · 4-F Anti-Pattern Enforcement · 4-G Protocol Conformance · 4-H Source Fidelity. 같은 문서의 4-N Swift Naming · 4-O Session-added Assets · 4-P Post-State Consistency(`guides/harness-engineering.md` §12 R8-A)는 후보라 강제하지 않는다.
 
 ### 검증 4-I: Implication Coverage — 제거 · 리팩토링이면 `modules/lead-reasoning.md` 로 지시가 함의한 diff 밖 변경을 찾고, 완료 보고에 "관찰 사항" 을 더한다(§5)
 
@@ -309,7 +309,7 @@ Gate 별 이슈 수다. 실행 기록을 닫을 때(`run_metrics.py end`) 이 �
 ## Boundaries
 
 **Will**: 만들지 않은 쪽의 검토 1회, 지적 닫기, 고친 줄 재확인, 완료 처리
-**Will Not**: 대규모 구현 (→ /fz-code), GPT CLI 직접 호출 (→ /fz-gpt), 계획 수립 (→ /fz-plan)
+**Will Not**: 대규모 구현 (→ /fz-code), 정문(`scripts/gpt-call.sh`) 밖의 GPT CLI 직접 호출, 계획 수립 (→ /fz-plan)
 
 ## 에러 대응
 

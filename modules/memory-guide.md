@@ -18,7 +18,7 @@
 ## MEMORY.md 구조 규칙
 
 - **역할**: 인덱스 + 핵심 사실 요약 (상세는 topic file로 분리)
-- **한도**: 200줄과 25KB 가운데 먼저 닿는 쪽 — 넘은 부분은 다음 세션에 실리지 않는다 [verified: https://code.claude.com/docs/en/memory 2026-12-23]. 한글은 한 글자가 3바이트라 용량에 먼저 닿기 쉽다
+- **한도**: 200줄과 25KB 가운데 먼저 닿는 쪽 — 넘은 부분은 다음 세션에 실리지 않는다 [verified: https://code.claude.com/docs/en/memory 2026-12-23]. 문서는 KB 의 뜻을 적지 않는데, 관측으로는 글자 수로 세는 것으로 보인다(추론). 그래서 크기는 글자 수로 잰다: `python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' MEMORY.md`. `wc -m` 은 로캘에 따라 바이트를 세므로 쓰지 않는다
 - **형식**: 항목마다 한 줄 요약 + `[topic-file.md](topic-file.md)` 링크(공식 권고 — 위 페이지 · last audited: 2026-12-23 — 한도 · 형식 · ForgetEval · Memory tool 줄만)
 - **금지**: 세션별 임시 상태, 미검증 추론, CLAUDE.md와 중복 정보
 
@@ -30,7 +30,7 @@
 ```
 
 - 파일 위치: `~/.claude/projects/{project}/memory/`
-- 하나의 도메인에 하나의 파일. 날짜별 분리 금지.
+- 메모리 하나에 사실 하나를 적고, 같은 주제는 색인의 한 줄로 묶는다.
 - MEMORY.md에서 반드시 링크 참조.
 
 ## Write Policy
