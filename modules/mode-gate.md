@@ -58,7 +58,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/fix.patch --recheck
 | fz-code | 마지막 `code/step-{N}.md` — 넘겼으면 `눈: fz-review 로 넘김` |
 | fz-fix | `fix/fix-analysis.md` |
 | fz-plan | `plan/verify-result.md` — `눈: 1 — plan` · `- 계획 눈: …` |
-| fz-peer-review | `review/lead-findings.json` 의 `eyes` 배열 — 끝난 눈만 `"fresh"`(코드 눈) · `"arch"`(구조 눈) |
+| fz-peer-review | `review/lead-findings.json` 의 `eyes` 배열 — 끝난 눈만 `"fresh"`(코드 눈) · `"arch"`(구조 눈) · 워크플로로 띄웠으면 `"fresh wf_…"` |
 
 ### 누가 보나
 
@@ -87,6 +87,7 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 프로젝트 규칙은 절 제목이 아니라 내용으로 찾고, 찾지 못한 규칙은 `[규칙 미발견: {무엇}]` 으로 적는다.
 요구를 빠뜨린 곳, 틀린 로직, 빠진 경계, 바뀐 심볼의 호출자에서 깨지는 곳을 찾아라. diff 밖의 호출자도 연다.
 삼킨 오류(빈 catch · 기본값으로 덮은 실패 · 로그만 남기고 이어 가는 곳)와, 새로 받은 입력을 옛 경로가 무시하는 곳도 찾아라.
+지우거나 느슨하게 고친 시험 · 단언 · 게이트가 있으면 이제 무엇을 보지 않게 되는지 적어라. 지운 시험 파일은 셀마다 어디로 옮겼는지 대라.
 그다음 셋을 따로 본다 — 보안(입력 검증 · 비밀 노출 · 권한 경계), 성능(반복 안의 비싼 호출 · 불필요한 복사 · 화면 무효화 범위), 자원(닫지 않은 것 · 해제 누락 · 순환 참조 · 끝나지 않는 대기).
 지적마다: 파일:줄 · 어떤 입력에서 무엇이 잘못되는가 · 심각도 · 고치는 방법. 확인하지 못한 것은 못 했다고 적는다.
 ```
@@ -172,7 +173,7 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 - 마감 줄 끝의 `— 보고에 옮긴다` 는 마감을 막지 않지만 완료 보고에 옮긴다 — 사람이 볼 게이트(MANUAL)만 남은 원장과, 새 Claude 가 심볼 도구를 쓰지 않은 실행이다
 - fz-peer-review 의 `start` 는 근거 슬롯 검사(`scripts/check_evidence_slots.py`)가 대신 부른다
 - `--work-dir` 는 `start` 와 `end` 에 같은 값으로 준다. 같은 WORK_DIR 에서 다시 `start` 하면 다음 attempt 가 되고, 끝나지 않은 앞 시도는 `interrupted` 로 닫힌다
-- 리뷰 계열은 `end` 에 `--gate-issues {Gate}={N}` · `--findings gpt={N},claude={N},convergent={N}` 을 더한다 — 돌지 않은 Gate 는 `=-`, 재지 않은 것은 적지 않는다(0 이 아니다). `stage_close.py` 는 `--` 뒤의 인자를 그대로 넘긴다
+- 리뷰 계열은 `end` 에 `--gate-issues {Gate}={N}` · `--findings gpt={N},claude={N},convergent={N}` 을 더한다 — 돌지 않은 Gate 는 `=-` 로 적고(피어 리뷰는 게이트 이름을 모두 요구한다) 재지 않은 지적 수는 적지 않는다(0 이 아니다). `stage_close.py` 는 `--` 뒤의 인자를 그대로 넘긴다
 - 기록 실패는 stderr `RUN_METRICS_UNAVAILABLE` 와 exit 0 이다 — 스킬을 막지 않는다. 행 키 · 집계 · 인계(`HANDOFF`)의 뜻은 스크립트 머리말과 `modules/stage-handoff.md` 가 정본이다
 
 ## effort

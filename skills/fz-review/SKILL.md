@@ -86,7 +86,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 1. ⛔ `plan-final.md` 에 RTM 이 있으면(`modules/rtm.md`) Req-ID 가 모두 implemented 인지 센다 — pending 이 남으면 `requirements_gap`
 2. 요구를 목록으로 적는다(세션 요청 · 계획 · 커밋 메시지). `self-review.md` 의 `## 요구 부합` 표 `| 요구 | 구현 | 확인 |` 다. 요구가 대상을 갈래로 나눴으면 갈래 수 N 과 구현 메커니즘 수 M 을 대조한다(N≠M 이면 `requirements_gap`). 확인 칸에 시험 이름을 적으면 그 시험의 인자 · 고정값을 열어 갈래마다 `<갈래> = <시험 이름 | 화면 | 안 봄>` 으로 적는다 — 한 축을 고정한 시험은 그 축을 덮지 않는다(F-1297). 사용자 발언을 원칙으로 인용하면 그 발언이 속한 갈래를 함께 적는다(F-113)
 3. 요구마다 diff 에서 구현한 자리를 찾는다. 빠졌거나 일부면 `requirements_gap`
-4. 요구 밖 변경은 `scope_creep`. ⛔ `plan/write-scope.txt` 가 있으면(없으면 `plan-final.md` 의 §Y) 그 목록 밖 diff 파일마다 `code/scope-additions.txt` 의 까닭에 잇거나 `scope_creep` 으로 적는다
+4. 요구 밖 변경은 `scope_creep`. ⛔ `plan/write-scope.txt` 가 있으면(없으면 `plan-final.md` 의 §Y) 그 목록 밖 diff 파일마다 `code/scope-additions.txt` 의 까닭에 잇거나 `scope_creep` 으로 적는다. Phase 1 의 `--write` 가 낸 `WRITE-SCOPE` 줄이 그 파일들이다(10개까지 보이고 나머지는 수로 낸다 — 생략이 있으면 목록과 diff 를 직접 대 본다)
 
 ### 체크리스트
 
@@ -163,11 +163,11 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 ```
 1. Plan Transformation Spec 로드
 2. diff 변환 ↔ Spec 대조:
-   - 스레드: Spec "@MainActor 필수" → diff에 @MainActor 존재?
+   - 스레드: Spec "@MainActor 필수" → diff에 @MainActor(또는 그 문장을 감싼 `MainActor.run`) 존재?
    - 에러: Spec "분기 N개" → diff catch 분기 = N?
    - 추상화: Spec "protocol extension" → diff에 extension?
    - 인스턴스: Spec "stored property" → diff에 선언?
-   - ⛔ Zero-Exception Thread: diff에서 Transformation Spec "실행 스레드"가 main queue인 변환이 @MainActor 없이 구현되었으면 → "thread_violation" (Critical)
+   - ⛔ Zero-Exception Thread: diff에서 Transformation Spec "실행 스레드"가 main queue인 변환이 @MainActor 도 `MainActor.run` 도 없이 구현되었으면 → "thread_violation" (Critical)
    - ⛔ Wrapper Scope Minimality: @MainActor 블록 내 각 문장이 MainActor 컨텍스트를 필요로 하는지 확인. 불필요 문장 포함 → "wrapper_overscope" (Major) [ablation: scope-min-v1] · ⛔ **이동 래퍼에만 적용**한다(`Task { @MainActor }` · `MainActor.run` — 문장을 다른 격리로 옮긴다). `MainActor.assumeIsolated` 같은 단언은 대상이 아니다 — 오라클: "이 클로저를 지우면 런타임 동작이 바뀌는가?" 바뀌면 이동, 컴파일만 통과하면 단언 (F-237)
    - ⛔ Parameter Presence: 원본 대비 키 추가 → "parameter_addition" (Major)
    - ⛔ Default-Deny enforcement: Spec의 기술적 주장에 [verified] 태그 없음 → violation
@@ -201,7 +201,7 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 - [ ] Source Fidelity 통과? (리팩토링 시, 원본 대비 추가된 파라미터/로직 없음)
 - [ ] Transformation Equivalence 통과? (Spec 있을 때, 스레드/에러/추상화 요구사항 준수)
 - [ ] ⛔ Concurrency Safety Audit 을 **실행했고** 통과했는가? (diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우: 싱글톤 가변 상태 동기화 · 콜백 스레드 · @Published 스레드 — modules/safety-audit.md · 그 밖의 언어: 검증 4-J 의 셋 · "해당 없음" 이면 판정 근거를 적는다)
-- [ ] ⛔ Zero-Exception Thread Rule 통과? (diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 — main queue 변환에 @MainActor 누락 없음)
+- [ ] ⛔ Zero-Exception Thread Rule 통과? (diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 — main queue 변환에 @MainActor · `MainActor.run` 이 모두 빠진 자리 없음)
 - [ ] ⛔ Wrapper Scope Minimality 통과? (이동 래퍼 블록 내 불필요 문장 없음 — 단언 API 제외 · F-237) [ablation: scope-min-v1]
 - [ ] ⛔ 요청 파라미터 키 동등성 통과? (원본 대비 추가/삭제 키 없음)
 - [ ] ⛔ Default-Deny 통과? (Spec 기술적 주장에 [verified] 태그 존재)

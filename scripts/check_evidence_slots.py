@@ -89,7 +89,7 @@ Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직�
 되돌림 표(`<WORK_DIR> --revert-table [--diff <patch>]` · 마감이 diff 가 있을 때): diff 의 시험 · 문서 · 데이터 밖 추가 줄 묶음마다 `code/step-*.md` 의
   `## 되돌리면 실패하는 시험` 표 `| 더한 줄 | 시험 | 본 결과 |` 에 덮는 행이 있어야 한다. 더한 줄 = `파일:줄` · `파일:줄-줄`(새 파일은 이름만) ·
   뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
-  `실패하지 않음` · `실패 0` 은 실패가 아니다. 같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 묻지 않는다 — 조건 낱말(`not` · `if` · `return` · `!` 류 · 목록은 COND_WORD)을
+  `실패하지 않음` · `실패 0` 은 실패가 아니다. 같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 묻지 않는다 — 조건 낱말(`not` · `if` · `return` · `!` · `>` 류 · 목록은 COND_WORD)을
   뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
   면제한다. 전체 시험 통과는 새 시험이 새 줄을 본다는 뜻이 아니다(F-1302). 같은 diff 로 측정 도구를 더한 파일마다, 그 파일을 적은 Step(없으면 아무
   Step)에 `메모리 검색:` 줄이 있는지도 본다(F-1242).
@@ -147,7 +147,8 @@ LAYER = re.compile(r"^-\s*층\s*(\d+)\b([^:]*):\s*(.*)$")
 CITE = re.compile(r"\S+:\d+\s+`([^`]+)`")
 CATCH_BODY = re.compile(r"\bcatch\b[^{}]*\{\s*[^}\s]")   # catch 뒤 블록의 본문 — 앞 do 블록의 본문은 catch 본문이 아니다(r3 8.5 2차)
 SKIP_LINE = re.compile(r"^\s*-\s*([a-z-]+)\s*:\s*(\S.*)$")
-SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), os.path.join("plan", "write-scope.txt"))   # 계획의 읽는 범위 · 쓰는 범위(한 줄 1경로)
+WRITE_SCOPE = os.path.join("plan", "write-scope.txt")   # 승인한 쓰기 범위(한 줄 1경로)
+SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), WRITE_SCOPE)   # 계획의 읽는 범위 · 쓰는 범위
 UNCOVERED_MARK = re.compile(r"^\[Serena 미덮임 (\w+(?:, \w+)*) — ([^\s\]][^\]]*)\]\s*$")   # 미덮임 표지 — 한 줄 전체(첫 줄은 상태 줄이라 걸리지 않는다)
 # 리뷰 산출물 칸(--review-artifact · F-1016 · F-1017 · F-1018) — diff 판독은 피어 리뷰와 같은 risk_scan.py(hunk 상태 · 감지 표)를 자기 위치 기준으로 싣는다
 RISK_SCAN = os.path.join(SCRIPT_DIR, "..", "skills", "fz-peer-review", "scripts", "risk_scan.py")
@@ -182,7 +183,7 @@ PLAN_DROPPED = re.compile(r"계획(?! 밖|대로| 눈|이 정한 대로)(?![^\n]
 RAN = re.compile(r"실행\s*[:：]\s*\S")
 REVERT_HEAD = re.compile(r"되돌리면 실패하는 시험")
 LINE_WORDS = re.compile(r"\w+|[<>=!&|?+*/%^~-]+|\S")   # 이어 쓴 연산자는 낱말 하나다 — `>=` 를 `>` 로 바꾼 것은 뺀 것이 아니다
-COND_WORD = re.compile(r"(?i)(?:not|and|or|if|elif|else|guard|while|for|case|switch|return|raise|throws?|try|catch|except|finally|break|continue|assert)|.*[!&|?].*")
+COND_WORD = re.compile(r"(?i)(?:not|and|or|is|in|if|elif|else|guard|while|for|case|switch|return|raise|throws?|try|catch|except|finally|break|continue|assert)|.*[!&|?].*|(?:[<>]=?|={2,3})[-+~]?")   # 끝의 부호 = 붙여 쓴 `>-1`
 # `실패` 가 실패를 보았다는 말이 아닌 꼴 — 부정 · 0 · 예상
 NOT_FAILED = re.compile(r"실패한?(?:\s*(?:시험|테스트|건수?|횟수|수|확인))?[은는이가도를]?\s*[:=]?\s*(?:하지|되지|없|안(?:\s*[함했남났]|(?![가-힣]))|못|예상|여부|할\s*것|0(?![\d.]|\s*(?:!=|≠|==))"
                         r"|(?:나|보이|보|생기|잡히|일어나|(?:재현|관측|확인)[하되])지\s*(?:않|못))|(?<!\d)0\s*[개건]?\s*실패|안\s*실패")
@@ -334,10 +335,10 @@ def tools_problems(work: str, profile: str) -> list:
     return bad
 
 
-def scope_paths(work: str):
-    """계획의 범위(읽기 ∪ 쓰기) 경로 목록 — 범위 파일이 하나도 없으면 None. 줄 뒤 설명(`— …` · `(…)`) · `:줄` · 백틱을 뗀다."""
+def scope_paths(work: str, files=SCOPE_FILES):
+    """계획의 범위(기본은 읽기 ∪ 쓰기 · `files` 로 고른다) 경로 목록 — 범위 파일이 하나도 없으면 None. 줄 뒤 설명(`— …` · `(…)`) · `:줄` · 백틱을 뗀다."""
     out, seen = [], False
-    for rel in SCOPE_FILES:
+    for rel in files:
         p = os.path.join(work, rel)
         if not os.path.isfile(p):
             continue
@@ -1832,6 +1833,8 @@ def self_test() -> int:
         case("revert-one-word-added-asked", got == [1] * 6, got)
         got = {o: asked([o], [n]) for o, n in (("ready = loaded and not busy", "ready = loaded"), ("let ok = !flag", "let ok = flag"), ("let ok = a && b", "let ok = a"), ("let ok = a || b", "let ok = a"),
                                                ("let x = a ? b : c", "let x = b"), ("wait = n >= 3", "wait = n > 3"),
+                                               ("wait = n >= 3", "wait = n"), ("busy(n > 0)", "busy(n)"), ("let ok = a == b", "let ok = a"),
+                                               ("ok = n >-1", "ok = n"), ("ok = x is None", "ok = x"), ("ok = k in seen", "ok = k"),
                                                *((f"{w} go(a)", "go(a)") for w in "or if elif else guard while for case switch return raise throw throws try catch except finally break continue assert".split()))}
         case("revert-condition-removed-asked", set(got.values()) == {1}, got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("되돌려도 실패하지 않음", "되돌려도 실패가 나지 않음", "실패가 보이지 않았다", "실패 수 0", "실패 안함", "실패를 재현하지 못함", "실패 0", "통과 9 · 실패: 0", "실패한 시험 없음", "0건 실패", "실패할 것으로 예상")}

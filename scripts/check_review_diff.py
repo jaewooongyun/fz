@@ -9,6 +9,9 @@
   --write-fix  <out>/diff.tree 뒤로 바뀐 것만 <out>/fix.patch 에 쓴다 — 리뷰가 본 뒤 고친 줄이다. 바뀐 것이 없으면 빈 파일이다.
                바뀐 파일 이름을 한 줄로 낸다 — 눈이 읽는 동안 고친 자리다(F-1213)
 
+쓰기 범위: `--write` 는 `<work-dir>/plan/write-scope.txt` 밖의 파일을 `WRITE-SCOPE outside=N of M — …` 한 줄로 알린다. 알리기만 한다 — 고치는 동안 까닭이 생긴
+파일도 밖으로 나오므로 exit code 는 바꾸지 않는다. 그 파일이 없으면 `plan/` 폴더가 있을 때만 미판정 줄을 낸다.
+
 왜: `git diff` 는 추적하지 않는 신규 파일을 내지 않는다. 리뷰 diff 가 신규 파일을 빠뜨려 변경의 60% 가 검증 대상에서
 누락됐다. fz-review 1단계는 신규 파일을 `git diff --no-index /dev/null {file}` 로 덧붙이라고 하지만 덧붙였는지 보는 검사가 없었다.
 
@@ -220,6 +223,25 @@ def snapshot(repo, skip_dirs):
         return top, _git(top, "write-tree", env=env).decode().strip()
 
 
+def scope_note(work_dir, paths, repo):
+    """승인한 쓰기 범위(`plan/write-scope.txt`) 밖의 파일을 알리는 한 줄. 계획이 없는 작업이면 빈 문자열."""
+    if not work_dir or not os.path.isdir(os.path.join(work_dir, "plan")):
+        return ""
+    from check_evidence_slots import WRITE_SCOPE, scope_paths   # 여기서만 싣는다 — 이 파일은 계획 없는 저장소에서도 홀로 돈다
+    scope = scope_paths(work_dir, (WRITE_SCOPE,))
+    if scope is None:
+        return f"WRITE-SCOPE 미판정 — {WRITE_SCOPE} 없음"
+    top = repo.rstrip("/") + "/"
+    scope = [os.path.normpath(s[len(top):] if s.startswith(top) else s) for s in scope]   # 절대 경로 · `./` 로 적은 항목도 같은 파일이다
+    # 같은 경로 · 폴더 항목 아래 · 한쪽이 다른 쪽의 끝부분(모노레포 접두 차이 — 적힌 그대로 저장소에 있는 항목은 그 파일이지 이름이 같은 다른 파일이 아니다)
+    loose = [s for s in scope if s not in paths and not os.path.exists(os.path.join(repo, s))]   # 이번에 지운 파일의 항목도 그 파일이다
+    outside = [p for p in paths if not (any(p == s or p.startswith(s + "/") for s in scope) or any(p.endswith("/" + s) or s.endswith("/" + p) for s in loose))]
+    if not outside:
+        return ""
+    rest = len(outside) - 10
+    return f"WRITE-SCOPE outside={len(outside)} of {len(paths)} — {' · '.join(outside[:10])}" + (f" · 생략 {rest}" if rest > 0 else "")
+
+
 def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None):
     os.makedirs(out_dir, exist_ok=True)
     tree_file = os.path.join(out_dir, "diff.tree")
@@ -254,6 +276,9 @@ def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_
     print(f"review-diff: files={len(kinds)} new={kinds.count('A')} deleted={kinds.count('D')} → {path}", file=out)
     if fix and kinds:   # 눈이 읽는 동안 고쳤으면 그 눈의 지적은 옛 줄을 본 것일 수 있다
         print(f"⚠️ 리뷰 diff 를 뜬 뒤 바뀐 파일: {' · '.join(p[-1] for _, p in rows)} — 이 파일의 지적은 지금 줄과 다시 대 본다(F-1213)", file=out)
+    note = "" if fix else scope_note(work_dir, [p[-1] for _, p in rows], top)
+    if note:
+        print(note, file=out)
     return 0
 
 
@@ -416,6 +441,58 @@ def self_test():
         check("fix-after-end-starts-from-work-tree", "files=0" in s19.text and "files=0" in s20.text, f"{s19.text} {s20.text}")
         s21 = Sink()
         check("work-dir-is-repo-root-unrun", write(repo, out_dir, out=s21, work_dir=repo) == 2 and "저장소 루트" in s21.text, s21.text)
+        # 승인한 쓰기 범위 밖 파일 — 알리기만 한다(exit 0). 바뀐 파일 셋 가운데 무엇이 밖으로 나오는지로 가른다
+        def scoped(body, plan=True, read="", fix=False):
+            sd = os.path.join(d, "scoped")
+            if not fix:   # 고침 diff 는 앞에서 뜬 트리가 있어야 한다
+                shutil.rmtree(sd, ignore_errors=True)
+                os.makedirs(os.path.join(sd, "plan") if plan else sd)
+            for name, text in (("write-scope.txt", body), ("read-scope.txt", read)):
+                if text:
+                    with open(os.path.join(sd, "plan", name), "w", encoding="utf-8") as fh:
+                        fh.write(text)
+            s = Sink()
+            rc = write(repo, os.path.join(sd, "review"), fix=fix, out=s, work_dir=sd)
+            return rc, [ln for ln in s.text.splitlines() if ln.startswith("WRITE-SCOPE")]
+
+        names = sorted(new_in_diff(body22, repo) | deleted_in_diff(body22, repo) | {"a.txt"})
+        every = "\n".join(names) + "\n"
+        rc_all, all_in = scoped(every)
+        check("write-scope-inside", rc_all == 0 and not all_in, f"{names} {all_in}")
+        rc_one, one = scoped(every.replace("a.txt\n", ""))
+        check("write-scope-outside", rc_one == 0 and one == [f"WRITE-SCOPE outside=1 of {len(names)} — a.txt"], f"{rc_one} {one}")
+        rc_dir, folder = scoped("c/\n")
+        under = sum(n.startswith("c/") for n in names)
+        check("write-scope-folder", rc_dir == 0 and under > 0 and len(folder) == 1 and f"outside={len(names) - under} of" in folder[0] and "c/d.txt" not in folder[0],
+              f"{rc_dir} {under} {folder}")
+        rc_same, same = scoped(every.replace("a.txt\n", "c/a.txt\n"))   # c/a.txt 가 저장소에 없으면 접두 차이로 보고, 있으면 다른 파일이다
+        os.makedirs(os.path.join(repo, "c"), exist_ok=True)
+        with open(os.path.join(repo, "c", "a.txt"), "w", encoding="utf-8") as fh:
+            fh.write("x\n")
+        rc_twin, twin = scoped(every.replace("a.txt\n", "c/a.txt\n"))
+        os.unlink(os.path.join(repo, "c", "a.txt"))
+        check("write-scope-same-name-elsewhere", (rc_same, rc_twin) == (0, 0) and not same and len(twin) == 1 and twin[0].endswith("— a.txt"), f"{same} {twin}")
+        top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        spelled = [scoped(every.replace("a.txt\n", x + "\n", 1))[1] for x in (top + "/a.txt", "./a.txt")]
+        check("write-scope-absolute-or-dot-entry", spelled == [[], []], str(spelled))
+        gone = scope_note(os.path.join(d, "scoped"), ["m/zz.md", "zz.md"], repo) if scoped("m/zz.md\n") else None   # m/zz.md 는 저장소에 없다 = 이번에 지웠다
+        check("write-scope-deleted-entry-hides-nothing", gone == "WRITE-SCOPE outside=1 of 2 — zz.md", str(gone))
+        rc_none, none = scoped(None)
+        check("write-scope-missing", rc_none == 0 and none == ["WRITE-SCOPE 미판정 — plan/write-scope.txt 없음"], f"{rc_none} {none}")
+        check("write-scope-no-plan-is-silent", scoped(None, plan=False) == (0, []), str(scoped(None, plan=False)))
+        check("write-scope-read-scope-is-not-write", scoped(None, read=every) == (0, none), str(scoped(None, read=every)))
+        _, mono = scoped("".join(f"mono/{n}\n" for n in names))   # 범위가 저장소 위 폴더 기준으로 적혔다
+        check("write-scope-prefix-difference", mono == [], str(mono))
+        scoped(every)
+        extra = [os.path.join(repo, f"extra{i:02d}.txt") for i in range(12)]
+        for p in extra:
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+        in_fix, many = scoped(None, fix=True), scoped(every)[1]
+        for p in extra:
+            os.unlink(p)
+        check("write-scope-fix-is-silent", in_fix == (0, []), str(in_fix))   # 고치는 동안의 파일은 고침 diff 가 스스로 보인다
+        check("write-scope-long-list-says-how-many-left", len(many) == 1 and "outside=12 of" in many[0] and many[0].endswith("extra09.txt · 생략 2"), str(many))
         s14, s15, s16 = Sink(), Sink(), Sink()
         fresh = os.path.join(d, "fresh")
         rcs = (write(d, fresh, out=s14), write(repo, fresh, fix=True, out=s15), write(repo, fresh, base="no-such-ref", out=s16))
