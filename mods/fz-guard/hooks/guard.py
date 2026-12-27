@@ -39,7 +39,7 @@
       (거부 아님 · 사유 표시 · P4 deny 를 덮지 않는다). 기본은 비어 있어 아무 일도 하지 않는다 · 상태 파일을 열지 않는다.
   T-pitfall F-610 · F-654 · F-673 · F-727 · F-735 · F-772 · F-782 — 적어 둔 셸 함정 꼴이 든 Bash 에 경고한다(systemMessage · prompt · 꼴마다 1회):
       근거 명령(grep 류 · rg · find · git grep) 뒤 칸의 `| head` · 지금 아무것도 맞추지 않거나 펼침을 품은 따옴표 밖 글롭(zsh 는 무매칭이면
-      명령 전체를 끊는다) · 서브셸 밖 `cd X &&`(세션 작업 폴더가 바뀐다) 등. 막는 꼴의 정본은 PITFALL_STOP 이다 — 결과가
+      명령 전체를 끊는다) · 서브셸 밖 `cd X &&`(세션 작업 폴더가 바뀐다 · 호출마다 폴더가 되돌아가는 하위 에이전트에는 내지 않는다) 등. 막는 꼴의 정본은 PITFALL_STOP 이다 — 결과가
       정해진 실패는 그 명령의 첫 호출만, 저장소 명령의 zsh 수식어는 늘 막는다. 꼴 판정(pitfall_hits)은 상태 · 잠금 없이 읽기 Bash 조기 반환 앞에서
       돌고, 맞은 명령만 끄기 판정 · 잠금 · 상태 경로로 간다. 끄기 이름은 T-PITFALL 이다.
       못 읽는 명령은 판정 불가 = 경고 없이 통과다.
@@ -179,7 +179,7 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "zsh-nosplit": "zsh 는 따옴표 없는 `%s` 도 낱말로 나누지 않는다(`for a in $L` 가 한 번만 돌고 · `$G --opt` 가 exit 127) — 목록은 배열 · `${=L}` 로, 명령은 함수 · `bash -c` 로 쓴다(F-735)",
     "py-long-utf8": "`%s` 소스에 1000바이트가 넘는 비 ASCII 줄이 있는데 coding 선언이 없다 — 이 python 은 그 줄을 읽다 멀티바이트를 갈라 `SyntaxError: Non-UTF-8 code` 를 낸다(파일 · `-X utf8` 도 같다) · 첫 줄에 `# -*- coding: utf-8 -*-` 를 둔다(F-791 ②)",
     "silent-count": "`%s … 2>/dev/null` 을 개수로만 읽으면 실패(없는 경로 · 문법 오류 · 권한)도 0건으로 읽힌다 — `; echo rc=$?` 로 exit 를 함께 찍거나 있다고 아는 대조 하나를 같은 명령으로 센다(F-799)",
-    "uniq-locale": "`%s` 는 macOS 기본 로캘에서 서로 다른 한글 줄을 같은 줄로 합친다 — 한글 · CJK 줄을 세거나 중복을 지울 때는 `LC_ALL=C` 를 앞에 붙인다(F-821)",
+    "uniq-locale": "`%s` 는 macOS 기본 로캘에서 서로 다른 한글을 같다고 본다 — 한글 · CJK 를 세거나 중복을 지우거나 awk 의 == · != 로 견줄 때는 `LC_ALL=C` 를 앞에 붙인다(F-821 · F-389)",
     "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
     "cache-root": "`%s` — 플러그인 루트를 설치 캐시 글롭으로 정했다. 캐시는 세션이 실제로 읽는 판보다 낡을 수 있다(F-855: 캐시 0.57.0 · 저장소 0.61.0) — 스킬 주입 헤더 `Base directory for this skill:` 의 `../..` 를 루트로 쓴다",
     "meta-dump": "`%s` — 시뮬레이터 도구 출력 사전을 통째로 출력한다. udid · 경로 · 계정 원문이 그대로 나간다 — 구조는 키 이름 · 값의 타입 · 길이만 내고, 값은 허용 키를 이름으로 골라(`d['키']` · `d.get('키')`) 낸다(F-942)",
@@ -1363,9 +1363,10 @@ def _pitfall_hits(cmd: str, cwd) -> list:
         if name == "head" and any(pipe[:-1]):
             heads.append((next(x for x in pipe[:-1] if x), ops))
         args = [a.text for a in c.args] if c else []
-        if (name == "uniq" or name == "sort" and any(re.fullmatch(r"-[A-Za-z]*u[A-Za-z]*", a) for a in args)) \
+        if (name == "uniq" or name == "sort" and any(re.fullmatch(r"-[A-Za-z]*u[A-Za-z]*", a) for a in args)
+                or name == "awk" and any(re.search(r'[!=]=\s*"[^"]*[^\x00-\x7f]', a) for a in args)) \
                 and not C_LOCALE.search(cmd) and not any(k == "uniq-locale" for k, _ in hits):
-            hits.append(("uniq-locale", " ".join([name] + args[:1])))   # F-821
+            hits.append(("uniq-locale", " ".join([name] + args[:1])))   # F-821 · F-389
         # 러너 = `./run.sh` · `bash|sh|zsh …/run.sh` · `--self-test` 인자 — `cat dry-run.sh` 같은 낱말 끝 일치는 러너가 아니다(셋째 검증 #10)
         runners.append(name if name == "run.sh" else args[0] if name in ("bash", "sh", "zsh") and args and os.path.basename(args[0]) == "run.sh"
                        else "--self-test" if "--self-test" in args else "")
@@ -1498,7 +1499,7 @@ def pitfall_hits(cmd, cwd) -> list:
         shared-rm — 맨 바깥 rm 이 공용 임시 폴더(/tmp · /private/tmp · /var/folders · $TMPDIR) 아래를 따옴표 밖 글롭으로 지운다(F-640) ·
         tracked-census — 맨 바깥 `git grep` 이 개수 · 파일 목록을 내는데 `--untracked` · `--no-index` 가 없다(F-611) ·
         zsh-modifier — 작은따옴표 밖 `$이름:<수식어 글자>`(F-772) · zsh-nosplit — 명령 자리 맨 변수 · `set -- $a` · 맨 변수 하나인 for 목록(F-735) · 같은 명령에서 공백 값을 따로 대입한 변수의 인자 · 같은 명령이 source · . · zsh 로 돌리는 스크립트 본문(F-1019) · zsh-cond-alt — 따옴표 밖 `${이름:+…}` · `${이름:-…}` 대체어의 따옴표 밖 공백(원문 판정 · lexer 포기 꼴 포함 · F-1096) · runner-tail — 맨 바깥 파이프라인에서 러너(run.sh · --self-test) 뒤 칸의
-        tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` 에 `LC_ALL=C` 가 없다(F-821) ·
+        tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` · 한글을 ==·!= 로 견주는 `awk` 에 `LC_ALL=C` 가 없다(F-821 · F-389) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · 같은 명령이 bash · sh · zsh 로 돌리는 heredoc · `X.sh` 본문 — F-857) · py-long-utf8 — python 이 돌리는 heredoc · 파일에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
         meta-dump — 시뮬레이터 도구(axe · simctl · devicectl · lldb)가 든 명령의 파이썬(`-c` · heredoc) print 가 사전을 통째로 낸다(F-942).
@@ -2289,6 +2290,8 @@ def run(stdin_text: str, env) -> tuple:
         if cw:
             return json.dumps(decision("deny", CW_DENY % cw), ensure_ascii=False), diag
         tp = pitfall_hits(cmd, inp.get("cwd")) + long_foreground(ti)    # T-pitfall — 상태 · 잠금 없는 순수 판정(아래 조기 반환 앞)
+        if isinstance(inp.get("agent_id"), str) and inp["agent_id"]:
+            tp = [h for h in tp if h[0] != "cd"]   # F-1384 — 하위 에이전트의 작업 폴더는 호출마다 되돌아간다(다른 꼴은 그대로 낸다)
         if not isinstance(cmd, str) or not (bash_write(cmd, inp.get("cwd"))[0] or gpt_review_invoked(cmd) or PR_COMMENTS.search(cmd)):
             fast = json.dumps(pp, ensure_ascii=False) if pp else ""
             if not tp:
@@ -3036,6 +3039,17 @@ def self_test() -> int:
              not noisy and not (pathlib.Path(s.env["FZ_RUN_STATE"]) / "fz-guard").exists() and undecided == [[], []], (noisy, undecided))
 
     @cell
+    def tpit_cd_subagent():
+        s = S("tpcd")
+        s.prompt("근거를 찾아 줘", "p1")
+        # 하위 에이전트를 먼저 부른다 — 뒤의 Lead 경고가 1회 억제에 가려지지 않아야 앞 호출이 상태에 남기지 않은 것이다
+        sub = {"agent_id": "a1b2c3", "agent_type": "general-purpose"}
+        got = [s.send("PreToolUse", tool_name="Bash", tool_input=B(c), tool_use_id="t", **who)
+               for c, who in (("cd sub && ls", sub), ("cd sub && git grep -n x | head", sub), ("cd sub && ls", {}))]
+        case("t-pitfall-cd-subagent-quiet — 하위 에이전트의 `cd X &&` 는 조용하고 같은 명령의 다른 꼴은 경고한다 · Lead 는 그대로 경고한다(F-1384)",
+             got[0] is None and "| head`" in pit(got[1]) and "cd sub &&" not in json.dumps(got[1], ensure_ascii=False) and "`cd sub &&`" in pit(got[2]), got)
+
+    @cell
     def tpit_subst():
         # F-751 — 치환 안 '파일 집기' 꼴(엔트리 D4 표본) · 음성은 맞는 글롭 · 치환 안 head · 따옴표 친 글롭
         pos = ["f=$(grep -l x /nonexistent-fz-751-*)", "f=$(ls $R/F-1-*)", "x=$(grep -l x $(dirname a)/F-1-*)",
@@ -3723,7 +3737,8 @@ def self_test() -> int:
                                                                     "python3 - <<'PY'\nx = \"가나다\"\nPY"]),
             "silent-count": (["grep -rn foo /nonexist 2>/dev/null | wc -l", "grep -c foo a.txt 2>/dev/null"],
                              ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
-            "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u"], ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a"]),
+            "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u", "awk -F'\\t' '$3!=\"실패\"' a.tsv"],
+                            ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a", "LC_ALL=C awk '$3==\"실패\"' a", "awk '$3 ~ /^실패$/' a", "awk '$3==\"ok\"' a"]),
             "cache-root": (["export FZ_PLUGIN_ROOT=$(ls -d ~/.claude/plugins/cache/fz-orchestrator/fz/*/ | sort -V | tail -1)",
                             "PLUGIN_ROOT=$(echo /u/.claude/plugins/cache/o/fz/0.*)"],
                            ["export FZ_PLUGIN_ROOT=/Users/u/dev/fz-plugin", "ls ~/.claude/plugins/cache/", "FZ_PLUGIN_ROOT=$(/r/scripts/resolve-plugin-root.sh)",
