@@ -29,7 +29,7 @@ import os
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts"))
 from diff_anchors import DIFF_GIT_RE, NEW_HDR_RE, OLD_HDR_RE, compute, line_texts, parse_hunks, resolve_path, strip_prefix, unquote_path  # noqa: E402
 
 

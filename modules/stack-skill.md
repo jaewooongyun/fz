@@ -14,7 +14,7 @@
 |---|---|
 | fz-plan | 쓰기 범위 파일의 지금 코드와 계획이 더할 코드 |
 | fz-code | Step 이 바꾼 줄(추가 줄) |
-| fz-review | 리뷰 diff 의 추가 줄 — 검사기와 같은 판독(`skills/fz-peer-review/scripts/risk_scan.py` 의 hunk 판독 · `plugin_refs`) |
+| fz-review | 리뷰 diff 의 추가 줄 — 검사기와 같은 판독(`scripts/risk_scan.py` 의 hunk 판독 · `plugin_refs`) |
 
 ## 3. 판정 칸 — `## 스택 스킬 판정`
 

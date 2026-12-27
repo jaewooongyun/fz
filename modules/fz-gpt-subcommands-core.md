@@ -135,7 +135,7 @@ post_procedure: 배출 · 이동 · 버전 올림 같은 판 끝 절차를 마�
 - 선례 재생: 선례를 근거로 쓴 CHECK 가 그 상태의 마지막 쓰기(최종 소비 지점)까지 재생하는가 — 분기 블록에서 멈추면 아래 단락이 덮는 결함이 통과한다
 ```
 
-fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826) — 고르는 규칙은 `modules/gates.md` § 검증 기록과 범위. 고른 게이트마다 `VERIFY_SCOPE` 사유 줄을 `[게이트 변화]` 로 싣고 '바뀐 코드에서도 CHECK 가 그 파일을 재는가' 만 묻는다 — 설계 축은 계획 판정을 잇는다. 검증 기록은 아래 사후 검증의 `--record` 가 쓴다.
+fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게이트만 담은 부분 원장을 싣는다(F-826) — 고르는 규칙의 정본: `modules/gates.md` § 검증 기록과 범위. 고른 게이트마다 `VERIFY_SCOPE` 사유 줄을 `[게이트 변화]` 로 싣고 '바뀐 코드에서도 CHECK 가 그 파일을 재는가' 만 묻는다 — 설계 축은 계획 판정을 잇는다. 검증 기록은 아래 사후 검증의 `--record` 가 쓴다.
 
 ### ⛔ 사후 검증 (스키마만으로는 보장되지 않는다)
 
@@ -159,7 +159,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT
 | id 집합 일치 + 중복 없음 | ⛔ 개수만 세면 중복이 누락을 가린다 — `G1` 두 번 + `G3` 없음이 3개로 보인다 |
 | `(id, title, kind)` 일치 | ⛔ id 만 보면 **stale 응답**이 통과한다. 제목이 바뀌어도 id 는 그대로여서 옛 oracle 판정이 새 oracle 에 붙는다 |
 | `summary` 를 배열에서 **재계산**해 비교 | 신고값을 믿으면 보고가 거짓이 된다. 음수끼리 상쇄해 합계만 맞추는 것도 막는다 |
-| `--record` 는 통과한 응답이고 원장 본문이 `--prompt-file` 에 그대로 있을 때만 accept · revise 판정을 계약과 병합한다 · demote_to_manual 은 앞 기록을 지운다(계약 정본 `modules/gates.md` § 검증 기록과 범위) | 옛 판정을 기록하면 다음 `--verify-scope` 가 그 게이트를 싣지 않는다(F-826) · 응답 · 프롬프트가 한 호출의 짝일 때만 기록한다(F-971) |
+| `--record` 는 통과한 응답이고 원장 본문이 `--prompt-file` 에 그대로 있을 때만 accept · revise 판정을 계약과 병합한다 · demote_to_manual 은 앞 기록을 지운다(계약 정본: `modules/gates.md` § 검증 기록과 범위) | 옛 판정을 기록하면 다음 `--verify-scope` 가 그 게이트를 싣지 않는다(F-826) · 응답 · 프롬프트가 한 호출의 짝일 때만 기록한다(F-971) |
 | `post_procedure`(원장 머리 `RELEASE_PROCEDURE` 가 있을 때만) | 지금 시점 판정만으로는 판 끝 절차(배출 · 이동 · 버전 올림)가 CHECK 를 깨는지 안 보인다 — 값이 없거나 n/a 면 거부, breaks 인데 accept 면 거부(F-390) |
 
 exit 1 이면 위 블록대로 재호출 1회(`FZ_GPT_RECALL=post-check` — 정본 `modules/cross-validation.md` § 재검증 라운드 상한) 후 다시 1 이면 **미판정으로 기록**하고 Lead가 판단한다 — 조용히 통과시키지 않는다.

@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
 done
 EXPECT_CELLS="surface-root-swap surface-string-only surface-entry-context smoke-pass smoke-expect-mismatch smoke-timeout smoke-expect-early head-mismatch-banner no-rule-banner malformed-rule-banner flag-false report-missing report-included tier-call-lines"
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || setup_fail "$c 부재"; done
-RISK="$TREE/skills/fz-peer-review/scripts/risk_scan.py"
+RISK="$TREE/scripts/risk_scan.py"
 SMOKE="$TREE/skills/fz-peer-review/scripts/launch_smoke.py"
 TIERS="$TREE/modules/peer-review-tiers.md"
 [ -f "$RISK" ] || setup_fail "risk_scan.py 없음: $RISK"

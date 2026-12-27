@@ -346,13 +346,13 @@ LIVE_TREE_FILES = ("scripts/gpt-call.sh", "scripts/gpt-exec.sh", "scripts/gpt_in
 # 위 9 파일이 import · 실행하는 같은 플러그인 파일(12-22 실측): gpt_iso.py → verdict_watch(모듈 머리) · ab_ledger_gpt(self-test) · gpt_rounds.py →
 #   run_metrics(머리) · gpt-choice.sh → autonomy_decide.py · gpt-exec.sh → validate-gpt-output.py(스키마 검증) · gpt_kinds.py → check_evidence_slots.py
 #   (evidence-check) · shell_tokens · fz_readers(importlib) · check_evidence_slots → review_brief(머리) → md_section(머리) · gpt_independent.sh ·
-#   review_brief → skills/fz-peer-review/scripts/diff_anchors.py. kind 스키마 파일은 --tree 레지스트리의 schema 칸에서 읽는다(live_tree_rels).
+#   review_brief → scripts/diff_anchors.py. kind 스키마 파일은 --tree 레지스트리의 schema 칸에서 읽는다(live_tree_rels).
 #   ⛔ 역할 스킬 문서(gpt-skills/** · skills/**/*.md)는 넣지 않는다 — 문서는 모델에게 주는 글일 뿐 격리 · 송신 판정 경로를 바꾸지 않고(주입 본문은
 #   매 호출 송신 전 검사가 본다) · 문서를 고칠 때마다 실호출 증거가 무효가 되면 증거를 다시 모을 길이 없다. 지연 import 의 지연 import
 #   (check_evidence_slots 의 fz_wf_metrics · fz_risk_scan · fz_readers 너머)는 따라가지 않는다.
 LIVE_TREE_DEPS = ("scripts/verdict_watch.py", "scripts/ab_ledger_gpt.py", "scripts/run_metrics.py", "scripts/autonomy_decide.py",
                   "scripts/validate-gpt-output.py", "scripts/check_evidence_slots.py", "scripts/shell_tokens.py", "scripts/fz_readers.py",
-                  "scripts/review_brief.py", "scripts/md_section.py", "skills/fz-peer-review/scripts/diff_anchors.py")
+                  "scripts/review_brief.py", "scripts/md_section.py", "scripts/diff_anchors.py")
 LIVE_STORE = (("out", "", "out"), ("sent", ".sent.txt", "sent.txt"), ("scan", ".sent-scan.json", "sent-scan.json"), ("iso", ".iso.json", "iso.json"),
               ("session", ".session", "session"))   # (칸, OUT 뒤 접미사 — 래퍼 게시 산출물, LIVEDIR/<label>/ 아래 이름)
 LIVE_RESUME_ROLL = ".resume-rollout"   # 래퍼가 만든 ISO 일 때 OUT 옆에 게시하는 이 세션 주 rollout 폴더(gpt-exec.sh RESUME_ROLL) — --rollouts 가 없을 때 rollout 출처
@@ -5948,7 +5948,7 @@ LIVE_ST_HB_SUBS = ("var", "etc", "Library/Taps", "Homebrew/Library/Taps")   # �
 LIVE_ST_TMP = ("/private/tmp", "/private/var/tmp")   # 기대 막기 — tmp 둘(있는 것만 · 셀 쪽 사본)
 LIVE_ST_DEPS = ("scripts/verdict_watch.py", "scripts/ab_ledger_gpt.py", "scripts/run_metrics.py", "scripts/autonomy_decide.py",
                 "scripts/validate-gpt-output.py", "scripts/check_evidence_slots.py", "scripts/shell_tokens.py", "scripts/fz_readers.py",
-                "scripts/review_brief.py", "scripts/md_section.py", "skills/fz-peer-review/scripts/diff_anchors.py")   # 트리 sha 에 들어야 하는 모듈(셀 쪽 사본)
+                "scripts/review_brief.py", "scripts/md_section.py", "scripts/diff_anchors.py")   # 트리 sha 에 들어야 하는 모듈(셀 쪽 사본)
 LIVE_ST_WIT = ("let fzWitnessAlpha = 101", "let fzWitnessBravo = 202", "let fzWitnessCharlie = 303")   # 합성 저장소 증인 줄(미끼 · 12 자 이상)
 LIVE_ST_EPH = {"version": 1, "scan": "unrecorded", "reason": "ephemeral"}   # 래퍼가 ephemeral 호출에 쓰는 sent-scan 꼴
 LIVE_ST_RECORDED = {"version": 1, "scan": "recorded", "main": {}, "children": []}   # recorded 표지만 있는 sent-scan(ephemeral kind 에 잘못 든 꼴)

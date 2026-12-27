@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
     *) echo "PREP  알 수 없는 인자: $1 (사용법: run.sh [--tree <dir>])"; exit 3 ;;
   esac
 done
-SCAN="$TREE/skills/fz-peer-review/scripts/risk_scan.py"
+SCAN="$TREE/scripts/risk_scan.py"
 EXPECTED="$HERE/expected.json"
 
 command -v python3 >/dev/null 2>&1 || { echo "PREP  python3 부재"; exit 3; }
@@ -74,7 +74,7 @@ def removed_paths(text):
 
 fail = 0
 tmp = tempfile.mkdtemp(prefix="risk-scan-md-")
-bare = os.path.join(tmp, "bare", "skills", "fz-peer-review", "scripts")   # 감지 표가 없는 뿌리
+bare = os.path.join(tmp, "bare", "scripts")   # 감지 표가 없는 뿌리
 try:
     shutil.copytree(os.path.dirname(scan), bare)
     for name in sorted(cases):
@@ -114,8 +114,8 @@ try:
             print("PASS  %-32s risk=%d added=%d" % (name, got["risk"], got["added_lines"]))
 
     # ── risk-json-single-writer (F-909) — risk.json 을 쓰는 곳이 gather.sh 하나이고 그 호출이 --head 를 넘기는가 ──
-    tree = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(scan)))))
-    gather = os.path.join(os.path.dirname(os.path.abspath(scan)), "gather.sh")
+    tree = os.path.dirname(os.path.dirname(os.path.abspath(scan)))
+    gather = os.path.join(tree, "skills", "fz-peer-review", "scripts", "gather.sh")
     calls = [ln for ln in open(gather, encoding="utf-8") if "risk_scan.py" in ln and ln.lstrip().startswith("python3")] if os.path.isfile(gather) else []
     if not calls:
         raise Prep("risk-json-single-writer: gather.sh 에서 risk_scan 호출 줄을 찾지 못했다")

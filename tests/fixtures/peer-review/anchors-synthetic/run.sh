@@ -11,7 +11,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE/../../../.."
-DA="$ROOT/skills/fz-peer-review/scripts/diff_anchors.py"
+DA="$ROOT/scripts/diff_anchors.py"
 FX="$ROOT/skills/fz-peer-review/references/fixtures/synthetic-sample.patch"
 GEN="$ROOT/tests/fixtures/peer-review/synthetic-sample-gen/gen.py"
 [ -f "$DA" ] && [ -f "$FX" ] && [ -f "$GEN" ] || { echo "UNRUN: diff_anchors.py · fixture · 생성기 가운데 없는 것이 있다"; exit 2; }
@@ -124,7 +124,7 @@ g = subprocess.run([sys.executable, "-B", os.path.join(crlf, GEN_REL), "--check"
 check("generator-check-crlf-detected 줄 끝만 다른 patch = exit 1", g.returncode == 1 and "DIFF:" in g.stderr, f"exit={g.returncode} {' '.join(g.stderr.split())[:120]}")
 # 단언기 고장(diff_anchors.py 가 JSON 앞에 다른 줄을 낸다) — exit 2 + UNRUN 줄이고 임시 폴더를 남기지 않는다. 자식은 이 셀을 돌지 않는다
 if not os.environ.get("FZ_ANCHORS_CHILD"):
-    RUN_REL, DA_REL = "tests/fixtures/peer-review/anchors-synthetic/run.sh", "skills/fz-peer-review/scripts/diff_anchors.py"
+    RUN_REL, DA_REL = "tests/fixtures/peer-review/anchors-synthetic/run.sh", "scripts/diff_anchors.py"
     box = lay(os.path.join(tmp, "crash"), {RUN_REL: runner, GEN_REL: gen, FX_REL: fx, DA_REL: b'print("warn")\nprint("{}")\n'})
     td = os.path.join(box, "tmpd")
     os.makedirs(td)

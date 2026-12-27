@@ -13,7 +13,7 @@ fz-plugin/
 ├── guides/          9개 — prompt-optimization, skill-authoring, harness-engineering, agent-team-guide, skill-testing, model-guide, model-migration, llm-references ...
 ├── gpt-skills/    6개 — GPT 네이티브 스킬 + Authority 인용 + Memory Lesson inline (fz-reviewer, fz-architect, fz-guardian, fz-challenger, fz-drift, fz-planner)
 ├── schemas/         7개 — JSON 스키마 (GPT 응답) + tool-inventory.json
-├── scripts/         118개 — gate_check(완료 판정기) · gate_stop_hook(종료 차단) · fz_readers(공용 판독기) · lint 3 · gpt-exec · health-check ...
+├── scripts/         120개 — gate_check(완료 판정기) · gate_stop_hook(종료 차단) · fz_readers(공용 판독기) · lint 3 · gpt-exec · health-check ...
 ├── tests/           fixtures/gates/ — 판정기 회귀 380케이스 (21범주, 기대 exit·산출물·시간·stdout·stderr)
 │                    fixtures/*/*/run.sh · fixtures/doc-freshness/run.sh 회귀 오라클(health-check 가 자동 실행) · lib/ 가짜 워크플로 런타임 ·
 │                    workflows/ 완주·실패 주입 · ab/ A/B 원장 통합 · docs/ 문서 계약
@@ -21,6 +21,18 @@ fz-plugin/
 │                    fz-guard(Phase 4 승인 · 메모리만 쓴 교훈 · GPT 리뷰 없는 fz-review 턴을 훅으로 강제 · ad-hoc Agent · 셸 함정은 경고하되 반드시 실패할 명령은 첫 호출을 막음 · fail-open)
 └── templates/       스킬/에이전트/CLAUDE.md 생성 템플릿
 ```
+
+## 층
+
+가이드 → 스킬(워크플로 포함) → 모듈 → 스크립트 순서로만 경로를 가리킨다. 아래 층이 위 층의 내용을 필요로 하면 그 내용을 아래로 내리고 위에서 가리킨다. 그래야 아래 층 하나를 고치거나 떼어 낼 때 위 층을 함께 열지 않아도 된다.
+
+| 적는 꼴 | 뜻 |
+|---|---|
+| `정본: <경로> § <절>` | 인용이다. 지금 열지 않는다 |
+| `소비자:` 뒤의 목록 | 이 내용을 쓰는 곳이다. 지금 열지 않는다 |
+| `읽는다` · `따른다` · `Read` | 열어야 하면 이렇게 적는다 |
+
+`scripts/lint_contracts.py` 의 #N18 이 거꾸로 가는 쌍을 잰다. 모듈이 스킬 · 가이드 · 하위 플러그인을, 스킬이 가이드 · 하위 플러그인을, 스크립트가 스킬 폴더의 코드 · 하위 플러그인을 경로로 가리키는 것이다. 지금 있는 쌍은 `tests/fixtures/docs/layer-allow.tsv` 에 있다. `debt` 는 줄일 것이고 `keep` 은 남길 까닭이 있는 것이다. `cite` 는 층과 무관하게 출처로만 대기로 한 두 문서이고, 그 줄을 읽기 꼴로 고치면 위반이다. 표에 없는 쌍도, 트리에서 사라졌는데 표에 남은 쌍도 위반이다. 이름만 적은 참조와 워크플로 · 에이전트의 참조는 재지 않는다.
 
 ## 오케스트레이션 플로우
 

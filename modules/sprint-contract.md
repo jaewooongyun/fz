@@ -17,7 +17,7 @@
 
 1. **입력**: 잠정 플랜(`plan-final.md` · `plan/steps.json`) + 방향 판정(`plan/direction-challenge.md`) + 요구사항 원문 (+ discover 산출물 있으면) → GPT
 
-2. **GPT Sprint Contract 작성** (kind `sprint-contract` — `FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} scripts/gpt-call.sh sprint-contract` · architect 본문 주입 · 계약 계열 — 횟수 · 거부(exit 19)는 `modules/cross-validation.md` § 재검증 라운드 상한):
+2. **GPT Sprint Contract 작성** (kind `sprint-contract` — `FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} scripts/gpt-call.sh sprint-contract` · architect 본문 주입 · 계약 계열 — 횟수 · 거부(exit 19)의 정본: `modules/cross-validation.md` § 재검증 라운드 상한):
    - 출력: `{WORK_DIR}/plan/sprint-contract-gpt.md`
    - 형식: 아래 schema 참조
 
@@ -62,7 +62,7 @@ scope_boundary:
   deferred: <조건부 deferred 항목>
 ```
 
-> `reflection_rate_min` 은 옛 칸이다 — 읽는 곳이 없다. 통과는 남은 지적 0 이 정한다(`modules/cross-validation.md` § Reflection Rate). 블록은 녹화한 GPT 입력과 묶여 있어 다음 재녹화 때 지운다.
+> `reflection_rate_min` 은 옛 칸이다 — 읽는 곳이 없다. 통과는 남은 지적 0 이 정한다(정본: `modules/cross-validation.md` § Reflection Rate). 블록은 녹화한 GPT 입력과 묶여 있어 다음 재녹화 때 지운다.
 
 ## Lead Decision Matrix
 

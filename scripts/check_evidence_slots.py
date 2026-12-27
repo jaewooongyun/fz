@@ -60,7 +60,7 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
   기록기의 출력 · 실패는 stderr 로만 간다 — exit code 와 stdout 줄은 기록이 바꾸지 않는다.
 
 리뷰 산출물 칸(`--review-artifact <파일>` · fz-review 완료 절이 self-review.md 를 쓴 직후 — F-1016 · F-1017 · F-1018): diff(`--diff` · 기본
-  `<WORK_DIR>/review/diff.patch`)의 추가 줄을 `skills/fz-peer-review/scripts/risk_scan.py` 의 hunk 판독으로 읽는다(자기 위치 기준 적재 — cwd 무관).
+  `<WORK_DIR>/review/diff.patch`)의 추가 줄을 `scripts/risk_scan.py` 의 hunk 판독으로 읽는다(자기 위치 기준 적재 — cwd 무관).
   두 조건은 따로다. ① `.swift` 추가 줄에 View 준수(SwiftUI View · ViewModifier · UIKit 뷰 · 셀 상속) · body 토큰(`var body` · `func body(` ·
   `some View`) · `@State` · `@Binding` 이 있으면 `검증 5` 제목 절에 울타리 밖 판정 문장이 있어야 한다 — 제목 · 콜론으로 끝나는 소개 줄 ·
   빈 체크 칸(`- [ ]`) · 표 구분 줄 · 울타리 속 예시는 판정이 아니다(F-1055). 파일 이름은 보지 않는다. ② 감지 표(`plugin_refs` —
@@ -151,7 +151,7 @@ WRITE_SCOPE = os.path.join("plan", "write-scope.txt")   # 승인한 쓰기 범�
 SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), WRITE_SCOPE)   # 계획의 읽는 범위 · 쓰는 범위
 UNCOVERED_MARK = re.compile(r"^\[Serena 미덮임 (\w+(?:, \w+)*) — ([^\s\]][^\]]*)\]\s*$")   # 미덮임 표지 — 한 줄 전체(첫 줄은 상태 줄이라 걸리지 않는다)
 # 리뷰 산출물 칸(--review-artifact · F-1016 · F-1017 · F-1018) — diff 판독은 피어 리뷰와 같은 risk_scan.py(hunk 상태 · 감지 표)를 자기 위치 기준으로 싣는다
-RISK_SCAN = os.path.join(SCRIPT_DIR, "..", "skills", "fz-peer-review", "scripts", "risk_scan.py")
+RISK_SCAN = os.path.join(SCRIPT_DIR, "risk_scan.py")
 PLUGIN_REFS = os.path.join(SCRIPT_DIR, "..", "modules", "plugin-refs.md")
 # 검증 5 발동(F-1017) — 파일 이름이 아니라 추가 줄의 View 준수 · body 토큰 · 검증 5 항목이 이름을 대는 상태 래퍼
 VIEW_TOKEN = re.compile(r"\b(?:struct|class|enum|extension|actor)\s+[\w.]+(?:<[^>{]*>)?\s*:[^{]*?\b\w*(?:View|ViewController|ViewModifier|Cell)\b"
@@ -1592,7 +1592,7 @@ def self_test() -> int:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             got = {"missing": review_artifact_check(*d_missing), "garbage": ra("not a diff\n", ui_skill, ""), "empty": ra("", ui_skill, ""),
                    "tools-unreadable": ra(conc, ui_skill, "", tools=False), "no-artifact": review_artifact_check(rv(view, ui_skill, None)[0], "/nonexistent/x.md")}
-        fake = os.path.join(t2, "fake-root", "skills", "fz-peer-review", "scripts")   # 감지 표(modules/plugin-refs.md)가 없는 판독기 사본
+        fake = os.path.join(t2, "fake-root", "scripts")   # 감지 표(modules/plugin-refs.md)가 없는 판독기 사본
         os.makedirs(fake)
         for f in ("risk_scan.py", "diff_anchors.py"):
             shutil.copy(os.path.join(os.path.dirname(RISK_SCAN), f), fake)

@@ -11,7 +11,7 @@
    a. 모든 stored `var` property에 동기화 보호 확인 (`@MainActor` / `actor` / `NSLock` / `os_unfair_lock` / `OSAllocatedUnfairLock` / `DispatchQueue` serial)
    b. 보호 없으면 → `find_referencing_symbols`로 읽기 사이트 추적 → 다른 스레드에서 읽는지 확인 → **"data_race_risk" (severity: Critical)**
 
-   > ⛔ 판단 기준 (Inherent Safety 원칙 — `lead-reasoning.md` §1.5 참조):
+   > ⛔ 판단 기준 (Inherent Safety 원칙 — 정본: `modules/lead-reasoning.md` § 1.5):
    > "현재 호출부 N곳이라 안전" 금지. public 싱글톤 메서드 = 미래에 누구든 호출 가능 → 호출부 수와 무관하게 본질적으로 thread-safe한 구조 필수.
 
    > ⛔ 비대칭 동기화 검사: 싱글톤 타입 내에 lock으로 보호된 프로퍼티와 보호되지 않은 프로퍼티가 공존하면 → **"asymmetric_synchronization" (severity: Major)**. 일부 프로퍼티의 lock이 "전체가 thread-safe"라는 인상을 주어 나머지의 위험을 가림.
@@ -30,12 +30,12 @@
 7. **API 내부 retention (Level 2 — 권장)**:
    a. `context7 query-docs`로 API 파라미터 내부 retention 확인
    b. 중복 멤버변수 → **"redundant_state" (severity: Minor)**
-8. **SDK 래퍼 전수 분석 (Level 2 — 권장)** (Conclusion Scope 원칙 — `lead-reasoning.md` §1.5 참조):
+8. **SDK 래퍼 전수 분석 (Level 2 — 권장)** (Conclusion Scope 원칙 — 정본: `modules/lead-reasoning.md` § 1.5):
    a. 외부 SDK 객체를 `?.` optional chaining으로 호출하는 패턴 식별
    b. 한 메서드의 nil 동작만 분석하고 나머지를 건너뛰지 않았는지 확인 — 같은 객체의 **모든** `?.` 메서드 nil 동작 전수 분석
    c. 각 nil fallback이 **서버/대시보드에서도 유효한지** 분석 (클라이언트 안전 ≠ 서버 데이터 유효성)
    d. 위반 시 → **"sdk_partial_analysis" (severity: Major)**
-9. **Task 내부 프로퍼티 쓰기 (Level 2 — 권장)** (Operation Classification 원칙 — `lead-reasoning.md` §1.5 참조):
+9. **Task 내부 프로퍼티 쓰기 (Level 2 — 권장)** (Operation Classification 원칙 — 정본: `modules/lead-reasoning.md` § 1.5):
    a. `Task { }` 또는 `Task.detached { }` 블록 내에서 `self.property = value` 패턴 식별 (싱글톤 여부 불문)
    b. 해당 프로퍼티의 소비자(읽기 사이트)가 Main thread인지 확인
    c. Main thread 소비자 존재 + `MainActor.run` 밖에서 쓰기 → **"task_property_write_race" (severity: Major)**

@@ -165,7 +165,7 @@ QUOTE_RE = re.compile(r"`([^`\n]+)`")
 #   줄 가운데에 그 낱말이 있는 코드 줄은 인용으로 남는다
 REPORT_LINE_RE = re.compile(r"[\s`]*\[?[\s`]*symbol tools:")
 HERE = os.path.dirname(os.path.abspath(__file__))
-ANCHORS = pathlib.Path(HERE).parent / "skills" / "fz-peer-review" / "scripts" / "diff_anchors.py"
+ANCHORS = pathlib.Path(HERE) / "diff_anchors.py"
 
 
 class Unrun(Exception):
@@ -1035,7 +1035,7 @@ def run_merge(a) -> int:
     result = merge(claude_candidates(claude_doc), gpt, verdicts, texts, None if a.gpt else a.gpt_unavailable.strip(), axes,
                    observations(claude_doc, texts), tree=tree, premises=premises(claude_doc), base=base, docs=docs)
     if isinstance(claude_doc.get("eyes"), list) and claude_doc["eyes"]:   # 끝까지 본 새 Claude 눈(fresh · arch) — 0건이 '찾지 못함' 인지 check_synthesized 가 가른다
-        result["inputs"]["eyes"] = claude_doc["eyes"]
+        result["inputs"]["eyes"] = [str(e).split()[0] for e in claude_doc["eyes"] if str(e).strip()]   # 실행 번호(`fresh wf_…`)는 단계 마감이 읽는다
     elif claude_doc.get("mode") == "workflow" and (claude_doc.get("metrics") or {}).get("stagesCompleted") == 3:   # 깊은 실행 완주(렌즈 셋 · 교차 · 반론)
         result["inputs"]["eyes"] = ["fresh"]
     for w in (result["inputs"].get("headTree") or {}).get("warnings") or []:
@@ -1373,7 +1373,7 @@ def self_test() -> int:
             got = json.loads((t / "tier1.json").read_text(encoding="utf-8"))["candidates"] if p.returncode == OK else p.stderr[-200:]
             case("tier1-shape — 문서가 정한 Lead 발견 모양을 병합한다(근거 재실측 verified)",
                  p.returncode == OK and len(got) == 1 and got[0]["evidenceVerified"] is True, got)
-            (t / "lead-zero.json").write_text(json.dumps({"issues": [], "eyes": ["fresh"]}), encoding="utf-8")
+            (t / "lead-zero.json").write_text(json.dumps({"issues": [], "eyes": ["fresh wf_" + "0" * 8 + "-" + "0" * 3]}), encoding="utf-8")   # 워크플로로 띄운 눈은 실행 번호가 붙는다
             p = subprocess.run([sys.executable, str(me), "--claude", str(t / "lead-zero.json"), "--diff", str(t / "diff.patch"),
                                 "--gpt-unavailable", "GPT 끔", "--out", str(t / "zero.json")], capture_output=True, text=True)
             q = subprocess.run([sys.executable, str(me.with_name("check_synthesized.py")), str(t / "zero.json")], capture_output=True, text=True)
@@ -1652,7 +1652,8 @@ def self_test() -> int:
 
     def t_f780_rule_cite_in_tree():
         kinds = lambda r, k: [x["kind"] for x in by(r, k).get("limits") or ()]   # noqa: E731
-        rows = [issue("RC1", description="팀 컨벤션 위반 — `docs/missing-rules.md:3`"), issue("RC2", description="팀 컨벤션 위반 — `src/c.swift:2`")]
+        rows = [issue("RC1", description="팀 컨벤션 위반 — `docs/missing-rules.md:3`"), issue("RC2", description="팀 컨벤션 위반 — `src/c.swift:2`"),
+                issue("RC3", description="팀 컨벤션 위반 — " + " ".join(f"`docs/none{i}.md:{i}`" for i in range(1, 5)))]
         with tempfile.TemporaryDirectory(prefix="fz-review-merge-rc-") as tmp:
             r = T(rows, brief().open_tree(tree=str(head_dir(tmp))))
         r0 = M(rows)
@@ -1660,6 +1661,8 @@ def self_test() -> int:
         case("f780-rule-cite-must-exist-in-tree — 규칙 주장의 출처 경로가 리뷰 대상 트리 색인에 없으면 rule-unsourced · 있으면 없음 · 트리가 없으면 예전처럼 출처로 센다 · "
              "임시 칸은 출력에 남지 않는다(F-780 M1)",
              got == ([RULE_UNSOURCED], [], [], False), got)
+        note = [x["note"] for x in by(r, "RC3").get("limits") or ()]
+        case("rule-cite-list-says-how-many-left", len(note) == 1 and "docs/none3.md …외 1건)" in note[0], note)
 
     def t_f780_nested_diff_paths():
         nested = hunk_text("".join(f"diff --git a/{d} b/{d}\n--- a/{d}\n+++ b/{d}\n@@ -1 +1 @@\n-o\n+let q = 1\n" for d in ("src/a.swift", "vendor/src/a.swift")))

@@ -537,7 +537,7 @@ head = None
 hdir, dpath = os.path.join(INPUT_DIR, "head"), os.path.join(INPUT_DIR, "diff.patch")
 if mode == "review" and os.path.isdir(hdir) and os.path.isfile(dpath):
     try:
-        spec = importlib.util.spec_from_file_location("diff_anchors", os.path.join(plugin_root, "skills", "fz-peer-review", "scripts", "diff_anchors.py"))
+        spec = importlib.util.spec_from_file_location("diff_anchors", os.path.join(plugin_root, "scripts", "diff_anchors.py"))
         da = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(da)
         def unq(raw):

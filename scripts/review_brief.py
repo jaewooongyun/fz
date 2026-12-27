@@ -81,7 +81,7 @@ PATH_SPLIT = re.compile(r"[\s`'\"()<>\[\]{}|,;=]+")
 HOME_PATH = re.compile(r"~[\w.-]*/")                       # `~/…` · `~user/…` — 맨 `~` 는 범위 표기(`C-1 ~ C-12`)라 경로가 아니다
 LINE_END = re.compile(r"[ \t\r]*(?:\n|\Z)")
 MAX_FILES, MAX_BYTES, MAX_FILE = 400, 20 * 1024 * 1024, 1024 * 1024
-DIFF_ANCHORS = os.path.join(os.path.dirname(SCRIPT_DIR), "skills", "fz-peer-review", "scripts", "diff_anchors.py")
+DIFF_ANCHORS = os.path.join(SCRIPT_DIR, "diff_anchors.py")
 
 
 class Unrun(Exception):
@@ -910,7 +910,10 @@ def cmd_snapshot(a) -> int:
     try:
         with open(a.perspective, encoding="utf-8", errors="replace") as fh:
             ptext = fh.read()
-        recent = read_recent(a.recent) if a.recent else None
+        unmeasured = bool(a.recent) and not os.path.exists(a.recent) and os.path.exists(a.recent + UNRUN_SUFFIX)   # 앞 단계(recent)가 이력을 재지 못했다 — 트리 꺼내기는 그와 무관하다
+        if unmeasured:
+            print(f"snapshot: 최근 추가 목록 없음 — {os.path.basename(a.recent)}{UNRUN_SUFFIX} 의 사유로 재지 못했다")
+        recent = read_recent(a.recent) if a.recent and not unmeasured else None
         changed = None
         if a.diff:
             with open(a.diff, encoding="utf-8", errors="replace") as fh:
@@ -1365,6 +1368,11 @@ def self_test() -> int:
              and rc7 == UNRUN and not os.path.exists(os.path.join(s7d, "tree"))
              and rc8 == UNRUN and not os.path.exists(r_out) and unrun.startswith("review_brief: 판정 불가 — "),
              f"had={had} raised={raised} left={left} rc7={rc7} rc8={rc8} unrun={unrun[:60]!r}")
+        s9d = os.path.join(d, "snap9")
+        rc9, so9, _ = run("snapshot", "--perspective", files["ok"], "--repo", repo, "--sha", base, "--recent", r_out, "--out", s9d)
+        rc10, _, _ = run("snapshot", "--perspective", files["ok"], "--repo", repo, "--sha", base, "--recent", os.path.join(d, "never.tsv"), "--out", s9d)
+        cell("snapshot-after-recent-unrun — 앞 단계가 .unrun 을 남겼으면 트리는 꺼내고, 아무 표지 없이 없는 목록은 판정 불가다", rc9 == 0 and "재지 못했다" in so9 and rc10 == UNRUN,
+             f"rc9={rc9} rc10={rc10} {so9.strip()[:80]}")
         w = wdir("m5", P_OK, INTENT_OK, target=None)
         s_m5 = brief_status(w, 2)
         cell("f780-brief-without-target-json — 브리프가 필수인데 target.json(sha)이 없으면 not ok — 대상 sha 대조를 건너뛰지 않는다(F-780 M5)",

@@ -72,7 +72,7 @@ diff 에 다시 나타나고, 리뷰어는 이미 리뷰·머지된 코드를 �
 
 ### 위험 판정
 
-`gather.sh` 가 `skills/fz-peer-review/scripts/risk_scan.py` 로 `risk.json` 을 쓴다. 추가된 코드 줄만 토큰 경계로 보고, 같은 위험이 여러 줄에 걸쳐도 카테고리 하나로 센다. 깊이를 바꾸지 않는다 — 무엇을 더 볼지를 고른다(`plugin_refs` · `launch_surface` · `pr_tests` · `runtime_axes`). 스크립트가 실패하면 위험이 없는 것이 아니라 재지 못한 것이다 — 리포트에 그렇게 적는다. 회귀 자료: `tests/fixtures/peer-review/risk-scan/`.
+`gather.sh` 가 `scripts/risk_scan.py` 로 `risk.json` 을 쓴다. 추가된 코드 줄만 토큰 경계로 보고, 같은 위험이 여러 줄에 걸쳐도 카테고리 하나로 센다. 깊이를 바꾸지 않는다 — 무엇을 더 볼지를 고른다(`plugin_refs` · `launch_surface` · `pr_tests` · `runtime_axes`). 스크립트가 실패하면 위험이 없는 것이 아니라 재지 못한 것이다 — 리포트에 그렇게 적는다. 회귀 자료: `tests/fixtures/peer-review/risk-scan/`.
 
 ### effort
 

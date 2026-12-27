@@ -654,9 +654,9 @@ fi
 } > "$STAGE_DIR/base-behavior.md"
 
 # ── 위험 판정 (무엇을 더 볼지 고르는 근거) ────────────────────
-if [ -f "$HERE/risk_scan.py" ]; then
+if [ -f "$HERE/../../../scripts/risk_scan.py" ]; then
   # --head: 형제 관례 대조(F-516) — head/ 가 있으면 evidence-convention.md 를 함께 쓴다(렌즈 evidencePaths 입력)
-  python3 "$HERE/risk_scan.py" "$STAGE_DIR/diff.patch" --json --head "$STAGE_DIR/head" --convention-md "$STAGE_DIR/evidence-convention.md" \
+  python3 "$HERE/../../../scripts/risk_scan.py" "$STAGE_DIR/diff.patch" --json --head "$STAGE_DIR/head" --convention-md "$STAGE_DIR/evidence-convention.md" \
     > "$STAGE_DIR/risk.json" 2>/dev/null \
     || echo '{"risk":null,"note":"risk_scan 실패 — 위험 신호를 모른다"}' > "$STAGE_DIR/risk.json"
 fi

@@ -196,7 +196,7 @@ diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변�
 3. `review_brief.py check` → `evidence/brief-check.json` — exit 2 = 판정 불가(⛔ 통과 아님) · 관점 · 의도 글을 고치면 다시 돈다
 4. `review_brief.py recent` → `review_brief.py snapshot` → `target-ref/` — exit 2 = 얕은 이력 · git 실패(0건이 아니다)
 
-⛔ 3 · 4 를 도는 실행은 아래 근거 슬롯 검사까지 한 Bash 로 부른다(인자는 `modules/evidence-collection.md` § h 브리프 절차). 앞이 실패하면 뒤는 돌지 않고, 멈춘 검사의 이름과 rc 를 찍는다: `s=brief_check && review_brief.py check … && s=brief_recent && review_brief.py recent … && s=brief_snapshot && review_brief.py snapshot … && s=check_evidence_slots && check_evidence_slots.py "${WORK_DIR}" --tier {5.5 에서 정한 숫자} || { r=$?; echo "멈춘 검사: $s rc=$r"; (exit $r); }`
+⛔ 3 · 4 를 도는 실행은 아래 근거 슬롯 검사까지 한 Bash 로 부른다(인자는 `modules/evidence-collection.md` § h 브리프 절차). 앞이 실패하면 뒤는 돌지 않고, 멈춘 검사의 이름과 rc 를 찍는다: `s=brief_check && review_brief.py check … && s=brief_recent && { review_brief.py recent … || [ $? -eq 2 ]; } && s=brief_snapshot && review_brief.py snapshot … && s=check_evidence_slots && check_evidence_slots.py "${WORK_DIR}" --tier {5.5 에서 정한 숫자} || { r=$?; echo "멈춘 검사: $s rc=$r"; (exit $r); }`
 
 ⛔ **근거 슬롯 검사** — tier.txt 를 쓴 뒤, Analyze · GPT 독립 패스를 띄우기 **전에** 한 번 부른다. `--tier` 는 방금 정한 값을 적는다(재개 실행의 옛 tier.txt 를 믿지 않는다):
 ```bash
@@ -256,7 +256,7 @@ GOOD: 1,500줄 PR → 기본(Lead + 다른 눈 · 구조 신호면 구조 눈 �
 | GPT 를 쓰지 못한다 | 코드 눈 `fz:review-correctness` | `fresh:<n>` |
 | `eyes` 2 | 구조 눈 `fz:arch-lens` — GPT 를 쓴 세션에서도 | `arch:<n>` |
 
-- Lead 는 제 발견을 `lead-findings.json` 에 먼저 쓴 뒤 눈의 답을 읽는다. 눈의 발견은 위 id 로 같은 파일 `issues` 에 더한다 — `review_merge.py` 가 id 앞부분을 렌즈로 읽어 겹치면 합친다. 끝까지 본 눈은 같은 파일 `eyes` 배열에 적는다(`["fresh", "arch"]` 가운데 본 것만 — 마감 검사가 읽는다). GPT 를 못 썼으면 병합 줄은 `--gpt-unavailable "{사유}"` 다
+- Lead 는 제 발견을 `lead-findings.json` 에 먼저 쓴 뒤 눈의 답을 읽는다. 눈의 발견은 위 id 로 같은 파일 `issues` 에 더한다 — `review_merge.py` 가 id 앞부분을 렌즈로 읽어 겹치면 합친다. 끝까지 본 눈은 같은 파일 `eyes` 배열에 적는다(`["fresh", "arch"]` 가운데 본 것만 · 워크플로로 띄웠으면 `"fresh wf_…"` 처럼 실행 번호까지 — 마감 검사가 읽는다). GPT 를 못 썼으면 병합 줄은 `--gpt-unavailable "{사유}"` 다
 - 새 Claude 는 같은 계열 모델이다. 다른 모델의 확인으로 적지 않는다(표지 `[fresh-context: claude]`)
 
 ## Step: Challenge (상호 비판)
@@ -334,9 +334,9 @@ dedup 키는 `modules/peer-review-gates.md` § MergeContract § 3, 투표 산식
 | 리포트만이면 Major 이상, `--post` 면 게시할 코멘트 전부 | `Gate 4.5: Line Verification` |
 | 컴파일러가 판정하는 주장(경고 · Sendable · 격리)이 있거나 perspective 가 concurrency · sendable 인 이슈 | `Gate 4.6: Compiler-Verifiable Claim Gate` |
 | diff 에 class init · willSet/didSet 변경이 있거나 DI · init · optional 이슈가 있음 | `Gate 4.6.5: Inheritance Chain Impact Gate` |
-| guard 누락이나 '발생할 수 있다' 류의 주장, 그리고 minor 이상 이슈의 증상 관측(4.7-S) | `Gate 4.7: Behavior-Verifiable Claim Gate` |
-| regression 이슈이거나 모듈화 · 리팩토링 PR | `Gate 4.7-A: Deleted Logic Migration Check` |
-| 스트림 종료 · onError · 에러 전파 주장 | `Gate 4.8: Reactive Error Path Gate` |
+| guard 누락 · '기존 패턴이 새 코드에 없음' · '발생할 수 있다' 류의 주장이 있거나 perspective 가 architecture · state-management · guard 인 이슈, 그리고 minor 이상 이슈의 증상 관측(4.7-S) | `Gate 4.7: Behavior-Verifiable Claim Gate` |
+| regression 이슈 · '있던 X 가 새 코드에 없다' 류의 주장이거나 모듈화 · 리팩토링 PR | `Gate 4.7-A: Deleted Logic Migration Check` |
+| 스트림 종료 · onError · 에러 전파 주장이거나 perspective 가 rx-error-propagation · stream-lifecycle | `Gate 4.8: Reactive Error Path Gate` |
 | init · DI · API 설계 이슈가 있거나 `evidence-convention.md` 에 행이 있음 | `Gate 4.9: Call-site & Convention Verification` |
 
 마감은 열 게이트의 결과를 모두 받는다. 돌지 않은 게이트는 `-` 로 적는다. 게이트가 끝나면 같은 문서의 § Session-added Assets Application 과 § Checkpoint 를 연다.
@@ -416,7 +416,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 
 - `${WORK_DIR}/pr-comments.md` — 이슈별 부드러운 톤 PR 코멘트 모음 (복사/붙여넣기용)
 - `${WORK_DIR}/*-result.json` — 에이전트/GPT 원본 결과
-- ⊕ 기본으로(`--render` 생략 가능) 리포트·코멘트를 따로 쓰지 않는다 — 판정·문장만 `${WORK_DIR}/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review "${WORK_DIR}/review.json" --diff "${WORK_DIR}/diff.patch" --out-dir "${WORK_DIR}" --require-curation` 가 위 두 문서와 `payload.json` · `render-preview.json` 을 만든다(`--require-curation` 은 기본 경로 — `--no-curate` 일 때만 뺀다 · Curate 계약 위반이면 렌더가 파일 없이 멈춘다)(줄 앵커는 `skills/fz-peer-review/scripts/diff_anchors.py` · 입력 형식은 렌더러 머리말). ⛔ 위 두 문서를 손으로 다시 쓰지 않는다 — 렌더러 출력이 단일 출처다. `--no-render` 면 렌더러를 부르지 않고 두 문서를 직접 쓴다(옛 경로)
+- ⊕ 기본으로(`--render` 생략 가능) 리포트·코멘트를 따로 쓰지 않는다 — 판정·문장만 `${WORK_DIR}/review.json` 에 쓰고 `python3 "${FZ_PLUGIN_ROOT}/scripts/render_review.py" --review "${WORK_DIR}/review.json" --diff "${WORK_DIR}/diff.patch" --out-dir "${WORK_DIR}" --require-curation` 가 위 두 문서와 `payload.json` · `render-preview.json` 을 만든다(`--require-curation` 은 기본 경로 — `--no-curate` 일 때만 뺀다 · Curate 계약 위반이면 렌더가 파일 없이 멈춘다)(줄 앵커는 `scripts/diff_anchors.py` · 입력 형식은 렌더러 머리말). ⛔ 위 두 문서를 손으로 다시 쓰지 않는다 — 렌더러 출력이 단일 출처다. `--no-render` 면 렌더러를 부르지 않고 두 문서를 직접 쓴다(옛 경로)
   - ⊕ 판정 한계 칸(렌더러가 절로 그린다 — 요약해 옮겨 쓰지 않는다): `unverifiedPremises` · `axisCoverage` · 외부 렌즈의 `alternatives` · `recommended` · `dismissed` — 원천과 규칙은 `modules/peer-review-curate.md` § 5
   - ⊕ 기존 스레드 대비 독립 발견(F-643): `curate/existing-threads.json` 에 diff 줄 스레드가 있으면 렌더러가 `merged-prethread.json`(스레드를 읽기 전 첫 병합본)과 대조해 `## 기존 스레드 대비 독립 발견`(스레드 id → 사전 후보 id | 관찰 id | 근접만 id | 없음 · 집계 줄)을 그린다 — 손으로 세지 않는다. 짝은 Curate 의 E5(duplicateOf = 그 스레드)다 — 같은 path ±3줄이어도 E5 짝이 없는 후보는 '근접만' 으로 따로 세고 독립 발견으로 치지 않는다(F-776). 고정본이 없거나 읽지 못하면 '셀 수 없음' 한 줄이다(없음으로 세지 않는다) · 이 절은 리포트(로컬)에만 있고 게시 body 에서는 빠진다(내부 측정)
 
@@ -424,7 +424,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 
 발견을 PR 대화창이 아니라 **코드 라인 옆**(Files changed)에 붙인다. 7단계 절차·실패 대응·다지점 분할 전문: `modules/peer-review-inline-anchoring.md`
 
-`앵커 계산(scripts/diff_anchors.py) → 구간 선택(Lead) → non_anchorable은 본문 인용 → payload(top-level body = **review-report.md 전문**) → ⛔확인 게이트 → gh api …/pulls/{N}/reviews → 착지 검증(scripts/verify_landing.py — 판정만. ⛔UNVERIFIED 는 삭제·재게시 금지 · MISMATCH 삭제·재게시는 사용자 확인 뒤)`
+`앵커 계산(scripts/diff_anchors.py) → 구간 선택(Lead) → non_anchorable은 본문 인용 → payload(top-level body = **review-report.md 전문**) → ⛔확인 게이트 → gh api …/pulls/{N}/reviews → 착지 검증(skills/fz-peer-review/scripts/verify_landing.py — 판정만. ⛔UNVERIFIED 는 삭제·재게시 금지 · MISMATCH 삭제·재게시는 사용자 확인 뒤)`
 > ⊕ 렌더(기본)와 함께면 앵커 계산부터 payload 조립까지 렌더러가 끝낸다 — 겹치는 hunk 는 review.json 의 site `pick` 으로 Lead 가 고르고(없으면 렌더러가 거부한다), `render-preview.json` 의 `reasons` 가 아래 확인 게이트 (a)(b)(c) 다. 게시·착지 검증은 그대로다
 > ⛔ 게시 직전 렌더는 `--head-sha "$(gh pr view {N} --json headRefOid -q .headRefOid)"` 를 붙인다 — 리뷰 대상 sha 와 다르면 렌더러가 거부한다(F-068 · 리뷰 중 force-push). 인라인 코멘트 전건의 site 에 `expect` 가 있어야 한다(Gate 4.5 · F-069). 프로젝트 응답 언어가 한국어면 `--lang ko`(F-020 — 사용자 대면 산출물 언어)
 

@@ -413,7 +413,7 @@ else
       unrun) body='print("UNRUN: zz-probe 측정 불가")' ;;
       unrun-tb) body='print("UNRUN: zz-probe 측정 불가"); print("Traceback (most recent call last):")' ;;
     esac
-    printf '# lint:no-root-anchor — 선검사 판정 행렬 시험용 스텁이다(루트를 읽지 않는다)\nimport sys\n%s\nsys.exit(%s)\n' "$body" "$sx" > "$PF_TMP/c4/scripts/$PF_HW" || { why="$why [$kind] 스텁 쓰기 실패"; continue; }
+    printf '# lint:no-root-anchor — 선검사 판정 행렬 시험용 스텁이다(루트를 읽지 않는다 · 층 방향 허용 표의 쌍 mods/fz-guard 를 남긴다)\nimport sys\n%s\nsys.exit(%s)\n' "$body" "$sx" > "$PF_TMP/c4/scripts/$PF_HW" || { why="$why [$kind] 스텁 쓰기 실패"; continue; }
     pf_run "$PF_TMP/c4" env
     row="$(printf '%s\n' "$OUT" | grep -E '^(✅|⛔|⏸) health-check 배선 대조' | head -1)"
     case "$row" in "$wm "*) ;; *) why="$why [$kind] 행 '${row:-없음}'(기대 $wm)" ;; esac

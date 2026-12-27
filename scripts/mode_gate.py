@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# diff-parse: hunk-state — hunk 판독은 skills/fz-peer-review/scripts/risk_scan.py 의 added_lines_by_file 에 맡긴다 · 파일 목록은 `git apply --numstat`
+# diff-parse: hunk-state — hunk 판독은 scripts/risk_scan.py 의 added_lines_by_file 에 맡긴다 · 파일 목록은 `git apply --numstat`
 """다른 눈 판정 — 만든 쪽이 아닌 검증자를 몇 명 붙일지 diff 에서 정한다. 워커에 넘길 effort 와 피어 리뷰의 깊이도 여기서 읽는다.
 
 규칙(정본 modules/mode-gate.md): 만들지 않은 쪽이 늘 한 번 본다(eyes 1). 제품 코드가 새 타입 · 공개 표면 · 모듈 경계 · 동시성을
@@ -34,7 +34,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RISK_SCAN = ROOT / "skills" / "fz-peer-review" / "scripts" / "risk_scan.py"
+RISK_SCAN = ROOT / "scripts" / "risk_scan.py"
 OK, UNRUN, BAD_INPUT = 0, 2, 10
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -312,6 +312,7 @@ def self_test() -> int:
         case("ts export → 2", 2, ("src/a.ts", ["export function f() {}"], []), why="공개 표면")
         case("ts export let 값만 → 2", 2, ("src/a.ts", ["export let limit = 3"], ["let limit = 3"]), why="공개 표면")
         case("매니페스트 → 2", 2, ("Packages/X/Package.swift", ["  .target(name: \"Y\"),"], []), why="모듈 경계")
+        case("매니페스트 넷 → 셋과 뺀 수", 2, *((f"P{i}/Package.swift", ["  .target(name: \"Y\"),"], []) for i in range(4)), why="P2/Package.swift …외 1건")
         case("잠금 → 2", 2, ("App/A.swift", ["    private let lock = NSLock()"], []), why="동시성")
         case("격리 · 잠금을 지우기만 해도 → 2", 2, ("App/A.swift", ["// gone"], ["    @MainActor", "    private let lock = NSLock()"]), why="동시성 2줄")
         case("값 타입 → 참조 타입 → 2", 2, ("App/A.swift", ["final class Foo {"], ["struct Foo {"]), why="class Foo")

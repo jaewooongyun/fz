@@ -36,7 +36,7 @@
 
 ---
 
-## 인라인 앵커 계산 (`skills/fz-peer-review/scripts/diff_anchors.py`)
+## 인라인 앵커 계산 (`scripts/diff_anchors.py`)
 
 > 근거: `guides/skill-authoring.md` §11 — "결과가 binary(pass/fail)인가? → 스크립트". 앵커 가능 여부는 binary이므로 언어 지시가 아닌 스크립트가 판정한다.
 > fixture: `skills/fz-peer-review/references/fixtures/synthetic-sample.patch` (합성 재현 — 3파일 15 hunk. 좌표 · 본문 · 경로를 모두 생성기 `tests/fixtures/peer-review/synthetic-sample-gen/gen.py` 의 좌표 표가 정한다 — 러너의 마지막 셀이 `gen.py --check` 로 patch 와 생성기 출력이 같은 바이트인지 본다). ⛔ 플러그인 **안**에 둔다 — 외부 폴더는 정리되면 테스트가 깨진다. 실행 러너: `tests/fixtures/peer-review/anchors-synthetic/run.sh`(health-check 회귀 오라클).
@@ -44,7 +44,7 @@
 ### I/O 계약
 
 ```
-$ python3 skills/fz-peer-review/scripts/diff_anchors.py --diff <patch> --targets '<json>'
+$ python3 scripts/diff_anchors.py --diff <patch> --targets '<json>'
 
 targets: [{"path": "<파일 경로 또는 basename>", "start": <int>, "end": <int>,
            "side": "RIGHT|LEFT"   // 생략 시 RIGHT
@@ -84,7 +84,7 @@ exit 0 = 계산 성공 (앵커 0건이어도 0) / exit 1 = 입력 오류
 
 | 제약 | oracle |
 |------|--------|
-| **Python 표준 라이브러리 전용** | `grep -E '^[[:space:]]*(import|from)' skills/fz-peer-review/scripts/diff_anchors.py` 결과가 stdlib만. 외부 패키지·외부 CLI 호출 0건 |
-| 문법 유효 | `python3 -c "import ast; ast.parse(open('skills/fz-peer-review/scripts/diff_anchors.py').read())"` exit 0 |
+| **Python 표준 라이브러리 전용** | `grep -E '^[[:space:]]*(import|from)' scripts/diff_anchors.py` 결과가 stdlib만. 외부 패키지·외부 CLI 호출 0건 |
+| 문법 유효 | `python3 -c "import ast; ast.parse(open('scripts/diff_anchors.py').read())"` exit 0 |
 
 > **⛔ 외부 의존 금지 근거**: 같은 레포의 `skills/fz-modernize/scripts/ac8-link-check.sh` 가 `rg`(ripgrep)에 하드 의존하던 동안 미설치 환경에서 `exit 127`로 **실행 자체가 안 됐다** (의존성 guard·폴백 부재 — F-224, POSIX `grep` 으로 교체됨). 같은 실패를 반복하지 않는다.

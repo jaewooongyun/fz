@@ -441,7 +441,7 @@ def register(reg, base):
         finally:
             shutil.rmtree(td, ignore_errors=True)
         guard = {"scripts/" + n for n in INSTRUMENTS} | set(CORPUS_GUARD_EXTRA)
-        rejects = [frz(p)[0] is None for p in ("scripts/gpt-call.sh", "skills/fz-peer-review/scripts/diff_anchors.py",
+        rejects = [frz(p)[0] is None for p in ("scripts/gpt-call.sh", "scripts/diff_anchors.py",
                                                "scripts/validate-gpt-output.py", os.path.join(root, "scripts/ab_ledger_judge.py"),
                                                "../x/scripts/ab_ledger.py")]
         ok = all(rejects) and frz("skills/fz/SKILL.md")[0] is not None and refs and refs <= guard and dot_refs == refs

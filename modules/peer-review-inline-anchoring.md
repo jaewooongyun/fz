@@ -40,7 +40,7 @@ GitHub에는 코멘트를 다는 자리가 둘이다.
 ## 3. 게시 7단계
 
 ```
-1. 앵커 계산   skills/fz-peer-review/scripts/diff_anchors.py 실행
+1. 앵커 계산   scripts/diff_anchors.py 실행
 2. 구간 선택   겹치는 hunk가 복수면 Lead가 논지 구간을 고른다 (의미 판단)
 3. 대체 처리   non_anchorable → 본문 코드 인용 (5절)
 4. payload 조립
@@ -52,7 +52,7 @@ GitHub에는 코멘트를 다는 자리가 둘이다.
 ### 1) 앵커 계산
 
 ```bash
-python3 skills/fz-peer-review/scripts/diff_anchors.py \
+python3 "${FZ_PLUGIN_ROOT}/scripts/diff_anchors.py" \
   --diff "${WORK_DIR}/diff.patch" \
   --targets '[{"path":"CheckoutEngine.swift","start":172,"end":198,"side":"RIGHT"},
               {"path":"Old.swift","start":40,"end":52,"side":"LEFT"}]'

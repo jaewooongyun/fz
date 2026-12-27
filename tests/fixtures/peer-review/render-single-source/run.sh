@@ -10,14 +10,14 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE/../../../.."
 RR="$ROOT/scripts/render_review.py"
-DA="$ROOT/skills/fz-peer-review/scripts/diff_anchors.py"
+DA="$ROOT/scripts/diff_anchors.py"
 FX="$ROOT/skills/fz-peer-review/references/fixtures/synthetic-sample.patch"
 [ -f "$RR" ] && [ -f "$DA" ] && [ -f "$FX" ] || { echo "render_review.py · diff_anchors.py · 합성 patch 중 없는 것이 있다" >&2; exit 2; }
 python3 - "$ROOT" "$HERE" "${1:-}" <<'PY'
 import json, os, re, shutil, subprocess, sys, tempfile
 root, here, mode = sys.argv[1:4]
 RR = os.path.join(root, "scripts/render_review.py")
-DA = os.path.join(root, "skills/fz-peer-review/scripts/diff_anchors.py")
+DA = os.path.join(root, "scripts/diff_anchors.py")
 FX = os.path.join(root, "skills/fz-peer-review/references/fixtures/synthetic-sample.patch")
 REVIEW = os.path.join(here, "review.json")
 MARK = re.compile(r"<!-- fz-review:([A-Za-z0-9:_.\-]+) -->")

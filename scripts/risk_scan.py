@@ -25,7 +25,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent.parent   # 플러그인 루트 — modules/plugin-refs.md 표를 읽는다
+ROOT = Path(__file__).resolve().parent.parent   # 플러그인 루트 — modules/plugin-refs.md 표를 읽는다
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from diff_anchors import unquote_path  # noqa: E402 — 같은 폴더 · git C 스타일 인용 경로 해독(F-412)

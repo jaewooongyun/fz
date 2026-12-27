@@ -1,7 +1,7 @@
 # Lead Implication Reasoning
 
 > Lead가 작업 결과를 보고하기 전에 "표면 처리를 넘는 추론"을 수행하는 공통 모듈.
-> 참조: fz-code(마찰 감지), fz-review(검증 4-I), fz-plan(Register 출력), fz-gpt(Q8), cross-validation.md(게이트 삽입)
+> 소비자: fz-code(마찰 감지), fz-review(검증 4-I), fz-plan(Register 출력), fz-gpt(Q8), cross-validation.md(게이트 삽입)
 
 ## 목차
 
@@ -179,10 +179,10 @@ GOOD: "public 싱글톤 → 다중 접근 가정" + "클라이언트/서버/대�
              → "현재 N곳/현재 단일 스레드/현재 사용하지 않음" = 현재 조건 (불안정)
              → "private/actor/lock 보호/프로토콜 제약" = 본질적 속성 (안정)
              → 발견한 위험을 "조건이 좁다/드물다" 로 미루는 것도 현재 조건 판단이다 — 열거한 갱신 경로마다 발화 가드(언제 부르나)를 읽고 근거가 전수인지 표본인지 밝힌다. 수정이 몇 줄이면 빈도를 추정하지 않고 고치는 안을 낸다(포함 여부는 §2 정책대로) (F-132)
-[Q-COVERAGE]  분석 범위가 "전체/모든/생태계/전수"이거나 보고 · 승인 질문 선택지가 전수/카운트/부정 주장("~뿐"/"N곳"/"N개"/"나머지는"/"전부")을 포함하거나 비율 주장(%·오류율·recall — 같은 문장에 N/M 병기)을 하는데, 실제로 전체를 다뤘는가? (canonical: cross-validation.md §Coverage Gate 트리거 — ⛔ 어휘 9개 + 비율 주장 전부 canonical과 동기)
+[Q-COVERAGE]  분석 범위가 "전체/모든/생태계/전수"이거나 보고 · 승인 질문 선택지가 전수/카운트/부정 주장("~뿐"/"N곳"/"N개"/"나머지는"/"전부")을 포함하거나 비율 주장(%·오류율·recall — 같은 문장에 N/M 병기)을 하는데, 실제로 전체를 다뤘는가? (정본: `modules/cross-validation.md` § Coverage Gate 트리거 — ⛔ 어휘 9개 + 비율 주장 전부 canonical과 동기)
              → Glob/find 결과 N개 중 분석한 M개. M/N < 100%면 누락 목록 명시.
              → 근거 명령에 head/tail 잘림이 있으면 전수 주장 금지 — wc -l 재실행.
-[Q-NEGATIVE]  "0건/부재/전부"를 결론으로 쓰는가? → 도구가 작동함을 먼저 증명(positive control) + exit code 판정 포함 + 다중 대상이면 라벨 (canonical: cross-validation.md §Negative-Result Gate)
+[Q-NEGATIVE]  "0건/부재/전부"를 결론으로 쓰는가? → 도구가 작동함을 먼저 증명(positive control) + exit code 판정 포함 + 다중 대상이면 라벨 (정본: `modules/cross-validation.md` § Negative-Result Gate)
 ```
 
 ---
