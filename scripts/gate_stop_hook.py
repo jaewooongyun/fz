@@ -239,12 +239,10 @@ _RESOLVED_PATH_RE = re.compile(r"^(?!-)[\w./@%+=:, -]+$")         # `-` 로 시�
 #    고치는 관용구가 정확히 그것이다 — 데이터로 보고 지우면 진짜 쓰기를 놓쳐, 자기 원장을
 #    그렇게 만든 세션이 소유 0 이 되고 게이트가 통째로 무력해진다(fail-open).
 LEDGER_TAIL_RE = re.compile(r"plan(?:\.draft)?\.md$")
-# 쓰기 자리 판정은 fz-guard 의 write_sites 를 빌린다(P4 와 같은 판정 — 한쪽만 고치면 갈린다). 대상 **자리**에 온 경로만 소유다 —
+# 쓰기 자리 판정은 공용 토크나이저의 write_sites 다(fz-guard P4 와 같은 함수 — 한쪽만 고치면 갈린다). 대상 **자리**에 온 경로만 소유다 —
 # "명령 어딘가에 경로가 있다" 는 소유가 아니다(F-193). ⛔ 읽기 표 밖 이름(인터프리터 · 표 밖 명령)은 대상 미상 쓰기다 — 코드 안
 # 쓰기 신호를 나열하던 판(INTERP_WRITE_SIGNALS)은 `dash -c` · `bash -c 'cd …'` 를 놓쳤다(r5 006 · 012). 판정기 호출은 _gate_call 이 맡는다
 UNKNOWN_NAME_WRITES = True
-GUARD_PATH = ROOT / "mods" / "fz-guard" / "hooks" / "guard.py"
-_GUARD = []
 
 EXIT_PASS, EXIT_BLOCK = 0, 2
 JUDGE_TIMEOUT = "timeout"              # judge() 의 시간 초과 표지 — 판정기 exit 코드와 겹치지 않는 값
@@ -322,17 +320,8 @@ def load_checker_module():
 
 
 def _write_sites(cmd: str, fragment: bool = False, known=()):
-    """fz-guard write_sites — 못 불러오거나 못 읽으면 None(원장 소유는 '대상 미상' 으로 · 상태 기록 찾기는 쓰기로 세지 않는다 · 정규식으로 돌아가지 않는다)."""
-    if not _GUARD:
-        try:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("fz_guard_sites", GUARD_PATH)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _GUARD.append(mod if callable(getattr(mod, "write_sites", None)) and mod.shell_tokens is not None else None)
-        except Exception:                                  # noqa: BLE001 — 훅은 어떤 오류로도 세션을 감금하지 않는다
-            _GUARD.append(None)
-    return _GUARD[0].write_sites(cmd, fragment, known) if _GUARD[0] is not None else None
+    """공용 토크나이저의 write_sites — 못 불러오거나 못 읽으면 None(원장 소유는 '대상 미상' 으로 · 상태 기록 찾기는 쓰기로 세지 않는다 · 정규식으로 돌아가지 않는다)."""
+    return shell_tokens.write_sites(cmd, fragment, known) if shell_tokens is not None else None
 
 
 def load_state() -> dict:
@@ -623,7 +612,7 @@ def _bash_write_targets(cmd: str, cwd=None, unknown=None) -> list:
        **본문에 인용한** TKT 원장 2개의 소유로 잡혔다 — 3건 전수 오탐이었고,
        그 결과 무관한 세션이 다시 종료 불가가 됐다. **기록하는 행위가 기록 대상의
        소유를 만들면 안 된다.**
-    두 겹으로 막는다 — **데이터** heredoc 본문은 조각에 들지 않고, 남은 명령에서 쓰기 **자리**(fz-guard write_sites —
+    두 겹으로 막는다 — **데이터** heredoc 본문은 조각에 들지 않고, 남은 명령에서 쓰기 **자리**(shell_tokens.write_sites —
     리다이렉트 · tee · rm · touch · mkdir · cp · mv 대상 · 판정기 `--from-plan` 의 `--out`)에 온 경로만 취한다.
     ⛔ 인터프리터(python · bash -c · node …)와 읽기 표 밖 명령은 코드를 읽지 않고 '대상 미상' 이다(UNKNOWN_NAME_WRITES) —
     `python3 - <<PY … write_text … PY` 로 자기 원장을 만든 세션도 그 쓰기가 돌던 폴더 아래 원장 후보로 막힌다.
@@ -631,8 +620,8 @@ def _bash_write_targets(cmd: str, cwd=None, unknown=None) -> list:
     ⛔ `plan.md` 리터럴만으로 조기 반환하지 않는다 — 원장 경로가 변수(`"$L"`)나 source 한 파일에서 오면 명령에
        그 낱말이 없다(F-377 · F-422). 판정기 이름 · `source` 가 하나도 없을 때만 돌아간다.
 
-    - Note: 이 함수는 같은 명령을 두 번 읽는다(명령 전체 · 조각 — 둘 다 같은 fz-guard 판정). 되돌림 시험은 한쪽 호출만 바꾸면 다른 쪽이
-      같은 원장을 다시 잡아 끝 판정이 그대로인 셀이 있으니, 두 판독이 함께 쓰는 guard 규칙(write_sites · READ · WRITE_ARGS)에 건다.
+    - Note: 이 함수는 같은 명령을 두 번 읽는다(명령 전체 · 조각 — 둘 다 같은 write_sites 판정). 되돌림 시험은 한쪽 호출만 바꾸면 다른 쪽이
+      같은 원장을 다시 잡아 끝 판정이 그대로인 셀이 있으니, 두 판독이 함께 쓰는 규칙(shell_tokens.write_sites · command_reads 의 READ · WRITE_ARGS)에 건다.
     """
     if not cmd:
         return []
@@ -657,7 +646,7 @@ def _bash_write_targets(cmd: str, cwd=None, unknown=None) -> list:
     # 가드와 같은 함수로 모은다 — 서브셸 괄호가 조각 경계를 넘고(`(echo; g() { :; }); g`) `|` · `&` 는 조각 경계라(`g() { :; } | cat; g`) 조각마다
     # 따로 읽으면 서브셸 · 파이프라인 칸 · `&` 목록 안 정의가 맨 바깥 것이 된다.
     whole = shell_tokens.lex(cmd)
-    defs = _GUARD[0].defined_functions(whole)
+    defs = shell_tokens.defined_functions(whole)
     starts = [0] + [t.end for t in whole if isinstance(t, shell_tokens.Op) and t.text not in ("(", ")")]   # segments() 와 같은 경계
     funcs_before = [frozenset(n for n, end in defs.items() if end <= s) for s in starts]
     out = []
@@ -725,7 +714,7 @@ def _bash_write_targets(cmd: str, cwd=None, unknown=None) -> list:
                 out.append(path)
         if missed is not None and unknown is not None:
             unknown.append((missed, cur_dir))
-        # 쓰기 자리(fz-guard write_sites) — 대상 글자는 따옴표를 벗긴 그대로이고 펼침은 펼쳐지는 단어(`expands`)만 한다(작은따옴표 `'$W'` 는 글자다)
+        # 쓰기 자리(write_sites) — 대상 글자는 따옴표를 벗긴 그대로이고 펼침은 펼쳐지는 단어(`expands`)만 한다(작은따옴표 `'$W'` 는 글자다)
         sites = _write_sites(seg, fragment=True, known=funcs_before[i]) or []
         # 판정기 호출은 위 _gate_call 이 맡는다(쓰기 여부 · 원장 인자) — 맨 바깥 명령의 미상 자리로 세지 않는다 · `--from-plan` 의 `--out` 값은 쓰기 대상이다
         found = [(w.text, w.expands, w.quoted, bool(c.depth or c.deferred)) for w, c in sites if w is not None]
@@ -961,8 +950,8 @@ def _scan_writes(tp: Path, cwd: Path):
                 break
             _scan_raw(raw, cwd, acc)
         end = fh.tell()
-    if key is not None and shell_tokens is not None and _GUARD[:1] != [None]:
-        _scan_save(key, acc, end, pend)     # 가드 · 토크나이저를 못 불러온 실행의 해석(명령이 전부 대상 미상)은 남기지 않는다 — 키가 같아 굳는다
+    if key is not None and shell_tokens is not None:
+        _scan_save(key, acc, end, pend)     # 토크나이저를 못 불러온 실행의 해석(명령이 전부 대상 미상)은 남기지 않는다 — 키가 같아 굳는다
     if pend:
         _scan_raw(pend, cwd, acc)
     direct, unknown, done_at, later = acc
@@ -976,7 +965,7 @@ def _scan_key(tp: Path, st) -> dict:
     (`_bash_write_targets` 는 명령 · 폴더 · 환경 · source 파일 · 가드 쓰기 자리의 함수다). 훅 cwd · `SCAN_ENV_SKIP` · source 파일은
     키 밖이다 — 그것에 기대는 줄은 `_scan_line` 이 Stop 마다 다시 푼다(세션 cwd 가 바뀌어도 캐시를 이어받는다)."""
     code = hashlib.sha256()
-    for p in (Path(__file__), Path(__file__).with_name("shell_tokens.py"), GUARD_PATH, GUARD_PATH.with_name("shell_tokens.py")):
+    for p in (Path(__file__), *(Path(__file__).with_name(n) for n in ("shell_tokens.py", "command_reads.py"))):
         try:
             code.update(p.read_bytes())
         except OSError:
@@ -1704,7 +1693,7 @@ SWEEP_RESTORED_RE = re.compile(r"^  의심: \S+ \S+ .*— 앞선 훑기의 판�
 
 
 def _state_targets(cmd: str, base: Path) -> list:
-    """Bash 명령의 쓰기 자리(fz-guard write_sites) 대상 — 같은 명령의 `cd` · `pushd` 를 따라 상대 대상을 쓰는 때의 폴더로 푼다(상태 기록 찾기용).
+    """Bash 명령의 쓰기 자리(shell_tokens.write_sites) 대상 — 같은 명령의 `cd` · `pushd` 를 따라 상대 대상을 쓰는 때의 폴더로 푼다(상태 기록 찾기용).
 
     조각(맨 바깥 연산자)마다 그때의 폴더를 들고 간다 — 절대 cd 는 그 폴더 · 상대 cd 는 앞 폴더에 쌓는다 · 서브셸 `( … )` 안의 cd 는 괄호를
     나오면 되돌린다 · cd 조각의 리다이렉트는 cd 전 폴더에서 열린다. cd 대상을 못 풀면(변수 미상 · 글롭 · `-`) 그 뒤 상대 대상은 버린다
@@ -1717,7 +1706,7 @@ def _state_targets(cmd: str, base: Path) -> list:
     if shell_tokens.is_unknown(segs) or _write_sites(cmd) is None:
         return []
     whole = shell_tokens.lex(cmd)
-    defs = _GUARD[0].defined_functions(whole)
+    defs = shell_tokens.defined_functions(whole)
     starts = [0] + [t.end for t in whole if isinstance(t, shell_tokens.Op) and t.text not in ("(", ")")]   # segments() 와 같은 경계
     marks = _subshell_marks(cmd, len(segs))
     cur, stack, out = str(base), [], []
@@ -1754,7 +1743,7 @@ def find_state_records(cwd: Path, transcript_path, gcmod, deadline: float):
 
     - Parameters: deadline — `time.monotonic()` 값. 걷는 폴더마다 · transcript `STATE_SCAN_CHECK_LINES` 줄마다 본다.
     - Returns: 상태 기록 경로 목록 · 마감이 지나 끝내지 못했으면 None('못 찾음' 인 빈 목록과 다르다 — 부르는 쪽은 이번 종료를 훑지 않는다).
-    - Note: Bash 쓰기 대상은 fz-guard write_sites 의 자리를 같은 명령의 `cd` 를 따라 푼다(`_state_targets` — 못 푼 cd 뒤 상대 대상은
+    - Note: Bash 쓰기 대상은 shell_tokens.write_sites 의 자리를 같은 명령의 `cd` 를 따라 푼다(`_state_targets` — 못 푼 cd 뒤 상대 대상은
       버린다). 못 찾거나 못 읽으면 빈 목록이다 — 상태를 모르면 훑기가 0회 · 성공 0 을 미판정으로 둔다(틀린 상태로 의심을 내지 않는다).
     """
     walk = getattr(gcmod, "walk_named", None)
@@ -3079,7 +3068,7 @@ def _bound_cell(name: str, home: Path, ledger_env: str) -> str:
 
 def self_test_total() -> int:
     """`--self-test` 의 케이스 총수 — 셀 표에서 정적으로 센다. 문서 lint 가 이 모듈을 import 해 부른다(self-test 를 하위 실행하지 않는다)."""
-    return len(SELF_TEST_CASES) + 4 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · verify-scope-write-sites · 재도장 표지 쓰기 · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
+    return len(SELF_TEST_CASES) + 5 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · verify-scope-write-sites · 재도장 표지 쓰기 · mods 없는 사본 · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
 
 
 def self_test() -> int:
@@ -3131,6 +3120,27 @@ def self_test() -> int:
             print("  ok   f1058-hook-approved-by-is-write")
     else:
         failed.append(f"f1058-hook-approved-by-is-write: {ab_got} — 기대 (쓰기, 원장 /w/T/gates/plan.md, 판정기 확인)")
+    # 선택 플러그인(mods/)이 없는 사본에서도 쓰기 소유를 판정한다 — 판독은 옆 shell_tokens.py · command_reads.py 에만 기댄다. 못 읽으면 None 이라
+    #    모든 Bash 가 '대상 미상' 이 되고 남의 원장까지 후보로 잡힌다
+    bare = Path(tempfile.mkdtemp(prefix="fz-hook-nomods-")) / "scripts"
+    try:
+        bare.mkdir()
+        for n in ("gate_stop_hook.py", "shell_tokens.py", "command_reads.py"):
+            shutil.copy2(ROOT / "scripts" / n, bare / n)
+        probe = ("import sys; sys.path.insert(0, sys.argv[1]); import gate_stop_hook as h; s = h._write_sites('cat a > /w/T/gates/plan.md'); "
+                 "print(None if s is None else [w and w.text for w, _ in s]); key = lambda: h._scan_key(h.Path(h.__file__), h.os.stat(h.__file__))['code']; "
+                 "old = [key()]; [(open(sys.argv[1] + f'/{n}.py', 'a').write('#'), old.append(key())) for n in ('shell_tokens', 'command_reads')]; print(len(set(old)) == 3)")   # 판독이 바뀌면 캐시한 해석도 버린다
+        nm = subprocess.run([sys.executable, "-B", "-c", probe, str(bare)], capture_output=True, text=True, timeout=60)
+        (bare / "command_reads.py").unlink()   # 읽기 표만 없는 사본 — 죽지 않고 못 읽음(None)이다
+        nr = subprocess.run([sys.executable, "-B", "-c", probe.partition("; print(")[0] + "; print(s)", str(bare)], capture_output=True, text=True, timeout=60)
+    finally:
+        shutil.rmtree(bare.parent, ignore_errors=True)
+    if nm.stdout.split("\n")[:2] == ["['/w/T/gates/plan.md']", "True"] and nr.stdout == "None\n":
+        passed += 1
+        if listing:
+            print("  ok   no-mods-write-sites")
+    else:
+        failed.append(f"no-mods-write-sites: {nm.stdout.strip()[:80]!r} {nm.stderr.strip()[-160:]!r} — 기대 그 원장 하나 · 토크나이저가 바뀌면 캐시 키도 바뀜")
     for name, kind, override, env, want_exit, want_err in SELF_TEST_CASES:
         d = Path(tempfile.mkdtemp(prefix="fz-hook-cwd-"))
         try:

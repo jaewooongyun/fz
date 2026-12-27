@@ -372,11 +372,15 @@ chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test (허용 목록은
     record "fz-guard self-test" 1 "⛔ $(viol "$FG_TEST" '^FAIL|Traceback' 2)"
   fi
 }
-chk_guard_tokenizer_copy() {   # @preflight — 4.9c — scripts/shell_tokens.py 와 fz-guard 사본 바이트 대조
-  if cmp -s "$ROOT/scripts/shell_tokens.py" "$ROOT/mods/fz-guard/hooks/shell_tokens.py"; then
-    record "토크나이저 fz-guard 사본" 0 "scripts/shell_tokens.py 와 바이트 일치"
+chk_guard_tokenizer_copy() {   # @preflight — 4.9c — scripts/ 의 토크나이저 · 읽기 표와 fz-guard 사본 바이트 대조
+  local f bad=""
+  for f in shell_tokens.py command_reads.py; do
+    cmp -s "$ROOT/scripts/$f" "$ROOT/mods/fz-guard/hooks/$f" || bad="$bad $f"
+  done
+  if [ -z "$bad" ]; then
+    record "토크나이저 fz-guard 사본" 0 "scripts/ 의 shell_tokens.py · command_reads.py 와 바이트 일치"
   else
-    record "토크나이저 fz-guard 사본" 1 "⛔ mods/fz-guard/hooks/shell_tokens.py 가 scripts/shell_tokens.py 와 다르다 — cp 로 맞춘다"
+    record "토크나이저 fz-guard 사본" 1 "⛔ mods/fz-guard/hooks/ 의$bad 가 scripts/ 와 다르다 — cp 로 맞춘다"
   fi
 }
 chk_rule_copies() {   # @preflight — 같은 규칙 사본 대조(F-982) — fz-guard 상수 · 훅 matcher 를 읽는다
@@ -646,7 +650,7 @@ fi
 for dep in python3 git; do
   command -v "$dep" >/dev/null 2>&1 || { echo "⛔ 사전조건 부재: $dep" >&2; exit 2; }
 done
-for f in lint_contracts.py shell_tokens.py check_citation_context.py wf_recover.py check_adversarial_record.py removal_history.py measure_constraint_load.py lint-model-explicit.sh lint_doc_freshness.py gate_check.py gate_stop_hook.py lint_diff_parsers.py check-gpt-flags.sh check_g8_style.py eject_findings.py new_finding.py check_findings_hygiene.py check_release_closes.py freeze_baseline.py migrate_findings_frontmatter.py check_symptom_anchor.py check_external_commands.py check_global_budget.py check_asset_census.py check_release_sync.sh fz_wf_metrics.py report_stale_findings.py autonomy_decide.py check_failure_table.py check_single_source.py candidate_expiry.py check_wf_advisor_ban.py check_gpt_surface.py check_quality_fixtures.py ab_ledger.py check_ab_protocol.py check_wf_syntax.js check_wf_text.js plugin_validate.sh check_release_notes.py extract_project_rules.py check_project_rules.py review_merge.py review_brief.py plan_divergence.py check_gpt_skill_portability.py md_section.py ab_ledger_base.py ab_ledger_transcript.py ab_ledger_collect.py ab_ledger_judge.py ab_ledger_gpt.py ab_ledger_selftest.py ab_ledger_selftest_r3.py gpt_kinds.py gpt-call.sh gpt_rounds.py mode_gate.py stage_close.py check_loaded_version.py harness_census.py check_report_regen.py lint_recurrence.py health_select.py check_retired_commands.py run_runners.py check_evidence_slots.py plan_integrity_check.py check_health_wiring.py fz_snapshot.py fz_stop_telemetry.py fz_telemetry_report.py floor_audit.py run_metrics.py check_synthesized.py check_comment_worthy.py intent_route_probe.py check_finding_contracts.py check_unrun_except.py check_rule_copies.py check_marker_leak.py collect_env_axes.py call_set_diff.py check_moved_code.py scope_census.sh collect_weak_unwrap.py check_pr_template.py check_review_diff.py check_unmeasured_handoff.py check_journal_claims.py check_verdict.py verdict_watch.py judge_corpus_diff.py leak_rules.py git_prep.py findings_candidates.py fz_readers.py lint_readers.py agent_concurrency.py adoption_record.py; do
+for f in lint_contracts.py shell_tokens.py command_reads.py check_citation_context.py wf_recover.py check_adversarial_record.py removal_history.py measure_constraint_load.py lint-model-explicit.sh lint_doc_freshness.py gate_check.py gate_stop_hook.py lint_diff_parsers.py check-gpt-flags.sh check_g8_style.py eject_findings.py new_finding.py check_findings_hygiene.py check_release_closes.py freeze_baseline.py migrate_findings_frontmatter.py check_symptom_anchor.py check_external_commands.py check_global_budget.py check_asset_census.py check_release_sync.sh fz_wf_metrics.py report_stale_findings.py autonomy_decide.py check_failure_table.py check_single_source.py candidate_expiry.py check_wf_advisor_ban.py check_gpt_surface.py check_quality_fixtures.py ab_ledger.py check_ab_protocol.py check_wf_syntax.js check_wf_text.js plugin_validate.sh check_release_notes.py extract_project_rules.py check_project_rules.py review_merge.py review_brief.py plan_divergence.py check_gpt_skill_portability.py md_section.py ab_ledger_base.py ab_ledger_transcript.py ab_ledger_collect.py ab_ledger_judge.py ab_ledger_gpt.py ab_ledger_selftest.py ab_ledger_selftest_r3.py gpt_kinds.py gpt-call.sh gpt_rounds.py mode_gate.py stage_close.py check_loaded_version.py harness_census.py check_report_regen.py lint_recurrence.py health_select.py check_retired_commands.py run_runners.py check_evidence_slots.py plan_integrity_check.py check_health_wiring.py fz_snapshot.py fz_stop_telemetry.py fz_telemetry_report.py floor_audit.py run_metrics.py check_synthesized.py check_comment_worthy.py intent_route_probe.py check_finding_contracts.py check_unrun_except.py check_rule_copies.py check_marker_leak.py collect_env_axes.py call_set_diff.py check_moved_code.py scope_census.sh collect_weak_unwrap.py check_pr_template.py check_review_diff.py check_unmeasured_handoff.py check_journal_claims.py check_verdict.py verdict_watch.py judge_corpus_diff.py leak_rules.py git_prep.py findings_candidates.py fz_readers.py lint_readers.py agent_concurrency.py adoption_record.py; do
   [ -f "$ROOT/scripts/$f" ] || { echo "⛔ 검사 스크립트 부재: scripts/$f" >&2; exit 2; }
 done
 

@@ -34,7 +34,7 @@ import sys
 import tempfile
 
 SURFACES = {
-    "bash": ("mods/fz-guard/hooks/guard.py", "mods/fz-guard/hooks/shell_tokens.py"),
+    "bash": ("mods/fz-guard/hooks/guard.py", "mods/fz-guard/hooks/shell_tokens.py", "mods/fz-guard/hooks/command_reads.py"),
     "fence": ("scripts/check_comment_worthy.py", "scripts/shell_tokens.py"),
 }
 DISPOSITIONS = ("intended", "old-false-positive", "accepted-overblock")
@@ -149,7 +149,7 @@ def primary(fs) -> str:
 def worker(root: str, surface: str) -> int:
     """stdin 의 코퍼스(JSON 목록)를 `root` 트리의 판정기로 판정해 stdout 에 JSON 목록을 낸다."""
     items = json.load(sys.stdin)
-    rel, tok_rel = SURFACES[surface]
+    rel, tok_rel = SURFACES[surface][:2]
     r = pathlib.Path(root)
     try:
         mod = _load(r / rel, "judged_" + surface)
@@ -314,10 +314,14 @@ def self_test() -> int:
         ns.dispositions = str(dsp)
         cmd_run(ns)
         filled = check_reviewed(out, t / "new")
+        reads = t / "new/mods/fz-guard/hooks/command_reads.py"   # 읽기 표만 바뀌어도 판정기가 바뀐 것이다
+        reads.write_text("READ = {}\n", encoding="utf-8")
+        table = check_reviewed(out, t / "new")
+        reads.unlink()
         (t / "new/mods/fz-guard/hooks/guard.py").write_text("def bash_write(c):\n    return (False, [])\n", encoding="utf-8")
         stale = check_reviewed(out, t / "new")
         case("r3-corpus-diff-reviewed-binds-sha — 처분 빈칸은 거부 · 채우면 통과 · 판정기가 바뀌면(sha) 거부",
-             bool(empty) and filled == [] and any("sha" in p for p in stale), (empty, filled, stale))
+             bool(empty) and filled == [] and any("sha" in p for p in stale) and any("sha" in p for p in table), (empty, filled, stale, table))
     print(f"self-test {sum(res)}/{len(res)} passed (judge_corpus_diff)")
     return 0 if all(res) else 1
 

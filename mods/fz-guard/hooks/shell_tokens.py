@@ -6,7 +6,8 @@
 판정(쓰기 대상 미상 · GPT 호출 아님 · 미지 심볼)으로 바꾼다.
 ⛔ 읽기에 실패했을 때 정규식으로 되돌아가는 분기를 두지 않는다. 예전 근사기는 차단 목록이라 라운드마다 새 꼴이 샜다(F-458).
 
-여기서는 낱말 · 연산자 · 리다이렉트 · 치환 경계만 가른다. 루프 · cd · source · 판정기 호출 같은 뜻은 소비자가 정한다.
+여기서는 낱말 · 연산자 · 리다이렉트 · 치환 경계와 쓰기 자리(write_sites — `command_reads.READ` 밖 이름은 대상 미상 쓰기)를 가른다. 쓰기 자리는
+fz-guard P4 와 gate_stop_hook 원장 소유가 함께 쓴다. 루프 · cd · source · 판정기 호출 같은 뜻은 소비자가 정한다.
 ⛔ mods/fz-guard/hooks/shell_tokens.py 와 바이트까지 같아야 한다 — 설치본은 하위 플러그인 폴더만 복사된다(health-check 가 cmp 로 잰다).
 
 사용: shell_tokens.py --list-rules | --self-test
@@ -808,6 +809,271 @@ def _js_expr_end(src, j):
     raise _Giveup("js-template-expr-unterminated", start)
 
 
+# ── 쓰기 자리 판독 — fz-guard P4 와 gate_stop_hook 원장 소유가 같은 함수를 부른다 ──────
+
+# 리다이렉트 쓰기 연산자(F-119) — commands 가 정한 명령 자리마다 아래 읽기 표(READ)를 대본다(F-458)
+WRITE_OPS = {">", ">>", ">|", "&>", "&>>", "<>"}
+
+
+# 따옴표 · 이스케이프 밖이면 셸이 프로그램을 띄우기 전에 한 단어를 여러 낱말로 펴는 글자 — 중괄호 펼침(`{a,b}` · `{1..3}`)과 글롭(`*` · `?` · `[`).
+#   토크나이저의 expands 는 매개변수 · 명령 · 산술 · 프로세스 치환만 센다
+SPLITS = re.compile(r"[{*?\[]")
+
+
+def _splits(w, src: str) -> bool:
+    """단어에 따옴표 · 이스케이프 밖 SPLITS 글자가 있는가. 따옴표가 없는 단어는 글자로 바로 판정한다. 토크나이저의 quoted 는 단어 어딘가에
+    따옴표가 있다는 표시뿐이라(`""{a,b}` 도 quoted) 따옴표가 든 단어는 원문 조각(src[start:end])을 인자 자리에서 다시 읽어 그 글자마다 따옴표
+    구간인지 본다(in_quotes). 원문 조각이 같은 단어로 다시 읽히지 않으면 편다고 본다 — 백틱 · heredoc 본문 안 단어의 좌표는 그 안 글
+    기준이다."""
+    if not SPLITS.search(w.text):
+        return False
+    if not w.quoted:
+        return True
+    raw = ": " + src[w.start:w.end]
+    toks = lex(raw)
+    if is_unknown(toks) or len(toks) != 2 or not isinstance(toks[1], Word) or toks[1].text != w.text:
+        return True
+    return any(in_quotes(raw, m.start()) is not True for m in SPLITS.finditer(raw))
+
+
+def _literal_view(args, src: str) -> list:
+    """옵션이 설 수 있는 자리에 글자 그대로의 단어만 받는 판정(zsh print · PLUGIN_READ 의 gate_check.py)에 넘길 인자 — 따옴표 밖 중괄호 ·
+    글롭 단어(_splits)는 펼치는 단어(expands)로 바꾼다. 셸이 그 단어를 여러 낱말로 펴면 옵션 · 인자 수가 바뀐다(`print {-v,answer,hi}` →
+    print -v answer hi · `--status {--set-state,active,gates/plan.md}` → 원장 대신 --set-state). PLUGIN_READ 의 하위 명령 글자 비교도 이것을
+    받지만 표의 글자에 그 글자가 없어 결과가 같다. READ 의 다른 판정은 c.args 를 그대로 받는다(펼친 인자는 값이다 — 위 읽기 표 머리)."""
+    return [w._replace(expands=True) if not w.expands and _splits(w, src) else w for w in args]
+
+
+# 복합 명령을 여는 명령 자리 예약어 → 닫는 말 · 뒤가 아직 명령 자리인 예약어(shell_tokens 렉서의 명령 자리 규칙과 같은 표 — 렉서는 함수
+# 정의를 이 자리에서만 읽는다). defined_functions 가 파이프라인 한 칸 · 목록의 범위를 가르는 데 쓴다(`( … )` 는 연산자 괄호다)
+_SCOPE_OPEN = {"{": "}", "if": "fi", "while": "done", "until": "done", "for": "done", "select": "done"}
+_SCOPE_LEAD = frozenset(("!", "{", "if", "then", "else", "elif", "do", "while", "until", "time"))
+
+
+def defined_functions(toks) -> dict:
+    """맨 바깥 셸에서 정의한 함수 — 이름 → 가장 이른 정의가 끝나는 위치(toks 와 같은 좌표). 이름만 필요하면 키를 쓴다.
+    맨 바깥 = toks 에 바로 놓인 정의 중 bash 가 서브셸에서 돌리지 않는 자리다. 서브셸 자리는 셋이다 — `( … )` 괄호 안 · 두 명령 이상
+    파이프라인(`|` · `|&`)의 한 칸 · `&` 로 끝난 목록(`a && b &` 는 목록 전체). 그 칸이 묶음 `{ …; }` · if · while · until · for 면 그 안
+    전부가 서브셸이다. 치환(`$(…)` · 백틱 · heredoc 본문 치환 · `<(…)`) · 서브셸 안 정의는 그 셸이 끝나면 사라져 밖의 호출에 닿지 않고,
+    함수 본문 안 정의는 그 함수가 불려야 생긴다 — 모두 넣지 않는다(보수 판정: 같은 치환 · 서브셸 · 파이프라인 칸 · 본문 안 호출도 면제하지
+    않는다). 지금 셸의 정의도 늘 도는 자리 — `&&` · `||` 목록의 첫 명령과 묶음 `{ …; }` 안 — 만 넣는다. `&&` · `||` 뒤와 if · while ·
+    until · for 안(조건 목록 포함) 정의는 조건 · 반복 수에 따라 생기지 않을 수 있어 조건이 참이어도 넣지 않는다(과차단 쪽 — if · while
+    조건 목록 안 정의는 늘 돌지만 넣지 않고, 같은 갈래 안 뒤 호출도 면제하지 않는다: `true && rm() { :; }; rm -rf build` ·
+    `if true; then rm() { :; }; fi; rm -rf build` 는 쓰기다).
+    예약어 짝이 맞지 않으면(닫는 말 없음 · 다른 닫는 말 · 짝 없는 `)`) 범위를 모르므로 아무것도 넣지 않는다."""
+    # 칸마다 [닫는 말, 끝난 목록의 정의, 이 목록의 정의, 이 파이프라인의 정의, 파이프라인이 두 칸 이상, 이 목록이 `&&` · `||` 를 지났다]
+    frames = [[None, [], [], [], False, False]]
+    cmd_pos, after_time, joined = True, False, False
+
+    def end_pipe(f):
+        if not f[4] and not f[5]:
+            f[2] += f[3]                       # 한 칸 파이프라인은 지금 셸에서 돈다 — `&&` · `||` 뒤 파이프라인은 조건이 돌지 않으면 돌지 않는다
+        f[3], f[4] = [], False
+
+    def end_list(f, background=False):
+        end_pipe(f)
+        if not background:
+            f[1] += f[2]                       # `&` 로 끝난 목록은 서브셸이다 — 그 정의를 버린다
+        f[2], f[5] = [], False
+
+    def close(word):
+        if frames[-1][0] != word:
+            return False
+        f = frames.pop()
+        end_list(f)
+        if word in ("fi", "done"):
+            return True                        # if · 루프 — 조건 · 반복 수에 따라 돌지 않을 수 있어 그 안 정의를 버린다
+        if word != ")":
+            frames[-1][3] += f[1]              # 지금 셸에서 끝난 묶음 — 그 정의는 바깥 파이프라인의 한 칸에 놓인다
+        return True
+    for t in toks:
+        if isinstance(t, Op):
+            if t.text == "\n" and joined:
+                continue                       # `|` · `&&` · `||` 뒤 줄바꿈은 같은 명령을 잇는다
+            if t.text in ("|", "|&"):
+                frames[-1][4] = True
+            elif t.text in ("&&", "||"):
+                end_pipe(frames[-1])
+                frames[-1][5] = True
+            elif t.text == "(":
+                frames.append([")", [], [], [], False, False])
+            elif t.text == ")":
+                if not close(")"):
+                    return {}
+            else:
+                end_list(frames[-1], t.text == "&")   # ; ;; & 줄바꿈
+            cmd_pos, after_time, joined = t.text != ")", False, t.text in ("|", "|&", "&&", "||")
+            continue
+        joined = False
+        if isinstance(t, Func):
+            frames[-1][3].append(t)
+            cmd_pos = after_time = False
+        elif isinstance(t, Word) and cmd_pos and not t.quoted:
+            if t.text in _SCOPE_OPEN:
+                frames.append([_SCOPE_OPEN[t.text], [], [], [], False, False])
+            elif t.text in ("}", "fi", "done") and not close(t.text):
+                return {}
+            elif t.text in ("then", "else", "elif", "do"):
+                end_list(frames[-1])
+            keep = after_time and t.text.startswith("-")   # `time -p` 뒤는 아직 명령 자리다
+            after_time, cmd_pos = t.text == "time" or keep, t.text in _SCOPE_LEAD or keep
+        elif isinstance(t, Word):
+            cmd_pos = after_time = False
+    if len(frames) > 1:
+        return {}
+    end_list(frames[0])
+    kept, out = {id(t) for t in frames[0][1]}, {}
+    for t in toks:
+        if id(t) in kept:
+            out[t.name] = min(out.get(t.name, t.end), t.end)
+    return out
+
+
+def _runs_at(toks) -> dict:
+    """치환 안 단어(id) → 그 치환을 품은 맨 바깥 토큰의 시작 위치(toks 와 같은 좌표). 치환은 그 토큰의 명령이 돌 때 돌고 그 앞의 맨 바깥
+    정의를 물려받는다 — 백틱 · heredoc 본문 치환 안 단어의 위치는 그 안 글자 기준이라 맨 바깥 정의 위치와 견줄 수 없다."""
+    out = {}
+
+    def walk(ts, at):
+        for t in ts:
+            ws, subs = nested(t)
+            out.update((id(w), at) for w in ws)
+            for sub in subs:
+                walk(sub, at)
+    for t in toks:
+        for sub in nested(t)[1]:
+            walk(sub, t.start)
+    return out
+
+
+def _deep(toks):
+    """모든 깊이의 토큰 — 치환 · 리다이렉트 대상과 heredoc 본문 치환 · 함수 본문까지(nested 를 따라 내려간다)."""
+    for t in toks:
+        yield t
+        for sub in nested(t)[1]:
+            yield from _deep(sub)
+
+
+def _self_calls(toks) -> set:
+    """함수 F 의 본문(치환 · 중첩 함수 본문 포함) 안에서 글자가 F 의 이름인 단어(id) — 본문 안 맨 이름 자기 호출(재귀)은 F 가 불릴 때만 돌고
+    그때 이름은 F 다. 명령 어딘가에 unset 단어가 있으면 빈 집합이다(정의를 지우면 자기 호출이 외부 명령이 된다)."""
+    if any(isinstance(t, Word) and t.text == "unset" for t in _deep(toks)):
+        return set()
+    return {id(t) for f in _deep(toks) if isinstance(f, Func)
+            for t in _deep(f.body) if isinstance(t, Word) and t.text == f.name}
+
+
+def _assigned(toks) -> set:
+    """대입(`NAME=값`)을 앞에 둔 단어(id) — 같은 단순 명령(연산자 · 함수 정의 사이) 안에서 대입 단어 뒤에 오는 단어 · 모든 깊이."""
+    out = set()
+
+    def walk(ts):
+        seen = False
+        for t in ts:
+            if isinstance(t, (Op, Func)):
+                seen = False
+            elif isinstance(t, Word):
+                if seen:
+                    out.add(id(t))
+                seen = seen or t.assign
+            for sub in nested(t)[1]:
+                walk(sub)
+    walk(toks)
+    return out
+
+
+def _forwards(cmd: str, toks, cmds, ends, runs_at) -> dict:
+    """P4 만의 읽기(F-851) — 전달 함수 본문 명령 이름(id) → 부른 자리마다 본문의 `"$@"` 를 그 호출의 인자로 바꾼 인자 목록들.
+    전달 함수 = 맨 바깥 셸에서 늘 도는 자리에 정의했고(defined_functions 가 넣은 가장 이른 정의 — 루프 · 조건 · 서브셸 안 정의는 아니다)
+    본문 첫 명령의 이름이 본문 첫 낱말(래퍼 · 대입 · 예약어 · 리다이렉트가 앞에 없다)이고 그 인자에 `"$@"`(큰따옴표 · 펼침 — `$@` · `'$@'` ·
+    `"$*"` 는 아니다)가 있으며 다른 인자는 펼쳐지지 않는 명령(`g() { git -C x "$@"; }`)이다. 본문의 첫 명령이라 그 앞에서 `$@` 를 바꿀 수
+    없고, 같은 명령의 펼침은 `$@` 를 바꿀 수 있어(zsh `"${argv::=push}" "$@"` → push push 실측) 받지 않는다. 그 뒤 본문 명령은 지금처럼
+    따로 판정한다. 호출 = 그 이름의 명령 중 정의 뒤에 도는 것(치환 · 다른 함수 본문 안 포함 — write_sites 의 정의 뒤 판정과 같다 · 래퍼로
+    부른 외부 명령도 넣는다 — 넓게 세면 과차단 쪽이다). 정의보다 앞 함수 본문 안 호출이 하나라도 있으면(그 본문이 정의 뒤에 불리면 보이지
+    않는 인자로 이 함수를 부른다) · 호출이 없으면 넣지 않는다 — 본문은 지금처럼 `"$@"` 를 단어 하나로 본다. 다시 정의한 같은 이름의 본문은
+    따로 판정을 받는다(가장 이른 정의 뒤의 호출 인자를 모두 이 본문에 넣는다 — 넓게 세면 과차단 쪽이다).
+    ponytail: 셸이 스스로 부르는 함수(zsh 훅 · TRAP*)의 보이지 않는 호출은 세지 않는다(인자 없음 · 신호 번호)."""
+
+    def at(w):
+        return w.text == "$@" and w.quoted and w.expands
+    out = {}
+    for f in toks:
+        if not isinstance(f, Func) or ends.get(f.name) != f.end:
+            continue
+        first = next((t for t in f.body if not (isinstance(t, Op) and t.text == "\n")), None)
+        c = next((x for x in cmds if first is not None and x.name is first), None)
+        if c is None or any(w.expands and not at(w) for w in c.args):   # "$@" 가 없으면 바꾼 인자가 원래 인자와 같다
+            continue
+        calls = []
+        for x in cmds:
+            if x.name is None or x.name.text != f.name:
+                continue
+            if runs_at.get(id(x.name), x.name.start) >= f.end:
+                calls.append(x.args)
+            elif x.deferred:
+                break
+        else:
+            if calls:
+                out[id(c.name)] = [[v for w in c.args for v in (a if at(w) else [w])] for a in calls]
+    return out
+
+
+def write_sites(cmd, fragment=False, known=(), forward=False):
+    """명령의 쓰기 자리 — [(대상 Word | None, Cmd)] · None 이면 못 읽었다(표 밖 꼴 · 토크나이저 없음).
+    대상 None = 그 명령이 대상을 모르는 쓰기다(읽기 표 밖 이름 · 명령 자리 미상 · 펼쳐지는 명령 이름 · WRITE_ARGS 의 표 밖 옵션 · xargs 뒤).
+    대상 Word 는 리다이렉트(`>` · `>>` · `>|` · `&>` · `<>` · fd 가 아닌 `>&`)와 WRITE_ARGS 명령(tee · rm · touch · mkdir · cp · mv)의 대상이다 —
+    펼치지 않은 글자 그대로이고, 그 명령의 깊이 · 지연(함수 본문)은 Cmd 에 있다. 이 명령의 맨 바깥 셸에서 정의한 함수(defined_functions)의
+    호출은 **정의 뒤에 있을 때만** 자리가 아니다(본문이 따로 나온다) — 정의보다 앞선 맨 이름 호출은 외부 명령이다(`rm -rf build; rm() { :; }`).
+    치환 · 서브셸(파이프라인 칸 · `&` 목록 포함) 안 호출은 그 앞의 맨 바깥 정의를 물려받고(치환은 품은 맨 바깥 토큰 자리에서 돈다), 치환 ·
+    서브셸 안 정의는 아무 호출도 면제하지 않는다(`(rm() { :; }); rm -rf build` · `rm() { :; } | rm -rf build` 는 쓰기다). 함수 본문 안 호출도
+    이름과 무관하게(WRITE_ARGS 명령 · 그 밖 이름) 맨 바깥 호출과 같은 규칙이라 본문보다 앞의 맨 바깥 정의만 면제한다(`f() { rm -rf build; }; f; rm() { :; }`
+    의 본문 rm 은 외부 명령이다). 뒤 정의는 감싼 함수를 그 뒤에 불러도 쓰기로 읽는다(과차단: `f() { g; }; g() { :; }; f`).
+    본문 안 맨 이름 자기 호출(재귀)은 함수다 — 명령에 unset 이 있거나 command · 래퍼 · 경로로 부르면 외부 명령이다(_self_calls).
+    조각만 넘길 때 `known` 은 그 조각 **앞에서** 맨 바깥 셸이 정의한 함수다 — 넘긴 쪽이 순서 · 범위를 걸렀다.
+    `forward` 는 P4(bash_write)만 켠다 — 전달 함수 본문(_forwards)을 부른 자리마다 `"$@"` 를 그 호출 인자로 바꿔 읽기 표로 판정한다(F-851).
+    호출을 전부 봐야 하는 판정이라 조각(fragment · known)에서는 돌지 않는다.
+    ⛔ guard(P4)와 gate_stop_hook(원장 소유)이 같은 판정을 쓴다 — 한쪽만 고치면 두 판정이 갈린다. gate_stop_hook 은 forward 를 넘기지 않는다
+    (원장 소유는 전달 함수 본문을 지금처럼 `"$@"` 단어 하나로 읽는다 — _uncase 와 같은 P4 만의 읽기)."""
+    if not isinstance(cmd, str):
+        return None
+    try:
+        from command_reads import READ, WRITE_ARGS, plugin_reads, print_reads, write_targets   # 쓰기 자리를 묻는 쪽만 싣는다
+    except Exception:                              # noqa: BLE001 — 읽기 표가 없으면 못 읽은 것이다(None) — 부르는 쪽이 보수로 판정한다
+        return None
+    toks = lex(cmd, fragment)
+    cmds = commands(toks)
+    if is_unknown(cmds):
+        return None
+    ends, runs_at, known, out = defined_functions(toks), _runs_at(toks), set(known), []
+    selfc, assigned = _self_calls(toks), _assigned(toks)
+    fwd = _forwards(cmd, toks, cmds, ends, runs_at) if forward and not fragment and not known else {}
+    for c in cmds:
+        out += [(r.target, c) for r in c.redirs if r.op in WRITE_OPS or (r.op == ">&" and not re.fullmatch(r"[0-9]+|-", r.target.text))]
+        if c.unsure:
+            out.append((None, c))                  # 명령 자리를 모른다(표 밖 래퍼 옵션 · 래퍼 뒤 대입 · 함수 정의 뒤 단어 …)
+            continue
+        if c.name is None:
+            continue
+        n = os.path.basename(c.name.text)
+        lit = _literal_view(c.args, cmd)           # PLUGIN_READ · print 판정이 받는다 — 따옴표 밖 중괄호 · 글롭 단어도 펼침이다
+        if c.name.text.startswith("((") or plugin_reads(n, c.name, lit, "env" in c.via or id(c.name) in assigned):
+            continue                               # 산술 명령(안의 치환은 토크나이저가 거절한다) · 승인 전 창 플러그인 스크립트
+        if c.name.expands:
+            out.append((None, c))                  # `$CMD x` — 무엇을 실행하는지 모른다
+            continue
+        # 함수 조회는 래퍼 없이 경로 없는 이름으로 부를 때만이다 — `command touch` · `env touch` · `/usr/bin/touch` 는 외부 명령을 실행한다
+        after = n in known or (n in ends and runs_at.get(id(c.name), c.name.start) >= ends[n])
+        after = after or id(c.name) in selfc       # 본문 안 맨 이름 자기 호출 — 정의가 끝나기 전 자리지만 그 함수가 불릴 때만 돈다
+        rule = True if after and not c.via and "/" not in c.name.text else READ.get(n)
+        views = [lit if rule is print_reads else c.args] if id(c.name) not in fwd else [   # 전달 함수 본문은 호출마다(F-851)
+            _literal_view(a, cmd) if rule is print_reads else a for a in fwd[id(c.name)]]
+        if rule is True or (rule is not None and all(rule(v) for v in views)):
+            continue
+        ws = write_targets(n, c.args) if n in WRITE_ARGS and "xargs" not in c.via else None
+        out += [(None, c)] if ws is None else [(w, c) for w in ws]
+    return out
+
+
 # ── self-test ────────────────────────────────────────────────────────────────
 
 def _redirs(src):
@@ -1013,9 +1279,9 @@ def self_test() -> int:
                 unk = []
                 st_out = st._bash_write_targets("python3 gate_check.py --finalize gates/plan.md", None, unk)
                 got = {"none": (g.shell_tokens, st.shell_tokens, cw.shell_tokens),
-                       "guard": (g.bash_write("echo x > a.swift"), g.gpt_review_invoked("bash gpt-call.sh review")),
+                       "guard": (g.bash_write("echo x > a.swift"), g.gpt_review_invoked("bash gpt-call.sh review"), g.p4_allowed()),
                        "stop": (st_out, bool(unk)), "ccw": cw.UNLEXED in cw._strip_lexemes("rollStep(`${missingHelper()}`)", False)}
-                ok = ok and (got["none"] == (None, None, None) and got["guard"] == ((True, []), False) and got["stop"] == ([], True)
+                ok = ok and (got["none"] == (None, None, None) and got["guard"] == ((True, []), False, "") and got["stop"] == ([], True)
                              and got["ccw"] is True)
                 gots.append(got)
             case("r3-no-regex-fallback-on-import-failure — 토크나이저 import 가 실패하면(ImportError · PermissionError) 소비자 셋이 정규식으로 돌아가지 않고 보수 판정으로 끝난다",

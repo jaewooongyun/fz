@@ -153,7 +153,7 @@ exec python3 "$H"
 
 ```bash
 python3 --version
-python3 <플러그인>/scripts/gate_stop_hook.py --self-test   # 111/111 passed
+python3 <플러그인>/scripts/gate_stop_hook.py --self-test   # 112/112 passed
 ```
 
 ### 5. 상태 파일을 홈에 만든다

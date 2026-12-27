@@ -104,7 +104,6 @@ scripts/check_rule_copies.py	mods/fz-guard	keep	검사 도구가 하위 플러�
 scripts/check_single_source.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/check_wf_advisor_ban.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/findings_candidates.py	mods/fz-guard	keep	같은 승인 기준을 쓰는 곳을 주석으로 적는다
-scripts/gate_stop_hook.py	mods/fz-guard	debt	토크나이저를 하위 플러그인에서 싣는다
 scripts/health-check.sh	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/health_select.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/judge_corpus_diff.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다

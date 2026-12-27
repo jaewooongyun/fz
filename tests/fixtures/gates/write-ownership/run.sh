@@ -121,8 +121,8 @@ import importlib.util
 s = importlib.util.spec_from_file_location("gate_stop_hook", sys.argv[1])
 m = importlib.util.module_from_spec(s)
 s.loader.exec_module(m)
-if os.path.exists(os.path.join(os.environ["HOME"], "guard-down")):   # 가드를 못 불러온 실행 — 코드 · env 는 그대로라 캐시 키가 같다
-    m._GUARD.append(None)
+if os.path.exists(os.path.join(os.environ["HOME"], "tokens-down")):   # 토크나이저를 못 불러온 실행 — 코드 · env 는 그대로라 캐시 키가 같다
+    m.shell_tokens = None
 owned, note = m.owned_ledgers(tp, [Path(x) for x in json.loads(sys.argv[4])], Path(sys.argv[3]))
 print(json.dumps({"owned": None if owned is None else sorted(str(p) for p in owned), "note": note, "read": box[0]}, ensure_ascii=False))
 '''
@@ -153,7 +153,7 @@ EXPECTED_CELLS = {
     "scan-cache-append-reads-new-bytes": 1, "scan-cache-truncate-full": 1, "scan-cache-partial-line": 1,
     "scan-cache-source-current": 1, "scan-cache-corrupt-full": 1, "scan-cache-late-result": 1,
     "scan-cache-env-change": 1, "scan-cache-unwritable": 1, "scan-cache-cwd-move": 1, "scan-cache-pwd-ref": 1,
-    "scan-cache-no-cwd": 1, "scan-cache-guard-down": 1,
+    "scan-cache-no-cwd": 1, "scan-cache-tokens-down": 1,
     "loop-body-source-env": 1, "if-body-source-env": 1, "source-lead-forms": 1,
     "unknown-foreign-index-session": 1, "unknown-foreign-events-session": 1, "unknown-session-marks-kept": 1,
 }
@@ -315,7 +315,7 @@ def read_cell(name, make_cmds):
 
 
 def guard_bash_write(cmd, env):
-    """가드 P4 판정 `bash_write(cmd)` 의 repr — 훅이 쓰기 자리를 빌려 오는 그 가드(훅의 GUARD_PATH 와 같은 자리)를 따로 돌린다."""
+    """가드 P4 판정 `bash_write(cmd)` 의 repr — 훅과 같은 쓰기 자리 판독을 쓰는 같은 트리의 가드를 따로 돌린다."""
     guard = HOOK.resolve().parent.parent / "mods" / "fz-guard" / "hooks" / "guard.py"
     if not guard.is_file():
         raise Setup(f"guard.py 없음: {guard}")
@@ -1203,18 +1203,18 @@ try:
         r2, f2 = scan(c, tp, [a], h, cwd=a.parent.parent), fresh(c, tp, [a], cwd=a.parent.parent)
         check(c.name, r1["owned"] == [] and f2["owned"] == [str(a)] and same(r2, f2) and r2["read"] == len(FILL),
               "cwd 가 없는 줄은 Stop 마다 지금 훅 cwd 로 다시 푼다(두 cwd 에서 판정이 갈리는 장면 · 덧붙인 바이트만 읽는다)", (r1, r2, f2))
-    with Cell("scan-cache-guard-down") as c:
+    with Cell("scan-cache-tokens-down") as c:
         a = c.ledger("A")
         tp, h = c.root / "t.jsonl", c.root / "h"
         h.mkdir()
         tp.write_bytes(filler() + tl_bash(f"python3 '{GC}' --only S1 '{a}'", c.cwd))
-        (h / "guard-down").write_text("x", encoding="utf-8")
+        (h / "tokens-down").write_text("x", encoding="utf-8")
         r1 = scan(c, tp, [a], h)
-        (h / "guard-down").unlink()
+        (h / "tokens-down").unlink()
         left = list((h / ".fz" / "stop-hook-scan").glob("*.json")) if (h / ".fz" / "stop-hook-scan").is_dir() else []
         r2, f2 = scan(c, tp, [a], h), fresh(c, tp, [a])
         check(c.name, not same(r1, f2) and not left and same(r2, f2) and r2["read"] == tp.stat().st_size,
-              "가드를 못 불러온 실행(명령이 전부 대상 미상)은 캐시를 남기지 않아 다음 Stop 이 다시 불러 처음부터 푼다", (r1, len(left), r2, f2))
+              "토크나이저를 못 불러온 실행(명령이 전부 대상 미상)은 캐시를 남기지 않아 다음 Stop 이 다시 불러 처음부터 푼다", (r1, len(left), r2, f2))
 except Setup as e:
     print(f"SETUP {e}")
     sys.exit(3)
