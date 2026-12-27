@@ -93,8 +93,8 @@ GOOD:
 **plan 검색 token**: `.done`, `.then(on: .main)`, `defer { ... await ... }`, `defer.*await`, enum catch에 `== .case(`, `withCheckedContinuation`
 
 **발동 시 행동**:
-- PromiseKit `.done` 변환 → `Task { @MainActor in }` 사용 검증 (일반 Task 반려)
-- `defer { await ... }` 시도 발견 → 컴파일 에러 사전 차단 + 대안(try? + 순차 실행) 적용
+- PromiseKit `.done` 변환 → main queue 에서 돌던 문장이 `Task { @MainActor in }` 또는 `await MainActor.run` 안에 있는지 검증 (둘 다 없는 일반 Task 반려)
+- `defer { await ... }` 시도 발견 → 프로젝트 툴체인이 Swift 6.4 보다 낮으면 컴파일 에러 사전 차단 + 대안(try? + 순차 실행) 적용. 6.4(Swift Evolution 제안 0493)부터는 컴파일된다
 - enum catch `==` 비교 → `if case let` 패턴 매칭으로 변경
 - continuation 사용 → context7로 native async API 부재 확인 후 정당화
 
@@ -108,8 +108,8 @@ BAD:
 
 GOOD:
   Plan: PromiseKit firstly { ... }.done { updateUI() } → async/await 변환
-  Code: Task { @MainActor in let data = try await fetch(); updateUI() }
-  → 원본 main queue 보존
+  Code: Task { let data = try await fetch(); await MainActor.run { updateUI() } }
+  → 원본 main queue 보존 (UI 문장만 @MainActor 에서 돌고, main 이 필요 없는 네트워크 호출은 감싸지 않는다)
 ```
 
 ---

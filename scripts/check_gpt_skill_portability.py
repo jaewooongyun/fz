@@ -105,6 +105,18 @@ CLAUDE_DOCS = {
         "## Library Semantics (이슈 판정 전 확인)": "다른 조건",
     },
     "agents/plan-structure.md": {SYMBOL_TOOLS_HEAD: "예시"},
+    "skills/fz-review/SKILL.md": {
+        "## 개요": "이름",
+        "## 스택 스킬 (있으면 쓴다 · 없어도 진행)": "다른 조건",
+        "### 검증 4-D~4-H: 조건부 정밀 검증 → `modules/review-checks.md`": "이름",
+    },
+    "skills/fz-plan/SKILL.md": {
+        "## 개요": "이름",
+        "## 스택 스킬 (있으면 쓴다 · 없어도 진행)": "다른 조건",
+        "## Phase 1.5: Swift Anti-Pattern Pre-block (Swift/iOS 프로젝트 한정)": "다른 조건",
+        "### Gate 1.5: Swift Anti-Pattern Pre-block 통과": "다른 조건",
+        "## Few-shot 예시": "예시",
+    },
     "skills/fz-code/SKILL.md": {
         "## 모듈 참조": "이름",
         "## 스택 스킬 (있으면 쓴다 · 없어도 진행)": "다른 조건",

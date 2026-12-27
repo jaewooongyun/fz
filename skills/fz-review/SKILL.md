@@ -77,7 +77,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 - 첫 줄이 추적하지 않는 새 파일 · 지운 파일까지 담는다. 손으로 이어 붙이지 않는다(F-270 · F-724). exit 2 면 리뷰를 시작하지 않는다
 - `MOVE-CANDIDATE` 파일은 새 코드로 읽기 전에 BASE 의 출처를 본다(F-078). `DUP-ADDED`(같은 변경이 만든 헬퍼를 쓰지 않고 본문을 다시 적음 · F-172)와 `COPY-BLOCK`(선례를 값만 바꿔 복사 · F-706)은 지적 후보다
-- 모듈화 변경이면 대상은 패키지 코드 · 앱 쪽 소비자(`Grep("import {모듈명}")`) · 진입점(AppDelegate · SceneDelegate · UIWindow extension 과 전역 hook) 셋이다. 소비자와 진입점 파일 목록을 브리프에 함께 준다
+- 모듈화 변경이면 대상은 패키지 코드 · 앱 쪽 소비자(`Grep("import {모듈명}")`) · 진입점(diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우에는 AppDelegate · SceneDelegate · UIWindow extension 과 전역 hook) 셋이다. 소비자와 진입점 파일 목록을 브리프에 함께 준다
 
 ## Phase 4.5: Requirements Alignment (요구사항 부합)
 
@@ -150,11 +150,15 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 ### 검증 4-I: Implication Coverage — 제거 · 리팩토링이면 `modules/lead-reasoning.md` 로 지시가 함의한 diff 밖 변경을 찾고, 완료 보고에 "관찰 사항" 을 더한다(§5)
 
-### 검증 4-J: Concurrency Safety Audit — diff 에 동시성 낱말이 없어도 `modules/safety-audit.md` 를 실행한다. 싱글톤 가변 상태 동기화 · 비대칭 동기화(L1 필수), 콜백 스레드 · @Published · 기본값 · SDK 래퍼 · Task 프로퍼티 쓰기 · check-then-act(L2 권장)
+### 검증 4-J: Concurrency Safety Audit
+
+diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우, diff 에 동시성 낱말이 없어도 `modules/safety-audit.md` 를 실행한다. 싱글톤 가변 상태 동기화 · 비대칭 동기화(L1 필수), 콜백 스레드 · @Published · 기본값 · SDK 래퍼 · Task 프로퍼티 쓰기 · check-then-act(L2 권장)
+
+그 밖의 언어에서는 비대칭 동기화 · 확인과 사용 사이의 경합 · 공유 가변 상태의 보호 셋만 그 언어의 동기화 수단으로 본다.
 
 ### 검증 4-K: Transformation Equivalence (코드 변환 동등성 — Plan에 Transformation Spec 있을 때)
 
-Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 준수하는지 검증. 참조: `modules/code-transform-validation.md`
+Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 준수하는지 검증. 참조: `modules/code-transform-validation.md`. @MainActor 를 대조하는 세 줄은 diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우에만 본다
 
 ```
 1. Plan Transformation Spec 로드
@@ -172,7 +176,7 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 
 ### 검증 5: UI/UX Refactoring Safety
 
-발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017) — 리뷰 산출물에 `검증 5` 제목 절을 두고 그 절 울타리 밖에 항목마다 판정 문장을 적는다. 제목 · 소개 줄(`…:`) · 빈 체크 칸 · 머리 행만 있는 표 · 울타리 속 예시는 판정이 아니다(Phase 7 검사기 · F-1055):
+발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017) — 리뷰 산출물에 `검증 5` 제목 절을 두고 그 절 울타리 밖에 항목마다 판정 문장을 적는다. 제목 · 소개 줄(`…:`) · 빈 체크 칸 · 머리 행만 있는 표 · 울타리 속 예시는 판정이 아니다(Phase 7 검사기 · F-1055). diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우에 본다:
 
 ```
 검증 항목:
@@ -196,12 +200,12 @@ Plan에 Transformation Spec이 포함된 경우, diff가 Spec 요구사항을 �
 - [ ] Protocol Conformance 통과? (시그니처 변경 시, 프로토콜 선언부 동기화 확인)
 - [ ] Source Fidelity 통과? (리팩토링 시, 원본 대비 추가된 파라미터/로직 없음)
 - [ ] Transformation Equivalence 통과? (Spec 있을 때, 스레드/에러/추상화 요구사항 준수)
-- [ ] ⛔ Concurrency Safety Audit 을 **실행했고** 통과했는가? (싱글톤 가변 상태 동기화 · 콜백 스레드 · @Published 스레드 — modules/safety-audit.md · "해당 없음" 이면 판정 근거를 적는다)
-- [ ] ⛔ Zero-Exception Thread Rule 통과? (main queue 변환에 @MainActor 누락 없음)
+- [ ] ⛔ Concurrency Safety Audit 을 **실행했고** 통과했는가? (diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우: 싱글톤 가변 상태 동기화 · 콜백 스레드 · @Published 스레드 — modules/safety-audit.md · 그 밖의 언어: 검증 4-J 의 셋 · "해당 없음" 이면 판정 근거를 적는다)
+- [ ] ⛔ Zero-Exception Thread Rule 통과? (diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 — main queue 변환에 @MainActor 누락 없음)
 - [ ] ⛔ Wrapper Scope Minimality 통과? (이동 래퍼 블록 내 불필요 문장 없음 — 단언 API 제외 · F-237) [ablation: scope-min-v1]
 - [ ] ⛔ 요청 파라미터 키 동등성 통과? (원본 대비 추가/삭제 키 없음)
 - [ ] ⛔ Default-Deny 통과? (Spec 기술적 주장에 [verified] 태그 존재)
-- [ ] ⚠️ Swift Naming Compliance 권장 통과? (검증 4-N **candidate** — 활성 강제 X)
+- [ ] ⚠️ Swift Naming Compliance 권장 통과? (diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 — 검증 4-N **candidate** — 활성 강제 X)
 - [ ] ⚠️ Session-added Assets Application 권장 통과? (검증 4-O **candidate** — 활성 강제 X)
 - [ ] ⛔ 형제 관례 판정이 **양방향**인가? (관례 존중 + 선례 이전 가능성 — `modules/review-structural-axes.md` §E)
 - [ ] ⚠️ Post-State Consistency 권장 통과? (검증 4-P **candidate** — 활성 강제 X. **형제 균일성 게이트 통과 시에만** 발화, 접근수준·소유권 축 제외)

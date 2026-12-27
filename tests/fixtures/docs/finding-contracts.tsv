@@ -681,6 +681,8 @@ F-1377	skills/fz-memory/SKILL.md	lacks	크기는 글자 수가 아니라 바이�
 F-1376	skills/fz-review/SKILL.md	lacks	§ 3 · § 4 를 읽어 직접 본다
 F-1376	skills/fz-review/SKILL.md	lacks	${CLAUDE_PROJECT_DIR}/memory/
 F-1376	skills/fz-review/SKILL.md	lacks	GPT CLI 직접 호출 (→ /fz-gpt)
+F-1379	modules/swift-anti-pattern-preblock.md	has:replace	6.4 보다 낮으면
+F-1379	modules/swift-anti-pattern-preblock.md	lacks	`defer` 안에 `await` 사용 불가 (컴파일 에러)
 F-1376	modules/governance.md	lacks	8개 워크플로
 F-1376	guides/skill-authoring.md	lacks	소비자 10곳
 F-1376	guides/skill-authoring.md	lacks	SKILL.md 3곳

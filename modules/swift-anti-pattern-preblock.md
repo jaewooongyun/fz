@@ -82,12 +82,12 @@ GOOD:
 
 ### 원칙 P3: 패턴 변환은 원본 동작을 보존
 
-**이유**: PromiseKit `.done`은 main queue 보장. 일반 Task로 변환하면 main queue 보장 손실 → UI 갱신 시 런타임 경고. Swift는 `defer` 안에 `await` 사용 불가 (컴파일 에러). enum catch에 `==` 비교는 associated value 무시.
+**이유**: PromiseKit `.done`은 main queue 보장. 일반 Task로 변환하면 main queue 보장 손실 → UI 갱신 시 런타임 경고. `defer` 안의 `await` 는 Swift 6.4(Swift Evolution 제안 0493)부터 컴파일된다. 그보다 낮은 툴체인에서는 컴파일 에러다. enum catch에 `==` 비교는 associated value 무시.
 
 **Plan에 명시할 결정 (3 token)**:
 
-- 원본 스레드 보존: `.done` / `.then(on: .main)` 변환 시 After에 `Task { @MainActor in }` 명시 의무. 일반 `Task {}`는 Zero-Exception 위반. plan에 main queue 보존 명시.
-- defer + await 조합 금지: plan에 `defer { await ... }`이 있으면 reject. 대안 (try? + 순차 실행) plan에 명시.
+- 원본 스레드 보존: `.done` / `.then(on: .main)` 변환 시 main queue 에서 돌던 문장이 After에서도 @MainActor 에서 돌아야 한다 — `Task { @MainActor in }` 또는 그 문장만 `await MainActor.run`. 둘 다 없는 일반 `Task {}`는 Zero-Exception 위반. plan에 main queue 보존 명시.
+- defer + await 조합: 프로젝트 툴체인이 6.4 보다 낮으면 plan의 `defer { await ... }`을 reject. 대안 (try? + 순차 실행) plan에 명시.
 - enum catch 패턴 매칭: associated value 있는 enum은 `if case let` 사용. `==` 비교는 plan에서 reject.
 
 **Few-shot**:
@@ -100,8 +100,8 @@ BAD:
 
 GOOD:
   Step 4: networkClient.fetch().done { data in updateUI() }
-       → Task { @MainActor in let data = try await networkClient.fetch(); updateUI() }
-  → 원본 main queue 보존 (@MainActor 명시)
+       → Task { let data = try await networkClient.fetch(); await MainActor.run { updateUI() } }
+  → 원본 main queue 보존 (UI 문장만 @MainActor 에서 돌고, main 이 필요 없는 네트워크 호출은 감싸지 않는다)
 ```
 
 ---

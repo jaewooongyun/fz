@@ -1,5 +1,5 @@
 {
-  "note": "risk_scan.py 회귀 기대값. ⛔ 눈으로 확인하지 말고 run.sh 로 판정한다. added_lines 는 numstat_fallback 의 독립 python 오라클로 교차 검산 가능하다(같은 diff 를 다른 파서가 센다). 비교 키는 risk · added_lines · files · removed_paths · categories · runtime_axes · doc_contract_deleted · plugin_refs · convention_deviations · pr_tests · convention_md_has · detail_net 중 셀에 적힌 것만이다(`<셀>.head/` 가 있으면 --head · --convention-md 로 넘긴다 · 셀의 env 는 그 셀 실행에만 더한다). before_f381 은 F-381 수정 전 트리(be8c871)의 실측 기록이고 비교하지 않는다.",
+  "note": "risk_scan.py 회귀 기대값. ⛔ 눈으로 확인하지 말고 run.sh 로 판정한다. added_lines 는 numstat_fallback 의 독립 python 오라클로 교차 검산 가능하다(같은 diff 를 다른 파서가 센다). 비교 키는 risk · added_lines · files · removed_paths · categories · runtime_axes · doc_contract_deleted · plugin_refs · convention_deviations · pr_tests · convention_md_has · detail_net 중 셀에 적힌 것만이다(`<셀>.head/` 가 있으면 --head · --convention-md 로 넘긴다 · 셀의 env 는 그 셀 실행에만 더한다 · 셀의 patch · no_table 은 run.sh 머리말). before_f381 은 F-381 수정 전 트리(be8c871)의 실측 기록이고 비교하지 않는다.",
   "cases": {
     "negative-interactor": {
       "risk": 0,
@@ -137,6 +137,7 @@
     "lang-scope-swift": {"plugin_refs": {"Swift Concurrency": ["async-await-basics", "tasks"]}, "categories": ["concurrency"], "why": "양성 대조: ts 셀과 같은 표본을 .swift 에 넣으면 참조가 나온다"},
     "lang-scope-mixed": {"plugin_refs": {"Swift Concurrency": ["actors"]}, "categories": ["concurrency"], "why": "혼합 diff 는 파일별로 가른다 — .ts 의 async 는 빠지고 .swift 의 @MainActor 만 참조를 부른다"},
     "lang-scope-swift-upper-ext": {"plugin_refs": {"Swift Concurrency": ["actors"]}, "categories": ["concurrency"], "why": "확장자는 대소문자를 가리지 않는다 — .SWIFT 도 Swift 파일이다"},
+    "plugin-refs-no-swift-no-table": {"patch": "lang-scope-ts", "no_table": true, "plugin_refs": {}, "why": "감지 표가 없는 뿌리에서도 .swift 가 없는 diff 는 빈 결과다 — 표를 먼저 읽으면 null(판정 불가)이 되어 비 Swift 리뷰의 산출물 검사가 UNRUN 으로 멈춘다"},
     "f516-convention-deviation-collected": {"convention_deviations": [{"path": "src/StoreVC.swift", "role": "onSelect", "line": 15, "missing": ["!isCheckoutLocked"], "siblings": 2}], "convention_md_has": ["`src/StoreVC.swift:15` `onSelect` — 형제 2곳이 모두 가진 조건 없음: `!isCheckoutLocked`", "형제 술어 관례와 다른 판정식 없음"]},
     "f083-content-access-axis": {"categories": ["content_access"], "risk": 0, "why": "F-083: 등급 토큰(gradeCode · isGrade19)이 순증한 diff 는 관점 축 content_access 가 붙는다 — risk 는 그대로(Tier 를 올리지 않는다)"},
     "f083-content-access-removal": {"categories": ["content_access"], "risk": 0, "why": "F-083 반전: 클라이언트 등급 블러를 지우고 서버 값으로 바꾼 diff — 추가 행에 등급 토큰이 없어도 순감이 신호다(양방향 축)"},

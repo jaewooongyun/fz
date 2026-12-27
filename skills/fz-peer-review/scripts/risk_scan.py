@@ -426,12 +426,14 @@ def plugin_table():
 
 
 def plugin_refs(by_file):
-    """Swift(`.swift`) 파일 추가 행에 표의 토큰이 있으면 그 행의 플러그인 · 참조 항목 — {플러그인: [참조 항목]}. 표가 없으면 None.
+    """Swift(`.swift`) 파일 추가 행에 표의 토큰이 있으면 그 행의 플러그인 · 참조 항목 — {플러그인: [참조 항목]}. Swift 파일이 없으면 표를 읽지 않고 {} · 있는데 표가 없으면 None.
 
     ⛔ 파일별로 잰다 — 표는 Swift 플러그인 표다. 모든 파일의 추가 행을 blob 하나로 합치면 .ts · .py 의 async/await 도
        Swift Concurrency 참조를 Read 하라는 의무(pluginRefsRead)가 된다. 혼합 diff 는 파일마다 가르고 결과는 합집합이다.
        일반 동시성 범주(CATEGORIES)와 runtime_axes 는 언어와 무관하게 blob 으로 그대로 잰다.
     """
+    if not any(path.lower().endswith(".swift") for path in by_file):
+        return {}
     rows = plugin_table()
     if rows is None:
         return None

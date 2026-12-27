@@ -9,5 +9,5 @@
 - No actor-isolated property is accessed from a non-isolated context (data race risk)
 
 ## Transformation equivalence (Swift specifics)
-- PromiseKit `.done` runs on the main queue → the After code has `@MainActor` (Zero-Exception Thread)
+- PromiseKit `.done` runs on the main queue → the After code has `@MainActor`, or `await MainActor.run` around those statements (Zero-Exception Thread)
 - `.catch { switch case }` → `catch { if case }`; no `==` on enum associated values

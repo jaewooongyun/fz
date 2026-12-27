@@ -37,7 +37,7 @@
 - Task lifecycle: store a long-running `Task` in a property and cancel it in `deinit`; prefer `.task {}` for view-bound work
 
 **Pattern migration planning**
-- PromiseKit → async/await: `.done` runs on the main queue → `Task { @MainActor in }` is mandatory; a plain `Task {}` breaks the thread guarantee
+- PromiseKit → async/await: `.done` runs on the main queue → those statements must stay on the main actor (`Task { @MainActor in }`, or `await MainActor.run` around just them); a `Task {}` with neither breaks the thread guarantee
 - Combine → async: subject patterns map to `AsyncStream`; plan the `AsyncStream.Continuation` lifecycle (finish in `deinit`)
 - Closure callback → async: the continuation resumes exactly once — plan the error path so it cannot resume twice
 

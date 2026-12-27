@@ -57,7 +57,7 @@ spec-version: 3.8
 
 | 원본 스레드 | After 기본값 |
 |------------|------------|
-| `.done { }` (main queue) | `Task { @MainActor in }` |
+| `.done { }` (main queue) | `Task { @MainActor in }` 또는 그 문장만 `await MainActor.run` |
 | `observe(on: MainScheduler)` | `@MainActor` |
 | `DispatchQueue.main.async` | `@MainActor` |
 | completion handler (main) | `@MainActor` |
@@ -107,11 +107,11 @@ Transformation Spec이 있는 Step 완료 후:
 ```
 1. Plan Transformation Spec 로드 (spec-version 확인)
 2. diff 변환 ↔ Spec 대조:
-   - 스레드: @MainActor 명시 → diff에 존재?
+   - 스레드: @MainActor 명시 → diff에 존재?(그 문장만 감싼 `MainActor.run` 도 같다)
    - 에러: 분기 N개 → diff catch N개?
    - 추상화: extension 명시 → diff에 존재?
    - ⛔ 요청 파라미터: 원본 키 목록 → diff에 키 추가/삭제?
-3. ⛔ Zero-Exception Thread: main queue 변환에 @MainActor 누락 → "thread_violation" (Critical)
+3. ⛔ Zero-Exception Thread: main queue 변환에 @MainActor · `MainActor.run` 이 모두 없음 → "thread_violation" (Critical)
 4. ⛔ Parameter Presence: 원본 대비 키 추가 → "parameter_addition" (Major)
 5. ⛔ Default-Deny: "기술적 주장인데 [verified] 태그 없음" → violation
 6. 불일치 → "transformation_deviation" 이슈
@@ -125,9 +125,9 @@ Transformation Spec이 있는 Step 완료 후:
 
 | 원본 패턴 | After 패턴 | 주의사항 |
 |----------|-----------|---------|
-| `.done { }` (PromiseKit) | `Task { @MainActor in }` | .done은 main queue. 일반 Task는 아님 |
+| `.done { }` (PromiseKit) | `Task { @MainActor in }` 또는 그 문장만 `await MainActor.run` | .done은 main queue. 둘 다 없는 일반 Task는 아님 |
 | `.catch { switch case }` | `catch { if case ... }` | enum associated value: `==` 비교 금지, `if case` 필수 |
-| `.ensure { }` / `.finally { }` | `try?` 후 순차 실행 | `defer { await }` 컴파일 에러 |
+| `.ensure { }` / `.finally { }` | `try?` 후 순차 실행 | `defer { await }` 는 Swift 6.4 보다 낮은 툴체인에서 컴파일 에러 |
 | `.cauterize()` | `try?` | fire-and-forget 동등 |
 | `Promise { seal in }` | `async throws -> T` | Promise wrapping 완전 제거 |
 | `observe(on: MainScheduler)` | `@MainActor` | RxSwift 스케줄러 → Actor |
@@ -148,7 +148,7 @@ Transformation Spec이 있는 Step 완료 후:
 
 | 마찰 신호 | 감지 기준 | 의미 |
 |----------|----------|------|
-| 스레드 컨텍스트 불일치 | Spec에 "@MainActor 필수" → 구현이 일반 Task | 원본 main queue 미보존 |
+| 스레드 컨텍스트 불일치 | Spec에 "@MainActor 필수" → 구현이 일반 Task(`MainActor.run` 도 없음) | 원본 main queue 미보존 |
 | 에러 경로 축소 | 원본 catch 분기 N개 → After < N개. `== .case` 사용 | enum case 합침. 동작 변경 |
 | 퀄리티 역행 | After 줄 수 > Before 2배, 추상화 인라인 해체 | 리팩토링이 코드를 악화 |
 | 파라미터 키 불일치 | 원본 API에 없던 키 추가 또는 있던 키 제거. nil → default value 전송도 "추가"에 해당 | omit ≠ explicit default — 서버 동작 변경 가능 |

@@ -177,7 +177,7 @@ a~g 로 찾은 것에 아래를 더해 본다 — 심볼 검색만으로는 안 
 - Context7로 원본 API 동작 확인 (PromiseKit .done = main queue 등)
 - Spec 테이블 작성 (실행 스레드, 에러 처리, 실행 보장, 추상화, 인스턴스, 디코딩)
 - ⚠️ After 줄 수 > Before 2배 → 추상화 설계 필수 제안
-- ⚠️ 언어 런타임 제약 확인 (Swift: defer+await 금지, catch if case, @MainActor 위치)
+- ⚠️ 언어 런타임 제약 확인 (Swift: defer+await 는 6.4 보다 낮은 툴체인에서 컴파일 에러 · 6.4(Swift Evolution 제안 0493)부터는 컴파일됨, catch if case, @MainActor 위치)
 - ⛔ **Default-Deny**: 각 기술적 주장에 `[verified: source]` 태그 의무화. 태그 없으면 자동 unverified → fz-code BEC에서 차단. `modules/uncertainty-verification.md` 참조
 - **요청 파라미터 키 목록**: 원본 API 호출의 파라미터 키를 열거. After에서 키 추가/삭제 시 명시적 근거 필수. nil → default value 전송은 "키 추가"에 해당
 - **spec-version**: Transformation Spec에 `spec-version: 3.8` 필드 추가

@@ -9,6 +9,7 @@
 #   `f1080-*` 는 pr_tests 가 더한 스위트(suites)와 있던 스위트(existing)를 가르는지 본다(F-1080).
 #   셀의 `env`({이름: 값})는 그 셀의 risk_scan 실행에만 더한다(관점 축 프로젝트 토큰 env — F-083). 셀에 env 가 없으면 FZ_RISK_* 는 비운다.
 #   셀의 `convention_md_has`(문자열 목록)는 `--convention-md` 산출(렌즈가 읽는 evidence-convention.md)에 각 문자열이 있어야 한다(F-516).
+#   셀의 `patch` 는 다른 셀의 patch 를 함께 쓸 때 그 이름이다. 셀의 `no_table` 은 감지 표(modules/plugin-refs.md)가 없는 뿌리에 둔 판독기 사본으로 잰다.
 #   셀의 `detail_net`({카테고리: net_tokens})는 그 카테고리의 토큰별 순변화를 본다 — categories 만 보면 어느 갈래가 걸렸는지 모른다(F-083).
 #   removed_paths = 삭제 행이 1줄 이상 귀속된 경로(정렬). --json 출력에 없는 값이라 risk_scan.py 를 모듈로 읽어
 #   added_lines_by_file 의 removed 키를 본다(F-381 — 수정 전 트리는 삭제 파일을 '/dev/null' 한 키로 모았다).
@@ -73,14 +74,17 @@ def removed_paths(text):
 
 fail = 0
 tmp = tempfile.mkdtemp(prefix="risk-scan-md-")
+bare = os.path.join(tmp, "bare", "skills", "fz-peer-review", "scripts")   # 감지 표가 없는 뿌리
 try:
+    shutil.copytree(os.path.dirname(scan), bare)
     for name in sorted(cases):
-        patch = os.path.join(here, name + ".patch")
+        patch = os.path.join(here, cases[name].get("patch", name) + ".patch")
         if not os.path.exists(patch):
             raise Prep("%s: fixture 파일 없음" % name)
         head = os.path.join(here, name + ".head")
         md = os.path.join(tmp, name + ".md")
-        r = subprocess.run([sys.executable, "-B", scan, patch, "--json"]
+        tool = os.path.join(bare, os.path.basename(scan)) if cases[name].get("no_table") else scan
+        r = subprocess.run([sys.executable, "-B", tool, patch, "--json"]
                            + (["--head", head, "--convention-md", md] if os.path.isdir(head) else []),
                            capture_output=True, text=True, env=dict(BASE_ENV, **cases[name].get("env", {})))
         if r.returncode != 0:

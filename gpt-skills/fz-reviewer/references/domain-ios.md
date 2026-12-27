@@ -38,15 +38,15 @@
 
 ## Code Transformation Equivalence (pattern migrations in the diff)
 When the diff converts PromiseKit→async/await, callback→async or RxSwift→Combine:
-- PromiseKit `.done { }` runs on the main queue → the async version needs `Task { @MainActor in }`; a plain `Task` breaks the guarantee
+- PromiseKit `.done { }` runs on the main queue → the async version needs `Task { @MainActor in }`, or `await MainActor.run` around just those statements; a `Task` with neither breaks the guarantee
 - `.catch { switch case }` → `catch { if case }`; do not compare enum associated values with `==`
-- `.ensure { }` / `.finally { }` → sequential code after `try?`; **`await` inside `defer` does not compile**
+- `.ensure { }` / `.finally { }` → sequential code after `try?`; **`await` inside `defer` does not compile on a toolchain older than Swift 6.4** (it compiles from 6.4 on, Swift Evolution proposal 0493)
 - `.cauterize()` → `try?` (fire-and-forget)
 - After > 2× Before lines → a missing abstraction (protocol extension, convenience method)
 - A repository object is created once as a stored property, not per call
 
 ## Zero-Exception Thread
-- Original on the main queue → the After code has `@MainActor`. "Thread-safe API" is not an exception by default
+- Original on the main queue → the After code has `@MainActor`, or `await MainActor.run` around those statements. "Thread-safe API" is not an exception by default
 - An exception claim needs a `[verified: <tool>]` tag
 - `BehaviorRelay.accept()`'s mutation lock ≠ the subscriber's execution thread — thread-safe ≠ thread-equivalent
 
