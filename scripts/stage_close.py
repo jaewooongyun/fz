@@ -157,7 +157,7 @@ def structure_eye(w):
     rows = [(c[0], m.group()) for c in slots.table_rows(slots.md_section(text, slots.LEAD_HEAD)) if len(c) > 2 for m in [re.match(r"고침|닫음|물음", c[2])] if m]
     odd = [i for i, _ in rows if not re.fullmatch(r"[A-Z]+\d+", i)]
     if odd:   # 0 건과 못 센 것을 같은 값으로 남기지 않는다
-        return None, f"id 가 `C1` · `S1` · `L1` 꼴이 아니라 누구 지적인지 모른다 — {', '.join(odd[:3])}"
+        return None, f"id 가 `C1` · `S1` · `L1` 꼴이 아니라 누구 지적인지 모른다 — {fz_readers.first_n(odd, 3)}"
     got = [d for i, d in rows if i.startswith("S")]
     n = {k: got.count(k) for k in ("고침", "물음", "닫음")}
     # ponytail: round 는 기본값 1 — 같은 작업 폴더의 두 번째 리뷰는 앞 행을 갈음한다(다시 닫아도 두 번 세지 않는 쪽을 골랐다)

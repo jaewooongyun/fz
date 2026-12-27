@@ -414,6 +414,12 @@ def journal_order(events):
     return sum(started.values()), bad
 
 
+def first_n(items, n: int, sep: str = ", ") -> str:
+    """앞 n개를 잇고, 넘치면 뺀 수를 붙인다 — 읽는 쪽이 전부인지 앞부분인지 안다. gate_check.first_n 이 같은 답을 낸다."""
+    items = list(items)
+    return sep.join(items[:n]) + (f" …외 {len(items) - n}건" if len(items) > n else "")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         import fz_readers_selftest   # 셀은 형제 모듈 — A/B 계측기 지문(INSTRUMENTS)은 이 파일만 해시한다

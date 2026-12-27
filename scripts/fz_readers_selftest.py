@@ -224,6 +224,16 @@ def c_f1275_cost_complaint():   # F-1275 — 비용 · 필요성 불평은 센�
     assert got == ([], []), got
 
 
+def c_first_n_short():        # n 이하는 그냥 이은 것과 같다
+    assert [first_n(list("abc")[:k], 3) for k in range(4)] == ["", "a", "a, b", "a, b, c"]
+
+
+def c_first_n_over():         # 넘치면 뺀 수를 적는다 — gate_check 의 사본도 같은 답이다
+    import gate_check
+    got = {f(x, 3, " · ") for f in (first_n, gate_check.first_n) for x in (list("abcde"), dict.fromkeys("abcde"), iter("abcde"))}
+    assert got == {"a · b · c …외 2건"}, got
+
+
 def c_runtime_carries_no_cells():   # 셀은 이 모듈에만 — fz_readers 는 A/B 계측기 지문(INSTRUMENTS)에 들므로 사례를 싣지 않는다
     import fz_readers
     carried = [n for n in dir(fz_readers) if n in ("CELLS", "self_test") or n.startswith("c_")]
@@ -242,6 +252,7 @@ CELLS = (("fm-same-line-value", c_fm_same_line_value), ("fm-comment-rule", c_fm_
          ("squash-multiline-quoted", c_squash_multiline_quoted), ("journal-order", c_journal_order),
          ("fm-folded", c_fm_folded), ("fm-value-written-blank", c_fm_value_written_blank),
          ("md-table", c_md_table), ("f1063-answer-of", c_f1063_answer_of), ("f1275-cost-complaint", c_f1275_cost_complaint),
+         ("first-n-short", c_first_n_short), ("first-n-over", c_first_n_over),
          ("runtime-carries-no-cells", c_runtime_carries_no_cells))
 
 

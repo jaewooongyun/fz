@@ -227,7 +227,7 @@ def ref_files_in_skill(skill_md: Path) -> dict[str, dict]:
         line_cond = (bool(CONDITIONAL_PAT.search(raw))
                      and not UNCONDITIONAL_OVERRIDE.search(raw))
 
-        hits = list(re.finditer(r"(?:modules|guides)/[a-z0-9-]+\.md", raw))
+        hits = list(re.finditer(r"(?:modules|guides)/(?:[a-z0-9-]+/)*[a-z0-9-]+\.md", raw))
         if not hits:
             # 참조 없는 줄이라도 조건 마커가 있으면 자식에게 상속시킨다
             if line_cond and raw.strip():
@@ -273,7 +273,7 @@ def collect_doc_stats(root: Path) -> dict[str, dict]:
     stats: dict[str, dict] = {}
     for sub in ("modules", "guides"):
         for md in sorted((root / sub).rglob("*.md")):
-            rel = f"{sub}/{md.name}"
+            rel = md.relative_to(root).as_posix()
             text = md.read_text(encoding="utf-8", errors="replace")
             cls = classify_lines(text)
             total_cls = cls["operative"] + cls["justification"] or 1
@@ -512,6 +512,13 @@ def self_test() -> int:
         eq = subprocess.run([sys.executable, "-B", __file__, "--freeze", str(fz), "--only=agents/a"], capture_output=True, text=True)
         case("only-equals-form-rejected — `--only=항목` 은 읽지 않는 꼴이라 2 로 멈추고 파일을 쓰지 않는다(전체 재동결로 새지 않는다)",
              (eq.returncode, fz.read_text(encoding="utf-8") == before) == (2, True), (eq.returncode, eq.stdout[-160:]))
+        # 하위 폴더 문서 — 참조를 찾는 식과 문서 열쇠가 같은 상대 경로를 써야 몫이 든다
+        for d in ("modules/sub", "skills/y"):
+            (root / d).mkdir(parents=True)
+        (root / "modules" / "sub" / "c.md").write_text("c " * 300, encoding="utf-8")
+        (root / "skills" / "y" / "SKILL.md").write_text("# y\n\n## 절차\n\n1. `Read(modules/sub/c.md)` 로드\n", encoding="utf-8")
+        got = measure(root)[1]["y"]["uncond_tokens"]
+        case("subdir-module-counted — 하위 폴더 모듈을 조건 없이 가리키는 스킬의 읽는 양에 그 문서 몫이 든다", got == est_tokens("c " * 300), got)
     print(f"self-test {sum(results)}/{len(results)} passed (measure_constraint_load)")
     return 0 if all(results) else 1
 

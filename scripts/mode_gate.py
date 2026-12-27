@@ -128,7 +128,7 @@ def signals(paths: list, by_file: dict, removed: dict, rs) -> list:
         out.append(f"공개 표면 {len(pub)}줄")
     man = [p for p in paths if MANIFEST.search(p)]
     if man:
-        out.append(f"모듈 경계 — {', '.join(man[:3])}")
+        out.append(f"모듈 경계 — {', '.join(man[:3])}{f' …외 {len(man) - 3}건' if len(man) > 3 else ''}")
     con = net(add, rem, CONCURRENCY) + net(rem, add, CONCURRENCY)   # 격리 · 잠금을 지우는 쪽이 더 위험하다
     if con:
         out.append(f"동시성 {len(con)}줄")

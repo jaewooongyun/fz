@@ -581,7 +581,7 @@ def run_doc(path: str, root=None, findings=None, quiet: bool = False) -> int:
             for n, ln in rows:
                 seen.setdefault(n, (ln, os.path.basename(p), more, less))
         for n, (ln, name, more, less) in sorted(seen.items()):
-            print(f"  WARN 낡은 근거 줄 {n}: {ln[:110]} — {name} 뒤 는 파일 {' · '.join(more[:4]) or '없음'} · 빠진 파일 {' · '.join(less[:4]) or '없음'} 에 이 문장을 다시 대 본다(F-1314)")
+            print(f"  WARN 낡은 근거 줄 {n}: {ln[:110]} — {name} 뒤 는 파일 {fz_readers.first_n(more, 4, ' · ') or '없음'} · 빠진 파일 {fz_readers.first_n(less, 4, ' · ') or '없음'} 에 이 문장을 다시 대 본다(F-1314)")
         for n in notes:
             print(f"  ⚠️ {n}")
         claims = unverified_claims(text)

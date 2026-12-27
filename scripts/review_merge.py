@@ -915,7 +915,7 @@ def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=
         cites = c.pop("_ruleCites", None)
         if cites and ctx["index"] is not None and not any(_in_index(r, ctx["index"]) for r in cites) \
                 and not any(x.get("kind") == RULE_UNSOURCED for x in c.get("limits") or ()):
-            c["limits"] = list(c.get("limits") or ()) + [{"kind": RULE_UNSOURCED, "note": f"출처로 든 경로가 리뷰 대상 트리에 없다({', '.join(cites[:3])}) — "
+            c["limits"] = list(c.get("limits") or ()) + [{"kind": RULE_UNSOURCED, "note": f"출처로 든 경로가 리뷰 대상 트리에 없다({', '.join(cites[:3])}{f' …외 {len(cites) - 3}건' if len(cites) > 3 else ''}) — "
                                                            "저장소 밖 개인 지침일 수 있다(F-768 · F-780)"}]
         c["effectiveSeverity"] = "suggestion" if c.get("origin") == "pre-existing" or c.get("limits") else c.get("severity")
         if c.get("limits"):

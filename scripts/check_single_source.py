@@ -65,7 +65,7 @@ FACTS = [
         "canonical_file": "scripts/gpt_rounds.py",
         "canonical_re": r"^FAMILY_CAP = ",
         "consumer_globs": ["scripts/gpt-call.sh", "scripts/gpt_kinds.py", "scripts/gpt-kinds.json", "skills/*/SKILL.md",
-                           "skills/*/references/*.md", "modules/*.md", "guides/*.md"],
+                           "skills/*/references/**/*.md", "modules/**/*.md", "guides/*.md"],
         # 재복제 = 계열 상한 사전을 다시 쓰는 코드 선언 — 정본 절의 산문 표는 선언이 아니라 그 값의 문서다
         "declaration_re": r"\bFAMILY_CAP\s*=|[\"'](verify|independent|contract)[\"']\s*:\s*\d",
         "reference_re": r"gpt_rounds\.py|재검증 라운드 상한",
@@ -86,7 +86,7 @@ FACTS = [
         "name": "fz-plan 독립 플랜은 조건 없는 기본",
         "canonical_file": "skills/fz-plan/SKILL.md",
         "canonical_re": r"^### 1a\. 독립 플랜 띄우기 \(GPT 켬 — 기본\)",
-        "consumer_globs": ["modules/*.md", "guides/*.md", "skills/fz/SKILL.md", "skills/fz-gpt/SKILL.md"],
+        "consumer_globs": ["modules/**/*.md", "guides/*.md", "skills/fz/SKILL.md", "skills/fz-gpt/SKILL.md"],
         "declaration_re": r"독립 (?:플랜|첫 패스)(?:은|는) (?:full|깊은 실행) ?에서",
         "reference_re": r"fz-plan 1a|기본",
         "mention_re": r"fz-plan[^|\n]{0,20}독립 플랜",
@@ -106,7 +106,7 @@ FACTS = [
         "name": "Exhaustive Impact Scan 단계 (a~g)",
         "canonical_file": "modules/plan-deep-planning.md",
         "canonical_re": r"아래 단계\(a~g\)를 수행한다",
-        "consumer_globs": ["workflows/*.js", "agents/*.md", "skills/*/SKILL.md", "modules/*.md"],
+        "consumer_globs": ["workflows/*.js", "agents/*.md", "skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md"],
         "declaration_re": r"Impact Scan(?: 단계)?[ (]*(?:a ?[-~] ?(?!g(?![a-z]))[a-z](?![a-z])|\d+ ?단계)",
         "reference_re": r"a~g|plan-deep-planning\.md",
         "mention_re": r"Exhaustive Impact Scan",
@@ -116,7 +116,7 @@ FACTS = [
         "name": "GPT 호출 격리 방식 (허용 목록 권한 프로필)",
         "canonical_file": "modules/fz-gpt-bash-hygiene.md",
         "canonical_re": r"^### 격리 호출 \(허용 목록 권한 프로필",
-        "consumer_globs": ["modules/*.md", "guides/*.md", "skills/*/SKILL.md", "README.md", "docs/*.md"],
+        "consumer_globs": ["modules/**/*.md", "guides/*.md", "skills/*/SKILL.md", "skills/*/references/**/*.md", "README.md", "docs/*.md"],
         "declaration_re": r'sandbox_mode ?= ?"read-only"|(?:--sandbox[ =]|(?<![\w-])-s )read-only(?!`? ?(?:(?:를|을|는|은) (?:\S+ )?(?:붙이|쓰|넘기|주|적)지 않|금지))|\btrust_level(?: ?= ?"trusted"| 확인)|전 디스크 읽기 허용|디스크 전체(?:를 읽어| 읽기에서)',
         "reference_re": r"격리 호출|fz-gpt-bash-hygiene",
         "mention_re": r"역할별 샌드박스",
@@ -299,6 +299,15 @@ def self_test() -> int:
         for tag, line, want in (("current", ok_line, "PASS"), ("revived", bad_line, "VIOLATION")):
             case(f"{key}-{tag}", None, "x\n", want, f"소비자 선언 수 {len(bad_line.splitlines())} " if want == "VIOLATION" else None, facts=fact,
                  files={canon_rel: canon_line, use_rel: line})   # 되살린 줄은 하나도 빠짐없이 잡아야 한다
+    # 하위 폴더로 옮긴 모듈과 스킬 references 도 소비자다
+    SUB, REF = "modules/domains/x/a.md", "skills/s/references/r.md"
+    for key, canon, bad_line, rels in (
+            ("FAMILY_CAP", rounds, "FAMILY_CAP = 3\n", (SUB, REF)),
+            ("독립 플랜", {"skills/fz-plan/SKILL.md": "### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)\n"}, "독립 플랜은 full 에서 돈다\n", (SUB,)),
+            ("Impact Scan", {"modules/plan-deep-planning.md": "아래 단계(a~g)를 수행한다:\n"}, "Impact Scan 단계(a~f)\n", (SUB, REF)),
+            ("격리 방식", {"modules/fz-gpt-bash-hygiene.md": "### 격리 호출 (허용 목록 권한 프로필)\n"}, "`-s read-only` 를 붙인다\n", (SUB, REF))):
+        case(f"{key}-subdir", None, "x\n", "VIOLATION", f"소비자 선언 수 {len(rels)} ", facts=[f for f in FACTS if key in f["name"]],
+             files={**canon, **{rel: bad_line for rel in rels}})
 
     for f in fails:
         print(f"  FAIL {f}")

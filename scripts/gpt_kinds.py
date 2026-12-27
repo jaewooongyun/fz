@@ -263,7 +263,7 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None, plan_dir=""):
             raise Broken(f"kind {kind}: cd_guard {guard!r} is not one of {sorted(CD_GUARDS)}")
         hits = rules_ancestors(got["cd"], CD_GUARDS[guard])
         if hits:
-            raise Usage(f"kind {kind}: --cd {got['cd']} has rule files in its ancestor folders ({', '.join(hits[:4])}) — the role skill would "
+            raise Usage(f"kind {kind}: --cd {got['cd']} has rule files in its ancestor folders ({', '.join(hits[:4])}{f' (+{len(hits) - 4} more)' if len(hits) > 4 else ''}) — the role skill would "
                         "read them as the target's rules; unpack the PR tree where no ancestor holds CLAUDE.md / AGENTS.md (e.g. /tmp/fzpr<N>-<unique>) (F-907)")
     if k.get("prompt"):                             # the registry holds the whole prompt — it and a missing OUT live in the gate's temp folder
         got.setdefault("out", os.path.join(plan_dir, "out.txt"))

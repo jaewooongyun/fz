@@ -5,7 +5,7 @@
 건너뛴다(`/ralph-loop` — 설정 · 캐시 grep 0 인데 6파일 약 12곳이 에스컬레이션을 그 명령에 맡겼다). 셸 코드 블록의 첫 토큰만
 보는 `check_external_commands.py` 로는 산문 · 표에 적힌 slash command 를 못 잡는다 — 그래서 문서 전체를 본다.
 
-대상   skills/**/*.md · modules/*.md · guides/*.md · agents/*.md · gpt-skills/**/*.md · templates/** · CLAUDE.md · README.md
+대상   skills/**/*.md · modules/**/*.md · guides/*.md · agents/*.md · gpt-skills/**/*.md · templates/** · CLAUDE.md · README.md
        (CHANGELOG.md · docs/ 는 이력이라 대상이 아니다)
 규칙   RETIRED 의 명령이 산문 · 표 · 코드 블록 어디에 나와도 위반이다 — 대체 경로는 RETIRED 값이 가리킨다
 
@@ -27,7 +27,7 @@ RETIRED = {   # 명령 → 대체 경로
     "/ralph-loop": "modules/execution-modes.md 에스컬레이션 래더 · guides/skill-authoring.md §12 실패 복구 사다리",
     "/sc:sc-business-panel": "없음 — 설치 목록에 없다(H1-2)",
 }
-GLOBS = ("skills/**/*.md", "modules/*.md", "guides/*.md", "agents/*.md", "gpt-skills/**/*.md", "templates/**/*",
+GLOBS = ("skills/**/*.md", "modules/**/*.md", "guides/*.md", "agents/*.md", "gpt-skills/**/*.md", "templates/**/*",
          "CLAUDE.md", "README.md")
 PATTERN = re.compile("|".join(r"(?<![\w/-])" + re.escape(c) + r"(?![\w-])" for c in RETIRED))
 
@@ -64,6 +64,7 @@ def report(root):
 def self_test():
     cases = {
         "prose": ("modules/a.md", "빌드가 실패하면 /ralph-loop 로 반복한다.\n", 1),
+        "module-subdir": ("modules/domains/x/a.md", "빌드가 실패하면 /ralph-loop 로 반복한다.\n", 1),
         "table": ("skills/x/SKILL.md", "| 빌드 실패 | /ralph-loop 래더 |\n", 1),
         "code-block": ("guides/g.md", "```bash\n/ralph-loop --max-iterations 3\n```\n", 1),
         "clean": ("modules/b.md", "에스컬레이션 래더(§12). ralph-loop-like 이름 · path/ralph-loop 는 명령이 아니다.\n", 0),

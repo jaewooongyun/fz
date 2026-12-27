@@ -494,7 +494,7 @@ def lang_cover_check(work: str) -> int:
     left = {x: ps for x, ps in miss.items() if x not in marked}
     print(f"언어 덮임 검사 — 켜진 언어 {', '.join(state['langs']) or '없음'} · 범위 {len(paths)}줄 · 미덮임 {len(miss)}종(표지 {len(miss) - len(left)})")
     for x, ps in sorted(left.items()):
-        print(f"  ✗ {x} 파일이 범위에 있는데 켜진 언어 목록에 없다({', '.join(ps[:3])}) — 그 언어를 켜고 첫 줄을 다시 적거나 "
+        print(f"  ✗ {x} 파일이 범위에 있는데 켜진 언어 목록에 없다({fz_readers.first_n(ps, 3)}) — 그 언어를 켜고 첫 줄을 다시 적거나 "
               f"첫 줄은 그대로 두고 둘째 줄 이후에 `[Serena 미덮임 {x} — <사유>]` 한 줄")
     bad_index = False
     if "swift" in state["langs"]:
@@ -945,7 +945,7 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
     v5 = [ln for i, ln in enumerate(body) if ln.strip() and not NOT_VERDICT.search(ln) and not TABLE_SEP.match(ln)
           and not (i + 1 < len(body) and TABLE_SEP.match(body[i + 1]))]
     if views and not v5:
-        bad.append(f"`검증 5` 절이 없거나 판정 문장이 없다 — diff 추가 줄에 View 준수 · body 토큰이 있다({', '.join(views[:3])}) · 제목 줄 `## 검증 5 …` "
+        bad.append(f"`검증 5` 절이 없거나 판정 문장이 없다 — diff 추가 줄에 View 준수 · body 토큰이 있다({fz_readers.first_n(views, 3)}) · 제목 줄 `## 검증 5 …` "
                    "아래 울타리 밖에 항목마다 판정을 적는다(소개 줄 · 빈 체크 칸 · 울타리 속 예시는 판정이 아니다 · F-1055)")
     stack = None
     if refs:

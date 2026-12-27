@@ -9,7 +9,7 @@
 #    검사기와 그것이 import 하는 형제 모듈을 임시 저장소의 scripts/ 에 복사하고 그 사본을 돌린다. ④ health-check 는 exit 0
 #    스텁으로 대신한다 — 사본에서 실제 health-check 를 돌면 이 러너가 다시 불린다. 진입점이 복사 목록 밖의 형제 스크립트를
 #    부르거나 사본이 그런 모듈을 import 하면 준비 실패(UNRUN)다 — 사본에 없으면 모든 셀이 누수와 무관한 축으로 실패한다.
-# ⛔ 임시 저장소는 누수 밖 축(버전 3곳 · CHANGELOG 최상단 절과 finding 표 · README · 노트 · 가이드 2개 · 작업 로그 제목 2개 ·
+# ⛔ 임시 저장소는 누수 밖 축(버전 3곳 · CHANGELOG 최상단 절과 finding 표 · README · 노트 · 가이드 2개 · 실험 등록 표 ·
 #    실행 비트)이 통과할 파일을 갖춘다 — 빠지면 다른 축의 불일치로도 exit 1 이 나 누수 셀이 판별력을 잃는다. 깨끗한 대조 셀이
 #    먼저 0 에 닿고, 음성 셀은 대조 저장소에서 한 가지만 바꾼다. exit 1 · 2 셀은 실패한 축의 줄 글자도 단언한다(종료 코드만
 #    보면 다른 축의 실패로도 통과한다).
@@ -73,7 +73,7 @@ SRCS="check_release_sync.sh leak_rules.py check_release_notes.py md_section.py h
 # ④-0 빠른 대조(F-853)의 제약 부하 측정기 — 옛 트리(--tree)엔 그 단계가 없어도 파일은 있다. 필요한지는 아래 의존 대조가 가른다
 [ -f "$TREE/scripts/measure_constraint_load.py" ] && SRCS="$SRCS measure_constraint_load.py"
 # 형제 모듈은 있으면 복사한다 — 공용 판독기가 생기기 전 옛 트리(--tree)엔 없다. 필요한지는 아래 의존 대조가 가른다
-for s in fz_readers.py fz_readers_selftest.py; do [ -f "$TREE/scripts/$s" ] && SRCS="$SRCS $s"; done
+for s in fz_readers.py fz_readers_selftest.py gate_check.py; do [ -f "$TREE/scripts/$s" ] && SRCS="$SRCS $s"; done
 for s in $SRCS; do [ -f "$TREE/scripts/$s" ] || { echo "UNRUN: 대상 부재 — scripts/$s"; exit 2; }; done
 # SRCS 가 진입점의 실제 의존과 맞는가 — 진입점 코드 줄이 부르는 `scripts/<이름>.py|sh` 와 사본 모듈이 import 하는 형제 모듈이
 #    SRCS(+ ④ 스텁) 밖이면 준비 실패다. 진입점이 새 도우미를 부르게 되면 여기서 멈춘다(SRCS 에 더한다). 실제 health-check 는
@@ -172,10 +172,10 @@ base_repo() {   # $1=셀 — 전역 R 에 v1.0.0 산출물 전부를 커밋한 �
   chmod 755 "$R/scripts/health-check.sh" || die "chmod scripts/health-check.sh"
   put .gitignore '__pycache__/' '*.pyc'
   put README.md '# relfix' '' '출하 게이트 회귀 픽스처다.'
-  put guides/skill-authoring.md '# 스킬 작성' '' 'sweep 결과는 experiment-log 의 §5.8 ⑥ 표에 적는다.'
-  put guides/model-guide.md '# 모델 가이드' '' 'sweep 결과는 experiment-log 의 §5.8 ⑥ 표에 적는다.'
+  put guides/skill-authoring.md '# 스킬 작성'
+  put guides/model-guide.md '# 모델 가이드'
   put experiment-log.md '# 실험 로그' '' '## 등록 실험' '' '| 실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유 |' '|---|---|---|---|---|---|' \
-    '| EXP-1 | §5.9 | 중단 | - | 2026-01-01 | 시험용 |' '' '### ⑥ 세션 effort sweep' '' '## §5.9 구조 ablation'
+    '| EXP-1 | §5.9 | 중단 | - | 2026-01-01 | 시험용 |'
   put docs/releases/_TEMPLATE.md '# v{버전} — {한 줄 요약}' '' '닫은 finding 은 Closes: 줄로 적는다.'
   version_files 1.0.0
   gi -C "$R" add -A

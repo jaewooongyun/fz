@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_finding_contracts.py — 문서로 고친 finding 의 계약(문구 있음 · 없음 · 정확한 횟수)을 표로 대조한다.
+r"""check_finding_contracts.py — 문서로 고친 finding 의 계약(문구 있음 · 없음 · 정확한 횟수)을 표로 대조한다.
 
 왜: 문서 결함을 고쳐도 그 문장이 다음 편집에서 조용히 사라지거나 옛 문구가 함께 남으면 아무 검사도 말하지 않았다
 (F-025 — 새 문구 존재만 재고 옛 문구 잔존을 놓쳤다). 고친 자리마다 되돌리면 실패하는 셀이 있어야 한다.
@@ -11,6 +11,13 @@
          count=N  — path 에 text 가 정확히 N번 있다(사본 수 고정)
   path 는 플러그인 루트 기준 상대 경로
 
+본문을 고칠 때 — 줄이거나 옮기는 변경은 아래를 같은 Step 에서 한다(T=표)
+  1. 묶인 행을 찾는다: `awk -F'\t' '$2=="<고칠 파일>"{print NR": "$0}' "$T"` · 옮기거나 지우는 이름은 `index($4,"<이름>")` 로 한 번 더. 0행이면 행이 있는 파일로 같은 명령이 도는지 본다
+  2. 그 행의 문구가 있는 줄을 찾는다: `LC_ALL=C grep -nF -- "<문구>" <고칠 파일>` — 고칠 줄과 겹치지 않으면 행을 그대로 둔다
+  3. 겹치면 행도 고친다 — 파일을 옮김: path 칸을 새 경로로(lacks 행도) · 글만 줄임: 고정한 조각이 새 글에 남게 쓴다 · 문구를 바꿈: 새 문구 has:replace 와 옛 문구 lacks 를 같은 ID · 같은 path 짝으로 · 규칙을 지움: 승인된 삭제이거나 트리밍 규칙이 허용한 예외일 때만 행을 지우고 ID 와 사유를 남긴다
+  4. 그 ID 만 먼저 돌린다: `--ids <F-ID>:<남길 행 수>` · 이어서 `--audit-pairs` 로 짝을 본다
+  5. 원장 CHECK 의 `--ids F-NNN:k` 에는 이동과 삭제가 끝난 뒤의 행 수를 적는다
+
 사용:
   check_finding_contracts.py [--root DIR] [--table TSV] [--ids F-NNN[:k],…]
     --ids 를 주면 그 ID 들만 본다. ID 마다 행이 k 개(기본 1) 이상이고 전부 충족해야 통과다.
@@ -21,8 +28,8 @@
   check_finding_contracts.py --self-test
 
 exit: 0 충족 · 1 위반(문구 부재 · 잔존 · 횟수 · 행 부족 · 모르는 ID) · 2 UNRUN(표 · 대상 파일 부재 · 형식 오류 · 머리줄만 있는 빈 표 ·
-      UTF-8 로 읽지 못한 표 — ⛔ 통과 아님)
-출력: ID 마다 `ok F-NNN rows=k` 또는 `FAIL F-NNN: <사유>` · self-test 는 케이스마다 `PASS <셀>`
+      UTF-8 로 읽지 못한 표 — ⛔ 통과 아님). 대상 파일이 없는 행이 있어도 나머지 행은 끝까지 판정한다 — 위반이 함께 있어도 2 다
+출력: ID 마다 `ok F-NNN rows=k` 또는 `FAIL F-NNN: <사유>` · 없는 파일마다 `UNRUN: 대상 파일이 없다: <경로> (행 N개)` · self-test 는 케이스마다 `PASS <셀>`
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
@@ -69,10 +76,7 @@ def load(table: Path):
 
 
 def check_row(root: Path, path: str, kind: str, text: str):
-    p = root / path
-    if not p.is_file():
-        raise Unrun(f"대상 파일이 없다: {path}")
-    n = p.read_text(encoding="utf-8").count(text)
+    n = (root / path).read_text(encoding="utf-8").count(text)
     if kind in ("has", "has:replace"):
         return None if n >= 1 else f"{path}: 문구 없음 — {text[:60]!r}"
     if kind == "lacks":
@@ -97,25 +101,30 @@ def run(root: Path, table: Path, ids_spec: str | None) -> int:
         else:
             for _, fid, *_ in rows:
                 want.setdefault(fid, 1)
-        bad = 0
+        bad, gone = 0, {}
         for fid, k in want.items():
             mine = [r for r in rows if r[1] == fid]
             why = []
             if len(mine) < k:
                 why.append(f"행 {len(mine)}개 < 요구 {k}개" if mine else "표에 행이 없다(모르는 ID)")
             for _, _, path, kind, text in mine:
+                if not (root / path).is_file():
+                    gone[path] = gone.get(path, 0) + 1
+                    continue
                 w = check_row(root, path, kind, text)
                 if w:
                     why.append(w)
             if why:
                 bad += 1
                 print(f"FAIL {fid}: " + " · ".join(why))
-            else:
+            elif not any(r[2] in gone for r in mine):
                 print(f"ok {fid} rows={len(mine)}")
     except Unrun as e:
         print(f"UNRUN: {e}")
         return UNRUN
-    return VIOLATION if bad else OK
+    for path, n in gone.items():
+        print(f"UNRUN: 대상 파일이 없다: {path} (행 {n}개)")
+    return UNRUN if gone else VIOLATION if bad else OK
 
 
 def audit_pairs(table: Path) -> int:
@@ -149,6 +158,11 @@ def self_test() -> int:
     case("fc-lacks-present-fails", doc, "F-002\tdocs/a.md\tlacks\t새 규칙", "F-002", VIOLATION, "옛 문구 1회")
     case("fc-count-mismatch-fails", doc, "F-003\tdocs/a.md\tcount=3\t사본 X", "F-003", VIOLATION, "2회(기대 3)")
     case("fc-missing-file-unrun", doc, "F-004\tdocs/none.md\thas\tx", "F-004", UNRUN, "UNRUN")
+    case("fc-missing-files-listed", doc,   # 없는 파일 뒤의 행도 판정한다 · 못 본 행이 섞인 ID(F-001)는 ok 가 아니다
+         "F-002\tdocs/gone.md\thas\tx\nF-002\tdocs/gone.md\tlacks\ty\nF-003\tdocs/a.md\tlacks\t새 규칙\nF-004\tdocs/a.md\thas\t새 규칙\n"
+         "F-001\tdocs/a.md\thas\t새 규칙\nF-001\tdocs/none.md\thas\tx", None, UNRUN,
+         "FAIL F-003: docs/a.md: 옛 문구 1회 남음 — '새 규칙'\nok F-004 rows=1\n"
+         "UNRUN: 대상 파일이 없다: docs/gone.md (행 2개)\nUNRUN: 대상 파일이 없다: docs/none.md (행 1개)\n")
     case("fc-bad-row-unrun", doc, "F-005\tdocs/a.md\tmaybe\tx", "F-005", UNRUN, "형식 오류")
     case("fc-unknown-id-fails", doc, "F-001\tdocs/a.md\thas\t새 규칙", "F-009", VIOLATION, "모르는 ID")
     case("fc-min-rows-short-fails", doc, "F-001\tdocs/a.md\thas\t새 규칙", "F-001:2", VIOLATION, "행 1개 < 요구 2개")

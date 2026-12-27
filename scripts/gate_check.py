@@ -142,6 +142,12 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:HASH_LEN]
 
 
+def first_n(items, n: int, sep: str = ", ") -> str:
+    """fz_readers.first_n 과 같은 답(fz_readers 자체 시험이 대조한다) — 훅 · 시험이 이 파일 하나만 적재해 형제 모듈을 부르지 않는다."""
+    items = list(items)
+    return sep.join(items[:n]) + (f" …외 {len(items) - n}건" if len(items) > n else "")
+
+
 # ── 파서 ────────────────────────────────────────────────────────────────
 GATE_RE = re.compile(r"^- \[( |x)\] ([A-Za-z0-9_.-]+): (.+)$")
 ATTR_RE = re.compile(r"^  ([A-Z_]+): ?(.*)$")
@@ -3231,7 +3237,7 @@ def check_lints(gid, cmd: str, tools: list) -> list:
                      "`{ cmd; test $? -eq 1; }` 꼴로 쓴다(F-1117)")
     lits = sorted({q[1:-1] for _o, q, f in SRC_GREP_RE.findall(cmd) if SRC_EXT_RE.search(f) and CODE_LIT_RE.search(q[1:-1])})
     if lits:
-        warns.append(f"⚠️  {gid}: 소스 파일에서 구현 문자열을 찾는다({' · '.join('`' + x[:32] + '`' for x in lits[:3])}) — 구현 꼴만 바뀌어도 깨지고 동작 회귀는 못 잡는다. "
+        warns.append(f"⚠️  {gid}: 소스 파일에서 구현 문자열을 찾는다({first_n(['`' + x[:32] + '`' for x in lits], 3, ' · ')}) — 구현 꼴만 바뀌어도 깨지고 동작 회귀는 못 잡는다. "
                      "같은 계약을 동작 시험이나 변이로 잰다(F-1192)")
     for m in SIM_NAME_RE.finditer(cmd):
         if "Simulator" in m.group(0) and "name=" in m.group(0) and "id=" not in m.group(0):
@@ -3261,7 +3267,7 @@ def _uncovered(crit: str, cmd: str, covers, tools: list) -> str:
         hay, blind = "\n".join([cmd] + [t for _p, t in tools if t is not None]), any(t is None for _p, t in tools)   # 못 읽은 스크립트가 있으면 없다고 말하지 않는다
         gone = [k for k, v in covers.items() if not str(v).strip() or (str(v) not in hay and not blind)]
         lost = [k for k in covers if str(k) not in crit]
-        return " · ".join(([f"단언이 command · 스크립트에 없다: {', '.join(gone[:4])}"] if gone else []) + ([f"criterion 에 없는 항목: {', '.join(lost[:4])}"] if lost else []))
+        return " · ".join(([f"단언이 command · 스크립트에 없다: {first_n(gone, 4)}"] if gone else []) + ([f"criterion 에 없는 항목: {first_n(lost, 4)}"] if lost else []))
     items = [x for x in ITEM_SPLIT_RE.split(crit) if len(x.strip()) >= 2]
     if len(items) < 3 or not (any(t is not None for _p, t in tools) or "xcodebuild" in cmd):
         return ""
@@ -3376,13 +3382,13 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_r
                          "기본 off 는 트리 상태가 아니라 설정 기본값으로 잰다(F-341)")
     new = _inventory_gap(steps, impl_root)
     if new:
-        warns.append(f"⚠️  원장: 새 파일({' · '.join(new[:4])})을 만드는데 개수를 적은 인벤토리 문서({' · '.join(INVENTORY_DOCS)})가 files 에 없다(F-1199)")
+        warns.append(f"⚠️  원장: 새 파일({first_n(new, 4, ' · ')})을 만드는데 개수를 적은 인벤토리 문서({' · '.join(INVENTORY_DOCS)})가 files 에 없다(F-1199)")
     # F-760 — 계획이 레지스트리 · 판 상태를 바꾸는데 판 끝 절차 머리가 없으면 절대값 · 스냅숏 CHECK 가 계획 자신의 처분 뒤 깨진다
     if not release_procedure:
         hits = sorted({m.group(0) for s in steps if isinstance(s, dict)
                        for m in STATE_MUTATING.finditer(json.dumps(s, ensure_ascii=False))})
         if hits:
-            warns.append(f"⚠️  원장: 계획이 상태를 바꾼다({' · '.join(hits[:4])}) 그런데 releaseProcedure 가 없다 — "
+            warns.append(f"⚠️  원장: 계획이 상태를 바꾼다({first_n(hits, 4, ' · ')}) 그런데 releaseProcedure 가 없다 — "
                          "verify-gates 의 post_procedure 축이 전부 n/a 로 지나간다. steps.json 에 releaseProcedure 한 줄(F-760)")
     # F-238 — RTM 요구가 어느 Step 에도 매핑되지 않았다
     if isinstance(rtm, list):
@@ -3684,9 +3690,9 @@ def verdict_record(ledger: Ledger, response_path: str, record_path: str, prompt_
         return EXIT_UNMET
     unseen, unread = _tools_not_in(prompt, ledger)
     if unread:
-        print(f"⚠️  CHECK · PIN 이 쓰는 저장소 밖 파일의 본문을 못 읽었다: {' · '.join(unread[:6])} — 프롬프트에 실렸는지 보지 못했다. 경로를 확인한다(F-1289)")
+        print(f"⚠️  CHECK · PIN 이 쓰는 저장소 밖 파일의 본문을 못 읽었다: {first_n(unread, 6, ' · ')} — 프롬프트에 실렸는지 보지 못했다. 경로를 확인한다(F-1289)")
     if unseen:
-        print(f"⚠️  CHECK · PIN 이 쓰는 저장소 밖 파일의 본문이 프롬프트에 없다: {' · '.join(unseen[:6])} — 평가자가 도구를 못 봐 '볼 수 없다' 로 revise 한다. 본문을 싣고 다시 부른다(F-1289)")
+        print(f"⚠️  CHECK · PIN 이 쓰는 저장소 밖 파일의 본문이 프롬프트에 없다: {first_n(unseen, 6, ' · ')} — 평가자가 도구를 못 봐 '볼 수 없다' 로 revise 한다. 본문을 싣고 다시 부른다(F-1289)")
     paired, why = _rounds_pair(rounds, "file:" + hashlib.sha256(raw).hexdigest(), "file:" + hashlib.sha256(prompt_raw).hexdigest())
     if not paired:
         print(f"RECORD: 짝 없음 — {why} · 기록하지 않는다(앞 기록 그대로 · 판정 exit 그대로)")
@@ -3780,7 +3786,7 @@ def verify_scope(ledger: Ledger, steps_path, changed_path, verified_path, out_pa
         now_m = _measure_digest(ledger, own) if own else None
         lost = sorted(f for f in own if not os.path.lexists(os.path.join(_own_base(ledger, f), f)))
         if lost or (own_by_id is not None and not own):
-            print(f"  ⚠️  {g.id}: 자기 Step 파일 없음 — " + (f"IMPL_ROOT · ROOT 어디에도 없다: {' · '.join(lost[:4])}" if lost else "steps 의 files 가 비었다")
+            print(f"  ⚠️  {g.id}: 자기 Step 파일 없음 — " + (f"IMPL_ROOT · ROOT 어디에도 없다: {first_n(lost, 4, ' · ')}" if lost else "steps 의 files 가 비었다")
                   + " · 측정 지문을 낼 수 없으면 revise 뒤 늘 다시 싣는다(F-1148)")
         if rows is None:
             why.append(f"검증 기록이 깨졌다({why_rec})")

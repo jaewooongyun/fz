@@ -143,6 +143,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from check_synthesized import normalize  # noqa: E402 — 두 생산자 모양을 같은 규칙으로 읽는다(F-530)
 from check_evidence_slots import tier_file  # noqa: E402 — tier.txt 실측 형식을 한 파서로 읽는다(F-764)
+from fz_readers import first_n  # noqa: E402 — 목록을 줄여 적을 때 뺀 수를 함께 적는다
 import review_merge  # noqa: E402 — 실행 근거 꼴(PROBE_RE) · 범위 칸(probe_gap)을 관찰 병합과 함께 쓴다(F-1090)
 import review_brief  # noqa: E402 — 브리프 결속 · 판정 한계 보존을 세 소비자(정문 슬롯 · 이 검사기 · render)가 같은 함수로 잰다(C-4 · C-7)
 import render_review  # noqa: E402 — 스레드 id 접기(tid) · 축 이름(AXES)은 렌더러 한 곳에서 읽는다(F-1000 · F-1004)
@@ -927,7 +928,7 @@ def doc_rule_gap(i: dict, sv: dict, base, sha: str, warn=None) -> str | None:
         return f"docRule.stillValid {still[:40]!r} 가 `path:line` 이 아니다(F-1304)"
     probs, unread = cite_problems(base, sha, {"stillValid": still}, ("stillValid",), lambda: sha_tree(base, sha)) if base is not None else ([], [])
     if unread and warn is not None:
-        warn.append(f"{i.get('id')}: docRule.stillValid {', '.join(unread[:2])} 를 head/ · 대상 sha 트리에서 못 읽었다(미검증 · F-1304)")
+        warn.append(f"{i.get('id')}: docRule.stillValid {first_n(unread, 2)} 를 head/ · 대상 sha 트리에서 못 읽었다(미검증 · F-1304)")
     return f"docRule.stillValid — {probs[0]}(F-1304)" if probs else None
 
 
@@ -1127,8 +1128,8 @@ def value_warns(i: dict, base: pathlib.Path) -> list:
             body = ""
         if not re.search(rf"(?<![\d.]){re.escape(t)}(?![\d]|\.\d)", body):
             lost.append(f"{t}({rel})")
-    return ([f"{i.get('id')}: 수치 {', '.join(none[:4])} 의 출처 칸이 없다 — valueSources[{{token, kind: {' | '.join(VALUE_KINDS)}, file}}](F-1243)"] if none else []) \
-        + ([f"{i.get('id')}: 수치 {', '.join(lost[:4])} 가 적은 출처 파일에 없다 — 잰 출력에서 옮긴다(F-1243)"] if lost else [])
+    return ([f"{i.get('id')}: 수치 {first_n(none, 4)} 의 출처 칸이 없다 — valueSources[{{token, kind: {' | '.join(VALUE_KINDS)}, file}}](F-1243)"] if none else []) \
+        + ([f"{i.get('id')}: 수치 {first_n(lost, 4)} 가 적은 출처 파일에 없다 — 잰 출력에서 옮긴다(F-1243)"] if lost else [])
 
 
 def undisposed_files(review: dict, rows: dict, added: dict) -> tuple:
@@ -1361,13 +1362,13 @@ def check_review(review: dict, base: pathlib.Path):
             missing = sorted(idents - tree - set(notes))
             got = repo_has(base, sha, missing) if missing else set()
             if got is None:                # 바뀐 파일 스냅샷에 없다는 것만으로 '없는 심볼' 이 아니다 — 대조 못 하면 미검증
-                note = f"제안 식별자 {', '.join(missing[:3])} 를 스냅샷 밖에서 대조 못 함 — {REPO_ROOT_FILE} 없음 · git 실패(미검증)"
+                note = f"제안 식별자 {first_n(missing, 3)} 를 스냅샷 밖에서 대조 못 함 — {REPO_ROOT_FILE} 없음 · git 실패(미검증)"
                 info.setdefault("symbol_check", note)
                 warn.append(f"{iid}: {note}")   # 출력 · 렌더 리포트에 남긴다 — info 에만 두면 '검증 통과' 와 구별되지 않는다
                 missing = []
             missing = [m for m in missing if m not in (got or set())]
             if missing:
-                bad.append(f"{iid}: 제안 코드 식별자 {', '.join(missing[:5])} 가 head/ · base/ · diff · 대상 sha 트리 어디에도 없다 — 새 심볼이면 symbol_notes 에 new, SDK 면 sdk(F-063)")
+                bad.append(f"{iid}: 제안 코드 식별자 {first_n(missing, 5)} 가 head/ · base/ · diff · 대상 sha 트리 어디에도 없다 — 새 심볼이면 symbol_notes 에 new, SDK 면 sdk(F-063)")
         elif idents and tree is None:
             info.setdefault("symbol_check", "제안 식별자 대조 못 함 — head/ 스냅샷 없음(미검증)")
             warn.append(f"{iid}: 제안 식별자 대조 못 함 — head/ 스냅샷 없음(미검증)")
@@ -1443,7 +1444,7 @@ def check_review(review: dict, base: pathlib.Path):
             cb, unv = cite_problems(base, sha, x, fields, tree_of)
             bad.extend(f"{tag}{x.get('id')}: {w}" for w in cb)
             if unv:
-                warn.append(f"{tag}{x.get('id')}: 산문 인용 {', '.join(unv[:3])} 를 head/ 원문과 대조 못 함 — head/<path> 없음 · 대상 sha 트리(repo-root.txt · swarm-tree-<sha>)에서도 못 읽음(미검증)")
+                warn.append(f"{tag}{x.get('id')}: 산문 인용 {first_n(unv, 3)} 를 head/ 원문과 대조 못 함 — head/<path> 없음 · 대상 sha 트리(repo-root.txt · swarm-tree-<sha>)에서도 못 읽음(미검증)")
     return (VIOLATION if bad else OK), bad, warn, info
 
 
@@ -1557,6 +1558,8 @@ def self_test() -> int:
         at = lambda r: json.loads(json.dumps(r).replace(SHA, real).replace("abc1234", real[:7]))   # 리뷰 대상 sha = 픽스처 커밋
         heads = dict(head, **{REPO_ROOT_FILE: rd + "\n"})
         case("f063-suggestion-symbol-missing", run(at(mi(suggestion="`rollOneStep()` 을 부른다")), trees=heads)[0] == VIOLATION)
+        six = run(at(mi(suggestion=" ".join(f"`goneHelper{n}()`" for n in range(1, 7)))), trees=heads)
+        case("absent-idents-over-five-count", six[0] == VIOLATION and any("goneHelper5 …외 1건 가 head/" in b for b in six[1]), six)
         case("f063-unchanged-file-helper-ok — 바뀌지 않은 파일의 도우미는 대상 sha 트리에서 찾는다",
              run(at(mi(suggestion="`sharedHelper()` 를 재사용한다")), trees=heads)[0] == OK)
         nr = run(mi(suggestion="`sharedHelper()` 를 재사용한다"), trees=head)

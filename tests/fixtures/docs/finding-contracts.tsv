@@ -1,5 +1,5 @@
 id	path	kind	text
-# 문서로 고친 finding 의 계약 — 검사기 scripts/check_finding_contracts.py · 열: F-ID 경로 종류(has|lacks|count=N) 문구
+# 문서로 고친 finding 의 계약 — 검사기 scripts/check_finding_contracts.py · 열: F-ID 경로 종류(has|lacks|count=N) 문구 · 고정하는 문구는 규칙을 가르는 가장 짧은 조각으로 적는다
 F-417	modules/gates.md	has	MANUAL 게이트는 사유를 criterion 에 적는다
 F-346	skills/fz-plan/SKILL.md	has	입력 파일은 `{steps:[…], rtm:[…]}` 객체 또는 steps 배열이다
 F-476	skills/fz-pr-digest/SKILL.md	has:replace	목차 정본 = `modules/explanation-output.md`

@@ -82,7 +82,7 @@ Workflow agent() 프롬프트(OVERRIDE 블록 일부)에는 아래 1 · 2 · 4 �
 
 ## 세대 교체 sweep 행
 
-⛔ **모델 세대가 바뀐 뒤 첫 Workflow 실행이면** `scripts/fz_wf_metrics.py --sweep-row --wf {runId}` 로 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.8 ⑥ 행을 만든다(규약: `experiment-log.md` 머리 문단) — 공식 문서가 세대 간 effort 이월을 금지하고 fresh sweep 을 요구한다. 손으로 옮기지 않는다(이 표가 두 달 비어 있던 원인이 **재는 주체 부재**였다)
+⛔ **모델 세대가 바뀐 뒤 첫 Workflow 실행이면** `scripts/fz_wf_metrics.py --sweep-row --wf {runId}` 로 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` §5.8 ⑥ 행을 만든다(규약: `experiment-log.md` 머리 문단 · 그 절의 실험은 재던 워크플로가 없어져 2026-12-24 에 중단됐다. 행은 다음 세대와 견줄 값으로 만들고, 채택 판정에 쓰려면 새 실험을 등록한다) — 공식 문서가 세대 간 effort 이월을 금지하고 fresh sweep 을 요구한다. 손으로 옮기지 않는다(이 표가 두 달 비어 있던 원인이 **재는 주체 부재**였다)
 
 `--sweep-row` 다음에 두 명령을 잇는다 — 둘 다 읽기 전용이다:
 - `python3 "${FZ_PLUGIN_ROOT}/scripts/findings_candidates.py" sweep --ledger <규칙 원장.md> --current-gen <모델 id> --rules-file <규칙 파일>` — 규칙 원장에서 제거 시험 후보(출처 미상 · 관측 세대 미상 또는 현 세대와 다름 · 상태 '잘못된 하네스 의심' · 그 줄의 강한 말투)를 행마다 사유를 모아 낸다. 원장 머리 칸이 고정 열과 다르면 exit 2(판정 불가)

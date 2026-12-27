@@ -7,7 +7,7 @@
 #
 # 검사: ① plugin.json == marketplace.json ② CHANGELOG 최상단 == plugin.json
 #       ①-b 하위 플러그인(marketplace 두 번째 항목부터 · 리포 안 폴더) 버전 동기와 바뀐 뒤 버전 올림
-#       ③ 가이드가 sweep 기록 위치(§5.8 ⑥)를 가리키는가 ④ health-check exit 0
+#       ③ 등록한 실험이 결정 기한 안에 있는가 ④ health-check exit 0
 #       ②-b README · CHANGELOG 의 노트 절 참조(§N · § 이름 · '이름' 절)가 그 노트 제목에 있다(F-421)
 #       ②-c 직전 출하 태그(v* · HEAD 에 붙은 태그는 뺀다) 대비 파일 모드 변경 0 — 허용 목록 tests/fixtures/release-mode-allow.txt(F-427).
 #           직전 태그가 없으면(첫 출하) `.githooks/*` 와 셔뱅 추적 파일의 실행 비트를 절대 기준으로 본다
@@ -1460,12 +1460,7 @@ axis_note "하위 플러그인" subplugin_axis "$ROOT_DIR"
 note_ref_axis "$ROOT_DIR" || { rc=$?; [ "$rc" = 2 ] && note "노트 절 참조 미판정 — 통과가 아니다" || fail=$((fail + 1)); }
 axis_note "모드 축" mode_axis "$ROOT_DIR"
 
-# ③ sweep 결과가 어디로 가는지 가이드가 가리키는가 — 사전등록만 하고 참조가 없으면 표가 미아가 된다
-grep -q '§5.8 ⑥' guides/skill-authoring.md || note "skill-authoring.md 가 sweep 기록 위치(§5.8 ⑥)를 가리키지 않는다"
-grep -q '§5.8 ⑥' guides/model-guide.md || note "model-guide.md 가 sweep 기록 위치(§5.8 ⑥)를 가리키지 않는다"
-grep -q '### ⑥ 세션 effort sweep' experiment-log.md || note "experiment-log.md 에 §5.8 ⑥ 표가 없다 (가이드가 없는 곳을 가리킨다)"
-grep -q '## §5.9 구조 ablation' experiment-log.md || note "experiment-log.md 에 §5.9 표가 없다"
-#    등록한 실험이 결정 기한 안에 있는가 — 기한이 지난 '진행' 은 판정 · 중단으로 닫거나 기한을 다시 정해야 출하된다(표 없음 · 빈 표도 막는다)
+# ③ 등록한 실험이 결정 기한 안에 있는가 — 기한이 지난 '진행' 은 판정 · 중단으로 닫거나 기한을 다시 정해야 출하된다(표 없음 · 빈 표도 막는다)
 experiments_axis "$ROOT_DIR" "$(date +%F)" || note "실험 등록 표 — 위 ❌ · ⚠️ 줄(기한 지남 · 틀린 행 · 등록 누락 · 표 없음)"
 
 # 로그는 실행마다 새 임시 파일이다 — 고정 경로는 함께 도는 실행(사본 저장소에서 --release 를 도는 러너 등)끼리 덮어써 실패 사유가

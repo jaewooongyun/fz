@@ -814,6 +814,7 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
     try:
         import review_brief as rb   # 잎 모듈 — run_render 가 scripts 폴더를 sys.path 에 넣었다
         from check_evidence_slots import tier_file
+        from fz_readers import first_n
     except Exception as e:   # noqa: BLE001 — 공용 판정을 못 부르면 통과가 아니라 판정 불가다
         raise InputError(f"공용 판정 모듈을 불러오지 못했다 — {type(e).__name__}: {e}")
     try:
@@ -821,7 +822,7 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
     except rb.Unrun as e:   # 못 읽음 = 판정 불가 — merged_fill 과 같은 exit 2(F-780 m10)
         raise InputError(f"판정 한계 보존(C-7) — {e}")
     if bad:
-        raise Reject("판정 한계 보존(C-7) — " + " · ".join(bad[:3]) + " (키를 빼면 렌더러가 병합본에서 읽는다)")
+        raise Reject("판정 한계 보존(C-7) — " + first_n(bad, 3, " · ") + " (키를 빼면 렌더러가 병합본에서 읽는다)")
     if no_tier is not None:   # Tier 가 없는 호출자(fz-review --render)의 명시 면제 — 피어 리뷰 폴더에서는 받지 않는다(F-764 abstain 구멍)
         marks = no_tier_refusal(review, base)
         if not no_tier.strip() or marks:
@@ -837,11 +838,11 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
         raise InputError("tier.txt 가 없거나 Tier 를 읽지 못했다(형식 밖 · 값이 엇갈림) — Tier 의무를 판정할 수 없다(검사기와 같은 규칙 · 하위 폴더 사본(vN · post-N)에서 다시 돌리면 작업 폴더의 tier.txt 를 함께 복사한다)")
     required, ok, why = rb.brief_status(str(base), tier)
     if not ok:
-        raise Reject("브리프 결속 — " + " · ".join(why[:3]))
+        raise Reject("브리프 결속 — " + first_n(why, 3, " · "))
     if rb.is_deep(tier):
         eok, ewhy = rb.intent_echo_ok(str(base))
         if not eok:
-            raise Reject(f"의도 글 결속(Tier {tier}) — " + " · ".join(ewhy[:3]))
+            raise Reject(f"의도 글 결속(Tier {tier}) — " + first_n(ewhy, 3, " · "))
     warn = []
     ctx = {"fill": merged_fill(review, base), "ci": None, "stale": []}
     if isinstance(review.get("matrix"), str) and isinstance(review.get("candidates"), list):
@@ -901,6 +902,7 @@ def run_render(a) -> int:
         except InputError as e:
             return fail(UNRUN, f"UNRUN: {e}")
         import check_comment_worthy as ccw   # 렌더 전에 코멘트 가치 계약 — 위반 · 판정 불가면 파일을 쓰지 않는다
+        from fz_readers import first_n
         try:
             code, bad, warn, curation = ccw.check_review(review, Path(a.review).resolve().parent)
         except Exception as e:   # noqa: BLE001 — 예외도 fail() 로 — 이전 실행의 payload · 리포트가 지금 리뷰로 남으면 게시된다
@@ -909,7 +911,7 @@ def run_render(a) -> int:
             print(f"WARN {w}", file=sys.stderr)
         if code:
             return fail(REJECT if code == ccw.VIOLATION else UNRUN,
-                        ("REJECT" if code == ccw.VIOLATION else "UNRUN") + ": 코멘트 가치 검사 — " + " · ".join(bad[:5]))
+                        ("REJECT" if code == ccw.VIOLATION else "UNRUN") + ": 코멘트 가치 검사 — " + first_n(bad, 5, " · "))
         try:
             curation["prethread"] = prethread_info(Path(a.review).resolve().parent, ccw, Path(a.diff), review.get("excluded"))
         except Exception as e:   # noqa: BLE001 — 실패도 fail() 로 — 이전 실행의 산출물이 지금 리뷰로 남지 않게

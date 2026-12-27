@@ -60,7 +60,7 @@ SKILL_TO_AGENTS = {
 DEFAULT_CANDIDATE_GLOBS = [
     "skills/*/SKILL.md",
     "agents/*.md",
-    "modules/*.md",
+    "modules/**/*.md",
 ]
 
 # Default empty — 사용자가 --project-root 또는 --extra-lint-paths로 명시.

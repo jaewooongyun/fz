@@ -113,21 +113,20 @@ grep -qF 'context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록�
 TOK=('context7 목록✓|목록✗' 'sc 목록✓|목록✗' 'seq 목록✓|목록✗' '스택 스킬 <이름, …>|없음')
 copies() {   # $1 트리 → 정본($FMT) 밖 modules · SKILL.md 가운데 꼬리 문법 토큰을 하나라도 품은 파일마다 ` 형식사본:<트리 기준 경로>`
   local f t
-  for f in "$1"/modules/*.md "$1"/skills/*/SKILL.md; do
-    [ -f "$f" ] || continue
+  while IFS= read -r f; do
     [ "$f" = "$1/$FMT" ] && continue
     for t in "${TOK[@]}"; do
       grep -qF "$t" "$f" && { printf ' 형식사본:%s' "${f#"$1"/}"; break; }
     done
-  done
+  done < <(find -L "$1/modules" -type f -name '*.md' | LC_ALL=C sort; find -L "$1/skills" -mindepth 2 -maxdepth 2 -type f -name SKILL.md | LC_ALL=C sort)
 }
 miss="$miss$(copies "$ROOT")"
 if [ "$n" -gt 0 ] && [ -z "$miss" ]; then echo "PASS  toolstate-skill-notice  (스킬 $n)"
 else echo "FAIL  toolstate-skill-notice  — 선택 도구 스킬 $n · 고지 줄(형식 $FMT)이 없다:$miss"; rc=1; fi
 
-# 토큰 부분집합(하나씩 넷 · 뒷부분 연속 · 전체) × 위치(modules · skills · 정본 자리) — 정본 밖 두 곳만 사본으로 센다
+# 토큰 부분집합(하나씩 넷 · 뒷부분 연속 · 전체) × 위치(modules · 그 하위 폴더 · skills · 정본 자리) — 정본 밖 세 곳만 사본으로 센다
 fail=""
-want=" 형식사본:modules/x.md 형식사본:skills/s/SKILL.md"
+want=" 형식사본:modules/sub/x.md 형식사본:modules/x.md 형식사본:skills/s/SKILL.md"
 for k in c7 sc seq stack back full none; do
   case "$k" in
     c7) s='context7 목록✓|목록✗' ;;
@@ -138,8 +137,8 @@ for k in c7 sc seq stack back full none; do
     full) s='context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음' ;;
     none) s="선택 도구 상태 — 형식은 $FMT" ;;   # 대조군 — 형식 모듈 경로만 적은 고지 줄은 사본이 아니다
   esac
-  rm -rf "$T/fmt" && mkdir -p "$T/fmt/modules" "$T/fmt/skills/s" || exit 3
-  for p in "$FMT" modules/x.md skills/s/SKILL.md; do printf '꼬리: %s\n' "$s" > "$T/fmt/$p"; done
+  rm -rf "$T/fmt" && mkdir -p "$T/fmt/modules/sub" "$T/fmt/skills/s" || exit 3
+  for p in "$FMT" modules/x.md modules/sub/x.md skills/s/SKILL.md; do printf '꼬리: %s\n' "$s" > "$T/fmt/$p"; done
   got=$(copies "$T/fmt")
   if [ "$k" = none ]; then [ -z "$got" ] || fail="$fail $k=[$got]"; else [ "$got" = "$want" ] || fail="$fail $k=[$got]"; fi
 done

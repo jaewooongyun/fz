@@ -135,7 +135,7 @@ def read_version(root):
 
 def collect(root, date_str, memory_md):
     skills_md = sorted(glob.glob(os.path.join(root, "skills", "*", "SKILL.md")))
-    modules_md = sorted(glob.glob(os.path.join(root, "modules", "*.md")))
+    modules_md = sorted(glob.glob(os.path.join(root, "modules", "**", "*.md"), recursive=True))
     guides_md = sorted(glob.glob(os.path.join(root, "guides", "*.md")))
     wf_js = sorted(glob.glob(os.path.join(root, "workflows", "*.js")))
     claude_md = os.path.join(root, "CLAUDE.md")
@@ -290,7 +290,7 @@ print("noise              9       9999      9999     99%")
 
 def _fake_plugin(base, floor_alpha=1000):
     root = os.path.join(base, "plugin")
-    for sub in ("skills/alpha", "skills/beta", "modules", "guides", "workflows", "scripts", ".claude-plugin"):
+    for sub in ("skills/alpha", "skills/beta", "modules/sub", "guides", "workflows", "scripts", ".claude-plugin"):
         os.makedirs(os.path.join(root, sub), exist_ok=True)
     with open(os.path.join(root, "skills", "alpha", "SKILL.md"), "w") as h:
         h.write("# alpha\n⛔ 금지 1\n- bullet\n⛔ 금지 2\n")
@@ -298,6 +298,8 @@ def _fake_plugin(base, floor_alpha=1000):
         h.write("# beta\n⛔ 금지 3\n")
     with open(os.path.join(root, "modules", "m.md"), "w") as h:
         h.write("⛔ a\n⛔ b\nplain\n")
+    with open(os.path.join(root, "modules", "sub", "n.md"), "w") as h:
+        h.write("l1\nl2\n")
     with open(os.path.join(root, "guides", "g.md"), "w") as h:
         h.write("l1\nl2\nl3\n")
     with open(os.path.join(root, "workflows", "w.js"), "w") as h:
@@ -343,6 +345,7 @@ def self_test():
     check("wf_effort_dist", rows[0]["wf_effort_dist"], "high:1 xhigh:2")
     check("floor_beta 0 보존", rows[0]["floor_beta"], "0")
     check("guides_lines", rows[0]["guides_lines"], "3")
+    check("modules_lines 는 하위 폴더까지", rows[0]["modules_lines"], "5")
 
     lines2 = []
     check("2회차 exit", write_snapshot(args, lines2.append), 0)

@@ -7,7 +7,8 @@
 
 모집단 (id 형식)
   skill:<이름>          skills/*/SKILL.md            ref:<스킬>/<파일>   skills/*/references/*.md
-  module:<이름>         modules/*.md                 guide:<이름>        guides/*.md
+  module:<이름>         modules/**/*.md              guide:<이름>        guides/*.md
+                        (하위 폴더의 모듈은 modules/ 아래 경로가 이름이다)
   agent:<이름>          agents/*.md                  workflow:<이름>     workflows/*.js
   gpt-skill:<이름>      gpt-skills/*/SKILL.md        template:<이름>     templates/*
   schema:<이름>         schemas/*.json               kind:<이름>         scripts/gpt-kinds.json 의 kinds
@@ -35,10 +36,10 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 LEDGER_SCHEMA = 1
 
-GLOBS = [   # (id 접두, glob, 이름 뽑기)
+GLOBS = [   # (id 접두, glob, 이름 뽑기 — 트리 기준 상대 경로를 받는다)
     ("skill", "skills/*/SKILL.md", lambda p: os.path.basename(os.path.dirname(p))),
     ("ref", "skills/*/references/*.md", lambda p: f"{os.path.basename(os.path.dirname(os.path.dirname(p)))}/{os.path.basename(p)}"),
-    ("module", "modules/*.md", lambda p: os.path.basename(p)[:-3]),
+    ("module", "modules/**/*.md", lambda p: p[len("modules/"):-3]),   # 하위 폴더끼리 파일 이름이 같아도 id 가 겹치지 않는다
     ("guide", "guides/*.md", lambda p: os.path.basename(p)[:-3]),
     ("agent", "agents/*.md", lambda p: os.path.basename(p)[:-3]),
     ("workflow", "workflows/*.js", lambda p: os.path.basename(p)[:-3]),
@@ -52,9 +53,10 @@ def census(root):
     """-> {id: path or registry} — 파일 탐색 + 등록 정보."""
     out = {}
     for prefix, pattern, name in GLOBS:
-        for p in sorted(glob.glob(os.path.join(root, pattern))):
+        for p in sorted(glob.glob(os.path.join(root, pattern), recursive=True)):
             if os.path.isfile(p):
-                out[f"{prefix}:{name(p)}"] = os.path.relpath(p, root)
+                rel = os.path.relpath(p, root)
+                out[f"{prefix}:{name(rel)}"] = rel
     reg = os.path.join(root, "scripts", "gpt-kinds.json")
     if os.path.isfile(reg):
         d = json.load(open(reg, encoding="utf-8"))
@@ -143,6 +145,10 @@ def self_test():
         pop = census(d)
         case("gpt-agent-not-in-population", not any(i.startswith("gpt-agent:") for i in pop), f"{sorted(pop)}")
         case("gpt-skill-in-population", "gpt-skill:s" in pop, f"{sorted(pop)}")
+        os.makedirs(os.path.join(d, "modules", "sub"))   # 최상위 modules/m.md 와 파일 이름이 같다 — 이름만 쓰면 하나가 사라진다
+        open(os.path.join(d, "modules", "sub", "m.md"), "w").write("x")
+        pop = census(d)
+        case("module-subdir-in-population", {"module:m", "module:sub/m"} <= set(pop), f"{sorted(pop)}")
         rcs = {}
         for tag, body in (("list-top", []), ("non-object", {"schema": LEDGER_SCHEMA, "components": [1]}),
                           ("no-id", {"schema": LEDGER_SCHEMA, "components": [{"id": None}, {"id": "agent:x"}]})):

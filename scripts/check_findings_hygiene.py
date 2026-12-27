@@ -808,7 +808,7 @@ def _check(root: pathlib.Path, strict: bool, ledger: pathlib.Path | None = None,
         unknown = sorted(k for k in p_ids if k not in known)
         print(f"  p_id 소속(원장 미등재)               : {len(unknown)}")
         for u in unknown:
-            print(f"      {u}: {', '.join(p_ids[u][:3])}")
+            print(f"      {u}: {fz_readers.first_n(p_ids[u], 3)}")
         bad_pid += [f"원장 미등재 p_id {u}" for u in unknown]
     n_mismatch = _drain_axes(arc, texts, lt)
     _gap_type_info(texts)

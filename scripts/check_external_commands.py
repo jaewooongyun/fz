@@ -77,7 +77,7 @@ CODE_BLOCK = re.compile(r"```(?:bash|sh|shell)\n(.*?)```", re.S)
 # ⛔ 2글자 명령도 본다(F-379). `{2,}`(3글자 이상)는 `rg`·`fd`·`ag`·`gh` 를 구조적으로 못 봤다 —
 #    AC8 의 `rg` 의존(F-224)이 이 사각으로 통과했다. 2글자 셸 키워드(`if`·`fi`·`do`)는 NOT_A_COMMAND 가 걷는다
 FIRST_TOKEN = re.compile(r"^\s*(?:\$ )?([a-z][a-z0-9_.-]{1,})\s", re.M)
-SCAN_GLOBS = ("skills/*/SKILL.md", "modules/*.md", "guides/*.md")
+SCAN_GLOBS = ("skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md", "guides/*.md")
 SHELL_GLOBS = ("scripts/*.sh", "skills/*/scripts/*.sh", ".githooks/*")
 FIXTURE_SHELL_GLOB = "tests/fixtures/**/*.sh"
 FIXTURE_SKIP = {"tests/fixtures/lint/empty-cd-mktemp/run.sh"}   # N14 lint 시험 자료 — mktemp 꼴을 일부러 담는다
@@ -280,6 +280,13 @@ def self_test():
         r = mk(tmp / "r", "# x\n\n```python\nkubectl_like_name = 1\n```\n\n```bash\ngit log\n```\n")
         assert check(r) == OK, "python 블록을 명령으로 읽었다"
 
+    def c_scan_scope(tmp):
+        """하위 폴더로 옮긴 모듈과 스킬 references 도 스캔한다 — 각각 하나만 심어 본다."""
+        for i, rel in enumerate(("modules/domains/x/a.md", "skills/x/references/r.md")):
+            r = mk(tmp / f"r{i}", "# x\n")
+            mk(r, "# x\n\n```bash\nkubectl apply -f a.yaml\n```\n", rel)
+            assert check(r) == VIOLATION, f"⛔ {rel} 의 미선언 명령을 놓쳤다"
+
     def c_two_letter_undeclared_detected(tmp):
         """⛔ F-379 — 2글자 미선언 명령(`fd`)을 놓치면 AC8 의 `rg` 의존 같은 사각이 다시 열린다."""
         r = mk(tmp / "r", "# x\n\n```bash\nfd -e md .\n```\n")
@@ -346,6 +353,7 @@ def self_test():
                  ("f403-mktemp-t-only", c_mktemp_t_only), ("f403-fixture-reported-only", c_fixture_reported_only),
                  ("clean-passes", c_clean_passes),
                  ("undeclared-detected", c_undeclared_detected),
+                 ("scan-scope-module-subdir", c_scan_scope),
                  ("keyword-not-flagged", c_keyword_not_flagged),
                  ("missing-required-detected", c_missing_required_detected),
                  ("optional-missing-ok", c_optional_missing_is_not_violation),

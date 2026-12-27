@@ -101,7 +101,7 @@ DEEP = {"skills/fz-discover/SKILL.md": "discover-adversarial.js", "skills/fz-sea
 
 
 def live_docs():
-    return sorted(list((tree / "skills").rglob("*.md")) + list((tree / "modules").glob("*.md")) + list((tree / "guides").glob("*.md"))
+    return sorted(list((tree / "skills").rglob("*.md")) + list((tree / "modules").rglob("*.md")) + list((tree / "guides").glob("*.md"))
                   + list((tree / "templates").glob("*.md")))
 
 
@@ -289,7 +289,7 @@ def cell_anti():
     if a1:
         raise Fail(f"A1 effort 리터럴: {', '.join(a1[:3])}")
     copies = []
-    for p in sorted(list((tree / "skills").glob("*/SKILL.md")) + list((tree / "modules").glob("*.md"))):
+    for p in sorted(list((tree / "skills").glob("*/SKILL.md")) + list((tree / "modules").rglob("*.md"))):
         rel = p.relative_to(tree).as_posix()
         if rel == "modules/lead-action-default.md":   # 신호어 정본
             continue

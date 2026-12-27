@@ -147,7 +147,7 @@ case("team-skill", p)
 p = []
 NORM = re.compile(r"범위 내 \+ 가역|autonomous` 면 \*범위 내 가역\*")
 holders = sorted(os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, "skills", "**", "*.md"), recursive=True)
-                 + glob.glob(os.path.join(ROOT, "modules", "*.md"))
+                 + glob.glob(os.path.join(ROOT, "modules", "**", "*.md"), recursive=True)
                  if NORM.search(open(f, encoding="utf-8", errors="replace").read()))
 if holders != ["modules/governance.md"]:
     p.append(f"autonomy exception stated in {holders} (want only modules/governance.md)")

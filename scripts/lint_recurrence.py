@@ -48,7 +48,7 @@ CATALOG_BLOCKS = {"catalog-plan": ("gpt-skills/fz-planner/SKILL.md", "gpt-skills
 CATALOG_READS = {"skills/fz-plan/SKILL.md": "templates/check-catalog-plan.md", "skills/fz-review/SKILL.md": "templates/check-catalog-review.md",
                  "skills/fz-code/SKILL.md": "templates/check-catalog-code.md"}   # Lead 가 직접 Read 한다
 SHARED = re.compile(r"<!-- shared:([\w-]+) begin -->\n(.*?)<!-- shared:\1 end -->", re.S)
-OPERATIVE = ("agents/*.md", "skills/*/SKILL.md", "modules/*.md")
+OPERATIVE = ("agents/*.md", "skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md")
 TEAM_RE = re.compile(r"TeamCreate|SendMessage|-team\.md")   # 일몰된 장치를 쓰라는 실행 지시
 TEAM_OK = re.compile(r"일몰|없음|없다|부재|아니다|아님|않|미사용|불필요|독립|이력|롤백|rollback|금지|sunset|retired|대체")   # 부정 · 이력 문장은 지시가 아니다
 REF_RE = re.compile(r"(?P<term>[A-Za-z가-힣][^:|`*\n]{2,40}?)\**\s*[:：]\s*`?(?P<file>(?:modules|guides)/[\w.-]+\.md)`?\s*참조")
@@ -81,7 +81,7 @@ VERSIONED = re.compile(r"(?:plan-v|step-)\d+\.md")   # 차례가 붙는 산출�
 WF_CALL = re.compile(r"Workflow\(\{ *scriptPath")   # 워크플로 호출 지시 — 이 꼴이 적힌 문서는 반환 뒤 심볼 도구 점검 줄을 함께 둔다
 SWARM_PROSE = re.compile(r"`workflows/swarm\.js` (?:를[^\n]*?부른다|조각으로 돌린다)")   # 문장 swarm 호출 — 호출 줄은 정본 절에 두고 소비 문서는 문장으로 부른다
 SWARM_POINTER = ("심볼 도구 점검", "공용 읽기 전용 swarm 절")   # 정본 절 포인터 줄 — 두 낱말이 한 줄에 있으면 반환 뒤 점검을 정본 절의 줄에 맡긴 것이다
-WIRING_DOCS = ("skills/*/SKILL.md", "modules/*.md", "guides/*.md")
+WIRING_DOCS = ("skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md", "guides/*.md")
 STACK_HEAD = re.compile(r"^## 스택 스킬.*$", re.M)
 STACK_WORKER, STACK_LEAD = "스택 스킬 요구 사항", "스택 스킬은 Lead 판단용"   # 소비 경로 두 낱말 — 워커 전달 · Lead 판단용
 STACK_WORKER_SKILLS = ("fz-code", "fz-discover", "fz-fix", "fz-plan", "fz-review")   # 워커에게 가는 기존 통로(Step 맥락 · 알려진 제약 · 의도 맥락)가 있는 스킬
@@ -101,7 +101,7 @@ def _files(root, globs):
 
 def lint_copies(root):
     v, groups = [], {}
-    for p in _files(root, ("agents/*.md", "skills/**/*.md", "gpt-skills/**/*.md", "modules/*.md")):
+    for p in _files(root, ("agents/*.md", "skills/**/*.md", "gpt-skills/**/*.md", "modules/**/*.md")):
         for m in SHARED.finditer(_read(p)):
             groups.setdefault(m.group(1), []).append((os.path.relpath(p, root), m.group(2)))
     if not groups:
@@ -144,10 +144,10 @@ def lint_team_residue(root):
 
 
 def lint_head_declaration(root):
-    mods = _files(root, ("modules/*.md",))
+    mods = _files(root, ("modules/**/*.md",))
     if not mods:
         return None, "모듈 0개"
-    every = _files(root, ("agents/*.md", "skills/**/*.md", "modules/*.md", "CLAUDE.md"))
+    every = _files(root, ("agents/*.md", "skills/**/*.md", "modules/**/*.md", "CLAUDE.md"))
     texts = {p: _read(p) for p in every}
     v = []
     for p in mods:
@@ -162,7 +162,7 @@ def lint_head_declaration(root):
 
 
 def lint_module_size(root):
-    mods, skills = _files(root, ("modules/*.md",)), _files(root, ("skills/*/SKILL.md",))
+    mods, skills = _files(root, ("modules/**/*.md",)), _files(root, ("skills/*/SKILL.md",))
     if not mods and not skills:
         return None, "대상 0개"
     warn = [f"{os.path.relpath(p, root)}: {len(_read(p).splitlines())}줄 > 500 — 분리 검토(경고)" for p in mods
@@ -395,7 +395,7 @@ def lint_symbol_tools_block(root):
     return v, f"심볼 도구 선언 에이전트 {len(holders)}개 · 템플릿 절 {len(tsecs)}개"
 
 
-AGENT_DOCS = ("agents/*.md", "modules/*.md", "guides/*.md", "docs/*.md", "skills/**/*.md", "CLAUDE.md", "README.md")
+AGENT_DOCS = ("agents/*.md", "modules/**/*.md", "guides/*.md", "docs/*.md", "skills/**/*.md", "CLAUDE.md", "README.md")
 
 
 def lint_agent_names(root):
@@ -589,6 +589,19 @@ def self_test():
             _mk(d, {**clean, named: text})
             st, v, _ = run(d, only=name)[name]
             case(k, st == "FAIL" and len(v) == 1 and v[0].startswith(named + ":"), f"state {st} · {v[:2]}")
+    # 하위 폴더 모듈 · 스킬 references 에 심은 위반을 그 범위를 훑는 규칙마다 본다. pilot 선언은 네 파일(하위 폴더 모듈 하나 포함)이 인용해야 걸린다
+    for k, named, names, pad in (
+            ("operative-scope-module-subdir", mod + "domains/x/a.md",
+             ("team-residue", "broken-refs", "audit-wiring", "copies", "head-declaration", "module-size", "agent-names"), 501),
+            ("operative-scope-skill-references", "skills/s/references/r.md", ("team-residue", "broken-refs", "audit-wiring"), 0)):
+        text = ("> Pilot — 시험 경로 전용\nTeamCreate 로 팀을 만든다\n지표를 `experiment-log.md` §9.1 표에 한 행 적는다\n`pair.js` 는 `sym-b` 를 부른다\n"
+                + wf_call + blk("lone", "p\n") + "x\n" * pad)
+        users = {rel: f"see {named}\n" for rel in (*(f"skills/u{n}/SKILL.md" for n in range(3)), mod + "domains/x/b.md")}
+        with tempfile.TemporaryDirectory() as d:
+            _mk(d, {**clean, **users, named: text})
+            res = {n: run(d, only=n)[n] for n in names}
+            miss = [n for n, (_, v, note) in res.items() if not any(named in x for x in (*v, note))]
+            case(k, not miss, f"이 문서의 위반을 보지 못한 규칙 {miss}")
     with tempfile.TemporaryDirectory() as d:
         _mk(d, clean)
         res = run(d)

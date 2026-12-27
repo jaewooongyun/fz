@@ -15,6 +15,7 @@ import os
 import re
 import statistics
 
+import fz_readers
 from ab_ledger_base import (AXES6, AXES_ALLOWED, CORPUS_GUARD_EXTRA, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, GATED, GPT_PASS_CRIT,
     INSTRUMENTS, LINE_TOL, MTIME_TOL_S, PASS, SEVERITIES, UNRUN, WALL_XCHECK_PCT, instrument_sha, norm_model, read_json, sha_text)
 from ab_ledger_collect import (_clock_time, build_row, collect_spec_args)
@@ -409,7 +410,8 @@ def row_invalid(row, score, opts):
         why.append(f"플러그인 사본이 선언된 원본({pl.get('source')})과 다르다")
     comp = row.get("complete") or {}
     if not comp.get("ok"):
-        why.append("AC-5 미완주 — " + "; ".join((comp.get("why") or ["사유 없음"])[:3]))
+        gaps = comp.get("why") or ["사유 없음"]
+        why.append("AC-5 미완주 — " + fz_readers.first_n(gaps, 3, "; "))
     if score is not None and score.get("empty"):
         why.append("AC-5 빈 산출물 — 0건으로 세지 않는다")
     st = row.get("state") or {}
