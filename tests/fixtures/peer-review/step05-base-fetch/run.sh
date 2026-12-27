@@ -35,6 +35,7 @@
 # ⛔ 중첩 가드: 도는 동안 FZ_STEP05_FIXTURE=1. 안에서 다시 불리면 `UNRUN:` 을 내고 exit 2.
 # usage: run.sh [--tree <플러그인 트리>]   (기본: 이 fixture 가 든 트리 — health-check 는 인자 없이 부른다)
 set -u
+_py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && PATH="${_py%/*}:$PATH" && export PATH   # HOME 을 바꾸기 전에 해석기를 고정한다 — PATH 의 python3 가 HOME 을 보는 래퍼일 수 있다(F-1385)
 if [ -n "${FZ_STEP05_FIXTURE:-}" ]; then
   echo "UNRUN: 중첩 실행 — 바깥 step05-base-fetch 가 도는 중"
   exit 2

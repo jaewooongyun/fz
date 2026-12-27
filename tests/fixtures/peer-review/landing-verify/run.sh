@@ -68,6 +68,7 @@
 #   python 의 미처리 예외(기본 exit 1)는 excepthook 으로 3, python 이 0/1/3 밖으로 끝나면 바깥 셸이 3 으로 바꾼다.
 # usage: run.sh [--tree <플러그인 트리>] [--cells verdict,doc,wiring]   (기본: 이 fixture 가 든 트리 · 전 셀 — health-check 는 인자 없이 부른다)
 set -u
+_py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && PATH="${_py%/*}:$PATH" && export PATH   # HOME 을 바꾸기 전에 해석기를 고정한다 — PATH 의 python3 가 HOME 을 보는 래퍼일 수 있다(F-1385)
 
 DONE=0 TMP=""
 finish() {

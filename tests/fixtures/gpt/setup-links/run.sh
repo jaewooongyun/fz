@@ -29,6 +29,7 @@
 #       --stale-exit <n>       stale 일 때 기대하는 --check 종료 코드(1~255 · 기본 1 — SC-11)
 # exit: 0 전건 통과 · 1 단언 실패 있음 · 3 준비 실패(인자 · 스크립트 부재 · 이름 못 읽음 · 끝까지 못 간 비정상 종료 — 1 로 새지 않는다)
 set -u
+_py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && PATH="${_py%/*}:$PATH" && export PATH   # HOME 을 바꾸기 전에 해석기를 고정한다 — PATH 의 python3 가 HOME 을 보는 래퍼일 수 있다(F-1385)
 FIN=0
 TREE="" STALE_EXIT=1
 while [ $# -gt 0 ]; do

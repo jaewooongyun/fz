@@ -18,6 +18,7 @@
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패
 # usage: run.sh [--tree <플러그인 트리>]
 set -u
+_py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && PATH="${_py%/*}:$PATH" && export PATH   # HOME 을 바꾸기 전에 해석기를 고정한다 — PATH 의 python3 가 HOME 을 보는 래퍼일 수 있다(F-1385)
 
 DONE=0 fail=0 TMP=""
 finish() {

@@ -398,5 +398,5 @@ bash "{SKILL_DIR}"/scripts/verify-rebase.sh prepush "${LTB}" "${PUSH_REMOTE}" "<
 - 커밋 수·버킷 판정·경로 착지 등 사실 주장 전 `verify-rebase.sh` 또는 `git` 실측 결과를 근거로 제시한다. 스냅샷 없이 "유실 없음"을 말하지 않는다 — 기준선이 없으면 판정 자체가 불가하다.
 - "누락 없음"은 분할이 경로 합집합을 덮는다는 **구조**로 말하고, 커버리지는 13/15 + 비대상 2건 명시로 말한다. 열거식 "다 확인했다"는 쓰지 않는다.
 - force-push 완료를 보고하기 전 `git rev-list --left-right --count`로 동기화(0/0)를 확인한다.
-- 게이트 자체의 회귀 검증: `bash <스킬 디렉토리>/scripts/test-gates.sh` (스크립트 **또는 SKILL.md** 수정 시 실행). 유실 검출과 **오경보 방지**를 동등하게 검사한다 — 후자가 깨지면 게이트는 노이즈가 되어 무시된다. ⛔ `assert()`는 exit code만 보므로 새 WARN 경로는 `assert_no_warn`으로 따로 검사해야 한다.
+- 게이트 자체의 회귀 검증: `bash <스킬 디렉토리>/scripts/test-gates.sh` (전체 점검과 fz-rebase 를 고친 Step 이 러너로 돈다). 유실 검출과 **오경보 방지**를 동등하게 검사한다 — 후자가 깨지면 게이트는 노이즈가 되어 무시된다. ⛔ `assert()`는 exit code만 보므로 새 WARN 경로는 `assert_no_warn`으로 따로 검사해야 한다.
 - 미검증 주장은 기본적으로 거부한다(Default-Deny) — 근거를 지목할 수 없는 항목은 `[미검증: 이유]`로 표기하고 사실처럼 쓰지 않는다.

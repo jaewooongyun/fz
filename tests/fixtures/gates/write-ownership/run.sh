@@ -56,6 +56,7 @@
 #    FZ_GATES_HOOK_BUDGET_S 는 자식에게 넘기지 않는다 — 넘기면 바깥 원장을 판정하거나 판정을 통째로 건너뛴다.
 # usage: run.sh [--scripts <scripts 폴더>]   (기본: 이 fixture 가 든 트리의 scripts/ — health-check 글롭이 인자 없이 부른다)
 set -u
+_py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && PATH="${_py%/*}:$PATH" && export PATH   # HOME 을 바꾸기 전에 해석기를 고정한다 — PATH 의 python3 가 HOME 을 보는 래퍼일 수 있다(F-1385)
 if [ -n "${FZ_WRITE_OWNERSHIP_FIXTURE:-}" ]; then
   echo "UNRUN: 중첩 실행 — 바깥 write-ownership 이 도는 중"
   exit 2

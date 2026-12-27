@@ -113,6 +113,12 @@ NOT_SCAN_AFTER = re.compile(r"""^["']\s*(?:\)\s*\.(?:is_dir|exists)\(|/\s*["'])"
 
 
 @functools.lru_cache(maxsize=None)
+def _self_tested(p: Path) -> bool:
+    """그 스크립트가 `--self-test` 를 실제로 처리하는가 — 글에만 적은 파일은 아무것도 하지 않고 exit 0 이라 고르면 빈 시험이 통과로 찍힌다(F-1389)."""
+    from check_health_wiring import handles   # 배선 검사와 같은 판정
+    return "--self-test" in _read(p) and handles(p)
+
+
 def _read(p: Path) -> str:
     try:
         if p.stat().st_size > SOURCE_CAP:
@@ -557,7 +563,7 @@ def decide(paths: list[str], ship: bool, root: Path):
     docs = sorted({r for r in rels if kind(r) == "doc"})
     guards = sorted({r for r in rels if kind(r) == "guard"})
     checks = [(lint, "always") for lint in LINTS + DOC_ALWAYS] + ([(GUARD_CHECK, f"guard:{len(guards)}")] if guards else [])
-    picked = [(f"selftest:{r}", "changed") for r in scripts if "--self-test" in _read(root / r)]
+    picked = [(f"selftest:{r}", "changed") for r in scripts if _self_tested(root / r)]
     code = {r: r.split("/", 1)[1] for r in scripts}
     for rel in runners(root):
         by = next((why for _, why in _leans(root, _texts(root, level0(root, rel)), code, docs, guards)), None)
@@ -631,7 +637,7 @@ def step_pick(paths: list[str], root: Path):
     docs = [r for r in rels if kind(r) == "doc"]
     guards = [r for r in rels if kind(r) == "guard"]
     steps = [("selftest", f"scripts/{n}") for n in sorted(scripts.union(*chain.values()))
-             if n != "health-check.sh" and "--self-test" in _read(root / "scripts" / n)]
+             if n != "health-check.sh" and _self_tested(root / "scripts" / n)]
     hit = {r for r in rels if ("selftest", r) in steps}   # 고른 시험이 하나라도 있는 경로
     for rel in every:
         srcs = level0(root, rel)
@@ -955,7 +961,7 @@ def pass_cells() -> list[str]:
         p = plan()
         check("pass-delta-from-recorded-parent", p.startswith("PLAN delta ") and Path(out).read_text().strip() == "A\tREADME.md")
         (repo / "scripts").mkdir()
-        (repo / "scripts" / "x.py").write_text("import sys  # --self-test\n")
+        (repo / "scripts" / "x.py").write_text('import sys\nif __name__ == "__main__" and "--self-test" in sys.argv:\n    pass\n')
         g("add", "-A"); g("commit", "-qm", "c3")
         check("f861-delta-script-plans-full", plan().startswith("PLAN full reason=delta-not-doc (subset scripts:1"))
         # F-1121 — 버전 값만 바뀐 .claude-plugin/plugin.json 은 차이에서 빠진다 · 다른 키가 바뀌면 그대로 전체
@@ -1019,6 +1025,7 @@ STEP_CASES = [
      {("run", GOLD), ("run", HUB), ("run", CITES)}),
     ("f1059-step-changed-selftest", ["scripts/leaf.py", "agents/a.md"], "full", "infra:", None,
      {("selftest", "scripts/leaf.py"), ("run", "tests/fixtures/g/leafuse/run.sh")}, {("run", UNREL), ("selftest", "scripts/mid.py")}),
+    ("f1389-step-word-only-is-no-selftest", ["scripts/wordonly.py"], "full", "infra:", "scripts/wordonly.py", set(), set()),
     ("f1059-step-move-delete-stays-full", ["R100\tscripts/leaf.py\tscripts/leaf2.py", "D\tguides/g.md"], "full", "move-or-delete:R", None, set(), set()),
     ("f1101-step-harness-doc-not-inherited", ["guides/hc.md", "agents/a.md"], "full", "infra:", None,
      {("run", "tests/fixtures/c/hcdirect/run.sh")}, {("run", "tests/fixtures/g/harnessuse/run.sh")}),
@@ -1081,6 +1088,7 @@ def step_cells(root: Path) -> list[str]:
 def self_test() -> int:
     """임시 트리만 쓴다 — 트리 사본에서 러너를 지우고 health-check 를 도는 fixture(unrun-classification)에서도 같은 결과여야 한다."""
     T = "modules"   # 문서 폴더 이름은 실행 중에만 조립한다 — 이 파일 원문이 실제 러너의 의존으로 읽히지 않게
+    tested = 'import sys\nif __name__ == "__main__" and "--self-test" in sys.argv:\n    print("1/1")\n'
     files = {
         "guides/g.md": "x\n",
         "skills/s/SKILL.md": "x\n",
@@ -1110,26 +1118,27 @@ def self_test() -> int:
         "tests/workflows/w.js": "const h = require('../lib/h')\n",
         "tests/workflows/plain.js": "console.log(1)\n",
         # F-861 — 스크립트 부분 선택: 잎 스크립트(self-test 있음) · 그것을 import 하는 중간 스크립트 · 깊은 사슬(deeplib ← deepmid ← deeptop)
-        "scripts/leaf.py": "import sys  # --self-test\n",
+        "scripts/leaf.py": tested,
         "scripts/mid.py": "import leaf\n",
         "tests/fixtures/g/leafuse/run.sh": 'python3 "$D/scripts/leaf.py" --check\n',
         "tests/fixtures/g/leafhop/run.sh": 'python3 "$D/scripts/mid.py"\n',
         "scripts/deeplib.py": "x = 1\n",
         # 따옴표 안 파이썬의 import — `python3 -c "…; import X"` · JS 문자열 목록. 줄 첫머리만 읽으면 이 러너들이 빠진다
-        "scripts/quotedlib.py": "x = 1  # --self-test\n",
+        "scripts/quotedlib.py": tested,
         "tests/fixtures/g/quoteduse/run.sh": 'python3 -c "import sys; import quotedlib"\n',
         "tests/workflows/quoteduse.js": "const PY = ['import json', 'import quotedlib as q'].join('\\n')\n",
-        "scripts/deepmid.py": "import deeplib  # --self-test\n",
+        "scripts/deepmid.py": "import deeplib\n" + tested,
         "scripts/deeptop.py": "import deepmid\n",
         "tests/fixtures/g/deepuse/run.sh": 'python3 "$D/scripts/deepmid.py"\n',
         "tests/fixtures/g/topuse/run.sh": 'python3 "$D/scripts/deeptop.py"\n',
         "tests/fixtures/g/metause/run.sh": '# @health-scope: harness\nbash "$D/scripts/health-check.sh"\n',
         "scripts/health-check.sh": "for f in leaf.py ringa.py; do :; done\npython3 mods/fz-guard/hooks/guard.py --self-test\ncat guides/hc.md\n",   # 하네스 — 스크립트 이름 · 검사 대상 경로를 전부 적는다
         "tests/fixtures/g/harnessuse/run.sh": 'bash "$D/scripts/health-check.sh" --select-only\n',
-        "scripts/ringa.py": "import ringb  # --self-test\n",   # 서로 이름을 적은 짝(고리) — 깊이가 아니다
-        "scripts/ringb.py": "# ringa.py 가 부른다\n",
+        "scripts/ringa.py": "import ringb\n" + tested,   # 서로 import 하는 짝(고리) — 깊이가 아니다
+        "scripts/ringb.py": "import ringa\n",
         # F-1068 — 사슬 고리는 실제 호출만: 표 · 주석 · cp 인자로 이름만 적은 중간은 고리가 아니다 · subprocess · importlib 적재는 고리다
-        "scripts/namelib.py": "x = 1  # --self-test\n",
+        "scripts/wordonly.py": "x = 1  # 시험은 부르는 쪽의 --self-test 가 갖는다\n",   # 글에만 적었다 — 처리기가 없다
+        "scripts/namelib.py": tested,
         "scripts/namemid.py": 'TABLE = ["namelib.py"]  # namelib.py 는 표에만 적는다\n',
         "scripts/nametop.sh": 'python3 "$R/scripts/namemid.py"\n',
         "scripts/namemidsh.sh": 'cp "$R/scripts/namelib.py" "$T/x"\n# python3 namelib.py\n',
@@ -1240,6 +1249,7 @@ def self_test() -> int:
         ("f861-deep-chain-full", ["scripts/deeplib.py"], False, "full", "infra:scripts/deeplib.py (deep deeplib.py<-deepmid.py<-deeptop.py",
          set(), set()),
         ("f861-script-plus-infra-full", ["scripts/leaf.py", "schemas/x.json"], False, "full", "infra:", set(), set()),
+        ("f1389-word-only-is-no-selftest", ["scripts/wordonly.py"], False, "full", "infra:scripts/wordonly.py (러너 · self-test 0)", set(), set()),
         ("f1068-name-only-chain-not-deep", ["scripts/namelib.py"], False, "subset", "scripts:1", lints | {"selftest:scripts/namelib.py"}, set()),
         ("f1068-subprocess-chain-deep", ["scripts/sublib.py"], False, "full", "infra:scripts/sublib.py (deep sublib.py<-submid.py<-subtop.sh",
          set(), set()),
@@ -1293,8 +1303,7 @@ def self_test() -> int:
         # F-1102 — 옛 판정(이름 언급)과 지금 판정(실제 호출)의 고리 차이 전체 · 같은 판정끼리는 0
         lost, added, _, _ = edge_diff(root, lambda n, t: named_code(t))
         same = edge_diff(root, called_code)
-        want = [("namemid.py", "namelib.py"), ("namemidsh.sh", "namelib.py"), ("qpmid.sh", "launcher.sh"),
-                ("ringb.py", "ringa.py")]   # 한 이름을 둘이 부른다 — 표본이면 빠진다
+        want = [("namemid.py", "namelib.py"), ("namemidsh.sh", "namelib.py"), ("qpmid.sh", "launcher.sh")]   # 한 이름을 둘이 부른다 — 표본이면 빠진다
         if lost != want or added or same[:2] != ([], []):
             fails.append(f"f1102-edge-diff-full-set: lost {lost[:4]} · added {added[:3]} · same {same[:2]}")
         elif os.environ.get("FZ_SELFTEST_LIST"):

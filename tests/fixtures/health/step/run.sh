@@ -48,7 +48,7 @@ def put(rel, body):
 put("tests/fixtures/zzstep/fail/run.sh", "#!/bin/bash\necho 'FAIL zzstep-planted-runner'\nexit 1\n")
 put("tests/fixtures/zzstep/other/run.sh", f"#!/bin/bash\ntouch '{marker}'\necho ok\n")
 probe = (   # 심을 코드 문자열 — 따옴표로 시작하는 줄이라 배선 대조가 이 러너의 플래그로 읽지 않는다
-    "import sys\nif '--self-test' in sys.argv:\n    print('  FAIL zz-step-planted-selftest')\n"
+    "import sys\nif __name__ == '__main__' and '--self-test' in sys.argv:\n    print('  FAIL zz-step-planted-selftest')\n"
     "    print('self-test 0/1 passed')\n    sys.exit(1)\n")
 stub = (
     "import sys\nif '--self-test' in sys.argv:\n    print('self-test planted-stub'); sys.exit(0)\n"
