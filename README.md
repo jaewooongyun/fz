@@ -142,8 +142,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.72.0
+## What's New — v0.72.1
 
-대상을 읽지 못하고도 통과로 적던 검사를 고쳤고, 아래 층이 위 층을 새로 가리키면 선검사가 막는다. `/fz` 의 반복 모드와 병렬 모드는 없어졌다. 옵션 없이 부르면 된다. "리뷰하고 커밋해 줘" 는 커밋에서 끝나고, PR 을 말하면 PR 까지 간다. 스크립트 둘과 문서 둘의 경로가 바뀌었으니 직접 가리키던 곳이 있으면 노트의 표를 본다.
+같은 트리에서 하루 안에 통과한 시험은 다시 돌지 않는다. 새로 돌리려면 `FZ_RUNNER_FRESH=1` 을 준다. Swift 지식 문서 셋이 `modules/domains/swift/` 로, 워크플로 호출 계약이 `modules/workflow-contract.md` 로 옮겨 갔으니 직접 가리키던 곳이 있으면 노트의 표를 본다. 쓰이지 않던 `/fz-manage reflect-to-module` 은 없어졌다.
 
-→ [릴리즈 노트](docs/releases/v0.72.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.72.1.md) · [CHANGELOG](CHANGELOG.md)

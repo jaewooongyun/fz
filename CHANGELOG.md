@@ -1,5 +1,13 @@
 # Changelog
 
+### v0.72.1 (2026-12-29) — 통과한 시험을 다시 돌지 않고, Swift 지식을 한 폴더로 모은다 [PATCH]
+
+같은 트리에서 하루 안에 통과한 시험은 다시 돌지 않는다. 워크플로 호출 계약은 `modules/workflow-contract.md` 로, Swift 지식 문서 셋은 `modules/domains/swift/` 로 옮겼다. 쓰이지 않던 `/fz-manage reflect-to-module` 을 뺐다. 앞 판을 GPT 로 검토해 찾은 결함 30건을 고쳤다. fz-guard 는 0.7.7 이다.
+
+→ [릴리즈 노트](docs/releases/v0.72.1.md)
+
+닫은 finding 없음.
+
 ### v0.72.0 (2026-12-27) — 읽지 못한 것을 통과로 적던 검사를 고치고, 층 방향을 검사로 지킨다 [MINOR]
 
 대상을 읽지 못하고도 통과로 적거나 뒤를 잘라 보여 주던 검사를 고쳤다. 아래 층이 위 층을 새로 가리키면 lint 가 막는다. `/fz` 의 LOOP · BATCH 모드를 뺐고, PR 은 요청에 있을 때만 연다. Swift 점검은 Swift 파일이 있을 때만 돈다. 문서 둘과 스크립트 둘의 자리가 바뀌었다. fz-guard 는 0.7.6 이다.
