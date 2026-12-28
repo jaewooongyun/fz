@@ -7,6 +7,7 @@
 옮긴다). 끝줄은 `STAGE-CLOSE <단계> pass|fail|unrun`.
 둘은 줄에 적되 마감을 막지 않는다(`— 보고에 옮긴다` 가 붙는다): ① 남은 원장 게이트가 모두 사람이 볼 MANUAL 이다 ② 새 Claude 가 심볼 도구를 쓰지 않았다(rc 1) — 이미
 끝난 워커라 고칠 수 없고, 문서만 본 실행이면 정상이다(modules/symbol-tools-audit.md). 막으면 거짓 기록을 적어야만 닫힌다.
+판정한 눈이 이 단계의 실행 기록보다 먼저 떴으면 그 말도 줄에 적는다 — 이 단계의 눈을 띄우지 않고 앞 단계의 것을 읽었을 수 있다.
 피어 리뷰는 `--gate-issues` 에 게이트 문서(modules/peer-review-gates.md)의 게이트가 모두 있어야 닫는다 — 빠지면 `CLOSE gates rc=2 — 빠진 Gate: …` 다(돌지 않은 게이트는 `<Gate>=-`).
 리뷰를 닫을 때 구조 눈이 본 실행이면 그 지적의 처분 수를 `adoption_record.py`(층 structure-eye)에 남긴다 — 구조 눈이 값을 하는지 나중에 재는 자료다.
 exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 위반이 있다 · 2 = 판정하지 못한 칸이 있거나 `run_metrics.py end` 가 실패했다(⛔ 통과 아님) — 1 · 2 면 기록을 닫지 않는다.
@@ -190,8 +191,15 @@ def gate_gap(end_args, doc=GATES_DOC):
     return f"빠진 Gate: {' · '.join(miss)}" if miss else ""
 
 
+def began_at(stage, w):
+    """이 단계가 연 실행 기록의 시작 시각(`fz_wf_metrics.py` 의 '띄운 시각' 과 같은 꼴) — 연 기록이 없으면 빈 글자."""
+    pid = run_metrics.pipeline_id(w, os.environ)
+    marks = run_metrics.open_markers(run_metrics.state_root(os.environ) / pid, run_metrics.run_id_of(pid, SKILL[stage]))
+    return run_metrics.read_marker(marks[-1][2]).get("started_at", "") if marks else ""
+
+
 def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
-    rcs = []
+    rcs, began = [], began_at(stage, w)
     for name, argv, why in checks(stage, w, root, session):
         if argv is None:
             out(f"CLOSE {name} SKIP — {why}")
@@ -206,6 +214,9 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
             note = "심볼 도구를 쓰지 않은 눈이다" if rc else "앞서 띄운 같은 눈은 심볼 도구를 쓰지 않았다"
         if not note:
             rcs.append(rc)
+        shown = re.search(r"^  띄운 시각: (\S+)$", text, re.M) if name.startswith("symbols:") and rc in (0, 1) else None
+        if shown and shown[1] < began:
+            note = " · ".join(filter(None, [note, "이 단계를 시작하기 전에 뜬 눈이다(앞 단계의 것일 수 있다)"]))
         out(f"CLOSE {name} rc={rc}" + (f" — {note} · 보고에 옮긴다" if note else ""))
     if stage == "peer":   # 자식을 부르지 않는 칸 — 받은 인자만 본다
         why = gate_gap(end_args)
@@ -375,6 +386,36 @@ def self_test() -> int:
                     seen_ = "\n".join(lines)
                     got[stage, bool(memo)] = ("CLOSE reverts rc=0" in seen_, "메모리 검색" in seen_)
             case("real-children-new-measure-tool-needs-memory-line", all(got[s, False] == (False, True) and not got[s, True][1] for s in ("code", "review")), got)
+        # 실행 번호를 적지 않은 워크플로 눈 — 진짜 점검기가 같은 세션 기록에서 찾아 판정한다. 기록이 어디에도 없으면 여전히 닫지 않는다
+        put("plan/verify-result.md", "눈: 1 — plan\n- 계획 눈: 새 Claude — GPT 끔\n")
+        put("evidence/tools.md", "[Serena 미사용 — 시험] · context7 미설치\n")
+        got = {}
+        for typ in ("fz:plan-structure", "general-purpose"):
+            run_dir = os.path.join(t, typ[:2], "proj", "abcdef12-x", "subagents", "workflows", "wf_00000000-001")
+            os.makedirs(run_dir)
+            at = {"timestamp": "2026-01-01T00:00:00Z"}
+            rows_ = [{"type": "assistant", **at, "message": {"id": "m1", "content": [{"type": "tool_use", "id": "u1", "name": "Read", "input": {"file_path": "a.py"}}]}},
+                     {"type": "user", **at, "message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": "x"}]}}]
+            open(os.path.join(run_dir, "agent-p1.jsonl"), "w", encoding="utf-8").write("".join(json.dumps(r) + "\n" for r in rows_))
+            open(os.path.join(run_dir, "agent-p1.meta.json"), "w", encoding="utf-8").write(json.dumps({"agentType": typ}))
+            real = lambda argv, top=os.path.join(t, typ[:2]): call([*argv, "--root", top]) if argv[0] == "fz_wf_metrics.py" else (0, "")   # noqa: E731
+            lines = []
+            got[typ] = close("plan", t, run=real, out=lines.append, session="abcdef1234"), "wf_00000000-001" in "\n".join(lines)
+        case("plan-close-finds-workflow-eye", got == {"fz:plan-structure": (0, True), "general-purpose": (2, False)}, got)
+        # 눈이 2026-01-01T00:00:00Z 에 떴다 — 단계를 그 뒤에 열었으면 줄에 알리고, 그 전에 열었거나 연 기록이 없으면 알리지 않는다
+        real = lambda argv: call([*argv, "--root", os.path.join(t, "fz")]) if argv[0] == "fz_wf_metrics.py" else (0, "")   # noqa: E731
+        got, old = {}, os.environ.get("FZ_RUN_STATE")
+        os.environ["FZ_RUN_STATE"] = os.path.join(t, "state")
+        try:
+            pid = run_metrics.pipeline_id(t, os.environ)
+            for at_ in ("", "2025-12-31T23:59:59Z", "2026-01-01T00:00:01Z"):
+                if at_:
+                    run_metrics.write_marker(run_metrics.state_root(os.environ) / pid, {"run_id": run_metrics.run_id_of(pid, "fz-plan"), "attempt": 1, "started_at": at_})
+                lines = []
+                got[at_] = close("plan", t, run=real, out=lines.append, session="abcdef1234"), "시작하기 전에 뜬 눈" in "\n".join(lines)
+        finally:
+            os.environ.pop("FZ_RUN_STATE") if old is None else os.environ.update(FZ_RUN_STATE=old)
+        case("eye-from-earlier-stage-is-said", got == {"": (0, False), "2025-12-31T23:59:59Z": (0, False), "2026-01-01T00:00:01Z": (0, True)}, got)
         names = {a[0] for s in SKILL for a in go(s)[1]}
         case("children-exist", all(os.path.isfile(os.path.join(HERE, n)) for n in names) and len(names) >= 9, sorted(names))
     print(f"self-test {sum(rows)}/{len(rows)} passed")

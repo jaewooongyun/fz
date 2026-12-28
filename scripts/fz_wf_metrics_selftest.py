@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import datetime
+import glob
 import json
 import os
 import re
@@ -470,8 +471,38 @@ def self_test() -> int:
           direct=True)
     audit("mcp-direct-latest-active", "mcp-direct", 1, "MCP_WIRING_SUSPECT", ("--only-agent", "fz:review-correctness"),
           state="active", direct=True)
+    audit("mcp-direct-says-launch-time", "mcp-direct", 2, "띄운 시각: 2026-", ("--only-agent", "fz:review-correctness"), direct=True)   # 단계 마감이 읽는 줄이다
     audit("mcp-direct-other-kind", "mcp-direct", 0, "MCP_AUDIT_OK", ("--only-agent", "general-purpose"), direct=True)
     audit("mcp-direct-no-agent", "mcp-direct", 2, "--only-agent", direct=True)
+    # 직접 호출에 없는 종류 — 같은 세션 워크플로에서 찾는다(번호를 적지 않은 눈). 둘이면 나중 것 · 종류를 못 읽은 실행이 있으면 미판정 ·
+    #   어디에도 없으면 미판정이다
+    def as_workflows(*runs):
+        def prep(r2):
+            sub = os.path.join(r2, "proj", "sess-probe", "subagents")
+            for wf, take in runs:
+                to = os.path.join(sub, "workflows", wf)
+                os.makedirs(to, exist_ok=True)
+                for f in glob.glob(os.path.join(sub, f"agent-{take}.*")):
+                    os.replace(f, os.path.join(to, os.path.basename(f)))
+        return prep
+    eye = ("--only-agent", "fz:review-correctness")
+    audit("mcp-direct-falls-to-workflow", "mcp-direct", 0, "워크플로 wf_00000000-001 를 판정한다", eye, state="active", direct=True,
+          prep=lambda r2: (as_workflows(("wf_00000000-001", "d1"))(r2),
+                           [os.remove(f) for f in glob.glob(os.path.join(r2, "proj", "sess-probe", "subagents", "agent-d2.*"))]))
+    audit("mcp-direct-workflow-latest", "mcp-direct", 1, "워크플로 wf_00000000-001 를 판정한다", eye, state="active", direct=True,
+          prep=as_workflows(("wf_00000000-001", "d2"), ("wf_00000000-002", "d1")))
+    audit("mcp-direct-workflow-unreadable", "mcp-direct", 2, "UNRUN: 에이전트 종류", eye, state="active", direct=True,
+          prep=lambda r2: (as_workflows(("wf_00000000-001", "d1"), ("wf_00000000-002", "d2"))(r2),
+                           os.remove(os.path.join(r2, "proj", "sess-probe", "subagents", "workflows", "wf_00000000-001", "agent-d1.meta.json"))))
+    def undated(r2):
+        as_workflows(("wf_00000000-001", "d1"), ("wf_00000000-002", "d2"))(r2)
+        log = os.path.join(r2, "proj", "sess-probe", "subagents", "workflows", "wf_00000000-001", "agent-d1.jsonl")
+        body = open(log, encoding="utf-8").read().replace('"timestamp"', '"zz"')
+        open(log, "w", encoding="utf-8").write(body)
+    audit("mcp-direct-workflow-undated", "mcp-direct", 2, "UNRUN: 시각이 없는 fz:review-correctness", eye, state="active", direct=True, prep=undated)
+    audit("mcp-direct-nowhere", "mcp-direct", 2, "워커가 없다", ("--only-agent", "fz:no-such-eye"), state="active", direct=True)
+    audit("mcp-direct-wins-over-workflow", "mcp-direct", 1, "가장 최근 호출 agent-d2", eye, state="active", direct=True,
+          prep=as_workflows(("wf_00000000-001", "d1")))
     audit("only-agent-unreadable", "mcp-direct", 2, "UNRUN: 에이전트 종류", ("--only-agent", "general-purpose"), direct=True,
           prep=lambda r: os.remove(os.path.join(r, "proj", "sess-probe", "subagents", "agent-d4.meta.json")))
     # 성공 수 판정 — 같은 "전부 오류" 가 지목한 파일에 따라 다른 판정을 받는다 · 일반과 직접 호출이 같은 판정 함수를 쓴다
@@ -1006,7 +1037,7 @@ def self_test() -> int:
             fails.append(f"낱말-표 짝: 원문 낱말 {len(words)}개 · 어긋남 {gaps or '없음'} · 못 잡은 표 변이 {missed or '없음'}")
 
     # 요약 줄의 묶음 수는 손으로 적는다 — 묶음 합이 총수와 다르면 셀을 더하고 묶음 수를 고치지 않은 것이다(요약이 셀 수를 속이지 않게)
-    groups = (("양성", 1), ("음성", 7), ("mcp-audit", 57), ("심볼 결과 판독", 3), ("mcp-sweep", 23), ("sweep-row", 3),
+    groups = (("양성", 1), ("음성", 7), ("mcp-audit", 64), ("심볼 결과 판독", 3), ("mcp-sweep", 23), ("sweep-row", 3),
               ("stage 규칙", 1), ("usage 중복", 1), ("advisor 스톨", 3), ("시도 구분", 1), ("낱말-표 짝", 1),
               ("전달 요청", 1))
     total = passed + len(fails)

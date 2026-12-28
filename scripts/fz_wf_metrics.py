@@ -824,7 +824,7 @@ def cmd_sweep_row(args) -> int:
 #  의심이 아니라 미판정(UNRUN)이다 — 심볼 서버가 없는 머신과 배선 끊김을 가를 수 없다(의심은 활성 기록이 있을 때만).
 #  심볼 호출은 Serena 의 심볼 읽기 도구(`SYMBOL_READ_TOOLS`)뿐이다 — 메모리 · 프로젝트 활성 · 설정 · 안내와 목록이 모르는 Serena 도구는
 #  판정에 세지 않고 정보 줄로만 찍는다. 일반 모드(`--wf` · `--only-agent` 없음)는 정의 폴더에 정의돼 있고 심볼 도구가 없는 종류의 워커를 뺀다.
-#  탐색 팔(`--only-label`)은 보고 모드 · 직접 호출(`--direct --only-agent`)은 그 종류의 가장 최근 호출 하나를 판정한다.
+#  탐색 팔(`--only-label`)은 보고 모드 · 직접 호출(`--direct --only-agent`)은 그 종류의 가장 최근 호출 하나를 판정한다(직접 호출에 없으면 같은 세션의 가장 나중 워크플로).
 MCP_PREFIXES = ("mcp__plugin_fz_serena__", "mcp__serena__")
 SYMBOL_READ_TOOLS = ("find_symbol", "find_referencing_symbols", "get_symbols_overview", "find_implementations", "find_declaration")
 CONTROL_TOOL = "Read"
@@ -976,6 +976,53 @@ def _audit_arm(agents, prefix) -> int:
     return 0
 
 
+def as_utc(at):
+    return at if at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)
+
+
+def latest_wf_with(sub, kind):
+    """세션 기록 폴더(`subagents/`) 아래 워크플로 가운데 `kind` 워커가 가장 나중에 시작한 실행의 (폴더, 읽은 기록) — 없으면 None.
+
+    - Important: 종류나 시각을 못 읽은 워커가 있는 실행은 가장 나중으로 친다 — 그 실행이 찾는 눈일 수 있는데 건너뛰면 더 옛 실행의 판정을
+      이 눈의 것으로 읽는다. 고른 뒤의 판정(`cmd_mcp_audit`)이 못 읽은 종류를 미판정으로 낸다.
+    """
+    end = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
+    best = None
+    for folder in filter(os.path.isdir, sorted(glob.glob(os.path.join(sub, "workflows", "wf_*")))):
+        wf = read_wf(folder)
+        for a in wf["agents"]:
+            if a["agentType"] not in (kind, "unavailable"):
+                continue
+            at = as_utc(a["first"]) if a["agentType"] == kind and a["first"] else end
+            if best is None or at >= best[0]:
+                best = (at, folder, wf)
+    return best and best[1:]
+
+
+def audit_target(args):
+    """무엇을 판정하나 → (폴더, 직접 호출인가, 읽은 기록) · 고를 수 없으면 사유(글자)."""
+    if not args.direct:
+        folder = args.wf if (args.wf and os.path.isdir(args.wf)) else (resolve(args.root, args.session, args.wf) if args.wf else None)
+        if folder is None:   # ⛔ 대상이 없는 것은 통과가 아니다
+            return f"wf 폴더를 찾지 못했다 (wf={args.wf} root={args.root}) — 미판정"
+        return folder, False, read_wf(folder)
+    # 직접 호출 기록 = 그 세션의 subagents/ 바로 아래(워크플로 워커는 workflows/wf_*/ 에 따로 쌓인다)
+    if not args.only_agent:
+        return "--direct 는 --only-agent 가 필요하다 — 세션 폴더에는 무관한 에이전트가 섞인다 (⛔ 통과 아님)"
+    hits = [h for h in sorted(glob.glob(os.path.join(args.root, "*", args.session, "subagents"))) if os.path.isdir(h)]
+    if len(hits) != 1:
+        return f"직접 호출 기록 폴더가 {len(hits)}개다 (session={args.session} root={args.root}) — 세션 하나로 좁혀라 — 미판정"
+    wf = read_wf(hits[0])
+    # 눈을 워크플로로 띄우고 실행 번호를 적지 않은 경우가 있다 — 직접 호출에 없다고 미판정으로 끝내면 쓴 것을 못 쟀다고 적는다
+    found = None if any(a["agentType"] in (args.only_agent, "unavailable") for a in wf["agents"]) else latest_wf_with(hits[0], args.only_agent)
+    if not found:
+        return hits[0], True, wf
+    if any(a["agentType"] == args.only_agent and not a["first"] for a in found[1]["agents"]):   # 가장 나중으로 쳤을 뿐 정말 나중인지 모른다
+        return f"시각이 없는 {args.only_agent} 기록이 {os.path.basename(found[0])} 에 있다 — 가장 나중 실행을 고를 수 없다 (⛔ 통과 아님)"
+    print(f"직접 호출에 {args.only_agent} 이 없다 — 같은 세션에서 그 종류를 가장 나중에 띄운 워크플로 {os.path.basename(found[0])} 를 판정한다")
+    return found[0], False, found[1]
+
+
 def cmd_mcp_audit(args) -> int:
     tools_md = None
     if args.tools_md:
@@ -984,24 +1031,11 @@ def cmd_mcp_audit(args) -> int:
             print(f"UNRUN: 상태 기록을 읽지 못했다 — {args.tools_md} 첫 줄이 `Serena: active …` · `[Serena 미사용 — 사유]` 꼴이 아니다"
                   " (⛔ 통과 아님)")
             return 2
-    if args.direct:
-        # 직접 호출 기록 = 그 세션의 subagents/ 바로 아래(워크플로 워커는 workflows/wf_*/ 에 따로 쌓인다)
-        if not args.only_agent:
-            print("UNRUN: --direct 는 --only-agent 가 필요하다 — 세션 폴더에는 무관한 에이전트가 섞인다 (⛔ 통과 아님)")
-            return 2
-        hits = [h for h in sorted(glob.glob(os.path.join(args.root, "*", args.session, "subagents"))) if os.path.isdir(h)]
-        if len(hits) != 1:
-            print(f"UNRUN: 직접 호출 기록 폴더가 {len(hits)}개다 (session={args.session} root={args.root}) — 세션 하나로 좁혀라 — 미판정")
-            return 2
-        folder = hits[0]
-    else:
-        folder = args.wf if (args.wf and os.path.isdir(args.wf)) else (
-            resolve(args.root, args.session, args.wf) if args.wf else None)
-        if folder is None:
-            # ⛔ 대상이 없는 것은 통과가 아니다
-            print(f"UNRUN: wf 폴더를 찾지 못했다 (wf={args.wf} root={args.root}) — 미판정")
-            return 2
-    wf = read_wf(folder)
+    target = audit_target(args)
+    if isinstance(target, str):
+        print(f"UNRUN: {target}")
+        return 2
+    folder, direct, wf = target
     agents = wf["agents"]
     if args.only_agent:
         if any(a["agentType"] == "unavailable" for a in agents):
@@ -1030,7 +1064,7 @@ def cmd_mcp_audit(args) -> int:
         print(f"UNRUN: {args.only_agent} 워커가 없다 — 미판정")
         return 2
     earlier = []
-    if args.direct:
+    if direct:
         # ⛔ 합쳐 세면 앞 호출의 사용이 뒤 호출의 0회를 가린다 — 가장 최근 호출 하나만 판정하고 앞선 호출은 정보 줄로만 찍는다
         if any(a["first"] is None for a in agents):
             print("UNRUN: 시각이 없는 직접 호출 기록이 있다 — 가장 최근 호출을 고를 수 없다 (⛔ 통과 아님)")
@@ -1041,10 +1075,13 @@ def cmd_mcp_audit(args) -> int:
     calls = [s for a in agents for s in a["symbol_calls"]]
     n = collections.Counter(s["kind"] for s in calls)
     top = ", ".join(f"{k}={v}" for k, v in sorted(c["names"].items(), key=lambda kv: -kv[1])[:6]) or "(없음)"
-    name = os.path.basename(os.path.dirname(folder) if args.direct else folder)
-    print(f"{'session' if args.direct else 'wf'}={name} · agents={len(wf['agents'])}")
+    name = os.path.basename(os.path.dirname(folder) if direct else folder)
+    print(f"{'session' if direct else 'wf'}={name} · agents={len(wf['agents'])}")
     if args.only_agent:
-        print(f"  센 워커: {args.only_agent} {len(agents)}" + (f" (가장 최근 호출 {agents[0]['file']})" if args.direct else ""))
+        print(f"  센 워커: {args.only_agent} {len(agents)}" + (f" (가장 최근 호출 {agents[0]['file']})" if direct else ""))
+        began = max((as_utc(a["first"]) for a in agents if a["first"]), default=None)
+        if began:   # 단계 마감(stage_close.py)이 그 단계의 시작 시각과 견준다
+            print(f"  띄운 시각: {began.astimezone(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
     if left:
         print("  뺀 워커(심볼 도구가 없는 종류 — 세지 않는다): " + ", ".join(f"{k} {v}" for k, v in sorted(left.items())))
     for a in earlier:
