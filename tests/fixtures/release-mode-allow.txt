@@ -53,8 +53,6 @@ scripts/review_merge.py
 scripts/risk_scan.py
 scripts/run_runners.py
 scripts/shell_tokens.py
-skills/fz-manage/scripts/parse_memory.py
-skills/fz-manage/scripts/score_relevance.py
 skills/fz-peer-review/scripts/launch_smoke.py
 skills/fz-peer-review/scripts/move_drift.py
 tests/ab/faults.py

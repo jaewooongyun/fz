@@ -83,7 +83,7 @@ SIGNALS = (
     #    첫 판이 못 봤다(다른 신호로 **우연히** 잡혔다).
     # ⛔ 3-dash 뒤 **공백을 요구**한다. diff 헤더는 언제나 `--- <경로>` 지만
     #    YAML frontmatter 는 `---` 만 있다 — 요구하지 않으면 frontmatter 파서가
-    #    전부 걸린다 (`parse_memory.py:48` 이 실제 오탐이었다).
+    #    전부 걸린다 (메모리 파서 하나가 실제 오탐이었다).
     #    ⚠️ 그래서 공백 없는 `---` 판정은 **놓친다.** 비용은 낮다 — 실제 diff 파서는
     #       `+` 쪽도 반드시 읽으므로 위의 plus 신호가 이미 잡는다. 이 신호는 여분의 그물이다.
     #    ⛔ **리터럴 공백만** 요구한다. `\\s` 까지 허용하면 frontmatter(`^---\\s*\\n`)가
@@ -223,7 +223,7 @@ SELF_TESTS = (
     ("startswith(\'--- \') → 파서로 인식", ".py",
      "if line.startswith('--- '):\n    pass\n", "violation"),
     # ⛔ markdown 체크박스는 diff 가 아니다 (gate_check.py:73 실제 사례)
-    # ⛔ YAML frontmatter 는 diff 가 아니다 (parse_memory.py:48 실제 오탐)
+    # ⛔ YAML frontmatter 는 diff 가 아니다 (메모리 파서의 실제 오탐)
     ("YAML frontmatter 정규식은 파서 아님", ".py",
      'FM = re.compile(r"^---\\s*\\n(.*?)\\n---\\s*\\n", re.DOTALL)\n', "not-parser"),
     ("markdown 체크박스 정규식은 파서 아님", ".py",

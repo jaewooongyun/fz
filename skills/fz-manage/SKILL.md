@@ -5,7 +5,7 @@ description: >-
   예: 스킬 목록 보여줘, 건강 체크해줘, 벤치마크 돌려줘 (비사용: 개별 스킬 생성·수정 →fz-skill)
 user-invocable: true
 disable-model-invocation: true
-argument-hint: "[list|info|deps|check|benchmark|reflect-to-module|findings] [대상]"
+argument-hint: "[list|info|deps|check|benchmark|findings] [대상]"
 allowed-tools: >-
   Read, Grep, Glob, Bash, Edit, Write
 metadata:
@@ -14,7 +14,6 @@ metadata:
   intent-triggers:
     - "관리|의존성|체크|벤치마크|일괄.*평가"
     - "manage|depend|check|benchmark|batch.*eval"
-    - "메모리.*반영|교훈.*반영|reflect.*module|lessons.*module"
 ---
 
 # /fz-manage - 스킬 시스템 관리
@@ -23,7 +22,7 @@ metadata:
 
 ## 개요
 
-> 서브커맨드: list | info | deps | check | benchmark | reflect-to-module | findings (create · edit · delete 는 `/fz-skill`)
+> 서브커맨드: list | info | deps | check | benchmark | findings (create · edit · delete 는 `/fz-skill`)
 
 - fz- 스킬 인벤토리, 의존성, 건강 체크
 - 전체 스킬 일괄 품질 평가 (benchmark)
@@ -40,7 +39,6 @@ metadata:
 /fz-manage benchmark        # 전체 스킬 일괄 품질 평가
 /fz-manage benchmark --top3 # 하위 3개 스킬 개선 제안
 /fz-manage benchmark --with-trigger  # 하위 3개에 실측 트리거율 추가
-/fz-manage reflect-to-module <feedback_file>  # 메모리 → fz 모듈 자동 반영 (Lessons-to-Module)
 /fz-manage findings         # 발견 레지스트리 명령 (위생 · 기한 · 새 엔트리 · 처분 · 배출 집계 · 후보)
 ```
 
@@ -270,133 +268,6 @@ Lead가 보고에 추가할 것:
 
 ---
 
-## reflect-to-module — 메모리 교훈 → fz 모듈 자동 반영
-
-> **도구화**: 메모리 17차(Reflection Gap) 해소 — 누적된 교훈을 *수동으로* fz 모듈에 반영하는 lag 제거.
-> **Pilot 기원**: cargo-cult 방어 Pilot P3 (2026-05-06, 19차 메모리 회귀 테스트 PASS).
-> **검증 조건**: O3 (Generator ≠ Evaluator) + O9 (Cross-Model Verification) — GPT 를 켠 세션이면 GPT 외부 검증 필수(`modules/gpt-strategy.md` § 단계 실행 판정). 끈 세션 · CLI 없음이면 Step 4 를 `[GPT 미사용 — 사유]` 로 표기하고 Step 5 표의 GPT Verdict 칸에 남긴다.
-
-### 사용법
-
-```bash
-/fz-manage reflect-to-module <feedback_file_path>     # 단일 메모리 처리
-/fz-manage reflect-to-module --batch <directory>       # 여러 메모리 일괄
-/fz-manage reflect-to-module --threshold 0.65          # threshold 조정 (기본 0.70)
-/fz-manage reflect-to-module --skip-gpt              # GPT 검증 건너뛰기 (DRY-RUN, 위험)
-```
-
-### 5-Step 절차
-
-> 표기 규약: `<FZ_ROOT>` = fz-plugin 루트 (`scripts/resolve-plugin-root.sh` 로 정한다). `<MEMORY_DIR>` = 메모리 파일 디렉토리. 사용자가 본인 설치 경로로 치환.
-
-#### Step 1: Memory Parser (D+2 component)
-
-```bash
-python3 <FZ_ROOT>/skills/fz-manage/scripts/parse_memory.py <feedback_file> > parsed.json
-```
-
-산출 필드: `id`, `source_file`, `frontmatter`, `core_lesson`, `applied_location_explicit`, `applied_location_implicit`, `meta_family`, `meta_pattern`, `trigger_case`, `severity`, `signals` (compiler_gap_signal, symmetry_candidate, self_review_blind_spot, fan_out_count_estimate)
-
-#### Step 2: Relevance Scorer (D+3 component)
-
-```bash
-python3 <FZ_ROOT>/skills/fz-manage/scripts/score_relevance.py parsed.json \
-    --candidates <FZ_ROOT> --threshold 0.70 --output-json scored.json
-```
-
-알고리즘 (v2.1 calibrated):
-- Pass 1: trigger skill 식별 (direct mention + symmetry-extended)
-- Pass 2: 모듈별 5 component 점수 (trigger_match 0.55 / cascade_match 0.65 / lint_tool 0.70 / semantic 0~0.25 / symmetry_bonus 0.20)
-- threshold 0.70 필터 → selected 모듈
-
-#### Step 3: Suggestion Generator (D+4 component, LLM)
-
-`Read("<FZ_ROOT>/skills/fz-manage/prompts/generate_suggestion.md")` 템플릿 로드 후 Claude prompt:
-- 입력: parsed + scored + 각 모듈 *현재 내용* (Read 결과)
-- 출력: 모듈별 yaml diff (5 type 분류: catalog_addition / section_add+procedural_call / bidirectional_extension / perspective_addition / file_creation)
-- 자기 검증 (5 체크리스트) 통과한 제안만 출력
-
-#### Step 4: Reviewer (D+5 component, GPT 외부 검증)
-
-각 제안에 대해 — 직전에 `bash <FZ_ROOT>/scripts/gpt-choice.sh decide` 한 줄로 분기한다(`run` · `config` → `/fz-gpt` 호출 · `skip` → 부르지 않고 GPT Verdict 칸에 `[GPT 미사용 — 사유]` · `ask` → 질문 → `set` → 다시 decide):
-
-```
-이 제안이 다음 두 출처에 부합하는가?
-1. 메모리 [id] 전문 (parsed lesson + 본문)
-2. 모듈의 *현재 내용* (Read 결과)
-
-verdict: agree / disagree / partial / needs_verification
-근거: <원문 인용>
-
-추가 검증:
-- 트리밍 비저하 위반 여부 (Gate 체크리스트 · Few-shot · 절차 Step · Task Brief 포맷 · 금지 · 조건 · 예외가 빠졌는가?)
-- 원본 메모리에 없는 *추가 정당화* 추가 여부
-- 제안된 type 분류의 정확성
-```
-
-`--skip-gpt`로 건너뛰면 메모리 23차 (self-review blind spot) 재현 위험 — DRY-RUN 한정. GPT 미사용 세션의 decide `skip` 은 `--skip-gpt` 가 아니다 — 표기만 하고 Step 5 로 간다.
-
-#### Step 5: 사용자 승인 + 적용
-
-```markdown
-## 제안 요약
-
-| Module | Type | Confidence | GPT Verdict |
-|--------|------|:----------:|:-------------:|
-| skills/fz-code/SKILL.md | catalog_addition | 0.95 | agree |
-| agents/review-correctness.md | section_add+procedural_call | 0.92 | agree |
-| ... |
-```
-
-⛔ **자동 적용 금지** — 사용자 명시 승인 (각 제안별 yes/no/modify) 후만 Edit.
-
-적용 후 *grep 검증 의무*: 각 변경의 grep 패턴 0건이 아닌지 확인 (false positive 차단).
-
-### Gate (절차 강제)
-
-- [ ] Memory Parser 가 Step 1 의 산출 필드를 모두 추출?
-- [ ] Relevance Scorer threshold 명시 + ≥ 0.70 모듈 < 5개면 사용자 확인 ("threshold 낮춰서 재실행?")
-- [ ] Suggestion Generator self-check 5 체크리스트 통과?
-- [ ] GPT 외부 검증 *모든 제안*에 적용? (O3+O9 — GPT 켬일 때 · decide `skip` 이면 `[GPT 미사용 — 사유]` 표기)
-- [ ] meta_family ≥ 3 메모리 → A4 P5 후보로 분리 (개별 모듈 변경 보류)
-- [ ] 사용자 명시 승인 후만 적용?
-
-### 19차 회귀 테스트 (Pilot 검증)
-
-본 서브커맨드를 19차 메모리(`형제 import 답습 금지 교훈`) 입력 시:
-
-| 단계 | 결과 |
-|------|------|
-| Parser | Step 1 의 산출 필드 모두 추출 (id slug, meta_family 4건, signals 4건 모두 정확) |
-| Scorer trigger skills | `["fz-code", "fz-review"]` (direct + symmetry-extended) |
-| Scorer selected ≥ 0.70 | 5 modules — 스킬 둘(fz-code · fz-review) · 그 스킬의 에이전트 둘 · lint 설정 하나 |
-| Generator | 5 type 분류 정확 (Phase 1 결과와 1:1 매핑) |
-| Reviewer (GPT) | 5/5 agree (사용자 검증 시) |
-| **Pilot recall** | **100%** (Phase 1 변경 5건 모두 catch) |
-| **Pilot precision** | **100%** (false positive 0) |
-
-→ Gate 3 PASS 기준 (precision ≥ 80% AND recall = 100%)
-
-### 위험
-
-- ⛔ **Self-review blind spot 메타 재현**: Generator(Claude)가 자기 제안 self-eval하면 Pilot 자체가 cargo-cult. *반드시 GPT 외부 검증* (Step 4).
-- ⛔ **Threshold 임의**: 19차 외 메모리 적용 시 0.70이 안 맞으면 P4 확장에서 튜닝.
-- ⛔ **Score weight 임의**: calibration 19차 e2e 결과 기반. P4 확장 시 다른 메모리로 재검증 (overfit 방지).
-- ⛔ **자동 적용 금지**: 23차 재현 방지 — 사용자 Final Authority 의무.
-
-### 산출물
-
-```
-{CWD}/<작업폴더>/  (또는 사용자 티켓 폴더)
-├── parsed/          ← parse_memory.py 출력 JSON
-├── scored/          ← score_relevance.py 출력 JSON
-├── suggestions/     ← Generator yaml diff
-├── gpt-verdicts/  ← GPT 검증 결과
-└── applied/         ← 적용된 변경 + grep 검증
-```
-
----
-
 ## findings
 
 발견 레지스트리(fz-findings)를 다루는 명령을 모은다. 이 절은 명령만 가리킨다 — 형식(class · gap_type · 처분 규칙)의 정본은 레지스트리 README 다.
@@ -460,7 +331,6 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 - 의존성 그래프 및 통합 건강 체크 (fz + Agent)
 - 전체 스킬 일괄 품질 평가 (benchmark)
 - 거버넌스 프레임워크 (`modules/governance.md`)
-- 메모리 교훈 → fz 모듈 자동 반영 (`reflect-to-module`, Lessons-to-Module Pipeline)
 - 발견 레지스트리 명령 안내 (`findings` — 처분처럼 바로 쓰는 명령은 사용자 확인 뒤)
 
 **Will Not**:
@@ -468,7 +338,6 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/eject_findings.py" --dispose <works|subsumed|
 - 워크플로우 가이드 (→ `/fz`)
 - 에이전트 생성 (→ `/fz-skill new-agent`)
 - 코드 수정 (→ 각 워크플로우 스킬)
-- 자동 적용 (`reflect-to-module`도 사용자 승인 필수, GPT 외부 검증 의무)
 
 ## 에러 대응
 

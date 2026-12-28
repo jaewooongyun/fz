@@ -201,7 +201,7 @@ KEY_OK = frozenset({"ISO", "CVE", "RFC", "UTF", "SHA", "PEP", "GHSA", "ISSUE"})
 KEY_RESERVED_ONLY = frozenset({"ARCH", "CODE", "REV", "VER", "GPT", "PLAN"})
 # 트리에 이미 있는 합성 키 — 정확한 토큰만 통과한다(같은 접두의 다른 번호는 적중이다). 토큰마다 출처:
 #   ABT 둘     A/B 프로토콜의 필수 패턴(`scripts/check_ab_protocol.py`)과 그 self-test(`scripts/ab_ledger_selftest.py`)
-#   FZ 하나    티켓 접두 계약의 2글자 하한 대조(`tests/fixtures/ticket-prefix/extract/run.sh`)
+#   FZ 하나    티켓 접두 시험이 쓰던 2글자 하한 대조 값 — 커밋 이력에 남아 있다(범위 검사가 읽는다)
 #   AIME 하나  공개 수학 벤치마크 이름 — 연도가 붙는다(가이드의 논문 인용)
 #   ⛔ 토큰을 쪼개 적는다 — 이 파일도 같은 규칙 · 커밋 훅 · 감사 스캔으로 훑인다
 SYNTHETIC_KEYS = frozenset(["ABT" + "-" + n for n in ("1001", "2001")] + ["FZ" + "-" + "142", "AIME" + "-" + "2025"])
@@ -214,7 +214,7 @@ KEY_YIELD = frozenset(PLACEHOLDER_PREFIXES + ("PR",))
 # 예약 대역 — 0 으로 시작하는 3~5자리는 실제 티켓 · PR 번호와 겹칠 수 없다. 2자리면 키 꼴(숫자 3자리부터)이 보지 않아
 #   대역이 공허하고, 6자리면 fz-guard 의 작업 폴더 이름 꼴(숫자 2~5자리)이 놓친다
 RESERVED_BAND = re.compile(r"0\d{2,4}")
-# 트리에 이미 있는 합성 번호 — `mods/fz-guard/hooks/guard.py` · `modules/gates.md` · `skills/fz-manage/scripts/parse_memory.py` ·
+# 트리에 이미 있는 합성 번호 — `mods/fz-guard/hooks/guard.py` · `modules/gates.md` ·
 #   `docs/completion-gates.md` · ticket-prefix 픽스처가 쓴다. 그 파일들을 고치지 않고 통과시킨다
 RESERVED_SYNTHETIC = frozenset({"12", "123", "1234", "9999"})
 # PR 번호 · `#` 번호 — 3자리부터 본다(1~2자리는 순번 · lint 번호 인용이다). `&#` 뒤는 HTML 문자 참조라 보지 않는다.

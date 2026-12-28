@@ -190,7 +190,6 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 | 켬이면 필수 | fz-review 검증 2 `review` · 5.5 `validate` · 5.5 `verify-gates`(확정 원장이 있을 때) | 불능 판별 `availability-probe` 도 같은 decide 줄을 따른다 — `skip` 이면 probe 도 부르지 않는다. `--gpt-independent` 면 `review` 자리를 병합이 맡는다. `validate` 는 고친 제품 코드가 있을 때만이다(`mode_gate.py eyes --recheck` 0 이면 부르지 않는다 — `verify-gates` 는 그대로) |
 | 켬이면 필수 | fz-modernize Phase 3 `independent-plan`(초안과 동시 — 실패 · 거부면 Phase 4 그대로) · Phase 4 `modernize-verify` · 줄인 절차의 `micro-eval` | 자기 적용 계약의 "non-skippable" 은 켠 세션의 뜻이다 |
 | 켬이면 필수 | fz-peer-review 의 GPT 자리 — 독립 첫 패스(`peer-independent-review`) · 깊은 실행의 `peer-da` | 끈 세션의 기본 실행은 새 Claude 가 대신한다(`skills/fz-peer-review/SKILL.md` § 새 Claude 눈) |
-| 켬이면 필수 | fz-manage reflect-to-module Step 4 reviewer(`/fz-gpt`) | `--skip-gpt` 는 DRY-RUN 전용이다 — GPT 미사용 `skip` 과 다르다 |
 | 명시 플래그 | fz-review `--gpt-independent`(`independent-review`) | 플래그가 있을 때만 — 있으면 decide 를 거친다 |
 | 명시 플래그 | fz-discover `--deep` `verify` | 같다 |
 | 명시 호출 | commit · PR 전 `check` | 사용자가 부를 때만이다(`skills/fz/SKILL.md` § 3.3). 그때도 decide 를 먼저 부르고, `skip reason=off-user` 면 위 'off 세션의 한 호출' 순서다 |
