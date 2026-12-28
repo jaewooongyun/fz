@@ -34,6 +34,8 @@ import re
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 import fz_readers   # 형제 모듈 — 머리 범위 · 코드 울타리 판독
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -48,7 +50,7 @@ CATALOG_BLOCKS = {"catalog-plan": ("gpt-skills/fz-planner/SKILL.md", "gpt-skills
 CATALOG_READS = {"skills/fz-plan/SKILL.md": "templates/check-catalog-plan.md", "skills/fz-review/SKILL.md": "templates/check-catalog-review.md",
                  "skills/fz-code/SKILL.md": "templates/check-catalog-code.md"}   # Lead 가 직접 Read 한다
 SHARED = re.compile(r"<!-- shared:([\w-]+) begin -->\n(.*?)<!-- shared:\1 end -->", re.S)
-OPERATIVE = ("agents/*.md", "skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md")
+OPERATIVE = operating_docs.OPERATIVE
 TEAM_RE = re.compile(r"TeamCreate|SendMessage|-team\.md")   # 일몰된 장치를 쓰라는 실행 지시
 TEAM_OK = re.compile(r"일몰|없음|없다|부재|아니다|아님|않|미사용|불필요|독립|이력|롤백|rollback|금지|sunset|retired|대체")   # 부정 · 이력 문장은 지시가 아니다
 REF_RE = re.compile(r"(?P<term>[A-Za-z가-힣][^:|`*\n]{2,40}?)\**\s*[:：]\s*`?(?P<file>(?:modules|guides)/[\w.-]+\.md)`?\s*참조")
@@ -60,7 +62,7 @@ COUNT_HEAD = re.compile(r"^(?:#+\s+(.*)|(?:\s*[-*]\s+)?\*\*([^*\n]+)\*\*.*)$")
 COUNT_RE = re.compile(r"(?<![\d.\-~가-힣A-Za-z§/])(?<!최소 )(?<!최대 )(?<!(?<![가-힣])약 )(\d+|" + "|".join(KO_NUM) + r"(?=\s?(?:개|가지|종))|" + "|".join(k for k in KO_NUM if k != "열") + r")\s?(?:개|가지|종류?|축|렌즈|항목|원칙|층|칸)"   # '단계' 는 뺀다 — '2단계 실행' 은 개수가 아니라 순서다
                       r"(?![\d+~]|\s*(?:이상|이하|이내|내외|정도|초과|미만|\+))"
                       r"(?=(?:를|을|의|은|는|이|가|로|으로|와|과|만|도|다|이다|뿐(?:이다)?)?(?![가-힣]))")   # 단위 뒤는 조사까지다 — '2 종료' · '3개월' 은 개수가 아니다
-COUNT_DOCS = ("guides/*.md", "skills/*/references/*.md", "docs/*.md")   # 운영 문서에 더해 읽는다
+COUNT_DOCS = ("guides/*.md", "docs/*.md")   # 운영 문서에 더해 읽는다
 LIST_ITEM = re.compile(r"^(\s*)(?:[-*]|\d+[.)])\s")
 # 등록 표 한 행 — `| EXP-5.8-4 | §5.8 ④ … | 중단 |`. 절 번호 · 동그라미 번호 · 스킬 이름이 문서가 실험을 가리키는 꼴이다
 EXP_ROW = re.compile(r"^\| (EXP-[\w.-]+) \| §(\d+\.\d+)(?: ([①-⑳]))?(?: (fz-[a-z-]+))?[^|]*\| (\S+) \|", re.M)
@@ -81,7 +83,7 @@ VERSIONED = re.compile(r"(?:plan-v|step-)\d+\.md")   # 차례가 붙는 산출�
 WF_CALL = re.compile(r"Workflow\(\{ *scriptPath")   # 워크플로 호출 지시 — 이 꼴이 적힌 문서는 반환 뒤 심볼 도구 점검 줄을 함께 둔다
 SWARM_PROSE = re.compile(r"`workflows/swarm\.js` (?:를[^\n]*?부른다|조각으로 돌린다)")   # 문장 swarm 호출 — 호출 줄은 정본 절에 두고 소비 문서는 문장으로 부른다
 SWARM_POINTER = ("심볼 도구 점검", "공용 읽기 전용 swarm 절")   # 정본 절 포인터 줄 — 두 낱말이 한 줄에 있으면 반환 뒤 점검을 정본 절의 줄에 맡긴 것이다
-WIRING_DOCS = ("skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md", "guides/*.md")
+WIRING_DOCS = ("skills/*/SKILL.md", operating_docs.SKILL_REFS, operating_docs.MODULES, "guides/*.md")
 STACK_HEAD = re.compile(r"^## 스택 스킬.*$", re.M)
 STACK_WORKER, STACK_LEAD = "스택 스킬 요구 사항", "스택 스킬은 Lead 판단용"   # 소비 경로 두 낱말 — 워커 전달 · Lead 판단용
 STACK_WORKER_SKILLS = ("fz-code", "fz-discover", "fz-fix", "fz-plan", "fz-review")   # 워커에게 가는 기존 통로(Step 맥락 · 알려진 제약 · 의도 맥락)가 있는 스킬
@@ -101,7 +103,7 @@ def _files(root, globs):
 
 def lint_copies(root):
     v, groups = [], {}
-    for p in _files(root, ("agents/*.md", "skills/**/*.md", "gpt-skills/**/*.md", "modules/**/*.md")):
+    for p in _files(root, ("agents/*.md", "skills/**/*.md", "gpt-skills/**/*.md", operating_docs.MODULES)):
         for m in SHARED.finditer(_read(p)):
             groups.setdefault(m.group(1), []).append((os.path.relpath(p, root), m.group(2)))
     if not groups:
@@ -144,10 +146,10 @@ def lint_team_residue(root):
 
 
 def lint_head_declaration(root):
-    mods = _files(root, ("modules/**/*.md",))
+    mods = _files(root, (operating_docs.MODULES,))
     if not mods:
         return None, "모듈 0개"
-    every = _files(root, ("agents/*.md", "skills/**/*.md", "modules/**/*.md", "CLAUDE.md"))
+    every = _files(root, ("agents/*.md", "skills/**/*.md", operating_docs.MODULES, "CLAUDE.md"))
     texts = {p: _read(p) for p in every}
     v = []
     for p in mods:
@@ -162,7 +164,7 @@ def lint_head_declaration(root):
 
 
 def lint_module_size(root):
-    mods, skills = _files(root, ("modules/**/*.md",)), _files(root, ("skills/*/SKILL.md",))
+    mods, skills = _files(root, (operating_docs.MODULES,)), _files(root, ("skills/*/SKILL.md",))
     if not mods and not skills:
         return None, "대상 0개"
     warn = [f"{os.path.relpath(p, root)}: {len(_read(p).splitlines())}줄 > 500 — 분리 검토(경고)" for p in mods
@@ -395,7 +397,7 @@ def lint_symbol_tools_block(root):
     return v, f"심볼 도구 선언 에이전트 {len(holders)}개 · 템플릿 절 {len(tsecs)}개"
 
 
-AGENT_DOCS = ("agents/*.md", "modules/**/*.md", "guides/*.md", "docs/*.md", "skills/**/*.md", "CLAUDE.md", "README.md")
+AGENT_DOCS = ("agents/*.md", operating_docs.MODULES, "guides/*.md", "docs/*.md", "skills/**/*.md", "CLAUDE.md", "README.md")
 
 
 def lint_agent_names(root):

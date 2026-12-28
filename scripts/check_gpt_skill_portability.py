@@ -79,6 +79,10 @@ LIST_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\|)")   # 목록 항목
 # 조건 문구는 하나다. 줄 안에 두면 그 줄을, 절 제목 줄 또는 제목 바로 아래 첫 줄(`>` 줄 · 문단 — 목록 항목 · 표 행 아님)에
 # 두면 그 절 전체(같거나 높은 수준의 다음 제목 전까지)를 덮는다.
 CLAUDE_COND = "CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우"
+# 같은 조건을 여러 번 적는 문서는 한 줄로 표지의 뜻을 정하고(`> `[Swift]` 표지가 … <조건 문구>`) 자리마다 표지만 적는다.
+#   정의 줄이 있는 문서에서만 표지가 조건 문구와 같은 자리를 덮는다. 정의를 지우거나 울타리 안에 두면 표지는 그냥 글자다
+CLAUDE_MARK = "[Swift]"
+MARK_DEF_RE = re.compile(r"^>[ \t]*`\[Swift\]` 표지.*" + re.escape(CLAUDE_COND))
 # FRAMEWORK_RE 밖 스택 어휘 — 조건을 단 줄 가운데 이 어휘만 싣는 줄이 있다(영속 저장소 · 앱 생명주기 진입점 · 격리 경계).
 # 이 어휘를 보지 않으면 그 줄의 조건을 지워도 위반이 나지 않는다. GPT 모드는 쓰지 않는다. 경계는 FRAMEWORK_RE 와 같이 ASCII 다
 CLAUDE_EXTRA_RE = re.compile(r"(?<![\w@#.])(?:UserDefaults|Keychain|CoreData|AppDelegate|SceneDelegate|UIWindow)(?![\w])|\bactor isolation\b",
@@ -315,9 +319,9 @@ def run(root: pathlib.Path, wf: pathlib.Path | None = None) -> int:
     return VIOLATION if hits else OK
 
 
-def outline(lines):
-    """펜스 밖 제목 → [(줄 번호 0-기반, 수준, 제목 줄)] — 모든 수준. 펜스 규칙은 headings() 와 같다."""
-    out, fence = [], None
+def unfenced(lines):
+    """펜스 밖 줄 — (줄 번호 0-기반, 줄). 펜스 규칙은 headings() 와 같다."""
+    fence = None
     for i, l in enumerate(lines):
         m = FENCE_RE.match(l)
         if m:
@@ -327,10 +331,18 @@ def outline(lines):
             elif tok[0] == fence[0] and len(tok) >= len(fence) and l.strip() == tok:
                 fence = None
             continue
-        h = HEADING_RE.match(l)
-        if fence is None and h:
-            out.append((i, len(h.group(1)), l.rstrip()))
-    return out
+        if fence is None:
+            yield i, l
+
+
+def outline(lines):
+    """펜스 밖 제목 → [(줄 번호 0-기반, 수준, 제목 줄)] — 모든 수준."""
+    return [(i, len(h.group(1)), l.rstrip()) for i, l in unfenced(lines) for h in [HEADING_RE.match(l)] if h]
+
+
+def cover_words(lines):
+    """그 문서에서 조건으로 읽는 낱말 — 표지의 뜻을 정한 줄이 있을 때만 표지도 센다."""
+    return (CLAUDE_COND, CLAUDE_MARK) if any(MARK_DEF_RE.match(l) for _, l in unfenced(lines)) else (CLAUDE_COND,)
 
 
 # 조건 문구가 없는데도 읽는 문서 — 언어를 가리지 않는 문서라 Swift 낱말이 조건 없이 들어오면 위반이다. 문구로는 찾지 못해 이름을 적는다
@@ -341,7 +353,7 @@ def scan_claude(root: pathlib.Path, docs=None):
     """Claude 문서 모드 — (읽은 파일 수, 위반, 없는 대상 파일).
 
     GPT 전용 규칙(loader · pack-policy · section 이하)은 돌리지 않는다. 읽는 줄(계약이 건너뛰는 절 밖)마다
-    framework · author 는 CLAUDE_COND 로 덮이지 않았을 때만, ai-path · layer-chain 은 조건과 무관하게 위반이다.
+    framework · author 는 CLAUDE_COND(정의 줄이 있으면 CLAUDE_MARK 도)로 덮이지 않았을 때만, ai-path · layer-chain 은 조건과 무관하게 위반이다.
     - Parameters:
       - docs: {파일: {읽지 않는 절 제목: 사유}}. 기본값은 CLAUDE_DOCS (self-test 가 합성 계약을 넘긴다).
     """
@@ -359,6 +371,7 @@ def scan_claude(root: pathlib.Path, docs=None):
         nfiles += 1
         lines = p.read_text(encoding="utf-8").split("\n")
         heads = outline(lines)
+        says = cover_words(lines)
         for h in sorted(set(unread) - {t for _, _, t in heads}):
             hit(p, 1, "contract", f"계약이 읽지 않는다고 적은 절이 없다: {h}")
         skip, cond = set(), set()
@@ -368,7 +381,7 @@ def scan_claude(root: pathlib.Path, docs=None):
             if t in unread:
                 skip.update(range(i, nxt))
             first = next((j for j in range(i + 1, nxt) if lines[j].strip()), None)
-            if CLAUDE_COND in t or (first is not None and CLAUDE_COND in lines[first] and not LIST_RE.match(lines[first])):
+            if any(c in t for c in says) or (first is not None and any(c in lines[first] for c in says) and not LIST_RE.match(lines[first])):
                 cond.update(range(i, end))
         for i, l in enumerate(lines):
             if i in skip:
@@ -377,7 +390,7 @@ def scan_claude(root: pathlib.Path, docs=None):
                 hit(p, i + 1, "ai-path", l)
             if LAYER_RE.search(l):
                 hit(p, i + 1, "layer-chain", l)
-            if i in cond or CLAUDE_COND in l:
+            if i in cond or any(c in l for c in says):
                 continue
             if FRAMEWORK_RE.search(l) or CLAUDE_EXTRA_RE.search(l):
                 hit(p, i + 1, "framework", l)
@@ -539,12 +552,19 @@ def self_test() -> int:
         p = d / cdoc
         p.write_text(p.read_text(encoding="utf-8") + text, encoding="utf-8")
 
+    mark_def = f"\n> `[Swift]` 표지가 붙은 항목은 {CLAUDE_COND}에만 본다.\n"
+    mark_use = "\n## 표지 절\n\n일반 문장이다.\n\n- [Swift] SwiftUI View 는 @MainActor 로 격리한다\n"
+
     claude_cases = [
         ("claude-docs: 최소 문서 → 위반 0 (조건 문법 넷 · 읽지 않는 절 · GPT 전용 절이 없어도 section 위반 없음)", lambda d: None, []),
         ("claude-docs: 줄 안 조건을 지움 → framework", lambda d: edit(d, cdoc, f"({CLAUDE_COND} UserDefaults", "(UserDefaults"), ["framework"]),
         ("claude-docs: `>` 머리 줄 조건을 지움 → framework", lambda d: edit(d, cdoc, f"> 아래 항목은 {CLAUDE_COND}에만", "> 아래 항목에만"), ["framework"]),
         ("claude-docs: 제목 줄 조건을 지움 → framework", lambda d: edit(d, cdoc, f"### Tier 분류 ({CLAUDE_COND})", "### Tier 분류"), ["framework"]),
         ("claude-docs: 문단 머리 줄 조건을 지움 → framework · author", lambda d: edit(d, cdoc, f"{CLAUDE_COND}, 다음 모듈", "다음 모듈"), ["author", "framework"]),
+        ("claude-docs: 표지의 뜻을 정한 문서에서는 표지 줄이 조건 있는 줄이다 → 위반 0", lambda d: append(d, mark_def + mark_use), []),
+        ("claude-docs: 표지의 뜻을 정하지 않은 문서의 표지 → framework", lambda d: append(d, mark_use), ["framework"]),
+        ("claude-docs: 울타리 안 정의는 정의가 아니다 → framework", lambda d: append(d, f"\n## 예시 둘\n\n```\n{mark_def.strip()}\n```\n" + mark_use), ["framework"]),
+        ("claude-docs: 표지는 그 줄만 덮는다 → framework", lambda d: append(d, mark_def + mark_use + "- `@MainActor` 를 붙인다\n"), ["framework"]),
         ("claude-docs: 조건 없는 프레임워크 규칙을 새 절로 넣음 → framework", lambda d: append(d, "\n## 새 절\n\n- SwiftUI View 는 반드시 @MainActor 로 격리한다\n"), ["framework"]),
         ("claude-docs: 절 중간의 조건 문장은 뒤 줄을 덮지 않는다 → framework", lambda d: edit(d, cdoc, "- 컴포넌트 라이프사이클 기준", f"{CLAUDE_COND} 아래를 본다:\n- RIBs Interactor 라이프사이클 기준"), ["framework"]),
         ("claude-docs: 첫 줄이 조건 단 목록 항목이면 그 줄만 덮는다 → framework", lambda d: edit(d, cdoc, "- 컴포넌트 라이프사이클 기준", "- RIBs Interactor 라이프사이클 기준"), ["framework"]),
@@ -603,13 +623,14 @@ def self_test() -> int:
         for rel in CLAUDE_DOCS:
             p = d / rel
             t = p.read_text(encoding="utf-8")
-            at = t.find(CLAUDE_COND)
-            while at >= 0:
-                seen += 1
-                p.write_text(t[:at] + t[at + len(CLAUDE_COND):], encoding="utf-8")
-                if not scan_claude(d)[1]:
-                    dead.append(f"{rel}:{t.count(chr(10), 0, at) + 1}")
-                at = t.find(CLAUDE_COND, at + 1)
+            for word in cover_words(t.split("\n")):
+                at = t.find(word)
+                while at >= 0:
+                    seen += 1
+                    p.write_text(t[:at] + t[at + len(word):], encoding="utf-8")
+                    if not scan_claude(d)[1]:
+                        dead.append(f"{rel}:{t.count(chr(10), 0, at) + 1}")
+                    at = t.find(word, at + 1)
             p.write_text(t, encoding="utf-8")
         if not base and seen and not dead:
             ok(name)

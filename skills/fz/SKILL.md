@@ -24,7 +24,7 @@ metadata:
 
 ## 개요
 
-> Phase 0 (Session) → Phase 1 (Intent) → Phase 3 (Pipeline) → Phase 4 (Confirm) → Phase 5 (Execute) · 2 는 비워 둔다
+> Phase 0 (Session) → Phase 1 (Intent) → Phase 3 (Pipeline) → Phase 4 (Confirm) → Phase 5 (Execute)
 
 - **사전 정의 파이프라인**: 자주 쓰는 조합을 즉시 매칭 (빠른 경로)
 - **동적 파이프라인**: `provides`/`needs` 그래프 기반 자동 구성 (폴백)
@@ -36,7 +36,7 @@ metadata:
 
 승인 뒤 단계를 돌리는 동안의 규칙이다.
 
-### 5.1 단계 실행
+### 단계 실행
 
 ```
 각 단계:
@@ -214,7 +214,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 승인된 파이프라인을 차례대로 실행합니다. 단계 실행 · Gate 실패 처리 · Essential Context 업데이트의 규칙은 위 § 실행 중 규칙에 있다.
 
-### 5.2 깊은 실행의 실패
+### 깊은 실행의 실패
 
 깊은 실행의 호출 절차(준비 · args · 반환 처리)는 그 스킬 SKILL.md 가 갖는다. 실패하면 `modules/workflow-contract.md` 실패 복구 사다리(L1~L4 — 정본)로 간다. ⛔ 승인 없이 Lead 단독 수행으로 바꾸지 않는다(L4).
 

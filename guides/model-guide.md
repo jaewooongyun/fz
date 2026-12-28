@@ -317,7 +317,7 @@ fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-g
 | Intent context | **채택** | modules/workflow-contract.md 규약 성문화(agent 스폰 시 intentContext 3요소) + plan CTX 목적 축 |
 | **Batching nudge** (5.1) | ⛔ **비채택 — fz 추가 금지** | Claude Code가 이 문장을 **turn-scoped 시스템 메시지로 이미 주입**한다 [fz 실측 2026-09-06]. fz가 다시 넣으면 중복 주입 |
 | **Finish the whole task** (5.1) | 비채택(기존재) | `modules/execution-modes.md` § autonomous-reminder(래더로 다시 도는 동안만)가 동등 — "마지막 문단이 계획·의도·다음 단계 선언이면 해당 tool call을 실제로 실행하고, 종료는 작업 완료 또는 사용자만 줄 수 있는 입력 대기 시에만" [verified: 코드 실측 2026-09-06] |
-| **Compaction preserve** (5.1) | **미판정 (보강 후보)** | 접점은 Context reassurance 채택 행과 `skills/fz/SKILL.md` § 5.1 단계 실행 "4스텝+ 시 /compact 안내". 그 트리거는 **스텝 수 기반**이지 비용 기반이 아니므로 5.1의 "later compaction points"와 직접 충돌하지는 않는다. 4스텝+ 임계가 여전히 적정인지는 **미측정** → P1 sweep 항목 |
+| **Compaction preserve** (5.1) | **미판정 (보강 후보)** | 접점은 Context reassurance 채택 행과 `skills/fz/SKILL.md` § 단계 실행 "4스텝+ 시 /compact 안내". 그 트리거는 **스텝 수 기반**이지 비용 기반이 아니므로 5.1의 "later compaction points"와 직접 충돌하지는 않는다. 4스텝+ 임계가 여전히 적정인지는 **미측정** → P1 sweep 항목 |
 | **Keep changes to the task** (5.1) | 비채택(기존재) | No-tidying 행과 동일 근거 — `skills/fz-code/SKILL.md` 마찰 신호 표의 '관찰 보고 의무' 행("실행 금지, 범위 외 정리 금지") + `modules/code-transform-validation.md` Scope Minimality [verified: 코드 실측 2026-09-06] |
 
 ### Fable 5.2 이행 점검
@@ -344,7 +344,7 @@ fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-g
 - [ ] **`/claude-api harness-audit`** (Claude Code 2.1.335+) — 옛 모델용 하네스 코드(반복 상한 · 서브에이전트 · 컨텍스트 관리)를 찾아 diff 로 제안한다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. fz 에서는 `workflows/*.js` 가 볼 대상이다. 결과는 후보로만 쓴다.
 - [ ] Fable 세션에서 fz-review self-review 품질 재측정 → GPT cross-model 의존도 재조정 (단, 이종 blind-spot 안전망 자체는 유지 — 15차/23차). **→ 본 감사의 P1 sweep에 연결**: 짝 비교 절차는 `docs/rationale/peer-review-tiers.rationale.md` § effort 배정
 - [ ] **P1 effort sweep (신설)** — Lead 세션 effort `xhigh` ↔ `high` 짝 비교(워크플로 18콜은 Lead 값을 따른다 — arm 은 세션 레벨). 공식 근거는 §3 '이전 모델 effort 값 재사용 금지'. ⛔ 결과 전까지 하향 금지
-- [ ] **Compaction 임계 재측정 (신설)** — `skills/fz/SKILL.md` § 5.1 단계 실행 4스텝+ `/compact` 안내가 적정한지. Claude Code 가 네이티브 1M 모델에서 이미 약 367K 토큰에 자동 압축하므로(`auto` 창 400K) 두 규칙이 겹치는지부터 본다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. 5.5 에 저장한 자동 압축 창은 5.6 으로 넘어오지 않는다 [verified: https://code.claude.com/docs/en/changelog 2026-12-23]
+- [ ] **Compaction 임계 재측정 (신설)** — `skills/fz/SKILL.md` § 단계 실행 4스텝+ `/compact` 안내가 적정한지. Claude Code 가 네이티브 1M 모델에서 이미 약 367K 토큰에 자동 압축하므로(`auto` 창 400K) 두 규칙이 겹치는지부터 본다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. 5.5 에 저장한 자동 압축 창은 5.6 으로 넘어오지 않는다 [verified: https://code.claude.com/docs/en/changelog 2026-12-23]
 - [x] `/model` effort 세션 지속성 실측 — **해소** (2026-07-05 `/model` 피커 stdout 실측). ⚠️ 현행 값은 `xhigh` (2026-09-06)
 - [x] async subagent 권고 반영 — one-shot Workflow `agent()` 전환으로 대체 결정 (T2 긴장 참조).
 

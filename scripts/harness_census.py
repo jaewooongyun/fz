@@ -6,7 +6,7 @@
 **파일 탐색과 등록 정보**에서 유도하고 원장과 양방향으로 대조한다.
 
 모집단 (id 형식)
-  skill:<이름>          skills/*/SKILL.md            ref:<스킬>/<파일>   skills/*/references/*.md
+  skill:<이름>          skills/*/SKILL.md            ref:<스킬>/<파일>   skills/*/references/**/*.md
   module:<이름>         modules/**/*.md              guide:<이름>        guides/*.md
                         (하위 폴더의 모듈은 modules/ 아래 경로가 이름이다)
   agent:<이름>          agents/*.md                  workflow:<이름>     workflows/*.js
@@ -32,14 +32,17 @@ import os
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 LEDGER_SCHEMA = 1
 
 GLOBS = [   # (id 접두, glob, 이름 뽑기 — 트리 기준 상대 경로를 받는다)
     ("skill", "skills/*/SKILL.md", lambda p: os.path.basename(os.path.dirname(p))),
-    ("ref", "skills/*/references/*.md", lambda p: f"{os.path.basename(os.path.dirname(os.path.dirname(p)))}/{os.path.basename(p)}"),
-    ("module", "modules/**/*.md", lambda p: p[len("modules/"):-3]),   # 하위 폴더끼리 파일 이름이 같아도 id 가 겹치지 않는다
+    ("ref", operating_docs.SKILL_REFS, lambda p: p[len("skills/"):].replace("/references/", "/", 1)),
+    ("module", operating_docs.MODULES, lambda p: p[len("modules/"):-3]),   # 하위 폴더끼리 파일 이름이 같아도 id 가 겹치지 않는다
     ("guide", "guides/*.md", lambda p: os.path.basename(p)[:-3]),
     ("agent", "agents/*.md", lambda p: os.path.basename(p)[:-3]),
     ("workflow", "workflows/*.js", lambda p: os.path.basename(p)[:-3]),

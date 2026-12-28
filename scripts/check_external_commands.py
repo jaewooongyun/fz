@@ -34,6 +34,9 @@ import re
 import shutil
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
+
 OK, VIOLATION, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -77,7 +80,7 @@ CODE_BLOCK = re.compile(r"```(?:bash|sh|shell)\n(.*?)```", re.S)
 # ⛔ 2글자 명령도 본다(F-379). `{2,}`(3글자 이상)는 `rg`·`fd`·`ag`·`gh` 를 구조적으로 못 봤다 —
 #    AC8 의 `rg` 의존(F-224)이 이 사각으로 통과했다. 2글자 셸 키워드(`if`·`fi`·`do`)는 NOT_A_COMMAND 가 걷는다
 FIRST_TOKEN = re.compile(r"^\s*(?:\$ )?([a-z][a-z0-9_.-]{1,})\s", re.M)
-SCAN_GLOBS = ("skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md", "guides/*.md")
+SCAN_GLOBS = ("skills/*/SKILL.md", operating_docs.SKILL_REFS, operating_docs.MODULES, "guides/*.md")
 SHELL_GLOBS = ("scripts/*.sh", "skills/*/scripts/*.sh", ".githooks/*")
 FIXTURE_SHELL_GLOB = "tests/fixtures/**/*.sh"
 FIXTURE_SKIP = {"tests/fixtures/lint/empty-cd-mktemp/run.sh"}   # N14 lint 시험 자료 — mktemp 꼴을 일부러 담는다

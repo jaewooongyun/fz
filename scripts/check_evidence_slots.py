@@ -90,7 +90,7 @@ Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직�
   `## 되돌리면 실패하는 시험` 표 `| 더한 줄 | 시험 | 본 결과 |` 에 덮는 행이 있어야 한다. 더한 줄 = `파일:줄` · `파일:줄-줄`(새 파일은 이름만) ·
   뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
   `실패하지 않음` · `실패 0` 은 실패가 아니다. 같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 묻지 않는다 — 조건 낱말(`not` · `if` · `return` · `!` · `>` 류 · 목록은 COND_WORD)을
-  뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 파이썬 스크립트 안 자체 시험(`self_test` 함수 · 0열 `…CASES` · `…CELLS` 표 · `*_selftest.py`)에
+  뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 파이썬 스크립트 안 자체 시험(`self_test` 함수 · 0열 `…CASES` · `…CELLS` 표 · 이 플러그인이 자체 시험을 따로 뺀 파일)에
   더한 줄도 묻지 않는다. 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
   면제한다. 전체 시험 통과는 새 시험이 새 줄을 본다는 뜻이 아니다(F-1302). 같은 diff 로 측정 도구를 더한 파일마다, 그 파일을 적은 Step(없으면 아무
   Step)에 `메모리 검색:` 줄이 있는지도 본다(F-1242).
@@ -153,7 +153,6 @@ SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), WRITE_SCOPE)   # 계획�
 UNCOVERED_MARK = re.compile(r"^\[Serena 미덮임 (\w+(?:, \w+)*) — ([^\s\]][^\]]*)\]\s*$")   # 미덮임 표지 — 한 줄 전체(첫 줄은 상태 줄이라 걸리지 않는다)
 # 리뷰 산출물 칸(--review-artifact · F-1016 · F-1017 · F-1018) — diff 판독은 피어 리뷰와 같은 risk_scan.py(hunk 상태 · 감지 표)를 자기 위치 기준으로 싣는다
 RISK_SCAN = os.path.join(SCRIPT_DIR, "risk_scan.py")
-PLUGIN_REFS = os.path.join(SCRIPT_DIR, "..", "modules/domains/*/plugin-refs.md")   # 언어 팩마다 하나
 # 검증 5 발동(F-1017) — 파일 이름이 아니라 추가 줄의 View 준수 · body 토큰 · 검증 5 항목이 이름을 대는 상태 래퍼
 VIEW_TOKEN = re.compile(r"\b(?:struct|class|enum|extension|actor)\s+[\w.]+(?:<[^>{]*>)?\s*:[^{]*?\b\w*(?:View|ViewController|ViewModifier|Cell)\b"
                         r"|\bvar\s+body\s*:|\bfunc\s+body\s*\(|\bsome\s+View\b|@(?:State|Binding)\b")
@@ -641,20 +640,16 @@ def _risk_scan(path=None):
     return mod
 
 
-def stack_calls(docs: str = PLUGIN_REFS) -> dict:
-    """언어 팩의 감지 표 문서(글롭)에서 `## <플러그인>` 절 → 그 절 `**호출**:` 의 스킬 이름 — 감지 표의 플러그인 칸을 상태 줄의 스택 스킬 이름과 잇는다."""
-    out, cur = {}, None
-    try:
-        lines = [ln for p in sorted(glob.glob(docs)) for ln in open(p, encoding="utf-8").read().splitlines()]
-    except OSError:
-        return out
-    for ln in lines:
-        if ln.startswith("## "):
-            cur = ln[3:].strip()
-            continue
-        m = CALL_LINE.search(ln) if cur else None
-        if m:
-            out.setdefault(cur, m.group(1).lstrip("/"))
+def stack_calls() -> dict:
+    """언어 팩의 플러그인 참조 문서에서 `## <플러그인>` 절 → 그 절 `**호출**:` 의 스킬 이름 — 감지 표의 플러그인 칸을 상태 줄의 스택 스킬 이름과 잇는다."""
+    out = {}
+    for doc in _risk_scan().pack_docs():
+        cur = None
+        for ln in doc:
+            if ln.startswith("## "):
+                cur = ln[3:].strip()
+            elif cur and (m := CALL_LINE.search(ln)):
+                out.setdefault(cur, m.group(1).lstrip("/"))
     return out
 
 
@@ -853,22 +848,24 @@ def only_shrunk(line: str, gone: list) -> bool:
 
 
 # 파이썬 스크립트 안 자체 시험의 이름 — 닫힌 목록이다. `self_test_total`(남의 시험 수를 읽는 함수) · `_row_cells`(표를 읽는 함수)처럼 비슷한 이름의 제품 코드가 있어 넓히지 않는다
-SELF_TEST_FILE = re.compile(r"_selftest(?:_\w+)?\.py$")
 SELF_TEST_HEAD = re.compile(r"(?:async\s+)?def\s+_?self_?test(?:_cases|_cells)?\s*\(|(?:[A-Z]\w*_)?(?:CASES|CELLS)\s*[:=]")
 
 
-def self_test_lines(path: str, heads: list, new: dict) -> set:
+def self_test_lines(path: str, hunks: list, new: dict) -> set:
     """diff 의 새 쪽 줄 가운데 파이썬 자체 시험 안에 있는 줄 번호 — 시험을 지키는 시험은 묻지 않는다(F-1364).
 
     자리는 hunk 머리에 git 이 적은 이름에서 시작해 0열 문장을 만날 때마다 바꾼다. 이름을 모르는 자리는 시험이 아니다(묻는 쪽이 안전하다).
+    그 이름은 옛 파일의 것이지만, 새 파일에서 그 자리를 감싼 선언이 달라졌으면 달라진 선언 줄이 같은 diff 의 앞 hunk 에 있다 — 앞 hunk 가 그 이름 줄을 담았거나 같은 이름 아래였으면 앞 hunk 끝의 판정을 잇는다(시험 함수의 이름을 바꾸거나 둘로 나눈 diff).
     ⛔ 알려진 한계: 여러 줄 문자열의 0열 글도 문장으로 읽는다 — 제품 함수의 문자열 안에 `def self_test(` 가 0열로 있으면 그 hunk 의 뒤 줄을 묻지 않는다."""
     if not path.endswith(".py"):
         return set()
-    if SELF_TEST_FILE.search(path):
-        return set(new)
-    out = set()
-    for start, size, name in (re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@ ?(.*)", h).groups() for h in heads):
-        inside = bool(SELF_TEST_HEAD.match(name))
+    out, inside, was, before = set(), False, "", []
+    for h in hunks:
+        start, size, name = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@ ?(.*)", h["text"][0]).groups()
+        name = name.strip()
+        if not name or name != was and not any(x.startswith(name) for x in before):
+            inside = bool(SELF_TEST_HEAD.match(name))
+        was, before = name, h["text"][1:]
         for n in range(int(start), int(start) + int(size or 1)):
             if re.match(r"[^\s#)\]}]", new.get(n, "")):
                 inside = bool(SELF_TEST_HEAD.match(new[n]))
@@ -888,7 +885,7 @@ def added_runs(diff_text: str) -> dict:
         if not t["added"] or mode_gate.kind_of(path, rs) != "code":
             continue
         runs = []
-        for n in sorted(t["added"] - self_test_lines(path, [h["text"][0] for h in hunks if h["path"] == path], t["new"])):
+        for n in sorted(t["added"] - self_test_lines(path, [h for h in hunks if h["path"] == path], t["new"])):
             ln = t["new"][n]
             if not (runs and runs[-1][1] == n - 1):
                 runs.append([n, n, "", ""])
@@ -1869,10 +1866,17 @@ def self_test() -> int:
             open(sp, "w").write(f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -9,2 +9,{2 + len(lines)} @@ {head}\n     a = 1\n" + "".join(f"+{x}\n" for x in lines) + "     b = 2\n")
             return int(re.search(r"더한 줄 묶음 (\d+)", rt(patch=sp)[1]).group(1))
         x = "    go()"
-        got = [inside("def self_test() -> int:", x), inside("def _self_test_cases(t):", x), inside("CELLS = (", x), inside("SWEEP_CELLS: list = [", x), inside("def main():", "def selftest():", x), inside("def main():", x, path="src/a_selftest.py")]
+        got = [inside("def self_test() -> int:", x), inside("def _self_test_cases(t):", x), inside("CELLS = (", x), inside("SWEEP_CELLS: list = [", x), inside("def main():", "def selftest():", x), inside("def main():", x, path="scripts/fz_readers_selftest.py")]
         case("revert-self-test-lines-exempt", got == [0] * 6, got)
-        got = [inside("", x), inside("def self_test_total(out):", x), inside("def _row_cells(r):", x), inside("def self_test():", x, "def go():", x), inside("def self_test():", x, "X = 1"), inside("def self_test() {", x, path="src/a.swift")]
-        case("revert-self-test-lookalikes-asked", got == [1] * 6, got)
+        got = [inside("", x), inside("def self_test_total(out):", x), inside("def _row_cells(r):", x), inside("def self_test():", x, "def go():", x), inside("def self_test():", x, "X = 1"), inside("def self_test() {", x, path="src/a.swift"), inside("def main():", x, path="src/device_selftest.py")]
+        case("revert-self-test-lookalikes-asked", got == [1] * 7, got)
+
+        def two(first):   # 첫 hunk 뒤에 옛 이름을 머리에 단 둘째 hunk 가 온다
+            open(sp, "w").write("diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n" + first + "@@ -20,2 +20,3 @@ def self_test():\n     d = 1\n+    go()\n     e = 1\n")
+            return int(re.search(r"더한 줄 묶음 (\d+)", rt(patch=sp)[1]).group(1))
+        got = [two("@@ -1,3 +1,3 @@\n-def self_test():\n+def serve():\n     a = 1\n     b = 1\n"), two("@@ -5,2 +5,3 @@ def self_test():\n     a = 1\n+def serve():\n     b = 1\n"),
+               two("@@ -1,3 +1,3 @@\n def self_test():\n-    a = 1\n+    a = 2\n     b = 1\n"), two("@@ -1,2 +1,3 @@ def serve():\n     a = 1\n+    a = 2\n     b = 1\n")]
+        case("revert-self-test-renamed-or-split-asked", got == [2, 2, 0, 1], got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("되돌려도 실패하지 않음", "되돌려도 실패가 나지 않음", "실패가 보이지 않았다", "실패 수 0", "실패 안함", "실패를 재현하지 못함", "실패 0", "통과 9 · 실패: 0", "실패한 시험 없음", "0건 실패", "실패할 것으로 예상")}
         case("f1302-not-failed-is-not-proof", set(got.values()) == {VIOLATION}, got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("실패 1건", "실패 0.2초", "실패(0 != 1)", "되돌리니 실패: 0 != 1", "실패 0 ≠ 1", "실패하지 않던 시험이 실패", "10개 실패")}
@@ -1923,7 +1927,7 @@ def self_test() -> int:
         p7 = [i for i, x in enumerate(rl) if x.startswith("## Phase 7")]
         close7 = next((x for x in rl[p7[0]:] if x.startswith("2. ") and "마감 검사는 명령 하나다" in x), "") if len(p7) == 1 else ""
         case("f1017-doc-trigger-wording — fz-review 검증 5 머리 아래 첫 줄이 토큰 발동(`파일 이름 아님`) · Phase 7 2번이 `stage_close.py review` 와 그 안의 `--review-artifact` 검사",
-             first5.startswith("발동 = diff 추가 줄의") and "파일 이름 아님" in first5 and all(x in close7 for x in ('stage_close.py" review --work-dir', "--review-artifact {WORK_DIR}/review/self-review.md")), (first5[:60], close7[:60]))
+             first5.removeprefix("[Swift] ").startswith("발동 = diff 추가 줄의") and "파일 이름 아님" in first5 and all(x in close7 for x in ('stage_close.py" review --work-dir', "--review-artifact {WORK_DIR}/review/self-review.md")), (first5[:60], close7[:60]))
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         me = os.path.join(SCRIPT_DIR, "check_evidence_slots.py")
 

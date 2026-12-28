@@ -18,9 +18,13 @@ exit: 0=충족 · 1=위반 · 2=측정 실패(⛔ 통과 아님)
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 
 OK, VIOLATION, UNRUN = 0, 1, 2
 DEFAULT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -65,7 +69,7 @@ FACTS = [
         "canonical_file": "scripts/gpt_rounds.py",
         "canonical_re": r"^FAMILY_CAP = ",
         "consumer_globs": ["scripts/gpt-call.sh", "scripts/gpt_kinds.py", "scripts/gpt-kinds.json", "skills/*/SKILL.md",
-                           "skills/*/references/**/*.md", "modules/**/*.md", "guides/*.md"],
+                           operating_docs.SKILL_REFS, operating_docs.MODULES, "guides/*.md"],
         # 재복제 = 계열 상한 사전을 다시 쓰는 코드 선언 — 정본 절의 산문 표는 선언이 아니라 그 값의 문서다
         "declaration_re": r"\bFAMILY_CAP\s*=|[\"'](verify|independent|contract)[\"']\s*:\s*\d",
         "reference_re": r"gpt_rounds\.py|재검증 라운드 상한",
@@ -86,7 +90,7 @@ FACTS = [
         "name": "fz-plan 독립 플랜은 조건 없는 기본",
         "canonical_file": "skills/fz-plan/SKILL.md",
         "canonical_re": r"^### 1a\. 독립 플랜 띄우기 \(GPT 켬 — 기본\)",
-        "consumer_globs": ["modules/**/*.md", "guides/*.md", "skills/fz/SKILL.md", "skills/fz-gpt/SKILL.md"],
+        "consumer_globs": [operating_docs.MODULES, "guides/*.md", "skills/fz/SKILL.md", "skills/fz-gpt/SKILL.md"],
         "declaration_re": r"독립 (?:플랜|첫 패스)(?:은|는) (?:full|깊은 실행) ?에서",
         "reference_re": r"fz-plan 1a|기본",
         "mention_re": r"fz-plan[^|\n]{0,20}독립 플랜",
@@ -106,7 +110,7 @@ FACTS = [
         "name": "Exhaustive Impact Scan 단계 (a~g)",
         "canonical_file": "modules/plan-deep-planning.md",
         "canonical_re": r"아래 단계\(a~g\)를 수행한다",
-        "consumer_globs": ["workflows/*.js", "agents/*.md", "skills/*/SKILL.md", "skills/*/references/**/*.md", "modules/**/*.md"],
+        "consumer_globs": ["workflows/*.js", "agents/*.md", "skills/*/SKILL.md", operating_docs.SKILL_REFS, operating_docs.MODULES],
         "declaration_re": r"Impact Scan(?: 단계)?[ (]*(?:a ?[-~] ?(?!g(?![a-z]))[a-z](?![a-z])|\d+ ?단계)",
         "reference_re": r"a~g|plan-deep-planning\.md",
         "mention_re": r"Exhaustive Impact Scan",
@@ -116,7 +120,7 @@ FACTS = [
         "name": "GPT 호출 격리 방식 (허용 목록 권한 프로필)",
         "canonical_file": "modules/fz-gpt-bash-hygiene.md",
         "canonical_re": r"^### 격리 호출 \(허용 목록 권한 프로필",
-        "consumer_globs": ["modules/**/*.md", "guides/*.md", "skills/*/SKILL.md", "skills/*/references/**/*.md", "README.md", "docs/*.md"],
+        "consumer_globs": [operating_docs.MODULES, "guides/*.md", "skills/*/SKILL.md", operating_docs.SKILL_REFS, "README.md", "docs/*.md"],
         "declaration_re": r'sandbox_mode ?= ?"read-only"|(?:--sandbox[ =]|(?<![\w-])-s )read-only(?!`? ?(?:(?:를|을|는|은) (?:\S+ )?(?:붙이|쓰|넘기|주|적)지 않|금지))|\btrust_level(?: ?= ?"trusted"| 확인)|전 디스크 읽기 허용|디스크 전체(?:를 읽어| 읽기에서)',
         "reference_re": r"격리 호출|fz-gpt-bash-hygiene",
         "mention_re": r"역할별 샌드박스",
@@ -126,7 +130,7 @@ FACTS = [
         "name": "트리밍 예외 셋 (보충 3a)",
         "canonical_file": "guides/prompt-optimization.md",
         "canonical_re": r"^\*\*예외 셋 — 왼쪽 칸이라도 줄일 수 있다\*\*",
-        "consumer_globs": ["skills/**/*.md", "modules/**/*.md", "guides/*.md"],
+        "consumer_globs": ["skills/**/*.md", operating_docs.MODULES, "guides/*.md"],
         "declaration_re": r"예외 셋 — 왼쪽 칸|검사가 강제하게 된 규칙의 산문|표본이 쌓인 뒤에도 열림이 0",
         "reference_re": r"보충 3a",
         "mention_re": r"예외 셋",

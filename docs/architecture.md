@@ -13,7 +13,7 @@ fz-plugin/
 ├── guides/          9개 — prompt-optimization, skill-authoring, harness-engineering, agent-team-guide, skill-testing, model-guide, model-migration, llm-references ...
 ├── gpt-skills/    6개 — GPT 네이티브 스킬 + Authority 인용 + Memory Lesson inline (fz-reviewer, fz-architect, fz-guardian, fz-challenger, fz-drift, fz-planner)
 ├── schemas/         7개 — JSON 스키마 (GPT 응답) + tool-inventory.json
-├── scripts/         122개 — gate_check(완료 판정기) · gate_stop_hook(종료 차단) · fz_readers(공용 판독기) · lint 3 · gpt-exec · health-check ...
+├── scripts/         123개 — gate_check(완료 판정기) · gate_stop_hook(종료 차단) · fz_readers(공용 판독기) · lint 3 · gpt-exec · health-check ...
 ├── tests/           fixtures/gates/ — 판정기 회귀 380케이스 (21범주, 기대 exit·산출물·시간·stdout·stderr)
 │                    fixtures/*/*/run.sh · fixtures/doc-freshness/run.sh 회귀 오라클(health-check 가 자동 실행) · lib/ 가짜 워크플로 런타임 ·
 │                    workflows/ 완주·실패 주입 · ab/ A/B 원장 통합 · docs/ 문서 계약
@@ -43,7 +43,6 @@ fz-plugin/
     ↓
 Phase 0  Session Bootstrap ─── 인덱스, PRJ 폴더
 Phase 1  Intent Analysis ───── 키워드 → intent-registry 대조
-Phase 2  (비워 둔다)
 Phase 3  Pipeline ───────────── 사전 정의 파이프라인 매칭 + 검증 게이트
 Phase 4  User Confirmation ─── 시각화 → 승인
 Phase 5  Execute ────────────── 스킬 체인 실행 + Gate 검증

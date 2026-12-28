@@ -22,6 +22,9 @@ import re
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 RETIRED = {   # 명령 → 대체 경로
@@ -30,7 +33,7 @@ RETIRED = {   # 명령 → 대체 경로
     "BATCH": "없음 — /fz 는 단계를 차례대로 한다. 작업이 크면 Step 을 나눈다",
     "--loop": "modules/execution-modes.md 게이트 반복 — 옵션 없이 래더 한도까지 돈다",
 }
-GLOBS = ("skills/**/*.md", "modules/**/*.md", "guides/*.md", "agents/*.md", "gpt-skills/**/*.md", "templates/**/*",
+GLOBS = ("skills/**/*.md", operating_docs.MODULES, "guides/*.md", "agents/*.md", "gpt-skills/**/*.md", "templates/**/*",
          "CLAUDE.md", "README.md")
 PATTERN = re.compile("|".join(r"(?<![\w/-])" + re.escape(c) + r"(?![\w-])" for c in RETIRED), re.ASCII)
 

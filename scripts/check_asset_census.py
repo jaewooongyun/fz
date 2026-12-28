@@ -27,12 +27,15 @@ import os
 import pathlib
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
+
 OK, VIOLATION, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # 모집단 — 「참조돼야 비로소 작동하는」 자산만. 진입점(SKILL.md·CLAUDE.md)은 제외한다.
-POPULATION = ("modules/**/*.md", "agents/*.md", "workflows/*.js", "templates/*.md")
+POPULATION = (operating_docs.MODULES, "agents/*.md", "workflows/*.js", "templates/*.md")
 # 참조를 찾을 곳
 SEARCH = ("*.md", "*.js", "*.py", "*.sh", "*.json")
 # ⛔ 자기 자신·사료는 참조 근거로 세지 않는다 — 사료가 사료를 가리키면 둘 다 고아인데 살아 보인다

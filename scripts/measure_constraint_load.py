@@ -175,7 +175,7 @@ CONDITIONAL_PAT = re.compile(
     r"(Level\s*3"                                  # "본문: modules/x.md 참조 (Level 3)"
     r"|해당\s*시|가용\s*시|발동\s*시|필요\s*시|실패\s*시|미가용"
     r"|없으면|있으면|시에만|경우에만|조건부|\(선택\)"
-    r"|\d\+\s*스텝|TEAM\s*시|팀\s*모드|Swift/iOS|계획\s*시"
+    r"|\d\+\s*스텝|TEAM\s*시|팀\s*모드|Swift/iOS|\[Swift\]|계획\s*시"
     r"|폴백|fallback)",
     re.IGNORECASE,
 )
@@ -518,6 +518,9 @@ def self_test() -> int:
         (root / "modules" / "sub" / "c.md").write_text("c " * 300, encoding="utf-8")
         (root / "skills" / "y" / "SKILL.md").write_text("# y\n\n## 절차\n\n1. `Read(modules/sub/c.md)` 로드\n", encoding="utf-8")
         got = measure(root)[1]["y"]["uncond_tokens"]
+        (root / "skills" / "y" / "SKILL.md").write_text("# y\n\n## 절차\n\n1. [Swift] `Read(modules/sub/c.md)` 로드\n", encoding="utf-8")
+        mark = measure(root)[1]["y"]
+        case("swift-mark-is-a-condition — `[Swift]` 표지가 붙은 줄의 참조는 조건 있는 쪽에 센다", (mark["uncond_tokens"], mark["cond_tokens"]) == (0, est_tokens("c " * 300)), mark)
         case("subdir-module-counted — 하위 폴더 모듈을 조건 없이 가리키는 스킬의 읽는 양에 그 문서 몫이 든다", got == est_tokens("c " * 300), got)
     print(f"self-test {sum(results)}/{len(results)} passed (measure_constraint_load)")
     return 0 if all(results) else 1
