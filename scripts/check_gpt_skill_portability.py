@@ -333,6 +333,10 @@ def outline(lines):
     return out
 
 
+# 조건 문구가 없는데도 읽는 문서 — 언어를 가리지 않는 문서라 Swift 낱말이 조건 없이 들어오면 위반이다. 문구로는 찾지 못해 이름을 적는다
+CLAUDE_BARE = ("agents/plan-structure.md", "skills/fz-plan/SKILL.md")
+
+
 def scan_claude(root: pathlib.Path, docs=None):
     """Claude 문서 모드 — (읽은 파일 수, 위반, 없는 대상 파일).
 
@@ -615,6 +619,16 @@ def self_test() -> int:
         fails.append(f"{name}: 예외 {type(e).__name__}: {e}")
     finally:
         shutil.rmtree(d)
+    # 대상 목록(CLAUDE_DOCS) 자체 — 한 행이 빠지면 그 문서의 Swift 줄을 아무도 보지 않는데 위의 칸들은 남은 행만 돌아 통과한다
+    name = "claude-docs: 조건 문구를 실은 문서와 문구 없이 읽는 문서가 모두 목록에 있다"
+    root = HERE.parent
+    said = {p.relative_to(root).as_posix() for d_ in ("agents", "skills") for p in (root / d_).rglob("*.md") if CLAUDE_COND in p.read_text(encoding="utf-8")}
+    lost = sorted((said | set(CLAUDE_BARE)) - set(CLAUDE_DOCS))
+    extra = sorted(set(CLAUDE_DOCS) - said - set(CLAUDE_BARE))
+    if said and not lost and not extra:
+        ok(name)
+    else:
+        fails.append(f"{name}: 문구를 실은 문서 {len(said)} · 목록에 없음 {lost} · 까닭 없이 있음 {extra}")
     # 제목 표지 뒤 문자 격자 — 파이썬이 공백으로 보는 문자 전부(실행 중 계산 — 파이썬 판마다 다르다) × 표지 길이 1~7 × 조건 자리 × 앞 맥락.
     #   오라클은 변형 관계다: 유니코드 공백 문서는 그 문자를 'x' 로 바꾼 문서와, 탭 문서는 공백 문서와 판정이 같아야 한다.
     #   앞 맥락마다 공백 문서와 'x' 문서의 판정이 갈리는 칸이 있어야 한다 — 없으면 관계가 헛돈다.

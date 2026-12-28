@@ -1402,6 +1402,10 @@ def self_test():
         da = ["--out", os.path.join(t, "da.json"), "--prompt-file", pf]
         expect("f907-peer-da-rules-ancestor-refused", lambda: resolve("peer-da", ["--cd", rt] + da, env, cwd, reg=reg),
                ("usage", lambda m: os.path.join(rp, "CLAUDE.md") in m and "F-907" in m))
+        deep = os.path.join(rp, "a", "b", "c", "d", "tree"); os.makedirs(deep)
+        for up in ("a", "a/b", "a/b/c", "a/b/c/d"):
+            open(os.path.join(rp, up, "CLAUDE.md"), "w").write("x\n")
+        expect("f907-over-four-rule-files-count", lambda: resolve("peer-da", ["--cd", deep] + da, env, cwd, reg=reg), ("usage", lambda m: re.search(r" \(\+[1-9]\d* more\)\)", m)))
         own = os.path.join(t, "own-rules-tree"); os.makedirs(own); open(os.path.join(own, "CLAUDE.md"), "w").write("x\n")
         expect("f907-peer-da-own-rules-ok", lambda: resolve("peer-da", ["--cd", own] + da, env, cwd, reg=reg), ("ok", lambda p: p["argv"][2] == own))
         expect("f907-unguarded-kind-unchanged", lambda: resolve("adversarial", ["--cd", rt] + da, env, cwd, reg=reg), ("ok",))

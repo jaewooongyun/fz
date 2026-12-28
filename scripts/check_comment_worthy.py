@@ -1562,6 +1562,16 @@ def self_test() -> int:
         case("absent-idents-over-five-count", six[0] == VIOLATION and any("goneHelper5 …외 1건 가 head/" in b for b in six[1]), six)
         case("f063-unchanged-file-helper-ok — 바뀌지 않은 파일의 도우미는 대상 sha 트리에서 찾는다",
              run(at(mi(suggestion="`sharedHelper()` 를 재사용한다")), trees=heads)[0] == OK)
+        # 목록을 줄여 적는 자리마다 뺀 수가 남는다 — 앞부분만 보이면 고칠 사람이 나머지를 모른다(F-1383)
+        void = pathlib.Path(tempfile.mkdtemp(prefix="ccw-void-", dir=t))
+        said, nums = [], [str(n) for n in range(41, 47)]
+        said += value_warns({"id": "1", "comment": " ".join(f"{n}pt" for n in nums)}, void)
+        said += value_warns({"id": "1", "comment": " ".join(f"{n}pt" for n in nums), "valueSources": [{"token": n, "kind": "measured", "file": "none.log"} for n in nums]}, void)
+        doc_rule_gap({"id": "1", "suggestion": "주석 문구를 바꾼다"}, {"docRule": {"rule": "r", "reason": "s", "stillValid": "src/A.swift:1 src/B.swift:1 src/C.swift:1 src/D.swift:1"}}, void, SHA, said)
+        said += run(mi(suggestion=" ".join(f"`goneHelper{n}()`" for n in range(1, 6))), trees=head)[2]
+        said += run(mi(comment="근거는 " + " · ".join(f"`src/N{n}.swift:3`" for n in range(1, 6)) + " 입니다. 확인 부탁드립니다."), trees=head)[2]
+        want = ("44 …외 2건 의 출처 칸", "44(none.log) …외 2건 가 적은", "…외 2건 를 head/ · 대상", "goneHelper3 …외 2건 를 스냅샷", "…외 2건 를 head/ 원문")
+        case("shortened-lists-say-how-many-left", all(any(w_ in x for x in said) for w_ in want), said)
         nr = run(mi(suggestion="`sharedHelper()` 를 재사용한다"), trees=head)
         case("f063-no-repo-unverified-not-violation — 저장소를 못 쓰면 위반이 아니라 미검증(경고로 드러낸다)",
              nr[0] == OK and "symbol_check" in nr[3] and any("미검증" in w for w in nr[2]), nr)
