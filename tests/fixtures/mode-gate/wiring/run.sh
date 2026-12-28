@@ -183,8 +183,8 @@ def cell_peer_tier():
             raise Fail(f"{rel} § 깊이 선택 에 크기로 정하는 판정이 남았다: /{pat}/")
 
 
-# Workflow 를 부르는 곳 — 준비 사이트(tests/fixtures/workflow-prep/copy-cmp --cells sites · guides 1 = swarm 정본 사이트)
-EFFORT_SITES = [*DEEP, "skills/fz-pr-digest/SKILL.md", "guides/skill-authoring.md"]
+# Workflow 를 부르는 곳 — 준비 사이트(tests/fixtures/workflow-prep/copy-cmp --cells sites · workflow-contract = swarm 정본 사이트)
+EFFORT_SITES = [*DEEP, "skills/fz-pr-digest/SKILL.md", "modules/workflow-contract.md"]
 EFFORT_RE = re.compile(r"`?effort`?[^\n]*(lead-effort|mode_gate\.py)")
 
 
@@ -195,7 +195,7 @@ def cell_effort_args():
 
 
 def cell_effort_docs():
-    for rel in ("guides/skill-authoring.md", "guides/model-guide.md", "modules/peer-review-tiers.md", "modules/native-agents.md"):
+    for rel in ("modules/workflow-contract.md", "guides/model-guide.md", "modules/peer-review-tiers.md", "modules/native-agents.md"):
         need(read(rel), ["Lead 세션 effort"], rel)
     absent("CLAUDE.md", ["워크플로 콜 명시 `xhigh` 유지"])
 

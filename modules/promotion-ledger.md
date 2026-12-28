@@ -644,7 +644,7 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 
 | 삭제한 사료 | 평탄화 구현 |
 |---|---|
-| `docs/history/team-core.md` | (공통 프로토콜 — `guides/skill-authoring.md` §12 Workflow 규약) |
+| `docs/history/team-core.md` | (공통 프로토콜 — `modules/workflow-contract.md` Workflow 규약) |
 | `docs/history/patterns/collaborative.md` | `plan-collaborative`(2026-12-24 삭제) |
 | `docs/history/patterns/pair-programming.md` | `code-pair`(2026-12-24 삭제) |
 | `docs/history/patterns/cross-verify.md` | `workflows/search-cross-verify.js` |

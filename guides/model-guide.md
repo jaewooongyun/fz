@@ -314,7 +314,7 @@ fz 의 워커 기본 모델(만드는 일은 Lead 가 한다 — `modules/mode-g
 | Memory bootstrap | 비채택 | L1 topic file 회상 체계 기존재(메모리는 Claude Code 가 세션 시작 때 싣는다) |
 | Autonomous reminder | **채택** | execution-modes 게이트 반복 한정 배선 — 자율 반복 실행 프레이밍(상시 주입 아님) |
 | Context reassurance | **채택** | fz SKILL `/compact` 안내 문구를 "충분한 컨텍스트 잔량" 프레이밍으로 재구성 반영 — 조기 압축·종료 방어 |
-| Intent context | **채택** | skill-authoring §12 규약 성문화(agent 스폰 시 intentContext 3요소) + plan CTX 목적 축 |
+| Intent context | **채택** | modules/workflow-contract.md 규약 성문화(agent 스폰 시 intentContext 3요소) + plan CTX 목적 축 |
 | **Batching nudge** (5.1) | ⛔ **비채택 — fz 추가 금지** | Claude Code가 이 문장을 **turn-scoped 시스템 메시지로 이미 주입**한다 [fz 실측 2026-09-06]. fz가 다시 넣으면 중복 주입 |
 | **Finish the whole task** (5.1) | 비채택(기존재) | `modules/execution-modes.md` § autonomous-reminder(래더로 다시 도는 동안만)가 동등 — "마지막 문단이 계획·의도·다음 단계 선언이면 해당 tool call을 실제로 실행하고, 종료는 작업 완료 또는 사용자만 줄 수 있는 입력 대기 시에만" [verified: 코드 실측 2026-09-06] |
 | **Compaction preserve** (5.1) | **미판정 (보강 후보)** | 접점은 Context reassurance 채택 행과 `skills/fz/SKILL.md` § 5.1 단계 실행 "4스텝+ 시 /compact 안내". 그 트리거는 **스텝 수 기반**이지 비용 기반이 아니므로 5.1의 "later compaction points"와 직접 충돌하지는 않는다. 4스텝+ 임계가 여전히 적정인지는 **미측정** → P1 sweep 항목 |

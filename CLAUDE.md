@@ -60,7 +60,7 @@ bash scripts/setup-hooks.sh
 > ⛔ **형식 고정**: `` - `dir/` — 설명 (N개) `` — #N2는 백틱 경로 뒤의 `(N개` 를 찾는다. 형식이 다르면 **그 카테고리가 조용히 검사에서 빠진다** (2026-08-09 감사 ISSUE-002: `agents/`는 괄호 없어 미검사, `workflows/`는 선언 자체가 없었다).
 - `skills/` — fz 스킬 SKILL.md (20개)
 - `agents/` — fz 에이전트 (8개)
-- `modules/` — 공유 모듈 (49개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다. 스킬 · 가이드를 경로로 가리키지 않는다(정본: `docs/architecture.md` 의 층 절)
+- `modules/` — 공유 모듈 (50개). ⛔ **실행 절차만** 둔다 — 사료를 실행 절차와 같은 자리에 두면 읽는 사람이 절차로 오독한다. 스킬 · 가이드를 경로로 가리키지 않는다(정본: `docs/architecture.md` 의 층 절)
 - `guides/` — 가이드 문서 (9개)
 - `workflows/` — 결정적 멀티에이전트 스크립트 (4개)
 - `templates/` — 스킬/에이전트/모듈/CLAUDE.md 템플릿
@@ -89,4 +89,4 @@ bash scripts/setup-hooks.sh
 
 ⛔ **`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`을 설정하지 말 것.** 멀티에이전트 실행은 `workflows/*.js` Workflow 이고 이 플래그를 요구하지 않는다.
 
-- 정본: `modules/mode-gate.md`(만드는 쪽과 보는 쪽) · `guides/skill-authoring.md` §12 (Workflow 규약 + 실패 복구 사다리 L1~L4)
+- 정본: `modules/mode-gate.md`(만드는 쪽과 보는 쪽) · `modules/workflow-contract.md` (Workflow 규약 + 실패 복구 사다리 L1~L4)

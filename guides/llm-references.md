@@ -215,7 +215,7 @@ fz는 항상 현행 모델만 타깃한다 — 상단 SSOT 의 두 역할(Lead *
 | **clean-architecture** | (외부 LLM 출처 없음 — Robert C. Martin 원전 교리) |
 | prompt-optimization | §5(구버전) · §4(anti-패턴) · P2·P3 |
 | agent-team-guide | MAST(2503.13657) · 2604.02460 · O4 · O6 · O10 · O12 · O18 · O21 · O22 · §1.2 pricing |
-| skill-authoring | O5 · O4 · O3 · **O12(§12 Workflow 규약) · O14(`fz:` 네임스페이스)** |
+| skill-authoring | O5 · O4 · O3 · **O12(Workflow 규약 — 지금은 `modules/workflow-contract.md`) · O14(`fz:` 네임스페이스)** |
 | skill-testing | §4-2(verifier) · O2·O6 · **O11·O15·O16(effort 우선순위 arm 검증)** |
 | **model-guide** | **O11**(모델 별칭·치환) · O9 · O21 · O22 · O23 |
 | **governance / execution-modes** | **O12**(워크플로 캡·권한 모드 규칙) · **O13**(worktree 격리) · **O17**(`/batch`·`/simplify` 실체) |

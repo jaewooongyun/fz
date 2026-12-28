@@ -2,7 +2,7 @@
 # lint:no-root-anchor — 루트를 `--root` 인자로 받는다(기본값은 이 파일 기준 부모, 아래 상수).
 """Workflow 실패 처방 표의 계약 검사 (C2 / N9-a·N9-b).
 
-정본은 `guides/skill-authoring.md` § 실패 복구 사다리의 **판별 표**다. 그 표가 상태마다
+정본은 `modules/workflow-contract.md` § 실패 복구 사다리의 **판별 표**다. 그 표가 상태마다
 고유 행을 갖고, 각 행에 *판별 근거* 와 *처방* 이 있고, **승인 없는 SOLO 전환이 0** 인지 본다.
 
 ⛔ 왜 기계로 재는가: 이 표는 *"스폰 실패를 SOLO 폴백으로 직행시켰는데 사다리에는 그 상태가
@@ -38,9 +38,9 @@ class ContentError(ValueError):
 
 DEFAULT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-GUIDE = "guides/skill-authoring.md"
+CONTRACT_DOC = "modules/workflow-contract.md"
 CONSUMER = "skills/fz/SKILL.md"
-SECTION = re.compile(r"^###\s*⛔?\s*실패 복구 사다리", re.M)
+SECTION = re.compile(r"^##\s*⛔?\s*실패 복구 사다리", re.M)
 
 # 상태는 **표기가 아니라 의미**로 찾는다 — 제목 문구가 조금 바뀌어도 걸리게 별칭을 둔다.
 STATES = {
@@ -64,8 +64,11 @@ def read(root: pathlib.Path, rel: str) -> str:
     return q.read_text(encoding="utf-8", errors="replace")
 
 
+SECTION_END = re.compile(r"^#{1,2}\s", re.M)   # 판별 표는 `###` 소제목 아래에 있다 — 기본 경계(`###` 까지)로 자르면 표 앞에서 끝난다
+
+
 def section_of(text: str) -> str:
-    sec = md_section.section(text, SECTION)
+    sec = md_section.section(text, SECTION, SECTION_END)
     if sec is None:
         raise ValueError("§ 실패 복구 사다리 절을 찾지 못했다")
     return sec
@@ -108,8 +111,8 @@ def table_rows(sec: str) -> list:
 
 
 def audit(root: pathlib.Path) -> dict:
-    guide = read(root, GUIDE)
-    sec = section_of(guide)
+    doc = read(root, CONTRACT_DOC)
+    sec = section_of(doc)
     try:
         rows = table_rows(sec)
     except ContentError as e:
@@ -184,7 +187,7 @@ def self_test() -> int:
     import shutil
     import tempfile
     passed, fails = 0, []
-    real = read(DEFAULT_ROOT, GUIDE)
+    real = read(DEFAULT_ROOT, CONTRACT_DOC)
     cons = read(DEFAULT_ROOT, CONSUMER)
     listing = bool(os.environ.get("FZ_SELFTEST_LIST"))
 
@@ -204,11 +207,11 @@ def self_test() -> int:
             j += 1
         return "".join(ls[:j] + ["\n"] + ls[i:j] + ls[j:])
 
-    def case(name, guide_text, cons_text, want_violation: bool, needle=None):
+    def case(name, doc_text, cons_text, want_violation: bool, needle=None):
         d = pathlib.Path(tempfile.mkdtemp(prefix="fz-ft-"))
         try:
-            (d / "guides").mkdir(); (d / "skills" / "fz").mkdir(parents=True)
-            (d / GUIDE).write_text(guide_text, encoding="utf-8")
+            (d / CONTRACT_DOC).parent.mkdir(); (d / "skills" / "fz").mkdir(parents=True)
+            (d / CONTRACT_DOC).write_text(doc_text, encoding="utf-8")
             (d / CONSUMER).write_text(cons_text, encoding="utf-8")
             try:
                 r = audit(d)
@@ -258,12 +261,12 @@ def self_test() -> int:
     # ⑤ 소비자가 판별 표를 참조하지 않는 SOLO 언급 → ④ 발화
     case("consumer-unqualified", real, cons + "\n- 실패하면 SOLO 폴백으로 간다\n", True, "④")
     # ⑥ ⛔ 절이 없으면 **미판정** — 위반 0건으로 인쇄하지 않는다
-    case("section-missing", "# guide\n\n본문만 있다\n", cons, True, "UNRUN:절을 찾지 못했다")
+    case("section-missing", "# doc\n\n본문만 있다\n", cons, True, "UNRUN:절을 찾지 못했다")
     # ⑦ ⛔ 절은 있는데 **판별 표만** 없다 — ⑥ 과 다른 가드다.
     #    ⑥ 은 `section_of` 가 잡고 이것은 `table_rows` 가 잡는다. 픽스처를 나누지 않으면
     #    한쪽을 지워도 다른 쪽이 같은 예외를 내서 통과한다(실측: 어블레이션 5 가 6/6 이었다).
     case("table-missing",
-         "# guide\n\n### ⛔ 실패 복구 사다리\n\n| 단계 | 조건 | 행동 |\n|---|---|---|\n| L1 | x | y |\n\n승인\n",
+         "# doc\n\n## ⛔ 실패 복구 사다리\n\n| 단계 | 조건 | 행동 |\n|---|---|---|\n| L1 | x | y |\n\n승인\n",
          cons, True, "UNRUN:판별 표를 찾지 못했다")
     # ⑧ ⛔ 판별 표가 **둘** — 문서를 읽었고 절도 찾았다. 내용 이상이므로 위반이다(F-396).
     #    옛 동작은 이것을 UNRUN 으로 냈다 — 판정 불가로 읽혀 고칠 대상이 가려진다.

@@ -141,7 +141,7 @@ case("start-command", p)
 # compact-window
 p = []
 body = skill[skill.index("\n---\n", 4) + 5:]
-for h in ("### 5.1 ", "### Gate 실패 처리", "### Essential Context 업데이트"):
+for h in ("### 단계 실행", "### Gate 실패 처리", "### Essential Context 업데이트"):
     m = re.search(rf"^{re.escape(h)}.*?(?=^(?:#{{1,3}} |---$)|\Z)", body, re.M | re.S)
     if not m or m.end() > 5000:
         p.append(f"'{h.strip()}' ends at {m.end() if m else 'nowhere'} of the fz SKILL body (limit 5000)")

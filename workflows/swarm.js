@@ -7,8 +7,8 @@
 //   ⛔ SHA 는 브리프가 **주는 입력**이고 워커는 그것을 **기록**한다 — 워커가 커밋하거나 git 을 돌리지 않는다.
 //      fz 워커에는 Bash · Edit · Write 가 없다(agents/*.md tools). Lead 가 그 SHA 의 고정 트리를 준비하고 워커는 그 아래를 읽기만 한다.
 //
-// [API 계약 — guides/skill-authoring.md §12 표준 패턴 3종 + 산출물·거버넌스 계약]
-//   호출(Lead): 정본 절차는 guides/skill-authoring.md §12 「공용 읽기 전용 swarm」 절 한 곳이다 — 0단계 준비(cp → cmp -s) →
+// [API 계약 — modules/workflow-contract.md 표준 패턴 3종 + 산출물·거버넌스 계약]
+//   호출(Lead): 정본 절차는 modules/workflow-contract.md 「공용 읽기 전용 swarm」 절 한 곳이다 — 0단계 준비(cp → cmp -s) →
 //     고정 트리(git archive <sha> 를 {WORK_DIR} 아래에 푼다) → 복사본 호출. 그 준비 줄은 tests/fixtures/workflow-prep/copy-cmp --cells sites 가 돌린다.
 //     Workflow({ scriptPath: '{WORK_DIR}/swarm.js', args: { fragments, tree, maxFragments?, maxAgents?, concurrency?, agentType?, effort? } })
 //   ⛔ 순서: 주 Workflow(peer-review 등)가 반환한 뒤에 부른다 — opus 동시 ≤3 은 세션 전역이고(정본 guides/model-guide.md §5)
@@ -27,14 +27,14 @@
 //     BLOCKED reason — budget(상한 · 잔여 예산으로 돌리지 않음) · no-sha-method(재스폰 뒤에도 sha/method 미기록) · worker-null(재스폰 뒤에도 null) ·
 //       bad-status(재스폰 뒤에도 status 가 셋 밖) · worker-blocked(워커가 sha/method 를 기록하고 BLOCKED 를 냈다 — 고정 트리로 판정 불가)
 //     metrics — agentCalls(실제 호출 수) · nullCount(잔존 null — D6, 아래 spawn 주석) · respawns · dropped · blockedBudget · fragmentsCompleted
-//     또는 { mode:'fallback', reason, metrics } → Lead 는 실패 복구 사다리(guides/skill-authoring.md §12 L1~L4) — ⛔ 즉시 SOLO 아님.
+//     또는 { mode:'fallback', reason, metrics } → Lead 는 실패 복구 사다리(modules/workflow-contract.md L1~L4) — ⛔ 즉시 SOLO 아님.
 //       인자 오류는 스폰 전(콜 0)이다. 워커가 하나도 답하지 않으면(전부 null) table 을 함께 싣는다.
 //
 // [설계]
 //   1차 첫 시도 — 돌릴 조각을 concurrency(≤3) 묶음으로 순차 실행한다(묶음 안만 병렬) → 이 워크플로의 동시 opus 는 언제나 ≤3.
 //   판정(코드 — 프롬프트 지시가 아니다): 결과의 sha ≠ 브리프 sha(앞뒤 공백 · 대소문자 무시) 이거나 method 가 비면 버리고(dropped)
 //     그 조각을 **한 번만** 재스폰한다. null 워커 · status 가 셋 밖인 결과도 한 번. 2차 재스폰도 같은 묶음 규칙이고, 두 번째도 빠지면 BLOCKED 다.
-//   budget 가드(코드 — §12 거버넌스 · 선례 discover-adversarial.js runDeep): 1차 · 2차의 **매 묶음 앞**과 묶음 안 **콜마다** 남은 자리를 잰다 —
+//   budget 가드(코드 — workflow-contract 거버넌스 · 선례 discover-adversarial.js runDeep): 1차 · 2차의 **매 묶음 앞**과 묶음 안 **콜마다** 남은 자리를 잰다 —
 //     agentCalls >= maxAgents 이거나 budget.total && budget.remaining() < budget.total * BUDGET_RESERVE 이면 스폰을 멈추고
 //     끝나지 않은 조각을 전부 BLOCKED 'budget' 으로 둔다. 묶음 크기도 min(concurrency, maxAgents − agentCalls) 라 상한을 넘지 않는다.
 //     BUDGET_RESERVE = 0.2 — 잔여 20% 는 swarm 반환 뒤 Lead 통합 몫이다(discover-adversarial --deep 의 20% 하한과 같은 값).
@@ -100,7 +100,7 @@ const OVERRIDE =
   '보고하는 모든 주장은 이 세션의 도구 결과 또는 프롬프트가 제공한 입력 데이터를 근거로 지목할 수 있어야 한다. [verified:] 태그는 해당 출력/입력을 확인한 경우에만. 외부 모델 판정 인용 시 원문 그대로 + [외부: name] 태그 — 재포장·재수치화 금지. 실행 제안 금지: git 상태변경(commit/push 등)·raw GPT CLI 호출은 직접 명령으로 제안하지 말고 사용자/스킬 경유로만 안내한다. ' +
   '최종 텍스트가 반환값. 멀티턴 없음 — 1-shot raw data. ⛔ advisor 도 호출하지 않는다(스톨 시 런타임이 6회 반복해 시간을 태우고, 비용이 워크플로 계측 밖으로 샌다). 출력은 schema 준수 JSON.'
 
-// ── args 방어 파싱 + fail-fast (§12 표준 패턴 2) ──
+// ── args 방어 파싱 + fail-fast (workflow-contract 표준 패턴 2) ──
 const input = (() => {
   if (args && typeof args === 'object') return args
   if (typeof args === 'string') { try { return JSON.parse(args) } catch (e) { return null } }
@@ -209,7 +209,7 @@ function workerPrompt(f, retryWhy) {
     `[목표] 브리프의 질문을 [고정 트리] 아래 파일만 읽어 판정한다 — PASS(문제 없음) · ISSUES(findings 마다 고정 트리 인용) · BLOCKED(고정 트리로 판정할 수 없음 — evidence 에 이유). 파일을 만들거나 고치지 않는다.`
 }
 
-// 남은 자리 — 상한과 잔여 예산을 함께 잰다(§12 거버넌스: budget 가드는 코드다)
+// 남은 자리 — 상한과 잔여 예산을 함께 잰다(workflow-contract 거버넌스: budget 가드는 코드다)
 function room() {
   if (agentCalls >= MAX_AGENTS) return { n: 0, why: `콜 ${agentCalls} ≥ maxAgents ${MAX_AGENTS}` }
   if (budget.total && budget.remaining() < budget.total * BUDGET_RESERVE) {
@@ -274,7 +274,7 @@ const count = s => table.filter(r => r.status === s).length
 const blockedBudget = table.filter(r => r.reason === 'budget').length
 const fragmentsCompleted = table.filter(r => r.status !== 'BLOCKED' || r.reason === 'worker-blocked').length
 log(`swarm 표 ${table.length}행 — PASS ${count('PASS')} / ISSUES ${count('ISSUES')} / BLOCKED ${count('BLOCKED')}(budget ${blockedBudget}) · 콜 ${agentCalls}/${MAX_AGENTS} · 재스폰 ${respawns} · 폐기 ${dropped} · 잔존 null ${nullCalls}`)
-// 워커가 하나도 답하지 않으면 실행 실패다(§12 사다리 입력) — 표는 함께 싣는다(조각당 1행 계약 유지).
+// 워커가 하나도 답하지 않으면 실행 실패다(workflow-contract 사다리 입력) — 표는 함께 싣는다(조각당 1행 계약 유지).
 // ⛔ nullCount 로 판정하지 않는다 — 잔존 null(D6)은 재스폰이 예산으로 거부된 조각을 빼고 세지 않으므로 '전부 null' 과 같지 않다
 const allNull = agentCalls > 0 && answered === 0
 if (allNull) {

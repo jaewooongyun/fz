@@ -52,8 +52,8 @@ metadata:
 
 ## Prerequisites
 
-- Deep Tier 심층 탐색은 네이티브 Workflow 도구 필요 — 미가용 시 Lead 가 직접 탐색하고 알린다 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
-- 참조: `guides/skill-authoring.md` §12 (Workflow 규약)
+- Deep Tier 심층 탐색은 네이티브 Workflow 도구 필요 — 미가용 시 Lead 가 직접 탐색하고 알린다 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `modules/workflow-contract.md` 판별 표)
+- 참조: `modules/workflow-contract.md` (Workflow 규약)
 
 ## 3-Tier 깊이
 
@@ -417,11 +417,11 @@ peer-review WORK_DIR: ${PROJECT_ROOT}/peer-review-{PR_NUMBER}/
 
 ## Deep Tier (Workflow)
 
-Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (결정적 스크립트). 규약: `guides/skill-authoring.md` §12.
+Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (결정적 스크립트). 규약: `modules/workflow-contract.md`.
 
 ### 심층 탐색
-- **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
-- `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — args 에 `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 뺀다) · search-symbolic(심볼/Before-After 구조) ↔ search-pattern(아키텍처 패턴/기술 배경) 교차 검증. 반환을 digest 입력으로 결합. ⛔ 거부 시 Lead 단독 전환 아님: `guides/skill-authoring.md` §12 우회 계약
+- **준비** (`modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
+- `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — args 에 `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 뺀다) · search-symbolic(심볼/Before-After 구조) ↔ search-pattern(아키텍처 패턴/기술 배경) 교차 검증. 반환을 digest 입력으로 결합. ⛔ 거부 시 Lead 단독 전환 아님: `modules/workflow-contract.md` 우회 계약
 - **심볼 팔 점검** (반환 뒤 · 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic` — 출력 낱말에 맞는 표지 `[심볼 팔: …]` 한 줄을 digest 의 교차 검증 결과에 함께 싣는다(낱말별 표지는 `modules/symbol-tools-audit.md` · 그 라벨의 워커가 없으면 표지 없이 판정 못 한 사실을 적는다)
 
 ### peer-review 연계

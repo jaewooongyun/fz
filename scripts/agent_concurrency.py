@@ -527,7 +527,7 @@ def self_test():
         assert rc == UNRUN and "agentId" in err, (rc, err)
 
     def c_config_dir_root(td):
-        # 출처: GPT review P1 — --root 없이 부르면(§12 0단계) 설정 폴더 env CLAUDE_CONFIG_DIR 의 projects 를 본다
+        # 출처: GPT review P1 — --root 없이 부르면(workflow-contract 0단계) 설정 폴더 env CLAUDE_CONFIG_DIR 의 projects 를 본다
         session(os.path.join(td, "cfg", "projects"))
         old = os.environ.get("CLAUDE_CONFIG_DIR")
         os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(td, "cfg")

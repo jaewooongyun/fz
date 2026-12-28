@@ -3,7 +3,7 @@
 """wf_recover.py — 죽은 Workflow 워커의 산출물을 트랜스크립트에서 회수한다 (F-732).
 
 왜: 한도 · 스톨로 끝난 워커는 journal 에 반환이 없다. 워커가 마지막에 낸 StructuredOutput 호출 입력은 그 워커의
-`agent-*.jsonl` 에 남아 있어 손으로 회수했다. 실패 복구 사다리(`guides/skill-authoring.md` §12) L3 의 처방 보강이다 —
+`agent-*.jsonl` 에 남아 있어 손으로 회수했다. 실패 복구 사다리(`modules/workflow-contract.md`) L3 의 처방 보강이다 —
 새 사다리 단계가 아니다.
 
 ⛔ 회수분은 반환이 아니다. 출력마다 `needs_lead_reverify: true` 를 단다 — Lead 가 스키마 · 근거를 다시 대조한 뒤에만 쓴다.

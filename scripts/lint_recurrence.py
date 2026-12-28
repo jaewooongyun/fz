@@ -305,7 +305,7 @@ def lint_audit_wiring(root):
     v = [f"{os.path.relpath(p, root)}: 워크플로를 부르는데 심볼 도구 점검 줄(`--mcp-audit`)이 없다 — 명령 꼴은 modules/tool-status.md"
          for p in files if not any("--mcp-audit" in ln and "--direct" not in ln for ln in _read(p).split("\n"))]
     v += [f"{os.path.relpath(p, root)}: 문장으로 swarm 을 부르는데 심볼 도구 점검 줄(`--mcp-audit`)도 정본 절 포인터 줄(한 줄에 "
-          f"'{SWARM_POINTER[0]}' · '{SWARM_POINTER[1]}')도 없다 — 정본 절은 guides/skill-authoring.md §12"
+          f"'{SWARM_POINTER[0]}' · '{SWARM_POINTER[1]}')도 없다 — 정본 절은 modules/workflow-contract.md"
           for p in prose if not any(("--mcp-audit" in ln and "--direct" not in ln) or all(w in ln for w in SWARM_POINTER)
                                     for ln in _read(p).split("\n"))]
     return v, f"워크플로 호출 문서 {len(files)}개 · 문장 swarm 호출 문서 {len(prose)}개"
@@ -467,7 +467,7 @@ def self_test():
     audit = "4. **심볼 도구 점검**: `python3 \"${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py\" --mcp-audit --wf {runId 폴더명}`\n"
     direct = "5. 직접 호출: `fz_wf_metrics.py --mcp-audit --direct --only-agent fz:review-correctness`\n"
     swarm = "`workflows/" + "swarm.js`"   # 조립 — 저장소의 문장 swarm 호출 집계에 섞이지 않게
-    pointer = "반환 뒤 심볼 도구 점검은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로\n"
+    pointer = "반환 뒤 심볼 도구 점검은 `modules/workflow-contract.md` 공용 읽기 전용 swarm 절 그대로\n"
     sym = (SYMBOL_HEAD + " — use them whenever they are in your tool list\n\n"
            "If a symbol tool is in your tool list, call it before Grep.\n- `find_symbol` — where a named function is defined.\n\n")
     sym_agent = lambda tools, body: f"---\nname: a\ntools: Read, Grep, {tools}\n---\n\n## Role\n\nr\n\n{body}## Return\n\nx\n"
@@ -521,7 +521,7 @@ def self_test():
     # audit-wiring 의 문장 swarm 호출 꼴 — 포인터 없음 · 직접 호출 줄만 · 포인터 낱말 하나만. 셀마다 그 파일 이름이 위반 줄에 있어야 한다
     audit_more = {"prose-swarm": ("skills/p/SKILL.md", {"skills/p/SKILL.md": "- 검증자 — " + swarm + " 를 `agentType: 'fz:review-counter'` 로 부른다\n"}),
                   "prose-swarm-direct-only": (mod + "q.md", {mod + "q.md": "항목 대조를 " + swarm + " 조각으로 돌린다\n" + direct}),
-                  "prose-swarm-pointer-half": ("guides/h.md", {"guides/h.md": swarm + " 를 부른다 — 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로\n"})}
+                  "prose-swarm-pointer-half": ("guides/h.md", {"guides/h.md": swarm + " 를 부른다 — 호출은 `modules/workflow-contract.md` 공용 읽기 전용 swarm 절 그대로\n"})}
     # symbol-tools-block 의 실패 꼴 — 절 없음 · 절 둘 · 에이전트끼리 다름 · 템플릿과 다름 · 도구 없는 에이전트에 절 · 뒤의 두 이름만 선언하고 절 없음 ·
     #   frontmatter 에 `tools:` 줄 없음(본문의 `tools:` 줄은 선언이 아니다). 셀마다 그 파일 이름이 위반 줄에 있어야 한다
     symbol_more = {"missing": ("agents/sym-b.md", {"agents/sym-b.md": sym_agent("mcp__plugin_fz_serena__find_referencing_symbols", "")}),

@@ -64,14 +64,14 @@ metadata:
 
 ## Prerequisites
 
-- 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` § 깊이 선택) (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
+- 깊은 실행은 네이티브 Workflow 도구 필요 (`workflows/peer-review.js`) — 미가용 시 기본으로 하고 알린다(`modules/peer-review-tiers.md` § 깊이 선택) (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `modules/workflow-contract.md` 판별 표)
 - ⛔ **GPT 자리마다 직전**(독립 첫 패스 · 깊은 실행의 DA): `gpt-choice.sh decide` 한 줄로 분기한다(`modules/gpt-strategy.md` § 단계 실행 판정) — 갈래마다 할 일은 `modules/mode-gate.md` § 누가 보나다. 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 가 대신한다(아래 § 새 Claude 눈). 호출에 모델·effort 를 적지 않는다
 
 ## 참조
 
 | 참조 | 용도 |
 |------|------|
-| `guides/skill-authoring.md` §12 | Workflow 를 부르는 경우에만(깊은 실행) — 규약 + **실패 복구 사다리 L1~L4** (정본) |
+| `modules/workflow-contract.md` | Workflow 를 부르는 경우에만(깊은 실행) — 규약 + **실패 복구 사다리 L1~L4** (정본) |
 | `modules/cross-validation.md` | 역할 스킬 3-Tier 디스커버리(`scripts/gpt_kinds.py skill-path`), GIT_ROOT 추출 |
 | `modules/lead-reasoning.md` | Speculation-to-Fact Fallacy (§1.5) — 리뷰 주장 시 [verified] 태그 |
 | `modules/uncertainty-verification.md` | Default-Deny — 증거 없는 finding 차단 |
@@ -273,7 +273,7 @@ sequential-thinking으로 Confidence Matrix를 계산한다 (산식은 `modules/
 
 ### 1. 결측 에이전트 처리
 
-Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔ 셋 미만이면 먼저 `guides/skill-authoring.md` §12 판별 표 6행(렌즈 결손 — 완주로 세지 않는다)을 따르고, 아래 산식은 사용자가 그 결과를 그대로 쓰기로 한 뒤의 것이다. `reviews.length` 별: 3 → 3-vote / 2 → 3-vote 그대로(빠진 렌즈는 동의하지 않은 것으로 센다 — 둘 다 찾으면 2/3 행 · 하나만 찾으면 1/3 행) / **1 → 투표 불가. 단독 렌즈 결과이므로 Confidence Matrix를 만들지 않고 `[단일 렌즈 — 교차검증 없음]` 태그와 함께 보고하며, 이슈 confidence는 ×0.7 감쇠** / 0 → `mode:'fallback'`(`guides/skill-authoring.md` §12 판별 표) — 이 투표 산식은 깊은 실행 기준이다(`modules/peer-review-gates.md` § MergeContract § 9)
+Lead 보정 **불필요** — 실패 에이전트는 `reviews` 에서 이미 빠져 있고 1-review 경로가 실재한다(근거: `references/rationale.md` § 결측 에이전트). ⛔ 셋 미만이면 먼저 `modules/workflow-contract.md` 판별 표 6행(렌즈 결손 — 완주로 세지 않는다)을 따르고, 아래 산식은 사용자가 그 결과를 그대로 쓰기로 한 뒤의 것이다. `reviews.length` 별: 3 → 3-vote / 2 → 3-vote 그대로(빠진 렌즈는 동의하지 않은 것으로 센다 — 둘 다 찾으면 2/3 행 · 하나만 찾으면 1/3 행) / **1 → 투표 불가. 단독 렌즈 결과이므로 Confidence Matrix를 만들지 않고 `[단일 렌즈 — 교차검증 없음]` 태그와 함께 보고하며, 이슈 confidence는 ×0.7 감쇠** / 0 → `mode:'fallback'`(`modules/workflow-contract.md` 판별 표) — 이 투표 산식은 깊은 실행 기준이다(`modules/peer-review-gates.md` § MergeContract § 9)
 
 ### 2. Origin 기반 Severity 보정
 
@@ -455,10 +455,10 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 - 자기 코드 리뷰 (→ `/fz-review`)
 - GPT CLI 직접 호출 (→ 정문 `scripts/gpt-call.sh <kind>` 경유 — § GPT 독립 첫 패스)
 - Safety/메모리/동시성 심층 분석 (→ CLAUDE.md `## Code Conventions` 위임)
-- ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 그대로다.
+- ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `modules/workflow-contract.md` 공용 읽기 전용 swarm 절 그대로다.
 ## 에러 대응
 
-`gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`guides/skill-authoring.md` §12 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff 가 커도 크기로 묻지 않는다 — 열지 못한 파일은 줄 수와 상관없이 review.json `fileDispositions` 에 `skipped` 와 사유로 남긴다(`modules/peer-review-curate.md` § 4 · 리포트가 '열지 못한 파일' 로 그린다).
+`gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`modules/workflow-contract.md` 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff 가 커도 크기로 묻지 않는다 — 열지 못한 파일은 줄 수와 상관없이 review.json `fileDispositions` 에 `skipped` 와 사유로 남긴다(`modules/peer-review-curate.md` § 4 · 리포트가 '열지 못한 파일' 로 그린다).
 
 ## Completion → Next
 `--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues 4.4=1 --gate-issues 4.4-A=- --gate-issues 4.5=0 --gate-issues 4.6=- --gate-issues 4.6.5=- --gate-issues 4.7=0 --gate-issues 4.7-A=- --gate-issues 4.8=- --gate-issues 4.9=0 --gate-issues 4.10=0`(플래그를 Gate 마다 반복한다) 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

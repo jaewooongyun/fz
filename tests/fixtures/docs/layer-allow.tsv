@@ -10,11 +10,9 @@ modules/cross-validation.md	skills/fz-gpt/SKILL.md	debt	모듈이 스킬의 절�
 modules/cross-validation.md	skills/fz-peer-review/scripts/verify_landing.py	debt	모듈이 스킬의 절을 가리킨다
 modules/cross-validation.md	skills/fz-plan/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/cross-validation.md	skills/fz-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
-modules/evidence-collection.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/evidence-collection.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/evidence-collection.md	skills/fz-peer-review/scripts/gather.sh	debt	모듈이 스킬의 절을 가리킨다
 modules/execution-modes.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/execution-modes.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/feedback-verification.md	skills/fz-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/fz-gpt-bash-hygiene.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/fz-gpt-bash-hygiene.md	modules/gpt-strategy.md	cite	출처로만 댄다 — 읽기 꼴로 바꾸면 모듈 순환이 되살아난다
@@ -30,7 +28,6 @@ modules/gates.md	skills/fz-code/SKILL.md	debt	모듈이 스킬의 절을 가리�
 modules/gates.md	skills/fz-plan/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/gates.md	skills/fz-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/governance.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/governance.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/governance.md	guides/skill-testing.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/governance.md	mods/fz-guard	debt	모듈이 하위 플러그인의 동작을 적는다
 modules/governance.md	skills/fz/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
@@ -44,9 +41,7 @@ modules/lead-action-default.md	guides/harness-engineering.md	debt	모듈이 가�
 modules/lead-action-default.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/lead-reasoning.md	modules/cross-validation.md	cite	출처로만 댄다 — 읽기 꼴로 바꾸면 모듈 순환이 되살아난다
 modules/mode-gate.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/mode-gate.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/mode-gate.md	guides/skill-testing.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/peer-review-curate.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/peer-review-curate.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/peer-review-finding-anatomy.md	skills/arch-critic/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/peer-review-finding-anatomy.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
@@ -56,11 +51,9 @@ modules/peer-review-inline-anchoring.md	skills/fz-peer-review/references/test-sp
 modules/peer-review-inline-anchoring.md	skills/fz-peer-review/scripts/gather.sh	debt	모듈이 스킬의 절을 가리킨다
 modules/peer-review-inline-anchoring.md	skills/fz-peer-review/scripts/retarget_review.py	debt	모듈이 스킬의 절을 가리킨다
 modules/peer-review-inline-anchoring.md	skills/fz-peer-review/scripts/verify_landing.py	debt	모듈이 스킬의 절을 가리킨다
-modules/peer-review-tiers.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/peer-review-tiers.md	skills/code-auditor/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/peer-review-tiers.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/peer-review-tiers.md	skills/fz-peer-review/scripts/launch_smoke.py	debt	모듈이 스킬의 절을 가리킨다
-modules/peer-review-workflow.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/peer-review-workflow.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/pipelines.md	skills/fz-pr/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/pipelines.md	skills/fz/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
@@ -96,8 +89,11 @@ modules/swift-anti-pattern-preblock.md	skills/fz-plan/SKILL.md	debt	모듈이 �
 modules/swift-pattern-detection.md	guides/prompt-optimization.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/swift-pattern-detection.md	skills/fz-code/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/system-reminders.md	guides/harness-engineering.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/system-reminders.md	guides/skill-authoring.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/uncertainty-verification.md	guides/harness-engineering.md	debt	모듈이 가이드의 규칙에 기댄다
+modules/workflow-contract.md	guides/llm-references.md	debt	모듈이 가이드의 규칙에 기댄다
+modules/workflow-contract.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다
+modules/workflow-contract.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
+modules/workflow-contract.md	skills/fz/references/details.md	debt	모듈이 스킬의 절을 가리킨다
 scripts/check_health_wiring.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/check_rule_copies.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/check_single_source.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
@@ -110,7 +106,6 @@ scripts/leak_rules.py	mods/fz-guard	keep	합성 번호가 이미 있는 파일�
 scripts/shell_tokens.py	mods/fz-guard	keep	바이트까지 같아야 하는 사본의 자리를 적는다
 skills/fz-code/SKILL.md	guides/skill-testing.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-code/references/friction-candidates.md	guides/harness-engineering.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz-discover/SKILL.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-gpt/SKILL.md	guides/llm-references.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-modernize/SKILL.md	guides/harness-engineering.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-modernize/SKILL.md	guides/llm-references.md	keep	작성 스킬이 만들 때 따르는 가이드다
@@ -118,20 +113,13 @@ skills/fz-modernize/SKILL.md	guides/model-migration.md	keep	작성 스킬이 만
 skills/fz-modernize/SKILL.md	guides/prompt-optimization.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-modernize/SKILL.md	guides/skill-authoring.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-peer-review/SKILL.md	guides/agent-team-guide.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz-peer-review/SKILL.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz-peer-review/references/rationale.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-peer-review/references/test-spec.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-peer-review/references/test-spec.md	guides/skill-testing.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-plan/references/rationale.md	guides/prompt-optimization.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz-pr-digest/SKILL.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-review/SKILL.md	guides/harness-engineering.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz-search/SKILL.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz-search/references/test-spec.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
 skills/fz-skill/SKILL.md	guides/agent-team-guide.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-skill/SKILL.md	guides/prompt-optimization.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-skill/SKILL.md	guides/skill-authoring.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-skill/SKILL.md	guides/skill-testing.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz-skill/references/skill-creator-integration.md	guides/skill-testing.md	keep	작성 스킬이 만들 때 따르는 가이드다
 skills/fz/SKILL.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz/references/rationale.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다
-skills/fz/references/test-spec.md	guides/skill-authoring.md	debt	스킬 절차가 가이드의 규칙에 기댄다

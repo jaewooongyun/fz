@@ -2,7 +2,7 @@
 
 깊이는 둘이다. 인자가 없으면 **기본**, 사용자가 `--deep` 을 주면 **깊은 실행**이다.
 
-> 깊은 실행의 Analyze 는 `workflows/peer-review.js` Workflow 로 돈다. 기본은 Workflow 를 부르지 않는다. 실패하면 `guides/skill-authoring.md` §12 판별 표를 따른다 — 깊이를 스스로 낮추지 않는다. GPT는 out-of-band (Lead 가 정문 `scripts/gpt-call.sh` 로 부른다 — 스크립트 내 스폰 금지).
+> 깊은 실행의 Analyze 는 `workflows/peer-review.js` Workflow 로 돈다. 기본은 Workflow 를 부르지 않는다. 실패하면 `modules/workflow-contract.md` 판별 표를 따른다 — 깊이를 스스로 낮추지 않는다. GPT는 out-of-band (Lead 가 정문 `scripts/gpt-call.sh` 로 부른다 — 스크립트 내 스폰 금지).
 
 ---
 

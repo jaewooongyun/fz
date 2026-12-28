@@ -180,7 +180,7 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 
 - 띄우는 콜마다 `effort` = `mode_gate.py lead-effort` 의 `effort.value` 를 넣는다(`eyes` 출력에도 있다). `value` 가 null 이면 넣지 않는다
 - 출처 순서: 세션 transcript 의 최신 assistant `effort` → env `CLAUDE_EFFORT`. 둘이 다르면 transcript 다 — 그 턴에 실제로 기록된 값이기 때문이다. env 는 명령이 시작될 때의 설정값이다 [verified: https://code.claude.com/docs/en/env-vars 2026-12-23]
-- ⛔ 늘 명시로 넘긴다(`guides/skill-authoring.md` §12) — 다른 모델의 워커는 세션 값을 물려받지 않는다. 직접 띄운 Agent 의 순서: `CLAUDE_CODE_EFFORT_LEVEL`(결과 `override`) → 호출 인자 → 정의 → 띄운 쪽 → `CLAUDE_CODE_SUBAGENT_EFFORT`. Workflow `opts.effort` 는 세션 값을 이긴다(실측 1회 — `guides/skill-testing.md`)
+- ⛔ 늘 명시로 넘긴다(`modules/workflow-contract.md`) — 다른 모델의 워커는 세션 값을 물려받지 않는다. 직접 띄운 Agent 의 순서: `CLAUDE_CODE_EFFORT_LEVEL`(결과 `override`) → 호출 인자 → 정의 → 띄운 쪽 → `CLAUDE_CODE_SUBAGENT_EFFORT`. Workflow `opts.effort` 는 세션 값을 이긴다(실측 1회 — `guides/skill-testing.md`)
 - 모델이 다르면 같은 수준 이름이 같은 사고량은 아니다(`guides/model-guide.md`)
 
 ## 사용자 결정

@@ -13,7 +13,7 @@
 
 ## 게이트 반복
 
-- 반복 주체는 Lead 다 — 아래 스킬별 표의 상한(max-iterations)까지 같은 세션에서 Gate 를 다시 돈다(설치형 반복 플러그인은 쓰지 않는다). Workflow 반환이 fallback · split_required 면 `guides/skill-authoring.md` §12 실패 복구 사다리(L1~L4)
+- 반복 주체는 Lead 다 — 아래 스킬별 표의 상한(max-iterations)까지 같은 세션에서 Gate 를 다시 돈다(설치형 반복 플러그인은 쓰지 않는다). Workflow 반환이 fallback · split_required 면 `modules/workflow-contract.md` 실패 복구 사다리(L1~L4)
 - 내장 `/goal`(턴이 끝날 때마다 모델이 조건을 판정) · `/loop`(시간 간격)도 세션을 이어 돌린다 [verified: https://code.claude.com/docs/en/goal 2026-12-23]. fz 는 스킬별 완주 신호와 상한이 필요해 아래 표를 쓴다
 - 에스컬레이션 래더 (각 반복마다 전략 상승):
 

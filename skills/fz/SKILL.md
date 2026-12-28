@@ -55,7 +55,7 @@ metadata:
 ```
 Gate 실패 시:
 ├─ 기본 → 래더 한도까지 고친다(modules/execution-modes.md). 그래도 실패면 미해결로 보고하고 계속할지 묻는다
-└─ 깊은 실행(Workflow) → `guides/skill-authoring.md` §12 실패 복구 사다리(L1~L4)
+└─ 깊은 실행(Workflow) → `modules/workflow-contract.md` 실패 복구 사다리(L1~L4)
 ```
 
 ### Essential Context 업데이트 (각 스킬 실행 후)
@@ -82,7 +82,7 @@ Gate 실패 시:
 
 ## Prerequisites
 
-- 깊은 실행은 네이티브 **Workflow 도구** 가 있어야 한다 (없으면 깊은 실행 없이 진행하고 알린다). (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
+- 깊은 실행은 네이티브 **Workflow 도구** 가 있어야 한다 (없으면 깊은 실행 없이 진행하고 알린다). (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `modules/workflow-contract.md` 판별 표)
 
 ## 모듈 참조
 
@@ -216,7 +216,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 ### 5.2 깊은 실행의 실패
 
-깊은 실행의 호출 절차(준비 · args · 반환 처리)는 그 스킬 SKILL.md 가 갖는다. 실패하면 `guides/skill-authoring.md` §12 실패 복구 사다리(L1~L4 — 정본)로 간다. ⛔ 승인 없이 Lead 단독 수행으로 바꾸지 않는다(L4).
+깊은 실행의 호출 절차(준비 · args · 반환 처리)는 그 스킬 SKILL.md 가 갖는다. 실패하면 `modules/workflow-contract.md` 실패 복구 사다리(L1~L4 — 정본)로 간다. ⛔ 승인 없이 Lead 단독 수행으로 바꾸지 않는다(L4).
 
 > 워커 프롬프트(OVERRIDE)에 이미 든 검증 규약 · 스킬별 Workflow 스크립트 목록: `references/details.md` § Verification Discipline Brief · § 스킬별 통신 패턴 — T6/T7 트리거 실측(`git show` · `Read` · `grep`)은 워커 프롬프트에 없어 Lead 가 한다
 
@@ -251,7 +251,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 |------|------|------|
 | 스킬 SKILL.md 누락 | 해당 단계 스킵 제안 | 남은 파이프라인 계속 |
 | Gate 실패 | 래더 한도까지 고친다 | 미해결로 보고하고 계속할지 묻는다 |
-| 에이전트 스폰 실패 | §12 판별 표 **상태 5** → L3(일시 장애 의심) 우선 | 미해소 시 L4 사용자 에스컬레이션 (⛔ Lead 단독 전환은 승인 후) |
+| 에이전트 스폰 실패 | `modules/workflow-contract.md` 판별 표 **상태 5** → L3(일시 장애 의심) 우선 | 미해소 시 L4 사용자 에스컬레이션 (⛔ Lead 단독 전환은 승인 후) |
 | provides/needs 체인 끊김 | 중간 스킬 자동 제안 | AskUserQuestion |
 | 파이프라인 10스텝+ | Artifact | compact 대비 기록 확인(작업은 계속 — 아티팩트로 복원 가능) |
 

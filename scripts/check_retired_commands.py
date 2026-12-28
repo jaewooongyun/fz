@@ -25,7 +25,7 @@ import tempfile
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 RETIRED = {   # 명령 → 대체 경로
-    "/ralph-loop": "modules/execution-modes.md 에스컬레이션 래더 · guides/skill-authoring.md §12 실패 복구 사다리",
+    "/ralph-loop": "modules/execution-modes.md 에스컬레이션 래더 · modules/workflow-contract.md 실패 복구 사다리",
     "/sc:sc-business-panel": "없음 — 설치 목록에 없다(H1-2)",
     "BATCH": "없음 — /fz 는 단계를 차례대로 한다. 작업이 크면 Step 을 나눈다",
     "--loop": "modules/execution-modes.md 게이트 반복 — 옵션 없이 래더 한도까지 돈다",

@@ -6,7 +6,7 @@
 
 ## 1. swarm 재검증 (깊은 실행)
 
-새 맥락 검증자 — `workflows/swarm.js` 를 `agentType: 'fz:review-counter'` 로 부른다. 조각 = 카드 ≤ 8장 · Lead 가 Curate 에서 더한 카드도 넣는다(F-764)(넘으면 조각을 나눈다 · maxFragments 12 = 카드 96 상한 — 그 밖은 BLOCKED budget). 브리프 = 카드 id · 카드 본문 · 게시 대안(있으면) · 병합본 `unverifiedPremises` 행(측정법 포함 · 있으면) · 기존 스레드 스냅샷(고정 트리 밖이라 브리프에 인라인) · method = "카드마다 반박 시도 · 테스트 파일이 diff 에 있으면 연다(Gate 4.10) · 결과를 findings 에 `<카드 id>: upheld|refuted|blocked — 근거` 로(대안 · 전제 판정은 `agents/review-counter.md` — 이 머리 꼴은 그대로)" · 반환 뒤 심볼 도구 점검은 `guides/skill-authoring.md` §12 공용 읽기 전용 swarm 절 4단계(반환) 그대로 · ⛔ 반환 JSON 은 고치지 않고 `${WORK_DIR}/curate/swarm-<n>.json` 에 저장하고 review.json `curate.swarmFiles` 에 그 경로(WORK_DIR 상대)를 적는다 — 검사기는 이 목록 파일의 대상 sha 행에서 `<이슈 id>: upheld` 머리만 센다(옛 실행 파일 무시 · F-764)
+새 맥락 검증자 — `workflows/swarm.js` 를 `agentType: 'fz:review-counter'` 로 부른다. 조각 = 카드 ≤ 8장 · Lead 가 Curate 에서 더한 카드도 넣는다(F-764)(넘으면 조각을 나눈다 · maxFragments 12 = 카드 96 상한 — 그 밖은 BLOCKED budget). 브리프 = 카드 id · 카드 본문 · 게시 대안(있으면) · 병합본 `unverifiedPremises` 행(측정법 포함 · 있으면) · 기존 스레드 스냅샷(고정 트리 밖이라 브리프에 인라인) · method = "카드마다 반박 시도 · 테스트 파일이 diff 에 있으면 연다(Gate 4.10) · 결과를 findings 에 `<카드 id>: upheld|refuted|blocked — 근거` 로(대안 · 전제 판정은 `agents/review-counter.md` — 이 머리 꼴은 그대로)" · 반환 뒤 심볼 도구 점검은 `modules/workflow-contract.md` 공용 읽기 전용 swarm 절 4단계(반환) 그대로 · ⛔ 반환 JSON 은 고치지 않고 `${WORK_DIR}/curate/swarm-<n>.json` 에 저장하고 review.json `curate.swarmFiles` 에 그 경로(WORK_DIR 상대)를 적는다 — 검사기는 이 목록 파일의 대상 sha 행에서 `<이슈 id>: upheld` 머리만 센다(옛 실행 파일 무시 · F-764)
 
 ## 2. 교차 모델 판정 (GPT 독립 패스)
 

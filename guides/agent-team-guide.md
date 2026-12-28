@@ -5,7 +5,7 @@
 > 에이전트 작성과 멀티에이전트 구성을 위한 가이드.
 > 에이전트는 `agents/*.md`에 위치한다. 목록과 부르는 곳의 정본은 `modules/native-agents.md` 다.
 >
-> 기본은 Lead 가 만들고 만들지 않은 눈이 한 번 보는 것이다(`modules/mode-gate.md`). 여러 워커를 쓰는 자리는 `workflows/*.js` 결정적 Workflow 다 — 워커끼리 직접 대화하지 않고 스크립트가 단계 결과를 다음 단계 입력으로 넘긴다. 규약과 실패 복구 사다리 L1~L4: `guides/skill-authoring.md` §12.
+> 기본은 Lead 가 만들고 만들지 않은 눈이 한 번 보는 것이다(`modules/mode-gate.md`). 여러 워커를 쓰는 자리는 `workflows/*.js` 결정적 Workflow 다 — 워커끼리 직접 대화하지 않고 스크립트가 단계 결과를 다음 단계 입력으로 넘긴다. 규약과 실패 복구 사다리 L1~L4: `modules/workflow-contract.md`.
 
 ---
 
@@ -61,7 +61,7 @@ fz 워커는 에이전트 파일의 `tools:` 허용 목록에 적힌 도구만 �
 에이전트가 이 도구들이 필요하면 **호출한 워크플로의 반환 스키마에 있는 칸**에 적고 Lead가 수행한다(예: `peer-review.js` 의 `unverifiedPremises`). 직접 띄운 눈은 반환 산문의 '확인하지 못한 것' 줄에 적는다.
 
 > Workflow 경로에는 P2P 채널이 없고
-> (`guides/skill-authoring.md` §12 OVERRIDE 블록이 명시 금지), 반환값이 유일한 출력 채널이다.
+> (`modules/workflow-contract.md` OVERRIDE 블록이 명시 금지), 반환값이 유일한 출력 채널이다.
 
 ### 모델 선택 기준
 
@@ -143,7 +143,7 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 에이전트 정의의 기본 통신/출력 지시보다 **스폰 브리프가 명시한 채널이 항상 우선**한다. 브리프가 출력 채널(파일 Write / 구조화 반환 / final message)을 지정하면, 에이전트 정의의 기본 지시는 그 브리프 범위에서 무효화된다.
 
 - 근거: 스폰 컨텍스트(백그라운드 subagent, Workflow agentType, native Agent())에 따라 기본 채널 도구가 없을 수 있다. 에이전트가 정의의 기본 채널을 브리프보다 우선하면 그 호출이 실패한다.
-- 이중 강제: (1) 에이전트 작성 시 본 원칙 준수 (2) Workflow는 OVERRIDE 블록으로 런타임 재강제 (`skill-authoring.md` §12).
+- 이중 강제: (1) 에이전트 작성 시 본 원칙 준수 (2) Workflow는 OVERRIDE 블록으로 런타임 재강제 (`modules/workflow-contract.md`).
 - ⛔ native Agent()/L3 경로에도 똑같이 적용한다 — 근본 원인은 특정 도구가 아니라 "기본 지시가 브리프를 override"하는 우선순위다.
 
 ### 실패 분류 원칙 (기존 실패 주장 = 기준 트리 실행 동반)
@@ -158,7 +158,7 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 
 ## 3. Workflow 넷
 
-> 상세 구현은 각 `workflows/*.js`가 정본이다. 아래는 빠른 매핑만. 규약: `guides/skill-authoring.md` §12.
+> 상세 구현은 각 `workflows/*.js`가 정본이다. 아래는 빠른 매핑만. 규약: `modules/workflow-contract.md`.
 
 | 스크립트 | 스킬 | 하는 일 (스크립트가 단계 결과를 다음 단계 입력으로 넘긴다 — 에이전트 간 직접 대화 없음) |
 |------|------|------------------------------|
@@ -184,7 +184,7 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 - **haiku**: 이 프로젝트에서 미사용. 고성능 추론이 목표이므로 품질 저하 불가. Haiku 5.5 를 retrieval 층에서 sonnet 과 비교한 적은 없다 — 비교 측정 후보다 `[미검증: 측정 없음]`.
 - **동시 opus ≤3 원칙**: 팀이 아니라 **세션 전역** 상한이다 — fable · 총합 상한까지 정본은 `guides/model-guide.md` §5 '동시 실행 상한' 이다.
   - **순차 승격** 허용: 병렬 opus 스폰은 순차 승격으로도 상한(≤3)을 넘지 않도록 유지한다.
-- **sonnet 상한**: 모델별 상한은 없고 총 상한에 든다(Lead 제외 · 모델 무관) — 띄우기 전에 함께 잰다(`--add` 에 줄 수: `guides/skill-authoring.md` §12 0단계).
+- **sonnet 상한**: 모델별 상한은 없고 총 상한에 든다(Lead 제외 · 모델 무관) — 띄우기 전에 함께 잰다(`--add` 에 줄 수: `modules/workflow-contract.md` 0단계).
 - **Lead 모델 — `fable` alias**(가리키는 모델은 `guides/llm-references.md` 머리): 판단 tier 모델. Lead는 세션 모델(`/model fable`)로 Fable이고, Workflow 판단 지점은 서브에이전트도 `model: "fable"` 지정 [verified: 환경 실측 2026-06-12, Agent tool model enum]. 승격 기준·옵션 비교는 `guides/model-guide.md` §5. 가격 정본은 `guides/llm-references.md` § 1.2 모델 프롬프팅의 about-claude/pricing 행 [verified: https://platform.claude.com/docs/en/about-claude/pricing].
 
 ### 자리별 모델
@@ -243,7 +243,7 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 | ↳ Fable 5.2 (Lead) | 위임을 권하는 하네스에서는 쉽게 위임하고, `xhigh` 이상에서는 자기 작업을 검토시키려고 서브에이전트를 쓴다. 서브에이전트가 세션 비용의 큰 몫이 될 수 있다. 최소한의 서브에이전트 도구만 둔 짧은 과제에서는 거의 쓰지 않았다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2 2026-12-23] | 과하면 위임을 권하는 지시문(시스템 프롬프트 · 스킬 · 에이전트 파일)부터 고친다. 서브에이전트가 쓰는 모델도 확인한다 |
 | ↳ Opus 5.6 (현행 워커) | 5.6 과 5.5 프롬프팅 페이지에는 subagent 캡 절이 없다. 5.6 은 5.5 용 프롬프트를 유지하라 하고 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 2026-12-23], 5.5 는 Opus 5 패턴을 출발점으로 둔다 → **캡 절 부재는 캡 폐기 근거가 아니다**. 다중 에이전트 하네스에는 시간 예산 신호를 권한다 — *"give the model a time budget. Have your harness add a short line at the end of each message it sends back to the model, giving the elapsed time against that budget in seconds"* [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5 2026-12-23] | 위 명시 캡 유지 + 시간 예산. 모델이 예산보다 훨씬 일찍 끝낼 수 있어 원하는 시간보다 조금 넉넉히 잡는다 |
 | coupled 작업 fan-out | tightly-coupled 구현/리팩토링은 병렬 분해 시 MAST 실패(inter-agent misalignment·task verification 범주) [verified: https://arxiv.org/abs/2503.13657v3 "Why Do Multi-Agent LLM Systems Fail?" — 14 modes / 3 범주, Cemri Berkeley, v3, NeurIPS 2025]. 추론 토큰을 같게 두면 단일 에이전트가 멀티에이전트와 같거나 낫다는 결과는 다중 홉 추론 과제에서 나왔다 [verified: https://arxiv.org/abs/2604.02460v2 2026-12-23 — 초록 · 다중 홉 추론, 코딩 과제 아님]. | single-thread 구성 + fan-out 시 prior-agent trace 공유 (task blurb 아님) |
-| 단독 `Agent` 호출로 여러 단계 처리 | 단계 결과를 다음 단계로 넘기고 합칠 스크립트가 없다 | Workflow `agent()` 사용 (`skill-authoring.md` §12) |
+| 단독 `Agent` 호출로 여러 단계 처리 | 단계 결과를 다음 단계로 넘기고 합칠 스크립트가 없다 | Workflow `agent()` 사용 (`modules/workflow-contract.md`) |
 | 만든 쪽이 자기 결과를 승인 | 자기 산출의 빈틈은 스스로 보기 어렵다 | 만들지 않은 눈이 한 번 본다(`modules/mode-gate.md`) |
 | 모든 에이전트 opus | 비용 초과, 불필요한 자원 사용 | 3-Tier (병합 판단=fable · 눈=opus 동시 ≤3 · retrieval·breadth=sonnet) |
 | 에이전트 간 Lead 중계 | 지연 + 컨텍스트 손실 | 스크립트가 단계 결과를 넘기도록 스테이지를 나눈다 |
@@ -259,7 +259,7 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 - [ ] `templates/agent-template.md` 기반으로 작성했는가?
 - [ ] 기존 에이전트와 역할 중복이 없는가? (`modules/native-agents.md` § fz 에이전트 표의 '보는 것' 열과 대조)
 - [ ] MCP 도구 4-tier 전략을 명시했는가?
-- [ ] 출력 채널 규칙을 포함했는가? (⛔ P2P SendMessage 아님 — `skill-authoring.md` §12 OVERRIDE)
+- [ ] 출력 채널 규칙을 포함했는가? (⛔ P2P SendMessage 아님 — `modules/workflow-contract.md` OVERRIDE)
 - [ ] 모델 배정을 **부르는 쪽(`workflows/*.js` `opts.model` · `Agent` 호출 인자)에 명시**했는가? (⛔ 에이전트 주석 아님 — `scripts/lint-model-explicit.sh`가 검출)
 - [ ] `/fz-manage check` 통과 (에이전트 건강 체크 #7)?
 - [ ] `guides/prompt-optimization.md` 10대 원칙을 준수하는가?
@@ -386,7 +386,7 @@ isolation: worktree
 
 멀티에이전트 구성:
   1. 기본은 Lead 가 만들고 만들지 않은 눈이 한 번 본다 (mode-gate.md)
-  2. 여러 워커가 필요한 스킬만 workflows/*.js 를 부른다 (규약: skill-authoring.md §12)
+  2. 여러 워커가 필요한 스킬만 workflows/*.js 를 부른다 (규약: workflow-contract.md)
   3. 눈(opus, 동시 ≤3) · 단순 워커(sonnet) · Lead = 호출/게이트/통합
 
 통신:

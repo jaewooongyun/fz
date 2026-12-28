@@ -1,7 +1,7 @@
 // tests/lib/wf_harness.test.js — 가짜 런타임 로더가 런타임 의미를 지키는가 + 실제 워크플로를 전부 싣는가.
 //
 // ⛔ 실제 워크플로 스모크는 args={} · 모든 워커 null 로 돈다. 판정은 **싣기 오류 0** 이다 — ReferenceError(hook 누락 ·
-//    미정의 이름) · SyntaxError · meta 누락 · 인자 검증에서 fallback 을 돌려주지 않고 던진 오류(§12 args 방어 파싱 위반)가
+//    미정의 이름) · SyntaxError · meta 누락 · 인자 검증에서 fallback 을 돌려주지 않고 던진 오류(workflow-contract args 방어 파싱 위반)가
 //    모두 실패다. fallback 반환은 스크립트의 동작이라 판정하지 않는다. 오류 주입 사례가 이 판별력을 고정한다(v4.40.0 validate).
 // ⛔ 범위: args={} 이면 워크플로가 **인자 검증에서 곧바로 fallback 을 반환**한다(실측 8/8 · 워커 호출 0).
 //    그래서 이 스모크는 "싣기 + 인자 검증 프롤로그" 까지만 본다. 워커 null 분기·완주 계산은 유효한 args 를

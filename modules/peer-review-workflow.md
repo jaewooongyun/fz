@@ -6,11 +6,11 @@
 
 ### 실행 시퀀스 (Workflow)
 
-> Analyze 코어는 `workflows/peer-review.js`가 소유한다 (결정적 스크립트). 규약: `guides/skill-authoring.md` §12.
+> Analyze 코어는 `workflows/peer-review.js`가 소유한다 (결정적 스크립트). 규약: `modules/workflow-contract.md`.
 
 0. **GPT 독립 첫 패스 — Workflow 와 동시**(직전 `gpt-choice.sh decide` — `skip` 이면 띄우지 않고 병합은 `--gpt-unavailable` · `modules/gpt-strategy.md` § 단계 실행 판정): `gpt-call.sh peer-independent-review` 를 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스 의 호출 줄 그대로(PR head 고정 트리 `--repo` 포함) **Workflow 호출 전에** background 로 띄운다(정문이 GPT 전에 근거 폴더 결속(`--requirement` 바이트 == 폴더의 `review-perspective.md` 포함) · 슬롯 검사(브리프 결속 포함) — 거부면 CLI 호출 0 · 관점 · 의도 글 · `brief-check.json` · `target-ref/` 는 Gather 5.5 브리프가 슬롯 검사 전에 만든다 — `skills/fz-peer-review/SKILL.md`). 규칙 레코드(`projectRulesPath`)는 Workflow args 에만 준다 — 런처 `--rules-index` 는 지침 원문 색인이다(같은 파일을 넘기면 exit 11). 순서 정본: `modules/fz-gpt-subcommands-aux.md` § review — Lead 순서
-0.5. **준비** (Lead · `guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js && cmp -s {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js` 가 exit 0 일 때만 1 을 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
-1. **Workflow 호출** (Lead): `Workflow({ scriptPath: '{WORK_DIR}/peer-review.js', args: { diffPath, intentContext, reviewSurfacePatchPath, reviewSurfacePath, evidencePaths, basePath, structuralContext, effort } })` — `intentContext` 는 `${WORK_DIR}/intent-context.md` 내용을 바이트 그대로(반환 `inputEcho.intentContext` 를 Curate 검사기 · 렌더가 그 파일과 대조한다) · `effort` 는 `mode_gate.py lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort) · `structuralContext`는 `modules/review-structural-axes.md`를 Read해 §3 축 + §4 경계 문구 + §6 craft 축을 담는다 (arch 렌즈에만 들어간다 · 빠뜨리면 오류 없이 구조 판정만 0건이 된다) ⛔ 거부 시 SOLO 폴백 아님: `guides/skill-authoring.md` §12 우회 계약
+0.5. **준비** (Lead · `modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js && cmp -s {플러그인 루트}/workflows/peer-review.js {WORK_DIR}/peer-review.js` 가 exit 0 일 때만 1 을 부른다 — 비0 이면 L4(⛔ 원본 직접 호출·SOLO 아님)
+1. **Workflow 호출** (Lead): `Workflow({ scriptPath: '{WORK_DIR}/peer-review.js', args: { diffPath, intentContext, reviewSurfacePatchPath, reviewSurfacePath, evidencePaths, basePath, structuralContext, effort } })` — `intentContext` 는 `${WORK_DIR}/intent-context.md` 내용을 바이트 그대로(반환 `inputEcho.intentContext` 를 Curate 검사기 · 렌더가 그 파일과 대조한다) · `effort` 는 `mode_gate.py lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort) · `structuralContext`는 `modules/review-structural-axes.md`를 Read해 §3 축 + §4 경계 문구 + §6 craft 축을 담는다 (arch 렌즈에만 들어간다 · 빠뜨리면 오류 없이 구조 판정만 0건이 된다) ⛔ 거부 시 SOLO 폴백 아님: `modules/workflow-contract.md` 우회 계약
    - Stage1 3-병렬(arch+quality+correctness) → Stage2 교차(arch↔quality) → Stage3 counter DA — 늘 끝까지 돈다. 호출 수와 재시도 상한은 `modules/peer-review-tiers.md` § 구성 표와 그 아래 줄 · 권위 수치는 `metrics.agentCalls`
    - ⛔ **`reviewSurfacePatchPath` 가 1차다.** `review-surface.patch`(gather 가 만드는 중복 커밋 제외분)가
      있으면 그것을 넘긴다 — 스크립트가 이를 **리뷰 대상**으로 쓰고 `diffPath` 를 부풀림 확인용 보조로 내린다.
@@ -28,7 +28,7 @@
      ⚠️ 파일명을 하나만 열거하면 같은 스크립트가 만드는 **형제 산출물이 조용히 빠진다** — `review-surface.md`
      가 정확히 그렇게 누락돼 있었다.
    - base 원본은 Gather에서 prefetch하여 `basePath`로 전달 — 에이전트가 SendMessage로 요청하지 않는다 (채널 우선순위 원칙, `agent-team-guide.md` §2)
-2. **반환 처리**: `mode:'workflow'` → 반환 JSON 을 고치지 않고 `${WORK_DIR}/workflow-result.json` 에 저장한다(병합 `--claude` 입력 · `inputEcho.intentContext` 포함) → reviews/issues를 Synthesize Step 입력으로. `metrics.nullCount` 가 1 이상이거나 `stagesCompleted` 가 3 미만이면 렌즈가 빠진 것이다 — 완주로 세지 않고 `guides/skill-authoring.md` §12 판별 표 6행을 따른다. `mode:'fallback'` 이거나 실패했으면 `guides/skill-authoring.md` §12 판별 표를 따른다.
+2. **반환 처리**: `mode:'workflow'` → 반환 JSON 을 고치지 않고 `${WORK_DIR}/workflow-result.json` 에 저장한다(병합 `--claude` 입력 · `inputEcho.intentContext` 포함) → reviews/issues를 Synthesize Step 입력으로. `metrics.nullCount` 가 1 이상이거나 `stagesCompleted` 가 3 미만이면 렌즈가 빠진 것이다 — 완주로 세지 않고 `modules/workflow-contract.md` 판별 표 6행을 따른다. `mode:'fallback'` 이거나 실패했으면 `modules/workflow-contract.md` 판별 표를 따른다.
 2.5. **심볼 도구 점검** (Lead · `mode:'workflow'` 반환 뒤): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md "${WORK_DIR}/evidence/tools.md"` — exit 1 · 2 는 통과가 아니다 · 낱말마다 할 일은 `modules/symbol-tools-audit.md`
 3. **병합** (Lead · 두 패스가 끝난 뒤): `scripts/review_merge.py` 를 `skills/fz-peer-review/SKILL.md` § GPT 독립 첫 패스의 병합 줄 그대로 부른다(`--claude "${WORK_DIR}/workflow-result.json"`). GPT 는 늘 Lead 가 부른다(⛔ 스크립트 안에서 다른 공급자를 띄우지 않는다)
 3.5. **돌려 본다** (Lead · Workflow 와 병렬 가능): launch smoke 와 PR 테스트 — `modules/peer-review-tiers.md` § 기본 절차 '돌려 본다' 의 두 줄 그대로

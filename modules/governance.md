@@ -46,7 +46,7 @@
 
 > 모델 비용 상한 근거: **정본 = `guides/model-guide.md` §5** — 동시 상한 수치(opus ≤3 · fable 1 · 총 ≤4)와 그 근거를 모두 그곳에서 읽는다. 값을 여기 복사하지 않는다.
 > **rate-limit 폴백 계약**: 병렬 opus 스폰이 상한 미달로 실패/429 시 순차화 재시도 1회 → 재실패 시 `mode:'fallback'` 반환. 구현은 workflows 코드(peer-review stage1 의 병렬 블록).
-> **사용량 한도**: 조건(`guides/skill-authoring.md` §12 resume 계약)이 맞으면 run 이 멈췄다가 스스로 이어진다. 아니면 그 에이전트가 실패하니 한도가 풀린 뒤 재개한다. `Large workflow` 경고는 알림이다. 모델 · effort · 에이전트 종류 · 도구 · 스키마 · 작업 폴더가 같은 워커는 앞 워커의 프롬프트 캐시를 읽는다 [verified: https://code.claude.com/docs/en/workflows 2026-12-23].
+> **사용량 한도**: 조건(`modules/workflow-contract.md` resume 계약)이 맞으면 run 이 멈췄다가 스스로 이어진다. 아니면 그 에이전트가 실패하니 한도가 풀린 뒤 재개한다. `Large workflow` 경고는 알림이다. 모델 · effort · 에이전트 종류 · 도구 · 스키마 · 작업 폴더가 같은 워커는 앞 워커의 프롬프트 캐시를 읽는다 [verified: https://code.claude.com/docs/en/workflows 2026-12-23].
 
 ### ⛔ 사각지대 — advisor 도구는 위 상한이 **전혀 보지 못한다**
 
@@ -76,7 +76,7 @@
 2. ad-hoc Workflow 프로브 등 일회성 실행은 advisor 호출을 유도하는 지시를 넣지 않는다 — 상한이 보지 못하는 지출이 된다.
 3. ⚠️ 격리 워커의 advisor는 **워커 자신의 컨텍스트만** 읽는다(메인 세션 트랜스크립트 아님) → 회당 비용은 메인 세션보다 작다. 리스크는 회당 비용이 아니라 **상한 없는 호출 수**다.
 4. 끄려면 `advisorModel` **unset** 또는 `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`.
-5. 워크플로 실행 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --wf <runId>` 의 advisor 카운트와 `advisor_stalled` 를 확인하고, **advisor > 0 이거나 advisor_stalled > 0 이면 결과 보고에 적는다**(advisor 열은 결과가 온 호출만 세어 스톨 run 을 0 으로 읽는다). 워커 쪽을 끄는 네이티브 수단은 없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check against their own model"*(code.claude.com/docs/en/advisor, 2026-09-22 대조). `advisorModel: "fable"` 이면 opus·sonnet 워커가 페어링을 통과해 상속하므로, 억제는 "advisor 도 호출하지 않는다" 문구뿐이다 — 각 워크플로 `OVERRIDE` 상수 · `guides/skill-authoring.md` §12 OVERRIDE 표준 · (2026-12 부터) Lead 가 직접 띄우는 에이전트 정의에 있고, `scripts/check_wf_advisor_ban.py` 는 세 곳의 문구 **누락**만 막는다. 효과 관측(2026-09-25, `fz_wf_metrics.py` 로 워크플로 125회 전수): 워크플로 `OVERRIDE` 문구가 실린 실행 20회·워커 87개 → advisor **0회** / 문구 없는 실행 102회(워커 기록 없는 3회는 측정 불가로 제외)·워커 519개 → advisor 403회(64회 실행, 63%). 비교한 것은 호출 수뿐이다 — 완료 시간·결과 품질은 비교하지 않았다. ⚠️ 무작위 대조가 아니다 — 워크플로 종류·advisor 설정 시점이 섞여 있다. 문구 실린 실행에서 advisor 가 다시 보이면 이 규칙의 보고 대상이다. 사용자가 settings 에 SubagentStart 훅을 두면 그 additionalContext 로 같은 지시를 하위 에이전트 전체(Workflow 워커 포함)에 실을 수 있다 — 플러그인은 이 훅을 설치하지 않고, 문맥 주입이지 호출 차단이 아니다(2026-12-19 실측: 주입받은 워커 4개 advisor 0).
+5. 워크플로 실행 뒤 `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --wf <runId>` 의 advisor 카운트와 `advisor_stalled` 를 확인하고, **advisor > 0 이거나 advisor_stalled > 0 이면 결과 보고에 적는다**(advisor 열은 결과가 온 호출만 세어 스톨 run 을 0 으로 읽는다). 워커 쪽을 끄는 네이티브 수단은 없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check against their own model"*(code.claude.com/docs/en/advisor, 2026-09-22 대조). `advisorModel: "fable"` 이면 opus·sonnet 워커가 페어링을 통과해 상속하므로, 억제는 "advisor 도 호출하지 않는다" 문구뿐이다 — 각 워크플로 `OVERRIDE` 상수 · `modules/workflow-contract.md` OVERRIDE 표준 · (2026-12 부터) Lead 가 직접 띄우는 에이전트 정의에 있고, `scripts/check_wf_advisor_ban.py` 는 세 곳의 문구 **누락**만 막는다. 효과 관측(2026-09-25, `fz_wf_metrics.py` 로 워크플로 125회 전수): 워크플로 `OVERRIDE` 문구가 실린 실행 20회·워커 87개 → advisor **0회** / 문구 없는 실행 102회(워커 기록 없는 3회는 측정 불가로 제외)·워커 519개 → advisor 403회(64회 실행, 63%). 비교한 것은 호출 수뿐이다 — 완료 시간·결과 품질은 비교하지 않았다. ⚠️ 무작위 대조가 아니다 — 워크플로 종류·advisor 설정 시점이 섞여 있다. 문구 실린 실행에서 advisor 가 다시 보이면 이 규칙의 보고 대상이다. 사용자가 settings 에 SubagentStart 훅을 두면 그 additionalContext 로 같은 지시를 하위 에이전트 전체(Workflow 워커 포함)에 실을 수 있다 — 플러그인은 이 훅을 설치하지 않고, 문맥 주입이지 호출 차단이 아니다(2026-12-19 실측: 주입받은 워커 4개 advisor 0).
 
 ### Kill-Switch 실행 절차
 
@@ -84,7 +84,7 @@
 2. **Workflow 모드**: 실행 중 스크립트에는 Lead 가 지시를 보낼 채널이 없다(1-shot 스테이지) → **현재 스테이지 완주를 기다리고 반환값을 받은 뒤 다음 invoke를 하지 않는다**. 강제 종료는 Lead 의 `TaskStop` 이나 사용자의 `/workflows` 키 `x` 로 한다 — run 에 포커스를 두고 누른다(에이전트에 두면 그 하나만 멈춘다). 끝난 결과는 대체로 남는다. 작업 패널에 남은 run 은 다시 중지한다 [verified: https://code.claude.com/docs/en/workflows · https://code.claude.com/docs/en/tools-reference 2026-12-23]
 3. 사용자에게 상황 보고 + 선택지 제시 (재시도/스킵/중단)
 4. 중단 선택 시: **부분 산출물 보존**(티켓 폴더 기록 확인) + 다음 invoke 차단. 정리할 팀 리소스는 없다 — Workflow는 종료 핸드셰이크가 없고 자동 정리된다
-   > **폴백 분기**: 중단이 아니라 *복구*를 시도할 때는 `guides/skill-authoring.md` §12 **실패 복구 사다리**(L1 분할 → L2 입력 수정 → L3 `resume` → L4 사용자 에스컬레이션)를 따른다. Kill-Switch는 **L4에서 사용자가 "중단"을 선택한 경우**의 절차다
+   > **폴백 분기**: 중단이 아니라 *복구*를 시도할 때는 `modules/workflow-contract.md` **실패 복구 사다리**(L1 분할 → L2 입력 수정 → L3 `resume` → L4 사용자 에스컬레이션)를 따른다. Kill-Switch는 **L4에서 사용자가 "중단"을 선택한 경우**의 절차다
 
 ## 자율 모드 (S18)
 
@@ -147,7 +147,7 @@
 
 ## /fz 본문 운반 비용
 
-`/fz` 본문(한 벌 약 1.3만 토큰)은 compact 뒤 앞 5,000 토큰만 다시 실린다(스킬 합계 25,000 토큰까지 · 최근 호출부터라 오래된 것은 빠질 수 있다). 같은 구간에서 인자를 바꿔 다시 부르면 한 벌이 겹쳐 실린다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. ⛔ Skill 재호출 거부 훅은 두지 않는다 — 거부된 호출에는 PostToolUse 가 오지 않아 fz-guard 의 Phase 4 창이 열리지 않고, compact 로 본문이 잘린 뒤에도 거부해 규칙을 잃는다. 사용자 슬래시를 막으면 그 메시지의 요청이 함께 사라진다. 하위 스킬은 지금처럼 Read 로 읽는다(`skills/fz/SKILL.md` § 5.1) — Skill 로 부른 본문은 compact 때 최근 호출부터 다시 실려 예산을 쓴다.
+`/fz` 본문(한 벌 약 1.3만 토큰)은 compact 뒤 앞 5,000 토큰만 다시 실린다(스킬 합계 25,000 토큰까지 · 최근 호출부터라 오래된 것은 빠질 수 있다). 같은 구간에서 인자를 바꿔 다시 부르면 한 벌이 겹쳐 실린다 [verified: https://code.claude.com/docs/en/skills 2026-12-23]. ⛔ Skill 재호출 거부 훅은 두지 않는다 — 거부된 호출에는 PostToolUse 가 오지 않아 fz-guard 의 Phase 4 창이 열리지 않고, compact 로 본문이 잘린 뒤에도 거부해 규칙을 잃는다. 사용자 슬래시를 막으면 그 메시지의 요청이 함께 사라진다. 하위 스킬은 지금처럼 Read 로 읽는다(`skills/fz/SKILL.md` § 단계 실행) — Skill 로 부른 본문은 compact 때 최근 호출부터 다시 실려 예산을 쓴다.
 
 ## 변경 통제
 
@@ -210,7 +210,7 @@ Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
 |------|----------------|------------|
 | **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | `modules/native-agents.md` 표 — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
 | **모델 배정** | **`workflows/*.js`의 `opts.model`** | agents/*.md(기본값 표기만). 감시 = `scripts/lint-model-explicit.sh` · ⛔ 스킬 YAML `model-strategy`는 **제거** |
-| **opus 동시 상한** | **`guides/model-guide.md` §5** | governance.md kill-switch 행, agent-team-guide.md, skill-authoring.md §12 |
+| **opus 동시 상한** | **`guides/model-guide.md` §5** | governance.md kill-switch 행, agent-team-guide.md, workflow-contract.md |
 | **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 fz 정책 4 + L2 fz 정책 2) | fz-manage check #1, templates/skill-template.md |
 | 에이전트 도구 | 에이전트 YAML `tools` | 본문 설명 |
 | 파이프라인 정의 | modules/pipelines.md | fz SKILL.md 인라인 |

@@ -42,13 +42,13 @@ metadata:
 
 ## Prerequisites
 
-- 깊은 실행(`--deep`)은 네이티브 Workflow 도구가 있어야 한다 — 없으면 기본 절차로 하고 알린다 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `guides/skill-authoring.md` §12 판별 표)
+- 깊은 실행(`--deep`)은 네이티브 Workflow 도구가 있어야 한다 — 없으면 기본 절차로 하고 알린다 (⛔ **도구 부재** — 실행 중 실패와 다른 축이다. 실행 중 실패는 `modules/workflow-contract.md` 판별 표)
 
 ## 모듈 참조
 
 | 모듈 | 용도 |
 |------|------|
-| guides/skill-authoring.md §12 | Workflow 규약 + **실패 복구 사다리 L1~L4** |
+| modules/workflow-contract.md | Workflow 규약 + **실패 복구 사다리 L1~L4** |
 | modules/memory-guide.md | § Serena 키 (L2) — 결정을 기록할 때만 읽는다(키 네이밍 · 수명) |
 | modules/lead-reasoning.md | Speculation-to-Fact Fallacy (§1.5) — 탐색 결과 주장 시 [verified] 태그 |
 | modules/uncertainty-verification.md | Default-Deny — 증거 없는 옵션/제약 주장 차단 |
@@ -75,15 +75,15 @@ metadata:
 
 ### 실행 절차 (Lead)
 
-1. **codeContext 선행 기록**: 심볼 탐색 산출 요약을 `{WORK_DIR}/discover/code-context.md`로 기록 (대형 입력은 파일 경로 전달 — §12)
+1. **codeContext 선행 기록**: 심볼 탐색 산출 요약을 `{WORK_DIR}/discover/code-context.md`로 기록 (대형 입력은 파일 경로 전달 — `modules/workflow-contract.md`)
 2. **args 조립**: `problem`=사용자 요구사항 원문 / `codeContextPath`=요약 파일 절대 경로 / `constraintsKnown`=Phase 1 수집 제약 목록(스택 스킬을 불렀으면 그 요구 사항 한 항목 포함 — 위 `## 스택 스킬`) / `deep`=true (ts 불요 — wall-clock은 Lead 측정, args 고정 시 resume 캐시 적중) / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 넣지 않는다)
-2.5. **준비** (`guides/skill-authoring.md` §12 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js && cmp -s {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
-3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부 시 Lead 단독 전환 아님: `guides/skill-authoring.md` §12 우회 계약
+2.5. **준비** (`modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js && cmp -s {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
+3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부 시 Lead 단독 전환 아님: `modules/workflow-contract.md` 우회 계약
    - 렌즈 3 fan-out(sonnet, 독립 생성) → 병합(opus, 탈락 금지) → 경로별 평가(동시 ≤4 chunk) → 합성. budget 가드 내장
 4. **반환 처리**:
    - `mode: 'workflow'` → `landscape`(Trade-off Table + Open Questions)를 Phase 2/3 사용자 대화 입력으로 사용. Lead가 `discover-journal.md` 기록 (canonical 경로 무변경)
    - `mode: 'fallback'` → ⛔ **바로 Lead 단독으로 가지 않는다**. 스크립트는 `args invalid`(입력 오류)와 `agent null`(일시 장애)에만
-     이 값을 돌려준다 — 도구 부재가 아니다. `guides/skill-authoring.md` §12 판별 표로 분기(L1 분할 → L2 입력 수정 → L3 `resume` →
+     이 값을 돌려준다 — 도구 부재가 아니다. `modules/workflow-contract.md` 판별 표로 분기(L1 분할 → L2 입력 수정 → L3 `resume` →
      L4 사용자 에스컬레이션). Lead 단독 REP 는 **사용자 승인 후**에만. 사유는 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 에 기록(규약: `experiment-log.md` 머리 문단)
 4.5. **심볼 도구 점검** (`mode: 'workflow'` 반환 뒤): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --tools-md {WORK_DIR}/evidence/tools.md`(작업 폴더가 없으면 세션의 상태를 상태 기록 꼴 한 줄로 임시 파일에 적어 넘긴다 — `modules/symbol-tools-audit.md` § exit 2 일 때 볼 것) — exit 1 · 2 는 통과가 아니다 · 낱말마다 할 일은 `modules/symbol-tools-audit.md`
 5. **다른 모델의 확인**: Workflow 완료 후 Lead가 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 로 판정한다(명시 플래그 단계 — `modules/gpt-strategy.md` § 단계 실행 판정). `run` · `config` 면 `/fz-gpt verify` 별도 실행(`ARTIFACT=` 빈 값 — 산출물 계열 밖이라 재검증 라운드 상한에 세지 않는다 · `modules/fz-gpt-subcommands-core.md` § verify 호출자 표) · `skip` 이면 `[GPT 미사용 — 사유]` · `ask` 면 질문 → `set` → 다시 decide (스크립트 내 cross-provider 스폰 금지)
@@ -437,7 +437,7 @@ GOOD (본질 같은 옵션 합치기):
 | 장기 대화 (5라운드+) | context budget 상태 안내 + 아티팩트 기록 확인 | 계속 진행 |
 | Serena 연결 실패 | Grep + Glob 폴백 | 코드 없이 원칙 기반 추론 |
 | Workflow **도구 미가용**(호출 자체 거부) | 기본 절차(Lead REP) + 사유 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록 | Lead 단독 REP 실행 |
-| `mode: 'fallback'` 반환(실행 중 실패) | ⛔ 바로 Lead 단독 아님 — `guides/skill-authoring.md` §12 판별 표로 분기 | L1~L3 후 미해소면 L4 |
+| `mode: 'fallback'` 반환(실행 중 실패) | ⛔ 바로 Lead 단독 아님 — `modules/workflow-contract.md` 판별 표로 분기 | L1~L3 후 미해소면 L4 |
 | 모든 경로가 제약과 부딪침 | 제약 완화 제안 | 사용자에게 제약 우선순위 질문 |
 
 ## Completion → Next

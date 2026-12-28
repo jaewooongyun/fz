@@ -9,7 +9,7 @@ fz-plugin/
 ├── skills/          20개 — /fz, /fz-plan, /fz-code, /fz-review, /fz-fix, /fz-modernize ...
 ├── agents/          8개 — review-correctness, review-arch, plan-structure ...
 ├── workflows/       4개 — 네이티브 Workflow 결정적 스크립트 (discover-adversarial, peer-review, search-cross-verify, swarm)
-├── modules/         49개 — gates(완료 게이트 SSOT), pipelines, cross-validation, lead-action-default, gpt-strategy, memory-guide, fz-gpt-bash-hygiene, fz-gpt-subcommands-core/aux ...
+├── modules/         50개 — gates(완료 게이트 SSOT), pipelines, cross-validation, lead-action-default, gpt-strategy, memory-guide, fz-gpt-bash-hygiene, fz-gpt-subcommands-core/aux ...
 ├── guides/          9개 — prompt-optimization, skill-authoring, harness-engineering, agent-team-guide, skill-testing, model-guide, model-migration, llm-references ...
 ├── gpt-skills/    6개 — GPT 네이티브 스킬 + Authority 인용 + Memory Lesson inline (fz-reviewer, fz-architect, fz-guardian, fz-challenger, fz-drift, fz-planner)
 ├── schemas/         7개 — JSON 스키마 (GPT 응답) + tool-inventory.json
@@ -76,6 +76,6 @@ Lead ─── Workflow({scriptPath}) 호출 + 반환 통합 + Gate 실행
 | /fz-discover --deep | discover-adversarial.js | 렌즈 3 fan-out → 병합 → 비용 평가 |
 | /fz-search --deep · /fz-pr-digest | search-cross-verify.js | 심볼/패턴 독립 병렬 → 교차 FP 제거 → 병합 |
 | /fz-peer-review --deep | peer-review.js | arch/quality/correctness 3-병렬 → 교차 → counter DA |
-| /fz-peer-review · /fz-modernize (선택 — 독립 조각 검사) | swarm.js | 주 Workflow 반환 뒤 · 고정 트리(SHA 1개) 읽기 전용 워커 조각당 1 · 동시 ≤3 묶음 → sha/method 미기록 결과 폐기 · 1회 재스폰 → 조각당 표 1행 PASS/ISSUES/BLOCKED (≤ 2×maxFragments call · budget 가드 · 정본 사이트 `guides/skill-authoring.md` §12 swarm 절) |
+| /fz-peer-review · /fz-modernize (선택 — 독립 조각 검사) | swarm.js | 주 Workflow 반환 뒤 · 고정 트리(SHA 1개) 읽기 전용 워커 조각당 1 · 동시 ≤3 묶음 → sha/method 미기록 결과 폐기 · 1회 재스폰 → 조각당 표 1행 PASS/ISSUES/BLOCKED (≤ 2×maxFragments call · budget 가드 · 정본 사이트 `modules/workflow-contract.md` swarm 절) |
 
-> 멀티에이전트 라운드는 각 `workflows/*.js` 가 구현한다 — 호출 수는 각 스크립트 머리 주석에 있다. 규약: `guides/skill-authoring.md` §12.
+> 멀티에이전트 라운드는 각 `workflows/*.js` 가 구현한다 — 호출 수는 각 스크립트 머리 주석에 있다. 규약: `modules/workflow-contract.md`.

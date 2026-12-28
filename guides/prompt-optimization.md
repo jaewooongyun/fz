@@ -424,7 +424,7 @@ GOOD: "Check the relevant files before making changes"
 
 멀티에이전트 실행에서 고성능 추론을 보장하는 3축:
 
-> 아래 3원칙의 Workflow 대응은 `guides/skill-authoring.md` § 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성) 이 적는다.
+> 아래 3원칙의 Workflow 대응은 `modules/workflow-contract.md` § 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성) 이 적는다.
 
 ### 측정 (Measurement)
 
@@ -643,7 +643,7 @@ fz 적용: `modules/context-artifacts.md`의 티켓 폴더 전략이 이 원칙�
 
 > ⛔ **Brain/Hands(infrastructure)와 Lead/Workflow 워커(application)는 서로 다른 레이어.** 혼용 금지.
 > — Brain/Hands: Anthropic "many brains, many hands" 인프라 추상화 (Sandbox, Session, Harness 3-component)
-> — Lead/Workflow 워커: fz 의 애플리케이션 역할 협업 패턴(`workflows/*.js` 의 `agent()` — `guides/skill-authoring.md` §12)
+> — Lead/Workflow 워커: fz 의 애플리케이션 역할 협업 패턴(`workflows/*.js` 의 `agent()` — `modules/workflow-contract.md`)
 > 참조: `guides/harness-engineering.md` §1.3 (Infrastructure vs Application Layer)
 
 | 컴포넌트 | 역할 | fz 대응 |
@@ -674,7 +674,7 @@ fz 적용:
 | **ReAct** | 관찰 → 추론 → 행동 반복 | fz-search, fz-fix |
 | **Generate-Test-Repair** | 생성 → 테스트 → 실패 시 수정 | fz-code (빌드 검증 루프) |
 | **Plan-Execute** | 계획 수립 → 순차 실행 | fz-plan → fz-code |
-| **Multi-Attempt Retry** | 동일 작업 N회 시도, 최선 선택 | 에스컬레이션 래더(`modules/execution-modes.md` · §12) |
+| **Multi-Attempt Retry** | 동일 작업 N회 시도, 최선 선택 | 에스컬레이션 래더(`modules/execution-modes.md` · `modules/workflow-contract.md`) |
 | **Tree Search** | 여러 경로 탐색 후 최적 선택 | fz-discover (Adversarial Discovery) |
 
 11/13 에이전트가 복수 프리미티브를 조합한다. fz도 Plan-Execute + Generate-Test-Repair를 기본으로 쓰고, 재시도는 위 표의 에스컬레이션 래더로 묶는다.

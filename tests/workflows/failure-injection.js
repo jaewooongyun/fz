@@ -9,7 +9,7 @@
 //   run 이 reject 하지 않고 · nullCount ≥ 1(음수 아님) · 던진 사유가 로그에 남는다. 기존 묶음은 null 셀과 같은 미달 · 신호도 본다.
 //   ⛔ 신호만 보면 접지 않아도 통과한다 — 하네스 parallel 이 던진 자리를 null 로 돌려줘 미달 신호는 그대로 나온다. 그래서 nullCount 를 본다.
 //   discover-adversarial(lean · deep) · search-cross-verify 는 throw 셀만 둔다(throwOnly — null 셀은 이 묶음의 범위가 아니다).
-// throw≡null 셀: throw 셀마다 같은 label 에 null 을 주입한 run 을 하나 더 돌려 반환 전체(JSON)가 같은지 본다 — §12 판별 표 5행
+// throw≡null 셀: throw 셀마다 같은 label 에 null 을 주입한 run 을 하나 더 돌려 반환 전체(JSON)가 같은지 본다 — workflow-contract 판별 표 5행
 //   "반환은 같은 콜이 null 을 돌려준 때와 같다" 의 오라클이다. throwOnly 묶음도 이 비교용 null run 은 돈다(null 셀 단언은 두지 않는다).
 //   덮는 label: workflows/*.js 의 정적 label 전부 + 템플릿 label 의 전개(cost:r1 · r2 · deep-0 · deep-lump, lens:세 렌즈) — 'throw≡null label 전수'
 //   셀이 소스의 label 과 대조해 빠진 것이 있으면 FAIL 한다. 변형 묶음이 닿기 어려운 경로를 연다: 'discover-adversarial deep(예산<20%)' = cost:deep-lump(하네스 budgetTotal ·
@@ -106,7 +106,7 @@ if (require.main === module) (async () => {
     const done = s.done || (r => r.metrics.stagesCompleted)
     const ctl = (await go(s, responder([], s.extra))).result
     check(`${s.name} · 대조(주입 없음) → 완주 ${s.full}`, ctl.mode === 'workflow' && done(ctl) === s.full, brief(ctl))
-    // 재시도 회복 셀 — 잔존 null 규칙(§12 반환 metrics): 성공한 재시도는 첫 시도의 null 을 세지 않고, agentCalls 는 실제 호출 수다
+    // 재시도 회복 셀 — 잔존 null 규칙(workflow-contract 반환 metrics): 성공한 재시도는 첫 시도의 null 을 세지 않고, agentCalls 는 실제 호출 수다
     for (const lab of s.retry || []) {
       const tries = x => x.calls.filter(c => c.label === lab).length
       const once = await go(s, flaky(lab, 1, s.extra)), r1 = once.result

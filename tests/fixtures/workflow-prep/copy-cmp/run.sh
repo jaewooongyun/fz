@@ -1,6 +1,6 @@
 #!/bin/bash
 # modes: --variant caller=manual last-pass=7b89bd4 result=--variant plan · 14 PASS(2026-11-05 배선 감사)
-# Workflow 준비 계약 fixture — `guides/skill-authoring.md` §12 우회 계약의 **0단계 준비** 블록과 소비자의 준비 줄을
+# Workflow 준비 계약 fixture — `modules/workflow-contract.md` 우회 계약의 **0단계 준비** 블록과 소비자의 준비 줄을
 # 문서에서 꺼내 **실제로 실행**한다. 문구 존재가 아니라 행동(종료 코드 · 복사본 바이트 · 만들지 말아야 할 파일)을 본다.
 #   --cells prep   0단계 블록(placeholder 를 임시 폴더로 치환)을 셀마다 돌린다
 #     없음         복사본이 없다 → exit 0 · 원본과 바이트 일치
@@ -14,7 +14,7 @@
 #     실워크플로   이 트리 workflows/*.js 전부를 원본으로 → exit 0 · 바이트 일치 (import 가 생기면 그 스킬은 운영에서 매 호출 L4)
 #     cp 실패      쓰기 불가 WORK_DIR → 비0 · cmp 로 넘어가 통과하지 않는다 (종료 코드 확인)
 #   --cells sites  소비자(아래 SITES — 목록 고정)의 실제 준비 줄마다: scriptPath 가 같은 basename 의
-#                  `{WORK_DIR}` 복사본 · 준비 줄이 호출 줄보다 앞 · §12 0단계(경로 판정) 참조 · 준비 명령을 꺼내
+#                  `{WORK_DIR}` 복사본 · 준비 줄이 호출 줄보다 앞 · 호출 계약 0단계(경로 판정) 참조 · 준비 명령을 꺼내
 #                  없음/stale 로 돌려 exit 0 + 바이트 일치 · 없는 WORK_DIR 에서 비0 → `SITE-OK <파일>` 한 줄
 #   --cells all    둘 다 (기본 — 인자 없이 도는 회귀 글롭 경로)
 # --variant contract (기본): 블록 · 사이트 준비 줄에 `cmp -s` · 소비자 allowed-tools 에 `Bash(cmp *)` · tool-inventory 에 cmp
@@ -42,7 +42,7 @@ done
 case "$VARIANT" in contract|plan) ;; *) echo "SETUP --variant 는 contract|plan: $VARIANT"; exit 3 ;; esac
 case "$CELLS" in prep|sites|all) ;; *) echo "SETUP --cells 는 prep|sites|all: $CELLS"; exit 3 ;; esac
 command -v python3 >/dev/null 2>&1 || { echo "SETUP python3 부재"; exit 3; }
-[ -f "$R/guides/skill-authoring.md" ] && [ -d "$R/workflows" ] || { echo "SETUP 플러그인 트리가 아니다: $R"; exit 3; }
+[ -f "$R/modules/workflow-contract.md" ] && [ -d "$R/workflows" ] || { echo "SETUP 플러그인 트리가 아니다: $R"; exit 3; }
 
 PYTHONDONTWRITEBYTECODE=1 python3 -B - "$R" "$VARIANT" "$CELLS" <<'PY'
 import filecmp, json, os, re, shutil, stat, subprocess, sys, tempfile, traceback
@@ -57,7 +57,6 @@ def _crash(*exc):   # 단언기 고장은 3 — 미처리 예외의 기본 exit 
 sys.excepthook = _crash
 TREE, VARIANT, CELLS = sys.argv[1], sys.argv[2], sys.argv[3]
 CONTRACT = VARIANT == "contract"
-GUIDE = os.path.join(TREE, "guides", "skill-authoring.md")
 FAIL = []
 PREP_CELLS = ("없음", "stale", "정상", "형제 접두사", "symlink", "import", "agentType 미등록", "실워크플로", "cp 실패")   # 셀 이름 고정(F-408)
 RAN, SKIPPED = [], []             # 판정한 prep 셀(첫 단언 순) · root 로 건너뛴 셀
@@ -68,8 +67,8 @@ SITES = [
     ("skills/fz-pr-digest/SKILL.md", "search-cross-verify.js", "skills/fz-pr-digest/SKILL.md"),
     ("skills/fz-search/SKILL.md", "search-cross-verify.js", "skills/fz-search/SKILL.md"),
     ("modules/peer-review-workflow.md", "peer-review.js", "skills/fz-peer-review/SKILL.md"),
-    # swarm — 준비 · 호출 줄은 가이드 한 곳(§12 공용 읽기 전용 swarm 절)에 있고, 그 줄을 따르는 소비자 SKILL 의 권한을 함께 본다
-    ("guides/skill-authoring.md", "swarm.js",
+    # swarm — 준비 · 호출 줄은 모듈 한 곳(modules/workflow-contract.md 의 공용 읽기 전용 swarm 절)에 있고, 그 줄을 따르는 소비자 SKILL 의 권한을 함께 본다
+    ("modules/workflow-contract.md", "swarm.js",
      ("skills/fz-peer-review/SKILL.md", "skills/fz-modernize/SKILL.md")),
 ]
 SAFE_PATH = re.compile(r"[A-Za-z0-9_./-]+")
@@ -113,17 +112,17 @@ def real_workflow():
 
 # ── 0단계 블록 추출 ─────────────────────────────────────────────────────────
 def prep_block():
-    """§12 우회 계약 절 안 '0단계' 표지 뒤 첫 ```bash 블록. 없으면 None."""
-    text = read("guides/skill-authoring.md")
-    m = re.search(r"^#### ⛔ scriptPath 거부 우회 계약.*$", text, re.M)
+    """호출 계약의 우회 계약 절 안 '0단계' 표지 뒤 첫 ```bash 블록. 없으면 None."""
+    text = read("modules/workflow-contract.md")
+    m = re.search(r"^### ⛔ scriptPath 거부 우회 계약.*$", text, re.M)
     if not m:
-        return None, "§12 우회 계약 절이 없다"
+        return None, "호출 계약의 우회 계약 절이 없다"
     sec = text[m.end():]
     nxt = re.search(r"^#{2,4} ", sec, re.M)
     sec = sec[: nxt.start()] if nxt else sec
     k = sec.find("0단계")
     if k < 0:
-        return None, "§12 우회 계약 절에 '0단계' 준비가 없다"
+        return None, "호출 계약의 우회 계약 절에 '0단계' 준비가 없다"
     b = re.search(r"```bash\n(.*?)```", sec[k:], re.S)
     if not b:
         return None, "0단계 뒤에 ```bash 블록이 없다"
@@ -176,7 +175,7 @@ def context7_both_names():
 
 def cells_prep():
     block, why = prep_block()
-    if not check("prep", block is not None, "§12 0단계 준비 블록이 있다", why):
+    if not check("prep", block is not None, "호출 계약 0단계 준비 블록이 있다", why):
         return
     if CONTRACT:
         check("prep", "cmp -s" in block, "contract: 블록이 원본 ↔ 복사본 `cmp -s` 를 한다")
@@ -318,7 +317,7 @@ def one_site(rel, base, consumer):
     if m.group(2) != base:
         why.append(f"준비 줄의 basename '{m.group(2)}' ≠ 호출 '{base}'")
     if "0단계" not in pl or "경로 판정" not in pl:
-        why.append("준비 줄이 §12 0단계 경로 판정을 가리키지 않는다")
+        why.append("준비 줄이 호출 계약 0단계 경로 판정을 가리키지 않는다")
     if "exit 0" not in pl:
         why.append("준비 줄에 종료 코드 확인(exit 0 일 때만)이 없다")
     if CONTRACT:

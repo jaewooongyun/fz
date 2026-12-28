@@ -88,7 +88,7 @@ Harness H = (C, R, S, A, Σ, F) where:
 
 Anthropic은 **managed agents**를 `Brain (model reasoning)` + `Hands (tool execution)`로 분리하는 **인프라 레이어** 패턴을 제시. 구성: `Session` + `Harness` + `Sandbox`. 이 3-component는 OS/infrastructure 수준의 관심사.
 
-fz의 `Lead + 결정적 Workflow 워커`(`workflows/*.js` 의 `agent()` 호출 · 반환 JSON 스키마)는 **애플리케이션 레이어**의 다관점 협업 패턴이다. Brain/Hands의 subset이 아니라 다른 계층이다 — `guides/skill-authoring.md` §12
+fz의 `Lead + 결정적 Workflow 워커`(`workflows/*.js` 의 `agent()` 호출 · 반환 JSON 스키마)는 **애플리케이션 레이어**의 다관점 협업 패턴이다. Brain/Hands의 subset이 아니라 다른 계층이다 — `modules/workflow-contract.md`
 
 | 계층 | Anthropic Brain/Hands | fz Lead/Workflow 워커 |
 |------|----------------------|------------------|
@@ -378,7 +378,7 @@ Layer 4: Optimization — 토큰 예산에 맞춰 압축/선택
 
 **자기 검증 루프의 강제 강도**: 프롬프트 지시(모델이 스스로 판단) → `/goal`(별도 모델이 턴마다 조건을 판정한다. 명령을 돌리지 않고 대화에 드러난 결과만 본다) → `Stop` 훅(스크립트가 exit 2 면 되돌린다. 차단 횟수 한도 같은 예외가 있다) 순으로 강해진다. 여기에 새 맥락 리뷰어(대화를 보지 않은 서브에이전트)가 독립된 눈을 더한다 [verified: https://code.claude.com/docs/en/best-practices · https://code.claude.com/docs/en/goal 2026-12-23]. 시험 결과를 되먹이고 다시 시도하게 하면 통과한 턴 수가 최대 12배까지 늘었다 [arxiv preprint, 2026-06, v1 — StaminaBench] [verified: https://arxiv.org/abs/2606.19613v1 2026-12-23].
 
-**에스컬레이션 래더 상세** (fz 의 `modules/execution-modes.md` 래더 · Workflow 실패는 `guides/skill-authoring.md` §12):
+**에스컬레이션 래더 상세** (fz 의 `modules/execution-modes.md` 래더 · Workflow 실패는 `modules/workflow-contract.md`):
 
 아래는 하네스를 설계할 때 쓰는 일반형이다. fz 의 횟수와 단계는 정본을 따른다.
 
@@ -1019,7 +1019,7 @@ Q6: 에이전트가 실패했을 때 복구 경로가 있는가? (회복력)
 | **형식 검증** | 없음 | 있음 (계약 충족) |
 | **적합한 경우** | 비동기 장기 작업 | 학술/이식 |
 
-> fz 현행 = 결정적 Workflow 스크립트(`workflows/*.js`)가 `agent()` 반환 JSON(스키마)으로 단계 사이를 잇는다 — `guides/skill-authoring.md` §12.
+> fz 현행 = 결정적 Workflow 스크립트(`workflows/*.js`)가 `agent()` 반환 JSON(스키마)으로 단계 사이를 잇는다 — `modules/workflow-contract.md`.
 
 ### 파일 기반 통신의 구체적 구현 (Anthropic)
 
@@ -1114,7 +1114,7 @@ Build R2-3: $42.77 (34%)  — 피드백 반영은 초기 구현의 60%
   ↓
 품질 검증 필요?                → YES → Generator≠Evaluator (B)
   ↓
-실시간 에이전트 협업 필요?      → YES → 결정적 Workflow 다단계 협업 (`guides/skill-authoring.md` §12 — fz 워커는 서로 직접 대화하지 않는다)
+실시간 에이전트 협업 필요?      → YES → 결정적 Workflow 다단계 협업 (`modules/workflow-contract.md` — fz 워커는 서로 직접 대화하지 않는다)
   ↓
 프로덕션 안전 필요?            → YES → TypeScript 가드레일 (C)
   ↓
