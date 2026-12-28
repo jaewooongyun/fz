@@ -644,8 +644,22 @@ def _shell_calls(cmd: str, hint, pick):
     return best, (best_u if best else unsure)
 
 
+def gpt_calls(cmd):
+    """명령 글에서 GPT 를 부르는 자리(`GPT_CALL_RE` 의 match) — 종류 뒤 첫 낱말이 도움말 인자면 실행이 아니다. 낱말은 다른 판독기와 같은
+    토크나이저로 읽고(줄 잇기는 셸처럼 지운다 · 리다이렉트와 그 대상은 낱말이 아니다), 읽지 못하면 실행으로 센다."""
+    def helps(c):
+        ws = shell_tokens.words(_call_segment(cmd, c)[len(c[0]):].replace("\\\n", "")) if shell_tokens is not None else []
+        return not shell_tokens.is_unknown(ws) and ws[:1] in (["-h"], ["--help"]) if ws else False
+    return [c for c in GPT_CALL_RE.finditer(cmd) if not helps(c)]
+
+
+def _help_only(args):
+    """`gpt-call.sh <종류> --help` — 도움말만 찍는다. GPT 실행도 런처 호출도 아니다."""
+    return args[1:2] in (["-h"], ["--help"])
+
+
 def _launcher_pick(name, args):
-    return _LAUNCHER.get(name, {}).get(args[0]) if args else None
+    return _LAUNCHER.get(name, {}).get(args[0]) if args and not _help_only(args) else None
 
 
 def _launcher_calls(bash, notifs, results):
@@ -671,7 +685,7 @@ def _launcher_calls(bash, notifs, results):
 def _phase2_pick(name, args):
     if name == "gpt-exec.sh" and args and (args[0] == "resume" or (args[0] == "exec" and any("gpt_review_schema" in a for a in args))):
         return True
-    return True if name == "gpt-call.sh" and args and args[0] in ("verify", "verify-cross") and args[1:2] not in (["-h"], ["--help"]) else None
+    return True if name == "gpt-call.sh" and args and args[0] in ("verify", "verify-cross") and not _help_only(args) else None
 
 
 def _plan_phase2(tool_uses, results):
@@ -995,7 +1009,7 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
             cmd = _shell_part(view)
             # ⛔ 한 명령의 호출을 **모두** 센다(F-335 ⑪) — 첫 매치만 보면 `( A … ) & ( B … ) & wait` 의 B 가 계수 · 배너 대조에서 빠진다.
             #    완료 판정(알림 · 도구 결과)은 Bash 단위라 같은 명령의 호출들이 나눠 쓴다
-            calls = list(GPT_CALL_RE.finditer(cmd))
+            calls = gpt_calls(cmd)
             if calls:
                 break
         for call in calls:

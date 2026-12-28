@@ -199,6 +199,7 @@ SILENT_COUNT = re.compile(r"\b(grep|egrep|fgrep|rg|find)\b[^|;&\n]*2>\s*/dev/nul
                           r"|\b(grep|egrep|fgrep|rg)\s(?:[^|;&\n]*\s)?-[A-Za-z]*c[A-Za-z]*\s[^|;&\n]*2>\s*/dev/null")
 RC_SEEN = re.compile(r"\$\?|pipestatus|PIPESTATUS|\brc=")
 C_LOCALE = re.compile(r"\bLC_(?:ALL|COLLATE)=C\b")
+AWK_NONASCII_CMP = re.compile(r'[!=]=\s*"[^"\n]*[^\x00-\x7f]|"[^"\n]*[^\x00-\x7f][^"\n]*"\s*[!=]=')   # 한글이 연산자 어느 쪽에 있어도 같은 함정이다
 # F-855 — 플러그인 루트 변수에 설치 캐시 경로를 넣는 꼴(글롭 · ls 로 판을 고른다)
 CACHE_ROOT = re.compile(r"\b(?:FZ_)?PLUGIN_ROOT=[^;&|\n]*plugins/cache/[^;&|\s)\"']*\*")
 SHARED_TMP = re.compile(r"""^["']?(?:/tmp/|/private/tmp/|/var/folders/|\$\{?TMPDIR\}?/?)""")   # F-640 — 여러 세션이 함께 쓰는 임시 폴더
@@ -1364,9 +1365,9 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             heads.append((next(x for x in pipe[:-1] if x), ops))
         args = [a.text for a in c.args] if c else []
         if (name == "uniq" or name == "sort" and any(re.fullmatch(r"-[A-Za-z]*u[A-Za-z]*", a) for a in args)
-                or name == "awk" and any(re.search(r'[!=]=\s*"[^"]*[^\x00-\x7f]', a) for a in args)) \
+                or name == "awk" and any(AWK_NONASCII_CMP.search(a) for a in args)) \
                 and not C_LOCALE.search(cmd) and not any(k == "uniq-locale" for k, _ in hits):
-            hits.append(("uniq-locale", " ".join([name] + args[:1])))   # F-821 · F-389
+            hits.append(("uniq-locale", name if name == "awk" else " ".join([name] + args[:1])))   # F-821 · F-389 — awk 의 첫 인자는 프로그램 전체일 수 있다
         # 러너 = `./run.sh` · `bash|sh|zsh …/run.sh` · `--self-test` 인자 — `cat dry-run.sh` 같은 낱말 끝 일치는 러너가 아니다(셋째 검증 #10)
         runners.append(name if name == "run.sh" else args[0] if name in ("bash", "sh", "zsh") and args and os.path.basename(args[0]) == "run.sh"
                        else "--self-test" if "--self-test" in args else "")
@@ -3737,7 +3738,7 @@ def self_test() -> int:
                                                                     "python3 - <<'PY'\nx = \"가나다\"\nPY"]),
             "silent-count": (["grep -rn foo /nonexist 2>/dev/null | wc -l", "grep -c foo a.txt 2>/dev/null"],
                              ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
-            "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u", "awk -F'\\t' '$3!=\"실패\"' a.tsv"],
+            "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u", "awk -F'\\t' '$3!=\"실패\"' a.tsv", "awk '\"실패\" == $3' a"],
                             ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a", "LC_ALL=C awk '$3==\"실패\"' a", "awk '$3 ~ /^실패$/' a", "awk '$3==\"ok\"' a"]),
             "cache-root": (["export FZ_PLUGIN_ROOT=$(ls -d ~/.claude/plugins/cache/fz-orchestrator/fz/*/ | sort -V | tail -1)",
                             "PLUGIN_ROOT=$(echo /u/.claude/plugins/cache/o/fz/0.*)"],
@@ -3750,6 +3751,7 @@ def self_test() -> int:
         for k, (pos, neg) in table.items():
             bad += [("놓침", k, c) for c in pos if not any(kk.split("-none")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
             bad += [("오탐", k, c) for c in neg if any(kk.split("-none")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+        bad += [("이름", w) for w in [dict(pitfall_hits("awk '\"실패\" == $3' a", str(tp_root))).get("uniq-locale")] if w != "awk"]   # 경고에 프로그램 전체를 싣지 않는다
         case("t-pitfall-drain-1211 — 물결 무매칭 글롭 · coding 없는 긴 한글 python 줄 · stderr 버린 개수 · 로캘 uniq · 변수 뒤 한글(명령 · 스크립트)을 "
              "경고하고 처방대로 고친 꼴은 조용하다(F-791 · F-799 · F-821 · F-857)", not bad, bad)
 

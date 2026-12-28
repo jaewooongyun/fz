@@ -13,7 +13,7 @@
   · 부분(subset) — 경로가 전부 문서일 때: 문서 lint 4종(항상) + 바뀐 문서에 기대는 러너
   · 스크립트 부분(F-861) — 문서 밖 경로가 전부 `scripts/<파일>` 코드일 때: 위에 더해 그 스크립트의 self-test(`selftest:scripts/<파일>`)와
     원문 묶음(아래 정의 · 한 단계)이 그 스크립트 이름을 적거나 import 하는 러너. 다음은 전체다 — 하네스(health-check · 선택기 ·
-    러너 실행기) · 그 스크립트를 부르는 코드(scripts/ · tests/lib/ · hooks/)가 다시 불리는 스크립트(묶음 한 단계 밖으로 닿는다) ·
+    러너 실행기 · 배선 검사) · 그 스크립트를 부르는 코드(scripts/ · tests/lib/ · hooks/)가 다시 불리는 스크립트(묶음 한 단계 밖으로 닿는다) ·
     고른 러너와 self-test 가 0
   ⛔ 분류는 경로 **문자열**로만 한다 — 지운 파일도 바뀐 경로다(존재 여부를 보지 않는다).
   · fz-guard 부분(F-1037) — `mods/fz-guard/` 아래 경로는 검사 묶음 `guard:fz-guard`(health-check 5.2 validate · self-test ·
@@ -86,7 +86,7 @@ LINTS = ("lint_contracts.py", "lint_recurrence.py", "lint_doc_freshness.py", "ch
 # 문서만 바꾼 변경에도 늘 돈다 — 계약 표는 문서 문구를 잰다(표 파일만 읽어 러너 의존 탐지에 걸리지 않는다)
 DOC_ALWAYS = ("check_finding_contracts.py",)
 # F-861 — 스크립트 부분 실행에서 빼는 하네스(바뀌면 선택 · 실행 자체가 바뀐다) · 호출 색인을 만드는 폴더(러너 묶음 밖 코드)
-SCRIPT_HARNESS = ("health-check.sh", "health_select.py", "run_runners.py")
+SCRIPT_HARNESS = ("health-check.sh", "health_select.py", "run_runners.py", "check_health_wiring.py")   # 마지막은 어떤 자체 시험을 고를지 정한다(_self_tested)
 CALLER_TOPS = ("scripts", "tests/lib", "hooks")
 SCRIPT_NAME = re.compile(r"(?<![\w.-])([\w.-]+\.(?:py|sh|js|mjs|cjs))(?![\w-])")
 INFRA_DIRS = ("scripts", "schemas", "workflows", "tests", "hooks", ".claude-plugin", "gpt-skills", "templates", "agents")
@@ -112,13 +112,21 @@ NOT_SCAN_BEFORE = re.compile(r"-[def]\s+\"?(?:\$\w+|\$\{\w+\})\"?/$|\bmkdir\b")
 NOT_SCAN_AFTER = re.compile(r"""^["']\s*(?:\)\s*\.(?:is_dir|exists)\(|/\s*["'])""")
 
 
-@functools.lru_cache(maxsize=None)
 def _self_tested(p: Path) -> bool:
     """그 스크립트가 `--self-test` 를 실제로 처리하는가 — 글에만 적은 파일은 아무것도 하지 않고 exit 0 이라 고르면 빈 시험이 통과로 찍힌다(F-1389)."""
     from check_health_wiring import handles   # 배선 검사와 같은 판정
-    return "--self-test" in _read(p) and handles(p)
+    t = _read(p)
+    if "--self-test" not in t:
+        return False
+    if p.suffix == ".py":
+        try:
+            ast.parse(t)
+        except (SyntaxError, ValueError):
+            return True   # 구문이 깨진 파일 — `handles` 는 False 라 빼면 조용히 지나간다. 고르면 그 실행이 실패로 드러난다
+    return handles(p)
 
 
+@functools.lru_cache(maxsize=None)
 def _read(p: Path) -> str:
     try:
         if p.stat().st_size > SOURCE_CAP:
@@ -1137,6 +1145,7 @@ def self_test() -> int:
         "scripts/ringa.py": "import ringb\n" + tested,   # 서로 import 하는 짝(고리) — 깊이가 아니다
         "scripts/ringb.py": "import ringa\n",
         # F-1068 — 사슬 고리는 실제 호출만: 표 · 주석 · cp 인자로 이름만 적은 중간은 고리가 아니다 · subprocess · importlib 적재는 고리다
+        "scripts/brokenst.py": "import sys\nif sys.argv[1:] == ['--self-test']:\n    sys.exit(0\n",   # 구문이 깨졌다 — 고르면 실패로 드러난다
         "scripts/wordonly.py": "x = 1  # 시험은 부르는 쪽의 --self-test 가 갖는다\n",   # 글에만 적었다 — 처리기가 없다
         "scripts/namelib.py": tested,
         "scripts/namemid.py": 'TABLE = ["namelib.py"]  # namelib.py 는 표에만 적는다\n',
@@ -1250,6 +1259,8 @@ def self_test() -> int:
          set(), set()),
         ("f861-script-plus-infra-full", ["scripts/leaf.py", "schemas/x.json"], False, "full", "infra:", set(), set()),
         ("f1389-word-only-is-no-selftest", ["scripts/wordonly.py"], False, "full", "infra:scripts/wordonly.py (러너 · self-test 0)", set(), set()),
+        ("broken-syntax-selftest-is-picked", ["scripts/brokenst.py"], False, "subset", "scripts:1", lints | {"selftest:scripts/brokenst.py"}, set()),
+        ("wiring-check-is-harness", ["scripts/check_health_wiring.py"], False, "full", "infra:scripts/check_health_wiring.py (하네스)", set(), set()),
         ("f1068-name-only-chain-not-deep", ["scripts/namelib.py"], False, "subset", "scripts:1", lints | {"selftest:scripts/namelib.py"}, set()),
         ("f1068-subprocess-chain-deep", ["scripts/sublib.py"], False, "full", "infra:scripts/sublib.py (deep sublib.py<-submid.py<-subtop.sh",
          set(), set()),
@@ -1322,6 +1333,14 @@ def self_test() -> int:
             fails.append(f"f1102-edge-diff-cli: rc {rc} · {line!r} · 옛 판 아님 rc {bad}")
         elif os.environ.get("FZ_SELFTEST_LIST"):
             print("  ok   f1102-edge-diff-cli")
+        # 같은 스크립트를 러너마다 다시 읽지 않는다 — 캐시가 `_read` 에서 떨어지면 cache_info 가 없다
+        _read(root / "namelib.py")
+        hits = getattr(_read, "cache_info", lambda: None)()
+        _read(root / "namelib.py")
+        if hits is None or _read.cache_info().hits != hits.hits + 1:
+            fails.append("runner-source-read-once: 둘째 읽기가 캐시를 쓰지 않는다")
+        elif os.environ.get("FZ_SELFTEST_LIST"):
+            print("  ok   runner-source-read-once")
         # F-1318 — 버전 파일만으로 전체가 되면 출하 게이트 갈래를 가리킨다 · 다른 이유가 있거나 --ship 이면 조용하다
         global ROOT
         keep, ROOT, got = ROOT, root, {}
@@ -1359,7 +1378,7 @@ def self_test() -> int:
         print("  ok   f1285-overlap-counts-unrelated-only")
     fails += [f"{n}: 통과 기록 셀" for n in pass_cells()]
     fails += [f"{n}: 하네스 러너 셀" for n in harness_cells()]
-    total = len(cases) + len(STEP_CASES) + 5 + PASS_CELLS + HARNESS_CELLS
+    total = len(cases) + len(STEP_CASES) + 6 + PASS_CELLS + HARNESS_CELLS
     for f in fails:
         print(f"  FAIL {f}")
     print(f"self-test {total - len(fails)}/{total} passed")

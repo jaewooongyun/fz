@@ -171,8 +171,9 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 2. xcrun --sdk iphonesimulator swiftc -emit-sil -o /dev/null -strict-concurrency=complete -swift-version 5 -target arm64-apple-ios{최소 버전}-simulator minimal_repro.swift 실행
    - minimal_repro: git show pr-{PR}:{FILE}에서 해당 함수/클로저 추출
    - 화면 프레임워크를 쓰지 않는 조각은 xcrun swiftc -emit-sil … 로 충분하다(--sdk · -target 만 뺀 같은 인자)
-   - 조각 자체가 컴파일되지 않는 오류(no such module · 심볼 없음 · 타입 오류)나 주장과 다른 error 가 하나라도 있으면 경고 판정이 아니라 검증 불가로 둔다 — 컴파일러가 앞 단계에서 멈춰 뒤 단계의 경고를 내지 않는다 · -typecheck 는 sending 경고를 내지 않는다
-   - 주장한 동시성 진단이 error 로 나왔으면 아래의 경고가 나온 것으로 센다 — Swift 6 모드는 같은 진단을 error 로 내고, 격리 위반은 Swift 5 모드에서도 대개 error 다
+   - 주장한 진단이 나오지 않았는데 조각 자체가 컴파일되지 않는 오류(no such module · 심볼 없음 · 타입 오류)나 주장과 다른 error 가 하나라도 있으면 '경고 없음' 이 아니라 검증 불가로 둔다 — 컴파일러가 앞 단계에서 멈춰 뒤 단계의 경고를 내지 않는다 · -typecheck 는 sending 경고를 내지 않는다
+   - 주장한 진단이 나왔어도 같은 모드에서 조각 자체의 오류(위와 같은 것)가 함께 있으면, 그 오류가 진단에 나온 타입 · 격리 · 호출과 무관하다는 것을 확인한 뒤에만 센다 — 확인하지 못하면 빠진 선언을 채워 다시 컴파일하거나 검증 불가로 둔다
+   - 주장한 동시성 진단이 error 로 나왔으면 아래의 경고가 나온 것으로 센다 — Swift 6 모드는 같은 진단을 error 로 내고, 격리 위반은 Swift 5 모드에서도 대개 error 다. 판정은 언어 모드마다 따로 하고, 한 모드에서 주장한 진단이 나왔으면 다른 모드의 무관한 error 로 뒤집지 않는다
 3. 결과 해석:
    ├─ "경고 발생한다" 주장 + 실제 경고 없음 → EXCLUDE (이슈 DROP)
    ├─ "경고 발생한다" 주장 + 실제 경고 있음 → INCLUDE 유지

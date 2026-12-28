@@ -738,6 +738,24 @@ def register(reg, base):
         return got == (False, True, None, False), [str(got)]
 
     @reg
+    def r3_help_call_is_not_a_run():
+        # 도움말만 찍은 호출을 실패한 GPT 실행 · 감사 없는 런처로 세면 정상 run 이 비교에서 빠진다
+        from ab_ledger_transcript import _launcher_calls, gpt_calls
+        cmds = ["bash scripts/gpt-call.sh independent-review --help", "bash scripts/gpt-call.sh independent-plan -h", "bash scripts/gpt-call.sh independent-plan --out x"]
+        calls = [_launcher_calls([{"id": "u", "ts": t0, "input": {"command": c}}], {}, {"u": {"ts": t0}}) for c in cmds]
+        n = [len(gpt_calls(c)) for c in ("bash scripts/gpt-call.sh verify --help", "bash scripts/gpt-call.sh review -h", "bash scripts/gpt-call.sh verify --help-x",
+                                                   "bash scripts/gpt-call.sh verify --cd g", "bash scripts/gpt-call.sh verify --help=x", "bash scripts/gpt-call.sh verify \"--help\"",
+                                             "bash scripts/gpt-call.sh verify --he'lp'", "bash scripts/gpt-call.sh verify --help>/dev/null", "bash scripts/gpt-call.sh verify\necho --help",
+                                             "bash scripts/gpt-call.sh verify >/dev/null --help", "bash scripts/gpt-call.sh verify --he\\\nlp", "bash scripts/gpt-call.sh verify 2>&1 --cd g")]
+        with tempfile.TemporaryDirectory(prefix="abl-") as td:   # 대화 기록에서 읽은 목록에도 들지 않는다
+            p = os.path.join(td, "t.jsonl")
+            _write_lines(p, [{"type": "assistant", "timestamp": t0.isoformat(), "cwd": td, "message": {"id": f"m{i}", "content": [{"type": "tool_use", "id": f"u{i}", "name": "Bash", "input": {"command": c}}]}}
+                             for i, c in enumerate(("bash scripts/gpt-call.sh verify --help", "bash scripts/gpt-call.sh verify --out x"))])
+            read = [os.path.basename(g["out"] or "") for g in parse_transcript(p)["gpt"]]
+        got = ([len(x) for x in calls], n, launcher_unmeasured(calls[0], 0), read)
+        return got == ([0, 0, 1], [0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1], 0, ["x"]), [str(got)]
+
+    @reg
     def r3_s14_launcher_wrapped_forms():
         # 8.5 2차 뒤 발견 — 예약어 · 경로 래퍼 · 옵션 든 래퍼 뒤 런처 호출도 센다 · 묶음 옵션처럼 판정 못 한 꼴은 0 이 아니라 미측정
         from ab_ledger_transcript import _launcher_calls

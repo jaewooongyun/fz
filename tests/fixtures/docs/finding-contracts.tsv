@@ -665,6 +665,7 @@ F-1375	modules/evidence-collection.md	lacks	pr-${PR_NUMBER} -- '*.swift'
 F-1375	modules/evidence-collection.md	lacks	pr-{PR} -- '*.swift'
 F-1375	modules/evidence-collection.md	lacks	${BASE_REF} -- '*.swift'
 F-1375	modules/peer-review-gates.md	has:replace	swiftc -emit-sil
+F-1375	modules/peer-review-gates.md	has	한 모드에서 주장한 진단이 나왔으면 다른 모드의 무관한 error 로 뒤집지 않는다
 F-1375	modules/peer-review-gates.md	lacks	XcodeDefault.xctoolchain/usr/bin/swiftc
 F-1374	modules/cross-validation.md	lacks	spec-verify
 F-1374	modules/cross-validation.md	lacks	${CLAUDE_PROJECT_DIR}/memory/
@@ -710,4 +711,4 @@ F-1376	skills/fz-rebase/SKILL.md	lacks	claude plugin path
 F-1376	skills/fz-manage/SKILL.md	lacks	claude plugin path
 F-1376	skills/fz-manage/SKILL.md	lacks	Verifier: sonnet
 F-1381	skills/fz-peer-review/SKILL.md	lacks	> 참조: `modules/peer-review-gates.md` — Factual Claim (4.4)
-F-1391	modules/plan-deep-planning.md	has	그 파일을 부르는 시험에서 자리로 센 경로
+F-1391	modules/plan-deep-planning.md	has	그 파일을 부르는 코드 · 시험(파일 이름만으로 `Grep` 해 모은다)에서 자리로 센 경로

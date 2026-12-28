@@ -68,16 +68,19 @@ def log(*a):
     print(*a, file=sys.stderr)
 
 
-def handles(path: pathlib.Path) -> bool:
+def handles(path: pathlib.Path):
+    """`--self-test` 를 실제로 처리하는가 — True · False · 파이썬 구문이 깨져 모르면 None."""
     t = path.read_text(encoding="utf-8", errors="replace")
+    if "--self-test" not in t:
+        return False
     if path.suffix == ".py":
         # 리터럴이 **처리 문맥**에 있을 때만 — `add_argument("--self-test")` 호출 또는 비교식(`argv == ["--self-test"]` · `in argv`).
         # ⛔ 값 집합 · 정규식 같은 데이터 리터럴은 처리기가 아니다(실측: 라이브러리 모듈 ab_ledger_transcript 가 데이터로만 가진다 —
         #    `--self-test` 로 돌리면 아무것도 안 하고 exit 0 이라 배선하면 빈 시험이 통과로 찍힌다)
         try:
             tree = ast.parse(t)
-        except SyntaxError:
-            return False
+        except (SyntaxError, ValueError):
+            return None
         # 진입점(`if __name__ == "__main__":`)이 없는 모듈은 명령줄을 받지 않는다 — 라이브러리의 비교식은 처리기가 아니다
         if not any(isinstance(x, ast.Compare) and isinstance(x.left, ast.Name) and x.left.id == "__name__" for x in ast.walk(tree)):
             return False

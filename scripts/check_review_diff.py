@@ -223,18 +223,24 @@ def snapshot(repo, skip_dirs):
         return top, _git(top, "write-tree", env=env).decode().strip()
 
 
-def scope_note(work_dir, paths, repo):
-    """승인한 쓰기 범위(`plan/write-scope.txt`) 밖의 파일을 알리는 한 줄. 계획이 없는 작업이면 빈 문자열."""
+def scope_note(work_dir, rows, repo):
+    """승인한 쓰기 범위(`plan/write-scope.txt`) 밖의 파일을 알리는 한 줄. 계획이 없는 작업이면 빈 문자열. `rows` = 바뀐 파일마다 (종류, 경로들 — 옮겼으면 옛 경로 · 새 경로)."""
     if not work_dir or not os.path.isdir(os.path.join(work_dir, "plan")):
         return ""
     from check_evidence_slots import WRITE_SCOPE, scope_paths   # 여기서만 싣는다 — 이 파일은 계획 없는 저장소에서도 홀로 돈다
     scope = scope_paths(work_dir, (WRITE_SCOPE,))
     if scope is None:
         return f"WRITE-SCOPE 미판정 — {WRITE_SCOPE} 없음"
+    paths, touched = [p[-1] for _, p in rows], {q for _, p in rows for q in p}
     top = repo.rstrip("/") + "/"
-    scope = [os.path.normpath(s[len(top):] if s.startswith(top) else s) for s in scope]   # 절대 경로 · `./` 로 적은 항목도 같은 파일이다
+    def rel(s):   # 절대 경로 · 링크로 연 경로 · `./` 로 적은 항목도 같은 파일이다
+        if os.path.isabs(s):
+            s = os.path.join(os.path.realpath(os.path.dirname(s)), os.path.basename(s))
+        return os.path.normpath(s[len(top):] if s.startswith(top) else s)
+    scope = [rel(s) for s in scope]
     # 같은 경로 · 폴더 항목 아래 · 한쪽이 다른 쪽의 끝부분(모노레포 접두 차이 — 적힌 그대로 저장소에 있는 항목은 그 파일이지 이름이 같은 다른 파일이 아니다)
-    loose = [s for s in scope if s not in paths and not os.path.exists(os.path.join(repo, s))]   # 이번에 지운 파일의 항목도 그 파일이다
+    #   이번에 지우거나 옮긴 파일의 항목도 그 파일이고, 저장소 밖 절대 경로는 아무 파일도 가리지 않는다
+    loose = [s for s in scope if s not in touched and not os.path.isabs(s) and not os.path.exists(os.path.join(repo, s))]
     outside = [p for p in paths if not (any(p == s or p.startswith(s + "/") for s in scope) or any(p.endswith("/" + s) or s.endswith("/" + p) for s in loose))]
     if not outside:
         return ""
@@ -256,7 +262,8 @@ def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_
         if end:
             tree = _git(top, "rev-parse", "--verify", f"{end}^{{tree}}").decode().strip()
         names = _git(top, "-c", "core.quotePath=false", "diff", "--name-status", "-z", base, tree)
-        body = _git(top, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
+        # hunk 머리의 이름은 git 기본 규칙(0열 문장)으로 고정한다 — `*.py diff=python` 이면 앞의 def 가 적혀 되돌림 표가 0열 표 안의 줄을 시험으로 읽는다
+        body = _git(top, "-c", "core.quotePath=false", "-c", "diff.python.xfuncname=^[A-Za-z_$].*$", "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
     except GitFail as e:
         print(f"UNRUN: diff 를 뜨지 못했다 — {e} (⛔ 통과 아님)", file=out)
         return 2
@@ -276,7 +283,7 @@ def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_
     print(f"review-diff: files={len(kinds)} new={kinds.count('A')} deleted={kinds.count('D')} → {path}", file=out)
     if fix and kinds:   # 눈이 읽는 동안 고쳤으면 그 눈의 지적은 옛 줄을 본 것일 수 있다
         print(f"⚠️ 리뷰 diff 를 뜬 뒤 바뀐 파일: {' · '.join(p[-1] for _, p in rows)} — 이 파일의 지적은 지금 줄과 다시 대 본다(F-1213)", file=out)
-    note = "" if fix else scope_note(work_dir, [p[-1] for _, p in rows], top)
+    note = "" if fix else scope_note(work_dir, rows, top)
     if note:
         print(note, file=out)
     return 0
@@ -475,8 +482,45 @@ def self_test():
         top = subprocess.run(["git", "-C", repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
         spelled = [scoped(every.replace("a.txt\n", x + "\n", 1))[1] for x in (top + "/a.txt", "./a.txt")]
         check("write-scope-absolute-or-dot-entry", spelled == [[], []], str(spelled))
-        gone = scope_note(os.path.join(d, "scoped"), ["m/zz.md", "zz.md"], repo) if scoped("m/zz.md\n") else None   # m/zz.md 는 저장소에 없다 = 이번에 지웠다
+        gone = scope_note(os.path.join(d, "scoped"), [("D", ["m/zz.md"]), ("M", ["zz.md"])], repo) if scoped("m/zz.md\n") else None   # m/zz.md 는 저장소에 없다 = 이번에 지웠다
         check("write-scope-deleted-entry-hides-nothing", gone == "WRITE-SCOPE outside=1 of 2 — zz.md", str(gone))
+        moved = scope_note(os.path.join(d, "scoped"), [("R100", ["m/zz.md", "n/zz.md"]), ("M", ["zz.md"])], repo)   # m/zz.md 를 n/zz.md 로 옮겼다
+        check("write-scope-moved-entry-hides-nothing", moved == "WRITE-SCOPE outside=2 of 2 — n/zz.md · zz.md", str(moved))
+        attr = os.path.join(d, "attr")   # `diff=python` 저장소에서도 hunk 머리는 0열 문장이다
+        os.makedirs(attr)
+        for rel, body in ((".gitattributes", "*.py diff=python\n"), ("a.py", "def self_test():\n    pass\n\n\nLIMITS = {\n" + "".join(f'    "k{i}": {i},\n' for i in range(9)) + "}\n")):
+            with open(os.path.join(attr, rel), "w", encoding="utf-8") as fh:
+                fh.write(body)
+        for cmd in (["init", "-q"], ["add", "-A"], ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "b"]):
+            subprocess.run(["git", "-C", attr, *cmd], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        with open(os.path.join(attr, "a.py"), "a+", encoding="utf-8") as fh:
+            fh.seek(0)
+            s = fh.read().replace('"k7": 7', '"k7": 70')
+            fh.truncate(0)
+            fh.write(s)
+        rc = write(attr, os.path.join(d, "attr-out"), out=Sink())
+        with open(os.path.join(d, "attr-out", "diff.patch"), encoding="utf-8") as fh:
+            head = [ln for ln in fh if ln.startswith("@@")]
+        check("hunk-head-is-column-zero", rc == 0 and len(head) == 1 and head[0].rstrip().endswith("@@ LIMITS = {"), str(head))
+        mv, plan = os.path.join(d, "mv"), os.path.join(d, "mv-work", "plan")   # 옛 경로는 diff 의 이름 바꿈 행에서 온다 — 부르는 쪽까지 잇는다
+        os.makedirs(plan)
+        with open(os.path.join(plan, "write-scope.txt"), "w", encoding="utf-8") as fh:
+            fh.write("m/zz.md\n")
+        os.makedirs(os.path.join(mv, "m"))
+        with open(os.path.join(mv, "m", "zz.md"), "w", encoding="utf-8") as fh:
+            fh.write("옮길 글\n" * 5)
+        for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "base"], ["mv", "m", "n"]):
+            subprocess.run(["git"] + args, cwd=mv, env=env, check=True, stdout=subprocess.DEVNULL)
+        with open(os.path.join(mv, "zz.md"), "w", encoding="utf-8") as fh:   # 옛 경로와 끝이 같은 새 파일
+            fh.write("다른 글\n")
+        sm = Sink()
+        write(mv, os.path.join(d, "mv-work", "review"), out=sm, work_dir=os.path.join(d, "mv-work"))
+        check("write-scope-moved-entry-from-diff", "WRITE-SCOPE outside=2 of 2 — n/zz.md · zz.md" in sm.text, sm.text)
+        link = os.path.join(d, "linked")
+        os.symlink(top, link)
+        check("write-scope-linked-absolute-entry", scoped(every.replace("a.txt\n", link + "/a.txt\n", 1))[1] == [], str(scoped(every.replace("a.txt\n", link + "/a.txt\n", 1))[1]))
+        away = scoped(every.replace("a.txt\n", "/no-such-worktree/x/a.txt\n", 1))[1]
+        check("write-scope-outside-absolute-hides-nothing", away == [f"WRITE-SCOPE outside=1 of {len(names)} — a.txt"], str(away))
         rc_none, none = scoped(None)
         check("write-scope-missing", rc_none == 0 and none == ["WRITE-SCOPE 미판정 — plan/write-scope.txt 없음"], f"{rc_none} {none}")
         check("write-scope-no-plan-is-silent", scoped(None, plan=False) == (0, []), str(scoped(None, plan=False)))
