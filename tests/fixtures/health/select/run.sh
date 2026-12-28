@@ -7,7 +7,7 @@
 #   infra-path-full    `--changed scripts/md_section.py`        → mode=full (공용 인프라) · check 줄 0
 #   unknown-path-full  `--changed some/new/thing.yaml`          → mode=full (미분류 = 전체) · check 줄 0
 #   doc-path-subset    `--changed <modules 의 system-reminders>` → mode=subset · 문서 lint 4종 · 그 파일 이름을 적은 러너(실행 때 grep)
-#                      전부 선택 · 이 러너 자신(그 파일을 읽지 않는다)은 미선택. 이름 적은 러너가 0개면 lint 만 단언한다
+#                      전부 선택 · 이 러너 자신과 parallel-runners(그 파일을 읽지 않는다)는 미선택. 이름 적은 러너가 0개면 lint 만 단언한다
 #   prints-selection   선택 없이 실제 부분 실행 한 번(docs 아래 없는 경로 — 싼 러너만 걸린다) → 선택 줄 · PARTIAL 줄(선택 N개)이
 #                      총평 앞에 찍히고 · 고른 검사 행만 있고 · exit 이 총평과 맞는다
 #   end-load-elapsed   같은 부분 실행의 MACHINE-LOAD 두 줄 — 끝 줄만 `elapsed=<초>s` 로 끝난다(스크립트 시작부터 벽시계 초 · 관측 칸 · 임계 없음)
@@ -107,6 +107,7 @@ for r in "$R"/tests/fixtures/*/*/run.sh "$R"/tests/workflows/*.js; do
   printf '%s\n' "$sel" | grep -qxF "$rel" || why="$why 이름 적은 러너 빠짐:$rel"
 done
 printf '%s\n' "$sel" | grep -qxF "$SELF_REL" && why="$why 자기 자신이 골라졌다(그 문서를 읽지 않는다)"
+printf '%s\n' "$sel" | grep -q 'parallel-runners' && why="$why 전체 점검을 세 번 도는 러너가 골라졌다(그 문서를 읽지 않는다)"
 if [ -z "$why" ]; then
   ok doc-path-subset "mode=subset · lint 4 · 이름 적은 러너${namers:- 0개(lint 만 단언)} · 선택 $(printf '%s\n' "$sel" | grep -c .)개 · 자기 자신 제외"
 else

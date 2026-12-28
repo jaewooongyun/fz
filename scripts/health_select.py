@@ -52,7 +52,7 @@ exit: 0 선택 출력 · 2 사용법 오류(알 수 없는 옵션 · 읽지 못�
 
 통과 기록 — 같은 트리에 health-check 전체를 두 번 돌리지 않는다
   왜: 커밋 묶음의 끝 커밋 `--ship` · 출하 게이트 ④ 가 같은 트리에 전체를 따로 돌려, 한 출하에 전체가 세 번 돌았다(부하가 높으면 한 번에 30분).
-  usage: health_select.py --record-pass ROOT [--via 표지]  ·  --plan-reuse ROOT --out FILE
+  usage: health_select.py --record-pass ROOT [--via 표지] [--at 초]  ·  --plan-reuse ROOT --out FILE
   · --record-pass — health-check 전체가 exit 0 으로 끝날 때 health-check 가 부른다. 작업 트리가 깨끗할 때만
     `${FZ_RUN_STATE:-~/.fz/runs}/health-pass/<HEAD 트리 해시>` 를 쓴다(내용이 같은 트리는 clone 이 달라도 같은 기록이다)
   · --start-notes ROOT [--full] — health-check 가 러너를 돌기 전에 부른다. 다른 러너 · 게이트가 돌고 있으면 `HEALTH-OVERLAP` 줄,
@@ -113,17 +113,9 @@ NOT_SCAN_AFTER = re.compile(r"""^["']\s*(?:\)\s*\.(?:is_dir|exists)\(|/\s*["'])"
 
 
 def _self_tested(p: Path) -> bool:
-    """그 스크립트가 `--self-test` 를 실제로 처리하는가 — 글에만 적은 파일은 아무것도 하지 않고 exit 0 이라 고르면 빈 시험이 통과로 찍힌다(F-1389)."""
+    """자체 시험을 고를 스크립트인가 — `--self-test` 를 글에만 적은 파일은 아무것도 하지 않고 exit 0 이라 고르면 빈 시험이 통과로 찍힌다(F-1389)."""
     from check_health_wiring import handles   # 배선 검사와 같은 판정
-    t = _read(p)
-    if "--self-test" not in t:
-        return False
-    if p.suffix == ".py":
-        try:
-            ast.parse(t)
-        except (SyntaxError, ValueError):
-            return True   # 구문이 깨진 파일 — `handles` 는 False 라 빼면 조용히 지나간다. 고르면 그 실행이 실패로 드러난다
-    return handles(p)
+    return p.is_file() and handles(p) is not False   # 구문이 깨져 모르는 파일(None)은 고른다 — 빼면 조용히 지나가고, 고르면 그 실행이 실패로 드러난다
 
 
 @functools.lru_cache(maxsize=None)
@@ -722,14 +714,14 @@ def start_notes(root, full: bool) -> list:
     return out
 
 
-def record_pass(root, via: str) -> int:
+def record_pass(root, via: str, at=None) -> int:
     tree = _git(root, "rev-parse", "HEAD^{tree}") if _clean(root) else None
     if not tree:
         print("HEALTH-PASS skip — 작업 트리가 깨끗하지 않거나 git 저장소가 아니다(기록은 커밋된 트리에만 둔다)")
         return 0
     d = _pass_dir()
     d.mkdir(parents=True, exist_ok=True)
-    (d / tree).write_text(f"head={_git(root, 'rev-parse', 'HEAD')} at={int(time.time())} via={via}\n", encoding="utf-8")
+    (d / tree).write_text(f"head={_git(root, 'rev-parse', 'HEAD')} at={int(at or time.time())} via={via}\n", encoding="utf-8")
     print(f"HEALTH-PASS recorded tree={tree[:12]} via={via}")
     return 0
 
@@ -1000,6 +992,12 @@ def pass_cells() -> list[str]:
         (repo / ".claude-plugin" / "plugin.json").write_text(pj % ("", '    "version": "1",\n'))   # 지운 줄 · 더한 줄이 짝 — 다른 객체로 옮김
         g("add", "-A"); g("commit", "-qm", "c10")
         check("f1121-version-key-moved-stays-full", plan().startswith("PLAN full reason=delta-not-doc (full infra:.claude-plugin/plugin.json"))
+        # F-1101 — 다시 쓴 러너가 있으면 기록의 시각은 그 실행 시각이다. 지금으로 적으면 하루가 다 된 통과가 다시 하루를 산다
+        at = lambda h: main(["--record-pass", str(repo), "--at", str(int(time.time()) - h * 3600)])
+        rc, young = at(23), plan()
+        at(25)
+        check("f1101-record-keeps-earliest-run-time", rc == 0 and young.startswith("PLAN reuse ") and " age=1380m" in young and not plan().startswith("PLAN reuse "))
+        record_pass(repo, "full")
         for f in _pass_dir().iterdir():   # 기록을 25시간 전으로 — 하루 넘은 기록은 쓰지 않는다
             f.write_text(re.sub(r"at=\d+", f"at={int(time.time()) - 25 * 3600}", f.read_text()))
         check("pass-stale-record-ignored", plan().startswith("PLAN full reason=no-record"))
@@ -1012,7 +1010,7 @@ def pass_cells() -> list[str]:
     return fails
 
 
-PASS_CELLS = 12
+PASS_CELLS = 13
 GOLD, HUB, UNREL = "tests/fixtures/gpt/golden/run.sh", "tests/fixtures/g/hubread/run.sh", "tests/fixtures/g/unrelated/run.sh"
 CALLER, CITES = "tests/fixtures/g/caller/run.sh", "tests/fixtures/g/cites/run.sh"   # 바꾼 러너를 경로로 부름 · run.sh 를 낱말로만 적음
 # (이름, 경로, 기대 mode, reason 접두, 멈춤 줄이 대는 경로(None = 멈추지 않는다), 반드시 든 step, 들면 안 되는 step)
@@ -1146,6 +1144,7 @@ def self_test() -> int:
         "scripts/ringb.py": "import ringa\n",
         # F-1068 — 사슬 고리는 실제 호출만: 표 · 주석 · cp 인자로 이름만 적은 중간은 고리가 아니다 · subprocess · importlib 적재는 고리다
         "scripts/brokenst.py": "import sys\nif sys.argv[1:] == ['--self-test']:\n    sys.exit(0\n",   # 구문이 깨졌다 — 고르면 실패로 드러난다
+        "scripts/brokenlib.py": "def f(:\n",   # 구문이 깨졌지만 자체 시험을 적지 않았다
         "scripts/wordonly.py": "x = 1  # 시험은 부르는 쪽의 --self-test 가 갖는다\n",   # 글에만 적었다 — 처리기가 없다
         "scripts/namelib.py": tested,
         "scripts/namemid.py": 'TABLE = ["namelib.py"]  # namelib.py 는 표에만 적는다\n',
@@ -1260,6 +1259,7 @@ def self_test() -> int:
         ("f861-script-plus-infra-full", ["scripts/leaf.py", "schemas/x.json"], False, "full", "infra:", set(), set()),
         ("f1389-word-only-is-no-selftest", ["scripts/wordonly.py"], False, "full", "infra:scripts/wordonly.py (러너 · self-test 0)", set(), set()),
         ("broken-syntax-selftest-is-picked", ["scripts/brokenst.py"], False, "subset", "scripts:1", lints | {"selftest:scripts/brokenst.py"}, set()),
+        ("broken-syntax-without-selftest-is-not-picked", ["scripts/brokenlib.py"], False, "full", "infra:scripts/brokenlib.py (러너 · self-test 0)", set(), set()),
         ("wiring-check-is-harness", ["scripts/check_health_wiring.py"], False, "full", "infra:scripts/check_health_wiring.py (하네스)", set(), set()),
         ("f1068-name-only-chain-not-deep", ["scripts/namelib.py"], False, "subset", "scripts:1", lints | {"selftest:scripts/namelib.py"}, set()),
         ("f1068-subprocess-chain-deep", ["scripts/sublib.py"], False, "full", "infra:scripts/sublib.py (deep sublib.py<-submid.py<-subtop.sh",
@@ -1388,8 +1388,10 @@ def self_test() -> int:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--self-test"]:
         return self_test()
-    if argv[:1] == ["--record-pass"] and len(argv) in (2, 4) and (len(argv) == 2 or argv[2] == "--via"):
-        return record_pass(argv[1], argv[3] if len(argv) == 4 else "full")
+    if argv[:1] == ["--record-pass"] and len(argv) % 2 == 0:
+        opts = dict(zip(argv[2::2], argv[3::2]))
+        if set(opts) <= {"--via", "--at"} and opts.get("--at", "0").isdigit():
+            return record_pass(argv[1], opts.get("--via", "full"), opts.get("--at"))
     if argv[:1] == ["--plan-reuse"] and len(argv) == 4 and argv[2] == "--out":
         return plan_reuse(argv[1], argv[3])
     if argv[:1] == ["--start-notes"] and len(argv) in (2, 3) and argv[2:] in ([], ["--full"]):
@@ -1402,7 +1404,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--edge-diff"] and len(argv) in (2, 3):
         return edge_diff_cli(argv[1], Path(argv[2]) if len(argv) == 3 else ROOT)
     if argv[:1] in (["--record-pass"], ["--plan-reuse"], ["--edge-diff"], ["--harness-skip"], ["--start-notes"]):
-        print("health-select: 사용법 — --record-pass ROOT [--via 표지] · --start-notes ROOT [--full] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT] · "
+        print("health-select: 사용법 — --record-pass ROOT [--via 표지] [--at 초] · --start-notes ROOT [--full] · --plan-reuse ROOT --out FILE · --edge-diff OLD.py [ROOT] · "
               "--harness-skip ROOT", file=sys.stderr)
         return 2
     ship, step, paths, i = False, False, [], 0

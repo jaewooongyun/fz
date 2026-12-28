@@ -1559,10 +1559,11 @@ esac
 case "$HPLAN" in
   "PLAN reuse "*) rm -f "$HLOG"; echo "  ✅ health-check 재사용 — 같은 트리의 전체 통과 기록(${HPLAN#PLAN reuse })" ;;
   *) if bash scripts/health-check.sh ${HARGS[@]+"${HARGS[@]}"} >"$HLOG" 2>&1; then
+       HAT="$(sed -n 's/^REUSED-OLDEST \([0-9][0-9]*\)$/\1/p' "$HLOG")"   # 다시 쓴 러너가 있으면 그 가운데 가장 이른 실행 시각
        rm -f "$HLOG"
        echo "  ✅ health-check exit 0"
        # 차이만 돈 통과도 기록한다 — 기록 있는 조상(전체 통과) + 차이 검사 통과 = 이 트리의 통과다
-       [ "${#HARGS[@]}" -eq 0 ] || python3 scripts/health_select.py --record-pass "$ROOT_DIR" --via delta >/dev/null 2>&1 || true
+       [ "${#HARGS[@]}" -eq 0 ] || python3 scripts/health_select.py --record-pass "$ROOT_DIR" --via delta ${HAT:+--at "$HAT"} >/dev/null 2>&1 || true
      else
        note "health-check 실패 (로그: $HLOG)"
      fi ;;

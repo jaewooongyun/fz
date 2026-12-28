@@ -127,20 +127,38 @@ cell("f1059-step-not-selected-not-run", other_full == 0 and other_step != 0,
 #   STEP_NARROW=1 이면 기록기를 부르지 않고, 대조(STEP_NARROW=0)는 부른다 — 대조가 깨지면 이 셀은 아무것도 재지 못한 것이다
 RECORDER = (   # 심을 기록기 — 따옴표로 시작하는 줄이라 배선 대조가 이 러너의 플래그로 읽지 않는다
     "import pathlib, sys\na = sys.argv\nif '--record-pass' in a:\n"
-    "    pathlib.Path(a[a.index('--record-pass') + 1], 'RECORDED').write_text(a[a.index('--via') + 1] if '--via' in a else '')\n")
+    "    pathlib.Path(a[a.index('--record-pass') + 1], 'RECORDED').write_text(' '.join(a[a.index('--via') + 1:] if '--via' in a else []))\n")
 fn = re.search(r"^report_and_exit\(\) \{.*?^\}", (pathlib.Path(sys.argv[11]) / "scripts/health-check.sh").read_text(encoding="utf-8"), re.S | re.M)
-def recorded(narrow):
-    fake = X / f"rae{narrow}"
+said = {}   # 시각 → 출하 게이트가 읽는 줄(차이만 돈 통과는 그쪽이 적는다)
+def recorded(narrow, at=""):
+    fake = X / f"rae{narrow}{at}"
     (fake / "scripts").mkdir(parents=True)
     (fake / "scripts/health_select.py").write_text(RECORDER, encoding="utf-8")
     body = (f"machine_load(){{ :; }}\nROOT='{fake}'; NAMES=(a); CODES=(0); NOTES=(ok); SKIP_N=0; UNRUN=0; DETAIL_OUT=''; "
-            f"LINT_OUT=''; STEP_NARROW={narrow}; PASS_VIA=full\n{fn.group(0) if fn else 'report_and_exit(){ :; }'}\nreport_and_exit\n")
-    subprocess.run(["bash", "-c", body], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
-    return (fake / "RECORDED").exists() and (fake / "RECORDED").read_text() == "full"   # 기록 = 실제로 돈 전체 통과(via=full)
+            f"LINT_OUT=''; STEP_NARROW={narrow}; PASS_VIA=full; PASS_AT='{at}'\n{fn.group(0) if fn else 'report_and_exit(){ :; }'}\nreport_and_exit\n")
+    r = subprocess.run(["bash", "-c", body], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    said[at] = [ln for ln in r.stdout.splitlines() if ln.startswith("REUSED-OLDEST")]
+    return (fake / "RECORDED").read_text() if (fake / "RECORDED").exists() else None
+# 실행기가 남긴 `reused` 한 줄(수 · 가장 이른 실행 시각)을 표와 통과 기록이 받는가 — 판정 함수만 떼어, 결과 파일을 심는 가짜 실행기로 부른다
+HC = (pathlib.Path(sys.argv[11]) / "scripts/health-check.sh").read_text(encoding="utf-8")
+def reused(line):
+    fake = X / f"reused{len(line)}"
+    (fake / "scripts").mkdir(parents=True)
+    files = {"0.rc": "0", "0.out": "PASS", **({"reused": line} if line else {})}
+    (fake / "scripts/run_runners.py").write_text(
+        f"import pathlib, sys\na = sys.argv\nfor f, body in {files!r}.items():\n    pathlib.Path(a[a.index('--out-dir') + 1], f).write_text(body)\n", encoding="utf-8")
+    fns = [re.search(rf"^{n}\(\) \{{.*?^\}}", HC, re.S | re.M) for n in ("classify", "chk_runners")]
+    init = re.search(r"^HARNESS_SKIP=\(\).*$", HC, re.M)
+    body = "\n".join(["set -u", init.group(0) if init else "", *(f.group(0) if f else "" for f in fns), f"ROOT='{fake}'; STEP_NARROW=0; UNRUN=0",
+                      'record() { echo "ROW $3"; }; detail() { :; }', f"chk_runners '{sys.argv[11]}/tests/fixtures/zzstep/other/run.sh'", 'echo "AT $PASS_AT"'])
+    r = subprocess.run(["bash", "-c", body], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    return r.stdout.split("\n")[:-1] or r.stderr
 marker = "⛔ Step 경계(--step) — 회귀 오라클을 러너 1개 · 바꾼 스크립트 self-test 1개로 좁혔다 · 출하 게이트 아님"
-narrow_rec, control_rec = recorded(1), recorded(0)
-cell("f1059-step-no-pass-receipt", fn is not None and marker in out["step"].splitlines() and not narrow_rec and control_rec,
+narrow_rec, control_rec, at_rec = recorded(1), recorded(0), recorded(0, "123")
+cell("f1059-step-no-pass-receipt", fn is not None and marker in out["step"].splitlines() and narrow_rec is None and control_rec == "full",   # 기록 = 실제로 돈 전체 통과(via=full)
      f"함수 {'있음' if fn else '없음'} · 표지 {'있음' if marker in out['step'] else '없음'} · 좁힘 기록 {narrow_rec} · 대조 기록 {control_rec}")
+runs = [reused("2 200\n"), reused("")]
+cell("f1101-pass-record-gets-earliest-run-time", at_rec == "full --at 123" and said == {"": [], "123": ["REUSED-OLDEST 123"]} and runs == [["ROW 1개 전건 통과 · 같은 트리 재사용 2개", "AT 200"], ["ROW 1개 전건 통과", "AT "]], f"기록기에 준 인자 {at_rec!r} · 낸 줄 {said} · 읽은 시각 {runs}")
 zl = "HEALTH-SELECT full 좁힘 불가 — 고를 시험 0: hooks/zz-zero-probe.sh · 전체 실행 필요"
 cell("f1059-step-zero-exit2", zero_rc == 2 and zl in out["zero"].splitlines() and not TABLE.search(out["zero"]),
      f"rc {zero_rc} · 줄 {'있음' if zl in out['zero'] else '없음'}")
@@ -159,6 +177,6 @@ want = ("docs/completion-gates.md:", "modules/gates.md:", "examples/hooks.json.e
 # 사본은 러너를 지워 미실행 범주가 함께 나온다 — 선검사가 통과하지 않았는지(비0)와 상세 내용만 본다
 cell("f1067-fresh-detail-all-items", fresh_rc != 0 and "■ cited-selftest-count (3건)" in det and all(w in det for w in want),
      f"rc {fresh_rc} · 상세에 {[w for w in want if w in det]}")
-print(f"step: {'PASS' if not fails else 'FAIL'} ({11 - fails}/11)")
+print(f"step: {'PASS' if not fails else 'FAIL'} ({12 - fails}/12)")
 sys.exit(1 if fails else 0)
 PY

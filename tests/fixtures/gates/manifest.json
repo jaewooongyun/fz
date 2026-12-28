@@ -7888,6 +7888,142 @@
       "why": "F-1056 — 별도 gate_check 실행은 결과 폴더가 달라 나누지 않는다(호출 2) · 같은 결과라 증거 줄이 같아 원장 바이트는 그대로다 — 다시 돈 것은 호출 횟수로 잰다"
     },
     {
+      "id": "f1101-only-runs-fresh",
+      "category": "execution",
+      "ledger": "runonce/shared.md",
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "FZ_RUNNER_FRESH": ""
+      },
+      "edits": [
+        {
+          "replace": [
+            "cd \"$FZ_IMPL_ROOT\" || exit 2; python3 -B \"$RR\" --once r.sh a\n  EXPECT: out a",
+            "echo fresh=${FZ_RUNNER_FRESH:-none}\n  EXPECT: fresh=1"
+          ]
+        }
+      ],
+      "args": [
+        "--only",
+        "G1"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "PASS  G1"
+        ]
+      },
+      "why": "F-1101 — 이름을 댄 게이트는 하루 안 통과 기록도 쓰지 않고 실제로 돈다: 판정기가 CHECK 에 FZ_RUNNER_FRESH=1 을 준다"
+    },
+    {
+      "id": "f1101-plain-run-may-reuse",
+      "category": "execution",
+      "ledger": "runonce/shared.md",
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "FZ_RUNNER_FRESH": ""
+      },
+      "edits": [
+        {
+          "replace": [
+            "cd \"$FZ_IMPL_ROOT\" || exit 2; python3 -B \"$RR\" --once r.sh a\n  EXPECT: out a",
+            "echo fresh=${FZ_RUNNER_FRESH:-none}\n  EXPECT: fresh=none"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "expect_stdout": [
+          "PASS  G1"
+        ]
+      },
+      "why": "F-1101 — 짝: 이름을 대지 않은 실행은 그 변수를 주지 않는다(통과 기록을 다시 쓸 수 있다 · exit 1 은 G2 몫)"
+    },
+    {
+      "id": "f1101-reuse-notice-is-not-evidence",
+      "category": "execution",
+      "ledger": "runonce/shared.md",
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "FZ_RUNNER_FRESH": ""
+      },
+      "edits": [
+        {
+          "replace": [
+            "cd \"$FZ_IMPL_ROOT\" || exit 2; python3 -B \"$RR\" --once r.sh a\n  EXPECT: out a",
+            "echo \"runner=tests/zz-token/run.sh ran_at=x\" >> \"$FZ_RUNNER_NOTICE\"\n  EXPECT: zz-token"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "FAIL  G1",
+          "REUSED G1: runner=tests/zz-token/run.sh ran_at=x"
+        ]
+      },
+      "why": "F-1101 — 재사용 알림에 적힌 러너 경로는 EXPECT 의 증거가 아니다: 알림은 결과 폴더의 파일로 오고 판정기가 따로 낸다. 러너가 토큰을 내지 않았으면 다시 쓴 실행도 새 실행처럼 실패한다"
+    },
+    {
+      "id": "f1101-check-output-like-notice-counts",
+      "category": "execution",
+      "ledger": "runonce/shared.md",
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "FZ_RUNNER_FRESH": ""
+      },
+      "edits": [
+        {
+          "replace": [
+            "cd \"$FZ_IMPL_ROOT\" || exit 2; python3 -B \"$RR\" --once r.sh a\n  EXPECT: out a",
+            "echo \"REUSED runner=legitimate OK\"\n  EXPECT: legitimate OK"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "expect_stdout": [
+          "PASS  G1"
+        ]
+      },
+      "why": "F-1101 — 짝: CHECK 가 스스로 낸 줄은 알림과 꼴이 같아도 EXPECT 의 증거다(exit 1 은 G2 몫)"
+    },
+    {
+      "id": "f1101-check-may-wipe-result-folder",
+      "category": "execution",
+      "ledger": "runonce/shared.md",
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "FZ_RUNNER_FRESH": ""
+      },
+      "edits": [
+        {
+          "replace": [
+            "cd \"$FZ_IMPL_ROOT\" || exit 2; python3 -B \"$RR\" --once r.sh a\n  EXPECT: out a",
+            "rm -rf \"$FZ_RUNNER_CACHE\"; echo wiped\n  EXPECT: wiped"
+          ]
+        }
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "expect_stdout": [
+          "PASS  G1",
+          "FAIL  G2"
+        ]
+      },
+      "why": "F-1101 — CHECK 가 결과 폴더를 지워도 그 게이트와 다음 게이트를 끝까지 판정한다"
+    },
+    {
       "id": "f1056-from-plan-warns-shared-runner",
       "category": "fromplan",
       "ledger": "fromplan/plan-shared-runner.json",

@@ -34,6 +34,8 @@
 #   ⛔ 네 인자가 없으면 이전과 같은 전체 실행이다. 부분 실행은 출하 게이트가 아니다 — 표 아래 `⛔ 부분 실행(PARTIAL)` 줄이 표시다
 #   전체 실행의 하네스 메타 러너(머리 `# @health-scope: harness`)는 메타 러너까지 돈 마지막 전체 통과 기록 이후 의존이 바뀌었을 때만 돈다 —
 #   건너뛰면 `하네스 러너 재사용` 행이 남는다(4.6 앞 주석 · FZ_HEALTH_FRESH=1 이면 전부 돈다)
+#   그 밖의 러너는 24시간 안에 같은 트리 · 같은 환경에서 통과한 기록이 있으면 다시 돌지 않는다 — 회귀 오라클 행에 `같은 트리 재사용 K개` 가 붙고,
+#   전체 실행 · 부분 실행 모두 FZ_HEALTH_FRESH=1 이면 실제로 돈다(run_runners.py 머리 § 통과 기록)
 # exit: 0=전 검사 통과 / 1=검사 실패 있음 / 2=사전조건 실패
 set -u
 
@@ -48,7 +50,7 @@ fi
 STRICT_FRESHNESS=0
 REALMODE_ONLY=0
 BLOCK=""
-HARNESS_SKIP=() HS_BASE="" PASS_VIA="full"   # 하네스 메타 러너 건너뛰기(4.6 앞) — 건너뛴 실행의 통과 기록은 다음 기준이 되지 못한다
+HARNESS_SKIP=() HS_BASE="" PASS_AT="" PASS_VIA="full"   # 하네스 메타 러너 건너뛰기(4.6 앞) — 건너뛴 실행의 통과 기록은 다음 기준이 되지 못한다
 SELECT=0 SELECT_ONLY=0 SEL_ARGS=() CHANGED=() STEP=0 STEP_NARROW=0 STEP_RUNNERS=() STEP_SELFTESTS=() HAS_FROM=0   # 경로별 선택(H2-9) — 네 인자 중 하나라도 있어야 SELECT=1 이 된다
 PREFLIGHT_ONLY=0 FRESH_ARGS=()   # 출하 선검사(F-966) — 문서 lint 에 --contracts-only 를 넘긴다
 USAGE="health-check.sh [--strict-freshness] [--realmode-only] [--block <ledgers|gate-selftest|stop-hook>] [--changed <경로>]... [--changed-from <파일>] [--ship] [--step] [--select-only] [--preflight]"
@@ -195,7 +197,7 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
     set -- ${hs_keep[@]+"${hs_keep[@]}"}
   fi
   if command -v node >/dev/null 2>&1; then
-    T_TOTAL=0 T_FAIL=0 T_BAD="" T_UN=0 T_UNLIST="" T_CLS=0 T_RETRY="" T_LOAD="" T_WHY=""
+    T_TOTAL=0 T_FAIL=0 T_BAD="" T_UN=0 T_UNLIST="" T_CLS=0 T_RETRY="" T_LOAD="" T_WHY="" T_REUSED=0
     # 러너 하나를 3분 판정한다 — 출력을 버리면 UNRUN 표지를 볼 수 없다(F-335 ⑬)
     t_one() {
       T_TOTAL=$((T_TOTAL + 1))
@@ -242,6 +244,8 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
         [ "$T_CLS" -eq 0 ] || T_LOAD="$T_LOAD · $t_name $(printf '%s' "$t_meta" | sed -nE 's/^load_start=([^ ]*) load_end=([^ ]*) .*/\1→\2/p')"
         [ "$T_CLS" -eq 0 ] || t_why "$t_name" "$t_out"
       done
+      # 같은 트리의 통과 기록을 다시 쓴 러너(run_runners.py · F-1101) — 수는 행에 적고, 전체 통과 기록의 시각은 그 가운데 가장 이른 실행 시각으로 한다
+      [ -f "$RR/reused" ] && read -r T_REUSED PASS_AT < "$RR/reused"
       rm -rf "$RR"
     fi
     # ⛔ 실패와 미실행이 함께 있으면 둘 다 보고한다 — 한 행은 ⛔ 와 ⏸ 를 함께 표시할 수 없어 미실행 행을 따로 둔다
@@ -250,6 +254,7 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
       record "회귀 오라클" UNRUN "미실행 — 러너 0개 발견 (경로 오타 의심, ⛔ PASS 아님)"
     else
       RN="${T_RETRY:+ · 준비 실패 뒤 단독 재시도:$T_RETRY}"
+      [ "$T_REUSED" -eq 0 ] || RN="$RN · 같은 트리 재사용 ${T_REUSED}개"
       [ "$T_FAIL" -gt 0 ] && record "회귀 오라클" 1 "⛔ ${T_FAIL}/${T_TOTAL} 실패 —$T_BAD$RN"
       if [ "$T_UN" -gt 0 ]; then
         UNRUN=$((UNRUN + 1))
@@ -635,7 +640,8 @@ report_and_exit() {   # $1 = 부분 실행 표지 줄 — 비면 전체 실행�
   echo "✅ 전 검사 통과 (exit 0)"
   # 전체 실행 통과만 기록한다($1 부분 실행 표지가 빌 때) — 출하 게이트 ④ 가 같은 트리에 전체를 다시 돌지 않게(health_select.py 통과 기록)
   #   Step 경계로 좁힌 실행(F-1059)은 표지가 비어도 기록하지 않는다 — 회귀 오라클을 다 돌지 않았다
-  if [ -z "${1:-}" ] && [ "$STEP_NARROW" -ne 1 ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" --via "$PASS_VIA" || true; fi
+  if [ -z "${1:-}" ] && [ "$STEP_NARROW" -ne 1 ]; then python3 "$ROOT/scripts/health_select.py" --record-pass "$ROOT" --via "$PASS_VIA" ${PASS_AT:+--at "$PASS_AT"} || true; fi
+  [ -z "${PASS_AT:-}" ] || echo "REUSED-OLDEST $PASS_AT"   # 차이만 돈 통과를 적는 출하 게이트(check_release_sync.sh ④)가 읽는다
   exit 0
 }
 

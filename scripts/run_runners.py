@@ -10,7 +10,8 @@
   --jobs N        동시 실행 수(1 이면 직렬 · 옛 동작과 같다). 기본 4
   --cwd DIR       러너를 돌릴 작업 폴더(health-check 는 플러그인 루트)
   --out-dir DIR   러너마다 `<i>.rc` · `<i>.out` · `<i>.meta`(i = 입력 순서 0부터)를 쓴다. 러너가 아무것도 못 남기면 rc 2 + `UNRUN:` 표지
-                  meta 한 줄 = `load_start=<1분 부하> load_end=<1분 부하> solo=0|1 retried=0|1 first_rc=<첫 시도 rc>`(못 재면 '?')
+                  meta 한 줄 = `load_start=<1분 부하> load_end=<1분 부하> solo=0|1 retried=0|1 first_rc=<첫 시도 rc> reused=0|1 at=<실제로 돈 시각>`
+                  (부하를 못 재거나 돌지 않았으면 '?'). 다시 쓴 러너가 있으면 `reused` 파일에 `<수> <그 가운데 가장 이른 실행 시각>` 한 줄
   -- RUNNER...    `bash RUNNER` 로 돈다. 실행 전후 러너 바이트가 다르면 rc 2 + `UNRUN:` 로 남긴다(F-948 — bash 는 스크립트를 읽어 가며
                   실행해서 도는 러너를 고치면 거짓 문법 오류가 난다 · 고친 뒤 배치를 다시 돈다).
                   ⛔ 실행기는 대상 트리에 사본 · 표지 파일을 쓰지 않는다 — 트리를 복사 · 순회하는 러너와 경합한다(F-1042 · 같은 폴더 사본에서
@@ -22,10 +23,28 @@
 exit: 0 = 전부 실행(결과는 rc 파일이 말한다) · 2 = 인자 오류(⛔ 통과 아님)
 
 --once RUNNER [ARG...] (F-1056) — 게이트 CHECK 가 러너를 부르는 꼴. `bash RUNNER ARG...` 를 지금 폴더에서 돌리고 출력 · 종료 코드를 그대로 낸다.
-  환경 `FZ_RUNNER_CACHE`(gate_check 가 부작용 없는 게이트에 실행마다 새 폴더로 준다)가 있으면 키(러너 실경로 · 러너 내용 · 인자 · 실경로 cwd ·
-  cwd 트리 내용 지문 · 환경 지문 — 휘발 변수 제외)가 같은 결과를 한 번만 만들고 다시 쓴다. 출력은 stdout · stderr 를 합쳐 싣는다.
+  환경 `FZ_RUNNER_CACHE`(gate_check 가 부작용 없는 게이트에 실행마다 새 폴더로 준다)가 있으면 열쇠(러너의 부른 경로 · 실경로 · 내용 · 인자 ·
+  작업 폴더 · HEAD 커밋 · 트리 지문 · 환경 변수 — 휘발 변수 제외)가 같은 결과를 한 번만 만들고 다시 쓴다. 출력은 stdout · stderr 를 합쳐 싣는다.
   기록 소요가 `FZ_GATE_TIMEOUT`(그 게이트의 시간 한도)을 넘으면 다시 돈다 — 짧은 한도 게이트가 긴 실행 결과를 공짜로 받지 않는다.
   트리 지문을 못 재면(저장소 아님 · 트리 밖 링크) 나누지 않고 그냥 돈다.
+
+통과 기록(F-1101) — 묶음 실행과 `--once` 가 함께 쓴다. 같은 열쇠로 통과한 러너는 다시 돌지 않고 그때의 출력을 낸다(`Passes`).
+  대상   작업 폴더의 저장소가 추적하는 `tests/**/run.sh` 를 그 경로로 인자 없이 부를 때만. `--once` 는 결과 폴더를 받은 게이트이고 `FZ_IMPL_ROOT` 가 다른 트리를
+         가리키지 않을 때만이다(가리키면 러너가 그 트리를 재야 한다). 대상이 아니면 기록이 없던 때와 똑같이 돈다.
+         인자 · 밖에 있는 러너와 링크는 트리 밖 입력을 지문이 덮지 못하고,
+         메타 러너(머리 `# @health-scope: harness`)는 자기 건너뛰기 규칙이 있다
+  열쇠   러너의 부른 경로 · 실경로 · 내용 · 작업 폴더 실경로 · HEAD 커밋 · 트리 지문 · 러너가 받는 환경 변수 전체(셸마다 다른 둘 제외) · 환경 지문
+         ⛔ 부르는 쪽 사정인 변수(CALLER_ENV)는 대상 러너에게 넘기지 않는다 — 넘기면 열쇠에 없는 값이 결과를 바꾼다
+  적기   rc 0 · 재시도 없음 · 시작할 때의 HEAD 커밋과 트리 지문이 그 러너가 끝난 뒤에도 같음. 실패 · 미실행은 적지 않고, 게이트의 시간 한도가
+         다 됐으면 통과도 적지 않는다
+  읽기   실제로 돈 지 24시간 안 · `FZ_HEALTH_FRESH` · `FZ_RUNNER_FRESH` 없음 · `--once` 는 결과 폴더를 받은 게이트이고 기록 소요가 한도 안일 때
+         두 변수는 읽기만 끈다 — 방금 실제로 돈 통과는 그대로 적는다. 앞의 것은 전체 통과 기록까지 끄고(health_select.py), 뒤의 것은 여기만 끈다
+  알림   묶음은 meta 의 `reused=1`, `--once` 는 `REUSED runner=<경로> ran_at=<시각>` 한 줄 — 판정기가 `FZ_RUNNER_NOTICE` 로 파일을 대면 거기에만 적고(적지 못해도 출력에 내지 않는다), 사람이 부르면 stderr 에 낸다
+  기록을 읽고 쓰는 데 실패하면 없는 것으로 보고 돈다 — 러너의 판정은 바뀌지 않는다. `--once` 는 준비에 게이트 시간 한도의 1/4, 적기에 남은 시간만 쓰고
+  넘기면 버린다(`within`) — 지문 · 환경 · 쓰기 가운데 무엇이 느려도 게이트가 시간을 잃지 않는다
+  남는 틈  러너가 읽는 홈 폴더 설정 · 시스템 도구의 판 · git 이 무시하는 파일 · 저장소의 가지 이름과 태그와 원격 참조와 설정은 열쇠에 없다.
+         git 이 같다고 하는데 본문만 다른 파일(clean 필터)은 크기까지 같으면 보지 못한다. 도는 동안 고쳤다가 끝나기 전에 되돌린 파일도
+         보지 못한다(양 끝만 견준다) — `FZ_HEALTH_FRESH=1` 이면 전부 실제로 돈다
 
 Python 3.9 stdlib 전용.
 """
@@ -33,20 +52,29 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gate_check import GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, item_digest, tree_fingerprint   # noqa: E402 — 같은 지문 함수(F-1056)
+from gate_check import GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, RUNNER_FRESH_ENV, RUNNER_NOTICE_ENV, env_fingerprint, item_digest, tree_fingerprint   # noqa: E402 — 같은 지문 함수(F-1056)
+from health_select import HARNESS_SCOPE, PASS_MAX_AGE_S   # noqa: E402 — 메타 러너 표지 · 통과 기록이 사는 시간
 
 OK, UNRUN = 0, 2
+FRESH_ENV = ("FZ_HEALTH_FRESH", RUNNER_FRESH_ENV)
+SHELL_ENV = {"SHLVL", "_"}   # 셸마다 달라지는 값
+CALLER_ENV = {"PWD", "OLDPWD", "FZ_IMPL_ROOT", "FZ_WORK_DIR", "FZ_HEALTH_JOBS", GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, RUNNER_NOTICE_ENV, *FRESH_ENV}   # PWD 가 없으면 bash 가 실경로로 채운다
+ONCE_VOLATILE = {"PWD", "OLDPWD", *SHELL_ENV, GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, RUNNER_NOTICE_ENV}   # 게이트마다 · 셸마다 달라지는 값 — 한 실행 안의 열쇠에서 뺀다
+TARGET_RE = re.compile(r"tests/(?:.+/)?run\.sh")
 TIMING_MARK = re.compile(r"^# runner: timing-sensitive\b", re.M)
 SETUP_MARK = re.compile(r"^SETUP( |:|$)", re.M)
 TRACEBACK = "Traceback (most recent call last)"
@@ -84,12 +112,132 @@ def _bytes(path: str):
         return None
 
 
-def _exec(runner: str, cwd: str):
+def _git(cwd: str, *args) -> str:
+    try:
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else ""
+
+
+def targets(runners, cwd: str) -> dict:
+    """통과 기록의 대상 {러너: 저장소 안 경로} — 조건은 파일 머리. 부른 경로가 추적 경로여야 한다: 저장소 밖에 둔 링크는 `$0` 옆의 밖 파일을 읽는다."""
+    top = os.path.realpath(_git(cwd, "rev-parse", "--show-toplevel").rstrip("\n") or os.devnull)
+    tracked = [x for x in _git(top, "ls-files", "-z", "--", "tests").split("\0") if TARGET_RE.fullmatch(x)] if os.path.isdir(top) else []
+    out = {}
+    for r in runners:
+        p = _abs(r, cwd)
+        rel = next((x for x in tracked if p.endswith("/" + x) and os.path.realpath(p[:-len(x)]) == top), None)
+        if rel and not HARNESS_SCOPE.search((_bytes(p) or b"").decode("utf-8", "replace")):
+            out[r] = rel
+    return out
+
+
+def child_env(target: bool):
+    """러너에게 줄 환경 — 대상이 아니면 None(물려준다)."""
+    return {k: v for k, v in os.environ.items() if k not in CALLER_ENV} if target else None
+
+
+def snapshot(cwd: str):
+    """(HEAD 커밋, 트리 지문) — 못 재면 None. 트리 지문은 내용만 보므로 메시지만 고친 커밋은 HEAD 로 가른다."""
+    head, tree = _git(cwd, "rev-parse", "HEAD").strip(), tree_fingerprint(cwd)
+    return (head, tree) if head and tree else None
+
+
+def within(seconds: float, job):
+    """`job` 을 그 시간 안에서만 기다린다 — 시간이 없거나 넘기거나 실패하면 None. 느린 걸음이 git 인지 폴더 훑기인지 쓰기인지 가리지 않는다."""
+    got = []
+    if seconds <= 0:
+        return None
+
+    def go():
+        with contextlib.suppress(Exception):   # 기록은 덤이다 — 실패가 러너의 출력과 판정에 닿지 않는다
+            got.append(job())
+    t = threading.Thread(target=go, daemon=True)   # 남겨 두고 끝낼 수 있다 — 적기는 임시 파일을 바꿔 넣는 것이라 반쯤 적힌 기록이 없다
+    t.start()
+    t.join(min(seconds, threading.TIMEOUT_MAX))
+    return got[0] if got else None
+
+
+def _abs(runner: str, cwd: str) -> str:
+    p = os.path.join(cwd, runner)
+    short = os.path.normpath(p)
+    with contextlib.suppress(OSError):   # 운영체제가 두 경로를 같은 폴더로 열 때만 접는다 — `링크/..` · `없는 폴더/..` · `파일/..` 를 글자로 접으면 다른 러너가 돈다
+        if os.path.samefile(os.path.dirname(p), os.path.dirname(short)):
+            return short
+    return p
+
+
+def _key(runner: str, cwd: str, state, *rest):
+    """기록의 열쇠 — 못 재면 None(다시 쓰지 않는다). 부른 경로도 넣는다: 링크로 한 본문을 나눠 쓰는 두 러너는 `$0` 이 다르다.
+    상대 경로와 절대 경로는 열쇠가 같으므로 대상 러너는 늘 절대 경로로 돌린다."""
+    p = _abs(runner, cwd)
+    body = item_digest(p) if state else None
+    if body in (None, "absent"):
+        return None
+    raw = json.dumps([p, os.path.realpath(p), body, cwd, state, *rest], ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:32]
+
+
+def _load(path: str, limit: float):
+    """기록 {rc, at, seconds, out} — 없거나 깨졌거나 소요가 한도를 넘으면 None."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+        return got if float(got["seconds"]) <= limit and isinstance(got["out"], str) and isinstance(got["rc"], int) and isinstance(got["at"], int) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _save(path: str, **rec) -> None:
+    with contextlib.suppress(OSError, ValueError):   # 적지 못하면 다음에 다시 돈다
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(rec, fh, ensure_ascii=False)
+        os.replace(tmp, path)
+
+
+class Passes:
+    """하루 동안 사는 통과 기록 — 한 묶음 또는 `--once` 한 번이 시작할 때 연다(F-1101 · 계약은 파일 머리).
+
+    - Important: `state`(시작할 때의 `snapshot`)는 도는 동안 바뀌지 않는다. `put` 이 다시 재어 다르면 적지 않는다.
+    """
+
+    def __init__(self, rel: dict, cwd: str, state):
+        self.rel, self.cwd, self.state = rel, cwd, state
+        self.env = child_env(True)
+        self.keyed = [env_fingerprint() if state else None, sorted((k, v) for k, v in self.env.items() if k not in SHELL_ENV)]
+        self.fresh = any(os.environ.get(k) for k in FRESH_ENV)
+        self.dir = os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "runner-pass")
+
+    def _path(self, runner):
+        key = _key(runner, self.cwd, self.state, *self.keyed) if runner in self.rel else None
+        return key and os.path.join(self.dir, key + ".json")
+
+    def get(self, runner, limit: float = float("inf")):
+        path = None if self.fresh else self._path(runner)
+        got = path and _load(path, limit)
+        return got if got and 0 <= time.time() - got["at"] <= PASS_MAX_AGE_S else None
+
+    def put(self, runner, **rec) -> None:
+        path = self._path(runner)
+        if path is None or snapshot(self.cwd) != self.state:
+            return
+        _save(path, runner=self.rel[runner], **rec)
+        with contextlib.suppress(OSError):   # 읽지 않을 기록은 쓸 때 치운다 — 다른 실행이 먼저 치웠을 수 있다
+            for e in os.scandir(self.dir):
+                if time.time() - e.stat().st_mtime > PASS_MAX_AGE_S:
+                    os.unlink(e.path)
+
+
+def _exec(runner: str, cwd: str, env=None):
     try:
         if not os.path.isfile(os.path.join(cwd, runner)):   # 실행(bash · cwd=cwd)과 같은 기준으로 찾는다 — 프로세스 cwd 가 아니다
             return UNRUN, f"UNRUN: 러너 없음 — {runner}\n"
         before = _bytes(os.path.join(cwd, runner))
-        p = subprocess.run(["bash", runner], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        p = subprocess.run(["bash", runner if env is None else _abs(runner, cwd)], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)   # 입력을 막는다 — 기록을 나눠 쓰는 `--once` 와 같은 조건이다
         out = p.stdout.decode("utf-8", "replace")
         if _bytes(os.path.join(cwd, runner)) != before:
             return UNRUN, f"UNRUN: 러너가 실행 중 바뀌었다 — {runner} (F-948 · 고친 뒤 배치를 다시 돈다)\n" + out
@@ -98,76 +246,96 @@ def _exec(runner: str, cwd: str):
         return UNRUN, f"UNRUN: 실행기 예외 — {type(e).__name__}: {e}\n"
 
 
-def run_one(i: int, runner: str, cwd: str, out_dir: str) -> None:
-    solo = timing_sensitive(os.path.join(cwd, runner))
-    l0 = load_avg()
-    rc, out = _exec(runner, cwd)
+def write_result(out_dir: str, i: int, rc: int, out: str, **meta) -> None:
+    for ext, body in (("out", out), ("meta", " ".join(f"{k}={v}" for k, v in meta.items()) + "\n"), ("rc", str(rc))):
+        with open(os.path.join(out_dir, f"{i}.{ext}"), "w", encoding="utf-8") as fh:
+            fh.write(body)
+
+
+def run_one(i: int, runner: str, out_dir: str, passes: Passes) -> None:
+    env = passes.env if runner in passes.rel else None
+    solo = timing_sensitive(os.path.join(passes.cwd, runner))
+    l0, at, t0 = load_avg(), int(time.time()), time.monotonic()
+    rc, out = _exec(runner, passes.cwd, env)
     first, retried = rc, 0
     if solo and setup_failure(rc, out):
         why = next((ln.strip() for ln in out.splitlines() if SETUP_MARK.match(ln)), "")
-        rc, out = _exec(runner, cwd)
+        rc, out = _exec(runner, passes.cwd, env)
         retried = 1
         out = f"RETRY: 첫 시도 준비 실패(exit 3 · {why}) — 단독으로 한 번 다시 돌렸다(F-575)\n" + out
     l1 = load_avg()
-    with open(os.path.join(out_dir, f"{i}.out"), "w", encoding="utf-8") as fh:
-        fh.write(out)
-    with open(os.path.join(out_dir, f"{i}.meta"), "w", encoding="utf-8") as fh:
-        fh.write(f"load_start={l0} load_end={l1} solo={int(solo)} retried={retried} first_rc={first}\n")
-    with open(os.path.join(out_dir, f"{i}.rc"), "w", encoding="utf-8") as fh:
-        fh.write(str(rc))
+    if rc == 0 and not retried:
+        passes.put(runner, rc=0, at=at, seconds=time.monotonic() - t0, out=out)
+    write_result(out_dir, i, rc, out, load_start=l0, load_end=l1, solo=int(solo), retried=retried, first_rc=first, reused=0, at=at)
 
 
 def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
-    todo = list(enumerate(runners))
+    cwd = os.path.realpath(cwd)
+    rel = targets(runners, cwd)
+    passes, todo, reused = Passes(rel, cwd, snapshot(cwd) if rel else None), [], []
+    for i, r in enumerate(runners):
+        got = passes.get(r)
+        if got:
+            reused.append(got["at"])
+            write_result(out_dir, i, 0, got["out"], load_start="?", load_end="?", solo=0, retried=0, first_rc=0, reused=1, at=got["at"])
+        else:
+            todo.append((i, r))
+    if reused:
+        with open(os.path.join(out_dir, "reused"), "w", encoding="utf-8") as fh:
+            fh.write(f"{len(reused)} {min(reused)}\n")
     solo = [a for a in todo if timing_sensitive(os.path.join(cwd, a[1]))]
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        list(ex.map(lambda a: run_one(a[0], a[1], cwd, out_dir), [a for a in todo if a not in solo]))
-    for i, r in solo:   # 병렬 묶음이 다 끝난 뒤 하나씩 — 결과 파일 번호는 입력 순서 그대로다
-        run_one(i, r, cwd, out_dir)
-
-
-ONCE_VOLATILE = {GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, "PWD", "OLDPWD", "SHLVL", "_"}   # 게이트마다 · 셸마다 달라지는 값 — 키에서 뺀다
-
-
-def once_key(runner: str, args: list):
-    """`--once` 결과 키 — 못 재면 None(나누지 않는다)."""
-    cwd = os.path.realpath(os.getcwd())
-    tree, body = tree_fingerprint(cwd), item_digest(runner)
-    if tree is None or body in (None, "absent"):
-        return None
-    env = sorted((k, v) for k, v in os.environ.items() if k not in ONCE_VOLATILE)
-    raw = json.dumps([os.path.realpath(runner), body, list(args), cwd, tree, env], ensure_ascii=False)
-    return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:24]
+        list(ex.map(lambda a: run_one(*a, out_dir, passes), [a for a in todo if a not in solo]))
+    for a in solo:   # 병렬 묶음이 다 끝난 뒤 하나씩 — 결과 파일 번호는 입력 순서 그대로다
+        run_one(*a, out_dir, passes)
 
 
 def run_once(runner: str, args: list) -> int:
-    cache = os.environ.get(RUNNER_CACHE_ENV, "").strip()
-    key = once_key(runner, args) if cache and os.path.isdir(cache) else None
-    if key is None:
-        return subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL).returncode
-    rec = os.path.join(cache, key + ".json")
+    began, cwd, cache = time.monotonic(), os.getcwd(), os.environ.get(RUNNER_CACHE_ENV, "").strip()
     try:
         limit = float(os.environ.get(GATE_TIMEOUT_ENV) or "inf")
     except ValueError:
         limit = 0.0   # 한도를 못 읽으면 재사용하지 않는다
-    try:
-        with open(rec, encoding="utf-8") as fh:
-            got = json.load(fh)
-        if float(got["seconds"]) <= limit:
-            sys.stdout.write(got["out"])
-            sys.stdout.flush()
-            return int(got["rc"])
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    t0 = time.monotonic()
-    p = subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def look():
+        """다시 쓸 결과와 적을 자리 — 열쇠를 못 재면 None."""
+        impl = os.environ.get("FZ_IMPL_ROOT")   # 다른 트리를 재라는 게이트다 — 대상으로 보면 그 값을 못 받고 지금 트리를 재어 통과한다
+        elsewhere = impl and os.path.realpath(impl) != os.path.realpath(_git(cwd, "rev-parse", "--show-toplevel").rstrip("\n") or os.devnull)
+        rel, state = {} if args or elsewhere else targets([runner], cwd), snapshot(cwd)
+        key = _key(runner, cwd, state, args, sorted((k, v) for k, v in os.environ.items() if k not in ONCE_VOLATILE))
+        if key is None:
+            return None
+        rec = os.path.join(cache, key + ".json")
+        got = _load(rec, limit)
+        passes = None if got else Passes(rel, cwd, state if rel else None)   # 대상이 아니면 쓰지 않을 환경 지문을 재지 않는다
+        return rec, passes, got, passes and passes.get(runner, limit)
+    found = within(limit / 4, look) if cache and os.path.isdir(cache) else None
+    if found is None:   # 나눌 곳이 없거나 준비를 마치지 못했다 — 기록이 없던 때와 똑같이 돈다
+        return subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL).returncode
+    rec, passes, got, old = found
+    if old:
+        line, note = f"runner={passes.rel[runner]} ran_at={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(old['at']))}", os.environ.get(RUNNER_NOTICE_ENV)
+        if note:
+            with contextlib.suppress(OSError), open(note, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        else:
+            print(f"REUSED {line}", file=sys.stderr)
+    if got or old:
+        sys.stdout.write((got or old)["out"])
+        return (got or old)["rc"]
+    t0, at = time.monotonic(), int(time.time())
+    target = bool(passes.rel)
+    p = subprocess.run(["bash", _abs(runner, cwd) if target else runner, *args], stdin=subprocess.DEVNULL, env=child_env(target), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = p.stdout.decode("utf-8", "replace")
     sys.stdout.write(out)
     sys.stdout.flush()
-    tmp = f"{rec}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"rc": p.returncode, "out": out, "seconds": time.monotonic() - t0}, fh, ensure_ascii=False)
-    os.replace(tmp, rec)
+    done = dict(rc=p.returncode, at=at, seconds=time.monotonic() - t0, out=out)
+
+    def keep():
+        _save(rec, **done)
+        if p.returncode == 0:
+            passes.put(runner, **done)
+    within(began + limit - 1 - time.monotonic(), keep)   # 1초는 시작과 끝의 여유
     return p.returncode
 
 
@@ -362,6 +530,220 @@ def self_test() -> int:
         once(c, "r1.sh", "x")
         once(c, "../repo/r1.sh", "x")
         case("f1056-once-path-spellings-share", calls("r1") == 1, f"호출 {calls('r1')} (기대 1 — 같은 러너의 두 경로 표기)")
+        # F-1101 — 통과 기록. 러너가 실제로 돈 횟수를 저장소 밖 표지로 센다
+        pd = os.path.join(t, "pass")
+        repo, cnt, state = (os.path.join(pd, x) for x in ("repo", "cnt", "state"))
+        heads = {"ok": "", "bad": "", "meta": "# @health-scope: harness\n", "flaky": "# runner: timing-sensitive — 합성\n", "edit": "", "amend": "", "common": "", "where": "", "stdin": "", "drag": ""}
+        ends = {"bad": "exit 1", "flaky": f'[ -e "{pd}/once" ] || {{ : > "{pd}/once"; echo "SETUP: 준비 실패"; exit 3; }}',
+                "edit": f'[ -e "{pd}/quiet" ] || echo x >> "{repo}/a.txt"', "common": '[ "$(basename "$(dirname "$0")")" != lnk-b ]', "where": '[ "${0:0:1}" = / ]', "stdin": "! read -r _", "drag": f': > "{pd}/slow-git"',
+                "amend": f'[ -e "{pd}/quiet" ] || git -C "{repo}" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@example.invalid commit -q --amend -m midrun'}
+        for k, h in heads.items():
+            os.makedirs(os.path.join(repo, "tests", k))
+            open(os.path.join(repo, "tests", k, "run.sh"), "w").write(f'#!/bin/bash\n{h}echo {k} >> "{cnt}"\necho "out {k} ${{FZ_IMPL_ROOT:-none}}"\n{ends.get(k, "exit 0")}\n')
+        for k in ("lnk-a", "lnk-b"):   # 한 본문을 나눠 쓰는 두 러너 — 자기 폴더(`$0`)에 따라 결과가 갈린다
+            os.makedirs(os.path.join(repo, "tests", k))
+            os.symlink("../common/run.sh", os.path.join(repo, "tests", k, "run.sh"))
+        open(os.path.join(repo, "a.txt"), "w").write("1\n")
+        open(os.path.join(repo, "README.md"), "w").write("한 줄\n두 줄\n")
+        open(os.path.join(repo, "RE-tests"), "w").write("옛 이름\n")
+        git = ["git", "-C", repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(git + cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        clean, last = {k: v for k, v in os.environ.items() if k not in CALLER_ENV}, [""]
+
+        def ran(*names, **env):
+            out = last[0] = tempfile.mkdtemp(dir=pd)
+            open(cnt, "w").close()
+            subprocess.run([sys.executable, "-B", me, "--jobs", "2", "--cwd", repo, "--out-dir", out, "--", *[f"tests/{n}/run.sh" for n in names]],
+                           env=dict(clean, FZ_RUN_STATE=state, **env), input=b"x\n", timeout=60)
+            return sorted(open(cnt).read().split()), [open(os.path.join(out, f"{i}.{x}")).read() for i in range(len(names)) for x in ("rc", "out", "meta")]
+        a, b = ran("ok", "bad"), ran("ok", "bad")
+        when = [re.search(r" at=(\d+)$", x[1][2].strip()) for x in (a, b)]
+        case("f1101-only-passes-are-reused", a[0] == ["bad", "ok"] and b[0] == ["bad"] and [b[1][0], b[1][3]] == ["0", "1"] and b[1][1] == "out ok none\n"
+             and " reused=0 " in a[1][2] and " reused=1 " in b[1][2] and all(when) and when[0][1] == when[1][1], (a, b))
+        caller = dict(FZ_IMPL_ROOT="/x", FZ_WORK_DIR="/y", FZ_HEALTH_JOBS="9", PWD="/zz")
+        got = [ran("ok", **caller), ran("ok", ZZ_X="1"), ran("ok", FZ_ZZ_X="1"), ran("ok", FZ_HEALTH_FRESH="1", **caller), ran("ok", FZ_RUNNER_FRESH="1", **caller)]
+        case("f1101-env-in-key-caller-env-withheld", [g[0] for g in got] == [[], ["ok"], ["ok"], ["ok"], ["ok"]] and got[3][1][1] == got[4][1][1] == "out ok none\n", got)
+        got = []
+        for k in FRESH_ENV:   # 읽지 않고 돈 통과도 적는다 — 바로 뒤의 점검이 다시 쓴다
+            open(os.path.join(repo, "a.txt"), "a").write("fresh\n")
+            got += [ran("ok", **{k: "1"})[0], ran("ok")[0]]
+        case("f1101-fresh-run-still-records", got == [["ok"], [], ["ok"], []], got)
+        open(os.path.join(repo, "a.txt"), "w").write("1\n")
+        got = [ran("ok")[0]]
+        subprocess.run(git + ["commit", "-q", "--amend", "-m", "other"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        got.append(ran("ok")[0])
+        case("f1101-commit-in-key", got == [[], ["ok"]], got)
+        case("f1101-meta-runner-always-runs", [ran("meta")[0], ran("meta")[0]] == [["meta"], ["meta"]])
+        a = ran("flaky", FZ_IMPL_ROOT="/x")
+        case("f1101-retried-pass-not-recorded", " retried=1 " in a[1][2] and a[1][0] == "0" and a[1][1].endswith("out flaky none\n") and ran("flaky")[0] == ["flaky"], a)
+        ran("edit")
+        open(os.path.join(repo, "a.txt"), "w").write("1\n")
+        open(os.path.join(pd, "quiet"), "w").close()
+        case("f1101-tree-changed-midrun-not-recorded", ran("edit")[0] == ["edit"])
+        os.remove(os.path.join(pd, "quiet"))
+        base = _git(repo, "rev-parse", "HEAD").strip()
+        ran("amend")   # 도는 동안 HEAD 만 바뀐다 — 시작한 커밋의 통과로 적지 않는다
+        open(os.path.join(pd, "quiet"), "w").close()
+        subprocess.run(git + ["reset", "-q", "--soft", base], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        case("f1101-commit-changed-midrun-not-recorded", ran("amend")[0] == ["amend"] and ran("amend")[0] == [])
+        a, b = ran("lnk-a", "lnk-b"), ran("lnk-a", "lnk-b")
+        case("f1101-linked-runners-keep-own-record", [x[1][k] for x in (a, b) for k in (0, 3)] == ["0", "1"] * 2, (a, b))
+        ran("ok", "edit")
+
+        def age(name, seconds):
+            for e in os.scandir(os.path.join(state, "runner-pass")):
+                got = json.load(open(e.path))
+                if got["runner"] == f"tests/{name}/run.sh":
+                    json.dump(dict(got, at=got["at"] - seconds), open(e.path, "w"))
+            return got["at"]
+        age("edit", 500)
+        a = ran("ok", "bad", "edit")
+        when = [int(re.search(r" at=(\d+)$", a[1][k].strip())[1]) for k in (2, 8)]
+        case("f1101-batch-writes-reused-count-and-earliest", a[0] == ["bad"] and when[1] <= when[0] - 400 and open(os.path.join(last[0], "reused")).read() == f"2 {when[1]}\n", (a, when))
+        age("ok", PASS_MAX_AGE_S + 60)
+        case("f1101-day-old-record-not-read", ran("ok")[0] == ["ok"] and not os.path.exists(os.path.join(last[0], "reused")))
+
+        def gate(*args, **env):
+            open(cnt, "w").close()
+            e = {**clean, "FZ_RUN_STATE": state, "FZ_RUNNER_CACHE": tempfile.mkdtemp(dir=pd), "FZ_GATE_TIMEOUT": "60", **env}
+            r = subprocess.run([sys.executable, "-B", me, "--once", *args], cwd=repo, env=e, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            return open(cnt).read().split(), r.returncode, r.stdout, r.stderr
+        a = gate("tests/ok/run.sh")
+        case("f1101-gate-reads-batch-record", a[:3] == ([], 0, "out ok none\n") and a[3].startswith("REUSED runner=tests/ok/run.sh ran_at="), a)
+        note = os.path.join(pd, "note")   # 판정기가 댄 파일에만 적는다 — CHECK 출력에 섞이면 증거로 읽힌다. 적지 못해도 같다
+        got = [gate("tests/ok/run.sh", FZ_RUNNER_NOTICE=x) for x in (note, os.path.join(pd, "none", "note"))]
+        case("f1101-notice-goes-to-the-judge-not-the-output", got == [([], 0, "out ok none\n", "")] * 2 and re.fullmatch(r"runner=tests/ok/run\.sh ran_at=\S+\n", open(note).read()), (got, open(note).read()))
+        got = [gate("tests/where/run.sh")[1], ran("where", FZ_HEALTH_FRESH="1")[1][0]]
+        case("f1101-recorded-target-called-by-absolute-path", got == [0, "0"], got)
+        case("f1101-batch-runner-gets-no-stdin", ran("stdin")[1][0] == "0")
+        for k, to in (("alias", "tests/ok/run.sh"), ("tests", "tests"), ("root", "")):   # 저장소 밖에 둔 링크 — 러너 · 폴더 · 루트
+            os.symlink(os.path.join(repo, to), os.path.join(pd, k))
+        got = [gate(os.path.join(pd, k))[0] for k in ("alias", "tests/ok/run.sh", "root/tests/ok/run.sh") for _ in "12"]
+        case("f1101-outside-alias-always-runs", got == [["ok"]] * 5 + [[]], got)   # 루트의 다른 이름으로 부르면 `$0` 옆도 저장소 안이다
+        open(os.path.join(repo, "a.txt"), "a").write("late\n")
+        a = gate("tests/ok/run.sh", FZ_GATE_TIMEOUT="0.9")
+        case("f1101-no-bookkeeping-past-gate-deadline", a[:2] == (["ok"], 0) and ran("ok")[0] == ["ok"], a)
+        a = gate("tests/ok/run.sh", FZ_RUNNER_CACHE="", FZ_IMPL_ROOT=repo)
+        case("f1101-gate-without-cache-runs-as-before", a[:3] == (["ok"], 0, f"out ok {repo}\n") and gate("tests/where/run.sh", FZ_RUNNER_CACHE="")[1] == 1, a)   # 읽지도 적지도 않으니 환경도 부른 경로도 그대로 준다
+        open(os.path.join(repo, "a.txt"), "a").write("gate\n")
+        a = gate("tests/ok/run.sh", FZ_IMPL_ROOT=repo)
+        case("f1101-batch-reads-gate-record", a[:3] == (["ok"], 0, "out ok none\n") and ran("ok")[0] == [], a)
+        got = [gate("tests/ok/run.sh", FZ_IMPL_ROOT=pd, **e)[:3] for e in ({}, {}, {"FZ_RUNNER_CACHE": ""})]   # 다른 트리를 재라는 게이트 — 그 값을 받고 늘 돈다
+        case("f1101-other-tree-gate-gets-impl-root", got == [(["ok"], 0, f"out ok {pd}\n")] * 3, got)
+        far = os.path.join(pd, "far", "tests", "ok")   # `링크/..` 는 링크가 가리킨 곳의 윗폴더다 — 글자로 접으면 저장소의 같은 이름 러너를 돌린다
+        os.makedirs(far)
+        open(os.path.join(far, "run.sh"), "w").write(f'#!/bin/bash\necho far >> "{cnt}"\n')
+        os.symlink(os.path.join(pd, "far", "tests"), os.path.join(repo, "lnk"))
+        got = [gate("lnk/../tests/ok/run.sh")[0], gate("lnk/../tests/ok/run.sh")[0]]
+        os.remove(os.path.join(repo, "lnk"))
+        case("f1101-dotdot-after-link-runs-what-the-os-opens", got == [["far"]] * 2, got)
+        got = [gate(x)[:2] for x in ("none/../tests/ok/run.sh", "a.txt/../tests/ok/run.sh", "tests/ok/run.sh/../run.sh")]   # 운영체제가 열지 못하는 경로다 — 접으면 있는 러너가 대신 통과한다
+        case("f1101-dotdot-after-missing-or-file-fails", all(x[0] == [] and x[1] in (126, 127) for x in got), got)
+        # 준비와 적기는 게이트의 시간 안에서만 한다 — 준비가 느린 장면(claude --version)과 적기가 느린 장면(러너가 돈 뒤의 git)
+        t0 = time.monotonic()
+        got = [within(9, lambda: 7), within(0.1, lambda: time.sleep(9)), within(0, lambda: 7), within(9, lambda: 1 / 0)]
+        case("f1101-within-waits-only-that-long", got == [7, None, None, None] and time.monotonic() - t0 < 5, (got, time.monotonic() - t0))
+        shim, took = os.path.join(pd, "shim"), []
+        os.mkdir(shim)
+        for k, body in (("claude", f'[ -e "{pd}/slow-claude" ] && exec sleep 25; echo 1'), ("git", f'[ -e "{pd}/slow-git" ] && exec sleep 25; exec "{shutil.which("git")}" "$@"')):
+            open(os.path.join(shim, k), "w").write(f"#!/bin/bash\n{body}\n")
+            os.chmod(os.path.join(shim, k), 0o755)
+        for k, runner in (("claude", "ok"), ("git", "drag")):
+            if k == "claude":
+                open(os.path.join(pd, "slow-claude"), "w").close()
+            t0 = time.monotonic()
+            a = gate(f"tests/{runner}/run.sh", FZ_GATE_TIMEOUT="6", FZ_RUNNER_FRESH="1", PATH=shim + os.pathsep + os.environ["PATH"])
+            took.append((a[0], a[1], time.monotonic() - t0))
+            os.remove(os.path.join(pd, f"slow-{k}"))
+        case("f1101-slow-bookkeeping-costs-no-gate-time", [x[:2] for x in took] == [(["ok"], 0), (["drag"], 0)] and max(x[2] for x in took) < 15, took)
+        # 지문은 훑는 도중에도 기한을 본다 — 폴더 하나를 연 순간 기한이 지난 장면
+        import gate_check as judge
+        real, seen, new = (os.scandir, judge.time), [], os.path.join(repo, "new", "in", "side")
+        os.makedirs(new)
+        got = []
+        for _ in "12":
+            seen.clear()
+            os.scandir, judge.time = lambda p: seen.append(p) or real[0](p), types.SimpleNamespace(monotonic=lambda: 100.0 * len(seen))
+            try:
+                got.append((tree_fingerprint(repo, 50.0), len(seen)))
+            finally:
+                os.scandir, judge.time = real
+            shutil.rmtree(os.path.join(repo, "new"), ignore_errors=True)
+        case("f1101-fingerprint-stops-midway-at-deadline", got == [(None, 1)] * 2, got)
+        # 지문을 재는 git 은 색인을 새로 쓰지 않는다 — 시각만 바뀐 파일은 보통의 git status 가 색인에 적는다
+        index = os.path.join(repo, ".git", "index")
+        os.utime(os.path.join(repo, "tests", "ok", "run.sh"), (1, 1))
+        before = _bytes(index)
+        case("f1101-fingerprint-leaves-index", tree_fingerprint(repo) is not None and _bytes(index) == before)
+        def sh(*cmd):
+            subprocess.run(git + list(cmd), capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+
+        def lines(sep):   # 줄 끝만 다른 본문 — `text=auto` 라 색인은 같다
+            open(os.path.join(repo, "README.md"), "w", newline="").write(f"한 줄{sep}두 줄{sep}")
+            sh("add", "README.md")
+        fps, plain = {}, os.path.join(repo, "tests", "common", "run.sh")   # 바뀐 적 없는 파일이라 git 이 말해 주지 않으면 재지 않는다
+        info, sub, bad = (os.path.join(repo, x) for x in (".git/info", "sub", "tests/bad"))
+        open(os.path.join(info, "exclude"), "a").write("*.pyc\n")
+        open(os.path.join(info, "attributes"), "w").write("README.md text=auto\n")
+        subprocess.run(["git", "init", "-q", sub], stdin=subprocess.DEVNULL, timeout=30)
+        subprocess.run([*git[:2], sub, *git[3:], "commit", "-q", "--allow-empty", "-m", "s"], stdin=subprocess.DEVNULL, timeout=30)
+        sh("add", "sub")
+        sh("commit", "-qm", "sub")
+        shutil.rmtree(bad)
+        for k, change, undo in (
+                ("지운 파일이 남긴 폴더", lambda: os.mkdir(bad), lambda: os.rmdir(bad)),
+                ("무시 파일만 든 폴더", lambda: (os.mkdir(repo + "/tests/ig"), open(repo + "/tests/ig/x.pyc", "w").close()), lambda: shutil.rmtree(repo + "/tests/ig")),
+                ("이름의 대소문자", lambda: os.rename(repo + "/README.md", repo + "/Readme.md"), lambda: os.rename(repo + "/Readme.md", repo + "/README.md")),
+                ("윗폴더 이름의 대소문자", lambda: os.rename(repo + "/tests/common", repo + "/tests/Common"), lambda: os.rename(repo + "/tests/Common", repo + "/tests/common")),
+                ("줄 끝", lambda: lines("\r\n"), lambda: lines("\n")),
+                ("비운 서브모듈", lambda: (os.rename(sub, pd + "/sub"), os.mkdir(sub)), lambda: (os.rmdir(sub), os.rename(pd + "/sub", sub))),
+                ("빈 폴더", lambda: os.makedirs(os.path.join(repo, "tests", "e", "empty")), lambda: os.removedirs(os.path.join(repo, "tests", "e", "empty"))),
+                ("실행 비트 — core.fileMode=false", lambda: (subprocess.run(git + ["config", "core.fileMode", "false"]), os.chmod(plain, 0o755)),
+                 lambda: (subprocess.run(git + ["config", "core.fileMode", "true"]), os.chmod(plain, 0o644)))):
+            before = tree_fingerprint(repo)
+            change()
+            fps[k] = (tree_fingerprint(repo), before)
+            undo()
+            fps[k + " · 되돌림"] = (tree_fingerprint(repo) == before, True)
+        case("f1101-fingerprint-sees-what-status-hides", all(a and (a != b if isinstance(a, str) else a == b) for a, b in fps.values()), fps)
+        sh("checkout", "--", "tests/bad")
+        # 작업 트리의 이름 바꿈(` R 새 이름 · 옛 이름`) 바로 뒤에 온 파일도 잰다. 옛 이름을 상태 줄로 읽으면 첫 글자는 이름 바꿈이고 넷째 글자부터는 폴더다
+        os.rename(repo + "/RE-tests", repo + "/s.md")
+        sh("add", "-N", "s.md")
+        got, body = [], open(plain).read()
+        for x in ("# 1\n", "# 2\n"):
+            open(plain, "w").write(body + x)
+            got.append(tree_fingerprint(repo))
+        open(plain, "w").write(body)
+        sh("reset", "-q")
+        os.rename(repo + "/s.md", repo + "/RE-tests")
+        case("f1101-fingerprint-reads-file-after-worktree-rename", None not in got and got[0] != got[1], got)
+        inner = os.path.join(repo, "nested")
+        subprocess.run(["git", "init", "-q", inner], stdin=subprocess.DEVNULL, timeout=30)
+        open(os.path.join(inner, "x"), "w").write("1\n")
+        got = [tree_fingerprint(repo)]
+        shutil.rmtree(inner)
+        os.symlink(cnt, os.path.join(repo, "outside"))
+        for cmd in (["add", "outside"], ["commit", "-qm", "link"]):   # 커밋된 링크는 `git status` 에 나오지 않는다
+            subprocess.run(git + cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        got += [tree_fingerprint(repo), tree_fingerprint(os.path.join(repo, "tests"))]
+        subprocess.run(git + ["reset", "-q", "--hard", "HEAD~1"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        case("f1101-fingerprint-none-for-nested-repo-and-outside-link", got == [None] * 3 and tree_fingerprint(repo), got)
+        # 결과 폴더가 없는 게이트는 지문을 재지 않는다 — 환경 지문이 부르는 `claude --version` 을 센다
+        sb = os.path.join(pd, "bin")
+        os.mkdir(sb)
+        open(os.path.join(sb, "claude"), "w").write(f'#!/bin/bash\necho x >> "{pd}/asked"\necho 1.0\n')
+        os.chmod(os.path.join(sb, "claude"), 0o755)
+        asked = []
+        for args, env in (([], {"FZ_RUNNER_CACHE": ""}), (["arg"], {}), ([], {})):   # 결과 폴더 없음 · 대상 아님 · 대상
+            gate("tests/ok/run.sh", *args, PATH=sb + os.pathsep + os.environ["PATH"], **env)
+            asked.append(os.path.exists(os.path.join(pd, "asked")))
+        case("f1101-no-cache-no-fingerprint", asked == [False, False, True], asked)
+        ext = os.path.join(pd, "ext.sh")
+        open(ext, "w").write(f'#!/bin/bash\necho ext >> "{cnt}"\necho "ext ${{FZ_IMPL_ROOT:-none}}"\n')
+        got = [gate(*x, FZ_IMPL_ROOT="/x") for x in (["tests/ok/run.sh", "arg"], ["tests/ok/run.sh", "arg"], [ext], [ext])]
+        case("f1101-args-and-outside-runners-always-run", [g[0] for g in got] == [["ok"], ["ok"], ["ext"], ["ext"]] and got[2][2] == "ext /x\n", got)
     print(f"self-test {passed}/{total} passed")
     return OK if passed == total else 1
 

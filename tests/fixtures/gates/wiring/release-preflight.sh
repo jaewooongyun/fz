@@ -14,9 +14,17 @@ if [ "${1:-}" = --preflight ]; then
   echo pf >> "$MARK/pf"; ls "$TMPDIR"/fz-release-preflight.* 2>/dev/null | wc -l | tr -d ' ' >> "$MARK/pf-logs"
   echo "MACHINE-LOAD load=1 cores=1 elapsed=1s"; exit "${PFX:-0}"
 fi
-echo full >> "$MARK/full"; exit 0
+echo full >> "$MARK/full"; [ -z "${OLDEST:-}" ] || echo "REUSED-OLDEST $OLDEST"; exit 0
 STUB
-printf 'import sys\nsys.exit(1)\n' > "$W/tree/scripts/health_select.py"
+cat > "$W/tree/scripts/health_select.py" <<'STUB'
+import os, sys
+if "DELTA" not in os.environ:
+    sys.exit(1)
+if "--record-pass" in sys.argv:
+    open(os.environ["MARK"] + "/recorded", "w").write(" ".join(sys.argv[3:]))
+else:
+    print("PLAN delta base=x")
+STUB
 printf '#!/bin/bash\ncase "$*" in *fz-release-preflight*) [ -n "${MKFAIL:-}" ] && exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$W/bin/mktemp" && chmod +x "$W/bin/mktemp" || exit 1
 n() { [ -f "$1" ] && grep -c . "$1" || echo 0; }
 # scenario <이름> <선검사 exit> <mktemp 실패 1|빈칸> <선검사 호출 수> <전체 호출 수> <남는 선검사 로그 수> <출력에 있어야 할 글자>
@@ -37,4 +45,9 @@ scenario pass 0 "" 1 1 0 "health-check exit 0"
 [ "$(cat "$W/mark/pf-logs")" = 1 ] || { echo "pass: 선검사 도는 동안 로그 파일이 없었다"; exit 1; }
 scenario fail 1 "" 1 0 1 "NOTE 출하 선검사 실패"
 scenario unrun 2 "" 1 0 1 "UNRUN 출하 선검사 exit 2"
+# 차이만 돈 통과의 시각 — 점검이 다시 쓴 러너 가운데 가장 이른 실행 시각을 냈으면 그 값으로 적는다(F-1101)
+for o in "" 123; do
+  DELTA=1 OLDEST=$o scenario "delta${o:+-reused}" 0 "" 1 1 0 "health-check 차이만"
+  [ "$(cat "$W/mark/recorded")" = "--via delta${o:+ --at $o}" ] || { echo "delta: 기록 인자 $(cat "$W/mark/recorded")"; exit 1; }
+done
 echo PREFLIGHT_WIRING_OK

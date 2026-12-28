@@ -651,9 +651,10 @@ def item_digest(path, root=None):
 
 
 def tree_fingerprint(cwd, deadline=None):
-    """`cwd` 가 든 git 작업 트리의 내용 지문 — HEAD 트리 해시 + 바뀐 · 새 파일마다 `item_digest`. 못 재면 None.
+    """`cwd` 가 든 git 작업 트리의 내용 지문 — HEAD 트리 해시 + 바뀐 · 새 파일마다 `item_digest` + 추적 파일의 이름 · 크기와 새 폴더의 이름. 못 재면 None.
 
-    None = 저장소 아님 · 커밋 없음 · git 실패 · 트리 밖을 가리키는 링크(추적 중이든 새 파일이든) · `deadline`(monotonic 초)을 넘김. 무시(ignored) 파일은 넣지 않는다.
+    None = 저장소 아님 · 커밋 없음 · git 실패 · 트리 밖을 가리키는 링크(추적 중이든 새 파일이든) · 바뀐 서브모듈이나 안쪽 저장소(내용을 git 이 말해 주지 않는다) ·
+    `deadline`(monotonic 초)을 넘김. 무시(ignored) 파일은 넣지 않는다.
     색인 플래그(assume-unchanged · skip-worktree)가 붙은 파일은 `git status` 가 바뀐 것을 숨기므로 플래그와 내용을 따로 잰다(F-1104).
     """
     def left():
@@ -663,34 +664,66 @@ def tree_fingerprint(cwd, deadline=None):
         if left() <= 0:
             return None
         try:
-            r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=left())
+            r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=left(),
+                               env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))   # 재기만 한다 — 대상 저장소의 색인을 잠그거나 새로 쓰지 않는다
         except (OSError, subprocess.SubprocessError):
             return None
         return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None
     top = (git("rev-parse", "--show-toplevel") or "").strip()
     head = (git("rev-parse", "HEAD^{tree}") or "").strip()
-    status, staged = git("status", "--porcelain=v1", "-z", "--untracked-files=all"), git("ls-files", "-s", "-z")
-    tags = git("-C", top, "ls-files", "-v", "-z") if top else None
-    if not top or not head or status is None or staged is None or tags is None:
+    if not top or not head:
+        return None
+    # 셋 다 꼭대기에서 부른다 — `ls-files` 는 부른 폴더 아래만 낸다
+    status = git("-C", top, "-c", "core.fileMode=true", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+    staged, tags = git("-C", top, "ls-files", "-s", "-z"), git("-C", top, "ls-files", "-v", "-z")
+    fresh = git("-C", top, "ls-files", "-o", "--directory", "--exclude-standard", "-z")
+    if None in (status, staged, tags, fresh):
         return None
     hidden = [e for e in tags.split("\0") if len(e) > 2 and (e[0].islower() or e[0] == "S")]
-    links = [e.split("\t", 1)[1] for e in staged.split("\0") if e.startswith("120000 ") and "\t" in e]
-    for rel in links:
-        if item_digest(os.path.join(top, rel), top) is None:
-            return None
-    items, parts = status.split("\0"), []
-    i = 0
-    while i < len(items):
-        e = items[i]
-        i += 1
+    tracked = [(e[:6], e.split("\t", 1)[1]) for e in staged.split("\0") if "\t" in e]
+    if any(mode == "120000" and item_digest(os.path.join(top, rel), top) is None for mode, rel in tracked):
+        return None
+    parts = []
+    for e in status.split("\0"):
         if len(e) < 4:
             continue
-        if e[0] in "RC":
-            i += 1   # 이름 바꿈 · 복사는 원래 이름이 다음 칸에 온다 — 새 이름만 잰다(원래 이름은 HEAD 트리가 묶는다)
-        d = item_digest(os.path.join(top, e[3:]), top)
+        p = os.path.join(top, e[3:])
+        d = None if os.path.isdir(p) and not os.path.islink(p) else item_digest(p, top)
         if d is None or left() <= 0:
             return None
         parts.append(f"{e[3:]}={d}")
+    # 여기부터 둘은 `git status` 가 말하지 않는 것이다 — 폴더(비었거나 무시 파일만 든 새 폴더 · 지운 파일이 남긴 폴더) · 이름의 대소문자 ·
+    #   줄 끝이나 필터 때문에 색인과 다른 본문(크기로 본다) · 비운 서브모듈
+    for e in fresh.split("\0"):
+        for d, _, _ in os.walk(os.path.join(top, e)) if e.endswith("/") else ():
+            if left() <= 0:
+                return None
+            parts.append(os.path.relpath(d, top) + "/")
+
+    def listing(d):
+        try:
+            return {x.name: x for x in os.scandir(os.path.join(top, d))}
+        except OSError:
+            while d and not os.path.isdir(os.path.join(top, d)):
+                d = os.path.dirname(d)
+            return d   # 폴더가 없다 — 남아 있는 가장 가까운 윗폴더
+    seen, names = {}, {rel for _, rel in tracked}
+    for rel in list(names):   # 윗폴더도 — 이름의 대소문자만 바뀐 폴더를 git 은 말하지 않는다
+        while (rel := os.path.dirname(rel)) and rel not in names:
+            names.add(rel)
+    for rel in names:
+        if left() <= 0:
+            return None
+        d, name = os.path.split(rel)
+        if d not in seen:
+            seen[d] = listing(d)
+        x = seen[d].get(name) if isinstance(seen[d], dict) else seen[d]
+        try:
+            if isinstance(x, os.DirEntry):
+                x = len(os.listdir(x.path)) > 0 if x.is_dir(follow_symlinks=False) else x.stat(follow_symlinks=False).st_size
+        except OSError:
+            return None
+        parts.append(f"{rel}#{x}")
     for e in hidden:
         d = item_digest(os.path.join(top, e[2:]), top)
         if d is None or left() <= 0:
@@ -712,7 +745,8 @@ _VAR_REF_RE = re.compile(r"\$\{?([A-Za-z_]\w*)")
 _VAR_DEF_RES = (re.compile(r"(?:^|[\s;&|({])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)="),
                 re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\b"), re.compile(r"\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)"))
 REUSE_SIDE_EFFECTS = ("none", "tmp")
-RUNNER_CACHE_ENV, GATE_TIMEOUT_ENV = "FZ_RUNNER_CACHE", "FZ_GATE_TIMEOUT"
+RUNNER_CACHE_ENV, GATE_TIMEOUT_ENV, RUNNER_FRESH_ENV = "FZ_RUNNER_CACHE", "FZ_GATE_TIMEOUT", "FZ_RUNNER_FRESH"
+RUNNER_NOTICE_ENV = "FZ_RUNNER_NOTICE"   # `run_runners.py --once` 가 통과 기록을 다시 쓴 사실을 적을 파일. CHECK 의 출력에 섞으면 EXPECT 가 그 글을 증거로 읽는다(F-1101)
 BARE_RUNNER_RE = re.compile(r"""\bbash\s+["']?([^\s"';|&)]*run\.sh)""")
 
 
@@ -1952,12 +1986,19 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
         # F-1056 — `run_runners.py --once` 가 보는 두 변수. 결과 나눔은 부작용 없는 게이트끼리 · 이 실행 안에서만(새 폴더)
         gate_env = dict(run_env if run_env is not None else os.environ)
         gate_env[GATE_TIMEOUT_ENV] = f"{min(float(gate.attrs.get('TIMEOUT', DEFAULT_TIMEOUT_S)), remaining):g}"
-        gate_env.pop(RUNNER_CACHE_ENV, None)
+        for k in (RUNNER_CACHE_ENV, RUNNER_NOTICE_ENV):
+            gate_env.pop(k, None)
+        if only:   # 이름을 대고 다시 재는 길 — 하루 안 통과 기록(run_runners.py · F-1101)을 읽지 않고 실제로 돈다(통과는 적는다)
+            gate_env[RUNNER_FRESH_ENV] = "1"
         if reusable:
             if runner_cache is None:
                 runner_cache = tempfile.mkdtemp(prefix="fz-runner-cache-")
-            gate_env[RUNNER_CACHE_ENV] = runner_cache
+            notice = Path(runner_cache, f"notice-{gate.id}")
+            gate_env.update({RUNNER_CACHE_ENV: runner_cache, RUNNER_NOTICE_ENV: str(notice)})
         result = Result(False, None, "", f"INSTRUMENT_REVIEW — {why}") if why else run_check(gate, cwd, remaining, gate_env)
+        if reusable and notice.is_file():
+            for ln in notice.read_text(encoding="utf-8", errors="replace").splitlines():
+                print(f"  REUSED {gate.id}: {ln}")
         ran += 1
 
         env_digest = env_fingerprint()
