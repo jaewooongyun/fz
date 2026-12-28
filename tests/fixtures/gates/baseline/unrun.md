@@ -38,3 +38,17 @@ STATE: active
   EXPECT: never-u5
   SIDE_EFFECTS: none
   EVIDENCE: pending
+
+- [ ] U6: 못 연 경로를 도구가 자기 말로 알린다
+  CRITERION: 입력을 읽지 못해 실패한다
+  CHECK: echo "입력이 없다 — $FZ_BASELINE_U6_SURELY_UNSET/report.txt"; exit 2
+  EXPECT: never-u6
+  SIDE_EFFECTS: none
+  EVIDENCE: pending
+
+- [ ] U7: 못 연 경로가 오류 글 뒤에 온다(node 의 꼴)
+  CRITERION: 입력을 읽지 못해 실패한다
+  CHECK: echo "Error: ENOENT: no such file or directory, open '$FZ_BASELINE_U7_SURELY_UNSET/report.txt'"; exit 1
+  EXPECT: never-u7
+  SIDE_EFFECTS: none
+  EVIDENCE: pending

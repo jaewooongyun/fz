@@ -212,8 +212,9 @@ try:
         return len(chain_problems(hs))
     x = [problems(), problems(1), problems(2), problems(1, handoff_0="fz-code"), problems(1, resume_0="fz-review"), problems(start_1="09"),
          problems(cwd_2="/other"), problems(handoff_0="fz-review"), problems(resume_2=None), problems(resume_work_dir_1="/v"),
+         problems(handoff_work_dir_1="/x", resume_work_dir_2="/x"),   # 가운데 세션이 받은 폴더와 다른 폴더를 넘겼다
          problems(handoff_0="fz-review", resume_1="fz-review")]   # 끝 칸 = 인계와 첫 발화가 서로 같아도 건너뛴 단계다
-    cell("each-contract-line-counts", x == [0, 0, 2, 1, 1, 1, 1, 1, 1, 1, 1], x)
+    cell("each-contract-line-counts", x == [0, 0, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1], x)
     odd = "f() { python3 $P/run_metrics.py handoff --from fz-plan; }; f"
     evs = [user(0, "/r", ASK)] + turn(1, "/r", 1, ("Bash", {"command": odd}), "HANDOFF next=fz-code work_dir=/w mode=fresh")
     x = [h["handoff"] for h in session_heads([(dump(td + "/odd.jsonl", evs), evs)])]
@@ -221,6 +222,9 @@ try:
     evs[-1]["message"]["content"][0]["is_error"] = True   # 오류로 끝난 명령이 찍은 줄은 인계가 아니다
     x = [h["handoff"] for h in session_heads([(dump(td + "/odd.jsonl", evs), evs)])]
     cell("failed-command-is-not-a-handoff", x == [None], x)
+    evs = [user(0, "/r", "이 기록을 봐줘\n" + TAGGED.format('"fz-code 이어서 — WORK_DIR /w"'))]   # 사람이 인용한 태그는 CLI 의 감싸개가 아니다
+    x = [h["resume"] for h in session_heads([(dump(td + "/odd.jsonl", evs), evs)])]
+    cell("quoted-command-is-not-a-resume", x == [None], x)
     x = [direct_summary("fz-chain", {"agents": [], "gpt": [{"ok": True, "eye": e} for e in es]}, [])["eye"]
          for es in ([["fz-plan", "fz-review"]] * 2, [["fz-plan", "fz-review"], ["fz-review"]])]
     cell("plan-verify-is-not-review-eye", [(e["gpt"], e.get("missing")) for e in x] == [(2, ["fz-review"]), (2, [])], x)

@@ -188,6 +188,9 @@ class Cell:
             for n in ("shell_tokens.py", "command_reads.py"):
                 if (HOOK.parent / n).is_file():
                     shutil.copy2(HOOK.parent / n, d / n)
+            old = HOOK.parent.parent / "mods" / "fz-guard" / "hooks"   # 0.71 까지의 훅은 쓰기 자리 판정을 이 폴더에서 불러온다 — 그런 판을 재면 같은 상대 자리에 둔다
+            if "guard.py" in HOOK.read_text(encoding="utf-8") and old.is_dir():
+                shutil.copytree(old, d.parent / "mods" / "fz-guard" / "hooks")
             (d / "gate_check.py").write_text(SHIM.format(real=str(GC)), encoding="utf-8")
         except OSError as e:
             raise Setup(f"shim 준비 실패: {e}")

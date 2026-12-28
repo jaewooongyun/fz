@@ -155,7 +155,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 - 독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다 — 근거 `references/rationale.md` § 독립 플랜 기본 on
 
 ### Gate 1: Plan Ready
-언어 덮임 검사와 계획 문서 검사는 한 Bash 로 부른다. 둘 다 돌고, 이름과 rc 를 찍고, 하나라도 0 이 아니면 전체가 실패한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}; a=$?; echo "lang-cover rc=$a"; python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" --plan-doc {WORK_DIR}/plan/plan-final.md; b=$?; echo "plan-doc rc=$b"; [ "$a$b" = 00 ]`
+언어 덮임 검사와 계획 문서 검사는 범위 파일과 `plan-final.md` 를 쓴 뒤 한 Bash 로 부른다(WORK_DIR 없는 세션은 부르지 않고 건너뜀을 보고한다). 둘 다 돌고, 이름과 rc 를 찍고, 하나라도 0 이 아니면 전체가 실패한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}; a=$?; echo "lang-cover rc=$a"; python3 "${FZ_PLUGIN_ROOT}/scripts/plan_integrity_check.py" --plan-doc {WORK_DIR}/plan/plan-final.md; b=$?; echo "plan-doc rc=$b"; [ "$a$b" = 00 ]`
 
 > **Why (H1)**: 영향 범위가 불완전하면 구현 시 예상 외 파일을 건드리게 되고, 리뷰에서도 범위 밖 변경을 놓친다.
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?

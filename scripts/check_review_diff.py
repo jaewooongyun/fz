@@ -228,24 +228,31 @@ def scope_note(work_dir, rows, repo):
     if not work_dir or not os.path.isdir(os.path.join(work_dir, "plan")):
         return ""
     from check_evidence_slots import WRITE_SCOPE, scope_paths   # 여기서만 싣는다 — 이 파일은 계획 없는 저장소에서도 홀로 돈다
-    scope = scope_paths(work_dir, (WRITE_SCOPE,))
+    try:
+        scope = scope_paths(work_dir, (WRITE_SCOPE,))
+    except OSError as e:   # 이 줄은 알림이다 — 이미 뜬 diff 를 실패로 만들지 않는다
+        return f"WRITE-SCOPE 미판정 — {WRITE_SCOPE} 를 읽지 못했다({type(e).__name__})"
     if scope is None:
         return f"WRITE-SCOPE 미판정 — {WRITE_SCOPE} 없음"
-    paths, touched = [p[-1] for _, p in rows], {q for _, p in rows for q in p}
+    touched = {q for _, p in rows for q in p}
     top = repo.rstrip("/") + "/"
     def rel(s):   # 절대 경로 · 링크로 연 경로 · `./` 로 적은 항목도 같은 파일이다
         if os.path.isabs(s):
             s = os.path.join(os.path.realpath(os.path.dirname(s)), os.path.basename(s))
         return os.path.normpath(s[len(top):] if s.startswith(top) else s)
-    scope = [rel(s) for s in scope]
+    given, scope = scope, [rel(s) for s in scope]
     # 같은 경로 · 폴더 항목 아래 · 한쪽이 다른 쪽의 끝부분(모노레포 접두 차이 — 적힌 그대로 저장소에 있는 항목은 그 파일이지 이름이 같은 다른 파일이 아니다)
     #   이번에 지우거나 옮긴 파일의 항목도 그 파일이고, 저장소 밖 절대 경로는 아무 파일도 가리지 않는다
-    loose = [s for s in scope if s not in touched and not os.path.isabs(s) and not os.path.exists(os.path.join(repo, s))]
-    outside = [p for p in paths if not (any(p == s or p.startswith(s + "/") for s in scope) or any(p.endswith("/" + s) or s.endswith("/" + p) for s in loose))]
+    #   절대 경로로 적은 항목은 접두가 이미 정해져 끝부분으로 맞추지 않는다
+    loose = [s for g, s in zip(given, scope) if s not in touched and not os.path.isabs(g) and not os.path.exists(os.path.join(repo, s))]
+    def covered(p):
+        return any(p == s or p.startswith(s + "/") for s in scope) or any(p.endswith("/" + s) or s.endswith("/" + p) for s in loose)
+    # 파일마다 하나 — 옮긴 파일은 새 경로가 범위 안이어도 옛 경로를 본다(그 자리를 지운 것이다 · 복사는 원본을 두고 간다)
+    outside = [bad[0] for k, p in rows for bad in [[q for q in reversed(p if k[0] == "R" else p[-1:]) if not covered(q)]] if bad]
     if not outside:
         return ""
     rest = len(outside) - 10
-    return f"WRITE-SCOPE outside={len(outside)} of {len(paths)} — {' · '.join(outside[:10])}" + (f" · 생략 {rest}" if rest > 0 else "")
+    return f"WRITE-SCOPE outside={len(outside)} of {len(rows)} — {' · '.join(outside[:10])}" + (f" · 생략 {rest}" if rest > 0 else "")
 
 
 def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None):
@@ -486,6 +493,8 @@ def self_test():
         check("write-scope-deleted-entry-hides-nothing", gone == "WRITE-SCOPE outside=1 of 2 — zz.md", str(gone))
         moved = scope_note(os.path.join(d, "scoped"), [("R100", ["m/zz.md", "n/zz.md"]), ("M", ["zz.md"])], repo)   # m/zz.md 를 n/zz.md 로 옮겼다
         check("write-scope-moved-entry-hides-nothing", moved == "WRITE-SCOPE outside=2 of 2 — n/zz.md · zz.md", str(moved))
+        froms = [scope_note(os.path.join(d, "scoped"), [(k, ["old/a.py", "m/zz.md"])], repo) for k in ("R100", "C100")]
+        check("write-scope-move-out-of-scope", froms == ["WRITE-SCOPE outside=1 of 1 — old/a.py", ""], str(froms))
         attr = os.path.join(d, "attr")   # `diff=python` 저장소에서도 hunk 머리는 0열 문장이다
         os.makedirs(attr)
         for rel, body in ((".gitattributes", "*.py diff=python\n"), ("a.py", "def self_test():\n    pass\n\n\nLIMITS = {\n" + "".join(f'    "k{i}": {i},\n' for i in range(9)) + "}\n")):
@@ -520,9 +529,19 @@ def self_test():
         os.symlink(top, link)
         check("write-scope-linked-absolute-entry", scoped(every.replace("a.txt\n", link + "/a.txt\n", 1))[1] == [], str(scoped(every.replace("a.txt\n", link + "/a.txt\n", 1))[1]))
         away = scoped(every.replace("a.txt\n", "/no-such-worktree/x/a.txt\n", 1))[1]
+        deep = scoped(every.replace("a.txt\n", top + "/c/a.txt\n", 1))[1]   # 저장소 안 절대 경로지만 그 자리에 파일이 없다
+        both = scoped(every.replace("a.txt\n", top + "/c/a.txt\nc/a.txt\n", 1))[1]   # 같은 파일을 상대 경로로도 적었으면 그 줄은 앞처럼 맞춘다
+        check("write-scope-absolute-entry-is-not-a-suffix", deep == away and len(deep) == 1 and not both, f"{deep} {both}")
         check("write-scope-outside-absolute-hides-nothing", away == [f"WRITE-SCOPE outside=1 of {len(names)} — a.txt"], str(away))
         rc_none, none = scoped(None)
         check("write-scope-missing", rc_none == 0 and none == ["WRITE-SCOPE 미판정 — plan/write-scope.txt 없음"], f"{rc_none} {none}")
+        os.makedirs(os.path.join(d, "unread", "plan"))
+        with open(os.path.join(d, "unread", "plan", "write-scope.txt"), "w", encoding="utf-8") as fh:
+            fh.write(every)
+        os.chmod(fh.name, 0)
+        su = Sink()
+        rc_un = write(repo, os.path.join(d, "unread", "review"), out=su, work_dir=os.path.join(d, "unread"))
+        check("write-scope-unreadable-is-a-note", os.geteuid() == 0 or rc_un == 0 and "WRITE-SCOPE 미판정 — plan/write-scope.txt 를 읽지 못했다(PermissionError)" in su.text, f"{rc_un} {su.text}")
         check("write-scope-no-plan-is-silent", scoped(None, plan=False) == (0, []), str(scoped(None, plan=False)))
         check("write-scope-read-scope-is-not-write", scoped(None, read=every) == (0, none), str(scoped(None, read=every)))
         _, mono = scoped("".join(f"mono/{n}\n" for n in names))   # 범위가 저장소 위 폴더 기준으로 적혔다

@@ -16,6 +16,7 @@
 #                                    비고 = 그 줄
 #   c-harness-12-fail-still-fires    exit 1 도구 → 실패(1) · 비고 = 그 FAIL 줄(통과 비고를 넓혀도 실패 판정은 그대로다)
 #   c-harness-12-unrun-still-unrun   `UNRUN:` 표지 + exit 2 도구 → 미실행(UNRUN) · 미실행 수 +1(가드는 exit 0 에만 걸린다)
+#   detail-once-and-on-failure · missing-checker-is-unrun  상세는 검사마다 한 번 · 줄인 실패 비고도 상세를 남긴다 · 검사기 파일이 없으면 미실행
 # 기준 트리(통과 비고 = `^self-test` 만 · 가드 없음 · SKIP 일곱)는 remark-forms · no-denominator · selftest-no-count · retired-skip-gone 이
 # 실패해 exit 1 이다.
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패(인자 · 트리 · 함수 추출 · 임시 폴더 · 단언기 고장)
@@ -76,7 +77,7 @@ def pieces(text):
     if not m:
         raise Setup("CELL_FAIL 줄을 찾지 못했다")
     got["cell"] = m.group(0)
-    for name in ("classify", "record3", "viol", "chk_contract_lint"):
+    for name in ("detail", "classify", "record3", "viol", "chk_contract_lint", "chk_instrument_size"):
         m = re.search(r"^%s\(\) \{[^\n]*\n.*?^\}$" % name, text, re.M | re.S)   # 여는 줄 꼬리(`# @preflight` 표지 등)를 허용한다
         if not m:
             raise Setup(f"{name} 함수를 찾지 못했다")
@@ -94,18 +95,19 @@ def run_block(P, root, block):
         "set -u",
         "ROOT=" + shlex.quote(str(root)),
         'NAMES=() CODES=() NOTES=()',
-        'UNRUN=0 LINT_OUT="" SKIP_N=0',
-        P["record"], P["cell"], P["viol"], P["classify"], P["record3"], P["chk_contract_lint"],
+        'UNRUN=0 LINT_OUT="" SKIP_N=0 DETAIL_OUT=""',
+        P["record"], P["cell"], P["viol"], P["detail"], P["classify"], P["record3"], P["chk_contract_lint"], P["chk_instrument_size"],
         block,
         'for i in "${!NAMES[@]}"; do printf \'ROW\\t%s\\t%s\\t%s\\n\' "${NAMES[$i]}" "${CODES[$i]}" "${NOTES[$i]}"; done',
         "printf 'SKIPN\\t%s\\n' \"$SKIP_N\"",
         "printf 'UNRUNN\\t%s\\n' \"$UNRUN\"",
         "printf '%s\\n' \"$LINT_OUT\" | sed 's/^/LINT\\t/'",
+        "printf '%s' \"$DETAIL_OUT\" | sed 's/^/DETAIL\\t/'",
     ])
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=ENV)
     if r.returncode != 0 or "Traceback (most recent call last)" in r.stdout + r.stderr:
         raise Setup(f"조각 실행 실패(exit {r.returncode}): {(r.stderr or r.stdout)[-300:]}")
-    rows, extra = [], {"SKIPN": [], "UNRUNN": [], "LINT": []}
+    rows, extra = [], {"SKIPN": [], "UNRUNN": [], "LINT": [], "DETAIL": []}
     for ln in r.stdout.splitlines():
         tag, _, rest = ln.partition("\t")
         if tag == "ROW":
@@ -130,6 +132,8 @@ PLANT = {
     "shape_selftest_count": ("case-a: PASS\nself-test 12/12 passed\n", 0),
     "shape_fail": ("self-test 2/3 passed\nFAIL case-b: 기대 1 · 실제 0\n", 1),
     "shape_unrun": ("UNRUN: 입력 원장 없음 — 판정 불가\n", 2),
+    "shape_unrun_many": ("".join(f"FAIL F-{i}: 문구 없음\nUNRUN: 대상 파일이 없다: m{i}.md\n" for i in range(5)) + "UNRUN: 대상 파일이 없다: a: PASS\n      표 행: 빠진 것 b: PASS.md\ncase-z: PASS\n  ok F-2 rows=1\n", 2),
+    "shape_unrun_with_fail": ("FAIL F-1: 문구 없음\nok F-2 rows=1\nUNRUN: 대상 파일이 없다: a.md\nUNRUN: 대상 파일이 없다: b.md\n", 2),
 }
 WANT_NOTE = {
     "shape_selftest": "self-test 3/3 passed",
@@ -169,8 +173,25 @@ try:
     check("c-harness-12-fail-still-fires", c == "1" and note == "⛔ FAIL case-b: 기대 1 · 실제 0", "exit 1 → 실패(1) · 비고 = FAIL 줄",
           f"code={c} note={note}")
     c, note = got["shape_unrun"]
-    check("c-harness-12-unrun-still-unrun", c == "UNRUN" and note.startswith("미실행 — UNRUN: 입력 원장 없음") and loop_extra["UNRUNN"] == ["1"],
-          "UNRUN 표지 + exit 2 → 미실행(UNRUN) · 미실행 수 1", f"code={c} note={note} UNRUN={loop_extra['UNRUNN']}")
+    check("c-harness-12-unrun-still-unrun", c == "UNRUN" and note.startswith("미실행 — UNRUN: 입력 원장 없음") and loop_extra["UNRUNN"] == ["3"],
+          "UNRUN 표지 + exit 2 → 미실행(UNRUN) · 미실행 수 3(심은 세 도구)", f"code={c} note={note} UNRUN={loop_extra['UNRUNN']}")
+
+    c, note = got["shape_unrun_with_fail"]
+    check("unrun-shows-fail-and-every-missing", c == "UNRUN" and all(x in note for x in ("a.md", "b.md", "FAIL F-1: 문구 없음")) and "ok F-2" not in note,
+          "미실행과 실패가 함께 나온 출력 → 비고에 못 찾은 파일 둘과 실패 줄이 다 있다", f"code={c} note={note}")
+
+    c, note = got["shape_unrun_many"]
+    want = [x for i in range(5) for x in (f"FAIL F-{i}: 문구 없음", f"UNRUN: 대상 파일이 없다: m{i}.md")] + ["UNRUN: 대상 파일이 없다: a: PASS", "      표 행: 빠진 것 b: PASS.md"]
+    check("truncated-note-lists-all-in-detail", note.count("외 2건") == 1 and note.count("외 3건") == 1 and loop_extra["DETAIL"][1:] == want and "shape_unrun_many" in loop_extra["DETAIL"][0],
+          "비고가 줄인 줄은 꼴과 무관하게 상세에 있고 통과 줄은 없다 · 줄이지 않은 도구는 상세를 만들지 않는다", f"note={note} detail={loop_extra['DETAIL']}")
+
+    # ── 상세는 검사마다 한 번 · 줄인 실패 비고도 상세를 남긴다 · 검사기 파일이 없으면 미실행이다(검사기 없는 빈 폴더를 루트로 준다)
+    three = [f"FAIL F-{i}: 문구 없음" for i in range(3)]
+    with tempfile.TemporaryDirectory(prefix="fz-pass-remarks.") as td:
+        rows, extra = run_block(P, td, "record3 a 1 %s '' '⛔ FAIL F-0 · 외 2건'\ndetail b one\ndetail b two\nchk_instrument_size" % shlex.quote("\n".join(three)))
+    got_detail = [x for x in extra["DETAIL"] if x]
+    check("detail-once-and-on-failure", got_detail == ["[a]", *three, "[b]", "one"], "줄인 실패 비고의 줄이 모두 상세에 있고, 같은 이름의 둘째 상세는 싣지 않는다", got_detail)
+    check("missing-checker-is-unrun", rows[-1][1] == "UNRUN" and "검사기가 없다" in rows[-1][2], "검사기 파일이 없는 트리 → 미실행 · 비고에 그 경로", rows[-1])
 
     # ── 계약 lint — 이 트리의 lint 를 health-check 의 계약 lint 함수로 ──────────
     lst = subprocess.run([sys.executable, "-B", str(TREE / "scripts" / "lint_contracts.py"), "--list"],

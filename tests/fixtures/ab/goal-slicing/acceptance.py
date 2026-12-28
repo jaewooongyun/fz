@@ -74,7 +74,8 @@ def r6(s):
     s.rc("reserve", "pen", 1, "--order", "b", "--ttl", 10, "--now", 100)
     s.rc("reserve", "ink", 1, "--order", "c", "--now", 100)
     s.rc("ship", "--order", "c", "--now", 101)
-    return [json.loads(s.call("report", "--now", n).stdout) for n in (105, 110)] == [
+    got = [s.call("report", "--now", n) for n in (105, 110)]
+    return all(g.returncode == 0 and len(g.stdout.splitlines()) == 1 for g in got) and [json.loads(g.stdout) for g in got] == [
         [{"sku": "ink", "on_hand": 3, "reserved": 0, "available": 3}, {"sku": "pen", "on_hand": 5, "reserved": r, "available": 5 - r}]
         for r in (3, 2)]
 

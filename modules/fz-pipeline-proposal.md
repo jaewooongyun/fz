@@ -33,7 +33,7 @@
 | 4 | /fz-commit | 커밋 |
 ```
 
-> ✓ 접두사: 자동 삽입된 검증 게이트. GPT 세션 선택이 있으면(`gpt-choice.sh get` exit 0) 역할 칸에 `gpt (<slug>/<level>)` 를 붙인다.
+> ✓ 접두사: 자동 삽입된 검증 게이트. GPT 세션 선택이 있으면(`gpt-choice.sh get --peek` exit 0) 역할 칸에 `gpt (<slug>/<level>)` 를 붙인다.
 
 ---
 
@@ -51,7 +51,7 @@
 ### 규칙
 
 - ⛔ 사용자 명시 선택 후 Lead 재권장 금지 (edge-cases Failure 4-2 완화)
-- GPT 모델·effort 질문은 이 AskUserQuestion 에 합친다(GPT 를 부를 수 있는 파이프라인에서 `gpt-choice.sh get` 이 묻기로 나올 때) — 판정·질문 형식 정본 `modules/gpt-strategy.md` § 모델·effort 선택
+- GPT 모델·effort 질문은 이 AskUserQuestion 에 합친다(GPT 를 부를 수 있는 파이프라인에서 `gpt-choice.sh get --peek` 이 묻기로 나올 때) — 판정·질문 형식 정본 `modules/gpt-strategy.md` § 모델·effort 선택
 - 선택지 label 에 description 의 범위를 넘는 낱말(전부 · 모두 · 전체)을 쓰지 않는다 — 넘으면 description 에 빠진 항목을 적는다(F-803)
 - 결정 질문의 선택지는 입력 축의 곱으로 만든다 — 질문이 기대는 입력 플래그 · 설정을 쓰는 곳을 전수 grep 한 뒤 권장안을 고른다(F-923)
 - ⛔ push 가 따르는 파이프라인(pr · 커밋 + PR · release)은 Phase 4 선택지 **라벨**에 push 낱말을 넣는다 — 질문 본문 · 선택지 설명에만 적으면 push 승인으로 읽히지 않아 커밋을 쌓은 뒤 첫 push 가 막히고 확인 질문이 한 번 더 든다(F-1007)

@@ -100,22 +100,49 @@ def _model_counts(agents):
     return dict(models), dict(efforts)
 
 
-def direct_summary(workflow, tp, subs):
+def direct_records(tp, subs):
+    """직접 호출마다 (호출 {type, agent_id, ok}, 기록 | None, 시작했는가). 결과에 에이전트 id 가 없으면 기록 옆 meta 의 호출 id(toolUseId)로 찾는다.
+    ⛔ 시작하지 않은 호출은 띄우기 전에 거부됐다고 오류 글이 말하고 그 호출의 기록도 없는 것뿐이다 — 결과가 없거나 다른 오류로 끝난 호출은 돌았을 수 있다.
+    ⛔ 응답이 하나도 없는 기록은 읽지 못한 것이다 — 도구 호출 0 · 토큰 0 을 잰 것이 아니다."""
+    by_call = {}
+    for p in (x for s in subs for x in pathlib.Path(s).glob("agent-*.meta.json")):
+        try:
+            meta = read_json(p)
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and isinstance(meta.get("toolUseId"), str) and meta["toolUseId"]:
+            by_call[meta["toolUseId"]] = p.name[len("agent-"):-len(".meta.json")]
+    out = []
+    for c in tp["agents"]:
+        aid = c["agent_id"] or by_call.get(c["id"])
+        name = f"agent-{aid}.jsonl"
+        try:
+            rec = wfm.read_agent(next((p for s in subs for p in [os.path.join(s, name)] if os.path.isfile(p)), name))
+        except OSError:
+            rec = None
+        if rec and (rec["bad_lines"] or rec["format_problems"] or not rec["msg_models"]):
+            rec = None
+        out.append(({"type": c["type"], "agent_id": aid, "ok": c["ok"]}, rec, bool(aid) or not c["refused"]))
+    return out
+
+
+def review_launches(tp, dirs):
+    """이 run 의 세션이 부른 독립 리뷰 런처(`independent-review`)의 성공한 감사 수. 감사는 부른 세션의 id(callerSession)를 적는다.
+    ⛔ 경로나 시각이 가까운 것은 근거가 아니다 — 같은 때 돈 다른 실행의 감사로 이 run 의 눈을 채우지 않는다. id 가 없는 옛 런처의 감사는 세지 않는다."""
+    audits = {os.path.realpath(x) for d in dirs or [] for x in pathlib.Path(d).rglob("*.audit.json")}
+    return sum(1 for x in audits if _launcher_ok(x) for au in [read_json(x)] if au.get("mode") == "review" and au.get("callerSession") in tp["session_ids"])
+
+
+def direct_summary(workflow, tp, subs, recorded=None, launched=0):
     """Workflow 밖 직접 호출 → {calls, out_tok, turns, so_retries, eye}. 기록은 subs(세션마다의 `<대화록 이름>/subagents`)의 `agent-<id>.jsonl` 이다.
+    recorded = 이미 읽은 direct_records · launched = 성공한 독립 리뷰 런처 수(정식 GPT 리뷰를 대신한다).
     eye = 만들지 않은 눈의 증거 — 성공한 GPT 검증 호출 수(gpt) · 오류 없이 끝난 눈 에이전트 수(agents)와 그 기록의 model · effort ·
     눈이 없는 단계(missing). 워크플로로만 도는 스킬은 None 이다. ⛔ 눈이 아닌 호출은 calls 에 적기만 한다.
     ⛔ 기록이 없거나 형식을 어긴 호출이 있으면 합은 0 이 아니라 None(미측정)이다."""
     calls, recs, eyes = [], [], []
     stages = EYE_STAGES.get(workflow, ())
     found = collections.Counter()   # 단계 → 눈의 증거 수
-    for c in tp["agents"]:
-        name = f"agent-{c['agent_id']}.jsonl"
-        try:
-            rec = wfm.read_agent(next((p for s in subs for p in [os.path.join(s, name)] if os.path.isfile(p)), name))
-        except OSError:
-            rec = None
-        if rec and (rec["bad_lines"] or rec["format_problems"]):
-            rec = None
+    for c, rec, _ in direct_records(tp, subs) if recorded is None else recorded:
         models, efforts = _model_counts([rec] if rec else [])
         calls.append(dict(c, models=models, efforts=efforts))
         recs.append(rec)
@@ -129,6 +156,7 @@ def direct_summary(workflow, tp, subs):
     if stages:
         # 계획과 리뷰가 같은 꼴로 부르는 호출(verify)은 앞 단계의 눈으로만 센다 — 계획을 두 번 본 체인이 리뷰까지 본 것으로 남지 않게
         gpt = [next(sk for sk in stages if sk in g["eye"]) for g in tp["gpt"] if g["ok"] and set(stages) & set(g["eye"])]
+        gpt += ["fz-review"] * (launched if "fz-review" in stages else 0)
         found.update(gpt)
         read = [r for r in eyes if r]
         models, efforts = _model_counts(read)
@@ -180,14 +208,20 @@ def wf_summary(folder):
         # F-325 — 워커의 플러그인 밖 MCP 호출. 워커 로그를 못 읽었으면(agent-*.jsonl 0건 · 읽기 오류) 0 이 아니라 미측정이다
         "mcp_external": [c for a in w["agents"] for c in a.get("mcp_external") or []],
         "mcp_unmeasured": not w["agents"] or any(x.startswith("agent-") for x in w["errors"])   # journal 없음 등은 워커 로그 문제가 아니다
-        or any(a.get("orphan_results", 1) for a in w["agents"]),   # 호출 줄이 빠진 결과 — 어느 도구인지 모른다(S14 2차 ISSUE-004)
+        # 호출 줄이 빠진 결과 — 어느 도구인지 모른다(S14 2차 ISSUE-004) · 응답이 하나도 없는 로그 — 호출 0 을 잰 것이 아니다
+        or any(a.get("orphan_results", 1) or not a.get("msg_models") for a in w["agents"]),
     }
 
 
-def external_mcp_merge(lead_calls, wf_runs):
-    """F-325 — 플러그인 밖 MCP 호출을 Lead 와 Workflow 워커 transcript 에서 함께 센다(같은 세션 · 호출 id 는 한 번).
-    워커 로그를 읽지 못한 Workflow(폴더 없음 · 로그 0건 · 읽기 오류)는 unmeasured 에 적는다 — judge 가 그 run 을 뺀다."""
+def external_mcp_merge(lead_calls, wf_runs, direct=()):
+    """F-325 — 플러그인 밖 MCP 호출을 Lead · Workflow 워커 · 직접 부른 에이전트(direct = [(이름, 기록 | None)]) transcript 에서 함께 센다(같은 세션 · 호출 id 는 한 번).
+    로그를 읽지 못한 Workflow(폴더 없음 · 로그 0건 · 읽기 오류)와 직접 호출은 unmeasured 에 적는다 — judge 가 그 run 을 뺀다."""
     calls, unmeasured = list(lead_calls or []), []
+    for name, rec in direct:
+        if rec is None or rec.get("orphan_results", 1):
+            unmeasured.append(name)
+        else:
+            calls += rec.get("mcp_external") or []
     for e in wf_runs:
         s = e.get("summary")
         if s is None or s.get("mcp_unmeasured"):
@@ -693,6 +727,8 @@ def chain_problems(heads):
             why.append(f"세션 {n}: 앞 세션의 인계 {a['handoff']} · 첫 발화 {b['resume']} — 둘 다 {nxt} 여야 한다")
         elif a["handoff_work_dir"] != b["resume_work_dir"]:
             why.append(f"세션 {n}: 앞 세션이 인계한 WORK_DIR 과 첫 발화의 WORK_DIR 이 다르다")
+        elif b["handoff_work_dir"] not in (None, b["resume_work_dir"]):   # 이웃끼리 맞아도 가운데에서 폴더를 갈아타면 다른 작업이다
+            why.append(f"세션 {n}: 이어받은 WORK_DIR 과 다음 세션에 넘긴 WORK_DIR 이 다르다")
     return why
 
 
@@ -798,10 +834,12 @@ def build_row(a, dry=False) -> dict:
         wf_s, lead_s = s["wall_s"], w["lead_s"]
         delta = round(abs(wf_s - lead_s) / max(wf_s, lead_s) * 100, 2) if wf_s and lead_s else None
         walls.append({"run_id": w["run_id"], "wf_s": wf_s, "lead_s": lead_s, "delta_pct": delta})
-    dcalls = direct_summary(a.workflow, tp, subs)
+    drecs = direct_records(tp, subs)
+    dcalls = direct_summary(a.workflow, tp, subs, drecs, review_launches(tp, a.gpt_log_dir))
+    dlost = any(began and not c["models"] for c, (_, _, began) in zip(dcalls["calls"], drecs))   # 돌았는데 기록이 없는 직접 호출
     # 비용 자에 넘길 워커 폴더 — 바로 아래에 기록이 있을 때만(Workflow 폴더만 든 subagents 는 워커 폴더가 아니다). ⛔ 기록이 없는 호출이 섞였으면
     #   넘기지 않는다 — 있는 몫만 더한 값이 priced=true 로 남지 않게 direct_subagents_unmeasured 로 둔다
-    ddirs = [s for s in subs if any(pathlib.Path(s).glob("agent-*.jsonl"))] if all(c["models"] for c in dcalls["calls"] if c["agent_id"]) else []
+    ddirs = [s for s in subs if any(pathlib.Path(s).glob("agent-*.jsonl"))] if not dlost else []
     eye = dcalls["eye"]
     seen = bool(eye and not eye["missing"])   # 만들지 않은 쪽이 단계마다 한 번 끝까지 봤다
     if a.workflow in OUTPUT_SKILLS:
@@ -819,9 +857,10 @@ def build_row(a, dry=False) -> dict:
     elif not wf_runs and eye["unread"]:
         why.append(f"눈의 기록을 읽지 못했다 {eye['unread']}건(subagents 파일 없음 · 형식 위반)")
     if a.workflow == "fz-commit":
-        tp["end"] = max(tp["commits"], default=None)   # 산출이 파일이 아니라 커밋이다 — 끝점은 성공한 마지막 git commit 호출의 결과 시각
+        # 산출이 파일이 아니라 커밋이다 — 끝점은 성공한 마지막 git commit 호출이 끝난 시각(하나라도 끝을 모르면 미측정)
+        tp["end"] = None if None in tp["commits"] else max(tp["commits"], default=None)
         if not tp["end"]:
-            why.append("커밋 기록 이벤트 없음 — 성공한 git commit 호출을 찾지 못했다")
+            why.append("커밋 기록 이벤트 없음 — 성공한 git commit 호출을 찾지 못했거나 백그라운드 커밋의 완료를 확인하지 못했다")
     elif not a.artifact:
         why.append("--artifact 없음")
     elif not tp["end"]:
@@ -1019,13 +1058,13 @@ def build_row(a, dry=False) -> dict:
         row["sources"]["sleep_log"] = {"path": copy, "original": sl["source"], "sha256": sl["sha256"]}
         sl = dict(sl, source=copy)
     row["sleep"] = sl
-    row["external_mcp"] = external_mcp_merge(tp.get("external_mcp_calls"), wf_runs)   # F-325 — Lead + 워커 · 판정은 judge(row_invalid)
+    row["external_mcp"] = external_mcp_merge(tp.get("external_mcp_calls"), wf_runs, [(c["agent_id"] or c["type"], rec) for c, rec, began in drecs if began])   # F-325 — Lead + 워커 · 판정은 judge(row_invalid)
     # 토큰 · 비용(Lead + 거부되지 않은 Workflow 폴더의 워커 + 직접 부른 하위 에이전트 · 응답당 한 번). ⛔ complete · row_invalid 는 읽지 않는다 — judge
     #   --metric tokens 만 읽는다(--metric 없는 judge 의 판정 · 출력은 그대로). 원천 대조는 ab_ledger_judge.TOKEN_VERIFY_FIELDS 가 --metric tokens 판정에서만 다시 잰다.
     #   ⛔ F-335 ⑤ 의 예외 — agent-*.jsonl 을 wf_summary(fz_wf_metrics) 판독과 따로 한 번 더 읽는다. 그 판독은 응답별 usage · model 을
     #   내지 않아 단가 · TTL 분할을 매길 수 없다
     try:
-        row["tokens"] = token_usage(trs, [w["dir"] for w in tp["workflows"] if not w["rejected"]] + ddirs)
+        row["tokens"] = token_usage(trs, [w["dir"] for w in tp["workflows"] if not w["rejected"]] + ddirs, dlost)
     except Exception as e:  # noqa: BLE001 — 토큰 자 결함이 품질 판정이 읽는 행 전체를 무효로 만들지 않게 — priced=false 사유로 남긴다
         row["tokens"] = {"priced": False, "unpriced_reasons": [f"instrument_error:{type(e).__name__}"]}
     # S26 — GPT 독립 플랜 wall 이 Workflow wall 을 넘으면 임계 경로가 GPT 로 바뀐 것이다(계획 S26: 기록형 판정)

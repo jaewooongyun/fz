@@ -61,7 +61,7 @@ GPT-CHOICE model=<값> (flag|session|config) effort=<값> (flag|session|config)
 ### 묻는 시점
 
 - **`/fz`**: Phase 4 AskUserQuestion 에 합친다 — `skills/fz/SKILL.md` Phase 4 가 이 절을 가리킨다. 확정 파이프라인에 GPT 를 부를 수 있는 스킬이 하나라도 있으면 묻는다. 모르면 묻는다 — 놓쳐도 최악은 스킬 단계에서 한 번 더 묻는 것이다
-- **개별 스킬 직접 호출**: 그 세션의 **가장 이른 GPT 호출** 직전에 선택이 있는지 본다 — background 독립 런처 · sprint contract 도 GPT 호출이다. 스킬은 이 판독을 단계마다 `decide` 로 한다 — 선택이 없으면(이전 선택 `.last` 도 없으면) 그 줄이 `ask` 이고, 묻고 `set` 한 뒤 decide 를 다시 부른다(§ 단계 실행 판정). 아래 `get` 블록과 표는 `/fz` Phase 4 와 decide 가 쓰는 원시 판독이다
+- **개별 스킬 직접 호출**: 그 세션의 **가장 이른 GPT 호출** 직전에 선택이 있는지 본다 — background 독립 런처 · sprint contract 도 GPT 호출이다. 스킬은 이 판독을 단계마다 `decide` 로 한다 — 선택이 없으면(이전 선택 `.last` 도 없으면) 그 줄이 `ask` 이고, 묻고 `set` 한 뒤 decide 를 다시 부른다(§ 단계 실행 판정). 아래 `get` 블록과 표는 `/fz` Phase 4 와 decide 가 쓰는 원시 판독이다. `/fz` 는 승인 전인 Phase 0 에서 `get --peek` 으로 읽는다 — 값과 exit 가 같고 아무것도 저장하지 않는다(저장은 승인 뒤의 `decide` · `set` 이 한다)
 
 ```bash
 bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get   # exit 로 분기한다 — 아래 표

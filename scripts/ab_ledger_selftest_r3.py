@@ -1492,6 +1492,6 @@ def register(reg, base):
         finally:
             shutil.rmtree(td, ignore_errors=True)
 
-    # ── fz-commit · fz-pr 의 사례는 ab_ledger_selftest_output.py 에 있다(이 파일 1500줄 상한)
+    # ── fz-commit · fz-pr 와 직접 호출의 나머지 사례는 ab_ledger_selftest_output.py 에 있다(이 파일 1500줄 상한)
     import ab_ledger_selftest_output
-    ab_ledger_selftest_output.register(reg, cli, jl, asst, us, opts, nowf, called)
+    ab_ledger_selftest_output.register(reg, cli, jl, asst, us, opts, nowf, called, agent)

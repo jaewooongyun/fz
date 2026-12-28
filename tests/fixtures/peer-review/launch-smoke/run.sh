@@ -7,6 +7,7 @@
 #   surface-root-swap      재구성 diff(루트 화면 교체) → risk_scan launch_surface.flag = true(coverage)
 #   surface-string-only    문자열만 바꾼 diff → flag = false(verification — 오탐 0)
 #   surface-entry-context  진입점 안에서 루트만 바꾼 diff(main.tsx 의 root.render · 문맥 줄 createRoot) → flag = true
+#   surface-entry-rename   내용 변화 없이 진입점 이름을 새로 갖거나 잃은 이름 바꿈(hunk 없음) → flag = true · 무관한 이름 바꿈 → false
 #   smoke-expect-early     expect 를 찍은 뒤 64KiB 넘는 로그 → 여전히 SMOKE PASS(꼬리만 보면 FAIL)
 #   malformed-rule-banner  launchSmoke 가 배열 → '⛔ 실행 미검증 — 규칙 형식 오류' · 예외 없이 exit 0
 #   smoke-pass             대체 실행기 exit 0 · expect 출력 → 'SMOKE PASS' · 끝 줄 포함
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
     *) setup_fail "알 수 없는 인자: $1" ;;
   esac
 done
-EXPECT_CELLS="surface-root-swap surface-string-only surface-entry-context smoke-pass smoke-expect-mismatch smoke-timeout smoke-expect-early head-mismatch-banner no-rule-banner malformed-rule-banner flag-false report-missing report-included tier-call-lines"
+EXPECT_CELLS="surface-root-swap surface-string-only surface-entry-context surface-entry-rename smoke-pass smoke-expect-mismatch smoke-timeout smoke-expect-early head-mismatch-banner no-rule-banner malformed-rule-banner flag-false report-missing report-included tier-call-lines"
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || setup_fail "$c 부재"; done
 RISK="$TREE/scripts/risk_scan.py"
 SMOKE="$TREE/skills/fz-peer-review/scripts/launch_smoke.py"
@@ -86,6 +87,12 @@ python3 "$RISK" "$TMP/root-swap.diff" --json > "$TMP/risk-root.json" 2>"$TMP/ris
 python3 "$RISK" "$TMP/string-only.diff" --json > "$TMP/risk-str.json" 2>"$TMP/risk-str.err" || setup_fail "risk_scan 실행 실패(string-only)"
 printf 'diff --git a/web/src/main.tsx b/web/src/main.tsx\n--- a/web/src/main.tsx\n+++ b/web/src/main.tsx\n@@ -5,3 +5,3 @@ import App from "./App"\n const root = createRoot(document.getElementById("root")!)\n-root.render(<OldApp />)\n+root.render(<NewApp />)\n' > "$TMP/entry-context.diff"
 python3 "$RISK" "$TMP/entry-context.diff" --json > "$TMP/risk-ctx.json" 2>/dev/null || setup_fail "risk_scan 실행 실패(entry-context)"
+for x in cli.py:__main__.py __main__.py:cli.py cli.py:tool.py; do   # 내용이 그대로인 이름 바꿈 — hunk 가 없다
+  printf 'diff --git a/pkg/%s b/pkg/%s\nsimilarity index 100%%\nrename from pkg/%s\nrename to pkg/%s\n' "${x%:*}" "${x#*:}" "${x%:*}" "${x#*:}" > "$TMP/rename.diff"
+  python3 "$RISK" "$TMP/rename.diff" --json > "$TMP/risk-ren.json" 2>/dev/null || setup_fail "risk_scan 실행 실패(rename)"
+  RENAMED="${RENAMED:-}$(flag_of "$TMP/risk-ren.json") "
+done
+[ "$RENAMED" = "true true false " ] && ok "surface-entry-rename: 진입점 이름을 새로 갖거나 잃은 이름 바꿈 → flag = true · 무관한 이름 바꿈 → false" || no "surface-entry-rename" "flag=$RENAMED"
 f=$(flag_of "$TMP/risk-root.json")
 [ "$f" = true ] && ok "surface-root-swap: 루트 화면 교체 diff → launch_surface.flag = true ($(python3 -c "import json;print(', '.join(json.load(open('$TMP/risk-root.json'))['launch_surface']['signals'][:2]))"))" \
   || no "surface-root-swap: 루트 화면 교체 diff → launch_surface.flag = true" "flag=$f"

@@ -98,7 +98,7 @@ Gate 실패 시:
 
 첫 동작은 이 명령 한 줄이다(`FZ_PLUGIN_ROOT` = 아래 0 의 플러그인 루트). 걸린 라벨과 체인 · GPT 선택 · 행동 표 · 승인 형식을 함께 읽는다.
 
-`python3 "${FZ_PLUGIN_ROOT}/scripts/intent_route_probe.py" --chains --sentence '<시키는 문장>'; bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get; echo "get rc=$?"; cat "${FZ_PLUGIN_ROOT}/modules/lead-action-default.md" "${FZ_PLUGIN_ROOT}/modules/fz-pipeline-proposal.md"`
+`python3 "${FZ_PLUGIN_ROOT}/scripts/intent_route_probe.py" --chains --sentence '<시키는 문장>'; bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get --peek; echo "get rc=$?"; cat "${FZ_PLUGIN_ROOT}/modules/lead-action-default.md" "${FZ_PLUGIN_ROOT}/modules/fz-pipeline-proposal.md"`
 
 - 시키는 문장은 한 줄로 넣고 작은따옴표와 줄바꿈은 뺀다 — 셸이 문장을 명령으로 읽지 않게 한다
 - 라벨은 Phase 1 의 트리거 대조에, 표 행은 3.1 에 쓴다. GPT 선택은 `get rc=` 줄의 값으로 가른다(뜻 = `modules/gpt-strategy.md` 의 `get` 결과 표). 전체 종료 코드는 마지막 `cat` 의 것이라 판정에 쓰지 않는다
@@ -199,13 +199,13 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 결정된 파이프라인과 검증 게이트를 보여 주고 사용자 승인을 받습니다.
 
-> 시각화 형식·AskUserQuestion 선택지·적극적 확인 원칙: `modules/fz-pipeline-proposal.md` 참조. ⛔ **세션 모드를 먼저 판정한다** — 무엇을 자동 진행하고 무엇을 묻고 무엇을 막는지는 `modules/governance.md` § 자율 모드가 정본이고 판정은 `scripts/autonomy_decide.py` 가 한다(승인 없는 commit · push 는 모드와 무관하게 막는다). **GPT 모델·effort**: 확정 파이프라인에 GPT 를 부를 수 있는 스킬이 있으면(모르면 묻는다) Phase 0 의 `gpt-choice.sh get` 결과(rc)대로 한다 — 정본 `modules/gpt-strategy.md` § 모델·effort 선택
+> 시각화 형식·AskUserQuestion 선택지·적극적 확인 원칙: `modules/fz-pipeline-proposal.md` 참조. ⛔ **세션 모드를 먼저 판정한다** — 무엇을 자동 진행하고 무엇을 묻고 무엇을 막는지는 `modules/governance.md` § 자율 모드가 정본이고 판정은 `scripts/autonomy_decide.py` 가 한다(승인 없는 commit · push 는 모드와 무관하게 막는다). **GPT 모델·effort**: 확정 파이프라인에 GPT 를 부를 수 있는 스킬이 있으면(모르면 묻는다) Phase 0 의 `gpt-choice.sh get --peek` 결과(rc)대로 한다 — 정본 `modules/gpt-strategy.md` § 모델·effort 선택
 
 ### Gate 4: Pipeline Approved
 - [ ] 파이프라인 시각화 출력 완료?
 - [ ] 사용자가 승인했는가?
 - [ ] 의도는 Gate 1 의 두 경우에만 따로 물었는가?
-- [ ] GPT 모델·effort 질문을 정본 `get` 결과 표대로 처리했는가? (GPT 를 부를 수 있는 파이프라인이면 `gpt-choice.sh get` 을 불렀는가)
+- [ ] GPT 모델·effort 질문을 정본 `get` 결과 표대로 처리했는가? (GPT 를 부를 수 있는 파이프라인이면 Phase 0 의 `gpt-choice.sh get --peek` 결과를 썼는가 — 저장은 승인 뒤의 `set` · `decide` 가 한다)
 - [ ] 승인 질문의 header 가 `Phase 4` 인가? 승인 = 제시한 선택지 중 커스텀이 아닌 것이다. 커스텀 · 자유 입력으로 답하면 변경안을 반영해 다시 Phase 4 질문으로 묻는다 — 기계 강제 = fz-guard(설치한 머신 · `modules/fz-pipeline-proposal.md` § AskUserQuestion 선택지)
 
 ---

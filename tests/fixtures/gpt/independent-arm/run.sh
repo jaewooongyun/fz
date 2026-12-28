@@ -188,6 +188,7 @@ grep -q 'SECRET-TOKEN-XYZ' "$CFG" 2>/dev/null && no "plan: 실제 config 의 비
 for s in json md audit.json; do [ -s "$T/c-plan/out/A-plan.$s" ] && ok "plan: 산출 .$s" || no "plan: 산출 .$s 없음"; done
 check "plan: rollout 사본 1" "$(ls "$T/c-plan/out/A-plan.rollouts" 2>/dev/null | wc -l | tr -d ' ')" 1
 check "plan: 감사 격리 적용" "$(audit plan isolationApplied)" True
+check "plan: 감사 callerSession = 부른 Claude 세션" "$(audit plan callerSession)" "arm-no-choice"
 check "plan: 감사 적중 0" "$(audit plan hits)" "[]"
 [ ! -e "$T/c-plan/out/A-plan.json.lock" ] && ok "plan: 잠금 해제" || no "plan: 잠금이 남았다"
 # resume 입력(S23) — --keep-iso 면 감사가 격리 폴더와 세션 ID 파일을 가리킨다(fz-plan Phase 2 resume 교차가 둘을 쓴다)

@@ -591,6 +591,11 @@ model_reasoning_effort = "high"'
   lprep d2; rm -f "$T/L-d2/sel/.last"; mkdir "$T/L-d2/sel/.last"
   lrun d2 get - sid-new "$CLIP" /bin/bash "$CHOICE" get
   check "get 선택 없음 · 이전 선택 손상(순서 · 폴더) → 3 · 세션 파일 없음" "$(lr d get)|$(body "$T/L-d/sel/sid-new")|$(lr d2 get)|$(body "$T/L-d2/sel/sid-new")" "3||<없음>|3||<없음>"
+  # --peek — 값 · exit 는 get 과 같고 선택 폴더에 아무것도 남기지 않는다(승인 전 조회). 세 갈래: 이전 선택 · CLI 없음 · 묻기
+  lprep k; lrun k get - sid-new "$CLIP" /bin/bash "$CHOICE" get --peek; lrun k off - sid-new "$NOCLI" /bin/bash "$CHOICE" get --peek
+  rm -f "$T/L-k/sel/.last"; lrun k ask - sid-new "$CLIP" /bin/bash "$CHOICE" get --peek; lrun k bad - sid-new "$CLIP" /bin/bash "$CHOICE" get --what
+  check "get --peek → 이전 선택 · off · 묻기 3 그대로 · 저장 없음 · 모르는 인자 10" "$(lr k get)|$(lr k off)|$(lr k ask)|$(cat "$T/L-k/bad.rc")|$(ls -A "$T/L-k/sel" | tr '\n' ' ')" \
+    "0|model=fake-delta effort=medium|0|model=off effort=off|3||10|sid-old "
   # CLI 없음은 .last 보다 먼저다 — off(기록)이고 .last 는 그대로 둔다
   lprep e
   lrun e get - sid-new "$NOCLI" /bin/bash "$CHOICE" get

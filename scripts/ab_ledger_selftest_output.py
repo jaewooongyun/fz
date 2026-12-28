@@ -16,7 +16,7 @@ from ab_ledger_selftest import _mk, _write_lines
 SONNET = "claude-sonnet-5-5"
 
 
-def register(reg, cli, jl, asst, us, opts, nowf, called):
+def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
     def run_of(td, rid, order=1, workflow="fz-commit", new=2, commit=True, fork=(), meta=None, record=True, calls=None, skill=None, say=None, **kw):
         """run 하나를 진짜 collect 로 모아 최소 유효 행에 얹는다 → (행, 점수, 모은 행의 미완주 사유).
 
@@ -101,6 +101,11 @@ def register(reg, cli, jl, asst, us, opts, nowf, called):
             bash = lambda c: called("s", "Bash", {"command": c}, "ok")   # noqa: E731
             failed = bash("git commit -m b")
             failed[1]["message"]["content"][0]["is_error"] = True
+            def bg(status="", tid="bg"):
+                """백그라운드로 띄운 커밋 — 결과(2초)는 접수이고 끝은 완료 알림(9초)이다."""
+                got = called(tid, "Bash", {"command": "git commit -m b", "run_in_background": True}, "Command running in background with ID: x")
+                return got + ([{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-01-01T00:00:09Z", "content":
+                                f"<task-notification>\n<task-id>x</task-id>\n<tool-use-id>{tid}</tool-use-id>\n<status>{status}</status>\n</task-notification>"}] if status else [])
             shapes = {   # 이름: (collect 가 적어야 할 사유 — 없으면 유효한 꼴, run 을 바꾸는 값)
                 "전역 옵션을 준 커밋": ((), {"calls": bash("git -C /x -c a.b=c --no-pager commit -m b")}),
                 "기록 없음": (("fork 기록도 없다",), {"record": False}),
@@ -108,16 +113,23 @@ def register(reg, cli, jl, asst, us, opts, nowf, called):
                 "Agent 호출의 기록": (("fork 기록도 없다",), {"meta": {"toolUseId": "t1"}}),
                 "커밋 호출 없음": (("커밋 기록 이벤트 없음",), {"calls": bash("git log --grep commit")}),
                 "실패한 커밋": (("커밋 기록 이벤트 없음",), {"calls": failed}),
+                "끝난 백그라운드 커밋": ((), {"calls": bg("completed")}),
+                "실패한 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": bg("failed")}),
+                "완료를 모르는 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("git commit -m b") + bg()}),
+                "접수도 알림도 없는 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("git commit -m b") + bg()[:1]}),
+                "접수 글만 남은 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": called("s", "Bash", {"command": "git commit -m b"}, "Command running in background with ID: x. Output")}),
                 "커밋 없음": (("새 커밋 없음",), {"commit": False}),
                 "입력 변경 없음": (("미커밋 변경이 없었다", "새 커밋 없음"), {"new": 1}),
                 "fork 안의 기록 없는 Agent": (("하위 에이전트의 기록이 빠졌다",), {"calls": called("a", "Agent", {"subagent_type": "Explore"}, "끝", {
                     "status": "completed", "agentId": "gone", "agentType": "Explore"}) + bash("git commit -m b")}),
                 "다른 스킬": (("fz-commit 를 부른 흔적 없음",), {"skill": "fz-pr", "say": "커밋해줘"})}
             got = {n: run_of(td, f"F{i}", fork=(SONNET,), **kw)[2] for i, (n, (_, kw)) in enumerate(shapes.items(), 1)}
+            ended = [run_of(td, f"FE{i}", calls=c)[0]["wall"]["total_s"] for i, c in enumerate((bg("completed"), [bg("completed")[i] for i in (0, 2)]))]   # 둘째는 접수가 빠졌다
+            lost = run_of(td, "FL", fork=(SONNET,), **shapes["fork 안의 기록 없는 Agent"][1])[0]["tokens"]   # 부른 자리가 fork 여도 비용은 미측정이다
             mixed = [w for w in row_invalid(run_of(td, "FM", fork=(SONNET, "claude-opus-5-5"))[0], None, opts()) if "AC-1" in w]
         bad = [n for n, (need, _) in shapes.items() if bool(got[n]) != bool(need) or not all(any(x in w for w in got[n]) for x in need)]
-        return (read and caught == [[], ["commit"], ["direct"]] and not bad and len(mixed) == 1 and "하나로 정해지지 않는다" in mixed[0]), [
-            str(row["direct"]), str(why), str(caught), f"어긋난 꼴 {[(n, got[n]) for n in bad]}", *mixed]
+        return (read and ended == [9.0, 9.0] and (lost["priced"], lost["unpriced_reasons"]) == (False, ["direct_subagents_unmeasured"]) and caught == [[], ["commit"], ["direct"]] and not bad and len(mixed) == 1 and "하나로 정해지지 않는다" in mixed[0]), [
+            str(row["direct"]), str(why), str(caught), f"백그라운드 커밋의 끝 {ended}", str(lost["unpriced_reasons"]), f"어긋난 꼴 {[(n, got[n]) for n in bad]}", *mixed]
 
     @reg
     def output_exemptions_commit_only():
@@ -141,3 +153,75 @@ def register(reg, cli, jl, asst, us, opts, nowf, called):
                 and all(any(x in w for w in dirty[2]) for x in ("깨끗하지 않았다", "--artifact 없음"))
                 and all(any(x in w for w in review[2]) for x in ("깨끗하지 않았다", "--artifact 없음", "만들지 않은 눈의 기록 없음"))
                 and len(lead) == 2 and review[0]["plugin"]["roots"] == []), [str(ok[2]), str(mtime), str(codes), str(dirty[2]), str(review[2]), *lead]
+
+    @reg
+    def slash_prompt_keeps_pasted():
+        # 감싸개만 벗긴다 — 인자가 같고 붙여 넣은 글만 다른 두 입력은 다른 발화고, 감싸 적은 꼴과 친 글 그대로 적은 꼴은 같은 발화다
+        from ab_ledger_transcript import slash_prompt
+        wrap = "<command-message>fz:fz-commit</command-message>\n<command-name>/fz:fz-commit</command-name>\n<command-args>할인</command-args>"
+        paste = '\n<pasted_content id="1">\n%s\n</pasted_content>'
+        got = [slash_prompt(x) for x in (wrap, wrap + paste % "a", wrap + paste % "b", "/fz:fz-commit 할인" + paste % "a", "할인 붙여줘")]
+        # 붙여 넣은 글 · 사람의 말이 인용한 같은 태그는 감싸개가 아니다
+        quoted = [slash_prompt(x) for x in (wrap + paste % "<command-message>a</command-message>", wrap + paste % "<command-message>b</command-message>",
+                                            wrap + "\n<command-message>a</command-message>", "로그에 " + wrap)]
+        return (got[0] == "/fz:fz-commit 할인" and len(set(got[:3] + quoted)) == 7 and got[1] == got[3] and got[4] == "할인 붙여줘"
+                and quoted[3] == "로그에 " + wrap), got + quoted
+
+    @reg
+    def direct_calls_without_id_or_outside_input():
+        # 결과에 에이전트 id 가 없는 호출 — 기록 옆 meta 로 찾고, 못 찾으면 띄우기 전에 거부됐다고 적힌 것만 뺀다. 직접 부른 에이전트의 외부 MCP 도 함께 센다
+        RC = "fz:review-correctness"
+        with tempfile.TemporaryDirectory(prefix="abl-") as td:
+            def run(rid, *calls, meta=None):
+                sub = os.path.join(td, rid, "subagents")
+                got = [agent(td, rid, "e" + rid, RC), *calls]
+                if meta is not None:
+                    agent(td, rid, "m" + rid, "Explore")
+                    jl(os.path.join(sub, f"agent-m{rid}.meta.json"), [{"agentType": "Explore", "toolUseId": meta}])
+                return nowf(td, rid, "fz-review", got)[0]
+            open_ = called("o", "Agent", {"subagent_type": "Explore"}, "")[:1]   # 결과가 없는 호출
+            refused = called("r", "Agent", {"subagent_type": "nope"}, "Agent type 'nope' not found")
+            refused[1]["message"]["content"][0]["is_error"] = True
+            died = called("d", "Agent", {"subagent_type": "Explore"}, "API Error: 529", "Error: API Error: 529")
+            died[1]["message"]["content"][0]["is_error"] = True
+            api = called("t", "Agent", {"subagent_type": "Explore"}, "<tool_use_error>API Error: 529</tool_use_error>")   # 오류 태그가 있어도 거부가 아니다
+            api[1]["message"]["content"][0]["is_error"] = True
+            rows = [run("Q1", open_), run("Q2", refused), run("Q3", died, meta="d"), run("Q4", open_, meta="o"), run("Q6", died), run("Q7", open_, meta=["o"]), run("Q9", api), run("QB", called("", "Agent", {"subagent_type": "Explore"}, "")[:1], meta="")]
+            alone = nowf(td, "QA", "fz-review", [refused])[0]["tokens"]["priced"]   # 거부된 호출뿐인 세션 — subagents 폴더가 없는 것이 맞다
+            tk = [(r["tokens"]["priced"], r["tokens"]["workers"]["output"], r["external_mcp"]["unmeasured"]) for r in rows]
+            ext = [{"type": "tool_use", "id": "x1", "name": "mcp__context7__query-docs", "input": {}}]
+            back = {"type": "user", "timestamp": "2026-01-01T00:00:03Z", "isSidechain": True,
+                    "message": {"content": [{"type": "tool_result", "tool_use_id": "x1", "content": "문서"}]}}
+            mcp = nowf(td, "Q5", "fz-review", [agent(td, "Q5", "eQ5", RC, extra=ext, more=[back])])[0]["external_mcp"]
+            # 0줄 로그는 호출 0 을 잰 것이 아니다 — 직접 호출 · Workflow 워커가 같다
+            blank = [agent(td, "Q8", "eQ8", RC), agent(td, "Q8", "zQ8", "Explore")]
+            jl(os.path.join(td, "Q8", "subagents", "agent-zQ8.jsonl"), [])
+            empty = nowf(td, "Q8", "fz-review", blank)[0]["external_mcp"]["unmeasured"]
+            from ab_ledger_collect import wf_summary
+            wfs = []
+            for name, evs in (("full", [asst("w", SONNET, us(1, 0, 0, 1))]), ("blank", [])):
+                os.makedirs(os.path.join(td, name))
+                jl(os.path.join(td, name, "agent-w.jsonl"), evs)
+                wfs.append(wf_summary(os.path.join(td, name))["mcp_unmeasured"])
+        gone = (False, None, ["Explore"])
+        return (tk == [gone, (True, 7, []), (True, 14, []), (True, 14, []), gone, gone, gone, gone] and alone and (mcp["calls"], mcp["returned"]) == (1, 1)
+                and empty == ["zQ8"] and wfs == [False, True]), [str(tk), str(mcp), str(empty), str(wfs)]
+
+    @reg
+    def independent_review_is_an_eye():
+        # `independent-review` 는 정식 GPT 리뷰를 대신한다 — 이 세션이 부른 성공한 감사가 있어야 눈이고, 독립 플랜 · 실패한 감사 · 감사 없음 · 다른 세션의 감사 · 부른 세션을 모르는 감사는 아니다
+        with tempfile.TemporaryDirectory(prefix="abl-") as td:
+            def run(rid, mode, code, caller="mine", events=True):
+                logs = os.path.join(td, rid + "-gpt")
+                os.makedirs(logs)
+                if mode:
+                    jl(os.path.join(logs, "C-1.audit.json"), [{"mode": mode, "exit": code, "callerSession": caller}])
+                art = os.path.join(td, rid + ".md")
+                _write_lines(art, ["지적 없음"])
+                os.utime(art, (1767225602, 1767225602))
+                calls = [dict(e, sessionId="mine") if events else e for e in called("w" + rid, "Write", {"file_path": art, "content": "지적 없음\n"}, "ok")]
+                r, why = nowf(td, rid, "fz-review", [calls], gpt_log_dir=[logs, logs], artifact=[art])
+                return r["direct"]["eye"]["gpt"], "만들지 않은 눈의 기록 없음" in why
+            got = [run("L1", "review", 0), run("L2", "review", 12), run("L3", "plan", 0), run("L4", None, 0), run("L5", "review", 0, caller="other"),
+                   run("L6", "review", 0, caller=None, events=False)]
+        return got == [(1, False)] + [(0, True)] * 5, [str(got)]

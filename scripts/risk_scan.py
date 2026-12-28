@@ -354,7 +354,7 @@ def scan(diff_text):
             break
 
     return {
-        "launch_surface": launch_surface(by_file, removed_by_file, hunks),
+        "launch_surface": launch_surface(by_file, removed_by_file, hunks, renamed_paths(diff_text)),
         "pr_tests": pr_tests(by_file, hunks),
         "categories": sorted(hits),
         # ⛔ 저신뢰 단독 카테고리 · 관점 카테고리(axis_only)는 risk 에서 뺀다 — detail/categories 에는 남아 사람이 본다.
@@ -590,11 +590,16 @@ def convention_md(devs):
     return "\n".join(lines) + "\n"
 
 
-def launch_surface(by_file, removed_by_file, hunks):
-    """진입점 파일 경로 · 바뀐 hunk(추가 · 삭제 · 문맥 줄 · 머리) 안의 진입점 토큰을 신호로 모은다. 신호가 하나라도 있으면 flag."""
+def renamed_paths(diff_text):
+    """이름을 바꾼 파일의 옛 경로 · 새 경로. 내용이 그대로면 hunk 도 `+++` 줄도 없어 줄 묶음에 남지 않는다."""
+    return {unquote_path(p) for p in re.findall(r"^rename (?:from|to) (.+)$", diff_text, re.M)}
+
+
+def launch_surface(by_file, removed_by_file, hunks, renamed=()):
+    """진입점 파일 경로(바꾼 이름 포함) · 바뀐 hunk(추가 · 삭제 · 문맥 줄 · 머리) 안의 진입점 토큰을 신호로 모은다. 신호가 하나라도 있으면 flag."""
     signals = []
-    for path in sorted(set(by_file) | set(removed_by_file)):
-        if (by_file.get(path) or removed_by_file.get(path)) and LAUNCH_FILES.search(path or ""):
+    for path in sorted(set(by_file) | set(removed_by_file) | set(renamed)):
+        if (path in renamed or by_file.get(path) or removed_by_file.get(path)) and LAUNCH_FILES.search(path or ""):
             signals.append("path:" + path)
     for h in hunks:
         if h["path"] is None or not h.get("changed"):

@@ -1150,16 +1150,23 @@ GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|inva
 
 
 # F-1386 — 정하지 않은 변수로 시작한 경로(`"$X/checks/a.py"` → `/checks/a.py`)를 못 연 실패. 셸은 말없이 빈 값을 펴므로 `PARAM_UNSET_RE` 가 못 본다
+#    오류가 그 경로를 가리킬 때만 센다 — `<경로>: No such file` · `can't open file '<경로>'` · `[Errno 2] …: '<경로>'`. 같은 줄의 다른 파일 오류나
+#    '기대한 글을 못 찾았다' 는 단언의 실패는 못 연 것이 아니다
+_NO_OPEN = r"(?:no such file(?: or directory)?|permission denied|(?:can't|cannot|can not|could not|failed to|unable to) (?:open|access|find|stat|read|load)(?: (?:input|file|module|script))*)"
+_NO_OPEN_HEAD = rf"(?i:{_NO_OPEN}|command not found|없다|없음|못했다)(?:, \w+)?[ \t]*[:—-]?[ \t]*['\"`(]?"   # `, open '<경로>'` 는 node 의 ENOENT 꼴이다
+_NO_OPEN_TAIL = (rf"['\"`)]?[ \t]*(?:[:—-][ \t]*)?(?:\[Errno \d+\][ \t]*|stat: )?(?:(?:을|를|이|가|은|는)[ \t]*)?"
+                 rf"(?i:{_NO_OPEN}|(?<=: )not found[ \t]*$|does not exist[ \t]*$|(?:열|읽|찾)지 못|못 (?:연|열|읽|찾)|없다|없음)")
 _VAR_PATH_RE = re.compile(r"""\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(/[^\s"';|&)}`$]+)""")
 
 
 def unset_path_var(check: str, env, out: str) -> str:
-    """CHECK 가 `$이름/나머지` 를 쓰고, 이름이 CHECK 안에도 넘긴 환경에도 없고, 출력에 `/나머지` 가 뿌리 경로로 나오면 그 이름.
-    ⛔ 셋을 다 본다 — awk 의 `$NF/2` 나 정해진 변수로 부른 '아직 만들지 않은 파일' 의 실패는 의도한 RED 다."""
+    """CHECK 가 `$이름/나머지` 를 쓰고, 이름이 CHECK 안에도 넘긴 환경에도 없고, 출력에 `/나머지` 를 뿌리 경로로 열지 못했다는 줄이 있으면 그 이름.
+    ⛔ 셋을 다 본다 — awk 의 `$NF/2` 나 정해진 변수로 부른 '아직 만들지 않은 파일' 의 실패는 의도한 RED 다. 경로를 알리기만 한 줄도 실패의 증거가 아니다."""
     env = os.environ if env is None else env
     defined = {n for rx in _VAR_DEF_RES for n in rx.findall(check)}
     return next((n for n, rest in ((a or b, r) for a, b, r in _VAR_PATH_RE.findall(check)) if n not in defined and not env.get(n)
-                 and re.search(r"""(?:^|[\s"'(:=`])""" + re.escape(rest) + r"""(?![\w./-])""", out, re.M)), "")
+                 for p in [re.escape(rest) + r"(?![\w./-])"]
+                 if re.search(rf"{_NO_OPEN_HEAD}{p}|(?:^|[\s\"'(:=`]){p}{_NO_OPEN_TAIL}", out, re.M)), "")
 
 
 def broken_command(result, check: str, env) -> str:

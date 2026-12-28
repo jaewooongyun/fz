@@ -983,7 +983,8 @@ for f in rolls:
             hits.append({"rollout": os.path.basename(f), "rule": why, "cmd": cmd[:300]})
 if tcs == 0:
     iso_ok = False
-audit = {"mode": mode, "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn,
+audit = {"mode": mode, "callerSession": os.environ.get("CLAUDE_CODE_SESSION_ID"),   # 부른 Claude 세션 — A/B 원장이 이 id 로 감사를 자기 run 에 잇는다
+         "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn,
          "toolCalls": calls, "inputRefs": input_refs if rolls else "unknown", "hits": hits, "wrapperExit": rc, "timedOut": timed_out, "inputs": inputs, "head": head,
          "promptSha256": prompt_sha, "sentSha256": sent_sha,
          # resume 입력(fz-plan Phase 2 resume 교차) — 격리 홈 · 상태는 --keep-iso 일 때만 남는다. sessionFile 은 판정(exit) 뒤에 적는다(아래)

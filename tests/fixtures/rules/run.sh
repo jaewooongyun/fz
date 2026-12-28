@@ -130,8 +130,14 @@ if len(cmds) != 1:
     p.append(f"fz SKILL Phase 0 must hold exactly one start command (got {len(cmds)})")
 else:
     with tempfile.TemporaryDirectory() as t:
-        env = dict(os.environ, FZ_PLUGIN_ROOT=ROOT, FZ_GPT_CHOICE_DIR=t, CODEX_HOME=t, CLAUDE_CODE_SESSION_ID="rules-start-command")
+        saved = os.path.join(t, "choice")   # 이전 선택이 있어도 승인 전에는 세션 파일을 만들지 않는다
+        os.mkdir(saved)
+        with open(os.path.join(saved, ".last"), "w") as fh:
+            fh.write("model=config\neffort=config\n")
+        env = dict(os.environ, FZ_PLUGIN_ROOT=ROOT, FZ_GPT_CHOICE_DIR=saved, CODEX_HOME=t, CLAUDE_CODE_SESSION_ID="rules-start-command")
         out = subprocess.run(["bash", "-c", cmds[0].replace("<시키는 문장>", "계획부터 PR까지 해줘")], capture_output=True, text=True, env=env, cwd=t).stdout
+        if os.listdir(saved) != [".last"]:
+            p.append(f"start command writes the choice folder before approval: {sorted(os.listdir(saved))}")
     for what, pat in (("label", r"-> .*full-cycle"), ("chain row", r"\| 체인 \| fz-plan → fz-code"), ("gpt choice rc", r"^get rc=(0|3|4|5|11)$"),
                       ("trigger matrix", r"^## Trigger Matrix"), ("approval format", r"^## AskUserQuestion 선택지")):
         if not re.search(pat, out, re.M):

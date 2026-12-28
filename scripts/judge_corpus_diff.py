@@ -260,6 +260,9 @@ def check_reviewed(path, root) -> list:
     probs = []
     if m.group(1) not in SURFACES or int(m.group(3)) == 0:
         probs.append("판정면 · 코퍼스 수가 잘못됐다")
+    gone = set(SURFACES.get(m.group(1), ())) - {ent.rpartition(":")[0] for ent in m.group(2).split(",")}
+    if gone:
+        probs.append(f"{' · '.join(sorted(gone))} 의 sha 가 머리에 없다 — 이 파일이 판정에 들기 전의 표다")
     for ent in m.group(2).split(","):
         rel, _, sha = ent.rpartition(":")
         f = pathlib.Path(root) / rel
@@ -318,10 +321,15 @@ def self_test() -> int:
         reads.write_text("READ = {}\n", encoding="utf-8")
         table = check_reviewed(out, t / "new")
         reads.unlink()
+        whole = out.read_text(encoding="utf-8")   # 읽기 표가 판정에 들기 전의 표 — 머리에 그 파일이 없다
+        out.write_text(re.sub(r",mods/fz-guard/hooks/command_reads\.py:\w+(?= old=)", "", whole), encoding="utf-8")
+        older = out.read_text(encoding="utf-8") != whole and check_reviewed(out, t / "new")
+        out.write_text(whole, encoding="utf-8")
         (t / "new/mods/fz-guard/hooks/guard.py").write_text("def bash_write(c):\n    return (False, [])\n", encoding="utf-8")
         stale = check_reviewed(out, t / "new")
         case("r3-corpus-diff-reviewed-binds-sha — 처분 빈칸은 거부 · 채우면 통과 · 판정기가 바뀌면(sha) 거부",
-             bool(empty) and filled == [] and any("sha" in p for p in stale) and any("sha" in p for p in table), (empty, filled, stale, table))
+             bool(empty) and filled == [] and any("sha" in p for p in stale) and any("sha" in p for p in table)
+             and bool(older) and any("command_reads.py" in p for p in older), (empty, filled, stale, table, older))
     print(f"self-test {sum(res)}/{len(res)} passed (judge_corpus_diff)")
     return 0 if all(res) else 1
 

@@ -236,8 +236,9 @@ def help_text(kind="", reg=None):
                          + [f"  {n} — {k.get('purpose') or ''}" for n, k in reg["kinds"].items()])
     k = kind_entry(kind, reg)
     shown = {"scope": f"scope (exactly one of {' / '.join('--' + s for s in SCOPES)})"}
+    note = {"experimental_only": " (only with --experimental)"}
     return "\n".join([f"{kind} — {k.get('purpose') or ''}"]
-                     + [f"  {key}: {' · '.join(shown.get(n, '--' + n) for n in names)}" for key, names in (k.get("inputs") or {}).items()])
+                     + [f"  {key}: {' · '.join(shown.get(n, '--' + n) for n in names)}{note.get(key, '')}" for key, names in (k.get("inputs") or {}).items() if names])
 
 
 def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None, plan_dir=""):
@@ -1455,6 +1456,8 @@ def self_test():
         expect("help-lists-required-inputs", lambda: {n: sorted(set(k["inputs"]["required"]) - told(n)) for n, k in reg["kinds"].items()},
                ("ok", lambda r: len(r) >= 10 and not any(r.values())))
         expect("help-names-real-scope-flags", lambda: answer("review")[1], ("ok", lambda r: all(f"--{s}" in r for s in ("base", "commit", "uncommitted")) and "--scope" not in r))
+        expect("help-names-the-unlocking-flag", lambda: [answer(n)[1] for n in ("independent-review", "review")],
+               ("ok", lambda r: any("--timeout" in ln and "--experimental" in ln for ln in r[0].splitlines()) and "--experimental" not in r[1]))
         expect("help with no kind names every kind", lambda: answer(), ("ok", lambda r: r[0] == 0 and all(f"  {n} — " in r[1] for n in reg["kinds"])))
         expect("help on an unknown kind is refused with the known names", lambda: answer("nope"), ("ok", lambda r: r[0] == 10 and not r[1] and "verify-gates" in r[2]))
         expect("missing required", lambda: resolve("verify", base, env, cwd, reg=reg), ("usage",))

@@ -828,13 +828,73 @@ CITE_BARE_TARGETS = ("skills/{}/SKILL.md", "agents/{}.md", "modules/{}.md")
 # 스크립트는 주석의 `폴더/파일.md:N` 만 본다 — 이름만 적은 꼴과 문자열은 시험 자료 · 출력 예시가 대부분이다
 SCRIPT_CITE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)+[\w.-]+\.md):L?\d+\b", re.A)
 SH_COMMENT = re.compile(r"""^(?:[^'"\\]|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)*?(?<!\S)(#.*)""")   # 따옴표 밖 낱말 머리의 `#` 부터
+SH_HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_]\w*))""")
+SH_ANSI_QUOTE = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
+SH_FEEDS_CODE = re.compile(r"(?<![\w.-])(?:python[\d.]*|bash|sh|zsh|node|perl|ruby)(?![\w.-])")
+
+
+def sh_comments(txt: str) -> list[tuple[int, str]]:
+    """(줄 번호, 주석 글) — 따옴표 · `$( … )` · heredoc 을 줄을 넘어 따라간다. heredoc 본문은 코드(여는 줄에 인터프리터가 있거나, 종결자가 PY 이거나, `#!` 로 시작하는 것)만
+    줄마다 SH_COMMENT 로 읽는다 — 데이터 본문(마크다운 · sed 글)의 `#` 은 주석이 아니다. 종결자가 없는 `<<` 는 heredoc 이 아니다."""
+    lines = txt.split("\n")
+    out, i, n, head = [], 0, 1, 0   # n = 지금 줄 번호 · head = 지금 명령 줄의 시작
+    stack, docs = [""], []          # stack 끝 = 지금 자리("" 코드 · '"' 큰따옴표 안 · ")" 치환 안) · docs = 다음 줄부터 올 heredoc 본문
+    while i < len(txt):
+        c = txt[i]
+        if c == "\n":
+            n += 1
+            if stack[-1] != '"':
+                for word, dash, code in docs:
+                    body = [ln.lstrip("\t") if dash else ln for ln in lines[n - 1:]]
+                    if word not in body:
+                        continue
+                    size = body.index(word)
+                    out += [(n + k, m.group(1)) for k, m in enumerate(map(SH_COMMENT.match, body[:size])) if m and (code or body[0].startswith("#!"))]
+                    i, n = i + sum(len(ln) + 1 for ln in lines[n - 1:n + size]), n + size + 1
+                docs, head = [], i + 1
+        elif c == "\\":
+            n += txt[i + 1:i + 2] == "\n"
+            i += 1
+        elif c == '"':
+            if stack[-1] == '"':
+                stack.pop()
+            else:
+                stack.append('"')
+        elif txt.startswith("$(", i):
+            stack.append(")")
+            i += 1
+        elif stack[-1] == '"':
+            pass
+        elif c == "'":
+            m = SH_ANSI_QUOTE.match(txt, i) if txt[i - 1:i] == "$" else None
+            j = m.end() - 1 if m else txt.find("'", i + 1)
+            j = len(txt) if j < 0 else j
+            n, i = n + txt.count("\n", i, j), j
+        elif c == "(" and stack[-1]:
+            stack.append(")")
+        elif c == ")" and stack[-1]:
+            stack.pop()
+        elif c == "#" and (i == 0 or txt[i - 1] in " \t\n;|&("):
+            j = txt.find("\n", i)
+            j = len(txt) if j < 0 else j
+            out.append((n, txt[i:j]))
+            i = j - 1
+        elif txt.startswith("<<<", i):
+            i += 2
+        elif m := SH_HEREDOC.match(txt, i):
+            word, line = m.group(2) or m.group(3) or m.group(4), txt[head:i] + lines[n - 1]
+            docs.append((word, bool(m.group(1)), word == "PY" or bool(SH_FEEDS_CODE.search(line))))
+            i = m.end() - 1
+        i += 1
+    return out
 
 
 def script_comments(txt: str, suffix: str) -> list[tuple[int, str]]:
-    """(줄 번호, 주석 글) — .py 는 토큰으로 읽는다(문자열 안의 `#` 은 주석이 아니다) · .sh 는 줄마다 SH_COMMENT."""
+    """(줄 번호, 주석 글) — .py 는 토큰으로 읽고(문자열 안의 `#` 은 주석이 아니다) .sh 는 sh_comments 로 읽는다. 이 저장소의 셸 스크립트는 파이썬을 heredoc 으로
+    담고, 그 주석도 이 트리의 문서를 가리킨다."""
     if suffix == ".py":
         return [(t.start[0], t.string) for t in tokenize.generate_tokens(io.StringIO(txt).readline) if t.type == tokenize.COMMENT]
-    return [(i, m.group(1)) for i, m in enumerate(map(SH_COMMENT.match, txt.split("\n")), 1) if m]
+    return sh_comments(txt)
 
 
 def chk_N3(root: Path | None = None):
@@ -1672,7 +1732,14 @@ INTEG_TREE = {
     "scripts/bad_n3.py": '#!/usr/bin/env python3\n# lint:no-root-anchor — 줄 번호 인용 시험 파일이다\nx = 1   # 근거(modules/n3t.md:3)에\n'
                          'y = "a # modules/n3t.md:3"   # 이름만 n3t.md:3 · 없는 문서 a/none_n3.md:3 · 코드 scripts/ok.py:3\n"""\n# modules/n3t.md:3\n"""\n',
     "scripts/bad_n3.sh": '#!/bin/bash\n# lint:no-root-anchor — 줄 번호 인용 시험 파일이다\n# 근거: ../modules/n3t.md:3\n'
-                         'echo "it\'s"   # 근거 modules/n3t.md:3\necho "a # modules/n3t.md:3" \'b # modules/n3t.md:3\' ${x# modules/n3t.md:3}\n',
+                         'echo "it\'s"   # 근거 modules/n3t.md:3\necho "a # modules/n3t.md:3" \'b # modules/n3t.md:3\' ${x# modules/n3t.md:3}\n'
+                         "cat > out.md <<'MD'\n# 제목 modules/n3t.md:3\nMD\n"
+                         "python3 - <<'PY'\n# 근거 modules/n3t.md:3\nPY\ncat <<'PY' | python3 -\n# 근거 modules/n3t.md:3\nPY\ncat <<'NONE'\n# 근거 modules/n3t.md:3\n"
+                         #  따옴표 안의 `<<` · 여러 줄 문자열 · 셰뱅으로 시작하는 본문 · 한 줄의 heredoc 둘
+                         "printf '%s' 'run cat <<true'\n# 근거 modules/n3t.md:3\ntrue\nX='여러 줄\n# 글 modules/n3t.md:3'\n"
+                         "cat > s <<'SH'\n#!/bin/sh\n# 근거 modules/n3t.md:3\nSH\ncat <<A; cat <<'B'\n# 글 modules/n3t.md:3\nA\n# 글 modules/n3t.md:3\nB\n# 근거 modules/n3t.md:3\n"
+                         #  변수에 담는 파이썬(종결자 PY) · 인터프리터가 받는 다른 종결자
+                         "read -r V <<'PY'\n# 근거 modules/n3t.md:3\nPY\npython3 - <<'E'\n# 근거 modules/n3t.md:3\nE\n",
     "tests/ok_n3.sh": '# 이력 modules/n3t.md:3\n',
     "docs/design/bad_n3.md": '확장자 없음 · 모듈 · 빈 줄 n3t:2\n'
                          '확장자 없음 · 스킬 · 빈 줄 n3s:2\n'
@@ -1707,6 +1774,8 @@ INTEG_TREE = {
                           '`${FZ_PLUGIN_ROOT}/scripts/own17.py` 를 부른다 — 다른 도구는 `--root` 를 받는다\npython3 "${FZ_PLUGIN_ROOT}/scripts/own17.py" \\\n  --root .\n',
     # #N18 — 방향마다 하나 + 표에만 남은 행. 음성: 표에 적은 쌍 · 아래로 가는 참조 · 트리에 없는 대상 · 스킬 폴더의 코드가 아닌 파일을 적은 스크립트
     "mods/m18/hooks/h.py": "X = 1\n", "guides/g18.md": "# G\n", "skills/s18/references/r18.md": "# R\n", "skills/s18/scripts/c18.py": "X = 1\n",
+    "skills/s18/scripts/in/one.py": "X = 1\n", "skills/s18/scripts/in/two.py": "X = 1\n",
+    "scripts/deep_n18.py": '# lint:no-root-anchor — 경로를 쓰지 않는 합성 사본\nA = "skills/s18/scripts/in/one.py"\nB = "skills/s18/scripts/in/two.py"\n',   # 깊은 폴더의 한 파일을 허용해도 옆 파일은 아니다
     "modules/bad_n18.md": "skills/s18/references/r18.md를 읽는다\nguides/g18.md · mods/m18/hooks/h.py\nscripts/ok.py · mods/none18/x.py\n",
     "modules/ok_n18.md": "guides/g18.md 를 읽는다\n", "modules/kind_n18.md": "guides/g18.md\n",
     "modules/" + "domains/zz/p18.md": "# P\nmodules/" + "domains/zz/p18.md\n", "modules/stack-skill.md": "modules/" + "domains/zz/p18.md\n",
@@ -1718,7 +1787,8 @@ INTEG_TREE = {
     "skills/s18/bad_n18.md": "guides/g18.md\nmodules/ok.md · skills/s18/references/r18.md\n",
     "scripts/bad_n18.py": '# lint:no-root-anchor — 경로를 쓰지 않는 합성 사본\nA = ("skills", "s18", "scripts", "c18.py")\nB = "skills/s18/references/r18.md"\n',
     "tests/fixtures/docs/layer-allow.tsv": "from\tto\tkind\t사유\nmodules/ok_n18.md\tguides/g18.md\tkeep\t합성\nmodules/ok_n18.md\tmods/m18\tdebt\t트리에서 사라진 쌍\nmodules/kind_n18.md\tguides/g18.md\tmaybe\t모르는 종류라 쌍도 허용하지 않는다\n"
-                                           "modules/cite_n18.md\tmodules/ok.md\tcite\t합성\nmodules/ok.md\tmodules/cite_n18.md\tcite\t대지 않는 문서\n",
+                                           "modules/cite_n18.md\tmodules/ok.md\tcite\t합성\nmodules/ok.md\tmodules/cite_n18.md\tcite\t대지 않는 문서\n"
+                                           "scripts/deep_n18.py\tskills/s18/scripts/in/one.py\tkeep\t합성\n",
     # 정상 대조군 — 위반 0이어야 한다
     "modules/ok.md": '# T\n\n## 목차\n\n- [실제절](#실제절)\n\n## 실제절\n\n본문\n',
     "scripts/ok.py": 'from pathlib import Path\nroot = Path(__file__).resolve().parent\n',
@@ -1743,7 +1813,8 @@ INTEG_EXPECT = {
            "modules/bad_n3c.md:1", "modules/bad_n3c.md:1", "modules/bad_n3c.md:1", "modules/bad_n3c.md:2", "modules/bad_n3c.md:3",
            "modules/bad_n3c.md:4", "modules/bad_n15.md:7", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10", "modules/bad_n3c.md:10",
            "workflows/bad_n3.js:1", "workflows/bad_n3.js:5", "workflows/bad_n3.js:5",
-           "scripts/bad_n3.py:3", "scripts/bad_n3.sh:3", "scripts/bad_n3.sh:4"],
+           "scripts/bad_n3.py:3", "scripts/bad_n3.sh:3", "scripts/bad_n3.sh:4", "scripts/bad_n3.sh:10", "scripts/bad_n3.sh:13", "scripts/bad_n3.sh:16",
+           "scripts/bad_n3.sh:18", "scripts/bad_n3.sh:24", "scripts/bad_n3.sh:31", "scripts/bad_n3.sh:33", "scripts/bad_n3.sh:36"],
     "N14": ["tests/bad_n14.sh:7", "tests/bad_n14.sh:8", "tests/bad_n14.py:2", "tests/bad_n14.js:2"],
     "6": ["modules/bad_6.md:3", "modules/bad_6.md:4", "modules/bad_6.md:5", "modules/bad_6.md:6",
           "modules/bad_6.md:8", "modules/bad_6.md:13", "modules/bad_6.md:14",
@@ -1752,7 +1823,7 @@ INTEG_EXPECT = {
     "N16": ["scripts/bad_n5.py:4", "scripts/bad_n16.py:2", "mods/m16/hooks/bad_n16.py:2"],
     "N17": ["modules/bad_n17.md:1", "modules/bad_n17.md:2", "modules/bad_n17.md:5", "modules/bad_n17.md:6", "modules/bad_n17.md:7"],
     "N18": ["modules/bad_n18.md:1", "modules/bad_n18.md:2", "modules/bad_n18.md:2", "skills/s18/bad_n18.md:1", "scripts/bad_n18.py:2", "modules/kind_n18.md:1",
-            "modules/cite_n18.md:3", "modules/cite_n18.md:7", "modules/pack_n18.md:1", "modules/pack_n18.md:3", "docs/pack_n18.md:1", "modules/stack-skill.md-notes.md:1", "scripts/pack_n18.py:2",
+            "modules/cite_n18.md:3", "modules/cite_n18.md:7", "modules/pack_n18.md:1", "modules/pack_n18.md:3", "docs/pack_n18.md:1", "modules/stack-skill.md-notes.md:1", "scripts/pack_n18.py:2", "scripts/deep_n18.py:3",
             "tests/fixtures/docs/layer-allow.tsv:3", "tests/fixtures/docs/layer-allow.tsv:4", "tests/fixtures/docs/layer-allow.tsv:6"],
     "N15": ["modules/bad_n15.md:4", "modules/bad_n15.md:5", "modules/bad_n15.md:6", "modules/bad_n15.md:10",
             "modules/bad_n15.md:11", "guides/n15/linker.md:4", "guides/n15/linker.md:5"],
@@ -2291,7 +2362,7 @@ LAYER_KINDS = ("keep", "debt", "cite")   # cite = 층과 무관하게 '출처로
 LAYER_UP = {   # 아래 층의 파일 → 위 층으로 가는 경로 꼴. mods 는 하위 플러그인 폴더까지만 본다
     "modules": ((".md",), re.compile(r"(?<![\w-])(skills/[\w-]+/[\w./-]*\w|guides/[\w.-]*\w|mods/[\w-]+)", re.A)),
     "skills": ((".md",), re.compile(r"(?<![\w-])(guides/[\w.-]*\w|mods/[\w-]+)", re.A)),
-    "scripts": ((".py", ".sh"), re.compile(r"(?<![\w-])(skills/[\w-]+/scripts/[\w.-]*\w|mods/[\w-]+)", re.A)),
+    "scripts": ((".py", ".sh"), re.compile(r"(?<![\w-])(skills/[\w-]+/scripts/[\w./-]*\w|mods/[\w-]+)", re.A)),
 }
 
 

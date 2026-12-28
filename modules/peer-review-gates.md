@@ -53,7 +53,7 @@ Synthesize 단계에서 실행하는 검증 게이트.
 
    | 주장 유형 | 예시 | 검증 방법 |
    |----------|------|----------|
-   | Existence | "파일 X에 심볼 Y가 잔존" | git grep -nF {Y} pr-{PR} |
+   | Existence | "파일 X에 심볼 Y가 잔존" | git --literal-pathspecs grep -nF -e '{Y}' pr-{PR} -- '{X}' |
    | Source | "이 값이 서버에서 온다" | git show pr-{PR}:{file} → 값 생성 site 확인 |
    | Behavior | "새 코드에서 W 동작이 누락" | git show pr-{PR}:{file} + base:{file} → 비교 |
    | Origin | "이것은 regression이다" | git show base:{file} → old 코드에 동일 패턴? |
@@ -61,8 +61,9 @@ Synthesize 단계에서 실행하는 검증 게이트.
 2. 주장 유형별 기계적 검증 (Orchestrator가 Bash로 직접 실행):
 
    Existence Claim:
-     git grep -nF {symbol} pr-{PR} (확장자로 거르지 않는다)
-     → 1건+: 주장 확인 → INCLUDE 유지
+     주장이 파일을 들었으면 먼저 git cat-file -e 'pr-{PR}:{파일}' — 없으면 git ls-tree -r --name-only pr-{PR} 에서 그 이름을 찾는다. 다른 자리에 있으면 그 경로로 잇고, 어디에도 없으면 지워진 파일이다: 주장 반증 → EXCLUDE
+     git --literal-pathspecs grep -nF -e '{symbol}' pr-{PR} -- '{주장이 든 파일}' (따옴표와 `--literal-pathspecs` 가 `[id].tsx` 같은 이름을 셸과 git 의 글롭에서 지킨다 · 확장자로 거르지 않는다 · 주장이 파일을 들지 않으면 `--` 뒤를 뺀다)
+     → 1건+: 걸린 줄이 주장한 선언 · 사용인지 읽는다. 맞으면 주장 확인 → INCLUDE 유지. 주석 · 문서 · 이름이 같은 다른 것뿐이면 0건과 같다
      → 0건: 그 파일에 확실히 있는 낱말을 같은 명령으로 한 번 찾는다. 그것도 0건이면 명령이 틀린 것이라 판정하지 않는다. 잡히면 주장 반증 → EXCLUDE
 
    Source Claim:

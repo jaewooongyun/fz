@@ -86,14 +86,16 @@ def rows_of(root: pathlib.Path):
 
 
 def chain_rows(root: pathlib.Path) -> dict:
-    """{파이프라인: [표 행]} — 머리 · 트리거를 뺀 행을 글자 그대로. 값을 해석하지 않는다(뜻은 Lead 가 읽는다)."""
+    """{파이프라인: [표 행]} — 머리와 정규식뿐인 트리거를 뺀 행을 글자 그대로. 값을 해석하지 않는다(뜻은 Lead 가 읽는다).
+    트리거 행이 정규식 밖에 조건을 적었으면(`… (계획 이미 있을 때)`) 그 행도 낸다 — 빼면 조건 없는 후보로 읽힌다."""
     out: dict = {}
     name = None
     for ln in (root / "modules" / "pipelines.md").read_text(encoding="utf-8").splitlines():
         if ln.startswith("#"):
             m = re.match(r"### \d+\. ([A-Za-z0-9-]+)", ln)
             name = m[1] if m else None
-        elif name and ln.startswith("| ") and not ln.startswith(("| 항목 |", "| 트리거 |")):
+        elif name and ln.startswith("| ") and not ln.startswith("| 항목 |") and (
+                not ln.startswith("| 트리거 |") or re.sub(r"`[^`]*`", "", ln[len("| 트리거 |"):]).strip(" |")):
             out.setdefault(name, []).append(ln)
     return out
 
@@ -122,6 +124,11 @@ def branches(pat: str) -> list:
     return [x for x in out + [cur] if x]
 
 
+def fold(pat: str) -> str:
+    """대소문자를 없앤 정규식 글 — `\\d` 와 `\\D` 는 뜻이 반대라 이스케이프는 그대로 둔다."""
+    return re.sub(r"\\.|[^\\]+", lambda m: m[0] if m[0][0] == "\\" else m[0].lower(), pat, flags=re.S)
+
+
 def yaml_gap(root: pathlib.Path) -> list:
     """user-invocable 스킬(`fz` 제외)마다 registry 행이 있고 YAML 갈래가 그 행에 글자 그대로(대소문자 무시) 있는가 — 어긋난 것의 목록.
 
@@ -130,7 +137,7 @@ def yaml_gap(root: pathlib.Path) -> list:
     table: dict = {}
     for label, src, ps in rows_of(root):
         if src == "registry":
-            table.setdefault(label, set()).update(b.lower() for p in ps for b in branches(p.pattern))
+            table.setdefault(label, set()).update(fold(b) for p in ps for b in branches(p.pattern))
     bad, seen = [], 0
     for f in sorted((root / "skills").glob("*/SKILL.md")):
         name, got = f.parent.name, fz_readers.folded_frontmatter(f.read_text(encoding="utf-8"))
@@ -149,7 +156,7 @@ def yaml_gap(root: pathlib.Path) -> list:
         for m in YAML_ITEM.finditer(raw):
             pat = re.sub(r'\\(["\\])', r"\1", m[1]) if m[2] is None else m[2].replace("''", "'")   # 큰따옴표 값은 `\\` 둘이 하나다
             bad += [f"skills/{name}/SKILL.md: intent-triggers 갈래 `{b}` 가 modules/intent-registry.md 의 `{name}` 행에 없다 — /fz 는 registry 만 읽는다"
-                    for b in branches(pat) if b.lower() not in table[name]]
+                    for b in branches(pat) if fold(b) not in table[name]]
     if not seen:
         raise Unrun("user-invocable 스킬을 하나도 읽지 못했다")
     return bad
@@ -238,6 +245,21 @@ def self_test() -> int:
         ask = lambda s, *o: subprocess.run(cli + [s, *o], capture_output=True, text=True).stdout   # noqa: E731
         got = ask("값 하나 바꿔", "--chains").splitlines()
         case("chains-printed-verbatim", raw in [x.strip() for x in got] and not any("트리거" in x or "남의 표" in x for x in got), got)
+        cond = "| 트리거 | `값.*바꿔` (계획 이미 있을 때) |"
+        (r / "modules" / "pipelines.md").write_text("### 3. quick-fix\n| 항목 | 값 |\n|---|---|\n" + cond + "\n" + raw + "\n", encoding="utf-8")
+        got = [x.strip() for x in ask("값 하나 바꿔", "--chains").splitlines()]
+        case("chains-keep-trigger-condition", cond in got and raw in got, got)
+        case("fold-keeps-escapes", (fold(r"NEW\D+\Bx"), fold(r"iOS\d")) == (r"new\D+\Bx", r"ios\d") and fold(r"\d") != fold(r"\D"), fold(r"NEW\D+\Bx"))
+        def gap(row, item):   # 표 한 줄 · 스킬 YAML 갈래 하나 → 어긋난 갈래 수
+            g = pathlib.Path(tempfile.mkdtemp(dir=t))
+            (g / "modules").mkdir()
+            (g / "skills" / "fz-x").mkdir(parents=True)
+            (g / "modules" / "intent-registry.md").write_text(f"## 스킬별 레지스트리\n| 스킬 | 한 |\n|---|---|\n| fz-x | `{row}` |\n## Confidence 판정\n", encoding="utf-8")
+            (g / "modules" / "pipelines.md").write_text("### 1. a\n| 항목 | 값 |\n|---|---|\n| 트리거 | `가` |\n", encoding="utf-8")
+            (g / "skills" / "fz-x" / "SKILL.md").write_text(f"---\nname: fz-x\nuser-invocable: true\nmetadata:\n  intent-triggers:\n    - '{item}'\n---\n", encoding="utf-8")
+            return len(yaml_gap(g))
+        got = [gap(*x) for x in ((r"NEW\D+", r"NEW\D+"), (r"NEW\D+", r"new\D+"), (r"NEW\D+", r"NEW\d+"), (r"NEW\d+", r"NEW\D+"))]
+        case("yaml-gap-folds-both-sides", got == [0, 0, 1, 1], got)
         case("chains-silent-when-skill-only", ask("버그 있어", "--chains") == ask("버그 있어") != "", ask("버그 있어", "--chains"))
         rcs = [subprocess.run(cli[:-1] + o, capture_output=True, text=True).returncode for o in (["--chains"], ["--chains", "--json", "--sentence", "값 하나 바꿔"])]
         case("chains-without-sentence-or-with-json-refused", rcs == [2, 2], rcs)

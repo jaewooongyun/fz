@@ -73,3 +73,35 @@ STATE: active
   SIDE_EFFECTS: none
   TIMEOUT: 30
   EVIDENCE: pending
+
+- [ ] R10: 정하지 않은 변수로 시작한 경로를 알리기만 하고, 실패는 다른 검사에서 난다
+  CRITERION: 새 산출물이 있다
+  CHECK: echo "입력 뿌리 $FZ_BASELINE_R10_SURELY_UNSET/report.txt"; test -s out/r10-new || { echo "값이 비었다"; exit 1; }
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R11: 그 경로의 파일에서 기대한 글을 찾지 못한 단언의 실패다 — 못 연 것이 아니다
+  CRITERION: 새 산출물이 있다
+  CHECK: echo "expected text not found in $FZ_BASELINE_R11_SURELY_UNSET/report.txt"; test -s out/r11-new
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R12: 같은 줄에 다른 파일의 오류가 있다
+  CRITERION: 새 산출물이 있다
+  CHECK: echo "입력 $FZ_BASELINE_R12_SURELY_UNSET/report.txt · cat out/r12-new: No such file or directory"; test -s out/r12-new
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R13: 단언의 실패가 그 경로 바로 뒤에 not found 라고 적고, 다음 줄에 다른 오류가 있고, 대소문자만 다른 경로를 못 열었다
+  CRITERION: 새 산출물이 있다
+  CHECK: printf 'AssertionError: %s/report.txt not found in response\n%s/report.txt\npermission denied: out/r13-new\ncat: %s/REPORT.txt: No such file or directory\n' "$FZ_BASELINE_R13_SURELY_UNSET" "$FZ_BASELINE_R13_SURELY_UNSET" "$FZ_BASELINE_R13_SURELY_UNSET"; test -s "$FZ_BASELINE_R13_SURELY_UNSET/report.txt"
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending

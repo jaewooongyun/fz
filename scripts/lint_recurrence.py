@@ -53,7 +53,7 @@ SHARED = re.compile(r"<!-- shared:([\w-]+) begin -->\n(.*?)<!-- shared:\1 end --
 OPERATIVE = operating_docs.OPERATIVE
 TEAM_RE = re.compile(r"TeamCreate|SendMessage|-team\.md")   # 일몰된 장치를 쓰라는 실행 지시
 TEAM_OK = re.compile(r"일몰|없음|없다|부재|아니다|아님|않|미사용|불필요|독립|이력|롤백|rollback|금지|sunset|retired|대체")   # 부정 · 이력 문장은 지시가 아니다
-REF_RE = re.compile(r"(?P<term>[A-Za-z가-힣][^:|`*\n]{2,40}?)\**\s*[:：]\s*`?(?P<file>(?:modules|guides)/[\w.-]+\.md)`?\s*참조")
+REF_RE = re.compile(r"(?P<term>[A-Za-z가-힣][^:|`*\n]{2,40}?)\**\s*[:：]\s*`?(?P<file>(?:modules|guides)/[\w./-]+\.md)`?\s*참조")
 PROPER = re.compile(r"[A-Z][A-Za-z0-9]+(?:\s+[A-Z0-9][\w.]*)*")   # 대상의 고유 이름(영문) — 한국어 이름표(상세 · 절차)는 낱말 대조 대상이 아니다
 KO_NUM = dict(zip("두 세 네 다섯 여섯 일곱 여덟 아홉".split(), range(2, 10)))
 KO_NUM["열"] = 10   # '열 항목 · 열 칸' 은 표의 세로줄이라 COUNT_RE 가 개 · 가지 · 종 앞에서만 받는다
@@ -550,8 +550,11 @@ def self_test():
                            "`experiment-log.md` §9.1 에 남긴 기록은 과거 데이터다\n`experiment-log.md` §9.1 에 누적한 기록은 이력으로 남는다\n"
                            "`experiment-log.md` §9.1 에 기록은 남기지 않는다\n`experiment-log.md` §9.1 에는 기록을 더는 남기지 않는다\n"
                            "측정 규약은 `experiment-log.md` §9.1 을 참조한다\n측정 규약은 `experiment-log.md` §9.1 에서 읽는다\n")
+    deep = mod + "sub/x.md"   # 하위 폴더의 모듈
+    clean[deep], clean[mod + "v.md"] = "# x\nFinal Report 형식\n", f"2. **Final Report 생성**: `{deep}` 참조\n"
     clean["modules/context-artifacts.md"] = "```\nplan/\n├── plan-final.md\n```\n"
     more = {"broken-refs-stopped-experiment": (mod + "s.md", "지표를 `experiment-log.md` §9.1 표에 한 행 적는다\n"),
+            "broken-refs-nested-module": (mod + "s.md", f"2. **Missing Section 생성**: `{deep}` 참조\n"),
             "broken-refs-stopped-by-id": (mod + "s.md", "`EXP-9.2-2` 에 관측을 기록한다\n"),
             "broken-refs-stopped-id-with-particle": (mod + "s.md", "관측을 EXP-9.2-2에 기록한다\n"),
             "broken-refs-stopped-beside-replace": (mod + "s.md", "새 결과를 `experiment-log.md` §9.1 에 기록하고 임시 로그를 대체한다\n"),

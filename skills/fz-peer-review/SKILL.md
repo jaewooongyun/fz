@@ -196,7 +196,7 @@ diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변�
 3. `review_brief.py check` → `evidence/brief-check.json` — exit 2 = 판정 불가(⛔ 통과 아님) · 관점 · 의도 글을 고치면 다시 돈다
 4. `review_brief.py recent` → `review_brief.py snapshot` → `target-ref/` — exit 2 = 얕은 이력 · git 실패(0건이 아니다)
 
-⛔ 3 · 4 를 도는 실행은 아래 근거 슬롯 검사까지 한 Bash 로 부른다(인자는 `modules/evidence-collection.md` § h 브리프 절차). 앞이 실패하면 뒤는 돌지 않고, 멈춘 검사의 이름과 rc 를 찍는다: `s=brief_check && review_brief.py check … && s=brief_recent && { review_brief.py recent … || [ $? -eq 2 ]; } && s=brief_snapshot && review_brief.py snapshot … && s=check_evidence_slots && check_evidence_slots.py "${WORK_DIR}" --tier {5.5 에서 정한 숫자} || { r=$?; echo "멈춘 검사: $s rc=$r"; (exit $r); }`
+⛔ 3 · 4 를 도는 실행은 아래 근거 슬롯 검사까지 한 Bash 로 부른다(인자는 `modules/evidence-collection.md` § h 브리프 절차). 앞이 실패하면 뒤는 돌지 않고, 멈춘 검사의 이름과 rc 를 찍는다: `P="${FZ_PLUGIN_ROOT}/scripts"; s=brief_check && python3 "$P/review_brief.py" check … && s=brief_recent && { python3 "$P/review_brief.py" recent … || [ $? -eq 2 ]; } && s=brief_snapshot && python3 "$P/review_brief.py" snapshot … && s=check_evidence_slots && python3 "$P/check_evidence_slots.py" "${WORK_DIR}" --tier {5.5 에서 정한 숫자} || { r=$?; echo "멈춘 검사: $s rc=$r"; (exit $r); }`
 
 ⛔ **근거 슬롯 검사** — tier.txt 를 쓴 뒤, Analyze · GPT 독립 패스를 띄우기 **전에** 한 번 부른다. `--tier` 는 방금 정한 값을 적는다(재개 실행의 옛 tier.txt 를 믿지 않는다):
 ```bash

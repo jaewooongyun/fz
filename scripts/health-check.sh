@@ -94,8 +94,9 @@ record() { NAMES+=("$1"); CODES+=("$2"); NOTES+=("$3"); }
 # 실패 상세 — 비고가 '아래 상세' 라고 가리키는 줄을 모은다. report_and_exit 가 실패 · 미실행 때 찍는다(F-394: 가리키는 상세가 비어 있었다 ·
 #   F-1041: 미실행 러너의 첫 표지 줄도 여기 있어 미실행만 남은 실행에서도 찍는다)
 DETAIL_OUT=""
-detail() {   # $1=검사 이름 · $2=상세 줄
+detail() {   # $1=검사 이름 · $2=상세 줄 — 검사마다 한 번(먼저 실은 것이 이긴다 — 전용 상세는 record3 앞에 싣는다)
   [ -n "$2" ] || return 0
+  case "$DETAIL_OUT" in *"[$1]"$'\n'*) return 0 ;; esac
   DETAIL_OUT="${DETAIL_OUT}[$1]"$'\n'"$2"$'\n'
 }
 # 1분 부하 평균 · 코어 수 — 시작 · 끝 두 줄. 소요 실측(TIMEOUT 산정)을 기계 부하와 함께 읽는다. 못 재면 '?'
@@ -120,20 +121,23 @@ classify() {
   [ "$1" -eq 3 ] && printf '%s\n' "$2" | grep -qE '^SETUP( |:|$)' && return 2
   return 1
 }
-# record3 <이름> <exit> <출력> <통과 비고> <실패 비고> — classify 결과대로 기록한다(미실행은 UNRUN 을 센다)
+# record3 <이름> <exit> <출력> <통과 비고> <실패 비고> — classify 결과대로 기록한다(미실행은 UNRUN 을 센다). 비고가 줄을 줄였으면('외 N건') 출력에서 통과 줄만 빼고 상세에 싣는다
 record3() {
+  local n=""
   classify "$2" "$3"
   case $? in
     0) record "$1" 0 "$4" ;;
     2) UNRUN=$((UNRUN + 1))
-       record "$1" UNRUN "미실행 — $(printf '%s\n' "$3" | grep -E '^(UNRUN[: ]|SETUP( |:|$))' | head -1) (⛔ PASS 아님)" ;;
+       n="미실행 — $(viol "$3" '^(UNRUN[: ]|SETUP( |:|$))' 3) (⛔ PASS 아님)$(printf '%s\n' "$3" | grep -q '^FAIL' && printf ' · 함께 나온 실패: %s' "$(viol "$3" '^FAIL' 3)")"
+       record "$1" UNRUN "$n" ;;
     *) local why="" mk=UNRUN
        if [ "$2" -eq 2 ] || [ "$2" -eq 3 ]; then
          [ "$2" -eq 3 ] && mk=SETUP
          printf '%s\n' "$3" | grep -qF 'Traceback (most recent call last)' && why=" · exit $2 + traceback — 실패로 센다" || why=" · $mk 표지 없는 exit $2 — 실패로 센다"
        fi
-       record "$1" 1 "$5$why" ;;
+       n="$5$why"; record "$1" 1 "$n" ;;
   esac
+  case "$n" in *' · 외 '*) detail "$1" "$(printf '%s\n' "$3" | grep -vE '^ *(PASS|ok|✅)([ :]|$)|^[^ :]+: PASS$|^ *$')" ;; esac
 }
 
 # viol <출력> <위반 줄 패턴(ERE)> [옮길 줄 수=1] — 실패 비고. 앞 줄만 옮기면 고친 뒤에야 다음 위반이 보인다 — 남은 수를 '외 N건' 으로 붙인다(F-1309).
@@ -378,7 +382,8 @@ chk_fz_guard() {   # 5.2 — validate(claude CLI) · self-test (허용 목록은
   fi
 }
 chk_instrument_size() {   # @preflight — A/B 계측기 파일의 줄 상한 — 상한과 예외는 structure-d 의 split-size 셀이 갖는다
-  local out code; out="$(bash "$ROOT/tests/fixtures/ab/structure-d/run.sh" --cells split-size 2>&1)"; code=$?
+  local out code r="$ROOT/tests/fixtures/ab/structure-d/run.sh"
+  if [ -f "$r" ]; then out="$(bash "$r" --cells split-size 2>&1)"; code=$?; else out="UNRUN: 검사기가 없다: ${r#"$ROOT"/}"; code=2; fi
   record3 "계측기 줄 상한" "$code" "$out" "$(printf '%s\n' "$out" | head -1 | cut -c1-120)" "⛔ $(printf '%s\n' "$out" | head -1 | cut -c1-200)"
 }
 chk_guard_tokenizer_copy() {   # @preflight — 4.9c — scripts/ 의 토크나이저 · 읽기 표와 fz-guard 사본 바이트 대조
@@ -557,9 +562,9 @@ chk_worktree_leak() {   # @preflight — 커밋 훅과 같은 정본 판정을 �
     *) LK_OUT="  ❌ leak_rules.py 가 판정 줄 없이 죽었다(exit $LK_CODE · ${tail_line%%:*})"; LK_CODE=1 ;;   # 죽은 검사기는 미실행이 아니라 실패다(classify 와 같다)
   esac
   note="$tail_line"; case "$LK_OUT" in *"NOTE: 텍스트가"*) note="$note · ⚠️ $(viol "$LK_OUT" '^NOTE: 텍스트가')" ;; esac
+  [ "$LK_CODE" -eq 0 ] || detail "작업 트리 누수" "$(printf '%s\n' "$LK_OUT" | grep -E '^(  ❌ |UNRUN)')"
   record3 "작업 트리 누수" "$LK_CODE" "$LK_OUT" "$note" \
     "⛔ $(viol "$LK_OUT" '^  ❌ ' 2) — 커밋 · push 훅이 막는다 · 원문은 leak_rules.py --range HEAD --hook-policy"
-  [ "$LK_CODE" -eq 0 ] || detail "작업 트리 누수" "$(printf '%s\n' "$LK_OUT" | grep -E '^(  ❌ |UNRUN)')"
 }
 # 출하 선검사(F-966) — 전체 실행이 제 자리에서 부르는 공용 검사 중 결정적이고 수 초 안에 끝나는 것은 함수 정의 줄 끝 주석에
 #    `@preflight` 표지를 단다 — 선검사 목록은 이 파일의 표지에서 뽑는다(손 목록 배열이 없다 · 표지를 빼거나 달면 선검사 행이 따라 바뀐다).

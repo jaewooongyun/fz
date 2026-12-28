@@ -35,6 +35,7 @@
 #           11=선택 파일 손상(다시 묻고 set 으로 덮어쓴다)
 #           5=저장할 수 없는 세션(세션 id 없음·불량 · FZ_GPT_CHOICE_DIR 가 절대 경로 아님) — 묻지 않고 config, stderr 안내
 #           ⊕ 선택이 없고 GPT CLI 가 없으면 묻지 않고 0 · 'model=off effort=off' — off 를 기록하고(저장할 수 없는 세션이면 기록 없이) stderr 안내
+#           --peek 는 값 · exit 가 같고 두 기록(이전 선택 복사 · off)을 하지 않는다 — 승인 전 조회(/fz Phase 0)에 쓴다
 #   set     0=기록 · 10=검증 실패(fail-closed — 파일을 쓰지 않는다) · 11=사전조건(세션 id·저장 위치·모델 목록 캐시 없음 · 쓰기 실패)
 #           --model off 는 모델 목록 캐시 · config · python3 를 보지 않는다(11 은 세션 id · 저장 위치 · 쓰기 실패뿐)
 #   options 0=JSON — 모델 질문 = config + 목록 모델 최대 2 + off(4 이하). config 모델이 캐시에 없으면 그 선택지 label 에
@@ -386,9 +387,10 @@ cmd_config() {
   [ "$rc" -eq 0 ] || die 11 "config.toml 을 읽지 못했다(python3 exit $rc)"
 }
 
-cmd_get() {
-  local rc
-  [ $# -eq 0 ] || die 10 "get 은 인자를 받지 않는다: $1"
+cmd_get() {   # --peek = 같은 값 · 같은 exit 를 내고 저장하지 않는다(승인 전 조회 — 저장은 뒤의 decide · set 이 한다)
+  local rc peek=""
+  [ "${1:-}" = "--peek" ] && { peek=1; shift; }
+  [ $# -eq 0 ] || die 10 "get 은 --peek 만 받는다: $1"
   if ! resolve_file; then
     # GPT CLI 가 없으면 config 로 가도 쓸 데가 없다 — 기록 없이 off 를 낸다(래퍼 · 런처도 CLI 없음으로 18 이다)
     if cli_absent; then
@@ -402,7 +404,9 @@ cmd_get() {
     # ⛔ 선택이 없고 GPT CLI 가 없으면 묻지 않는다 — off 를 기록하고 알린다(질문은 고를 수 없는 것을 묻게 된다).
     #    기록하지 못해도 off 를 낸다. 이미 선택이 있으면 그대로 둔다(래퍼가 CLI 없음으로 18 을 낸다)
     if cli_absent; then
-      if write_choice off off; then
+      if [ -n "$peek" ]; then
+        echo "gpt-choice: GPT CLI 가 없다 — 묻지 않고 GPT 미사용(off)으로 진행한다(--peek — 저장하지 않았다)" >&2
+      elif write_choice off off; then
         echo "gpt-choice: GPT CLI 가 없다 — 묻지 않고 GPT 미사용(off)을 기록했다: $CHOICE_FILE (CLI 를 설치한 뒤 쓰려면 다시 묻고 set 으로 덮어쓴다)" >&2
       else
         echo "gpt-choice: GPT CLI 가 없다 — 묻지 않고 GPT 미사용(off)으로 진행한다(기록 실패: $CHOICE_FILE)" >&2
@@ -420,7 +424,9 @@ cmd_get() {
     #   ⛔ 그 모델이 지금 options 목록에 없으면(목록에서 빠짐 · 캐시 없음) 묻는다(3) — 목록을 떠난 모델을 묻지 않고 계속 쓰지 않게
     if read_choice "$CHOICE_DIR/.last"; then
       last_listed "$SEL_MODEL" || exit 3
-      if write_choice "$SEL_MODEL" "$SEL_EFFORT"; then
+      if [ -n "$peek" ]; then
+        echo "gpt-choice: 이전 선택을 이어 쓴다 — 바꾸려면 다시 묻고 set (model=$SEL_MODEL effort=$SEL_EFFORT · --peek — 저장하지 않았다)" >&2
+      elif write_choice "$SEL_MODEL" "$SEL_EFFORT"; then
         echo "gpt-choice: 이전 선택을 이어 쓴다 — 바꾸려면 다시 묻고 set (model=$SEL_MODEL effort=$SEL_EFFORT · 기록: $CHOICE_FILE)" >&2
       else
         echo "gpt-choice: 이전 선택을 이어 쓴다 — 바꾸려면 다시 묻고 set (model=$SEL_MODEL effort=$SEL_EFFORT · 기록 실패: $CHOICE_FILE)" >&2

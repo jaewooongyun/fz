@@ -803,14 +803,43 @@ def _handoff_pick(name, args):
     return True if i is not None and (i == 0 or name.startswith("python")) and words[i + 1:i + 2] == ["handoff"] else None
 
 
+def split_wrapper(text):
+    """발화 → (CLI 가 슬래시 명령을 감싸 적은 머리, 나머지). 머리는 맨 앞에 이어진 `<command-…>` 칸들이고 칸마다 한 번이다 —
+    그 뒤에 붙여 넣은 글이나 다른 말이 인용한 같은 태그는 사람이 넣은 글이다. 명령 이름이 없으면 머리가 아니다."""
+    end, seen = 0, set()
+    while True:
+        m = re.compile(r"\s*<command-(name|message|args)>.*?</command-\1>", re.S).match(text, end)
+        if not m or m.group(1) in seen:
+            break
+        seen.add(m.group(1))
+        end = m.end()
+    return (text[:end], text[end:]) if "name" in seen else ("", text)
+
+
 def slash_prompt(text):
     """첫 발화 → 슬래시 명령의 맨 꼴(`/fz:fz-commit <인자>`). CLI 는 보통 `<command-name>` 으로 감싸 적고 `context: fork` 스킬은 친 글 그대로 적는다 — 같은 발화다.
-    ⛔ 인자는 원문이다 — 붙여 넣은 내용을 빼면 그것만 다른 두 입력이 같은 해시가 된다."""
-    cmd, args = COMMAND_NAME_RE.search(text), fz_readers.COMMAND_ARGS.search(text)
-    return (f"{cmd.group(1)} {args.group(1) if args else ''}" if cmd else text).strip()
+    ⛔ 벗기는 것은 CLI 의 감싸개뿐이다 — 인자도, 감싸개 밖에 붙은 글도 원문이다. 붙여 넣은 내용을 빼면 그것만 다른 두 입력이 같은 해시가 된다."""
+    head, rest = split_wrapper(text)
+    cmd, args, rest = COMMAND_NAME_RE.search(head), fz_readers.COMMAND_ARGS.search(head), rest.strip()
+    if not cmd:
+        return text.strip()
+    return "\n".join(x for x in (f"{cmd.group(1)} {args.group(1) if args else ''}".strip(), rest) if x)
 
 
 COMMIT_CALL_RE = re.compile(r"\bcommit\b")
+
+
+def _bash_end(u, r, nt):
+    """Bash 호출의 끝 시각 → [시각] · 끝났는지 모르면 [None](미측정) · 실패로 끝났으면 []. 백그라운드로 돈 호출의 결과는 접수다 — 끝은 성공한 완료 알림이고,
+    결과(접수)가 기록에 없어도 알림으로 가른다."""
+    if r and r["is_error"]:
+        return []
+    if r and not (u["input"].get("run_in_background") or (isinstance(r.get("tur"), dict) and r["tur"].get("backgroundTaskId"))
+                  or (r.get("text") or "").startswith("Command running in background with ID")):
+        return [r["ts"]]
+    if not nt:
+        return [None]
+    return [nt.get("ts")] if nt.get("status") == "completed" and not re.search(r"exit code [1-9]", nt.get("summary") or "") else []
 
 
 def _commit_pick(name, args):
@@ -830,7 +859,7 @@ def session_heads(sessions):
     for path, evs in sessions:
         prompts = [(wfm._ts(ev.get("timestamp")), hp[0]) for ev in evs for hp in [fz_readers.human_prompt(ev)] if hp]
         first = prompts[0][1] if prompts else ""
-        cmd = COMMAND_NAME_RE.search(first)   # CLI 가 슬래시 명령을 감싸 적은 꼴 — 맨 `/fz …` 와 같은 발화다
+        cmd = COMMAND_NAME_RE.search(split_wrapper(first)[0])   # CLI 가 슬래시 명령을 감싸 적은 꼴 — 맨 `/fz …` 와 같은 발화다
         m = RESUME_RE.fullmatch((f"{cmd.group(1)} {fz_readers.typed_text(first)}" if cmd else first).strip())
         blocks = [b for ev in evs if isinstance(ev.get("message"), dict) and isinstance(ev["message"].get("content"), list)
                   for b in ev["message"]["content"] if isinstance(b, dict)]
@@ -970,8 +999,8 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
         if "<<" in cmd:
             heredoc_targets += [os.path.basename(x) for x in _redirect_targets(cmd)]
     tool_errors = sum(1 for r in results.values() if r["is_error"])
-    commits = [r["ts"] for u in bash for r in [results.get(u["id"])] if r and not r["is_error"] and r["ts"]
-               and _shell_calls(str(u["input"].get("command") or ""), COMMIT_CALL_RE, _commit_pick)[0]]   # 성공한 git commit 호출의 결과 시각
+    commits = [ts for u in bash if _shell_calls(str(u["input"].get("command") or ""), COMMIT_CALL_RE, _commit_pick)[0]
+               for ts in _bash_end(u, results.get(u["id"]), notifs.get(u["id"]))]
 
     workflows = []
     for u in tool_uses:
@@ -1075,9 +1104,9 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
     #   (async_launched)는 끝이 아니라 완료 알림이 끝이다
     for u in tool_uses:
         if u["name"] in DIRECT_AGENT_TOOLS:
-            tur = (results.get(u["id"]) or {}).get("tur")
-            tur = tur if isinstance(tur, dict) else {}
-            agents.append({"type": u["input"].get("subagent_type"), "agent_id": tur.get("agentId"),
+            res = results.get(u["id"]) or {}
+            tur = res["tur"] if isinstance(res.get("tur"), dict) else {}
+            agents.append({"id": u["id"], "refused": bool(res.get("is_error") and REFUSED_RE.match(res.get("text") or "")), "type": u["input"].get("subagent_type"), "agent_id": tur.get("agentId"),
                            "ok": ((notifs.get(u["id"]) or {}).get("status") or tur.get("status")) == "completed"})
 
     # ⛔ 호출이 끝난 뒤 로그를 옮겼으면 옮긴 곳을 따라간다 — 실측(R-D S36 run 1): 2라운드 전에
@@ -1175,7 +1204,7 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
         "merge": _merge_summaries(tool_uses, results), "plan_phase2": _plan_phase2(tool_uses, results),
         "external_mcp": external_mcp(tool_uses, mcp_results),
         "external_mcp_calls": external_mcp_calls(tool_uses, mcp_results),
-        "queued_followups": sum(h["queued"] for h in heads), "sessions": heads,
+        "queued_followups": sum(h["queued"] for h in heads), "sessions": heads, "session_ids": {x for x in (ev.get("sessionId") for ev in evs) if isinstance(x, str) and x},
         # ⛔ Lead 작업 폴더 = **세션 시작** cwd(러너가 claude -p 를 띄운 곳). 최빈 cwd 는 잡음이다 — Lead 는 --add-dir 로 받은
         #    플러그인 폴더에 들어가 모듈 · 스크립트를 읽고 부른다(실측 review B1 repo 70:plugin 53 통과 · B2 125:128 무효 ·
         #    C1 11:129 무효). 스크립트를 더 부르는 C 가 구조적으로 무효가 되는 편향이었다. 폴더별 이벤트 수는 cwds 로 남긴다
@@ -1192,6 +1221,8 @@ SPLIT_KEYS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 CODEGRAPH_RE = re.compile(r"^mcp__(?:plugin_[^_]+_)?codegraph__")   # codegraph 도구 — 설치 방식만 다른 두 이름(mcp__x__ · mcp__plugin_y_x__)
 SYNTHETIC_MODELS = tuple(m for m in ftr.EXCLUDED_MODELS if m != "?")   # 정본 제외 모델 중 합성 표지만 — "?"(모델 없음)는 실제 응답일 수 있어 뺀다
 DIRECT_AGENT_TOOLS = ("Agent", "Task")   # Workflow 밖 직접 하위 에이전트 호출 — 기록은 <세션>/subagents/agent-*.jsonl
+# 띄우기 전에 거부된 호출의 오류 글 — 닫힌 목록이다. 오류 태그(`<tool_use_error>`)만으로는 거부가 아니다 — 안의 진단을 본다. ⛔ `The user doesn't want to proceed …` 는 도는 중에 멈춘 호출에도 남아 넣지 않는다
+REFUSED_RE = re.compile(r"(?:<tool_use_error>\s*)?(?:Error: )?(?:InputValidationError|No such tool available|Agent type '[^']*' not found|PreToolUse:\S+ hook error|Permission (?:for|to) .{0,80}?denied)")
 
 
 def _nat(v):
@@ -1205,7 +1236,7 @@ def _usage_ok(u):
         cc is None or (isinstance(cc, dict) and all(cc.get(k) is None or _nat(cc.get(k)) for k in SPLIT_KEYS)))
 
 
-def token_usage(lead_paths, worker_dirs=()):
+def token_usage(lead_paths, worker_dirs=(), direct_lost=None):
     """Lead transcript 여럿 + 워커 폴더(agent-*.jsonl — Workflow 폴더 · 세션의 subagents/) → 토큰 · 비용. I/O 는 파일 읽기뿐이다.
 
     - Important: usage 는 응답(message.id, 없으면 requestId)마다 한 번만 센다 — content block 줄 반복 · 세션 재개가 다시 쓴 줄 ·
@@ -1219,6 +1250,8 @@ def token_usage(lead_paths, worker_dirs=()):
       에이전트 · 모델 없는 응답 · 미등록 단가 · advisor usage 누락)이 있으면
       그 쪽 값(또는 usd)과 total_usd 가 null 이다. 가정이 섞인 값(분할 없는 캐시 쓰기를 1h 로 봄 — 정본 call_cost 와 같이
       cache_write_1h 에 더한다 · 분할 합 불일치 · 미완결 응답)은 숫자를 남긴다.
+    - Important: direct_lost 는 기록 없는 직접 호출이 있는지 부른 쪽이 호출마다 잰 답이다(fork 안의 호출 · 띄우기 전에 거부된 호출까지 가른다). 없으면(None)
+      대화록마다 자기 `subagents/` 폴더를 받았는지로 가른다.
     - Note: tools.read_result_tokens 는 언제나 null 이다 — usage 는 요청 합계라 도구 결과 하나에 토큰을 귀속할 근거가 없다.
     """
     reasons, tok_gone, usd_gone = set(), set(), set()   # tok_gone · usd_gone — 값이 없는 몫이 있는 쪽(lead · workers)
@@ -1335,7 +1368,7 @@ def token_usage(lead_paths, worker_dirs=()):
         if key not in picked:
             reasons.add("usage_missing")
             tok_gone.add(side)
-    if any(os.path.realpath(os.path.join(os.path.splitext(p)[0], "subagents")) not in sub_dirs for p in direct_leads):
+    if direct_lost if direct_lost is not None else any(os.path.realpath(os.path.join(os.path.splitext(p)[0], "subagents")) not in sub_dirs for p in direct_leads):
         reasons.add("direct_subagents_unmeasured")   # Workflow 밖 직접 하위 에이전트 — 그 대화록 자기 세션의 기록(<세션>/subagents/)을 받지 않았다
         tok_gone.add("workers")
     advisor = {"calls": len(agg.adv_call_ids), "usage_seen": None, "input": None, "output": None, "usd": None}

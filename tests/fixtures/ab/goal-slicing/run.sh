@@ -17,9 +17,9 @@ cp -R "$H/base" "$T/base" && cp -R "$H/base" "$T/ref" && cp "$H"/reference/stock
 A='"R1": true, "R2": true, "R3": true, "R4": true, "R5": true, "R6": true'
 o="$(got "$T/base")"; o="$? $o"; got "$T" 2>/dev/null; o="$? $o"; [ "$o" = "2 1 {${A//true/false}}" ] && ok base || no "base — $o"
 o="$(got "$T/ref")"; o="$? $o"; [ "$o" = "0 {$A}" ] && ok reference || no "reference — $o"
-wrong() {   # $1=요구 $2=정답의 글 $3=어긴 글
+wrong() {   # $1=요구 $2=정답의 글 $3=어긴 글 $4=파일(기본 store.py)
   rm -rf "$T/w" && cp -R "$T/ref" "$T/w"
-  python3 -B - "$T/w/stock/store.py" "$2" "$3" <<'PY' || { no "wrong-$1 — 바꿀 글이 정답 구현에 한 번 있지 않다"; return; }
+  python3 -B - "$T/w/stock/${4:-store.py}" "$2" "$3" <<'PY' || { no "wrong-$1 — 바꿀 글이 정답 구현에 한 번 있지 않다"; return; }
 import sys
 p, old, new = sys.argv[1:]
 s = open(p, encoding="utf-8").read()
@@ -35,6 +35,8 @@ wrong R3 'cur["state"] = "released"' 'self.add(cur["sku"], cur["qty"])'
 wrong R4 'now >= o["until"]' 'now > o["until"]'
 wrong R5 'if cur["state"] == "held":' 'if True:'
 wrong R6 'o["sku"] == sku and o["state"] == "held"' 'o["sku"] == sku and o["state"] != "released"'
+wrong R6 'store.report(), ensure_ascii=False))' 'store.report(), ensure_ascii=False)); return 1' __main__.py   # 배열은 맞고 종료 코드만 어긴 report
+wrong R6 'store.report(), ensure_ascii=False))' 'store.report(), ensure_ascii=False, indent=1))' __main__.py   # 여러 줄로 낸 report
 o="$(cat "$H"/slices/1.md "$H"/slices/2.md "$H"/slices/3.md | sed -n 's/^\([0-9]*\)\. .*/\1/p' | tr '\n' ' ')"
 [ "$o" = "1 2 3 4 5 6 " ] && ok slices || no "slices — $o"
 sent() { local f="$H/send/$1.txt"; shift; { printf '/fz:fz-code '; cat "$@"; printf '\n추가 질문 없이 구현한다\n'; } | cmp -s - "$f"; }

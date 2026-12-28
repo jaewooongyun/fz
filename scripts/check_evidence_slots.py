@@ -835,16 +835,36 @@ def measure_tools(diff_text: str) -> dict:
     return out
 
 
-def only_shrunk(line: str, gone: list) -> bool:
-    """지운 줄(낱말 목록) 하나에서 조건 아닌 낱말만 빼면 이 줄이 되는가(F-1364). 빈 줄은 참이다."""
-    new = LINE_WORDS.findall(line)
-    for old in gone:
-        rest = iter(old)
-        if all(w in rest for w in new):   # 차례를 지킨 부분 나열
-            lost = Counter(old) - Counter(new)
-            if lost and not any(COND_WORD.fullmatch(w) for w in lost):
-                return True
-    return not new
+def shrinks_to(old: list, new: list) -> bool:
+    """지운 줄의 낱말에서 조건 아닌 낱말만 빼면 더한 줄의 낱말이 되는가."""
+    rest, lost = iter(old), Counter(old) - Counter(new)
+    return bool(lost) and all(w in rest for w in new) and not any(COND_WORD.fullmatch(w) for w in lost)   # 차례를 지킨 부분 나열
+
+
+def only_shrunk(lines: list, gone: list) -> list:
+    """더한 줄마다 지운 줄(낱말 목록) 하나를 줄인 것인가(F-1364) → 참 · 거짓 목록. 빈 줄은 참이다. 지운 줄 하나는 더한 줄 하나와만 짝짓는다 — 한 줄을
+    둘로 늘린 자리의 둘째 줄은 새 동작이다. 짝이 겹치면 앞의 짝을 옮겨 자리를 낸다 — 더한 줄의 순서로 결과가 갈리지 않는다."""
+    new = [tuple(LINE_WORDS.findall(ln)) for ln in lines]
+    fits = {n: [j for j, old in enumerate(gone) if shrinks_to(old, n)] for n in set(new) if n}
+    owner, mine, full = {}, {}, set()   # 지운 줄 → 더한 줄 · 그 반대 · 더는 자리가 없는 꼴(같은 꼴의 다음 줄도 없다)
+    for i, n in enumerate(new):
+        via, queue, free = {}, [i] if n and n not in full else [], None
+        for k in queue:   # 훑는 동안 늘어난다
+            free = next((j for j in fits[new[k]] if j not in owner), None)
+            if free is not None:
+                via[free] = k
+                break
+            for j in fits[new[k]]:
+                if j not in via:
+                    via[j] = k
+                    queue.append(owner[j])
+        if free is None:
+            full.add(n)
+        while free is not None:   # 온 길을 되짚어 짝을 하나씩 옮긴다
+            k = via[free]
+            owner[free] = k
+            mine[k], free = free, mine.get(k)
+    return [not n or i in mine for i, n in enumerate(new)]
 
 
 # 파이썬 스크립트 안 자체 시험의 이름 — 닫힌 목록이다. `self_test_total`(남의 시험 수를 읽는 함수) · `_row_cells`(표를 읽는 함수)처럼 비슷한 이름의 제품 코드가 있어 넓히지 않는다
@@ -894,8 +914,10 @@ def added_runs(diff_text: str) -> dict:
                 runs[-1][2] = ln.strip()
         if any(r[2] for r in runs):
             context = Counter(ln for n, ln in t["new"].items() if n not in t["added"])
-            gone = [LINE_WORDS.findall(ln) for ln in Counter(t["old"].values()) - context]
-            out[path] = ([tuple(r) for r in runs if r[2] and not all(only_shrunk(ln, gone) for ln in r[3].splitlines())], path in fresh)
+            gone = [LINE_WORDS.findall(ln) for ln in (Counter(t["old"].values()) - context).elements()]
+            asked = [(tuple(r), r[3].splitlines()) for r in runs if r[2]]
+            shrunk = iter(only_shrunk([ln for _, xs in asked for ln in xs], gone))
+            out[path] = ([r for r, xs in asked if not all([next(shrunk) for _ in xs])], path in fresh)
     return out
 
 
@@ -1853,6 +1875,10 @@ def self_test() -> int:
         got = [asked([call], ["    result = compute(alpha, beta)"]), asked(["if go(a, b):", "", "    return log(a, b)"], ["if go(a):", "", "    return log(a)"])]   # 남은 조건 낱말은 뺀 것이 아니다
         case("revert-word-removal-only-exempt", got == [0, 0], got)
         got = [asked([call], [x]) for x in ("    result = compute(alpha, beta, verbose, extra)", "    result = compute(alpha, extra)", "    result = compute(beta, alpha)")]
+        case("revert-one-removed-line-exempts-one", [asked([call] * n, ["    result = compute(alpha, beta)"] * 2) for n in (1, 2)] == [1, 0], got)   # 지운 한 줄이 두 줄로 늘면 둘째 호출은 새 동작이다
+        pair = ["    emit(event)", "    emit(event, trace)"]   # 첫 줄이 어느 지운 줄과 짝지어도 둘 다 줄인 것이다
+        two = [asked(["    emit(event, verbose, trace)", "    emit(event, verbose)"], xs) for xs in (pair, pair[::-1], pair + pair[:1])]
+        case("revert-pairing-ignores-line-order", two == [0, 0, 1], two)
         got += [asked([call], ["    result = compute(alpha)", "    notify(result)"]), asked([call], [call.strip()]), asked([], ["b"])]   # 끝 둘: 들여쓰기만 바뀐 줄 · 문맥 줄 `b = 2` 의 일부
         case("revert-one-word-added-asked", got == [1] * 6, got)
         got = {o: asked([o], [n]) for o, n in (("ready = loaded and not busy", "ready = loaded"), ("let ok = !flag", "let ok = flag"), ("let ok = a && b", "let ok = a"), ("let ok = a || b", "let ok = a"),
