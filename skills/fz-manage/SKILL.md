@@ -59,7 +59,7 @@ metadata:
 
 1. `Glob("skills/*/SKILL.md")` → fz- 스킬 목록
 2. 각 SKILL.md의 YAML frontmatter 파싱
-3. `Glob("modules/*.md")` → 공유 모듈 목록
+3. `Glob("modules/**/*.md")` → 공유 모듈 목록
 
 ### 출력 형식
 

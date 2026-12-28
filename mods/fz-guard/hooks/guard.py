@@ -24,7 +24,7 @@
       /fz 창이 연 prompt 에서 skills/fz-review/SKILL.md 를 Read 해 도는 fz-review 도 리뷰 턴이다(PostToolUse Read ·
       다른 경로 Read 는 상태를 열기 전에 돌아간다 — 모든 Read 에 훅이 붙는 비용을 잠금 · 저장 0 으로 둔다).
       하위 에이전트(입력에 agent_id)의 Read 는 분석 대상을 읽은 것이라 세지 않는다(F-769).
-  WF  F-1233 — Workflow 를 띄우기 전에 scriptPath(절대 경로)의 실경로 폴더(작업 폴더 — §12 0단계 사본 자리)에서 evidence/tools.md 첫 줄이
+  WF  F-1233 — Workflow 를 띄우기 전에 scriptPath(절대 경로)의 실경로 폴더(작업 폴더 — modules/workflow-contract.md 0단계 사본 자리)에서 evidence/tools.md 첫 줄이
       '[Serena 미사용' 으로 시작하면 끔 신호(args 직렬화 · args.contextPath 파일 본문의 '[symbol tools: off')가
       있어야 한다 — 하나도 없으면 deny 한다(사유 = 붙일 자리 · 줄 꼴 · 규칙 출처 modules/tool-status.md § 워커 심볼 도구 · 경로 · 사용자 값은
       찍지 않는다). 상태 · 잠금 · fz 세션 표지와 무관한 무상태 판정이라 잠금 앞(CW 와 같은 자리)에서 돌고, 그래서 P4 보다 먼저다.
@@ -308,7 +308,7 @@ def p4_tool(name: str) -> bool:
 def wf_off_check(ti: dict):
     """WF(F-1233) — 끔 신호 없는 Workflow 인가. True = deny 대상(부르는 쪽이 decision("deny", WF_DENY) 로 감싼다) · 통과면 None.
     상태 · 잠금 · fz 세션 표지를 보지 않는 무상태 판정이라 run() 이 잠금 앞(CW 와 같은 자리 · handle 의 P4 보다 먼저)에서 부른다.
-    작업 폴더 = scriptPath(절대 경로)의 실경로 폴더(guides/skill-authoring.md §12 0단계 사본 자리) · 상태 기록 = 그 폴더 evidence/tools.md 첫 줄.
+    작업 폴더 = scriptPath(절대 경로)의 실경로 폴더(modules/workflow-contract.md 0단계 사본 자리) · 상태 기록 = 그 폴더 evidence/tools.md 첫 줄.
     끔 신호 = args 직렬화 · args.contextPath 파일 본문의 WF_OFF_LINE 중 하나.
     scriptPath 없음(name 호출) · 상대 경로 · 기록 없음 · 첫 줄이 미사용이 아님 → None. ⛔ 읽기 오류도 None 이다(진단 없음 · 훅은 세션을 막지 않는다).
     ⛔ 인자 이름만으로는 통과시키지 않는다 — 그 인자를 읽는 워크플로가 없으면 워커는 끔 신호를 못 받는다."""
