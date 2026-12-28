@@ -25,7 +25,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent   # 플러그인 루트 — modules/plugin-refs.md 표를 읽는다
+ROOT = Path(__file__).resolve().parent.parent   # 플러그인 루트 — 언어 팩의 감지 표(modules/domains/*/plugin-refs.md)를 읽는다
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from diff_anchors import unquote_path  # noqa: E402 — 같은 폴더 · git C 스타일 인용 경로 해독(F-412)
@@ -404,13 +404,18 @@ def doc_contract_deleted(diff_text):
     return out
 
 
+def pack_docs() -> list:
+    """언어 팩마다 하나인 플러그인 참조 문서(modules/domains/*/plugin-refs.md)의 줄 목록들."""
+    return [p.read_text(encoding="utf-8").splitlines() for p in sorted(ROOT.glob("modules/domains/*/plugin-refs.md"))]
+
+
 def plugin_table():
-    """modules/plugin-refs.md `## 자동 감지 트리거` 표 — [(토큰들, 플러그인, 참조 항목들)]. 표가 단일 출처다(F-520 — 조건을 세 토큰만 박아 뒀다)."""
-    p = ROOT / "modules" / "plugin-refs.md"
-    if not p.is_file():
+    """플러그인 참조 문서들의 `## 자동 감지 트리거` 표 — [(토큰들, 플러그인, 참조 항목들)]. 표가 단일 출처다(F-520 — 조건을 세 토큰만 박아 뒀다)."""
+    docs = pack_docs()
+    if not docs:
         return None
     rows, on = [], False
-    for line in p.read_text(encoding="utf-8").splitlines():
+    for line in (x for doc in docs for x in ["## ", *doc]):   # 문서마다 절을 새로 시작한다
         if line.startswith("## "):
             on = line.strip() == "## 자동 감지 트리거"
             continue
@@ -432,6 +437,7 @@ def plugin_refs(by_file):
        Swift Concurrency 참조를 Read 하라는 의무(pluginRefsRead)가 된다. 혼합 diff 는 파일마다 가르고 결과는 합집합이다.
        일반 동시성 범주(CATEGORIES)와 runtime_axes 는 언어와 무관하게 blob 으로 그대로 잰다.
     """
+    # ponytail: 팩이 Swift 하나라 확장자를 여기 적는다 — 둘째 팩이 오면 확장자를 그 팩의 문서에 적고 행마다 대조한다
     if not any(path.lower().endswith(".swift") for path in by_file):
         return {}
     rows = plugin_table()

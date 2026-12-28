@@ -9,7 +9,7 @@
 #   `f1080-*` 는 pr_tests 가 더한 스위트(suites)와 있던 스위트(existing)를 가르는지 본다(F-1080).
 #   셀의 `env`({이름: 값})는 그 셀의 risk_scan 실행에만 더한다(관점 축 프로젝트 토큰 env — F-083). 셀에 env 가 없으면 FZ_RISK_* 는 비운다.
 #   셀의 `convention_md_has`(문자열 목록)는 `--convention-md` 산출(렌즈가 읽는 evidence-convention.md)에 각 문자열이 있어야 한다(F-516).
-#   셀의 `patch` 는 다른 셀의 patch 를 함께 쓸 때 그 이름이다. 셀의 `no_table` 은 감지 표(modules/plugin-refs.md)가 없는 뿌리에 둔 판독기 사본으로 잰다.
+#   셀의 `patch` 는 다른 셀의 patch 를 함께 쓸 때 그 이름이다. 셀의 `no_table` 은 감지 표(modules/domains/*/plugin-refs.md)가 없는 뿌리에 둔 판독기 사본으로 잰다.
 #   셀의 `detail_net`({카테고리: net_tokens})는 그 카테고리의 토큰별 순변화를 본다 — categories 만 보면 어느 갈래가 걸렸는지 모른다(F-083).
 #   removed_paths = 삭제 행이 1줄 이상 귀속된 경로(정렬). --json 출력에 없는 값이라 risk_scan.py 를 모듈로 읽어
 #   added_lines_by_file 의 removed 키를 본다(F-381 — 수정 전 트리는 삭제 파일을 '/dev/null' 한 키로 모았다).

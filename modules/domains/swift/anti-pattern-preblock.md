@@ -118,17 +118,23 @@ GOOD:
 ## 검증 명령 (외부 grep용)
 
 ```bash
+# 새 bash 에 넘겨 단언 하나라도 실패하면 멈춘다 — 도구 셸에 그대로 붙이면 마지막 줄의 결과만 남는다
+bash -eu <<'CHECK' && echo "SWIFT_PREBLOCK_CONTRACT_OK"
 R="$(bash scripts/resolve-plugin-root.sh)"   # 플러그인 루트 해석 (자기 위치 기준)
 F="$R/skills/fz-plan/SKILL.md"
 # Phase 1.5 reference 존재
 grep -q 'Phase 1\.5.*Swift Anti-Pattern Pre-block' "$F"
-grep -q 'modules/swift-anti-pattern-preblock\.md' "$F"
+# 울타리 안의 예시와 다른 절(앞의 모듈 표에도 같은 말이 있다)은 증거가 아니다
+unfenced() { awk '/^ *(```|~~~)/{f=!f;next} !f' "$1"; }
+unfenced "$F" | awk '/^##? /{on=/^## Phase 1\.5/} on' | grep 'stack-skill\.md.*언어 팩의 계획 전 점검' >/dev/null
+unfenced "$R/modules/stack-skill.md" | grep '^| 계획 전 점검 |.*modules/domains/swift/anti-pattern-preblock\.md' >/dev/null
 # Gate 1.5 존재
 grep -q 'Gate 1\.5' "$F"
 # 본 모듈 자체에 3 원칙 + Few-shot 존재
-M="$R/modules/swift-anti-pattern-preblock.md"
+M="$R/modules/domains/swift/anti-pattern-preblock.md"
 test "$(grep -Ec '원칙 P1|원칙 P2|원칙 P3' "$M")" -ge 3
 grep -q 'BAD:' "$M" && grep -q 'GOOD:' "$M"
+CHECK
 ```
 
 ## 설계 원칙

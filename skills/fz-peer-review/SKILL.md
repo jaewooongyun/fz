@@ -81,7 +81,7 @@ metadata:
 | `modules/team-facing-writing.md` | 팀원에게 가는 글(코멘트 · 답글 · PR 본문)의 어조 · 형태 — Comment Style Guide 정본 |
 | `scripts/check_comment_worthy.py` | Curate 계약(카드 필드 · E1~E8 · 커버리지) — 렌더러가 `--require-curation` 으로 부른다 |
 | `modules/evidence-collection.md` | Gather 2.6-2.8 Evidence Collection 수집 절차 상세 (a~h: old-new-pairs, producer-consumer, deletion, base-patterns, caller-analysis, convention-samples, open-observations, 목표 구조) |
-| `modules/plugin-refs.md` | SwiftUI Expert + Swift Concurrency 플러그인 — gather 의 risk.json `plugin_refs`(그 모듈 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값 · Swift(`.swift`) 파일 추가 행만 — 파일별)가 비지 않으면 그 참조 항목을 Read 하고 review.json `pluginRefsRead[{plugin, refs}]` 에 적는다(F-520 · Curate 검사기가 대조) |
+| `modules/stack-skill.md` | 언어 팩 표 — gather 의 risk.json `plugin_refs`(플러그인 참조 문서의 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값 · Swift(`.swift`) 파일 추가 행만 — 파일별)가 비지 않으면 그 참조 항목을 Read 하고 review.json `pluginRefsRead[{plugin, refs}]` 에 적는다(F-520 · Curate 검사기가 대조) |
 | `modules/review-structural-axes.md` | 구조 판정 5축 (fz-review 공유). ⛔ Analyze 전 **Read 후** §3+§4(+§6 craft)를 `args.structuralContext`로 전달 — arch 렌즈에만 주입 |
 | `skills/arch-critic/SKILL.md` | 관점 1(Architecture Decision) + 관점 2(Extensibility) |
 | `skills/code-auditor/SKILL.md` | 관점 4(Decomposition) + 관점 5(Modern API) + 관점 6(Dependency) + 관점 7(Refactoring) |
@@ -221,7 +221,7 @@ GOOD: 1,500줄 PR → 기본(Lead + 다른 눈 · 구조 신호면 구조 눈 �
 
 ### 기본 — Lead 와 다른 눈
 - `modules/peer-review-tiers.md` § 기본 절차로 간다 + 다른 눈 — GPT 독립 첫 패스(아래 절) 또는 새 Claude 눈. Gate 0 과 Workflow 시퀀스는 깊은 실행의 것이라 건너뛴다.
-- lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(행마다 Gate 4.9 `[관례 이탈]` · F-516) · risk.json `plugin_refs` 가 가리키는 `modules/plugin-refs.md` 항목(F-520)을 읽는다 — 읽지 않고 쓴 발견은 구조 축 · 형제 관례 · 플러그인 참조를 빠뜨린다
+- lead-findings 쓰기 전에 `modules/review-structural-axes.md` §3 · §4 · §6 · `${WORK_DIR}/evidence-convention.md`(행마다 Gate 4.9 `[관례 이탈]` · F-516) · risk.json `plugin_refs` 가 가리키는 `modules/stack-skill.md` § 언어 팩의 플러그인 참조 항목(F-520)을 읽는다 — 읽지 않고 쓴 발견은 구조 축 · 형제 관례 · 플러그인 참조를 빠뜨린다
 - ⊕ **Lead 기각 관찰**(기본 실행 · F-643) — Lead 발견 입력 `${WORK_DIR}/review/lead-findings.json` 에 `issues` 와 함께 `observations[{id, file, line_range, what, reason}]` · `axisCoverage[{axis, status, note}]`(craft 6축 + §3 A~E) · 확인하지 못하고 기댄 전제 `unverifiedPremises[{claim, why, howToMeasure}]` 를 적는다 — 검토했지만 후보로 올리지 않고 기각한 관찰이다(기존 스레드 `curate/existing-threads.json` 을 읽기 **전**에 쓴다 — gather 직후 스레드 본문을 열어 보고 쓰면 고정본은 '스레드 전' 판이 아니고, 파일 시각으로는 가려지지 않는다(F-776) · id 는 issues 와 겹치지 않게). "범위가 같다" · "~뿐이다" · 두 경로가 같다 · 프로브로 봤다로 기각하면 `scope{…}` 에 센 수 · 진입점 · 잰 대상을 적는다 — 없으면 병합기가 거부하고 칸 이름을 알려 준다(못 재면 기각하지 않고 질문으로 올린다). `review_merge.py` 가 disposition exclude 후보(`disposition_reason` = reason · `observation: true`)로 `merged.json` 에 싣고, Curate 커버리지가 그 후보의 처분을 요구해 제외 표(E1~E8)에 오른다. GPT 를 못 썼어도 아래 § GPT 독립 첫 패스의 병합 줄을 `--gpt` 대신 `--gpt-unavailable` 로 부른다. 병합 출력 이름이 `merged.json` 이면 첫 병합본이 옆 `merged-prethread.json` 에 고정된다(같은 diff 재병합은 덮지 않는다 · stderr `PRETHREAD 고정 | 유지 | 교체 | WARN`)
 
 ### Orchestrator Bias 방지 규칙 (InputHygiene 계약)

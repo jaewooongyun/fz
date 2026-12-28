@@ -196,16 +196,16 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 ## Phase 1.5: Swift Anti-Pattern Pre-block (Swift/iOS 프로젝트 한정)
 
 > 발동: CLAUDE.md `## Architecture`가 Swift/iOS 지정 + Plan에 SwiftUI/Concurrency/패턴 변환 포함 시 필수. 비Swift/iOS는 스킵.
-> 본문: `modules/swift-anti-pattern-preblock.md` 참조 (Level 3) — 3 원칙(P1 SwiftUI 결정 / P2 Concurrency isolation / P3 패턴 변환 보존) + 각 원칙 token + Few-shot.
+> 본문: `modules/stack-skill.md` § 언어 팩의 계획 전 점검 문서 (Level 3) — 3 원칙(P1 SwiftUI 결정 / P2 Concurrency isolation / P3 패턴 변환 보존) + 각 원칙 token + Few-shot.
 
 ### Gate 1.5: Swift Anti-Pattern Pre-block 통과
-- [ ] Swift/iOS 프로젝트 + SwiftUI/Concurrency/패턴 변환 plan? (해당 시 `modules/swift-anti-pattern-preblock.md` Read 후 진입)
+- [ ] Swift/iOS 프로젝트 + SwiftUI/Concurrency/패턴 변환 plan? (해당 시 계획 전 점검 문서 Read 후 진입)
 - [ ] P1 SwiftUI 결정 명시? (owner / availability / View 책임)
 - [ ] P2 Concurrency isolation 범위 결정? (scope / 병렬화 / continuation 정당화)
 - [ ] P3 패턴 변환 시 원본 동작 보존? (스레드 / defer-await / enum catch)
 - 1건 미해결 → ⛔ Phase 2 차단
 
-> 발동 시 행동: `modules/swift-anti-pattern-preblock.md` Read + `modules/plugin-refs.md` 역방향 트리거 섹션 강제 참조 + 3 원칙 점검표 통과 후 Phase 2 진입.
+> 발동 시 행동: 계획 전 점검 문서 Read + 플러그인 참조 문서의 역방향 트리거 절 강제 참조 + 3 원칙 점검표 통과 후 Phase 2 진입.
 
 ---
 

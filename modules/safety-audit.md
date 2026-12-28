@@ -1,7 +1,7 @@
 # Concurrency Safety Audit (검증 4-J)
 
 > fz-review Phase 5에서 참조. diff에 동시성 키워드가 **없어도** 실행하는 역방향 안전성 감사.
-> 트리거: `plugin-refs.md` "역방향 감지 트리거" Level 1 + Level 2 기반.
+> 트리거: `stack-skill.md` 언어 팩의 '역방향 감지 트리거' Level 1 + Level 2 기반.
 
 ## 절차
 
@@ -64,6 +64,6 @@
 
 | 모듈 | 용도 |
 |------|------|
-| plugin-refs.md "역방향 감지 트리거" | L1/L2 트리거 테이블 |
+| `modules/stack-skill.md` 언어 팩의 '역방향 감지 트리거' | L1/L2 트리거 테이블 |
 | review-quality.md Library Semantics | 싱글톤 가변 상태, deinit, 비동기 기본값 판정 기준 |
 | review-arch.md Library Semantics | 싱글톤 lifecycle, NWPathMonitor 콜백 스레드 |

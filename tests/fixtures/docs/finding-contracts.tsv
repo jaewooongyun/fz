@@ -19,7 +19,7 @@ F-516	modules/peer-review-tiers.md	has	파일이 없으면 review-report 에 `�
 F-516	modules/peer-review-tiers.md	has	상시 5 + 조건부 3 + 형제 대조 1
 F-516	modules/peer-review-gates.md	has	`evidence-convention.md` 의 행 전부(INCLUDE 이슈 유무와 무관 — F-516)
 F-516	modules/peer-review-gates.md	has	**4.9 `[관례 이탈]` 형제 대조**(F-516)도 든다
-F-520	skills/fz-peer-review/SKILL.md	has:replace	그 모듈 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값
+F-520	skills/fz-peer-review/SKILL.md	has:replace	플러그인 참조 문서의 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값
 F-520	skills/fz-peer-review/SKILL.md	lacks	(diff에 `@MainActor\|actor\|async` 감지 시)
 F-004	modules/review-checks.md	has	'이 형태 목록에서 0건' 이지 '위반 없음' 이 아니다
 F-428	docs/ab-endpoint-clock.md	has	## 정식 비교 절차 (`judge --formal`)
@@ -154,7 +154,7 @@ F-101	templates/check-catalog-review.md	has	| F-101 | 미이행을 결함으로 
 F-574	templates/check-catalog-review.md	has	| F-574 | severity 를 도달성으로 매길 때 — 배포 대상 전체(지원하는 최소 OS 부터 최신까지 · 지원 기기)에서 닿는가로 판정했는가
 F-574	agents/review-counter.md	has	| F-574 | 부동소수 → 정수 변환 앞에 유한성(무한 · NaN) · 범위 가드가 있는가
 F-574	gpt-skills/fz-reviewer/references/domain-ios.md	has	may be called several times in one pass with `.zero`, `.infinity` and `.unspecified` (`nil`) proposals
-F-134	modules/plugin-refs.md	has	| `withAnimation`, `.animation(`, `.transition(`, `Animatable`, `animatableData` | SwiftUI Expert | animation-basics, animation-transitions, animation-advanced |
+F-134	modules/domains/swift/plugin-refs.md	has	| `withAnimation`, `.animation(`, `.transition(`, `Animatable`, `animatableData` | SwiftUI Expert | animation-basics, animation-transitions, animation-advanced |
 F-038	modules/peer-review-gates.md	lacks	× 0.6
 F-038	modules/peer-review-gates.md	lacks	× 0.7
 F-577	skills/fz-plan/SKILL.md	has:replace	### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)
@@ -540,7 +540,7 @@ F-948	modules/workflow-contract.md	has	러너(run.sh)를 고치는 동안 그 �
 F-1042	scripts/run_runners.py	has	실행기는 대상 트리에 사본 · 표지 파일을 쓰지 않는다
 F-1016	modules/stack-skill.md	has	맞은 행의 `참조 항목` 을 모두 읽는다
 F-1016	modules/stack-skill.md	has	fz-plan 은 계획(`plan-final.md`) · fz-code 는 Step 산출물(`code/step-N.md`) · fz-review 는 리뷰 산출물(`review/self-review.md`)
-F-1016	modules/stack-skill.md	has	Swift 파일을 다루면 `스택 스킬` 이 `없음` 이어도 `modules/plugin-refs.md`
+F-1016	modules/stack-skill.md	has	Swift 파일을 다루면 `스택 스킬` 이 `없음` 이어도 플러그인 참조 문서
 F-1017	skills/fz-review/SKILL.md	has:replace	발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017)
 F-1017	skills/fz-review/SKILL.md	lacks	View 파일 패턴: *View.swift
 F-1018	skills/fz-review/SKILL.md	has	--review-artifact {WORK_DIR}/review/self-review.md` — exit 1 = 빠진 `검증 5` 절 · `## 스택 스킬 판정` 칸을 채우고 다시
@@ -682,8 +682,8 @@ F-1377	skills/fz-memory/SKILL.md	lacks	크기는 글자 수가 아니라 바이�
 F-1376	skills/fz-review/SKILL.md	lacks	§ 3 · § 4 를 읽어 직접 본다
 F-1376	skills/fz-review/SKILL.md	lacks	${CLAUDE_PROJECT_DIR}/memory/
 F-1376	skills/fz-review/SKILL.md	lacks	GPT CLI 직접 호출 (→ /fz-gpt)
-F-1379	modules/swift-anti-pattern-preblock.md	has:replace	6.4 보다 낮으면
-F-1379	modules/swift-anti-pattern-preblock.md	lacks	`defer` 안에 `await` 사용 불가 (컴파일 에러)
+F-1379	modules/domains/swift/anti-pattern-preblock.md	has:replace	6.4 보다 낮으면
+F-1379	modules/domains/swift/anti-pattern-preblock.md	lacks	`defer` 안에 `await` 사용 불가 (컴파일 에러)
 F-1376	modules/governance.md	lacks	8개 워크플로
 F-1376	modules/workflow-contract.md	lacks	소비자 10곳
 F-1376	modules/workflow-contract.md	lacks	SKILL.md 3곳

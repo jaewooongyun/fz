@@ -99,7 +99,7 @@ Transformation Spec이 있는 Step 완료 후:
    - Spec의 기술적 주장 중 [verified] 없는 항목 → 구현 전 검증 강제
    - 검증 방법: uncertainty-verification.md의 Cost Tiers 참조
 5. 불일치 → 마찰 보고 → 사용자 확인
-6. ⛔ 패턴 변환 감지 시 Swift Concurrency 플러그인 필수 참조 (`modules/plugin-refs.md` — actors, tasks). 자동 감지 트리거에만 의존 금지 [ablation: scope-min-v1]
+6. ⛔ 패턴 변환 감지 시 Swift Concurrency 플러그인 필수 참조 (`stack-skill.md` 언어 팩 — actors, tasks). 자동 감지 트리거에만 의존 금지 [ablation: scope-min-v1]
 ```
 
 ### fz-review (diff 검증 시 — 검증 4-K)

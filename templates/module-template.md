@@ -35,7 +35,7 @@ Modules are reusable knowledge resources loaded by Claude via Read tool only whe
 | `{domain}-registry.md` | intent-registry.md | Agent/capability registries |
 | `{domain}-guide.md` | memory-guide.md | Policies, rules, constraints |
 | `{function}.md` | mode-gate.md, pipelines.md | Functional modules, domain knowledge |
-| `{reference}-refs.md` | plugin-refs.md | Reference collections, lookup tables |
+| `{reference}-refs.md` | domains/<언어>/plugin-refs.md | Reference collections, lookup tables |
 
 ---
 

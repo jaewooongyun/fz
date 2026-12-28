@@ -38,7 +38,7 @@ CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + plan-final.md 에 다음
 **plan 검색 token**: `@State`, `@Observable`, `@StateObject`, `@ObservedObject`, `@Binding`, `@Bindable`, `body: some View`, `View 변경`, `SwiftUI/UIKit`, `UIKit/SwiftUI`
 
 **발동 시 행동**:
-- `modules/plugin-refs.md` "SwiftUI Expert" 섹션 적극 참조
+- `modules/domains/swift/plugin-refs.md` "SwiftUI Expert" 섹션 적극 참조
 - state ownership / iOS 16/17 분기 / Passive View 위반 사전 검증
 - 변환 작업이면 UIViewRepresentable / UIHostingController 경계 검증
 
@@ -51,7 +51,7 @@ CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + plan-final.md 에 다음
 **plan 검색 token**: `@MainActor`, `actor`, `Sendable`, `@Sendable`, `sending`, `async let`, `TaskGroup`, `AsyncStream`, `AsyncSequence`, `thread model`, `GCD.*Concurrency`, `DispatchQueue.*Actor`, `MainActor.assumeIsolated`, `nonisolated`(생명주기 콜백 맥락)
 
 **발동 시 행동**:
-- `modules/plugin-refs.md` "Swift Concurrency" 섹션 적극 참조
+- `modules/domains/swift/plugin-refs.md` "Swift Concurrency" 섹션 적극 참조
 - isolation scope 검증 (메서드 단위 vs 클래스 단위)
 - cancellation / 결과 합성 / Sendable 경계 검증
 - thread model 변경이면 원본 스레드 보장 추적 + Zero-Exception 적용
@@ -182,12 +182,15 @@ GOOD:
 # ⛔ grep 은 절대경로. 이 환경의 `grep`/`rg` 는 셸 함수일 수 있다.
 R="$(bash scripts/resolve-plugin-root.sh)" || { echo "UNRUN — 루트 해석 실패"; exit 2; }
 F="$R/skills/fz-code/SKILL.md"
-M="$R/modules/swift-pattern-detection.md"
+M="$R/modules/domains/swift/pattern-detection.md"
 test -f "$F" || { echo "UNRUN — $F 없음"; exit 2; }
 test -f "$M" || { echo "UNRUN — $M 없음"; exit 2; }
 # Phase 0.5 reference 존재
 /usr/bin/grep -q 'Phase 0\.5.*Swift Pattern Pre-detection' "$F" || { echo "FAIL: Phase 0.5 참조 없음"; exit 1; }
-/usr/bin/grep -q 'modules/swift-pattern-detection\.md' "$F"      || { echo "FAIL: 모듈 지목 없음"; exit 1; }
+# 울타리 안의 예시와 다른 절(앞의 모듈 표에도 같은 말이 있다)은 증거가 아니다
+unfenced() { /usr/bin/awk '/^ *(```|~~~)/{f=!f;next} !f' "$1"; }
+unfenced "$F" | /usr/bin/awk '/^##? /{on=/^## Phase 0\.5/} on' | /usr/bin/grep 'stack-skill\.md.*언어 팩의 구현 전 감지' >/dev/null || { echo "FAIL: 언어 팩 표 지목 없음"; exit 1; }
+unfenced "$R/modules/stack-skill.md" | /usr/bin/grep '^| 구현 전 감지 |.*modules/domains/swift/pattern-detection\.md' >/dev/null || { echo "FAIL: 표에 이 모듈이 없음"; exit 1; }
 /usr/bin/grep -q 'Gate 0\.5' "$F"                                || { echo "FAIL: Gate 0.5 없음"; exit 1; }
 # 본 모듈에 5 원칙 (D/E/F/G/H) + Few-shot 존재
 N=$(/usr/bin/grep -Ec '^### 원칙 [DEFGH]' "$M"); test "$N" -eq 5 || { echo "FAIL: 원칙 $N/5"; exit 1; }

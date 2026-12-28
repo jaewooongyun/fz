@@ -84,10 +84,10 @@ modules/scope-challenge.md	skills/fz-plan/SKILL.md	debt	모듈이 스킬의 절�
 modules/sprint-contract.md	modules/cross-validation.md	cite	출처로만 댄다 — 읽기 꼴로 바꾸면 모듈 순환이 되살아난다
 modules/stage-handoff.md	skills/fz/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/stage-handoff.md	skills/fz/references/details.md	debt	모듈이 스킬의 절을 가리킨다
-modules/swift-anti-pattern-preblock.md	guides/prompt-optimization.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/swift-anti-pattern-preblock.md	skills/fz-plan/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
-modules/swift-pattern-detection.md	guides/prompt-optimization.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/swift-pattern-detection.md	skills/fz-code/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
+modules/domains/swift/anti-pattern-preblock.md	guides/prompt-optimization.md	debt	모듈이 가이드의 규칙에 기댄다
+modules/domains/swift/anti-pattern-preblock.md	skills/fz-plan/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
+modules/domains/swift/pattern-detection.md	guides/prompt-optimization.md	debt	모듈이 가이드의 규칙에 기댄다
+modules/domains/swift/pattern-detection.md	skills/fz-code/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/system-reminders.md	guides/harness-engineering.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/uncertainty-verification.md	guides/harness-engineering.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/workflow-contract.md	guides/llm-references.md	debt	모듈이 가이드의 규칙에 기댄다

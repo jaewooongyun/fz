@@ -52,7 +52,7 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/plugin-refs.md | Swift 플러그인 참조 (SwiftUI/Concurrency) |
+| modules/stack-skill.md | 언어 팩 표 — 플러그인 참조 · 구현 전 감지 |
 | modules/uncertainty-verification.md | BEC fail-closed — [verified] 없는 주장 구현 전 검증 강제 |
 | modules/system-reminders.md | Instruction fade-out 대응 — 트리거 기반 리마인더 |
 
@@ -113,15 +113,15 @@ metadata:
 ## Phase 0.5: Swift Pattern Pre-detection (Swift/iOS 프로젝트 한정)
 
 > 발동: CLAUDE.md `## Architecture`가 Swift/iOS 지정 + **Phase 0.4에서 복원된 plan**에 D/E/F/G/H token 1건 이상 발견 시. 비Swift/iOS는 스킵.
-> (token 게이팅은 `swift-pattern-detection.md` Read라는 **비싼 스캔**만 제어한다. 경량 구조 검사는 Phase 0.4가 무조건 수행.)
-> 본문: `modules/swift-pattern-detection.md` 참조 (Level 3) — 5 원칙(D SwiftUI / E Concurrency / F 위험 패턴 / G 패턴 변환 / ⚠️H figma 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
+> (token 게이팅은 구현 전 감지 문서 Read라는 **비싼 스캔**만 제어한다. 경량 구조 검사는 Phase 0.4가 무조건 수행.)
+> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 5 원칙(D SwiftUI / E Concurrency / F 위험 패턴 / G 패턴 변환 / ⚠️H figma 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
 > ⛔ **visual oracle 승격 token**: plan 에 `제스처` · `gesture` · `UIViewRepresentable` · `hitTest` · `ZStack` 이 있으면 그 Step 은 visual oracle 이 **필수**다(구현 절차 2 의 □ 항목 · Gate 3) — 이 token 들은 D~H 어디에도 없어 UI Step 이 약한 게이트로 남았다 (F-230)
 > ⛔ **H 발동 token은 plan 어휘가 아니라 작업 성격**: figma 노드 조회 · UI 수치(spacing/padding/gap/size/radius/opacity) 작성·수정 · 색/폰트 토큰 지정 · 디자인 검수 대응 — plan에 명시가 없어도 이 작업을 하면 발동한다 (H만 단독 발동해도 모듈 Read).
 
 ### Gate 0.5: Swift Pattern Pre-detection 통과
 - [ ] Swift/iOS 프로젝트? (아니면 skip)
-- [ ] `modules/swift-pattern-detection.md` Read 완료? (D/E/F/G/H 원칙 5개 token 스캔)
-- [ ] 발견된 trigger 모두 plugin-refs.md 매칭 + 대응 명시?
+- [ ] 구현 전 감지 문서 Read 완료? (D/E/F/G/H 원칙 5개 token 스캔)
+- [ ] 발견된 trigger 모두 플러그인 참조 문서와 매칭 + 대응 명시?
 - [ ] F (위험 패턴) 발견 시 안전성 메커니즘이 step에 포함?
 - [ ] G (패턴 변환) 발견 시 원본 동작 보존이 step에 명시?
 - [ ] ⚠️ H (figma 대조) 발견 시 축 분류 후 방법 선택? *(candidate — 강제 X, 미충족은 기록만)*

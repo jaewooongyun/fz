@@ -68,7 +68,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 - 컴포넌트가 살아있는 동안 유지되는 상태를 영속 저장소에 중복 저장하고 있지 않은가? (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 · RIBs: Interactor 라이프사이클 기준)
 - A/B 테스트 등 외부 시스템(Firebase RC 등)이 관리하는 값을 앱 로컬에 캐싱하면 실험 왜곡
 - 판단 기준: "앱 재시작 후에도 이 값이 반드시 유지되어야 하는가?" — NO면 인메모리(Subject/State)로 충분
-- **싱글톤 스레드 접근성** (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우): `static let shared` + `internal` getter → 모듈 내 임의 스레드에서 읽기 가능. main confinement 쓰기가 있어도 읽기 보장 불가 → `@MainActor`/`actor` 전환이 근본 해결. plugin-refs.md 역방향 트리거 참조
+- **싱글톤 스레드 접근성** (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우): `static let shared` + `internal` getter → 모듈 내 임의 스레드에서 읽기 가능. main confinement 쓰기가 있어도 읽기 보장 불가 → `@MainActor`/`actor` 전환이 근본 해결. 언어 팩의 플러그인 참조 문서 역방향 트리거 참조
 
 ### 5. Consumer Integration Quality (모듈화/캡슐화 작업 시)
 

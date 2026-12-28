@@ -32,7 +32,7 @@
 | modules/governance.md | kill-switch |
 | modules/pipelines.md | 사전 정의 파이프라인 (트리거 · 체인 · 게이트) |
 | modules/memory-guide.md | L1 auto memory 관리 정책 + 태깅 규칙 |
-| modules/plugin-refs.md | SwiftUI + Concurrency 플러그인 참조 가이드 |
+| modules/stack-skill.md | 스택 스킬을 부르는 법 · 언어 팩 표(언어별 플러그인 참조) |
 | modules/intent-registry.md | Phase 1 이 읽는 트리거 소스 — 스킬·파이프라인 트리거 + 구어체 보강 + Confidence 판정 |
 | modules/lead-action-default.md | 행동 표(Trigger Matrix) · 신호어 (Phase 0 Step 2) |
 | modules/fz-pipeline-proposal.md | 파이프라인 시각화 + AskUserQuestion 형식 (Phase 4) |

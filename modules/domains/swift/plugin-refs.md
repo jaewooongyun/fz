@@ -36,7 +36,7 @@
 
 ## 스킬별 Swift 기준
 
-Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절은 이 모듈을 가리키는 한 줄만 둔다.
+Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절은 `modules/stack-skill.md` 를 가리키는 한 줄만 둔다.
 
 - **fz-plan** — Swift Concurrency(계획 시) 섹션. **iOS 16 minimum target 제약**: CLAUDE.md `## Plugins` 참조. 계획에 iOS 17+ API (`@Observable`, `@Bindable`, onChange new signature) 사용 명시 시 `#available` 가드 step 포함 의무. **availability 사전 결정**: SwiftUI State 설계 (iOS 16: `ObservableObject + @StateObject` / iOS 17+: `@Observable + @State`) → plan에 `#available` 분기 명시
 - **fz-code · fz-fix** — SwiftUI Expert(구현 · 수정 시) + Swift Concurrency(구현 · 수정 시) 섹션. SwiftUI View 작업 시 `swiftui-expert` 플러그인 패턴 참조. **최소 타겟 제약**: CLAUDE.md `## Plugins` 참조. 최소 타겟 이상 API 사용 시 availability 가드 필수. 자동 감지: 코드에 SwiftUI/Concurrency 패턴 발견 시 플러그인 적극 참조(트리거 목록: 아래 자동 감지 트리거). **역방향 트리거**: 아래 역방향 감지 트리거 — `@MainActor`/`actor` 등이 없어도 싱글톤+가변상태 감지 시 안전성 분석 활성화(fz-fix 는 수정 전 3 패턴 점검을 스킬 본문의 역방향 트리거 절에 둔다)
