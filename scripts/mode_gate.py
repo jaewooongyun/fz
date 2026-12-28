@@ -94,11 +94,14 @@ def paths_of(patch: str) -> list:
     return out
 
 
+SELFTEST_FILES = {f"scripts/{x}.py" for x in ("ab_ledger_selftest", "ab_ledger_selftest_output", "ab_ledger_selftest_r3", "fz_readers_selftest", "fz_wf_metrics_selftest")}   # 이 플러그인이 자체 시험을 따로 뺀 파일 — 이름꼴로 넓히면 남의 저장소의 `device_selftest.py`(제품)를 시험으로 읽는다
+
+
 def kind_of(path: str, rs) -> str:
     ext = os.path.splitext(path)[1].lower()
     if ext in DOC:
         return "code" if INSTRUCTION.search(path) or MANIFEST.search(path) else "doc"
-    if rs.TEST_PATH.search(path):
+    if rs.TEST_PATH.search(path) or path in SELFTEST_FILES:
         return "test"
     return "data" if ext in DATA else "code"
 
@@ -304,6 +307,9 @@ def self_test() -> int:
 
         case("본문만 바뀐 Swift → 1", 1, ("App/A.swift", ["    let x = 2"], ["    let x = 1"]))
         case("새 타입 → 2", 2, ("App/A.swift", ["struct Foo {", "}"], []), why="새 타입 1 — struct Foo")
+        case("자체 시험 파일은 시험이다", 0, ("scripts/fz_readers_selftest.py", ["class Probe:"], []), ("scripts/ab_ledger_selftest_r3.py", ["x = 1"], []), recheck=True)
+        for name in ("scripts/selftest_report.py", "src/device_selftest_runner.py", "src/device_selftest.py", "scripts/device_selftest.py", "scripts/fz_wf_metrics_selftest_r3.py"):
+            case(f"이름이 비슷한 제품 파일은 코드다 — {name}", 1, (name, ["x = 1"], []), recheck=True)
         case("새 private 타입 → 1", 1, ("App/A.swift", ["private struct Foo {", "}"], []))
         case("타입을 다른 파일로 옮김 → 1", 1, ("App/A.swift", ["final class Foo {"], []), ("App/B.swift", ["// moved"], ["final class Foo {"]))
         case("주석 속 선언 → 1", 1, ("App/A.swift", ["// struct Foo 를 만든다"], []))

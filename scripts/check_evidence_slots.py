@@ -90,7 +90,8 @@ Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직�
   `## 되돌리면 실패하는 시험` 표 `| 더한 줄 | 시험 | 본 결과 |` 에 덮는 행이 있어야 한다. 더한 줄 = `파일:줄` · `파일:줄-줄`(새 파일은 이름만) ·
   뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
   `실패하지 않음` · `실패 0` 은 실패가 아니다. 같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 묻지 않는다 — 조건 낱말(`not` · `if` · `return` · `!` · `>` 류 · 목록은 COND_WORD)을
-  뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
+  뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 파이썬 스크립트 안 자체 시험(`self_test` 함수 · 0열 `…CASES` · `…CELLS` 표 · `*_selftest.py`)에
+  더한 줄도 묻지 않는다. 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
   면제한다. 전체 시험 통과는 새 시험이 새 줄을 본다는 뜻이 아니다(F-1302). 같은 diff 로 측정 도구를 더한 파일마다, 그 파일을 적은 Step(없으면 아무
   Step)에 `메모리 검색:` 줄이 있는지도 본다(F-1242).
 계획 눈(`--plan-eye <verify-result.md>`): `- 계획 눈: …` 줄이 있어야 한다. 값의 문법은 눈 줄 모두 같다 — `GPT` · `새 Claude — 사유` · `[검증 불능 — 사유]`.
@@ -851,17 +852,43 @@ def only_shrunk(line: str, gone: list) -> bool:
     return not new
 
 
+# 파이썬 스크립트 안 자체 시험의 이름 — 닫힌 목록이다. `self_test_total`(남의 시험 수를 읽는 함수) · `_row_cells`(표를 읽는 함수)처럼 비슷한 이름의 제품 코드가 있어 넓히지 않는다
+SELF_TEST_FILE = re.compile(r"_selftest(?:_\w+)?\.py$")
+SELF_TEST_HEAD = re.compile(r"(?:async\s+)?def\s+_?self_?test(?:_cases|_cells)?\s*\(|(?:[A-Z]\w*_)?(?:CASES|CELLS)\s*[:=]")
+
+
+def self_test_lines(path: str, heads: list, new: dict) -> set:
+    """diff 의 새 쪽 줄 가운데 파이썬 자체 시험 안에 있는 줄 번호 — 시험을 지키는 시험은 묻지 않는다(F-1364).
+
+    자리는 hunk 머리에 git 이 적은 이름에서 시작해 0열 문장을 만날 때마다 바꾼다. 이름을 모르는 자리는 시험이 아니다(묻는 쪽이 안전하다).
+    ⛔ 알려진 한계: 여러 줄 문자열의 0열 글도 문장으로 읽는다 — 제품 함수의 문자열 안에 `def self_test(` 가 0열로 있으면 그 hunk 의 뒤 줄을 묻지 않는다."""
+    if not path.endswith(".py"):
+        return set()
+    if SELF_TEST_FILE.search(path):
+        return set(new)
+    out = set()
+    for start, size, name in (re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@ ?(.*)", h).groups() for h in heads):
+        inside = bool(SELF_TEST_HEAD.match(name))
+        for n in range(int(start), int(start) + int(size or 1)):
+            if re.match(r"[^\s#)\]}]", new.get(n, "")):
+                inside = bool(SELF_TEST_HEAD.match(new[n]))
+            if inside:
+                out.add(n)
+    return out
+
+
 def added_runs(diff_text: str) -> dict:
     """시험 · 문서 · 데이터 밖 추가 줄의 이어진 묶음 — {경로: ([(첫 줄, 끝 줄, 첫 코드 글, 묶음 전체 글)], 새 파일인가)}. 빈 줄 · 주석 · import · 닫는 괄호뿐인 묶음과
-    같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 뺀다."""
+    같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음, 파이썬 자체 시험 안의 줄(`self_test_lines`)은 뺀다."""
     rs, out = _risk_scan(), {}
     from diff_anchors import line_texts   # risk_scan 이 그 폴더를 sys.path 에 넣었다
-    fresh = {h["path"] for h in rs.added_lines_by_file(diff_text)[2] if h["text"][0].startswith("@@ -0,0 ")}
+    hunks = rs.added_lines_by_file(diff_text)[2]
+    fresh = {h["path"] for h in hunks if h["text"][0].startswith("@@ -0,0 ")}
     for path, t in line_texts(diff_text).items():
         if not t["added"] or mode_gate.kind_of(path, rs) != "code":
             continue
         runs = []
-        for n in sorted(t["added"]):
+        for n in sorted(t["added"] - self_test_lines(path, [h["text"][0] for h in hunks if h["path"] == path], t["new"])):
             ln = t["new"][n]
             if not (runs and runs[-1][1] == n - 1):
                 runs.append([n, n, "", ""])
@@ -1837,6 +1864,15 @@ def self_test() -> int:
                                                ("ok = n >-1", "ok = n"), ("ok = x is None", "ok = x"), ("ok = k in seen", "ok = k"),
                                                *((f"{w} go(a)", "go(a)") for w in "or if elif else guard while for case switch return raise throw throws try catch except finally break continue assert".split()))}
         case("revert-condition-removed-asked", set(got.values()) == {1}, got)
+        # F-1364 — 파이썬 자체 시험 안의 줄은 묻지 않는다. 이름이 비슷한 제품 함수 · 이름 모를 자리 · 시험 뒤에 새로 시작한 함수 · 다른 언어는 묻는다
+        def inside(head, *lines, path="src/a.py"):
+            open(sp, "w").write(f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -9,2 +9,{2 + len(lines)} @@ {head}\n     a = 1\n" + "".join(f"+{x}\n" for x in lines) + "     b = 2\n")
+            return int(re.search(r"더한 줄 묶음 (\d+)", rt(patch=sp)[1]).group(1))
+        x = "    go()"
+        got = [inside("def self_test() -> int:", x), inside("def _self_test_cases(t):", x), inside("CELLS = (", x), inside("SWEEP_CELLS: list = [", x), inside("def main():", "def selftest():", x), inside("def main():", x, path="src/a_selftest.py")]
+        case("revert-self-test-lines-exempt", got == [0] * 6, got)
+        got = [inside("", x), inside("def self_test_total(out):", x), inside("def _row_cells(r):", x), inside("def self_test():", x, "def go():", x), inside("def self_test():", x, "X = 1"), inside("def self_test() {", x, path="src/a.swift")]
+        case("revert-self-test-lookalikes-asked", got == [1] * 6, got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("되돌려도 실패하지 않음", "되돌려도 실패가 나지 않음", "실패가 보이지 않았다", "실패 수 0", "실패 안함", "실패를 재현하지 못함", "실패 0", "통과 9 · 실패: 0", "실패한 시험 없음", "0건 실패", "실패할 것으로 예상")}
         case("f1302-not-failed-is-not-proof", set(got.values()) == {VIOLATION}, got)
         got = {v: rt(*hd, *ok_, f"| HomeFeed.swift:33 | redrawOnce | {v} |")[0] for v in ("실패 1건", "실패 0.2초", "실패(0 != 1)", "되돌리니 실패: 0 != 1", "실패 0 ≠ 1", "실패하지 않던 시험이 실패", "10개 실패")}
