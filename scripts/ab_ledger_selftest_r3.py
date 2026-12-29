@@ -298,10 +298,11 @@ def register(reg, base):
             row, score = _mk("C1", "C", 2)
             row["gpt"]["launcher_unmeasured"] = launcher_unmeasured(open_calls, [])
             why = row_invalid(row, score, opts())
-            at = 1767225604   # 2026-01-01T00:00:04Z — 호출(1초)과 완료 알림(9초) 사이
-            ok = (len(open_calls) == 1 and launcher_unmeasured(open_calls, []) == 1 and launcher_unmeasured(open_calls, [at]) == 1
-                  and launcher_unmeasured(done_calls, [at]) == 0 and launcher_unmeasured(done_calls, []) == 1
-                  and launcher_unmeasured(done_calls, [at + 60, at + 61]) == 1   # 다른 때의 기록은 몇 건이어도 메우지 않는다
+            rec = lambda b, end=None, kind="independent-review": seen(t0 + datetime.timedelta(seconds=4 + b), kind, t0 + datetime.timedelta(seconds=4 + (b if end is None else end)))   # 0 = 호출(1초)과 완료 알림(9초) 사이
+            mine = [launcher_unmeasured(done_calls, [dict(rec(0), session=s)]) for s in ("L1", "L2")]   # 같은 run 의 다른 세션이 남긴 기록은 이 호출의 것이 아니다
+            ok = (mine == [0, 1] and len(open_calls) == 1 and launcher_unmeasured(open_calls, []) == 1 and launcher_unmeasured(open_calls, [rec(0)]) == 1
+                  and [launcher_unmeasured(done_calls, r) for r in ([rec(0)], [rec(0, kind=None)], [rec(0, kind="peer-independent-review")], [])] == [0, 0, 1, 1]   # 다른 때 · 완료 뒤에 끝난 것 · 다른 종류의 기록은 몇 건이어도 메우지 않는다
+                  and [launcher_unmeasured(done_calls, r) for r in ([rec(60), rec(61)], [rec(0, 60)], [rec(0, kind="independent-plan")])] == [1, 1, 1]
                   and any("런처 미측정 1건" in w for w in why))
             return ok, [str(open_calls), str(done_calls), str(why)]
         finally:
@@ -498,16 +499,14 @@ def register(reg, base):
     def r3_s14_launcher_calls_all_counted():
         # 2차 ISSUE-002 — 한 Bash 안 런처 호출을 모두 센다 · 감사가 하나뿐이면 미측정 1
         from ab_ledger_transcript import _launcher_calls
-        t0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
         cmd = ("bash /p/scripts/gpt-call.sh independent-review --diff /r/d.patch --out-dir /r/a; "
                "bash /p/scripts/gpt-call.sh independent-review --diff /missing.patch --out-dir /r/b || true")
-        calls = _launcher_calls([{"id": "u1", "ts": t0, "input": {"command": cmd}}], {},
-                                {"u1": {"ts": t0 + datetime.timedelta(seconds=9)}})
+        calls = _launcher_calls([{"id": "u1", "ts": t0, "input": {"command": cmd}}], {}, {"u1": {"ts": t0 + datetime.timedelta(seconds=9)}})
         # 실행되지 않은 언급(검색 인자 · 주석 · 다른 명령의 인자)은 호출이 아니다 — 세면 감사 없는 호출로 정상 run 이 무효가 된다(r3 8.5 2차)
         talk = ['rg -n "gpt-call.sh independent-plan" skills/fz-plan/SKILL.md', "# gpt-call.sh independent-review\nls",
                 "echo bash gpt-call.sh independent-plan"]
         quiet = [len(_launcher_calls([{"id": "u2", "ts": t0, "input": {"command": c}}], {}, {})) for c in talk]
-        return len(calls) == 2 and launcher_unmeasured(calls, [t0.timestamp()]) == 1 and quiet == [0, 0, 0], [str(calls), str(quiet)]
+        return len(calls) == 2 and launcher_unmeasured(calls, [seen(t0)]) == 1 and quiet == [0, 0, 0], [str(calls), str(quiet)]
 
     @reg
     def r3_s14_journal_ids_one_to_one():
@@ -647,6 +646,7 @@ def register(reg, base):
     # ── S14 구조 전환(r3 확인 라운드 지적 001~006 · 결함 주입 tests/ab/faults.py 가 찾은 읽는 곳 다섯) ─────────────────────
     #    셀마다 지적의 반례 입력 그대로 · 깨끗한 짝은 그대로 통과. 전수는 결함 주입 러너가 잰다(이 셀들은 읽는 곳마다 대표 한 꼴)
     t0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    seen = lambda b, kind="independent-review", end=None, session=None: {"kind": kind, "session": session, "begin": b.timestamp(), "at": (end or b).timestamp()}   # noqa: E731 — 런처 호출 기록 한 건
 
     @reg
     def r3_s14_r3_001_current_instrument_only():
@@ -756,7 +756,7 @@ def register(reg, base):
                              for i, c in enumerate(("bash scripts/gpt-call.sh verify --help", "bash scripts/gpt-call.sh verify --out x"))])
             read = [os.path.basename(g["out"] or "") for g in parse_transcript(p)["gpt"]]
         got = ([len(x) for x in calls], n, launcher_unmeasured(calls[0], []), read)
-        return got == ([0, 0, 1, 1], [0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1], 0, ["x"]) and calls[3][0]["mode"] == "review", [str(got)]
+        return got == ([0, 0, 1, 1], [0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1], 0, ["x"]) and (calls[3][0]["mode"], calls[3][0]["kind"]) == ("review", "peer-independent-review"), [str(got)]
 
     @reg
     def r3_s14_launcher_wrapped_forms():
@@ -769,7 +769,7 @@ def register(reg, base):
         calls = [_launcher_calls([{"id": "u", "ts": t0, "input": {"command": c}}], {}, {"u": {"ts": t0}}) for c in cmds]
         got = [[(x["mode"], bool(x.get("unsure"))) for x in cs] for cs in calls]
         want = [[("review", False)], [("plan", False)], [("review", False)], [(None, True)]]
-        return got == want and launcher_unmeasured(calls[3], [t0.timestamp()]) == 1, [str(got)]
+        return got == want and launcher_unmeasured(calls[3], [seen(t0)]) == 1, [str(got)]
 
     @reg
     def r3_s14_uuid_chain_gap():
@@ -892,7 +892,7 @@ def register(reg, base):
         cmd = "gpt-call.sh independent-plan; f() { gpt-call.sh independent-review; }; f"
         calls = _launcher_calls([{"id": "u", "ts": t0, "input": {"command": cmd}}], {}, {"u": {"ts": t0}})
         got = [(x["mode"], bool(x.get("unsure"))) for x in calls]
-        return got == [("plan", False), (None, True)] and launcher_unmeasured(calls, [t0.timestamp()]) == 1, [str(got)]
+        return got == [("plan", False), (None, True)] and launcher_unmeasured(calls, [seen(t0, "independent-plan")]) == 1, [str(got)]
 
     def gpt_scan(td, calls, spawn_audit=0, doc=None):
         from ab_ledger_gpt import gpt_source_problems, scan_gpt_rollouts

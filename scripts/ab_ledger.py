@@ -82,13 +82,13 @@ from ab_ledger_base import (AXES6, AXES_ALLOWED, DEFAULT_EFFORT, DEFAULT_MODEL, 
     LINE_TOL, MTIME_TOL_S, PASS, PHASES, SCHEMA, SEVERITIES, SOURCE_KINDS, STATE_SCHEMA, UNRUN, WALL_XCHECK_PCT, instrument_sha,
     iso, iter_jsonl, norm_model, read_json, secs, sha_obj, sha_text)
 from ab_ledger_transcript import (ARGV_BIND_RE, ARGV_DIRECT_RE, ASSIGN_RE, BASE_DIR_RE, CD_RE, CPMV_RE, FOR_RE, FSTR_WRITE_RE,
-    GPT_CALL_RE, GPT_OUT_RE, HEREDOC_RE, INLINE_PY_RE, LAUNCHER_RE, NOTIF_RE, PHASE2_RE, PY_ARGV_RE, PY_EXE_RE, PY_SCRIPT_RE,
+    GPT_CALL_RE, HEREDOC_RE, INLINE_PY_RE, LAUNCHER_RE, NOTIF_RE, PHASE2_RE, PY_ARGV_RE, PY_EXE_RE, PY_SCRIPT_RE,
     REAL_HOME_SKILL_RE, REDIRECT_RE, RENDER_OUTPUTS, VAR_RE, WRITE_HINT_RE, WRITE_TOOLS, _argv_writes,
-    _argv_written, _bash_writes, _call_segment, _cd_bases, _cmd_views, _exec_of, _expand_vars, _follow_moves,
-    _fstring_argv_targets, _heredoc_scripts, _launcher_calls, _launcher_ok, _load_return, _merge_summaries, _mv_pairs,
+    _argv_written, _bash_writes, _cd_bases, _cmd_views, _exec_of, _expand_vars, _follow_moves,
+    _fstring_argv_targets, _heredoc_scripts, _launcher_calls, _load_return, _merge_summaries, _mv_pairs,
     _plan_phase2, _redirect_targets, _render_outputs, _resolve_vars, _resolved_output, _same_path, _script_argv_writes,
     _sed_inplace_files, _segments, _shell_heredoc_bodies, _shell_part, _strings, _tag, _var_written, _writes_path,
-    gpt_home_sessions, parse_transcript, queued_followups, token_usage)
+    gpt_calls, gpt_home_sessions, parse_transcript, queued_followups, token_usage)
 from ab_ledger_collect import (ALLOWED_PLUGIN_WRITES, ANSI_RE, CANON_PATTERN, CANON_WATCH, COLLECT_SPEC, COLLECT_SPEC_VERSION,
     REQUIRED_STAGES, REQUIRED_WATCH, SKILL_SCRIPTS, STAGES_BY_SCRIPT, _clock_time, _endpoint_clock_evidence, _evidence_dir,
     _ledger_lock, _state_key, append, append_collect, append_many, apply_endpoint_clock, build_row, collect_spec_args,

@@ -233,17 +233,13 @@ def args_for(r, tag="replay", drop_heredoc=False):
 
 
 def extra_calls(m, path):
-    """transcript 의 Bash 명령마다 (GPT 호출 수 − 1) 합 — 대상 트리의 호출 판정(_cmd_views · GPT_CALL_RE)으로 센다."""
+    """transcript 의 Bash 명령마다 (GPT 호출 수 − 1) 합 — 대상 트리의 호출 판정(gpt_calls)으로 센다."""
     n = 0
     evs, _ = m.iter_jsonl(path)
     for ev in evs:
         for b in ((ev.get("message") or {}).get("content") or []) if ev.get("type") == "assistant" else []:
             if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash":
-                for v in m._cmd_views(str((b.get("input") or {}).get("command") or "")):
-                    k = len(m.GPT_CALL_RE.findall(m._shell_part(v)))
-                    if k:
-                        n += k - 1
-                        break
+                n += max(0, len(m.gpt_calls(str((b.get("input") or {}).get("command") or ""))) - 1)
     return n
 
 

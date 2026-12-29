@@ -41,7 +41,7 @@ exit: 0 = 전부 실행(결과는 rc 파일이 말한다) · 2 = 인자 오류(�
   읽기   실제로 돈 지 24시간 안 · `FZ_HEALTH_FRESH` · `FZ_RUNNER_FRESH` 없음 · `--once` 는 결과 폴더를 받은 게이트이고 기록 소요가 한도 안일 때
          두 변수는 읽기만 끈다 — 방금 실제로 돈 통과는 그대로 적는다. 앞의 것은 전체 통과 기록까지 끄고(health_select.py), 뒤의 것은 여기만 끈다
   알림   묶음은 meta 의 `reused=1`, `--once` 는 `REUSED runner=<경로> ran_at=<시각>` 한 줄 — 판정기가 `FZ_RUNNER_NOTICE` 로 파일을 대면 거기에만 적고(적지 못해도 출력에 내지 않는다), 사람이 부르면 stderr 에 낸다
-  기록을 읽고 쓰는 데 실패하면 없는 것으로 보고 돈다 — 러너의 판정은 바뀌지 않는다. `--once` 는 읽을 기록이 있을 때만 준비에 게이트 시간 한도의 1/4 까지, 적기에 남은 시간만 쓰고
+  기록을 읽고 쓰는 데 실패하면 없는 것으로 보고 돈다 — 러너의 판정은 바뀌지 않는다. `--once` 는 기록을 찾고 견주는 데 게이트 시간 한도의 1/4 까지, 적기에 남은 시간만 쓰고
   넘기면 버린다(`within`) — 지문 · 환경 · 쓰기 가운데 무엇이 느려도 게이트가 시간을 잃지 않는다
   남는 틈  러너가 읽는 홈 폴더 설정 · 시스템 도구의 판 · git 이 무시하는 파일 · 저장소의 가지 이름과 태그와 원격 참조와 설정은 열쇠에 없다.
          git 이 같다고 하는데 본문만 다른 파일(clean 필터)은 크기까지 같으면 보지 못한다. 묶음은 도는 동안 고쳤다가 끝나기 전에 되돌린 파일도
@@ -64,6 +64,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest import mock
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -140,11 +141,36 @@ def child_env(target: bool):
     return {k: v for k, v in os.environ.items() if k not in CALLER_ENV} if target else None
 
 
+def _root(path: str):
+    """이 폴더를 품은 저장소의 실경로 — 없으면 None. git 을 부르지 않는다."""
+    path = os.path.realpath(path)
+    while not os.path.exists(os.path.join(path, ".git")):
+        path, below = os.path.dirname(path), path
+        if path == below:
+            return None
+    return path
+
+
+def _listed(top: str, *rels) -> bool:
+    """색인이 이 경로를 모두 추적하는가 — git 을 부르지 않고 색인 파일의 `이름 길이 2바이트 · 이름 · NUL` 을 찾는다. 읽지 못하는 꼴(경로를 줄여 적는 판 4 등)은 거짓이다.
+    환경이 git 의 색인이나 저장소를 바꿔 놓았으면(커밋 훅 등) 여기서 읽는 색인이 git 이 쓰는 것이 아니므로 역시 거짓이다."""
+    if any(os.environ.get(k) for k in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE")):
+        return False
+    home = os.path.join(top, ".git")
+    if os.path.isfile(home):   # 작업 트리 · 서브모듈
+        home = os.path.join(top, os.fsdecode(_bytes(home) or b"").partition("gitdir:")[2].strip())
+    raw = _bytes(os.path.join(home, "index")) or b""
+    names = [os.fsencode(x) for x in rels]
+    return raw[4:8] in (b"\0\0\0\2", b"\0\0\0\3") and all(len(n) < 0xFFF and len(n).to_bytes(2, "big") + n + b"\0" in raw for n in names)
+
+
 def looks_target(runner: str, cwd: str) -> bool:
-    """대상처럼 보이는가 — git 을 부르지 않고 경로로만 본다. `--once` 는 이것으로 러너에게 줄 환경을 정해 바로 띄우고, 적을 때 `targets` 로 확인한다."""
-    p, impl = _abs(runner, cwd), os.environ.get("FZ_IMPL_ROOT")
-    top = next((p[:m.start()] for m in re.finditer(r"(?<=/)tests/", p) if TARGET_RE.fullmatch(p, m.start()) and os.path.exists(os.path.join(p[:m.start()], ".git"))), None)
-    return top is not None and (not impl or os.path.realpath(impl) == os.path.realpath(top))   # 다른 트리를 재라는 게이트는 그 값을 받아야 한다
+    """`targets` 와 같은 조건을 git 없이 본다 — `--once` 는 이것으로 러너에게 줄 환경을 정해 바로 띄우고, 적을 때 `targets` 로 확인한다. 대상이 아닌데 맞다고 하면
+    러너가 부르는 쪽의 `FZ_IMPL_ROOT` · `FZ_WORK_DIR` 를 잃어 다른 트리를 잰다."""
+    p, impl, top = _abs(runner, cwd), os.environ.get("FZ_IMPL_ROOT"), _root(cwd)
+    rel = next((p[m.start():] for m in re.finditer(r"(?<=/)tests/", p) if TARGET_RE.fullmatch(p, m.start()) and os.path.realpath(p[:m.start()]) == top), None)
+    return (rel is not None and (not impl or os.path.realpath(impl) == top)   # 다른 트리를 재라는 게이트는 그 값을 받아야 한다
+            and _listed(top, rel, os.path.relpath(os.path.realpath(p), top)) and not HARNESS_SCOPE.search((_bytes(p) or b"").decode("utf-8", "replace")))
 
 
 def snapshot(cwd: str, since=None):
@@ -183,9 +209,10 @@ def _mark(runner: str, cwd: str) -> str:
 
 
 def _recorded(runner: str, cwd: str, *dirs) -> bool:
+    mark = _mark(runner, cwd)
     for d in dirs:
         with contextlib.suppress(OSError):
-            if any(x.startswith(_mark(runner, cwd)) for x in os.listdir(d)):
+            if any(x.startswith(mark) for x in os.listdir(d)):
                 return True
     return False
 
@@ -337,14 +364,16 @@ def run_once(runner: str, args: list) -> int:
         return key and os.path.join(cache, key + ".json"), Passes(rel, cwd, state) if rel else None
 
     def look():
-        """다시 쓸 결과 — (이 실행의 것, 하루 기록)."""
+        """다시 쓸 결과 — (이 실행의 것, 하루 기록). 이 러너의 기록이 하나도 없으면 지문을 재지 않는다."""
+        if not _recorded(runner, cwd, cache, *([pass_dir()] if target and not fresh else [])):
+            return None
         rec, passes = places(snapshot(cwd))
         got = rec and _load(rec, limit)
         return got, None if got or not passes else (passes.get(runner, limit), passes.rel[runner])
     if not (cache and os.path.isdir(cache)):   # 나눌 곳이 없다 — 기록이 없던 때와 똑같이 돈다
         return subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL).returncode
     fresh = any(os.environ.get(k) for k in FRESH_ENV)
-    got, day = (within(limit / 4, look) if _recorded(runner, cwd, cache, *([pass_dir()] if target and not fresh else [])) else None) or (None, None)
+    got, day = within(limit / 4, look) or (None, None)
     old, name = day or (None, None)
     if old:
         line, note = f"runner={name} ran_at={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(old['at']))}", os.environ.get(RUNNER_NOTICE_ENV)
@@ -689,6 +718,28 @@ def self_test() -> int:
         case("f1101-batch-reads-gate-record", a[:3] == (["ok"], 0, "out ok none\n") and ran("ok")[0] == [], a)
         got = [gate("tests/ok/run.sh", FZ_IMPL_ROOT=pd, **e)[:3] for e in ({}, {}, {"FZ_RUNNER_CACHE": ""})]   # 다른 트리를 재라는 게이트 — 그 값을 받고 늘 돈다
         case("f1101-other-tree-gate-gets-impl-root", got == [(["ok"], 0, f"out ok {pd}\n")] * 3, got)
+        # 기록 대상이 아닌 러너는 부르는 쪽의 환경을 그대로 받는다 — 추적하지 않는 것 · 이름 끝만 같은 추적 파일이 있는 것 · 하네스 러너 · 다른 체크아웃의 러너
+        other = os.path.join(pd, "other")
+        subprocess.run(["git", "clone", "-q", repo, other], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        for k in ("side/tests/new", "tests/new"):
+            os.makedirs(os.path.join(repo, k))
+            shutil.copy(os.path.join(repo, "tests", "ok", "run.sh"), os.path.join(repo, k, "run.sh"))
+        subprocess.run(git + ["add", "side"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        got = [gate(x, FZ_IMPL_ROOT=y)[2].split()[-1] for x, y in (("tests/new/run.sh", repo), ("tests/meta/run.sh", repo), (os.path.join(other, "tests/ok/run.sh"), other), ("tests/ok/run.sh", repo))]
+        subprocess.run(git + ["rm", "-rqf", "--cached", "side"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        for k in ("side", "tests/new"):
+            shutil.rmtree(os.path.join(repo, k))
+        case("f1101-ineligible-runner-keeps-caller-env", got == [repo, repo, other, "none"], got)
+        tree = os.path.join(pd, "tree")   # 딸린 작업 트리 — 색인이 저장소의 .git 안에 있다
+        subprocess.run(git + ["worktree", "add", "-q", "--detach", tree], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        got = [looks_target("tests/ok/run.sh", x) for x in (repo, tree, pd)]
+        subprocess.run(git + ["update-index", "--index-version", "4"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        got.append(looks_target("tests/ok/run.sh", repo))
+        subprocess.run(git + ["update-index", "--index-version", "2"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": os.path.join(pd, "other.index")}):   # git 이 쓰는 색인이 .git/index 가 아니다
+            got.append(looks_target("tests/ok/run.sh", repo))
+        subprocess.run(git + ["worktree", "remove", "--force", tree], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        case("f1101-tracked-read-from-the-index-file", got == [True, True, False, False, False], got)
         far = os.path.join(pd, "far", "tests", "ok")   # `링크/..` 는 링크가 가리킨 곳의 윗폴더다 — 글자로 접으면 저장소의 같은 이름 러너를 돌린다
         os.makedirs(far)
         open(os.path.join(far, "run.sh"), "w").write(f'#!/bin/bash\necho far >> "{cnt}"\n')
@@ -714,7 +765,11 @@ def self_test() -> int:
             a = gate(f"tests/{runner}/run.sh", FZ_GATE_TIMEOUT="6", FZ_RUNNER_FRESH="1", PATH=shim + os.pathsep + os.environ["PATH"])
             took.append((a[0], a[1], time.monotonic() - t0))
             os.remove(os.path.join(pd, f"slow-{k}"))
-        case("f1101-slow-bookkeeping-costs-no-gate-time", [x[:2] for x in took] == [(["ok"], 0), (["drag"], 0)] and max(x[2] for x in took) < 15, took)
+        t0 = time.monotonic()   # 기록 폴더를 훑는 것이 느린 장면
+        r = subprocess.run([sys.executable, "-B", "-c", f"import sys, time; sys.path.insert(0, {os.path.dirname(me)!r}); import run_runners as r; r._recorded = lambda *a: time.sleep(25); sys.exit(r.run_once('tests/ok/run.sh', []))"],
+                           cwd=repo, env={**clean, "FZ_RUN_STATE": state, "FZ_RUNNER_CACHE": tempfile.mkdtemp(dir=pd), "FZ_GATE_TIMEOUT": "6"}, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        took.append((["ok"] * (r.stdout == "out ok none\n"), r.returncode, time.monotonic() - t0))
+        case("f1101-slow-bookkeeping-costs-no-gate-time", [x[:2] for x in took] == [(["ok"], 0), (["drag"], 0), (["ok"], 0)] and max(x[2] for x in took) < 15, took)
         # 지문은 훑는 도중에도 기한을 본다 — 폴더 하나를 연 순간 기한이 지난 장면
         import tree_key as judge
         real, seen, new = (os.scandir, judge.time), [], os.path.join(repo, "new", "in", "side")

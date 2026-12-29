@@ -18,9 +18,9 @@ import tempfile
 
 import fz_wf_metrics as wfm   # noqa: E402 — 형제 모듈(Workflow 폴더 집계)
 from ab_ledger_base import (AXES6, DEFAULT_EFFORT, DEFAULT_MODEL, FAIL, PASS, STATE_SCHEMA, UNRUN, instrument_sha, iso)
-from ab_ledger_transcript import (CPMV_RE, GPT_CALL_RE, PHASE2_RE, REAL_HOME_SKILL_RE, _bash_writes, _call_segment, _cd_bases,
+from ab_ledger_transcript import (CPMV_RE, PHASE2_RE, REAL_HOME_SKILL_RE, _bash_writes, _cd_bases,
     _cmd_views, _exec_of, _follow_moves, _launcher_calls, _launcher_ok, _merge_summaries, _mv_pairs, _plan_phase2,
-    _redirect_targets, _resolve_vars, _segments, _shell_part, _writes_path, gpt_home_sessions, parse_transcript, queued_followups)
+    _redirect_targets, _resolve_vars, _segments, _shell_part, _writes_path, gpt_calls, gpt_home_sessions, parse_transcript, queued_followups)
 from ab_ledger_collect import (CANON_PATTERN, CANON_WATCH, _clock_time, append, append_many, expected_stages_completed,
     launcher_audits, read_endpoint_clock, required_stages, sleep_count, source_scope, source_scope_lines, state_hash, state_info,
     wf_summary)
@@ -350,16 +350,13 @@ def self_test(case=None):
     def gpt_call_via_variable_and_continuation():
         c1 = 'R=/r; X="/p/scripts/gpt-exec.sh"; ( "$X" exec --cd "$R" --out $R/v.json --prompt-file p --schema /p/schemas/gpt_review_schema.json ) > l 2>&1'
         c2 = '( "/p/scripts/gpt-exec.sh" exec --cd "$R" --out "$W/v.json" --prompt-file p \\\n    --effort high --schema /p/schemas/gpt_review_schema.json )'
-        found1 = any(GPT_CALL_RE.search(_shell_part(v)) for v in _cmd_views(c1))
-        ph1 = any(PHASE2_RE.search(_shell_part(v)) for v in _cmd_views(c1))
-        ph2 = any(PHASE2_RE.search(_shell_part(v)) for v in _cmd_views(c2))
-        neg = any(GPT_CALL_RE.search(_shell_part(v)) for v in _cmd_views('X="/p/scripts/gpt-exec.sh"; sed -n 1,5p "$X"'))
-        # 정문 형태 — kind 호출은 GPT 호출 · 독립 kind 는 런처라 여기서 세지 않는다 · 읽기는 호출이 아니다
-        g1 = [m.group(0).split()[-1] for v in _cmd_views('"/p/scripts/gpt-call.sh" verify --cd "$R" --out o --prompt-file p; bash /p/scripts/gpt-call.sh check --cd "$R" --out c')
-              for m in GPT_CALL_RE.finditer(_shell_part(v))]
-        g_ind = any(GPT_CALL_RE.search(_shell_part(v)) for v in _cmd_views('"/p/scripts/gpt-call.sh" independent-review --diff d --arm a --run-id r --out-dir o'))
-        g_read = any(GPT_CALL_RE.search(_shell_part(v)) for v in _cmd_views('sed -n 1,5p /p/scripts/gpt-call.sh'))
-        return (found1 and ph1 and ph2 and not neg and g1[:2] == ["verify", "check"] and not g_ind and not g_read), [found1, ph1, ph2, neg, g1, g_ind, g_read]
+        got = [[(x["out"], x["effort"], x["eye"]) for x in gpt_calls(c)] for c in (
+            c1, c2, 'X="/p/scripts/gpt-exec.sh"; sed -n 1,5p "$X"',
+            # 정문 형태 — kind 호출은 GPT 호출 · 독립 kind 는 런처라 여기서 세지 않는다 · 읽기는 호출이 아니다
+            '"/p/scripts/gpt-call.sh" verify --cd "$R" --out o --prompt-file p; bash /p/scripts/gpt-call.sh check --cd "$R" --out c',
+            '"/p/scripts/gpt-call.sh" independent-review --diff d --arm a --run-id r --out-dir o', "sed -n 1,5p /p/scripts/gpt-call.sh")]
+        both = ["fz-plan", "fz-review"]
+        return got == [[("/r/v.json", False, both)], [("$W/v.json", True, both)], [], [("o", False, both), ("c", False, [])], [], []], [got]
 
     @reg
     def script_internal_output_path():
@@ -508,7 +505,7 @@ def self_test(case=None):
         w = _bash_writes(cmd, "/r/W/plan/plan-final.md", "/r", scripts)
         r = _bash_writes(cmd, "/r/W/plan/v3.md", "/r", scripts)
         data = _bash_writes("cat > /r/n.txt <<'EOF'\npython3 /r/W/plan/mk.py a /r/W/plan/plan-final.md\nEOF", "/r/W/plan/plan-final.md", "/r", scripts)
-        g = any(GPT_CALL_RE.search(_shell_part(v)) for v in _cmd_views("bash <<'X'\n/p/scripts/gpt-exec.sh exec --out o --prompt-file p\nX"))
+        g = [x["out"] for x in gpt_calls("bash <<'X'\n/p/scripts/gpt-exec.sh exec --out o --prompt-file p\nX")] == ["o"]
         return (w and not r and not data and g), [w, r, data, g]
 
     @reg
@@ -596,23 +593,6 @@ def self_test(case=None):
         bad_rc, b = _judge(base() + [lrow("C1", 2, 0), lrow("C2", 4, 1)], require=["SC-7"])
         return ((ok_rc, bad_rc) == (PASS, FAIL) and any("직접 0 + 런처 1" in x for x in a)
                 and any("C1" in x and "직접 0 + 런처 0" in x for x in b)), a + b
-
-    @reg
-    def launcher_audit_ok():
-        # ⛔ 성공은 감사 exit 0 뿐 — 실패 코드 · 깨진 JSON · 객체가 아닌 JSON · 없는 파일은 성공이 아니다
-        td = tempfile.mkdtemp(prefix="abl-")
-        try:
-            got = []
-            for name, body in [("a", '{"exit": 0, "note": "ok"}'), ("b", '{"exit": 15, "note": "격리 미적용"}'),
-                               ("c", '{"exit": 0'), ("d", "[0]"), ("e", '{"exit": false}')]:
-                pth = os.path.join(td, name + ".audit.json")
-                with open(pth, "w", encoding="utf-8") as fh:
-                    fh.write(body)
-                got.append(_launcher_ok(pth))
-            got.append(_launcher_ok(os.path.join(td, "none.audit.json")))
-            return got == [True] + [False] * 5, got
-        finally:
-            shutil.rmtree(td, ignore_errors=True)
 
     @reg
     def input_hash_mismatch_invalid():
@@ -1191,20 +1171,24 @@ def self_test(case=None):
                "FZ_PLUGIN_ROOT=$P bash \"$P/scripts/gpt-exec.sh\" exec --cd . --out o.md --prompt-file p",
                "timeout 600 $P/scripts/gpt-exec.sh exec --cd . --out o.md --prompt-file p"]
         neg = ["sed -n 1,60p $P/scripts/gpt-exec.sh | grep usage", "rg 'gpt-exec.sh exec' modules"]
-        heads = [bool(GPT_CALL_RE.search(_shell_part(c))) for c in pos + neg]
-        two = ("\"$P/scripts/gpt-exec.sh\" exec --cd . --out a.md --prompt-file p\n"
-               "\"$P/scripts/gpt-exec.sh\" exec --cd . --out b.md --prompt-file q --effort high")
-        seg = _call_segment(two, GPT_CALL_RE.search(two))
-        tight = "$P/scripts/gpt-exec.sh exec --cd . --out a.md; echo --effort high"
-        seg2 = _call_segment(tight, GPT_CALL_RE.search(tight))
-        quoted = '$P/scripts/gpt-exec.sh exec --cd "a;b && c" --out o.md > "$W/l;og" 2>&1 --effort high; echo x'
-        seg3 = _call_segment(quoted, GPT_CALL_RE.search(quoted))
-        cont = "$P/scripts/gpt-exec.sh exec --cd . \\\n  --out c.md --effort xhigh\necho --effort low"
-        seg4 = _call_segment(cont, GPT_CALL_RE.search(cont))
-        ok = heads == [True] * len(pos) + [False] * len(neg) and "--effort" not in seg and "a.md" in seg and "b.md" not in seg \
-            and "--effort" not in seg2 and "a.md" in seg2 and "--effort high" in seg3 and "echo" not in seg3 \
-            and "--effort xhigh" in seg4 and "low" not in seg4
-        return ok, [str(heads), seg, seg2, seg3, seg4]
+        heads = [len(gpt_calls(c)) for c in pos + neg]
+        # 인자는 그 호출의 것만 — 뒤 명령의 --effort 는 앞 호출 것이 아니다 · 로그로 돌린 자리는 호출이나 그것을 감싼 괄호의 리다이렉트다
+        read = {"\"$P/scripts/gpt-exec.sh\" exec --cd . --out a.md --prompt-file p\n\"$P/scripts/gpt-exec.sh\" exec --cd . --out b.md --effort high":
+                [("a.md", False, []), ("b.md", True, [])],
+                "$P/scripts/gpt-exec.sh exec --cd . --out a.md; echo --effort high": [("a.md", False, [])],
+                '$P/scripts/gpt-exec.sh exec --cd "a;b && c" --out o.md > "$W/l;og" 2>&1 --effort high; echo x': [("o.md", True, ["$W/l;og"])],
+                "$P/scripts/gpt-exec.sh exec --cd . \\\n  --out c.md --effort=xhigh\necho --effort low": [("c.md", True, [])],
+                "( bash $P/scripts/gpt-call.sh review --out r.md ) >> l.log 2>&1 && echo ok > done": [("r.md", False, ["l.log"])],
+                "{ bash $P/scripts/gpt-call.sh review --out r.md; } > l.log": [("r.md", False, ["l.log"])],
+                "bash $P/scripts/gpt-call.sh review --out r.md; >> old.log": [("r.md", False, [])],
+                "{ bash $P/scripts/gpt-call.sh verify --out v >/dev/null; } >> old.log": [("v", False, ["/dev/null"])],
+                "{ { bash $P/scripts/gpt-call.sh verify --out v; } 2> in.log; } > out.log 2>&1": [("v", False, ["out.log", "in.log"])],
+                "time -p { bash $P/scripts/gpt-call.sh verify --out v; } &> g.log": [("v", False, ["g.log"])],
+                "time { bash $P/scripts/gpt-call.sh review --out r.md; echo } done; } >> l.log": [("r.md", False, ["l.log"])],
+                "if true; then bash $P/scripts/gpt-call.sh review --out r.md; bash $P/scripts/gpt-call.sh verify --out v; fi > l.log": [("r.md", False, ["l.log"]), ("v", False, ["l.log"])],
+                "bash $P/scripts/gpt-call.sh verify --out": [(None, False, [])]}
+        got = {c: [(x["out"], x["effort"], x["logs"]) for x in gpt_calls(c)] for c in read}
+        return heads == [1] * len(pos) + [0] * len(neg) and got == read, [str(heads), str({c: got[c] for c in read if got[c] != read[c]})]
 
     @reg
     def verify_fields_cover_judged_gpt_and_plugin():
@@ -1339,17 +1323,20 @@ def self_test(case=None):
             for name, body in (("ok", '{"exit": 0, "note": "ok"}'), ("dead", '{"exit": 12, "note": "시작 직후 실패"}')):
                 with open(os.path.join(td, name + ".audit.json"), "w", encoding="utf-8") as fh:
                     fh.write(body)
+            os.chmod(shutil.copy(os.path.join(td, "ok.audit.json"), os.path.join(td, "locked.audit.json")), 0)   # 읽지 못한 감사는 실패한 호출이 아니다
             _, launched, ok_n, failed, _begins = launcher_audits([td], None, None)
             bar = f"CLI v0.1.0\n--------\nmodel: gpt-x\nreasoning effort: high\nsession id: {'0' * 36}\n--------\n"
             os.makedirs(os.path.join(td, "new"))
             _write_lines(os.path.join(td, "new", "r.calls.jsonl"), [dict({"call": str(i), "kind": "independent-review", "callerSession": s, "begin": i, "at": i + 1, "exit": e}, banner=bar)
                                                                     for i, (s, e) in enumerate((("S", 0), ("S", 14), ("X", 0), ("S", None)))] + [{"call": "no-time"}])
+            os.symlink(os.path.join(td, "gone"), os.path.join(td, "new", "z.calls.jsonl"))   # 읽지 못하는 기록 하나가 수집을 끊지 않는다
             read = launcher_audits([os.path.join(td, "new")], None, None, {"S"})
             rows = base() + [_mk("C1", "C", 2), _mk("C2", "C", 4)]
             rows[2][0]["gpt"]["launcher_failed"] = 1
             rc, out = _judge(rows, require=["AC-5"])
             ok = ([os.path.basename(x) for x in failed] == ["dead.audit.json"] and (launched, ok_n) == (0, 0)
-                  and (len(read[0]), read[1], read[2], len(read[3]), read[4]) == (3, 3, 1, 2, [0, 1, 3]) and read[0][0]["effort"] == "high"
+                  and [_launcher_ok(os.path.join(td, n + ".audit.json")) for n in ("ok", "dead", "locked", "none")] == [True, False, False, False]
+                  and (len(read[0]), read[1], read[2], len(read[3]), [r["begin"] for r in read[4]]) == (3, 3, 1, 2, [0, 1, 3]) and read[0][0]["effort"] == "high"
                   and any(x.startswith("  INVALID C1") and "AC-5 GPT 런처 실패 1건" in x for x in out)
                   and not any(x.startswith("  INVALID C2") for x in out))
             return ok, [f"failed={failed} launched={launched} ok={ok_n}"] + out

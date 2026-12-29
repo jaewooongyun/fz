@@ -5,11 +5,16 @@
 """
 from __future__ import annotations
 
+import contextlib
+import datetime
+import io
 import os
+import shutil
 import subprocess
 import tempfile
 
-from ab_ledger_base import FAIL, PASS, UNRUN
+from ab_ledger_base import FAIL, PASS, UNRUN, iso
+from ab_ledger_collect import launcher_records, launcher_unmeasured
 from ab_ledger_judge import judge_tokens, row_invalid, verify_sources
 from ab_ledger_selftest import _mk, _write_lines
 
@@ -101,9 +106,9 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
             bash = lambda c: called("s", "Bash", {"command": c}, "ok")   # noqa: E731
             failed = bash("git commit -m b")
             failed[1]["message"]["content"][0]["is_error"] = True
-            def bg(status="", tid="bg"):
+            def bg(status="", tid="bg", cmd="git commit -m b"):
                 """백그라운드로 띄운 커밋 — 결과(2초)는 접수이고 끝은 완료 알림(9초)이다."""
-                got = called(tid, "Bash", {"command": "git commit -m b", "run_in_background": True}, "Command running in background with ID: x")
+                got = called(tid, "Bash", {"command": cmd, "run_in_background": True}, "Command running in background with ID: x")
                 return got + ([{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-01-01T00:00:09Z", "content":
                                 f"<task-notification>\n<task-id>x</task-id>\n<tool-use-id>{tid}</tool-use-id>\n<status>{status}</status>\n</task-notification>"}] if status else [])
             shapes = {   # 이름: (collect 가 적어야 할 사유 — 없으면 유효한 꼴, run 을 바꾸는 값)
@@ -116,6 +121,7 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
                 "끝난 백그라운드 커밋": ((), {"calls": bg("completed")}),
                 "실패한 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": bg("failed")}),
                 "완료를 모르는 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("git commit -m b") + bg()}),
+                "안에서 떼어 놓고 끝난 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": bg("completed", cmd="git commit -m b & sleep 1")}),
                 "접수도 알림도 없는 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("git commit -m b") + bg()[:1]}),
                 "접수 글만 남은 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": called("s", "Bash", {"command": "git commit -m b"}, "Command running in background with ID: x. Output")}),
                 "다른 작업을 기다린 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("sleep 1 & P=$!; git commit -m b & wait $P")}),
@@ -188,7 +194,10 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
             died[1]["message"]["content"][0]["is_error"] = True
             api = called("t", "Agent", {"subagent_type": "Explore"}, "<tool_use_error>API Error: 529</tool_use_error>")   # 오류 태그가 있어도 거부가 아니다
             api[1]["message"]["content"][0]["is_error"] = True
-            rows = [run("Q1", open_), run("Q2", refused), run("Q3", died, meta="d"), run("Q4", open_, meta="o"), run("Q6", died), run("Q7", open_, meta=["o"]), run("Q9", api), run("QB", called("", "Agent", {"subagent_type": "Explore"}, "")[:1], meta="")]
+            denied = [called("p", "Agent", {"subagent_type": "Explore"}, f"Permission to use {x} has been denied") for x in ("Agent", "Bash")]   # 뒤는 에이전트가 부른 도구의 거부다
+            for x in denied:
+                x[1]["message"]["content"][0]["is_error"] = True
+            rows = [run("QC", denied[0]), run("QD", denied[1]), run("Q1", open_), run("Q2", refused), run("Q3", died, meta="d"), run("Q4", open_, meta="o"), run("Q6", died), run("Q7", open_, meta=["o"]), run("Q9", api), run("QB", called("", "Agent", {"subagent_type": "Explore"}, "")[:1], meta="")]
             alone = nowf(td, "QA", "fz-review", [refused])[0]["tokens"]["priced"]   # 거부된 호출뿐인 세션 — subagents 폴더가 없는 것이 맞다
             tk = [(r["tokens"]["priced"], r["tokens"]["workers"]["output"], r["external_mcp"]["unmeasured"]) for r in rows]
             ext = [{"type": "tool_use", "id": "x1", "name": "mcp__context7__query-docs", "input": {}}]
@@ -198,25 +207,28 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
             # 0줄 로그는 호출 0 을 잰 것이 아니다 — 직접 호출 · Workflow 워커가 같다
             blank = [agent(td, "Q8", "eQ8", RC), agent(td, "Q8", "zQ8", "Explore")]
             jl(os.path.join(td, "Q8", "subagents", "agent-zQ8.jsonl"), [])
+            blank.append(agent(td, "Q8", "yQ8", "Explore"))   # 합성 응답뿐인 기록도 모델이 답한 것이 아니다
+            mute = [asst("w", "<synthetic>", us(0, 0, 0, 0))]
+            jl(os.path.join(td, "Q8", "subagents", "agent-yQ8.jsonl"), mute)
             empty = nowf(td, "Q8", "fz-review", blank)[0]["external_mcp"]["unmeasured"]
             from ab_ledger_collect import wf_summary
             wfs = []
-            for name, evs in (("full", [asst("w", SONNET, us(1, 0, 0, 1))]), ("blank", [])):
+            for name, evs in (("full", [asst("w", SONNET, us(1, 0, 0, 1))]), ("blank", []), ("mute", mute)):
                 os.makedirs(os.path.join(td, name))
                 jl(os.path.join(td, name, "agent-w.jsonl"), evs)
                 wfs.append(wf_summary(os.path.join(td, name))["mcp_unmeasured"])
         gone = (False, None, ["Explore"])
-        return (tk == [gone, (True, 7, []), (True, 14, []), (True, 14, []), gone, gone, gone, gone] and alone and (mcp["calls"], mcp["returned"]) == (1, 1)
-                and empty == ["zQ8"] and wfs == [False, True]), [str(tk), str(mcp), str(empty), str(wfs)]
+        return (tk == [(True, 7, []), gone, gone, (True, 7, []), (True, 14, []), (True, 14, []), gone, gone, gone, gone] and alone and (mcp["calls"], mcp["returned"]) == (1, 1)
+                and sorted(empty) == ["yQ8", "zQ8"] and wfs == [False, True, True]), [str(tk), str(mcp), str(empty), str(wfs)]
 
     @reg
     def detached_commit_end_needs_its_own_wait():
         # 떼어 놓은 커밋은 그 작업을 기다린 명령에서만 끝 시각을 안다 — 다른 번호를 기다린 `wait` 는 커밋의 끝이 아니다
         from ab_ledger_transcript import _commit_detached
         known = ["git commit -m x", "git commit -m x && echo ok", "sleep 5 & git commit -m x", "git commit -m x & wait", "git commit -m x & wait $!",
-                 "(git add a && git commit -m x) > l 2>&1 & P=$!; echo $P; wait $P", "git commit -m x & P=$!; wait \"${P}\"", "sleep 1 & P=$!; git commit -m x & Q=$!; wait $P $Q"]
+                 "(git add a && git commit -m x) > l 2>&1 & P=$!; echo $P; wait $P", "git commit -m x & P=$!; wait \"${P}\"", "git commit -m x & export P=$!; wait \"$P\"", "sleep 1 & P=$!; git commit -m x & Q=$!; wait $P $Q"]
         lost = ["git commit -m x &", "(git commit -m x) > l 2>&1 & echo $!", "git commit -m a & git commit -m b", "wait; git commit -m a &", "{ git add a; git commit -m x; } &",
-                "sleep 1 & P=$!; git commit -m x & wait $P", "git commit -m x & sleep 1 & wait $!", "git commit -m x & wait 123"]
+                "sleep 1 & P=$!; git commit -m x & wait $P", "git commit -m x & sleep 1 & wait $!", "git commit -m x & wait 123", "git commit -m x & echo P=$!; wait $P"]
         got = [c for c in known if _commit_detached(c)] + [c for c in lost if not _commit_detached(c)]
         return not got, got
 
@@ -241,3 +253,22 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
             got = [run("L1", "review", 0), run("L2", "review", 12), run("L3", "plan", 0), run("L4", None, 0), run("L5", "review", 0, caller="other"),
                    run("L6", "review", 0, caller=None, events=False), run("L7", "review", 0, kind="peer-independent-review"), run("L8", "review", 0, caller=["mine"]), run("L9", "review", [0, 12]), run("L10", "review", [0, 0])]
         return got == [(1, False)] + [(0, True)] * 7 + [(1, False), (2, False)], [str(got)]
+
+    @reg
+    def launcher_audit_ok():
+        # ⛔ 성공은 감사 exit 0 뿐 — 깨진 JSON · 객체가 아닌 JSON · 종료 코드가 정수가 아닌 것은 읽지 못한 기록이라 짝지을 후보에 넣지 않는다. 감사는 한 번만 연다
+        td = tempfile.mkdtemp(prefix="abl-")
+        try:
+            for name, body in [("a", '{"exit": 0, "note": "ok"}'), ("b", '{"exit": 15, "note": "격리 미적용"}'),
+                               ("c", '{"exit": 0'), ("d", "[0]"), ("e", '{"exit": false}')]:
+                with open(os.path.join(td, name + ".audit.json"), "w", encoding="utf-8") as fh:
+                    fh.write(body)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rows = launcher_records([td])
+            call = {"mode": "review", "kind": None, "session": None, "launch": iso(datetime.datetime.fromtimestamp(rows[0]["at"] - 5, datetime.timezone.utc)),
+                    "done": iso(datetime.datetime.fromtimestamp(rows[0]["at"] + 5, datetime.timezone.utc)), "completed": True}
+            got = [(os.path.basename(r["path"])[0], r["ok"]) for r in rows], err.getvalue().count("읽지 못했다"), launcher_unmeasured([call] * 3, rows)
+            return got == ([("a", True), ("b", False)], 3, 1), [str(got)]
+        finally:
+            shutil.rmtree(td, ignore_errors=True)

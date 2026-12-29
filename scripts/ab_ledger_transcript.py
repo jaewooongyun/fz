@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import itertools
 import json
 import os
 import pathlib
@@ -32,21 +33,13 @@ NOTIF_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
 INLINE_PY_RE = re.compile(r"\bpython3?\s+(?:-\s*<<|-c\s)")
 REDIRECT_RE = re.compile(r"(?:(?<![<>0-9&])>>?|\btee(?:\s+-a)?)\s*(['\"]?)([^\s'\";|&<>()]+)\1")
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
-# ⛔ 스크립트를 **실행 위치에서** 부르는 명령만 호출로 센다 — `sed -n … gpt-exec.sh`·`rg 'gpt-exec.sh exec'` 같은
-#    읽기·검색을 세면 호출 수가 부푼다(실측). heredoc 본문은 보지 않는다.
-#    머리 대안: 줄 머리(들여쓰기 포함) · 구분자 뒤 · then/do/else 뒤 · bash/sh/exec 뒤. 그 뒤 `VAR=x`·`timeout N` 접두와
-#    `bash`/`sh` 를 건너뛴다 — 템플릿이 `if …; then` 안 들여쓴 호출과 `FZ_PLUGIN_ROOT=… bash …` 로 부른다(v4.40.0 리뷰).
-GPT_CALL_RE = re.compile(r"(?:^[ \t]*|[;&|(]\s*|\b(?:then|do|else)\s+|\b(?:bash|sh|exec)\s+)"
-                         r"(?:(?:[A-Za-z_]\w*=\S*|timeout\s+\S+)\s+)*(?:(?:bash|sh)\s+)?"
-                         r"[\"']?(?:[^\s\"';&|]*/)?(?:gpt-exec\.sh[\"']?\s+(?:review|exec|resume)"
-                         r"|gpt-call\.sh[\"']?\s+(?!(?:peer-)?independent-)[a-z][a-z0-9-]*)(?![\w-])", re.M)
-# ⛔ 정문(gpt-call.sh <kind>)도 같은 호출이다 — 독립 kind(independent-* · peer-independent-*)는 런처라 LAUNCHER_RE 가 센다(R-G1 S5 · XE-19)
+# GPT 를 부르는 글자 — 실행인지(명령 자리)는 공용 토크나이저가 정한다(_shell_calls). 독립 kind(independent-* · peer-independent-*)는 런처라 LAUNCHER_RE 가 센다(R-G1 S5 · XE-19)
+GPT_CALL_RE = re.compile(r"gpt-exec\.sh\s+(?:review|exec|resume)\b|gpt-call\.sh\s+(?!(?:peer-)?independent-)[a-z][a-z0-9-]*")
 # Bash 가 산출물을 **썼다**는 근거 — 경로 문자열만 있는 읽기(cat·grep)는 끝점 후보가 아니다
 WRITE_HINT_RE = re.compile(r"write_text|write_bytes|open\([^)]*['\"][wax]\+?['\"]|json\.dump\(|shutil\.copy")
 # ⛔ 원본 인자에 셸 연산자를 넣지 않는다 — `\S+` 는 `&&` 도 단어로 읽어 다음 명령까지 삼켰다(실측: plan B1
 #    `… gen_plan.py 3 && cp A plan-final.md && R=…; … head -1` 에서 대상이 `-1` 로 잡혀 완주 run 이 미완주가 됐다)
 CPMV_RE = re.compile(r"(?:^|[;&|]\s*)(?:cp|mv|install)\s+(?:-\S+\s+)*(?:[^\s;&|]+\s+)+(['\"]?)([^\s'\";|&]+)\1\s*(?:$|[;&|])", re.M)
-GPT_OUT_RE = re.compile(r"--out\s+(['\"]?)([^\s'\"]+)\1")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
@@ -92,30 +85,6 @@ def _redirect_targets(cmd: str):
     """셸 부분의 쓰기 대상 — 경로처럼 생긴 것(`/` 또는 `.` 포함)만."""
     return [t for t in (m.group(2) for m in REDIRECT_RE.finditer(_shell_part(cmd)))
             if t != "/dev/null" and ("/" in t or "." in t) and re.fullmatch(r"[\w@%+=:,./~$-]+", t)]
-
-
-def _call_segment(cmd, call):
-    """래퍼 호출 하나의 인자 구간 — 따옴표 **밖**의 첫 명령 구분자(줄바꿈·`;`·`&`·`|`) 앞까지.
-    ⛔ 명령 끝까지 보면 뒤 명령의 `--effort`·`--out` 이 앞 호출 것으로 읽힌다(v4.40.0 리뷰). ⛔ 따옴표 안의 `;` 는 경계가 아니다 —
-       정규식으로 끊으면 `"one;two"` 에서 잘려 명시 effort 를 놓친다(v4.40.0 validate 2차). `\\` 줄 잇기와 `2>&1`·`&>`·`>|` 리다이렉트는 잇는다."""
-    i, n, q = call.end(), len(cmd), None
-    while i < n:
-        c = cmd[i]
-        if q:
-            if c == "\\" and q == '"':
-                i += 2
-                continue
-            if c == q:
-                q = None
-        elif c in "'\"":
-            q = c
-        elif c == "\\":
-            i += 2
-            continue
-        elif c in "\n;" or (c == "|" and cmd[i - 1] != ">") or (c == "&" and cmd[i - 1] not in "<>" and cmd[i + 1: i + 2] != ">"):
-            break
-        i += 1
-    return cmd[call.start(): min(i, n)]
 
 
 def _resolved_output(of, tasks_dirs):
@@ -570,7 +539,7 @@ def _cmd_views(cmd):
     실측(plan C2-removal): `gpt-exec.sh exec … \\⏎ --schema …gpt_review_schema` 가 한 줄 판정에서 빠졌다."""
     out = []
     for base in [cmd] + _shell_heredoc_bodies(cmd):
-        joined = re.sub(r"\\\n[ \t]*", " ", base)
+        joined = base.replace("\\\n", "")   # 셸처럼 두 글자만 지운다 — `--he\\⏎lp` 는 한 낱말이고, 다음 줄의 들여쓰기는 남아 낱말을 가른다
         for c in (base, joined) + tuple(_expand_vars(joined)):
             if c not in out:
                 out.append(c)
@@ -579,10 +548,6 @@ def _cmd_views(cmd):
 
 # 정문 형태는 kind 로 센다 — verify(B) · verify-cross(C). ⛔ 실험 kind(review-repro)와 verify-gates 는 Phase 2 실행이 아니다(XE-17)
 PHASE2_RE = re.compile(r"gpt-exec\.sh[\"']?\s+(?:exec\b[^\n]*gpt_review_schema|resume\b)|gpt-call\.sh[\"']?\s+verify(?:-cross)?(?![\w-])")
-# 만들지 않은 눈(modules/mode-gate.md § 누가 보나)으로 세는 GPT 호출 — 계획은 Phase 2 와 같은 호출이고, 리뷰는 review 와 그 폴백 verify 다.
-#   ⛔ 원장 검사(verify-gates) · 독립 플랜 · Sprint Contract 초안은 눈이 아니다
-EYE_GPT_RE = {"fz-plan": PHASE2_RE, "fz-review": re.compile(
-    r"gpt-exec\.sh[\"']?\s+(?:review\b|exec\b[^\n]*gpt_review_schema)|gpt-call\.sh[\"']?\s+(?:review|verify)(?![\w-])")}
 
 
 def queued_followups(evs, first_prompt):
@@ -609,10 +574,48 @@ _LAUNCHER = {"gpt_independent.sh": {"plan": "plan", "review": "review"},
              "gpt-call.sh": {"independent-plan": "plan", "independent-review": "review", "peer-independent-review": "review"}}
 
 
+_GROUPS = {"(": ")", "{": "}", "if": "fi", "for": "done", "while": "done", "until": "done", "select": "done", "case": "esac"}
+
+
+def _group_redirs(toks):
+    """{낱말의 id: 그것을 감싼 묶음(괄호 · 중괄호 · 반복 · 조건)마다 거기 붙은 리다이렉트들 — 바깥 묶음부터}. `호출; >> 로그` 처럼 따로 선 것은 누구의 것도 아니다."""
+    out, seen, open_, mine, head, last = {}, [], [], [], True, ""   # head = 다음 낱말이 명령 자리다(예약어는 거기서만 뜻이 있다)
+    for t in toks:
+        if not isinstance(t, (shell_tokens.Op, shell_tokens.Word)):
+            mine.append(t)
+            continue
+        op, mine = isinstance(t, shell_tokens.Op), []
+        if op or head:
+            if open_ and t.text == open_[-1][0]:
+                for w in seen[open_.pop()[1]:]:
+                    out.setdefault(w, []).insert(0, mine)
+            elif t.text in _GROUPS:
+                open_.append((_GROUPS[t.text], len(seen)))
+        head = op or head and (t.text in ("{", "if", "while", "until", "then", "do", "else", "elif", "!", "time") or (last, t.text) == ("time", "-p"))
+        last = t.text
+        seen.append(id(t))
+    return out
+
+
+def _out_files(redirs):
+    """적힌 차례(바깥 묶음 → 명령)로 적용한 리다이렉트 → 끝에 표준 출력 · 표준 오류가 가는 파일들. 안쪽의 `> /dev/null` 은 바깥 로그를 덮는다."""
+    fds = {}
+    for r in redirs:
+        t = r.target.text
+        if r.op in ("&>", "&>>") or r.op == ">&" and not r.fd and not re.fullmatch(r"\d+-?|-", t):
+            fds["1"] = fds["2"] = t
+        elif r.op == ">&":
+            fds[r.fd or "1"] = fds.get(t.rstrip("-"))
+        elif ">" in r.op and (r.fd or r.op != "<>"):
+            fds[r.fd or "1"] = t
+    return list(dict.fromkeys(f for f in (fds.get("1"), fds.get("2")) if f))
+
+
 def _shell_calls(cmd: str, hint, pick):
     """Bash 명령 하나에서 실제로 실행되는 호출 → (호출 목록, 미측정 수). 명령 자리는 shell_tokens.commands(shells=True) 한 곳이
     정한다(래퍼 · 예약어 · 셸 경유 — `if bash …` · `/usr/bin/time -p bash …` · `caffeinate -i bash …`). 검색 인자 · 주석 · 다른 명령의
-    인자 안 언급은 실행이 아니다(`rg 'gpt-call.sh verify' docs` — r3 ISSUE-006). pick(이름 basename, 인자 글자) → 값 | None.
+    인자 안 언급은 실행이 아니다(`rg 'gpt-call.sh verify' docs` — r3 ISSUE-006). pick(이름 basename, 인자 글자, 리다이렉트) → 값 | None —
+    `( 명령 ) > 로그` 처럼 묶음에 붙은 리다이렉트는 그 안의 명령마다 바깥 것부터 앞에 붙여 준다.
     ⛔ 못 읽은 꼴(Unknown) · 확신 없는 명령(unsure) · 함수 본문 안(deferred) · 토크나이저 import 실패에 hint 글자가 있으면 0 이 아니라
     미측정이다. 모양(원문 · 줄 이음 · 변수 펼침 · bash heredoc 본문)마다 재서 가장 많이 잡힌 하나를 쓴다(같은 호출의 다른 모양이다)."""
     best, best_u, unsure = [], 0, 0
@@ -620,11 +623,12 @@ def _shell_calls(cmd: str, hint, pick):
         # 따옴표 · 역슬래시를 뺀 글자로 거른다 — `gpt-call.sh 'independent-review'` 도 토크나이저까지 간다(S14 r4 ISSUE-004)
         if not hint.search(re.sub(r"[\"'\\\\]", "", v)):
             continue
-        cs = shell_tokens.commands(shell_tokens.lex(v), shells=True) if shell_tokens is not None else None
+        toks = shell_tokens.lex(v) if shell_tokens is not None else None
+        cs = shell_tokens.commands(toks, shells=True) if toks is not None else None
         if cs is None or shell_tokens.is_unknown(cs):
-            unsure = max(unsure, 1)
+            unsure = max(unsure, int("\\\n" not in v))   # 줄 이음을 못 읽은 모양이면 뒤따르는 합친 모양이 정한다
             continue
-        got, u = [], 0
+        got, u, grouped = [], 0, _group_redirs(toks)
         for c in cs:
             words = ([c.name] if c.name is not None else []) + list(c.args)
             base = os.path.basename(c.name.text) if c.name is not None else ""
@@ -634,7 +638,7 @@ def _shell_calls(cmd: str, hint, pick):
                 u += bool(hint.search(" ".join(w.text for w in words)) or (not words and hint.search(re.sub(r"[\"'\\\\]", "", v))))
                 continue
             if c.name is not None:
-                val = pick(base, [w.text for w in c.args])
+                val = pick(base, [w.text for w in c.args], [r for g in [*grouped.get(id(c.name), []), c.redirs] for r in g])
                 if val is not None:
                     got.append(val)
         if len(got) > len(best) or (got and len(got) == len(best) and u > best_u):
@@ -645,18 +649,21 @@ def _shell_calls(cmd: str, hint, pick):
     return best, (best_u if best else unsure)
 
 
-def _join_lines(cmd):
-    """셸처럼 `\\⏎` 를 지운다 — 작은따옴표 안의 역슬래시는 글자다."""
-    return re.sub(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", lambda m: m[0] if m[0][0] == "'" else m[0].replace("\\\n", ""), cmd, flags=re.S)
-
-
 def gpt_calls(cmd):
-    """명령 글에서 GPT 를 부르는 자리(`GPT_CALL_RE` 의 match) — 종류 뒤 첫 낱말이 도움말 인자면 실행이 아니다. 낱말은 다른 판독기와 같은
-    토크나이저로 읽고(줄 잇기는 셸처럼 지운다 · 리다이렉트와 그 대상은 낱말이 아니다), 읽지 못하면 실행으로 센다."""
-    def helps(c):
-        ws = shell_tokens.words(_join_lines(_call_segment(cmd, c)[len(c[0]):])) if shell_tokens is not None else []
-        return not shell_tokens.is_unknown(ws) and ws[:1] in (["-h"], ["--help"]) if ws else False
-    return [c for c in GPT_CALL_RE.finditer(cmd) if not helps(c)]
+    """명령 글이 실행하는 GPT 호출 → [{out, logs, effort, eye}] — 도움말만 찍는 호출은 아니다. 읽지 못한 호출도 값이 빈 한 건으로 센다(0 으로 읽지 않는다)."""
+    got, unsure = _shell_calls(cmd, GPT_CALL_RE, _gpt_pick)
+    return got + [{"out": None, "logs": [], "effort": False, "eye": []} for _ in range(unsure)]
+
+
+def _gpt_pick(name, args, redirs):
+    if not args or _help_only(args) or not GPT_CALL_RE.fullmatch(f"{name} {args[0]}"):
+        return None
+    # 만들지 않은 눈(modules/mode-gate.md § 누가 보나)으로 세는 호출 — 계획은 Phase 2 와 같은 호출이고, 리뷰는 review 와 그 폴백 verify 다.
+    #   ⛔ 원장 검사(verify-gates) · 독립 플랜 · Sprint Contract 초안은 눈이 아니다
+    plan = _phase2_pick(name, args)
+    review = args[0] == "review" or (args[0] == "verify" if name == "gpt-call.sh" else args[0] == "exec" and plan)
+    return {"out": next((b for a, b in zip(args, args[1:]) if a == "--out"), None), "logs": _out_files(redirs),
+            "effort": any(re.match(r"--effort\b", a) for a in args), "eye": [k for k, yes in (("fz-plan", plan), ("fz-review", review)) if yes]}
 
 
 def _help_only(args):
@@ -664,8 +671,10 @@ def _help_only(args):
     return args[1:2] in (["-h"], ["--help"])
 
 
-def _launcher_pick(name, args):
-    return _LAUNCHER.get(name, {}).get(args[0]) if args and not _help_only(args) else None
+def _launcher_pick(name, args, _redirs=()):
+    """(mode, 호출 기록의 종류) — 런처를 바로 부르면 종류는 환경이 정하므로 None 이다."""
+    mode = _LAUNCHER.get(name, {}).get(args[0]) if args and not _help_only(args) else None
+    return mode and (mode, args[0] if name == "gpt-call.sh" else None)
 
 
 def _launcher_calls(bash, notifs, results):
@@ -682,13 +691,13 @@ def _launcher_calls(bash, notifs, results):
         # 완료 = 완료 알림, 또는 포그라운드 호출의 도구 결과. 백그라운드 호출의 즉시 응답(접수)은 완료가 아니다
         fin = bool(nt.get("ts")) or (bool(res.get("ts")) and not u["input"].get("run_in_background"))
         # ⛔ 호출마다 한 행 — 둘째 호출이 감사 전에 실패하면 감사 수가 호출 수보다 적어 미측정이 된다(S14 2차 ISSUE-002)
-        out += [{"mode": m, "launch": iso(u["ts"]), "done": iso(done), "wall_s": secs(u["ts"], done),
-                 "completed": fin} for m in modes]
+        out += [{"mode": m, "kind": k, "session": u.get("session") or None, "launch": iso(u["ts"]), "done": iso(done), "wall_s": secs(u["ts"], done),
+                 "completed": fin} for m, k in modes]
         out += [{"mode": None, "launch": iso(u["ts"]), "done": None, "wall_s": None, "completed": False, "unsure": True}] * unsure
     return out
 
 
-def _phase2_pick(name, args):
+def _phase2_pick(name, args, _redirs=()):
     if name == "gpt-exec.sh" and args and (args[0] == "resume" or (args[0] == "exec" and any("gpt_review_schema" in a for a in args))):
         return True
     return True if name == "gpt-call.sh" and args and args[0] in ("verify", "verify-cross") and not _help_only(args) else None
@@ -707,13 +716,21 @@ def _plan_phase2(tool_uses, results):
     return None if unsure else False
 
 
+def _audit_exit(text):
+    """런처 감사 글 → 종료 코드(정수). `0` 은 gpt_independent.sh 가 격리 적용 · 오염 적중 없음 · 시한 안 · 래퍼 exit 0 · 출력 읽힘 · 후검사 통과를 모두
+    확인한 뒤에만 쓴다. ⛔ 깨진 글 · 종료 코드가 없는 글은 실패한 호출이 아니라 읽지 못한 기록이다(ValueError)."""
+    got = json.loads(text)
+    if not isinstance(got, dict) or type(got.get("exit")) is not int:
+        raise ValueError("종료 코드가 없다")
+    return got["exit"]
+
+
 def _launcher_ok(audit):
-    """런처 감사 파일 → 성공 여부. `exit == 0` 은 gpt_independent.sh 가 격리 적용 · 오염 적중 없음 · 시한 안 ·
-    래퍼 exit 0 · 출력 읽힘 · 후검사 통과를 모두 확인한 뒤에만 쓴다. ⛔ 읽기 실패 · 다른 값은 성공이 아니다(fail-closed)."""
+    """런처 감사 파일 → 성공 여부. 읽지 못한 감사도 성공이 아니다 — 실패와 갈라야 하면 `_audit_exit` 를 부른다."""
     try:
         with open(audit, encoding="utf-8") as fh:
-            return _exit_ok(json.load(fh).get("exit"))
-    except (OSError, ValueError, AttributeError):
+            return _audit_exit(fh.read()) == 0
+    except (OSError, ValueError):
         return False
 
 
@@ -807,7 +824,7 @@ COMMAND_NAME_RE = re.compile(r"<command-name>\s*(/\S+?)\s*</command-name>")
 HANDOFF_CALL_RE = re.compile(r"run_metrics\.py\s+handoff\b")
 
 
-def _handoff_pick(name, args):
+def _handoff_pick(name, args, _redirs=()):
     words = [os.path.basename(w) for w in (name, *args)]
     i = words.index("run_metrics.py") if "run_metrics.py" in words else None
     return True if i is not None and (i == 0 or name.startswith("python")) and words[i + 1:i + 2] == ["handoff"] else None
@@ -847,8 +864,9 @@ def _commit_detached(cmd):
 
     def waited(rest):
         """`&` 뒤가 그 작업을 기다리는가 — 인자 없는 `wait`, 또는 그 작업의 번호(`$!` · 바로 뒤에서 `$!` 를 담은 변수)로 부른 `wait`. 다른 번호를 기다리면 아니다."""
-        first = rest[0].text if rest and isinstance(rest[0], shell_tokens.Word) and rest[0].assign else ""
-        mine = {f"${first[:-3]}", f"${{{first[:-3]}}}"} if first.endswith("=$!") else set()
+        words = [t.text for t in itertools.takewhile(lambda t: isinstance(t, shell_tokens.Word), rest)]
+        saves = words[1:] if words[:1] and words[0] in ("export", "declare", "typeset", "local", "readonly") else words[:1]   # `echo pid=$!` 는 담지 않는다
+        mine = {f"${o}{w[:-3]}{c}" for w in saves if w.endswith("=$!") for o, c in (("", ""), ("{", "}"))}
         nxt = next((k for k, t in enumerate(rest) if isinstance(t, shell_tokens.Op) and t.text == "&"), len(rest))   # 그 뒤의 `$!` 는 다른 작업이다
         return any(n == "wait" and (not a or mine & set(a)) for n, a in names(rest)) or any(n == "wait" and "$!" in a for n, a in names(rest[:nxt]))
 
@@ -891,7 +909,7 @@ def _bash_end(u, r, nt):
     return [None if lost else nt.get("ts")] if nt.get("status") == "completed" and not re.search(r"exit code [1-9]", nt.get("summary") or "") else []
 
 
-def _commit_pick(name, args):
+def _commit_pick(name, args, _redirs=()):
     """`git commit` 인가 — 부명령 앞의 전역 옵션은 건너뛴다(-C · -c 는 값까지)."""
     i = 0
     while i < len(args) and args[i].startswith("-"):
@@ -1082,18 +1100,10 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
 
     gpt = []
     for u in bash:
-        calls = []
-        for view in _cmd_views(str(u["input"].get("command") or "")):   # ⛔ 변수로 부른 래퍼(`"$X" exec`)도 호출이다
-            cmd = _shell_part(view)
-            # ⛔ 한 명령의 호출을 **모두** 센다(F-335 ⑪) — 첫 매치만 보면 `( A … ) & ( B … ) & wait` 의 B 가 계수 · 배너 대조에서 빠진다.
-            #    완료 판정(알림 · 도구 결과)은 Bash 단위라 같은 명령의 호출들이 나눠 쓴다
-            calls = gpt_calls(cmd)
-            if calls:
-                break
-        for call in calls:
-            seg = _call_segment(cmd, call)
-            m = GPT_OUT_RE.search(seg)
-            out = m.group(2) if m else None
+        # ⛔ 한 명령의 호출을 **모두** 센다(F-335 ⑪) — 첫 호출만 보면 `( A … ) & ( B … ) & wait` 의 B 가 계수 · 배너 대조에서 빠진다.
+        #    완료 판정(알림 · 도구 결과)은 Bash 단위라 같은 명령의 호출들이 나눠 쓴다
+        for call in gpt_calls(str(u["input"].get("command") or "")):
+            out = call["out"]
             if out and "$" in out:
                 # ⛔ 변수 경로는 같은 명령의 대입 · cd · $PWD 로 푼다 — 병렬 호출이 시간창 후보 2개로 미연결되던 것(plan B1 배너 1/5).
                 #    풀린 경로(또는 그 스트림 로그)가 **실재할 때만** 쓴다 — 틀리게 풀면 성공 호출이 '빈 출력' 실패가 된다(review B2 실측)
@@ -1125,7 +1135,7 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
                            if nt else (bool(res) and not res.get("is_error"))):
                 # ⛔ 래퍼 출력을 로그 파일로 돌린 호출(`… gpt-exec.sh … > $W/gpt-da.log 2>&1`)은 GATE-PASS 가 그 파일에 있다(실측 peer C1)
                 full = str(u["input"].get("command") or "")
-                for tgt in _redirect_targets(seg):
+                for tgt in call["logs"]:
                     f = _resolve_vars(tgt, full, u["cwd"])
                     if "$" in f:
                         continue
@@ -1146,8 +1156,7 @@ def parse_transcript(path, artifacts=(), tasks_dirs=(), known_roots=()):
             gpt.append({"out": out, "launch": iso(u["ts"]), "done": iso(done), "wall_s": secs(u["ts"], done), "ok": ok,
                         "real_home_skill": real_home,
                         "t0": u["ts"].timestamp() if u["ts"] else None, "t1": done.timestamp() if done else None,
-                        "explicit_effort": bool(re.search(r"--effort\b", seg)),
-                        "eye": [wf for wf, rx in EYE_GPT_RE.items() if rx.search(seg.replace("\\\n", " "))]})
+                        "explicit_effort": call["effort"], "eye": call["eye"]})
 
     agents = []   # Workflow 밖 직접 호출 — ok = 오류 없이 끝났다. 오류로 끝난 호출의 toolUseResult 는 글이라 status 가 없고, 백그라운드의 접수
     #   (async_launched)는 끝이 아니라 완료 알림이 끝이다
