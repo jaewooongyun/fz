@@ -79,6 +79,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tree_key import HARNESS_SCOPE, PASS_MAX_AGE_S   # noqa: E402 — 메타 러너 표지 · 통과 기록이 사는 시간
+
 ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루트
 
 GATE_MANIFEST = "tests/fixtures/gates/manifest.json"
@@ -663,7 +666,6 @@ def step_pick(paths: list[str], root: Path):
     return mode, reason, [], steps, None
 
 
-PASS_MAX_AGE_S = 24 * 3600   # ponytail: 트리 밖 환경은 기록에 묶지 않고 하루 안 기록만 쓴다 — 묶어야 하면 env 지문을 기록에 더한다
 DELTA_DEPTH = 50
 
 
@@ -808,7 +810,6 @@ def plan_reuse(root, out) -> int:
     return 0
 
 
-HARNESS_SCOPE = re.compile(r"^# @health-scope:[ \t]*harness[ \t]*$", re.M)   # 러너 머리 표지 — 사본에서 하네스를 다시 도는 메타 러너
 HARNESS_FULL_VIA = "full"   # 메타 러너까지 실제로 돈 전체 통과 — 재사용한 전체 통과(full-harness-reuse)는 기준이 되지 못한다
 
 

@@ -43,7 +43,6 @@ import os
 import re
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -52,6 +51,10 @@ import types
 import time
 import uuid
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tree_key import (_CLI_CACHE, GATE_TIMEOUT_ENV, HASH_LEN, RUNNER_CACHE_ENV, RUNNER_FRESH_ENV, RUNNER_NOTICE_ENV,   # noqa: E402 — 통과 기록의 지문은 잎 모듈에 있다
+                      cli_version, env_fingerprint, item_digest, path_fingerprint, sha, tree_fingerprint)
 
 try:
     import fcntl
@@ -67,7 +70,6 @@ MAX_OUTPUT_BYTES = 1024 * 1024  # 앞부분 보존 상한 — 넘으면 그 뒤�
 TAIL_BYTES = 256 * 1024         # 상한을 넘은 출력의 꼬리 — 성공 토큰은 끝에 온다
 HARD_OUTPUT_BYTES = 64 * MAX_OUTPUT_BYTES   # 폭주 상한 — 넘으면 죽이고 미판정
 DRAIN_GRACE_S = 1.0            # killpg 후 파이프 강제 종료까지의 유예
-HASH_LEN = 12                  # sha256 앞 N자
 
 STATES = ("active", "ready_for_review", "closed")
 # ⛔ `planned`(승인·미착수 — F-190)는 위 튜플에 넣지 않는다. STATES 는 **완료 주장의 순서**다 — 넣으면 순서
@@ -136,10 +138,6 @@ class LedgerError(Exception):
 
 class InfraError(Exception):
     """원장에 도달하지 못한 환경 문제 → exit 2."""
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:HASH_LEN]
 
 
 def first_n(items, n: int, sep: str = ", ") -> str:
@@ -612,126 +610,7 @@ def find_ledgers(cwd, env_raw: str = "") -> tuple:
     return [], ""
 
 
-
 # ── oracle 무결성 ────────────────────────────────────────────────────────
-def path_fingerprint() -> str:
-    entries = os.environ.get("PATH", "").split(os.pathsep)
-    return f"{sha(os.pathsep.join(entries))}/{len(entries)} entries"
-
-
-def item_digest(path, root=None):
-    """파일 하나의 지문 — lstat 유형 · 실행 비트 · (링크면 대상 문자열) · 내용(링크는 따라 읽는다). 없으면 'absent'.
-
-    `root` 를 주면 그 밖을 가리키는 링크는 None(지문 없음)이다 — 트리 밖 내용은 트리 지문이 묶지 못한다.
-    - Important: 트리 지문(`tree_fingerprint` · `--reverify` 재사용 · `run_runners.py --once`)과 측정 지문이 같은 함수를 쓴다(F-1056 · F-1053).
-    """
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return "absent"
-    except OSError:
-        return None
-    parts = [str(stat.S_IFMT(st.st_mode))]
-    if stat.S_ISLNK(st.st_mode):
-        real = os.path.realpath(path)
-        if root is not None and os.path.commonpath([real, os.path.realpath(root)]) != os.path.realpath(root):
-            return None
-        parts.append(os.readlink(path))
-    try:
-        parts.append(str(bool(os.stat(path).st_mode & 0o111)))
-        h = hashlib.sha256()
-        if os.path.isfile(path):
-            with open(path, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    h.update(chunk)
-        parts.append(h.hexdigest())
-    except OSError:
-        parts.append("dangling")
-    return sha("|".join(parts))
-
-
-def tree_fingerprint(cwd, deadline=None):
-    """`cwd` 가 든 git 작업 트리의 내용 지문 — HEAD 트리 해시 + 바뀐 · 새 파일마다 `item_digest` + 추적 파일의 이름 · 크기와 새 폴더의 이름. 못 재면 None.
-
-    None = 저장소 아님 · 커밋 없음 · git 실패 · 트리 밖을 가리키는 링크(추적 중이든 새 파일이든) · 바뀐 서브모듈이나 안쪽 저장소(내용을 git 이 말해 주지 않는다) ·
-    `deadline`(monotonic 초)을 넘김. 무시(ignored) 파일은 넣지 않는다.
-    색인 플래그(assume-unchanged · skip-worktree)가 붙은 파일은 `git status` 가 바뀐 것을 숨기므로 플래그와 내용을 따로 잰다(F-1104).
-    """
-    def left():
-        return 60.0 if deadline is None else min(60.0, deadline - time.monotonic())
-
-    def git(*args):
-        if left() <= 0:
-            return None
-        try:
-            r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=left(),
-                               env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))   # 재기만 한다 — 대상 저장소의 색인을 잠그거나 새로 쓰지 않는다
-        except (OSError, subprocess.SubprocessError):
-            return None
-        return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None
-    top = (git("rev-parse", "--show-toplevel") or "").strip()
-    head = (git("rev-parse", "HEAD^{tree}") or "").strip()
-    if not top or not head:
-        return None
-    # 셋 다 꼭대기에서 부른다 — `ls-files` 는 부른 폴더 아래만 낸다
-    status = git("-C", top, "-c", "core.fileMode=true", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
-    staged, tags = git("-C", top, "ls-files", "-s", "-z"), git("-C", top, "ls-files", "-v", "-z")
-    fresh = git("-C", top, "ls-files", "-o", "--directory", "--exclude-standard", "-z")
-    if None in (status, staged, tags, fresh):
-        return None
-    hidden = [e for e in tags.split("\0") if len(e) > 2 and (e[0].islower() or e[0] == "S")]
-    tracked = [(e[:6], e.split("\t", 1)[1]) for e in staged.split("\0") if "\t" in e]
-    if any(mode == "120000" and item_digest(os.path.join(top, rel), top) is None for mode, rel in tracked):
-        return None
-    parts = []
-    for e in status.split("\0"):
-        if len(e) < 4:
-            continue
-        p = os.path.join(top, e[3:])
-        d = None if os.path.isdir(p) and not os.path.islink(p) else item_digest(p, top)
-        if d is None or left() <= 0:
-            return None
-        parts.append(f"{e[3:]}={d}")
-    # 여기부터 둘은 `git status` 가 말하지 않는 것이다 — 폴더(비었거나 무시 파일만 든 새 폴더 · 지운 파일이 남긴 폴더) · 이름의 대소문자 ·
-    #   줄 끝이나 필터 때문에 색인과 다른 본문(크기로 본다) · 비운 서브모듈
-    for e in fresh.split("\0"):
-        for d, _, _ in os.walk(os.path.join(top, e)) if e.endswith("/") else ():
-            if left() <= 0:
-                return None
-            parts.append(os.path.relpath(d, top) + "/")
-
-    def listing(d):
-        try:
-            return {x.name: x for x in os.scandir(os.path.join(top, d))}
-        except OSError:
-            while d and not os.path.isdir(os.path.join(top, d)):
-                d = os.path.dirname(d)
-            return d   # 폴더가 없다 — 남아 있는 가장 가까운 윗폴더
-    seen, names = {}, {rel for _, rel in tracked}
-    for rel in list(names):   # 윗폴더도 — 이름의 대소문자만 바뀐 폴더를 git 은 말하지 않는다
-        while (rel := os.path.dirname(rel)) and rel not in names:
-            names.add(rel)
-    for rel in names:
-        if left() <= 0:
-            return None
-        d, name = os.path.split(rel)
-        if d not in seen:
-            seen[d] = listing(d)
-        x = seen[d].get(name) if isinstance(seen[d], dict) else seen[d]
-        try:
-            if isinstance(x, os.DirEntry):
-                x = len(os.listdir(x.path)) > 0 if x.is_dir(follow_symlinks=False) else x.stat(follow_symlinks=False).st_size
-        except OSError:
-            return None
-        parts.append(f"{rel}#{x}")
-    for e in hidden:
-        d = item_digest(os.path.join(top, e[2:]), top)
-        if d is None or left() <= 0:
-            return None
-        parts.append(f"{e}={d}")
-    def fp(text):   # 경로 바이트 그대로(surrogateescape) — UTF-8 아닌 이름도 잰다 · UTF-8 입력이면 sha() 와 같은 값(GR2-06 · 공용 sha 는 엄격 그대로)
-        return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:HASH_LEN]
-    return fp(head + "|" + fp(staged) + "|" + "|".join(sorted(parts)))   # 색인(ls-files -s)도 — 스테이징만 바뀌어도 지문이 달라진다(GR2-04)
 
 
 # F-1056 — `--reverify` 재사용 판정. CHECK 가 맨 앞에서 구현 루트로 옮기면 원장 cwd 는 입력이 아니다(지문은 구현 루트만 잰다)
@@ -745,8 +624,6 @@ _VAR_REF_RE = re.compile(r"\$\{?([A-Za-z_]\w*)")
 _VAR_DEF_RES = (re.compile(r"(?:^|[\s;&|({])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)="),
                 re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\b"), re.compile(r"\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)"))
 REUSE_SIDE_EFFECTS = ("none", "tmp")
-RUNNER_CACHE_ENV, GATE_TIMEOUT_ENV, RUNNER_FRESH_ENV = "FZ_RUNNER_CACHE", "FZ_GATE_TIMEOUT", "FZ_RUNNER_FRESH"
-RUNNER_NOTICE_ENV = "FZ_RUNNER_NOTICE"   # `run_runners.py --once` 가 통과 기록을 다시 쓴 사실을 적을 파일. CHECK 의 출력에 섞으면 EXPECT 가 그 글을 증거로 읽는다(F-1101)
 BARE_RUNNER_RE = re.compile(r"""\bbash\s+["']?([^\s"';|&)]*run\.sh)""")
 
 
@@ -816,38 +693,6 @@ def fail_excerpt(text: str, head: int = 80, end: int = 240) -> str:
 
 
 # ── --confirm (MANUAL 사용자 확인) ──────────────────────────────────────
-
-
-def env_fingerprint() -> str:
-    """실행 환경 지문 — 증거의 provenance 축.
-
-    ⛔ 승인 도장(`oracle_hash`)과 **분리한다.** 두 해시의 목적이 다르다.
-
-    | 해시 | 무엇을 묶나 | 환경 |
-    |------|------------|:----:|
-    | 승인 도장 | 사람·GPT 가 승인한 oracle | ⛔ 제외 |
-    | 증거 서명 | 이 결과가 **어느 환경에서** 나왔나 | ✅ 포함 |
-    """
-    return sha(f"{os.environ.get('SHELL', '/bin/sh')}|{path_fingerprint()}|claude={cli_version()}")[:HASH_LEN]
-
-
-_CLI_CACHE: dict = {}
-
-
-def cli_version() -> str:
-    """`claude --version` 첫 줄(없으면 `none` · 못 읽으면 `?`) — 증거 지문에 묶는다(F-629).
-    health-check 가 CLI 로 재는 항목(plugin validate · plugin test)은 CLI 판이 바뀌면 같은 트리에서도 결과가 바뀐다 — 판이 지문에
-    없으면 기준선과 끝 검증의 차이를 트리 탓으로 읽는다. 지문은 증거에 기록된 값으로 재계산하므로 이미 찍힌 증거는 그대로다.
-    PATH 마다 한 번만 부른다."""
-    key = os.environ.get("PATH", "")
-    if key not in _CLI_CACHE:
-        exe = shutil.which("claude")
-        try:
-            r = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10) if exe else None
-            _CLI_CACHE[key] = "none" if r is None else ((r.stdout or "").strip().splitlines() or ["?"])[0][:60]
-        except (OSError, subprocess.SubprocessError):
-            _CLI_CACHE[key] = "?"
-    return _CLI_CACHE[key]
 
 
 def oracle_hash(gate: Gate, cwd: str) -> str:

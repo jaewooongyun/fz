@@ -26,24 +26,25 @@ exit: 0 = 전부 실행(결과는 rc 파일이 말한다) · 2 = 인자 오류(�
   환경 `FZ_RUNNER_CACHE`(gate_check 가 부작용 없는 게이트에 실행마다 새 폴더로 준다)가 있으면 열쇠(러너의 부른 경로 · 실경로 · 내용 · 인자 ·
   작업 폴더 · HEAD 커밋 · 트리 지문 · 환경 변수 — 휘발 변수 제외)가 같은 결과를 한 번만 만들고 다시 쓴다. 출력은 stdout · stderr 를 합쳐 싣는다.
   기록 소요가 `FZ_GATE_TIMEOUT`(그 게이트의 시간 한도)을 넘으면 다시 돈다 — 짧은 한도 게이트가 긴 실행 결과를 공짜로 받지 않는다.
-  트리 지문을 못 재면(저장소 아님 · 트리 밖 링크) 나누지 않고 그냥 돈다.
+  이 러너의 기록이 하나도 없으면 열쇠를 재지 않고 바로 돈다. 트리 지문을 못 재면(저장소 아님 · 트리 밖 링크) 나누지 않고 그냥 돈다.
 
 통과 기록(F-1101) — 묶음 실행과 `--once` 가 함께 쓴다. 같은 열쇠로 통과한 러너는 다시 돌지 않고 그때의 출력을 낸다(`Passes`).
-  대상   작업 폴더의 저장소가 추적하는 `tests/**/run.sh` 를 그 경로로 인자 없이 부를 때만. `--once` 는 결과 폴더를 받은 게이트이고 `FZ_IMPL_ROOT` 가 다른 트리를
+  대상   작업 폴더의 저장소가 추적하는 `tests/**/run.sh` 를 그 경로로 인자 없이 부를 때만(링크면 실제 파일도 추적해야 한다 — 추적하지 않는 본문은 지문에 없다). `--once` 는 결과 폴더를 받은 게이트이고 `FZ_IMPL_ROOT` 가 다른 트리를
          가리키지 않을 때만이다(가리키면 러너가 그 트리를 재야 한다). 대상이 아니면 기록이 없던 때와 똑같이 돈다.
          인자 · 밖에 있는 러너와 링크는 트리 밖 입력을 지문이 덮지 못하고,
          메타 러너(머리 `# @health-scope: harness`)는 자기 건너뛰기 규칙이 있다
   열쇠   러너의 부른 경로 · 실경로 · 내용 · 작업 폴더 실경로 · HEAD 커밋 · 트리 지문 · 러너가 받는 환경 변수 전체(셸마다 다른 둘 제외) · 환경 지문
          ⛔ 부르는 쪽 사정인 변수(CALLER_ENV)는 대상 러너에게 넘기지 않는다 — 넘기면 열쇠에 없는 값이 결과를 바꾼다
-  적기   rc 0 · 재시도 없음 · 시작할 때의 HEAD 커밋과 트리 지문이 그 러너가 끝난 뒤에도 같음. 실패 · 미실행은 적지 않고, 게이트의 시간 한도가
-         다 됐으면 통과도 적지 않는다
+  적기   rc 0 · 재시도 없음 · 도는 동안 트리가 바뀌지 않음. 묶음은 시작할 때의 HEAD 커밋과 트리 지문을 끝난 뒤와 견주고, `--once` 는 끝난 뒤에 한 번 재며
+         지문이 덮는 것의 ctime 이 모두 시작보다 앞인지 본다(시작 때 재면 러너의 시간을 쓰고, 도는 중에 재면 바뀐 뒤의 트리를 시작 트리로 적는다).
+         실패 · 미실행은 적지 않고, 게이트의 시간 한도가 다 됐으면 통과도 적지 않는다
   읽기   실제로 돈 지 24시간 안 · `FZ_HEALTH_FRESH` · `FZ_RUNNER_FRESH` 없음 · `--once` 는 결과 폴더를 받은 게이트이고 기록 소요가 한도 안일 때
          두 변수는 읽기만 끈다 — 방금 실제로 돈 통과는 그대로 적는다. 앞의 것은 전체 통과 기록까지 끄고(health_select.py), 뒤의 것은 여기만 끈다
   알림   묶음은 meta 의 `reused=1`, `--once` 는 `REUSED runner=<경로> ran_at=<시각>` 한 줄 — 판정기가 `FZ_RUNNER_NOTICE` 로 파일을 대면 거기에만 적고(적지 못해도 출력에 내지 않는다), 사람이 부르면 stderr 에 낸다
-  기록을 읽고 쓰는 데 실패하면 없는 것으로 보고 돈다 — 러너의 판정은 바뀌지 않는다. `--once` 는 준비에 게이트 시간 한도의 1/4, 적기에 남은 시간만 쓰고
+  기록을 읽고 쓰는 데 실패하면 없는 것으로 보고 돈다 — 러너의 판정은 바뀌지 않는다. `--once` 는 읽을 기록이 있을 때만 준비에 게이트 시간 한도의 1/4 까지, 적기에 남은 시간만 쓰고
   넘기면 버린다(`within`) — 지문 · 환경 · 쓰기 가운데 무엇이 느려도 게이트가 시간을 잃지 않는다
   남는 틈  러너가 읽는 홈 폴더 설정 · 시스템 도구의 판 · git 이 무시하는 파일 · 저장소의 가지 이름과 태그와 원격 참조와 설정은 열쇠에 없다.
-         git 이 같다고 하는데 본문만 다른 파일(clean 필터)은 크기까지 같으면 보지 못한다. 도는 동안 고쳤다가 끝나기 전에 되돌린 파일도
+         git 이 같다고 하는데 본문만 다른 파일(clean 필터)은 크기까지 같으면 보지 못한다. 묶음은 도는 동안 고쳤다가 끝나기 전에 되돌린 파일도
          보지 못한다(양 끝만 견준다) — `FZ_HEALTH_FRESH=1` 이면 전부 실제로 돈다
 
 Python 3.9 stdlib 전용.
@@ -66,8 +67,8 @@ import time
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gate_check import GATE_TIMEOUT_ENV, RUNNER_CACHE_ENV, RUNNER_FRESH_ENV, RUNNER_NOTICE_ENV, env_fingerprint, item_digest, tree_fingerprint   # noqa: E402 — 같은 지문 함수(F-1056)
-from health_select import HARNESS_SCOPE, PASS_MAX_AGE_S   # noqa: E402 — 메타 러너 표지 · 통과 기록이 사는 시간
+from tree_key import (GATE_TIMEOUT_ENV, HARNESS_SCOPE, PASS_MAX_AGE_S, RUNNER_CACHE_ENV, RUNNER_FRESH_ENV, RUNNER_NOTICE_ENV,   # noqa: E402 — 같은 지문 함수(F-1056)
+                      changed_since, env_fingerprint, item_digest, tree_fingerprint)
 
 OK, UNRUN = 0, 2
 FRESH_ENV = ("FZ_HEALTH_FRESH", RUNNER_FRESH_ENV)
@@ -123,7 +124,8 @@ def _git(cwd: str, *args) -> str:
 def targets(runners, cwd: str) -> dict:
     """통과 기록의 대상 {러너: 저장소 안 경로} — 조건은 파일 머리. 부른 경로가 추적 경로여야 한다: 저장소 밖에 둔 링크는 `$0` 옆의 밖 파일을 읽는다."""
     top = os.path.realpath(_git(cwd, "rev-parse", "--show-toplevel").rstrip("\n") or os.devnull)
-    tracked = [x for x in _git(top, "ls-files", "-z", "--", "tests").split("\0") if TARGET_RE.fullmatch(x)] if os.path.isdir(top) else []
+    known = set(_git(top, "ls-files", "-z").split("\0")) if os.path.isdir(top) else ()
+    tracked = [x for x in known if TARGET_RE.fullmatch(x) and os.path.relpath(os.path.realpath(os.path.join(top, x)), top) in known]
     out = {}
     for r in runners:
         p = _abs(r, cwd)
@@ -138,9 +140,16 @@ def child_env(target: bool):
     return {k: v for k, v in os.environ.items() if k not in CALLER_ENV} if target else None
 
 
-def snapshot(cwd: str):
-    """(HEAD 커밋, 트리 지문) — 못 재면 None. 트리 지문은 내용만 보므로 메시지만 고친 커밋은 HEAD 로 가른다."""
-    head, tree = _git(cwd, "rev-parse", "HEAD").strip(), tree_fingerprint(cwd)
+def looks_target(runner: str, cwd: str) -> bool:
+    """대상처럼 보이는가 — git 을 부르지 않고 경로로만 본다. `--once` 는 이것으로 러너에게 줄 환경을 정해 바로 띄우고, 적을 때 `targets` 로 확인한다."""
+    p, impl = _abs(runner, cwd), os.environ.get("FZ_IMPL_ROOT")
+    top = next((p[:m.start()] for m in re.finditer(r"(?<=/)tests/", p) if TARGET_RE.fullmatch(p, m.start()) and os.path.exists(os.path.join(p[:m.start()], ".git"))), None)
+    return top is not None and (not impl or os.path.realpath(impl) == os.path.realpath(top))   # 다른 트리를 재라는 게이트는 그 값을 받아야 한다
+
+
+def snapshot(cwd: str, since=None):
+    """(HEAD 커밋, 트리 지문) — 못 재면 None · `since` 뒤에 바뀌었어도 None. 트리 지문은 내용만 보므로 메시지만 고친 커밋은 HEAD 로 가른다."""
+    head, tree = _git(cwd, "rev-parse", "HEAD").strip(), tree_fingerprint(cwd, since=since)
     return (head, tree) if head and tree else None
 
 
@@ -168,15 +177,28 @@ def _abs(runner: str, cwd: str) -> str:
     return p
 
 
+def _mark(runner: str, cwd: str) -> str:
+    """기록 파일 이름의 앞머리 — 이 러너의 기록이 있는지를 지문을 재지 않고 안다."""
+    return hashlib.sha256(_abs(runner, cwd).encode("utf-8", "surrogateescape")).hexdigest()[:12] + "-"
+
+
+def _recorded(runner: str, cwd: str, *dirs) -> bool:
+    for d in dirs:
+        with contextlib.suppress(OSError):
+            if any(x.startswith(_mark(runner, cwd)) for x in os.listdir(d)):
+                return True
+    return False
+
+
 def _key(runner: str, cwd: str, state, *rest):
-    """기록의 열쇠 — 못 재면 None(다시 쓰지 않는다). 부른 경로도 넣는다: 링크로 한 본문을 나눠 쓰는 두 러너는 `$0` 이 다르다.
+    """기록의 열쇠(파일 이름) — 못 재면 None(다시 쓰지 않는다). 부른 경로도 넣는다: 링크로 한 본문을 나눠 쓰는 두 러너는 `$0` 이 다르다.
     상대 경로와 절대 경로는 열쇠가 같으므로 대상 러너는 늘 절대 경로로 돌린다."""
     p = _abs(runner, cwd)
     body = item_digest(p) if state else None
     if body in (None, "absent"):
         return None
     raw = json.dumps([p, os.path.realpath(p), body, cwd, state, *rest], ensure_ascii=False)
-    return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    return _mark(runner, cwd) + hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:32]
 
 
 def _load(path: str, limit: float):
@@ -189,19 +211,25 @@ def _load(path: str, limit: float):
         return None
 
 
-def _save(path: str, **rec) -> None:
+def _save(path: str, until: float = float("inf"), **rec) -> None:
+    """`until`(monotonic 초)이 지났으면 바꿔 넣지 않는다 — 기한 뒤에 적힌 통과가 남지 않게."""
     with contextlib.suppress(OSError, ValueError):   # 적지 못하면 다음에 다시 돈다
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(rec, fh, ensure_ascii=False)
-        os.replace(tmp, path)
+        os.replace(tmp, path) if time.monotonic() < until else os.unlink(tmp)
+
+
+def pass_dir() -> str:
+    return os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "runner-pass")
 
 
 class Passes:
-    """하루 동안 사는 통과 기록 — 한 묶음 또는 `--once` 한 번이 시작할 때 연다(F-1101 · 계약은 파일 머리).
+    """하루 동안 사는 통과 기록(F-1101 · 계약은 파일 머리).
 
-    - Important: `state`(시작할 때의 `snapshot`)는 도는 동안 바뀌지 않는다. `put` 이 다시 재어 다르면 적지 않는다.
+    - Important: `state` 는 러너가 시작할 때의 `snapshot` 이다. 묶음은 시작할 때 재고 `put` 이 다시 재어 다르면 적지 않는다. `--once` 는 끝난 뒤에
+      '시작 뒤로 바뀌지 않았다' 를 확인한 값을 준다(`write`).
     """
 
     def __init__(self, rel: dict, cwd: str, state):
@@ -209,7 +237,7 @@ class Passes:
         self.env = child_env(True)
         self.keyed = [env_fingerprint() if state else None, sorted((k, v) for k, v in self.env.items() if k not in SHELL_ENV)]
         self.fresh = any(os.environ.get(k) for k in FRESH_ENV)
-        self.dir = os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "runner-pass")
+        self.dir = pass_dir()
 
     def _path(self, runner):
         key = _key(runner, self.cwd, self.state, *self.keyed) if runner in self.rel else None
@@ -221,8 +249,12 @@ class Passes:
         return got if got and 0 <= time.time() - got["at"] <= PASS_MAX_AGE_S else None
 
     def put(self, runner, **rec) -> None:
+        if runner in self.rel and snapshot(self.cwd) == self.state:
+            self.write(runner, **rec)
+
+    def write(self, runner, **rec) -> None:
         path = self._path(runner)
-        if path is None or snapshot(self.cwd) != self.state:
+        if path is None:
             return
         _save(path, runner=self.rel[runner], **rec)
         with contextlib.suppress(OSError):   # 읽지 않을 기록은 쓸 때 치운다 — 다른 실행이 먼저 치웠을 수 있다
@@ -292,29 +324,30 @@ def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
 
 def run_once(runner: str, args: list) -> int:
     began, cwd, cache = time.monotonic(), os.getcwd(), os.environ.get(RUNNER_CACHE_ENV, "").strip()
+    target = not args and looks_target(runner, cwd)
     try:
         limit = float(os.environ.get(GATE_TIMEOUT_ENV) or "inf")
     except ValueError:
         limit = 0.0   # 한도를 못 읽으면 재사용하지 않는다
 
-    def look():
-        """다시 쓸 결과와 적을 자리 — 열쇠를 못 재면 None."""
-        impl = os.environ.get("FZ_IMPL_ROOT")   # 다른 트리를 재라는 게이트다 — 대상으로 보면 그 값을 못 받고 지금 트리를 재어 통과한다
-        elsewhere = impl and os.path.realpath(impl) != os.path.realpath(_git(cwd, "rev-parse", "--show-toplevel").rstrip("\n") or os.devnull)
-        rel, state = {} if args or elsewhere else targets([runner], cwd), snapshot(cwd)
+    def places(state):
+        """(이 실행의 기록 자리, 하루 기록) — 열쇠를 못 재면 (None, …). 대상이 아니면 쓰지 않을 환경 지문을 재지 않는다."""
+        rel = targets([runner], cwd) if target and state else {}
         key = _key(runner, cwd, state, args, sorted((k, v) for k, v in os.environ.items() if k not in ONCE_VOLATILE))
-        if key is None:
-            return None
-        rec = os.path.join(cache, key + ".json")
-        got = _load(rec, limit)
-        passes = None if got else Passes(rel, cwd, state if rel else None)   # 대상이 아니면 쓰지 않을 환경 지문을 재지 않는다
-        return rec, passes, got, passes and passes.get(runner, limit)
-    found = within(limit / 4, look) if cache and os.path.isdir(cache) else None
-    if found is None:   # 나눌 곳이 없거나 준비를 마치지 못했다 — 기록이 없던 때와 똑같이 돈다
+        return key and os.path.join(cache, key + ".json"), Passes(rel, cwd, state) if rel else None
+
+    def look():
+        """다시 쓸 결과 — (이 실행의 것, 하루 기록)."""
+        rec, passes = places(snapshot(cwd))
+        got = rec and _load(rec, limit)
+        return got, None if got or not passes else (passes.get(runner, limit), passes.rel[runner])
+    if not (cache and os.path.isdir(cache)):   # 나눌 곳이 없다 — 기록이 없던 때와 똑같이 돈다
         return subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL).returncode
-    rec, passes, got, old = found
+    fresh = any(os.environ.get(k) for k in FRESH_ENV)
+    got, day = (within(limit / 4, look) if _recorded(runner, cwd, cache, *([pass_dir()] if target and not fresh else [])) else None) or (None, None)
+    old, name = day or (None, None)
     if old:
-        line, note = f"runner={passes.rel[runner]} ran_at={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(old['at']))}", os.environ.get(RUNNER_NOTICE_ENV)
+        line, note = f"runner={name} ran_at={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(old['at']))}", os.environ.get(RUNNER_NOTICE_ENV)
         if note:
             with contextlib.suppress(OSError), open(note, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
@@ -323,19 +356,23 @@ def run_once(runner: str, args: list) -> int:
     if got or old:
         sys.stdout.write((got or old)["out"])
         return (got or old)["rc"]
-    t0, at = time.monotonic(), int(time.time())
-    target = bool(passes.rel)
+    t0, since = time.monotonic(), time.time()
     p = subprocess.run(["bash", _abs(runner, cwd) if target else runner, *args], stdin=subprocess.DEVNULL, env=child_env(target), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = p.stdout.decode("utf-8", "replace")
     sys.stdout.write(out)
     sys.stdout.flush()
-    done = dict(rc=p.returncode, at=at, seconds=time.monotonic() - t0, out=out)
+    until = began + limit - 1   # 1초는 시작과 끝의 여유
+    done = dict(rc=p.returncode, at=int(since), seconds=time.monotonic() - t0, out=out, until=until)
 
     def keep():
-        _save(rec, **done)
-        if p.returncode == 0:
-            passes.put(runner, **done)
-    within(began + limit - 1 - time.monotonic(), keep)   # 1초는 시작과 끝의 여유
+        if changed_since([_abs(runner, cwd)], since):
+            return
+        rec, passes = places(snapshot(cwd, since))
+        if rec:
+            _save(rec, **done)
+        if passes and p.returncode == 0:
+            passes.write(runner, **done)
+    within(until - time.monotonic(), keep)
     return p.returncode
 
 
@@ -611,6 +648,27 @@ def self_test() -> int:
             return open(cnt).read().split(), r.returncode, r.stdout, r.stderr
         a = gate("tests/ok/run.sh")
         case("f1101-gate-reads-batch-record", a[:3] == ([], 0, "out ok none\n") and a[3].startswith("REUSED runner=tests/ok/run.sh ran_at="), a)
+        # 읽을 기록이 없으면 러너가 git 보다 먼저 돈다 · 끝난 뒤 한 번 재므로 도는 동안 고쳤다가 되돌린 트리도 적지 않는다(G603 · G107)
+        order, hold = os.path.join(pd, "order"), os.path.join(pd, "hold")
+        os.mkdir(hold)
+        open(os.path.join(hold, "git"), "w").write(f'#!/bin/bash\necho git >> "{order}"\nexec "{shutil.which("git")}" "$@"\n')
+        os.chmod(os.path.join(hold, "git"), 0o755)
+        turn = {"calm": "", "undo": f'cp "{repo}/a.txt" "{pd}/keep"; echo x >> "{repo}/a.txt"; cat "{pd}/keep" > "{repo}/a.txt"'}
+        for k, body in turn.items():
+            os.makedirs(os.path.join(repo, "tests", k))
+            open(os.path.join(repo, "tests", k, "run.sh"), "w").write(f'#!/bin/bash\necho {k} >> "{cnt}"\necho run >> "{order}"\n{body}\n')
+        os.makedirs(os.path.join(repo, "tests", "hid"))
+        os.symlink("../../hid.sh", os.path.join(repo, "tests", "hid", "run.sh"))   # 추적하는 링크 · 추적하지 않는 본문(G105)
+        for cmd in (["add", "tests"], ["commit", "-qm", "turn"]):
+            subprocess.run(git + cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        open(os.path.join(repo, "hid.sh"), "w").write(f'echo hid >> "{cnt}"\n')
+        path = {"PATH": hold + os.pathsep + os.environ["PATH"]}
+        got = [[gate(f"tests/{k}/run.sh", **path)[0] for _ in "12"] for k in ("calm", "undo", "hid")]
+        case("g603-runs-before-fingerprint-and-records-only-still-trees", got == [[["calm"], []], [["undo"]] * 2, [["hid"]] * 2] and open(order).read().startswith("run\ngit\n"), (got, open(order).read()[:40]))
+        os.remove(os.path.join(repo, "hid.sh"))
+        subprocess.run(git + ["reset", "-q", "--hard", "HEAD~1"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        _save(os.path.join(pd, "late", "r.json"), until=time.monotonic() - 1, rc=0)
+        case("g107-no-replace-past-deadline", os.listdir(os.path.join(pd, "late")) == [])
         note = os.path.join(pd, "note")   # 판정기가 댄 파일에만 적는다 — CHECK 출력에 섞이면 증거로 읽힌다. 적지 못해도 같다
         got = [gate("tests/ok/run.sh", FZ_RUNNER_NOTICE=x) for x in (note, os.path.join(pd, "none", "note"))]
         case("f1101-notice-goes-to-the-judge-not-the-output", got == [([], 0, "out ok none\n", "")] * 2 and re.fullmatch(r"runner=tests/ok/run\.sh ran_at=\S+\n", open(note).read()), (got, open(note).read()))
@@ -658,7 +716,7 @@ def self_test() -> int:
             os.remove(os.path.join(pd, f"slow-{k}"))
         case("f1101-slow-bookkeeping-costs-no-gate-time", [x[:2] for x in took] == [(["ok"], 0), (["drag"], 0)] and max(x[2] for x in took) < 15, took)
         # 지문은 훑는 도중에도 기한을 본다 — 폴더 하나를 연 순간 기한이 지난 장면
-        import gate_check as judge
+        import tree_key as judge
         real, seen, new = (os.scandir, judge.time), [], os.path.join(repo, "new", "in", "side")
         os.makedirs(new)
         got = []
