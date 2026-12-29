@@ -2670,7 +2670,8 @@
           "reason=broken:param-unset:FZ_BASELINE_U5_SURELY_UNSET",
           "BASELINE U6 UNRUN",
           "reason=broken:param-unset:FZ_BASELINE_U6_SURELY_UNSET",
-          "reason=broken:param-unset:FZ_BASELINE_U7_SURELY_UNSET"
+          "reason=broken:param-unset:FZ_BASELINE_U7_SURELY_UNSET",
+          "reason=broken:param-unset:FZ_BASELINE_U8_SURELY_UNSET"
         ]
       },
       "why": "도구 · 환경 부재는 실패가 아니라 미실행이다(S20 · F-342 와 같은 축) — WARN 이고 프로브는 exit 0 · 명령이 깨진 CHECK 의 실패도 RED 증명이 아니라 미실행이다(F-656) · 정하지 않은 변수로 시작한 경로를 못 연 실패도 같다(F-1386)"
@@ -9550,6 +9551,7 @@
     },
     {
       "id": "f1193-simulator-by-name-warned",
+      "pack": "swift",
       "category": "fromplan",
       "ledger": "lints/plan.json",
       "mode": "from-plan",
@@ -9596,7 +9598,7 @@
       "ledger": "lints/plan.json",
       "mode": "from-plan",
       "write_files": {
-        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\", \"covers\": {\"버튼이 보인다\": \"BUTTON_OK\", \"색이 맞다\": \"COLOR_OK\"}}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"버튼이 보인다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\", \"covers\": {\"버튼이 보인다\": \"BUTTON_OK\"}}}]}"
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\", \"covers\": {\"버튼이 보인다\": \"BUTTON_OK\", \"색이 맞다\": \"COLOR_OK\"}}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"버튼이 보인다\", \"command\": \"python3 \\\"$FZ_WORK_DIR/lints/judge-checked.py\\\" out.txt\", \"expect\": \"BUTTON_OK\", \"side_effects\": \"none\", \"covers\": {\"버튼이 보인다\": \"BUTTON_OK\"}}}, {\"id\": \"E4\", \"title\": \"4번째\", \"files\": [\"src/4.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"CI=1 gradle :app:testDebug && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E5\", \"title\": \"5번째\", \"files\": [\"src/5.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"if pytest -q; then echo DONE; fi\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E6\", \"title\": \"6번째\", \"files\": [\"src/6.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"npm run \\\"build\\\" && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E7\", \"title\": \"7번째\", \"files\": [\"src/7.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"test -f out.txt && grep -q test out.txt && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E8\", \"title\": \"8번째\", \"files\": [\"src/8.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"/usr/bin/env echo test && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E9\", \"title\": \"9번째\", \"files\": [\"src/9.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"python3 -c \\\"pytest = 0; pytest \\\" && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E10\", \"title\": \"10번째\", \"files\": [\"src/10.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"out=$(npm test 2>&1); [[ \\\"$out\\\" =~ (ok|passed) ]] && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E11\", \"title\": \"11번째\", \"files\": [\"src/11.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"bash -oc pipefail \\\"npm test | tail -1\\\" && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}, {\"id\": \"E12\", \"title\": \"12번째\", \"files\": [\"src/12.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"화면이 열린다 · 버튼이 보인다 · 색이 맞다\", \"command\": \"bash -c \\\"grep -q test out.txt\\\" && echo DONE\", \"expect\": \"DONE\", \"side_effects\": \"none\"}}]}"
       },
       "expect": {
         "mutates": true,
@@ -9604,14 +9606,20 @@
         "exit": 0,
         "expect_stdout": [
           "E1: 기준 항목이 3개인데",
+          "E4: 기준 항목이 3개인데",
+          "E5: 기준 항목이 3개인데",
+          "E6: 기준 항목이 3개인데", "E10: 기준 항목이 3개인데", "E11: 기준 항목이 3개인데",
           "E2: 단언이 command · 스크립트에 없다: 색이 맞다"
         ],
         "expect_stdout_absent": [
           "E3: 기준 항목",
-          "E3: 단언이"
+          "E3: 단언이",
+          "E7: 기준 항목",
+          "E8: 기준 항목",
+          "E9: 기준 항목", "E12: 기준 항목"
         ]
       },
-      "why": "F-1197 — 재는 항목이 셋인데 짝이 없으면 경고, covers 가 도구에 없는 단언을 대면 그 항목을 댄다, 모두 짝이 있으면 조용하다"
+      "why": "F-1197 — 재는 항목이 셋인데 짝이 없으면 경고, covers 가 도구에 없는 단언을 대면 그 항목을 댄다, 모두 짝이 있으면 조용하다. 저장소 밖 스크립트가 없어도 빌드나 시험을 돌리는 명령이면 도구 이름과 무관하게 묻고, 조건식 test 와 글 찾기, 래퍼 뒤의 echo, 따옴표 안의 글은 묻지 않는다. 읽지 못하는 꼴의 앞과 `bash -c` 의 본문은 읽는다"
     },
     {
       "id": "f1199-new-script-without-inventory",
@@ -10887,6 +10895,214 @@
         ]
       },
       "why": "까닭 하나로 모든 게이트를 넘기지 않는다"
+    },
+    {
+      "id": "f1393-model-probe-runs-its-own-judge",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/new",
+        "--only",
+        "J1"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL J1 PASS"
+        ]
+      },
+      "why": "모형의 판정 스크립트가 PIN 이 찍는 원본과 같으면 잰 것으로 친다"
+    },
+    {
+      "id": "f1393-model-judge-differs-from-the-pin",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/odd",
+        "--only",
+        "J1"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL J1 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다"
+        ]
+      },
+      "why": "상대 경로로 부른 스크립트는 모형의 사본이다. 원본과 다르면 확정할 판정으로 잰 것이 아니다"
+    },
+    {
+      "id": "f1393-model-judge-by-variable-differs",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/odd",
+        "--only",
+        "J5"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL J5 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다"
+        ]
+      },
+      "why": "변수로 부른 스크립트도 모형의 사본이다"
+    },
+    {
+      "id": "f1393-model-judge-by-variable-same",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/new",
+        "--only",
+        "J5"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL J5 PASS"
+        ]
+      },
+      "why": "사본이 원본과 같으면 잰 것으로 친다"
+    },
+    {"id": "f1393-model-judge-escaped-name-differs", "category": "baseline", "ledger": "model/own/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/own/odd", "--only", "J6"], "expect": {"exit": 1, "mutates": false, "expect_stdout": ["MODEL J6 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다(또는"]}, "why": "셸이 역슬래시를 벗기고 여는 파일도 모형의 사본이다"},
+    {"id": "f1393-model-judge-opened-after-cd", "category": "baseline", "ledger": "model/own/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/own/odd", "--only", "J7"], "expect": {"exit": 1, "mutates": false, "expect_stdout": ["MODEL J7 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다(또는"]}, "why": "여는 자리를 풀지 못하면 원본과 같은지 알 수 없다"},
+    {"id": "f1393-model-judge-name-from-a-variable", "category": "baseline", "ledger": "model/own/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/own/odd", "--only", "J8"], "expect": {"exit": 1, "mutates": false, "expect_stdout": ["MODEL J8 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다(또는"]}, "why": "변수로 이어 붙인 이름이 여는 것도 모형의 사본이다"},
+    {"id": "f1393-model-helper-differs-from-the-pin", "category": "baseline", "ledger": "model/own/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/own/odd", "--only", "J9"], "expect": {"exit": 1, "mutates": false, "expect_stdout": ["MODEL J9 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다(또는"]}, "why": "CHECK 에 나오지 않는 PIN 도 판정기가 연다. 모형의 같은 자리에 있는 사본이 다르면 확정할 판정이 아니다"},
+    {"id": "f1393-model-unreadable-name-is-unrun", "category": "baseline", "ledger": "model/own/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/own/new", "--only", "J8"], "expect": {"exit": 1, "mutates": false, "expect_stdout": ["MODEL J8 UNRUN — 모형 안의 model/own/old/judge.sh 이 PIN 의 원본과 다르다(또는"]}, "why": "돌리는 스크립트의 이름을 풀지 못했고 어느 PIN 도 찾지 못했으면 같은 사본이 있어도 무엇을 돌렸는지 모른다"},
+    {"id": "f1393-model-pin-not-called-still-measured", "category": "baseline", "ledger": "model/own/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/own/new", "--only", "J9,J10"], "expect": {"exit": 0, "mutates": false, "expect_stdout": ["MODEL J9 PASS", "MODEL J10 PASS"]}, "why": "사본이 모두 같으면 잰 것이다. 돌리는 스크립트와 무관한 변수(종료 코드)는 묻지 않는다"},
+    {"id": "f1393-model-helper-outside-the-run-folder", "category": "baseline", "ledger": "model/sub/base/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/sub/odd"], "expect": {"exit": 1, "mutates": false, "expect_stdout": ["MODEL K1 UNRUN — 모형 안의 tools/judge.sh 이 PIN 의 원본과 다르다(또는"]}, "why": "IMPL_ROOT 헤더가 없으면 원장 ROOT 가 구현 트리다. 실행 폴더 밖의 도우미도 모형의 사본과 견준다"},
+    {"id": "f1393-model-helper-outside-the-run-folder-same", "category": "baseline", "ledger": "model/sub/base/plan.md", "env": {"FZ_IMPL_ROOT": ""}, "args": ["--model-probe", "tests/fixtures/gates/model/sub/base"], "expect": {"exit": 0, "mutates": false, "expect_stdout": ["MODEL K1 PASS"]}, "why": "짝 — 사본이 같으면 잰 것이다"},
+    {
+      "id": "f1393-model-only-without-names",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/new",
+        "--only",
+        " , "
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "--only 에 id 가 없다"
+        ]
+      },
+      "why": "이름 없는 --only 를 전부로 읽지 않는다"
+    },
+    {
+      "id": "f1393-model-probe-asks-for-the-instrument-review",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/new",
+        "--only",
+        "J2,J3"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL J2 UNRUN — instrument-review:첫 측정 산출",
+          "MODEL J3 UNRUN — tools-missing:fz-no-such-tool"
+        ]
+      },
+      "why": "기준선이 돌리지 않는 게이트(측정 전 검토 대기 · 도구 부재)는 모형에서도 돌리지 않는다"
+    },
+    {
+      "id": "f1393-model-probe-does-not-run-a-writing-gate",
+      "category": "baseline",
+      "ledger": "model/own/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/own/new",
+        "--only",
+        "J4"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL J4 EXCLUDED — writes — 구현 트리의 f.txt 를 고친다"
+        ]
+      },
+      "why": "돌리지 않은 게이트를 통과로 세지 않는다"
+    },
+    {
+      "id": "f1393-model-probe-stops-at-the-budget",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/new",
+        "--budget",
+        "0"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL P1 UNRUN — budget",
+          "MODEL P2 UNRUN — budget"
+        ]
+      },
+      "why": "예산을 다 썼으면 최소 시간을 얹어 돌리지 않는다"
+    },
+    {
+      "id": "f1393-model-probe-before-any-writing-mode",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/new",
+        "--from-plan",
+        "none.json"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "각각 단독 모드다"
+        ]
+      },
+      "why": "원장을 쓰는 모드가 먼저 돌아 모형 옵션이 말없이 버려지지 않는다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

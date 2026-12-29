@@ -52,3 +52,11 @@ STATE: active
   EXPECT: never-u7
   SIDE_EFFECTS: none
   EVIDENCE: pending
+
+- [ ] U8: node 시험 파일을 정하지 않은 변수로 부른다 (F-1386)
+  CRITERION: 시험이 통과한다
+  CHECK: printf "Could not find '%s'\n" "$FZ_BASELINE_U8_SURELY_UNSET/checks/test.js"; exit 1
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 20
+  EVIDENCE: pending

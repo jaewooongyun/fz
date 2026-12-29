@@ -32,6 +32,7 @@ exit(대조): 0 신규 · 삭제 파일 전부 포함 · 1 빠진 신규 · 삭�
 """
 import argparse
 import codecs
+import contextlib
 import os
 import re
 import shutil
@@ -257,33 +258,49 @@ def scope_note(work_dir, rows, repo):
     return f"WRITE-SCOPE outside={len(outside)} of {len(rows)} — {' · '.join(outside[:10])}" + (f" · 생략 {rest}" if rest > 0 else "")
 
 
-def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None, dry=False):
+def first_tree(out_dir):
+    """--write 가 남긴 트리 — 고친 줄은 여기서부터 센다."""
+    try:
+        return open(os.path.join(out_dir, "diff.tree"), encoding="utf-8").read().strip()
+    except OSError as e:
+        raise GitFail(f"앞 트리가 없다 — --write 를 먼저 돌린다({e})")
+
+
+def diff_body(repo, out_dir, base, end, work_dir):
+    """(저장소 뿌리, 작업 트리의 id, 견준 끝 트리의 id, diff 글) — 못 뜨면 GitFail."""
+    top, work = snapshot(repo, [out_dir, work_dir])
+    tree = _git(top, "rev-parse", "--verify", f"{end}^{{tree}}").decode().strip() if end else work
+    # hunk 머리의 이름은 git 기본 규칙(0열 문장)으로 고정한다 — `*.py diff=python` 이면 앞의 def 가 적혀 되돌림 표가 0열 표 안의 줄을 시험으로 읽는다
+    return top, work, tree, _git(top, "-c", "core.quotePath=false", "-c", "diff.python.xfuncname=^[A-Za-z_$].*$", "diff", "--no-ext-diff", "--no-color",
+                                 "--src-prefix=a/", "--dst-prefix=b/", base, tree)
+
+
+def check_fix(repo, out_dir, end=None, out=sys.stdout, work_dir=None):
+    """fix.patch 가 지금 고친 줄과 같은가 — 아무것도 쓰지 않는다."""
+    try:
+        body = diff_body(repo, out_dir, first_tree(out_dir), end, work_dir)[3]
+    except GitFail as e:
+        print(f"UNRUN: 고친 줄을 견주지 못했다 — {e} (⛔ 통과 아님)", file=out)
+        return 2
+    try:
+        same = open(os.path.join(out_dir, "fix.patch"), "rb").read() == body
+    except OSError:
+        same = not body
+    print(f"fix-patch: {'지금 고친 줄과 같다' if same else '지금 고친 줄과 다르다 — --write-fix 로 다시 뜨고 재확인 대상을 다시 잰다'}", file=out)
+    return 0 if same else 1
+
+
+def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None):
     os.makedirs(out_dir, exist_ok=True)
     tree_file = os.path.join(out_dir, "diff.tree")
     try:
-        if fix:
-            try:
-                base = open(tree_file, encoding="utf-8").read().strip()
-            except OSError as e:
-                raise GitFail(f"앞 트리가 없다 — --write 를 먼저 돌린다({e})")
-        top, work = snapshot(repo, [out_dir, work_dir])
-        tree = work
-        if end:
-            tree = _git(top, "rev-parse", "--verify", f"{end}^{{tree}}").decode().strip()
+        base = first_tree(out_dir) if fix else base
+        top, work, tree, body = diff_body(repo, out_dir, base, end, work_dir)
         names = _git(top, "-c", "core.quotePath=false", "diff", "--name-status", "-z", base, tree)
-        # hunk 머리의 이름은 git 기본 규칙(0열 문장)으로 고정한다 — `*.py diff=python` 이면 앞의 def 가 적혀 되돌림 표가 0열 표 안의 줄을 시험으로 읽는다
-        body = _git(top, "-c", "core.quotePath=false", "-c", "diff.python.xfuncname=^[A-Za-z_$].*$", "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
     except GitFail as e:
         print(f"UNRUN: diff 를 뜨지 못했다 — {e} (⛔ 통과 아님)", file=out)
         return 2
     path = os.path.join(out_dir, "fix.patch" if fix else "diff.patch")
-    if dry:
-        try:
-            had = open(path, "rb").read()
-        except OSError:
-            had = b""
-        print(f"fix-patch: {'지금 고친 줄과 같다' if had == body else '지금 고친 줄과 다르다 — --write-fix 로 다시 뜨고 재확인 대상을 다시 잰다'}", file=out)
-        return 0 if had == body else 1
     if not fix:
         if os.path.exists(path):
             os.replace(path, os.path.join(out_dir, "diff.prev.patch"))
@@ -432,7 +449,10 @@ def self_test():
         check("f1213-later-files-listed", "바뀐 파일: b.txt —" in s13.text
               and "⚠️" not in s12.text, f"{s12.text} {s13.text}")
         # F-1394 — 마감이 보는 낡음: 방금 뜬 것 · 뜬 뒤 더 고친 것 · 파일이 없는 것
-        dry = lambda: write(repo, out_dir, fix=True, out=Sink(), dry=True)   # noqa: E731
+        dry = lambda: check_fix(repo, out_dir, out=Sink())   # noqa: E731
+        with contextlib.redirect_stdout(Sink()):
+            cli = [main([how, "--repo", repo, "--out", out_dir]) for how in ("--check-fix", "--write-fix", "--check-fix")]
+        check("write-and-check-from-the-command-line", cli == [0, 0, 0], cli)
         got = [dry()]
         with open(os.path.join(repo, "b.txt"), "a") as fh:
             fh.write("again\n")
@@ -600,7 +620,9 @@ def main(argv):
     if a.write or a.write_fix or a.check_fix:
         if not a.out:
             ap.error("--write · --write-fix · --check-fix 에는 --out 이 있어야 한다")
-        return write(a.repo, a.out, base=a.base, end=a.end, fix=not a.write, work_dir=a.work_dir, dry=a.check_fix)
+        if a.check_fix:
+            return check_fix(a.repo, a.out, end=a.end, work_dir=a.work_dir)
+        return write(a.repo, a.out, base=a.base, end=a.end, fix=a.write_fix, work_dir=a.work_dir)
     return run(a.diff, a.repo, work_dir=a.work_dir)
 
 

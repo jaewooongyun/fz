@@ -199,7 +199,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 - 켬이면 필수 단계는 `run` · `config` 에서 건너뛰지 않는다. 명시 플래그 단계는 플래그가 없으면 decide 도 부르지 않는다. 명시 호출은 사용자가 부를 때만 decide 를 부른다
 - 표에 GPT 단계를 더하면 그 스킬 문서에도 decide 줄을 둔다 — `tests/fixtures/gpt/branch` 의 `all-consumers-use-common` 이 GPT kind 를 부르는 스킬마다 decide 또는 이 절을 가리키는지 본다(스킬 단위다 — 호출 자리마다의 검사는 아니다)
 - 이 표는 산문이다 — kind 레지스트리(`scripts/gpt-kinds.json`)의 `callers` 와 행을 잇는 기계 검사는 없다. 표를 고치면 레지스트리 호출자와 함께 본다
-- **재검증 횟수**: 정본: `modules/cross-validation.md` § 재검증 라운드 상한(세는 호출 · 같은 입력 멈춤 · 예산 소진 · 거부 exit 19)이고, 호출 줄 레시피(`FZ_GPT_ARTIFACT` · `FZ_WORK_DIR`)의 정본: `modules/fz-gpt-subcommands-core.md` § verify. 거부(19)면 다시 부르지 않는다. fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(`skills/fz-plan/SKILL.md` 1a)
+- **재검증 횟수**: 호출 줄 앞에 `FZ_GPT_ARTIFACT=<산출물 이름>` 과 `FZ_WORK_DIR=<작업 폴더>` 를 달면 정문이 횟수를 센다. 상한을 넘거나 같은 입력이면 exit 19 로 거부한다. 거부되면 다시 부르지 않는다(정본: `modules/cross-validation.md` § 재검증 라운드 상한). fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(`skills/fz-plan/SKILL.md` 1a)
 
 ## GPT 미사용 (off · CLI 없음)
 

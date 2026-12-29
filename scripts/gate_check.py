@@ -53,6 +53,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import shell_tokens  # noqa: E402 — 형제 모듈(셸 토크나이저 — 표준 라이브러리만 쓴다)
 from tree_key import (_CLI_CACHE, GATE_TIMEOUT_ENV, HASH_LEN, RUNNER_CACHE_ENV, RUNNER_FRESH_ENV, RUNNER_NOTICE_ENV,   # noqa: E402 — 통과 기록의 지문은 잎 모듈에 있다
                       cli_version, env_fingerprint, item_digest, path_fingerprint, sha, tree_fingerprint)
 
@@ -927,6 +928,11 @@ def impl_env(ledger):
     return dict(os.environ, FZ_IMPL_ROOT=impl)
 
 
+def impl_root(ledger) -> str:
+    """이 원장이 재는 구현 트리 — 환경 `FZ_IMPL_ROOT` · `IMPL_ROOT` 헤더 · 원장 ROOT 순서다. 모형을 재는 자리는 모두 이것을 부른다."""
+    return os.path.realpath(os.environ.get("FZ_IMPL_ROOT") or (ledger.headers.get("IMPL_ROOT") or "").strip() or ledger.root)
+
+
 def tool_drift(gate, ledger, state=None) -> list:
     """기록 판정은 met 인데 선언 도구가 지금 없는 것 — '환경 드리프트'(F-291). `--status` · `--discover` 가 같은 함수를 쓴다.
 
@@ -998,7 +1004,7 @@ GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|inva
 #    오류가 그 경로를 가리킬 때만 센다 — `<경로>: No such file` · `can't open file '<경로>'` · `[Errno 2] …: '<경로>'`. 같은 줄의 다른 파일 오류나
 #    '기대한 글을 못 찾았다' 는 단언의 실패는 못 연 것이 아니다
 _NO_OPEN = r"(?:no such file(?: or directory)?|permission denied|(?:can't|cannot|can not|could not|failed to|unable to) (?:(?:open|access|stat|read|load)(?: (?:input|file|module|script))*|find(?: (?:input|file|module|script))+))"
-_NO_OPEN_HEAD = rf"(?i:{_NO_OPEN}|command not found|없다|없음|못했다)(?:, \w+)?[ \t]*[:—-]?[ \t]*['\"`(]?"   # `, open '<경로>'` 는 node 의 ENOENT 꼴이다
+_NO_OPEN_HEAD = rf"(?i:{_NO_OPEN}|command not found|없다|없음|못했다)(?:, \w+)?[ \t]*[:—-]?[ \t]*['\"`(]?"   # `, open '<경로>'` 는 node 의 ENOENT 꼴이다 · 파일이 없는 `node --test` 는 `Could not find '<경로>'` 한 줄만 낸다(아래 함수의 셋째 갈래)
 _NO_OPEN_TAIL = (rf"['\"`)]?[ \t]*(?:[:—-][ \t]*)?(?:\[Errno \d+\][ \t]*|stat: )?(?:(?:을|를|이|가|은|는)[ \t]*)?"
                  rf"(?i:{_NO_OPEN}|(?<=: )not found[ \t]*$|does not exist[ \t]*$|(?:열|읽|찾)지 못|못 (?:연|열|읽|찾)|없다|없음)")
 _VAR_PATH_RE = re.compile(r"""\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(/[^\s"';|&)}`$]+)""")
@@ -1011,7 +1017,7 @@ def unset_path_var(check: str, env, out: str) -> str:
     defined = {n for rx in _VAR_DEF_RES for n in rx.findall(check)}
     return next((n for n, rest in ((a or b, r) for a, b, r in _VAR_PATH_RE.findall(check)) if n not in defined and not env.get(n)
                  for p in [re.escape(rest) + r"(?![\w./-])"]
-                 if re.search(rf"{_NO_OPEN_HEAD}{p}(?=['\"`)\]]*[ \t]*(?:$|[:,;.(—]))|(?:^|[\s\"'(:=`]){p}{_NO_OPEN_TAIL}", out, re.M)), "")
+                 if re.search(rf"{_NO_OPEN_HEAD}{p}(?=['\"`)\]]*[ \t]*(?:$|[:,;.(—]))|(?:^|[\s\"'(:=`]){p}{_NO_OPEN_TAIL}|^Could not find '{p}'$", out, re.M)), "")
 
 
 def broken_command(result, check: str, env) -> str:
@@ -2173,7 +2179,9 @@ def self_test() -> int:
         print(f"⛔ 매니페스트 없음: {manifest_path}", file=sys.stderr)
         return EXIT_INFRA
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    cases = manifest["cases"]
+    import lang_packs
+    have = {"", *(p.language for p in lang_packs.packs())}
+    cases = [c for c in manifest["cases"] if c.get("pack", "") in have]   # `pack` = 그 언어 팩이 내는 경고 — 팩을 뺀 트리에서는 묻지 않는다
 
     passed, failed = 0, []
     for case in cases:
@@ -3087,7 +3095,6 @@ def _neg_greps(cmd: str) -> list:
 SRC_GREP_RE = re.compile(r"""\bgrep\s+((?:-[\w-]+(?:=\S+)?\s+)*)(?:-e\s+)?('[^']+'|"[^"]+")\s+((?:"[^"]*"|'[^']*'|[^\s;&|)])+)""")
 SRC_EXT_RE = re.compile(r"\.(?:swift|kt|java|m|mm|h|c|cc|cpp|ts|tsx|js|jsx|go|rs|rb)[\"']?$")
 CODE_LIT_RE = re.compile(r"[A-Za-z_]\w*\s*(?:[=(:]|\.\w)|[a-z][A-Z]|\b(?:func|class|struct|enum|deinit|init|let|var|private|import|return|override|isolated)\b")
-SIM_NAME_RE = re.compile(r"-destination\s+(?:'[^']*'|\"[^\"]*\"|\S+)")
 SELF_CHECK_RE = re.compile(r"self[-_]?test|positive|양성", re.I)
 GLOB_ALL_RE = re.compile(r"\ball\((?:[^()]|\([^()]*\))*\bin\s+(?:sorted\()?([\w.]+)")
 RUNS_FILE_RE = re.compile(r"\.(?:py|sh)$")
@@ -3158,10 +3165,8 @@ def check_lints(gid, cmd: str, tools: list) -> list:
     if lits:
         warns.append(f"⚠️  {gid}: 소스 파일에서 구현 문자열을 찾는다({first_n(['`' + x[:32] + '`' for x in lits], 3, ' · ')}) — 구현 꼴만 바뀌어도 깨지고 동작 회귀는 못 잡는다. "
                      "같은 계약을 동작 시험이나 변이로 잰다(F-1192)")
-    for m in SIM_NAME_RE.finditer(cmd):
-        if "Simulator" in m.group(0) and "name=" in m.group(0) and "id=" not in m.group(0):
-            warns.append(f"⚠️  {gid}: 시뮬레이터를 이름으로 고른다 — 같은 이름의 다른 세션 기기에서 돌거나 못 찾는다. 이 작업이 만든 기기의 `id=` 를 박는다(F-1193)")
-            break
+    import lang_packs   # 원장을 만들 때만 쓴다 — 정지 훅이 이 파일을 불러올 때는 팩을 읽지 않는다
+    warns += [f"⚠️  {gid}: {note}" for notes in lang_packs.hook("command_notes") for note in notes(cmd)]
     for shown, text in tools:
         if text is None:
             warns.append(f"⚠️  {gid}: 저장소 밖 판정 스크립트 {shown} 의 본문을 못 읽었다 — 양성 대조가 있는지 보지 못했다. 경로를 확인하고, 아직 안 만든 것이면 만든 뒤 다시 본다(F-1186)")
@@ -3178,6 +3183,24 @@ def check_lints(gid, cmd: str, tools: list) -> list:
 ITEM_SPLIT_RE = re.compile(r"\s+·\s+|;\s*|,\s+|(?<=고)\s+")
 
 
+RUN_NAME_RE = re.compile(r"[\w.-]*(?:test|build)")
+RUN_ARG_RE = re.compile(r":?(?:[\w.-]+:)*(?:(?:py|unit|vs)?tests?|build)(?:[A-Z:_-]\w*)*")   # `test` · `:app:testDebug` · `test:unit` · `-m pytest`
+NOT_RUNNERS = {"test", "[", "[[", "grep", "rg", "echo", "printf", "cat", "ls", "find", "cd", "head", "tail", "sed", "awk", "wc", "diff", "cmp", "git",
+               "rm", "mkdir", "cp", "mv", "ln", "touch"}
+
+
+def _runs_build_or_test(cmd: str) -> bool:
+    """빌드나 시험을 돌리는 명령인가 — 도구 이름이나 인자가 test · build 다. 조건식 `test -f x` 와 글을 찾고 찍는 명령은 세지 않는다.
+    명령 자리와 인자는 공용 토크나이저가 정한다 — 따옴표 안의 글은 한 인자고, `bash -c` 의 본문은 다시 읽는다. 못 읽는 꼴(`case` 등)이 있으면 그 앞까지만 본다."""
+    toks = shell_tokens.lex(cmd)
+    while shell_tokens.is_unknown(toks):
+        cmd = cmd[:toks.pos].rpartition(" ")[0]
+        toks = shell_tokens.lex(cmd)
+    named = [(os.path.basename(c.name.text), [a.text for a in c.args]) for c in shell_tokens.commands(toks) if c.name is not None]
+    inline = [a for n, args in named if n in ("bash", "sh", "zsh") and any(re.fullmatch(r"-\w*c", x) for x in args) for a in args if " " in a]
+    return any(n not in NOT_RUNNERS and (RUN_NAME_RE.fullmatch(n) or any(map(RUN_ARG_RE.fullmatch, args))) for n, args in named) or any(map(_runs_build_or_test, inline))
+
+
 def _uncovered(crit: str, cmd: str, covers, tools: list) -> str:
     """F-1197 — criterion 의 재는 항목마다 판정 단언이 짝지어졌는가 — 문제 한 줄 | ''. `covers` = {항목: 단언 글자} · 단언 글자는 command 나 그것이 부르는 스크립트에 있어야 한다."""
     if covers is not None:
@@ -3188,7 +3211,7 @@ def _uncovered(crit: str, cmd: str, covers, tools: list) -> str:
         lost = [k for k in covers if str(k) not in crit]
         return " · ".join(([f"단언이 command · 스크립트에 없다: {first_n(gone, 4)}"] if gone else []) + ([f"criterion 에 없는 항목: {first_n(lost, 4)}"] if lost else []))
     items = [x for x in ITEM_SPLIT_RE.split(crit) if len(x.strip()) >= 2]
-    if len(items) < 3 or not (any(t is not None for _p, t in tools) or "xcodebuild" in cmd):
+    if len(items) < 3 or not (any(t is not None for _p, t in tools) or _runs_build_or_test(cmd)):
         return ""
     return f"기준 항목이 {len(items)}개인데 어느 단언이 재는지 짝이 없다 — verify.covers 에 {{항목: 단언 글자}} 를 적는다"
 
@@ -3887,10 +3910,10 @@ def baseline_lock_path(ledger_path: Path) -> Path:
     return real.with_name(real.name + ".baseline.lock")
 
 
-def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed: set, ledger_ids=None) -> None:
+def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed=None, ledger_ids=None) -> None:
     """앞 기록 재읽기 · 병합 · 원자 교체를 잠금 안에서 한 번에(F-964). 이번에 잰 행과 allowed 가 이기고, 재지 않은 행은 앞 기록 그대로다.
     재지 않은 행의 허용은 잠금 안에서 다시 읽은 값이다 — 시작 때 읽은 앞 허용을 여기서 다시 넣지 않는다(F-976 · 그 사이 다른 실행이
-    철회했을 수 있다). ledger_ids 를 주면(전체 탐침) 그 밖 id 의 허용은 버리고 결과 행은 남긴다. 잠금 · 앞 기록 읽기 실패면 쓰지 않는다
+    철회했을 수 있다). ledger_ids 를 주면(전체 탐침) 그 밖 id 의 허용은 버리고 결과 행은 남긴다. allowed 가 None 이면 허용이 없는 기록(모형)이라 그 칸을 쓰지 않는다. 잠금 · 앞 기록 읽기 실패면 쓰지 않는다
     (InfraError → exit 2 · 원본 보존)."""
     if fcntl is None:
         raise InfraError("기준선 기록을 잠그지 못한다(fcntl 없음) — 덮지 않는다")
@@ -3913,11 +3936,30 @@ def baseline_merge_write(out: Path, lock: Path, rows: dict, allowed: set, ledger
         kept = prev_allow - set(rows)
         if ledger_ids is not None:
             kept &= set(ledger_ids)
-        allow = sorted(kept | set(allowed))
-        write_atomic(out, json.dumps({"schema": 1, "allow_pass": allow, "gates": {**keep, **rows}},
+        allow = {} if allowed is None else {"allow_pass": sorted(kept | set(allowed))}
+        write_atomic(out, json.dumps({"schema": 1, **allow, "gates": {**keep, **rows}},
                                      ensure_ascii=False, indent=1) + "\n")
     finally:
         os.close(fd)
+
+
+def skip_reason(gate: Gate, cwd: str, env, left: float) -> tuple:
+    """측정(기준선 · 모형)이 이 CHECK 를 돌리지 않는 까닭 → (결과, 까닭) · 돌려도 되면 ('', ''). 두 측정이 같은 것을 본다."""
+    se = gate.attrs.get("SIDE_EFFECTS", "").strip()
+    if not se:
+        return "UNRUN", "side-effects-undeclared"
+    if se.startswith("writes"):
+        return "EXCLUDED", se
+    if missing_tools(gate):
+        return "UNRUN", "tools-missing:" + ",".join(missing_tools(gate))
+    if missing_env(gate, env):
+        return "UNRUN", "env-missing:" + ",".join(missing_env(gate, env))
+    if not Path(cwd).is_dir():
+        return "UNRUN", "cwd-missing"
+    review = instrument_review_problem(gate, cwd)
+    if review:   # 검토 전 측정을 이 측정이 먼저 돌리지 않는다(GPT check P2 · F-779)
+        return "UNRUN", "instrument-review:" + review
+    return ("UNRUN", "budget") if left <= MIN_PER_CHECK_S else ("", "")
 
 
 def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> int:
@@ -3958,7 +4000,6 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
         if (want and gate.id not in want) or gate_state(gate, ledger) in ("abandoned", "deferred"):
             continue
         timeout = float(gate.attrs.get("TIMEOUT", DEFAULT_TIMEOUT_S))
-        se = gate.attrs.get("SIDE_EFFECTS", "").strip()
         res, reason, elapsed, h = "UNRUN", "", 0.0, None
         if not gate.is_runnable:
             res, reason = "EXCLUDED", "manual"
@@ -3966,21 +4007,8 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
             cwd = resolve_cwd(gate, ledger)
             h = oracle_hash(gate, cwd)
             remaining = budget_s - (time.monotonic() - started)
-            if not se:
-                reason = "side-effects-undeclared"
-            elif se.startswith("writes"):
-                res, reason = "EXCLUDED", se
-            elif missing_tools(gate):
-                reason = "tools-missing:" + ",".join(missing_tools(gate))
-            elif missing_env(gate, impl_env(ledger)):
-                reason = "env-missing:" + ",".join(missing_env(gate, impl_env(ledger)))
-            elif not Path(cwd).is_dir():
-                reason = "cwd-missing"
-            elif instrument_review_problem(gate, cwd):   # 검토 전 측정을 기준선이 먼저 돌리지 않는다(GPT check P2 · F-779)
-                reason = "instrument-review:" + instrument_review_problem(gate, cwd)
-            elif remaining <= MIN_PER_CHECK_S:
-                reason = "budget"
-            else:
+            res, reason = skip_reason(gate, cwd, impl_env(ledger), remaining)
+            if not res:
                 t0 = time.monotonic()
                 result = run_check(gate, cwd, remaining, impl_env(ledger))
                 elapsed = time.monotonic() - t0
@@ -4060,17 +4088,58 @@ def model_cwd(g: Gate, ledger: Ledger, tree: str):
     구현 트리 안의 CWD 는 모형의 같은 자리로 옮긴다. `FZ_IMPL_ROOT` 를 읽는 게이트는 환경 값으로 모형을 보므로 CWD 를 그대로 둔다.
     둘 다 아니면 원래 트리를 다시 잰 것이라 통과해도 모형을 봤다는 근거가 없다."""
     cwd = resolve_cwd(g, ledger)
-    impl = os.path.realpath(os.environ.get("FZ_IMPL_ROOT") or (ledger.headers.get("IMPL_ROOT") or "").strip() or ledger.root)
+    impl = impl_root(ledger)
     here = os.path.realpath(cwd)
     if (here == impl or here.startswith(impl + os.sep)) and os.path.isdir(os.path.join(tree, os.path.relpath(here, impl))):
         return os.path.join(tree, os.path.relpath(here, impl))
     said = [g.attrs.get("CHECK", "")]
+    said += [p.read_text(encoding="utf-8", errors="replace") for _, p in pin_script_paths(g, ledger) if p.is_file()]
+    return cwd if any("FZ_IMPL_ROOT" in s for s in said) else None
+
+
+def pin_script_paths(g: Gate, ledger: Ledger) -> list:
+    """이 게이트가 PIN 에 가진 판정 스크립트마다 (선언한 글, 경로) — 절대 경로 PIN 은 왼쪽을 덮는다."""
+    out = []
     for item in pin_items(g):
         m = PIN_VAR_RE.match(item)
-        p = Path(os.environ.get(m.group(1), "")) / m.group(2) if m else Path(ledger.root) / item   # 절대 경로 PIN 은 왼쪽을 덮는다
-        if MODEL_SCRIPT_RE.search(item) and p.is_file():
-            said.append(p.read_text(encoding="utf-8", errors="replace"))
-    return cwd if any("FZ_IMPL_ROOT" in s for s in said) else None
+        if MODEL_SCRIPT_RE.search(item):
+            out.append((item, Path(os.environ.get(m.group(1), "")) / m.group(2) if m else Path(ledger.root) / item))
+    return out
+
+
+OPENS_SCRIPT_RE = re.compile(r"python[\d.]*|node|perl|ruby|\.|source|eval")
+
+
+def _unread_script(check: str, opened) -> bool:
+    """CHECK 가 돌리는 스크립트의 자리를 풀지 못했나 — 명령 자리와 인터프리터의 첫 인자를 본다. 읽지 못한 명령도 풀지 못한 것이다. `opened` = 낱말 → 경로(못 풀면 None)."""
+    cmds = shell_tokens.commands(shell_tokens.lex(check), shells=True)
+    if shell_tokens.is_unknown(cmds) or any(c.unsure for c in cmds):
+        return True
+    ran = [next((a for a in c.args if a.text[:1] != "-"), None) if OPENS_SCRIPT_RE.fullmatch(os.path.basename(c.name.text)) else c.name for c in cmds if c.name is not None]
+    return any(w is not None and opened(w.text) is None for w in ran)
+
+
+def model_judge_gap(g: Gate, ledger: Ledger, cwd: str, env: dict) -> str:
+    """CHECK 가 부르는 판정 스크립트가 모형에서는 모형의 사본일 수 있다(상대 경로 · `$FZ_IMPL_ROOT/…`) — PIN 이 찍는 원본과 내용이 다르면 그 이름, 아니면 ''.
+    CHECK 의 낱말마다 원래 환경과 모형 환경에서 열리는 파일을 풀어 견준다. CHECK 에 나오지 않는 PIN(판정기가 부르는 도우미)은 모형의 같은 자리에 있는 사본과 견준다.
+    이름은 나오는데 여는 자리를 풀지 못하거나(모르는 변수 · 앞선 cd), 어느 PIN 도 여는 자리를 찾지 못했고 돌리는 스크립트의 이름도 풀지 못하면(`bash "$j.sh"`) 그것도 다른 것으로 본다."""
+    def opened(word, at, given):
+        w = re.sub(r"\$(?:\{(\w+)(?::?-[^}]*)?\}|(\w+))", lambda m: given.get(m[1] or m[2]) or m[0], word)
+        return None if "$" in w or not w else Path(os.path.realpath(os.path.join(at, w)))
+    check, was, home = g.attrs.get("CHECK", ""), impl_env(ledger) or os.environ, resolve_cwd(g, ledger)
+    words = set(re.split(r"[\s;|&()<>=]+", re.sub(r"[\"'\\]", "", check)))
+    places = [(os.path.realpath(a), b) for a, b in ((home, cwd), (impl_root(ledger), env.get("FZ_IMPL_ROOT"))) if a and b]
+    pins, found = pin_script_paths(g, ledger), False
+    for item, p in pins:
+        real = os.path.realpath(p)
+        twins = [opened(w, cwd, env) for w in words if opened(w, home, was) == Path(real)]
+        found = found or bool(twins)
+        if not twins and any(os.path.basename(w) == p.name for w in words):
+            return item
+        twins = twins or [c for a, b in places if real.startswith(a + os.sep) for c in [Path(b) / os.path.relpath(real, a)] if c.is_file()]
+        if any(not (t and t.is_file() and p.is_file() and t.read_bytes() == p.read_bytes()) for t in twins):
+            return item
+    return pins[0][0] if pins and not found and _unread_script(check, lambda w: opened(w, home, was)) else ""
 
 
 def model_probe(ledger: Ledger, tree, unseen, only, budget_s: float) -> int:
@@ -4082,6 +4151,8 @@ def model_probe(ledger: Ledger, tree, unseen, only, budget_s: float) -> int:
     want = {x.strip() for x in (only or "").split(",") if x.strip()}
     targets = [g for g in (ledger.gates if want else model_gates(ledger)) if not want or g.id in want]
     lost = want - {g.id for g in targets if g.is_runnable}
+    if only is not None and not want:   # 쉼표나 공백뿐인 --only 를 '전부' 로 읽지 않는다
+        raise InfraError("--only 에 id 가 없다")
     if lost or (unseen is not None and (not want or not unseen.strip() or "\n" in unseen)):
         raise InfraError(f"--only 에 없거나 실행 게이트가 아닌 id: {', '.join(sorted(lost))}" if lost else "--model-unseen 은 한 줄 사유와 --only <id,…> 가 함께 필요하다")
     if unseen is None and not Path(tree).is_dir():
@@ -4095,16 +4166,23 @@ def model_probe(ledger: Ledger, tree, unseen, only, budget_s: float) -> int:
             res, why = "UNSEEN", unseen.strip()
         elif cwd is None:
             res, why = "UNRUN", "CHECK · CWD · PIN 스크립트가 모형을 가리키지 않는다(FZ_IMPL_ROOT 가 없다)"
-        elif not g.attrs.get("SIDE_EFFECTS", "").strip().startswith(("none", "tmp")):
-            res, why = "UNRUN", "SIDE_EFFECTS 가 none · tmp 가 아니다"
+        elif gap := model_judge_gap(g, ledger, cwd, env):
+            res, why = "UNRUN", f"모형 안의 {gap} 이 PIN 의 원본과 다르다(또는 CHECK 가 여는 자리를 풀지 못했다) — 확정할 판정 스크립트로 잰 것이 아니다"
         else:
-            r = run_check(g, cwd, max(MIN_PER_CHECK_S, budget_s - (time.monotonic() - started)), env)
+            res, why = skip_reason(g, cwd, env, budget_s - (time.monotonic() - started))
+        if not res:
+            r = run_check(g, cwd, budget_s - (time.monotonic() - started), env)
             res, why = ("PASS", "") if r.ok else ("FAIL" if r.measured else "UNRUN", f"{r.error} · {_last_line(r.output)}")
-        bad += res in ("FAIL", "UNRUN")
+        bad += res not in ("PASS", "UNSEEN")
         rows[g.id] = {"result": res, "why": why, "oracle_hash": oracle_hash(g, resolve_cwd(g, ledger)), "pin": pin_digest(g, ledger.root)}
         print(f"MODEL {g.id} {res}" + (f" — {why}" if why else ""))
-    baseline_merge_write(model_path(ledger.path), baseline_lock_path(ledger.path), rows, set())   # 재지 않은 행은 잠금 안에서 앞 기록을 그대로 둔다
+    baseline_merge_write(model_path(ledger.path), baseline_lock_path(ledger.path), rows)   # 재지 않은 행은 잠금 안에서 앞 기록을 그대로 둔다
     return EXIT_UNMET if bad else EXIT_OK
+
+
+def contract_moved(row: dict, g: Gate, ledger: Ledger, pin=False) -> bool:
+    """기록(기준선 · 모형)을 남긴 뒤 이 게이트의 계약이 바뀌었나 — `pin` 이면 기록에 적힌 PIN 파일 내용까지 본다."""
+    return row.get("oracle_hash") != oracle_hash(g, resolve_cwd(g, ledger)) or pin and row.get("pin") != pin_digest(g, ledger.root)
 
 
 def model_gap(g: Gate, ledger: Ledger, rows: dict) -> str:
@@ -4112,7 +4190,7 @@ def model_gap(g: Gate, ledger: Ledger, rows: dict) -> str:
     r = rows.get(g.id)
     if not r:
         return "기록이 없다"
-    if (r.get("oracle_hash"), r.get("pin")) != (oracle_hash(g, resolve_cwd(g, ledger)), pin_digest(g, ledger.root)):
+    if contract_moved(r, g, ledger, pin=True):
         return "기록 뒤에 계약이나 PIN 파일이 바뀌었다"
     return "" if r.get("result") in ("PASS", "UNSEEN") else f"모형에서 {r.get('result')} 였다"
 
@@ -4137,7 +4215,7 @@ def baseline_problems(ledger: Ledger) -> list:
         r = rows.get(g.id)
         if not isinstance(r, dict):
             out.append(f"{g.id}: 기준선에 없다")
-        elif r.get("oracle_hash") != oracle_hash(g, resolve_cwd(g, ledger)):
+        elif contract_moved(r, g, ledger):
             out.append(f"{g.id}: 기준선이 낡았다 — 측정 뒤 계약이 바뀌었다")
         elif r.get("result") == "PASS" and g.id not in allowed:
             out.append(f"{g.id}: 무변경 트리에서 PASS — --allow-pass 밖")
@@ -4737,6 +4815,12 @@ def _dispatch(argv, quiet: bool = False) -> int:
         #    `--help` 가 exit 2 가 되어 문서가 가리키는 "문법 SSOT" 진입로가 실패로 보인다.
         return EXIT_OK if e.code == 0 else EXIT_INFRA
 
+    # ⛔ 어느 모드보다 먼저 본다 — 원장을 쓰는 모드(--from-plan · --finalize …)가 먼저 돌고 모형 옵션이 말없이 버려지지 않는다
+    if (opt.model_probe, opt.model_unseen) != (None, None):
+        extra = [k for k, v in vars(opt).items() if v not in (None, False) and k not in ("ledger", "only", "budget", "model_probe")]
+        if extra != ([] if opt.model_unseen is None else ["model_unseen"]) or None not in (opt.model_probe, opt.model_unseen):
+            print("⛔ --model-probe 와 --model-unseen 은 각각 단독 모드다", file=sys.stderr)
+            return EXIT_INFRA
     if opt.self_test:
         return self_test()
     # ⛔ ledger 위치 인자 요구보다 **먼저** — discover 는 디렉토리를 받는다
@@ -4781,10 +4865,6 @@ def _dispatch(argv, quiet: bool = False) -> int:
         return EXIT_INFRA
     if opt.allow_pass is not None and not opt.baseline_probe:
         print("⛔ --allow-pass 는 --baseline-probe 와 함께만 쓴다", file=sys.stderr)
-        return EXIT_INFRA
-    if (opt.model_probe is not None or opt.model_unseen is not None) and (
-            opt.finalize or opt.reverify or opt.status or opt.confirm or opt.set_state or opt.baseline_probe or None not in (opt.model_probe, opt.model_unseen)):
-        print("⛔ --model-probe 와 --model-unseen 은 각각 단독 모드다", file=sys.stderr)
         return EXIT_INFRA
     if opt.no_baseline is not None and not opt.finalize:
         print("⛔ --no-baseline 은 --finalize 와 함께만 쓴다", file=sys.stderr)

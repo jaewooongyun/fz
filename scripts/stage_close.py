@@ -126,15 +126,15 @@ def checks(stage, w, root, session):
         steps, req = p("plan", "steps.json"), p("review", "requirement.md")
         if os.path.isfile(steps) and os.path.isfile(req):   # 요구 원문의 제외 대상마다 추적표 행(F-1338)
             out.append(("requirement", ["plan_integrity_check.py", steps, "--requirement", req], ""))
-        if glob.glob(p("code", "step-*.md")):
+        if glob.glob(p("code", "step-*.md")):   # 처음 diff 의 줄은 구현이 표를 적었을 때만 잰다. 고친 줄은 구현 기록이 없는 단독 리뷰에서도 잰다
             out.append(("reverts", table, ""))
-            fix = p("review", "fix.patch")   # 지적을 고치며 더한 줄 — 처음 diff 에는 없다(F-1394). 처음 diff 는 위 칸이 그대로 잰다
-            if root:   # 고친 뒤 다시 뜨지 않았으면 빈 파일도 '고친 것이 없다' 가 아니다
-                seen = os.path.isfile(p("review", "diff.tree"))
-                out.append(("fix-patch", ["check_review_diff.py", "--check-fix", "--repo", root, "--out", p("review"), "--work-dir", w] if seen else None,
-                            "" if seen else "review/diff.tree 가 없다(--write 로 뜨지 않은 diff — 고친 줄이 fix.patch 에 다 있는지 재지 못했다)"))
-            if text_of(fix).strip():
-                out.append(("reverts-fix", [*table, "--diff", fix], ""))
+        fix = p("review", "fix.patch")   # 지적을 고치며 더한 줄 — 처음 diff 에는 없다(F-1394)
+        if root:   # 고친 뒤 다시 뜨지 않았으면 빈 파일도 '고친 것이 없다' 가 아니다
+            seen = os.path.isfile(p("review", "diff.tree")) or "고침" in {x for _, x in slots.dispositions(text_of(doc))}   # 고친 것이 있는데 견줄 트리가 없으면 넘기지 않고 재지 못했다고 끝낸다
+            out.append(("fix-patch", ["check_review_diff.py", "--check-fix", "--repo", root, "--out", p("review"), "--work-dir", w] if seen else None,
+                        "" if seen else "review/diff.tree 가 없다(--write 로 뜨지 않은 diff — 고친 줄이 fix.patch 에 다 있는지 재지 못했다)"))
+        if os.path.isfile(fix) and Path(fix).read_bytes().strip():   # 글자로 읽히지 않는 패치도 빈 것이 아니다
+            out.append(("reverts-fix", [*table, "--diff", fix], ""))
         eyes(doc)
     ledger()
     return out
@@ -174,7 +174,7 @@ def structure_eye(w):
     text = fz_readers.outside_fences(text_of(os.path.join(w, "review", "self-review.md")))
     if slots.eye_rows(text).get("구조 눈") != "새 Claude":
         return None, ""
-    rows = [(c[0], m.group()) for c in slots.table_rows(slots.md_section(text, slots.LEAD_HEAD)) if len(c) > 2 for m in [re.match(r"고침|닫음|물음", c[2])] if m]
+    rows = [(c[0], said) for c, said in slots.dispositions(slots.md_section(text, slots.LEAD_HEAD))]
     odd = [i for i, _ in rows if not re.fullmatch(r"[A-Z]+\d+", i)]
     if odd:   # 0 건과 못 센 것을 같은 값으로 남기지 않는다
         return None, f"id 가 `C1` · `S1` · `L1` 꼴이 아니라 누구 지적인지 모른다 — {fz_readers.first_n(odd, 3)}"
@@ -358,10 +358,22 @@ def self_test() -> int:
         put("review/fix.patch")
         fix = ["--diff", os.path.join(t, "review", "fix.patch")]
         case("f1394-fixed-lines-need-the-table-too", (plain, empty, table(), table(root="/r")) == ([[]], [[]], [[], fix], [["--root", "/r"], ["--root", "/r", *fix]]), (plain, empty, table()))
+        doc, row = text_of(os.path.join(t, "review", "self-review.md")), "| id | 처분 |\n|---|---|\n| C1 | %s |\n"
+        put("review/self-review.md", row % "닫음 — a.py:1")
         fresh = [[(n, a and a[1], bool(s)) for n, a, s in checks("review", t, r, "s") if n == "fix-patch"] for r in (None, "/r")]
+        put("review/self-review.md", row % "고침")   # 고친 것이 있는데 견줄 트리가 없다 — 넘기지 않고 재서 '못 쟀다' 로 끝낸다
+        fresh.append([(n, a[1], s) for n, a, s in checks("review", t, "/r", "s") if n == "fix-patch"])
+        put("review/self-review.md", doc)
         put("review/diff.tree")
         fresh.append([(n, a[1], s) for n, a, s in checks("review", t, "/r", "s") if n == "fix-patch"])
-        case("f1394-fix-patch-asked-when-the-repo-is-known", fresh == [[], [("fix-patch", None, True)], [("fix-patch", "--check-fix", "")]], fresh)
+        case("f1394-fix-patch-asked-when-the-repo-is-known", fresh == [[], [("fix-patch", None, True)], *[[("fix-patch", "--check-fix", "")]] * 2], fresh)
+        alone = os.path.join(t, "alone")   # 구현 기록이 없는 단독 리뷰 — 처음 diff 는 재지 않고 고친 줄만 잰다. 글자로 읽히지 않는 패치도 빈 것이 아니다
+        os.makedirs(os.path.join(alone, "review"))
+        got = []
+        for raw in (b"", b"+x = '\xe9'\n"):
+            Path(alone, "review", "fix.patch").write_bytes(raw)
+            got.append([n for n, _, _ in checks("review", alone, None, "s") if n.startswith("reverts")])
+        case("f1394-standalone-review-asks-the-fixed-lines", got == [[], ["reverts-fix"]], got)
         case("code-eye-count-gets-the-diff", any("--diff" in a and "--need-eye" in a for a in go("code")[1]))
         case("code-last-step-has-the-eye", [os.path.basename(x) for x in eyed] == ["step-10.md"] and any("fz:review-correctness" in a for a in two), two)
         n = [sum("--step-artifact" in a for a in s) for s in (none, two)]
