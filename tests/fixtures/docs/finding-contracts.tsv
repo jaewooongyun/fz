@@ -469,6 +469,7 @@ F-966	scripts/lint_doc_freshness.py	has	n = mod.self_test_total()
 F-966	scripts/lint_doc_freshness.py	lacks	[sys.executable, str(hook), "--self-test"]
 F-965	modules/cross-validation.md	has	남은 라운드가 1 이면 새 기능 · 새 출력 꼴을 넣지 않는다 — 그 라운드에 생긴 finding 은 기록하고 다음 판 계획으로
 F-965	scripts/gpt_rounds.py	has	GPT-ROUNDS-NOTE: last-round
+F-1397	modules/cross-validation.md	has	남은 라운드가 하나면 `last-round-next`, 다 썼으면 `last-round-done`
 F-964	scripts/gate_check.py	lacks	같은 원장에 `--only` 를 동시에 두 번 돌리지 않는다
 F-964	scripts/gate_check.py	has	baseline_merge_write(out, baseline_lock_path(ledger.path), rows, record_allow, None if want else {g.id for g in ledger.gates})
 F-976	scripts/gate_check.py	has:replace	record_allow = explicit | (allowed & set(rows))

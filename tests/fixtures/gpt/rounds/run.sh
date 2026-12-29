@@ -298,6 +298,7 @@ case_fourth_round_rejected() {
   want "4번째 exit" "$(rc four-4)" 19
   grep -qF 'GPT-ROUNDS: budget-exhausted' "$T/g-four-4.err" 2>/dev/null || add "4번째 stderr 에 'GPT-ROUNDS: budget-exhausted' 없음 — $(etail four-4)"
   want "4번째 CLI 호출" "$(ncli four-4)" 0
+  want "끝맺음 알림(1 · 2 · 3라운드)" "$(for n in 1 2 3; do grep -o 'last-round-[a-z]*' "$T/g-four-$n.err" 2>/dev/null | tr '\n' ' '; printf '/'; done)" "/last-round-next /last-round-done /"   # F-1397 — 정문이 stderr 를 버리지 않는다
   [ ! -e "$O/v4.json" ] || add "거부된 호출의 --out 이 남았다(옛 결과를 새 판정으로 읽는다)"
   want "원장 live 라운드" "$(led live "$W/gpt-rounds.json" plan/verify)" "1,2,3"
   prompt four-5           # fz-plan Phase 2 꼴 — 고정 --out(3라운드와 같은 파일)으로 다시 부르면 거부돼도 마지막 판정은 남는다

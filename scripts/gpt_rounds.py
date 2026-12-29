@@ -28,6 +28,8 @@
           있으면 stderr 에 'GPT-ROUNDS-WARN: anchored-recheck' 와 슬롯 anchor 줄 번호를 남긴다(F-822 — 반영 대조는 Lead 몫 · F-508 · F-729)
 마지막    이번 예약이 살아 있는 라운드 집합에서 마지막 라운드(상한 + 사용자 허용 수)를 차지하면 stderr 'GPT-ROUNDS-NOTE: last-round' 한 줄 —
           같은 라운드의 짝 슬롯 예약에도 낸다 · 사후 재호출은 라운드를 쓰지 않아 내지 않는다(F-965 — 새 기능은 다음 판 계획으로)
+끝맺음    검증 계열의 유효 판정을 끝맺을 때 남은 라운드가 하나면 stderr 'GPT-ROUNDS-NOTE: last-round-next', 다 썼으면
+          'GPT-ROUNDS-NOTE: last-round-done' 한 줄 — 고치기 전에 읽게 한다(F-1397). 독립 · 계약 계열은 내지 않는다(결과가 지적이 아니라 대조할 초안이다)
 
 저장      WORK_DIR(--work-dir 또는 env FZ_WORK_DIR)이 있으면 {WORK_DIR}/gpt-rounds.json, 없으면
           ${FZ_RUN_STATE:-~/.fz/runs}/<pipeline_id>/gpt-rounds.json — 루트와 pipeline_id 는 run_metrics.state_root · pipeline_id 를
@@ -648,7 +650,7 @@ def anchor_warn(ledger: Path, sid: str, kind: str, rnd: int, recall: bool, pairs
 
 def cmd_finish(args, env) -> int:
     ledger = Path(os.path.abspath(args.ledger))
-    digest = None
+    digest, note = None, ""
     if args.rc == 0:    # 판정 파일 해시는 잠금 밖에서 — 원장은 rename 으로만 바뀌므로 잠금 밖 읽기도 온전한 판을 본다
         pre = read_ledger(ledger)
         found = find_slot(pre, args.slot) if pre else None
@@ -667,12 +669,28 @@ def cmd_finish(args, env) -> int:
             state, reason = outcome(args.rc)
             slot.update(state=state, rc=args.rc, reason=reason, out_digest=digest if state == "completed" else None,
                         ended_at=run_metrics.now_iso(), ended_seq=next_seq(data))
+            if state == "completed" and not slot.get("recall"):
+                note = finish_note(data, args.slot)
         write_ledger(ledger, data)
     if late:
         print(f"GPT-ROUNDS-WARN: 슬롯 {args.slot} 은 이미 {slot.get('state')}({slot.get('reason')}) — 늦은 끝맺음 rc {args.rc} 는 기록만 한다",
               file=sys.stderr)
     print(f"ROUND-FINISH={slot.get('state')}" + (f" ({slot.get('reason')})" if slot.get("reason") else "") + (" late" if late else ""))
+    if note:
+        print(f"GPT-ROUNDS-NOTE: {note} · 정본 modules/cross-validation.md § 재검증 라운드 상한", file=sys.stderr)
     return 0
+
+
+def finish_note(data: dict, sid: str) -> str:
+    """F-1397 — 검증 계열의 끝맺음이 고치기 전에 알리는 한 줄. 남은 라운드가 둘 이상이면 빈 글이다."""
+    name, k = next((n, k) for n, k in data["keys"].items() if any(s.get("id") == sid for s in k.get("slots") or []))
+    if k.get("family") != "verify":
+        return ""
+    left = FAMILY_CAP["verify"] + len(k.get("grants") or []) - len({s.get("round") for s in k["slots"] if s.get("state") in LIVE})
+    if left > 1:
+        return ""
+    return (f"last-round-next — {name} 에 남은 라운드가 1 이다 — 이번 지적을 고칠 때 새 기능 · 새 출력 꼴을 넣지 않는다" if left == 1 else
+            f"last-round-done — {name} 의 라운드를 다 썼다 — 여기서 나온 지적은 고치지 말고 기록해 다음 판 계획으로 넘긴다")
 
 
 def cmd_evidence(args, env) -> int:
@@ -864,7 +882,7 @@ def self_test() -> int:
             if rc == 0 and got.get("ROUND-SLOT"):
                 if rc_after == 0:
                     stub_verdict(call)
-                cli(env, "finish", "--ledger", got.get("ROUND-LEDGER", ""), "--slot", got["ROUND-SLOT"], "--rc", str(rc_after))
+                got["finish-err"] = cli(env, "finish", "--ledger", got.get("ROUND-LEDGER", ""), "--slot", got["ROUND-SLOT"], "--rc", str(rc_after))[2]
             return rc, round_of(got), got, err
 
         def vcall(root, kind, prompt, tag, code=None):
@@ -1228,6 +1246,24 @@ def self_test() -> int:
             return ok, (f"r1={r1[:2]} r2=rc{rc2}/{round_of(got2)} r3={r3[:2]}/{notes(r3)} finish=rc{f_rc} g3={g3[:2]}/{notes(g3)} "
                         f"r4={r4[:2]}/{notes(r4)}")
 
+        def c_finish_notes():
+            # F-1397 — 끝맺음 알림: 1라운드 0 · 실패 0 · 2라운드 next · 3라운드 done · 같은 라운드 짝 슬롯도 done · 사후 재호출 0 ·
+            #   허용 뒤의 3라운드 짝은 next · 허용 라운드 done · 늦은 끝맺음과 독립 계열은 0
+            root, env = world("finish-notes")
+            said = lambda r: [w for w in ("last-round-next", "last-round-done") if w in r[2].get("finish-err", "")]   # noqa: E731
+            v = lambda n, **kw: run(env, vcall(root, "verify", write(root, f"p{n}.md", f"계획 판 {n}"), f"v{n}"), **kw)   # noqa: E731
+            gates = lambda n, e=env: run(e, vcall(root, "verify-gates", write(root, f"g{n}.md", f"원장 판 {n}"), f"g{n}"))   # noqa: E731
+            got = [said(r) for r in (v(1), v(2, rc_after=14), v(3), v(4), gates(4), gates(5, dict(env, FZ_GPT_RECALL="post-check")), v(6))]
+            cli(env, "grant", "--kind", "verify", "--artifact", "plan", "--reason", "사용자: '한 번 더'")
+            last = v(7)
+            again = cli(env, "finish", "--ledger", last[2]["ROUND-LEDGER"], "--slot", last[2]["ROUND-SLOT"], "--rc", "0")
+            req = write(root, "req.md", "요구")
+            solo = run(env, ["independent-plan", "--repo", str(root / "code"), "--requirement", req, "--out-dir", str(root / "out" / "ip")])
+            nxt, done = ["last-round-next"], ["last-round-done"]
+            ok = got == [[], [], nxt, done, done, [], []] and said(last) == done and again[1].strip().endswith("late") and "last-round" not in again[2] \
+                and solo[:2] == (0, "1") and said(solo) == []
+            return ok, f"got={got} granted={said(last)} late={again[1:]} solo={solo[:2]}/{said(solo)}"
+
         def c_addendum():
             # F-885 — 계획 보강은 별도 계열이다: plan 이 상한이어도 열리고, 보강의 근거 · 허용 · 사후 재호출 · status 가 같은 env 한 값으로
             #   보강 키에 붙는다(키를 정하는 곳이 artifact_of 하나라 소비자마다 갈리지 않는다 · grant 만 --artifact 필수). plan 원장은 그대로다
@@ -1259,7 +1295,7 @@ def self_test() -> int:
                          ("outside-git-roundtrip", c_outside_git), ("aux-boundary-roundtrip", c_aux_boundary),
                          ("grant-extra-round", c_grant), ("anchor-warn", c_anchor), ("last-round-note", c_last_round),
                          ("last-round-note-other-kind", c_last_other_kind), ("last-round-note-recall-silent", c_last_recall_silent),
-                         ("last-round-note-live-count", c_last_live_count),
+                         ("last-round-note-live-count", c_last_live_count), ("f1397-finish-notes", c_finish_notes),
                          ("prompt-digest-recorded", c_prompt_digest), ("legacy-verify-gates-not-same-input", c_legacy_gates)):
             try:
                 ok, why = fn()
