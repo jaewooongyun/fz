@@ -97,9 +97,9 @@ metadata:
 ### Gate 0: Work Dir Ready
 - [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] index.md 존재 확인 완료? (없으면 생성)
-- [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile fix` exit 0? (아래 · WORK_DIR 없는 세션은 건너뜀을 보고)
+- [ ] ⛔ 심볼 도구 활성 기록 + `check_evidence_slots.py --profile fix` exit 0? (아래 · WORK_DIR 없는 세션은 건너뜀을 보고)
 
-⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile fix {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
+⛔ **심볼 도구 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § 심볼 도구 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile fix {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
 ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
 
 ---
@@ -133,10 +133,10 @@ metadata:
 
 ### Step 1b: Isolate — 최소 범위로 좁히기
 
-1. **관련 코드 탐색** (Serena):
+1. **관련 코드 탐색**:
    - `Grep` → 에러 메시지/키워드 검색
-   - `mcp__plugin_fz_serena__find_symbol` → 의심 심볼 찾기
-   - `mcp__plugin_fz_serena__find_referencing_symbols` → 호출 관계 파악
+   - 심볼 조회 → 의심 심볼 찾기
+   - 참조 조회 → 호출 관계 파악
 2. 원인 후보를 2-3개로 좁힘
 3. **회귀면 환경 축도 모은다**: `python3 "${FZ_PLUGIN_ROOT}/scripts/collect_env_axes.py" {정상 ref} {회귀 ref} --repo {GIT_ROOT}` — 컴파일 가드 · 타이머 · 네트워크 · 빌드 설정 · 툴체인 버전 줄 변화가 나온다(F-075 · F-080). ⛔ 후보 목록이다 — 증상 어휘 검색과 따로 보고 판정은 Step 1c 에서 한다. 같은 빌드인데 기기마다 다르면 기기 실행 상태(세션 · 권한 · 네트워크 · 캐시) 축을 OS 축과 함께 연다(F-1246)
 
@@ -144,7 +144,7 @@ metadata:
 
 1. **구조적 추론** (복잡한 버그):
    - 5 Whys — 답마다 근거(로그 · `파일:줄`)를 적는다
-   - `/sc:sc-explain` → 프레임워크/라이브러리 깊은 에러의 교육적 설명 (도구 목록에 있으면 쓴다)
+   - 깊은 설명 → 프레임워크/라이브러리 깊은 에러의 배경 설명
 2. **⛔ Step 1c 완료 전 코드 수정 금지**. root-cause가 불명확하면 AskUserQuestion.
 3. **가설은 관측 전부를 설명할 때 확정한다** — 사용자가 말한 발생 조건과 해소 조건 둘 다(F-749), 증상이 사는 구성 요소의 변형 전체(종류 · 배치 · 기기 · 그리는 주체를 표로 세고 뺀 칸은 '증상 남음/없음' — F-754), 고칠 자리가 앞선 덧대기(보조 뷰 · 분기 · 덮어쓰기)를 넓히는 꼴이면 그 덧대기를 낳은 커밋 본문(덧대기를 없애는 안을 대안 1번으로 — F-753). 이유: 보고된 장면 하나만 설명하는 가설은 그 장면에서 맞고 해소 조건 · 형제 변형 · 뿌리 결정에서 틀린다 — 셋 다 수정 뒤에야 드러났다. 작업 폴더가 있으면 `fix-analysis.md` 에 그 셋(해소 조건 대조 · 변형 표 · 앞선 결정)을 남긴다
 
@@ -152,7 +152,7 @@ metadata:
 
 ⛔ **패턴 변환 감지** (수정이 비동기/네트워크/UI 패턴 변환을 포함할 때):
 - `modules/code-transform-validation.md` 참조. 원본 런타임 특성(스레드, 에러) 확인 후 수정
-- Context7로 원본 API 동작 확인. 수정 후 Behavioral Equivalence Check 수행
+- 문서 조회로 원본 API 동작 확인(도구가 없으면 헤더 · 소스 · 공식 문서, 그래도 모르면 `[미검증: <사유>]`). 수정 후 Behavioral Equivalence Check 수행
 
 ⛔ **선례 복사** (테스트 대역 · helper 를 같은 축 선례 테스트에서 가져올 때): 선례와의 차이를 열거하고 각 차이가 실제로 읽히는지 확인한다 — 안 읽히면 복사하지 않고 공용 파일로 옮겨 함께 쓴다. `check_moved_code.py {BASE} WORKTREE` 의 `COPY-BLOCK`(새 파일의 추가 줄이 BASE 와 80% 겹침)이 이 자리를 가리킨다 (F-706)
 
@@ -160,8 +160,8 @@ metadata:
 
 | 상황 | 도구 |
 |------|------|
-| 심볼 수정 | `mcp__plugin_fz_serena__replace_symbol_body` |
-| 코드 추가 | `mcp__plugin_fz_serena__insert_after_symbol` |
+| 심볼 수정 | 심볼 편집(통째 바꾸기) · 없으면 `Edit` |
+| 코드 추가 | 심볼 편집(뒤에 넣기) · 없으면 `Edit` |
 | 간단 수정 | `Edit` |
 
 ### Step 3: 빌드 검증
@@ -173,7 +173,7 @@ metadata:
 ### Step 4: Verify Fix (필수)
 
 수정이 재현 경로(Step 1a)에서 문제를 해결했는지 확인:
-- `mcp__plugin_fz_serena__find_referencing_symbols` → 참조 무결성 확인
+- 참조 조회와 이름 `Grep` → 참조 무결성 확인
 - 화면이 바뀌었으면 수정 후 사진을 수정 전 사진 옆에 둔다
 - **변이 셀** (수정 hunk 가 있는 Step 만 — 비용 상한): 수정의 핵심 호출을 지운(되돌린) 사본에서 이 수정을 검증한 같은 테스트 · 검사를 다시 돌려 FAIL 하는지 한 번 잰다 — 통과하면 그 검사는 수정을 보지 않는다(떼어 낸 판정 함수만 부르는 테스트는 본체를 지워도 통과한다). hunk 가 여럿이면 hunk 마다 따로 되돌려 실패하는 검사나 재현 관측 차이가 있는지 보고, 둘 다 없는 hunk 는 커밋에서 빼거나 근거 경로 · 관측 여부를 붙여 사용자 선택지로 올린다(F-702). 수정의 핵심이 식(집합 연산 · 비교 · 경계 · 삼항)이면 그럴듯한 오구현 변이(다른 피연산자 반환 · 연산자 교체)도 1개 이상 돌려 살아남으면 그 변이를 죽이는 케이스를 더한다(F-707). 처방은 fz-code 6.4 와 같다 — 정본 근거 `modules/gates.md` § 원장 운용 규율 3(F-447 · F-705)
 - **다른 눈** (정본 `modules/mode-gate.md`): 바로 `/fz-review` 로 이어지면 여기서 부르지 않고 넘겼다고 적는다. 여기서 끝나면 한 번 본다
@@ -219,7 +219,7 @@ BAD (원인 분석 없이 수정):
 GOOD (원인 분석 → 수정 → 빌드):
 증상: "탭 전환 시 크래시"
 Step 1a · 1b: 크래시 로그 분석 → HomeInteractor.didBecomeActive()에서 nil
-Step 1c: find_symbol → listener가 detach 후 nil인데 호출됨 → weak var 미적용
+Step 1c: 심볼 조회 → listener가 detach 후 nil인데 호출됨 → weak var 미적용
 Step 2 · 3: weak var + optional chaining 적용 → 빌드 성공
 ```
 
@@ -267,7 +267,7 @@ GOOD (/fz-gpt check 위임 패턴):
 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
-| Serena 연결 실패 | Grep + Glob 폴백 | 수동 탐색 |
+| 심볼 도구 없음 · 연결 실패 시 | `Grep` · `Glob` 으로 모두 찾아 `Read`(`modules/tool-roles.md`) | 수동 탐색 |
 | 빌드 반복 실패 | 에스컬레이션 래더 (`modules/execution-modes.md`) | 사용자 에스컬레이션 |
 | 심볼 못 찾음 | 패턴 검색 전환 | Grep 폴백 |
 | 복잡도 초과 | /fz-plan 전환 | 사용자 상담 |

@@ -28,14 +28,14 @@
 
 | 에러 유형 | 증상 | 1차 대응 | 2차 대응 |
 |----------|------|---------|---------|
-| 컴파일 에러 | `cannot find type`, `undeclared` | Serena `find_symbol` → 누락 import/타입 확인 | Grep으로 해당 심볼 위치 탐색 |
-| 링크 에러 | `undefined symbol`, `duplicate symbol` | Serena `find_referencing_symbols` → 중복/누락 확인 | 빌드 설정 확인 |
-| 시그니처 불일치 | `missing argument`, `extra argument` | Serena → 프로토콜 요구사항 확인 | clean build |
+| 컴파일 에러 | `cannot find type`, `undeclared` | 심볼 조회 → 누락 import/타입 확인 | Grep으로 해당 심볼 위치 탐색 |
+| 링크 에러 | `undefined symbol`, `duplicate symbol` | 참조 조회 → 중복/누락 확인 | 빌드 설정 확인 |
+| 시그니처 불일치 | `missing argument`, `extra argument` | 구현 조회 → 프로토콜 요구사항 확인 | clean build |
 | 모듈 미발견 | `no such module` | 패키지 선언 · 프로젝트 파일의 대상 등록 확인 | 의존성 다시 해석(명령은 언어 팩의 빌드 문서) |
-| 타입 불일치 | `cannot convert`, `type mismatch` | Read → 원본/변환 타입 비교 | Context7 → API 시그니처 확인 |
+| 타입 불일치 | `cannot convert`, `type mismatch` | Read → 원본/변환 타입 비교 | 문서 조회 → API 시그니처 확인 |
 | 접근 제어 | `inaccessible`, `internal` | access modifier 확인 → public/internal 조정 | 모듈 경계 설계 재검토 |
 
-> Serena 불가 시: Edit + Grep으로 폴백
+> 조회 도구가 없으면 `modules/tool-roles.md` 의 차례로 대신한다. 빌드 도구가 하나도 돌지 않으면 정적 확인만 하고 `[빌드 미실행 — <사유>]` 를 남긴다 — 빌드를 통과했다고 적지 않는다
 
 ## 빌드-수정 반복 패턴
 
@@ -55,7 +55,7 @@
 
 ## 긴 실행 — 백그라운드 · 판정 줄 감시
 
-적용 범위: Bash 로 직접 띄우는 빌드 · 테스트 실행만이다. MCP 빌드 도구(`mcp__XcodeBuildMCP__*` 류) 호출은 Bash 를 거치지 않으므로 이 절 밖이다.
+적용 범위: Bash 로 직접 띄우는 빌드 · 테스트 실행만이다. MCP 빌드 도구 호출은 Bash 를 거치지 않으므로 이 절 밖이다.
 
 - **기본값 — 예상 30초를 넘는 실행은 `run_in_background`** 로 띄우고, Monitor 의 until 루프가 상태 줄(`verdict-watch status=`)이나 로그의 판정 줄을 기다린다. 그동안 그 실행의 입력과 겹치지 않는 다음 일(커밋 메시지 · 보고 뼈대 · 다음 Step 읽기)을 한다 — 전경으로 기다리지 않는다 (F-1032)
 - **판정 줄을 내는 테스트 실행은 감시기로 감싼다**: `python3 "${FZ_PLUGIN_ROOT}/scripts/verdict_watch.py" -- <테스트 명령>`. 판정 줄 뒤 유예(기본 30초 · `--grace` · 새 출력이 오면 다시 잰다) 안에 끝나면 자식 exit 그대로, 지나면 자기가 띄운 프로세스 그룹만 끝내고 판정 줄 결과(통과 0 · 실패 1)로 exit 하며 상태 줄에 `killed-after-verdict` 를 쓴다. 판정 줄 없이 끝나면 자식 exit, 시간 한도(기본 3600초 · `--timeout`) 초과는 124. 판정은 상태 줄 · 로그의 판정 줄로 읽는다 — 강제 종료 rc(143 류)는 판정이 아니다 (F-957)

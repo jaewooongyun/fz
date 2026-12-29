@@ -202,7 +202,7 @@ diff에 `async/await`, `catch`, 비동기 블록 · 실행 문맥 표시 · 콜�
 ```bash
 python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" "${WORK_DIR}" --tier {5.5 에서 정한 숫자}
 ```
-exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 아님). 요구 슬롯은 `modules/peer-review-tiers.md` § 근거 표의 ✓ 이고, `evidence/tools.md` 첫 줄(Serena 상태 · 리뷰 대상 SHA · 선택 도구 상태 — 형식 `modules/tool-status.md`)과 `caller-analysis.md` 의 `## 호출` · `## 구현` 도 본다 — 절차 `modules/evidence-collection.md`
+exit `1` 이면 찍힌 슬롯을 채우거나 `evidence/skipped.md` 에 `- <id>: <사유>` 를 적고 다시 부른다(다시 불러도 같은 실행이다) · `2` 는 판정 불가(⛔ 통과 아님). 요구 슬롯은 `modules/peer-review-tiers.md` § 근거 표의 ✓ 이고, `evidence/tools.md` 첫 줄(심볼 도구 상태 · 리뷰 대상 SHA · 선택 도구 상태 — 형식 `modules/tool-status.md`)과 `caller-analysis.md` 의 `## 호출` · `## 구현` 도 본다 — 절차 `modules/evidence-collection.md`
 
 #### Few-shot
 ```
@@ -269,7 +269,7 @@ Anti-Sycophancy 규칙(코드 증거 없는 self-reverse 금지), reverse 판정
 
 ## Step: Synthesize (종합)
 
-sequential-thinking으로 Confidence Matrix를 계산한다 (산식은 `modules/peer-review-gates.md` § MergeContract § 9). (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
+단계 분해로 Confidence Matrix를 계산한다 (산식은 `modules/peer-review-gates.md` § MergeContract § 9). (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
 
 ### 1. 결측 에이전트 처리
 
@@ -437,7 +437,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 
 ```
 BAD (작업 컨텍스트 오염):
-팀원 PR 리뷰에 gh pr checkout / 브랜치 전환 → 사용자 미커밋 변경·빌드 캐시 손실.
+팀원 PR 리뷰에 PR 브랜치 체크아웃 / 브랜치 전환 → 사용자 미커밋 변경·빌드 캐시 손실.
 
 GOOD:
 git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 → 현재 컨텍스트 보존.
@@ -449,7 +449,7 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 - 팀원 PR/브랜치 피어 리뷰
 - Lead · GPT(또는 새 Claude) 교차 + Confidence Matrix 투표 (산식은 `modules/peer-review-gates.md` § MergeContract § 9)
 - GPT Devil's Advocate로 편향 보정
-- 인라인 라인 앵커 리뷰 게시 (`--post` — `gh api …/pulls/{N}/reviews`)
+- 인라인 라인 앵커 리뷰 게시 (`--post`)
 **Will Not**:
 - 코드를 직접 수정하지 않음 (리뷰만 수행)
 - 자기 코드 리뷰 (→ `/fz-review`)
@@ -458,7 +458,7 @@ git worktree add ../shop-app-pr-<N> pr-<N> → 격리 디렉토리에서 리뷰 
 - ⛔ **standalone Agent() 호출 금지** (예외 = § 새 Claude 눈의 두 눈) — Gather 의 evidence 수집과 깊은 실행의 Analyze는 `workflows/peer-review.js` Workflow로 실행 (결정적 스크립트, agentType `fz:`). Lead는 reviews/issues 반환을 Synthesize로 통합. 서로 독립인 조각 검사(발견 · 주장마다 PR head SHA 의 고정 트리로 판정 가능)를 따로 돌릴 때도(선택) standalone Agent() 가 아니라 peer-review.js 반환 **뒤에** `workflows/swarm.js` 를 부른다 — 준비 · 고정 트리 · 호출은 `modules/workflow-contract.md` 공용 읽기 전용 swarm 절 그대로다.
 ## 에러 대응
 
-`gh auth` 실패→git 폴백, 깊은 실행의 Workflow 실패→`modules/workflow-contract.md` 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, Serena 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff 가 커도 크기로 묻지 않는다 — 열지 못한 파일은 줄 수와 상관없이 review.json `fileDispositions` 에 `skipped` 와 사유로 남긴다(`modules/peer-review-curate.md` § 4 · 리포트가 '열지 못한 파일' 로 그린다).
+코드 호스트 도구 없음 · 인증 실패→git 폴백, 깊은 실행의 Workflow 실패→`modules/workflow-contract.md` 판별 표(깊이를 스스로 내리지 않는다), **GPT 실패→(깊은 실행) GPT 열을 빼고 렌즈 투표 진행 · (기본) 새 Claude 눈이 대신한다. ⛔ 그것도 띄우지 못하면 Lead 단독 = 강등이다(`modules/peer-review-gates.md` § MergeContract § 9 강등 행). ⛔`GATE-FAIL`/exit≠0 은 **측정 실패**이지 "이슈 0건" 이 아니다** — 단 exit 18(`GPT-OFF`)은 실패가 아니라 GPT 미사용이다 — `[GPT 미사용 — 사유]` 를 적고 새 Claude 눈으로 간다(`modules/gpt-strategy.md` § GPT 미사용), GPT timeout→재시도 1회 후 skip, 심볼 도구 없음 · 실패→호출자 분석의 호출 · 구현을 `git grep … pr-{PR}` 로만 하고 상태 첫 줄에 `[Serena 미사용 — 사유]`, diff 가 커도 크기로 묻지 않는다 — 열지 못한 파일은 줄 수와 상관없이 review.json `fileDispositions` 에 `skipped` 와 사유로 남긴다(`modules/peer-review-curate.md` § 4 · 리포트가 '열지 못한 파일' 로 그린다).
 
 ## Completion → Next
 `--post`로 PR 게시. `--explain` 이면 보고 끝에 해설 명령을 안내한다(§ 플래그 해석 규칙). Deliver(문서 저장 · `--post` 게시와 착지 검증 포함)가 끝나면 마감한다 — `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" peer --work-dir "${WORK_DIR}" -- --gate-issues 4.4=1 --gate-issues 4.4-A=- --gate-issues 4.5=0 --gate-issues 4.6=- --gate-issues 4.6.5=- --gate-issues 4.7=0 --gate-issues 4.7-A=- --gate-issues 4.8=- --gate-issues 4.9=0 --gate-issues 4.10=0`(플래그를 Gate 마다 반복한다) 가 산출물 검사를 모두 돌리고 통과하면 실행 기록을 닫는다(Gate 4.4~4.10 가운데 돈 Gate 마다 그 Gate 가 강등 · 기각한 이슈 수 — 0 은 돈 Gate 만 · 돌지 않은 Gate 는 `<Gate>=-` · 산출물에 Gate 별 수가 없어 손으로 넘긴다 · 시작을 남긴 근거 슬롯 검사와 같은 작업 폴더 — 다르면 열린 시도를 찾지 못한다 · `modules/mode-gate.md` § 기록).

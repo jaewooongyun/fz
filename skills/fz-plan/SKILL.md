@@ -74,13 +74,13 @@ metadata:
 
 1. **이전 세션 복원**: WORK_DIR 이 있으면 `index.md` 의 `## Essential Context` 를 읽어 결정사항 · 잔여 이슈를 이어받는다
 2. **프로젝트 활성화**:
-   - `mcp__plugin_fz_serena__activate_project` → LSP 서버 활성화
-   - ⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile plan {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
+   - 심볼 도구 활성화 → 대상 트리의 언어 서버를 켠다(도구가 없으면 건너뛰고 아래 기록에 사유를 적는다)
+   - ⛔ **심볼 도구 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § 심볼 도구 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile plan {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
    - ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
 3. **대상 모듈 심볼 파악**:
-   - `mcp__plugin_fz_serena__get_symbols_overview` → 작업 대상 파일 심볼 구조
-   - `mcp__plugin_fz_serena__find_symbol` → 컴포넌트 탐색
-   - `mcp__plugin_fz_serena__find_implementations` → 프로토콜 메서드 · 오버라이드의 구현 — `find_referencing_symbols` 는 호출 지점만 준다(F-535)
+   - 심볼 개요 → 작업 대상 파일 심볼 구조
+   - 심볼 조회 → 컴포넌트 탐색
+   - 구현 조회 → 프로토콜 메서드 · 오버라이드의 구현 — 참조 조회는 호출 지점만 준다(F-535)
 
 4. **이전 Discover 결과 로드** (티켓 폴더(WORK_DIR) 활성 시):
    - `{WORK_DIR}/discover/discover-journal.md` 읽기 → Landscape Map + Trade-off Table + Open Questions 복원
@@ -88,12 +88,12 @@ metadata:
    - **⛔ discover 결과는 "전제"가 아닌 "참고"**: plan은 discover의 경로 중 하나를 선택하거나, 새 경로를 설계할 수 있음
    - 🔒불변 조건만 plan의 제약으로 채택. 🔓가변 조건은 비용 비교 대상으로만 활용
    - Open Questions는 plan Phase 1에서 추가 탐색 대상
-   - ⛔ **Scope Expansion**: discover 변경 대상의 상위 모듈/프로토콜에서 `get_symbols_overview` → 놓친 형제 타입/간접 소비자를 탐색 범위에 추가
+   - ⛔ **Scope Expansion**: discover 변경 대상의 상위 모듈/프로토콜에서 심볼 개요 → 놓친 형제 타입/간접 소비자를 탐색 범위에 추가
 5. **프로젝트 규칙**: 착수 전 `extract_project_rules.py` 원문 색인 1회 — 절차 · 레코드 형식 · 검증기는 `modules/project-rules.md`. `check_project_rules.py --check` 통과본의 `conflicts[]` 가 비지 않으면(지침끼리 모순) 이긴 쪽을 정하지 않고 사용자에게 1회 보고한다. 확정하지 못한 축은 코드 실측 1회로 보완하고, 안 되면 그 축의 제약을 적용하지 않는다고 적는다
 
 ### Gate 0b: Context Ready
 - [ ] 프로젝트 활성화 완료?
-- [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile plan` exit 0? (WORK_DIR 없는 세션은 건너뜀을 보고)
+- [ ] ⛔ 심볼 도구 활성 기록 + `check_evidence_slots.py --profile plan` exit 0? (WORK_DIR 없는 세션은 건너뜀을 보고)
 - [ ] 대상 심볼 구조 파악?
 - [ ] 이전 컨텍스트 로드 + 아키텍처 제약 추출·conflict 상태 확인? (각각 해당 시)
 
@@ -164,7 +164,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
       Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` → exit 0 (1 = 그 언어를 켜고 상태 기록 첫 줄을 다시 적거나, 둘째 줄 이후에 `[Serena 미덮임 <언어, …> — <사유>]` 를 적는다 · 3 = 미판정, 통과 아님)
 - [ ] ⛔ Exhaustive Impact Scan a~g 수행 완료?
   - [ ] 텍스트 전수 검색(Grep)으로 심볼 기반 결과와 대조했는가?
-        Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · find_referencing_symbols ∪ find_implementations 건수 · 한쪽에서만 찾은 자리 수). 꼴은 마감 검사가 잰다
+        Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · 참조 조회 ∪ 구현 조회 건수 · 한쪽에서만 찾은 자리 수). 꼴은 마감 검사가 잰다
   - [ ] 각 진입점의 런타임 도달성을 검증했는가? (latent 표기 포함)
   - [ ] 기존 액션 패턴의 사이드이펙트/순서 의존성을 분석했는가?
   - [ ] 관련 파일의 dead code를 감지했는가?
@@ -375,15 +375,15 @@ Transformation Spec "실행 스레드: main(@MainActor)" + [verified] 태그 →
 
 ## Boundaries
 
-**Will**: 요구사항 분해, 영향 분석, Serena 탐색, 구현 계획 출력, 계획 검증
+**Will**: 요구사항 분해, 영향 분석, 심볼 도구 탐색, 구현 계획 출력, 계획 검증
 **Will Not**: 코드 수정 (→ /fz-code), 빌드 실행 (→ /fz-code)
 
 ## 에러 대응
 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
-| Serena 연결 실패 | Grep + Glob 폴백 | 수동 탐색 |
-| Context7 실패 | WebSearch 폴백 | 문서 직접 검색 |
+| 심볼 도구 없음 · 연결 실패 시 | `Grep` · `Glob` 으로 모두 찾아 `Read`(`modules/tool-roles.md`) | 수동 탐색 |
+| 문서 조회 도구 없음 · 실패 시 | 설치본의 소스 · 헤더, 공식 문서 페이지(`modules/tool-roles.md`) | `[미검증 — <사유>]` 로 남기고 계획의 확인 항목에 넣는다 |
 | 검증 실패 (GPT verify) | 새 Claude 의 계획 눈(2.2) | 못 띄우면 `[검증 불능 — 사유]` + 사용자 고지 |
 
 ## Completion → Next

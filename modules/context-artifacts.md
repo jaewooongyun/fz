@@ -60,7 +60,7 @@
 
 ### Standalone Work Dir (peer-review)
 
-fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용한다(깊이는 `tier.txt` · Serena checkpoint 는 쓰지 않는다):
+fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용한다(깊이는 `tier.txt` · 영속 키 checkpoint 는 쓰지 않는다):
 
 ```
 {PROJECT_ROOT}/peer-review-{PR_NUMBER}/
@@ -69,7 +69,7 @@ fz-peer-review는 티켓 폴더와 별도 WORK_DIR을 사용한다(깊이는 `ti
 ├── merged.json                # review_merge.py 병합본 — Curate 후보 원본
 ├── merged-prethread.json      # 같은 diff 의 첫 병합본(스레드 읽기 전 고정 · '기존 스레드 대비 독립 발견' 표 근거 — F-643)
 ├── curate/existing-threads.json  # gather 가 모은 기존 스레드(status ok · unavailable · not-a-pr) — Analyze 에서 열지 않는 자리(F-999)
-├── target.json                # 리뷰 대상 {kind, ref, sha} — evidence · Serena 트리 @sha 대조 기준
+├── target.json                # 리뷰 대상 {kind, ref, sha} — evidence · 심볼 도구 트리 @sha 대조 기준
 ├── review.json                # 판정 · 코멘트(issues) · 제외(excluded) — 렌더러 단일 출처
 ├── review-report.md
 ├── pr-comments.md
@@ -156,7 +156,7 @@ index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `##
 
 ```
 Essential: "[plan] Step 3개 계획 확정. RIBs 패턴. OrderDetail{Builder,Router,Interactor,VC}."
-Disposable: "Grep 결과 42개 파일 매칭. find_referencing_symbols 호출 3회."
+Disposable: "Grep 결과 42개 파일 매칭. 참조 조회 호출 3회."
 ```
 
 ## Upstream Hydration Sets

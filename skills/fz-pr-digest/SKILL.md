@@ -105,6 +105,11 @@ PR 번호:
   gh pr view {PR_NUMBER} --json baseRefName,headRefName,title,body,files,additions,deletions
   gh pr diff {PR_NUMBER} > ${WORK_DIR}/diff.patch
 
+PR 번호인데 코드 호스트 도구가 없거나 인증이 안 됐으면:
+  bash "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/fetch_pr_refs.sh" --target {PR_NUMBER}   # pr-{N} 을 받는다 · exit 5 = head 만 받음
+  git diff {base}...pr-{PR_NUMBER} > ${WORK_DIR}/diff.patch   # base 브랜치는 사용자에게 묻는다
+  제목 · 본문은 사용자가 준 글로 채우고, 없으면 [코드 호스트 미조회 — <사유>] 를 적는다
+
 branch:
   git diff {base}...{target} > ${WORK_DIR}/diff.patch
 ```
@@ -124,10 +129,10 @@ branch:
 ### 1.3 아키텍처 맥락 수집 (Standard 이상)
 
 ```
-Serena 호출:
-  get_symbols_overview  → 변경 파일의 심볼 구조
-  find_symbol           → 변경된 타입의 상위/하위 관계
-  find_referencing_symbols → 이 코드를 사용하는 곳
+심볼 도구 호출 (없으면 선언 줄 · 이름을 Grep 전수로 찾아 Read):
+  심볼 개요 → 변경 파일의 심볼 구조
+  심볼 조회 → 변경된 타입의 상위/하위 관계
+  참조 조회 → 이 코드를 사용하는 곳
 
 수집 결과:
   - 변경 파일이 속한 모듈/패키지
@@ -138,8 +143,8 @@ Serena 호출:
 ### 1.4 기술 배경 수집 (Deep만)
 
 ```
-Context7 호출 (사용된 프레임워크/패턴에 대해):
-  resolve-library-id → query-docs
+문서 조회 (사용된 프레임워크/패턴에 대해):
+  도구가 없으면 설치본의 헤더 · 소스, 공식 문서 페이지로 대신한다
 
 예: 새 라이브러리 사용 시 → 그 라이브러리 문서 조회
     상태 관리 방식 전환 시 → 새 방식의 프레임워크 문서 조회
@@ -406,7 +411,7 @@ peer-review WORK_DIR: ${PROJECT_ROOT}/peer-review-{PR_NUMBER}/
 - Tutor에서는 같은 원칙이 매핑 블록까지 확장된다(G1). 인용을 붙일 수 없는 블록은 `[미검증]`으로 남기지 않고 **삭제**한다.
   인용하지 못하는 매핑은 짐작이고, 짐작을 1:1 매핑 자리에 두면 독자가 코드 사실로 읽는다.
 - 채택자·호출자 수를 셀 때 0건이나 1건이 나오면 측정 실패를 먼저 의심한다. 성질이 다른 도구로 교차 확인한 뒤에만 숫자를 적는다.
-- 기술 해설은 Context7로 검증한다. 문서 없이 API 동작을 단정하지 않는다.
+- 기술 해설은 문서 조회로 검증한다. 문서도 소스도 확인하지 못한 동작은 단정하지 않고 `[미검증: <사유>]` 로 적는다.
 
 ### 가이드라인 참조
 
@@ -453,9 +458,9 @@ Deep Tier의 심층 탐색은 네이티브 Workflow로 실행한다 (결정적 �
 
 | 에러 | 대응 |
 |------|------|
-| gh 인증 실패 | git 폴백 (fetch + diff · 가져오기는 `scripts/git_prep.py fetch`) |
+| 코드 호스트 도구 없음 · 인증 실패 | git 폴백 (1.1 의 둘째 갈래) |
 | 원본 파일 미존재 (신규 파일) | Before를 "(신규 파일)" 표기, After만 해설 |
-| Serena 심볼 탐색 실패 | diff 기반 해설로 폴백 (Light 수준) |
+| 심볼 도구 없음 · 실패 | `Grep` 전수와 `Read` 로 맥락을 모으고, 그것도 안 되면 diff 기반 해설 (Light 수준) |
 | diff > 2000줄 | 파일별 요약으로 전환 + 핵심 변경 그룹만 상세 해설 |
 | (Tutor) 폐포 심볼 예산 초과 | seed를 변경 라인 수 상위로 절단 + 제외 목록을 §7-E 탐색 경계에 기록 |
 | (Tutor) R1 이 홉 한계 안에서 진입점 미도달 | 흐름을 도달 지점부터 서술 + "진입점 미도달"을 §7-E에 기록 (중단 없음) |

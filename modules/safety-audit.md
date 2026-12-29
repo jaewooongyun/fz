@@ -9,7 +9,7 @@
 2. 각 타입: 프로세스 전역으로 하나만 두는 공유 인스턴스인지 확인 (싱글톤 여부)
 3. **싱글톤이면 (Level 1 — 필수)**:
    a. 바뀌는 저장 프로퍼티 전부에 동기화 보호 확인 (격리된 타입 · lock · 직렬 큐 등 그 언어의 수단)
-   b. 보호 없으면 → `find_referencing_symbols`로 읽기 사이트 추적 → 다른 스레드에서 읽는지 확인 → **"data_race_risk" (severity: Critical)**
+   b. 보호 없으면 → 참조 조회와 이름 `Grep` 으로 읽기 사이트 추적 → 다른 스레드에서 읽는지 확인 → **"data_race_risk" (severity: Critical)**
 
    > ⛔ 판단 기준 (Inherent Safety 원칙 — 정본: `modules/lead-reasoning.md` § 1.5):
    > "현재 호출부 N곳이라 안전" 금지. public 싱글톤 메서드 = 미래에 누구든 호출 가능 → 호출부 수와 무관하게 본질적으로 thread-safe한 구조 필수.
@@ -19,16 +19,16 @@
    c. 소멸 시점 정리 로직 존재(전역 인스턴스는 프로세스가 끝날 때까지 해제되지 않아 실행되지 않는다) → **"singleton_deinit_dead_code" (severity: Minor)**
 4. **콜백/클로저 패턴이면 (Level 2 — 권장)**:
    a. 콜백 내부 property 쓰기의 실행 스레드 분석
-   b. `context7 query-docs`로 API 콜백 스레드 확인
+   b. 문서 조회로 API 콜백 스레드 확인(도구가 없으면 헤더 · 소스 · 공식 문서, 그래도 모르면 `[미검증: 콜백 스레드]` 로 남기고 c 를 빼지 않는다)
    c. 쓰기 스레드 ≠ 주 소비자 읽기 스레드 → **"thread_mismatch" (severity: Major)**
 5. **화면에 알리는 상태이면 (Level 2 — 권장)**:
    a. 쓰기 경로가 main thread인지 확인
    b. background 쓰기 → **"published_background_mutation" (severity: Major)**
 6. **비동기 기본값이면 (Level 2 — 권장)**:
-   a. 소비자 guard/if 패턴 샘플링 (`find_referencing_symbols` → 2~3개)
+   a. 소비자 guard/if 패턴 샘플링 (참조 조회 → 2~3개)
    b. 기본값으로 잘못된 분기 진입 가능 → **"default_value_impact" (severity: Major)**
 7. **API 내부 retention (Level 2 — 권장)**:
-   a. `context7 query-docs`로 API 파라미터 내부 retention 확인
+   a. 문서 조회로 API 파라미터 내부 retention 확인(도구가 없으면 위 4-b 와 같은 차례)
    b. 중복 멤버변수 → **"redundant_state" (severity: Minor)**
 8. **SDK 래퍼 전수 분석 (Level 2 — 권장)** (Conclusion Scope 원칙 — 정본: `modules/lead-reasoning.md` § 1.5):
    a. 외부 SDK 객체를 `?.` optional chaining으로 호출하는 패턴 식별

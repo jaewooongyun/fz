@@ -166,9 +166,11 @@ BAD:  "코드를 분석할 때는 먼저 파일 구조를 파악하고, 그 다�
        효과적입니다. 그런 다음..."
 
 GOOD: 1. 파일 구조 파악 (Glob)
-      2. 핵심 함수 탐색 (mcp__plugin_fz_serena__find_symbol)
-      3. 의존성 추적 (mcp__plugin_fz_serena__find_referencing_symbols)
+      2. 핵심 함수 찾기 (심볼 조회)
+      3. 의존성 추적 (참조 조회)
 ```
+
+절차에는 도구 이름 대신 하는 일의 이름을 적는다. 이름 · 없을 때의 차례 · 표지는 `modules/tool-roles.md` 표 한 곳에 두고, 새 도구를 쓰면 그 표에 줄을 더한다 — 이름을 절차에 적으면 그 도구가 없는 세션에서 할 일이 비고, 도구를 바꿀 때 문서 전부를 고쳐야 한다(검사 `scripts/check_core_neutral.py`).
 
 #### ⛔ 트리밍 비저하 원칙
 
@@ -516,7 +518,7 @@ git grep -n "$HOME" -- 'skills/*' 'modules/*' 'guides/*'   # 0건이어야 한�
 | 패턴 | 적용 시점 | fz 적용 예시 |
 |------|----------|-------------|
 | Sequential Workflow | 순서 중요한 다단계 | fz-code (Phase별 순차 구현) |
-| Multi-MCP Coordination | 여러 MCP 서비스 조율 | fz-plan (Serena+Context7+sequential-thinking) |
+| Multi-MCP Coordination | 여러 MCP 서비스 조율 | fz-plan (심볼 도구 + 문서 조회 + 단계 분해) |
 | Iterative Refinement | 품질 개선 반복 | fz-review (고친 줄 재확인) |
 | Context-Aware Tool Selection | 상황별 도구 선택 | fz-search (symbolic vs pattern 자동 선택) |
 | Domain-Specific Intelligence | 도메인 지식 임베딩 | fz-peer-review (리뷰 가이드라인 임베딩) |

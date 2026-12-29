@@ -61,12 +61,12 @@
 
 | 상황 | 조회 | 목적 |
 |------|------|------|
-| PromiseKit 변환 | `query-docs("PromiseKit done ensure thread")` | .done 스레드 확인 |
-| RxSwift 변환 | `query-docs("RxSwift observe scheduler")` | 스케줄러 동작 확인 |
-| Alamofire 제거 | `query-docs("Alamofire NetworkReachabilityManager")` | 동기/비동기 특성 |
-| Network.framework | `query-docs("NWPathMonitor pathUpdateHandler")` | 비동기 콜백 타이밍 |
-| 원본 API 확인 | `query-docs("PromiseKit done thread")` | 원본 동작 |
-| After API 예외 주장 | `query-docs("RxSwift BehaviorRelay accept observer thread")` | downstream 스레드 |
+| PromiseKit 변환 | "PromiseKit done ensure thread" | .done 스레드 확인 |
+| RxSwift 변환 | "RxSwift observe scheduler" | 스케줄러 동작 확인 |
+| Alamofire 제거 | "Alamofire NetworkReachabilityManager" | 동기/비동기 특성 |
+| Network.framework | "NWPathMonitor pathUpdateHandler" | 비동기 콜백 타이밍 |
+| 원본 API 확인 | "PromiseKit done thread" | 원본 동작 |
+| After API 예외 주장 | "RxSwift BehaviorRelay accept observer thread" | downstream 스레드 |
 
 ## 런타임 제약
 

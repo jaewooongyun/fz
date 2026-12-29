@@ -30,9 +30,9 @@ metadata:
 > 서브커맨드 선택 → 실행 → 결과 보고
 
 - 5개 서브커맨드: audit, gc, recall, organize, remind
-- 3-Layer 메모리 관리: L1(Auto Memory) + L2(Serena 영속 키 — decision · pattern) + L3(티켓 폴더 파일)
+- 3-Layer 메모리 관리: L1(Auto Memory) + L2(영속 키 — decision · pattern) + L3(티켓 폴더 파일)
 - topic file 태그 기반 교훈 매칭
-- 코드 유효성 검증 (find_symbol + Grep)
+- 코드 유효성 검증 (심볼 조회 + Grep)
 - ⛔ **선택 도구 상태**: 서브커맨드 첫 단계에 화면 한 줄로 알린다 — 형식 `modules/tool-status.md`
 
 ## 사용 시점
@@ -65,9 +65,9 @@ metadata:
 3. MEMORY.md ↔ topic file **양방향** 정합성 — 끊어진 링크(MEMORY.md→없는 파일) + **orphan**(파일 존재 → MEMORY.md 미참조). orphan은 색인 추가 또는 archive 대상
 4. 태그 통계: `[status: pending/applied/deferred]` 분포
 
-**L2 검사 (Serena 영속 키)**:
-1. `list_memories()` → 전체 키 수집
-2. 영속 키(decision · pattern)를 수명 정책과 대조 (`modules/memory-guide.md` § Serena 키 (L2))
+**L2 검사 (영속 키 — 저장하는 도구가 없으면 건너뛰고 `[L2 건너뜀 — 도구 없음]` 을 보고에 적는다)**:
+1. 영속 키 목록 조회 → 전체 키 수집
+2. 영속 키(decision · pattern)를 수명 정책과 대조 (`modules/memory-guide.md` § 영속 키 (L2))
 3. orphan 키 (정의에 없는 패턴) 감지 — 지난 판의 세션 상태 키(`fz:session:*` · `fz:checkpoint:*` · `fz:artifact:*` · `fz:rtm:*` · `fz:consensus:*`)는 gc 5단계(은퇴한 키 묶음 일회 정리)로 지운다
 4. stale persistent 키 (30일+ 미참조) 목록
 
@@ -107,7 +107,7 @@ L1 stale 항목 정리 제안 + L3 잔존 티켓 폴더 정리 (+ `--persistent`
    - 읽는 항목은 `### L-N:` · `### P2-C:` 꼴이다. `재평가필요` 는 종결 · 연장 · 승격 판단을, `판정불가`(관측 날짜 없음)는 날짜 보강을 사용자에게 묻는다 — 3개월 재평가 규칙(`modules/promotion-ledger.md`)의 실행 지점이다(F-477)
 
 5. **은퇴한 키 묶음 일회 정리** (지난 판이 쓰던 세션 상태 키 — 이 판은 쓰지도 읽지도 않는다):
-   - `list_memories()` 로 `fz:session:*` · `fz:checkpoint:*` · `fz:artifact:*` · `fz:rtm:*` · `fz:consensus:*` 키를 모아 목록을 보여 주고, ⛔ 사용자 확인 뒤에만 `delete_memory` 로 지운다(확인 없이 지우지 않는다)
+   - 영속 키 목록 조회로 `fz:session:*` · `fz:checkpoint:*` · `fz:artifact:*` · `fz:rtm:*` · `fz:consensus:*` 키를 모아 목록을 보여 주고, ⛔ 사용자 확인 뒤에만 지운다(확인 없이 지우지 않는다)
    - `fz:decision:*` · `fz:pattern:*` 는 이 정리에 들지 않는다
 
 ### Gate: GC Complete
@@ -125,9 +125,9 @@ L1 stale 항목 정리 제안 + L3 잔존 티켓 폴더 정리 (+ `--persistent`
 2. **MEMORY.md 스캔**: topic file 링크 수집
 3. **색인과 description 으로 찾기**: 색인 줄과 description 을 이번 일의 낱말(하려는 동작 · 도구 이름 · 화면 · 오류 글)로 찾아 그 파일을 연다. 태그가 있으면 함께 본다. 스킬 이름만으로는 찾지 않는다
 4. **매칭된 교훈의 유효성 검증**:
-   a. `find_symbol` → 교훈에 언급된 심볼이 아직 존재하는지
+   a. 심볼 조회(도구가 없으면 선언 꼴 `Grep`) → 교훈에 언급된 심볼이 아직 존재하는지
    b. `Grep` → 교훈에 언급된 패턴이 유효한지
-   c. 라이브러리 관련 → Context7로 최신 API 확인
+   c. 라이브러리 관련 → 문서 조회로 최신 API 확인(확인하지 못하면 그 교훈은 `unverified`)
 5. **유효한 교훈만 요약** (3-5줄) — 교훈마다 상태와 출처를 붙인다: `verified`(지금 코드에서 확인) · `unverified`(확인하지 못함) · `stale`(심볼 · 패턴이 없어짐)
 6. **결과 주입**: 대화 컨텍스트에 적는다. 에이전트를 띄우면 그 프롬프트에 넣는다
 
@@ -144,7 +144,7 @@ MEMORY.md 재구성 + topic file 분리/병합.
 
 ### 절차
 
-1. `sequential-thinking` → 현재 구조 분석 + 재구성 계획 (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
+1. 단계 분해 → 현재 구조 분석 + 재구성 계획 (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
 2. MEMORY.md 200줄 · 25KB(크기는 글자 수로 잰다) 한도 확인 → 초과 시 상세 내용을 topic file로 분리
 3. topic file 간 중복 검사 → 병합 대상 식별
 4. description 이 없는 파일과 색인에 없는 파일을 찾는다(태그는 쓰던 파일만 본다)
@@ -164,7 +164,7 @@ MEMORY.md 재구성 + topic file 분리/병합.
 
 1. **topic file 전체 스캔**: Grep으로 `[status: pending]` 검색 — 태그가 없는 메모는 이 목록에 들지 않는다고 결과에 적는다
 2. **현재 상태 검증**:
-   a. `find_symbol` / `Grep` → 이미 수정되었는지 확인
+   a. 심볼 조회 / `Grep` → 이미 수정되었는지 확인
    b. 이미 적용됨 → `[status: applied]`로 자동 업데이트
    c. 미적용 → 유지
 3. **미적용 항목 스킬별 그룹핑**
@@ -197,15 +197,15 @@ MEMORY.md 재구성 + topic file 분리/병합.
 - 코드 구현 (→ /fz-code)
 - 코드 리뷰 (→ /fz-review)
 - 계획 수립 (→ /fz-plan)
-- Serena Memory 스키마 변경 (→ memory-guide.md § Serena 키 (L2) 수정)
+- 영속 키 스키마 변경 (→ memory-guide.md § 영속 키 (L2) 수정)
 
 ## 에러 대응
 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
-| Serena 연결 실패 | L1만 검사 (L2 건너뛰기) | 수동 관리 안내 |
+| 영속 키 도구 없음 · 연결 실패 | L1만 검사 (L2 건너뛰기) | 수동 관리 안내 |
 | topic file 없음 | MEMORY.md만 검사 | organize 제안 |
-| find_symbol 실패 | 유효성 검증 스킵 (교훈 그대로 전달) | 사용자에게 검증 요청 |
+| 심볼 조회 없음 · 실패 | 선언 꼴 `Grep` 으로 유효성 검증 | 교훈을 `unverified` 로 표시해 전달 |
 
 ## Completion -> Next
 

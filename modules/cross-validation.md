@@ -40,7 +40,7 @@
 | code-changes 생산 | 다른 눈 | `fz-gpt check` 또는 새 Claude — 바로 fz-review 로 이어지면 그쪽에서 한 번 | `modules/mode-gate.md` |
 | code-changes 생산 (리팩토링) | enforcement 검증 | Anti-Pattern Grep + Module Boundary | Plan에 Constraints 있을 때 |
 | code-changes 생산 (모듈화/캡슐화) | consumer quality 검증 | 소비자 파일 전수 수집 + 사용 패턴 + 진입점 검증 | 모듈화 작업 시 |
-| code-changes 생산 (시그니처 변경) | protocol conformance 검증 | find_referencing_symbols → 프로토콜 요구사항 양방향 확인 | 늘 |
+| code-changes 생산 (시그니처 변경) | protocol conformance 검증 | 참조 조회 → 프로토콜 요구사항 양방향 확인 | 늘 |
 | code-changes 생산 (init 변경) | inheritance DI conformance | 하위 클래스 전수(caller-analysis `## 구현`) → subclass init + 화면별 dependency 확인 (Gate 4.6.5) | init 변경 시 |
 | code-changes 생산 (제거/리팩토링) | implication-scan | lead-reasoning.md § Implication Scan | 1차/2차 트리거 |
 | code-changes 생산 (모든) | Q-OBSERVE 경량 | lead-reasoning.md § 상시 경량 | 상시 |
@@ -55,7 +55,7 @@
 | fix 포함 | 다른 눈 | fz-fix Step 4 — `fz-gpt check` 또는 새 Claude | 늘 |
 | review 시작 전 | Scope Expansion 검증 | plan 영향 범위 ⊇ discover 범위 확인. plan이 더 좁으면 warning | discover 산출물 존재 시 |
 | code 시작 전 | 시야 축소 감지 | plan 영향 범위 vs discover 범위 비교 → 좁으면 마찰 신호 | discover 산출물 존재 시 |
-| planning 생산 (패턴 변환) | transformation spec | code-transform-validation.md Spec 작성 + Context7 확인 | 패턴 변환 시 |
+| planning 생산 (패턴 변환) | transformation spec | code-transform-validation.md Spec 작성 + 문서 조회로 확인 | 패턴 변환 시 |
 | code-changes 생산 (패턴 변환) | behavioral equivalence | Spec 대비 구현 대조 (스레드/에러/추상화) | Spec 있을 때 |
 | review 포함 (패턴 변환) | transformation equivalence (4-K) | Spec 대비 diff 대조 | Spec 있을 때 |
 | planning 생산 (Spec v3.8) | 계획 검증에 포함(kind `verify` · 독립 플랜 뒤면 `verify-cross`) | GPT 계획 검증의 architect 역할이 Spec 의 기술적 정확성(스레드 모델, 파라미터 의미론, Default-Deny)을 함께 본다 — 따로 부르는 kind 는 없다 | GPT 켬이면 필수(`gpt-strategy.md` § 단계 실행 판정) |
@@ -351,7 +351,7 @@ code-changes 후 → build → [implication-scan] → gpt check
 ### 절차
 
 1. `lead-reasoning.md` 자문 체크리스트 실행 (Q-WHY/Q-COMPLETE/Q-EFFECT)
-2. `find_referencing_symbols` → 변경 심볼의 참조자 중 "이 변경을 위해 추가된" 코드 식별
+2. 참조 조회 → 변경 심볼의 참조자 중 "이 변경을 위해 추가된" 코드 식별
 3. 실행 함의 발견 → [함의-A] 포함하고 완료 보고에 적는다. 공개 표면을 바꾸거나 승인된 범위를 넓히면 먼저 묻는다(`modules/lead-reasoning.md`)
 4. 관찰 함의 발견 → [함의-B] 기록 (최대 2건, 출력은 Gate 완료 시)
 
@@ -447,7 +447,7 @@ code-changes 후 → build → [implication-scan] → gpt check
 |------|----------|------|
 | 외부 피드백 판정 | ⛔ Read(함수 시그니처) + 패턴 대조 필수 | § External Feedback Gate |
 | 런타임 동작 주장 | Bash 실행 가능하면 실행, 불가면 "미검증" 표기 | § Runtime Claim Gate |
-| 시그니처 변경 | `find_referencing_symbols` → conformance 확인 | 검증 유형별 전략 테이블: protocol conformance |
+| 시그니처 변경 | 참조 조회 → conformance 확인 | 검증 유형별 전략 테이블: protocol conformance |
 | "전체/모든" 키워드 분석 | ⛔ Coverage Gate: 단위 U 확정 → 전체 `N_U`, 검사 M, M/`N_U` 비율 보고 | § Coverage Gate |
 | 결론 보고 전 | Q-SCOPE + Q-COVERAGE 자문 의무. "분석하지 않은 영역" 명시 | lead-reasoning.md §3 |
 
@@ -552,7 +552,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 | 한글/영문 표기 누락 정규식 | `Gate`만 찾고 `게이트`를 놓침 | — |
 | `>/dev/null 2>&1` + exit 무시 | fail-closed 거부를 0건으로 오독 | **#N5** |
 | CWD 의존 상대경로 | 다른 디렉토리에서 다른 결과 | **#N6** |
-| LSP references 0건 (`textDocument/references`) | Swift 프로토콜 **선언**과 그 **conformance 구현**은 서로 다른 선언이라 참조 관계가 아니다 → 구현체가 안 잡힌다. 전수 실측: recall **36.9%**(N=468 동명이인 배제) · 0건 반환 **19%** · 손검증 `StoreDetailPresentable/bindCoupon` 는 구현이 있는데 0건 | — (Serena `find_implementations` ∪ `Grep` 전수로 교차 — F-535) |
+| LSP references 0건 (`textDocument/references`) | Swift 프로토콜 **선언**과 그 **conformance 구현**은 서로 다른 선언이라 참조 관계가 아니다 → 구현체가 안 잡힌다. 전수 실측: recall **36.9%**(N=468 동명이인 배제) · 0건 반환 **19%** · 손검증 `StoreDetailPresentable/bindCoupon` 는 구현이 있는데 0건 | — (구현 조회 ∪ `Grep` 전수로 교차 — F-535) |
 | 흔한 메서드명으로 만든 ground truth | `popViewController`·`evaluateJavaScript`·`detachChild`·`build`·`update`·`present` 처럼 **프레임워크 표준 API 와 동명**이면 텍스트 매칭이 무관한 호출을 전부 긁어 분모가 부푼다 — 정확한 도구가 **낮은 점수로 보인다**. 호출 **수신자 타입**으로 거르거나 동명 정의 개수를 먼저 센다 | — (수신자 분류) |
 | 프로토콜 선언을 구현으로 집계 | `protocol` 블록 안의 `func x()` 는 **선언**이지 구현이 아니다. 파일:줄만 보면 갈리지 않는다 — 직전 최상위 선언(컨테이너)을 함께 확인한다 | — (컨테이너 확인) |
 | 리뷰 하위 컬렉션 `/pulls/{N}/reviews/{id}/comments` 로 앵커 대조 | 이 응답은 `line`·`side`·`start_*` 를 **null** 로 주고 `position`·`diff_hunk` 만 채운다 — 정상 게시가 전건 불일치로 읽혀 삭제 직전까지 갔다(F-150 · F-256 · F-282). 하위 컬렉션은 id 수집에만 쓰고 필드는 `/pulls/comments/{id}` 개별 조회로 본다 | `skills/fz-peer-review/scripts/verify_landing.py` |
@@ -593,8 +593,8 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 
 ### 경계 — 이 게이트가 닿지 않는 곳 (2026-09-16 결정)
 
-전역 Serena 설정(`~/.serena/serena_config.yml` 의 `excluded_tools`)은 **편집하지 않는다.**
-`find_referencing_symbols` 의 강등은 에이전트 `tools:` 와 스킬 `allowed-tools:` 층에서만 한다.
+심볼 서버의 전역 설정(사용자 홈에 있는 설정 파일의 `excluded_tools`)은 **편집하지 않는다.**
+참조 조회의 강등은 에이전트 `tools:` 와 스킬 `allowed-tools:` 층에서만 한다.
 
 이유는 둘이다. ① 차단 실효가 이미 그 층에 있다 — 워커와 fz 스킬 활성 세션은 배선만으로 덮인다.
 ② 전역 제외는 **폴백 보존 결정과 충돌한다**: 서버가 도구를 노출하지 않으면 frontmatter 에 적어도

@@ -18,7 +18,7 @@ Primary tools: Read, Grep, Glob (코드 근거 탐색용).
 
 - **Primary**: Read, Grep, Glob — 코드 분석 및 증거 수집
 - **Secondary**: Lead 가 넘긴 참조 근거(호출 · 구현) — 반론 근거 참조 추적
-- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 — Serena `find_referencing_symbols`(FRS) · 폴백은 Read 기반 수동 분석
+- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 — 참조 조회(FRS) · 폴백은 Read 기반 수동 분석
   - ⛔ FRS 는 conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
 - **사용 불가**: 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
 

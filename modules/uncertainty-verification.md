@@ -12,7 +12,7 @@
 - [Evidence Source Priority](#evidence-source-priority)
 - [주장과 측정의 대조](#주장과-측정의-대조-p2-i--f-292--f-293)
 - [Verification Protocol (Heavy)](#verification-protocol-heavy)
-- [Context7 활용 (확장)](#context7-활용-확장)
+- [문서 조회 활용 (확장)](#문서-조회-활용-확장)
 - [Memory Feedback Loop](#memory-feedback-loop)
 - [설계 원칙](#설계-원칙)
 
@@ -40,7 +40,7 @@ fz-peer-review Gate 4.4-A에서 mapping claim의 [verified] 부재 = `mapping_st
 
 | 등급 | 적용 대상 | 검증 요구 |
 |------|----------|----------|
-| **Heavy** | 스레드 모델 변경, API 계약 변경 (omit vs default) | 3단계: Context7 + downstream 전수 + 해당 언어 문서 |
+| **Heavy** | 스레드 모델 변경, API 계약 변경 (omit vs default) | 3단계: API 문서 근거 + downstream 전수 + 해당 언어 문서 |
 | **Light** | 일반 기술적 주장 (비동기 여부, 스레드 안전성 등) | 코드 확인 + 1개 신뢰 소스 |
 | **Skip** | 코드에서 직접 확인 가능한 사실 | Read/Grep 결과만 |
 
@@ -62,10 +62,10 @@ Heavy 트리거: Transformation Spec의 "실행 스레드" 또는 "요청 파라
 
 | 우선순위 | 소스 | 태그 | 신뢰도 |
 |:--------:|------|------|:------:|
-| 1 | 실제 코드 (Read, Grep, Serena) | `[verified: 코드 L{N}]` | 최고 |
-| 2 | 테스트/빌드 결과 (XcodeBuildMCP) | `[verified: 빌드]` | 높음 |
+| 1 | 실제 코드 (`Read` · `Grep` · 심볼 도구) | `[verified: 코드 L{N}]` | 최고 |
+| 2 | 테스트/빌드 결과 | `[verified: 빌드]` | 높음 |
 | 2.5 | 런타임 아티팩트 (로컬 캐시 · `--help` · 서버 응답 · 설치본 파일) | `[verified: runtime]` | 높음 |
-| 3 | 공식 문서 (Context7, 플러그인) | `[verified: Context7]` | 중간 |
+| 3 | 공식 문서 (문서 조회 도구 · 문서 페이지 · 플러그인) | `[verified: 공식 문서]` | 중간 |
 | 4 | 훈련 데이터 | **태그 없음 = unverified** | 최저 |
 
 > 우선순위 1-2는 직접 인정. 3은 문서 내용에 따라 판단. 4는 항상 unverified.
@@ -76,26 +76,26 @@ Heavy 트리거: Transformation Spec의 "실행 스레드" 또는 "요청 파라
 ## 주장과 측정의 대조 (P2-I · F-292 · F-293)
 
 - **주어 대조(F-292)** — 측정을 인용하기 전에 주장의 주어와 측정의 주어가 같은지 맞춘다. '완료됐다' 를 '0건 · 파일 존재' 같은 대리 오라클로 재면 대리값은 참인데 주장은 거짓일 수 있다
-- **계정 상태 셋(F-1305)** — 외부 저장소를 읽는 안내 명령을 시험할 때는 계정 상태 셋(볼 수 있음 · 로그인 안 함 · 로그인했지만 안 보임)을 모두 채운다. 로그인 검사(`gh auth status`)는 권한을 보지 않는다. 앞 검사는 뒤 명령과 같은 자원을 묻는다
+- **계정 상태 셋(F-1305)** — 외부 저장소를 읽는 안내 명령을 시험할 때는 계정 상태 셋(볼 수 있음 · 로그인 안 함 · 로그인했지만 안 보임)을 모두 채운다. 로그인 검사는 권한을 보지 않는다. 앞 검사는 뒤 명령과 같은 자원을 묻는다
 - **술어 대조(F-293)** — 큰 수가 나와도 표본을 열어 본다. 걸려서는 안 되는 대조 셀(일반 문장 · 무관한 파일)을 함께 돌려 술어가 과매칭하지 않는지 본다 — 대조 심볼은 거짓 음성 방향뿐 아니라 거짓 양성 방향에도 둔다
 
 ## Verification Protocol (Heavy)
 
 예외를 주장하려면 3가지 모두 충족:
 
-1. **Context7 조회**: `query-docs("{프레임워크} {API} observer thread")` — 공식 문서에서 스레드 보장 확인
+1. **API 문서 근거**: "{프레임워크} {API} observer thread" 로 문서를 조회해 스레드 보장을 확인한다. 문서 조회 도구가 없으면 설치본의 헤더 · 소스, 공식 문서 페이지, 작은 실행 시험의 차례로 대신한다(`modules/tool-roles.md`). ⛔ 대신하는 것은 이 1번뿐이다 — 2번과 3번은 그대로 요구한다
 2. **Downstream 전수 확인**: Grep → subscriber/observer 수집 → 모든 consumer thread-independent
 3. **해당 언어 문서 참조**: 해당 언어의 공식 동시성 문서 또는 그 언어의 플러그인(있을 때)에서 패턴 스레드 특성 확인
 
 하나라도 미확인 → Zero-Exception 기본값 유지.
 
-## Context7 활용 (확장)
+## 문서 조회 활용 (확장)
 
 | 상황 | 조회 | 목적 |
 |------|------|------|
-| (기존) 원본 API 확인 | `query-docs("{라이브러리} {API} callback thread")` | 원본 동작 |
-| ⛔ (신규) After API 예외 주장 | `query-docs("{라이브러리} {API} observer thread")` | downstream 스레드 |
-| ⛔ (신규) 파라미터 omit 의미 | `query-docs("{API} optional parameter omit behavior")` | omit vs default |
+| (기존) 원본 API 확인 | "{라이브러리} {API} callback thread" | 원본 동작 |
+| ⛔ (신규) After API 예외 주장 | "{라이브러리} {API} observer thread" | downstream 스레드 |
+| ⛔ (신규) 파라미터 omit 의미 | "{API} optional parameter omit behavior" | omit vs default |
 
 ## Memory Feedback Loop
 

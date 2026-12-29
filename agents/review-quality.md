@@ -16,8 +16,8 @@ Reviews code quality, dead code, and performance characteristics of the submitte
 ## MCP 도구 전략
 
 - **Primary**: Lead 가 넘긴 참조 근거(사용처 · 구현) + `Grep` (패턴 검색)
-- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · Serena `find_referencing_symbols` — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
-- **Secondary**: context7 (`query-docs` — deprecated API 대안 확인)
+- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
+- **Secondary**: 문서 조회 도구 — deprecated API 대안 확인. 도구 목록에 없으면 저장소 안의 소스 · 헤더를 `Read` 하고, 그래도 모르면 `[미검증: <사유>]` 로 돌려준다
 - **Fallback**: Read, Grep, Glob
 - **사용 불가**: 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
 
@@ -50,8 +50,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ### 2. Modern API + Dead Code (Layer 2 - CLAUDE.md references)
 
-- Deprecated API 사용 여부 — context7로 최신 대안 확인
-- 사용처 0인 코드 역추적 → 삭제 대상 보고 (find_referencing_symbols)
+- Deprecated API 사용 여부 — 문서 조회로 최신 대안 확인
+- 사용처 0인 코드 역추적 → 삭제 대상 보고 (참조 조회)
 - **리팩토링 완성도** (리팩토링 커밋에만): 미참조 심볼 잔존 여부 확인 (심볼 참조 카운팅)
 - **삭제 vs 이동 판별**: diff에서 코드 삭제 발견 시 "누락"으로 즉단하지 않는다. 모듈화/리팩토링에서 레이어 간 이동(화면 로직→도메인 로직 등)은 정상. PR diff 전체에서 동일 로직의 이동 여부를 반드시 확인 후 판정
 - 코딩 표준 준수 — CLAUDE.md 코딩 규칙 절 참조
@@ -110,7 +110,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 - 지적이 라이브러리의 동작에 기대면 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 댄다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못한 지적에는 `[미검증: {라이브러리} 동작]` 을 붙인다
 - **공유 인스턴스의 가변 상태**: 프로세스 전역 인스턴스에 바뀌는 값이 있으면 동기화 메커니즘이 필수다. 쓰기만 한 문맥에 모았으면 "모든 읽기도 같은 문맥인가?" 를 역추적한다
 - **비동기 기본값**: 비동기 데이터 소스로 채워지는 property의 기본값 → 소비자 guard/if 분기 영향 평가. `= false`가 부팅 시 차단 유발 가능
-- **API 내부 retention**: context7 query-docs로 API 파라미터 내부 retention 확인 후 중복 멤버변수 판별
+- **API 내부 retention**: 문서 조회로 API 파라미터 내부 retention 확인 후 중복 멤버변수 판별
 
 ## Return
 
@@ -119,9 +119,9 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 ## Few-shot
 ```
 BAD: "이 메서드는 사용되지 않으므로 삭제해야 합니다."
-→ Dead Code 판별 시 find_referencing_symbols 결과 0건만으로 단정 금지
+→ Dead Code 판별 시 참조 조회 결과 0건만으로 단정 금지
 
-GOOD: "find_referencing_symbols 결과 0건. 추가로 Grep('methodName') 전수 검색 —
+GOOD: "참조 조회 결과 0건. 추가로 Grep('methodName') 전수 검색 —
 문자열 기반 호출(selector, performSelector) 없음 확인.
 런타임 이름 호출을 여는 선언도 없으므로 런타임 호출 가능성도 없음.
 Dead Code 판정: 확정. 삭제 권장."

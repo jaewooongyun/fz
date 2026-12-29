@@ -63,7 +63,7 @@ GOOD:
 
 - isolation scope: `@MainActor`를 클래스 전체에 적용할 vs UI-update 메서드만 격리할지 plan에 결정 명시. 메서드 격리가 가능하면 메서드 단위 우선.
 - 병렬화: 2+ 독립 `await` 발견 시 `async let` 변환 검토 결정 plan에 명시. cancellation/dynamic count 필요 시에만 TaskGroup.
-- continuation 정당화: `withCheckedContinuation` 계획 시 — context7 query-docs로 native async API 부재 확인. 결과 plan에 인용 의무.
+- continuation 정당화: `withCheckedContinuation` 계획 시 — 문서 조회로 native async API 부재 확인. 결과 plan에 인용 의무.
 
 **Few-shot**:
 

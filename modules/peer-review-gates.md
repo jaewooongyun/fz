@@ -181,7 +181,7 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 4. synthesized-issues.json 의 그 이슈에 기록: compiler_verified: true/false + result
 ```
 
-**검증 불가 시** (XcodeBuildMCP 없음, SDK 미확인 등):
+**검증 불가 시** (빌드 도구 없음, SDK 미확인 등 — 명령줄 빌드까지 해 본 뒤):
 - confidence ceiling → 65
 - 이슈에 `[컴파일러 검증 필요]` 태그 추가
 

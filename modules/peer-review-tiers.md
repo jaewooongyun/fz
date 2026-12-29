@@ -85,7 +85,7 @@ diff 에 다시 나타나고, 리뷰어는 이미 리뷰·머지된 코드를 �
 ### Gather
 - WORK_DIR 초기화 + diff 수집 (SKILL.md Gather Step 0-5 그대로)
 - 상시 근거 4개 + gather 산출 형제 대조:
-  - `${WORK_DIR}/requirements.md` (PR title/body, JIRA acceptance criteria)
+  - `${WORK_DIR}/requirements.md` (PR title/body, 티켓의 인수 조건)
   - `${WORK_DIR}/evidence/old-new-pairs.md` (변경 함수 페어)
   - `${WORK_DIR}/base-behavior.md` (base 코드, origin 판정 근거)
   - `${WORK_DIR}/evidence/base-patterns.md`

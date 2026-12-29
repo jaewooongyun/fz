@@ -21,7 +21,7 @@
 GitHub에는 코멘트를 다는 자리가 둘이다.
 
 ```
-① PR 대화창 (Conversation)     — gh pr comment. 한 덩어리. 코드가 안 보인다
+① PR 대화창 (Conversation)     — 일반 댓글. 한 덩어리. 코드가 안 보인다
 ② 코드 라인 옆 (Files changed) — 그 줄이 하이라이트되고 코드와 나란히 보인다
 ```
 
@@ -109,7 +109,7 @@ hunk:  89-96 / 101-109          ← 97-100이 미변경이라 갈라짐
 - `side`/`start_side`: `RIGHT`=변경 후 / `LEFT`=변경 전(삭제된 코드 지적)
 - 스크립트가 `side`를 그대로 돌려주므로 `anchorable[].side`를 두 필드에 함께 넣는다 (한 구간이 side를 섞을 수는 없다)
 
-> ⛔ **top-level `body`에는 `review-report.md` 전문을 넣는다** — 요약이 아니다. 인라인 전환 이전의 `--post`는 `gh pr comment`로 리포트 전문을 대화창에 올렸다. 인라인만 달고 `body`를 요약으로 줄이면 **Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContract § 9)·origin 보정 근거·긍정적 측면이 PR에서 사라지는 회귀**가 된다. 리뷰 body는 리뷰 헤더로 남으므로 전문을 담기에 적절하다(GitHub 상한 65,536자 — 초과 시에만 Matrix(있는 경로에 한한다)를 남기고 이슈 상세를 인라인에 위임).
+> ⛔ **top-level `body`에는 `review-report.md` 전문을 넣는다** — 요약이 아니다. 인라인 전환 이전의 `--post`는 일반 댓글로 리포트 전문을 대화창에 올렸다. 인라인만 달고 `body`를 요약으로 줄이면 **Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContract § 9)·origin 보정 근거·긍정적 측면이 PR에서 사라지는 회귀**가 된다. 리뷰 body는 리뷰 헤더로 남으므로 전문을 담기에 적절하다(GitHub 상한 65,536자 — 초과 시에만 Matrix(있는 경로에 한한다)를 남기고 이슈 상세를 인라인에 위임).
 
 ### 6) 게시 실행
 
@@ -143,7 +143,7 @@ python3 "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/verify_landing.py" --pa
 - ⛔ null 은 "값이 다르다" 가 아니라 "이 응답이 그 값을 주지 않았다" 일 수 있다 — null 을 불일치로 읽고 지우면 정상 게시가 사라지고 알림이 두 번 간다. 삭제는 되돌릴 수 없다
 - POST 와 조회 사이 PR head 가 움직이면 두 경우다(payload 최상위 `commit_id` = 게시 시점 head 로 가른다). ① 코멘트가 outdated 가 되면 `line` 은 null 이고 `original_line` 만 남는다 → `UNVERIFIED`. ② 코멘트가 새 head 로 이월되면 `line` 이 다시 매겨지고 `commit_id` 가 전진한다 → 응답 `original_commit_id` 가 payload `commit_id` 와 같을 때만 `line`·`start_line` 을 `original_line`·`original_start_line` 과, `path`·`side`·`start_side` 는 현재 값과 대조해 `OK`/`MISMATCH`, 같지 않으면 `UNVERIFIED`. 다시 매긴 `line` 을 게시값과 바로 비교해 `MISMATCH` 로 확정하지 않는다. payload 에 `commit_id` 가 없으면 이월을 가르지 못해 현재 값으로 대조한다 [미검증: 실 GitHub 가 이월 코멘트의 `line` 을 다시 매기는지 — 실 API UNRUN]
 - 리뷰 자체 대조(③)는 보고 JSON 의 `review` 에 따로 나온다(`counts` 에 넣지 않는다). state 는 `event` 이름을 바꿔 대조한다(`COMMENT`→`COMMENTED` · `APPROVE`→`APPROVED` · `REQUEST_CHANGES`→`CHANGES_REQUESTED`) · 본문은 줄 끝 공백 · CRLF 를 정규화해 대조한다. 셋 중 하나라도 다르면 `UNVERIFIED` 다 — 지우지도 다시 올리지도 않고 사용자에게 보고한다. payload 에 `event` 가 없으면 GitHub 은 제출되지 않은 `PENDING` 리뷰를 만든다 — 리뷰가 `PENDING` 이면 판정 `PENDING`(불일치가 아니라 미제출 — 다시 POST 하지 않고 사용자에게 보고)이다
-- exit: 0 전건 `OK` 이고 리뷰 자체도 `OK`(event · 본문 · commit 일치 — 인라인 0건 포함) · 1 `OK` 아닌 항목이 있다 · 짝 없는 코멘트(`unpaired`)가 있다 · 리뷰 자체가 `UNVERIFIED` · `PENDING` 이다 · 2 판정 불가(gh 부재 · 리뷰 조회 실패 · 하위 컬렉션 조회 실패 · payload 읽기 실패 · review id 비정상 — ⛔ 통과 아님)
+- exit: 0 전건 `OK` 이고 리뷰 자체도 `OK`(event · 본문 · commit 일치 — 인라인 0건 포함) · 1 `OK` 아닌 항목이 있다 · 짝 없는 코멘트(`unpaired`)가 있다 · 리뷰 자체가 `UNVERIFIED` · `PENDING` 이다 · 2 판정 불가(코드 호스트 도구 부재 · 리뷰 조회 실패 · 하위 컬렉션 조회 실패 · payload 읽기 실패 · review id 비정상 — ⛔ 통과 아님)
 
 ## 4. 게시 전 확인 게이트
 
@@ -206,7 +206,7 @@ diff 밖(변경되지 않은 줄)은 인라인이 **불가능**하다. 그 지�
 | HTTP 422 `line must be part of the diff` | 앵커 대상이 diff 밖 | 스크립트가 사전에 걸러야 한다. 발생 시 해당 항목을 `non_anchorable`로 되돌리고 5절 처리 |
 | HTTP 422 `start_line must be part of the same hunk` | 구간이 hunk 경계를 넘음 | 2절 재수행 — 후보 중 하나를 고른다 |
 | HTTP 404 | `commit_id`가 PR head와 불일치 | head SHA 재조회 후 재시도 |
-| `gh: command not found` | gh CLI 미설치 | 게시 중단. 리포트 파일 경로만 안내 |
+| 명령을 찾지 못함 | 코드 호스트 도구 미설치 | 게시 중단. 리포트 파일 경로와 웹에서 올리는 법을 안내 |
 
 ## 8. Few-shot
 

@@ -58,7 +58,7 @@ metadata:
 1. 인자의 티켓 번호(`[A-Z]{2,6}-\d{2,5}`) → 브랜치 이름 → 기본 저장(`{CWD}/NOTASK-{YYYYMMDD}/`) 순서로 작업 폴더를 정한다. 기본 저장이면 한 줄로 알린다
 2. `index.md` 가 없으면 만든다
 3. 앞 단계 산출물이 있으면 읽는다: `plan/plan-final.md`(승인된 계획) · `code/progress.md` 와 `code/step-*.md`(구현) · `discover/discover-review.md`
-4. ⛔ **Serena 활성 기록 · 선택 도구 상태**: `modules/tool-status.md` § Serena 활성 기록대로 한다 — 앞 단계 기록을 이어 쓰는 조건도 거기 있다. 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile review {WORK_DIR}` — exit 1 이면 기록을 고친다
+4. ⛔ **심볼 도구 활성 기록 · 선택 도구 상태**: `modules/tool-status.md` § 심볼 도구 활성 기록대로 한다 — 앞 단계 기록을 이어 쓰는 조건도 거기 있다. 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile review {WORK_DIR}` — exit 1 이면 기록을 고친다
 5. 실행 기록을 시작한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-review --work-dir {WORK_DIR}`
 
 저장 없이 진행하는 세션은 4 의 기록 · 검사를 건너뛰고(도구 상태는 화면 한 줄) 그 사실을 보고한다. 아래의 `{WORK_DIR}/review` 자리에는 임시 폴더(`mktemp -d`)를 쓴다.
@@ -66,7 +66,7 @@ metadata:
 ### Gate 0: Work Dir Ready
 - [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] index.md 존재 확인 완료? (없으면 생성)
-- [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile review` exit 0? (위 4 · WORK_DIR 없는 세션은 건너뜀을 보고)
+- [ ] ⛔ 심볼 도구 활성 기록 + `check_evidence_slots.py --profile review` exit 0? (위 4 · WORK_DIR 없는 세션은 건너뜀을 보고)
 
 ## Phase 1: 대상 — diff 와 눈의 수
 
@@ -113,7 +113,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 ### 검증 1: 참조 무결성 (Lead)
 
-바뀐 심볼의 참조를 `find_referencing_symbols` 로 모두 보고, `Grep` 으로 바뀐 뒤의 표기가 한결같은지 본다. 소비자를 정본에 맞춘 변경이면 정본 안에서 같은 대상을 말하는 진술끼리 먼저 대조한다 — 정본이 두 말을 하면 정합 작업이 그 모호함을 소비자로 복제한다(F-121).
+바뀐 심볼의 참조를 참조 조회와 이름 `Grep` 으로 모두 보고, 바뀐 뒤의 표기가 한결같은지도 `Grep` 으로 본다. 소비자를 정본에 맞춘 변경이면 정본 안에서 같은 대상을 말하는 진술끼리 먼저 대조한다 — 정본이 두 말을 하면 정합 작업이 그 모호함을 소비자로 복제한다(F-121).
 
 ### ⛔ 검증 2: 코드 눈
 
@@ -132,7 +132,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 두 눈은 diff 에서 출발한다. 안 바뀐 dead code 는 이 검증만 본다.
 
 ```
-절차: 새 심볼 식별→대체 의도 추론→대상 사용처 역추적(find_referencing_symbols)→deprecated 검색→사용처 0이면 "삭제 권고"
+절차: 새 심볼 식별→대체 의도 추론→대상 사용처 역추적(참조 조회 + 이름 `Grep`)→deprecated 검색→사용처 0이면 "삭제 권고"
 
 체크리스트:
 - [ ] 이전 심볼 사용처 0 → 삭제 대상?
@@ -140,8 +140,8 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 - [ ] 삭제 대상의 의존 코드도 정리?
 
 ⛔ 「사용처 0」은 부재 주장이고 이 절차의 결론은 **삭제 권고**다. 한 도구의 0건으로 내지 않는다 —
-   `find_referencing_symbols` 는 실측 recall 36.9% · **0건 반환 19%** 다(프로토콜 선언과 conformance
-   구현은 서로 다른 선언이라 참조 관계가 아니다). `find_implementations` 또는 `Grep` 전수와 교차하고,
+   참조 조회는 실측 recall 36.9% · **0건 반환 19%** 다(프로토콜 선언과 conformance
+   구현은 서로 다른 선언이라 참조 관계가 아니다). 구현 조회 또는 `Grep` 전수와 교차하고,
    교차 결과를 근거에 함께 적는다. 미교차 0건은 「삭제 권고」가 아니라 「확인 필요」로 낸다.
    정본: `modules/cross-validation.md` § Negative-Result Gate
 ```
@@ -190,7 +190,7 @@ Plan에 Transformation Spec이 포함된 경우에만 diff가 Spec 요구사항�
 
 ### Gate 4: Review Passed
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?
-- [ ] 참조 무결성 확인? (Serena)
+- [ ] 참조 무결성 확인? (참조 조회 + `Grep`)
 - [ ] ⛔ 코드 눈 통과? (Critical 0건 · Major 는 결함(회귀 · 버그 · 영향 범위)만 차단한다. 구조 개선 제안은 Major 여도 막지 않는다 — 결함인지 개선인지는 Lead 가 정한다. 띄우지 못했으면 미충족이다)
 - [ ] ⛔ 구조 눈 통과? (`eyes` 2 일 때 — 지적마다 고침 · 닫음 · 물음 가운데 하나로 닫혔는가. 띄우지 못했으면 `[검증 불능 — 사유]` 를 사용자에게 알렸는가)
 - [ ] Constraint Matrix Compliance 통과? (제약 매트릭스 부합, /fz-discover 산출물 있을 때)

@@ -49,7 +49,7 @@ metadata:
 | 모듈 | 용도 |
 |------|------|
 | modules/workflow-contract.md | Workflow 규약 + **실패 복구 사다리 L1~L4** |
-| modules/memory-guide.md | § Serena 키 (L2) — 결정을 기록할 때만 읽는다(키 네이밍 · 수명) |
+| modules/memory-guide.md | § 영속 키 (L2) — 결정을 기록할 때만 읽는다(키 네이밍 · 수명) |
 | modules/lead-reasoning.md | Speculation-to-Fact Fallacy (§1.5) — 탐색 결과 주장 시 [verified] 태그 |
 | modules/uncertainty-verification.md | Default-Deny — 증거 없는 옵션/제약 주장 차단 |
 
@@ -58,7 +58,7 @@ metadata:
 | Phase | 연계 | 용도 |
 |-------|-----------|------|
 | Phase 2 | `/fz-explain` | 기존 패턴/규칙 설명 (F-023) |
-| Phase 2 | Lead `WebSearch` · `WebFetch` | 외부 기술/라이브러리 조사 |
+| Phase 2 | Lead 의 외부 조사 | 외부 기술/라이브러리 조사(도구가 없으면 `modules/tool-roles.md` 의 차례) |
 | Phase 4 | `→ /fz-plan` | 정제된 요구사항으로 구현 계획 수립 |
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
@@ -146,11 +146,11 @@ GOOD: "proxy에 @Published는 안 됩니다.
 - [ ] 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] DISCOVER_TAG 설정됨? (index.md Active Phase 기반)
 - [ ] 시작 트리를 적었는가? `python3 "${FZ_PLUGIN_ROOT}/scripts/check_journal_claims.py" {WORK_DIR} --tree {GIT_ROOT} --tree-only` — 끝날 때 늘어난 파일과 견준다(F-1066)
-- [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile discover` exit 0? (아래 · WORK_DIR 없는 세션은 건너뜀을 보고)
+- [ ] ⛔ 심볼 도구 활성 기록 + `check_evidence_slots.py --profile discover` exit 0? (아래 · WORK_DIR 없는 세션은 건너뜀을 보고)
 
 **실행 기록**: WORK_DIR 이 정해지면 `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-discover [--deep] --work-dir {WORK_DIR}` (`modules/mode-gate.md` § 기록)
 
-⛔ **Serena 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § Serena 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile discover {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
+⛔ **심볼 도구 활성 기록 (F-534 — 첫 단계)**: 순서 · 기록 꼴 · 에러 전파 인용 · 이유는 `modules/tool-status.md` § 심볼 도구 활성 기록 — 이 스킬의 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile discover {WORK_DIR}` exit 0 이다(WORK_DIR 이 없는 세션은 건너뛰고 그 사실을 보고한다)
 ⛔ **선택 도구 상태**: 위 tools.md 첫 줄 끝에 같은 줄로 붙인다(빠지면 검사 exit 1) — 형식 `modules/tool-status.md`(작업 폴더가 없으면 그 모듈의 화면 한 줄)
 
 ---
@@ -167,9 +167,9 @@ GOOD: "proxy에 @Published는 안 됩니다.
    - "어떤 방식?" → 패턴 선택 결정
 
 2. **관련 코드 탐색**:
-   - `mcp__plugin_fz_serena__find_symbol` → 언급된 타입/심볼 구조 확인
-   - `mcp__plugin_fz_serena__get_symbols_overview` → 주변 심볼 컨텍스트
-   - `mcp__plugin_fz_serena__find_referencing_symbols` → 영향 범위 파악
+   - 심볼 조회 → 언급된 타입/심볼 구조 확인
+   - 심볼 개요 → 주변 심볼 컨텍스트
+   - 참조 조회 → 영향 범위 파악
    - `Grep` → 기존 유사 패턴 검색
 
 3. **암묵적 제약 사전 식별**:
@@ -305,7 +305,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 ### 절차
 
 1. **Landscape Map 최종 정리**:
-   - `mcp__sequential-thinking__sequentialthinking` → 각 경로가 성립하는 조건과 비용을 정리 (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
+   - 단계 분해 → 각 경로가 성립하는 조건과 비용을 정리 (seq 목록✗ 이면 같은 분해를 표로 직접 쓴다)
    - 경로별: 전제조건 + 비용 + 리스크 + 조건 충족도
 
 2. **Trade-off Table 생성**:
@@ -348,7 +348,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
 | 구현 계획 필요 | `/fz-plan` | 정제된 요구사항 + 제약 매트릭스 |
 | 즉시 구현 가능 | `/fz-code` | 결정 근거 + 요구사항 (단순한 경우) |
 | PR 코멘트 작성 | 직접 출력 | 결정 근거를 코멘트 형식으로 가공 |
-| 토론 결과 기록 | Serena memory | 결정사항 + 제약 영속화 |
+| 토론 결과 기록 | 결정 저장(영속 키 · 없으면 `index.md` 의 결정 목록) | 결정사항 + 제약 영속화 |
 
 > 티켓 폴더(WORK_DIR) 활성 시: 다음 스킬이 `{WORK_DIR}/discover/discover-{DISCOVER_TAG}.md`의 Current State 섹션을 읽어 컨텍스트를 복원한다. (DISCOVER_TAG = index.md Active Phase 기반: journal|plan|code|review)
 
@@ -360,7 +360,7 @@ GOOD: "proxy에 @Published는 안 됩니다.
    - `/fz-plan`으로 전환 시: 정제된 요구사항이 /fz-plan Phase 1의 입력이 됨
      - /fz-plan은 이 산출물로 "요구사항 구조 분해"를 채우고 "영향 분석"으로 간다
    - PR 코멘트 시: 제약 매트릭스 + 결정 근거를 읽기 쉬운 형태로 가공
-   - 기록 시: `mcp__plugin_fz_serena__write_memory("fz:decision:{topic}", …)` → 결정사항 영속화
+   - 기록 시: 결정 저장 `("fz:decision:{topic}", …)` → 결정사항 영속화. 영속 키를 저장할 도구가 없으면 작업 폴더 `index.md` 의 결정 목록에 적고(폴더도 없으면 화면에 요약) `[결정 저장: <쓴 자리>]` 를 남긴다
 
 3. **완료 보고** (직전에 기록 `run_metrics.py end` — `modules/mode-gate.md` § 기록):
 
@@ -389,7 +389,7 @@ BAD (결론 강제):
 
 GOOD (풍경 탐색 + 경로 비교):
 사용자: "상태 관리를 어떻게 하면 좋을까?"
-Phase 1: find_symbol → 기존 ViewModel 구조 확인, 기존 패턴(@Published + Combine) 식별
+Phase 1: 심볼 조회 → 기존 ViewModel 구조 확인, 기존 패턴(@Published + Combine) 식별
 → 코드 기반 조건: 기존 Combine 패턴(🔓 관성, 전환 가능), RIBs Interactor 구조(🔒 아키텍처)
 Round 1: 경로 탐색
   경로 A(@StateObject): 비용 낮음, 전제=ViewModel 존재, 리스크=RIBs 패턴과 불일치
@@ -435,7 +435,7 @@ GOOD (본질 같은 옵션 합치기):
 |------|------|------|
 | 사용자 응답이 없어 경로를 정할 수 없음 | 현재까지의 제약 매트릭스 출력 + 판단 보류 | AskUserQuestion |
 | 장기 대화 (5라운드+) | context budget 상태 안내 + 아티팩트 기록 확인 | 계속 진행 |
-| Serena 연결 실패 | Grep + Glob 폴백 | 코드 없이 원칙 기반 추론 |
+| 심볼 도구 없음 · 연결 실패 시 | `Grep` · `Glob` 전수와 `Read` | 코드 없이 원칙 기반 추론 — 그렇게 했다고 적는다 |
 | Workflow **도구 미가용**(호출 자체 거부) | 기본 절차(Lead REP) + 사유 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록 | Lead 단독 REP 실행 |
 | `mode: 'fallback'` 반환(실행 중 실패) | ⛔ 바로 Lead 단독 아님 — `modules/workflow-contract.md` 판별 표로 분기 | L1~L3 후 미해소면 L4 |
 | 모든 경로가 제약과 부딪침 | 제약 완화 제안 | 사용자에게 제약 우선순위 질문 |

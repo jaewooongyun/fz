@@ -98,7 +98,7 @@ GOOD:
 - PromiseKit `.done` 변환 → main queue 에서 돌던 문장이 `Task { @MainActor in }` 또는 `await MainActor.run` 안에 있는지 검증 (둘 다 없는 일반 Task 반려)
 - `defer { await ... }` 시도 발견 → 프로젝트 툴체인이 Swift 6.4 보다 낮으면 컴파일 에러 사전 차단 + 대안(try? + 순차 실행) 적용. 6.4(Swift Evolution 제안 0493)부터는 컴파일된다
 - enum catch `==` 비교 → `if case let` 패턴 매칭으로 변경
-- continuation 사용 → context7로 native async API 부재 확인 후 정당화
+- continuation 사용 → 문서 조회로 native async API 부재 확인 후 정당화
 
 **Few-shot**:
 
@@ -116,11 +116,11 @@ GOOD:
 
 ---
 
-### 원칙 H: 디자인 소스(figma) 대조 — 축마다 방법이 다르다
+### 원칙 H: 디자인 소스 대조 — 축마다 방법이 다르다
 
-**이유**: figma 노드값을 하나씩 옳게 읽어도 **화면에 보이는 값과 다를 수 있다**. 렌더 간격은 여러 노드값의 합성 결과이고, 일부 축은 API 응답에 값 자체가 없다. 단일 "노드값 대조" 규칙으로 뭉뚱그리면 두 경우를 모두 놓친다.
+**이유**: 디자인 노드값을 하나씩 옳게 읽어도 **화면에 보이는 값과 다를 수 있다**. 렌더 간격은 여러 노드값의 합성 결과이고, 일부 축은 API 응답에 값 자체가 없다. 단일 "노드값 대조" 규칙으로 뭉뚱그리면 두 경우를 모두 놓친다.
 
-**작업 검색 token**: figma 노드 조회, UI 수치(spacing/margin/padding/gap/size/radius/opacity) 작성·수정, 색·폰트 토큰 지정, 디자인 검수 대응
+**작업 검색 token**: 디자인 노드 조회, UI 수치(spacing/margin/padding/gap/size/radius/opacity) 작성·수정, 색·폰트 토큰 지정, 디자인 검수 대응
 
 **발동 시 행동** — 축을 먼저 분류한 뒤 방법을 고른다:
 
@@ -136,7 +136,7 @@ GOOD:
 
 ```
 BAD:
-  figma 노드 padding 24 확인 → 코드 .padding(.top, 24) → "일치" 판정
+  디자인 노드 padding 24 확인 → 코드 .padding(.top, 24) → "일치" 판정
   → 실제 렌더 간격은 부모 stack의 gap 12가 더해진 36. 노드값은 맞았는데 화면이 틀림.
 
 GOOD:
@@ -146,11 +146,11 @@ GOOD:
 
 ```
 BAD (edge — raw 미표현 축):
-  불릿 닷 크기를 figma API로 조회 → 응답에 크기 필드 없음 → "figma에 값이 없으니 현행 유지"
+  불릿 닷 크기를 디자인 API로 조회 → 응답에 크기 필드 없음 → "디자인에 값이 없으니 현행 유지"
   → 네이티브 리스트 서식이라 렌더는 •인데 데이터는 하이픈. 실제로는 불일치.
 
 GOOD:
-  raw에 값이 없는 축으로 분류 → 빌드 스크린샷 ↔ figma 렌더 대조로 판정
+  raw에 값이 없는 축으로 분류 → 빌드 스크린샷 ↔ 디자인 렌더 대조로 판정
 ```
 
 ⚠️ *candidate (`promotion-ledger` L-1 트랙 A 3/5)* — 활성 강제 X. **활성 전 회귀 fixture 필수** (현재 oracle 0개).
@@ -166,7 +166,7 @@ GOOD:
 - [ ] 발견된 trigger 모두 plugin-refs.md 매칭 + 대응 명시?
 - [ ] F (위험 패턴) 발견 시 안전성 메커니즘이 step에 포함?
 - [ ] G (패턴 변환) 발견 시 원본 동작 보존이 step에 명시?
-- [ ] ⚠️ H (figma 대조) 발견 시 축 분류(direct / 실효 거리 / raw 미표현) 후 방법 선택? *(candidate — 강제 X)*
+- [ ] ⚠️ H (디자인 대조) 발견 시 축 분류(direct / 실효 거리 / raw 미표현) 후 방법 선택? *(candidate — 강제 X)*
 - 미통과 시 → ⛔ 구현 절차 진입 차단. **단 H는 candidate이므로 차단 대상 제외** — 미충족은 기록만 (활성 전환 후 차단 대상 편입)
 
 ## 발동 결과 기록

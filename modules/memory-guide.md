@@ -1,6 +1,6 @@
 # L1 Auto Memory 관리 정책
 
-> MEMORY.md + topic file 관리 정책과 Serena 키(L2) 네이밍 · 수명. 모든 fz-* 스킬이 교훈 저장/회상 시 참조.
+> MEMORY.md + topic file 관리 정책과 영속 키(L2) 네이밍 · 수명. 모든 fz-* 스킬이 교훈 저장/회상 시 참조.
 
 ## 목차
 
@@ -11,7 +11,7 @@
 - [Tagging Convention](#tagging-convention)
 - [Staleness Policy](#staleness-policy)
 - [L1 ↔ L3 경계](#l1--l3-경계)
-- [Serena 키 (L2)](#serena-키-l2)
+- [영속 키 (L2)](#영속-키-l2)
 - [Claude Memory tool과의 관계](#claude-memory-tool과의-관계)
 
 ---
@@ -106,17 +106,17 @@ GC 품질은 recall/staleness만이 아니라 다음 2축으로 점검한다:
 | 계층 | 도구 | 저장 대상 | 수명 |
 |------|------|----------|------|
 | L1 (Auto Memory) | MEMORY.md + topic files | 영속적 사실, 교훈, 패턴 | 영구 (사용자 관리) |
-| L2 (Serena Persistent) | `fz:decision:*`, `fz:pattern:*` | 아키텍처 결정, 학습 패턴 | 영속 (기본 GC 미대상 — `/fz-memory gc --persistent` 만 사용자 확인 뒤 정리) |
+| L2 (영속 키) | `fz:decision:*`, `fz:pattern:*` | 아키텍처 결정, 학습 패턴 | 영속 (기본 GC 미대상 — `/fz-memory gc --persistent` 만 사용자 확인 뒤 정리) |
 | L3 (File Artifact) | 티켓 폴더 파일 | 구조화된 상세 산출물 | 세션 내 (Read로 복원) |
 
 - L1은 **세션을 넘어 유지**되는 지식 (교훈, 패턴, 결정)
 - L3는 **무제한 크기** 구조화 산출물 — L3=canonical, 위치는 `index.md` 가 가리킨다
 - L2 persistent 키는 L1 승격 후보 (30일+ 유지 시 topic file로 승격 고려)
-- 상세: `modules/context-artifacts.md` (L3 구조), 아래 § Serena 키 (L2)
+- 상세: `modules/context-artifacts.md` (L3 구조), 아래 § 영속 키 (L2)
 
-## Serena 키 (L2)
+## 영속 키 (L2)
 
-영속 키(decision · pattern)와 임시 키(peer)의 이름과 수명이다. 세션 상태(checkpoint · session · artifact · rtm · consensus)는 키로 두지 않는다 — 복원은 티켓 폴더 파일로 한다(`modules/context-artifacts.md`). 옛 판이 쓴 그 계열 키는 `/fz-memory gc` 가 사용자 확인 뒤 지운다(그 스킬의 한 번 하는 정리 단계)
+영속 키(decision · pattern)와 임시 키(peer)의 이름과 수명이다. 세션 상태(checkpoint · session · artifact · rtm · consensus)는 키로 두지 않는다 — 복원은 티켓 폴더 파일로 한다(`modules/context-artifacts.md`). 옛 판이 쓴 그 계열 키는 `/fz-memory gc` 가 사용자 확인 뒤 지운다(그 스킬의 한 번 하는 정리 단계). 키를 저장하는 도구가 없으면 L2 없이 돈다 — 결정은 작업 폴더 `index.md` 의 결정 목록에 적고, 다음 세션까지 남길 것은 L1 의 topic file 로 올린다(`modules/tool-roles.md` 의 결정 저장)
 
 ### 키 네이밍
 
@@ -148,4 +148,4 @@ GC 품질은 recall/staleness만이 아니라 다음 2축으로 점검한다:
 - 두 시스템은 **독립적으로 작동**하며, fz는 자체 메모리 정책을 우선한다
 - 향후 Claude Memory tool 연계 어댑터 옵션 검토 가능 (현재는 별도 운영)
 
-**현재 정책**: fz는 자체 L1/L3 (+ L2 영속 키) 유지. 이유 — (a) 명시적 정책/태깅 제어, (b) 영속 키는 Serena MCP와 직접 연동, (c) fz 파이프라인 Gate 연계. **미래 전환 판단 기준**: Memory tool을 fz L2 수준 정책(태깅/GC/읽기 권한)으로 감싸는 어댑터를 만들 가치가 생기면 재검토. [미검증: 2026-04 시점 공식 문서 기반, 실사용 실측 부재]
+**현재 정책**: fz는 자체 L1/L3 (+ L2 영속 키) 유지. 이유 — (a) 명시적 정책/태깅 제어, (b) 영속 키는 있으면 쓰고 없으면 파일로 대신함, (c) fz 파이프라인 Gate 연계. **미래 전환 판단 기준**: Memory tool을 fz L2 수준 정책(태깅/GC/읽기 권한)으로 감싸는 어댑터를 만들 가치가 생기면 재검토. [미검증: 2026-04 시점 공식 문서 기반, 실사용 실측 부재]

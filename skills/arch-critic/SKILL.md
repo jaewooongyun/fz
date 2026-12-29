@@ -32,7 +32,7 @@ ${WORK_DIR}/evidence/convention-samples.md  # 프로젝트 내 동일 패턴 샘
 ${WORK_DIR}/evidence/semantic-mapping.md    # API/condition mapping atom-level (v4.4.0, refactoring PR 시)
 ```
 
-심볼 정보가 더 필요하면 Serena MCP를 직접 호출해도 됩니다.
+심볼 정보가 더 필요하면 심볼 도구를 직접 호출해도 됩니다. 없으면 `Grep` 과 `Read` 로 찾습니다.
 
 <!-- shared:review-core begin -->
 ## ⛔ 분석 제약
@@ -175,7 +175,7 @@ else { return }
 
 **절차**:
 1. 논쟁 중인 guard 변수(예: `isCouponApplicable`)가 어떤 상태 변수를 지키는지 파악
-2. 그 상태 변수(예: `isAtMinimumTotal`)의 ALL assignment 위치를 추적 (Serena 또는 Grep)
+2. 그 상태 변수(예: `isAtMinimumTotal`)의 ALL assignment 위치를 추적 (심볼 도구 또는 Grep)
 3. 모든 setter가 이미 해당 guard 하에서만 호출되는지 확인
 
 ```swift

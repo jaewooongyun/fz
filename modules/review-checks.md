@@ -19,16 +19,16 @@
 ### 검증 4-D: Constraint Matrix Compliance (조건부: /fz-discover 산출물 있을 때)
 
 ```
-1. 제약 매트릭스 → 각 제약 추출 → diff에서 구현 부합 확인 (find_symbol + Grep)
+1. 제약 매트릭스 → 각 제약 추출 → diff에서 구현 부합 확인 (심볼 조회 + `Grep` · 심볼 도구가 없으면 `Grep` 전수와 `Read`)
 2. 위반 → "constraint_violation" 이슈. 제약과 부딪치는 경로로 적혔고 plan 이 채택하지 않은 패턴이 남아 있으면 → 이슈
 ```
 
 ### 검증 4-E: Module Boundary + Consumer Quality (모듈화 작업 시)
 
 ```
-1. access modifier: public/open 노출이 의도적인지 (find_symbol)
+1. access modifier: public/open 노출이 의도적인지 (심볼 조회)
 2. API surface: internal 세부사항이 public으로 노출되지 않았는지
-3. 의존 방향: 하위→상위 역방향 참조 없는지 (find_referencing_symbols)
+3. 의존 방향: 하위→상위 역방향 참조 없는지 (참조 조회 + import 줄 `Grep`)
 4. ⛔ 소비자 검증: Grep("import {모듈}") → 소비자 전수 수집
    - public API만 사용하는지, 설계 의도와 일치하는지
    - 앱 진입점 연동 정상인지
@@ -79,7 +79,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 1. diff에서 시그니처가 변경된 메서드 식별
    - 파라미터 추가/제거/타입 변경/이름 변경
 2. 각 메서드에 대해 프로토콜 요구사항 여부 확인
-   - mcp__plugin_fz_serena__find_referencing_symbols → 해당 메서드가 프로토콜에 선언되어 있는지
+   - 심볼 조회와 `Grep` → 해당 메서드가 프로토콜에 선언되어 있는지. 구현체는 구현 조회와 `Grep` 전수
 3. 프로토콜 요구사항인 경우:
    - 프로토콜 선언부가 diff에 포함되어 동일하게 변경되었는지 확인
    - 선언부가 diff에 없으면 → "conformance_break" (severity: Critical)

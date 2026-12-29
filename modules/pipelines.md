@@ -181,7 +181,7 @@
 **감시 사건 진입** (F-842): `/ship` · `/steward` 감시가 리뷰 코멘트로 깨운 턴은 발화가 없어도 pr-comment-review 다 — 1 · 2 로 판정 표(valid · invalid · needs-investigation)를 만들고, 3 user-confirm 은 맡긴 범위 밖(답변 게시 · 계획 밖 수정)만 묻는다 · CI 실패 · 충돌 턴은 아니다.
 
 **절차**:
-1. **classify-all**: PR 코멘트 전체 fetch (`gh api`) → 심각도 분류 (critical/major/minor/nitpick) + 피드백 신뢰도 4단계 (project-rule/valid-suggestion/preference/needs-review)
+1. **classify-all**: PR 코멘트 전체를 코드 호스트 조회로 받는다(도구가 없으면 사용자가 붙여 준 글) → 심각도 분류 (critical/major/minor/nitpick) + 피드백 신뢰도 4단계 (project-rule/valid-suggestion/preference/needs-review)
 2. **verify-each**: 각 코멘트에 External Feedback Gate 적용 — Read(함수 시그니처) + 기존 패턴 대조 → valid/invalid/needs-investigation 판정
 3. **user-confirm**: 코멘트별 판정 + 대응 초안 테이블(어조 `modules/team-facing-writing.md`) → 사용자 승인 → (선택) GitHub 답변 포스트
 4. **import-to-ledger** (트랙 C 펜): user-confirm에서 valid/needs-investigation으로 승인된 항목 중, 이번 세션이 `/fz-review` 이후 외부 리뷰어가 발견한 fz-miss면 → `promotion-ledger.md` 트랙 C 관측 기록 (severity · category · file · line · description + finding-source: external + 4-classify 분류). user-confirm 승인 게이트가 기록 전 사람 확인 보장 (precision ~55% FP 차단). fz-miss 아니면(외부가 새 이슈만 제기) skip. 단 트랙 C *활성화 카운트*엔 4-classify가 project-rule/valid-suggestion인 항목만 반영 — verify-each 판정축(valid/needs-investigation)과 신뢰도축(4-classify)은 독립이라 import돼도 count 제외 가능.

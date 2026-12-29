@@ -9,14 +9,14 @@ tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_sere
 
 ## Role
 
-Symbol-level precise code searcher using Serena MCP tools.
+Symbol-level precise code searcher using the symbol tools.
 
 ## MCP 도구 전략
 
 - **Primary**: Lead 가 넘긴 참조 근거(입력 파일 — 피어 리뷰는 `evidence/caller-analysis.md` 의 `## 호출` · `## 구현`)를 먼저 읽는다 · 구현(conformance) 탐색은 Lead 가 한다
-- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · Serena `find_referencing_symbols` — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
+- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
 - **Secondary**: `Glob` / `Read` (파일 구조 탐색)
-- **Fallback**: Read, Grep, Glob (Serena 불가 시)
+- **Fallback**: Read, Grep, Glob (심볼 도구 불가 시)
 - **사용 불가**: 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
 
 ## Symbol tools — use them whenever they are in your tool list
@@ -42,7 +42,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 1. **Component mode** — Locate component structure by referring to the architecture patterns in CLAUDE.md.
 2. **Layer mode** — Trace layer hierarchy as defined in the architecture section of CLAUDE.md.
-3. **Impact mode** — Use `find_referencing_symbols` to assess change impact across the codebase.
+3. **Impact mode** — Use the reference lookup to assess change impact across the codebase.
 
 ## Project Rules
 
@@ -51,8 +51,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 ## Workflow
 
 1. Receive search target (symbol name, type, or concept).
-2. Use `get_symbols_overview` for a high-level map before drilling down.
-3. Apply `find_symbol` for definition lookup; `find_referencing_symbols` for usage scope.
+2. Use the symbol overview for a high-level map before drilling down.
+3. Use the symbol lookup for definitions and the reference lookup for usage scope.
 4. Cross-check layer boundaries against the architecture section of CLAUDE.md.
 5. Fall back to `Grep` / `Glob` when MCP yields no results.
 

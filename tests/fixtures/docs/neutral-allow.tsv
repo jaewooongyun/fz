@@ -1,6 +1,6 @@
-# 코어 문서에 남겨도 되는 언어 낱말 — scripts/check_core_neutral.py 가 읽는다. 여기 없는 것은 위반이다.
+# 코어 문서에 남겨도 되는 언어 낱말과 도구 이름 — scripts/check_core_neutral.py 가 읽는다. 여기 없는 것은 위반이다.
 # 꼴: 파일<TAB>자리(`§ 제목` = 그 절 전체 · 아니면 그 줄에 든 글)<TAB>까닭. 덮는 줄이 없어진 행도 실패다.
-# 절차 문장은 넣지 않는다 — 일반 문장으로 고치고 언어의 꼴은 modules/domains/<언어>/ 로 옮긴다.
+# 절차 문장은 넣지 않는다 — 일반 문장으로 고치고 언어의 꼴은 modules/domains/<언어>/ 로, 도구 이름은 modules/tool-roles.md 로 옮긴다.
 modules/context-artifacts.md	§ index.md 프로토콜	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
 modules/context-artifacts.md	Essential: "[plan] Step 3개	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
 modules/context-artifacts.md	일회성 지식 질문	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
@@ -19,3 +19,24 @@ skills/fz-discover/SKILL.md	§ 규칙 3: 새 제약 발견 시 기존 옵션 재
 skills/fz-discover/SKILL.md	§ Few-shot 예시	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
 skills/fz-peer-review/SKILL.md	§ 2. Origin 기반 Severity 보정	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
 skills/fz-plan/SKILL.md	§ Few-shot 예시	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+gpt-skills/fz-architect/SKILL.md	| F-995 |	원문 사본 — templates/check-catalog-plan.md 의 블록을 글자 그대로 싣는다
+gpt-skills/fz-planner/SKILL.md	| F-995 |	원문 사본 — templates/check-catalog-plan.md 의 블록을 글자 그대로 싣는다
+modules/governance.md	gh pr create	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 fz-pr 의 에러 대응이 본문 파일과 웹 생성을 안내한다
+modules/peer-review-inline-anchoring.md	| `gh auth status` |	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 같은 줄이 파일 산출까지만 하라고 정한다
+modules/peer-review-inline-anchoring.md	gh pr view {N} --json state	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 게시 자체를 하지 않는다(§ 2 첫 줄)
+modules/peer-review-inline-anchoring.md	gh pr diff {N}	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 게시 자체를 하지 않는다(§ 2 첫 줄)
+modules/peer-review-inline-anchoring.md	게시 경로는 `gh api` 하나다	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 게시 자체를 하지 않는다(§ 2 첫 줄)
+modules/peer-review-inline-anchoring.md	REVIEW_ID=$(gh api	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 게시 자체를 하지 않는다(§ 2 첫 줄)
+modules/peer-review-inline-anchoring.md	gh api -X DELETE	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 지울 코멘트가 없다
+skills/fz-peer-review/SKILL.md	게시 `gh api … -X POST` 는	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 에러 대응이 git 폴백과 파일 산출을 정한다
+skills/fz-peer-review/SKILL.md	gh auth status  # 성공	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 같은 줄이 git 폴백을 정한다
+skills/fz-peer-review/SKILL.md	gh api …/pulls/{N}/reviews	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 에러 대응이 git 폴백과 파일 산출을 정한다
+skills/fz-peer-review/SKILL.md	gh pr view {N} --json headRefOid -q	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 게시 자체를 하지 않는다
+skills/fz-peer-review/SKILL.md	게시 경로는 `gh api` 하나다	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 에러 대응이 git 폴백과 파일 산출을 정한다
+skills/fz-pr/SKILL.md	`git push` 로 푸시하고 `gh pr create`	실행 명령 — 코드 호스트에 올리는 줄이다. 도구가 없으면 에러 대응이 본문 파일과 웹 생성을 안내한다
+skills/fz-pr/SKILL.md	현재 상태 감지 (`gh auth status`	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 에러 대응이 본문 파일과 웹 생성을 안내한다
+skills/fz-pr/SKILL.md	| gh 부재 · 미인증(	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 바로 이 줄이 할 일을 정한다
+skills/fz-pr-digest/SKILL.md	gh pr view {PR_NUMBER} --json	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 § 1.1 의 둘째 갈래가 git 으로 받는다
+skills/fz-pr-digest/SKILL.md	gh pr diff {PR_NUMBER}	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 § 1.1 의 둘째 갈래가 git 으로 받는다
+skills/fz-manage/SKILL.md	| allowed-tools | serena(7)	예시 — deps 가 찍는 출력의 꼴이다. 절차가 아니다
+skills/fz-manage/SKILL.md	§ MCP 의존성 매트릭스	예시 — deps 가 찍는 출력의 꼴이다. 절차가 아니다

@@ -69,13 +69,13 @@ metadata:
 1. 인자에서 `[A-Z]{2,6}-\d{2,5}` 패턴 추출
 2. 패턴 있으면 → `{CWD}/{TICKET}/` 폴더 + index.md 생성 (없으면) + WORK_DIR 설정
 3. 패턴 없으면 → 브랜치명 확인 → 없으면 기본 저장 — 날짜 폴더 `{CWD}/NOTASK-{YYYYMMDD}/` 를 선점하고 한 줄로 알린다(같은 날 겹침 · 저장하지 말라는 답 · 쓰기 불가 처리는 정본 `modules/context-artifacts.md` § Work Dir Resolution)
-4. ⛔ **Serena 활성 기록 · 선택 도구 상태**: `modules/tool-status.md` § Serena 활성 기록대로 한다 — 앞 단계 기록을 이어 쓰는 조건도 거기 있다. 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile code {WORK_DIR}` — exit 1 이면 기록을 고친다. 저장 없이 진행하는 세션은 기록 · 검사를 건너뛰고 그 사실을 보고한다
+4. ⛔ **심볼 도구 활성 기록 · 선택 도구 상태**: `modules/tool-status.md` § 심볼 도구 활성 기록대로 한다 — 앞 단계 기록을 이어 쓰는 조건도 거기 있다. 검사는 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --profile code {WORK_DIR}` — exit 1 이면 기록을 고친다. 저장 없이 진행하는 세션은 기록 · 검사를 건너뛰고 그 사실을 보고한다
 5. 실행 기록을 시작한다: `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill fz-code --work-dir {WORK_DIR}`
 
 ### Gate 0: Work Dir Ready
 - [ ] ⛔ 작업 폴더가 정해졌는가? (티켓 · 브랜치 · 기본 저장 날짜 폴더 · 저장 없이 진행 — 정본 § Work Dir Resolution)
 - [ ] index.md 존재 확인 완료? (없으면 생성)
-- [ ] ⛔ Serena 활성 기록 + `check_evidence_slots.py --profile code` exit 0? (위 4 · WORK_DIR 없는 세션은 건너뜀을 보고)
+- [ ] ⛔ 심볼 도구 활성 기록 + `check_evidence_slots.py --profile code` exit 0? (위 4 · WORK_DIR 없는 세션은 건너뜀을 보고)
 
 ---
 
@@ -114,9 +114,9 @@ metadata:
 
 > 발동: 바꿀 파일의 언어를 맡는 팩에 구현 전 감지 문서가 있음(`modules/stack-skill.md` § 언어 팩) + **Phase 0.4에서 복원된 plan**에 그 문서의 token 1건 이상 발견 시. 팩이 없으면 스킵.
 > (token 게이팅은 구현 전 감지 문서 Read라는 **비싼 스캔**만 제어한다. 경량 구조 검사는 Phase 0.4가 무조건 수행.)
-> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 5 원칙(D 화면 / E 동시성 / F 위험 패턴 / G 패턴 변환 / ⚠️H figma 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
+> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 5 원칙(D 화면 / E 동시성 / F 위험 패턴 / G 패턴 변환 / ⚠️H 디자인 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
 > ⛔ **visual oracle 승격 token**: plan 에 `제스처` · `gesture` 나 겹쳐 그리기 · 눌림 판정 · 화면 프레임워크 사이 다리(언어별 낱말은 구현 전 감지 문서)가 있으면 그 Step 은 visual oracle 이 **필수**다(구현 절차 2 의 □ 항목 · Gate 3) — 이 token 들은 D~H 어디에도 없어 UI Step 이 약한 게이트로 남았다 (F-230)
-> ⛔ **H 발동 token은 plan 어휘가 아니라 작업 성격**: figma 노드 조회 · UI 수치(spacing/padding/gap/size/radius/opacity) 작성·수정 · 색/폰트 토큰 지정 · 디자인 검수 대응 — plan에 명시가 없어도 이 작업을 하면 발동한다 (H만 단독 발동해도 모듈 Read).
+> ⛔ **H 발동 token은 plan 어휘가 아니라 작업 성격**: 디자인 조회 · UI 수치(spacing/padding/gap/size/radius/opacity) 작성·수정 · 색/폰트 토큰 지정 · 디자인 검수 대응 — plan에 명시가 없어도 이 작업을 하면 발동한다 (H만 단독 발동해도 모듈 Read).
 
 ### Gate 0.5: 언어 팩 구현 전 감지 통과
 - [ ] 바꿀 파일의 언어를 맡는 팩이 있는가? (없으면 skip)
@@ -124,7 +124,7 @@ metadata:
 - [ ] 발견된 trigger 모두 플러그인 참조 문서와 매칭 + 대응 명시?
 - [ ] F (위험 패턴) 발견 시 안전성 메커니즘이 step에 포함?
 - [ ] G (패턴 변환) 발견 시 원본 동작 보존이 step에 명시?
-- [ ] ⚠️ H (figma 대조) 발견 시 축 분류 후 방법 선택? *(candidate — 강제 X, 미충족은 기록만)*
+- [ ] ⚠️ H (디자인 대조) 발견 시 축 분류 후 방법 선택? *(candidate — 강제 X, 미충족은 기록만)*
 - 미통과 시 → ⛔ 구현 절차 진입 차단 (H 제외)
 
 발동 시 행동: trigger 매칭 결과를 `{WORK_DIR}/code/phase-0.5-detection.md`에 기록 (티켓 폴더(WORK_DIR) 활성 시).
@@ -138,10 +138,10 @@ metadata:
 
 | 상황 | 도구 | 비고 |
 |------|------|------|
-| 기존 함수/메서드 수정 | `mcp__plugin_fz_serena__replace_symbol_body` | 심볼 단위 정밀 수정 |
-| 새 메서드/프로퍼티 추가 | `mcp__plugin_fz_serena__insert_after_symbol` | 기존 심볼 뒤에 삽입 |
-| 파일 시작에 코드 추가 | `mcp__plugin_fz_serena__insert_before_symbol` | import 등 |
-| 심볼 이름 변경 | 정의부 `Edit` + `find_referencing_symbols`(호출) ∪ `find_implementations`(구현) ∪ `Grep` 전수로 소비자를 열거한 뒤 개별 치환 | ⛔ `rename_symbol` 은 배선에서 뺐다 — dry-run 실측에서 프로토콜 메서드 이름 변경 시 편집 대상이 **선언 1파일뿐**이고 conformance 구현부를 빠뜨렸다(빌드 파손) |
+| 기존 함수/메서드 수정 | 심볼 편집(통째 바꾸기) · 없으면 `Edit` | 심볼 단위 정밀 수정 |
+| 새 메서드/프로퍼티 추가 | 심볼 편집(뒤에 넣기) · 없으면 `Edit` | 기존 심볼 뒤에 삽입 |
+| 파일 시작에 코드 추가 | 심볼 편집(앞에 넣기) · 없으면 `Edit` | import 등 |
+| 심볼 이름 변경 | 정의부 `Edit` + 참조 조회(호출) ∪ 구현 조회(구현) ∪ `Grep` 전수로 소비자를 열거한 뒤 개별 치환 | ⛔ `rename_symbol` 은 배선에서 뺐다 — dry-run 실측에서 프로토콜 메서드 이름 변경 시 편집 대상이 **선언 1파일뿐**이고 conformance 구현부를 빠뜨렸다(빌드 파손) |
 | 새 파일 생성 | `Write` | 파일 헤더는 대상 저장소 지침(`CLAUDE.md` 등)의 규칙을 따르고, 규칙이 없으면 같은 폴더의 기존 파일 헤더를 따른다 |
 | 단순 텍스트 수정 | `Edit` | 간단한 인라인 수정 |
 
@@ -167,7 +167,7 @@ metadata:
 2. **계획의 각 Step을 순서대로 구현** — 첫 Step 전에 점검 카탈로그 `templates/check-catalog-code.md` 를 Read 하고 Step 산출물에 대 본다. 화면이 바뀌는 일이면 이때 수정 전 사진을 찍는다(`{WORK_DIR}/evidence/` · 계획의 첫 Step 이 찍었으면 그것) — 고친 뒤에는 얻을 수 없다. 못 찍으면 사유를 적는다. MANUAL 기록 게이트에 들어가기 전에는 `modules/gates.md` § 사람 확인 4 · 5
    - 각 Step 완료 시 확인 (다음 Step 전제조건):
      - □ 빌드 성공 (modules/build.md)
-     - □ 시그니처 변경 시: conformance 보존 확인 (`find_referencing_symbols`)
+     - □ 시그니처 변경 시: conformance 보존 확인 (구현 조회 ∪ `Grep` 전수)
      - □ 타입 변경 시: caller 1개 샘플 확인 (의도대로 호출되는지)
      - □ UI · 제스처 · 애니메이션 Step 이면 visual oracle — 앱을 띄워 그 화면을 보고 사진을 수정 전 사진 옆에 둔다(launch_app_sim + screenshot 또는 실기기 · 범위는 `modules/build.md` Gate 체크리스트). 빌드 · 정적 검사 통과는 완료가 아니다. 못 보면 그 Step 은 **미충족**으로 남긴다(원장은 MANUAL · 사유 `기계화 불가` — `modules/gates.md` § 원장 운용 규율) (F-230: 검증 6단계를 다 통과했는데 화면에서는 아무 일도 없었다)
      - □ Bash · python 인라인 편집이면 `git diff` **본문**(`--stat` 아님)을 읽고 삽입 앵커가 1회인지 확인 (F-231)
@@ -187,7 +187,7 @@ metadata:
    | 코드 반복 | 복사-수정 3회+ · 이번 변경이 만든 헬퍼의 본문이 다른 추가 줄에 다시 나오면 1회라도(`check_moved_code.py {BASE} WORKTREE` 의 `DUP-ADDED` · F-172) | 한 곳으로 모은다 — 내 편집이 만든 중복 정리는 drive-by 가 아니다 |
    | 분기 폭증 · 판별 로직 | 같은 대상의 분기가 3개+ · 부르는 쪽에 "어떤 X 인지" 가리는 코드가 생겼다 | 추상화가 변형을 담지 못했다 — 구조를 바꾸는 안을 함께 적는다 |
    | 우회 · 잔존 패턴 | 계획에 없던 우회 코드 · 계획이 금지한 패턴이 남았다 | 우회는 까닭을 적고, 금지 패턴은 없앤다 |
-   | 구조적 잔존물 | 지운 대상 때문에 있던 구조(생성자 재정의 · 저장 속성 · 보조 생성자 · DI 용 인터페이스)가 남았다 | 존재 이유가 사라졌는지 `find_referencing_symbols` 로 보고 지운다(`modules/lead-reasoning.md` §7) |
+   | 구조적 잔존물 | 지운 대상 때문에 있던 구조(생성자 재정의 · 저장 속성 · 보조 생성자 · DI 용 인터페이스)가 남았다 | 존재 이유가 사라졌는지 참조 조회와 이름 `Grep` 으로 보고 지운다(`modules/lead-reasoning.md` §7) |
    | 모듈 경계 위반 | 모듈에 넣는 타입에 도메인 이름 · 하드코딩 UI 문자열 · 모듈이 쓰지 않는 pass-through 가 있다 | 계획의 Concern Classification 과 대조한다 |
    | 시그니처 변경 | 프로토콜 요구사항인 메서드를 바꿨다 | 선언부도 고친다. 기본값 파라미터가 적합성을 만족시키지 않는 언어가 있다(오버로드 필요 — 언어 팩의 리뷰 점검 문서) |
    | import 더하기 · 빼기 | 지운 모듈의 타입이 남았다 · 더한 모듈의 심볼이 이 파일에 0건이다 | Grep 으로 확인한다. 형제 파일의 import 는 이 파일의 근거가 아니다 |
@@ -211,8 +211,8 @@ metadata:
    ```
 
 4. **API 문법 확인** (불확실할 때 + SDK 래퍼 작성 시 필수):
-   - `mcp__context7__query-docs` → 정확한 문법/시그니처
-   - `/sc:sc-explain` → API 사용법 설명 (도구 목록에 있으면 쓴다)
+   - 문서 조회 → 정확한 문법/시그니처. 도구가 없으면 설치본의 헤더 · 소스나 작은 컴파일로 확인한다
+   - 깊은 설명 → 낯선 API 의 사용법
    - **SDK 래퍼 원칙**: 래퍼 함수의 모든 파라미터가 내부 SDK 호출에 전달되는지 확인. SDK에 해당 파라미터를 받는 오버로드가 있는지 반드시 검증
 
 5. **정리**: 과한 추상화와 중복은 8.5 의 구조 눈이 본다. `/simplify` 는 에이전트 넷을 띄우므로 사용자가 부를 때만 돈다
@@ -340,7 +340,7 @@ Step 2 완료 → modules/build.md 빌드 검증 → 성공 확인 후 Step 3.
 
 **Will**:
 - 검증된 계획 기반 점진적 코드 구현
-- Serena 심볼 도구 활용 정밀 편집
+- 심볼 도구 활용 정밀 편집
 - 프로젝트 빌드 검증
 - 빌드 에러 자동 수정
 
@@ -354,7 +354,7 @@ Step 2 완료 → modules/build.md 빌드 검증 → 성공 확인 후 Step 3.
 | 에러 | 대응 | 폴백 |
 |------|------|------|
 | 빌드 도구 실패 | 그 도구의 CLI 로 직접(명령은 `modules/build.md` · 언어 팩의 빌드 문서) | 수동 빌드 |
-| Serena 연결 실패 | Edit + Write 직접 수정 | 수동 편집 |
+| 심볼 도구 없음 · 연결 실패 시 | 편집은 `Edit` · `Write` 로, 참조와 구현은 `Grep` 으로 모두 찾는다(`modules/tool-roles.md`) | 수동 편집 |
 | 빌드 반복 실패 | 에스컬레이션 래더 (`modules/execution-modes.md`) | 사용자 에스컬레이션 |
 
 ## Completion → Next

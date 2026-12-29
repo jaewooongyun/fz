@@ -17,6 +17,7 @@
    - XcodeBuildMCP 명시 → `mcp__XcodeBuildMCP__build_sim` 우선
    - xcodebuild 명시 → `xcodebuild` 직접 실행
    - XcodeBuildMCP 실패 → `xcodebuild` 직접 → 수동 Xcode
+   - XcodeBuildMCP 가 도구 목록에 없으면 `xcodebuild` 로 하고 한 번만 알린다: `[있으면 더 좋은 도구] XcodeBuildMCP(빌드 · 시험 결과를 구조로 받고 시뮬레이터 조작까지 한다) — 설치: docs/tools.md § 도구별 설치`
    - xcodebuild: `mcp__XcodeBuildMCP__clean` 후 빌드, 또는 `xcodebuild clean build`
 
 | 에러 | 신호 | 확인 | 고침 |

@@ -32,7 +32,7 @@ ${WORK_DIR}/evidence/caller-analysis.md     # 신규/변경 init의 호출자 �
 ${WORK_DIR}/evidence/convention-samples.md  # 프로젝트 내 동일 패턴 샘플
 ```
 
-부족한 심볼 정보는 Serena MCP 또는 Context7을 직접 호출하여 보완 가능합니다.
+부족한 심볼 정보는 심볼 도구로, API 의 동작은 문서 조회로 직접 보완할 수 있습니다. 도구가 없으면 `Grep` 전수와 `Read`, 저장소 안의 소스 · 헤더로 대신하고 확인하지 못한 것은 `[미검증: <사유>]` 로 적습니다.
 
 <!-- shared:review-core begin -->
 ## ⛔ 분석 제약
@@ -184,9 +184,9 @@ diff 의 import 줄 + Grep:
 ### 분석 절차
 
 1. diff에서 새로 도입된 심볼 식별 → 커밋 메시지/diff 패턴으로 "대체 의도" 추론
-2. 대체 대상 심볼의 사용처 역추적 (`find_referencing_symbols`)
+2. 대체 대상 심볼의 사용처 역추적 (참조 조회 + 이름 `Grep` · 심볼 도구가 없으면 `Grep` 전수만으로 하고 그렇게 적는다)
 3. `@available(*, deprecated)` 코드 검색 (`Grep`)
-4. 사용처 0 은 `find_referencing_symbols`(호출) ∪ `find_implementations`(구현) ∪ `Grep` 전수를 교차한 뒤에만 낸다 — 참조 조회만 비었으면 삭제 대상이 아니다(LSP 의 호출 조회는 conformance 구현을 주지 않는다 · 근거 `modules/cross-validation.md` § Negative-Result Gate). 교차 뒤에도 사용처 0 인 deprecated 코드 → severity: major "삭제 대상"
+4. 사용처 0 은 참조 조회(호출) ∪ 구현 조회(구현) ∪ `Grep` 전수를 교차한 뒤에만 낸다 — 참조 조회만 비었으면 삭제 대상이 아니다(LSP 의 호출 조회는 conformance 구현을 주지 않는다 · 근거 `modules/cross-validation.md` § Negative-Result Gate). 교차 뒤에도 사용처 0 인 deprecated 코드 → severity: major "삭제 대상"
 5. 관련 의존 코드(fallback 분기 등) 정리 여부 확인
 
 ### 체크리스트
@@ -372,7 +372,7 @@ GOOD: convention-samples.md 로드 → 프로젝트 내 동일 패턴 3+ 곳 발
 ```
 BAD: diff에서 새 심볼 `OrderRepositoryV2` 도입 확인 → "신규 추가" 판정만 보고
      → 기존 `OrderRepository`가 여전히 사용처 있는지 미확인 → 이중 유지 상태 놓침
-GOOD: find_referencing_symbols로 대체 대상 `OrderRepository` 사용처 역추적
+GOOD: 참조 조회로 대체 대상 `OrderRepository` 사용처 역추적
      → 사용처 = 0 확인 → severity: major "삭제 대상 dead code" 분류
      → @available(*, deprecated) 어노테이션 누락도 함께 지적
 ```

@@ -19,6 +19,7 @@ r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 깊이가 요구�
      가 있어야 하고(옛 기록의 ` · pr-review 목록✓` 칸은 읽고 지나간다), context7 · sc 가운데 ✗ 가 하나라도 있으면 ` — 빠지는 단계: <단계>` 를 붙인다(둘이 ✓ 뿐이면 붙이지 않는다 —
      seq ✗ 는 표로 대신하므로 넣지 않는다 · `스택 스킬 없음` 은 ✗ 가 아니다). 목록✓ = 도구 목록에 이름이 있다 — 연결됐다는 뜻이 아니다.
      꼬리 없는 첫 줄 · 다른 표기 · 옛 꼬리(context7 · sc 뿐) · 빈 스택 스킬 · 둘째 줄에 적은 상태는 위반이다(첫 줄만 읽는다 — 정본은 modules/tool-status.md).
+     상태 줄에 없는 도구가 있으면 깔았을 때 나아지는 것을 한 줄로 찍는다(판정에는 넣지 않는다 · 그 줄이 tools.md 에 이미 있으면 찍지 않는다 — scripts/tool_roles.py).
   ④ `evidence/caller-analysis.md` 가 있으면 `## 호출` · `## 구현` 두 절이 다 있고, 각 절은 내용 또는 `해당 없음 — <사유>` 다.
      `TODO` 자리표시는 거부한다(개인 도구가 `## 구현` 을 TODO 로 남겨 Lead 가 채우게 한다).
   ⑤ `evidence/error-paths.md` 가 있으면 에러 전파 주장(`## 주장: …`)마다 체인의 층(`- 층 N <심볼>: <파일>:<줄> \`코드\``)이
@@ -133,6 +134,7 @@ if SCRIPT_DIR not in sys.path:   # gpt_kinds 가 이 파일을 경로로 불러�
 import fz_readers  # noqa: E402 — 울타리 판독 · 비용 사유 판정의 한 곳
 import lang_packs  # noqa: E402 — 언어 전용 판정(화면 토큰 · 색인 밖)은 팩이 준다. 팩이 없으면 그 판정은 없다
 import mode_gate  # noqa: E402 — 눈의 수는 같은 함수로 다시 잰다
+import tool_roles  # noqa: E402 — 없는 도구를 알리는 한 줄
 import review_brief  # noqa: E402 — 브리프 결속을 세 소비자(이 정문 슬롯 · Curate 검사기 · render)가 같은 함수로 잰다(C-4)
 
 # tier.txt 실측 6형식(2026-11-05 저장본 38개): `TIER=2 (…)` · `tier=0 (auto) · …` · `Tier 0 (user: …)` · 첫 줄 숫자만(`2` + rationale 줄)
@@ -333,6 +335,15 @@ def tools_problems(work: str, profile: str) -> list:
     elif not (sha.startswith(at) or at.startswith(sha)):
         bad.append(f"tools.md: Serena 트리 @{at} ≠ 리뷰 대상 {sha[:12]} — 대상 트리에서 다시 켜거나 `[Serena 미사용 — 작업 트리 ≠ 대상]`(+ 선택 도구 꼬리)")
     return bad
+
+
+def tell_absent(work: str, profile: str) -> None:
+    """없는 도구가 있으면 깔았을 때 나아지는 것을 한 줄로 찍는다 — 판정은 바꾸지 않는다."""
+    p = os.path.join(work, "evidence", "tools.md")
+    first, _, rest = (open(p, encoding="utf-8").read() if os.path.isfile(p) else "").partition("\n")
+    ln = tool_roles.notice(first, ("gh", "gpt") if profile == "peer-review" else ("gpt",), rest)
+    if ln:
+        print(f"  알림 — 다음 줄을 사용자에게 보이고 evidence/tools.md 끝에 붙인다\n{ln}")
 
 
 def scope_paths(work: str, files=SCOPE_FILES):
@@ -1009,6 +1020,7 @@ def check(work: str, tier_arg, doc_path: str = TIERS_DOC, profile: str = "peer-r
         print(f"근거 검사 — profile {profile}")
         for b in bad:
             print(f"  ✗ {b}")
+        tell_absent(work, profile)
         return VIOLATION if bad else OK
     file_tier = tier_file(work)
     tier = tier_arg if tier_arg is not None else file_tier
@@ -1050,6 +1062,7 @@ def check(work: str, tier_arg, doc_path: str = TIERS_DOC, profile: str = "peer-r
     print(f"근거 슬롯 검사 — Tier {tier} · 요구 {len(req)}종 · skipped {len(skip)}")
     for b in bad:
         print(f"  ✗ {b}")
+    tell_absent(work, profile)
     return VIOLATION if bad else OK
 
 
@@ -1182,6 +1195,18 @@ def self_test() -> int:
         for pf in ("code", "review"):
             cli[pf] = tuple(subprocess.run([sys.executable, os.path.abspath(__file__), "--profile", pf, os.path.join(t, f"plan-{k}")],
                                            capture_output=True, text=True).returncode for k in ("none", "other", "nolang", "unused", "ok"))
+        bare = "[Serena 미사용 — 도구 없음] · context7 목록✗ · sc 목록✓ · seq 목록✓ · 스택 스킬 없음 — 빠지는 단계: 문서 조회\n"
+        told = []
+        for more in ("", None):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = check(prof(f"absent-{len(told)}", bare + (more if more is not None else told[0][1]), tree), None, profile="plan")
+            told.append((code, "".join(ln + "\n" for ln in out.getvalue().splitlines() if ln.startswith(tool_roles.NOTICE))))
+        case("absent-tools-told-once", told[0][0] == OK and told[0][1].count("\n") == 1 and "Serena(" in told[0][1] and "Context7(" in told[0][1] and told[1] == (OK, ""), told)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check(mk("absent-peer", bare), None)
+        case("absent-tools-told-peer-review", (code, out.getvalue().count(tool_roles.NOTICE)) == (OK, 1), (code, out.getvalue()))
         case("profile-code-review-cli", all(v == (VIOLATION, VIOLATION, VIOLATION, OK, OK) for v in cli.values()), cli)
 
         # 선택 도구 꼬리 — 목록✓|목록✗ 두 표기 · ✗ 가 있으면 빠지는 단계 · 상태 없음 · 다른 표기 · 둘째 줄의 상태는 위반

@@ -15,9 +15,9 @@ Verifies that the implementation matches the stated requirements and plan.
 
 ## MCP 도구 전략
 
-- **Primary**: Serena (`find_symbol` · `find_referencing_symbols` · `get_symbols_overview` — 정의 · 호출자 · 구조)
+- **Primary**: 심볼 도구 — 정의 · 호출자 · 구조. 아래 `## Symbol tools` 를 따른다
 - **Fallback**: Read, Grep, Glob
-- **사용 불가**: context7, 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
+- **사용 불가**: 문서 조회 도구, 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
 
 ## Symbol tools — use them whenever they are in your tool list
 

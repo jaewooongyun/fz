@@ -35,7 +35,7 @@ metadata:
 
 - git 저장소 루트 기준으로 탐색(찾는 순서 — `modules/cross-validation.md` § GIT_ROOT 추출)
 - 프로젝트 아키텍처 구조를 이해하는 전용 탐색
-- Symbolic(Serena) + Pattern(Grep/Glob) 이중 경로
+- Symbolic(심볼 도구) + Pattern(Grep/Glob) 이중 경로
 - **코드 수정 절대 금지** (Read-Only)
 
 ## 사용 시점
@@ -122,12 +122,12 @@ metadata:
 기능별 아키텍처의 전체 구조와 하위 컴포넌트 관계를 탐색합니다.
 CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴에 따라 탐색합니다.
 
-### Serena 도구 호출 (Symbolic)
+### 심볼 도구 호출 (Symbolic)
 
 ```
-1. find_symbol({Feature}*)                 → 주요 컴포넌트 구조 확인
-2. find_referencing_symbols({Feature}*)     → 하위 컴포넌트 연결 파악
-3. get_symbols_overview({Feature}*.<확장자>)   → 전체 심볼 개요
+1. 심볼 조회({Feature}*)                 → 주요 컴포넌트 구조 확인
+2. 참조 조회({Feature}*)     → 하위 컴포넌트 연결 파악
+3. 심볼 개요({Feature}*.<확장자>)   → 전체 심볼 개요
 ```
 
 ### Grep/Glob 도구 호출 (Pattern)
@@ -151,14 +151,14 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 
 레이어 간 데이터 흐름을 추적합니다. CLAUDE.md `## Architecture`에 정의된 레이어 구조를 따릅니다.
 
-### Serena 도구 호출 (Symbolic)
+### 심볼 도구 호출 (Symbolic)
 
 ```
 1. Grep({Target}API)                → API 엔드포인트 검색
-2. find_symbol({Target}Repository)                → Repository 구현체
-3. find_referencing_symbols({Target}Repository)    → Repository 소비자
-4. find_symbol({Target}UseCase)                   → UseCase 구현체
-5. find_referencing_symbols({Target}UseCase)       → UseCase 소비자
+2. 심볼 조회({Target}Repository)                → Repository 구현체
+3. 참조 조회({Target}Repository)    → Repository 소비자
+4. 심볼 조회({Target}UseCase)                   → UseCase 구현체
+5. 참조 조회({Target}UseCase)       → UseCase 소비자
 ```
 
 ### Grep/Glob 도구 호출 (Pattern)
@@ -182,13 +182,13 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 
 심볼 변경 시 영향받는 파일과 심볼을 depth 2까지 추적합니다.
 
-### Serena 도구 호출 (Symbolic)
+### 심볼 도구 호출 (Symbolic)
 
 ```
-1. find_symbol({Symbol})                            → 대상 심볼 확인
-2. find_referencing_symbols({Symbol})                → 1차 참조자
-3. find_referencing_symbols({1차 참조 심볼들})        → 2차 참조자 (depth 2)
-4. get_symbols_overview({Symbol이 있는 파일})         → 파일 컨텍스트
+1. 심볼 조회({Symbol})                            → 대상 심볼 확인
+2. 참조 조회({Symbol})                → 1차 참조자
+3. 참조 조회({1차 참조 심볼들})        → 2차 참조자 (depth 2)
+4. 심볼 개요({Symbol이 있는 파일})         → 파일 컨텍스트
 ```
 
 ### Grep/Glob 도구 호출 (Pattern)
@@ -212,11 +212,11 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 
 정규식 기반으로 프로젝트 전체에서 코드 패턴/컨벤션을 검색합니다.
 
-### Serena 도구 호출 (Symbolic)
+### 심볼 도구 호출 (Symbolic)
 
 ```
 1. Grep({regex})                     → 심볼릭 패턴 검색
-2. get_symbols_overview({결과 파일들})               → 결과 파일의 심볼 컨텍스트
+2. 심볼 개요({결과 파일들})               → 결과 파일의 심볼 컨텍스트
 ```
 
 ### Grep/Glob 도구 호출 (Pattern)
@@ -262,7 +262,7 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 
 ### 기본 모드 (--deep 없이)
 
-Orchestrator가 Serena → Grep 순차 실행합니다.
+Orchestrator가 심볼 도구 → Grep 순으로 실행합니다. 심볼 도구가 없으면 Grep 만으로 하고 결과에 `[심볼 팔: 글자 검색 폴백 — 도구 없음]` 을 적습니다.
 - 빠르지만 교차 검증 없음
 - 신뢰도 등급 미표시
 - 대부분의 탐색에 충분
@@ -352,11 +352,11 @@ CheckoutBuilder → CheckoutInteractor → ProductUseCase → ProductRepository 
 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
-| find_symbol 실패 | Grep 전환 | Glob 폴백 |
+| 심볼 조회 실패 | Grep 전환 | Glob 폴백 |
 | --deep Workflow 실패 | `modules/workflow-contract.md` 판별 표(L3 `resume` 우선) | 순차 모드는 L4 승인 뒤 |
 | 결과 과다 (>200건) | head_limit + 파일 필터 | 모듈/디렉토리 필터 안내 |
 | 모드 판별 모호 | AskUserQuestion | 사용자 선택 |
-| Serena 연결 실패 | Grep + Glob 전용 | 패턴 검색만 수행 |
+| 심볼 도구 없음 · 연결 실패 시 | Grep + Glob 전용 | 패턴 검색만 수행 |
 
 ## Completion → Next
 

@@ -76,7 +76,8 @@
   "UIViewRepresentable",
   "protocol extension",
   "convenience init",
-  "override init"
+  "override init",
+  "XcodeBuildMCP"
  ],
  "script": "scripts/pack_swift.py"
 }

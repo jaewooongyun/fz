@@ -5,7 +5,7 @@
   F-563 applied 정규식 세 벌(→ 공용 판독 fz_readers 로 합쳐 검사 은퇴 · 새 사본은 lint_readers 가 막는다) · fz-guard 쓰기 도구 집합과 hooks.json matcher 가 따로 적혀 있다
   F-557 리뷰 수정이 check_release_closes 만 네 자리 ID 를 받게 넓혀 배출기 · 위생 검사(세 자리)와 갈렸다
   F-476 pr-digest 가 정본 목차를 베끼며 절 하나를 빠뜨렸다 — 스킬 간 같은 긴 줄 사본이 여럿이다
-  F-481 Serena 키 정책표 범주와 실제 write_memory 생산자가 갈렸다
+  F-481 영속 키 정책표 범주와 실제 생산자(write_memory · 문서의 결정 저장)가 갈렸다
   홈 경로 자리표시 이름 — 정본은 누수 규칙 모듈인데 커밋 훅이 셸 정규식 사본을 따로 든다. 한쪽만 고치면 커밋에서 통과한
         경로를 출하 게이트가 막거나, 커밋에서 막던 경로를 출하 게이트가 놓친다
 
@@ -183,7 +183,7 @@ def check_skill_dup(root: Path) -> list[str]:
 
 
 POLICY_ROW = re.compile(r"^\|\s*`fz`\s*\|\s*`([a-z_-]+)`\s*\|", re.M)
-WRITER = re.compile(r'write_memory\(\s*["\']fz:([a-z_-]+)')
+WRITER = re.compile(r'(?:write_memory|결정 저장 `)\(\s*["\']fz:([a-z_-]+)')
 
 
 def check_serena(root: Path) -> list[str]:
@@ -472,6 +472,7 @@ def self_test() -> int:
     w = 'write_memory("fz:checkpoint:x", "y")\n'
     case("f481-serena-key-census", {POLICY: pol, "modules/a.md": w + 'write_memory("fz:rtm:R-1", "z")\n'}, check_serena, True)
     case("f481-unmarked-empty-category", {POLICY: pol.replace(" · ⛔ 생산자 없음", ""), "modules/a.md": w}, check_serena, True)
+    case("f481-role-name-producer", {POLICY: pol, "modules/a.md": w + '결정 저장 `("fz:decision:t", …)`\n'}, check_serena, True)
     case("f481-stale-no-producer-mark", {POLICY: pol, "modules/a.md": w + 'write_memory("fz:decision:t", "z")\n'}, check_serena, True)
     case("f481-census-ok", {POLICY: pol, "modules/a.md": w}, check_serena, False)
 

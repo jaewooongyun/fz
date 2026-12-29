@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # lint:no-root-anchor — 볼 트리는 `--root` 로 받고 기본값은 lang_packs.ROOT(자기 위치 기준)다
-"""코어 문서가 특정 언어에 매이지 않았는지 본다 — 언어 지식은 `modules/domains/<언어>/` 에만 둔다.
+"""코어 문서가 특정 언어나 특정 도구에 매이지 않았는지 본다 — 언어 지식은 `modules/domains/<언어>/` 에, 도구 이름은 `modules/tool-roles.md` 에만 둔다.
 
 보는 문서  skills/**/*.md · modules/**/*.md(domains 밖) · agents/*.md · gpt-skills/*/SKILL.md
            이력과 시험 시나리오(rationale.md · test-spec.md · promotion-ledger.md)는 절차가 아니라 보지 않는다
 찾는 것    팩마다 pack.json 의 words 와, 홀로 선 확장자(`.swift` · `*.swift`). 파일 이름 예시(`Cart.swift`)의 확장자는 세지 않는다.
            울타리 안도 본다 — 절차가 울타리 안에 있는 문서가 많다. 다른 언어를 둘 이상 함께 든 줄은 나열로 보고 넘어간다
            작성자 저장소에 매인 것도 본다 — `AI/…guidelines` 경로 · 고정 레이어 순서(정규식은 scripts/check_gpt_skill_portability.py)
+           도구 이름 — 역할 표의 둘째 칸에 든 이름과 `mcp__…` (scripts/tool_roles.py). 언어 팩 문서도 본다(그 팩의 words 에 든 도구는 뺀다).
+           세지 않는 것: frontmatter 의 권한 선언 · 에이전트의 `## Symbol tools` 블록 · 기계가 읽는 상태 기록의 꼴(RECORDS) · 도구를 설명하는 문서(ADAPTERS)
 허용 표    tests/fixtures/docs/neutral-allow.tsv — `파일<TAB>자리<TAB>까닭`. 자리 = `§ 제목`(그 절 전체) 또는 그 줄에 든 글.
            까닭이 없는 행과, 덮는 것이 하나도 없는 낡은 행은 실패다
-팩 등록    깨진 pack.json · README 표와 폴더의 어긋남도 실패다
+팩 등록    깨진 pack.json · README 표와 폴더의 어긋남도 실패다. 역할 표의 빈 칸 · 빠진 신호도 실패다
 
 usage: check_core_neutral.py [--root 루트] [--list] · --self-test
 exit: 0 통과 · 1 위반 · 2 못 쟀다(볼 문서 0개 · 허용 표 없음)
@@ -27,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_gpt_skill_portability as portability  # noqa: E402
 import fz_readers  # noqa: E402
 import lang_packs  # noqa: E402
+import tool_roles  # noqa: E402
 
 ALLOW = "tests/fixtures/docs/neutral-allow.tsv"
 DOCS = ("skills/**/*.md", "modules/**/*.md", "agents/*.md", "gpt-skills/*/SKILL.md")
@@ -34,6 +37,8 @@ OUT = {"rationale.md", "test-spec.md", "promotion-ledger.md"}
 # 나열로 보는 다른 언어 · 도구 이름 — 이 가운데 서로 다른 둘이 있으면 그 줄은 한 언어에 매이지 않았다
 OTHERS = re.compile(r"(?<![\w.])(?:Python|py|JavaScript|TypeScript|ts|tsx|Kotlin|kt|Java|Go|Rust|rs|Ruby|C\+\+|npm|yarn|cargo|gradle|pytest|jest|Android|React|Vue)(?![\w])", re.I | re.A)
 HEAD = re.compile(r"(#{1,6})[ \t]+(.+?)[ \t]*$")
+ADAPTERS = {tool_roles.DOC, "modules/tool-status.md", "modules/symbol-tools-audit.md"}
+RECORDS = re.compile(r"Serena: active|\[Serena 미(?:사용|덮임)|\[선택 도구\] Serena")      # 검사기 · 훅이 글자로 읽는 기록
 
 
 def docs(root: Path) -> list:
@@ -58,6 +63,31 @@ def hits(root: Path) -> list:
                 got = sorted({m.group(0) for m in rx.finditer(ln)})
                 if got:
                     out.append((rel, n, [x[1] for x in heads], lang, ", ".join(got), ln.strip()))
+    return out
+
+
+def tool_hits(root: Path) -> list:
+    """hits 와 같은 꼴 — 코어와 언어 팩 문서에서 도구의 이름을 찾는다."""
+    core = tool_roles.name_re(root)
+    todo = [(f, core) for f in docs(root)]
+    todo += [(f, tool_roles.name_re(root, p.words)) for p in lang_packs.packs(root) for f in sorted(p.folder.rglob("*.md"))]
+    out = []
+    for f, rx in todo:
+        rel, heads = f.relative_to(root).as_posix(), []
+        if rel in ADAPTERS:
+            continue
+        text = f.read_text(encoding="utf-8")
+        lines, end = text.splitlines(), fz_readers.frontmatter_close(text)
+        top = text[:end[1]].count("\n") if end else 0
+        for n, (ln, inside) in enumerate(zip(lines, fz_readers.fence_mask(lines)), 1):
+            h = None if inside or n <= top else HEAD.match(ln)
+            if h:
+                heads = [x for x in heads if x[0] < len(h.group(1))] + [(len(h.group(1)), h.group(2))]
+            if n <= top or any(x[1].startswith("Symbol tools") for x in heads):
+                continue
+            got = sorted({m.group(0) for m in rx.finditer(RECORDS.sub("", ln))})
+            if got:
+                out.append((rel, n, [x[1] for x in heads], "도구 이름", ", ".join(got), ln.strip()))
     return out
 
 
@@ -97,8 +127,8 @@ def check(root: Path, show=False) -> int:
         print(f"UNRUN: 볼 문서가 없거나 허용 표가 없다 — {root}")
         return 2
     rows, bad = read_allow(root)
-    bad += registry(root)
-    found, used, left = hits(root), collections.Counter(), []
+    bad += registry(root) + tool_roles.problems(root)
+    found, used, left = hits(root) + tool_hits(root), collections.Counter(), []
     for h in found:
         cover = [r for r in rows if covers(r, h)]
         used.update(r[0] for r in cover)
@@ -119,11 +149,16 @@ def self_test() -> int:
     cells = []
     pack = {"language": "zz", "extensions": [".zig"], "applies_when": "Zig 파일을 다룰 때", "words": ["comptime", "@frame", "error union"], "script": None}
     row = "| zz | Zig 파일을 다룰 때 | `modules/domains/zz/` |"
+    role = ["심볼 조회", "`Serena` 의 `find_symbol`", "`Grep`", "있음 = a. 없음 = b. 실패 = c", "정확하다", "[표지]"]
+
+    def roles(r):
+        return "\n".join("| " + " | ".join(x) + " |" for x in (tool_roles.HEAD, ["---"] * 6, r)) + "\n"
     with tempfile.TemporaryDirectory() as t:
         def one(name, skill="빌드한다\n", allow="", readme=row, data=pack, extra=None):
             root = Path(t) / name
             for rel, text in {"skills/a/SKILL.md": "# a\n\n## 절차\n\n" + skill, ALLOW: allow, "modules/domains/README.md": readme + "\n",
-                              "modules/domains/zz/pack.json": json.dumps(data), "modules/domains/zz/x.md": "comptime 은 여기에 적는다\n", **(extra or {})}.items():
+                              "modules/domains/zz/pack.json": json.dumps(data), "modules/domains/zz/x.md": "comptime 은 여기에 적는다\n",
+                              tool_roles.DOC: roles(role), **(extra or {})}.items():
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(text, encoding="utf-8")
@@ -161,6 +196,23 @@ def self_test() -> int:
         case("README 의 조건이 다르다", 1, readme=row.replace("다룰 때", "고칠 때"))
         case("폴더 없는 행", 1, readme=row + "\n| nim | Nim | `modules/domains/nim/` |")
         case("깨진 팩", 1, data=dict(pack, role="x"))
+        case("도구 이름", 1, "`find_symbol` 로 찾는다\n")
+        case("조사가 붙은 제품 이름", 1, "Serena로 찾는다\n")
+        case("표에 없는 MCP 이름", 1, "`mcp__other__run` 을 부른다\n")
+        case("하는 일의 이름", 0, "심볼 조회로 찾고 없으면 `Grep` 을 쓴다\n")
+        case("기계가 읽는 상태 기록", 0, "`Serena: active <root>` 나 `[Serena 미사용 — <사유>]` 를 적는다\n")
+        case("도구 이름도 허용 표를 따른다", 0, "`find_symbol` 예시\n", "skills/a/SKILL.md\tfind_symbol\t예시\n")
+        case("frontmatter 의 권한 선언", 0, extra={"skills/b/SKILL.md": "---\nallowed-tools: mcp__plugin_fz_serena__find_symbol\n---\n\n# b\n"})
+        case("frontmatter 를 닫은 뒤의 본문", 1, extra={"skills/b/SKILL.md": "---\nname: b\n---\n\n`find_symbol`\n"})
+        case("에이전트의 심볼 도구 블록", 0, extra={"agents/a.md": "## Symbol tools — use them\n\n- `find_symbol`\n"})
+        case("그 블록이 끝난 뒤", 1, extra={"agents/a.md": "## Symbol tools\n\nx\n\n## 절차\n\n- `find_symbol`\n"})
+        case("도구를 설명하는 문서", 0, extra={"modules/tool-status.md": "`find_symbol`\n"})
+        case("언어 팩 문서도 도구 이름을 쓰지 않는다", 1, extra={"modules/domains/zz/y.md": "`find_symbol`\n"})
+        case("팩이 가진 도구는 그 팩에서 쓴다", 0, data=dict(pack, words=["comptime", "ZigBuildMCP"]), extra={"modules/domains/zz/y.md": "`mcp__ZigBuildMCP__run`\n"})
+        case("팩이 가진 도구도 코어에서는 위반", 1, "ZigBuildMCP 로 빌드한다\n", data=dict(pack, words=["comptime", "ZigBuildMCP"]))
+        for i, h in enumerate(tool_roles.HEAD):
+            case(f"역할 표의 빈 칸 — {h}", 1, extra={tool_roles.DOC: roles([*role[:i], "", *role[i + 1:]])})
+        case("역할 표가 없다", 1, extra={tool_roles.DOC: ""})
         cells.append(("볼 문서가 없으면 못 쟀다", check_quiet(Path(t) / "nowhere") == 2, None))
     bad = [(n, got) for n, good, got in cells if not good]
     for n, got in bad:
