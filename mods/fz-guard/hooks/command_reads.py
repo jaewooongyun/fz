@@ -458,6 +458,7 @@ READ.update({"claude": lambda a: len(a) == 1 and a[0].text == "--version" and no
 #   판정 함수(인자 → 읽기 꼴인가). gate_check.py 는 `--status <원장>`(파싱만 · CHECK 미실행)만 읽기다 — 다른 인자는 원장을 쓸 수 있다.
 #   원장은 펼침(따옴표 밖 중괄호 펼침 · 글롭 포함) 없는 글자 그대로다(펼친 값은 옵션 하나 · 여럿이 될 수 있다) · 판정 함수 꼴은 앞에 환경 대입 · env 래퍼가 없을 때만(plugin_reads)
 PLUGIN_READ = {"gpt-choice.sh": {"get", "decide", "options"}, "autonomy_decide.py": None, "mode_gate.py": {"eyes", "lead-effort"}, "intent_route_probe.py": None,
+               "tool_roles.py": lambda a: len(a) > 1 and a[0].text == "--notice" and all(x.text in ("gh", "gpt") and not x.expands for x in a[2:]),
                "gate_check.py": lambda a: len(a) == 2 and a[0].text == "--status" and not a[1].expands and not a[1].text.startswith("-")}
 # 대상이 보이는 쓰기 명령 — 받는 옵션 글자 묶음(값 받는 옵션 · 긴 옵션 · 표 밖 글자면 대상 미상) · `--` 뒤는 전부 대상
 WRITE_ARGS = {"tee": "aip", "rm": "rfRivdPWx", "touch": "acmh", "mkdir": "pv", "cp": "RrfinpvacHLPXx", "mv": "finvh"}

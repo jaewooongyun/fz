@@ -1,4 +1,5 @@
 #!/bin/bash
+# diff-parse: waived — 수집한 patch 에 이 러너가 심은 한 줄짜리 내용(`pr` · `v2`)이 추가 줄로 있는지만 본다. 영향 없음: 두 글자열은 파일 머리(`+++ b/…`)와 겹치지 않는다
 # fz-peer-review Gather Step 0.5 → Step 1 재생 — base(baseRefName)를 받은 뒤 gather 가 원격 쪽 커밋으로 모으는가 (F-253 · DG-11=approve).
 #
 # ⛔ 네트워크를 쓰지 않는다. 원격은 로컬 bare 저장소(file 경로)이고 `GIT_ALLOW_PROTOCOL=file` 로 다른 전송을 막는다.
@@ -22,6 +23,8 @@
 #   gh-fail                    fork 배치 · gh 인증 실패(shim 이 `pr view` 에 exit 4) — SKILL.md 'gh 실패 → git 폴백' 경로
 #     §0.5 블록 exit 5 · FETCH-PARTIAL(5) · pr-7 = P(head 는 받는다 — 이전 §0.5 와 같다) · upstream/main = C1 그대로(base 이름을
 #     모르니 받지 않는다) · 로컬 main · HEAD · 작업 트리 불변
+#     이어 base 이름을 사람에게 들은 길 — `--base main` 이면 exit 0 · upstream/main = C2. gather 는 번호로는 exit 3 과 다음 명령을 내고,
+#     `--target pr-7 --base upstream/main --pr 7` 로는 원격 쪽 base 로 모은다
 #   merge-ref-fallback · merge-ref-stale-refused · merge-ref-oid-unknown-refused · merge-ref-parent-missing-refused (F-542)
 #                              원격에 refs/pull/7/head 가 없고 refs/pull/7/merge 만 있다 — 두 번째 부모 = gh headRefOid 일 때만 pr-7 을 채택
 #     fallback: exit 0 · pr-7 = P · FETCH-NOTE · <원격>/main = C2 · 임시 ref 0  /  나머지: exit 4 · pr-7 없음 · 사유 줄 · 임시 ref 0
@@ -173,7 +176,7 @@ local_same() {
     no "$1" "main=$(g "$CL" rev-parse --short main) · HEAD=$(g "$CL" symbolic-ref -q HEAD) · 작업 트리 $(g "$CL" status --porcelain | wc -l | tr -d ' ')줄"
   fi
 }
-gather() { (cd "$CL" && FZ_STEP05_CELL="$D" PATH="$TMP/shim:$PATH" bash "$GATHER" --work-dir "$D/wd" --target "$PR") > "$D/gather.out" 2>&1; }
+gather() { (cd "$CL" && FZ_STEP05_CELL="$D" PATH="$TMP/shim:$PATH" bash "$GATHER" --work-dir "$D/wd" --target "${1:-$PR}" "${@:2}") > "$D/gather.out" 2>&1; }
 shim_clean() {
   if grep -q '^UNSUPPORTED' "$D/gh-calls.log" 2>/dev/null; then
     no "$1: gh shim 미지원 호출 0" "$(grep -m1 '^UNSUPPORTED' "$D/gh-calls.log")"
@@ -235,17 +238,30 @@ stale_cell() {
 
 # $1=셀 이름 $2=배치 — gh 인증 실패에서 §0.5 블록만. head 는 받고 base 는 받지 않았다고 exit 5 로 알린다
 gh_fail_cell() {
-  local c="$1" rc5
+  local c="$1" rc5 rcg
   setup "$TMP/$1" "$2"
   (cd "$CL" && FZ_STEP05_CELL="$D" FZ_STEP05_GH_FAIL=1 FZ_PLUGIN_ROOT="$TREE" PATH="$TMP/shim:$PATH" bash -c "${BLOCK:-exit 127}") > "$D/step05.out" 2>&1
   rc5=$?
-  [ "$rc5" -eq 5 ] && grep -q '^FETCH-PARTIAL(5)' "$D/step05.out" && ok "$c: gh 실패 → Step 0.5 exit 5 · FETCH-PARTIAL(5)" \
-    || no "$c: gh 실패 → Step 0.5 exit 5 · FETCH-PARTIAL(5)" "exit $rc5 · $(tail -1 "$D/step05.out" | cut -c1-120)"
+  [ "$rc5" -eq 5 ] && grep -q '^FETCH-PARTIAL(5).*--base <' "$D/step05.out" && ok "$c: gh 실패 → Step 0.5 exit 5 · FETCH-PARTIAL(5) · 다시 부르는 꼴" \
+    || no "$c: gh 실패 → Step 0.5 exit 5 · FETCH-PARTIAL(5) · 다시 부르는 꼴" "exit $rc5 · $(tail -1 "$D/step05.out" | cut -c1-120)"
   [ "$(g "$CL" rev-parse -q --verify "pr-$PR")" = "$P" ] && ok "$c: gh 실패여도 pr-$PR = PR head (git 폴백 경로)" \
     || no "$c: gh 실패여도 pr-$PR = PR head (git 폴백 경로)" "$(g "$CL" rev-parse --short "pr-$PR" 2>/dev/null || echo 없음)"
   [ "$(g "$CL" rev-parse -q --verify "$REM/main")" = "$C1" ] && ok "$c: $REM/main = C1 그대로 (base 이름을 모르니 받지 않는다)" \
     || no "$c: $REM/main = C1 그대로" "$(g "$CL" rev-parse --short "$REM/main" 2>/dev/null) · 기대 ${C1:0:7}"
   local_same "$c: 로컬 main · HEAD · 작업 트리 불변 (pull·merge 아님)" "$C1"
+  (cd "$CL" && FZ_STEP05_CELL="$D" FZ_STEP05_GH_FAIL=1 PATH="$TMP/shim:$PATH" bash "${GATHER%/*}/fetch_pr_refs.sh" --target "$PR" --base main) > "$D/based.out" 2>&1
+  rc5=$?
+  [ "$rc5" -eq 0 ] && [ "$(g "$CL" rev-parse -q --verify "$REM/main")" = "$C2" ] && grep -q "^FETCH-OK: .*$REM/main=" "$D/based.out" \
+    && ok "$c: --base main → exit 0 · $REM/main = 원격 C2" || no "$c: --base main → exit 0 · $REM/main = 원격 C2" "exit $rc5 · $(tail -1 "$D/based.out" | cut -c1-140)"
+  export FZ_STEP05_GH_FAIL=1
+  gather; rcg=$?
+  [ "$rcg" -eq 3 ] && grep -q -- "--target pr-$PR --base .* --pr $PR " "$D/gather.out" && ok "$c: 번호로 부른 gather 는 exit 3 · 다음 명령을 준다" \
+    || no "$c: 번호로 부른 gather 는 exit 3 · 다음 명령을 준다" "exit $rcg · $(tail -1 "$D/gather.out" | cut -c1-140)"
+  gather "pr-$PR" --base "$REM/main" --pr "$PR"; rcg=$?
+  unset FZ_STEP05_GH_FAIL
+  [ "$rcg" -eq 0 ] && [ "$(cat "$D/wd/base/f.txt" 2>/dev/null)" = "v2" ] && grep -q '^+pr$' "$D/wd/diff.patch" && ! grep -q '^+v2$' "$D/wd/diff.patch" \
+    && grep -q "\"kind\": \"branch\".*\"pr\": $PR" "$D/wd/target.json" \
+    && ok "$c: 받은 두 ref 로 gather exit 0 · PR 변경만 든 diff" || no "$c: 받은 두 ref 로 gather exit 0 · PR 변경만 든 diff" "exit $rcg · $(tail -1 "$D/gather.out" | cut -c1-140)"
 }
 
 # $1=셀 $2=변형 — pull/7/head 를 지우고 merge ref 만 둔다(network 는 원격 URL 을 끊는다). §0.5 블록을 그대로 재생한다

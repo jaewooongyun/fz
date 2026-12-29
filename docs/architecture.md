@@ -13,7 +13,7 @@ fz-plugin/
 ├── guides/          9개 — prompt-optimization, skill-authoring, harness-engineering, agent-team-guide, skill-testing, model-guide, model-migration, llm-references ...
 ├── gpt-skills/    6개 — GPT 네이티브 스킬 + Authority 인용 + Memory Lesson inline (fz-reviewer, fz-architect, fz-guardian, fz-challenger, fz-drift, fz-planner)
 ├── schemas/         7개 — JSON 스키마 (GPT 응답) + tool-inventory.json
-├── scripts/         130개 — gate_check(완료 판정기) · gate_stop_hook(종료 차단) · fz_readers(공용 판독기) · lint 3 · gpt-exec · health-check ...
+├── scripts/         131개 — gate_check(완료 판정기) · gate_stop_hook(종료 차단) · fz_readers(공용 판독기) · lint 3 · gpt-exec · health-check ...
 ├── tests/           fixtures/gates/ — 판정기 회귀 396케이스 (21범주, 기대 exit·산출물·시간·stdout·stderr)
 │                    fixtures/*/*/run.sh · fixtures/doc-freshness/run.sh 회귀 오라클(health-check 가 자동 실행) · lib/ 가짜 워크플로 런타임 ·
 │                    workflows/ 완주·실패 주입 · ab/ A/B 원장 통합 · docs/ 문서 계약
@@ -32,7 +32,7 @@ fz-plugin/
 | `소비자:` 뒤의 목록 | 이 내용을 쓰는 곳이다. 지금 열지 않는다 |
 | `읽는다` · `따른다` · `Read` | 열어야 하면 이렇게 적는다 |
 
-`scripts/lint_contracts.py` 의 #N18 이 거꾸로 가는 쌍을 잰다. 모듈이 스킬 · 가이드 · 하위 플러그인을, 스킬이 가이드 · 하위 플러그인을, 스크립트가 스킬 폴더의 코드 · 하위 플러그인을 경로로 가리키는 것이다. 지금 있는 쌍은 `tests/fixtures/docs/layer-allow.tsv` 에 있다. `debt` 는 줄일 것이고 `keep` 은 남길 까닭이 있는 것이다. 모듈끼리 서로 읽는 순환도 여기서 잰다. `정본: <경로> § <절>` 과 `소비자:` 로 적은 언급은 출처를 대는 것이라 세지 않는다. 표에 없는 쌍과 순환도, 트리에서 사라졌는데 표에 남은 쌍도 위반이다. 이름만 적은 참조와 워크플로 · 에이전트의 참조는 재지 않는다.
+`scripts/lint_contracts.py` 의 #N18 이 거꾸로 가는 쌍을 잰다. 모듈이 스킬 · 가이드 · 하위 플러그인을, 스킬이 가이드 · 하위 플러그인을, 스크립트가 스킬 폴더의 코드 · 하위 플러그인을 경로로 가리키는 것이다. 지금 있는 쌍은 `tests/fixtures/docs/layer-allow.tsv` 에 있다. `debt` 는 줄일 것이고 `keep` 은 남길 까닭이 있는 것이다. 모듈끼리 서로 읽는 순환도 여기서 잰다. 표의 행은 두 문서가 서로 읽는 순환만 허용하고, 셋 이상이 도는 순환은 허용하지 못한다. `정본: <경로> § <절>` 과 `소비자:` 로 적은 언급은 출처를 대는 것이라 세지 않는다. 표에 없는 쌍과 순환도, 트리에서 사라졌는데 표에 남은 쌍도 위반이다. 이름만 적은 참조와 워크플로 · 에이전트의 참조는 재지 않는다.
 
 언어에 매인 지식은 `modules/domains/<언어>/` 에 두고 `modules/stack-skill.md` 의 언어 팩 표로만 가리킨다. 그 폴더의 파일을 다른 곳에서 경로로 적으면 같은 #N18 이 막는다. 이력을 적는 문서와 시험은 뺀다.
 

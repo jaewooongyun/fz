@@ -252,16 +252,16 @@ Phase 4(User Confirmation)에서 검증 게이트도 함께 표시.
 ```bash
 GIT_ROOT=""
 # 값 = 백틱 안 그대로 · 백틱이 없으면 줄 끝까지, 그것이 저장소가 아니면 뒤에 붙은 설명(` — …` · ` (…)`)과 공백을 뒤에서 하나씩 뗀 것 — 경로의 공백과 괄호를 지킨다
-GIT_ROOT_REL=$(sed -nE 's/^[-* ]*GIT_ROOT[* ]*:[* ]*//p' CLAUDE.md 2>/dev/null | sed -n 1p)
+GIT_ROOT_REL=$(sed -nE 's/^[-* ]*GIT_ROOT[* ]*:[* ]*//p' CLAUDE.md 2>/dev/null | sed -n 1p) || GIT_ROOT_REL=""
 case "$GIT_ROOT_REL" in
-  \`*\`*) GIT_ROOT_REL=${GIT_ROOT_REL#?}; GIT_ROOT=$(git -C "${GIT_ROOT_REL%%\`*}" rev-parse --show-toplevel 2>/dev/null) ;;
+  \`*\`*) GIT_ROOT_REL=${GIT_ROOT_REL#?}; GIT_ROOT=$(git -C "${GIT_ROOT_REL%%\`*}" rev-parse --show-toplevel 2>/dev/null) || GIT_ROOT="" ;;
   *) until GIT_ROOT=$(git -C "$GIT_ROOT_REL" rev-parse --show-toplevel 2>/dev/null); do
        GIT_ROOT_CUT=$(printf '%s\n' "$GIT_ROOT_REL" | sed -E 's/^(.*[^ ]) +((\(|—).*)?$/\1/')
        [ "$GIT_ROOT_CUT" != "$GIT_ROOT_REL" ] || break
        GIT_ROOT_REL=$GIT_ROOT_CUT
      done ;;
 esac
-[ -n "$GIT_ROOT" ] || GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+[ -n "$GIT_ROOT" ] || GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || GIT_ROOT=""
 [ -n "$GIT_ROOT" ] || echo "GIT_ROOT 를 찾지 못했다 — 저장소 경로를 사용자에게 묻는다" >&2
 ```
 
@@ -602,7 +602,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 
 ⛔ **따라서 구멍이 남는다** — fz 스킬이 비활성인 Lead 세션과 fz 밖 세션. 그 두 곳에서는
 강등되지 않은 참조 탐색 도구가 그대로 보인다. 거기서의 규율은 설정이 아니라 이 문서다:
-**0건을 부재의 근거로 쓰지 않는다**(recall 36.9% · 전수 N=468). 근거·절차는 위 Gate 조건.
+**0건을 부재의 근거로 쓰지 않는다**(LSP `references` 로 잰 recall 36.9% · 전수 N=468). 근거·절차는 위 Gate 조건.
 
 ## Transformation & Publication Gate (변환 검증의 독립성 · 공개 표면)
 

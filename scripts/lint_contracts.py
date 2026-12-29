@@ -29,7 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 # fz-readers: waived frontmatter=2,fence=12,shell=1 — #N14 는 셸 · 파이썬 · JS 를 같은 줄 규칙으로 훑어 셸 파일의 따옴표 heredoc 본문만 건너뛴다 · 템플릿 ```yaml 예시 머리(문서 머리가 아니라 본문 울타리 안 예시) · GitHub 앵커 재현용 GFM 울타리(3칸 들여쓰기 · setext) · ```bash 블록 추출
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # 형제 모듈 — importlib 로 이 파일만 실어도(lint fixture) 찾는다
-import shell_tokens   # 셸 낱말과 주석 — 가드 · 훅과 같은 판독기
+import shell_comments
 import operating_docs   # 운영 문서 글롭의 한 곳
 import fz_readers   # 스킬 · 에이전트 머리(경계 · 같은 줄 값 · 이어진 줄 접기 · metadata 하위 칸) — 같은 칸을 읽는 소비자(tools · 스킬 플래그 · gpt_kinds)와 같은 규칙으로
 ROOT = Path(__file__).resolve().parent.parent   # scripts/ → 플러그인 루트
@@ -830,11 +830,11 @@ CITE_BARE_TARGETS = ("skills/{}/SKILL.md", "agents/{}.md", "modules/{}.md")
 # 스크립트는 주석의 `폴더/파일.md:N` 만 본다 — 이름만 적은 꼴과 문자열은 시험 자료 · 출력 예시가 대부분이다
 SCRIPT_CITE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)+[\w.-]+\.md):L?\d+\b", re.A)
 def script_comments(txt: str, suffix: str) -> list[tuple[int, str]]:
-    """(줄 번호, 주석 글) — .py 는 토큰으로 읽고(문자열 안의 `#` 은 주석이 아니다) .sh 는 공용 셸 판독기로 읽는다. 이 저장소의 셸 스크립트는 파이썬을 heredoc 으로
+    """(줄 번호, 주석 글) — .py 는 토큰으로 읽고(문자열 안의 `#` 은 주석이 아니다) .sh 는 `shell_comments` 로 읽는다. 이 저장소의 셸 스크립트는 파이썬을 heredoc 으로
     담고, 그 주석도 이 트리의 문서를 가리킨다."""
     if suffix == ".py":
         return [(t.start[0], t.string) for t in tokenize.generate_tokens(io.StringIO(txt).readline) if t.type == tokenize.COMMENT]
-    return shell_tokens.comments(txt)
+    return shell_comments.comments(txt)
 
 
 def chk_N3(root: Path | None = None):
@@ -1730,12 +1730,15 @@ INTEG_TREE = {
     "modules/loop3b_n18.md": "```\nmodules/loop2a_n18.md\n```\n`loop3c_n18.md` 를 읽는다\n", "modules/loop3c_n18.md": "`loop3a_n18.md` 를 읽는다\n",
     "modules/cite_n18.md": "## 실제절\n\n`back_n18.md` 를 읽는다\n",   # 음성: 돌아오는 언급이 모두 출처나 울타리 안 예시다
     "modules/back_n18.md": "정본: modules/cite_n18.md § 실제절\n소비자: 합성 스킬 Phase 0.7 · `cite_n18.md`\n```\nmodules/cite_n18.md\n```\n",
-    "modules/kept1_n18.md": "`kept2_n18.md` 를 읽는다\n", "modules/kept2_n18.md": "`kept1_n18.md` 를 읽는다\n",   # 음성: 허용 표에 적은 순환
+    "modules/kept1_n18.md": "`kept2_n18.md` 를 읽는다\n", "modules/kept2_n18.md": "`kept1_n18.md` 를 읽는다\n`kept3_n18.md` 를 읽는다\n",   # 1줄은 음성: 허용 표에 적은 순환. 2줄은 허용한 간선을 지나는 새 순환이다
+    "modules/kept3_n18.md": "`kept1_n18.md` 를 읽는다\n",
+    **{f"modules/tri{n}_n18.md": f"`tri{a}_n18.md` 를 읽는다\n`tri{b}_n18.md` 를 읽는다\n" for n, a, b in ((1, 2, 3), (2, 1, 3), (3, 1, 2))},   # 둘씩 도는 셋은 허용했고, 셋이 도는 순환은 아니다
     "skills/s18/bad_n18.md": "guides/g18.md\nmodules/ok.md · skills/s18/references/r18.md\n",
     "scripts/bad_n18.py": '# lint:no-root-anchor — 경로를 쓰지 않는 합성 사본\nA = ("skills", "s18", "scripts", "c18.py")\nB = "skills/s18/references/r18.md"\n',
     "tests/fixtures/docs/layer-allow.tsv": "from\tto\tkind\t사유\nmodules/ok_n18.md\tguides/g18.md\tkeep\t합성\nmodules/ok_n18.md\tmods/m18\tdebt\t트리에서 사라진 쌍\nmodules/kind_n18.md\tguides/g18.md\tmaybe\t모르는 종류라 쌍도 허용하지 않는다\n"
-                                           "modules/kept1_n18.md\tmodules/kept2_n18.md\tkeep\t합성\nmodules/cite_n18.md\tmodules/back_n18.md\tkeep\t돌지 않는 읽기라 적을 것이 없다\n"
-                                           "scripts/deep_n18.py\tskills/s18/scripts/in/one.py\tkeep\t합성\n",
+                                           "modules/kept1_n18.md\tmodules/kept2_n18.md\tkeep\t합성\nmodules/tri1_n18.md\tmodules/tri2_n18.md\tkeep\t합성\nmodules/tri1_n18.md\tmodules/tri3_n18.md\tkeep\t합성\n"
+                                           "modules/tri2_n18.md\tmodules/tri3_n18.md\tkeep\t합성\nmodules/cite_n18.md\tmodules/back_n18.md\tkeep\t돌지 않는 읽기라 적을 것이 없다\n"
+                                           "scripts/deep_n18.py\tskills/s18/scripts/in/one.py\tkeep\t합성\nmodules/loop3b_n18.md\tmodules/loop3c_n18.md\tkeep\t셋이 도는 순환은 행으로 풀지 못한다\n",
     # 정상 대조군 — 위반 0이어야 한다
     "modules/ok.md": '# T\n\n## 목차\n\n- [실제절](#실제절)\n\n## 실제절\n\n본문\n',
     "scripts/ok.py": 'from pathlib import Path\nroot = Path(__file__).resolve().parent\n',
@@ -1770,14 +1773,14 @@ INTEG_EXPECT = {
     "N16": ["scripts/bad_n5.py:4", "scripts/bad_n16.py:2", "mods/m16/hooks/bad_n16.py:2"],
     "N17": ["modules/bad_n17.md:1", "modules/bad_n17.md:2", "modules/bad_n17.md:5", "modules/bad_n17.md:6", "modules/bad_n17.md:7"],
     "N18": ["modules/bad_n18.md:1", "modules/bad_n18.md:2", "modules/bad_n18.md:2", "skills/s18/bad_n18.md:1", "scripts/bad_n18.py:2", "modules/kind_n18.md:1",
-            "modules/loop2a_n18.md:1", "modules/loop3a_n18.md:3", "modules/pack_n18.md:1", "modules/pack_n18.md:3", "docs/pack_n18.md:1", "modules/stack-skill.md-notes.md:1", "scripts/pack_n18.py:2", "scripts/deep_n18.py:3",
-            "tests/fixtures/docs/layer-allow.tsv:3", "tests/fixtures/docs/layer-allow.tsv:4", "tests/fixtures/docs/layer-allow.tsv:6"],
+            "modules/loop2a_n18.md:1", "modules/loop3a_n18.md:3", "modules/kept1_n18.md:1", "modules/tri1_n18.md:1", "modules/pack_n18.md:1", "modules/pack_n18.md:3", "docs/pack_n18.md:1", "modules/stack-skill.md-notes.md:1", "scripts/pack_n18.py:2", "scripts/deep_n18.py:3",
+            "tests/fixtures/docs/layer-allow.tsv:3", "tests/fixtures/docs/layer-allow.tsv:4", "tests/fixtures/docs/layer-allow.tsv:9", "tests/fixtures/docs/layer-allow.tsv:11"],
     "N15": ["modules/bad_n15.md:4", "modules/bad_n15.md:5", "modules/bad_n15.md:6", "modules/bad_n15.md:10",
             "modules/bad_n15.md:11", "guides/n15/linker.md:4", "guides/n15/linker.md:5"],
 }
 
 
-INTEG_WHY = {"N3": "n3-script-comment-cite — 스크립트 주석의 문서 줄 번호 인용 포함(문자열 · tests/ 는 뺀다)", "N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기", "N18": "허용 표에 없는 쌍 · 표에만 남은 행 · 모르는 종류 · 모듈끼리 서로 읽는 순환(둘 · 셋) · 표를 거치지 않은 언어 팩"}
+INTEG_WHY = {"N3": "n3-script-comment-cite — 스크립트 주석의 문서 줄 번호 인용 포함(문자열 · tests/ 는 뺀다)", "N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기", "N18": "허용 표에 없는 쌍 · 표에만 남은 행 · 모르는 종류 · 모듈끼리 서로 읽는 순환(둘 · 셋 · 허용한 둘씩의 순환에 가려진 셋 · 행으로 풀려 한 셋) · 표를 거치지 않은 언어 팩"}
 
 
 def run_integration_tests() -> list[str]:
@@ -2392,12 +2395,29 @@ def way_back(edges, a: str, b: str) -> list:
     return []
 
 
+def cycles(edges) -> list:
+    """서로 다른 순환 [a, …, a] — 짧은 것부터, 순환마다 이름이 가장 앞선 문서에서 시작한다. edges 는 순환에 든 간선만 준다(순환이 없으면 걷지 않는다)."""
+    out, nxt = [], {}
+    for a, b in sorted(edges):
+        nxt.setdefault(a, []).append(b)
+
+    def walk(path):
+        for n in nxt[path[-1]]:
+            if n == path[0]:
+                out.append([*path, n])
+            elif n > path[0] and n not in path and len(out) < 200:   # ponytail: 200개에서 멈춘다 — 그만큼 얽혔으면 몇 개만 풀어도 다시 잰다
+                walk([*path, n])
+    for a in sorted(nxt):
+        walk([a])
+    return sorted(out, key=len)
+
+
 def chk_N18(root: Path | None = None):
     base, v = root or ROOT, []
     pairs, seen = layer_pairs(base)
     reads = module_reads(base)
     loops = {e: i for e, i in reads.items() if way_back(reads, *e)}
-    table, allow = base / LAYER_ALLOW, set()
+    table, allow, kept, told = base / LAYER_ALLOW, set(), set(), set()
     for i, line in enumerate(read(table).split("\n") if table.is_file() else [], 1):
         if i == 1 or not line.strip():   # 첫 줄 = 열 이름
             continue
@@ -2406,15 +2426,15 @@ def chk_N18(root: Path | None = None):
             v.append(f"{LAYER_ALLOW}:{i}: 행이 `from · to · kind({' | '.join(LAYER_KINDS)}) · 사유` 꼴이 아니다")
             continue
         allow.add((col[0], col[1]))
-        if (col[0], col[1]) not in pairs and (col[0], col[1]) not in loops:
-            v.append(f"{LAYER_ALLOW}:{i}: 트리에 없는 쌍 — {col[0]} 이 {col[1]} 을 더 가리키지 않는다. 행을 지운다")
-    left, told = {e: i for e, i in loops.items() if e not in allow}, set()
-    for a, b in sorted(left):
-        path = way_back(left, a, b)
-        if path and not told & set(path):   # 겹치는 순환은 하나를 풀고 다시 재면 나온다
+        if {(col[0], col[1]), (col[1], col[0])} <= loops.keys():   # 모듈끼리의 행은 그 두 문서가 서로 읽는 순환만 푼다 — 행이 순환 자체를 이름으로 대므로 다른 줄이 바뀌어도 새 순환으로 옮겨 가지 않는다
+            kept.add(frozenset(col[:2]))
+        elif (col[0], col[1]) not in pairs:
+            v.append(f"{LAYER_ALLOW}:{i}: 트리에 없는 쌍 — {col[0]} 이 {col[1]} 을 더 가리키지 않거나 두 모듈이 서로 읽지 않는다. 행을 지운다")
+    for path in cycles(loops):
+        if frozenset(path) not in kept and not told & set(path):   # 겹치는 순환은 하나를 풀고 다시 재면 나온다
             told |= set(path)
-            steps = " → ".join(f"{x}:{left[x, y]}" for x, y in zip(path, path[1:]))
-            v.append(f"{a}:{left[a, b]}: 모듈이 서로 읽는 순환 — {steps} → {a}. 따르려고 지금 열어야 하는 줄이 아니면 `정본: <경로> § <절>` 이나 `소비자:` 로 적고, 서로 열어야 하면 {LAYER_ALLOW} 에 keep 행을 더한다")
+            steps = " → ".join(f"{x}:{loops[x, y]}" for x, y in zip(path, path[1:]))
+            v.append(f"{path[0]}:{loops[path[0], path[1]]}: 모듈이 서로 읽는 순환 — {steps} → {path[-1]}. 따르려고 지금 열어야 하는 줄이 아니면 `정본: <경로> § <절>` 이나 `소비자:` 로 적는다. 두 문서가 서로 열어야 하면 {LAYER_ALLOW} 에 keep 행을 더한다(셋 이상이 도는 순환은 행으로 풀 수 없다)")
     v += [f"{rel}:{i}: 위 층 `{to}` 를 가리킨다 — 필요한 내용을 아래로 내리거나, 남길 까닭이 있으면 {LAYER_ALLOW} 에 행을 더한다"
           for (rel, to), i in sorted(pairs.items()) if (rel, to) not in allow]
     v += [f"{rel}:{i}: 언어 팩의 `{to}` 를 직접 가리킨다 — `modules/stack-skill.md` § 언어 팩 표의 역할 이름으로 가리킨다" for rel, i, to in pack_direct(base)]

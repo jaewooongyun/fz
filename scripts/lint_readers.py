@@ -3,7 +3,7 @@
 """lint_readers.py — findings 레지스트리 · 대화록 판독기를 공용 모듈 밖에서 다시 손으로 짜는 것을 막는다.
 
 같은 판독(frontmatter 값 · 코드 울타리 · 사람 글 판별 · journal 짝짓기)을 스크립트마다 따로 짜면 한 곳을 고쳐도 다른
-곳이 옛 규칙으로 남는다 — 그래서 넷 다 `fz_readers.py` 한 곳에 두고, 셸 글은 `shell_tokens.py` 가 읽는다. 이 lint 는 그 밖에서 판독 꼴이 새로 생기면 막는다.
+곳이 옛 규칙으로 남는다 — 그래서 넷 다 `fz_readers.py` 한 곳에 두고, 셸 글은 `shell_tokens.py`(주석은 `shell_comments.py`)가 읽는다. 이 lint 는 그 밖에서 판독 꼴이 새로 생기면 막는다.
 
 ## 계약
 
@@ -45,7 +45,7 @@ KINDS = ("frontmatter", "fence", "human", "journal", "shell")
 READER = {"shell": "shell_tokens"}   # 종류마다 쓸 공용 모듈 — 나머지는 fz_readers
 DECL = re.compile(r"^\s*#\s*fz-readers:\s*waived\b(.*)$")
 DECL_HEAD_LINES = 40
-SKIP = ("fz_readers.py", "lint_readers.py", "shell_tokens.py")
+SKIP = ("fz_readers.py", "lint_readers.py", "shell_tokens.py", "shell_comments.py")
 FOLDERS = (("scripts", KINDS), ("mods/fz-guard/hooks", ("shell",)))   # 훑는 폴더와 거기서 보는 종류
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("id|date|status|class|applied|applied_ref|recheck_on|deadline|failure_class|observed_with|p_id|"

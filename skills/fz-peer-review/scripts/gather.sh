@@ -15,7 +15,7 @@
 #   위 항목은 Lead 가 채운다. 스크립트는 **원재료**까지만 만든다.
 #
 # usage:
-#   gather.sh --work-dir DIR --target (PR번호|브랜치) [--base BRANCH]
+#   gather.sh --work-dir DIR --target (PR번호|브랜치) [--base BRANCH] [--pr N]   --pr = 코드 호스트를 조회하지 못해 브랜치(pr-N)로 받아 둔 PR 의 번호
 #   gather.sh --work-dir DIR --target PR번호 --threads-only   기존 스레드만 다시 받아 curate/existing-threads.json 을 바꾸고 앞 판과의 차이를 낸다(F-910 ·
 #             Curate 0단계 · 게시 직전). 실패면 exit 4 · 옛 파일을 그대로 둔다 — 다른 산출물은 건드리지 않는다
 #
@@ -37,12 +37,13 @@ die() {
   exit "$1"
 }
 
-WORK_DIR="" TARGET="" BASE="" THREADS_ONLY=false
+WORK_DIR="" TARGET="" BASE="" PR_NO="" THREADS_ONLY=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --work-dir) [ $# -ge 2 ] || die 2 "--work-dir 는 값이 필요하다"; WORK_DIR="$2"; shift 2 ;;
     --target)   [ $# -ge 2 ] || die 2 "--target 은 값이 필요하다";   TARGET="$2";   shift 2 ;;
     --base)     [ $# -ge 2 ] || die 2 "--base 는 값이 필요하다";     BASE="$2";     shift 2 ;;
+    --pr)       [[ "${2:-}" =~ ^[0-9]+$ ]] || die 2 "--pr 은 PR 번호가 필요하다"; PR_NO="$2"; shift 2 ;;
     --threads-only) THREADS_ONLY=true; shift ;;
     *) die 2 "알 수 없는 인자: $1" ;;
   esac
@@ -61,9 +62,10 @@ if $THREADS_ONLY; then   # 스레드만 다시 센다(F-910) — owner/repo 는 
   $is_pr || die 2 "--threads-only 는 PR 번호 대상만 받는다"
   cp "$WORK_DIR/pr-meta.json" "$STAGE_DIR/pr-meta.json" 2>/dev/null || die 3 "--threads-only — ${WORK_DIR}/pr-meta.json 이 없다(gather 를 먼저 돌린다)"
 elif $is_pr; then
-  command -v gh >/dev/null 2>&1 || die 3 "PR 번호를 받았으나 gh 가 없다 — 브랜치명으로 호출하라"
+  no_gh="fetch_pr_refs.sh --target ${TARGET} --base <base 브랜치> 로 받은 뒤 --target pr-${TARGET} --base <원격>/<base 브랜치> --pr ${TARGET} 로 다시 부른다"
+  command -v gh >/dev/null 2>&1 || die 3 "PR 번호를 받았으나 gh 가 없다 — ${no_gh}"
   gh pr view "$TARGET" --json baseRefName,headRefName,title,body,additions,deletions,files,url,baseRefOid,headRefOid \
-     > "$STAGE_DIR/pr-meta.json" 2>/dev/null || die 3 "PR $TARGET 조회 실패"
+     > "$STAGE_DIR/pr-meta.json" 2>/dev/null || die 3 "PR $TARGET 조회 실패 — gh auth status 를 본다. 로그인할 수 없으면 ${no_gh}"
   BASE="${BASE:-$(python3 -c "import json,sys;print(json.load(open('$STAGE_DIR/pr-meta.json'))['baseRefName'])" 2>/dev/null)}"
   gh pr diff "$TARGET" > "$STAGE_DIR/diff.patch" 2>/dev/null || die 3 "PR $TARGET diff 실패"
   python3 - "$STAGE_DIR" <<'PY' || die 4 "requirements 생성 실패"
@@ -95,7 +97,7 @@ fi
 #   ⛔ 자리는 `curate/existing-threads.json` 이다(F-999) — Lead 가 Analyze(lead-findings 전)에 작업 폴더 바로 아래 산출물을 열 때
 #      스레드 본문이 섞이지 않게. 옛 자리(작업 폴더 바로 아래)는 수집 · 재수집이 지운다. 소비자는 새 자리를 먼저 · 없으면 옛 자리를 읽는다
 #   ⛔ `gh pr view` 는 `--repo` 를 싣는다(F-997) — 저장소 밖 cwd 에서 `--threads-only` 를 돌리면 gh 가 저장소를 못 정해 실패했다
-# target.json — {kind: pr|branch, ref, sha}. 슬롯 검사기 · Curate 검사기가 Serena 트리 @sha · evidence @sha 를 이 sha 와 대조한다
+# target.json — {kind: pr|branch, ref, sha} · 코드 호스트를 조회하지 못해 브랜치로 받아 둔 PR 이면 pr(번호 — `--pr`)도 적는다. 슬롯 검사기 · Curate 검사기가 Serena 트리 @sha · evidence @sha 를 이 sha 와 대조한다
 TH_ERR=""
 TH_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # fetchedAt — 받기 직전에 잰다(F-910 · 재수집 판과 gather 판을 가른다)
 if $is_pr; then
@@ -108,9 +110,9 @@ if $is_pr; then
     TH_ERR="gh pr view reviews 실패"
   fi
 fi
-python3 - "$STAGE_DIR" "$is_pr" "$TH_ERR" "$TARGET" "$TH_AT" <<'PY' || die 4 "existing-threads · target 기록 실패"
+python3 - "$STAGE_DIR" "$is_pr" "$TH_ERR" "$TARGET" "$TH_AT" "$PR_NO" <<'PY' || die 4 "existing-threads · target 기록 실패"
 import json, os, re, subprocess, sys
-st, is_pr, err, target, at = sys.argv[1], sys.argv[2] == "true", sys.argv[3], sys.argv[4], sys.argv[5]
+st, is_pr, err, target, at, pr_no = sys.argv[1], sys.argv[2] == "true", *sys.argv[3:]
 
 
 def load(name):
@@ -143,7 +145,7 @@ def bot_running(rows):
 if not is_pr:
     th = {"status": "not-a-pr", "comments": [], "reviews": [], "reviewDecision": None}
     r = subprocess.run(["git", "rev-parse", "--verify", target + "^{commit}"], capture_output=True, text=True)
-    tgt = {"kind": "branch", "ref": target, "sha": r.stdout.strip() or None}
+    tgt = {"kind": "branch", "ref": target, "sha": r.stdout.strip() or None, **({"pr": int(pr_no)} if pr_no else {})}
 else:
     tgt = {"kind": "pr", "ref": "pr-" + target, "sha": load("pr-meta.json").get("headRefOid")}
     th = None

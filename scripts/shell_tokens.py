@@ -41,7 +41,7 @@ RULES = {
     "js-template": "JS `...${expr}...` where expr nests braces, strings, templates and comments ending at CR LF U+2028 U+2029; / after an identifier, number, ] or closing quote is division, any other / (regex literal, or after a closing parenthesis) and HTML-like comments are outside",
 }
 
-# text = 따옴표를 벗긴 값(`$X` 는 글자 그대로) · subs = 치환별 토큰 목록 · assign = 따옴표 밖 NAME= 로 시작 · rc_late = 명령 치환 뒤에 `$?` 가 온다(그 값은 치환의 종료 코드다)
+# text = 따옴표를 벗긴 값(`$X` 는 글자 그대로) · subs = 치환별 토큰 목록 · assign = 따옴표 밖 NAME= 로 시작 · rc_late = 이 낱말이나 같은 명령의 앞 낱말에서 명령 치환이 돈 뒤에 `$?` 가 온다(그 값은 치환의 종료 코드다)
 Word = namedtuple("Word", "text start end quoted expands subs assign rc_late", defaults=(False,))
 Op = namedtuple("Op", "text start end")
 Redir = namedtuple("Redir", "op fd target start end heredoc")          # heredoc = {"body", "quoted", "subs"} | None
@@ -54,6 +54,7 @@ _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")   # NAME= · 
 _META = frozenset(" \t\n;&|()<>")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9?$!@*#-]")
 _CMD_WORDS = frozenset(("!", "{", "if", "then", "else", "elif", "do", "while", "until", "time"))   # 뒤가 아직 명령 자리인 예약어
+_DECLARE = frozenset(("export", "local", "declare", "typeset", "readonly"))   # 뒤 낱말이 대입인 내장 명령 — `local x=$(a) rc=$?` 의 rc 는 a 의 값이다(옵션이 끼어도 같다)
 _ANSI = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "v": "\v"}
 
 
@@ -94,7 +95,8 @@ class _Lexer:
         self.fragment = fragment   # segments() 가 나눈 조각 — heredoc 본문이 다른 조각에 있다
         self.pending = []          # 이 줄의 heredoc — 다음 줄부터 본문
         self.quoted = []           # 맨 바깥 따옴표 · 이스케이프 구간 (시작, 끝) — 치환 안은 코드라 넣지 않는다
-        self.ran = self.late = False   # 지금 낱말에 명령 치환이 있었나 · 그 뒤에 `$?` 가 왔나
+        self.ran = self.late = False   # 이 명령에서 명령 치환이 돌았나 · 그 뒤에 `$?` 가 왔나
+        self.prior = False             # 앞 낱말에서 이미 돌았나 — 대입만 이어진 `x=$(a) rc=$?` 는 치환의 값을 받는 맞는 꼴이라 세지 않는다
 
     def need(self, rule):
         if rule not in RULES:
@@ -114,7 +116,7 @@ class _Lexer:
                 break
 
     def run(self, closer=False):
-        s, toks, depth, cmd_pos, test, after_time, brace = self.s, [], 0, True, False, False, 0   # closer: True = `)` · "}" = 함수 본문
+        s, toks, depth, cmd_pos, test, after_time, brace, lead = self.s, [], 0, True, False, False, 0, True   # closer: True = `)` · "}" = 함수 본문
         while True:
             self.blank(test)
             if self.i >= self.n:
@@ -187,6 +189,7 @@ class _Lexer:
                     self.heredocs()
                 toks.append(Op(op, start, self.i))     # 줄바꿈의 끝 = heredoc 본문 뒤 — 조각에 본문이 들지 않는다
                 cmd_pos = op != ")"
+                lead, self.prior = True, False
                 continue
             w = self.word()
             if closer == "}" and cmd_pos and not w.quoted and w.text == "}" and brace == 0:
@@ -204,6 +207,8 @@ class _Lexer:
             if s.startswith("()", self.i):
                 raise _Giveup("function-definition", self.i)   # 명령 자리 밖 · 따옴표 든 이름 뒤의 () — 표 밖이다
             toks.append(w)
+            lead = lead and (w.assign or w.text in _CMD_WORDS or w.text in _DECLARE or w.text[:1] == "-")
+            self.prior = self.ran and not lead
             if cmd_pos and not w.quoted and w.text in ("{", "}"):
                 brace += 1 if w.text == "{" else -1   # 함수 본문 안 `{ …; }` 묶음 — 그 `}` 는 본문을 닫지 않는다
             if cmd_pos and w.text == "[[" and not w.quoted:
@@ -262,7 +267,7 @@ class _Lexer:
     def word(self):
         s, n, start = self.s, self.n, self.i
         text, subs, quoted, expands = [], [], False, False
-        self.ran = self.late = False
+        self.ran, self.late = self.prior, False
         while self.i < n:
             c = s[self.i]
             if c in "<>" and self.i == start and s.startswith("(", self.i + 1):
@@ -613,7 +618,9 @@ WRAPPERS = {
     "nice": ({"--"}, {"-n"}, set(), False),
     "caffeinate": ({"-d", "-i", "-m", "-s", "-u", "--"}, {"-t", "-w"}, set(), False),
     "xargs": ({"-0", "-r", "-t", "-x", "-o", "--"}, {"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-J"}, set(), False),
+    **dict.fromkeys(("timeout", "gtimeout"), ({"--foreground", "--preserve-status", "-v", "--verbose", "--"}, {"-s", "--signal", "-k", "--kill-after"}, set(), False)),
 }
+OPERANDS = {"timeout": 1, "gtimeout": 1}               # 명령 앞에 오는 자기 인자 수 — `timeout 600 명령` 의 시간
 SHELL_WRAPPERS = {   # commands(shells=True) 에서만 — `bash 스크립트 인자` 의 명령을 스크립트로 본다(실행 증거를 세는 소비자)
     "bash": ({"-e", "-x", "-u", "-l", "--norc", "--noprofile", "+e", "+x", "--"}, {"-o", "+o"}, {"-n"}, False),
     "sh": ({"-e", "-x", "-u", "--"}, {"-o"}, {"-n"}, False),
@@ -651,7 +658,7 @@ def _shell_o(w, nxt) -> str:
 
 
 def _resolve(ws, rs, depth, deferred, table):
-    via, spec, wi, lead, i = [], None, 0, True, 0
+    via, spec, wi, lead, i, own = [], None, 0, True, 0, 0
 
     def cmd(name, args, why=""):
         return Cmd(name, list(args), list(rs), depth, deferred, why, tuple(via))
@@ -679,6 +686,9 @@ def _resolve(ws, rs, depth, deferred, table):
         if kind:
             i += 2 if kind == "takes" else 1
             continue
+        if own:
+            own, i = own - 1, i + 1
+            continue
         if w.assign:
             if spec and not spec[3]:
                 return cmd(None, [], "wrapper-assign")  # `nohup X=1 a` — 래퍼는 그 단어를 실행 파일로 찾는다
@@ -686,7 +696,7 @@ def _resolve(ws, rs, depth, deferred, table):
             continue
         base = os.path.basename(w.text)
         if not w.expands and base in table:            # 셸은 따옴표를 벗겨 실행한다(`"/usr/bin/env" touch x` 도 env) — 펼쳐지는 이름만 모른다
-            spec, wi, lead, i = table[base], i, False, i + 1
+            spec, wi, lead, i, own = table[base], i, False, i + 1, OPERANDS.get(base, 0)
             via.append(base)
             continue
         return cmd(w, ws[i + 1:])
@@ -728,85 +738,6 @@ def _commands(toks, depth, deferred, table, out):
     flush()
     for sub, d in subs:
         _commands(sub, depth + 1, d, table, out)
-
-
-# ── 주석 — `lex` 는 표 밖 꼴(`case` 등)에서 읽기를 그만두므로 스크립트 전체의 주석은 이 판독으로 찾는다 ─────────
-_COMMENT_IN_LINE = re.compile(r"""^(?:[^'"\\]|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)*?(?<!\S)(#.*)""")   # 따옴표 밖 낱말 머리의 `#` 부터
-_HEREDOC_OPEN = re.compile(r"""<<(-?)[ \t]*((?:[^\s;&|()<>'"\\]|'[^'\n]*'|"(?:[^"\\\n]|\\.)*"|\\[^\n])+)""")
-_QUOTED_PART = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")
-_ANSI_BODY = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
-_FEEDS_CODE = re.compile(r"(?<![\w.-])(?:python[\d.]*|bash|sh|zsh|node|perl|ruby)(?![\w.-])")
-
-
-def _arith_close(src, i):
-    """`src[i:]` 가 `((` 로 시작할 때 산술식의 끝 다음 자리 · 산술식이 아니면(짝이 `))` 로 닫히지 않는다 — 겹친 서브셸) 0."""
-    depth = 0
-    for j in range(i, len(src)):
-        depth += {"(": 1, ")": -1}.get(src[j], 0)
-        if depth == 0:
-            return j + 1 if src[j - 1] == ")" else 0
-    return 0
-
-
-def comments(src):
-    """스크립트 글 → [(줄 번호, 주석 글)]. 따옴표 · `$( … )` · 산술식 · heredoc 을 줄을 넘어 따라간다. heredoc 종결자는 셸처럼 따옴표와 역슬래시를 벗겨 읽는다.
-    heredoc 본문은 코드(여는 줄의 주석 앞에 인터프리터가 있거나, 종결자가 PY 이거나, `#!` 로 시작하는 것)만 줄마다 읽는다 — 자료 본문(마크다운 · sed 글)의 `#` 은
-    주석이 아니다. 종결자 줄이 없는 `<<` 는 heredoc 이 아니다."""
-    lines = src.split("\n")
-    out, i, n, head, cut = [], 0, 1, 0, None   # n = 지금 줄 번호 · head = 지금 명령 줄의 시작 · cut = 그 줄의 주석이 시작하는 자리
-    stack, docs = [""], []                     # stack 끝 = 지금 자리("" 코드 · '"' 큰따옴표 안 · ")" 치환 안) · docs = 다음 줄부터 올 heredoc 본문
-    while i < len(src):
-        c = src[i]
-        if c == "\n":
-            n += 1
-            if stack[-1] != '"':
-                feeds = bool(_FEEDS_CODE.search(src[head:i if cut is None else cut]))
-                for word, dash in docs:
-                    body = [ln.lstrip("\t") if dash else ln for ln in lines[n - 1:]]
-                    if word not in body:
-                        continue
-                    size = body.index(word)
-                    if feeds or word == "PY" or body[0].startswith("#!"):
-                        out += [(n + k, m.group(1)) for k, m in enumerate(map(_COMMENT_IN_LINE.match, body[:size])) if m]
-                    i, n = i + sum(len(ln) + 1 for ln in lines[n - 1:n + size]), n + size + 1
-                docs, head, cut = [], i + 1, None
-        elif c == "\\":
-            n += src[i + 1:i + 2] == "\n"
-            i += 1
-        elif c == '"':
-            if stack[-1] == '"':
-                stack.pop()
-            else:
-                stack.append('"')
-        elif (src.startswith("$((", i) or stack[-1] != '"' and src.startswith("((", i)) and (end := _arith_close(src, i + (c == "$"))):
-            n, i = n + src.count("\n", i, end), end - 1
-        elif src.startswith("$(", i):
-            stack.append(")")
-            i += 1
-        elif stack[-1] == '"':
-            pass
-        elif c == "'":
-            m = _ANSI_BODY.match(src, i) if src[i - 1:i] == "$" else None
-            j = m.end() - 1 if m else src.find("'", i + 1)
-            j = len(src) if j < 0 else j
-            n, i = n + src.count("\n", i, j), j
-        elif c == "(" and stack[-1]:
-            stack.append(")")
-        elif c == ")" and stack[-1]:
-            stack.pop()
-        elif c == "#" and (i == 0 or src[i - 1] in " \t\n;|&("):
-            j = src.find("\n", i)
-            j = len(src) if j < 0 else j
-            out.append((n, src[i:j]))
-            cut = i if cut is None else cut
-            i = j - 1
-        elif src.startswith("<<<", i):
-            i += 2
-        elif m := _HEREDOC_OPEN.match(src, i):
-            docs.append((_QUOTED_PART.sub(lambda q: "".join(g for g in q.groups() if g), m.group(2)), bool(m.group(1))))
-            i = m.end() - 1
-        i += 1
-    return out
 
 
 def js_template(src, i):
@@ -1314,7 +1245,10 @@ def self_test() -> int:
             ("f() { rm a; } > $(touch b)", False): [(None, True, ""), ("rm", True, ""), ("touch", True, "")],
             ("f() { :; } x", False): [(None, True, "after-function"), (":", True, "")],
             ("caffeinate -i bash s.sh a", True): [("s.sh", False, "")], ("caffeinate -i bash s.sh a", False): [("bash", False, "")],
-            ("bash -c 'x'", True): [(None, False, "wrapper-option")], ("xargs -n1 -I{} rm {}", False): [("rm", False, "")]}
+            ("bash -c 'x'", True): [(None, False, "wrapper-option")], ("xargs -n1 -I{} rm {}", False): [("rm", False, "")],
+            ("timeout 600 rm a", False): [("rm", False, "")], ("timeout -k 5 --foreground $T env X=1 bash s.sh a", True): [("s.sh", False, "")],
+            ("timeout 600 X=1 rm a", False): [(None, False, "wrapper-assign")], ("timeout 600", False): [("timeout", False, "")],
+            ("nohup timeout 5 nohup rm a", False): [("rm", False, "")]}
     got = {k: [(x.name.text if x.name else None, x.deferred, x.unsure) for x in commands(lex(k[0]), shells=k[1])] for k in want}
     case("r3-s1-command-position — 명령 자리를 한 곳에서 정한다(예약어 · 루프 머리 · 닫는 말 · 대입 · 래퍼와 옵션 · bash 스크립트) · 함수 본문과 "
          "함수에 붙은 리다이렉트는 지연 · 표 밖 래퍼 옵션 · 래퍼 뒤 대입은 미상 · 못 읽은 토큰은 Unknown 그대로",
@@ -1322,23 +1256,15 @@ def self_test() -> int:
 
     def cv(src, shells=False):
         return [(x.name.text if x.name else None, x.via, x.unsure) for x in commands(lex(src), shells=shells)]
-    want = {   # 이름: (글, 주석들) — 자료 heredoc 의 `#` 과 산술식의 `<<` 를 가르는 꼴마다 하나
-        "mixed-quote-delim": ("cat <<E'O'F\n# 자료\nEOF\n# 진짜\n", [(4, "# 진짜")]),
-        "backslash-delim": ("cat <<\\E-F\n# 자료\nE-F\n# 진짜\n", [(4, "# 진짜")]),
-        "interpreter-name-in-comment": ("cat <<EOF  # bash 로 읽는다\n# 자료\nEOF\n", [(1, "# bash 로 읽는다")]),
-        "arith-expansion": ("x=$(( 1 << n ))\n# 하나\nn\n# 둘\n", [(2, "# 하나"), (4, "# 둘")]),
-        "arith-command": ("(( x = 1 << n ))\n# 하나\nn\n# 둘\n", [(2, "# 하나"), (4, "# 둘")]),
-        "nested-subshell": ("((a; b) | c)\n# 하나\n", [(2, "# 하나")]),
-        "code-body": ("python3 - <<'E'\nx = 1  # 코드 주석\nE\n", [(2, "# 코드 주석")]),
-        "data-body": ("cat <<E\n# 자료\nE\necho \"a # b\" # 끝\n", [(4, "# 끝")]),
-    }
-    got = {k: comments(s) for k, (s, _w) in want.items()}
-    case("f1396-comments — 스크립트의 주석을 줄 번호와 함께 낸다(heredoc 자료 본문 · 산술식 · 따옴표 친 종결자를 셸처럼 읽는다)",
-         all(got[k] == w for k, (_s, w) in want.items()), {k: v for k, v in got.items() if v != want[k][1]})
     got = {c: [w.rc_late for w in _deep(lex(c)) if isinstance(w, Word) and "$" in w.text][:1] for c in
-           ('echo "$(date) $?"', "echo `date`$?", 'echo "$(date) ${?}"', 'echo "$? $(date)"', 'echo "$(date) \\$?"', "echo $(date) $?", "echo '$(date) $?'")}
-    case("f1392-rc-late — 한 낱말 안에서 명령 치환 뒤에 온 $? 만 표시한다(이스케이프 · 작은따옴표 · 앞에 온 것 · 다른 낱말은 아니다)",
-         list(got.values()) == [[True]] * 3 + [[False]] * 4, got)
+           ('echo "$(date) $?"', "echo `date`$?", 'echo "$(date) ${?}"', 'echo "$? $(date)"', 'echo "$(date) \\$?"', "echo '$(date) $?'")}
+    case("f1392-rc-late — 한 낱말 안에서 명령 치환 뒤에 온 $? 만 표시한다(이스케이프 · 작은따옴표 · 앞에 온 것은 아니다)",
+         list(got.values()) == [[True]] * 3 + [[False]] * 3, got)
+    late, fine = (["echo $(date) $?", 'echo "$(date)" "$?"', "echo a=$(date) rc=$?", "x=1 echo `date` $?", "for i in $(a) $?; do b; done", "$(a) b $?"],
+                  ["x=$(a) rc=$?", "if x=$(a) rc=$?; then b; fi", "local x=$(a) rc=$?", "declare -r x=$(a) rc=$?", "x=$(a) echo $?", "echo <(a) $?", "echo $((1)) $?", "echo $(a) | b $?", "echo $(a); echo $?", 'echo $(a) "$(b; echo $?)"', "echo $? $(a)"])
+    got = {c: any(w.rc_late for w in _deep(lex(c)) if isinstance(w, Word)) for c in late + fine}
+    case("f1392-rc-late-words — 같은 명령의 앞 낱말에서 치환이 돌면 뒤 낱말의 $? 도 표시한다(대입만 이어진 꼴 · 다음 명령 · 치환 안의 $? 는 아니다)",
+         [c for c, v in got.items() if v] == late, got)
     got = [cv('"/usr/bin/env" touch x'), cv("'nohup' rm a"), cv('"$E" touch x')]
     case("r3-s1-r6-001-quoted-wrapper-name — 따옴표 친 래퍼 이름도 래퍼다(셸이 따옴표를 벗긴다) · 펼쳐지는 이름은 모른다",
          got == [[("touch", ("env",), "")], [("rm", ("nohup",), "")], [("$E", (), "")]], got)

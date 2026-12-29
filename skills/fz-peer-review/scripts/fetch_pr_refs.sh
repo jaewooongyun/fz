@@ -14,21 +14,22 @@
 # ⛔ head refspec 은 `+` 다 — PR 은 force-push 되므로 non-fast-forward 갱신이 정상이다. `+` 가 없으면 낡은 pr-{N} 이
 #    거부된 채 남고, gather.sh 가 headRefOid 대조에서 멈춘다(F-414 ③).
 # gh 가 없거나 baseRefName 조회가 실패하면 PR head 만 받고 exit 5 — base 원격 추적 ref 는 받지 않는다(이름을 모른다).
-#   SKILL.md 의 'gh 실패 → git 폴백' 경로에서도 pr-{N} 은 생긴다.
+#   base 이름을 사람에게 들었으면 `--base` 로 넘긴다 — 같은 원격에서 함께 받아 exit 0 이다. 로컬 base 와 견주면 그 사이 들어온 커밋이 PR 변경으로 섞인다.
 # pull/{N}/head 가 없으면(F-542) refs/pull/{N}/merge 의 **두 번째 부모가 gh headRefOid 와 정확히 같을 때만** pr-{N} 으로 채택한다 —
 #   ref 유무는 ls-remote 로 먼저 묻는다(fetch 실패 하나로는 'ref 부재' 와 '통신 · 인증 실패' 를 가를 수 없다).
 #   headRefOid 미확인 · 불일치 · 부모 부족 · 통신 · 인증 실패 · base fetch 실패는 exit 4 이고 pr-{N} 을 만들지 않는다.
 #
-# usage: fetch_pr_refs.sh --target <PR번호> [--remote <원격>]
+# usage: fetch_pr_refs.sh --target <PR번호> [--base <base 브랜치>] [--remote <원격>]
 # exit: 0 성공 / 2 사용법 / 3 원격 없음 / 4 fetch 실패 / 5 head 만 받음(gh 부재 · baseRefName 조회 실패 — base 미갱신)
 set -uo pipefail
 
 die() { echo "FETCH-FAIL($1): $2" >&2; exit "$1"; }
 
-PR="" REM=""
+PR="" REM="" ASKED=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) [ $# -ge 2 ] || die 2 "--target 은 값이 필요하다"; PR="$2"; shift 2 ;;
+    --base)   [ $# -ge 2 ] || die 2 "--base 는 값이 필요하다"; ASKED="$2"; shift 2 ;;
     --remote) [ $# -ge 2 ] || die 2 "--remote 는 값이 필요하다"; REM="$2"; shift 2 ;;
     *) die 2 "알 수 없는 인자: $1" ;;
   esac
@@ -46,6 +47,7 @@ if command -v gh >/dev/null 2>&1; then
   [ "$PR_URL" = "-" ] && PR_URL=""
   [ "$HEAD_OID" = "-" ] && HEAD_OID=""
 fi
+BASE="${ASKED:-$BASE}"
 
 if [ -z "$REM" ]; then
   REM=$(remote_for_pr_url "$PR_URL") || REM=""
@@ -88,7 +90,7 @@ if [ -z "$BASE" ]; then
   GIT_TERMINAL_PROMPT=0 git fetch "$REM" "$HEAD_SPEC" \
     || die 4 "'$REM' 에서 pull/${PR} fetch 실패 (base 저장소 원격이 다르면 --remote)"
   [ -n "$TMP_MERGE" ] && adopt_merge
-  echo "FETCH-PARTIAL(5): pr-${PR}=$(git rev-parse --short "pr-${PR}") — gh 로 baseRefName 을 얻지 못해 base 원격 추적 ref 는 받지 않았다(낡았을 수 있다)" >&2
+  echo "FETCH-PARTIAL(5): pr-${PR}=$(git rev-parse --short "pr-${PR}") — gh 로 baseRefName 을 얻지 못해 base 원격 추적 ref 는 받지 않았다(낡았을 수 있다). base 브랜치를 알면 --base <브랜치> 를 붙여 다시 부른다" >&2
   exit 5
 fi
 GIT_TERMINAL_PROMPT=0 git fetch "$REM" "$HEAD_SPEC" "+refs/heads/${BASE}:refs/remotes/${REM}/${BASE}" \

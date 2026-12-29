@@ -35,11 +35,14 @@ printf '# x\n\n- **GIT_ROOT**: `../tail ` (끝에 공백)\n' > "$W/space/CLAUDE.
 printf '# x\n\n- **GIT_ROOT**: `../repo (old)`\n' > "$W/space2/CLAUDE.md"
 printf '# x\n\n- GIT_ROOT: inner\n' > "$W/outer/CLAUDE.md"
 
-probe() {   # $1=폴더 · $2=기대 저장소(빈 값이면 묻는 쪽) — 어긋난 이유를 낸다(맞으면 아무것도 내지 않는다)
+probe() {   # $1=폴더 · $2=기대 저장소(빈 값이면 묻는 쪽) — 어긋난 이유를 낸다(맞으면 아무것도 내지 않는다). 실패에 멈추는 셸(-e)에서도 끝까지 가는지 함께 잰다
+  one "$1" "$2" +e; one "$1" "$2" -euo pipefail
+}
+one() {
   local out got
-  out="$(cd "$W/$1" && bash -c "$BLOCK"$'\n''printf "\nGOT=[%s]\n" "$GIT_ROOT"' 2>&1)"
+  out="$(cd "$W/$1" && bash "${@:3}" -c "$BLOCK"$'\n''printf "\nGOT=[%s]\n" "$GIT_ROOT"' 2>&1)"
   got="$(printf '%s\n' "$out" | sed -n 's/^GOT=\[\(.*\)\]$/\1/p')"
-  [ "$got" = "${2:+$W/$2}" ] || printf '%s 폴더의 GIT_ROOT 가 [%s](기대 [%s]) ' "$1" "${got#"$W"/}" "$2"
+  [ "$got" = "${2:+$W/$2}" ] || printf '%s 폴더(%s)의 GIT_ROOT 가 [%s](기대 [%s]) ' "$1" "$3" "${got#"$W"/}" "$2"
   case "$out" in *묻는다*) [ -z "$2" ] || printf '%s 폴더에서 찾고도 묻는다 ' "$1" ;; *) [ -n "$2" ] || printf '%s 폴더에서 못 찾고도 묻지 않는다 ' "$1" ;; esac
 }
 RAN=0; BAD=0

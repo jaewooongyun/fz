@@ -183,7 +183,7 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
     "cache-root": "`%s` — 플러그인 루트를 설치 캐시 글롭으로 정했다. 캐시는 세션이 실제로 읽는 판보다 낡을 수 있다(F-855: 캐시 0.57.0 · 저장소 0.61.0) — 스킬 주입 헤더 `Base directory for this skill:` 의 `../..` 를 루트로 쓴다",
     "meta-dump": "`%s` — 시뮬레이터 도구 출력 사전을 통째로 출력한다. udid · 경로 · 계정 원문이 그대로 나간다 — 구조는 키 이름 · 값의 타입 · 길이만 내고, 값은 허용 키를 이름으로 골라(`d['키']` · `d.get('키')`) 낸다(F-942)",
-    "subst-rc": "`%s` — 한 낱말 안에서 명령 치환 뒤에 온 `$?` 는 앞 명령이 아니라 그 치환의 종료 코드다(실패가 0 으로 찍힌다) — `rc=$?` 를 먼저 받고 `$rc` 를 쓴다(F-1392)",
+    "subst-rc": "`%s` — 같은 명령에서 명령 치환 뒤에 온 `$?` 는 앞 명령이 아니라 그 치환의 종료 코드다(실패가 0 으로 찍힌다) — `rc=$?` 를 먼저 받고 `$rc` 를 쓴다(F-1392)",
     "runner-tail": "`%s … | tail` 은 러너 판정을 끝 줄에 맡긴다 — 파이프 끝 exit 가 러너 실패를 가리고 끝 줄은 다른 셀의 PASS 일 수 있다 · 출력은 파일로 받고 rc 와 FAIL 수로 판정한다(F-782)",
 }
 # F-942 — 시뮬레이터 도구(명령 어디든) · 그 출력을 받는 파이썬(`-c` · heredoc)의 print 가 사전을 통째로 낸다
@@ -1468,7 +1468,9 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             if d:
                 hits.append(("meta-dump", d))
                 break
-    w = _subst_rc(cmd, toks) or next((f"{name}: {got}" for name, body, _ in _run_sources(toks, cwd, "bash|sh|zsh", ".sh")
+    given = [("-c", w.text, None) for x in shell_tokens.commands(toks) if x.name is not None and re.fullmatch("bash|sh|zsh", os.path.basename(x.name.text))
+             for w in [_sh_inline(os.path.basename(x.name.text), x.args)] if w and not w.expands]   # 큰따옴표 본문은 바깥 셸이 먼저 푼다 — 바깥 낱말로 잰다
+    w = _subst_rc(cmd, toks) or next((f"{name}: {got}" for name, body, _ in [*given, *_run_sources(toks, cwd, "bash|sh|zsh", ".sh")]
                                       for got in [_subst_rc(body, shell_tokens.lex(body))] if got), "")
     if w:
         hits.append(("subst-rc", w))                                      # F-1392 — 명령과 같은 명령이 셸로 돌리는 본문
@@ -1479,6 +1481,21 @@ def _pitfall_hits(cmd: str, cwd) -> list:
     if m and not RC_SEEN.search(cmd):
         hits.append(("silent-count", m.group(1) or m.group(2)))             # F-799
     return hits
+
+
+def _sh_inline(shell, args):
+    """셸 호출의 `-c` 본문 낱말 — 없으면 None. 스크립트 이름이나 `--` 뒤의 `-c` 는 그 스크립트의 인자다.
+    묶음 속 `o` 는 셸마다 다르다 — bash · sh 는 `o` 마다 뒤 낱말 하나를 값으로 쓰고(`-oc pipefail`), zsh 는 붙은 글자가 값이고 없으면 뒤 낱말이다(`-opipefail`)."""
+    i, inline = 0, False
+    while i < len(args) and args[i].text[:1] in ("-", "+") and args[i].text != "--":
+        t = args[i].text
+        flags = t[1:] if re.fullmatch(r"[-+][a-zA-Z]+", t) else ""
+        if shell == "zsh" and "o" in flags[:-1]:
+            flags = flags[:flags.index("o")]   # `o` 뒤에 붙은 글자는 옵션 이름이다
+        inline = inline or t[0] == "-" and "c" in flags
+        i += 2 if t in ("--rcfile", "--init-file") else 1 + sum(map(flags.count, "o" if shell == "zsh" else "oO"))
+    rest = args[i + (args[i].text == "--"):] if i < len(args) else []
+    return rest[0] if inline and rest else None   # 본문은 옵션이 모두 끝난 뒤의 첫 낱말이다
 
 
 def _subst_rc(src: str, toks) -> str:
@@ -1515,7 +1532,7 @@ def pitfall_hits(cmd, cwd) -> list:
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` · 한글을 ==·!= 로 견주는 `awk` 에 `LC_ALL=C` 가 없다(F-821 · F-389) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · 같은 명령이 bash · sh · zsh 로 돌리는 heredoc · `X.sh` 본문 — F-857) · py-long-utf8 — python 이 돌리는 heredoc · 파일에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
-        subst-rc — 한 낱말 안에서 명령 치환 뒤에 온 `$?`(모든 깊이 · 같은 명령이 bash · sh · zsh 로 돌리는 본문 — F-1392).
+        subst-rc — 한 낱말 안이나 같은 명령의 앞 낱말에서 돈 명령 치환 뒤에 온 `$?`(대입만 이어진 `x=$(a) rc=$?` 는 뺀다 · 모든 깊이 · 같은 명령이 bash · sh · zsh 로 돌리는 본문 — F-1392).
         meta-dump — 시뮬레이터 도구(axe · simctl · devicectl · lldb)가 든 명령의 파이썬(`-c` · heredoc) print 가 사전을 통째로 낸다(F-942).
     ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(막을지 경고만 할지는 `pitfall_warn` 이 꼴로 정한다)."""
     if shell_tokens is None or not isinstance(cmd, str):
@@ -3740,9 +3757,12 @@ def self_test() -> int:
                              ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
             "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u", "awk -F'\\t' '$3!=\"실패\"' a.tsv", "awk '\"실패\" == $3' a"],
                             ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a", "LC_ALL=C awk '$3==\"실패\"' a", "awk '$3 ~ /^실패$/' a", "awk '$3==\"ok\"' a"]),
-            "subst-rc": (['make; echo "$(date) rc=$?"', "make; echo \"`date` $?\"", "make; echo $(date)$?", 'x=$(make; echo "$(date) $?")', "bash rc.sh"],
+            "subst-rc": (['make; echo "$(date) rc=$?"', "make; echo \"`date` $?\"", "make; echo $(date)$?", 'x=$(make; echo "$(date) $?")', "make; echo $(date) $?", 'make; echo "$(basename "$d") rc=$?"', "bash rc.sh",
+                          "bash -c 'make; echo \"$(date) $?\"'", "zsh -lc 'make; echo \"$(date) $?\"'", "bash -euo pipefail -c 'make; echo \"$(date) $?\"'",
+                          "bash -c -e 'make; echo \"$(date) $?\"'", "bash -ce -- 'make; echo \"$(date) $?\"'",
+                          "bash -oc pipefail 'make; echo \"$(date) $?\"'", "bash -oOc pipefail extglob 'make; echo \"$(date) $?\"'", "zsh -opipefail -c 'make; echo \"$(date) $?\"'"],
                          ['make; rc=$?; echo "$(date) rc=$rc"', "echo '$(date) $?'", 'make; echo "$? $(date)"', 'make; echo "$(date) \\$?"',
-                          "x=$(make) rc=$?", 'x=$(make); echo "$?"', 'echo "$(make; echo $?)"', "bash ok.sh"]),
+                          "x=$(make) rc=$?", "make; x=$(date) echo $?", "make; echo $? $(date)", 'x=$(make); echo "$?"', 'echo "$(make; echo $?)"', "bash ok.sh", "bash -c 'make; rc=$?; echo \"$(date) $rc\"'", "grep -c 'a $(b) $?' f", "sh ./plain.sh -c 'make; echo \"$(date) $?\"'", "sh -- plain.sh -c 'make; echo \"$(date) $?\"'", "zsh -oc pipefail 'make; echo \"$(date) $?\"'"]),
             "cache-root": (["export FZ_PLUGIN_ROOT=$(ls -d ~/.claude/plugins/cache/fz-orchestrator/fz/*/ | sort -V | tail -1)",
                             "PLUGIN_ROOT=$(echo /u/.claude/plugins/cache/o/fz/0.*)"],
                            ["export FZ_PLUGIN_ROOT=/Users/u/dev/fz-plugin", "ls ~/.claude/plugins/cache/", "FZ_PLUGIN_ROOT=$(/r/scripts/resolve-plugin-root.sh)",
@@ -3896,9 +3916,11 @@ def self_test() -> int:
                   "node --require fs -e 'x'", "python3 -c \"$CODE\"", "python3 -c \"import os; os.spawnv(0, 'x', [])\"",
                   'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set gpt-x high', 'python3 "$R/scripts/run_metrics.py" start',
                   'bash "$R/other/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" "$SUB"',
-                  'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" depth --options= --work-dir d')
+                  'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" depth --options= --work-dir d', 'python3 "${FZ_PLUGIN_ROOT}/scripts/tool_roles.py" --root x',
+                  'python3 "${FZ_PLUGIN_ROOT}/scripts/tool_roles.py" --notice x --self-test', 'python3 "${FZ_PLUGIN_ROOT}/scripts/tool_roles.py" --notice x "$Y"')
         reads = ('bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" get', 'bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide plan',
                  'python3 "${FZ_PLUGIN_ROOT}/scripts/autonomy_decide.py" --action mode_select --in-scope --reversible',
+                 'python3 "${FZ_PLUGIN_ROOT}/scripts/tool_roles.py" --notice \'[선택 도구] Serena 목록✗ · seq 목록✓\' gh',
                  'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" eyes --diff f', 'python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort')
         bad = [c for c in writes if bash_write(c) != (True, [])] + [c for c in reads if bash_write(c)[0]]
         case("r3-s1-inline-code-writes — 인터프리터(셸 · python · node · perl · ruby · dash)는 코드와 무관하게 대상 미상 쓰기다(쓰기 신호 표를 두지 "
