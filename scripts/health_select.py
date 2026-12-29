@@ -802,7 +802,7 @@ def plan_reuse(root, out) -> int:
             print(f"PLAN full reason=delta-not-doc ({mode} {reason})")
             return 0
         Path(out).write_text(diff + "\n", encoding="utf-8")
-        print(f"PLAN delta base={rev[:12]} paths={len(kept)} file={out}" + (f" version-only={bumped}" if bumped else ""))
+        print(f"PLAN delta base={rev[:12]} paths={len(kept)} file={out}" + (f" version-only={bumped}" if bumped else "") + f" at={kv['at']}")   # 조상 통과의 시각 — 이 트리의 기록이 이어받는다
         return 0
     print("PLAN full reason=no-record")
     return 0
@@ -997,6 +997,11 @@ def pass_cells() -> list[str]:
         rc, young = at(23), plan()
         at(25)
         check("f1101-record-keeps-earliest-run-time", rc == 0 and young.startswith("PLAN reuse ") and " age=1380m" in young and not plan().startswith("PLAN reuse "))
+        main(["--record-pass", str(repo), "--at", str(old_at := int(time.time()) - 23 * 3600)])
+        (repo / "README.md").write_text("doc 2\n")
+        g("add", "-A"); g("commit", "-qm", "c11")
+        got = plan()   # 문서만 바뀐 차이 — 출하 게이트가 조상 통과의 시각을 이어받는다
+        check("f1101-delta-says-base-run-time", got.startswith("PLAN delta ") and got.endswith(f" at={old_at}"))
         record_pass(repo, "full")
         for f in _pass_dir().iterdir():   # 기록을 25시간 전으로 — 하루 넘은 기록은 쓰지 않는다
             f.write_text(re.sub(r"at=\d+", f"at={int(time.time()) - 25 * 3600}", f.read_text()))
@@ -1010,7 +1015,7 @@ def pass_cells() -> list[str]:
     return fails
 
 
-PASS_CELLS = 13
+PASS_CELLS = 14
 GOLD, HUB, UNREL = "tests/fixtures/gpt/golden/run.sh", "tests/fixtures/g/hubread/run.sh", "tests/fixtures/g/unrelated/run.sh"
 CALLER, CITES = "tests/fixtures/g/caller/run.sh", "tests/fixtures/g/cites/run.sh"   # 바꾼 러너를 경로로 부름 · run.sh 를 낱말로만 적음
 # (이름, 경로, 기대 mode, reason 접두, 멈춤 줄이 대는 경로(None = 멈추지 않는다), 반드시 든 step, 들면 안 되는 step)

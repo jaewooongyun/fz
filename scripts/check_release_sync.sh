@@ -1559,7 +1559,8 @@ esac
 case "$HPLAN" in
   "PLAN reuse "*) rm -f "$HLOG"; echo "  ✅ health-check 재사용 — 같은 트리의 전체 통과 기록(${HPLAN#PLAN reuse })" ;;
   *) if bash scripts/health-check.sh ${HARGS[@]+"${HARGS[@]}"} >"$HLOG" 2>&1; then
-       HAT="$(sed -n 's/^REUSED-OLDEST \([0-9][0-9]*\)$/\1/p' "$HLOG")"   # 다시 쓴 러너가 있으면 그 가운데 가장 이른 실행 시각
+       # 차이만 돈 통과의 시각 = 조상 통과와 다시 쓴 러너 가운데 가장 이른 실행 시각
+       HAT="$({ printf '%s\n' "$HPLAN" | sed -n 's/^PLAN delta .* at=\([0-9][0-9]*\)$/\1/p'; sed -n 's/^REUSED-OLDEST \([0-9][0-9]*\)$/\1/p' "$HLOG"; } | sort -n | head -1)"
        rm -f "$HLOG"
        echo "  ✅ health-check exit 0"
        # 차이만 돈 통과도 기록한다 — 기록 있는 조상(전체 통과) + 차이 검사 통과 = 이 트리의 통과다

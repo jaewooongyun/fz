@@ -604,13 +604,13 @@ def self_test(case=None):
         try:
             got = []
             for name, body in [("a", '{"exit": 0, "note": "ok"}'), ("b", '{"exit": 15, "note": "격리 미적용"}'),
-                               ("c", '{"exit": 0'), ("d", "[0]")]:
+                               ("c", '{"exit": 0'), ("d", "[0]"), ("e", '{"exit": false}')]:
                 pth = os.path.join(td, name + ".audit.json")
                 with open(pth, "w", encoding="utf-8") as fh:
                     fh.write(body)
                 got.append(_launcher_ok(pth))
             got.append(_launcher_ok(os.path.join(td, "none.audit.json")))
-            return got == [True, False, False, False, False], got
+            return got == [True] + [False] * 5, got
         finally:
             shutil.rmtree(td, ignore_errors=True)
 

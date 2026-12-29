@@ -61,7 +61,7 @@ Synthesize 단계에서 실행하는 검증 게이트.
 2. 주장 유형별 기계적 검증 (Orchestrator가 Bash로 직접 실행):
 
    Existence Claim:
-     주장이 파일을 들었으면 먼저 git cat-file -e 'pr-{PR}:{파일}' — 없으면 git ls-tree -r --name-only pr-{PR} 에서 그 이름을 찾는다. 다른 자리에 있으면 그 경로로 잇고, 어디에도 없으면 지워진 파일이다: 주장 반증 → EXCLUDE
+     주장이 파일을 들었으면 먼저 git cat-file -e 'pr-{PR}:{파일}' — 없으면 git diff -M --name-status "$(cat {WORK_DIR}/base-sha.txt)" pr-{PR} 에서 그 경로의 줄을 찾는다. `R` 줄이면 개명이라 새 경로로 잇고, `D` 줄이면 지워진 파일이다: 주장 반증 → EXCLUDE. 줄이 없으면 PR 이 만진 파일이 아니라 경로를 잘못 읽은 것이라 판정하지 않는다(이름이 같은 다른 자리의 파일로 잇지 않는다)
      git --literal-pathspecs grep -nF -e '{symbol}' pr-{PR} -- '{주장이 든 파일}' (따옴표와 `--literal-pathspecs` 가 `[id].tsx` 같은 이름을 셸과 git 의 글롭에서 지킨다 · 확장자로 거르지 않는다 · 주장이 파일을 들지 않으면 `--` 뒤를 뺀다)
      → 1건+: 걸린 줄이 주장한 선언 · 사용인지 읽는다. 맞으면 주장 확인 → INCLUDE 유지. 주석 · 문서 · 이름이 같은 다른 것뿐이면 0건과 같다
      → 0건: 그 파일에 확실히 있는 낱말을 같은 명령으로 한 번 찾는다. 그것도 0건이면 명령이 틀린 것이라 판정하지 않는다. 잡히면 주장 반증 → EXCLUDE

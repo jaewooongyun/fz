@@ -706,7 +706,8 @@ def _launcher_ok(audit):
     래퍼 exit 0 · 출력 읽힘 · 후검사 통과를 모두 확인한 뒤에만 쓴다. ⛔ 읽기 실패 · 다른 값은 성공이 아니다(fail-closed)."""
     try:
         with open(audit, encoding="utf-8") as fh:
-            return json.load(fh).get("exit") == 0
+            code = json.load(fh).get("exit")
+        return type(code) is int and code == 0   # false 는 0 이 아니다
     except (OSError, ValueError, AttributeError):
         return False
 

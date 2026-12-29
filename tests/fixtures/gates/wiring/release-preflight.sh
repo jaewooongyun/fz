@@ -23,7 +23,7 @@ if "DELTA" not in os.environ:
 if "--record-pass" in sys.argv:
     open(os.environ["MARK"] + "/recorded", "w").write(" ".join(sys.argv[3:]))
 else:
-    print("PLAN delta base=x")
+    print("PLAN delta base=x file=f" + (" at=" + os.environ["BASE"] if os.environ.get("BASE") else ""))
 STUB
 printf '#!/bin/bash\ncase "$*" in *fz-release-preflight*) [ -n "${MKFAIL:-}" ] && exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$W/bin/mktemp" && chmod +x "$W/bin/mktemp" || exit 1
 n() { [ -f "$1" ] && grep -c . "$1" || echo 0; }
@@ -45,9 +45,10 @@ scenario pass 0 "" 1 1 0 "health-check exit 0"
 [ "$(cat "$W/mark/pf-logs")" = 1 ] || { echo "pass: 선검사 도는 동안 로그 파일이 없었다"; exit 1; }
 scenario fail 1 "" 1 0 1 "NOTE 출하 선검사 실패"
 scenario unrun 2 "" 1 0 1 "UNRUN 출하 선검사 exit 2"
-# 차이만 돈 통과의 시각 — 점검이 다시 쓴 러너 가운데 가장 이른 실행 시각을 냈으면 그 값으로 적는다(F-1101)
-for o in "" 123; do
-  DELTA=1 OLDEST=$o scenario "delta${o:+-reused}" 0 "" 1 1 0 "health-check 차이만"
-  [ "$(cat "$W/mark/recorded")" = "--via delta${o:+ --at $o}" ] || { echo "delta: 기록 인자 $(cat "$W/mark/recorded")"; exit 1; }
+# 차이만 돈 통과의 시각 — 조상 통과와 점검이 다시 쓴 러너 가운데 가장 이른 실행 시각으로 적는다(F-1101) · <조상>:<다시 쓴 러너>:<적을 값>
+for c in "::" ":123:123" "99:123:99" "99::99" "1000:123:123"; do
+  IFS=: read -r b o want <<< "$c"
+  DELTA=1 BASE=$b OLDEST=$o scenario "delta-$c" 0 "" 1 1 0 "health-check 차이만"
+  [ "$(cat "$W/mark/recorded")" = "--via delta${want:+ --at $want}" ] || { echo "delta-$c: 기록 인자 $(cat "$W/mark/recorded")"; exit 1; }
 done
 echo PREFLIGHT_WIRING_OK
