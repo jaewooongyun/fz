@@ -14,7 +14,7 @@ Synthesize 단계에서 실행하는 검증 게이트.
 - [Gate 4.7: Behavior-Verifiable Claim Gate](#gate-47-behavior-verifiable-claim-gate)
 - [⛔ 4.7-S: 증상 관측 지점 (F-285 — 6건 전부 철회)](#-47-s-증상-관측-지점-f-285--6건-전부-철회)
 - [Gate 4.7-A: Deleted Logic Migration Check](#gate-47-a-deleted-logic-migration-check)
-- [Gate 4.8: Reactive Error Path Gate (RxSwift/Combine)](#gate-48-reactive-error-path-gate-rxswiftcombine)
+- [Gate 4.8: Reactive Error Path Gate](#gate-48-reactive-error-path-gate)
 - [Gate 4.9: Call-site & Convention Verification](#gate-49-call-site--convention-verification)
 - [Gate 4.10: Implication Falsification (Major+ 이슈)](#gate-410-implication-falsification-major-이슈)
 - [Session-added Assets Application (Checkpoint 직전)](#session-added-assets-application-checkpoint-직전)
@@ -163,22 +163,21 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 
 **감지 조건** (하나라도 해당하면):
 - perspective: `concurrency` 또는 `sendable`
-- 설명에 `경고`, `warning`, `Sendable`, `sending`, `actor isolation`, `@MainActor` 포함
+- 설명에 `경고`, `warning` 이나 그 언어의 격리 · 공유 안전 낱말(언어 팩의 리뷰 점검 문서) 포함
 - 클레임이 "이 코드가 컴파일러 경고를 발생시킨다/않는다"
 
 **처리 절차**:
 ```
 1. INCLUDE 이슈 중 Compiler-Verifiable 이슈 식별
-2. xcrun --sdk iphonesimulator swiftc -emit-sil -o /dev/null -strict-concurrency=complete -swift-version 5 -target arm64-apple-ios{최소 버전}-simulator minimal_repro.swift 실행
+2. 언어 팩의 리뷰 점검 문서에 있는 컴파일 명령으로 minimal_repro 실행 (팩이 없으면 그 언어의 컴파일러 · 타입 검사기를 프로젝트와 같은 언어 모드로 부른다)
    - minimal_repro: git show pr-{PR}:{FILE}에서 해당 함수/클로저 추출
-   - 화면 프레임워크를 쓰지 않는 조각은 xcrun swiftc -emit-sil … 로 충분하다(--sdk · -target 만 뺀 같은 인자)
    - 주장한 진단이 나오지 않았는데 조각 자체가 컴파일되지 않는 오류(no such module · 심볼 없음 · 타입 오류)나 주장과 다른 error 가 하나라도 있으면 '경고 없음' 이 아니라 검증 불가로 둔다 — 컴파일러가 앞 단계에서 멈춰 뒤 단계의 경고를 내지 않는다 · -typecheck 는 sending 경고를 내지 않는다
    - 주장한 진단이 나왔어도 같은 모드에서 조각 자체의 오류(위와 같은 것)가 함께 있으면, 그 오류가 진단에 나온 타입 · 격리 · 호출과 무관하다는 것을 확인한 뒤에만 센다 — 확인하지 못하면 빠진 선언을 채워 다시 컴파일하거나 검증 불가로 둔다
-   - 주장한 동시성 진단이 error 로 나왔으면 아래의 경고가 나온 것으로 센다 — Swift 6 모드는 같은 진단을 error 로 내고, 격리 위반은 Swift 5 모드에서도 대개 error 다. 판정은 언어 모드마다 따로 하고, 한 모드에서 주장한 진단이 나왔으면 다른 모드의 무관한 error 로 뒤집지 않는다
+   - 주장한 동시성 진단이 error 로 나왔으면 아래의 경고가 나온 것으로 센다. 판정은 언어 모드마다 따로 하고, 한 모드에서 주장한 진단이 나왔으면 다른 모드의 무관한 error 로 뒤집지 않는다
 3. 결과 해석:
    ├─ "경고 발생한다" 주장 + 실제 경고 없음 → EXCLUDE (이슈 DROP)
    ├─ "경고 발생한다" 주장 + 실제 경고 있음 → INCLUDE 유지
-   └─ Swift 6 모드도 추가 확인: -swift-version 6
+   └─ 더 엄격한 언어 모드가 있으면 그 모드도 추가 확인
 4. synthesized-issues.json 의 그 이슈에 기록: compiler_verified: true/false + result
 ```
 
@@ -194,10 +193,10 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 > 원인: diff에 subclass init 변경이 없어 분석 대상에서 제외됨. 컴파일러도 default value 존재로 미탐지.
 
 **감지 조건** (하나라도):
-- diff 에 class init · willSet/didSet 변경
-- INCLUDE 이슈 중 "DI 변경", "init 시그니처", "optional", "willSet/didSet" 키워드
+- diff 에 class init · 속성 관찰자 변경(그 언어에서 부르는 이름은 언어 팩의 리뷰 점검 문서)
+- INCLUDE 이슈 중 "DI 변경", "init 시그니처", "optional", 속성 관찰자 키워드
 
-⛔ **하위 클래스 근거가 없다고 조용히 스킵하지 않는다.** 입력은 `evidence/caller-analysis.md` `## 구현` 의 하위 클래스 목록이다(깊은 실행은 상시 · 기본은 init·DI·초기화 경로 · class init · willSet/didSet 변경 시 — `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행). 목록이 없으면 Lead 가 `git grep` 으로 즉석 수집한다. 그래도 못 하면 이 게이트와 **관점 6(Dependency Impact) 전체**가 부분 수행이다 — 리포트에 **"관점 6·Gate 4.6.5 부분 수행 — 하위 클래스 근거 없음"**을 명시하고 confidence ceiling 70을 적용한다.
+⛔ **하위 클래스 근거가 없다고 조용히 스킵하지 않는다.** 입력은 `evidence/caller-analysis.md` `## 구현` 의 하위 클래스 목록이다(깊은 실행은 상시 · 기본은 init·DI·초기화 경로 · class init · 속성 관찰자 변경 시 — `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행). 목록이 없으면 Lead 가 `git grep` 으로 즉석 수집한다. 그래도 못 하면 이 게이트와 **관점 6(Dependency Impact) 전체**가 부분 수행이다 — 리포트에 **"관점 6·Gate 4.6.5 부분 수행 — 하위 클래스 근거 없음"**을 명시하고 confidence ceiling 70을 적용한다.
 
 **처리 절차**:
 ```
@@ -381,7 +380,7 @@ Pattern-Consistency 이슈: 패턴 불일치가 functional difference를 만드�
 
 ---
 
-## Gate 4.8: Reactive Error Path Gate (RxSwift/Combine)
+## Gate 4.8: Reactive Error Path Gate
 
 > **핵심 원칙**: "Observable/Single이 에러를 emit한다"는 에이전트가 시그니처만으로 추론할 수 없다. 에러 경로를 추적해야 한다.
 >
@@ -399,7 +398,7 @@ Pattern-Consistency 이슈: 패턴 불일치가 functional difference를 만드�
    a. 소스 함수 시그니처 — `async throws` 여부 확인
       └─ throws 없으면 Single<Void>는 error emit 불가 → EXCLUDE
    b. 내부 `try?` / `.catch` / `.catchErrorJustReturn` 등 에러 흡수 여부 검색
-   c. Kingfisher/URLSession 콜백에서 에러가 실제로 Single error로 전달되는지 확인
+   c. 이미지 · 네트워크 라이브러리 콜백에서 에러가 실제로 Single error로 전달되는지 확인
 3. 결과 해석:
    ├─ 에러 emit 불가로 확인 → EXCLUDE — synthesized-issues.json 에 disposition exclude + disposition_reason(에러 emit 불가)
    └─ 에러 emit 가능 → INCLUDE 유지, evidence_trace에 에러 경로 명시
@@ -407,8 +406,7 @@ Pattern-Consistency 이슈: 패턴 불일치가 functional difference를 만드�
 
 **Library 시맨틱 참고**:
 - `Single.create { callback in callback(.success(...)) }` 안의 async closure가 `async`(non-throws)면 error emit 불가
-- Kingfisher 8 `retrieveImage` 자체는 throws이지만, 호출부에서 `try?`로 감싸면 Single에게 에러 전달 안 됨
-- RxSwift `flatMapLatest` + `subscribe()` (onError 없음): 업스트림이 error emit 불가면 안전
+- 라이브러리별 시맨틱은 언어 팩의 리뷰 점검 문서에 있다
 
 ---
 

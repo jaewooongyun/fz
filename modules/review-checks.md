@@ -10,7 +10,7 @@
 - [검증 4-F: Anti-Pattern Enforcement](#검증-4-f-anti-pattern-enforcement-잔존-금지-패턴-검증)
 - [검증 4-G: Protocol Conformance](#검증-4-g-protocol-conformance-프로토콜-적합성-검증)
 - [검증 4-H: Source Fidelity](#검증-4-h-source-fidelity-원본-준수--리팩토링마이그레이션-시)
-- [검증 4-N: Swift Naming Compliance ⚠️ candidate](#검증-4-n-swift-naming-compliance-swiftios-프로젝트-한정--candidate-lesson-intake-decision-tree)
+- [검증 4-N: Naming Compliance ⚠️ candidate](#검증-4-n-naming-compliance--candidate-lesson-intake-decision-tree)
 - [검증 4-O: Session-added Assets Application ⚠️ candidate](#검증-4-o-session-added-assets-application-세션-중-추가-자산-적용--candidate-lesson-intake-decision-tree)
 - [검증 4-P: Post-State Consistency ⚠️ candidate](#검증-4-p-post-state-consistency-편집-지점-일관성-candidate-1-session-evidence)
 
@@ -31,18 +31,17 @@
 3. 의존 방향: 하위→상위 역방향 참조 없는지 (find_referencing_symbols)
 4. ⛔ 소비자 검증: Grep("import {모듈}") → 소비자 전수 수집
    - public API만 사용하는지, 설계 의도와 일치하는지
-   - 앱 진입점(AppDelegate/SceneDelegate/UIWindow) 연동 정상인지
+   - 앱 진입점 연동 정상인지
    - 모듈화 이전 레거시 패턴 잔존 여부
-5. ⛔ SPM Chore 검증 (새 패키지 생성 시 필수):
-   - .gitignore에 `Packages/{name}/.build` 등록 확인
-   - `Package.resolved` 커밋 여부 (외부 의존성 있으면 필수)
-   - pbxproj에 `XCLocalSwiftPackageReference` 등록 확인
+5. ⛔ 새 패키지의 딸린 일 검증 (새 패키지 생성 시 필수):
+   - 빌드 산출 폴더의 무시 목록 등록 · 의존성 잠금 파일 커밋 여부(외부 의존성 있으면 필수) · 프로젝트 파일 등록 확인
+   - 파일 이름은 언어 팩의 빌드 문서(`modules/stack-skill.md` § 언어 팩)
   6. ⛔ 타입 소속 검증 (모듈화 작업 시): 각 public type에 대해 "이 타입의 관심사 = 이 모듈의 관심사?" 도메인 특화 필드/비즈니스 로직/하드코딩 UI 문자열 포함 시 모듈 경계 위반
   7. ⛔ Symbol Coverage 검증 (양방향):
      - **제거 방향** (import 변경 작업): diff에서 `import X` → `import Y`로 변경된 파일에서 X 모듈의 심볼(typealias, utility 타입 등)이 잔존하는지 grep. 잔존 시 → "symbol_orphan" 이슈
      - **추가 방향** (신규 import 추가 작업, P1 A2 추가 — cargo-cult 방어): 새로 추가된 `import X`에 대해 X 모듈의 알려진 심볼이 파일에서 사용되는지 grep. 0건이면 → "redundant_import" 이슈 (severity: minor — false positive 가능: typealias 간접 참조 등. 사용자/GPT 최종 판정)
   8. ⛔ 형제 샘플(convention) 수집 — 4번 소비자 전수 수집과 같은 Grep 패스에서 함께 한다:
-     - diff의 각 구조 결정(DI 획득 방식·상태 보관 위치·public API 모양)에 대해 **같은 역할의 형제 심볼**을 Grep으로 수집한다. 예: `Grep("CouponUseCaseImpl(")` → 형제 Interactor N곳이 어떤 방식을 쓰는지
+     - diff의 각 구조 결정(DI 획득 방식·상태 보관 위치·public API 모양)에 대해 **같은 역할의 형제 심볼**을 Grep으로 수집한다. 예: `Grep("CouponUseCaseImpl(")` → 형제 컴포넌트 N곳이 어떤 방식을 쓰는지
      - 수집 결과는 판정의 **양방향 입력**이다:
        · 관례와 **같음**(3+ 형제 동일) → severity 하향 (교과서 기준만으로 위반 판정 금지)
        · 관례와 **다름** → *"형제 N곳이 X 형태"*를 근거로 제시. ⚠️ N의 강도 임계(N≥? → 어느 severity)는 **미정**이므로 현재는 **관찰 보고까지만** — 처방 severity는 부여하지 않는다 *[candidate: 표본 1건 — N=5. 3 표본 후 임계 결정]*
@@ -65,8 +64,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 4. 모든 금지 패턴이 0 매칭이어야 통과
 
 ⛔ 문법 규칙(예: weak unwrap 금지)은 이름 grep 0건을 통과로 읽지 않는다 — 형태로 넓히고 이름으로 좁힌다(F-004).
-   프로젝트 규칙이 weak unwrap 금지를 선언하면 `python3 "${FZ_PLUGIN_ROOT}/scripts/collect_weak_unwrap.py" <변경 Swift 파일 + weak 선언 파일>`
-   로 후보를 전수로 모은다(if · guard · while · `cond, let` · `else if cond, let` · 축약 · case let). 0건이면 출력의 형태 목록을 그대로 적는다
+   그 규칙의 후보를 모으는 도구가 언어 팩의 리뷰 점검 문서에 있으면 그것으로 전수로 모은다. 0건이면 도구가 본 형태 목록을 그대로 적는다
    — '이 형태 목록에서 0건' 이지 '위반 없음' 이 아니다.
 
 체크리스트:
@@ -85,8 +83,8 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 3. 프로토콜 요구사항인 경우:
    - 프로토콜 선언부가 diff에 포함되어 동일하게 변경되었는지 확인
    - 선언부가 diff에 없으면 → "conformance_break" (severity: Critical)
-4. Swift 디폴트 파라미터 함정:
-   - `func foo(bar: Bool = false)`는 `func foo()` 요구사항을 만족시키지 않음
+4. 디폴트 파라미터 함정:
+   - 기본값이 있는 메서드가 기본값 없는 요구사항을 만족시키지 않는 언어가 있다(언어 팩의 리뷰 점검 문서)
    - 의도적 호환이면 → 파라미터 없는 오버로드 래퍼 추가 필요
 
 체크리스트:
@@ -95,8 +93,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 - [ ] 디폴트 파라미터만으로 적합성을 유지하려는 시도가 없는가?
 ```
 
-> RIBs 아키텍처: ViewController에서 PresentableListener 프로토콜을 선언하고 Interactor가 구현.
-> 시그니처 변경 시 두 파일 모두 diff에 포함되어야 한다. Interactor만 변경 시 incremental build 성공 → clean build 실패.
+> 계약을 선언하는 파일과 구현하는 파일이 다르면 시그니처 변경 시 두 파일 모두 diff에 포함되어야 한다. 구현만 변경 시 incremental build 성공 → clean build 실패할 수 있다.
 
 ### 검증 4-H: Source Fidelity (원본 준수 — 리팩토링/마이그레이션 시)
 ```
@@ -113,11 +110,11 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 - [ ] ⛔ 원본 버그 발견 시: "원본과 동일"이 이슈 dismiss 근거가 되지 않았는가? 원본 버그 발견 → 사용자에게 보고 + 수정/후속 분리 판단 요청
 ```
 
-### 검증 4-N: Swift Naming Compliance (Swift/iOS 프로젝트 한정) — **CANDIDATE (Lesson Intake Decision Tree)**
+### 검증 4-N: Naming Compliance — **CANDIDATE (Lesson Intake Decision Tree)**
 
 > ⚠️ **Candidate 상태**: 축(a~e) evidence 1 session (OBS-06). 축(f) evidence 1 session (OBS-11, promotion-ledger L-8) — **축별 evidence 분리, 카운트 혼합 금지**. `modules/memory-guide.md` Lesson Intake Decision Tree 명시 — *evidence < 3 sessions → candidate*. 활성 강제 X. 본 검증은 *권장 self-check*이지 *Gate 차단*이 아님. 각 축 5 sessions 관측 후 활성화 결정.
-> 발동: Swift/iOS 프로젝트 + diff에 새 식별자(helper/method/type/property) 발견 시 권장. 축(f)는 주석도 대상.
-> 참조: 메모리 `Swift API Design Guidelines 교훈` — Apple Swift API Design Guidelines 5축 self-check.
+> 발동: diff에 새 식별자(helper/method/type/property) 발견 시 권장. 축(f)는 주석도 대상.
+> 참조: 메모리 `이름 규칙 교훈` — 언어별 이름 규칙과 선언을 뽑는 식은 언어 팩의 리뷰 점검 문서에 있다.
 
 ```
 절차:

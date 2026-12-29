@@ -57,7 +57,7 @@ metadata:
 
 > 상태 줄(선택 도구 상태)의 `스택 스킬` 에 적힌 스킬이 지금 찾는 코드의 언어 · 프레임워크를 다루면, 그 코드를 다루기 전에 Skill 도구로 한 번 부른다. `없음` 이면 건너뛴다(막지 않는다).
 > 워커에는 Skill 도구가 없다 — `스택 스킬은 Lead 판단용` 이다. 부른 결과는 Lead 의 판단에만 쓰고 워커에게 넘기지 않는다.
-> Swift 파일을 다루는 경우에만 `modules/stack-skill.md` § 언어 팩의 플러그인 참조 문서를 읽는다(알려진 짝 · 최소 타겟 · 역방향 감지 트리거).
+> 언어 팩이 맡는 파일을 다루는 경우에만 `modules/stack-skill.md` § 언어 팩의 플러그인 참조 문서를 읽는다(알려진 짝 · 최소 타겟 · 역방향 감지 트리거).
 
 ## 스킬 전환
 
@@ -108,7 +108,7 @@ metadata:
 
 | 모드 | 트리거 키워드 | 목적 |
 |------|-------------|------|
-| **arch** | 모듈, Component, 구조, 동작, 화면, Router, Interactor, Builder | 기능별 아키텍처 구조 전체 탐색 |
+| **arch** | 모듈, Component, 구조, 동작, 화면, Router, Builder 등 컴포넌트 이름 | 기능별 아키텍처 구조 전체 탐색 |
 | **layer** | "데이터 흐름", "레이어", API, Repository, UseCase, Workflow | 레이어 간 데이터 흐름 추적 |
 | **impact** | "영향", "변경", "참조", "누가 쓰는", "사이드이펙트" | 심볼 변경 시 영향 범위 분석 (depth 2) |
 | **pattern** | "패턴", "찾아", "검색", "안티패턴", "컨벤션" | 코드 패턴/컨벤션 프로젝트 전체 검색 |
@@ -127,13 +127,13 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 ```
 1. find_symbol({Feature}*)                 → 주요 컴포넌트 구조 확인
 2. find_referencing_symbols({Feature}*)     → 하위 컴포넌트 연결 파악
-3. get_symbols_overview({Feature}*.swift)   → 전체 심볼 개요
+3. get_symbols_overview({Feature}*.<확장자>)   → 전체 심볼 개요
 ```
 
 ### Grep/Glob 도구 호출 (Pattern)
 
 ```
-1. Glob(**/{Feature}*.swift)              → 관련 파일 디스커버리
+1. Glob(**/{Feature}*.<확장자>)              → 관련 파일 디스커버리
 2. Grep({Feature} protocol)               → 프로토콜 사용처
 3. Grep(관련 attach/detach/register 패턴)  → 연결/해제 호출 위치
 ```
@@ -166,7 +166,7 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 ```
 1. Grep(class.*{Target}.*Repository)    → Repository 구현 검색
 2. Grep(class.*{Target}.*UseCase)       → UseCase 구현 검색
-3. Grep({Target}.*Workflow|{Target}.*Interactor) → 상위 소비자 검색
+3. Grep({Target}.*Workflow|{Target}.*<화면 로직 컴포넌트 접미사>) → 상위 소비자 검색
 ```
 
 ### 출력 항목
@@ -277,8 +277,8 @@ Orchestrator가 Serena → Grep 순차 실행합니다.
 ### 파일 목록
 | # | 파일 | 역할 | 신뢰도 |
 |---|------|------|--------|
-| 1 | Feature/Router.swift | 네비게이션 | ★★★ |
-| 2 | Feature/Interactor.swift | 비즈니스 로직 | ★★★ |
+| 1 | {경로} | 네비게이션 | ★★★ |
+| 2 | {경로} | 비즈니스 로직 | ★★★ |
 
 ### 의존성/흐름 그래프
 (모드별 ASCII 다이어그램)

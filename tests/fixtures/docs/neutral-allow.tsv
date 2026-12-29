@@ -1,0 +1,21 @@
+# 코어 문서에 남겨도 되는 언어 낱말 — scripts/check_core_neutral.py 가 읽는다. 여기 없는 것은 위반이다.
+# 꼴: 파일<TAB>자리(`§ 제목` = 그 절 전체 · 아니면 그 줄에 든 글)<TAB>까닭. 덮는 줄이 없어진 행도 실패다.
+# 절차 문장은 넣지 않는다 — 일반 문장으로 고치고 언어의 꼴은 modules/domains/<언어>/ 로 옮긴다.
+modules/context-artifacts.md	§ index.md 프로토콜	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+modules/context-artifacts.md	Essential: "[plan] Step 3개	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+modules/context-artifacts.md	일회성 지식 질문	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+modules/context-artifacts.md	§ 예시 2: discover-journal.md (discover-journal 형식)	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+modules/context-artifacts.md	시뮬 · 런타임 · 실제 기기를 전제한 질문	검사기가 찾는 낱말 — scripts/check_journal_claims.py 가 저널에서 이 명령을 찾는다
+modules/cross-validation.md	LSP references 0건	잰 값 — 어느 언어에서 잰 수인지 적어야 다른 언어에 옮겨 쓰지 않는다
+modules/peer-review-gates.md	3/3 에이전트	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
+modules/peer-review-gates.md	§ Gate 4.7-A: Deleted Logic Migration Check	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
+modules/review-checks.md	OBS-06 사례: `Swift API Design	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
+skills/code-auditor/SKILL.md	§ 예시 3 — 아키텍처 레이어 위반 (import 줄 Grep)	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+skills/fz-code/SKILL.md	Bash(xcodebuild *)	권한 선언 — 도구 이름 그대로 적어야 한다. 없는 도구면 쓰이지 않을 뿐이다
+skills/fz-fix/SKILL.md	Bash(xcodebuild *)	권한 선언 — 도구 이름 그대로 적어야 한다. 없는 도구면 쓰이지 않을 뿐이다
+skills/fz-fix/SKILL.md	§ Few-shot 예시	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+skills/fz-discover/SKILL.md	§ 규칙 1: 거절할 때 즉시 대안 제시	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+skills/fz-discover/SKILL.md	§ 규칙 3: 새 제약 발견 시 기존 옵션 재평가	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+skills/fz-discover/SKILL.md	§ Few-shot 예시	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
+skills/fz-peer-review/SKILL.md	§ 2. Origin 기반 Severity 보정	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
+skills/fz-plan/SKILL.md	§ Few-shot 예시	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다

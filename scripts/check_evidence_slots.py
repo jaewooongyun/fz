@@ -61,8 +61,8 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
 
 리뷰 산출물 칸(`--review-artifact <파일>` · fz-review 완료 절이 self-review.md 를 쓴 직후 — F-1016 · F-1017 · F-1018): diff(`--diff` · 기본
   `<WORK_DIR>/review/diff.patch`)의 추가 줄을 `scripts/risk_scan.py` 의 hunk 판독으로 읽는다(자기 위치 기준 적재 — cwd 무관).
-  두 조건은 따로다. ① `.swift` 추가 줄에 View 준수(SwiftUI View · ViewModifier · UIKit 뷰 · 셀 상속) · body 토큰(`var body` · `func body(` ·
-  `some View`) · `@State` · `@Binding` 이 있으면 `검증 5` 제목 절에 울타리 밖 판정 문장이 있어야 한다 — 제목 · 콜론으로 끝나는 소개 줄 ·
+  두 조건은 따로다. ① 추가 줄에 화면 토큰(그 파일의 언어 팩이 `is_view` 로 정한다 — 뷰 타입 선언 · body · 상태 래퍼)이 있으면
+  `검증 5` 제목 절에 울타리 밖 판정 문장이 있어야 한다 — 제목 · 콜론으로 끝나는 소개 줄 ·
   빈 체크 칸(`- [ ]`) · 표 구분 줄 · 울타리 속 예시는 판정이 아니다(F-1055). 파일 이름은 보지 않는다. ② 감지 표(`plugin_refs` —
   modules/domains/*/plugin-refs.md § 자동 감지 트리거)가 맞고 `evidence/tools.md` 첫 줄의 스택 스킬이 `없음` 이 아니면 `스택 스킬 판정` 제목 절에
   `| 참조 | 항목 | hit|clear |` 행이 있어야 하고, 상태 줄에 이름이 있는 스킬(그 문서 각 절의 `**호출**`)이 맡는 참조 항목이 행에서 빠지면
@@ -121,7 +121,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from pathlib import PurePath
+from unittest import mock
 
 OK, VIOLATION, UNRUN, UNDETERMINED = 0, 1, 2, 3
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
@@ -131,6 +131,7 @@ RUN_METRICS = os.path.join(SCRIPT_DIR, "run_metrics.py")
 if SCRIPT_DIR not in sys.path:   # gpt_kinds 가 이 파일을 경로로 불러온다(spec) — 형제 모듈은 자기 위치에서 찾는다
     sys.path.insert(0, SCRIPT_DIR)
 import fz_readers  # noqa: E402 — 울타리 판독 · 비용 사유 판정의 한 곳
+import lang_packs  # noqa: E402 — 언어 전용 판정(화면 토큰 · 색인 밖)은 팩이 준다. 팩이 없으면 그 판정은 없다
 import mode_gate  # noqa: E402 — 눈의 수는 같은 함수로 다시 잰다
 import review_brief  # noqa: E402 — 브리프 결속을 세 소비자(이 정문 슬롯 · Curate 검사기 · render)가 같은 함수로 잰다(C-4)
 
@@ -155,9 +156,6 @@ SCOPE_FILES = (os.path.join("plan", "read-scope.txt"), WRITE_SCOPE)   # 계획�
 UNCOVERED_MARK = re.compile(r"^\[Serena 미덮임 (\w+(?:, \w+)*) — ([^\s\]][^\]]*)\]\s*$")   # 미덮임 표지 — 한 줄 전체(첫 줄은 상태 줄이라 걸리지 않는다)
 # 리뷰 산출물 칸(--review-artifact · F-1016 · F-1017 · F-1018) — diff 판독은 피어 리뷰와 같은 risk_scan.py(hunk 상태 · 감지 표)를 자기 위치 기준으로 싣는다
 RISK_SCAN = os.path.join(SCRIPT_DIR, "risk_scan.py")
-# 검증 5 발동(F-1017) — 파일 이름이 아니라 추가 줄의 View 준수 · body 토큰 · 검증 5 항목이 이름을 대는 상태 래퍼
-VIEW_TOKEN = re.compile(r"\b(?:struct|class|enum|extension|actor)\s+[\w.]+(?:<[^>{]*>)?\s*:[^{]*?\b\w*(?:View|ViewController|ViewModifier|Cell)\b"
-                        r"|\bvar\s+body\s*:|\bfunc\s+body\s*\(|\bsome\s+View\b|@(?:State|Binding)\b")
 VERIFY5_HEAD = re.compile(r"검증\s*5(?!\d)")
 STACK_SLOT_HEAD = re.compile(r"스택 스킬 판정")
 # 판정 문장이 아닌 줄(F-1055) — 제목 · 콜론으로 끝나는 소개 줄(`예시:`) · 빈 체크 칸 예시 · 표 구분 줄과 그 바로 위 머리 행
@@ -354,119 +352,6 @@ def scope_paths(work: str, files=SCOPE_FILES):
 
 
 INDEX_OUT_MARK = re.compile(r"^\[색인 밖 (\d+) — grep 대조\]\s*$")   # 색인 밖 표지 — 한 줄 전체(F-854)
-SPM_CALL = re.compile(r"\.(target|testTarget|executableTarget|macro|plugin)\s*\(")
-SPM_DEFAULT_DIR = {"testTarget": "Tests", "plugin": "Plugins"}   # 그 밖 = Sources
-
-
-def _skip_str(code: str, i: int) -> int:
-    """code[i] 가 `"` 일 때 문자열이 끝난 다음 자리(같은 줄 안 · 역슬래시 이스케이프)."""
-    j = i + 1
-    while j < len(code) and code[j] not in '"\n':
-        j += 2 if code[j] == "\\" else 1
-    return j + 1
-
-
-def _swift_code(text: str) -> str:
-    """주석을 뺀 Package.swift — 문자열 안의 `//` 는 남긴다. ponytail: `\"\"\"` 여러 줄 문자열은 보지 않는다(매니페스트에 드물다)."""
-    out, i = [], 0
-    while i < len(text):
-        if text[i] == '"':
-            j = _skip_str(text, i)
-            out.append(text[i:j])
-            i = j
-        elif text.startswith("//", i):
-            j = text.find("\n", i)
-            i = len(text) if j < 0 else j
-        elif text.startswith("/*", i):   # Swift 블록 주석은 중첩한다 — 첫 `*/` 에서 끊으면 바깥 주석 속 선언이 코드로 남는다
-            depth, i = 1, i + 2
-            while i < len(text) and depth:
-                two = text[i:i + 2]
-                depth += {"/*": 1, "*/": -1}.get(two, 0)
-                i += 2 if two in ("/*", "*/") else 1
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
-
-
-def _close(code: str, i: int) -> int:
-    """code[i] 가 여는 괄호(`(` · `[`)일 때 짝이 닫힌 다음 자리 — 문자열 속 괄호는 건너뛴다. 짝이 없으면 len(code)."""
-    depth = 0
-    while i < len(code):
-        c = code[i]
-        if c == '"':
-            i = _skip_str(code, i)
-            continue
-        depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(c, 0)
-        i += 1
-        if depth == 0:
-            return i
-    return len(code)
-
-
-def spm_targets(pkg: str):
-    """Package.swift → [(타깃 폴더(패키지 기준), 제한 있음)] · 읽지 못하거나 `targets: [` 배열이 없으면 None(확인 못 함으로 센다).
-    선언 = `targets: [` 배열의 **직계 원소**인 `.target(…)` 류뿐이다(F-961) — 주석 · 의존 참조 · 따로 둔 `[Target.Dependency]` 배열 속
-    `.target(name:)` 을 하나씩 빼는 대신 선언 자리를 양으로 정한다. 폴더 = `path:` 값, 없으면 기본(Sources · Tests · Plugins)/<name>.
-    `exclude:` · `sources:` 가 있으면 제한 있음 — 그 안의 파일도 색인 여부를 확인하지 못한 것으로 센다."""
-    try:
-        code = _swift_code(open(pkg, encoding="utf-8").read())
-    except (OSError, UnicodeDecodeError):
-        return None
-    out, found = [], False
-    for a in re.finditer(r"\btargets:\s*\[", code):   # 제품의 `targets: ["X"]` 도 잡히지만 문자열뿐이라 선언이 없다
-        found, end = True, _close(code, a.end() - 1)
-        if not re.match(r"\s*[,)]", code[end:]):   # `].filter {…}` · `+ […]` — 패키지가 받는 배열이 이 배열인지 모른다
-            return None
-        i = a.end()
-        while i < end - 1:
-            m = SPM_CALL.match(code, i)
-            if m:
-                close = _close(code, m.end() - 1)
-                body = code[m.end():close - 1]
-                name = re.search(r'\bname:\s*"([^"]+)"', body)
-                if name:
-                    path = re.search(r'\bpath:\s*"([^"]+)"', body)
-                    d = os.path.normpath(path.group(1)) if path else f"{SPM_DEFAULT_DIR.get(m.group(1), 'Sources')}/{name.group(1)}"
-                    out.append((d, bool(re.search(r"\b(?:exclude|sources):", body))))
-                i = close
-            elif code[i] in "([":
-                i = _close(code, i)   # 직계가 아닌 괄호 · 배열은 통째로 건너뛴다
-            elif code[i] == '"':
-                i = _skip_str(code, i)
-            else:
-                i += 1
-    return out if found else None
-
-
-def index_outside(root, paths) -> int:
-    """범위의 `.swift` 중 가장 가까운 Package.swift 의 제한 없는 타깃 폴더 안이라고 확인되지 않은 파일 수(F-854 — 언어 서버는 SwiftPM
-    타깃만 색인한다). 루트를 모르면 · 패키지를 읽지 못하면 확인 못 함으로 센다(통과로 새지 않는다)."""
-    def key(x):   # 같은 파일의 절대 · 상대 표기를 하나로 — 루트 안은 상대 · 밖은 절대. 읽기 · 쓰기 범위에 함께 있어도 한 번 센다
-        if not root:
-            return os.path.normpath(x)
-        a = os.path.abspath(os.path.join(root, x))
-        r = os.path.relpath(a, root)
-        return a if r.split(os.sep)[0] == ".." else r
-    n, cache = 0, {}
-    for p in dict.fromkeys(map(key, paths)):
-        if not p.lower().endswith(".swift"):
-            continue
-        ok = False
-        if root:
-            # 조상 폴더 목록을 한 번에 만든다 — 상대 경로는 '.'(루트) · 절대 경로는 '/' 에서 끝나 반복이 유한하다
-            for d in map(str, (PurePath(p).parent, *PurePath(p).parent.parents)):
-                pkg = os.path.join(root, d, "Package.swift")
-                if os.path.isfile(pkg):
-                    if pkg not in cache:
-                        cache[pkg] = spm_targets(pkg) or []
-                    rel = os.path.relpath(p, d)
-                    ok = any(not lim and (t == "." or (rel + "/").startswith(t + "/")) and rel != t for t, lim in cache[pkg])
-                    break
-        n += not ok
-    return n
-
-
 def lang_cover_check(work: str) -> int:
     """계획 범위의 코드 언어가 상태 기록 첫 줄의 켜진 언어 목록에 드는가 — fz-plan 이 범위 파일을 쓴 직후와 Gate 1 에 부른다.
 
@@ -504,20 +389,22 @@ def lang_cover_check(work: str) -> int:
         print(f"  ✗ {x} 파일이 범위에 있는데 켜진 언어 목록에 없다({fz_readers.first_n(ps, 3)}) — 그 언어를 켜고 첫 줄을 다시 적거나 "
               f"첫 줄은 그대로 두고 둘째 줄 이후에 `[Serena 미덮임 {x} — <사유>]` 한 줄")
     bad_index = False
-    if "swift" in state["langs"]:
+    packs = [p for p in lang_packs.packs() if p.language in state["langs"] and lang_packs.hook("index_outside", [p])]   # 색인이 언어의 일부 파일만 덮는 팩만 이 판정을 준다
+    if packs:
         try:
             root = json.load(open(os.path.join(work, "target.json"), encoding="utf-8")).get("root")
         except (OSError, ValueError, AttributeError):
             root = None
-        n = index_outside(root if isinstance(root, str) else None, paths)
+        n = sum(f(root if isinstance(root, str) else None, paths) for f in lang_packs.hook("index_outside", packs))
+        names = ", ".join(p.language for p in packs)
         marks = [int(m.group(1)) for m in map(INDEX_OUT_MARK.match, open(tools, encoding="utf-8", errors="replace").read().splitlines()) if m]
         if n or marks:
-            print(f"색인 밖 검사 — 범위의 swift 중 SwiftPM 타깃 안이라고 확인되지 않은 파일 {n}개 · 표지 {marks or '없음'}")
+            print(f"색인 밖 검사 — 범위의 {names} 파일 중 언어 서버의 색인 안이라고 확인되지 않은 파일 {n}개 · 표지 {marks or '없음'}")
         if (n and marks != [n]) or (not n and marks):
             bad_index = True
             print(f"  ✗ 언어 서버가 색인하지 않았을 수 있는 파일이 {n}개다 — 그 파일은 심볼 도구 대신 grep 으로 대조하고 첫 줄 밖에 "
                   f"`[색인 밖 {n} — grep 대조]` 한 줄을 적는다(수가 다르면 다시 센다 · F-854)" if n else
-                  "  ✗ 범위에 색인 밖 swift 파일이 없다 — 남은 `[색인 밖 …]` 표지 줄을 지운다(F-854)")
+                  f"  ✗ 범위에 색인 밖 {names} 파일이 없다 — 남은 `[색인 밖 …]` 표지 줄을 지운다(F-854)")
     return VIOLATION if left or bad_index else OK
 
 
@@ -1062,7 +949,7 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
     if refs is None:
         log("UNRUN: modules/domains/*/plugin-refs.md § 자동 감지 트리거 표를 못 읽었다")
         return UNRUN
-    views = sorted(p for p, lines in by_file.items() if p.lower().endswith(".swift") and any(VIEW_TOKEN.search(x) for x in lines))
+    views = sorted(p for p, lines in by_file.items() if any(f(x) for f in lang_packs.hook("is_view", lang_packs.of(p)) for x in lines))
     # 산출물이 인용한 예시(``` 울타리) 속 제목 · 표는 판정 칸이 아니다
     art = fz_readers.outside_fences(open(artifact, encoding="utf-8", errors="replace").read())
     bad = []
@@ -1070,7 +957,7 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
     v5 = [ln for i, ln in enumerate(body) if ln.strip() and not NOT_VERDICT.search(ln) and not TABLE_SEP.match(ln)
           and not (i + 1 < len(body) and TABLE_SEP.match(body[i + 1]))]
     if views and not v5:
-        bad.append(f"`검증 5` 절이 없거나 판정 문장이 없다 — diff 추가 줄에 View 준수 · body 토큰이 있다({fz_readers.first_n(views, 3)}) · 제목 줄 `## 검증 5 …` "
+        bad.append(f"`검증 5` 절이 없거나 판정 문장이 없다 — diff 추가 줄에 화면 토큰이 있다({fz_readers.first_n(views, 3)}) · 제목 줄 `## 검증 5 …` "
                    "아래 울타리 밖에 항목마다 판정을 적는다(소개 줄 · 빈 체크 칸 · 울타리 속 예시는 판정이 아니다 · F-1055)")
     stack = None
     if refs:
@@ -1376,6 +1263,7 @@ def self_test() -> int:
                "unused-none": lang_cover_check(lc("unused-none", tools=f"[Serena 미사용 — 비 git 작업 폴더]{tail}\n"))}
         want = {"none": UNDETERMINED, "cli": UNDETERMINED, "blank": UNDETERMINED, "unused-none": UNDETERMINED}
         case("lang-cover-no-scope", got == want, {k: v for k, v in got.items() if v != want[k]})
+        index_outside, = lang_packs.hook("index_outside")
         # 색인 밖(F-854) — swift 를 켰으면 범위(읽기 ∪ 쓰기)의 .swift 중 제한 없는 SwiftPM 타깃 안이라고 확인되지 않은 수와 표지 수가 같아야 한다.
         #   기본 폴더 · path: · testTarget 은 안 · exclude: 타깃 · 패키지 밖(앱) · 타깃 밖 폴더는 확인 못 함(3)
         repo = os.path.join(t, "ix-repo")
@@ -1697,13 +1585,17 @@ def self_test() -> int:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             got = {"missing": review_artifact_check(*d_missing), "garbage": ra("not a diff\n", ui_skill, ""), "empty": ra("", ui_skill, ""),
                    "tools-unreadable": ra(conc, ui_skill, "", tools=False), "no-artifact": review_artifact_check(rv(view, ui_skill, None)[0], "/nonexistent/x.md")}
-        fake = os.path.join(t2, "fake-root", "scripts")   # 감지 표(modules/domains/*/plugin-refs.md)가 없는 판독기 사본
-        os.makedirs(fake)
-        for f in ("risk_scan.py", "diff_anchors.py"):
-            shutil.copy(os.path.join(os.path.dirname(RISK_SCAN), f), fake)
-        got.update({"table-missing": ra(view, ui_skill, "", scanner=os.path.join(fake, "risk_scan.py")),
-                    "loader-broken": ra(view, ui_skill, "", scanner=os.path.join(t2, "absent", "risk_scan.py"))})
+        blank = os.path.join(t2, "blank-pack")   # 플러그인 참조 문서에 감지 표가 없는 팩
+        os.makedirs(blank)
+        open(os.path.join(blank, "plugin-refs.md"), "w").write("# 표가 없는 문서\n")
+        pack = lang_packs.SimpleNamespace(folder=lang_packs.Path(blank), language="swift", extensions=[".swift"], mod=None)
+        with mock.patch.object(lang_packs, "packs", lambda root=None: (pack,)):
+            got["table-missing"] = ra(view, ui_skill, "")
+        got["loader-broken"] = ra(view, ui_skill, "", scanner=os.path.join(t2, "absent", "risk_scan.py"))
         case("f1018-diff-unreadable-exit2", set(got.values()) == {UNRUN}, got)
+        with mock.patch.object(lang_packs, "packs", lambda root=None: ()):
+            got = {"view": ra(view, ui_skill, ""), "conc": ra(conc, conc_skill, ""), "no-lead": ra(view, ui_skill, "", lead=False)}
+        case("no-pack-still-runs — 언어 팩이 없으면 화면 · 스택 칸은 묻지 않고 나머지 칸은 그대로 잰다", got == {"view": OK, "conc": OK, "no-lead": VIOLATION}, got)
         got = {"deleted": ra(deleted, ui_skill, ""), "deleted-none": ra(deleted, "없음", "")}
         case("f1018-delete-only-pass", got == {"deleted": OK, "deleted-none": OK}, got)
         got = {"full": ra(view, ui_skill, v5 + slot(view)), "miss-perf": ra(view, ui_skill, v5 + slot(view, drop=("performance-patterns",))),
@@ -2035,7 +1927,7 @@ def self_test() -> int:
         p7 = [i for i, x in enumerate(rl) if x.startswith("## Phase 7")]
         close7 = next((x for x in rl[p7[0]:] if x.startswith("2. ") and "마감 검사는 명령 하나다" in x), "") if len(p7) == 1 else ""
         case("f1017-doc-trigger-wording — fz-review 검증 5 머리 아래 첫 줄이 토큰 발동(`파일 이름 아님`) · Phase 7 2번이 `stage_close.py review` 와 그 안의 `--review-artifact` 검사",
-             first5.removeprefix("[Swift] ").startswith("발동 = diff 추가 줄의") and "파일 이름 아님" in first5 and all(x in close7 for x in ('stage_close.py" review --work-dir', "--review-artifact {WORK_DIR}/review/self-review.md")), (first5[:60], close7[:60]))
+             first5.startswith("발동 = diff 추가 줄의") and "파일 이름 아님" in first5 and all(x in close7 for x in ('stage_close.py" review --work-dir', "--review-artifact {WORK_DIR}/review/self-review.md")), (first5[:60], close7[:60]))
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         me = os.path.join(SCRIPT_DIR, "check_evidence_slots.py")
 

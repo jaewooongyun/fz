@@ -106,7 +106,7 @@ swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swar
                  게시 대안 조각이 GPT 원문(병합본 source gpt 후보의 suggestion)에 없으면(Lead 가 더하거나 바꿈) by: lead 는 위반 — by: gpt · swarm 이거나
                  crossModel 이 위 결과 파일 판정과 결속돼야 한다(F-899 · challenge · reverse · abstain 이면 disposition 도 · 원문 칸이 없는 옛 병합본은 WARN). Tier 0 · Tier 1
                  none 경로는 묻지 않는다
-                 아래 둘은 Lead 가 스스로 적는 기록이라 깊이 · GPT 와 무관하게 묻는다 — by: lead(칸이 없어도 Lead 로 본다)이고 대안에 Swift 코드가 있으면
+                 아래 둘은 Lead 가 스스로 적는 기록이라 깊이 · GPT 와 무관하게 묻는다 — by: lead(칸이 없어도 Lead 로 본다)이고 대안에 코드 판정을 주는 언어 팩의 코드(지금은 Swift)가 있으면
                  typecheck{cmd, rc: 0}(타입 검사 명령과 종료 코드 · 못 돌리면 verdict unverifiable · F-1124) · 주석 · 문서 문구를 바꾸는 대안이면
                  docRule{rule, reason, stillValid: "path:line"} — 바꾸기 전 문장의 규칙과 이유를 나누고, 규칙이 아직 유효함을 보이는 head 코드 줄(F-1304) ·
                  그 문장에 규칙이 없으면 docRule{na: 사유}(WARN 으로 드러난다). 지운 주석을 되살리는 대안은 stillValid 에 외부 문서 URL 도 받고 na 는 받지 않는다(F-1253)
@@ -143,6 +143,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from check_synthesized import normalize  # noqa: E402 — 두 생산자 모양을 같은 규칙으로 읽는다(F-530)
 from check_evidence_slots import tier_file  # noqa: E402 — tier.txt 실측 형식을 한 파서로 읽는다(F-764)
+import lang_packs  # noqa: E402 — 대안이 그 언어의 코드인지는 팩의 is_code 가 판정한다
 from fz_readers import first_n  # noqa: E402 — 목록을 줄여 적을 때 뺀 수를 함께 적는다
 import review_merge  # noqa: E402 — 실행 근거 꼴(PROBE_RE) · 범위 칸(probe_gap)을 관찰 병합과 함께 쓴다(F-1090)
 import review_brief  # noqa: E402 — 브리프 결속 · 판정 한계 보존을 세 소비자(정문 슬롯 · 이 검사기 · render)가 같은 함수로 잰다(C-4 · C-7)
@@ -183,7 +184,6 @@ NUMBER_RE = re.compile(r"(?<![\w.:/@#-])(\d{2,}(?:\.\d+)?|\d\.\d+)(?:pt|px|dp|ms
 NOT_VALUE_RE = re.compile(r"```.*?```|`[^`\n]*`|[\w./+-]+\.[A-Za-z]\w*:\d+(?:-\d+)?(?:@\w+)?|\b(?:iOS|iPadOS|macOS|watchOS|tvOS|visionOS|Xcode|Swift|Android|API)\s*\d[\d.]*(?:\s*[·~,/–-]\s*\d[\d.]*)*", re.S)
 VALUE_KINDS = ("measured", "fixture", "diff")
 JUDGE_HOW = ("legacy", "head-code", "sibling", "reach")
-SWIFT_CODE_RE = re.compile(r"\b(?:let|var|func|static|guard|await|struct|class|enum|extension|protocol|init)\b|@[A-Z]\w+|\w\.\w+\s*=(?!=)|\.\w+(?:\([^()]*\))?\s*\{")   # 대입 · 꼬리 클로저도 코드다
 DOC_EDIT_RE = re.compile(r"(?:주석(?!\s*처리)|문서(?!대로|에 따라|에 맞)|docstring)[^.\n]{0,30}(?:고[치쳐친칩]|바[꾸꿔꾼꿉꿈]|수정|정정|갱신|지[우워운웁]|[빼뺀뺍]|줄[이여인입])")
 DOC_RESTORE_RE = re.compile(r"(?:주석|문서|docstring)[^.\n]{0,30}(?:복원|되살|되돌)")
 COMMENT_LINE_RE = re.compile(r"\s*(?://|/\*|\*|#(?!if|else|end|selector|available))")
@@ -882,26 +882,29 @@ def cross_bound(base: pathlib.Path, cm, tids: list) -> bool:
     return any(isinstance(c, dict) and str(c.get("target_issue_id")) == tid and str(c.get("action")) == cm["verdict"] for c in rows)
 
 
-def _swift_code(i: dict) -> bool:
-    """게시 대안에 Swift 코드가 있나 — swift 펜스 · Swift 파일 카드의 언어 표시가 없거나 suggestion · diff 인 펜스와 suggestion 백틱 중 선언 · 제어 · 대입이 든 것(이름만 적은 백틱 ·
+def _pack_code(i: dict) -> str | None:
+    """게시 대안에 든 코드의 언어 — 코드 판정(is_code)을 주는 팩만 본다. 그 언어 이름의 펜스 · 그 언어 파일 카드의 언어 표시가 없거나 suggestion · diff 인 펜스와 suggestion 백틱 중 선언 · 제어 · 대입이 든 것(이름만 적은 백틱 ·
     다른 언어 펜스는 아니다)."""
     sug = _txt(i.get("suggestion"))
     fences = [(m.group(1).lower(), m.group(2)) for m in re.finditer(r"```(\w*)(.*?)```", "\n".join([sug, _txt(i.get("comment")), *posted_parts(i)]), re.S)]
-    if any(lang == "swift" for lang, _ in fences):
-        return True
     paths = [str(x.get("path")) for x in i.get("sites") or [] if isinstance(x, dict)] + [m["path"] for m in map(EVIDENCE_RE.match, map(str, i.get("evidence") or [])) if m]
     code = [body for lang, body in fences if lang in ("", "suggestion", "diff")]
     code += [c for c in re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", " ", sug, flags=re.S)) if re.search(r"[\s=({]", c)]   # 한 낱말(`guard` · `@MainActor`)은 이름이다
-    return any(p.endswith(".swift") for p in paths) and any(SWIFT_CODE_RE.search(c) for c in code)
+    for pack in lang_packs.packs():
+        for is_code in lang_packs.hook("is_code", [pack]):
+            if any(lang == pack.language for lang, _ in fences) or any(p.endswith(tuple(pack.extensions)) for p in paths) and any(map(is_code, code)):
+                return pack.language
+    return None
 
 
 def typecheck_gap(i: dict, sv: dict) -> str | None:
-    """Lead 가 스스로 확인한 Swift 대안은 타입 검사 기록이 있어야 한다 — 이름이 실재해도 꼴이 틀리면 컴파일되지 않는다(F-1124)."""
-    if sv.get("by", "lead") != "lead" or sv.get("verdict", "ok") != "ok" or not _swift_code(i):
+    """Lead 가 스스로 확인한 코드 대안은 타입 검사 기록이 있어야 한다 — 이름이 실재해도 꼴이 틀리면 컴파일되지 않는다(F-1124)."""
+    lang = _pack_code(i) if sv.get("by", "lead") == "lead" and sv.get("verdict", "ok") == "ok" else None
+    if lang is None:
         return None
     tc = sv.get("typecheck") if isinstance(sv.get("typecheck"), dict) else {}
     if not _txt(tc.get("cmd")) or isinstance(tc.get("rc"), bool) or not isinstance(tc.get("rc"), int):
-        return "Lead 가 확인한 Swift 대안에 suggestionVerdict.typecheck{cmd, rc}(타입 검사 명령 · 종료 코드)가 없다 — 못 돌리면 verdict unverifiable 이다(F-1124)"
+        return f"Lead 가 확인한 {lang} 대안에 suggestionVerdict.typecheck{{cmd, rc}}(타입 검사 명령 · 종료 코드)가 없다 — 못 돌리면 verdict unverifiable 이다(F-1124)"
     return None if tc["rc"] == 0 else f"typecheck rc {tc['rc']} — 컴파일되지 않는 대안이다 · 대안을 고치거나 뺀다(F-1124)"
 
 

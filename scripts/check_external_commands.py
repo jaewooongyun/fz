@@ -94,11 +94,13 @@ def log(*a):
 
 
 def scan_commands(root: pathlib.Path):
-    """문서 코드블록의 첫 토큰 중 **명령일 수 있는 것**만. (집합, 스캔 파일 수)"""
+    """문서 코드블록의 첫 토큰 중 **명령일 수 있는 것**만. (집합, 스캔 파일 수) — 언어 팩의 명령은 그 언어의 도구라 선언을 묻지 않는다."""
     found, n = set(), 0
     for g in SCAN_GLOBS:
         for q in sorted(root.glob(g)):
             n += 1
+            if q.relative_to(root).as_posix().startswith("modules/domains/"):
+                continue
             for blk in CODE_BLOCK.findall(q.read_text(encoding="utf-8")):
                 for m in FIRST_TOKEN.finditer(blk):
                     tok = m.group(1)
@@ -237,6 +239,12 @@ def self_test():
         r = mk(tmp / "r", "# x\n\n```bash\nkubectl apply -f a.yaml\n```\n")
         assert check(r) == VIOLATION, "⛔ 미선언 명령을 놓쳤다"
 
+    def c_pack_command_not_asked(tmp):
+        r = mk(mk(tmp / "r", "# x\n\n```bash\ngit status\n```\n"), "# p\n\n```bash\ngradle build\n```\n", "modules/domains/zz/build.md")
+        assert check(r) == OK, "언어 팩의 명령에 선언을 요구했다 — 언어를 더할 때 코어 파일을 고치게 된다"
+        mk(r, "# p\n\n```bash\nawk '$1 == \"가\"' f\n```\n", "modules/domains/zz/build.md")
+        assert check(r) == VIOLATION, "⛔ 팩 문서의 셸 위험을 놓쳤다"
+
     def c_keyword_not_flagged(tmp):
         """⛔ 오탐 방어 — 실측 3종(`import`·`elif`·함수명)이 명령으로 잡히면 안 된다."""
         r = mk(tmp / "r", "# x\n\n```bash\nimport json\nelif true; then :; fi\n"
@@ -285,7 +293,7 @@ def self_test():
 
     def c_scan_scope(tmp):
         """하위 폴더로 옮긴 모듈과 스킬 references 도 스캔한다 — 각각 하나만 심어 본다."""
-        for i, rel in enumerate(("modules/domains/x/a.md", "skills/x/references/r.md")):
+        for i, rel in enumerate(("modules/sub/x/a.md", "skills/x/references/r.md")):
             r = mk(tmp / f"r{i}", "# x\n")
             mk(r, "# x\n\n```bash\nkubectl apply -f a.yaml\n```\n", rel)
             assert check(r) == VIOLATION, f"⛔ {rel} 의 미선언 명령을 놓쳤다"
@@ -357,6 +365,7 @@ def self_test():
                  ("clean-passes", c_clean_passes),
                  ("undeclared-detected", c_undeclared_detected),
                  ("scan-scope-module-subdir", c_scan_scope),
+                 ("pack-command-not-asked", c_pack_command_not_asked),
                  ("keyword-not-flagged", c_keyword_not_flagged),
                  ("missing-required-detected", c_missing_required_detected),
                  ("optional-missing-ok", c_optional_missing_is_not_violation),

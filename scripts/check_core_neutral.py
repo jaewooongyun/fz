@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+# lint:no-root-anchor — 볼 트리는 `--root` 로 받고 기본값은 lang_packs.ROOT(자기 위치 기준)다
+"""코어 문서가 특정 언어에 매이지 않았는지 본다 — 언어 지식은 `modules/domains/<언어>/` 에만 둔다.
+
+보는 문서  skills/**/*.md · modules/**/*.md(domains 밖) · agents/*.md · gpt-skills/*/SKILL.md
+           이력과 시험 시나리오(rationale.md · test-spec.md · promotion-ledger.md)는 절차가 아니라 보지 않는다
+찾는 것    팩마다 pack.json 의 words 와, 홀로 선 확장자(`.swift` · `*.swift`). 파일 이름 예시(`Cart.swift`)의 확장자는 세지 않는다.
+           울타리 안도 본다 — 절차가 울타리 안에 있는 문서가 많다. 다른 언어를 둘 이상 함께 든 줄은 나열로 보고 넘어간다
+           작성자 저장소에 매인 것도 본다 — `AI/…guidelines` 경로 · 고정 레이어 순서(정규식은 scripts/check_gpt_skill_portability.py)
+허용 표    tests/fixtures/docs/neutral-allow.tsv — `파일<TAB>자리<TAB>까닭`. 자리 = `§ 제목`(그 절 전체) 또는 그 줄에 든 글.
+           까닭이 없는 행과, 덮는 것이 하나도 없는 낡은 행은 실패다
+팩 등록    깨진 pack.json · README 표와 폴더의 어긋남도 실패다
+
+usage: check_core_neutral.py [--root 루트] [--list] · --self-test
+exit: 0 통과 · 1 위반 · 2 못 쟀다(볼 문서 0개 · 허용 표 없음)
+"""
+from __future__ import annotations
+
+import collections
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_gpt_skill_portability as portability  # noqa: E402
+import fz_readers  # noqa: E402
+import lang_packs  # noqa: E402
+
+ALLOW = "tests/fixtures/docs/neutral-allow.tsv"
+DOCS = ("skills/**/*.md", "modules/**/*.md", "agents/*.md", "gpt-skills/*/SKILL.md")
+OUT = {"rationale.md", "test-spec.md", "promotion-ledger.md"}
+# 나열로 보는 다른 언어 · 도구 이름 — 이 가운데 서로 다른 둘이 있으면 그 줄은 한 언어에 매이지 않았다
+OTHERS = re.compile(r"(?<![\w.])(?:Python|py|JavaScript|TypeScript|ts|tsx|Kotlin|kt|Java|Go|Rust|rs|Ruby|C\+\+|npm|yarn|cargo|gradle|pytest|jest|Android|React|Vue)(?![\w])", re.I | re.A)
+HEAD = re.compile(r"(#{1,6})[ \t]+(.+?)[ \t]*$")
+
+
+def docs(root: Path) -> list:
+    return sorted({p for g in DOCS for p in root.glob(g) if p.name not in OUT and "domains" not in p.relative_to(root).parts})
+
+
+def hits(root: Path) -> list:
+    """[(파일, 줄, 감싸는 제목들, 언어, 낱말, 글)]"""
+    res = [(p.language + " 낱말", lang_packs.word_re(p)) for p in lang_packs.packs(root)]
+    res += [("한 저장소의 지침 경로", portability.AI_PATH_RE), ("고정 레이어 순서", portability.LAYER_RE)]
+    out = []
+    for f in docs(root):
+        rel, heads = f.relative_to(root).as_posix(), []
+        lines = f.read_text(encoding="utf-8").splitlines()
+        for n, (ln, inside) in enumerate(zip(lines, fz_readers.fence_mask(lines)), 1):
+            h = None if inside else HEAD.match(ln)
+            if h:
+                heads = [x for x in heads if x[0] < len(h.group(1))] + [(len(h.group(1)), h.group(2))]
+            if len({x.lower() for x in OTHERS.findall(ln)}) >= 2:
+                continue
+            for lang, rx in res:
+                got = sorted({m.group(0) for m in rx.finditer(ln)})
+                if got:
+                    out.append((rel, n, [x[1] for x in heads], lang, ", ".join(got), ln.strip()))
+    return out
+
+
+def read_allow(root: Path) -> tuple:
+    rows, bad = [], []
+    for n, ln in enumerate((root / ALLOW).read_text(encoding="utf-8").splitlines(), 1):
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        c = ln.split("\t")
+        if len(c) != 3 or not all(x.strip() for x in c):
+            bad.append(f"{ALLOW}:{n}: 칸이 셋(파일 · 자리 · 까닭)이 아니거나 비었다")
+        else:
+            rows.append((n, *c))
+    return rows, bad
+
+
+def covers(row, hit) -> bool:
+    _n, path, where, _why = row
+    return path == hit[0] and (where[2:] in hit[2] if where.startswith("§ ") else where in hit[5])
+
+
+def registry(root: Path) -> list:
+    """팩 폴더와 README 표가 같은 것을 말하는가."""
+    good, bad = lang_packs.load(root)
+    readme = root / "modules/domains/README.md"
+    text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+    rows = {c[0]: c for c in ([x.strip() for x in ln.strip().strip("|").split("|")] for ln in text.splitlines() if ln.startswith("|"))
+            if len(c) == 3 and c[2].startswith("`modules/domains/")}
+    out = [f"{x}" for x in bad]
+    out += [f"modules/domains/README.md: {p.language} 의 행이 pack.json 과 다르거나 없다 — `| {p.language} | {p.applies_when} | `modules/domains/{p.language}/` |`"
+            for p in good if rows.get(p.language) != [p.language, p.applies_when, f"`modules/domains/{p.language}/`"]]
+    return out + [f"modules/domains/README.md: {k} 의 폴더가 없다" for k in sorted(set(rows) - {p.folder.name for p in good} - {b.split(':')[0].split('/')[-1] for b in bad})]
+
+
+def check(root: Path, show=False) -> int:
+    if not docs(root) or not (root / ALLOW).is_file():
+        print(f"UNRUN: 볼 문서가 없거나 허용 표가 없다 — {root}")
+        return 2
+    rows, bad = read_allow(root)
+    bad += registry(root)
+    found, used, left = hits(root), collections.Counter(), []
+    for h in found:
+        cover = [r for r in rows if covers(r, h)]
+        used.update(r[0] for r in cover)
+        if not cover:
+            left.append(h)
+    bad += [f"{ALLOW}:{r[0]}: 낡은 허용 행 — {r[1]} 의 `{r[2]}` 이 덮는 줄이 없다" for r in rows if not used[r[0]]]
+    for x in bad:
+        print(f"VIOLATION {x}")
+    for rel, n, heads, lang, words, text in left:
+        print(f"VIOLATION {rel}:{n}: {lang}({words}) — " + (f"[{heads[-1] if heads else '-'}] {text}" if show else text[:120]))
+    print(f"core-neutral: docs={len(docs(root))} packs={len(lang_packs.packs(root))} hits={len(found)} allowed={len(found) - len(left)} violations={len(bad) + len(left)}")
+    return 1 if bad or left else 0
+
+
+def self_test() -> int:
+    import contextlib
+    import io
+    cells = []
+    pack = {"language": "zz", "extensions": [".zig"], "applies_when": "Zig 파일을 다룰 때", "words": ["comptime", "@frame", "error union"], "script": None}
+    row = "| zz | Zig 파일을 다룰 때 | `modules/domains/zz/` |"
+    with tempfile.TemporaryDirectory() as t:
+        def one(name, skill="빌드한다\n", allow="", readme=row, data=pack, extra=None):
+            root = Path(t) / name
+            for rel, text in {"skills/a/SKILL.md": "# a\n\n## 절차\n\n" + skill, ALLOW: allow, "modules/domains/README.md": readme + "\n",
+                              "modules/domains/zz/pack.json": json.dumps(data), "modules/domains/zz/x.md": "comptime 은 여기에 적는다\n", **(extra or {})}.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                rc = check(root)
+            return rc, out.getvalue()
+
+        def case(name, want, *a, **kw):
+            rc, out = one(re.sub(r"\W", "-", name), *a, **kw)
+            cells.append((name, rc == want, (rc, out[-300:])))
+        case("언어 낱말 없음", 0)
+        case("낱말 하나", 1, "comptime 으로 푼다\n")
+        case("조사가 붙은 낱말", 1, "comptime으로 푼다\n")
+        case("더 긴 낱말의 일부는 아니다", 0, "comptimer 를 쓴다\n")
+        case("기호로 시작하는 낱말", 1, "`@frame` 을 본다\n")
+        case("두 마디 낱말", 1, "error union 을 본다\n")
+        case("홀로 선 확장자", 1, "`.zig` 파일이면 본다\n")
+        case("확장자 글롭", 1, "`*.zig` 를 찾는다\n")
+        case("파일 이름 예시", 0, "`src/Cart.zig:12` 처럼 적는다\n")
+        case("울타리 안의 절차", 1, "```\n1. comptime 을 본다\n```\n")
+        case("여러 언어 나열", 0, "Python · Kotlin · comptime 처럼 언어마다 다르다\n")
+        case("다른 언어 하나만 있으면 나열이 아니다", 1, "Python 과 달리 comptime 을 본다\n")
+        case("허용 — 줄의 글", 0, "comptime 예시\n", "skills/a/SKILL.md\tcomptime 예시\t예시\n")
+        case("허용 — 절", 0, "comptime 예시\n", "skills/a/SKILL.md\t§ 절차\t예시\n")
+        case("허용은 그 절에만", 1, "빌드\n\n## 끝\n\ncomptime\n", "skills/a/SKILL.md\t§ 절차\t예시\n")
+        case("하위 절도 덮는다", 0, "### 세부\n\ncomptime\n", "skills/a/SKILL.md\t§ 절차\t예시\n")
+        case("울타리 안의 # 줄은 제목이 아니다", 0, "```\n# 주석\n```\ncomptime\n", "skills/a/SKILL.md\t§ 절차\t예시\n")
+        case("낡은 허용 행", 1, "빌드\n", "skills/a/SKILL.md\t없는 자리\t예시\n")
+        case("까닭 없는 허용 행", 1, "comptime\n", "skills/a/SKILL.md\tcomptime\t\n")
+        case("한 저장소의 지침 경로", 1, "`AI/ai-guidelines.md` 를 읽는다\n")
+        case("고정 레이어 순서", 1, "Network → Repository 순서로 본다\n")
+        case("이력 문서는 보지 않는다", 0, extra={"skills/a/references/rationale.md": "comptime 이었다\n"})
+        case("에이전트도 본다", 1, extra={"agents/a.md": "comptime 을 본다\n"})
+        case("README 행이 없다", 1, readme="")
+        case("README 의 조건이 다르다", 1, readme=row.replace("다룰 때", "고칠 때"))
+        case("폴더 없는 행", 1, readme=row + "\n| nim | Nim | `modules/domains/nim/` |")
+        case("깨진 팩", 1, data=dict(pack, role="x"))
+        cells.append(("볼 문서가 없으면 못 쟀다", check_quiet(Path(t) / "nowhere") == 2, None))
+    bad = [(n, got) for n, good, got in cells if not good]
+    for n, got in bad:
+        print(f"FAIL {n} — {got}")
+    print(f"self-test {len(cells) - len(bad)}/{len(cells)} passed")
+    return 1 if bad else 0
+
+
+def check_quiet(root):
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return check(root)
+
+
+def main(argv) -> int:
+    if "--self-test" in argv:
+        return self_test()
+    root = Path(argv[argv.index("--root") + 1]).resolve() if "--root" in argv[:-1] else lang_packs.ROOT
+    return check(root, show="--list" in argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

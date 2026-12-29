@@ -59,19 +59,19 @@ metadata:
 
 > 상태 줄(선택 도구 상태)의 `스택 스킬` 에 적힌 스킬이 지금 고치는 코드의 언어 · 프레임워크를 다루면, 그 코드를 다루기 전에 Skill 도구로 한 번 부른다. `없음` 이면 건너뛴다(막지 않는다).
 > 다른 눈(Step 4)이 새 Claude 면 그 스킬이 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
-> Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 언어 팩의 플러그인 참조를 읽는다(알려진 짝 · 최소 타겟 · 역방향 감지 트리거).
+> 언어 팩이 맡는 파일을 다루는 경우에만 `modules/stack-skill.md` 언어 팩의 플러그인 참조를 읽는다(알려진 짝 · 최소 타겟 · 역방향 감지 트리거).
 
-### ⛔ 역방향 트리거 (absence-pattern detection — Swift 파일을 수정하는 경우에만)
+### ⛔ 역방향 트리거 (absence-pattern detection — 언어 팩이 맡는 파일을 수정하는 경우에만)
 
-> 참조: 그 문서의 '역방향 감지 트리거' 절. 동시성 키워드(`@MainActor`, `actor`, `async`)가 부재해도 다음 패턴이 감지되면 안전성 분석을 활성화한다.
+> 참조: 그 문서의 '역방향 감지 트리거' 절(언어별 꼴). 동시성 키워드가 부재해도 다음 패턴이 감지되면 안전성 분석을 활성화한다.
 
 수정 대상이 다음 3 패턴 중 하나라도 해당하면 동시성 안전성 검증 의무:
 
-1. **싱글톤 가변 상태**: `static let shared` + 가변 stored property (`var X: T`) — 동기화 메커니즘(`@MainActor` / `actor` / `NSLock` / `OSAllocatedUnfairLock` / serial queue) 부재 시 data race 위험. 수정 시 동기화 추가 또는 actor 전환 검토.
+1. **싱글톤 가변 상태**: 전역 공유 인스턴스의 가변 프로퍼티에 동기화 메커니즘 부재 — data race 위험. 수정 시 동기화 추가 또는 격리된 타입 전환 검토.
 
-2. **콜백 스레드 모호**: completion handler / `pathUpdateHandler` / delegate callback 내부에 `DispatchQueue.main` / `@MainActor` 보호 부재 — 콜백 실행 스레드 ≠ 소비자 스레드 가능성. context7로 API 콜백 스레드 확인 후 수정.
+2. **콜백 스레드 모호**: 콜백 내부에 주 스레드 보호 부재 — 콜백 실행 스레드 ≠ 소비자 스레드 가능성. API 문서로 콜백 스레드 확인 후 수정.
 
-3. **ObservableObject + @Published + @MainActor 부재**: `@Published var` 쓰기가 background 스레드에서 발생할 수 있는데 클래스/메서드에 `@MainActor` 부재 — UI 스레드 위반 런타임 경고. 수정 시 `@MainActor` 추가 또는 `await MainActor.run` 래핑.
+3. **화면에 알리는 상태의 background 쓰기**: 화면이 관찰하는 값의 쓰기가 background 스레드에서 발생할 수 있는데 주 스레드 격리 부재 — UI 스레드 위반. 수정 시 격리를 붙이거나 그 쓰기만 주 스레드로 옮긴다.
 
 수정 자체가 안티패턴 도입할 위험이 있으므로 fix 시작 전 위 3 패턴 사전 점검 의무.
 
@@ -261,7 +261,7 @@ GOOD (/fz-gpt check 위임 패턴):
 - 대규모 리팩토링 (→ /fz-plan)
 - 풀 코드 리뷰 (→ /fz-review)
 - GPT CLI 직접 호출 (→ /fz-gpt 위임)
-- **팀 공유 영역 자동 변경 (36차)**: fast fix 시에도 `.swiftlint.yml` / `.github/` / `Package.swift` / `*.xcconfig` 등 팀 영역 보호. 사용자 명시 합의 없이 자동 변경 금지
+- **팀 공유 영역 자동 변경 (36차)**: fast fix 시에도 `.github/` / 린트 설정 / 패키지 선언 / 빌드 설정 등 팀 영역 보호. 사용자 명시 합의 없이 자동 변경 금지
 
 ## 에러 대응
 

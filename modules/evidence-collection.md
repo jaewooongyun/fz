@@ -38,7 +38,7 @@ ${WORK_DIR}/evidence/
 
 ⛔ **evidence 의 기본 대상은 ref 다** — `git grep <pattern> ${HEAD_REF} -- <glob>`. **작업 트리는 PR이 아니다**: 리뷰어의 트리가 PR base 와 같을 이유가 없고, 트리에 파일 자체가 없으면 grep 은 조용히 0건을 돌려준다(0건 = "없다"가 아니라 **대상 불일치**). ⛔ **ref 이름을 하드코딩하지 않는다 — Gather 가 해석한 값을 쓴다**: `${HEAD_REF}` 는 PR 리뷰면 `skills/fz-peer-review/SKILL.md` §0.5 가 fetch 한 `pr-{PR}`, 브랜치 리뷰면 그 브랜치 자체다 — `skills/fz-peer-review/scripts/gather.sh` 는 `--target (PR번호|브랜치)` 를 받고 **브랜치 모드에는 `pr-{PR}` 이 없다**. ⛔ **head 해석값은 산출물에 기록되지 않는다** — `${WORK_DIR}/base-behavior.md` 는 **base 전용**이라 거기에 head 는 없다. head 는 **Lead 가 Gather 에 넘긴 target 그 자체**이므로 호출 시점에 이미 아는 값이다 — 산출물에서 읽는 것이 아니라 그 이름을 그대로 쓴다. `${BASE_REF}` 도 `upstream/` 고정이 아니다 — `--base` 인자·PR `baseRefName`·브랜치 폴백(`feature/*`→`develop`·`hotfix/*`→`main`)으로 정해지고, PR 경로에서 로컬에 없으면 `upstream`→`origin` 순 접두가 붙고, 해석되면 merge-base 로 대체된다. **base 해석값**은 `${WORK_DIR}/base-behavior.md` 첫머리(`대상 base: …`)에 남으니 추측하지 말고 거기서 읽는다 — **merge-base 가 병기돼 있으면 그쪽**이 diff 가 비교한 원본이다(팁을 읽으면 regression↔pre-existing 이 뒤집힌다). base 대조·관례 표본이 필요한 §a·§d·§f 는 `${BASE_REF}`, 잔존 참조·호출자를 보는 §c·§e 는 `${HEAD_REF}` 다 — 아래 블록의 `pr-${PR_NUMBER}`·`upstream/${BASE_BRANCH}` 표기는 그 **자리표시자**이지 문자 그대로 쓰는 이름이 아니다. ⛔ **`${HEAD_REF}`·`${BASE_REF}` 표기 자체도 글로 쓴 자리표시자다 — 셸 변수가 아니다**: Bash 도구는 호출 사이에 셸 상태를 유지하지 않으므로 그대로 붙여넣으면 **빈 문자열로 전개**된다. ⛔ **넣을 이름이 없으면 grep 하지 않는다(fail-closed)** — 빈 ref 는 fatal 이 아니라 **작업 트리를 grep 하고 exit 0** 을 내므로 exit code 로는 잡히지 않는다(Gather 스크립트도 빈 `HEAD_REF` 를 실재하는 상태로 다뤄 `[ -n "$HEAD_REF" ]` 가드를 세 곳에 둔다). 실제 이름으로 치환한 뒤 `git rev-parse --verify <ref>` 가 통과할 때만 돌리고, 통과 못 하면 §0.5 fetch 를 먼저 하거나 사용자 에스컬레이션(`modules/workflow-contract.md` L4) — 미해석 ref 로 얻은 0건은 증거가 아니다. 치환한 뒤에도 미fetch 이름은 `git grep` 이 fatal 로 0건을 내므로 **exit code 도 함께 본다** — 어느 쪽이든 **ref** 이고 작업 트리가 아니다.
 
-⛔ **glob 은 따옴표로 감싼다** — `git grep … -- '*.swift'` · GNU `grep -r … --include="*.swift"`. zsh 는 unquoted glob 을 셸이 먼저 확장하고, 매칭 파일이 없으면 `no matches found` 로 **명령 실행 전에 중단**한다 — 출력이 비어 "0건"으로 읽히지만 grep 은 돌지도 않았다. 함정 표 정본은 `modules/cross-validation.md` § Negative-Result Gate 다.
+⛔ **glob 은 따옴표로 감싼다** — `git grep … -- '*.<확장자>'` · GNU `grep -r … --include="*.<확장자>"`. zsh 는 unquoted glob 을 셸이 먼저 확장하고, 매칭 파일이 없으면 `no matches found` 로 **명령 실행 전에 중단**한다 — 출력이 비어 "0건"으로 읽히지만 grep 은 돌지도 않았다. 함정 표 정본은 `modules/cross-validation.md` § Negative-Result Gate 다.
 
 ```bash
 mkdir -p ${WORK_DIR}/evidence
@@ -123,7 +123,7 @@ Count == 0이면 "✅ 완전 제거", > 0이면 "⚠️ 잔존 {N}건"
 에이전트가 regression으로 판정할 가능성이 높은 변경 패턴:
 - guard/validation 제거 → base에서 동일 guard 존재 여부
 - void return (silent failure) → base에서도 동일 패턴 존재 여부
-- withCheckedContinuation + callback → base의 동일 함수 전체 코드
+- 콜백을 비동기 함수로 감싼 자리 → base의 동일 함수 전체 코드
 
 형식:
 
@@ -143,7 +143,7 @@ Orchestrator가 사전에 제공해야 한다.
 - 새로 추가된 init/factory (UseCase, Repository, ViewModel, Builder)
 - protocol 시그니처 변경
 - public/internal API 시그니처 변경
-- class init · willSet/didSet 변경 → 하위 클래스 전수(Gate 4.6.5 상속 체인 입력 · 수집 조건은 `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행)
+- class init · 속성 관찰자 변경 → 하위 클래스 전수(Gate 4.6.5 상속 체인 입력 · 수집 조건은 `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행)
 
 수집:
 0. **도구 상태** → `evidence/tools.md` 첫 줄(`scripts/check_evidence_slots.py` 가 읽는다):
@@ -156,7 +156,7 @@ Orchestrator가 사전에 제공해야 한다.
    - 신뢰하지 않은 프로젝트에서는 심볼릭 링크로 들어온 파일을 보지 않는다(v2.0.0) — 링크된 소스의 결과가 0건이면 "참조 없음" 으로 읽기 전에 신뢰 설정(`trusted_project_path_patterns`)부터 확인한다
 1. diff에서 신규/변경 init · protocol 요구사항 식별 (함수 시그니처 추출)
 2. **호출** = `find_referencing_symbols` ∪ `git grep -nF "TypeName(" pr-{PR}` → 호출자 파일:라인 · 대상이 프로퍼티면 `<prop> *=` 직접 대입도 세고 함수 호출 집합과의 차집합(대입으로만 바뀌는 자리)을 적는다(F-197)
-3. **구현** = `find_implementations` ∪ `git grep` 전수 — 프로토콜 메서드 · 오버라이드의 conformance 구현. 하위 클래스(`: Base` · override init)는 `super.init` 에 새 파라미터를 넘기는지도 적는다. `find_referencing_symbols` 는 호출 지점만 주고 구현은 주지 않는다(F-535). 해당 없으면 `해당 없음 — <사유>`
+3. **구현** = `find_implementations` ∪ `git grep` 전수 — 프로토콜 메서드 · 오버라이드의 conformance 구현. 하위 클래스(부모를 잇는 선언 · 생성자 재정의)는 부모 생성자에 새 파라미터를 넘기는지도 적는다. `find_referencing_symbols` 는 호출 지점만 주고 구현은 주지 않는다(F-535). 해당 없으면 `해당 없음 — <사유>`
 4. 각 호출자의 해당 라인 ±5줄 추출 (default param이 있으면 호출자의 default 값도 포함)
 5. 호출자가 참조하는 concrete 타입 목록 추출
 6. **주입 중복(F-786)** — PR 이 새로 주입한 의존성(Builder · Dependency 프로토콜 · init 파라미터 · 저장 프로퍼티)마다: 같은 클래스가 이미 받는 의존성 중 같은 사건을 내는 값이 있는가 — 그 의존성 프로토콜의 계약 주석(`///`)과 같은 상위 화면의 다른 자식 소비자를 본다. `## 주입 중복` 절에 `| 새 의존성 (file:line) | 이미 받는 의존성 · 같은 값 (file:line) | 근거 — 계약 주석 · 다른 소비자 (file:line) |` 로 적고, 없으면 `해당 없음 — <사유>`
@@ -179,7 +179,7 @@ PR의 핵심 패턴과 **같은 패턴의 다른 모듈** 코드를 수집한다
 대상 (diff에서 식별, 최대 3개):
 - UseCase/Repository init 패턴 (default param 유무)
 - Builder/Component DI 패턴
-- 데이터 변환 위치 (Repository vs Interactor vs DTO.toEntity())
+- 데이터 변환 위치 (Repository vs 화면 로직 vs DTO 변환 함수)
 - 에러 처리 패턴 (try? vs do-catch vs Result)
 
 수집:

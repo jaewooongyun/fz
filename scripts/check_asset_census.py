@@ -11,7 +11,8 @@
    그 수를 **분모로 함께 인쇄**한다.
 
 ⛔ **참조 판정은 경로 문자열이다** — 파일 stem 만으로 grep 하면 산문의 같은 단어가 걸린다
-   (실측: `adversarial` stem 은 32곳, 실제 경로 참조는 2곳).
+   (실측: `adversarial` stem 은 32곳, 실제 경로 참조는 2곳). 경로로 부를 수 없는 것 둘만 부르는 꼴로 센다 — 에이전트는 등록 이름
+   `fz:<이름>`, 언어 팩 문서는 `modules/stack-skill.md` 역할 표의 파일 이름 칸(팩의 파일을 경로로 가리키는 것은 #N18 이 막는다).
 
 exit code:
   0  PASS — 고아 0
@@ -25,6 +26,7 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,6 +64,16 @@ def corpus(root: pathlib.Path):
     return keep
 
 
+def called_by_name(rel: str):
+    """경로 대신 이름으로 부르는 자산 → (부르는 글의 정규식, 볼 파일 — None 이면 전부). 그 밖은 None."""
+    stem = pathlib.PurePosixPath(rel)
+    if rel.startswith("agents/"):
+        return re.compile(rf"\bfz:{re.escape(stem.stem)}(?![\w-])", re.A), None
+    if rel.startswith("modules/domains/") and rel.count("/") == 3:
+        return re.compile(rf"^\|.*\| `{re.escape(stem.name)}` \|$", re.M), "modules/stack-skill.md"
+    return None
+
+
 def census(root: pathlib.Path):
     assets = []
     for pat in POPULATION:
@@ -86,7 +98,8 @@ def census(root: pathlib.Path):
     for a in assets:
         rel = a.relative_to(root).as_posix()
         # ⛔ **경로 문자열**로 찾는다. stem 만 쓰면 산문이 걸린다.
-        if not any(rel in t for q, t in blobs if q.resolve() != a.resolve()):
+        rx, only = called_by_name(rel) or (None, None)
+        if not any(rel in t or (rx and only in (None, q.relative_to(root).as_posix()) and rx.search(t)) for q, t in blobs if q.resolve() != a.resolve()):
             orphans.append(rel)
 
     print(f"분모: 자산 {len(assets)}개 · 참조 탐색 대상 {len(files)}개 파일")
@@ -159,6 +172,19 @@ def self_test():
         r = mk(tmp / "r", {"workflows/w.js": "// w\n"}, {"skills/x/SKILL.md": "# x\n"})
         assert census(r) == VIOLATION, "⛔ 모집단에 workflows/ 가 빠졌다"
 
+    def c_agent_by_registered_name(tmp):
+        r = mk(tmp / "r", {"agents/arch.md": "# a\n"}, {"skills/x/SKILL.md": "`fz:arch` 를 띄운다\n"})
+        assert census(r) == OK, "등록 이름으로 부르는데 고아로 판정했다"
+        r = mk(tmp / "r2", {"agents/arch.md": "# a\n"}, {"skills/x/SKILL.md": "`fz:arch-lens` 를 띄운다\n"})
+        assert census(r) == VIOLATION, "⛔ 더 긴 이름을 그 에이전트로 셌다"
+
+    def c_pack_doc_by_role_table(tmp):
+        pack = {"modules/domains/zz/build.md": "# b\n", "modules/stack-skill.md": "| 빌드 | 명령 | `build.md` |\n"}
+        ref = {"skills/x/SKILL.md": "`modules/stack-skill.md`\n"}
+        assert census(mk(tmp / "r", pack, ref)) == OK, "역할 표가 부르는 팩 문서를 고아로 판정했다"
+        pack["modules/domains/zz/odd.md"] = "# o\n"
+        assert census(mk(tmp / "r2", pack, dict(ref, **{"skills/y/SKILL.md": "| 이상 | 명령 | `odd.md` |\n"}))) == VIOLATION, "⛔ 역할 표에 없는 팩 문서를 놓쳤다"
+
     def c_empty_population_unrun(tmp):
         r = tmp / "r"
         (r / "skills").mkdir(parents=True)
@@ -171,6 +197,8 @@ def self_test():
                  ("self-reference-not-counted", c_self_reference_not_counted),
                  ("release-note-not-referrer", c_release_note_not_referrer),
                  ("workflow-asset-covered", c_workflow_asset_covered),
+                 ("agent-by-registered-name", c_agent_by_registered_name),
+                 ("pack-doc-by-role-table", c_pack_doc_by_role_table),
                  ("empty-population-unrun", c_empty_population_unrun)]:
         case(n, f)
 

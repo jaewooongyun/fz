@@ -6,8 +6,7 @@
 
 1. CLAUDE.md `## Build` 섹션에 정의된 빌드 도구/명령 (최우선)
 2. CLAUDE.md 도구 매칭:
-   - XcodeBuildMCP 명시 → `mcp__XcodeBuildMCP__build_sim` 우선
-   - xcodebuild 명시 → `xcodebuild` 직접 실행
+   - 언어 팩의 빌드 문서(`modules/stack-skill.md` § 언어 팩)가 다루는 도구 명시 → 그 문서의 명령
    - npm/yarn 명시 → `npm run build` / `yarn build`
    - cargo 명시 → `cargo build`
    - gradle 명시 → `./gradlew build`
@@ -17,7 +16,7 @@
 
 1. 빌드 명령 결정 (위 우선순위)
 2. Clean Build 판단: 메서드/함수 시그니처 변경(파라미터 추가/제거/타입 변경)이 포함된 경우 → clean build 실행. 이유: incremental build 캐시가 변경되지 않은 파일의 적합성 검사를 생략할 수 있음
-   - xcodebuild: `mcp__XcodeBuildMCP__clean` 후 빌드, 또는 `xcodebuild clean build`
+   - 언어 팩의 빌드 문서가 다루는 도구: 그 문서의 clean 명령
    - npm/yarn: `rm -rf node_modules/.cache && npm run build`
    - cargo: `cargo clean && cargo build`
    - 기타: CLAUDE.md에 clean 명령이 있으면 사용
@@ -30,9 +29,9 @@
 | 에러 유형 | 증상 | 1차 대응 | 2차 대응 |
 |----------|------|---------|---------|
 | 컴파일 에러 | `cannot find type`, `undeclared` | Serena `find_symbol` → 누락 import/타입 확인 | Grep으로 해당 심볼 위치 탐색 |
-| 링크 에러 | `undefined symbol`, `duplicate symbol` | Serena `find_referencing_symbols` → 중복/누락 확인 | 빌드 설정(pbxproj) 확인 |
+| 링크 에러 | `undefined symbol`, `duplicate symbol` | Serena `find_referencing_symbols` → 중복/누락 확인 | 빌드 설정 확인 |
 | 시그니처 불일치 | `missing argument`, `extra argument` | Serena → 프로토콜 요구사항 확인 | clean build |
-| 모듈 미발견 | `no such module` | Package.swift/pbxproj 대상 등록 확인 | SPM resolve (`swift package resolve`) |
+| 모듈 미발견 | `no such module` | 패키지 선언 · 프로젝트 파일의 대상 등록 확인 | 의존성 다시 해석(명령은 언어 팩의 빌드 문서) |
 | 타입 불일치 | `cannot convert`, `type mismatch` | Read → 원본/변환 타입 비교 | Context7 → API 시그니처 확인 |
 | 접근 제어 | `inaccessible`, `internal` | access modifier 확인 → public/internal 조정 | 모듈 경계 설계 재검토 |
 

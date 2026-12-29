@@ -81,7 +81,7 @@ metadata:
 | `modules/team-facing-writing.md` | 팀원에게 가는 글(코멘트 · 답글 · PR 본문)의 어조 · 형태 — Comment Style Guide 정본 |
 | `scripts/check_comment_worthy.py` | Curate 계약(카드 필드 · E1~E8 · 커버리지) — 렌더러가 `--require-curation` 으로 부른다 |
 | `modules/evidence-collection.md` | Gather 2.6-2.8 Evidence Collection 수집 절차 상세 (a~h: old-new-pairs, producer-consumer, deletion, base-patterns, caller-analysis, convention-samples, open-observations, 목표 구조) |
-| `modules/stack-skill.md` | 언어 팩 표 — gather 의 risk.json `plugin_refs`(플러그인 참조 문서의 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값 · Swift(`.swift`) 파일 추가 행만 — 파일별)가 비지 않으면 그 참조 항목을 Read 하고 review.json `pluginRefsRead[{plugin, refs}]` 에 적는다(F-520 · Curate 검사기가 대조) |
+| `modules/stack-skill.md` | 언어 팩 표 — gather 의 risk.json `plugin_refs`(플러그인 참조 문서의 `## 자동 감지 트리거` 표 전체를 조건으로 잰 값 · 그 언어의 팩이 맡는 파일 추가 행만 — 파일별)가 비지 않으면 그 참조 항목을 Read 하고 review.json `pluginRefsRead[{plugin, refs}]` 에 적는다(F-520 · Curate 검사기가 대조) |
 | `modules/review-structural-axes.md` | 구조 판정 5축 (fz-review 공유). ⛔ Analyze 전 **Read 후** §3+§4(+§6 craft)를 `args.structuralContext`로 전달 — arch 렌즈에만 주입 |
 | `skills/arch-critic/SKILL.md` | 관점 1(Architecture Decision) + 관점 2(Extensibility) |
 | `skills/code-auditor/SKILL.md` | 관점 4(Decomposition) + 관점 5(Modern API) + 관점 6(Dependency) + 관점 7(Refactoring) |
@@ -178,7 +178,7 @@ Key Facts + **Mapping Facts** 를 Analyze 전달 전에 **수집과 다른 도�
 
 ### 4.5. ⛔ 패턴 변환 감지 (diff에 비동기/네트워크/UI 패턴 변경 포함 시)
 
-diff에 `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변환이 감지되면:
+diff에 `async/await`, `catch`, 비동기 블록 · 실행 문맥 표시 · 콜백→async 변환(언어별 토큰은 언어 팩의 코드 변환 문서)이 감지되면:
 - 대조 규칙을 찍어 읽는다(막히면 Read): `cat "${FZ_PLUGIN_ROOT}/modules/code-transform-validation.md"`
 - 변경 전 코드의 스레드/에러 특성 확인 (`git show` 또는 base branch)
 - diff의 After 코드가 원본과 동등한 동작을 보장하는지 검증
@@ -332,8 +332,8 @@ dedup 키는 `modules/peer-review-gates.md` § MergeContract § 3, 투표 산식
 | Major 이상 INCLUDE 이슈 | `Gate 4.4: Factual Claim Verification` 과 `Gate 4.10: Implication Falsification` |
 | API 이름 바꾸기 · 패턴 변환 · 타입 치환이 든 리팩토링 PR | `Gate 4.4-A: Mapping Fidelity Gate` |
 | 리포트만이면 Major 이상, `--post` 면 게시할 코멘트 전부 | `Gate 4.5: Line Verification` |
-| 컴파일러가 판정하는 주장(경고 · Sendable · 격리)이 있거나 perspective 가 concurrency · sendable 인 이슈 | `Gate 4.6: Compiler-Verifiable Claim Gate` |
-| diff 에 class init · willSet/didSet 변경이 있거나 DI · init · optional 이슈가 있음 | `Gate 4.6.5: Inheritance Chain Impact Gate` |
+| 컴파일러가 판정하는 주장(경고 · 타입 · 격리)이 있거나 perspective 가 concurrency · sendable 인 이슈 | `Gate 4.6: Compiler-Verifiable Claim Gate` |
+| diff 에 class init · 속성 관찰자 변경이 있거나 DI · init · optional 이슈가 있음 | `Gate 4.6.5: Inheritance Chain Impact Gate` |
 | guard 누락 · '기존 패턴이 새 코드에 없음' · '발생할 수 있다' 류의 주장이 있거나 perspective 가 architecture · state-management · guard 인 이슈, 그리고 minor 이상 이슈의 증상 관측(4.7-S) | `Gate 4.7: Behavior-Verifiable Claim Gate` |
 | regression 이슈 · '있던 X 가 새 코드에 없다' 류의 주장이거나 모듈화 · 리팩토링 PR | `Gate 4.7-A: Deleted Logic Migration Check` |
 | 스트림 종료 · onError · 에러 전파 주장이거나 perspective 가 rx-error-propagation · stream-lifecycle | `Gate 4.8: Reactive Error Path Gate` |

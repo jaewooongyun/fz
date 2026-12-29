@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # diff-parse: hunk-state — `added_lines_by_file` 가 `in_hunk` 를 추적한다.
+# lint:no-root-anchor — 볼 diff 와 head 폴더는 인자로 받는다. 팩은 scripts/lang_packs.py 가 자기 위치에서 찾는다
 """diff 의 위험 신호를 카테고리 단위로 판정한다 — 무엇을 더 볼지 고르는 근거.
 
 왜 스크립트인가: 판정이 결정론적이고 binary 다 (guides/skill-authoring.md §11).
@@ -25,10 +26,9 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent   # 플러그인 루트 — 언어 팩의 감지 표(modules/domains/*/plugin-refs.md)를 읽는다
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from diff_anchors import unquote_path  # noqa: E402 — 같은 폴더 · git C 스타일 인용 경로 해독(F-412)
+import lang_packs  # noqa: E402 — 언어 전용 토큰 · 판정은 팩(modules/domains/*/pack.json)이 준다. 팩이 없으면 아래 공통 갈래만으로 돈다
 
 # 카테고리별 패턴. 값은 (정규식, 설명).
 # ⛔ 토큰 경계가 필요한 것과 리터럴로 둬야 하는 것을 구분한다 —
@@ -39,37 +39,37 @@ from diff_anchors import unquote_path  # noqa: E402 — 같은 폴더 · git C �
 #     · `auth` 는 `authManager` 안에 나타나면 **정탐** → 경계를 걸면 놓친다
 #   그래서 도메인 어휘(auth·token·session…)는 substring 을, 문법 토큰(actor·async…)은
 #   경계를 쓴다. 단 substring 쪽도 흔한 오탐어는 개별 배제한다.
+# 언어 전용 갈래는 여기에 적지 않는다 — 팩의 RISK_TOKENS 가 같은 범주 이름으로 뒤에 붙는다. 공통 갈래가 없는 범주는 None 이다.
 CATEGORIES = {
     "auth": (
         # substring — 식별자 내부 등장이 신호다 (authManager · tokenProvider · sessionStore)
-        r"(?i)(?:auth|token|secret|credential|permission|keychain|crypto|certificate|privacy)"
+        r"(?i)(?:auth|token|secret|credential|permission|crypto|certificate|privacy)"
         # 경계 필요 — 짧고 일반 어휘라 substring 이면 오탐이 폭발한다
         r"|\b(?:role|admin|session)\b",
         "인증·권한·비밀",
     ),
     "payment": (
-        r"(?i)(?:payment|billing|refund|InAppPurchase|StoreKit)|\bIAP\b",
+        r"(?i)(?:payment|billing|refund)|\bIAP\b",
         "결제",
     ),
     "data": (
-        r"(?:CoreData|(?i:migration|schema|database))|\bsql\b",
+        r"(?i:migration|schema|database)|\bsql\b",
         "데이터 저장·마이그레이션",
     ),
     "public_api": (
-        r"\bpublic\s+(?:func|class|protocol|struct|enum|var|let)\b",
+        r"\bpublic\s+(?:class|struct|enum)\b",
         "공개 API 표면",
     ),
     "lifecycle": (
-        r"\b(?:deinit|removeFromSuperview|deleteAll)\b",
+        r"\bdeleteAll\b",
         "생명주기·일괄 삭제",
     ),
     "concurrency": (
-        r"(?:@MainActor|\bactor\b|\basync\b|\bawait\b|\bTask\s*\{"
-        r"|\bwithCheckedContinuation\b|\bDispatchQueue\b)",
+        r"\b(?:actor|async|await)\b",
         "동시성",
     ),
     "build_config": (
-        r"(?:\bxcconfig\b|Package\.swift|\bci_scripts\b)",
+        None,
         "빌드 설정",
     ),
 }
@@ -99,7 +99,7 @@ AXIS_CATEGORIES = {
         "분석 이벤트 — 새 분기 술어의 입력 클래스(nil · 빈 값 · 스킴)마다 나가는 로그 · 이동을 따로 본다",
     ),
     "animation": (
-        r"(?:\.animation\(|\bwithAnimation\b|\bAnimatable\b|\banimatableData\b|\bUIView\.animate\b|\bCABasicAnimation\b|\btimingFunction\b)",
+        r"\btimingFunction\b",
         "애니메이션 곡선 — 가역 전환이면 정 · 역재생 시간 프로파일을 둘 다 인쇄해 본다",
     ),
     "content_access": (
@@ -114,20 +114,12 @@ TWO_WAY_AXES = frozenset({"content_access"})
 
 # 실행 필요 축 (F-258) — 렌즈가 읽기만으로 판정할 수 없는 축. 있으면 Lead 가 격리 프로브를 돌리거나 GPT 에 명시 질문으로 넘긴다.
 #   ⛔ 위험이 아니다 — risk 에 넣지 않는다. 추가 행 순증 토큰만 센다(개명 · 이동 짝은 지운다).
-RUNTIME_AXES = {
-    "on_change": re.compile(r"\.onChange\s*\(|\.onReceive\s*\(|\.task\s*\(\s*id:"),
-    "state_capture": re.compile(r"@State\b|@Binding\b"),
-    "gesture": re.compile(r"\bGesture\b|\w+Gesture\b|\.gesture\s*\(|GestureRecognizer\b"),
-    "state_transition": re.compile(r"\.transition\s*\(|matchedGeometryEffect|\.sheet\s*\(|\.fullScreenCover\s*\(|navigationDestination"),
-}
+#   축과 정규식은 팩의 RUNTIME_AXES 가 준다 — 화면 갱신 · 상태 캡처 · 제스처 · 전환의 표기는 프레임워크마다 다르다.
+RUNTIME_AXES = {k: rx for axes in lang_packs.hook("RUNTIME_AXES") for k, rx in axes.items()}
 
 # 형제 관례 대조 (F-516) — `--head DIR` 를 줄 때만. 바뀐 클로저 · 분기마다 같은 파일의 같은 역할 형제(같은 콜백 이름)가
 #   **모두** 가진 guard 조건 중 이번 것에 없는 것을 원재료로 낸다. 판정은 렌즈 · Lead(Gate 4.9 [관례 이탈]).
-#   형제 2곳 이상일 때만 · 고차 함수(map · filter …)는 역할이 아니라 뺀다.
-ROLE_RE = re.compile(r"(?:\.(\w+)\s*(?:\([^)]*\))?\s*\{|\b(\w+)\s*=\s*\{|\b(\w+)\s*:\s*\{)")
-GUARD_RE = re.compile(r"\bguard\s+(.*?)\s+else\b")
-NOT_ROLES = frozenset("map filter compactMap flatMap forEach reduce sorted sort first contains allSatisfy sink receive "
-                      "then catch async sync main if else switch case default do".split())
+#   형제 2곳 이상일 때만. 역할 블록과 guard 조건을 읽는 일은 팩의 guard_roles 가 한다.
 SIBLING_MIN = 2
 # 술어 관례 (F-516 오라클 ②) — 같은 주어(마지막 식별자 — `url.scheme?.lowercased()` → scheme)를 문자열 리터럴과 견주는 판정식마다 줄 단위
 #   리터럴 집합을 `--head` 아래 **바뀌지 않은** 줄에서 센다. 이번 판정식의 집합이 형제 관례 집합(2곳 이상 · 이번 형보다 많다)의
@@ -137,21 +129,6 @@ SIBLING_MIN = 2
 _PRED_SUBJ = r"([A-Za-z_][\w?!]*(?:\(\))?(?:\.[A-Za-z_][\w?!]*(?:\(\))?)*)"
 PRED_EQ = re.compile(_PRED_SUBJ + r'\s*===?\s*"([^"\\\n]*)"|"([^"\\\n]*)"\s*===?\s*' + _PRED_SUBJ)
 PRED_IN = re.compile(r'\[\s*("[^"\\\n]*"(?:\s*,\s*"[^"\\\n]*")*)\s*\]\s*\.contains\(\s*' + _PRED_SUBJ)
-
-# 역방향 신호 — 키워드가 없어도 위험한 것.
-# 공유 가변 상태는 `actor`·`@MainActor` 없이도 data race 를 만든다.
-# ⛔ 한 줄로 판정할 수 없다: 싱글톤 선언과 가변 프로퍼티가 같은 파일에 있어야 한다.
-SINGLETON = re.compile(r"\bstatic\s+(?:let|var)\s+shared\b")
-# 저장 프로퍼티만 — 메서드 로컬 `var` 를 배제한다.
-#   · 타입 본문 깊이(들여쓰기 1~4칸)를 요구해 함수 내부(8칸+)를 거른다
-#   · `private(set)` 같은 괄호 modifier 를 허용한다
-# ⛔ 한계: 들여쓰기는 근사다. 한 줄에 몰아쓴 코드나 비표준 포매팅은 놓친다 —
-#    정확히 하려면 파싱이 필요하고, 이 스크립트의 목적(위험 신호)에는 과하다.
-MUTABLE = re.compile(
-    r"^[ \t]{1,4}(?:(?:private|internal|public|fileprivate|open)(?:\(set\))?[ \t]+)*"
-    r"(?:static[ \t]+|class[ \t]+)?var[ \t]+\w"
-)
-
 
 # 위험 판정에서 제외할 파일 — 문서 변경은 런타임 위험이 아니다.
 #   README 에 "auth token" 이라 쓴 것을 위험으로 세면 안 된다.
@@ -179,11 +156,6 @@ TEST_PATH = re.compile(
     r"(?:^|/)(?:[^/]*Tests?|tests?|__tests__|specs?)/"                     # 테스트 폴더 — Tests/ · FooTests/ · test/ · __tests__/ · spec/
     r"|(?:Tests?|Spec)\.(?:swift|kt|java|m|mm)$|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$")
 TEST_NAME = re.compile(r"(?:Tests?|Spec)\.(?:swift|kt|java|m|mm)$|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$")
-XCTEST_CLASS = re.compile(r"\b(?:class|struct)\s+(\w+)\s*:\s*(?:XCTest\.)?XCTestCase\b")
-# Swift Testing 스위트 — `@Suite` 가 붙은 선언(특성 줄이 끼어도) · 이름이 `…Tests` 인 선언. 한 파일에 스위트가 여럿이라 파일 이름 줄기로 대신하지 못한다(F-1080)
-SWIFT_SUITE = re.compile(r"@Suite\b(?:\"[^\"\n]*\"|(?!\b(?:struct|class|actor|enum)[ \t]+\w)[^\n\"])*(?:\n[ \t]*@(?:\"[^\"\n]*\"|(?!\b(?:struct|class|actor|enum)[ \t]+\w)[^\n\"])*)*\s*(?:[a-z@][\w()]*[ \t]+)*?(?:struct|class|actor|enum)[ \t]+(\w+)"
-                         r"|^[^\n/\"]*?\b(?:struct|class|actor|enum)[ \t]+(\w+Tests)\b", re.M)
-
 
 LOW_CONFIDENCE = {
     # ⛔ 카테고리에 속하지만 **단독으로는 그 카테고리를 성립시키지 못하는** 토큰.
@@ -197,8 +169,15 @@ LOW_CONFIDENCE = {
 
 # 저신뢰 토큰과 동반해야 그 카테고리를 성립시키는 고신뢰 토큰 (카테고리 패턴의 substring 갈래)
 HIGH_CONFIDENCE = {
-    "auth": re.compile(r"(?i)auth|token|secret|credential|permission|keychain|crypto|certificate|privacy"),
+    "auth": re.compile("|".join([r"(?i)auth|token|secret|credential|permission|crypto|certificate|privacy", *(t["auth"] for t in lang_packs.hook("RISK_TOKENS") if "auth" in t)])),
 }
+
+
+def with_packs(table, attr):
+    """범주 표에 팩의 같은 이름 갈래를 붙인다 — 패턴이 하나도 없는 범주는 뺀다."""
+    more = lang_packs.hook(attr)
+    joined = {k: ("|".join(p for p in (pat, *(m.get(k) for m in more)) if p), label) for k, (pat, label) in table.items()}
+    return {k: v for k, v in joined.items() if v[0]}
 
 
 def _tally(matches):
@@ -298,10 +277,10 @@ def scan(diff_text):
     #    동시성 표면을 줄이는 변경이 실제로 더 안전하다는 판단이다.
     hits = {}
     axis = {}
-    for k, (p, lab) in AXIS_CATEGORIES.items():
+    for k, (p, lab) in with_packs(AXIS_CATEGORIES, "AXIS_TOKENS").items():
         extra = os.environ.get(AXIS_ENV[k], "").strip() if k in AXIS_ENV else ""
         axis[k] = ((p + "|(?i:%s)" % extra) if extra else p, lab)
-    for name, (pattern, label) in list(CATEGORIES.items()) + list(axis.items()):
+    for name, (pattern, label) in list(with_packs(CATEGORIES, "RISK_TOKENS").items()) + list(axis.items()):
         two_way = name in TWO_WAY_AXES
         added_tokens = _tally(re.findall(pattern, blob))
         removed_tokens = _tally(re.findall(pattern, removed_blob)) if added_tokens or two_way else {}
@@ -341,13 +320,12 @@ def scan(diff_text):
             hit["axis_only"] = True
         hits[name] = hit
 
-    # 역방향: 싱글톤 선언과 가변 프로퍼티가 같은 파일에 있으면 동시성 위험
+    # 역방향 신호: 공유 가변 상태는 동시성 낱말 없이도 data race 를 만든다. 한 줄로 판정할 수 없어 파일의 추가 줄을 통째로 팩에 묻는다
+    shared = lang_packs.hook("shared_mutable")
     for path, lines in by_file.items():
-        gone_lines = removed_by_file.get(path, [])
-        if (any(SINGLETON.search(ln) for ln in gone_lines)
-                and any(MUTABLE.match(ln) for ln in gone_lines)):
+        if any(f(removed_by_file.get(path, [])) for f in shared):
             continue          # 삭제 쪽에도 같은 조합이 있었다 — 개명·이동
-        if any(SINGLETON.search(ln) for ln in lines) and any(MUTABLE.match(ln) for ln in lines):
+        if any(f(lines) for f in shared):
             entry = hits.setdefault("concurrency", {"label": "동시성", "samples": []})
             entry.setdefault("samples", []).append("reverse:shared+var")
             entry["reverse_signal"] = path
@@ -404,20 +382,24 @@ def doc_contract_deleted(diff_text):
     return out
 
 
+def pack_doc(pack):
+    """팩의 플러그인 참조 문서(plugin-refs.md) 줄 목록 — 그 문서를 두지 않은 팩이면 None."""
+    p = pack.folder / "plugin-refs.md"
+    return p.read_text(encoding="utf-8").splitlines() if p.is_file() else None
+
+
 def pack_docs() -> list:
-    """언어 팩마다 하나인 플러그인 참조 문서(modules/domains/*/plugin-refs.md)의 줄 목록들."""
-    return [p.read_text(encoding="utf-8").splitlines() for p in sorted(ROOT.glob("modules/domains/*/plugin-refs.md"))]
+    """플러그인 참조 문서를 둔 팩들의 줄 목록."""
+    return [d for d in map(pack_doc, lang_packs.packs()) if d is not None]
 
 
-def plugin_table():
-    """플러그인 참조 문서들의 `## 자동 감지 트리거` 표 — [(토큰들, 플러그인, 참조 항목들)]. 표가 단일 출처다(F-520 — 조건을 세 토큰만 박아 뒀다)."""
-    docs = pack_docs()
-    if not docs:
-        return None
-    rows, on = [], False
-    for line in (x for doc in docs for x in ["## ", *doc]):   # 문서마다 절을 새로 시작한다
+def plugin_table(doc):
+    """플러그인 참조 문서의 `## 자동 감지 트리거` 표 — [(토큰들, 플러그인, 참조 항목들)] · 그 절이 없으면 None. 표가 단일 출처다(F-520 — 조건을 세 토큰만 박아 뒀다)."""
+    rows, on, seen = [], False, False
+    for line in doc:
         if line.startswith("## "):
             on = line.strip() == "## 자동 감지 트리거"
+            seen = seen or on
             continue
         if not (on and line.startswith("|") and "`" in line):
             continue
@@ -427,30 +409,28 @@ def plugin_table():
         toks = [re.sub(r'"[^"]*"\)?$', "", t).rstrip(")") or t for t in re.findall(r"`([^`]+)`", cells[0])]
         refs = [r.strip() for r in re.split(r"\s*\(", cells[2])[0].split(",") if r.strip()]
         rows.append((toks, cells[1], refs))
-    return rows
+    return rows if seen else None
 
 
 def plugin_refs(by_file):
-    """Swift(`.swift`) 파일 추가 행에 표의 토큰이 있으면 그 행의 플러그인 · 참조 항목 — {플러그인: [참조 항목]}. Swift 파일이 없으면 표를 읽지 않고 {} · 있는데 표가 없으면 None.
+    """파일마다 그 언어의 팩 표를 대어 맞은 행의 플러그인 · 참조 항목 — {플러그인: [참조 항목]}. 맡는 팩이 없거나 팩에 그 문서가 없으면 {} · 문서에 표가 없으면 None.
 
-    ⛔ 파일별로 잰다 — 표는 Swift 플러그인 표다. 모든 파일의 추가 행을 blob 하나로 합치면 .ts · .py 의 async/await 도
-       Swift Concurrency 참조를 Read 하라는 의무(pluginRefsRead)가 된다. 혼합 diff 는 파일마다 가르고 결과는 합집합이다.
+    ⛔ 파일별로 잰다 — 표는 그 언어의 플러그인 표다. 모든 파일의 추가 행을 blob 하나로 합치면 다른 언어의 async/await 도
+       그 참조를 Read 하라는 의무(pluginRefsRead)가 된다. 혼합 diff 는 파일마다 가르고 결과는 합집합이다.
        일반 동시성 범주(CATEGORIES)와 runtime_axes 는 언어와 무관하게 blob 으로 그대로 잰다.
     """
-    # ponytail: 팩이 Swift 하나라 확장자를 여기 적는다 — 둘째 팩이 오면 확장자를 그 팩의 문서에 적고 행마다 대조한다
-    if not any(path.lower().endswith(".swift") for path in by_file):
-        return {}
-    rows = plugin_table()
-    if rows is None:
-        return None
-    out = {}
+    out, tables = {}, {}
     for path, lines in by_file.items():
-        if not path.lower().endswith(".swift"):
-            continue
-        text = "\n".join(lines)
-        for toks, plugin, refs in rows:
-            if any(t and t in text for t in toks):
-                out.setdefault(plugin, set()).update(refs)
+        for pack in lang_packs.of(path or ""):
+            if pack.language not in tables:
+                doc = pack_doc(pack)
+                tables[pack.language] = [] if doc is None else plugin_table(doc)
+            if tables[pack.language] is None:
+                return None
+            text = "\n".join(lines)
+            for toks, plugin, refs in tables[pack.language]:
+                if any(t and t in text for t in toks):
+                    out.setdefault(plugin, set()).update(refs)
     return {k: sorted(v) for k, v in sorted(out.items())}
 
 
@@ -475,14 +455,6 @@ def added_new_lines(diff_text):
     return out
 
 
-SELF_UNWRAP = re.compile(r"(?:let|var)\s+(\w+)(?:\s*=\s*\1)?")   # 조건 없는 자기 이름 풀기 — 형제 인자 타입의 성질이지 정책이 아니다(F-790)
-
-
-def guard_atoms(cond):
-    parts = [" ".join(x.split()) for x in re.split(r",|&&", cond)]
-    return [x for x in parts if x and not SELF_UNWRAP.fullmatch(x)]
-
-
 def convention_deviations(diff_text, head_root):
     """F-516 — 바뀐 역할 블록의 guard 조건이 형제(같은 파일 · 같은 역할 이름 · 2곳 이상)가 모두 가진 조건을 빠뜨렸으면 그 차."""
     out = []
@@ -491,19 +463,7 @@ def convention_deviations(diff_text, head_root):
         if path.lower().endswith(DOC_SUFFIXES) or not f.is_file():
             continue
         lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
-        occ = []
-        for i, ln in enumerate(lines):
-            m = ROLE_RE.search(ln)
-            role = next((g for g in m.groups() if g), None) if m else None
-            if not role or role in NOT_ROLES:
-                continue
-            atoms, gline = None, None
-            for j in range(i, min(i + 6, len(lines))):
-                g = GUARD_RE.search(lines[j])
-                if g:
-                    atoms, gline = guard_atoms(g.group(1)), j + 1
-                    break
-            occ.append((role, i + 1, atoms, (i + 1) in added or (gline in added if gline else False)))
+        occ = [(role, ln, atoms, ln in added or gline in added) for roles in lang_packs.hook("guard_roles", lang_packs.of(path)) for role, ln, atoms, gline in roles(lines)]
         for role, ln, atoms, changed in occ:
             sib = [a for r, l2, a, _c in occ if r == role and l2 != ln and a is not None]
             if not changed or len(sib) < SIBLING_MIN:
@@ -615,10 +575,12 @@ def pr_tests(by_file, hunks):
     """추가 행이 있는 테스트 파일 — [{path, suites, existing?}]. suites = 추가 줄이 선언한 스위트 · existing = 같은 hunk 의 문맥 · 머리에 있던 선언
     (있을 때만). 더한 선언이 없으면 suites 가 그 기존 선언이고, 선언이 하나도 안 보이면 파일 이름이 테스트 꼴일 때 그 줄기(XCTest 관례상
     클래스 이름 · pytest 모듈 이름), 그도 아니면 빈 목록(테스트 폴더의 보조 파일)."""
-    def names(text):
-        return set(XCTEST_CLASS.findall(text)) | {a or b for a, b in SWIFT_SUITE.findall(text)}
     out = []
     for path in sorted(p for p, lines in by_file.items() if p and lines and TEST_PATH.search(p)):
+        suites = lang_packs.hook("test_suites", lang_packs.of(path))
+
+        def names(text):
+            return set().union(*(f(text) for f in suites))
         mine = [h for h in hunks if h["path"] == path]
         added = set().union(*(names("\n".join(h["added"])) for h in mine))
         gone = set().union(*(names("\n".join(h["removed"])) for h in mine))   # 지운(이름을 바꾼) 스위트는 돌릴 것이 없다

@@ -10,6 +10,7 @@
 - [알려진 짝](#알려진-짝)
 - [스킬별 Swift 기준](#스킬별-swift-기준)
 - [iOS/Swift (Swift, SwiftUI, RIBs 프로젝트)](#iosswift-swift-swiftui-ribs-프로젝트)
+- [기술 주장의 필수 근거](#기술-주장의-필수-근거)
 - [자동 감지 트리거](#자동-감지-트리거)
 - [역방향 감지 트리거 (부재 패턴)](#역방향-감지-트리거-부재-패턴)
 - [SwiftUI Expert](#swiftui-expert)
@@ -39,12 +40,38 @@
 Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절은 `modules/stack-skill.md` 를 가리키는 한 줄만 둔다.
 
 - **fz-plan** — Swift Concurrency(계획 시) 섹션. **iOS 16 minimum target 제약**: CLAUDE.md `## Plugins` 참조. 계획에 iOS 17+ API (`@Observable`, `@Bindable`, onChange new signature) 사용 명시 시 `#available` 가드 step 포함 의무. **availability 사전 결정**: SwiftUI State 설계 (iOS 16: `ObservableObject + @StateObject` / iOS 17+: `@Observable + @State`) → plan에 `#available` 분기 명시
-- **fz-code · fz-fix** — SwiftUI Expert(구현 · 수정 시) + Swift Concurrency(구현 · 수정 시) 섹션. SwiftUI View 작업 시 `swiftui-expert` 플러그인 패턴 참조. **최소 타겟 제약**: CLAUDE.md `## Plugins` 참조. 최소 타겟 이상 API 사용 시 availability 가드 필수. 자동 감지: 코드에 SwiftUI/Concurrency 패턴 발견 시 플러그인 적극 참조(트리거 목록: 아래 자동 감지 트리거). **역방향 트리거**: 아래 역방향 감지 트리거 — `@MainActor`/`actor` 등이 없어도 싱글톤+가변상태 감지 시 안전성 분석 활성화(fz-fix 는 수정 전 3 패턴 점검을 스킬 본문의 역방향 트리거 절에 둔다)
+- **fz-code · fz-fix** — SwiftUI Expert(구현 · 수정 시) + Swift Concurrency(구현 · 수정 시) 섹션. SwiftUI View 작업 시 `swiftui-expert` 플러그인 패턴 참조. **최소 타겟 제약**: CLAUDE.md `## Plugins` 참조. 최소 타겟 이상 API 사용 시 availability 가드 필수. 자동 감지: 코드에 SwiftUI/Concurrency 패턴 발견 시 플러그인 적극 참조(트리거 목록: 아래 자동 감지 트리거). **역방향 트리거**: 아래 역방향 감지 트리거 — `@MainActor`/`actor` 등이 없어도 싱글톤+가변상태 감지 시 안전성 분석 활성화(fz-fix 가 수정 전에 대는 3 패턴의 Swift 꼴은 아래 § 수정 전 3 패턴)
 - **fz-review** — SwiftUI Expert + Swift Concurrency (리뷰 시) 섹션. diff에 `@MainActor|actor|async|@Observable` 감지 시 해당 플러그인 참조. **역방향 트리거**: 동시성 키워드 없어도 `static let shared` + `var` 등 감지 시 Concurrency Safety 적용. **iOS 16 minimum target 검증**: diff에 iOS 17+ API (`@Observable`, `@Bindable`, onChange new signature) 사용 시 `#available` 가드 존재 여부 검증 의무
 - **fz-discover** — SwiftUI Expert(상태 관리 결정 시) + Swift Concurrency(동시성 관련 제약 시)
 - **fz-search** — SwiftUI Expert 섹션 (탐색 시 View 구조/패턴 판단 기준)
 
 ## iOS/Swift (Swift, SwiftUI, RIBs 프로젝트)
+
+## 기술 주장의 필수 근거
+
+`modules/uncertainty-verification.md` § 언어별 추가 근거가 이 표를 댄다.
+
+다음 7개 주장 유형은 도메인 specific Mandatory Sources를 의무화한다. `[verified: ...]` 태그가 명시 sources 중 하나라도 인용하지 않으면 Default-Deny 적용 (해당 주장은 unverified로 간주, 구현/리뷰 차단).
+
+| Swift/iOS 주장 유형 | Required Tier | Mandatory Sources |
+|---|:---:|---|
+| **API 시그니처** (signature, parameters, return type) | Heavy | Context7 `query-docs` OR Read 실 코드 OR Apple 공식 문서 |
+| **콜백 실행 스레드** ("이 콜백은 main에서 호출됨") | Heavy | Context7 `query-docs` OR `modules/stack-skill.md` 언어 팩의 역방향 트리거 OR 빌드 + 런타임 측정 |
+| **availability** ("이 API는 iOS 16에서 사용 가능") | Heavy | Apple 공식 문서 (`@available` 헤더 인용) OR Xcode 빌드 결과 |
+| **`@MainActor` / actor isolation 동작** | Heavy | swift-concurrency 플러그인 OR Apple Concurrency 가이드 |
+| **Sendable conformance 안전성** | Heavy | Swift 컴파일러 경고/에러 OR 컴파일러 진단 (strict concurrency check) |
+| **SwiftUI re-render 동작** | Light | swiftui-expert 플러그인 OR Apple SwiftUI 가이드 |
+| **RIBs 역할 위반** (Router/Interactor 책임) | Light | CLAUDE.md `## Architecture` |
+
+**Heavy** 는 `[verified: Context7]` 태그도 받는다.
+
+### 발동 예시
+
+- "이 콜백은 main에서 호출됩니다" → Heavy. Context7 query-docs로 SDK 문서 확인 + 역방향 트리거 매칭 의무. 둘 다 부재면 `[미검증: 콜백 스레드 미확인]` 태그 후 default `@MainActor` 보호 적용.
+- "@Observable은 iOS 17+ 필수" → Heavy (iOS 버전 가드 검증). Apple 공식 `@available(iOS 17.0, *)` 헤더 인용 의무.
+- "RIBs Router는 navigation만" → Light. CLAUDE.md `## Architecture` 인용.
+
+문서 조회 도구가 한도 · 인증 오류를 내면 Apple 프레임워크는 Xcode MCP `DocumentationSearch` 나 SDK 헤더 주석으로 간다(F-1177).
 
 ## 자동 감지 트리거
 
@@ -82,6 +109,16 @@ Swift Concurrency/SwiftUI 플러그인 활성 여부와 **무관하게** 항상 
 | 비동기 API 초기화 + stored property 기본값 | — | **첫 콜백 전 기본값의 소비자 영향**. guard/if 분기에서 잘못된 분기 진입 가능 |
 | `ObservableObject` + `@Published var` | `@MainActor` 없음 | **@Published background 쓰기 시 UI 스레드 위반**. 런타임 경고 발생 |
 | 프레임워크 생명주기 콜백(RIBs `didBecomeActive`/`willResignActive` 등) 내 `@MainActor` 멤버 접근 또는 `MainActor.assumeIsolated` | 콜백 자체 nonisolated — 프레임워크가 호출 스레드 비보장 (RIBs activate()는 동기 직접 호출) | **bridge 선택을 결정으로 취급**: assumeIsolated(main 가정, 위반 시 crash=조기 탐지 덫) / `Task { @MainActor }`(무조건 보장, 생명주기 async화) / `Task.immediate`(iOS 26+ [verified], main이면 동기 실행) — trade-off 1회 제시 의무. 기존 Interactor 패턴 답습도 면제 아님 |
+
+### 수정 전 3 패턴 (fz-fix)
+
+1. **싱글톤 가변 상태**: `static let shared` + 가변 stored property (`var X: T`) — 동기화 메커니즘(`@MainActor` / `actor` / `NSLock` / `OSAllocatedUnfairLock` / serial queue) 부재 시 data race 위험. 수정 시 동기화 추가 또는 actor 전환 검토.
+2. **콜백 스레드 모호**: completion handler / `pathUpdateHandler` / delegate callback 내부에 `DispatchQueue.main` / `@MainActor` 보호 부재 — 콜백 실행 스레드 ≠ 소비자 스레드 가능성. context7로 API 콜백 스레드 확인 후 수정.
+3. **ObservableObject + @Published + @MainActor 부재**: `@Published var` 쓰기가 background 스레드에서 발생할 수 있는데 클래스/메서드에 `@MainActor` 부재 — UI 스레드 위반 런타임 경고. 수정 시 `@MainActor` 추가 또는 `await MainActor.run` 래핑.
+
+### 프레임워크가 캐시하는 getter (fz-fix)
+
+- 같은 부재 패턴이 동시성 밖에도 있다 — UIKit 이 캐시하는 override getter(`supportedInterfaceOrientations` · `preferredStatusBarStyle` · `prefersHomeIndicatorAutoHidden` 등) 본문을 바꾸면, 본문이 읽는 입력마다 바뀌었을 때 `setNeedsUpdateOf…` 로 다시 읽게 하는 경로가 있는지 표로 세고, 경로 없는 입력은 고치거나 PR 영향도에 한계로 적는다 (F-704) *[candidate: 1 session evidence]*
 
 ### iOS 16 기본 패턴 (최소 타겟 준수)
 
@@ -203,10 +240,10 @@ diff의 Swift 파일에 `@MainActor`, `actor`, `async`, `await`, `Task`, `Sendab
 
 ### 원칙
 1. **본문은 프레임워크를 전제하지 않는다** — `gpt-skills/*/SKILL.md` 의 규칙은 대상 저장소 지침에서 런타임에 뽑는다(`## Project Rules (runtime)` 절 · 정본 `modules/project-rules.md`). 지침이 없으면 `## When Project Guidelines Are Absent` 절대로 일반 원칙만 쓰고 아키텍처 축을 Probe Coverage Gap 으로 보고한다
-2. **스택 지식은 조건부 팩에 둔다** — `gpt-skills/<스킬>/references/domain-<스택>.md`. 본문의 로더 줄 한 줄이 조건(예: `*.swift` 소스 · `Package.swift` · `.xcodeproj`)이 맞을 때만 팩을 읽게 한다. 팩 안의 프레임워크 절(RIBs 등)은 그 프레임워크를 실제로 쓸 때만 적용된다
+2. **스택 지식은 조건부 팩에 둔다** — `gpt-skills/<스킬>/references/domain-<스택>.md`. 본문의 로더 줄 한 줄이 폴더의 `domain-*.md` 를 훑어 첫머리 조건(예: `*.swift` 소스 · `Package.swift` · `.xcodeproj`)이 맞는 팩만 읽게 한다. 팩 안의 프레임워크 절(RIBs 등)은 그 프레임워크를 실제로 쓸 때만 적용된다
 3. **팩에서만 나온 발견은 `ruleSource: plugin-default` · 상한 `suggestion` 이다** — 같은 내용을 프로젝트 지침이 말하면 그 규칙(`ruleSource: project`)과 규칙 기반 severity 로 낸다. 코드로 보일 수 있는 결함(누수 · 경합 · 크래시)은 상한 대상이 아니다 — 팩은 찾는 것을 돕기만 한다
 4. **작성자 프로젝트의 관례는 팩에도 싣지 않는다** — 고정 레이어 순서 · 명명 템플릿 · 호출 관례는 그 저장소 지침이 말할 때 런타임 추출이 가져온다. 최소 배포 타겟도 고정값을 쓰지 않고 프로젝트 설정에서 읽는다
-5. **검사** — `scripts/check_gpt_skill_portability.py`(health-check 배선): 본문 프레임워크 토큰(로더 줄 제외) · `AI/*guidelines` 경로 · 고정 레이어 순서 사슬 · 작성자 관례 표지 · 두 절 · 지침 파일 집합 · fz-reviewer 6축 · fz-architect Q1~Q8 · fz-planner JSON · `agents/openai.yaml` 정책. `--claude-docs` 모드(health-check 배선)는 Swift 기준 줄에 조건 문구 `CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우` 를 실은 Claude 문서 8개(agents/ 다섯 · fz-code · code-auditor · arch-critic — 스크립트의 `CLAUDE_DOCS` 계약)를 본다: 조건이 덮지 않는 프레임워크 토큰 · 작성자 관례 표지(덮는 범위 = 문구를 실은 줄 · 문구를 실은 제목 줄이나 제목 바로 아래 첫 줄의 절) · `AI/*guidelines` 경로 · 레이어 사슬. 계약이 읽지 않는다고 적은 절만 건너뛰고 새 절은 읽는다. GPT 스킬 구조 규칙(두 절 이하)은 돌리지 않는다
+5. **검사** — `scripts/check_gpt_skill_portability.py`(health-check 배선): 본문 프레임워크 토큰(로더 줄 제외) · `AI/*guidelines` 경로 · 고정 레이어 순서 사슬 · 작성자 관례 표지 · 두 절 · 지침 파일 집합 · fz-reviewer 6축 · fz-architect Q1~Q8 · fz-planner JSON · `agents/openai.yaml` 정책. 스킬 · 모듈 · 에이전트 본문의 언어 낱말은 `scripts/check_core_neutral.py` 가 본다
 
 ### 팩 현황
 팩이 있는 스킬은 architect · challenger · drift · guardian · planner · reviewer 여섯이다(`gpt-skills/fz-<역할>/references/domain-ios.md`).

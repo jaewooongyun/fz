@@ -8,7 +8,7 @@
 
 - [Default-Deny 원칙](#default-deny-원칙)
 - [Verification Cost Tiers](#verification-cost-tiers)
-- [Swift/iOS Domain Tier (도메인 specific 강화)](#swiftios-domain-tier-도메인-specific-강화)
+- [언어별 추가 근거 (언어 팩)](#언어별-추가-근거-언어-팩)
 - [Evidence Source Priority](#evidence-source-priority)
 - [주장과 측정의 대조](#주장과-측정의-대조-p2-i--f-292--f-293)
 - [Verification Protocol (Heavy)](#verification-protocol-heavy)
@@ -41,40 +41,22 @@ fz-peer-review Gate 4.4-A에서 mapping claim의 [verified] 부재 = `mapping_st
 | 등급 | 적용 대상 | 검증 요구 |
 |------|----------|----------|
 | **Heavy** | 스레드 모델 변경, API 계약 변경 (omit vs default) | 3단계: Context7 + downstream 전수 + 해당 언어 문서 |
-| **Light** | 일반 기술적 주장 (async 여부, Sendable 등) | 코드 확인 + 1개 신뢰 소스 |
+| **Light** | 일반 기술적 주장 (비동기 여부, 스레드 안전성 등) | 코드 확인 + 1개 신뢰 소스 |
 | **Skip** | 코드에서 직접 확인 가능한 사실 | Read/Grep 결과만 |
 
 Heavy 트리거: Transformation Spec의 "실행 스레드" 또는 "요청 파라미터" 항목.
 
-## Swift/iOS Domain Tier (도메인 specific 강화)
+## 언어별 추가 근거 (언어 팩)
 
-> 발동: CLAUDE.md `## Architecture`가 Swift/iOS를 지정하는 프로젝트에서 Swift/iOS 관련 기술 주장 시. 일반 Heavy/Light/Skip Tier 위에 도메인 강제 layer 추가.
+> 발동: 지금 다루는 언어의 팩에 `기술 주장의 필수 근거` 절이 있을 때(`modules/stack-skill.md` § 언어 팩의 플러그인 참조 문서), 그 언어 · 프레임워크의 기술 주장 시. 일반 Heavy/Light/Skip Tier 위에 더하는 층이다.
 >
-> ⛔ **Heavy Tier semantics 명확화 (F4 fix)**: 본 Domain Tier는 일반 Heavy Tier 정의를 **약화하지 않음(non-overriding)** + **추가 layer로 동작(additive)**. 일반 Heavy Tier(스레드 모델/API 계약)는 여전히 "3단계: Context7 + downstream 전수 + 해당 언어 문서" 모두 충족 의무. Swift/iOS Domain Tier는 그 위에 Mandatory Sources 인용을 추가 의무화한다 (택1이 아님).
->
-> 일반 Heavy 트리거 충돌 시: 일반 Heavy(3단계 모두 충족) + Domain Tier(Mandatory Source 인용 의무) 둘 다 충족.
+> ⛔ **일반 Tier 를 약화하지 않는다(additive)**: 일반 Heavy Tier(스레드 모델/API 계약)의 3단계는 그대로 모두 충족하고, 그 절이 주장 유형마다 정한 근거의 인용을 더한다 (택1이 아님).
 
-다음 7개 주장 유형은 도메인 specific Mandatory Sources를 의무화한다. `[verified: ...]` 태그가 명시 sources 중 하나라도 인용하지 않으면 Default-Deny 적용 (해당 주장은 unverified로 간주, 구현/리뷰 차단).
+그 절이 정한 근거 중 하나라도 `[verified: ...]` 태그로 인용하지 않은 주장에는 Default-Deny 를 적용한다 (unverified로 간주, 구현/리뷰 차단). 팩이 없으면 일반 Tier 만 쓴다.
 
-| Swift/iOS 주장 유형 | Required Tier | Mandatory Sources |
-|---|:---:|---|
-| **API 시그니처** (signature, parameters, return type) | Heavy | Context7 `query-docs` OR Read 실 코드 OR Apple 공식 문서 |
-| **콜백 실행 스레드** ("이 콜백은 main에서 호출됨") | Heavy | Context7 `query-docs` OR `modules/stack-skill.md` 언어 팩의 역방향 트리거 OR 빌드 + 런타임 측정 |
-| **availability** ("이 API는 iOS 16에서 사용 가능") | Heavy | Apple 공식 문서 (`@available` 헤더 인용) OR Xcode 빌드 결과 |
-| **`@MainActor` / actor isolation 동작** | Heavy | swift-concurrency 플러그인 OR Apple Concurrency 가이드 |
-| **Sendable conformance 안전성** | Heavy | Swift 컴파일러 경고/에러 OR 컴파일러 진단 (strict concurrency check) |
-| **SwiftUI re-render 동작** | Light | swiftui-expert 플러그인 OR Apple SwiftUI 가이드 |
-| **RIBs 역할 위반** (Router/Interactor 책임) | Light | CLAUDE.md `## Architecture` |
-
-**Heavy** = `[verified: Context7]` 또는 `[verified: 빌드]` 또는 `[verified: 코드 L{N}]` 태그 의무 (Mandatory Source 인용 포함).
-**Light** = 1개 신뢰 소스 인용 (Mandatory Source 중 하나).
+**Heavy** = `[verified: 공식 문서]` 또는 `[verified: 빌드]` 또는 `[verified: 코드 L{N}]` 태그 의무.
+**Light** = 1개 신뢰 소스 인용.
 **태그 없음** = Default-Deny → 해당 주장 unverified, fz-code BEC에서 차단.
-
-### 발동 예시
-
-- "이 콜백은 main에서 호출됩니다" → Heavy. Context7 query-docs로 SDK 문서 확인 + 역방향 트리거 매칭 의무. 둘 다 부재면 `[미검증: 콜백 스레드 미확인]` 태그 후 default `@MainActor` 보호 적용.
-- "@Observable은 iOS 17+ 필수" → Heavy (iOS 버전 가드 검증). Apple 공식 `@available(iOS 17.0, *)` 헤더 인용 의무.
-- "RIBs Router는 navigation만" → Light. CLAUDE.md `## Architecture` 인용.
 
 ## Evidence Source Priority
 
@@ -111,8 +93,8 @@ Heavy 트리거: Transformation Spec의 "실행 스레드" 또는 "요청 파라
 
 | 상황 | 조회 | 목적 |
 |------|------|------|
-| (기존) 원본 API 확인 | `query-docs("PromiseKit done thread")` | 원본 동작 |
-| ⛔ (신규) After API 예외 주장 | `query-docs("RxSwift BehaviorRelay accept observer thread")` | downstream 스레드 |
+| (기존) 원본 API 확인 | `query-docs("{라이브러리} {API} callback thread")` | 원본 동작 |
+| ⛔ (신규) After API 예외 주장 | `query-docs("{라이브러리} {API} observer thread")` | downstream 스레드 |
 | ⛔ (신규) 파라미터 omit 의미 | `query-docs("{API} optional parameter omit behavior")` | omit vs default |
 
 ## Memory Feedback Loop

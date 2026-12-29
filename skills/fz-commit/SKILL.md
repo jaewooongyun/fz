@@ -7,7 +7,7 @@ user-invocable: true
 disable-model-invocation: true
 argument-hint: "[TICKET-ID]"
 allowed-tools: >-
-  Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git fetch *)
+  Bash(python3 */scripts/*), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git fetch *)
 metadata:
   provides: [commit]
   needs: [code-changes]
@@ -78,9 +78,10 @@ CLAUDE.md 에 팀 커밋 스킬이 선언되어 있으면(절 제목과 무관 �
 - PR 생성 → `/fz-pr` 사용
 - 브랜치 생성/전환 → `git` CLI 사용
 - force push 또는 커밋 이력 변경
-- **팀 공유 영역 자동 커밋 (36차)**: staged 파일에 `.swiftlint.yml` / `.github/` / `Package.swift` / `*.xcconfig` / pre-commit hook 등 보호 파일 감지 시 자동 커밋 금지. 사용자 명시 승인(ASR) 후 진행. 검증 grep:
+- **팀 공유 영역 자동 커밋 (36차)**: staged 파일에 `.github/` · pre-commit hook 과 언어 팩이 정한 보호 파일(린트 설정 · 패키지 선언 · 빌드 설정) 감지 시 자동 커밋 금지. 사용자 명시 승인(ASR) 후 진행. 검증 grep:
   ```bash
-  PROTECTED_PATTERN='\.swiftlint\.yml|\.github/|Package\.swift|.*\.xcconfig|.*Podfile|\.pre-commit'
+  PACK_FILES="$(python3 "${FZ_PLUGIN_ROOT}/scripts/lang_packs.py" --protected)" || echo "[언어 팩 미판독 — 린트 설정 · 패키지 선언 · 빌드 설정은 목록을 눈으로 본다]"
+  PROTECTED_PATTERN="\.github/|\.pre-commit${PACK_FILES}"
   PROTECTED_FILES=$(git diff --cached --name-only | grep -E "$PROTECTED_PATTERN")
   [ -n "$PROTECTED_FILES" ] && AskUserQuestion("36차: 보호 파일 변경 — $PROTECTED_FILES 커밋 승인?")
   ```

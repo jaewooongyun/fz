@@ -41,7 +41,7 @@
 ```json
 {
   "schemaVersion": 1,
-  "axes": {"architecturePattern": "RIBs", "uiStack": null, "dependencyDirection": null,
+  "axes": {"architecturePattern": "MVVM", "uiStack": null, "dependencyDirection": null,
            "naming": null, "placement": null, "conventions": null},
   "rules": [{
     "id": "R1", "axis": "naming", "authority": "지침",

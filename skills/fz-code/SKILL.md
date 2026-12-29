@@ -52,13 +52,13 @@ metadata:
 
 | 모듈 | 용도 |
 |------|------|
-| modules/stack-skill.md | 언어 팩 표 — 플러그인 참조 · 구현 전 감지 |
+| modules/stack-skill.md | 언어 팩 표 — 플러그인 참조 · 구현 전 감지 · 코드 변환 · 빌드 |
 | modules/uncertainty-verification.md | BEC fail-closed — [verified] 없는 주장 구현 전 검증 강제 |
 | modules/system-reminders.md | Instruction fade-out 대응 — 트리거 기반 리마인더 |
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
 
-> 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 8.5 에서 새 Claude 를 띄우면 그 스킬이 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
+> 상태 줄의 `스택 스킬` 에 이름이 있거나 언어 팩이 맡는 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 8.5 에서 새 Claude 를 띄우면 그 스킬이 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
 
 ## ⛔ Phase 0: Work Dir Pre-flight
 
@@ -100,8 +100,8 @@ metadata:
 
    | 작업 범위에 포함 | plan에 있어야 하는 결정 |
    |------|------|
-   | SwiftUI View (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우) | owner / availability / View 책임 |
-   | Concurrency (`actor`·`@MainActor`·async — CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우) | isolation 범위 |
+   | 화면 코드 | owner / availability / 화면의 책임 |
+   | 동시성 코드 | isolation 범위 |
    | 패턴 변환 (마이그레이션·치환) | 원본 동작 보존 |
 
    누락 시 → 마찰 신호 **"plan 계약 미충족"** 보고 후 계속 (판단은 사용자).
@@ -110,16 +110,16 @@ metadata:
 
 ---
 
-## Phase 0.5: Swift Pattern Pre-detection (Swift/iOS 프로젝트 한정)
+## Phase 0.5: 언어 팩 구현 전 감지
 
-> 발동: CLAUDE.md `## Architecture`가 Swift/iOS 지정 + **Phase 0.4에서 복원된 plan**에 D/E/F/G/H token 1건 이상 발견 시. 비Swift/iOS는 스킵.
+> 발동: 바꿀 파일의 언어를 맡는 팩에 구현 전 감지 문서가 있음(`modules/stack-skill.md` § 언어 팩) + **Phase 0.4에서 복원된 plan**에 그 문서의 token 1건 이상 발견 시. 팩이 없으면 스킵.
 > (token 게이팅은 구현 전 감지 문서 Read라는 **비싼 스캔**만 제어한다. 경량 구조 검사는 Phase 0.4가 무조건 수행.)
-> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 5 원칙(D SwiftUI / E Concurrency / F 위험 패턴 / G 패턴 변환 / ⚠️H figma 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
-> ⛔ **visual oracle 승격 token**: plan 에 `제스처` · `gesture` · `UIViewRepresentable` · `hitTest` · `ZStack` 이 있으면 그 Step 은 visual oracle 이 **필수**다(구현 절차 2 의 □ 항목 · Gate 3) — 이 token 들은 D~H 어디에도 없어 UI Step 이 약한 게이트로 남았다 (F-230)
+> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 5 원칙(D 화면 / E 동시성 / F 위험 패턴 / G 패턴 변환 / ⚠️H figma 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
+> ⛔ **visual oracle 승격 token**: plan 에 `제스처` · `gesture` 나 겹쳐 그리기 · 눌림 판정 · 화면 프레임워크 사이 다리(언어별 낱말은 구현 전 감지 문서)가 있으면 그 Step 은 visual oracle 이 **필수**다(구현 절차 2 의 □ 항목 · Gate 3) — 이 token 들은 D~H 어디에도 없어 UI Step 이 약한 게이트로 남았다 (F-230)
 > ⛔ **H 발동 token은 plan 어휘가 아니라 작업 성격**: figma 노드 조회 · UI 수치(spacing/padding/gap/size/radius/opacity) 작성·수정 · 색/폰트 토큰 지정 · 디자인 검수 대응 — plan에 명시가 없어도 이 작업을 하면 발동한다 (H만 단독 발동해도 모듈 Read).
 
-### Gate 0.5: Swift Pattern Pre-detection 통과
-- [ ] Swift/iOS 프로젝트? (아니면 skip)
+### Gate 0.5: 언어 팩 구현 전 감지 통과
+- [ ] 바꿀 파일의 언어를 맡는 팩이 있는가? (없으면 skip)
 - [ ] 구현 전 감지 문서 Read 완료? (D/E/F/G/H 원칙 5개 token 스캔)
 - [ ] 발견된 trigger 모두 플러그인 참조 문서와 매칭 + 대응 명시?
 - [ ] F (위험 패턴) 발견 시 안전성 메커니즘이 step에 포함?
@@ -182,16 +182,16 @@ metadata:
    | 원본 미존재 추가 | 리팩토링 · 마이그레이션인데 원본에 없던 파라미터 · 로직 · 타입을 더하려 한다. 기본값(nil)이 있는 optional 을 명시로 채우는 것도 든다 | **묻는다** — 원본 동작이 바뀐다 |
    | 원본 버그 발견 | 옮기던 원본에서 죽은 코드 · 닿지 않는 분기 · 잘못된 순서를 찾았다 | **묻는다** — "원본과 같다" 로 덮지 않는다 |
    | 핵심 시나리오 보류 | 고치려던 버그의 재현 경로 하나가 "다음 PR" 로 밀렸다(경합 일부만 해결 등) | 그 경로에서 원래 버그가 나면 이번에 고친다. 못 고치면 **묻는다** |
-   | 관찰 보고 의무 | 지시 밖의 설계 문제를 보았다 | 고치지 않고 [함의-B] 로 적는다(`modules/lead-reasoning.md` §5). 같은 꼴이 3곳+ 면 관례로 보고 넘어간다 — 단, 같은 RIB scope 의 Component 가 주입하는 dependency 를 Interactor 가 다시 만들면 적는다 |
+   | 관찰 보고 의무 | 지시 밖의 설계 문제를 보았다 | 고치지 않고 [함의-B] 로 적는다(`modules/lead-reasoning.md` §5). 같은 꼴이 3곳+ 면 관례로 보고 넘어간다 — 단, 상위 컴포넌트가 주입하는 dependency 를 하위가 다시 만들면 적는다 |
    | 관례 역방향 | 내가 도입하는 관용구 · 격리 단언 · 헬퍼 우회가 같은 종류 자리(같은 override · 콜백 · 생명주기 지점)에서 몇 번째인지 N/M 으로 센다(분모 = 그 자리를 grep 한 수) | 분자가 1(나 혼자)이면 적는다. 저장소 전체 빈도로 대신하지 않는다 — 전체 59회여도 그 자리에서는 1/1 일 수 있다(F-174) |
    | 코드 반복 | 복사-수정 3회+ · 이번 변경이 만든 헬퍼의 본문이 다른 추가 줄에 다시 나오면 1회라도(`check_moved_code.py {BASE} WORKTREE` 의 `DUP-ADDED` · F-172) | 한 곳으로 모은다 — 내 편집이 만든 중복 정리는 drive-by 가 아니다 |
    | 분기 폭증 · 판별 로직 | 같은 대상의 분기가 3개+ · 부르는 쪽에 "어떤 X 인지" 가리는 코드가 생겼다 | 추상화가 변형을 담지 못했다 — 구조를 바꾸는 안을 함께 적는다 |
    | 우회 · 잔존 패턴 | 계획에 없던 우회 코드 · 계획이 금지한 패턴이 남았다 | 우회는 까닭을 적고, 금지 패턴은 없앤다 |
-   | 구조적 잔존물 | 지운 대상 때문에 있던 구조(override init · stored property · convenience init · DI 용 protocol)가 남았다 | 존재 이유가 사라졌는지 `find_referencing_symbols` 로 보고 지운다(`modules/lead-reasoning.md` §7) |
+   | 구조적 잔존물 | 지운 대상 때문에 있던 구조(생성자 재정의 · 저장 속성 · 보조 생성자 · DI 용 인터페이스)가 남았다 | 존재 이유가 사라졌는지 `find_referencing_symbols` 로 보고 지운다(`modules/lead-reasoning.md` §7) |
    | 모듈 경계 위반 | 모듈에 넣는 타입에 도메인 이름 · 하드코딩 UI 문자열 · 모듈이 쓰지 않는 pass-through 가 있다 | 계획의 Concern Classification 과 대조한다 |
-   | 시그니처 변경 | 프로토콜 요구사항인 메서드를 바꿨다 | 선언부도 고친다. Swift 기본값 파라미터는 적합성을 만족시키지 않는다(오버로드 필요) |
+   | 시그니처 변경 | 프로토콜 요구사항인 메서드를 바꿨다 | 선언부도 고친다. 기본값 파라미터가 적합성을 만족시키지 않는 언어가 있다(오버로드 필요 — 언어 팩의 리뷰 점검 문서) |
    | import 더하기 · 빼기 | 지운 모듈의 타입이 남았다 · 더한 모듈의 심볼이 이 파일에 0건이다 | Grep 으로 확인한다. 형제 파일의 import 는 이 파일의 근거가 아니다 |
-   | 영속 저장 | UserDefaults · Keychain · CoreData 에 쓴다 | 앱을 다시 켠 뒤에도 남아야 하는 값인지 본다. 외부 시스템이 정하는 값(A/B 배정 등)은 저장하지 않는다 |
+   | 영속 저장 | 설정 저장소 · 보안 저장소 · 로컬 DB 에 쓴다 | 앱을 다시 켠 뒤에도 남아야 하는 값인지 본다. 외부 시스템이 정하는 값(A/B 배정 등)은 저장하지 않는다 |
    | 검증 유보 | "나중에 전환" · "추후 적용" 주석으로 지금 구현을 정당화한다 | 정말 지금 안 되는지 SDK · API 를 먼저 확인한다 |
    | 주석-코드 불일치 | 범용 코드에 특정 기능 주석 · 주석은 "같은 조건" 이라는데 코드는 조건을 여럿으로 나눠 쓴다(F-286) | 코드에 맞게 고친다 — 뒤의 것은 조건을 한 곳으로 모으라는 신호이기도 하다 |
    | 외부 지적 | 리뷰어 · 도구의 지적을 받았다 | 시그니처와 기존 패턴을 연 뒤에 받거나 닫는다(`modules/cross-validation.md` § External Feedback Gate). 근거의 무게는 코드 · 런타임 사실과 사용자 결정이 먼저다. 내가 쓴 계획이 코드와 부딪치면 계획을 고친다 — 파일이 늘거나 빠지면 결정 표의 이유 문장도 새 목록에 다시 대 본다(`plan_integrity_check.py --plan-doc` 의 `낡은 근거`) |
@@ -224,11 +224,11 @@ metadata:
 
 6.3. **⛔ Behavioral Equivalence Check** (Transformation Spec이 있는 Step 완료 후):
    - Plan의 Transformation Spec 로드 → 원본 코드 Read
-   - Spec "실행 스레드" ↔ 구현의 Task/@MainActor 대조
+   - Spec "실행 스레드" ↔ 구현의 실행 문맥 대조
    - Spec "에러 처리" ↔ 구현의 catch 분기 수 + 패턴 대조
    - Spec "추상화 수준" ↔ 구현 줄 수 대조
    - 불일치 → 마찰 보고 → 사용자 확인. 참조: `modules/code-transform-validation.md`
-   - ⛔ Spec "실행 스레드" ↔ @MainActor: Zero-Exception 기계적 확인. 원본 main queue → After @MainActor 보장 (범위는 필요 문장에만 한정 — `code-transform-validation.md` Scope Minimality 단서)
+   - ⛔ Spec "실행 스레드" ↔ 구현의 실행 문맥: Zero-Exception 기계적 확인. 원본이 주 스레드에서 돌던 문장 → After 도 주 스레드 보장 (범위는 필요 문장에만 한정 — `code-transform-validation.md` Scope Minimality 단서)
    - ⛔ Spec "요청 파라미터" ↔ 키 목록: 추가/삭제 0건 확인
    - ⛔ [verified] 태그 확인 (fail-closed): Spec에 [verified] 없는 주장 → 구현 전 검증 강제 (uncertainty-verification.md)
 
@@ -292,7 +292,7 @@ metadata:
 - [ ] ⛔ UI · 제스처 · 애니메이션 Step 이 있으면 Step 마다 visual oracle 충족? — 못 본 Step 은 완료가 아니라 미충족으로 보고한다 (F-230 · `modules/build.md` Gate 체크리스트와 같은 기준)
 - [ ] ⛔ 아티팩트 기록 완료? (티켓 폴더: 파일, 저장 없이 진행: 건너뜀)
 - [ ] ⛔ Step 산출물마다 `## 기각한 위험` 절(위험 행 또는 `없음`)을 남겼는가? (F-523 — 비면 PR 이송 검사가 대조 불가로 멈춘다)
-- [ ] ⛔ 새 SPM 패키지 생성이면 Chore 완료? (.gitignore .build 등록, Package.resolved 커밋, pbxproj 등록)
+- [ ] ⛔ 새 패키지 생성이면 Chore 완료? (빌드 산출 폴더 무시 등록 · 의존성 잠금 파일 커밋 · 프로젝트 파일 등록 — 파일 이름은 언어 팩의 빌드 문서)
 - [ ] 트리거 해당 시 Implication Scan 실행? (modules/lead-reasoning.md + cross-validation.md 참조)
 - [ ] 관찰 함의(카테고리 B)가 있으면 사용자에게 보고했는가? · 세션 중 알린 결정('…안으로 정리')을 측정이 뒤집었으면 완료 보고 맨 위에서 정정했는가? (F-638) *[candidate: 1 session evidence]*
 - [ ] ⛔ 다른 눈이 봤는가? (8.5 — `/fz-review` 로 바로 이어지면 `눈: fz-review 로 넘김` · 여기서 끝나면 GPT 또는 새 Claude 의 결과와 지적마다의 처분)
@@ -347,13 +347,13 @@ Step 2 완료 → modules/build.md 빌드 검증 → 성공 확인 후 Step 3.
 **Will Not**:
 - 계획 없이 대규모 코드 생성 (→ /fz-plan)
 - 코드 리뷰/검증 (→ /fz-review)
-- **팀 공유 영역 자동 변경**: `.swiftlint.yml` / `.github/` / `Package.swift` / `*.xcconfig` / pre-commit hook 등 변경 시 사용자 명시 합의 의무. CLAUDE.md "팀 공유 영역" 정의 우선, 부재 시 fallback list 적용
+- **팀 공유 영역 자동 변경**: `.github/` / 린트 설정 / 패키지 선언 / 빌드 설정 / pre-commit hook 등 변경 시 사용자 명시 합의 의무. CLAUDE.md "팀 공유 영역" 정의 우선, 부재 시 fallback list 적용
 
 ## 에러 대응
 
 | 에러 | 대응 | 폴백 |
 |------|------|------|
-| XcodeBuildMCP 실패 | Bash로 xcodebuild 직접 | 수동 빌드 |
+| 빌드 도구 실패 | 그 도구의 CLI 로 직접(명령은 `modules/build.md` · 언어 팩의 빌드 문서) | 수동 빌드 |
 | Serena 연결 실패 | Edit + Write 직접 수정 | 수동 편집 |
 | 빌드 반복 실패 | 에스컬레이션 래더 (`modules/execution-modes.md`) | 사용자 에스컬레이션 |
 

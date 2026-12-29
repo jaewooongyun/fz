@@ -16,12 +16,14 @@
 
 ## 발동 조건
 
-CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + plan-final.md 에 다음 trigger 중 하나 발견 시 활성:
+Swift 파일을 다루거나 CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + plan-final.md 에 다음 trigger 중 하나 발견 시 활성:
 - SwiftUI / Concurrency 키워드 신규 도입
 - 위험 패턴 (싱글톤 가변 / 콜백 / @Published)
 - 패턴 변환 (PromiseKit / defer-await / enum catch)
 
 비Swift/iOS 프로젝트는 스킵.
+
+visual oracle 승격 token(fz-code Phase 0.5)의 Swift 낱말은 `제스처` · `gesture` · `UIViewRepresentable` · `hitTest` · `ZStack` 이다.
 
 ## 행동 원칙 (원칙+이유 형태)
 
@@ -186,11 +188,12 @@ M="$R/modules/domains/swift/pattern-detection.md"
 test -f "$F" || { echo "UNRUN — $F 없음"; exit 2; }
 test -f "$M" || { echo "UNRUN — $M 없음"; exit 2; }
 # Phase 0.5 reference 존재
-/usr/bin/grep -q 'Phase 0\.5.*Swift Pattern Pre-detection' "$F" || { echo "FAIL: Phase 0.5 참조 없음"; exit 1; }
+/usr/bin/grep -q '^## Phase 0\.5: 언어 팩 구현 전 감지' "$F" || { echo "FAIL: Phase 0.5 참조 없음"; exit 1; }
 # 울타리 안의 예시와 다른 절(앞의 모듈 표에도 같은 말이 있다)은 증거가 아니다
-unfenced() { /usr/bin/awk '/^ *(```|~~~)/{f=!f;next} !f' "$1"; }
-unfenced "$F" | /usr/bin/awk '/^##? /{on=/^## Phase 0\.5/} on' | /usr/bin/grep 'stack-skill\.md.*언어 팩의 구현 전 감지' >/dev/null || { echo "FAIL: 언어 팩 표 지목 없음"; exit 1; }
-unfenced "$R/modules/stack-skill.md" | /usr/bin/grep '^| 구현 전 감지 |.*modules/domains/swift/pattern-detection\.md' >/dev/null || { echo "FAIL: 표에 이 모듈이 없음"; exit 1; }
+SEC="$(python3 "$R/scripts/md_section.py" "$F" 'Phase 0\.5: ')" || { echo "FAIL: Phase 0.5 절을 못 읽음"; exit 1; }
+TAB="$(python3 "$R/scripts/md_section.py" "$R/modules/stack-skill.md" '언어 팩')" || { echo "FAIL: 언어 팩 절을 못 읽음"; exit 1; }
+/usr/bin/grep -q 'stack-skill\.md.*언어 팩의 구현 전 감지' <<<"$SEC" || { echo "FAIL: 언어 팩 표 지목 없음"; exit 1; }
+/usr/bin/grep -q '^| 구현 전 감지 |.*`pattern-detection\.md`' <<<"$TAB" || { echo "FAIL: 표에 이 모듈이 없음"; exit 1; }
 /usr/bin/grep -q 'Gate 0\.5' "$F"                                || { echo "FAIL: Gate 0.5 없음"; exit 1; }
 # 본 모듈에 5 원칙 (D/E/F/G/H) + Few-shot 존재
 N=$(/usr/bin/grep -Ec '^### 원칙 [DEFGH]' "$M"); test "$N" -eq 5 || { echo "FAIL: 원칙 $N/5"; exit 1; }

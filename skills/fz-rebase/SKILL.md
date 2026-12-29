@@ -128,7 +128,7 @@ covered: 텍스트 라인 추가/삭제(양방향) · 파일 추가 · 파일 �
 | **L2** | 머지 커밋의 수동 해결이 사라짐 | `--rebase-merges`는 머지를 재생성한다 — "Any resolved merge conflicts or manual amendments in these merge commits will have to be resolved/re-applied manually". **머지 개수는 보존**된다. `rerere` 미설정이면 자동 재사용도 없다 | Step 1.5가 `--remerge-diff`로 사전 목록화 → Step 3.5가 **(subject, 해결내용 해시)** 로 대조 + 버킷①. ⛔ 추가 라인 없는 해결(한쪽 선택·삭제·바이너리)은 해시로 구분되지 않아 `NOPLUS`로 표기하고 건수로만 판정한다 |
 | **L3** | 내 hunk가 옛 경로에 잔존 | 팀원이 옮기거나 지웠고 rename 감지가 실패 — 유사도 미달·파일 분할·`merge.renameLimit` 기본 7000 초과 | rename 매핑 + 버킷②("옛 경로는 부재여야 함") |
 | **L4** | 팀원 변경을 내가 버림 (충돌 해결) | 리베이스에서 `ours`는 base 측, `theirs`가 내 커밋 — "In other words, the sides are swapped". 직관과 반대라 해결 방향이 뒤집힌다 | Step 3-C 역전 명시 + 버킷②③ |
-| **L5** | 팀원 변경을 내가 버림 (무충돌) | 3-way merge는 겹치지 않는 hunk를 조용히 병합한다 → 전체 재작성 커밋이나 생성물(xcstrings·Package.resolved 등)이 base 최신을 되돌린다 | 버킷② + 귀속 커밋 제시 |
+| **L5** | 팀원 변경을 내가 버림 (무충돌) | 3-way merge는 겹치지 않는 hunk를 조용히 병합한다 → 전체 재작성 커밋이나 생성물(지역화 표·의존성 잠금 파일 등)이 base 최신을 되돌린다 | 버킷② + 귀속 커밋 제시 |
 | **L6** | force-push가 팀원 커밋을 파괴 | ff-pull **이후** 팀원이 push하고, 그 사이 fetch로 tracking ref가 갱신되면 `--force-with-lease`는 **통과**한다 | Step 4 `prepush` 2단 판정 |
 
 ### 왜 `range-diff`가 정본이 아닌가
@@ -327,11 +327,13 @@ bash "{SKILL_DIR}"/scripts/verify-rebase.sh prepush "${LTB}" "${PUSH_REMOTE}" "<
 
 승인 후: `git push "${PUSH_REMOTE}" "${LTB}" --force-with-lease=<원격브랜치>:<실측 해시>` → 완료 시 `git rev-list --left-right --count ${LTB}...${TRACK}`이 `0  0`인지 확인. lease를 실측 해시로 명시 pin하는 이유: 기본 lease는 로컬 tracking ref를 신뢰하므로, 그 ref가 stale이면 보호가 무력하다.
 
-## Tuist 프로젝트 주의사항
+## 도구가 만드는 프로젝트 파일 주의사항
 
-- Tuist 를 쓰는 프로젝트는 hook 이 리베이스 중 구조 변경을 감지해 `tuist generate`를 자동 실행하기도 한다(정상 동작). 이 출력이 L1의 드롭 경고를 가리므로 로그를 흘려보내지 않는다.
-- pbxproj는 git 미추적(Tuist 생성)이라 구브랜치 리베이스 시 modify/delete 충돌이 반복될 수 있다 → 해당 pbxproj/Package.resolved는 **삭제 수용을 권고**한다. ⛔ 다만 3-C의 확인 절차를 건너뛰지 않는다 — 그 파일의 질문에서 대가를 밝히고 사용자가 고른 뒤에 `git rm`하며, 그 stop의 U 목록이 모두 해소된 뒤에만 continue한다.
-- ⚠️ 위 `git rm` 습관은 **L3/L5의 발생 경로**이기도 하다 — 생성물이 아닌 파일에 같은 해소를 적용하면 내 변경이나 팀원 변경이 조용히 사라진다. 삭제 수용은 Tuist 생성물에 한정하고, 나머지는 Step 3.5가 판정한다. xcstrings는 내 추가와 다른 변경의 삭제가 라인 단위로 섞이므로 충돌 해결 후 중복 키 검사가 필요하다.
+- 프로젝트 파일을 도구로 만드는 저장소는 hook 이 리베이스 중 구조 변경을 감지해 생성 명령을 자동 실행하기도 한다(정상 동작). 이 출력이 L1의 드롭 경고를 가리므로 로그를 흘려보내지 않는다.
+- 생성물은 git 미추적이라 구브랜치 리베이스 시 modify/delete 충돌이 반복될 수 있다 → 해당 생성물은 **삭제 수용을 권고**한다. ⛔ 다만 3-C의 확인 절차를 건너뛰지 않는다 — 그 파일의 질문에서 대가를 밝히고 사용자가 고른 뒤에 `git rm`하며, 그 stop의 U 목록이 모두 해소된 뒤에만 continue한다.
+- ⚠️ 위 `git rm` 습관은 **L3/L5의 발생 경로**이기도 하다 — 생성물이 아닌 파일에 같은 해소를 적용하면 내 변경이나 팀원 변경이 조용히 사라진다. 삭제 수용은 생성물에 한정하고, 나머지는 Step 3.5가 판정한다. 지역화 표는 내 추가와 다른 변경의 삭제가 라인 단위로 섞이므로 충돌 해결 후 중복 키 검사가 필요하다.
+
+생성물의 파일 이름은 언어 팩의 빌드 문서에 있다(`modules/stack-skill.md` § 언어 팩).
 
 > 테스트 케이스 · 시나리오: `references/test-spec.md` (§ SKILL.md 에서 옮긴 테스트 케이스)
 
@@ -382,7 +384,7 @@ bash "{SKILL_DIR}"/scripts/verify-rebase.sh prepush "${LTB}" "${PUSH_REMOTE}" "<
 | prepush HALT: 파괴될 커밋/머지 | push 금지 → ff-merge 또는 리베이스로 반영 | 반영 후 재검사 |
 | prepush WARN: 평범한 머지 소실 | 내용은 부모에 보존 — 히스토리 구조 소실을 사용자에게 알리고 진행 판단 | 구조 보존이 필요하면 머지 방식 재검토 |
 | `--force-with-lease` 거부 | remote가 lease 기대 해시와 다름(타인 push) → 재fetch | 변경 검토 후 재시도 판단 |
-| pbxproj modify/delete 충돌 | 삭제 수용 권고 — 단 3-C 확인 후 `git rm`, U 목록 해소 후 continue | 생성물이 아니면 삭제 수용 금지 |
+| 생성된 프로젝트 파일 modify/delete 충돌 | 삭제 수용 권고 — 단 3-C 확인 후 `git rm`, U 목록 해소 후 continue | 생성물이 아니면 삭제 수용 금지 |
 | dirty 워킹 트리 | 리베이스 전 중단 | stash 또는 commit 후 재실행 |
 
 ## Completion → Next

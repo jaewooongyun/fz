@@ -141,8 +141,8 @@ Serena 호출:
 Context7 호출 (사용된 프레임워크/패턴에 대해):
   resolve-library-id → query-docs
 
-예: Introspect 사용 시 → SwiftUIIntrospect 문서 조회
-    @Observable 전환 시 → Observation 프레임워크 문서 조회
+예: 새 라이브러리 사용 시 → 그 라이브러리 문서 조회
+    상태 관리 방식 전환 시 → 새 방식의 프레임워크 문서 조회
 ```
 
 ---
@@ -330,7 +330,7 @@ Why:
 
 ## 기술 해설
 
-### {기술/패턴 1: 예) SwiftUI Introspect}
+### {기술/패턴 1: 예) 관찰 기반 상태 관리}
 {이 기술이 무엇이고, 어떻게 동작하는지}
 {이 PR에서 어떻게 사용됐는지}
 {이 프로젝트에서의 사용 현황}

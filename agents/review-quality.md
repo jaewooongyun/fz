@@ -42,6 +42,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Analysis Perspectives
 
+> 브리프에 `언어 팩` 줄이 있으면 거기 적힌 문서를 먼저 읽고, 그 기준 · 라이브러리 시맨틱 · 예시를 아래 관점마다 함께 댄다. 줄이 없으면 아래 기준만 댄다.
+
 ### 1. Functional Decomposition
 
 - 코드가 적절한 추상화 수준으로 분해되어 있는가? (SRP, DRY 관점)
@@ -51,7 +53,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 - Deprecated API 사용 여부 — context7로 최신 대안 확인
 - 사용처 0인 코드 역추적 → 삭제 대상 보고 (find_referencing_symbols)
 - **리팩토링 완성도** (리팩토링 커밋에만): 미참조 심볼 잔존 여부 확인 (심볼 참조 카운팅)
-- **삭제 vs 이동 판별**: diff에서 코드 삭제 발견 시 "누락"으로 즉단하지 않는다. 모듈화/리팩토링에서 레이어 간 이동(Interactor→UseCase 등)은 정상. PR diff 전체에서 동일 로직의 이동 여부를 반드시 확인 후 판정
+- **삭제 vs 이동 판별**: diff에서 코드 삭제 발견 시 "누락"으로 즉단하지 않는다. 모듈화/리팩토링에서 레이어 간 이동(화면 로직→도메인 로직 등)은 정상. PR diff 전체에서 동일 로직의 이동 여부를 반드시 확인 후 판정
 - 코딩 표준 준수 — CLAUDE.md 코딩 규칙 절 참조
 - CLAUDE.md 코딩 규칙 절의 네이밍/포맷 규칙 위반 확인
 - ⛔ CLAUDE.md 절은 제목이 아니라 **내용으로** 찾는다 — 프로젝트마다 제목이 다르다(예: 플러그인 · 최소 타겟 정보가 여러 절에 흩어진 프로젝트). 찾지 못한 규칙은 응답에 `[규칙 미발견: {무엇}]` 으로 적는다 — 그 규칙 없이 조용히 진행하지 않는다 (F-252)
@@ -66,8 +68,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ### 5. Concurrency Safety (동시성 코드 포함 시 **또는 역방향 감지 트리거 활성 시**, CLAUDE.md 플러그인·최소 타겟 정보 참조)
 
-- actor isolation 경계 위반 여부 (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우)
-- Sendable conformance 적절성 (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우)
+- 실행 문맥의 격리 경계를 어기는 접근이 있는가
+- 경계를 넘겨 보내는 값이 그 언어의 공유 안전 조건을 만족하는가
 - structured vs unstructured concurrency 선택 합리성
 
 ### 6. Comment-Abstraction Alignment
@@ -105,12 +107,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 이슈를 MAJOR/MINOR로 판정하기 전에 아래 시맨틱을 확인한다. 패턴 매칭만으로 판단하면 false positive가 된다.
 > 아래 라이브러리별 시맨틱은 코드베이스에서 해당 라이브러리 사용이 감지될 때만 적용.
 
-- **Kingfisher 8 async API**: `retrieveImage(with:)` async throws. 호출부에서 `try?`로 감싸면 에러가 호출자에게 전달되지 않음 → 에러 전파 이슈 주장 시 반드시 호출부 `try?` 여부 확인
-- **Kingfisher 8 콜백 기본 큐**: Kingfisher 7/8 completion callback 기본값은 `.mainCurrentOrAsync`. `Task { }` 전환 시 @MainActor 없으면 thread가 달라짐 → UI 접근 regression 가능
-- **`@MainActor @objc` 조합**: ObjC 런타임은 Swift actor isolation을 인식하지 못함. @objc 메서드에 @MainActor를 붙여도 ObjC 호출자가 임의 스레드에서 호출 가능
-- **`static var computed`**: 매 접근마다 새 인스턴스 생성. 싱글톤/공유 캐시 의도면 `static let`으로 수정 필요 → regression
-- **싱글톤 가변 상태**: `static let shared` + mutable `var` → 동기화 메커니즘 필수. `DispatchQueue.main.async` 쓰기면 "모든 읽기도 main인가?" 역추적 필수. 언어 팩의 플러그인 참조 문서 역방향 트리거 참조
-- **싱글톤 deinit**: `static let shared` + `private init()` → deinit 내 정리 로직(cancel, removeObserver)은 dead code
+- 지적이 라이브러리의 동작에 기대면 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 댄다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못한 지적에는 `[미검증: {라이브러리} 동작]` 을 붙인다
+- **공유 인스턴스의 가변 상태**: 프로세스 전역 인스턴스에 바뀌는 값이 있으면 동기화 메커니즘이 필수다. 쓰기만 한 문맥에 모았으면 "모든 읽기도 같은 문맥인가?" 를 역추적한다
 - **비동기 기본값**: 비동기 데이터 소스로 채워지는 property의 기본값 → 소비자 guard/if 분기 영향 평가. `= false`가 부팅 시 차단 유발 가능
 - **API 내부 retention**: context7 query-docs로 API 파라미터 내부 retention 확인 후 중복 멤버변수 판별
 
@@ -125,7 +123,7 @@ BAD: "이 메서드는 사용되지 않으므로 삭제해야 합니다."
 
 GOOD: "find_referencing_symbols 결과 0건. 추가로 Grep('methodName') 전수 검색 —
 문자열 기반 호출(selector, performSelector) 없음 확인.
-@objc dynamic으로 선언되어 있지 않으므로 런타임 호출 가능성도 없음.
+런타임 이름 호출을 여는 선언도 없으므로 런타임 호출 가능성도 없음.
 Dead Code 판정: 확정. 삭제 권장."
 
 BAD (API 표면 미검토):

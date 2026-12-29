@@ -139,7 +139,7 @@
 ## Hook 최소 강제 권고
 
 사용자 환경 `settings.json`에 빌드 검증 Hook 설정을 권장한다. "빼먹을 수 없는" 최소 게이트:
-- PostToolUse(Write/Edit) → `xcodebuild build` 자동 트리거
+- PostToolUse(Write/Edit) → 프로젝트 빌드 명령 자동 트리거
 - PreToolUse(Bash: git push) → 커밋 전 검증 확인
 > Hook은 fz 파일 밖이므로 "권고"로만 제시. 참고: Carlini "환경 설계 > 직접 감독"
 

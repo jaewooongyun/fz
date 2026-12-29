@@ -48,9 +48,9 @@ metadata:
 필요할 때 읽는 모듈: `modules/build.md`(빌드) · `modules/rtm.md`(요구 추적) · `modules/stack-skill.md`(언어 팩 · 스택 스킬) · `modules/uncertainty-verification.md`(`[verified]` 태그) · `modules/execution-modes.md`(반복 한도).
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
-> 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 이 변경에 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
+> 상태 줄의 `스택 스킬` 에 이름이 있거나 언어 팩이 맡는 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 이 변경에 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로, 팩의 리뷰 문서 경로를 `언어 팩` 으로 브리프에 싣는다.
 
-> `[Swift]` 표지가 붙은 항목은 diff 에 `.swift` 가 있거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우에만 본다.
+> `[언어 팩]` 표지가 붙은 항목은 바뀐 파일의 언어를 맡는 팩이 있을 때만, 그 팩의 리뷰 점검 문서(`modules/stack-skill.md` § 언어 팩)에 적힌 꼴로 본다.
 
 ## ⛔ Phase 0: Work Dir Pre-flight
 > 정본: `modules/context-artifacts.md` § Work Dir Resolution
@@ -79,7 +79,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 - 첫 줄이 추적하지 않는 새 파일 · 지운 파일까지 담는다. 손으로 이어 붙이지 않는다(F-270 · F-724). exit 2 면 리뷰를 시작하지 않는다
 - `MOVE-CANDIDATE` 파일은 새 코드로 읽기 전에 BASE 의 출처를 본다(F-078). `DUP-ADDED`(같은 변경이 만든 헬퍼를 쓰지 않고 본문을 다시 적음 · F-172)와 `COPY-BLOCK`(선례를 값만 바꿔 복사 · F-706)은 지적 후보다
-- 모듈화 변경이면 대상은 패키지 코드 · 앱 쪽 소비자(`Grep("import {모듈명}")`) · 진입점([Swift] AppDelegate · SceneDelegate · UIWindow extension 과 전역 hook) 셋이다. 소비자와 진입점 파일 목록을 브리프에 함께 준다
+- 모듈화 변경이면 대상은 패키지 코드 · 앱 쪽 소비자(`Grep("import {모듈명}")`) · 진입점(앱 생명주기 진입점과 전역 hook) 셋이다. 소비자와 진입점 파일 목록을 브리프에 함께 준다
 
 ## Phase 4.5: Requirements Alignment (요구사항 부합)
 
@@ -107,7 +107,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 **검증 2 · 3 을 배경으로 먼저 띄우고**, 도는 동안 Phase 4.5 와 검증 1 · 4 · 5 를 한다. Lead 의 발견은 두 눈의 결과를 열기 전에 적어 둔다 — 먼저 읽으면 같은 것만 보인다. 프로젝트 규칙은 CLAUDE.md `## Code Conventions` 를 따른다.
 
-브리프에는 diff 경로 · 저장소 · 요구 원문 · 스택 스킬 요구 사항만 싣는다. ⛔ `plan-final.md` 등에서 온 자기 설계 판단 · 위험 추정은 넣지 않는다 — 보는 쪽이 내 판단을 확인만 하게 된다(F-042).
+브리프에는 diff 경로 · 저장소 · 요구 원문 · 스택 스킬 요구 사항 · 언어 팩 문서 경로만 싣는다. ⛔ `plan-final.md` 등에서 온 자기 설계 판단 · 위험 추정은 넣지 않는다 — 보는 쪽이 내 판단을 확인만 하게 된다(F-042).
 
 전수 · 개수 · 부정 주장("0건" · "~뿐")이 든 결론에는 `modules/cross-validation.md` § Coverage Gate 를, 부정 주장에는 § Negative-Result Gate 도 적용한다. 앞의 것은 범위를, 뒤의 것은 도구가 찾을 수 있었는지를 본다.
 
@@ -148,29 +148,29 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 
 ### 검증 4-D~4-H: 조건부 정밀 검증 → `modules/review-checks.md`
 
-모듈화 · 리팩토링 · 마이그레이션 · 메서드 시그니처 변경이면 해당 절을 읽고 한다: 4-D Constraint Matrix · 4-E Module Boundary+Consumer · 4-F Anti-Pattern Enforcement · 4-G Protocol Conformance · 4-H Source Fidelity. 같은 문서의 4-N Swift Naming · 4-O Session-added Assets · 4-P Post-State Consistency(`guides/harness-engineering.md` §12 R8-A)는 후보라 강제하지 않는다.
+모듈화 · 리팩토링 · 마이그레이션 · 메서드 시그니처 변경이면 해당 절을 읽고 한다: 4-D Constraint Matrix · 4-E Module Boundary+Consumer · 4-F Anti-Pattern Enforcement · 4-G Protocol Conformance · 4-H Source Fidelity. 같은 문서의 4-N Naming · 4-O Session-added Assets · 4-P Post-State Consistency(`guides/harness-engineering.md` §12 R8-A)는 후보라 강제하지 않는다.
 
 ### 검증 4-I: Implication Coverage — 제거 · 리팩토링이면 `modules/lead-reasoning.md` 로 지시가 함의한 diff 밖 변경을 찾고, 완료 보고에 "관찰 사항" 을 더한다(§5)
 
 ### 검증 4-J: Concurrency Safety Audit
 
-[Swift] diff 에 동시성 낱말이 없어도 `modules/safety-audit.md` 를 실행한다. 싱글톤 가변 상태 동기화 · 비대칭 동기화(L1 필수), 콜백 스레드 · @Published · 기본값 · SDK 래퍼 · Task 프로퍼티 쓰기 · check-then-act(L2 권장)
+[언어 팩] diff 에 동시성 낱말이 없어도 `modules/safety-audit.md` 를 실행한다. 싱글톤 가변 상태 동기화 · 비대칭 동기화(L1 필수), 콜백 스레드 · 화면에 알리는 상태 · 기본값 · SDK 래퍼 · 비동기 블록 안 쓰기 · check-then-act(L2 권장)
 
-그 밖의 언어에서는 비대칭 동기화 · 확인과 사용 사이의 경합 · 공유 가변 상태의 보호 셋만 그 언어의 동기화 수단으로 본다.
+맡는 팩이 없는 언어에서는 비대칭 동기화 · 확인과 사용 사이의 경합 · 공유 가변 상태의 보호 셋만 그 언어의 동기화 수단으로 본다.
 
 ### 검증 4-K: Transformation Equivalence (코드 변환 동등성 — Plan에 Transformation Spec 있을 때)
 
-Plan에 Transformation Spec이 포함된 경우에만 diff가 Spec 요구사항을 준수하는지 검증. 참조: `modules/code-transform-validation.md`. 아래에서 @MainActor 를 대조하는 세 줄은 [Swift] 항목이다
+Plan에 Transformation Spec이 포함된 경우에만 diff가 Spec 요구사항을 준수하는지 검증. 참조: `modules/code-transform-validation.md`. 아래에서 실행 문맥을 대조하는 세 줄의 언어별 꼴은 언어 팩의 코드 변환 문서에 있다
 
 ```
 1. Plan Transformation Spec 로드
 2. diff 변환 ↔ Spec 대조:
-   - 스레드: Spec "@MainActor 필수" → diff에 @MainActor(또는 그 문장을 감싼 `MainActor.run`) 존재?
+   - 스레드: Spec 이 정한 실행 문맥 → diff 가 보장하는가?(그 문장만 감싼 꼴도 같다)
    - 에러: Spec "분기 N개" → diff catch 분기 = N?
-   - 추상화: Spec "protocol extension" → diff에 extension?
+   - 추상화: Spec 이 정한 추상화(인터페이스 · 확장) → diff에 그 선언?
    - 인스턴스: Spec "stored property" → diff에 선언?
-   - ⛔ Zero-Exception Thread: diff에서 Transformation Spec "실행 스레드"가 main queue인 변환이 @MainActor 도 `MainActor.run` 도 없이 구현되었으면 → "thread_violation" (Critical)
-   - ⛔ Wrapper Scope Minimality: @MainActor 블록 내 각 문장이 MainActor 컨텍스트를 필요로 하는지 확인. 불필요 문장 포함 → "wrapper_overscope" (Major) [ablation: scope-min-v1] · ⛔ **이동 래퍼에만 적용**한다(`Task { @MainActor }` · `MainActor.run` — 문장을 다른 격리로 옮긴다). `MainActor.assumeIsolated` 같은 단언은 대상이 아니다 — 오라클: "이 클로저를 지우면 런타임 동작이 바뀌는가?" 바뀌면 이동, 컴파일만 통과하면 단언 (F-237)
+   - ⛔ Zero-Exception Thread: diff에서 Transformation Spec "실행 스레드"가 주 스레드인 변환이 그 보장 없이 구현되었으면 → "thread_violation" (Critical)
+   - ⛔ Wrapper Scope Minimality: 실행 문맥을 옮기는 블록 내 각 문장이 그 컨텍스트를 필요로 하는지 확인. 불필요 문장 포함 → "wrapper_overscope" (Major) [ablation: scope-min-v1] · ⛔ **이동 래퍼에만 적용**한다(문장을 다른 격리로 옮기는 블록). 지금 격리를 단언만 하는 API 는 대상이 아니다 — 오라클: "이 클로저를 지우면 런타임 동작이 바뀌는가?" 바뀌면 이동, 컴파일만 통과하면 단언 (F-237)
    - ⛔ Parameter Presence: 원본 대비 키 추가 → "parameter_addition" (Major)
    - ⛔ Default-Deny enforcement: Spec의 기술적 주장에 [verified] 태그 없음 → violation
 3. 불일치 → "transformation_deviation" (severity: Major)
@@ -178,12 +178,12 @@ Plan에 Transformation Spec이 포함된 경우에만 diff가 Spec 요구사항�
 
 ### 검증 5: UI/UX Refactoring Safety
 
-[Swift] 발동 = diff 추가 줄의 View 준수 · `body` · `@State` · `@Binding` 토큰(파일 이름 아님 · F-1017) — 리뷰 산출물에 `검증 5` 제목 절을 두고 그 절 울타리 밖에 항목마다 판정 문장을 적는다. 제목 · 소개 줄(`…:`) · 빈 체크 칸 · 머리 행만 있는 표 · 울타리 속 예시는 판정이 아니다(Phase 7 검사기 · F-1055). 볼 것:
+발동 = diff 추가 줄의 화면 코드 토큰(파일 이름 아님 · F-1017 — 토큰은 언어 팩이 정하고, 팩이 없으면 화면을 그리는 코드를 고쳤는지로 본다) — 리뷰 산출물에 `검증 5` 제목 절을 두고 그 절 울타리 밖에 항목마다 판정 문장을 적는다. 제목 · 소개 줄(`…:`) · 빈 체크 칸 · 머리 행만 있는 표 · 울타리 속 예시는 판정이 아니다(Phase 7 검사기 · F-1055). 볼 것:
 
 ```
 검증 항목:
-- SwiftUI View body 구조 변경 → 레이아웃 영향
-- @State/@Binding 변경 → 데이터 흐름 무결성
+- 화면을 그리는 함수의 구조 변경 → 레이아웃 영향
+- 화면 상태 · 바인딩 변경 → 데이터 흐름 무결성
 - Listener/Delegate 변경 → 메모리 누수 패턴 (CLAUDE.md 금지 패턴)
 - **완료기준 (UI/제스처/애니메이션 동작 변경 시)**: 빌드 통과 ≠ 완료. visual oracle(launch_app_sim + screenshot · 실기기 시각 확인)은 필수다 — 보지 못했으면 **미충족**으로 보고하고 "완료" 로 적지 않는다. 자동으로 볼 수 없는 환경이면 `[미측정: 자동화 불가]` 로 적어 Gate 5 의 수동 이관 줄로 넘긴다(fz-code 와 같은 규칙 · 범위는 `modules/build.md` Gate 체크리스트).
 ```
@@ -202,12 +202,12 @@ Plan에 Transformation Spec이 포함된 경우에만 diff가 Spec 요구사항�
 - [ ] Protocol Conformance 통과? (시그니처 변경 시, 프로토콜 선언부 동기화 확인)
 - [ ] Source Fidelity 통과? (리팩토링 시, 원본 대비 추가된 파라미터/로직 없음)
 - [ ] Transformation Equivalence 통과? (Spec 있을 때, 스레드/에러/추상화 요구사항 준수)
-- [ ] ⛔ Concurrency Safety Audit 을 **실행했고** 통과했는가? ([Swift] 싱글톤 가변 상태 동기화 · 콜백 스레드 · @Published 스레드 — modules/safety-audit.md · 그 밖의 언어: 검증 4-J 의 셋 · "해당 없음" 이면 판정 근거를 적는다)
-- [ ] ⛔ Zero-Exception Thread Rule 통과? ([Swift] main queue 변환에 @MainActor · `MainActor.run` 이 모두 빠진 자리 없음)
+- [ ] ⛔ Concurrency Safety Audit 을 **실행했고** 통과했는가? ([언어 팩] 싱글톤 가변 상태 동기화 · 콜백 스레드 · 화면에 알리는 상태의 스레드 — modules/safety-audit.md · 팩이 없는 언어: 검증 4-J 의 셋 · "해당 없음" 이면 판정 근거를 적는다)
+- [ ] ⛔ Zero-Exception Thread Rule 통과? (주 스레드에서 돌던 변환에 그 보장이 빠진 자리 없음)
 - [ ] ⛔ Wrapper Scope Minimality 통과? (이동 래퍼 블록 내 불필요 문장 없음 — 단언 API 제외 · F-237) [ablation: scope-min-v1]
 - [ ] ⛔ 요청 파라미터 키 동등성 통과? (원본 대비 추가/삭제 키 없음)
 - [ ] ⛔ Default-Deny 통과? (Spec 기술적 주장에 [verified] 태그 존재)
-- [ ] ⚠️ Swift Naming Compliance 권장 통과? ([Swift] 검증 4-N **candidate** — 활성 강제 X)
+- [ ] ⚠️ Naming Compliance 권장 통과? (검증 4-N **candidate** — 활성 강제 X)
 - [ ] ⚠️ Session-added Assets Application 권장 통과? (검증 4-O **candidate** — 활성 강제 X)
 - [ ] ⛔ 형제 관례 판정이 **양방향**인가? (관례 존중 + 선례 이전 가능성 — `modules/review-structural-axes.md` §E)
 - [ ] ⚠️ Post-State Consistency 권장 통과? (검증 4-P **candidate** — 활성 강제 X. **형제 균일성 게이트 통과 시에만** 발화, 접근수준·소유권 축 제외)
@@ -309,7 +309,7 @@ Gate 별 이슈 수다. 실행 기록을 닫을 때(`run_metrics.py end`) 이 �
   GOOD: Plan의 Anti-Pattern Constraints Grep 패턴으로 변경 파일 + 관련 모듈 전수 검색 → 매칭 0 확인
 
 예시 3 — Source Fidelity (검증 4-H → 절차: modules/review-checks.md, 리팩토링/마이그레이션):
-  BAD:  컴파일+테스트 통과 → "동작 유지" 판정 (`.done` main queue → 일반 Task 미감지)
+  BAD:  컴파일+테스트 통과 → "동작 유지" 판정 (주 스레드 콜백 → 스레드를 정하지 않은 비동기 작업으로 바뀐 것을 못 봄)
   GOOD: Transformation Spec의 실행 스레드/에러 경로/파라미터 키 3축 모두 일치 확인
 ```
 

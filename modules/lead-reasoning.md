@@ -23,7 +23,7 @@
 - **Literal Scope**: 지시에 등장한 키워드를 직접 처리
   - 예: "networkService 제거" → `networkService` 포함 코드 삭제
 - **Semantic Scope**: 지시의 의도가 달성되기 위해 필연적으로 따라오는 작업
-  - 예: "DI 제거" → DI를 위해 추가된 `override init`, stored property, convenience init도 제거 대상
+  - 예: "DI 제거" → DI를 위해 추가된 생성자 재정의, 저장 속성, 보조 생성자도 제거 대상
 
 **원칙**: Literal 실행은 최소 조건, Semantic 실행은 완전 조건. 차이가 잔존 코드를 만든다. 사용자가 원칙을 이유로 결정을 뒤집으면 그 원칙이 가리키는 종류 전체(같은 축의 항목)를 한 번 세고, 반대 방향 판정이 남은 항목은 승인 질문에 올린다(F-661). Lead 가 스스로 든 이유로 사전 승인 패턴 한 줄을 뺄 때도 같은 꼴 전부를 세고, 남긴 줄은 그 패턴이 허용하는 가장 나쁜 명령과 함께 묻는다(F-688).
 
@@ -67,16 +67,16 @@ GOOD: "public 싱글톤 메서드 → 누구든 어디서든 호출 가능 → �
 한 블록 내의 "순수 연산"과 "side effect"를 같은 스레드 안전성 범주로 취급하는 오류.
 
 ```
-BAD:  "JSON 파싱은 순수 연산 → 프로퍼티 할당도 MainActor 불필요"
+BAD:  "JSON 파싱은 순수 연산 → 프로퍼티 할당도 주 스레드 불필요"
       → 파싱(순수: 입력→출력, 외부 상태 변경 없음)과 할당(side effect: self.property 변경)은 다른 범주
       → 프로퍼티 할당을 background에서 실행하면 Main thread 소비자와 data race
 
 GOOD: "JSON 파싱은 background OK. 프로퍼티 할당은 소비자 스레드를 확인 후 결정"
       → 파싱: let json = try JSONSerialization... (순수 → 어디서든 OK)
-      → 할당: self.requestId = value (side effect → 소비자가 Main이면 MainActor 필요)
+      → 할당: self.requestId = value (side effect → 소비자가 Main이면 주 스레드 필요)
 ```
 
-**원칙**: 코드 블록을 "MainActor 밖으로 이동"할 때, 블록 내 각 문장을 순수 연산(외부 상태 무변경)과 side effect(프로퍼티 할당, UI 갱신, 알림 발송)로 분류. side effect는 소비자 스레드를 확인 후 배치.
+**원칙**: 코드 블록을 "주 스레드 밖으로 이동"할 때, 블록 내 각 문장을 순수 연산(외부 상태 무변경)과 side effect(프로퍼티 할당, UI 갱신, 알림 발송)로 분류. side effect는 소비자 스레드를 확인 후 배치.
 
 ### 추정 → 사실 오류 (Speculation-to-Fact Fallacy)
 
@@ -193,7 +193,7 @@ plan 출력에 포함하여 code→review까지 cross-phase 전달.
 
 | ID | Type | Trigger | Locus | Reason | Policy | Status |
 |----|------|---------|-------|--------|--------|--------|
-| IMP-1 | exec | DI 제거 | CheckoutBuilder.override init | DI를 위해 추가된 구조 | include | approved |
+| IMP-1 | exec | DI 제거 | CheckoutBuilder 의 생성자 재정의 | DI를 위해 추가된 구조 | include | approved |
 | IMP-2 | obs | 작업 중 발견 | CouponUseCase.maxRetries | caller 주입 = DIP 위반 | report | report_only |
 
 - **exec** 항목: plan의 Step에 명시. code에서 구현. review에서 누락 검증.
@@ -241,13 +241,13 @@ plan 출력에 포함하여 code→review까지 cross-phase 전달.
 
 ## 7. 변경 유형별 구조적 잔존물 체크리스트
 
-plan의 Anti-Pattern Constraints 작성 시 참조.
+plan의 Anti-Pattern Constraints 작성 시 참조. 언어 팩에 변환 문서가 있으면 그 언어의 Grep 꼴은 거기에 있다.
 
 | 변경 유형 | 확인할 잔존물 | Grep 패턴 예시 |
 |----------|-------------|---------------|
-| DI 제거 | override init, stored property, convenience init, DI용 protocol | `override init` |
+| DI 제거 | 생성자 재정의, 저장 속성, 보조 생성자, DI용 인터페이스 | (생성자 재정의 선언) |
 | 프로토콜 삭제 | conformance 선언, extension, 메서드 구현 | `: {Protocol}` |
-| 클래스 계층 변경 | override 메서드, super 호출, 하위 init | `override func`, `super.` |
+| 클래스 계층 변경 | override 메서드, super 호출, 하위 init | `override`, `super.` |
 | import 제거 | typealias, utility 타입 잔존 사용 | (Symbol Inventory) |
 | 싱글톤 → DI | .shared 호출, 글로벌 접근 경로 | `.shared` |
 

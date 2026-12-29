@@ -29,7 +29,7 @@ metadata:
 
 ## 개요
 
-> ⛔ Phase 0 (작업 폴더) → 0b (맥락) → 0c (제약 실측) → 0.5 (방향) → 1 (계획) → 1.5 (Swift 점검) → 1b (독립 플랜 대조) → 2 (다른 눈) → 3 (반영 · 승인) → 마감 → /fz-code
+> ⛔ Phase 0 (작업 폴더) → 0b (맥락) → 0c (제약 실측) → 0.5 (방향) → 1 (계획) → 1.5 (언어 팩 점검) → 1b (독립 플랜 대조) → 2 (다른 눈) → 3 (반영 · 승인) → 마감 → /fz-code
 
 - **Lead 가 계획을 처음부터 끝까지 세운다.** 크기에 따라 방식을 바꾸지 않는다. 다 세우면 만들지 않은 쪽이 한 번 본다(정본 `modules/mode-gate.md`)
 - 이 문서의 절 순서가 실행 순서다. compact 뒤 절차가 보이지 않으면 이 SKILL.md 를 다시 Read 한다
@@ -51,7 +51,7 @@ metadata:
 | modules/promotion-ledger.md | P1/P2 조치 eligible session 관측 기록 (학습 승격 금지) |
 
 ## 스택 스킬 (있으면 쓴다 · 없어도 진행)
-> 상태 줄의 `스택 스킬` 에 이름이 있거나 Swift 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
+> 상태 줄의 `스택 스킬` 에 이름이 있거나 언어 팩이 맡는 파일을 다루는 경우에만 `modules/stack-skill.md` 를 따른다(부르기 · 읽을 참조 · `## 스택 스킬 판정` 칸). 보는 쪽에는 Skill 도구가 없으므로 그 스킬이 요구하는 것 몇 줄을 `스택 스킬 요구 사항` 으로 브리프에 싣는다.
 
 ---
 
@@ -177,7 +177,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 - [ ] 설계 스트레스 테스트(Q1-Q6) 수행 완료?
 - [ ] 소비자 영향이 식별되었으면 계획에 반영?
 - [ ] 리팩토링 작업이면 Anti-Pattern Constraints 작성?
-- [ ] ⛔ 새 SPM 패키지 생성이면 Chore Step 포함? (.gitignore .build, Package.resolved, pbxproj 등록)
+- [ ] ⛔ 새 패키지 생성이면 Chore Step 포함? (빌드 산출 폴더 무시 등록 · 의존성 잠금 파일 · 프로젝트 파일 등록 — 파일 이름은 언어 팩의 빌드 문서)
 - [ ] ⛔ 모듈화 작업이면 Concern Classification 수행? (각 public type의 관심사가 모듈 책임에 부합)
 - [ ] ⛔ 패턴 변환 Step에 Transformation Spec 작성? (원본 스레드/에러/추상화/언어 제약 확인)
 - [ ] ⛔ Transformation Spec의 기술적 주장에 [verified: source] 태그가 있는가? (Default-Deny)
@@ -193,14 +193,14 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 
 ---
 
-## Phase 1.5: Swift Anti-Pattern Pre-block (Swift/iOS 프로젝트 한정)
+## Phase 1.5: 언어 팩 계획 전 점검
 
-> 발동: CLAUDE.md `## Architecture`가 Swift/iOS 지정 + Plan에 SwiftUI/Concurrency/패턴 변환 포함 시 필수. 비Swift/iOS는 스킵.
-> 본문: `modules/stack-skill.md` § 언어 팩의 계획 전 점검 문서 (Level 3) — 3 원칙(P1 SwiftUI 결정 / P2 Concurrency isolation / P3 패턴 변환 보존) + 각 원칙 token + Few-shot.
+> 발동: 쓰기 범위 파일의 언어를 맡는 팩에 계획 전 점검 문서가 있고 계획이 그 문서의 발동 조건(화면 · 동시성 · 패턴 변환)에 들면 필수. 팩이 없으면 스킵.
+> 본문: `modules/stack-skill.md` § 언어 팩의 계획 전 점검 문서 (Level 3) — 3 원칙(P1 화면 결정 / P2 동시성 격리 / P3 패턴 변환 보존) + 각 원칙 token + Few-shot.
 
-### Gate 1.5: Swift Anti-Pattern Pre-block 통과
-- [ ] Swift/iOS 프로젝트 + SwiftUI/Concurrency/패턴 변환 plan? (해당 시 계획 전 점검 문서 Read 후 진입)
-- [ ] P1 SwiftUI 결정 명시? (owner / availability / View 책임)
+### Gate 1.5: 언어 팩 계획 전 점검 통과
+- [ ] 맡는 팩이 있고 발동 조건에 드는 plan? (해당 시 계획 전 점검 문서 Read 후 진입)
+- [ ] P1 화면 결정 명시? (owner / availability / 화면의 책임)
 - [ ] P2 Concurrency isolation 범위 결정? (scope / 병렬화 / continuation 정당화)
 - [ ] P3 패턴 변환 시 원본 동작 보존? (스레드 / defer-await / enum catch)
 - 1건 미해결 → ⛔ Phase 2 차단

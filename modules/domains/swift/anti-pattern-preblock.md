@@ -15,7 +15,7 @@
 
 ## 발동 조건
 
-CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + Plan에 다음 중 하나 포함 시 필수:
+Swift 파일을 다루거나 CLAUDE.md `## Architecture`가 Swift/iOS 프로젝트 + Plan에 다음 중 하나 포함 시 필수:
 - SwiftUI/Concurrency 패턴 신규 도입
 - 패턴 변환 (PromiseKit→async, callback→async, RxSwift→Combine 등)
 
@@ -123,11 +123,12 @@ bash -eu <<'CHECK' && echo "SWIFT_PREBLOCK_CONTRACT_OK"
 R="$(bash scripts/resolve-plugin-root.sh)"   # 플러그인 루트 해석 (자기 위치 기준)
 F="$R/skills/fz-plan/SKILL.md"
 # Phase 1.5 reference 존재
-grep -q 'Phase 1\.5.*Swift Anti-Pattern Pre-block' "$F"
+grep -q '^## Phase 1\.5: 언어 팩 계획 전 점검' "$F"
 # 울타리 안의 예시와 다른 절(앞의 모듈 표에도 같은 말이 있다)은 증거가 아니다
-unfenced() { awk '/^ *(```|~~~)/{f=!f;next} !f' "$1"; }
-unfenced "$F" | awk '/^##? /{on=/^## Phase 1\.5/} on' | grep 'stack-skill\.md.*언어 팩의 계획 전 점검' >/dev/null
-unfenced "$R/modules/stack-skill.md" | grep '^| 계획 전 점검 |.*modules/domains/swift/anti-pattern-preblock\.md' >/dev/null
+SEC="$(python3 "$R/scripts/md_section.py" "$F" 'Phase 1\.5: ')"
+grep -q 'stack-skill\.md.*언어 팩의 계획 전 점검' <<<"$SEC"
+TAB="$(python3 "$R/scripts/md_section.py" "$R/modules/stack-skill.md" '언어 팩')"
+grep -q '^| 계획 전 점검 |.*`anti-pattern-preblock\.md`' <<<"$TAB"
 # Gate 1.5 존재
 grep -q 'Gate 1\.5' "$F"
 # 본 모듈 자체에 3 원칙 + Few-shot 존재

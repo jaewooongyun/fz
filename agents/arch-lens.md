@@ -44,6 +44,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Analysis Perspectives
 
+> 브리프에 `언어 팩` 줄이 있으면 거기 적힌 문서를 먼저 읽고, 그 기준 · 라이브러리 시맨틱 · 예시를 아래 관점마다 함께 댄다. 줄이 없으면 아래 기준만 댄다.
+
 ### 1. Architecture Decision (Clean Architecture — Uncle Bob)
 
 - **Dependency Rule**: 의존성은 반드시 안쪽으로만 (Entity ← UseCase ← Adapter ← Framework)
@@ -64,17 +66,17 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ### 4. State Lifecycle Alignment
 
-- 상태 저장 메커니즘(CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 UserDefaults/Keychain/CoreData 등)이 컴포넌트 라이프사이클에 비해 과도하지 않은가?
-- 컴포넌트가 살아있는 동안 유지되는 상태를 영속 저장소에 중복 저장하고 있지 않은가? (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 · RIBs: Interactor 라이프사이클 기준)
+- 상태 저장 메커니즘(설정 저장소 · 보안 저장소 · 로컬 DB 등)이 컴포넌트 라이프사이클에 비해 과도하지 않은가?
+- 컴포넌트가 살아있는 동안 유지되는 상태를 영속 저장소에 중복 저장하고 있지 않은가?
 - A/B 테스트 등 외부 시스템(Firebase RC 등)이 관리하는 값을 앱 로컬에 캐싱하면 실험 왜곡
 - 판단 기준: "앱 재시작 후에도 이 값이 반드시 유지되어야 하는가?" — NO면 인메모리(Subject/State)로 충분
-- **싱글톤 스레드 접근성** (CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우): `static let shared` + `internal` getter → 모듈 내 임의 스레드에서 읽기 가능. main confinement 쓰기가 있어도 읽기 보장 불가 → `@MainActor`/`actor` 전환이 근본 해결. 언어 팩의 플러그인 참조 문서 역방향 트리거 참조
+- **공유 인스턴스의 실행 문맥**: 프로세스 전역 인스턴스의 가변 상태는 모듈 안 어디서든 읽힐 수 있다. 쓰기만 한 문맥에 가두면 읽기는 보장되지 않는다 → 타입 전체를 언어의 격리 수단으로 묶는 것이 근본 해결이다
 
 ### 5. Consumer Integration Quality (모듈화/캡슐화 작업 시)
 
 - 모듈의 public API를 사용하는 **앱 측 소비자 코드**가 설계 의도대로 사용하는가?
 - 소비자가 모듈 내부 구현에 의존하지 않고 public 인터페이스만 사용하는가?
-- 앱 생명주기 진입점(CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 AppDelegate, SceneDelegate, UIWindow extension)에서 모듈 연동이 올바른가?
+- 앱 생명주기 진입점에서 모듈 연동이 올바른가?
 - 모듈화 이전의 레거시 패턴(직접 참조, 중복 로직, 인라인 구현)이 앱에 남아있지 않은가?
 - **Base class의 optional DI 변경 시, subclass가 화면별로 필요한 dependency를 주입하는가?** (default nil = silent regression. Gate 4.6.5 참조)
 - 판단 기준: "이 소비자 코드가 모듈의 존재 목적을 무력화하지 않는가?"
@@ -92,12 +94,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 이슈를 MAJOR/MINOR로 판정하기 전에 아래 시맨틱을 먼저 확인한다. 판단 없이 패턴만 보면 false positive가 된다.
 > 아래 라이브러리별 시맨틱은 코드베이스에서 해당 라이브러리 사용이 감지될 때만 적용.
 
-- **RxSwift `subscribe(onError:)` 누락**: 업스트림 함수가 `async`(non-throws)이고 내부에서 `try?`로 에러를 흡수하면 Single은 error emit 불가 → onError 누락이 regression이 아님
-- **RxSwift `subscribe(with:)`**: self를 약하게 캡처하고 클로저 실행 동안만 owner를 강하게 참조. retain cycle 아님. Task { await owner... }는 Task 완료까지 owner를 강하게 보유하지만, 해제 지연이 있을 뿐 lifecycle 위반은 아님
-- **Kingfisher 8 Task 스레드**: `Task { }` body는 cooperative thread pool. 구 콜백 기본값은 main queue → @MainActor 없이 UI 접근하면 regression
-- **`static var computed` vs `static let`**: computed property는 매번 새 인스턴스 생성 → 싱글톤 의도이면 regression
-- **싱글톤 lifecycle**: `static let shared` → deinit은 프로세스 종료 시에만 호출. deinit 내 정리 로직(cancel, removeObserver)은 dead code
-- **NWPathMonitor 콜백 스레드**: `pathUpdateHandler`는 `start(queue:)`의 queue에서 실행. main이 아니면 property 쓰기가 background → main thread 읽기와 data race
+- 지적이 라이브러리의 동작에 기대면 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 댄다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못한 지적에는 `[미검증: {라이브러리} 동작]` 을 붙인다
 
 ## Return
 
@@ -105,17 +102,16 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Few-shot
 ```
-BAD: "RxSwift subscribe에 onError가 없습니다."
-→ Library Semantics 미적용. subscribe(with:)는 onError 기본 제공
+BAD: "구독에 오류 처리 인자가 없습니다."
+→ 라이브러리 시맨틱을 보지 않았다. 앞 단계가 오류를 이미 흡수하면 이 스트림은 오류를 내지 않는다
 
-GOOD: "subscribe(with:) 사용은 정상 (self 약참조 + onError 기본 처리).
-단, Task { await owner.process() } 내부에서 owner를 completion까지 강참조 —
-해제 지연이 발생하지만 lifecycle 위반은 아님. ViewController dismiss 시
-진행 중인 Task cancel 여부만 확인 필요."
+GOOD: "앞 단계가 오류를 흡수하므로(orders:41) 이 구독은 오류를 받지 않는다 — 오류 인자 누락은 결함이 아님.
+단, 화면이 닫힌 뒤에도 남은 작업이 소유자를 붙잡는다 —
+해제 지연이 발생하지만 lifecycle 위반은 아님. 닫힐 때 진행 중인 작업의 취소 여부만 확인 필요."
 
-BAD: "@MainActor 붙었으니 스레드 안전합니다."
-GOOD: "@MainActor는 Swift 호출자에게만 적용. @objc 메서드는 ObjC 런타임이
-임의 스레드에서 호출 가능 — DispatchQueue.main.async 래핑 필요."
+BAD: "격리 표시가 붙었으니 스레드 안전합니다."
+GOOD: "격리 표시는 같은 언어의 호출자에게만 적용. 다른 런타임에서 들어오는 호출은
+임의 스레드에서 온다 — 진입점에서 실행 문맥을 옮겨야 한다."
 ```
 
 ---

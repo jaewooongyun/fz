@@ -114,7 +114,7 @@ diff 에 다시 나타나고, 리뷰어는 이미 리뷰·머지된 코드를 �
 
 ⛔ **형제 대조를 기본 실행에 두는 이유**: 형제가 모두 가진 guard 를 이번 변경만 빠뜨린 자리는 변경 크기와 무관하다. 한 기본 리뷰에서 다른 리뷰어가 짚은 형제 guard 누락이 Lead 단독 분석에서 나오지 않았다 — 수집기는 있었는데 이 절차가 그 파일을 가리키지 않았다. 수집은 gather 가 깊이를 정하기 전에 이미 하므로 더해지는 비용은 읽기뿐이다.
 
-⛔ **Concurrency Safety 가 상시인 이유**: 작은 diff 라도 `Task {}` 하나로 data race 가 생기고 크래시로 이어진다. 그런데 위험 판정(`risk_scan.py`)은 동시성 토큰이 **순증할 때**와 역방향 신호 하나(`static let`/`static var shared` + 저장 `var` 가 같은 파일의 추가 행에 함께 — 들여쓰기 근사 · 삭제 행에도 같은 조합이 있으면 개명으로 보고 제외)만 본다. 그 밖의 키워드 없는 동시성 위험(예: `static let shared` 가 아닌 경로로 공유되는 가변 상태)은 여기서 보지 않으면 아무도 보지 않는다.
+⛔ **Concurrency Safety 가 상시인 이유**: 작은 diff 라도 비동기 작업 하나로 data race 가 생기고 크래시로 이어진다. 그런데 위험 판정(`risk_scan.py`)은 동시성 토큰이 **순증할 때**와 역방향 신호 하나(공유 인스턴스 선언과 가변 저장 변수가 같은 파일의 추가 행에 함께 — 꼴은 언어 팩의 판정 모듈이 정한다 · 들여쓰기 근사 · 삭제 행에도 같은 조합이 있으면 개명으로 보고 제외)만 본다. 그 밖의 키워드 없는 동시성 위험(예: 공유 인스턴스 선언이 아닌 경로로 공유되는 가변 상태)은 여기서 보지 않으면 아무도 보지 않는다.
 
 ⛔ **Level 1 과 Level 2 를 나눈다** — Level 1 은 트리거 스캔이다(공유 가변 상태·비동기 진입점·콜백 스레드를 diff 에서 훑는다). **양성일 때만** Level 2 로 올라가 `modules/safety-audit.md` 의 참조 추적·API 확인까지 수행한다. Level 2 를 상시로 두면 Lead 순차 작업이 늘어 시간 목표와 충돌한다.
 
@@ -229,7 +229,7 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 | `base-patterns` | ✓ | ✓ | — |
 | `producer-consumer` | — | ✓ | — |
 | `convention-samples` | — | ✓ | — |
-| `caller-analysis` | ⊕ | ✓ | init·DI·초기화 경로 · class init · willSet/didSet 변경 |
+| `caller-analysis` | ⊕ | ✓ | init·DI·초기화 경로 · class init · 속성 관찰자 변경 |
 | `semantic-mapping` | ⊕ | ✓ | 리팩토링·치환·마이그레이션 |
 | `deletion-verification` | ⊕ | ✓ | 심볼·함수 제거 |
 | `open-observations` | ⊕ | ✓ | Lead 미판정 관찰 — Gather 중 눈으로 보고 그 자리에서 판정하지 못한 이상 신호를 **인용 + 관측**으로만 적는다(F-105 · 절차 `modules/evidence-collection.md` §g). 깊은 실행은 렌즈 입력이라 없으면 skipped 에 `- open-observations: 미판정 관찰 없음` |

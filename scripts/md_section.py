@@ -7,7 +7,7 @@
 
 소비자(import md_section): check_failure_table(끝 `^#{1,2}\\s`) ·
 check_ab_protocol(제목 포함 · 끝 `^##\\s`) · check_release_notes(끝 `^### v\\d`).
-⛔ 모양이 다른 추출은 옮기지 않았다 — check_gpt_skill_portability 는 줄 목록 · 제목 색인을, extract_project_rules 는
+⛔ 모양이 다른 추출은 옮기지 않았다 — check_gpt_skill_portability 는 제목 색인을, extract_project_rules 는
 여러 절 분할을, measure_constraint_load 는 절별 집계를 돌려준다(한 함수로 합치면 인자가 모양마다 자란다).
 
 셸에서 부르기: `md_section.py <문서> '<제목 줄 정규식>'` — 울타리(``` · ~~~) 안을 비운 글에서 그 제목 아래를 낸다. 문서의 확인 블록이 awk 로 절을

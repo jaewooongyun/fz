@@ -56,7 +56,7 @@ python3 -c "import anthropic" 2>/dev/null || echo "pip install anthropic 필요"
 
 ```
 BAD: "스킬을 만들어줘"
-GOOD: "fz-test라는 이름으로 테스트 자동화 스킬 만들어줘, XCTest 결과 파싱하고 리포트 생성하는 용도야"
+GOOD: "fz-test라는 이름으로 테스트 자동화 스킬 만들어줘, 테스트 결과 파싱하고 리포트 생성하는 용도야"
 ```
 
 ### should-not-trigger 쿼리 (10개)

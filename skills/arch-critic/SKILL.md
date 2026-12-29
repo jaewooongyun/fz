@@ -78,25 +78,7 @@ ${WORK_DIR}/evidence/semantic-mapping.md    # API/condition mapping atom-level (
 
 ### 분석 기준
 
-> Protocol Composition 부터 Value vs Reference 까지 네 항목은 Swift 문법 기준이라 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우에만 적용한다. 컴포넌트 역할 분리 · 의존성 방향 검증은 언어와 무관하게 적용한다.
-
-**Protocol Composition vs Inheritance**
-- 상속 2단계 이상 발견 → Protocol + Default Implementation 전환 검토
-- 다중 상속 불필요한 곳에서 class 사용 → struct + protocol 전환 제안
-
-**Protocol Default Implementation 남용**
-- 동일 Protocol에 default impl 10개 이상 → 구현체가 의미 모르고 컴파일되어 런타임 버그 위험
-- Default impl이 concrete 타입의 로직을 숨기는 경우 → 명시적 구현 권고
-
-**Generic vs Existential (some/any)**
-- `any Protocol` 사용 시 Protocol Witness Table(PWT) 간접 호출 비용 정당화 여부 검토
-- `some Protocol`로 대체 가능한 경우 탐지 (단일 구현체 컨텍스트)
-- associated type이 있는 Protocol에 `any` 사용 → 컴파일 에러 또는 성능 비용 경고
-
-**Value vs Reference Semantics**
-- DTO/Model에 class 사용 → struct 전환 제안 (CoW 이점)
-- 비즈니스 로직/라우팅 담당 객체에 struct → 참조 공유 필요하므로 class 유지가 올바름
-- `mutating` 메서드가 없는 struct → 불변 처리 가능 여부 확인
+> 아래 둘은 언어와 무관하게 적용한다. 상속과 계약 · 값과 참조의 기준은 언어마다 다르다 — 브리프의 `언어 팩` 문서에 있으면 함께 댄다.
 
 **컴포넌트 역할 분리 (CLAUDE.md `## Architecture` 참조)**
 - CLAUDE.md에 정의된 아키텍처 패턴에 따라 각 컴포넌트의 역할 경계가 올바른지 검증
@@ -112,79 +94,36 @@ ${WORK_DIR}/evidence/semantic-mapping.md    # API/condition mapping atom-level (
 
 ### 분석 기준
 
-> 이 관점의 기준(some vs any · @retroactive · @unknown default · Module Boundary)은 Swift 문법 기준이라 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우에만 적용한다.
+> 언어별 문법 기준은 브리프의 `언어 팩` 문서에 있으면 함께 댄다.
 
-**some vs any 확장성 (중요)**
-- public API에 `some Protocol` 반환 → 미래에 다형성 확장 불가 (단일 concrete 타입 고정)
-- 경고 기준: public/internal 함수의 반환 타입에 `some` 사용 + 확장 가능성 있는 도메인
-- 예외: private/fileprivate 범위는 경고 불필요
+**공개 API 의 확장성**
+- 공개 함수가 구체 타입 하나로 반환을 고정한다 → 나중에 다른 구현이나 시험 대역으로 바꿀 수 없다. 넓힐 가능성이 있는 도메인이면 경고한다
+- 예외: 모듈 안에서만 쓰는 함수는 경고 불필요
 
-**@retroactive conformance**
-- 외부 타입(서드파티/Foundation)에 Protocol conformance 추가 → 모듈 간 충돌 위험
-- `extension SomeExternalType: SomeProtocol {}` 패턴 탐지
+**외부 타입에 계약 덧붙이기**
+- 서드파티 · 표준 라이브러리 타입에 우리 계약의 채택을 더한다 → 모듈 간 충돌 위험
 
-**enum 확장성**
-- switch에서 `default:` 사용 시 새 case 추가에 무방비 → `@unknown default` 전환 권고
-- 단, 의도적 catch-all이면 주석 존재 여부 확인
+**열거형 확장성**
+- 분기의 기본 갈래가 새 값을 조용히 삼킨다 → 새 값에서 알 수 있게 바꾼다. 의도적 catch-all 이면 주석 존재 여부 확인
 
 **Module Boundary**
-- `public` 노출이 과도한 경우 탐지 (internal로 충분한 심볼)
-- `@testable import` 없이는 접근 불가한 심볼에 의존 → 설계 위험
-- `internal` API를 Protocol로 감싸지 않고 직접 노출 → 경계 위반
+- 공개 노출이 과도한 경우 탐지 (모듈 내부로 충분한 심볼)
+- 시험용 우회 접근 없이는 닿지 못하는 심볼에 의존 → 설계 위험
+- 내부 API 를 계약으로 감싸지 않고 직접 노출 → 경계 위반
 
 ---
 
-## Few-shot 예시: some vs any 확장성 비교
+## Few-shot 예시: 공개 API 의 구체 타입 고정
 
-### 예시 시나리오
+```
+BAD: "makePresenter() 가 구체 타입을 반환합니다. 추상 타입으로 바꾸세요."
+→ 쓰는 쪽을 보지 않았다. 모듈 안에서만 쓰고 구현이 하나면 구체 타입이 낫다
 
-```swift
-// PR 변경사항:
-// OrderDetailViewPresenter.swift
-
-protocol OrderPresenterProtocol {
-    func configure(with order: Order)
-    var isLoading: Bool { get }
-}
-
-// 문제가 있는 패턴 (public API에 some 사용)
-class OrderDetailViewController: UIViewController {
-    private var presenter: some OrderPresenterProtocol  // Swift 5.7+에서는 stored property 불가
-
-    func makePresenter() -> some OrderPresenterProtocol {  // <- 문제!
-        return OrderDetailPresenter()
-    }
-}
-
-// 올바른 패턴 (확장성 있는 설계)
-class OrderDetailViewController: UIViewController {
-    private var presenter: any OrderPresenterProtocol  // Existential → 다형성 허용
-
-    func makePresenter() -> any OrderPresenterProtocol {  // 다른 구현체로 교체 가능
-        return OrderDetailPresenter()
-    }
-}
+GOOD: "makePresenter() 는 공개 API 이고 시험 모듈이 대역을 넣어야 한다(tests/order:12).
+구체 타입 반환이라 넣을 수 없다 → 계약 타입 반환으로 전환 (Severity: minor)."
 ```
 
-**이 이슈에 대한 올바른 리뷰 판단**:
-- `makePresenter()`가 `internal` 메서드이고 현재 구현체가 1개뿐이라면 → `some` 사용은 허용 (성능 이점)
-- `makePresenter()`가 `public` 또는 외부 모듈에서 테스트/Mock 교체가 예상된다면 → `any` 전환 권고 (Severity: minor)
 - 판단 기준: "이 코드를 사용하는 팀원이 Mock을 주입할 수 있는가?" → No이면 경고
-
-### 예시 이슈 출력
-
-```json
-{
-  "id": "ARCH-002",
-  "perspective": "extensibility",
-  "file": "OrderDetailViewController.swift",
-  "line_range": "23-25",
-  "severity": "minor",
-  "confidence": 75,
-  "description": "public API makePresenter()가 `some OrderPresenterProtocol`을 반환. 미래에 Mock이나 다른 구현체로 교체 불가.",
-  "suggestion": "`any OrderPresenterProtocol`로 변경하여 다형성 확보. 성능 민감 구간이면 `internal`로 범위 축소 후 유지."
-}
-```
 
 ---
 
@@ -345,7 +284,7 @@ window.addSubview(containerView)  // <- window 레벨, cleanupViews 범위 밖
 
 핵심: PR 리뷰는 PR이 만든 변화를 평가한다. 기존 코드와 동일한 동작을 PR의 결함으로 분류하지 않는다.
 
-**삭제 vs 이동**: diff에서 코드 삭제를 발견하면 "누락"으로 즉단하지 않는다. 모듈화/리팩토링 PR에서는 로직이 레이어 간 이동(Interactor→UseCase 등)하는 것이 일반적이다. "삭제됨" 판정 전에 PR 전체에서 동일 로직의 이동 여부를 확인한다.
+**삭제 vs 이동**: diff에서 코드 삭제를 발견하면 "누락"으로 즉단하지 않는다. 모듈화/리팩토링 PR에서는 로직이 레이어 간 이동(화면 로직→도메인 로직 등)하는 것이 일반적이다. "삭제됨" 판정 전에 PR 전체에서 동일 로직의 이동 여부를 확인한다.
 
 ---
 
