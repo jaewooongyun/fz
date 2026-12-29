@@ -74,7 +74,7 @@ ITEMS = [
     ("N15", "DETERMINISTIC", "all",      "상대 Markdown 링크 · 앵커 해소 — `](경로#조각)` 의 경로는 **그 문서 폴더 기준**으로 실재(파일시스템)를 보고, `#조각` 은 대상 문서(조각만 있으면 그 문서)의 heading slug(#N8 규칙 + H1)에서 찾는다. 펜스 · 인라인 코드 스팬 · URL 은 뺀다. 꺾쇠 목적지 `<…>` 는 벗겨서 판정한다. 소관: 목차 블록의 같은 파일 앵커는 #N8 · 링크 목적지 밖의 경로 표기는 #6 (⛔ 범위 외 — 건너뛴다: 참조형 링크 · HTML 앵커 · .md 아닌 대상의 조각 · `%` 가 든 목적지 · `/` 로 시작하는 목적지)"),
     ("N16", "DETERMINISTIC", "scripts",  "파이썬 컴파일 경고 — `scripts/*.py` · `mods/*/hooks/*.py` 를 컴파일해 SyntaxWarning(잘못된 이스케이프) 0 (F-1152: 부를 때마다 stderr 에 경고가 섞였다)"),
     ("N17", "DETERMINISTIC", "all",      "로드본 검사 호출 — 문서가 `${FZ_PLUGIN_ROOT}/scripts/` · `{플러그인 루트}/scripts/` 로 부르는 스크립트 가운데 자기 위치의 부모 트리를 검사하는데 그 호출에 `--root` 가 없는 것 0 (F-1301: 고치는 트리가 아니라 로드된 판을 검사한다 — 그 트리의 루트에서 상대 경로로 부른다)"),
-    ("N18", "DETERMINISTIC", "all",      "층 방향 — 아래 층이 위 층을 경로로 가리키는 (파일, 대상) 쌍이 허용 표 `tests/fixtures/docs/layer-allow.tsv` 와 같다: 표에 없는 쌍도, 표에만 남은 쌍도, `cite` 로 약속한 문서를 읽기 꼴로 적은 줄도, 언어 팩(`modules/domains/`)의 파일을 표를 거치지 않고 적은 줄도 위반(정본 `docs/architecture.md` § 층). 재는 방향 = modules → skills · guides · mods / skills → guides · mods / scripts → 스킬 폴더 코드 · mods. ⛔ 범위 외: 이름만 적은 참조 · 트리에 없는 대상 · workflows · agents"),
+    ("N18", "DETERMINISTIC", "all",      "층 방향 — 아래 층이 위 층을 경로로 가리키는 (파일, 대상) 쌍이 허용 표 `tests/fixtures/docs/layer-allow.tsv` 와 같다: 표에 없는 쌍도, 표에만 남은 쌍도, 모듈끼리 서로 읽는 순환도, 언어 팩(`modules/domains/`)의 파일을 표를 거치지 않고 적은 줄도 위반(정본 `docs/architecture.md` § 층). 재는 방향 = modules → skills · guides · mods / skills → guides · mods / scripts → 스킬 폴더 코드 · mods. ⛔ 범위 외: 이름만 적은 참조 · 트리에 없는 대상 · workflows · agents"),
 ]
 DET = {i for i, k, _, _ in ITEMS if k == "DETERMINISTIC"}
 
@@ -1724,11 +1724,17 @@ INTEG_TREE = {
     "docs/pack_n18.md": "modules/" + "domains/zz/p18.md\n", "docs/rationale/pack_n18.md": "modules/" + "domains/zz/p18.md\n",
     "modules/stack-skill.md-notes.md": "modules/" + "domains/zz/p18.md\n",   # 허용한 파일과 앞글자만 같다
     "scripts/pack_n18.py": '# lint:no-root-anchor — 경로를 쓰지 않는 합성 사본\nP = ("modules", "domains", "zz", "p18.md")\n',
-    "modules/cite_n18.md": "정본: modules/ok.md § 실제절\n소비자: ok.md\n판정은 modules/ok.md 를 읽는다\n```\nok.md\n```\nok.md 참조\n",
+    "modules/loop2a_n18.md": "정본: modules/loop3a_n18.md § 실제절 · `loop2b_n18.md` 를 읽는다\n",   # 한 줄의 앞 언급이 인용이어도 뒤 언급은 읽기다
+    "modules/loop2b_n18.md": "loop2a_n18.md 참조\n",
+    "modules/loop3a_n18.md": "## 실제절\n\n소비자: `loop2a_n18.md` — 절차는 `loop3b_n18.md` 를 읽는다\n",   # 줄표 뒤는 소비자 목록이 아니다
+    "modules/loop3b_n18.md": "```\nmodules/loop2a_n18.md\n```\n`loop3c_n18.md` 를 읽는다\n", "modules/loop3c_n18.md": "`loop3a_n18.md` 를 읽는다\n",
+    "modules/cite_n18.md": "## 실제절\n\n`back_n18.md` 를 읽는다\n",   # 음성: 돌아오는 언급이 모두 출처나 울타리 안 예시다
+    "modules/back_n18.md": "정본: modules/cite_n18.md § 실제절\n소비자: 합성 스킬 Phase 0.7 · `cite_n18.md`\n```\nmodules/cite_n18.md\n```\n",
+    "modules/kept1_n18.md": "`kept2_n18.md` 를 읽는다\n", "modules/kept2_n18.md": "`kept1_n18.md` 를 읽는다\n",   # 음성: 허용 표에 적은 순환
     "skills/s18/bad_n18.md": "guides/g18.md\nmodules/ok.md · skills/s18/references/r18.md\n",
     "scripts/bad_n18.py": '# lint:no-root-anchor — 경로를 쓰지 않는 합성 사본\nA = ("skills", "s18", "scripts", "c18.py")\nB = "skills/s18/references/r18.md"\n',
     "tests/fixtures/docs/layer-allow.tsv": "from\tto\tkind\t사유\nmodules/ok_n18.md\tguides/g18.md\tkeep\t합성\nmodules/ok_n18.md\tmods/m18\tdebt\t트리에서 사라진 쌍\nmodules/kind_n18.md\tguides/g18.md\tmaybe\t모르는 종류라 쌍도 허용하지 않는다\n"
-                                           "modules/cite_n18.md\tmodules/ok.md\tcite\t합성\nmodules/ok.md\tmodules/cite_n18.md\tcite\t대지 않는 문서\n"
+                                           "modules/kept1_n18.md\tmodules/kept2_n18.md\tkeep\t합성\nmodules/cite_n18.md\tmodules/back_n18.md\tkeep\t돌지 않는 읽기라 적을 것이 없다\n"
                                            "scripts/deep_n18.py\tskills/s18/scripts/in/one.py\tkeep\t합성\n",
     # 정상 대조군 — 위반 0이어야 한다
     "modules/ok.md": '# T\n\n## 목차\n\n- [실제절](#실제절)\n\n## 실제절\n\n본문\n',
@@ -1764,14 +1770,14 @@ INTEG_EXPECT = {
     "N16": ["scripts/bad_n5.py:4", "scripts/bad_n16.py:2", "mods/m16/hooks/bad_n16.py:2"],
     "N17": ["modules/bad_n17.md:1", "modules/bad_n17.md:2", "modules/bad_n17.md:5", "modules/bad_n17.md:6", "modules/bad_n17.md:7"],
     "N18": ["modules/bad_n18.md:1", "modules/bad_n18.md:2", "modules/bad_n18.md:2", "skills/s18/bad_n18.md:1", "scripts/bad_n18.py:2", "modules/kind_n18.md:1",
-            "modules/cite_n18.md:3", "modules/cite_n18.md:7", "modules/pack_n18.md:1", "modules/pack_n18.md:3", "docs/pack_n18.md:1", "modules/stack-skill.md-notes.md:1", "scripts/pack_n18.py:2", "scripts/deep_n18.py:3",
+            "modules/loop2a_n18.md:1", "modules/loop3a_n18.md:3", "modules/pack_n18.md:1", "modules/pack_n18.md:3", "docs/pack_n18.md:1", "modules/stack-skill.md-notes.md:1", "scripts/pack_n18.py:2", "scripts/deep_n18.py:3",
             "tests/fixtures/docs/layer-allow.tsv:3", "tests/fixtures/docs/layer-allow.tsv:4", "tests/fixtures/docs/layer-allow.tsv:6"],
     "N15": ["modules/bad_n15.md:4", "modules/bad_n15.md:5", "modules/bad_n15.md:6", "modules/bad_n15.md:10",
             "modules/bad_n15.md:11", "guides/n15/linker.md:4", "guides/n15/linker.md:5"],
 }
 
 
-INTEG_WHY = {"N3": "n3-script-comment-cite — 스크립트 주석의 문서 줄 번호 인용 포함(문자열 · tests/ 는 뺀다)", "N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기", "N18": "허용 표에 없는 쌍 · 표에만 남은 행 · 모르는 종류 · 인용으로 약속한 문서의 읽기 꼴 · 표를 거치지 않은 언어 팩"}
+INTEG_WHY = {"N3": "n3-script-comment-cite — 스크립트 주석의 문서 줄 번호 인용 포함(문자열 · tests/ 는 뺀다)", "N9": "F-1295 — 지운 절 제목을 가리키는 줄 포함", "N16": "F-1152 — 잘못된 이스케이프", "N17": "F-1301 — 로드본 경로로 부른 자기 트리 검사기", "N18": "허용 표에 없는 쌍 · 표에만 남은 행 · 모르는 종류 · 모듈끼리 서로 읽는 순환(둘 · 셋) · 표를 거치지 않은 언어 팩"}
 
 
 def run_integration_tests() -> list[str]:
@@ -2299,7 +2305,7 @@ def chk_N17(root: Path | None = None):
 # 층 — 위에서 아래로만 가리킨다(`docs/architecture.md` § 층). 경로 꼴만 센다: 이름만 적은 참조는 어느 층의 것인지 정적으로 풀 수 없다
 # 낱말 경계는 ASCII 다 — 유니코드 `\w` 는 한글을 포함해 `…/SKILL.md를` 의 조사까지 경로로 읽는다
 LAYER_ALLOW = "tests/fixtures/docs/layer-allow.tsv"
-LAYER_KINDS = ("keep", "debt", "cite")   # cite = 층과 무관하게 '출처로만 댄다' 고 약속한 쌍 — 그 파일의 모든 줄이 인용 꼴이어야 한다
+LAYER_KINDS = ("keep", "debt")
 LAYER_UP = {   # 아래 층의 파일 → 위 층으로 가는 경로 꼴. mods 는 하위 플러그인 폴더까지만 본다
     "modules": ((".md",), re.compile(r"(?<![\w-])(skills/[\w-]+/[\w./-]*\w|guides/[\w.-]*\w|mods/[\w-]+)", re.A)),
     "skills": ((".md",), re.compile(r"(?<![\w-])(guides/[\w.-]*\w|mods/[\w-]+)", re.A)),
@@ -2346,19 +2352,51 @@ def pack_direct(base: Path) -> list:
     return out
 
 
-def read_edges(rel: str, to: str, base: Path):
-    """`rel` 이 `to` 문서를 이름으로 대는 줄 — (줄 수, 인용 꼴이 아닌 줄 번호). 울타리 안은 예시라 뺀다."""
-    if not (base / rel).is_file():
-        return 0, []
-    name = re.compile(rf"(?<![\w-]){re.escape(to.rsplit('/', 1)[-1])}", re.A)
-    cited = re.compile(rf"소비자:|정본: `?{re.escape(to)}`? §")
-    rows = [(i, line) for i, line in fz_readers.unfenced_lines(read(base / rel)) if name.search(line)]
-    return len(rows), [i for i, line in rows if not cited.search(line)]
+MD_REF = re.compile(r"(?<![\w./-])(?:[\w.-]+/)*[\w-]+\.md", re.A)
+CITED_AS = re.compile(r"정본: `?$|소비자:(?:(?!\. | — ).)*$")   # 언급 앞의 글 — `정본: <경로> § <절>` 이거나 `소비자:` 로 연 목록 안이다
+
+
+def module_reads(base: Path) -> dict:
+    """모듈이 다른 모듈을 읽으라고 대는 간선 — {(파일, 대상): 첫 줄 번호}. 한 줄에 여럿이면 언급마다 따로 본다.
+
+    출처로만 대는 꼴 둘(`정본: <경로> § <절>` · `소비자: …`)과 울타리 안의 예시는 세지 않는다.
+    이름만 적었는데 같은 이름의 모듈이 둘 이상이면 어느 것인지 알 수 없어 세지 않는다.
+    """
+    docs = {rel: p for rel, p in walk_files(".md", root=base) if rel.startswith("modules/")}
+    out = {}
+    for rel, p in docs.items():
+        for i, line in fz_readers.unfenced_lines(read(p)):
+            for m in MD_REF.finditer(line):
+                same = [d for d in docs if d == m[0] or ("/" not in m[0] and d.endswith("/" + m[0]))]
+                how = CITED_AS.search(line[:m.start()])
+                cited = how and (how[0].startswith("소비자:") or re.match(r"`? §", line[m.end():]))
+                if len(same) == 1 and same[0] != rel and not cited:
+                    out.setdefault((rel, same[0]), i)
+    return out
+
+
+def way_back(edges, a: str, b: str) -> list:
+    """간선 a → b 를 지나 a 로 돌아오는 가장 짧은 길 [a, b, …, a]. 없으면 빈 목록."""
+    prev, todo = {b: None}, [b]
+    for n in todo:
+        if n == a:
+            path = [a]
+            while prev[n]:
+                n = prev[n]
+                path.insert(0, n)
+            return [a, *path]
+        for x, y in edges:
+            if x == n and y not in prev:
+                prev[y] = n
+                todo.append(y)
+    return []
 
 
 def chk_N18(root: Path | None = None):
     base, v = root or ROOT, []
     pairs, seen = layer_pairs(base)
+    reads = module_reads(base)
+    loops = {e: i for e, i in reads.items() if way_back(reads, *e)}
     table, allow = base / LAYER_ALLOW, set()
     for i, line in enumerate(read(table).split("\n") if table.is_file() else [], 1):
         if i == 1 or not line.strip():   # 첫 줄 = 열 이름
@@ -2367,15 +2405,16 @@ def chk_N18(root: Path | None = None):
         if len(col) != 4 or col[2] not in LAYER_KINDS or not col[3].strip():
             v.append(f"{LAYER_ALLOW}:{i}: 행이 `from · to · kind({' | '.join(LAYER_KINDS)}) · 사유` 꼴이 아니다")
             continue
-        if col[2] == "cite":
-            n, bad = read_edges(col[0], col[1], base)
-            v += [f"{col[0]}:{j}: 출처로만 대기로 한 `{col[1]}` 을 읽기 꼴로 적었다 — `정본: {col[1]} § <절>` 이나 `소비자:` 로 적거나, 열어야 하면 {LAYER_ALLOW} 의 cite 행을 지운다" for j in bad]
-            if not n:
-                v.append(f"{LAYER_ALLOW}:{i}: 트리에 없는 인용 — {col[0]} 이 {col[1]} 을 더 대지 않는다. 행을 지운다")
-            continue
         allow.add((col[0], col[1]))
-        if (col[0], col[1]) not in pairs:
+        if (col[0], col[1]) not in pairs and (col[0], col[1]) not in loops:
             v.append(f"{LAYER_ALLOW}:{i}: 트리에 없는 쌍 — {col[0]} 이 {col[1]} 을 더 가리키지 않는다. 행을 지운다")
+    left, told = {e: i for e, i in loops.items() if e not in allow}, set()
+    for a, b in sorted(left):
+        path = way_back(left, a, b)
+        if path and not told & set(path):   # 겹치는 순환은 하나를 풀고 다시 재면 나온다
+            told |= set(path)
+            steps = " → ".join(f"{x}:{left[x, y]}" for x, y in zip(path, path[1:]))
+            v.append(f"{a}:{left[a, b]}: 모듈이 서로 읽는 순환 — {steps} → {a}. 따르려고 지금 열어야 하는 줄이 아니면 `정본: <경로> § <절>` 이나 `소비자:` 로 적고, 서로 열어야 하면 {LAYER_ALLOW} 에 keep 행을 더한다")
     v += [f"{rel}:{i}: 위 층 `{to}` 를 가리킨다 — 필요한 내용을 아래로 내리거나, 남길 까닭이 있으면 {LAYER_ALLOW} 에 행을 더한다"
           for (rel, to), i in sorted(pairs.items()) if (rel, to) not in allow]
     v += [f"{rel}:{i}: 언어 팩의 `{to}` 를 직접 가리킨다 — `modules/stack-skill.md` § 언어 팩 표의 역할 이름으로 가리킨다" for rel, i, to in pack_direct(base)]

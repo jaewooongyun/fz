@@ -23,7 +23,7 @@
 |------|------|---------|---------|---------|
 | fz-code | build | 에러 직접 수정 | 프로젝트 빌드 명령으로 원인 진단(`modules/build.md`) | AskUser |
 | fz-fix | build | 에러 직접 수정 | 프로젝트 빌드 명령으로 원인 진단(`modules/build.md`) | /fz-gpt check 보조 진단 1회 → AskUser |
-| fz-review | 지적 닫기 | 고친 줄 재확인(`modules/mode-gate.md` § 흐름 5) | 새 Claude 면 미해결로 보고 · GPT 면 `modules/cross-validation.md` § 재검증 라운드 상한까지 | 미해결로 보고 |
+| fz-review | 지적 닫기 | 고친 줄 재확인(`modules/mode-gate.md` § 흐름 5) | 새 Claude 면 미해결로 보고 · GPT 면 라운드 상한까지(정본: `modules/cross-validation.md` § 재검증 라운드 상한) | 미해결로 보고 |
 | fz-plan | Stress Test | 계획 수정 | 계획 재작성 | AskUser |
 
 > GPT 칸(fz-fix 3회 실패의 `/fz-gpt check` 보조 진단)은 직전 `gpt-choice.sh decide` 가 `run` · `config` 일 때만 부른다 — `skip` 이면 그 칸의 GPT 호출만 빼고 `[GPT 미사용 — 사유]` 를 남긴다(바로 AskUser · `modules/gpt-strategy.md` § 단계 실행 판정).
@@ -35,7 +35,7 @@
 | fz-plan | STRESS_TEST_PASS | 2 | 설계 스트레스 테스트 (Critical < 2) |
 | fz-code | BUILD_SUCCESS | 3 | 빌드 검증 |
 | fz-fix | FIX_VERIFIED | 3 | 빌드 검증 |
-| fz-review | FINDINGS_CLOSED | 3 | 재확인 뒤 남은 지적 0 (`modules/cross-validation.md` § Reflection Rate) |
+| fz-review | FINDINGS_CLOSED | 3 | 재확인 뒤 남은 지적 0 (정본: `modules/cross-validation.md` § Reflection Rate) |
 
 ### autonomous-reminder (래더로 다시 도는 동안만)
 

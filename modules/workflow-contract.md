@@ -97,7 +97,7 @@ scriptPath must be a script path this tool returned, or a file you can already r
 
 **세션 설정 상속** [verified: 프로브 `wf_00000000-001`, 2026-08-08]
 - ⛔ **워커는 세션 `advisorModel`을 상속한다.** 1-agent 프로브(`model:'opus'`)가 advisor를 실제 호출해 응답을 받았다 — `{"advisor_tool_available":true,"call_succeeded":true}`. 즉 fz의 opus 워커 전부가 advisor를 호출할 수 있다.
-  - **비용 계측**: advisor 지출은 `usage.iterations[]` 로만 보이고 `opus 동시 ≤3` 은 이것을 묶지 못한다(`modules/governance.md` § 사각지대)
+  - **비용 계측**: advisor 지출은 `usage.iterations[]` 로만 보이고 `opus 동시 ≤3` 은 이것을 묶지 못한다(정본: `modules/governance.md` § 사각지대)
     - 공식 문서상 advisor 호출은 advisor 모델 단가로 과금되는 별도 하위 추론이고 `usage.iterations[]` 의 `type: "advisor_message"` 항목으로 보고된다(top-level `usage` 에는 합산되지 않는다) — "Advisor calls run as a separate sub-inference billed at the advisor model's rates. Usage is reported in the `usage.iterations[]` array" [verified: https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool]. 단 fz 트랜스크립트에는 `iterations` 가 없는 세션이 있어 그것으로 세면 과소 집계된다 — `scripts/fz_wf_metrics.py` 는 호출 수를 `advisor_tool_result`·`server_tool_use`(name=advisor) 블록으로 센다(그 스크립트의 측정 규약).
   - ⛔ **ad-hoc 프로브 작성 시 advisor 호출을 유도하는 지시를 넣지 말 것** — 계측되지 않는 지출이 된다(도구 가용성 실증 같은 명시적 목적 제외).
   - ⛔ **워커로 무엇을 잴 때는 워커가 받은 첫 레코드를 읽는다** — 하네스가 이 세션의 사용자 요청을 `[Workflow harness — user request]` 로 워커에게 그대로 전달한다. 그 글이 재는 대상을 말하면 그 워커는 대조군이 아니다. `fz_wf_metrics.py --wf` 상세가 워커마다 `전달 요청:` 앞부분을 찍는다 (F-660)
@@ -106,7 +106,7 @@ scriptPath must be a script path this tool returned, or a file you can already r
 ## 반환 분기 · 동시 상한
 
 - ⛔ 반환의 `mode='fallback'` 이면 **아래 § 실패 복구 사다리의 판별 표로 분기**한다(Lead 단독 직행 아님 — `fallback` 하나에 분할 요구·입력 오류·실행 실패가 함께 담긴다). wall-clock은 Lead 측정 (스크립트 내 시각 API 불가)
-- 동시 실행 ≤4 chunk (governance.md "5개+ 동시 차단" 정합) / **opus 동시 ≤3** (워커 기준 — Lead는 fable, fan-out은 sonnet. **정본 = `guides/model-guide.md` §5** — ⛔ 여기서 값을 재정의하지 않는다) · fable 동시 1 (Lead 제외) · 런타임 상한은 따로다 — 기본 동시 16(`CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS`) · 한 호출 4,096항목 · 실행당 1,000콜, 25개나 150만 토큰을 넘으면 경고만 [verified: https://code.claude.com/docs/en/workflows 2026-12-23]
+- 동시 실행 ≤4 chunk ("5개+ 동시 차단" 정합 — 정본: `modules/governance.md` § 긴급 정지 조건) / **opus 동시 ≤3** (워커 기준 — Lead는 fable, fan-out은 sonnet. **정본 = `guides/model-guide.md` §5** — ⛔ 여기서 값을 재정의하지 않는다) · fable 동시 1 (Lead 제외) · 런타임 상한은 따로다 — 기본 동시 16(`CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS`) · 한 호출 4,096항목 · 실행당 1,000콜, 25개나 150만 토큰을 넘으면 경고만 [verified: https://code.claude.com/docs/en/workflows 2026-12-23]
 
 ## ⛔ 실패 복구 사다리 (`mode:'fallback'` · 스톨 — **본 절이 정본**)
 

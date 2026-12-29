@@ -10,10 +10,10 @@
 |---------------|----------------|-------------|
 | 31차 (Plan-before-Probe) | Plan 차원이 primitive/CLI flag/config key/value enum/env precondition에 의존 | constraint probe 선행 (`/fz-discover` Phase 1.5 또는 `fz-plan` Phase 0c) |
 | 32차 (Probe Coverage) | probe 대상 enumeration 중 (a) 존재 (b) 권한·경계 (c) 결과 contract 3축 중 누락 | 3-axes sub-checklist 적용 |
-| 33차 (Recommendation Default) | implementation-ready 시점 / verify approved or conditional-minor | **권고 default = implementation** (참조: `modules/fz-pipeline-proposal.md`) — 원칙: 충분한 정보가 있으면 행동(act when you have enough info) |
+| 33차 (Recommendation Default) | implementation-ready 시점 / verify approved or conditional-minor | **권고 default = implementation** (정본: `modules/fz-pipeline-proposal.md` § 권고 Default 정책) — 원칙: 충분한 정보가 있으면 행동(act when you have enough info) |
 | 40차 (Simplified Request) | 신호어(아래 § 신호어) + 검토 산출물 존재 + `--deep` 없음 | 절차(Phase · 문서)를 줄이고 바로 답한다 — 단 산출물이 전수/카운트/부정 주장이면 Coverage Gate, **외부 피드백 수용/기각 판정이면 External Feedback Gate** 는 그대로 돈다(cross-validation.md §Coverage Gate·§External Feedback Gate) |
 | 40차-MUST3 | `--seq` 는 sequential thinking 지정이지 신호어가 아니다 | `--seq` 만 보고 절차를 줄이지 않는다 |
-| F5/F6 (Decision-Type+Boundary) *[candidate: 2 session evidence]* | 구조/경계 포크 결단 시 | (가) 코드사실로 좁혀지는 엔지니어링 판단: 확신 권고+근거+"이의 없으면 진행"(메뉴 금지). (나) 제품·디자인·팀 컨벤션 소유: AskUserQuestion. plan 분할=판단 입력≠경계 권위. (`modules/promotion-ledger.md` **L-14**) |
+| F5/F6 (Decision-Type+Boundary) *[candidate: 2 session evidence]* | 구조/경계 포크 결단 시 | (가) 코드사실로 좁혀지는 엔지니어링 판단: 확신 권고+근거+"이의 없으면 진행"(메뉴 금지). (나) 제품·디자인·팀 컨벤션 소유: AskUserQuestion. plan 분할=판단 입력≠경계 권위. (정본: `modules/promotion-ledger.md` § L-14) |
 | MAST FM-2.2 (Fail to ask for clarification) | 두 해석이 실질적으로 다른 작업이 되거나 대상이 없어 시작할 수 없다 | 묻는다. 한 작업으로 모이면 그 해석을 한 줄로 밝히고 진행한다 |
 | Fable checkpoint (Genuine-Need Pause) *[intra-pipeline runtime]* | 스텝 진행 중 재확인 또는 promise-종료 pause를 고려하는 시점 | 3조건(파괴적·비가역 행동 / 실질 scope 변경 / 사용자만 줄 수 있는 입력) 중 하나면 pause, 아니면 승인된 outcome 위임 범위 내 진행. non-overridable allowlist는 본 기준으로 우회 불가 (하단 § Genuine-Need Pause) |
 
@@ -59,4 +59,4 @@
 
 ## Lesson Intake (이 원칙에 새 manifestation 추가 시)
 
-> 참조: `modules/memory-guide.md` § Lesson Intake Decision Tree. 동일 failure mode만 manifestation 추가. 다른 mode는 별도 principle 후보.
+> 정본: `modules/memory-guide.md` § Lesson Intake Decision Tree. 동일 failure mode만 manifestation 추가. 다른 mode는 별도 principle 후보.

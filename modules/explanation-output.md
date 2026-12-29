@@ -1,6 +1,6 @@
 # 설명 출력 구조
 
-> `modules/explanation-protocol.md` §7 의 본문. 층위별 섹션 A~E 의 형식을 정한다.
+> 소비자: `modules/explanation-protocol.md` § 7. 출력 구조. 이 문서는 그 절의 본문이고 층위별 섹션 A~E 의 형식을 정한다.
 > ⛔ 규칙(폐포·어휘·게이트)은 정본에 있다 — 여기는 **형식만** 담는다. fz-explain 과 fz-pr-digest 의 Tutor 티어가 같은 형식을 쓴다.
 
 

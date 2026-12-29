@@ -130,7 +130,7 @@ EOF
 > 경로 기준은 **플러그인 루트**다 — `scripts/resolve-plugin-root.sh` 로 해석한 `${FZ_PLUGIN_ROOT}` 를 앞에 붙인다. 스킬 base directory 기준으로 읽으면 `skills/fz-gpt/scripts/` 를 찾다가 파일 없음에서 막힌다.
 
 > ⛔ **호출자는 정문만 부른다** — `"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" <kind> [입력…]`. 모드 · 역할 스킬 · schema · 고정 플래그는 레지스트리(`scripts/gpt-kinds.json`)가 정하고 `scripts/gpt_kinds.py` 가 푼다. 래퍼(`gpt-exec.sh`) · 런처(`gpt_independent.sh`)를 마크다운 레시피에서 직접 부르지 않는다 — `gpt_kinds.py lint --consumers` 가 bash 블록을 검사한다(등록 예외 E1~E8 은 레지스트리 `consumer_allow`). 호출 낱말이 레지스트리 kind 인지도 본다 — 명령 꼴(코드 블록 · 백틱 안 · 줄 머리)만 — 산문 속 낱말은 kind 가 아니다. 변수(`"$KIND"`)와 자리표시(`<kind>`)도 kind 낱말이 아니다.
-> 정문은 정책 플래그(목록 `modules/cross-validation.md` § `FZ_PLUGIN_ROOT` 초기화)를 10 으로 거부하고, 어댑터의 exit(10~17 · 18)를 다시 매기지 않고 넘긴다. 같은 `--out` 동시 호출은 정문 잠금이 10 으로 막는다. 18(stderr `GPT-OFF:`)은 측정 실패가 아니라 GPT 미사용이다(정본: `modules/gpt-strategy.md` § GPT 미사용).
+> 정문은 정책 플래그(목록 정본: `modules/cross-validation.md` § `FZ_PLUGIN_ROOT` 초기화)를 10 으로 거부하고, 어댑터의 exit(10~17 · 18)를 다시 매기지 않고 넘긴다. 같은 `--out` 동시 호출은 정문 잠금이 10 으로 막는다. 18(stderr `GPT-OFF:`)은 측정 실패가 아니라 GPT 미사용이다(정본: `modules/gpt-strategy.md` § GPT 미사용).
 
 > §1~§7을 손으로 조립하지 않는다. `guides/skill-authoring.md` §11 판정("결과가 binary(pass/fail)인가? → 스크립트")이 본 모듈 전체에 적용된다 — hygiene 규칙은 전부 binary다.
 
@@ -138,7 +138,7 @@ EOF
 
 | 실패 | 지식은 어디 있었나 | 왜 안 막혔나 |
 |---|---|---|
-GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-subcommands-core.md` §review "⚠️ `review`는 flag-only" 경고가 "함께 주면 인자 충돌"을 이미 명시 | 산문 경고는 **호출 시점에 읽혀야** 작동한다. 호출자가 §6 템플릿을 붙이지 않고 손으로 조립했다 |
+GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | "⚠️ `review`는 flag-only" 경고(정본: `modules/fz-gpt-subcommands-core.md` § review)가 "함께 주면 인자 충돌"을 이미 명시 | 산문 경고는 **호출 시점에 읽혀야** 작동한다. 호출자가 §6 템플릿을 붙이지 않고 손으로 조립했다 |
 래퍼가 GPT CLI exit=2 를 **0으로 보고** | — (규칙 자체가 없었다) | 마지막 문장(`wc \|\| echo`)의 exit이 태스크 exit으로 올라갔다. §1~§7에 **사후 검증 규칙이 없다** |
 
 ⛔ 두 번째가 더 위험하다: **측정 실패가 "이슈 0건"으로 읽힌다.** exit≠0 / 빈 출력은 *깨끗한 리뷰*가 아니라 *리뷰 부재*다.
@@ -168,7 +168,7 @@ GPT CLI `exec review --uncommitted "<prompt>"` → **exit 2** | `modules/fz-gpt-
 | `--gpt-skill-path P` | 계측 — 호출부가 해석한 SKILL.md 경로 | 전 모드 |
 | `--inject-skill F` | 주입 — 본문을 프롬프트 **앞**에 넣는다 | exec 전용 |
 
-- `--gpt-skill-path` 는 넣지 않는다. `exec`·`resume` 에서는 그 본문이 최종 프롬프트에 들어 있는지만 판정해 `injected` 열에 적는다. 호출부가 본문을 직접 넣는 호출(이어 받는 세션에 본문이 없는 `resume` — `modules/fz-gpt-subcommands-core.md` § resume 교차)은 이것만 넘긴다. 호출 계약(`modules/cross-validation.md`)의 exec 는 `--inject-skill` 을 넘긴다
+- `--gpt-skill-path` 는 넣지 않는다. `exec`·`resume` 에서는 그 본문이 최종 프롬프트에 들어 있는지만 판정해 `injected` 열에 적는다. 호출부가 본문을 직접 넣는 호출(이어 받는 세션에 본문이 없는 `resume` — 정본: `modules/fz-gpt-subcommands-core.md` § resume 교차)은 이것만 넘긴다. 호출 계약(정본: `modules/cross-validation.md` § `FZ_PLUGIN_ROOT` 초기화)의 exec 는 `--inject-skill` 을 넘긴다
 - `--inject-skill` 은 마커 줄 `[fz-gpt-skill-injected] <스킬> (<스킬 폴더 절대경로>)` + 본문 + `---` 을 앞에 붙인다. 폴더 경로는 본문의 상대 경로(`references/domain-*.md`)를 풀기 위한 것이다. GPT 의 스킬 자동 선택에 기대지 않는 결정론 경로다. ⛔ **멱등** — **본문 전체**가 이미 있으면 넣지 않는다. 제목으로 판정하지 않는다 — 번들 스킬 6개 모두 첫 제목 다음 줄이 `## Role` 이라 구별되지 않는다
 - ⛔ `resume` · `review` 에 `--inject-skill` 을 주면 exit 10 이다. resume 은 세션 이력에 본문이 이미 있어 다시 넣으면 두 번이 되고, review 는 프롬프트가 없다. 두 플래그가 서로 다른 파일을 가리켜도 exit 10 이다
 - `review` 호출은 `--gpt-skill reviewer` 만 넘긴다. reviewer 는 fz 스킬 가운데 유일하게 CLI 가 암묵 호출하는 스킬이다(나머지 5개는 `agents/openai.yaml` 의 `policy.allow_implicit_invocation: false`). 옛 표지 `--gpt-skill-path unknown` 도 받지만 WARN 은 없다
@@ -227,4 +227,4 @@ AFTER="$(git -C "$CD" status --porcelain 2>/dev/null)"
 
 ### 검증 상태 (양성 대조 — 2026-08-09 실측)
 
-사전 게이트 8종 전부 발화(exit 10×6 / 11×2) + 성공 경로 `GATE-PASS text_ok` exit 0. ⛔ 통과만 확인한 게이트는 무용하므로 **발화 가능성**을 함께 실측했다 (`modules/cross-validation.md` §Negative-Result Gate).
+사전 게이트 8종 전부 발화(exit 10×6 / 11×2) + 성공 경로 `GATE-PASS text_ok` exit 0. ⛔ 통과만 확인한 게이트는 무용하므로 **발화 가능성**을 함께 실측했다 (정본: `modules/cross-validation.md` § Negative-Result Gate).

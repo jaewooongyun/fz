@@ -5,7 +5,7 @@
 > ⛔ `commit`·`config` 서브커맨드는 없다.
 > 단일 커밋 검증은 `scripts/gpt-call.sh review --commit SHA` 로 한다.
 >
-> **Purpose**: Core(`modules/fz-gpt-subcommands-core.md` — review/verify/verify-gates/validate/check) 외의 보조 서브커맨드 정의.
+> **Purpose**: Core(review/verify/verify-gates/validate/check) 외의 보조 서브커맨드 정의.
 
 ## 목차
 
@@ -85,7 +85,7 @@ EOF
 
 요구사항을 기반으로 Claude 계획과 독립적으로 플랜을 생성합니다.
 
-> ⛔ **독립이 아니다** — 저장소 밖은 막히지만 작업 폴더가 저장소 안이면 그 안의 Claude 산출을 읽을 수 있고, 읽었는지 감사하지 않는다. 독립 첫 패스는 § independent-plan 이다(/fz plan-parallel 도 그쪽 — `modules/pipelines.md` §16). 이 kind 는 명시 호출 전용이다.
+> ⛔ **독립이 아니다** — 저장소 밖은 막히지만 작업 폴더가 저장소 안이면 그 안의 Claude 산출을 읽을 수 있고, 읽었는지 감사하지 않는다. 독립 첫 패스는 § independent-plan 이다(/fz 의 plan-parallel 파이프라인도 그쪽이다). 이 kind 는 명시 호출 전용이다.
 
 ```bash
 REQUIREMENTS="$1"

@@ -23,9 +23,9 @@
 
 파이프라인 실행 중 긴급 정지가 필요한 상황에서의 행동 규칙.
 
-### 게이트 원장 이탈 (`modules/gates.md`)
+### 게이트 원장 이탈
 
-완료 게이트가 활성인 상태에서 정당하게 빠져나오는 경로는 **둘뿐이고 둘 다 흔적이 남는다.**
+완료 게이트가 활성인 상태에서 정당하게 빠져나오는 경로는 **둘뿐이고 둘 다 흔적이 남는다.** 정본: `modules/gates.md` § 이탈 경로.
 
 | 경로 | 범위 | 흔적 |
 |------|------|------|
@@ -157,7 +157,7 @@
 |------|------|------|------|
 | L1 (경미) | 단일 스킬 본문 | 오타 수정, 문구 개선 | 자체 검증 |
 | L2 (중간) | YAML frontmatter, 에이전트 | description 변경, 도구 추가 | `/fz-skill eval` |
-| L3 (중대) | 공유 모듈, 가이드, 템플릿 | gates.md 규칙 변경 | `/fz-manage check` + 영향 스킬 확인 |
+| L3 (중대) | 공유 모듈, 가이드, 템플릿 | 게이트 규칙 변경 | `/fz-manage check` + 영향 스킬 확인 |
 
 ### L3 변경 시 필수 절차
 
@@ -208,15 +208,15 @@ Query/Utility 스킬(fz-commit, fz-pr 등)은 Phase/Gate/Few-shot 면제.
 
 | 정보 | Truth-of-Source | 동기화 대상 |
 |------|----------------|------------|
-| **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | `modules/native-agents.md` 표 — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
+| **팀 구성 (에이전트 목록)** | **`workflows/*.js`의 `agentType` 인자** — ⛔ 단서: `workflows/swarm.js` 만 고정하지 않고 args 로 받는다(스크립트 `READ_ONLY_AGENTS` 안만 · 밖이면 콜 0 fallback — 그 호출의 팀 구성 정본은 그 목록과 args) | 소비자: `modules/native-agents.md` 표 — ⛔ 스킬 YAML `team-agents`는 **2026-08-09 제거**(런타임 효과 0이었다) |
 | **모델 배정** | **`workflows/*.js`의 `opts.model`** | agents/*.md(기본값 표기만). 감시 = `scripts/lint-model-explicit.sh` · ⛔ 스킬 YAML `model-strategy`는 **제거** |
 | **opus 동시 상한** | **`guides/model-guide.md` §5** | governance.md kill-switch 행, agent-team-guide.md, workflow-contract.md |
 | **YAML 필수 필드** | **본 문서 § 스킬 최소 기준** (L1 fz 정책 4 + L2 fz 정책 2) | fz-manage check #1, templates/skill-template.md |
 | 에이전트 도구 | 에이전트 YAML `tools` | 본문 설명 |
-| 파이프라인 정의 | modules/pipelines.md | fz SKILL.md 인라인 |
+| 파이프라인 정의 | 정본: `modules/pipelines.md` § 파이프라인 목록 | fz SKILL.md 인라인 |
 | **다른 눈의 수 — 구조 신호 판정** | **`scripts/mode_gate.py` `eyes`** | modules/mode-gate.md(계약만 — 판정 규칙 없음). 감시 = `scripts/check_single_source.py` |
 | 다른 눈의 계약 · 지적 닫기 | `modules/mode-gate.md` | 각 스킬의 검토 단계(가리키기만) |
-| 신호어 목록 | `modules/lead-action-default.md` § 신호어 | fz SKILL.md · fz-modernize |
+| 신호어 목록 | 정본: `modules/lead-action-default.md` § 신호어 | fz SKILL.md · fz-modernize |
 | 평가 기준 | guides/skill-testing.md | fz-skill eval, fz-manage benchmark |
 
 동기화 불일치 발견 시: truth-of-source를 기준으로 나머지를 수정.

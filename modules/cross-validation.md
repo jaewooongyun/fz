@@ -146,7 +146,7 @@ Claude + GPT 교차 검증:
 /fz-gpt micro-eval "주장 원문" [컨텍스트]
 ```
 
-응답: `verdict: agree | disagree | partial | needs_verification` (참조: `modules/fz-gpt-subcommands-aux.md § micro-eval`)
+응답: `verdict: agree | disagree | partial | needs_verification` (정본: `modules/fz-gpt-subcommands-aux.md` § micro-eval)
 
 `needs_verification` 시: `modules/uncertainty-verification.md` Default-Deny 차단으로 연계.
 
@@ -305,7 +305,7 @@ printf '%s\n' "{과제 지시}" > "$P"
 "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$GIT_ROOT" --out "$OUT" --prompt-file "$P"
 ```
 - 모드 · 역할 · 스키마 · 고정 플래그는 kind 가 정한다(`scripts/gpt-kinds.json` · 생성 표 `skills/fz-gpt/SKILL.md`). 정문이 역할 경로를 해석해 래퍼 `--inject-skill` 로 넘긴다 — exec 전용 · 본문 전체가 이미 있으면 넣지 않는다 · 스킬 폴더 경로 마커로 본문의 상대 경로(`references/…`)가 풀린다(`modules/fz-gpt-bash-hygiene.md` § 스킬 본문 판정과 주입). ⛔ 호출부가 본문을 `cat` 으로 또 넣지 않는다 — 넣는 곳이 둘이면 어느 쪽이 빠져도 드러나지 않는다(F-335). 경로를 못 찾으면 정문이 kind 의 `fallback_prompt` 를 프롬프트 앞에 붙인다
-- ⛔ `resume` 은 `--inject-skill` 을 받지 않는다 — 이어 받는 세션에 본문이 없는 resume 교차는 kind `verify-cross` 가 맡는다(정문이 본문을 앞에 붙이고 `--gpt-skill-path` 로 판정만 받는다 — `modules/fz-gpt-subcommands-core.md` § resume 교차)
+- ⛔ `resume` 은 `--inject-skill` 을 받지 않는다 — 이어 받는 세션에 본문이 없는 resume 교차는 kind `verify-cross` 가 맡는다(정문이 본문을 앞에 붙이고 `--gpt-skill-path` 로 판정만 받는다 — 정본: `modules/fz-gpt-subcommands-core.md` § resume 교차)
 - ⛔ 정책 플래그(`--schema` · `--inject-skill` · `--gpt-skill(-path)` · `--ephemeral` · `-c` · `-p` · `--profile` · `--ignore-user-config` · `--config-permissions`)를 넘기면 정문이 10 으로 거부한다. `--model` · `--effort` 는 그대로 넘긴다(E1 — 판정은 래퍼)
 
 ⛔ **`setup-gpt-skills.sh` 는 Tier 2a 심볼릭(`gpt-skills/`)을 만든다 — 디스커버리의 필수 조건은 아니다.** 미실행이어도 resolver(`scripts/gpt_kinds.py`)가 자기 위치의 번들 `SKILL.md`(Tier 2b)를 돌려주고, 번들이 없으면 Tier 3 로 폴백한다. setup 이 더하는 것은 GPT CLI 가 자기 스킬 폴더에서 역할 스킬을 스스로 싣게 하는 것이다.
@@ -319,7 +319,7 @@ printf '%s\n' "{과제 지시}" > "$P"
 - 읽기는 OS 수준에서 막는다. 일반 호출과 같은 허용 목록 격리(`modules/fz-gpt-bash-hygiene.md` §8 격리 호출)에 가짜 HOME 을 쓰고, 더해서 작업 폴더 사본과 하위 에이전트를 막는다. 실제 HOME · 임시 폴더 · `~/.claude` 는 허용 목록 밖이라 읽히지 않는다
 - rollout 을 전부 감사한다 — turn 문맥이 허용 목록 꼴이 아니거나 금지 경로 · 홈 재귀 검색이 있으면 exit 15 와 `.contaminated` 다. 읽는 대상이 명령에 없는 읽기가 있어 읽기 로그만으로는 "안 읽었다"를 증명할 수 없다 — 감사는 보조다
 - 하위 에이전트는 격리 config(`[agents] enabled = false`)가 끈다(F-436) — 프롬프트의 금지 문장과 감사의 spawn 수 기록은 그대로 둔다
-- 산출은 `<arm>-<run>.json`(`schemas/gpt_independent_{plan,review}_schema.json`) · `.md` · `.audit.json` · `.rollouts/` 다. 호출법은 `modules/fz-gpt-subcommands-aux.md` § independent-plan · independent-review
+- 산출은 `<arm>-<run>.json`(`schemas/gpt_independent_{plan,review}_schema.json`) · `.md` · `.audit.json` · `.rollouts/` 다. 호출법 정본: `modules/fz-gpt-subcommands-aux.md` § independent-plan · independent-review
 - 기본값은 스킬마다 다르다 — fz-peer-review · fz-plan · fz-modernize 는 늘 쓰고, fz-review 는 `--gpt-independent` 로 켠다. 쓰지 않는 경로에서는 위 호출 계약이 그대로다
 
 ## GPT 검증 결과 보존 정책
@@ -456,7 +456,7 @@ code-changes 후 → build → [implication-scan] → gpt check
 ## Coverage Gate (문서/파일 분석 전수 보장)
 
 > 트리거: 사용자 요청에 "전체", "모든", "생태계", "전수" 키워드 포함 시 — **또는 요청 어휘와 무관하게 산출물(보고)이 전수/카운트/부정 주장("~뿐", "N곳", "N개", "나머지는", "전부")을 생성할 때** (요청 어휘만 보면 "확인해줘"형 light 요청의 전수 산출물을 놓침) — **또는 비율 주장(%·오류율·recall — 같은 문장에 N/M 병기)을 쓸 때**(F-226: 비율만 적으면 분모가 무엇인지 보이지 않는다) — **승인 질문 · 선택지에 실은 개수도 산출물이다**: 그 종류를 정의하는 글자(절 제목 등)를 전체에서 grep 한 수로 적고 그 명령을 계획에 함께 적는다. 내가 읽은 파일 수는 분모가 아니다(F-664)
-> 본 트리거 정의가 **canonical** — Q-COVERAGE(lead-reasoning.md §3)·fz-search/fz-discover Gate·T8(system-reminders.md)은 이를 미러. 어휘 변경 시 4곳 동기화.
+> 본 트리거 정의가 **canonical** 이다. 소비자: Q-COVERAGE(lead-reasoning.md §3) · fz-search/fz-discover Gate · T8(`modules/system-reminders.md`) — 이를 미러하므로 어휘를 바꾸면 4곳을 함께 고친다.
 > 이유: 95개 중 25개만 읽고 "완료" 로 보고한 적이 있고, `head -5` 로 잘린 출력을 "2곳뿐" 으로 단정한 적이 있다(실제 11곳)
 
 ### 절차
@@ -478,10 +478,10 @@ code-changes 후 → build → [implication-scan] → gpt check
 4. 비율 < 100% → 누락 사유 명시 필수 · ⛔ **범주 대조(F-490)**: 비교 · 분석 보고의 커버리지 표는 대상 저장소의 범주 열거(예: `git ls-files | cut -d/ -f1 | sort | uniq -c`)와 대조해 읽지 않은 범주도 `0/N` 행으로 남긴다 — 범주를 빼면 비율이 높아 보이고 2항의 F > 100 질문도 발화하지 않는다
 5. **명령 출력 커버리지** (파일 분석 없는 순수 grep/rg 조사는 1-4항 대신 본 항부터 적용): 근거 수집 명령에 `head`/`tail` 잘림 금지. 출력이 길면 자르지 말고 `wc -l` 총계 병기 + "잘림" 명시.
    - **두 시점 대조(F-127)**: 전 · 후(두 커밋 · 두 실행)를 대조하는 입력은 전수로 뽑아 `sort` 한 뒤 비교하고 양쪽 개수를 함께 인쇄한다. `git status` · `git diff --name-status` 처럼 그 비교 전용 오라클이 있으면 그것을 먼저 쓴다
-6. **집계 검산식**: 분할 합계 주장(부분합 존재)은 검산식 명시·일치 의무 (예: `80 = 58 + 6 + 14 + 2`). 단순 단일 카운트는 **실패 모드가 다른 조달원**으로 다시 잰다(F-026 · F-099 — 같은 명령 재실행은 같은 누락을 다시 낸다. 다른 도구 · 다른 파서 · 다른 후보 목록이어야 독립이다), 또는 독립으로 구한 전체 N 과 `Σ부분 = 전체` 를 대조한다(N 이 부분합과 같은 조달원이면 항등식이다). 독립 분모를 못 구하면 100% 로 적지 않고 **커버리지 미검증**으로 보고한다. ⛔ **정규식·쿼리 불완전로 인한 가짜 교차확인은 본 항이 담당하지 않는다** — 수신처는 `§ Negative-Result Gate`다(`system-reminders.md` T8 도 그곳을 지목한다). 본 항은 **범위**(분모·부분합)를, Negative-Result Gate 가 **도구 유효성**을 본다. ⛔ **수치 재생성(F-493)**: 보고의 수치 표는 행마다 원천에서 그 값을 다시 내는 명령을 `재생성` 칸에 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_report_regen.py" {보고}` 로 확인한다 — 부분합이 보존되는 분류 오류는 검산식(합 = 전체)을 그대로 통과한다
-7. **분류 완전성** *[candidate: 1 session evidence]* (scope 판정이 산출물에 포함될 때 — sweep/discovery가 항목을 in_scope/out_of_scope/migrated 분류): 기각(out_of_scope/migrated) 항목 수 명시 + 무작위 N=min(3, 전체기각수) 표본 adversarial 재검(반례 탐색 → 발견 시 재분류). **분류 단위 = 사용 site(call/usage site), file 전체 아님** — 혼재 파일(in-scope+out-scope site 공존) 허용. (BAD: 파일 통째 out 판정 → 내부 in-scope site 폐기 / GOOD: site별 분리 판정). [evidence:1 OBS-15, active:5세션(트랙 A — promotion-ledger.md canonical)]
+6. **집계 검산식**: 분할 합계 주장(부분합 존재)은 검산식 명시·일치 의무 (예: `80 = 58 + 6 + 14 + 2`). 단순 단일 카운트는 **실패 모드가 다른 조달원**으로 다시 잰다(F-026 · F-099 — 같은 명령 재실행은 같은 누락을 다시 낸다. 다른 도구 · 다른 파서 · 다른 후보 목록이어야 독립이다), 또는 독립으로 구한 전체 N 과 `Σ부분 = 전체` 를 대조한다(N 이 부분합과 같은 조달원이면 항등식이다). 독립 분모를 못 구하면 100% 로 적지 않고 **커버리지 미검증**으로 보고한다. ⛔ **정규식·쿼리 불완전로 인한 가짜 교차확인은 본 항이 담당하지 않는다** — 수신처는 `§ Negative-Result Gate`다(T8 리마인더도 그곳을 지목한다). 본 항은 **범위**(분모·부분합)를, Negative-Result Gate 가 **도구 유효성**을 본다. ⛔ **수치 재생성(F-493)**: 보고의 수치 표는 행마다 원천에서 그 값을 다시 내는 명령을 `재생성` 칸에 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_report_regen.py" {보고}` 로 확인한다 — 부분합이 보존되는 분류 오류는 검산식(합 = 전체)을 그대로 통과한다
+7. **분류 완전성** *[candidate: 1 session evidence]* (scope 판정이 산출물에 포함될 때 — sweep/discovery가 항목을 in_scope/out_of_scope/migrated 분류): 기각(out_of_scope/migrated) 항목 수 명시 + 무작위 N=min(3, 전체기각수) 표본 adversarial 재검(반례 탐색 → 발견 시 재분류). **분류 단위 = 사용 site(call/usage site), file 전체 아님** — 혼재 파일(in-scope+out-scope site 공존) 허용. (BAD: 파일 통째 out 판정 → 내부 in-scope site 폐기 / GOOD: site별 분리 판정). [evidence:1 OBS-15, active:5세션(트랙 A — 정본: `modules/promotion-ledger.md` § OBS-08 회고 후보)]
 
-8. **결정 이력 대조(F-492)**: 변경을 제안하는 보고는 제안마다 그 대상의 결정 이력을 먼저 grep 한다 — `CHANGELOG.md` · `docs/releases/` · `modules/promotion-ledger.md`(철회 · REJECTED) · A/B 판정 기록. 메모리 회상만으로 '걸리는 결정 없음' 이라 적지 않는다(철회된 변경이 그대로 다시 제안된다)
+8. **결정 이력 대조(F-492)**: 변경을 제안하는 보고는 제안마다 그 대상의 결정 이력을 먼저 grep 한다 — `CHANGELOG.md` · `docs/releases/` · 승격 원장의 철회 · REJECTED 행(정본: `modules/promotion-ledger.md` § REJECTED) · A/B 판정 기록. 메모리 회상만으로 '걸리는 결정 없음' 이라 적지 않는다(철회된 변경이 그대로 다시 제안된다)
 9. **발견 턴 등재(F-491)**: 분석 중 하네스 결함을 발견하면 그 턴에 발견 레지스트리에 등재한다 — 대기열 크기는 미룰 사유가 아니다. 완료 보고 전에 '이번 작업에서 발견한 결함 · 등재 id' 를 한 줄로 대조한다
 10. **비율 표기(F-209)**: 비율은 분자 · 분모 · 기간을 한 줄에 쓰고(`12/40 = 30% · 2026-10-01~10-31`), 측정기가 무엇을 세는지 한 줄로 정의한다 — 같은 이름의 비율이 측정기마다 다른 것을 센다
 
@@ -512,7 +512,7 @@ GOOD: rg X | wc -l → 11 → 잘림 없이 11줄 직접 확인 후 "사용처 1
 
 ## Negative-Result Gate (0건·부재 주장의 도구 유효성)
 
-> ⛔ `system-reminders.md` T8 이 넘긴 수신처다 — Coverage Gate 는 **범위**(N개 중 M개)를, 이 Gate 는 **도구 유효성**을 본다.
+> ⛔ T8 리마인더가 넘긴 수신처다 — Coverage Gate 는 **범위**(N개 중 M개)를, 이 Gate 는 **도구 유효성**을 본다.
 > 근거: 한 세션 12건 중 *0건 자체를 의심해* 잡은 것은 **0건** — 전부 외부 지적 · 재측정 · 도구 오류로 드러났다(`guides/prompt-optimization.md` § 원칙 H1 자문 NO).
 
 **발동**: "0건" · "부재" · "전부" · "~뿐" · 전후 · 두 판 비교의 "같다 · 차 0" 을 **산출물의 결론**으로 쓸 때(같음도 차이의 부재 주장이다 — 양성 대조는 그 무대에서 두 후보가 다른 값을 낼 수 있음을 보이는 것이다).

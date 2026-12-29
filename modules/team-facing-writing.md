@@ -1,6 +1,6 @@
 # 팀원에게 보내는 글 — 어조 · 형태
 
-> 적용: PR 코멘트(fz-peer-review Deliver · 렌더러 review.json 의 `comment`) · 기존 스레드 답글 초안(Curate E5 `reply`) · PR 본문(fz-pr) · 외부 리뷰 코멘트 대응 초안(`modules/pipelines.md` #19).
+> 적용: PR 코멘트(fz-peer-review Deliver · 렌더러 review.json 의 `comment`) · 기존 스레드 답글 초안(Curate E5 `reply`) · PR 본문(fz-pr) · 외부 리뷰 코멘트 대응 초안(pr-comment-review).
 > Lead 가 읽는 리포트의 판정 · Matrix · 제외 표는 대상이 아니다 — 팀원에게 가는 문장만이다.
 > 기계 검사: `scripts/check_comment_worthy.py` 가 산문 줄 수(위반)와 마무리 어조(WARN)를 본다. 나머지는 이 절차를 Lead 가 따른다.
 

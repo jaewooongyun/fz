@@ -8,7 +8,7 @@
 - **Role**: Producer (구조 판정 축 정의)
 - **Consumed by**: 구조 눈이 직접 Read 한다(§3 · §4 · §6) · `skills/fz-peer-review/SKILL.md` 의 깊은 실행은 Lead 가 Read 해 `args.structuralContext` 로 전달
 - **Depth**: SKILL.md → 본 모듈 = **1단계** (`guides/prompt-optimization.md` 원칙 3 준수)
-- **Note**: §5가 `modules/review-checks.md` 4-N 표기 형식을, §3-E가 `skills/arch-critic/SKILL.md` 분석 제약을 인용하는 것은 **procedure cross-reference**이지 dependency edge가 아니다 — Read 체인을 늘리지 않는다 (`modules/peer-review-gates.md` §Module Role 선례와 동형)
+- **Note**: §5가 표기 형식을(정본: `modules/review-checks.md` § 검증 4-N), §3-E가 `skills/arch-critic/SKILL.md` 분석 제약을 인용하는 것은 **procedure cross-reference**이지 dependency edge가 아니다 — Read 체인을 늘리지 않는다 (선례 정본: `modules/peer-review-gates.md` § Module Role)
 
 ## 목차
 
@@ -100,7 +100,7 @@ Lead: Read(modules/review-structural-axes.md) → §3 축 + §4 경계 문구를
 | 형제의 그 형태를 요구한 근거가 무엇인가 | 형태를 형제에서 가져왔을 때 |
 | 그 근거가 이 대상에서도 성립하는가 | 위 근거가 형제 **자신의 속성**일 때 |
 
-근거가 형제 자신의 속성이면(그 파일이 쓰는 심볼·그 화면의 레이아웃 제약·그 타입의 소비처) 형태만 옮기는 것은 답습이다. 근거 축을 **레이아웃 제약·정책·데이터** 중 하나로 태그하고, 태그가 대상에서 달라지면 이전하지 않는다 (`modules/promotion-ledger.md` **L-12** 의 근거 태깅과 같은 기계).
+근거가 형제 자신의 속성이면(그 파일이 쓰는 심볼·그 화면의 레이아웃 제약·그 타입의 소비처) 형태만 옮기는 것은 답습이다. 근거 축을 **레이아웃 제약·정책·데이터** 중 하나로 태그하고, 태그가 대상에서 달라지면 이전하지 않는다 (근거 태깅과 같은 기계 — 정본: `modules/promotion-ledger.md` § L-12).
 
 ⛔ 두 방향은 **쌍이다.** 한쪽만 적용하면 판정이 반대편으로 기운다 — 관례 존중만 남으면 답습을 못 잡고, 이전 가능성만 남으면 정당한 관례를 위반으로 지적한다.
 
@@ -133,7 +133,7 @@ Lead: Read(modules/review-structural-axes.md) → §3 축 + §4 경계 문구를
 축A: evidence 2 sessions (PR, PR) / 축B: evidence 1 session (PR)
 ```
 
-**축별로 분리해 세고, 카운트를 혼합하지 않는다.** — 이 형식이 필요한 전부다 (`modules/review-checks.md` 4-N과 동형이지만 그 파일을 Read할 필요는 없다).
+**축별로 분리해 세고, 카운트를 혼합하지 않는다.** — 이 형식이 필요한 전부다 (같은 형식의 정본: `modules/review-checks.md` § 검증 4-N — 그 파일을 Read할 필요는 없다).
 
 ## 6. craft 축 F~J
 

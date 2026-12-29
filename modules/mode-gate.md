@@ -21,7 +21,7 @@
 2. 다 만들면 **만들지 않은 쪽이 한 번** 본다 — GPT 를 켰으면 GPT, 못 쓰면 새 컨텍스트 Claude 다(§ 누가 보나). 둘을 겹쳐 부르지 않는다
 3. 코드가 새 타입 · 공개 표면 · 모듈 경계 · 동시성을 바꾸면 **구조 눈**을 하나 더, 2 와 동시에 띄운다
 4. 지적마다 [닫는다](#지적-닫기)
-5. 고친 줄만 한 번 더 본다 — 시험 · 문서만 바뀌었으면 다시 부르지 않는다. 새 Claude 의 재확인은 한 번이고, GPT 재확인의 상한은 `modules/cross-validation.md` § 재검증 라운드 상한이다. 그래도 남은 지적은 미해결로 보고한다
+5. 고친 줄만 한 번 더 본다 — 시험 · 문서만 바뀌었으면 다시 부르지 않는다. 새 Claude 의 재확인은 한 번이고, GPT 재확인은 라운드 상한까지다(정본: `modules/cross-validation.md` § 재검증 라운드 상한). 그래도 남은 지적은 미해결로 보고한다
 
 이 흐름은 크기와 무관하게 같다. 작업이 크면 눈을 늘리지 않고 Step 을 나눈다. `light` · `full` · `--solo` · `--team`[옛 이름] 은 없어진 인자다 — 받으면 "없어진 인자 — 같은 방식으로 진행" 한 줄을 알리고 그대로 간다. `--no-gpt-independent` 도 없어진 인자다 — GPT 독립 첫 패스를 그대로 하고, GPT 를 끄려면 `gpt-choice.sh set --model off` 라고 함께 알린다.
 
@@ -62,7 +62,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/fix.patch --recheck
 
 ### 누가 보나
 
-부르기 직전에 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 한 줄로 가른다(줄의 뜻은 `modules/gpt-strategy.md` § 단계 실행 판정). 구조 눈은 늘 새 Claude 다 — 버그가 아니라 더 나은 구조를 보는 일이라 GPT 의 검토와 겹치지 않는다.
+부르기 직전에 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 한 줄로 가른다(줄의 뜻 정본: `modules/gpt-strategy.md` § 단계 실행 판정). 구조 눈은 늘 새 Claude 다 — 버그가 아니라 더 나은 구조를 보는 일이라 GPT 의 검토와 겹치지 않는다.
 
 | 판정 | 코드 눈 · 계획 눈 |
 |---|---|
@@ -156,7 +156,7 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 | 스킬 | `--deep` 이 부르는 것 |
 |---|---|
 | fz-discover | `workflows/discover-adversarial.js` |
-| fz-peer-review | `workflows/peer-review.js`(`modules/peer-review-tiers.md`) |
+| fz-peer-review | `workflows/peer-review.js`(정본: `modules/peer-review-tiers.md` § 깊은 실행 절차) |
 | fz-search · fz-pr-digest | `workflows/search-cross-verify.js` |
 
 `--deep` 이 없는 fz-plan · fz-code · fz-fix · fz-review 에서 받으면 "이 스킬에는 깊은 실행이 없다 — 같은 방식으로 진행" 을 알린다.

@@ -143,7 +143,7 @@ Orchestrator가 사전에 제공해야 한다.
 - 새로 추가된 init/factory (UseCase, Repository, ViewModel, Builder)
 - protocol 시그니처 변경
 - public/internal API 시그니처 변경
-- class init · 속성 관찰자 변경 → 하위 클래스 전수(Gate 4.6.5 상속 체인 입력 · 수집 조건은 `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행)
+- class init · 속성 관찰자 변경 → 하위 클래스 전수(Gate 4.6.5 상속 체인 입력 · 수집 조건 정본: `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행)
 
 수집:
 0. **도구 상태** → `evidence/tools.md` 첫 줄(`scripts/check_evidence_slots.py` 가 읽는다):
@@ -208,7 +208,7 @@ Gather 중 Lead 가 눈으로 본 이상 신호 가운데 그 자리에서 판�
 
 - ⛔ 형식은 **인용 + 관측**까지만이다 — `파일:줄` 과 코드, 그리고 본 사실. "~인 것 같다" · "문제로 보인다" 는 쓰지 않는다(§ InputHygiene 그대로).
 - 판정 요청 문장을 붙이지 않는다 — 렌즈가 스스로 보게 두고, 렌즈가 보지 않으면 Lead 가 직접 판정한다.
-- 어느 깊이에서 요구하는지와 skip 표기는 `modules/peer-review-tiers.md` § 근거 표의 `open-observations` 행이 정한다.
+- 어느 깊이에서 요구하는지와 skip 표기의 정본: `modules/peer-review-tiers.md` § 근거 표의 `open-observations` 행.
 
 ### h. 목표 구조 → `evidence/brief-check.json` · `target-ref/`
 

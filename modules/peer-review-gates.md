@@ -25,7 +25,7 @@ Synthesize 단계에서 실행하는 검증 게이트.
 ## Module Role (UC-12, v4.7.1)
 
 - **Role**: **Consumer** (evidence 기반 gate 운영)
-- **Consumes**: `modules/evidence-collection.md` raw evidence rows (Gate 4.4-A, 4.7-A에서 evidence 파일 소비)
+- **Consumes**: raw evidence rows — 정본: `modules/evidence-collection.md` § 수집 절차 (Gate 4.4-A, 4.7-A에서 evidence 파일 소비)
 - **Direction**: producer ← consumer
 - **Note**: a2 절차에서 evidence-collection을 참조하는 것은 procedure cross-reference (dependency edge 아님). 합병 ❌ (Progressive Disclosure 보호).
 
@@ -135,7 +135,7 @@ Synthesize 단계에서 실행하는 검증 게이트.
 
 **비용**: mapping row당 ~10초 (git show + atom 비교). 전체 리뷰에 N×10초 추가.
 
-**참조**: `modules/evidence-collection.md` a2 절차, `modules/uncertainty-verification.md` Default-Deny mapping claim, `agents/review-quality.md` §7 Source Fidelity (mapping atom 검증).
+**참조**: a2 절차(정본: `modules/evidence-collection.md` § a2. Semantic Mapping Ground Truth), `modules/uncertainty-verification.md` Default-Deny mapping claim, `agents/review-quality.md` §7 Source Fidelity (mapping atom 검증).
 
 ---
 
@@ -196,7 +196,7 @@ Major 이상 이슈의 line_range를 실제 PR 브랜치 코드로 검증:
 - diff 에 class init · 속성 관찰자 변경(그 언어에서 부르는 이름은 언어 팩의 리뷰 점검 문서)
 - INCLUDE 이슈 중 "DI 변경", "init 시그니처", "optional", 속성 관찰자 키워드
 
-⛔ **하위 클래스 근거가 없다고 조용히 스킵하지 않는다.** 입력은 `evidence/caller-analysis.md` `## 구현` 의 하위 클래스 목록이다(깊은 실행은 상시 · 기본은 init·DI·초기화 경로 · class init · 속성 관찰자 변경 시 — `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행). 목록이 없으면 Lead 가 `git grep` 으로 즉석 수집한다. 그래도 못 하면 이 게이트와 **관점 6(Dependency Impact) 전체**가 부분 수행이다 — 리포트에 **"관점 6·Gate 4.6.5 부분 수행 — 하위 클래스 근거 없음"**을 명시하고 confidence ceiling 70을 적용한다.
+⛔ **하위 클래스 근거가 없다고 조용히 스킵하지 않는다.** 입력은 `evidence/caller-analysis.md` `## 구현` 의 하위 클래스 목록이다(깊은 실행은 상시 · 기본은 init·DI·초기화 경로 · class init · 속성 관찰자 변경 시 — 정본: `modules/peer-review-tiers.md` § 근거 표의 `caller-analysis` 행). 목록이 없으면 Lead 가 `git grep` 으로 즉석 수집한다. 그래도 못 하면 이 게이트와 **관점 6(Dependency Impact) 전체**가 부분 수행이다 — 리포트에 **"관점 6·Gate 4.6.5 부분 수행 — 하위 클래스 근거 없음"**을 명시하고 confidence ceiling 70을 적용한다.
 
 **처리 절차**:
 ```
@@ -487,7 +487,7 @@ GOOD (Gate 4.9 적용):
 3. 미적용 → **관찰 기록** `missed_session_asset` — ⛔ **severity를 부여하지 않는다.** Lead가 작성만 하고 적용 안 한 사실을 리포트 "관찰 사항"에 남긴다
 ```
 
-⛔ **severity 미부여 이유**: 이 항목은 표본 1건 candidate다. severity를 붙이면 `major`가 verdict에 반영되어 **참고 관찰이라고 선언한 규칙이 즉시 판정을 바꾼다** — `guides/prompt-optimization.md §4`의 "체크리스트 행 추가 반사" 안티패턴이다. 승격하려면 원장 항목(`modules/promotion-ledger.md`)부터 만들고, 그때 severity를 논한다.
+⛔ **severity 미부여 이유**: 이 항목은 표본 1건 candidate다. severity를 붙이면 `major`가 verdict에 반영되어 **참고 관찰이라고 선언한 규칙이 즉시 판정을 바꾼다** — `guides/prompt-optimization.md §4`의 "체크리스트 행 추가 반사" 안티패턴이다. 승격하려면 원장 항목(정본: `modules/promotion-ledger.md` § 관측 기록 형식)부터 만들고, 그때 severity를 논한다.
 
 왜: 자산을 만드는 것과 그 자산으로 자기 작업을 검증하는 것은 **비대칭**이다. 작성이 적용을 보장하지 않는다.
 ⛔ 이 검사는 *이번 세션에 추가된* 자산만 본다 — 이전 세션의 자산 미적용은 대상이 아니다(그건 해당 자산 자체의 트리거 소관).
@@ -514,7 +514,7 @@ ${WORK_DIR}/review-index.md          — Compact Recovery 엔트리포인트
 
 ### 1. 입력원
 
-누가 보는지는 `modules/peer-review-tiers.md` § 구성 표가 정본이다. 병합에는 그 눈들의 발견과 **Lead 실측**(§4)이 들어온다. 직접 띄운 눈은 id 앞부분으로 가른다 — GPT 를 대신한 새 Claude 는 `fresh:`, 구조 눈은 `arch:` 다(깊은 실행은 렌즈에 들어 있다).
+누가 보는지의 정본: `modules/peer-review-tiers.md` § 구성. 병합에는 그 눈들의 발견과 **Lead 실측**(§4)이 들어온다. 직접 띄운 눈은 id 앞부분으로 가른다 — GPT 를 대신한 새 Claude 는 `fresh:`, 구조 눈은 `arch:` 다(깊은 실행은 렌즈에 들어 있다).
 
 ### 2. 렌즈 상태 — 3분한다
 
@@ -657,7 +657,7 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 `tests/fixtures/peer-review/tier2-merge/` — 24건 입력 → 14건 기대. 계약을 바꿀 때 이 입력으로 같은 disposition 이 나오는지 본다.
 결정론 병합(§10)은 같은 입력 24건을 모두 보존하고 14개 그룹으로 묶는다 — `expected-output.json` 의 14건은 투표를 거친 병합(깊은 실행 식)이라 스크립트 출력과 1:1 로 비교하지 않는다.
 
-⛔ 그 fixture 는 **오염된 브리프**로 실행된 자료다. seed 파생 항목의 기대값은 `include` 가 아니라 `question`/`observation` 이다 (`modules/evidence-collection.md` § InputHygiene 참조).
+⛔ 그 fixture 는 **오염된 브리프**로 실행된 자료다. seed 파생 항목의 기대값은 `include` 가 아니라 `question`/`observation` 이다 (정본: `modules/evidence-collection.md` § InputHygiene).
 
 ---
 
@@ -671,7 +671,7 @@ Lead 에 남는 일: disposition `include` · `observation` · `exclude` 결정(
 
 기본 실행이 다른 것은 셋이다.
 
-- **InputHygiene** — 차단이 아니라 탐지 · 표시 + 강등이다(`modules/evidence-collection.md` § InputHygiene)
+- **InputHygiene** — 차단이 아니라 탐지 · 표시 + 강등이다(정본: `modules/evidence-collection.md` § InputHygiene)
 - **Confidence Matrix** — 2-vote 다(§ 9 기본 행 · Lead + 다른 눈). 강등된 실행은 만들지 않는다(F-121)
 - **Stage 2 교차 · Stage 3 반론** — 없다. 설계이므로 "미적용" 으로 적고, 돌다 실패한 "미수행" 과 가른다(§ 2 `skipped` · `failed`)
 

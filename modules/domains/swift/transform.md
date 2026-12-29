@@ -1,6 +1,6 @@
 # Swift 코드 변환 규칙
 
-> `modules/code-transform-validation.md` 의 절차가 Swift 변환에서 대는 표다. 계획의 Transformation Spec · 구현의 Behavioral Equivalence Check · 리뷰의 검증 4-K 가 같은 표를 읽는다.
+> 소비자: `modules/code-transform-validation.md` § 언어별 변환 규칙 — 그 절차가 Swift 변환에서 대는 표다. 계획의 Transformation Spec · 구현의 Behavioral Equivalence Check · 리뷰의 검증 4-K 가 같은 표를 읽는다.
 > 플러그인: `swift-concurrency@swift-concurrency-agent-skill`(actors · tasks 항목 — `plugin-refs.md` § Swift Concurrency)
 
 ## 목차

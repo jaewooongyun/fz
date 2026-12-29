@@ -57,7 +57,7 @@
 | Different mode + evidence ≥ 3 sessions | **new principle** | 별도 모듈 생성 |
 | Different mode + evidence < 3 sessions | **candidate** | 5 sessions 관측 후 재판정. **활성 rule 등록 ❌** |
 
-> ⛔ 승격(candidate→active) 임계 canonical = `modules/promotion-ledger.md` Track A (**5 sessions**). 위 ≥3은 별도 모듈 분리(new principle) 자격이지 active 임계가 아님 — 코드 태그 표기도 5세션으로 통일 (2026-07-09 D3).
+> ⛔ 승격(candidate→active) 임계 정본: `modules/promotion-ledger.md` § OBS-08 회고 후보(Track A · **5 sessions**). 위 ≥3은 별도 모듈 분리(new principle) 자격이지 active 임계가 아님 — 코드 태그 표기도 5세션으로 통일 (2026-07-09 D3).
 
 **Evidence 출처**: `scripts/run_metrics.py` 행(`end --gate-issues` · `--findings`) → `scripts/fz_telemetry_report.py` 리포트의 `harness` 판정(§8 Gate 기여도). `experiment-log.md §5.4` 는 손으로 붙이던 시절의 과거 데이터로만 남는다(새 행을 붙이지 않는다). 동일 failure mode가 **별개 세션**에서 관찰돼야 1 count.
 

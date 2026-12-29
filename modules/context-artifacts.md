@@ -116,7 +116,7 @@ index.md는 두 섹션으로 구성: `## Essential Context`(덮어쓰기)와 `##
 
 `plan-final.md`는 다음 3개 섹션을 분리 명시 (scope creep 차단):
 
-- **§X Read Scope (Impact Scan)**: Exhaustive Impact Scan(`modules/plan-deep-planning.md` 절차 2) 결과 전체. 탐색 범위를 좁히지 않는다.
+- **§X Read Scope (Impact Scan)**: Exhaustive Impact Scan(정본: `modules/plan-deep-planning.md` § 절차 2. 코드베이스 영향 분석) 결과 전체. 탐색 범위를 좁히지 않는다.
 - **§Y Write Scope (Implementation)**: §X 중 실제 변경하는 항목만 (`write-in` 판정). 각 항목에 근거 명시 — (1) 요구사항 직접 충족 / (2) obstacle 해제 / (3) Q0 Behavior Preservation 예외.
 - **§Z Acceptance Criteria**: §Y 각 항목의 검증 가능한 완료 기준 (컴파일 가능 / test 통과 / grep 패턴 매칭). criteria 미명시 항목은 §Y 포함 불가 (→ §X 이동 + 후속 ticket).
 

@@ -140,7 +140,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 
 ### 검증 4-O: Session-added Assets Application (세션 중 추가 자산 적용) — **CANDIDATE (Lesson Intake Decision Tree)**
 
-> ⚠️ **Candidate 상태**: evidence 1 session (OBS-06). `modules/memory-guide.md` Lesson Intake Decision Tree 명시. 참고 관찰이다 — 판정에 넣지 않는다. 승격하려면 원장 항목(`modules/promotion-ledger.md`)부터 만든다. 또한 *기존 principle (메모리 41차 External Authority Bias)와 same failure mode 가능* — merge 후보로도 검토.
+> ⚠️ **Candidate 상태**: evidence 1 session (OBS-06). `modules/memory-guide.md` Lesson Intake Decision Tree 명시. 참고 관찰이다 — 판정에 넣지 않는다. 승격하려면 원장 항목(정본: `modules/promotion-ledger.md` § 관측 기록 형식)부터 만든다. 또한 *기존 principle (메모리 41차 External Authority Bias)와 same failure mode 가능* — merge 후보로도 검토.
 > 발동: 본 세션에서 메모리/스킬/가이드를 *추가 또는 수정*한 경우 권장.
 > 목적: 추가 자산이 *현재 작업 검증에 적용*되었는지 명시 확인.
 
@@ -236,4 +236,4 @@ GOOD (post-state 검증):
 ```
 
 > ⚠️ **표면 churn과 별개** (`fz-code` friction-detect): 표면 churn은 *시간축*(동일 대상 2회+ 변경), 4-P는 *공간축*(형제 슬롯 비대칭). `memory-guide` "same failure mode → merge" 기준상 병합 부적합.
-> OBS-24 사례: 세션 오류 6건 중 4건이 "대상을 격리해 보고 그것이 속한 구조를 안 봄"이라는 동일 뿌리. 관측 기록 = `modules/promotion-ledger.md` **L-13**.
+> OBS-24 사례: 세션 오류 6건 중 4건이 "대상을 격리해 보고 그것이 속한 구조를 안 봄"이라는 동일 뿌리. 관측 기록 정본: `modules/promotion-ledger.md` § L-13.

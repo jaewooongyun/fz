@@ -5,7 +5,7 @@
 > fz-gpt SKILL.md 서브커맨드에서 참조. 공통 설정 (Base Branch / 모델·effort 선택 / Diff 크기 / CLI 모드).
 
 > **Authority Sources** (Cgap-1 보강, 2026-05-16):
-> - **Cross-model 검증 근거**: 자기 채점은 후하게 기운다 → 생성과 판정을 나눈다 → cross-model verify(출처 · 인용은 `modules/cross-validation.md` 근거 표)
+> - **Cross-model 검증 근거**: 자기 채점은 후하게 기운다 → 생성과 판정을 나눈다 → cross-model verify(출처 · 인용 정본: `modules/cross-validation.md` § 외부 모델 포함 원칙)
 > - **Diff 크기 정책**: Context Rot (Chroma Research, 18 frontier models) — focused 300 tokens > unfocused 113K tokens. [미검증: 잰 조건을 원문으로 확인하지 못했다] Small (<2000) full diff / Medium (2000-8000) file-split / Large (>8000) key files + summary 경계는 fz 로컬 운영 휴리스틱이다 — 연구 수치에서 나온 값이 아니다
 > - **CLI 버전**: 실제 모델은 세션 선택(없으면 `config.toml`)과 CLI 버전에 따른다 — 호출 문서는 모델을 적지 않는다(§ 모델·effort 선택). GPT CLI 모델 · 번들 기본값 전환 사실은 필요 시 `guides/llm-references.md` §1.4 에서 본다
 >   출처: https://learn.chatgpt.com/docs/changelog (구 `developers.openai.com/codex/changelog` 는 여기로 308)
@@ -133,7 +133,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" set --model off                  
 
 ### resume
 
-같은 결정 순서다 — 명시한 선택을 바꾼 뒤의 resume 은 새 값으로 돈다. 값이 `config` 면 래퍼가 그 필드를 넘기지 않으므로 저장된 모델 · effort 가 남을 수 있다 — CLI 0.178.0 부터 `exec resume` 은 덮어쓰지 않은 값을 유지한다 [verified: https://learn.chatgpt.com/docs/changelog 2026-12-23]. 특정 모델로 이으려면 `--model` · `--effort` 플래그로 고정한다. 다른 모델로의 resume 을 CLI 가 거부하면 exit 12 로 드러난다 [미검증: 실제 CLI 스모크 전]. 독립 플래너 세션을 잇는 resume 교차(`modules/fz-gpt-subcommands-core.md` § verify)는 `CODEX_HOME` 만 격리 홈으로 바꾸므로 실제 홈의 세션 선택을 읽는다.
+같은 결정 순서다 — 명시한 선택을 바꾼 뒤의 resume 은 새 값으로 돈다. 값이 `config` 면 래퍼가 그 필드를 넘기지 않으므로 저장된 모델 · effort 가 남을 수 있다 — CLI 0.178.0 부터 `exec resume` 은 덮어쓰지 않은 값을 유지한다 [verified: https://learn.chatgpt.com/docs/changelog 2026-12-23]. 특정 모델로 이으려면 `--model` · `--effort` 플래그로 고정한다. 다른 모델로의 resume 을 CLI 가 거부하면 exit 12 로 드러난다 [미검증: 실제 CLI 스모크 전]. 독립 플래너 세션을 잇는 resume 교차(정본: `modules/fz-gpt-subcommands-core.md` § resume 교차)는 `CODEX_HOME` 만 격리 홈으로 바꾸므로 실제 홈의 세션 선택을 읽는다.
 
 ### 독립 런처
 
@@ -199,7 +199,7 @@ bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide   # stdout 한 줄 — 그
 - 켬이면 필수 단계는 `run` · `config` 에서 건너뛰지 않는다. 명시 플래그 단계는 플래그가 없으면 decide 도 부르지 않는다. 명시 호출은 사용자가 부를 때만 decide 를 부른다
 - 표에 GPT 단계를 더하면 그 스킬 문서에도 decide 줄을 둔다 — `tests/fixtures/gpt/branch` 의 `all-consumers-use-common` 이 GPT kind 를 부르는 스킬마다 decide 또는 이 절을 가리키는지 본다(스킬 단위다 — 호출 자리마다의 검사는 아니다)
 - 이 표는 산문이다 — kind 레지스트리(`scripts/gpt-kinds.json`)의 `callers` 와 행을 잇는 기계 검사는 없다. 표를 고치면 레지스트리 호출자와 함께 본다
-- **재검증 횟수**: 정본 `modules/cross-validation.md` § 재검증 라운드 상한(세는 호출 · 같은 입력 멈춤 · 예산 소진 · 거부 exit 19)이고, 호출 줄 레시피(`FZ_GPT_ARTIFACT` · `FZ_WORK_DIR`)는 `modules/fz-gpt-subcommands-core.md` 다. 거부(19)면 다시 부르지 않는다. fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(`skills/fz-plan/SKILL.md` 1a)
+- **재검증 횟수**: 정본: `modules/cross-validation.md` § 재검증 라운드 상한(세는 호출 · 같은 입력 멈춤 · 예산 소진 · 거부 exit 19)이고, 호출 줄 레시피(`FZ_GPT_ARTIFACT` · `FZ_WORK_DIR`)의 정본: `modules/fz-gpt-subcommands-core.md` § verify. 거부(19)면 다시 부르지 않는다. fz-discover `--deep` 의 `verify` 는 산출물 계열 밖이라 세지 않는다(`ARTIFACT=` 빈 값). 독립 첫 패스(`independent-plan`)의 거부는 그 단계를 건너뛸 뿐이다 — 통과로도 검증 미해결로도 적지 않는다(`skills/fz-plan/SKILL.md` 1a)
 
 ## GPT 미사용 (off · CLI 없음)
 

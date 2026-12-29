@@ -106,7 +106,7 @@
 > - **트랙 A (신호 활성 — ⛔ 본 항이 임계의 canonical)**: candidate friction 신호 → active 전환. 기준 = **독립 세션 5회 관측**. `modules/memory-guide.md` § Lesson Intake는 본 항을 링크하며 값을 재정의하지 않는다. GPT verify = 활성 전 *권장 품질 게이트*(복구 시).
 > - **트랙 B (메모리 승격)**: lesson → MEMORY.md 항목/별도 모듈. ⛔ 메모리 인덱스 한도 초과로 **현재 비권장**.
 > - L-1~L-3 1차 경로 = **트랙 A**. L-4(friction 신호 없음) = 트랙 B(ledger-only).
-> - **트랙 C (외부 리뷰어 catch, 2026-06-18 신설)**: 외부 도구(CodeRabbit/팀원/GPT)가 fz 미탐 이슈를 발견 → ledger 관측 진입. finding-source: external. 입구 = `pipelines.md` #19 pr-comment-review 절차 4(import-to-ledger). 활성(active) 전환은 트랙 A 기준(5 sessions) 준용 + 4-classify 통과분만 카운트.
+> - **트랙 C (외부 리뷰어 catch, 2026-06-18 신설)**: 외부 도구(CodeRabbit/팀원/GPT)가 fz 미탐 이슈를 발견 → ledger 관측 진입. finding-source: external. 입구 = pr-comment-review 절차 4 import-to-ledger(정본: `modules/pipelines.md` § 19. pr-comment-review). 활성(active) 전환은 트랙 A 기준(5 sessions) 준용 + 4-classify 통과분만 카운트.
 
 ### L-1: figma 토큰 테이블 exhaustiveness (23차 강화)
 - **처분 (2026-12-09)**: 보류 · 새 기한 2027-03-31 · 관측 3회(날짜 있는 기록 2줄) — 기본 처분(소유자 결정 2026-12-09 · `scripts/candidate_expiry.py --dispositions` 제안)
@@ -563,7 +563,7 @@ A·B 로 처리한 엔트리는 findings 에서 **배출**한다 — 릴리즈 �
 코드펜스 안이고, 펜스 인식 스캐너로 재측정해 전제가 거짓임을 확인했다.
 
 ⛔ **`파이프라인 15/19 registry 미등재` 는 프레이밍이 뒤집혔다.** 19종 전부가
-`modules/pipelines.md` 에 자기 트리거 행을 갖고 `/fz` Phase 3.1 이 그것을 읽는다(19/19 실측).
+자기 트리거 행을 갖고(정본: `modules/pipelines.md` § 파이프라인 목록) `/fz` Phase 3.1 이 그것을 읽는다(19/19 실측).
 결함은 누락 15건이 아니라 registry 의 *"유일한 정본"* 선언 한 문장이었고 그것을 고쳤다.
 ⛔ 원 판정대로 15행을 옮겨 적었다면 트리거가 두 파일에 중복돼 서서히 어긋났을 것이다.
 

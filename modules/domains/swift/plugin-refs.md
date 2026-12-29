@@ -37,7 +37,7 @@
 
 ## 스킬별 Swift 기준
 
-Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절은 `modules/stack-skill.md` 를 가리키는 한 줄만 둔다.
+Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절은 스택 스킬 모듈을 가리키는 한 줄만 둔다.
 
 - **fz-plan** — Swift Concurrency(계획 시) 섹션. **iOS 16 minimum target 제약**: CLAUDE.md `## Plugins` 참조. 계획에 iOS 17+ API (`@Observable`, `@Bindable`, onChange new signature) 사용 명시 시 `#available` 가드 step 포함 의무. **availability 사전 결정**: SwiftUI State 설계 (iOS 16: `ObservableObject + @StateObject` / iOS 17+: `@Observable + @State`) → plan에 `#available` 분기 명시
 - **fz-code · fz-fix** — SwiftUI Expert(구현 · 수정 시) + Swift Concurrency(구현 · 수정 시) 섹션. SwiftUI View 작업 시 `swiftui-expert` 플러그인 패턴 참조. **최소 타겟 제약**: CLAUDE.md `## Plugins` 참조. 최소 타겟 이상 API 사용 시 availability 가드 필수. 자동 감지: 코드에 SwiftUI/Concurrency 패턴 발견 시 플러그인 적극 참조(트리거 목록: 아래 자동 감지 트리거). **역방향 트리거**: 아래 역방향 감지 트리거 — `@MainActor`/`actor` 등이 없어도 싱글톤+가변상태 감지 시 안전성 분석 활성화(fz-fix 가 수정 전에 대는 3 패턴의 Swift 꼴은 아래 § 수정 전 3 패턴)
@@ -49,14 +49,14 @@ Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절
 
 ## 기술 주장의 필수 근거
 
-`modules/uncertainty-verification.md` § 언어별 추가 근거가 이 표를 댄다.
+소비자: `modules/uncertainty-verification.md` § 언어별 추가 근거.
 
 다음 7개 주장 유형은 도메인 specific Mandatory Sources를 의무화한다. `[verified: ...]` 태그가 명시 sources 중 하나라도 인용하지 않으면 Default-Deny 적용 (해당 주장은 unverified로 간주, 구현/리뷰 차단).
 
 | Swift/iOS 주장 유형 | Required Tier | Mandatory Sources |
 |---|:---:|---|
 | **API 시그니처** (signature, parameters, return type) | Heavy | 문서 조회 OR Read 실 코드 OR Apple 공식 문서 |
-| **콜백 실행 스레드** ("이 콜백은 main에서 호출됨") | Heavy | 문서 조회 OR `modules/stack-skill.md` 언어 팩의 역방향 트리거 OR 빌드 + 런타임 측정 |
+| **콜백 실행 스레드** ("이 콜백은 main에서 호출됨") | Heavy | 문서 조회 OR 아래 역방향 감지 트리거 OR 빌드 + 런타임 측정 |
 | **availability** ("이 API는 iOS 16에서 사용 가능") | Heavy | Apple 공식 문서 (`@available` 헤더 인용) OR Xcode 빌드 결과 |
 | **`@MainActor` / actor isolation 동작** | Heavy | swift-concurrency 플러그인 OR Apple Concurrency 가이드 |
 | **Sendable conformance 안전성** | Heavy | Swift 컴파일러 경고/에러 OR 컴파일러 진단 (strict concurrency check) |
@@ -249,4 +249,4 @@ diff의 Swift 파일에 `@MainActor`, `actor`, `async`, `await`, `Task`, `Sendab
 팩이 있는 스킬은 architect · challenger · drift · guardian · planner · reviewer 여섯이다(`gpt-skills/fz-<역할>/references/domain-ios.md`).
 
 ### 암묵 호출 정책
-`gpt-skills/*/agents/openai.yaml` 의 `policy.allow_implicit_invocation` 은 fz-reviewer 만 `true` 이고 나머지 5개는 `false` 다. 프롬프트가 없는 review 모드 호출(`gpt-exec.sh review`)에서 CLI 가 암묵으로 고를 수 있는 fz 스킬이 fz-reviewer 하나가 된다. 나머지 스킬은 래퍼(`--inject-skill`)가 본문을 프롬프트에 넣어서만 쓴다(`modules/cross-validation.md` 호출 계약).
+`gpt-skills/*/agents/openai.yaml` 의 `policy.allow_implicit_invocation` 은 fz-reviewer 만 `true` 이고 나머지 5개는 `false` 다. 프롬프트가 없는 review 모드 호출(`gpt-exec.sh review`)에서 CLI 가 암묵으로 고를 수 있는 fz 스킬이 fz-reviewer 하나가 된다. 나머지 스킬은 래퍼(`--inject-skill`)가 본문을 프롬프트에 넣어서만 쓴다(호출 계약 정본: `modules/cross-validation.md` § `FZ_PLUGIN_ROOT` 초기화).

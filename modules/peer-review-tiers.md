@@ -258,4 +258,4 @@ Lead 발견 · 기각 관찰(`issues` · `observations`)을 `${WORK_DIR}/review/
 
 ## 깊은 실행 절차
 
-`modules/peer-review-workflow.md` 한 곳에 있다 — Workflow 호출과 반환 처리 · 병합 · DA · Deliver 전 검사. launch smoke 와 PR 테스트는 위 § 기본 절차의 '돌려 본다' 를 함께 쓴다.
+정본: `modules/peer-review-workflow.md` § 실행 시퀀스 — 깊은 실행이면 fz-peer-review 가 그 문서를 연다. Workflow 호출과 반환 처리 · 병합 · DA · Deliver 전 검사가 거기에 있다. launch smoke 와 PR 테스트는 위 § 기본 절차의 '돌려 본다' 를 함께 쓴다.
