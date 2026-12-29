@@ -142,8 +142,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.72.1
+## What's New — v0.72.2
 
-같은 트리에서 하루 안에 통과한 시험은 다시 돌지 않는다. 새로 돌리려면 `FZ_RUNNER_FRESH=1` 을 준다. Swift 지식 문서 셋이 `modules/domains/swift/` 로, 워크플로 호출 계약이 `modules/workflow-contract.md` 로 옮겨 갔으니 직접 가리키던 곳이 있으면 노트의 표를 본다. 쓰이지 않던 `/fz-manage reflect-to-module` 은 없어졌다.
+Swift 가 아닌 프로젝트에서도, 함께 쓰는 도구가 없어도 모든 스킬이 끝까지 돈다. 다른 언어는 `modules/domains/<언어>/` 폴더와 목록의 행 하나로 더한다. `[있으면 더 좋은 도구]` 로 시작하는 줄은 안내일 뿐이라 깔지 않아도 된다. fz-guard 는 `echo "$(date) rc=$?"` 처럼 종료 코드가 덮이는 명령을 경고한다.
 
-→ [릴리즈 노트](docs/releases/v0.72.1.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.72.2.md) · [CHANGELOG](CHANGELOG.md)
