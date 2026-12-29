@@ -272,7 +272,7 @@ metadata:
    - **여기서 끝나면** 정본대로 한 번 본다 — diff 와 눈의 수 · 누가 보는지는 § 몇 명이 보나다. `gpt-choice.sh decide` 가 GPT 를 가리키면 `/fz-gpt check "구현 코드 교차 검증"`, 못 쓰면 `[GPT 미사용 — 사유]` 를 적고 새 Claude 코드 눈이다. `eyes` 2 면 구조 눈을 동시에 띄운다
    - 지적은 § 지적 닫기대로 닫고, 고친 줄은 § 몇 명이 보나의 재확인 명령으로 잰다. 마지막 `step-{N}.md` 에 눈 줄과 지적마다의 처분을 적는다
 
-9. **마감** — 저장하는 세션이면 `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" code --work-dir {WORK_DIR}`. 도구 기록 · Step 산출물 칸 · 새 Claude 의 심볼 도구 · 원장을 한 번에 재고, 모두 통과하면 실행 기록을 닫는다. exit 1 · 2 는 통과가 아니다 — `CLOSE` 줄이 가리킨 칸을 고쳐 다시 부른다. `SKIP` 줄은 완료 보고에 옮긴다
+9. **마감** — 저장하는 세션이면 `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" code --work-dir {WORK_DIR} --root {GIT_ROOT}`. 도구 기록 · Step 산출물 칸 · 새 Claude 의 심볼 도구 · 원장을 한 번에 재고, 모두 통과하면 실행 기록을 닫는다. exit 1 · 2 는 통과가 아니다 — `CLOSE` 줄이 가리킨 칸을 고쳐 다시 부른다. `SKIP` 줄은 완료 보고에 옮긴다
 
 ### 빌드 실패 대응
 

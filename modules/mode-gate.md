@@ -167,7 +167,7 @@ GPT 는 `scripts/gpt-call.sh` 가 제 지시를 싣는다. 새 Claude 는 아래
 | 시점 | 명령 |
 |---|---|
 | 스킬 첫 단계 — WORK_DIR 이 정해진 직후 | `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" start --skill {스킬} [--deep] [--work-dir {WORK_DIR}]` |
-| 완료 보고 직전 | `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" {plan\|code\|review\|peer} --work-dir {WORK_DIR}` — 마감 검사를 모두 돌린 뒤 통과면 `end` 까지 한다 |
+| 완료 보고 직전 | `python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py" {plan\|code\|review\|peer} --work-dir {WORK_DIR} [--root {GIT_ROOT}]` — 마감 검사를 모두 돌린 뒤 통과면 `end` 까지 한다. `--root` 는 peer 만 빼고 늘 준다 — 없으면 고친 줄을 다 떴는지 재지 않는다 |
 | 끝내지 못했을 때 · 마감 묶음이 없는 스킬 | `python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py" end --skill {스킬} [--work-dir {WORK_DIR}] --status completed\|interrupted\|failed` |
 
 - 마감 줄 끝의 `— 보고에 옮긴다` 는 마감을 막지 않지만 완료 보고에 옮긴다 — 사람이 볼 게이트(MANUAL)만 남은 원장과, 새 Claude 가 심볼 도구를 쓰지 않은 실행이다

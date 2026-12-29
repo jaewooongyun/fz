@@ -8,6 +8,7 @@
   --write      <out>/diff.patch(앞 것은 diff.prev.patch) 와 <out>/diff.tree(그때의 작업 트리 — `--end` 여도 작업 트리다)를 쓴다
   --write-fix  <out>/diff.tree 뒤로 바뀐 것만 <out>/fix.patch 에 쓴다 — 리뷰가 본 뒤 고친 줄이다. 바뀐 것이 없으면 빈 파일이다.
                바뀐 파일 이름을 한 줄로 낸다 — 눈이 읽는 동안 고친 자리다(F-1213)
+  --check-fix  쓰지 않고 <out>/fix.patch 가 지금 고친 줄과 같은지만 본다. 고친 줄이 있는데 파일이 없거나 다르면 1 — 마감이 고친 줄을 빠뜨리지 않는다(F-1394)
 
 쓰기 범위: `--write` 는 `<work-dir>/plan/write-scope.txt` 밖의 파일을 `WRITE-SCOPE outside=N of M — …` 한 줄로 알린다. 알리기만 한다 — 고치는 동안 까닭이 생긴
 파일도 밖으로 나오므로 exit code 는 바꾸지 않는다. 그 파일이 없으면 `plan/` 폴더가 있을 때만 미판정 줄을 낸다.
@@ -23,9 +24,10 @@
 `+++ /dev/null`). `git add -N . ; git diff` 꼴은 삭제를 인덱스에 올려 diff 에서 지운다 — wave 다섯 곳의 리뷰 입력 빌더가 이 꼴로 삭제를 빠뜨렸다.
 
 사용: check_review_diff.py --write --repo DIR --out DIR [--work-dir DIR] [--base REF(기본 HEAD)] [--end COMMIT(작업 트리 대신)]
-      check_review_diff.py --write-fix --repo DIR --out DIR [--work-dir DIR]
+      check_review_diff.py --write-fix|--check-fix --repo DIR --out DIR [--work-dir DIR]
       check_review_diff.py --diff FILE --repo DIR [--work-dir DIR] | --self-test
 exit(뜨기): 0 썼다(`review-diff: files=N …` · 변경 0 이면 `files=0` 줄을 낸다) · 2 뜨지 못했다(git 저장소 아님 · 기준 없음 · 앞 트리 없음)
+exit(--check-fix): 0 같다 · 1 다르거나 없다 · 2 견주지 못했다(뜨기의 2 와 같은 까닭)
 exit(대조): 0 신규 · 삭제 파일 전부 포함 · 1 빠진 신규 · 삭제 파일 있음(경로 출력) · 2 대조 불가(diff 를 못 읽음 · git 저장소 아님 — ⛔ 통과 아님)
 """
 import argparse
@@ -255,7 +257,7 @@ def scope_note(work_dir, rows, repo):
     return f"WRITE-SCOPE outside={len(outside)} of {len(rows)} — {' · '.join(outside[:10])}" + (f" · 생략 {rest}" if rest > 0 else "")
 
 
-def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None):
+def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None, dry=False):
     os.makedirs(out_dir, exist_ok=True)
     tree_file = os.path.join(out_dir, "diff.tree")
     try:
@@ -275,6 +277,13 @@ def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_
         print(f"UNRUN: diff 를 뜨지 못했다 — {e} (⛔ 통과 아님)", file=out)
         return 2
     path = os.path.join(out_dir, "fix.patch" if fix else "diff.patch")
+    if dry:
+        try:
+            had = open(path, "rb").read()
+        except OSError:
+            had = b""
+        print(f"fix-patch: {'지금 고친 줄과 같다' if had == body else '지금 고친 줄과 다르다 — --write-fix 로 다시 뜨고 재확인 대상을 다시 잰다'}", file=out)
+        return 0 if had == body else 1
     if not fix:
         if os.path.exists(path):
             os.replace(path, os.path.join(out_dir, "diff.prev.patch"))
@@ -422,6 +431,15 @@ def self_test():
               and "files=1" in s13.text, f"{rc12} {s12.text} {fixed[:200]}")
         check("f1213-later-files-listed", "바뀐 파일: b.txt —" in s13.text
               and "⚠️" not in s12.text, f"{s12.text} {s13.text}")
+        # F-1394 — 마감이 보는 낡음: 방금 뜬 것 · 뜬 뒤 더 고친 것 · 파일이 없는 것
+        dry = lambda: write(repo, out_dir, fix=True, out=Sink(), dry=True)   # noqa: E731
+        got = [dry()]
+        with open(os.path.join(repo, "b.txt"), "a") as fh:
+            fh.write("again\n")
+        got.append(dry())
+        os.remove(os.path.join(out_dir, "fix.patch"))
+        got += [dry(), os.path.exists(os.path.join(out_dir, "fix.patch"))]
+        check("f1394-stale-fix-patch-seen", got == [0, 1, 1, False], got)
         # 작업 폴더의 계획 · 기록은 diff 에도 고친 줄에도 섞이지 않는다 · --end 뒤의 --write-fix 는 그 뒤에 고친 것만 낸다
         s17, s18 = Sink(), Sink()
         write(repo, out_dir, out=s17, work_dir=wd)
@@ -572,16 +590,17 @@ def main(argv):
     how.add_argument("--diff", help="이미 뜬 diff — 빠진 파일을 대조한다")
     how.add_argument("--write", action="store_true", help="<out>/diff.patch 를 뜬다")
     how.add_argument("--write-fix", action="store_true", help="마지막 --write 뒤로 바뀐 것만 <out>/fix.patch 에 뜬다")
+    how.add_argument("--check-fix", action="store_true", help="<out>/fix.patch 가 지금 고친 줄과 같은지 본다(쓰지 않는다)")
     ap.add_argument("--out", help="뜬 diff 를 둘 폴더")
     ap.add_argument("--base", default="HEAD", help="비교 기준(--write · 기본 HEAD)")
     ap.add_argument("--end", help="작업 트리 대신 이 커밋까지(--write)")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--work-dir", help="작업 폴더 — 저장소 안이면 뜨는 diff 와 untracked 대조에서 뺀다")
     a = ap.parse_args(argv)
-    if a.write or a.write_fix:
+    if a.write or a.write_fix or a.check_fix:
         if not a.out:
-            ap.error("--write · --write-fix 에는 --out 이 있어야 한다")
-        return write(a.repo, a.out, base=a.base, end=a.end, fix=a.write_fix, work_dir=a.work_dir)
+            ap.error("--write · --write-fix · --check-fix 에는 --out 이 있어야 한다")
+        return write(a.repo, a.out, base=a.base, end=a.end, fix=not a.write, work_dir=a.work_dir, dry=a.check_fix)
     return run(a.diff, a.repo, work_dir=a.work_dir)
 
 

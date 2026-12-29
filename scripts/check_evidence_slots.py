@@ -88,7 +88,8 @@ Step 산출물 칸(`--step-artifact <step-N.md>` · fz-code 6.5 가 저장 직�
   줄에 `파일:줄` 이나 `실행: <명령 · 결과>` 를 댄다(F-1167 — '신호가 없다' 를 재지 않고 적었다). 취소선 속 글은 보지 않는다.
 되돌림 표(`<WORK_DIR> --revert-table [--diff <patch>]` · 마감이 diff 가 있을 때): diff 의 시험 · 문서 · 데이터 밖 추가 줄 묶음마다 `code/step-*.md` 의
   `## 되돌리면 실패하는 시험` 표 `| 더한 줄 | 시험 | 본 결과 |` 에 덮는 행이 있어야 한다. 더한 줄 = `파일:줄` · `파일:줄-줄`(새 파일은 이름만) ·
-  뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
+  뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`. `--diff` 가 `fix.patch`(리뷰 뒤에 고친 줄)면 번호가 처음 diff 의 것과 섞이므로 그 글을 적은 행과
+  새 파일의 이름만 받는다(F-1394). 이름이 같은 파일이 둘이면 경로로 적는다. 본 결과 = 그 줄을 되돌려 돌렸을 때 실패한 기록 —
   `실패하지 않음` · `실패 0` 은 실패가 아니다. 같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음은 묻지 않는다 — 조건 낱말(`not` · `if` · `return` · `!` · `>` 류 · 목록은 COND_WORD)을
   뺀 줄, 낱말은 그대로고 자리나 들여쓰기만 바뀐 줄은 묻는다(F-1364). 파이썬 스크립트 안 자체 시험(`self_test` 함수 · 0열 `…CASES` · `…CELLS` 표 · 이 플러그인이 자체 시험을 따로 뺀 파일)에
   더한 줄도 묻지 않는다. 시험이 지키지 못하는 줄은 시험 칸에 `못 지킴 — <사유>`. 표 밖 `없음 — <사유>` 는 사유가 이름을 댄 파일만
@@ -108,6 +109,7 @@ Python 3.9 stdlib 전용.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import glob
 import io
@@ -871,14 +873,41 @@ def only_shrunk(lines: list, gone: list) -> list:
 SELF_TEST_HEAD = re.compile(r"(?:async\s+)?def\s+_?self_?test(?:_cases|_cells)?\s*\(|(?:[A-Z]\w*_)?(?:CASES|CELLS)\s*[:=]")
 
 
-def self_test_lines(path: str, hunks: list, new: dict) -> set:
+def self_test_spans(src: str):
+    """파이썬 소스의 0열 자체 시험(함수 · 칸 목록)이 차지한 줄 번호. 구문을 읽지 못하면 None."""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return None
+    out = set()
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            heads = [f"def {n.name}("]
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+            heads = [f"{t.id} =" for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)]
+        else:
+            continue
+        if any(SELF_TEST_HEAD.match(h) for h in heads):
+            out.update(range(min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])]), n.end_lineno + 1))
+    return out
+
+
+def self_test_lines(path: str, hunks: list, new: dict, sources=()) -> set:
     """diff 의 새 쪽 줄 가운데 파이썬 자체 시험 안에 있는 줄 번호 — 시험을 지키는 시험은 묻지 않는다(F-1364).
 
+    `sources`(경로 → 글)가 준 글이 diff 의 새 쪽과 같으면 구문으로 읽는다. 아래는 맞는 글이 없을 때의 길이다.
     자리는 hunk 머리에 git 이 적은 이름에서 시작해 0열 문장을 만날 때마다 바꾼다. 이름을 모르는 자리는 시험이 아니다(묻는 쪽이 안전하다).
     그 이름은 옛 파일의 것이지만, 새 파일에서 그 자리를 감싼 선언이 달라졌으면 달라진 선언 줄이 같은 diff 의 앞 hunk 에 있다 — 앞 hunk 가 그 이름 줄을 담았거나 같은 이름 아래였으면 앞 hunk 끝의 판정을 잇는다(시험 함수의 이름을 바꾸거나 둘로 나눈 diff).
-    ⛔ 알려진 한계: 여러 줄 문자열의 0열 글도 문장으로 읽는다 — 제품 함수의 문자열 안에 `def self_test(` 가 0열로 있으면 그 hunk 의 뒤 줄을 묻지 않는다."""
+    ⛔ diff 만 볼 때의 한계: 여러 줄 문자열의 0열 글도 문장으로 읽는다 — 제품 함수의 문자열 안에 `def self_test(` 가 0열로 있으면 그 hunk 의 뒤 줄을 묻지 않는다."""
     if not path.endswith(".py"):
         return set()
+    for source in sources:
+        src = source(path)
+        rows = src.split("\n")
+        if src and all(n <= len(rows) and rows[n - 1] == ln for n, ln in new.items()):
+            spans = self_test_spans(src)
+            if spans is not None:
+                return spans & set(new)
     out, inside, was, before = set(), False, "", []
     for h in hunks:
         start, size, name = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@ ?(.*)", h["text"][0]).groups()
@@ -894,7 +923,36 @@ def self_test_lines(path: str, hunks: list, new: dict) -> set:
     return out
 
 
-def added_runs(diff_text: str) -> dict:
+def diff_sources(root, diff_text: str) -> list:
+    """diff 의 새 쪽 글을 찾을 자리 — diff 머리의 `index <옛>..<새>` 가 가리키는 git 객체, 그다음 저장소의 지금 파일. 저장소를 모르면 없다.
+    객체는 그 diff 가 뜬 바로 그 글이라 커밋 범위의 diff 도, 뜬 뒤 파일을 더 고친 때도 어긋나지 않는다."""
+    if not root:
+        return []
+    from diff_anchors import NEW_HDR_RE, strip_prefix, unquote_path
+    blobs, new = {}, ""
+    for ln in diff_text.splitlines():
+        m, h = re.match(r"index [0-9a-f]+\.\.([0-9a-f]+)", ln), NEW_HDR_RE.match(ln)
+        if m:
+            new = m[1]
+        elif h and new:   # 머리의 첫 `+++` 만 이름이다 — 그 뒤는 본문이다
+            blobs[strip_prefix(unquote_path(h[1]))], new = new, ""
+
+    def reviewed(path):
+        try:
+            r = subprocess.run(["git", "-C", root, "cat-file", "blob", blobs[path]], capture_output=True, timeout=60) if path in blobs else None
+            return r.stdout.decode("utf-8", "replace") if r and r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def current(path):
+        try:
+            return open(os.path.join(root, path), encoding="utf-8").read()
+        except (OSError, UnicodeDecodeError):
+            return ""
+    return [reviewed, current]
+
+
+def added_runs(diff_text: str, sources=()) -> dict:
     """시험 · 문서 · 데이터 밖 추가 줄의 이어진 묶음 — {경로: ([(첫 줄, 끝 줄, 첫 코드 글, 묶음 전체 글)], 새 파일인가)}. 빈 줄 · 주석 · import · 닫는 괄호뿐인 묶음과
     같은 파일에서 지운 줄의 낱말을 빼기만 한 묶음, 파이썬 자체 시험 안의 줄(`self_test_lines`)은 뺀다."""
     rs, out = _risk_scan(), {}
@@ -905,7 +963,7 @@ def added_runs(diff_text: str) -> dict:
         if not t["added"] or mode_gate.kind_of(path, rs) != "code":
             continue
         runs = []
-        for n in sorted(t["added"] - self_test_lines(path, [h for h in hunks if h["path"] == path], t["new"])):
+        for n in sorted(t["added"] - self_test_lines(path, [h for h in hunks if h["path"] == path], t["new"], sources)):
             ln = t["new"][n]
             if not (runs and runs[-1][1] == n - 1):
                 runs.append([n, n, "", ""])
@@ -921,7 +979,7 @@ def added_runs(diff_text: str) -> dict:
     return out
 
 
-def revert_table_check(work: str, diff=None) -> int:
+def revert_table_check(work: str, diff=None, root=None) -> int:
     """F-1302 — 더한 줄 묶음마다 되돌리면 실패하는 시험이 적혔는가(모듈 docstring '되돌림 표')."""
     diff = diff or os.path.join(work, "review", "diff.patch")
     try:
@@ -940,7 +998,8 @@ def revert_table_check(work: str, diff=None) -> int:
         waived += [ln.strip() for ln in (sec or "").splitlines() if NONE_REASON.match(ln)]
     proven = [r[0].replace("`", "") for r in rows
               if re.match(r"못 지킴\s*[—–-]\s*\S", r[1]) or (r[1].strip("—-– ") and len(r) > 2 and "실패" in NOT_FAILED.sub("", r[2]))]
-    added = added_runs(text)
+    added = added_runs(text, diff_sources(root, text))
+    later = os.path.basename(diff) == "fix.patch"   # 표의 줄 번호는 처음 diff 의 것이다 — 고친 줄의 번호와 우연히 맞아도 덮은 것이 아니다
     from diff_anchors import resolve_path
 
     def covers(cell, path, a, b, code, fresh):
@@ -948,7 +1007,7 @@ def revert_table_check(work: str, diff=None) -> int:
         if resolve_path(name.strip(), added)[0] != path:   # 이름이 같은 파일이 둘이면 어느 것도 덮지 않는다
             return False
         spans = [(int(x), int(y or x)) for x, y in re.findall(r"(\d+)(?:\s*[-–~]\s*(\d+))?", at or "")]
-        return any(x <= b and a <= y for x, y in spans) or len((said or "").strip()) > 3 and said.strip() in code or not spans and fresh
+        return not later and any(x <= b and a <= y for x, y in spans) or len((said or "").strip()) > 3 and said.strip() in code or not spans and fresh
     named = lambda path, line: any(resolve_path(w, added)[0] == path for w in re.findall(r"[\w./+@-]+\.\w+", line))   # noqa: E731 — 사유가 이름을 댄 파일만 면제한다
     total = 0
     for path, (runs, fresh) in sorted(added.items()):
@@ -963,7 +1022,7 @@ def revert_table_check(work: str, diff=None) -> int:
         print(f"  ✗ 빈칸 {x}")
     if blank:
         print("    그 줄을 되돌린 사본에서 새 시험을 돌려 실패를 보고 `| 더한 줄 | 시험 | 본 결과 |` 행을 적는다. 지킬 수 없으면 시험 칸에 `못 지킴 — <사유>`, "
-              "뒤 Step 이 줄을 밀었으면 `파일 — <그 줄의 글>`, 표 대신이면 `없음 — <파일 이름과 사유>`(F-1302)")
+              "뒤 Step 이 줄을 밀었거나 리뷰 뒤에 고친 줄이면 `파일 — <그 줄의 글>`, 표 대신이면 `없음 — <파일 이름과 사유>`(F-1302)")
     tools = []
     for path, got in measure_tools(text).items():
         owners = {n: s for n, s in steps.items() if os.path.basename(path) in s} or steps
@@ -1854,11 +1913,11 @@ def self_test() -> int:
             ("Src/HomeFeed.swift", "a/Src/HomeFeed.swift", "@@ -10,2 +10,4 @@\n a\n+    notify(view)\n+    // 까닭\n b\n@@ -30,1 +32,2 @@\n c\n+    if changed { redraw() }\n@@ -50,1 +53,2 @@\n d\n+    }\n"),
             ("Src/New.swift", "/dev/null", "@@ -0,0 +1,2 @@\n+import UIKit\n+struct New {}\n"), ("Tests/ATests.swift", "a/Tests/ATests.swift", "@@ -1,0 +2 @@\n+func t() {}\n"))))
 
-        def rt(*body, patch=rp):
+        def rt(*body, patch=rp, root=None):
             open(os.path.join(rw, "code", "step-1.md"), "w").write("## 되돌리면 실패하는 시험\n" + "\n".join(body) + "\n")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-                return revert_table_check(rw, patch), buf.getvalue()
+                return revert_table_check(rw, patch, root), buf.getvalue()
         hd, ok_ = ("| 더한 줄 | 시험 | 본 결과 |", "|---|---|---|"), ("| `HomeFeed.swift:11` | `asksOnce` | 되돌리니 실패(0 != 1) |", "| New.swift | 못 지킴 — 모양만 있다 |")
         some = rt(*hd, *ok_, "| HomeFeed.swift:33 | redrawOnce | 통과 |")
         full = rt(*hd, *ok_, "| HomeFeed.swift:33 | redrawOnce | 되돌리니 실패 |")
@@ -1887,6 +1946,29 @@ def self_test() -> int:
                                                ("ok = n >-1", "ok = n"), ("ok = x is None", "ok = x"), ("ok = k in seen", "ok = k"),
                                                *((f"{w} go(a)", "go(a)") for w in "or if elif else guard while for case switch return raise throw throws try catch except finally break continue assert".split()))}
         case("revert-condition-removed-asked", set(got.values()) == {1}, got)
+        # F-1364 — 저장소의 파일이 diff 와 같으면 구문으로 가른다: 제품 함수의 문자열 안 `def self_test(` 는 시험이 아니다
+        def rooted(src, at, stale=False, blob=""):
+            open(os.path.join(rw, "m.py"), "w").write(("x = 0\n" if stale else "") + src)
+            ls = src.split("\n")
+            open(sp, "w").write(f"diff --git a/m.py b/m.py\n{blob}--- a/m.py\n+++ b/m.py\n@@ -{at - 1},2 +{at - 1},3 @@ def f():\n {ls[at - 2]}\n+{ls[at - 1]}\n {ls[at]}\n")
+            return int(re.search(r"더한 줄 묶음 (\d+)", rt(patch=sp, root=rw)[1]).group(1))
+        quoted = 'def f():\n    s = """\ndef self_test():\n"""\n    go(s)\n    return s\n'
+        real = "def f():\n    pass\n\n\n@cache\ndef _self_test(\n        a):\n    go(a)\n    return a\n"
+        got = [rooted(quoted, 5), rooted(real, 8), rooted("CELLS = [\n    1,\n    go(2),\n]\n", 3), rooted(quoted, 5, stale=True)]
+        case("f1364-self-test-by-syntax-when-source-matches", got == [1, 0, 0, 1], got)
+        # 리뷰 diff 뒤에 파일을 고쳤어도 diff 머리가 가리키는 객체의 글로 가른다. 객체가 없으면 diff 만 읽는다
+        gitr = lambda *a: subprocess.run(["git", "-C", rw, "-c", "core.hooksPath=/dev/null", *a], capture_output=True, text=True).stdout.strip()   # noqa: E731
+        late = quoted + "\n\ndef self_test():\n    a()\n    b()\n    c()\n"
+        rooted(late, 11), gitr("init", "-q")
+        head = f"index 0000000..{gitr('hash-object', '-w', 'm.py')[:12]} 100644\n"
+        got = [rooted(late, 11, stale=True, blob=head), rooted(late, 5, stale=True, blob=head), rooted(late, 11, stale=True, blob="index 0000000..1234567 100644\n")]
+        case("f1364-reviewed-blob-read-after-later-edits", got == [0, 1, 1], got)
+        # F-1394 — 고친 줄의 패치에서는 처음 diff 의 줄 번호가 덮지 못한다 · 글을 적은 행은 덮는다
+        fp = os.path.join(rw, "fix.patch")
+        shutil.copyfile(rp, fp)
+        got = [rt(*hd, ok_[0], "| HomeFeed.swift:33 | redrawOnce | 되돌리니 실패 |", ok_[1], patch=fp)[0],
+               rt(*hd, "| HomeFeed.swift — notify(view) | asksOnce | 되돌리니 실패 |", "| HomeFeed.swift — if changed { redraw() } | redrawOnce | 되돌리니 실패 |", ok_[1], patch=fp)[0]]
+        case("f1394-fix-patch-rows-need-the-text", got == [VIOLATION, OK], got)
         # F-1364 — 파이썬 자체 시험 안의 줄은 묻지 않는다. 이름이 비슷한 제품 함수 · 이름 모를 자리 · 시험 뒤에 새로 시작한 함수 · 다른 언어는 묻는다
         def inside(head, *lines, path="src/a.py"):
             open(sp, "w").write(f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -9,2 +9,{2 + len(lines)} @@ {head}\n     a = 1\n" + "".join(f"+{x}\n" for x in lines) + "     b = 2\n")
@@ -2005,6 +2087,7 @@ def main() -> int:
     ap.add_argument("--step-artifact", help="Step 산출물(step-N.md)의 '같은 판정에 닿는 다른 입력 꼴' 칸만 본다 — 작업 폴더 인자 불요(F-1051)")
     ap.add_argument("--need-eye", action="store_true", help="--step-artifact 와 함께 — 마지막 Step 산출물에 `눈:` 줄도 있어야 한다(fz-code 8.5)")
     ap.add_argument("--revert-table", action="store_true", help="더한 줄 묶음마다 `## 되돌리면 실패하는 시험` 행이 있는가 — WORK_DIR 의 code/step-*.md ↔ diff(F-1302)")
+    ap.add_argument("--root", metavar="DIR", help="--revert-table 의 대상 저장소 — 리뷰 때의 글이나 지금 파일이 diff 와 같으면 파이썬 자체 시험을 구문으로 가른다(없으면 diff 만 읽는다)")
     ap.add_argument("--plan-eye", metavar="FILE", help="계획 검증 결과(plan/verify-result.md)에 누가 계획을 봤는지 적혔는가 — 작업 폴더 인자 불요")
     a = ap.parse_args()
     if a.self_test:
@@ -2020,7 +2103,7 @@ def main() -> int:
         log("UNRUN: WORK_DIR 인자가 필요하다")
         return UNRUN
     if a.revert_table:
-        return revert_table_check(a.work_dir, a.diff)
+        return revert_table_check(a.work_dir, a.diff, a.root)
     if a.review_artifact is not None:
         return review_artifact_check(a.work_dir, a.review_artifact, a.diff)
     if a.test_run:

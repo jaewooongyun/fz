@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """stage_close.py — 단계 마감 검사를 한 번에 돌리고, 모두 통과하면 실행 기록을 닫는다.
 
-  stage_close.py plan|code|review|peer --work-dir W [--root 대상 레포(plan 만)] [-- run_metrics end 에 넘길 인자…]
+  stage_close.py plan|code|review|peer --work-dir W [--root 대상 레포(plan · code · review)] [-- run_metrics end 에 넘길 인자…]
 
 검사마다 자식의 출력 뒤에 한 줄을 낸다: `CLOSE <칸> rc=<N>` · 입력이 없어 돌지 않은 칸은 `CLOSE <칸> SKIP — <사유>`(통과 아님 — 완료 보고에
 옮긴다). 끝줄은 `STAGE-CLOSE <단계> pass|fail|unrun`.
@@ -79,6 +79,7 @@ def checks(stage, w, root, session):
     """(칸 이름, 명령 인자 목록 | None, 건너뛴 사유) 목록. 있어야 하는 입력이 없으면 건너뛰지 않고 자식이 제 말로 거부하게 둔다."""
     p = lambda *a: os.path.join(w, *a)   # noqa: E731
     out = []
+    table = ["check_evidence_slots.py", w, "--revert-table", *(["--root", root] if root else [])]
 
     def ledger():
         led = p("gates", "plan.md")
@@ -116,7 +117,7 @@ def checks(stage, w, root, session):
             name = os.path.basename(s)[:-3]
             eye = ["--need-eye"] + (["--diff", diff] if os.path.isfile(diff) else []) if s == steps[-1] else []
             out.append((name, ["check_evidence_slots.py", "--step-artifact", s] + eye, ""))
-        out.append(("reverts", ["check_evidence_slots.py", w, "--revert-table"], "") if os.path.isfile(diff)
+        out.append(("reverts", table, "") if os.path.isfile(diff)
                    else ("reverts", None, "review/diff.patch 가 없다(바로 리뷰로 넘김 — 리뷰 마감이 잰다)"))
         eyes(steps[-1])   # 만들지 않은 쪽이 봤는지는 마지막 Step 에 적는다(fz-code 8.5)
     else:
@@ -126,7 +127,14 @@ def checks(stage, w, root, session):
         if os.path.isfile(steps) and os.path.isfile(req):   # 요구 원문의 제외 대상마다 추적표 행(F-1338)
             out.append(("requirement", ["plan_integrity_check.py", steps, "--requirement", req], ""))
         if glob.glob(p("code", "step-*.md")):
-            out.append(("reverts", ["check_evidence_slots.py", w, "--revert-table"], ""))
+            out.append(("reverts", table, ""))
+            fix = p("review", "fix.patch")   # 지적을 고치며 더한 줄 — 처음 diff 에는 없다(F-1394). 처음 diff 는 위 칸이 그대로 잰다
+            if root:   # 고친 뒤 다시 뜨지 않았으면 빈 파일도 '고친 것이 없다' 가 아니다
+                seen = os.path.isfile(p("review", "diff.tree"))
+                out.append(("fix-patch", ["check_review_diff.py", "--check-fix", "--repo", root, "--out", p("review"), "--work-dir", w] if seen else None,
+                            "" if seen else "review/diff.tree 가 없다(--write 로 뜨지 않은 diff — 고친 줄이 fix.patch 에 다 있는지 재지 못했다)"))
+            if text_of(fix).strip():
+                out.append(("reverts-fix", [*table, "--diff", fix], ""))
         eyes(doc)
     ledger()
     return out
@@ -343,6 +351,17 @@ def self_test() -> int:
         _, two, _ = go("code")
         eyed = [a[2] for a in two if "--need-eye" in a]
         put("review/diff.patch")
+        table = lambda **kw: [a[3:] for a in go("review", **kw)[1] if "--revert-table" in a]   # noqa: E731
+        plain = table()
+        put("review/fix.patch", "")
+        empty = table()
+        put("review/fix.patch")
+        fix = ["--diff", os.path.join(t, "review", "fix.patch")]
+        case("f1394-fixed-lines-need-the-table-too", (plain, empty, table(), table(root="/r")) == ([[]], [[]], [[], fix], [["--root", "/r"], ["--root", "/r", *fix]]), (plain, empty, table()))
+        fresh = [[(n, a and a[1], bool(s)) for n, a, s in checks("review", t, r, "s") if n == "fix-patch"] for r in (None, "/r")]
+        put("review/diff.tree")
+        fresh.append([(n, a[1], s) for n, a, s in checks("review", t, "/r", "s") if n == "fix-patch"])
+        case("f1394-fix-patch-asked-when-the-repo-is-known", fresh == [[], [("fix-patch", None, True)], [("fix-patch", "--check-fix", "")]], fresh)
         case("code-eye-count-gets-the-diff", any("--diff" in a and "--need-eye" in a for a in go("code")[1]))
         case("code-last-step-has-the-eye", [os.path.basename(x) for x in eyed] == ["step-10.md"] and any("fz:review-correctness" in a for a in two), two)
         n = [sum("--step-artifact" in a for a in s) for s in (none, two)]
@@ -430,10 +449,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("stage", choices=sorted(SKILL))
     ap.add_argument("--work-dir", required=True)
-    ap.add_argument("--root", help="plan: 계획이 가리키는 파일을 찾을 레포")
+    ap.add_argument("--root", help="plan: 계획이 가리키는 파일을 찾을 레포 · code · review: 되돌림 표가 파이썬 자체 시험을 구문으로 가를 때 읽는 레포")
     a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
-    if a.root and a.stage != "plan":
-        ap.error("--root 는 plan 단계만 읽는다")
+    if a.root and a.stage == "peer":
+        ap.error("--root 는 peer 단계가 읽지 않는다")
     if not os.path.isdir(a.work_dir):
         print(f"UNRUN: 작업 폴더가 없다 — {a.work_dir}", file=sys.stderr)
         return 2
