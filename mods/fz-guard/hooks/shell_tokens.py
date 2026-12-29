@@ -41,7 +41,8 @@ RULES = {
     "js-template": "JS `...${expr}...` where expr nests braces, strings, templates and comments ending at CR LF U+2028 U+2029; / after an identifier, number, ] or closing quote is division, any other / (regex literal, or after a closing parenthesis) and HTML-like comments are outside",
 }
 
-Word = namedtuple("Word", "text start end quoted expands subs assign")   # text = 따옴표를 벗긴 값(`$X` 는 글자 그대로) · subs = 치환별 토큰 목록 · assign = 따옴표 밖 NAME= 로 시작
+# text = 따옴표를 벗긴 값(`$X` 는 글자 그대로) · subs = 치환별 토큰 목록 · assign = 따옴표 밖 NAME= 로 시작 · rc_late = 명령 치환 뒤에 `$?` 가 온다(그 값은 치환의 종료 코드다)
+Word = namedtuple("Word", "text start end quoted expands subs assign rc_late", defaults=(False,))
 Op = namedtuple("Op", "text start end")
 Redir = namedtuple("Redir", "op fd target start end heredoc")          # heredoc = {"body", "quoted", "subs"} | None
 Func = namedtuple("Func", "name body start end")                       # 함수 정의 — body = 본문 토큰 목록(정의만 되고 지금 실행되지 않는다)
@@ -93,6 +94,7 @@ class _Lexer:
         self.fragment = fragment   # segments() 가 나눈 조각 — heredoc 본문이 다른 조각에 있다
         self.pending = []          # 이 줄의 heredoc — 다음 줄부터 본문
         self.quoted = []           # 맨 바깥 따옴표 · 이스케이프 구간 (시작, 끝) — 치환 안은 코드라 넣지 않는다
+        self.ran = self.late = False   # 지금 낱말에 명령 치환이 있었나 · 그 뒤에 `$?` 가 왔나
 
     def need(self, rule):
         if rule not in RULES:
@@ -260,6 +262,7 @@ class _Lexer:
     def word(self):
         s, n, start = self.s, self.n, self.i
         text, subs, quoted, expands = [], [], False, False
+        self.ran = self.late = False
         while self.i < n:
             c = s[self.i]
             if c in "<>" and self.i == start and s.startswith("(", self.i + 1):
@@ -320,7 +323,7 @@ class _Lexer:
         sub = re.match(r"[A-Za-z_][A-Za-z0-9_]*\[", raw)
         if sub and _bracket_depth(raw[sub.end() - 1:]) != 0:
             raise _Giveup("subscript-split", self.i)   # `A[a b]=x` · `A[b[0] + 1]=x` 는 bash 가 대입 한 단어로 읽는다
-        return Word("".join(text), start, self.i, quoted, expands, tuple(subs), bool(_ASSIGN.match(s, start)))
+        return Word("".join(text), start, self.i, quoted, expands, tuple(subs), bool(_ASSIGN.match(s, start)), self.late)
 
     def dq(self, text, subs, close='"'):
         """큰따옴표(close=None 이면 따옴표 없는 heredoc 본문) — 역슬래시는 \\ $ ` 줄바꿈(과 큰따옴표 안의 ") 만 이스케이프한다.
@@ -378,6 +381,7 @@ class _Lexer:
             self.need("command-substitution")
             toks, end = self.sub(i + 2)
             subs.append(toks)
+            self.ran = True
         elif nx == "{":
             self.need("parameter")
             end = self.brace(i + 2)
@@ -414,6 +418,7 @@ class _Lexer:
             self.need("parameter")
             end = m.end()
         text.append(s[i:end])
+        self.late |= self.ran and s[i:end] in ("$?", "${?}")
         self.i = end
         return True, False
 
@@ -492,6 +497,7 @@ class _Lexer:
             j += 1
         subs.append(_Lexer("".join(buf)).run())   # 백틱 안 위치는 그 안 글자 기준이다
         text.append(s[i:j + 1])
+        self.ran = True
         self.i = j + 1
 
 
@@ -722,6 +728,85 @@ def _commands(toks, depth, deferred, table, out):
     flush()
     for sub, d in subs:
         _commands(sub, depth + 1, d, table, out)
+
+
+# ── 주석 — `lex` 는 표 밖 꼴(`case` 등)에서 읽기를 그만두므로 스크립트 전체의 주석은 이 판독으로 찾는다 ─────────
+_COMMENT_IN_LINE = re.compile(r"""^(?:[^'"\\]|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)*?(?<!\S)(#.*)""")   # 따옴표 밖 낱말 머리의 `#` 부터
+_HEREDOC_OPEN = re.compile(r"""<<(-?)[ \t]*((?:[^\s;&|()<>'"\\]|'[^'\n]*'|"(?:[^"\\\n]|\\.)*"|\\[^\n])+)""")
+_QUOTED_PART = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")
+_ANSI_BODY = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
+_FEEDS_CODE = re.compile(r"(?<![\w.-])(?:python[\d.]*|bash|sh|zsh|node|perl|ruby)(?![\w.-])")
+
+
+def _arith_close(src, i):
+    """`src[i:]` 가 `((` 로 시작할 때 산술식의 끝 다음 자리 · 산술식이 아니면(짝이 `))` 로 닫히지 않는다 — 겹친 서브셸) 0."""
+    depth = 0
+    for j in range(i, len(src)):
+        depth += {"(": 1, ")": -1}.get(src[j], 0)
+        if depth == 0:
+            return j + 1 if src[j - 1] == ")" else 0
+    return 0
+
+
+def comments(src):
+    """스크립트 글 → [(줄 번호, 주석 글)]. 따옴표 · `$( … )` · 산술식 · heredoc 을 줄을 넘어 따라간다. heredoc 종결자는 셸처럼 따옴표와 역슬래시를 벗겨 읽는다.
+    heredoc 본문은 코드(여는 줄의 주석 앞에 인터프리터가 있거나, 종결자가 PY 이거나, `#!` 로 시작하는 것)만 줄마다 읽는다 — 자료 본문(마크다운 · sed 글)의 `#` 은
+    주석이 아니다. 종결자 줄이 없는 `<<` 는 heredoc 이 아니다."""
+    lines = src.split("\n")
+    out, i, n, head, cut = [], 0, 1, 0, None   # n = 지금 줄 번호 · head = 지금 명령 줄의 시작 · cut = 그 줄의 주석이 시작하는 자리
+    stack, docs = [""], []                     # stack 끝 = 지금 자리("" 코드 · '"' 큰따옴표 안 · ")" 치환 안) · docs = 다음 줄부터 올 heredoc 본문
+    while i < len(src):
+        c = src[i]
+        if c == "\n":
+            n += 1
+            if stack[-1] != '"':
+                feeds = bool(_FEEDS_CODE.search(src[head:i if cut is None else cut]))
+                for word, dash in docs:
+                    body = [ln.lstrip("\t") if dash else ln for ln in lines[n - 1:]]
+                    if word not in body:
+                        continue
+                    size = body.index(word)
+                    if feeds or word == "PY" or body[0].startswith("#!"):
+                        out += [(n + k, m.group(1)) for k, m in enumerate(map(_COMMENT_IN_LINE.match, body[:size])) if m]
+                    i, n = i + sum(len(ln) + 1 for ln in lines[n - 1:n + size]), n + size + 1
+                docs, head, cut = [], i + 1, None
+        elif c == "\\":
+            n += src[i + 1:i + 2] == "\n"
+            i += 1
+        elif c == '"':
+            if stack[-1] == '"':
+                stack.pop()
+            else:
+                stack.append('"')
+        elif (src.startswith("$((", i) or stack[-1] != '"' and src.startswith("((", i)) and (end := _arith_close(src, i + (c == "$"))):
+            n, i = n + src.count("\n", i, end), end - 1
+        elif src.startswith("$(", i):
+            stack.append(")")
+            i += 1
+        elif stack[-1] == '"':
+            pass
+        elif c == "'":
+            m = _ANSI_BODY.match(src, i) if src[i - 1:i] == "$" else None
+            j = m.end() - 1 if m else src.find("'", i + 1)
+            j = len(src) if j < 0 else j
+            n, i = n + src.count("\n", i, j), j
+        elif c == "(" and stack[-1]:
+            stack.append(")")
+        elif c == ")" and stack[-1]:
+            stack.pop()
+        elif c == "#" and (i == 0 or src[i - 1] in " \t\n;|&("):
+            j = src.find("\n", i)
+            j = len(src) if j < 0 else j
+            out.append((n, src[i:j]))
+            cut = i if cut is None else cut
+            i = j - 1
+        elif src.startswith("<<<", i):
+            i += 2
+        elif m := _HEREDOC_OPEN.match(src, i):
+            docs.append((_QUOTED_PART.sub(lambda q: "".join(g for g in q.groups() if g), m.group(2)), bool(m.group(1))))
+            i = m.end() - 1
+        i += 1
+    return out
 
 
 def js_template(src, i):
@@ -1237,6 +1322,23 @@ def self_test() -> int:
 
     def cv(src, shells=False):
         return [(x.name.text if x.name else None, x.via, x.unsure) for x in commands(lex(src), shells=shells)]
+    want = {   # 이름: (글, 주석들) — 자료 heredoc 의 `#` 과 산술식의 `<<` 를 가르는 꼴마다 하나
+        "mixed-quote-delim": ("cat <<E'O'F\n# 자료\nEOF\n# 진짜\n", [(4, "# 진짜")]),
+        "backslash-delim": ("cat <<\\E-F\n# 자료\nE-F\n# 진짜\n", [(4, "# 진짜")]),
+        "interpreter-name-in-comment": ("cat <<EOF  # bash 로 읽는다\n# 자료\nEOF\n", [(1, "# bash 로 읽는다")]),
+        "arith-expansion": ("x=$(( 1 << n ))\n# 하나\nn\n# 둘\n", [(2, "# 하나"), (4, "# 둘")]),
+        "arith-command": ("(( x = 1 << n ))\n# 하나\nn\n# 둘\n", [(2, "# 하나"), (4, "# 둘")]),
+        "nested-subshell": ("((a; b) | c)\n# 하나\n", [(2, "# 하나")]),
+        "code-body": ("python3 - <<'E'\nx = 1  # 코드 주석\nE\n", [(2, "# 코드 주석")]),
+        "data-body": ("cat <<E\n# 자료\nE\necho \"a # b\" # 끝\n", [(4, "# 끝")]),
+    }
+    got = {k: comments(s) for k, (s, _w) in want.items()}
+    case("f1396-comments — 스크립트의 주석을 줄 번호와 함께 낸다(heredoc 자료 본문 · 산술식 · 따옴표 친 종결자를 셸처럼 읽는다)",
+         all(got[k] == w for k, (_s, w) in want.items()), {k: v for k, v in got.items() if v != want[k][1]})
+    got = {c: [w.rc_late for w in _deep(lex(c)) if isinstance(w, Word) and "$" in w.text][:1] for c in
+           ('echo "$(date) $?"', "echo `date`$?", 'echo "$(date) ${?}"', 'echo "$? $(date)"', 'echo "$(date) \\$?"', "echo $(date) $?", "echo '$(date) $?'")}
+    case("f1392-rc-late — 한 낱말 안에서 명령 치환 뒤에 온 $? 만 표시한다(이스케이프 · 작은따옴표 · 앞에 온 것 · 다른 낱말은 아니다)",
+         list(got.values()) == [[True]] * 3 + [[False]] * 4, got)
     got = [cv('"/usr/bin/env" touch x'), cv("'nohup' rm a"), cv('"$E" touch x')]
     case("r3-s1-r6-001-quoted-wrapper-name — 따옴표 친 래퍼 이름도 래퍼다(셸이 따옴표를 벗긴다) · 펼쳐지는 이름은 모른다",
          got == [[("touch", ("env",), "")], [("rm", ("nohup",), "")], [("$E", (), "")]], got)

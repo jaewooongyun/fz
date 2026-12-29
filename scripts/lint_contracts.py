@@ -29,6 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 # fz-readers: waived frontmatter,fence — 템플릿 ```yaml 예시 머리(문서 머리가 아니라 본문 울타리 안 예시) · GitHub 앵커 재현용 GFM 울타리(3칸 들여쓰기 · setext) · ```bash 블록 추출
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # 형제 모듈 — importlib 로 이 파일만 실어도(lint fixture) 찾는다
+import shell_tokens   # 셸 낱말과 주석 — 가드 · 훅과 같은 판독기
 import fz_readers   # 스킬 · 에이전트 머리(경계 · 같은 줄 값 · 이어진 줄 접기 · metadata 하위 칸) — 같은 칸을 읽는 소비자(tools · 스킬 플래그 · gpt_kinds)와 같은 규칙으로
 ROOT = Path(__file__).resolve().parent.parent   # scripts/ → 플러그인 루트
 
@@ -827,74 +828,12 @@ CITE_BARE = re.compile(r"(?<![\w./-])([a-z][a-z0-9-]+)(?::|\s+line\s+)(\d+)")
 CITE_BARE_TARGETS = ("skills/{}/SKILL.md", "agents/{}.md", "modules/{}.md")
 # 스크립트는 주석의 `폴더/파일.md:N` 만 본다 — 이름만 적은 꼴과 문자열은 시험 자료 · 출력 예시가 대부분이다
 SCRIPT_CITE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)+[\w.-]+\.md):L?\d+\b", re.A)
-SH_COMMENT = re.compile(r"""^(?:[^'"\\]|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)*?(?<!\S)(#.*)""")   # 따옴표 밖 낱말 머리의 `#` 부터
-SH_HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_]\w*))""")
-SH_ANSI_QUOTE = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
-SH_FEEDS_CODE = re.compile(r"(?<![\w.-])(?:python[\d.]*|bash|sh|zsh|node|perl|ruby)(?![\w.-])")
-
-
-def sh_comments(txt: str) -> list[tuple[int, str]]:
-    """(줄 번호, 주석 글) — 따옴표 · `$( … )` · heredoc 을 줄을 넘어 따라간다. heredoc 본문은 코드(여는 줄에 인터프리터가 있거나, 종결자가 PY 이거나, `#!` 로 시작하는 것)만
-    줄마다 SH_COMMENT 로 읽는다 — 데이터 본문(마크다운 · sed 글)의 `#` 은 주석이 아니다. 종결자가 없는 `<<` 는 heredoc 이 아니다."""
-    lines = txt.split("\n")
-    out, i, n, head = [], 0, 1, 0   # n = 지금 줄 번호 · head = 지금 명령 줄의 시작
-    stack, docs = [""], []          # stack 끝 = 지금 자리("" 코드 · '"' 큰따옴표 안 · ")" 치환 안) · docs = 다음 줄부터 올 heredoc 본문
-    while i < len(txt):
-        c = txt[i]
-        if c == "\n":
-            n += 1
-            if stack[-1] != '"':
-                for word, dash, code in docs:
-                    body = [ln.lstrip("\t") if dash else ln for ln in lines[n - 1:]]
-                    if word not in body:
-                        continue
-                    size = body.index(word)
-                    out += [(n + k, m.group(1)) for k, m in enumerate(map(SH_COMMENT.match, body[:size])) if m and (code or body[0].startswith("#!"))]
-                    i, n = i + sum(len(ln) + 1 for ln in lines[n - 1:n + size]), n + size + 1
-                docs, head = [], i + 1
-        elif c == "\\":
-            n += txt[i + 1:i + 2] == "\n"
-            i += 1
-        elif c == '"':
-            if stack[-1] == '"':
-                stack.pop()
-            else:
-                stack.append('"')
-        elif txt.startswith("$(", i):
-            stack.append(")")
-            i += 1
-        elif stack[-1] == '"':
-            pass
-        elif c == "'":
-            m = SH_ANSI_QUOTE.match(txt, i) if txt[i - 1:i] == "$" else None
-            j = m.end() - 1 if m else txt.find("'", i + 1)
-            j = len(txt) if j < 0 else j
-            n, i = n + txt.count("\n", i, j), j
-        elif c == "(" and stack[-1]:
-            stack.append(")")
-        elif c == ")" and stack[-1]:
-            stack.pop()
-        elif c == "#" and (i == 0 or txt[i - 1] in " \t\n;|&("):
-            j = txt.find("\n", i)
-            j = len(txt) if j < 0 else j
-            out.append((n, txt[i:j]))
-            i = j - 1
-        elif txt.startswith("<<<", i):
-            i += 2
-        elif m := SH_HEREDOC.match(txt, i):
-            word, line = m.group(2) or m.group(3) or m.group(4), txt[head:i] + lines[n - 1]
-            docs.append((word, bool(m.group(1)), word == "PY" or bool(SH_FEEDS_CODE.search(line))))
-            i = m.end() - 1
-        i += 1
-    return out
-
-
 def script_comments(txt: str, suffix: str) -> list[tuple[int, str]]:
-    """(줄 번호, 주석 글) — .py 는 토큰으로 읽고(문자열 안의 `#` 은 주석이 아니다) .sh 는 sh_comments 로 읽는다. 이 저장소의 셸 스크립트는 파이썬을 heredoc 으로
+    """(줄 번호, 주석 글) — .py 는 토큰으로 읽고(문자열 안의 `#` 은 주석이 아니다) .sh 는 공용 셸 판독기로 읽는다. 이 저장소의 셸 스크립트는 파이썬을 heredoc 으로
     담고, 그 주석도 이 트리의 문서를 가리킨다."""
     if suffix == ".py":
         return [(t.start[0], t.string) for t in tokenize.generate_tokens(io.StringIO(txt).readline) if t.type == tokenize.COMMENT]
-    return sh_comments(txt)
+    return shell_tokens.comments(txt)
 
 
 def chk_N3(root: Path | None = None):

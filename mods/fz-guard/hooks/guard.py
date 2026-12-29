@@ -183,6 +183,7 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "var-nonascii": "`%s` — 변수 바로 뒤에 한글이 붙어 있다. zsh 는 한글까지 이름으로 읽어 빈 값을, bash 3.2 는 첫 바이트를 먹어 깨진 글자를 낸다 — `${이름}` 으로 감싼다(F-857)",
     "cache-root": "`%s` — 플러그인 루트를 설치 캐시 글롭으로 정했다. 캐시는 세션이 실제로 읽는 판보다 낡을 수 있다(F-855: 캐시 0.57.0 · 저장소 0.61.0) — 스킬 주입 헤더 `Base directory for this skill:` 의 `../..` 를 루트로 쓴다",
     "meta-dump": "`%s` — 시뮬레이터 도구 출력 사전을 통째로 출력한다. udid · 경로 · 계정 원문이 그대로 나간다 — 구조는 키 이름 · 값의 타입 · 길이만 내고, 값은 허용 키를 이름으로 골라(`d['키']` · `d.get('키')`) 낸다(F-942)",
+    "subst-rc": "`%s` — 한 낱말 안에서 명령 치환 뒤에 온 `$?` 는 앞 명령이 아니라 그 치환의 종료 코드다(실패가 0 으로 찍힌다) — `rc=$?` 를 먼저 받고 `$rc` 를 쓴다(F-1392)",
     "runner-tail": "`%s … | tail` 은 러너 판정을 끝 줄에 맡긴다 — 파이프 끝 exit 가 러너 실패를 가리고 끝 줄은 다른 셀의 PASS 일 수 있다 · 출력은 파일로 받고 rc 와 FAIL 수로 판정한다(F-782)",
 }
 # F-942 — 시뮬레이터 도구(명령 어디든) · 그 출력을 받는 파이썬(`-c` · heredoc)의 print 가 사전을 통째로 낸다
@@ -1467,6 +1468,10 @@ def _pitfall_hits(cmd: str, cwd) -> list:
             if d:
                 hits.append(("meta-dump", d))
                 break
+    w = _subst_rc(cmd, toks) or next((f"{name}: {got}" for name, body, _ in _run_sources(toks, cwd, "bash|sh|zsh", ".sh")
+                                      for got in [_subst_rc(body, shell_tokens.lex(body))] if got), "")
+    if w:
+        hits.append(("subst-rc", w))                                      # F-1392 — 명령과 같은 명령이 셸로 돌리는 본문
     m = CACHE_ROOT.search(cmd)
     if m:
         hits.append(("cache-root", m.group(0)[:60]))                       # F-855
@@ -1474,6 +1479,13 @@ def _pitfall_hits(cmd: str, cwd) -> list:
     if m and not RC_SEEN.search(cmd):
         hits.append(("silent-count", m.group(1) or m.group(2)))             # F-799
     return hits
+
+
+def _subst_rc(src: str, toks) -> str:
+    """F-1392 — 명령 치환 뒤에 `$?` 가 온 첫 낱말의 글(40자) · 없거나 못 읽으면 ''."""
+    if shell_tokens.is_unknown(toks):
+        return ""
+    return next((t.text[:40] for t in _deep(toks) if isinstance(t, shell_tokens.Word) and t.rc_late), "")
 
 
 def _py_whole_dump(src: str) -> str:
@@ -1503,6 +1515,7 @@ def pitfall_hits(cmd, cwd) -> list:
         tail 인데 같은 명령에 pipefail · PIPESTATUS · pipestatus 가 없다(F-782) · uniq-locale — `uniq` · `sort -u` · 한글을 ==·!= 로 견주는 `awk` 에 `LC_ALL=C` 가 없다(F-821 · F-389) ·
         var-nonascii — 작은따옴표 밖 `$이름` 바로 뒤 비 ASCII(명령 · 같은 명령이 bash · sh · zsh 로 돌리는 heredoc · `X.sh` 본문 — F-857) · py-long-utf8 — python 이 돌리는 heredoc · 파일에
         coding 선언 없이 1000바이트 넘는 비 ASCII 줄(F-791 ②) · cache-root — 플러그인 루트 변수에 설치 캐시 경로(F-855) · silent-count — 근거 명령의 stderr 를 버리고 개수만 읽는데 exit 를 찍지 않는다(F-799).
+        subst-rc — 한 낱말 안에서 명령 치환 뒤에 온 `$?`(모든 깊이 · 같은 명령이 bash · sh · zsh 로 돌리는 본문 — F-1392).
         meta-dump — 시뮬레이터 도구(axe · simctl · devicectl · lldb)가 든 명령의 파이썬(`-c` · heredoc) print 가 사전을 통째로 낸다(F-942).
     ⛔ 못 읽은 명령 · 판정 중 오류는 빈 목록이다 — 판정 불가 = 통과(막을지 경고만 할지는 `pitfall_warn` 이 꼴로 정한다)."""
     if shell_tokens is None or not isinstance(cmd, str):
@@ -3729,6 +3742,7 @@ def self_test() -> int:
         # F-791 ①(물결) · ② · F-799 · F-821 · F-857 — 엔트리의 실제 꼴 · 음성은 처방대로 고친 꼴
         long_ko = "x = \"" + "가" * 340 + "\""
         (tp_root / "g.sh").write_text('#!/bin/bash\n# 주석 $v한글 은 본다 아님\necho "$v한글"\n', encoding="utf-8")
+        (tp_root / "rc.sh").write_text('#!/bin/bash\nmake\necho "$(date) rc=$?"\n', encoding="utf-8")
         (tp_root / "gen.py").write_text("x = \"" + "가" * 340 + "\"\n", encoding="utf-8")
         (tp_root / "genc.py").write_text("# -*- coding: utf-8 -*-\nx = \"" + "가" * 340 + "\"\n", encoding="utf-8")
         (tp_root / "ok.sh").write_text('#!/bin/bash\necho "${v}한글" \'$v한글\'\n', encoding="utf-8")
@@ -3740,6 +3754,9 @@ def self_test() -> int:
                              ["grep -rn foo /x 2>/dev/null | wc -l; echo rc=$?", "grep -rn foo /x | wc -l", "grep --color foo a 2>/dev/null"]),
             "uniq-locale": (["sort a.txt | uniq -c", "cut -f1 a | sort -u", "awk -F'\\t' '$3!=\"실패\"' a.tsv", "awk '\"실패\" == $3' a"],
                             ["LC_ALL=C sort -u a", "sort -n a", "LC_ALL=C uniq -c a", "LC_ALL=C awk '$3==\"실패\"' a", "awk '$3 ~ /^실패$/' a", "awk '$3==\"ok\"' a"]),
+            "subst-rc": (['make; echo "$(date) rc=$?"', "make; echo \"`date` $?\"", "make; echo $(date)$?", 'x=$(make; echo "$(date) $?")', "bash rc.sh"],
+                         ['make; rc=$?; echo "$(date) rc=$rc"', "echo '$(date) $?'", 'make; echo "$? $(date)"', 'make; echo "$(date) \\$?"',
+                          "x=$(make) rc=$?", 'x=$(make); echo "$?"', 'echo "$(make; echo $?)"', "bash ok.sh"]),
             "cache-root": (["export FZ_PLUGIN_ROOT=$(ls -d ~/.claude/plugins/cache/fz-orchestrator/fz/*/ | sort -V | tail -1)",
                             "PLUGIN_ROOT=$(echo /u/.claude/plugins/cache/o/fz/0.*)"],
                            ["export FZ_PLUGIN_ROOT=/Users/u/dev/fz-plugin", "ls ~/.claude/plugins/cache/", "FZ_PLUGIN_ROOT=$(/r/scripts/resolve-plugin-root.sh)",
@@ -3751,9 +3768,13 @@ def self_test() -> int:
         for k, (pos, neg) in table.items():
             bad += [("놓침", k, c) for c in pos if not any(kk.split("-none")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
             bad += [("오탐", k, c) for c in neg if any(kk.split("-none")[0] == k for kk, _ in pitfall_hits(c, str(tp_root)))]
+        s = S("tp1392")
+        s.prompt("hello", "p1")
+        r = s.pre("Bash", B('make; echo "$(date) rc=$?"'))   # 훅을 거쳐도 알리기만 한다
+        bad += [("훅", "subst-rc", r)] if kind(r) == "deny" or "종료 코드" not in str((r or {}).get("hookSpecificOutput", {}).get("additionalContext")) else []
         bad += [("이름", w) for w in [dict(pitfall_hits("awk '\"실패\" == $3' a", str(tp_root))).get("uniq-locale")] if w != "awk"]   # 경고에 프로그램 전체를 싣지 않는다
-        case("t-pitfall-drain-1211 — 물결 무매칭 글롭 · coding 없는 긴 한글 python 줄 · stderr 버린 개수 · 로캘 uniq · 변수 뒤 한글(명령 · 스크립트)을 "
-             "경고하고 처방대로 고친 꼴은 조용하다(F-791 · F-799 · F-821 · F-857)", not bad, bad)
+        case("t-pitfall-drain-1211 — 물결 무매칭 글롭 · coding 없는 긴 한글 python 줄 · stderr 버린 개수 · 로캘 uniq · 변수 뒤 한글(명령 · 스크립트) · 치환 뒤 $? 를 "
+             "경고하고 처방대로 고친 꼴은 조용하다(F-791 · F-799 · F-821 · F-857 · F-1392)", not bad, bad)
 
     @cell
     def tpit_shared_rm():
