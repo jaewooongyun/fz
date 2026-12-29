@@ -174,6 +174,22 @@
       "why": "셸을 벗어난 손자가 파이프를 붙잡으면 정산이 영원히 안 온다 — killpg + stdio drain 이 있어야 통과"
     },
     {
+      "id": "f1398-kept-child-reaped",
+      "category": "execution",
+      "ledger": "execution/kept-child.md",
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "max_seconds": 15,
+        "expect_stdout": [
+          "PASS  K1",
+          "FAIL  K2",
+          "PASS  K3"
+        ]
+      },
+      "why": "F-1398 — 출력을 다른 데로 돌린 자식은 파이프를 붙잡지 않아 정산이 정상으로 끝나고 자식만 남았다. 통과와 실패 둘 다 판정 뒤에 같은 프로세스 그룹을 정리한다 · K3 이 두 자식의 pid 를 본다"
+    },
+    {
       "id": "exec-output-overflow",
       "category": "execution",
       "ledger": "execution/output-overflow.md",
@@ -2682,7 +2698,9 @@
           "BASELINE R10 FAIL",
           "BASELINE R11 FAIL",
           "BASELINE R12 FAIL",
-          "BASELINE R13 FAIL"
+          "BASELINE R13 FAIL",
+          "BASELINE R14 FAIL",
+          "BASELINE R15 FAIL", "BASELINE R16 FAIL"
         ]
       },
       "why": "F-656 음성 — CHECK 가 찍은 'not found' 줄 · 아직 만들지 않은 경로 산출물의 부재는 정상 RED 다. 셸이 낸 이름 부재 · 변수 미설정만 UNRUN · F-848 음성 — grep 이 아직 없는 파일을 읽는 exit 2(R4)와 시험 대상 도구가 새 플래그를 거부하는 usage 줄(R5)도 정상 RED 다 · F-1386 음성 — CHECK 가 정하는 변수의 값이 아직 없는 산출물에서 오는 것(R6)과 환경에 있는 변수 아래 파일의 부재(R7) · awk 필드 나누기(R8) · 뿌리가 아닌 경로의 끝부분(R9) · 그 경로를 알리기만 한 줄(R10) · 그 파일에서 기대한 글을 못 찾은 단언(R11) · 같은 줄에 있는 다른 파일의 오류(R12) · 다음 줄에 있는 오류 · 대소문자만 다른 경로(R13)도 정상 RED 다"
@@ -10621,6 +10639,254 @@
         ]
       },
       "why": "F-1186 — 상대 경로 판정기도 원장 ROOT 에서 푼다. 못 읽으면 그렇다고 말하고(단언이 없다고 말하지 않는다), 구현 트리로 옮긴 뒤의 상대 경로와 파일 이름을 찾는 낱말은 세지 않으며, 같은 판정기는 한 번만 알린다"
+    },
+    {
+      "id": "f1393-model-probe-runs-in-the-model",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/new"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL P1 PASS",
+          "MODEL P2 PASS"
+        ],
+        "expect_stdout_absent": [
+          "MODEL P3"
+        ]
+      },
+      "why": "F-1393 — FZ_IMPL_ROOT 를 읽는 게이트와 구현 트리 안에서 도는 게이트가 둘 다 모형을 잰다(원본에서는 둘 다 실패한다). PIN 이 없는 게이트는 묻지 않는다"
+    },
+    {
+      "id": "f1393-model-probe-fails-on-the-old-tree",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/old"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL P1 FAIL",
+          "MODEL P2 FAIL"
+        ]
+      },
+      "why": "짝 — 고치지 않은 트리를 모형으로 주면 통과가 아니다"
+    },
+    {
+      "id": "f1393-model-probe-needs-a-way-to-the-model",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/new",
+        "--only",
+        "P3"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL P3 UNRUN — CHECK · CWD · PIN 스크립트가 모형을 가리키지 않는다"
+        ]
+      },
+      "why": "모형을 가리키지 않는 게이트의 통과는 원래 트리를 다시 잰 것이다"
+    },
+    {
+      "id": "f1393-finalize-warns-without-the-record",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "mode": "finalize",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "⚠️  P1: 고친 모형에서 통과를 본 기록이 없다",
+          "⚠️  P2: 고친 모형에서 통과를 본 기록이 없다"
+        ]
+      },
+      "why": "기록이 없으면 PIN 게이트마다 한 줄을 내고 막지 않는다"
+    },
+    {
+      "id": "f1393-finalize-names-only-the-gate-left",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--model-probe",
+          "tests/fixtures/gates/model/new",
+          "--only",
+          "P1"
+        ]
+      ],
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "⚠️  P2: 고친 모형에서 통과를 본 기록이 없다"
+        ],
+        "expect_stdout_absent": [
+          "⚠️  P1: 고친 모형"
+        ]
+      },
+      "why": "하나만 재면 남은 하나만 알린다"
+    },
+    {
+      "id": "f1393-finalize-quiet-with-pass-and-reason",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--model-probe",
+          "tests/fixtures/gates/model/new",
+          "--only",
+          "P1"
+        ],
+        [
+          "--model-unseen",
+          "여러 문서를 옮겨 모형을 만들 수 없다",
+          "--only",
+          "P2"
+        ]
+      ],
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout_absent": [
+          "고친 모형에서"
+        ]
+      },
+      "why": "통과를 본 기록과 볼 수 없는 까닭이 한 파일에 함께 남는다(재지 않은 행을 덮지 않는다)"
+    },
+    {
+      "id": "f1393-pin-changed-after-the-record",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--model-probe",
+          "tests/fixtures/gates/model/new"
+        ]
+      ],
+      "write_files": {
+        "model/judge.sh": "grep -q new \"$FZ_IMPL_ROOT/f.txt\" && true\n"
+      },
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "⚠️  P1: 고친 모형에서 통과를 본 기록이 없다 — 기록 뒤에 계약이나 PIN 파일이 바뀌었다"
+        ]
+      },
+      "why": "PIN 만 바뀌어도 옛 기록은 쓰지 않는다"
+    },
+    {
+      "id": "f1393-contract-changed-after-the-record",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "mode": "finalize",
+      "pre": [
+        [
+          "--model-probe",
+          "tests/fixtures/gates/model/new"
+        ],
+        {
+          "replace": [
+            "  CRITERION: 새 글이 있다\n  CHECK: bash",
+            "  CRITERION: 새 글이 꼭 있다\n  CHECK: bash"
+          ]
+        }
+      ],
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [],
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "⚠️  P1: 고친 모형에서 통과를 본 기록이 없다 — 기록 뒤에 계약이나 PIN 파일이 바뀌었다"
+        ],
+        "expect_stdout_absent": [
+          "⚠️  P2: 고친 모형"
+        ]
+      },
+      "why": "계약만 바뀐 게이트만 알린다"
+    },
+    {
+      "id": "f1393-model-probe-is-its-own-mode",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/new",
+        "--status"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "각각 단독 모드다"
+        ]
+      },
+      "why": "다른 모드와 함께 주면 어느 쪽이 도는지 알 수 없다. 돌리지 않고 멈춘다"
+    },
+    {
+      "id": "f1393-model-unseen-needs-names",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-unseen",
+        "까닭"
+      ],
+      "expect": {
+        "exit": 2,
+        "mutates": false,
+        "expect_stderr": [
+          "--only <id,…> 가 함께 필요하다"
+        ]
+      },
+      "why": "까닭 하나로 모든 게이트를 넘기지 않는다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

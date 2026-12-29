@@ -1152,7 +1152,7 @@ GREP_USAGE_RE = re.compile(r"^(?:(?:\S*/)?[ef]?grep: (?:unrecognized option|inva
 # F-1386 — 정하지 않은 변수로 시작한 경로(`"$X/checks/a.py"` → `/checks/a.py`)를 못 연 실패. 셸은 말없이 빈 값을 펴므로 `PARAM_UNSET_RE` 가 못 본다
 #    오류가 그 경로를 가리킬 때만 센다 — `<경로>: No such file` · `can't open file '<경로>'` · `[Errno 2] …: '<경로>'`. 같은 줄의 다른 파일 오류나
 #    '기대한 글을 못 찾았다' 는 단언의 실패는 못 연 것이 아니다
-_NO_OPEN = r"(?:no such file(?: or directory)?|permission denied|(?:can't|cannot|can not|could not|failed to|unable to) (?:open|access|find|stat|read|load)(?: (?:input|file|module|script))*)"
+_NO_OPEN = r"(?:no such file(?: or directory)?|permission denied|(?:can't|cannot|can not|could not|failed to|unable to) (?:(?:open|access|stat|read|load)(?: (?:input|file|module|script))*|find(?: (?:input|file|module|script))+))"
 _NO_OPEN_HEAD = rf"(?i:{_NO_OPEN}|command not found|없다|없음|못했다)(?:, \w+)?[ \t]*[:—-]?[ \t]*['\"`(]?"   # `, open '<경로>'` 는 node 의 ENOENT 꼴이다
 _NO_OPEN_TAIL = (rf"['\"`)]?[ \t]*(?:[:—-][ \t]*)?(?:\[Errno \d+\][ \t]*|stat: )?(?:(?:을|를|이|가|은|는)[ \t]*)?"
                  rf"(?i:{_NO_OPEN}|(?<=: )not found[ \t]*$|does not exist[ \t]*$|(?:열|읽|찾)지 못|못 (?:연|열|읽|찾)|없다|없음)")
@@ -1166,7 +1166,7 @@ def unset_path_var(check: str, env, out: str) -> str:
     defined = {n for rx in _VAR_DEF_RES for n in rx.findall(check)}
     return next((n for n, rest in ((a or b, r) for a, b, r in _VAR_PATH_RE.findall(check)) if n not in defined and not env.get(n)
                  for p in [re.escape(rest) + r"(?![\w./-])"]
-                 if re.search(rf"{_NO_OPEN_HEAD}{p}|(?:^|[\s\"'(:=`]){p}{_NO_OPEN_TAIL}", out, re.M)), "")
+                 if re.search(rf"{_NO_OPEN_HEAD}{p}(?=['\"`)\]]*[ \t]*(?:$|[:,;.(—]))|(?:^|[\s\"'(:=`]){p}{_NO_OPEN_TAIL}", out, re.M)), "")
 
 
 def broken_command(result, check: str, env) -> str:
@@ -1523,6 +1523,12 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
                 pass
         for t in threads:
             t.join(timeout=DRAIN_GRACE_S)
+
+    if pgid is not None and not forced_kill:   # F-1398 — 출력을 돌린 채 남은 자식은 파이프를 쥐지 않아 위에서 안 걸린다. 판정이 끝난 CHECK 는 아무것도 남기지 않는다
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except OSError:   # 남은 자식이 없다
+            pass
 
     stdout, stderr = out.text(), err.text()
     combined = stdout + ("\n" if stdout and stderr else "") + stderr
@@ -2004,7 +2010,11 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             gate_env.update({RUNNER_CACHE_ENV: runner_cache, RUNNER_NOTICE_ENV: str(notice)})
         result = Result(False, None, "", f"INSTRUMENT_REVIEW — {why}") if why else run_check(gate, cwd, remaining, gate_env)
         if reusable and notice.is_file():
-            for ln in notice.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                told = notice.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError as e:   # 알림은 보조다 — 못 읽어도 판정은 그대로다
+                told = [f"알림 파일을 읽지 못했다({type(e).__name__})"]
+            for ln in told:
                 print(f"  REUSED {gate.id}: {ln}")
         ran += 1
 
@@ -2738,7 +2748,7 @@ def pin_of(verify: dict, gid: str, envs: list) -> list:
     return out
 
 
-VERIFY_KEYS = frozenset(("kind", "criterion", "command", "expect", "cwd", "tools", "env", "timeout", "side_effects", "pin", "instrument_review"))
+VERIFY_KEYS = frozenset(("kind", "criterion", "command", "expect", "cwd", "tools", "env", "timeout", "side_effects", "pin", "instrument_review", "covers"))
 
 
 def render_ledger(steps, root: str, scope: str, title: str, impl_root: str = "", release_procedure: str = "") -> str:
@@ -4174,6 +4184,94 @@ def baseline_probe(ledger: Ledger, allow_pass, budget_s: float, only=None) -> in
     return EXIT_UNMET if bad_pass else EXIT_OK
 
 
+MODEL_SCRIPT_RE = re.compile(r"\.(?:py|sh|bash|zsh|js|mjs|cjs|rb|pl)$")
+
+
+def model_path(ledger_path: Path) -> Path:
+    return Path(str(ledger_path) + ".model.json")
+
+
+def model_gates(ledger: Ledger) -> list:
+    """손으로 쓴 판정 스크립트를 PIN 에 가진 실행 게이트 — 고친 모형에서 통과를 본 기록을 묻는 대상이다(F-1393)."""
+    return [g for g in ledger.gates if g.is_runnable and gate_state(g, ledger) not in ("abandoned", "deferred")
+            and any(MODEL_SCRIPT_RE.search(p) for p in pin_items(g))]
+
+
+def model_rows(ledger: Ledger) -> dict:
+    """모형 기록 → id 별 행. 파일이 없으면 빈 dict · 꼴이 아니면 InfraError(덮지 않는다)."""
+    p = model_path(ledger.path)
+    try:
+        rows = json.loads(p.read_text(encoding="utf-8"))["gates"]
+        return {k: dict(v) for k, v in rows.items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise InfraError(f"모형 기록을 읽지 못했다({type(e).__name__}) — 고치거나 지운 뒤 다시: {p}") from e
+
+
+def model_cwd(g: Gate, ledger: Ledger, tree: str):
+    """이 게이트가 모형을 재는 실행 폴더 — CHECK · CWD 헤더 · PIN 스크립트가 구현 트리를 가리키지 않으면 None 이다.
+
+    구현 트리 안의 CWD 는 모형의 같은 자리로 옮긴다. `FZ_IMPL_ROOT` 를 읽는 게이트는 환경 값으로 모형을 보므로 CWD 를 그대로 둔다.
+    둘 다 아니면 원래 트리를 다시 잰 것이라 통과해도 모형을 봤다는 근거가 없다."""
+    cwd = resolve_cwd(g, ledger)
+    impl = os.path.realpath(os.environ.get("FZ_IMPL_ROOT") or (ledger.headers.get("IMPL_ROOT") or "").strip() or ledger.root)
+    here = os.path.realpath(cwd)
+    if (here == impl or here.startswith(impl + os.sep)) and os.path.isdir(os.path.join(tree, os.path.relpath(here, impl))):
+        return os.path.join(tree, os.path.relpath(here, impl))
+    said = [g.attrs.get("CHECK", "")]
+    for item in pin_items(g):
+        m = PIN_VAR_RE.match(item)
+        p = Path(os.environ.get(m.group(1), "")) / m.group(2) if m else Path(ledger.root) / item   # 절대 경로 PIN 은 왼쪽을 덮는다
+        if MODEL_SCRIPT_RE.search(item) and p.is_file():
+            said.append(p.read_text(encoding="utf-8", errors="replace"))
+    return cwd if any("FZ_IMPL_ROOT" in s for s in said) else None
+
+
+def model_probe(ledger: Ledger, tree, unseen, only, budget_s: float) -> int:
+    """F-1393 — 고친 모형 트리에서 CHECK 가 통과하는 것을 확정 전에 본다. 결과를 게이트 계약 · PIN 내용과 함께 `<원장>.model.json` 에 남긴다.
+
+    기준선(바꾸기 전 = 실패)만으로는 '옳은 구현도 막는 검사' 를 못 거른다 — 그런 검사는 확정 뒤 재도장으로 이어진다.
+    `unseen`(--model-unseen <사유>)은 모형을 만들 수 없는 게이트의 사유를 대신 남긴다. 원장은 쓰지 않는다. 하나라도 통과하지 못하면 exit 1.
+    """
+    want = {x.strip() for x in (only or "").split(",") if x.strip()}
+    targets = [g for g in (ledger.gates if want else model_gates(ledger)) if not want or g.id in want]
+    lost = want - {g.id for g in targets if g.is_runnable}
+    if lost or (unseen is not None and (not want or not unseen.strip() or "\n" in unseen)):
+        raise InfraError(f"--only 에 없거나 실행 게이트가 아닌 id: {', '.join(sorted(lost))}" if lost else "--model-unseen 은 한 줄 사유와 --only <id,…> 가 함께 필요하다")
+    if unseen is None and not Path(tree).is_dir():
+        raise InfraError(f"모형 트리가 폴더가 아니다: {tree}")
+    model_rows(ledger)   # 앞 기록이 깨졌으면 재기 전에 멈춘다
+    rows, bad, started = {}, 0, time.monotonic()
+    env = dict(impl_env(ledger) or os.environ, **({} if unseen is not None else {"FZ_IMPL_ROOT": os.path.realpath(tree)}))
+    for g in targets:
+        cwd = model_cwd(g, ledger, os.path.realpath(tree)) if unseen is None else None
+        if unseen is not None:
+            res, why = "UNSEEN", unseen.strip()
+        elif cwd is None:
+            res, why = "UNRUN", "CHECK · CWD · PIN 스크립트가 모형을 가리키지 않는다(FZ_IMPL_ROOT 가 없다)"
+        elif not g.attrs.get("SIDE_EFFECTS", "").strip().startswith(("none", "tmp")):
+            res, why = "UNRUN", "SIDE_EFFECTS 가 none · tmp 가 아니다"
+        else:
+            r = run_check(g, cwd, max(MIN_PER_CHECK_S, budget_s - (time.monotonic() - started)), env)
+            res, why = ("PASS", "") if r.ok else ("FAIL" if r.measured else "UNRUN", f"{r.error} · {_last_line(r.output)}")
+        bad += res in ("FAIL", "UNRUN")
+        rows[g.id] = {"result": res, "why": why, "oracle_hash": oracle_hash(g, resolve_cwd(g, ledger)), "pin": pin_digest(g, ledger.root)}
+        print(f"MODEL {g.id} {res}" + (f" — {why}" if why else ""))
+    baseline_merge_write(model_path(ledger.path), baseline_lock_path(ledger.path), rows, set())   # 재지 않은 행은 잠금 안에서 앞 기록을 그대로 둔다
+    return EXIT_UNMET if bad else EXIT_OK
+
+
+def model_gap(g: Gate, ledger: Ledger, rows: dict) -> str:
+    """이 게이트가 고친 모형에서 통과한 기록을 지금 계약으로 가졌는가 — 아니면 까닭 한 마디."""
+    r = rows.get(g.id)
+    if not r:
+        return "기록이 없다"
+    if (r.get("oracle_hash"), r.get("pin")) != (oracle_hash(g, resolve_cwd(g, ledger)), pin_digest(g, ledger.root)):
+        return "기록 뒤에 계약이나 PIN 파일이 바뀌었다"
+    return "" if r.get("result") in ("PASS", "UNSEEN") else f"모형에서 {r.get('result')} 였다"
+
+
 def baseline_problems(ledger: Ledger) -> list:
     """`BASELINE: required` 원장의 확정 전제 — 기록 부재 · 낡음(oracle 불일치) · 허용 밖 PASS · UNRUN 을 모은다."""
     p = baseline_path(ledger.path)
@@ -4502,6 +4600,15 @@ def finalize(ledger: Ledger, only=None, no_baseline=None, approved_by=None) -> i
             for w in check_lints(g.id, g.attrs.get("CHECK", ""), [t for t in tools if t[0] not in told]):
                 print(w)
             told |= {p for p, _t in tools}
+    try:
+        rows, broken = model_rows(ledger), ""
+    except InfraError as e:
+        rows, broken = {}, str(e)
+    for g in model_gates(ledger):
+        gap = (broken or model_gap(g, ledger, rows)) if wanted is None or g.id in wanted else ""
+        if gap:
+            print(f"⚠️  {g.id}: 고친 모형에서 통과를 본 기록이 없다 — {gap}. `--model-probe <고친 모형 트리>` 로 재고, 만들 수 없으면 "
+                  f"`--model-unseen <사유> --only {g.id}` 를 남긴다(F-1393)")
     for ln in _open_review_items(ledger):
         print(f"⚠️  계획 검토가 실행해야 안다고 남긴 항목에 게이트도 스크린샷 행도 없다: {ln} — 게이트를 더하고 그 줄에 id 를 적는다(F-1323)")
     # F-779 — A/B 측정으로 결론을 내는 게이트는 승인 때 측정 전 검토(INSTRUMENT_REVIEW)를 선언한다 — 문서 규칙(§5.6)만으로는 순서가 뒤집혔다
@@ -4771,6 +4878,9 @@ def _dispatch(argv, quiet: bool = False) -> int:
     parser.add_argument("--baseline-probe", action="store_true",
                         help="승인 전 기준선 — SIDE_EFFECTS none|tmp 게이트를 무변경 트리에서 1회 돌려 <원장>.baseline.json 에 남긴다 "
                              "(원장 무변경 · 허용 밖 PASS = exit 1)")
+    parser.add_argument("--model-probe", metavar="DIR",
+                        help="확정 전 — PIN 에 판정 스크립트를 가진 게이트(--only 면 그 id)를 고친 모형 트리에서 돌려 <원장>.model.json 에 남긴다 (F-1393)")
+    parser.add_argument("--model-unseen", metavar="REASON", help="모형을 만들 수 없는 게이트의 사유를 <원장>.model.json 에 남긴다 (--only 필수)")
     parser.add_argument("--allow-pass", metavar="IDS", help="--baseline-probe 에서 무변경 PASS 를 허용할 게이트 id (쉼표)")
     parser.add_argument("--no-baseline", metavar="REASON",
                         help="--finalize 에서 기준선을 잴 수 없을 때 사유 — 'BASELINE: skipped — 사유' 를 남긴다")
@@ -4827,6 +4937,10 @@ def _dispatch(argv, quiet: bool = False) -> int:
     if opt.allow_pass is not None and not opt.baseline_probe:
         print("⛔ --allow-pass 는 --baseline-probe 와 함께만 쓴다", file=sys.stderr)
         return EXIT_INFRA
+    if (opt.model_probe is not None or opt.model_unseen is not None) and (
+            opt.finalize or opt.reverify or opt.status or opt.confirm or opt.set_state or opt.baseline_probe or None not in (opt.model_probe, opt.model_unseen)):
+        print("⛔ --model-probe 와 --model-unseen 은 각각 단독 모드다", file=sys.stderr)
+        return EXIT_INFRA
     if opt.no_baseline is not None and not opt.finalize:
         print("⛔ --no-baseline 은 --finalize 와 함께만 쓴다", file=sys.stderr)
         return EXIT_INFRA
@@ -4859,6 +4973,8 @@ def _dispatch(argv, quiet: bool = False) -> int:
         if opt.baseline_probe:
             return baseline_probe(ledger, opt.allow_pass,
                                   opt.budget if opt.budget is not None else default_budget(ledger), opt.only)
+        if opt.model_probe is not None or opt.model_unseen is not None:
+            return model_probe(ledger, opt.model_probe, opt.model_unseen, opt.only, opt.budget if opt.budget is not None else default_budget(ledger, opt.only))
         if opt.verify_scope:
             return verify_scope(ledger, opt.steps, opt.changed_files, opt.verified, opt.out)
         if opt.finalize:

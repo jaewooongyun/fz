@@ -216,11 +216,11 @@ GATE_OPTS = frozenset(("--status", "--reverify", "--confirm", "--set-state", "--
                        "--discover", "--cross-session", "--oracle-fields", "--finalize", "--verdict-check", "--affected-by",
                        "--criterion-drift", "--only", "--scenario-check", "--manifest-sha",
                        "--budget", "--baseline-probe", "--allow-pass", "--no-baseline", "--record", "--prompt-file",
-                       "--verify-scope", "--steps", "--changed-files", "--verified", "--approved-by", "--help"))
+                       "--verify-scope", "--steps", "--changed-files", "--verified", "--approved-by", "--model-probe", "--model-unseen", "--help"))
 GATE_VALUE_OPTS = frozenset(("--confirm", "--set-state", "--from-plan", "--root", "--out", "--impl-root", "--discover",
                              "--verdict-check", "--affected-by", "--criterion-drift", "--only", "--budget", "--allow-pass",
                              "--no-baseline", "--scenario-check", "--manifest-sha", "--record", "--prompt-file", "--steps",
-                             "--changed-files", "--verified", "--approved-by"))
+                             "--changed-files", "--verified", "--approved-by", "--model-probe", "--model-unseen"))
 GATE_WRITE_FLAGS = frozenset(("--finalize", "--confirm", "--set-state", "--only", "--reverify"))
 _PY_RE = re.compile(r"^python[0-9.]*$")
 _ASSIGN_WORD_RE = re.compile(r"^\w+=")
@@ -392,8 +392,8 @@ def _gate_call_writes(flags: set) -> bool:
        `--reverify` 는 CHECK 를 돌려 증거를 쓴다.
     """
     if flags & {"-h", "--help", "--self-test", "--discover", "--from-plan", "--cross-session", "--oracle-fields",
-                 "--baseline-probe", "--scenario-check", "--verify-scope"}:
-        return False                      # `--from-plan` · `--verify-scope` 가 쓰는 `--out` 은 호출부가 쓰기 대상으로 본다(_gate_out) · 기준선은 옆 파일만 쓴다 · 시나리오 대조는 manifest 를 읽기만 한다
+                 "--baseline-probe", "--scenario-check", "--verify-scope", "--model-probe", "--model-unseen"}:
+        return False                      # `--from-plan` · `--verify-scope` 가 쓰는 `--out` 은 호출부가 쓰기 대상으로 본다(_gate_out) · 기준선과 모형 기록은 옆 파일만 쓴다 · 시나리오 대조는 manifest 를 읽기만 한다
     if "--finalize" in flags:
         return True
     if "--verdict-check" in flags:
@@ -3102,7 +3102,8 @@ def self_test() -> int:
     #    산출 이름을 원장 꼴(plan.md)로 둬야 그 값을 쓰기로 세는지가 보인다
     vs_cmd = ("python3 /w/s/gate_check.py --verify-scope /w/T/gates/plan.md --steps /w/T/plan/steps.json "
               "--changed-files /w/T/review/changed.txt --verified /w/T/gates/verified.json --out /w/T/review/plan.md; "
-              "python3 /w/s/gate_check.py --verdict-check /w/T/r.json /w/T/gates/plan.md --record /w/T/rec/plan.md --prompt-file /w/T/p.md")
+              "python3 /w/s/gate_check.py --verdict-check /w/T/r.json /w/T/gates/plan.md --record /w/T/rec/plan.md --prompt-file /w/T/p.md; "
+              "python3 /w/s/gate_check.py --model-probe /w/tree /w/T/gates/plan.md; python3 /w/s/gate_check.py --model-unseen why --only S1 /w/T/gates/plan.md")
     vs_got = sorted(_bash_write_targets(vs_cmd))
     if vs_got == ["/w/T/rec/plan.md", "/w/T/review/plan.md"]:
         passed += 1

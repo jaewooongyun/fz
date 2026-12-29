@@ -228,6 +228,7 @@ CHECK 를 쓰기 전에 **한 줄 묻는다.**
 |---|---|
 | `! grep` · `! git grep`(앞 대입 · 절대 경로 포함) · `if ! grep …; then <성공>` | `{ cmd; test $? -eq 1; }` — 검색 오류(exit 2)를 성공으로 뒤집지 않는다(F-1117) |
 | 소스 파일에서 구현 문자열을 찾는 grep | 같은 계약을 재는 동작 시험이나 변이(F-1192) |
+| 옮긴 문장을 하나씩 찾는 grep · 줄 표를 PIN 에 넣은 대조 | `scripts/check_moved_lines.py --old <옛 글> --new <새 글> --table <표> --decisions <처분 글>` — 표는 PIN 밖에 둔다. 바꾼 줄마다 계획이나 '고침' 지적 번호를 묻고, 사라진 줄은 막는다(F-1192). 번호를 대조할 처분 글은 재검증 **전에** 쓴다(계획 단계 `plan/verify-result.md` · 리뷰 단계 `review/dispositions.md`) |
 | 시뮬레이터 `name=` | 이 작업이 만든 기기의 `id=` — 결과를 인용할 때 기기 이름 · OS 판을 함께 적는다(F-1193) |
 | 저장소 밖 판정 스크립트(상대 경로 포함)에 자가 시험이 없거나 본문을 못 읽음 | 통과해야 할 입력으로 PASS 를 보이는 `--self-test` — 기준선을 재기 전에 한 번 돌린다(F-1186) |
 | 재는 항목이 셋 이상인데 단언과 짝이 없음 | `verify.covers` 에 `{항목: 단언 글자}`(F-1197) |
@@ -253,6 +254,8 @@ exit 1 로 드러낸다(F-245 — 변경을 재지 않는 게이트). 돌리는 
 `--from-plan` 원장은 `BASELINE: required` 헤더를 단다. 그 원장의 전체 `--finalize` 는 `<원장>.baseline.json` 이
 없거나 낡았거나(oracle 불일치), 허용 밖 PASS 나 UNRUN(검토 대기 제외 · F-1231)이 있으면 exit 3 이다. 잴 수 없으면
 `--finalize --no-baseline <사유>` 가 `BASELINE: skipped — 사유` 를 남긴다. 헤더 없는 기존 원장과 `--only` 보강은 종전 그대로다.
+
+⛔ **고친 모형에서도 한 번 통과를 본다(F-1393)** — 기준선은 '바꾸기 전에 실패한다' 만 재므로, 손으로 쓴 판정 스크립트(PIN)가 옳은 구현까지 막는 것은 확정 뒤에야 드러나 재도장이 된다. 버리는 사본에 고침을 얹고 확정 전에 `--model-probe <고친 모형 트리> <원장>`(`--only <id,…>` 가능)을 돌린다. `FZ_IMPL_ROOT` 를 모형으로 바꾸고 구현 트리 안의 `CWD` 는 모형의 같은 자리로 옮겨 돌린다. CHECK · CWD · PIN 스크립트가 모형을 가리키지 않으면 원래 트리를 다시 잰 것이라 UNRUN 이다. 결과는 게이트 계약 · PIN 내용과 함께 `<원장>.model.json` 에 남고, `--finalize` 는 맞는 통과 기록이 없는 PIN 게이트마다 `⚠️` 한 줄을 낸다(막지 않는다). 모형을 만들 수 없으면 `--model-unseen <사유> --only <id,…>` 로 까닭을 남긴다.
 
 ### `EXPECT:` 문법
 
@@ -294,7 +297,7 @@ exit 1 로 드러낸다(F-245 — 변경을 재지 않는 게이트). 돌리는 
 
 ### 1. fz-plan — 생성
 
-Phase 1 산출 시 `steps[].verify`(이름 = VerifySpec · 정의처는 이 절이다)를 읽어 `{WORK_DIR}/gates/plan.draft.md`를 만든다. 칸: `kind`(`command` · `manual`) · `criterion` · `command` · `expect` · `cwd` · `tools` · `env` · `timeout` · `side_effects` · `pin` · `instrument_review`. 앞의 둘은 늘 필수이고 `command` · `expect` 는 `kind: command` 에서 필수다. `verify.kind`가 `command`면 `CHECK:`/`EXPECT:`, `manual`이면 `MANUAL:`+`CRITERION_HASH:`. `verify.tools`가 있으면 `TOOLS:`로, `verify.pin`(경로 문자열 배열 — 판정이 기대는 기대 표 · fixture)이 있으면 `PIN:`으로 옮긴다(수동 게이트는 거부 · F-622). `verify.env` 는 `ENV:` 로, `verify.instrument_review` 는 `INSTRUMENT_REVIEW:` 로 옮긴다. `verify.timeout`(1..86400 정수 초) · `verify.side_effects`(none · tmp · `writes — <사유>`)가 있으면 `TIMEOUT:` · `SIDE_EFFECTS:`로 옮기고, 모르는 칸은 stderr 로 경고한다(F-579 — 버리면 TIMEOUT 은 기본 120초 · 기준선 프로브는 UNRUN 이었다).
+Phase 1 산출 시 `steps[].verify`(이름 = VerifySpec · 정의처는 이 절이다)를 읽어 `{WORK_DIR}/gates/plan.draft.md`를 만든다. 칸: `kind`(`command` · `manual`) · `criterion` · `command` · `expect` · `cwd` · `tools` · `env` · `timeout` · `side_effects` · `pin` · `instrument_review` · `covers`(기준 낱말을 command 의 어느 낱말이 재는지 — 원장에는 옮기지 않는다). 앞의 둘은 늘 필수이고 `command` · `expect` 는 `kind: command` 에서 필수다. `verify.kind`가 `command`면 `CHECK:`/`EXPECT:`, `manual`이면 `MANUAL:`+`CRITERION_HASH:`. `verify.tools`가 있으면 `TOOLS:`로, `verify.pin`(경로 문자열 배열 — 판정이 기대는 기대 표 · fixture)이 있으면 `PIN:`으로 옮긴다(수동 게이트는 거부 · F-622). `verify.env` 는 `ENV:` 로, `verify.instrument_review` 는 `INSTRUMENT_REVIEW:` 로 옮긴다. `verify.timeout`(1..86400 정수 초) · `verify.side_effects`(none · tmp · `writes — <사유>`)가 있으면 `TIMEOUT:` · `SIDE_EFFECTS:`로 옮기고, 모르는 칸은 stderr 로 경고한다(F-579 — 버리면 TIMEOUT 은 기본 120초 · 기준선 프로브는 UNRUN 이었다).
 
 Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 `CHECK:`가 제목이 말하는 것을 측정하는가" + noninteractive·rerunnable·side-effect·determinism. Phase 3에서 판정을 반영해 `plan.md`로 확정하고 `--set-state planned` 로 승인·미착수를 남긴다(계획만 하고 끝나는 세션이 Stop hook 에 막히지 않는다).
 

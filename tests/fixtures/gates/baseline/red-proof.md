@@ -105,3 +105,27 @@ STATE: active
   SIDE_EFFECTS: none
   TIMEOUT: 30
   EVIDENCE: pending
+
+- [ ] R14: 경로를 찾는 단언의 실패 글(F-1386 음성)
+  CRITERION: 새 응답에 경로가 있다
+  CHECK: echo "can't find /checks/a.py in response"; python3 -c "import sys; sys.exit(1)" "$FZ_BASELINE_SURELY_UNSET/checks/a.py"
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R15: 경로를 찾는 단언의 실패 글(F-1386 음성)
+  CRITERION: 새 응답에 경로가 있다
+  CHECK: echo "AssertionError: cannot find '/checks/a.py'"; python3 -c "import sys; sys.exit(1)" "$FZ_BASELINE_SURELY_UNSET/checks/a.py"
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending
+
+- [ ] R16: 단언의 실패 글이 못 연 오류의 낱말 뒤에 경로를 적고 말을 잇는다(F-1386 음성)
+  CRITERION: 새 응답에 경로가 있다
+  CHECK: echo "AssertionError: permission denied /checks/a.py is not in the response"; python3 -c "import sys; sys.exit(1)" "$FZ_BASELINE_SURELY_UNSET/checks/a.py"
+  EXPECT: OK
+  SIDE_EFFECTS: none
+  TIMEOUT: 30
+  EVIDENCE: pending

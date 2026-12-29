@@ -311,6 +311,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
    ```bash
    G="${FZ_PLUGIN_ROOT}/scripts/gate_check.py"; L={WORK_DIR}/gates/plan.md      # ⛔ 상대 경로 금지 — 대상 레포에 파일이 없어 exit 2 로 떨어진다
    python3 "$G" --baseline-probe "$L"        # 무변경 트리 기준선. exit 1 = 바꾸기 전에 이미 통과하는 게이트 → 고치거나, 의도면 --allow-pass <id>
+   # 손으로 쓴 판정 스크립트(PIN)가 있으면 확정 전에 고친 모형에서 본다: python3 "$G" --model-probe {모형 트리} "$L" · 못 만들면 --model-unseen {사유} --only {id}
    python3 "$G" --finalize "$L"              # 승인 도장(APPROVED_ORACLE_HASH). 기준선을 잴 수 없으면 --no-baseline <사유>
    python3 "$G" --set-state planned "$L"     # 승인 · 미착수 — /fz-code Phase 0.4 가 active 로 연다
    python3 "$G" --status "$L"
