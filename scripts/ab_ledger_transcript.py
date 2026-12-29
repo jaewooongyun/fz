@@ -38,8 +38,8 @@ HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 GPT_CALL_RE = re.compile(r"(?:^[ \t]*|[;&|(]\s*|\b(?:then|do|else)\s+|\b(?:bash|sh|exec)\s+)"
                          r"(?:(?:[A-Za-z_]\w*=\S*|timeout\s+\S+)\s+)*(?:(?:bash|sh)\s+)?"
                          r"[\"']?(?:[^\s\"';&|]*/)?(?:gpt-exec\.sh[\"']?\s+(?:review|exec|resume)"
-                         r"|gpt-call\.sh[\"']?\s+(?!independent-)[a-z][a-z0-9-]*)(?![\w-])", re.M)
-# ⛔ 정문(gpt-call.sh <kind>)도 같은 호출이다 — 독립 kind(independent-*)는 런처라 LAUNCHER_RE 가 센다(R-G1 S5 · XE-19)
+                         r"|gpt-call\.sh[\"']?\s+(?!(?:peer-)?independent-)[a-z][a-z0-9-]*)(?![\w-])", re.M)
+# ⛔ 정문(gpt-call.sh <kind>)도 같은 호출이다 — 독립 kind(independent-* · peer-independent-*)는 런처라 LAUNCHER_RE 가 센다(R-G1 S5 · XE-19)
 # Bash 가 산출물을 **썼다**는 근거 — 경로 문자열만 있는 읽기(cat·grep)는 끝점 후보가 아니다
 WRITE_HINT_RE = re.compile(r"write_text|write_bytes|open\([^)]*['\"][wax]\+?['\"]|json\.dump\(|shutil\.copy")
 # ⛔ 원본 인자에 셸 연산자를 넣지 않는다 — `\S+` 는 `&&` 도 단어로 읽어 다음 명령까지 삼켰다(실측: plan B1
@@ -96,7 +96,7 @@ def _redirect_targets(cmd: str):
 def _call_segment(cmd, call):
     """래퍼 호출 하나의 인자 구간 — 따옴표 **밖**의 첫 명령 구분자(줄바꿈·`;`·`&`·`|`) 앞까지.
     ⛔ 명령 끝까지 보면 뒤 명령의 `--effort`·`--out` 이 앞 호출 것으로 읽힌다(v4.40.0 리뷰). ⛔ 따옴표 안의 `;` 는 경계가 아니다 —
-       정규식으로 끊으면 `"one;two"` 에서 잘려 명시 effort 를 놓친다(v4.40.0 validate 2차). `\\` 줄 잇기와 `2>&1`·`&>` 리다이렉트는 잇는다."""
+       정규식으로 끊으면 `"one;two"` 에서 잘려 명시 effort 를 놓친다(v4.40.0 validate 2차). `\\` 줄 잇기와 `2>&1`·`&>`·`>|` 리다이렉트는 잇는다."""
     i, n, q = call.end(), len(cmd), None
     while i < n:
         c = cmd[i]
@@ -111,7 +111,7 @@ def _call_segment(cmd, call):
         elif c == "\\":
             i += 2
             continue
-        elif c in "\n;|" or (c == "&" and cmd[i - 1] not in "<>" and cmd[i + 1: i + 2] != ">"):
+        elif c in "\n;" or (c == "|" and cmd[i - 1] != ">") or (c == "&" and cmd[i - 1] not in "<>" and cmd[i + 1: i + 2] != ">"):
             break
         i += 1
     return cmd[call.start(): min(i, n)]
@@ -601,11 +601,11 @@ def queued_followups(evs, first_prompt):
     return n
 
 
-# 정문 형태(gpt-call.sh independent-plan|review)도 같은 런처 호출이다 — mode 는 plan · review 로 정규화한다(P-11).
+# 정문 형태(gpt-call.sh independent-plan|review · peer-independent-review)도 같은 런처 호출이다 — mode 는 plan · review 로 정규화한다(P-11).
 # ⛔ 이 정규식은 '런처 글자가 있는가' 만 본다 — 실행인지(명령 자리)는 공용 토크나이저가 정한다(_shell_calls)
-LAUNCHER_RE = re.compile(r"gpt_independent\.sh[\"']?\s+(plan|review)\b|gpt-call\.sh[\"']?\s+independent-(plan|review)\b")
+LAUNCHER_RE = re.compile(r"gpt_independent\.sh[\"']?\s+(plan|review)\b|gpt-call\.sh[\"']?\s+(?:peer-)?independent-(plan|review)\b")
 _LAUNCHER = {"gpt_independent.sh": {"plan": "plan", "review": "review"},
-             "gpt-call.sh": {"independent-plan": "plan", "independent-review": "review"}}
+             "gpt-call.sh": {"independent-plan": "plan", "independent-review": "review", "peer-independent-review": "review"}}
 
 
 def _shell_calls(cmd: str, hint, pick):
@@ -644,11 +644,16 @@ def _shell_calls(cmd: str, hint, pick):
     return best, (best_u if best else unsure)
 
 
+def _join_lines(cmd):
+    """셸처럼 `\\⏎` 를 지운다 — 작은따옴표 안의 역슬래시는 글자다."""
+    return re.sub(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", lambda m: m[0] if m[0][0] == "'" else m[0].replace("\\\n", ""), cmd, flags=re.S)
+
+
 def gpt_calls(cmd):
     """명령 글에서 GPT 를 부르는 자리(`GPT_CALL_RE` 의 match) — 종류 뒤 첫 낱말이 도움말 인자면 실행이 아니다. 낱말은 다른 판독기와 같은
     토크나이저로 읽고(줄 잇기는 셸처럼 지운다 · 리다이렉트와 그 대상은 낱말이 아니다), 읽지 못하면 실행으로 센다."""
     def helps(c):
-        ws = shell_tokens.words(_call_segment(cmd, c)[len(c[0]):].replace("\\\n", "")) if shell_tokens is not None else []
+        ws = shell_tokens.words(_join_lines(_call_segment(cmd, c)[len(c[0]):])) if shell_tokens is not None else []
         return not shell_tokens.is_unknown(ws) and ws[:1] in (["-h"], ["--help"]) if ws else False
     return [c for c in GPT_CALL_RE.finditer(cmd) if not helps(c)]
 
@@ -664,7 +669,7 @@ def _launcher_pick(name, args):
 
 def _launcher_calls(bash, notifs, results):
     """GPT 독립 첫 패스 런처 호출마다 {mode, launch, done, wall_s} — 시작 = 도구 호출 시각, 끝 = 완료 알림(백그라운드) 또는
-    도구 결과(포그라운드). ⛔ 읽기(`sed -n … gpt_independent.sh`)는 모드 인자가 없어 걸리지 않는다."""
+    도구 결과(포그라운드). 원장은 이 구간에 시작한 호출 줄을 찾는다. ⛔ 읽기(`sed -n … gpt_independent.sh`)는 모드 인자가 없어 걸리지 않는다."""
     out = []
     for u in bash:
         # 한 Bash 안의 호출을 모두 센다 · 판정 못 한 호출은 mode 없는 미완료 호출 1건 — launcher_unmeasured 가 미측정으로 센다
@@ -706,10 +711,13 @@ def _launcher_ok(audit):
     래퍼 exit 0 · 출력 읽힘 · 후검사 통과를 모두 확인한 뒤에만 쓴다. ⛔ 읽기 실패 · 다른 값은 성공이 아니다(fail-closed)."""
     try:
         with open(audit, encoding="utf-8") as fh:
-            code = json.load(fh).get("exit")
-        return type(code) is int and code == 0   # false 는 0 이 아니다
+            return _exit_ok(json.load(fh).get("exit"))
     except (OSError, ValueError, AttributeError):
         return False
+
+
+def _exit_ok(code):
+    return type(code) is int and code == 0   # false 는 0 이 아니다
 
 
 def gpt_home_sessions(home):
@@ -830,17 +838,56 @@ def slash_prompt(text):
 COMMIT_CALL_RE = re.compile(r"\bcommit\b")
 
 
+def _commit_detached(cmd):
+    """명령 글의 `git commit` 가운데 `&` 로 떼어 놓고 뒤에서 그 작업을 `wait` 로 기다리지 않은 것이 있는가. 떼어 놓은 범위는 셸처럼 `&` 앞의 문장 전체다(`a && b &` · `( … ) &`)."""
+    def names(toks):
+        cs = shell_tokens.commands(toks, shells=True)
+        return [] if shell_tokens.is_unknown(cs) else [(os.path.basename(c.name.text), [w.text for w in c.args]) for c in cs if c.name is not None]
+
+    def waited(rest):
+        """`&` 뒤가 그 작업을 기다리는가 — 인자 없는 `wait`, 또는 그 작업의 번호(`$!` · 바로 뒤에서 `$!` 를 담은 변수)로 부른 `wait`. 다른 번호를 기다리면 아니다."""
+        first = rest[0].text if rest and isinstance(rest[0], shell_tokens.Word) and rest[0].assign else ""
+        mine = {f"${first[:-3]}", f"${{{first[:-3]}}}"} if first.endswith("=$!") else set()
+        nxt = next((k for k, t in enumerate(rest) if isinstance(t, shell_tokens.Op) and t.text == "&"), len(rest))   # 그 뒤의 `$!` 는 다른 작업이다
+        return any(n == "wait" and (not a or mine & set(a)) for n, a in names(rest)) or any(n == "wait" and "$!" in a for n, a in names(rest[:nxt]))
+
+    def left(toks):
+        begin, head = [0], True   # 겹친 묶음마다 지금 문장이 시작한 자리 · 지금이 명령 자리인가
+        for i, t in enumerate(toks):
+            if isinstance(t, shell_tokens.Op):
+                if t.text == "(":
+                    begin.append(i + 1)
+                elif t.text == ")":
+                    del begin[max(1, len(begin) - 1):]
+                elif t.text in (";", "\n", "&"):
+                    if t.text == "&" and any(_commit_pick(*c) for c in names(toks[begin[-1]:i])) and not waited(toks[i + 1:]):
+                        return True
+                    begin[-1] = i + 1
+                head = t.text != ")"
+            elif isinstance(t, shell_tokens.Word):
+                if head and t.text in ("{", "if", "while", "until", "for"):
+                    begin.append(i + 1)
+                elif head and t.text in ("}", "fi", "done"):
+                    del begin[max(1, len(begin) - 1):]
+                head = head and (t.assign or t.text in ("!", "{", "if", "then", "else", "elif", "do", "while", "until", "time"))
+        return False
+    if shell_tokens is None:
+        return False
+    return any(left(ts) for ts in map(shell_tokens.lex, _cmd_views(cmd)) if not shell_tokens.is_unknown(ts))
+
+
 def _bash_end(u, r, nt):
-    """Bash 호출의 끝 시각 → [시각] · 끝났는지 모르면 [None](미측정) · 실패로 끝났으면 []. 백그라운드로 돈 호출의 결과는 접수다 — 끝은 성공한 완료 알림이고,
-    결과(접수)가 기록에 없어도 알림으로 가른다."""
+    """`git commit` 을 돌린 Bash 호출의 끝 시각 → [시각] · 끝났는지 모르면 [None](미측정) · 실패로 끝났으면 []. 백그라운드로 돈 호출의 결과는 접수다 — 끝은 성공한 완료
+    알림이고, 결과(접수)가 기록에 없어도 알림으로 가른다. ⛔ 명령 안에서 떼어 놓은 커밋의 끝은 결과에도 완료 알림에도 없다 — 바깥 셸이 끝났다는 뜻일 뿐이다."""
+    lost = _commit_detached(str(u["input"].get("command") or ""))
     if r and r["is_error"]:
         return []
     if r and not (u["input"].get("run_in_background") or (isinstance(r.get("tur"), dict) and r["tur"].get("backgroundTaskId"))
                   or (r.get("text") or "").startswith("Command running in background with ID")):
-        return [r["ts"]]
+        return [None if lost else r["ts"]]
     if not nt:
         return [None]
-    return [nt.get("ts")] if nt.get("status") == "completed" and not re.search(r"exit code [1-9]", nt.get("summary") or "") else []
+    return [None if lost else nt.get("ts")] if nt.get("status") == "completed" and not re.search(r"exit code [1-9]", nt.get("summary") or "") else []
 
 
 def _commit_pick(name, args):
@@ -1222,8 +1269,8 @@ SPLIT_KEYS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 CODEGRAPH_RE = re.compile(r"^mcp__(?:plugin_[^_]+_)?codegraph__")   # codegraph 도구 — 설치 방식만 다른 두 이름(mcp__x__ · mcp__plugin_y_x__)
 SYNTHETIC_MODELS = tuple(m for m in ftr.EXCLUDED_MODELS if m != "?")   # 정본 제외 모델 중 합성 표지만 — "?"(모델 없음)는 실제 응답일 수 있어 뺀다
 DIRECT_AGENT_TOOLS = ("Agent", "Task")   # Workflow 밖 직접 하위 에이전트 호출 — 기록은 <세션>/subagents/agent-*.jsonl
-# 띄우기 전에 거부된 호출의 오류 글 — 닫힌 목록이다. 오류 태그(`<tool_use_error>`)만으로는 거부가 아니다 — 안의 진단을 본다. ⛔ `The user doesn't want to proceed …` 는 도는 중에 멈춘 호출에도 남아 넣지 않는다
-REFUSED_RE = re.compile(r"(?:<tool_use_error>\s*)?(?:Error: )?(?:InputValidationError|No such tool available|Agent type '[^']*' not found|PreToolUse:\S+ hook error|Permission (?:for|to) .{0,80}?denied)")
+# 띄우기 전에 거부된 호출의 오류 글 — 닫힌 목록이다. 권한 거부는 이 호출의 것만 받는다(하위 에이전트가 부른 도구의 거부는 시작한 뒤의 일이다). 오류 태그(`<tool_use_error>`)만으로는 거부가 아니다 — 안의 진단을 본다. ⛔ `The user doesn't want to proceed …` 는 도는 중에 멈춘 호출에도 남아 넣지 않는다
+REFUSED_RE = re.compile(r"(?:<tool_use_error>\s*)?(?:Error: )?(?:InputValidationError|No such tool available|Agent type '[^']*' not found|PreToolUse:\S+ hook error|Permission (?:to use (?:Agent|Task)\b|for this action\b).{0,80}?denied)")
 
 
 def _nat(v):

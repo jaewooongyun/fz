@@ -1333,17 +1333,23 @@ def self_test(case=None):
 
     @reg
     def f356_launcher_exit_recorded():
-        # ⛔ 배너(스트림 로그) 없이 exit 12 로 끝난 런처도 실패로 센다(F-356 SFH-5) — judge 는 AC-5 로 그 run 을 뺀다
+        # ⛔ 배너(스트림 로그) 없이 exit 12 로 끝난 런처도 실패로 센다(F-356 SFH-5) — judge 는 AC-5 로 그 run 을 뺀다. 호출 줄이 있으면 줄마다 센다(다른 세션의 줄은 빼고)
         td = tempfile.mkdtemp(prefix="abl-")
         try:
             for name, body in (("ok", '{"exit": 0, "note": "ok"}'), ("dead", '{"exit": 12, "note": "시작 직후 실패"}')):
                 with open(os.path.join(td, name + ".audit.json"), "w", encoding="utf-8") as fh:
                     fh.write(body)
-            _, launched, ok_n, failed, _seen = launcher_audits([td], None, None)
+            _, launched, ok_n, failed, _begins = launcher_audits([td], None, None)
+            bar = f"CLI v0.1.0\n--------\nmodel: gpt-x\nreasoning effort: high\nsession id: {'0' * 36}\n--------\n"
+            os.makedirs(os.path.join(td, "new"))
+            _write_lines(os.path.join(td, "new", "r.calls.jsonl"), [dict({"call": str(i), "kind": "independent-review", "callerSession": s, "begin": i, "at": i + 1, "exit": e}, banner=bar)
+                                                                    for i, (s, e) in enumerate((("S", 0), ("S", 14), ("X", 0), ("S", None)))] + [{"call": "no-time"}])
+            read = launcher_audits([os.path.join(td, "new")], None, None, {"S"})
             rows = base() + [_mk("C1", "C", 2), _mk("C2", "C", 4)]
             rows[2][0]["gpt"]["launcher_failed"] = 1
             rc, out = _judge(rows, require=["AC-5"])
             ok = ([os.path.basename(x) for x in failed] == ["dead.audit.json"] and (launched, ok_n) == (0, 0)
+                  and (len(read[0]), read[1], read[2], len(read[3]), read[4]) == (3, 3, 1, 2, [0, 1, 3]) and read[0][0]["effort"] == "high"
                   and any(x.startswith("  INVALID C1") and "AC-5 GPT 런처 실패 1건" in x for x in out)
                   and not any(x.startswith("  INVALID C2") for x in out))
             return ok, [f"failed={failed} launched={launched} ok={ok_n}"] + out

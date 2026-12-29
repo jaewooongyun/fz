@@ -40,6 +40,8 @@
 #   --snapshot 소비자 · 공유 모듈 본문 폴더 — 격리 폴더의 snapshot/<이름>/ 으로 복사한다(리뷰 범위를 줄이지 않는다)
 #
 # 산출(out-dir): <arm>-<run-id>.json (스키마 출력) · .md (사람용) · .audit.json · .rollouts/ (세션 로그 사본) · .contaminated (오염 시) · .json.session(세션 ID — 감사 sessionFile · --keep-iso 면 감사 iso · resume 입력)
+#   .calls.jsonl = 호출마다 한 줄(부른 번호 · 종류 · 부른 Claude 세션 · 시작 · 끝 epoch 초 · 종료 코드 · CLI 배너). 같은 --out 으로 다시 부르면 감사는 덮이지만 이 줄은 쌓인다 —
+#   A/B 원장이 이 줄로 호출을 센다. 종료 코드를 정하지 못하고 멈춘 실행(시그널)은 exit null · --out-dir 이 생기기 전의 실패는 줄이 없다
 #   감사 inputRefs = 격리 입력 폴더를 가리킨 rollout 명령 수(관측치 — 전체 열람 증명이 아니다) · rollout 이 없으면 "unknown"(추적 불가 · F-595)
 #   ⛔ 시작할 때 같은 stem 의 옛 산출을 지우고 감사를 'running'(exit null)으로 먼저 쓴다 — 중간에 멈춘 run 의 산출은 병합 · 차이표가 거부한다
 #   실패로 끝나면 감사에 "exit": <종료 코드> · "note": "INDEPENDENT-FAIL(N): …" 이 남는다(그 뒤의 칸은 그대로). 남지 않는 것 = 감사를 쓰기 전의 실패(사용법 10 ·
@@ -63,6 +65,7 @@ FZ_ART_NAMES='code-context\.md|plan-v[0-9][^/]*\.md|plan-final[^/]*\.md|workflow
 AUDIT=""   # 이번 실행의 감사 파일 — 잠금을 쥐고 'running' 을 먼저 쓴 뒤에만 찬다(잠금 충돌이 남의 감사를 덮지 않게)
 # 실패 줄은 stderr 와 감사(exit · note)에 같은 글자로 남는다 — 리뷰 기록 검사가 그 줄을 감사와 대조해 받는다(F-1244)
 die() {
+  CALL_EXIT="$1"
   echo "INDEPENDENT-FAIL($1): $2" >&2
   if [ -n "$AUDIT" ]; then
     python3 - "$AUDIT" "$1" "INDEPENDENT-FAIL($1): $2" <<'PY' || echo "감사 기록 실패: $AUDIT" >&2
@@ -81,6 +84,28 @@ PY
   exit "$1"
 }
 need() { [ "$1" -ge 2 ] || die 10 "$2 는 값이 필요하다"; }
+# 호출 줄 — 종료 처리(EXIT trap)가 한 번 쓴다. CALLS 는 --out-dir 이 생긴 뒤에만 찬다. 배너는 이 실행이 stem 의 주인일 때만(AUDIT) 읽는다 — 잠금에 막힌 호출이 남의 로그를 적지 않게
+CALLS="" CALL_EXIT="" CALL_BEGIN="$(date +%s)"
+call_line() {
+  [ -n "$CALLS" ] || return 0
+  python3 - "$CALLS" "$CALL_EXIT" "$CALL_BEGIN" "$POL_KIND" "${AUDIT:+$OUT.stream.log}" <<'PY' || echo "호출 줄 기록 실패: $CALLS" >&2
+import itertools, json, os, sys, time, uuid
+path, code, begin, kind, log = sys.argv[1:6]
+banner = []
+try:
+    with open(log, encoding="utf-8", errors="replace") as fh:
+        for ln in itertools.islice(fh, 60):   # 배너 = 둘째 구분선까지. 뜻은 원장이 읽는다
+            banner.append(ln)
+            if sum(x.startswith("--------") for x in banner) == 2:
+                break
+except OSError:
+    pass
+row = {"call": os.environ.get("FZ_GPT_CALL_ID") or uuid.uuid4().hex, "kind": kind, "callerSession": os.environ.get("CLAUDE_CODE_SESSION_ID"),
+       "begin": int(begin), "at": time.time(), "exit": int(code) if code else None, "banner": "".join(banner)}
+with open(path, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+PY
+}
 
 MODE="${1:-}"; shift || true
 # 격리 폴더 정리 — --keep-iso 로 남긴 폴더를 resume 교차가 끝난 뒤 지운다(modules/fz-gpt-subcommands-core.md § resume 교차).
@@ -348,6 +373,7 @@ fi
 if [ -n "$OFF_WHY" ]; then
   mkdir -p "$OUT_DIR" || die 11 "--out-dir 생성 실패: $OUT_DIR"
   OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"; BASE_NAME="${ARM}-${RUN_ID}"; OUT="$OUT_DIR/$BASE_NAME.json"
+  CALLS="$OUT_DIR/$BASE_NAME.calls.jsonl"; trap call_line EXIT
   mkdir "$OUT.lock" 2>/dev/null || die 10 "같은 --out 이 이미 실행 중이다(또는 전 실행의 잠금이 남았다): $OUT.lock"
   clear_stem; rm -rf "$OUT_DIR/$BASE_NAME.rollouts"
   printf '{"exit": 18, "gptOff": "%s", "note": "GPT 미사용 — %s · 첫 패스를 돌리지 않았다(결과 · 오염 · 측정 실패 아님 — 병합은 --gpt-unavailable)", "sessionFile": null}\n' \
@@ -355,6 +381,7 @@ if [ -n "$OFF_WHY" ]; then
   rm -rf "$OUT.lock"
   [ "$OFF_RC" -eq 0 ] || die 11 "감사 기록 실패: $OUT_DIR/$BASE_NAME.audit.json"
   echo "GPT-OFF: $OFF_WHY — GPT 독립 첫 패스를 돌리지 않았다(GPT 미사용 · 측정 실패 아님 — 그 단계를 건너뛰고 [GPT 미사용 — 사유] 를 남긴다 · 병합은 --gpt-unavailable · modules/gpt-strategy.md § GPT 미사용). 감사: $OUT_DIR/$BASE_NAME.audit.json" >&2
+  CALL_EXIT=18
   exit 18
 fi
 
@@ -363,10 +390,12 @@ mkdir -p "$OUT_DIR" || die 11 "--out-dir 생성 실패: $OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"
 BASE_NAME="${ARM}-${RUN_ID}"
 OUT="$OUT_DIR/$BASE_NAME.json"
+CALLS="$OUT_DIR/$BASE_NAME.calls.jsonl"; trap call_line EXIT
 mkdir "$OUT.lock" 2>/dev/null || die 10 "같은 --out 이 이미 실행 중이다(또는 전 실행의 잠금이 남았다): $OUT.lock"
 ISO="" STAGE="" ISO_ERR=""
 # ⛔ 격리 폴더 · 상태 파일은 gpt_iso.py cleanup 이 지운다(이름 꼴 · gpt-home · 부모 = 지금 TMPDIR 을 확인한다 — 잘못 풀린 경로를 지우지 않는다)
 cleanup() {
+  call_line   # 잠금을 풀기 전에 — 배너를 읽는 동안 다음 실행이 로그를 지우지 않게
   rm -rf "$OUT.lock"; [ -n "$ISO_ERR" ] && rm -f "$ISO_ERR"; [ -n "$STAGE" ] && rm -rf "$STAGE"
   [ -n "$ISO" ] && [ -z "$KEEP_ISO" ] && python3 "$SCRIPT_DIR/gpt_iso.py" cleanup --iso "$ISO" > /dev/null 2>&1
 }
@@ -983,8 +1012,7 @@ for f in rolls:
             hits.append({"rollout": os.path.basename(f), "rule": why, "cmd": cmd[:300]})
 if tcs == 0:
     iso_ok = False
-audit = {"mode": mode, "callerSession": os.environ.get("CLAUDE_CODE_SESSION_ID"),   # 부른 Claude 세션 — A/B 원장이 이 id 로 감사를 자기 run 에 잇는다
-         "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn,
+audit = {"mode": mode, "rollouts": len(rolls), "turnContexts": tcs, "isolationApplied": iso_ok, "spawnAgent": spawn,
          "toolCalls": calls, "inputRefs": input_refs if rolls else "unknown", "hits": hits, "wrapperExit": rc, "timedOut": timed_out, "inputs": inputs, "head": head,
          "promptSha256": prompt_sha, "sentSha256": sent_sha,
          # resume 입력(fz-plan Phase 2 resume 교차) — 격리 홈 · 상태는 --keep-iso 일 때만 남는다. sessionFile 은 판정(exit) 뒤에 적는다(아래)
@@ -1049,4 +1077,5 @@ ARC=$?
 if [ "$ARC" -ne 0 ] && grep -q '"exit": null' "$AUDIT" 2>/dev/null; then
   die 11 "감사 블록 실패(exit $ARC) — 결과가 아니다(병합 · 차이표가 거부한다)"
 fi
+CALL_EXIT="$ARC"
 exit "$ARC"

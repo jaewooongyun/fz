@@ -131,6 +131,7 @@ four a "사용자 선택"
 # 런처 감사 — exit 18 · gptOff · 오염 · 격리 폴더 없음
 A="$T/o/a-lnch/gpt-a-lnch"
 check "(a) 런처 감사: exit 18 · gptOff '사용자 선택'" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("exit"), d.get("gptOff"))' "$A.audit.json" 2>/dev/null)" "18 사용자 선택"
+check "(a) 런처: 미사용도 calls.jsonl 한 줄(exit 18)" "$(python3 -c 'import json,sys; print([(r["kind"], r["exit"]) for r in map(json.loads, open(sys.argv[1], encoding="utf-8"))])' "$A.calls.jsonl" 2>/dev/null)" "[('independent-review', 18)]"
 check "(a) 런처: .contaminated 없음 · 결과 JSON 없음" "$([ -e "$A.contaminated" ] && echo 1 || echo 0)|$([ -e "$A.json" ] && echo 1 || echo 0)" "0|0"
 check "(a) 런처: 격리 폴더(fz-gpt-iso.*)를 만들지 않았다" "$(find "$T/c-a-lnch/tmp" -maxdepth 1 -name 'fz-gpt-iso.*' 2>/dev/null | wc -l | tr -d ' ')" 0
 check "(a) 정문: 호출 행 exit 열 18(행 = 호출 1:1)" "$(awk -F'\t' '{print $12}' "$T/c-a-gate/tel/gpt-calls.tsv" 2>/dev/null | tr '\n' ' ')" "18 "

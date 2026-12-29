@@ -124,7 +124,7 @@ FZ_GPT_ARTIFACT="${ARTIFACT:?호출자의 산출물 계열 — fz-plan: plan · 
 - `$REVIEW_DIFF` 는 `review-surface.patch`(gather 가 중복 커밋을 뺀 patch)가 있으면 그것, 없으면 `diff.patch` 다 — Claude 렌즈의 1차 리뷰 대상과 같아야 두 패스가 같은 범위를 본다. 병합 `--diff` 도 이 파일이다. `head/` 는 그대로 쓴다(표면의 상위 집합이다)
 - `--pr-meta` 는 PR 입력일 때 gather 가 만든 `pr-meta.json`(작성자가 쓴 제목 · 본문)이다. ⛔ Lead 가 채운 `requirements.md` 는 넘기지 않는다 — Lead 의 해석이 GPT 에 닿는다(InputHygiene)
 - peer-independent-review 의 `--requirement` 는 `$WORK_DIR/review-perspective.md` 다(필수) — 원문 복사 절만(`## 요청 원문` · `## 수용 기준` · `## 리뷰 요청 관점` · `## 목표 구조` · Lead 요약 · `requirements.md` 전문 금지 · 쓰는 법은 `skills/fz-peer-review/SKILL.md` Gather 5.5 브리프)이라 위 금지와 어긋나지 않는다. Claude 렌즈가 받는 관점과 같은 바이트여야 정문을 지난다(F-762)
-- 산출: `.json` · `.md` · `.audit.json`(rollout 수 · spawn 수 · 격리 적용 · 적중) · `.rollouts/`
+- 산출: `.json` · `.md` · `.audit.json`(rollout 수 · spawn 수 · 격리 적용 · 적중) · `.calls.jsonl`(호출마다 한 줄 — 같은 stem 으로 다시 불러도 쌓인다) · `.rollouts/`
 - exit: 0 성공 · 10 사용법 · 같은 --out 동시 실행 · 11 사전조건 · 12~14 래퍼 측정 실패(14 는 6축 후검사도) · 15 오염 · 16 시간 초과 · 17 planner 거부 — ⛔ 10~17 은 결과 0건이 아니다. 18 은 GPT 미사용(실패 아님 · 감사 `"gptOff"`) — `modules/gpt-strategy.md` § GPT 미사용
 - 횟수: independent-plan 재호출 상한 · 세지 않는 출구(실패 · exit 18) · 넘칠 때의 정문 exit 19 는 정본 `modules/cross-validation.md` § 재검증 라운드 상한 — 호출 줄의 `ARTIFACT` 는 호출자의 산출물 계열이다(fz-plan `plan` · fz-modernize `guide-plan` — 비면 가드가 멈춘다) · exit 19 면 다시 띄우지 않는다(처리는 호출 스킬 — fz-plan § 1a · fz-modernize Phase 3 1.5)
 - ⛔ 옵션을 켜지 않으면 위 `plan` 서브커맨드 경로가 그대로다

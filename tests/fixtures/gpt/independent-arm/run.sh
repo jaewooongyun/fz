@@ -188,7 +188,11 @@ grep -q 'SECRET-TOKEN-XYZ' "$CFG" 2>/dev/null && no "plan: 실제 config 의 비
 for s in json md audit.json; do [ -s "$T/c-plan/out/A-plan.$s" ] && ok "plan: 산출 .$s" || no "plan: 산출 .$s 없음"; done
 check "plan: rollout 사본 1" "$(ls "$T/c-plan/out/A-plan.rollouts" 2>/dev/null | wc -l | tr -d ' ')" 1
 check "plan: 감사 격리 적용" "$(audit plan isolationApplied)" True
-check "plan: 감사 callerSession = 부른 Claude 세션" "$(audit plan callerSession)" "arm-no-choice"
+# 호출 줄 — 같은 stem 으로 다시 부르면 감사는 덮이고 줄은 쌓인다. 종류 · 세션 · 종료 코드 · 배너는 줄마다 자기 것이다
+calls() { python3 -c 'import json,sys
+for ln in open(sys.argv[1], encoding="utf-8"):
+    r = json.loads(ln); print(r["call"], r["kind"], r["callerSession"], r["exit"], r["begin"] <= r["at"], "model:" in r["banner"], sep="|")' "$T/c-$1/out/A-$1.calls.jsonl" 2>/dev/null || echo "-"; }
+check "plan: calls.jsonl 한 줄 — 부른 종류 · 세션 · exit 0" "$(calls plan | cut -d'|' -f2-5)" "independent-plan|arm-no-choice|0|True"
 check "plan: 감사 적중 0" "$(audit plan hits)" "[]"
 [ ! -e "$T/c-plan/out/A-plan.json.lock" ] && ok "plan: 잠금 해제" || no "plan: 잠금이 남았다"
 # resume 입력(S23) — --keep-iso 면 감사가 격리 폴더와 세션 ID 파일을 가리킨다(fz-plan Phase 2 resume 교차가 둘을 쓴다)
@@ -433,6 +437,10 @@ run lock "" "" plan --requirement "$IN/requirement.md"
 check "잠금: exit 10" "$(rc lock)" 10
 check "잠금: CLI 미호출" "$(called lock)" 0
 check "잠금: 먼저 도는 실행의 감사를 덮지 않는다" "$(audit lock exit)|$(audit lock note)" "0|도는 중인 실행의 감사"
+check "잠금: 막힌 호출도 calls.jsonl 한 줄(exit 10 · 배너 없음)" "$(calls lock | cut -d'|' -f2-)" "independent-plan|arm-no-choice|10|True|False"
+rmdir "$T/c-lock/out/A-lock.json.lock"
+FZ_GPT_CALL_ID=again run lock "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md"
+check "다시 부르기: calls.jsonl 에 쌓인다(앞 줄이 남는다 · 정문이 준 번호)" "$(calls lock | cut -d'|' -f4 | tr '\n' ' ')|$(calls lock | tail -1 | cut -d'|' -f1)" "10 0 |again"
 
 # ⑦ 멈춘 CLI → 시간 초과 exit 16 · 프로세스 그룹째 종료(CLI 의 자식 sleep 도 죽는다)
 SLEEP=29.7 run hang "$HERE/sample-plan-ok.json" "$T/r-ok.jsonl" plan --requirement "$IN/requirement.md" --timeout 2

@@ -118,6 +118,8 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
                 "완료를 모르는 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("git commit -m b") + bg()}),
                 "접수도 알림도 없는 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("git commit -m b") + bg()[:1]}),
                 "접수 글만 남은 백그라운드 커밋": (("커밋 기록 이벤트 없음",), {"calls": called("s", "Bash", {"command": "git commit -m b"}, "Command running in background with ID: x. Output")}),
+                "다른 작업을 기다린 커밋": (("커밋 기록 이벤트 없음",), {"calls": bash("sleep 1 & P=$!; git commit -m b & wait $P")}),
+                "떼어 놓고 기다린 커밋": ((), {"calls": bash("git commit -m b & P=$!; wait $P")}),
                 "커밋 없음": (("새 커밋 없음",), {"commit": False}),
                 "입력 변경 없음": (("미커밋 변경이 없었다", "새 커밋 없음"), {"new": 1}),
                 "fork 안의 기록 없는 Agent": (("하위 에이전트의 기록이 빠졌다",), {"calls": called("a", "Agent", {"subagent_type": "Explore"}, "끝", {
@@ -208,14 +210,28 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
                 and empty == ["zQ8"] and wfs == [False, True]), [str(tk), str(mcp), str(empty), str(wfs)]
 
     @reg
+    def detached_commit_end_needs_its_own_wait():
+        # 떼어 놓은 커밋은 그 작업을 기다린 명령에서만 끝 시각을 안다 — 다른 번호를 기다린 `wait` 는 커밋의 끝이 아니다
+        from ab_ledger_transcript import _commit_detached
+        known = ["git commit -m x", "git commit -m x && echo ok", "sleep 5 & git commit -m x", "git commit -m x & wait", "git commit -m x & wait $!",
+                 "(git add a && git commit -m x) > l 2>&1 & P=$!; echo $P; wait $P", "git commit -m x & P=$!; wait \"${P}\"", "sleep 1 & P=$!; git commit -m x & Q=$!; wait $P $Q"]
+        lost = ["git commit -m x &", "(git commit -m x) > l 2>&1 & echo $!", "git commit -m a & git commit -m b", "wait; git commit -m a &", "{ git add a; git commit -m x; } &",
+                "sleep 1 & P=$!; git commit -m x & wait $P", "git commit -m x & sleep 1 & wait $!", "git commit -m x & wait 123"]
+        got = [c for c in known if _commit_detached(c)] + [c for c in lost if not _commit_detached(c)]
+        return not got, got
+
+    @reg
     def independent_review_is_an_eye():
-        # `independent-review` 는 정식 GPT 리뷰를 대신한다 — 이 세션이 부른 성공한 감사가 있어야 눈이고, 독립 플랜 · 실패한 감사 · 감사 없음 · 다른 세션의 감사 · 부른 세션을 모르는 감사는 아니다
+        # `independent-review` 는 정식 GPT 리뷰를 대신한다 — 이 세션이 부른 성공한 호출 줄이 있어야 눈이고, 독립 플랜 · 실패 · 줄 없음 · 다른 세션 · 부른 세션을 모르거나 꼴이 틀린 줄 · 피어 리뷰는 아니다. 같은 stem 으로 다시 불러 감사가 덮여도 호출마다 센다
         with tempfile.TemporaryDirectory(prefix="abl-") as td:
-            def run(rid, mode, code, caller="mine", events=True):
+            def run(rid, mode, code, caller="mine", events=True, kind=None):
                 logs = os.path.join(td, rid + "-gpt")
                 os.makedirs(logs)
                 if mode:
-                    jl(os.path.join(logs, "C-1.audit.json"), [{"mode": mode, "exit": code, "callerSession": caller}])
+                    codes = code if isinstance(code, list) else [code]
+                    jl(os.path.join(logs, "C-1.audit.json"), [{"mode": mode, "exit": codes[-1]}])
+                    jl(os.path.join(logs, "C-1.calls.jsonl"), [{"call": f"{rid}-{i}", "kind": kind or "independent-" + mode, "callerSession": caller, "begin": 1767225601,
+                                                               "at": 1767225601.5, "exit": c, "banner": ""} for i, c in enumerate(codes)])
                 art = os.path.join(td, rid + ".md")
                 _write_lines(art, ["지적 없음"])
                 os.utime(art, (1767225602, 1767225602))
@@ -223,5 +239,5 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
                 r, why = nowf(td, rid, "fz-review", [calls], gpt_log_dir=[logs, logs], artifact=[art])
                 return r["direct"]["eye"]["gpt"], "만들지 않은 눈의 기록 없음" in why
             got = [run("L1", "review", 0), run("L2", "review", 12), run("L3", "plan", 0), run("L4", None, 0), run("L5", "review", 0, caller="other"),
-                   run("L6", "review", 0, caller=None, events=False)]
-        return got == [(1, False)] + [(0, True)] * 5, [str(got)]
+                   run("L6", "review", 0, caller=None, events=False), run("L7", "review", 0, kind="peer-independent-review"), run("L8", "review", 0, caller=["mine"]), run("L9", "review", [0, 12]), run("L10", "review", [0, 0])]
+        return got == [(1, False)] + [(0, True)] * 7 + [(1, False), (2, False)], [str(got)]

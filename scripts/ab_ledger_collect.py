@@ -22,7 +22,7 @@ import freeze_baseline as fb  # noqa: E402 — 형제 모듈(트리 파일 목�
 import fz_wf_metrics as wfm   # noqa: E402 — 형제 모듈(Workflow 폴더 집계)
 from ab_ledger_base import (MTIME_TOL_S, SCHEMA, STATE_SCHEMA, instrument_sha, iso, iter_jsonl, norm_model, read_json, secs,
     sha_obj, sha_text)
-from ab_ledger_transcript import (CHAIN_SKILLS, _launcher_ok, _same_path, gpt_home_sessions, mcp_summary, parse_transcript, token_usage)
+from ab_ledger_transcript import (CHAIN_SKILLS, _exit_ok, _launcher_ok, _same_path, gpt_home_sessions, mcp_summary, parse_transcript, token_usage)
 
 
 # 반환·하네스 계수가 없을 때의 대체 완주 오라클 — 건강한 run 에서 **항상** 도는 stage (base 트리 실측)
@@ -100,10 +100,15 @@ def _model_counts(agents):
     return dict(models), dict(efforts)
 
 
+def _answered(ag):
+    """모델이 답한 기록인가 — 합성 응답(`<synthetic>`)만 있거나 응답이 없으면 도구 호출 0 · 토큰 0 을 잰 것이 아니다."""
+    return any(m != "<synthetic>" for m, _ in ag.get("msg_models") or [])
+
+
 def direct_records(tp, subs):
     """직접 호출마다 (호출 {type, agent_id, ok}, 기록 | None, 시작했는가). 결과에 에이전트 id 가 없으면 기록 옆 meta 의 호출 id(toolUseId)로 찾는다.
     ⛔ 시작하지 않은 호출은 띄우기 전에 거부됐다고 오류 글이 말하고 그 호출의 기록도 없는 것뿐이다 — 결과가 없거나 다른 오류로 끝난 호출은 돌았을 수 있다.
-    ⛔ 응답이 하나도 없는 기록은 읽지 못한 것이다 — 도구 호출 0 · 토큰 0 을 잰 것이 아니다."""
+    ⛔ 모델이 답하지 않은 기록은 읽지 못한 것이다(_answered)."""
     by_call = {}
     for p in (x for s in subs for x in pathlib.Path(s).glob("agent-*.meta.json")):
         try:
@@ -120,17 +125,44 @@ def direct_records(tp, subs):
             rec = wfm.read_agent(next((p for s in subs for p in [os.path.join(s, name)] if os.path.isfile(p)), name))
         except OSError:
             rec = None
-        if rec and (rec["bad_lines"] or rec["format_problems"] or not rec["msg_models"]):
+        if rec and (rec["bad_lines"] or rec["format_problems"] or not _answered(rec)):
             rec = None
         out.append(({"type": c["type"], "agent_id": aid, "ok": c["ok"]}, rec, bool(aid) or not c["refused"]))
     return out
 
 
 def review_launches(tp, dirs):
-    """이 run 의 세션이 부른 독립 리뷰 런처(`independent-review`)의 성공한 감사 수. 감사는 부른 세션의 id(callerSession)를 적는다.
-    ⛔ 경로나 시각이 가까운 것은 근거가 아니다 — 같은 때 돈 다른 실행의 감사로 이 run 의 눈을 채우지 않는다. id 가 없는 옛 런처의 감사는 세지 않는다."""
-    audits = {os.path.realpath(x) for d in dirs or [] for x in pathlib.Path(d).rglob("*.audit.json")}
-    return sum(1 for x in audits if _launcher_ok(x) for au in [read_json(x)] if au.get("mode") == "review" and au.get("callerSession") in tp["session_ids"])
+    """이 run 의 세션이 run 동안 부른 독립 리뷰 런처(`independent-review`)의 성공한 호출 수 — 호출 줄이 적은 세션 · 종류 · 끝 시각으로 가린다.
+    ⛔ 경로가 가까운 것은 근거가 아니다 — 다른 실행의 호출로 이 run 의 눈을 채우지 않는다. 호출 줄이 없는 옛 런처의 감사와 피어 리뷰 종류(`peer-independent-review`)는 세지 않는다."""
+    lo, hi = (t.timestamp() if t else None for t in (tp["start"], tp["end"]))
+    return sum(1 for r in launcher_records(dirs) if r["ok"] and r["kind"] == "independent-review" and r["session"] in tp["session_ids"]
+               and (lo is None or r["at"] >= lo) and (hi is None or r["at"] <= hi + 1))
+
+
+def launcher_records(dirs):
+    """런처 호출마다 한 건 {path, kind, session, begin, at, ok, banner} — 원천은 `<stem>.calls.jsonl` 의 줄이다. 그 줄을 쓰지 않던 런처의 감사는 파일 하나가 한 건이고
+    종류 · 세션은 모른다(None) · 시각은 감사를 마지막에 쓴 때다. 읽지 못한 줄은 넣지 않는다 — 그 호출은 짝이 없어 미측정으로 남는다."""
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)   # noqa: E731
+    out, seen = [], set()
+    for f in sorted({os.path.realpath(x) for d in dirs or [] for pat in ("*.calls.jsonl", "*.audit.json") for x in pathlib.Path(d).rglob(pat)}):
+        if f.endswith(".audit.json"):
+            stem = f[:-len(".audit.json")]
+            if not os.path.isfile(stem + ".calls.jsonl"):
+                at = os.stat(f).st_mtime
+                out.append({"path": f, "kind": None, "session": None, "begin": at, "at": at, "ok": _launcher_ok(f), "banner": parse_gpt_log(stem + ".json.stream.log")})
+            continue
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and isinstance(r.get("call"), str) and r["call"] not in seen and num(r.get("begin")) and num(r.get("at")):
+                    seen.add(r["call"])
+                    who = r.get("callerSession")
+                    out.append({"path": f, "kind": r.get("kind"), "session": who if isinstance(who, str) else None, "begin": r["begin"], "at": r["at"],
+                                "ok": _exit_ok(r.get("exit")), "banner": parse_banner(str(r.get("banner") or ""))})
+    return out
 
 
 def direct_summary(workflow, tp, subs, recorded=None, launched=0):
@@ -209,7 +241,7 @@ def wf_summary(folder):
         "mcp_external": [c for a in w["agents"] for c in a.get("mcp_external") or []],
         "mcp_unmeasured": not w["agents"] or any(x.startswith("agent-") for x in w["errors"])   # journal 없음 등은 워커 로그 문제가 아니다
         # 호출 줄이 빠진 결과 — 어느 도구인지 모른다(S14 2차 ISSUE-004) · 응답이 하나도 없는 로그 — 호출 0 을 잰 것이 아니다
-        or any(a.get("orphan_results", 1) or not a.get("msg_models") for a in w["agents"]),
+        or any(a.get("orphan_results", 1) or not _answered(a) for a in w["agents"]),
     }
 
 
@@ -377,12 +409,17 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def parse_gpt_log(path):
-    """GPT 스트림 로그 배너 → model·reasoning effort·CLI 버전·session id. 둘째 구분선 전까지만 본다."""
+    """GPT 스트림 로그 → 배너(parse_banner) · 읽지 못하면 None."""
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = ANSI_RE.sub("", fh.read()).splitlines()
+            return parse_banner(fh.read())
     except (OSError, TypeError):
         return None
+
+
+def parse_banner(text):
+    """CLI 배너 글 → model·reasoning effort·CLI 버전·session id. 둘째 구분선 전까지만 본다."""
+    lines = ANSI_RE.sub("", text).splitlines()
     info = {"model": None, "effort": None, "version": None, "session": None}
     seps = 0
     for line in lines[:60]:
@@ -559,30 +596,29 @@ def sleep_count(path, start, end):
     return dict(out, count=n)
 
 
-def launcher_audits(dirs, lo, hi):
-    """런처(gpt_independent.sh) 감사 파일 → (배너 목록, 배너 있는 수, 그중 감사 exit 0 수, 실패 감사 경로, 창 안 감사 파일 수).
+def launcher_audits(dirs, lo, hi, sessions=None):
+    """런처(gpt_independent.sh) 호출 기록 → (배너 목록, 배너 있는 수, 그중 exit 0 수, 실패한 호출의 기록 경로, 창 안 호출의 시작 시각). 다른 세션의 호출은 뺀다.
     ⛔ 실패는 배너와 무관하게 센다 — 시작 직후 exit 10~17 로 끝난 런처는 스트림 로그(배너)가 없어 배너 기준으로 세면 빠진다(F-356 SFH-5)."""
-    banners, launched, ok_n, failed, seen = [], 0, 0, [], 0
-    for d in dirs or []:
-        for au in sorted(pathlib.Path(d).rglob("*.audit.json")):
-            mt = au.stat().st_mtime
-            if (lo is None or mt >= lo) and (hi is None or mt <= hi):
-                seen += 1
-                ok = _launcher_ok(au)
-                if not ok:
-                    failed.append(str(au))
-                b = parse_gpt_log(str(au)[:-len(".audit.json")] + ".json.stream.log")
-                if b and b["model"] and b["effort"]:
-                    banners.append(dict(b, explicit=True, launcher=True))
-                    launched += 1
-                    ok_n += ok
-    return banners, launched, ok_n, failed, seen
+    rows = [r for r in launcher_records(dirs) if (lo is None or r["at"] >= lo) and (hi is None or r["at"] <= hi)
+            and (sessions is None or r["session"] is None or r["session"] in sessions)]
+    read = [r for r in rows if r["banner"]]
+    return ([dict(r["banner"], explicit=True, launcher=True) for r in read], len(read), sum(r["ok"] for r in read),
+            [r["path"] for r in rows if not r["ok"]], [r["begin"] for r in rows])
 
 
-def launcher_unmeasured(calls, seen):
-    """transcript 의 런처 호출 ↔ 감사 파일 대조 → 미측정 호출 수 = max(완료 알림이 없는 호출, 감사 파일보다 많은 호출).
-    한 호출을 두 번 세지 않는다(끝나지 않은 호출은 감사도 없다). ⛔ 감사가 없는 런처를 '실행 0 · 실패 0' 으로 읽지 않는다."""
-    return max(sum(1 for x in calls if not x.get("completed")), len(calls) - seen, 0)
+def launcher_unmeasured(calls, begins):
+    """대화 기록의 런처 호출 ↔ 호출 기록 → 미측정 호출 수 = 완료를 모르는 호출 + 자기 구간(호출 ~ 완료)에 시작한 기록이 없는 호출. 기록 하나는 한 번만 짝짓는다 —
+    그래서 한 호출의 남는 기록이 다른 호출의 빠진 기록을 메우지 않는다. ⛔ 기록이 없는 런처를 '실행 0 · 실패 0' 으로 읽지 않는다."""
+    at = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()   # noqa: E731
+    known = [x for x in calls if x.get("completed") and x.get("launch") and x.get("done")]
+    left, lost = sorted(begins), len(calls) - len(known)
+    for x in sorted(known, key=lambda x: at(x["done"])):
+        hit = next((b for b in left if at(x["launch"]) - 1 <= b <= at(x["done"]) + 1), None)   # 시작은 초 단위로 적는다
+        if hit is None:
+            lost += 1
+        else:
+            left.remove(hit)
+    return lost
 
 
 # ── 보관 증거 (F-423) ──────────────────────────────────────────────────
@@ -961,9 +997,9 @@ def build_row(a, dry=False) -> dict:
             continue
         used.add(cand[0][0])
         banners.append(dict(cand[0][2], explicit=g.get("explicit_effort", False)))
-    # ② 런처(gpt_independent.sh) — 격리 폴더에서 돌아 arm 홈에 rollout 이 없다. 감사 옆 스트림 로그 배너로 model · effort 를 본다.
+    # ② 런처(gpt_independent.sh) — 격리 폴더에서 돌아 arm 홈에 rollout 이 없다. 호출 줄의 배너로 model · effort 를 본다.
     #    effort 는 런처가 정한다(명시) — F-333 의 환경 기본값 비교에 넣지 않는다
-    lb, launched, launched_ok, launcher_failed, audits_seen = launcher_audits(a.gpt_log_dir, lo, hi)
+    lb, launched, launched_ok, launcher_failed, launcher_begins = launcher_audits(a.gpt_log_dir, lo, hi, tp["session_ids"])
     banners += lb
     # ③ arm 별 GPT 홈 rollout 과 대조 — 명령과 연결되지 않은 세션(nohup 으로 떼어 띄운 호출)은 model · 버전만 비교에 넣고 수를 남긴다
     run_dir = os.path.dirname(os.path.realpath(a.input_json)) if a.input_json else None
@@ -1018,7 +1054,7 @@ def build_row(a, dry=False) -> dict:
                 "versions": sorted({b["version"] for b in banners if b["version"]} | {x["version"] for x in invisible if x["version"]}),
                 "logs": sorted(set(gpt_logs)), "launcher": launched, "launcher_ok": launched_ok,
                 "launcher_failed": len(launcher_failed),
-                "launcher_unmeasured": launcher_unmeasured(tp.get("launcher") or [], audits_seen),
+                "launcher_unmeasured": launcher_unmeasured(tp.get("launcher") or [], launcher_begins),
                 "real_home_skill_refs": sum(1 for g in tp["gpt"] if g.get("real_home_skill")),
                 "sessions": None if sessions is None else len(sessions), "invisible": len(invisible)},
         "state": state_info(a.state_pristine, a.state_start, a.state_end, root),

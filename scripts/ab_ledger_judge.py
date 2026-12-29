@@ -388,7 +388,7 @@ def row_invalid(row, score, opts):
     if (g.get("launcher_failed") or 0) > 0:
         why.append(f"AC-5 GPT 런처 실패 {g['launcher_failed']}건(감사 exit ≠ 0) — 실패가 섞인 run 은 대표값이 아니다")
     if (g.get("launcher_unmeasured") or 0) > 0:
-        why.append(f"AC-5 GPT 런처 미측정 {g['launcher_unmeasured']}건 — 완료 알림 또는 감사 파일이 없다(실행 0 으로 읽지 않는다)")
+        why.append(f"AC-5 GPT 런처 미측정 {g['launcher_unmeasured']}건 — 완료 알림 또는 호출 기록이 없다(실행 0 으로 읽지 않는다)")
     cur_i = opts.get("instrument") or instrument_sha()
     if not str(row.get("instrument_sha") or "").strip():
         why.append("계측기 지문 없음 — 어느 계측기로 잰 행인지 증명하지 못한다(지문 비교 전에 뺀다)")
