@@ -112,7 +112,6 @@ ALLOW_AGENTS = {"pr-review-toolkit:silent-failure-hunter", "pr-review-toolkit:ty
 # 스킬이 Lead 에게 Agent 도구로 직접 띄우라고 적은 읽기 전용 fz 에이전트(정의의 tools: 에 쓰기 도구가 없다) —
 #   modules/native-agents.md 「Lead 가 직접 띄우는 fz 에이전트」 표와 같아야 한다(`--check-allowlist` 가 대조한다)
 LEAD_DIRECT_AGENTS = {"fz:review-correctness", "fz:arch-lens", "fz:plan-structure"}
-LEAD_TABLE_HEADER = "Lead 가 띄우는 때"
 PHASE4_HEADER = "Phase 4"
 NOT_APPROVAL = re.compile(r"커스텀|취소|거절|중단|cancel|reject|abort", re.I)
 # F-565 — F-ID 는 그 자체로 교훈 기록이다. fz 이름(fz-findings 포함)만 든 본문은 교훈 단서어가 함께 있어야 교훈이다 — 스킬 이름 ·
@@ -2357,22 +2356,8 @@ def run(stdin_text: str, env) -> tuple:
 
 
 # ── 보조 모드 ──────────────────────────────────────────────────────
-def allowlist_from(md: str, header: str = "스폰 방식") -> list:
-    """헤더 줄에 header 가 든 첫 표의 **굵은** 이름만 — 채택 표('스폰 방식') · Lead 직접 표(LEAD_TABLE_HEADER). 같은 문서의 불채택 표는 읽지 않는다."""
-    names, inside = [], False
-    for line in md.splitlines():
-        if not inside:
-            inside = line.startswith("|") and header in line
-            continue
-        if not line.startswith("|"):
-            break
-        m = re.match(r"^\|\s*\*\*([^*|]+)\*\*\s*\|", line)
-        if m:
-            names.append(m.group(1).strip())
-    return names
-
-
 def check_allowlist(path: str) -> int:
+    from agent_tables import LEAD_TABLE_HEADER, allowlist_from   # 저장소에서만 부르는 보조 모드 — 훅 경로는 싣지 않는다
     try:
         md = pathlib.Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:

@@ -275,4 +275,4 @@ Workflow(멀티에이전트 오케스트레이션)를 호출하는 스킬이면 
 
 - [ ] frontmatter `allowed-tools`에 `Workflow` 추가 (누락 시 호출마다 권한 질문 · `-p` 실행 · `dontAsk` 모드에서는 거부)
 - [ ] 표준 3종 (OVERRIDE 블록 / args 방어 파싱+fail-fast / agentType `fz:`)
-- [ ] 반환 `{mode, metrics{...}}` 계약 + 검증 oracle (`node scripts/check_wf_syntax.js --root` — 문법 · meta · agentType 의 이름 규칙과 에이전트 파일 실재 + 실 invoke ≥1)
+- [ ] 반환 `{mode, metrics{...}}` 계약 + 검증 oracle (`node scripts/check_wf_syntax.js --root` — 문법 · meta · agentType 의 이름 규칙과 에이전트 파일 실재 + 실 invoke ≥1 — `guides/skill-authoring.md` § 12)

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # lint:no-root-anchor — 루트를 `--root` 로 받는다(기본값은 이 파일 기준 부모 상수).
-"""워크플로 `OVERRIDE` 상수 · Lead 직접 스폰 fz 에이전트 정의 · 워크플로 호출 계약의 OVERRIDE 표준에 advisor 금지 문구가 들어 있는지 검사한다 (A-ADV).
+"""워크플로 `OVERRIDE` 상수 · Lead 직접 스폰 fz 에이전트 정의 · 워크플로 스크립트 표준의 OVERRIDE 원문에 advisor 금지 문구가 들어 있는지 검사한다 (A-ADV).
 
 ⛔ 왜 필요한가: 워커(서브에이전트)는 세션 `advisorModel` 을 **상속**하고, 끄는 네이티브 수단이
    없다 — 공식: *"Subagents inherit the configured advisor and apply the same pairing check
    against their own model"* (code.claude.com/docs/en/advisor, 2026-09-22 대조). 억제 수단은
-   각 워크플로 프롬프트의 문구뿐인데, `modules/workflow-contract.md` 표준에 문구가 없던 동안
+   각 워크플로 프롬프트의 문구뿐인데, 표준 원문에 문구가 없던 동안
    워크플로 8개 중 4개가 누락했다(2026-09-25 실측). 표준을 고쳐도 새 워크플로가 다시 빠뜨릴
    수 있으므로 **재발을 막는 것은 절차가 아니라 검사**다.
 
@@ -24,30 +24,29 @@
 
   Lead 직접 스폰 fz 에이전트 — 기대 집합은 modules/native-agents.md 의 Lead 직접 스폰 표다
     (= guard.py LEAD_DIRECT_AGENTS · 둘의 일치는 `guard.py --check-allowlist` 가 잰다 — 여기에 이름 목록을 두지 않는다).
-    표는 guard.py 의 `allowlist_from` · `LEAD_TABLE_HEADER` 로 읽는다 — 판독기를 옮겨 적지 않는다(이 파일 트리의 guard 를
-    싣는다 · 싣지 못하면 측정 실패).
+    표는 agent_tables.py 로 읽는다 — fz-guard 와 같은 판독기다(가드에는 바이트가 같은 사본이 있다).
     표에 있는 이름마다 agents/<이름>.md 가 있어야 하고 본문(frontmatter 밖)에 문구가 있어야 한다 — 머리 경계 · description 은
     공용 판독기(fz_readers)로 읽는다.
     description 의 내부 워커 표지(`fz 워크플로 내부 워커(`)는 표와 맞는지 보는 보조 정보(NOTE)다 — 표에 있는 파일에 표지를
     붙여도 면제되지 않는다. 표에 없는 내부 워커에는 요구하지 않는다(E01 — 워크플로가 띄우므로 위의 OVERRIDE 검사가 덮는다).
-  호출 계약의 OVERRIDE 표준 — modules/workflow-contract.md 의 `**OVERRIDE 블록**` 줄 따옴표 안에 문구가
-    있어야 한다(즉석 wave 원본). 파일이나 그 줄이 없어도 위반이다.
+  워크플로 스크립트 표준 — guides/skill-authoring.md § 12 `표준 패턴` 절의 `**OVERRIDE 블록**` 줄 따옴표 안에 문구가
+    있어야 한다(즉석 wave 원본). 파일 · 절 · 줄이 없거나 둘이면 위반이다.
 
-exit: 0=충족 · 1=위반 · 2=측정 실패(⛔ 통과 아님 — 워크플로 0개 · Lead 직접 표 0명 · 에이전트 정의 0개 · 판독기 적재 실패 ·
+exit: 0=충족 · 1=위반 · 2=측정 실패(⛔ 통과 아님 — 워크플로 0개 · Lead 직접 표 0명 · 에이전트 정의 0개 ·
       읽기 실패는 "위반 0건" 이 아니다 · 측정 실패와 위반이 겹치면 2 가 먼저다)
 마지막 줄: `advisor-ban: N/N workflows · A/A direct agents` — health-check 가 `^advisor-ban` 마지막 줄을 읽는다(측정 실패면
-  찍지 않는다). 호출 계약 몫의 칸은 없다 — 그것만 어기면 이 줄은 다 찬 셈으로 찍히고 앞의 VIOLATION 줄 · exit 1 이 드러낸다.
+  찍지 않는다). 스크립트 표준 몫의 칸은 없다 — 그것만 어기면 이 줄은 다 찬 셈으로 찍히고 앞의 VIOLATION 줄 · exit 1 이 드러낸다.
 """
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import pathlib
 import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 형제 모듈 — importlib 로 이 파일만 실어도(worker-prompt-guards) 찾는다
 import md_section  # noqa: E402
+from agent_tables import LEAD_TABLE_HEADER, allowlist_from  # noqa: E402 — Lead 직접 표 판독기(fz-guard 와 같은 파일)
 import fz_readers  # noqa: E402 — 형제 모듈(에이전트 머리 경계 · description 접기 공용 판독기)
 
 OK, VIOLATION, UNRUN = 0, 1, 2
@@ -91,27 +90,8 @@ def check(root: pathlib.Path) -> tuple[int, list[str], int]:
     return (VIOLATION if bad else OK), bad, len(files)
 
 
-GUARD_PATH = DEFAULT_ROOT / "mods" / "fz-guard" / "hooks" / "guard.py"   # Lead 직접 표 판독기 — `--root` 가 아니라 이 파일의 트리에서 싣는다(사본 트리에는 mods/ 가 없다)
 INTERNAL_MARK = "fz 워크플로 내부 워커("   # 내부 워커 표지 — tests/fixtures/docs/worker-prompt-guards/run.sh 의 같은 이름 상수와 같은 값
-CONTRACT_DOC = "modules/workflow-contract.md"
-_GUARD: dict = {}
-
-
-def guard_reader(path: pathlib.Path = GUARD_PATH):
-    """guard.py 의 (allowlist_from, LEAD_TABLE_HEADER) — Lead 직접 표를 guard 와 **같은 판독기**로 읽는다. 싣지 못하면 None.
-
-    판독기를 옮겨 적으면 guard 쪽 이름 정규식만 넓어졌을 때 이 검사가 이름 일부를 놓친다 — 0명이 아니므로 측정 실패도 나지 않고
-    대상만 조용히 줄어든다(`guard.py --check-allowlist` 는 guard 쪽 판독기만 잰다).
-    """
-    if path not in _GUARD:
-        try:
-            spec = importlib.util.spec_from_file_location("fz_guard_allowlist", str(path))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _GUARD[path] = (mod.allowlist_from, mod.LEAD_TABLE_HEADER)
-        except Exception:  # noqa: BLE001 — 훅 모듈 적재 실패(부재 · 구문 · 이름 바뀜)는 판정 불가다 — check_agents 가 UNRUN 으로 낸다
-            _GUARD[path] = None
-    return _GUARD[path]
+STANDARD_DOC = "guides/skill-authoring.md"
 
 
 def agent_description(text: str) -> str:
@@ -120,23 +100,19 @@ def agent_description(text: str) -> str:
     return got[0].get("description", "") if got else ""
 
 
-def check_agents(root: pathlib.Path, guard: pathlib.Path = GUARD_PATH) -> tuple[int, list[str], int, list[str]]:
+def check_agents(root: pathlib.Path) -> tuple[int, list[str], int, list[str]]:
     """Lead 직접 스폰 fz 에이전트 정의의 **본문**에 금지 문구가 있는가 — (코드, 위반 · 측정 실패 사유, 대상 수, NOTE).
 
     기대 집합은 modules/native-agents.md 의 Lead 직접 표다 — 여기에 이름 목록을 두지 않는다. 머리 경계는 공용 판독기(fz_readers)다.
     """
-    reader = guard_reader(guard)
-    if reader is None:
-        return UNRUN, [f"Lead 직접 표 판독기를 싣지 못했다 — {guard} (allowlist_from · LEAD_TABLE_HEADER)"], 0, []
-    allowlist_from, header = reader
     table = root / "modules" / "native-agents.md"
     try:
         md = table.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
         return UNRUN, [f"Lead 직접 표를 읽지 못했다 — {table} ({e})"], 0, []
-    names = list(dict.fromkeys(n.removeprefix("fz:") for n in allowlist_from(md, header)))
+    names = list(dict.fromkeys(n.removeprefix("fz:") for n in allowlist_from(md, LEAD_TABLE_HEADER)))
     if not names:
-        return UNRUN, [f"Lead 직접 표 0명 — {table} ('{header}' 머리 표)"], 0, []
+        return UNRUN, [f"Lead 직접 표 0명 — {table} ('{LEAD_TABLE_HEADER}' 머리 표)"], 0, []
     inventory = sorted((root / "agents").glob("*.md"))
     if not inventory:   # 표에 있는 파일 부재(위반)와 겹쳐도 측정 실패가 먼저다
         return UNRUN, [f"에이전트 정의 0개 — {root / 'agents'} (경로 확인)"], len(names), []
@@ -166,32 +142,36 @@ def check_agents(root: pathlib.Path, guard: pathlib.Path = GUARD_PATH) -> tuple[
     return (VIOLATION if bad else OK), bad, len(names), notes
 
 
+STANDARD_HEAD = re.compile(r"^#{2,4}[ \t]+표준 패턴(?:[ \t]+\d+종)?(?:[ \t]+\(.*\))?[ \t]*$", re.M)   # `표준 패턴 3종 예시` 처럼 다른 말이 붙은 제목은 정본이 아니다
+OVERRIDE_ROW = re.compile(r"[ \t]*\d+[.)][ \t]+\*\*OVERRIDE 블록\*\*")
+
+
 def check_contract(root: pathlib.Path) -> tuple[int, list[str]]:
-    """워크플로 호출 계약(modules/workflow-contract.md)의 OVERRIDE 표준(즉석 wave 원본)에 금지 문구가 있는가 — 파일이 없어도 위반이다."""
-    f = root / CONTRACT_DOC
+    """워크플로 스크립트 표준(guides/skill-authoring.md § 12)의 OVERRIDE 원문(즉석 wave 원본)에 금지 문구가 있는가 — 파일이 없어도 위반이다."""
+    f = root / STANDARD_DOC
     if not f.is_file():
-        return VIOLATION, [f"{CONTRACT_DOC}: 파일 없음(OVERRIDE 표준)"]
+        return VIOLATION, [f"{STANDARD_DOC}: 파일 없음(OVERRIDE 표준)"]
     try:
-        text = f.read_text(encoding="utf-8")
+        text = fz_readers.outside_fences(f.read_text(encoding="utf-8"))   # 울타리 안의 같은 말은 원문이 아니다
     except (OSError, UnicodeDecodeError) as e:
-        return UNRUN, [f"{CONTRACT_DOC} 를 읽지 못했다 — {e}"]
-    text, head = fz_readers.outside_fences(text), re.compile(r"^## 표준 패턴(?: \d+종\b.*)?[ \t]*$", re.M)   # `## 표준 패턴 예시` 절이나 울타리 안의 같은 말은 원문이 아니다
-    rows = [x for x in (md_section.section(text, head) or "").splitlines() if re.match(r"\d+\. \*\*OVERRIDE 블록\*\*", x)]
-    if len(head.findall(text)) != 1 or len(rows) != 1 or rows[0].count('"') < 2:   # 둘이면 어느 쪽을 복사할지 모른다
-        return VIOLATION, [f"{CONTRACT_DOC}: `## 표준 패턴` 절이 {len(head.findall(text))}개 · 그 안의 OVERRIDE 블록 줄(따옴표 안 원문)이 {len(rows)}개다(하나씩이어야 한다)"]
+        return UNRUN, [f"{STANDARD_DOC} 를 읽지 못했다 — {e}"]
+    heads = STANDARD_HEAD.findall(text)
+    rows = [x for x in (md_section.section(text, STANDARD_HEAD) or "").splitlines() if OVERRIDE_ROW.match(x)]
+    if len(heads) != 1 or len(rows) != 1 or rows[0].count('"') < 2:   # 둘이면 어느 쪽을 복사할지 모른다
+        return VIOLATION, [f"{STANDARD_DOC}: `표준 패턴` 절이 {len(heads)}개 · 그 안의 OVERRIDE 블록 줄(따옴표 안 원문)이 {len(rows)}개다(하나씩이어야 한다)"]
     body = rows[0].split('"')[1]   # 복사해 쓰는 원문 — 설명 · 예시에만 있으면 즉석 워커가 받지 못한다
     if PHRASE not in body:
-        return VIOLATION, [f"{CONTRACT_DOC}: OVERRIDE 표준 원문에 금지 문구 없음"]
+        return VIOLATION, [f"{STANDARD_DOC}: OVERRIDE 표준 원문에 금지 문구 없음"]
     return OK, []
 
 
-def run(root: pathlib.Path, guard: pathlib.Path = GUARD_PATH) -> tuple[int, list[str]]:
-    """세 검사(워크플로 OVERRIDE · Lead 직접 에이전트 · 호출 계약)를 합친 판정과 인쇄 줄.
+def run(root: pathlib.Path) -> tuple[int, list[str]]:
+    """세 검사(워크플로 OVERRIDE · Lead 직접 에이전트 · 스크립트 표준)를 합친 판정과 인쇄 줄.
 
     측정 실패가 하나라도 있으면 UNRUN 이 먼저고 요약 줄을 찍지 않는다(health-check 는 `^advisor-ban` 마지막 줄을 읽는다).
     """
     wf_code, wf_bad, n = check(root)
-    ag_code, ag_bad, m, notes = check_agents(root, guard)
+    ag_code, ag_bad, m, notes = check_agents(root)
     gd_code, gd_bad = check_contract(root)
     parts = ((wf_code, wf_bad), (ag_code, ag_bad), (gd_code, gd_bad))
     lines = [f"NOTE {x}" for x in notes]
@@ -257,8 +237,8 @@ def self_test() -> int:
     # ⑥ ⛔ 워크플로 0개 → **측정 실패**. 위반 0건으로 인쇄하지 않는다
     case("no-workflows", None, UNRUN, "워크플로 0개")
 
-    # ── Lead 직접 스폰 에이전트 · 호출 계약(F-1188) — run() 이 세 검사를 합친다 ──
-    def case_run(name, files, want, has=None, guard=None):
+    # ── Lead 직접 스폰 에이전트 · 스크립트 표준(F-1188) — run() 이 세 검사를 합친다 ──
+    def case_run(name, files, want, has=None):
         nonlocal passed
         d = pathlib.Path(tempfile.mkdtemp(prefix="fz-adv-"))
         try:
@@ -269,7 +249,7 @@ def self_test() -> int:
                     p.write_bytes(body)
                 else:
                     p.write_text(body, encoding="utf-8")
-            got, lines = run(d, d / guard if guard else GUARD_PATH)
+            got, lines = run(d)
             if got != want:
                 fails.append(f"{name}: want {want} got {got} — {lines}")
             elif has is not None and has not in "\n".join(lines):
@@ -288,12 +268,12 @@ def self_test() -> int:
         return f"---\nname: x\ndescription: >-\n  {desc}\nmodel: sonnet\n---\n\n{body}\n"
 
     def contract(front, said):
-        return f"# 계약\n\n{front}\n\n## 표준 패턴\n\n1. **OVERRIDE 블록**: \"원문 {said}\" [근거]\n\n## 배치\n\n본문\n"
+        return f"# 가이드\n\n{front}\n\n### 표준 패턴\n\n1. **OVERRIDE 블록**: \"원문 {said}\" [근거]\n\n## 배치\n\n본문\n"
 
     base = {
         "workflows/a.js": inside,
         "modules/native-agents.md": table,
-        "modules/workflow-contract.md": contract("본문", ban_line),
+        "guides/skill-authoring.md": contract("본문", ban_line),
         "agents/direct-a.md": agent("Lead 가 직접 부른다.", ban_line),
         "agents/inner-b.md": agent("fz 워크플로 내부 워커(wf) — 직접 쓰지 않는다.", "## Role"),
     }
@@ -318,32 +298,33 @@ def self_test() -> int:
     case_run("mark-on-direct-no-phrase", {**base, "agents/direct-a.md": agent(marked, "## Role")}, VIOLATION, "본문(frontmatter 밖)")
     # ⑭ ⛔ 에이전트 정의 0개 → 측정 실패 — 표에 있는 파일 부재(위반)와 겹쳐도 2 가 먼저
     case_run("no-agents", without("agents/direct-a.md", "agents/inner-b.md"), UNRUN, "에이전트 정의 0개")
-    # ⑮ ⛔ Lead 직접 표 0명 · 표 문서 부재 · 판독기(guard.py) 적재 실패 → 측정 실패
+    # ⑮ ⛔ Lead 직접 표 0명 · 표 문서 부재 → 측정 실패
     case_run("empty-lead-table", {**base, "modules/native-agents.md": table.split("## fz 에이전트")[0]}, UNRUN, "Lead 직접 표 0명")
     case_run("no-lead-table-doc", without("modules/native-agents.md"), UNRUN, "Lead 직접 표를 읽지 못했다")
-    case_run("guard-unloadable", {**base, "mods/guard.py": "LEAD_TABLE_HEADER = 'Lead 가 띄우는 때'\n"}, UNRUN, "판독기", guard="mods/guard.py")
     # ⑯ ⛔ 읽기 실패(디코딩)는 위반이 아니라 측정 실패 — 표 밖 정의 · 계약 문서도 같다
     case_run("agent-undecodable", {**base, "agents/inner-b.md": b"\xff\xfe"}, UNRUN, "에이전트 정의를 읽지 못했다")
-    case_run("contract-undecodable", {**base, "modules/workflow-contract.md": b"\xff\xfe"}, UNRUN, "workflow-contract")
+    case_run("contract-undecodable", {**base, "guides/skill-authoring.md": b"\xff\xfe"}, UNRUN, "skill-authoring")
     # ⑰ ⛔ 원문에 문구 없음 · 앞 절에만 · 뒤 절에만 · 원문 밖 예시에만 · OVERRIDE 줄 없음 · 문서 부재 → 위반
-    case_run("contract-no-phrase", {**base, "modules/workflow-contract.md": contract("본문", "끝.")}, VIOLATION, "workflow-contract")
-    case_run("contract-moved-front", {**base, "modules/workflow-contract.md": contract(ban_line, "끝.")}, VIOLATION, "workflow-contract")
+    case_run("contract-no-phrase", {**base, "guides/skill-authoring.md": contract("본문", "끝.")}, VIOLATION, "skill-authoring")
+    case_run("contract-moved-front", {**base, "guides/skill-authoring.md": contract(ban_line, "끝.")}, VIOLATION, "skill-authoring")
     example = f'1. **OVERRIDE 블록**: "예시 {ban_line}"'
-    for k, front in (("contract-example-before", example), ("contract-example-fenced", f"## 표준 패턴 예\n\n```\n{example}\n```")):
-        case_run(k, {**base, "modules/workflow-contract.md": contract(front, "끝.")}, VIOLATION, "workflow-contract")
-    case_run("contract-lookalike-heading", {**base, "modules/workflow-contract.md": contract(f"## 표준 패턴 예시\n\n{example}", "끝.")}, VIOLATION, "원문에 금지 문구 없음")
+    for k, front in (("contract-example-before", example), ("contract-example-fenced", f"### 표준 패턴\n\n````\n```\n{example}\n```\n### 표준 패턴\n````")):
+        case_run(k, {**base, "guides/skill-authoring.md": contract(front, "끝.")}, VIOLATION, "skill-authoring")
+    case_run("contract-lookalike-heading", {**base, "guides/skill-authoring.md": contract(f"### 표준 패턴 3종 예시\n\n{example}", "끝.")}, VIOLATION, "원문에 금지 문구 없음")
     real = contract("본문", ban_line)
     row = next(x for x in real.splitlines() if "OVERRIDE" in x)
-    for k, doc in (("contract-lookalike-only", real.replace("## 표준 패턴", "## 표준 패턴 예시")), ("contract-two-sections", real + "\n## 표준 패턴 3종 (사본)\n\n본문\n"),
-                   ("contract-two-override-rows", real.replace(row, row + "\n" + row.replace(ban_line, "끝.")))):
-        case_run(k, {**base, "modules/workflow-contract.md": doc}, VIOLATION, "하나씩이어야 한다")
-    case_run("contract-counted-heading", {**base, "modules/workflow-contract.md": real.replace("## 표준 패턴", "## 표준 패턴 3종 (전 스크립트 의무)")}, OK)
+    for k, doc in (("contract-lookalike-only", real.replace("### 표준 패턴", "### 표준 패턴 3종 예시")), ("contract-two-sections", real + "\n## 표준 패턴 3종 (사본)\n\n본문\n"),
+                   ("contract-two-override-rows", real.replace(row, row + "\n" + row.replace(ban_line, "끝."))),
+                   ("contract-two-rows-paren", real.replace(row, row + "\n" + row.replace("1.", "2)", 1)))):
+        case_run(k, {**base, "guides/skill-authoring.md": doc}, VIOLATION, "하나씩이어야 한다")
+    case_run("contract-counted-heading", {**base, "guides/skill-authoring.md": real.replace("### 표준 패턴", "###\t표준 패턴 3종 (전 스크립트 의무 — 실측)")}, OK)
+    case_run("contract-paren-row", {**base, "guides/skill-authoring.md": real.replace("1. **OVERRIDE", "2) **OVERRIDE")}, OK)
     after = contract("본문", "끝.") + f"\n## 다음 절\n\n{ban_line}\n"
-    case_run("contract-after", {**base, "modules/workflow-contract.md": after}, VIOLATION, "workflow-contract")
+    case_run("contract-after", {**base, "guides/skill-authoring.md": after}, VIOLATION, "skill-authoring")
     outside = contract("본문", "끝.").replace("[근거]", f"[근거: {ban_line}]")   # 같은 줄이지만 따옴표 밖(설명 · 예시)
-    case_run("contract-phrase-outside-template", {**base, "modules/workflow-contract.md": outside}, VIOLATION, "workflow-contract")
-    case_run("contract-no-override-line", {**base, "modules/workflow-contract.md": f"# 계약\n\n{ban_line}\n"}, VIOLATION, "OVERRIDE 블록 줄(따옴표 안 원문)이 0개")
-    case_run("no-contract", without("modules/workflow-contract.md"), VIOLATION, "workflow-contract")
+    case_run("contract-phrase-outside-template", {**base, "guides/skill-authoring.md": outside}, VIOLATION, "skill-authoring")
+    case_run("contract-no-override-line", {**base, "guides/skill-authoring.md": f"# 계약\n\n{ban_line}\n"}, VIOLATION, "OVERRIDE 블록 줄(따옴표 안 원문)이 0개")
+    case_run("no-contract", without("guides/skill-authoring.md"), VIOLATION, "skill-authoring")
 
     for f in fails:
         print(f"  FAIL {f}")

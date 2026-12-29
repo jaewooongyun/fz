@@ -424,7 +424,7 @@ GOOD: "Check the relevant files before making changes"
 
 멀티에이전트 실행에서 고성능 추론을 보장하는 3축:
 
-> 아래 3원칙의 Workflow 대응은 `modules/workflow-contract.md` § 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성) 이 적는다.
+> 아래 3원칙의 Workflow 대응은 `guides/skill-authoring.md` §12 의 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성) 이 적는다.
 
 ### 측정 (Measurement)
 

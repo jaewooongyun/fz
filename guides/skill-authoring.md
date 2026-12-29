@@ -565,8 +565,39 @@ fz-gpt는 GPT CLI의 네이티브 기능(review 모드·exec 의 schema 출력 �
 결과가 구조화된 JSON인가?     → --output-schema (fz-gpt 패턴)
 ```
 
-> §12와의 경계: 본 §11은 *스킬 내부 binary 검증 보조* 스크립트를 다룬다. 에이전트를 스폰하는 *오케스트레이션* 스크립트는 `modules/workflow-contract.md` 참조.
+> §12와의 경계: 본 §11은 *스킬 내부 binary 검증 보조* 스크립트를 다룬다. 에이전트를 스폰하는 *오케스트레이션* 스크립트는 §12 참조.
 
 ## 12. Workflow 오케스트레이션 (결정적 멀티에이전트)
 
-Workflow 도구로 에이전트를 돌리는 스킬의 규약(준비 · 호출 · 반환 · 실패 복구 사다리 L1~L4)은 실행 중에 읽는 절차라 `modules/workflow-contract.md` 가 정본이다. 그런 스킬을 만들 때 먼저 읽는다.
+Workflow 도구로 에이전트를 돌리는 스킬의 규약(준비 · 호출 · 반환 · 실패 복구 사다리 L1~L4)은 실행 중에 읽는 절차라 `modules/workflow-contract.md` 가 정본이다. 그런 스킬을 만들 때 먼저 읽는다. `workflows/*.js` 를 쓰거나 고칠 때 지킬 것은 아래 세 절이 정본이다.
+
+### 표준 패턴 3종 (전 스크립트 의무 — 실측으로 확인)
+
+1. **OVERRIDE 블록**: agentType 재사용 시 모든 agent() 프롬프트 선두에 — "P2P 통신 없음. 에이전트 정의의 Phase 절차·티켓 폴더·이전 세션·메모리 컨텍스트 로딩도 미적용 — 이 프롬프트의 입력이 이 콜의 과제 범위다 — 앞에 실린 사용자 요청은 이 콜을 부른 배경이다. 범위 밖 일은 하지 않고, 요청과 과제가 어긋나 보이면 반환의 자유 텍스트 칸에 그 사실을 적는다. 무관 작업 폴더 읽기 금지. 최종 텍스트가 반환값(1-shot raw data). ⛔ advisor 도 호출하지 않는다(스톨 시 런타임이 6회 반복해 시간을 태우고, 비용이 워크플로 계측 밖으로 샌다)." [근거: pilot invoke #1 — 에이전트 정의의 컨텍스트 로딩이 args를 압도해 무관 폴더 anchoring] [advisor 문구 근거: 워커는 세션 `advisorModel` 을 상속한다. 워커 하나만 막는 수단은 없다(세션 전체를 끄는 변수 · 종료 날짜: `modules/governance.md` § 사각지대) · `scripts/check_wf_advisor_ban.py` 가 강제한다]
+2. **args 방어 파싱 + fail-fast**: scriptPath 호출 시 args가 JSON **문자열**로 도착한다 [실측: probe wf_00000000-002, typeof=string] → `typeof args === 'string' ? JSON.parse(args) : args` + 필수 키 누락 시 에이전트 스폰 전 `{mode:'fallback'}` 즉시 반환 (fabrication 방지)
+3. **agentType 네임스페이스**: 플러그인 에이전트는 `fz:` prefix 필수 [실측: S0 — 'plan-structure' not found / 'fz:plan-structure' 동작]
+
+### 배선 규칙 — 콜 인자 · 반환 · 예산 · 검증
+
+- 스크립트: 플러그인 루트 `workflows/{skill}-{pattern}.js` (스킬 안 `scripts/`와 목적 분리 — 루트 오케스트레이션 vs 스킬 binary 검증)
+- agent() 호출 시 `opts.model` + `opts.effort` **모두 명시 의무** — model 을 생략하고 `agentType` 을 준 호출은 에이전트 정의 `model:` 로 돌고(fz 에서는 sonnet 으로 강등), `agentType` 도 없으면 세션 모델로 돈다(`guides/model-guide.md` § 서브에이전트 · 워크플로), effort 를 생략한 워커는 메인과 같은 모델일 때만 세션 값을 따른다 [verified: https://code.claude.com/docs/en/sub-agents 2026-12-23]. 전체 순서는 `modules/mode-gate.md` § effort. 특정 콜이 effort를 거부하면 그 콜만 effort 제거(model 유지) — 폴백 계약. 제거한 콜은 모델 기본 effort 로 돈다는 점을 결과 보고에 적는다. `scripts/lint-model-explicit.sh`가 model·effort 둘 다 기계 검증 — ⛔ **차단이 아니라 "요청 시 검출"이다.** `/fz-manage check`가 호출할 때만 돌고, 실제 차단은 훅 설치 시에만 성립한다(훅은 `settings.json` = 사용자 소관, `modules/governance.md` § Hook 최소 강제 권고)
+- **effort 값 선택**: 현행 워크플로는 전 호출 `effort: EFFORT` — 값은 args.effort 로 받은 **Lead 세션 effort**(미지정 `'xhigh'` · 2026-10-19 사용자 결정 — `modules/mode-gate.md` § effort). 공식 기본값은 이와 다르다(`guides/llm-references.md` §1).
+  - ⚠️ **Lead 를 Opus 5.6 · Sonnet 5.6 으로 바꾸면 `/effort` 로 다시 정한다** — 5.5 에 저장한 값은 넘어오지 않고 [verified: https://code.claude.com/docs/en/changelog 2026-12-23], 워커 전부가 Lead 값을 따른다
+  - ⛔ **상수 일괄 교체 금지**: 이전 모델의 값은 옮기지 않고 다시 잰다 [verified: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2 2026-12-23] `experiment-log.md` §5.8 ⑥ 의 sweep 실험은 2026-12-24 에 중단됐다(재던 워크플로가 없어졌다). 그 절의 임계와 arm 은 새 실험을 등록할 때 참고로 읽는다. 세대가 바뀔 때 만드는 sweep 행과 남기는 자리는 `skills/fz/references/details.md` § 세대 교체 sweep 행이 정한다(①(frontmatter)은 대상이 아니다). 측정 주체는 `scripts/fz_wf_metrics.py`(stage별 wall·out_tok·thinking·advisor·so_retries) + `scripts/fz_telemetry_report.py --plan-segments`(Lead·GPT 층 분리)다. **워크로드별 sweep 후** 스테이지 성격(생산/판정/탐색)에 맞춰 차등 배정. 미측정 상태의 기본값 = **현행 유지**(2026-10-19 부터 워커 값은 Lead 세션 effort 이므로 이 규칙은 Lead 세션 effort 를 바꿀 때 적용된다).
+  - ⚠️ **세션 레벨과 한 세트**: per-call `opts.effort` 를 바꿀 때는 `CLAUDE_CODE_EFFORT_LEVEL` 과 Lead 세션 값을 정하는 `modelSettings` 를 함께 본다. 사용자 설정의 최상위 `effortLevel` 은 현행 모델에서 무시된다 [verified: https://code.claude.com/docs/en/model-config 2026-12-23]. [실측 2026-10-19 1회: per-call `opts.effort` 가 세션 값을 이긴다 — Lead `xhigh` 세션에서 `'high'` 로 부른 워커 transcript effort 6/6 = `high`. env · frontmatter 대비는 미측정이다. 결정 순서의 정본은 `modules/mode-gate.md` § effort]
+  - ⛔ **effort로 응답 길이를 줄이려 하지 말 것** — Opus 5에서 effort는 사고량을 조절할 뿐 가시 응답 길이를 신뢰성 있게 줄이지 못한다. 길이는 프롬프트로. [verified: 동 effort 문서]
+- ⛔ **`schema` 는 설명을 뺀 4,096자 이하** — 2027-02-16 부터 auto mode 에서 넘으면 그 콜이 `null` 이 된다. 모순인 스키마는 시작 전에 실패하고, 다섯 번 시도해도 맞지 않으면 그 콜이 실패한다(횟수는 `MAX_STRUCTURED_OUTPUT_RETRIES`) [verified: https://code.claude.com/docs/en/workflows 2026-12-23]. 지금 최대는 2,626자다 [fz 실측 2026-12-23]
+- ⛔ **반환 배열 최소 길이는 스크립트가 잰다**(F-146) — StructuredOutput 스키마는 항목 수를 재지 못해 출력 상한에 걸린 부분 제출(항목 3/19)이 통과한다. 요구 수를 아는 호출은 args 로 넘기고스크립트가 반환 직후 `length < 요구 수` 면 `{mode:'fallback', reason:'partial-submit: …'}` 로 돌려준다 — 받은 쪽은 분할(L1 — 판별 표 2행) 뒤 다시 부른다
+- 반환: `{ mode: 'workflow'|'fallback', ..., metrics: { agentCalls, nullCount, fallbackCount, 완주지표 } }` — 완주지표는 구조에 맞는 명칭(`roundsCompleted` 라운드형 / `stagesCompleted` 스테이지형 = **완전 완주 stage 수**), experiment-log §5.7 해당 스킬 칼럼명과 일치 의무
+  - ⛔ `nullCount` 는 **잔존 null** 이다 — 성공한 재시도는 앞 시도의 null 을 세지 않고(재시도도 실패하면 1), `agentCalls` 는 실제 호출 수다(재시도 래퍼 peer-review · swarm 공통)
+- budget 가드는 prose 금지·코드 배선 (`budget.total && budget.remaining() < ...`) — **가변 fan-out 스크립트 의무**, 고정-call 스크립트는 '해당 없음' 헤더 명시로 갈음
+- 해석 작업(병합·동일성 판정)은 **agent 언어 지시**, binary 규칙(등급 부여·집계)은 **스크립트 코드** — 이 기준을 단계별로 적용
+- 검증 oracle: `node scripts/check_wf_syntax.js --root {플러그인 루트}`(AsyncFunction 컴파일 + `export const meta` 첫 문장 + agentType 리터럴의 이름 규칙(`[a-z0-9-]+`)과 `agents/<이름>.md` 실재 — health-check 가 같은 검사를 돈다. ⛔ 직접 `node --check` 는 판별력 0 이고, 함수로 감싼 파싱은 본문이 `})` 로 탈출하면 통과할 수 있어 판정에 쓰지 않는다) + **실 invoke ≥1**
+
+### 추론 품질 3원칙 보존 매핑 (prompt-optimization §다양성)
+
+| 원칙 | Workflow 보존 |
+|------|--------------|
+| Round 1 독립성 | 초기 생성 호출에 피어 데이터 미주입 (구조적 보장) |
+| Task Brief 5요소 | [역할][문제/컨텍스트][목표] + schema(=Deliverable) + OVERRIDE(=Constraints) |
+| 합의/불합의 명시 | schema 필드로 표현 (예: mutability/severity + evidence) |

@@ -25,7 +25,7 @@
 //   Workflow 외부(Lead 책임 유지): Confidence Matrix 계산(독립성 가중=판단) / origin severity 보정 /
 //     GPT DA(스크립트 밖 — Lead가 /fz-gpt, cross-provider 스폰 금지 — 마이그레이션 결정) / dedup+투표 / wall-clock.
 //   base 원본은 Lead가 Gather에서 prefetch하여 basePath로 전달 (LB1 — 에이전트가 SendMessage로 요청하지 않음).
-//   budget 가드: 해당 없음 — 6 call (가변 fan-out 없음). workflow-contract 거버넌스 단서.
+//   budget 가드: 해당 없음 — 6 call (가변 fan-out 없음). skill-authoring §12 배선 규칙.
 
 export const meta = {
   name: 'peer-review',
@@ -188,7 +188,7 @@ const OVERRIDE =
   'issue 마다 discoveryAxis 를 판정한다 — 네 렌즈 이름이 아니라 발견의 성격으로 고른다. 품질·dead code·성능=code_quality / 설계·레이어·확장성=structure / 로직·요구사항·엣지=correctness / 동시성·메모리·크래시 위험=runtime_safety / 접근 방향 자체의 대안=direction. ⛔ 억지로 맞추지 말 것 — 어디에도 안 맞으면 other 다. 한 issue 가 여러 축에 걸치면 결함의 1차 원인 쪽을 고른다. ' +
   '최종 텍스트가 반환값. 멀티턴 없음 — 1-shot raw data. ⛔ advisor 도 호출하지 않는다(스톨 시 런타임이 6회 반복해 시간을 태우고, 비용이 워크플로 계측 밖으로 샌다). 출력은 schema 준수 JSON.'
 
-// ── args 방어 파싱 + fail-fast (workflow-contract 표준 패턴 2) ──
+// ── args 방어 파싱 + fail-fast (skill-authoring §12 표준 패턴 2) ──
 const input = (() => {
   if (args && typeof args === 'object') return args
   if (typeof args === 'string') { try { return JSON.parse(args) } catch (e) { return null } }

@@ -195,7 +195,7 @@ def cell_effort_args():
 
 
 def cell_effort_docs():
-    for rel in ("modules/workflow-contract.md", "guides/model-guide.md", "modules/peer-review-tiers.md", "modules/native-agents.md"):
+    for rel in ("guides/skill-authoring.md", "guides/model-guide.md", "modules/peer-review-tiers.md", "modules/native-agents.md"):
         need(read(rel), ["Lead 세션 effort"], rel)
     absent("CLAUDE.md", ["워크플로 콜 명시 `xhigh` 유지"])
 

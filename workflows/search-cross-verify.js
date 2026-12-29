@@ -11,10 +11,10 @@
 // [설계]
 //   Stage1 독립 병렬: search-symbolic(심볼) + search-pattern(텍스트) — Round 1 독립성 구조 보장.
 //   Stage2 교차: 각자 상대 결과를 받아 FP 판정/보완 (cross-verify Round 2 동형).
-//   Stage3 병합: plan-structure 렌즈 + fable (동일성 판정 = 해석 작업 — skill-authoring §11 · workflow-contract 분류). 3-Tier 수렴 merge 판단 지점.
+//   Stage3 병합: plan-structure 렌즈 + fable (동일성 판정 = 해석 작업 — skill-authoring §11 · §12). 3-Tier 수렴 merge 판단 지점.
 //   등급 부여: 스크립트 binary 규칙 — ★★★ 양쪽 발견 / ★★ 단독+교차확인 / ★ 단독+교차미확인
 //     병합자의 sources · crossVerified 는 주장이다 — 스크립트가 이 실행의 렌즈 · 교차 결손으로 걸러 등급을 매긴다(렌즈 결손 = 전 항목 ★ · 교차 결손 = 교차 확인 불인정).
-//   budget 가드: 해당 없음 — 고정 5-call(가변 fan-out 없음). workflow-contract 거버넌스 단서 참조.
+//   budget 가드: 해당 없음 — 고정 5-call(가변 fan-out 없음). skill-authoring §12 배선 규칙 참조.
 
 export const meta = {
   name: 'search-cross-verify',
@@ -88,7 +88,7 @@ const OVERRIDE =
   '보고하는 모든 주장은 이 세션의 도구 결과 또는 프롬프트가 제공한 입력 데이터를 근거로 지목할 수 있어야 한다. [verified:] 태그는 해당 출력/입력을 확인한 경우에만. 외부 모델 판정 인용 시 원문 그대로 + [외부: name] 태그 — 재포장·재수치화 금지. 실행 제안 금지: git 상태변경(commit/push 등)·raw GPT CLI 호출은 직접 명령으로 제안하지 말고 사용자/스킬 경유로만 안내한다. ' +
   '최종 텍스트가 반환값. 멀티턴 없음 — 1-shot raw data. ⛔ advisor 도 호출하지 않는다(스톨 시 런타임이 6회 반복해 시간을 태우고, 비용이 워크플로 계측 밖으로 샌다). 출력은 schema 준수 JSON.'
 
-// ── args 방어 파싱 (workflow-contract 표준 패턴 2 — scriptPath 호출 시 args는 JSON 문자열 도착) ──
+// ── args 방어 파싱 (skill-authoring §12 표준 패턴 2 — scriptPath 호출 시 args는 JSON 문자열 도착) ──
 const input = (() => {
   if (args && typeof args === 'object') return args
   if (typeof args === 'string') { try { return JSON.parse(args) } catch (e) { return null } }
@@ -111,7 +111,7 @@ function metrics(stagesCompleted) {
   return { agentCalls, nullCount: nullCalls, fallbackCount, stagesCompleted }
 }
 
-// fail-fast (workflow-contract 표준 패턴 2)
+// fail-fast (skill-authoring §12 표준 패턴 2)
 if (!input || !input.query || !input.codeContext) {
   log(`FATAL args invalid (typeof=${typeof args}) — query/codeContext 필수. fallback`)
   fallbackCount += 1
@@ -184,7 +184,7 @@ if (!merged) {
   return { mode: 'fallback', reason: 'merge null', metrics: metrics(doneStages) }
 }
 
-// 등급 부여 — 스크립트 binary 규칙(정본 · workflow-contract 분류)
+// 등급 부여 — 스크립트 binary 규칙(정본 · skill-authoring §12 분류)
 // ⛔ 병합자의 sources · crossVerified 는 주장이다 — 이 실행에서 실제로 일어난 일로 거른다:
 //    출처는 중복을 걷어 센다 · 렌즈 하나라도 null 이면 전 항목 ★(위 '등급 상한 ★' 로그) · 교차 확인은 교차 판정 둘이 다 있을 때만 인정한다.
 //    항목은 버리지 않는다(등급만 낮춘다). 콜이 전부 성공한 뒤 병합자가 지어낸 출처 · 교차 확인은 여기서 걸러지지 않는다 —

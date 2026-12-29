@@ -232,7 +232,7 @@ F-482	workflows/discover-adversarial.js	lacks	SendMessage/피어 회신/Lead 보
 F-482	workflows/peer-review.js	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	workflows/search-cross-verify.js	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	workflows/swarm.js	lacks	SendMessage/피어 회신/Lead 보고 지시
-F-482	modules/workflow-contract.md	lacks	SendMessage/피어 회신/Lead 보고 지시
+F-482	guides/skill-authoring.md	lacks	SendMessage/피어 회신/Lead 보고 지시
 F-482	agents/arch-lens.md	lacks	T6/T7
 F-482	agents/plan-structure.md	lacks	T6/T7
 F-482	agents/review-arch.md	lacks	T6/T7
@@ -690,7 +690,7 @@ F-1376	modules/workflow-contract.md	lacks	소비자 10곳
 F-1376	modules/workflow-contract.md	lacks	SKILL.md 3곳
 F-1376	modules/workflow-contract.md	lacks	세 소비자
 F-1376	guides/model-guide.md	lacks	탐색 워커를 `max` 로 돌리지 않는다
-F-1376	modules/workflow-contract.md	lacks	sweep 사전등록(임계 · arm)은 `experiment-log.md` §5.8 ⑥
+F-1376	guides/skill-authoring.md	lacks	sweep 사전등록(임계 · arm)은 `experiment-log.md` §5.8 ⑥
 F-1376	guides/model-guide.md	lacks	sweep 결과는 `experiment-log.md` §5.8 ⑥
 F-1382	guides/skill-authoring.md	lacks	skill-troubleshooting
 F-1382	guides/skill-testing.md	lacks	skill-troubleshooting

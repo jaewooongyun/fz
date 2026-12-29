@@ -61,7 +61,7 @@ fz 워커는 에이전트 파일의 `tools:` 허용 목록에 적힌 도구만 �
 에이전트가 이 도구들이 필요하면 **호출한 워크플로의 반환 스키마에 있는 칸**에 적고 Lead가 수행한다(예: `peer-review.js` 의 `unverifiedPremises`). 직접 띄운 눈은 반환 산문의 '확인하지 못한 것' 줄에 적는다.
 
 > Workflow 경로에는 P2P 채널이 없고
-> (`modules/workflow-contract.md` OVERRIDE 블록이 명시 금지), 반환값이 유일한 출력 채널이다.
+> (`guides/skill-authoring.md` §12 의 OVERRIDE 블록이 명시 금지), 반환값이 유일한 출력 채널이다.
 
 ### 모델 선택 기준
 
@@ -143,7 +143,7 @@ Agent 템플릿: `templates/agent-template.md`를 기반으로 작성한다.
 에이전트 정의의 기본 통신/출력 지시보다 **스폰 브리프가 명시한 채널이 항상 우선**한다. 브리프가 출력 채널(파일 Write / 구조화 반환 / final message)을 지정하면, 에이전트 정의의 기본 지시는 그 브리프 범위에서 무효화된다.
 
 - 근거: 스폰 컨텍스트(백그라운드 subagent, Workflow agentType, native Agent())에 따라 기본 채널 도구가 없을 수 있다. 에이전트가 정의의 기본 채널을 브리프보다 우선하면 그 호출이 실패한다.
-- 이중 강제: (1) 에이전트 작성 시 본 원칙 준수 (2) Workflow는 OVERRIDE 블록으로 런타임 재강제 (`modules/workflow-contract.md`).
+- 이중 강제: (1) 에이전트 작성 시 본 원칙 준수 (2) Workflow는 OVERRIDE 블록으로 런타임 재강제 (`guides/skill-authoring.md` §12).
 - ⛔ native Agent()/L3 경로에도 똑같이 적용한다 — 근본 원인은 특정 도구가 아니라 "기본 지시가 브리프를 override"하는 우선순위다.
 
 ### 실패 분류 원칙 (기존 실패 주장 = 기준 트리 실행 동반)
@@ -259,7 +259,7 @@ GPT 결과와 Claude 에이전트 결과가 충돌하면 Lead가 판단하고 �
 - [ ] `templates/agent-template.md` 기반으로 작성했는가?
 - [ ] 기존 에이전트와 역할 중복이 없는가? (`modules/native-agents.md` § fz 에이전트 표의 '보는 것' 열과 대조)
 - [ ] MCP 도구 4-tier 전략을 명시했는가?
-- [ ] 출력 채널 규칙을 포함했는가? (⛔ P2P SendMessage 아님 — `modules/workflow-contract.md` OVERRIDE)
+- [ ] 출력 채널 규칙을 포함했는가? (⛔ P2P SendMessage 아님 — `guides/skill-authoring.md` §12 OVERRIDE)
 - [ ] 모델 배정을 **부르는 쪽(`workflows/*.js` `opts.model` · `Agent` 호출 인자)에 명시**했는가? (⛔ 에이전트 주석 아님 — `scripts/lint-model-explicit.sh`가 검출)
 - [ ] `/fz-manage check` 통과 (에이전트 건강 체크 #7)?
 - [ ] `guides/prompt-optimization.md` 10대 원칙을 준수하는가?

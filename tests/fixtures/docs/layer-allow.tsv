@@ -90,14 +90,12 @@ modules/domains/swift/pattern-detection.md	guides/prompt-optimization.md	debt	�
 modules/domains/swift/pattern-detection.md	skills/fz-code/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/system-reminders.md	guides/harness-engineering.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/uncertainty-verification.md	guides/harness-engineering.md	debt	모듈이 가이드의 규칙에 기댄다
-modules/workflow-contract.md	guides/llm-references.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/workflow-contract.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/workflow-contract.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
-modules/workflow-contract.md	skills/fz/references/details.md	debt	모듈이 스킬의 절을 가리킨다
+scripts/agent_tables.py	mods/fz-guard	keep	바이트까지 같아야 하는 사본의 자리를 적는다
 scripts/check_health_wiring.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/check_rule_copies.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/check_single_source.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
-scripts/check_wf_advisor_ban.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/findings_candidates.py	mods/fz-guard	keep	같은 승인 기준을 쓰는 곳을 주석으로 적는다
 scripts/health-check.sh	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/health_select.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
