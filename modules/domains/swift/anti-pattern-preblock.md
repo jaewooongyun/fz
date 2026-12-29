@@ -128,7 +128,7 @@ grep -q '^## Phase 1\.5: 언어 팩 계획 전 점검' "$F"
 SEC="$(python3 "$R/scripts/md_section.py" "$F" 'Phase 1\.5: ')"
 grep -q 'stack-skill\.md.*언어 팩의 계획 전 점검' <<<"$SEC"
 TAB="$(python3 "$R/scripts/md_section.py" "$R/modules/stack-skill.md" '언어 팩')"
-grep -q '^| 계획 전 점검 |.*`anti-pattern-preblock\.md`' <<<"$TAB"
+grep -q '^| 계획 전 점검 |.*`anti-pattern-preblock`' <<<"$TAB"
 # Gate 1.5 존재
 grep -q 'Gate 1\.5' "$F"
 # 본 모듈 자체에 3 원칙 + Few-shot 존재

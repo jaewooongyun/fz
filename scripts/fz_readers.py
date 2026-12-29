@@ -8,7 +8,7 @@
 
 소비자: check_findings_hygiene · report_stale_findings · migrate_findings_frontmatter · eject_findings · check_release_closes ·
 check_release_notes · fz_telemetry_report · fz_wf_metrics · findings_candidates · ab_ledger_transcript · fz_stop_telemetry ·
-lint_recurrence · lint_contracts · gpt_kinds · check_wf_advisor_ban · floor_audit · agent_concurrency.
+lint_recurrence · lint_contracts · gpt_kinds · check_wf_advisor_ban · floor_audit · agent_concurrency · check_evidence_slots · tool_roles.
 
 규칙 요지
 - frontmatter: 첫 줄 `---` · 끝 = 열 0 의 `---` 줄. 값은 같은 줄만 본다(다음 줄은 값이 아니다).
@@ -21,6 +21,7 @@ lint_recurrence · lint_contracts · gpt_kinds · check_wf_advisor_ban · floor_
   origin 없는 꼴은 하네스 감싸개(`HARNESS_TAG`)로 시작하고 명령 인자가 없는 글을 뺀다 — 그 밖의 `<` 시작 글은 사람 글이다.
   원문과 사람이 친 글을 함께 돌려준다 —
   해시 · 중복 비교는 원문, 낱말 판정은 사람이 친 글로 한다.
+- 상태 줄(`evidence/tools.md` 첫 줄 · 화면 한 줄): 심볼 도구 상태, 선택 도구 세 칸, 스택 스킬, 빠지는 단계로 가른다. 적는 법의 정본은 modules/tool-status.md 다.
 - journal: 시작과 결과 · 실패를 (key, agentId) 쌍으로 적힌 순서대로 맞춘다.
 
 Python 3.9 stdlib 전용. 입출력 없음(self-test 만 진입점 — 셀은 fz_readers_selftest.py · A/B 계측기 지문 밖).
@@ -412,6 +413,30 @@ def journal_order(events):
         else:
             bad.append(f"{aid} 의 {kind}(key {key}) 앞에 같은 key 의 시작이 없다")
     return sum(started.values()), bad
+
+
+STATE_HEAD = re.compile(r"(?:Serena: active (?P<root>\S.*?) @(?P<sha>[0-9a-f]{7,40}) \(languages: (?P<langs>[^)]*)\)|\[Serena 미사용 — (?P<reason>\S.*?)\]"
+                        r"|\[선택 도구\] Serena 목록(?P<listed>[✓✗]))(?=$| · )")
+STATE_TOOLS = ("serena", "context7", "sc", "seq")   # 상태 줄의 칸 이름 — 도구 이름과의 짝은 tool_roles.STATE_NAMES
+STATE_UNUSED = re.compile(rf"(?<![\w-])({'|'.join(STATE_TOOLS)})\s+안\s?씀(?![가-힣])", re.I)   # 뒤에 까닭이나 ` — 대체: …` 가 붙어도 그 칸이다
+STATE_STACK = re.compile(r" · 스택 스킬 ([^\s,]+(?:, [^\s,]+)*)")
+STATE_TAIL = re.compile(r" · context7 목록(?P<context7>[✓✗]) · sc 목록(?P<sc>[✓✗]) · seq 목록(?P<seq>[✓✗])(?: · pr-review 목록[✓✗])?"   # pr-review 는 옛 기록에만 있다
+                        rf"(?P<stack>{STATE_STACK.pattern})?(?: — 빠지는 단계: (?P<missing>\S.*))?")
+
+
+def read_state(line: str) -> dict:
+    """상태 줄 → {serena, marks, stack, unused, steps, whole}. 없는 부분은 None 이라 읽는 쪽이 제게 필요한 부분만 요구한다.
+
+    serena = 이름 다섯(root · sha · langs · reason · listed) — 켬이면 앞의 셋, 미사용이면 reason, 화면 한 줄이면 listed 만 값이 있다.
+    marks = {context7 · sc · seq: ✓|✗}. stack 은 적힌 글 그대로다(`없음` 포함). `— 빠지는 단계:` 뒤의 글은 둘로 나눈다: unused = `<칸> 안 씀` 으로 적은 칸들(다른
+    글과 섞여 있어도) · steps = `<칸> 안 씀` 으로 시작하는 조각을 뺀 빠지는 단계의 글. whole = 심볼 도구 뒤의 꼬리가 정해진 꼴로 줄 끝까지 간다."""
+    line = line.strip()
+    head = STATE_HEAD.match(line)
+    at = head.end() if head else 0   # 꼬리는 심볼 도구 부분의 뒤에서만 찾는다 — 사유 괄호 안에 적힌 꼬리는 꼬리가 아니다
+    tail, stack = STATE_TAIL.search(line, at), STATE_STACK.search(line, at)
+    missing = (tail and tail["missing"]) or ""
+    return {"serena": head and head.groupdict(), "marks": tail and {k: tail[k] for k in STATE_TOOLS[1:]}, "stack": stack and stack[1],
+            "unused": {x.lower() for x in STATE_UNUSED.findall(missing)}, "steps": " · ".join(x for x in re.split(r" · |, ", missing) if not STATE_UNUSED.match(x.strip())), "whole": bool(tail and tail["stack"] and (tail.start(), tail.end()) == (at, len(line)))}
 
 
 def first_n(items, n: int, sep: str = ", ") -> str:

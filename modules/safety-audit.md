@@ -31,7 +31,7 @@
    a. 문서 조회로 API 파라미터 내부 retention 확인(도구가 없으면 위 4-b 와 같은 차례)
    b. 중복 멤버변수 → **"redundant_state" (severity: Minor)**
 8. **SDK 래퍼 전수 분석 (Level 2 — 권장)** (Conclusion Scope 원칙 — 정본: `modules/lead-reasoning.md` § 1.5):
-   a. 외부 SDK 객체를 `?.` optional chaining으로 호출하는 패턴 식별
+   a. 외부 SDK 객체가 없으면 건너뛰는 호출(`?.`) 패턴 식별
    b. 한 메서드의 nil 동작만 분석하고 나머지를 건너뛰지 않았는지 확인 — 같은 객체의 **모든** `?.` 메서드 nil 동작 전수 분석
    c. 각 nil fallback이 **서버/대시보드에서도 유효한지** 분석 (클라이언트 안전 ≠ 서버 데이터 유효성)
    d. 위반 시 → **"sdk_partial_analysis" (severity: Major)**
@@ -65,5 +65,5 @@
 | 모듈 | 용도 |
 |------|------|
 | `modules/stack-skill.md` 언어 팩의 '역방향 감지 트리거' | L1/L2 트리거 테이블 |
-| review-quality.md Library Semantics | 공유 인스턴스의 가변 상태, 비동기 기본값 판정 기준 |
-| 언어 팩의 구조 리뷰 · 품질 리뷰 문서 § 라이브러리 시맨틱 | 싱글톤 lifecycle, 콜백 스레드 |
+| `agents/review-quality.md` § Library Semantics | 공유 인스턴스의 가변 상태, 비동기 기본값 판정 기준 |
+| 언어 팩의 품질 리뷰 문서 § 라이브러리 시맨틱 | 싱글톤 lifecycle, 콜백 스레드 |

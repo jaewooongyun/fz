@@ -7,7 +7,7 @@ user-invocable: true
 disable-model-invocation: true
 argument-hint: "[TICKET-ID]"
 allowed-tools: >-
-  Bash(python3 */scripts/*), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git fetch *)
+  Bash(python3 */scripts/lang_packs.py --protected), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git fetch *)
 metadata:
   provides: [commit]
   needs: [code-changes]
@@ -78,11 +78,12 @@ CLAUDE.md 에 팀 커밋 스킬이 선언되어 있으면(절 제목과 무관 �
 - PR 생성 → `/fz-pr` 사용
 - 브랜치 생성/전환 → `git` CLI 사용
 - force push 또는 커밋 이력 변경
-- **팀 공유 영역 자동 커밋 (36차)**: staged 파일에 `.github/` · pre-commit hook 과 언어 팩이 정한 보호 파일(린트 설정 · 패키지 선언 · 빌드 설정) 감지 시 자동 커밋 금지. 사용자 명시 승인(ASR) 후 진행. 검증 grep:
+- **팀 공유 영역 자동 커밋 (36차)**: staged 파일에 `.github/` · pre-commit hook 과 언어 팩이 정한 보호 파일(린트 설정 · 패키지 선언 · 빌드 설정) 감지 시 자동 커밋 금지. 사용자 명시 승인(ASR) 후 진행. 검증 grep(`FZ_PLUGIN_ROOT` 가 비었으면 스킬 주입 헤더 `Base directory for this skill:` 의 `../..` 를 절대 경로로 넣고 돈다):
   ```bash
-  PACK_FILES="$(python3 "${FZ_PLUGIN_ROOT}/scripts/lang_packs.py" --protected)" || echo "[언어 팩 미판독 — 린트 설정 · 패키지 선언 · 빌드 설정은 목록을 눈으로 본다]"
+  PACK_FILES="$(python3 "${FZ_PLUGIN_ROOT}/scripts/lang_packs.py" --protected)" || PACK_FILES="|."   # 못 읽었으면 무엇이 보호 파일인지 모른다 — staged 파일 모두를 승인받는다
   PROTECTED_PATTERN="\.github/|\.pre-commit${PACK_FILES}"
   PROTECTED_FILES=$(git diff --cached --name-only | grep -E "$PROTECTED_PATTERN")
+  [ $? -lt 2 ] || PROTECTED_FILES=$(git diff --cached --name-only)   # grep 이 식을 못 읽었다 — 이때도 staged 파일 모두를 승인받는다
   [ -n "$PROTECTED_FILES" ] && AskUserQuestion("36차: 보호 파일 변경 — $PROTECTED_FILES 커밋 승인?")
   ```
 

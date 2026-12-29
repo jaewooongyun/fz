@@ -10,6 +10,7 @@ modules/cross-validation.md	skills/fz-gpt/SKILL.md	debt	모듈이 스킬의 절�
 modules/cross-validation.md	skills/fz-peer-review/scripts/verify_landing.py	debt	모듈이 스킬의 절을 가리킨다
 modules/cross-validation.md	skills/fz-plan/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/cross-validation.md	skills/fz-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
+modules/domains/README.md	guides/skill-authoring.md	keep	팩을 더하는 사람에게 절차의 자리를 알린다 — 실행 중에는 열지 않는다
 modules/evidence-collection.md	skills/fz-peer-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/evidence-collection.md	skills/fz-peer-review/scripts/gather.sh	debt	모듈이 스킬의 절을 가리킨다
 modules/execution-modes.md	guides/model-guide.md	debt	모듈이 가이드의 규칙에 기댄다

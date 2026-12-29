@@ -224,6 +224,26 @@ def c_f1275_cost_complaint():   # F-1275 — 비용 · 필요성 불평은 센�
     assert got == ([], []), got
 
 
+def c_state_line():   # 상태 줄 — 읽는 스크립트 셋(근거 검사 · 심볼 도구 점검 · 도구 알림)이 같은 값을 본다
+    tail = " · context7 목록✗ · sc 목록✓ · seq 목록✗ · 스택 스킬 a:b, c — 빠지는 단계: 문서 조회"
+    got = read_state("Serena: active /r x @abc1234 (languages: go, python)" + tail + "\n")
+    assert (got["serena"]["root"], got["serena"]["sha"], got["serena"]["langs"], got["serena"]["reason"]) == ("/r x", "abc1234", "go, python", None), got
+    assert got["marks"] == {"context7": "✗", "sc": "✓", "seq": "✗"} and (got["stack"], got["steps"], got["unused"], got["whole"]) == ("a:b, c", "문서 조회", set(), True), got
+    off = read_state("[Serena 미사용 — 비 git [작업] 폴더] · context7 목록✓ · sc 목록✓ · seq 목록✓ · 스택 스킬 없음")
+    assert (off["serena"]["reason"], off["stack"], off["steps"], off["whole"]) == ("비 git [작업] 폴더", "없음", "", True), off
+    mix = read_state("[Serena 미사용 — x]" + tail + " · seq 안 씀 · 검사 건너뜀 · Serena 안 씀")   # 다른 글과 섞어 적어도 쓰지 않는 칸을 가른다
+    assert (mix["steps"], mix["unused"], mix["whole"]) == ("문서 조회 · 검사 건너뜀", {"seq", "serena"}, True), mix
+    for said in ("seq 안 씀 — 대체: 공식 문서", "seq 안 씀(분해할 일이 없다)", "seq 안 씀, sc 안 씀"):
+        got = read_state("[Serena 미사용 — x]" + tail + " · " + said)
+        assert (got["steps"], "seq" in got["unused"]) == ("문서 조회", True), got
+    assert not read_state("[Serena 미사용 — x]" + tail + " · disc 안 씀")["unused"]
+    assert read_state("[선택 도구] Serena 목록✗" + tail)["serena"]["listed"] == "✗"
+    old = read_state("[Serena 미사용 — x] · 스택 스킬 a")   # 꼬리가 옛 꼴이어도 읽을 수 있는 부분은 읽는다
+    assert (old["serena"]["reason"], old["marks"], old["stack"], old["whole"]) == ("x", None, "a", False), old
+    assert not read_state("[Serena 미사용 — x" + tail + "]")["whole"] and not read_state("[Serena 미사용 — x]" + tail.replace(" — 빠", " · 덧붙임 — 빠"))["whole"]
+    assert read_state("아무 글") == {"serena": None, "marks": None, "stack": None, "unused": set(), "steps": "", "whole": False}
+
+
 def c_first_n_short():        # n 이하는 그냥 이은 것과 같다
     assert [first_n(list("abc")[:k], 3) for k in range(4)] == ["", "a", "a, b", "a, b, c"]
 
@@ -252,7 +272,7 @@ CELLS = (("fm-same-line-value", c_fm_same_line_value), ("fm-comment-rule", c_fm_
          ("squash-multiline-quoted", c_squash_multiline_quoted), ("journal-order", c_journal_order),
          ("fm-folded", c_fm_folded), ("fm-value-written-blank", c_fm_value_written_blank),
          ("md-table", c_md_table), ("f1063-answer-of", c_f1063_answer_of), ("f1275-cost-complaint", c_f1275_cost_complaint),
-         ("first-n-short", c_first_n_short), ("first-n-over", c_first_n_over),
+         ("state-line", c_state_line), ("first-n-short", c_first_n_short), ("first-n-over", c_first_n_over),
          ("runtime-carries-no-cells", c_runtime_carries_no_cells))
 
 

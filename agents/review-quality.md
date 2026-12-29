@@ -16,7 +16,7 @@ Reviews code quality, dead code, and performance characteristics of the submitte
 ## MCP 도구 전략
 
 - **Primary**: Lead 가 넘긴 참조 근거(사용처 · 구현) + `Grep` (패턴 검색)
-- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
+- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(LSP `references` 로 잰 recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
 - **Secondary**: 문서 조회 도구 — deprecated API 대안 확인. 도구 목록에 없으면 저장소 안의 소스 · 헤더를 `Read` 하고, 그래도 모르면 `[미검증: <사유>]` 로 돌려준다
 - **Fallback**: Read, Grep, Glob
 - **사용 불가**: 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
@@ -104,10 +104,8 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Library Semantics (이슈 판정 전 확인)
 
-이슈를 MAJOR/MINOR로 판정하기 전에 아래 시맨틱을 확인한다. 패턴 매칭만으로 판단하면 false positive가 된다.
-> 아래 라이브러리별 시맨틱은 코드베이스에서 해당 라이브러리 사용이 감지될 때만 적용.
+지적이 라이브러리의 동작에 기대면 등급을 정하기 전에 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 읽는다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못했으면 `[미검증: {라이브러리} 동작]` 을 붙인다. 코드의 꼴만 보고 판정하면 false positive가 된다.
 
-- 지적이 라이브러리의 동작에 기대면 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 댄다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못한 지적에는 `[미검증: {라이브러리} 동작]` 을 붙인다
 - **공유 인스턴스의 가변 상태**: 프로세스 전역 인스턴스에 바뀌는 값이 있으면 동기화 메커니즘이 필수다. 쓰기만 한 문맥에 모았으면 "모든 읽기도 같은 문맥인가?" 를 역추적한다
 - **비동기 기본값**: 비동기 데이터 소스로 채워지는 property의 기본값 → 소비자 guard/if 분기 영향 평가. `= false`가 부팅 시 차단 유발 가능
 - **API 내부 retention**: 문서 조회로 API 파라미터 내부 retention 확인 후 중복 멤버변수 판별

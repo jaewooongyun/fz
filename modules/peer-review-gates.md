@@ -406,7 +406,7 @@ Pattern-Consistency 이슈: 패턴 불일치가 functional difference를 만드�
 
 **Library 시맨틱 참고**:
 - `Single.create { callback in callback(.success(...)) }` 안의 async closure가 `async`(non-throws)면 error emit 불가
-- 라이브러리별 시맨틱은 언어 팩의 리뷰 점검 문서에 있다
+- 라이브러리별 시맨틱은 언어 팩의 품질 리뷰 문서에 있다
 
 ---
 

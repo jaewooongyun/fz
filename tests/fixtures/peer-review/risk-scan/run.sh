@@ -16,6 +16,8 @@
 # 셀 risk-json-single-writer(F-909): risk.json 을 쓰는 곳은 gather.sh 하나이고 그 호출은 --head 를 넘긴다. 문서가 --head 없이 다시 쓰면
 #   convention_deviations 가 지워진다 — 그래서 peer-review 문서(SKILL · modules)에 risk.json 을 쓰는 줄이 0 이어야 한다
 #   (gather 값과 같음). --head 를 빼고 다시 돌리면 그 키가 사라진다 — 문서 줄을 되돌린 기준이 FAIL
+# 셀 two-packs: 언어 팩을 하나 더 얹은 사본에서 코어의 셈 · 앞 팩의 판정이 그대로이고 새 팩의 낱말은 자기 파일(과 맡는 팩이 없는 파일)에만 닿는다.
+#   팩을 모두 뺀 사본에서는 언어 낱말이 신호를 내지 않고 코어의 낱말만 남는다
 # usage: run.sh [--tree <플러그인 트리>]   그 트리의 risk_scan.py 를 이 폴더의 expected.json · patch 로 판정한다
 #        (기본: 이 fixture 가 든 트리 — health-check 는 인자 없이 부른다)
 # exit: 0 전건 일치 / 1 불일치 / 3 준비 실패(인자 · risk_scan.py · expected.json · 셀 patch 부재 · risk_scan 비0 ·
@@ -129,7 +131,64 @@ try:
     else:
         print("FAIL  %-32s --head 없는 gather 호출 %d · 문서가 다시 쓰는 줄 %s"
               % ("risk-json-single-writer", sum("--head" not in ln for ln in calls), writes)); fail += 1
-    total = len(cases) + 1
+
+    # ── two-packs — 언어 팩을 하나 더해도 앞 팩과 코어의 판정이 그대로다 ──
+    two = os.path.join(tmp, "two")
+    shutil.copytree(os.path.dirname(scan), os.path.join(two, "scripts"))
+    shutil.copytree(os.path.join(tree, "modules", "domains"), os.path.join(two, "modules", "domains"))
+
+    def pack(name, script, ext=None):
+        folder = os.path.join(two, "modules", "domains", name)
+        os.makedirs(folder, exist_ok=True)
+        json.dump({"language": name, "extensions": ["." + (ext or name)], "applies_when": "시험", "words": ["zzword"], "script": "scripts/pack_%s.py" % name},
+                  open(os.path.join(folder, "pack.json"), "w"))
+        open(os.path.join(two, "scripts", "pack_%s.py" % name), "w").write(script)
+
+    def scanned(path, lines, gone, tree):
+        d = os.path.join(tmp, "two.diff")
+        open(d, "w").write("diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1,{2} +1,{1} @@\n".format(path, len(lines), len(gone)) + "".join("-%s\n" % ln for ln in gone) + "".join("+%s\n" % ln for ln in lines))
+        r = subprocess.run([sys.executable, "-B", os.path.join(tree, os.path.basename(scan)), d, "--json"], capture_output=True, text=True, env=BASE_ENV)
+        return json.loads(r.stdout) if r.returncode == 0 else "exit %d" % r.returncode
+
+    def detail(path, *lines):
+        return scanned(path, lines, (), os.path.join(two, "scripts"))["detail"]
+
+    def judged(path, *lines, gone=(), tree=os.path.join(two, "scripts")):   # 저신뢰 낱말뿐인 범주는 위험으로 세지 않으므로 뺀다 · `*` = 관점 축
+        got = scanned(path, lines, gone, tree)
+        return got if isinstance(got, str) else [[k + "*" * got["detail"][k].get("axis_only", False) for k in got["categories"] if not got["detail"][k].get("low_confidence_only")], got["runtime_axes"]]
+    pack("zz", 'RISK_TOKENS = {"concurrency": r"(suspend)", "auth": "vault", "zz_boot": "zzboot"}\nRUNTIME_AXES = {"gesture": "zzTap"}\n'
+               'AXIS_TOKENS = {"zz_axis": "zzlook", "concurrency": "zzsame"}\n\n\ndef shared_mutable(lines):\n    return any("zzshared" in x for x in lines)\n')
+    swift = os.path.join(two, "modules", "domains", "swift")
+    rows = [("맡는 팩이 없는 파일 — 코어의 낱말", judged("a/x.ts", "await f()"), [["concurrency"], []]),
+            ("둘째 팩의 낱말 · 코어에 없는 범주 · 축", judged("a/x.zz", "suspend zzTap zzboot zzlook"), [["concurrency", "zz_axis*", "zz_boot"], ["gesture"]]),
+            ("둘째 팩의 공유 상태", judged("a/x.zz", "zzshared"), [["concurrency"], []]),
+            ("위험 범주와 이름이 같은 축 — 위험이 남는다", judged("a/x.zz", "suspend zzsame"), [["concurrency"], []]),
+            ("위험 범주와 이름이 같은 축만 — 위험이 아니다", judged("a/x.zz", "zzsame"), [["concurrency*"], []]),
+            ("이름이 같은 축과 공유 상태 — 위험이다", judged("a/x.zz", "zzshared zzsame"), [["concurrency"], []]),
+            ("이름이 같은 축의 낱말도 상세에 남는다", detail("a/x.zz", "suspend zzsame")["concurrency"]["axis"]["net_tokens"], {"zzsame": 1}),
+            ("공유 상태의 위험과 이름이 같은 축이 따로 남는다", [detail("a/x.zz", "zzshared zzsame")["concurrency"].get(k) for k in ("samples", "net_tokens")]
+             + [detail("a/x.zz", "zzshared zzsame")["concurrency"].get("axis", {}).get("net_tokens")], [["reverse:shared+var"], None, {"zzsame": 1}]),
+            ("언어를 모르는 파일엔 모든 팩을 댄다", judged("a/x.yml", "zzboot"), [["zz_boot"], []]),
+            ("팩이 없는 다른 언어의 원본엔 어느 팩도 대지 않는다", judged("a/x.py", "zzboot zzTap zzshared"), [[], []]),
+            ("저신뢰 낱말뿐이다", judged("a/x.zz", "session"), [[], []]),
+            ("저신뢰 낱말과 함께 나온 팩의 낱말 — 옮긴 줄이라 늘지는 않았다", judged("a/x.zz", "session vault", gone=("vault",)), [["auth"], []])]
+    if os.path.isdir(swift):   # 팩 하나를 뺀 트리에서도 위 다섯은 잰다
+        rows += [("앞 팩의 축은 그대로다", judged("a/x.swift", ".gesture(drag)"), [[], ["gesture"]]),
+                 ("앞 팩의 파일에 둘째 팩의 낱말을 대지 않는다", judged("a/x.swift", "suspend zzTap zzboot zzshared"), [[], []])]
+    core = os.path.join(tmp, "core", "scripts")   # 팩이 하나도 없는 트리 — 코어의 낱말만 신호를 낸다
+    shutil.copytree(os.path.dirname(scan), core)
+    words = ("Keychain", "StoreKit InAppPurchase", "CoreData", "public func f()", "deinit {", "removeFromSuperview()", "@MainActor", "Task { }", "DispatchQueue.main",
+             "x.xcconfig", "ci_scripts/a", ".animation(x)", "withAnimation", ".onChange(of: x)", "@State var a", ".gesture(x)", ".sheet(isPresented: a)")
+    rows += [("팩이 없는 트리 — 언어 낱말은 신호가 아니다: " + w, judged("a/x.swift", w, tree=core), [[], []]) for w in words]
+    rows.append(("팩이 없는 트리 — 코어의 낱말은 그대로다", judged("a/x.swift", "await f()", tree=core), [["concurrency"], []]))
+    pack("xx", 'def shared_mutable(lines):\n    return any("xxshared" in x for x in lines)\n', ext="zz")
+    rows += [("같은 확장자의 팩 둘 — 앞 팩의 신호가 빠지고 뒤 팩의 신호가 왔다", judged("a/x.zz", "xxshared", gone=("zzshared",)), [["concurrency"], []]),
+             ("같은 팩의 신호를 옮겼다", judged("a/x.zz", "xxshared b", gone=("xxshared a",)), [[], []])]
+    pack("yy", 'RISK_TOKENS = {"concurrency": "("}\n')
+    rows.append(("깨진 식을 준 팩은 그 팩만 빠진다", judged("a/x.zz", "suspend"), [["concurrency"], []]))
+    odd = [(n, got) for n, got, want in rows if got != want]
+    print("%s  %-32s %s" % ("FAIL" if odd else "PASS", "two-packs", odd or "%d장면" % len(rows))); fail += bool(odd)
+    total = len(cases) + 2
 except Prep as e:
     print("PREP  %s" % e)
     sys.stdout.flush()

@@ -20,7 +20,7 @@ tools: Read, Grep, Glob, mcp__plugin_fz_serena__find_symbol, mcp__plugin_fz_sere
 ## MCP 도구
 
 - Primary: Lead 가 넘긴 참조 근거(입력 파일 — 피어 리뷰는 `evidence/caller-analysis.md` 의 `## 호출` · `## 구현`)를 먼저 읽는다 · 구현(conformance) 탐색은 Lead 가 한다
-- 심볼 도구: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — 부재 판정 근거로 쓰지 않는다
+- 심볼 도구: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(LSP `references` 로 잰 recall 36.9% · 전수 N=468) — 부재 판정 근거로 쓰지 않는다
 - Secondary: 문서 조회 도구 — API 문서. 도구 목록에 없으면 저장소 안의 소스 · 헤더를 `Read` 하고, 그래도 모르면 `[미검증: <사유>]` 로 돌려준다 · 복잡한 설계 결정은 자체 추론 — 더 깊은 분해가 필요하면 그 사실을 반환 구조에 명시한다
 - Fallback: Read, Grep, Glob
 - **사용 불가**: 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)

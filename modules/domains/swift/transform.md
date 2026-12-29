@@ -6,7 +6,6 @@
 ## 목차
 
 - [발동 꼴](#발동-꼴)
-- [원본 스레드와 After 기본값](#원본-스레드와-after-기본값)
 - [변환 표](#변환-표)
 - [대조할 때의 꼴](#대조할-때의-꼴)
 - [문서에서 찾을 질의](#문서에서-찾을-질의)
@@ -23,38 +22,29 @@
 - 스레드 모델 변경 (GCD→Swift Concurrency, DispatchQueue→Actor)
 - 리뷰 diff 의 감지 토큰: `async/await`, `Task {`, `@MainActor`, `catch`, PromiseKit→async 변환
 
-## 원본 스레드와 After 기본값
-
-| 원본 스레드 | After 기본값 |
-|------------|------------|
-| `.done { }` (main queue) | `Task { @MainActor in }` 또는 그 문장만 `await MainActor.run` |
-| `observe(on: MainScheduler)` | `@MainActor` |
-| `DispatchQueue.main.async` | `@MainActor` |
-| completion handler (main) | `@MainActor` |
-
-원본이 `.done` 이면 main queue 에서 돌았다는 뜻이다(PromiseKit). 원본 main queue → After @MainActor 를 보장한다.
-
-> ⛔ Scope Minimality 단서: @MainActor **보장**은 필수이나, 블록 **범위**는 실제로 main thread가 필요한 문장에만 한정한다. 원본 `.done { A; B; C }` 중 A만 UI 조작이면 → `@MainActor in { A }` + `B; C`는 블록 외부. 전체 래핑은 기계적 변환. [ablation: scope-min-v1]
-
 ## 변환 표
 
 | 원본 패턴 | After 패턴 | 주의사항 |
 |----------|-----------|---------|
 | `.done { }` (PromiseKit) | `Task { @MainActor in }` 또는 그 문장만 `await MainActor.run` | .done은 main queue. 둘 다 없는 일반 Task는 아님 |
 | `.catch { switch case }` | `catch { if case ... }` | enum associated value: `==` 비교 금지, `if case` 필수 |
-| `.ensure { }` / `.finally { }` | `try?` 후 순차 실행 | `defer { await }` 는 Swift 6.4 보다 낮은 툴체인에서 컴파일 에러 |
+| `.ensure { }` / `.finally { }` | `try?` 후 순차 실행 | `defer` 안의 `await` 는 아래 런타임 제약을 따른다 |
 | `.cauterize()` | `try?` | fire-and-forget 동등 |
 | `Promise { seal in }` | `async throws -> T` | Promise wrapping 완전 제거 |
 | `observe(on: MainScheduler)` | `@MainActor` | RxSwift 스케줄러 → Actor |
+| `DispatchQueue.main.async` | `@MainActor` | 범위는 아래 단서대로 |
+| completion handler (main) | `@MainActor` | 원본이 main 에서 부르는 콜백이다 |
 | callback `completion:` | `async throws` | continuation bridge 불필요 시 native |
+
+원본이 main queue 에서 돌았으면 After 는 @MainActor 를 보장한다.
+
+> ⛔ Scope Minimality 단서: @MainActor **보장**은 필수이나, 블록 **범위**는 실제로 main thread가 필요한 문장에만 한정한다. 원본 `.done { A; B; C }` 중 A만 UI 조작이면 → `@MainActor in { A }` + `B; C`는 블록 외부. 전체 래핑은 기계적 변환. [ablation: scope-min-v1]
 
 ## 대조할 때의 꼴
 
-- Spec "실행 스레드" ↔ 구현의 Task/@MainActor 대조. 원본 main queue → After @MainActor 보장(범위는 필요 문장에만 한정)
-- Spec "@MainActor 필수" → diff에 @MainActor(또는 그 문장을 감싼 `MainActor.run`) 존재?
+위 표와 단서로 견주고 판정은 이렇게 적는다.
+
 - main queue 변환에 @MainActor · `MainActor.run` 이 모두 없음 → "thread_violation" (Critical)
-- 스레드 컨텍스트 불일치 신호: Spec에 "@MainActor 필수" → 구현이 일반 Task(`MainActor.run` 도 없음)
-- 래퍼 범위 과잉 신호: 원본 `.done { A; B; C }` → After `MainActor.run { A; B; C }` 전체 래핑
 - 래퍼 범위 검사는 이동 래퍼(`Task { @MainActor }` · `MainActor.run`)에만 댄다. `MainActor.assumeIsolated` 같은 단언은 대상이 아니다
 
 ## 문서에서 찾을 질의

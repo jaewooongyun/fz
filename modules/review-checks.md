@@ -70,7 +70,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 체크리스트:
 - [ ] Anti-Pattern Constraints의 모든 금지 패턴이 코드베이스에서 0건인가?
 - [ ] 금지 패턴의 변형(alias, 간접 참조 등)도 검사했는가?
-- [ ] weak unwrap 금지 규칙이 있으면 collect_weak_unwrap.py 후보를 전수 판정했는가?
+- [ ] 문법 규칙이 있으면 언어 팩의 수집 도구가 모은 후보를 전수 판정했는가?
 ```
 
 ### 검증 4-G: Protocol Conformance (프로토콜 적합성 검증)
@@ -114,7 +114,7 @@ Plan에 Anti-Pattern Constraints 있는 경우 실행. 절차:
 
 > ⚠️ **Candidate 상태**: 축(a~e) evidence 1 session (OBS-06). 축(f) evidence 1 session (OBS-11, promotion-ledger L-8) — **축별 evidence 분리, 카운트 혼합 금지**. `modules/memory-guide.md` Lesson Intake Decision Tree 명시 — *evidence < 3 sessions → candidate*. 활성 강제 X. 본 검증은 *권장 self-check*이지 *Gate 차단*이 아님. 각 축 5 sessions 관측 후 활성화 결정.
 > 발동: diff에 새 식별자(helper/method/type/property) 발견 시 권장. 축(f)는 주석도 대상.
-> 참조: 메모리 `이름 규칙 교훈` — 언어별 이름 규칙과 선언을 뽑는 식은 언어 팩의 리뷰 점검 문서에 있다.
+> 언어별 이름 규칙과 선언을 뽑는 식은 언어 팩의 리뷰 점검 문서에 있다.
 
 ```
 절차:

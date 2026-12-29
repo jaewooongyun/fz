@@ -13,6 +13,8 @@ exit: 0 · 1 표가 틀렸다 · 2 못 쟀다(표가 없다 · 상태 줄의 꼴
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import re
 import shutil
 import sys
@@ -20,6 +22,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fz_readers  # noqa: E402 — 상태 줄 판독의 한 곳
 import gpt_iso  # noqa: E402 — GPT CLI 실행 파일 이름의 한 곳
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,8 +32,7 @@ SIGNALS = ("있음 =", "없음 =", "실패 =")
 BUILTIN = {"Grep", "Glob", "Read", "Edit", "Write", "LSP", "git"}      # 하네스와 git 은 의존이 아니다
 NOTICE = "[있으면 더 좋은 도구]"
 INSTALL = "설치: docs/tools.md § 도구별 설치"
-STATE = re.compile(r"^(\S.*?) · context7 목록([✓✗]) · sc 목록([✓✗]) · seq 목록([✓✗])")
-SERENA_ABSENT = re.compile(r"\[선택 도구\] Serena 목록✗|\[Serena 미사용 — 도구 없음[^\]]*\]")
+STATE_NAMES = {"serena": "Serena", "context7": "Context7", "sc": "SuperClaude", "seq": "sequential-thinking"}   # 상태 줄의 칸(fz_readers.STATE_TOOLS) → 표의 이름
 CLI = {"gh": ("gh", "gh"), "gpt": (gpt_iso.GPT_CLI, "GPT CLI")}         # 낱말 → (PATH 에서 찾는 이름, 표의 이름)
 
 
@@ -79,15 +81,17 @@ def name_re(root=ROOT, ignore=()) -> re.Pattern:
 
 
 def absent(state: str, need=(), which=shutil.which):
-    """상태 줄에서 '없음' 인 도구 이름 — 꼴이 아니면 None. 실패(한도 · 다른 트리)와 이 스킬이 부르지 않는 도구는 넣지 않는다."""
-    m = STATE.match(state.strip())
-    if not m:
+    """상태 줄에서 '없음' 인 도구 이름 — 꼴이 아니면 None. 실패(한도 · 다른 트리)와 이번 호출이 부르지 않는 도구는 넣지 않는다.
+
+    부르지 않는 것 = 빠지는 단계가 `없음` 이면 문서 · 조사 도구 둘 다, `<칸> 안 씀` 이 있으면 그 칸(serena · context7 · sc · seq), `need` 에 없는 명령줄 도구."""
+    st = fz_readers.read_state(state)
+    if not (st["serena"] and st["marks"]):
         return None
-    unused = "빠지는 단계: 없음" in state
-    out = ["Serena"] if SERENA_ABSENT.fullmatch(m.group(1)) else []
-    out += [n for n, mark in (("Context7", m.group(2)), ("SuperClaude", m.group(3))) if mark == "✗" and not unused]
-    out += ["sequential-thinking"] if m.group(4) == "✗" else []
-    return out + [CLI[k][1] for k in CLI if k in need and not which(CLI[k][0])]
+    idle = st["unused"] | ({"context7", "sc"} if st["steps"].startswith("없음") else set())
+    off = {k for k, mark in st["marks"].items() if mark == "✗"}
+    if st["serena"]["listed"] == "✗" or (st["serena"]["reason"] or "").startswith("도구 없음"):
+        off.add("serena")
+    return [n for k, n in STATE_NAMES.items() if k in off - idle] + [CLI[k][1] for k in CLI if k in need and not which(CLI[k][0])]
 
 
 def notice(state: str, need=(), told: str = "", root=ROOT, which=shutil.which) -> str:
@@ -148,8 +152,18 @@ def self_test() -> int:
         for why in ("작업 트리 ≠ 대상", "비 git 작업 폴더", "인증 실패"):
             case(f"실패는 알리지 않는다 — {why}", "Serena(" not in say(none.replace("도구 없음", why)))
         case("이 스킬이 부르지 않는 도구", say(none.replace("빠지는 단계: 문서 조회", "빠지는 단계: 없음 — 안 부른다").replace("[Serena 미사용 — 도구 없음]", "[선택 도구] Serena 목록✓").replace("seq 목록✗", "seq 목록✓")) == "")
+        case("빠지는 단계 없음과 섞어 적은 안 씀", say(none.replace("빠지는 단계: 문서 조회", "빠지는 단계: 없음 — 대신할 길 · seq 안 씀")) == f"{NOTICE} Serena(정확하다) — {INSTALL}")
+        case("둘 가운데 하나만 부르지 않는다", say(none + " · sc 안 씀") == f"{NOTICE} Serena(정확하다), Context7(판에 맞는 문서), sequential-thinking(되돌아간다) — {INSTALL}", say(none + " · sc 안 씀"))
+        case("넷 가운데 문서 조회만 부른다", say(none + " · serena 안 씀 · sc 안 씀 · seq 안 씀") == f"{NOTICE} Context7(판에 맞는 문서) — {INSTALL}")
+        case("상태 줄의 칸마다 표의 이름이 있다", {"serena", *fz_readers.read_state(none)["marks"]} == set(fz_readers.STATE_TOOLS) == set(STATE_NAMES))
+        case("작업 폴더 없이 적은 줄", say(none + " · 기록 · 검사 건너뜀(작업 폴더 없음)") == say(none) != "")
+        real = " ".join(r[1] for r in rows()[1:] if len(r) > 1)
+        case("알리는 이름이 모두 실제 표에 있다", all(n in real for n in (*STATE_NAMES.values(), *(n for _, n in CLI.values()))))
         case("화면 한 줄의 꼴", say("[선택 도구] Serena 목록✗ · context7 목록✓ · sc 목록✓ · seq 목록✓ · 스택 스킬 없음") == f"{NOTICE} Serena(정확하다) — {INSTALL}")
         case("부르지 않는 명령줄 도구", "gh(" not in say(none))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rc = main(["--notice", none, "--self-test"])
+        case("알림에 붙은 글자는 자체 시험이 아니다", rc == 0 and "self-test" not in said.getvalue(), said.getvalue())
         case("상태 줄의 꼴이 아니다", absent("아무 글") is None)
     bad = [(n, got) for n, good, got in cells if not good]
     for n, got in bad:
@@ -159,7 +173,7 @@ def self_test() -> int:
 
 
 def main(argv) -> int:
-    if "--self-test" in argv:
+    if argv == ["--self-test"]:   # 다른 옵션의 값이나 뒤에 붙은 글자를 자체 시험으로 읽지 않는다
         return self_test()
     if argv[:1] == ["--notice"] and len(argv) > 1:
         if absent(argv[1]) is None:

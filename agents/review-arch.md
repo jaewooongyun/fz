@@ -18,7 +18,7 @@ Reviews architecture decisions and layer violations in the submitted diff or fil
 ## MCP 도구 전략
 
 - **Primary**: Lead 가 넘긴 참조 근거(입력 파일 — 피어 리뷰는 `evidence/caller-analysis.md` 의 `## 호출` · `## 구현`)를 먼저 읽는다 · 구현(conformance) 탐색은 Lead 가 한다
-- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
+- **심볼 도구**: 아래 `## Symbol tools` 를 따른다 · 참조 조회 — ⛔ conformance 구현을 주지 않는다(LSP `references` 로 잰 recall 36.9% · 전수 N=468) — **부재 판정 근거로 쓰지 않는다**
 - **Secondary**: 문서 조회 도구 — API 문서, 라이브러리 호환성 확인. 도구 목록에 없으면 저장소 안의 소스 · 헤더를 `Read` 하고, 그래도 모르면 `[미검증: <사유>]` 로 돌려준다
 - **Fallback**: Read, Grep, Glob
 - **사용 불가**: 빌드 MCP 도구, Bash — 필요 시 **반환 구조에 명시**한다 (Lead가 재주입 — ⛔ 1-shot이므로 중간 요청 채널은 없다)
@@ -91,10 +91,7 @@ Where these lines go: in a free-text answer, write them as lines of the answer. 
 
 ## Library Semantics (이슈 판정 전 확인)
 
-이슈를 MAJOR/MINOR로 판정하기 전에 아래 시맨틱을 먼저 확인한다. 판단 없이 패턴만 보면 false positive가 된다.
-> 아래 라이브러리별 시맨틱은 코드베이스에서 해당 라이브러리 사용이 감지될 때만 적용.
-
-- 지적이 라이브러리의 동작에 기대면 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 댄다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못한 지적에는 `[미검증: {라이브러리} 동작]` 을 붙인다
+지적이 라이브러리의 동작에 기대면 등급을 정하기 전에 브리프의 `언어 팩` 문서 § 라이브러리 시맨틱을 읽는다. 없으면 그 라이브러리의 문서나 소스를 확인하고, 확인하지 못했으면 `[미검증: {라이브러리} 동작]` 을 붙인다. 코드의 꼴만 보고 판정하면 false positive가 된다.
 
 ## Return
 

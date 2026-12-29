@@ -14,11 +14,14 @@
 
 ## 빌드 도구
 
-   - XcodeBuildMCP 명시 → `mcp__XcodeBuildMCP__build_sim` 우선
-   - xcodebuild 명시 → `xcodebuild` 직접 실행
-   - XcodeBuildMCP 실패 → `xcodebuild` 직접 → 수동 Xcode
-   - XcodeBuildMCP 가 도구 목록에 없으면 `xcodebuild` 로 하고 한 번만 알린다: `[있으면 더 좋은 도구] XcodeBuildMCP(빌드 · 시험 결과를 구조로 받고 시뮬레이터 조작까지 한다) — 설치: docs/tools.md § 도구별 설치`
-   - xcodebuild: `mcp__XcodeBuildMCP__clean` 후 빌드, 또는 `xcodebuild clean build`
+앞의 것이 있으면 그것을 쓰고, 없거나 도구가 못 뜨면 다음으로 간다. 빌드 오류는 도구의 실패가 아니다.
+
+1. 프로젝트 `CLAUDE.md` 가 정한 명령이나 도구
+2. XcodeBuildMCP 의 `mcp__XcodeBuildMCP__build_sim`. 도구 목록에 없으면 한 번만 알린다: `[있으면 더 좋은 도구] XcodeBuildMCP(빌드 · 시험 결과를 구조로 받고 시뮬레이터 조작까지 한다) — 설치: docs/tools.md § 도구별 설치`
+3. `xcodebuild`
+4. 사용자가 Xcode 로 직접 빌드
+
+clean build 를 하기로 정했을 때만 먼저 지운다: `mcp__XcodeBuildMCP__clean` 뒤에 빌드하거나 `xcodebuild clean build` 를 쓴다.
 
 | 에러 | 신호 | 확인 | 고침 |
 |---|---|---|---|
@@ -33,6 +36,7 @@
 
 - UI 프레임워크 동작은 격리 프로브 앱으로 잰다 — 대상 소스 사본과 측정 main 을 `swiftc` 로 묶어 `simctl install` · `launch` 한다
 - '실행 불가' 는 `xcrun --find swiftc` · `xcrun simctl list runtimes` · `simctl create` 시험의 exit 로 정한다
+- 저널의 `런타임 목록:` 에는 `xcrun simctl list runtimes` 와 그 결과를, `만들기 시험:` 에는 `xcrun simctl create …` 와 그 exit 를 적는다
 
 ## 새 패키지의 딸린 일
 

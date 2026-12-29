@@ -133,9 +133,9 @@ seed 우선순위: ① 호출 스킬이 명시한 대상  ② 역참조 수가 �
 ⭐ A 등급 심볼의 **역할 접미사가 프레임워크 개념이면 B 의무가 파생된다.** 한 심볼이 두 줄을 받는다.
 
 ```
-{Feature}Builder    → A(이 타입이 무엇을 만드나) + B(프레임워크에서 Builder 의 역할)
-{Feature}Router     → A + B
-{Feature}Listener   → A + B(상위로 알리는 규약)
+OrderController   → A(이 타입이 무엇을 받아 무엇을 하나) + B(프레임워크에서 Controller 의 역할)
+AuthMiddleware    → A + B
+CartListener      → A + B(상위로 알리는 규약)
 ```
 
 역할 개념은 **설명당 한 번만** 쓴다. 같은 접미사가 여러 번 나와도 개념 설명은 처음 한 번이다.

@@ -196,16 +196,14 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 ## Phase 1.5: 언어 팩 계획 전 점검
 
 > 발동: 쓰기 범위 파일의 언어를 맡는 팩에 계획 전 점검 문서가 있고 계획이 그 문서의 발동 조건(화면 · 동시성 · 패턴 변환)에 들면 필수. 팩이 없으면 스킵.
-> 본문: `modules/stack-skill.md` § 언어 팩의 계획 전 점검 문서 (Level 3) — 3 원칙(P1 화면 결정 / P2 동시성 격리 / P3 패턴 변환 보존) + 각 원칙 token + Few-shot.
+> 본문: `modules/stack-skill.md` § 언어 팩의 계획 전 점검 문서 (Level 3) — 원칙마다의 token · 예시와 통과 조건(Gate 절)이 그 문서에 있다.
 
 ### Gate 1.5: 언어 팩 계획 전 점검 통과
 - [ ] 맡는 팩이 있고 발동 조건에 드는 plan? (해당 시 계획 전 점검 문서 Read 후 진입)
-- [ ] P1 화면 결정 명시? (owner / availability / 화면의 책임)
-- [ ] P2 Concurrency isolation 범위 결정? (scope / 병렬화 / continuation 정당화)
-- [ ] P3 패턴 변환 시 원본 동작 보존? (스레드 / defer-await / enum catch)
+- [ ] 그 문서의 Gate 절을 모두 통과했는가?
 - 1건 미해결 → ⛔ Phase 2 차단
 
-> 발동 시 행동: 계획 전 점검 문서 Read + 플러그인 참조 문서의 역방향 트리거 절 강제 참조 + 3 원칙 점검표 통과 후 Phase 2 진입.
+> 발동 시 행동: 계획 전 점검 문서 Read + 플러그인 참조 문서의 역방향 트리거 절 강제 참조 + Gate 절 통과 후 Phase 2 진입.
 
 ---
 
@@ -383,7 +381,7 @@ Transformation Spec "실행 스레드: main(@MainActor)" + [verified] 태그 →
 | 에러 | 대응 | 폴백 |
 |------|------|------|
 | 심볼 도구 없음 · 연결 실패 시 | `Grep` · `Glob` 으로 모두 찾아 `Read`(`modules/tool-roles.md`) | 수동 탐색 |
-| 문서 조회 도구 없음 · 실패 시 | 설치본의 소스 · 헤더, 공식 문서 페이지(`modules/tool-roles.md`) | `[미검증 — <사유>]` 로 남기고 계획의 확인 항목에 넣는다 |
+| 문서 조회 도구 없음 · 실패 시 | 설치본의 소스 · 헤더, 공식 문서 페이지(`modules/tool-roles.md`) | `[미검증: <사유>]` 로 남기고 계획의 확인 항목에 넣는다 |
 | 검증 실패 (GPT verify) | 새 Claude 의 계획 눈(2.2) | 못 띄우면 `[검증 불능 — 사유]` + 사용자 고지 |
 
 ## Completion → Next

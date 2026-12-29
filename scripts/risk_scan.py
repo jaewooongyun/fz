@@ -39,7 +39,8 @@ import lang_packs  # noqa: E402 — 언어 전용 토큰 · 판정은 팩(module
 #     · `auth` 는 `authManager` 안에 나타나면 **정탐** → 경계를 걸면 놓친다
 #   그래서 도메인 어휘(auth·token·session…)는 substring 을, 문법 토큰(actor·async…)은
 #   경계를 쓴다. 단 substring 쪽도 흔한 오탐어는 개별 배제한다.
-# 언어 전용 갈래는 여기에 적지 않는다 — 팩의 RISK_TOKENS 가 같은 범주 이름으로 뒤에 붙는다. 공통 갈래가 없는 범주는 None 이다.
+# 언어 전용 갈래는 여기에 적지 않는다 — 팩의 RISK_TOKENS 가 같은 범주 이름으로 센 수가 더해진다(pack_tally). 공통 갈래가 없는 범주는 None 이고,
+#   여기 없는 범주를 팩이 주면 그 이름이 그대로 범주가 된다.
 CATEGORIES = {
     "auth": (
         # substring — 식별자 내부 등장이 신호다 (authManager · tokenProvider · sessionStore)
@@ -114,8 +115,7 @@ TWO_WAY_AXES = frozenset({"content_access"})
 
 # 실행 필요 축 (F-258) — 렌즈가 읽기만으로 판정할 수 없는 축. 있으면 Lead 가 격리 프로브를 돌리거나 GPT 에 명시 질문으로 넘긴다.
 #   ⛔ 위험이 아니다 — risk 에 넣지 않는다. 추가 행 순증 토큰만 센다(개명 · 이동 짝은 지운다).
-#   축과 정규식은 팩의 RUNTIME_AXES 가 준다 — 화면 갱신 · 상태 캡처 · 제스처 · 전환의 표기는 프레임워크마다 다르다.
-RUNTIME_AXES = {k: rx for axes in lang_packs.hook("RUNTIME_AXES") for k, rx in axes.items()}
+#   축과 정규식은 팩의 RUNTIME_AXES 가 준다 — 화면 갱신 · 상태 캡처 · 제스처 · 전환의 표기는 프레임워크마다 다르다(runtime_axes).
 
 # 형제 관례 대조 (F-516) — `--head DIR` 를 줄 때만. 바뀐 클로저 · 분기마다 같은 파일의 같은 역할 형제(같은 콜백 이름)가
 #   **모두** 가진 guard 조건 중 이번 것에 없는 것을 원재료로 낸다. 판정은 렌즈 · Lead(Gate 4.9 [관례 이탈]).
@@ -169,15 +169,25 @@ LOW_CONFIDENCE = {
 
 # 저신뢰 토큰과 동반해야 그 카테고리를 성립시키는 고신뢰 토큰 (카테고리 패턴의 substring 갈래)
 HIGH_CONFIDENCE = {
-    "auth": re.compile("|".join([r"(?i)auth|token|secret|credential|permission|crypto|certificate|privacy", *(t["auth"] for t in lang_packs.hook("RISK_TOKENS") if "auth" in t)])),
+    "auth": re.compile(r"(?i)auth|token|secret|credential|permission|crypto|certificate|privacy"),
 }
 
 
-def with_packs(table, attr):
-    """범주 표에 팩의 같은 이름 갈래를 붙인다 — 패턴이 하나도 없는 범주는 뺀다."""
-    more = lang_packs.hook(attr)
-    joined = {k: ("|".join(p for p in (pat, *(m.get(k) for m in more)) if p), label) for k, (pat, label) in table.items()}
-    return {k: v for k, v in joined.items() if v[0]}
+def pack_tally(attr, by_file):
+    """{이름: {토큰: 수}} — 팩의 식은 파일마다, 식마다 따로 센다. 코어의 식과 잇지 않으므로 팩의 묶음 괄호가 코어의 셈을 바꾸지 않는다."""
+    out = {}
+    for path, lines in by_file.items():
+        text = "\n".join(lines)
+        for table in lang_packs.hook_for(attr, path):
+            for name, rx in table.items():
+                for token, n in _tally(m.group(0) for m in re.finditer(rx, text)).items():
+                    seen = out.setdefault(name, {})
+                    seen[token] = seen.get(token, 0) + n
+    return out
+
+
+def _add(a, b):
+    return {t: a.get(t, 0) + b.get(t, 0) for t in {*a, *b}}
 
 
 def _tally(matches):
@@ -277,13 +287,17 @@ def scan(diff_text):
     #    동시성 표면을 줄이는 변경이 실제로 더 안전하다는 판단이다.
     hits = {}
     axis = {}
-    for k, (p, lab) in with_packs(AXIS_CATEGORIES, "AXIS_TOKENS").items():
+    for k, (p, lab) in AXIS_CATEGORIES.items():
         extra = os.environ.get(AXIS_ENV[k], "").strip() if k in AXIS_ENV else ""
         axis[k] = ((p + "|(?i:%s)" % extra) if extra else p, lab)
-    for name, (pattern, label) in list(with_packs(CATEGORIES, "RISK_TOKENS").items()) + list(axis.items()):
+    rows = []
+    for table, attr in ((CATEGORIES, "RISK_TOKENS"), (axis, "AXIS_TOKENS")):
+        plus, minus = pack_tally(attr, by_file), pack_tally(attr, removed_by_file)
+        rows += [(k, *table.get(k, (None, k)), attr == "AXIS_TOKENS", plus.get(k, {}), minus.get(k, {})) for k in [*table, *sorted({*plus, *minus} - set(table))]]
+    for name, pattern, label, is_axis, plus, minus in rows:
         two_way = name in TWO_WAY_AXES
-        added_tokens = _tally(re.findall(pattern, blob))
-        removed_tokens = _tally(re.findall(pattern, removed_blob)) if added_tokens or two_way else {}
+        added_tokens = _add(_tally(re.findall(pattern, blob)) if pattern else {}, plus)
+        removed_tokens = _add(_tally(re.findall(pattern, removed_blob)) if pattern else {}, minus)
         if not added_tokens and not removed_tokens:
             continue
         # ⛔ **토큰별로** 센다. 카테고리 합계로 세면 같은 카테고리 안의 **치환**을 놓친다 —
@@ -312,22 +326,25 @@ def scan(diff_text):
         if lo and set(exceeded) <= lo:
             hi = HIGH_CONFIDENCE[name]
             lo_re = re.compile(r"(?i)\b(?:%s)\b" % "|".join(sorted(lo)))
-            companion = any(lo_re.search(t) and hi.search(t)
-                            for t in ("\n".join(h["added"]) for h in hunks))
+            companion = any(lo_re.search(t) and (hi.search(t) or any(name in tb and re.search(tb[name], t) for tb in lang_packs.hook_for("RISK_TOKENS", h["path"])))
+                            for h, t in ((h, "\n".join(h["added"])) for h in hunks))
             if not companion:
                 hit["low_confidence_only"] = True
-        if name in AXIS_CATEGORIES:
+        if is_axis:
             hit["axis_only"] = True
-        hits[name] = hit
+        if name in hits:   # 위험 범주가 먼저 온다 — 이름이 같은 관점 축은 위험을 덮지 않고 그 안에 남는다
+            hits[name]["axis"] = hit
+        else:
+            hits[name] = hit
 
     # 역방향 신호: 공유 가변 상태는 동시성 낱말 없이도 data race 를 만든다. 한 줄로 판정할 수 없어 파일의 추가 줄을 통째로 팩에 묻는다
-    shared = lang_packs.hook("shared_mutable")
     for path, lines in by_file.items():
-        if any(f(removed_by_file.get(path, [])) for f in shared):
-            continue          # 삭제 쪽에도 같은 조합이 있었다 — 개명·이동
-        if any(f(lines) for f in shared):
-            entry = hits.setdefault("concurrency", {"label": "동시성", "samples": []})
-            entry.setdefault("samples", []).append("reverse:shared+var")
+        # 삭제 쪽에도 같은 조합이 있었으면 개명·이동이다 — 팩마다 따로 본다
+        if any(f(lines) and not f(removed_by_file.get(path, [])) for f in lang_packs.hook_for("shared_mutable", path)):
+            entry = hits.get("concurrency")
+            if entry is None or entry.get("axis_only"):   # 이름이 같은 관점 축만 있었으면 위험 행을 새로 만들고 축은 그 안에 남긴다
+                entry = hits["concurrency"] = {"label": CATEGORIES["concurrency"][1], "samples": [], **({"axis": entry} if entry else {})}
+            entry["samples"].append("reverse:shared+var")
             entry["reverse_signal"] = path
             break
 
@@ -340,15 +357,16 @@ def scan(diff_text):
         "detail": hits,
         "added_lines": len(all_added),
         "files": len(by_file),
-        "runtime_axes": runtime_axes(blob, removed_blob),
+        "runtime_axes": runtime_axes(by_file, removed_by_file),
         "doc_contract_deleted": doc_contract_deleted(diff_text),
         "plugin_refs": plugin_refs(by_file),
     }
 
 
-def runtime_axes(blob, removed_blob):
-    """실행 필요 축 — 추가 행에서 순증한 축 이름(정렬)."""
-    return sorted(k for k, rx in RUNTIME_AXES.items() if len(rx.findall(blob)) > len(rx.findall(removed_blob)))
+def runtime_axes(by_file, removed_by_file):
+    """실행 필요 축 — 추가 행에서 순증한 축 이름(정렬). 같은 축을 여러 팩이 주면 모두 센다."""
+    plus, minus = pack_tally("RUNTIME_AXES", by_file), pack_tally("RUNTIME_AXES", removed_by_file)
+    return sorted(k for k, t in plus.items() if sum(t.values()) > sum(minus.get(k, {}).values()))
 
 
 def doc_contract_deleted(diff_text):

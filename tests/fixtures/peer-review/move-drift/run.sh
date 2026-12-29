@@ -33,6 +33,12 @@ if grep -q 'SummaryPresentable' "$HERE/.out" && grep -q '못 찾음' "$HERE/.out
 else
   echo "FAIL  A축: 헤더 심볼 미포착 — 렌즈 A4 와 같은 자리를 놓쳤다"; fail=$((fail+1))
 fi
+# 접근 수준 안내는 언어를 단정하지 않는다 — 이동 검사는 어느 언어의 diff 에서나 돈다
+if grep -q '`private` 제거' "$HERE/.out" && ! grep -q 'Swift' "$HERE/.out"; then
+  echo "PASS  $(printf '%-34s' "접근 수준: 언어 이름 없음")"
+else
+  echo "FAIL  접근 수준 안내가 없거나 언어 이름을 댄다"; fail=$((fail+1))
+fi
 # ⛔ 노이즈 방어 — Xcode 양식·지시자가 심볼로 잡히면 리포트가 쓸모없어진다
 for w in Copyright Created MARK; do
   if grep -q "\`$w\`" "$HERE/.out"; then

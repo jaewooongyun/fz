@@ -40,7 +40,7 @@
 Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절은 스택 스킬 모듈을 가리키는 한 줄만 둔다.
 
 - **fz-plan** — Swift Concurrency(계획 시) 섹션. **iOS 16 minimum target 제약**: CLAUDE.md `## Plugins` 참조. 계획에 iOS 17+ API (`@Observable`, `@Bindable`, onChange new signature) 사용 명시 시 `#available` 가드 step 포함 의무. **availability 사전 결정**: SwiftUI State 설계 (iOS 16: `ObservableObject + @StateObject` / iOS 17+: `@Observable + @State`) → plan에 `#available` 분기 명시
-- **fz-code · fz-fix** — SwiftUI Expert(구현 · 수정 시) + Swift Concurrency(구현 · 수정 시) 섹션. SwiftUI View 작업 시 `swiftui-expert` 플러그인 패턴 참조. **최소 타겟 제약**: CLAUDE.md `## Plugins` 참조. 최소 타겟 이상 API 사용 시 availability 가드 필수. 자동 감지: 코드에 SwiftUI/Concurrency 패턴 발견 시 플러그인 적극 참조(트리거 목록: 아래 자동 감지 트리거). **역방향 트리거**: 아래 역방향 감지 트리거 — `@MainActor`/`actor` 등이 없어도 싱글톤+가변상태 감지 시 안전성 분석 활성화(fz-fix 가 수정 전에 대는 3 패턴의 Swift 꼴은 아래 § 수정 전 3 패턴)
+- **fz-code · fz-fix** — SwiftUI Expert(구현 · 수정 시) + Swift Concurrency(구현 · 수정 시) 섹션. SwiftUI View 작업 시 `swiftui-expert` 플러그인 패턴 참조. **최소 타겟 제약**: CLAUDE.md `## Plugins` 참조. 최소 타겟 이상 API 사용 시 availability 가드 필수. 자동 감지: 코드에 SwiftUI/Concurrency 패턴 발견 시 플러그인 적극 참조(트리거 목록: 아래 자동 감지 트리거). **역방향 트리거**: 아래 역방향 감지 트리거 — `@MainActor`/`actor` 등이 없어도 싱글톤+가변상태 감지 시 안전성 분석 활성화(고칠 때 할 일은 그 표의 `고칠 때` 칸)
 - **fz-review** — SwiftUI Expert + Swift Concurrency (리뷰 시) 섹션. diff에 `@MainActor|actor|async|@Observable` 감지 시 해당 플러그인 참조. **역방향 트리거**: 동시성 키워드 없어도 `static let shared` + `var` 등 감지 시 Concurrency Safety 적용. **iOS 16 minimum target 검증**: diff에 iOS 17+ API (`@Observable`, `@Bindable`, onChange new signature) 사용 시 `#available` 가드 존재 여부 검증 의무
 - **fz-discover** — SwiftUI Expert(상태 관리 결정 시) + Swift Concurrency(동시성 관련 제약 시)
 - **fz-search** — SwiftUI Expert 섹션 (탐색 시 View 구조/패턴 판단 기준)
@@ -96,25 +96,19 @@ Swift Concurrency/SwiftUI 플러그인 활성 여부와 **무관하게** 항상 
 
 ### Level 1 (구문 — 항상 적용)
 
-| 존재 패턴 | 부재 패턴 | 진단 |
-|----------|----------|------|
-| `static let shared` + `var` (가변 stored property) | `@MainActor` / `actor` / `NSLock` / `os_unfair_lock` / `OSAllocatedUnfairLock` / `DispatchQueue` 동기화 없음 | **싱글톤 가변 상태 동기화 누락**. 쓰기/읽기 스레드 분석 필요 |
-| `static let shared` + `deinit` | — | **싱글톤 deinit dead code**. 프로세스 종료 시에만 호출 → 정리 로직 미실행 |
+| 존재 패턴 | 부재 패턴 | 진단 | 고칠 때 |
+|----------|----------|------|------|
+| `static let shared` + `var` (가변 stored property) | `@MainActor` / `actor` / `NSLock` / `os_unfair_lock` / `OSAllocatedUnfairLock` / `DispatchQueue` 동기화 없음 | **싱글톤 가변 상태 동기화 누락**. 쓰기/읽기 스레드 분석 필요 | 동기화를 더하거나 actor 전환을 검토한다 |
+| `static let shared` + `deinit` | — | **싱글톤 deinit dead code**. 프로세스 종료 시에만 호출 → 정리 로직 미실행 | 정리 로직을 실행되는 자리로 옮기거나 지운다 |
 
 ### Level 2 (의미론 — 검증 4-J에서 사용)
 
-| 존재 패턴 | 부재 패턴 | 진단 |
-|----------|----------|------|
-| completion handler / `pathUpdateHandler` / delegate callback | callback 내부에 `DispatchQueue.main` / `@MainActor` 없음 | **콜백 실행 스레드 ≠ 소비자 스레드 가능성**. 문서 조회로 API 콜백 스레드 확인 |
-| 비동기 API 초기화 + stored property 기본값 | — | **첫 콜백 전 기본값의 소비자 영향**. guard/if 분기에서 잘못된 분기 진입 가능 |
-| `ObservableObject` + `@Published var` | `@MainActor` 없음 | **@Published background 쓰기 시 UI 스레드 위반**. 런타임 경고 발생 |
-| 프레임워크 생명주기 콜백(RIBs `didBecomeActive`/`willResignActive` 등) 내 `@MainActor` 멤버 접근 또는 `MainActor.assumeIsolated` | 콜백 자체 nonisolated — 프레임워크가 호출 스레드 비보장 (RIBs activate()는 동기 직접 호출) | **bridge 선택을 결정으로 취급**: assumeIsolated(main 가정, 위반 시 crash=조기 탐지 덫) / `Task { @MainActor }`(무조건 보장, 생명주기 async화) / `Task.immediate`(iOS 26+ [verified], main이면 동기 실행) — trade-off 1회 제시 의무. 기존 Interactor 패턴 답습도 면제 아님 |
-
-### 수정 전 3 패턴 (fz-fix)
-
-1. **싱글톤 가변 상태**: `static let shared` + 가변 stored property (`var X: T`) — 동기화 메커니즘(`@MainActor` / `actor` / `NSLock` / `OSAllocatedUnfairLock` / serial queue) 부재 시 data race 위험. 수정 시 동기화 추가 또는 actor 전환 검토.
-2. **콜백 스레드 모호**: completion handler / `pathUpdateHandler` / delegate callback 내부에 `DispatchQueue.main` / `@MainActor` 보호 부재 — 콜백 실행 스레드 ≠ 소비자 스레드 가능성. 문서 조회로 API 콜백 스레드 확인 후 수정.
-3. **ObservableObject + @Published + @MainActor 부재**: `@Published var` 쓰기가 background 스레드에서 발생할 수 있는데 클래스/메서드에 `@MainActor` 부재 — UI 스레드 위반 런타임 경고. 수정 시 `@MainActor` 추가 또는 `await MainActor.run` 래핑.
+| 존재 패턴 | 부재 패턴 | 진단 | 고칠 때 |
+|----------|----------|------|------|
+| completion handler / `pathUpdateHandler` / delegate callback | callback 내부에 `DispatchQueue.main` / `@MainActor` 없음 | **콜백 실행 스레드 ≠ 소비자 스레드 가능성**. 문서 조회로 API 콜백 스레드 확인 | 콜백 스레드를 확인한 뒤에 고친다 |
+| 비동기 API 초기화 + stored property 기본값 | — | **첫 콜백 전 기본값의 소비자 영향**. guard/if 분기에서 잘못된 분기 진입 가능 | 소비자가 '아직 모름' 을 가르게 한다 |
+| `ObservableObject` + `@Published var` | `@MainActor` 없음 | **@Published background 쓰기 시 UI 스레드 위반**. 런타임 경고 발생 | `@MainActor` 를 붙이거나 쓰기만 `await MainActor.run` 으로 감싼다 |
+| 프레임워크 생명주기 콜백(RIBs `didBecomeActive`/`willResignActive` 등) 내 `@MainActor` 멤버 접근 또는 `MainActor.assumeIsolated` | 콜백 자체 nonisolated — 프레임워크가 호출 스레드 비보장 (RIBs activate()는 동기 직접 호출) | **bridge 선택을 결정으로 취급**: assumeIsolated(main 가정, 위반 시 crash=조기 탐지 덫) / `Task { @MainActor }`(무조건 보장, 생명주기 async화) / `Task.immediate`(iOS 26+ [verified], main이면 동기 실행) — trade-off 1회 제시 의무. 기존 Interactor 패턴 답습도 면제 아님 | 진단 칸의 세 방법을 견줘 고른다 |
 
 ### 프레임워크가 캐시하는 getter (fz-fix)
 

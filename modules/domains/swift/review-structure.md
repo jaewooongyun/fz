@@ -1,12 +1,11 @@
 # Swift 구조 리뷰 기준
 
 > 구조 눈(`arch-lens` · `review-arch`)과 구조 비평 기준이 Swift 코드에 더하는 것이다. Lead 가 브리프의 `언어 팩` 줄로 이 파일의 경로를 준다.
-> 라이브러리별 항목은 코드베이스에서 그 라이브러리를 실제로 쓸 때만 적용한다.
+> 라이브러리별 동작은 `review-quality.md` § 라이브러리 시맨틱에 있다. 지적이 라이브러리의 동작에 기대면 함께 읽는다.
 
 ## 목차
 
 - [상태와 생명주기](#상태와-생명주기)
-- [라이브러리 시맨틱](#라이브러리-시맨틱)
 - [상속과 계약 · 값과 참조](#상속과-계약--값과-참조)
 - [확장성](#확장성)
 - [Few-shot](#few-shot)
@@ -19,15 +18,6 @@
 - 컴포넌트가 살아있는 동안 유지되는 상태를 영속 저장소에 중복 저장하고 있지 않은가? (RIBs: Interactor 라이프사이클 기준)
 - **싱글톤 스레드 접근성**: `static let shared` + `internal` getter → 모듈 내 임의 스레드에서 읽기 가능. main confinement 쓰기가 있어도 읽기 보장 불가 → `@MainActor`/`actor` 전환이 근본 해결. `plugin-refs.md` § 역방향 감지 트리거 참조
 - 앱 생명주기 진입점(AppDelegate, SceneDelegate, UIWindow extension)에서 모듈 연동이 올바른가?
-
-## 라이브러리 시맨틱
-
-- **RxSwift `subscribe(onError:)` 누락**: 업스트림 함수가 `async`(non-throws)이고 내부에서 `try?`로 에러를 흡수하면 Single은 error emit 불가 → onError 누락이 regression이 아님
-- **RxSwift `subscribe(with:)`**: self를 약하게 캡처하고 클로저 실행 동안만 owner를 강하게 참조. retain cycle 아님. Task { await owner... }는 Task 완료까지 owner를 강하게 보유하지만, 해제 지연이 있을 뿐 lifecycle 위반은 아님
-- **Kingfisher 8 Task 스레드**: `Task { }` body는 cooperative thread pool. 구 콜백 기본값은 main queue → @MainActor 없이 UI 접근하면 regression
-- **`static var computed` vs `static let`**: computed property는 매번 새 인스턴스 생성 → 싱글톤 의도이면 regression
-- **싱글톤 lifecycle**: `static let shared` → deinit은 프로세스 종료 시에만 호출. deinit 내 정리 로직(cancel, removeObserver)은 dead code
-- **NWPathMonitor 콜백 스레드**: `pathUpdateHandler`는 `start(queue:)`의 queue에서 실행. main이 아니면 property 쓰기가 background → main thread 읽기와 data race
 
 ## 상속과 계약 · 값과 참조
 

@@ -22,24 +22,16 @@
 
 ## 동시성 감사의 꼴
 
-`modules/safety-audit.md` 의 절차 번호를 따른다. 적힌 줄이 그 단계에서 Swift 로 찾을 모양이다.
+`modules/safety-audit.md` 의 절차가 Swift 에서 찾을 꼴이다. 판정 이름 · 심각도 · 점검표는 그 문서에 있다.
 
-2. 각 타입: `static let shared` / `static let instance` 패턴 확인 (싱글톤 여부)
-   a. 모든 stored `var` property에 동기화 보호 확인 (`@MainActor` / `actor` / `NSLock` / `os_unfair_lock` / `OSAllocatedUnfairLock` / `DispatchQueue` serial)
-   c. `deinit` 존재 → **"singleton_deinit_dead_code" (severity: Minor)**
-5. **@Published property이면 (Level 2 — 권장)**:
-   a. 쓰기 경로가 main thread인지 확인
-   b. background 쓰기 → **"published_background_mutation" (severity: Major)**
-   a. 외부 SDK 객체를 `?.` optional chaining으로 호출하는 패턴 식별
-   a. `Task { }` 또는 `Task.detached { }` 블록 내에서 `self.property = value` 패턴 식별 (싱글톤 여부 불문)
-   c. Main thread 소비자 존재 + `MainActor.run` 밖에서 쓰기 → **"task_property_write_race" (severity: Major)**
-   d. 특히 "리뷰어 조언으로 MainActor 범위를 줄이는" 상황에서 발생 — 순수 연산만 밖으로, side effect는 안에 유지
-
-체크리스트의 Swift 꼴이다.
-
-- [ ] 싱글톤 deinit 존재 시 dead code 확인?
-- [ ] @Published 쓰기가 main thread에서 발생?
-- [ ] Task 내부에서 self.property 쓰기가 MainActor.run 밖에 있지 않은가? (소비자가 Main thread인 경우)
+| 절차 | Swift 에서 찾을 꼴 |
+|---|---|
+| 2 공유 인스턴스 | `static let shared` · `static let instance` |
+| 3-a 동기화 보호 | 모든 stored `var` 에 `@MainActor` · `actor` · `NSLock` · `os_unfair_lock` · `OSAllocatedUnfairLock` · serial `DispatchQueue` 가운데 하나 |
+| 3-c 소멸 시점 정리 | `deinit` |
+| 5 화면에 알리는 상태 | `@Published` |
+| 9-a 비동기 블록 안의 쓰기 | `Task { }` · `Task.detached { }` 안의 `self.property = value` |
+| 9-c 주 스레드로 옮기지 않은 쓰기 | `MainActor.run` 밖의 쓰기 |
 
 ## 화면 코드
 
@@ -77,10 +69,7 @@ xcrun --sdk iphonesimulator swiftc -emit-sil -o /dev/null -strict-concurrency=co
 
 ## 오류 경로의 라이브러리 시맨틱
 
-`modules/peer-review-gates.md` Gate 4.8 이 오류 경로를 따질 때 댄다. Kingfisher/URLSession 콜백에서 오류를 스트림으로 옮기는 자리가 대표다.
-
-- Kingfisher 8 `retrieveImage` 자체는 throws이지만, 호출부에서 `try?`로 감싸면 Single에게 에러 전달 안 됨
-- RxSwift `flatMapLatest` + `subscribe()` (onError 없음): 업스트림이 error emit 불가면 안전
+`modules/peer-review-gates.md` Gate 4.8 이 오류 경로를 따질 때 `review-quality.md` § 라이브러리 시맨틱의 Kingfisher · RxSwift 항목을 댄다. Kingfisher/URLSession 콜백에서 오류를 스트림으로 옮기는 자리가 대표다.
 
 ## 상속 사슬
 
@@ -90,7 +79,7 @@ xcrun --sdk iphonesimulator swiftc -emit-sil -o /dev/null -strict-concurrency=co
 
 ## 이름 규칙
 
-`modules/review-checks.md` 검증 4-N 의 다섯 축을 Swift 로 읽은 것이다. 참조: 메모리 `Swift API Design Guidelines 교훈` — Apple Swift API Design Guidelines 5축 self-check.
+`modules/review-checks.md` 검증 4-N 의 다섯 축을 Swift 로 읽은 것이다. 기준은 Apple 의 Swift API Design Guidelines 다.
 
 - 새 식별자 추출: Grep `"^(\+\s*)?(func|private func|fileprivate func|public func|class|struct|enum|let|var) "`
 - (a) 반환값 있는데 동사형 → 위반 (예: getOrder(), checkOrder())

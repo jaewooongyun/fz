@@ -603,3 +603,17 @@ Workflow 도구로 에이전트를 돌리는 스킬의 규약(준비 · 호출 �
 | Round 1 독립성 | 초기 생성 호출에 피어 데이터 미주입 (구조적 보장) |
 | Task Brief 5요소 | [역할][문제/컨텍스트][목표] + schema(=Deliverable) + OVERRIDE(=Constraints) |
 | 합의/불합의 명시 | schema 필드로 표현 (예: mutability/severity + evidence) |
+
+---
+
+## 13. 언어 팩을 더할 때
+
+언어에 매인 지식은 `modules/domains/<언어>/` 폴더와 `modules/domains/README.md` 의 팩 목록에만 넣는다. 있던 스킬 · 모듈 · 에이전트 · 스크립트를 고쳐야 한다면 그 자리에 다른 언어가 남아 있다는 뜻이라 거기부터 중립으로 고친다. 차례는 아래와 같다.
+
+1. `modules/domains/<언어>/pack.json` 을 만든다. 칸 다섯의 뜻은 `scripts/lang_packs.py` 머리에 있다. `words` 에는 코어 문서에 나오면 안 되는 그 언어의 낱말을 적는다
+2. 역할 문서는 필요한 것만 만든다. 역할마다의 파일 이름은 `modules/stack-skill.md` § 언어 팩의 표를 따른다. 없는 역할은 건너뛴다
+3. 팩 목록에 행 하나를 더한다. `scripts/check_core_neutral.py` 가 폴더와 행을 맞춰 본다
+4. 전용 판정이 있으면 `scripts/pack_<언어>.py` 를 만들고 그 언어의 시험은 같은 파일의 `self_test()` 에 둔다(`lang_packs.py --self-test` 가 팩마다 돌린다). 스크립트 수를 적은 문서도 함께 고친다
+5. GPT 눈에도 실으려면 `gpt-skills/<역할>/references/domain-<이름>.md` 를 만든다. 첫머리에 적용 조건(`> Read only when …`)과 등급 상한(`ruleSource=plugin-default` · suggestion)을 적는다. 꼴은 `scripts/check_gpt_skill_portability.py` 가 본다
+
+뺄 때는 폴더와 판정 스크립트를 지우고 팩 목록과 `tests/fixtures/docs/` 의 표 셋(`finding-contracts.tsv` · `neutral-allow.tsv` · `layer-allow.tsv`)에서 그 언어의 행을 함께 지운다. 코어의 자체 시험은 팩이 하나도 없어도 돈다.

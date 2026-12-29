@@ -4,9 +4,9 @@
 > 아래 섹션을 프로젝트에 맞게 작성하세요. fz 스킬/에이전트/모듈이 이 파일을 참조합니다.
 
 ## Architecture
-- **아키텍처 패턴**: (예: RIBs + Clean Architecture, MVVM, MVC, Hexagonal 등)
+- **아키텍처 패턴**: (예: Clean Architecture, MVVM, MVC, Hexagonal 등)
 - **레이어 규칙**: (예: 상위→하위만 참조, Dependency Rule 등)
-- **네이밍**: (예: {Feature}Router, {Feature}ViewModel 등)
+- **네이밍**: (예: 화면 단위의 이름, 역할 접미사, 파일 이름 규칙 등)
 - **상세 가이드라인 파일**: (있으면 경로)
 
 ## Build
@@ -34,7 +34,7 @@
 <!-- - 트래커(티켓 시스템) MCP 서버: (서버 이름 — 쓰면 주석을 푼다. 없으면 티켓은 수동 입력) -->
 
 ## Plugins
-- **최소 타겟**: (예: iOS 16, Node 18 등)
+- **최소 타겟**: (예: Node 18, Python 3.11 등)
 - (사용 중인 플러그인 목록과 설정)
 
 ## External Models

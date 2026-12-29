@@ -861,11 +861,6 @@ def audit_counts(agents) -> dict:
     return {"serena": serena, "control": control, "work": work, "names": names, "other": other}
 
 
-# 상태 기록(세션 시작 때 Lead 가 적는 `evidence/tools.md` 첫 줄)의 Serena 부분만 읽는다 — 꼬리(선택 도구 · 스택 스킬)의
-#   옛 형식 · 새 형식과 무관하다. 형식 · 대상 트리 · sha 검사는 check_evidence_slots.py 의 몫이다.
-STATE_ACTIVE = re.compile(r"^Serena: active \S.*? @[0-9a-f]{7,40} \(languages: ([^)]*)\)(?=$| · )")
-STATE_UNUSED = re.compile(r"^\[Serena 미사용 — (\S[^\]]*)\](?=$| · )")
-STATE_STACK = re.compile(r" · 스택 스킬 ([^\s,]+(?:, [^\s,]+)*)")   # 꼬리의 스택 스킬 — 종료 훅 훑기의 기록에만 싣는다(판정에 쓰지 않는다)
 # 켜진 언어 이름 → 그 언어 서버가 다루는 확장자(Serena 의 언어별 파일 규칙에서 옮겼다). ⛔ 표에 없는 이름이면 판정하지 않는다(exit 2)
 LANG_EXTS = {
     "bash": (".sh", ".bash"),
@@ -892,13 +887,11 @@ def read_tools_md(path):
             first = fh.readline().strip()
     except (OSError, UnicodeDecodeError):
         return None
-    st = STATE_STACK.search(first)
-    stack = None if st is None else [] if st.group(1) == "없음" else st.group(1).split(", ")
-    m = STATE_ACTIVE.match(first)
-    if m:
-        return {"state": "active", "langs": [x.strip().lower() for x in m.group(1).split(",") if x.strip()], "stack": stack}
-    m = STATE_UNUSED.match(first)
-    return {"state": "unused", "reason": m.group(1), "stack": stack} if m else None
+    st = fz_readers.read_state(first)   # 꼬리가 옛 꼴이어도 심볼 도구 부분은 읽는다 — 꼴 · 대상 트리 · sha 는 check_evidence_slots 가 본다
+    stack, own = None if st["stack"] is None else [] if st["stack"] == "없음" else st["stack"].split(", "), st["serena"] or {}
+    if own.get("sha"):
+        return {"state": "active", "langs": [x.strip().lower() for x in own["langs"].split(",") if x.strip()], "stack": stack}
+    return {"state": "unused", "reason": own["reason"], "stack": stack} if own.get("reason") else None
 
 
 def target_side(target, exts) -> str:

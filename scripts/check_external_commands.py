@@ -35,6 +35,7 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lang_packs   # noqa: E402 — 형제 모듈(언어 팩 폴더의 한 곳)
 import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 
 OK, VIOLATION, UNRUN = 0, 1, 2
@@ -99,7 +100,7 @@ def scan_commands(root: pathlib.Path):
     for g in SCAN_GLOBS:
         for q in sorted(root.glob(g)):
             n += 1
-            if q.relative_to(root).as_posix().startswith("modules/domains/"):
+            if lang_packs.in_pack(q.relative_to(root).as_posix()):
                 continue
             for blk in CODE_BLOCK.findall(q.read_text(encoding="utf-8")):
                 for m in FIRST_TOKEN.finditer(blk):

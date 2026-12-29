@@ -142,6 +142,7 @@ def check_agents(root: pathlib.Path) -> tuple[int, list[str], int, list[str]]:
     return (VIOLATION if bad else OK), bad, len(names), notes
 
 
+STANDARD_SECTION = re.compile(r"^##[ \t]+12\.[^\n]*$", re.M)
 STANDARD_HEAD = re.compile(r"^#{2,4}[ \t]+표준 패턴(?:[ \t]+\d+종)?(?:[ \t]+\(.*\))?[ \t]*$", re.M)   # `표준 패턴 3종 예시` 처럼 다른 말이 붙은 제목은 정본이 아니다
 OVERRIDE_ROW = re.compile(r"[ \t]*\d+[.)][ \t]+\*\*OVERRIDE 블록\*\*")
 
@@ -155,10 +156,11 @@ def check_contract(root: pathlib.Path) -> tuple[int, list[str]]:
         text = fz_readers.outside_fences(f.read_text(encoding="utf-8"))   # 울타리 안의 같은 말은 원문이 아니다
     except (OSError, UnicodeDecodeError) as e:
         return UNRUN, [f"{STANDARD_DOC} 를 읽지 못했다 — {e}"]
+    text = md_section.under(text, STANDARD_SECTION) or ""   # 다른 절로 옮긴 표준은 문서들이 가리키는 자리에 없다
     heads = STANDARD_HEAD.findall(text)
-    rows = [x for x in (md_section.section(text, STANDARD_HEAD) or "").splitlines() if OVERRIDE_ROW.match(x)]
+    rows = [x for x in (md_section.under(text, STANDARD_HEAD) or "").splitlines() if OVERRIDE_ROW.match(x)]
     if len(heads) != 1 or len(rows) != 1 or rows[0].count('"') < 2:   # 둘이면 어느 쪽을 복사할지 모른다
-        return VIOLATION, [f"{STANDARD_DOC}: `표준 패턴` 절이 {len(heads)}개 · 그 안의 OVERRIDE 블록 줄(따옴표 안 원문)이 {len(rows)}개다(하나씩이어야 한다)"]
+        return VIOLATION, [f"{STANDARD_DOC} § 12: `표준 패턴` 절이 {len(heads)}개 · 그 안의 OVERRIDE 블록 줄(따옴표 안 원문)이 {len(rows)}개다(하나씩이어야 한다)"]
     body = rows[0].split('"')[1]   # 복사해 쓰는 원문 — 설명 · 예시에만 있으면 즉석 워커가 받지 못한다
     if PHRASE not in body:
         return VIOLATION, [f"{STANDARD_DOC}: OVERRIDE 표준 원문에 금지 문구 없음"]
@@ -268,7 +270,7 @@ def self_test() -> int:
         return f"---\nname: x\ndescription: >-\n  {desc}\nmodel: sonnet\n---\n\n{body}\n"
 
     def contract(front, said):
-        return f"# 가이드\n\n{front}\n\n### 표준 패턴\n\n1. **OVERRIDE 블록**: \"원문 {said}\" [근거]\n\n## 배치\n\n본문\n"
+        return f"# 가이드\n\n## 12. Workflow\n\n{front}\n\n### 표준 패턴\n\n1. **OVERRIDE 블록**: \"원문 {said}\" [근거]\n\n## 배치\n\n본문\n"
 
     base = {
         "workflows/a.js": inside,
@@ -313,7 +315,8 @@ def self_test() -> int:
     case_run("contract-lookalike-heading", {**base, "guides/skill-authoring.md": contract(f"### 표준 패턴 3종 예시\n\n{example}", "끝.")}, VIOLATION, "원문에 금지 문구 없음")
     real = contract("본문", ban_line)
     row = next(x for x in real.splitlines() if "OVERRIDE" in x)
-    for k, doc in (("contract-lookalike-only", real.replace("### 표준 패턴", "### 표준 패턴 3종 예시")), ("contract-two-sections", real + "\n## 표준 패턴 3종 (사본)\n\n본문\n"),
+    for k, doc in (("contract-lookalike-only", real.replace("### 표준 패턴", "### 표준 패턴 3종 예시")), ("contract-two-sections", real.replace("## 배치", "### 표준 패턴 3종 (사본)\n\n본문\n\n## 배치")),
+                   ("contract-moved-to-appendix", real.replace("## 12. Workflow\n", "## 12. Workflow\n\n본문\n\n## 부록\n")),
                    ("contract-two-override-rows", real.replace(row, row + "\n" + row.replace(ban_line, "끝."))),
                    ("contract-two-rows-paren", real.replace(row, row + "\n" + row.replace("1.", "2)", 1)))):
         case_run(k, {**base, "guides/skill-authoring.md": doc}, VIOLATION, "하나씩이어야 한다")

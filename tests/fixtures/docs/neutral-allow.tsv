@@ -5,7 +5,6 @@ modules/context-artifacts.md	§ index.md 프로토콜	예시 — 한 언어로 �
 modules/context-artifacts.md	Essential: "[plan] Step 3개	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
 modules/context-artifacts.md	일회성 지식 질문	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
 modules/context-artifacts.md	§ 예시 2: discover-journal.md (discover-journal 형식)	예시 — 한 언어로 적어야 읽히는 BAD/GOOD · 산출물 표본이다. 절차가 아니다
-modules/context-artifacts.md	시뮬 · 런타임 · 실제 기기를 전제한 질문	검사기가 찾는 낱말 — scripts/check_journal_claims.py 가 저널에서 이 명령을 찾는다
 modules/cross-validation.md	LSP references 0건	잰 값 — 어느 언어에서 잰 수인지 적어야 다른 언어에 옮겨 쓰지 않는다
 modules/peer-review-gates.md	3/3 에이전트	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
 modules/peer-review-gates.md	§ Gate 4.7-A: Deleted Logic Migration Check	겪은 사례의 기록 — 이름을 지우면 무엇이 틀렸는지 읽을 수 없다
@@ -40,3 +39,9 @@ skills/fz-pr-digest/SKILL.md	gh pr view {PR_NUMBER} --json	실행 명령 — 코
 skills/fz-pr-digest/SKILL.md	gh pr diff {PR_NUMBER}	실행 명령 — 코드 호스트에서 읽는 줄이다. 도구가 없으면 § 1.1 의 둘째 갈래가 git 으로 받는다
 skills/fz-manage/SKILL.md	| allowed-tools | serena(7)	예시 — deps 가 찍는 출력의 꼴이다. 절차가 아니다
 skills/fz-manage/SKILL.md	§ MCP 의존성 매트릭스	예시 — deps 가 찍는 출력의 꼴이다. 절차가 아니다
+templates/skill-template.md	mcp__plugin_fz_serena__find_symbol,	권한 선언의 예 — 도구 이름 그대로 적어야 한다. 없는 도구면 쓰이지 않을 뿐이다
+templates/skill-template.md	쓰기 꼴은 로컬(add · commit · rebase)도	막는 꼴의 예 — 사전 승인하지 않을 명령의 이름이다
+templates/agent-template.md	§ System Prompt Body	에이전트에 줄 도구 이름의 꼴과 심볼 도구 블록의 원문 — 그 도구를 가진 에이전트만 이 글을 받는다
+templates/agent-template.md	`## Symbol tools` 블록은 `tools:` 에	블록을 넣을지 가르는 도구 이름 — 권한 선언의 이름과 같아야 한다
+templates/agent-template.md	| Symbol reader |	권한 선언의 예 — 도구 이름 그대로 적어야 한다
+templates/check-catalog-plan.md	| F-995 |	점검 카탈로그의 원문 — GPT 스킬 둘이 글자 그대로 싣는다

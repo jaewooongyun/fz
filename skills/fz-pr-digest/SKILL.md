@@ -105,9 +105,9 @@ PR 번호:
   gh pr view {PR_NUMBER} --json baseRefName,headRefName,title,body,files,additions,deletions
   gh pr diff {PR_NUMBER} > ${WORK_DIR}/diff.patch
 
-PR 번호인데 코드 호스트 도구가 없거나 인증이 안 됐으면:
-  bash "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/fetch_pr_refs.sh" --target {PR_NUMBER}   # pr-{N} 을 받는다 · exit 5 = head 만 받음
-  git diff {base}...pr-{PR_NUMBER} > ${WORK_DIR}/diff.patch   # base 브랜치는 사용자에게 묻는다
+PR 번호인데 코드 호스트 도구가 없거나 인증이 안 됐으면 — base 브랜치는 사용자에게 묻는다:
+  bash "${FZ_PLUGIN_ROOT}/skills/fz-peer-review/scripts/fetch_pr_refs.sh" --target {PR_NUMBER} --base {base}   # pr-{N} 과 base 를 같은 원격에서 받는다 · 0 이 아니면 멈춘다
+  git diff refs/remotes/{원격}/{base}...refs/heads/pr-{PR_NUMBER} > ${WORK_DIR}/diff.patch   # {원격} = 위 명령의 FETCH-OK 줄에 있는 이름. 로컬 base 는 낡았을 수 있어 쓰지 않는다. 짧은 이름은 같은 이름의 태그나 브랜치로 풀릴 수 있다
   제목 · 본문은 사용자가 준 글로 채우고, 없으면 [코드 호스트 미조회 — <사유>] 를 적는다
 
 branch:

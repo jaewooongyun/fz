@@ -21,12 +21,17 @@
 
 ## 라이브러리 시맨틱
 
-- **Kingfisher 8 async API**: `retrieveImage(with:)` async throws. 호출부에서 `try?`로 감싸면 에러가 호출자에게 전달되지 않음 → 에러 전파 이슈 주장 시 반드시 호출부 `try?` 여부 확인
-- **Kingfisher 8 콜백 기본 큐**: Kingfisher 7/8 completion callback 기본값은 `.mainCurrentOrAsync`. `Task { }` 전환 시 @MainActor 없으면 thread가 달라짐 → UI 접근 regression 가능
+구조 눈 · 품질 눈 · 피어 리뷰의 오류 경로 점검이 함께 읽는다.
+
+- **RxSwift `subscribe(onError:)` 누락**: 업스트림 함수가 `async`(non-throws)이고 내부에서 `try?`로 에러를 흡수하면 Single은 error emit 불가 → onError 누락이 regression이 아님. `flatMapLatest` + `subscribe()`(onError 없음)도 업스트림이 error emit 불가면 안전
+- **RxSwift `subscribe(with:)`**: self를 약하게 캡처하고 클로저 실행 동안만 owner를 강하게 참조. retain cycle 아님. Task { await owner... }는 Task 완료까지 owner를 강하게 보유하지만, 해제 지연이 있을 뿐 lifecycle 위반은 아님
+- **Kingfisher 8 async API**: `retrieveImage(with:)` async throws. 호출부에서 `try?`로 감싸면 에러가 호출자(Single 등)에게 전달되지 않음 → 에러 전파 이슈 주장 시 반드시 호출부 `try?` 여부 확인
+- **Kingfisher 8 콜백 기본 큐**: Kingfisher 7/8 completion callback 기본값은 `.mainCurrentOrAsync`. `Task { }` 본문은 cooperative thread pool 이라 @MainActor 없이 전환하면 thread가 달라짐 → UI 접근 regression 가능
+- **NWPathMonitor 콜백 스레드**: `pathUpdateHandler`는 `start(queue:)`의 queue에서 실행. main이 아니면 property 쓰기가 background → main thread 읽기와 data race
 - **`@MainActor @objc` 조합**: ObjC 런타임은 Swift actor isolation을 인식하지 못함. @objc 메서드에 @MainActor를 붙여도 ObjC 호출자가 임의 스레드에서 호출 가능
 - **`static var computed`**: 매 접근마다 새 인스턴스 생성. 싱글톤/공유 캐시 의도면 `static let`으로 수정 필요 → regression
 - **싱글톤 가변 상태**: `static let shared` + mutable `var` → 동기화 메커니즘 필수. `DispatchQueue.main.async` 쓰기면 "모든 읽기도 main인가?" 역추적 필수. `plugin-refs.md` § 역방향 감지 트리거 참조
-- **싱글톤 deinit**: `static let shared` + `private init()` → deinit 내 정리 로직(cancel, removeObserver)은 dead code
+- **싱글톤 deinit**: `static let shared` 의 deinit 은 프로세스 종료 시에만 호출 → deinit 내 정리 로직(cancel, removeObserver)은 dead code
 
 ## 컴포넌트 역할 경계 예시
 

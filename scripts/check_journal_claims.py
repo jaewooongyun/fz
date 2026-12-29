@@ -10,7 +10,7 @@
 | 잰 비교 판정 `A 와 같다`(F-1099) | `적용: <바꾼 값이 켜졌다는 기록 줄 · 화면>` |
 | 측정을 인용한 `권고`(F-1100) | `잰 장면 N · <런타임> · 못 잰 것: <범위 | 없음>` — 권고하는 꼴 그대로 잰 수 |
 | `막힌다` · `막는다` · `동작한다` · `동작하지 않는다`(F-1112) | `모양: <상태> 잼 · <상태> 못 잼` — 상태마다. 저널에 `모양 상태: 펼침 · 접힘 · …` 을 적었으면 그 상태 전부, 모양이 하나뿐이면 `모양 상태: 하나 — <사유>` 한 줄 |
-| 질문 · 프로브 절의 시뮬 · 런타임 · 기기 전제(F-1072) | 저널에 `simctl list runtimes` 결과와 `create` 시험의 `exit N`(코드 울타리 안이어도 된다) |
+| 질문 · 프로브 절의 시뮬 · 런타임 · 기기 전제(F-1072) | 저널에 `런타임 목록: <명령> → <결과>` 와 `만들기 시험: <명령> exit N`(코드 울타리 안이어도 된다 · 명령은 그 플랫폼의 것 — 언어 팩의 빌드 문서가 정한다) |
 | 결정 질문 — 질문 절의 `- Q1 …` · `### Q1 …` · `| Q1 | …` · 물음으로 끝나는 항목(F-1070 · F-1092) | `스펙: "<문장>"` 또는 `스펙: 없음 — "<낱말>" 적중 0 · exit 1`. 적중이 있으면 `없음` 이 아니라 그 문장을 인용한다. `--spec` 이 있으면 인용과 적중 수를 다시 세고, 없으면 세지 않았다고 알린다 |
 | 표의 `코드 판독` 표지(F-1316) | 판정 칸에도 표지가 남는다. 그 id 를 옮긴 질문 · 판정 줄에도 남는다 |
 | 가정 표지가 붙은 부호 있는 수(`+13` · `-13`)(F-1071) | 같은 수가 나오는 모든 문서의 모든 줄에 가정 표지나 출처 정정(`+13 → +8`) |
@@ -160,8 +160,8 @@ def claim_lines(name, lines, whole, env, specs, numbers):
         for fid, shape, told, todo in LINE_RULES:
             if shape.search(NOT_A_SHAPE.sub("", said) if fid == "F-1112" else said) and not told(ln, whole):
                 say(n, fid, ln, todo)
-        if ("질문" in path or "프로브" in path.rsplit(" / ", 1)[-1]) and re.search(r"시뮬|런타임|실기기|실제 기기|기기(?:에서| 꼴)", ln) and not env:
-            say(n, "F-1072", ln, "저널에 `simctl list runtimes` 결과와 `create` 시험의 `exit N`")
+        if ("질문" in path or "프로브" in path.rsplit(" / ", 1)[-1]) and re.search(r"시뮬|런타임(?! 목록)|실기기|실제 기기|기기(?:에서| 꼴)", ln) and not env:
+            say(n, "F-1072", ln, "저널에 `런타임 목록: <명령> → <결과>` 와 `만들기 시험: <명령> exit N`")
         row = ln.lstrip().startswith("|")
         intro = ln if ln.strip() and not row else intro   # 표 앞 문장의 가정 표지는 그 표의 수 전부에 걸린다
         under = bool(row and ASSUMED.search(intro))
@@ -311,7 +311,7 @@ def run(work, specs=(), comp=None):
         raw = {os.path.basename(f): open(f, encoding="utf-8").read() for f in files}
         docs = [(name, list(fz_readers.unfenced_lines(text))) for name, text in raw.items()]
         texts, whole, out = spec_files(specs), "\n".join(ln for _, lines in docs for _, ln in lines), "\n".join(raw.values())
-        env = "simctl list runtimes" in out and re.search(r"simctl\s+create[\s\S]{0,200}?(?:exit|rc)\s*[=:]?\s*\d", out)   # 명령 출력은 울타리 안에 붙는다
+        env = re.search(r"런타임 목록\s*[:：]\s*\S", out) and re.search(r"만들기 시험\s*[:：][\s\S]{0,200}?\b(?:exit|rc)\s*[=:]?\s*\d", out)   # 명령 출력은 울타리 안에 붙는다
         bad, numbers = [], {}
         for name, lines in docs:
             bad += claim_lines(name, lines, whole, env, texts, numbers) + table_rules(name, lines)
@@ -375,11 +375,13 @@ def self_test():
         cell("F-1112", "declared-in-another-document", ("- 길게 눌러도 막힌다\n", {"probe.md": "- 끝\n"}), ("- 길게 눌러도 막힌다\n", {"probe.md": "모양 상태: 하나 — 접히지 않는 줄이다\n"}))
         cell("F-1112", "blocked-needs-shape-states", "- 길게 눌러도 막힌다\n", "- 길게 눌러도 막힌다 · 모양: 펼침 잼 · Compact 못 잼\n")
         cell("F-1112", "one-shape-declared", "- 길게 눌러도 막힌다\n", "모양 상태: 하나 — 접히지 않는 줄이다\n\n- 길게 눌러도 막힌다\n")
-        cell("F-1072", "sim-question-needs-runtime-list", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n`xcrun simctl list runtimes` → 27.2 · `simctl create` 시험 exit 1\n")
+        cell("F-1072", "sim-question-needs-runtime-list", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n런타임 목록: `sdk list` → 27.2 · 만들기 시험: `sdk create x` exit 1\n")
         dev = "### 미결 질문\n\n- 열 폭은 실제 기기로 잰다\n"
-        cell("F-1072", "another-create-is-not-a-probe", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n`xcrun simctl list runtimes` → 27.2 · create 버튼 적중 0 · exit 1\n",
-             "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n`xcrun simctl list runtimes` → 27.2 · `simctl create` 시험 exit 1\n")
-        cell("F-1072", "device-premise · output-in-a-fence-of-another-document", dev, (dev, {"probe.md": "```\n$ xcrun simctl list runtimes\n27.2\n$ xcrun simctl create t x\nexit 1\n```\n"}))
+        cell("F-1072", "made-but-never-listed", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n만들기 시험: `sdk create x` exit 1\n",
+             "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n런타임 목록: `sdk list` → 27.2 · 만들기 시험: `sdk create x` rc=1\n")
+        cell("F-1072", "another-create-is-not-a-probe", "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n런타임 목록: `sdk list` → 27.2 · create 버튼 적중 0 · exit 1\n",
+             "### 프로브\n\n- 접는 기기 시뮬에서 열 폭을 잰다\n\n런타임 목록: `sdk list` → 27.2 · 만들기 시험: `sdk create x` exit 1\n")
+        cell("F-1072", "device-premise · output-in-a-fence-of-another-document", dev, (dev, {"probe.md": "런타임 목록:\n```\n$ sdk list\n27.2\n```\n만들기 시험:\n```\n$ sdk create t x\nexit 1\n```\n"}))
         spec = os.path.join(d, "spec.json")
         with open(spec, "w", encoding="utf-8") as fh:
             fh.write('{"text": "바텀 딤은 터치를 막지 않음"}\n')

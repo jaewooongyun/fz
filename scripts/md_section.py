@@ -10,7 +10,7 @@ check_ab_protocol(제목 포함 · 끝 `^##\\s`) · check_release_notes(끝 `^##
 ⛔ 모양이 다른 추출은 옮기지 않았다 — check_gpt_skill_portability 는 제목 색인을, extract_project_rules 는
 여러 절 분할을, measure_constraint_load 는 절별 집계를 돌려준다(한 함수로 합치면 인자가 모양마다 자란다).
 
-셸에서 부르기: `md_section.py <문서> '<제목 줄 정규식>'` — 울타리(``` · ~~~) 안을 비운 글에서 그 제목 아래를 낸다. 문서의 확인 블록이 awk 로 절을
+셸에서 부르기: `md_section.py <문서> '<제목 줄 정규식>'` — 울타리(``` · ~~~) 안을 비운 글에서 그 제목 아래를, 같은 급이나 윗급의 다음 제목 앞까지 낸다. 문서의 확인 블록이 awk 로 절을
 다시 자르지 않게 하는 진입점이다. exit 0 절 하나 · 1 절이 없거나 둘 이상(어느 쪽인지 모른다) · 2 문서를 못 읽음.
 
 Python 3.9 stdlib 전용. 함수의 동작은 소비자 self-test 가, 셸 진입점은 `--self-test` 가 잰다.
@@ -41,6 +41,13 @@ def section(text: str, start: "re.Pattern[str]", end: "re.Pattern[str]" = NEXT_H
     return m.group(0) + body if keep_heading else body
 
 
+def under(text: str, start: "re.Pattern[str]"):
+    """`start` 가 처음 맞은 제목의 절 — 그 제목과 같은 급이나 윗급의 다음 제목 앞까지. `start` 는 제목 줄 머리의 `#` 부터 맞아야 한다. 없으면 None."""
+    m = start.search(text)
+    level = len(re.match(r"#+", m.group(0)).group(0)) if m else 0
+    return section(text, start, re.compile(rf"^#{{1,{level}}}\s", re.M)) if m else None
+
+
 def main(argv) -> int:
     if argv == ["--self-test"]:
         return self_test()
@@ -59,7 +66,7 @@ def main(argv) -> int:
     if len(found) != 1:
         print(f"제목이 하나가 아니다({len(found)}개): {argv[1]}", file=sys.stderr)
         return 1
-    print(section(text, head).strip("\n"))
+    print(under(text, head).strip("\n"))
     return 0
 
 
@@ -69,6 +76,8 @@ def self_test() -> int:
     import tempfile
     cells = (
         ("one", "# 문서\n\n## 가\n\n본문\n\n#### 작은 제목\n\n끝\n\n## 나\n\n밖\n", "가", 0, "본문\n\n#### 작은 제목\n\n끝\n"),
+        ("deep-heading-stops-at-sibling", "### 위\n\n#### 가\n\n본문\n\n##### 아래\n\n끝\n\n#### 나\n\n밖\n", "가", 0, "본문\n\n##### 아래\n\n끝\n"),
+        ("shallow-heading-keeps-children", "## 가\n\n본문\n\n### 아래\n\n끝\n\n# 나\n\n밖\n", "가", 0, "본문\n\n### 아래\n\n끝\n"),
         ("four-backtick-fence", "## 가\n\n````md\n```\n## 가\n```\n위장\n````\n\n참\n", "가", 0, "참\n"),   # 안쪽 세 백틱이 바깥 네 백틱을 닫지 않는다
         ("tab-heading", "##\t가\n\n참\n", "가", 0, "참\n"),
         ("fenced-heading-only", "```\n## 가\n```\n", "가", 1, ""),

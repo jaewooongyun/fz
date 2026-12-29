@@ -193,7 +193,7 @@ test -f "$M" || { echo "UNRUN — $M 없음"; exit 2; }
 SEC="$(python3 "$R/scripts/md_section.py" "$F" 'Phase 0\.5: ')" || { echo "FAIL: Phase 0.5 절을 못 읽음"; exit 1; }
 TAB="$(python3 "$R/scripts/md_section.py" "$R/modules/stack-skill.md" '언어 팩')" || { echo "FAIL: 언어 팩 절을 못 읽음"; exit 1; }
 /usr/bin/grep -q 'stack-skill\.md.*언어 팩의 구현 전 감지' <<<"$SEC" || { echo "FAIL: 언어 팩 표 지목 없음"; exit 1; }
-/usr/bin/grep -q '^| 구현 전 감지 |.*`pattern-detection\.md`' <<<"$TAB" || { echo "FAIL: 표에 이 모듈이 없음"; exit 1; }
+/usr/bin/grep -q '^| 구현 전 감지 |.*`pattern-detection`' <<<"$TAB" || { echo "FAIL: 표에 이 모듈이 없음"; exit 1; }
 /usr/bin/grep -q 'Gate 0\.5' "$F"                                || { echo "FAIL: Gate 0.5 없음"; exit 1; }
 # 본 모듈에 5 원칙 (D/E/F/G/H) + Few-shot 존재
 N=$(/usr/bin/grep -Ec '^### 원칙 [DEFGH]' "$M"); test "$N" -eq 5 || { echo "FAIL: 원칙 $N/5"; exit 1; }

@@ -114,18 +114,16 @@ metadata:
 
 > 발동: 바꿀 파일의 언어를 맡는 팩에 구현 전 감지 문서가 있음(`modules/stack-skill.md` § 언어 팩) + **Phase 0.4에서 복원된 plan**에 그 문서의 token 1건 이상 발견 시. 팩이 없으면 스킵.
 > (token 게이팅은 구현 전 감지 문서 Read라는 **비싼 스캔**만 제어한다. 경량 구조 검사는 Phase 0.4가 무조건 수행.)
-> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 5 원칙(D 화면 / E 동시성 / F 위험 패턴 / G 패턴 변환 / ⚠️H 디자인 대조 *candidate*) + 각 원칙 token + 발동 행동 + Few-shot. **G는 Phase 1.5 P3와 mirror로 cross-skill consistency 보장**.
-> ⛔ **visual oracle 승격 token**: plan 에 `제스처` · `gesture` 나 겹쳐 그리기 · 눌림 판정 · 화면 프레임워크 사이 다리(언어별 낱말은 구현 전 감지 문서)가 있으면 그 Step 은 visual oracle 이 **필수**다(구현 절차 2 의 □ 항목 · Gate 3) — 이 token 들은 D~H 어디에도 없어 UI Step 이 약한 게이트로 남았다 (F-230)
-> ⛔ **H 발동 token은 plan 어휘가 아니라 작업 성격**: 디자인 조회 · UI 수치(spacing/padding/gap/size/radius/opacity) 작성·수정 · 색/폰트 토큰 지정 · 디자인 검수 대응 — plan에 명시가 없어도 이 작업을 하면 발동한다 (H만 단독 발동해도 모듈 Read).
+> 본문: `modules/stack-skill.md` § 언어 팩의 구현 전 감지 문서 (Level 3) — 원칙마다의 token · 발동 행동 · 예시와 통과 조건(Gate 절)이 그 문서에 있다.
+> ⛔ **visual oracle 승격 token**: plan 에 `제스처` · `gesture` 나 겹쳐 그리기 · 눌림 판정 · 화면 프레임워크 사이 다리(언어별 낱말은 구현 전 감지 문서)가 있으면 그 Step 은 visual oracle 이 **필수**다(구현 절차 2 의 □ 항목 · Gate 3) — 이 token 들은 감지 문서의 원칙에 없어 UI Step 이 약한 게이트로 남았다 (F-230)
+> ⛔ **디자인 대조의 발동 token은 plan 어휘가 아니라 작업 성격**: 디자인 조회 · UI 수치(spacing/padding/gap/size/radius/opacity) 작성·수정 · 색/폰트 토큰 지정 · 디자인 검수 대응 — plan에 명시가 없어도 이 작업을 하면 발동한다 (이것 하나만 발동해도 감지 문서를 읽는다).
 
 ### Gate 0.5: 언어 팩 구현 전 감지 통과
 - [ ] 바꿀 파일의 언어를 맡는 팩이 있는가? (없으면 skip)
-- [ ] 구현 전 감지 문서 Read 완료? (D/E/F/G/H 원칙 5개 token 스캔)
+- [ ] 구현 전 감지 문서를 읽고 원칙마다의 token 을 plan 에서 모두 찾아봤는가?
 - [ ] 발견된 trigger 모두 플러그인 참조 문서와 매칭 + 대응 명시?
-- [ ] F (위험 패턴) 발견 시 안전성 메커니즘이 step에 포함?
-- [ ] G (패턴 변환) 발견 시 원본 동작 보존이 step에 명시?
-- [ ] ⚠️ H (디자인 대조) 발견 시 축 분류 후 방법 선택? *(candidate — 강제 X, 미충족은 기록만)*
-- 미통과 시 → ⛔ 구현 절차 진입 차단 (H 제외)
+- [ ] 그 문서의 Gate 절을 모두 통과했는가? *(candidate 로 적힌 항목은 강제 X, 미충족은 기록만)*
+- 미통과 시 → ⛔ 구현 절차 진입 차단 (candidate 항목 제외)
 
 발동 시 행동: trigger 매칭 결과를 `{WORK_DIR}/code/phase-0.5-detection.md`에 기록 (티켓 폴더(WORK_DIR) 활성 시).
 

@@ -129,7 +129,7 @@ GOOD: "코드 눈 — 만들지 않은 쪽에서 변경을 요구 원문과 대�
 |---------|----------|----------|
 | Read-only | `Read, Grep, Glob` | search-pattern |
 | Symbol reader | `Read, Grep, Glob` + Serena **읽기** 도구 | review-correctness, plan-structure, search-symbolic, review-quality |
-| Pattern-restricted | `Bash(xcodebuild *)` | 특정 명령만 허용 |
+| Pattern-restricted | `Bash(npm test *)` | 특정 명령만 허용 |
 
 ⛔ **에이전트에 쓰기 도구를 주지 않는다**. 파일은 Lead 가 고친다 — 워커는 디스크에 닿을 필요가 없다. 근거: `guides/harness-engineering.md` "에이전트가 시도할 수 없는 것은 실패할 수 없다 — 런타임 체크가 아닌 스키마 수준 필터링" + "capability ≠ authorization".
 

@@ -106,7 +106,7 @@ swarm 커버리지   Tier ≥ 2 면 include 이슈마다 review.json curate.swar
                  게시 대안 조각이 GPT 원문(병합본 source gpt 후보의 suggestion)에 없으면(Lead 가 더하거나 바꿈) by: lead 는 위반 — by: gpt · swarm 이거나
                  crossModel 이 위 결과 파일 판정과 결속돼야 한다(F-899 · challenge · reverse · abstain 이면 disposition 도 · 원문 칸이 없는 옛 병합본은 WARN). Tier 0 · Tier 1
                  none 경로는 묻지 않는다
-                 아래 둘은 Lead 가 스스로 적는 기록이라 깊이 · GPT 와 무관하게 묻는다 — by: lead(칸이 없어도 Lead 로 본다)이고 대안에 코드 판정을 주는 언어 팩의 코드(지금은 Swift)가 있으면
+                 아래 둘은 Lead 가 스스로 적는 기록이라 깊이 · GPT 와 무관하게 묻는다 — by: lead(칸이 없어도 Lead 로 본다)이고 대안에 코드 판정을 주는 언어 팩의 코드가 있으면
                  typecheck{cmd, rc: 0}(타입 검사 명령과 종료 코드 · 못 돌리면 verdict unverifiable · F-1124) · 주석 · 문서 문구를 바꾸는 대안이면
                  docRule{rule, reason, stillValid: "path:line"} — 바꾸기 전 문장의 규칙과 이유를 나누고, 규칙이 아직 유효함을 보이는 head 코드 줄(F-1304) ·
                  그 문장에 규칙이 없으면 docRule{na: 사유}(WARN 으로 드러난다). 지운 주석을 되살리는 대안은 stillValid 에 외부 문서 URL 도 받고 na 는 받지 않는다(F-1253)
@@ -136,6 +136,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 OK, VIOLATION, UNRUN = 0, 1, 2
 # ⛔ N6 루트 앵커 — lint_contracts ANCHOR_LINES 허용 형태와 정확히 일치
@@ -2376,13 +2377,15 @@ def self_test() -> int:
             return any(tag in b for b in r[2 if warn else 1])
         solo = (1, "none")   # 다른 모델이 없는 기본 실행 — Lead 의 자기 기록은 그래도 묻는다
         code = "곡선 값은 `static let curve = 1` 로 한 번만 만든다"
-        got = [sug("F-1124", code), sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift", "rc": 1}), sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift"}),
-               sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift", "rc": 0}), sug("F-1124", code, by="swarm"), sug("F-1124", code, verdict="unverifiable"),
-               sug("F-1124", "`rollStep` 을 한 번만 부른다"), sug("F-1124", code, at=solo), sug("F-1124", "`view.layer.cornerRadius = 8` 로 맞춘다"),
-               sug("F-1124", "`.task(id: x) { reload() }` 로 옮긴다"), sug("F-1124", "`a.b == c` 를 본다"), sug("F-1124", "```suggestion\nlet a = 1\n```"), sug("F-1124", "```json\nlet a = 1\n```"),
-               sug("F-1124", "`guard` 로 먼저 나간다"), sug("F-1124", "`@MainActor` 를 붙인다")]
+        # 무엇이 코드인지는 그 언어 팩의 자체 시험이 잰다 — 여기서는 대역 팩으로 묻는 자리만 본다
+        pack = lang_packs.SimpleNamespace(language="swift", extensions=[".swift"], mod=lang_packs.SimpleNamespace(is_code=lambda s: "let " in s))
+        with mock.patch.object(lang_packs, "packs", lambda root=None: (pack,)):
+            got = [sug("F-1124", code), sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift", "rc": 1}), sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift"}),
+                   sug("F-1124", code, typecheck={"cmd": "swiftc -typecheck x.swift", "rc": 0}), sug("F-1124", code, by="swarm"), sug("F-1124", code, verdict="unverifiable"),
+                   sug("F-1124", "`rollStep` 을 한 번만 부른다"), sug("F-1124", code, at=solo), sug("F-1124", "`a.b == c` 를 본다"), sug("F-1124", "```suggestion\nlet a = 1\n```"),
+                   sug("F-1124", "```json\nlet a = 1\n```"), sug("F-1124", "`let` 으로 바꾼다")]
         case("f1124-lead-swift-alternative-typechecked — Lead 가 확인한 Swift 대안은 타입 검사 rc 0 이 있어야 한다 · 다른 판정자 · 못 돌림 · 이름만 적은 제안은 묻지 않는다",
-             got == [True, True, True, False, False, False, False, True, True, True, False, True, False, False, False], got)
+             got == [True, True, True, False, False, False, False, True, False, True, False, False], got)
         hd = {"head/src/a.swift": "func rollStep() {}\nlet items = load()\n"}
         dr = {"rule": "로드는 한 번만 부른다", "reason": "두 번이면 목록이 깜빡인다", "stillValid": "src/a.swift:2"}
         got = [sug("F-1304", "주석 문구를 '한 번만 부른다' 로 바꾼다", files=hd), sug("F-1304", "주석 문구를 바꾼다", files=hd, docRule=dict(dr, reason="")),

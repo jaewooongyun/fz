@@ -94,7 +94,7 @@ CLAUDE.md에 정의된 아키텍처 패턴에 따라 각 컴포넌트의 역할 
 
 ### 리액티브 프레임워크 혼용 SRP 위반
 
-- 동일 컴포넌트에서 복수의 리액티브 프레임워크동시 사용
+- 동일 컴포넌트에서 복수의 리액티브 프레임워크를 동시에 사용
 - 두 패러다임의 스트림이 교차 연결되는 경우
 - 권장: 파일 단위로 단일 패러다임 채택
 
@@ -137,7 +137,7 @@ protocol OrderDetailInteractable {
 
 **핵심**: Init의 optional 파라미터 변경은 프로토콜 conformance와 달리 **컴파일러가 안 잡는다**.
 
-**감지 조건**: Base class init에 optional param 추가/제거, 속성 관찰자에 optional chaining 추가
+**감지 조건**: Base class init에 optional param 추가/제거, 속성 관찰자에 값이 없으면 건너뛰는 호출 추가
 
 **분석 절차**:
 1. caller-analysis.md `## 구현` 의 하위 클래스 목록 확인

@@ -201,7 +201,7 @@ def main(argv):
     if relaxed:
         for name, f in sorted(set(relaxed)):
             print("- `%s` — `private` 제거 (원본 `%s`)" % (name, f.split("/")[-1]))
-        print("\n⚠️ Swift 에서 다른 파일의 확장은 `private` 에 접근할 수 없다 — 완화가 **강제**일 수 있다.")
+        print("\n⚠️ 옮겨 간 파일에서는 원래 타입의 `private` 에 접근하지 못하는 언어가 있다 — 완화가 **강제**일 수 있다.")
         print("판단 축: 완화 범위가 최소인가 · `#if` 로 빌드 구성이 한정되는가 · 프로젝트 관례와 맞는가.")
     else:
         print("(접근수준이 완화된 선언을 찾지 못했다.)")

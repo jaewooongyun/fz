@@ -1,19 +1,17 @@
 # 언어 팩
 
-> 언어에 매인 지식은 이 폴더 아래 `<언어>/` 에만 둔다. 팩은 없어도 되고, 없으면 그 언어의 추가 점검만 빠진다. 역할마다의 파일 이름 정본: `modules/stack-skill.md` § 언어 팩.
+> 언어에 매인 지식은 이 폴더 아래 `<언어>/` 에만 둔다. 팩은 없어도 되고, 없으면 그 언어의 추가 점검만 빠진다. 역할마다의 파일 이름 정본: `modules/stack-skill.md` § 언어 팩. 더하고 빼는 절차 정본: `guides/skill-authoring.md` § 13. 언어 팩을 더할 때
+
+## 팩의 표를 대는 파일
+
+코어의 위험 판정은 파일마다 팩의 표를 고른다. 구현은 `scripts/lang_packs.py` 의 `hook_for` 다.
+
+- 팩이 맡는 확장자의 파일에는 그 팩의 표만 댄다
+- 언어를 알 수 없는 파일에는 모든 팩의 표를 댄다. 빌드 설정과 셸 스크립트가 여기 든다
+- 팩이 없는 다른 언어의 원본에는 어느 팩의 표도 대지 않는다
 
 ## 팩 목록
 
 | 언어 | 적용 조건 | 폴더 |
 |---|---|---|
 | swift | Swift 파일을 다루거나 CLAUDE.md 아키텍처 절이 Swift/iOS 프로젝트를 지정하는 경우 | `modules/domains/swift/` |
-
-## 언어를 더할 때
-
-새로 만드는 것은 아래뿐이다. 있던 스킬 · 모듈 · 에이전트 · 스크립트는 고치지 않는다.
-
-1. `modules/domains/<언어>/pack.json` — 칸 다섯의 뜻은 `scripts/lang_packs.py` 머리에 있다. `words` 에는 코어 문서에 나오면 안 되는 그 언어의 낱말을 적는다
-2. 역할 문서 — 필요한 것만 만든다. 없는 역할은 건너뛴다
-3. 위 표의 행 하나 — `scripts/check_core_neutral.py` 가 폴더와 행을 맞춰 본다
-4. (전용 판정이 있을 때) `scripts/pack_<언어>.py`
-5. (GPT 눈에도 실을 때) `gpt-skills/<역할>/references/domain-<이름>.md` — 첫머리에 적용 조건(`> Read only when …`)과 등급 상한(`ruleSource=plugin-default` · suggestion)을 적는다. 꼴은 `scripts/check_gpt_skill_portability.py` 가 본다

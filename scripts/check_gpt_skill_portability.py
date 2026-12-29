@@ -33,20 +33,17 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lang_packs  # noqa: E402
+import operating_docs  # noqa: E402
 
 OK, VIOLATION, UNRUN = 0, 1, 2
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parent
 
-# 프레임워크 토큰 — 언어 팩의 words 에서 온다(scripts/lang_packs.py · 경계는 ASCII — 조사가 붙은 토큰도 잡는다). 팩에 매이지 않은 것만 여기 둔다.
-FRAMEWORK_RE = re.compile("|".join([r"(?<![\w@#.])Clean Architecture(?!\w)"] + [lang_packs.word_re(p).pattern for p in lang_packs.packs()]), re.ASCII)
-# 작성자 프로젝트 전용 관례 — 규칙으로 싣지 않는다(팩에도). 인용 형식 예시는 플레이스홀더로만 쓴다.
-AUTHOR_RE = re.compile(r"\{Feature\}|optional chaining|옵셔널 체이닝", re.I)
-# 경로 · 레이어 사슬의 낱말 경계도 ASCII 다 — `(?a:\b)` 는 그 경계 자리만 ASCII 로 본다(`지침은AI/…` · `Repository를` 을 잡는다).
-#   패턴 전체에 re.ASCII 를 걸지 않는다 — 사이의 `\s`(NBSP · 전각 공백)와 경로 이름의 `\w`(한글 파일 이름)까지 좁혀 놓친다
-AI_PATH_RE = re.compile(r"(?a:\b)AI/[\w.-]*guidelines", re.I)
-LAYERS = r"(?a:\b)(?:Network|Repository|UseCase|Workflow)(?a:\b)"   # 단어 경계 — `OrderRepository → NetworkClient` 는 사슬이 아니다
-LAYER_RE = re.compile(rf"{LAYERS}\s*(?:→|←|->|<-|>|<)\s*{LAYERS}")
+def framework_re(root):
+    """프레임워크 토큰 — 보는 트리의 언어 팩 words 에서 온다(scripts/lang_packs.py · 경계는 ASCII — 조사가 붙은 토큰도 잡는다). 팩에 매이지 않은 것만 여기 둔다."""
+    return re.compile("|".join([r"(?<![\w@#.])Clean Architecture(?!\w)"] + [lang_packs.word_re(p).pattern for p in lang_packs.packs(root)]), re.ASCII)
+
+
 LOADER = "references/domain-*.md"
 PINNED_RE = re.compile(r"domain-[\w-]+\.md")   # 본문이 팩 이름을 고정하면 새 언어를 더할 때마다 본문을 고치게 된다
 PACK_WHEN_RE = re.compile(r"^> Read only when \S", re.M)
@@ -122,7 +119,7 @@ def policy(text):
 
 def scan(root: pathlib.Path, guides, axes):
     skills = sorted(p.parent for p in (root / "gpt-skills").glob("*/SKILL.md"))
-    hits, nfiles = [], 0
+    hits, nfiles, framework = [], 0, framework_re(root)
 
     def hit(path, line, rule, text):
         hits.append((path.relative_to(root).as_posix(), line, rule, re.sub(r"\s+", " ", text).strip()[:140]))
@@ -141,9 +138,9 @@ def scan(root: pathlib.Path, guides, axes):
         for i, l in enumerate(lines, 1):
             if PINNED_RE.search(l):
                 hit(skill, i, "loader", l)
-            if FRAMEWORK_RE.search(l):
+            if framework.search(l):
                 hit(skill, i, "framework", l)
-            if AUTHOR_RE.search(l):
+            if operating_docs.AUTHOR_RE.search(l):
                 hit(skill, i, "author", l)
         for p in packs:
             t = p.read_text(encoding="utf-8")
@@ -152,13 +149,13 @@ def scan(root: pathlib.Path, guides, axes):
             if not PACK_WHEN_RE.search("\n".join(t.split("\n")[:5])):
                 hit(p, 1, "pack-policy", "첫 다섯 줄에 `> Read only when …` 조건이 없다 — 본문이 이 줄로 고른다")
             for i, l in enumerate(t.split("\n"), 1):
-                if AUTHOR_RE.search(l):
+                if operating_docs.AUTHOR_RE.search(l):
                     hit(p, i, "author", l)
         for p in [skill] + others:
             for i, l in enumerate(p.read_text(encoding="utf-8").split("\n"), 1):
-                if AI_PATH_RE.search(l):
+                if operating_docs.AI_PATH_RE.search(l):
                     hit(p, i, "ai-path", l)
-                if LAYER_RE.search(l):
+                if operating_docs.LAYER_RE.search(l):
                     hit(p, i, "layer-chain", l)
         heads = headings(lines)
         for h in (PROJECT_RULES, ABSENT):
@@ -220,6 +217,7 @@ def run(root: pathlib.Path, wf: pathlib.Path | None = None) -> int:
 
 
 def self_test() -> int:
+    import json
     import shutil
     import tempfile
     passed, fails = 0, []
@@ -233,7 +231,10 @@ def self_test() -> int:
             print(f"  ok   {name}")
 
     def good(d: pathlib.Path):
-        """위반 0 인 최소 트리 — 스킬 넷(reviewer · architect · planner · 팩을 쓰는 other)."""
+        """위반 0 인 최소 트리 — 스킬 넷(reviewer · architect · planner · 팩을 쓰는 other)과 언어 팩 하나(이 검사는 보는 트리의 팩만 읽는다)."""
+        (d / "modules/domains/zz").mkdir(parents=True)
+        (d / "modules/domains/zz/pack.json").write_text(json.dumps({"language": "zz", "extensions": [".zz"], "applies_when": "시험", "script": None,
+                                                                    "words": ["RIBs", "weak var", "Swift", "SwiftUI", "UIKit", "iOS", "Sendable"]}), encoding="utf-8")
         pr = f"{PROJECT_RULES}\n\n지침 파일: " + " · ".join(f"`{g}`" for g in guides) + "\n\n인용 형식: `{file}:{line} — \"<quote>\"`\n"
         ab = f"{ABSENT}\n\n일반 원칙만 적용한다.\n"
         bodies = {
@@ -265,6 +266,7 @@ def self_test() -> int:
     SK = "gpt-skills/{}/SKILL.md"
     cases = [
         ("최소 트리 → 위반 0", lambda d: None, []),
+        ("팩이 없는 트리면 언어 낱말을 묻지 않는다 → 위반 0", lambda d: (edit(d, SK.format("fz-architect"), "- Q1 질문", "- Q1 질문 — RIBs"), shutil.rmtree(d / "modules")), []),
         ("본문 프레임워크 토큰 → framework", lambda d: edit(d, SK.format("fz-architect"), "- Q1 질문", "- Q1 질문 — RIBs Router 는 네비게이션만"), ["framework"]),
         ("조사가 붙은 프레임워크 토큰 → framework (뒤 한글은 낱말을 잇지 않는다)", lambda d: edit(d, SK.format("fz-architect"), "- Q1 질문", "- Q1 질문 — RIBs의 Router 는 네비게이션만"), ["framework"]),
         ("조사가 붙은 기호 토큰 → framework (`\\b` 경계도 ASCII)", lambda d: edit(d, SK.format("fz-architect"), "- Q1 질문", "- Q1 질문 — 캡처는 weak var를 쓴다"), ["framework"]),
@@ -344,7 +346,7 @@ def self_test() -> int:
         finally:
             shutil.rmtree(d)
 
-    missed = [w for p in lang_packs.packs() for w in p.words if not FRAMEWORK_RE.search(w)]
+    missed = [w for p in lang_packs.packs() for w in p.words if not framework_re(DEFAULT_ROOT).search(w)]
     fails.append(f"언어 팩의 낱말을 놓친다: {missed[:5]}") if missed else ok("언어 팩의 낱말은 모두 framework 다")
 
     for f in fails:

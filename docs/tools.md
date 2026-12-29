@@ -1,22 +1,28 @@
 # 함께 쓰는 도구
 
-fz 가 번들하는 MCP 는 Serena 하나다. 나머지는 직접 등록한다. 빠진 도구가 있어도 fz 는 깨지지 않고 아래 표대로 대신한다. 하는 일마다의 자세한 차례와 남기는 표지는 `modules/tool-roles.md` 에 있고, 이 문서는 설치를 맡는다.
+fz 가 번들하는 MCP 는 Serena 하나다. 나머지는 직접 등록한다. 빠진 도구가 있어도 fz 는 깨지지 않는다. 이 문서는 설치를 맡고, 하는 일마다 무엇으로 대신하고 어떤 표지를 남기는지는 `modules/tool-roles.md` 에 있다.
 
 ## 도구별 설치
 
-| 도구 | 없으면 | 설치 |
-|------|--------|------|
-| **Claude Code** | 동작 불가 | 네이티브 설치(권장) [설치 문서](https://code.claude.com/docs/en/setup) 또는 `npm install -g @anthropic-ai/claude-code` |
-| **SuperClaude** | 설명 · 조사 명령은 건너뛴다 | `/plugin marketplace add SuperClaude-Org/SuperClaude_Plugin` 다음 `/plugin install sc@superclaude` |
-| **Serena MCP** | 심볼 탐색이 Grep 으로 | 자동 등록. `uv` 가 필요하다(`brew install uv`). 첫 기동 전에 캐시를 채운다(아래) |
-| **GPT CLI** (`@openai/codex`) | `[GPT 미사용 — CLI 없음]` 표기가 남고, 만든 것을 보는 자리는 새 컨텍스트 Claude 한 명이 대신 본다. 켠 GPT 호출이 실패하면 교차 검증이 새 컨텍스트 Claude 검증자로 — 동종 검증 `[fresh-context: claude]` | `npm install -g @openai/codex` 뒤 CLI 로그인 1회 |
-| **sequential-thinking** | 없으면 같은 분해를 표로 직접 쓴다 | `claude mcp add sequential-thinking -- npx -y @modelcontextprotocol/server-sequential-thinking` |
-| **Context7 MCP** | 라이브러리 문서를 설치본의 소스와 공식 문서 페이지로 확인 | `claude plugin install context7@claude-plugins-official` |
-| **gh** (GitHub CLI) | PR 은 `git` 으로 받은 ref 의 로컬 diff 로 읽고, 만들 PR 과 리뷰는 파일로 쓰고 올리는 법을 안내 | `brew install gh` 뒤 `gh auth login` |
-| **pr-review-toolkit** | 사용자가 그 관점의 검토를 따로 요청해도 띄울 수 없다고 알린다(fz 절차는 스스로 부르지 않는다) | 공식 마켓플레이스에서 `/plugin` 으로 설치 |
-| **빌드 · 이슈 · 디자인 도구** | 도구의 명령줄이나 사용자가 준 글 · 캡처로 한다 | 프로젝트 `CLAUDE.md` 가 고른 도구의 공식 설치 문서를 따른다. Swift 빌드는 [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) |
+없을 때 대신하는 일과 깔면 나아지는 것: `modules/tool-roles.md` 의 표
 
-선택 도구가 없으면 스킬이 첫 단계에 한 줄로 알린다: `[있으면 더 좋은 도구] <도구>(<나아지는 것>), … — 설치: docs/tools.md § 도구별 설치`. 정보일 뿐이라 막지 않고, 작업 폴더에 적힌 도구는 그 폴더에서 다시 알리지 않는다.
+Claude Code 는 꼭 있어야 하고 나머지는 없어도 fz 가 끝까지 돈다.
+
+| 도구 | 설치 |
+|------|------|
+| **Claude Code** | 네이티브 설치(권장) [설치 문서](https://code.claude.com/docs/en/setup) 또는 `npm install -g @anthropic-ai/claude-code` |
+| **SuperClaude** | `/plugin marketplace add SuperClaude-Org/SuperClaude_Plugin` 다음 `/plugin install sc@superclaude` |
+| **Serena MCP** | 자동 등록. `uv` 가 필요하다(`brew install uv`). 첫 기동 전에 캐시를 채운다(아래) |
+| **GPT CLI** (`@openai/codex`) | `npm install -g @openai/codex` 뒤 CLI 로그인 1회 |
+| **sequential-thinking** | `claude mcp add sequential-thinking -- npx -y @modelcontextprotocol/server-sequential-thinking` |
+| **Context7 MCP** | `claude plugin install context7@claude-plugins-official` |
+| **gh** (GitHub CLI) | `brew install gh` 뒤 `gh auth login` |
+| **pr-review-toolkit** | 공식 마켓플레이스에서 `/plugin` 으로 설치 |
+| **빌드 · 이슈 · 디자인 도구** | 프로젝트 `CLAUDE.md` 가 고른 도구의 공식 설치 문서를 따른다. Swift 빌드는 [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) |
+
+pr-review-toolkit 은 fz 절차가 스스로 부르지 않는다. 사용자가 그 관점의 검토를 따로 요청했는데 없으면 띄울 수 없다고 알린다.
+
+선택 도구가 없으면 스킬이 첫 단계에 `[있으면 더 좋은 도구]` 로 시작하는 한 줄로 알린다. 꼴과 내는 조건은 `modules/tool-roles.md` § 없는 도구 알리기에 있다.
 
 GitHub 는 MCP 서버 없이 `gh` CLI 로 다룬다. 조회 명령만 사전 승인하고 PR 생성과 리뷰 게시는 권한을 묻는다. 티켓 트래커는 프로젝트 `CLAUDE.md` 에 선언한 트래커 MCP 가 연결돼 있으면 그 도구로, 없으면 수동 입력으로 다룬다.
 

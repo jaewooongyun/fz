@@ -140,7 +140,7 @@ python3 "$S/mode_gate.py" eyes --diff {WORK_DIR}/review/diff.patch
 - [ ] 삭제 대상의 의존 코드도 정리?
 
 ⛔ 「사용처 0」은 부재 주장이고 이 절차의 결론은 **삭제 권고**다. 한 도구의 0건으로 내지 않는다 —
-   참조 조회는 실측 recall 36.9% · **0건 반환 19%** 다(프로토콜 선언과 conformance
+   참조 조회는 LSP `references` 로 잰 recall 36.9% · **0건 반환 19%** 다(프로토콜 선언과 conformance
    구현은 서로 다른 선언이라 참조 관계가 아니다). 구현 조회 또는 `Grep` 전수와 교차하고,
    교차 결과를 근거에 함께 적는다. 미교차 0건은 「삭제 권고」가 아니라 「확인 필요」로 낸다.
    정본: `modules/cross-validation.md` § Negative-Result Gate
@@ -219,7 +219,7 @@ Plan에 Transformation Spec이 포함된 경우에만 diff가 Spec 요구사항�
 1. **닫기** — 두 눈과 Lead 의 지적마다 고침 · 닫음 · 물음 가운데 하나로 정한다(`modules/mode-gate.md` § 지적 닫기). 고치는 것은 Lead 가 직접 한다. 지적은 결함의 종류로 읽어 같은 꼴을 한 번에 고친다. 고친 뒤 빌드(`modules/build.md`)와 시험을 돌린다
    - GPT 지적 가운데 닫은 것은 `{WORK_DIR}/review/rejections.json` 에 `path:line` 근거와 함께 써서 validate 에 싣는다(판정에 `remaining_work` 가 있으면 `simpler` 답도 — F-1313). GPT 가 거두면 분모에서 빠진다(`modules/cross-validation.md` § Reflection Rate 분모 한정 2)
 2. **고친 줄을 뜬다** — `check_review_diff.py --write-fix --repo {GIT_ROOT} --out {WORK_DIR}/review --work-dir {WORK_DIR}` 뒤 `mode_gate.py eyes --diff {WORK_DIR}/review/fix.patch --recheck`
-   - 고치며 더한 줄도 `code/step-*.md` 의 되돌림 표에 적는다. 마감은 `diff.patch` 와 `fix.patch` 를 따로 재므로 리뷰가 더한 분기 · 가드가 시험 없이 닫히지 않는다(F-1394)
+   - 고치며 더한 줄도 `code/step-*.md` 의 되돌림 표에 적는다. 구현 기록이 없는 단독 리뷰면 `review/self-review.md` 에 `## 되돌리면 실패하는 시험` 표(`| 더한 줄 | 시험 | 본 결과 |` · 더한 줄 칸은 `파일 — <그 줄의 글>`)를 둔다. 마감은 `diff.patch` 와 `fix.patch` 를 따로 재므로 리뷰가 더한 분기 · 가드가 시험 없이 닫히지 않는다(F-1394)
    - `files=0`(고친 것이 없다)이거나 `eyes` 0(시험 · 문서만 바뀌었다)이면 재확인을 부르지 않는다. 그 자리에 `[재확인 생략 — 사유]` 를 적는다. 원장 재검증은 생략과 상관없이 돈다
 3. **재확인** — GPT 를 켠 세션이면 `/fz-gpt validate "피드백 반영 검증"`(`ARTIFACT=code` · `WORK_DIR={WORK_DIR}` · 저장 없는 세션은 빈 값), 아니면 코드 눈을 `fix.patch` 와 닫은 지적 목록만 주고 한 번 더 띄운다. validate 결과는 `scripts/reflection_rate.py` 가 상태 칸을 다시 세어 판정한다 — GPT 가 적은 숫자를 쓰지 않는다. 새 Claude 재확인은 닫은 지적마다 해결 여부를 답하게 한다. 어느 쪽이든 새로 낸 지적은 1 로 돌아가 닫는다
 

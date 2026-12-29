@@ -16,7 +16,7 @@ r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 깊이가 요구�
      active 면 언어 목록이 비지 않아야 하고(빈 목록 = 언어 서버 미활성) `@sha` 가 `target.json` 의 `sha` 와 같은 커밋이어야 한다
      (앞부분 일치 · 7자 이상) — 작업 트리가 리뷰 대상이 아니면 Serena 결과는 근거가 아니다.
      같은 줄 끝에 선택 도구 꼬리 ` · context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음`
-     가 있어야 하고(옛 기록의 ` · pr-review 목록✓` 칸은 읽고 지나간다), context7 · sc 가운데 ✗ 가 하나라도 있으면 ` — 빠지는 단계: <단계>` 를 붙인다(둘이 ✓ 뿐이면 붙이지 않는다 —
+     가 있어야 하고(옛 기록의 ` · pr-review 목록✓` 칸은 읽고 지나간다), context7 · sc 가운데 ✗ 가 하나라도 있으면 ` — 빠지는 단계: <단계>` 를 붙인다(둘이 ✓ 뿐이면 부르지 않는 도구의 `<칸> 안 씀` 만 붙일 수 있다 —
      seq ✗ 는 표로 대신하므로 넣지 않는다 · `스택 스킬 없음` 은 ✗ 가 아니다). 목록✓ = 도구 목록에 이름이 있다 — 연결됐다는 뜻이 아니다.
      꼬리 없는 첫 줄 · 다른 표기 · 옛 꼬리(context7 · sc 뿐) · 빈 스택 스킬 · 둘째 줄에 적은 상태는 위반이다(첫 줄만 읽는다 — 정본은 modules/tool-status.md).
      상태 줄에 없는 도구가 있으면 깔았을 때 나아지는 것을 한 줄로 찍는다(판정에는 넣지 않는다 · 그 줄이 tools.md 에 이미 있으면 찍지 않는다 — scripts/tool_roles.py).
@@ -141,12 +141,6 @@ import review_brief  # noqa: E402 — 브리프 결속을 세 소비자(이 정�
 # · 둘째 줄 `tier=1` · 한 줄 `tier=1 mode=light …`. `tier_delta=1` 같은 이웃 키는 `\btier` 뒤 `_` 때문에 걸리지 않는다
 TIER_KEY = re.compile(r"(?i)\btier\s*[=:]?\s*([0-3])\b")
 TIER_BARE = re.compile(r"^\s*([0-3])\s*$")
-TOOLS_ACTIVE = re.compile(r"^Serena: active (\S.*?) @([0-9a-f]{7,40}) \(languages: ([^)]*)\)\s*$")
-TOOLS_UNUSED = re.compile(r"^\[Serena 미사용 — (\S.*)\]\s*$")
-# 선택 도구 꼬리 — Serena 부분(group 1) 뒤 같은 줄. 표기는 목록✓|목록✗ 둘뿐 · group 2~4 = context7 · sc · seq · group 5 = pr-review(옛 기록에만 있다 — 판정하지 않는다)
-# · group 6 = 스택 스킬(이름을 `, ` 로 잇거나 `없음` — 빈 값은 위반) · group 7 = 빠지는 단계(context7 · sc 에 ✗ 가 있을 때만)
-TOOLS_TAIL = re.compile(r"^(\S.*?) · context7 (목록[✓✗]) · sc (목록[✓✗]) · seq (목록[✓✗])(?: · pr-review (목록[✓✗]))?"
-                        r" · 스택 스킬 ([^\s,]+(?:, [^\s,]+)*)(?: — 빠지는 단계: (\S.*?))?\s*$")
 PROFILES = ("peer-review", "plan", "discover", "fix", "code", "review")
 CLAIM_HEAD = re.compile(r"^##\s+주장:\s*(\S.*)$")
 LAYER = re.compile(r"^-\s*층\s*(\d+)\b([^:]*):\s*(.*)$")
@@ -175,7 +169,7 @@ STEP_SHAPES_HEAD = re.compile(r"같은 판정에 닿는 다른 입력 꼴")
 STEP_ITEM, NONE_REASON = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S"), re.compile(r"^\s*없음\s*[—–-]\s*\S")
 STEP_BOUNDARY = re.compile(r"^\s*(?:[-*+]\s+)?경계:\s*(?:--step rc=\d+|전체 [0-9a-f]{7,40}\b|해당 없음\s*[—–-]\s*\S)")
 STRUCK = re.compile(r"~~[^~]*~~")
-MEASURE_CODE = re.compile(r"\bdrawHierarchy\b|\bImageRenderer\b|\blayer\.render\(|\bXCT\w*Metric\b|\bsimctl io\b|(?:func|def)\s+_?(?:measure(?!d)|probe)\w*\s*[(<]")   # 측정 코드의 꼴
+MEASURE_NAME = r"(?:func|def)\s+_?(?:measure(?!d)|probe)\w*\s*[(<]"   # 측정 코드의 꼴 — 언어마다의 측정 API 는 팩이 더한다(MEASURE_CODE)
 HELPER_CODE = re.compile(r"(?:func|def)\s+_?(?:render(?!er)|snapshot|parse(?!_?args\b|Args\b))\w*\s*[(<]")   # 제품 코드에도 흔한 이름 — 시험 파일에서만 도구로 본다
 MEASURE_WORDS = re.compile(r"(?:측정|렌더|계측|파서|판독)\s*(?:도구|하니스|헬퍼|helper|스크립트|함수)\S*[^.\n]{0,40}(?:새로|더했|더함|만들|추가|썼)"
                            r"|(?:새로|새)\s*(?:만든\s*)?(?:측정|렌더|계측)\s*(?:도구|하니스|헬퍼|helper|스크립트)")
@@ -296,37 +290,43 @@ def sections(text: str):
     return {k: "\n".join(v).strip() for k, v in out.items()}
 
 
+def target_of(work: str) -> dict:
+    """target.json — 없거나 못 읽으면 빈 dict."""
+    try:
+        with open(os.path.join(work, "target.json"), encoding="utf-8") as f:
+            tgt = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return tgt if isinstance(tgt, dict) else {}
+
+
 def tools_problems(work: str, profile: str) -> list:
     """③ Serena 활성 기록 — 첫 줄 형식 · 언어 · 대상 일치 + 선택 도구 꼬리. peer-review 는 target.json sha, 나머지는 root(+sha)."""
     tools = os.path.join(work, "evidence", "tools.md")
     first = open(tools, encoding="utf-8").readline().rstrip("\n") if os.path.isfile(tools) else None
     if first is None:
         return ["evidence/tools.md 없음 — 첫 줄에 Serena 상태와 선택 도구 상태를 적는다"]
-    tail = TOOLS_TAIL.match(first)
-    head = tail.group(1) if tail else first
-    bad = [] if tail else [f"tools.md 첫 줄에 선택 도구 상태가 없거나 형식 밖(옛 꼬리 포함) — 상태 줄을 새 꼬리로 다시 적는다: 끝에 "
-                           f"` · context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음`"
-                           f"(context7 · sc 에 ✗ 가 있으면 ` — 빠지는 단계: …`) · {first[:80]!r}"]
-    if tail and ("목록✗" in (tail.group(2), tail.group(3))) != bool(tail.group(7)):
-        bad.append("tools.md: context7 · sc 에 ✗ 가 있으면 ` — 빠지는 단계: …` 를 붙이고 둘이 ✓ 뿐이면 붙이지 않는다"
+    st = fz_readers.read_state(first)
+    bad = [] if st["whole"] else [f"tools.md 첫 줄에 선택 도구 상태가 없거나 형식 밖(옛 꼬리 포함) — 상태 줄을 새 꼬리로 다시 적는다: 끝에 "
+                                  f"` · context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음`"
+                                  f"(context7 · sc 에 ✗ 가 있으면 ` — 빠지는 단계: …`) · {first[:80]!r}"]
+    gone = [k for k in ("context7", "sc") if st["whole"] and st["marks"][k] == "✗"]
+    if st["whole"] and (st["steps"] and not gone or not st["steps"] and set(gone) - st["unused"]):   # `안 씀` 은 빠지는 단계가 아니다 — 있는 도구에도 적는다
+        bad.append("tools.md: context7 · sc 에 ✗ 가 있으면 ` — 빠지는 단계: …` 를 붙이고 둘이 ✓ 뿐이면 `<칸> 안 씀` 만 붙일 수 있다"
                    "(seq ✗ 는 표로 대신한다)")
-    act = TOOLS_ACTIVE.match(head)
-    if not act:
-        return bad if TOOLS_UNUSED.match(head) else bad + [f"tools.md 첫 줄 형식 밖 — {head[:80]!r}"]
-    if not act.group(3).strip():
+    act = st["serena"] or {}
+    if not act.get("sha"):
+        return bad if act.get("reason") else bad + [f"tools.md 첫 줄 형식 밖 — {first[:80]!r}"]
+    if not act["langs"].strip():
         bad.append("tools.md: languages 가 비었다 — 언어 서버가 안 떴다(미활성)")
-    try:
-        tgt = json.load(open(os.path.join(work, "target.json"), encoding="utf-8"))
-    except (OSError, ValueError):
-        tgt = None
-    tgt = tgt if isinstance(tgt, dict) else {}
-    sha, at = str(tgt.get("sha") or "").lower(), act.group(2)
+    tgt = target_of(work)
+    sha, at = str(tgt.get("sha") or "").lower(), act["sha"]
     if profile != "peer-review":
         root = str(tgt.get("root") or "")
         if not root:
             bad.append("tools.md 가 Serena active 인데 target.json 의 root(세션 대상 트리)가 없다 — 대상 일치를 판정할 수 없다")
-        elif os.path.realpath(act.group(1).strip()) != os.path.realpath(root):
-            bad.append(f"tools.md: Serena 활성 트리 {act.group(1).strip()} ≠ 대상 트리 {root} — 대상 트리에서 다시 켠다")
+        elif os.path.realpath(act["root"].strip()) != os.path.realpath(root):
+            bad.append(f"tools.md: Serena 활성 트리 {act['root'].strip()} ≠ 대상 트리 {root} — 대상 트리에서 다시 켠다")
         if sha and not (sha.startswith(at) or at.startswith(sha)):
             bad.append(f"tools.md: Serena 트리 @{at} ≠ 대상 {sha[:12]}")
         return bad
@@ -338,10 +338,12 @@ def tools_problems(work: str, profile: str) -> list:
 
 
 def tell_absent(work: str, profile: str) -> None:
-    """없는 도구가 있으면 깔았을 때 나아지는 것을 한 줄로 찍는다 — 판정은 바꾸지 않는다."""
+    """없는 도구가 있으면 깔았을 때 나아지는 것을 한 줄로 찍는다 — 판정은 바꾸지 않는다. 코드 호스트는 PR 을 보는 리뷰만 부른다 — gather 가 적은 대상으로 안다(브랜치로 받아 둔 PR 은 `pr` 칸)."""
     p = os.path.join(work, "evidence", "tools.md")
     first, _, rest = (open(p, encoding="utf-8").read() if os.path.isfile(p) else "").partition("\n")
-    ln = tool_roles.notice(first, ("gh", "gpt") if profile == "peer-review" else ("gpt",), rest)
+    tgt = target_of(work)
+    host = profile == "peer-review" and (tgt.get("kind") == "pr" or tgt.get("pr"))
+    ln = tool_roles.notice(first, ("gh", "gpt") if host else ("gpt",), rest)
     if ln:
         print(f"  알림 — 다음 줄을 사용자에게 보이고 evidence/tools.md 끝에 붙인다\n{ln}")
 
@@ -575,9 +577,29 @@ def table_rows(sec) -> list:
     return [fz_readers.md_cells(ln) for ln in (sec or "").splitlines() if ln.lstrip().startswith("|") and not TABLE_SEP.match(ln)]
 
 
+def dispositions(text) -> list:
+    """처분 표의 행 → [(처분 앞의 칸들, 고침 · 닫음 · 물음)]. `Lead 처분` 절이 있는 글은 그 절만 읽는다.
+    머리가 있는 표는 `처분` 칸만 본다 — 그 칸이 없으면 처분 표가 아니고, 비어 있으면 처분하지 않은 행이다. 머리에 `id` 칸(`지적 ID` 도)이 있으면 앞 칸은 그것 하나다.
+    머리가 없으면 처분 낱말로 시작하는 첫 칸이 그 행의 처분이다. 뒤 칸에 나오는 `고침` 은 설명이다."""
+    sec = md_section(text or "", LEAD_HEAD)
+    out, at, key, lines = [], None, None, (text or "" if sec is None else sec).splitlines()   # at = 처분 칸 자리(None = 머리 없음 · -1 = 머리에 없음)
+    for ln, below in zip(lines, [*lines[1:], ""]):
+        c = fz_readers.md_cells(ln) if ln.lstrip().startswith("|") else None
+        if c is None or TABLE_SEP.match(ln):
+            at, key = (at, key) if c else (None, None)
+        elif TABLE_SEP.match(below):
+            head = [x.strip("`* ").lower() for x in c]
+            at = next((n for hit in (str.__eq__, str.endswith, str.startswith) for n, x in enumerate(head) if hit(x, "처분")), -1)
+            key = next((n for n, x in enumerate(head) if x.split()[-1:] == ["id"]), None)
+        else:
+            got = [(n, m.group()) for n, x in enumerate(c) for m in [re.match(r"(?:고침|닫음|물음)(?![가-힣])", x)] if n and m and at in (None, n)]
+            out += [(c[:got[0][0]] if key is None else c[key:key + 1], got[0][1])] if got else []
+    return out
+
+
 def fix_shape_problems(art: str) -> list:
     """F-1114 — `고침` 행마다 같은 기제를 다른 입력으로 찔러 본 줄이 있는가. 지적된 꼴 하나만 막은 수리가 옆 꼴에서 두 번 더 샜다."""
-    fixed = [r[0] for r in table_rows(md_section(art, LEAD_HEAD))[1:] if len(r) == 4 and r[2].startswith("고침")]
+    fixed = [c[0] for c, said in dispositions(md_section(art, LEAD_HEAD)) if said == "고침"]
     items = [ln for ln in (md_section(art, FIX_SHAPES_HEAD) or "").splitlines() if STEP_ITEM.match(ln) and ("→" in ln or re.search(r"없음\s*[—–-]\s*\S", ln))]
     miss = [i for i in fixed if not any(re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", ln) for ln in items)]
     return [f"`## 같은 기제 · 다른 입력 꼴` 절에 {', '.join(miss)} 의 줄이 없다 — 고친 지적마다 `- <id>: <다른 입력 꼴> → <시도 결과>`, "
@@ -703,7 +725,7 @@ def step_artifact_check(path: str, need_eye: bool = False, diff=None) -> int:
     except OSError as e:
         log(f"UNRUN: diff 판독 불가 — {diff}: {type(e).__name__} (판정 불가 · 통과 아님)")
         return UNRUN
-    tool = next((m.group(0) for m in (MEASURE_CODE.search(live), MEASURE_WORDS.search(live)) if m), None) or next(iter(own.values()), None)
+    tool = next((m.group(0) for m in (measure_code().search(live), MEASURE_WORDS.search(live)) if m), None) or next(iter(own.values()), None)
     if tool and not MEMORY_LINE.search(live):
         bad.append((f"측정 · 렌더 · 파서 도구를 더했는데(`{tool[:50]}`) `메모리 검색:` 줄이 없다", MEMORY_HINT))
     for ln in live.splitlines():
@@ -725,11 +747,16 @@ def step_artifact_check(path: str, need_eye: bool = False, diff=None) -> int:
 MEMORY_HINT = "쓰기 전에 메모리 · 조사 도구 인덱스를 그 도구 낱말로 찾고 `메모리 검색: <낱말> → <파일 | 0건>` 을 적는다(F-1242)"
 
 
+def measure_code():
+    """측정 코드를 찾는 식 — 이름 꼴과 언어 팩마다의 측정 API."""
+    return re.compile("|".join([MEASURE_NAME, *(x for xs in lang_packs.hook("MEASURE_CODE") for x in xs)]))
+
+
 def measure_tools(diff_text: str) -> dict:
     """측정 도구를 더한 파일 → 걸린 글(파일마다 하나)."""
-    rs, out = _risk_scan(), {}
+    rs, out, code = _risk_scan(), {}, measure_code()
     for path, lines in rs.added_lines_by_file(diff_text)[0].items():
-        m = next(filter(None, (MEASURE_CODE.search(ln) or rs.TEST_PATH.search(path) and HELPER_CODE.search(ln) for ln in lines)), None)
+        m = next(filter(None, (code.search(ln) or rs.TEST_PATH.search(path) and HELPER_CODE.search(ln) for ln in lines)), None)
         if m and mode_gate.kind_of(path, rs) in ("code", "test"):
             out[path] = m.group(0)
     return out
@@ -889,7 +916,9 @@ def revert_table_check(work: str, diff=None, root=None) -> int:
         log(f"UNRUN: diff 에 hunk 가 없다 — {diff} (판독 실패 · 통과 아님)")
         return UNRUN
     steps, rows, waived, blank = {}, [], [], []
-    for f in sorted(glob.glob(os.path.join(glob.escape(work), "code", "step-*.md"))):
+    later = os.path.basename(diff) == "fix.patch"   # 표의 줄 번호는 처음 diff 의 것이다 — 고친 줄의 번호와 우연히 맞아도 덮은 것이 아니다
+    own = os.path.join(work, "review", "self-review.md")   # 구현 기록이 없는 단독 리뷰는 고친 줄의 표를 리뷰 기록에 적는다
+    for f in sorted(glob.glob(os.path.join(glob.escape(work), "code", "step-*.md"))) + ([own] if later and os.path.isfile(own) else []):
         steps[os.path.basename(f)] = body = fz_readers.outside_fences(open(f, encoding="utf-8", errors="replace").read())
         sec = md_section(body, REVERT_HEAD)
         rows += [r for r in table_rows(sec) if len(r) >= 2 and r[0] != "더한 줄"]
@@ -897,7 +926,6 @@ def revert_table_check(work: str, diff=None, root=None) -> int:
     proven = [r[0].replace("`", "") for r in rows
               if re.match(r"못 지킴\s*[—–-]\s*\S", r[1]) or (r[1].strip("—-– ") and len(r) > 2 and "실패" in NOT_FAILED.sub("", r[2]))]
     added = added_runs(text, diff_sources(root, text))
-    later = os.path.basename(diff) == "fix.patch"   # 표의 줄 번호는 처음 diff 의 것이다 — 고친 줄의 번호와 우연히 맞아도 덮은 것이 아니다
     from diff_anchors import resolve_path
 
     def covers(cell, path, a, b, code, fresh):
@@ -973,11 +1001,11 @@ def review_artifact_check(work: str, artifact: str, diff=None, scanner=None) -> 
     stack = None
     if refs:
         tools = os.path.join(work, "evidence", "tools.md")
-        tail = TOOLS_TAIL.match(open(tools, encoding="utf-8").readline().rstrip("\n") if os.path.isfile(tools) else "")
-        if not tail:
+        st = fz_readers.read_state(open(tools, encoding="utf-8").readline() if os.path.isfile(tools) else "")
+        if not st["whole"]:
             log("UNRUN: 감지 표 토큰이 맞았는데 evidence/tools.md 첫 줄의 스택 스킬을 못 읽었다 — 칸 요구를 정할 수 없다(통과 아님)")
             return UNRUN
-        stack = tail.group(6)
+        stack = st["stack"]
     need_slot = bool(refs) and stack != "없음"
     if need_slot:
         listed = {s.strip().lstrip("/") for s in stack.split(",")}
@@ -1207,6 +1235,17 @@ def self_test() -> int:
         with contextlib.redirect_stdout(out):
             code = check(mk("absent-peer", bare), None)
         case("absent-tools-told-peer-review", (code, out.getvalue().count(tool_roles.NOTICE)) == (OK, 1), (code, out.getvalue()))
+        asked, real = {}, tool_roles.notice
+        for ref, more in (("7", {"kind": "pr"}), ("받아 둔 7", {"kind": "branch", "ref": "pr-7", "pr": 7}), ("pr-7", {"kind": "branch"})):   # 이름만 PR 같은 로컬 브랜치는 코드 호스트를 부르지 않는다
+            w = mk(f"absent-host-{len(asked)}", bare)
+            now = json.dumps(dict(target_of(w), **{"ref": ref, **more}))
+            open(os.path.join(w, "target.json"), "w").write(now)
+            tool_roles.notice = lambda state, need, told, ref=ref: asked.update({ref: need}) or ""
+            try:
+                tell_absent(w, "peer-review")
+            finally:
+                tool_roles.notice = real
+        case("absent-tools-asked-by-this-review", asked == {"7": ("gh", "gpt"), "받아 둔 7": ("gh", "gpt"), "pr-7": ("gpt",)}, asked)
         case("profile-code-review-cli", all(v == (VIOLATION, VIOLATION, VIOLATION, OK, OK) for v in cli.values()), cli)
 
         # 선택 도구 꼬리 — 목록✓|목록✗ 두 표기 · ✗ 가 있으면 빠지는 단계 · 상태 없음 · 다른 표기 · 둘째 줄의 상태는 위반
@@ -1222,6 +1261,11 @@ def self_test() -> int:
             "badmark": (u + " · context7 있음 · sc 목록✓" + rest, VIOLATION),
             "noskip": (u + " · context7 목록✗ · sc 목록✓" + rest, VIOLATION),
             "skip-without-missing": (u + tail + " — 빠지는 단계: 없음", VIOLATION),
+            "idle-only": (u + " · context7 목록✓ · sc 목록✓ · seq 목록✗ · 스택 스킬 없음 — 빠지는 단계: serena 안 씀 · seq 안 씀", OK),
+            "idle-is-the-missing-one": (u + " · context7 목록✓ · sc 목록✗" + rest + " — 빠지는 단계: sc 안 씀", OK),
+            "idle-is-another-one": (u + " · context7 목록✗ · sc 목록✓" + rest + " — 빠지는 단계: seq 안 씀", VIOLATION),
+            "idle-and-step": (u + tail + " — 빠지는 단계: 문서 조회 · seq 안 씀", VIOLATION),
+            "gap-before-tail": (u + " 덧붙인 글" + tail, VIOLATION),
             "emptyskip": (u + " · context7 목록✗ · sc 목록✓" + rest + " — 빠지는 단계: ", VIOLATION),
             "nosc": (u + " · context7 목록✓" + rest, VIOLATION),
             "order": (u + " · sc 목록✓ · context7 목록✓" + rest, VIOLATION),
@@ -1288,73 +1332,21 @@ def self_test() -> int:
                "unused-none": lang_cover_check(lc("unused-none", tools=f"[Serena 미사용 — 비 git 작업 폴더]{tail}\n"))}
         want = {"none": UNDETERMINED, "cli": UNDETERMINED, "blank": UNDETERMINED, "unused-none": UNDETERMINED}
         case("lang-cover-no-scope", got == want, {k: v for k, v in got.items() if v != want[k]})
-        index_outside, = lang_packs.hook("index_outside")
-        # 색인 밖(F-854) — swift 를 켰으면 범위(읽기 ∪ 쓰기)의 .swift 중 제한 없는 SwiftPM 타깃 안이라고 확인되지 않은 수와 표지 수가 같아야 한다.
-        #   기본 폴더 · path: · testTarget 은 안 · exclude: 타깃 · 패키지 밖(앱) · 타깃 밖 폴더는 확인 못 함(3)
-        repo = os.path.join(t, "ix-repo")
-        os.makedirs(os.path.join(repo, "Pkg"))
-        open(os.path.join(repo, "Pkg", "Package.swift"), "w").write(
-            'let p = Package(name: "P", targets: [\n  .target(name: "Core", dependencies: []),\n  .target(name: "UI", path: "Mods/UI"),\n'
-            '  .target(name: "Ex", exclude: ["Gen"]),\n  .testTarget(name: "CoreTests", dependencies: ["Core"]),\n])\n')
-        sw = f"Serena: active {tree} @abc1234 (languages: swift){tail}\n"
-        rd = "Pkg/Sources/Core/A.swift\nPkg/Mods/UI/B.swift\nPkg/Sources/Ex/C.swift\nApp/D.swift\n"
-        wr = "Pkg/Tests/CoreTests/T.swift\nPkg/Sources/Other/E.swift\n"
+        # 색인 밖(F-854) — 언어의 일부 파일만 색인하는 언어면 팩이 센 수와 표지 수가 같아야 한다. 세는 규칙 자체는 그 팩의 자체 시험이 잰다
+        sample = lang_packs.SimpleNamespace(language="python", extensions=[".py"], folder=lang_packs.Path(t), mod=lang_packs.SimpleNamespace(
+            index_outside=lambda root, paths: (root == "/repo") + sum(p.startswith("out/") for p in paths)))
 
-        repo2 = os.path.join(t, "ix-repo2")
-        os.makedirs(os.path.join(repo2, "Q"))
-        open(os.path.join(repo2, "Q", "Package.swift"), "w").write(
-            'let p = Package(name: "Q", targets: [\n  .target(name: "Core", dependencies: [.target(name: "Extra")]),\n'
-            '  // .target(name: "Old"),\n  /* .target(name: "Gone") */\n  .target(name: "Extra", path: "Custom/Extra"),\n])\n')
-
-        # 선언은 `targets: [` 직계 원소뿐(F-961) — 따로 둔 의존 배열 · 코드 뒤 주석 · sources: 제한 · 배열 없는 매니페스트는 확인 못 함
-        repo3 = os.path.join(t, "ix-repo3")
-        for sub, txt in (("R", 'let deps: [Target.Dependency] = [.target(name: "DepOnly")]\n'
-                               'let p = Package(name: "R", products: [.library(name: "R", targets: ["Lib"])], targets: [\n'
-                               '  .target(name: "Lib", dependencies: deps), // .target(name: "Inline")\n'
-                               '  .target(name: "Src", sources: ["Only"]),\n])\n'),
-                         ("S", 'let all: [Target] = []\nlet p = Package(name: "S", targets: all)\n')):
-            os.makedirs(os.path.join(repo3, sub))
-            open(os.path.join(repo3, sub, "Package.swift"), "w").write(txt)
-
-        # r3 — 배열 뒤 가공 · 중첩 블록 주석 · `path: "."` · `./` 경로 · 루트 밖 절대 · 상대 표기
-        repo4 = os.path.join(t, "ix-repo4")
-        for sub, txt in (("T", 'let p = Package(name: "T", targets: [.target(name: "Ghost")].filter { _ in false } + [.target(name: "Real")])\n'),
-                         ("N", 'let p = Package(name: "N", targets: [\n  /* outer /* inner */ .target(name: "Ghost") */\n  .target(name: "Real"),\n])\n'),
-                         ("D", 'let p = Package(name: "D", targets: [.target(name: "Dot", path: ".")])\n'),
-                         ("E", 'let p = Package(name: "E", targets: [.target(name: "Real", path: "./Sources/Real")])\n')):
-            os.makedirs(os.path.join(repo4, sub))
-            open(os.path.join(repo4, sub, "Package.swift"), "w").write(txt)
-
-        def ix(name, tools):
-            d = lc(f"ix-{name}", tools=tools, read=rd, write=wr)
-            json.dump({"root": repo, "sha": "abc1234def0"}, open(os.path.join(d, "target.json"), "w"))
-            return lang_cover_check(d)
-        got = {"n": index_outside(repo, (rd + wr).split()), "no-root": index_outside(None, (rd + wr).split()),
-               "unmarked": ix("unmarked", sw), "marked": ix("marked", sw + "[색인 밖 3 — grep 대조]\n"),
-               "wrong-n": ix("wrong", sw + "[색인 밖 2 — grep 대조]\n"),
-               "abs-outside": index_outside(repo, ["/fz-ix-nonexistent/a.swift"]),
-               "abs-inside": index_outside(repo, [os.path.join(repo, "Pkg/Sources/Core/A.swift")]),
-               "dup": index_outside(repo, ["App/D.swift", "./App/D.swift"]),
-               "dep-ref-comment": index_outside(repo2, ["Q/Sources/Extra/x.swift", "Q/Sources/Old/y.swift", "Q/Custom/Extra/z.swift"]),
-               "positive-decl": index_outside(repo3, ["R/Sources/DepOnly/a.swift", "R/Sources/Inline/b.swift",
-                                                      "R/Sources/Src/Only/c.swift", "R/Sources/Lib/d.swift"]),
-               "no-array": index_outside(repo3, ["S/Sources/S/a.swift"]),
-               "abs-rel-dup": index_outside(repo, ["App/D.swift", os.path.join(repo, "App", "D.swift")]),
-               "array-tail": index_outside(repo4, ["T/Sources/Ghost/a.swift", "T/Sources/Real/b.swift"]),
-               "nested-comment": index_outside(repo4, ["N/Sources/Ghost/a.swift", "N/Sources/Real/b.swift"]),
-               "dot-path": index_outside(repo4, ["D/Any/x.swift"]),
-               "dotslash-path": index_outside(repo4, ["E/Sources/Real/x.swift"]),
-               "outside-abs-rel": index_outside(repo4, [os.path.join(t, "else", "e.swift"), "../else/e.swift"]),
-               "no-swift": lang_cover_check(lc("ix-noswift", tools=f"Serena: active {tree} @abc1234 (languages: bash){tail}\n[Serena 미덮임 swift — 글자 검색]\n", read=rd))}
-        want = {"n": 3, "no-root": 6, "unmarked": VIOLATION, "marked": OK, "wrong-n": VIOLATION, "no-swift": OK,
-                "abs-outside": 1, "abs-inside": 0, "dup": 1, "dep-ref-comment": 2, "positive-decl": 3, "no-array": 1, "abs-rel-dup": 1,
-                "array-tail": 2, "nested-comment": 1, "dot-path": 0, "dotslash-path": 0, "outside-abs-rel": 1}
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            d0 = lc("ix-stale", tools=sw + "[색인 밖 1 — grep 대조]\n", read="Pkg/Sources/Core/A.swift\n", write="")
-            json.dump({"root": repo, "sha": "abc1234def0"}, open(os.path.join(d0, "target.json"), "w"))
-            got["stale-mark"] = (lang_cover_check(d0), "표지 줄을 지운다" in buf.getvalue(), "[색인 밖 0" in buf.getvalue())
-        want["stale-mark"] = (VIOLATION, True, False)
+        def ix(name, extra="", read="a.py\nout/b.py\n", langs="python", root="/repo"):
+            d = lc(f"ix-{name}", tools=f"Serena: active {tree} @abc1234 (languages: {langs}){tail}\n{extra}", read=read)
+            json.dump({"root": root}, open(os.path.join(d, "target.json"), "w"))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), mock.patch.object(lang_packs, "packs", lambda root=None: (sample,)):
+                return lang_cover_check(d), "표지 줄을 지운다" in buf.getvalue()
+        got = {"unmarked": ix("unmarked"), "marked": ix("marked", "[색인 밖 2 — grep 대조]\n"), "wrong-n": ix("wrong", "[색인 밖 1 — grep 대조]\n"),
+               "root-unread": ix("noroot", "[색인 밖 1 — grep 대조]\n", root=None), "stale-mark": ix("stale", "[색인 밖 1 — grep 대조]\n", read="a.py\n", root=None),
+               "none-outside": ix("inside", read="a.py\n", root=None), "lang-off": ix("off", "[Serena 미덮임 python — 글자 검색]\n", langs="bash")}
+        want = {"unmarked": (VIOLATION, False), "marked": (OK, False), "wrong-n": (VIOLATION, False), "root-unread": (OK, False), "stale-mark": (VIOLATION, True),
+                "none-outside": (OK, False), "lang-off": (OK, False)}
         case("index-outside", got == want, {k: v for k, v in got.items() if v != want[k]})
         got = {"read-code-write-docs": lang_cover_check(lc("rcode", read="scripts/a.py\ndocs/x.md\n", write="docs/x.md\n")),
                "write-code-read-docs": lang_cover_check(lc("wcode", read="docs/x.md\n", write="scripts/a.py\n"))}
@@ -1550,16 +1542,19 @@ def self_test() -> int:
     view = dg("Sources/App/PanelContent.swift", ("struct PanelContent: View {", "    var body: some View {", '        Text("title")', "    }", "}"), new=True)
     conc = dg("Sources/App/Loader.swift", ("    let value = await fetch()", "    Task { await refresh() }"))
     body_plain = dg("Sources/App/PanelContent.swift", ("    var body: some View {",))       # 이름에 View 없음 · body 토큰
-    state_plain = dg("Sources/App/PanelContent.swift", ("    @State private var offset = 0",))
     view_named = dg("Sources/App/CounterView.swift", ("    let spacing = 8",))            # 옛 이름 패턴 · 토큰 없음
-    delegate = dg("Sources/App/ListSource.swift", ("final class ListSource: NSObject, UITableViewDataSource {",))
-    one = {   # 발동 갈래마다 그 갈래에만 맞는 한 줄(이름이 평범한 파일) — 갈래 하나를 지우면 그 행이 통과로 바뀐다
-        "cell-inherit": "final class ItemCell: UICollectionViewCell {", "vc-inherit": "final class DetailController: UIViewController {",
-        "func-body": "    func body(content: Content)", "binding": "    @Binding var isOn: Bool",
-        "some-view": "    private var header: some View {", "var-body": "    var body: AnyView {"}
     deleted = dg("Sources/App/CounterView.swift", removed=("struct CounterView: View {", "    var body: some View { EmptyView() }", "}"))
     non_ui = dg("tools/render.py", ("def render(view, body):", "    return view")) + dg("docs/guide.md", ("# View body",))
-    ui_skill, conc_skill = "swiftui-expert:swiftui-expert-skill", "swift-concurrency:swift-concurrency"
+    ui_skill, conc_skill = "screen-kit:screen-kit-guide", "task-kit:task-kit-guide"
+
+    def sample_pack(folder):
+        """대역 언어 팩 — 어느 팩이 실려 있든 화면 · 스택 칸의 이어짐만 잰다. 무엇이 화면 줄인지는 그 언어 팩의 자체 시험이 잰다."""
+        os.makedirs(folder)
+        open(os.path.join(folder, "plugin-refs.md"), "w").write(
+            "## 자동 감지 트리거\n| 패턴 | 플러그인 | 참조 항목 |\n|---|---|---|\n| `some View` | Screen Kit | view-structure, performance-patterns |\n"
+            f"| `await`, `Task {{` | Task Kit | async-await-basics, tasks |\n\n## Screen Kit\n**호출**: `{ui_skill}`\n\n## Task Kit\n**호출**: `{conc_skill}`\n")
+        return lang_packs.SimpleNamespace(folder=lang_packs.Path(folder), language="swift", extensions=[".swift"],
+                                          mod=lang_packs.SimpleNamespace(is_view=lambda ln: "some View" in ln))
     v5 = "## 검증 5: UI/UX\n- body 구조 변경 — 레이아웃 영향 clear\n"
     rs = _risk_scan()
 
@@ -1570,7 +1565,7 @@ def self_test() -> int:
         return "## 스택 스킬 판정\n" + "".join(f"- 호출: {s}\n" for s in called) + "\n| 참조 | 항목 | 판정 |\n|---|---|---|\n" + "".join(
             f"| {r} | 합성 항목 | {verdict} |\n" for r in refs_of(diff) if r not in drop)
 
-    with tempfile.TemporaryDirectory() as t2:
+    with tempfile.TemporaryDirectory() as t2, mock.patch.object(lang_packs, "packs", lambda root=None, got=(sample_pack(os.path.join(t2, "pack")),): got):
         seq = iter(range(10 ** 6))
 
         def rv(diff, stack, art, tools=True, lead=True, eyes=None):
@@ -1604,8 +1599,8 @@ def self_test() -> int:
         case("f1018-view-only-no-stack-slot", got == {"v5": OK, "none": VIOLATION}, got)
         got = {"none": ra(conc, "없음", ""), "ui-listed": ra(conc, ui_skill, slot(conc))}
         case("f1018-stack-none-installed-pass", got == {"none": OK, "ui-listed": OK} and refs_of(conc), (got, refs_of(conc)))
-        got = {"non-ui": ra(non_ui, ui_skill, ""), "delegate": ra(delegate, "없음", "")}
-        case("f1018-no-trigger-pass", got == {"non-ui": OK, "delegate": OK}, got)
+        got = ra(non_ui, ui_skill, "")   # 그 언어의 파일이 아니면 같은 낱말이 있어도 묻지 않는다
+        case("f1018-no-trigger-pass", got == OK, got)
         d_missing = rv(None, ui_skill, "")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             got = {"missing": review_artifact_check(*d_missing), "garbage": ra("not a diff\n", ui_skill, ""), "empty": ra("", ui_skill, ""),
@@ -1804,9 +1799,17 @@ def self_test() -> int:
         case("f1342-records-written-at-once", got == {"batch": VIOLATION, "bare": VIOLATION, "told": OK, "spaced": OK, "two": OK, "copied": OK}, got)
         # F-1242 · F-1167 — 측정 도구를 더한 Step 의 메모리 검색 줄 · 구현하지 않은 계획 기대값의 근거
         dp = os.path.join(t2, "helper.patch")
-        open(dp, "w").write("diff --git a/Tests/BarTests.swift b/Tests/BarTests.swift\n--- a/Tests/BarTests.swift\n+++ b/Tests/BarTests.swift\n@@ -1,0 +2 @@\n+    func renderBar(_ v: UIView) -> UIImage { v.drawHierarchy(in: v.bounds) }\n")
-        mem = lst + "\n메모리 검색: `drawHierarchy` → 0건\n"
-        got = {"text": sa(lst + "\n시험 helper 는 `drawHierarchy` 로 썼다\n"), "words": sa(lst + "\n렌더 하니스를 새로 만들었다\n"), "diff": sa(lst, diff=dp), "empty": sa(mem.replace("0건", ""), diff=dp),
+        gauge = (lang_packs.SimpleNamespace(language="zz", extensions=[".zz"], mod=lang_packs.SimpleNamespace(MEASURE_CODE=(r"\bgrabPixels\b",))),)   # 대역 팩 — 어느 API 가 재는 코드인지는 그 언어 팩의 시험이 잰다
+        open(dp, "w").write("diff --git a/Tests/BarTests.swift b/Tests/BarTests.swift\n--- a/Tests/BarTests.swift\n+++ b/Tests/BarTests.swift\n@@ -1,0 +2 @@\n+    func renderBar(_ v: Panel) -> Picture { v.grab(in: v.bounds) }\n")
+        mem, api = lst + "\n메모리 검색: `grabPixels` → 0건\n", lst + "\n시험 helper 는 `grabPixels` 로 썼다\n"
+        ap = os.path.join(t2, "api.patch")
+        open(ap, "w").write("diff --git a/Src/Bar.zz b/Src/Bar.zz\n--- a/Src/Bar.zz\n+++ b/Src/Bar.zz\n@@ -1,0 +2 @@\n+    let p = v.grabPixels()\n")
+        got = []
+        for some in (gauge, ()):
+            with mock.patch.object(lang_packs, "packs", lambda: some):
+                got.append((sa(api), measure_tools(open(ap).read())))
+        case("f1242-measure-api-comes-from-the-pack", got == [(VIOLATION, {"Src/Bar.zz": "grabPixels"}), (OK, {})], got)
+        got = {"text": sa(lst + "\n시험 helper 는 `func measureBar(` 로 썼다\n"), "words": sa(lst + "\n렌더 하니스를 새로 만들었다\n"), "diff": sa(lst, diff=dp), "empty": sa(mem.replace("0건", ""), diff=dp),
                "ok": sa(mem, diff=dp), "plain": sa(lst + "\n기존 렌더 하니스로 다시 쟀다\n"), "unread": sa(lst, diff=dp + ".none")}
         case("f1242-measure-helper-needs-memory-line", list(got.values()) == [VIOLATION] * 4 + [OK, OK, UNRUN], got)
         ap_ = os.path.join(t2, "plain.patch")   # 이름만 비슷한 제품 코드 — 도구가 아니다
@@ -1871,6 +1874,10 @@ def self_test() -> int:
             return int(re.search(r"더한 줄 묶음 (\d+)", rt(patch=sp, root=rw)[1]).group(1))
         quoted = 'def f():\n    s = """\ndef self_test():\n"""\n    go(s)\n    return s\n'
         real = "def f():\n    pass\n\n\n@cache\ndef _self_test(\n        a):\n    go(a)\n    return a\n"
+        got = dispositions("| 1 | C1 | 고침 | s2 |\n| C2 | 닫음 — C1 고침으로 해결 |\n| C3 | 물음 3줄 | 고침을 되돌리니 실패 |\n| 고침 | 고친 자리 |\n")
+        case("disposition-is-the-first-cell-that-says-one", got == [(["1", "C1"], "고침"), (["C2"], "닫음"), (["C3"], "물음")], got)
+        got = dispositions("| id | 처분 | 재현 |\n|---|---|---|\n| C1 | 닫음 | 고침 전에도 같다 |\n| C2 | | 고침 전에 재현 |\n\n글\n\n| C3 | s1 | 고침 |\n")
+        case("disposition-column-is-the-one-the-head-names", got == [(["C1"], "닫음"), (["C3", "s1"], "고침")], got)
         got = [rooted(quoted, 5), rooted(real, 8), rooted("CELLS = [\n    1,\n    go(2),\n]\n", 3), rooted(quoted, 5, stale=True)]
         case("f1364-self-test-by-syntax-when-source-matches", got == [1, 0, 0, 1], got)
         # 리뷰 diff 뒤에 파일을 고쳤어도 diff 머리가 가리키는 객체의 글로 가른다. 객체가 없으면 diff 만 읽는다
@@ -1886,6 +1893,12 @@ def self_test() -> int:
         got = [rt(*hd, ok_[0], "| HomeFeed.swift:33 | redrawOnce | 되돌리니 실패 |", ok_[1], patch=fp)[0],
                rt(*hd, "| HomeFeed.swift — notify(view) | asksOnce | 되돌리니 실패 |", "| HomeFeed.swift — if changed { redraw() } | redrawOnce | 되돌리니 실패 |", ok_[1], patch=fp)[0]]
         case("f1394-fix-patch-rows-need-the-text", got == [VIOLATION, OK], got)
+        os.makedirs(os.path.join(rw, "review"))   # 구현 기록이 없는 단독 리뷰 — 고친 줄의 표는 리뷰 기록에 있고, 처음 diff 의 표로는 쓰지 않는다
+        with open(os.path.join(rw, "review", "self-review.md"), "w") as fh:
+            fh.write("## 되돌리면 실패하는 시험\n" + "\n".join((*hd, "| HomeFeed.swift — notify(view) | asksOnce | 실패 |", "| HomeFeed.swift — if changed { redraw() } | redrawOnce | 실패 |", ok_[1])) + "\n")
+        got = [rt(patch=fp)[0], rt()[0]]
+        shutil.rmtree(os.path.join(rw, "review"))
+        case("f1394-standalone-review-keeps-the-table-in-its-record", got == [OK, VIOLATION], got)
         # F-1364 — 파이썬 자체 시험 안의 줄은 묻지 않는다. 이름이 비슷한 제품 함수 · 이름 모를 자리 · 시험 뒤에 새로 시작한 함수 · 다른 언어는 묻는다
         def inside(head, *lines, path="src/a.py"):
             open(sp, "w").write(f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -9,2 +9,{2 + len(lines)} @@ {head}\n     a = 1\n" + "".join(f"+{x}\n" for x in lines) + "     b = 2\n")
@@ -1940,11 +1953,8 @@ def self_test() -> int:
         me_ = [sa(lst, f"\n경계: --step rc=0\n{x}\n", True, two_diff) for x in ("눈: 1 — x\n- 코드 눈: GPT", "눈: 2 — x\n- 코드 눈: GPT\n- 구조 눈: 새 Claude", "눈: fz-review 로 넘김")]
         case("step-eye-count-remeasured", me_ == [VIOLATION, OK, OK], me_)
         case("f1075-boundary-fenced", sa(lst, "\n## 원장 · 경계\n```\n- 경계: --step rc=0\n```\n") == VIOLATION, None)
-        got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "state": ra(state_plain, "없음", ""),
-               "view-name-no-token": ra(view_named, "없음", "")}
-        got.update({k: ra(dg("Sources/App/Panel.swift", (ln,)), "없음", "") for k, ln in one.items()})
-        case("f1017-trigger-by-body-token", got == dict({"body": VIOLATION, "body-v5": OK, "state": VIOLATION, "view-name-no-token": OK},
-                                                        **{k: VIOLATION for k in one}), got)
+        got = {"body": ra(body_plain, "없음", ""), "body-v5": ra(body_plain, "없음", v5), "view-name-no-token": ra(view_named, "없음", "")}
+        case("f1017-trigger-by-body-token", got == {"body": VIOLATION, "body-v5": OK, "view-name-no-token": OK}, got)
         # wave2 S17 — 문언이 있는지만 보면 자리를 옮겨도 통과한다: 실제 fz-review SKILL.md 에서 자리를 잰다
         rl = open(os.path.join(os.path.dirname(SCRIPT_DIR), "skills", "fz-review", "SKILL.md"), encoding="utf-8").read().splitlines()
         h5 = [i for i, x in enumerate(rl) if x.startswith("### 검증 5")]
@@ -1959,19 +1969,23 @@ def self_test() -> int:
         def cli(*args):
             r = subprocess.run([sys.executable, "-B", me, *args], capture_output=True, text=True, env=env, cwd=t2, stdin=subprocess.DEVNULL)
             return r.returncode, r.stdout
-        w5, a5 = rv(view, "없음", v5)
+        w5, a5 = rv(dc, "없음", dh + "| Material:1 | `glassEffect(_:in:)` | 맞음 |\n")   # 팩과 무관하게 diff 를 읽어야 아는 칸
         ok = cli(w5, "--review-artifact", a5)
-        w0, a0 = rv(view, "없음", "")
+        w0, a0 = rv(dc, "없음", "")
         miss = cli(w0, "--review-artifact", a0)
-        case("f1018-hunk-reader-any-cwd", miss[0] == VIOLATION and "검증 5" in miss[1] and ok[0] == OK, (miss, ok))
+        case("f1018-hunk-reader-any-cwd", miss[0] == VIOLATION and "문서 주석 대조" in miss[1] and ok[0] == OK, (miss, ok))
         skip = cli("--review-artifact", a0)
         gone = cli(os.path.join(t2, "no-such-dir"), "--review-artifact", a0)
-        # F-1016 · F-1018 을 partial 로 남긴 산출물 꼴 재생(CLI) — 앞 판은 둘 다 exit 0(거짓 통과)이었다
+        # F-1016 · F-1018 을 partial 로 남긴 산출물 꼴 재생 — 앞 판은 둘 다 exit 0(거짓 통과)이었다
+        def told(work, art):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                return review_artifact_check(work, art), buf.getvalue()
         w16, a16 = rv(view, ui_skill, v5 + "예시:\n```markdown\n    ```\n" + slot(view) + "```\n")   # 열린 울타리 안 네 칸 백틱 뒤 예시 표
-        r16 = cli(w16, "--review-artifact", a16)
+        r16 = told(w16, a16)
         case("f1016-review-artifact-incident-shape", r16[0] == VIOLATION and "스택 스킬 판정" in r16[1], r16)
         w18, a18 = rv(view, "없음", "## 검증 5: UI/UX\n예시:\n```markdown\n- body 구조 변경 — 레이아웃 영향 clear\n```\n")   # 소개 줄 + 울타리 예시뿐
-        r18 = cli(w18, "--review-artifact", a18)
+        r18 = told(w18, a18)
         case("f1018-review-artifact-incident-shape", r18[0] == VIOLATION and "판정 문장" in r18[1], r18)
         full = ("# S3 — 같은 러너 한 번만\n\n## 바꾼 것\n- run_runners.py --once\n\n## 기각한 위험\n- `R-1` — 캐시 경쟁 · 근거: 게이트마다 새 폴더 · 재현: 셀\n\n"
                 "## 원장 · 경계\n- 경계: --step rc=0\n\n"

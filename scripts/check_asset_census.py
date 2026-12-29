@@ -30,6 +30,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lang_packs   # noqa: E402 — 형제 모듈(언어 팩 폴더의 한 곳)
 import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 
 OK, VIOLATION, UNRUN = 0, 1, 2
@@ -69,8 +70,8 @@ def called_by_name(rel: str):
     stem = pathlib.PurePosixPath(rel)
     if rel.startswith("agents/"):
         return re.compile(rf"\bfz:{re.escape(stem.stem)}(?![\w-])", re.A), None
-    if rel.startswith("modules/domains/") and rel.count("/") == 3:
-        return re.compile(rf"^\|.*\| `{re.escape(stem.name)}` \|$", re.M), "modules/stack-skill.md"
+    if lang_packs.in_pack(rel) and rel.count("/") == 3:
+        return re.compile(rf"^\|.*\| `{re.escape(stem.stem)}` \|$", re.M), "modules/stack-skill.md"
     return None
 
 
@@ -179,11 +180,11 @@ def self_test():
         assert census(r) == VIOLATION, "⛔ 더 긴 이름을 그 에이전트로 셌다"
 
     def c_pack_doc_by_role_table(tmp):
-        pack = {"modules/domains/zz/build.md": "# b\n", "modules/stack-skill.md": "| 빌드 | 명령 | `build.md` |\n"}
+        pack = {"modules/domains/zz/build.md": "# b\n", "modules/stack-skill.md": "| 빌드 | 명령 | `build` |\n"}
         ref = {"skills/x/SKILL.md": "`modules/stack-skill.md`\n"}
         assert census(mk(tmp / "r", pack, ref)) == OK, "역할 표가 부르는 팩 문서를 고아로 판정했다"
         pack["modules/domains/zz/odd.md"] = "# o\n"
-        assert census(mk(tmp / "r2", pack, dict(ref, **{"skills/y/SKILL.md": "| 이상 | 명령 | `odd.md` |\n"}))) == VIOLATION, "⛔ 역할 표에 없는 팩 문서를 놓쳤다"
+        assert census(mk(tmp / "r2", pack, dict(ref, **{"skills/y/SKILL.md": "| 이상 | 명령 | `odd` |\n"}))) == VIOLATION, "⛔ 역할 표에 없는 팩 문서를 놓쳤다"
 
     def c_empty_population_unrun(tmp):
         r = tmp / "r"
