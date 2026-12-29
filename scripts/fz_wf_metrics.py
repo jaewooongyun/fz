@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# fz-readers: waived journal — read_journal(이벤트 추출 · started · 라벨 집계)과 재시도 경계 판정이 이벤트 종류를 읽는다(미반환 · 순서 결손은 fz_readers.journal_order · 이 종류의 재발 방어는 셀)
+# fz-readers: waived journal=9 — read_journal(이벤트 추출 · started · 라벨 집계)과 재시도 경계 판정이 이벤트 종류를 읽는다(미반환 · 순서 결손은 fz_readers.journal_order · 이 종류의 재발 방어는 셀)
 # lint:no-root-anchor — 플러그인 루트(이 파일의 `scripts/` 위 폴더)는 기본 에이전트 정의 폴더와 훑기의 설치 시각에만 쓰고, 못 읽으면
 #   그 규칙 없이 센다. 트랜스크립트 루트는 `--root`(기본 `~/.claude/projects`),
 #   fixture 경로는 호출자가 넘긴다. 문서 경로 인용은 주석뿐이며 파일을 열지 않는다 (lint #N6 면제 형태 c). 에이전트 정의 폴더는

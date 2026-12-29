@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# fz-readers: waived fence — 모델명 낡음 검사의 제목 판정이 lint_contracts.iter_headings 와 같은 GFM 울타리를 쓴다(가이드 · 모듈 · 스킬 문서)
+# fz-readers: waived fence=1 — 모델명 낡음 검사의 제목 판정이 lint_contracts.iter_headings 와 같은 GFM 울타리를 쓴다(가이드 · 모듈 · 스킬 문서)
 """lint_doc_freshness.py — fz 문서 최신성 lint (탐지 자동화).
 
 배경: 2026-07-25 전수 감사에서 `last audited` 보유 파일이 105개 중 4개뿐임이 드러났다.
@@ -77,11 +77,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from datetime import date, datetime
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 
 # 감사 대상: 외부 사실이 바뀌면 stale해질 수 있는 문서만
 EXTERNAL_URL = re.compile(
@@ -120,7 +124,7 @@ MODEL_POLICY = re.compile(r"모델 정책:\s*\*{0,2}(.+?)\*{0,2}\s*only")
 MODEL_ROLE = re.compile(r"\s*\([^)]*\)\s*$")
 
 # 스캔 루트 (역사 기록·타 벤더 스킬·과거 산출물 제외)
-SCAN_DIRS = ["guides", "modules", "skills", "agents", "templates"]
+SCAN_DIRS = [*operating_docs.DIRS, "templates"]
 SCAN_FILES = ["CLAUDE.md"]
 EXCLUDE_PARTS = {".claude", "node_modules", "docs", ".fz-work", "gpt-skills"}
 # 모델명 규칙만 보는 문서 — 스캔 루트 밖(루트 README · `docs/` 는 `EXCLUDE_PARTS`)이지만 현행 모델을 적는 살아 있는 문서다.

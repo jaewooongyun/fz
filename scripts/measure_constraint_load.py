@@ -46,9 +46,13 @@ operative(게이트/체크리스트/절차) vs justification(근거/인용/서�
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 
 # ── operative(보존 대상) vs justification(강등 후보) 분류 휴리스틱 ──
 # operative: 모델이 작업할 때 직접 따르는 지시 — 게이트/체크리스트/절차/표/금지·필수
@@ -271,8 +275,8 @@ def ref_files_in_skill(skill_md: Path) -> dict[str, dict]:
 def collect_doc_stats(root: Path) -> dict[str, dict]:
     """modules/ + guides/ 각 .md의 라인/토큰/분류 통계."""
     stats: dict[str, dict] = {}
-    for sub in ("modules", "guides"):
-        for md in sorted((root / sub).rglob("*.md")):
+    for g in (operating_docs.MODULES, operating_docs.GUIDES):
+        for md in sorted(root.glob(g)):
             rel = md.relative_to(root).as_posix()
             text = md.read_text(encoding="utf-8", errors="replace")
             cls = classify_lines(text)

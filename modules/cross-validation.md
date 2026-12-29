@@ -251,11 +251,16 @@ Phase 4(User Confirmation)에서 검증 게이트도 함께 표시.
 
 ```bash
 GIT_ROOT=""
-# 값 = 백틱 안 그대로 · 백틱이 없으면 줄 끝까지, 그것이 저장소가 아니면 설명(` — …` · ` (…)`)을 차례로 뗀 것 — 경로의 공백과 괄호를 지킨다
-GIT_ROOT_LINE=$(sed -nE 's/^[-* ]*GIT_ROOT[* ]*:[* ]*//p' CLAUDE.md 2>/dev/null | sed -n 1p | sed -E -e 's/^`([^`]*)`.*/\1/' -e 's/ +$//')
-for GIT_ROOT_REL in "$GIT_ROOT_LINE" "$(printf '%s\n' "$GIT_ROOT_LINE" | sed -E 's/ +—.*//')" "$(printf '%s\n' "$GIT_ROOT_LINE" | sed -E 's/ +(\(|—).*//')"; do
-  [ -n "$GIT_ROOT_REL" ] && GIT_ROOT=$(git -C "$GIT_ROOT_REL" rev-parse --show-toplevel 2>/dev/null) && break
-done
+# 값 = 백틱 안 그대로 · 백틱이 없으면 줄 끝까지, 그것이 저장소가 아니면 뒤에 붙은 설명(` — …` · ` (…)`)과 공백을 뒤에서 하나씩 뗀 것 — 경로의 공백과 괄호를 지킨다
+GIT_ROOT_REL=$(sed -nE 's/^[-* ]*GIT_ROOT[* ]*:[* ]*//p' CLAUDE.md 2>/dev/null | sed -n 1p)
+case "$GIT_ROOT_REL" in
+  \`*\`*) GIT_ROOT_REL=${GIT_ROOT_REL#?}; GIT_ROOT=$(git -C "${GIT_ROOT_REL%%\`*}" rev-parse --show-toplevel 2>/dev/null) ;;
+  *) until GIT_ROOT=$(git -C "$GIT_ROOT_REL" rev-parse --show-toplevel 2>/dev/null); do
+       GIT_ROOT_CUT=$(printf '%s\n' "$GIT_ROOT_REL" | sed -E 's/^(.*[^ ]) +((\(|—).*)?$/\1/')
+       [ "$GIT_ROOT_CUT" != "$GIT_ROOT_REL" ] || break
+       GIT_ROOT_REL=$GIT_ROOT_CUT
+     done ;;
+esac
 [ -n "$GIT_ROOT" ] || GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
 [ -n "$GIT_ROOT" ] || echo "GIT_ROOT 를 찾지 못했다 — 저장소 경로를 사용자에게 묻는다" >&2
 ```

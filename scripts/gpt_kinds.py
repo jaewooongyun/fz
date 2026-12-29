@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# fz-readers: waived fence — 스킬 · 모듈 문서의 ```bash 블록 본문과 종류 참조 줄을 추출한다(본문 추출 — fz_readers 는 안팎 판정만)
+# fz-readers: waived fence=3 — 스킬 · 모듈 문서의 ```bash 블록 본문과 종류 참조 줄을 추출한다(본문 추출 — fz_readers 는 안팎 판정만)
 """GPT call-kind resolver — the single implementation behind scripts/gpt-call.sh.
 
 The registry (scripts/gpt-kinds.json) says HOW each kind runs; callers say WHAT (kind + inputs). This module turns

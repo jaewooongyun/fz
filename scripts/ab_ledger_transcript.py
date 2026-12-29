@@ -1,6 +1,7 @@
 # lint:no-root-anchor — 플러그인 루트를 참조하지 않는다. 형제 모듈 import 와 계측기 해시에 이 파일의 디렉토리만 쓴다.
 # diff-parse: not-a-diff — `startswith("-")` 는 셸 명령 토큰의 플래그 판별이다(sed -i · --out-dir · --out= · 스크립트 argv).
 #   `startswith("--------")` 는 GPT 스트림 로그 배너의 구분선이다. diff 줄 접두를 판정하는 곳은 없다.
+# fz-readers: waived shell=2 — 대화 기록의 Bash 명령에서 파이썬 heredoc 이 쓰는 파일을 고른다. 호출과 낱말은 shell_tokens 가 읽는다
 """ab_ledger_transcript.py — A/B 원장 계측기의 한 부분: Lead transcript 해석 — 끝점(최종 산출물 기록 이벤트) · GPT 호출 · Workflow 반환.
 
 진입점 · 설계 · 측정 규약은 ab_ledger.py 머리말에 있다(이 파일은 그 실행 코드를 나눠 담는다).

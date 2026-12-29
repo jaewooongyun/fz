@@ -7,9 +7,11 @@
 #   plain-line                 다른 이름의 절에 든 평범한 줄 → 적힌 저장소
 #   template-placeholder-asks  templates/CLAUDE.md.template 의 자리표시 그대로 · 저장소 밖 → 빈 값이고 '묻는다' 를 낸다
 #   inside-repo                CLAUDE.md 가 없는 저장소 하위 폴더 → 그 저장소
+#   paren                      이름에 괄호가 든 폴더 뒤에 괄호 설명과 줄표 설명이 붙은 줄(설명 안에 괄호가 또 든 꼴도) → 적힌 저장소
+#   space                      이름 끝에 공백이 든 폴더를 백틱으로 적은 줄 → 적힌 저장소 · 백틱 안의 틀린 경로를 줄여 다른 저장소를 찾지 않는다
 #   declared-beats-outer       바깥 저장소 안에서 CLAUDE.md 가 하위 저장소를 적음 → 하위 저장소
-# 출력: 셀마다 `<셀>: PASS|FAIL <이유>` · 끝에 `git-root-extract: PASS|FAIL (셀 <돈 수>/5)`
-# exit: 0 전건 통과 · 1 단언 실패 또는 돈 셀이 다섯이 아님 · 3 준비 실패(문서 · 틀 부재, 블록을 뽑지 못함 — 줄 맨 앞 `SETUP`)
+# 출력: 셀마다 `<셀>: PASS|FAIL <이유>` · 끝에 `git-root-extract: PASS|FAIL (셀 <돈 수>/7)`
+# exit: 0 전건 통과 · 1 단언 실패 또는 돈 셀이 일곱이 아님 · 3 준비 실패(문서 · 틀 부재, 블록을 뽑지 못함 — 줄 맨 앞 `SETUP`)
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 DOC="$ROOT/modules/cross-validation.md"; TPL="$ROOT/templates/CLAUDE.md.template"
@@ -21,12 +23,16 @@ W="$(mktemp -d)" && W="$(cd "$W" && pwd -P)" || { echo "SETUP 임시 폴더를 �
 trap 'rm -rf "$W"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$W" GIT_ROOT="$W/stale"   # 물려받은 GIT_ROOT 는 답이 아니다 — 블록이 비우고 시작하는지 셀마다 함께 잰다
-mkdir -p "$W/repo/sub" "$W/deco" "$W/deco2" "$W/plain" "$W/tpl" "$W/outer/inner"
-for r in repo outer outer/inner; do git init -q "$W/$r" || { echo "SETUP 합성 저장소를 만들지 못했다: $r"; exit 3; }; done
+mkdir -p "$W/repo/sub" "$W/deco" "$W/deco2" "$W/plain" "$W/tpl" "$W/outer/inner" "$W/paren" "$W/paren2" "$W/space" "$W/space2" "$W/My (App)" "$W/tail "
+for r in repo outer outer/inner "My (App)" "tail "; do git init -q "$W/$r" || { echo "SETUP 합성 저장소를 만들지 못했다: $r"; exit 3; }; done
 printf '# x\n\n## Directory Roots\n\n- **GIT_ROOT**: `../repo/` (.git, 팀 공유 코드) — git 명령은 여기서\n' > "$W/deco/CLAUDE.md"
 printf '# x\n\n## Directory Roots\n\n- **GIT_ROOT:** ../repo\n' > "$W/deco2/CLAUDE.md"
 printf '# x\n\n## 폴더\n\nGIT_ROOT: ../repo\n' > "$W/plain/CLAUDE.md"
 cp "$TPL" "$W/tpl/CLAUDE.md"
+printf '# x\n\n- GIT_ROOT: ../My (App) (팀 코드) — git 명령은 여기서\n' > "$W/paren/CLAUDE.md"
+printf '# x\n\n- GIT_ROOT: ../My (App) (.git (팀) 폴더)  \n' > "$W/paren2/CLAUDE.md"
+printf '# x\n\n- **GIT_ROOT**: `../tail ` (끝에 공백)\n' > "$W/space/CLAUDE.md"
+printf '# x\n\n- **GIT_ROOT**: `../repo (old)`\n' > "$W/space2/CLAUDE.md"
 printf '# x\n\n- GIT_ROOT: inner\n' > "$W/outer/CLAUDE.md"
 
 probe() {   # $1=폴더 · $2=기대 저장소(빈 값이면 묻는 쪽) — 어긋난 이유를 낸다(맞으면 아무것도 내지 않는다)
@@ -45,6 +51,8 @@ cell decorated-line "$(probe deco repo)$(probe deco2 repo)"
 cell plain-line "$(probe plain repo)"
 cell template-placeholder-asks "$(probe tpl "")"
 cell inside-repo "$(probe repo/sub repo)"
+cell paren "$(probe paren "My (App)")$(probe paren2 "My (App)")"
+cell space "$(probe space "tail ")$(probe space2 "")"
 cell declared-beats-outer "$(probe outer outer/inner)"
-[ "$RAN" -eq 5 ] && [ "$BAD" -eq 0 ] && { echo "git-root-extract: PASS (셀 $RAN/5)"; exit 0; }
-echo "git-root-extract: FAIL (셀 $RAN/5)"; exit 1
+[ "$RAN" -eq 7 ] && [ "$BAD" -eq 0 ] && { echo "git-root-extract: PASS (셀 $RAN/7)"; exit 0; }
+echo "git-root-extract: FAIL (셀 $RAN/7)"; exit 1

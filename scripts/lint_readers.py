@@ -3,16 +3,16 @@
 """lint_readers.py — findings 레지스트리 · 대화록 판독기를 공용 모듈 밖에서 다시 손으로 짜는 것을 막는다.
 
 같은 판독(frontmatter 값 · 코드 울타리 · 사람 글 판별 · journal 짝짓기)을 스크립트마다 따로 짜면 한 곳을 고쳐도 다른
-곳이 옛 규칙으로 남는다 — 그래서 넷 다 `fz_readers.py` 한 곳에 둔다. 이 lint 는 그 밖에서 판독 꼴이 새로 생기면 막는다.
+곳이 옛 규칙으로 남는다 — 그래서 넷 다 `fz_readers.py` 한 곳에 두고, 셸 글은 `shell_tokens.py` 가 읽는다. 이 lint 는 그 밖에서 판독 꼴이 새로 생기면 막는다.
 
 ## 계약
 
 후보 꼴이 든 스크립트는 공용 모듈을 쓰거나, 첫 40줄 안에 선언 한 줄을 둔다(`lint_diff_parsers.py` 관례):
 
-    # fz-readers: waived <종류>[,<종류>…] — <사유>
+    # fz-readers: waived <종류>=<수>[,<종류>=<수>…] — <사유>
 
-종류 = frontmatter · fence · human · journal. 사유 필수. 선언이 덮지 않는 종류의 후보는 위반이고, 후보가 없는 종류를
-면제하면 낡은 면제로 위반이다(쓸모없어진 면제가 쌓여 새 판독기를 덮지 않게).
+종류 = frontmatter · fence · human · journal · shell. 수 = 그 파일의 후보 자리 수. 사유 필수. 선언이 덮지 않는 종류의 후보는 위반이고,
+후보 자리가 선언한 수와 다르면 위반이다 — 면제한 파일에 새 판독기를 더해도, 면제가 쓸모없어져도 걸린다.
 
 ## 후보 꼴
 
@@ -24,10 +24,13 @@
   - human — 대화록 키 `origin` · `isMeta` · `isCompactSummary` · `queued_command` · `humanTurn` · `command-args` ·
     `pasted_content` → 어디서든
   - journal — journal 이벤트 종류 `started` → 비교 자리에서만(`.get("started")` 같은 칸 이름은 후보가 아니다)
+  - shell — heredoc 여는 자리를 찾는 정규식(`<<-?` · `<<(…` · `<<[…` · `<<\\s`) → 어디서든. 글자 `<<-` 는 후보가 아니다
 - 셸: 주석 아닌 줄의 글자(heredoc 본문 포함)에 같은 꼴 — 읽기 자리를 가리지 못해 맨 글자도 후보다
 
-⚠️ 한계 — 범위: `scripts/` 바로 아래 `.py` · `.sh` 만 본다(공용 모듈 · 이 파일 · 이름에 selftest 가 든 시험 모듈은 뺀다).
-   입도: 선언은 파일 단위다 — 면제한 파일 안의 새 판독기는 막지 못한다. 그래서 면제 사유를 구체적으로 적는다.
+⚠️ 한계 — 범위: `scripts/` 바로 아래 `.py` · `.sh` 만 본다(공용 모듈 · 이 파일 · 이름에 selftest 가 든 시험 모듈은 뺀다). `mods/fz-guard/hooks/` 는
+   shell 만 본다 — 설치본에는 `fz_readers.py` 가 따라가지 않아 나머지 넷은 거기서 쓸 공용 모듈이 없다.
+   shell 은 heredoc 만 본다 — `;` · `&&` 로 명령을 나누는 정규식은 명령 이름 하나를 찾는 정상 자리가 많아 넣지 않았다.
+   입도: 자리는 수로만 센다 — 면제한 판독기 하나를 지우고 새것 하나를 더하면 막지 못한다. 그래서 면제 사유를 구체적으로 적는다.
 
 usage: lint_readers.py [--root <플러그인 루트>] [--self-test]
 exit: 0 위반 0 · 1 위반 · 2 판독 실패(UNKNOWN — 통과가 아니다)
@@ -38,10 +41,12 @@ import re
 import sys
 import tempfile
 
-KINDS = ("frontmatter", "fence", "human", "journal")
+KINDS = ("frontmatter", "fence", "human", "journal", "shell")
+READER = {"shell": "shell_tokens"}   # 종류마다 쓸 공용 모듈 — 나머지는 fz_readers
 DECL = re.compile(r"^\s*#\s*fz-readers:\s*waived\b(.*)$")
 DECL_HEAD_LINES = 40
-SKIP = ("fz_readers.py", "lint_readers.py")
+SKIP = ("fz_readers.py", "lint_readers.py", "shell_tokens.py")
+FOLDERS = (("scripts", KINDS), ("mods/fz-guard/hooks", ("shell",)))   # 훑는 폴더와 거기서 보는 종류
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("id|date|status|class|applied|applied_ref|recheck_on|deadline|failure_class|observed_with|p_id|"
           "last_observed|exit_condition|owner|title|axis")
@@ -51,6 +56,7 @@ FM_REGEX = re.compile(r"\^---(?! )|\\A---|\A(?:\(\?[a-zA-Z]+\))?---\\n|^(?:\(\?[
 FM_LITERAL = re.compile(r"\n?---\n?")
 FENCE_MARK = re.compile(r"`{3,}|~{3,}|`\{3|~\{3|\[`~\]\{3")
 REGEXISH = re.compile(r"\\|\(\?|\[|\{3|\^|\.\*|\|")
+HEREDOC_OPEN = re.compile(r"<<(?:-\?|\(|\[|\\s)")
 HUMAN_KEYS = {"origin", "isMeta", "isCompactSummary", "queued_command", "humanTurn"}
 HUMAN_IN = ("command-args", "pasted_content")
 READ_CALLS = {"startswith", "endswith", "split", "rsplit", "partition", "rpartition", "find", "rfind", "index", "rindex",
@@ -68,6 +74,8 @@ def kinds_of(s: str, reading: bool) -> set:
         k.add("human")
     if s == "started" and reading:
         k.add("journal")
+    if HEREDOC_OPEN.search(s):
+        k.add("shell")
     return k
 
 
@@ -133,49 +141,55 @@ def scan_sh(text: str) -> dict:
 
 
 def declaration(lines):
-    """첫 40줄의 선언 → (면제 종류 집합, 문제 목록). 선언이 없으면 (set(), [])."""
+    """첫 40줄의 선언 → ({면제 종류: 자리 수}, 문제 목록). 선언이 없으면 ({}, [])."""
     for line in lines[:DECL_HEAD_LINES]:
         m = DECL.match(line)
         if not m:
             continue
         kinds_part, _, reason = m.group(1).partition("—")
-        kinds = {k.strip() for k in kinds_part.split(",") if k.strip()}
-        bad = [f"모르는 종류 {sorted(kinds - set(KINDS))}"] if kinds - set(KINDS) else []
+        kinds = {k: n.strip() for k, _, n in (x.strip().partition("=") for x in kinds_part.split(",")) if k}
+        bad = [f"모르는 종류 {sorted(set(kinds) - set(KINDS))}"] if set(kinds) - set(KINDS) else []
         if not kinds:
             bad.append("면제할 종류가 없다")
         if not reason.strip():
-            bad.append("사유가 없다 — `# fz-readers: waived <종류> — <사유>`")
-        return kinds & set(KINDS), bad
-    return set(), []
+            bad.append("사유가 없다 — `# fz-readers: waived <종류>=<수> — <사유>`")
+        return {k: int(n) if n.isdigit() else None for k, n in kinds.items() if k in KINDS}, bad
+    return {}, []
 
 
 def check(root: str) -> int:
-    folder = os.path.join(root, "scripts")
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith((".py", ".sh")) and n not in SKIP and "selftest" not in n)
-    except OSError as exc:
-        print(f"UNKNOWN: scripts/ 를 못 읽었다 — {type(exc).__name__}")
-        return 2
-    violations, waived, candidates = [], 0, 0
-    for name in names:
+    names = []
+    for folder, kinds in FOLDERS:
         try:
-            text = open(os.path.join(folder, name), encoding="utf-8").read()
-            hits = scan_py(text) if name.endswith(".py") else scan_sh(text)
+            names += [(f"{folder}/{n}", kinds) for n in sorted(os.listdir(os.path.join(root, folder))) if n.endswith((".py", ".sh")) and n not in SKIP and "selftest" not in n]
+        except OSError as exc:
+            if folder != "scripts" and isinstance(exc, FileNotFoundError):
+                continue   # 하위 플러그인이 없는 사본
+            print(f"UNKNOWN: {folder}/ 를 못 읽었다 — {type(exc).__name__}")
+            return 2
+    violations, waived, candidates = [], 0, 0
+    for name, watched in names:
+        try:
+            text = open(os.path.join(root, name), encoding="utf-8").read()
+            hits = {k: v for k, v in (scan_py(text) if name.endswith(".py") else scan_sh(text)).items() if k in watched}
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
-            print(f"UNKNOWN: scripts/{name} 판독 실패 — {type(exc).__name__}: {exc}")
+            print(f"UNKNOWN: {name} 판독 실패 — {type(exc).__name__}: {exc}")
             return 2
         decl, bad = declaration(text.split("\n"))
         candidates += bool(hits)
         waived += bool(decl)
         for msg in bad:
-            violations.append(f"scripts/{name}: 선언 — {msg}")
+            violations.append(f"{name}: 선언 — {msg}")
         for kind in KINDS:
             if kind in hits and kind not in decl:
                 ns = sorted(set(hits[kind]))
-                violations.append(f"scripts/{name}: {kind} 판독 후보 줄 {ns[:6]}{' …' if len(ns) > 6 else ''} — fz_readers 를 쓰거나 "
-                                  f"첫 {DECL_HEAD_LINES}줄에 `# fz-readers: waived {kind} — <사유>`")
+                violations.append(f"{name}: {kind} 판독 후보 줄 {ns[:6]}{' …' if len(ns) > 6 else ''} — {READER.get(kind, 'fz_readers')} 를 쓰거나 "
+                                  f"첫 {DECL_HEAD_LINES}줄에 `# fz-readers: waived {kind}={len(hits[kind])} — <사유>`")
             elif kind in decl and kind not in hits:
-                violations.append(f"scripts/{name}: 낡은 면제 {kind} — 후보가 없다(선언에서 뺀다)")
+                violations.append(f"{name}: 낡은 면제 {kind} — 후보가 없다(선언에서 뺀다)")
+            elif kind in decl and decl[kind] != len(hits[kind]):
+                violations.append(f"{name}: 면제한 {kind} 자리 {decl[kind] if decl[kind] is not None else '(수 없음)'} · 지금 {len(hits[kind])}(줄 {sorted(set(hits[kind]))}) — "
+                                  f"새 자리면 {READER.get(kind, 'fz_readers')} 를 쓰고, 쓸 수 없을 때만 수를 고친다")
     for v in violations:
         print(f"VIOLATION {v}")
     print(f"lint_readers: 파일 {len(names)} · 후보 든 파일 {candidates} · 면제 선언 {waived} · 위반 {len(violations)}")
@@ -194,7 +208,9 @@ def _run(files: dict):
         _MADE.append(root)
         os.makedirs(os.path.join(root, "scripts"))
         for name, body in files.items():
-            with open(os.path.join(root, "scripts", name), "w", encoding="utf-8") as fh:
+            path = os.path.join(root, name if "/" in name else "scripts/" + name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
                 fh.write(body)
         with contextlib.redirect_stdout(buf):
             rc = check(root)
@@ -203,13 +219,15 @@ def _run(files: dict):
 
 W = "# fz-readers: waived "
 F563 = 'import re\nAPPLIED = re.compile(r"^applied:\\s*(\\S+)", re.M)\n'      # 둘째 `^applied:` 정규식(F-563 꼴)
+HEREDOC = 'import re\nOPEN = re.compile(r"<<-?\\s*(\\w+)")\n'
+GUARD = "mods/fz-guard/hooks/"
 SHELL_FENCE = 'import re\nCMD = re.compile(r"```(?:bash|sh)\\n(.*?)```", re.S)\n'   # `^` 없는 울타리 정규식
 CELLS = (
     ("no-declaration-exit1", {"a.py": F563}, 1, "frontmatter 판독 후보"),
-    ("reason-missing-exit1", {"a.py": W + "frontmatter\n" + F563}, 1, "사유가 없다"),
-    ("declaration-line-41-exit1", {"a.py": "\n" * 40 + W + "frontmatter — 스킬 파일\n" + F563}, 1, "frontmatter 판독 후보"),
-    ("other-kind-waiver-exit1", {"a.py": W + "fence — 셸 예제\n" + F563}, 1, "frontmatter 판독 후보"),
-    ("stale-waiver-exit1", {"a.py": W + "human — 옛 사유\nx = 1\n"}, 1, "낡은 면제 human"),
+    ("reason-missing-exit1", {"a.py": W + "frontmatter=1\n" + F563}, 1, "사유가 없다"),
+    ("declaration-line-41-exit1", {"a.py": "\n" * 40 + W + "frontmatter=1 — 스킬 파일\n" + F563}, 1, "frontmatter 판독 후보"),
+    ("other-kind-waiver-exit1", {"a.py": W + "fence=1 — 셸 예제\n" + F563}, 1, "frontmatter 판독 후보"),
+    ("stale-waiver-exit1", {"a.py": W + "human=1 — 옛 사유\nx = 1\n"}, 1, "낡은 면제 human"),
     ("fence-regex-without-caret-exit1", {"a.py": SHELL_FENCE}, 1, "fence 판독 후보"),
     ("fence-literal-reading-exit1", {"a.py": 'def f(line):\n    return line.startswith(("```", "~~~"))\n'}, 1, "fence 판독 후보"),
     ("frontmatter-literal-compare-exit1", {"a.py": 'def f(line):\n    return line.strip() == "---"\n'}, 1, "frontmatter 판독 후보"),
@@ -222,7 +240,7 @@ CELLS = (
     ("shell-self-test-block-ignored-ok", {"a.sh": "#!/bin/bash\nif [ \"$MODE\" = \"self-test\" ]; then\n  case_fx x 1 $'```\\n안\\n```'\nfi\n"
                                                    "t_self_test() {\n  grep '^```' x\n}\necho ok\n"}, 0, "위반 0"),
     ("shell-after-self-test-block-exit1", {"a.sh": "#!/bin/bash\nif [ \"$MODE\" = \"self-test\" ]; then\n  :\nfi\ngrep '^```' x\n"}, 1, "fence 판독 후보"),
-    ("waived-ok", {"a.py": "#!/usr/bin/env python3\n" + W + "frontmatter,fence — 스킬 파일 머리 · 셸 예제 추출\n" + F563 + SHELL_FENCE}, 0, "위반 0"),
+    ("waived-ok", {"a.py": "#!/usr/bin/env python3\n" + W + "frontmatter=1, fence=1 — 스킬 파일 머리 · 셸 예제 추출\n" + F563 + SHELL_FENCE}, 0, "위반 0"),
     ("writer-only-ok", {"a.py": 'def f(body, out):\n    out.append("---")\n    return "```\\n" + body + "\\n```"\n'}, 0, "위반 0"),
     ("docstring-and-comment-ok", {"a.py": '"""예: `^applied:` · ``` 울타리 · origin"""\n# re.compile(r"^---")\nx = 1\n',
                                   "b.sh": "#!/bin/bash\n# grep '^---' 예시\necho ok\n"}, 0, "위반 0"),
@@ -232,6 +250,16 @@ CELLS = (
      "frontmatter 판독 후보"),
     ("skill-field-regex-exit1", {"a.py": 'import re\nT = re.compile(r"(?m)^allowed-tools:(.*)")\n'}, 1, "frontmatter 판독 후보"),
     ("gpt-log-model-ok", {"a.py": 'import re\ndef f(line):\n    return re.match(r"^model:\\s*(\\S+)", line)\n'}, 0, "위반 0"),
+    ("shell-heredoc-regex-exit1", {"a.py": HEREDOC}, 1, "shell 판독 후보 줄 [2] — shell_tokens 를 쓰거나"),
+    ("shell-heredoc-group-regex-exit1", {"a.py": HEREDOC.replace("<<-?", "<<(?!<)")}, 1, "shell 판독 후보"),
+    ("shell-heredoc-regex-in-sh-exit1", {"a.sh": "#!/bin/bash\ngrep -E '<<-?[A-Z]+' x\n"}, 1, "scripts/a.sh: shell 판독 후보"),
+    ("shell-heredoc-use-ok", {"a.sh": "#!/bin/bash\ncat <<-EOF\nx\nEOF\n", "b.py": 'OP = "<<-"\nCMD = "cat <<EOF"\n'}, 0, "위반 0"),
+    ("shell-waived-ok", {"a.py": W + "shell=1 — 시험 자료\n" + HEREDOC, "shell_tokens.py": HEREDOC}, 0, "위반 0"),
+    ("new-reader-in-waived-file-exit1", {"a.py": W + "shell=1 — 시험 자료\n" + HEREDOC + HEREDOC.replace("OPEN", "MORE")}, 1, "면제한 shell 자리 1 · 지금 2(줄 [3, 5])"),
+    ("one-reader-removed-exit1", {"a.sh": "#!/bin/bash\n" + W + "fence=2 — 셸 예제\ngrep '^```' x\n"}, 1, "면제한 fence 자리 2 · 지금 1"),
+    ("waiver-without-count-exit1", {"a.py": W + "shell — 시험 자료\n" + HEREDOC}, 1, "면제한 shell 자리 (수 없음) · 지금 1"),
+    ("shell-in-guard-exit1", {GUARD + "guard.py": HEREDOC}, 1, GUARD + "guard.py: shell 판독 후보"),
+    ("guard-other-kinds-unwatched-ok", {GUARD + "guard.py": F563 + SHELL_FENCE}, 0, "위반 0"),
     ("syntax-error-exit2", {"a.py": "def (:\n"}, 2, "UNKNOWN"),
 )
 

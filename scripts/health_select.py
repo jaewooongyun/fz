@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived shell=1 — 셸 안 파이썬 heredoc 의 부르는 이름을 모은다. 못 읽으면 이름 판정으로 넓게 고른다
 """health-check 경로별 검사 선택 (H2-9 · GPT H-015) — 바뀐 경로로 돌릴 검사를 고르고, 고를 근거가 없으면 전체로 보낸다.
 
 왜: health-check 전체는 15분쯤 걸린다. 문서 한 줄을 고칠 때마다 전체를 돌리면 사람이 안 돌리게 된다. 그렇다고
@@ -80,6 +81,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 from tree_key import HARNESS_SCOPE, PASS_MAX_AGE_S   # noqa: E402 — 메타 러너 표지 · 통과 기록이 사는 시간
 
 ROOT = Path(__file__).resolve().parent.parent  # scripts/ → 플러그인 루트
@@ -93,7 +95,7 @@ SCRIPT_HARNESS = ("health-check.sh", "health_select.py", "run_runners.py", "chec
 CALLER_TOPS = ("scripts", "tests/lib", "hooks")
 SCRIPT_NAME = re.compile(r"(?<![\w.-])([\w.-]+\.(?:py|sh|js|mjs|cjs))(?![\w-])")
 INFRA_DIRS = ("scripts", "schemas", "workflows", "tests", "hooks", ".claude-plugin", "gpt-skills", "templates", "agents")
-DOC_DIRS = ("guides", "modules", "skills", "docs")
+DOC_DIRS = (*(d for d in operating_docs.DIRS if d not in INFRA_DIRS), "docs")
 ROOT_DOCS = ("CLAUDE.md", "README.md", "CHANGELOG.md")
 GUARD_DIR, GUARD_CHECK = "mods/fz-guard/", "guard:fz-guard"   # F-1037 — health-check 가 이 이름을 받아 fz-guard 검사 묶음을 돈다
 # health-check 4.6 이 도는 러너 집합 · 순서와 같다 — 다르면 선택된 러너를 health-check 가 모른다

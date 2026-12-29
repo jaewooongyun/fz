@@ -102,6 +102,7 @@ scripts/findings_candidates.py	mods/fz-guard	keep	같은 승인 기준을 쓰는
 scripts/health-check.sh	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/health_select.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/judge_corpus_diff.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
+scripts/lint_readers.py	mods/fz-guard	keep	검사 도구가 하위 플러그인을 검사 대상으로 읽는다
 scripts/leak_rules.py	mods/fz-guard	keep	합성 번호가 이미 있는 파일을 주석으로 적는다
 scripts/shell_tokens.py	mods/fz-guard	keep	바이트까지 같아야 하는 사본의 자리를 적는다
 skills/fz-code/SKILL.md	guides/skill-testing.md	debt	스킬 절차가 가이드의 규칙에 기댄다

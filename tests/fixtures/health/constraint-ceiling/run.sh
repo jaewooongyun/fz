@@ -32,7 +32,7 @@ no() { echo "FAIL  $1"; fail=$((fail + 1)); }
 mk() {   # $1=사본 폴더 — 측정에 쓰는 폴더만 복사하고 지금 값으로 동결한다
   mkdir -p "$1/scripts" || return 1
   for d in skills modules guides agents workflows; do cp -R "$TREE/$d" "$1/$d" || return 1; done
-  cp "$MCL" "$1/scripts/" && python3 "$1/scripts/measure_constraint_load.py" --freeze "$1/ceil.json" >/dev/null
+  cp "$MCL" "$(dirname "$MCL")/operating_docs.py" "$1/scripts/" && python3 "$1/scripts/measure_constraint_load.py" --freeze "$1/ceil.json" >/dev/null
 }
 check() { python3 "$1/scripts/measure_constraint_load.py" --ceiling "$1/ceil.json" 2>&1; }
 

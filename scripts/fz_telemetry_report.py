@@ -24,7 +24,7 @@
 Python 3.9 stdlib 전용.
 """
 from __future__ import annotations
-# fz-readers: waived journal — _read_journal 이 이벤트 종류로 단계 라벨 · 결과 줄을 모은다(시작 · 결과 짝 순서 판정은 fz_readers.journal_order · 이 종류의 재발 방어는 셀)
+# fz-readers: waived journal=1 — _read_journal 이 이벤트 종류로 단계 라벨 · 결과 줄을 모은다(시작 · 결과 짝 순서 판정은 fz_readers.journal_order · 이 종류의 재발 방어는 셀)
 import argparse
 import collections
 import datetime

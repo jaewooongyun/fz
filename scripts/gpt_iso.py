@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # diff-parse: not-a-diff — "-" 접두 검사는 셸 명령 낱말의 옵션 거름이다(diff 를 읽지 않는다)
-# fz-readers: waived human — `origin` 은 git 원격 이름이다(자가 시험 셀의 원격 자리표시 대조) — 대화록의 사람 글 판별이 아니다
+# fz-readers: waived human=1 — `origin` 은 git 원격 이름이다(자가 시험 셀의 원격 자리표시 대조) — 대화록의 사람 글 판별이 아니다
 """gpt_iso.py — GPT CLI 격리 폴더(ISO) 준비 · 정리 · 래퍼 지원(상태 확인 · 경로 치환 · 송신 전 검사 · resume 상태 사본) (F-1217).
 
 GPT CLI 가 띄우는 도구 명령이 읽는 곳을 허용 목록(ISO + 도구 뿌리)으로 좁힌다. 작업 트리는 ISO 안 사본(w/)으로 넘기고,

@@ -21,6 +21,10 @@ import re
 import subprocess
 import sys
 import tempfile
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import operating_docs   # noqa: E402 — 형제 모듈(운영 문서 글롭의 한 곳)
 
 DEFAULT_TELEMETRY_DIR = "~/.fz/telemetry"  # 사용자 중립 기본값 — 개인 경로는 env FZ_TELEMETRY_DIR 로 (governance:146)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -134,9 +138,9 @@ def read_version(root):
 
 
 def collect(root, date_str, memory_md):
-    skills_md = sorted(glob.glob(os.path.join(root, "skills", "*", "SKILL.md")))
-    modules_md = sorted(glob.glob(os.path.join(root, "modules", "**", "*.md"), recursive=True))
-    guides_md = sorted(glob.glob(os.path.join(root, "guides", "*.md")))
+    skills_md = sorted(glob.glob(os.path.join(root, operating_docs.SKILL_DOCS)))
+    modules_md = sorted(glob.glob(os.path.join(root, operating_docs.MODULES), recursive=True))
+    guides_md = sorted(glob.glob(os.path.join(root, operating_docs.GUIDES)))
     wf_js = sorted(glob.glob(os.path.join(root, "workflows", "*.js")))
     claude_md = os.path.join(root, "CLAUDE.md")
 
@@ -377,6 +381,10 @@ def self_test():
 
     bad = argparse.Namespace(root=os.path.join(base, "nope"), date="2026-09-06", telemetry_dir=telemetry, force=False)
     check("플러그인 루트 아님 → exit 2", write_snapshot(bad, lambda s: None), 2)
+
+    with mock.patch.multiple(operating_docs, SKILL_DOCS="skills/alpha/SKILL.md", MODULES="modules/sub/*.md", GUIDES="skills/beta/SKILL.md"):
+        row = collect(root, "2026-09-06", None)[0]
+    check("문서 글롭은 operating_docs 를 따른다", [int(row[k]) for k in ("skills", "modules_lines", "guides_lines")], [1, 2, 2])
 
     failed = [c for c in checks if not c[1]]
     for name, ok, got, want in checks:

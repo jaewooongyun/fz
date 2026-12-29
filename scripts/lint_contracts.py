@@ -27,9 +27,10 @@ import sys
 import tokenize
 from collections import defaultdict
 from pathlib import Path
-# fz-readers: waived frontmatter,fence — 템플릿 ```yaml 예시 머리(문서 머리가 아니라 본문 울타리 안 예시) · GitHub 앵커 재현용 GFM 울타리(3칸 들여쓰기 · setext) · ```bash 블록 추출
+# fz-readers: waived frontmatter=2,fence=12,shell=1 — #N14 는 셸 · 파이썬 · JS 를 같은 줄 규칙으로 훑어 셸 파일의 따옴표 heredoc 본문만 건너뛴다 · 템플릿 ```yaml 예시 머리(문서 머리가 아니라 본문 울타리 안 예시) · GitHub 앵커 재현용 GFM 울타리(3칸 들여쓰기 · setext) · ```bash 블록 추출
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # 형제 모듈 — importlib 로 이 파일만 실어도(lint fixture) 찾는다
 import shell_tokens   # 셸 낱말과 주석 — 가드 · 훅과 같은 판독기
+import operating_docs   # 운영 문서 글롭의 한 곳
 import fz_readers   # 스킬 · 에이전트 머리(경계 · 같은 줄 값 · 이어진 줄 접기 · metadata 하위 칸) — 같은 칸을 읽는 소비자(tools · 스킬 플래그 · gpt_kinds)와 같은 규칙으로
 ROOT = Path(__file__).resolve().parent.parent   # scripts/ → 플러그인 루트
 
@@ -249,9 +250,9 @@ def resolve_ref(ref: str, base_doc: dict, base_name: str):
     return cur["enum"], None
 
 
-SKILLS = sorted((ROOT / "skills").glob("*/SKILL.md"))
-AGENTS = sorted((ROOT / "agents").glob("*.md"))
-MODULES = sorted((ROOT / "modules").rglob("*.md"))
+SKILLS = sorted(ROOT.glob(operating_docs.SKILL_DOCS))
+AGENTS = sorted(ROOT.glob(operating_docs.AGENTS))
+MODULES = sorted(ROOT.glob(operating_docs.MODULES))
 SCRIPTS = sorted(p for p in (ROOT / "scripts").glob("*") if p.is_file())
 
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fz-readers: waived shell=1 — `${이름:+…}` 대체어를 원문에서 찾기 전에 heredoc 본문만 지운다(그 꼴은 shell_tokens 가 읽기를 포기한다)
 """fz-guard — fz 규칙을 도구 호출 자리에서 기계로 강제하는 classic command 훅 (표준 라이브러리만).
 
 규칙
