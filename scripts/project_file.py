@@ -9,42 +9,51 @@
 """
 import json
 import os
-import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from fz_readers import md_tables  # noqa: E402
+
+TEMPLATE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "templates", "project-file.md")
 
 
 class BadFile(Exception):
     pass
 
 
-def cells(line):
-    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+def read(path):
+    """({절 이름: [{머리 칸: 값}]}, {절 이름: 머리 칸들}). 표로 읽히지 않는 줄과 칸 수가 다른 줄은 BadFile."""
+    lines = open(path, encoding="utf-8").read().split("\n")
+    at = [n for n, x in enumerate(lines) if x.startswith("## ")]
+    out, heads = {}, {}
+    for s, e in zip(at, at[1:] + [len(lines)]):
+        sec, body = lines[s][3:].strip(), [(n + 1, lines[n]) for n in range(s + 1, e)]
+        tables, got = md_tables(body), out.setdefault(sec, [])
+        if sum(x.lstrip().startswith("|") for _, x in body) != sum(len(rows) + 2 for _, rows in tables):
+            raise BadFile(f"{sec}: 머리 다음 줄에 구분선(|---|)이 없는 표가 있다")
+        for head, rows in tables:
+            heads.setdefault(sec, set()).update(head)
+            for n, c in rows:
+                if len(c) != len(head):
+                    raise BadFile(f"{n}줄: 칸이 {len(c)}개인데 머리는 {len(head)}개다")
+                if any(c):
+                    got.append(dict(zip(head, c)))
+    return out, heads
 
 
 def load(path):
-    """{절 이름: [{머리 칸: 값}]}. 경로가 없으면 빈 사전, 표의 칸 수가 머리와 다르면 BadFile."""
+    """{절 이름: [{머리 칸: 값}]}. 경로가 없으면 빈 사전. 틀에 없는 이름은 아무도 읽지 않으므로 알린다."""
     if not path:
         return {}
     if not os.path.isfile(path):
         raise BadFile(f"프로젝트 파일이 없다: {path}")
-    out, sec, head = {}, None, None
-    for n, line in enumerate(open(path, encoding="utf-8").read().split("\n"), 1):
-        if line.startswith("## "):
-            sec, head = line[3:].strip(), None
-            out[sec] = []
-        elif sec and line.startswith("|"):
-            c = cells(line)
-            if head is None:
-                head = c
-            elif set("".join(c)) <= set("-: "):
-                continue
-            elif len(c) != len(head):
-                raise BadFile(f"{n}줄: 칸이 {len(c)}개인데 머리는 {len(head)}개다")
-            elif any(c):
-                out[sec].append(dict(zip(head, c)))
-        elif not line.strip():
-            head = None
+    (out, heads), (known, cols) = read(path), read(TEMPLATE)
+    items = lambda rows: {r["항목"] for r in rows if r.get("항목")}
+    odd = [sec for sec in out if sec not in known]
+    odd += [f"{sec} > {x}" for sec in out if sec in known for x in sorted((items(out[sec]) - items(known[sec])) | (heads.get(sec, set()) - cols.get(sec, set())))]
+    if odd:
+        print(f"프로젝트 파일에서 읽지 않는 이름: {', '.join(odd)}. templates/project-file.md 의 글자와 맞춘다", file=sys.stderr)
     return out
 
 
@@ -72,20 +81,19 @@ def can_save(folder, data):
     while not os.path.isdir(at):
         at = os.path.dirname(at)
     try:
-        r = subprocess.run(["git", "-C", at, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=20)
+        r = subprocess.run(["git", "-C", at, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=20, env={**os.environ, "LC_ALL": "C"})   # 아래에서 답의 글자를 본다
     except (OSError, subprocess.TimeoutExpired) as e:
         return 2, f"git 을 부르지 못했다({type(e).__name__})"
     if r.returncode == 0 and plugin_name(r.stdout.strip()) == "fz":
         return 1, "공개된 fz 저장소 안이다. 프로젝트 파일에 적혀 있어도 저장하지 않는다"
+    outside = r.returncode != 0 and "not a git repository (or any" in r.stderr   # 뒤에 경로가 오면 저장소는 있는데 열지 못한 것이다
+    if r.returncode != 0 and not outside:   # 적힌 폴더보다 먼저 본다. 어느 저장소인지 모르면 공개 저장소일 수도 있다
+        return 2, "git 이 저장소인지 답하지 못했다"
     for p in words(pairs(data, "저장").get("저장해도 되는 폴더")):
         p = os.path.realpath(os.path.expanduser(p))
         if real == p or real.startswith(p + os.sep):
             return 0, "프로젝트 파일에 적힌 폴더 안이다"
-    if r.returncode == 0:
-        return 1, "git 저장소 안이다. 저장하지 말고 화면에만 보인 뒤 둘 곳을 묻는다"
-    if "not a git repository" in r.stderr:
-        return 0, "git 저장소 밖이다"
-    return 2, "git 이 저장소인지 답하지 못했다"
+    return (0, "git 저장소 밖이다") if outside else (1, "git 저장소 안이다. 저장하지 말고 화면에만 보인 뒤 둘 곳을 묻는다")
 
 
 def main(argv):
@@ -96,6 +104,8 @@ def main(argv):
     if argv[:1] == ["can-save"] and len(argv) in (2, 4) and (len(argv) == 2 or argv[2] == "--project"):
         code, why = can_save(argv[1], load(argv[3] if len(argv) == 4 else None))
         print(("저장해도 된다" if code == 0 else "저장하지 않는다") + f" — {why}")
+        if code and len(argv) == 2:   # 적힌 폴더인지 보지 못한 답이다
+            print("프로젝트 `CLAUDE.md` 에 `프로젝트 파일:` 줄이 있으면 그 경로를 --project 로 넘겨 다시 묻는다")
         return code
     print(__doc__)
     return 3
