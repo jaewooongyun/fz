@@ -21,7 +21,7 @@ metadata:
   provides: [code-changes]
   needs: [none]
   intent-triggers:
-    - "수정|고쳐|버그|크래시|에러"
+    - "수정(?!\\s*전(후|\\s*(화면|사진|스크린샷)))|고쳐|버그|크래시|에러"
     - "fix|bug|crash|error|patch"
 ---
 
@@ -270,5 +270,6 @@ GOOD (/fz-gpt check 위임 패턴):
 
 - 버그 수정 완료: 사용자에게 보고 + 테스트 방법 안내(보고 직전 `run_metrics.py end --skill fz-fix --work-dir {WORK_DIR} --status completed`)
 - 복잡한 수정: `/fz-review` 제안
+- 화면이 바뀐 수정: 전후 사진이 있으면 `/fz-screen-compare "전후 비교해줘"` 제안
 - 탐색 필요: `/fz-search` 제안
 - 탐색 후 변경 필요: `/fz-plan` 또는 `/fz-code` 제안

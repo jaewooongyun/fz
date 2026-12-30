@@ -109,11 +109,60 @@ PR 코멘트 반영해줘	pr-comment-review	-	분석 낱말 없음
 시뮬에서 테스트 돌려줘	fz-simulator	fz-code	앱을 눌러 보는 시험
 테스트 코드 짜줘	fz-code	fz-simulator	시험 코드 쓰기
 구현하고 화면 확인까지 해줘	fz-code,fz-simulator	-	말한 화면 확인을 뒤에 잇는다
+피그마랑 비교해줘	fz-screen-compare,screen-compare	fz-discover	시안 견주기
+전후 비교 이미지 만들어줘	fz-screen-compare	fz-code,plan-to-code	그림을 만드는 말
+전후 스크린샷 띄워줘	fz-screen-compare	-	전후 사진
+PR 에 전후 스크린샷 넣어줘	fz-screen-compare,fz-pr	-	PR 에 넣기
+A안이랑 B안 화면 비교해줘	fz-screen-compare	fz-discover	두 안의 화면
+두 방식 비교해줘	fz-discover	fz-screen-compare	방식 비교
+PR 에 넣을 그림 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐이다
+수정 전후 화면 비교해줘	fz-screen-compare	fz-discover,fz-fix,quick-fix	고치라는 말이 아니다
+수정 전후 성능 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
+디자인 패턴 차이점 알려줘	fz-discover	fz-screen-compare	코드의 말
+버그 고치고 전후 비교 이미지 만들어줘	fz-fix,fz-screen-compare,screen-fix	fz-discover,fz-code	고치기 전에 찍는다
+새 설정 화면 구현하고 시안대로 됐는지 확인해줘	fz-code,fz-screen-compare,screen-fix	-	새 화면
+메인 화면 찍어서 피그마랑 비교해줘	fz-simulator,fz-screen-compare,screen-compare	fz-discover	찍고 견준다
+피그마랑 비교해서 다른 데 고쳐줘	fz-fix,fz-screen-compare,compare-fix	fz-discover,screen-compare	견주고 고친다
+시안이랑 다른 데 찾아서 맞춰줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
+로그인 화면 크래시 고쳐줘	fz-fix	fz-simulator,fz-screen-compare	화면 이름이 든 버그
+수정 후 커밋해줘	fz-fix,fz-commit	-	고치라는 말
+새 버튼 만들어주고 전후 그림도 만들어줘	fz-code,fz-screen-compare,screen-fix	-	만드는 것이 둘이다
 앱 켜서 로그인되는지 확인해줘	fz-simulator	-	켜서 본다
 앱 켜면 크래시 나	fz-fix	fz-simulator	버그 알림
 화면 녹화 감지 로직 만들어줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 캡처 방지 기능 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 캡처해줘	fz-simulator	-	화면 사진
+이미지 캐시 전후 비교해줘	-	fz-screen-compare	성능 비교
+로그인 전후 비교해줘	fz-screen-compare	-	로그인은 로그가 아니다
+변경 전후 화면 비교해줘	fz-screen-compare	fz-fix	고치라는 말이 아니다
+수정 전 사진이랑 비교해줘	fz-screen-compare	fz-fix,quick-fix	고치라는 말이 아니다
+시안성 비교해줘	fz-discover	fz-screen-compare,screen-compare	보기 쉬운지의 말
+시안성 차이나는 색 바꿔줘	fz-fix	fz-screen-compare,compare-fix	보기 쉬운지의 말
+버튼 고치고 시안성 확인해줘	-	screen-fix	보기 쉬운지의 말
+전후 속도 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
+전후 메모리 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
+전후 코드 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
 화면 녹화 차단 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 녹화 기능 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 캡처 로직 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
+전후 그림 만들어줘	fz-screen-compare	fz-code,plan-to-code	그림을 만드는 말
+비교 사진 만들어줘	fz-screen-compare	fz-code,plan-to-code,fz-discover	그림을 만드는 말
+비교 이미지 만들어줘	fz-screen-compare	fz-code,plan-to-code,fz-discover	그림을 만드는 말
+PR 에 넣을 이미지 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐이다
+PR 에 넣을 사진 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐이다
+PR 에 넣을 스크린샷 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐이다
+PR 에 넣을 설명 써줘	fz-pr	-	본문은 PR 스킬이다
+수정 전 화면 보여줘	fz-screen-compare	fz-fix,quick-fix	고치라는 말이 아니다
+수정 전 스크린샷 띄워줘	fz-screen-compare	fz-fix,quick-fix	고치라는 말이 아니다
+변경 전 화면 보여줘	fz-screen-compare	fz-fix	고치라는 말이 아니다
+변경 전 사진 보여줘	fz-screen-compare	fz-fix	고치라는 말이 아니다
+변경 전 스크린샷 띄워줘	fz-screen-compare	fz-fix	고치라는 말이 아니다
+시안 비교해줘	fz-screen-compare,screen-compare	fz-discover	시안 견주기
+스크린샷 비교해줘	fz-screen-compare	fz-discover	화면 견주기
+캡처 두 장 비교해줘	fz-screen-compare	fz-discover	화면 견주기
+사진 비교해줘	fz-screen-compare	fz-discover	화면 견주기
+비교 그림 준비해줘	fz-screen-compare	fz-discover	그림
+비교 이미지 준비해줘	fz-screen-compare	fz-discover	그림
+시안이랑 비교해서 맞춰줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
+시안이랑 비교해서 수정해줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
+시안이랑 비교해서 바꿔줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다

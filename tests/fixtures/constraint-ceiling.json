@@ -22,7 +22,8 @@
     "fz-review": 74257,
     "fz-search": 28195,
     "fz-skill": 39131,
-    "fz-simulator": 6299
+    "fz-simulator": 6299,
+    "fz-screen-compare": 390
   },
   "skills_body": {
     "arch-critic": 3406,
@@ -45,7 +46,8 @@
     "fz-review": 5139,
     "fz-search": 2917,
     "fz-skill": 3037,
-    "fz-simulator": 1586
+    "fz-simulator": 1586,
+    "fz-screen-compare": 1837
   },
   "agents": {
     "arch-lens": 2185,

@@ -13,8 +13,8 @@ metadata:
   provides: [pr]
   needs: [commit]
   intent-triggers:
-    - "(?<![A-Za-z])PR(?![A-Za-z])|풀리퀘스트"
-    - "(?<![A-Za-z])PR(?![A-Za-z])|pull.?request"
+    - "(?<![A-Za-z])PR(?![A-Za-z])(?! ?에 넣을.*(그림|이미지|사진|스크린샷))|풀리퀘스트"
+    - "pull.?request"
 ---
 
 # PR Creation Skill

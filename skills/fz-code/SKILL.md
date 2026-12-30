@@ -23,7 +23,7 @@ metadata:
   provides: [code-changes]
   needs: [planning]
   intent-triggers:
-    - "구현|코드.*(짜|작성|구현|만들|추가)|만들어|개발"
+    - "구현|코드.*(짜|작성|구현|만들|추가)|^(?:(?!(전후|비교)[^.\\n]*(그림|이미지|사진)\\S*\\s*만들어).)*만들어|개발"
     - "implement|code|develop|build"
 ---
 
@@ -360,3 +360,4 @@ Step 2 완료 → modules/build.md 빌드 검증 → 성공 확인 후 Step 3.
 Gate 3 · 마감(9) 통과 후:
 - 8.5 에서 눈을 넘겼으면 `/fz-review "구현한 코드 리뷰해줘"`
 - 여기서 이미 봤으면 `/fz-commit` — 같은 diff 를 두 번 보이지 않는다
+- 화면이 바뀐 구현이면 전후 사진으로 `/fz-screen-compare "전후 비교해줘"` 를 함께 제안한다

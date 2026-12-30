@@ -13,15 +13,15 @@
 
 | 스킬 | 한국어 패턴 | 영문 패턴 |
 |------|-----------|----------|
-| fz-discover | `어떻게.*좋을까\|어디에.*좋을까\|뭐가.*맞을까\|괜찮을까\|트레이드오프\|맞는지\|차이점\|놓치고\|어떻게.*생각\|이렇게.*해도\|방법.*찾\|최적.*찾\|요구.*조건\|제약\|이게.*맞아\|어떤.*방식\|비교.*해줘` | `how.*should\|where.*should\|what.*best\|trade.?off\|difference\|missing\|what.*think` |
+| fz-discover | `어떻게.*좋을까\|어디에.*좋을까\|뭐가.*맞을까\|괜찮을까\|트레이드오프\|맞는지\|차이점\|놓치고\|어떻게.*생각\|이렇게.*해도\|방법.*찾\|최적.*찾\|요구.*조건\|제약\|이게.*맞아\|어떤.*방식\|^(?!.*(화면\|스크린샷\|캡처\|피그마\|시안(?!성)\|사진\|이미지\|그림)).*비교.*해줘` | `how.*should\|where.*should\|what.*best\|trade.?off\|difference\|missing\|what.*think` |
 | fz-plan | `계획\|설계\|아키텍처\|요구사항\|리팩토링\|치환\|흡수` | `plan\|design\|architect\|requirement\|migration\|refactor` |
-| fz-code | `구현\|코드.*(짜\|작성\|구현\|만들\|추가)\|만들어\|개발` | `implement\|code\|develop\|build` |
+| fz-code | `구현\|코드.*(짜\|작성\|구현\|만들\|추가)\|^(?:(?!(전후\|비교)[^.\n]*(그림\|이미지\|사진)\S*\s*만들어).)*만들어\|개발` | `implement\|code\|develop\|build` |
 | fz-review | `리뷰\|검증\|품질\|검토` | `review\|validate\|quality` |
-| fz-fix | `수정\|고쳐\|변경\|바꿔\|버그\|크래시\|에러\|되돌리기\|revert\|원상복구` | `fix\|bug\|crash\|error\|revert\|undo\|rollback\|patch` |
+| fz-fix | `수정(?!\s*전(후\|\s*(화면\|사진\|스크린샷)))\|고쳐\|변경(?!\s*전(후\|\s*(화면\|사진\|스크린샷)))\|바꿔\|버그\|크래시\|에러\|되돌리기\|revert\|원상복구` | `fix\|bug\|crash\|error\|revert\|undo\|rollback\|patch` |
 | fz-search | `찾아\|탐색\|구조\|영향\|의존성` | `search\|explore\|structure\|impact\|dependency` |
 | fz-gpt | `gpt\|교차검증` | `gpt\|cross-validate\|verify with gpt` |
 | fz-commit | `커밋` | `commit` |
-| fz-pr | `(?<![A-Za-z])PR(?![A-Za-z])\|풀리퀘스트` | `(?<![A-Za-z])PR(?![A-Za-z])\|pull.?request` |
+| fz-pr | `(?<![A-Za-z])PR(?![A-Za-z])(?! ?에 넣을.*(그림\|이미지\|사진\|스크린샷))\|풀리퀘스트` | `pull.?request` |
 | fz-rebase | `리베이스\|브랜치.*최신화\|브랜치.*동기화\|브랜치.*업데이트\|develop.*위로\|롱텀.*브랜치\|리베이스.*(사라\|누락\|덮어)\|(리베이스\|force.?push).*(유실\|덮어씌)` | `rebase\|sync.*branch\|refresh.*branch\|update.*branch` |
 | fz-peer-review | `피어리뷰\|팀원\|(?<![A-Za-z])PR(?![A-Za-z]).*리뷰\|코멘트.*(가치\|달 만한\|달만한)\|(가치\|달 만한\|달만한).*코멘트` | `peer.?review\|teammate\|(?<![A-Za-z])PR(?![A-Za-z]).*review\|comment.?worth` |
 | fz-pr-digest | `해설\|이해\|학습\|뭐가.*바뀐\|어떻게.*개선\|(?<![A-Za-z])PR(?![A-Za-z]).*설명\|변경.*설명` | `digest\|what.*changed\|learn` |
@@ -31,6 +31,7 @@
 | fz-modernize | `최신화\|모더나이제이션\|모더나이즈\|가이드 업데이트\|문서 갱신\|문서 업데이트\|stale 정리\|deprecated 정리\|구버전 정리\|새 모델 출시\|최신 모델` | `modernize\|reference 업데이트\|[Oo]pus ?-?5\|[Ss]onnet ?-?5\|[Ff]able ?-?5\|(?<![A-Za-z0-9])[Hh]aiku[ -]?5(?![A-Za-z0-9]\|[개번명건회줄초분축턴월종장]\|라운드\|차례\|시간)\|(?<![A-Za-z0-9])[Gg][Pp][Tt][ -]?6(?![A-Za-z0-9]\|[개번명건회줄초분축턴월종장]\|라운드\|차례\|시간)\|GPT.*5\.\d\|[Oo]pus.*4\.\d` |
 | fz-memory | `메모리.*정리\|메모리.*관리\|메모리.*감사\|교훈.*회상\|기억.*떠올려` | `memory.*audit\|memory.*gc\|memory.*recall\|memory.*organize\|cleanup.*memory` |
 | fz-simulator | `시뮬(레이터)?\S*.*(켜\|찍\|캡처\|눌러\|누르\|돌려\|돌리\|테스트\|확인\|열어\|조작\|녹화\|스크린샷\|봐)\|화면.*(찍어\|캡처\|녹화)(?!\s*(감지\|방지\|차단\|기능\|로직))\|화면\s*확인까지\|스크린샷.*(찍\|떠)\|앱\S*\s*(켜서\|켜고\|띄워\|열어서).*(확인\|봐\|눌러)` | `simulator.*(run\|open\|tap\|test)\|take.*screenshot` |
+| fz-screen-compare | `(피그마\|figma\|시안(?!성)\|디자인(?!\s*패턴)).*(비교\|대조\|다른 데\|다른 곳\|차이\|맞는지\|똑같\|대로.*(확인\|됐))\|(전후\|수정 전\|변경 전).*(스크린샷\|사진\|이미지\|그림\|화면)\|^(?!.*(성능\|속도\|코드\|메모리\|캐시)).*(전후\|수정 전\|변경 전).*비교\|(화면\|스크린샷\|사진\|캡처)\S*.*비교\|비교\s*(이미지\|그림\|사진)\|PR\s*에.*(그림\|이미지\|스크린샷\|사진)` | `before.?after\|screenshot.*compar\|compar.*(design\|screenshot)\|visual.*diff` |
 
 ## 파이프라인 전용 트리거
 
