@@ -46,5 +46,6 @@ templates/agent-template.md	`## Symbol tools` 블록은 `tools:` 에	블록을 �
 templates/agent-template.md	| Symbol reader |	권한 선언의 예 — 도구 이름 그대로 적어야 한다
 templates/check-catalog-plan.md	| F-995 |	점검 카탈로그의 원문 — GPT 스킬 둘이 글자 그대로 싣는다
 modules/intent-registry.md	| fz-screen-compare |	부르는 말 — 사용자가 입력하는 낱말이라 도구 이름 그대로 둔다. 절차가 아니다
+modules/intent-registry.md	| fz-slack |	부르는 말 — 사용자가 입력하는 낱말이라 도구 이름 그대로 둔다. 절차가 아니다
 modules/pipelines.md	§ 21. screen-compare	부르는 말 — 사용자가 입력하는 낱말이라 도구 이름 그대로 둔다. 절차가 아니다
 modules/pipelines.md	§ 23. compare-fix	부르는 말 — 사용자가 입력하는 낱말이라 도구 이름 그대로 둔다. 절차가 아니다

@@ -125,10 +125,24 @@ PR 에 넣을 그림 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐�
 피그마랑 비교해서 다른 데 고쳐줘	fz-fix,fz-screen-compare,compare-fix	fz-discover,screen-compare	견주고 고친다
 시안이랑 다른 데 찾아서 맞춰줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
 로그인 화면 크래시 고쳐줘	fz-fix	fz-simulator,fz-screen-compare	화면 이름이 든 버그
+공유할 글 써줘	fz-slack	-	팀에 올릴 글
+디자이너한테 물어볼 글 써줘	fz-slack	-	질문 글
+답장 초안 써줘	fz-slack	-	답
+이 스레드 무슨 얘기야	fz-slack	-	파악
+https://github.com/example/app/pull/12#discussion_r345 여기에 답장 써줘	pr-comment-review	fz-slack	PR 코멘트 링크
+PR 코멘트에 답변 써줘	pr-comment-review	fz-slack	받은 코멘트
+PR 코멘트에 답장 써줘	pr-comment-review	fz-slack	받은 코멘트
+시뮬에서 테스트 돌리고 결과 슬랙에 공유할 글 써줘	fz-simulator,fz-slack	fz-code	돌리고 알린다
 수정 후 커밋해줘	fz-fix,fz-commit	-	고치라는 말
 새 버튼 만들어주고 전후 그림도 만들어줘	fz-code,fz-screen-compare,screen-fix	-	만드는 것이 둘이다
 앱 켜서 로그인되는지 확인해줘	fz-simulator	-	켜서 본다
 앱 켜면 크래시 나	fz-fix	fz-simulator	버그 알림
+메인 스레드 충돌 정리해줘	-	fz-slack	코드의 스레드
+멀티 스레드 코드 정리해줘	-	fz-slack	코드의 스레드
+백그라운드 스레드에서 답을 못 받아	-	fz-slack	코드의 스레드
+스레드 안전하게 정리해줘	-	fz-slack	코드의 스레드
+스레드 풀 정리해줘	-	fz-slack	코드의 스레드
+슬랙 연동 코드 구현해줘	fz-code	fz-slack	연동은 코드 일이다
 화면 녹화 감지 로직 만들어줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 캡처 방지 기능 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 캡처해줘	fz-simulator	-	화면 사진
@@ -138,7 +152,15 @@ PR 에 넣을 그림 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐�
 수정 전 사진이랑 비교해줘	fz-screen-compare	fz-fix,quick-fix	고치라는 말이 아니다
 시안성 비교해줘	fz-discover	fz-screen-compare,screen-compare	보기 쉬운지의 말
 시안성 차이나는 색 바꿔줘	fz-fix	fz-screen-compare,compare-fix	보기 쉬운지의 말
+공유할 글을 작성해줘	fz-slack	fz-code	글이다
+답장 초안 작성해줘	fz-slack	-	답
+https://github.com/example/app/pull/12 여기에 답장 써줘	-	fz-slack	PR 링크
+이 코멘트에 답장 써줘	-	fz-slack	받은 코멘트
 버튼 고치고 시안성 확인해줘	-	screen-fix	보기 쉬운지의 말
+prompt 문의에 답장 써줘	fz-slack	-	prompt 는 PR 이 아니다
+slack api 구현해줘	fz-code	fz-slack	연동은 코드 일이다
+slack sdk 버그 고쳐줘	fz-fix	fz-slack	연동은 코드 일이다
+슬랙 봇 만들어줘	fz-code	fz-slack	연동은 코드 일이다
 전후 속도 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
 전후 메모리 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
 전후 코드 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
