@@ -78,6 +78,22 @@ def _(d):
     eq(pick(d, {"name": "A", "last": "예정", "prs": [pr(1, merged_at="2030-01-04T03:00:00Z")]})[0], {"A": "끝남"}, "지난 글의 예정이 이번 주에 끝남")
 
 
+@case("기간-뒤-머지")
+def _(d):
+    p = pr(1, created_at="2030-01-04T03:00:00Z", merged_at="2030-02-01T03:00:00Z")
+    eq(pick(d, {"name": "A", "prs": [p]})[0], {"A": "리뷰 중"}, "기간 안에 만들고 뒤에 머지된 PR 은 그때 열려 있던 일이다")
+
+
+@case("커밋하지-않은-일")
+def _(d):
+    old, now = pr(1, merged_at="2029-12-01T03:00:00Z"), pr(2, merged_at="2030-01-03T03:00:00Z")
+    eq(pick(d, {"name": "A", "local": True, "prs": [old]}, {"name": "B", "local": True, "prs": [now]})[0], {"A": "하는 중", "B": "끝남"}, "앞서 끝난 PR 뒤에 새로 하고 있는 일")
+    _u, _d, check = pick(d, {"name": "B", "local": True, "prs": [now]}, {"name": "C", "last": "끝남", "local": True, "prs": []}, {"name": "D", "prs": [now]})
+    eq([c.split(":")[0] for c in check if "커밋하지 않은 변경" in c], ["B", "C"], "끝난 것으로 적거나 빼더라도 하던 것이 남아 있으면 묻는다")
+    _u, _d, check = pick(d, {"name": "A", "local": True, "ticket_state": "완료", "prs": [old]})
+    eq(check, ["A: 커밋하지 않은 변경이 있어 하는 중 인데 티켓은 완료 이다"], "앞서 머지된 PR 을 하는 중이라고 하지 않는다")
+
+
 @case("상태만-바뀜")
 def _(d):
     use, drop, _c = pick(d, {"name": "A", "last": "없음", "prs": [], "ticket_moved": "2030-01-04T03:00:00Z", "ticket_state": "완료"})
@@ -148,6 +164,12 @@ def _(d):
 def _(d):
     r = learned(d, "- 여백 정리 (리뷰 중)\n- 색 정리\n", "- 여백 정리\n- 색 정리\n")
     eq((r["kept"], r["added"], r["removed"]), (2, [], []), "꾸밈만 다른 줄은 같은 줄이다")
+
+
+@case("명령에-안-맞는-깃발")
+def _(d):
+    span = ("--since", "2030-01-01", "--until", "2030-01-07")
+    eq([subprocess.run([sys.executable, "-B", TOOL, *x], capture_output=True).returncode for x in (("pick", d, *span, "--told", "a"), ("learned", d, d, "--since", "2030-01-01"), ("folders", d), ())], [3] * 4, "말없이 버리지 않고 멈춘다")
 
 
 def main():

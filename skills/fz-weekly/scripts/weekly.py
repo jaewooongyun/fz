@@ -41,13 +41,14 @@ def day(s):
     return (t.astimezone(KST) if t.tzinfo else t).date()
 
 
-def state(prs, open_):
-    """근거 표에 적는 상태. PR 이 있으면 PR 을 믿는다."""
+def state(prs, until):
+    """근거 표에 적는 상태. PR 이 있으면 PR 을 믿는다. 기간 뒤에 머지된 것은 아직 열린 것으로 본다."""
+    done = [bool(p.get("merged_at")) and day(p["merged_at"]) <= until for p in prs]
     if not prs:
         return "하는 중"
-    if all(p.get("merged_at") for p in prs):
+    if all(done):
         return "끝남"
-    return "하는 중" if any(p.get("merged_at") for p in prs) else "리뷰 중"
+    return "하는 중" if any(done) else "리뷰 중"
 
 
 def pick(rows, since, until, repos):
@@ -58,7 +59,7 @@ def pick(rows, since, until, repos):
         return d is not None and since <= d <= until
     for r in rows:
         mine = [p for p in r.get("prs", []) if not repos or p["repo"] in repos]
-        news = [p for p in mine if within(p.get("merged_at")) or (not p.get("merged_at") and (within(p.get("created_at")) or within(p.get("pushed_at"))))]
+        news = [p for p in mine if within(p.get("merged_at")) or ((not p.get("merged_at") or day(p["merged_at"]) > until) and (within(p.get("created_at")) or within(p.get("pushed_at"))))]
         blind = [p.get("number") for p in mine if not (p.get("merged_at") or p.get("created_at") or p.get("pushed_at"))]
         old = [p for p in mine if p.get("merged_at") and day(p["merged_at"]) < since]
         why = ""
@@ -69,18 +70,22 @@ def pick(rows, since, until, repos):
             why = "지난 글에 끝난 일로 있다"
         if why:
             drop.append({"name": r["name"], "why": why})
+            if r.get("local"):
+                check.append(f"{r['name']}: {why}. 그런데 커밋하지 않은 변경이 있다. 이어서 하는 일이면 넣는다")
             if blind:
                 check.append(f"{r['name']}: 열린 PR {blind} 의 만든 날이나 올린 날을 받아 다시 고른다")
             continue
-        st = state(mine, None)
+        st = "하는 중" if r.get("local") and not news else state(mine, until)   # 앞서 끝난 PR 뒤에 새로 하고 있는 일이다
         use.append({"name": r["name"], "ticket": r.get("ticket"), "state": st, "prs": [p.get("number") for p in news]})
         if r.get("last") == "모름":
             check.append(f"{r['name']}: 지난 글에서 어디까지 했는지 알 수 없다")
         if r.get("last") == "끝남":
             check.append(f"{r['name']}: 지난 글에는 끝난 일인데 그 뒤에 새 PR 이 있다")
+        if r.get("local") and st == "끝남":
+            check.append(f"{r['name']}: PR 은 끝났는데 커밋하지 않은 변경이 있다. 이어서 하는 일이면 하는 중으로 적는다")
         done = re.search(r"완료|종료|done|closed|resolved", r.get("ticket_state") or "", re.I)
         if mine and r.get("ticket_state") and bool(done) != (st == "끝남"):
-            check.append(f"{r['name']}: PR 은 {st} 인데 티켓은 {r['ticket_state']} 이다")
+            check.append(f"{r['name']}: {'PR 은' if news else '커밋하지 않은 변경이 있어'} {st} 인데 티켓은 {r['ticket_state']} 이다")
     return {"since": str(since), "until": str(until), "use": use, "drop": drop, "check": check}
 
 
@@ -141,30 +146,31 @@ def folders(root, since, until, skip, told):
 
 def main(argv):
     p = argparse.ArgumentParser(usage=__doc__)
-    p.add_argument("cmd", choices=("pick", "learned", "folders"))
-    p.add_argument("args", nargs="+")
-    p.add_argument("--since")
-    p.add_argument("--until")
-    p.add_argument("--project")
-    p.add_argument("--told", action="append", default=[])
+    sub = p.add_subparsers(dest="cmd", required=True, prog="weekly.py")
+    c = {n: sub.add_parser(n) for n in ("pick", "learned", "folders")}
+    for n in c:
+        c[n].add_argument("at")
+    c["learned"].add_argument("posted")
+    for n in ("pick", "folders"):
+        c[n].add_argument("--since", required=True)
+        c[n].add_argument("--until", required=True)
+        c[n].add_argument("--project")
+    c["folders"].add_argument("--told", action="append", default=[])
     try:
         a = p.parse_args(argv)
     except SystemExit as e:
         return 3 if e.code else 0
     try:
-        if a.cmd == "learned" and len(a.args) == 2:
-            out = learned(*(open(x, encoding="utf-8").read() for x in a.args))
-        elif a.cmd != "learned" and len(a.args) == 1 and a.since and a.until:
-            data = pf.load(a.project) if a.project else {}
+        if a.cmd == "learned":
+            out = learned(*(open(x, encoding="utf-8").read() for x in (a.at, a.posted)))
+        else:
+            data = pf.load(a.project)
             since, until = day(a.since), day(a.until)
             if a.cmd == "pick":
-                with open(a.args[0], encoding="utf-8") as f:
+                with open(a.at, encoding="utf-8") as f:
                     out = pick(json.load(f), since, until, pf.words(pf.pairs(data, "나와 팀").get("코드 저장소", "")))
             else:
-                out = folders(a.args[0], since, until, pf.words(pf.pairs(data, "회의").get("주간에서 뺄 폴더", "")), a.told)
-        else:
-            print(__doc__)
-            return 3
+                out = folders(a.at, since, until, pf.words(pf.pairs(data, "회의").get("주간에서 뺄 폴더", "")), a.told)
     except (OSError, ValueError, KeyError, TypeError, Bad, pf.BadFile) as e:
         print(f"읽지 못했다: {e if isinstance(e, (Bad, pf.BadFile)) else type(e).__name__ + ' ' + str(e)[:120]}", file=sys.stderr)
         return 2
