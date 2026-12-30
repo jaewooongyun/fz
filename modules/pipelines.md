@@ -237,7 +237,7 @@
 
 ```
 provides/needs 체인:
-needs=none (진입점): fz-plan, fz-search, fz-fix, fz-discover, fz-simulator, fz-slack
+needs=none (진입점): fz-plan, fz-search, fz-fix, fz-discover, fz-simulator, fz-slack, fz-weekly
 needs=screen-shots:  fz-screen-compare (사진을 이미 받았으면 fz-simulator 를 부르지 않는다)
 needs=planning:      fz-code
 needs=code-changes:  fz-review, fz-commit

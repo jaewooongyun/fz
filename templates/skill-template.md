@@ -88,6 +88,7 @@ Tokens used in `provides` / `needs` fields across existing skills:
 | `screen-shots` | App screen captures with device, font size, and steps recorded |
 | `screen-comparison` | Annotated comparison image and a numbered list of differences |
 | `team-message` | Draft message or thread digest, shown before anything is posted |
+| `weekly-report` | Weekly summary text ready to paste into the meeting page |
 
 ---
 

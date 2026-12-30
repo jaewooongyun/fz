@@ -133,6 +133,11 @@ https://github.com/example/app/pull/12#discussion_r345 여기에 답장 써줘	p
 PR 코멘트에 답변 써줘	pr-comment-review	fz-slack	받은 코멘트
 PR 코멘트에 답장 써줘	pr-comment-review	fz-slack	받은 코멘트
 시뮬에서 테스트 돌리고 결과 슬랙에 공유할 글 써줘	fz-simulator,fz-slack	fz-code	돌리고 알린다
+끝난 기능 공유할 글 작성해줘	fz-slack	fz-code,fz-weekly	글이다
+주간 업무 정리해줘	fz-weekly	-	회의 글
+이번 주 한 일 정리해줘	fz-weekly	-	회의 글
+이번 주에 바뀐 코드 찾아줘	fz-search	fz-weekly	코드 찾기
+3주간 작업한 코드 정리해줘	-	fz-weekly	기간의 말
 수정 후 커밋해줘	fz-fix,fz-commit	-	고치라는 말
 새 버튼 만들어주고 전후 그림도 만들어줘	fz-code,fz-screen-compare,screen-fix	-	만드는 것이 둘이다
 앱 켜서 로그인되는지 확인해줘	fz-simulator	-	켜서 본다
@@ -152,6 +157,8 @@ PR 코멘트에 답장 써줘	pr-comment-review	fz-slack	받은 코멘트
 수정 전 사진이랑 비교해줘	fz-screen-compare	fz-fix,quick-fix	고치라는 말이 아니다
 시안성 비교해줘	fz-discover	fz-screen-compare,screen-compare	보기 쉬운지의 말
 시안성 차이나는 색 바꿔줘	fz-fix	fz-screen-compare,compare-fix	보기 쉬운지의 말
+3 주간 작업한 코드 정리해줘	-	fz-weekly	기간의 말
+이번 주에 끝난 것 공유할 글 써줘	fz-slack	fz-weekly	회의 글이 아니다
 공유할 글을 작성해줘	fz-slack	fz-code	글이다
 답장 초안 작성해줘	fz-slack	-	답
 https://github.com/example/app/pull/12 여기에 답장 써줘	-	fz-slack	PR 링크
