@@ -115,6 +115,10 @@ PR 코멘트 반영해줘	pr-comment-review	-	분석 낱말 없음
 PR 에 전후 스크린샷 넣어줘	fz-screen-compare,fz-pr	-	PR 에 넣기
 A안이랑 B안 화면 비교해줘	fz-screen-compare	fz-discover	두 안의 화면
 두 방식 비교해줘	fz-discover	fz-screen-compare	방식 비교
+이미지 로딩 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	그림을 견주는 말이 아니다
+화면 전환 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+이미지 라이브러리 두 개 비교해줘	fz-discover	fz-screen-compare	그림을 견주는 말이 아니다
+화면 구조 두 가지 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
 PR 에 넣을 그림 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐이다
 수정 전후 화면 비교해줘	fz-screen-compare	fz-discover,fz-fix,quick-fix	고치라는 말이 아니다
 수정 전후 성능 비교해줘	fz-discover	fz-screen-compare	화면이 아니다
@@ -202,3 +206,70 @@ PR 에 넣을 설명 써줘	fz-pr	-	본문은 PR 스킬이다
 시안이랑 비교해서 맞춰줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
 시안이랑 비교해서 수정해줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
 시안이랑 비교해서 바꿔줘	fz-screen-compare,compare-fix	screen-compare	견주고 고친다
+이미지 로딩 비용 비교해줘	fz-discover	fz-screen-compare,screen-compare	그림을 견주는 말이 아니다
+이미지 로딩 속도 비교해줘	fz-discover	fz-screen-compare,screen-compare	그림을 견주는 말이 아니다
+화면 로딩 시간 전후 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+이미지 로딩 방식 A랑 B 비교해줘	fz-discover	fz-screen-compare,screen-compare	그림을 견주는 말이 아니다
+결제 방식 선택 화면 비교해줘	fz-screen-compare	fz-discover	화면 이름에 방식이 들어 있다
+두 스크린샷의 화면 구조 비교해줘	fz-screen-compare	fz-discover	사진을 견준다
+화면을 같은 방식으로 비교해줘	fz-screen-compare	fz-discover	방식은 견주는 대상이 아니다
+라이브러리 목록 화면 비교해줘	fz-screen-compare	fz-discover	화면 이름에 라이브러리가 들어 있다
+화면 그리는 방법 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 메모리 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 용량 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 코드 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 성능 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 로딩 비용 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 전환 속도 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 전환 시간 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 라이브러리 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+스크린샷 저장 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+전후 비용 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+전후 시간 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+전후 용량 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+같은 방법으로 화면 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+화면을 같은 방법으로 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+사진이랑 화면 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+캡처랑 화면 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+스크린샷하고 화면 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+스크린샷과 화면 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+방식별 스크린샷 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+방식별 캡처 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+방식별 사진 비교해줘	fz-screen-compare	fz-discover	화면이나 사진을 견준다
+화면 방식별 이미지 비교해줘	fz-screen-compare	fz-discover	그림을 견준다
+화면 방식별 그림 비교해줘	fz-screen-compare	fz-discover	그림을 견준다
+이미지 로딩 옵션 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+이미지 압축률 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+두 화면의 로딩 속도 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+두 화면의 로딩 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+앱 화면의 전환 시간 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+스크린샷의 저장 방법 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+두 이미지의 압축률 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 옵션 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 그리는 방법 세 가지 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 구조 여러 개 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+이미지 색 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 구조 A랑 B 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+두 화면의 레이아웃 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+앱 화면의 시간 표시 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+화면 시간 표시 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+화면 코드 입력칸 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+이미지 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+그림 두 장 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+두 이미지의 색 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+두 그림의 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+화면하고 화면 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+화면과 화면 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+그림들의 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+두 화면의 전환 옵션 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 라이브러리 두 개 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 코드 두 가지 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 메모리 세 가지 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 용량 여러 개 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+화면 속도 A랑 B 비교해줘	fz-discover	fz-screen-compare,screen-compare	화면을 견주는 말이 아니다
+그림 세 개 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+이미지 여러 장 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+그림 A랑 B 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+비교 사진 준비해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+화면들의 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+두 이미지의 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다

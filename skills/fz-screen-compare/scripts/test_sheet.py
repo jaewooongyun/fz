@@ -90,6 +90,18 @@ def _(d):
     eq((len(r["cells_x"]), len(r["guides"]["left"])), (2, 2), "기준 없이 두 칸")
 
 
+@case("치수선의-길이와-값")
+def _(d):
+    s = spec(d)
+    s["rows"][0]["cells"][1]["marks"][0]["value"] = 20
+    stops(d, s, "그은 길이와 다르다")
+    s = spec(d)
+    s["rows"][0]["cells"][1]["marks"][0].update(at=[0, 125, 28, 145], value=20)
+    stops(d, s, "그은 길이와 다르다")   # 세로만 20 이다. 긋는 것은 가로다
+    s["rows"][0]["cells"][1]["marks"][0]["axis"] = "y"
+    good(d, s)
+
+
 @case("이름표-격자")
 def _(d):
     s = spec(d)
@@ -97,6 +109,9 @@ def _(d):
     [c.pop("zoom") for c in cells]
     r, _ = good(d, {"title": "막대의 상태 모음", "columns": [{"label": ""}, {"label": ""}], "rows": [{"title": "세로", "cells": cells[:2]}, {"title": "가로", "cells": cells[2:]}]})
     eq(len(r["cells_x"]), 4, "두 줄 두 칸")
+    long = "이 칸은 설명이 길어서 두 줄이나 세 줄로 넘어간다 " * 3
+    tall = [good(d, {"title": "설명의 높이", "columns": [{"label": ""}, {"label": ""}], "rows": [{"cells": [{**cells[0], "caption": a}, {**cells[1], "caption": b}]}]})[0]["size"][1] for a, b in ((long, "짧다"), ("짧다", long))]
+    eq(tall[0], tall[1], "설명이 어느 칸에서 길어도 자리를 비운다")
 
 
 @case("값만-있는-기준")
@@ -133,6 +148,13 @@ def _(d):
     s["where"] = {"src": "before.png", "scale": 3, "at": [0, 100, 390, 160]}
     r, im = good(d, s)
     b = r["where"]
+    whole = f"{d}/whole.png"
+    Image.new("RGB", (1170, 900), "white").save(whole)
+    s["where"]["src"] = "whole.png"
+    with open(f"{d}/spec.json", "w", encoding="utf-8") as f:
+        json.dump(s, f, ensure_ascii=False)
+    size = os.path.getsize(whole)
+    eq((subprocess.run([sys.executable, "-B", TOOL, "draw", f"{d}/spec.json", whole], capture_output=True, timeout=60).returncode, os.path.getsize(whole)), (1, size), "자리 그림의 원본도 덮지 않는다")
     eq((b[0] > 1500, near(im.getpixel((int((b[0] + b[2]) / 2), int(b[1]))), sheet.TONE["bad"][0])), (True, True), "머리 오른쪽에 전체 화면과 붉은 상자")
 
 

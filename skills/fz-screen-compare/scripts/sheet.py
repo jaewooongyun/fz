@@ -46,6 +46,11 @@ def label_of(m):
     return m.get("label") or (f"{m['value']:g}{m.get('unit', '')}" if isinstance(m.get("value"), (int, float)) else str(m["value"]) if m.get("value") else "")
 
 
+def line_of(m, a):
+    """치수선이 긋는 길이. 그리는 쪽과 같은 축을 잰다."""
+    return a[2] - a[0] if m.get("axis", "x") == "x" else a[3] - a[1]
+
+
 def check(s):
     """그림을 그리지 않고 볼 수 있는 틀린 곳."""
     bad, ids, numbers = [], set(), set()
@@ -56,7 +61,7 @@ def check(s):
         bad.append("제목이 없다")
     cols = s.get("columns") or []
     if not cols or not s.get("rows"):
-        return bad + ["칸(columns)이나 줄(rows)이 없다"], ids
+        return bad + ["칸(columns)이나 줄(rows)이 없다"]
     ids |= {g["id"] for g in s.get("ref_guides", [])}
     for i, row in enumerate(s["rows"], 1):
         cells = row.get("cells", [])
@@ -88,6 +93,8 @@ def check(s):
                     continue
                 if m["type"] == "dim" and not label_of(m):
                     bad.append(f"{where}: 치수선 {name} 에 잰 값이 없다")
+                if m["type"] == "dim" and m.get("unit") == "pt" and isinstance(m.get("value"), (int, float)) and abs(m["value"] - line_of(m, a)) > .5:
+                    bad.append(f"{where}: 치수선 {name} 의 값 {m['value']:g} 이 그은 길이와 다르다({line_of(m, a):g}). 세로를 재면 axis 를 y 로 적는다")
                 ids.add(name)
                 if m.get("n"):
                     numbers.add(m["n"])
@@ -104,7 +111,7 @@ def check(s):
         lost = [r for r in n.get("refs", []) if r not in ids]
         if lost or not (n.get("refs") or n.get("source")):
             bad.append(f"설명 '{n.get('kind')}' 이 가리키는 것이 그림에 없다: {lost or 'refs 도 source 도 없다'}")
-    return bad, ids
+    return bad
 
 
 def keys_of(cols):
@@ -117,7 +124,7 @@ def as_text(s, why):
     out = [f"# {s['title']}", "", " · ".join(str(v) for v in (s.get("conditions") or {}).values() if v), ""]
     if s.get("table"):
         out += ["| 항목 | " + " | ".join(c["label"] for c in cols) + " | 결과 |", "|" + "---|" * (len(cols) + 2)]
-        out += ["| " + " | ".join(str(v) for v in [r["name"], *(r.get(k, "-") for k in keys_of(cols)), r.get("result", "")]) + " |" for r in s["table"]] + [""]
+        out += ["| " + " | ".join(str(v).replace("|", "\\|") for v in [r["name"], *(r.get(k, "-") for k in keys_of(cols)), r.get("result", "")]) + " |" for r in s["table"]] + [""]
     out += [f"- {n['kind']}: {n['text']}" for n in s.get("notes", [])]
     return "\n".join(out + ["", f"그림은 그리지 못했다: {why}"])
 
@@ -201,9 +208,7 @@ class Sheet:
         for kind in ("crop", "zoom") if zoom else ("crop",):
             y = self.strip(y, cells, cols, ims, X, cw, kind, detail=kind == "zoom" or not zoom)
         if any(c.get("caption") for c in cells):
-            for x, c in zip(X, cells):
-                y2 = self.para(x + 4, y, c.get("caption", ""), 28, bold=True, w=cw - 8)
-            y = y2 + 8
+            y = max(self.para(x + 4, y, c.get("caption", ""), 28, bold=True, w=cw - 8) for x, c in zip(X, cells)) + 8
         return y + 10
 
     def strip(self, y, cells, cols, ims, X, cw, kind, detail):
@@ -442,7 +447,7 @@ def main(argv):
             raise SystemExit(3)
         with open(a.spec, encoding="utf-8") as f:
             s = json.load(f)
-        bad, _ = check(s)
+        bad = check(s)
     except SystemExit as e:
         return 3 if e.code else 0
     except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
@@ -461,7 +466,7 @@ def main(argv):
         print("그리지 않았다. 고칠 것:\n  " + "\n  ".join(bad), file=sys.stderr)
         return 1
     if a.cmd == "draw":
-        src = {os.path.realpath(os.path.join(sheet.base, c["src"])) for r in s["rows"] for c in r["cells"] if c.get("src")}
+        src = {os.path.realpath(os.path.join(sheet.base, c["src"])) for c in [*(c for r in s["rows"] for c in r["cells"]), s.get("where") or {}] if c.get("src")}
         if os.path.realpath(a.out) in src:
             print("원본 사진을 덮어쓰지 않는다", file=sys.stderr)
             return 1

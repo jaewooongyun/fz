@@ -77,6 +77,27 @@ def main():
         rc, out, _ = tool("find", one, "cart")
         ok("이름-여럿", (rc, out.count("\t390x844") + out.count("\t768x1024")), (1, 3))
         ok("판-견주기", sorted(x.split("\t")[0] + " " + x.split("\t")[1] for x in tool("changes", one, two, "1:1")[1].strip().split("\n")), ["글자 title", "자리와 크기 title", "투명도 bar"])
+        dark = demo()
+        dark["nodes"]["0:1"]["document"]["children"][1]["fills"] = solid(0, 0, 0)
+        ok("바탕만-바뀜", tool("changes", one, put("dark.json", dark), "1:1")[1], "바탕\tCart / filled\t#FFFFFF 에서 " + "#" + "00" * 3 + "\n")
+        def screen_with(name, **k):
+            s = demo()
+            s["nodes"]["0:1"]["document"]["children"][1].update(k)
+            return put(name, s)
+        fade = lambda x, end: [{"type": "GRADIENT_LINEAR", "gradientStops": [{"position": 0, "color": {"r": 0, "g": 0, "b": 0, "a": 1}}, {"position": 1, "color": {"r": end, "g": 0, "b": 0, "a": 1}}]}]
+        what = lambda a, b: [x.split("\t")[0] for x in tool("changes", a, b, "1:1")[1].strip().split("\n")]
+        ok("화면-자신의-값", [what(one, screen_with("fa.json", fills=solid(1, 1, 1, .5))), what(one, screen_with("ro.json", cornerRadius=20)), what(one, screen_with("sh.json", effects=[{"type": "DROP_SHADOW", "radius": 4}])),
+                       what(screen_with("g1.json", fills=fade(0, .2)), screen_with("g2.json", fills=fade(0, .9)))], [["투명도"], ["모서리"], ["그림자와 흐림"], ["칠과 효과의 자세한 값"]])
+        ok("화면-전체의-투명도", what(one, screen_with("op.json", opacity=.5)), ["투명도"] * 3)
+        ok("적힌-기본값", [what(one, screen_with("o1.json", opacity=1)), what(screen_with("n1.json", fills=[]), screen_with("n2.json", fills=[], opacity=.5))], [["바뀐 것을 찾지 못했다. 그림과 겹친 색은 견주지 않는다"], ["칠과 효과의 자세한 값", "투명도", "투명도"]])
+        ok("그림자의-크기만-바뀜", what(put("s1.json", demo(effects=[{"type": "DROP_SHADOW", "radius": 4}])), put("s2.json", demo(effects=[{"type": "DROP_SHADOW", "radius": 9}]))), ["칠과 효과의 자세한 값"])
+        round_ = demo(cornerRadius=8)
+        ok("모서리만-바뀜", tool("changes", one, put("round.json", round_), "1:1")[1].split("\t")[:2], ["모서리", "bar"])
+        board = {"nodes": {"5:0": {"document": node("5:0", "FRAME", "Board", (0, 0, 800, 900), [node("5:1", "FRAME", "Cart / inside", (0, 0, 390, 740), [node("5:2", "TEXT", "t", (0, 0, 50, 20), characters="Cart")])])}}}
+        b = put("board.json", board)
+        ok("틀-안의-화면", (tool("find", b, "--node", "5-1")[0], tool("layers", b, "5-1")[0]), (0, 0))
+        ok("못-쓰는-깃발과-자리", (tool("find", one, "--nope")[0], tool("save", put("c.json", demo()), "--store", "/dev/null/x", "--file", "demo", "--version", "v9")[0]), (3, 2))
+        ok("명령에-안-맞는-깃발", [tool(*x)[0] for x in (("find", one, "--latest"), ("layers", one, "1:1", "--width", "3"), ("state", one, "--latest", "--asked"), ("state",), ())], [3] * 5)
         said = [tool("state", one, *a)[1].strip() for a in ((), ("--latest",), ("--asked",), ("--failed", "한도"))]
         ok("확인-못한-판", ["모릅니다" in said[0], said[1], said[2], "읽지 못함(한도)" in said[3] and "모릅니다" in said[3]], [True, "v1 판(최신)", "v1 판(말씀하신 판)", True])
         ok("망-안-부름", (bool(re.search(r"\b(urllib|http|requests|socket|curl|subprocess)\b", re.sub(r'"""[\s\S]*?"""', "", open(TOOL, encoding="utf-8").read()))), tool("find", one, "empty")[0]), (False, 0))

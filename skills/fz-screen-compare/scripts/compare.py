@@ -5,7 +5,7 @@
   compare.py pair <이전 사진> <이후 사진> [--area x0,y0,x1,y1] [--mask x0,y0,x1,y1]… [--bars 위비율,아래비율] [--out 폴더]
   compare.py design <시안 레이어 JSON> <앱 사진> [--area …] [--out 폴더]
 
-자리는 모두 화면의 점(pt)이고, 결과의 `box` 만 사진의 화소다. 사진 옆의 같은 이름 `.json` 이 요소 목록이다.
+자리는 모두 화면의 점(pt)이고, 결과의 `box` 만 사진의 화소다. `at` 은 그림 도구의 표시에 그대로 붙인다. 사진 옆의 같은 이름 `.json` 이 요소 목록이다.
 시안 레이어 JSON 은 시안 보관함 도구의 `layers` 가 낸 것이다. 결과는 JSON 으로 내고, --out 을 주면 확대 그림이나 전수표도 쓴다.
 종료 코드: 0 견줌 · 2 견줄 수 없음(조건이 다르다) · 3 쓰는 법이 틀림
 """
@@ -20,7 +20,7 @@ try:
 except ImportError:
     Image = None
 
-CELL, SMALL, NORMAL, FAINT, NEAR = 12, 6, 24, 8, 0.5
+CELL, SMALL, NORMAL, FAINT, NEAR, CROPS = 12, 6, 24, 8, 0.5, 20
 SAME, DIFF, LOOK, UNSEEN, NONE = "값으로 같음", "값으로 다름", "눈으로 볼 것", "안 봄", "해당 없음"
 
 
@@ -42,7 +42,12 @@ def listing(photo):
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d["items"], list) and d["screen"]["w"] else None
+        if not (isinstance(d["items"], list) and d["screen"]["w"]):
+            return None
+        if not (all(isinstance(d.get(k) or {}, dict) for k in ("conditions", "asked")) and all(type(v) in (int, float) for v in d["screen"].values())
+                and all(isinstance(i["name"], str) and [type(v) in (int, float) for v in i["box"]] == [True] * 4 for i in d["items"])):
+            raise ValueError
+        return d
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise Stop(f"요소 목록을 읽지 못했다({type(e).__name__}): {p}")
 
@@ -128,11 +133,11 @@ def moved(a, b, masks):
         if len(x) == 1 and len(y) == 1:
             p, q = x[0], y[0]
             if any(abs(u - v) > NEAR for u, v in zip(p["box"][:2], q["box"][:2])):
-                out.append(change(k[0], "옮김", p["box"], q["box"]))
+                out.append(change(k[0], "옮김", p["box"], q["box"], q))
             if any(abs(u - v) > NEAR for u, v in zip(p["box"][2:], q["box"][2:])):
-                out.append(change(k[0], "크기", p["box"], q["box"]))
+                out.append(change(k[0], "크기", p["box"], q["box"], q))
             if (p.get("value") or "") != (q.get("value") or ""):
-                out.append(change(k[0], "값", p.get("value"), q.get("value")))
+                out.append(change(k[0], "값", p.get("value"), q.get("value"), q))
         elif sorted(i["box"] for i in x) != sorted(i["box"] for i in y):
             if x and y:
                 out.append(change(k[0], "같은 이름이 여럿이라 짝을 못 지음", len(x), len(y)))
@@ -143,12 +148,13 @@ def moved(a, b, masks):
         q = next((q for q in born if q["type"] == p["type"] and all(abs(u - v) <= 24 for u, v in zip(p["box"][:2], q["box"][:2]))), None)
         if q:
             born.remove(q)
-        out.append(change(p["name"], "글자", p["name"], q["name"]) if q else change(p["name"], "사라짐", p["box"], None))
-    return out + [change(q["name"], "생김", None, q["box"]) for q in born]
+        out.append(change(p["name"], "글자", p["name"], q["name"], q) if q else change(p["name"], "사라짐", p["box"], None, p))
+    return out + [change(q["name"], "생김", None, q["box"], q) for q in born]
 
 
-def change(name, what, before, after):
-    return {"name": name, "what": what, "before": before, "after": after}
+def change(name, what, before, after, item=None):
+    """`at` 은 그림 도구의 표시에 그대로 붙이는 자리다(pt 로 왼쪽, 위, 오른쪽, 아래)."""
+    return {"name": name, "what": what, "before": before, "after": after, **({"at": [round(v, 2) for v in corners(item["box"])]} if item else {})}
 
 
 def together(ch):
@@ -172,6 +178,13 @@ def pair(a):
         for k, w in (("w", "폭"), ("h", "높이"), ("scale", "배율")):
             if la["screen"].get(k) != lb["screen"].get(k):
                 return cannot(f"화면의 {w}이 다르다({la['screen'].get(k)} 와 {lb['screen'].get(k)}). 늘려 붙이지 않고 같은 조건으로 다시 찍는다")
+        for k in ("방향", "접힘", "밝기 모드", "언어"):
+            u, v = ((x.get("conditions") or {}).get(k) or "모름" for x in (la, lb))
+            if "모름" not in (u, v) and u != v:
+                return cannot(f"{k} 이 다르다({u} 와 {v}). 같은 조건으로 다시 찍는다")
+        u, v = la.get("asked"), lb.get("asked")   # 찍을 목록으로 찍은 사진은 무엇을 부탁받았는지가 적혀 있다
+        if u and v and u != v:
+            return cannot(f"찍은 화면이나 상태가 다르다({' '.join(map(str, u.values()))} 와 {' '.join(map(str, v.values()))}). 같은 상태로 다시 찍는다")
     ims = [picture(a.one), picture(a.two)] if Image else None
     if ims and ims[0].size != ims[1].size:
         return cannot(f"사진의 크기가 다르다({ims[0].size} 와 {ims[1].size})")
@@ -191,11 +204,13 @@ def pair(a):
             r["in_area"] = not A or meets(r["box"], A)
         found.sort(key=lambda r: (not r["in_area"], r["level"] != "보통", -r["px"]))
         for n, r in enumerate(found, 1):
-            r["n"] = n
+            r["n"], r["at"] = n, [round(v / k, 2) for v in r["box"]]
         out.update(regions=found, share=share, small=small, outside=sum(not r["in_area"] for r in found))
         hidden = bool(A) and any(meets(A, m) for m in masks if m[3] > m[1])
         if a.out:
-            crops(ims, found, a.out)
+            crops(ims, found[:CROPS], a.out)
+            if len(found) > CROPS:
+                out["notes"].append(f"다른 곳이 {len(found)}곳이라 확대 그림은 앞의 {CROPS}곳만 그렸다")
     else:
         out["notes"].append("그림 도구(Pillow)가 없어 사진은 보지 못했다. 목록만 견줬다")
     if la and lb:
@@ -224,7 +239,7 @@ def crops(ims, found, folder):
     """다른 자리마다 이전과 이후를 나란히 확대한다."""
     os.makedirs(folder, exist_ok=True)
     W, H = ims[0].size
-    for r in found[:20]:
+    for r in found:
         x0, y0, x1, y1 = r["box"]
         p = max(24, (x1 - x0) // 4)
         b = (max(0, x0 - p), max(0, y0 - p), min(W, x1 + p), min(H, y1 + p))
@@ -318,6 +333,15 @@ def place_cell(ref, app, rs, sc):
     return {"how": DIFF, "ref": " ".join(f"{n} {v[0]:g}" for n, v in bad.items()), "app": " ".join(f"{n} {v[1]:g}" for n, v in bad.items()), "why": ""}
 
 
+def text_cell(ref, app):
+    """짝을 지을 때는 대소문자를 보지 않으므로 여기서 원래 글자로 다시 본다."""
+    if ref["type"] != "TEXT":
+        return cell(NONE)
+    want, got = ref.get("text") or ref["name"], [app["name"], app.get("value") or ""]
+    near = next(g for g in got if g.strip().lower() == want.strip().lower())
+    return cell(SAME) if want in got else {"how": DIFF, "ref": want, "app": near, "why": "앞뒤 빈칸이 다르다" if near.strip() == want.strip() else "대소문자가 다르다"}
+
+
 def shape_cell(ref):
     if ref["type"] == "TEXT" or (ref["type"] in ("FRAME", "GROUP", "INSTANCE", "COMPONENT", "SECTION") and not (ref["color"] or ref.get("paint") or ref.get("effects") or ref.get("radius"))):
         return cell(NONE)
@@ -354,7 +378,7 @@ def design(a):
         r = {"id": i["id"], "name": i["name"], "type": i["type"], "text_ref": i.get("text")}
         if len(hit) == 1 and twice[key] == 1:
             used.add(id(hit[0]))
-            r.update(pair="짝 있음", place=place_cell(i, hit[0], rs, sc), text=cell(SAME if i["type"] == "TEXT" else NONE), color=color_cell(im, k, i, hit[0]["box"]))
+            r.update(pair="짝 있음", place=place_cell(i, hit[0], rs, sc), text=text_cell(i, hit[0]), color=color_cell(im, k, i, hit[0]["box"]))
         else:
             why = "같은 이름이 여럿이다" if hit else "앱에 같은 이름이 없다"
             r.update(pair="짝을 못 지음", why=why, place=cell(UNSEEN, why), text=cell(UNSEEN, why) if i["type"] == "TEXT" else cell(NONE), color=cell(UNSEEN, why) if i["color"] or i.get("paint") else cell(NONE))
@@ -385,13 +409,16 @@ def items_md(o):
 
 def main(argv):
     p = argparse.ArgumentParser(usage=__doc__)
-    p.add_argument("cmd", choices=("pair", "design"))
-    p.add_argument("one")
-    p.add_argument("two")
-    p.add_argument("--area", type=boxarg)
-    p.add_argument("--mask", type=boxarg, action="append", default=[])
-    p.add_argument("--bars", type=lambda s: tuple(float(v) for v in s.split(",")), default=(.065, .02))
-    p.add_argument("--out")
+    sub = p.add_subparsers(dest="cmd", required=True, prog="compare.py")
+    for n in ("pair", "design"):
+        c = sub.add_parser(n)
+        c.add_argument("one")
+        c.add_argument("two")
+        c.add_argument("--area", type=boxarg)
+        c.add_argument("--out")
+        if n == "pair":
+            c.add_argument("--mask", type=boxarg, action="append", default=[])
+            c.add_argument("--bars", type=lambda s: tuple(float(v) for v in s.split(",")), default=(.065, .02))
     try:
         a = p.parse_args(argv)
     except SystemExit as e:

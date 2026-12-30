@@ -107,6 +107,19 @@ def paint(n):
     return "#%02X%02X%02X" % tuple(round(c[k] * 255) for k in "rgb"), round(c.get("a", 1) * f[0].get("opacity", 1), 3), None
 
 
+def look(n, a=1):
+    """칠과 모서리와 효과. 화면 자신과 그 안의 항목을 같은 눈으로 본다."""
+    color, al, why = paint(n)
+    it = {"color": color, "alpha": round(al * a, 3) if al is not None else None}
+    if why:
+        it["paint"] = why
+    if n.get("cornerRadius"):
+        it["radius"] = n["cornerRadius"]
+    if n.get("effects"):
+        it["effects"] = [e["type"] for e in n["effects"] if e.get("visible", True)]
+    return it
+
+
 def layers(screen):
     """화면 안에서 보이는 항목. 숨긴 것과 그 안의 것, 화면 밖의 것은 뺀다."""
     B, items, hidden = box(screen), [], 0
@@ -121,16 +134,9 @@ def layers(screen):
         if b and n is not screen:
             x, y = b[0] - B[0], b[1] - B[1]
             if x < B[2] and y < B[3] and x + b[2] > 0 and y + b[3] > 0:
-                color, al, why = paint(n)
-                it = {"id": n["id"], "name": n["name"], "type": n["type"], "text": n.get("characters"), "box": [round(v, 2) for v in (x, y, b[2], b[3])], "color": color, "alpha": round(al * a, 3) if al is not None else None}
-                if why:
-                    it["paint"] = why
+                it = {"id": n["id"], "name": n["name"], "type": n["type"], "text": n.get("characters"), "box": [round(v, 2) for v in (x, y, b[2], b[3])], **look(n, a)}
                 if n.get("style"):
                     it["font"] = {k: n["style"][k] for k in ("fontSize", "fontWeight", "lineHeightPx") if k in n["style"]}
-                if n.get("cornerRadius"):
-                    it["radius"] = n["cornerRadius"]
-                if n.get("effects"):
-                    it["effects"] = [e["type"] for e in n["effects"] if e.get("visible", True)]
                 items.append(it)
         for c in n.get("children") or []:
             go(c, a)
@@ -139,7 +145,7 @@ def layers(screen):
 
 
 def one(roots, key):
-    s = [n for n in screens(roots) if key.replace("-", ":") == n["id"] or key == n["name"]]
+    s = [n for r in roots for n, _ in walk(r) if n["id"] == key.replace("-", ":") and is_screen(n)][:1] or [n for n in screens(roots) if n["name"] == key]   # 번호를 짚었으면 다른 틀 안의 화면도 된다
     if len(s) != 1:
         raise Bad(f"화면이 {len(s)}개 걸린다: {key}")
     return s[0]
@@ -170,11 +176,18 @@ def save(src, store, name, version):
 def changes(a, b):
     """같은 화면의 두 판에서 바뀐 것. 번호로 짝짓는다."""
     A, B = ({i["id"]: i for i in layers(x)["items"]} for x in (a, b))
-    out = [f"생김\t{B[k]['name']}\t{B[k]['box']}" for k in B if k not in A] + [f"사라짐\t{A[k]['name']}\t{A[k]['box']}" for k in A if k not in B]
+    out = [f"화면 크기\t{b['name']}\t{box(a)[2:]} 에서 {box(b)[2:]}"] if box(a)[2:] != box(b)[2:] else []
+    out += [f"생김\t{B[k]['name']}\t{B[k]['box']}" for k in B if k not in A] + [f"사라짐\t{A[k]['name']}\t{A[k]['box']}" for k in A if k not in B]
+    raw = [{n["id"]: {f: n.get(f, 1 if f == "opacity" else None) for f in ("opacity", "fills", "strokes", "strokeWeight", "effects", "cornerRadius", "rectangleCornerRadii")} for n, _ in walk(x)} for x in (a, b)]
+    A[a["id"]], B[a["id"]] = {"name": a["name"], **look(a, a.get("opacity", 1))}, {"name": b["name"], **look(b, b.get("opacity", 1))}
+    raw[1].setdefault(a["id"], raw[1][b["id"]])
     for k in A.keys() & B.keys():
-        for f, w in (("box", "자리와 크기"), ("text", "글자"), ("color", "색"), ("alpha", "투명도"), ("font", "글꼴")):
+        was = len(out)
+        for f, w in (("box", "자리와 크기"), ("text", "글자"), ("color", "바탕" if k == a["id"] else "색"), ("alpha", "투명도"), ("font", "글꼴"), ("radius", "모서리"), ("effects", "그림자와 흐림"), ("paint", "칠")):
             if A[k].get(f) != B[k].get(f):
                 out.append(f"{w}\t{A[k]['name']}\t{A[k].get(f)} 에서 {B[k].get(f)}")
+        if len(out) == was and raw[0][k] != raw[1][k]:   # 겹친 색, 번짐의 색, 그림자의 크기처럼 한마디로 못 적는 것
+            out.append(f"칠과 효과의 자세한 값\t{A[k]['name']}\t달라졌다. 그림으로 본다")
     return sorted(out)
 
 
@@ -186,46 +199,51 @@ def state(p, latest, asked, failed):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(add_help=False)
-    p.add_argument("cmd", nargs="?")
-    p.add_argument("rest", nargs="*")
-    for k in ("--store", "--file", "--version", "--node", "--failed"):
-        p.add_argument(k)
-    p.add_argument("--width", type=float)
-    p.add_argument("--latest", action="store_true")
-    p.add_argument("--asked", action="store_true")
-    a = p.parse_args(argv)
-    r = a.rest
-    if a.cmd == "save" and len(r) == 1 and a.store and a.file and a.version:
-        d, n = save(r[0], a.store, a.file, a.version)
+    p = argparse.ArgumentParser(usage=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True, prog="design_store.py")
+    c = {n: sub.add_parser(n) for n in ("save", "find", "layers", "changes", "state")}
+    for n in c:
+        c[n].add_argument("at")
+    for k in ("--store", "--file", "--version"):
+        c["save"].add_argument(k, required=True)
+    c["find"].add_argument("words", nargs="*")
+    c["find"].add_argument("--width", type=float)
+    c["find"].add_argument("--node")
+    c["layers"].add_argument("screen")
+    c["changes"].add_argument("new")
+    c["changes"].add_argument("screen")
+    how = c["state"].add_mutually_exclusive_group()
+    how.add_argument("--latest", action="store_true")
+    how.add_argument("--asked", action="store_true")
+    how.add_argument("--failed")
+    try:
+        a = p.parse_args(argv)
+    except SystemExit as e:
+        return 3 if e.code else 0
+    if a.cmd == "save":
+        d, n = save(a.at, a.store, a.file, a.version)
         print(f"{d}\t화면 {n}개")
-        return 0
-    if a.cmd == "find" and r:
-        code, hit, note = find(load(r[0]), r[1:], a.width, a.node)
+    elif a.cmd == "find":
+        code, hit, note = find(load(a.at), a.words, a.width, a.node)
         if note:
             print(note)
         for n in hit:
             print(line(n))
         return code
-    if a.cmd == "layers" and len(r) == 2:
-        out = layers(one(load(r[0]), r[1]))
-        out["version"] = os.path.basename(os.path.normpath(r[0])) if os.path.isdir(r[0]) else None
+    elif a.cmd == "layers":
+        out = layers(one(load(a.at), a.screen))
+        out["version"] = os.path.basename(os.path.normpath(a.at)) if os.path.isdir(a.at) else None
         print(json.dumps(out, ensure_ascii=False, indent=1))
-        return 0
-    if a.cmd == "changes" and len(r) == 3:
-        c = changes(one(load(r[0]), r[2]), one(load(r[1]), r[2]))
-        print("\n".join(c) or "바뀐 것이 없다")
-        return 0
-    if a.cmd == "state" and len(r) == 1:
-        print(state(r[0], a.latest, a.asked, a.failed))
-        return 0
-    print(__doc__)
-    return 3
+    elif a.cmd == "changes":
+        print("\n".join(changes(one(load(a.at), a.screen), one(load(a.new), a.screen))) or "바뀐 것을 찾지 못했다. 그림과 겹친 색은 견주지 않는다")
+    else:
+        print(state(a.at, a.latest, a.asked, a.failed))
+    return 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except Bad as e:
+    except (Bad, OSError) as e:
         print(e, file=sys.stderr)
         sys.exit(2)
