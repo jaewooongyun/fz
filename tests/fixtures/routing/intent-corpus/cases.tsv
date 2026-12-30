@@ -129,9 +129,11 @@ PR 에 넣을 그림 준비해줘	fz-screen-compare	fz-pr	PR 은 자리일 뿐�
 디자이너한테 물어볼 글 써줘	fz-slack	-	질문 글
 답장 초안 써줘	fz-slack	-	답
 이 스레드 무슨 얘기야	fz-slack	-	파악
+메인 스레드에서 답이 안 오는데 고쳐줘	fz-fix	fz-slack,thread-to-work	코드의 스레드
 https://github.com/example/app/pull/12#discussion_r345 여기에 답장 써줘	pr-comment-review	fz-slack	PR 코멘트 링크
 PR 코멘트에 답변 써줘	pr-comment-review	fz-slack	받은 코멘트
 PR 코멘트에 답장 써줘	pr-comment-review	fz-slack	받은 코멘트
+이 스레드에서 정한 대로 계획 세워줘	fz-slack,fz-plan,thread-to-work	-	읽고 계획으로 잇는다
 시뮬에서 테스트 돌리고 결과 슬랙에 공유할 글 써줘	fz-simulator,fz-slack	fz-code	돌리고 알린다
 끝난 기능 공유할 글 작성해줘	fz-slack	fz-code,fz-weekly	글이다
 주간 업무 정리해줘	fz-weekly	-	회의 글
@@ -147,6 +149,8 @@ PR 코멘트에 답장 써줘	pr-comment-review	fz-slack	받은 코멘트
 백그라운드 스레드에서 답을 못 받아	-	fz-slack	코드의 스레드
 스레드 안전하게 정리해줘	-	fz-slack	코드의 스레드
 스레드 풀 정리해줘	-	fz-slack	코드의 스레드
+메인 스레드에서 정한 순서대로 개발해줘	fz-code	thread-to-work	코드의 스레드
+스레드 안전하게 정한 대로 개발해줘	fz-code	thread-to-work	코드의 스레드
 슬랙 연동 코드 구현해줘	fz-code	fz-slack	연동은 코드 일이다
 화면 녹화 감지 로직 만들어줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
 화면 캡처 방지 기능 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
@@ -165,6 +169,9 @@ https://github.com/example/app/pull/12 여기에 답장 써줘	-	fz-slack	PR 링
 이 코멘트에 답장 써줘	-	fz-slack	받은 코멘트
 버튼 고치고 시안성 확인해줘	-	screen-fix	보기 쉬운지의 말
 prompt 문의에 답장 써줘	fz-slack	-	prompt 는 PR 이 아니다
+멀티 스레드로 정한 대로 개발해줘	fz-code	thread-to-work	코드의 스레드
+백그라운드 스레드에서 정한 대로 개발해줘	fz-code	thread-to-work	코드의 스레드
+스레드 풀 정한 대로 개발해줘	fz-code	thread-to-work	코드의 스레드
 slack api 구현해줘	fz-code	fz-slack	연동은 코드 일이다
 slack sdk 버그 고쳐줘	fz-fix	fz-slack	연동은 코드 일이다
 슬랙 봇 만들어줘	fz-code	fz-slack	연동은 코드 일이다

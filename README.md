@@ -125,6 +125,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | **plan-to-code** | "계획하고 구현" | fz-plan → fz-code |
 | **code-to-review** | "구현하고 리뷰" | fz-code → fz-review |
 | **review-to-ship** | "리뷰하고 커밋" | fz-review → fz-commit (요청에 PR 이 있으면 → fz-pr) |
+| **screen-fix** | "고치고 전후 비교 그림 만들어줘" | fz-simulator → fz-fix → fz-simulator → fz-screen-compare |
+| **thread-to-work** | "이 스레드대로 작업하게 정리해줘" | fz-slack → fz-plan |
 | **full-cycle** | "처음부터 끝까지" | fz-plan → fz-code → fz-review → fz-commit → fz-pr |
 | **release** | "커밋하고 태그 푸시, 릴리즈 노트 발행" | fz-commit → 프로젝트의 릴리스 절차 |
 

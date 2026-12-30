@@ -270,6 +270,7 @@ Phase 1 매칭 0  →  3.1 트리거 대조
 
 2. **상황별 안내**:
    - 코드 변경 있음 → `/fz-commit` 제안
+   - 화면이 바뀐 변경 → `/fz-screen-compare` 제안(고치기 전 사진이 있으면 전후, 없으면 시안과 견준다)
    - 리뷰 완료 → `/fz-commit` → `/fz-pr` 제안
    - 탐색만 완료 → `/fz-fix` 또는 `/fz-plan` 제안
    - 풍경 탐색 완료 → `/fz-plan` 제안 (landscape-map + trade-off table 기반)
