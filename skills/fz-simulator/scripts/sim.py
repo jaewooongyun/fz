@@ -11,7 +11,7 @@
   app 켜기|끄기|뒤로|되돌리기 [번들 ID] · app 링크 <주소> · app 푸시 <파일>
   set <이름> = <값>                  다크 대비 움직임줄이기 투명도줄이기 느린움직임(켬|끔) · 글자크기 · 언어 · 위치 · 상태막대(고정|원래) · 권한 <종류> · 저장값 <키>
   press <이름> (버튼|입력칸|탭|스위치|줄|링크, 길게, 두 번, 서버)   종류는 같은 이름이 여럿일 때만 적는다. 그때 종류를 알려 준다
-  type [<칸>] = <글자> (내림, 엔터)
+  type [<칸>] = <글자> (내림, 엔터)   서버의 자료를 바꾸는 type · move · app 에도 `서버` 를 붙인다
   move 찾기 <이름> · 위로|아래로|왼쪽|오른쪽 · 뒤로 · 끌기 <이름> => <이름> · 슬라이더 <이름> = <0~100> · 벌리기|오므리기 <이름>
   turn 가로|세로|접기|펴기
   clear · go <화면> · shot <파일 이름> (영상) · rec <파일 이름> … rec 끝 · check <기대>; <기대> · log [찾을 글자]
@@ -21,6 +21,7 @@
 """
 import argparse
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -31,6 +32,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -41,9 +43,9 @@ import project_file as pf  # noqa: E402
 KINDS = {"버튼": ("Button",), "입력칸": ("TextField", "SearchField", "TextArea", "TextView", "SecureTextField", "ComboBox"), "탭": ("RadioButton", "Tab", "TabButton"),
          "스위치": ("CheckBox", "Switch", "Toggle"), "줄": ("Cell", "Row"), "링크": ("Link",), "슬라이더": ("Slider",)}
 FLAGS = ("길게", "두 번", "서버", "내림", "엔터", "영상", *KINDS)
+OPTS = {"press": {"길게", "두 번", "서버", *KINDS}, "type": {"내림", "엔터", "서버"}, "move": {"서버"}, "app": {"앱", "인자", "서버"}, "shot": {"영상"}, "ready": {"기기", "OS"}}
 DANGER = ["삭제", "탈퇴", "해지", "결제", "구매", "구독", "로그아웃", "delete", "remove account", "buy", "purchase", "subscribe", "log out", "sign out"]
 DENY = ["허용 안 함", "앱에 추적 금지 요청", "Don’t Allow", "Don't Allow", "Ask App Not to Track"]
-SPACE = ("space", "스페이스", "간격")
 HIDE = ("닫기", "완료", "취소", "Close", "Done", "Cancel")
 ON, OFF = ("1", "켬", "켜짐", "선택됨", "on", "true"), ("0", "끔", "꺼짐", "off", "false")
 
@@ -100,7 +102,9 @@ def parse_want(text):
 def lint(step):
     """돌리기 전에 알 수 있는 잘못. 없으면 빈 글."""
     c, a, o, w = step["cmd"], step["arg"], step["opt"], step["want"]
-    verb = a.split(" ")[0]
+    verb, odd = a.split(" ")[0], sorted(set(o) - OPTS.get(c, set()))
+    if odd or {"길게", "두 번"} <= set(o):
+        return f"{c} 에 쓸 수 없는 옵션: {', '.join(odd)}" if odd else "길게와 두 번은 함께 쓰지 않는다"
     if c in ("open", "clear") and a:
         return f"{c} 는 인자를 받지 않는다"
     if c == "ready" and a and not os.path.isdir(a):
@@ -121,6 +125,8 @@ def lint(step):
         return "turn 다음은 가로 · 세로 · 접기 · 펴기 가운데 하나다"
     if c in ("set", "type") and "=" not in a:
         return "`이름 = 값` 꼴이 아니다"
+    if c == "type" and not a.partition("=")[2].strip():
+        return "넣을 글자가 없다"
     if c in ("shot", "rec", "go") and not a:
         return "이름이 없다"
     if c in ("shot", "rec") and re.search(r"[/\\]|^\.", a):
@@ -137,16 +143,16 @@ class Sim:
         self.args, self.data = args, data
         self.conf = pf.pairs(data, "시뮬레이터")
         self.app = self.conf.get("앱", "")
-        self.name, self.undo, self.shut, self.rec, self.lang = name, [], [], None, None
-        self.approved = set(args.approved)
+        self.name, self.undo, self.shut, self.rec, self.lang, self.seen = name, [], [], None, None, []
+        self.approved, self.held, self.asked = set(args.approved), None, None
         self.since = datetime.datetime.now()
         d = find_device(name)
         self.udid, self.kind, self.os = (d["udid"], d["type"], d["os"]) if d else ("", "", "")
 
     # 바깥 도구 ---------------------------------------------------------------
 
-    def run(self, *cmd, timeout=30, inp=None, ok=True):
-        r = call(cmd, timeout, inp)
+    def run(self, *cmd, timeout=30, ok=True):
+        r = call(cmd, timeout)
         if ok and r.returncode:
             raise Stop(f"{cmd[0]} {cmd[1] if len(cmd) > 1 else ''} 실패: {(r.stderr or r.stdout).strip()[-160:]}")
         return r
@@ -168,6 +174,8 @@ class Sim:
 
     def read(self):
         """화면의 이름 목록. 읽지 못하면 빈 목록이 아니라 예외다 — 빈 목록에서는 '안보임' 이 저절로 맞는다."""
+        if self.held:   # 오래 도는 명령이 30분을 넘겨도 놓은 것으로 보이지 않게 한다
+            os.utime(self.held)
         for n in range(3):
             r = self.axe("describe-ui", ok=False)
             try:
@@ -212,7 +220,7 @@ class Sim:
 
     def until(self, want, seconds):
         """기대가 모두 맞을 때까지 기다린다. 맞으면 None, 끝까지 아니면 어긋난 기대와 마지막 화면."""
-        end, last = time.time() + seconds, None
+        end, last, self.seen = time.time() + seconds, None, want
         while True:
             try:
                 s = self.read()
@@ -267,8 +275,6 @@ class Sim:
             if not c:
                 return "닫았다" if self.shut[n:] else "덮은 것이 없다"
             row, name = c
-            self.shut.append(f"{self.item} {name[:40]}".strip())
-            print(f"[{self.name}] 닫은 창: {name[:40]}", flush=True)
             if row is None:
                 no = next((i for i in s.items if i["name"] in DENY), None)
                 if not no:
@@ -277,8 +283,11 @@ class Sim:
             else:
                 self.close(row, s)
             end = time.time() + max(self.args.wait, 1)
-            while time.time() < end and self.still(name, row):
+            while (left := self.still(name, row)) and time.time() < end:
                 time.sleep(0.25)
+            if not left:
+                self.shut.append(f"{self.item} {name[:40]}".strip())
+                print(f"[{self.name}] 닫은 창: {name[:40]}", flush=True)
         raise Stop("창을 여섯 번 닫아도 남아 있다")
 
     def still(self, name, row):
@@ -287,15 +296,21 @@ class Sim:
 
     def close(self, row, s):
         how, _, arg = row.get("닫는 자리", "").partition(" ")
+        arg = arg.strip()
         if how == "버튼":
-            self.touch(*center(self.pick(s, arg.strip(), None)))
+            self.allowed(arg)
+            self.touch(*center(self.pick(s, arg, None)))
         elif how == "자리":
             x, y = (float(v.strip("%")) / 100 for v in arg.split())
+            for name in s.under(x * s.w, y * s.h) + [t[2] for t in self.words() if abs(t[0] - x) * s.w <= 60 and abs(t[1] - y) * s.h <= 22]:   # 이름이 없는 그림 단추면 표에 적은 자리를 믿는다
+                self.allowed(name)
             self.touch(x * s.w, y * s.h)
         elif how == "글자":
-            t = next((t for t in self.words() if arg.strip() in t[2]), None)
+            t = min((t for t in self.words() if arg in t[2]), key=lambda t: len(t[2]), default=None)   # 똑같은 글자가 먼저다
             if not t:
                 raise Stop(f'사진에서 "{arg}" 글자를 찾지 못했다')
+            for name in [t[2]] + s.under(t[0] * s.w, t[1] * s.h):   # 찾은 글자 전체나 그것을 감싼 단추가 위험한 말일 수 있다
+                self.allowed(name)
             self.touch(t[0] * s.w, t[1] * s.h)
         else:
             raise Stop(f'팝업 표의 닫는 자리를 알 수 없다: "{row.get("닫는 자리", "")}"')
@@ -350,6 +365,10 @@ class Sim:
 
     item = ""
 
+    def fresh(self, s, w):
+        if w and all(s.holds(x) for x in w):
+            raise Stop("이미 맞음 — 하기 전부터 기대가 맞아 있어 그 덕분인지 알 수 없다")
+
     def cmd_press(self, a, o, w):
         kinds = tuple(t for k in KINDS if k in o for t in KINDS[k])
         self.allowed(a)
@@ -369,12 +388,14 @@ class Sim:
             w = [("꺼짐" if it["value"] in ON else "켜짐", a, None, ("꺼짐 " if it["value"] in ON else "켜짐 ") + a)]
         if not w:
             raise Usage("기대가 없다")
-        if all(s.holds(x) for x in w):
-            raise Stop("이미 맞음 — 누르기 전부터 기대가 맞아 있어 누른 덕분인지 알 수 없다")
+        self.fresh(s, w)
         for n in range(1 if "서버" in o else 2):
             if n:
-                it = self.pick(self.read(), a, kinds)
+                s = self.read()
+                it = self.pick(s, a, kinds)
             x, y = center(it)
+            if s.behind_keyboard(it):
+                raise Stop(f'"{a}" 이 자판에 가려 있다. 먼저 자판을 내린다')
             if "두 번" in o:
                 self.axe("tap", "-x", str(round(x)), "-y", str(round(y)), "--count", "2", "--tap-style", "physical")
             else:
@@ -388,36 +409,50 @@ class Sim:
             if not any(i["name"] == a for i in r[1].items):
                 break  # 화면은 바뀌었는데 기대와 다르다. 같은 이름을 다시 누를 자리가 없다
         self.dead()
-        raise Wrong("누른 뒤 " + ", ".join(f'"{x[3]}" 이 아니다{r[1].near(x)}' for x in r[0]))
+        raise Wrong("누른 뒤 " + ", ".join(f'"{x[3]}" 이 아니다{r[1].near(x)}' for x in r[0]) + (". 자판이 떠 있어 그 위의 막대에 가려졌을 수 있다" if r[1].keyboard() else ""))
 
     def cmd_type(self, a, o, w):
         field, _, text = (p.strip() for p in (a if not a.startswith("=") else " " + a).partition("="))
         self.cmd_clear(keep=field, photo=False)
         s = self.read()
-        f = self.pick(s, field, KINDS["입력칸"]) if field else None
+        fields = lambda x: [i for i in x.items if i["type"] in KINDS["입력칸"]]
+        # 이름이 빈 칸은 안내 글자가 값으로 온다. 화면에 보이는 그 글자로도 고른다
+        bare = [i for i in fields(s) if field and not i["name"] and i["value"] == field and s.shown(i)]
+        f = bare[0] if len(bare) == 1 and not any(i["name"] == field for i in fields(s)) else self.pick(s, field, KINDS["입력칸"]) if field else None
         if not f:
-            c = [i for i in s.items if i["type"] in KINDS["입력칸"] and s.shown(i)]
+            c = [i for i in fields(s) if s.shown(i)]
             if len(c) != 1:
                 raise Stop(f"입력칸이 {len(c)}곳이다. 칸 이름을 적는다")
             f = c[0]
         if f["secret"]:
             raise Stop("비밀번호 칸이다. 비밀번호는 사용자가 직접 넣는다")
-        before = f["value"]
+        noname = lambda x: [i["value"] for i in fields(x) if not i["name"]]
+        before, olds = f["value"], noname(s)
+        if before == text:
+            raise Stop("이미 맞음 — 넣기 전부터 그 글자가 들어 있어 넣은 덕분인지 알 수 없다")
+        if not f["name"] and olds.count(before) > 1:
+            raise Stop(f'이름 없는 칸 {olds.count(before)}곳의 값이 같아("{before[:20]}") 어느 칸에 들어갔는지 가를 수 없다')
         self.touch(*center(f))
         end = time.time() + self.args.wait
         while time.time() < end and not self.read().keyboard():
             time.sleep(0.25)
-        ko = re.search(r"[ㄱ-ㅣ가-힣]", text)
+        import keys_ko
+        ko = keys_ko.needs(text)
         if ko:
-            import keys_ko
             self.axe("type", keys_ko.keys(text), "--layout", "us")
         else:
             self.axe("type", text)
-        end, now = time.time() + self.args.wait, None
+
+        def landed():
+            """고른 칸에 들어갔나. 이름 목록은 어느 칸에 커서가 있는지 말하지 않으므로 어느 값이 바뀌었는지로 본다."""
+            now = self.read()
+            if f["name"]:
+                return any(i["name"] == f["name"] and i["value"] == text for i in fields(now))
+            news = noname(now)
+            return news.count(before) < olds.count(before) and news.count(text) > olds.count(text)   # 자판이 올라오면 칸의 자리와 차례가 바뀔 수 있다
+        end = time.time() + self.args.wait
         while time.time() < end:
-            near = [i for i in self.read().items if i["type"] in KINDS["입력칸"]]
-            now = [i["value"] for i in near]
-            if text in now:
+            if landed():
                 break
             time.sleep(0.25)
         else:
@@ -425,16 +460,14 @@ class Sim:
         if "엔터" in o:
             self.axe("key", "40")
         if "내림" in o:
-            s = self.read()
-            b = next((i for n in HIDE for i in s.items if i["name"] == n and s.shown(i)), None)
-            if s.keyboard() and not b:
-                raise Stop("자판을 내릴 버튼을 찾지 못했다")
-            if b:
-                self.touch(*center(b))
-            end = time.time() + self.args.wait
-            while self.read().keyboard():
+            end, b = time.time() + self.args.wait, None
+            while top := (s := self.read()).keyboard():
+                if not b:   # 자판 바로 위의 버튼만 누른다. 화면 위쪽에 있는 같은 이름은 화면을 닫는다
+                    b = next((i for n in HIDE for i in s.items if i["name"] == n and top - 120 <= center(i)[1] < top), None)
+                    if b:
+                        self.touch(*center(b))
                 if time.time() > end:
-                    raise Stop("자판이 내려가지 않았다")
+                    raise Stop("자판이 내려가지 않았다" if b else "자판 바로 위에 자판을 내릴 버튼이 없다. 엔터로 내려가는 칸이면 `엔터` 를 붙인다")
                 time.sleep(0.25)
         if w:
             self.expect(w, "글자를 넣은")
@@ -462,7 +495,10 @@ class Sim:
                     if self.read().key() == s.key():
                         break
             raise Stop(f'위아래 끝까지 봐도 "{arg}" 이 없다')
-        if verb in ("위로", "아래로", "왼쪽", "오른쪽"):
+        slid = verb in ("위로", "아래로", "왼쪽", "오른쪽")
+        if not slid:
+            self.fresh(s, w)
+        if slid:
             self.swipe(s, verb)
         elif verb == "뒤로":
             self.axe("gesture", "swipe-from-left-edge")
@@ -482,15 +518,14 @@ class Sim:
         else:
             x, y = center(self.pick(s, arg, None)) if arg else (s.w / 2, s.h / 2)
             self.axe("gesture", "pinch", "-x", str(round(x)), "-y", str(round(y)), "--scale", "2" if verb == "벌리기" else "0.5")
-        if w:
-            self.expect(w, verb)
-            return ", ".join(x[3] for x in w)
         end = time.time() + self.args.wait
-        while self.read().key() == s.key():
+        while (slid or not w) and self.read().key() == s.key():   # 밀기 전부터 맞던 기대도 있다. 화면이 움직인 것을 먼저 본다
             if time.time() > end:
                 raise Stop("화면이 움직이지 않았다")
             time.sleep(0.25)
-        return "화면이 움직였다"
+        if w:
+            self.expect(w, verb)
+        return ", ".join(x[3] for x in w) or "화면이 움직였다"
 
     # 앱과 기기 -----------------------------------------------------------------
 
@@ -553,12 +588,10 @@ class Sim:
             if w:
                 self.expect(w, "되돌린")
             return "되돌렸다"
-        if verb == "링크":
-            self.ctl("openurl", arg)
-        else:
-            if not os.path.isfile(arg):
-                raise Usage(f"푸시 파일이 없다: {arg}")
-            self.ctl("push", app, arg)
+        if verb == "푸시" and not os.path.isfile(arg):
+            raise Usage(f"푸시 파일이 없다: {arg}")
+        self.fresh(self.read(), w)
+        self.ctl(*(("openurl", arg) if verb == "링크" else ("push", app, arg)))
         self.expect(w, verb, self.args.wait * 2)
         return ", ".join(x[3] for x in w)
 
@@ -606,12 +639,16 @@ class Sim:
         # ponytail: 시간으로만 놓는다. 세션이 끝난 것을 알 수 있게 되면 그때 바꾼다
         d = os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "sim")
         os.makedirs(d, exist_ok=True)
-        p, me = os.path.join(d, self.udid), os.environ.get("CLAUDE_CODE_SESSION_ID") or os.path.realpath(self.args.out)
-        if os.path.isfile(p) and time.time() - os.path.getmtime(p) < 1800:
-            if open(p, encoding="utf-8").read() != me:
+        p, self.held = os.path.join(d, self.udid), None
+        me = os.environ.get("CLAUDE_CODE_SESSION_ID") or f"{os.getsid(0)} {os.path.realpath(self.args.out)}"   # 세션 번호가 없으면 같은 창에서 같은 폴더로 부른 것을 한 작업으로 본다
+        with open(p, "a+", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)   # 둘이 함께 들어오면 둘 다 빈 표시를 본다. 보기와 쓰기를 한 묶음으로 한다
+            f.seek(0)
+            if f.read() not in ("", me) and time.time() - os.path.getmtime(p) < 1800:
                 raise Stop(f'"{self.name}" 은 다른 작업이 쓰고 있다(30분 안에 조작함). 다른 시뮬을 쓰거나 기다린다')
-        with open(p, "w", encoding="utf-8") as f:
+            f.truncate(0)
             f.write(me)
+        self.held = p   # 얻은 뒤에만 시각을 새로 한다. 거절당한 쪽이 남의 표시를 늘리지 않는다
 
     def cmd_open(self, a, o, w):
         dev = self.run("xcode-select", "-p").stdout.strip()
@@ -666,6 +703,15 @@ class Sim:
         """접는 기기에서 바깥 화면이 켜져 있으면 True, 안쪽이면 False, 접지 않는 기기면 None."""
         return self.screen()["role"] == "outer" if self.folding() else None
 
+    def change(self, name, val, read, write, back=None):
+        """지금 값을 읽고, 바꾸고, 되돌릴 길을 적고, 다시 읽어 확인한다."""
+        was = read()
+        write(val)
+        self.undo.append((name, back or (lambda: write(was))))
+        if read() != val:
+            raise Wrong(f"{name} 을 다시 읽으니 바뀌지 않았다")
+        return f"{name} {was} 에서 {val}"
+
     def cmd_set(self, a, o, w):
         name, _, val = (x.strip() for x in a.partition("="))
         on = val in ("켬", "on")
@@ -673,62 +719,71 @@ class Sim:
         axe_opt = {"움직임줄이기": "reduce-motion", "투명도줄이기": "reduce-transparency"}
         if name in ui:
             k, v = ui[name]
-            was = self.ctl("ui", k).stdout.strip()
-            self.ctl("ui", k, v)
-            self.undo.append((name, lambda: self.ctl("ui", k, was)))
-            now = self.ctl("ui", k).stdout.strip()
-            if now != v:
-                raise Wrong(f"{name} 이 {now} 이다")
-            return f"{name} {was} 에서 {now}"
+            return self.change(name, v, lambda: self.ctl("ui", k).stdout.strip(), lambda x: self.ctl("ui", k, x))
         if name in axe_opt:
             k = axe_opt[name]
-            self.axe("settings", "set", f"--{k}", "on" if on else "off")
-            self.undo.append((name, lambda: self.axe("settings", "set", f"--{k}", "off" if on else "on")))
-            show = self.axe("settings", "show").stdout
-            m = re.search(k.replace("-", "[- ]?") + r"\W+(on|off)", show, re.I)
-            if not m or m[1].lower() != ("on" if on else "off"):
-                raise Wrong(f"{name} 을 다시 읽으니 바뀌지 않았다")
-            return f"{name} {val}"
+
+            def now():
+                m = re.search(k.replace("-", "[- ]?") + r"\W+(on|off)", self.axe("settings", "show").stdout, re.I)
+                if not m:
+                    raise Stop(f"{name} 의 지금 값을 읽지 못했다")
+                return m[1].lower()
+            return self.change(name, "on" if on else "off", now, lambda x: self.axe("settings", "set", f"--{k}", x))
         if name == "느린움직임":
             key = "com.apple.UIKit.SimulatorSlowMotionAnimationState"
-            for v in ("1" if on else "0",):
-                self.ctl("spawn", "notifyutil", "-s", key, v)
-                self.ctl("spawn", "notifyutil", "-p", key)
-            self.undo.append((name, lambda: (self.ctl("spawn", "notifyutil", "-s", key, "0"), self.ctl("spawn", "notifyutil", "-p", key))))
-            if self.ctl("spawn", "notifyutil", "-g", key).stdout.split()[-1:] != ["1" if on else "0"]:
-                raise Wrong("느린움직임을 다시 읽으니 바뀌지 않았다")
-            return f"느린움직임 {val}. 녹화한 시간은 실제보다 길다"
+            return self.change(name, "1" if on else "0", lambda: "".join(self.ctl("spawn", "notifyutil", "-g", key).stdout.split()[-1:]) or "0",
+                               lambda x: (self.ctl("spawn", "notifyutil", "-s", key, x), self.ctl("spawn", "notifyutil", "-p", key))) + ". 녹화한 시간은 실제보다 길다"
         if name == "언어":
             was, self.lang = self.lang, val
             self.undo.append((name, lambda: setattr(self, "lang", was)))
             return f"다음에 앱을 켤 때부터 {val}"
         if name == "위치":
             self.ctl("location", *(("clear",) if val == "끔" else ("set", val)))
-            self.undo.append((name, lambda: self.ctl("location", "clear")))
+            self.undo.append((name, lambda: self.ctl("location", "clear") and "위치(지정한 것은 지웠고, 그 전에 지정돼 있던 값은 알 수 없다)"))
             return "위치를 보냈다(다시 읽는 길이 없어 앱에서 봐야 한다)"
         if name == "상태막대":
+            bar = lambda: ", ".join(x.strip() for x in self.ctl("status_bar", "list").stdout.split("\n") if x.strip() and not x.startswith(("Current", "=")))
+            was = bar()
             if val == "원래":
                 self.ctl("status_bar", "clear")
-                return "상태막대를 되돌렸다"
+                return f"상태막대의 고정을 지웠다(고정돼 있던 값: {was or '없음'})"
+            if "Time: 9:41" in was.split(", "):
+                return "상태막대가 이미 9:41 로 고정돼 있어 그대로 두었다"
+            if was:
+                raise Stop(f"상태막대가 다른 값으로 고정돼 있다({was}). 그 값으로 되돌릴 수 없어 바꾸지 않았다. 지워도 되면 먼저 `set 상태막대 = 원래` 를 한다")
             self.ctl("status_bar", "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100")
             self.undo.append((name, lambda: self.ctl("status_bar", "clear")))
-            if "9:41" not in self.ctl("status_bar", "list").stdout:
+            if "Time: 9:41" not in bar().split(", "):
                 raise Wrong("상태막대가 바뀌지 않았다")
             return "상태막대 9:41 고정"
+        if name.startswith(("권한 ", "저장값 ")) and not self.app:
+            raise Usage("앱 이름을 모른다. 프로젝트 파일에 적거나 먼저 `app 켜기 <번들 ID>` 를 한다")
         if name.startswith("권한 "):
             verb = {"허용": "grant", "거절": "revoke", "처음으로": "reset"}.get(val)
             if not verb:
                 raise Usage("권한 값은 허용 · 거절 · 처음으로 가운데 하나다")
+            live = self.alive(self.app)
             self.ctl("privacy", verb, name[3:].strip(), self.app)
-            return "권한을 보냈다(다시 읽는 길이 없어 앱에서 봐야 한다)"
+            self.undo.append((name, None))   # 지금 값을 읽는 길이 없어 되돌리지 못한다. 못 되돌렸다고 알린다
+            off = live and not self.alive(self.app)   # iOS 는 권한이 바뀐 앱을 끈다. 그대로 두면 다음 명령이 홈 화면을 본다
+            if off:
+                self.launch(self.app)
+            return f"권한을 보냈{'고 앱을 다시 켰' if off else ''}다(다시 읽는 길이 없어 앱에서 봐야 한다)"
         if name.startswith("저장값 "):
             key = name[4:].strip()
-            r = self.ctl("spawn", "defaults", "read", self.app, key, ok=False)
-            was = r.stdout.strip() if r.returncode == 0 else None
-            self.ctl("spawn", "defaults", "write", self.app, key, val)
-            self.undo.append((name, lambda: self.ctl("spawn", "defaults", *(("delete", self.app, key) if was is None else ("write", self.app, key, was)))))
-            if self.ctl("spawn", "defaults", "read", self.app, key, ok=False).stdout.strip() != val:
-                raise Wrong(f"{name} 이 바뀌지 않았다")
+
+            def now():
+                r = self.ctl("spawn", "defaults", "read", self.app, key, ok=False)
+                return r.stdout.strip() if r.returncode == 0 else None
+            was, kind = now(), "-string"
+            if was is not None:
+                t = self.ctl("spawn", "defaults", "read-type", self.app, key).stdout.split()[-1:]
+                kind = {"boolean": "-bool", "integer": "-int", "float": "-float", "string": "-string"}.get("".join(t))
+                if not kind:
+                    raise Stop(f"{name} 은 글자나 숫자가 아니라 원래대로 되돌릴 수 없어 바꾸지 않았다")
+                was = {"1": "true", "0": "false"}.get(was, was) if kind == "-bool" else was   # 읽으면 1 인데 쓸 때는 1 을 받지 않는다
+            back = ("delete", self.app, key) if was is None else ("write", self.app, key, kind, was)
+            self.change(name, val, now, lambda x: self.ctl("spawn", "defaults", "write", self.app, key, x), lambda: self.ctl("spawn", "defaults", *back))
             return f"{name} = {val}. 켜져 있는 앱은 옛 값을 쥐고 있을 수 있으니 앱을 다시 켠다"
         raise Usage(f"모르는 설정: {name}")
 
@@ -738,7 +793,9 @@ class Sim:
         while self.undo:
             name, fn = self.undo.pop()
             try:
-                fn()
+                said = fn() if fn else name   # 글로 답하면 다 되돌리지는 못한 것이다
+                if isinstance(said, str):
+                    left.append(said)
             except (Stop, OSError):
                 left.append(name)
         return left
@@ -758,11 +815,11 @@ class Sim:
             raise Stop(f'"{a}" 의 도착 글자가 프로젝트 파일에 없어 도착했는지 알 수 없다')
         return f'"{a}" 에 있다'
 
-    def pixels(self, d, n):
-        """압축하지 않은 화면 한 장. 줄마다의 화소와 폭을 준다."""
-        p = os.path.join(d, f"{n}.bmp")
-        self.ctl("io", "screenshot", "--type=bmp", *self.port(), p)
-        b = open(p, "rb").read()
+    def pixels(self, pic):
+        """화면을 찍어 pic 에 두고, 그 사진의 줄마다의 화소와 폭을 준다. 견준 사진과 남기는 사진이 같은 한 장이어야 한다."""
+        self.ctl("io", "screenshot", *self.port(), pic)
+        self.run("sips", "-s", "format", "bmp", pic, "--out", pic + ".bmp")
+        b = open(pic + ".bmp", "rb").read()
         off, (w, h), bpp = struct.unpack("<I", b[10:14])[0], struct.unpack("<ii", b[18:26]), struct.unpack("<H", b[28:30])[0]
         row = (w * bpp // 8 + 3) // 4 * 4
         lines = [b[off + y * row:off + (y + 1) * row] for y in range(abs(h))]
@@ -788,20 +845,26 @@ class Sim:
         base = os.path.join(self.args.out, a + self.args.tag(self))
         os.makedirs(self.args.out, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="sim-shot.") as d:
-            s, last = self.read(), None
+            last, pic = None, os.path.join(d, "shot.png")
             while True:
-                rows, px = self.pixels(d, 0)
-                same = last is not None and still_frame(last, rows, px)
+                rows, px = self.pixels(pic)
                 now = self.read()
-                if ("영상" in o and last is not None and not same) or (same and now.key() == s.key()):
-                    break
-                if last is not None and time.time() > end:   # 느린 컴퓨터에서도 두 장은 견준 뒤에 포기한다
+                same = last and still_frame(last[0], rows, px)
+                if last and (not same if "영상" in o else same and now.key() == last[1].key()):
+                    if not self.cover(now):
+                        gone = [] if "영상" in o else [x[3] for x in w if not now.holds(x)]
+                        if gone:
+                            raise Wrong("찍는 사이에 기대가 사라졌다: " + ", ".join(gone))
+                        break
+                    self.cmd_clear()   # 앞에서 닫은 뒤에 새로 뜬 창이다
+                    now = self.read()
+                if last and time.time() > end:   # 느린 컴퓨터에서도 두 장은 견준 뒤에 포기한다
                     raise Stop("화면이 멈추지 않아 찍지 못했다" if "영상" not in o else "재생 화면이 움직이지 않는다")
-                last, s = rows, now
-        self.ctl("io", "screenshot", *self.port(), base + ".png")
+                last = (rows, now)
+            shutil.copyfile(pic, base + ".png")
         size = struct.unpack(">II", open(base + ".png", "rb").read(24)[16:24])
         with open(base + ".json", "w", encoding="utf-8") as f:
-            json.dump({"screen": {"w": now.w, "h": now.h, "scale": round(size[0] / now.w, 2)}, "conditions": self.state(now),
+            json.dump({"screen": {"w": now.w, "h": now.h, "scale": round(size[0] / now.w, 2)}, "conditions": self.state(now), "asked": self.asked,
                        "items": [{k: i[k] for k in ("name", "type", "value", "box")} for i in now.items[1:] if i["name"] or i["value"]]}, f, ensure_ascii=False, indent=1)
         return f"{os.path.basename(base)}.png 와 이름 목록 ({self.facts(now)})"
 
@@ -809,7 +872,13 @@ class Sim:
         fold = self.folded()
         return {"기기": self.kind, "OS": self.os, "빌드": (self.installed(self.app)[:8] if self.app else "") or "모름", "화면": f"{s.w:g}x{s.h:g}",
                 "방향": "가로" if s.w > s.h else "세로", "접힘": {True: "접힘", False: "펼침", None: "해당 없음"}[fold],
-                "밝기 모드": self.ctl("ui", "appearance", ok=False).stdout.strip() or "모름", "시각": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
+                "밝기 모드": self.ctl("ui", "appearance", ok=False).stdout.strip() or "모름", "언어": self.tongue(s), "시각": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
+
+    def tongue(self, s):
+        """앱을 켠 언어. 앱을 언어를 정해 켰으면 그 말이 프로세스의 인자에 있고, 아니면 기기의 첫 언어다."""
+        m = re.search(r"-AppleLanguages \(([^)]+)\)", call(["ps", "-p", s.pid, "-o", "args="]).stdout) or re.search(
+            r'"?([A-Za-z][\w-]+)', self.ctl("spawn", "defaults", "read", "-g", "AppleLanguages", ok=False).stdout)
+        return m[1].strip() if m else "모름"
 
     def facts(self, s):
         return ", ".join(f"{k} {v}" for k, v in self.state(s).items() if v != "해당 없음")
@@ -895,7 +964,11 @@ class Sim:
             raise Stop(f'"{self.name}" 이라는 시뮬이 없다')
         if st["cmd"] != "ready" and self.udid:
             self.own()
-        return getattr(self, "cmd_" + st["cmd"])(st["arg"], st["opt"], st["want"])
+        self.seen = []
+        said = getattr(self, "cmd_" + st["cmd"])(st["arg"], st["opt"], st["want"])
+        if any(x not in self.seen for x in st["want"]):   # 명령이 스스로 보지 않은 기대. 적힌 기대를 안 보고 넘어가지 않는다
+            self.expect(st["want"], st["cmd"])
+        return said
 
     def evidence(self, name):
         """실패한 때의 사진과 보이던 이름. 그것마저 못 얻으면 그렇다고 적는다."""
@@ -927,7 +1000,23 @@ class Screen:
         return next((i for i in self.items if i["type"] in ("Sheet", "Alert") and i["name"] and self.shown(i)), None)
 
     def keyboard(self):
-        return any(i["name"].lower() in SPACE and i["type"] in ("Button", "Key") for i in self.items)
+        """자판의 위 끝. 없으면 None. 스페이스는 이름이 빈칸이고 숫자 자판에는 없어서, 지우기 글쇠와 그 둘레의 한 글자 글쇠 여덟으로 알아본다."""
+        keys = [i for i in self.items if i["type"] in ("Button", "Key")]
+        for d in (i["box"][1] for i in keys if i["name"].lower() in ("삭제", "delete")):
+            one = [i["box"][1] for i in keys if len(i["name"]) == 1 and -300 <= i["box"][1] - d <= 100]
+            if len(one) >= 8:
+                return min(one)
+        return None
+
+    def behind_keyboard(self, it):
+        """자판에 가린 것도 이름 목록에는 나온다. 누르면 그 자리의 글쇠가 눌린다. 목록에서 자판은 앱의 항목보다 뒤에 온다."""
+        top = self.keyboard()
+        return bool(top) and center(it)[1] >= top and it is next(i for i in self.items if i is it or (len(i["name"]) == 1 and i["box"][1] == top))
+
+    def under(self, x, y):
+        """그 자리를 누르면 눌리는 것의 이름. 가장 작은 것, 그리고 그것을 감싼 누를 수 있는 것."""
+        on = sorted((i for i in self.items[1:] if i["name"] and inside((x, y, 0, 0), i["box"])), key=lambda i: i["box"][2] * i["box"][3])
+        return [i["name"] for n, i in enumerate(on) if not n or any(i["type"] in t for t in KINDS.values())]
 
     def key(self):
         return [(i["name"], i["value"], i["box"]) for i in self.items if i["type"] != "GenericElement"]
@@ -1029,23 +1118,26 @@ def plist(app):
 
 
 def build_of(app):
-    """(앱 이름, 실행 파일의 해시). 같은 빌드인지는 실행 파일이 글자까지 같은가로 본다."""
+    """(앱 이름, 꾸러미 전체의 해시). 그림이나 글만 고친 빌드도 다른 빌드다."""
     p = plist(app)
     h = hashlib.sha256()
-    folder = [os.path.join(app, p.get("CFBundleExecutable", ""))] + sorted(os.path.join(app, f) for f in os.listdir(app) if f.endswith(".dylib"))
-    for f in folder:
-        try:
+
+    def lost(e):
+        raise e
+    try:
+        for f in sorted(os.path.join(d, n) for d, _, ns in os.walk(app, onerror=lost, followlinks=True) for n in ns):
+            h.update(os.path.relpath(f, app).encode() + b"\0")
             with open(f, "rb") as fh:
                 for part in iter(lambda: fh.read(1 << 20), b""):
                     h.update(part)
-        except OSError:
-            raise Stop("앱의 실행 파일을 읽지 못했다")
+    except OSError:
+        raise Stop("앱 꾸러미를 읽지 못했다")
     return p.get("CFBundleIdentifier", ""), h.hexdigest()
 
 
-def call(cmd, timeout=30, inp=None):
+def call(cmd, timeout=30):
     try:
-        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout, input=inp)
+        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise Stop(f"{os.path.basename(cmd[0])} 가 {timeout}초 안에 답하지 않았다")
     except OSError as e:
@@ -1067,10 +1159,11 @@ def ocr_path():
     out = os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "sim", "ocr-" + hashlib.sha256(open(src, "rb").read()).hexdigest()[:12])
     if not os.path.isfile(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        r = call(("xcrun", "--sdk", "macosx", "swiftc", "-O", src, "-o", out + f".{os.getpid()}"), 180)
+        tmp = f"{out}.{os.getpid()}-{threading.get_ident()}"   # 시뮬 둘을 함께 돌리면 두 스레드가 같은 때에 만든다
+        r = call(("xcrun", "--sdk", "macosx", "swiftc", "-O", src, "-o", tmp), 180)
         if r.returncode:
             raise Stop("글자 읽기 도구를 만들지 못해 사진으로만 보이는 창은 볼 수 없다")
-        os.replace(out + f".{os.getpid()}", out)
+        os.replace(tmp, out)
     return out
 
 
@@ -1129,6 +1222,8 @@ def play(sims, steps):
         if s.rec:
             s.stop_rec()
             print(f"[{s.name}] 녹화를 닫지 않아 멈췄다")
+        if s.undo:
+            print(f"[{s.name}] 바꾼 설정이 그대로 있다: {', '.join(dict.fromkeys(n for n, _ in s.undo))}. 다 봤으면 원래 값으로 set 한다")
     return worst(code.values())
 
 
@@ -1142,7 +1237,10 @@ def main(argv):
     p.add_argument("--wait", type=float, default=5)
     p.add_argument("-h", "--help", action="store_true")
     p.add_argument("steps", nargs="*")
-    a = p.parse_args(argv)
+    try:
+        a = p.parse_args(argv)
+    except SystemExit:
+        return 3
     if a.help or not a.steps:
         print(__doc__)
         return 0 if a.help else 3

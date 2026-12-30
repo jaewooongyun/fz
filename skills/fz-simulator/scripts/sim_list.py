@@ -7,6 +7,7 @@
 결과는 `<out>/<목록 이름>-result.md` 에 쓴다. 판정은 합격 · 기대와 다름 · 끝까지 못 감 셋이고, 돌리지 않은 것은 안 돌림으로 따로 센다.
 """
 import datetime
+import json
 import os
 import re
 
@@ -39,6 +40,8 @@ def parse_tests(text):
         if h:
             if any(i["id"] == h[1] for i in items):
                 bad.append(f"{h[1]}: 같은 번호가 둘이다")
+            if re.search(r"[/\\]|^\.", h[1]):
+                bad.append(f"{h[1]}: 번호가 실패한 때의 사진 이름이 된다. 폴더를 적지 않는다")
             items.append({"id": h[1], "title": h[2].strip(), "login": False, "before": [], "steps": [], "after": [], "human": [], "skip": []})
             continue
         m = re.match(r"-\s+(.*)", line)
@@ -47,7 +50,7 @@ def parse_tests(text):
         it, body = items[-1], m[1].strip()
         k = re.match(r"(준비|끝나면|사람이 볼 것|빼는 기기):\s*(.*)", body)
         if not k:
-            it["steps"] += commands(body.replace(";", ";") if "→" in body else body, it["id"], bad)
+            it["steps"] += commands(body, it["id"], bad)
         elif k[1] == "준비":
             parts = [p.strip() for p in k[2].split(";") if p.strip()]
             it["login"] = "로그인" in parts
@@ -136,7 +139,7 @@ def run_item(sim, it):
     (kind, why, pic, seen), left = once(sim, it)
     if kind != PASS and not any("서버" in s["opt"] for s in it["before"] + it["steps"] + it["after"]):
         (k2, w2, p2, s2), l2 = once(sim, it)
-        left = l2 or left
+        left = list(dict.fromkeys(left + l2))
         if k2 == kind:
             why += ". 두 번 모두 같음"
         else:
@@ -183,57 +186,98 @@ def tests(a, sims, text, name):
     return save(a, name, out), S.worst(code)
 
 
+def asked(r):
+    return {"화면": r["화면"].strip(), "상태": r["상태"].strip()}
+
+
+def kept(a, r, build, width):
+    """이미 있는 사진의 조건. 사진이 없으면 빈 글이고, 부탁한 조건으로 찍은 것이라고 말할 수 없으면 쓰지 않는다."""
+    p = os.path.join(a.out, r["파일"])
+    if not os.path.exists(p + ".png"):
+        return ""
+    move = "그 사진을 다른 폴더로 옮기거나 파일 이름을 바꾼다"
+    try:
+        with open(p + ".json", encoding="utf-8") as f:
+            d = json.load(f)
+        c, w = d["conditions"], d["screen"]["w"]
+        if not (isinstance(c, dict) and type(w) in (int, float) and 0 < w < 10000):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        raise S.Stop(f"같은 이름의 사진이 있는데 조건을 적은 파일이 없거나 읽을 수 없다. {move}")
+    if (build and c.get("빌드") != build[:8]) or (width and abs(w - width) > 1):
+        raise S.Stop(f"같은 이름의 사진이 있는데 다른 조건의 것이다(빌드 {c.get('빌드')}, 폭 {w:g}). {move}")
+    if d.get("asked") != asked(r):
+        raise S.Stop(f"같은 이름의 사진이 있는데 다른 화면이나 상태로 찍은 것이거나, 무엇을 찍었는지 적혀 있지 않다. {move}")
+    return ", ".join(f"{k} {v}" for k, v in c.items() if v != "해당 없음")
+
+
+def choose(sims, app, build, width):
+    """빌드가 맞는 시뮬 가운데 폭도 맞는 것. 가는 길에 화면을 돌릴 수 있으므로 여기서는 긴 쪽도 본다."""
+    ok = [s for s in sims if not build or s.installed(app) == build]
+    if not ok:
+        raise S.Stop("그 빌드가 없음(깔린 앱이 다르다)")
+    if width and len(ok) > 1:
+        long = []
+        for s in ok:
+            try:
+                x = s.read()
+            except S.Stop:   # 하나를 못 읽어도 다른 시뮬로 찍을 수 있다
+                continue
+            if abs(x.w - width) <= 1:   # 지금 폭이 맞는 것이 먼저다
+                return s
+            long += [s] if abs(x.h - width) <= 1 else []
+        return (long + ok)[0]
+    return ok[0]
+
+
 def shots(a, sims, rows, name):
     builds = dict(b.partition("=")[::2] for b in a.build)
     a.tag = lambda s: ""
     out, code = [f"# {name} 결과", "", "| " + " | ".join(SHOT + ["결과", "실제 조건"]) + " |", "|" + "---|" * (len(SHOT) + 2)], []
     for r in rows:
-        cond = "모름"
+        sim, res, cond, app, build, bad = None, "", "모름", "", "", []
         try:
-            sim, cond = None, "모름"
-            want = r["빌드"].strip()
-            if os.path.exists(os.path.join(a.out, r["파일"] + ".png")):
-                res = "이미 있음(다시 찍지 않음)"
-                code.append(0)
-                out.append("| " + " | ".join(cell(r[k]) for k in SHOT) + f" | {res} | {cond} |")
-                continue
+            pic = S.parse("shot " + r["파일"])
+            if S.lint(pic):
+                raise S.Usage(S.lint(pic))
+            want, width, route = r["빌드"].strip(), re.search(r"(\d{3,4})\s*pt", r["기기"]), r["들어가는 길"].strip()
+            width = width and float(width[1])
             if want and want != "-":
                 if want not in builds:
                     raise S.Stop("그 빌드가 없음(--build 로 받지 못함)")
-                app, h = S.build_of(builds[want])
-                sim = next((s for s in sims if s.installed(app) == h), None)
-                if not sim:
-                    raise S.Stop("그 빌드가 없음(깔린 앱이 다르다)")
-                sim.app = app
-            sim = sim or sims[0]
-            width = re.search(r"(\d{3,4})\s*pt", r["기기"])
-            route = r["들어가는 길"].strip()
-            bad = []
+                app, build = S.build_of(builds[want])
+            cond = kept(a, r, build, width) or cond
+            if cond != "모름":
+                code.append(0)
+                out.append("| " + " | ".join(cell(r[k]) for k in SHOT) + f" | 이미 있음(다시 찍지 않음) | {cell(cond)} |")
+                continue
+            sim = choose(sims, app, build, width)
+            sim.app = app or sim.app
             steps = [] if route in ("", "-", "앱 실행") else commands(route, r["파일"], bad)
-            state = commands("check " + r["상태"], r["파일"], []) if re.match(r"(보임|안보임|켜짐|꺼짐|값) ", r["상태"]) else []
+            state = commands("check " + r["상태"], r["파일"], bad) if re.match(r"(보임|안보임|켜짐|꺼짐|값) ", r["상태"]) else []
             if bad:
                 raise S.Stop(bad[0])
+            if route in ("", "-"):
+                steps = [S.parse("go " + r["화면"])]   # 프로젝트 파일에도 없으면 go 가 멈춘다
             sim.own()
             if sim.app:
                 sim.step(S.parse(f"app 켜기 {sim.app}"))
-            if not steps and not route.startswith("앱") and any(x.get("화면") == r["화면"] for x in sim.data.get("화면까지 가는 길", [])):
-                steps = [S.parse("go " + r["화면"])]
             for st in steps:
                 sim.step(st)
             s = sim.read()
-            if width and abs(s.w - float(width[1])) > 1 and abs(s.h - float(width[1])) > 1:
+            if width and abs(s.w - width) > 1:
                 raise S.Stop(f"화면 폭이 {s.w:g}pt 다")
-            st = S.parse("shot " + r["파일"])
-            st["want"] = [w for c in state for w in S.parse_want(c["arg"])]
-            sim.step(st)
+            pic["want"] = [w for c in state for w in S.parse_want(c["arg"])]
+            sim.asked = asked(r)
+            sim.step(pic)
             res, cond = "찍음", sim.facts(sim.read()) + ("" if state or r["상태"].strip() in ("", "-") else ", 상태는 기계로 확인하지 않음")
             code.append(0)
         except (S.Wrong, S.Stop, S.Usage) as e:
             res = f"못 찍음: {e}"
             code.append(1 if isinstance(e, S.Wrong) else 2)
         finally:
-            if sim:
-                sim.restore()
+            left = sim.restore() if sim else []
+            res += f". 되돌리지 못함: {', '.join(left)}" if left else ""
         print(f"{r['파일']}: {res}", flush=True)
         out.append("| " + " | ".join(cell(r[k]) for k in SHOT) + f" | {cell(res)} | {cell(cond)} |")
     return save(a, name, out + [""]), S.worst(code)
@@ -254,16 +298,16 @@ def run(a, data, names):
             text = f.read()
     except OSError as e:
         raise S.Usage(f"목록을 열지 못했다({type(e).__name__}): {path}")
-    table = [S.pf.cells(x) for x in text.split("\n") if x.startswith("|")]
+    table = next((t for t in S.pf.md_tables(list(enumerate(text.split("\n"), 1))) if t[0][:len(SHOT)] == SHOT), None)
     S.axe_path()
     sims = [S.Sim(n, a, data) for n in names]
     lost = [s.name for s in sims if not s.udid]
     if lost:
         raise S.Stop(f"시뮬이 없다: {', '.join(lost)}. 먼저 ready 로 준비한다")
     name = os.path.splitext(os.path.basename(path))[0]
-    if table and table[0][:len(SHOT)] == SHOT:
-        rows = [dict(zip(SHOT, r)) for r in table[2:] if len(r) >= len(SHOT)]
-        if not rows or len(rows) != len(table) - 2:
+    if table:
+        rows = [dict(zip(SHOT, c)) for _, c in table[1]]
+        if not rows or any(len(c) != len(table[0]) for _, c in table[1]):
             raise S.Usage("찍을 목록의 칸 수가 머리와 다르다")
         p, code = shots(a, sims, rows, name)
     else:

@@ -57,11 +57,11 @@ metadata:
 
 ### 절차
 
-1. `modules/context-artifacts.md` § Work Dir Resolution 대로 작업 폴더를 정하고(산출물 폴더를 받았으면 그것을 쓴다), 산출물 폴더에 `python3 "${FZ_PLUGIN_ROOT}/scripts/project_file.py" can-save <폴더>` 를 부른다
-2. 프로젝트 `CLAUDE.md` 의 `프로젝트 파일:` 줄에서 자리를 읽는다. 없으면 `--project` 를 빼고 진행한다
+1. 프로젝트 `CLAUDE.md` 의 `프로젝트 파일:` 줄에서 자리를 읽는다. 없으면 `--project` 를 빼고 진행한다
+2. `modules/context-artifacts.md` § Work Dir Resolution 대로 작업 폴더를 정하고(산출물 폴더를 받았으면 그것을 쓴다), 산출물 폴더에 `python3 "${FZ_PLUGIN_ROOT}/scripts/project_file.py" can-save <폴더> [--project <프로젝트 파일>]` 을 부른다
 3. 문법을 한 번 읽는다: `python3 "${FZ_PLUGIN_ROOT}/skills/fz-simulator/scripts/sim.py" --help`
 4. 시뮬을 고른다. 작업마다 전용 시뮬 하나를 쓰고, 이름에 작업을 적는다. 다른 작업이 쓰는 시뮬이면 스크립트가 멈춘다
-5. `ready <앱 파일>` 로 켜고 깐다. 이미 깔려 있는 앱이면 `ready` 만 부르고 `app 켜기 <번들 ID>` 로 연다. 깔린 앱이 요청한 빌드인지, 첫 화면의 글자가 보이는지까지 본다. 사진에 적히는 `빌드` 는 깔린 실행 파일의 지문이고, 견줄 앱 파일이 없으면 적어만 둔다. 고칠 앱인데 앱 파일이 없으면 빌드 도구로 넘기고 이 스킬은 빌드하지 않는다
+5. `ready <앱 파일>` 로 켜고 깐다. 이미 깔려 있는 앱이면 `ready` 만 부르고 `app 켜기 <번들 ID>` 로 연다. 깔린 앱이 요청한 빌드인지, 첫 화면의 글자가 보이는지까지 본다. 사진에 적히는 `빌드` 는 깔린 앱 꾸러미의 지문이고, 견줄 앱 파일이 없으면 적어만 둔다. 고칠 앱인데 앱 파일이 없으면 빌드 도구로 넘기고 이 스킬은 빌드하지 않는다
 
 ### Gate 1: 준비됨
 
@@ -142,7 +142,7 @@ python3 "${FZ_PLUGIN_ROOT}/skills/fz-simulator/scripts/sim.py" --on "작업용 �
 
 - [ ] 확인하지 못한 것을 합격이나 "찍음" 으로 적지 않았는가
 - [ ] 끝까지 못 간 것을 앱의 버그로 적지 않았는가
-- [ ] 바꾼 설정을 되돌렸는가. 못 되돌렸으면 알렸는가
+- [ ] 바꾼 설정을 되돌렸는가. 목록은 스스로 되돌리고, 낱개 명령으로 바꾼 것은 출력 끝에 `그대로 있다` 로 남는다. 못 되돌렸으면 알렸는가
 
 ## Few-shot 예시
 

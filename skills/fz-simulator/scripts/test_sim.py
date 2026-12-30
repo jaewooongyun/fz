@@ -18,14 +18,19 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 TOOL = os.path.join(HERE, "sim.py")
 
 FAKE = r'''
-import json, os, signal, struct, sys, time
+import json, os, signal, struct, sys, time, zlib
 D, tool, a = os.environ["FAKE_SIM"], sys.argv[1], sys.argv[2:]
 def log(who): open(f"{D}/{who}.calls", "a").write(tool + " " + " ".join(a) + "\n")
 def load(u): return json.load(open(f"{D}/{u}.json"))
 def save(u, w):
     json.dump(w, open(f"{D}/{u}.new", "w")); os.replace(f"{D}/{u}.new", f"{D}/{u}.json")
-def png(p, words=""): open(p, "wb").write(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 1200, 2400) + b"\0" * 9 + b"WORDS" + words.encode())
+def png(p, words="", m=0): open(p, "wb").write(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 1200, 2400) + b"\0" * 9 + b"MOVE" + bytes([m]) + b"WORDS" + words.encode())
+def bmp(p, m):
+    body = bytearray(64 * 40 * 4); body[(20 * 64 + 2) * 4] = body[(20 * 64 + 60) * 4] = m % 256
+    open(p, "wb").write(b"BM" + b"\0" * 8 + struct.pack("<I", 54) + b"\0" * 4 + struct.pack("<iiHH", 64, -40, 1, 32) + b"\0" * 24 + bytes(body))
 if tool == "ocr": print(open(a[0], "rb").read().split(b"WORDS")[1].decode()); sys.exit(0)
+if tool == "sips": m, words = open(a[3], "rb").read().split(b"MOVE")[1].split(b"WORDS"); bmp(a[-1], m[0] + zlib.crc32(words) % 200); sys.exit(0)   # 그림이 다르면 화소도 다르다
+if tool == "ps": p = f"{D}/{a[1]}.args"; print(open(p).read() if os.path.exists(p) else ""); sys.exit(0)
 if tool == "xcode-select": print(D + "/dev/x"); sys.exit(0)
 if tool == "pgrep": sys.exit(0 if os.path.exists(D + "/window") else 1)
 if tool == "open": sys.exit(0)
@@ -45,7 +50,7 @@ if tool == "axe":
         if w.get("broken"): sys.exit(1)
         pid = w.get("launches", 0)
         if w.get("lag"): w["lag"] -= 1; pid -= 1; s = w["screens"][w["old"]]; save(u, w)
-        root = {"type": "Application", "pid": 1 if s.get("app") == " " else 100 + pid, "AXLabel": s.get("app", "App"), "frame": {"x": 0, "y": 0, "width": 400, "height": 800}}
+        root = {"type": "Application", "pid": 1 if s.get("app") == " " else 100 + pid, "AXLabel": s.get("app", "App"), "frame": {"x": 0, "y": 0, "width": w.get("size", [400, 800])[0], "height": w.get("size", [400, 800])[1]}}
         if "--point" in a:
             if w.get("point"): print(w["point"], file=sys.stderr); sys.exit(1)
             x, y = map(float, a[a.index("--point") + 1].split(",")); f = lambda i: i["frame"]
@@ -72,8 +77,9 @@ if tool == "axe":
         if w.get("frail"): w["alive"] = False
         goto("홈화면")
     elif a[0] == "type":
-        for i in s["items"]:
-            if "Text" in i["type"] and i["type"] != "StaticText": i["AXValue"] = w.get("typed", {}).get(a[1], a[1])
+        for i in s["items"][w["only"]:w["only"] + 1] if "only" in w else s["items"]:
+            if "Text" in i["type"] and i["type"] != "StaticText" and w.get("cursor") in (None, i["AXLabel"], i["AXValue"]): i["AXValue"] = w.get("typed", {}).get(a[1], a[1])
+        if w.get("flip"): s["items"].reverse()
         save(u, w)
     sys.exit(0)
 if a[:3] == ["simctl", "list", "devices"]:
@@ -91,22 +97,28 @@ if verb == "create":
     save(rest[0], {"now": "처음", "screens": {"처음": {"items": []}}}); print(rest[0]); sys.exit(0)
 u = rest[0]; log(u); w = load(u); free = not w.get("stuck"); s = w["screens"][w["now"]]
 if w.get("fail") and w["fail"] in a: sys.exit(1)
+if w.get("once") and w["once"] in a: del w["once"]; save(u, w); sys.exit(1)
+if verb == "privacy": w["alive"] = bool(w.get("tough")); save(u, w); sys.exit(0)   # iOS 는 권한이 바뀐 앱을 끈다
 if verb == "spawn" and "notifyutil" in a:
     if "-s" in a and free: w["slowmo"] = a[-1]; save(u, w)
     if "-g" in a: print(a[-1], w.get("slowmo", "0"))
 elif verb == "spawn" and "defaults" in a:
     kept = w.setdefault("kept", {})
-    if "write" in a and free: kept[a[-2]] = a[-1]; save(u, w)
+    types = w.setdefault("types", {})
+    if "-bool" in a and a[-1] not in ("true", "false", "yes", "no"): sys.exit(255)
+    if "-bool" in a: a[-1] = "1" if a[-1] in ("true", "yes") else "0"
+    if "write" in a and free: k = a[a.index("write") + 2]; kept[k] = a[-1]; types[k] = {"-bool": "boolean", "-int": "integer", "-float": "float"}.get(a[-2], "string"); save(u, w)
     if "read" in a: print(kept[a[-1]]) if a[-1] in kept else sys.exit(1)
+    if "read-type" in a: print("Type is " + types[a[-1]]) if a[-1] in kept else sys.exit(1)
 elif verb == "status_bar":
-    if rest[1] == "list": print(w.get("bar", ""))
+    if rest[1] == "list": print("Current Status Bar Overrides:\n=====" + ("\nTime: " + w["bar"] + "\u202f" if w.get("bar") else ""))
     elif free: w["bar"] = "9:41" if rest[1] == "override" else ""; save(u, w)
 elif verb in ("openurl", "push") and verb in s: w["now"] = s[verb]; save(u, w)
 elif verb == "spawn" and "launchctl" in a:
     if w.get("alive", True): print("1\t0\tUIKitApplication:com.example.app[1][rb]")
 elif verb == "launch":
     n = w["launches"] = w.get("launches", 0) + 1
-    w["old"], w["lag"] = w["now"], w.get("late", 0); print(f"{rest[1]}: {100 + n}")
+    w["old"], w["lag"] = w["now"], w.get("late", 0); print(f"{rest[1]}: {100 + n}"); open(f"{D}/{100 + n}.args", "w").write(" ".join(rest[1:]))
     order = w.get("start", ["처음"]); w["now"] = order[min(n, len(order)) - 1]; w["alive"] = not w.get("crash"); save(u, w)
 elif verb == "terminate":
     if free: w["alive"] = False; save(u, w)
@@ -127,10 +139,11 @@ elif verb == "io" and "recordVideo" in a:
     while True: time.sleep(0.05)
 elif verb == "io" and "--type=bmp" in a:
     n = w["frames"] = w.get("frames", 0) + 1; save(u, w)
-    body = bytearray(64 * 40 * 4)
-    if w.get("moving"): body[(20 * 64 + 2) * 4] = body[(20 * 64 + 60) * 4] = n % 251 + 1
-    open(a[-1], "wb").write(b"BM" + b"\0" * 8 + struct.pack("<I", 54) + b"\0" * 4 + struct.pack("<iiHH", 64, -40, 1, 32) + b"\0" * 24 + bytes(body))
-elif verb == "io": png(a[-1], s.get("words", ""))
+    bmp(a[-1], n % 50 + 1 if w.get("moving") else 0)
+elif verb == "io":
+    if w.get("pops") and w.get("frames", 0) + 1 >= w.get("popat", 1): goto_ = w.pop("pops"); w["now"] = goto_; save(u, w); s = w["screens"][goto_]
+    n = w["frames"] = w.get("frames", 0) + 1; save(u, w)
+    png(a[-1], "번쩍" if w.get("flash") == n else s.get("words", ""), n % 50 + 1 if w.get("moving") else 0)
 '''
 
 
@@ -141,7 +154,7 @@ def el(name, box, kind="Button", value=None, on=True):
 TEXT = lambda name, y=0: el(name, (0, y, 400, 40), "StaticText")
 OPEN = el("열기", (100, 700, 100, 60))
 OPEN_AT = [100, 700, 200, 760]
-SPACE = el("space", (100, 780, 200, 20))
+KEYS = [el(c, (n * 40, 780, 40, 40), "Button") for n, c in enumerate("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ")] + [el("삭제", (360, 820, 40, 40), "Button"), el(" ", (100, 820, 200, 40), "Button")]   # 26.4 에서 잰 꼴이다. 스페이스의 이름은 빈칸 하나다
 HOME = {"items": [TEXT("홈"), OPEN], "tap": [[OPEN_AT, "다음"]]}
 NEXT = {"items": [TEXT("다음 화면")]}
 
@@ -154,7 +167,7 @@ class World:
         os.makedirs(f"{d}/w")
         os.makedirs(f"{d}/bin")
         self.write("fake.py", FAKE)
-        for t in ("axe", "xcrun", "ocr", "xcode-select", "open", "pgrep"):
+        for t in ("axe", "xcrun", "ocr", "xcode-select", "open", "pgrep", "sips", "ps"):
             p = self.write(f"bin/{t}", f'#!/bin/sh\nexec "{sys.executable}" -S -E "{d}/fake.py" {t} "$@"\n')
             os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR)
         self.env = {**os.environ, "FAKE_SIM": f"{d}/w", "PATH": f"{d}/bin:" + os.environ["PATH"], "FZ_SIM_AXE": f"{d}/bin/axe", "FZ_RUN_STATE": f"{d}/runs", "FZ_SIM_OCR": f"{d}/bin/ocr",
@@ -250,6 +263,7 @@ def _(w):
 def _(w):
     odd = {"items": [el("약관이 바뀌었습니다", (50, 300, 300, 200), "Sheet"), el("동의", (60, 440, 280, 40)), *HOME["items"]], "tap": [[[60, 440, 340, 480], "처음"]]}
     eq(w.sim(now="창", screens={"창": odd}).go("press 열기 → 보임 다음 화면"), 2, "모르는 창")
+    yes("닫은 창" not in w.out, "닫지 않은 창을 닫았다고 적었다")
     eq(w.touches(), [], "모르는 창에서는 아무것도 누르지 않는다")
     yes("약관이 바뀌었습니다" in w.out, "무엇이 덮었는지 알리지 않는다")
 
@@ -301,10 +315,147 @@ def _(w):
     eq(w.touches(), [(355, 222)], "오른쪽 끝의 손잡이를 누른다")
 
 
+@case(COMMANDS, "빌드의-값")
+def _(w):
+    a, b = w.bundle("a.app", "one"), w.bundle("b.app", "one")
+    m = pure()
+    eq(m.build_of(a), m.build_of(b), "같은 앱")
+    os.makedirs(f"{b}/ko.lproj")
+    w.write("b.app/ko.lproj/Text.strings", "새 글")
+    yes(m.build_of(a) != m.build_of(b), "글이나 그림만 다른 앱을 같은 빌드로 읽는다")
+    os.makedirs(f"{w.d}/kit")
+    w.write("kit/x.txt", "하나")
+    os.symlink(f"{w.d}/kit", f"{a}/kit")
+    was = m.build_of(a)
+    w.write("kit/x.txt", "둘")
+    yes(m.build_of(a) != was, "이어 둔 폴더 안이 달라진 앱을 같은 빌드로 읽는다")
+    os.chmod(f"{b}/ko.lproj", 0)
+    try:
+        m.build_of(b)
+        yes(False, "열지 못한 폴더를 빼고 빌드를 말한다")
+    except m.Stop:
+        pass
+    finally:
+        os.chmod(f"{b}/ko.lproj", 0o755)
+
+
 @case(COMMANDS, "이미-맞음")
 def _(w):
     eq(w.sim().go("press 열기 → 보임 홈"), 2, "누르기 전부터 맞은 기대")
     yes(not w.touches() and "이미 맞음" in w.out, "눌렀거나 까닭이 없다")
+    for n, line in enumerate(("app 링크 demo://a → 보임 홈", "move 뒤로 → 보임 홈", "move 끌기 열기 => 홈 → 보임 홈")):
+        eq((w.sim(f"K{n}").go("--project", w.project(), line, on=(f"K{n}",)), "이미 맞음" in w.out), (2, True), line)
+    s = {"처음": {"items": HOME["items"], "down": "아래"}, "아래": {"items": [*HOME["items"], TEXT("바닥")]}}
+    eq(w.sim("K7", screens=s).go("move 아래로 → 보임 홈", on=("K7",)), 0, "내린 뒤에도 남아 있는 것은 화면이 움직였으면 맞다")
+    eq(w.sim("K8").go("move 아래로 → 보임 홈", on=("K8",)), 2, "화면이 움직이지 않았는데 맞다고 하지 않는다")
+
+
+@case(COMMANDS, "기대는-어느-명령에서나-본다")
+def _(w):
+    for n, line in enumerate(("set 언어 = en", "set 다크 = 켬", "turn 가로", "app 뒤로", "move 찾기 열기", "clear", "log")):
+        app = w.bundle("a.app", "one")
+        eq((w.sim(f"E{n}", app=app).go("--project", w.project(), f"{line} → 보임 없는 것", on=(f"E{n}",)), "없는 것" in w.out), (1, True), f"{line} 뒤의 기대")
+    eq(w.sim("E9").go("--project", w.project(), "app 뒤로 → 보임 지도", "set 다크 = 켬 → 보임 지도", on=("E9",)), 0, "맞는 기대")
+
+
+@case(COMMANDS, "맞지-않는-옵션")
+def _(w):
+    for line in ("check 보임 홈 (길게)", "press 열기 (길게, 두 번) → 보임 다음 화면", "shot 홈 (서버)", "type 찾기 = 글 (버튼)", "press 열기 (앱 x) → 보임 다음 화면", "type 찾기 ="):
+        eq((w.sim().go(line), w.touches()), (3, []), line)
+    eq(w.go("--no-such-flag", "open"), 3, "모르는 깃발")
+
+
+@case(COMMANDS, "창을-닫다가-위험한-버튼")
+def _(w):
+    s = {"창": {"items": [TEXT("새 소식"), el("구독하기", (100, 300, 200, 60)), TEXT("홈")], "tap": [[[100, 300, 300, 360], "처음"]]}}
+    p = w.project(팝업=(("알아보는 글자", "닫는 자리"), [("새 소식", "버튼 구독하기")]))
+    eq((w.sim(now="창", screens=s).go("--project", p, "shot 홈"), w.touches(), "승인" in w.out), (2, [], True), "창을 닫는 버튼도 승인을 거친다")
+
+
+@case(COMMANDS, "눌러도-안-닫히는-창")
+def _(w):
+    p = w.project(팝업=(("알아보는 글자", "닫는 자리"), [("새 소식", "버튼 닫기")]))
+    s = {"창": {"items": [TEXT("새 소식"), el("닫기", (100, 300, 200, 60))]}}
+    eq((w.sim(now="창", screens=s).go("--project", p, "clear", wait="0.1"), "닫은 창" in w.out), (2, False), "닫히지 않은 창을 닫았다고 적지 않는다")
+
+
+@case(COMMANDS, "한-시뮬에-두-작업이-함께-들어옴")
+def _(w):
+    import fcntl
+    w.sim()
+    os.makedirs(f"{w.d}/runs/sim")
+    p = f"{w.d}/runs/sim/S1"
+    with open(p, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)   # 다른 작업이 표시를 쓰는 중이다
+        os.utime(p, (1, 1))
+        t = subprocess.Popen([sys.executable, "-B", TOOL, "--on", "S1", "--out", f"{w.d}/out", "check 보임 홈"], stdout=subprocess.PIPE, text=True, env=w.env, cwd=w.d)
+        time.sleep(1)
+        f.write("다른 세션")
+        f.flush()
+    w.out = t.communicate(timeout=60)[0]
+    eq((t.returncode, "다른 작업" in w.out), (2, True), "표시를 쓰는 동안 들어온 작업은 물러난다")
+    argv = lambda n, *a: dict(args=[sys.executable, "-B", TOOL, "--on", n, "--out", f"{w.d}/out", *a], stdout=subprocess.PIPE, text=True, env={**w.env, "CLAUDE_CODE_SESSION_ID": ""}, cwd=w.d)
+    w.sim("S2")
+    here, again = (subprocess.run(**argv("S2", "check 보임 홈")).returncode for _ in range(2))
+    eq((here, again, subprocess.run(**argv("S2", "check 보임 홈"), start_new_session=True).returncode), (0, 0, 2), "세션 번호가 없으면 같은 창에서 부른 것만 같은 작업이다")
+    w.sim("S3")
+    t = subprocess.Popen(**argv("S3", "--wait", "3", "check 보임 없는것"))
+    time.sleep(1.5)
+    os.utime(f"{w.d}/runs/sim/S3", (1, 1))
+    t.communicate(timeout=60)
+    yes(os.path.getmtime(f"{w.d}/runs/sim/S3") > time.time() - 60, "오래 기다리는 명령은 도는 동안 표시를 새로 한다")
+    w.sim("S4")
+    p, then = f"{w.d}/runs/sim/S4", time.time() - 600
+    with open(p, "w") as f:
+        f.write("다른 작업")
+    os.utime(p, (then, then))
+    eq((subprocess.run(**argv("S4", "check 보임 홈")).returncode, round(os.path.getmtime(p) - then)), (2, 0), "거절당한 쪽은 남의 표시를 새로 하지 않는다")
+
+
+@case(COMMANDS, "다른-칸에-들어간-글자")
+def _(w):
+    two = {"items": [el("이름", (0, 100, 300, 40), "TextField", ""), el("별명", (0, 200, 300, 40), "TextField", "mina"), *KEYS]}
+    eq(w.sim(now="칸", screens={"칸": two}, cursor="별명").go("type 이름 = mina"), 2, "옆 칸에 있던 같은 글자를 넣은 것으로 읽지 않는다")
+    eq(w.sim("S2", now="칸", screens={"칸": two}).go("type 이름 = mina", on=("S2",)), 0, "적은 칸에 들어감")
+    bare = {"items": [el(None, (0, 100, 300, 40), "TextField", "이름"), el(None, (0, 200, 300, 40), "TextField", "mina"), *KEYS]}
+    eq(w.sim("S4", now="칸", screens={"칸": bare}, cursor="이름").go("type 이름 = mina", on=("S4",)), 0, "이름 없이 안내 글자만 있는 칸")
+    eq(w.sim("S5", now="칸", screens={"칸": bare}, cursor="mina").go("type 이름 = mina", on=("S5",)), 2, "이름 없는 칸도 옆 칸과 가른다")
+    eq((w.sim("S3", now="칸", screens={"칸": two}).go("type 별명 = mina", on=("S3",)), w.calls("axe type", "S3")), (2, []), "이미 그 글자가 든 칸")
+    same = {"items": [el(None, (0, 100, 300, 40), "TextField", "이름"), el(None, (0, 900, 300, 40), "TextField", "이름"), *KEYS]}
+    eq((w.sim("S6", now="칸", screens={"칸": same}).go("type 이름 = mina", on=("S6",)), w.calls("axe type", "S6"), "가를 수 없다" in w.out), (2, [], True), "화면 밖에 값이 같은 이름 없는 칸이 또 있음")
+
+
+@case(COMMANDS, "찍는-순간-뜬-창")
+def _(w):
+    s = {"처음": {**HOME, "words": "처음"}, "다음": {**NEXT, "words": "다음 화면"}}
+    eq(w.sim(screens=s, pops="다음").go("shot 순간"), 0, "찍는 순간 화면이 바뀜")
+    pic, names = open(f"{w.d}/out/순간.png", "rb").read().split(b"WORDS")[1].decode(), [i["name"] for i in json.loads(w.file("순간.json"))["items"]]
+    yes(pic in names, f"사진은 {pic!r} 인데 목록은 {names} 다")
+    eq(w.sim("S2", screens=s, flash=2).go("shot 번쩍", on=("S2",), wait="3"), 0, "한 장에만 잠깐 뜬 것")
+    eq(open(f"{w.d}/out/번쩍.png", "rb").read().split(b"WORDS")[1].decode(), "처음", "견준 그 사진을 남긴다")
+    w.sim("S4", screens=s, flash=3).go("shot 끝", on=("S4",))
+    eq(open(f"{w.d}/out/끝.png", "rb").read().split(b"WORDS")[1].decode(), "처음", "견준 뒤에 다시 찍지 않는다")
+    w.sim("S5", pops="다음", popat=2).go("shot 늦게-바뀐-목록", on=("S5",), wait="3")
+    eq(w.state("S5")["frames"], 3, "그림은 같아도 이름 목록이 바뀌는 중이면 한 번 더 본다")
+    eq((w.sim("S6", screens=s, pops="다음").go("shot 사라짐 → 보임 홈", on=("S6",)), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/사라짐.png")), (1, True, False), "찍는 사이에 기대한 것이 사라짐")
+    eq(w.sim("S7", screens=s, pops="다음", moving=True).go("shot 재생 (영상) → 보임 홈", on=("S7",)), 0, "영상의 조작 단추는 찍는 사이에 숨는다")
+    late = {**s, "늦은": {"items": [TEXT("홈"), TEXT("새 소식"), el("닫기", (300, 100, 40, 40))], "words": "새 소식", "tap": [[(300, 100, 340, 140), "처음"]]}}
+    p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "버튼 닫기")]))
+    eq(w.sim("S3", screens=late, pops="늦은").go("--project", p, "shot 늦은 → 보임 홈", on=("S3",), wait="3"), 0, "찍는 사이에 떠서 남아 있는 창")
+    eq((open(f"{w.d}/out/늦은.png", "rb").read().split(b"WORDS")[1].decode(), "새 소식" in w.file("늦은.json")), ("처음", False), "닫고 다시 찍는다")
+
+
+@case(COMMANDS, "켤-때의-언어")
+def _(w):
+    w.sim(kept={"AppleLanguages": '(\n    "ko-KR"\n)'}).go("app 켜기 com.example.app", "shot 가", "set 언어 = en", "app 켜기 com.example.app", "shot 나")
+    w.go("shot 다")
+    eq([json.loads(w.file(f"{n}.json"))["conditions"].get("언어") for n in "가나다"], ["ko-KR", "en", "en"], "앱을 켠 언어, 없으면 기기의 언어. 다른 명령에서 켠 것도 안다")
+
+
+@case(COMMANDS, "바꾼-설정이-남음")
+def _(w):
+    w.sim().go("set 다크 = 켬", "check 보임 홈")
+    yes("그대로 있다: 다크" in w.out, "바꾼 채로 끝난 것을 알리지 않았다")
 
 
 @case(COMMANDS, "서버-다시-안-누름")
@@ -334,7 +485,7 @@ def _(w):
     eq(w.go("--approved", "결제하기", "--project", w.project("S1"), "press 결제하기 → 보임 다음 화면"), 0, "승인과 시험 계정이 모두 있음")
 
 
-FIELD = {"items": [TEXT("찾기 화면"), el("찾기", (20, 100, 360, 40), "TextField", ""), SPACE, el("완료", (300, 740, 80, 30))], "tap": [[[300, 740, 380, 770], "다음"]]}
+FIELD = {"items": [TEXT("찾기 화면"), el("찾기", (20, 100, 360, 40), "TextField", ""), *KEYS, el("완료", (300, 740, 80, 30))], "tap": [[[300, 740, 380, 770], "다음"]]}
 
 
 @case(COMMANDS, "한글-입력")
@@ -345,13 +496,15 @@ def _(w):
     w.sim(now="칸", screens={"칸": FIELD}, typed={"dkssud": "안녕"})
     eq(w.go("type 찾기 = 안녕 (내림)"), 0, "한글을 넣고 자판을 내린다 ")
     yes("us" in w.calls("axe type")[0], "한글은 영문 자판의 글쇠로 보낸다")
+    shut = {"items": [el("닫기", (0, 60, 60, 40)), *FIELD["items"]], "tap": [[[0, 60, 60, 100], "처음"], *FIELD["tap"]]}
+    eq((w.sim("S3", now="칸", screens={"칸": shut}).go("type 찾기 = abc (내림)", on=("S3",)), w.state("S3")["now"]), (0, "다음"), "화면을 닫는 버튼이 아니라 자판 위의 버튼을 누른다")
     w.sim("S2", now="칸", screens={"칸": FIELD})
     eq(w.go("type 찾기 = 안녕", on=("S2",)), 2, "칸의 값이 다르면 넣었다고 하지 않는다")
 
 
 @case(COMMANDS, "비밀번호-칸")
 def _(w):
-    s = {"items": [TEXT("들어가기"), el("비밀번호", (20, 100, 360, 40), "SecureTextField", ""), SPACE]}
+    s = {"items": [TEXT("들어가기"), el("비밀번호", (20, 100, 360, 40), "SecureTextField", ""), *KEYS]}
     eq(w.sim(now="칸", screens={"칸": s}).go("type 비밀번호 = secret"), 2, "비밀번호 칸")
     eq(w.calls("axe type"), [], "글자를 보내지 않는다")
 
@@ -557,6 +710,30 @@ def _(w):
     eq((w.go("--project", row("자리 80 35"), "press 열기 → 보임 다음 화면", env={"FZ_SIM_OCR": ""}), "글자 읽기 도구를 만들지 못해" in w.out), (2, True), "글자를 읽을 수 없음")
 
 
+@case(COMMANDS, "닫는-자리가-위험한-것")
+def _(w):
+    web = {**WEB, "words": "0.5 0.4 1 새 소식을 받아 보세요\n0.9 0.1 1 닫기 및 구매"}
+    for n, how, s in (("S1", "글자 닫기", web), ("S2", "자리 90 10", web), ("S3", "자리 80 35", {**WEB, "items": [*WEB["items"], el("구매하기", (300, 260, 40, 40))]}),
+                      ("S5", "자리 80 35", {**WEB, "items": [*WEB["items"], el("구매하기", (260, 230, 120, 100)), el("계속", (300, 260, 40, 40), "StaticText")]}),
+                      ("S6", "글자 그만 보기", {**WEB, "items": [*WEB["items"], el("구매하기", (330, 50, 60, 60)), el("계속", (350, 70, 20, 20), "StaticText")]})):
+        p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", how)]))
+        eq((w.sim(n, now="웹", screens={"웹": s}).go("--project", p, "press 열기 → 보임 다음 화면", on=(n,)), "되돌리기 어려워" in w.out, w.touches(n)), (2, True, []), f"{how} 로 누를 것의 이름을 본다")
+    both = {**web, "words": web["words"] + "\n0.9 0.1 1 닫기"}
+    eq(w.sim("S4", now="웹", screens={"웹": both}).go("--project", w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "글자 닫기")])), "press 열기 → 보임 다음 화면", on=("S4",)), 0, "똑같은 글자가 있으면 그것을 누른다")
+    card = {**WEB, "items": [*WEB["items"], el("구매 안내", (100, 200, 300, 200), "Group"), el("계속", (300, 260, 40, 40))]}
+    eq(w.sim("S7", now="웹", screens={"웹": card}).go("--project", w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "자리 80 35")])), "press 열기 → 보임 다음 화면", on=("S7",)), 0, "감싼 것이 누를 수 없는 묶음이면 그 이름으로 막지 않는다")
+
+
+@case(COMMANDS, "바뀐-칸이-고른-칸인가")
+def _(w):
+    s = {"넣기": {"items": [el(None, (0, 100, 400, 40), "TextField", "이메일"), el(None, (0, 160, 400, 40), "TextField", "이름")]}}
+    eq(w.sim(now="넣기", screens=s, cursor="이메일", flip=True).go("type 이름 = mina"), 2, "다른 칸에 들어가고 칸의 차례까지 바뀜")
+    eq(w.sim("S3", now="넣기", screens=s, typed={"mina": "minq"}).go("type 이름 = mina", on=("S3",)), 2, "칸은 맞는데 다른 글자가 들어감")
+    both = {"넣기": {"items": [*s["넣기"]["items"], el("별명", (0, 220, 400, 40), "StaticText"), el("별명 칸", (0, 260, 400, 40), "TextField", "이름")]}}
+    eq(w.sim("S4", now="넣기", screens=both, only=1).go("type 이름 = mina", on=("S4",)), 0, "이름 있는 다른 칸의 값이 고른 칸의 안내 글자와 같아도 가린다")
+    eq(w.sim("S2", now="넣기", screens=s, cursor="이름", flip=True).go("type 이름 = mina", on=("S2",)), 0, "맞는 칸에 들어가고 칸의 차례가 바뀜")
+
+
 @case(COMMANDS, "누를-수-없음")
 def _(w):
     s = {"items": [TEXT("홈"), el("열기", (100, 700, 100, 60), on=False), el("흐린 스위치", (0, 100, 100, 40), "Switch", "모름")]}
@@ -570,10 +747,19 @@ def _(w):
 
 @case(COMMANDS, "글자-넣는-칸")
 def _(w):
-    two = {"items": [el("가", (0, 100, 300, 40), "TextField", ""), el("나", (0, 200, 300, 40), "TextField", ""), SPACE]}
+    two = {"items": [el("가", (0, 100, 300, 40), "TextField", ""), el("나", (0, 200, 300, 40), "TextField", ""), *KEYS]}
     eq((w.sim(now="칸", screens={"칸": two}).go("type = 글"), "2곳" in w.out, w.calls("axe type")), (2, True, []), "칸이 둘인데 이름이 없음")
-    one = lambda *more: {"items": [el("가", (0, 100, 300, 40), "TextField", ""), SPACE, *more]}
-    eq((w.sim("S2", now="칸", screens={"칸": one()}).go("type = abc (내림)", on=("S2",)), "내릴 버튼" in w.out), (2, True), "자판을 내릴 버튼이 없음")
+    one = lambda *more: {"items": [el("가", (0, 100, 300, 40), "TextField", ""), *KEYS, *more]}
+    eq((w.sim("S2", now="칸", screens={"칸": one(el("닫기", (0, 60, 60, 40)))}).go("type = abc (내림)", on=("S2",)), "내릴 버튼" in w.out, len(w.touches("S2"))), (2, True, 1), "화면을 닫는 버튼은 자판을 내리는 버튼이 아니다")
+    pad = [el(str(n), (n % 3 * 130, 590 + n // 3 * 54, 130, 54)) for n in range(10)] + [el("Delete", (260, 752, 130, 54))]
+    digits = {"items": [el("번호", (0, 100, 300, 40), "TextField", ""), el("담기", (100, 610, 100, 40)), el("맨 아래", (100, 760, 100, 70)), el("삭제", (300, 300, 60, 40)), *pad, el("이동", (100, 750, 100, 40))]}
+    eq((w.sim("S4", now="칸", screens={"칸": digits}).go("type 번호 = 12 (내림)", on=("S4",)), "내릴 버튼" in w.out), (2, True), "숫자 자판에는 스페이스가 없다")
+    eq((w.go("press 담기 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out, len(w.touches("S4"))), (2, True, 1), "자판에 가린 버튼을 누르면 글쇠가 눌린다")
+    eq((w.go("press 맨 아래 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out), (2, True), "글쇠와 겹치지 않아도 자판이 덮은 자리다")
+    eq((w.go("press 이동 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out), (1, False), "자판의 이동 글쇠")
+    eq((w.go("press 3 → 보임 다음 화면", on=("S4",)), len(w.touches("S4")) > 1, "가려졌을 수" in w.out), (1, True, True), "글쇠는 누를 수 있다")
+    month = {"items": [TEXT("달력"), el("담기", (100, 610, 100, 40)), el("삭제", (0, 100, 60, 40)), *pad[:10]], "tap": [[[100, 610, 200, 650], "다음"]]}
+    eq(w.sim("S5", now="달", screens={"달": month}).go("press 담기 → 보임 다음 화면", on=("S5",)), 0, "날짜가 늘어선 화면은 자판이 아니다")
     eq((w.sim("S3", now="칸", screens={"칸": one(el("완료", (300, 740, 80, 30)))}).go("type = abc (내림)", on=("S3",)), "내려가지 않았다" in w.out), (2, True), "눌러도 자판이 남음")
 
 
@@ -620,6 +806,11 @@ def _(w):
     eq(w.go("--project", p, "set 상태막대 = 원래", "set 언어 = en", "app 켜기", "set 위치 = 37.5,127.0", "set 위치 = 끔", "set 권한 photos = 거절", on=("A2",)), 0, "다시 읽을 수 없는 설정")
     eq(w.state("A2")["bar"], "", "상태막대 되돌리기")
     calls = "\n".join(w.calls("", "A2"))
+    eq((w.sim("C1", bar="8:00").go("set 상태막대 = 고정", on=("C1",)), w.state("C1")["bar"]), (2, "8:00"), "남이 고정해 둔 상태막대는 되돌릴 수 없어 바꾸지 않는다")
+    eq((w.sim("C2", bar="8:00").go("set 상태막대 = 원래", on=("C2",)), "8:00" in w.out), (0, True), "지운 값을 알린다")
+    eq([(w.go(f"set {x}", on=("A2",)), "앱 이름을 모른다" in w.out) for x in ("저장값 봄 = 1", "권한 photos = 허용")], [(3, True)] * 2, "어느 앱인지 모르면 이름 없는 곳에 쓰지 않는다")
+    w.sim("C3", tough=True).go("app 켜기 com.example.app", "set 권한 photos = 허용", on=("C3",))
+    yes("다시 켰다" not in w.out, "앱이 꺼지지 않았으면 다시 켰다고 하지 않는다")
     eq([x for x in ("-AppleLanguages (en)", "location A2 set 37.5,127.0", "location A2 clear", "privacy A2 revoke photos com.example.app") if x not in calls], [], "보내지 않은 것")
     eq((w.go("--project", p, "set 권한 photos = 아마", on=("A2",)), w.go("--project", p, "set 없는것 = 켬", on=("A2",))), (3, 3), "모르는 값과 모르는 설정")
 
@@ -764,6 +955,30 @@ def _(w):
 def _(w):
     eq(run_list(w.sim(), "## T-01 어두운 화면\n- 준비: set 다크 = 켬\n- check 보임 홈\n"), 0, "설정을 바꾼 항목")
     eq((w.state()["ui"]["appearance"], len(w.calls("appearance dark"))), ("light", 1), "바꿨다가 되돌린다")
+    was = {"motion": "on", "slowmo": "1", "kept": {"봄": "1"}, "types": {"봄": "boolean"}}
+    body = "## T-01 이미 켜져 있던 것\n- 준비: set 움직임줄이기 = 켬; set 느린움직임 = 켬; set 저장값 봄 = 0\n- check 보임 홈\n"
+    eq(run_list(w.sim("S2", **was), body, on=("S2",)), 0, "이미 켜져 있던 설정")
+    eq({k: w.state("S2")[k] for k in was}, was, "반대 값이 아니라 원래 값과 종류로 되돌린다")
+    run_list(w.sim("S4", **was), body.replace("봄 = 0", "봄 = 1"), on=("S4",))
+    eq((w.state("S4")["kept"], w.state("S4")["types"]), (was["kept"], was["types"]), "같은 값을 넣었어도 종류까지 되돌린다")
+    run_list(w.sim("S5", bar="9:41"), "## T-01 막대\n- 준비: set 상태막대 = 고정; set 위치 = 37.5,127.0\n- check 보임 홈\n", on=("S5",))
+    eq((w.state("S5")["bar"], "T-01: 위치" in w.file("tests-result.md")), ("9:41", True), "내가 고정하지 않은 막대는 지우지 않고, 전 값을 모르는 위치는 알린다")
+    eq((w.sim("S6", bar="19:41").go("set 상태막대 = 고정", on=("S6",)), w.state("S6")["bar"]), (2, "19:41"), "19:41 은 9:41 이 아니다")
+    eq(run_list(w.sim("S3", **{**was, "types": {"봄": "array"}}), body, on=("S3",)), 2, "되돌릴 수 없는 종류")
+    eq(w.state("S3")["kept"]["봄"], "1", "되돌릴 수 없으면 바꾸지 않는다")
+
+
+@case(LIST, "권한은-되돌리지-못함")
+def _(w):
+    eq(run_list(w.sim(), "## T-01 사진\n- 준비: set 권한 photos = 허용\n- check 보임 홈\n"), 0, "권한을 바꾼 항목")
+    yes("되돌리지 못한 것: T-01: 권한 photos" in w.file("tests-result.md"), "되돌리지 못한 권한을 알린다")
+    run_list(w.sim("S2", once="light"), "## T-01 사진\n- 준비: set 다크 = 켬; set 권한 photos = 허용\n- press 없는것 → 보임 다음 화면\n", on=("S2",))
+    yes("T-01: 다크" in w.file("tests-result.md") and "권한 photos" in w.file("tests-result.md"), "두 번 돌리면 앞 실행에서 못 되돌린 것도 남긴다")
+
+
+@case(LIST, "폴더가-든-번호")
+def _(w):
+    eq((run_list(w.sim(), "## ../T-01 연다\n- press 없는것 → 보임 홈\n"), os.path.exists(f"{w.d}/T-01-fail.png")), (3, False), "번호가 사진 이름이 되므로 폴더를 적지 못한다")
 
 
 @case(LIST, "앱-꺼짐은-다름")
@@ -784,9 +999,43 @@ def _(w):
     eq(run_list(w.sim(app=a), rows, "--build", f"이후={a}", name="shots"), 0, "찍을 목록")
     body = w.file("shots-result.md")
     yes(os.path.isfile(f"{w.d}/out/home-after.png") and w.file("next.json"), "사진이나 이름 목록이 없다")
+    old = os.path.getmtime(f"{w.d}/out/home-after.png")
     yes("| 결과 | 실제 조건 |" in body and body.count("| 찍음 |") == 2 and "상태는 기계로 확인하지 않음" in body, "결과 칸")
     run_list(w, rows, "--build", f"이후={a}", name="shots")
     eq(w.file("shots-result.md").count("이미 있음"), 2, "있는 사진은 다시 찍지 않는다")
+    yes("빌드 " in w.file("shots-result.md") and "모름 |" not in w.file("shots-result.md"), "그때 찍은 조건을 옮겨 적는다")
+    run_list(w, SHOTS + "| next | - | - | 다음 | press 열기 → 보임 다음 화면 | - | 375pt |\n", name="shots")
+    yes("다른 조건" in w.file("shots-result.md"), "같은 이름의 사진이 다른 폭의 것")
+    run_list(w, rows.replace("보임 홈", "보임 다음 화면"), "--build", f"이후={a}", name="shots")
+    yes("다른 화면이나 상태" in w.file("shots-result.md"), "상태를 바꿔 부탁하면 옛 사진을 그 상태의 것이라 하지 않는다")
+    j, was = f"{w.d}/out/home-after.json", w.file("home-after.json")
+    for bad in (was.replace('"w": 400,', '"w": [400],'), was.replace('"w": 400,', '"w": "넓음",'), was.replace('"w": 400,', '"w": "400",'), was.replace('"w": 400,', '"w": 1e999,'), was.replace('"asked": {', '"asking": {'), "[]", '{"screen": [], "conditions": {}}'):
+        with open(j, "w") as f:
+            f.write(bad)
+        rc = run_list(w, rows, "--build", f"이후={a}", name="shots")
+        eq((rc, w.file("shots-result.md").count("못 찍음"), w.file("shots-result.md").count("이미 있음")), (2, 1, 1), f"조건 파일이 깨진 줄만 못 찍는다 {bad[:60]}")
+        yes(bad != was, "깨뜨린 것이 없다")
+    with open(j, "w") as f:
+        f.write(was)
+    b = w.bundle("b.app", "two")
+    eq(run_list(w.sim(app=b), rows, "--build", f"이후={b}", name="shots"), 2, "같은 이름의 사진이 다른 빌드의 것")
+    eq((w.file("shots-result.md").count("이미 있음"), "다른 조건" in w.file("shots-result.md"), os.path.getmtime(f"{w.d}/out/home-after.png")), (1, True, old), "옛 사진을 새 빌드의 것이라 하지 않고 덮지도 않는다")
+    os.remove(f"{w.d}/out/next.json")
+    run_list(w, rows, "--build", f"이후={b}", name="shots")
+    yes("조건을 적은 파일이 없거나" in w.file("shots-result.md"), "조건을 모르는 사진")
+
+
+@case(LIST, "맞는-시뮬-고르기")
+def _(w):
+    a = w.bundle("a.app", "one")
+    row = SHOTS + "| x | - | 이후 | 홈 | 앱 실행 | 보임 홈 | 375pt |\n"
+    eq(run_list(w.sim(app=a).sim("S2", app=a, size=[375, 800]), row, "--build", f"이후={a}", on=("S1", "S2"), name="shots"), 0, "빌드와 폭이 모두 맞는 쪽에서 찍는다")
+    eq(json.loads(w.file("x.json"))["screen"]["w"], 375, "찍은 폭")
+    eq(run_list(w.sim("S4", size=[844, 390]).sim("S5", size=[390, 844]), SHOTS + "| v | - | - | 홈 | 앱 실행 | 보임 홈 | 390pt |\n", on=("S4", "S5"), name="shots"), 0, "높이만 맞는 시뮬이 앞에 있어도 폭이 맞는 쪽에서 찍는다")
+    eq(run_list(w.sim("S6", size=[390, 844]).sim("S7", kind="iPhone-Duo"), SHOTS + "| u | - | - | 홈 | turn 가로 | 보임 홈 | 800pt |\n", on=("S6", "S7"), name="shots"), 0, "돌리면 폭이 맞는 시뮬도 고른다")
+    eq(run_list(w.sim("S8", size=[390, 844]).sim("S9", broken=True), SHOTS + "| t | - | - | 홈 | 앱 실행 | 보임 홈 | 390pt |\n", on=("S9", "S8"), name="shots"), 0, "앞의 시뮬을 못 읽어도 맞는 쪽에서 찍는다")
+    eq(run_list(w.sim("S3"), SHOTS + "| y | - | - | 홈 | 앱 실행 | 보임 홈 | 800pt |\n", on=("S3",), name="shots"), 2, "높이가 같은 것은 폭이 맞는 것이 아니다")
+    eq((run_list(w, SHOTS + "| z | - | - | 상세 | - | - | - |\n", on=("S3",), name="shots"), "가는 길" in w.file("shots-result.md")), (2, True), "가는 길을 모르면 첫 화면을 그 이름으로 찍지 않는다")
 
 
 @case(LIST, "빌드-없음")
@@ -807,6 +1056,8 @@ def _(w):
     yes(not os.path.exists(f"{w.d}/out/wide.png") and not os.path.exists(f"{w.d}/out/route.png"), "다른 조건으로 찍었다")
     eq((run_list(w, rows, on=("S9",), name="shots"), "ready 로 준비한다" in w.out), (2, True), "없는 시뮬")
     eq((run_list(w, SHOTS + "| x | - | - | 홈 | 앱 실행 |\n", name="shots"), "칸 수가" in w.out), (3, True), "칸이 모자란 줄")
+    eq((run_list(w, SHOTS + "| q | - | - | 홈 | 앱 실행 | 값 담은 수 | - |\n", name="shots"), "값 기대는" in w.file("shots-result.md")), (2, True), "틀린 상태 칸을 말없이 버리지 않는다")
+    eq((run_list(w, "| 빌드 | 뜻 |\n|---|---|\n| 이후 | 고친 판 |\n\n" + SHOTS + "| r | - | - | 홈 | set 권한 photos = 허용 | 보임 홈 | - |\n", name="shots"), "되돌리지 못함: 권한 photos" in w.file("shots-result.md")), (0, True), "다른 표가 앞에 있어도 읽고, 되돌리지 못한 것을 적는다")
 
 
 @case(LIST, "두-대-따로-적기")
