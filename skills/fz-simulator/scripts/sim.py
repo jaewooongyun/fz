@@ -6,11 +6,11 @@
   sim.py [같은 옵션] do <목록 파일>
 
 명령 한 줄:  <명령> <인자> (<옵션>, …) → <기대>; <기대>
-  ready [앱] (기기 <종류>, OS <판>)   켜고 깔고 연다. 시뮬이 없고 기기와 OS 를 주면 새로 만든다
+  ready [앱 파일] (기기 <종류>, OS <판>)   켜고, 앱 파일(.app)을 주면 깔고 연다. 시뮬이 없고 기기와 OS 를 주면 새로 만든다
   open                              시뮬 창을 연다
-  app 켜기|끄기|뒤로|되돌리기 [앱 이름] · app 링크 <주소> · app 푸시 <파일>
+  app 켜기|끄기|뒤로|되돌리기 [번들 ID] · app 링크 <주소> · app 푸시 <파일>
   set <이름> = <값>                  다크 대비 움직임줄이기 투명도줄이기 느린움직임(켬|끔) · 글자크기 · 언어 · 위치 · 상태막대(고정|원래) · 권한 <종류> · 저장값 <키>
-  press <이름> (버튼|입력칸|탭|스위치|줄|링크, 길게, 두 번, 서버)
+  press <이름> (버튼|입력칸|탭|스위치|줄|링크, 길게, 두 번, 서버)   종류는 같은 이름이 여럿일 때만 적는다. 그때 종류를 알려 준다
   type [<칸>] = <글자> (내림, 엔터)
   move 찾기 <이름> · 위로|아래로|왼쪽|오른쪽 · 뒤로 · 끌기 <이름> => <이름> · 슬라이더 <이름> = <0~100> · 벌리기|오므리기 <이름>
   turn 가로|세로|접기|펴기
@@ -103,6 +103,8 @@ def lint(step):
     verb = a.split(" ")[0]
     if c in ("open", "clear") and a:
         return f"{c} 는 인자를 받지 않는다"
+    if c == "ready" and a and not os.path.isdir(a):
+        return "앱 파일(.app)이 없다. 이미 깔린 앱은 ready 만 부른 뒤 `app 켜기 <번들 ID>` 로 연다"
     if c == "press" and not a:
         return "누를 이름이 없다"
     if c == "press" and not w and "스위치" not in o:
@@ -135,7 +137,7 @@ class Sim:
         self.args, self.data = args, data
         self.conf = pf.pairs(data, "시뮬레이터")
         self.app = self.conf.get("앱", "")
-        self.name, self.undo, self.rec, self.lang = name, [], None, None
+        self.name, self.undo, self.shut, self.rec, self.lang = name, [], [], None, None
         self.approved = set(args.approved)
         self.since = datetime.datetime.now()
         d = find_device(name)
@@ -177,10 +179,36 @@ class Sim:
                 for root in roots if isinstance(roots, list) else [roots]:
                     flatten(root, items)
                 f = items[0]["box"]
+                if self.folding():  # 뿌리의 크기는 펼치거나 돌린 뒤에도 앞의 방향을 말한다. 요소의 자리는 켜진 화면 기준이다
+                    f[2:] = [self.screen()[k] for k in ("width", "height")]
                 if f[2] > 0 and len(items) > 1:
+                    self.fill(items)
                     return Screen(items, f[2], f[3], str((roots[0] if isinstance(roots, list) else roots).get("pid")))
             time.sleep(0.3 * (n + 1))
         raise Stop("화면을 읽지 못했다")
+
+    def fill(self, items):
+        """일부 iOS 는 스위치가 든 줄을 이름 없는 묶음으로만 준다. 그 자리를 물으면 안이 나온다. 채우지 않으면 '안보임' 이 저절로 맞는다."""
+        w, h = items[0]["box"][2:]
+        named = [i["box"] for i in items[1:] if i["name"]]
+        rows = dict.fromkeys(tuple(i["box"]) for i in items[1:] if i["type"] == "Group" and not i["name"] and i["box"][2] >= 44 and 28 <= i["box"][3] <= 200)
+        rows = [b for b in rows if 0 <= b[0] + b[2] / 2 <= w and 0 <= b[1] + b[3] / 2 <= h and not any(inside(b, n) or inside(n, b) for n in named)]
+
+        def ask(b):
+            r = self.axe("describe-ui", "--point", f"{b[0] + b[2] / 2:.0f},{b[1] + b[3] / 2:.0f}", ok=False)
+            if r.returncode and "No translation object" in r.stderr + r.stdout:  # 그 자리에 아무것도 없다
+                return []
+            try:
+                got, n = [items[0]], json.loads(r.stdout)
+            except ValueError:
+                raise Stop("화면의 빈 줄을 읽지 못했다")
+            for x in n if isinstance(n, list) else [n]:  # 이름 있는 요소의 안쪽 조각은 물을 때마다 나왔다 안 나왔다 한다
+                flatten({**x, "children": []} if x.get("AXLabel") else x, got)
+            return [i for i in got[1:] if i["name"] and inside(i["box"], b)]
+
+        with ThreadPoolExecutor(4) as ex:
+            for more in ex.map(ask, rows):
+                items += more
 
     def until(self, want, seconds):
         """기대가 모두 맞을 때까지 기다린다. 맞으면 None, 끝까지 아니면 어긋난 기대와 마지막 화면."""
@@ -230,14 +258,17 @@ class Sim:
         return None
 
     def cmd_clear(self, a="", o=None, w=(), keep=None, photo=True):
+        n = len(self.shut)
         for _ in range(6):
             s = self.read()
             c = self.cover(s, keep)
             if not c and photo:
                 c = self.photo_cover()
             if not c:
-                return "덮은 것이 없다"
+                return "닫았다" if self.shut[n:] else "덮은 것이 없다"
             row, name = c
+            self.shut.append(f"{self.item} {name[:40]}".strip())
+            print(f"[{self.name}] 닫은 창: {name[:40]}", flush=True)
             if row is None:
                 no = next((i for i in s.items if i["name"] in DENY), None)
                 if not no:
@@ -605,6 +636,13 @@ class Sim:
                     raise Wrong(f"{a} 를 보냈는데 화면이 그대로다")
                 time.sleep(0.3)
             return "접혔다" if a == "접기" else "펴졌다"
+        if self.folding():
+            turned = lambda: (self.screen()["orientation"] == "landscape") == (a == "가로")
+            if not turned():
+                self.axe("rotate", "right" if a == "가로" else "left", ok=False)
+                if not turned():
+                    raise Wrong(f"기기가 {a} 로 돌지 않았다")
+            return f"화면이 {a} 다"
         want = "landscapeLeft" if a == "가로" else "portrait"
         self.run("xcrun", "devicectl", "device", "orientation", "set", "-d", self.udid, want)
         end = time.time() + max(self.args.wait, 1)
@@ -617,13 +655,16 @@ class Sim:
         wide = s.w > s.h
         return f"기기는 {a} 이고 앱은 {'가로' if wide else '세로'} 다" + ("" if wide == (a == "가로") else "(앱이 돌지 않는 화면일 수 있다)")
 
-    def displays(self):
-        return self.device("info", "displays").get("displays", [])
+    def screen(self):
+        """접는 기기에서 지금 켜진 화면."""
+        try:
+            return json.loads(self.run(axe_path(), "--output", "json", "displays", "--udid", self.udid).stdout)["data"]["result"]["activeScreen"]
+        except (ValueError, KeyError, TypeError):
+            raise Stop("켜진 화면을 읽지 못했다")
 
     def folded(self):
-        """접는 기기에서 바깥 화면이 켜져 있으면 True, 안쪽이면 False, 화면이 하나인 기기면 None."""
-        d = self.displays()
-        return None if len(d) < 2 else bool(d[0].get("active"))
+        """접는 기기에서 바깥 화면이 켜져 있으면 True, 안쪽이면 False, 접지 않는 기기면 None."""
+        return self.screen()["role"] == "outer" if self.folding() else None
 
     def cmd_set(self, a, o, w):
         name, _, val = (x.strip() for x in a.partition("="))
@@ -728,7 +769,7 @@ class Sim:
         return (lines if h < 0 else lines[::-1]), bpp // 8
 
     def port(self):
-        d = next((x for x in self.displays() if x.get("active")), None) if self.folding() else None
+        d = next((x for x in self.device("info", "displays").get("displays", []) if x.get("active")), None) if self.folding() else None
         return [f"--display={d['name']}"] if d else []
 
     def folding(self):
@@ -765,7 +806,7 @@ class Sim:
         return f"{os.path.basename(base)}.png 와 이름 목록 ({self.facts(now)})"
 
     def state(self, s):
-        fold = self.folded() if self.folding() else None
+        fold = self.folded()
         return {"기기": self.kind, "OS": self.os, "빌드": (self.installed(self.app)[:8] if self.app else "") or "모름", "화면": f"{s.w:g}x{s.h:g}",
                 "방향": "가로" if s.w > s.h else "세로", "접힘": {True: "접힘", False: "펼침", None: "해당 없음"}[fold],
                 "밝기 모드": self.ctl("ui", "appearance", ok=False).stdout.strip() or "모름", "시각": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}

@@ -31,6 +31,7 @@ if tool == "pgrep": sys.exit(0 if os.path.exists(D + "/window") else 1)
 if tool == "open": sys.exit(0)
 if a[0] == "--sdk": sys.exit(1)
 if tool == "axe":
+    if a[0] == "--output": a = a[2:]
     u = a[a.index("--udid") + 1]; log(u); w = load(u); s = w["screens"][w["now"]]; free = not w.get("stuck"); opt = lambda k: float(a[a.index(k) + 1])
     def goto(n): w["now"] = n; save(u, w)
     def tapped(x, y):
@@ -44,7 +45,12 @@ if tool == "axe":
         if w.get("broken"): sys.exit(1)
         pid = w.get("launches", 0)
         if w.get("lag"): w["lag"] -= 1; pid -= 1; s = w["screens"][w["old"]]; save(u, w)
-        print(json.dumps([{"type": "Application", "pid": 1 if s.get("app") == " " else 100 + pid, "AXLabel": s.get("app", "App"), "frame": {"x": 0, "y": 0, "width": 400, "height": 800}, "children": s["items"]}]))
+        root = {"type": "Application", "pid": 1 if s.get("app") == " " else 100 + pid, "AXLabel": s.get("app", "App"), "frame": {"x": 0, "y": 0, "width": 400, "height": 800}}
+        if "--point" in a:
+            if w.get("point"): print(w["point"], file=sys.stderr); sys.exit(1)
+            x, y = map(float, a[a.index("--point") + 1].split(",")); f = lambda i: i["frame"]
+            print(json.dumps(next((i["inner"] for i in s["items"] if "inner" in i and f(i)["x"] <= x <= f(i)["x"] + f(i)["width"] and f(i)["y"] <= y <= f(i)["y"] + f(i)["height"]), root))); sys.exit(0)
+        print(json.dumps([{**root, "children": [{k: v for k, v in i.items() if k != "inner"} for i in s["items"]]}]))
     elif a[0] in ("touch", "tap"): tapped(opt("-x"), opt("-y"))
     elif a[0] == "swipe":
         way = "down" if opt("--start-y") > opt("--end-y") else "up"
@@ -55,6 +61,11 @@ if tool == "axe":
             if i["AXLabel"] == a[2]: i["AXValue"] = str(opt("--value") / 100)
         save(u, w)
     elif a[0] == "hinge" and free: w["fold"] = a[2] == "0"; save(u, w)
+    elif a[0] == "rotate" and free: w["wide"] = a[1] == "right"; save(u, w)
+    elif a[0] == "displays" and w.get("dark"): print("{}")
+    elif a[0] == "displays":
+        wide = w.get("wide", False); x, y = (300, 600) if w.get("fold") else (400, 800)
+        print(json.dumps({"data": {"result": {"activeScreen": {"role": "outer" if w.get("fold") else "inner", "orientation": "landscape" if wide else "portrait", "width": max(x, y) if wide else x, "height": x if wide else y}}}}))
     elif a[:2] == ["settings", "set"] and free: w["motion"] = a[3]; save(u, w)
     elif a[:2] == ["settings", "show"]: print("reduce-motion: " + w.get("motion", "off"))
     elif a[0] == "button" and free:
@@ -66,13 +77,13 @@ if tool == "axe":
         save(u, w)
     sys.exit(0)
 if a[:3] == ["simctl", "list", "devices"]:
-    ds = [{"name": load(f[:-5]).get("called", f[:-5]), "udid": f[:-5], "state": "Booted", "isAvailable": True, "deviceTypeIdentifier": "x.iPhone-17"} for f in sorted(os.listdir(D)) if f.endswith(".json")]
+    ds = [{"name": load(f[:-5]).get("called", f[:-5]), "udid": f[:-5], "state": "Booted", "isAvailable": True, "deviceTypeIdentifier": "x." + load(f[:-5]).get("kind", "iPhone-17")} for f in sorted(os.listdir(D)) if f.endswith(".json")]
     print(json.dumps({"devices": {"com.example.SimRuntime.iOS-27-2": ds}})); sys.exit(0)
 if a[0] == "devicectl":
     u = a[a.index("-d") + 1]; log(u); w = load(u)
     if "set" in a:
         if not w.get("stuck"): w["orient"] = a[-1]; save(u, w)
-    else: print(json.dumps({"result": {"deviceOrientationNonFlat": w.get("orient", "portrait"), "displays": [{"active": w.get("fold", False)}, {"active": not w.get("fold")}]}}))
+    else: print(json.dumps({"result": {"deviceOrientationNonFlat": w.get("orient", "portrait"), "displays": [{"name": "밖", "active": w.get("fold", False)}, {"name": "안", "active": not w.get("fold")}]}}))
     sys.exit(0)
 verb, rest = a[1], a[2:]
 if verb == "create":
@@ -232,6 +243,7 @@ def _(w):
     ask = {"items": [el("위치를 쓰도록 허용할까요?", (50, 300, 300, 200), "Sheet"), el("한 번 허용", (60, 380, 280, 40)), el("허용 안 함", (60, 440, 280, 40)), *HOME["items"]], "tap": pop["tap"]}
     eq(w.sim("S2", now="창", screens={"창": ask}).go("press 열기 → 보임 다음 화면", on=("S2",)), 0, "권한 창은 거절하고 누른다")
     eq(w.touches("S2")[0], (200, 460), "권한 창에서 누른 자리")
+    eq((w.sim("S2", now="창", screens={"창": ask}).go("clear", on=("S2",)), "닫은 창: 위치를 쓰도록" in w.out), (0, True), "무엇을 닫았는지 답한다")
 
 
 @case(COMMANDS, "표에-없는-창")
@@ -263,6 +275,23 @@ def _(w):
 @case(COMMANDS, "읽기-실패")
 def _(w):
     eq(w.sim(broken=True).go("check 안보임 없는 글"), 2, "못 읽은 화면에서 '안보임' 은 맞음이 아니다")
+
+
+@case(COMMANDS, "빈-줄은-자리로-묻는다")
+def _(w):
+    """일부 iOS 는 스위치가 든 줄을 이름 없는 묶음으로만 준다. 그 자리를 물으면 안의 스위치가 나온다."""
+    row = lambda v, y=100: {**el("", (20, y, 360, 50), "Group"), "inner": {**el("동작 줄이기", (36, y + 10, 330, 28), "CheckBox", v), "children": [el("동작 줄이기", (36, y + 12, 78, 20))]}}
+    on = lambda v: {"items": [el("동작", (150, 60, 80, 20), "Heading"), row(v)], "tap": [[(300, 100, 380, 150), "켠"]]}
+    eq(w.sim(now="끈", screens={"끈": on("0"), "켠": on("1")}).go("press 동작 줄이기 → 켜짐 동작 줄이기", "shot 뒤"), 0, "빈 줄 안의 스위치")
+    eq(w.file("뒤.json").count('"동작 줄이기"'), 1, "안쪽 조각은 세지 않는다")
+    eq(w.sim(now="끈", screens={"끈": on("0")}).go("check 안보임 동작 줄이기"), 1, "빈 줄에 가린 이름을 없다고 하지 않는다")
+    eq(w.sim(now="끈", screens={"끈": on("0")}, point="Error: 끊겼다").go("check 안보임 재생"), 2, "빈 줄을 읽지 못하면 없다고 하지 않는다")
+    eq(w.sim(now="끈", screens={"끈": on("0")}, point="Error: No translation object returned").go("check 안보임 재생"), 0, "그 자리에 정말 아무것도 없다")
+    group = lambda *box: el("", box, "Group")
+    other = {**group(20, 300, 360, 50), "inner": el("줄 밖의 이름", (0, 500, 400, 60))}
+    plain = {"items": [el("재생", (20, 100, 360, 50)), group(20, 100, 360, 50), group(0, 0, 400, 800), group(20, 400, 360, 1), other]}
+    eq(w.sim("S2", now="홈", screens={"홈": plain}).go("check 보임 재생; 안보임 줄 밖의 이름", on=("S2",)), 0, "줄 밖의 것은 더하지 않는다")
+    eq(sum("--point" in c for c in w.calls(name="S2")), 1, "이름이 있는 줄의 바탕, 화면 전체 묶음, 구분선은 묻지 않는다")
 
 
 @case(COMMANDS, "스위치-자리")
@@ -464,7 +493,7 @@ def pure():
 
 
 BAD = {"open 창": "인자를 받지", "clear 창": "인자를 받지", "press → 보임 홈": "누를 이름", "press 열기": "기대가 없다", "app 열기": "가운데 하나다", "app 링크 demo://a": "기대가 없다",
-       "app 푸시 a.json": "기대가 없다", "move 옆으로": "말을 모른다", "move 뒤로": "기대가 없다", "move 끌기 가 => 나": "기대가 없다", "turn 옆": "가운데 하나다", "set 다크": "꼴이 아니다",
+       "app 푸시 a.json": "기대가 없다", "ready com.example.app": "앱 파일(.app)이 없다", "move 옆으로": "말을 모른다", "move 뒤로": "기대가 없다", "move 끌기 가 => 나": "기대가 없다", "turn 옆": "가운데 하나다", "set 다크": "꼴이 아니다",
        "type 찾기": "꼴이 아니다", "shot → 보임 홈": "이름이 없다", "rec": "이름이 없다", "go": "이름이 없다", "shot 가/나": "폴더를", "rec .숨김": "폴더를", "check": "볼 것이 없다",
        "눌러 열기": "모르는 명령", "check 값 찾기": "값 기대는", "check 있음 홈": "모르는 기대", "check 보임": "모르는 기대"}
 GOOD = ("open", "clear", "press 재생 (스위치)", "press 열기 → 보임 홈", "app 켜기", "app 링크 demo://a → 보임 홈", "move 찾기 홈", "move 아래로", "turn 접기", "set 다크 = 켬", "shot 홈", "check 보임 홈", "check → 값 찾기 = 가")
@@ -597,8 +626,20 @@ def _(w):
 
 @case(COMMANDS, "접는-기기")
 def _(w):
-    eq((w.sim().go("turn 접기"), w.go("turn 펴기")), (0, 0), "접고 펴기")
-    eq((w.sim("S2", stuck=True).go("turn 접기", on=("S2",)), "그대로다" in w.out), (1, True), "접히지 않음")
+    eq((w.sim(kind="iPhone-Duo").go("turn 접기", "shot 접힘"), w.go("turn 펴기", "shot 펼침")), (0, 0), "접고 펴기")
+    eq([json.loads(w.file(f"{n}.json"))["conditions"]["접힘"] for n in ("접힘", "펼침")], ["접힘", "펼침"], "사진에 접힘을 적는다")
+    eq((w.sim("S2", kind="iPhone-Duo", stuck=True).go("turn 접기", on=("S2",)), "그대로다" in w.out), (1, True), "접히지 않음")
+    eq((w.go("turn 가로", on=("S2",)), "돌지 않았다" in w.out), (1, True), "돌지 않음")
+    eq((w.sim("S3", kind="iPhone-Duo", dark=True).go("turn 가로", on=("S3",)), "켜진 화면을 읽지 못했다" in w.out), (2, True), "화면을 못 읽으면 맞다고 하지 않는다")
+
+
+@case(COMMANDS, "펼친-가로")
+def _(w):
+    """펼치거나 돌린 뒤에는 뿌리 요소의 크기가 앞의 방향을 말한다. 켜진 화면의 크기를 따로 읽는다."""
+    s = {"items": [TEXT("홈"), el("오른쪽 버튼", (600, 100, 100, 60))], "tap": [[(600, 100, 700, 160), "다음"]]}
+    eq(w.sim(now="넓은", screens={"넓은": s}, kind="iPhone-Duo").go("turn 가로", "shot 가로", "press 오른쪽 버튼 → 보임 다음 화면"), 0, "오른쪽 끝의 것도 화면 안이다")
+    eq([json.loads(w.file("가로.json"))["screen"][k] for k in "wh"], [800, 400], "켜진 화면의 크기")
+    eq((w.go("turn 가로"), w.go("turn 세로"), [c.split()[2] for c in w.calls("axe rotate")]), (0, 0, ["right", "left"]), "이미 그 방향이면 돌리지 않는다")
 
 
 @case(COMMANDS, "녹화-틀린-차례")
@@ -665,6 +706,7 @@ def _(w):
     pop = {"items": [el("새 소식", (50, 300, 300, 200), "Sheet"), el("닫기", (60, 440, 280, 40)), *HOME["items"]], "tap": [[[60, 440, 340, 480], "처음"]]}
     p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "버튼 닫기")]))
     eq(run_list(w.sim(screens={"창": pop}, start=["창"]), "## T-01 연다\n- press 열기 → 보임 다음 화면\n", project=p), 0, "창을 닫고 돌린다")
+    yes("닫은 창: T-01 새 소식" in w.file("tests-result.md"), "닫은 창을 결과에 적는다")
 
 
 @case(LIST, "읽기-실패-안보임")

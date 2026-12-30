@@ -167,6 +167,8 @@ def tests(a, sims, text, name):
             out += [f"## {sim.name}", ""]
         out += [f"{len(rows)}개 가운데 합격 {n[0]}, 기대와 다름 {n[1]}, 끝까지 못 감 {n[2]}, 안 돌림 {n[3]}", "", "| 항목 | 판정 | 까닭 |", "|---|---|---|"]
         out += [f"| {cell(it['id'] + ' ' + it['title']).strip()} | {k} | {cell(why)}{f' (사진 {pic})' if pic else ''} |" for it, k, why, pic, _, _ in rows]
+        if sim.shut:
+            out += ["", "닫은 창: " + ", ".join(dict.fromkeys(sim.shut))]
         human = [f"{it['id']} {h}" for it, k, *_ in rows if k != SKIP for h in it["human"]]
         if human:
             out += ["", f"사람이 볼 것 {len(human)}가지: " + ", ".join(human)]

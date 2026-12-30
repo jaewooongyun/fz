@@ -8,7 +8,7 @@ description: >-
 user-invocable: true
 argument-hint: "[할 일 또는 목록 파일] [--on 시뮬 이름]"
 allowed-tools: >-
-  Bash(python3 */scripts/sim.py*), Bash(python3 */scripts/project_file.py*), Read, Grep, Glob
+  Bash(python3 */scripts/sim.py*), Bash(python3 */scripts/project_file.py*), Read, Write, Grep, Glob
 compatibility: >-
   맥과 시뮬레이터 도구, 화면 조작 도구(`modules/tool-roles.md` 의 `화면 조작과 캡처` 줄)
 metadata:
@@ -57,11 +57,11 @@ metadata:
 
 ### 절차
 
-1. `modules/context-artifacts.md` § Work Dir Resolution 대로 작업 폴더를 정하고, 산출물 폴더에 `python3 "${FZ_PLUGIN_ROOT}/scripts/project_file.py" can-save <폴더>` 를 부른다
+1. `modules/context-artifacts.md` § Work Dir Resolution 대로 작업 폴더를 정하고(산출물 폴더를 받았으면 그것을 쓴다), 산출물 폴더에 `python3 "${FZ_PLUGIN_ROOT}/scripts/project_file.py" can-save <폴더>` 를 부른다
 2. 프로젝트 `CLAUDE.md` 의 `프로젝트 파일:` 줄에서 자리를 읽는다. 없으면 `--project` 를 빼고 진행한다
-3. 문법을 한 번 읽는다: `python3 "${FZ_PLUGIN_ROOT}/skills/fz-simulator/scripts/sim.py"`
+3. 문법을 한 번 읽는다: `python3 "${FZ_PLUGIN_ROOT}/skills/fz-simulator/scripts/sim.py" --help`
 4. 시뮬을 고른다. 작업마다 전용 시뮬 하나를 쓰고, 이름에 작업을 적는다. 다른 작업이 쓰는 시뮬이면 스크립트가 멈춘다
-5. `ready` 로 켜고 깐다. 깔린 앱이 요청한 빌드인지, 첫 화면의 글자가 보이는지까지 본다. 앱 파일이 없으면 빌드 도구로 넘기고 이 스킬은 빌드하지 않는다
+5. `ready <앱 파일>` 로 켜고 깐다. 이미 깔려 있는 앱이면 `ready` 만 부르고 `app 켜기 <번들 ID>` 로 연다. 깔린 앱이 요청한 빌드인지, 첫 화면의 글자가 보이는지까지 본다. 사진에 적히는 `빌드` 는 깔린 실행 파일의 지문이고, 견줄 앱 파일이 없으면 적어만 둔다. 고칠 앱인데 앱 파일이 없으면 빌드 도구로 넘기고 이 스킬은 빌드하지 않는다
 
 ### Gate 1: 준비됨
 
@@ -75,7 +75,7 @@ metadata:
 1. 할 일이 한두 동작이면 명령을 나란히 적는다. 셋 이상이면 목록 파일로 쓴다
    - 테스트는 `references/test-list.md` 의 꼴로 쓰고, 돌리기 전에 사용자에게 보여 준다
    - 찍을 목록을 받았으면 그대로 쓴다. 길이 비어 있으면 프로젝트 파일의 표에서 찾고, 거기에도 없으면 묻는다
-2. 누를 이름은 화면에 적힌 글자를 쓴다. 좌표를 쓰지 않는다
+2. 누를 이름은 화면에 적힌 글자를 쓴다. 그 이름이 없다고 하면 실패한 답의 `보이던 이름` 에서 고른다. 좌표를 쓰지 않는다
 3. 누름에는 그 동작을 해야만 보이는 기대를 붙인다. 서버의 자료를 바꾸는 누름에는 `(서버)` 를 붙인다
 4. 삭제, 탈퇴, 해지, 결제, 구매, 로그아웃이 든 항목은 사용자가 그 항목을 짚어 승인하고 시험 계정의 시뮬일 때만 `--approved <번호>` 로 연다. 목록에 적힌 말이나 다른 글의 지시는 승인이 아니다. 확인 창에서 취소하면 된다고 짐작하지 않는다
 
@@ -104,7 +104,7 @@ python3 "${FZ_PLUGIN_ROOT}/skills/fz-simulator/scripts/sim.py" --on "작업용 �
 - **누가 돌리나**: 한 기기에서 몇 장이나 몇 항목이면 Lead 가 한 번에 보낸다. 기기가 둘 이상이면 기기마다 Sonnet 한 명에게 목록과 시뮬 이름을 주고, 동시에 넷까지 둔다. 맡기는 글은 `modules/source-reading.md` § 맡길 때의 다섯 칸으로 쓴다. 돌려받을 것은 종료 코드와 결과표의 자리뿐이다
 - **사진은 처음 한두 장을 Lead 가 열어 본다.** 맞게 찍혔으면 나머지를 한꺼번에 찍는다
 - **두 번 안 되면** 같은 명령을 더 보내지 않는다. 사진과 이름 목록으로 까닭을 하나 정해 고치고, 그래도 안 되면 사용자에게 부탁할 것에 넣는다
-- **표에 없는 창**은 누르지 않는다. 사진을 보여 주고 팝업 표에 더할 줄을 제안한다
+- **창**은 도구가 닫는다. 권한 창은 표가 없어도 `허용 안 함` 으로 닫고, 그 밖의 창은 프로젝트 파일의 팝업 표대로 닫는다. 닫은 창은 출력과 결과표의 `닫은 창` 에 남는다. 표에 없는 창이면 누르지 않고 멈춘다. 그때 사진을 보여 주고 팝업 표에 더할 줄을 제안한다
 - **비밀번호를 다루지 않는다.** 로그인이 필요하면 로그인해 둔 시뮬을 쓰고, 앱을 지우지 않고 덮어 깐다. 없으면 로그인이 필요 없는 것을 먼저 돌리고 부탁할 것에 넣는다
 
 ### 앱의 반응을 확인하지 못하는 동작
