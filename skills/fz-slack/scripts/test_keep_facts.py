@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import keep_facts  # noqa: E402
 
 TOOL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "keep_facts.py")
-BASE = "@mina 3월 4일 배포에 2건이 들어갑니다. 정렬은 바뀌지 않습니다. `sortKey` 는 https://example.com/a?v=2 에 적었습니다. 서버 값은 모릅니다."
+BASE = "@mina 3월 4일 배포에 2건이 들어갑니다. 정렬은 바뀌지 않습니다. `sortKey` 와 `n−1` 은 https://example.com/a?v=2 에 적었습니다. 서버 값은 모릅니다."
 SOFT = BASE.replace("들어갑니다", "들어가요").replace("바뀌지 않습니다", "그대로 두고 바꾸지 않아요").replace("적었습니다", "적어 뒀어요").replace("모릅니다", "몰라요")
 # 이름: (다듬은 글, 종료 코드, 알림에 있어야 할 낱말)
 CASES = {
@@ -18,6 +18,7 @@ CASES = {
     "날짜": (BASE.replace("3월 4일", "3월 5일"), 1, "숫자"),
     "멘션": (BASE.replace("@mina ", ""), 1, "멘션"),
     "링크": (BASE.replace("v=2", "v=3"), 1, "링크"),
+    "코드-안의-빼기": (BASE.replace("`n−1`", "`n-1`"), 1, "n-1"),
     "코드-이름": (BASE.replace("`sortKey`", "정렬 기준"), 1, "코드 이름"),
     "부정어": (BASE.replace("바뀌지 않습니다", "바뀝니다"), 1, "아니라는 말"),
     "모름의-말": (BASE.replace("모릅니다", "같습니다"), 1, "모른다는 말"),
@@ -40,8 +41,15 @@ def words():
     return [f"{kind}: {a}" for kind, rows in WORDS.items() for a, b in rows if count(kind, a) <= count(kind, b)] + [f"잘못 셈: {s}" for s in SAME if count("아니라는 말", s)]
 
 
+def signs():
+    """부호가 뒤집힌 것은 다르고, 이음표는 부호가 아니다."""
+    nums = lambda t: sorted(keep_facts.facts(t)["숫자"].elements())
+    want = {"왼쪽 -5pt": ["-5pt"], "왼쪽 −5pt": ["-5pt"], "왼쪽 5pt": ["5pt"], "+3건": ["+3건"], "3-5일": ["3-5일"], "10~12": ["10", "12"], "iOS-18": ["18"], "3월-5월": ["3월", "5월"], "3시간-5시간": ["3시간", "5시간"], "오프셋-5pt": ["-5pt"], "오프셋+5pt": ["+5pt"], "오프셋−5pt": ["-5pt"], "총5건": ["5건"], "v0.72.1": ["v0.72.1"], "iPhone17": ["iPhone17"], "A5용지": ["A5"]}
+    return [f"{t}: {nums(t)}" for t, n in want.items() if nums(t) != n]
+
+
 def main():
-    miss = words()
+    miss = words() + signs()
     bad = bool(miss)
     print(f"FAIL 세는-말 {miss}" if miss else "OK 세는-말")
     with tempfile.TemporaryDirectory(prefix="fz-facts-test.") as d:
