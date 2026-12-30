@@ -85,6 +85,7 @@ Tokens used in `provides` / `needs` fields across existing skills:
 | `doc-modernization` | Guides and docs refreshed against current external sources |
 | `memory-management` | Memory lifecycle operations (audit, gc, organize) |
 | `memory-recall` | Context-aware learning retrieval from topic files |
+| `screen-shots` | App screen captures with device, font size, and steps recorded |
 
 ---
 

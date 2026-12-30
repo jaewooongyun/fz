@@ -105,3 +105,15 @@ PR 코멘트 반영해줘	pr-comment-review	-	분석 낱말 없음
 27은 다른 티켓에서 개선할게	-	fz-discover	약속 — 요청이 아니다
 커밋하고 PR 올려줘	fz-commit,fz-pr	review-to-ship,fix-to-ship	사전 정의에 없다 — 동적 구성으로 간다
 계획 세워서 구현하고 리뷰까지	fz-plan,fz-code,fz-review	full-cycle	말한 리뷰를 체인 뒤에 잇는다
+메인 화면 찍어줘	fz-simulator	-	화면 사진
+시뮬에서 테스트 돌려줘	fz-simulator	fz-code	앱을 눌러 보는 시험
+테스트 코드 짜줘	fz-code	fz-simulator	시험 코드 쓰기
+구현하고 화면 확인까지 해줘	fz-code,fz-simulator	-	말한 화면 확인을 뒤에 잇는다
+앱 켜서 로그인되는지 확인해줘	fz-simulator	-	켜서 본다
+앱 켜면 크래시 나	fz-fix	fz-simulator	버그 알림
+화면 녹화 감지 로직 만들어줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
+화면 캡처 방지 기능 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
+화면 캡처해줘	fz-simulator	-	화면 사진
+화면 녹화 차단 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
+화면 녹화 기능 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다
+화면 캡처 로직 구현해줘	fz-code	fz-simulator	찍어 달라는 말이 아니다

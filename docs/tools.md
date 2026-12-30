@@ -18,7 +18,11 @@ Claude Code 는 꼭 있어야 하고 나머지는 없어도 fz 가 끝까지 돈
 | **Context7 MCP** | `claude plugin install context7@claude-plugins-official` |
 | **gh** (GitHub CLI) | `brew install gh` 뒤 `gh auth login` |
 | **pr-review-toolkit** | 공식 마켓플레이스에서 `/plugin` 으로 설치 |
-| **빌드 · 이슈 · 디자인 도구** | 프로젝트 `CLAUDE.md` 가 고른 도구의 공식 설치 문서를 따른다. Swift 빌드는 [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) |
+| **빌드 · 이슈 · 디자인 · 위키 도구** | 프로젝트 `CLAUDE.md` 가 고른 도구의 공식 설치 문서를 따른다. Swift 빌드는 [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) |
+| **AXe** (시뮬레이터 조작) | `brew install cameroncooke/axe/axe` |
+| **Pillow** (비교 그림) | `python3 -m pip install pillow` |
+| **koreanizer** (문장 다듬기) | 그 플러그인의 마켓플레이스를 더한 뒤 `/plugin` 으로 설치 |
+| **대화 커넥터** (Slack 등) | Claude 설정의 커넥터에서 연결 |
 
 pr-review-toolkit 은 fz 절차가 스스로 부르지 않는다. 사용자가 그 관점의 검토를 따로 요청했는데 없으면 띄울 수 없다고 알린다.
 

@@ -30,6 +30,7 @@
 | fz-manage | `관리\|스킬.*목록\|의존성\|체크\|벤치마크\|일괄.*평가\|건강.*체크\|생태계.*점검\|트리거.*벤치마크` | `manage\|skill.*list\|depend\|check\|benchmark\|batch.*eval\|health.*check\|trigger.*benchmark` |
 | fz-modernize | `최신화\|모더나이제이션\|모더나이즈\|가이드 업데이트\|문서 갱신\|문서 업데이트\|stale 정리\|deprecated 정리\|구버전 정리\|새 모델 출시\|최신 모델` | `modernize\|reference 업데이트\|[Oo]pus ?-?5\|[Ss]onnet ?-?5\|[Ff]able ?-?5\|(?<![A-Za-z0-9])[Hh]aiku[ -]?5(?![A-Za-z0-9]\|[개번명건회줄초분축턴월종장]\|라운드\|차례\|시간)\|(?<![A-Za-z0-9])[Gg][Pp][Tt][ -]?6(?![A-Za-z0-9]\|[개번명건회줄초분축턴월종장]\|라운드\|차례\|시간)\|GPT.*5\.\d\|[Oo]pus.*4\.\d` |
 | fz-memory | `메모리.*정리\|메모리.*관리\|메모리.*감사\|교훈.*회상\|기억.*떠올려` | `memory.*audit\|memory.*gc\|memory.*recall\|memory.*organize\|cleanup.*memory` |
+| fz-simulator | `시뮬(레이터)?\S*.*(켜\|찍\|캡처\|눌러\|누르\|돌려\|돌리\|테스트\|확인\|열어\|조작\|녹화\|스크린샷\|봐)\|화면.*(찍어\|캡처\|녹화)(?!\s*(감지\|방지\|차단\|기능\|로직))\|화면\s*확인까지\|스크린샷.*(찍\|떠)\|앱\S*\s*(켜서\|켜고\|띄워\|열어서).*(확인\|봐\|눌러)` | `simulator.*(run\|open\|tap\|test)\|take.*screenshot` |
 
 ## 파이프라인 전용 트리거
 

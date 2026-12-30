@@ -354,6 +354,8 @@ discover-{phase}.md (DISCOVER_TAG=plan|code|review): APPEND + topic header
       - 쓰기가 안 되는 폴더 → 저장 없이 진행하고 그 사실을 알린다
 ```
 
+회사의 대화 · 티켓 · 위키 · 시안 · 앱 사진을 다루는 스킬이 체인에 들면 폴더를 만들기 **전에** `python3 "${FZ_PLUGIN_ROOT}/scripts/project_file.py" can-save <폴더>` 를 부른다(인자와 뜻: `modules/source-reading.md` § 저장할 자리). 0 이 아니면 폴더와 `index.md` 를 만들지 않고 둘 곳을 묻는다.
+
 머리표: 작업 폴더 — 소유자가 3-b 를 '세션당 한 번 묻기' 로 돌렸을 때 그 질문의 header 칸에 이 글자 그대로 쓴다. 리포터(`scripts/fz_telemetry_report.py` § 10 질문)가 이 머리표로 작업 폴더 질문을 센다(기본 저장이면 0 이 기대값이다).
 
 **Gate 0 (Work Dir Resolution):**

@@ -396,12 +396,13 @@ metadata:
 
 ### 언제 에이전트를 띄우는가?
 
-만드는 일은 Lead 가 끝까지 한다. 에이전트는 두 자리에만 둔다.
+만드는 일은 Lead 가 끝까지 한다. 에이전트는 세 자리에만 둔다.
 
 | 자리 | 누가 | 정본 |
 |------|------|------|
 | 만들지 않은 쪽의 검토 | GPT, 못 쓰면 새 Claude. 구조 신호면 구조 눈 하나 더 | `modules/mode-gate.md` |
 | 깊은 실행 | 사용자가 `--deep` 을 말했을 때 Workflow 스크립트 | `modules/mode-gate.md` § 깊은 실행 |
+| 긴 자료 읽기와 정해진 조작 | Sonnet, 동시에 넷까지. 사실만 돌려받고 판단은 Lead | `modules/source-reading.md` § 맡길 때 |
 
 ### Workflow 안의 에이전트
 

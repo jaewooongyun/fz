@@ -210,7 +210,7 @@
 
 ```
 provides/needs 체인:
-needs=none (진입점): fz-plan, fz-search, fz-fix, fz-discover
+needs=none (진입점): fz-plan, fz-search, fz-fix, fz-discover, fz-simulator
 needs=planning:      fz-code
 needs=code-changes:  fz-review, fz-commit
 needs=commit:        fz-pr

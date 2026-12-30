@@ -46,7 +46,9 @@
     "perl":    { "required": false, "note": "GPT 호출 래퍼(scripts/gpt-call.sh · scripts/gpt_independent.sh)가 어댑터를 자기 프로세스 그룹에서 띄운다 — 부재 시 gpt-call.sh 가 exit 11 로 끝나 GPT 단계만 못 한다" },
     "uvx":     { "required": false, "note": "번들 Serena MCP 기동 명령(.mcp.json) — 부재 시 번들 Serena 가 뜨지 않는다(Serena 는 선택 도구)" },
     "claude":  { "required": false, "note": "문서 최신성 lint 기본 실행의 설치 버전 확인(scripts/lint_doc_freshness.py — claude --version) — 부재 시 그 대조만 미판정 경고로 남는다" },
-    "which":   { "required": false, "note": "fz-skill 의 claude CLI 설치 확인(skills/fz-skill/references/skill-creator-integration.md) — 부재 시 그 확인만 못 한다" }
+    "which":   { "required": false, "note": "fz-skill 의 claude CLI 설치 확인(skills/fz-skill/references/skill-creator-integration.md) — 부재 시 그 확인만 못 한다" },
+    "xcrun":   { "required": false, "note": "시뮬레이터 조작(skills/fz-simulator/scripts/sim.py) — 부재 시 시뮬 스킬만 못 쓴다" },
+    "axe":     { "required": false, "note": "시뮬레이터 화면 읽기와 누르기(같은 스크립트) — 부재 시 도구가 설치 한 줄을 알리고 받은 사진으로 넘어간다" }
   },
 
   "shell_builtins": ["command"]
