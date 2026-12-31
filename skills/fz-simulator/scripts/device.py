@@ -619,7 +619,7 @@ class Sim:
         return self.until(parse_want(want), self.args.wait) is None
 
     def own(self):
-        """한 시뮬은 한 작업만 쓴다. 표시 파일에 쓰는 폴더를 적고, 30분 넘게 안 쓰면 놓은 것으로 본다."""
+        """한 시뮬은 한 작업만 쓴다. 표시 파일에 쓰는 폴더를 적고, 30분 넘게 안 쓰면 놓은 것으로 본다. 이번에 새로 얻었으면 True 를 준다."""
         # ponytail: 시간으로만 놓는다. 세션이 끝난 것을 알 수 있게 되면 그때 바꾼다
         d = os.path.join(os.environ.get("FZ_RUN_STATE") or os.path.expanduser("~/.fz/runs"), "sim")
         os.makedirs(d, exist_ok=True)
@@ -628,11 +628,20 @@ class Sim:
         with open(p, "a+", encoding="utf-8") as f:
             fcntl.flock(f, fcntl.LOCK_EX)   # 둘이 함께 들어오면 둘 다 빈 표시를 본다. 보기와 쓰기를 한 묶음으로 한다
             f.seek(0)
-            if f.read() not in ("", me) and time.time() - os.path.getmtime(p) < 1800:
+            was = f.read()
+            if was not in ("", me) and time.time() - os.path.getmtime(p) < 1800:
                 raise Stop(f'"{self.name}" 은 다른 작업이 쓰고 있다(30분 안에 조작함). 다른 시뮬을 쓰거나 기다린다')
             f.truncate(0)
             f.write(me)
         self.held = p   # 얻은 뒤에만 시각을 새로 한다. 거절당한 쪽이 남의 표시를 늘리지 않는다
+        return was != me
+
+    def free(self):
+        """얻어 놓고 쓰지 않은 시뮬을 놓는다."""
+        with open(self.held, "a+", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.truncate(0)
+        self.held = None
 
     def cmd_open(self, a, o, w):
         dev = self.run("xcode-select", "-p").stdout.strip()
@@ -824,8 +833,8 @@ class Sim:
         hides = []
         if w:
             self.expect(w, "찍기 전에 기다린")
-            if "영상" in o:   # 재생 버튼은 저절로 숨으므로 찍기 전에만 본다. 버튼이 아닌 글자는 찍는 순간에도 본다
-                hides = [x for x in w if x[0] != "안보임" and not self.met.without_buttons().holds(x)]
+            if "영상" in o:   # 재생 버튼은 저절로 숨으므로 보이는지는 찍기 전에만 본다. 버튼이 아닌 글자와 켜짐 · 꺼짐 · 값은 찍는 순간에도 본다
+                hides = [x for x in w if x[0] == "보임" and not self.met.without_buttons().holds(x)]
         elif "영상" in o:
             raise Usage("영상 화면은 기다릴 글자를 `→` 뒤에 적는다")
         end = time.time() + max(self.args.wait * 2, 1)

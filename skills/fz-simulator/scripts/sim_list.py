@@ -186,12 +186,23 @@ def tests(a, sims, text, name):
     return save(a, name, out), S.worst(code)
 
 
+def way(route, data):
+    """길에 든 `go 화면` 을 프로젝트 파일의 길과 도착 글자로 푼다. 그 둘이 바뀌면 다른 길로 찍는 것이다."""
+    out = []
+    for st in S.split_steps(route):
+        to, arrow, want = st.replace(" -> ", " → ").partition("→")
+        row = next((x for x in data.get("화면까지 가는 길", []) if to.strip() == "go " + x.get("화면", "")), None)
+        if row:
+            out += way(row.get("가는 길", ""), data) + ["도착 " + row.get("도착 글자", "") + (f" {arrow}{want}" if want else "")]
+        else:
+            out.append(st)
+    return out
+
+
 def asked(r, data):
-    """무엇을 부탁받아 찍나. 길이 비어 있으면 프로젝트 파일의 길로 가므로 그 길을 적는다. 길에서 바꾼 설정이 다르면 다른 사진이다."""
+    """무엇을 부탁받아 찍나. 길이 비어 있으면 프로젝트 파일의 길로 간다. 길에서 바꾼 설정이 다르면 다른 사진이다."""
     route = r["들어가는 길"].strip()
-    if route in ("", "-"):
-        route = next((x.get("가는 길", "") for x in data.get("화면까지 가는 길", []) if x.get("화면") == r["화면"]), "")
-    return {"화면": r["화면"].strip(), "상태": r["상태"].strip(), "들어가는 길": "; ".join(S.split_steps(route))}
+    return {"화면": r["화면"].strip(), "상태": r["상태"].strip(), "들어가는 길": "; ".join(way("go " + r["화면"].strip() if route in ("", "-") else route, data))}
 
 
 def kept(a, r, build, width, want):
@@ -216,23 +227,30 @@ def kept(a, r, build, width, want):
 
 
 def choose(sims, app, build, width):
-    """시뮬마다 쓸 수 있는지와 빌드와 폭을 함께 보고, 맞으면 바로 준다. 하나를 못 읽어도 다른 시뮬로 찍을 수 있다."""
-    spare, why = [], []
-    for s in sims:
-        try:
-            s.own()
-            if build and s.installed(app) != build:
-                raise S.Stop("그 빌드가 없음(깔린 앱이 다르다)")
-            x = s.read() if width else None
-        except S.Stop as e:
-            why.append(str(e))
-            continue
-        if not width or abs(x.w - width) <= 1:   # 지금 폭이 맞는 것이 먼저다
-            return s
-        spare.append((abs(x.h - width) > 1, s))   # 가는 길에 화면을 돌릴 수 있으므로 긴 쪽이 맞는 것이 그다음이다
-    if not spare:
-        raise S.Stop(". ".join(dict.fromkeys(why)))
-    return min(spare, key=lambda t: t[0])[1]
+    """시뮬마다 쓸 수 있는지와 빌드와 폭을 함께 보고, 맞으면 바로 준다. 하나를 못 읽어도 다른 시뮬로 찍을 수 있다. 고르지 않은 것은 다른 작업이 쓰게 놓는다."""
+    spare, why, new, pick = [], [], [], None
+    try:
+        for s in sims:
+            try:
+                new += [s] if s.own() else []
+                if build and s.installed(app) != build:
+                    raise S.Stop("그 빌드가 없음(깔린 앱이 다르다)")
+                x = s.read() if width else None
+            except S.Stop as e:
+                why.append(str(e))
+                continue
+            if not width or abs(x.w - width) <= 1:   # 지금 폭이 맞는 것이 먼저다
+                pick = s
+                return pick
+            spare.append((abs(x.h - width) > 1, s))   # 가는 길에 화면을 돌릴 수 있으므로 긴 쪽이 맞는 것이 그다음이다
+        if not spare:
+            raise S.Stop(". ".join(dict.fromkeys(why)))
+        pick = min(spare, key=lambda t: t[0])[1]
+        return pick
+    finally:
+        for s in new:
+            if s is not pick:
+                s.free()
 
 
 def shots(a, sims, rows, name):

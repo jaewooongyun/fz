@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TOOL = os.path.join(HERE, "sim.py")
@@ -465,6 +466,9 @@ def _(w):
         eq((w.sim(n, screens=s, pops="다음", moving=True).go(f"shot {n} (영상) → {want}", on=(n,), wait="5"), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/{n}.png")), (1, True, False), f"버튼이 아닌 기대는 영상에서도 찍는 순간에 본다: {want}")
     skip = {"처음": {"items": [{**el("건너뛰기", (300, 700, 90, 40)), "children": [el("건너뛰기", (310, 710, 60, 20), "StaticText")]}], "words": "처음"}, "다음": s["다음"]}
     eq(w.sim("SB", screens=skip, pops="다음", moving=True).go("shot 글자버튼 (영상) → 보임 건너뛰기", on=("SB",), wait="5"), 0, "버튼 안의 글자도 버튼이다")
+    tog = lambda v: {"items": [TEXT("홈"), el("자막", (0, 100, 60, 40), "Switch", v)], "words": f"홈 {v}"}
+    for n, was, now, want in (("SC", "1", "0", "켜짐 자막"), ("SD", "0", "1", "꺼짐 자막"), ("SE", "1", "0", "값 자막 = 1")):
+        eq((w.sim(n, screens={"처음": tog(was), "다음": tog(now)}, pops="다음", moving=True).go(f"shot {n} (영상) → {want}", on=(n,), wait="5"), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/{n}.png")), (1, True, False), f"켜고 끄는 단추의 값은 영상에서도 찍는 순간에 본다: {want}")
     late = {**s, "늦은": {"items": [TEXT("홈"), TEXT("새 소식"), el("닫기", (300, 100, 40, 40))], "words": "새 소식", "tap": [[(300, 100, 340, 140), "처음"]]}}
     p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "버튼 닫기")]))
     eq(w.sim("S3", screens=late, pops="늦은").go("--project", p, "shot 늦은 → 보임 홈", on=("S3",), wait="5"), 0, "찍는 사이에 떠서 남아 있는 창")
@@ -1064,6 +1068,13 @@ def _(w):
     bare = SHOTS + "| detail | - | - | 상세 | - | - | - |\n"
     eq([(run_list(w, bare, project=way(how), name="shots"), w.file("shots-result.md").count(word)) for how, word in (("press 열기 → 보임 다음 화면", "| 찍음"), ("press 열기 → 보임 다음 화면", "이미 있음"), ("set 다크 = 켬; press 열기 → 보임 다음 화면", "나 길로"))],
        [(0, 1), (0, 1), (2, 1)], "길을 비우면 프로젝트 파일의 길로 견준다")
+    far = lambda how, end: w.project(화면까지_가는_길=(("화면", "가는 길", "도착 글자"), [("중간", how, end), ("끝", "go 중간", "다음 화면")]))
+    press, dark, via = "press 열기 → 보임 다음 화면", "set 다크 = 켬; press 열기 → 보임 다음 화면", SHOTS + "| via | - | - | 끝 | go 중간 | - | - |\n"
+    again = lambda want: (run_list(w, via.replace("via", "want").replace("go 중간", "go 중간 → " + want), project=far(press, "다음 화면"), name="shots"), w.file("shots-result.md").count("나 길로"))
+    eq((again("보임 다음 화면"), again("보임 ~다음")), ((0, 0), (2, 1)), "`go` 에 붙인 기대가 바뀌어도 다른 길이다")
+    for rows2, end in ((bare.replace("detail", "far").replace("상세", "끝"), "far"), (via, "via")):
+        got = [(run_list(w, rows2, project=far(how, goal), name="shots"), w.file("shots-result.md").count(word)) for how, goal, word in ((press, "다음 화면", "| 찍음"), (press, "다음 화면", "이미 있음"), (dark, "다음 화면", "나 길로"), (press, "다음", "나 길로"))]
+        eq(got, [(0, 1), (0, 1), (2, 1), (2, 1)], f"길 안의 `go` 가 가리키는 길과 도착 글자가 바뀌면 옛 사진을 쓰지 않는다: {end}")
     j, was = f"{w.d}/out/home-after.json", w.file("home-after.json")
     for bad in (was.replace('"w": 400,', '"w": [400],'), was.replace('"w": 400,', '"w": "넓음",'), was.replace('"w": 400,', '"w": "400",'), was.replace('"w": 400,', '"w": 1e999,'), was.replace('"asked": {', '"asking": {'), "[]", '{"screen": [], "conditions": {}}'):
         with open(j, "w") as f:
@@ -1096,6 +1107,17 @@ def _(w):
     w.sim("H1", app=a).sim("H2", app=a)
     w.write("runs/sim/H1", "다른 세션")
     eq((run_list(w, SHOTS + "| h | - | - | 홈 | 앱 실행 | 보임 홈 | - |\n", on=("H1", "H2"), name="shots"), [c for c in w.calls(name="H1")]), (0, []), "다른 작업이 쓰는 시뮬은 건드리지 않고 남은 쪽에서 찍는다")
+    b, mark = w.bundle("b.app", "two"), lambda n: w.file(f"../runs/sim/{n}")
+    w.sim("K1", app=b).sim("K2", app=a).sim("K3", app=b).go("check 보임 홈", on=("K3",))
+    got = [run_list(w, row.replace("| x |", f"| k{n} |").replace("375pt", "400pt"), "--build", f"이후={a}", on=on, name="shots") for n, on in enumerate((("K1", "K2"), ("K3", "K2")))]
+    eq((got, mark("K1") == "", mark("K2") != "", mark("K3") != ""), ([0, 0], True, True, True), "고르지 않은 시뮬은 놓고, 고른 것과 앞에서 쓰던 것은 그대로 둔다")
+    w.sim("K4", size=[844, 390]).sim("K5", size=[390, 844])
+    run_list(w, SHOTS + "| k5 | - | - | 홈 | 앱 실행 | 보임 홈 | 390pt |\n", on=("K4", "K5"), name="shots")
+    eq((mark("K4") == "", mark("K5") != ""), (True, True), "폭이 덜 맞아 남겨 둔 후보도 놓는다")
+    import sim_list
+    left, size = [], types.SimpleNamespace(w=390, h=844)
+    fake = [types.SimpleNamespace(own=lambda: True, read=lambda: size, free=lambda n=n: left.append(n), n=n) for n in "ab"]
+    eq((sim_list.choose(fake, "", "", 844).n, left), ("a", ["b"]), "고른 시뮬은 놓았다가 다시 얻지 않는다. 그 사이에 다른 작업이 가져갈 수 있다")
     eq(run_list(w.sim("S3"), SHOTS + "| y | - | - | 홈 | 앱 실행 | 보임 홈 | 800pt |\n", on=("S3",), name="shots"), 2, "높이가 같은 것은 폭이 맞는 것이 아니다")
     eq((run_list(w, SHOTS + "| z | - | - | 상세 | - | - | - |\n", on=("S3",), name="shots"), "가는 길" in w.file("shots-result.md")), (2, True), "가는 길을 모르면 첫 화면을 그 이름으로 찍지 않는다")
 
