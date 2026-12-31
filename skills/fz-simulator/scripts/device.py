@@ -132,6 +132,8 @@ class Sim:
     # 바깥 도구 ---------------------------------------------------------------
 
     def run(self, *cmd, timeout=30, ok=True):
+        if self.held:   # 오래 도는 명령이 30분을 넘겨도 놓은 것으로 보이지 않게 한다. 시뮬을 다루는 명령은 모두 여기를 지난다
+            os.utime(self.held)
         r = call(cmd, timeout)
         if ok and r.returncode:
             raise Stop(f"{cmd[0]} {cmd[1] if len(cmd) > 1 else ''} 실패: {(r.stderr or r.stdout).strip()[-160:]}")
@@ -154,8 +156,6 @@ class Sim:
 
     def read(self):
         """화면의 이름 목록. 읽지 못하면 빈 목록이 아니라 예외다 — 빈 목록에서는 '안보임' 이 저절로 맞는다."""
-        if self.held:   # 오래 도는 명령이 30분을 넘겨도 놓은 것으로 보이지 않게 한다
-            os.utime(self.held)
         for n in range(3):
             r = self.axe("describe-ui", ok=False)
             try:
@@ -206,6 +206,7 @@ class Sim:
                 s = self.read()
                 miss = [w for w in want if not s.holds(w)]
                 if not miss:
+                    self.met = s
                     return None
                 last = (miss, s)
             except Stop:
@@ -259,6 +260,7 @@ class Sim:
                 no = next((i for i in s.items if i["name"] in DENY), None)
                 if not no:
                     raise Stop(f'표에 없는 창이 덮었다: "{name[:40]}"')
+                self.may(s, *center(no))
                 self.touch(*center(no))
             else:
                 self.close(row, s)
@@ -278,22 +280,20 @@ class Sim:
         how, _, arg = row.get("닫는 자리", "").partition(" ")
         arg = arg.strip()
         if how == "버튼":
-            self.allowed(arg)
-            self.touch(*center(self.pick(s, arg, None)))
+            (x, y), names = center(self.pick(s, arg, None)), [arg]
         elif how == "자리":
             x, y = (float(v.strip("%")) / 100 for v in arg.split())
-            for name in s.under(x * s.w, y * s.h) + [t[2] for t in self.words() if abs(t[0] - x) * s.w <= 60 and abs(t[1] - y) * s.h <= 22]:   # 이름이 없는 그림 단추면 표에 적은 자리를 믿는다
-                self.allowed(name)
-            self.touch(x * s.w, y * s.h)
+            names = [t[2] for t in self.words() if abs(t[0] - x) * s.w <= 60 and abs(t[1] - y) * s.h <= 22]   # 이름이 없는 그림 단추면 표에 적은 자리를 믿는다
+            x, y = x * s.w, y * s.h
         elif how == "글자":
             t = min((t for t in self.words() if arg in t[2]), key=lambda t: len(t[2]), default=None)   # 똑같은 글자가 먼저다
             if not t:
                 raise Stop(f'사진에서 "{arg}" 글자를 찾지 못했다')
-            for name in [t[2]] + s.under(t[0] * s.w, t[1] * s.h):   # 찾은 글자 전체나 그것을 감싼 단추가 위험한 말일 수 있다
-                self.allowed(name)
-            self.touch(t[0] * s.w, t[1] * s.h)
+            x, y, names = t[0] * s.w, t[1] * s.h, [t[2]]
         else:
             raise Stop(f'팝업 표의 닫는 자리를 알 수 없다: "{row.get("닫는 자리", "")}"')
+        self.may(s, x, y, names)
+        self.touch(x, y)
 
     def photo_cover(self):
         """이름 목록에 안 나오는 웹 창. 표에 자리나 글자로 적은 줄이 있을 때만 사진을 읽는다."""
@@ -316,6 +316,11 @@ class Sim:
         return out
 
     # 손 ---------------------------------------------------------------------
+
+    def may(self, s, x, y, names=()):
+        """그 자리를 눌러도 되나. 적은 이름만이 아니라 그 자리에서 눌릴 것의 이름도 묻는다. 적은 글자를 감싼 단추가 위험한 말일 수 있다."""
+        for name in [*names, *s.under(x, y)]:
+            self.allowed(name)
 
     def touch(self, x, y, hold=0.1):
         self.axe("touch", "-x", str(round(x)), "-y", str(round(y)), "--down", "--up", "--delay", str(hold))
@@ -376,6 +381,7 @@ class Sim:
             x, y = center(it)
             if s.behind_keyboard(it):
                 raise Stop(f'"{a}" 이 자판에 가려 있다. 먼저 자판을 내린다')
+            self.may(s, x, y)
             if "두 번" in o:
                 self.axe("tap", "-x", str(round(x)), "-y", str(round(y)), "--count", "2", "--tap-style", "physical")
             else:
@@ -406,12 +412,12 @@ class Sim:
             f = c[0]
         if f["secret"]:
             raise Stop("비밀번호 칸이다. 비밀번호는 사용자가 직접 넣는다")
-        noname = lambda x: [i["value"] for i in fields(x) if not i["name"]]
-        before, olds = f["value"], noname(s)
+        mates = lambda x: [i["value"] for i in fields(x) if i["name"] == f["name"]]   # 고른 칸과 이름이 같은 칸들의 값
+        before, olds = f["value"], mates(s)
         if before == text:
             raise Stop("이미 맞음 — 넣기 전부터 그 글자가 들어 있어 넣은 덕분인지 알 수 없다")
-        if not f["name"] and olds.count(before) > 1:
-            raise Stop(f'이름 없는 칸 {olds.count(before)}곳의 값이 같아("{before[:20]}") 어느 칸에 들어갔는지 가를 수 없다')
+        if olds.count(before) > 1:
+            raise Stop(f'{"이름이 같은" if f["name"] else "이름 없는"} 칸 {olds.count(before)}곳의 값이 같아("{before[:20]}") 어느 칸에 들어갔는지 가를 수 없다')
         self.touch(*center(f))
         end = time.time() + self.args.wait
         while time.time() < end and not self.read().keyboard():
@@ -425,10 +431,7 @@ class Sim:
 
         def landed():
             """고른 칸에 들어갔나. 이름 목록은 어느 칸에 커서가 있는지 말하지 않으므로 어느 값이 바뀌었는지로 본다."""
-            now = self.read()
-            if f["name"]:
-                return any(i["name"] == f["name"] and i["value"] == text for i in fields(now))
-            news = noname(now)
+            news = mates(self.read())
             return news.count(before) < olds.count(before) and news.count(text) > olds.count(text)   # 자판이 올라오면 칸의 자리와 차례가 바뀔 수 있다
         end = time.time() + self.args.wait
         while time.time() < end:
@@ -445,6 +448,7 @@ class Sim:
                 if not b:   # 자판 바로 위의 버튼만 누른다. 화면 위쪽에 있는 같은 이름은 화면을 닫는다
                     b = next((i for n in HIDE for i in s.items if i["name"] == n and top - 120 <= center(i)[1] < top), None)
                     if b:
+                        self.may(s, *center(b))
                         self.touch(*center(b))
                 if time.time() > end:
                     raise Stop("자판이 내려가지 않았다" if b else "자판 바로 위에 자판을 내릴 버튼이 없다. 엔터로 내려가는 칸이면 `엔터` 를 붙인다")
@@ -817,8 +821,11 @@ class Sim:
     def cmd_shot(self, a, o, w):
         """기대가 맞고, 덮은 것이 없고, 연속 두 장이 같을 때 찍는다. 사진과 이름 목록은 멈춘 같은 때의 것이다."""
         self.cmd_clear()
+        hides = []
         if w:
             self.expect(w, "찍기 전에 기다린")
+            if "영상" in o:   # 재생 버튼은 저절로 숨으므로 찍기 전에만 본다. 버튼이 아닌 글자는 찍는 순간에도 본다
+                hides = [x for x in w if x[0] != "안보임" and not self.met.without_buttons().holds(x)]
         elif "영상" in o:
             raise Usage("영상 화면은 기다릴 글자를 `→` 뒤에 적는다")
         end = time.time() + max(self.args.wait * 2, 1)
@@ -832,7 +839,7 @@ class Sim:
                 same = last and still_frame(last[0], rows, px)
                 if last and (not same if "영상" in o else same and now.key() == last[1].key()):
                     if not self.cover(now):
-                        gone = [] if "영상" in o else [x[3] for x in w if not now.holds(x)]
+                        gone = [x[3] for x in w if x not in hides and not now.holds(x)]
                         if gone:
                             raise Wrong("찍는 사이에 기대가 사라졌다: " + ", ".join(gone))
                         break
@@ -845,7 +852,8 @@ class Sim:
         size = struct.unpack(">II", open(base + ".png", "rb").read(24)[16:24])
         with open(base + ".json", "w", encoding="utf-8") as f:
             json.dump({"screen": {"w": now.w, "h": now.h, "scale": round(size[0] / now.w, 2)}, "conditions": self.state(now), "asked": self.asked,
-                       "items": [{k: i[k] for k in ("name", "type", "value", "box")} for i in now.items[1:] if i["name"] or i["value"]]}, f, ensure_ascii=False, indent=1)
+                       "items": [{k: i[k] for k in ("name", "type", "value", "box", "raw") if k != "raw" or i[k] != [i["name"], i["value"]]} for i in now.items[1:] if i["name"] or i["value"]]},
+                      f, ensure_ascii=False, indent=1)
         return f"{os.path.basename(base)}.png 와 이름 목록 ({self.facts(now)})"
 
     def state(self, s):
@@ -951,12 +959,14 @@ class Sim:
         return said
 
     def evidence(self, name):
-        """실패한 때의 사진과 보이던 이름. 그것마저 못 얻으면 그렇다고 적는다."""
+        """실패한 때의 사진과 보이던 이름. 그것마저 못 얻으면 그렇다고 적는다. 다른 작업이 쓰는 시뮬이라 거절당했으면 남의 화면을 읽지 않는다."""
+        if not self.held:
+            return "", []
         os.makedirs(self.args.out, exist_ok=True)
         p = os.path.join(self.args.out, name + self.args.tag(self) + ".png")
-        got = call(("xcrun", "simctl", "io", self.udid, "screenshot", p), 30).returncode == 0 if self.udid else False
+        got = call(("xcrun", "simctl", "io", self.udid, "screenshot", p), 30).returncode == 0
         try:
-            seen = [i["name"] for i in self.read().items[1:] if i["name"]] if self.udid else []
+            seen = [i["name"] for i in self.read().items[1:] if i["name"]]
         except Stop:
             seen = []
         return (os.path.basename(p) if got else "사진 없음"), list(dict.fromkeys(seen))[:40]
@@ -980,23 +990,23 @@ class Screen:
         return next((i for i in self.items if i["type"] in ("Sheet", "Alert") and i["name"] and self.shown(i)), None)
 
     def keyboard(self):
-        """자판의 위 끝. 없으면 None. 스페이스는 이름이 빈칸이고 숫자 자판에는 없어서, 지우기 글쇠와 그 둘레의 한 글자 글쇠 여덟으로 알아본다."""
-        keys = [i for i in self.items if i["type"] in ("Button", "Key")]
-        for d in (i["box"][1] for i in keys if i["name"].lower() in ("삭제", "delete")):
-            one = [i["box"][1] for i in keys if len(i["name"]) == 1 and -300 <= i["box"][1] - d <= 100]
-            if len(one) >= 8:
-                return min(one)
-        return None
+        """자판의 위 끝. 없으면 None. 앱이 그린 숫자 버튼은 자판이 아니다."""
+        return next((i["box"][1] for i in self.items if i["key"]), None)
 
     def behind_keyboard(self, it):
-        """자판에 가린 것도 이름 목록에는 나온다. 누르면 그 자리의 글쇠가 눌린다. 목록에서 자판은 앱의 항목보다 뒤에 온다."""
+        """자판에 가린 것도 이름 목록에는 나온다. 누르면 그 자리의 글쇠가 눌린다."""
         top = self.keyboard()
-        return bool(top) and center(it)[1] >= top and it is next(i for i in self.items if i is it or (len(i["name"]) == 1 and i["box"][1] == top))
+        return top is not None and not it["key"] and center(it)[1] >= top
 
     def under(self, x, y):
         """그 자리를 누르면 눌리는 것의 이름. 가장 작은 것, 그리고 그것을 감싼 누를 수 있는 것."""
         on = sorted((i for i in self.items[1:] if i["name"] and inside((x, y, 0, 0), i["box"])), key=lambda i: i["box"][2] * i["box"][3])
-        return [i["name"] for n, i in enumerate(on) if not n or any(i["type"] in t for t in KINDS.values())]
+        return [i["name"] for n, i in enumerate(on) if not n or tappable(i)]
+
+    def without_buttons(self):
+        """누를 수 있는 것과 그 안의 글자를 뺀 화면."""
+        knobs = [i["box"] for i in self.items if tappable(i)]
+        return Screen(self.items[:1] + [i for i in self.items[1:] if not any(inside(i["box"], b) for b in knobs)], self.w, self.h)
 
     def key(self):
         return [(i["name"], i["value"], i["box"]) for i in self.items if i["type"] != "GenericElement"]
@@ -1020,20 +1030,27 @@ class Screen:
         return f" (비슷한 것: {', '.join(dict.fromkeys(i['name'][:20] + (' = ' + i['value'][:12] if i['value'] else '') for i in c[:4]))})" if c else ""
 
 
-def flatten(n, out):
+def flatten(n, out, key=False):
     f = n.get("frame") or {}
+    # 자판은 이 식별자의 묶음 안에 있다. 한글 · 영문 · 숫자 · 소수 · 이모지 자판과 앱이 만든 입력판을 26.4 와 27.2 에서 쟀다(가장 낮은 것은 가로의 숫자 자판 164pt). 같은 식별자를 단 앱의 입력줄은 낮다
+    key = key or (n.get("AXUniqueId") == "inputView" and (f.get("height") or 0) >= 120)
     role = f"{n.get('type') or ''} {n.get('role_description') or ''}".lower()
     name = re.sub(r"[\u200e\u200f\u2060-\u2069]", "", n.get("AXLabel") or "")
     if not (n.get("type") == "Slider" and re.search(r"스크롤 막대|scroll bar", name)):
-        out.append({"name": name.strip() if out else name, "type": n.get("type") or "", "value": re.sub(r"[\u200e\u200f\u2060-\u2069]", "", str(n.get("AXValue") or "")).strip(),
+        value = re.sub(r"[\u200e\u200f\u2060-\u2069]", "", str(n.get("AXValue") or ""))
+        out.append({"name": name.strip() if out else name, "type": n.get("type") or "", "value": value.strip(), "raw": [name, value], "key": key,
                     "box": [round(f.get(k) or 0, 2) for k in ("x", "y", "width", "height")], "enabled": n.get("enabled", True) is not False,
                     "secret": "secure" in role or "보안" in role, "selected": any("select" in str(t).lower() for t in n.get("traits") or [])})
     for c in n.get("children") or []:
-        flatten(c, out)
+        flatten(c, out, key)
 
 
 def inside(a, b, slack=1.5):
     return a[0] >= b[0] - slack and a[1] >= b[1] - slack and a[0] + a[2] <= b[0] + b[2] + slack and a[1] + a[3] <= b[1] + b[3] + slack
+
+
+def tappable(i):
+    return any(i["type"] in t for t in KINDS.values())
 
 
 def center(i):

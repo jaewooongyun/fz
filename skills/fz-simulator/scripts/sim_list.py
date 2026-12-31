@@ -122,14 +122,14 @@ def once(sim, it):
 
 
 def run_item(sim, it):
-    out = excluded(sim, it["skip"])
-    if out:
-        return SKIP, f"빼는 기기: {out}", "", [], []
-    why = risky(sim, it)
-    if why:
-        return SKIP, why, "", [], []
     try:
-        sim.own()
+        sim.own()   # 남이 쓰는 시뮬이면 접힘이나 로그인도 읽지 않는다
+        out = excluded(sim, it["skip"])
+        if out:
+            return SKIP, f"빼는 기기: {out}", "", [], []
+        why = risky(sim, it)
+        if why:
+            return SKIP, why, "", [], []
         if it["login"]:
             ok = sim.login()
             if not ok:
@@ -186,11 +186,15 @@ def tests(a, sims, text, name):
     return save(a, name, out), S.worst(code)
 
 
-def asked(r):
-    return {"화면": r["화면"].strip(), "상태": r["상태"].strip()}
+def asked(r, data):
+    """무엇을 부탁받아 찍나. 길이 비어 있으면 프로젝트 파일의 길로 가므로 그 길을 적는다. 길에서 바꾼 설정이 다르면 다른 사진이다."""
+    route = r["들어가는 길"].strip()
+    if route in ("", "-"):
+        route = next((x.get("가는 길", "") for x in data.get("화면까지 가는 길", []) if x.get("화면") == r["화면"]), "")
+    return {"화면": r["화면"].strip(), "상태": r["상태"].strip(), "들어가는 길": "; ".join(S.split_steps(route))}
 
 
-def kept(a, r, build, width):
+def kept(a, r, build, width, want):
     """이미 있는 사진의 조건. 사진이 없으면 빈 글이고, 부탁한 조건으로 찍은 것이라고 말할 수 없으면 쓰지 않는다."""
     p = os.path.join(a.out, r["파일"])
     if not os.path.exists(p + ".png"):
@@ -206,28 +210,29 @@ def kept(a, r, build, width):
         raise S.Stop(f"같은 이름의 사진이 있는데 조건을 적은 파일이 없거나 읽을 수 없다. {move}")
     if (build and c.get("빌드") != build[:8]) or (width and abs(w - width) > 1):
         raise S.Stop(f"같은 이름의 사진이 있는데 다른 조건의 것이다(빌드 {c.get('빌드')}, 폭 {w:g}). {move}")
-    if d.get("asked") != asked(r):
-        raise S.Stop(f"같은 이름의 사진이 있는데 다른 화면이나 상태로 찍은 것이거나, 무엇을 찍었는지 적혀 있지 않다. {move}")
+    if d.get("asked") != want:
+        raise S.Stop(f"같은 이름의 사진이 있는데 다른 화면이나 상태나 길로 찍은 것이거나, 무엇을 찍었는지 적혀 있지 않다. {move}")
     return ", ".join(f"{k} {v}" for k, v in c.items() if v != "해당 없음")
 
 
 def choose(sims, app, build, width):
-    """빌드가 맞는 시뮬 가운데 폭도 맞는 것. 가는 길에 화면을 돌릴 수 있으므로 여기서는 긴 쪽도 본다."""
-    ok = [s for s in sims if not build or s.installed(app) == build]
-    if not ok:
-        raise S.Stop("그 빌드가 없음(깔린 앱이 다르다)")
-    if width and len(ok) > 1:
-        long = []
-        for s in ok:
-            try:
-                x = s.read()
-            except S.Stop:   # 하나를 못 읽어도 다른 시뮬로 찍을 수 있다
-                continue
-            if abs(x.w - width) <= 1:   # 지금 폭이 맞는 것이 먼저다
-                return s
-            long += [s] if abs(x.h - width) <= 1 else []
-        return (long + ok)[0]
-    return ok[0]
+    """시뮬마다 쓸 수 있는지와 빌드와 폭을 함께 보고, 맞으면 바로 준다. 하나를 못 읽어도 다른 시뮬로 찍을 수 있다."""
+    spare, why = [], []
+    for s in sims:
+        try:
+            s.own()
+            if build and s.installed(app) != build:
+                raise S.Stop("그 빌드가 없음(깔린 앱이 다르다)")
+            x = s.read() if width else None
+        except S.Stop as e:
+            why.append(str(e))
+            continue
+        if not width or abs(x.w - width) <= 1:   # 지금 폭이 맞는 것이 먼저다
+            return s
+        spare.append((abs(x.h - width) > 1, s))   # 가는 길에 화면을 돌릴 수 있으므로 긴 쪽이 맞는 것이 그다음이다
+    if not spare:
+        raise S.Stop(". ".join(dict.fromkeys(why)))
+    return min(spare, key=lambda t: t[0])[1]
 
 
 def shots(a, sims, rows, name):
@@ -246,7 +251,8 @@ def shots(a, sims, rows, name):
                 if want not in builds:
                     raise S.Stop("그 빌드가 없음(--build 로 받지 못함)")
                 app, build = S.build_of(builds[want])
-            cond = kept(a, r, build, width) or cond
+            what = asked(r, sims[0].data)
+            cond = kept(a, r, build, width, what) or cond
             if cond != "모름":
                 code.append(0)
                 out.append("| " + " | ".join(cell(r[k]) for k in SHOT) + f" | 이미 있음(다시 찍지 않음) | {cell(cond)} |")
@@ -259,7 +265,6 @@ def shots(a, sims, rows, name):
                 raise S.Stop(bad[0])
             if route in ("", "-"):
                 steps = [S.parse("go " + r["화면"])]   # 프로젝트 파일에도 없으면 go 가 멈춘다
-            sim.own()
             if sim.app:
                 sim.step(S.parse(f"app 켜기 {sim.app}"))
             for st in steps:
@@ -268,7 +273,7 @@ def shots(a, sims, rows, name):
             if width and abs(s.w - width) > 1:
                 raise S.Stop(f"화면 폭이 {s.w:g}pt 다")
             pic["want"] = [w for c in state for w in S.parse_want(c["arg"])]
-            sim.asked = asked(r)
+            sim.asked = what
             sim.step(pic)
             res, cond = "찍음", sim.facts(sim.read()) + ("" if state or r["상태"].strip() in ("", "-") else ", 상태는 기계로 확인하지 않음")
             code.append(0)

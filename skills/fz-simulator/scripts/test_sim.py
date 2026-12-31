@@ -154,7 +154,8 @@ def el(name, box, kind="Button", value=None, on=True):
 TEXT = lambda name, y=0: el(name, (0, y, 400, 40), "StaticText")
 OPEN = el("열기", (100, 700, 100, 60))
 OPEN_AT = [100, 700, 200, 760]
-KEYS = [el(c, (n * 40, 780, 40, 40), "Button") for n, c in enumerate("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ")] + [el("삭제", (360, 820, 40, 40), "Button"), el(" ", (100, 820, 200, 40), "Button")]   # 26.4 에서 잰 꼴이다. 스페이스의 이름은 빈칸 하나다
+BOARD = lambda top, keys: {**el(None, (0, top, 400, 800 - top), "Group"), "AXUniqueId": "inputView", "children": keys}   # 26.4 와 27.2 에서 잰 꼴이다. 자판의 글쇠는 모두 이 묶음 안에 있다
+KEYS = [BOARD(560, [el(c, (n * 40, 580, 40, 40)) for n, c in enumerate("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ")] + [el("삭제", (360, 700, 40, 40)), el(" ", (100, 740, 200, 40))])]   # 스페이스의 이름은 빈칸 하나다
 HOME = {"items": [TEXT("홈"), OPEN], "tap": [[OPEN_AT, "다음"]]}
 NEXT = {"items": [TEXT("다음 화면")]}
 
@@ -398,18 +399,32 @@ def _(w):
     w.sim("S2")
     here, again = (subprocess.run(**argv("S2", "check 보임 홈")).returncode for _ in range(2))
     eq((here, again, subprocess.run(**argv("S2", "check 보임 홈"), start_new_session=True).returncode), (0, 0, 2), "세션 번호가 없으면 같은 창에서 부른 것만 같은 작업이다")
+
+    def aged(n, *a):
+        """명령이 시뮬을 얻은 뒤 표시를 옛것으로 돌려놓고 끝까지 돌린다."""
+        t = subprocess.Popen(**argv(n, *a))
+        while t.poll() is None and not os.path.exists(f"{w.d}/runs/sim/{n}"):
+            time.sleep(0.05)
+        os.utime(f"{w.d}/runs/sim/{n}", (1, 1))
+        t.communicate(timeout=60)
     w.sim("S3")
-    t = subprocess.Popen(**argv("S3", "--wait", "3", "check 보임 없는것"))
-    time.sleep(1.5)
-    os.utime(f"{w.d}/runs/sim/S3", (1, 1))
-    t.communicate(timeout=60)
+    aged("S3", "--wait", "3", "check 보임 없는것")
     yes(os.path.getmtime(f"{w.d}/runs/sim/S3") > time.time() - 60, "오래 기다리는 명령은 도는 동안 표시를 새로 한다")
+    os.remove(f"{w.d}/out/fail-1-check.png")   # 앞의 실패가 남긴 것이다
     w.sim("S4")
     p, then = f"{w.d}/runs/sim/S4", time.time() - 600
     with open(p, "w") as f:
         f.write("다른 작업")
     os.utime(p, (then, then))
-    eq((subprocess.run(**argv("S4", "check 보임 홈")).returncode, round(os.path.getmtime(p) - then)), (2, 0), "거절당한 쪽은 남의 표시를 새로 하지 않는다")
+    r = subprocess.run(**argv("S4", "check 보임 홈"))
+    eq((r.returncode, round(os.path.getmtime(p) - then), "사진" in r.stdout), (2, 0, False), "거절당한 쪽은 남의 표시를 새로 하지 않고, 없는 사진을 말하지 않는다")
+    seen = [c for c in w.calls(name="S4") if "list devices" not in c]
+    eq((seen, os.path.exists(f"{w.d}/out/fail-1-check.png")), ([], False), "거절당한 쪽은 남의 화면을 읽지도 찍지도 않는다")
+    os.utime(p, (1, 1))
+    eq((subprocess.run(**argv("S4", "check 보임 홈"), start_new_session=True).returncode, "다른 작업" in open(p).read()), (0, False), "놓은 시뮬을 이어 쓰면 앞 작업의 표시를 지우고 내 것만 적는다")
+    w.sim("S5", kind="iPhone-Duo", stuck=True)
+    aged("S5", "--wait", "2", "turn 접기")
+    yes(os.path.getmtime(f"{w.d}/runs/sim/S5") > time.time() - 60, "이름 목록을 읽지 않고 기다리는 명령도 표시를 새로 한다")
 
 
 @case(COMMANDS, "다른-칸에-들어간-글자")
@@ -423,25 +438,36 @@ def _(w):
     eq((w.sim("S3", now="칸", screens={"칸": two}).go("type 별명 = mina", on=("S3",)), w.calls("axe type", "S3")), (2, []), "이미 그 글자가 든 칸")
     same = {"items": [el(None, (0, 100, 300, 40), "TextField", "이름"), el(None, (0, 900, 300, 40), "TextField", "이름"), *KEYS]}
     eq((w.sim("S6", now="칸", screens={"칸": same}).go("type 이름 = mina", on=("S6",)), w.calls("axe type", "S6"), "가를 수 없다" in w.out), (2, [], True), "화면 밖에 값이 같은 이름 없는 칸이 또 있음")
+    pair = lambda b, y=900: {"items": [el("주소", (0, 100, 300, 40), "TextField", "서울"), el("주소", (0, y, 300, 40), "TextField", b), *KEYS]}
+    eq(w.sim("S7", now="칸", screens={"칸": pair("부산")}, cursor="부산").go("type 주소 = mina", on=("S7",)), 2, "이름이 같은 옆 칸에 들어간 글자를 맞다고 하지 않는다")
+    eq(w.sim("S8", now="칸", screens={"칸": pair("부산")}, cursor="서울").go("type 주소 = mina", on=("S8",)), 0, "이름이 같은 칸이 있어도 고른 칸에 들어가면 맞다")
+    eq((w.sim("S9", now="칸", screens={"칸": pair("서울")}).go("type 주소 = mina", on=("S9",)), w.calls("axe type", "S9"), "가를 수 없다" in w.out), (2, [], True), "이름도 값도 같은 칸이 둘")
+    nest = lambda out, inn: {"items": [el("주소", (0, 100, 300, 60), "TextField", out), el("주소", (20, 110, 200, 40), "TextField", inn), *KEYS]}
+    eq((w.sim("SA", now="칸", screens={"칸": nest("서울", "부산")}, cursor="부산").go("type 주소 = mina", on=("SA",)), "넣은 글자와 다르다" in w.out), (2, True), "고른 바깥 칸은 그대로인데 이름이 같은 안쪽 칸에 들어감")
+    eq((w.sim("SB", now="칸", screens={"칸": nest("서울", "서울")}).go("type 주소 = mina", on=("SB",)), "가를 수 없다" in w.out), (2, True), "겹친 두 칸의 값이 같으면 넣기 전에 멈춘다")
 
 
 @case(COMMANDS, "찍는-순간-뜬-창")
 def _(w):
     s = {"처음": {**HOME, "words": "처음"}, "다음": {**NEXT, "words": "다음 화면"}}
-    eq(w.sim(screens=s, pops="다음").go("shot 순간"), 0, "찍는 순간 화면이 바뀜")
+    eq(w.sim(screens=s, pops="다음").go("shot 순간", wait="5"), 0, "찍는 순간 화면이 바뀜")
     pic, names = open(f"{w.d}/out/순간.png", "rb").read().split(b"WORDS")[1].decode(), [i["name"] for i in json.loads(w.file("순간.json"))["items"]]
     yes(pic in names, f"사진은 {pic!r} 인데 목록은 {names} 다")
-    eq(w.sim("S2", screens=s, flash=2).go("shot 번쩍", on=("S2",), wait="3"), 0, "한 장에만 잠깐 뜬 것")
+    eq(w.sim("S2", screens=s, flash=2).go("shot 번쩍", on=("S2",), wait="5"), 0, "한 장에만 잠깐 뜬 것")
     eq(open(f"{w.d}/out/번쩍.png", "rb").read().split(b"WORDS")[1].decode(), "처음", "견준 그 사진을 남긴다")
-    w.sim("S4", screens=s, flash=3).go("shot 끝", on=("S4",))
+    w.sim("S4", screens=s, flash=3).go("shot 끝", on=("S4",), wait="5")
     eq(open(f"{w.d}/out/끝.png", "rb").read().split(b"WORDS")[1].decode(), "처음", "견준 뒤에 다시 찍지 않는다")
-    w.sim("S5", pops="다음", popat=2).go("shot 늦게-바뀐-목록", on=("S5",), wait="3")
+    w.sim("S5", pops="다음", popat=2).go("shot 늦게-바뀐-목록", on=("S5",), wait="5")
     eq(w.state("S5")["frames"], 3, "그림은 같아도 이름 목록이 바뀌는 중이면 한 번 더 본다")
-    eq((w.sim("S6", screens=s, pops="다음").go("shot 사라짐 → 보임 홈", on=("S6",)), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/사라짐.png")), (1, True, False), "찍는 사이에 기대한 것이 사라짐")
-    eq(w.sim("S7", screens=s, pops="다음", moving=True).go("shot 재생 (영상) → 보임 홈", on=("S7",)), 0, "영상의 조작 단추는 찍는 사이에 숨는다")
+    eq((w.sim("S6", screens=s, pops="다음").go("shot 사라짐 → 보임 홈", on=("S6",), wait="5"), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/사라짐.png")), (1, True, False), "찍는 사이에 기대한 것이 사라짐")
+    eq(w.sim("S7", screens=s, pops="다음", moving=True).go("shot 재생 (영상) → 보임 열기", on=("S7",), wait="5"), 0, "영상의 조작 버튼은 찍는 사이에 숨는다")
+    for n, want in (("S8", "보임 홈"), ("S9", "보임 열기; 보임 ~홈"), ("SA", "안보임 다음")):
+        eq((w.sim(n, screens=s, pops="다음", moving=True).go(f"shot {n} (영상) → {want}", on=(n,), wait="5"), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/{n}.png")), (1, True, False), f"버튼이 아닌 기대는 영상에서도 찍는 순간에 본다: {want}")
+    skip = {"처음": {"items": [{**el("건너뛰기", (300, 700, 90, 40)), "children": [el("건너뛰기", (310, 710, 60, 20), "StaticText")]}], "words": "처음"}, "다음": s["다음"]}
+    eq(w.sim("SB", screens=skip, pops="다음", moving=True).go("shot 글자버튼 (영상) → 보임 건너뛰기", on=("SB",), wait="5"), 0, "버튼 안의 글자도 버튼이다")
     late = {**s, "늦은": {"items": [TEXT("홈"), TEXT("새 소식"), el("닫기", (300, 100, 40, 40))], "words": "새 소식", "tap": [[(300, 100, 340, 140), "처음"]]}}
     p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "버튼 닫기")]))
-    eq(w.sim("S3", screens=late, pops="늦은").go("--project", p, "shot 늦은 → 보임 홈", on=("S3",), wait="3"), 0, "찍는 사이에 떠서 남아 있는 창")
+    eq(w.sim("S3", screens=late, pops="늦은").go("--project", p, "shot 늦은 → 보임 홈", on=("S3",), wait="5"), 0, "찍는 사이에 떠서 남아 있는 창")
     eq((open(f"{w.d}/out/늦은.png", "rb").read().split(b"WORDS")[1].decode(), "새 소식" in w.file("늦은.json")), ("처음", False), "닫고 다시 찍는다")
 
 
@@ -485,7 +511,7 @@ def _(w):
     eq(w.go("--approved", "결제하기", "--project", w.project("S1"), "press 결제하기 → 보임 다음 화면"), 0, "승인과 시험 계정이 모두 있음")
 
 
-FIELD = {"items": [TEXT("찾기 화면"), el("찾기", (20, 100, 360, 40), "TextField", ""), *KEYS, el("완료", (300, 740, 80, 30))], "tap": [[[300, 740, 380, 770], "다음"]]}
+FIELD = {"items": [TEXT("찾기 화면"), el("찾기", (20, 100, 360, 40), "TextField", ""), *KEYS, el("완료", (300, 520, 80, 30))], "tap": [[[300, 520, 380, 550], "다음"]]}
 
 
 @case(COMMANDS, "한글-입력")
@@ -494,10 +520,10 @@ def _(w):
     for text, keys in (("안녕", "dkssud"), ("꽃을", "Rhcdmf"), ("값", "rkqt"), ("의", "dml"), ("a1", "a1")):
         eq(keys_ko.keys(text), keys, f"{text} 의 자판")
     w.sim(now="칸", screens={"칸": FIELD}, typed={"dkssud": "안녕"})
-    eq(w.go("type 찾기 = 안녕 (내림)"), 0, "한글을 넣고 자판을 내린다 ")
+    eq(w.go("type 찾기 = 안녕 (내림)", wait="5"), 0, "한글을 넣고 자판을 내린다")
     yes("us" in w.calls("axe type")[0], "한글은 영문 자판의 글쇠로 보낸다")
     shut = {"items": [el("닫기", (0, 60, 60, 40)), *FIELD["items"]], "tap": [[[0, 60, 60, 100], "처음"], *FIELD["tap"]]}
-    eq((w.sim("S3", now="칸", screens={"칸": shut}).go("type 찾기 = abc (내림)", on=("S3",)), w.state("S3")["now"]), (0, "다음"), "화면을 닫는 버튼이 아니라 자판 위의 버튼을 누른다")
+    eq((w.sim("S3", now="칸", screens={"칸": shut}).go("type 찾기 = abc (내림)", on=("S3",), wait="5"), w.state("S3")["now"]), (0, "다음"), "화면을 닫는 버튼이 아니라 자판 위의 버튼을 누른다")
     w.sim("S2", now="칸", screens={"칸": FIELD})
     eq(w.go("type 찾기 = 안녕", on=("S2",)), 2, "칸의 값이 다르면 넣었다고 하지 않는다")
 
@@ -540,6 +566,9 @@ def _(w):
     j = json.loads(w.file("home.json"))
     eq(j["screen"], {"w": 400, "h": 800, "scale": 3.0}, "화면 크기와 배율")
     eq(j["items"][1], {"name": "열기", "type": "Button", "value": "", "box": [100, 700, 100, 60]}, "이름 목록")
+    yes(not any("raw" in i for i in j["items"]), "지운 빈칸이 없으면 적지 않는다")
+    eq(w.sim("S2", now="칸", screens={"칸": {"items": [TEXT(" Save "), el("이름", (0, 100, 300, 40), "TextField", "mina ")]}}).go("shot 빈칸 → 보임 Save", on=("S2",)), 0, "빈칸이 붙은 이름")
+    eq([(i["name"], i["value"], i["raw"]) for i in json.loads(w.file("빈칸.json"))["items"]], [("Save", "", [" Save ", ""]), ("이름", "mina", ["이름", "mina "])], "지운 빈칸을 따로 적는다")
     yes(j["conditions"]["OS"] == "27.2" and os.path.isfile(f"{w.d}/out/home.png"), "찍은 조건이나 사진이 없다")
 
 
@@ -718,6 +747,16 @@ def _(w):
                       ("S6", "글자 그만 보기", {**WEB, "items": [*WEB["items"], el("구매하기", (330, 50, 60, 60)), el("계속", (350, 70, 20, 20), "StaticText")]})):
         p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", how)]))
         eq((w.sim(n, now="웹", screens={"웹": s}).go("--project", p, "press 열기 → 보임 다음 화면", on=(n,)), "되돌리기 어려워" in w.out, w.touches(n)), (2, True, []), f"{how} 로 누를 것의 이름을 본다")
+    wrap = lambda inner: {"items": [TEXT("새 소식"), el("계정 삭제", (90, 290, 220, 80)), inner], "tap": [[[90, 290, 310, 370], "처음"]]}
+    p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "버튼 확인")]))
+    for n, kind in (("S8", "StaticText"), ("S9", "Button")):
+        eq((w.sim(n, now="창", screens={"창": wrap(el("확인", (150, 310, 60, 30), kind))}).go("--project", p, "press 열기 → 보임 다음 화면", on=(n,)), '"계정 삭제" 은 되돌리기 어려워' in w.out, w.touches(n)), (2, True, []), f"닫는 버튼({kind})을 위험한 버튼이 감쌈")
+    ask = {"items": [el("새 소식", (50, 250, 300, 200), "Sheet"), el("계정 삭제", (90, 290, 220, 80)), el("허용 안 함", (150, 310, 60, 30), "StaticText")]}
+    eq((w.sim("SB", now="창", screens={"창": ask}).go("press 열기 → 보임 다음 화면", on=("SB",)), "계정 삭제" in w.out, w.touches("SB")), (2, True, []), "표에 없는 창의 거절 버튼도 같다")
+    w.sim("SA", now="창", screens={"창": wrap(el("확인", (150, 310, 60, 30), "StaticText"))})
+    for opt in ("", " (길게)", " (두 번)"):
+        eq((w.go(f"press 확인{opt} → 보임 홈", on=("SA",)), "계정 삭제" in w.out, w.touches("SA"), w.calls("axe tap", "SA")), (2, True, [], []), f"적은 이름을 위험한 버튼이 감쌈{opt}")
+    eq(w.go("--approved", "계정 삭제", "--project", w.project("SA"), "press 확인 → 보임 홈", on=("SA",)), 0, "감싼 버튼을 짚어 승인하면 누른다")
     both = {**web, "words": web["words"] + "\n0.9 0.1 1 닫기"}
     eq(w.sim("S4", now="웹", screens={"웹": both}).go("--project", w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "글자 닫기")])), "press 열기 → 보임 다음 화면", on=("S4",)), 0, "똑같은 글자가 있으면 그것을 누른다")
     card = {**WEB, "items": [*WEB["items"], el("구매 안내", (100, 200, 300, 200), "Group"), el("계속", (300, 260, 40, 40))]}
@@ -752,15 +791,20 @@ def _(w):
     one = lambda *more: {"items": [el("가", (0, 100, 300, 40), "TextField", ""), *KEYS, *more]}
     eq((w.sim("S2", now="칸", screens={"칸": one(el("닫기", (0, 60, 60, 40)))}).go("type = abc (내림)", on=("S2",)), "내릴 버튼" in w.out, len(w.touches("S2"))), (2, True, 1), "화면을 닫는 버튼은 자판을 내리는 버튼이 아니다")
     pad = [el(str(n), (n % 3 * 130, 590 + n // 3 * 54, 130, 54)) for n in range(10)] + [el("Delete", (260, 752, 130, 54))]
-    digits = {"items": [el("번호", (0, 100, 300, 40), "TextField", ""), el("담기", (100, 610, 100, 40)), el("맨 아래", (100, 760, 100, 70)), el("삭제", (300, 300, 60, 40)), *pad, el("이동", (100, 750, 100, 40))]}
+    digits = {"items": [el("번호", (0, 100, 300, 40), "TextField", ""), el("담기", (100, 610, 100, 40)), el("맨 아래", (100, 760, 100, 70)), el("삭제", (300, 300, 60, 40)), BOARD(572, [*pad, el("이동", (0, 752, 130, 54))]), el("늦게 읽힌 줄", (0, 650, 400, 40))]}
     eq((w.sim("S4", now="칸", screens={"칸": digits}).go("type 번호 = 12 (내림)", on=("S4",)), "내릴 버튼" in w.out), (2, True), "숫자 자판에는 스페이스가 없다")
     eq((w.go("press 담기 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out, len(w.touches("S4"))), (2, True, 1), "자판에 가린 버튼을 누르면 글쇠가 눌린다")
     eq((w.go("press 맨 아래 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out), (2, True), "글쇠와 겹치지 않아도 자판이 덮은 자리다")
+    eq((w.go("press 늦게 읽힌 줄 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out), (2, True), "목록에서 자판보다 뒤에 나와도 자판이 덮은 자리다")
     eq((w.go("press 이동 → 보임 다음 화면", on=("S4",)), "가려 있다" in w.out), (1, False), "자판의 이동 글쇠")
     eq((w.go("press 3 → 보임 다음 화면", on=("S4",)), len(w.touches("S4")) > 1, "가려졌을 수" in w.out), (1, True, True), "글쇠는 누를 수 있다")
     month = {"items": [TEXT("달력"), el("담기", (100, 610, 100, 40)), el("삭제", (0, 100, 60, 40)), *pad[:10]], "tap": [[[100, 610, 200, 650], "다음"]]}
     eq(w.sim("S5", now="달", screens={"달": month}).go("press 담기 → 보임 다음 화면", on=("S5",)), 0, "날짜가 늘어선 화면은 자판이 아니다")
-    eq((w.sim("S3", now="칸", screens={"칸": one(el("완료", (300, 740, 80, 30)))}).go("type = abc (내림)", on=("S3",)), "내려가지 않았다" in w.out), (2, True), "눌러도 자판이 남음")
+    own = {"items": [TEXT("비밀번호"), el("다음", (0, 752, 130, 54)), *pad[:10], el("삭제", (260, 752, 130, 54)), {**el(None, (0, 740, 400, 60), "Group"), "AXUniqueId": "inputView"}], "tap": [[[0, 752, 130, 806], "다음"]]}
+    eq(w.sim("S6", now="숫자", screens={"숫자": own}).go("press 다음 → 보임 다음 화면", on=("S6",)), 0, "앱이 그린 숫자 버튼과 삭제는 자판이 아니고, 같은 식별자를 단 낮은 입력줄도 자판이 아니다")
+    wheel = {"items": [el("담기", (100, 610, 100, 40)), BOARD(480, [el("가격순", (0, 540, 130, 200)), el("확인", (260, 540, 130, 200))])], "tap": [[[260, 540, 390, 740], "다음"]]}
+    eq((w.sim("S7", now="판", screens={"판": wheel}).go("press 담기 → 보임 다음 화면", on=("S7",)), "가려 있다" in w.out, w.go("press 확인 → 보임 다음 화면", on=("S7",))), (2, True, 0), "앱이 만든 입력판도 앱의 버튼을 덮고, 그 안의 버튼은 누른다")
+    eq((w.sim("S3", now="칸", screens={"칸": one(el("완료", (300, 520, 80, 30)))}).go("type = abc (내림)", on=("S3",)), "내려가지 않았다" in w.out), (2, True), "눌러도 자판이 남음")
 
 
 @case(COMMANDS, "손짓과-슬라이더")
@@ -772,6 +816,9 @@ def _(w):
     eq((go("move 아래로 → 보임 다음 화면"), go("move 아래로 → 보임 엉뚱한 글")), (0, 1), "민 뒤의 기대")
     eq((go("move 위로"), "움직이지 않았다" in w.out), (2, True), "밀어도 그대로인 화면")
     eq((go("move 뒤로 → 보임 다음 화면"), go("move 벌리기 → 보임 다음 화면"), go("move 끌기 열기 => 첫째 → 보임 다음 화면")), (0, 0, 0), "뒤로, 벌리기, 끌기")
+    for line in ("move 뒤로", "move 벌리기", "move 끌기 열기 => 첫째"):
+        eq((w.sim(now="첫", screens={"첫": {"items": s["items"]}}).go(f"{line} → 보임 다음 화면"), "이 아니다" in w.out), (1, True), f"{line} 뒤에 화면이 그대로면 기대와 다름이다")
+    go("move 끌기 열기 => 첫째 → 보임 다음 화면")
     yes("--start-x 150 --start-y 730 --end-x 200 --end-y 20" in w.calls("axe drag")[0], "끌기의 두 자리")
 
 
@@ -955,6 +1002,8 @@ def _(w):
 def _(w):
     eq(run_list(w.sim(), "## T-01 어두운 화면\n- 준비: set 다크 = 켬\n- check 보임 홈\n"), 0, "설정을 바꾼 항목")
     eq((w.state()["ui"]["appearance"], len(w.calls("appearance dark"))), ("light", 1), "바꿨다가 되돌린다")
+    eq(run_list(w.sim("S7", ui={"appearance": "dark", "content_size": "large", "increase_contrast": "enabled"}), "## T-01 밝고 큰 글자\n- 준비: set 다크 = 끔; set 글자크기 = small; set 대비 = 끔\n- check 보임 홈\n", on=("S7",)), 0, "어둡던 기기")
+    eq((w.state("S7")["ui"], len(w.calls("content_size small", "S7"))), ({"appearance": "dark", "content_size": "large", "increase_contrast": "enabled"}, 1), "기본값이 아니라 원래 값으로 되돌린다")
     was = {"motion": "on", "slowmo": "1", "kept": {"봄": "1"}, "types": {"봄": "boolean"}}
     body = "## T-01 이미 켜져 있던 것\n- 준비: set 움직임줄이기 = 켬; set 느린움직임 = 켬; set 저장값 봄 = 0\n- check 보임 홈\n"
     eq(run_list(w.sim("S2", **was), body, on=("S2",)), 0, "이미 켜져 있던 설정")
@@ -1008,6 +1057,12 @@ def _(w):
     yes("다른 조건" in w.file("shots-result.md"), "같은 이름의 사진이 다른 폭의 것")
     run_list(w, rows.replace("보임 홈", "보임 다음 화면"), "--build", f"이후={a}", name="shots")
     yes("다른 화면이나 상태" in w.file("shots-result.md"), "상태를 바꿔 부탁하면 옛 사진을 그 상태의 것이라 하지 않는다")
+    run_list(w, rows.replace("앱 실행", "set 다크 = 켬"), "--build", f"이후={a}", name="shots")
+    eq((w.file("shots-result.md").count("이미 있음"), "다른 화면이나 상태나 길" in w.file("shots-result.md")), (1, True), "길에서 설정을 바꿔 부탁하면 옛 사진을 쓰지 않는다")
+    way = lambda how: w.project(화면까지_가는_길=(("화면", "가는 길", "도착 글자"), [("상세", how, "다음 화면")]))
+    bare = SHOTS + "| detail | - | - | 상세 | - | - | - |\n"
+    eq([(run_list(w, bare, project=way(how), name="shots"), w.file("shots-result.md").count(word)) for how, word in (("press 열기 → 보임 다음 화면", "| 찍음"), ("press 열기 → 보임 다음 화면", "이미 있음"), ("set 다크 = 켬; press 열기 → 보임 다음 화면", "나 길로"))],
+       [(0, 1), (0, 1), (2, 1)], "길을 비우면 프로젝트 파일의 길로 견준다")
     j, was = f"{w.d}/out/home-after.json", w.file("home-after.json")
     for bad in (was.replace('"w": 400,', '"w": [400],'), was.replace('"w": 400,', '"w": "넓음",'), was.replace('"w": 400,', '"w": "400",'), was.replace('"w": 400,', '"w": 1e999,'), was.replace('"asked": {', '"asking": {'), "[]", '{"screen": [], "conditions": {}}'):
         with open(j, "w") as f:
@@ -1034,6 +1089,12 @@ def _(w):
     eq(run_list(w.sim("S4", size=[844, 390]).sim("S5", size=[390, 844]), SHOTS + "| v | - | - | 홈 | 앱 실행 | 보임 홈 | 390pt |\n", on=("S4", "S5"), name="shots"), 0, "높이만 맞는 시뮬이 앞에 있어도 폭이 맞는 쪽에서 찍는다")
     eq(run_list(w.sim("S6", size=[390, 844]).sim("S7", kind="iPhone-Duo"), SHOTS + "| u | - | - | 홈 | turn 가로 | 보임 홈 | 800pt |\n", on=("S6", "S7"), name="shots"), 0, "돌리면 폭이 맞는 시뮬도 고른다")
     eq(run_list(w.sim("S8", size=[390, 844]).sim("S9", broken=True), SHOTS + "| t | - | - | 홈 | 앱 실행 | 보임 홈 | 390pt |\n", on=("S9", "S8"), name="shots"), 0, "앞의 시뮬을 못 읽어도 맞는 쪽에서 찍는다")
+    lost = f"{w.d}/gone.app"
+    for n, on in enumerate((("G1", "G2"), ("G2", "G1"))):
+        eq(run_list(w.sim("G1", app=a).sim("G2", app=lost), SHOTS + f"| g{n} | - | 이후 | 홈 | 앱 실행 | 보임 홈 | 400pt |\n", "--build", f"이후={a}", on=on, name="shots"), 0, "한쪽의 앱을 못 읽어도 빌드와 폭이 맞는 쪽에서 찍는다")
+    w.sim("H1", app=a).sim("H2", app=a)
+    w.write("runs/sim/H1", "다른 세션")
+    eq((run_list(w, SHOTS + "| h | - | - | 홈 | 앱 실행 | 보임 홈 | - |\n", on=("H1", "H2"), name="shots"), [c for c in w.calls(name="H1")]), (0, []), "다른 작업이 쓰는 시뮬은 건드리지 않고 남은 쪽에서 찍는다")
     eq(run_list(w.sim("S3"), SHOTS + "| y | - | - | 홈 | 앱 실행 | 보임 홈 | 800pt |\n", on=("S3",), name="shots"), 2, "높이가 같은 것은 폭이 맞는 것이 아니다")
     eq((run_list(w, SHOTS + "| z | - | - | 상세 | - | - | - |\n", on=("S3",), name="shots"), "가는 길" in w.file("shots-result.md")), (2, True), "가는 길을 모르면 첫 화면을 그 이름으로 찍지 않는다")
 
