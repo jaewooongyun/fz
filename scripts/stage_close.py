@@ -8,6 +8,7 @@
 둘은 줄에 적되 마감을 막지 않는다(`— 보고에 옮긴다` 가 붙는다): ① 남은 원장 게이트가 모두 사람이 볼 MANUAL 이다 ② 새 Claude 가 심볼 도구를 쓰지 않았다(rc 1) — 이미
 끝난 워커라 고칠 수 없고, 문서만 본 실행이면 정상이다(modules/symbol-tools-audit.md). 막으면 거짓 기록을 적어야만 닫힌다.
 판정한 눈이 이 단계의 실행 기록보다 먼저 떴으면 그 말도 줄에 적는다 — 이 단계의 눈을 띄우지 않고 앞 단계의 것을 읽었을 수 있다.
+리뷰는 GPT 재확인의 판정도 본다(`reflection_rate.py --close` · F-1419) — 남은 지적이나 미룸이 있으면 그 전부에 사용자의 답이 있을 때만 닫힌다. 재확인을 부르지 않은 리뷰는 `SKIP` 이다.
 피어 리뷰는 `--gate-issues` 에 게이트 문서(modules/peer-review-gates.md)의 게이트가 모두 있어야 닫는다 — 빠지면 `CLOSE gates rc=2 — 빠진 Gate: …` 다(돌지 않은 게이트는 `<Gate>=-`).
 리뷰를 닫을 때 구조 눈이 본 실행이면 그 지적의 처분 수를 `adoption_record.py`(층 structure-eye)에 남긴다 — 구조 눈이 값을 하는지 나중에 재는 자료다.
 exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 위반이 있다 · 2 = 판정하지 못한 칸이 있거나 `run_metrics.py end` 가 실패했다(⛔ 통과 아님) — 1 · 2 면 기록을 닫지 않는다.
@@ -25,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +35,7 @@ if HERE not in sys.path:
 import check_evidence_slots as slots  # noqa: E402 — 눈 줄의 문법은 그 검사와 한 벌이다
 import fz_readers  # noqa: E402
 import gate_check  # noqa: E402
+import reflection_rate  # noqa: E402
 import run_metrics  # noqa: E402 — 마감 인자를 `end` 와 같은 해석기로 읽는다
 
 SKILL = {"plan": "fz-plan", "code": "fz-code", "review": "fz-review", "peer": "fz-peer-review"}
@@ -52,16 +55,16 @@ def newest_plan(w):
     return max(docs, key=num) if docs else final
 
 
-def keep_plan(w):
-    """마감을 통과한 계획을 `plan/closed/plan-v{N}.md` 로 남긴다 — 다음 개정이 이 판과 파일 목록 · 이유 문장을 견준다(F-1314). 남긴 이름, 앞 사본과 같으면 ''."""
-    src, kept = os.path.join(w, "plan", "plan-final.md"), os.path.join(w, "plan", "closed")
-    nums = [int(m[1]) for f in (os.listdir(kept) if os.path.isdir(kept) else ()) if (m := re.fullmatch(r"plan-v(\d+)\.md", f))]
+def keep(src, stem):
+    """마감을 통과한 파일을 그 폴더의 `closed/{stem}-v{N}` 으로 남긴다. 남긴 이름, 앞 사본과 같거나 파일이 없으면 ''."""
+    kept, ext = os.path.join(os.path.dirname(src), "closed"), os.path.splitext(src)[1]
+    nums = [int(m[1]) for f in (os.listdir(kept) if os.path.isdir(kept) else ()) if (m := re.fullmatch(re.escape(stem) + r"-v(\d+)" + re.escape(ext), f))]
     last = max(nums, default=0)
-    if not os.path.isfile(src) or last and text_of(os.path.join(kept, f"plan-v{last}.md")) == text_of(src):
+    if not os.path.isfile(src) or last and text_of(os.path.join(kept, f"{stem}-v{last}{ext}")) == text_of(src):
         return ""
     os.makedirs(kept, exist_ok=True)
-    shutil.copyfile(src, os.path.join(kept, f"plan-v{last + 1}.md"))
-    return f"plan/closed/plan-v{last + 1}.md"
+    shutil.copyfile(src, os.path.join(kept, f"{stem}-v{last + 1}{ext}"))
+    return f"{os.path.basename(os.path.dirname(src))}/closed/{stem}-v{last + 1}{ext}"
 
 
 def text_of(path):
@@ -123,6 +126,9 @@ def checks(stage, w, root, session):
     else:
         doc = p("review", "self-review.md")
         out += [("artifact", ["check_evidence_slots.py", w, "--review-artifact", doc], ""), ("handoff", ["check_unmeasured_handoff.py", doc], "")]
+        since = last_closed(stage, w)   # 그 전에 예약한 재확인은 이미 닫힌 리뷰의 것이다
+        none = reflection_rate.no_recheck(w, since)
+        out.append(("validate", None if none else ["reflection_rate.py", "--close", w, *(["--since", since] if since else [])], none))
         steps, req = p("plan", "steps.json"), p("review", "requirement.md")
         if os.path.isfile(steps) and os.path.isfile(req):   # 요구 원문의 제외 대상마다 추적표 행(F-1338)
             out.append(("requirement", ["plan_integrity_check.py", steps, "--requirement", req], ""))
@@ -206,6 +212,13 @@ def began_at(stage, w):
     return run_metrics.read_marker(marks[-1][2]).get("started_at", "") if marks else ""
 
 
+def last_closed(stage, w):
+    """이 작업 폴더에서 이 단계를 마지막으로 completed 로 닫은 시각 — 없으면 빈 글자. 다시 시작해 interrupted 로 닫힌 시도는 세지 않는다."""
+    pid = run_metrics.pipeline_id(w, os.environ)
+    rows = run_metrics.read_rows(run_metrics.state_root(os.environ) / pid, run_metrics.run_id_of(pid, SKILL[stage]))
+    return max((r.get("ended_at") or "" for r in rows if r.get("status") == "completed"), default="")
+
+
 def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
     rcs, began = [], began_at(stage, w)
     for name, argv, why in checks(stage, w, root, session):
@@ -246,8 +259,13 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
             verdict = "unrun"
         elif "RUN_METRICS_UNAVAILABLE" in text:
             out("CLOSE end 기록 불가 — 저장소에 쓰지 못했다 · 보고에 옮긴다")
-        if verdict == "pass" and stage == "plan" and (kept := keep_plan(w)):
-            out(f"CLOSE plan 사본 {kept} — 다음 개정이 이 판과 견준다")
+        name, src, stem, why = {"plan": ("plan", "plan/plan-final.md", "plan", "다음 개정이 이 판과 견준다"),
+                                "review": ("validate", "review/gpt-validate.json", "gpt-validate", "다음 리뷰가 이 판정을 제 것으로 보지 않는다")}.get(stage, [""] * 4)
+        try:
+            if verdict == "pass" and (kept := keep(os.path.join(w, src), stem)):
+                out(f"CLOSE {name} 사본 {kept} — {why}")
+        except OSError as e:   # 검사와 기록은 끝났다 — 사본이 없으면 다음 단계는 닫은 시각으로만 가른다
+            out(f"CLOSE {name} 사본을 남기지 못했다 — {e} · 보고에 옮긴다")
     out(f"STAGE-CLOSE {stage} {verdict}" + ("" if verdict == "pass" else " — 기록을 닫지 않았다(고친 뒤 다시 부른다)"))
     return {"pass": 0, "fail": 1, "unrun": 2}[verdict]
 
@@ -302,7 +320,7 @@ def self_test() -> int:
         real = call(rec[0]) if rec else (9, "")   # 진짜 기록기가 그 인자를 받는다
         case("structure-eye-accepted-by-recorder", real[0] == 0 and "structure-eye raised=4 adopted=2 partial=1 rejected=1" in real[1], real)
         case("fail-writes-no-adoption", not any(a[0] == "adoption_record.py" for a in go("review", {"--review-artifact": 1})[1]))
-        case("claude-eye-audited · ledger", agents == ["fz:arch-lens"] and "SKIP" not in text, (agents, text))
+        case("claude-eye-audited · ledger", agents == ["fz:arch-lens"] and "CLOSE ledger rc=0" in text, (agents, text))
         rc, seen, text = go("review", {"--only-agent": 1})
         case("no-symbol-calls-warns-not-blocks", rc == 0 and len(ended(seen)) == 1 and "보고에 옮긴다" in text, (rc, text))
         case("symbol-audit-unrun-blocks", go("review", {"--only-agent": 2})[0] == 2)
@@ -447,6 +465,60 @@ def self_test() -> int:
         finally:
             os.environ.pop("FZ_RUN_STATE") if old is None else os.environ.update(FZ_RUN_STATE=old)
         case("eye-from-earlier-stage-is-said", got == {"": (0, False), "2025-12-31T23:59:59Z": (0, False), "2026-01-01T00:00:01Z": (0, True)}, got)
+        # 진짜 계산기로 리뷰를 닫는다 — 실행 기록이 닫히는지까지 본다. 판정마다 새 작업 폴더다
+        only = lambda argv: call(argv) if argv[0] in ("reflection_rate.py", "run_metrics.py") else (0, "")   # noqa: E731
+        got, old = {}, {k: os.environ.get(k) for k in ("FZ_RUN_STATE", "FZ_FINDINGS_ROOT")}
+        os.environ["FZ_RUN_STATE"] = os.path.join(t, "state-review")
+        try:
+            for kind, sts, answer in (("pass", ["resolved"], []), ("fail", ["unresolved"], []), ("deferred", ["resolved", "unresolved"], []), ("deferred-answered", ["resolved", "unresolved"], ["ISSUE-2"]),
+                                      ("call-failed", None, []), ("none", [], [])):
+                d = os.path.join(t, "rv-" + kind)
+                reflection_rate.sample_review(d, *([sts] if sts != [] else []), defer=["ISSUE-002"] if "deferred" in kind else [], answer=answer)
+                os.environ["FZ_FINDINGS_ROOT"] = os.path.join(d, "registry")
+                call(["run_metrics.py", "start", "--skill", "fz-review", "--work-dir", d])
+                lines = []
+                rc = close("review", d, run=only, out=lines.append)
+                got[kind] = rc, not began_at("review", d), next((ln.split(" — ")[0] for ln in "\n".join(lines).splitlines() if ln.startswith("CLOSE validate")), "")
+            d = os.path.join(t, "rv-fail")
+            for argv in (["end", "--status", "interrupted"], ["start"]):   # 막힌 리뷰를 중단으로 닫고 다시 열어도 불통과는 남는다
+                call(["run_metrics.py", argv[0], "--skill", "fz-review", "--work-dir", d, *argv[1:]])
+            got["restarted"] = close("review", d, run=only, out=lambda s: None), not began_at("review", d)
+            # 답을 받아 닫은 뒤 같은 폴더에서 새 리뷰를 연다 — 옛 불통과는 새 리뷰를 막지 않는다
+            reflection_rate.sample_review(d, ["unresolved"], answer=["ISSUE-001"])
+            first = close("review", d, run=only, out=lambda s: None)
+            call(["run_metrics.py", "start", "--skill", "fz-review", "--work-dir", d])
+            lines = []
+            got["old-review"] = first, close("review", d, run=only, out=lines.append), any(ln.startswith("CLOSE validate SKIP") for ln in lines)
+            # 원장 밖 판정으로 닫으면 사본이 남는다 — 닫은 시각과 같은 초에 있어도 같은 판정은 다음 리뷰의 것이 아니고 새로 쓴 판정은 다음 리뷰의 것이다
+            d, far = os.path.join(t, "rv-unlisted"), time.time() + 3600
+            verdict, got["unlisted"] = os.path.join(d, "review", "gpt-validate.json"), []
+            for sts in (["resolved"], None, ["unresolved"]):
+                if sts:
+                    reflection_rate.sample_review(d, sts)
+                    os.remove(os.path.join(d, "gpt-rounds.json"))
+                    os.replace(os.path.join(d, "review", "gpt-validate-1.json"), verdict)
+                    os.utime(verdict, (far, far))   # 닫은 시각 뒤의 파일로 보인다(폴더 복사)
+                call(["run_metrics.py", "start", "--skill", "fz-review", "--work-dir", d])
+                lines = []
+                got["unlisted"].append((close("review", d, run=only, out=lines.append), [ln.split(" — ")[0] for ln in "\n".join(lines).splitlines() if ln.startswith("CLOSE validate")], os.listdir(os.path.join(d, "review", "closed"))))
+            d, lines = os.path.join(t, "rv-nocopy"), []   # 사본을 둘 자리가 파일이다
+            reflection_rate.sample_review(d, ["resolved"])
+            os.rename(os.path.join(d, "review", "gpt-validate-1.json"), os.path.join(d, "review", "gpt-validate.json"))
+            os.remove(os.path.join(d, "gpt-rounds.json"))
+            call(["run_metrics.py", "start", "--skill", "fz-review", "--work-dir", d])
+            got["end-fails"] = close("review", d, end_args=("--no-such",), run=only, out=lines.append), os.path.exists(os.path.join(d, "review", "closed"))
+            open(os.path.join(d, "review", "closed"), "w").close()
+            lines = []
+            got["nocopy"] = close("review", d, run=only, out=lines.append), [ln.split(" — ")[0] for ln in lines if ln.startswith(("CLOSE validate 사본", "STAGE-CLOSE"))]
+        finally:
+            for k, was in old.items():
+                os.environ.pop(k, None) if was is None else os.environ.update({k: was})
+        case("f1419-review-close — 재확인이 불통과 · 답 없는 미룸 · 끝나지 못한 호출이면 기록을 닫지 않는다. 답이 있거나 옛 리뷰의 것이면 닫는다 · 사본을 두지 못하면 알린다",
+             got == {"pass": (0, True, "CLOSE validate rc=0"), "fail": (1, False, "CLOSE validate rc=1"), "deferred": (1, False, "CLOSE validate rc=1"),
+                     "deferred-answered": (0, True, "CLOSE validate rc=0"), "call-failed": (2, False, "CLOSE validate rc=2"), "none": (0, True, "CLOSE validate SKIP"),
+                     "restarted": (1, False), "old-review": (0, 0, True),
+                     "unlisted": [(0, ["CLOSE validate rc=0", "CLOSE validate 사본 review/closed/gpt-validate-v1.json"], ["gpt-validate-v1.json"]), (0, ["CLOSE validate SKIP"], ["gpt-validate-v1.json"]), (1, ["CLOSE validate rc=1"], ["gpt-validate-v1.json"])],
+                     "end-fails": (2, False), "nocopy": (0, ["CLOSE validate 사본을 남기지 못했다", "STAGE-CLOSE review pass"])}, got)
         names = {a[0] for s in SKILL for a in go(s)[1]}
         case("children-exist", all(os.path.isfile(os.path.join(HERE, n)) for n in names) and len(names) >= 9, sorted(names))
     print(f"self-test {sum(rows)}/{len(rows)} passed")

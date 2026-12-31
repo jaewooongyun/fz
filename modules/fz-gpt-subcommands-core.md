@@ -194,6 +194,7 @@ FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scrip
 python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION_FILE" ${REJECTIONS_FILE:+--rejections} ${REJECTIONS_FILE:+"$REJECTIONS_FILE"} ${DEFERRALS_FILE:+--deferrals} ${DEFERRALS_FILE:+"$DEFERRALS_FILE"} ${DEFERRALS_FILE:+--origin} ${DEFERRALS_FILE:+"$REVIEW_FILE"}
 ```
 
+> **번호와 결과 파일**: 원본 번호가 무엇이든 ISSUE-NNN 으로 붙여 `## 원본 이슈` 에 싣고 기각 목록에도 그 번호를 쓴다(F-1431). 다시 물을 때도 앞 번호를 모두 그대로 싣는다 — 빠진 번호는 남은 지적으로 센다. 작업 폴더가 있으면 `VERIFICATION_FILE` 은 라운드마다 다른 이름 `review/gpt-validate-<회차>.json` 이다 — 덮어쓰면 앞 라운드를 대조하지 못해 리뷰 마감이 막힌다(F-1419).
 > **근거를 갖춘 기각**(`modules/cross-validation.md` § Reflection Rate 분모 한정 2): Lead 가 고치지 않기로 한 GPT 지적은 `REJECTIONS_FILE`(`{WORK_DIR}/review/rejections.json` — `{"rejections": [{issue_id, evidence: "path:line", reason, simpler?}]}`)에 쓰고 같은 내용을 `REJECTIONS` 로 프롬프트에 싣는다. 판정의 그 지적에 `remaining_work`(처방)가 있으면 `simpler` 에 "결함이 아니어도 이 처방이 더 단순한가" 의 답 한 줄을 적는다 — 없으면 그 기각을 인정하지 않는다(F-1313). 레지스트리로 넘긴 지적은 `DEFERRALS_FILE`(`review/deferrals.json` · 있을 때만)에 쓴다(F-977) — `validate_sha256`=판정 파일 sha256(F-983) · `origin_sha256`=원본 리뷰 sha256(F-992). Rate 는 마지막 줄 `reflection_rate.py` 의 첫 줄을 쓴다 — GPT 가 적은 `feedback_reflection_rate` 는 쓰지 않는다(다르면 WARN) · 통과는 `gate=` 칸(남은 지적 0)을 읽는다 · exit 2 는 판정 불가다(통과 아님)
 
 ## check -- 커밋 전 빠른 검증

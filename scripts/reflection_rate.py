@@ -23,7 +23,9 @@ Rate = (resolved×1.0 + partially_resolved×0.5) / N · N=0 이면 N/A
 사용:
   python3 scripts/reflection_rate.py --validate gpt-validate.json [--rejections review/rejections.json]
                                      [--deferrals review/deferrals.json [--origin <원본 리뷰>] [--findings-root <레지스트리>]]
+  python3 scripts/reflection_rate.py --close <작업 폴더> [--since <시각>] [--findings-root <레지스트리>]
   python3 scripts/reflection_rate.py --self-test
+번호는 머리글자와 숫자로 맞춘다 — `ISSUE-7` 과 `ISSUE-007` 은 같고 머리글자가 다르면 다르다(F-1410)
 --rejections 파일: {"rejections": [{"issue_id": "ISSUE-003", "evidence": "src/a.swift:12", "reason": "…"}]}
 --deferrals 파일: {"review_id": "<validate 응답 original_review_id>", "validate_sha256": "<shasum -a 256 그 validate 파일>",
                   "origin_sha256": "<shasum -a 256 원본 리뷰 파일>"(선택), "deferrals": [{"issue_id": "ISSUE-004", "finding": "F-977"}]}
@@ -32,18 +34,30 @@ stdout 첫 줄: `reflection-rate: R=0.750 N=6 gate=fail · resolved 4 · partial
   gate = pass(남은 지적 0 — 볼 지적이 없던 N=0 도) · fail(1건이라도 남음) · deferred. 게이트는 R 숫자가 아니라 이 칸을 읽는다
   인정된 미룸이 있으면 줄 끝에 ` · deferred k` — R · N 은 미룸을 뺀 값이다. 미룸 0 이면 줄은 미룸 없는 실행과 바이트 같다
   인정한 미룸 행마다 다음 줄에 `DEFER: <issue_id> <F-ID>` — 승인 질문은 이 줄들을 싣는다(WARN 으로 거르지 않는다 · F-984)
+  남은 지적마다 `OPEN: <issue_id> <상태> — <판정의 remaining_work 원문>` — 기각 목록 밖이라 남은 것으로 센 withdrawn 도 든다(F-1450)
   stdout 은 한 줄이 한 레코드다 — 값 안 줄 경계(str.splitlines 가 줄로 보는 글자 전부)는 글자(`\n` · `\u2028` …)로 내서 WARN 값이
   `DEFER:` 줄을 만들지 못한다(F-987 · F-991)
 exit: 0 계산함 / 2 판정 불가(파일 · 형식 · 중복 id · 모르는 상태 · 레지스트리 조회 실패 — ⛔ 통과 아님)
+
+--close(F-1419 — 리뷰 마감이 부른다): 라운드 원장(gpt-rounds.json · 산출물 계열 code)의 validate 호출 가운데 --since 뒤의 마지막 것을 판정한다.
+  순번 = 원장에 적힌 validate 호출의 차례(--since 와 무관하게 센다). 기각 · 미룸은 review/rejections.json · review/deferrals.json 이고 원본 리뷰는 review/gpt-review.md 다
+  마지막 호출이 끝나지 못했으면 review/self-review.md 의 `[재확인 대체 — 순번 <N> · 새 Claude · 남음 <수> — <사유> · 다시 본 것 <번호들>]` 줄이 답이다(순번이 그 호출일 때만)
+    앞 호출에서 남은 번호와 결과를 잃은 `ROUND-<순번>` 이 그 줄에 없으면 다시 본 것이 아니다. 남음에는 사용자가 그대로 두기로 한 것을 세지 않는다
+  원장에 없는 review/gpt-validate.json 은 --since 부터 쓴 것만 본다. 앞 리뷰를 닫은 판정(stage_close.py 가 review/closed/ 에 남긴 사본과 같은 파일)은 보지 않는다
+  앞 호출에서 남았는데 마지막 결과에 없는 번호도 남은 것이다. 재확인이 새로 낸 지적(new_issues_found)도 남은 지적이고, 번호가 이미 쓰였으면 다음 빈 번호를 준다 — 다시 물을 때 `OPEN:` 줄의 번호를 쓴다. 끝난 앞 호출의 결과를 읽지 못하면 `ROUND-<순번>` 을 대고 2 다
+  사용자가 그대로 두기로 한 답 = deferrals.json 최상위 `"answer": {"by", "at", "issues": [번호 · ROUND-<순번>]}` — 미룸과 같은 지문 검사를 지나야 읽는다
+  exit: 0 남은 것이 없거나 전부에 답이 있다(`ACCEPTED:` 줄) / 1 남은 지적 · 미룸이 있다. regressed 는 답이 있어도 1 / 2 재지 못했다
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import json
 import os
 import re
 import sys
+import time
 
 import fz_readers
 
@@ -58,6 +72,12 @@ ENTRY_SLUG = re.compile(r"^(F-\d{3,}[a-z]?)-[a-z0-9-]+$")   # check_findings_hyg
 
 class Unrun(Exception):
     pass
+
+
+def id_key(iid):
+    """번호를 견주는 열쇠 — `머리글자-숫자` 꼴은 자릿수를 맞추고(F-1410), 그 밖은 글자 그대로다."""
+    m = re.fullmatch(r"(.+)-([0-9]+)", iid) if isinstance(iid, str) else None
+    return (m[1], int(m[2])) if m else iid
 
 
 def load(path):
@@ -96,10 +116,10 @@ EMPTY_RE = re.compile(r"\s*(?:(?:해당\s*|(?:추가|남은)\s*작업\s*)?없(?:
 
 
 def accepted_ids(rej, val):
-    """근거를 갖춘 기각 id — evidence 가 `path:line` 꼴이고 reason 이 비지 않으며 비용(범위 밖 · 공개 표면)뿐이 아닌 행만.
+    """근거를 갖춘 기각의 번호 열쇠(id_key) — evidence 가 `path:line` 꼴이고 reason 이 비지 않으며 비용(범위 밖 · 공개 표면)뿐이 아닌 행만.
     판정 파일이 그 지적에 처방(`remaining_work`)을 적었으면 `simpler`(결함이 아니어도 이 처방이 더 단순한가 — 답 한 줄)도 있어야 한다(F-1313)."""
     items = val.get("issue_resolutions") or []
-    prescribed = {i.get("issue_id") for i in items if isinstance(i, dict) and not EMPTY_RE.fullmatch(str(i.get("remaining_work") or ""))}
+    prescribed = {id_key(i.get("issue_id")) for i in items if isinstance(i, dict) and not EMPTY_RE.fullmatch(str(i.get("remaining_work") or ""))}
     if rej is None:
         return set(), []
     rows = rej.get("rejections") if isinstance(rej, dict) else None
@@ -112,8 +132,8 @@ def accepted_ids(rej, val):
             raise Unrun(f"rejections 행에 issue_id 가 없다 — {r!r}")
         reason = str(r.get("reason") or "")
         if EVIDENCE_RE.search(str(r.get("evidence") or "")) and reason.strip() and not fz_readers.cost_excuse(reason) \
-                and (iid not in prescribed or str(r.get("simpler") or "").strip()):
-            ok.add(iid)
+                and (id_key(iid) not in prescribed or str(r.get("simpler") or "").strip()):
+            ok.add(id_key(iid))
         else:
             weak.append(iid)
     return ok, weak
@@ -155,26 +175,40 @@ def deferral_rows(dfr, val, val_sha=None, origin_sha=None):
     return rows, []
 
 
-def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sha=None):
-    """반환 (요약 줄, WARN 줄 목록, 값 dict — accepted = 인정한 (issue_id, F-ID) 목록). val_sha = --validate 파일 바이트 sha256."""
+def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sha=None, used=()):
+    """반환 (요약 줄, WARN 줄 목록, 값 dict — accepted = 인정한 (issue_id, F-ID) 목록). val_sha = --validate 파일 바이트 sha256 · used = 앞 라운드가 쓴 번호의 열쇠."""
     items = val.get("issue_resolutions") if isinstance(val, dict) else None
     if not isinstance(items, list):
         raise Unrun("issue_resolutions 배열이 없다")
     ok, weak = accepted_ids(rej, val)
     warn = [f"근거 없는 기각 행(evidence `path:line` · reason 필요 · 범위나 공개 표면은 사유가 아니라 물음 · 판정에 remaining_work 가 있으면 simpler 답 한 줄) — withdrawn 으로 인정하지 않는다: {', '.join(weak)}"] if weak else []
     seen, n = set(), dict.fromkeys(STATUSES, 0)
-    unlisted = []
+    unlisted, left = [], {}
     for it in items:
         iid, st = it.get("issue_id"), it.get("resolution_status")
-        if iid in seen:
+        if id_key(iid) in seen:
             raise Unrun(f"issue_id 중복 — {iid}")
-        seen.add(iid)
+        seen.add(id_key(iid))
         if st not in STATUSES:
             raise Unrun(f"모르는 resolution_status — {iid}: {st!r}")
-        if st == "withdrawn" and iid not in ok:
+        shown = st
+        if st == "withdrawn" and id_key(iid) not in ok:
             unlisted.append(iid)
-            st = "unresolved"
+            st, shown = "unresolved", "withdrawn(기각 목록 밖)"
         n[st] += 1
+        if st in OPEN:
+            left[id_key(iid)] = (iid, shown, str(it.get("remaining_work") or "").strip() or "처방이 적혀 있지 않다")
+    fresh = val.get("new_issues_found") or []
+    top = max((k[1] for k in {*seen, *used, *(id_key(it.get("id")) for it in fresh)} if isinstance(k, tuple)), default=0)
+    for it in fresh:   # 앞 지적과 번호가 같아도 다른 결함이다 — 빈 번호를 줘야 하나가 다른 하나를 덮지 않고, 그 번호로 다시 물을 수 있다
+        name, was = str(it.get("id")), ""
+        if id_key(name) in {*seen, *left, *used}:
+            top += 1
+            name, was = f"ISSUE-{top:03d}", f" · 결과 파일의 번호는 {name}"
+        left[id_key(name)] = (name, f"새 지적({it.get('severity')}{was})", it.get("suggestion"))
+    named = [r["issue_id"] for r in (rej or {}).get("rejections") or []]
+    if named and not seen & set(map(id_key, named)):
+        warn.append(f"기각 목록의 번호가 판정에 하나도 없다 — {', '.join(named)} · 판정의 번호로 고쳐 다시 센다(GPT 를 다시 부르지 않는다)")
     if unlisted:
         warn.append(f"근거를 갖춘 기각 목록 밖의 withdrawn — unresolved 로 셌다: {', '.join(unlisted)}")
     rows, w = deferral_rows(dfr, val, val_sha, origin_sha)
@@ -182,30 +216,204 @@ def compute(val, rej=None, dfr=None, findings_root=None, val_sha=None, origin_sh
     deferred, accepted = 0, []
     if rows:
         opened = open_findings(findings_root)
-        final = {it.get("issue_id"): ("unresolved" if it.get("issue_id") in unlisted else it.get("resolution_status")) for it in items}
+        final = {id_key(it.get("issue_id")): ("unresolved" if it.get("issue_id") in unlisted else it.get("resolution_status")) for it in items}
         done = set()
         for r in rows:
-            iid, fid, st = r["issue_id"], r.get("finding"), final.get(r["issue_id"])
+            iid, fid, st = r["issue_id"], r.get("finding"), final.get(id_key(r["issue_id"]))
             why = ("판정에 없는 issue_id" if st is None else "regressed 는 미룰 수 없다" if st == "regressed"
-                   else "이미 분모 밖(withdrawn)" if st == "withdrawn" else "같은 issue_id 중복" if iid in done
+                   else "이미 분모 밖(withdrawn)" if st == "withdrawn" else "같은 issue_id 중복" if id_key(iid) in done
                    else "finding 이 F-ID 문자열이 아니다" if not isinstance(fid, str)
                    else "열린 레지스트리 엔트리가 아니다" if fid not in opened else None)
             if why:
                 warn.append(f"미룸 인정 안 함 — {iid}({fid}): {why} · 원래 상태로 센다")
                 continue
-            done.add(iid)
+            done.add(id_key(iid))
+            left.pop(id_key(iid), None)
             accepted.append((iid, fid))
             n[st] -= 1
             deferred += 1
     denom = len(items) - n["withdrawn"] - deferred
     rate = None if denom == 0 else (n["resolved"] + 0.5 * n["partially_resolved"]) / denom
     r = "N/A" if rate is None else f"{rate:.3f}"
-    gate = "fail" if any(n[s] for s in OPEN) else "pass"
+    gate = "fail" if fresh or any(n[s] for s in OPEN) else "pass"
     if deferred and gate != "fail":
         gate = "deferred"   # 통과가 아니다 — 미룸 목록을 싣고 묻는다(F-977)
     line = (f"reflection-rate: R={r} N={denom} gate={gate} · resolved {n['resolved']} · partial {n['partially_resolved']} · "
-            f"unresolved {n['unresolved']} · regressed {n['regressed']} · withdrawn {n['withdrawn']}" + (f" · deferred {deferred}" if deferred else ""))
-    return line, warn, {"rate": rate, "n": denom, "gate": gate, "deferred": deferred, "accepted": accepted, **n}
+            f"unresolved {n['unresolved']} · regressed {n['regressed']} · withdrawn {n['withdrawn']}" + (f" · deferred {deferred}" if deferred else "") + (f" · new {len(fresh)}" if fresh else ""))
+    return line, warn, {"rate": rate, "n": denom, "gate": gate, "deferred": deferred, "accepted": accepted, "open": list(left.values()), **n}
+
+
+def recheck_calls(work, since=""):
+    """라운드 원장의 코드 리뷰 validate 호출 → ([(순번, 슬롯)] — since 뒤 · 예약 순서, 원장에 하나라도 있는가). 원장이 깨졌으면 Unrun."""
+    import gpt_rounds
+    from pathlib import Path
+    try:
+        data = gpt_rounds.read_ledger(Path(work) / gpt_rounds.LEDGER_FILE) or {"keys": {}}
+    except (gpt_rounds.Broken, OSError) as e:
+        raise Unrun(str(e))
+    slots = sorted((s for k in data["keys"].values() if k.get("artifact") == "code" for s in k.get("slots") or [] if s.get("kind") == "validate"),
+                   key=lambda s: s.get("reserved_seq") or 0)
+    return [(n, s) for n, s in enumerate(slots, 1) if (s.get("reserved_at") or "") >= since], bool(slots)
+
+
+def unlisted_verdict(work, since, any_call):
+    """원장에 없는 판정 파일의 경로 — 앞 리뷰의 것이면 None 이다. 앞 리뷰를 닫은 판정의 사본과 같거나 since 앞에 썼으면 앞 리뷰의 것이다."""
+    path = os.path.join(work, "review", "gpt-validate.json")
+    if any_call or not os.path.isfile(path) or file_sha(path) in [file_sha(p) for p in glob.glob(os.path.join(glob.escape(work), "review", "closed", "gpt-validate-v*.json"))]:
+        return None
+    return path if time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(path))) >= since else None
+
+
+def no_recheck(work, since=""):
+    """이번 리뷰에 볼 GPT 재확인이 없는가 — 사유 | 빈 글자. 원장이나 앞 판정의 사본을 읽지 못하면 없다고 하지 않는다(--close 가 2 로 말한다)."""
+    try:
+        calls, any_call = recheck_calls(work, since)
+        seen = calls or unlisted_verdict(work, since, any_call)
+    except Unrun:
+        return ""
+    return "" if seen else "이번 리뷰에 GPT 재확인 기록이 없다(고친 것이 없거나 새 Claude 가 재확인했으면 정상)"
+
+
+def verdict_of(work, slot):
+    """끝난 호출의 판정 바이트 — 원장의 지문과 같은 파일만. 적힌 경로의 뒤쪽이 작업 폴더 안에 있으면 그 파일도 본다(폴더를 옮겨도 읽힌다). 없으면 None."""
+    out = slot.get("out") or ""
+    parts = out.split(os.sep)
+    if slot.get("state") != "completed" or slot.get("rc") != 0:
+        return None
+    for path in [os.path.join(work, *parts[i:]) for i in range(1, len(parts))] + [out]:
+        try:
+            with open(path, "rb") as f:
+                raw = f.read()
+        except OSError:
+            continue
+        if slot.get("out_digest") == "file:" + hashlib.sha256(raw).hexdigest():
+            return raw
+    return None
+
+
+REPLACED = re.compile(r"^[ \t]*(?:[-*] )?\[재확인 대체 — 순번 (\d+) · 새 Claude · 남음 (\d+) — ([^\[\]\n]*[^\[\]\s][^\[\]\n]*)\][ \t]*$", re.M)
+
+ISSUE_NO = r"[A-Za-z]+-\d+"
+RESEEN = re.compile(r"·\s*다시 본 것(?:[ ,·:]+" + ISSUE_NO + r")+\s*$")
+
+
+def answered(dfr, val, val_sha, origin_sha):
+    """사용자가 그대로 두기로 답한 번호의 열쇠 집합과 WARN — 미룸과 같은 결속(review_id · 판정 지문 · 원본 지문)을 지나야 읽는다."""
+    ans = dfr.get("answer") if isinstance(dfr, dict) else None
+    if ans is None or deferral_rows(dfr, val, val_sha, origin_sha)[1]:
+        return set(), []   # 결속이 어긋난 까닭은 compute 가 이미 WARN 으로 낸다
+    ids = ans.get("issues") if isinstance(ans, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not all(str(ans.get(k) or "").strip() for k in ("by", "at")):
+        return set(), ["deferrals: answer 에 by · at · issues(번호 목록)가 모두 있어야 한다 — 답으로 치지 않는다"]
+    return set(map(id_key, ids)), []
+
+
+def close_review(work, since="", findings_root=None):
+    """리뷰 마감 판정 → (exit, 출력 줄들). 뜻은 머리말 --close."""
+    path = lambda n: os.path.join(work, "review", n)   # noqa: E731
+    def parsed(b):
+        try:
+            return json.loads(b.decode("utf-8"))
+        except ValueError as e:
+            raise Unrun(f"재확인 결과가 JSON 이 아니다 — {e}")
+    calls, any_call = recheck_calls(work, since)
+    rej, dfr = (load(path(n)) if os.path.isfile(path(n)) else None for n in ("rejections.json", "deferrals.json"))
+    earlier, lost, other = {}, [], unlisted_verdict(work, since, any_call)
+    for num, slot in calls[:-1]:
+        if slot.get("state") != "completed" or slot.get("rc") != 0:
+            continue   # 판정을 내지 못한 호출 — 남긴 지적이 없다
+        old = verdict_of(work, slot)
+        if old is None:
+            lost.append(num)
+            continue
+        old = parsed(old)
+        still = compute(old, rej, used=earlier)[2]["open"]   # 미룸은 그 라운드 것이 아니라 인정하지 않는다
+        earlier.update({id_key(it.get("issue_id")): None for it in old["issue_resolutions"]})   # 뒤 라운드가 앞 라운드를 덮는다
+        earlier.update({id_key(x[0]): x for x in still})
+    gone = lambda n: f"UNRUN: ROUND-{n} — 끝난 재확인의 결과를 덮어썼거나 지워 무엇이 남았는지 모른다"   # noqa: E731
+    if calls:
+        num, last = calls[-1]
+        raw = verdict_of(work, last)
+        if raw is None and last.get("state") != "completed":
+            try:
+                with open(path("self-review.md"), encoding="utf-8") as f:
+                    said = [(int(k), why) for n, k, why in REPLACED.findall(fz_readers.outside_fences(f.read())) if int(n) == num]
+            except (OSError, ValueError):
+                said = []
+            if said:
+                n, why = said[-1]
+                seen = set(map(id_key, re.findall(ISSUE_NO, (RESEEN.search(why) or [""])[0])))   # 사유에 나온 번호는 다시 봤다는 말이 아니다
+                unseen, blind = [v for k, v in earlier.items() if v and k not in seen], [r for r in lost if ("ROUND", r) not in seen]
+                return (2 if blind else 1 if n or unseen else 0), [f"validate: 새 Claude 재확인(순번 {num}) · 남음 {n}"] + [
+                    f"OPEN: {i} {s} — 앞 라운드에서 남았는데 대체 줄이 다시 봤다고 적지 않았다 · 다시 보고 그 줄에 번호를 적는다 · {w}" for i, s, w in unseen] + [gone(r) for r in blind]
+            raise Unrun(f"마지막 재확인(순번 {num})이 끝나지 못했다 — 다시 부르거나, 새 Claude 가 대신 봤으면 review/self-review.md 에 "
+                        f"`[재확인 대체 — 순번 {num} · 새 Claude · 남음 <수> — <사유> · 다시 본 것 <앞에서 남은 번호들>]` 를 적는다")
+        if raw is None:
+            raise Unrun(f"마지막 재확인(순번 {num})의 결과 파일이 없거나 끝난 뒤 바뀌었다 — {last.get('out')}")
+    elif other:
+        with open(other, "rb") as f:
+            raw = f.read()
+    else:
+        raise Unrun("볼 재확인이 없다")
+    val, sha = parsed(raw), hashlib.sha256(raw).hexdigest()
+    origin = dfr.get("origin_sha256") if isinstance(dfr, dict) else None
+    if origin is not None:   # 원본 리뷰의 자리는 하나다(skills/fz-review/SKILL.md Phase 5)
+        origin = file_sha(path("gpt-review.md")) if os.path.isfile(path("gpt-review.md")) else None
+    line, warn, x = compute(val, rej, dfr, findings_root, sha, origin, used=earlier)
+    have = {id_key(i.get("issue_id")) for i in val["issue_resolutions"]}
+    left = x["open"] + [(i, s, f"앞 라운드에서 남았는데 마지막 재확인에 다시 묻지 않았다 · {w}") for k, v in earlier.items() if v and k not in have for i, s, w in [v]]
+    ids, w = answered(dfr, val, sha, origin)
+    warn += w
+    names = [i for i, _, _ in left] + [i for i, _ in x["accepted"]] + [f"ROUND-{n}" for n in lost]
+    blind = [n for n in lost if ("ROUND", n) not in ids]
+    waiting = [i for i in names if id_key(i) not in ids]
+    rc = 2 if blind else 1 if waiting or any(s == "regressed" for _, s, _ in left) else 0
+    out = [line] + [f"DEFER: {i} {f}" for i, f in x["accepted"]]
+    if rc:
+        out += [f"OPEN: {i} {s} — {w}" for i, s, w in left]
+        out += [gone(n) for n in blind]
+        keep = {"review_id": val.get("original_review_id"), "validate_sha256": sha}
+        mine = {} if dfr is None or deferral_rows(dfr, val, sha, origin)[1] else dfr   # 앞 판정의 미룸에 지금 지문을 붙여 주지 않는다
+        keep = {**keep, "deferrals": [], **mine, "answer": {"by": "", "at": "", "issues": []}}
+        out.append("NEXT: 고치고 위 번호로 다시 재확인한다. 사용자가 그대로 두기로 답했으면 review/deferrals.json 에 " + json.dumps(keep, ensure_ascii=False) + " 꼴로 적고 answer 를 채운다(regressed 는 고쳐야 한다)")
+    else:
+        out += [f"ACCEPTED: {i} {s} — {w}" for i, s, w in left] + [f"ACCEPTED: {i} 미룸 {f}" for i, f in x["accepted"]]
+        out += [f"ACCEPTED: ROUND-{n} — 결과를 잃어 남은 지적도, 다시 생긴 지적이 있었는지도 모른 채 넘겼다" for n in lost]
+    return rc, out + [f"WARN: {s}" for s in warn]
+
+
+def sample_review(work, *rounds, reject=(), defer=(), answer=(), note="", lose=(), at="2026-01-01T00:00:00Z"):
+    """셀용 작업 폴더 — 라운드마다 상태 목록(또는 {번호: 상태}) · None 이면 끝나지 못한 호출. 원장 칸은 실제 원장에서 옮긴 것만 쓴다."""
+    review, slots = os.path.join(work, "review"), []
+    os.makedirs(os.path.join(work, "registry", "entries"), exist_ok=True)
+    os.makedirs(review, exist_ok=True)
+    open(os.path.join(work, "registry", "entries", "F-901-open.md"), "w").close()
+
+    def put(name, doc):
+        raw = (doc if isinstance(doc, str) else json.dumps(doc)).encode("utf-8")
+        with open(os.path.join(review, name), "wb") as f:
+            f.write(raw)
+        return hashlib.sha256(raw).hexdigest()
+    sha = ""
+    for n, sts in enumerate(rounds, 1):
+        slot = {"kind": "validate", "round": n, "reserved_seq": n * 3, "reserved_at": at, "out": os.path.join(review, f"gpt-validate-{n}.json"), "state": "failed", "rc": 12, "out_digest": None}
+        if sts is not None:
+            rows = sts if isinstance(sts, dict) else {f"ISSUE-{i:03d}": s for i, s in enumerate(sts, 1)}
+            sha = put(f"gpt-validate-{n}.json", {"original_review_id": "rv-1", "issue_resolutions": [{"issue_id": i, "resolution_status": s, "remaining_work": f"{i} 을 고친다"} for i, s in rows.items() if s != "new"],
+                                                    "new_issues_found": [{"id": i, "severity": "minor", "suggestion": f"{i} 을 고친다"} for i, s in rows.items() if s == "new"] or None})
+            slot.update(state="completed", rc=0, out_digest="file:" + sha)
+        slots.append(slot)
+    for n in lose:
+        put(f"gpt-validate-{n}.json", "{}")
+    with open(os.path.join(work, "gpt-rounds.json"), "w", encoding="utf-8") as f:
+        json.dump({"schema": 1, "keys": {"code/verify": {"artifact": "code", "family": "verify", "slots": slots}}}, f)
+    if reject:
+        put("rejections.json", {"rejections": [{"issue_id": i, "evidence": "a.py:1", "reason": "그 줄이 막는다", "simpler": "아니다"} for i in reject]})
+    if defer or answer:
+        put("deferrals.json", {"review_id": "rv-1", "validate_sha256": sha, "deferrals": [{"issue_id": i, "finding": "F-901"} for i in defer],
+                               **({"answer": {"by": "사용자", "at": "2026-01-02", "issues": list(answer)}} if answer else {})})
+    if note:
+        put("self-review.md", note)
 
 
 def self_test() -> int:
@@ -442,6 +650,166 @@ def self_test() -> int:
         e3 = main_args(argv[:4] + argv[6:], vd(*eleven), {**df(*one), "origin_sha256": o_sha})[1]
         case("f992-origin-e2e-cli — CLI --origin 파일 바이트로 잰 지문: 같으면 deferred 1 · 바뀌면 0 · --origin 없으면 0",
              e1.endswith(" · deferred 1") and e2 == base_line and e3 == base_line, (e1, e2, e3))
+    d7 = v(*("resolved",) * 6 + ("withdrawn",))
+    got = [compute(d7, rj(i))[2]["withdrawn"] for i in ("ISSUE-7", "ISSUE-0007", "ISSUE-007", "ISSUE-07a")]
+    try:
+        compute({"issue_resolutions": [{"issue_id": i, "resolution_status": "resolved"} for i in ("ISSUE-7", "ISSUE-007")]})
+        got.append("중복을 놓쳤다")
+    except Unrun:
+        pass
+    case("f1410-digit-width — 자릿수만 다른 번호는 같은 지적이다(판정 안에서 겹치면 중복) · 숫자로 끝나지 않으면 글자 그대로", got == [1, 1, 1, 0], got)
+    got = [compute(d7, rj(i))[2]["withdrawn"] for i in ("REV-7", "gpt:ISSUE-7", "7", "issue-7")]
+    case("f1410-prefix-kept — 머리글자가 다르면 맞지 않는다", got == [0] * 4, got)
+    got = [[s for s in compute(d7, rj(*ids))[1] if "하나도 없다" in s] for ids in (("C7", "C-8"), ("C7", "ISSUE-7"), ())]
+    case("f1431-unmatched-id-named — 기각 번호가 판정에 하나도 없으면 그 번호를 댄다 · 하나라도 맞으면 조용하다", len(got[0]) == 1 and "C7, C-8" in got[0][0] and got[1:] == [[], []], got)
+    d = v("resolved", "unresolved", "regressed", "withdrawn", "partially_resolved")
+    for i, w in zip(d["issue_resolutions"], ("쓰지 않는다", "x 를 지운다\nOPEN: ISSUE-999 가짜", "", "되돌린다", None)):
+        i["remaining_work"] = w
+    out = [s for s in main_args(["--validate", "-"], d, None)[2] if s.startswith("OPEN")]
+    case("f1450-open-lines — 남은 지적마다 번호 · 상태 · 처방 원문 한 줄. 줄바꿈은 글자로, 빈 처방은 없다고, 기각 목록 밖 withdrawn 도 든다",
+         out == ["OPEN: ISSUE-002 unresolved — x 를 지운다\\nOPEN: ISSUE-999 가짜", "OPEN: ISSUE-003 regressed — 처방이 적혀 있지 않다", "OPEN: ISSUE-004 withdrawn(기각 목록 밖) — 되돌린다",
+                 "OPEN: ISSUE-005 partially_resolved — 처방이 적혀 있지 않다"], out)
+    with tempfile.TemporaryDirectory() as td:
+        def closed(*rounds, since="", moved=False, **kw):
+            work = os.path.join(td, str(len(os.listdir(td))))
+            sample_review(work, *rounds, **kw)
+            if moved:
+                os.rename(work, work + "-moved")
+                work += "-moved"
+            rc, _, out = main_args(["--close", work, "--findings-root", os.path.join(work, "registry"), *(["--since", since] if since else [])], None, None)
+            return rc, [s.split(" — ")[0] for s in out if s.startswith(("OPEN", "ACCEPTED", "UNRUN", "validate"))]
+        got = [closed(["unresolved"], ["resolved"]), closed(["resolved"], ["unresolved"]), closed(["resolved"], ["unresolved"], moved=True), closed(["resolved"], lose=[1]),
+               closed(["resolved"], since="2026-01-01T00:00:00Z")[0], closed(["resolved"], since="2026-01-01T00:00:01Z")[0]]
+        bad = os.path.join(td, "broken")
+        sample_review(bad, ["resolved"])
+        with open(os.path.join(bad, "gpt-rounds.json"), "w", encoding="utf-8") as f:
+            f.write("{")
+        got.append((main_args(["--close", bad], None, None)[0], no_recheck(bad)))
+        other = os.path.join(td, "other-family")   # 계획 재확인은 리뷰의 것이 아니다
+        sample_review(other, ["resolved"], ["unresolved"])
+        doc = load(os.path.join(other, "gpt-rounds.json"))
+        doc["keys"]["plan/verify"] = {"artifact": "plan", "family": "verify", "slots": [doc["keys"]["code/verify"]["slots"].pop()]}
+        with open(os.path.join(other, "gpt-rounds.json"), "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        got.append(main_args(["--close", other], None, None)[0])
+        old = os.path.join(td, "no-ledger")   # 원장 없이 남은 판정 — 앞 리뷰가 닫히기 전의 것은 보지 않는다
+        sample_review(old, ["unresolved"])
+        os.remove(os.path.join(old, "gpt-rounds.json"))
+        os.rename(os.path.join(old, "review", "gpt-validate-1.json"), os.path.join(old, "review", "gpt-validate.json"))
+        os.utime(os.path.join(old, "review", "gpt-validate.json"), (1767225600, 1767225600))   # 2026-01-01T00:00:00Z
+        got.append([(main_args(["--close", old, *s], None, None)[0], bool(no_recheck(old, *s[1:]))) for s in ([], ["--since", "2025-12-31T23:59:59Z"], ["--since", "2026-01-01T00:00:00Z"], ["--since", "2026-01-01T00:00:01Z"])])
+        os.makedirs(os.path.join(old, "review", "closed", "old"))   # 앞 리뷰를 닫은 판정의 사본 — 시각과 상관없이 앞 리뷰의 것이다. 바이트가 다르면 같은 초에 썼어도 이번 것이다
+        for text in ("{}", None):
+            with open(os.path.join(old, "review", "closed", "gpt-validate-v1.json"), "w", encoding="utf-8") as f:
+                f.write(text or open(os.path.join(old, "review", "gpt-validate.json"), encoding="utf-8").read())
+            got.append([bool(no_recheck(old, s)) for s in ("2026-01-01T00:00:00Z", "")])
+        odd = os.path.join(old, "review", "closed", "gpt-validate-v0.json")   # 읽지 못하는 사본
+        os.makedirs(odd)
+        got.append((bool(no_recheck(old)), main_args(["--close", old], None, None)[0]))
+        os.rmdir(odd)
+        with open(os.path.join(old, "review", "gpt-validate.json"), "w") as f:
+            f.write("{")
+        got.append(main_args(["--close", old], None, None)[0])
+        both = os.path.join(td, "ledger-and-copy")   # 원장이 있으면 그 밖의 판정 파일은 앞 호출의 결과다 — 폴더를 옮기면 시각이 새것이 된다
+        sample_review(both, ["unresolved"])
+        with open(os.path.join(both, "review", "gpt-validate.json"), "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        got.append(bool(no_recheck(both, "2026-01-01T00:00:01Z")))
+        case("f1419-ledger-names-last — 원장이 정한 마지막 호출을 본다(폴더를 옮겨도) · 결과가 바뀌었거나 원장이 깨졌으면 2 · 같은 초의 호출은 이번 것 · 계획 계열은 보지 않는다 · 원장 없는 판정은 닫은 시각부터 쓴 것만이고 앞 리뷰를 닫은 판정의 사본과 같으면 보지 않는다 · 사본을 읽지 못하거나 깨진 판정은 2",
+             got == [(0, []), (1, ["OPEN: ISSUE-001 unresolved"]), (1, ["OPEN: ISSUE-001 unresolved"]), (2, []), 0, 2, (2, ""), 0, [(1, False), (1, False), (1, False), (2, True)], [False, False], [True, True], (False, 2), 2, True], got)
+        two = {"ISSUE-001": "resolved"}
+        got = [closed(["resolved", "unresolved"], two), closed(["resolved", "withdrawn"], two), closed(["resolved", "withdrawn"], two, reject=["ISSUE-2"]),
+               closed(["resolved", "unresolved"], ["resolved", "resolved"], two), closed(["resolved", "unresolved"], None, two)]
+        case("f1419-dropped-issue-stays-open — 앞에서 남은 번호를 다시 묻지 않으면 남은 것이다 · 뒤 라운드에서 풀렸거나 근거를 갖춰 거둔 것은 아니다",
+             got == [(1, ["OPEN: ISSUE-002 unresolved"]), (1, ["OPEN: ISSUE-002 withdrawn(기각 목록 밖)"]), (0, []), (0, []), (1, ["OPEN: ISSUE-002 unresolved"])], got)
+        left = ["unresolved", "partially_resolved", "resolved"]
+        got = [closed(left, answer=["ISSUE-1", "ISSUE-002"]), closed(left, answer=["ISSUE-001"])[0], closed(["unresolved", "regressed"], answer=["ISSUE-001", "ISSUE-002"])[0],
+               closed(left, defer=["ISSUE-001", "ISSUE-002"]), closed(left, defer=["ISSUE-001"], answer=["ISSUE-001", "ISSUE-002"])]
+        stale = os.path.join(td, "stale")
+        for doc in (left, left[:2]):   # 답을 받은 뒤 재확인을 다시 했다 — 앞 판정에 묶인 답은 쓰지 않는다
+            sample_review(stale, doc, answer=["ISSUE-001", "ISSUE-002"] if doc is left else ())
+        got.append(main_args(["--close", stale], None, None)[0])
+        blank = os.path.join(td, "blank")
+        sample_review(blank, left, answer=["ISSUE-001", "ISSUE-002"])
+        path = os.path.join(blank, "review", "deferrals.json")
+        doc = load(path)
+        for name in ("gpt-review.md", "gpt-review-old.md", "gpt-review-old.md.stream.log", "self-review.md"):   # 앞 리뷰의 GPT 결과도 같은 폴더에 남는다
+            with open(os.path.join(blank, "review", name), "w") as f:
+                f.write(name)
+        for edit in (*({"origin_sha256": file_sha(os.path.join(blank, "review", n))} for n in ("gpt-review.md", "gpt-review-old.md", "gpt-validate-1.json", "self-review.md")), {"origin_sha256": "0" * 64}, {"origin_sha256": None, "answer": {**doc["answer"], "at": " "}}):
+            with open(path, "w", encoding="utf-8") as f:   # 원본 지문은 review/gpt-review.md 와 같을 때만 맞다
+                json.dump({k: v for k, v in {**doc, **edit}.items() if v is not None}, f)
+            got.append(main_args(["--close", blank], None, None)[0])
+        os.remove(os.path.join(blank, "gpt-rounds.json"))   # 원장 없는 옛 판정도 원본이 아니다
+        os.rename(os.path.join(blank, "review", "gpt-validate-1.json"), os.path.join(blank, "review", "gpt-validate.json"))
+        for n in ("gpt-review.md", "gpt-validate.json"):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({**doc, "origin_sha256": file_sha(os.path.join(blank, "review", n))}, f)
+            got.append(main_args(["--close", blank], None, None)[0])
+        gone = os.path.join(td, "no-origin")   # 원본이 없는 폴더에 남은 옛 미룸 파일은 다 풀린 리뷰를 막지 않는다
+        sample_review(gone, ["resolved"])
+        with open(os.path.join(gone, "review", "deferrals.json"), "w", encoding="utf-8") as f:
+            json.dump({**doc, "origin_sha256": "0" * 64}, f)
+        got.append(main_args(["--close", gone], None, None)[0])
+        case("f1419-answer-covers — 남은 지적과 미룸 전부에 답이 있을 때만 0 · 하나 빠짐 · regressed · 앞 판정의 답 · 원본이 아닌 파일이나 없는 파일에 묶인 답 · 빈 칸이 있는 답은 1",
+             got == [(0, ["ACCEPTED: ISSUE-001 unresolved", "ACCEPTED: ISSUE-002 partially_resolved"]), 1, 1, (1, []), (0, ["ACCEPTED: ISSUE-002 partially_resolved", "ACCEPTED: ISSUE-001 미룸 F-901"]), 1, 0, 1, 1, 1, 1, 1, 0, 1, 0], got)
+        guide = os.path.join(td, "guide")
+        sample_review(guide, left, defer=["ISSUE-002"])
+        said = next(s for s in main_args(["--close", guide], None, None)[2] if s.startswith("NEXT"))
+        doc = json.loads(said[said.index("{"):said.rindex("}") + 1])
+        doc["answer"] = {"by": "사용자", "at": "2026-01-02", "issues": ["ISSUE-001", "ISSUE-002"]}
+        with open(os.path.join(guide, "review", "deferrals.json"), "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        got = [main_args(["--close", guide, "--findings-root", os.path.join(guide, "registry")], None, None)[0], [d["issue_id"] for d in doc["deferrals"]]]
+        guide = os.path.join(td, "guide-stale")
+        sample_review(guide, ["unresolved"], defer=["ISSUE-001"])
+        open(os.path.join(guide, "review", "gpt-review.md"), "w").close()
+        whole, origin = (file_sha(os.path.join(guide, "review", n)) for n in ("gpt-validate-1.json", "gpt-review.md"))
+        for stale in ({}, {"origin_sha256": "1" * 64}, {"origin_sha256": None}, {"validate_sha256": "0" * 64}):
+            with open(os.path.join(guide, "review", "deferrals.json"), encoding="utf-8") as f:
+                doc = {**json.load(f), "origin_sha256": origin, **stale}
+            with open(os.path.join(guide, "review", "deferrals.json"), "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+            said = next(s for s in main_args(["--close", guide], None, None)[2] if s.startswith("NEXT"))
+            doc = json.loads(said[said.index("{"):said.rindex("}") + 1])
+            got.append((len(doc["deferrals"]), "origin_sha256" in doc, (doc["review_id"], doc["validate_sha256"]) == ("rv-1", whole)))
+        guide = os.path.join(td, "guide-replaced")
+        sample_review(guide, ["regressed"], None)
+        try:
+            close_review(guide)
+        except Unrun as e:
+            said = re.search(r"`(\[.+\])`", str(e))[1].replace("<수>", "0").replace("<사유>", "GPT 시간 초과").replace("<앞에서 남은 번호들>", "ISSUE-001")
+        with open(os.path.join(guide, "review", "self-review.md"), "w", encoding="utf-8") as f:
+            f.write(said + "\n")
+        got.append(main_args(["--close", guide], None, None)[0])
+        case("f1419-next-is-writable — 막힌 마감이 알린 꼴에 답만 채우면 닫힌다 · 이 판정에 묶인 미룸과 원본 지문은 그대로 들고 앞 판정의 미룸은 들지 않는다 · 대체 줄도 알린 꼴 그대로 적으면 읽힌다", got == [0, ["ISSUE-002"], (1, True, True), *[(0, False, True)] * 3, 0], got)
+        line = "- [재확인 대체 — 순번 %s · 새 Claude · 남음 %s — GPT 시간 초과 · 다시 본 것 ISSUE-1]\n"
+        got = [closed(["unresolved"], None, note=n)[0] for n in ("", "[재확인 대체 — GPT 시간 초과]\n", line % (1, 0), line % (2, 1), line % (2, 0), "```\n" + line % (2, 0) + "```\n", line % (2, 1) + line % (2, 0))]
+        got += [closed(["unresolved"], note=line % (1, 0))[0], closed(["unresolved"], lose=[1], note=line % (1, 0))[0]]
+        case("f1419-replaced-eye — 끝나지 못한 호출의 순번과 남은 수가 있는 줄만 답이다 · 끝난 판정은 결과를 잃었어도 이 줄로 덮지 못한다", got == [2, 2, 2, 1, 0, 2, 0, 1, 2], got)
+        by = lambda *seen: "[재확인 대체 — 순번 %s · 새 Claude · 남음 0 — GPT 시간 초과" + "".join(f" · {s}" for s in seen) + "]\n"   # noqa: E731
+        got = [closed(["regressed", "unresolved"], None, note=by() % 2), closed(["regressed", "unresolved"], None, note=by("다시 본 것: ISSUE-001, ISSUE-002") % 2), closed(["regressed", "unresolved"], None, note=by("다시 본 것 ISSUE-2") % 2)[1],
+               closed(["regressed"], ["resolved"], None, note=by() % 3)[0], closed(["resolved"], None, note=by() % 2)[0], closed(["regressed"], None, lose=[1], note=by() % 2), closed(["regressed"], None, lose=[1], note=by("다시 본 것 ROUND-1") % 2)[0],
+               closed(["regressed"], None, note="[재확인 대체 — 순번 2 · 새 Claude · 남음 0 — ISSUE-001 을 보다가 GPT 시간 초과]\n")[0], closed(["regressed"], None, note=by("다시 본 것 ISSUE-001 은 아직") % 2)[0],
+               closed(["regressed"], None, note="[재확인 대체 — 순번 2 · 새 Claude · 남음 0 — 시간 초과 직전에 GPT 가 다시 본 것 ISSUE-001]\n")[0], closed(["regressed"], None, note=by("다시 본 것 ISSUE-001")[:-1] % 2 + " 는 옛 줄이다\n")[0], closed(["regressed"], None, note="[재확인 대체 — 순번 2 · 새 Claude · 남음 0 — [옛 줄] · 다시 본 것 ISSUE-001]\n")[0], closed(["regressed"], None, note="[재확인 대체 — 순번 2 · 새 Claude · 남음 0 — [옛 줄 · 다시 본 것 ISSUE-001]\n")[0]]
+        case("f1419-replaced-names-earlier — 대체 줄은 앞에서 남은 번호와 결과를 잃은 순번을 `다시 본 것` 뒤에 댈 때만 그것을 다시 본 것이다 · 사유에 나온 번호와 뒤에 말이 이어진 줄 · 사유에 대괄호가 든 줄은 세지 않는다 · 뒤 라운드가 푼 것은 대지 않아도 된다",
+             got == [(1, ["validate: 새 Claude 재확인(순번 2) · 남음 0", "OPEN: ISSUE-001 regressed", "OPEN: ISSUE-002 unresolved"]), (0, ["validate: 새 Claude 재확인(순번 2) · 남음 0"]),
+                     ["validate: 새 Claude 재확인(순번 2) · 남음 0", "OPEN: ISSUE-001 regressed"], 0, 0, (2, ["validate: 새 Claude 재확인(순번 2) · 남음 0", "UNRUN: ROUND-1"]), 0, 1, 1, 1, 2, 2, 2], got)
+        born = {"ISSUE-001": "resolved", "ISSUE-002": "new"}
+        new, moved, own = "OPEN: ISSUE-002 새 지적(minor)", "OPEN: ISSUE-%03d 새 지적(minor · 결과 파일의 번호는 ISSUE-%03d)", {"ISSUE-001": "new", "ISSUE-1": "resolved"}
+        got = [closed(born), closed(born, answer=["ISSUE-002"]), closed(born, ["resolved"]), closed(born, ["resolved", "resolved"]), closed(born, None, note=by() % 2), closed(born, None, note=by("다시 본 것 ISSUE-002") % 2)[0],
+               closed(born, ["resolved", "resolved"], None, note=by() % 3)[0], closed(own), closed(own, answer=["ISSUE-001"])[0], closed(own, answer=["ISSUE-002"])[0], closed(born, born)[1], closed(own, None, note=by("다시 본 것 ISSUE-002") % 2)[0],
+               closed(own, ["resolved"])[1], closed(own, ["resolved", "resolved"]), closed(born, born, ["resolved", "resolved"])[1], closed({"ISSUE-001": "new", "ISSUE-1": "resolved", "ISSUE-002": "new"})[1],
+               closed({"ISSUE-001": "new", "ISSUE-1": "new"})[1], closed(born, born, ["resolved"])[1],
+               closed({**own, "ISSUE-002": "resolved"})[1], closed({"ISSUE-001": "resolved", "ISSUE-002": "resolved"}, own)[1], main_args(["--validate", "-"], {**v("resolved"), "new_issues_found": [{"id": "ISSUE-009", "severity": "major", "suggestion": "막는다"}]}, None)[1]]
+        got += [[s[:4] for s in main_args(["--validate", "-"], {**v("resolved"), "new_issues_found": more}, None)[2]] for more in ([], [{"id": "ISSUE-009", "severity": "major", "suggestion": "막는다"}])]
+        case("f1419-new-issue-stays-open — 재확인이 새로 낸 지적은 뒤 라운드가 풀거나 새 Claude 가 다시 보거나 사용자의 답이 있어야 닫힌다 · 같은 판정이나 앞 라운드의 번호와 겹치면 빈 번호를 줘 둘 다 세고, 그 번호로 다시 물어 풀면 닫힌다 · 비율은 그대로 두고 gate 만 fail 이다 · 판정 하나만 재는 출력은 다시 물을 번호를 --close 에서 찾으라고 알린다",
+             got == [(1, [new]), (0, ["ACCEPTED: ISSUE-002 새 지적(minor)"]), (1, [new]), (0, []), (1, ["validate: 새 Claude 재확인(순번 2) · 남음 0", new]), 0,
+                     0, (1, [moved % (2, 1)]), 1, 0, [moved % (3, 2), new], 0, [moved % (2, 1)], (0, []), [moved % (3, 2)], [moved % (3, 1), new],
+                     ["OPEN: ISSUE-001 새 지적(minor)", "OPEN: ISSUE-002 새 지적(minor · 결과 파일의 번호는 ISSUE-1)"], [new, moved % (3, 2)], [moved % (3, 1)], [moved % (3, 1)], "reflection-rate: R=1.000 N=1 gate=fail · resolved 1 · partial 0 · unresolved 0 · regressed 0 · withdrawn 0 · new 1", ["refl"], ["refl", "OPEN", "NOTE"]], got)
+        got = [closed(["unresolved"], ["resolved"], lose=[1]), closed(["unresolved"], ["resolved"], lose=[1], answer=["ROUND-1"]), closed(["unresolved"], ["unresolved"], lose=[1], answer=["ROUND-1"])[0]]
+        case("f1419-lost-round — 끝난 앞 호출의 결과를 잃으면 2 · 그 순번에 답이 있으면 지나가고 모른 채 넘겼다고 적는다",
+             got == [(2, ["UNRUN: ROUND-1"]), (0, ["ACCEPTED: ROUND-1"]), 1], got)
     # F-992 — 문서(core.md validate 절)의 최종 호출 줄을 글자 그대로 zsh · bash 에서 돌린다. Lead 의 Bash 도구 셸은 zsh 라
     # 따옴표 없는 `${X:+--flag "$X"}` 는 낱말로 나뉘지 않아 `--flag <경로>` 가 인자 하나로 넘어갔다(argparse 거부 · 미룸 0).
     # 스텁이 받은 argv 를 본다 — 선택 파일이 있으면 플래그와 값이 따로, 없으면 둘 다 빠져야 한다(공백 든 경로 포함).
@@ -502,14 +870,20 @@ def main(argv=None) -> int:
     ap.add_argument("--deferrals")
     ap.add_argument("--origin")
     ap.add_argument("--findings-root")
+    ap.add_argument("--close", metavar="작업 폴더")
+    ap.add_argument("--since", default="", help="이 시각보다 먼저 예약한 재확인은 보지 않는다(이미 닫힌 리뷰)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
-    if not a.validate:
-        print("UNRUN: --validate 가 필요하다 (또는 --self-test)", file=sys.stderr)
+    if not a.validate and not a.close:
+        print("UNRUN: --validate 나 --close 가 필요하다 (또는 --self-test)", file=sys.stderr)
         return 2
     try:
+        if a.close:
+            rc, out = close_review(a.close, a.since, a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"))
+            print("\n".join(map(one_line, out)))
+            return rc
         val, val_sha = load_validate(a.validate)
         line, warn, x = compute(val, load(a.rejections) if a.rejections else None, load(a.deferrals) if a.deferrals else None,
                                 a.findings_root or os.environ.get("FZ_FINDINGS_ROOT"), val_sha if a.deferrals else None,
@@ -520,6 +894,10 @@ def main(argv=None) -> int:
     print(line)
     for iid, fid in x["accepted"]:
         print(one_line(f"DEFER: {iid} {fid}"))
+    for iid, st, work in x["open"]:
+        print(one_line(f"OPEN: {iid} {st} — {work}"))
+    if val.get("new_issues_found"):
+        print("NOTE: 이 판정만 봐서는 앞 라운드가 쓴 번호를 모른다 — 새 지적을 다시 물을 때는 --close 의 OPEN 줄이 준 번호를 쓴다")
     for w in warn:
         print(one_line(f"WARN: {w}"))
     return 0
