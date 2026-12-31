@@ -11,6 +11,7 @@ AI 개발 워크플로우를 오케스트레이션하는 [Claude Code](https://c
 ```bash
 /fz "로그인 화면 크래시 버그 찾아줘"      # 탐색 → 수정
 /fz "새 기능 계획하고 구현해줘"             # 계획 → 구현
+/fz "시트 간격 고치고 전후 사진 만들어줘"    # 찍기 → 수정 → 찍기 → 비교
 /fz-review "내 코드 리뷰해줘"              # 개별 스킬 직접 실행
 ```
 
@@ -47,6 +48,8 @@ fz 가 번들하는 MCP 는 Serena 하나고 나머지는 골라서 직접 등�
 | sequential-thinking | 구조화 분해 |
 | Context7 MCP | 라이브러리 문서 조회 |
 | pr-review-toolkit | 사용자가 요청할 때의 추가 검토 |
+| `axe` CLI | 시뮬레이터 조작 |
+| Pillow | 비교 그림과 움직임 GIF |
 | `gh` CLI | GitHub 조회와 PR |
 
 ### GPT 스킬 연결
@@ -148,8 +151,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.72.2
+## What's New — v0.73.0
 
-Swift 가 아닌 프로젝트에서도, 함께 쓰는 도구가 없어도 모든 스킬이 끝까지 돈다. 다른 언어는 `modules/domains/<언어>/` 폴더와 목록의 행 하나로 더한다. `[있으면 더 좋은 도구]` 로 시작하는 줄은 안내일 뿐이라 깔지 않아도 된다. fz-guard 는 `echo "$(date) rc=$?"` 처럼 종료 코드가 덮이는 명령을 경고한다.
+스킬 넷을 더했다. `fz-simulator` 로 앱 화면을 찍고 `fz-screen-compare` 로 시안이나 고치기 전과 견준다. `fz-slack` 은 공유 글과 답의 초안을, `fz-weekly` 는 주간 회의 글을 쓴다. `/fz "아이콘 위치 바꾸고 전후 사진 만들어줘"` 처럼 말하면 찍기, 고치기, 비교가 이어진다. 회사와 팀의 값은 [프로젝트 파일](templates/project-file.md) 한 장에 적는다.
 
-→ [릴리즈 노트](docs/releases/v0.72.2.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.73.0.md) · [CHANGELOG](CHANGELOG.md)
