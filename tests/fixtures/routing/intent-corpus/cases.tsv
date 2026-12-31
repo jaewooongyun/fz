@@ -293,3 +293,6 @@ PR 에 넣을 설명 써줘	fz-pr	-	본문은 PR 스킬이다
 녹화한 화면을 GIF 로 바꾸는 기능 추가해줘	-	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
 애니메이션 GIF 로더 만들어줘	fz-code	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
 전환 애니메이션 구현한 거 GIF 로 보여줘	fz-screen-compare,screen-compare	fz-fix	다 만든 움직임을 보인다
+화면 전환을 GIF 로 저장하는 코드 좀 짜줘	fz-code	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
+화면 전환을 GIF 로 저장하는 코드를 작성해줄래	-	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
+기능 소개 화면 전환을 GIF 로 만들어줘	fz-screen-compare,screen-compare	fz-fix	화면 이름에 기능이 들어 있다

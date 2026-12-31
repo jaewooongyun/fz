@@ -15,6 +15,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -265,6 +266,15 @@ def went(got, name, back, i):
     return axis, got[i][name][axis] - r[axis]
 
 
+def hidden(v):
+    """가장 좁은 장면 바로 옆이 찾지 못한 장면인가. 거기서 더 좁았을 수 있다. 그 앞뒤로 간격이 내내 같으면 아니다."""
+    low = min(x for x in v if x is not None)
+    near = [[x for x in v[max(i - 1, 0):i + 2] if x is not None] for i, x in enumerate(v) if x is None]
+    runs = "".join("?" if x is None else "L" if x == low else "." for x in v)
+    alone = all("?" in runs[max(i - 1, 0):i + 2] for i, c in enumerate(runs) if c == "L")
+    return any(low in n for n in near) and (alone or bool(re.search(r"\.\?+L|L\?+\.", runs)))
+
+
 # ── 그리기 ──────────────────────────────────────────────────────────────────
 
 class Film:
@@ -466,8 +476,8 @@ class Film:
                     v = [None if x.get(m["id"]) is None else x[m["id"]] if m["type"] == "gap" else went(got, m["id"], back, i)[1] for i, x in got.items()]
                     ok = [round(x, 1) + 0. for x in v if x is not None]
                     item["marks"][m["id"]] = {"label": m.get("label", m["id"]), "first": ok[0], "last": ok[-1], "min": min(ok), "max": max(ok), "lost": v.count(None), "of": len(v)} if ok else {"label": m.get("label", m["id"]), "lost": len(v), "of": len(v)}
-                    if ok and m["type"] == "gap" and all(None in v[max(i - 1, 0):i + 2] for i, x in enumerate(v) if x is not None and round(x, 1) == min(ok)):
-                        item["marks"][m["id"]]["unsure"] = True   # 가장 좁은 장면 바로 옆이 찾지 못한 장면이다. 거기서 더 좁았을 수 있다
+                    if ok and m["type"] == "gap" and hidden([None if x is None else round(x, 1) for x in v]):
+                        item["marks"][m["id"]]["unsure"] = True
                     if ok and "min" in m:
                         item["marks"][m["id"]]["under"] = sum(x < m["min"] - .05 for x in ok)
                 out.append(item)

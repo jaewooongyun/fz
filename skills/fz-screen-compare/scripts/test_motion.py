@@ -25,6 +25,10 @@ W, H = 200, 120
 SWIFT = bool(shutil.which("xcrun")) and subprocess.run(["xcrun", "--sdk", "macosx", "--find", "swiftc"], capture_output=True).returncode == 0   # xcrun 만 있고 개발 도구가 없는 맥도 있다
 
 
+class Unrun(Exception):
+    """이 컴퓨터에서 돌릴 수 없는 사례."""
+
+
 def has(colors, c):
     """GIF 는 색을 256개로 줄이므로 아주 가까운 색까지 같은 것으로 본다."""
     return any(max(abs(a - b) for a, b in zip(c, x)) <= 4 for x in colors)
@@ -116,6 +120,7 @@ def _(d):
     clip(d, "b", 2, [(0, (10, 40)), (1, None), *[(1 + i / 60, (10 + 5 * i, 40)) for i in range(1, 6)]])
     same = good(d, spec((("지금", "b", 2),), [{"id": "card", "type": "box", "at": [33, 38, 77, 72], "seen": "end"}, GAP]))["values"][0]["marks"]["floor"]
     eq((r["lost"], r["unsure"], same["lost"], "unsure" in same), (1, True, 1, False), "가장 좁은 장면 옆이 못 찾은 장면이면 알린다. 간격이 내내 같으면 알리지 않는다")
+    eq([motion.hidden(v) for v in ([30, None, 10, 10], [30, None, 20, 10, 10], [12, None, 12, 12], [None, 12, 12], [30, 10, None], [5, 9])], [True, False, False, False, True, False], "튀어 넘고 멈추는 움직임도 알린다")
 
 
 @case("사라지면-수치를-그리지-않는다")
@@ -242,9 +247,6 @@ def _(d):
     s = spec((("지금", "no.mp4", 2),))
     rc, _, err = run(d, s, env={"FZ_RUN_STATE": f"{d}/none", "PATH": f"{d}/bin"})
     eq((rc, "맥과 Xcode" in err), (4, True), f"도구를 만들지 못하면 그렇다고 한다({err.strip()[-120:]})")
-    if SWIFT:
-        rc, _, err = run(d, s, env={"FZ_RUN_STATE": f"{d}/state"})
-        eq((rc, "no.mp4" in err), (2, True), f"영상이 아니면 그렇다고 한다({err.strip()[-120:]})")
 
 
 # 화소로는 160x96 이고 돌려서 96x160 으로 보이는 영상. 보이는 왼쪽 위에서 흰 네모가 아래로 내려간다
@@ -275,7 +277,11 @@ s.wait()
 @case("영상에서-뽑기")
 def _(d):
     if not SWIFT:
-        return
+        raise Unrun("맥의 개발 도구가 없다")
+    with open(f"{d}/no.mp4", "w") as f:
+        f.write("영상이 아니다")
+    rc, _, err = run(d, spec((("지금", "no.mp4", 2),)), env={"FZ_RUN_STATE": f"{d}/state"})
+    eq((rc, "no.mp4" in err), (2, True), f"영상이 아니면 그렇다고 한다({err.strip()[-120:]})")
     with open(f"{d}/film.swift", "w") as f:
         f.write(FILM)
     r = subprocess.run(["xcrun", "--sdk", "macosx", "swift", f"{d}/film.swift", f"{d}/a.mp4"], capture_output=True, text=True, timeout=120)
@@ -292,6 +298,8 @@ def one(name):
     try:
         CASES[name](d)
         return f"OK {name}", 0
+    except Unrun as e:
+        return f"UNRUN {name}: {e}", 2
     except Exception as e:
         return f"FAIL {name}: {type(e).__name__}: {str(e)[:400]}", 1
     finally:
