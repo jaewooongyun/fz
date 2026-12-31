@@ -26,7 +26,8 @@ r"""check_evidence_slots.py — 피어 리뷰 근거 슬롯이 깊이가 요구�
      전부 코드 인용을 갖는다. `catch` 층은 catch 본문까지 인용한다 — 중간 층을 읽지 않고 '전파 확정' 을 적으면 catch 의 부수효과
      (nil 반환 · 다른 에러로 정규화)가 결론을 뒤집는다(F-009 · 승격 원장 D-1).
   ⑦ (profile plan) `evidence/impact-scan.md` 가 있으면 영향 스캔 대조 표의 꼴만 본다 — 머리 `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`,
-     행마다 다섯 칸 · 숫자 칸은 음이 아닌 정수 · 한쪽에만 있는 자리 수는 그쪽 건수를 넘지 않는다. 두 결과가 다른지는 판정하지 않는다(다름이 자료다).
+     행마다 다섯 칸 · 숫자 칸은 음이 아닌 정수 · 한쪽에만 있는 자리 수는 그쪽 건수를 넘지 않는다. 심볼 도구로 못 쟀으면 뒤 세 칸이 모두 `-` 이고
+     표 밖에 `심볼 도구 대체: <사유>` 줄이 있다. 두 결과가 다른지는 판정하지 않는다(다름이 자료다).
      파일이 없으면 통과하고 한 줄로 알린다(fz-plan Gate 1 의 Grep 대 참조 조회 증거 줄을 산문에서 파일로 옮긴 자리).
   ⑥ 브리프 결속 — `review_brief.brief_status(WORK_DIR, Tier)` 가 ok 가 아니면 위반(C-4 · F-768). `review-perspective.md` 에 `## 목표 구조` 절이
      있거나 Tier ≥ 2 면 `evidence/brief-check.json`(review_brief.py check — verdict ok · 지금 관점 · 의도 글 해시)이 있어야 하고, Tier ≥ 2 는
@@ -456,34 +457,55 @@ def error_path_problems(work: str) -> list:
     return bad
 
 
-SYMBOL_TOOL_OUT = re.compile(r"^[-*\s]*심볼 도구 (?:대체|실패)\s*[:：—–-]\s*\S", re.M)
+SYMBOL_TOOL_OUT = re.compile(r"^[-*\s]*심볼 도구 (?:대체|실패)[ \t]*[:：—–-][ \t]*\S", re.M)   # 사유는 같은 줄에 있다 — `\s` 는 줄바꿈도 삼켜 다음 줄의 제목을 사유로 읽는다
 IMPACT_HEAD = ("심볼", "글자 검색", "심볼 도구", "글자 검색에만", "심볼 도구에만")
+UNMEASURED = ["-"] * 3   # 심볼 도구로 못 잰 행의 뒤 세 칸 — 0(없음)과 다르다
+
+
+def impact_scan_rows(text: str):
+    """영향 스캔 문서 → (본문 행의 칸, 문제 한 줄 또는 None). 마감 검사와 집계(`fz_telemetry_report.py`)가 함께 쓴다.
+
+    표 하나와 사유 줄만 받는다 — 보기인지 나뉜 행인지 글로 가르지 않는다. 어느 쪽이든 조용히 빼거나 세면 못 잰 행이 숨는다.
+    """
+    lines = text.splitlines()
+    at = [i for i, ln in enumerate(lines) if ln.lstrip().startswith("|")]
+    if any(fz_readers.fence_mask(lines)) or at and at[-1] - at[0] >= len(at):
+        return [], "impact-scan: 표 하나와 사유 줄만 둔다 — 나뉜 행은 표에 붙이고 보기와 코드 블록은 지운다"
+    rows = [fz_readers.md_cells(lines[i]) for i in at]
+    if len(rows) < 2 or tuple(rows[0]) != IMPACT_HEAD or not all(set(c) <= set("-: ") for c in rows[1]):
+        return [], "impact-scan: 머리가 `| " + " | ".join(IMPACT_HEAD) + " |` 와 그 아래 구분선이 아니다"
+    return rows[2:], None if rows[2:] else "impact-scan: 행이 없다 — 심볼마다 한 행을 적거나 파일을 지운다"
 
 
 def impact_scan_problems(work: str) -> list:
-    """⑦ 영향 스캔 대조 표(evidence/impact-scan.md)의 꼴 — 칸 수 · 숫자 · 한쪽에만 ≤ 그쪽 건수. 파일이 없으면 [] 와 알림 한 줄."""
+    """⑦ 영향 스캔 대조 표(evidence/impact-scan.md)의 꼴 — 칸 수 · 숫자(또는 못 잰 행) · 한쪽에만 ≤ 그쪽 건수. 파일이 없으면 [] 와 알림 한 줄."""
     p = os.path.join(work, "evidence", "impact-scan.md")
     if not os.path.isfile(p):
         print("  영향 스캔 표(evidence/impact-scan.md) 없음 — 꼴 검사를 건너뛴다(통과)")
         return []
-    rows = [fz_readers.md_cells(ln) for ln in open(p, encoding="utf-8").read().split("\n") if ln.lstrip().startswith("|")]
-    if not rows or tuple(rows[0]) != IMPACT_HEAD:
-        return ["impact-scan: 머리가 `| " + " | ".join(IMPACT_HEAD) + " |` 가 아니다"]
-    body = [r for r in rows[1:] if not all(set(c) <= set("-: ") for c in r)]
-    if not body:
-        return ["impact-scan: 행이 없다 — 심볼마다 한 행을 적거나 파일을 지운다"]
+    text = open(p, encoding="utf-8").read()
+    body, problem = impact_scan_rows(text)
+    if problem:
+        return [problem]
     bad = []
     nums = [r for r in body if len(r) == len(IMPACT_HEAD) and all(re.fullmatch(r"\d+", c) for c in r[1:3])]
-    if not any(int(r[1]) and int(r[2]) for r in nums) and not SYMBOL_TOOL_OUT.search(open(p, encoding="utf-8").read()):
+    unmeasured = [r[0] for r in body if len(r) == len(IMPACT_HEAD) and r[2:] == UNMEASURED]
+    reason = SYMBOL_TOOL_OUT.search(text)
+    if unmeasured and not reason:
+        bad.append(f"impact-scan: 못 잰 행이 {len(unmeasured)}개({fz_readers.first_n(unmeasured, 3)})인데 까닭이 없다 — 표 밖에 `심볼 도구 대체: <사유>` 한 줄을 적는다")
+    # 못 잰 행이 있으면 사유 줄은 그 행의 것이다 — 함께 적은 숫자 행의 0 은 양성 대조가 있어야 한다
+    if not any(int(r[1]) and int(r[2]) for r in nums) and (any(not int(r[2]) for r in nums) if unmeasured else not reason):
         bad.append("impact-scan: 글자 검색과 심볼 도구가 함께 1건 이상 찾은 행이 없다 — 양성 대조가 없으면 심볼 도구의 0 은 '참조 없음' 이 아니라 빈 답일 수 있다. "
-                   "찾은 심볼 하나를 대조 행으로 더하거나, 도구가 답하지 않으면 표 밖에 `심볼 도구 대체: <사유>` 한 줄을 적고 그 칸을 글자 검색으로 채운다(F-1116)")
+                   "찾은 심볼 하나를 대조 행으로 더하거나, 도구로 못 쟀으면 뒤 세 칸을 `-` 로 적고 표 밖에 `심볼 도구 대체: <사유>` 한 줄을 적는다(F-1116)")
     for r in body:
         name = r[0] if r else "?"
         if len(r) != len(IMPACT_HEAD) or not name:
             bad.append(f"impact-scan: '{name}' 행의 칸이 {len(r)}개다(5개 · 심볼 이름 필요)")
             continue
+        if re.fullmatch(r"\d+", r[1]) and r[2:] == UNMEASURED:
+            continue
         if not all(re.fullmatch(r"\d+", c) for c in r[1:]):
-            bad.append(f"impact-scan: '{name}' 행의 건수 칸이 음이 아닌 정수가 아니다 — {r[1:]}")
+            bad.append(f"impact-scan: '{name}' 행의 건수 칸이 음이 아닌 정수가 아니다 — {r[1:]} (심볼 도구로 못 쟀으면 글자 검색 건수는 적고 뒤 세 칸을 모두 `-` 로)")
             continue
         grep_n, sym_n, grep_only, sym_only = (int(c) for c in r[1:])
         if grep_only > grep_n or sym_only > sym_n:
@@ -1165,6 +1187,26 @@ def self_test() -> int:
                 w(d, "evidence/impact-scan.md", ihead + text)
                 pos.append(quiet())
         case("impact-scan-f1116-positive-control", pos == [VIOLATION, OK, OK, VIOLATION], pos)
+        # 못 잰 행 — 뒤 세 칸이 모두 `-` 이고 사유 줄이 있을 때만 받는다. 섞인 꼴 · 글자 검색의 `-` 는 거부한다
+        both, out, why = "| `Bar` | 3 | 3 | 0 | 0 |\n", "| `Foo` | 7 | - | - | - |\n", "\n심볼 도구 대체: 켜지 않은 언어의 파일이다\n"
+        zero = "| `Baz` | 3 | 0 | 3 | 0 |\n"
+        want = {"with-control": (both + out + why, OK), "no-reason": (both + out, VIOLATION), "all-unmeasured": (out + why, OK), "all-no-reason": (out, VIOLATION),
+                "mixed-cells": (both + "| `Foo` | 7 | - | 7 | 0 |\n" + why, VIOLATION), "grep-dash": (both + "| `Foo` | - | - | - | - |\n" + why, VIOLATION),
+                "four-cells": (both + "| `Foo` | 7 | - | - |\n" + why, VIOLATION), "zero-beside": (zero + out + why, VIOLATION), "found-beside": ("| `New` | 0 | 2 | 0 | 2 |\n" + out + why, OK), "piped-name": (both + "| `a|b` | 7 | - | - | - |\n" + why, OK)}
+        reasons = {"next-heading": (out + "\n심볼 도구 대체:\n\n## 다음 절\n", VIOLATION), "in-fence": (out + "\n```\n심볼 도구 대체: 보기\n```\n", VIOLATION),
+                   "failed-bullet": (out + "\n- 심볼 도구 실패: 서버 오류\n", OK), "old-form-next-heading": (zero + "\n심볼 도구 대체:\n\n## 다음 절\n", VIOLATION)}
+        for name, table in (("impact-scan-unmeasured", want), ("impact-scan-reason-line", reasons)):
+            got = {}
+            for k, (text, _) in table.items():
+                w(d, "evidence/impact-scan.md", ihead + text)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    got[k] = quiet()
+            case(name, all(got[k] == v for k, (_, v) in table.items()), {k: v for k, v in got.items() if v != table[k][1]})
+        # 표 하나와 사유 줄만 — 나뉜 행 · 보기 · 코드 블록이 있으면 어느 행도 읽지 않고 거부한다
+        got = {k: impact_scan_rows(text) for k, text in {
+            "fenced-table": "```\n" + ihead + both + "```\n", "fenced-row": ihead + both + "\n```\n" + out + "```\n", "open-fence": "- 보기\n  ```\n  글\n\n" + ihead + both,
+            "tilde": ihead + both + "\n~~~\n글\n~~~\n", "split-row": ihead + both + "\n" + out, "no-separator": ihead.split("|---")[0] + both + zero, "other-head": ihead.replace("심볼 도구 |", "도구 |") + both, "one-table": ihead + both + why}.items()}
+        case("impact-scan-one-table", [k for k, (rows, bad) in got.items() if rows and not bad] == ["one-table"], got)
         case("impact-scan-setdiff", sd == [VIOLATION, VIOLATION, OK, VIOLATION, OK], sd)
         d = mk("miss")
         os.remove(os.path.join(d, "evidence", "base-patterns.md"))

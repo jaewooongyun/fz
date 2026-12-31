@@ -164,7 +164,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
       Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` → exit 0 (1 = 그 언어를 켜고 상태 기록 첫 줄을 다시 적거나, 둘째 줄 이후에 `[Serena 미덮임 <언어, …> — <사유>]` 를 적는다 · 3 = 미판정, 통과 아님)
 - [ ] ⛔ Exhaustive Impact Scan a~g 수행 완료?
   - [ ] 텍스트 전수 검색(Grep)으로 심볼 기반 결과와 대조했는가?
-        Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · 참조 조회 ∪ 구현 조회 건수 · 한쪽에서만 찾은 자리 수). 꼴은 마감 검사가 잰다
+        Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · 참조 조회 ∪ 구현 조회 건수 · 한쪽에서만 찾은 자리 수 · 심볼 도구로 못 쟀으면 뒤 세 칸은 `-`). 꼴은 마감 검사가 잰다
   - [ ] 각 진입점의 런타임 도달성을 검증했는가? (latent 표기 포함)
   - [ ] 기존 액션 패턴의 사이드이펙트/순서 의존성을 분석했는가?
   - [ ] 관련 파일의 dead code를 감지했는가?

@@ -2786,21 +2786,25 @@ def tools_languages(work_dir):
 
 
 def impact_scan_diffs(rows):
-    """작업 폴더 evidence/impact-scan.md(fz-plan Gate 1 의 영향 스캔 대조 표) → 언어별 {행, 다른 행}. 한쪽에만 있는 자리가 하나라도 있으면 다른 행이다."""
+    """작업 폴더 evidence/impact-scan.md(fz-plan Gate 1 의 영향 스캔 대조 표) → 언어별 {행, 다른 행, 못 잰 행}. 한쪽에만 있는 자리가 하나라도 있으면 다른 행이다. 못 잰 행은 행 수에 넣지 않는다 — 뒤 세 칸이 `-` 인 행과, 두 쪽이 함께 찾은 행이 없는 표의 0(옛 꼴)이다."""
+    from check_evidence_slots import impact_scan_rows   # 마감 검사와 같은 판독 — 부를 때만 싣는다
     out = {}
     for wd in sorted({r["work_dir"] for r in rows if isinstance(r.get("work_dir"), str) and r["work_dir"]}):
         try:
             text = open(os.path.join(wd, "evidence", "impact-scan.md"), encoding="utf-8").read()
         except (OSError, UnicodeDecodeError):
             continue
-        cells = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in text.splitlines() if ln.lstrip().startswith("|")]
-        if not cells or cells[0][:5] != ["심볼", "글자 검색", "심볼 도구", "글자 검색에만", "심볼 도구에만"]:
+        cells, problem = impact_scan_rows(text)
+        if problem:
             continue
-        slot = out.setdefault(tools_languages(wd), {"rows": 0, "differ": 0})
-        for c in cells[1:]:
-            if len(c) == 5 and all(re.fullmatch(r"\d+", x) for x in c[1:]):
-                slot["rows"] += 1
-                slot["differ"] += 1 if int(c[3]) or int(c[4]) else 0
+        slot = out.setdefault(tools_languages(wd), {"rows": 0, "differ": 0, "unmeasured": 0})
+        body = [c for c in cells if len(c) == 5 and re.fullmatch(r"\d+", c[1])]
+        nums = [c for c in body if all(re.fullmatch(r"\d+", x) for x in c[2:])]
+        control = any(int(c[1]) and int(c[2]) for c in nums)   # 양성 대조가 없는 표의 0 은 빈 답일 수 있다
+        done = [c for c in nums if control or int(c[2])]
+        slot["rows"] += len(done)
+        slot["differ"] += sum(1 for c in done if int(c[3]) or int(c[4]))
+        slot["unmeasured"] += len(nums) - len(done) + sum(1 for c in body if c[2:] == ["-"] * 3)
     return out
 
 
@@ -2881,7 +2885,7 @@ def render_symbol_use_lines(su):
         " · ".join("%s %d" % (srv, c) for srv, c in su["servers"].items()) if su["servers"] else "없음(설치되지 않았거나 호출 0)"))
     scan = su["impact_scan"]
     lines.append("영향 스캔 대조 표(evidence/impact-scan.md)의 두 결과가 다른 행: " + (
-        " · ".join("%s %d/%d" % (lang, v["differ"], v["rows"]) for lang, v in sorted(scan.items())) if scan else "표 없음"))
+        " · ".join("%s %d/%d%s" % (lang, v["differ"], v["rows"], "(못 잰 행 %d)" % v["unmeasured"] if v["unmeasured"] else "") for lang, v in sorted(scan.items())) if scan else "표 없음"))
     lines += ["", "> 아래는 탐색이다 — 관찰 비교라 인과를 말하지 않는다. 같은 스킬 · 같은 크기 구간 안에서 Lead 심볼 호출이 있던 실행과 없던 실행을 "
               "표본 수와 함께 나란히 둔다.", "",
               "| 스킬 | 크기 구간 | Lead 심볼 호출 | 실행 | 완료 | 첫 시도 통과 / 게이트 |", "|---|---|---|---|---|---|"]
@@ -4127,7 +4131,23 @@ def self_test():
               (su["servers"], "codegraph 1" in su_md, "없음(설치되지 않았거나 호출 0)" in "\n".join(render_symbol_use_lines(dict(su, servers={})))),
               ({"codegraph": 1, "plugin_fz_serena": 1}, True, True))
         check("영향 스캔 차이율 — 언어별 두 결과가 다른 행(언어는 그 작업 폴더 상태 줄)", (su["impact_scan"], "python 1/2" in su_md),
-              ({"python": {"rows": 2, "differ": 1}}, True))
+              ({"python": {"rows": 2, "differ": 1, "unmeasured": 0}}, True))
+        wd_u = os.path.join(t, "wd-u")
+        os.makedirs(os.path.join(wd_u, "evidence"))
+        open(os.path.join(wd_u, "evidence", "impact-scan.md"), "w").write(
+            "| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |\n|---|---|---|---|---|\n| `a|b` | 3 | 2 | 1 | 0 |\n| `Foo` | 7 | - | - | - |\n| `Bar` | - | - | - | - |\n")
+        scan = impact_scan_diffs([{"work_dir": wd_u}])
+        check("영향 스캔 못 잰 행 — 비교한 행과 따로 세어 보고 줄에 낸다 · 이름에 `|` 가 든 행도 읽는다", (
+            scan, "모름 1/1(못 잰 행 1)" in "\n".join(render_symbol_use_lines(dict(su, impact_scan=scan)))),
+              ({"모름": {"rows": 1, "differ": 1, "unmeasured": 1}}, True))
+        old, got = "| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |\n|---|---|---|---|---|\n| `Foo` | 7 | 0 | 7 | 0 |\n", []
+        for text in (old + "\n심볼 도구 대체: 켜지 않은 언어\n", old + "| `Bar` | 3 | 3 | 0 | 0 |\n"):
+            open(os.path.join(wd_u, "evidence", "impact-scan.md"), "w").write(text)
+            got.append(impact_scan_diffs([{"work_dir": wd_u}])["모름"])
+        check("영향 스캔 옛 꼴의 0 — 두 쪽이 함께 찾은 행이 없으면 못 잰 행 · 있으면 비교한 행", got,
+              [{"rows": 0, "differ": 0, "unmeasured": 1}, {"rows": 2, "differ": 1, "unmeasured": 0}])
+        open(os.path.join(wd_u, "evidence", "impact-scan.md"), "w").write(old + "\n```\n| `Ex` | 5 | 5 | 0 | 0 |\n```\n")
+        check("영향 스캔 표가 둘로 나뉜 문서 — 코드 블록 속 보기 행이 양성 대조가 되지 않게 세지 않는다", impact_scan_diffs([{"work_dir": wd_u}]), {})
         check("심볼 도구 대조 — 탐색 표시 · 스킬 · 크기 구간 · 호출 유무별 표본 수 · 판정 불가 40% 이상은 맨 위 · 기록 없음은 미측정",
               ([(g["skill"], g["size"], g["symbol"], g["n"], g["completed"]) for g in su["contrast"]], su["rows_without_session"],
                render_symbol_use_lines(su)[2].startswith("⚠️ 판정 불가 2/5 (40%)"), "아래는 탐색이다" in su_md,
