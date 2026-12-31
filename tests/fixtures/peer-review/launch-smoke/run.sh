@@ -15,6 +15,7 @@
 #   smoke-timeout          끝나지 않는 실행기(손자 sleep 의 PID 를 즉시 기록) → 'SMOKE TIMEOUT' · 상한 안에 반환 · 그 PID 가 죽었다
 #   head-mismatch-banner   --expect-head ≠ repo HEAD → '⛔ 실행 미검증 — HEAD 불일치' · 실행기 미실행
 #   no-rule-banner         rules.json 에 launchSmoke 없음 → '⛔ 실행 미검증 — 규칙 없음' · 실행기 미실행
+#   f1441-relative-rule-path  규칙 파일 · repo 를 못 읽은 요약 줄은 산출 폴더 기준 상대 경로, 밖이면 이름만(게시 글까지 간다)
 #   flag-false             flag false → '대상 아님' · 실행기 미실행 · --check-report 생략(exit 0)
 #   report-missing         리포트에 요약 줄 없음 → --check-report exit 1
 #   report-included        리포트에 요약 줄 있음 → --check-report exit 0(양성 대조)
@@ -42,7 +43,7 @@ while [ $# -gt 0 ]; do
     *) setup_fail "알 수 없는 인자: $1" ;;
   esac
 done
-EXPECT_CELLS="surface-root-swap surface-string-only surface-entry-context surface-entry-rename smoke-pass smoke-expect-mismatch smoke-timeout smoke-expect-early head-mismatch-banner no-rule-banner malformed-rule-banner flag-false report-missing report-included tier-call-lines"
+EXPECT_CELLS="surface-root-swap surface-string-only surface-entry-context surface-entry-rename smoke-pass smoke-expect-mismatch smoke-timeout smoke-expect-early head-mismatch-banner no-rule-banner malformed-rule-banner f1441-relative-rule-path flag-false report-missing report-included tier-call-lines"
 for c in git python3; do command -v "$c" >/dev/null 2>&1 || setup_fail "$c 부재"; done
 RISK="$TREE/scripts/risk_scan.py"
 SMOKE="$TREE/skills/fz-peer-review/scripts/launch_smoke.py"
@@ -172,6 +173,13 @@ case "$RC:$SUM" in
   "0:launch smoke — ⛔ 실행 미검증 — 규칙 없음"*) [ "$(ran_flag)" = 미실행 ] && ok "no-rule-banner: 규칙 없음 배너 · 실행기 미실행" || no "no-rule-banner: 실행기 미실행" "규칙 없이 실행했다" ;;
   *) no "no-rule-banner: 규칙 없음 배너" "rc=$RC · ${SUM:-요약 없음}" ;;
 esac
+GOT=""
+for r in "$TMP/rules/none.json" "/fz-none/fixture-me/none.json"; do smoke f1441-relative-rule-path "$TMP/risk-on.json" "$r" "$HEADSHA"; GOT="$GOT$SUM|"; done
+KEEP="$REPO"; REPO="$TMP/not-a-repo"; mkdir -p "$REPO"   # 저장소가 아닌 폴더 — HEAD 를 읽지 못한다
+smoke f1441-relative-rule-path "$TMP/risk-on.json" "$TMP/rules-pass.json" "$HEADSHA"; GOT="$GOT$SUM|"; REPO="$KEEP"
+H="launch smoke — ⛔ 실행 미검증 —"
+[ "$GOT" = "$H 규칙 없음(rules/none.json 부재)|$H 규칙 없음(none.json 부재)|$H repo HEAD 를 읽지 못했다(not-a-repo)|" ] \
+  && ok "f1441-relative-rule-path: 산출 폴더 안은 상대 경로 · 밖은 이름만" || no "f1441-relative-rule-path: 상대 경로" "$GOT"
 smoke flag-false "$TMP/risk-off.json" "$TMP/rules-pass.json" "$HEADSHA"
 if [ "$RC" -eq 0 ] && [ "$SUM" = "launch smoke — 대상 아님(launch_surface 없음)" ] && [ "$(ran_flag)" = 미실행 ] \
    && python3 "$SMOKE" --check-report "$TMP/none.md" --smoke "$TMP/flag-false.md" >/dev/null 2>&1; then

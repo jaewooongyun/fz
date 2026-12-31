@@ -16,6 +16,7 @@
   launch smoke — 대상 아님(launch_surface 없음)
   launch smoke — ⛔ 실행 미검증 — <사유>
   launch smoke — SMOKE PASS|FAIL|TIMEOUT · exit N · expect 일치|불일치 · HEAD <sha7>
+  이 줄은 게시 글까지 간다 — 경로는 --out 폴더 기준으로 적고 그 밖의 파일은 이름만 적는다(F-1441)
 
 exit: 0 산출 · 1 --check-report 누락 · 2 사용법 · 입력 해독 실패(⛔ 통과 아님)
 """
@@ -41,12 +42,18 @@ def _load(path, what):
         raise SystemExit(f"{what} 를 읽지 못했다: {path} — {e}") from None
 
 
-def _rule(path):
+def _shown(path, out):
+    base = os.path.realpath(os.path.dirname(out) or ".")
+    rel = os.path.relpath(os.path.realpath(path), base)
+    return os.path.basename(rel) if rel.startswith("..") else rel
+
+
+def _rule(path, out):
     """launchSmoke 레코드를 고른다. 형식이 틀리면 None + 사유 — 지어낸 기본값으로 돌리지 않는다."""
     if not path:
         return None, "규칙 없음(--rule 미지정 — project-rules 의 launchSmoke)"
     if not os.path.exists(path):
-        return None, f"규칙 없음({path} 부재)"
+        return None, f"규칙 없음({_shown(path, out)} 부재)"
     data = _load(path, "규칙")
     ls = data.get("launchSmoke") if isinstance(data, dict) else None
     if ls is None:
@@ -114,12 +121,12 @@ def produce(a):
     if not surf["flag"]:
         return HEAD + "대상 아님(launch_surface 없음)", []
     why = ", ".join(surf.get("signals") or [])[:200]
-    rule, reason = _rule(a.rule)
+    rule, reason = _rule(a.rule, a.out)
     if rule is None:
         return HEAD + "⛔ 실행 미검증 — " + reason, [f"표면: {why}"]
     head = _repo_head(a.repo)
     if not head:
-        return HEAD + f"⛔ 실행 미검증 — repo HEAD 를 읽지 못했다({a.repo})", [f"표면: {why}"]
+        return HEAD + f"⛔ 실행 미검증 — repo HEAD 를 읽지 못했다({_shown(a.repo, a.out)})", [f"표면: {why}"]
     if head != a.expect_head:
         return (HEAD + f"⛔ 실행 미검증 — HEAD 불일치(repo {head[:7]} ≠ 리뷰 대상 {a.expect_head[:7]})",
                 [f"표면: {why}", "리뷰 대상 head 를 체크아웃한 트리에서 다시 돌린다"])

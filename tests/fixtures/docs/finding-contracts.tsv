@@ -730,3 +730,5 @@ F-1419	modules/cross-validation.md	lacks	사용자가 그대로 두기로 답한
 F-1419	skills/fz-review/SKILL.md	lacks	전 게이트 충족 시 `--set-state closed`
 F-1448	modules/peer-review-curate.md	has:replace	접두 `claude:` · `gpt:` 를 뗀 id 도 받되
 F-1448	modules/peer-review-curate.md	lacks	접두 `claude:` 를 뗀 Lead 발견 id 도 받되
+F-1439	modules/peer-review-tiers.md	has:replace	렌더러가 이 줄이나 사유를 리포트의 판정 아래에 그린다
+F-1439	modules/peer-review-tiers.md	lacks	렌더러는 아직 `testRun` 을 리포트에 싣지 않는다

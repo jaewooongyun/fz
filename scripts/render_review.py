@@ -52,9 +52,12 @@ Lead 는 판정과 문장만 JSON 에 쓴다. 두 문서와 payload 를 따로 �
     병합본(F-763 · ISSUE-007)  candidates 가 가리키는 JSON 중 `groups` 키가 있는 것만 — 목록 밖에 남은 옛 merged*.json 은 보지 않는다.
               review.json 에 axisCoverage · unverifiedPremises 키가 없으면 그 행으로 `## 축 판정` · `## 재지 않은 전제` 를 그린다(키가 있으면 review 행)
     evidence/ci-status.md       있으면 첫 줄을 판정 머리에 그대로(F-766 · ci_status.py 가 쓴다)
+    evidence/skipped.md         review.json 에 testRun 이 없고 `- test-run: <사유>` 가 있으면 그 사유를 판정 머리에(F-1439 · 게시 body 에는 싣지 않는다)
     evidence/brief-check.json   stale 이 있으면 `## 목표 구조 노트` 에 낡은 닻 줄(G5) — 브리프가 필수이고 결속이 맞을 때만 읽는다
     ⛔ 축 행 · 병합본 축 · 전제 · 목표 절 · ci · brief 파일이 없고 tier.txt 가 0/1 이면 출력은 이 입력들이 생기기 전과 바이트 같다
 
+게시 글의 홈 폴더 경로(F-1441) — payload 의 body · 인라인 코멘트에 지금 사용자의 홈이나 `/Users/<이름>` 꼴이 있으면 거부(exit 1 · 찾은 경로는 다시
+  찍지 않는다). `/home/<이름>` 은 앱의 화면 주소에 흔해 지금 사용자의 홈일 때만 본다. `--no-render` 로 손으로 쓴 글은 이 검사를 지나지 않는다.
 게시 대상 줄 검증(Gate 4.5 · F-069) — payload 를 만들면(pr.headSha) 앵커가 붙는 코멘트 **전건**(minor · suggestion 포함)의 site 에
   expect 가 있어야 하고, 그 문구가 앵커 구간의 diff 줄 중 하나에 들어 있어야 한다. 앵커 가능 판정은 줄이 hunk 안인지만 본다 —
   엉뚱한 줄도 hunk 안이면 anchorable 이다. 없거나 어긋나면 거부(exit 1).
@@ -95,6 +98,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -331,7 +335,8 @@ def head_lines(r: dict, plans: list, ctx: dict | None) -> list:
     """판정 바로 아래 — 판정 줄 `결함 N · 제안 K · 판정 안 한 축 M`(F-763 · 축 행이 있을 때) · CI 신호 첫 줄(F-766 · ci-status.md 가 있을 때).
     결함 = kind bug(kind 가 없으면 severity suggestion 밖) · 제안 = kind structure · quality(kind 가 없으면 severity suggestion) · 의도 질문은
     어느 쪽도 아니다(F-797 — 비차단 제안만 있는 리포트 머리에 '결함 3' 이 찍혔다).
-    둘 다 없으면 빈 목록 — 옛 바이트 그대로. ⛔ 게시 body(ctx posted)에는 싣지 않는다 — 리뷰어 내부 판정 기록이다(리포트 · 로컬에만)."""
+    PR 테스트 기록 한 줄(F-1439 — testRun 이 없으면 skipped 의 test-run 사유 · 핵심 시험을 못 돌렸다는 사실이 리포트에서 사라졌다).
+    셋 다 없으면 빈 목록 — 옛 바이트 그대로. ⛔ 게시 body(ctx posted)에는 싣지 않는다 — 리뷰어 내부 판정 기록이다(리포트 · 로컬에만)."""
     out = []
     if (ctx or {}).get("posted"):
         return out
@@ -343,7 +348,18 @@ def head_lines(r: dict, plans: list, ctx: dict | None) -> list:
         out += [f"결함 {n} · 제안 {k} · 판정 안 한 축 {len(gaps)}" + (f" ({' · '.join(gaps)})" if gaps else ""), ""]
     if (ctx or {}).get("ci"):
         out += [ctx["ci"], ""]
+    run = r["testRun"] if isinstance(r.get("testRun"), str) and r["testRun"].strip() else None
+    if run or (ctx or {}).get("test_skip"):
+        out += [("테스트 실행: " if run else "테스트 미실행: ") + " ".join((run or ctx["test_skip"]).split()), ""]
     return out
+
+
+def home_lines(text: str) -> list:
+    """홈 폴더 경로가 든 줄 — 경로는 가려서 낸다. 이름 경계는 leak_rules 와 같고 `/home/<이름>` 은 지금 사용자의 홈일 때만 본다(F-1441)."""
+    import leak_rules   # 잎 모듈 — scripts 폴더에서 실행되거나 run_render 가 sys.path 에 넣었다
+    me = re.escape(str(Path.home())) + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])|" if len(Path.home().parts) > 1 else ""   # 홈이 `/` 면 모든 경로와 웹 주소가 걸린다
+    home = re.compile(me + r"(?=/Users/)" + leak_rules.HOME_RE.pattern)
+    return [home.sub("<홈 폴더>", ln).strip()[:120] for ln in text.splitlines() if home.search(ln)]
 
 
 GPT_FAIL_LINE = re.compile(r"(?m)^[ \t]*((?:GATE-FAIL|GPT-CALL-FAIL|INDEPENDENT[ -]FAIL)\((1[0-7])\)[^\n]*)")   # (줄, 코드) — 래퍼 · 정문 · 독립 런처가 찍은 실패 줄(10~17 — 18 은 미사용이라 실패가 아니다)
@@ -723,6 +739,9 @@ def render(review, diff_text: str, curation: dict | None = None, cost: dict | No
     if pr.get("headSha"):
         if len(body) > BODY_LIMIT:
             raise Reject(f"body {len(body):,}자 > {BODY_LIMIT:,}자 — Matrix 만 남기고 이슈 상세를 인라인에 맡겨야 한다(앵커 모듈 §4)")
+        leaked = list(dict.fromkeys(ln for t in [body, *(c["body"] for c in comments)] for ln in home_lines(t)))
+        if leaked:
+            raise Reject(f"게시할 글에 홈 폴더 경로가 든 줄 {len(leaked)}개 — {' / '.join(leaked[:3])} · review.json 의 그 글을 파일 이름이나 상대 경로로 고쳐 다시 그린다(F-1441)")
         payload = {"commit_id": pr["headSha"], "event": event, "body": body, "comments": comments}
     na = [{"id": p["issue"]["id"], "loc": x["loc"], "side": x["site"].get("side", "RIGHT"), "reason": x["na"]["reason"]}
           for p in plans for x in p["sites"] if not x["cands"]]
@@ -809,11 +828,11 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
     """공통 입력 단계(C-9 · REV2-007) — 큐레이션 여부와 무관하게 렌더 전에 부른다(`--no-curate` 렌더도). (ctx, WARN 목록).
 
     판정 한계 보존 → 브리프 결속(brief_status · Tier ≥ 2 면 intent_echo_ok) 순 — 위반은 Reject(exit 1), 읽지 못함은 InputError(exit 2).
-    통과하면 ctx = {fill: 병합본에서 채울 판정 한계 행, ci: ci-status.md 첫 줄, stale: 낡은 닻}. 판정은 review_brief(검사기 · 정문 슬롯
+    통과하면 ctx = {fill: 병합본에서 채울 판정 한계 행, ci: ci-status.md 첫 줄, stale: 낡은 닻, test_skip: skipped.md 의 test-run 사유}. 판정은 review_brief(검사기 · 정문 슬롯
     검사와 같은 함수)에 맡긴다. tier 는 check_evidence_slots.tier_file(int | None)을 그대로 넘긴다."""
     try:
         import review_brief as rb   # 잎 모듈 — run_render 가 scripts 폴더를 sys.path 에 넣었다
-        from check_evidence_slots import tier_file
+        from check_evidence_slots import skipped_ids, tier_file
         from fz_readers import first_n
     except Exception as e:   # noqa: BLE001 — 공용 판정을 못 부르면 통과가 아니라 판정 불가다
         raise InputError(f"공용 판정 모듈을 불러오지 못했다 — {type(e).__name__}: {e}")
@@ -844,7 +863,7 @@ def input_stage(review: dict, base: Path, no_tier: str | None = None) -> tuple:
         if not eok:
             raise Reject(f"의도 글 결속(Tier {tier}) — " + first_n(ewhy, 3, " · "))
     warn = []
-    ctx = {"fill": merged_fill(review, base), "ci": None, "stale": []}
+    ctx = {"fill": merged_fill(review, base), "ci": None, "stale": [], "test_skip": skipped_ids(str(base)).get("test-run")}
     if isinstance(review.get("matrix"), str) and isinstance(review.get("candidates"), list):
         warn += matrix_vote_warns(review, rb.merged_docs(review, base)[0])
     cp = base / CI_STATUS
@@ -1911,6 +1930,37 @@ def self_test() -> int:
         case("f766-ci-line — evidence/ci-status.md 첫 줄을 판정 바로 아래 그대로(본문 절은 싣지 않는다 · 게시 body 에는 CI 줄이 없고 나머지는 리포트와 같다)",
              r.returncode == 0 and rl[rl.index(next(x for x in rl if x.startswith("**판정**"))) + 2] == ci and "## 미실행" not in rep
              and pay.get("body") == rep.replace(ci + "\n\n", "", 1) and ci not in pay.get("body", ""), (r.returncode, r.stderr[-200:], rl[:6]))
+        # F-1439 — PR 테스트 기록. 기준은 review.json 의 폴더라 다른 폴더에서 불러도 같다
+        def tests(name, run=None, skip=None):
+            w = work(name, review(base, **({"testRun": run} if run is not None else {})), files={"evidence/skipped.md": skip} if skip else None)
+            r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--review", str(w / "review.json"), "--diff", str(diff), "--out-dir", str(w / "out")],
+                               capture_output=True, text=True, cwd=tempfile.gettempdir())
+            if r.returncode:
+                return r.stderr[-200:]
+            rep, body = (w / "out" / "review-report.md").read_text(encoding="utf-8"), json.loads((w / "out" / "payload.json").read_text(encoding="utf-8"))["body"]
+            said = [ln for ln in rep.splitlines() if ln.startswith("테스트 ")]
+            return said, rep.split("\n\n")[2:3] == said, body == rep.replace("".join(s + "\n\n" for s in said), "", 1)
+        got = [tests("tr-run", "20개 중 19개 통과\n1개 측정 불가"), tests("tr-skip", skip="- test-run: 앱 타깃이라 돌지 않는다\n"), tests("tr-both", "3/3 통과", "- test-run: 옛 사유\n"),
+               tests("tr-blank", " ", "- test-run: 못 돌렸다\n"), tests("tr-none", skip="- caller-analysis: 새 파일뿐\n")]
+        case("f1439-test-run-line — testRun(없으면 skipped 의 test-run 사유)을 판정 바로 아래 한 줄로 · 게시 body 에는 없다 · 둘 다 없으면 줄이 없다",
+             got == [(["테스트 실행: 20개 중 19개 통과 1개 측정 불가"], True, True), (["테스트 미실행: 앱 타깃이라 돌지 않는다"], True, True), (["테스트 실행: 3/3 통과"], True, True),
+                     (["테스트 미실행: 못 돌렸다"], True, True), ([], False, True)], got)
+        # F-1441 — 게시 글의 홈 폴더 경로. 이름은 지어내고 경로는 여기서 잇는다(이 파일에 홈 경로를 적지 않는다)
+        def leaky(text, field="launchSmoke", home="/" + "home/fixture-me", **kw):
+            rv = review(json.loads(json.dumps(base)), **({field: text} if field != "comment" else {}))
+            if field == "comment":
+                rv["issues"][0]["comment"] = text
+            w = work(f"home-{len(list(tmp.glob('home-*')))}", dict(rv, **kw))
+            env = {**os.environ, "HOME": home}
+            r = subprocess.run([sys.executable, __file__, "--review", str(w / "review.json"), "--diff", str(diff), "--out-dir", str(w / "out")], capture_output=True, text=True, env=env)
+            return r.returncode if r.returncode == 0 or (r.returncode == REJECT and "F-1441" in r.stderr and "fixture-" not in r.stderr and nfiles(w) == []) else r.stderr[-200:]
+        me, other, lin = "/" + "home/fixture-me", "/" + "Users/fixture-kim", "/" + "home/fixture-lee"
+        got = [leaky(f"규칙 없음({other}/rules.json 부재)"), leaky(f"작업 폴더는 {other}"), leaky(f"규칙 없음({me}/rules.json 부재)"), leaky(f"작업 폴더는 {me}."), leaky(f"`{other}/a.swift` 를 연다", "comment"),
+               leaky(f"화면 주소 {lin}/detail 로 간다", "comment"), leaky(f"{me}-next/detail 로 간다", "comment"), leaky("규칙 없음(rules/rules.json 부재)"),
+               leaky(f"/srv/fixture-box/work/a 부재", home="/srv/fixture-box"), leaky(f"규칙 없음({other}/rules.json 부재)", pr={"number": 7}),
+               leaky("문서는 https://example.com/a 에 있다", home="/"), leaky(f"작업 폴더는 {other}", home="/")]
+        case("f1441-home-path-refused — 게시할 body · 코멘트에 지금 홈이나 다른 계정의 홈 경로가 있으면 exit 1 · 파일 0 · 경로를 다시 찍지 않는다 · 앱의 화면 주소와 게시하지 않는 리포트는 그대로 · 홈이 `/` 여도 웹 주소는 막지 않는다",
+             got == [REJECT] * 5 + [OK] * 3 + [REJECT, OK, OK, REJECT], got)
         w = work("m10-unread", dict(review(base), candidates=["gone-merged.json"], axisCoverage=[], unverifiedPremises=[]))
         r, _ = go(w)
         case("f780-limits-source-unread-unrun — 판정 한계 키가 있는데 후보 원본을 못 읽으면 판정 불가(exit 2 · 파일 0) — 위반 exit 1 과 섞지 않는다(F-780 m10)",
