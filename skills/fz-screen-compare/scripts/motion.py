@@ -2,8 +2,10 @@
 # lint:no-root-anchor — 인자로 받은 명세와 그 옆의 영상만 읽는다
 """녹화한 움직임을 수치가 따라다니는 GIF 와 다섯 장면 그림으로 만든다. 잰 값만 적고, 따라가지 못한 장면에는 수치를 그리지 않는다.
 
-  motion.py look <영상> <폴더> --scale 3 [--crop 왼쪽,위,오른쪽,아래]   움직임이 언제 시작하고 멈췄는지. 시작과 끝 장면을 폴더에 둔다
-  motion.py draw <motion.json> <out.gif> [--font 글꼴]                   GIF, 다섯 장면 그림(-keys.png), 잰 값(.json)
+  motion.py look <영상> <폴더> --scale 3 [--crop 왼쪽,위,오른쪽,아래] [--mask 왼쪽,위,오른쪽,아래]… [--start 초] [--end 초]
+      움직임이 언제 시작하고 멈췄는지. 시작과 끝 장면을 폴더에 둔다. 자를 자리, 가릴 자리, 볼 때는 명세의 crop, mask, start, end 와 같게 준다
+  motion.py draw <motion.json> <out.gif> [--font 글꼴]
+      GIF, 다섯 장면 그림(-keys.png), 잰 값(.json)
 
 자리는 모두 화면의 점(pt)이고 영상마다 `scale`(1pt 가 몇 화소인가)을 준다. 영상 대신 장면 폴더(`times.txt` 에 줄마다 `파일 초`)도 받는다.
 종료 코드: 0 그림 · 1 명세가 틀림 · 2 영상에서 잴 것을 찾지 못함 · 3 쓰는 법이 틀림 · 4 그림 도구, 한글 글꼴, 장면을 뽑는 도구가 없음
@@ -69,21 +71,24 @@ class Clip:
     def __init__(self, row, base, work, whole=False):
         self.k, src = row["scale"], os.path.join(base, row["src"])
         c = [round(v * self.k) for v in row["crop"]] if row.get("crop") else [0, 0, 0, 0]
-        self.off = (c[0], c[1])
+        self.off, lo, hi = (c[0], c[1]), row.get("start", 0), row.get("end", 1e9)
         if os.path.isdir(src):
             folder, said = src, open(os.path.join(src, "times.txt"), encoding="utf-8").read()
             self.cut = c if c[2] else None
         elif os.path.isfile(src):
             folder = tempfile.mkdtemp(dir=work)
-            r = subprocess.run([tool(), src, folder, *map(str, (c[0], c[1], c[2] - c[0], c[3] - c[1]))], capture_output=True, text=True, timeout=300)
+            try:
+                r = subprocess.run([tool(), src, folder, *map(str, (c[0], c[1], c[2] - c[0], c[3] - c[1], lo, min(hi, 86400)))], capture_output=True, text=True, timeout=300)
+            except subprocess.TimeoutExpired:
+                raise Lost(f"{row['src']}: 5분 안에 장면을 다 뽑지 못했다. start 와 end 로 볼 때를 줄인다")
             if r.returncode:
                 raise Lost(f"{row['src']}: {r.stderr.strip()[-120:]}")
             said, self.cut = r.stdout, None
         else:
             raise Bad(f"영상이 없다: {row['src']}")
-        lo, hi = row.get("start", 0), row.get("end", 1e9)
         got = [(float(t), os.path.join(folder, n)) for n, t in (x.split() for x in said.split("\n") if x.strip())]
-        self.t, self.path = zip(*[g for g in got if lo <= g[0] <= hi] or [(0, "")])
+        before = [g for g in got if g[0] < lo][-1:]   # 볼 때가 시작하는 순간에 보이던 장면
+        self.t, self.path = zip(*[(lo, p) for _, p in before] + [g for g in got if lo <= g[0] <= hi] or [(0, "")])
         if len(self.t) < 2:
             raise Lost(f"{row['src']}: 장면이 {len([p for p in self.path if p])}장뿐이라 움직임을 볼 수 없다")
         self.size = self.at(0).size
@@ -135,9 +140,9 @@ def score(im, tpl, x, y):
     return sum(ImageStat.Stat(ImageChops.difference(im.crop((x, y, x + tpl.width, y + tpl.height)), tpl)).mean) / 3
 
 
-def follow(ims, box, k, back):
-    """장면마다 왼쪽 위의 자리(화소) 또는 None. 처음(또는 끝) 장면에서 오린 그림을 이웃 장면에서 찾는다."""
-    first = ims[-1 if back else 0]
+def follow(load, count, box, k, back):
+    """장면마다 왼쪽 위의 자리(화소) 또는 None. 처음(또는 끝) 장면에서 오린 그림을 이웃 장면에서 찾는다. 장면은 하나씩 연다."""
+    first = load(count - 1 if back else 0)
     if box[0] < 0 or box[1] < 0 or box[2] > first.width or box[3] > first.height:
         raise Bad("따라갈 자리가 자른 자리 밖으로 나간다")
     tpl = first.crop(box)
@@ -147,8 +152,8 @@ def follow(ims, box, k, back):
     ground = max(tpl.getcolors(tpl.width * tpl.height))[1]
     near_enough = min(14, .4 * sum(ImageStat.Stat(ImageChops.difference(tpl, Image.new("RGB", tpl.size, ground))).mean) / 3)   # 빈 자리와 견준 것보다 뚜렷이 가까워야 찾은 것이다
     low, at, v, out = tpl.reduce(r), (box[0], box[1]), (0, 0), {}
-    for i in (range(len(ims) - 1, -1, -1) if back else range(len(ims))):
-        im = ims[i]
+    for i in (range(count - 1, -1, -1) if back else range(count)):
+        im = load(i)
         small, best = im.reduce(r), None
         for reach in (24, 64):
             cx, cy = round((at[0] + v[0]) / r), round((at[1] + v[1]) / r)
@@ -166,21 +171,26 @@ def follow(ims, box, k, back):
             v, at = (best[1] - at[0], best[2] - at[1]), (best[1], best[2])
         else:
             v = (0, 0)
-    return [out[i] for i in range(len(ims))]
+    return [out[i] for i in range(count)]
 
 
 # ── 재기 ────────────────────────────────────────────────────────────────────
 
 def check(s):
-    bad, ids = [], set()
+    bad, ids, boxes = [], set(), {}
     box = lambda b: isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b) and b[0] < b[2] and b[1] < b[3]
+    num = lambda v, low: isinstance(v, (int, float)) and low < v < 1e9
     if not s.get("title"):
         bad.append("제목이 없다")
+    if "speed" in s and not num(s["speed"], 0):
+        bad.append("빠르기(speed)는 0 보다 큰 수다. 빼면 걸린 시간을 보고 정한다")
     if not 1 <= len(s.get("rows") or []) <= 3:
         bad.append("줄(rows)은 하나에서 셋까지다")
     for r in s.get("rows") or []:
-        if not r.get("label") or not r.get("src") or not isinstance(r.get("scale"), (int, float)) or not box(r.get("crop")):
+        if not r.get("label") or not r.get("src") or not num(r.get("scale"), 0) or not box(r.get("crop")):
             bad.append(f"줄 '{r.get('label', '')}' 에 label, src, scale, crop([왼쪽, 위, 오른쪽, 아래]) 이 모두 있어야 한다")
+        if not num(r.get("start", 0), -1) or not num(r.get("end", 1), 0) or not all(box(m) for m in r.get("mask", [])):
+            bad.append(f"줄 '{r.get('label', '')}' 의 start 와 end 는 초이고 mask 는 [왼쪽, 위, 오른쪽, 아래] 의 목록이다")
     if len({(round(r["crop"][2] - r["crop"][0], 1), round(r["crop"][3] - r["crop"][1], 1)) for r in s.get("rows") or [] if box(r.get("crop"))}) > 1:
         bad.append("자른 크기가 줄마다 다르다. 같은 폭과 높이로 자른다")
     for t in s.get("steps", []):
@@ -192,13 +202,15 @@ def check(s):
             bad.append(f"표시의 id 가 없거나 겹치거나 종류를 모른다({name}, {m.get('type')})")
         elif m["type"] == "box" and not all(box(place(r, m, "at")) and (place(r, m, "track") is None or box(place(r, m, "track"))) for r in s.get("rows") or []):
             bad.append(f"표시 {name} 의 자리(at, track)가 [왼쪽, 위, 오른쪽, 아래] 꼴이 아니다")
-        elif m["type"] == "gap" and not all(isinstance(e, (int, float)) or (isinstance(e, str) and e.partition(".")[0] in ids and e.partition(".")[2] in EDGES) for e in (m.get("from"), m.get("to"))):
-            bad.append(f"간격 {name} 의 from 과 to 는 `<앞에 적은 네모의 id>.<top, bottom, left, right>` 나 숫자다")
+        elif m["type"] == "gap" and not all(isinstance(e, (int, float)) or (isinstance(e, str) and boxes.get(e.partition(".")[0]) == m.get("step", 1) and e.partition(".")[2] in EDGES) for e in (m.get("from"), m.get("to"))):
+            bad.append(f"간격 {name} 의 from 과 to 는 `<앞에 적은 같은 step 의 네모 id>.<top, bottom, left, right>` 나 숫자다")
         elif m["type"] == "gap" and len({EDGES[e.partition(".")[2]] % 2 for e in (m["from"], m["to"]) if isinstance(e, str)}) != 1:
             bad.append(f"간격 {name} 은 위아래끼리나 좌우끼리만 잰다. 하나는 네모의 변이어야 한다")
         elif m["type"] == "line" and (m.get("axis") not in ("x", "y") or not isinstance(m.get("at"), (int, float))):
             bad.append(f"기준선 {name} 에 axis(x 나 y)와 at 이 있어야 한다")
         ids.add(name)
+        if m.get("type") == "box":
+            boxes[name] = m.get("step", 1)
     return bad
 
 
@@ -220,7 +232,7 @@ def measure(clip, row, marks, move):
     """{장면 번호: {표시 id: 값}}. 네모는 [왼쪽, 위, 오른쪽, 아래](pt), 간격은 pt."""
     a, b, rest = clip.index(move[0] - 1 / 60), clip.index(move[1]), clip.rest(move)
     got = {i: {} for i in [*range(a, b + 1), *([rest] if rest > b else [])]}
-    ims = [clip.at(i) for i in got]
+    seen = list(got)
     ox, oy, k = clip.off[0], clip.off[1], clip.k
     for m in marks:
         if m["type"] == "box":
@@ -228,7 +240,7 @@ def measure(clip, row, marks, move):
             part = place(row, m, "track") or at   # 따라가는 것은 이 자리이고, 그리고 재는 것은 요소의 끝이다
             px = [round(v * k) for v in part]
             try:
-                path = follow(ims, [px[0] - ox, px[1] - oy, px[2] - ox, px[3] - oy], k, m.get("seen") == "end")
+                path = follow(lambda i: clip.at(seen[i]), len(seen), [px[0] - ox, px[1] - oy, px[2] - ox, px[3] - oy], k, m.get("seen") == "end")
             except Bad as e:
                 raise Bad(f"{row['label']} 의 {m['id']}: {e}")
             for i, p in zip(got, path):
@@ -261,7 +273,7 @@ class Film:
         self.moves, self.note = pairs(clips)
         self.steps = range(len(self.moves[0]))
         self.long = [max(m[n][1] - m[n][0] for m in self.moves) for n in self.steps]
-        self.speed = s.get("speed") or (.25 if max(self.long) <= 1 else .5 if max(self.long) <= 2.5 else 1)
+        self.speed = s["speed"] if "speed" in s else (.25 if max(self.long) <= 1 else .5 if max(self.long) <= 2.5 else 1)
         far = [m["id"] for m in s.get("marks", []) if not 1 <= m.get("step", 1) <= len(self.steps)]
         if far or len(s.get("steps", [])) > len(self.steps):
             raise Bad(f"움직임은 {len(self.steps)}번인데 그보다 뒤의 것을 적었다: {', '.join(far) or 'steps'}. look 으로 번호를 본다")
@@ -454,6 +466,8 @@ class Film:
                     v = [None if x.get(m["id"]) is None else x[m["id"]] if m["type"] == "gap" else went(got, m["id"], back, i)[1] for i, x in got.items()]
                     ok = [round(x, 1) + 0. for x in v if x is not None]
                     item["marks"][m["id"]] = {"label": m.get("label", m["id"]), "first": ok[0], "last": ok[-1], "min": min(ok), "max": max(ok), "lost": v.count(None), "of": len(v)} if ok else {"label": m.get("label", m["id"]), "lost": len(v), "of": len(v)}
+                    if ok and m["type"] == "gap" and all(None in v[max(i - 1, 0):i + 2] for i, x in enumerate(v) if x is not None and round(x, 1) == min(ok)):
+                        item["marks"][m["id"]]["unsure"] = True   # 가장 좁은 장면 바로 옆이 찾지 못한 장면이다. 거기서 더 좁았을 수 있다
                     if ok and "min" in m:
                         item["marks"][m["id"]]["under"] = sum(x < m["min"] - .05 for x in ok)
                 out.append(item)
@@ -467,16 +481,19 @@ def main(argv):
     p.add_argument("out")
     p.add_argument("--scale", type=float)
     p.add_argument("--crop")
+    p.add_argument("--mask", action="append", default=[])
+    p.add_argument("--start", type=float, default=0)
+    p.add_argument("--end", type=float, default=1e9)
     p.add_argument("--font")
     try:
         a = p.parse_args(argv)
-        crop = [float(v) for v in a.crop.split(",")] if a.crop else None
-        if (a.cmd == "look" and not a.scale) or (crop and len(crop) != 4):
+        crop, *mask = [[float(v) for v in x.split(",")] if x else None for x in (a.crop, *a.mask)]
+        if (a.cmd == "look" and not a.scale) or any(x and len(x) != 4 for x in (crop, *mask)):
             raise ValueError
     except SystemExit as e:
         return 3 if e.code else 0
     except ValueError:
-        print("look 에는 --scale 이 있어야 하고, --crop 은 숫자 넷이다", file=sys.stderr)
+        print("look 에는 --scale 이 있어야 하고, --crop 과 --mask 는 숫자 넷이다", file=sys.stderr)
         return 3
     font = a.font or next((x for g in FONTS for x in glob.glob(g, recursive=True)), None)
     work = tempfile.mkdtemp(prefix="fz-motion.")
@@ -484,13 +501,13 @@ def main(argv):
         if Image is None or not font or not os.path.isfile(font):
             raise NoTool("Pillow 가 없다. `python3 -m pip install pillow` 로 깐다" if Image is None else "한글 글꼴을 찾지 못했다. --font 로 글꼴 파일을 준다")
         if a.cmd == "look":
-            c = Clip({"src": os.path.abspath(a.src), "scale": a.scale, **({"crop": crop} if crop else {})}, "", work)
+            c = Clip({"src": os.path.abspath(a.src), "scale": a.scale, "start": a.start, "end": a.end, "mask": mask, **({"crop": crop} if crop else {})}, "", work)
             os.makedirs(a.out, exist_ok=True)
             found = []
             for n, (x, y) in enumerate(c.moves, 1):
                 names = [f"{n}-start.png", f"{n}-end.png"]
-                for t, name in zip((x - 1 / 60, y), names):
-                    c.at(c.index(t)).save(os.path.join(a.out, name))
+                for i, name in zip((c.index(x - 1 / 60), c.rest((x, y))), names):   # draw 가 따라가기를 시작하는 두 장면이다
+                    c.at(i).save(os.path.join(a.out, name))
                 found.append({"step": n, "start": round(x, 2), "end": round(y, 2), "seconds": round(y - x, 2), "photos": names})
             if not found:
                 raise Lost("움직임을 찾지 못했다")

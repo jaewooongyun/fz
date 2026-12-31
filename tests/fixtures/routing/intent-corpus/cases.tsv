@@ -282,3 +282,14 @@ PR 에 넣을 설명 써줘	fz-pr	-	본문은 PR 스킬이다
 스크린샷으로 저장하는 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	일하는 방식을 견준다
 스크린샷에서 글자 읽는 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	일하는 방식을 견준다
 화면에서 데이터 받는 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	일하는 방식을 견준다
+애니메이션 전후 GIF 로 만들어줘	fz-screen-compare,screen-compare	fz-fix	움직임을 보인다
+시트 올라오는 움직임을 GIF 로 보여줘	fz-screen-compare,screen-compare	fz-code,fz-fix	움직임을 보인다
+화면 전환을 움짤로 만들어줘	fz-screen-compare,screen-compare	fz-fix	움직임을 보인다
+탭 전환 동작 과정을 단계별로 보여줘	fz-screen-compare,screen-compare	fz-code,fz-fix	움직임을 보인다
+시트가 몇 pt 움직이는지 봐줘	fz-screen-compare,screen-compare	fz-code,fz-fix	움직인 거리를 잰다
+애니메이션을 고치고 전후 GIF 로 만들어줘	screen-fix	screen-compare	고치기 전에 녹화한다
+화면 전환을 GIF 로 저장하는 코드 구현해줘	fz-code	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
+시트를 GIF 로 내보내는 기능 만들어줘	fz-code	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
+녹화한 화면을 GIF 로 바꾸는 기능 추가해줘	-	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
+애니메이션 GIF 로더 만들어줘	fz-code	fz-screen-compare,screen-compare	GIF 를 다루는 코드 일이다
+전환 애니메이션 구현한 거 GIF 로 보여줘	fz-screen-compare,screen-compare	fz-fix	다 만든 움직임을 보인다

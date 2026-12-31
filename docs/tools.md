@@ -20,13 +20,13 @@ Claude Code 는 꼭 있어야 하고 나머지는 없어도 fz 가 끝까지 돈
 | **pr-review-toolkit** | 공식 마켓플레이스에서 `/plugin` 으로 설치 |
 | **빌드 · 이슈 · 디자인 · 위키 도구** | 프로젝트 `CLAUDE.md` 가 고른 도구의 공식 설치 문서를 따른다. Swift 빌드는 [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) |
 | **AXe** (시뮬레이터 조작) | `brew install cameroncooke/axe/axe` |
-| **Pillow** (비교 그림) | `python3 -m pip install pillow` |
+| **Pillow** (비교 그림 · 움직임 GIF) | `python3 -m pip install pillow` |
 | **koreanizer** (문장 다듬기) | 그 플러그인의 마켓플레이스를 더한 뒤 `/plugin` 으로 설치 |
 | **대화 커넥터** (Slack 등) | Claude 설정의 커넥터에서 연결 |
 
 pr-review-toolkit 은 fz 절차가 스스로 부르지 않는다. 사용자가 그 관점의 검토를 따로 요청했는데 없으면 띄울 수 없다고 알린다.
 
-Pillow 와 한글 글꼴은 비교 그림의 시험에도 쓴다. 쓰는 데는 없어도 되지만(값 표와 설명을 글로 낸다) 출하 전 전체 점검을 돌리는 컴퓨터에는 있어야 한다. 없으면 그 시험이 `UNRUN` 으로 남아 출하가 멈춘다. 맥과 한국어 윈도우에는 한글 글꼴이 처음부터 있다. 데비안과 우분투는 `sudo apt install fonts-nanum` 으로 깐다. 그 밖에는 가진 한글 글꼴 파일을 `sheet.py` 의 `--font` 로 준다.
+Pillow 와 한글 글꼴은 비교 그림과 움직임 GIF 의 시험에도 쓴다. 없으면 비교 그림 대신 값 표와 설명을 글로 내고 움직임 GIF 는 만들지 못한다. 출하 전 전체 점검을 돌리는 컴퓨터에는 있어야 한다. 없으면 그 시험이 `UNRUN` 으로 남아 출하가 멈춘다. 맥과 한국어 윈도우에는 한글 글꼴이 처음부터 있다. 데비안과 우분투는 `sudo apt install fonts-nanum` 으로 깐다. 그 밖에는 가진 한글 글꼴 파일을 `sheet.py` 와 `motion.py` 의 `--font` 로 준다.
 
 선택 도구가 없으면 스킬이 첫 단계에 `[있으면 더 좋은 도구]` 로 시작하는 한 줄로 알린다. 꼴과 내는 조건은 `modules/tool-roles.md` § 없는 도구 알리기에 있다.
 
