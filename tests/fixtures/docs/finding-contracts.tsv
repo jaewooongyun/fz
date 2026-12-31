@@ -724,5 +724,9 @@ F-1431	modules/fz-gpt-subcommands-core.md	has	원본 번호가 무엇이든 ISSU
 F-1419	modules/fz-gpt-subcommands-core.md	has	`review/gpt-validate-<회차>.json` 이다
 F-1419	modules/cross-validation.md	has	남은 지적 전부에 사용자의 답이 있을 때만 닫는다
 F-1419	skills/fz-review/SKILL.md	has	재확인에 남은 지적이 없거나 사용자가 답한 뒤에만 `--set-state closed`
+F-1437	modules/peer-review-curate.md	has	반박의 주장마다 답을 적는다
+F-1437	modules/peer-review-curate.md	has	대안이 같은 리뷰의 다른 카드의 증상을 늘리는지 적는다
 F-1419	modules/cross-validation.md	lacks	사용자가 그대로 두기로 답한 것만 목록을 완료 보고에 싣고 닫는다
 F-1419	skills/fz-review/SKILL.md	lacks	전 게이트 충족 시 `--set-state closed`
+F-1448	modules/peer-review-curate.md	has:replace	접두 `claude:` · `gpt:` 를 뗀 id 도 받되
+F-1448	modules/peer-review-curate.md	lacks	접두 `claude:` 를 뗀 Lead 발견 id 도 받되

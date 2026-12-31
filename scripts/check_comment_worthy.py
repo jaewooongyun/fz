@@ -52,8 +52,10 @@ excluded[]       {id, what, code E1~E8, reason} · E5 = duplicateOf(+선택 repl
                  위반이다(F-1162). 병합본 관찰 후보가 이미 든 scope 는 그대로 읽는다
                  cites{"<카드 id>": 그 카드 comment 의 sha256 앞 12자} — reason(premiseChecks 는 note)이 include 카드를 부르면 적는다. 없으면 WARN ·
                  카드 문안이 바뀌어 값이 다르면 위반 — 부른 문장을 다시 읽고 맞춘다(F-1161)
-                 E5 duplicateOf 는 스레드(답글 포함) id 다 — 스레드 목록이 있으면 render_review.tid 로 접어 대조하고 맞는 id 가 없으면 위반(자유 글 ·
-                 F-1000 — 렌더러의 독립 발견 표가 짝을 못 찾아 '근접만' 으로 조용히 내렸다)
+                 E5 duplicateOf 는 스레드(답글 포함) id 나 리뷰 본문 · 대화 댓글의 id(F-1442)다 — 스레드 목록이 있으면 render_review.tid 로 접어 대조하고
+                 맞는 id 가 없으면 위반(자유 글 · F-1000 — 렌더러의 독립 발견 표가 짝을 못 찾아 '근접만' 으로 조용히 내렸다). 본문 · 대화에는 답글 자리가
+                 없어 그 id 에 reply 를 함께 적으면 위반이다
+                 disposition — gpt-crossmodel-result.json 이 그 후보에 challenge · reverse 를 남겼으면 필수다(F-1438 — Tier 와 상관없이 본다)
 산문 인용        issue comment · excluded reason · reply 의 `path:line[-line]` 을 review.json 폴더 head/<path> 원문과 대조한다 — 그 줄이 없거나
                  구간이 전부 빈 줄 · 주석 표지만 있는 줄(`///` · `//` · `#` 뒤에 아무것도 없다 — 빈 doc 줄)이면 위반 ·
                  그 항목에 citeExpect{"path:line": "토큰"} 을 적었으면 그 줄(구간)에 토큰이 있어야 하고 산문에 없는 키도 위반이다. 다른 커밋
@@ -79,8 +81,8 @@ GPT 패스         review.json 옆 `gpt-independent/` 가 있는데(GPT 독립 �
                  note 는 비지 않는다 · challenge · reverse · abstain 은 disposition(Lead 처분)도 · unavailable 밖은 source 필수 — file 은
                  `gpt-crossmodel-result.json`(Curate peer-da) · `gpt-da-result.json`(Tier 3 DA) 둘 중 하나(WORK_DIR 상대 — 다른 이름 · 절대 경로 ·
                  `..` 은 위반)이고 그 파일 challenges[] 에 target_issue_id == targetId · action == verdict 가 있어야 하며 targetId ∈ {이슈 id} ∪ covers
-                 (다른 카드의 판정 인용 거부 · REV2-005 — 그중 claude 후보는 접두 `claude:` 를 뗀 Lead 발견 id 도 받는다 · 뗀 id 가 다른 카드의 id · covers
-                 와 겹치면 받지 않는다 · F-796). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이나 기록과 맞는 실패 줄이 있어야 한다 — 교차 판정 실패는
+                 (다른 카드의 판정 인용 거부 · REV2-005 — 그중 접두 `claude:` · `gpt:` 가 붙은 것은 뗀 id 도 받는다 · 뗀 id 가 다른 카드의 id · covers
+                 와 겹치거나 두 카드가 다투면 받지 않는다 · F-796 · F-1448). unavailable 은 note 에 `GPT-DECIDE skip …` · `GPT-OFF: …` 원문 줄(줄 머리)이나 기록과 맞는 실패 줄이 있어야 한다 — 교차 판정 실패는
                  `gpt-crossmodel.wrapper.log`, 독립 패스 실패는 병합본 gptUnavailable + gpt-independent/ 산출과 대조한다(F-1244).
                  Tier 0 · none 경로는 묻지 않는다 · tier.txt 가 없거나 못 읽으면 판정 불가(exit 2 — 의무를 건너뛰고 통과하지 않는다) ·
                  gptPass 선언이 없고 gpt-independent/ 가 있으면 independent 로 본다(병합본 요구와 같은 규칙)
@@ -402,6 +404,13 @@ def threads_of(base: pathlib.Path):
     return cs, f"기존 스레드 {len(cs)}개와 대조"
 
 
+def note_ids(base: pathlib.Path) -> set:
+    """리뷰 본문 · 대화 댓글의 id — diff 밖 지적은 스레드 없이 여기에만 있다(F-1442). id 를 담지 않은 옛 스레드 파일이면 빈 집합."""
+    d = review_brief.load_json(str(threads_file(base)))
+    rows = [x for k in ("reviews", "conversation") for x in (d.get(k) or [])] if isinstance(d, dict) else []
+    return {render_review.tid(x["id"]) for x in rows if isinstance(x, dict) and x.get("id") is not None}
+
+
 def bots_line(base: pathlib.Path) -> str:
     """gather 가 봇 요약 표지에서 읽은 진행 중 봇(botRunning) — 있으면 리포트 줄 · 없으면 빈 문자열(F-910). 게시 body 에는 렌더가 싣지 않는다."""
     try:
@@ -617,23 +626,31 @@ def gpt_pass(review: dict, base: pathlib.Path):
     return "independent" if (base / "gpt-independent").is_dir() else gp
 
 
+def own_ids(x: dict) -> list:
+    return list(dict.fromkeys([str(x.get("id"))] + [str(c) for c in x.get("covers") or []]))
+
+
+def bare_ids(x: dict) -> list:
+    """카드의 id · covers 에서 병합기가 붙인 접두(`claude:` · `gpt:`)를 뗀 id — 프롬프트에 첫 패스의 id 를 그대로 적으면 이 꼴로 돌아온다."""
+    return [c.split(":", 1)[1] for c in own_ids(x) if c.startswith(("claude:", "gpt:"))]
+
+
 def card_owners(review: dict, issues: list) -> dict:
-    """{id · covers 항목: 그것을 적은 카드 id} — issues · excluded 전부(먼저 적은 카드)."""
-    taken = {}
-    for x in issues + (review["excluded"] if isinstance(review.get("excluded"), list) else []):
-        if isinstance(x, dict):
-            for t in [str(x.get("id"))] + [str(c) for c in x.get("covers") or []]:
-                taken.setdefault(t, str(x.get("id")))
-    return taken
+    """{id · covers 항목 · 접두를 뗀 id: 그 카드 id} — issues · excluded 전부(먼저 적은 카드). 뗀 id 를 두 카드가 다투면 None 이다(F-1448)."""
+    cards = [x for x in issues + (review["excluded"] if isinstance(review.get("excluded"), list) else []) if isinstance(x, dict)]
+    taken, bare = {}, {}
+    for x in cards:
+        for t in own_ids(x):
+            taken.setdefault(t, str(x.get("id")))
+        for t in bare_ids(x):
+            bare[t] = str(x.get("id")) if bare.get(t, str(x.get("id"))) == str(x.get("id")) else None
+    return {**bare, **taken}
 
 
 def target_ids(i: dict, taken: dict) -> list:
-    """crossModel.source.targetId 로 받는 id — 이슈 id · covers 와, 그중 claude 후보에서 접두 `claude:` 를 뗀 id(Lead 발견 id 그대로 적은
-    peer-da 프롬프트 · F-796). 뗀 id 가 다른 카드의 id · covers(taken: {id: 소유 카드})와 겹치면 받지 않는다(REV2-005)."""
-    iid = str(i.get("id"))
-    own = list(dict.fromkeys([iid] + [str(c) for c in i.get("covers") or []]))
-    alias = [c[len("claude:"):] for c in own if c.startswith("claude:") and taken.get(c[len("claude:"):], iid) == iid]
-    return list(dict.fromkeys(own + alias))
+    """crossModel.source.targetId 로 받는 id — 이슈 id · covers 와, 거기서 접두를 뗀 id(F-796 · F-1448). 뗀 id 가 다른 카드의 id · covers 와 겹치거나
+    두 카드가 다투면(taken: {id: 소유 카드 | None}) 받지 않는다(REV2-005)."""
+    return list(dict.fromkeys(own_ids(i) + [t for t in bare_ids(i) if taken.get(t, str(i.get("id"))) == str(i.get("id"))]))
 
 
 def gpt_failed(note: str, base: pathlib.Path, merged: list) -> bool:
@@ -711,6 +728,32 @@ def cross_model_slots(review: dict, base: pathlib.Path, issues: list, warn: list
             if "agree" in every and every & set(CROSS_DISPOSE) and not _txt(cm.get("disposition")):
                 out.append(f"{iid}: 같은 이슈에 판정이 엇갈린다({' · '.join(sorted(every))} — 두 원본 포함) — 고른 쪽과 상관없이 disposition 에 "
                            "어느 판정을 왜 따랐는지 적는다(F-780 m3)")
+    return out
+
+
+def excluded_objections(review: dict, base: pathlib.Path, issues: list) -> list:
+    """제외한 후보를 겨눈 이의(challenge · reverse)마다 그 행의 disposition 을 요구한다(F-1438) — 이의에 답하지 않은 제외가 통과했다. Tier 는 보지 않는다.
+    이의가 둘 이상이면 매긴 번호 `[1]` · `[2]` 마다 답이 있어야 한다 — 글 하나로는 어느 이의에 답했는지 알 수 없다. 글자가 없는 답은 답이 아니다."""
+    said = {}   # {겨눈 id: ['파일 의 판정', …]} — 두 파일이 같은 후보를 겨누면 둘 다 남긴다
+    for f in CROSS_SOURCES if gpt_pass(review, base) != "none" else ():
+        doc = review_brief.load_json(str(base / f))
+        rows = doc.get("challenges") if isinstance(doc, dict) and isinstance(doc.get("challenges"), list) else []
+        for c in rows:
+            if isinstance(c, dict) and c.get("action") in ("challenge", "reverse"):
+                said.setdefault(str(c.get("target_issue_id")), []).append(f"{f} 의 {c['action']}")
+    out, taken = [], card_owners(review, issues)
+    for x in review["excluded"] if isinstance(review.get("excluded"), list) else []:
+        if not isinstance(x, dict):
+            continue
+        out += [f"excluded {x.get('id')}: {' · '.join(said[t])} 가 겨눈 {t} 를 두 카드가 다툰다 — 어느 후보의 이의인지 확인해 그 줄의 target_issue_id 를 "
+                "접두 붙인 id 로 고친다(F-1448)" for t in bare_ids(x) if t in said and t in taken and taken[t] is None]
+        hit, text = [f"{s} → {t}" for t in target_ids(x, taken) for s in said.get(t, ())], _txt(x.get("disposition"))
+        parts, word = re.split(r"\[(\d+)\]", text), re.compile(r"[^\W_]").search   # 번호 뒤부터 다음 번호 앞까지가 그 번호의 답이다
+        said_to = {int(n) for n, part in zip(parts[1::2], parts[2::2]) if word(part)}
+        left = [f"[{n}] {h}" for n, h in enumerate(hit, 1) if n not in said_to] if len(hit) > 1 else [h for h in hit if not word("".join(parts[::2]))]
+        if left:
+            out.append(f"excluded {x.get('id')}: GPT 가 이 후보에 남긴 이의에 답이 없다({' · '.join(left)}) — disposition 에 "
+                       + ("그 번호를 앞에 붙여 " if len(hit) > 1 else "") + "그 주장마다의 답을 적는다(F-1438)")
     return out
 
 
@@ -1214,6 +1257,7 @@ def check_review(review: dict, base: pathlib.Path):
         return UNRUN, [f"판정 한계 보존 — {e}"], warn, info
     bad.extend(premise_check_slots(review, merged))
     bad.extend(cross_model_slots(review, base, issues, warn, tier, merged))
+    bad.extend(excluded_objections(review, base, issues))
     bad.extend(swarm_slots(review, base, issues, tier, sha))
     bad.extend(suggestion_slots(issues, tier, gpt_pass(review, base), merged, base, card_owners(review, issues), warn))
     bad.extend(alt_record_slots(issues, base, sha, warn))
@@ -1429,8 +1473,11 @@ def check_review(review: dict, base: pathlib.Path):
             bad.append(f"excluded {xid}: E5 는 duplicateOf(스레드 id)가 필요하다")
         elif x.get("code") == "E5" and threads is not None \
                 and render_review.tid(x["duplicateOf"]) not in {render_review.tid(c["id"]) for c in threads if c.get("id") is not None}:
-            bad.append(f"excluded {xid}: E5 duplicateOf {x['duplicateOf']!r} 가 기존 스레드(답글 포함) id 가 아니다 — 맨 id(숫자 · `#` 를 붙인 숫자)만 "
-                       "적는다. 자유 글이면 렌더러의 독립 발견 표가 짝을 못 찾는다(F-1000)")
+            if render_review.tid(x["duplicateOf"]) not in note_ids(base):
+                bad.append(f"excluded {xid}: E5 duplicateOf {x['duplicateOf']!r} 가 기존 스레드(답글 포함)나 리뷰 본문 · 대화 댓글의 id 가 아니다 — 맨 id 만 "
+                           "적는다. 자유 글이면 렌더러의 독립 발견 표가 짝을 못 찾는다(F-1000 · F-1442)")
+            elif _txt(x.get("reply")):
+                bad.append(f"excluded {xid}: {x['duplicateOf']} 는 리뷰 본문 · 대화 댓글이라 답글을 달 스레드가 없다 — reply 를 지운다(F-1442)")
         if x.get("code") == "E8" and not _txt(x.get("refute")):
             bad.append(f"excluded {xid}: E8 은 refute(반박 근거)가 필요하다")
         bad.extend(f"excluded {xid}: {w}" for w in excluded_scope(x, origs, added, warn))
@@ -2151,6 +2198,32 @@ def self_test() -> int:
              "뗀 id 로 판정이 있는데 unavailable 이면 위반(F-780)",
              [g[0] for g in got] == [OK, VIOLATION, VIOLATION] and any("targetId C1" in b for b in got[1][1]) and any("unavailable" in b for b in got[2][1]),
              [g[1] for g in got])
+        # F-1448 — GPT 카드도 접두를 뗀 id 로 결속한다. 두 카드가 다투는 id 는 어느 쪽도 받지 않는다
+        gl = lambda tid_, ex: run(**ctx(1, issue={"id": "gpt:G1", "covers": ["claude:C1"], "crossModel": dict(CM, source={"file": "gpt-crossmodel-result.json", "targetId": tid_}),   # noqa: E731
+                                              "suggestionVerdict": dict(SV, by="lead")}, files={"gpt-crossmodel-result.json": xres((tid_, "agree"))}, review={"excluded": BASE["excluded"][:1] + ex},
+                                        merged=dict(MERGED, groups=[], candidates=[dict(c, suggestion="hide the ad view") if c["id"] == "gpt:G1" else c for c in MERGED["candidates"]])))
+        got = [gl("G1", []), gl("gpt:G1", []), gl("G1", [{"id": "G1", "what": "w", "code": "E3", "reason": "취향"}]), gl("G9", [])]
+        case("f1448-gpt-alias — GPT 가 찾은 카드의 고친 대안이 접두를 뗀 id 의 판정과 묶인다 · 그 id 를 다른 카드가 쓰면 묶이지 않는다",
+             [g[0] for g in got] == [OK, OK, VIOLATION, VIOLATION], [g[1] for g in got])
+        own = lambda *cards: [target_ids(c, card_owners({"excluded": list(cards[1:])}, [cards[0]])) for c in cards]   # noqa: E731
+        got = [own({"id": "claude:7"}, {"id": "gpt:7"}), own({"id": "claude:7"}, {"id": "gpt:7"}, {"id": "X", "covers": ["claude:7"]}), own({"id": "A", "covers": ["claude:7", "gpt:7"]}), own({"id": "claude:7"}, {"id": "7"})]
+        case("f1448-alias-contested — 두 카드가 같은 뗀 id 를 다투면 어느 쪽도 받지 않는다 · 한 카드가 둘 다 묶었으면 받는다 · 글자 그대로의 주인이 먼저다",
+             got == [[["claude:7"], ["gpt:7"]], [["claude:7"], ["gpt:7"], ["X", "claude:7"]], [["A", "claude:7", "gpt:7", "7"]], [["claude:7"], ["7"]]], got)
+        # F-1438 — 제외한 후보를 겨눈 이의
+        def exo(target, act, tier=1, gpt="independent", rows=None, deep=False, also=(), **row):
+            both = {"gpt-crossmodel-result.json": xres(("A1", "agree"), *also), "gpt-da-result.json": xres((target, act))}
+            return run(**ctx(tier, gpt, files=both if deep else {"gpt-crossmodel-result.json": xres(("A1", "agree"), (target, act))},
+                             review={"excluded": rows or [dict(BASE["excluded"][0], **row), BASE["excluded"][1]]}))
+        two = [dict(BASE["excluded"][0], id="claude:7", covers=["claude:C2"]), dict(BASE["excluded"][1], id="gpt:7", covers=["gpt:G1"])]
+        got = [exo("claude:C2", "challenge"), exo("C2", "reverse"), exo("C2", "challenge", tier=0), exo("C2", "challenge", disposition="주장 1 틀림 — 코드 근거"), exo("C2", "supplement"),
+               exo("C2", "challenge", gpt="none"), exo("7", "challenge", rows=two), exo("claude:7", "challenge", rows=two), exo("claude:7", "challenge", rows=[dict(two[0], disposition="답"), two[1]]),
+               exo("C2", "challenge", deep=True), exo("C2", "challenge", deep=True, disposition="주장 1 맞음"),
+               exo("C2", "reverse", deep=True, also=[("C2", "challenge")])]
+        got += [exo("C2", "reverse", deep=True, also=[("C2", "challenge")], disposition=d) for d in ("주장 1 맞음", "[2] 못 쟀다", "[1] · [2] 틀리다", "[1] 맞다 · [2] 틀리다", "[2] 틀리다. [1] 맞다", "[1] ___ [2] 틀리다")]
+        got += [exo("C2", "challenge", disposition=d) for d in ("---", "[1]", "[1] 맞다")]
+        case("f1438-excluded-dispose — 제외한 후보에 challenge · reverse 가 있으면 Tier 와 상관없이 disposition 이 있어야 한다 · 다투는 id 를 겨눈 이의는 id 부터 고친다 · GPT 를 쓰지 않은 리뷰는 묻지 않는다 · 깊은 실행의 결과 파일도 본다 · 두 파일이 같은 후보를 겨누면 번호마다 답이 있어야 한다 · 부호만 적은 답은 답이 아니다",
+             [g[0] for g in got] == [VIOLATION, VIOLATION, VIOLATION, OK, OK, OK, VIOLATION, VIOLATION, OK, VIOLATION, OK, VIOLATION, *[VIOLATION] * 3, OK, OK, *[VIOLATION] * 3, OK]
+             and "gpt-da-result.json" in got[9][1][0] and "[1] gpt-crossmodel-result.json 의 challenge → C2 · [2] gpt-da-result.json 의 reverse → C2" in got[11][1][0] and "[1]" in got[13][1][0] and "[2] gpt-da" not in got[13][1][0] and all("F-1438" in b for g in (got[0], got[1], got[2], got[7]) for b in g[1]) and all("target_issue_id" in b and "gpt-crossmodel-result.json 의 challenge" in b for b in got[6][1]), [g[:2] for g in got])
         # F-899 — GPT 가 찾은 카드(claude:C1 이 gpt:G1 과 한 그룹)의 게시 대안이 GPT 원문과 다르면 by: lead 자기 확인을 받지 않는다
         gs = lambda s: dict(MGG, candidates=[dict(c, **({"suggestion": s} if c["id"] == "gpt:G1" and s is not None else {})) for c in MERGED["candidates"]])   # noqa: E731
         lead = dict(SV, by="lead")
@@ -2191,6 +2264,14 @@ def self_test() -> int:
         finally:
             render_review.tid = saved
         case("f1000-tid-shared-module-level", "tid" not in nested and "tid" in co.co_names and r[0] == OK, (nested, r[1]))
+        # F-1442 — 리뷰 본문 · 대화 댓글에만 있는 지적도 중복으로 적는다. id 꼴은 공개 저장소 응답에서 옮기고 값은 지어냈다
+        TB = {**TH, "reviews": [{"id": "PRR_fixtureA", "author": "bot", "body": "Outside diff"}], "conversation": [{"id": "IC_fixtureB", "author": "bot"}]}
+        got = [run(dup(v), threads=x)[:2] for v, x in (("PRR_fixtureA", TB), ("IC_fixtureB", TB), ("PRR_none", TB), ("PRR_fixtureA", TH), (77, TH))]
+        d = dup("PRR_fixtureA")
+        d["excluded"][0]["reply"] = "이미 다룬 내용입니다."
+        got.append(run(d, threads=TB)[:2])
+        case("f1442-body-id — 본문 · 대화 댓글의 id 를 받는다 · 없는 id 와 id 없는 옛 파일은 위반 · 본문 id 에 reply 를 붙이면 위반",
+             [g[0] for g in got] == [OK, OK, VIOLATION, VIOLATION, OK, VIOLATION] and "reply" in got[5][1][0], got)
         # F-1003 — measure N:M 의 센 방법 · 미계수 표지
         sq = lambda m: mi(kind="structure", repro=None, measure=m)   # noqa: E731
         r = run(sq("관례 3:8"))

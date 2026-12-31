@@ -162,9 +162,9 @@ else:
                     row = {k: c.get(k) for k in ("id", "path", "line", "original_line", "in_reply_to_id")}
                     row.update({"user": login(c.get("user")), "body": c.get("body"), "created_at": c.get("created_at")})
                     comments.append(row)
-            reviews = [{"author": login(x.get("author")), "state": x.get("state"), "body": x.get("body"), "submittedAt": x.get("submittedAt")}
+            reviews = [{"id": x.get("id"), "author": login(x.get("author")), "state": x.get("state"), "body": x.get("body"), "submittedAt": x.get("submittedAt")}
                        for x in rv.get("reviews") or [] if isinstance(x, dict)]
-            conversation = [{"author": login(x.get("author")), "body": x.get("body"), "createdAt": x.get("createdAt")}
+            conversation = [{"id": x.get("id"), "author": login(x.get("author")), "body": x.get("body"), "createdAt": x.get("createdAt")}
                             for x in rv.get("comments") or [] if isinstance(x, dict)]
             th = {"status": "ok", "comments": comments, "reviews": reviews, "conversation": conversation, "reviewDecision": rv.get("reviewDecision"),
                   "fetchedAt": at, "botRunning": bot_running(conversation + reviews),

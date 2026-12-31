@@ -606,7 +606,7 @@ if want threads; then
     python3 - "$1/pr.json" <<'PY' || setup_fail "threads pr.json 손질 실패"
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-d.update({"reviews": [{"author": {"login": "rev"}, "state": "COMMENTED", "body": "r1", "submittedAt": "t2"}], "reviewDecision": "REVIEW_REQUIRED"})
+d.update({"reviews": [{"id": "PRR_fixtureA", "author": {"login": "rev"}, "state": "COMMENTED", "body": "r1", "submittedAt": "t2"}], "reviewDecision": "REVIEW_REQUIRED"})
 json.dump(d, open(sys.argv[1], "w", encoding="utf-8"))
 PY
   }
@@ -617,7 +617,7 @@ PY
   RUN_PR_HOOK=th_ok; run_pr existing-threads-ok "$N_U" 3 5
   if [ "$RC" -eq 0 ] && [ "$(th 'd["status"]')" = "ok" ] && [ "$(th '[c["id"] for c in d["comments"]]')" = "[11, 12]" ] \
      && [ "$(th 'sorted(d["comments"][0])')" = "['body', 'created_at', 'id', 'in_reply_to_id', 'line', 'original_line', 'path', 'user']" ] \
-     && [ "$(th 'd["comments"][0]["user"]')" = "rev" ] && [ "$(th 'len(d["reviews"])')" = "1" ] && [ "$(th 'd["reviewDecision"]')" = "REVIEW_REQUIRED" ] \
+     && [ "$(th 'd["comments"][0]["user"]')" = "rev" ] && [ "$(th '[r["id"] for r in d["reviews"]]')" = "['PRR_fixtureA']" ] && [ "$(th 'd["reviewDecision"]')" = "REVIEW_REQUIRED" ] \
      && python3 -c "import json,sys;t=json.load(open(sys.argv[1]));sys.exit(0 if t=={'kind':'pr','ref':'pr-$N_U','sha':'$P'} else 1)" "$D/wd/target.json"; then
     ok "existing-threads-ok: status ok · 코멘트 2(정규형 키 · user=login) · 리뷰 1 · target.json = pr · pr-$N_U · headRefOid"
   else
@@ -648,7 +648,7 @@ PY
   python3 - "$D/pr.json" <<'PY' || setup_fail "threads-refresh pr.json 손질 실패"
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-d["comments"] = [{"author": {"login": "codex-bot"}, "createdAt": "t3",
+d["comments"] = [{"id": "IC_fixtureB", "author": {"login": "codex-bot"}, "createdAt": "t3",
                   "body": '<!-- codex-review-state:v1 {"code_review":{"commit_sha":"x","status":"running"},"security_review":{"status":null}} -->'}]
 json.dump(d, open(sys.argv[1], "w", encoding="utf-8"))
 PY
@@ -656,7 +656,7 @@ PY
   RC=$?
   if [ "$RC" -eq 0 ] && [ "$(th '[c["id"] for c in d["comments"]]')" = "[11, 12, 13]" ] && [ -n "$(th 'd["fetchedAt"]')" ] \
      && [ "$(th '[b["state"] for b in d["botRunning"]]')" = "['code_review status=running']" ] \
-     && grep -q '^  새 comments: 13 ' "$D/out2" && grep -q '봇 리뷰 진행 중 — codex-bot' "$D/out2" && cmp -s "$D/diff.before" "$D/wd/diff.patch"; then
+     && [ "$(th '[c["id"] for c in d["conversation"]]')" = "['IC_fixtureB']" ] && grep -q '^  새 comments: 13 ' "$D/out2" && grep -q '봇 리뷰 진행 중 — codex-bot' "$D/out2" && cmp -s "$D/diff.before" "$D/wd/diff.patch"; then
     ok "threads-refresh-delta: --threads-only → 코멘트 3 · fetchedAt · botRunning(code_review running) · 새 코멘트 13 줄 · diff.patch 그대로"
   else
     no "threads-refresh-delta: 재수집 · 차이 · 봇 진행" "exit $RC · $(th '[c["id"] for c in d["comments"]]') · bot $(th 'd.get("botRunning")') · $(head -3 "$D/out2" | tr '\n' '|') $(head -2 "$D/err2")"
