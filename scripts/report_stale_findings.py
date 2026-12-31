@@ -12,7 +12,8 @@
   ③ 임계         : 기본 **90일**. `--days` 로 바꾼다. 3개월(월 경계)이 아니라 일수다 —
                     월 경계는 달마다 임계가 달라져 재현되지 않는다.
   ④ 기한         : frontmatter `deadline:` 이 있으면 그 날짜가 기한이다(시계 + 임계보다 우선 — 연장 기록).
-                    없으면 기한 = 시계 + 임계. 지남 = 기준일이 기한을 **넘은** 날(기한 당일은 지나지 않음).
+                    없으면 `exit_condition:` 문장의 `YYYY-MM-DD 까지`(여럿이면 가장 이른 날 · 달력에 없는 날은 없는 것으로 본다 · F-1454),
+                    그것도 없으면 기한 = 시계 + 임계. 지남 = 기준일이 기한을 **넘은** 날(기한 당일은 지나지 않음).
                     ⛔ 기한 계산은 `deadline_of` 한 곳이다 — 위생 검사(`check_findings_hygiene.py`)가 이 함수를
                     빌려 '기한 지남' · '기한 계산 불가(출구 없음)' 를 낸다. 두 CLI 가 같은 엔트리에 다른 기한을 내지 않는다.
   ⑤ 세대 시계    : `deadline:` 이 없고 class `obsolescence` 에 `recheck_on: model-generation/<공급자>/<기준>` 이 있으면
@@ -45,6 +46,7 @@ OK, FOUND, UNRUN = 0, 1, 2
 DEFAULT_DAYS = 90
 # 출구 문언의 관찰 창(`30일 안 같은 꼴이 …`) — `deadline:` 이 없으면 시계 + 창이 기한이다(시계 + 90일보다 앞선다 · 레지스트리 README §4)
 WINDOW = re.compile(r"(\d+)일 안")
+EXIT_DAY = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})\s*까지(?!의)")   # `까지` 가 붙지 않은 날짜나 `까지의 기록` 은 기한이 아니다(결정한 날 · 관측한 날)
 ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # 세대 시계(정책 ⑤) — recheck_on 은 obsolescence 의 출구 시계다(레지스트리 README §4). 공급자 · 기준(모델 id)은 --current-model 과 같은 문자 집합
 RECHECK_VALUE = re.compile(r"^model-generation/([a-z0-9-]+)/([A-Za-z0-9._:@\[\]-]+)$")   # 모델 id 문자 = run_metrics.MODEL_CHARS 에서 `/` 만 뺀다(마디 구분자)
@@ -103,6 +105,7 @@ def deadline_of(text: str, days: int = DEFAULT_DAYS):
     ⛔ `deadline:` 값이 날짜가 아니면 (None, "deadline-invalid") — 시계로 물러나지 않는다(틀린 명시값을 조용히 덮지 않는다).
     `deadline:` 이 없고 `recheck_on:` 이 있으면(`recheck_of`) 유효할 때 (끝 날짜, "recheck-on") — 90일 시계 대신 세대 sweep 이
     출구다(넘침 경로와 같은 값 · 소비처는 `today > 기한` 비교만 한다). 유효하지 않으면 (None, "recheck-invalid") — 시계로 물러나지 않는다.
+    없으면 출구 문장의 `YYYY-MM-DD 까지` · 출처 "exit-date"(F-1454 — 문장에 날짜를 적은 22건이 90일 시계로 계산됐다).
     없으면 시계(`clock_of`) + days · 출처 = 시계 필드 이름. 둘 다 없으면 (None, None) · 시계가 날짜가 아니면 (None, "clock-invalid").
     기한이 날짜 표현 범위를 넘으면(`date: 9999-12-31` · 큰 days) 끝 날짜 — 넘지 않는 먼 날짜와 같이 지나지 않는다.
     """
@@ -116,6 +119,9 @@ def deadline_of(text: str, days: int = DEFAULT_DAYS):
         return datetime.date.max, rsrc
     if rsrc is not None:
         return None, rsrc
+    said = [d for d in map(_day, EXIT_DAY.findall(front.get("exit_condition") or "")) if d]
+    if said:
+        return min(said), "exit-date"
     when, src = clock_of(front)
     if when is None:
         return None, src
@@ -275,6 +281,14 @@ def self_test() -> int:
     case("aged", [("F-002-b.md", "id: F-002\ndate: 2026-01-01\nstatus: open\n")], 90, T, 1)
     # ②' 출구가 관찰 창(`30일 안`)을 적으면 시계 + 창이 기한 — 90일 시계로는 신선한 날짜(52일 전)가 30일 창으로는 지났다
     case("window-in-exit", [("F-002-w.md", "id: F-002\ndate: 2026-08-01\nexit_condition: 30일 안 같은 꼴이 다시 없으면 expired\nstatus: open\n")], 90, T, 1)
+    # F-1454 — 출구 문장의 `YYYY-MM-DD 까지`. 순서는 deadline · recheck_on · 문장 속 날짜 · 관찰 창 · 시계다(등록일 2026-09-01 · 기준일 2026-09-22)
+    for tag, front, want in (("read", "exit_condition: 2026-09-21 까지 다시 나오는지 본다", 1), ("today", "exit_condition: 2026-09-22까지 본다", 0),
+                             ("deadline-wins", "deadline: 2026-12-01\nexit_condition: 2026-09-21 까지 본다", 0), ("earliest", "exit_condition: 2026-12-01 까지 재고 2026-09-21 까지 본다", 1),
+                             ("recheck-wins", "class: obsolescence\nrecheck_on: model-generation/anthropic/opus-5\nexit_condition: 2026-09-21 까지", 0),
+                             ("not-on-calendar", "exit_condition: 2026-09-31 까지 · 20일 안에 다시 나오면", 1), ("before-window", "exit_condition: 2026-12-01 까지 · 20일 안에 다시 나오면", 0),
+                             ("range", "exit_condition: 2026-09-10 까지의 기록으로 정한다", 0),
+                             ("other-date", "exit_condition: 2026-09-10 사용자 결정대로 고친다", 0)):
+        case(f"f1454-exit-date-{tag}", [("F-002-x.md", f"id: F-002\ndate: 2026-09-01\n{front}\nstatus: open\n")], 90, T, want)
     # ③ ⛔ last_observed 가 date 를 이긴다 — 관측이 쌓인 엔트리는 늙지 않는다
     case("observed-resets", [("F-003-c.md",
          "id: F-003\ndate: 2026-01-01\nlast_observed: 2026-09-10\nstatus: open\n")], 90, T, 0)

@@ -735,3 +735,5 @@ F-1439	modules/peer-review-tiers.md	lacks	렌더러는 아직 `testRun` 을 리�
 F-1436	modules/mode-gate.md	has	형제 경로: `명령` → 결과
 F-1436	modules/mode-gate.md	has	형제 경로: 해당 없음 — 정할 것:
 F-1407	skills/fz-pr/SKILL.md	has	--body {초안 파일} --evidence {WORK_DIR}/review --carry {WORK_DIR}/plan/plan-final.md --carry {WORK_DIR}/review/self-review.md --carried
+F-1150	templates/check-catalog-code.md	has	실제 실행이 만든 파일을 열어 화면이나 픽셀로 본다
+F-1344	modules/cross-validation.md	has	'이미 있는가' 칸에 지금 트리에서 찾은 꼴과 결과를 적는다
