@@ -36,13 +36,9 @@ metadata:
 
 ---
 
-## 사용 도구
+## 워크플로우 요약
 
 `git push` 로 푸시하고 `gh pr create` 로 PR 을 생성합니다.
-
----
-
-## 워크플로우 요약
 
 | Step | 설명 |
 |------|------|
@@ -67,19 +63,17 @@ EOF
 ```
 
 - exit 0 일 때만 PR 을 만든다. exit 1(`MISSING` · `EXTRA`)이면 본문을 템플릿 틀로 고친다 — 섹션을 지우거나 새 계층(`### 리뷰 포인트` 등)을 신설하지 않는다
-- 허용 목록에는 **템플릿이 지시한 삭제** · 사용자가 요청한 추가만 넣는다. 결과 줄(`pr-template: … missing=0 extra=0`)을 완료 보고에 싣는다
+- 허용 목록에는 **템플릿이 지시한 삭제** · 사용자가 요청한 추가만 넣는다
 - exit 2 는 대조 불가(템플릿 · 본문을 못 읽음 · 템플릿에 섹션 0개)다 — 통과로 적지 않는다
-- 게시 직전 `--body {초안 파일} --evidence {WORK_DIR}/review` 로 한 번 더 — `STALE-BODY` 는 초안 뒤에 끝난 검증이다. 그 판정 · 처분을 본문과 대조해 초안을 고친다 · 대조했는데 고칠 것이 없으면 그 줄이 찍은 지문을 `--seen` 으로 준다(F-1027)
-- ⛔ **구현 단계 기각 위험 이송 (F-523)**: fz-code Step 산출물(`{WORK_DIR}/code/step-*.md`)이 있으면 전부 `--risks` 로 넘긴다. 각 `## 기각한 위험` 행의 ID 와 **기제 이름**을 본문에 그대로 옮긴다 — 템플릿에 확인 못 한 항목을 적는 절이 있으면 그 절, 없으면 변경 사항 절. 이웃 시나리오 이름만 적으면 리뷰어가 같은 기제를 다시 찾는다. 빠지면 exit 1 `RISK-MISSING`. 템플릿이 없는 저장소는 `--template` 없이 `--risks` 로 이송만 잰다
+- 게시 직전 `--body {초안 파일} --evidence {WORK_DIR}/review` 로 한 번 더. 계획 · 리뷰 문서가 있으면 `--body {초안 파일} --evidence {WORK_DIR}/review --carry {WORK_DIR}/plan/plan-final.md --carry {WORK_DIR}/review/self-review.md --carried {WORK_DIR}/pr/carried.md` 다(`--carry` 는 있는 문서만 · 템플릿이 없으면 `--template` 없이). `STALE-BODY` · `CARRY-MISSING` 은 그 줄이 적은 대로 고치고(F-1027 · F-1407), `CARRY-NONE` 은 PR 전 보고에 싣는다. 0 을 받은 그 파일을 올린다
+- ⛔ **구현 단계 기각 위험 이송 (F-523)**: fz-code Step 산출물(`{WORK_DIR}/code/step-*.md`)이 있으면 전부 `--risks` 로 넘긴다. 각 `## 기각한 위험` 행의 ID 와 **기제 이름**을 본문에 그대로 옮긴다 — 템플릿에 확인 못 한 항목을 적는 절이 있으면 그 절, 없으면 변경 사항 절. 이웃 시나리오 이름만 적으면 리뷰어가 같은 기제를 다시 찾는다. 빠지면 exit 1 `RISK-MISSING`
 
 ---
 
 ## 주의사항
 
-- **PR 대상과 견줘 커밋이 없으면** PR 생성 불가 → `/fz-commit` 먼저 실행
 - ⛔ 리뷰 · 검증 보고에 `[미측정: 자동화 불가]` 시나리오가 있으면 PR 을 만들기 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_unmeasured_handoff.py" {보고}` 가 exit 0 이어야 한다 — 항목마다 `수동 이관: 요청 · 결과 · 거절` 줄(F-524). 요청 상태면 PR 본문 확인 사항에 그 시나리오를 적는다
 - ⛔ **남은 사람 확인 (F-1160)**: `{WORK_DIR}/gates/plan.md` 에 미충족 MANUAL 이 있으면 PR 을 만들기 직전에 **한 번에** 묻는다 — 절차 `modules/gates.md` § 사람 확인 2
-- **PR이 이미 존재하면** 기존 PR URL 안내 후 종료
 
 ---
 
@@ -93,7 +87,7 @@ CLAUDE.md 에 fork 기반 워크플로우가 정의되어 있으면(절 제목 �
 
 ---
 
-> 테스트 케이스 · 시나리오: `references/test-spec.md` (§ SKILL.md 에서 옮긴 테스트 케이스)
+> 테스트 케이스 · 시나리오: `references/test-spec.md`
 
 ## Boundaries
 
@@ -126,6 +120,6 @@ CLAUDE.md 에 fork 기반 워크플로우가 정의되어 있으면(절 제목 �
 
 ## Completion → Next
 
-- PR 생성 성공 시: PR URL 출력 + 템플릿 섹션 대조 결과 줄(템플릿이 있을 때) → 트래커 티켓 상태 전환은 프로젝트 규칙이 요구할 때만, 사전 승인 없이(권한 프롬프트를 거쳐) 한다 — 규칙이 없으면 전환하지 않는다(`modules/governance.md` § 팀 스킬 위임)
+- PR 생성 성공 시: PR URL 출력 + 템플릿 섹션 대조 결과 줄(`pr-template: …`) → 트래커 티켓 상태 전환은 프로젝트 규칙이 요구할 때만, 사전 승인 없이(권한 프롬프트를 거쳐) 한다 — 규칙이 없으면 전환하지 않는다(`modules/governance.md` § 팀 스킬 위임)
 - PR 이미 존재 시: 기존 PR URL 안내 → 필요 시 내용 업데이트 여부 확인
 - 실패 시: 원인 분석 안내 → 수동 PR 생성 방법 제시

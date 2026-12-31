@@ -734,3 +734,4 @@ F-1439	modules/peer-review-tiers.md	has:replace	렌더러가 이 줄이나 사�
 F-1439	modules/peer-review-tiers.md	lacks	렌더러는 아직 `testRun` 을 리포트에 싣지 않는다
 F-1436	modules/mode-gate.md	has	형제 경로: `명령` → 결과
 F-1436	modules/mode-gate.md	has	형제 경로: 해당 없음 — 정할 것:
+F-1407	skills/fz-pr/SKILL.md	has	--body {초안 파일} --evidence {WORK_DIR}/review --carry {WORK_DIR}/plan/plan-final.md --carry {WORK_DIR}/review/self-review.md --carried
