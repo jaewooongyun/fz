@@ -58,7 +58,9 @@ def play(sims, steps):
 
 
 def booted():
-    return [f"{d['name']} ({d['type']}, iOS {d['os']})" for d in devices() if d["booted"]]
+    ds = [d for d in devices() if d["platform"] == "iOS"]
+    twins = [d["name"] for d in ds]
+    return [f"{d['name']} ({d['type']}, iOS {d['os']}{'' if d['booted'] else ', 켜지거나 꺼지는 중'}{', 식별자 ' + d['udid'] if twins.count(d['name']) > 1 else ''})" for d in ds if not d["off"]]
 
 
 def main(argv):

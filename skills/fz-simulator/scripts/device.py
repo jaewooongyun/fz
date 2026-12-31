@@ -1183,7 +1183,7 @@ def devices():
     for rt, ds in d.items():
         for x in ds:
             if x.get("isAvailable", True):
-                out.append({"name": x["name"], "udid": x["udid"], "booted": x.get("state") == "Booted", "os": rt.rsplit(".", 1)[-1].partition("-")[2].replace("-", "."),
+                out.append({"name": x["name"], "udid": x["udid"], "booted": x.get("state") == "Booted", "off": x.get("state") == "Shutdown", "platform": rt.rsplit(".", 1)[-1].partition("-")[0], "os": rt.rsplit(".", 1)[-1].partition("-")[2].replace("-", "."),
                             "type": x.get("deviceTypeIdentifier", "").rsplit(".", 1)[-1].replace("-", " ")})
     return out
 
