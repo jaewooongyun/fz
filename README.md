@@ -151,8 +151,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.73.1
+## What's New — v0.74.0
 
-계획을 세울 때 만드는 영향 표가 '쓰는 곳이 없음' 과 '재지 못했음' 을 나눠 적는다. 심볼 서버가 켜지 않은 언어가 있으면 어떤 파일을 고쳐 켜는지까지 알린다. 프로젝트 `CLAUDE.md` 에 조회 명령을 적어 두면 계획과 리뷰가 그 명령을 먼저 쓴다. 새 스킬 넷은 [0.73.0](docs/releases/v0.73.0.md) 에서 더했다.
+리뷰를 닫을 때, 피어 리뷰를 올릴 때, PR 본문을 쓸 때 빠진 것을 검사가 찾아 준다. GPT 재확인에 남은 지적이 있으면 답하기 전에는 리뷰가 닫히지 않는다. 계획에 'PR 본문에 적는다' 고 쓴 항목은 본문의 문장과 하나씩 짝짓는다. 피어 리뷰 글에 홈 폴더 경로가 섞여 있으면 올리지 않는다.
 
-→ [릴리즈 노트](docs/releases/v0.73.1.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.74.0.md) · [CHANGELOG](CHANGELOG.md)
