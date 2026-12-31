@@ -8,3 +8,35 @@ UICollectionViewCell
 allowsHitTesting
 # xcodebuild -help
 derivedDataPath
+# AVFoundation · CoreMedia · CoreVideo 헤더
+AVAssetReaderTrackOutput
+AVAssetWriterInput
+AVAssetWriterInputPixelBufferAdaptor
+AVVideoCodecKey
+AVVideoCodecType
+AVVideoHeightKey
+AVVideoWidthKey
+CMSampleBufferGetImageBuffer
+CMSampleBufferGetPresentationTimeStamp
+assetWriterInput
+atSourceTime
+copyNextSampleBuffer
+isReadyForMoreMediaData
+kCVPixelBufferPixelFormatTypeKey
+markAsFinished
+sourcePixelBufferAttributes
+withMediaType
+withPresentationTime
+# Vision · Core Image · AppKit · Foundation 헤더와 그 Swift 인자 이름
+VNImageRequestHandler
+VNRecognizeTextRequest
+contentsOfFile
+cvPixelBuffer
+fileURLWithPath
+forProposedRect
+# XCUIAutomation 헤더(XCUIElementTypes.h · XCUIElementType 뒤의 이름)
+SecureTextField
+# xcrun simctl list -j 의 칸 이름
+deviceTypeIdentifier
+# 맥에 든 한글 글꼴 파일 이름(/System/Library/Fonts)
+AppleSDGothicNeo
