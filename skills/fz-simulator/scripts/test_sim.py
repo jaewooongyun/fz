@@ -641,8 +641,8 @@ def _(w):
 def pure():
     """시뮬 없이 도는 함수를 그대로 부른다."""
     sys.path.insert(0, HERE)
-    import sim
-    return sim
+    import device
+    return device
 
 
 BAD = {"open 창": "인자를 받지", "clear 창": "인자를 받지", "press → 보임 홈": "누를 이름", "press 열기": "기대가 없다", "app 열기": "가운데 하나다", "app 링크 demo://a": "기대가 없다",

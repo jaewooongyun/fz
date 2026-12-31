@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-import sim as S
+import device as S
 
 PASS, WRONG, STUCK, SKIP = "합격", "기대와 다름", "끝까지 못 감", "안 돌림"
 SHOT = ["파일", "짝", "빌드", "화면", "들어가는 길", "상태", "기기"]
