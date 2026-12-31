@@ -61,6 +61,13 @@ def main():
         alone = subprocess.run([sys.executable, "-B", TOOL, a], capture_output=True, text=True, timeout=30).returncode
         bad += alone != 3
         print("OK 글-하나만" if alone == 3 else f"FAIL 글-하나만 rc={alone}")
+        with open(f"{d}/bin.txt", "wb") as f:
+            f.write(b"\x89PNG\xff\xfe")
+        for name, pair in (("글이-아닌-파일", (a, f"{d}/bin.txt")), ("없는-파일", (f"{d}/none.txt", a))):
+            r = subprocess.run([sys.executable, "-B", TOOL, *pair], capture_output=True, text=True, timeout=30)
+            good = (r.returncode, "글을 읽지 못했다" in r.stdout, r.stderr) == (3, True, "")
+            bad += not good
+            print(f"OK {name}" if good else f"FAIL {name} rc={r.returncode} {r.stderr[-200:]!r}")
         for name, (body, want, word) in CASES.items():
             r = subprocess.run([sys.executable, "-B", TOOL, a, put("b.txt", body)], capture_output=True, text=True, timeout=30)
             good = r.returncode == want and word in r.stdout
