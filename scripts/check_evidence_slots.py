@@ -402,6 +402,9 @@ def lang_cover_check(work: str) -> int:
     for x, ps in sorted(left.items()):
         print(f"  ✗ {x} 파일이 범위에 있는데 켜진 언어 목록에 없다({fz_readers.first_n(ps, 3)}) — 그 언어를 켜고 첫 줄을 다시 적거나 "
               f"첫 줄은 그대로 두고 둘째 줄 이후에 `[Serena 미덮임 {x} — <사유>]` 한 줄")
+    if left:
+        print(f"    켜는 법: 대상 트리의 `.serena/project.yml`(`project.local.yml` 이 언어를 정했으면 그 파일) 의 `language_servers` 에 {', '.join(sorted(left))} 를 더하고(옛 칸 `language` · `languages` 뿐이면 그 언어도 함께 옮긴다), 심볼 서버를 다시 연결하고(`/mcp`), "
+              "활성화를 다시 부르고(그 도구가 없으면 서버가 이미 켠 것이다), 켜진 언어로 첫 줄을 다시 적는다 — 다시 연결하지 않으면 이미 켠 트리의 언어는 그대로다")
     bad_index = False
     packs = [p for p in lang_packs.packs() if p.language in state["langs"] and lang_packs.hook("index_outside", [p])]   # 색인이 언어의 일부 파일만 덮는 팩만 이 판정을 준다
     if packs:
@@ -1390,6 +1393,22 @@ def self_test() -> int:
         want = {"unmarked": (VIOLATION, False), "marked": (OK, False), "wrong-n": (VIOLATION, False), "root-unread": (OK, False), "stale-mark": (VIOLATION, True),
                 "none-outside": (OK, False), "lang-off": (OK, False)}
         case("index-outside", got == want, {k: v for k, v in got.items() if v != want[k]})
+        # 거부할 때만 켜는 법 한 줄 — 남은 언어를 모아 적고, 덮였거나 표지로 푼 언어 · 색인 밖 문제에는 적지 않는다
+
+        def howto(d, packs=()):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), mock.patch.object(lang_packs, "packs", lambda root=None: packs):
+                rc = lang_cover_check(d)
+            said = [ln for ln in buf.getvalue().splitlines() if "켜는 법" in ln]
+            full = all(k in ln for ln in said for k in (".serena/project.yml", "project.local.yml", "`language_servers`", "다시 연결", "첫 줄을 다시"))
+            return rc, len(said), full and [x for x in ("python", "typescript") if any(x in ln for ln in said)]
+        out_d = lc("howto-out", tools=f"Serena: active {tree} @abc1234 (languages: python){tail}\n", read="a.py\nout/b.py\n")
+        got = {"one": howto(lc("howto-one", read="scripts/a.py\n")), "two": howto(lc("howto-two", read=two)),
+               "one-tagged": howto(lc("howto-part", tools=bash1 + mark, read=two)), "tagged": howto(lc("howto-tag", tools=bash1 + mark, read="scripts/a.py\n")),
+               "covered": howto(lc("howto-cov", read="x.sh\n")), "outside-only": howto(out_d, (sample,))}
+        want = {"one": (VIOLATION, 1, ["python"]), "two": (VIOLATION, 1, ["python", "typescript"]), "one-tagged": (VIOLATION, 1, ["typescript"]),
+                "tagged": (OK, 0, []), "covered": (OK, 0, []), "outside-only": (VIOLATION, 0, [])}
+        case("lang-cover-howto", got == want, {k: v for k, v in got.items() if v != want[k]})
         got = {"read-code-write-docs": lang_cover_check(lc("rcode", read="scripts/a.py\ndocs/x.md\n", write="docs/x.md\n")),
                "write-code-read-docs": lang_cover_check(lc("wcode", read="docs/x.md\n", write="scripts/a.py\n"))}
         case("lang-cover-read-only-code", got == {"read-code-write-docs": VIOLATION, "write-code-read-docs": VIOLATION}, got)

@@ -40,5 +40,12 @@ GitHub 는 MCP 서버 없이 `gh` CLI 로 다룬다. 조회 명령만 사전 승
   uvx --from git+https://github.com/oraios/serena@v2.1.0 serena --help
   ```
 - 번들 Serena 는 `--agent-interface tools` 로 띄운다(`.mcp.json`). 기본값이 REPL 이라 이 인자가 없으면 워커가 부르는 도구 이름이 보이지 않는다
+- Serena 가 읽는 언어는 대상 저장소의 `.serena/project.yml` 이 정한다. 그 파일이 없으면 Serena 가 파일이 가장 많은 언어 하나만 넣어 만든다. 언어가 둘 이상인 저장소면 처음 켜기 전에 아래 두 칸을 적어 둔다. `.serena/project.local.yml` 이 언어를 정했으면 그 값이 이긴다(옛 칸 이름 `language` · `languages` 도 같다). 그 파일에 옛 칸만 있으면 `language_servers` 로 옮기면서 있던 언어도 함께 적는다. 이미 켰으면 `language_servers` 를 고친 뒤 `/mcp` 에서 `plugin:fz:serena` 를 다시 연결한다
+  ```yaml
+  project_name: my-app
+  language_servers:
+  - python
+  - bash
+  ```
 - GPT CLI 는 설치만 하면 감지된다. CLI 홈에 인증 파일(`auth.json`)이 없으면 GPT 단계를 건너뛰고 `[GPT 미사용 — 격리 인증 파일 없음]` 을 남긴다(API 키 env · 자격 증명 저장소 로그인만으로는 돌리지 않는다)
 - 선택 도구를 쓰는 스킬은 첫 단계에 Serena 상태 뒤에 꼬리 ` · context7 목록✓|목록✗ · sc 목록✓|목록✗ · seq 목록✓|목록✗ · 스택 스킬 <이름, …>|없음` 로 도구 상태를 알린다(형식 `modules/tool-status.md`). 이 표시는 도구 목록에 이름이 있는지만 보므로 연결 여부는 `/mcp` 에서 `plugin:fz:serena` 가 connected 인지로 확인한다

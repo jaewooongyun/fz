@@ -161,7 +161,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call
 - [ ] ⛔ Gate 0 (Work Dir Pre-flight) 통과했는가?
 - [ ] 영향 범위 분석 완료?
 - [ ] ⛔ 범위의 코드 언어를 심볼 도구가 덮는가? — 최종 readScope · writeScope 를 `{WORK_DIR}/plan/read-scope.txt` · `{WORK_DIR}/plan/write-scope.txt`(한 줄 1경로)로 다시 쓴 뒤 잰다(WORK_DIR 없는 세션은 건너뜀을 보고)
-      Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` → exit 0 (1 = 그 언어를 켜고 상태 기록 첫 줄을 다시 적거나, 둘째 줄 이후에 `[Serena 미덮임 <언어, …> — <사유>]` 를 적는다 · 3 = 미판정, 통과 아님)
+      Evidence: `python3 "${FZ_PLUGIN_ROOT}/scripts/check_evidence_slots.py" --lang-cover {WORK_DIR}` → exit 0 (1 = 출력의 `켜는 법` 줄대로 `language_servers` 에 더해 켜고 상태 기록 첫 줄을 다시 적거나, 둘째 줄 이후에 `[Serena 미덮임 <언어, …> — <사유>]` 를 적는다 · 3 = 미판정, 통과 아님)
 - [ ] ⛔ Exhaustive Impact Scan a~g 수행 완료?
   - [ ] 텍스트 전수 검색(Grep)으로 심볼 기반 결과와 대조했는가?
         Evidence: `{WORK_DIR}/evidence/impact-scan.md` 표에 심볼마다 한 행 — `| 심볼 | 글자 검색 | 심볼 도구 | 글자 검색에만 | 심볼 도구에만 |`(Grep 건수 · 참조 조회 ∪ 구현 조회 건수 · 한쪽에서만 찾은 자리 수 · 심볼 도구로 못 쟀으면 뒤 세 칸은 `-`). 꼴은 마감 검사가 잰다
