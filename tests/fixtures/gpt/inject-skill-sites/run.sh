@@ -169,7 +169,11 @@ def replay(body):
         ' printf \'# fz-%s — 고정 본문(fixture)\\nSTUB-BODY-%s\\n\' "$1" "$1" > "$d/SKILL.md"; printf \'%s\' "$d/SKILL.md"; }',
         *pre, body, ""])
     (w / "block.sh").write_text(script, encoding="utf-8")
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(w / "home"), "FZ_PLUGIN_ROOT": str(w / "plugin"), "CODEX_HOME": str(w),
+    # 지금 도는 파이썬을 부르는 python3 을 앞에 둔다 — PATH 의 python3 이 $HOME 아래를 부르는 셸 파일이면 임시 HOME 에서 뜨지 않는다
+    (w / "bin").mkdir()
+    (w / "bin" / "python3").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8")
+    (w / "bin" / "python3").chmod(0o755)
+    env = {"PATH": str(w / "bin") + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(w / "home"), "FZ_PLUGIN_ROOT": str(w / "plugin"), "CODEX_HOME": str(w),
            "FZ_STUB_SKILLS": str(w / "skills"), "FZ_SITE_CAPTURE": str(w / "cap.jsonl"), "LC_ALL": "C.UTF-8"}
     try:
         r = subprocess.run(["bash", "--noprofile", "--norc", str(w / "block.sh")], cwd=str(w / "cwd"), env=env,

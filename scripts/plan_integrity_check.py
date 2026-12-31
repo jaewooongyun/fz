@@ -973,7 +973,8 @@ def self_test(fixture_dir: str) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="plan 반환의 참조 무결성 검사")
     ap.add_argument("target", nargs="?", help="workflow-result.json 경로")
-    ap.add_argument("--self-test", metavar="FIXTURE_DIR", help="fixture 디렉토리로 양성·음성 self-test")
+    ap.add_argument("--self-test", metavar="FIXTURE_DIR", nargs="?", help="fixture 디렉토리로 양성·음성 self-test(생략하면 tests/fixtures/plan-integrity)",
+                    const=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "plan-integrity"))
     ap.add_argument("--plan-doc", metavar="MD", help="plan 마크다운(plan-v{N} · plan-final) 검사 — 인용 · finding 근거 · 단일 최신 상태")
     ap.add_argument("--root", help="--plan-doc 의 `경로:줄` 인용을 대조할 저장소 루트")
     ap.add_argument("--findings-dir", help="--plan-doc 의 finding 포인터를 대조할 레지스트리 entries/")
