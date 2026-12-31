@@ -732,3 +732,5 @@ F-1448	modules/peer-review-curate.md	has:replace	접두 `claude:` · `gpt:` 를 
 F-1448	modules/peer-review-curate.md	lacks	접두 `claude:` 를 뗀 Lead 발견 id 도 받되
 F-1439	modules/peer-review-tiers.md	has:replace	렌더러가 이 줄이나 사유를 리포트의 판정 아래에 그린다
 F-1439	modules/peer-review-tiers.md	lacks	렌더러는 아직 `testRun` 을 리포트에 싣지 않는다
+F-1436	modules/mode-gate.md	has	형제 경로: `명령` → 결과
+F-1436	modules/mode-gate.md	has	형제 경로: 해당 없음 — 정할 것:

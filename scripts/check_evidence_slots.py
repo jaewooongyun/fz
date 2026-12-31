@@ -73,7 +73,8 @@ profile(`--profile`): peer-review(기본 — ①~⑤) · plan · discover · fix
   리뷰다(통과 아님 · 완료 보고에 건너뜀을 적는다). 실행 기록을 남기지 않는다.
   ③ diff 와 무관하게 `## Lead 처분` 절이 있어야 한다 — `| id | 심각도 | 처분 | 재현 |` 표, 지적이 없으면 본문 `없음` 한 줄. 처분은
   `고침` · `닫음` · `물음` 중 하나로 시작한다(정본 modules/mode-gate.md § 지적 닫기). `닫음` 은 틀렸다는 근거(`파일:줄` 또는 재현)를 대고, 범위 ·
-  공개 표면 · 변경 크기는 닫는 근거가 아니다(넘긴 티켓이 적혀 있으면 된다). `물음` 은 피한 변경의 크기를 적는다. 심각도가 정확성(`정확성` ·
+  공개 표면 · 변경 크기는 닫는 근거가 아니다(넘긴 티켓이 적혀 있으면 된다). `물음` 은 피한 변경의 크기를 적는다. `물음` 과 도달('드물다' ·
+  '부르는 곳이 없다')을 든 `닫음` 은 재현 칸에 ``형제 경로: `명령` → 결과`` 도 적는다(F-1436 — 비용 어림이 떠올린 해법 하나만 셌다). 심각도가 정확성(`정확성` ·
   `거짓 통과` · `데이터`)인 `닫음` 은 같은 행 재현 칸에 백틱 명령과 결과(`rc N` · `exit N` · `출력: …`) 또는 `재현 불가: <사유>` 가 있어야 한다(F-1050).
   ④ `눈: N — <사유>` 줄과 본 눈마다 `- 코드 눈: …` · `- 구조 눈: …` 줄이 있어야 한다 — N 은 같은 diff 를 `mode_gate.py eyes` 로 다시 잰 값이다.
 
@@ -163,6 +164,8 @@ CORRECTNESS, CLOSED = re.compile(r"정확성|거짓 통과|데이터"), re.compi
 REPRO_CMD, REPRO_RESULT = re.compile(r"`[^`]+`"), re.compile(r"\b(?:rc|exit)\s*[=:]?\s*-?\d+\b|출력\s*[:：]\s*\S")
 UNREPRO = re.compile(r"재현 불가")
 DISPOSITION, CODE_REF, ASK_SIZE = re.compile(r"^(?:고침|닫음|물음)(?!\w)"), re.compile(r"[\w./+-]+\.\w+:\d+"), re.compile(r"\d+\s*(?:줄|파일|곳|개)|파일\s*\d+")
+REACH = re.compile(r"도달(?!하면)|드물(?!지 않)|한두 프레임(?!을)|(?:(?:부르는|호출하는)\s?(?:곳|쪽|자리|코드)[이가은는]?|호출(?:부|처|자)?[이가은는]?|제품에[는서]?)\s?없(?!다는 지적)")   # 도달을 근거로 든 말
+SIBLING, SIBLING_NONE = re.compile(r"형제 경로\s*:\s*`[^`]+`\s*→\s*[^\s|]"), re.compile(r"형제 경로\s*:\s*해당 없음\s*[—–-]\s*정할 것\s*:\s*[^\s|]")
 EYES_LINE = re.compile(r"^\s*(?:[-*]\s*)?눈\s*[:：]\s*(\d)\b", re.M)
 # 눈마다 한 줄의 문법 — `GPT` · `새 Claude`(뒤에 ` — 사유`) · `[검증 불능 — 사유]`. stage_close.py 도 eye_rows() 로 읽는다
 EYE_ROW = re.compile(r"^[ \t]*[-*][ \t]*(코드 눈|구조 눈|계획 눈)[ \t]*[:：][ \t]*(?:(GPT|새 Claude)(?=[ \t]*(?:$|[—–(·\[-]))|\[검증 불능[ \t]*[—–-][ \t]*[^\]\s][^\]\n]*\])", re.M)
@@ -689,6 +692,11 @@ def lead_table_problems(art: str) -> list:
                        "`재현 불가: <사유>` 뒤에 시도한 명령과 그 결과를 적는다(F-1050 · F-1113)")
         elif CLOSED.match(r[2]) and not (CODE_REF.search(why) or repro):
             bad.append(f"Lead 처분 {r[0]}: `닫음` 에 지적이 틀렸다는 근거(`파일:줄` 또는 재현 명령과 결과)가 없다")
+        ask, said = r[2].startswith("물음"), f"{r[2]} {r[3].split('형제 경로')[0]}"   # `해당 없음` 의 사유에 든 말은 넘긴 까닭이 아니다
+        free = ask and not any(p.search(said) for p in (fz_readers.COST_EXCUSE, REACH))   # 티켓이 적혀 있어도 비용을 든 물음이다
+        if (ask or CLOSED.match(r[2]) and REACH.search(why)) and not (SIBLING.search(r[3]) or free and SIBLING_NONE.search(r[3])):
+            bad.append(f"Lead 처분 {r[0]}: 비용이나 도달로 넘기는 행이다 — 같은 입력을 이미 다루는 옆 경로를 찾아 재현 칸에 ``형제 경로: `명령` → 결과`` 를 적는다"
+                       + (" · 비용이나 도달과 상관없는 물음이면 `형제 경로: 해당 없음 — 정할 것: <사용자가 고를 것>`" if free else "") + "(F-1436)")
     return bad
 
 
@@ -1754,9 +1762,23 @@ def self_test() -> int:
         got.update({w: lt(("L1", "구조", f"닫음 — 변경이 {w}", "a.py:3")) for w in ("커질 수 있다", "커집니다", "커졌다", "큽니다", "크지만 맞다")})
         case("closing-cost-excuse-violation", set(got.values()) == {VIOLATION}, got)
         got = {"ref": lt(("L1", "구조", "닫음 — 이미 그 줄이 막는다", "a.py:3")), "ticket": lt(("L1", "구조", "닫음 — 범위 밖, TICKET-0123 으로 넘김", "a.py:3")),
-               "ask": lt(("L1", "구조", "물음 — 공개 표면을 바꿔야 한다", "호출자 4파일 · 60줄")), "api-fact": lt(("L1", "구조", "닫음 — 공개 API 는 그대로다", "a.py:3")),
+               "ask": lt(("L1", "구조", "물음 — 공개 표면을 바꿔야 한다", "호출자 4파일 · 60줄 · 형제 경로: `rg open src/` → 0곳")), "api-fact": lt(("L1", "구조", "닫음 — 공개 API 는 그대로다", "a.py:3")),
                "commit": lt(("L1", "구조", "닫음 — 앞 수정 커밋에서 이미 막았다", "a.py:3")), "size-word": lt(("L1", "구조", "닫음 — 변경 크기는 그대로다", "a.py:3")), "fixed": lt(("L1", "구조", "고침", "-"))}
         case("closing-allowed", set(got.values()) == {OK}, got)
+        # F-1436 — 비용이나 도달로 넘기는 행은 옆 경로를 찾은 명령과 결과를 같은 행에 적는다
+        sib = "형제 경로: `rg stopScroll src/` → 1곳(src/bar.py:62)"
+        got = {"no-command": lt(("L1", "구조", "물음", "7파일 · 형제 경로: 찾아봤다 → 없음")), "no-result": lt(("L1", "구조", "물음", "7파일 · 형제 경로: `rg stopScroll src/` → ")),
+               "neighbor-row": lt(("L1", "구조", "물음", "7파일"), ("L2", "구조", "고침", sib)), "wrong-cell": lt(("L1", "구조", f"물음 — {sib}", "7파일")), "none-no-reason": lt(("L1", "구조", "물음", "3줄 · 형제 경로: 해당 없음")),
+               "reach": lt(("L1", "구조", "닫음 — 드물다", "a.py:3")), "reach-in-repro": lt(("L1", "구조", "닫음", "a.py:3 에 도달하지 않는다")), "no-caller": lt(("L1", "구조", "닫음 — 부르는 곳이 없다", "a.py:3")),
+               "reach-none": lt(("L1", "구조", "닫음 — 드물다", "a.py:3 · 형제 경로: 해당 없음 — 드물다")), "ask-cost-none": lt(("L1", "구조", "물음 — 변경이 커져서 이번에 하지 않는다", "12파일 · 형제 경로: 해당 없음 — 정할 것: 이름")),
+               "ask-ticket-none": lt(("L1", "구조", "물음 — 변경이 커져서 TICKET-0123 에서 한다", "12파일 · 형제 경로: 해당 없음 — 정할 것: 이름")), "ask-reach-none": lt(("L1", "구조", "물음", "3파일 · 드물다 · 형제 경로: 해당 없음 — 정할 것: 이름")),
+               **{s: lt(("L1", "구조", f"물음 — {s} 미룬다", f"12파일 · 형제 경로: 해당 없음 — {why}")) for s, why in (("12개 파일이라", "찾지 않았다"), ("수정 범위가 너무 커서", "찾지 않았다"), ("비용이 많이 들어서", "사용자가 정할 것이다"), ("바꿀 파일이 많으니까", "정할 것:"))}}   # 사용자가 고를 것을 칸으로 적지 않았다
+        ok = {"ask": lt(("L1", "구조", "물음", f"7파일 · {sib}")), "ask-none": lt(("L1", "구조", "물음", "3줄 · 형제 경로: 해당 없음 — 정할 것: 이름")),
+              "ask-none-size": lt(("L1", "구조", "물음 — 이름을 바꾸면 파일 12개를 고쳐야 한다. 어느 이름으로 할까", "형제 경로: 해당 없음 — 정할 것: 이름")),   # 크기는 적기만 했다
+              "ask-none-word": lt(("L1", "구조", "물음", "3줄 · 형제 경로: 해당 없음 — 정할 것: 도달하지 않는 분기의 이름")),
+              "reach": lt(("L1", "구조", "닫음 — 드물다", f"a.py:3 · {sib}")), "plain": lt(("L1", "구조", "닫음 — 이미 그 줄이 막는다", "a.py:3")), "fixed": lt(("L1", "구조", "고침 — 드물지만 막았다", "-"))}
+        ok.update({s: lt(("L1", "구조", f"닫음 — {s}", "a.py:3")) for s in ("상한에 도달하면 멈추는 줄이 이미 있다", "드물지 않은 입력이라 이미 막는다", "한두 프레임을 건너뛰는 처리가 이미 있다", "부르는 곳이 없다는 지적은 틀렸다")})   # 같은 낱말 · 다른 뜻
+        case("f1436-sibling-path", (set(got.values()), set(ok.values())) == ({VIOLATION}, {OK}), (got, ok))
         # F-1297 — 요구 표의 확인 칸: 갈래가 여럿인 요구를 시험 이름 하나로 덮지 않는다(원래 행 꼴 · 고친 행 꼴)
         rq = lambda req, chk: ra(non_ui, "없음", f"## 요구 부합(Phase 4.5)\n| 요구 | 구현 | 확인 |\n|---|---|---|\n| {req} | x | {chk} |\n")   # noqa: E731
         got = {"count-is-not-a-branch": rq("배선 · RTL", "`bandFollowsEdge` · 11/11 = 통과"), "device-axis": rq("iPhone · iPad 배선", "`bandFollowsEdge`"), "object-list": rq("아이콘 · 이름표 크기", "`bandFollowsEdge`")}
