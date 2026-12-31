@@ -107,7 +107,7 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 | **검증** | `/fz-gpt` | GPT CLI 교차 검증 |
 | | `/fz-peer-review` | 동료 PR 리뷰 (9개 관점) |
 | **화면** | `/fz-simulator` | 시뮬레이터 조작, 사진과 녹화, 테스트 목록 돌리기 |
-| | `/fz-screen-compare` | 시안과 전후 화면 비교 그림, 다른 곳 설명 |
+| | `/fz-screen-compare` | 시안과 전후 화면 비교 그림, 다른 곳 설명, 수치가 따라다니는 움직임 GIF |
 | **글** | `/fz-slack` | 공유 글과 질문 글, 스레드 정리와 답 초안 (올리기는 요청할 때만) |
 | | `/fz-weekly` | 주간 회의 글 (직접 부르거나 `/fz` 로) |
 | **문서/시스템** | `/fz-memory` | 메모리 관리 |

@@ -19,6 +19,7 @@
 /fz "독립 플랜 만들어줘"                       # → plan-parallel (fz-gpt independent-plan)
 /fz "메인 화면 찍어줘"                         # → fz-simulator
 /fz "상세 화면 띄워서 시안이랑 비교해줘"        # → screen-compare (찍기 → 견주기)
+/fz "시트 애니메이션 전후 GIF 로 만들어줘"        # → screen-compare (녹화 → 수치가 든 GIF)
 /fz "아이콘 위치 바꾸고 전후 사진 만들어줘"     # → screen-fix (고치기 전에 먼저 찍는다)
 /fz "시안과 어긋난 곳 고쳐줘"                  # → compare-fix (견주기 → 고치기 → 다시 견주기)
 /fz "이 스레드대로 작업하게 정리해줘"          # → thread-to-work (fz-slack 옮기기 → fz-plan)
