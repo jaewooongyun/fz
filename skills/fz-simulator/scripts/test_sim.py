@@ -84,7 +84,7 @@ if tool == "axe":
         save(u, w)
     sys.exit(0)
 if a[:3] == ["simctl", "list", "devices"]:
-    ds = [{"name": load(f[:-5]).get("called", f[:-5]), "udid": f[:-5], "state": "Booted", "isAvailable": True, "deviceTypeIdentifier": "x." + load(f[:-5]).get("kind", "iPhone-17")} for f in sorted(os.listdir(D)) if f.endswith(".json")]
+    ds = [{"name": load(f[:-5]).get("called", f[:-5]), "udid": f[:-5], "state": "Shutdown" if load(f[:-5]).get("off") else "Booted", "isAvailable": True, "deviceTypeIdentifier": "x." + load(f[:-5]).get("kind", "iPhone-17")} for f in sorted(os.listdir(D)) if f.endswith(".json")]
     print(json.dumps({"devices": {"com.example.SimRuntime.iOS-27-2": ds}})); sys.exit(0)
 if a[0] == "devicectl":
     u = a[a.index("-d") + 1]; log(u); w = load(u)
@@ -636,6 +636,18 @@ def _(w):
     eq(w.touches(), [], "누른 자리")
     os.utime(mark, (time.time() - 1860,) * 2)
     eq(w.go("press 열기 → 보임 다음 화면"), 0, "30분 넘게 안 쓴 시뮬")
+
+
+@case(COMMANDS, "켜진-시뮬-목록")
+def _(w):
+    w.sim("작업용 폰", kind="iPhone-17-Pro").sim("큰 화면", kind="iPad-Pro").sim("꺼진 폰", off=True)
+    eq((w.go("sims", on=()), w.out), (0, "작업용 폰 (iPhone 17 Pro, iOS 27.2)\n큰 화면 (iPad Pro, iOS 27.2)\n"), "켜진 것만 기기와 OS 를 붙여 적는다")
+    eq((w.calls(name="작업용 폰"), w.calls(name="큰 화면")), ([], []), "목록만 보고 시뮬에는 아무것도 하지 않는다")
+    eq((w.go("--project", w.project(conf={"시뮬": "꺼진 폰"}), "sims", on=()), "큰 화면" in w.out), (0, True), "프로젝트 파일에 시뮬이 적혀 있어도 켜진 것을 모두 적는다")
+    eq((w.go("check 보임 홈", on=()), "작업용 폰 (iPhone 17 Pro" in w.out), (3, True), "시뮬을 안 고르면 켜진 것을 알린다")
+    for n in ("작업용 폰", "큰 화면"):
+        w.sim(n, off=True)
+    eq((w.go("sims", on=()), w.out), (0, "켜져 있는 시뮬이 없다\n"), "켜진 것이 없음")
 
 
 @case(COMMANDS, "회전-확인")

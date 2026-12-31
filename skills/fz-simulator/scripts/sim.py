@@ -4,6 +4,7 @@
 
   sim.py [--on 시뮬]… [--project 파일] [--out 폴더] [--approved 항목]… [--build 이름=앱]… [--wait 초] '<명령>' ['<명령>' …]
   sim.py [같은 옵션] do <목록 파일>
+  sim.py sims                       켜져 있는 시뮬의 이름, 기기, OS. 시뮬에는 아무것도 하지 않는다
 
 명령 한 줄:  <명령> <인자> (<옵션>, …) → <기대>; <기대>
   ready [앱 파일] (기기 <종류>, OS <판>)   켜고, 앱 파일(.app)을 주면 깔고 연다. 시뮬이 없고 기기와 OS 를 주면 새로 만든다
@@ -56,6 +57,10 @@ def play(sims, steps):
     return worst(code.values())
 
 
+def booted():
+    return [f"{d['name']} ({d['type']}, iOS {d['os']})" for d in devices() if d["booted"]]
+
+
 def main(argv):
     p = argparse.ArgumentParser(add_help=False)
     p.add_argument("--on", action="append", default=[])
@@ -74,9 +79,12 @@ def main(argv):
         print(__doc__)
         return 0 if a.help else 3
     data = pf.load(a.project or os.environ.get("FZ_PROJECT_FILE"))
+    if a.steps == ["sims"]:
+        print("\n".join(booted()) or "켜져 있는 시뮬이 없다")
+        return 0
     names = a.on or pf.words(pf.pairs(data, "시뮬레이터").get("시뮬"))[:1]
     if not 1 <= len(names) <= 2:
-        raise Usage("--on 으로 시뮬을 하나나 둘 고른다. 켜져 있는 것: " + (", ".join(d["name"] for d in devices() if d["booted"]) or "없음"))
+        raise Usage("--on 으로 시뮬을 하나나 둘 고른다. 켜져 있는 것: " + (", ".join(booted()) or "없음"))
     a.tag = lambda s: "" if len(names) == 1 else f"-{names.index(s.name) + 1}"
     if a.steps[0] == "do":
         if len(a.steps) != 2:
