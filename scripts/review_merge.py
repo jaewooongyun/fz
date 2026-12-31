@@ -64,6 +64,8 @@ Lead 가 입력 observations 로 이미 내린 기각을 옮긴 것이다(아래
                싣고 disposition exclude · disposition_reason(= reason) · observation true 를 단다 — 등급 · 그룹 · 귀속 · verdict 대상 밖이고
                보고서는 report.exclude 에만 싣는다. Curate 커버리지(candidates ⊆ issues ∪ excluded ∪ covers)가 이 후보를 제외 표(E1~E8)로
                끌어올린다. 다섯 칸 중 하나라도 비면 거부 · 배열이 아니면 exit 2 · 관찰이 없으면 출력은 예전 그대로(새 키 없음).
+               GPT 후보가 같은 파일의 겹치는 줄을 짚었으면 그 쌍을 summary.observationOverlap 과 stderr 에 알린다(막지 않는다 · F-1447 —
+               gpt_only 는 'Lead 가 못 봤다' 로 읽히는데 실제로는 보고 기각한 자리였고, 다시 볼 것은 그 기각 사유였다)
                reason 에 미측정 표지('재지 못' · '측정 안 함' · 'unmeasured')가 있으면 거부 — 잰 결과 없는 기각은 관찰이 아니라
                재지 않은 전제다. 최상위 unverifiedPremises 로 옮긴다(F-1003)
                reason 이 아래 꼴을 주장하면 scope{} 에 잰 범위를 적는다 — 빠지면 거부(SCOPE_CLAIMS · 주장 꼴이 아니면 묻지 않는다)
@@ -565,6 +567,10 @@ def spans(line_range) -> list:
     return out
 
 
+def overlap(a: list, b: list) -> bool:
+    return any(x[0] <= y[1] and y[0] <= x[1] for x in a for y in b)
+
+
 def gpt_path(p):
     """GPT 독립 첫 패스는 격리 dir 의 `head/` 스냅샷을 본다 — 접두를 벗겨 레포 상대 경로로 맞춘다."""
     if not p:
@@ -864,7 +870,7 @@ def group(cands: list) -> list:
             a, b = cands[i], cands[j]
             if not a.get("file") or a.get("file") != b.get("file") or axis_key(a) != axis_key(b) or not sp[i] or not sp[j]:
                 continue
-            if any(x[0] <= y[1] and y[0] <= x[1] for x in sp[i] for y in sp[j]):
+            if overlap(sp[i], sp[j]):
                 parent[find(i)] = find(j)
     buckets: dict = {}
     for i in range(len(cands)):
@@ -974,6 +980,8 @@ def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=
     out = graded + notes                             # AC-4 — 관찰도 후보로 남는다(Curate 커버리지가 처분을 요구한다)
     if notes:
         report["exclude"] = [o["id"] for o in notes]
+    met = [[o["id"], c["id"]] for o in notes for c in graded if c["source"] == "gpt" and o.get("file") == c.get("file")
+           and overlap(spans(o["line_range"]), spans(c.get("line_range")))]
     held = collections.Counter(c["holdReason"] for c in graded if c["evidenceVerified"] is False)
     result = {
         "schemaVersion": 1,
@@ -992,7 +1000,7 @@ def merge(claude: list, gpt: list, verdicts: list, texts, gpt_unavailable, axes=
                     "evidenceUnverified": sum(1 for c in graded if c["evidenceVerified"] is False),
                     "holdReasons": {k: held.get(k, 0) for k in HOLD_REASONS},   # 합 = evidenceUnverified(근거 hold 만 — 머리말 'hold 사유')
                     "pathWarnings": path_warn,
-                    **({"observations": len(notes)} if notes else {})},
+                    **({"observations": len(notes)} if notes else {}), **({"observationOverlap": met} if met else {})},
     }
     if axes is not None:
         result["axisCoverage"] = axes
@@ -1060,6 +1068,9 @@ def run_merge(a) -> int:
     for c in result["candidates"]:
         if c.get("observation") and c.get("pathNote"):
             print(f"OBSERVATION WARN — {c['id']} `{c.get('file')}`: {c['pathNote']}", file=sys.stderr)
+    at = {c["id"]: c for c in result["candidates"]}
+    for o, g in s.get("observationOverlap") or []:
+        print(f"OBSERVATION OVERLAP — {g} `{at[g]['file']}:{at[g]['line_range']}` 이 Lead 가 기각한 {o}({at[o]['line_range']}) 와 겹친다 · 그 기각 사유부터 다시 본다", file=sys.stderr)
     if pin:
         print(pin, file=sys.stderr)
     return OK
@@ -1526,6 +1537,25 @@ def self_test() -> int:
         case("f643-observation-unresolved-path-noted — diff 에서 못 푼 관찰 경로는 거부하지 않고 pathNote 를 남기고 stderr 에 경고한다(푼 경로엔 없다)",
              notes.get("claude:O1") is None and "path_not_in_diff" in (notes.get("claude:O3") or "") and p.returncode == OK
              and "OBSERVATION WARN — claude:O3" in p.stderr, (notes, p.returncode, p.stderr[-200:]))
+
+    def t_observation_overlap():
+        me = pathlib.Path(__file__).resolve()
+        ob = lambda i, f, lr: dict(obs_in[0], id=i, file=f, line_range=lr)   # noqa: E731
+        with tempfile.TemporaryDirectory(prefix="fz-review-merge-overlap-") as tmp:
+            t = pathlib.Path(tmp)
+            (t / "d.patch").write_text(DIFF, encoding="utf-8")
+            (t / "g.json").write_text(json.dumps({"findings": [issue("G1", lr="10-12"), issue("G2", file="lib/a.swift", lr="10-12"), issue("G3", file="a.swift", lr="10-12")]}), encoding="utf-8")
+
+            def cli(obs):
+                (t / "c.json").write_text(json.dumps({"issues": [issue("A1")], **({"observations": obs} if obs is not None else {})}), encoding="utf-8")
+                p = subprocess.run([sys.executable, str(me), "--claude", str(t / "c.json"), "--gpt", str(t / "g.json"), "--diff", str(t / "d.patch")], capture_output=True, text=True)
+                said = [ln.split(" — ")[1].split(" `")[0] + " " + ln.split("기각한 ")[1].split("(")[0] for ln in p.stderr.splitlines() if ln.startswith("OBSERVATION OVERLAP")]
+                return p.returncode, (json.loads(p.stdout)["summary"].get("observationOverlap", "없음") if p.returncode == OK else p.stderr[-300:]), said
+            got = [cli([ob("O1", "src/a.swift", "12-14")]), cli([ob("O1", "src/a.swift", "13-14"), ob("O2", "src/a.swift", "2, 11")]), cli([ob("O1", "src/a.swift", "13-20")]),
+                   cli([ob("O1", "nowhere/a.swift", "10-12")]), cli(None)]
+        case("f1447-observation-overlap — Lead 가 기각한 자리를 GPT 가 다시 짚으면 요약과 stderr 에 쌍을 낸다(막지 않는다) · 떨어진 줄 · 이름만 같은 다른 폴더 · 관찰 없음은 내지 않는다",
+             got == [(OK, [["claude:O1", "gpt:G1"], ["claude:O1", "gpt:G3"]], ["gpt:G1 claude:O1", "gpt:G3 claude:O1"]),
+                     (OK, [["claude:O2", "gpt:G1"], ["claude:O2", "gpt:G3"]], ["gpt:G1 claude:O2", "gpt:G3 claude:O2"]), (OK, "없음", []), (OK, "없음", []), (OK, "없음", [])], got)
 
     def t_observation_curate():
         # 커버리지(scripts/check_comment_worthy.py — 고치지 않았다)가 병합본의 관찰 후보를 제외 표로 끌어올린다
@@ -2061,7 +2091,7 @@ def self_test() -> int:
              err == {"lead": (OK, 1, True), "lead-axes": (OK, 0, False), "workflow": (OK, 0, False)}, err)
 
     for t in (t_group, t_evidence, t_paths, t_verdicts, t_attribution, t_grades, t_limits, t_inputs, t_fixture, t_cli, t_axes,
-              t_observations, t_observation_curate, t_prethread, t_f765_paths, t_f778_base_side, t_f780_nested_diff_paths, t_f780_marked, t_f780_rule_cite_in_tree, t_f765_quotes, t_f765_tree, t_f765_tree_io, t_f775_adversarial, t_f775_producer_form, t_f763, t_f768,
+              t_observations, t_observation_overlap, t_observation_curate, t_prethread, t_f765_paths, t_f778_base_side, t_f780_nested_diff_paths, t_f780_marked, t_f780_rule_cite_in_tree, t_f765_quotes, t_f765_tree, t_f765_tree_io, t_f775_adversarial, t_f775_producer_form, t_f763, t_f768,
               t_f794, t_f899_f908):
         try:
             t()
