@@ -151,8 +151,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.73.0
+## What's New — v0.73.1
 
-스킬 넷을 더했다. `fz-simulator` 로 앱 화면을 찍고 `fz-screen-compare` 로 시안이나 고치기 전과 견준다. `fz-slack` 은 공유 글과 답의 초안을, `fz-weekly` 는 주간 회의 글을 쓴다. `/fz "아이콘 위치 바꾸고 전후 사진 만들어줘"` 처럼 말하면 찍기, 고치기, 비교가 이어진다. 회사와 팀의 값은 [프로젝트 파일](templates/project-file.md) 한 장에 적는다.
+계획을 세울 때 만드는 영향 표가 '쓰는 곳이 없음' 과 '재지 못했음' 을 나눠 적는다. 심볼 서버가 켜지 않은 언어가 있으면 어떤 파일을 고쳐 켜는지까지 알린다. 프로젝트 `CLAUDE.md` 에 조회 명령을 적어 두면 계획과 리뷰가 그 명령을 먼저 쓴다. 새 스킬 넷은 [0.73.0](docs/releases/v0.73.0.md) 에서 더했다.
 
-→ [릴리즈 노트](docs/releases/v0.73.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.73.1.md) · [CHANGELOG](CHANGELOG.md)
