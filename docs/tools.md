@@ -20,7 +20,7 @@ Claude Code 는 꼭 있어야 하고 나머지는 없어도 fz 가 끝까지 돈
 | **pr-review-toolkit** | 공식 마켓플레이스에서 `/plugin` 으로 설치 |
 | **빌드 · 이슈 · 디자인 · 위키 도구** | 프로젝트 `CLAUDE.md` 가 고른 도구의 공식 설치 문서를 따른다. Swift 빌드는 [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) |
 | **AXe** (시뮬레이터 조작) | `brew install cameroncooke/axe/axe` |
-| **Pillow** (비교 그림 · 움직임 GIF) | `python3 -m pip install pillow` |
+| **Pillow** (비교 그림 · 움직임 GIF) | `python3 -m pip install pillow`. Homebrew 파이썬은 이 명령을 거절하므로 `brew install pillow` |
 | **koreanizer** (문장 다듬기) | 그 플러그인의 마켓플레이스를 더한 뒤 `/plugin` 으로 설치 |
 | **대화 커넥터** (Slack 등) | Claude 설정의 커넥터에서 연결 |
 

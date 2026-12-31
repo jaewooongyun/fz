@@ -456,7 +456,7 @@ def main(argv):
         return 1
     font = a.font if a.font else next((x for g in FONTS for x in glob.glob(g, recursive=True)), None)
     if not bad and (Image is None or not font or not os.path.isfile(font)):
-        print(as_text(s, "Pillow 가 없다. `python3 -m pip install pillow` 로 깐다" if Image is None else "한글 글꼴을 찾지 못했다. --font 로 글꼴 파일을 준다"))
+        print(as_text(s, "Pillow 가 없다. `python3 -m pip install pillow` 로 깐다. Homebrew 파이썬이면 `brew install pillow` 다" if Image is None else "한글 글꼴을 찾지 못했다. --font 로 글꼴 파일을 준다"))
         return 4
     im = sheet = None
     if not bad:
