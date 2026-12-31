@@ -469,6 +469,8 @@ def _(w):
     tog = lambda v: {"items": [TEXT("홈"), el("자막", (0, 100, 60, 40), "Switch", v)], "words": f"홈 {v}"}
     for n, was, now, want in (("SC", "1", "0", "켜짐 자막"), ("SD", "0", "1", "꺼짐 자막"), ("SE", "1", "0", "값 자막 = 1")):
         eq((w.sim(n, screens={"처음": tog(was), "다음": tog(now)}, pops="다음", moving=True).go(f"shot {n} (영상) → {want}", on=(n,), wait="5"), "기대가 사라졌다" in w.out, os.path.exists(f"{w.d}/out/{n}.png")), (1, True, False), f"켜고 끄는 단추의 값은 영상에서도 찍는 순간에 본다: {want}")
+    for n, want in (("SF", "켜짐 자막"), ("SG", "값 자막 = 1"), ("SH", "보임 자막")):
+        eq((w.sim(n, screens={"처음": tog("1"), "다음": {"items": [TEXT("홈")], "words": "홈"}}, pops="다음", moving=True).go(f"shot {n} (영상) → {want}", on=(n,), wait="5"), os.path.exists(f"{w.d}/out/{n}.png")), (0, True), f"값이 바뀐 것이 아니라 단추가 숨은 것이면 저장한다: {want}")
     late = {**s, "늦은": {"items": [TEXT("홈"), TEXT("새 소식"), el("닫기", (300, 100, 40, 40))], "words": "새 소식", "tap": [[(300, 100, 340, 140), "처음"]]}}
     p = w.project(팝업=(("이름", "알아보는 글자", "닫는 자리"), [("소식", "새 소식", "버튼 닫기")]))
     eq(w.sim("S3", screens=late, pops="늦은").go("--project", p, "shot 늦은 → 보임 홈", on=("S3",), wait="5"), 0, "찍는 사이에 떠서 남아 있는 창")
@@ -1114,6 +1116,8 @@ def _(w):
     w.sim("K4", size=[844, 390]).sim("K5", size=[390, 844])
     run_list(w, SHOTS + "| k5 | - | - | 홈 | 앱 실행 | 보임 홈 | 390pt |\n", on=("K4", "K5"), name="shots")
     eq((mark("K4") == "", mark("K5") != ""), (True, True), "폭이 덜 맞아 남겨 둔 후보도 놓는다")
+    w.sim("K6", app=b).sim("K7", app=b)
+    eq((run_list(w, row.replace("| x |", "| k6 |"), "--build", f"이후={a}", on=("K6", "K7"), name="shots"), mark("K6"), mark("K7")), (2, "", ""), "모두 탈락해도 놓는다")
     import sim_list
     left, size = [], types.SimpleNamespace(w=390, h=844)
     fake = [types.SimpleNamespace(own=lambda: True, read=lambda: size, free=lambda n=n: left.append(n), n=n) for n in "ab"]

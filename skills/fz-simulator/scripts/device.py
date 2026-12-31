@@ -833,8 +833,8 @@ class Sim:
         hides = []
         if w:
             self.expect(w, "찍기 전에 기다린")
-            if "영상" in o:   # 재생 버튼은 저절로 숨으므로 보이는지는 찍기 전에만 본다. 버튼이 아닌 글자와 켜짐 · 꺼짐 · 값은 찍는 순간에도 본다
-                hides = [x for x in w if x[0] == "보임" and not self.met.without_buttons().holds(x)]
+            if "영상" in o:   # 재생 화면의 단추는 저절로 숨는다. 숨었으면 찍기 전에 본 것으로 치고, 남아 있으면 찍는 순간에도 맞아야 한다
+                hides = [x for x in w if not self.met.without_buttons().holds(x)]
         elif "영상" in o:
             raise Usage("영상 화면은 기다릴 글자를 `→` 뒤에 적는다")
         end = time.time() + max(self.args.wait * 2, 1)
@@ -848,7 +848,7 @@ class Sim:
                 same = last and still_frame(last[0], rows, px)
                 if last and (not same if "영상" in o else same and now.key() == last[1].key()):
                     if not self.cover(now):
-                        gone = [x[3] for x in w if x not in hides and not now.holds(x)]
+                        gone = [x[3] for x in w if not now.holds(x) and (x not in hides or now.holds(("보임", *x[1:])))]
                         if gone:
                             raise Wrong("찍는 사이에 기대가 사라졌다: " + ", ".join(gone))
                         break
