@@ -273,3 +273,12 @@ PR 에 넣을 설명 써줘	fz-pr	-	본문은 PR 스킬이다
 비교 사진 준비해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
 화면들의 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
 두 이미지의 구조 비교해줘	fz-screen-compare	fz-discover	화면이나 그림을 견준다
+두 스크린샷을 보고 배치 방식 비교해줘	fz-screen-compare	fz-discover	사진을 보고 견준다
+두 스크린샷에서 카드 배치 구조 비교해줘	fz-screen-compare	fz-discover	사진을 보고 견준다
+두 화면을 보고 배치 방식 비교해줘	fz-screen-compare	fz-discover	사진을 보고 견준다
+스크린샷 보고 배치 구조 비교해줘	fz-screen-compare	fz-discover	사진을 보고 견준다
+이미지와 화면 구조 비교해줘	fz-screen-compare	fz-discover	사진을 보고 견준다
+스크린샷으로 배치 구조 비교해줘	fz-screen-compare	fz-discover	사진을 보고 견준다
+스크린샷으로 저장하는 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	일하는 방식을 견준다
+스크린샷에서 글자 읽는 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	일하는 방식을 견준다
+화면에서 데이터 받는 방식 비교해줘	fz-discover	fz-screen-compare,screen-compare	일하는 방식을 견준다

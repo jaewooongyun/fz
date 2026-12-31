@@ -73,6 +73,25 @@ def _(d):
 def _(d):
     _, r = two(d, {"row1": (GRAY, [16, 200, 358, 72])})
     eq((r["regions"][0]["at"], r["moved"][0]["at"]), ([16, 260, 374, 272], [16, 200, 374, 272]), "화소가 아니라 pt 로, 왼쪽 위 오른쪽 아래 꼴로도 준다")
+    word = lambda name, y=60, value="": {"name": name, "type": "StaticText", "value": value, "box": [16, y, 100, 24]}
+    a = put(d, "a", BASE, names=[word("옮김"), word("값", 200, "1"), word("앞 글", 300)])
+    r = run("pair", a, put(d, "b", BASE, names=[word("옮김", 80), word("값", 200, "2"), word("뒤 글", 310)]))[1]
+    eq({m["what"]: m["at"] for m in r["moved"]}, {"옮김": [16, 80, 116, 104], "값": [16, 200, 116, 224], "글자": [16, 310, 116, 334]}, "옮긴 뒤의 자리, 값이 든 자리, 바뀐 글의 자리")
+
+
+@case("배율을-모르는-사진")
+def _(d):
+    a, b = put(d, "a", BASE), put(d, "b", {**BASE, "icon": (RED, BASE["icon"][1])})
+    with open(f"{d}/b.json", encoding="utf-8") as f:
+        side = json.load(f)
+    del side["screen"]["scale"]
+    with open(f"{d}/b.json", "w", encoding="utf-8") as f:
+        json.dump(side, f)
+    os.remove(f"{d}/a.json")
+    eq(run("pair", a, b)[1]["regions"][0]["at"], [340, 60, 364, 84], "한쪽 목록에 화면의 폭이 있으면 배율을 안다")
+    os.remove(f"{d}/b.json")
+    r = run("pair", a, b)[1]
+    eq(("at" in r["regions"][0], r["regions"][0]["box"], any("배율을 모른다" in n for n in r["notes"])), (False, [1020, 180, 1092, 252], True), "배율을 모르면 화소만 주고 그렇다고 알린다")
 
 
 @case("조건이-다른-짝")
@@ -98,12 +117,28 @@ def _(d):
             json.dump({**body, "asked": {"화면": "장바구니", "상태": state}}, f, ensure_ascii=False)
     eq((run("pair", a, b)[0], "담은 뒤" in run("pair", a, b)[1]["why"]), (2, True), "부탁한 상태가 다른 두 장")
     with open(f"{d}/b.json", "w", encoding="utf-8") as f:
+        json.dump({**body, "asked": {"화면": "장바구니", "상태": "담은 뒤", "들어가는 길": "앱 실행"}}, f, ensure_ascii=False)
+    eq(run("pair", a, b)[0], 0, "가는 길만 다른 두 장은 짝이다")
+    with open(f"{d}/b.json", "w", encoding="utf-8") as f:
         json.dump({**body, "asked": {"화면": "장바구니", "상태": 2}}, f, ensure_ascii=False)
     eq((run("pair", a, b)[0], "담은 뒤" in run("pair", a, b)[1]["why"]), (2, True), "글자가 아닌 상태 값")
-    for bad in ({"asked": ["장바구니"]}, {"conditions": "세로"}, {"screen": {**body["screen"], "w": "400"}}, {"items": [1]}, {"items": [{"name": "담기", "box": [0, 0, 10]}]}):
+    one = {"name": "담기", "type": "Button", "value": "", "box": [0, 0, 10, 10]}
+    bads = [("asked", x) for x in (["장바구니"], [], "", 0)] + [("conditions", x) for x in ("세로", [])]
+    bads += [("screen", x) for x in (None, [], {}, {**body["screen"], "w": "400"}, {**body["screen"], "w": 0}, {**body["screen"], "h": None}, {**body["screen"], "scale": float("inf")})]
+    bads += [("items", x) for x in (None, {}, [1], [{**one, "box": [0, 0, 10]}], [{**one, "box": 5}], [{**one, "type": None}], [{k: v for k, v in one.items() if k != "type"}], [{**one, "value": 3}], [{**one, "raw": ["담기"]}])]
+    for key, x in bads:
         with open(f"{d}/b.json", "w", encoding="utf-8") as f:
-            json.dump({**body, **bad}, f, ensure_ascii=False)
-        eq((run("pair", a, b)[0], run("pair", a, b)[1]["result"]), (2, "견줄 수 없음"), f"꼴이 틀린 조건 파일 {list(bad)}")
+            json.dump({**body, key: x}, f, ensure_ascii=False)
+        rc, r = run("pair", a, b)
+        eq((rc, r["result"], f"{key} 칸" in r.get("why", "")), (2, "견줄 수 없음", True), f"꼴이 틀린 조건 파일은 그 칸을 알린다 {key} {x!r}")
+        eq(run("design", ref(d, [item("row1", [16, 200, 358, 60])]), b)[0], 2, f"시안과 견줄 때도 같다 {key}")
+    for text in ("[]", "3", "{"):
+        with open(f"{d}/b.json", "w", encoding="utf-8") as f:
+            f.write(text)
+        eq((run("pair", a, b)[0], run("pair", a, b)[1]["result"]), (2, "견줄 수 없음"), f"조건 파일이 아닌 것 {text}")
+    with open(f"{d}/b.json", "w", encoding="utf-8") as f:
+        json.dump({**body, "asked": None, "conditions": None, "items": [{**one, "value": None}]}, f)
+    eq(run("pair", a, b)[0], 0, "비워 둔 칸은 모르는 것이지 틀린 것이 아니다")
 
 
 @case("같은-짝")
@@ -219,6 +254,9 @@ def _(d):
     eq((r["title"]["pair"], r["title"]["text"]["how"], r["title"]["text"]["ref"], r["title"]["text"]["app"]), ("짝 있음", "값으로 다름", "SAVE", "Save"), "짝은 짓되 같다고 하지 않는다")
     r, _ = rows(d, [item("title", [16, 60, 100, 24], "TEXT", HEX_BLACK, text="Save ")])
     eq((r["title"]["pair"], r["title"]["text"]["how"], r["title"]["text"]["why"]), ("짝 있음", "값으로 다름", "앞뒤 빈칸이 다르다"), "빈칸만 다른 글자")
+    put(d, "a", BASE, names=[{"name": "Save", "type": "StaticText", "value": "", "box": [16, 60, 100, 24], "raw": [" Save ", ""]}])
+    r = [rows(d, [item("title", [16, 60, 100, 24], "TEXT", HEX_BLACK, text=t)])[0]["title"]["text"]["how"] for t in ("Save", " Save ")]
+    eq(r, ["값으로 다름", "값으로 같음"], "찍는 도구가 지운 빈칸을 원래 글자로 본다")
 
 
 @case("시안-다른-기준")

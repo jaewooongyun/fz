@@ -6,6 +6,7 @@
   compare.py design <시안 레이어 JSON> <앱 사진> [--area …] [--out 폴더]
 
 자리는 모두 화면의 점(pt)이고, 결과의 `box` 만 사진의 화소다. `at` 은 그림 도구의 표시에 그대로 붙인다. 사진 옆의 같은 이름 `.json` 이 요소 목록이다.
+요소 목록이 둘 다 없으면 배율을 몰라 `at` 을 주지 않고, `--area` 와 `--mask` 도 화소로 읽는다.
 시안 레이어 JSON 은 시안 보관함 도구의 `layers` 가 낸 것이다. 결과는 JSON 으로 내고, --out 을 주면 확대 그림이나 전수표도 쓴다.
 종료 코드: 0 견줌 · 2 견줄 수 없음(조건이 다르다) · 3 쓰는 법이 틀림
 """
@@ -35,21 +36,34 @@ def boxarg(s):
     return v
 
 
+def number(v, over=-1e6):
+    return type(v) in (int, float) and over < v < 1e6
+
+
 def listing(photo):
+    """사진 옆의 요소 목록. 파일이 없으면 None 이다. 있는데 뒤에서 쓰는 칸의 꼴이 틀리면 없는 것으로 치지 않고 어느 칸인지 알린다."""
     p = os.path.splitext(photo)[0] + ".json"
     if not os.path.exists(p):
         return None
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
-        if not (isinstance(d["items"], list) and d["screen"]["w"]):
-            return None
-        if not (all(isinstance(d.get(k) or {}, dict) for k in ("conditions", "asked")) and all(type(v) in (int, float) for v in d["screen"].values())
-                and all(isinstance(i["name"], str) and [type(v) in (int, float) for v in i["box"]] == [True] * 4 for i in d["items"])):
-            raise ValueError
-        return d
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError) as e:
         raise Stop(f"요소 목록을 읽지 못했다({type(e).__name__}): {p}")
+
+    def item(i):
+        return (isinstance(i, dict) and isinstance(i.get("name"), str) and isinstance(i.get("type"), str) and isinstance(i.get("value") or "", str)
+                and isinstance(i.get("box"), list) and [number(v) for v in i["box"]] == [True] * 4
+                and ("raw" not in i or isinstance(i["raw"], list) and [isinstance(v, str) for v in i["raw"]] == [True] * 2))
+    d = d if isinstance(d, dict) else {}
+    sc = d.get("screen")
+    fine = {"screen": isinstance(sc, dict) and number(sc.get("w"), 0) and number(sc.get("h"), 0) and number(sc.get("scale", 1), 0),
+            **{k: d.get(k) is None or isinstance(d[k], dict) for k in ("conditions", "asked")},
+            "items": isinstance(d.get("items"), list) and all(map(item, d["items"]))}
+    bad = [k for k, ok in fine.items() if not ok]
+    if bad:
+        raise Stop(f"요소 목록의 {', '.join(bad)} 칸이 없거나 꼴이 틀렸다: {p}")
+    return d
 
 
 def picture(p):
@@ -182,20 +196,23 @@ def pair(a):
             u, v = ((x.get("conditions") or {}).get(k) or "모름" for x in (la, lb))
             if "모름" not in (u, v) and u != v:
                 return cannot(f"{k} 이 다르다({u} 와 {v}). 같은 조건으로 다시 찍는다")
-        u, v = la.get("asked"), lb.get("asked")   # 찍을 목록으로 찍은 사진은 무엇을 부탁받았는지가 적혀 있다
-        if u and v and u != v:
+        u, v = ({k: (x.get("asked") or {}).get(k) for k in ("화면", "상태")} for x in (la, lb))   # 찍을 목록으로 찍은 사진은 무엇을 부탁받았는지가 적혀 있다. 전과 후는 가는 길이 다를 수 있다
+        if la.get("asked") and lb.get("asked") and u != v:
             return cannot(f"찍은 화면이나 상태가 다르다({' '.join(map(str, u.values()))} 와 {' '.join(map(str, v.values()))}). 같은 상태로 다시 찍는다")
     ims = [picture(a.one), picture(a.two)] if Image else None
     if ims and ims[0].size != ims[1].size:
         return cannot(f"사진의 크기가 다르다({ims[0].size} 와 {ims[1].size})")
     if not ims and not (la and lb):
         return cannot("그림 도구도 요소 목록도 없다")
-    k = (la or lb or {"screen": {}})["screen"].get("scale") or 1
     area, hidden = a.area, 0
     if ims:
         W, H = ims[0].size
-        if la and abs(la["screen"]["w"] * k - W) > 1:
-            return cannot(f"사진의 폭 {W} 이 목록의 화면 {la['screen']['w']:g}pt x {k:g} 배와 다르다. 같은 때의 짝이 아니다")
+        sc = (la or lb or {}).get("screen")
+        k = sc.get("scale") or W / sc["w"] if sc else 1
+        if sc and abs(sc["w"] * k - W) > 1:
+            return cannot(f"사진의 폭 {W} 이 목록의 화면 {sc['w']:g}pt x {k:g} 배와 다르다. 같은 때의 짝이 아니다")
+        if not sc:
+            out["notes"].append("요소 목록이 없어 배율을 모른다. 자리는 화소(`box`)로만 주고, 받은 자리도 화소로 읽었다")
         top, bottom = a.bars
         masks = [(0, 0, W, H * top), (0, H - H * bottom, W, H)] + [[v * k for v in m] for m in a.mask]
         found, small, share = photos(*ims, masks)
@@ -204,7 +221,7 @@ def pair(a):
             r["in_area"] = not A or meets(r["box"], A)
         found.sort(key=lambda r: (not r["in_area"], r["level"] != "보통", -r["px"]))
         for n, r in enumerate(found, 1):
-            r["n"], r["at"] = n, [round(v / k, 2) for v in r["box"]]
+            r.update({"n": n}, **({"at": [round(v / k, 2) for v in r["box"]]} if sc else {}))
         out.update(regions=found, share=share, small=small, outside=sum(not r["in_area"] for r in found))
         hidden = bool(A) and any(meets(A, m) for m in masks if m[3] > m[1])
         if a.out:
@@ -337,7 +354,7 @@ def text_cell(ref, app):
     """짝을 지을 때는 대소문자를 보지 않으므로 여기서 원래 글자로 다시 본다."""
     if ref["type"] != "TEXT":
         return cell(NONE)
-    want, got = ref.get("text") or ref["name"], [app["name"], app.get("value") or ""]
+    want, got = ref.get("text") or ref["name"], app.get("raw") or [app["name"], app.get("value") or ""]
     near = next(g for g in got if g.strip().lower() == want.strip().lower())
     return cell(SAME) if want in got else {"how": DIFF, "ref": want, "app": near, "why": "앞뒤 빈칸이 다르다" if near.strip() == want.strip() else "대소문자가 다르다"}
 

@@ -123,8 +123,9 @@ def as_text(s, why):
     cols = s["columns"]
     out = [f"# {s['title']}", "", " · ".join(str(v) for v in (s.get("conditions") or {}).values() if v), ""]
     if s.get("table"):
-        out += ["| 항목 | " + " | ".join(c["label"] for c in cols) + " | 결과 |", "|" + "---|" * (len(cols) + 2)]
-        out += ["| " + " | ".join(str(v).replace("|", "\\|") for v in [r["name"], *(r.get(k, "-") for k in keys_of(cols)), r.get("result", "")]) + " |" for r in s["table"]] + [""]
+        row = lambda *v: "| " + " | ".join(str(x).replace("|", "\\|").replace("\n", " ") for x in v) + " |"
+        out += [row("항목", *(c["label"] for c in cols), "결과"), "|" + "---|" * (len(cols) + 2)]
+        out += [row(r["name"], *(r.get(k, "-") for k in keys_of(cols)), r.get("result", "")) for r in s["table"]] + [""]
     out += [f"- {n['kind']}: {n['text']}" for n in s.get("notes", [])]
     return "\n".join(out + ["", f"그림은 그리지 못했다: {why}"])
 

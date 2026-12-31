@@ -259,6 +259,11 @@ def _(d):
 def _(d):
     rc, out, _ = draw(d, spec(d), "--font", f"{d}/none.ttc")
     eq((rc, "| 좌우 여백 | 20 | 28 | 28 | 맞춤 |" in out, "- 왜: 막대가" in out, os.path.exists(f"{d}/out.png")), (4, True, True, False), "값 표와 설명을 글로 준다")
+    s = spec(d)
+    s["columns"][0]["label"] = "이전|A"
+    s["table"][0].update(name="여백 | 간격", before="20\n왼쪽")
+    _, out, _ = draw(d, s, "--font", f"{d}/none.ttc")
+    eq([x for x in out.split("\n") if x.startswith("| ")], ["| 항목 | 이전\\|A | 시안 (기준) | 이후 | 결과 |", "| 여백 \\| 간격 | 20 왼쪽 | 28 | 28 | 맞춤 |"], "세로줄이나 줄바꿈이 든 값도 한 칸이다")
 
 
 @case("그림-도구-없음")
