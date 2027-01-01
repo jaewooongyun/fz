@@ -390,6 +390,8 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 깊이는 0~3이다. `*/gates/plan.md` 하나만 보면 `{CWD}/gates/plan.md`(깊이 1)·`{CWD}/a/b/gates/plan.md`(깊이 3)를 놓치고 **조용히 통과한다**.
 
+**이 세션이 지금 재는 중인 원장은 막지 않는다(F-1421).** 배경에서 재고 있는 게이트를 미충족이라고 막으면 기다리는 것밖에 할 일이 없는 턴이 되풀이된다. 판정기는 재는 동안 `<원장>.running.<프로세스 번호>` 를 잠그고 세션을 적는다. 훅은 그 잠금과 세션이 맞으면 `재는 중` 한 줄만 낸다. 재던 프로세스가 죽으면 잠금이 풀려 다시 막고, 계약 위반은 재는 중이어도 막는다. 배경 명령이 끝나면 세션이 깨어나 훅이 한 번 더 본다.
+
 ⛔ **발견 수에는 상한이 없다.** 앞에서 몇 개만 보면 사전순 뒤(대개 최신 티켓)의 소유 원장이 말없이 빠진 채 통과한다. hook 은 발견한 원장 전부에 소유 판정을 먼저 하고 소유 원장을 예산(45초) 안에서 **먼저** 판정한다. 상한(8)은 남의 원장 판정에만 두고, 넘거나 예산이 모자라 못 본 남의 원장은 수를 진단으로 남긴다. 예산이 다해 판정하지 못한 소유 원장이 남으면 통과하지 않고 '소유 원장 N개 미판정(예산 소진)' 으로 막는다(루프 방어 1회는 같다 · 시험용 `FZ_GATES_HOOK_BUDGET_S` 는 예산을 줄이기만 한다). `--discover` 도 자르지 않고 읽지 못한 원장을 `미판정 N` 으로 센다 — 종료 코드는 그대로다.
 
 ⛔ **`gates/` 아래 원장 이름은 `plan.md`(확정) · `plan.draft.md`(draft) 둘뿐이다.** 다른 이름(`plan-v2.md` 등)은 glob 이 찾지 못해 미충족이 남아도 세션 종료 판정에서 빠진다 — 판정기가 그런 원장을 읽을 때 `WARN 원장 이름` 을 stderr 로 낸다(F-384). 꼭 다른 이름을 써야 하면 `FZ_GATES_LEDGER` 로 지정한다. 원장을 백업할 때는 반대로 이 꼴을 피한다 — 탐색 깊이 안의 `gates/plan.md` 사본은 별개 원장으로 잡혀 종료 판정에 들어가므로 작업 폴더 밖에 두거나 이름을 바꾼다(F-639).
@@ -402,7 +404,7 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 
 ⛔ **설치 주의 6항은 `docs/completion-gates.md`가 정본이다** — 배열 추가 · hook 병렬 실행 · 캐시 경로의 버전(하드코딩하면 업데이트 후 조용히 꺼진다) · `python3` 3.9+ 부재 시 fail-open · `~/.fz/stop-hook-state.json` · 잠금 `stop-hook-state.lock` 생성 · 탐색 깊이 3 한계.
 
-검증: `python3 scripts/gate_stop_hook.py --self-test` (**112케이스** — 케이스 이름과 뜻은 스크립트의 self-test 표가 정본이다). 동작 fixture: `tests/fixtures/gates/write-ownership`(쓰기·읽기 짝) · `tests/fixtures/gates/discover-limit`(원장 1·9·10·80 · 예산 소진). health-check 2.6에 배선돼 있다. ⛔ 차단 항목의 등록은 사용자 소관이므로 **계약까지가 우리가 닫을 수 있는 경계**다.
+검증: `python3 scripts/gate_stop_hook.py --self-test` (**119케이스** — 케이스 이름과 뜻은 스크립트의 self-test 표가 정본이다). 동작 fixture: `tests/fixtures/gates/write-ownership`(쓰기·읽기 짝) · `tests/fixtures/gates/discover-limit`(원장 1·9·10·80 · 예산 소진). health-check 2.6에 배선돼 있다. ⛔ 차단 항목의 등록은 사용자 소관이므로 **계약까지가 우리가 닫을 수 있는 경계**다.
 
 ### 5. health-check — 노출 (차단 항목이 없는 머신)
 

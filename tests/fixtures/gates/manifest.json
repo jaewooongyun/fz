@@ -12211,6 +12211,30 @@
         ]
       },
       "why": "F-1192 대조 — 작업 폴더의 산출물 · 임시 폴더 · 구현 트리 밖 경로 · 러너가 낸 표를 읽는 것은 산출물과 동작을 재는 것이라 조용하다"
+    },
+    {
+      "id": "f1421-marker-removed",
+      "category": "last-run",
+      "ledger": "lastrun/mark.md",
+      "write_files": {
+        "lastrun/mark.md.running.99999999": "here",
+        "lastrun/mark.md.running.1": "there"
+      },
+      "expect": {
+        "exit": 0,
+        "mutates": true,
+        "expect_stdout": [
+          "PASS  G1"
+        ],
+        "expect_absent": [
+          "lastrun/mark.md.running.99999999",
+          "lastrun/mark.md.running.{PID}"
+        ],
+        "expect_files": [
+          "lastrun/mark.md.running.1"
+        ]
+      },
+      "why": "F-1421 — 재는 동안 제 표지 하나가 있고, 죽은 실행이 남긴 표지는 시작할 때 · 제 표지는 끝날 때 치운다 · 살아 있는 프로세스(1번)의 표지는 잠겨 있지 않아도 둔다 — 만들고 잠그기 전일 수 있다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

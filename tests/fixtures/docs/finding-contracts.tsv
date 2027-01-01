@@ -743,3 +743,4 @@ F-1405	modules/gates.md	has	MODEL-RUNNERS
 F-1192	modules/gates.md	has	사본 바이트
 F-1192	modules/plan-deep-planning.md	has	합격 조건으로 적지 않고
 F-1400	skills/fz-code/SKILL.md	has	revert_table.py
+F-1421	modules/gates.md	has	훅은 그 잠금과 세션이 맞으면 `재는 중` 한 줄만 낸다

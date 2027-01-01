@@ -1750,6 +1750,31 @@ def resolve_cwd(gate: Gate, ledger: Ledger) -> str:
     return gate.attrs.get("CWD") or ledger.root      # 검증된 정규 경로 (헤더 원문 아님)
 
 
+@contextlib.contextmanager
+def _running_mark(path: Path):
+    """F-1421 — 재는 동안 `<원장>.running.<프로세스 번호>` 를 잠근 채 둔다(글 = 세션). 종료 훅이 그 잠금을 보고 이 세션이 재는 중인 원장을 막지 않는다.
+    잠금이 말하므로 강제로 죽어 파일만 남으면 재는 중이 아니다 — 남은 것은 다음 실행이 치운다. 만들지 못해도 판정은 그대로다."""
+    mine, fd = path.with_name(f"{path.name}.running.{os.getpid()}"), None
+    if fcntl is not None:
+        with contextlib.suppress(OSError):
+            for old in glob.glob(glob.escape(f"{path}.running.") + "*"):
+                with contextlib.suppress(OSError, ValueError):   # 잠겼는지로 가르지 않는다 — 막 만들고 아직 잠그지 않은 남의 표지를 지운다
+                    try:
+                        os.kill(int(old.rpartition(".")[2]), 0)
+                    except ProcessLookupError:
+                        os.unlink(old)
+            fd = os.open(mine, os.O_CREAT | os.O_RDWR | os.O_TRUNC, 0o644)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            os.write(fd, os.environ.get(SESSION_ENV, "").strip().encode())
+    try:
+        yield
+    finally:
+        if fd is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(mine)
+            os.close(fd)
+
+
 def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
     """mode: status(미실행) | run(미충족만 — `only` 로 이름을 댄 게이트는 충족이어도 재실행) | reverify(전부 재실행).
 
@@ -2588,7 +2613,7 @@ def self_test(only: str = "") -> int:
                     reasons.append(f"생성 원장이 기대 {want['expect_generated']} 와 다르다")
             # ⛔ 부작용 축 — 돌리지 않았다는 주장은 출력이 아니라 sentinel 파일의 부재로 잰다
             for rel in (want.get("expect_absent") or []):
-                if (sandbox / rel).exists():
+                if (sandbox / rel.replace("{PID}", str(os.getpid()))).exists():
                     reasons.append(f"{rel} 가 생겼다 (부재 기대)")
             for rel in (want.get("expect_files") or []):
                 if not (sandbox / rel).exists():
@@ -5149,7 +5174,8 @@ def _dispatch(argv, quiet: bool = False) -> int:
             return set_state(ledger, opt.set_state)
         mode = "status" if opt.status else ("reverify" if opt.reverify else "run")
         budget = opt.budget if opt.budget is not None else default_budget(ledger, opt.only)
-        return evaluate(ledger, mode, budget, opt.only)
+        with _running_mark(ledger.path) if mode != "status" else contextlib.nullcontext():
+            return evaluate(ledger, mode, budget, opt.only)
     except LedgerError as e:
         print(f"INVALID LEDGER: {e}", file=sys.stderr)
         return EXIT_INVALID

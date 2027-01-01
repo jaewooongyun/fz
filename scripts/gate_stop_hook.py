@@ -92,6 +92,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import glob
 import hashlib
 import io
 import json
@@ -103,6 +104,11 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:        # POSIX 가 아니면 재는 중인지 알 수 없다 — 막는 쪽으로 둔다
+    fcntl = None
 
 try:                                    # 공용 토크나이저(F-458) — 없으면 None 이고 Bash 원장 쓰기 판정은 '대상 미상' 으로 끝난다
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1516,6 +1522,23 @@ def _hook_budget() -> float:
     return TOTAL_BUDGET_S
 
 
+def _being_measured(led, session: str) -> bool:
+    """F-1421 — 이 세션이 지금 그 원장을 재고 있는가: 판정기가 재는 동안 잠가 두는 `<원장>.running.<프로세스 번호>` 로 본다.
+    잠기지 않은 파일은 죽은 실행이 남긴 것이다. 잠금을 확인하지 못하면 아니라고 답한다 — 모르면 막는다."""
+    led = Path(os.path.realpath(led))
+    for p in led.parent.glob(glob.escape(led.name) + ".running.*") if session and fcntl is not None else ():
+        try:
+            with open(p, encoding="utf-8") as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if fh.read().strip() == session:
+                        return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def _gate_verdict(payload: dict, started: float) -> int:
     """게이트 판정 — 이 세션이 쓴 미충족 원장이 있으면 막는다. 종료 코드를 돌려주고 사유 · 진단은 stderr 로 이미 냈다."""
     checker = find_checker()
@@ -1566,6 +1589,8 @@ def _gate_verdict(payload: dict, started: float) -> int:
             undecided.append(led)                    # 예산이 끊은 판정 — 판정기 자체 상한(20초)이 아니다
         elif code in (None, 2, JUDGE_TIMEOUT):
             notes.append(f"{led}: 인프라 — {tail}")
+        elif code == 1 and _being_measured(led, str(payload.get("session_id") or "")):
+            notes.append(f"재는 중(막지 않음): {led} — 끝나면 세션이 깨어나고, 그때 남은 미충족은 막는다")
         elif code == 1:
             unmet.append((led, tail))
         elif code == 3:
@@ -3066,9 +3091,86 @@ def _bound_cell(name: str, home: Path, ledger_env: str) -> str:
         shutil.rmtree(d, ignore_errors=True)
 
 
+RUN_CELLS = ("f1421-running-passes", "f1421-two-runs-first-ends", "f1421-finished-blocks", "f1421-killed-blocks",
+             "f1421-other-session-blocks", "f1421-other-ledger-blocks", "f1421-invalid-still-blocks")
+
+
+def _running_cell(name: str, home: Path, ledger_env: str) -> str:
+    """진짜 판정기가 원장을 재는 동안 · 끝난 뒤 · 죽은 뒤에 종료 훅을 부른다 → 실패 사유(통과면 빈 글). CHECK 는 `go` 가 생길 때까지 기다리고 그 글을 찍는다."""
+    import shutil
+    d, procs = Path(tempfile.mkdtemp(prefix="fz-hook-run-")), []
+    gate = ("- [ ] {0}: 판정 대상\n  CRITERION: go 의 글이 ok 다\n  CHECK: n=0; while [ ! -s go.{0} ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done; cat go.{0}\n"
+            "  EXPECT: ok\n  TIMEOUT: 60\n  CWD: {1}\n  EVIDENCE: pending\n\n")
+    env = dict(os.environ, HOME=str(home))
+    for var in (ledger_env, "FZ_GATES_OFF", "FZ_GATES_TRACE", BUDGET_ENV, RUN_STATE_ENV, SWEEP_BUDGET_ENV, SWEEP_OFF_ENV):
+        env.pop(var, None)
+
+    def ledger(ticket):
+        p = d / ticket / "gates" / "plan.md"
+        p.parent.mkdir(parents=True)
+        p.write_text(f"# Gates: 재는 중\nROOT: {p.parent.parent}\nSTATE: active\n\n" + "".join(gate.format(g, p.parent) for g in ("G1", "G2")), encoding="utf-8")
+        return p
+
+    def measure(led, gid, session="here"):
+        """배경에서 재기 시작하고, 표지가 잠기고 세션이 적힐 때까지 기다린다."""
+        p = subprocess.Popen([sys.executable, "-B", str(ROOT / "scripts" / GATE_CHECK_NAME), "--only", gid, str(led)], env=dict(env, CLAUDE_CODE_SESSION_ID=session),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        procs.append(p)
+        mark, until = Path(f"{os.path.realpath(led)}.running.{p.pid}"), time.monotonic() + 20
+        while time.monotonic() < until and not (mark.is_file() and mark.read_text() == session):
+            time.sleep(0.05)
+        return p, mark
+
+    def go(led, gid, text="ok\n"):
+        (led.parent / f"go.{gid}").write_text(text)
+
+    def stop():
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve())], input=json.dumps({"hook_event_name": "Stop", "cwd": str(d), "session_id": "here"}).encode(),
+                           capture_output=True, env=env, timeout=60)
+        return r.returncode, r.stderr.decode("utf-8", "replace")
+    try:
+        led = ledger("TICKET-0000")
+        p, mark = measure(led, "G1", "there" if name == "f1421-other-session-blocks" else "here")
+        if not mark.is_file():
+            return "판정기가 재는 중 표지를 만들지 않았다"
+        want, say, other = EXIT_BLOCK, "미충족 게이트", "재는 중"
+        if name == "f1421-running-passes":
+            want, say, other = EXIT_PASS, "재는 중(막지 않음)", "미충족 게이트"
+        elif name == "f1421-two-runs-first-ends":
+            want, say, other = EXIT_PASS, "재는 중(막지 않음)", "미충족 게이트"
+            measure(led, "G2")
+            go(led, "G1")
+            p.wait(30)
+            if mark.exists():
+                return "끝난 실행이 제 표지를 지우지 않았다"
+        elif name == "f1421-finished-blocks":
+            go(led, "G1", "bad\n")
+            p.wait(30)
+        elif name == "f1421-killed-blocks":
+            p.kill()
+            p.wait(30)
+            if not mark.is_file():
+                return "죽은 실행의 표지가 남지 않았다 — 잠금을 보는지 잴 수 없다"
+        elif name == "f1421-other-ledger-blocks":
+            ledger("TICKET-0001")
+            say, other = "TICKET-0001", "미충족 게이트: " + os.path.realpath(led)
+        elif name == "f1421-invalid-still-blocks":
+            led.write_text(led.read_text(encoding="utf-8") + "- [ ] G1: 같은 이름\n  CRITERION: 없음\n", encoding="utf-8")
+            say = "원장 계약 위반"
+        rc, err = stop()
+        return "" if rc == want and say in err and other not in err else f"exit {rc} (기대 {want}) · {say!r} {say in err} · {other!r} {other in err} — {err.strip()[:300]}"
+    finally:
+        for g in ("G1", "G2"):   # 기다리는 CHECK 를 놓아준다 — 죽인 판정기의 자식도 여기서 끝난다
+            for t in d.glob("*/gates"):
+                (t / f"go.{g}").write_text("end\n")
+        for p in procs:
+            p.wait(30)
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def self_test_total() -> int:
     """`--self-test` 의 케이스 총수 — 셀 표에서 정적으로 센다. 문서 lint 가 이 모듈을 import 해 부른다(self-test 를 하위 실행하지 않는다)."""
-    return len(SELF_TEST_CASES) + 5 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS)   # + gate-vocab · verify-scope-write-sites · 재도장 표지 쓰기 · mods 없는 사본 · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계
+    return len(SELF_TEST_CASES) + 5 + len(SWEEP_CELLS) + len(AUDIT_CELLS) + len(BOUND_CELLS) + len(RUN_CELLS)   # + gate-vocab · verify-scope-write-sites · 재도장 표지 쓰기 · mods 없는 사본 · parity · 종료 훅 훑기 · 감사 전용 · 시간 경계 · 재는 중
 
 
 def self_test() -> int:
@@ -3221,8 +3323,8 @@ def self_test() -> int:
             if listing:
                 print(f"  ok   {name}")
     # 훑기의 시간 경계 · 훑기만 끄는 스위치 — 찾기가 마감을 넘거나 남은 몫이 없으면 감사 프로세스를 띄우지 않는다 · 스위치는 게이트 판정을 바꾸지 않는다
-    for name in BOUND_CELLS:
-        why = _bound_cell(name, home, ledger_env)
+    for name in BOUND_CELLS + RUN_CELLS:
+        why = (_bound_cell if name in BOUND_CELLS else _running_cell)(name, home, ledger_env)
         if why:
             failed.append(f"{name}: {why}")
         else:
