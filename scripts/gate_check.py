@@ -671,7 +671,7 @@ def reuse_pass(gate, ledger, cwd: str, env, tree) -> bool:
     if gate.attrs.get("SIDE_EFFECTS", "").strip() not in REUSE_SIDE_EFFECTS:
         return False
     stamp = gate.attrs.get("APPROVED_ORACLE_HASH")
-    last = next((e for e in reversed(_ledger_events(ledger.path)) if e.get("type") == "check" and e.get("gate") == gate.id), None)
+    last = next((e for e in reversed(list(_ledger_events(ledger.path))) if e.get("type") == "check" and e.get("gate") == gate.id), None)
     if not stamp or last is None or last.get("result") != "PASS" or last.get("contract") != stamp:
         return False
     if check_external_inputs(gate.attrs.get("CHECK", "")):
@@ -845,7 +845,7 @@ def evidence_signature(gate: Gate, cwd: str, exit_code, output: str, env: str) -
 
 # ── 실행기 ──────────────────────────────────────────────────────────────
 class Result:
-    def __init__(self, ok, exit_code, output, error=None, killed=False, measured=True):
+    def __init__(self, ok, exit_code, output, error=None, killed=False, measured=True, timed_out=False):
         self.ok = ok
         self.exit_code = exit_code
         self.output = output
@@ -853,6 +853,9 @@ class Result:
         # ⛔ 판정을 냈는가 — 실행 실패 · 출력 초과 · timeout 은 exit+EXPECT 를 재지 못했다. 기준선은 이것을 FAIL 이 아니라
         #    UNRUN 으로 적는다('변경 전 실패' 와 '못 잼' 이 같은 FAIL 이면 판정 불가가 정상으로 읽힌다)
         self.measured = measured
+        # 시한에 닿아 답을 얻지 못했는가(F-1430) — 코드가 틀린 것과 고칠 곳이 다르다. 출력 초과 · 실행 실패는 아니다.
+        #    measured 와 함께 참일 수 있다: 명령은 끝나 종료 값을 쟀고, 출력을 쥔 자식을 시한까지 기다렸다
+        self.timed_out = timed_out
         # ⛔ 손자를 강제 종료했는지. 판정을 뒤집지는 않지만(CHECK 계약은 exit+EXPECT 다)
         #    증거에 남겨야 한다 — 프로세스를 새는 CHECK 를 저자가 알아챌 수 있어야 한다.
         self.killed = killed
@@ -1345,12 +1348,13 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
         with lock:
             return out.contains(needle_b) or err.contains(needle_b)
 
-    forced_kill = False
+    forced_kill = waited_out = False
     for t in threads:
         t.join(timeout=0.05)
     seen_bytes = -1
     while any(t.is_alive() for t in threads):
         if time.monotonic() >= deadline or state["overflow"]:
+            waited_out = True   # 명령은 끝났는데 출력을 쥔 자식을 시한까지 기다렸다
             break
         with lock:
             now_bytes = state["bytes"]
@@ -1390,7 +1394,7 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
                       f"출력이 {HARD_OUTPUT_BYTES} 바이트를 초과", killed=forced_kill, measured=False)
     if timed_out:
         return Result(False, proc.returncode, combined,
-                      f"{timeout:.0f}초 timeout", killed=forced_kill, measured=False)
+                      f"{timeout:.0f}초 timeout", killed=forced_kill, measured=False, timed_out=True)
 
     # EXPECT 는 원장 한 줄이라 개행을 담을 수 없다(ATTR_RE 가 줄 단위로 매칭하고
     # render_ledger 가 개행을 거부한다). 그래서 stdout+stderr 를 이어 붙일 때
@@ -1405,7 +1409,7 @@ def run_check(gate: Gate, cwd: str, budget_s: float, env=None) -> Result:
     if not ok:
         error = ("EXPECT 불일치" if proc.returncode == 0
                  else f"exit={proc.returncode}" + ("" if matched else " + EXPECT 불일치"))
-    return Result(ok, proc.returncode, combined, error, killed=forced_kill)
+    return Result(ok, proc.returncode, combined, error, killed=forced_kill, timed_out=waited_out and proc.returncode == 0 and not matched)
 
 
 def _kill_group(proc, pgid=None) -> None:
@@ -1476,7 +1480,7 @@ def gate_block_hash(ledger, gate_id: str) -> str:
     범위에서 빼는 것 — 다른 게이트 블록, 헤더(`ROOT`/`STATE`), 빈 줄, 산문, 펜스 내부.
     헤더 변경은 `evaluate()` 진입부 가드가 본다(실행 **전** 판정이므로 여기서 중복 확인하지 않는다).
 
-    ⛔ 이 좁히기는 교환이다 — **단일 writer 를 가정한다.** 상세는 `modules/gates.md`.
+    ⛔ 겹친 쓰기는 이 해시로 보이지 않는다 — `_ledger_lock` 이 막는다(`modules/gates.md` § writeback CAS 범위).
     """
     gate = next((g for g in ledger.gates if g.id == gate_id), None)
     if gate is None:
@@ -1493,6 +1497,26 @@ def apply_result(path: Path, baseline_hash: str, gate_id: str,
        파서가 무시하는 펜스 내부의 `- [ ] id:` 예시까지 고쳐 문서를 오염시킨다
        (2026-08-25 실측 — 예시가 `- [x]` 가 되고 증거까지 박혔다).
     """
+    with _ledger_lock(path):
+        _apply_result(path, baseline_hash, gate_id, checked, evidence)
+
+
+@contextlib.contextmanager
+def _ledger_lock(path: Path):
+    """읽고 고쳐 쓰는 구간의 잠금(F-1463) — 같은 원장의 서로 다른 게이트를 두 실행이 함께 재면 나중 쓰기가 앞 결과를 지웠다.
+    원장은 os.replace 로 바뀌므로 옆의 고정 파일을 잠근다. ponytail: 확정 · 상태 전환과는 잠그지 않는다 — 재는 도중에 함께 부르게 되면 그 명령도 여기로 온다"""
+    if fcntl is None:
+        yield
+        return
+    fd = os.open(path.with_name(path.name + ".lock"), os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)        # 닫으면 잠금도 풀린다
+
+
+def _apply_result(path: Path, baseline_hash: str, gate_id: str, checked: bool, evidence: str) -> None:
     fresh = load(path)                     # 파서 재실행 — 스팬의 SSOT
     if gate_block_hash(fresh, gate_id) != baseline_hash:
         raise LedgerError(
@@ -1537,6 +1561,44 @@ def event_fields(gate: Gate, kind: str) -> dict:
     out = {"gate": gate.id, "kind": kind}
     if "APPROVED_ORACLE_HASH" in gate.attrs:
         out["contract"] = gate.attrs["APPROVED_ORACLE_HASH"]
+    return out
+
+
+LAST_RUNS_S = 3   # 종료 훅은 판정기를 20초에 끊는다
+
+
+def ran_for(event):
+    """그 실행이 검사를 돌린 초 — 결과를 받아 쓴 실행(`reused`) · 미판정 · 시작하지 못한 실행과, 초가 없거나 깨진 줄은 None 이다."""
+    took = event.get("seconds")
+    idle = event.get("reused") or event.get("result") == "UNRUN" or event.get("exit") is None
+    return None if idle or isinstance(took, bool) or not isinstance(took, (int, float)) or not 0 <= took < 1e9 else took
+
+
+def run_note(event) -> str:
+    """줄 끝에 붙는 `(마지막 실행 <초>초 · <까닭>)`(F-1430) — 초를 모르면 빈 문자열. 검사를 돌리지 않은 실행은 그 앞에 실제로 돈 초(`ran`)를 따로 적는다."""
+    if not event:
+        return ""
+    took, before, code = ran_for(event), event.get("ran"), event.get("exit")
+    why = ("실행하지 못함" if code is None else "미판정" if event.get("result") == "UNRUN" else "결과를 다시 씀" if event.get("reused")
+           else "시간 제한" if event.get("timed_out") else f"exit {code}")
+    if took is not None:
+        return f" (마지막 실행 {took:.1f}초 · {why})"
+    return f" (마지막 실행 {why} · 그 앞에 돈 시간 {before:.1f}초)" if before is not None else f" (마지막 실행 {why})" if "seconds" in event else ""
+
+
+def last_runs(ledger) -> dict:
+    """게이트 id → 지금 승인 계약으로 잰 마지막 check 사건 + `ran`(그때까지 마지막으로 실제로 돈 초 · 모르면 None). 다시 확정한 게이트는 아직 잰 적이 없는 것이고,
+    도장이 없는 게이트는 무엇을 쟀는지 몰라 뺀다. 읽는 데 `LAST_RUNS_S` 를 넘기면 빈 표다 — 초는 덧붙이는 말이라 판정이 기다리지 않는다."""
+    stamps, out, key = {g.id: g.attrs.get("APPROVED_ORACLE_HASH") for g in ledger.gates}, {}, sha(str(ledger.path))
+    for e in _event_rows(ledger.path, time.monotonic() + LAST_RUNS_S):
+        if e is None:
+            return {}
+        gid = e.get("gate")
+        if e["ledger"] == key and e.get("type") == "check" and isinstance(gid, str) and stamps.get(gid) and e.get("contract") == stamps[gid]:
+            took, ran = ran_for(e), out.get(gid, {}).get("ran")
+            if took is not None and e.get("timed_out"):   # 끊긴 실행의 초는 적어도 그만큼이라는 뜻이다 — 그것뿐이면 길이를 모른다
+                took = None if ran is None else max(took, ran)
+            out[gid] = dict(e, ran=ran if took is None else took)
     return out
 
 
@@ -1738,7 +1800,7 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
     runner_cache = None   # F-1056 — 이 실행의 러너 결과 폴더(부작용 없는 게이트가 처음 돌 때 만든다 · 끝에 지운다)
     # 사건의 실행 종류 — 호출자가 넘기는 표지가 아니라 이 판정기의 실행 모드다(재검증 · 그 밖의 운영 판정은 단계 판정)
     kind = "reverify" if mode == "reverify" else "step"
-    started = time.monotonic()
+    last, started = last_runs(ledger), time.monotonic()   # 곁 기록을 읽는 시간은 게이트의 예산이 아니다
 
     # ⛔ fz-code 는 "해당 Step 게이트"만 돌려야 한다. 선택자가 없으면 미래 Step 게이트가
     #    함께 실행돼 실패하고, 첫 Step 에서 영구 정지한다 (2026-08-24 리뷰 지적).
@@ -1778,7 +1840,7 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
                 continue
             (met if state == "met" else unmet).append(gate)
             if state != "met":
-                print(f"  UNMET {gate.id}: {gate.title}")
+                print(f"  UNMET {gate.id}: {gate.title}{run_note(last.get(gate.id))}")
             elif ledger.state == RELEASED:
                 print(f"  RELEASED {gate.id}: {ledger.release_tag} 기록 판정 — 다시 돌리지 않았다")
             continue
@@ -1860,7 +1922,9 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
                 runner_cache = tempfile.mkdtemp(prefix="fz-runner-cache-")
             notice = Path(runner_cache, f"notice-{gate.id}")
             gate_env.update({RUNNER_CACHE_ENV: runner_cache, RUNNER_NOTICE_ENV: str(notice)})
+        t0 = time.monotonic()
         result = Result(False, None, "", f"INSTRUMENT_REVIEW — {why}") if why else run_check(gate, cwd, remaining, gate_env)
+        took = round(time.monotonic() - t0, 1)
         if reusable and notice.is_file():
             try:
                 told = notice.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -1882,7 +1946,7 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             print(f"  KILL  {gate.id}: 잔존 손자를 강제 종료했다 — CHECK 가 프로세스를 남긴다")
         trace = shell_trace(result)
         # ⛔ 사건은 CHECK 를 실제로 돌린 판정만 남긴다 — 위에서 건너뛴 게이트 · 도장 판정 · 기준선 · 진단 추적은 이 자리에 오지 않는다
-        fields = event_fields(gate, kind)
+        fields = dict(event_fields(gate, kind), seconds=took, exit=result.exit_code, timed_out=result.timed_out, **({"reused": True} if reusable and notice.is_file() else {}))
         if trace:
             # 판정을 믿을 수 없는 출력 — 도구 부재와 같은 자리 · 같은 처리(원장 무변경 · 통과 아님)
             unmet.append(gate)
@@ -1905,7 +1969,7 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
             met.append(gate)
             append_events(ledger.path, [("check", dict(fields, result="PASS"))])
         else:
-            print(f"  FAIL  {gate.id}: {gate.title}")
+            print(f"  FAIL  {gate.id}: {gate.title}{'' if why else run_note(fields)}")
             print(f"        {result.error}; output={fail_excerpt(result.output)}")
             # ⛔ 진행 기록이 있던 게이트(이번 판정 전 met · `- [x]` · 증거 흔적 — 재승인으로 unmet 이 된 PASS 와 위조
             #    증거 포함)가 떨어지면 `pending` 이 아니라 강등 기록을 남긴다 — `pending` 이면 미착수와 구별되지 않아 진행
@@ -1918,7 +1982,7 @@ def evaluate(ledger: Ledger, mode: str, budget_s: float, only=None) -> int:
                 # 측정 전 검토가 없어 CHECK 를 돌리지 않은 FAIL 은 사건이 아니다. 강등 줄은 충족 → 미충족으로 떨어진 때만이다
                 #    (이미 미충족인 흔적 게이트가 다시 떨어진 것은 상태 변화가 아니다) — 두 줄을 한 번에 쓴다
                 append_events(ledger.path, [("check", dict(fields, result="FAIL"))]
-                              + ([("demote", fields)] if state == "met" else []))
+                              + ([("demote", event_fields(gate, kind))] if state == "met" else []))
 
     if runner_cache is not None:
         shutil.rmtree(runner_cache, ignore_errors=True)   # ponytail: 루프 안 예외로 끝나면 임시 폴더가 남는다 — 판정에는 쓰이지 않는다(실행마다 새 폴더)
@@ -3481,20 +3545,23 @@ def affected_by(ledger: Ledger, spec: str) -> int:
 
     F-349: 뒤 Step 이 앞 Step 게이트의 근거 코드를 옮겨도 그 게이트는 다시 돌지 않았다.
     F-552: 공유 스크립트는 다른 소비자 게이트가 경로 대신 이름(`"$S/x.sh"`)으로 부른다 — basename 으로도 대조한다.
+    마지막 실행이 짧은 것부터 낸다 — 오래 걸리는 것을 먼저 돌려 늦게 아는 일이 없게. 잰 적 없는 것은 원장 순서로 뒤에 둔다(F-1420).
     F-1214: 파이썬 모듈은 `python3 -c 'from x import …'` 처럼 확장자 없이 부른다 — `.py` 는 import · -m 의 모듈 이름(점 이름의 조각이 경로 꼬리와 같을 때)으로도 대조한다.
     """
     files = [f.strip() for f in spec.split(",") if f.strip()]
     if not files:
         raise InfraError("--affected-by 에 경로가 없다 — 쉼표로 구분한 파일 경로")
-    hits = []
+    hits, last = [], last_runs(ledger)
     for g in ledger.gates:
         if gate_state(g, ledger) != "met":
             continue
         why = _touching(g, files)
         if why:
-            hits.append(g.id)
-            print(f"  AFFECTED {g.id}: {' · '.join(why)}")
-    print(f"AFFECTED: {','.join(hits)}")
+            hits.append((g.id, why, last.get(g.id)))
+    hits.sort(key=lambda h: float("inf") if (h[2] or {}).get("ran") is None else h[2]["ran"])
+    for gid, why, event in hits:
+        print(f"  AFFECTED {gid}: {' · '.join(why)}{run_note(event)}")
+    print(f"AFFECTED: {','.join(h[0] for h in hits)}")
     return EXIT_OK
 
 
@@ -4284,39 +4351,37 @@ PROJECTS_ENV = "FZ_PROJECTS_ROOT"            # 대화록 루트(기본 ~/.claude
 RESTAMP_FIELDS = (("TITLE", "title"), ("CHECK", "check"), ("CRITERION", "criterion"), ("EXPECT", "expect"), ("TIMEOUT", "timeout"))
 
 
-def _ledger_events(ledger_path: Path) -> list:
+def _event_rows(ledger_path: Path, until=float("inf")):
+    """원장 옆 사건 파일의 사건을 한 줄씩 낸다 — 파일은 폴더가 사는 동안 쌓이므로 통째로 담지 않는다.
+    깨진 줄과 꼴이 다른 줄은 건너뛴다: 곁 기록이 원장 판정을 멈추지 않게 한다. 시각이 `until` 을 넘으면 None 을 내고 그친다."""
+    try:
+        with open(events_path(ledger_path), encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                if time.monotonic() > until:
+                    yield None
+                    return
+                if "\ufffd" in raw:   # 글자가 깨진 줄
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except (ValueError, RecursionError):   # 쓰다 끊긴 줄 · 끝없이 겹친 줄
+                    continue
+                if isinstance(rec, dict) and isinstance(rec.get("ledger"), str) and isinstance(rec.get("contract", ""), str):
+                    yield rec
+    except OSError:
+        return
+
+
+def _ledger_events(ledger_path: Path):
     """이 원장의 사건만 — 사건 파일은 폴더 단위라 같은 폴더 다른 원장의 사건이 섞인다(`ledger` 칸 = 정규 경로 해시)."""
     key = sha(str(ledger_path))
-    try:
-        text = events_path(ledger_path).read_text(encoding="utf-8")
-    except OSError:
-        return []
-    out = []
-    for raw in text.splitlines():
-        try:
-            rec = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(rec, dict) and rec.get("ledger") == key:
-            out.append(rec)
-    return out
+    return (rec for rec in _event_rows(ledger_path) if rec["ledger"] == key)
 
 
 def _foreign_checks(ledger_path: Path) -> bool:
     """같은 사건 파일에 이 폴더에 없는 원장(정규 경로 해시)의 check 사건이 있는가 — 폴더째 복사했거나 원장 이름을 바꿨다(F-1221). 해시만 남아 둘은 못 가른다."""
     here = {sha(str(p.resolve())) for p in ledger_path.parent.glob("*.md")} | {sha(str(ledger_path))}
-    try:
-        rows = events_path(ledger_path).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return False
-    for raw in rows:
-        try:
-            rec = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(rec, dict) and rec.get("type") == "check" and rec.get("ledger") not in here:
-            return True
-    return False
+    return any(rec.get("type") == "check" and rec["ledger"] not in here for rec in _event_rows(ledger_path))
 
 
 TRAP_RE = re.compile(r"""\btrap\s+(?:--\s+)?('[^']*'|"(?:\\.|[^"\\])*"|[A-Za-z_]\w*)\s+(?:[A-Z][A-Z0-9]+|\d+)\b""")
@@ -4430,7 +4495,7 @@ def restamp_refusals(ledger: Ledger, wanted, approved_by) -> list:
     - Important: 첫 쓰기(PIN 기록) **전**에 부른다 — 하나라도 남으면 원장 · 사이드카를 쓰지 않는다.
     - Note: 대화록 위조는 막지 않는다 — 모델 착오(자기 재도장)를 막는 장치다.
     """
-    events = _ledger_events(ledger.path)
+    events = list(_ledger_events(ledger.path))
     hits = []
     for g in ledger.gates:
         if not g.is_runnable or (wanted is not None and g.id not in wanted):
@@ -4564,7 +4629,7 @@ def finalize(ledger: Ledger, only=None, no_baseline=None, approved_by=None) -> i
     if trap:
         raise LedgerError("확정 거부 — trap 본문이 트랩 앞에서 정하지 않은 변수를 쓴다: " + " · ".join(f"{k}({', '.join('$' + n for n in v)})" for k, v in trap.items())
                           + " — 대입 전에 사슬이 끊기면 바깥에서 물려받은 같은 이름의 경로를 지운다. 대입을 trap 앞으로 옮기거나, 바깥에서 받는 값이면 `ENV:` 에 적는다(F-1220)")
-    if not _ledger_events(ledger.path) and _foreign_checks(ledger.path):
+    if not any(_ledger_events(ledger.path)) and _foreign_checks(ledger.path):
         print("⚠️  이 원장의 사건 0 — 같은 사건 파일에 다른 원장의 실행 기록이 있다(폴더째 복사했거나 원장 이름을 바꿨다). 마지막 실행이 FAIL 인 게이트의 "
               "재도장 라벨을 여기서는 못 볼 수 있다 — 라벨은 진짜 원장(이름을 바꿨으면 앞 이름)에서 승인 없이 불러 본다(F-1221)")
     told, impl = set(), (ledger.headers.get("IMPL_ROOT") or "").strip()
@@ -5316,6 +5381,8 @@ def _trace(argv, code: int) -> None:
 
 def main() -> int:
     argv = sys.argv[1:]
+    with contextlib.suppress(AttributeError, ValueError):
+        sys.stdout.reconfigure(line_buffering=True)   # 파일로 받아도 게이트가 끝날 때마다 보인다 — 첫 실패를 다 끝난 뒤에야 알지 않게
     code = _dispatch(argv)
     _trace(argv, code)
     return code

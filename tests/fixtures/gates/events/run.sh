@@ -11,7 +11,7 @@
 #   event-id-unique                  사건 ID 는 32자 16진이고, 한 번에 쓴 check · demote 쌍과 state 줄을 포함해 전부 다르다
 #   session-stamped                  CLAUDE_CODE_SESSION_ID 가 있으면 session 칸(check · state 모두) · 없거나 빈 값이면 키가 없다
 #   ledger-same-as-uninstrumented    같은 원장 경로 · 같은 조작을 사건 기록 함수만 비운 판정기 · 그대로인 판정기 · 사건 파일 자리가 폴더라
-#                                    기록이 실패하는 판정기로 돌려 조작마다 원장 바이트 · 승인 도장 · 종료 코드 · stdout 이 같다(실패 판은 경고만)
+#                                    기록이 실패하는 판정기로 돌려 조작마다 원장 바이트 · 승인 도장 · 종료 코드 · stdout 이 같다(실패 판은 경고만 · 줄 끝의 마지막 실행 꼬리표는 뺀다 — 걸린 초는 실행마다 다르다)
 #   concurrent-append                한 폴더의 원장 8개(게이트 20개씩)를 동시에 돌린다 → 160줄 · 줄마다 JSON · ID 유일 · 원장마다 게이트 20개 한 번씩
 #   baseline-and-status-not-counted  `--baseline-probe`(FAIL 게이트의 진단 추적 포함 · 확정 전과 충족 뒤) · `--finalize` · `--status` · 도장 판정(MET) ·
 #                                    건너뛴 게이트(ABANDON · 도구 부재) · `--discover` 는 CHECK 가 돌아도 세는 줄이 없다 — 대조로 `--only` 는 줄이 생긴다 ·
@@ -21,6 +21,14 @@
 #   unrun-recorded                   CHECK 출력에 `…: command not found` 가 있으면 통과 출력이어도 check 한 줄(step · UNRUN) · 원장 본문 그대로 · exit 0 아님
 #   no-path-leak                     CHECK 가 경로를 찍고 FAIL · 강등 · 전이 · 세션까지 남겨도 사건 파일에 임시 경로 조각 · '/' 가 없고 키는 정해진 집합뿐
 # 출력: 장면마다 `<장면>: PASS <설명>` 또는 `<장면>: FAIL <사유>` · 끝에 `events: PASS|FAIL` 과 돈 장면 수
+#   f1430-no-output-in-events        check 줄의 새 칸은 초(수) · 종료 값(정수) · 시간 제한(참거짓)뿐이고 CHECK 가 찍은 글은 사건 파일에 없다 · demote 줄에는 붙지 않는다
+#   f1430-line-by-line               출력을 파이프로 받아도 앞 게이트의 줄이 뒤 게이트가 도는 동안 나온다
+#   f1430-broken-events-file         글자가 깨진 줄, 게이트 · 계약 칸이 글자가 아닌 줄, 초가 수의 범위를 벗어난 줄이 섞여도 판정이 멈추지 않고, 읽을 수 있는 줄의 초는 나온다
+#   f1430-big-events-file            다른 원장의 기록이 60MB 쌓여도 `--status` 의 메모리는 그만큼 늘지 않는다
+#   f1430-slow-events-skipped        기록을 읽는 시간이 다 되면 초만 빠지고 원장 판정은 그대로다
+#   f1430-slow-events-not-budget     기록을 읽는 시간은 게이트의 `--budget` 을 쓰지 않는다
+#   f1463-two-writers-keep-all       한 원장의 서로 다른 게이트 20개씩을 두 실행이 함께 재도 40개가 모두 남는다 · 남이 잠금을 쥔 동안 원장을 쓰지 않는다
+#   f1463-demotion-survives          한쪽이 떨어뜨린 20개와 다른 쪽이 통과시킨 20개가 모두 남는다
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패(인자 · 파일 · 임시 폴더 · 단언기 고장 · 돈 장면 집합이 기대 집합과 다름)
 # ⛔ 장면마다 임시 ROOT. 바깥 FZ_GATES_LEDGER · FZ_GATES_OFF · FZ_GATES_TRACE · FZ_IMPL_ROOT · CLAUDE_CODE_SESSION_ID 는 자식에게 넘기지 않는다.
 # usage: run.sh [--scripts <scripts 폴더>]   (기본: 이 fixture 가 든 트리의 scripts/ — health-check 글롭이 인자 없이 부른다)
@@ -38,7 +46,9 @@ command -v python3 >/dev/null 2>&1 || { echo "SETUP python3 부재"; exit 3; }
 [ -n "$S" ] && [ -f "$S/gate_check.py" ] || { echo "SETUP gate_check.py 없음: ${S:-?}"; exit 3; }
 
 PYTHONDONTWRITEBYTECODE=1 python3 -B - "$S" <<'PY'
-import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, traceback
+import contextlib, fcntl, hashlib, importlib.util, io, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, traceback
+from types import SimpleNamespace
+from unittest import mock
 
 
 def _crash(*exc):   # 단언기 고장은 3 — 미처리 예외의 기본 exit 1 은 '단언 실패' 와 구별되지 않는다
@@ -54,13 +64,14 @@ GC = pathlib.Path(sys.argv[1]) / "gate_check.py"
 PY = sys.executable
 EXPECTED = ("first-pass", "fail-then-pass", "demote", "reverify-kind", "contract-revision", "event-id-unique",
             "session-stamped", "ledger-same-as-uninstrumented", "concurrent-append", "baseline-and-status-not-counted",
-            "no-path-leak", "unrun-recorded", "finalize-session-mark")
+            "no-path-leak", "unrun-recorded", "finalize-session-mark", "f1430-no-output-in-events", "f1430-line-by-line", "f1430-broken-events-file", "f1430-big-events-file", "f1430-slow-events-skipped", "f1430-slow-events-not-budget",
+            "f1463-two-writers-keep-all", "f1463-demotion-survives")
 EVENTS = "gate-events.jsonl"
 SESSION = "CLAUDE_CODE_SESSION_ID"
 ENV = {k: v for k, v in os.environ.items()
        if k not in ("FZ_GATES_LEDGER", "FZ_GATES_OFF", "FZ_GATES_TRACE", "FZ_IMPL_ROOT", SESSION)}
 ENV["PYTHONDONTWRITEBYTECODE"] = "1"
-KEYS = {"schema", "id", "type", "ledger", "gate", "kind", "contract", "result", "from", "to", "at", "session"}
+KEYS = {"schema", "id", "type", "ledger", "gate", "kind", "contract", "result", "from", "to", "at", "session", "seconds", "exit", "timed_out", "reused"}
 ID_RE = re.compile(r"[0-9a-f]{32}\Z")
 AT_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
 GATE_LINE = re.compile(r"- \[[ x]\] ([A-Za-z0-9_.-]+):")
@@ -72,6 +83,7 @@ BARE = ("import importlib.util, sys\n"
         "m.append_events = lambda *_a, **_k: None\n"
         "sys.argv = sys.argv[1:]\n"
         "sys.exit(m.main())\n")
+NOTE = re.compile(r" \(마지막 실행 \d+\.\d초 · [^()\n]+\)$", re.M)   # 줄 끝의 꼬리표 — 초는 실행마다 다르다
 RAN, FAILED = [], []
 
 
@@ -363,7 +375,7 @@ try:
             for (op, rc_a, so_a, led_a), (_, rc_b, so_b, led_b) in zip(bare, other):
                 label = " ".join(op) or "기본 실행"
                 c.need(rc_a == rc_b, f"{name} {label}: exit 같음", f"{rc_a} / {rc_b}")
-                c.need(so_a == so_b, f"{name} {label}: stdout 같음", f"{so_a[-120:]} / {so_b[-120:]}")
+                c.need(NOTE.sub("", so_a) == NOTE.sub("", so_b) and len(NOTE.findall(so_a)) == len(NOTE.findall(so_b)), f"{name} {label}: stdout 같음", f"{so_a[-120:]} / {so_b[-120:]}")
                 c.need(led_a == led_b, f"{name} {label}: 원장 바이트 같음", f"{len(led_a)}B / {len(led_b)}B")
         stamps = [[ln for ln in log[-1][3].splitlines() if ln.startswith("  APPROVED_ORACLE_HASH: ")] for log in (bare, inst, broken)]
         c.need(len(stamps[0]) == 2 and stamps[0] == stamps[1] == stamps[2], "세 판의 승인 도장 줄이 같다", stamps)
@@ -489,6 +501,129 @@ try:
         c.need(not bad and [shape(r) for r in recs] == [("check", "G1", "step", "UNRUN")], "check · G1 · step · UNRUN 한 줄",
                [shape(r) for r in recs])
         c.need(c.text() == before, "원장 본문 그대로(EVIDENCE pending)")
+
+    # ── f1430-no-output-in-events — 더한 칸에 CHECK 가 찍은 글이 섞이지 않는다 ─────────────────────
+    with Scene("f1430-no-output-in-events", "check 줄에 초 · 종료 값 · 시간 제한 · CHECK 가 찍은 글은 없음 · demote 줄에는 새 칸 없음", pre="echo zz-secret-word; ") as c:
+        rcs = [c.gc("--only", "G1")[0]]
+        c.set("G1", "bad")
+        rcs.append(c.gc("--only", "G1")[0])
+        recs, bad = c.events()
+        raw = (c.led.parent / EVENTS).read_text(encoding="utf-8") if (c.led.parent / EVENTS).is_file() else ""
+        checks = [r for r in recs if r["type"] == "check"]
+        c.need(rcs == [0, 1] and [r["type"] for r in recs] == ["check", "check", "demote"] and not bad, "PASS 뒤 강등", [shape(r) for r in recs])
+        c.need([(r.get("exit"), r.get("timed_out")) for r in checks] == [(0, False), (1, False)], "종료 값 · 시간 제한", checks)
+        c.need(all(type(r.get("seconds")) is float and 0 <= r["seconds"] < 60 for r in checks), "초는 수다", checks)
+        c.need("zz-secret-word" in c.gc("--only", "G1")[1] and "zz-secret-word" not in raw, "대조 — 찍은 글은 화면에 있고 사건 파일에 없다", raw)
+        c.need(not {"seconds", "exit", "timed_out"} & set(recs[-1]), "demote 줄에는 새 칸이 없다", recs[-1])
+
+    # ── f1430-broken-events-file — 사건 파일이 깨져도 원장 판정은 그대로다 ─────────────────────────────
+    with Scene("f1430-broken-events-file", "깨진 줄은 건너뛰고 나머지로 마지막 실행을 말한다") as c:
+        c.set("G1", "no")
+        c.gc("--only", "G1")
+        log = c.led.parent / EVENTS
+        row = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+        with open(log, "ab") as fh:
+            fh.write(b"\xff\xfe\n" + b"[" * 200_000 + b"\n" + json.dumps(dict(row, gate=["G1"])).encode() + b"\n" + json.dumps(dict(row, ledger="other", seconds=99.0)).encode() + b"\n")
+        rc, out = c.gc("--status")
+        c.need(rc == 1 and re.search(r"UNMET G1: .* \(마지막 실행 \d+\.\d초 · exit 1\)$", out, re.M) and "99.0초" not in out, "깨진 줄이 섞이면 --status 가 멈추거나 초를 잃는다", f"rc={rc} {out}")
+        for took in (10 ** 400, float("nan"), -5):
+            with open(log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(dict(row, seconds=took)) + "\n")
+            rc, out = c.gc("--status")
+            c.need(rc == 1 and re.search(r"UNMET G1: .* \(마지막 실행 exit 1 · 그 앞에 돈 시간 \d+\.\d초\)$", out, re.M), "초가 깨진 줄 뒤에 판정이 멈추거나 앞서 잰 초를 잃는다", f"rc={rc} {out}")
+        log.write_bytes(json.dumps(dict(row, contract={"x": 1})).encode() + b"\n" + json.dumps(dict(row, contract="zz")).encode().replace(b"zz", b"\xff") + b"\n")
+        rc, out = c.gc("--finalize")
+        c.need(rc == 0, "계약 칸이 깨진 줄이 있으면 확정이 멈춘다", f"rc={rc} {flat(out)}")
+        log.write_bytes(b"\xff\xfe\n" + b'{"ledger": \n' + b"".join(json.dumps(dict(row, ledger=x)).encode() + b"\n" for x in (["gone"], "gone")))
+        rc, out = c.gc("--finalize")
+        c.need(rc == 0 and "F-1221" in out, "이 원장의 사건이 없고 깨진 줄만 섞여도 확정이 멈추지 않고, 다른 원장의 기록은 알린다", f"rc={rc} {flat(out)}")
+
+    # ── f1430-big-events-file — 사건 파일이 커도 판정이 그것을 통째로 담지 않는다 ─────────────────────────────
+    with Scene("f1430-big-events-file", "다른 원장의 기록 60MB 가 쌓여도 --status 의 메모리는 그만큼 늘지 않는다") as c:
+        c.set("G1", "no")
+        c.gc("--only", "G1")
+        log, peak = c.led.parent / EVENTS, []
+        other = json.dumps(dict(json.loads(log.read_text(encoding="utf-8").splitlines()[-1]), ledger="other")) + "\n"
+        for _ in range(2):
+            p = subprocess.Popen([sys.executable, "-B", str(GC), "--status", str(c.led)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            peak.append(os.wait4(p.pid, 0)[2].ru_maxrss * (1 if sys.platform == "darwin" else 1024))
+            with open(log, "a", encoding="utf-8") as fh:
+                fh.write(other * (60_000_000 // len(other)))
+        c.need(peak[1] - peak[0] < 30_000_000, "사건 파일을 통째로 담는다", peak)
+
+    # ── f1430-slow-events-skipped — 종료 훅은 판정기를 20초에 끊는다 ─────────────────────────────
+    with Scene("f1430-slow-events-skipped", "기록을 읽는 시간이 다 되어도 판정과 종료 값은 같고 초만 빠진다") as c:
+        c.set("G1", "no")
+        c.gc("--only", "G1")
+        log = c.led.parent / EVENTS
+        log.write_text(log.read_text(encoding="utf-8") * 5, encoding="utf-8")
+        ticking = "import itertools, types; n = itertools.count(); m.LAST_RUNS_S = 2; m.time = types.SimpleNamespace(**{**vars(m.time), 'monotonic': lambda: next(n)})"   # 볼 때마다 1초 — 몇 줄 읽은 뒤에 시간이 다 된다
+        full, late = c.gc("--status"), subprocess.run([PY, "-B", "-c", BARE.replace("m.append_events = lambda *_a, **_k: None", ticking), str(GC), "--status", str(c.led)],
+                                                      cwd=str(c.r), env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        c.need(NOTE.search(full[1]) and (late.returncode, late.stdout + late.stderr) == (full[0], NOTE.sub("", full[1])), "시간이 다 되면 판정이 달라지거나 초를 끝까지 읽는다", f"{full} {late.stdout}")
+
+    # ── f1430-slow-events-not-budget — 곁 기록을 읽는 시간은 게이트의 예산이 아니다 ─────────────────────────────
+    with Scene("f1430-slow-events-not-budget", "기록을 읽는 데 3초가 걸려도 4초 예산의 게이트는 돈다") as c:
+        slow = "import time; m.last_runs = lambda _: time.sleep(3) or {}"
+        p = subprocess.run([PY, "-B", "-c", BARE.replace("m.append_events = lambda *_a, **_k: None", slow), str(GC), "--budget", "4", str(c.led)],
+                           cwd=str(c.r), env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        c.need(p.returncode == 0 and c.count() == 1, "읽는 시간이 게이트의 예산을 쓴다", p.stdout)
+
+    # ── f1430-line-by-line — 뒤 게이트가 도는 동안 앞 게이트의 줄이 나온다 ─────────────────────────────
+    with Scene("f1430-line-by-line", "앞 게이트의 줄을 읽은 뒤에야 뒤 게이트를 놓아준다 — 파이프에 모아 두면 그 줄이 오지 않는다", ("G1", "G2"), finalize=False) as c:
+        c.led.write_text(c.text().replace("  CHECK: n=$(cat n.G2", "  CHECK: while [ ! -e go ]; do sleep 0.1; done; n=$(cat n.G2"), encoding="utf-8")
+        rc, out = c.gc("--finalize")
+        if rc != 0 or "while [ ! -e go ]" not in c.text():
+            raise Setup(f"{c.name} 원장 준비 실패 rc={rc} {flat(out)}")
+        p = subprocess.Popen([PY, "-B", str(GC), str(c.led)], cwd=str(c.r), env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        seen, early = [], threading.Event()
+
+        def read():
+            for ln in p.stdout:
+                seen.append(ln)
+                if ln.startswith("  PASS  G1"):
+                    early.set()
+        t = threading.Thread(target=read, daemon=True)
+        t.start()
+        got = early.wait(20) and p.poll() is None
+        (c.r / "go").write_text("", encoding="utf-8")
+        p.wait(timeout=60)
+        t.join(10)
+        c.need(got, "뒤 게이트를 놓아주기 전에 앞 게이트의 줄이 왔다", "".join(seen))
+        c.need(p.returncode == 0 and any(ln.startswith("  PASS  G2") for ln in seen), "둘 다 통과", "".join(seen))
+
+    # ── f1463 — 한 원장의 서로 다른 게이트를 두 실행이 함께 잰다 ─────────────────────────────────────
+    half = [[f"G{k}" for k in range(1, 21)], [f"G{k}" for k in range(21, 41)]]
+
+    def both(c):
+        ps = [subprocess.Popen([PY, "-B", str(GC), "--only", ",".join(h), str(c.led)], cwd=str(c.r), env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for h in half]
+        outs = [p.communicate(timeout=300)[0] for p in ps]
+        boxes = dict(re.findall(r"^- \[([ x])\] (G\d+):", c.text(), re.M)[i][::-1] for i in range(40))
+        return [p.returncode for p in ps], boxes, outs
+
+    with Scene("f1463-two-writers-keep-all", "두 실행이 20개씩 함께 재도 40개가 모두 충족으로 남는다 · 남이 잠금을 쥔 동안 쓰지 않는다", (*half[0], *half[1])) as c:
+        rcs, boxes, outs = both(c)
+        c.need(rcs == [0, 0] and sum(v == "x" for v in boxes.values()) == 40, "40개 모두 충족", f"rc {rcs} · 충족 {sum(v == 'x' for v in boxes.values())} {outs[0][-200:]}")
+        with open(f"{c.led}.lock", "a") as fh:   # 경합을 운에 맡기지 않는다 — 잠금을 쥔 채 CHECK 가 끝나기를 보고, 놓기 전까지 원장이 그대로인지 잰다
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            c.set("G1", "bad")
+            before, n = c.text(), c.count("G1")
+            p = subprocess.Popen([PY, "-B", str(GC), "--only", "G1", str(c.led)], cwd=str(c.r), env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            until = time.monotonic() + 30
+            while c.count("G1") == n and time.monotonic() < until:
+                time.sleep(0.05)
+            time.sleep(1)
+            waited = c.count("G1") == n + 1 and p.poll() is None and c.text() == before
+        c.need(waited and p.wait(timeout=60) == 1 and "- [ ] G1:" in c.text(), "잠금을 놓은 뒤에야 쓴다", f"기다림 {waited} rc={p.returncode}")
+
+    with Scene("f1463-demotion-survives", "한쪽이 떨어뜨린 20개와 다른 쪽이 통과시킨 20개가 모두 남는다", (*half[0], *half[1])) as c:
+        if c.gc()[0] != 0:
+            raise Setup(f"{c.name} 첫 실행이 모두 통과하지 않았다")
+        for g in half[0]:
+            c.set(g, "bad")
+        rcs, boxes, outs = both(c)
+        c.need(rcs == [1, 0] and [g for g, v in boxes.items() if v == " "] == half[0], "떨어진 20개만 미충족", f"rc {rcs} · 미충족 {[g for g, v in boxes.items() if v == ' ']}")
+        c.need(c.text().count("EVIDENCE: pending; demoted") == 20, "강등 기록 20줄", c.text().count("EVIDENCE: pending; demoted"))
 except Setup as e:
     print(f"SETUP {e}")
     sys.exit(3)

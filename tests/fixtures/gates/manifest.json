@@ -6847,6 +6847,54 @@
       "why": "F-1058 — 확정 뒤 FAIL 을 본 게이트의 계약을 바꿔 다시 찍는 것은 사용자 결정이다: 전체 --finalize 도 같은 술어로 거부한다(보강만 막으면 전체 재확정이 우회로다)"
     },
     {
+      "id": "f1058-two-failed-both-refused",
+      "category": "finalize",
+      "ledger": "finalize/restamp-fail.md",
+      "mode": "finalize",
+      "pre": [
+        {
+          "replace": [
+            "CHECK: echo g2 ok",
+            "CHECK: echo g2 bad"
+          ]
+        },
+        [
+          "--finalize"
+        ],
+        {
+          "args": [
+            "--only",
+            "G1,G2"
+          ],
+          "exit": 1
+        },
+        {
+          "replace": [
+            "CHECK: echo g1 bad",
+            "CHECK: echo g1 ok"
+          ]
+        },
+        {
+          "replace": [
+            "CHECK: echo g2 bad",
+            "CHECK: echo g2 ok"
+          ]
+        }
+      ],
+      "args": [],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "expect_stdout": [
+          "재도장 거부(F-1058)",
+          "  G1: 계약을 단 마지막 실행이 FAIL 이다",
+          "  G2: 계약을 단 마지막 실행이 FAIL 이다"
+        ],
+        "max_seconds": 30
+      },
+      "why": "F-1058 · F-1430 — 떨어진 게이트가 둘이면 둘 다 이름을 댄다: 사건을 한 번만 읽히는 꼴로 넘기면 첫 게이트가 다 읽어 둘째가 승인 없이 지나간다"
+    },
+    {
       "id": "f1058-stamp-deleted-only-refused",
       "category": "finalize",
       "ledger": "finalize/restamp-fail.md",
@@ -11113,6 +11161,491 @@
         ]
       },
       "why": "원장을 쓰는 모드가 먼저 돌아 모형 옵션이 말없이 버려지지 않는다"
+    },
+    {
+      "id": "f1430-timeout-vs-exit",
+      "category": "last-run",
+      "ledger": "lastrun/fails.md",
+      "pre": [
+        {
+          "replace": [
+            "EXPECT: g4 ok",
+            "EXPECT: g4 other"
+          ]
+        },
+        [
+          "--finalize"
+        ]
+      ],
+      "args": [
+        "--only",
+        "G1,G2,G4"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout_count": {
+          " · exit 1)": 1,
+          " · exit 0)": 1,
+          " · 시간 제한)": 1
+        },
+        "expect_file_contains": {
+          "lastrun/gate-events.jsonl": {
+            "\"exit\": 1, \"timed_out\": false, \"result\": \"FAIL\"": 1,
+            "\"exit\": 0, \"timed_out\": false, \"result\": \"FAIL\"": 1,
+            "\"exit\": -9, \"timed_out\": true, \"result\": \"FAIL\"": 1
+          }
+        }
+      },
+      "why": "F-1430 — 코드가 틀려 떨어진 것과 시한에 닿은 것이 줄과 사건에서 갈린다 · 앞에는 둘 다 같은 FAIL 이라 시한만 늘리면 될 게이트의 코드를 고치러 갔다",
+      "serial": true
+    },
+    {
+      "id": "f1430-timeout-waiting-for-output",
+      "category": "last-run",
+      "ledger": "lastrun/fails.md",
+      "pre": [
+        [
+          "--finalize"
+        ]
+      ],
+      "args": [
+        "--only",
+        "G3"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout_count": {
+          " · 시간 제한)": 1
+        },
+        "expect_file_contains": {
+          "lastrun/gate-events.jsonl": {
+            "\"exit\": 0, \"timed_out\": true, \"result\": \"FAIL\"": 1
+          }
+        }
+      },
+      "why": "F-1430 — 명령은 0 으로 끝났는데 자식이 출력을 쥔 채 시한에 닿은 것도 시간 제한이다 · EXPECT 불일치로만 적히면 코드를 고치러 간다",
+      "serial": true
+    },
+    {
+      "id": "f1430-overflow-is-not-timeout",
+      "category": "last-run",
+      "ledger": "execution/output-overflow.md",
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout_absent": [
+          "시간 제한"
+        ],
+        "expect_file_contains": {
+          "execution/gate-events.jsonl": {
+            "\"timed_out\": false": 1
+          }
+        }
+      },
+      "why": "F-1430 — 출력이 넘쳐 끊은 것은 시간 제한이 아니다 · 시한을 늘려도 낫지 않는다"
+    },
+    {
+      "id": "f1430-first-fail-has-seconds",
+      "category": "last-run",
+      "ledger": "lastrun/fails.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1
+        }
+      ],
+      "args": [
+        "--status"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_contains": {
+          "EVIDENCE: pending": 4
+        },
+        "expect_stdout": [
+          "UNMET G1: 바로 틀린 게이트 (마지막 실행 "
+        ],
+        "expect_stdout_count": {
+          "마지막 실행": 1,
+          " · exit 1)": 1
+        }
+      },
+      "why": "F-1430 — 첫 실행 실패는 원장에 pending 그대로라 아직 안 잰 것과 같아 보인다 · 기록 판정이 마지막 실행의 초와 까닭을 말한다"
+    },
+    {
+      "id": "f1430-old-events-status",
+      "category": "last-run",
+      "ledger": "lastrun/fails.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        {
+          "event": {
+            "gate": "G1",
+            "result": "FAIL"
+          }
+        }
+      ],
+      "args": [
+        "--status"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "UNMET G1: 바로 틀린 게이트\n"
+        ],
+        "expect_stdout_absent": [
+          "마지막 실행"
+        ]
+      },
+      "why": "F-1430 — 초가 없던 때의 사건 줄은 모르는 것으로 읽는다 · 0초로 읽거나 깨지지 않는다"
+    },
+    {
+      "id": "f1430-restamped-not-last-run",
+      "category": "last-run",
+      "ledger": "lastrun/fails.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [
+          "--only",
+          "G4"
+        ],
+        {
+          "replace": [
+            "CRITERION: 늘 통과한다",
+            "CRITERION: 언제나 통과한다"
+          ]
+        },
+        [
+          "--finalize",
+          "--only",
+          "G4"
+        ]
+      ],
+      "args": [
+        "--status"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "UNMET G4: 통과하는 게이트\n"
+        ],
+        "expect_stdout_absent": [
+          "마지막 실행"
+        ]
+      },
+      "why": "F-1430 — 다시 확정한 게이트는 아직 잰 적이 없다 · 앞 계약으로 잰 초를 지금 계약의 것처럼 내지 않는다"
+    },
+    {
+      "id": "f1430-summary-ids-kept",
+      "category": "last-run",
+      "ledger": "lastrun/fails.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        {
+          "args": [
+            "--only",
+            "G1"
+          ],
+          "exit": 1
+        }
+      ],
+      "args": [
+        "--status"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "UNMET: 4 (met: 0, abandoned: 0, deferred: 0)\n  G1\n  G2\n  G3\n  G4\n",
+          "(마지막 실행 "
+        ]
+      },
+      "why": "F-1430 — 요약 뒤의 id 목록은 종료 훅과 단계 마감이 읽는다 · 꼬리표가 붙지 않는다"
+    },
+    {
+      "id": "f1420-affected-short-first",
+      "category": "last-run",
+      "ledger": "lastrun/order.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        []
+      ],
+      "args": [
+        "--affected-by",
+        "lastrun/src.txt"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "AFFECTED: G2,G3,G1\n"
+        ],
+        "expect_stdout_count": {
+          " (마지막 실행 ": 3
+        }
+      },
+      "why": "F-1420 — 근거가 바뀐 충족 게이트는 마지막 실행이 짧은 것부터 낸다 · 원장 차례는 느린 것이 앞이다",
+      "serial": true
+    },
+    {
+      "id": "f1420-affected-unknown-last",
+      "category": "last-run",
+      "ledger": "lastrun/order.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [],
+        {
+          "remove": "lastrun/gate-events.jsonl"
+        },
+        [
+          "--only",
+          "G3"
+        ],
+        {
+          "event": {
+            "gate": "G1",
+            "result": "FAIL",
+            "seconds": 0.0,
+            "exit": -9,
+            "timed_out": true
+          }
+        },
+        {
+          "event": {
+            "gate": "G1",
+            "result": "PASS",
+            "seconds": 0.0,
+            "exit": 0,
+            "reused": true
+          }
+        }
+      ],
+      "args": [
+        "--affected-by",
+        "lastrun/src.txt"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "AFFECTED: G3,G1,G2\n"
+        ],
+        "expect_stdout_count": {
+          " (마지막 실행 결과를 다시 씀)": 1,
+          " (마지막 실행 ": 2
+        }
+      },
+      "why": "F-1420 — 잰 적 없는 것은 뒤에 원장 차례로 둔다 · 0초로 읽으면 맨 앞에 온다 · 금방 끊긴 기록뿐인 것도 잰 적 없는 것이다"
+    },
+    {
+      "id": "f1420-broken-gate-before-recheck",
+      "category": "last-run",
+      "ledger": "lastrun/order.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [],
+        {
+          "replace": [
+            "good",
+            "broken"
+          ],
+          "file": "lastrun/src.txt"
+        },
+        [
+          "--affected-by",
+          "lastrun/src.txt"
+        ]
+      ],
+      "args": [
+        "--only",
+        "G2"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "FAIL  G2: 빠른 게이트 (마지막 실행 "
+        ]
+      },
+      "why": "F-1420 — 고친 코드가 앞 게이트의 근거를 깨뜨리면, 재확인을 맡기기 전에 그 이름을 대고 돌려 떨어지는 것을 본다"
+    },
+    {
+      "id": "f1420-reused-keeps-ran-seconds",
+      "category": "last-run",
+      "ledger": "lastrun/order.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [],
+        {
+          "event": {
+            "gate": "G1",
+            "result": "FAIL",
+            "seconds": 0.0,
+            "exit": -9,
+            "timed_out": true
+          }
+        },
+        {
+          "event": {
+            "gate": "G1",
+            "result": "PASS",
+            "seconds": 0.0,
+            "exit": 0,
+            "reused": true
+          }
+        },
+        {
+          "event": {
+            "gate": "G2",
+            "result": "PASS",
+            "seconds": 0.0,
+            "exit": 0
+          }
+        },
+        {
+          "event": {
+            "gate": "G2",
+            "result": "FAIL",
+            "seconds": 60.0,
+            "exit": -9,
+            "timed_out": true
+          }
+        }
+      ],
+      "args": [
+        "--affected-by",
+        "lastrun/src.txt"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "AFFECTED: G3,G1,G2\n",
+          "(마지막 실행 60.0초 · 시간 제한)"
+        ],
+        "expect_stdout_absent": [
+          "돈 시간 0.0초"
+        ],
+        "expect_stdout_count": {
+          " (마지막 실행 결과를 다시 씀 · 그 앞에 돈 시간 ": 1,
+          " (마지막 실행 ": 3
+        }
+      },
+      "serial": true,
+      "why": "F-1420 — 앞 결과를 다시 쓴 실행과 금방 끊긴 실행의 초는 검사의 길이가 아니다: 실제로 돈 초로 차례를 정하고, 오래 돌다 끊긴 것은 그만큼 긴 것으로 본다"
+    },
+    {
+      "id": "f1420-unmeasured-keeps-ran-seconds",
+      "category": "last-run",
+      "ledger": "lastrun/order.md",
+      "pre": [
+        [
+          "--finalize"
+        ],
+        [],
+        {
+          "event": {
+            "gate": "G1",
+            "result": "UNRUN",
+            "seconds": 0.0,
+            "exit": 0
+          }
+        },
+        {
+          "event": {
+            "gate": "G3",
+            "result": "FAIL",
+            "seconds": 0.0,
+            "exit": null
+          }
+        },
+        {
+          "event": {
+            "gate": "G1",
+            "result": "UNRUN",
+            "exit": 0
+          }
+        }
+      ],
+      "args": [
+        "--affected-by",
+        "lastrun/src.txt"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 60,
+        "expect_stdout": [
+          "AFFECTED: G2,G3,G1\n"
+        ],
+        "expect_stdout_absent": [
+          "돈 시간 0.0초"
+        ],
+        "expect_stdout_count": {
+          " (마지막 실행 미판정 · 그 앞에 돈 시간 ": 1,
+          " (마지막 실행 실행하지 못함 · 그 앞에 돈 시간 ": 1
+        }
+      },
+      "serial": true,
+      "why": "F-1420 — 재지 못한 실행은 금방 끝나 초가 짧다: 그것을 검사의 길이로 읽으면 긴 게이트가 재확인 앞의 짧은 것으로 꼽힌다"
+    },
+    {
+      "id": "f1420-reused-recorded",
+      "category": "last-run",
+      "ledger": "runonce/shared.md",
+      "git_repo": "runonce/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/runonce/repo",
+        "RR": "{PLUGIN_ROOT}/scripts/run_runners.py"
+      },
+      "expect": {
+        "exit": 1,
+        "mutates": true,
+        "max_seconds": 30,
+        "expect_file_contains": {
+          "runonce/gate-events.jsonl": {
+            "\"reused\": true": 1,
+            "\"gate\": \"G2\"": 1
+          }
+        }
+      },
+      "why": "F-1420 — 한 실행 안에서 앞 게이트의 결과를 받은 게이트만 사건에 reused 가 붙는다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",
