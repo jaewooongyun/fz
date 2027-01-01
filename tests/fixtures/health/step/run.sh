@@ -1,6 +1,7 @@
 #!/bin/bash
 # gpt-cli: real — 사본에서 health-check 전체 · --step 을 돈다(§4.5 check-gpt-flags 가 실제 GPT CLI 의 --help 를 부른다)
 # @health-scope: harness
+# @slow: 트리 사본에서 Step 경계 점검을 경우마다 실제로 돈다
 # step — `health-check.sh --step`(F-1059 · F-1057 · F-1040) 실제 실행 셀. 선택기 self-test 는 고르는 것만 본다 — 여기서는
 #   고른 것이 실제로 불리고 · 실패가 전파되고 · 정적 행이 빠지지 않는지를 트리 사본에서 잰다.
 #
@@ -150,7 +151,7 @@ def reused(line):
     fns = [re.search(rf"^{n}\(\) \{{.*?^\}}", HC, re.S | re.M) for n in ("classify", "chk_runners")]
     init = re.search(r"^HARNESS_SKIP=\(\).*$", HC, re.M)
     body = "\n".join(["set -u", init.group(0) if init else "", *(f.group(0) if f else "" for f in fns), f"ROOT='{fake}'; STEP_NARROW=0; UNRUN=0",
-                      'record() { echo "ROW $3"; }; detail() { :; }', f"chk_runners '{sys.argv[11]}/tests/fixtures/zzstep/other/run.sh'", 'echo "AT $PASS_AT"'])
+                      'record() { [ "$1" = "러너 시간" ] || echo "ROW $3"; }; detail() { :; }', f"chk_runners '{sys.argv[11]}/tests/fixtures/zzstep/other/run.sh'", 'echo "AT $PASS_AT"'])
     r = subprocess.run(["bash", "-c", body], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
     return r.stdout.split("\n")[:-1] or r.stderr
 marker = "⛔ Step 경계(--step) — 회귀 오라클을 러너 1개 · 바꾼 스크립트 self-test 1개로 좁혔다 · 출하 게이트 아님"

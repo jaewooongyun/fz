@@ -217,7 +217,7 @@ GATE_OPTS = frozenset(("--status", "--reverify", "--confirm", "--set-state", "--
                        "--criterion-drift", "--only", "--scenario-check", "--manifest-sha",
                        "--budget", "--baseline-probe", "--allow-pass", "--no-baseline", "--record", "--prompt-file",
                        "--verify-scope", "--steps", "--changed-files", "--verified", "--approved-by", "--model-probe", "--model-unseen", "--help"))
-GATE_VALUE_OPTS = frozenset(("--confirm", "--set-state", "--from-plan", "--root", "--out", "--impl-root", "--discover",
+GATE_VALUE_OPTS = frozenset(("--confirm", "--set-state", "--self-test", "--from-plan", "--root", "--out", "--impl-root", "--discover",
                              "--verdict-check", "--affected-by", "--criterion-drift", "--only", "--budget", "--allow-pass",
                              "--no-baseline", "--scenario-check", "--manifest-sha", "--record", "--prompt-file", "--steps",
                              "--changed-files", "--verified", "--approved-by", "--model-probe", "--model-unseen"))

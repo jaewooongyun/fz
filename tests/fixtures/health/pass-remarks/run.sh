@@ -16,6 +16,8 @@
 #                                    비고 = 그 줄
 #   c-harness-12-fail-still-fires    exit 1 도구 → 실패(1) · 비고 = 그 FAIL 줄(통과 비고를 넓혀도 실패 판정은 그대로다)
 #   c-harness-12-unrun-still-unrun   `UNRUN:` 표지 + exit 2 도구 → 미실행(UNRUN) · 미실행 수 +1(가드는 exit 0 에만 걸린다)
+#   f1404-cap-row                    러너 시간 행 — 상한을 넘은 러너를 이름과 초로 내고, 머리에 `# @slow: <까닭>` 이 없는 것을 따로 센다. 늦어도 통과다(0) ·
+#                                    상한 안이면 가장 긴 것 하나를 낸다
 #   detail-once-and-on-failure · missing-checker-is-unrun  상세는 검사마다 한 번 · 줄인 실패 비고도 상세를 남긴다 · 검사기 파일이 없으면 미실행
 # 기준 트리(통과 비고 = `^self-test` 만 · 가드 없음 · SKIP 일곱)는 remark-forms · no-denominator · selftest-no-count · retired-skip-gone 이
 # 실패해 exit 1 이다.
@@ -77,7 +79,7 @@ def pieces(text):
     if not m:
         raise Setup("CELL_FAIL 줄을 찾지 못했다")
     got["cell"] = m.group(0)
-    for name in ("detail", "classify", "record3", "viol", "chk_contract_lint", "chk_instrument_size"):
+    for name in ("detail", "classify", "record3", "viol", "chk_contract_lint", "chk_instrument_size", "chk_runners"):
         m = re.search(r"^%s\(\) \{[^\n]*\n.*?^\}$" % name, text, re.M | re.S)   # 여는 줄 꼬리(`# @preflight` 표지 등)를 허용한다
         if not m:
             raise Setup(f"{name} 함수를 찾지 못했다")
@@ -192,6 +194,26 @@ try:
     got_detail = [x for x in extra["DETAIL"] if x]
     check("detail-once-and-on-failure", got_detail == ["[a]", *three, "[b]", "one"], "줄인 실패 비고의 줄이 모두 상세에 있고, 같은 이름의 둘째 상세는 싣지 않는다", got_detail)
     check("missing-checker-is-unrun", rows[-1][1] == "UNRUN" and "검사기가 없다" in rows[-1][2], "검사기 파일이 없는 트리 → 미실행 · 비고에 그 경로", rows[-1])
+
+    # ── 러너 시간 행(F-1404) — 이 트리의 실행기로 짧은 러너 넷을 상한 1초 · 기본 상한으로 돈다
+    with tempfile.TemporaryDirectory(prefix="fz-pass-remarks.") as td:
+        for name, head in (("with-why/run.sh", "# @slow: 실제로 1초를 기다린다\n"), ("no-why/run.sh", "# @slow:\n"), ("quick/run.sh", ""), ("slow.test.js", "// @slow: 실제로 1초를 기다린다\n")):
+            f = pathlib.Path(td, name)
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(head + "setTimeout(() => console.log('ok'), 1100)\n" if name.endswith(".js") else "#!/bin/bash\n" + head + ("" if name.startswith("quick") else "sleep 1.1\n") + "echo ok\n", encoding="utf-8")
+        call = "HARNESS_SKIP=() STEP_NARROW=0\n%s\nchk_runners %s" % (P["chk_runners"], " ".join(shlex.quote(str(pathlib.Path(td, x))) for x in ("with-why/run.sh", "no-why/run.sh", "quick/run.sh", "slow.test.js")))
+        capped, _ = run_block(P, TREE, "export FZ_RUNNER_CAP_S=1\n" + call)   # 1.1초는 1초를 넘은 것이다 — 소수를 버리고 견주면 안 넘은 것이 된다
+        roomy, _ = run_block(P, TREE, "unset FZ_RUNNER_CAP_S\n" + call)
+        blind, _ = run_block(P, TREE, "python3() { return 1; }\n" + call)   # 실행기가 결과를 남기지 못했다
+        part, _ = run_block(P, TREE, 'python3() { command python3 "$@"; rm -f "$RR/2.meta"; }\n' + call)   # 하나만 시간이 없다
+    capped, roomy = ({n: (c, note) for n, c, note in x} for x in (capped, roomy))
+    want = r"⚠️ 까닭 없는 것 1개 · 상한 1초 넘음 3개 · with-why \d+\.\d초\(까닭 적힘\) · no-why \d+\.\d초\(⚠️ 까닭 없음\) · slow\.test\.js \d+\.\d초\(까닭 적힘\) · 동시 실행 \d+"
+    ok = [re.fullmatch(w, x.get("러너 시간", ("", ""))[1]) and x["러너 시간"][0] == "0" and x["회귀 오라클"] == ("0", "4개 전건 통과")
+          for w, x in ((want, capped), (r"모두 상한 120초 안 · 가장 긴 것 (with-why|no-why|slow\.test\.js) \d+\.\d초 · 동시 실행 \d+", roomy))]
+    check("f1404-cap-row", all(ok), "상한을 넘은 러너의 이름 · 초 · 까닭 유무가 행에 있고 판정은 통과 그대로다", (capped, roomy))
+    blind, part = ({n: note for n, _, note in x}.get("러너 시간", "") for x in (blind, part))
+    check("f1404-unknown-seconds-named", re.fullmatch(r"잰 러너가 없다 · 동시 실행 \d+ · 초 모름: with-why no-why quick slow\.test\.js", blind)
+          and re.fullmatch(r"잰 것은 모두 상한 120초 안 · 가장 긴 것 \S+ \d+\.\d초 · 동시 실행 \d+ · 초 모름: quick", part), "초를 모르는 러너는 상한 안이라고 하지 않고 이름을 낸다", (blind, part))
 
     # ── 계약 lint — 이 트리의 lint 를 health-check 의 계약 lint 함수로 ──────────
     lst = subprocess.run([sys.executable, "-B", str(TREE / "scripts" / "lint_contracts.py"), "--list"],

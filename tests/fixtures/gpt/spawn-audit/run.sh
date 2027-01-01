@@ -1,4 +1,5 @@
 #!/bin/bash
+# @slow: 호출마다 래퍼를 실제로 돌려 남긴 행을 읽는다
 # spawn 감사 러너 — 래퍼 scripts/gpt-exec.sh 가 호출마다 gpt-calls.tsv 에 남기는 행(관측 전용)을 가짜 CLI(../_shim/codex)로 본다.
 # rollout 은 CLI 0.159.2 형식으로 만든다(R-G1 S1 실측): spawn = function_call spawn_agent · 자식 결과 = 수신자 /root 의 agent_message ·
 # 토큰 = token_count 누적값 · 자식 rollout = session_meta.parent_thread_id 가 부모 세션인 별도 파일 · resume 은 부모 파일에 이어 쓴다.

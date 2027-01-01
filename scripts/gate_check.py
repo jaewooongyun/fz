@@ -34,6 +34,7 @@ from __future__ import annotations
 # fz-readers: waived fence=1,shell=1 — 러너 본문의 if · fi 짝을 세려고 heredoc 본문만 뺀다(짝이 안 맞으면 판정하지 않는다) · 계획 문서(plan.md)의 게이트 블록을 울타리 밖에서 읽는다(모든 계획의 완료 판정기 — 규칙 변경은 별도 범위 · 레지스트리 · 릴리즈 노트 밖 문서)
 import argparse
 import builtins
+import concurrent.futures
 import contextlib
 import glob
 import hashlib
@@ -2168,8 +2169,49 @@ def _write_selftest_transcript(sandbox: Path, spec: dict, label) -> None:
         fh.write(json.dumps(use, ensure_ascii=False) + "\n" + json.dumps(res, ensure_ascii=False) + "\n")
 
 
-def self_test() -> int:
+SELFTEST_SHARDS = 6
+
+
+def _merge_shards(ids, outs) -> tuple:
+    """묶음 출력 [(종료 코드, 글)] → (통과한 사례, 실패 줄) — 둘 다 `ids` 순서다. 어느 묶음도 답하지 않은 사례는 실패다(빠진 것이 통과로 읽히지 않게)."""
+    said, failed = {}, []
+    for n, (rc, out) in enumerate(outs, 1):
+        got = re.findall(r"^  (ok|FAIL) +([^\s:]+)(?:: (.*))?$", out, re.M)
+        said.update({i: (kind, why) for kind, i, why in got})
+        if rc != (EXIT_UNMET if any(kind == "FAIL" for kind, _, _ in got) else EXIT_OK):
+            failed.append(f"묶음 {n}: 종료 값 {rc} 이 사례 결과와 다르다 — {(out.strip().splitlines() or ['출력 없음'])[-1][:200]}")
+    passed = [i for i in ids if said.get(i, ("",))[0] == "ok"]
+    return passed, [f"{i}: {said[i][1] if i in said else '어느 묶음도 결과를 내지 않았다'}" for i in ids if i not in passed] + failed
+
+
+def _sharded_self_test(cases) -> int:
+    """사례를 나눠 같은 명령(`--self-test <id,…>`)을 하위 프로세스로 함께 돈다 — 사례가 환경 변수와 표준 출력을 바꾸므로 스레드로 나누지 않는다.
+    시간을 재는 사례(`"serial": true`)는 묶음이 끝난 뒤 혼자 돈다."""
+    def shard(part):
+        p = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), "--self-test", ",".join(c["id"] for c in part)],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "FZ_SELFTEST_LIST": "1"})
+        return p.returncode, p.stdout.decode("utf-8", "replace")
+    free, alone = [c for c in cases if not c.get("serial")], [c for c in cases if c.get("serial")]
+    parts = [x for x in (free[i::SELFTEST_SHARDS] for i in range(SELFTEST_SHARDS)) if x]
+    with concurrent.futures.ThreadPoolExecutor(SELFTEST_SHARDS) as ex:
+        outs = list(ex.map(shard, parts))
+    outs += [shard(alone)] if alone else []
+    passed, failed = _merge_shards([c["id"] for c in cases], outs)
+    lost = _merge_shards(["a", "b", "c"], [(0, "  ok   c\n  ok   a\n"), (2, "Traceback\n")])
+    cell = lost == (["a", "c"], ["b: 어느 묶음도 결과를 내지 않았다", "묶음 2: 종료 값 2 이 사례 결과와 다르다 — Traceback"])
+    if os.environ.get("FZ_SELFTEST_LIST"):
+        for i in passed + (["selftest-shards-complete"] if cell else []):
+            print(f"  ok   {i}")
+    for line in failed + ([] if cell else [f"selftest-shards-complete: 빠진 사례를 세지 못했다 — {lost}"]):
+        print(f"  FAIL {line}")
+    print(f"self-test {len(passed)}/{len(cases)} passed")
+    return EXIT_OK if cell and not failed else EXIT_UNMET
+
+
+def self_test(only: str = "") -> int:
     """⛔ 케이스 목록은 manifest.json 이 SSOT — 여기에 하드코딩하지 않는다.
+
+    `only` = 쉼표로 이은 사례 이름 — 그 사례만 이 프로세스에서 돌고 끝 줄에 `부분 <수>/<전체>` 를 단다. 비면 나눠서 전부 돈다.
 
     fixture 를 임시 디렉토리로 복사해 돌린다. 원장은 실행 중 mutate 되므로
     원본을 그대로 쓰면 self-test 가 자기 입력을 오염시킨다.
@@ -2182,6 +2224,15 @@ def self_test() -> int:
     import lang_packs
     have = {"", *(p.language for p in lang_packs.packs())}
     cases = [c for c in manifest["cases"] if c.get("pack", "") in have]   # `pack` = 그 언어 팩이 내는 경고 — 팩을 뺀 트리에서는 묻지 않는다
+
+    if not only:
+        return _sharded_self_test(cases)
+    names, total = only.split(","), len(cases)
+    unknown = sorted(set(names) - {c["id"] for c in cases})
+    if unknown:
+        print(f"⛔ 매니페스트에 없는 사례: {', '.join(unknown)}", file=sys.stderr)
+        return EXIT_INFRA
+    cases = [c for c in cases if c["id"] in names]
 
     passed, failed = 0, []
     for case in cases:
@@ -2526,8 +2577,8 @@ def self_test() -> int:
                 failed.append(f"{case['id']}: " + ", ".join(reasons))
 
     for line in failed:
-        print(f"  FAIL {line}")
-    print(f"self-test {passed}/{len(cases)} passed")
+        print("  FAIL " + " ⏎ ".join(line.splitlines()))   # 한 사례 = 한 줄 — 나눠 돈 부모가 줄 단위로 읽는다
+    print(f"self-test {passed}/{len(cases)} passed · 부분 {len(cases)}/{total}")
     return EXIT_OK if not failed else EXIT_UNMET
 
 
@@ -4756,7 +4807,7 @@ def _dispatch(argv, quiet: bool = False) -> int:
     parser.add_argument("--set-state", metavar="STATE",
                         help="STATE 전이 (planned|active|ready_for_review|closed). 전진은 전 게이트 충족 시만 · "
                              "active→planned 는 승인 + 진행 기록 0 일 때만 · planned→active 는 증명 불요")
-    parser.add_argument("--self-test", action="store_true", help="매니페스트 fixture 실행")
+    parser.add_argument("--self-test", nargs="?", const="", metavar="ID,…", help="매니페스트 fixture 실행 — 이름을 대면 그 사례만")
     parser.add_argument("--from-plan", metavar="PLAN_JSON",
                         help="plan steps[] 를 원장으로 변환 (--root, --out 필수)")
     parser.add_argument("--root", metavar="DIR", help="--from-plan 의 WORK_DIR (realpath 로 정규화)")
@@ -4821,8 +4872,8 @@ def _dispatch(argv, quiet: bool = False) -> int:
         if extra != ([] if opt.model_unseen is None else ["model_unseen"]) or None not in (opt.model_probe, opt.model_unseen):
             print("⛔ --model-probe 와 --model-unseen 은 각각 단독 모드다", file=sys.stderr)
             return EXIT_INFRA
-    if opt.self_test:
-        return self_test()
+    if opt.self_test is not None:
+        return self_test(opt.self_test)
     # ⛔ ledger 위치 인자 요구보다 **먼저** — discover 는 디렉토리를 받는다
     if opt.discover:
         return discover(opt.discover)

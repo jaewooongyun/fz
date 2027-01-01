@@ -1,5 +1,6 @@
 #!/bin/bash
 # diff-parse: not-a-diff — `^- ` grep 은 evidence/ci-status.md(markdown 목록 줄)를 본다. diff 줄은 gather.sh · numstat_fallback.awk 소관이다.
+# @slow: 셀마다 fork 저장소를 만들어 수집 스크립트를 처음부터 끝까지 돌린다
 # gather.sh PR 모드 회귀 판정 — 합성 fork 저장소 + 공용 gh shim(`tests/fixtures/peer-review/_shim/gh`)으로 오프라인 재생한다.
 #
 # ⛔ 네트워크 0 (EC-31): 원격은 로컬 bare 저장소 **경로** · GIT_ALLOW_PROTOCOL=file · shim 을 PATH 맨 앞 · GH_* env 제거 ·

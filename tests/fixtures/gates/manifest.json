@@ -122,6 +122,7 @@
     },
     {
       "id": "exec-pass",
+      "serial": true,
       "category": "execution",
       "ledger": "execution/pass.md",
       "expect": {
@@ -153,6 +154,7 @@
     },
     {
       "id": "exec-timeout",
+      "serial": true,
       "category": "execution",
       "ledger": "execution/timeout.md",
       "expect": {
@@ -164,6 +166,7 @@
     },
     {
       "id": "exec-orphan-descendant",
+      "serial": true,
       "category": "execution",
       "ledger": "execution/orphan-descendant.md",
       "expect": {
@@ -774,6 +777,7 @@
     },
     {
       "id": "root-stdin-wait",
+      "serial": true,
       "category": "root",
       "ledger": "root/stdin-wait.md",
       "expect": {
@@ -840,6 +844,7 @@
     },
     {
       "id": "exec-late-descendant",
+      "serial": true,
       "category": "execution",
       "ledger": "execution/late-descendant.md",
       "expect": {
@@ -854,6 +859,7 @@
     },
     {
       "id": "exec-leaky-pass",
+      "serial": true,
       "category": "execution",
       "ledger": "execution/leaky-pass.md",
       "expect": {
@@ -1107,6 +1113,7 @@
     },
     {
       "id": "exec-boundary-synthesis",
+      "serial": true,
       "category": "execution",
       "ledger": "execution/boundary-synthesis.md",
       "expect": {
@@ -2626,6 +2633,7 @@
     },
     {
       "id": "baseline-timeout-unrun",
+      "serial": true,
       "category": "baseline",
       "ledger": "baseline/timeout.md",
       "args": [
@@ -2857,6 +2865,7 @@
     },
     {
       "id": "f773-baseline-trace-after-budget",
+      "serial": true,
       "category": "baseline",
       "ledger": "baseline/trace-budget.md",
       "args": [
@@ -9318,6 +9327,7 @@
     },
     {
       "id": "f1104-slow-fingerprint-not-reused",
+      "serial": true,
       "category": "reverify",
       "ledger": "runonce/reverify.md",
       "pre": [

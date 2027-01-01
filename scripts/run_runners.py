@@ -10,9 +10,9 @@
   --jobs N        동시 실행 수(1 이면 직렬 · 옛 동작과 같다). 기본 4
   --cwd DIR       러너를 돌릴 작업 폴더(health-check 는 플러그인 루트)
   --out-dir DIR   러너마다 `<i>.rc` · `<i>.out` · `<i>.meta`(i = 입력 순서 0부터)를 쓴다. 러너가 아무것도 못 남기면 rc 2 + `UNRUN:` 표지
-                  meta 한 줄 = `load_start=<1분 부하> load_end=<1분 부하> solo=0|1 retried=0|1 first_rc=<첫 시도 rc> reused=0|1 at=<실제로 돈 시각>`
-                  (부하를 못 재거나 돌지 않았으면 '?'). 다시 쓴 러너가 있으면 `reused` 파일에 `<수> <그 가운데 가장 이른 실행 시각>` 한 줄
-  -- RUNNER...    `bash RUNNER` 로 돈다. 실행 전후 러너 바이트가 다르면 rc 2 + `UNRUN:` 로 남긴다(F-948 — bash 는 스크립트를 읽어 가며
+                  meta 한 줄 = `load_start=<1분 부하> load_end=<1분 부하> solo=0|1 retried=0|1 first_rc=<첫 시도 rc> reused=0|1 at=<실제로 돈 시각> seconds=<걸린 초>`
+                  (부하를 못 재거나 돌지 않았으면 '?' · 다시 쓴 러너의 초는 실제로 돌았을 때의 값이다). 다시 쓴 러너가 있으면 `reused` 파일에 `<수> <그 가운데 가장 이른 실행 시각>` 한 줄
+  -- RUNNER...    `bash RUNNER` 로 돈다(`.js` 는 `node` — 없으면 rc 2 + `UNRUN:`). 실행 전후 러너 바이트가 다르면 rc 2 + `UNRUN:` 로 남긴다(F-948 — bash 는 스크립트를 읽어 가며
                   실행해서 도는 러너를 고치면 거짓 문법 오류가 난다 · 고친 뒤 배치를 다시 돈다).
                   ⛔ 실행기는 대상 트리에 사본 · 표지 파일을 쓰지 않는다 — 트리를 복사 · 순회하는 러너와 경합한다(F-1042 · 같은 폴더 사본에서
                   rsync 가 사라진 파일에 exit 23)
@@ -20,7 +20,8 @@
   시간 민감 러너(머리 4KB 에 `# runner: timing-sensitive` 줄) — 병렬 묶음이 다 끝난 뒤 하나씩 돈다. 준비 실패(SETUP 표지 exit 3)면
   한 번만 다시 돌고 출력 첫 줄에 `RETRY:` 를 단다. 판정 실패(exit 1 등)는 다시 돌리지 않는다 — 실제 회귀를 재시도로 통과시키지 않는다(F-575:
   준비 창이 초 단위인 러너가 부하 평균 약 190 에서 준비를 놓쳐 릴리스 게이트를 실패시켰다 · 대상 단언은 직접 실행 3회 모두 맞았다)
-exit: 0 = 전부 실행(결과는 rc 파일이 말한다) · 2 = 인자 오류(⛔ 통과 아님)
+  묶음이 끝나면 `RUNNERS <수> · rc≠0 <수>: <이름>(rc <값>) … · 다시 씀 <수>: <이름> …` 한 줄을 낸다 — 손으로 부른 사람이 결과 파일을 열지 않고도 실패를 본다(F-1413)
+exit: 0 = 전부 실행(결과는 rc 파일이 말한다 — 실패한 러너가 있어도 0 이다) · 2 = 인자 오류(⛔ 통과 아님)
 
 --once RUNNER [ARG...] (F-1056) — 게이트 CHECK 가 러너를 부르는 꼴. `bash RUNNER ARG...` 를 지금 폴더에서 돌리고 출력 · 종료 코드를 그대로 낸다.
   환경 `FZ_RUNNER_CACHE`(gate_check 가 부작용 없는 게이트에 실행마다 새 폴더로 준다)가 있으면 열쇠(러너의 부른 경로 · 실경로 · 내용 · 인자 ·
@@ -294,8 +295,11 @@ def _exec(runner: str, cwd: str, env=None):
     try:
         if not os.path.isfile(os.path.join(cwd, runner)):   # 실행(bash · cwd=cwd)과 같은 기준으로 찾는다 — 프로세스 cwd 가 아니다
             return UNRUN, f"UNRUN: 러너 없음 — {runner}\n"
+        tool = "node" if runner.endswith(".js") else "bash"
+        if not shutil.which(tool):
+            return UNRUN, f"UNRUN: {tool} 없음 — {runner} 를 돌리지 못했다\n"
         before = _bytes(os.path.join(cwd, runner))
-        p = subprocess.run(["bash", runner if env is None else _abs(runner, cwd)], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        p = subprocess.run([tool, runner if env is None else _abs(runner, cwd)], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)   # 입력을 막는다 — 기록을 나눠 쓰는 `--once` 와 같은 조건이다
         out = p.stdout.decode("utf-8", "replace")
         if _bytes(os.path.join(cwd, runner)) != before:
@@ -322,10 +326,10 @@ def run_one(i: int, runner: str, out_dir: str, passes: Passes) -> None:
         rc, out = _exec(runner, passes.cwd, env)
         retried = 1
         out = f"RETRY: 첫 시도 준비 실패(exit 3 · {why}) — 단독으로 한 번 다시 돌렸다(F-575)\n" + out
-    l1 = load_avg()
+    l1, took = load_avg(), time.monotonic() - t0
     if rc == 0 and not retried:
-        passes.put(runner, rc=0, at=at, seconds=time.monotonic() - t0, out=out)
-    write_result(out_dir, i, rc, out, load_start=l0, load_end=l1, solo=int(solo), retried=retried, first_rc=first, reused=0, at=at)
+        passes.put(runner, rc=0, at=at, seconds=took, out=out)
+    write_result(out_dir, i, rc, out, load_start=l0, load_end=l1, solo=int(solo), retried=retried, first_rc=first, reused=0, at=at, seconds=f"{took:.1f}")
 
 
 def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
@@ -336,7 +340,7 @@ def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
         got = passes.get(r)
         if got:
             reused.append(got["at"])
-            write_result(out_dir, i, 0, got["out"], load_start="?", load_end="?", solo=0, retried=0, first_rc=0, reused=1, at=got["at"])
+            write_result(out_dir, i, 0, got["out"], load_start="?", load_end="?", solo=0, retried=0, first_rc=0, reused=1, at=got["at"], seconds=f"{float(got['seconds']):.1f}")
         else:
             todo.append((i, r))
     if reused:
@@ -347,6 +351,19 @@ def run_all(runners, jobs: int, cwd: str, out_dir: str) -> None:
         list(ex.map(lambda a: run_one(*a, out_dir, passes), [a for a in todo if a not in solo]))
     for a in solo:   # 병렬 묶음이 다 끝난 뒤 하나씩 — 결과 파일 번호는 입력 순서 그대로다
         run_one(*a, out_dir, passes)
+
+
+def summary(runners, out_dir: str) -> str:
+    """묶음 결과 한 줄(F-1413) — 결과 파일이 없는 러너도 실패로 부른다. 이름은 `폴더/파일` 에서 `/run.sh` 를 뗀 것이다."""
+    bad, old = [], []
+    for i, r in enumerate(runners):
+        name = "/".join(r.split("/")[-3:]).removesuffix("/run.sh")
+        rc, meta = ((_bytes(os.path.join(out_dir, f"{i}.{x}")) or b"").decode("utf-8", "replace").strip() for x in ("rc", "meta"))
+        if rc != "0":
+            bad.append(f"{name}(rc {rc or '없음'})")
+        if " reused=1 " in meta:
+            old.append(name)
+    return f"RUNNERS {len(runners)} · rc≠0 {len(bad)}" + (": " + " ".join(bad) if bad else "") + (f" · 다시 씀 {len(old)}: {' '.join(old)}" if old else "")
 
 
 def run_once(runner: str, args: list) -> int:
@@ -374,9 +391,12 @@ def run_once(runner: str, args: list) -> int:
         return subprocess.run(["bash", runner, *args], stdin=subprocess.DEVNULL).returncode
     fresh = any(os.environ.get(k) for k in FRESH_ENV)
     got, day = within(limit / 4, look) or (None, None)
-    old, name = day or (None, None)
+    (old, name), note = day or (None, None), os.environ.get(RUNNER_NOTICE_ENV)
+    if got and note:
+        with contextlib.suppress(OSError):
+            open(note, "a", encoding="utf-8").close()   # 빈 알림 — 이 실행 안에서 앞 게이트의 결과를 받았다(초가 검사의 길이가 아니다)
     if old:
-        line, note = f"runner={name} ran_at={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(old['at']))}", os.environ.get(RUNNER_NOTICE_ENV)
+        line = f"runner={name} ran_at={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(old['at']))}"
         if note:
             with contextlib.suppress(OSError), open(note, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
@@ -406,6 +426,8 @@ def run_once(runner: str, args: list) -> int:
 
 
 def self_test() -> int:
+    for k in ("FZ_IMPL_ROOT", "FZ_WORK_DIR"):   # 합격 검사가 부르면 켜져 있다 — 시험이 만든 저장소가 아니라 그 트리를 보게 된다
+        os.environ.pop(k, None)
     passed = total = 0
 
     def case(name, ok, detail=""):
@@ -463,8 +485,33 @@ def self_test() -> int:
         run_all(brs, 3, t, d)
         brc = [open(os.path.join(d, f"{i}.rc")).read() for i in range(3)]
         case("parallel-concurrent", brc == ["0", "0", "0"], f"장벽 rc {brc} — 세 러너가 동시에 떠 있지 않았다")
+        # 묶음 한 줄(F-1413) — 실패 · 미실행 · 결과 없음을 이름으로 부른다. 종료 값은 그대로 0 이다(결과는 rc 파일이 말한다)
+        here = os.path.abspath(__file__)
+
+        def batch(name, *runners):
+            d = os.path.join(t, name)
+            os.mkdir(d)
+            r = subprocess.run([sys.executable, "-B", here, "--jobs", "4", "--cwd", t, "--out-dir", d, "--", *runners], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout, d
+        names = [os.path.relpath(x, t) for x in rs]
+        b = batch("osum", *names)
+        case("f1413-summary-names-missing", b[0] == 0 and re.fullmatch(r"RUNNERS 5 · rc≠0 4: fail\.sh\(rc 1\) unrun\.sh\(rc 2\) crash\.sh\(rc -?\d+\) absent\.sh\(rc 2\)\n", b[1]), b[:2])
+        os.unlink(os.path.join(b[2], "0.rc"))
+        case("f1413-summary-no-result-is-not-pass", summary(names, b[2]).startswith("RUNNERS 5 · rc≠0 5: pass.sh(rc 없음) "), summary(names, b[2]))
+        write_result(b[2], 0, 0, "ok\n", load_start="?", load_end="?", solo=0, retried=0, first_rc=0, reused=1, at=1, seconds="1.0")
+        case("f1413-summary-names-reused", summary(names, b[2]).endswith(" · 다시 씀 1: pass.sh"), summary(names, b[2]))
+        b = batch("opass", "pass.sh")
+        case("f1413-summary-all-pass", b[:2] == (0, "RUNNERS 1 · rc≠0 0\n"), b[:2])
+        # `.js` 러너는 node 로 돈다 — 없으면 미실행이다
+        open(os.path.join(t, "j.js"), "w").write("console.log('js ' + process.argv.length); process.exit(4)\n")
+        want = (4, "js 2\n") if shutil.which("node") else (UNRUN, "UNRUN: node 없음 — j.js 를 돌리지 못했다\n")
+        with mock.patch.object(shutil, "which", lambda x: None):
+            gone = _exec("j.js", t)
+        case("f1413-js-runs", _exec("j.js", t) == want and gone == (UNRUN, "UNRUN: node 없음 — j.js 를 돌리지 못했다\n"), (_exec("j.js", t), gone))
         case("one-file-per-runner", all(os.path.isfile(os.path.join(t, "o4", f"{i}.rc")) for i in range(len(rs))))
         metas = [open(os.path.join(t, "o4", f"{i}.meta")).read() for i in range(len(rs))]
+        secs = [float(re.search(r" seconds=(\d+\.\d)\n$", open(os.path.join(t, *x)).read()).group(1)) for x in (("orel", "1.meta"), ("o4", "0.meta"))]
+        case("f1404-seconds-recorded", 0.5 <= secs[0] < 60 and secs[1] < 0.5 + secs[0], secs)
         case("r3-f575-load-per-runner", all(re.match(r"load_start=\d+\.\d+ load_end=\d+\.\d+ ", m) for m in metas), metas)
         # 시간 민감 러너 — 병렬 러너 둘이 다 끝난 뒤(끝 표지) 혼자(잠금 폴더) 돌아야 첫 단언을 넘는다. 넘으면 flaky 는 첫 시도만 준비 실패,
         # judge 는 판정 실패(exit 1 — 다시 돌리지 않는다). 표지 없는 러너의 준비 실패도 다시 돌리지 않는다
@@ -624,7 +671,7 @@ def self_test() -> int:
                            env=dict(clean, FZ_RUN_STATE=state, **env), input=b"x\n", timeout=60)
             return sorted(open(cnt).read().split()), [open(os.path.join(out, f"{i}.{x}")).read() for i in range(len(names)) for x in ("rc", "out", "meta")]
         a, b = ran("ok", "bad"), ran("ok", "bad")
-        when = [re.search(r" at=(\d+)$", x[1][2].strip()) for x in (a, b)]
+        when = [re.search(r" at=(\d+) seconds=", x[1][2]) for x in (a, b)]
         case("f1101-only-passes-are-reused", a[0] == ["bad", "ok"] and b[0] == ["bad"] and [b[1][0], b[1][3]] == ["0", "1"] and b[1][1] == "out ok none\n"
              and " reused=0 " in a[1][2] and " reused=1 " in b[1][2] and all(when) and when[0][1] == when[1][1], (a, b))
         caller = dict(FZ_IMPL_ROOT="/x", FZ_WORK_DIR="/y", FZ_HEALTH_JOBS="9", PWD="/zz")
@@ -657,15 +704,16 @@ def self_test() -> int:
         case("f1101-linked-runners-keep-own-record", [x[1][k] for x in (a, b) for k in (0, 3)] == ["0", "1"] * 2, (a, b))
         ran("ok", "edit")
 
-        def age(name, seconds):
+        def age(name, ago, **put):
             for e in os.scandir(os.path.join(state, "runner-pass")):
                 got = json.load(open(e.path))
                 if got["runner"] == f"tests/{name}/run.sh":
-                    json.dump(dict(got, at=got["at"] - seconds), open(e.path, "w"))
+                    json.dump(dict(got, at=got["at"] - ago, **put), open(e.path, "w"))
             return got["at"]
-        age("edit", 500)
+        age("edit", 500, seconds=77.7)
         a = ran("ok", "bad", "edit")
-        when = [int(re.search(r" at=(\d+)$", a[1][k].strip())[1]) for k in (2, 8)]
+        case("f1404-seconds-reused", " reused=1 " in a[1][8] and a[1][8].endswith(" seconds=77.7\n"), a)
+        when = [int(re.search(r" at=(\d+) seconds=", a[1][k])[1]) for k in (2, 8)]
         case("f1101-batch-writes-reused-count-and-earliest", a[0] == ["bad"] and when[1] <= when[0] - 400 and open(os.path.join(last[0], "reused")).read() == f"2 {when[1]}\n", (a, when))
         age("ok", PASS_MAX_AGE_S + 60)
         case("f1101-day-old-record-not-read", ran("ok")[0] == ["ok"] and not os.path.exists(os.path.join(last[0], "reused")))
@@ -880,6 +928,7 @@ def main() -> int:
         print("UNRUN: --cwd · --out-dir(있는 폴더) · --jobs ≥ 1 이 필요하다", file=sys.stderr)
         return UNRUN
     run_all(a.runners, a.jobs, a.cwd, a.out_dir)
+    print(summary(a.runners, a.out_dir))
     return OK
 
 

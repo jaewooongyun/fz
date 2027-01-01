@@ -1,4 +1,5 @@
 #!/bin/bash
+# @slow: 셀마다 래퍼의 격리 준비와 송신 검사를 실제로 돈다
 # iso-wrapper shim 픽스처 1 (F-1217 · 원장 S2) — scripts/gpt-exec.sh 격리 배선을 shim GPT CLI 로 본다. 실제 GPT CLI · 망 · 실제 홈 파일을 쓰지 않는다
 #   (러너는 홈 아래 파일을 열지 않는다 — 계정 DB 홈 · 이름은 도우미가 pwd 로 메모리에만 읽는다).
 #

@@ -1,4 +1,5 @@
 #!/bin/bash
+# @slow: 케이스마다 정문을 실제로 돌린다 — 라운드 원장을 여닫는 배선이 재는 대상이다
 # GPT 재검증 라운드 상한 러너 (B7 · C-S05 · G-24 · F-508) — 정본 modules/cross-validation.md § 재검증 라운드 상한 · 판정 scripts/gpt_rounds.py
 #   원장 케이스는 실제 정문(scripts/gpt-call.sh <kind>)을 공용 도우미(../_shim/shim_env.sh)의 홈 밖 shim 사본으로 돌린다 — 재는 것은 정문의 reserve · finish
 #   배선과 호출 줄의 계열 선언이다(판정기 단위 케이스는 `python3 scripts/gpt_rounds.py --self-test` 몫).

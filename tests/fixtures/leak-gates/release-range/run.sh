@@ -2,6 +2,7 @@
 # gpt-cli: none — 사본 저장소의 scripts/health-check.sh 는 exit 0 스텁이다(실제 health-check · GPT CLI 에 닿지 않는다)
 # diff-parse: not-a-diff — 이 러너는 diff 를 읽지 않는다. 출하 게이트 사본을 돌려 종료 코드와 출력 줄(고정 글자)만 본다
 # modes: default caller=health
+# @slow: 셀마다 저장소와 태그를 만들어 출하 게이트를 처음부터 끝까지 돌린다
 # 출하 게이트 --release 회귀 — 누수 축(커밋마다 신원 · 메시지 · 추가 줄 · 태그의 tagger · 주석 · 태그 없는 첫 출하)과 판정 불가
 #   전파를 실제 진입점으로 돌려 종료 코드와 실패한 축의 줄을 단언한다.
 #

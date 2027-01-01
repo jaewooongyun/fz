@@ -1,4 +1,5 @@
 #!/bin/bash
+# @slow: 셀마다 독립 런처를 처음부터 끝까지 돌린다 — 격리 폴더 준비와 사후 감사가 재는 대상이다
 # GPT 독립 첫 패스 런처 계약 러너 (S13) — 가짜 CLI(../_shim/codex)로 scripts/gpt_independent.sh 의 격리 · 감사 · 종료 계약을 본다.
 #
 # ⛔ 실제 GPT CLI · 사용자 홈을 건드리지 않는다 — PATH 앞에 홈 밖 shim 사본, HOME 은 셀마다 임시 "실제 홈"(그 아래 .codex = 합성 CLI 홈 — 인증 미끼 · config).

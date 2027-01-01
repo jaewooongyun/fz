@@ -222,26 +222,33 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
       l="${l#"${l%%[![:space:]]*}"}"
       T_WHY="$T_WHY"$'\n'"  $1: ${l:0:200}"
     }
-    # 인자 = 러너 경로(전체 실행은 4.6 의 세 글롭 · 부분 실행은 선택된 러너). .js 먼저 · run.sh 다음 — 전체 실행의 순서와 같다
-    for f in "$@"; do
-      case "$f" in *.js) ;; *) continue ;; esac
-      [ -f "$f" ] || continue
-      t_out="$(cd "$ROOT" && node "$f" 2>&1)"; t_one $? "$t_out" "$(basename "$f")"
-      [ "$T_CLS" -eq 0 ] || t_why "$(basename "$f")" "$t_out"
-    done
-    # run.sh — scripts/run_runners.py 가 FZ_HEALTH_JOBS(기본 4 · 1 = 옛 직렬) 묶음으로 병렬 실행하고 결과를 입력 순서 파일로 남긴다.
+    # 러너 시간(F-1404) — 상한(FZ_RUNNER_CAP_S · 기본 120초)을 넘은 러너를 이름과 초로 낸다. 경고다 — 판정도 종료 값도 바꾸지 않는다.
+    #   까닭 표지 = 러너 머리의 `# @slow: <까닭>`(.js 는 `// @slow:`). 다시 쓴 러너의 초는 실제로 돌았을 때의 값이다. 초는 소수 한 자리라 점을 뗀 수로 견준다.
+    #   ⛔ '회귀 오라클' 행에 섞지 않는다 — 그 행은 직렬 · 병렬 실행에서 글자까지 같아야 한다
+    local T_CAP="${FZ_RUNNER_CAP_S:-120}" T_OVER="" T_OVERN=0 T_BARE=0 T_NOSEC="" T_MAX=-1 T_MAXN=""
+    case "$T_CAP" in *[!0-9]*) T_CAP=120 ;; esac
+    t_time() {   # $1=이름 · $2=초 · $3=러너 경로
+      local s="${2/./}" why="까닭 적힘"
+      case "$s" in ''|*[!0-9]*) T_NOSEC="$T_NOSEC $1"; return 0 ;; esac
+      [ "$s" -le "$T_MAX" ] || { T_MAX=$s; T_MAXN="$1 $2초"; }
+      [ "$s" -gt "${T_CAP}0" ] || return 0
+      head -40 "$3" 2>/dev/null | grep -qE '^(#|//) @slow: [^[:space:]]' || { why="⚠️ 까닭 없음"; T_BARE=$((T_BARE + 1)); }
+      T_OVERN=$((T_OVERN + 1)); T_OVER="$T_OVER · $1 $2초($why)"
+    }
+    # 인자 = 러너 경로(전체 실행은 4.6 의 세 글롭 · 부분 실행은 선택된 러너). scripts/run_runners.py 가 FZ_HEALTH_JOBS(기본 4 · 1 = 옛 직렬) 묶음으로 병렬 실행하고 결과를 입력 순서 파일로 남긴다.
     #   판정 · 보고는 여기서 순서대로 한다(표 형식 불변). ⛔ 결과 파일이 없으면 UNRUN 으로 센다 — 통과로 읽지 않는다.
     #   러너는 자기 임시 공간에서만 쓴다(2026-11-05 실측: 공유 HOME · 고정 임시 경로 · 대상 저장소 git 쓰기 0) — 병렬 전제가 깨지면 FZ_HEALTH_JOBS=1
     local RS=() RR rs_i=0 t_rc t_meta t_name RN
-    for r in "$@"; do case "$r" in */run.sh) [ -f "$r" ] && RS+=("$r") ;; esac; done
+    for r in "$@"; do case "$r" in *.js|*/run.sh) [ -f "$r" ] && RS+=("$r") ;; esac; done
     if [ ${#RS[@]} -gt 0 ]; then
       RR="$(mktemp -d "${TMPDIR:-/tmp}/fz-health-runners.XXXXXX")"
       python3 "$ROOT/scripts/run_runners.py" --jobs "${FZ_HEALTH_JOBS:-4}" --cwd "$ROOT" --out-dir "$RR" -- "${RS[@]}" >/dev/null 2>&1
       for r in "${RS[@]}"; do
         t_out="$(cat "$RR/$rs_i.out" 2>/dev/null || echo 'UNRUN: 러너 결과 없음 — 병렬 실행기가 기록하지 못했다')"
         t_rc="$(cat "$RR/$rs_i.rc" 2>/dev/null || echo 2)"
-        t_meta="$(cat "$RR/$rs_i.meta" 2>/dev/null)"; t_name="$(basename "$(dirname "$r")")"
+        t_meta="$(cat "$RR/$rs_i.meta" 2>/dev/null)"; t_name="$(basename "${r%/run.sh}")"
         t_one "$t_rc" "$t_out" "$t_name"; rs_i=$((rs_i + 1))
+        t_time "$t_name" "$(printf '%s' "$t_meta" | sed -nE 's/.* seconds=([0-9.]+)$/\1/p')" "$r"
         case " $t_meta " in *" retried=1 "*) T_RETRY="$T_RETRY $t_name" ;; esac
         # 실패 · 미실행 러너는 실행 시작 · 끝의 1분 부하를 상세로 남긴다 — 회귀와 호스트 부하를 가르는 근거(F-575).
         # ⛔ 행 본문에는 넣지 않는다 — 실행마다 값이 달라 같은 판정의 행이 달라진다(parallel-runners 가 직렬 · 병렬 행을 대조한다)
@@ -268,6 +275,10 @@ chk_runners() {   # 인자: 러너 경로들 — 0개면 미실행(전체 실행
       local nl=$'\n' t_d="${T_LOAD:+러너 1분 부하(시작→끝) — ${T_LOAD# · }}"
       [ -z "$T_WHY" ] || t_d="${t_d}${t_d:+$nl}러너 첫 표지 줄(F-1041):$T_WHY"
       detail "회귀 오라클" "$t_d"
+      RN="상한 ${T_CAP}초 넘음 ${T_OVERN}개$T_OVER"
+      [ "$T_OVERN" -gt 0 ] || { RN="${T_NOSEC:+잰 것은 }모두 상한 ${T_CAP}초 안 · 가장 긴 것 $T_MAXN"; [ -n "$T_MAXN" ] || RN="잰 러너가 없다"; }
+      [ "$T_BARE" -eq 0 ] || RN="⚠️ 까닭 없는 것 ${T_BARE}개 · $RN"
+      record "러너 시간" 0 "$RN · 동시 실행 ${FZ_HEALTH_JOBS:-4}${T_NOSEC:+ · 초 모름:$T_NOSEC}"
     fi
   else
     UNRUN=$((UNRUN + 1))
