@@ -742,3 +742,4 @@ F-1463	modules/gates.md	has	읽고 고쳐 쓰는 구간을 `<원장>.lock` 배�
 F-1405	modules/gates.md	has	MODEL-RUNNERS
 F-1192	modules/gates.md	has	사본 바이트
 F-1192	modules/plan-deep-planning.md	has	합격 조건으로 적지 않고
+F-1400	skills/fz-code/SKILL.md	has	revert_table.py
