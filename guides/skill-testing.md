@@ -358,12 +358,14 @@ test-spec:
 - health-check 는 자기가 놓인 트리를 검사한다 — 로드된 판의 경로(`FZ_PLUGIN_ROOT`)로 부르면 고친 트리가 아니라 로드본을 검사하고 초록이 된다(F-1301)
 - 사본 예행의 첫 줄은 그 사본 루트의 `bash scripts/health-check.sh --preflight` 다 — 손으로 고른 검사는 그 뒤에 더한다(F-1311)
 - 플러그인 저장소 작업이면 Step 경계의 health 검사를 표적 테스트 통과로 갈음하지 않는다 — 그 Step 이 바꾼 파일(옮긴 파일은 옛 경로도)만으로 `{ git diff --name-status HEAD -- {그 파일…}; git ls-files --others --exclude-standard -- {그 파일…} | awk '{print "A\t" $0}'; } > {WORK_DIR}/code/changed.txt` 뒤 같은 트리의 루트에서 `bash scripts/health-check.sh --step --changed-from {WORK_DIR}/code/changed.txt`(⛔ 경로 없이 넘기면 앞 Step 차이가 쌓여 infra 가 한 번 들어온 뒤 매 Step 이 전체 약 27분이다 · F-1038). 옮기거나 지운 Step 이면 선택기가 전체(`move-or-delete`)를 고르고 그대로 돈다(F-512 — 이동 단계의 기준선 lint 실패를 다음 작업자가 전체 실행에서야 잡았다). 다른 사유로 전체가 나오면 `--step` 이 전체 경로의 정적 행을 그대로 돌고 회귀 오라클만 바꾼 파일 이름을 적은 러너 · 바꾼 러너 · `# @content-inputs:` 표지 golden 과 바꾼 스크립트 self-test 로 좁힌다(F-1059 — preflight + self-test 손 갈음이 golden 3 · 판독기 lint 를 놓쳤다). exit 2 에 `HEALTH-SELECT full 좁힘 불가 — … · 전체 실행 필요` 줄이 있으면 그 Step 트리로 전체 health-check 를 돈다(작업을 막지 않게 그 커밋의 사본에서 백그라운드로 돌려도 된다 · 동시에 하나). exit 2 인데 그 줄이 없으면 선택기 계약 오류로 보고한다 — 조용히 전체 · 손 갈음으로 바꾸지 않는다. 좁힌 실행은 통과 기록을 남기지 않아 출하 게이트는 전체를 다시 돈다
+- 파일이나 점검을 지우는 Step 은 지우기로 정하기 전에 넷을 본다(F-1355): 지운 사본의 `--preflight` · 지울 파일을 여는 설정 파일(훅 등록 · 러너 목록) · 지울 파일 이름과 없어질 점검 행 이름의 `git grep -nF '<이름>' -- scripts tests` · 커밋한 새 클론에서 돈 관련 시험. 작업 트리에는 무시 파일이 남아 없는 파일을 읽는 시험도 통과할 수 있다
 - health 선택 · 사슬 판정을 좁히는 Step 이면 측정 절의 "끊긴 고리" 분모는 `python3 scripts/health_select.py --edge-diff <고치기 전 health_select.py>` 의 `lost=` 다 — 깊이가 사라진 파일마다 증인 사슬 하나를 고른 표본을 전수로 부르지 않는다(F-1102)
 
 ### 출하 전 전체 점검 — 플러그인 저장소
 
 - 순서의 정본은 저장소 `CLAUDE.md` § 릴리즈다. 커밋 전의 전체 통과는 기록되지 않아 게이트가 처음부터 다시 돈다 — 시작 때 `HEALTH-PASS-NOTE` 줄이 나오면 끊고 커밋부터 한다(F-1317)
 - 전체 점검은 같은 머신에서 다른 무거운 실행(게이트 묶음 · 다른 트리의 점검 · GPT 실호출)과 겹치지 않는다 — 시간 민감 러너가 부하로 실패해 처음부터 다시 돈다. 시작 때 `HEALTH-OVERLAP` 줄이 나오면 그 실행이 끝난 뒤 단독으로 띄운다(F-1285)
+- 배경으로 띄웠으면 그 출력의 첫 줄들을 같은 턴에 한 번 읽는다 — 위 두 줄은 시작할 때 나오므로, 끝나기를 기다리면 버릴 실행을 끝까지 돌린다(F-1351)
 - 릴리즈 노트 검증 절의 검사 행 수는 결과 표 바로 뒤 `HEALTH-ROWS rows=… pass=… other=…` 줄을 그대로 인용한다 — 출력에서 ✅ 로 시작하는 줄을 세면 표 밖 총평 줄이 섞인다(F-1222)
 
 ### 회귀 테스트

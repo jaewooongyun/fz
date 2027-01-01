@@ -108,7 +108,7 @@ RUNS_FILE = "runs.jsonl"
 OPEN_DIR = "open"
 LOCK_FILE = ".lock"
 LOCK_WAIT_SEC = 10.0                    # 넘으면 기록 불가로 물러난다 — 스킬을 기다리게 하지 않는다
-TAIL_BYTES = 4_000_000                  # mode_gate.last_transcript_effort 와 같은 꼬리 크기
+TAIL_BYTES = 4_000_000                  # mode_gate.last_transcript_effort 와 같은 꼬리 크기 · active_minutes 는 여기서 시작해 두 배씩 넓힌다
 UNKNOWN = "unknown"
 TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 STAGE_HANDOFF_ENV = "FZ_STAGE_HANDOFF"   # 단계 인계 스위치(기본 꺼짐) — handoff 는 값이 정확히 HANDOFF_MODE 일 때만 판정한다
@@ -191,24 +191,11 @@ def _epoch(value):
         return None
 
 
-def active_minutes(path: Path, started_at, ended_at):
-    """시도 구간의 활성 분 = (ended_at − started_at) − 그 구간 안 사용자 대기의 합집합. 판정할 수 없으면 None(추측하지 않는다).
-
-    사용자 대기 = 세션 트랜스크립트의 `AskUserQuestion` tool_use 시각 → 같은 `tool_use_id` 의 tool_result 시각.
-    대기는 이 시도의 구간으로 잘라 더한다(같은 세션의 다른 시도의 대기를 빼지 않는다). 아래는 None 이다:
-    시각 이상 · 시도 안에서 답이 없는 질문 · 꼬리(TAIL_BYTES)가 시도 시작을 덮지 못함.
-    """
-    a, b = _epoch(started_at), _epoch(ended_at)
-    if a is None or b is None or b < a:
-        return None
-    with open(path, "rb") as fh:
-        fh.seek(0, os.SEEK_END)
-        size = fh.tell()
-        fh.seek(max(0, size - TAIL_BYTES))
-        chunk = fh.read().decode("utf-8", errors="replace")
+def _asked(lines, since: float, until: float):
+    """기록 줄들의 (가장 이른 시각, {답이 없는 질문 id: 시각}, [(물은 시각, 답한 시각), …]) — 기다림은 시도(since ~ until)와 겹친 것만 담는다. 시도 시작(since)을 덮은 뒤에는 질문과 답이 든 줄만 푼다 — 이른 시각은 더 찾지 않는다."""
     asks, waits, first = {}, [], None
-    for line in chunk.splitlines():
-        if '"timestamp"' not in line:
+    for line in lines:
+        if first is not None and first <= since and b'"AskUserQuestion"' not in line and not (asks and b'"tool_result"' in line):
             continue
         try:
             event = json.loads(line)
@@ -223,16 +210,34 @@ def active_minutes(path: Path, started_at, ended_at):
         for c in content if isinstance(content, list) else []:
             if not isinstance(c, dict):
                 continue
-            if c.get("type") == "tool_use" and c.get("name") == "AskUserQuestion":
+            if c.get("type") == "tool_use" and c.get("name") == "AskUserQuestion" and t <= until:
                 asks[c.get("id")] = t
             elif c.get("type") == "tool_result" and c.get("tool_use_id") in asks:
-                waits.append((asks.pop(c["tool_use_id"]), t))
-    if first is None or (size > TAIL_BYTES and first > a):
+                asked = asks.pop(c["tool_use_id"])
+                if t > since:
+                    waits.append((asked, t))
+    return first, asks, waits
+
+
+def active_minutes(path: Path, started_at, ended_at):
+    """시도 구간의 활성 분 = (ended_at − started_at) − 그 구간 안 사용자 대기의 합집합. 판정할 수 없으면 None(추측하지 않는다).
+
+    사용자 대기 = 세션 트랜스크립트의 `AskUserQuestion` tool_use 시각 → 같은 `tool_use_id` 의 tool_result 시각.
+    대기는 이 시도의 구간으로 잘라 더한다(같은 세션의 다른 시도의 대기를 빼지 않는다). 아래는 None 이다:
+    시각 이상 · 시도 안에서 답이 없는 질문 · 기록 전체가 시도 시작보다 늦게 시작함(다른 세션이 연 시도).
+    기록을 처음부터 한 줄씩 읽는다 — 긴 단계일수록 끝 4MB 로는 모자라고(F-1465), 통째로 담으면 기록만큼 메모리를 쓴다.
+    """
+    a, b = _epoch(started_at), _epoch(ended_at)
+    if a is None or b is None or b < a:
+        return None
+    with open(path, "rb") as fh:
+        first, asks, waits = _asked(fh, a, b)
+    if first is None or first > a:
         return None
     if any(a <= t <= b for t in asks.values()):
         return None
     total, cur = 0.0, None
-    for x, y in sorted((max(x, a), min(y, b)) for x, y in waits if y > a and x < b):
+    for x, y in sorted((max(x, a), min(y, b)) for x, y in waits):
         if cur is not None and x <= cur[1]:
             cur[1] = max(cur[1], y)
             continue
@@ -311,8 +316,8 @@ def locked(pdir: Path):
         os.close(fd)   # 닫으면 flock 도 풀린다
 
 
-def read_rows(pdir: Path, run_id: str) -> list:
-    """그 run_id 의 끝난 행. 깨진 줄은 건너뛴다(집계기가 센다). 파일 없음은 0행 · 그 밖의 읽기 실패는 올린다."""
+def read_rows(pdir: Path, run_id=None) -> list:
+    """그 run_id 의 끝난 행(없으면 그 작업 폴더의 모든 스킬). 깨진 줄은 건너뛴다(집계기가 센다). 파일 없음은 0행 · 그 밖의 읽기 실패는 올린다."""
     try:
         text = (pdir / RUNS_FILE).read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
@@ -323,7 +328,7 @@ def read_rows(pdir: Path, run_id: str) -> list:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("run_id") == run_id:
+        if isinstance(row, dict) and run_id in (None, row.get("run_id")):
             rows.append(row)
     return rows
 
@@ -1424,6 +1429,24 @@ def self_test() -> int:
             d = active_minutes(t, "2026-01-01T10:30:00Z", "2026-01-01T10:00:00Z")   # 시각 이상 → None
             return (a, b, c, d) == (18.0, 3.0, None, None), f"got {(a, b, c, d)}"
 
+        def c_active_long():
+            # F-1465 — 시도 시작이 끝 4MB 밖에 있는 긴 기록도 잰다 · 기록 전체가 시작보다 늦으면 비운다 · 기록을 통째로 담지 않는다
+            import tracemalloc
+            t = base / "active-long.jsonl"
+            ev = lambda ts, *content: json.dumps({"type": "user", "timestamp": ts, "message": {"role": "user", "content": list(content)}}) + "\n"   # noqa: E731
+            pad = ev("2026-01-01T10:20:00Z", {"type": "text", "text": "x" * 1_000_000})
+            t.write_text(ev("2026-01-01T09:59:00Z") + ev("2026-01-01T10:05:00Z", {"type": "tool_use", "id": "q", "name": "AskUserQuestion", "input": {}})
+                         + ev("2026-01-01T10:15:00Z", {"type": "tool_result", "tool_use_id": "q", "content": "a"}) + pad * 11)
+            tracemalloc.start()
+            got = active_minutes(t, "2026-01-01T10:00:00Z", "2026-01-01T10:30:00Z"), active_minutes(t, "2026-01-01T09:30:00Z", "2026-01-01T10:30:00Z")
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            old = [_asked(t.read_bytes().splitlines(), _epoch(s), _epoch(e))[1:] for s, e in (("2026-01-01T10:20:00Z", "2026-01-01T10:30:00Z"), ("2026-01-01T09:30:00Z", "2026-01-01T10:00:00Z"))]   # 시도 앞 · 뒤에 묻고 답한 것
+            ask = lambda ts, k: json.dumps({"timestamp": f"2026-01-01T{ts}:00Z", "message": {"id": k, "content": [{"type": "tool_use", "id": k, "name": "AskUserQuestion"}]}}).encode()   # noqa: E731
+            left = _asked([ask("09:10", "m1"), ask("09:20", "m2"), *(ev("2026-01-01T10:05:00Z", {"type": "tool_result", "tool_use_id": k}).encode() for k in ("m2", "m1")), ask("10:40", "m3")],
+                          _epoch("2026-01-01T10:00:00Z"), _epoch("2026-01-01T10:30:00Z"))[1:]   # 시작을 가로지른 둘(먼저 물은 것의 답이 나중에 온다) · 시도 뒤의 것
+            return t.stat().st_size > 2 * TAIL_BYTES > peak and got == (20.0, None) and old == [({}, [])] * 2 and (left[0], len(left[1])) == ({}, 2), f"got {got} 메모리 {peak} 시도 밖 물음 {old} {left}"
+
         def c_plugin_dirty():
             # F-196 — 행이 HEAD SHA 를 적으면 미커밋 여부도 같이 적는다(임시 git 트리로 깨끗함 · 바뀜 두 값을 잰다)
             repo = base / "dirty-repo"
@@ -1868,7 +1891,7 @@ def self_test() -> int:
                  ("reuse-open-other-session", c_reuse_open_other_session), ("reuse-open-stale", c_reuse_open_stale),
                  ("reuse-open-no-session", c_reuse_open_no_session), ("reuse-open-newest", c_reuse_open_newest),
                  ("harness-fields", c_harness_fields), ("skill-alias", c_skill_alias),
-                 ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("f1194-end-without-start-leaves-row", c_end_without_start), ("active-min", c_active_min),
+                 ("unknown-skill", c_unknown_skill), ("end-key-split", c_end_key_split), ("f1194-end-without-start-leaves-row", c_end_without_start), ("f1402-active-long-transcript", c_active_long), ("active-min", c_active_min),
                  ("plugin-dirty", c_plugin_dirty), ("task-size", c_task_size), ("gate-issues-roundtrip", c_gate_issues_roundtrip),
                  ("canonical-gate", c_canonical_gate), ("gate-missing-note", c_gate_missing_note), ("findings-nudge", c_findings_nudge),
                  ("findings-nudge-signal-lines", c_findings_nudge_signals), ("end-survives-bad-entry", c_end_survives_bad_entry),

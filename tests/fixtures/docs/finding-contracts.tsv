@@ -752,3 +752,22 @@ F-800	modules/governance.md	has:replace	하위 스킬은 Skill 도구로 단계�
 F-800	modules/governance.md	lacks	하위 스킬은 지금처럼 Read
 F-1411	mods/fz-guard/CLAUDE.md	has	같은 리뷰의 뒤 턴도 지나간다
 F-1403	mods/fz-guard/CLAUDE.md	has	전경 기다림(`fg-wait`
+F-1401	modules/gates.md	has	끝 트리에서 `--reverify` 와 되돌림 표를 한 번씩
+F-1401	modules/gates.md	has	--only <모든 실행 게이트>
+F-1401	modules/gates.md	has	기록 시점:
+F-1401	skills/fz-code/SKILL.md	has	모형 넘겨받기
+F-1420	modules/gates.md	has	짧은 것부터 `--only`
+F-1420	modules/gates.md	has	60초 아래
+F-1366	modules/gates.md	has	git diff --name-status <기준>
+F-1366	modules/gates.md	has	추적하지 않는 파일
+F-1363	modules/gates.md	has	긴 시험은 재확인까지 끝난 트리에서 한 번
+F-1363	skills/fz-review/SKILL.md	has:replace	더 고칠 것이 없으면 `--reverify`
+F-1363	skills/fz-review/SKILL.md	lacks	validate 는 수정이 끝나면 바로, verify-gates 는
+F-1363	skills/fz-review/SKILL.md	lacks	서로의 산출을 읽지 않으므로 겹쳐 돌고
+F-1362	modules/gates.md	has	게이트마다 파일을 나누거나
+F-1351	guides/skill-testing.md	has	출력의 첫 줄들을 같은 턴에 한 번 읽는다
+F-1355	guides/skill-testing.md	has	없어질 점검 행 이름
+F-1355	guides/skill-testing.md	has	여는 설정 파일
+F-1355	guides/skill-testing.md	has	커밋한 새 클론
+F-1402	modules/fz-pipeline-proposal.md	has	| # | 스킬 | 역할 | 예상(분) |
+F-1402	modules/fz-pipeline-proposal.md	has	예상: <분>분 · 시작: <UTC>

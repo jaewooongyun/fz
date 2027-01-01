@@ -106,7 +106,7 @@ metadata:
 
    누락 시 → 마찰 신호 **"plan 계약 미충족"** 보고 후 계속 (판단은 사용자).
    ⛔ 이 검사는 D/E/F/G token 발견 여부와 **무관하게** 실행한다 — 결정이 빠진 plan은 token도 없으므로, token 게이팅 하에 두면 검사가 스스로 비활성화된다.
-3. **원장 착수** (`{WORK_DIR}/gates/plan.md` 가 `STATE: planned` 일 때 — fz-plan 4.5 가 승인·미착수로 남긴 원장): `python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --set-state active {WORK_DIR}/gates/plan.md` — 착수는 증명 불요. ⛔ planned 인 채로는 6.4 `--only` 가 exit 3 으로 거부된다(착수 전 원장에는 증거를 쓰지 않는다).
+3. **원장 착수** (`{WORK_DIR}/gates/plan.md` 가 `STATE: planned` 일 때 — fz-plan 4.5 가 승인·미착수로 남긴 원장): `python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --set-state active {WORK_DIR}/gates/plan.md` — 착수는 증명 불요. ⛔ planned 인 채로는 6.4 `--only` 가 exit 3 으로 거부된다(착수 전 원장에는 증거를 쓰지 않는다). 확정 때 모형이 모든 게이트를 통과했으면 Step 마다 재지 않고 `modules/gates.md` § 모형 넘겨받기로 간다.
 
 ---
 

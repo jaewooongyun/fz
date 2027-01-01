@@ -10,6 +10,7 @@
 판정한 눈이 이 단계의 실행 기록보다 먼저 떴으면 그 말도 줄에 적는다 — 이 단계의 눈을 띄우지 않고 앞 단계의 것을 읽었을 수 있다.
 리뷰는 GPT 재확인의 판정도 본다(`reflection_rate.py --close` · F-1419) — 남은 지적이나 미룸이 있으면 그 전부에 사용자의 답이 있을 때만 닫힌다. 재확인을 부르지 않은 리뷰는 `SKIP` 이다.
 피어 리뷰는 `--gate-issues` 에 게이트 문서(modules/peer-review-gates.md)의 게이트가 모두 있어야 닫는다 — 빠지면 `CLOSE gates rc=2 — 빠진 Gate: …` 다(돌지 않은 게이트는 `<Gate>=-`).
+작업 폴더 `index.md` 에 `예상: <분>분 · 시작: <UTC>` 줄이 있으면 그 뒤에 열린 단계들의 활성 시간을 더해, 예상의 두 배를 처음 넘긴 마감에서 `TIME-OVER` 줄을 낸다(F-1402 · 종료 값은 그대로다).
 리뷰를 닫을 때 구조 눈이 본 실행이면 그 지적의 처분 수를 `adoption_record.py`(층 structure-eye)에 남긴다 — 구조 눈이 값을 하는지 나중에 재는 자료다.
 exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 위반이 있다 · 2 = 판정하지 못한 칸이 있거나 `run_metrics.py end` 가 실패했다(⛔ 통과 아님) — 1 · 2 면 기록을 닫지 않는다.
 원장을 바꾸는 호출(`gate_check.py --set-state` 등)과 화면 산출물(`render_review.py`)은 여기서 부르지 않는다 — 부르는 스킬이 한다.
@@ -219,6 +220,36 @@ def last_closed(stage, w):
     return max((r.get("ended_at") or "" for r in rows if r.get("status") == "completed"), default="")
 
 
+ESTIMATE = re.compile(r"예상\**: *(\d+(?:\.\d+)?)분 · 시작: *(\S+)")
+
+
+def rows_in(w):
+    """이 작업 폴더에서 끝난 실행 기록의 행 — 스킬을 가리지 않는다."""
+    return run_metrics.read_rows(run_metrics.state_root(os.environ) / run_metrics.pipeline_id(w, os.environ))
+
+
+def over_time(w, seen):
+    """F-1402 — 지난 활성 시간이 예상의 두 배를 넘은 것을 처음 본 마감이면 알릴 줄, 아니면 ''. seen = 이 단계를 닫기 전의 행 수.
+    앞 마감이 본 합(마감을 거친 마지막 행까지)이 이미 넘어 있었으면 그때 알린 것이다 — 마감을 거치지 않는 스킬의 시간은 다음 마감이 알린다.
+    ponytail: 행을 그대로 더한다 — 두 세션이 같은 폴더에서 함께 돌면 겹친 시간이 두 번 든다."""
+    try:
+        with open(os.path.join(w, "index.md"), encoding="utf-8") as fh:
+            m = ESTIMATE.search(fh.read())
+        rows = rows_in(w)
+    except (OSError, UnicodeDecodeError):
+        return ""
+    since = run_metrics._epoch(m[2]) if m else None
+    if since is None or len(rows) <= seen:
+        return ""
+    told = max((i for i, r in enumerate(rows[:seen]) if r.get("skill") in SKILL.values() and r.get("status") == "completed"), default=-1)
+    mine = [(i, r.get("active_min")) for i, r in enumerate(rows) if (run_metrics._epoch(r.get("started_at")) or 0) >= since]
+    total, before = (sum(t for i, t in mine if t is not None and i <= last) for last in (len(rows), told))
+    if not before <= 2 * float(m[1]) < total:
+        return ""
+    blank = sum(t is None for _, t in mine)
+    return f"TIME-OVER 예상 {m[1]}분 · 지난 {total:.0f}분" + (f" · 재지 못한 기록 {blank}개" if blank else "") + " — 까닭과 줄일 길을 사용자에게 알린다"
+
+
 def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
     rcs, began = [], began_at(stage, w)
     for name, argv, why in checks(stage, w, root, session):
@@ -252,8 +283,15 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
             why = f"rc={rc}" if rc else ""
         if why:
             out(f"CLOSE adoption 기록 없음 — {why} · 보고에 옮긴다")
+        try:
+            seen = len(rows_in(w))
+        except OSError:
+            seen = sys.maxsize   # 기록을 못 읽으면 시간을 알리지 않는다
         rc, text = run(["run_metrics.py", "end", "--skill", SKILL[stage], "--work-dir", w, "--status", "completed", *end_args])
         out(text)
+        late = over_time(w, seen)
+        if late:
+            out(late)
         if rc:   # 인자 오류 — 검사는 통과했지만 실행 기록이 열린 채다
             out(f"CLOSE end rc={rc}")
             verdict = "unrun"
@@ -519,6 +557,49 @@ def self_test() -> int:
                      "restarted": (1, False), "old-review": (0, 0, True),
                      "unlisted": [(0, ["CLOSE validate rc=0", "CLOSE validate 사본 review/closed/gpt-validate-v1.json"], ["gpt-validate-v1.json"]), (0, ["CLOSE validate SKIP"], ["gpt-validate-v1.json"]), (1, ["CLOSE validate rc=1"], ["gpt-validate-v1.json"])],
                      "end-fails": (2, False), "nocopy": (0, ["CLOSE validate 사본을 남기지 못했다", "STAGE-CLOSE review pass"])}, got)
+
+        def timed(name, index, planted, long=False):
+            """실행 기록에 행을 심고 진짜 기록기로 fz-code 를 열고 닫는다 → (마감의 종료 값, TIME-OVER 줄들)."""
+            d, root, now = os.path.join(t, name), os.path.join(t, name + "-log"), time.time()
+            iso = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago * 60))   # noqa: E731
+            os.makedirs(d)
+            os.makedirs(os.path.join(root, "p"))
+            with open(os.path.join(d, "index.md"), "w", encoding="utf-8") as fh:
+                fh.write(index.replace("@", iso(90)))
+            ev = lambda ago, *content: json.dumps({"timestamp": iso(ago), "message": {"content": list(content)}}) + "\n"   # noqa: E731
+            with open(os.path.join(root, "p", "sess-time.jsonl"), "w", encoding="utf-8") as fh:
+                fh.write(ev(60) + ev(30, {"type": "tool_use", "id": "q", "name": "AskUserQuestion"}) + ev(25, {"type": "tool_result", "tool_use_id": "q"}))
+                fh.writelines(ev(10, {"type": "text", "text": "x" * 1_000_000}) for _ in range(5 if long else 0))
+            old = {k: os.environ.get(k) for k in ("FZ_RUN_STATE", "CLAUDE_CODE_SESSION_ID")}
+            os.environ.update(FZ_RUN_STATE=os.path.join(t, name + "-state"), CLAUDE_CODE_SESSION_ID="sess-time")
+            try:
+                call(["run_metrics.py", "start", "--skill", "fz-code", "--work-dir", d, "--projects-root", root])
+                home = run_metrics.state_root(os.environ) / run_metrics.pipeline_id(d, os.environ)
+                mark = run_metrics.open_markers(home)[-1][2]
+                if long:   # 45분 전에 연 단계로 만든다
+                    mark.write_text(json.dumps({**run_metrics.read_marker(mark), "started_at": iso(45)}), encoding="utf-8")
+                with open(home / run_metrics.RUNS_FILE, "a", encoding="utf-8") as fh:
+                    fh.writelines(json.dumps({"skill": s, "run_id": s, "status": "completed", "started_at": iso(ago), "active_min": m}) + "\n" for s, ago, m in planted)
+                lines = []
+                rc = close("code", d, run=lambda a: call(a) if a[0] == "run_metrics.py" else (0, ""), out=lines.append, end_args=("--projects-root", root))
+                return rc, [ln for ln in lines if ln.startswith("TIME-OVER")]
+            finally:
+                for k, was in old.items():
+                    os.environ.pop(k, None) if was is None else os.environ.update({k: was})
+        ten, tail = "- **예상**: 10분 · 시작: @\n", " — 까닭과 줄일 길을 사용자에게 알린다"
+        got = timed("over", ten, [("fz-plan", 80, 15), ("fz-commit", 60, 3)], long=True)
+        case("f1402-over-twice-said — 긴 대화로 닫은 단계까지 더해 예상의 두 배를 넘으면 알린다(F-1402 · F-1465)", got == (0, ["TIME-OVER 예상 10분 · 지난 58분" + tail]), got)
+        got = timed("once", ten, [("fz-fix", 80, 15), ("fz-plan", 70, 9)]), timed("gap", ten, [("fz-plan", 80, 15), ("fz-fix", 70, 9)])
+        case("f1402-said-once — 앞 마감이 알렸으면 조용하다 · 마감을 거치지 않는 스킬이 넘긴 것은 다음 마감이 알린다(F-1402)",
+             got == ((0, []), (0, ["TIME-OVER 예상 10분 · 지난 24분" + tail])), got)
+        got = timed("exact", "예상: 10분 · 시작: @\n", [("fz-fix", 80, 20)]), timed("exact1", "예상: 10분 · 시작: @\n", [("fz-fix", 80, 20.6)])
+        case("f1402-exactly-twice-quiet — 두 배까지는 조용하다(F-1402)", got == ((0, []), (0, ["TIME-OVER 예상 10분 · 지난 21분" + tail])), got)
+        got = timed("early", ten, [("fz-fix", 95, 30)])
+        case("f1402-before-start-not-counted — 예상을 적기 전에 연 기록은 더하지 않는다(F-1402)", got == (0, []), got)
+        got = timed("none", "# 머리\n", [("fz-fix", 80, 30)]), timed("odd", "예상: 10분 · 시작: 모름\n", [("fz-fix", 80, 30)])
+        case("f1402-no-estimate-quiet — 예상 줄이 없거나 시각을 읽지 못하면 아무 일도 없다(F-1402)", got == ((0, []), (0, [])), got)
+        got = timed("blank", ten, [("fz-fix", 80, 30), ("fz-fix", 70, None)])
+        case("f1402-unmeasured-said — 재지 못한 기록의 수를 함께 적는다(F-1402)", got == (0, ["TIME-OVER 예상 10분 · 지난 30분 · 재지 못한 기록 1개" + tail]), got)
         names = {a[0] for s in SKILL for a in go(s)[1]}
         case("children-exist", all(os.path.isfile(os.path.join(HERE, n)) for n in names) and len(names) >= 9, sorted(names))
     print(f"self-test {sum(rows)}/{len(rows)} passed")
