@@ -36,12 +36,14 @@ import argparse
 import builtins
 import concurrent.futures
 import contextlib
+import functools
 import glob
 import hashlib
 import io
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -3258,6 +3260,28 @@ def _outside_files(cmd: str, root: str, impl_root: str, cwd: str = "", pins=()) 
     return out
 
 
+_WORD = r"""("[^"]*"|'[^']*'|[^\s;|&)]+)"""
+IMPL_ALIAS_RE = re.compile(r"""\b(\w+)=(["']?)\$(?:FZ_IMPL_ROOT\b|\{FZ_IMPL_ROOT\})\2(?=[\s;&]|$)""", re.M)
+FILE_TEST_RE = re.compile(r"(?:\btest|(?<!\S)\[\[?)\s+(?:!\s+)?-[defs]\s+" + _WORD)
+TABLE_HEAD_RE = re.compile(r"""\bgrep\b(?:\s+-\S+)*\s+(["'])(\^?\\?\|(?:(?!\1).)*\|(?:(?!\1).)*)\1\s+""" + _WORD)
+SAME_BYTES_RE = re.compile(r"\b(?:cmp(?:\s+-\S+)*|diff\s+(?:-\S+\s+)*-\w*q\w*(?:\s+-\S+)*)\s+" + _WORD + r"\s+" + _WORD)
+
+
+def _structure_pinned(text: str) -> list:
+    """구현 트리의 꼴을 합격 조건으로 박은 자리(F-1192) — 파일이 있는지 · 표 머리가 무엇인지 · 두 파일이 같은지. 작업 폴더와 임시 폴더를 보는 것은 산출물을 재는 것이라 뺀다.
+    ponytail: 파이썬은 `filecmp.cmp` 만 본다 — `os.path.exists` 는 준비 확인과 가를 수 없다"""
+    names = {"FZ_IMPL_ROOT", *(m[1] for m in IMPL_ALIAS_RE.finditer(text))}
+    root = r"""["']?\$(?:\{)?(?:%s)\b\}?""" % "|".join(sorted(names))
+    inside = bool(re.search(r"\bcd\s+" + root + r"""["']?(?=[\s;&)]|$)""", text, re.M))
+
+    def impl(word):
+        return bool(re.match(root, word)) or inside and not word.strip("\"'").startswith(("/", "$", "~", "-"))
+    out = [f"파일이 있는지 {m[0]}" for m in FILE_TEST_RE.finditer(text) if impl(m[1])]
+    out += [f"표 머리 {m[0]}" for m in TABLE_HEAD_RE.finditer(text) if impl(m[3])]
+    out += [f"두 파일이 같은지 {m[0]}" for m in SAME_BYTES_RE.finditer(text) if impl(m[1]) and impl(m[2])]
+    return out + (["두 파일이 같은지 filecmp.cmp"] if "filecmp.cmp(" in text and "FZ_IMPL_ROOT" in text else [])
+
+
 def _empty_all(text: str) -> str:
     """F-1329 — 글롭 결과를 그대로 `all(…)` 에 넣고 개수를 보지 않는 이름 | ''. 빈 글롭이면 all([]) 이 참이다."""
     for m in GLOB_ALL_RE.finditer(text):
@@ -3289,6 +3313,10 @@ def check_lints(gid, cmd: str, tools: list) -> list:
             warns.append(f"⚠️  {gid}: 저장소 밖 판정 스크립트 {os.path.basename(shown)} 에 양성 대조가 없다 — 기준선 FAIL 이 '아직 구현 전' 인지 판정기 결함인지 못 가른다. "
                          "통과해야 할 입력으로 PASS 를 한 번 보이는 --self-test 를 넣는다(F-1186)")
     for where, text in [("CHECK", cmd)] + [(os.path.basename(p), t) for p, t in tools if t is not None]:
+        pinned = _structure_pinned(text)
+        if pinned:
+            warns.append(f"⚠️  {gid}: {where} 가 구조를 합격 조건으로 박았다({first_n(['`' + x[:60] + '`' for x in pinned], 3, ' · ')}) — 기능이 그대로여도 구조만 바뀌면 떨어진다. "
+                         "같은 계약을 동작으로 잰다(F-1192)")
         hit = _empty_all(text)
         if hit:
             warns.append(f"⚠️  {gid}: {where} 가 글롭 결과를 개수 확인 없이 all() 로 판정한다(`{hit}`) — 0 개면 참이다. 모은 개수를 찍고 0 이면 실패시킨다(F-1329)")
@@ -3575,7 +3603,8 @@ _IMPORT = re.compile(r"\bimport\s+([A-Za-z_][\w.]*(?:[ \t]*,[ \t]*[A-Za-z_][\w.]
 _RUN_MODULE = re.compile(r"(?<![\w-])-m\s+([A-Za-z_][\w.]*)")
 
 
-def _module_refs(hay: str) -> set:
+@functools.lru_cache(maxsize=None)
+def _module_refs(hay: str) -> frozenset:
     """글 안의 파이썬 모듈 참조(점 이름) — `from a.b import c` 는 a.b 와 a.b.c(하위 모듈일 수 있다), `import a.b` · `-m a.b` 는 a.b (F-1214)."""
     refs = set()
     for mod, names in _FROM_IMPORT.findall(hay):
@@ -3585,7 +3614,18 @@ def _module_refs(hay: str) -> set:
     for group in _IMPORT.findall(rest):
         refs.update(x.strip() for x in group.split(","))
     refs.update(_RUN_MODULE.findall(rest))
-    return refs
+    return frozenset(refs)
+
+
+def _imported(f: str, hay: str):
+    """`hay` 가 이 파이썬 파일을 확장자 없이 부르면 `import <이름>` · 아니면 None — 모듈 이름의 점 조각이 경로 꼬리와 같으면 닿는다(pkg/baz.py ← baz · pkg.baz)."""
+    parts, pool = f.rstrip("/")[:-3].split("/"), _module_refs(hay)
+    if parts[-1] == "__init__":     # 하위 모듈을 부르면 상위 패키지의 __init__ 도 실행된다
+        parts, pool = parts[:-1], pool | {r.rsplit(".", k)[0] for r in pool for k in range(1, r.count(".") + 1)}
+    elif parts[-1] == "__main__":   # `-m 패키지` 만 __main__ 을 실행한다
+        parts, pool = parts[:-1], set(_RUN_MODULE.findall(hay))
+    hit = sorted((r for r in pool if r.split(".") == parts[-len(r.split(".")):]), key=lambda r: (-len(r), r))   # 긴 이름 먼저 · 같으면 글자 순(출력이 실행마다 같다)
+    return f"import {hit[0]}" if hit else None
 
 
 def _touching(gate: Gate, files, need_parent: bool = False) -> list:
@@ -3596,23 +3636,15 @@ def _touching(gate: Gate, files, need_parent: bool = False) -> list:
     """
     hay = " ".join(gate.attrs.get(k, "") for k in ("CHECK", "CRITERION", "PIN"))
     where = hay + " " + gate.attrs.get("CWD", "")   # `CWD:` 로 폴더를 정한 게이트는 CWD 가 부모 폴더 이름을 준다
-    why, refs = [], None
+    why = []
     for f in files:
         toks = [f]
         base = os.path.basename(f.rstrip("/"))
         if base and base != f and (not need_parent or _seg_in(os.path.basename(os.path.dirname(f.rstrip("/"))), where)):
             toks.append(base)
         m = next((t for t in toks if t in hay), None)
-        if not m and not need_parent and base.endswith(".py"):   # 모듈 이름의 점 조각이 경로 꼬리와 같으면 닿는다(pkg/baz.py ← baz · pkg.baz)
-            refs = _module_refs(hay) if refs is None else refs
-            parts = f.rstrip("/")[:-3].split("/")
-            pool = refs
-            if parts[-1] == "__init__":     # 하위 모듈을 부르면 상위 패키지의 __init__ 도 실행된다
-                parts, pool = parts[:-1], refs | {r.rsplit(".", k)[0] for r in refs for k in range(1, r.count(".") + 1)}
-            elif parts[-1] == "__main__":   # `-m 패키지` 만 __main__ 을 실행한다
-                parts, pool = parts[:-1], set(_RUN_MODULE.findall(hay))
-            hit = sorted((r for r in pool if r.split(".") == parts[-len(r.split(".")):]), key=lambda r: (-len(r), r))   # 긴 이름 먼저 · 같으면 글자 순(출력이 실행마다 같다)
-            m = f"import {hit[0]}" if hit else None
+        if not m and not need_parent and base.endswith(".py"):
+            m = _imported(f, hay)
         if m:
             why.append(f"{f}({m})")
     return why
@@ -4265,6 +4297,7 @@ def model_probe(ledger: Ledger, tree, unseen, only, budget_s: float) -> int:
 
     기준선(바꾸기 전 = 실패)만으로는 '옳은 구현도 막는 검사' 를 못 거른다 — 그런 검사는 확정 뒤 재도장으로 이어진다.
     `unseen`(--model-unseen <사유>)은 모형을 만들 수 없는 게이트의 사유를 대신 남긴다. 원장은 쓰지 않는다. 하나라도 통과하지 못하면 exit 1.
+    게이트를 다 잰 뒤 모형에서 바뀐 파일을 부르는 러너도 돌린다(`model_runners`).
     """
     want = {x.strip() for x in (only or "").split(",") if x.strip()}
     targets = [g for g in (ledger.gates if want else model_gates(ledger)) if not want or g.id in want]
@@ -4295,7 +4328,89 @@ def model_probe(ledger: Ledger, tree, unseen, only, budget_s: float) -> int:
         rows[g.id] = {"result": res, "why": why, "oracle_hash": oracle_hash(g, resolve_cwd(g, ledger)), "pin": pin_digest(g, ledger.root)}
         print(f"MODEL {g.id} {res}" + (f" — {why}" if why else ""))
     baseline_merge_write(model_path(ledger.path), baseline_lock_path(ledger.path), rows)   # 재지 않은 행은 잠금 안에서 앞 기록을 그대로 둔다
+    if unseen is None:
+        bad += model_runners(os.path.realpath(tree), impl_root(ledger), budget_s - (time.monotonic() - started))
     return EXIT_UNMET if bad else EXIT_OK
+
+
+MODEL_RUNNER_S, MODEL_RUNNERS_S = 120, 600
+MODEL_RUNNER_RE = re.compile(r"tests/(?:.+/)?run\.sh|tests/workflows/[^/]+\.js|tests/lib/[^/]+\.test\.js")
+SLOW_MARK_RE = re.compile(r"^(?:#|//) @slow: \S", re.M)   # health-check 의 `러너 시간` 행과 같은 꼴
+
+
+def model_runners(tree: str, base_tree: str, budget_s: float) -> int:
+    """F-1405 — 모형에서 바뀐 코드 파일을 이름이나 import 로 부르는 러너와, 자기나 제 폴더의 자료가 바뀐 러너를 모형에서 돈다. 떨어진 수를 돌려준다.
+
+    게이트는 새로 만든 것만 재므로, 고침이 깨뜨린 기존 시험은 구현을 옮긴 뒤에야 드러났다. 느린 러너(`# @slow:`)와 시간을 넘긴 것은 돌지 않은 이름으로 낸다 —
+    통과로 읽히지 않게 안 돈 이름을 모두 적는다. 시험 자료 안에 든 표본 저장소의 러너(경로에 `tests` 가 또 있다)는 이 저장소의 러너가 아니다."""
+    until = time.monotonic() + min(MODEL_RUNNERS_S, budget_s)   # 고르는 시간도 예산이다
+
+    def left():
+        return until - time.monotonic()
+
+    def git(where, *args):
+        limit = min(60, left())
+        if limit <= 0:
+            return None
+        try:
+            p = subprocess.run(["git", "-C", where, *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=limit)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return p.stdout.decode("utf-8", "surrogateescape") if p.returncode == 0 else None
+    base = (git(base_tree or tree, "rev-parse", "HEAD") or "").strip()
+    diff = base and git(tree, "diff", "--name-only", "--no-renames", "-z", "--relative", base)   # 이름을 바꾸면 옛 이름을 부르는 러너가 깨진다 — 두 이름을 다 본다
+    fresh = git(tree, "ls-files", "-z", "--others", "--exclude-standard")
+    files = git(tree, "ls-files", "-z", "--cached", "--others", "tests")
+    found = sorted({k for k in (files or "").split("\0") if MODEL_RUNNER_RE.fullmatch(k) and k.split("/").count("tests") == 1})
+    if not base or None in (diff, fresh, files) or not found:
+        print("MODEL-RUNNERS none — " + ("tests 아래에 러너가 없다" if base and None not in (diff, fresh, files) else "예산이 끝나 돌릴 러너를 찾지 못했다" if left() <= 0
+                                         else "모형이 구현 트리의 커밋에서 갈라진 git 트리가 아니라 바뀐 파일을 모른다"))
+        return 0
+    changed = {x for x in (diff + fresh).split("\0") if x}
+    code = [x for x in changed if x.endswith((".py", ".sh", ".js", ".mjs"))]
+    names = [re.escape("/".join(x.split("/")[-2:]) if x.endswith("/run.sh") else os.path.basename(x)) for x in code]   # 러너는 모두 `run.sh` 라 폴더까지 본다
+    named = re.compile(r"(?<![\w.-])(?:%s)(?![\w-])" % "|".join(names)) if names else None
+    todo, skip = [], {"느림": [], "시간": [], "node 없음": [], "부르지 않음": []}
+    for k in found:
+        short = k[:-len("/run.sh")] if k.endswith("/run.sh") else k
+        if left() <= 0:
+            skip["시간"].append(short)
+            continue
+        try:
+            text = Path(tree, k).read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:   # 모형에서 지운 러너
+            continue
+        body = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith(("#", "//")))
+        own = any(x.startswith(k.removesuffix("run.sh")) for x in changed)   # run.sh 는 제 폴더까지 · .js 는 자기만
+        if not (own or named and named.search(body) or any(_imported(x, body) for x in code if x.endswith(".py"))):
+            skip["부르지 않음"].append(short)
+        elif SLOW_MARK_RE.search("\n".join(text.splitlines()[:40])):
+            skip["느림"].append(short)
+        elif k.endswith(".js") and not shutil.which("node"):
+            skip["node 없음"].append(short)
+        else:
+            todo.append((short, k))
+    env = {k: v for k, v in os.environ.items() if k not in ("FZ_IMPL_ROOT", "FZ_WORK_DIR", RUNNER_CACHE_ENV, RUNNER_NOTICE_ENV)}   # 러너는 자기 트리를 잰다
+
+    def run(item):
+        if left() <= MIN_PER_CHECK_S:
+            return None
+        g = Gate(item[0], item[0], False, 0)
+        g.attrs = {"CHECK": f"{'node' if item[1].endswith('.js') else 'bash'} {shlex.quote(item[1])} && echo MODEL-RUNNER-OK", "EXPECT": "MODEL-RUNNER-OK", "TIMEOUT": str(MODEL_RUNNER_S)}
+        return run_check(g, tree, left(), env)
+    bad = done = 0
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        for (short, _), r in zip(todo, ex.map(run, todo)):
+            if r is None or r.timed_out:
+                skip["시간"].append(short)
+                continue
+            done += 1
+            if not r.ok:
+                bad += 1
+                print(f"MODEL-RUNNER {short} FAIL — {_last_line(r.output) or r.error}")
+    rest = " · ".join(f"{why}: {' '.join(x)}" for why, x in skip.items() if x)
+    print(f"MODEL-RUNNERS {done} · 실패 {bad}" + (f" · 안 돎 — {rest}" if rest else ""))
+    return bad
 
 
 def contract_moved(row: dict, g: Gate, ledger: Ledger, pin=False) -> bool:

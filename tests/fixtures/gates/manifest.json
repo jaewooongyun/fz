@@ -11503,6 +11503,444 @@
       "why": "F-1420 — 고친 코드가 앞 게이트의 근거를 깨뜨리면, 재확인을 맡기기 전에 그 이름을 대고 돌려 떨어지는 것을 본다"
     },
     {
+      "id": "f1405-broken-runner-in-model",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "{SANDBOX}/modelrun/repo",
+        "FZ_WORK_DIR": "{SANDBOX}"
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample.py": "X = 2\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL G1 PASS",
+          "MODEL-RUNNER tests/calls FAIL — FAIL model_sample.py 의 X 가 1 이 아니다",
+          "MODEL-RUNNERS 1 · 실패 1"
+        ]
+      },
+      "why": "F-1405 — 새 게이트는 통과하지만 고친 파일을 부르는 기존 러너가 깨졌다: 확정 전에 드러난다. 러너는 FZ_IMPL_ROOT 를 물려받지 않는다"
+    },
+    {
+      "id": "f1405-js-runner-in-model",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample_js.js": "const X = 2\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNER tests/workflows/b.test.js FAIL — FAIL model_sample_js.js 의 X 가 1 이 아니다"
+        ],
+        "expect_stdout_absent": [
+          "MODEL-RUNNER tests/calls"
+        ]
+      },
+      "why": "F-1405 — 자바스크립트 러너도 node 로 돈다"
+    },
+    {
+      "id": "f1405-skipped-runners-named",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample.py": "X = 1\n\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNERS 1 · 실패 0 · 안 돎 — 느림: tests/slow · 부르지 않음: tests/comment tests/imports tests/workflows/b.test.js"
+        ],
+        "expect_stdout_absent": [
+          "MODEL-RUNNER "
+        ]
+      },
+      "why": "F-1405 — 돌지 않은 러너는 까닭과 함께 이름을 모두 적는다 · 주석에만 이름이 있는 러너는 부르지 않는 것이다"
+    },
+    {
+      "id": "f1405-new-runner-runs",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/tests/fresh/run.sh": "echo FAIL 새 러너; exit 1\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNER tests/fresh FAIL — FAIL 새 러너"
+        ]
+      },
+      "why": "F-1405 — 아직 추적하지 않는 새 러너는 부르는 파일이 없어도 돈다"
+    },
+    {
+      "id": "f1405-over-budget-named",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample.py": "X = 2\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed",
+        "--budget",
+        "1"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNERS 0 · 실패 0 · 안 돎 — 느림: tests/slow · 시간: tests/calls"
+        ]
+      },
+      "why": "F-1405 — 남은 시간이 없어 못 돈 러너를 통과로 세지 않는다"
+    },
+    {
+      "id": "f1405-import-runner-in-model",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample_mod.py": "Y = 2\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNER tests/imports FAIL — FAIL 부른 모듈의 Y 가 1 이 아니다",
+          "MODEL-RUNNERS 1 · 실패 1"
+        ]
+      },
+      "why": "F-1405 — 바뀐 모듈을 확장자 없이 import 하는 러너도 돈다"
+    },
+    {
+      "id": "f1405-renamed-module-in-model",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        },
+        {
+          "git": [
+            "-C",
+            "../fixed",
+            "mv",
+            "scripts/model_sample_mod.py",
+            "scripts/model_sample_moved.py"
+          ]
+        }
+      ],
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 1,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNER tests/imports FAIL — "
+        ]
+      },
+      "why": "F-1405 — 파일 이름을 바꾸면 옛 이름을 부르는 러너가 깨진다: git 이 이름 변경으로 알아봐도 옛 이름을 본다"
+    },
+    {
+      "id": "f1405-runner-data-in-model",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/tests/calls/sample.txt": "x\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNERS 1 · 실패 0"
+        ]
+      },
+      "why": "F-1405 — 러너 폴더의 자료만 바뀌어도 그 러너가 돈다"
+    },
+    {
+      "id": "f1405-changed-runner-alone",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/tests/calls/run.sh": "echo PASS\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL-RUNNERS 1 · 실패 0",
+          "부르지 않음: tests/comment tests/imports"
+        ]
+      },
+      "why": "F-1405 — 러너는 모두 run.sh 라 이름만으로 고르면 본문에 run.sh 를 적은 다른 러너까지 돈다"
+    },
+    {
+      "id": "f1405-budget-shared",
+      "category": "baseline",
+      "ledger": "modelrun/budget.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample.py": "X = 2\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed",
+        "--budget",
+        "4"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 30,
+        "expect_stdout": [
+          "MODEL G1 PASS",
+          "MODEL-RUNNERS 0 · 실패 0",
+          "시간: tests/calls"
+        ]
+      },
+      "why": "F-1405 — --budget 은 합이다: 게이트가 쓰고 남은 것으로 러너를 돈다"
+    },
+    {
+      "id": "f1405-budget-covers-search",
+      "category": "baseline",
+      "ledger": "modelrun/plan.md",
+      "git_repo": "modelrun/repo",
+      "env": {
+        "FZ_IMPL_ROOT": "",
+        "FZ_WORK_DIR": ""
+      },
+      "pre": [
+        {
+          "git": [
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../fixed"
+          ]
+        },
+        {
+          "git": [
+            "config",
+            "core.fsmonitor",
+            "sleep 20; :"
+          ]
+        }
+      ],
+      "write_files": {
+        "modelrun/fixed/scripts/model_sample.py": "X = 2\n"
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/modelrun/fixed",
+        "--budget",
+        "4"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "max_seconds": 15,
+        "expect_stdout": [
+          "MODEL-RUNNERS none — 예산이 끝나 돌릴 러너를 찾지 못했다"
+        ]
+      },
+      "why": "F-1405 — 러너를 찾는 git 이 느려도 --budget 을 넘기지 않고, 못 찾은 것을 통과로 적지 않는다"
+    },
+    {
       "id": "f1420-reused-keeps-ran-seconds",
       "category": "last-run",
       "ledger": "lastrun/order.md",
@@ -11646,6 +12084,133 @@
         }
       },
       "why": "F-1420 — 한 실행 안에서 앞 게이트의 결과를 받은 게이트만 사건에 reused 가 붙는다"
+    },
+    {
+      "id": "f1405-no-runners-said",
+      "category": "baseline",
+      "ledger": "model/plan.md",
+      "env": {
+        "FZ_IMPL_ROOT": ""
+      },
+      "args": [
+        "--model-probe",
+        "tests/fixtures/gates/model/new"
+      ],
+      "expect": {
+        "exit": 0,
+        "mutates": false,
+        "expect_stdout": [
+          "MODEL-RUNNERS none — "
+        ]
+      },
+      "why": "F-1405 — git 트리가 아니면 바뀐 파일을 모른다: 그렇다고 적고 종료 값은 게이트가 정한다"
+    },
+    {
+      "id": "f1192-structure-file-exists",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"test -f \\\"$FZ_IMPL_ROOT/scripts/new.py\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"R=$FZ_IMPL_ROOT; [ -e $R/new.py ] && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"cd \\\"$FZ_IMPL_ROOT\\\" && test -f new.py && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E4\", \"title\": \"4번째\", \"files\": [\"src/4.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"test -f \\\"$FZ_WORK_DIR/out.txt\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: CHECK 가 구조를 합격 조건으로 박았다(`파일이 있는지",
+          "E2: CHECK 가 구조를 합격 조건으로 박았다(`파일이 있는지",
+          "E3: CHECK 가 구조를 합격 조건으로 박았다(`파일이 있는지"
+        ],
+        "expect_stdout_absent": [
+          "E4: CHECK 가 구조를 합격 조건으로 박았다"
+        ]
+      },
+      "why": "F-1192 — 파일이 있는지를 합격 조건으로 박으면 정리해서 없앤 뒤 떨어진다. 다른 이름으로 받은 뿌리와 그 폴더로 옮겨 간 꼴도 본다. 작업 폴더의 산출물은 조용하다"
+    },
+    {
+      "id": "f1192-structure-table-head",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"grep -q '^| # | 이름 |' \\\"$FZ_IMPL_ROOT/modules/x.md\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"bash \\\"$FZ_IMPL_ROOT/run.sh\\\" | grep -q '| a | b |' && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: CHECK 가 구조를 합격 조건으로 박았다(`표 머리"
+        ],
+        "expect_stdout_absent": [
+          "E2: CHECK 가 구조를 합격 조건으로 박았다"
+        ]
+      },
+      "why": "F-1192 — 문서의 표 머리를 찾는 grep 은 열 하나를 더해도 떨어진다. 러너가 낸 표를 읽는 것은 동작이라 조용하다"
+    },
+    {
+      "id": "f1192-structure-copy-bytes",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"cmp -s \\\"$FZ_IMPL_ROOT/a.py\\\" \\\"$FZ_IMPL_ROOT/b.py\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"diff -q $FZ_IMPL_ROOT/a.py $FZ_IMPL_ROOT/b.py && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"cmp -s \\\"$FZ_WORK_DIR/out.txt\\\" \\\"$FZ_IMPL_ROOT/want.txt\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}]}"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: CHECK 가 구조를 합격 조건으로 박았다(`두 파일이 같은지",
+          "E2: CHECK 가 구조를 합격 조건으로 박았다(`두 파일이 같은지"
+        ],
+        "expect_stdout_absent": [
+          "E3: CHECK 가 구조를 합격 조건으로 박았다"
+        ]
+      },
+      "why": "F-1192 — 두 사본의 바이트가 같은지를 박으면 한쪽을 지우는 더 나은 고침이 떨어진다. 산출물을 기대 표와 견주는 것은 조용하다"
+    },
+    {
+      "id": "f1192-structure-in-judge-script",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"bash judge/a.sh && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"python3 judge/b.py && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}]}",
+        "judge/a.sh": "# --self-test\ntest -f \"$FZ_IMPL_ROOT/x.py\" || exit 1\n",
+        "judge/b.py": "# --self-test\nimport filecmp, os\nr = os.environ[\"FZ_IMPL_ROOT\"]\nassert filecmp.cmp(r + \"/a\", r + \"/b\")\n"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout": [
+          "E1: a.sh 가 구조를 합격 조건으로 박았다(`파일이 있는지",
+          "E2: b.py 가 구조를 합격 조건으로 박았다(`두 파일이 같은지 filecmp.cmp"
+        ],
+        "expect_stdout_absent": []
+      },
+      "why": "F-1192 — CHECK 에서 판정 스크립트로 옮긴 같은 조건도 본다"
+    },
+    {
+      "id": "f1192-structure-quiet",
+      "category": "fromplan",
+      "ledger": "lints/plan.json",
+      "mode": "from-plan",
+      "write_files": {
+        "lints/plan.json": "{\"steps\": [{\"id\": \"E1\", \"title\": \"1번째\", \"files\": [\"src/1.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"test -f \\\"$FZ_WORK_DIR/out.txt\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E2\", \"title\": \"2번째\", \"files\": [\"src/2.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"bash \\\"$FZ_IMPL_ROOT/run.sh\\\" | grep -q '| a | b |' && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E3\", \"title\": \"3번째\", \"files\": [\"src/3.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"cmp -s \\\"$FZ_WORK_DIR/out.txt\\\" \\\"$FZ_IMPL_ROOT/want.txt\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E4\", \"title\": \"4번째\", \"files\": [\"src/4.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"T=$(mktemp -d) && test -f \\\"$T/x\\\" && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E5\", \"title\": \"5번째\", \"files\": [\"src/5.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"cd \\\"$FZ_IMPL_ROOT\\\" && test -f /tmp/x && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}, {\"id\": \"E6\", \"title\": \"6번째\", \"files\": [\"src/6.txt\"], \"verify\": {\"kind\": \"command\", \"criterion\": \"출력에 기대 글자가 있다\", \"command\": \"bash judge/c.sh && echo HAS\", \"expect\": \"HAS\", \"side_effects\": \"none\"}}]}",
+        "judge/c.sh": "# --self-test\n[ -s \"$FZ_WORK_DIR/log\" ] || exit 1\n"
+      },
+      "expect": {
+        "mutates": true,
+        "max_seconds": 30,
+        "exit": 0,
+        "expect_stdout_absent": [
+          "구조를 합격 조건으로 박았다"
+        ]
+      },
+      "why": "F-1192 대조 — 작업 폴더의 산출물 · 임시 폴더 · 구현 트리 밖 경로 · 러너가 낸 표를 읽는 것은 산출물과 동작을 재는 것이라 조용하다"
     }
   ],
   "_max_seconds": "선택 필드 — 벽시계 상한(초). ⛔ exit code 만으로는 hang 을 못 잡는다: 손자 프로세스가 파이프를 붙잡아 30초 걸렸는데 exit 는 1로 정상이었다(2026-08-24 실측).",

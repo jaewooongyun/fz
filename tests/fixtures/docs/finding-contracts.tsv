@@ -739,3 +739,6 @@ F-1150	templates/check-catalog-code.md	has	실제 실행이 만든 파일을 열
 F-1344	modules/cross-validation.md	has	'이미 있는가' 칸에 지금 트리에서 찾은 꼴과 결과를 적는다
 F-1430	modules/gates.md	has	`timed_out`
 F-1463	modules/gates.md	has	읽고 고쳐 쓰는 구간을 `<원장>.lock` 배타 잠금으로 감싼다
+F-1405	modules/gates.md	has	MODEL-RUNNERS
+F-1192	modules/gates.md	has	사본 바이트
+F-1192	modules/plan-deep-planning.md	has	합격 조건으로 적지 않고

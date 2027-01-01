@@ -27,6 +27,7 @@
 #   f1430-big-events-file            다른 원장의 기록이 60MB 쌓여도 `--status` 의 메모리는 그만큼 늘지 않는다
 #   f1430-slow-events-skipped        기록을 읽는 시간이 다 되면 초만 빠지고 원장 판정은 그대로다
 #   f1430-slow-events-not-budget     기록을 읽는 시간은 게이트의 `--budget` 을 쓰지 않는다
+#   f1405-one-deadline               --budget 이 끝나면 러너를 찾는 git 도 러너 파일 읽기도 새로 시작하지 않는다(가짜 시계)
 #   f1463-two-writers-keep-all       한 원장의 서로 다른 게이트 20개씩을 두 실행이 함께 재도 40개가 모두 남는다 · 남이 잠금을 쥔 동안 원장을 쓰지 않는다
 #   f1463-demotion-survives          한쪽이 떨어뜨린 20개와 다른 쪽이 통과시킨 20개가 모두 남는다
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패(인자 · 파일 · 임시 폴더 · 단언기 고장 · 돈 장면 집합이 기대 집합과 다름)
@@ -64,7 +65,7 @@ GC = pathlib.Path(sys.argv[1]) / "gate_check.py"
 PY = sys.executable
 EXPECTED = ("first-pass", "fail-then-pass", "demote", "reverify-kind", "contract-revision", "event-id-unique",
             "session-stamped", "ledger-same-as-uninstrumented", "concurrent-append", "baseline-and-status-not-counted",
-            "no-path-leak", "unrun-recorded", "finalize-session-mark", "f1430-no-output-in-events", "f1430-line-by-line", "f1430-broken-events-file", "f1430-big-events-file", "f1430-slow-events-skipped", "f1430-slow-events-not-budget",
+            "no-path-leak", "unrun-recorded", "finalize-session-mark", "f1430-no-output-in-events", "f1430-line-by-line", "f1430-broken-events-file", "f1430-big-events-file", "f1430-slow-events-skipped", "f1430-slow-events-not-budget", "f1405-one-deadline",
             "f1463-two-writers-keep-all", "f1463-demotion-survives")
 EVENTS = "gate-events.jsonl"
 SESSION = "CLAUDE_CODE_SESSION_ID"
@@ -568,6 +569,40 @@ try:
         p = subprocess.run([PY, "-B", "-c", BARE.replace("m.append_events = lambda *_a, **_k: None", slow), str(GC), "--budget", "4", str(c.led)],
                            cwd=str(c.r), env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
         c.need(p.returncode == 0 and c.count() == 1, "읽는 시간이 게이트의 예산을 쓴다", p.stdout)
+
+    # ── f1405-one-deadline — 기한은 고르는 일 전체에 하나다 ─────────────────────────────
+    with Scene("f1405-one-deadline", "예산이 끝나면 git 도 러너 읽기도 새로 시작하지 않는다", finalize=False) as c:
+        spec = importlib.util.spec_from_file_location("gate_check_clock", GC)
+        gc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gc)
+        for k in "abc":
+            (c.r / "tests" / k).mkdir(parents=True)
+            (c.r / "tests" / k / "run.sh").write_text("true\n", encoding="utf-8")
+        real = pathlib.Path.read_text
+
+        def search(budget, git_s, read_s):
+            now, asked, opened, said = [0.0], [], [], io.StringIO()
+
+            def git(argv, **_):
+                asked.append(argv[3])
+                now[0] += git_s
+                return SimpleNamespace(returncode=0, stdout={"HEAD": b"base", "tests": b"tests/a/run.sh\0tests/aa-gone/run.sh\0tests/b/run.sh\0tests/c/run.sh", "base": b"x.py\0"}.get(argv[-1], b""))
+
+            def read(path, **k):
+                text = real(path, **k)
+                opened.append(path.parent.name)
+                now[0] += read_s
+                return text
+            with mock.patch.object(gc, "time", SimpleNamespace(monotonic=lambda: now[0])), mock.patch.object(gc.subprocess, "run", git), mock.patch.object(pathlib.Path, "read_text", read), contextlib.redirect_stdout(said):
+                try:
+                    gc.model_runners(str(c.r), str(c.r), budget)
+                except OSError as e:
+                    said.write(type(e).__name__)
+            return asked, opened, said.getvalue().strip()
+        got = search(3, 2, 0)
+        c.need(got == (["rev-parse", "diff"], [], "MODEL-RUNNERS none — 예산이 끝나 돌릴 러너를 찾지 못했다"), "예산이 끝난 뒤에 git 을 새로 부른다", got)
+        got = search(6, 0, 3)
+        c.need(got[1:] == (["a", "b"], "MODEL-RUNNERS 0 · 실패 0 · 안 돎 — 시간: tests/c · 부르지 않음: tests/a tests/b"), "예산이 끝난 뒤에 러너 파일을 더 읽거나, 모형에서 지운 러너에서 멈춘다", got)
 
     # ── f1430-line-by-line — 뒤 게이트가 도는 동안 앞 게이트의 줄이 나온다 ─────────────────────────────
     with Scene("f1430-line-by-line", "앞 게이트의 줄을 읽은 뒤에야 뒤 게이트를 놓아준다 — 파이프에 모아 두면 그 줄이 오지 않는다", ("G1", "G2"), finalize=False) as c:
