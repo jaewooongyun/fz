@@ -151,8 +151,8 @@ find "${CODEX_HOME:-$HOME/.codex}/skills" -maxdepth 1 -type l \( -name fz-fixer 
 
 ---
 
-## What's New — v0.74.0
+## What's New — v0.74.1
 
-리뷰를 닫을 때, 피어 리뷰를 올릴 때, PR 본문을 쓸 때 빠진 것을 검사가 찾아 준다. GPT 재확인에 남은 지적이 있으면 답하기 전에는 리뷰가 닫히지 않는다. 계획에 'PR 본문에 적는다' 고 쓴 항목은 본문의 문장과 하나씩 짝짓는다. 피어 리뷰 글에 홈 폴더 경로가 섞여 있으면 올리지 않는다.
+같은 시험을 여러 번 돌고, 떨어진 까닭을 다시 찾고, 재는 중인데 막히던 시간을 줄였다. 계획 때 만든 모형이 모두 통과했으면 끝난 코드에서 한 번만 잰다. 떨어진 검사는 시간 제한인지 오류인지 줄 끝에 나온다. 배경에서 재는 동안에는 재는 중이라고 알리고 지나간다.
 
-→ [릴리즈 노트](docs/releases/v0.74.0.md) · [CHANGELOG](CHANGELOG.md)
+→ [릴리즈 노트](docs/releases/v0.74.1.md) · [CHANGELOG](CHANGELOG.md)
