@@ -41,7 +41,7 @@ stdout `HANDOFF next=<다음 스킬> work_dir=<W> mode=fresh` 한 줄은 넷이 
 - 같은 cwd 에서 위 명령으로 시작한다. Phase 0 이 `index.md` 의 Essential Context 를 읽어 이어받는다 — 같은 이름의 작업 폴더가 둘이면 /fz 가 묻는다(`modules/context-artifacts.md` § Compact Recovery Protocol 1단계의 폴더 찾기)
 - Phase 1 · 3 은 `Pending` 맨 앞의 남은 체인을 그대로 파이프라인으로 제안한다 — 인쇄 명령의 낱말(`<다음 스킬> 이어서`)로 체인을 다시 짓지 않는다. 남은 체인에 fz-code → fz-review 경계가 있으면 그 경계에서 handoff 를 다시 부른다
 - Phase 4 승인 뒤 게이트 작업 전에 `index.md` 머리의 `세션:` 줄을 새 세션 id 로 바꾼다 — 폴더 소유 판정이 새 세션을 가리키게 한다
-- 하위 스킬 로드는 그대로 `Read(skills/{스킬}/SKILL.md)` 다 — 인계는 로드 방식을 바꾸지 않는다
+- 단계 스킬은 새 세션에서도 `/fz` 가 Skill 도구로 부른다 — 인계는 여는 방법을 바꾸지 않는다
 
 ## 이번 판에 없는 것
 

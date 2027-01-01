@@ -19,8 +19,8 @@
       교훈 토큰은 마크다운 링크 · 백틱을 지운 본문에서 찾는다(링크만 든 MEMORY.md 는 교훈이 아니다).
       F-708 — fz 세션에서 PR 코멘트 · 리뷰를 가져온 턴(`gh api …/pulls|issues/N/comments|reviews` · `gh pr view --comments` ·
       GitHub MCP 코멘트 · 리뷰 읽기)이 레지스트리 쓰기도 'finding 해당 없음' 줄도 없이 끝나도 같은 조건으로 1회 막는다.
-  GP  F-094 · F-297 — fz-review 를 부른 턴이 GPT 리뷰 호출도 '[외부: GPT]' · '[GPT 미사용 — 사유]' 줄도 없이 끝나면 Stop 을
-      1회 막는다(interactive 한정). fz 플러그인 파일에 옛 모델 호칭을 넣는 쓰기는 모드와 무관하게 deny 한다 —
+  GP  F-094 · F-297 · F-1411 — fz-review 를 부른 턴이 이 리뷰의 GPT 호출도 '[외부: GPT]' · '[GPT 미사용 — 사유]' 줄도 없이 끝나면 Stop 을
+      1회 막는다(interactive 한정). 호출은 리뷰가 새로 열릴 때까지 다음 턴에도 이어진다(새 리뷰의 기준 = mark_review). fz 플러그인 파일에 옛 모델 호칭을 넣는 쓰기는 모드와 무관하게 deny 한다 —
       판별식은 그 저장소의 scripts/check_gpt_surface.py 를 불러 그대로 쓴다(못 부르면 이 판정만 건너뛴다).
       /fz 창이 연 prompt 에서 skills/fz-review/SKILL.md 를 Read 해 도는 fz-review 도 리뷰 턴이다(PostToolUse Read ·
       다른 경로 Read 는 상태를 열기 전에 돌아간다 — 모든 Read 에 훅이 붙는 비용을 잠금 · 저장 0 으로 둔다).
@@ -76,6 +76,7 @@ import glob
 import hashlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -158,6 +159,7 @@ ZSH_SPLIT = re.compile(r"sh_?word_?split|\bemulate\s|\bset\s+-y\b", re.I)   # zs
 PITFALL_STOP = {"glob-none": "once", "py-long-utf8": "once", "var-nonascii": "once", "zsh-nosplit-sure": "once", "zsh-modifier-repo": "always"}
 COUNTED = re.compile(r"\bwc\s+-l\b|\bgrep\s+(?:-\S+\s+)*-[A-Za-z]*c\b|--count\b")   # F-1181 — 같은 명령이 개수를 함께 낸다
 FG_LIMIT = 600_000                                 # Bash 전경 상한(ms) — 넘으면 백그라운드로 넘어가기까지 턴이 묶인다(F-1153)
+WAIT_TOTAL, WAIT_FOR = 60, 5                       # 전경 기다림(초) — sleep 을 합친 값 · for 반복 안의 한 번(F-1403)
 FG_QUICK = ("--preflight", "--select-only", "--help")   # health-check.sh 의 짧은 모드
 # gate_check.py 의 CHECK 를 돌리지 않는(또는 고른 게이트만 도는) 모드 — 여기 없는 옵션(--reverify · --budget …)은 원장 전체를 돈다
 GATE_QUICK = ("--only", "--status", "--confirm", "--set-state", "--from-plan", "--discover", "--cross-session", "--oracle-fields", "--finalize",
@@ -169,6 +171,7 @@ PITFALL_TEXT = {   # 꼴 → 경고 한 마디(%s = 그 명령의 근거 낱말)
     "zsh-nosplit-sure": "zsh 는 공백 든 `%s` 를 한 인자로 넘긴다 — 목록은 배열 `L=(a b)` 나 `${=L}` 로 쓴다(F-1234)",
     "zsh-modifier-repo": "zsh 가 `%s` 의 `:글자` 를 수식어로 풀어 저장소 명령의 인자가 깨진다 — `${이름}:` 로 감싼다(F-1172)",
     "fg-long": "%s 를 전경으로 띄우면 최대 10분 턴이 묶인다 — `run_in_background: true` 로 띄우고 예상 소요와 제한 값을 알린다(F-1153)",
+    "fg-wait": "%s 로 전경에서 기다리는 동안 아무 일도 하지 못한다 — 기다릴 명령을 `run_in_background: true` 로 띄우면 끝날 때 알림이 온다 · 그동안 다음 일을 하고 결과는 알림 뒤에 읽는다(F-1403)",
     "cd": "`%s &&` 는 세션 작업 폴더를 바꾼다 — 절대 경로 · 도구의 폴더 인자(`git -C`) · `( cd … && … )` 로 쓴다(F-610 · F-654)",
     "shared-rm": "`rm … %s` 는 공용 임시 폴더를 글롭으로 지운다 — 다른 세션이 쓰는 같은 이름 폴더까지 지운다 · 내가 만든 경로(mktemp 가 돌려준 값)만 지우고, GPT 격리 폴더는 `gpt_independent.sh cleanup --iso <폴더>` 로 지운다(F-640)",
     "tracked-census": "`%s` 의 개수 · 파일 목록은 추적 파일만 센다 — 커밋하지 않은 새 파일이 있는 트리면 `--untracked` 를 붙이고, 수를 알릴 때 센 집합(추적만 · 미추적 포함)을 함께 적는다(F-611)",
@@ -259,7 +262,7 @@ def mark_pr_comments(turn: dict, nums) -> None:
     """F-708 — 이 턴이 읽은 PR 번호를 모은다. 번호를 못 읽으면 "?" — Stop 이 (세션, PR) 마다 한 번만 묻는다(같은 PR 을 다시 읽는 턴은 묻지 않는다)."""
     have = turn.get("prComments") if isinstance(turn.get("prComments"), list) else []
     turn["prComments"] = sorted(set(have) | ({str(n) for n in nums if n} or {"?"}))
-GP_STOP = ("fz-guard GP (F-094): this turn ran fz-review but shows no GPT review - no `gpt-call.sh review` call and no "
+GP_STOP = ("fz-guard GP (F-094): this turn ran fz-review but this review shows no GPT review - no `gpt-call.sh review` or `validate` call and no "
            "'[외부: GPT]' or '[GPT 미사용 — <reason>]' line in the reply. Run the GPT review, or write the skip line with its reason.")
 PP_ASK = "fz-guard 보호 경로(F-024): 이 명령이 보호 경로에 닿는다 — 분석 작업이 대상 시스템에서 명령을 돌리기 전에 확인한다 · "
 GP_DENY = ("fz-guard GP (F-297): this write puts the retired model name into an fz plugin file outside the keep rules of "
@@ -723,19 +726,75 @@ def exempt(path: str, env, cwd) -> bool:
     return in_registry(path, env, cwd) or workdir_index(path, cwd)
 
 
-def gpt_review_invoked(cmd) -> bool:
-    """명령 자리에서 `gpt-call.sh review | independent-review` 를 실행하는가(F-094).
+def review_events(cmd) -> list:
+    """명령 자리에서 도는 리뷰 사건을 적힌 차례로 낸다 — ("gpt", 작업 폴더) = `gpt-call.sh review | independent-review | validate` ·
+    ("close", "") = `stage_close.py review` · `run_metrics.py end --skill fz-review` · ("start", 작업 폴더) = `run_metrics.py start --skill fz-review`
+    (`--reuse-open` 은 이어 쓰기라 뺀다)(F-094 · F-1411). 폴더를 글자로 모르면 "" 다.
 
     grep · echo 인자나 heredoc 본문에 든 언급은 호출이 아니다 — 문자열 검색으로 세면 읽기만 한 턴이 GP 계약을 통과한다.
     명령 자리는 공용 해석기(shell_tokens.commands)가 정한다 — 예약어 · 환경 대입 · 래퍼와 그 옵션 · `bash 스크립트` 를 벗기고, 표 밖
     래퍼 옵션(`command -v` · `bash -n` · `bash -c`)이면 명령 자리를 모른다. 치환 안도 본다. 함수 정의 본문 · 함수에 붙은 리다이렉트는
     정의만 되고 실행되지 않는다(호출 아님).
-    ⛔ 못 읽으면(표 밖 꼴 · 명령 자리 미상 · 토크나이저 없음) 호출이 아니다 — 문자열 판정으로 돌아가지 않는다(F-458).
+    ⛔ 못 읽으면(표 밖 꼴 · 명령 자리 미상 · 토크나이저 없음) 사건이 아니다 — 문자열 판정으로 돌아가지 않는다(F-458).
     """
-    if not isinstance(cmd, str) or "gpt-call" not in cmd or shell_tokens is None:
-        return False
-    cmds = shell_tokens.commands(shell_tokens.lex(cmd), shells=True)
-    return not shell_tokens.is_unknown(cmds) and _gpt_call_in(cmds)
+    if not isinstance(cmd, str) or shell_tokens is None or not re.search(r"gpt-call|stage_close|run_metrics", cmd):
+        return []
+    toks = shell_tokens.lex(cmd)
+    cmds = shell_tokens.commands(toks, shells=True)
+    if shell_tokens.is_unknown(cmds):
+        return []
+    known = {} if re.search(r"\bunset\b|\bprintf\s+-v\b", cmd) else _literals(cmd, toks)   # 지우거나 대입 말고 다른 길로 바꾼 변수의 값은 모른다
+
+    def folder(text, use=0) -> str:
+        m = re.fullmatch(r"\$\{?(\w+)\}?(/.*)?", text)
+        if m:
+            value, at = known.get(m[1], ("", 0))
+            marks = [1 if t.text == "(" else -1 for t in toks if isinstance(t, shell_tokens.Op) and t.text in ("(", ")") and at < t.start < use]
+            text = "" if at not in top or min(itertools.accumulate(marks), default=0) < 0 else value + (m[2] or "")   # 함수 · 치환 · 괄호 안에서 대입한 값은 밖에 없다
+        return os.path.normpath(text) if text.startswith("/") and "$" not in text else ""
+
+    whole = list(shell_tokens.simple_commands(toks))
+    beside = {id(w): ws for ws, _, _ in whole for w in ws}   # 명령 이름 → 그 이름이 든 단순 명령의 단어들
+    top = {w.start for ws, _, depth in whole if not depth for w in ws}
+    out = []
+    for c in cmds:
+        if c.name is None or c.deferred or c.unsure:
+            continue
+        name, rest = _script_call(c)
+        opt = lambda k: ["", *(x[len(k) + 1:] if x.startswith(k + "=") else y for x, y in zip(rest, [*rest[1:], ""]) if x == k or x.startswith(k + "="))][-1]   # 두 번 적으면 뒤의 것이 이긴다
+        if name == "gpt-call.sh" and rest[:1] and rest[0] in ("review", "independent-review", "validate") and rest[1:2] not in (["-h"], ["--help"]):
+            own = [w.text.partition("=")[2] for w in beside.get(id(c.name), ()) if w.start < c.name.start and w.text.startswith("FZ_WORK_DIR=") and "env" not in c.via]
+            out.append(("gpt", folder(own[-1]) if own and "$" not in own[-1] else ""))     # 호출 바로 앞에 글자로 적힌 폴더만 — 변수 · env 는 그 자리의 값을 모른다 · 도움말은 모델을 부르지 않는다
+        elif name == "stage_close.py" and "review" in rest or name == "run_metrics.py" and rest[:1] == ["end"] and opt("--skill") in ("fz-review", "review"):
+            out.append(("close", ""))
+        elif name == "run_metrics.py" and rest[:1] == ["start"] and opt("--skill") in ("fz-review", "review") and "--reuse-open" not in rest:
+            out.append(("start", folder(opt("--work-dir"), c.name.start)))
+    return out
+
+
+def _script_call(c) -> tuple:
+    """명령 하나가 부르는 스크립트의 (이름, 나머지 인자) — 인터프리터를 벗긴다. 인터프리터 옵션 뒤가 스크립트다 · `bash -n` 은 구문만 본다."""
+    words = [w.text for w in ([c.name] if c.name is not None else []) + list(c.args)]
+    if words and re.fullmatch(r"python3?(?:\.\d+)?|bash|sh|zsh", os.path.basename(words[0])):
+        i = 1 + _script_at(words[1:], not os.path.basename(words[0]).startswith("python"))
+        words = [] if "-n" in words[:i] else words[i:]
+    return (os.path.basename(words[0]), words[1:]) if words else ("", [])
+
+
+def gpt_review_invoked(cmd) -> bool:
+    """이 명령이 GPT 리뷰(review · independent-review · validate)를 부르는가 — 판정은 review_events."""
+    return any(k == "gpt" for k, _ in review_events(cmd))
+
+
+def mark_review(st: dict, kind: str, folder: str) -> None:
+    """F-1411 — 지금 리뷰의 폴더와 그 리뷰에서 GPT 를 불렀는지를 세션 상태에 둔다. 리뷰 하나가 여러 턴에 걸치면 뒤 턴에는 호출이 없기 때문이다.
+    폴더는 시작 명령에서도 받는다 — GPT 호출에는 폴더가 적히지 않은 때가 있다.
+    새 리뷰가 열리면 지운다: 마감을 부른 뒤의 시작 · 지금 리뷰와 다른 폴더의 시작(사용자가 `/fz` · `/fz-review` 를 친 때는 handle 이 지운다).
+    ⛔ 시작만으로는 지우지 않는다 — 리뷰 도중에 시작을 다시 부르는 일이 잦다. 폴더를 모르면 같은 리뷰로 본다."""
+    had = st.get("gptReview") or {}
+    if kind == "start" and (had.get("closed") or folder and had.get("dir") and folder != had["dir"]):
+        had = {}
+    st["gptReview"] = {"dir": folder or had.get("dir") or "", "called": kind == "gpt" or bool(had.get("called")), "closed": kind == "close"}
 
 
 PR_ENDPOINT = re.compile(r"(?:^|/)(?:pulls|issues)/(\d+)/(?:comments|reviews)(?:$|[/?])")
@@ -768,12 +827,6 @@ def pr_comment_reads(cmd):
                 x == "--json" and re.search(r"\b(?:comments|reviews)\b", y) for x, y in zip(a, a[1:]))):
             got.append(next((w for w in a[2:] if w.isdigit()), "?"))
     return got or None
-
-
-def _gpt_call_in(cmds) -> bool:
-    return any(c.name is not None and not c.deferred and not c.unsure and os.path.basename(c.name.text) == "gpt-call.sh"
-               and c.args and c.args[0].text in ("review", "independent-review")
-               and not (len(c.args) > 1 and c.args[1].text in ("-h", "--help")) for c in cmds)   # 도움말은 모델을 부르지 않는다
 
 
 def _glob_pattern(raw: str):
@@ -1869,21 +1922,82 @@ def long_foreground(ti: dict) -> list:
     if isinstance(t, (int, float)) and t >= FG_LIMIT:
         return [("fg-long", f"제한 {t / 1000:.0f}초인 명령")]
     try:
-        m = _long_command(cmd)
+        m, w = _long_command(cmd), _foreground_wait(cmd)
     except Exception:                              # noqa: BLE001 — 훅은 세션을 막지 않는다
         return []
-    return [("fg-long", f"`{m}`")] if m else []
+    return ([("fg-long", f"`{m}`")] if m else []) + ([("fg-wait", w)] if w else [])
+
+
+LOOP_OPEN, LOOP_CLOSE = ("for", "select", "while", "until", "if", "case", "{"), ("done", "fi", "esac", "}")
+
+
+def _foreground_wait(cmd: str) -> str:
+    """F-1403 — 기다리기만 하는 전경 명령의 근거 낱말 · 없거나 못 읽으면 ''. 셋을 본다: 합쳐 WAIT_TOTAL 초 이상인 sleep ·
+    while · until 안의 sleep(되묻기라 초와 무관) · for 안의 WAIT_FOR 초 이상 sleep. 값을 모르는 `sleep "$T"` 는 되묻기 안에서만 센다.
+    `&` 로 뒤에 보낸 문장과 정의만 한 함수 본문은 기다리지 않는다."""
+    found = []                                     # (초 또는 None, 감싼 반복 '' · for · while · until)
+
+    def walk(toks, loop):
+        if shell_tokens.is_unknown(toks):
+            return
+        frames, seg, stmt = [], [], len(found)     # frames = (그 묶음을 연 문장의 첫 자리, 바깥 반복) · stmt = 지금 문장의 첫 자리
+
+        def flush():
+            nonlocal loop, stmt
+            words = [t for t in seg if isinstance(t, shell_tokens.Word)]
+            for w in words:                        # 앞머리의 예약어 — `while sleep 5` 처럼 여는 말과 명령이 한 토막에 온다
+                if not w.quoted and w.text in LOOP_OPEN:
+                    frames.append((stmt, loop))
+                    stmt = len(found)
+                    loop = w.text if w.text in ("while", "until") else loop or ("for" if w.text == "for" else "")
+                elif not w.quoted and w.text in LOOP_CLOSE and frames:
+                    stmt, loop = frames.pop()
+                if w.quoted or w.text not in (*LOOP_OPEN, "do", "then", "else", "elif", "!", "time") or w.text in ("for", "select", "case"):
+                    break
+            for c in shell_tokens.commands(seg):
+                name = os.path.basename(c.name.text) if c.name is not None and not c.depth and not c.unsure else ""
+                if name == "sleep":
+                    got = [re.fullmatch(r"(\d+(?:\.\d+)?|\.\d+)([smhd]?)", w.text) for w in c.args]
+                    found.append((sum(float(m[1]) * {"m": 60, "h": 3600, "d": 86400}.get(m[2], 1) for m in got) if got and all(got) else None, loop))
+                elif name in ("bash", "sh", "zsh"):
+                    w = _sh_inline(name, c.args)
+                    if w and not w.expands:
+                        walk(shell_tokens.lex(w.text), loop)
+            for t in seg:
+                for sub in shell_tokens.nested(t)[1]:
+                    walk(sub, loop)
+            seg.clear()
+        for t in toks:
+            if isinstance(t, shell_tokens.Func):
+                continue
+            if not isinstance(t, shell_tokens.Op):
+                seg.append(t)
+                continue
+            flush()
+            if t.text == "(":
+                frames.append((stmt, loop))
+                stmt = len(found)
+            elif t.text == ")" and frames:
+                stmt, loop = frames.pop()
+            elif t.text == "&":
+                del found[stmt:]
+            elif t.text in (";", "\n"):
+                stmt = len(found)
+        flush()
+    if shell_tokens is not None and "sleep" in cmd:
+        walk(shell_tokens.lex(cmd), "")
+    poll = next(((s, k) for s, k in found if k in ("while", "until") or k == "for" and (s or 0) >= WAIT_FOR), None)
+    if poll:
+        return f"`{poll[1]}` 반복 안의 `sleep`"
+    total = sum(s or 0 for s, _ in found)
+    return f"합쳐 {total:g}초인 `sleep`" if total >= WAIT_TOTAL else ""
 
 
 def _long_command(cmd: str) -> str:
     """오래 걸리는 플러그인 명령의 이름 — 원장 전체를 도는 gate_check(재지 않는 하위 동작 · `--only` 는 아니다) · 전체 health-check · 없으면 ''."""
     toks = shell_tokens.lex(cmd) if shell_tokens is not None else None
     for x in shell_tokens.commands(toks) if toks is not None and not shell_tokens.is_unknown(toks) else ():
-        words = [w.text for w in ([x.name] if x.name is not None else []) + list(x.args)]
-        if words and re.fullmatch(r"python3?(?:\.\d+)?|bash|sh|zsh", os.path.basename(words[0])):
-            i = 1 + _script_at(words[1:], not os.path.basename(words[0]).startswith("python"))
-            words = [] if "-n" in words[:i] else words[i:]   # 인터프리터 옵션 뒤가 스크립트다 · `bash -n` 은 구문만 본다
-        name, rest = (os.path.basename(words[0]), words[1:]) if words else ("", [])
+        name, rest = _script_call(x)
         if name == "health-check.sh" and not any(a.startswith(FG_QUICK) for a in rest):
             return name
         if name == "gate_check.py" and rest and ("--self-test" in rest or not any(a.startswith(GATE_QUICK) for a in rest)):
@@ -2041,7 +2155,7 @@ def on_stop(inp: dict, env, st: dict, pid, off: set, sid: str):
     fr = fr_base and turn.get("memoryLesson") and not entry_since(env, turn.get("start"))
     pc = (fr_base and not fr and turn.get("prComments") and not turn.get("peer") and not NO_FINDING.search(lam)
           and not entry_since(env, turn.get("start")))     # F-708 — 교훈 축(F-518)이 이미 막으면 한 사유만 낸다
-    gp = "GP" not in off and turn.get("review") and not turn.get("gpt") and not GPT_MARK.search(lam)
+    gp = "GP" not in off and turn.get("review") and not (st.get("gptReview") or {}).get("called") and not GPT_MARK.search(lam)
     long_answer = p4 and not w.get("asked") and len(lam) >= LONG_ANSWER
     lg = (language_drift(lam, env, inp.get("cwd")) if "LG" not in off and lam and pid in st["prompts"] and not turn.get("en")
           and not inp.get("stop_hook_active") and f"{sid}:LG:{pid}" not in st["fingerprints"] else None)   # 시작을 못 본 prompt = 무차단
@@ -2124,7 +2238,7 @@ def _owned_phase(path: str, sid):
 
 
 def compact_reread(inp: dict) -> str:
-    """F-800 — compact 뒤 진행 중이던 fz 스킬의 SKILL.md 를 다시 읽으라는 한 줄(SessionStart · source=compact).
+    """F-800 — compact 뒤 진행 중이던 fz 스킬의 본문을 갖추라는 한 줄(SessionStart · source=compact). 본문이 실렸는지는 여기서 판정하지 않는다.
     transcript 끝에서 ① 이 세션이 마지막으로 쓴 index.md — Write · Edit 의 file_path · Bash 명령 안 경로로 언급된 것 중 이 세션 소유이고
     파일 시각이 가장 늦은 것(읽기는 시각을 바꾸지 않는다 — 다른 · 옛 index 를 읽기만 한 호출이 뒤에 있어도 쓴 쪽을 고른다)와 ② 마지막 fz 스킬 주입(user
     메시지의 text — 도구 결과 안 인용은 아니다)을 찾는다. index.md 머리 `세션:` 이 이 세션이고 Active Phase 가 주입 경로 옆 스킬
@@ -2177,8 +2291,8 @@ def compact_reread(inp: dict) -> str:
         if os.path.isfile(os.path.join(cand, "SKILL.md")):
             skill, path, why = "fz-" + phase, cand, f"이 세션 작업 폴더 index.md 의 Active Phase(`{phase}`)"
             break
-    ctx = (f"fz-guard: compact 뒤 — {why} `{skill}` 의 본문은 요약에서 잘렸을 수 있다. 산출물(계획 · 원장 · 코드)을 "
-           f"쓰기 전에 `{path}/SKILL.md` 를 다시 Read 한다(F-800)")
+    ctx = (f"fz-guard: compact 뒤 — {why} `{skill}` 의 본문이 이 대화에 끝까지 다시 실려 있으면 그것을 쓴다. 없거나 잘렸으면 산출물(계획 · "
+           f"원장 · 코드)을 쓰기 전에 `{path}/SKILL.md` 를 Read 한다(F-800)")
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": ctx}}, ensure_ascii=False)
 
 
@@ -2198,6 +2312,8 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
             st["fzSession"] = True
         if opens_window(tok):
             open_window(st, pid)
+        if opens_window(tok) or tok.lstrip("/") in REVIEW_SKILLS:
+            st["gptReview"] = None                # F-1411 — 사용자가 직접 연 일은 새 리뷰다
         if tok.lstrip("/") in REVIEW_SKILLS and pid:
             turn_of(st, pid)["review"] = True     # F-094 — 이 턴은 fz-review 다
         if tok.lstrip("/") in PEER_SKILLS and pid:
@@ -2217,8 +2333,8 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
             return None
         if name == "Bash":
             cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
-            if gpt_review_invoked(cmd) and pid:
-                turn_of(st, pid)["gpt"] = True     # F-094 — GPT 리뷰를 불렀다(출력은 Bash 라 PostToolUse 로 못 본다)
+            for k, folder in review_events(cmd) if pid else ():
+                mark_review(st, k, folder)   # F-094 · F-1411 — 부른 사실만 본다(출력은 Bash 라 PostToolUse 로 못 본다)
             prs = pr_comment_reads(cmd) if pid and st["fzSession"] else None
             if prs:
                 mark_pr_comments(turn_of(st, pid), prs)   # F-708 — fz 턴이 PR 코멘트 · 리뷰를 읽었다(명령 자리의 gh 만)
@@ -2323,7 +2439,7 @@ def run(stdin_text: str, env) -> tuple:
         tp = pitfall_hits(cmd, inp.get("cwd")) + long_foreground(ti)    # T-pitfall — 상태 · 잠금 없는 순수 판정(아래 조기 반환 앞)
         if isinstance(inp.get("agent_id"), str) and inp["agent_id"]:
             tp = [h for h in tp if h[0] != "cd"]   # F-1384 — 하위 에이전트의 작업 폴더는 호출마다 되돌아간다(다른 꼴은 그대로 낸다)
-        if not isinstance(cmd, str) or not (bash_write(cmd, inp.get("cwd"))[0] or gpt_review_invoked(cmd) or PR_COMMENTS.search(cmd)):
+        if not isinstance(cmd, str) or not (bash_write(cmd, inp.get("cwd"))[0] or review_events(cmd) or PR_COMMENTS.search(cmd)):
             fast = json.dumps(pp, ensure_ascii=False) if pp else ""
             if not tp:
                 return fast, diag                  # ⛔ 읽는 Bash 는 상태를 열지 않는다 — 모든 세션의 모든 Bash 에 잠금 · 저장이 붙지 않게
@@ -2421,6 +2537,7 @@ def bench(path: str) -> None:
 # ── self-test ──────────────────────────────────────────────────────
 def self_test() -> int:
     """합성 입력만 쓴다. ⛔ 환경을 상속하지 않는다 — HOME · FZ_RUN_STATE 를 임시 폴더로 새로 짓는다(실제 상태 오염 · 셸 변수 누수 차단)."""
+    from unittest import mock
     results = []
     PY_LONG_SEEN["python3"] = True   # 셀은 긴 한글 줄을 못 읽는 python 을 가정한다 — 잰 값은 f1239-py-measured 가 본다
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="fz-guard-test-"))
@@ -3225,6 +3342,32 @@ def self_test() -> int:
         case("pitfall-foreground — 제한 10분 이상 · 오래 걸리는 플러그인 명령을 전경으로 띄우면 경고한다 · 백그라운드면 조용하다(F-1153)",
              not bad and kind(o) is None and "run_in_background" in ctx(o), (bad, o))
 
+    def waits(c, **kw):
+        return [k for k, _ in long_foreground({"command": c, **kw}) if k == "fg-wait"] == ["fg-wait"]
+
+    @cell
+    def f1403_waits():
+        b = S("f1403")
+        b.prompt("돌려 줘", "p1")
+        o = b.pre("Bash", {"command": "sleep 90; tail -5 out.log"})
+        got = [waits(c) for c in ("sleep 60", "sleep 30 && sleep 30", "sleep 1m", "x=$(sleep 90; cat f)", "bash -c 'sleep 90'", "if true; then sleep 75; fi")]
+        case("f1403-long-sleep-warned — 합쳐 60초 이상인 전경 sleep 에 경고한다 · 막지 않는다(F-1403)",
+             all(got) and kind(o) is None and "합쳐 90초" in ctx(o) and "run_in_background" in ctx(o), (got, o))
+        got = [waits(c) for c in ("until grep -q DONE out.log; do sleep 30; done", "while kill -0 $P 2>/dev/null; do sleep 10; done",
+                                  "for i in 1 2 3; do sleep 20; grep -c x out.log; done", "while sleep 15; do date; done",
+                                  "while true; do if [ -f x ]; then break; fi; sleep \"$T\"; done", "while true; do if [ -f x ]; then break; else sleep 9; fi; done")]
+        case("f1403-poll-loop-warned — 반복 안에서 되묻는 전경 기다림에 경고한다(F-1403)", all(got), got)
+        got = [waits("until [ -f done.txt ]; do sleep 2; done"), waits("while ! test -f x; do sleep 0.5; done"), waits("for i in 1 2; do sleep 5; done")]
+        case("f1403-short-poll-warned — while · until 은 짧은 간격이어도, for 는 5초부터 경고한다(F-1403)", all(got), got)
+        got = [c for c in ("sleep 59", "sleep 20; sleep 20", "for i in 1 2 3; do sleep 4; done", "sleep \"$T\"", "while read -r l; do echo $l; done < f; sleep 3",
+                           "for f in a b; do cat $f; done && sleep 9") if waits(c)]
+        case("f1403-short-sleep-quiet — 60초 아래 · 값을 모르는 sleep · 끝난 반복 뒤의 sleep 은 조용하다(F-1403)", not got, got)
+        got = [c for c in ("sleep 300 &", "(sleep 90; echo x) & ls", "while true; do sleep 5; done & ls", "sleep 90 && echo x & ls", "w() { sleep 90; }; ls") if waits(c)]
+        quiet = [waits("sleep 90", run_in_background=True), waits("until test -f x; do sleep 5; done", run_in_background=True)]
+        case("f1403-background-quiet — run_in_background · `&` 로 보낸 문장 · 정의만 한 함수는 조용하다(F-1403)", not got and not any(quiet), (got, quiet))
+        got = [c for c in ("echo 'sleep 90'", "grep -n \"sleep 90\" a.sh", "cat <<'E'\nwhile true; do sleep 90; done\nE", "git log --grep='until sleep 90'") if waits(c)]
+        case("f1403-quoted-quiet — 따옴표 · heredoc 속 글의 sleep 은 기다림이 아니다(F-1403)", not got, got)
+
     def zsh_kinds(c, cwd=None):                    # zsh 세션에서 그 명령이 내는 꼴들
         with login_shell("/bin/zsh"):
             return [k for k, _ in pitfall_hits(c, str(cwd or tp_root))]
@@ -3648,6 +3791,8 @@ def self_test() -> int:
                 ev(str(tmp / "f800" / "none.jsonl"))]
         case("f800-compact-reread — compact 뒤 마지막 fz 스킬 주입의 SKILL.md 재독 한 줄을 낸다 · startup · fz 밖 스킬 · 도구 결과 인용 · 없는 transcript 는 조용하다",
              f"{sk / 'fz-plan'}/SKILL.md" in pos and '"SessionStart"' in pos and negs == ["", "", "", ""], (pos[:160], negs))
+        case("f800-notice-says-use-injected — 본문이 다시 실려 있으면 그것을 쓰고, 없거나 잘렸을 때만 파일을 연다(F-800)",
+             "실려 있으면 그것을 쓴다" in pos and "없거나 잘렸으면" in pos, pos[:300])
 
     @cell
     def compact_active_phase():
@@ -3851,6 +3996,59 @@ def self_test() -> int:
         out = s.stop(msg="리뷰 끝")
         case("r3-f094-skill-read-marks-review — /fz 창 안에서 fz-review SKILL.md 를 읽으면 리뷰 턴이다(GPT 리뷰 없이 끝내면 Stop 차단)",
              blocked(out) and "fz-guard GP" in out.get("reason", ""), out)
+
+    @cell
+    def f1411_review_span():
+        rm, sc = 'python3 "${FZ_PLUGIN_ROOT}/scripts/run_metrics.py"', 'python3 "${FZ_PLUGIN_ROOT}/scripts/stage_close.py"'
+        a, other = "/srv/demo/TICKET-0123", "/srv/demo/TICKET-0456"
+        start = lambda d, *x: " ".join([rm, "start --skill fz-review --work-dir", d, *x])
+        gpt = lambda sub="review", d=a: f'FZ_WORK_DIR={d} "${{FZ_PLUGIN_ROOT}}/scripts/gpt-call.sh" {sub} --cd /srv/demo --out o.json'
+        close, ended = f"{sc} review --work-dir {a} --root /srv/demo", f"{rm} end --skill fz-review --work-dir {a} --status completed"
+        n = iter(range(99))
+
+        def turns(*rows):                         # 턴마다 (입력 · 없으면 평범한 말 + Skill fz-review, 명령들) → 턴마다 GP 가 막았나
+            s, out = S(f"f1411{next(n)}"), []
+            for i, (say, *cmds) in enumerate(rows):
+                s.prompt(say or "이어서 해줘", f"p{i}")
+                if not say:
+                    s.pre("Skill", {"skill": "fz:fz-review"})
+                for c in cmds:
+                    s.pre("Bash", B(c))
+                o = s.stop(msg="리뷰 끝")
+                out.append(blocked(o) and "fz-guard GP" in o.get("reason", ""))
+            return out
+        got = [turns((None, gpt("validate"))), turns((None, gpt("verify")))]
+        case("f1411-validate-counts — 재확인(validate)도 GPT 리뷰 호출이다 · verify 는 아니다(F-1411)", got == [[False], [True]], got)
+        got = turns((None, start(a), gpt()), (None, "git status"))
+        case("f1411-next-turn-passes — 같은 리뷰의 다음 턴은 앞 턴의 GPT 호출로 지나간다(F-1411)", got == [False, False], got)
+        got = [turns((None, gpt()), (say, "git status")) for say in ("/fz-review", "<command-name>/fz:fz-review</command-name>\n<command-args>x</command-args>")]
+        s = S("f1411z")
+        s.prompt("리뷰해줘", "p1")
+        s.pre("Bash", B(gpt()))
+        s.prompt("/fz 다시 봐줘", "p2")
+        answered(s, "full (Recommended)")
+        s.pre("Skill", {"skill": "fz:fz-review"})
+        o = s.stop(msg="리뷰 끝")
+        case("f1411-new-review-blocks — 사용자가 /fz-review · /fz 를 치면 앞 리뷰의 호출을 세지 않는다(F-1411)",
+             got == [[False, True]] * 2 and blocked(o) and "fz-guard GP" in o.get("reason", ""), (got, o))
+        got = turns((None, start(a)), (None, start(a), "git status"))
+        case("f1411-never-called-blocks — 한 번도 부르지 않은 리뷰는 턴마다 막는다(F-1411)", got == [True, True], got)
+        got = [turns((None, start(a), gpt(), c, start(a))) + turns((None, start(a), gpt(), c), (None, start(a))) for c in (close, ended)]
+        case("f1411-second-review-blocks — 마감을 부른 뒤 다시 시작한 리뷰는 제 GPT 호출이 있어야 한다 · 같은 턴 · 다음 턴(F-1411)",
+             got == [[True, False, True]] * 2, got)
+        got = [turns((None, gpt()), (None, start(d))) for d in (other, f'"$W" && W={other}', f'"$W"')] + [turns((None, gpt()), (None, f'W={other}; ' + start('"$W"')))]
+        got += [turns((None, gpt()), (None, x)) for x in (f'(W={other}; {start(chr(34) + "$W" + chr(34))})', f"(W={other}); " + start('"$W"'), f"f() {{ W={other}; }}; " + start('"$W"'), f"x=$(W={other}; ls); " + start('"$W"'), f"W={other}; unset W; " + start('"$W"'), f"W={other}; printf -v W %s /x; " + start('"$W"'), start(f"{a} --work-dir {other}"))]
+        got += [turns((None, start(a), gpt().partition(" ")[2]), (None, start(d))) for d in (other, a)]   # 호출에 폴더가 없으면 시작이 알려 준 폴더다
+        got += [turns((None, start(a), g + f"; FZ_WORK_DIR={other} ls"), (None, start(other))) for g in (gpt(), "env " + gpt(), gpt().partition(" ")[2])]   # 뒤 명령의 폴더는 호출의 것이 아니다
+        got += [turns((None, start(a), c), (None, start(other))) for c in (f"{gpt()} FZ_WORK_DIR={other}", f"FZ_WORK_DIR={other} ls; " + gpt().partition(" ")[2],
+                                                                             f"FZ_WORK_DIR={other} env -u FZ_WORK_DIR " + gpt().partition(" ")[2], f"(W={other}); " + gpt(d="$W"))]   # 호출 뒤의 인자 · 앞 명령의 폴더 · env 가 지운 것 · 그 자리에 없는 변수도 아니다
+        case("f1411-other-folder-blocks — GPT 를 부른 폴더와 다른 폴더의 시작은 새 리뷰다 · 폴더를 모르면 같은 리뷰로 본다(F-1411)",
+             got == [[False, True], [False, False], [False, False], [False, True], [False, True], [False, False], [False, False], [False, False], [False, False], [False, False], [False, True], [False, True], [False, False]] + [[False, True]] * 7, got)
+        with mock.patch.dict(globals(), bash_write=lambda *_: (False, "")):   # 쓰기로 보이지 않는 시작 · 마감도 리뷰 사건으로 센다
+            got = turns((None, start(a), gpt()), (None, start(other)))
+        case("f1411-start-read-as-event — 시작 명령은 쓰기 판정과 상관없이 리뷰 사건으로 읽는다(F-1411)", got == [False, True], got)
+        got = [turns((None, start(a), gpt()), (None, start(a + "/"))), turns((None, gpt(), close), (None, start(a, "--reuse-open"))), turns((None, gpt(), close), (None, "git status"))]
+        case("f1411-restart-passes — 리뷰 도중 같은 폴더의 재시작 · 이어 쓰기 · 마감 뒤 보고 턴은 지나간다(F-1411)", got == [[False, False]] * 3, got)
 
     @cell
     def r3_read_subagent():

@@ -744,3 +744,11 @@ F-1192	modules/gates.md	has	사본 바이트
 F-1192	modules/plan-deep-planning.md	has	합격 조건으로 적지 않고
 F-1400	skills/fz-code/SKILL.md	has	revert_table.py
 F-1421	modules/gates.md	has	훅은 그 잠금과 세션이 맞으면 `재는 중` 한 줄만 낸다
+F-800	skills/fz/SKILL.md	has:replace	Skill 도구로 `fz:{스킬}` 을 단계마다 한 번 부른다
+F-800	skills/fz/SKILL.md	lacks	1. Read(skills/{스킬}/SKILL.md)
+F-800	modules/stage-handoff.md	has:replace	Skill 도구로 부른다
+F-800	modules/stage-handoff.md	lacks	로드는 그대로 `Read(
+F-800	modules/governance.md	has:replace	하위 스킬은 Skill 도구로 단계마다 한 번
+F-800	modules/governance.md	lacks	하위 스킬은 지금처럼 Read
+F-1411	mods/fz-guard/CLAUDE.md	has	같은 리뷰의 뒤 턴도 지나간다
+F-1403	mods/fz-guard/CLAUDE.md	has	전경 기다림(`fg-wait`
