@@ -1382,7 +1382,7 @@ def register(reg, base):
                    and rc_base == PASS and any(x.startswith("  노이즈 바닥") for x in out_base) and not any("C↔B" in x for x in out_base))
         ok_edge = (rc_bb == UNRUN and out_bb and "기준 arm" in out_bb[0]
                    and rc_e == PASS and any("C↔B" in x and "total_usd=0.2(노이즈 안 · 1.0배)" in x for x in out_e)
-                   and rc_n == PASS and any("C↔B" in x and "total_usd=미측정" in x for x in out_n))
+                   and rc_n == PASS and any("C↔B" in x and "total_usd=unavailable" in x for x in out_n))
         return ok_main and ok_unrun and ok_warn and ok_edge, out + out_p[-2:] + out_t[-2:] + out_o[:3] + out_bb[:1] + out_e[-1:]
 
     # ── 워크플로 없는 fz-plan · fz-review — 만들지 않은 눈(GPT 검증 호출 · 새 Claude 직접 호출)이 워커 자리다 ─────────────

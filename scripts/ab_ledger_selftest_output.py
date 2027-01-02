@@ -163,6 +163,41 @@ def register(reg, cli, jl, asst, us, opts, nowf, called, agent):
                 and len(lead) == 2 and review[0]["plugin"]["roots"] == []), [str(ok[2]), str(mtime), str(codes), str(dirty[2]), str(review[2]), *lead]
 
     @reg
+    def f1383_run_shapes_no_reason():
+        # 실행 꼴 넷 — 워크플로 없음(GPT 눈) · 직접 하위 에이전트 · fork 스킬 · 워커 없는 커밋. 모은 행의 무효 사유가 통째로 비어야 표본이 된다(세션 여럿은 chain-ledger 러너가 본다)
+        with tempfile.TemporaryDirectory(prefix="abl-") as td:
+            out = os.path.join(td, "gpt.md")
+            _write_lines(out, ["지적 없음"])
+            gpt = called("g", "Bash", {"command": f"bash /p/scripts/gpt-call.sh review --cd /r --out {out}"}, "GATE-PASS text_ok bytes=9")
+            rows = {"fork": run_of(td, "F0", fork=(SONNET,)), "커밋": run_of(td, "B0")}
+            for rid, calls in (("눈", [gpt]), ("직접", [agent(td, "직접", "d1", "fz:review-correctness"), agent(td, "직접", "d2", "Explore")])):
+                got = nowf(td, rid, "fz-review", calls)[0]
+                row, score = _mk(rid, "B", 1)
+                row.update({k: got[k] for k in ("wf", "direct", "external_mcp", "tokens")})
+                row["gpt"].update({k: got["gpt"][k] for k in ("failed", "launcher_failed", "launcher_unmeasured")})   # 배너 · Lead 의 effort 는 합성 사건에 없다
+                rows[rid] = (row, score, [w for w in got["complete"]["why"] if "눈" in w or "Workflow" in w])
+            why = {n: w + row_invalid(r, s, opts()) + r["tokens"]["unpriced_reasons"] for n, (r, s, w) in rows.items()}
+            seen = {n: (bool(r["direct"]["fork"]) if n == "fork" else (r["direct"]["eye"] or {}).get("gpt"), r["tokens"]["workers"]["output"]) for n, (r, _, _) in rows.items()}
+        return not any(why.values()) and seen == {"fork": (True, 4), "커밋": (None, 0), "눈": (1, 0), "직접": (0, 14)}, [str(why), str(seen)]
+
+    @reg
+    def f1383_unmeasured_is_not_zero():
+        # 재지 않은 칸은 unavailable, 잰 0 은 0 으로 나란히 나온다 — 비율 줄에서도 같다
+        def line(c_usd):
+            rows = []
+            for i, rid in enumerate(("B1", "C1", "B2", "C2")):
+                row, score = _mk(rid, rid[0], i + 1, workflow="fz-commit")
+                usd = 0.2 if rid[0] == "B" else c_usd
+                row["tokens"] = {"priced": True, "unpriced_reasons": [], "total_usd": usd, "lead": {"output": 0, "usd": usd, "calls": 1}, "workers": {"output": 0, "usd": 0.0, "calls": 0}}
+                rows.append((row, score))
+            return judge_tokens({r["run_id"]: r for r, _ in rows}, {s["run_id"]: s for _, s in rows},
+                                opts(phase=None, arm="C", release=None, workflows=["fz-commit"], min_runs=2, runs=1, plugin_sha=None, require=[], envs=None, formal=False))[1]
+        zero, nan = line(0.0), line(float("nan"))
+        arm, diff = (next((x for x in out if x.lstrip().startswith(head)), "") for out, head in ((zero, "arm C 합"), (nan, "C↔B 평균 차")))
+        return ("total_usd=0 " in arm and "advisor.usd=unavailable" in arm and "total_usd=unavailable" in diff and "workers.usd=0" in diff
+                and not any("미측정" in x for x in zero + nan)), [arm, diff]
+
+    @reg
     def slash_prompt_keeps_pasted():
         # 감싸개만 벗긴다 — 인자가 같고 붙여 넣은 글만 다른 두 입력은 다른 발화고, 감싸 적은 꼴과 친 글 그대로 적은 꼴은 같은 발화다
         from ab_ledger_transcript import slash_prompt

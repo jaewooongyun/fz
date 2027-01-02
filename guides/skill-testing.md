@@ -505,6 +505,7 @@ B 정확도: 8/8 (100%)
 ## 8. Task-Outcome Benchmark (실제 repo·실행 검증)
 
 > 등록: EXP-goal-slicing
+> 수집: `python3 tests/fixtures/ab/goal-slicing/acceptance.py <run 이 만든 저장소>` · 입력: `tests/fixtures/ab/goal-slicing/` · 표본: 0/4 (2027-01-01)
 >
 > 큰 목표 대 쪼갠 목표 비교 — 결정 기한 · 상태는 `experiment-log.md` 등록 표
 

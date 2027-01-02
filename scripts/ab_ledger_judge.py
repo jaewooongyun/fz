@@ -950,7 +950,7 @@ def _tok_exact(f, xs):
 
 def _tok_num(v):
     if v is None:
-        return "미측정"
+        return "unavailable"   # 재지 않은 칸 — 잰 0 과 다른 글자다
     if isinstance(v, float):
         return f"{v:.6f}".rstrip("0").rstrip(".")
     return str(v)
@@ -1037,7 +1037,7 @@ def judge_tokens(runs, scores, opts, source_check=None):
             for f in TOKEN_METRICS:
                 b, c = _nums(vals["B"][f]), _nums(vals[a][f])
                 if b is None or c is None or noise[f] is None:
-                    parts.append(f"{f}=미측정")
+                    parts.append(f"{f}={_tok_num(None)}")
                     continue
                 d = _mean(c) - _mean(b)
                 bx, cx = _tok_exact(f, b), _tok_exact(f, c)

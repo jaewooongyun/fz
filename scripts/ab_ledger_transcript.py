@@ -1279,7 +1279,7 @@ SPLIT_KEYS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 CODEGRAPH_RE = re.compile(r"^mcp__(?:plugin_[^_]+_)?codegraph__")   # codegraph 도구 — 설치 방식만 다른 두 이름(mcp__x__ · mcp__plugin_y_x__)
 SYNTHETIC_MODELS = tuple(m for m in ftr.EXCLUDED_MODELS if m != "?")   # 정본 제외 모델 중 합성 표지만 — "?"(모델 없음)는 실제 응답일 수 있어 뺀다
 DIRECT_AGENT_TOOLS = ("Agent", "Task")   # Workflow 밖 직접 하위 에이전트 호출 — 기록은 <세션>/subagents/agent-*.jsonl
-# 띄우기 전에 거부된 호출의 오류 글 — 닫힌 목록이다. 권한 거부는 이 호출의 것만 받는다(하위 에이전트가 부른 도구의 거부는 시작한 뒤의 일이다). 오류 태그(`<tool_use_error>`)만으로는 거부가 아니다 — 안의 진단을 본다. ⛔ `The user doesn't want to proceed …` 는 도는 중에 멈춘 호출에도 남아 넣지 않는다
+# 띄우기 전에 거부된 호출의 오류 글 — 닫힌 목록이다. 글을 읽는 까닭: 시작하지 않은 호출은 결과에 에이전트 ID 도 상태 칸도 없이 오류 글만 남긴다. 권한 거부는 이 호출의 것만 받는다(하위 에이전트가 부른 도구의 거부는 시작한 뒤의 일이다). 오류 태그(`<tool_use_error>`)만으로는 거부가 아니다 — 안의 진단을 본다. ⛔ `The user doesn't want to proceed …` 는 도는 중에 멈춘 호출에도 남아 넣지 않는다
 REFUSED_RE = re.compile(r"(?:<tool_use_error>\s*)?(?:Error: )?(?:InputValidationError|No such tool available|Agent type '[^']*' not found|PreToolUse:\S+ hook error|Permission (?:to use (?:Agent|Task)\b|for this action\b).{0,80}?denied)")
 
 

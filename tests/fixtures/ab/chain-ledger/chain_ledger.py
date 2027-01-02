@@ -235,6 +235,9 @@ try:
     x = [(k, os.path.relpath(q, td)) for k, q, _ in source_scope(c)["original"] if k in ("transcript", "more_transcripts", "direct_dirs")]
     cell("sources-name-every-session", x == [("transcript", "C1/s1.jsonl"), ("more_transcripts", "C1/s2.jsonl"), ("more_transcripts", "C1/s3.jsonl"),
                                              ("direct_dirs", "C1/s1/subagents"), ("direct_dirs", "C1/s3/subagents")], x)
+    from ab_ledger_judge import row_invalid
+    x = {rid: [pick(r, "complete", "why"), pick(r, "tokens", "unpriced_reasons"), row_invalid(r, None, {"model": MODEL, "effort": "xhigh"})] for rid, r in rows.items()}
+    cell("f1383-three-session-no-reason", len(heads["C1"]) == 3 and x == dict.fromkeys(rows, [[], [], []]), x)
     rc, out, bad = judge("ledger.jsonl")
     cell("judge-tokens-valid", rc == 0 and not bad and "C↔B 평균 차" in out, bad or out[-300:])
     r = sh(LEDGER + ["recollect", "--ledger", td + "/ledger.jsonl", "--run-id", "C1"])

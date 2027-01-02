@@ -36,7 +36,8 @@
 #               조직 · 제품 이름 같은 비공개 규칙은 공개 트리에 두지 않는다 — `--rules`(또는 FZ_NEUTRALIZE_RULES) 파일에 한 줄 한 정규식
 #   --check-experiments [--today YYYY-MM-DD]
 #               실험 기록(experiment-log.md)의 등록 표만 본다 — 상태 진행인데 결정 기한이 지났거나 없으면 · 행이 틀렸으면(상태 · 날짜 · 사유 ·
-#               겹친 ID) · 사전 등록 임계가 있는 절에 `> 등록: <ID>` 줄이 없거나 그 ID 가 표에 없으면 exit 1. 표가 없거나 비면 exit 2(판정 불가).
+#               겹친 ID) · 사전 등록 임계가 있는 절에 `> 등록: <ID>` 줄이 없거나 그 ID 가 표에 없으면 · 진행 실험의 절에 모으는 법과 입력을 적은 `> 수집:` 줄이
+#               없거나 표본이 찼는데 진행이면 exit 1. 표가 없거나 비면 exit 2(판정 불가).
 #               기준일은 --today(없으면 오늘). 기본 · --release 모드의 ③ 도 같은 판정을 오늘 날짜로 돈다
 #   --self-test 임시 git 리포로 ⑤의 실패/통과 쌍 · 축 함수 · 판정 불가 전파(최종 exit 2)를 확인
 #
@@ -103,10 +104,13 @@ unrun_note() { echo "  ⚠️ $1 — 판정 불가(⛔ 통과 아님)"; unrun=$(
 
 experiments_axis() {   # $1=루트 · $2=기준일(YYYY-MM-DD) · exit 0 통과 · 1 막음 · 2 판정 불가(표 없음 · 빈 표 · 읽기 실패 · 날짜 인자 오류)
   python3 - "$1/experiment-log.md" "$2" <<'PY'
-import datetime, os, re, sys
+import datetime, os, re, subprocess, sys
 STATES = ("진행", "중단", "판정")
 MARK = re.compile(r"임계\s*\(\s*사전\s*등록|^#{2,3} .*사전\s*등록\s*템플릿", re.M)   # 사전 등록 임계 · 템플릿을 가진 절 — 등록 표에 올라야 한다
 REG = re.compile(r"^> 등록: (\S+)\s*$", re.M)
+# 진행 실험마다 한 줄 — 모으는 법과 입력을 등록할 때 정해 두지 않으면 기한까지 아무도 모으지 않는다(F-1383)
+COLLECT = re.compile(r"^> 수집: `[^`\n]+` · 입력: (`[^\n]+`) · 표본: (?:(\d+)/([1-9]\d*) \((\d{4}-\d\d-\d\d)\)|미측정 — (\S.*))$", re.M)
+DEFER = re.compile(r"^> 미룸: (\d{4}-\d\d-\d\d) — \S", re.M)
 def date(v):
     try:
         return datetime.date.fromisoformat(v)
@@ -152,23 +156,46 @@ for r in rows:
             errs.append(f"{rid}: 결정 기한 {d} 이 지났다(기준일 {today}) — 판정 · 중단으로 닫거나 기한을 다시 정한다")
     elif date(closed) is None:
         errs.append(f"{rid}: {st} 인데 닫은 날이 날짜가 아니다('{closed}')")
-    elif st == "중단" and why in ("", "-"):
-        errs.append(f"{rid}: 중단 사유가 비었다")
+    elif why in ("", "-"):
+        errs.append(f"{rid}: {st} 사유가 비었다")
 regs = REG.findall(text)
 for rid in regs:
     if rid not in ids:
         errs.append(f"'> 등록: {rid}' 줄의 실험이 등록 표에 없다")
+root, said = os.path.dirname(sys.argv[1]), []
 for r in rows:                           # 진행 행은 자기 절이 있어야 한다 — 등록 줄을 지운 진행 실험이 조용히 남지 않게
-    if (r + [""] * 3)[2] != "진행" or r[0] in regs:
+    if (r + [""] * 3)[2] != "진행":
         continue
-    doc = re.search(r"([\w./-]+\.md)\b", (r + [""] * 2)[1])   # 절 칸이 다른 문서를 가리키면 그 문서의 등록 줄도 본다
-    other = os.path.join(os.path.dirname(sys.argv[1]), doc.group(1)) if doc else None
-    try:
-        found = bool(other) and r[0] in REG.findall(open(other, encoding="utf-8").read())
-    except OSError:
-        found = False
-    if not found:
-        errs.append(f"{r[0]}: 진행인데 '> 등록: {r[0]}' 줄이 없다(실험 기록 · 절 칸이 가리키는 문서) — 그 실험 절에 등록 줄을 둔다")
+    rid, where = r[0], text
+    if rid not in regs:
+        doc = re.search(r"([\w./-]+\.md)\b", r[1])   # 절 칸이 다른 문서를 가리키면 그 문서의 등록 줄도 본다
+        try:
+            where = open(os.path.join(root, doc.group(1)), encoding="utf-8").read() if doc else ""
+        except OSError:
+            where = ""
+    head = next((m for m in REG.finditer(where) if m.group(1) == rid), None)
+    if not head:
+        errs.append(f"{rid}: 진행인데 '> 등록: {rid}' 줄이 없다(실험 기록 · 절 칸이 가리키는 문서) — 그 실험 절에 등록 줄을 둔다")
+        continue
+    sec = re.split(r"^(?:#{2,3} |> 등록: )", where[head.end():], maxsplit=1, flags=re.M)[0]   # 이 실험의 몫 — 다음 제목 · 다음 등록 줄 앞까지
+    put, got = DEFER.search(sec), COLLECT.search(sec)
+    if put and date(put.group(1)) is None:
+        errs.append(f"{rid}: 미룸 날짜 '{put.group(1)}' 가 날짜가 아니다")
+    if not got:
+        if not put:
+            errs.append(f"{rid}: 진행인데 '> 수집: `명령` · 입력: `경로` · 표본: 모인 수/기준 수 (잰 날)' 줄이 없다 — 모을 입력이 아직 없으면 '> 미룸: 날짜 — 결정' 을 둔다")
+        continue
+    for p in re.findall(r"`([^`]+)`", got.group(1)):
+        ls = subprocess.run(["git", "-C", root, "ls-files", "--", ":(top,literal)" + p], capture_output=True, text=True)
+        if ls.returncode or not ls.stdout:
+            errs.append(f"{rid}: 수집 입력 '{p}' 가 추적 파일이 아니다")
+    have, need, day, unmeasured = got.groups()[1:]
+    if unmeasured:
+        said.append(f"{rid}: 표본 미측정 — {unmeasured}")
+    elif date(day) is None or date(day) > today:
+        errs.append(f"{rid}: 표본을 잰 날 '{day}' 이 날짜가 아니거나 기준일 뒤다")
+    elif int(have) >= int(need) and not put:
+        errs.append(f"{rid}: 표본 {have}/{need} 이 찼는데 진행이다 — 판정하거나 '> 미룸:' 줄을 둔다")
 parts = re.split(r"^(#{2,3} .*)$", text, flags=re.M)
 parent_reg = False                       # 템플릿 머리의 ### 절만 바로 위 ## 절의 등록 줄로 충족된다 — 인라인 임계 절은 자기 줄이 있어야 한다
 TEMPLATE_HEAD = re.compile(r"^### .*사전\s*등록\s*템플릿")
@@ -184,6 +211,8 @@ for e in errs:
     print(f"  ❌ {e}")
 if errs:
     sys.exit(1)
+for x in said:
+    print(f"  ⚠️ {x}")
 print(f"EXPERIMENTS_OK ({len(rows)}행 · 진행 {n['진행']} · 중단 {n['중단']} · 판정 {n['판정']} · 기준일 {today})")
 PY
 }
@@ -1353,15 +1382,18 @@ if [ "$MODE" = "self-test" ]; then
 
   # ⑨ 실험 등록 표(--check-experiments · ③) — 기한 · 행 꼴 · 등록 줄
   EXD="$(mktemp -d "${TMPDIR:-/tmp}/fz-exp-selftest.XXXXXX")" || { echo "⛔ 임시 폴더 실패"; exit 2; }
-  exp_case() {   # $1=셀 · $2=기대 반환 · $3=기준일 · $4=실험 기록 본문
+  mkdir -p "$EXD/in put" && : > "$EXD/in put/a" && git -C "$EXD" init -q && git -C "$EXD" add -A || { echo "⛔ 임시 저장소 실패"; exit 2; }
+  exp_case() {   # $1=셀 · $2=기대 반환 · $3=기준일 · $4=실험 기록 본문 · $5=출력에 있어야 할 글(없으면 보지 않는다)
     local rc out
     printf '%s' "$4" > "$EXD/experiment-log.md"
     out=$(experiments_axis "$EXD" "$3"); rc=$?
-    if [ "$rc" = "$2" ]; then ok_ "$1"
-    else failed=$((failed+1)); echo "  FAIL $1: 반환 $rc (기대 $2)"; echo "$out" | sed 's/^/        /'; fi
+    if [ "$rc" = "$2" ] && [[ "$out" == *"${5:-}"* ]]; then ok_ "$1"
+    else failed=$((failed+1)); echo "  FAIL $1: 반환 $rc (기대 $2${5:+ · '$5'})"; echo "$out" | sed 's/^/        /'; fi
   }
   EHEAD=$'# 실험\n\n## 등록 실험\n\n| 실험 | 절 | 상태 | 결정 기한 | 닫은 날 | 사유 |\n|---|---|---|---|---|---|\n'
   ESEC=$'\n## 1 실험 가\n\n> 등록: EXP-1\n> 임계 (사전 등록): N=3\n'
+  ESAMPLE='> 수집: `모으기` · 입력: `in put/` · 표본: 2/3 (2026-12-31)'   # 진행 실험의 절마다 있어야 하는 줄
+  ESEC="${ESEC}${ESAMPLE}"$'\n'
   exp_case "exp-dated-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
   exp_case "exp-overdue-blocked" 1 2027-03-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
   t1=0; t2=0
@@ -1377,12 +1409,43 @@ if [ "$MODE" = "self-test" ]; then
   exp_case "exp-bad-date-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-30 | - | - |"$'\n'"$ESEC"
   exp_case "exp-duplicate-id-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-1 | §1 | 중단 | - | 2026-12-09 | 사유 |"$'\n'"$ESEC"
   exp_case "exp-template-unregistered-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 프로토콜\n\n### 사전등록 템플릿 (prereg.json)\n'
-  exp_case "exp-template-parent-registered-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-2 | §2 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 프로토콜\n\n> 등록: EXP-2\n\n### 사전등록 템플릿 (prereg.json)\n'
+  exp_case "exp-template-parent-registered-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-2 | §2 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 프로토콜\n\n> 등록: EXP-2\n'"$ESAMPLE"$'\n\n### 사전등록 템플릿 (prereg.json)\n'
   exp_case "exp-inline-under-registered-parent-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n### 1-가 하위 실험\n\n> 임계 (사전등록): N=3\n'
   exp_case "exp-progress-row-without-section-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-9 | §9 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
-  printf '%s\n' '# 가이드' '' '## 8 비교' '' '> 등록: EXP-9' > "$EXD/guide.md"
+  printf '%s\n' '# 가이드' '' '## 8 비교' '' '> 등록: EXP-9' '>' '> 다른 문서의 절' "$ESAMPLE" > "$EXD/guide.md"
   exp_case "exp-progress-row-in-other-doc-pass" 0 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"| EXP-9 | guide.md §8 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"
   exp_case "exp-unregistered-blocked" 1 2027-01-01 "${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'"$ESEC"$'\n## 2 실험 나\n\n> 임계 (사전 등록): N=5\n'
+  # 진행 실험마다 모으는 법 · 입력 · 모인 수(F-1383)
+  EROW="${EHEAD}| EXP-1 | §1 | 진행 | 2027-02-28 | - | - |"$'\n'
+  esec() { printf '\n## 1 실험 가\n\n> 등록: EXP-1\n'; printf '%s\n' "$@"; }   # 그 실험의 절 — 인자마다 한 줄
+  f1383() {   # $1=셀 · 나머지 셋씩: 기대 반환 · 실험 기록 본문 · 출력에 있어야 할 글 — 모두 맞아야 통과
+    local cell="$1" bad="" rc out; shift
+    while [ $# -ge 3 ]; do
+      printf '%s' "$2" > "$EXD/experiment-log.md"; out=$(experiments_axis "$EXD" 2027-01-01); rc=$?
+      [ "$rc" = "$1" ] && [[ "$out" == *"$3"* ]] || bad="${bad} [기대 $1 '$3' — 반환 $rc $out]"
+      shift 3
+    done
+    if [ -z "$bad" ]; then ok_ "$cell"; else failed=$((failed+1)); echo "  FAIL $cell:$bad"; fi
+  }
+  f1383 f1383-in-progress-needs-collect-line 1 "$EROW$(esec)" "줄이 없다" 1 "$EROW$(esec '> 수집: 손으로')" "줄이 없다" 1 "$EROW$(esec '' '### 하위 절' "$ESAMPLE")" "줄이 없다" \
+    1 "$EROW$(esec '' '> 등록: EXP-1b' "$ESAMPLE")" "EXP-1: 진행인데 '> 수집:" 1 "$EROW$(esec "${ESAMPLE% (*}")" "줄이 없다" 0 "$EROW$(esec "$ESAMPLE")" "진행 1"
+  : > "$EXD/stray"   # 있어도 추적하지 않는 파일은 새 클론에 없다
+  f1383 f1383-missing-input-blocked 1 "$EROW$(esec "${ESAMPLE/in put\//gone}")" "'gone' 가 추적 파일이 아니다" 1 "$EROW$(esec "${ESAMPLE/in put\//stray}")" "'stray' 가 추적" \
+    1 "$EROW$(esec "${ESAMPLE/\`in put\/\`/\`in put/\` · \`gone\`}")" "'gone' 가 추적" 1 "$EROW$(esec "${ESAMPLE/in put\//in*}")" "'in*' 가 추적" 0 "$EROW$(esec "${ESAMPLE/in put\//in put/a}")" "진행 1"
+  f1383 f1383-over-sample-blocked 1 "$EROW$(esec "${ESAMPLE/2\/3/3/3}")" "표본 3/3 이 찼는데" 1 "$EROW$(esec "${ESAMPLE/2\/3/10/9}")" "표본 10/9 이 찼는데" 0 "$EROW$(esec "$ESAMPLE")" "진행 1" \
+    1 "$EROW$(esec "${ESAMPLE/2026-12-31/2027-01-02}")" "기준일 뒤다" 1 "$EROW$(esec "${ESAMPLE/2026-12-31/2026-13-01}")" "기준일 뒤다"
+  f1383 f1383-unmeasured-sample-said 0 "$EROW$(esec "${ESAMPLE/2\/3 (2026-12-31)/미측정 — 기록이 없다}")" "EXP-1: 표본 미측정 — 기록이 없다" 1 "$EROW$(esec "${ESAMPLE/2\/3 (2026-12-31)/미측정}")" "줄이 없다"
+  EPUT='> 미룸: 2026-07-18 — 2027-01 재평가'
+  f1383 f1383-deferred-with-date-passes 0 "$EROW$(esec "$EPUT")" "진행 1" 0 "$EROW$(esec "$EPUT" "${ESAMPLE/2\/3/3/3}")" "진행 1" 1 "$EROW$(esec '> 미룸: 나중 — 재평가')" "줄이 없다" \
+    1 "$EROW$(esec '> 미룸: 2026-13-01 — 재평가')" "날짜가 아니다" 1 "$EROW$(esec '> 미룸: 2026-07-18')" "줄이 없다"
+  f1383 f1383-judged-needs-reason 1 "${EHEAD}| EXP-1 | §1 | 판정 | - | 2026-12-09 | - |"$'\n'"$(esec)" "EXP-1: 판정 사유가 비었다" 0 "${EHEAD}| EXP-1 | §1 | 판정 | - | 2026-12-09 | 확대 |"$'\n'"$(esec)" "판정 1"
+  # 명령으로 부른다 — 기한 당일은 지나가고 다음 날은 그 실험의 ID 와 함께 막힌다
+  mkdir "$EXD/scripts" && cp "${BASH_SOURCE[0]}" "$EXD/scripts/check_release_sync.sh" && printf '%s' "$EROW$(esec "$ESAMPLE")" > "$EXD/experiment-log.md"
+  t1=0; t2=0; out=""
+  bash "$EXD/scripts/check_release_sync.sh" --check-experiments --today 2027-02-28 > /dev/null || t1=$?
+  out=$(bash "$EXD/scripts/check_release_sync.sh" --check-experiments --today 2027-03-01) || t2=$?
+  if [ "$t1:$t2" = "0:1" ] && [[ "$out" == *"EXP-1: 결정 기한 2027-02-28 이 지났다"* ]]; then ok_ "f1383-today-decides-deadline"
+  else failed=$((failed+1)); echo "  FAIL f1383-today-decides-deadline: 기한 당일 $t1 · 다음 날 $t2 (기대 0:1) $out"; fi
   rm -rf "$EXD"
   # 출하 경로(기본 · --release 의 ③)가 같은 판정을 부르는가 — 본 흐름의 호출 줄이 정확히 하나
   ncall=$(grep -c '^experiments_axis "\$ROOT_DIR" "\$(date +%F)"' "${BASH_SOURCE[0]}")
