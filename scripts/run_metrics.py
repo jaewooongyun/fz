@@ -1842,6 +1842,26 @@ def self_test() -> int:
             outs = [cli(st, "start", *key), cli(st, "end", *key, "--status", "completed"), cli(st, "end", *key, "--status", "completed")]
             return [o[0] for o in outs] == [0, 0, 0] and "already ended (attempt 1)" in outs[2][1], f"{outs}"
 
+        def c_guard_reads_marker():   # F-1396 — 폴더를 변수로 댄 리뷰 시작을, 가드는 start 가 실제로 쓴 표지에서 안다
+            st, hook = base / "s-guard", SCRIPT_DIR.parent / "mods" / "fz-guard" / "hooks" / "guard.py"
+            tr = base / "guard-cli.jsonl"
+            tr.write_text('{"entrypoint": "cli"}\n', encoding="utf-8")
+            env = {k: v for k, v in env_for(st).items() if not k.startswith("FZ_") or k == "FZ_RUN_STATE"}
+
+            def send(pid, ev, **kw):
+                row = {"session_id": sid, "transcript_path": str(tr), "cwd": str(base), "hook_event_name": ev, "prompt_id": pid, **kw}
+                return subprocess.run([sys.executable, "-B", str(hook)], input=json.dumps(row), env=env, capture_output=True, text=True, timeout=60).stdout
+
+            def turn(pid, cmd, wd):                    # 명령을 가드가 본 뒤 그 시작이 실제로 돈다
+                send(pid, "UserPromptSubmit", prompt="이어서 해줘")
+                send(pid, "PreToolUse", tool_name="Skill", tool_input={"skill": "fz:fz-review"})
+                send(pid, "PreToolUse", tool_name="Bash", tool_input={"command": cmd})
+                rc = start(st, "fz-review", wd)[0]
+                return rc, '"block"' in send(pid, "Stop", last_assistant_message="리뷰 끝")
+            begin = 'python3 scripts/run_metrics.py start --skill fz-review --work-dir "$W"'
+            got = [turn("p1", f'{begin}; scripts/gpt-call.sh review --cd x', base / "wd-one"), turn("p2", begin, base / "wd-one"), turn("p3", begin, base / "wd-two")]
+            return got == [(0, False), (0, False), (0, True)], str(got)
+
         def c_stage_handoff():   # 단계 인계(기본 꺼짐) — fresh · 가장 최근 행 completed · --from 같음 · 같은 세션 · 열린 시도 없음일 때만 한 줄 · 멱등 · end 는 내지 않는다
             st, wd = base / "s-handoff", base / "wd-handoff"
             wd.mkdir()
@@ -1902,7 +1922,7 @@ def self_test() -> int:
                  ("record-signals-external-script", c_record_signals_external_script),
                  ("f990-plugin-command-cells", c_f990_plugin_command_cells), ("f985-substitution-boundary", c_f985_substitution_boundary),
                  ("f993-first-result-registers", c_f993_first_result_registers), ("stage-handoff", c_stage_handoff),
-                 ("f1207-rows-u2028-repeat-end", c_f1207_rows_u2028))
+                 ("f1207-rows-u2028-repeat-end", c_f1207_rows_u2028), ("f1396-guard-reads-real-marker", c_guard_reads_marker))
         passed = 0
         for name, fn in cases:
             try:

@@ -294,6 +294,7 @@ EX_DENY = ("fz-guard EX (F-1217): this %s input carries %s. Outbound tools send 
            "out (or write a placeholder) and call again. The values are not shown here.")
 EX_ASK = "fz-guard EX(F-1217): 이 %s 입력이 비공개 규칙 %d개에 맞는다 — 회사 · 제품 이름을 바깥으로 보내는지 확인한다(규칙 원문 · 맞은 값은 싣지 않는다)"
 WARN_EX_RULES = "FZ-GUARD-WARN EX-RULES"
+EX_GIT_TIMEOUT = 3
 
 
 class LockTimeout(Exception):
@@ -400,15 +401,16 @@ def _ex_accounts(homes) -> set:
     return {n for n in names if len(n) >= 2 and n not in ("home", "users")}
 
 
-def _ex_mail(env) -> str:
-    """git 전역 메일(소문자) — `git config --global` 을 훅 env 로 부른다(HOME · XDG · GIT_CONFIG_GLOBAL 을 git 이 푼다). 없음 · 실패 → 빈 글자."""
+def _ex_mail(env) -> tuple:
+    """(git 전역 메일(소문자), 못 읽은 까닭) — `git config --global` 을 훅 env 로 부른다(HOME · XDG · GIT_CONFIG_GLOBAL 을 git 이 푼다).
+    설정에 메일이 없으면(git 이 1 로 끝난다) 둘 다 빈 글자다 — 견줄 것이 없는 것은 못 읽은 것이 아니다(F-1434)."""
     try:
-        r = subprocess.run(["git", "config", "--global", "--get", "user.email"], capture_output=True, text=True, timeout=3,
+        r = subprocess.run(["git", "config", "--global", "--get", "user.email"], capture_output=True, text=True, timeout=EX_GIT_TIMEOUT,
                            env=dict(env), stdin=subprocess.DEVNULL)
-    except Exception:                              # noqa: BLE001 — git 없음 · 시간 초과는 메일 판정만 건너뛴다
-        return ""
+    except Exception as err:                       # noqa: BLE001 — git 없음 · 시간 초과는 메일 판정만 건너뛴다
+        return "", f"git 전역 메일을 읽지 못했다({type(err).__name__})"
     mail = r.stdout.strip().lower() if r.returncode == 0 else ""
-    return mail if "@" in mail else ""
+    return mail if "@" in mail else "", "" if r.returncode in (0, 1) else f"git 전역 메일을 읽지 못했다(git exit {r.returncode})"
 
 
 def _ex_rules(env, cwd) -> tuple:
@@ -460,7 +462,7 @@ def _ex_has(low: str, needle: str, tail: str) -> bool:
 def egress_check(ti: dict, env, cwd, tool: str):
     """EX(F-1217) — 바깥으로 나가는 입력의 글자 값(중첩 포함)을 꼴마다(원문 · %-풀기 · `+` 풀기 · 소문자) 본다. 반환 = 결정 dict | None.
     deny: 홈 경로($HOME · pwd 홈 · 실경로) · 하이픈으로 편 홈 · 경로 맥락의 계정 낱말 · git 전역 메일 — 사유 = 종류 · 값 개수만(값은 싣지 않는다).
-    ask: 비공개 규칙이 맞았다(사용자가 일부러 회사 제품을 찾을 수 있다). 규칙 파일 경고는 systemMessage 로 붙인다(결정이 없어도 낸다).
+    ask: 비공개 규칙이 맞았다(사용자가 일부러 회사 제품을 찾을 수 있다). 규칙 파일 경고와 메일을 못 읽은 까닭은 systemMessage 로 붙인다(결정이 없어도 낸다).
     상태 · 잠금을 보지 않는다 — run() 이 잠금 앞에서 부르고 그 자리에서 끝낸다."""
     strings = _ex_strings(ti)
     rules, warns = _ex_rules(env, cwd)
@@ -470,7 +472,8 @@ def egress_check(ti: dict, env, cwd, tool: str):
     slugs = list(dict.fromkeys(g for h in homes for g in (h.replace("/", "-"), re.sub(r"[^a-z0-9]", "-", h))))
     accts = _ex_accounts(homes)
     forms_of = [_ex_forms(s) for s in strings]
-    mail = _ex_mail(env) if any("@" in f for fs in forms_of for f in fs) else ""
+    mail, unread = _ex_mail(env) if any("@" in f for fs in forms_of for f in fs) else ("", "")
+    warns += [unread] if unread else []
     kinds, priv = {}, set()
     for fs in forms_of:
         hit = set()
@@ -497,7 +500,7 @@ def egress_check(ti: dict, env, cwd, tool: str):
     elif priv:
         out = decision("ask", EX_ASK % (tool, len(priv)))
     if warns:
-        out = {**(out or {}), "systemMessage": f"{WARN_EX_RULES} — " + " · ".join(warns) + " — 그 규칙 없이 판정했다"}
+        out = {**(out or {}), "systemMessage": f"{WARN_EX_RULES} — " + " · ".join(warns) + " — 그것 없이 판정했다"}
     return out
 
 
@@ -764,7 +767,8 @@ def review_events(cmd) -> list:
         opt = lambda k: ["", *(x[len(k) + 1:] if x.startswith(k + "=") else y for x, y in zip(rest, [*rest[1:], ""]) if x == k or x.startswith(k + "="))][-1]   # 두 번 적으면 뒤의 것이 이긴다
         if name == "gpt-call.sh" and rest[:1] and rest[0] in ("review", "independent-review", "validate") and rest[1:2] not in (["-h"], ["--help"]):
             own = [w.text.partition("=")[2] for w in beside.get(id(c.name), ()) if w.start < c.name.start and w.text.startswith("FZ_WORK_DIR=") and "env" not in c.via]
-            out.append(("gpt", folder(own[-1]) if own and "$" not in own[-1] else ""))     # 호출 바로 앞에 글자로 적힌 폴더만 — 변수 · env 는 그 자리의 값을 모른다 · 도움말은 모델을 부르지 않는다
+            own += [opt("--work-dir")] if opt("--work-dir") else []   # 인자가 환경 변수를 이긴다(gpt-call.sh)
+            out.append(("gpt", folder(own[-1]) if own and "$" not in own[-1] else ""))     # 호출 바로 앞이나 인자에 글자로 적힌 폴더만 — 변수 · env 는 그 자리의 값을 모른다 · 도움말은 모델을 부르지 않는다
         elif name == "stage_close.py" and "review" in rest or name == "run_metrics.py" and rest[:1] == ["end"] and opt("--skill") in ("fz-review", "review"):
             out.append(("close", ""))
         elif name == "run_metrics.py" and rest[:1] == ["start"] and opt("--skill") in ("fz-review", "review") and "--reuse-open" not in rest:
@@ -792,9 +796,30 @@ def mark_review(st: dict, kind: str, folder: str) -> None:
     새 리뷰가 열리면 지운다: 마감을 부른 뒤의 시작 · 지금 리뷰와 다른 폴더의 시작(사용자가 `/fz` · `/fz-review` 를 친 때는 handle 이 지운다).
     ⛔ 시작만으로는 지우지 않는다 — 리뷰 도중에 시작을 다시 부르는 일이 잦다. 폴더를 모르면 같은 리뷰로 본다."""
     had = st.get("gptReview") or {}
-    if kind == "start" and (had.get("closed") or folder and had.get("dir") and folder != had["dir"]):
+    if kind == "start" and (had.get("closed") or folder and had.get("dir") and os.path.realpath(folder) != os.path.realpath(had["dir"])):   # 표지의 폴더는 실제 경로다
         had = {}
     st["gptReview"] = {"dir": folder or had.get("dir") or "", "called": kind == "gpt" or bool(had.get("called")), "closed": kind == "close"}
+
+
+def review_folder(env, sid: str) -> str:
+    """이 세션이 가장 나중에 쓴 열린 리뷰 표지(`run_metrics.py start --skill fz-review`)의 작업 폴더 · 없거나 못 읽으면 ""."""
+    rows = []
+    for f in state_dir(env).parent.glob("*/open/*.json"):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            m = json.loads(f.read_text(encoding="utf-8"))
+            if m.get("session_id") == sid and m.get("skill") == "fz-review":
+                rows.append((f.stat().st_mtime_ns, str(m.get("work_dir") or "")))
+    return max(rows, default=(0, ""))[1]
+
+
+def settle_review(st: dict, env, sid: str) -> None:
+    """F-1396 — 폴더를 글자로 모르는 시작이 든 명령을, 그 명령이 돈 뒤 표지에 적힌 폴더로 다시 판정한다. 다음 리뷰 사건 앞과 Stop 에서 부른다.
+    표지가 없으면 이어 온 판정 그대로다."""
+    had, events = st.pop("gptTodo", None) or (None, [])
+    if events:
+        folder, st["gptReview"] = review_folder(env, sid), had
+        for kind, d in events:
+            mark_review(st, kind, d or (folder if kind == "start" else ""))
 
 
 PR_ENDPOINT = re.compile(r"(?:^|/)(?:pulls|issues)/(\d+)/(?:comments|reviews)(?:$|[/?])")
@@ -1669,6 +1694,35 @@ def _cw_write(c) -> str:
     return ""
 
 
+def _uses(w, name) -> bool:
+    return w.expands and bool(re.search(rf"\$\{{?{name}\b", w.text))
+
+
+def _cw_pick(segs, i, judged):
+    """F-1433 — segs[i] 가 통과 여부를 재는 검사가 아니라 쓰기에 줄 값을 고르는 조건이면 (대입하는 이름, 그 대입의 자리) · 아니면 None.
+    변수 하나가 비었는지만 보고(`[ -n "$C" ]` · `[[ -z $R ]]`) 그 변수를 채우거나 그 값을 옮기는 대입 하나로 끝나는 문장이다: `조건 && 대입` ·
+    `if 조건; then 대입; fi`. 검사의 결과를 담은 변수(judged)이거나 값 안에서 명령을 돌리면 아니다."""
+    cond = [getattr(t, "text", "") for t in segs[i][0]]
+    when = cond[0] == "if"
+    cond = cond[when:]
+    if len(cond) != 4 or (cond[0], cond[3]) not in (("[", "]"), ("[[", "]]")) or cond[1] not in ("-n", "-z"):
+        return None
+    m = re.fullmatch(r"\$(?:\{(\w+)\}|(\w+))", cond[2])
+    body, ends = [], ("", ";", "\n")
+    for j, (ts, op, _, _) in enumerate(segs[i + 1:i + 4], i + 1):
+        body += [(t, j) for t in ts]
+        if op not in ends or not when or ts[-1:] and getattr(ts[-1], "text", "") == "fi":
+            break
+    words = [getattr(t, "text", "") for t, _ in body]
+    if not m or not body or op not in ends or segs[i][1] not in (ends[1:] if when else ("&&",)) or words != (["then", *words[1:2], "fi"] if when else words[:1]):
+        return None
+    put, at = body[when]
+    tested, name = m[1] or m[2], re.match(r"(\w+)\+?=", getattr(put, "text", ""))
+    if not name or put.subs or tested in judged or not (name[1] == tested or _uses(put, tested)):
+        return None
+    return name[1], at
+
+
 def check_write_chain(cmd):
     """F-1030 — 같은 Bash 안에서 검사가 실패해도 바깥 쓰기가 도는 꼴이면 (검사, 쓰기) · 아니면 None. ⛔ 상태 없는 순수 판정이다.
     맨 바깥 문장을 차례로 본다 — 검사 뒤 연결이 `&&` 만이면 쓰기를 막는 것이다. 한 번이라도 `;` · 줄바꿈 · `||` · `|` 가 끼면 끊긴다.
@@ -1677,7 +1731,8 @@ def check_write_chain(cmd):
     흐름을 정한 것이라 보지 않는다. 못 읽은 명령은 None(판정 불가 = 통과).
     묶음(`{ …; }` · `( … )`)은 한 문장이다(F-1049) — 묶음 안 `;` 는 묶음 밖에서 만든 검사의 사슬을 끊지 않는다(검사가 실패하면
     bash 는 묶음 전체를 건너뛴다). 묶음 안에서 만든 검사는 같은 깊이 이하의 연결이 끊는다. 깊이 = 명령 자리의 `{` · `}` 낱말과
-    `(` · `)` 연산자."""
+    `(` · `)` 연산자.
+    맨 바깥에서 값을 고르는 조건(`_cw_pick`)은 그 값을 인자로 쓰는 첫 쓰기까지 검사로 세지 않는다(F-1433). 그 값을 쓰지 않는 쓰기가 오거나 그 이름에 다시 대입하면 센다."""
     toks = shell_tokens.lex(cmd)
     if shell_tokens.is_unknown(toks):
         return None
@@ -1707,7 +1762,21 @@ def check_write_chain(cmd):
         top = [c for c in shell_tokens.commands(ts) if c.depth == 0 and not c.unsure and c.name is not None][:1]
         info.append((lead, top[0] if top else None, op))
     pending, errexit, depth, prev = [], False, 0, ""
+    judged, own = set(), {}   # 검사의 결과를 담은 변수 · 값을 고르는 대입의 자리 → 그 이름
     for i, (lead, c, op) in enumerate(info):
+        pick = _cw_pick(segs, i, judged) if not depth and not gd[i][0] and prev in ("", ";", "\n") else None
+        if pick:
+            own[pick[1]] = pick[0]
+        for w in (t for t in segs[i][0] if isinstance(t, shell_tokens.Word)):
+            put = (re.match(r"(\w+)(?:\[[^\]]*\])?\+?=", w.text) if w.assign else None) or re.fullmatch(r"(\w+)", w.text)   # 맨 이름은 `read R` · `for R in` 의 대입일 수 있다
+            if not put or own.get(i) == put[1]:
+                continue
+            for p in pending:
+                if p[3] == put[1]:
+                    p[3] = None
+            if w.assign:   # 검사의 결과를 옮겨 담은 변수도 검사의 결과다
+                found = any(_uses(w, x) for x in judged) or any(_cw_check(x) for sub in w.subs for x in shell_tokens.commands(sub) if x.name is not None)
+                (judged.add if found else judged.discard)(put[1])
         if lead in CW_OPEN:
             depth += 1
         name = os.path.basename(c.name.text) if c is not None and not c.name.expands else ""
@@ -1718,7 +1787,8 @@ def check_write_chain(cmd):
         if name:
             w = _cw_write(c)
             if w and depth == 0:
-                hit = next((k for k, chained, _ in pending if not chained), None)
+                pending = [p for p in pending if not (p[3] and any(_uses(x, p[3]) for x in c.args))]
+                hit = next((k for k, chained, _, _ in pending if not chained), None)
                 if hit:
                     return hit, w
             k = _cw_check(c)
@@ -1726,7 +1796,7 @@ def check_write_chain(cmd):
                 plain = lead not in CW_COND and lead != "!" and prev not in CW_JOIN and op not in CW_JOIN
                 guarded = op == "||" and i + 1 < len(info) and _cw_exits(info, i + 1)
                 if not (guarded or errexit and plain):
-                    pending.append([k, True, gd[i][0]])
+                    pending.append([k, True, gd[i][0], pick and pick[0]])
         if op != "&&":
             for p in pending:
                 if p[2] >= gd[i][1]:      # 연결이 놓인 깊이 이하에서 만든 검사만 끊는다 — 묶음 안 `;` 는 밖 검사를 끊지 않는다
@@ -2155,6 +2225,7 @@ def on_stop(inp: dict, env, st: dict, pid, off: set, sid: str):
     fr = fr_base and turn.get("memoryLesson") and not entry_since(env, turn.get("start"))
     pc = (fr_base and not fr and turn.get("prComments") and not turn.get("peer") and not NO_FINDING.search(lam)
           and not entry_since(env, turn.get("start")))     # F-708 — 교훈 축(F-518)이 이미 막으면 한 사유만 낸다
+    settle_review(st, env, sid)
     gp = "GP" not in off and turn.get("review") and not (st.get("gptReview") or {}).get("called") and not GPT_MARK.search(lam)
     long_answer = p4 and not w.get("asked") and len(lam) >= LONG_ANSWER
     lg = (language_drift(lam, env, inp.get("cwd")) if "LG" not in off and lam and pid in st["prompts"] and not turn.get("en")
@@ -2313,7 +2384,7 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
         if opens_window(tok):
             open_window(st, pid)
         if opens_window(tok) or tok.lstrip("/") in REVIEW_SKILLS:
-            st["gptReview"] = None                # F-1411 — 사용자가 직접 연 일은 새 리뷰다
+            st["gptReview"] = st["gptTodo"] = None   # F-1411 — 사용자가 직접 연 일은 새 리뷰다
         if tok.lstrip("/") in REVIEW_SKILLS and pid:
             turn_of(st, pid)["review"] = True     # F-094 — 이 턴은 fz-review 다
         if tok.lstrip("/") in PEER_SKILLS and pid:
@@ -2333,7 +2404,11 @@ def handle(inp: dict, env, st: dict, off: set, sid: str):
             return None
         if name == "Bash":
             cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
-            for k, folder in review_events(cmd) if pid else ():
+            events = review_events(cmd) if pid else []
+            if events:
+                settle_review(st, env, sid)
+                st["gptTodo"] = [st.get("gptReview"), events]
+            for k, folder in events:
                 mark_review(st, k, folder)   # F-094 · F-1411 — 부른 사실만 본다(출력은 Bash 라 PostToolUse 로 못 본다)
             prs = pr_comment_reads(cmd) if pid and st["fzSession"] else None
             if prs:
@@ -3649,6 +3724,29 @@ def self_test() -> int:
         w = "gh pr comment 1 --body ready"
         br_ok = [dec(c)[0] for c in (f"test -f r && {{ printf ok; {w}; }}", f"test -f r && {{ printf ok\n{w}\n}}",
                                       f"grep -q x f && {{ a || b; {w}; }}", f"test -f r && {{ {{ a; }}; {w}; }}")]
+        PUSH, EDIT, IF = "git " + "push", "gh pr " + "edit 1 --add-reviewer", "if [ -z \"$R\" ]; then"
+        picks = {   # F-1433 — 값을 고르는 조건은 검사가 아니다. 조건 다섯마다 하나를 어긴 꼴은 그대로 막힌다
+            "f1433-list-assign-then-push": ("", f'[[ -z $R ]] && R=origin; {PUSH} "$R"', f'[ -n "$C" ] && R="$C"\n{PUSH} "$R" && {EDIT} x'),
+            "f1433-if-assign-then-push": ("", f'{IF} R=origin; fi\n{PUSH} -u "$R" b', f'{IF}\n  R=origin\nfi\n{PUSH} "$R"'),
+            "f1433-pick-remote-then-push": ("", f'R=origin\n[ -n "$C" ] && R="$C"\n{PUSH} "${{R}}" HEAD:b', f'C=$(diff a b); C=up; [ -n "$C" ] && R="$C"; {PUSH} "$R"'),
+            "f1433-pr-edit-with-value": ("", f'[ -n "$C" ] && V="${{V:+$V,}}$C"\n{EDIT} "$V"'),
+            "f1433-if-with-echo-blocked": ("deny", f'{IF} R=origin; echo "$R"; fi\n{PUSH} "$R"', f'{IF} R=origin; else R=up; fi\n{PUSH} "$R"', f'{IF} echo "$R"; fi\n{PUSH} "$R"'),
+            "f1433-list-echo-blocked": ("deny", f'[ -n "$C" ] && echo "$C"; {PUSH} "$C"', f'[ -n "$C" ] && V="$C" && check_x.sh; {PUSH} "$V"', f'[ -n "$C" ] && V="$C" cat; {PUSH} "$V"'),
+            "f1433-bare-test-blocked": ("deny", f'[ -n "$C" ]; {PUSH} "$C"', f'[ -f a ]; [ -n "$C" ] && V="$C"; {PUSH} "$V"', f'[ -n "$C" ] && V="$C"; [ -f a ]; {PUSH} "$V"', f'[ -f "$C" ] && R="$C"; {PUSH} "$R"',
+                                        f'[ -n "$C" ]\nR="$C"\n{PUSH} "$R"'),
+            "f1433-cmp-blocked": ("deny", f'[ -n "$C" ] && V="$C"; cmp a b; {PUSH} "$V"', f'if ! cmp a b; then R="$R"; fi; {PUSH} "$R"', f'diff -n "$C" b && V="$C"; {PUSH} "$V"'),
+            "f1433-unused-result-blocked": ("deny", f'[ -n "$C" ] && V="$C"; {PUSH}', f'[ -n "$C" ] && V="$C"; {EDIT} "$C"; {PUSH} "$V"', f"[ -n \"$C\" ] && V=\"$C\"; {PUSH} '$V'", f'[ -n "$C" ] && V="$C"; {PUSH} "$VX"'),
+            "f1433-only-printed-blocked": ("deny", f'[ -n "$C" ] && V="$C"; printf "%s" "$V"; {PUSH}'),
+            "f1433-reassigned-blocked": ("deny", f'[ -n "$C" ] && R="$C"; R=up; {PUSH} "$R"', f'[ -n "$C" ] && R="$C"; read -r R; {PUSH} "$R"'),
+            "f1433-compare-picks-remote-blocked": ("deny", f'R=origin; cmp a b && R=up; {PUSH} "$R"', f'[ "$C" = b ] && R="$C"; {PUSH} "$R"', f'[ -n "$C" ] && R=up; {PUSH} "$R"'),
+            "f1433-check-result-in-variable-blocked": ("deny", f'V=$(diff a b); [ -z "$V" ] && V=x; {PUSH} "$V"', f'V=$(check_x.sh)\n[ -n "$V" ] && R="$V"\n{PUSH} "$R"', f'[ -n "$C" ] && V="$C$(cmp a b)"; {PUSH} "$V"',
+                                                       f'V=$(diff a b); echo V; [ -z "$V" ] && V=x; {PUSH} "$V"', f'V=$(diff a b); R="$V"; [ -n "$R" ] && B="$R"; {PUSH} "$B"'),
+            "f1433-inside-loop-blocked": ("deny", f'for x in a; do [ -n "$C" ] && V="$C"; done; {PUSH} "$V"', f'for x in a; do :; [ -n "$C" ] && V="$C"; done; {PUSH} "$V"', f'( [ -n "$C" ] && V="$C" ); {PUSH} "$V"', f'[ -n "$C" ] && {{ V="$C"; }}; {PUSH} "$V"'),
+            "f1433-or-chain-blocked": ("deny", f'[ -n "$C" ] && V="$C" || V=x; {PUSH} "$V"', f'a || [ -n "$C" ] && V="$C"; {PUSH} "$V"', f'[ -n "$C" ] && V="$C" & {PUSH} "$V"'),
+        }
+        for name, (want, *cmds) in picks.items():
+            odd = [x for x in cmds if (dec(x)[0] or "") != want]
+            case(f"{name} — {len(cmds)}꼴 · F-1433", not odd, odd)
         case("f1049-brace-group-chained-allowed — `검사 && { …; 쓰기; }` · 줄바꿈 · 안쪽 `||` · 겹친 묶음은 통과", br_ok == [None] * 4, br_ok)
         sh_ok = [dec(c)[0] for c in (f"test -f r && ( printf ok; {w} )", f"test -f r && (a; (b; c); {w})")]
         case("f1049-subshell-group-chained-allowed — `검사 && ( …; 쓰기 )` · 겹친 소괄호는 통과", sh_ok == [None] * 2, sh_ok)
@@ -4013,7 +4111,7 @@ def self_test() -> int:
                 if not say:
                     s.pre("Skill", {"skill": "fz:fz-review"})
                 for c in cmds:
-                    s.pre("Bash", B(c))
+                    c(s) if callable(c) else s.pre("Bash", B(c))
                 o = s.stop(msg="리뷰 끝")
                 out.append(blocked(o) and "fz-guard GP" in o.get("reason", ""))
             return out
@@ -4049,6 +4147,51 @@ def self_test() -> int:
         case("f1411-start-read-as-event — 시작 명령은 쓰기 판정과 상관없이 리뷰 사건으로 읽는다(F-1411)", got == [False, True], got)
         got = [turns((None, start(a), gpt()), (None, start(a + "/"))), turns((None, gpt(), close), (None, start(a, "--reuse-open"))), turns((None, gpt(), close), (None, "git status"))]
         case("f1411-restart-passes — 리뷰 도중 같은 폴더의 재시작 · 이어 쓰기 · 마감 뒤 보고 턴은 지나간다(F-1411)", got == [[False, False]] * 3, got)
+
+        def ran(d, sid="s1", skill="fz-review", text=""):   # 시작 명령이 돌아 표지가 쓰였다 — 부를수록 나중에 쓴 파일이다
+            def write(s):
+                k = next(n)
+                f = pathlib.Path(s.env["FZ_RUN_STATE"]) / f"p{k}" / "open" / "0123456789ab.1.json"
+                f.parent.mkdir(parents=True)
+                f.write_text(text or json.dumps({"session_id": sid, "skill": skill, "work_dir": d}), encoding="utf-8")
+                os.utime(f, (k, k))
+            return write
+        var, first = start('"$W"'), (None, start(a), ran(a), gpt())
+        bare = gpt().partition(" ")[2]
+        s = S("f1396z")
+        s.prompt("리뷰해줘", "p1")
+        for c in (start(a), gpt(), var):
+            s.pre("Bash", B(c))
+        ran(a)(s)
+        s.prompt("/fz-review", "p2")               # 앞 턴이 Stop 없이 끊겼다 — 남겨 둔 것이 새 리뷰로 넘어오지 않는다
+        o = s.stop(msg="리뷰 끝")
+        got = [turns(first, (None, var, ran(other))), turns(first, (None, var, ran(other), bare), (None, "git status")),
+               turns(first, (None, var, ran(other), close))]
+        case("f1396-folder-in-variable — 폴더를 변수로 댄 시작은 표지의 폴더로 안다: 다른 폴더면 새 리뷰다 · 뒤의 호출은 그 리뷰의 것이다 · 사용자가 새로 열면 지운다",
+             got == [[False, True], [False, False, False], [False, True]] and blocked(o), (got, o))
+        got = [turns(first, (None, f"{var}; {c}", ran(other)), (None, "git status")) for c in (gpt(d='"$W"'), bare, "ls")]
+        got += [turns(first, (None, f"{bare}; {var}", ran(other)))]
+        case("f1396-start-and-call-together — 한 명령에 시작과 GPT 호출이 있으면 시작 뒤의 호출만 새 리뷰의 것이다", got == [[False, False, False]] * 2 + [[False, True, True], [False, True]], got)
+        got = [turns(first, (None, var, ran(a))), turns(first, (None, close, var, ran(a))),
+               turns(first, (None, f"{var}; {close}", ran(a)))]
+        case("f1396-same-folder-restart — 같은 폴더를 변수로 대어 다시 시작하면 앞 호출이 남는다 · 마감 뒤면 새 리뷰다 · 그 명령 안의 마감은 뒤의 일이다",
+             got == [[False, False], [False, True], [False, False]], got)
+        real, link = tmp / "f1396" / "w", str(tmp / "f1396" / "link")
+        real.mkdir(parents=True)
+        os.symlink(real, link)
+        got = [turns((None, start(link), gpt(d=link)), (None, x)) for x in (var, start(str(real)))]
+        got += [turns((None, start(link), gpt(d=link)), (None, var, ran(str(real.resolve()))))]
+        case("f1396-linked-folder-is-same — 링크로 댄 폴더와 그 실제 경로는 같은 리뷰다", got == [[False, False]] * 3, got)
+        got = [turns(first, (None, var, x)) for x in (ran(other, sid="s2"), ran(other, skill="fz-code"))]
+        case("f1396-other-session-ignored — 다른 세션 · 다른 스킬의 표지는 보지 않는다", got == [[False, False]] * 2, got)
+        got = [turns((None, start(a), gpt()), (None, var, *x)) for x in ([ran("", text="{")], [ran(other), ran(None)], [])]
+        got += [turns(first, (None, var, ran(other), ran("", text=x))) for x in ("{", "[]")]
+        case("f1396-broken-marker-passes — 표지가 깨졌거나 없거나 폴더 칸이 비었으면 이어 온 판정을 쓴다 · 깨진 표지가 다른 표지를 가리지 않는다",
+             got == [[False, False]] * 3 + [[False, True]] * 2, got)
+        arg = lambda d, env="": f'{env}"${{FZ_PLUGIN_ROOT}}/scripts/gpt-call.sh" review --artifact code --work-dir {d} --out o.json'
+        got = [turns((None, c), (None, start(d))) for c, d in ((arg(a), other), (arg(a), a), (arg(a, f"FZ_WORK_DIR={other} "), other), (arg('"$W"'), other))]
+        case("f1396-call-folder-from-argument — 호출의 --work-dir 로도 폴더를 안다 · 인자가 환경 변수를 이긴다 · 변수면 모른다",
+             got == [[False, True], [False, False], [False, True], [False, False]], got)
 
     @cell
     def r3_read_subagent():
@@ -5417,6 +5560,27 @@ def self_test() -> int:
         case("ex-mail-deny — git 전역 메일(대소문자 무시 · 중첩 값)은 deny · 다른 메일 · 앞에 글자가 붙은 메일은 통과 · 사유에 값 없음",
              all(kind(o) == "deny" for o in got) and all(kind(o) is None for o in other) and ex_clean(got, *ex_secrets()),
              [kind(o) for o in got + other])
+
+    @cell
+    def ex_mail_unread():
+        slow, none, broken = ex_base / "slow", ex_base / "none", ex_base / "hg" / "someone"
+        for d in (slow, none, broken):
+            d.mkdir(parents=True)
+        (slow / "git").write_text("#!/bin/sh\nexec sleep 9\n", encoding="utf-8")
+        (slow / "git").chmod(0o755)
+        (broken / ".gitconfig").write_text("[user\n", encoding="utf-8")
+        said = lambda o: "git 전역 메일" in (o or {}).get("systemMessage", "")
+        q = {"query": "ask other@example.com"}
+        with mock.patch.dict(globals(), EX_GIT_TIMEOUT=0.3):
+            o = ex("exg", "WebSearch", q, PATH=f"{slow}:/bin:/usr/bin")
+            deny = ex("exg1", "WebSearch", {"query": f"{ex_home}/x a@example.com"}, PATH=f"{slow}:/bin:/usr/bin")
+        case("f1434-slow-git-said — git 이 제때 답하지 않으면 메일을 못 읽었다고 알리고 지나간다(F-1434)", said(o) and kind(o) is None, o)
+        got = [ex("exg2", "WebSearch", q, PATH=str(none)), ex("exg3", "WebSearch", q, broken)]
+        case("f1434-missing-git-said — git 이 없거나 설정이 깨졌으면 알리고 지나간다 · 까닭에 값 · 경로가 없다", all(said(o) and kind(o) is None for o in got) and ex_clean(got, str(broken), str(none)), got)
+        got = [ex("exg4", "WebSearch", q, ex_phome), ex("exg5", "WebSearch", {"query": "plain"}, PATH=str(none)), ex("exg6", "WebSearch", q)]
+        case("f1434-no-mail-set-quiet — 설정에 메일이 없는 것 · 입력에 메일이 없어 git 을 부르지 않은 것 · 다른 메일은 알리지 않는다", got == [None] * 3, got)
+        ask = ex("exg7", "WebSearch", {"query": "XyzzyCorp a@example.com"}, ex_phome, PATH=str(none))
+        case("f1434-warning-keeps-deny — 알림이 붙어도 막기 · 묻기는 그대로다", said(deny) and kind(deny) == "deny" and said(ask) and kind(ask) == "ask", (deny, ask))
 
     @cell
     def ex_plain_pass():
