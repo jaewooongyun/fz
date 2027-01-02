@@ -18,6 +18,7 @@
 #   (gather 값과 같음). --head 를 빼고 다시 돌리면 그 키가 사라진다 — 문서 줄을 되돌린 기준이 FAIL
 # 셀 two-packs: 언어 팩을 하나 더 얹은 사본에서 코어의 셈 · 앞 팩의 판정이 그대로이고 새 팩의 낱말은 자기 파일(과 맡는 팩이 없는 파일)에만 닿는다.
 #   팩을 모두 뺀 사본에서는 언어 낱말이 신호를 내지 않고 코어의 낱말만 남는다
+# 셀 f1427-*: 감지 표의 낱말이 더 긴 이름의 한 조각이면 걸리지 않고, 그 낱말 자체와 기호로 시작하는 낱말은 걸린다(F-1427)
 # usage: run.sh [--tree <플러그인 트리>]   그 트리의 risk_scan.py 를 이 폴더의 expected.json · patch 로 판정한다
 #        (기본: 이 fixture 가 든 트리 — health-check 는 인자 없이 부른다)
 # exit: 0 전건 일치 / 1 불일치 / 3 준비 실패(인자 · risk_scan.py · expected.json · 셀 patch 부재 · risk_scan 비0 ·
@@ -188,7 +189,14 @@ try:
     rows.append(("깨진 식을 준 팩은 그 팩만 빠진다", judged("a/x.zz", "suspend"), [["concurrency"], []]))
     odd = [(n, got) for n, got, want in rows if got != want]
     print("%s  %-32s %s" % ("FAIL" if odd else "PASS", "two-packs", odd or "%d장면" % len(rows))); fail += bool(odd)
-    total = len(cases) + 2
+    hit = lambda *lines: bool(scanned("App/Row.swift", lines, (), os.path.dirname(scan))["plugin_refs"])   # noqa: E731
+    words = {"f1427-inside-a-longer-name-quiet": [(x, False) for x in ("class PebbleRowView: PebbleView {", "queue.asyncAfter(deadline: t) {}", "let Viewer = 1", "let my_actor = 1", "x.modifiers = []", "let s = UIScrollView()", "isOverView: true")],
+             "f1427-type-position-hits": [(x, True) for x in ("struct A: View {", "var row: some View {", "func f(_ v: View) {", "x = [View]()", "func g() async {", "// async 를 쓴다", "// await한다", "struct S: Sendable {", "ScrollView {", "struct M: UIViewRepresentable {", "struct C: UIViewControllerRepresentable {", "group.addTask { run() }")],
+             "f1427-symbol-led-token-hits": [(x, True) for x in ("private@State var n = 0", "row.animation(.easeIn)", "@MainActor final class A {", "Task {run()}", 'Text("글")')]}
+    for name, want in words.items():
+        odd = [x for x, w in want if hit(x) is not w]
+        print("%s  %-32s %s" % ("FAIL" if odd else "PASS", name, odd or "%d줄" % len(want))); fail += bool(odd)
+    total = len(cases) + 2 + len(words)
 except Prep as e:
     print("PREP  %s" % e)
     sys.stdout.flush()

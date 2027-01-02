@@ -430,6 +430,13 @@ def plugin_table(doc):
     return rows if seen else None
 
 
+def _whole(tok):
+    """표의 낱말을 찾는 식 — 이름 글자로 시작하거나 끝나는 쪽은 더 긴 이름의 한 조각이면 걸리지 않는다(F-1427 — `View` 가 `RowView` 에 걸렸다). `@State` · `.animation(` 처럼 기호인 쪽은
+    앞뒤에 무엇이 붙어도 된다. 경계는 ASCII 이름 글자만 센다 — 주석의 `async 를` 은 그 낱말이다."""
+    name = re.compile(r"\w", re.A)
+    return re.compile((r"(?<!\w)" if name.match(tok[0]) else "") + re.escape(tok) + (r"(?!\w)" if name.match(tok[-1]) else ""), re.A)
+
+
 def plugin_refs(by_file):
     """파일마다 그 언어의 팩 표를 대어 맞은 행의 플러그인 · 참조 항목 — {플러그인: [참조 항목]}. 맡는 팩이 없거나 팩에 그 문서가 없으면 {} · 문서에 표가 없으면 None.
 
@@ -447,7 +454,7 @@ def plugin_refs(by_file):
                 return None
             text = "\n".join(lines)
             for toks, plugin, refs in tables[pack.language]:
-                if any(t and t in text for t in toks):
+                if any(t and _whole(t).search(text) for t in toks):
                     out.setdefault(plugin, set()).update(refs)
     return {k: sorted(v) for k, v in sorted(out.items())}
 
@@ -574,13 +581,14 @@ def renamed_paths(diff_text):
 
 
 def launch_surface(by_file, removed_by_file, hunks, renamed=()):
-    """진입점 파일 경로(바꾼 이름 포함) · 바뀐 hunk(추가 · 삭제 · 문맥 줄 · 머리) 안의 진입점 토큰을 신호로 모은다. 신호가 하나라도 있으면 flag."""
+    """진입점 파일 경로(바꾼 이름 포함) · 바뀐 hunk(추가 · 삭제 · 문맥 줄 · 머리) 안의 진입점 토큰을 신호로 모은다. 신호가 하나라도 있으면 flag.
+    테스트 경로의 파일은 세지 않는다 — 테스트가 띄우는 창은 앱의 실행 경로가 아니다(F-1440)."""
     signals = []
-    for path in sorted(set(by_file) | set(removed_by_file) | set(renamed)):
+    for path in sorted(p for p in set(by_file) | set(removed_by_file) | set(renamed) if not TEST_PATH.search(p or "")):
         if (path in renamed or by_file.get(path) or removed_by_file.get(path)) and LAUNCH_FILES.search(path or ""):
             signals.append("path:" + path)
     for h in hunks:
-        if h["path"] is None or not h.get("changed"):
+        if h["path"] is None or not h.get("changed") or TEST_PATH.search(h["path"]):
             continue
         for tok in sorted(set(LAUNCH_TOKENS.findall("\n".join(h["text"])))):
             sig = "token:%s (%s)" % (tok.strip(), h["path"])

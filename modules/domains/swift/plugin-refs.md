@@ -79,12 +79,12 @@ Swift 파일을 다룰 때만 적용한다. 각 스킬의 `## 스택 스킬` 절
 
 | 패턴 | 플러그인 | 참조 항목 |
 |------|---------|----------|
-| `SwiftUI`, `View`, `@State`, `@Binding`, `@StateObject`, `@ObservedObject` | SwiftUI Expert | state-management, view-structure |
+| `SwiftUI`, `View`, `ScrollView`, `UIViewRepresentable`, `UIViewControllerRepresentable`, `@State`, `@Binding`, `@StateObject`, `@ObservedObject` | SwiftUI Expert | state-management, view-structure |
 | `@Observable`, `@Bindable`, `@Environment` | SwiftUI Expert | state-management, latest-apis |
 | `body: some View`, `.modifier`, `ViewModifier` | SwiftUI Expert | view-structure, performance-patterns |
 | `Text("리터럴")`, `String(localized:)`, `LocalizedStringKey`, 로컬라이즈 문자열 변경 | SwiftUI Expert | localization, view-structure (⚠️ 오버로드: 리터럴=`LocalizedStringKey` 로컬라이즈 vs 변수:String=`StringProtocol` 미로컬라이즈) |
 | `withAnimation`, `.animation(`, `.transition(`, `Animatable`, `animatableData` | SwiftUI Expert | animation-basics, animation-transitions, animation-advanced |
-| `async`, `await`, `Task {`, `Task.detached` | Swift Concurrency | async-await-basics, tasks |
+| `async`, `await`, `Task {`, `Task.detached`, `addTask` | Swift Concurrency | async-await-basics, tasks |
 | `@MainActor`, `actor `, `nonisolated` | Swift Concurrency | actors |
 | `Sendable`, `@Sendable`, `sending` | Swift Concurrency | sendable |
 | `AsyncStream`, `AsyncSequence`, `TaskGroup` | Swift Concurrency | tasks, performance |
