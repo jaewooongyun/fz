@@ -33,9 +33,10 @@ usage:
                                            (gpt-call.sh [KIND] --help ends here)
   gpt_kinds.py lint [--root DIR]           registry invariants + role-file model/effort pins (DIR = another plugin tree)
   gpt_kinds.py lint --consumers [--allowed-tools] [--root DIR] [--only FILE...]
-                                           --allowed-tools: a skill that may call GPT has Bash(*/scripts/gpt-call.sh*)
+                                           --allowed-tools: every skill's Bash rules open only scripts inside the plugin folder
+                                           (no bare Bash) and a skill that may call GPT has the gate's rule (F-1412)
                                            markdown ```bash blocks must not hand-assemble wrapper / launcher calls
-                                           a counted-kind call line (gpt_rounds.py KIND_SLOTS) carries FZ_GPT_ARTIFACT=
+                                           a counted-kind call line (gpt_rounds.py KIND_SLOTS) carries --artifact
                                            a literal `gpt-call.sh <kind>` word in a command shape (fence · backtick span · line-head
                                            command) (skills · modules · guides · agents · workflows · README · CLAUDE.md) is a
                                            registry kind — variables and placeholders are not kind words; a full run (no --only)
@@ -75,6 +76,7 @@ FORBIDDEN_FLAGS = {"-p", "--profile", "--ignore-user-config", "--config-permissi
 VALUE_INPUTS = {"cd", "out", "prompt-file", "base", "commit", "title", "expected-branch", "session-file", "audit",
                 "prompt-out", "model", "effort"}
 FLAG_INPUTS = {"uncommitted"}
+COMMON_ENV = {"artifact": "FZ_GPT_ARTIFACT", "work-dir": "FZ_WORK_DIR", "recall": "FZ_GPT_RECALL"}   # the gate's own inputs — an empty value is a value
 SCOPES = ("base", "uncommitted", "commit")
 FIXED_OK = {"--uncommitted", "--ephemeral"}
 # Per-kind fixed flags beyond FIXED_OK (F-614) — the registry, not the caller, holds an isolation flag for the one kind that needs it.
@@ -187,6 +189,34 @@ def _gone_input(key, removed):
         raise Usage(f"--{key} was removed — drop it ({gone.get('why') or 'scripts/gpt-kinds.json removed_inputs'})")
 
 
+def walk(tokens, valued):
+    """The caller's tokens argument by argument -> [[flag] | [flag, value]]. `valued` names the inputs that own the next token, so a value
+    that looks like a flag stays a value."""
+    out, i = [], 0
+    while i < len(tokens):
+        n = 2 if tokens[i].startswith("--") and tokens[i][2:] in valued else 1
+        out, i = [*out, tokens[i:i + n]], i + n
+    return out
+
+
+def take_common(tokens, valued):
+    """Inputs every kind takes, as the env the gate hands on -> (remaining tokens, {env name: value})."""
+    rest, env = [], {}
+    for part in walk(tokens, valued | set(COMMON_ENV)):
+        key = part[0][2:] if part[0].startswith("--") else ""
+        if key not in COMMON_ENV:
+            rest += part
+            continue
+        if COMMON_ENV[key] in env:
+            raise Usage(f"--{key} given twice")
+        if len(part) < 2:
+            raise Usage(f"--{key} needs a value")
+        if "\n" in part[1]:
+            raise Usage(f"--{key} value has a newline")
+        env[COMMON_ENV[key]] = part[1]
+    return rest, env
+
+
 def parse_inputs(tokens, removed=None):
     """Caller tokens after KIND of a wrapper kind -> {input: value}. Refuses forbidden, unknown and repeated flags."""
     got, i = {}, 0
@@ -249,7 +279,10 @@ def resolve(kind, tokens, env=None, cwd=None, root=ROOT, reg=None, plan_dir=""):
     if launcher not in LAUNCHERS or k.get("mode") not in LAUNCHERS[launcher][1]:
         raise Broken(f"kind {kind}: bad launcher/mode {launcher}/{k.get('mode')}")
     adapter = LAUNCHERS[launcher][0]
-    plan = {"adapter": adapter, "argv": [], "lock": "", "session_in": "", "codex_home": "", "cleanup_iso": "", "compose": None, "evidence": None}
+    ins = k.get("inputs") or {}
+    valued = VALUE_INPUTS if launcher == "wrapper" else {n for g in ("required", "optional", "experimental_only") for n in ins.get(g) or []} - set(ins.get("flags") or [])
+    tokens, common = take_common(tokens, valued)
+    plan = {"adapter": adapter, "argv": [], "lock": "", "session_in": "", "codex_home": "", "cleanup_iso": "", "compose": None, "evidence": None, "env": common}
 
     if launcher == "independent":
         toks = _independent_tokens(kind, k, tokens, reg.get("removed_inputs"))
@@ -613,7 +646,7 @@ def write_plan(d, plan, error=""):
             "EVIDENCE_STEM": ev.get("stem", ""),
             "ERROR": error.replace("\n", " ")}
     with open(os.path.join(d, "meta"), "w", encoding="utf-8") as f:
-        f.write("".join(f"{k}={v}\n" for k, v in meta.items()))
+        f.write("".join(f"{k}={v}\n" for k, v in [*meta.items(), *(("ENV", f"{k}={v}") for k, v in plan.get("env", {}).items())]))
     with open(os.path.join(d, "argv"), "wb") as f:
         f.write(b"".join(a.encode("utf-8") + b"\0" for a in plan.get("argv", [])))
     if plan.get("compose"):
@@ -938,12 +971,35 @@ def lint_allow(reg, root=ROOT):
     return v
 
 
-GATE_PERM = "Bash(*/scripts/gpt-call.sh*)"
+PLUGIN_VAR = "${CLAUDE_PLUGIN_ROOT}/"   # 하네스가 allowed-tools 안에서 설치 경로로 바꾼다
+GATE_PERM = f"Bash({PLUGIN_VAR}scripts/gpt-call.sh*)"
+BASH_RULE_RE = re.compile(r"\bBash\b(?:\(([^()]*)\))?")
+PLAIN_COMMANDS = {"cd", "cmp", "cp", "gh", "git", "grep", "xcodebuild"}   # 경로 없이 사전 승인하는 명령은 이것뿐이다 — 그 밖의 이름은 뒤에 온 것을 돌린다고 본다
+SHARED_CALL_RE = re.compile(r'\$\{(?:FZ|CLAUDE)_PLUGIN_ROOT[^}]*\}["\']?/scripts/')
+
+
+def rule_script(rule):
+    """The script path a Bash rule opens (quotes dropped) — `*` = anything, None = a plain command such as `git diff *`."""
+    words = re.sub(r"[\"']", "", rule or "").split() or ["*"]
+    if words[0] in PLAIN_COMMANDS:
+        return None
+    return words[0] if re.search(r"[*/]", words[0]) else (words[1:2] or ["*"])[0]
+
+
+def rule_problem(path, root):
+    """Why this script path may not be pre-approved, or None. Judged on the real path (`..` and links resolved), not on its spelling."""
+    full = os.path.join(root, path[len(PLUGIN_VAR):]) if path.startswith(PLUGIN_VAR) else ""
+    fixed = full.split("*")[0]
+    if not full or not all(os.path.realpath(p).startswith(os.path.realpath(root) + os.sep) for p in (full, fixed)):
+        return f"opens scripts outside the plugin folder — write {PLUGIN_VAR}… (or add the command to PLAIN_COMMANDS)"
+    return None if os.path.exists(fixed) else "names nothing in the plugin folder"
 
 
 def lint_allowed_tools(root=ROOT):
-    """A skill that may call GPT — its allowed-tools grant the wrapper or the launcher, or its body calls the gate — must grant
-    the gate too. -> (violations, GPT-calling skills checked)."""
+    """Every skill's Bash pre-approvals stay inside the plugin folder (F-1412): each rule that runs a script names one there, a skill
+    with its own scripts/ grants that folder, and a skill that pre-approves commands and calls the shared scripts/ grants that one too.
+    A skill that may call GPT — its allowed-tools grant the wrapper or the launcher, or its body calls the gate — must grant the gate.
+    -> (violations, GPT-calling skills checked)."""
     v, n = [], 0
     # 스킬 머리 = 공용 판독기(이어진 줄 접기 포함) — 여기서만 싣는다: GPT 호출 경로는 이 모듈 없이도 돈다
     spec = importlib.util.spec_from_file_location("fz_readers", os.path.join(HERE, "fz_readers.py"))
@@ -954,22 +1010,31 @@ def lint_allowed_tools(root=ROOT):
         head, split = readers.folded_frontmatter(text), readers.split_frontmatter(text)
         tools = (head[0].get("allowed-tools") or "") if head else ""   # 스킬 다수가 `>-` 로 여러 줄에 적는다
         body = split[1] if split else text
+        rel, name = os.path.relpath(f, root), os.path.basename(os.path.dirname(f))
+        rules = [m.group(1) for m in BASH_RULE_RE.finditer(tools)]
+        paths = [p for p in map(rule_script, rules) if p]
+        v += [f"{rel}: allowed-tools `{p}` {why}" for p in paths for why in [rule_problem(p, root)] if why]
+        own = f"{PLUGIN_VAR}skills/{name}/scripts/"
+        if os.path.isdir(os.path.join(os.path.dirname(f), "scripts")) and not any(p.startswith(own) for p in paths):
+            v.append(f"{rel}: has its own scripts/ but allowed-tools lack a rule for {own}")
+        if rules and SHARED_CALL_RE.search(body) and not any(p.startswith(PLUGIN_VAR + "scripts/") for p in paths):   # 셸 규칙이 하나도 없는 스킬은 늘 묻기로 한 것이다
+            v.append(f"{rel}: calls the shared scripts/ but allowed-tools lack a rule for {PLUGIN_VAR}scripts/")
         if "gpt-exec.sh" in tools or "gpt_independent.sh" in tools or "scripts/gpt-call.sh" in body:
             n += 1
             if GATE_PERM not in tools:
-                v.append(f"{os.path.relpath(f, root)}: may call GPT but allowed-tools lack {GATE_PERM}")
+                v.append(f"{rel}: may call GPT but allowed-tools lack {GATE_PERM}")
     if n == 0:
         v.append("allowed-tools: no GPT-calling skill found — the check measured nothing")
     return v, n
 
 
 # ── round-cap wiring (C-S05): a counted-kind call line names its artifact family ──────────────────────────────────────
-# Canonical: modules/cross-validation.md § 재검증 라운드 상한. The gate counts a call only when the caller sets FZ_GPT_ARTIFACT —
-# a call line without it is outside the cap and the gate says nothing, so this lint does. Counted kinds = the KIND_SLOTS keys of the
+# Canonical: modules/cross-validation.md § 재검증 라운드 상한. The gate counts a call only when the caller names the family (--artifact, or
+# env FZ_GPT_ARTIFACT) — a call line without it is outside the cap and the gate says nothing, so this lint does. Pages use the argument:
+# a command with an env prefix cannot be pre-approved safely (F-1412). Counted kinds = the KIND_SLOTS keys of the
 # linted tree's scripts/gpt_rounds.py, read as a literal (counted_kinds — never imported). A call line is `gpt-call.sh <counted kind>`
 # followed by an input (`--…`) on the same line, prose or ```bash alike (skill steps name their calls in prose); a mention without
 # inputs is not. Every page under CONSUMER_DIRS is in scope — a new page is checked by default.
-ROUND_ENV = "FZ_GPT_ARTIFACT="
 # Line-level exemptions (page, line regex, why) — generic call-form examples, not pipeline call sites. A row covers only the lines
 # its regex matches, and a row that matches no counted call line in its scanned page is stale and fails the lint (audited like
 # consumer_allow / lint_allow), so an example cannot shield a real call line on the same page.
@@ -1031,7 +1096,8 @@ def lint_rounds(root=ROOT, only=None, kinds=None, exempt=ROUND_EXEMPT):
             continue
         for i, line in enumerate(open(path, encoding="utf-8", errors="replace").read().split("\n"), 1):
             for m in rx.finditer(line):
-                if ROUND_ENV in line[:m.start()]:
+                text = line.rstrip().rstrip("\\")[m.end(1):next((e for s, e in code_spans(line) if s <= m.start() < e), len(line))]
+                if "artifact" in (command_options(text) or ()):
                     n += 1
                     continue
                 rows = [j for j, (page, line_re, _) in enumerate(exempt) if page == rel and re.search(line_re, line)]
@@ -1039,7 +1105,7 @@ def lint_rounds(root=ROOT, only=None, kinds=None, exempt=ROUND_EXEMPT):
                     used.update(rows)
                     continue
                 n += 1
-                v.append(f"{rel}:{i}: `gpt-call.sh {m.group(1)}` call line without {ROUND_ENV}<family> — outside the round cap "
+                v.append(f"{rel}:{i}: `gpt-call.sh {m.group(1)}` call line without --artifact <family> — outside the round cap "
                          f"(modules/cross-validation.md § 재검증 라운드 상한): {line.strip()[:100]}")
     for j, (page, _, why) in enumerate(exempt):
         if page in files and j not in used:
@@ -1261,8 +1327,8 @@ def self_test():
         good = res[0] == want[0] and (len(want) < 2 or want[1](res[1]))
         if not good:
             fails.append(f"{name}: got {res[0]} {str(res[1])[:160]}")
-        elif os.environ.get("FZ_SELFTEST_LIST") and name.startswith(("r3-", "i007-")):
-            print(f"PASS {name}")   # gate cell line — round 3 cells only (the rest keep the summary line)
+        elif os.environ.get("FZ_SELFTEST_LIST") and name.startswith(("r3-", "i007-", "f1412-")):
+            print(f"PASS {name}")   # gate cell line — these cells only (the rest keep the summary line)
 
     t = tempfile.mkdtemp(prefix="fz-gptkinds-st.")
     try:
@@ -1582,7 +1648,7 @@ def self_test():
                ("ok", lambda v: any("E1-E8" in x for x in v)))
         expect("allow row for a missing file is a violation", lambda: lint_allow(dict(reg, consumer_allow=[{"file": "modules/nope.md", "line_re": "x", "exception": "E6", "reason": "r"}]), cr),
                ("ok", lambda v: any("file missing" in x for x in v)))
-        # round-cap wiring: a counted-kind call line carries FZ_GPT_ARTIFACT= on that line (bash or prose) · a mention without inputs
+        # round-cap wiring: a counted-kind call line carries --artifact after the kind (bash or prose — an env prefix is the old form) · a mention without inputs
         #   and an uncounted kind are not call lines · an exempt row covers only its own lines and goes stale when unused ·
         #   KIND_SLOTS is read from the tree's gpt_rounds.py as a literal (missing or non-literal -> broken)
         try:
@@ -1594,13 +1660,18 @@ def self_test():
                              'launch `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement R --arm gpt` in the background\n')
         expect("rounds: call lines without the family caught (bash + prose)", lambda: lint_rounds(cr, ["modules/r.md"], rk, ()),
                ("ok", lambda r: len(r[0]) == 2 and r[1] == 2))
-        open(rmd, "w").write('```bash\nFZ_GPT_ARTIFACT=plan FZ_WORK_DIR="$W" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$G" --out "$O" --prompt-file "$P"\n'
+        open(rmd, "w").write('```bash\n"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --artifact plan --work-dir "$W" --cd "$G" --out "$O" \\\n  --prompt-file "$P"\n'
                              '"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" review --cd "$G" --out "$O" --base main\n```\n'
                              'the exec form (`gpt-call.sh verify`) is only named here\n')
         expect("rounds: family given · uncounted kind · bare mention -> clean", lambda: lint_rounds(cr, ["modules/r.md"], rk, ()),
                ("ok", lambda r: r[0] == [] and r[1] == 1))
         open(rmd, "w").write('FZ_GPT_ARTIFACT=plan is exported above\n"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" validate --cd "$G" --out "$O" --prompt-file "$P"\n')
         expect("rounds: the family sits on the call line itself", lambda: lint_rounds(cr, ["modules/r.md"], rk, ()), ("ok", lambda r: len(r[0]) == 1))
+        open(rmd, "w").write('FZ_GPT_ARTIFACT=plan "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$G" --out "$O" --prompt-file "$P"\n'
+                             'run `gpt-call.sh verify --cd x` then `gpt-call.sh verify --artifact plan --cd x`\n'
+                             '"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$G" --title "--artifact plan"\n')
+        expect("rounds: an env prefix · another span's family · a quoted mention are not this call's family", lambda: lint_rounds(cr, ["modules/r.md"], rk, ()),
+               ("ok", lambda r: [x.split(":")[1] for x in r[0]] == ["1", "2", "3"] and r[1] == 4))
         open(rmd, "w").write('"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$G" --out "$F" --prompt-file "$P"\n'
                              '"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" validate --cd "$G" --out "$F" --prompt-file "$Q"\n')
         own = (("modules/r.md", r'--prompt-file "\$P"$', "example"),)
@@ -1715,7 +1786,7 @@ def self_test():
         os.makedirs(os.path.join(zr, "scripts")); os.makedirs(os.path.join(zr, "skills", "s"))
         json.dump(dict(reg, consumer_allow=[]), open(os.path.join(zr, "scripts", "gpt-kinds.json"), "w"), ensure_ascii=False)
         open(os.path.join(zr, "scripts", "gpt_rounds.py"), "w").write('KIND_SLOTS = {"verify": ("verify", "main")}\n')
-        open(os.path.join(zr, "skills", "s", "SKILL.md"), "w").write("```bash\necho x\n```\nrun FZ_GPT_ARTIFACT=plan gpt-call.sh verify --cd x\n")
+        open(os.path.join(zr, "skills", "s", "SKILL.md"), "w").write("```bash\necho x\n```\nrun gpt-call.sh verify --artifact plan --cd x\n")
         expect("kind-refs: a full run that reads no kind word fails (exit 11)", lambda: run_main(["lint", "--consumers", "--root", zr]),
                ("ok", lambda r: r[0] == 11 and "LINT kind-name lint: no literal kind word" in r[1] and "measured nothing" in r[1] and "kind-refs=0" in r[1]
                 and "round-calls=1" in r[1] and "FAIL (1)" in r[1]))
@@ -1764,13 +1835,45 @@ def self_test():
         # allowed-tools: a wrapper-granting skill without the gate permission is caught; with it, clean; no GPT skill = measured nothing
         atr = os.path.join(t, "atroot")      # own root — the table cells above left a skills/fz-gpt there
         sk = os.path.join(atr, "skills", "fz-a")
-        os.makedirs(sk)
-        open(os.path.join(sk, "SKILL.md"), "w").write("---\nname: a\nallowed-tools: >-\n  Read, Bash(*/scripts/gpt-exec.sh*)\nmetadata:\n  x: 1\n---\nbody\n")
+        os.makedirs(sk); os.makedirs(os.path.join(atr, "scripts"))
+        for x in ("gpt-call.sh", "gpt-exec.sh", "x.py"):
+            open(os.path.join(atr, "scripts", x), "w").close()
+        open(os.path.join(sk, "SKILL.md"), "w").write("---\nname: a\nallowed-tools: >-\n  Read, Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-exec.sh*)\nmetadata:\n  x: 1\n---\nbody\n")
         expect("allowed-tools: wrapper without gate caught", lambda: lint_allowed_tools(atr), ("ok", lambda r: len(r[0]) == 1 and r[1] >= 1))
-        open(os.path.join(sk, "SKILL.md"), "w").write("---\nname: a\nallowed-tools: >-\n  Read, Bash(*/scripts/gpt-call.sh*), Bash(*/scripts/gpt-exec.sh*)\n---\nbody\n")
+        open(os.path.join(sk, "SKILL.md"), "w").write("---\nname: a\nallowed-tools: >-\n  Read, Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-exec.sh*)\n---\nbody\n")
         expect("allowed-tools: gate granted -> clean", lambda: lint_allowed_tools(atr), ("ok", lambda r: r[0] == [] and r[1] >= 1))
-        open(os.path.join(sk, "SKILL.md"), "w").write("---\nname: a\nallowed-tools: >-\n  Read, Bash\n---\n\"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh\" verify\n")
-        expect("allowed-tools: body calls the gate, bare Bash only -> caught", lambda: lint_allowed_tools(atr), ("ok", lambda r: len(r[0]) == 1))
+        open(os.path.join(sk, "SKILL.md"), "w").write("---\nname: a\nallowed-tools: >-\n  Read, Bash(${CLAUDE_PLUGIN_ROOT}/scripts/x.py*)\n---\n\"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh\" verify\n")
+        expect("allowed-tools: body calls the gate without its rule -> caught", lambda: lint_allowed_tools(atr), ("ok", lambda r: len(r[0]) == 1 and "may call GPT" in r[0][0]))
+        # F-1412 — what each rule opens, judged on the real path. atr holds scripts/ and skills/fz-a; `far` is a folder outside it
+        far, P = os.path.join(t, "atroot-far"), "${CLAUDE_PLUGIN_ROOT}/"
+        os.makedirs(os.path.join(far, "scripts")); open(os.path.join(far, "scripts", "x.py"), "w").close()
+        os.symlink(os.path.join(far, "scripts"), os.path.join(atr, "scripts", "away"))
+        os.symlink(os.path.join(far, "scripts", "x.py"), os.path.join(atr, "scripts", "away.py"))
+
+        def grant(rules, body="body"):
+            open(os.path.join(sk, "SKILL.md"), "w").write(f"---\nname: a\nallowed-tools: >-\n  Read, {rules},\n  Grep\n---\n{body}\n")
+            return [x.split("SKILL.md: ", 1)[1] for x in lint_allowed_tools(atr)[0] if "SKILL.md" in x]
+
+        def each(rules, word):
+            return [r for r in rules if [word in x for x in grant(r)] != [True]]   # 규칙마다 그 까닭 하나만 나와야 한다
+        none, out = ("ok", lambda r: r == []), "outside the plugin folder"
+        expect("f1412-any-folder-blocked", lambda: each(["Bash(python3 */scripts/*)", "Bash(*/scripts/gpt-call.sh*)", "Bash(python3 scripts/x.py)", "Bash(./x.sh)",
+                                                         "Bash(git*)", "Bash(python3.11 *)", "Bash(env *)", "Bash(npx tool *)", "Bash(python3)"], out), none)
+        expect("f1412-bare-bash-blocked", lambda: each(["Bash", "Bash(*)", "Bash()", "Bash, Bash(git diff *)"], out), none)
+        expect("f1412-plugin-root-passes", lambda: [r for r in (f"Bash(python3 {P}scripts/*)", f'Bash(python3 "{P}scripts/*)', f"Bash({P}scripts/gpt-call.sh*)",
+                                                                f'Bash(bash "{P}scripts/gpt-call.sh"*)', f'Bash(bash "{P}skills/fz-a"/SKILL.md *)', "Bash(git diff *)",
+                                                                "Bash(git branch -r)", "Bash(grep *)") if grant(r)], none)
+        expect("f1412-dead-path-blocked", lambda: each([f"Bash(python3 {P}scripts/gone.py*)", f"Bash({P}gone/*)"], "names nothing"), none)
+        expect("f1412-outside-root-blocked", lambda: each([f"Bash(python3 {far}/scripts/x.py*)", f"Bash(python3 {atr}/scripts/x.py*)", f"Bash(python3 {P}../atroot-far/scripts/*)",
+                                                           f"Bash(python3 {P}scripts/*/../../../atroot-far/scripts/x.py)", f"Bash(python3 {P}scripts/away/*)", f"Bash(python3 {P}scripts/away.py*)",
+                                                           f"Bash(python3 {P}*)", f"Bash(python3 {P[:-1]}-far/scripts/*)"], out), none)
+        call = '"${FZ_PLUGIN_ROOT}/scripts/x.py"'
+        expect("f1412-shared-scripts-need-rule", lambda: (grant(f"Bash(python3 {P}skills/fz-a/*)", call), grant(f"Bash(python3 {P}scripts/*)", call), grant("Edit", call),
+                                                          grant("Bash(git diff *)", '"${FZ_PLUGIN_ROOT}/skills/fz-a/scripts/x.py"')),
+               ("ok", lambda r: [len(x) for x in r] == [1, 0, 0, 0] and "calls the shared scripts/" in r[0][0]))
+        os.makedirs(os.path.join(sk, "scripts"))
+        expect("f1412-own-scripts-need-rule", lambda: (grant(f"Bash(python3 {P}scripts/*)"), grant(f"Bash(python3 {P}skills/fz-a/scripts/*)"), grant("Edit")),
+               ("ok", lambda r: [len(x) for x in r] == [1, 0, 1] and "has its own scripts/" in r[0][0]))
         shutil.rmtree(os.path.join(atr, "skills", "fz-a"))
         expect("allowed-tools: no GPT skill -> measured nothing", lambda: lint_allowed_tools(atr), ("ok", lambda r: r[1] == 0 and len(r[0]) == 1))
     finally:
@@ -1905,13 +2008,13 @@ def _partial(kind, tokens):
     try:
         k = load()["kinds"].get(kind) or {}
         if k.get("launcher") == "wrapper":
+            given = {part[0]: part[1] for part in reversed(walk(tokens, VALUE_INPUTS | set(COMMON_ENV))) if len(part) == 2}
             for flag, key in (("--out", "lock"), ("--session-file", "session_in")):
-                if flag in tokens and tokens.index(flag) + 1 < len(tokens):
-                    p[key] = tokens[tokens.index(flag) + 1]
+                p[key] = given.get(flag, "")
             ins = k.get("inputs") or {}
             # only a kind that takes --audit owns that session — a refused call must not clean an iso it would never have used
-            if "audit" in ins.get("required", []) + ins.get("optional", []) and "--audit" in tokens and tokens.index("--audit") + 1 < len(tokens):
-                audit = _read_audit(tokens[tokens.index("--audit") + 1])
+            if "audit" in ins.get("required", []) + ins.get("optional", []) and "--audit" in given:
+                audit = _read_audit(given["--audit"])
                 p["cleanup_iso"] = audit.get("iso") or ""
                 p["session_in"] = p["session_in"] or audit.get("sessionFile") or ""
     except Exception:   # noqa: BLE001 — cleanup hints only

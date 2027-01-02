@@ -6,7 +6,7 @@ description: >-
 user-invocable: true
 argument-hint: "[probe|audit|plan|verify|execute|validate] [target]"
 allowed-tools: >-
-  Read, Edit, Write, Bash, Bash(*/scripts/gpt-call.sh*), Bash(grep *), Bash(cp *), Bash(cmp *), Grep, Glob,
+  Read, Edit, Write, Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/fz-modernize/scripts/ac8-link-check.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(grep *), Bash(cp *), Bash(cmp *), Grep, Glob,
   WebSearch, WebFetch,
   mcp__sequential-thinking__sequentialthinking,
   Task, Workflow,
@@ -39,14 +39,14 @@ metadata:
 ## 사용 시점
 
 ```bash
-/fz-modernize "fz 가이드 8개를 새 모델 출시 후 최신화"          # → Phase 1~6
-/fz-modernize "그냥 가볍게 최신화"                             # → 줄인 절차: Phase 1+2 + GPT micro-eval (재검증 라운드에 세지 않는다)
-/fz-modernize probe "guides/harness-engineering.md"           # → Phase 1만
-/fz-modernize audit "guides/prompt-optimization.md"           # → Phase 2만
-/fz-modernize plan "audit 결과 기반 update-plan v1 작성"       # → Phase 3만
-/fz-modernize verify "Plan v1 검증 (GPT)"                  # → Phase 4만
-/fz-modernize execute "Plan v3.1 inline 정정 적용"            # → Phase 5만
-/fz-modernize validate "AC8 link 자동 검증"                   # → Phase 6만
+/fz-modernize "fz 가이드 8개를 새 모델 출시 후 최신화" # → Phase 1~6
+/fz-modernize "그냥 가볍게 최신화" # → 줄인 절차: Phase 1+2 + GPT micro-eval (재검증 라운드에 세지 않는다)
+/fz-modernize probe "guides/harness-engineering.md" # → Phase 1만
+/fz-modernize audit "guides/prompt-optimization.md" # → Phase 2만
+/fz-modernize plan "audit 결과 기반 update-plan v1 작성" # → Phase 3만
+/fz-modernize verify "Plan v1 검증 (GPT)" # → Phase 4만
+/fz-modernize execute "Plan v3.1 inline 정정 적용" # → Phase 5만
+/fz-modernize validate "AC8 link 자동 검증" # → Phase 6만
 ```
 
 ## Prerequisites
@@ -89,8 +89,6 @@ metadata:
 
 > **컨벤션 (원칙 인용 + frozen 모델)**: ⓐ 일반 원칙(모델 무관)의 인용은 **모델-무관 출처**(공식 docs·peer-reviewed)로 앵커 — frozen/특정 모델 doc을 일반 원칙의 sole source로 쓰지 않는다. ⓑ frozen 모델(예: 제재 모델) 인용 감지 시 **Bucket 분류 선행**: A(일반원칙·frozen이 sole anchor → 재앵커) / B(그 모델 specific 또는 비-frozen 앵커 보유 → 보존) / C(registry) / D(live-framing → frozen 캐비엇 추가). A만 재앵커, canonical ref = 해당 모델 가이드 frozen 섹션.
 
----
-
 ## Phase 0: Work Dir Pre-flight
 
 > 참조: `modules/context-artifacts.md` Work Dir Resolution
@@ -113,8 +111,6 @@ metadata:
 - [ ] WORK_DIR 결정?
 - [ ] 5개 하위 폴더 생성?
 - [ ] index.md 초기화 (Active Phase + Key Decisions + Constraints + Pending)?
-
----
 
 ## Phase 1: Probe (외부 자료 리서치)
 
@@ -149,8 +145,6 @@ metadata:
 
 > **저비용 보강 옵션**: 사용자가 추가 카테고리 요청 시 (예: "프롬프트 잘 짜는 법") → 추가 검색 4-5건 + `probe-supplement.md` 별도 파일.
 
----
-
 ## Phase 2: Audit (현재 가이드 line-level stale 분석)
 
 **핵심 원칙**: probe-report.md 자료 ↔ 현재 가이드 line 매핑.
@@ -161,6 +155,7 @@ metadata:
    ```bash
    python3 scripts/lint_doc_freshness.py --days 90
    ```
+   - ⛔ 고치는 트리의 lint(이것과 Phase 6 의 `lint_contracts.py`)는 사전 승인하지 않는다 — 한 번 묻는다. 거부되면 `UNRUN` 으로 적고 통과로 적지 않는다
    - 산출: `missing-audit-date`(외부 출처 인용하나 감사일자 없음) · `stale-audit`(경과 초과) · `stale-model-ref`(구세대 모델명만 있고 현행 미언급) · `cc-version-ahead`(설치 Claude Code 가 `guides/llm-references.md` 의 `대조 기준 Claude Code` 줄보다 높다) · `cc-version-unjudged`(기준 줄 · CLI 를 읽지 못해 미판정 — 통과 아님)
    - **`--online` 사용 시점**: `cc-version-ahead` 가 떴을 때(또는 Phase 1 probe 에서 changelog 를 볼 때) `python3 scripts/lint_doc_freshness.py --online` 으로 기준 뒤 changelog 를 대조한다 — 새 기본 모델 공지가 있으면 `cc-new-default-model`(exit 1), 받지 못하면 판정 불가(exit 2 — 통과 아님). 네트워크를 쓰므로 opt-in 이고 health-check 는 부르지 않는다. 대조를 마친 뒤에만 기준 줄을 대조한 마지막 changelog 버전으로 고친다
    - **현행 모델명은 `guides/llm-references.md`의 `모델 정책: <X> only`에서 자동 파싱**(SSOT) — 새 모델 출시 시 그 한 줄만 갱신하면 lint가 따라온다
@@ -188,8 +183,6 @@ metadata:
 - [ ] 각 line별 처리 결정 (verified/partially-verified/community/유지)?
 - [ ] 가이드별 LOC 예상?
 
----
-
 ## Phase 3: Plan (변경 사항 + Anti-Pattern Constraints)
 
 **핵심 원칙**: probe + audit 결과를 반영한 변경 plan을 작성. Plan은 v1→v2→v3로 진화 가능 (GPT verify 후 inline 정정).
@@ -203,7 +196,7 @@ metadata:
    - 검증 게이트 정의 (Phase 3~6 의 점검 — 템플릿 §5)
    - 변경 줄 예상 표(템플릿 §4 — `파일` · `합` 칸)
    - **약속 행**: 승인본 보고서의 약속(표 밖 산문 문장 · 목록 항목)을 하나씩 번호 행으로 `plan/edit-table.json`(`{번호: {text, step}}` · 약속이 아닌 글은 `skip` 에 사유)에 옮긴다 — 발견 목록에서만 행을 뽑으면 산문 약속이 처분 대조 밖에 남는다(F-1307)
-1.5. **초안과 동시에 GPT 독립 플랜** (직전 decide 가 `run`·`config` 면): 요청 원문 · Tier 합의 · `probe/probe-report.md` · AC1-AC9 표를 이은 `{WORK_DIR}/plan/gpt-independent-input.md`(Lead 초안 `plan/update-plan.md` 와 줄 단위 처리 결론 `audit/audit-report.md` 는 넣지 않는다 — InputHygiene)로 `FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {WORK_DIR}/plan/gpt-independent-input.md --repo {대상 레포} --deny {WORK_DIR} --arm gpt --run-id {run} --out-dir {WORK_DIR}/verify/gpt-independent` 를 background 로 띄운다. 끝나면 v1 Step 을 `{WORK_DIR}/plan/draft-steps.json`(`{steps:[{id, files}]}`)으로 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {WORK_DIR}/plan/draft-steps.json --gpt {WORK_DIR}/verify/gpt-independent/gpt-{run}.json` 차이표의 결정 항목을 Lead 가 v1 에 반영한다. 실패(10~17 · 오염 · planner 거부)나 정문 exit 19(`GPT-ROUNDS:` — 독립 계열은 작업 폴더당 1회)면 다시 띄우지 않고 차이표 없이 Phase 4 `modernize-verify` 로 간다(19 가 `same-input` 이면 stderr 가 가리킨 직전 독립 플랜으로 차이표를 만든다)
+1.5. **초안과 동시에 GPT 독립 플랜** (직전 decide 가 `run`·`config` 면): 요청 원문 · Tier 합의 · `probe/probe-report.md` · AC1-AC9 표를 이은 `{WORK_DIR}/plan/gpt-independent-input.md`(Lead 초안 `plan/update-plan.md` 와 줄 단위 처리 결론 `audit/audit-report.md` 는 넣지 않는다 — InputHygiene)로 `"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --artifact guide-plan --work-dir {WORK_DIR} --requirement {WORK_DIR}/plan/gpt-independent-input.md --repo {대상 레포} --deny {WORK_DIR} --arm gpt --run-id {run} --out-dir {WORK_DIR}/verify/gpt-independent` 를 background 로 띄운다. 끝나면 v1 Step 을 `{WORK_DIR}/plan/draft-steps.json`(`{steps:[{id, files}]}`)으로 적고 `python3 "${FZ_PLUGIN_ROOT}/scripts/plan_divergence.py" --claude {WORK_DIR}/plan/draft-steps.json --gpt {WORK_DIR}/verify/gpt-independent/gpt-{run}.json` 차이표의 결정 항목을 Lead 가 v1 에 반영한다. 실패(10~17 · 오염 · planner 거부)나 정문 exit 19(`GPT-ROUNDS:` — 독립 계열은 작업 폴더당 1회)면 다시 띄우지 않고 차이표 없이 Phase 4 `modernize-verify` 로 간다(19 가 `same-input` 이면 stderr 가 가리킨 직전 독립 플랜으로 차이표를 만든다)
 2. **사용자 Phase 4 합의**:
    - 범위 (전체 vs 핵심 1-2개)
    - 깊이 (Reference + 미검증 태그 해소 vs 본문 재구성 vs 새 원칙 추가)
@@ -227,7 +220,7 @@ metadata:
 
 ### AC8 스크립트 (xargs 병렬, Bash background+redirect 교훈)
 
-정본은 `skills/fz-modernize/scripts/ac8-link-check.sh` 하나다 — 여기에 사본을 두지 않는다(F-224: 스크립트 · 인라인 사본 모두 `rg` 였고 rg 없는 셸에서 exit 127). exit 0 broken 0건 · 1 broken 있음 · 2 UNRUN(URL 0건, ⛔ 통과 아님) · 3 입력 오류. 실패한 단계는 기존 산출물(`/tmp/urls-to-check.txt` · `/tmp/link-check-results.txt`)을 덮지 않는다. `FZ_PLUGIN_ROOT` 는 `modules/cross-validation.md` § FZ_PLUGIN_ROOT 초기화로 **같은 Bash 호출 안에서** 먼저 잡는다 — 미설정이면 아래 줄이 'parameter not set' 으로 끝나는데(zsh exit 1 · bash 127) 그것은 broken 이 아니다.
+정본은 `skills/fz-modernize/scripts/ac8-link-check.sh` 하나다 — 여기에 사본을 두지 않는다(F-224). exit 0 broken 0건 · 1 broken 있음 · 2 UNRUN(URL 0건, ⛔ 통과 아님) · 3 입력 오류. 실패한 단계는 기존 산출물(`/tmp/urls-to-check.txt` · `/tmp/link-check-results.txt`)을 덮지 않는다. `FZ_PLUGIN_ROOT` 는 `modules/cross-validation.md` § FZ_PLUGIN_ROOT 초기화로 **같은 Bash 호출 안에서** 먼저 잡는다 — 미설정이면 아래 줄이 'parameter not set' 으로 끝나는데(zsh exit 1 · bash 127) 그것은 broken 이 아니다.
 
 ```bash
 bash "${FZ_PLUGIN_ROOT:?FZ_PLUGIN_ROOT 미설정 - 같은 Bash 호출에서 초기화를 먼저}"/skills/fz-modernize/scripts/ac8-link-check.sh guides /tmp
@@ -254,8 +247,6 @@ echo "AC9_OK (대상 $(printf '%s\n' "$targets" | /usr/bin/grep -c '\[verified:'
 - [ ] 보고서의 약속이 모두 번호 행인가? (`ac8-link-check.sh promises {보고서} {WORK_DIR}/plan/edit-table.json --section {절}` exit 0)
 - [ ] 사용자 Phase 4 합의 (범위/깊이/Work Dir)?
 - [ ] (Phase 4 뒤에 돌아와 확인) 판정이 통과인가, needs_revision 이면 정정했는가? (GPT 를 못 쓴 판의 판정은 Gate 4 첫 항목)
-
----
 
 ## Phase 4: Verify (GPT Cross-Model 검증)
 
@@ -288,7 +279,7 @@ cat > "$P_MOD" <<EOF
 아래 Plan 을 5 관점으로 검증하고 관점마다 판정과 근거를 제시하라 — Q1: 미검증 태그 해소 정당성 (A1 primary / G1 supporting 분류) · Q2: 학술 인용 정확성 (arxiv ID, 저자명, 날짜) · Q3: 출처 매핑 일관성 (Plan ↔ 가이드 line) · Q4: Anti-Pattern Constraints 누락 위험 · Q5: 실행 순서 안전성 (impact-scan 사전 확인). Plan 원문:
 $(cat "{PLAN_PATH}")
 EOF
-FZ_GPT_ARTIFACT=guide-plan FZ_WORK_DIR="{WORK_DIR}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" modernize-verify --cd "{WORK_DIR}" \
+"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" modernize-verify --artifact guide-plan --work-dir "{WORK_DIR}" --cd "{WORK_DIR}" \
   --out "{WORK_DIR}/verify/gpt-verify-v{N}-result.json" --prompt-file "$P_MOD"; RC=$?
 rm -f "$P_MOD"   # Plan 원문 사본을 TMPDIR 에 남기지 않는다
 exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
@@ -298,8 +289,6 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 - [ ] 검증 판정이 있는가? — GPT verify 1회 이상 · 실행 실패면 새 컨텍스트 Claude 검증자 판정(`[fresh-context: claude]`) · 미사용이면 `[GPT 미사용 — 사유]` 표기(통과로 적지 않고 승인 요청에 싣는다)
 - [ ] GPT 재검증 라운드 상한 안인가? (횟수 정본 `modules/cross-validation.md` § 재검증 라운드 상한)
 - [ ] approved 또는 사용자 에스컬레이션? (미사용이면 해당 없음 — 사용자 승인이 이 자리를 대신한다)
-
----
 
 ## Phase 5: Execute (line-level Edit)
 
@@ -336,8 +325,6 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 - [ ] 약속 행까지 모두 처분? (`promises … --disp {WORK_DIR}/execute/disp` exit 0)
 - [ ] 의도된 미검증 태그만 잔존?
 
----
-
 ## Phase 6: Validate (AC8 link + Impact Scan)
 
 **핵심 원칙**: 변경된 가이드의 모든 URL이 실제 도달 가능한지 자동 검증.
@@ -362,8 +349,6 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 - [ ] Impact Scan: line 번호 deep-link 0건?
 - [ ] verify-evidence-matrix.md 갱신?
 
----
-
 ## 메타 안전 장치 (본 세션 교훈 반영)
 
 | 장치 | 트리거 | 대응 | 출처 |
@@ -376,8 +361,6 @@ exit "$RC"       # 정문 exit 를 덮지 않는다(hygiene §8)
 | Cross-model 안전망 | self-review로 발견 못한 사실 오류 | GPT 단독 발견 우선 적용 | 17차/16차 |
 | Bash background redirect | while loop + redirect 시 0 bytes | xargs 병렬 패턴 | Bash background+redirect 교훈 |
 | Plan-before-Probe | 외부 실측 없이 Plan 작성 | Probe → Audit → Plan 순서 강제 | 31차 |
-
----
 
 ## Few-shot 예시
 
@@ -419,8 +402,6 @@ URL을 추론으로 작성 → resolve 실패(환각 인용).
 GOOD:
 Phase 6 AC8 link 검증 (WebFetch resolve, 200 OK) 후 인용.
 ```
-
----
 
 ## Boundaries
 

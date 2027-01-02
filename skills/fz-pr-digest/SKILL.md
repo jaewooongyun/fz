@@ -13,7 +13,7 @@ allowed-tools: >-
   mcp__plugin_fz_serena__activate_project,
   mcp__context7__resolve-library-id, mcp__plugin_context7_context7__resolve-library-id,
   mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs,
-  Bash(git diff *), Bash(git show *), Bash(gh pr view *), Bash(gh pr diff *), Bash(grep *), Bash(cp *), Bash(cmp *), Read, Grep, Glob, Bash(python3 */scripts/*), Workflow
+  Bash(git diff *), Bash(git show *), Bash(gh pr view *), Bash(gh pr diff *), Bash(grep *), Bash(cp *), Bash(cmp *), Read, Grep, Glob, Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Workflow
 metadata:
   provides: [pr-digest, code-understanding]
   needs: [none]

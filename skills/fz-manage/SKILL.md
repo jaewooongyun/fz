@@ -7,7 +7,7 @@ user-invocable: true
 disable-model-invocation: true
 argument-hint: "[list|info|deps|check|benchmark|findings] [대상]"
 allowed-tools: >-
-  Read, Grep, Glob, Bash, Edit, Write
+  Read, Grep, Glob, Edit, Write, Bash(grep *), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*)
 metadata:
   provides: []
   needs: [none]
@@ -158,6 +158,8 @@ bash scripts/health-check.sh --changed <경로>...   # 바뀐 경로로 검사�
 python3 {플러그인 루트}/scripts/fz_telemetry_report.py   # (선택) 기간 계측 리포트 — 판정 아님, 관측용
 python3 {플러그인 루트}/scripts/floor_audit.py   # (선택) 바닥 감사 — 목록에 실렸는데 대화록에서 안 쓴 플러그인 · MCP 서버 · 스킬(읽기 전용 · 끄기 후보는 UNUSED 줄만 · DEPENDED = 안 쓰였지만 다른 플러그인이 부른다 · exit 2 = UNRUN: 기간 안 대화록 0 · 설정 못 읽음)
 ```
+
+고치는 트리의 `scripts/…` 는 사전 승인하지 않는다 — 한 번 묻는다. 거부되면 `UNRUN` 으로 적고 통과로 적지 않는다.
 
 ⛔ **인라인 블록으로 조립하지 말 것** — 인라인 블록에서 `$0` 은 셸이라 루트가 `/` 나 호출자 CWD 로 해석되고, status 를 잡지 않은 순차 실행은 **마지막 명령의 exit 이 앞의 실패를 덮는다**. 최신성 검사는 경고만 있으면 findings 를 출력하고도 exit 0 이라(계약 오류는 1) 마지막에 두면 **lint 실패가 사라진다**.
 

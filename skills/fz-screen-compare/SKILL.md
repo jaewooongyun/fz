@@ -8,8 +8,8 @@ description: >-
 user-invocable: true
 argument-hint: "[확인|찾기|첨부|열기|안|모음] [시안 링크 또는 화면 이름]"
 allowed-tools: >-
-  Bash(python3 */scripts/compare.py*), Bash(python3 */scripts/sheet.py*), Bash(python3 */scripts/motion.py*), Bash(python3 */scripts/design_store.py*),
-  Bash(python3 */scripts/project_file.py*), Read, Grep, Glob
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/skills/fz-screen-compare/scripts/*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/design_store.py*),
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/project_file.py*), Read, Grep, Glob
 compatibility: >-
   Python 3.9+, Pillow, 한글 글꼴. 없으면 그림 대신 값 표와 설명을 준다
 metadata:

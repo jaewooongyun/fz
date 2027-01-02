@@ -8,7 +8,7 @@ description: >-
 user-invocable: true
 argument-hint: "[공유|묻기|답|파악|옮기기] [스레드 링크 또는 붙여 넣은 글]"
 allowed-tools: >-
-  Bash(python3 */scripts/keep_facts.py*), Bash(python3 */scripts/project_file.py*), Read, Grep, Glob
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/skills/fz-slack/scripts/keep_facts.py*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/project_file.py*), Read, Grep, Glob
 metadata:
   provides: [team-message]
   needs: [none]

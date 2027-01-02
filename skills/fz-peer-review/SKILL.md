@@ -15,7 +15,7 @@ allowed-tools: >-
   mcp__sequential-thinking__sequentialthinking,
   mcp__context7__resolve-library-id, mcp__plugin_context7_context7__resolve-library-id,
   mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs,
-  Bash(git diff *), Bash(git show *), Bash(git rev-parse *), Bash(gh auth status), Bash(gh pr view *), Bash(grep *), Bash(cp *), Bash(cmp *), Bash(*/scripts/gpt-call.sh*), Bash(*/scripts/gpt_independent.sh*), Bash(*/scripts/gpt-exec.sh*), Bash(*/scripts/gpt-choice.sh*), Bash(python3 */scripts/*), Read, Grep, Glob, Workflow, Write
+  Bash(git diff *), Bash(git show *), Bash(git rev-parse *), Bash(gh auth status), Bash(gh pr view *), Bash(grep *), Bash(cp *), Bash(cmp *), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt_independent.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-exec.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/skills/fz-peer-review/scripts/*), Read, Grep, Glob, Workflow, Write
 metadata:
   provides: [peer-review]
   needs: [none]
@@ -430,7 +430,7 @@ Confidence Matrix(생성 경로는 `modules/peer-review-gates.md` § MergeContra
 > ⛔ 게시 직전 렌더는 `--head-sha "$(gh pr view {N} --json headRefOid -q .headRefOid)"` 를 붙인다 — 리뷰 대상 sha 와 다르면 렌더러가 거부한다(F-068 · 리뷰 중 force-push). 인라인 코멘트 전건의 site 에 `expect` 가 있어야 한다(Gate 4.5 · F-069). 프로젝트 응답 언어가 한국어면 `--lang ko`(F-020 — 사용자 대면 산출물 언어)
 
 > ⛔ **확인 게이트** — 미리보기는 항상 출력한다. 셋 중 하나면 `AskUserQuestion` 으로 승인받은 뒤 게시한다: (a) `event ≠ COMMENT` (b) `non_anchorable` 대체 발생 — 대체 형식은 `modules/peer-review-inline-anchoring.md` 5절(코드블록 인용 + `file:line`)을 Read 해 따른다 (c) 겹치는 hunk 복수로 Lead가 구간 선택 (F-073).
-> ⛔ 게시 경로는 `gh api` 하나다 — `comments[]` 에 `start_line`·`start_side`·`side` 를 넣지 못하는 게시 도구로 바꾸면 범위 하이라이트·LEFT 앵커가 안 된다(근거: `modules/peer-review-inline-anchoring.md` § 6) 게시 실행). `allowed-tools` 는 gh 의 조회 꼴(`gh auth status` · `gh pr view`)만 사전 승인하고, 게시 POST 는 쓰기라 권한 프롬프트를 거친다. 고정 트리 · 원격 가져오기 · 종료 전 상태 조회는 인자를 검사하는 `scripts/git_prep.py` 를 거친다(사전 승인은 `Bash(python3 */scripts/*)`).
+> ⛔ 게시 경로는 `gh api` 하나다 — `comments[]` 에 `start_line`·`start_side`·`side` 를 넣지 못하는 게시 도구로 바꾸면 범위 하이라이트·LEFT 앵커가 안 된다(근거: `modules/peer-review-inline-anchoring.md` § 6) 게시 실행). `allowed-tools` 는 gh 의 조회 꼴(`gh auth status` · `gh pr view`)만 사전 승인하고, 게시 POST 는 쓰기라 권한 프롬프트를 거친다. 고정 트리 · 원격 가져오기 · 종료 전 상태 조회는 인자를 검사하는 `scripts/git_prep.py` 를 거친다.
 
 ---
 

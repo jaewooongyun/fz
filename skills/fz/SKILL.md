@@ -11,7 +11,7 @@ argument-hint: >-
   [자연어 요청] [--deep]
   예: "버그 찾아줘", "구현하고 리뷰", "PR 리뷰" --deep
 allowed-tools: >-
-  Bash(grep *), Bash(*/scripts/gpt-choice.sh*), Bash(python3 */scripts/*), Read, Grep, Glob
+  Bash(grep *), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Read, Grep, Glob
 metadata:
   provides: []
   needs: []

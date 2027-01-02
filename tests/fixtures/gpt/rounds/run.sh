@@ -355,6 +355,8 @@ case_code_change_new_input() {
   gate cc-b verify --cd "$R2" --out "$O/b.json" --prompt-file "$T/p-cc.md"
   echo v2 > "$R2/src.txt"   # 검토 대상 코드만 바뀌었다 — 프롬프트 · 산출물 버전은 그대로
   gate cc-c verify --cd "$R2" --out "$O/c.json" --prompt-file "$T/p-cc.md"
+  GENV=("FZ_SHIM_OUTPUT=$VERIFY_JSON")   # 계열과 작업 폴더를 인자로 줘도 같은 입력이다
+  gate cc-d verify --artifact plan --work-dir "$W" --cd "$R2" --out "$O/d.json" --prompt-file "$T/p-cc.md"
   want "첫 호출 exit" "$(rc cc-a)" 0
   want "같은 입력 exit" "$(rc cc-b)" 19
   grep -qF 'GPT-ROUNDS: same-input' "$T/g-cc-b.err" 2>/dev/null || add "같은 입력 stderr 에 'GPT-ROUNDS: same-input' 없음 — $(etail cc-b)"
@@ -362,9 +364,10 @@ case_code_change_new_input() {
   want "같은 입력 CLI 호출" "$(ncli cc-b)" 0
   [ -s "$O/a.json" ] || add "직전 판정 파일이 사라졌다(그 판정이 답이다)"
   want "코드 변경 뒤 exit" "$(rc cc-c)" 0
+  want "인자로 준 같은 입력" "$(rc cc-d) $(ncli cc-d)" "19 0"
   s="$(led slots "$W/gpt-rounds.json" plan/verify)"
   want "원장 plan/verify" "$s" "1:verify:completed,2:verify:completed"
-  want "거부 기록" "$(led refusals "$W/gpt-rounds.json" plan/verify)" "same-input:verify"
+  want "거부 기록" "$(led refusals "$W/gpt-rounds.json" plan/verify)" "same-input:verify,same-input:verify"
   verdict code-change-new-input "$WHY" "같은 프롬프트 · 같은 코드 → exit 19 same-input(직전 판정 파일 · CLI 0) · 코드만 바꾸면 새 라운드 — $s"
 }
 
@@ -452,9 +455,11 @@ case_modernize_path() {
   local F="$ROOT/skills/fz-modernize/SKILL.md" W="$T/w-mod" s="" res=""
   WHY=""
   mkdir -p "$W"
-  PYTHONDONTWRITEBYTECODE=1 python3 -B - "$F" "$T/mod-block.sh" > "$T/mod.out" 2> "$T/mod.err" <<'PY'
+  PYTHONDONTWRITEBYTECODE=1 python3 -B - "$F" "$T/mod-block.sh" "$ROOT/scripts" > "$T/mod.out" 2> "$T/mod.err" <<'PY'
 import re, sys
 src, dst = sys.argv[1], sys.argv[2]
+sys.path.insert(0, sys.argv[3])
+import shell_tokens
 try:
     text = open(src, encoding="utf-8").read()
 except OSError as e:
@@ -469,17 +474,19 @@ def calls(kind):
     return [ln for ln in lines if rx.search(ln)]
 
 
-def family(ln):
-    head = ln[:ln.find("gpt-call.sh")]
-    return "FZ_GPT_ARTIFACT=guide-plan" in head and "FZ_WORK_DIR=" in head
+def given(ln, kind):
+    """호출 줄에서 종류 뒤의 낱말 → {낱말: 그 다음 낱말}. 백틱 조각 끝 · 줄 끝 `\\` 까지, 자리표시 괄호는 뺀다"""
+    rest = ln[re.search(r'gpt-call\.sh["\']?\s+' + kind, ln).end():].split("`")[0].rstrip("\\")
+    w = shell_tokens.words(re.sub(r"[{}<>]", "", rest), fragment=True)
+    return {} if shell_tokens.is_unknown(w) else dict(zip(w, w[1:]))
 
 
 for kind in ("modernize-verify", "independent-plan"):
     got = calls(kind)
     if len(got) != 1:
         why.append("%s 호출 줄이 %d개다(1 이어야 한다)" % (kind, len(got)))
-    elif not family(got[0]):
-        why.append("%s 호출 줄에 FZ_GPT_ARTIFACT=guide-plan · FZ_WORK_DIR= 가 없다" % kind)
+    elif given(got[0], kind).get("--artifact") != "guide-plan" or "--work-dir" not in given(got[0], kind):
+        why.append("%s 호출 줄에 --artifact guide-plan · --work-dir 가 없다" % kind)
 h = text.find("### GPT 호출")
 b = text.find("```bash\n", h) if h >= 0 else -1
 e = text.find("\n```", b + 8) if b >= 0 else -1
@@ -572,6 +579,15 @@ case_default_independent() {
   PYTHONDONTWRITEBYTECODE=1 python3 -B - "$ROOT" > "$T/indep.out" 2> "$T/indep.err" <<'PY'
 import glob, os, re, sys
 root = sys.argv[1]
+sys.path.insert(0, os.path.join(root, "scripts"))
+import shell_tokens
+def given(ln, kind):
+    """호출 줄에서 종류 뒤의 낱말 → {낱말: 그 다음 낱말}. 백틱 조각 끝 · 줄 끝 `\\` 까지, 자리표시 괄호는 뺀다"""
+    rest = ln[re.search(r'gpt-call\.sh["\']?\s+' + kind, ln).end():].split("`")[0].rstrip("\\")
+    w = shell_tokens.words(re.sub(r"[{}<>]", "", rest), fragment=True)
+    return {} if shell_tokens.is_unknown(w) else dict(zip(w, w[1:]))
+
+
 d = os.path.join(root, "skills", "fz-plan")
 pages = [os.path.join(d, "SKILL.md")] + sorted(glob.glob(os.path.join(d, "references", "*.md")))
 why, text = [], {}
@@ -587,8 +603,8 @@ if len(launch) != 1:
     why.append("2.7 독립 플랜 기동 줄이 %d개다(1 이어야 한다)" % len(launch))
 else:
     ln = launch[0]
-    if "FZ_GPT_ARTIFACT=plan" not in ln[:ln.find("gpt-call.sh")]:
-        why.append("기동 줄에 FZ_GPT_ARTIFACT=plan 이 없다")
+    if given(ln, "independent-plan").get("--artifact") != "plan" or "--work-dir" not in given(ln, "independent-plan"):
+        why.append("기동 줄에 --artifact plan · --work-dir 가 없다")
     if "기본 off" in ln:
         why.append("기동 줄이 아직 opt-in 이다")
 flags = ["%s:%d" % (os.path.relpath(p, root), i) for p, t in text.items()

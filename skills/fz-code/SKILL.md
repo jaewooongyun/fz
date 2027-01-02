@@ -18,7 +18,7 @@ allowed-tools: >-
   mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs,
   mcp__plugin_fz_serena__get_diagnostics_for_file,
   LSP,
-  Edit, Write, Read, Bash(xcodebuild *), Bash(cd *), Bash(grep *), Bash(python3 */scripts/*), Bash(*/scripts/gpt-choice.sh*)
+  Edit, Write, Read, Bash(xcodebuild *), Bash(cd *), Bash(grep *), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*)
 metadata:
   provides: [code-changes]
   needs: [planning]

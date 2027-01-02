@@ -8,7 +8,7 @@ disable-model-invocation: true
 argument-hint: "[TICKET-ID]"
 allowed-tools: >-
   Bash(git status *), Bash(git log *), Bash(git diff *), Bash(git rev-parse *), Bash(git branch -r), Bash(git remote -v), Bash(gh auth status *), Bash(gh pr view *), Bash(gh pr list *),
-  Bash(python3 */scripts/*)
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*)
 metadata:
   provides: [pr]
   needs: [commit]
@@ -24,8 +24,6 @@ metadata:
 **팀 PR 스킬**: CLAUDE.md 에 팀 PR 스킬이 선언되어 있으면(절 제목과 무관 — 스킬 경로나 이름) 그 스킬의 워크플로우 전체를 실행한다 (리뷰어 자동 지정 포함).
 선언이 없으면 아래 기본 워크플로우를 사용한다. 정본: `modules/governance.md` § 팀 스킬 위임.
 
----
-
 ## 사용법
 
 ```bash
@@ -33,8 +31,6 @@ metadata:
 /fz-pr develop      # develop 브랜치로 PR
 /fz-pr main         # main 브랜치로 PR (명시적 지정 필요)
 ```
-
----
 
 ## 워크플로우 요약
 
@@ -68,14 +64,10 @@ EOF
 - 게시 직전 `--body {초안 파일} --evidence {WORK_DIR}/review` 로 한 번 더. 계획 · 리뷰 문서가 있으면 `--body {초안 파일} --evidence {WORK_DIR}/review --carry {WORK_DIR}/plan/plan-final.md --carry {WORK_DIR}/review/self-review.md --carried {WORK_DIR}/pr/carried.md` 다(`--carry` 는 있는 문서만 · 템플릿이 없으면 `--template` 없이). `STALE-BODY` · `CARRY-MISSING` 은 그 줄이 적은 대로 고치고(F-1027 · F-1407), `CARRY-NONE` 은 PR 전 보고에 싣는다. 0 을 받은 그 파일을 올린다
 - ⛔ **구현 단계 기각 위험 이송 (F-523)**: fz-code Step 산출물(`{WORK_DIR}/code/step-*.md`)이 있으면 전부 `--risks` 로 넘긴다. 각 `## 기각한 위험` 행의 ID 와 **기제 이름**을 본문에 그대로 옮긴다 — 템플릿에 확인 못 한 항목을 적는 절이 있으면 그 절, 없으면 변경 사항 절. 이웃 시나리오 이름만 적으면 리뷰어가 같은 기제를 다시 찾는다. 빠지면 exit 1 `RISK-MISSING`
 
----
-
 ## 주의사항
 
 - ⛔ 리뷰 · 검증 보고에 `[미측정: 자동화 불가]` 시나리오가 있으면 PR 을 만들기 전에 `python3 "${FZ_PLUGIN_ROOT}/scripts/check_unmeasured_handoff.py" {보고}` 가 exit 0 이어야 한다 — 항목마다 `수동 이관: 요청 · 결과 · 거절` 줄(F-524). 요청 상태면 PR 본문 확인 사항에 그 시나리오를 적는다
 - ⛔ **남은 사람 확인 (F-1160)**: `{WORK_DIR}/gates/plan.md` 에 미충족 MANUAL 이 있으면 PR 을 만들기 직전에 **한 번에** 묻는다 — 절차 `modules/gates.md` § 사람 확인 2
-
----
 
 ## Git Remote 안전 규칙
 
@@ -103,8 +95,6 @@ CLAUDE.md 에 fork 기반 워크플로우가 정의되어 있으면(절 제목 �
 - 커밋 생성 → `/fz-commit` 먼저 실행
 - PR 머지 또는 PR 승인
 
----
-
 ## 에러 대응
 
 | 에러 | 대응 | 폴백 |
@@ -115,8 +105,6 @@ CLAUDE.md 에 fork 기반 워크플로우가 정의되어 있으면(절 제목 �
 | gh 부재 · 미인증(`gh auth status` 실패) | 푸시까지 하고 PR 제목 · 본문을 파일로 쓴다(`[게시 안 함 — <파일>]`) | 웹에서 그 글로 생성 · `gh auth login` 뒤 재실행 |
 | 트래커 티켓 조회 실패 · 불가 (호출 오류 · 선언한 트래커 MCP 미연결 · 선언 없음 · 권한 거절) | 티켓 정보 없이 PR 생성 | 사용자에게 제목/설명 직접 입력 요청 |
 | Target 브랜치 선택 불명확 | 브랜치 목록 출력 후 사용자 선택 | 기본 develop 브랜치 제안 |
-
----
 
 ## Completion → Next
 

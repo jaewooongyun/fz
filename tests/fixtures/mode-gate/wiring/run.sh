@@ -224,9 +224,9 @@ def cell_perms():
     miss = []
     for skill, (py, gc) in PERMS.items():
         fm = frontmatter(read(f"skills/{skill}/SKILL.md"))
-        if py and "Bash(python3 */scripts/*)" not in fm:
+        if py and "Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*)" not in fm:
             miss.append(f"{skill}: python3 scripts")
-        if gc and "Bash(*/scripts/gpt-choice.sh*)" not in fm:
+        if gc and "Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*)" not in fm:
             miss.append(f"{skill}: gpt-choice")
     if miss:
         raise Fail("frontmatter 권한 없음 — " + ", ".join(miss))

@@ -11,7 +11,7 @@
 > ⛔ **아래 예시는 전부 정문(`scripts/gpt-call.sh <kind>`) 호출이다** — 호출자는 kind 와 입력(`--cd` · `--out` · `--prompt-file` …)만 쓴다. 모드 · 역할 스킬 · schema · 고정 플래그는 레지스트리 `scripts/gpt-kinds.json` 이 정한다(생성 표: `skills/fz-gpt/SKILL.md`). 모델·effort 는 적지 않는다(`modules/gpt-strategy.md` § 모델·effort 선택). ⛔ 래퍼 · GPT CLI 를 직접 부르지 않는다.
 > 정문이 부르는 래퍼(`scripts/gpt-exec.sh`)가 `modules/fz-gpt-bash-hygiene.md` 의 교훈(stdin 닫기 · trust check · readback · `--` 구분자 · review 모드 Base Verification Gate)을 대신 처리한다.
 > 프롬프트는 `--prompt-file` 로만 받는다 — 아래 `P_*` 는 앞 줄에서 heredoc 으로 쓴 임시 파일이다. 읽기 범위는 래퍼가 모든 호출에 격리 config 의 허용 목록 권한 프로필(세션 고정 `-c default_permissions="…"`)로 **강제**한다(사용자 config 보다 우선) — 읽는 곳은 `:minimal` · 격리 사본 · 도구 뿌리뿐이고 디스크 전체 읽기는 없다. 옛 `sandbox_mode` 읽기 전용 · `--sandbox` 플래그는 쓰지 않는다.
-> 재검증 횟수 · 같은 입력 멈춤 · 사후 대조 뒤 재호출(`FZ_GPT_RECALL=post-check`)은 `modules/cross-validation.md` § 재검증 라운드 상한 이 정본이다 — 넘치면 정문 exit 19. 세는 kind 의 아래 호출 줄은 env `FZ_GPT_ARTIFACT=<산출물 계열>` · `FZ_WORK_DIR` 를 단다 — 계열과 작업 폴더는 **호출자가 정한다**(§ verify · § verify-gates · § validate 호출자 표 · 단일 호출자 레시피 § resume 교차 는 `plan`). 빠진 줄은 상한 밖이라 `gpt_kinds.py lint --consumers` 가 실패한다. exit 19 면 다시 부르지 않는다(`same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓴다).
+> 재검증 횟수 · 같은 입력 멈춤 · 사후 대조 뒤 재호출(`--recall post-check`)은 `modules/cross-validation.md` § 재검증 라운드 상한 이 정본이다 — 넘치면 정문 exit 19. 세는 kind 의 아래 호출 줄은 종류 바로 뒤에 `--artifact <산출물 계열>` · `--work-dir <작업 폴더>` 를 단다 — 계열과 작업 폴더는 **호출자가 정한다**(§ verify · § verify-gates · § validate 호출자 표 · 단일 호출자 레시피 § resume 교차 는 `plan`). 빠진 줄은 상한 밖이라 `gpt_kinds.py lint --consumers` 가 실패한다. exit 19 면 다시 부르지 않는다(`same-input` 은 stderr 가 가리킨 직전 판정 파일을 쓴다).
 
 ## review -- 코드 리뷰 (주력)
 
@@ -72,7 +72,7 @@ Q8 함의 커버리지: 계획이 지시의 "문자적 범위"뿐 아니라 "의
 계획의 리스크 매트릭스가 빈약하거나 누락된 경우 반드시 지적하라.
 Anti-Pattern Constraints가 있으면 각 금지 패턴의 실효성을 검증하라.
 EOF
-FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --cd "$GIT_ROOT" --out "$REVIEW_FILE" --prompt-file "$P_VERIFY"
+"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify --artifact "$ARTIFACT" --work-dir "${WORK_DIR:-}" --cd "$GIT_ROOT" --out "$REVIEW_FILE" --prompt-file "$P_VERIFY"
 ```
 
 ### resume 교차 (fz-plan Phase 2 · 1a 독립 플랜을 띄운 run — 기본)
@@ -84,7 +84,7 @@ FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scrip
 #   (오염 15 · 6축 14 · planner 거부 17 로 끝난 run 은 런처가 세션 파일을 지운다).
 # ⛔ resume 은 --inject-skill 을 받지 않는다 — 정문이 architect 본문을 P_VERIFY 앞에 붙여 $P_CROSS 에 쓰고 --gpt-skill-path 로 판정만 받는다.
 #    격리 홈(CODEX_HOME=<iso>/gpt-home)은 이 호출의 래퍼에만 주고, 끝나면 런처 cleanup 으로 지운다(E3 — 인증은 링크뿐이다)
-FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운드 원장 자리}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-cross --audit "$AUDIT" --cd "$GIT_ROOT" --out "$REVIEW_FILE" \
+"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-cross --artifact plan --work-dir "${WORK_DIR:?fz-plan 작업 폴더 — 라운드 원장 자리}" --audit "$AUDIT" --cd "$GIT_ROOT" --out "$REVIEW_FILE" \
   --prompt-file "$P_VERIFY" --prompt-out "$P_CROSS"
 ```
 - ⛔ 감사에 `sessionFile` 이 없으면(런처가 `--keep-iso` 없이 돌았거나 실패했다) 정문이 resume 하지 않고 10 으로 끝낸다 — 그때 `iso` 가 있으면 같은 cleanup 으로 지운다. 호출자는 기본 `verify` 로 간다
@@ -112,7 +112,7 @@ FZ_GPT_ARTIFACT=plan FZ_WORK_DIR="${WORK_DIR:?fz-plan 작업 폴더 — 라운�
 
 # ⛔ 정본 경로로 부른다 — 상대 경로는 cwd 가 플러그인 루트가 아닐 때 조용히 깨진다
 #    (`FZ_PLUGIN_ROOT` 는 `scripts/resolve-plugin-root.sh` 로 해석한다). 역할 없음 · gpt_gate_verdict_schema 는 레지스트리 몫이다
-FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="$WORK_DIR" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-gates --cd "$GIT_ROOT" --out "$GATE_VERDICT_FILE" --prompt-file "$PROMPT"
+"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-gates --artifact "$ARTIFACT" --work-dir "$WORK_DIR" --cd "$GIT_ROOT" --out "$GATE_VERDICT_FILE" --prompt-file "$PROMPT"
 ```
 
 프롬프트에 **원장 경로와 내용을 함께** 넣는다. CHECK · PIN 이 부르는 파일 가운데 저장소(`--cd`) 밖의 것은 본문도 싣는다 — 평가자는 그 파일을 열 수 없다. 빠지면 `--verdict-check` 가 이름을 댄다(F-1289). 현재 `verify` 템플릿에는 WORK_DIR·ledger 변수가 없어 그대로는 게이트를 볼 수 없다.
@@ -146,9 +146,9 @@ fz-review Phase 5.5(확정 후)는 `gate_check.py --verify-scope` 가 고른 게
 ```bash
 : "${VERIFIED:?호출자가 검증 기록 경로를 정한다 — 작업 폴더의 gates/verified.json}"
 python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT_FILE" "$LEDGER" --record "$VERIFIED" --prompt-file "$PROMPT" || {
-  # 사후 대조 실패 뒤 1회만 다시 부른다 — FZ_GPT_RECALL=post-check 는 직전 판정의 라운드를 잇고 라운드를 쓰지 않는다(라운드당 1회).
+  # 사후 대조 실패 뒤 1회만 다시 부른다 — --recall post-check 는 직전 판정의 라운드를 잇고 라운드를 쓰지 않는다(라운드당 1회).
   #   계열 · 작업 폴더는 위 verify-gates 호출과 같다 — 새 셸이라 비었으면 여기서 멈춘다(빈 계열은 원장 밖으로 샌다)
-  FZ_GPT_RECALL=post-check FZ_GPT_ARTIFACT="${ARTIFACT:?verify-gates 와 같은 계열}" FZ_WORK_DIR="${WORK_DIR:?verify-gates 와 같은 작업 폴더}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-gates --cd "$GIT_ROOT" --out "$GATE_VERDICT_FILE" --prompt-file "$PROMPT"
+  "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" verify-gates --artifact "${ARTIFACT:?verify-gates 와 같은 계열}" --work-dir "${WORK_DIR:?verify-gates 와 같은 작업 폴더}" --recall post-check --cd "$GIT_ROOT" --out "$GATE_VERDICT_FILE" --prompt-file "$PROMPT"
   python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT_FILE" "$LEDGER" --record "$VERIFIED" --prompt-file "$PROMPT"   # 다시 1 이면 미판정으로 기록한다
 }
 ```
@@ -162,7 +162,7 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check "$GATE_VERDICT
 | `--record` 는 통과한 응답이고 원장 본문이 `--prompt-file` 에 그대로 있을 때만 accept · revise 판정을 계약과 병합한다 · demote_to_manual 은 앞 기록을 지운다(계약 정본: `modules/gates.md` § 검증 기록과 범위) | 옛 판정을 기록하면 다음 `--verify-scope` 가 그 게이트를 싣지 않는다(F-826) · 응답 · 프롬프트가 한 호출의 짝일 때만 기록한다(F-971) |
 | `post_procedure`(원장 머리 `RELEASE_PROCEDURE` 가 있을 때만) | 지금 시점 판정만으로는 판 끝 절차(배출 · 이동 · 버전 올림)가 CHECK 를 깨는지 안 보인다 — 값이 없거나 n/a 면 거부, breaks 인데 accept 면 거부(F-390) |
 
-exit 1 이면 위 블록대로 재호출 1회(`FZ_GPT_RECALL=post-check` — 정본 `modules/cross-validation.md` § 재검증 라운드 상한) 후 다시 1 이면 **미판정으로 기록**하고 Lead가 판단한다 — 조용히 통과시키지 않는다.
+exit 1 이면 위 블록대로 재호출 1회(`--recall post-check` — 정본 `modules/cross-validation.md` § 재검증 라운드 상한) 후 다시 1 이면 **미판정으로 기록**하고 Lead가 판단한다 — 조용히 통과시키지 않는다.
 
 ## validate -- 피드백 역검증
 
@@ -190,7 +190,7 @@ $FIXES_APPLIED
 ${REJECTIONS:-없음}
 여기 든 이슈는 고치지 않았다. 적힌 path:line 을 직접 열어 원 지적이 성립하지 않으면 withdrawn, 근거가 성립하지 않으면 unresolved 로 판정하고 그 줄을 notes 에 인용한다.
 EOF
-FZ_GPT_ARTIFACT="$ARTIFACT" FZ_WORK_DIR="${WORK_DIR:-}" "${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" validate --cd "$GIT_ROOT" --out "$VERIFICATION_FILE" --prompt-file "$P_VALIDATE"
+"${FZ_PLUGIN_ROOT}/scripts/gpt-call.sh" validate --artifact "$ARTIFACT" --work-dir "${WORK_DIR:-}" --cd "$GIT_ROOT" --out "$VERIFICATION_FILE" --prompt-file "$P_VALIDATE"
 python3 "${FZ_PLUGIN_ROOT}/scripts/reflection_rate.py" --validate "$VERIFICATION_FILE" ${REJECTIONS_FILE:+--rejections} ${REJECTIONS_FILE:+"$REJECTIONS_FILE"} ${DEFERRALS_FILE:+--deferrals} ${DEFERRALS_FILE:+"$DEFERRALS_FILE"} ${DEFERRALS_FILE:+--origin} ${DEFERRALS_FILE:+"$REVIEW_FILE"}
 ```
 

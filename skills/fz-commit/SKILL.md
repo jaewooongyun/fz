@@ -7,7 +7,7 @@ user-invocable: true
 disable-model-invocation: true
 argument-hint: "[TICKET-ID]"
 allowed-tools: >-
-  Bash(python3 */scripts/lang_packs.py --protected), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git fetch *)
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lang_packs.py --protected), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git fetch *)
 metadata:
   provides: [commit]
   needs: [code-changes]

@@ -364,7 +364,7 @@ F-471	skills/fz-gpt/SKILL.md	lacks	plan 독립재작성
 F-471	skills/fz-gpt/SKILL.md	lacks	독립 재작성
 F-470	modules/gpt-strategy.md	has	## Sandbox Permissions
 # F-624 — fz-plan 2.7 의 --requirement 자리표시는 파일이다(정문 · 런처가 값을 파일 경로로 읽는다 — 여러 줄 본문을 넘기면 정문이 exit 10)
-F-624	skills/fz-plan/SKILL.md	has:replace	independent-plan --requirement {요구 원문 파일}
+F-624	skills/fz-plan/SKILL.md	has:replace	independent-plan --artifact plan --work-dir {WORK_DIR} --requirement {요구 원문 파일}
 F-624	skills/fz-plan/SKILL.md	lacks	--requirement {요구 원문}
 # F-705 — 버그 수정 변이 셀 처방은 버그 수정 경로 둘(fz-fix Step 4 · fz-code 6.4)과 정본(modules/gates.md)에 다 있다 — 한쪽에만 든 의무는 다른 쪽에서 재발한다
 F-705	skills/fz-fix/SKILL.md	has	**변이 셀** (수정 hunk 가 있는 Step 만 — 비용 상한): 수정의 핵심 호출을 지운(되돌린) 사본에서
@@ -772,3 +772,9 @@ F-1355	guides/skill-testing.md	has	여는 설정 파일
 F-1355	guides/skill-testing.md	has	커밋한 새 클론
 F-1402	modules/fz-pipeline-proposal.md	has	| # | 스킬 | 역할 | 예상(분) |
 F-1402	modules/fz-pipeline-proposal.md	has	예상: <분>분 · 시작: <UTC>
+F-1412	skills/fz-modernize/SKILL.md	has	고치는 트리의 lint(이것과 Phase 6 의 `lint_contracts.py`)는 사전 승인하지 않는다
+F-1412	skills/fz-manage/SKILL.md	has	거부되면 `UNRUN` 으로 적고 통과로 적지 않는다
+F-1412	modules/fz-gpt-subcommands-core.md	lacks	FZ_GPT_ARTIFACT=
+F-1412	modules/fz-gpt-subcommands-aux.md	lacks	FZ_GPT_ARTIFACT=
+F-1412	modules/sprint-contract.md	lacks	FZ_GPT_ARTIFACT=
+F-1412	skills/fz-plan/SKILL.md	lacks	FZ_GPT_ARTIFACT=

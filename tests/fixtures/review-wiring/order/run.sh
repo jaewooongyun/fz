@@ -47,10 +47,10 @@ has skills/fz-review/SKILL.md 'lead-findings.json' '--gpt-independent 는 Lead �
 
 # 권한 — 런처 · 래퍼 · 병합을 부를 수 있고, Will Not(GPT CLI 직접 호출 금지)과 모순되는 권한이 없다
 for f in skills/fz-review/SKILL.md skills/fz-peer-review/SKILL.md; do
-  has "$f" 'Bash(*/scripts/gpt-call.sh*)' '정문 Bash 권한'
-  has "$f" 'Bash(*/scripts/gpt_independent.sh*)' '런처 Bash 권한'
-  has "$f" 'Bash(*/scripts/gpt-exec.sh*)' '래퍼 Bash 권한'
-  has "$f" 'Bash(python3 */scripts/*)' '병합 스크립트 Bash 권한'
+  has "$f" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*)' '정문 Bash 권한'
+  has "$f" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt_independent.sh*)' '런처 Bash 권한'
+  has "$f" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-exec.sh*)' '래퍼 Bash 권한'
+  has "$f" 'Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*)' '병합 스크립트 Bash 권한'
 done
 if /usr/bin/grep -qF 'Bash(codex *)' "$R/skills/fz-peer-review/SKILL.md"; then
   no "skills/fz-peer-review/SKILL.md: GPT CLI 직접 권한이 남아 있다(Will Not 과 모순)"

@@ -10,6 +10,8 @@
 #       gpt-call.sh verify-cross --audit "$AUDIT" --cd "$GIT_ROOT" --out "$OUT" --prompt-file "$P_VERIFY" --prompt-out "$P_CROSS"
 #       gpt-call.sh independent-review --diff "$D" --deny "$WORK_DIR" --arm gpt --run-id "$RUN" --out-dir "$WORK_DIR/gpt-independent"
 #       gpt-call.sh peer-independent-review --evidence-root "$WORK_DIR" --tier "$TIER" --diff "$D" --requirement "$WORK_DIR/review-perspective.md" --arm gpt --run-id "$RUN" --out-dir "$WORK_DIR/gpt-independent"
+#   KIND 뒤 어디서나: --artifact A · --work-dir D · --recall post-check — env FZ_GPT_ARTIFACT · FZ_WORK_DIR · FZ_GPT_RECALL 과 같다(함께 주면 인자가 이긴다).
+#     resolver 가 인자 경계대로 떼어 meta 의 ENV 줄로 내고 정문이 env 로 넘긴다 — 어댑터는 받지 않는다. 문서의 호출 줄은 이 꼴로 쓴다 — env 를 앞에 붙인 명령은 사전 승인 규칙으로 좁힐 수 없다(F-1412)
 #   도움말: gpt-call.sh [KIND] --help(-h) — 종류 목록 또는 그 종류의 입력을 등록부에서 찍고 끝낸다(exit 0). 호출이 아니라 gpt-calls.tsv 행이 없다
 #   ⛔ 정책 플래그(-p · --profile · --ignore-user-config · --config-permissions · -c · --schema · --inject-skill · --gpt-skill(-path) ·
 #      --ephemeral · --sandbox)는 거부(10). --model · --effort 는 값 그대로 어댑터에 넘긴다(E1 — 판정은 래퍼).
@@ -92,6 +94,7 @@ if [ -f "$PD/meta" ]; then
       EVIDENCE_TIER=*) EVIDENCE_TIER="${line#EVIDENCE_TIER=}" ;;
       EVIDENCE_DIFF=*) EVIDENCE_DIFF="${line#EVIDENCE_DIFF=}" ;;
       EVIDENCE_STEM=*) EVIDENCE_STEM="${line#EVIDENCE_STEM=}" ;;
+      ENV=*) export "${line#ENV=}" ;;
     esac
   done < "$PD/meta"
 fi

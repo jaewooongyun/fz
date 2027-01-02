@@ -13,7 +13,7 @@ allowed-tools: >-
   mcp__context7__resolve-library-id, mcp__plugin_context7_context7__resolve-library-id,
   mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs,
   LSP,
-  Bash(grep *), Bash(cp *), Bash(cmp *), Read, Grep, Glob, Bash(python3 */scripts/*), Workflow
+  Bash(grep *), Bash(cp *), Bash(cmp *), Read, Grep, Glob, Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Workflow
 
 metadata:
   provides: [search-results, architecture-analysis]

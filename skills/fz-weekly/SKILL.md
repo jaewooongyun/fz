@@ -8,7 +8,7 @@ user-invocable: true
 disable-model-invocation: true
 argument-hint: "[이번에 더할 말] [--since 날짜]"
 allowed-tools: >-
-  Bash(python3 */scripts/weekly.py*), Bash(python3 */scripts/project_file.py*), Bash(gh pr list *), Bash(gh search prs *),
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/skills/fz-weekly/scripts/weekly.py*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/project_file.py*), Bash(gh pr list *), Bash(gh search prs *),
   Bash(git log *), Bash(git status *), Bash(git worktree list*), Bash(git tag --list *), Read, Grep, Glob
 metadata:
   provides: [weekly-report]

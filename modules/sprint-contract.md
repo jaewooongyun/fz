@@ -17,13 +17,13 @@
 
 1. **입력**: 잠정 플랜(`plan-final.md` · `plan/steps.json`) + 방향 판정(`plan/direction-challenge.md`) + 요구사항 원문 (+ discover 산출물 있으면) → GPT
 
-2. **GPT Sprint Contract 작성** (kind `sprint-contract` — `FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} scripts/gpt-call.sh sprint-contract` · architect 본문 주입 · 계약 계열 — 횟수 · 거부(exit 19)의 정본: `modules/cross-validation.md` § 재검증 라운드 상한):
+2. **GPT Sprint Contract 작성** (kind `sprint-contract` — `scripts/gpt-call.sh sprint-contract --artifact plan --work-dir {WORK_DIR}` · architect 본문 주입 · 계약 계열 — 횟수 · 거부(exit 19)의 정본: `modules/cross-validation.md` § 재검증 라운드 상한):
    - 출력: `{WORK_DIR}/plan/sprint-contract-gpt.md`
    - 형식: 아래 schema 참조
 
 3. **Claude 동의/수정** (Lead):
    - **agree** → ⑤
-   - **modify** → Sprint Contract 수정안 작성 + GPT re-verify 1회 (한도 — 2 와 같은 정문 줄 · 같은 `FZ_GPT_ARTIFACT=plan` · `FZ_WORK_DIR` 라 계약 계열의 두 번째 라운드로 든다) → ⑤
+   - **modify** → Sprint Contract 수정안 작성 + GPT re-verify 1회 (한도 — 2 와 같은 정문 줄 · 같은 `--artifact plan` · `--work-dir` 라 계약 계열의 두 번째 라운드로 든다) → ⑤
    - **reject** → ② 로 돌아간다 — 거부 사유를 방향 정지 규칙(사용자 확인)에 실어 보고한다
 
 ⑤ **반영 · 재생성** (이 규칙은 여기 한 곳에만 적는다): 합의본을 plan 의 Success Criteria 로 import 하고, 그 결과 기준 · 범위 · 금지 기준(`success_criteria` · `scope_boundary` · `anti_criteria`) 중 하나라도 잠정 플랜과 달라지면 plan-final.md · RTM · draft 원장(고친 `{WORK_DIR}/plan/steps.json` → `gate_check.py --from-plan` → `{WORK_DIR}/gates/plan.draft.md`)을 같은 합의본에서 **다시 만든다**. ⑥ verify ∥ verify-gates 는 이 스냅샷을 읽는다(fz-plan Phase 2 2.1 은 다시 만든 원장을 덮어쓰지 않는다) — 옛 plan 에 대한 판정을 새 plan 의 승인 근거로 쓰지 않는다.

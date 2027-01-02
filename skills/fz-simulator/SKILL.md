@@ -8,7 +8,7 @@ description: >-
 user-invocable: true
 argument-hint: "[할 일 또는 목록 파일] [--on 시뮬 이름]"
 allowed-tools: >-
-  Bash(python3 */scripts/sim.py*), Bash(python3 */scripts/project_file.py*), Read, Write, Grep, Glob
+  Bash(python3 ${CLAUDE_PLUGIN_ROOT}/skills/fz-simulator/scripts/sim.py*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/project_file.py*), Read, Write, Grep, Glob
 compatibility: >-
   맥과 시뮬레이터 도구, 화면 조작 도구(`modules/tool-roles.md` 의 `화면 조작과 캡처` 줄)
 metadata:
@@ -27,7 +27,7 @@ metadata:
 
 > Phase 1 준비 → Phase 2 목록 쓰기 → Phase 3 돌리기 → Phase 4 보고
 
-- 조작은 모두 이 스킬의 `scripts/sim.py` 로 한다. 조작 도구의 원래 명령을 셸에서 직접 부르지 않는다. 도구는 눌리지 않아도 성공이라고 답하고, 그 확인이 스크립트 안에 있다
+- 조작은 모두 `scripts/sim.py` 로 한다. 조작 도구는 셸에서 직접 부르지 않는다. 눌리지 않아도 성공이라고 답하고, 그 확인은 스크립트에 있다
 - 여러 단계는 한 번에 보낸다. 명령을 나란히 주거나 목록 파일을 `do` 로 준다
 - 앱마다 다른 값(팝업, 가는 길, 로그인해 둔 시뮬)은 프로젝트 파일에서 읽는다. 없어도 돈다
 - Gate 를 건너뛰지 않는다. 칸이 하나라도 아니면 다음 단계로 가지 않고 한 번 고쳐 다시 본다. 그래도 아니면 무엇이 비었는지 적어 사용자에게 알린다
@@ -37,13 +37,13 @@ metadata:
 ```bash
 /fz-simulator "장바구니 화면 찍어줘"
 /fz-simulator "담기 누르면 장바구니에 보이는지 테스트해줘"
-/fz-simulator tests.md --on "작업용 폰"        # 테스트 목록
-/fz-simulator shots.md                         # 화면 비교가 쓴 찍을 목록
+/fz-simulator tests.md --on "작업용 폰" # 테스트 목록
+/fz-simulator shots.md # 화면 비교가 쓴 목록
 ```
 
 ## 모듈 참조
 
-> 경로는 플러그인 루트 기준이다. `scripts/sim.py` 와 `references/` 는 이 스킬 폴더에 있다.
+> 경로는 플러그인 루트 기준이고 `scripts/sim.py` 와 `references/` 는 이 스킬 폴더다.
 
 | 문서 | 여는 때 |
 |------|------|

@@ -7,7 +7,7 @@ user-invocable: true
 argument-hint: "[review|verify|verify-gates|validate|check|final|adversarial|drift|plan|micro-eval|independent-plan|independent-review] [대상]"
 allowed-tools: >-
   mcp__plugin_fz_serena__find_symbol,
-  Bash(*/scripts/gpt-call.sh*), Bash(*/scripts/gpt-exec.sh*), Bash(*/scripts/gpt_independent.sh*), Bash(*/scripts/gpt-choice.sh*), Read, Grep
+  Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-exec.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt_independent.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*), Read, Grep
 metadata:
   provides: [verification]
   needs: [none]

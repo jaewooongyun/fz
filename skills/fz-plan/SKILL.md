@@ -13,7 +13,7 @@ allowed-tools: >-
   mcp__plugin_fz_serena__activate_project,
   mcp__context7__resolve-library-id, mcp__plugin_context7_context7__resolve-library-id,
   mcp__context7__query-docs, mcp__plugin_context7_context7__query-docs,
-  Bash(grep *), Bash(*/scripts/gpt-call.sh*), Bash(*/scripts/gpt_independent.sh*), Bash(*/scripts/gpt-exec.sh*), Bash(*/scripts/gpt-choice.sh*), Bash(python3 */scripts/*), Read, Grep, Glob
+  Bash(grep *), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-call.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt_independent.sh*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/gpt-exec.sh*), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/gpt-choice.sh*), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/*), Read, Grep, Glob
 metadata:
   provides: [planning, architecture-analysis]
   needs: [none]
@@ -144,7 +144,7 @@ metadata:
 Phase 1 을 시작할 때 `bash "${FZ_PLUGIN_ROOT}/scripts/gpt-choice.sh" decide` 가 `run` · `config` 면 **백그라운드로** 한 번 띄우고 곧바로 계획을 세운다. 두 플랜은 서로를 보지 않는다.
 
 ```bash
-FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} "${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --requirement {요구 원문 파일} [--rules-index {원문 색인}] --repo {대상 레포} --deny {WORK_DIR} --keep-iso --arm gpt --run-id {run} --out-dir {WORK_DIR}/plan/gpt-independent
+"${FZ_PLUGIN_ROOT}"/scripts/gpt-call.sh independent-plan --artifact plan --work-dir {WORK_DIR} --requirement {요구 원문 파일} [--rules-index {원문 색인}] --repo {대상 레포} --deny {WORK_DIR} --keep-iso --arm gpt --run-id {run} --out-dir {WORK_DIR}/plan/gpt-independent
 ```
 
 - 없어진 인자를 받았으면 띄우기 **전에** `modules/mode-gate.md` § 흐름의 알림을 전하고 그대로 띄운다
@@ -262,14 +262,14 @@ python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" \
 
 ⛔ 호출 사이에 계획을 고쳤으면 다시 검증한다 — 옛 계획의 판정을 새 계획의 승인 근거로 쓰지 않는다.
 
-**`verify-cross`** — 1b 차이표(`plan_divergence.py --out`)를 P_VERIFY 의 계획 본문 뒤에 붙여 `FZ_GPT_ARTIFACT=plan FZ_WORK_DIR={WORK_DIR} gpt-call.sh verify-cross --audit {감사}` 로 부른다. 독립 플래너 세션을 `resume --session-file {감사 sessionFile}` 로 이어 같은 Q1–Q8 · `gpt_review_schema` 로 검증한다(`modules/fz-gpt-subcommands-core.md` § resume 교차). 세션 파일이 없으면 기본 `verify` 다.
+**`verify-cross`** — 1b 차이표(`plan_divergence.py --out`)를 P_VERIFY 의 계획 본문 뒤에 붙여 `gpt-call.sh verify-cross --artifact plan --work-dir {WORK_DIR} --audit {감사}` 로 부른다. 독립 플래너 세션을 `resume --session-file {감사 sessionFile}` 로 이어 같은 Q1–Q8 · `gpt_review_schema` 로 검증한다(`modules/fz-gpt-subcommands-core.md` § resume 교차). 세션 파일이 없으면 기본 `verify` 다.
 
 **`verify-gates` 의 계약** (draft 원장이 있을 때 — `modules/gates.md` 배선 1)
 
 `verify` 를 대체하지 않고 **추가로** 부른다 — 게이트 판정 스키마에는 `issues` · `verdict` 가 없다. 절차: `modules/fz-gpt-subcommands-core.md` § verify-gates(`ARTIFACT=plan` · `WORK_DIR={WORK_DIR}` · `LEDGER={WORK_DIR}/gates/plan.draft.md`)
 - 요구: 게이트마다 판정 1행. ⛔ **통과한 게이트도 표현**해야 N/N 대조가 성립한다
 - ⛔ **사후 대조 의무** — 눈으로 하지 않는다: `python3 "${FZ_PLUGIN_ROOT}/scripts/gate_check.py" --verdict-check {응답.json} {WORK_DIR}/gates/plan.draft.md --record {WORK_DIR}/gates/verified.json --prompt-file {verify-gates 프롬프트}`
-  게이트 수·id 집합·중복·summary 합계를 판정한다. exit 1이면 재호출 1회(core § verify-gates 의 사후 검증 블록 — `FZ_GPT_RECALL=post-check` 는 그 라운드를 잇고 라운드를 쓰지 않는다) 후 **미판정으로 기록** — 조용히 통과시키지 않는다
+  게이트 수·id 집합·중복·summary 합계를 판정한다. exit 1이면 재호출 1회(core § verify-gates 의 사후 검증 블록 — `--recall post-check` 는 그 라운드를 잇고 라운드를 쓰지 않는다) 후 **미판정으로 기록** — 조용히 통과시키지 않는다
 - `--record` 는 통과한 응답이고 원장 본문이 프롬프트에 글자 그대로 있을 때만 accept 게이트의 계약(검증 해시 · PIN 내용 · RELEASE_PROCEDURE)을 기록한다 — revise 도 계약과 함께 기록하고(전체 원장이라 지문이 없어 fz-review 5.5 가 다시 싣는다) demote_to_manual 은 그 id 의 앞 기록을 지운다. 기록은 계약 해시로 대조하므로 같은 PIN 의 확정본으로 이어지고, fz-review 5.5 `--verify-scope` 가 이 기록으로 바뀌지 않은 게이트를 뺀다(F-826)
 - 판정 축: measurement_fit(제목이 말하는 걸 측정하나) · noninteractive · rerunnable · determinism · side_effects
 - `verdict: revise`는 CHECK/EXPECT 수정, `demote_to_manual`은 명령 판정 불가 — 억지 command보다 정직하다

@@ -97,7 +97,7 @@ fi
 has() { /usr/bin/grep -qF -- "$1" "$R/$P"; }
 if has '### 1a. 독립 플랜 띄우기 (GPT 켬 — 기본)' && has 'Phase 1 을 시작할 때' && has '**백그라운드로** 한 번 띄우고'; then ok "independent-plan-launched"
 else no "independent-plan-launched — 1a 에 '기본 · Phase 1 시작 때 백그라운드' 문구가 없다"; fi
-if has '독립 플랜이 있으면 `verify` 자리를 resume 교차 `verify-cross` 가 맡는다' && has 'gpt-call.sh verify-cross --audit {감사}'; then ok "verify-cross-resumes"
+if has '독립 플랜이 있으면 `verify` 자리를 resume 교차 `verify-cross` 가 맡는다' && has 'gpt-call.sh verify-cross --artifact plan --work-dir {WORK_DIR} --audit {감사}'; then ok "verify-cross-resumes"
 else no "verify-cross-resumes — Phase 2 에 resume 교차 문구가 없다"; fi
 if has '띄우지 않는 경우: `skip` · 승인된 상위 계획의 범위만 자르는 파생 계획' && has '독립 플랜이 없으면 1b 를 건너뛰고 Phase 2 는 기본 `verify` 다'; then ok "independent-plan-skip"
 else no "independent-plan-skip — 띄우지 않는 경우 · 그때의 기본 verify 문구가 없다"; fi
