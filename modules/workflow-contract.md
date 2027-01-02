@@ -29,11 +29,12 @@
 > ⛔ **해소 오라클은 '직접 호출 거부 0' 이 아니다**(F-199 — 설정을 바꾸지 않기로 정했다): 이 블록의 해소 오라클은 **소비자 전부가 0단계 복사 + `cmp` 를 거치는가**다(`tests/fixtures/workflow-prep/copy-cmp/run.sh --cells sites`). 설정 파일에 경로가 있다는 사실은 대리 지표라 판정에 쓰지 않는다(F-376 — 설정을 넣은 뒤에도 직접 호출은 10/10 거부됐다). 설정으로 풀기로 하면 새 세션의 실호출 거부 0 을 잰 뒤에만 이 블록을 지운다.
 > ℹ️ 공식이 적은 다른 길은 `/add-dir` · Read 허용 규칙과 플러그인 워크플로 이름 호출이다 [verified: https://code.claude.com/docs/en/workflows 2026-12-23]. [미검증: 거부 수와 args 전달을 재기 전에는 0단계를 바꾸지 않는다]
 
-**0단계 — 준비** (⛔ 매 호출 · 거부를 기다리지 않는다). 플러그인 루트 직접 호출은 실사용 세션(대상 레포가 working directory)에서 매번 거부됐다 — 우회가 통한 3회는 1차 경로가 3회 틀렸다는 뜻이다. 그래서 소비자 전부(목록과 수의 정본은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 의 SITES)는 원본이 아니라 **준비한 복사본**을 부른다. ⛔ 띄우기 전 `python3 "{플러그인 루트}/scripts/agent_concurrency.py" --session "$CLAUDE_CODE_SESSION_ID" --add opus=<수> --add fable=<수> --add sonnet=<수>` 가 exit 0 이면 간다(1 = 끝난 뒤 다시 · L4 아님 · 2 = 통과 아님). 수는 **함께 도는 워커가 가장 많은 한 단계**의 구성이다 — 도구가 준 수를 모두 더하므로 다른 단계의 수를 섞으면 아무것도 돌지 않아도 막힌다(예: discover 깊은 실행 = `--add sonnet=4`). 0 인 모델은 뺀다 · 단계 구성을 모르면 `--add opus=3 --add fable=1` 만 준다. 아래 블록이 **exit 0** 일 때만 `Workflow({ scriptPath: '{WORK_DIR}/{파일}.js', args })` 를 부른다:
+**0단계 — 준비** (⛔ 매 호출 · 거부를 기다리지 않는다). 플러그인 루트 직접 호출은 실사용 세션(대상 레포가 working directory)에서 매번 거부됐다 — 우회가 통한 3회는 1차 경로가 3회 틀렸다는 뜻이다. 그래서 소비자 전부(목록과 수의 정본은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 의 SITES)는 원본이 아니라 **준비한 복사본**을 부른다. `{단계}` 에는 **함께 도는 워커 묶음마다** `--stage opus=<수>[,sonnet=<수>]` 를 하나씩 적는다 — 묶음마다 따로 세션 전역 상한과 견준다. 차례로 도는 단계를 한 묶음에 더하지 않는다(예: discover 깊은 실행 = `--stage sonnet=4 --stage opus=1`). 단계 구성을 모르면 `--stage opus=3,fable=1` 이다. 아래 블록이 **exit 0** 일 때만 `Workflow({ scriptPath: '{WORK_DIR}/{파일}.js', args })` 를 부른다:
 
 ```bash
 S=$(cd "{세션 디렉터리}" && pwd -P) && D=$(cd "{WORK_DIR}" && pwd -P) &&
   case "$D/" in "${S%/}"/*) ;; *) false ;; esac &&
+  python3 "{플러그인 루트}/scripts/agent_concurrency.py" --session "$CLAUDE_CODE_SESSION_ID" {단계} &&
   test "$(grep -c '^import\|require(' "{플러그인 루트}/workflows/{파일}.js")" = 0 &&
   M=$(grep -oE "['\`]fz:[a-z0-9-]+" "{플러그인 루트}/workflows/{파일}.js" | sort -u | while read -r a; do
         [ -f "{로드된 플러그인 루트}/agents/${a#*fz:}.md" ] || echo "${a#*fz:}"; done) &&
@@ -43,13 +44,14 @@ S=$(cd "{세션 디렉터리}" && pwd -P) && D=$(cd "{WORK_DIR}" && pwd -P) &&
 ```
 
 - **경로 판정** — `{세션 디렉터리}` 는 세션 working directory 또는 additional directory 중 `{WORK_DIR}` 를 품는 쪽이다. 두 경로를 `pwd -P` 로 편 **실제 경로**(realpath)로, **경로 세그먼트 경계**에서 비교한다(`"$D/"` 가 `"$S/"` 로 시작). ⛔ 문자열 접두사 비교 금지 — `/a/work-x` 는 `/a/work` 를 문자열 접두사로 갖지만 하위가 아니고(형제 접두사), `{WORK_DIR}` 가 범위 밖을 가리키는 symlink 면 실제 경로가 밖으로 나온다. 같은 판정의 코드 선례는 `scripts/gate_check.py` 의 `os.path.commonpath` 다.
+- **동시 수 판정**(F-1204) — 지금 이 세션에서 도는 에이전트에 묶음을 더해 상한을 넘으면 `OVER:` 줄을 내고 1 로 끝난다. 실패가 아니라 기다릴 일이다 — 도는 것이 끝난 뒤 블록을 처음부터 다시 부른다(L4 아님). 세지 못하면 `UNRUN:` 이고 통과가 아니다. 판정과 띄우기 사이의 자리를 예약하지는 않는다.
 - **self-contained 확인** — 아래 2단계의 식 그대로다. 무출력(경로 오류)은 `0` 이 아니라서 `test` 가 거짓이 된다.
 - **agentType 등록 대조**(F-511) — 사본이 부르는 `fz:` agentType 마다 `{로드된 플러그인 루트}/agents/{이름}.md` 가 있어야 한다. `{로드된 플러그인 루트}` 는 지금 읽고 있는 SKILL.md 가 속한 플러그인의 루트다(스킬 Base directory 의 두 단계 위 — 에이전트 정의가 등록된 곳). 보통 `{플러그인 루트}` 와 같다. 다를 때가 문제다 — 개발 워크트리의 워크플로를 옛 설치본을 불러온 세션에서 부르면 새 agentType 의 렌즈는 시작도 못 하고 죽는데 워크플로는 partial 로 Stage 3 까지 돈다. 빠진 이름을 stderr 에 찍고 비0 → L4.
 - ⛔ **agents 편집은 같은 세션에 반영되지 않는다**(F-228 · F-233) — `agents/*.md` 를 고친 효과는 CLI 를 다시 띄운 새 프로세스에서만 잰다. 같은 세션에서 렌즈 동작으로 편집 효과를 판정하면 미판정이다. `/clear` 는 새 세션이 아니다 — 같은 프로세스라 에이전트 정의를 다시 읽지 않는다. 공식은 `/reload-plugins`(경고가 나오면 `--force`)로 반영한다고 적는다 [verified: https://code.claude.com/docs/en/skills · https://code.claude.com/docs/en/prompt-caching 2026-12-23]. `--plugin-dir` 로 읽은 fz 에서는 [미검증]이라 판정은 새 프로세스에서 한다.
 - **cp 덮어쓰기 · 종료 코드** — 매 호출 원본을 **같은 basename** 으로 `{WORK_DIR}` 루트에 덮어쓴다. stale 복사본이 남지 않고, 텔레메트리(`scripts/fz_telemetry_report.py` 의 `norm_wf_name`)가 basename 으로 워크플로를 센다. `&&` 사슬이라 `cp` 가 비0 이면 뒤가 돌지 않는다.
 - **`cmp -s`** — 호출 직전 원본과 복사본이 바이트 단위로 같아야 한다. 같지 않으면 부르지 않는다.
-- ⛔ **비0 이면 어느 단계든 복사본을 부르지 않는다 — L4**(사용자 에스컬레이션). 원본 경로 직접 호출로 되돌리거나 Lead 단독으로 바꾸지 않는다 — 스크립트가 시작조차 안 한 실패라 사다리 L1~L3 도 아니다.
-- 이 블록은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 가 셀(없음 · stale · 정상 · 형제 접두사 · symlink · import · agentType 미등록 · 실워크플로 · cp 실패)로 실행하고, `--cells sites` 가 소비자 전부(목록과 수의 정본은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 의 SITES)의 준비 줄을 실제로 돌린다. ⛔ 블록이나 소비자 준비 줄을 고치면 그 fixture 를 함께 돈다.
+- ⛔ **비0 이면 어느 단계든 복사본을 부르지 않는다 — `OVER:` 가 아니면 L4**(사용자 에스컬레이션). 원본 경로 직접 호출로 되돌리거나 Lead 단독으로 바꾸지 않는다 — 스크립트가 시작조차 안 한 실패라 사다리 L1~L3 도 아니다.
+- 이 블록은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 가 셀(없음 · stale · 정상 · 형제 접두사 · symlink · 동시 수 · import · agentType 미등록 · 실워크플로 · cp 실패)로 실행하고, `--cells sites` 가 소비자 전부(목록과 수의 정본은 `tests/fixtures/workflow-prep/copy-cmp/run.sh` 의 SITES)의 준비 줄을 실제로 돌린다. ⛔ 블록이나 소비자 준비 줄을 고치면 그 fixture 를 함께 돈다.
 
 준비(0단계) 없이 원본 경로를 부르면 `Workflow` 호출이 스크립트를 실행하지 못하고 이렇게 거부될 수 있다:
 
@@ -79,7 +81,7 @@ scriptPath must be a script path this tool returned, or a file you can already r
 - **언제 (선택)**: 서로 독립인 조각(발견 · 주장 · stale 항목 · diff 조각)을 조각마다 **한 SHA 의 고정 트리**만 읽어 판정할 수 있을 때. 조각 = `{ id, brief, sha, method }` — `sha` 는 브리프가 **주는** 입력이고 워커는 그것을 결과에 기록한다(워커는 git 을 돌리지 않는다). 기록이 빠진 결과는 스크립트가 버리고 그 조각을 한 번만 다시 띄운다
 - ⛔ **순서 — 주 Workflow(peer-review 등)가 반환한 뒤에 띄운다.** opus 동시 ≤3 은 세션 전역이다(정본 `guides/model-guide.md` §5) — swarm 의 concurrency 상한 3 은 swarm 안만 막는다. 다른 Workflow 가 도는 동안 띄우면 합이 상한을 넘는다
 
-1. **준비** (위 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js && cmp -s {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js` 가 exit 0 일 때만 이어간다 — 비0 이면 L4(⛔ 원본 직접 호출·Lead 단독 아님)
+1. **준비** (위 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `python3 {플러그인 루트}/scripts/agent_concurrency.py --session "$CLAUDE_CODE_SESSION_ID" --stage opus={함께 돌 조각 수} && cp {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js && cmp -s {플러그인 루트}/workflows/swarm.js {WORK_DIR}/swarm.js` 가 exit 0 일 때만 이어간다 — `OVER:` 면 끝난 뒤 다시, 그 밖의 비0 은 L4(⛔ 원본 직접 호출·Lead 단독 아님). `{함께 돌 조각 수}` = 돌릴 조각 수 · 인자 `concurrency`(안 주면 3) · 3 가운데 가장 작은 수
 2. **고정 트리**: `python3 {플러그인 루트}/scripts/git_prep.py tree --repo {GIT_ROOT} --sha {sha} --into {WORK_DIR}` 가 exit 0 이고 경로 한 줄을 낼 때만 이어간다(래퍼가 git archive · tar 의 종료 코드를 둘 다 본다 — 셸 파이프의 종료 코드는 tar 의 것이라 git 실패를 가린다 · `{sha}` 는 16진 SHA 이고 리비전 식은 exit 10 · `{GIT_ROOT}` 는 `git rev-parse --show-toplevel` 의 절대 경로 — 공유 유틸의 상대 값도 exit 10). args `tree` = 그 경로(`{WORK_DIR}/swarm-tree-{sha}`) — 한 번 부를 때 SHA 하나, SHA 가 여럿이면 트리마다 따로 부른다. 권한: 소비자 `allowed-tools` 의 `Bash(python3 */scripts/*)`(무제한 `Bash` 면 그것) · `tar` 는 `schemas/tool-inventory.json` 에 선언돼 있다
 3. **호출**: `Workflow({ scriptPath: '{WORK_DIR}/swarm.js', args: { fragments, tree, effort } })` — `effort` = Lead 세션 effort(lead-effort · null 이면 넣지 않는다 — `modules/mode-gate.md` § effort). 선택 인자 `maxFragments`(기본 12) · `maxAgents`(기본 = 상한 2 × 돌릴 조각) · `concurrency`(기본 = 상한 3) · `agentType`(스크립트 `READ_ONLY_AGENTS` 안만 — 기본 `fz:review-correctness`)
 4. **반환**: `table` = 입력 조각마다 정확히 1행(`PASS` · `ISSUES` · `BLOCKED` — BLOCKED `reason` 은 budget · no-sha-method · worker-null · bad-status · worker-blocked). `mode:'fallback'` 이면 아래 § 실패 복구 사다리의 판별 표 — ⛔ Lead 단독 직행 아님 · 반환 뒤 심볼 도구 점검은 위 배치·호출 규약의 줄 그대로다(기본 워커 `fz:review-correctness` 는 심볼 도구를 가진다)

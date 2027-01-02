@@ -71,17 +71,17 @@ metadata:
 
 기본은 Lead 가 사용자와 대화하며 탐색한다(아래 Phase 0~4). 사용자가 `--deep` 을 말했을 때만 아래 Workflow 를 돌리고, 그 반환을 Phase 2 · 3 의 대화 재료로 쓴다. 문제가 커 보여도 권하거나 묻지 않는다.
 
-> 스크립트: `workflows/discover-adversarial.js` (플러그인 루트 상대 경로) — plan-structure · arch-lens 정의를 agentType(`fz:` 네임스페이스)으로 쓴다.
+> 스크립트: `workflows/discover-adversarial.js` — plan-structure · arch-lens 정의를 agentType(`fz:` 네임스페이스)으로 쓴다.
 
 ### 실행 절차 (Lead)
 
-1. **codeContext 선행 기록**: 심볼 탐색 산출 요약을 `{WORK_DIR}/discover/code-context.md`로 기록 (대형 입력은 파일 경로 전달 — `modules/workflow-contract.md`)
-2. **args 조립**: `problem`=사용자 요구사항 원문 / `codeContextPath`=요약 파일 절대 경로 / `constraintsKnown`=Phase 1 수집 제약 목록(스택 스킬을 불렀으면 그 요구 사항 한 항목 포함 — 위 `## 스택 스킬`) / `deep`=true (ts 불요 — wall-clock은 Lead 측정, args 고정 시 resume 캐시 적중) / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 넣지 않는다)
-2.5. **준비** (`modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js && cmp -s {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
-3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부 시 Lead 단독 전환 아님: `modules/workflow-contract.md` 우회 계약
+1. **codeContext 선행 기록**: 심볼 탐색 산출 요약을 `{WORK_DIR}/discover/code-context.md`로 기록 (대형 입력은 파일 경로 전달)
+2. **args 조립**: `problem`=사용자 요구사항 원문 / `codeContextPath`=요약 파일 절대 경로 / `constraintsKnown`=Phase 1 수집 제약 목록(스택 스킬을 불렀으면 그 요구 사항 한 항목 포함) / `deep`=true / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 넣지 않는다)
+2.5. **준비** (`modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정 포함): `python3 {플러그인 루트}/scripts/agent_concurrency.py --session "$CLAUDE_CODE_SESSION_ID" --stage sonnet=4 --stage opus=1 && cp {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js && cmp -s {플러그인 루트}/workflows/discover-adversarial.js {WORK_DIR}/discover-adversarial.js` 가 exit 0 일 때만 아래를 부른다 — `OVER:` 면 끝난 뒤 다시, 그 밖의 비0 은 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
+3. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/discover-adversarial.js', args })` — ⛔ 거부돼도 같다(우회 계약)
    - 렌즈 3 fan-out(sonnet, 독립 생성) → 병합(opus, 탈락 금지) → 경로별 평가(동시 ≤4 chunk) → 합성. budget 가드 내장
 4. **반환 처리**:
-   - `mode: 'workflow'` → `landscape`(Trade-off Table + Open Questions)를 Phase 2/3 사용자 대화 입력으로 사용. Lead가 `discover-journal.md` 기록 (canonical 경로 무변경)
+   - `mode: 'workflow'` → `landscape`(Trade-off Table + Open Questions)를 Phase 2/3 사용자 대화 입력으로 사용. Lead가 `discover-journal.md` 기록
    - `mode: 'fallback'` → ⛔ **바로 Lead 단독으로 가지 않는다**. 스크립트는 `args invalid`(입력 오류)와 `agent null`(일시 장애)에만
      이 값을 돌려준다 — 도구 부재가 아니다. `modules/workflow-contract.md` 판별 표로 분기(L1 분할 → L2 입력 수정 → L3 `resume` →
      L4 사용자 에스컬레이션). Lead 단독 REP 는 **사용자 승인 후**에만. 사유는 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 에 기록(규약: `experiment-log.md` 머리 문단)

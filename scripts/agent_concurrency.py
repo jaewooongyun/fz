@@ -16,16 +16,20 @@ Workflow 하나가 opus 를 여럿 띄우고 백그라운드 Agent 도 같은 �
      알림 뒤 다시 쓰였으면 재개로 보고 센다. 블록 밖의 task-id 는 알림이 아니다.
      background 가 아니면 대화록에 그 meta 의 toolUseId 를 tool_use_id 로 가진 tool_result 가 있으면 끝났다.
   에이전트 기록의 마지막 쓰기가 --stale-min 분보다 오래되면 세지 않고 STALE 로 따로 낸다.
-  모델은 이름에 opus · fable 이 들었는지로 가르고 나머지(sonnet · 모델 미상)는 other 다. Lead 세션 자신은 subagents 밖이라 세지 않는다.
+  모델은 이름에 opus · fable 이 들었는지로 가르고 나머지(sonnet 등)는 other 다. meta 에 모델이 없으면 그 에이전트 기록의 응답에 적힌
+  모델로 가르고, 아직 응답이 없으면 모른다 — 모르는 에이전트는 opus 와 fable 의 상한에 저마다 더하고 총에는 한 번 더한다(덜 세면 띄우기를
+  허락한다 · 첫 응답이 적히면 풀린다). Lead 세션 자신은 subagents 밖이라 세지 않는다.
 
-판정: --add opus=N · fable=N · sonnet=N 을 주면 (지금 수 + N) 이 opus ≤3 · fable ≤1 · 총 ≤4 중 하나라도 넘을 때 exit 1.
+판정: 한꺼번에 함께 도는 묶음을 주면 (지금 수 + 묶음) 이 opus ≤3 · fable ≤1 · 총 ≤4 중 하나라도 넘을 때 exit 1.
+  --stage opus=N,sonnet=N 은 묶음 하나다. 여러 번 주면 묶음마다 따로 견준다 — 차례로 도는 단계를 더하면 실제로 함께 도는 수보다 커진다.
+  --add opus=N 은 여러 번 준 것을 모두 더해 묶음 하나로 본다.
   총 = Lead 를 뺀 하위 에이전트 전부다 — 모델을 가리지 않는다(정본 줄의 뜻 · check_global_budget 과 같은 셈 · F-1207).
   값의 정본은 `guides/model-guide.md` §5 '동시 실행 상한' 줄이다 — 아래 상수는 새 정의가 아니다. --add 로 판정할 때마다
   check_global_budget.read_limits 로 정본을 읽어 상수와 대조하고, 못 읽거나 다르면 UNRUN 이다(옛 값으로 판정하지 않는다).
   출력은 개수 · 원천 · 모델 · 나이만 낸다(경로 · 세션 ID 를 내지 않는다).
 
-usage: agent_concurrency.py --session <id> [--root <세션 기록 루트>] [--stale-min 30] [--add opus=N] [--add fable=N] [--add sonnet=N] | --self-test
-exit: 0 상한 안(--add 가 없으면 보고만) · 1 더하면 상한을 넘는다(앞 것이 끝난 뒤 띄운다) ·
+usage: agent_concurrency.py --session <id> [--root <세션 기록 루트>] [--stale-min 30] [--stage opus=N[,sonnet=N]]… [--add opus=N]… | --self-test
+exit: 0 상한 안(묶음을 주지 않으면 보고만) · 1 더하면 상한을 넘는다(앞 것이 끝난 뒤 띄운다) ·
       2 UNRUN — 세션 기록 · 상한 정본을 못 찾거나 못 읽었다(stderr 첫 줄 'UNRUN:' · ⛔ 통과 아님)
 Python 3.9 stdlib 전용.
 """
@@ -98,7 +102,7 @@ def _pause():
 
 
 def _meta(path):
-    """agent-<id>.meta.json → dict. 없으면 {}(모델 미상 — other) · 있는데 못 읽으면 Unrun."""
+    """agent-<id>.meta.json → dict. 없으면 {} · 있는데 못 읽으면 Unrun."""
     if not os.path.isfile(path):
         return {}
     try:
@@ -107,6 +111,20 @@ def _meta(path):
     except (OSError, ValueError) as e:
         raise Unrun(f"{os.path.basename(path)} 를 읽지 못했다 — {type(e).__name__}") from e
     return meta if isinstance(meta, dict) else {}
+
+
+def _model(base, meta):
+    """에이전트 하나의 모델 — meta 의 model. 비었거나 inherit 면 그 에이전트 기록(base.jsonl)의 응답에 적힌 첫 모델(`<synthetic>` 같은 표지는
+    뺀다). 아직 응답이 없으면 None."""
+    name = meta.get("model")
+    if isinstance(name, str) and name not in ("", "inherit"):
+        return name
+    for ev in _jsonl(base + ".jsonl", "에이전트 기록", keep=('"model"',)) if os.path.isfile(base + ".jsonl") else ():
+        msg = ev.get("message")
+        name = msg.get("model") if isinstance(msg, dict) else None
+        if isinstance(name, str) and name[:1] not in ("", "<"):
+            return name
+    return None
 
 
 def _last_write(*paths):
@@ -184,7 +202,7 @@ def workflow_agents(sess):
             if not broken or again:
                 break
             _pause()
-        # 빈 agentId 도 어느 에이전트인지 모른다 — 모델 미상(other)으로 세면 opus · fable 상한을 넘겨 띄운다
+        # 빈 agentId 도 어느 에이전트인지 모른다 — 하나로 세면 opus · fable 상한을 넘겨 띄운다
         _, lost = fz_readers.journal_order([(t, k, None) for t, k, a in events if not (isinstance(a, str) and a)])   # agentId 를 None 으로 — 시작 · 결과 · 실패가 전부 결손으로 나온다
         if lost or broken:   # 깨진 줄도 어느 에이전트의 시작인지 모른다 — 건너뛰면 도는 에이전트를 덜 센다
             unread.append((len(lost) + len(broken), _last_write(jp)))
@@ -192,7 +210,7 @@ def workflow_agents(sess):
             left, bad = fz_readers.journal_order([e for e in events if e[2] == aid])   # agentId 마다 짝짓는다
             if left or bad:   # 남은 시작 · 짝 결손(key 를 못 읽은 줄 · 시작 없는 결과)은 도는 쪽으로 센다 — 덜 세면 띄우기를 허락한다
                 base = os.path.join(run, f"agent-{aid}")
-                rows.append(("wf", _meta(base + ".meta.json").get("model"), _last_write(base + ".jsonl", base + ".meta.json", jp)))
+                rows.append(("wf", _model(base, _meta(base + ".meta.json")), _last_write(base + ".jsonl", base + ".meta.json", jp)))
     return rows, unread
 
 
@@ -209,12 +227,12 @@ def direct_agents(sess, done, notices):
                 continue
         elif isinstance(meta.get("toolUseId"), str) and meta["toolUseId"] in done:
             continue
-        rows.append(("direct", meta.get("model"), last))
+        rows.append(("direct", _model(mp[: -len(".meta.json")], meta), last))
     return rows
 
 
 def count(root, sid, stale_min, now=None):
-    """세션 하나 → (센 수 {opus · fable · other}, 센 행, STALE 행). 행 = (분류, 원천, 모델, 마지막 쓰기 나이(분) 또는 None)."""
+    """세션 하나 → (센 수 {opus · fable · other · unknown}, 센 행, STALE 행). 행 = (분류, 원천, 모델, 마지막 쓰기 나이(분) 또는 None)."""
     transcript, sess = find_session(root, sid)
     done, notices = read_transcript(transcript)
     now = time.time() if now is None else now
@@ -223,15 +241,13 @@ def count(root, sid, stale_min, now=None):
     if lost:
         raise Unrun(f"Workflow journal 에 agentId 를 못 읽은 줄(깨진 줄 포함)이 {lost}개 있다"
                     f"(마지막 쓰기 {stale_min:g}분 안) — 어느 에이전트인지 몰라 셀 수 없다")
-    tally, running, stale = {"opus": 0, "fable": 0, "other": 0}, [], []
+    tally, running, stale = {"opus": 0, "fable": 0, "other": 0, "unknown": 0}, [], []
     for src, model, last in wf + direct_agents(sess, done, notices):
-        name = model.lower() if isinstance(model, str) else ""
-        kind = "fable" if "fable" in name else "opus" if "opus" in name else "other"
+        name = (model or "").lower()
+        kind = "unknown" if not name else "fable" if "fable" in name else "opus" if "opus" in name else "other"
         age = None if last is None else (now - last) / 60
         # ponytail: STALE 은 기록 파일 mtime 휴리스틱이다 — --stale-min 보다 오래 쓰지 않고 도는 에이전트는 빠지고(과소),
-        #   재개로 버려진 옛 agentId(같은 key 에 새 agentId 가 다시 시작 · 옛 시작은 결과 없이 남는다)는 --stale-min 안이면 센다(과대 — 띄우기를 막는 쪽).
-        #   모델 칸이 없는 meta 는 other 로 본다 — 세션 모델을 물려받은 호출이 칸을 비워 덜 센다(실기록 2026-12-20: 하위 에이전트
-        #   meta 1,036개 중 25개 · direct 20 · Workflow 5). 세션 모델(대화록 assistant 줄의 model)을 대입하면 닫힌다
+        #   재개로 버려진 옛 agentId(같은 key 에 새 agentId 가 다시 시작 · 옛 시작은 결과 없이 남는다)는 --stale-min 안이면 센다(과대 — 띄우기를 막는 쪽)
         if age is not None and age > stale_min:
             stale.append((kind, src, model, age))
             continue
@@ -241,13 +257,13 @@ def count(root, sid, stale_min, now=None):
 
 
 def parse_add(items):
-    """--add 값들 → {opus, fable, other} — sonnet · haiku 는 other 다(총에만 든다). 꼴이 틀리면 Unrun(판정 불가)."""
+    """묶음 하나의 `KIND=N` 값들 → {opus, fable, other} — sonnet · haiku 는 other 다(총에만 든다). 꼴이 틀리면 Unrun(판정 불가)."""
     add = {"opus": 0, "fable": 0, "other": 0}
     for it in items:
         k, _, v = it.partition("=")
         k = "other" if k in ("sonnet", "haiku") else k
         if k not in add or not re.fullmatch(r"[0-9]+", v):
-            raise Unrun(f"--add 는 opus=N · fable=N · sonnet=N 꼴이다 — {it!r}")
+            raise Unrun(f"묶음은 opus=N · fable=N · sonnet=N 꼴이다 — {it!r}")
         add[k] += int(v)
     return add
 
@@ -265,8 +281,8 @@ def canon_limits(root=PLUGIN_ROOT):
 
 def judge(tally, add):
     """(지금 수 + 더할 수) → (합계 글, 넘는 상한 목록) — 목록이 비면 상한 안.
-    총은 모델을 가리지 않는다 — sonnet · 모델 미상도 든다(check_global_budget 이 같은 정본 줄을 읽는 뜻 · F-1207)."""
-    o, f = tally["opus"] + add["opus"], tally["fable"] + add["fable"]
+    총은 모델을 가리지 않는다(check_global_budget 이 같은 정본 줄을 읽는 뜻 · F-1207). 모델을 모르는 것은 두 상한에 저마다 든다."""
+    o, f = (tally[k] + tally["unknown"] + add[k] for k in ("opus", "fable"))
     n = sum(tally.values()) + sum(add.values())
     over = [f"opus {o}>{MAX_OPUS}"] if o > MAX_OPUS else []
     over += [f"fable {f}>{MAX_FABLE}"] if f > MAX_FABLE else []
@@ -281,7 +297,9 @@ def report(tally, running, stale, stale_min):
     for tag, rows in (("RUN  ", running), ("STALE", stale)):
         for kind, src, model, age in rows:
             when = "?" if age is None else f"{age:.0f}분 전"
-            print(f"  {tag} {kind:<5} {src:<6} {model or '모델 미상'} · 마지막 쓰기 {when}")
+            print(f"  {tag} {kind:<7} {src:<6} {model or '모델 미상'} · 마지막 쓰기 {when}")
+    if tally["unknown"]:
+        print(f"  모델을 모르는 에이전트 {tally['unknown']} — 아직 응답이 없다. opus 와 fable 의 상한에 저마다 더한다(첫 응답이 적히면 풀린다)")
     print(f"상한(정본 guides/model-guide.md §5): opus ≤{MAX_OPUS} · fable ≤{MAX_FABLE} · 총 ≤{MAX_TOTAL}(모델 무관 · Lead 제외)")
 
 
@@ -560,7 +578,51 @@ def self_test():
             else:
                 raise AssertionError(f"UNRUN 이 아니다: {text!r}")
 
-    cells = [("wf-started-result-pair-not-counted", c_wf_pair), ("wf-started-only-counted", c_wf_open),
+    def c_f1204_stages(td):
+        # 출처: 머리말 판정 — 묶음마다 따로 견준다: 다른 sonnet 둘이 돌 때 sonnet 2 다음 fable 1 은 상한 안이고, 한 묶음으로 더하면 총 5 다 ·
+        #   어느 묶음이든 넘으면 1 · 쉼표는 한 묶음이다 · 꼴이 틀리면 2
+        session(td, direct={f"d{i}": (sonnet, None, None, 1) for i in range(2)})
+        rc, out, err = run(td, "--stage", "sonnet=2", "--stage", "fable=1")
+        assert rc == OK and out.count("OK:") == 2, (rc, out, err)
+        for argv in (["--add", "sonnet=2", "--add", "fable=1"], ["--stage", "sonnet=2,fable=1"], ["--stage", "sonnet=3", "--stage", "fable=1"]):
+            rc, out, err = run(td, *argv)
+            assert rc == OVER and "총 5>4" in out, (argv, rc, out, err)
+        rc, _, err = run(td, "--stage", "opus")
+        assert rc == UNRUN, (rc, err)
+        globals()["MAX_OPUS"] = 9   # 정본과 다른 상수로 묶음을 판정하지 않는다
+        try:
+            rc, _, err = run(td, "--stage", "opus=1")
+        finally:
+            globals()["MAX_OPUS"] = 3
+        assert rc == UNRUN and "다르다" in err, (rc, err)
+
+    def answered(td, aid, *models):
+        """td 세션의 직접 에이전트 기록에 응답 줄을 쓴다."""
+        put(os.path.join(td, "p", "s", "subagents", f"agent-{aid}.jsonl"),
+            jl([{"type": "user", "message": {"role": "user"}}] + [{"type": "assistant", "message": {"model": m}} for m in models]), 1)
+
+    def c_f1204_from_transcript(td):
+        # 출처: 머리말 원천 — meta 에 모델이 없거나 inherit 면 그 에이전트 기록의 응답에 적힌 모델이다(표지 <synthetic> 은 뺀다)
+        session(td, direct={"d1": (None, None, None, 1), "d2": ("inherit", None, None, 1), "d3": (sonnet, None, None, 1)},
+                wf=[("wf_a", [ev("started", "k1", "a1")], {"a1": (None, 1)})])
+        answered(td, "d1", "<synthetic>", opus)
+        answered(td, "d2", opus)
+        answered(td, "d3", opus)   # meta 에 모델이 있으면 그것이다
+        put(os.path.join(td, "p", "s", "subagents", "workflows", "wf_a", "agent-a1.jsonl"), jl([{"message": {"model": "claude-fable-5-2"}}]), 1)
+        assert tally(td) == {"opus": 2, "fable": 1, "other": 1, "unknown": 0}, tally(td)
+
+    def c_f1204_unknown(td):
+        # 출처: 머리말 원천 — 모르는 에이전트는 opus 와 fable 의 상한에 저마다, 총에는 한 번 든다
+        session(td, direct={"d1": (None, None, None, 1), "d2": (None, None, None, 1)}, transcript=[])
+        os.remove(os.path.join(td, "p", "s", "subagents", "agent-d1.jsonl"))   # 막 뜬 에이전트 — 기록 파일이 아직 없다
+        put(os.path.join(td, "p", "s", "subagents", "agent-d1.meta.json"), "{}", 1)
+        os.remove(os.path.join(td, "p", "s", "subagents", "agent-d2.meta.json"))
+        for stage, want, word in (("opus=2", OK, "총 3"), ("opus=3", OVER, "opus 4>3"), ("fable=1", OVER, "fable 2>1"), ("sonnet=3", OK, "총 4"), ("sonnet=4", OVER, "총 5>4")):
+            rc, out, err = run(td, "--stage", stage)
+            assert rc == want and word in out and "모델을 모르는 에이전트 1" in out, (stage, rc, out, err)
+
+    cells = [("f1204-stages-judged-apart", c_f1204_stages), ("f1204-model-from-transcript", c_f1204_from_transcript),
+             ("f1204-model-unknown-counts-to-caps", c_f1204_unknown), ("wf-started-result-pair-not-counted", c_wf_pair), ("wf-started-only-counted", c_wf_open),
              ("wf-stale-reported-not-counted", c_wf_stale), ("bg-no-notice-counted", c_bg_no_notice),
              ("bg-notice-after-last-write-not-counted", c_bg_notice_after), ("bg-rewritten-after-notice-counted", c_bg_rewritten),
              ("bg-task-id-outside-notice-block-counted", c_bg_outside_block),
@@ -594,29 +656,29 @@ def main(argv=None):
     ap.add_argument("--session", help='세션 id — 보통 "$CLAUDE_CODE_SESSION_ID"')
     ap.add_argument("--root", help="세션 기록 루트 (기본 $CLAUDE_CONFIG_DIR/projects · 없으면 ~/.claude/projects)")
     ap.add_argument("--stale-min", type=float, default=30.0, help="에이전트 기록의 마지막 쓰기가 이 분보다 오래되면 세지 않는다(STALE)")
-    ap.add_argument("--add", action="append", default=[], metavar="KIND=N", help="더 띄울 수 opus=N · fable=N · sonnet=N — 주면 상한을 판정한다")
+    ap.add_argument("--stage", action="append", default=[], metavar="KIND=N[,KIND=N]", help="함께 도는 묶음 하나 — 여러 번 주면 묶음마다 따로 상한을 판정한다")
+    ap.add_argument("--add", action="append", default=[], metavar="KIND=N", help="더 띄울 수 opus=N · fable=N · sonnet=N — 모두 더해 묶음 하나로 판정한다")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
     try:
-        add = parse_add(a.add)
-        if a.add:
+        stages = ([parse_add(a.add)] if a.add else []) + [parse_add(s.split(",")) for s in a.stage]
+        if stages:
             canon_limits()
         tally, running, stale = count(a.root or default_root(), a.session or "", a.stale_min)
     except Unrun as e:
         print(f"UNRUN: {e} (⛔ 통과 아님)", file=sys.stderr)
         return UNRUN
     report(tally, running, stale, a.stale_min)
-    if not a.add:
-        print("판정 없음 — --add 가 없어 보고만 한다")
-        return OK
-    total, over = judge(tally, add)
-    if over:
-        print(f"OVER: 더하면 {total} — {' · '.join(over)} (앞 것이 끝난 뒤 띄운다)")
-        return OVER
-    print(f"OK: 더해도 {total} — 상한 안")
-    return OK
+    if not stages:
+        print("판정 없음 — 묶음(--stage · --add)이 없어 보고만 한다")
+    rc = OK
+    for add in stages:
+        total, over = judge(tally, add)
+        print(f"OVER: 더하면 {total} — {' · '.join(over)} (앞 것이 끝난 뒤 띄운다)" if over else f"OK: 더해도 {total} — 상한 안")
+        rc = OVER if over else rc
+    return rc
 
 
 if __name__ == "__main__":

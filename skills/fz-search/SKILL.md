@@ -237,15 +237,14 @@ CLAUDE.md `## Architecture` 섹션에 정의된 프로젝트 아키텍처 패턴
 
 ## 병렬 교차 검증 (`--deep`)
 
-> Cross-Verify 패턴은 `workflows/search-cross-verify.js` 가 평탄화 구현한다.
-> 스크립트: `workflows/search-cross-verify.js` (플러그인 루트 상대) — agents/의 search-symbolic·search-pattern·**plan-structure** 정의를 agentType(`fz:`)으로 재사용. 규약: `modules/workflow-contract.md`.
+> 스크립트: `workflows/search-cross-verify.js` — agents/의 search-symbolic·search-pattern·**plan-structure** 정의를 agentType(`fz:`)으로 재사용. 규약: `modules/workflow-contract.md`.
 > **모델 배정**: Stage 1·2는 `search-*`(sonnet 성격 — retrieval·breadth), **Stage 3 병합은 `plan-structure` 렌즈 + `fable`** — `workflows/*.js` 에서 fable 을 쓰는 유일한 자리다(`scripts/lint-model-explicit.sh` 의 `EXPECTED_FABLE` 이 센다).
 
 ### 실행 절차 (Lead)
 
 1. **args 조립**: `query`=탐색 질의 원문 / `codeContext`=탐색 허용 범위(경로·디렉토리 — 명시적으로 한정) / `effort`=`python3 "${FZ_PLUGIN_ROOT}/scripts/mode_gate.py" lead-effort` 의 `effort.value`(null 이면 뺀다 · `modules/mode-gate.md` § effort)
-1.5. **준비** (`modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정과 self-contained 확인 포함): `cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — 비0 이면 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
-2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — ⛔ 거부 시 Lead 단독 전환 아님: `modules/workflow-contract.md` 우회 계약
+1.5. **준비** (`modules/workflow-contract.md` 0단계 — 매 호출 · 경로 판정 포함): `python3 {플러그인 루트}/scripts/agent_concurrency.py --session "$CLAUDE_CODE_SESSION_ID" --stage sonnet=2 --stage fable=1 && cp {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js && cmp -s {플러그인 루트}/workflows/search-cross-verify.js {WORK_DIR}/search-cross-verify.js` 가 exit 0 일 때만 아래를 부른다 — `OVER:` 면 끝난 뒤 다시, 그 밖의 비0 은 L4(⛔ 원본 직접 호출 · Lead 단독 전환 아님)
+2. **Workflow 호출**: `Workflow({ scriptPath: '{WORK_DIR}/search-cross-verify.js', args })` — ⛔ 거부돼도 같다(우회 계약)
    - Stage 1 독립 병렬(symbolic+pattern, 피어 미주입) → Stage 2 교차(FP 판정+보완) → **Stage 3 병합(`fable` — 수렴 merge 판단 지점)** → 등급은 스크립트 binary 규칙. 총 5-call
 3. **반환 처리**: `mode:'workflow'` → results(신뢰도 포함)를 출력 형식으로 정리 / `mode:'fallback'` → ⛔ 자동 전환 아님 — `modules/workflow-contract.md` 판별 표로 분기(L3 `resume` 우선) · 순차 모드 강등은 L4 승인 뒤 · 사유 저장소 밖 로그 `${FZ_RUN_STATE:-~/.fz/runs}/experiment-log.md` 기록(규약: `experiment-log.md` 머리 문단)
 3.5. **심볼 팔 점검** (반환 뒤 · 보고 모드): `python3 "${FZ_PLUGIN_ROOT}/scripts/fz_wf_metrics.py" --mcp-audit --wf {runId 폴더명} --only-label stage1-symbolic` — 출력 낱말에 맞는 표지 `[심볼 팔: …]` 한 줄을 결과에 싣는다(낱말별 표지는 `modules/symbol-tools-audit.md` · 그 라벨의 워커가 없으면 표지 없이 판정 못 한 사실을 적는다)
