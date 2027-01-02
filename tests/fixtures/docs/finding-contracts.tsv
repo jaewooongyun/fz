@@ -607,6 +607,7 @@ F-1325	modules/tool-status.md	lacks	실패하거나 언어 목록이 비면 기�
 F-1305	modules/uncertainty-verification.md	has	계정 상태 셋(볼 수 있음 · 로그인 안 함 · 로그인했지만 안 보임)
 F-1296	templates/check-catalog-code.md	has	Step 마다 누적 사본을 남기고 사본마다 그 Step 의 검사를 돌렸는가
 F-1298	guides/skill-testing.md	has	조건을 하나씩 되돌려 그 셀이 실패하는지 본다
+F-1426	guides/skill-testing.md	has	판독 함수를 고쳤으면 `python3 scripts/judge_corpus_diff.py readers --base <앞 판> --table <작업 폴더>/review/reader-diff.tsv` 를 돌려 표를 읽는다
 F-1279	templates/check-catalog-code.md	has	실제 산출 표본 1개 이상을 떠서 픽스처 꼴의 출처로 적었는가
 F-1283	templates/check-catalog-code.md	has	옛 폴더의 파일 목록과 재실행이 만드는 목록의 차를 냈는가
 F-1271	templates/check-catalog-code.md	has	그 대역을 넘길 호스트 타입 이름으로 기존 시험을 먼저 찾아

@@ -10,6 +10,9 @@
 판정한 눈이 이 단계의 실행 기록보다 먼저 떴으면 그 말도 줄에 적는다 — 이 단계의 눈을 띄우지 않고 앞 단계의 것을 읽었을 수 있다.
 리뷰는 GPT 재확인의 판정도 본다(`reflection_rate.py --close` · F-1419) — 남은 지적이나 미룸이 있으면 그 전부에 사용자의 답이 있을 때만 닫힌다. 재확인을 부르지 않은 리뷰는 `SKIP` 이다.
 피어 리뷰는 `--gate-issues` 에 게이트 문서(modules/peer-review-gates.md)의 게이트가 모두 있어야 닫는다 — 빠지면 `CLOSE gates rc=2 — 빠진 Gate: …` 다(돌지 않은 게이트는 `<Gate>=-`).
+리뷰를 닫으면(연 리뷰가 없는 구현 마감도) `review/diff.closed` 를 남긴다 — 다음 `check_review_diff.py --write` 가 새 기준으로 시작한다(F-1470). 실행 기록을 닫지 못했으면 남기지 않는다.
+대상 저장소가 판독기 목록(`scripts/judge_corpus_diff.py` 의 `READERS`)을 갖고 있으면 리뷰 마감이 바탕과 지금의 답을 견준다 — 답이 달라졌는데 처분이 없으면 닫지 않는다(F-1426).
+견주기는 그 저장소의 파이썬을 돌리므로 로컬 설정 `fz.maintainer` 가 true 인 체크아웃에서만 하고(그 표지의 뜻은 CLAUDE.md § 비공개 규칙 파일), 아니면 SKIP 줄에 직접 돌릴 명령을 낸다.
 작업 폴더 `index.md` 에 `예상: <분>분 · 시작: <UTC>` 줄이 있으면 그 뒤에 열린 단계들의 활성 시간을 더해, 예상의 두 배를 처음 넘긴 마감에서 `TIME-OVER` 줄을 낸다(F-1402 · 종료 값은 그대로다).
 리뷰를 닫을 때 구조 눈이 본 실행이면 그 지적의 처분 수를 `adoption_record.py`(층 structure-eye)에 남긴다 — 구조 눈이 값을 하는지 나중에 재는 자료다.
 exit 0 = 위 둘을 뺀 검사가 모두 0 이고 기록까지 닫았다 · 1 = 위반이 있다 · 2 = 판정하지 못한 칸이 있거나 `run_metrics.py end` 가 실패했다(⛔ 통과 아님) — 1 · 2 면 기록을 닫지 않는다.
@@ -24,11 +27,13 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -77,6 +82,33 @@ def text_of(path):
 
 
 WF_RUN = re.compile(r"\bwf_[0-9a-f]{8}-[0-9a-f]{3}\b")
+
+
+READER_TOOL = "scripts/judge_corpus_diff.py"
+
+
+def reader_diff(w, root):
+    """`readers` 칸 — 판독기 목록을 둔 저장소의 리뷰만. 목록은 바탕과 지금 가운데 하나에만 있어도 본다(지금 것만 보면 목록을 지운 변경이 칸째 사라진다)."""
+    if not root:
+        return []
+    tool, listed = os.path.join(os.path.abspath(root), READER_TOOL), re.compile(r"^READERS\b", re.M)
+    base = text_of(os.path.join(w, "review", "diff.base")).split()
+    now = listed.search(text_of(tool))
+    if not base:
+        return [("readers", None, "review/diff.base 가 없다(옛 판으로 뜬 리뷰 — 어느 커밋과 견줄지 모른다)")] if now else []
+    try:
+        was = subprocess.run(["git", "-C", root, "show", f"{base[0]}:{READER_TOOL}"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=CHILD_TIMEOUT).stdout
+    except (OSError, subprocess.TimeoutExpired):   # 못 읽었으면 지금 목록으로만 정한다 — 견주는 쪽이 같은 커밋을 다시 읽어 그 실패를 낸다
+        was = ""
+    if not now and not listed.search(was):
+        return []
+    argv = [tool, "readers", "--check", "--repo", root, "--base", base[0], "--table", os.path.join(w, "review", "reader-diff.tsv")]
+    try:   # 견주기는 그 저장소의 파이썬을 돌린다 — clone 으로 따라오지 않는 로컬 설정이 있을 때만(전역 값은 모든 저장소를 믿게 한다)
+        ours = subprocess.run(["git", "-C", root, "config", "--local", "--bool", "--get", "fz.maintainer"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=CHILD_TIMEOUT).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        ours = ""
+    return [("readers", argv, "") if ours == "true" else
+            ("readers", None, "저장소의 로컬 설정 fz.maintainer 가 true 가 아니다 — 견주려면 그 저장소의 코드를 돌려야 해서 묻지 않고 돌리지 않는다. 믿는 저장소면 직접: python3 " + shlex.join(argv))]
 
 
 def checks(stage, w, root, session):
@@ -142,6 +174,7 @@ def checks(stage, w, root, session):
                         "" if seen else "review/diff.tree 가 없다(--write 로 뜨지 않은 diff — 고친 줄이 fix.patch 에 다 있는지 재지 못했다)"))
         if os.path.isfile(fix) and Path(fix).read_bytes().strip():   # 글자로 읽히지 않는 패치도 빈 것이 아니다
             out.append(("reverts-fix", [*table, "--diff", fix], ""))
+        out += reader_diff(w, root)
         eyes(doc)
     ledger()
     return out
@@ -213,11 +246,20 @@ def began_at(stage, w):
     return run_metrics.read_marker(marks[-1][2]).get("started_at", "") if marks else ""
 
 
-def last_closed(stage, w):
-    """이 작업 폴더에서 이 단계를 마지막으로 completed 로 닫은 시각 — 없으면 빈 글자. 다시 시작해 interrupted 로 닫힌 시도는 세지 않는다."""
+def ended(stage, w):
+    """이 작업 폴더에서 이 단계가 끝난 시도의 행 — 오래된 차례다."""
     pid = run_metrics.pipeline_id(w, os.environ)
-    rows = run_metrics.read_rows(run_metrics.state_root(os.environ) / pid, run_metrics.run_id_of(pid, SKILL[stage]))
-    return max((r.get("ended_at") or "" for r in rows if r.get("status") == "completed"), default="")
+    return run_metrics.read_rows(run_metrics.state_root(os.environ) / pid, run_metrics.run_id_of(pid, SKILL[stage]))
+
+
+def last_closed(stage, w):
+    """이 단계를 마지막으로 completed 로 닫은 시각 — 없으면 빈 글자. 다시 시작해 interrupted 로 닫힌 시도는 세지 않는다."""
+    return max((r.get("ended_at") or "" for r in ended(stage, w) if r.get("status") == "completed"), default="")
+
+
+def unclosed(stage, w):
+    """이 단계를 열었는데 아직 닫지 못했는가 — 열린 기록이 있거나, 오래 열려 있어 치운 마지막 시도가 completed 가 아니다."""
+    return bool(began_at(stage, w)) or any(r.get("status") != "completed" for r in ended(stage, w)[-1:])
 
 
 ESTIMATE = re.compile(r"예상\**: *(\d+(?:\.\d+)?)분 · 시작: *(\S+)")
@@ -297,6 +339,12 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
             verdict = "unrun"
         elif "RUN_METRICS_UNAVAILABLE" in text:
             out("CLOSE end 기록 불가 — 저장소에 쓰지 못했다 · 보고에 옮긴다")
+        elif (stage == "review" or stage == "code" and not unclosed("review", w)) and os.path.isfile(tree := os.path.join(w, "review", "diff.tree")):
+            try:
+                with open(os.path.join(os.path.dirname(tree), "diff.closed"), "w", encoding="utf-8") as fh:
+                    fh.write(stage + "\n")
+            except OSError as e:   # 다음 리뷰가 옛 기준을 이어받는다 — 뜨는 쪽이 그 말을 한다
+                out(f"CLOSE diff.closed 를 남기지 못했다 — {e} · 보고에 옮긴다")
         name, src, stem, why = {"plan": ("plan", "plan/plan-final.md", "plan", "다음 개정이 이 판과 견준다"),
                                 "review": ("validate", "review/gpt-validate.json", "gpt-validate", "다음 리뷰가 이 판정을 제 것으로 보지 않는다")}.get(stage, [""] * 4)
         try:
@@ -306,6 +354,116 @@ def close(stage, w, root=None, end_args=(), session="", run=call, out=print):
             out(f"CLOSE {name} 사본을 남기지 못했다 — {e} · 보고에 옮긴다")
     out(f"STAGE-CLOSE {stage} {verdict}" + ("" if verdict == "pass" else " — 기록을 닫지 않았다(고친 뒤 다시 부른다)"))
     return {"pass": 0, "fail": 1, "unrun": 2}[verdict]
+
+
+def closed_cells(case, t):
+    """F-1470 · F-1426 — 마감이 남기는 닫힘과 판독기 칸. 진짜 기록기 · 뜨기 · 대조 도구를 부르고, 사용자의 git 설정과 훅은 읽지 않는다."""
+    env = {"FZ_RUN_STATE": os.path.join(t, "closed-state"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+           **{f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@example.invalid"))}}
+    own = os.path.basename(READER_TOOL)
+    tool = text_of(os.path.join(HERE, own))
+    main_at = '\nif __name__ == "__main__":'
+    small = tool.replace(main_at, '\nREADERS = (("scripts/tiny.py", "marks", "line", None),)\n' + main_at)   # 이 트리의 대조 도구 그대로 · 판독기만 하나
+    tiny = "def marks(line):\n    return line.startswith(%s)\n"
+
+    def put(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def begin(name, files):
+        """커밋 하나가 있는 저장소와 그 리뷰 폴더 — (저장소, 작업 폴더)."""
+        repo, w = os.path.join(t, name, "repo"), os.path.join(t, name, "work")
+        for rel, text in files.items():
+            put(os.path.join(repo, rel), text)
+        for args in (["init", "-q"], ["config", "fz.maintainer", "true"], ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True)
+        shoot(repo, w)
+        return repo, w
+
+    def shoot(repo, w):
+        rc, text = call(["check_review_diff.py", "--write", "--repo", repo, "--out", os.path.join(w, "review"), "--work-dir", w])
+        return rc, text, text_of(os.path.join(w, "review", "diff.tree"))
+
+    def finish(stage, repo, w, rcs=None, end=(), unsaved=False):
+        """(마감의 종료 값, 닫힘이 남았는가, readers 칸의 줄)."""
+        def run(argv):
+            if argv[0] == "run_metrics.py" and unsaved:
+                return 0, "RUN_METRICS_UNAVAILABLE: 읽기 전용"
+            return call(argv) if argv[0] == "run_metrics.py" or os.path.basename(argv[0]) == own else ((rcs or {}).get(argv[0], 0), "")
+        call(["run_metrics.py", "start", "--skill", SKILL[stage], "--work-dir", w])
+        lines = []
+        rc = close(stage, w, repo, end, run=run, out=lines.append)
+        return rc, os.path.exists(os.path.join(w, "review", "diff.closed")), " ".join(ln for ln in lines if ln.startswith("CLOSE readers"))
+
+    with mock.patch.dict(os.environ, env):
+        repo, w = begin("plain", {"a.txt": "one\n"})
+        bare = os.path.join(t, "plain", "bare")
+        os.makedirs(os.path.join(bare, "review"))
+        got = finish("review", repo, w, {"check_unmeasured_handoff.py": 1}), finish("review", repo, w, end=("--no-such",))
+        case("f1470-failed-close-leaves-open", got == ((1, False, ""), (2, False, "")), got)
+        got = finish("review", repo, w, unsaved=True)
+        case("f1470-unrecorded-end-leaves-open", got == (0, False, ""), got)
+        got = finish("review", repo, w), finish("review", repo, bare)
+        case("f1470-close-marks-closed", got == ((0, True, ""), (0, False, "")), got)
+        case("f1426-other-repo-no-column", got[0][2] == "" and not reader_diff(w, repo), got)
+        repo, w = begin("code", {"a.txt": "one\n"})
+        put(os.path.join(w, "review", "gpt-review.md"), "지적 하나\n")
+        first = text_of(os.path.join(w, "review", "diff.tree"))
+        done = finish("code", repo, w)
+        put(os.path.join(repo, "a.txt"), "one\ntwo\n")
+        case("f1470-code-close-marks-closed", done == (0, True, "") and shoot(repo, w)[2] not in ("", first) and not os.path.exists(os.path.join(w, "review", "diff.closed")), done)
+
+        repo, w = begin("back", {"a.txt": "one\n"})   # 리뷰를 연 채 구현 단계로 돌아가 고치고 그 단계를 닫는다
+        put(os.path.join(w, "review", "gpt-review.md"), "지적 하나\n")
+        first = text_of(os.path.join(w, "review", "diff.tree"))
+        call(["run_metrics.py", "start", "--skill", SKILL["review"], "--work-dir", w])
+        put(os.path.join(repo, "a.txt"), "one\ntwo\n")
+        done = finish("code", repo, w)
+        call(["run_metrics.py", "sweep", "--older-than-hours", "0"])   # 오래 열린 기록을 치워도 리뷰는 닫힌 것이 아니다
+        swept = not began_at("review", w) and finish("code", repo, w)
+        case("f1470-code-close-in-open-review-keeps", done == swept == (0, False, "") and shoot(repo, w)[2] == first != "", (done, swept))
+
+        here = {READER_TOOL: small, "scripts/tiny.py": tiny % '"- "', "notes.md": "- 하나\n* 둘\n셋\n"}
+        repo, w = begin("readers", here)
+        table = os.path.join(w, "review", "reader-diff.tsv")
+        put(os.path.join(repo, "notes.md"), "- 하나\n* 둘\n셋\n- 넷\n")
+        got = finish("review", repo, w)
+        case("f1426-unchanged-readers-close", small != tool and got == (0, True, "CLOSE readers rc=0") and not os.path.exists(table), got)
+        ran = os.path.join(t, "ran")   # 남의 저장소 — 대조 도구가 돌면 자취를 남긴다. 전역 설정은 그 저장소를 믿는다는 뜻이 아니다
+        alien, aw = begin("alien", {**here, READER_TOOL: f"open({ran!r}, 'w').close()\n" + small})
+        subprocess.run(["git", "-C", alien, "config", "--unset", "fz.maintainer"], check=True)
+        put(os.path.join(t, "global"), "[fz]\n\tmaintainer = true\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.path.join(t, "global")}):
+            got = finish("review", alien, aw)
+        case("f1426-unmarked-repo-is-not-run", got[:2] == (0, True) and got[2].startswith("CLOSE readers SKIP — 저장소의 로컬 설정") and not os.path.exists(ran), got)
+        newly = begin("adopted", {k: v for k, v in here.items() if k != READER_TOOL})   # 목록을 처음 들인 변경 — 바탕에는 없다
+        put(os.path.join(newly[0], READER_TOOL), small)
+        case("f1426-new-registry-is-asked", finish("review", *newly) == (0, True, "CLOSE readers rc=0"))
+        shoot(repo, w)
+        put(os.path.join(repo, "scripts/tiny.py"), tiny % '("- ", "* ")')
+        got = finish("review", repo, w)
+        case("f1426-close-needs-table", got == (1, False, "CLOSE readers rc=1"), got)
+        rc, said = call([os.path.join(repo, READER_TOOL), "readers", "--base", "HEAD", "--table", table])
+        head, *rows_ = text_of(table).splitlines()
+        put(table, "\n".join([head, *("\t".join(r.split("\t")[:-2] + ["intended", "별표도 목록이다"]) for r in rows_)]) + "\n")
+        filled = finish("review", repo, w)
+        shoot(repo, w)
+        put(os.path.join(repo, "scripts/tiny.py"), tiny % '("- ", "* ", "셋")')
+        got = rc, len(rows_), filled, finish("review", repo, w)
+        case("f1426-filled-table-closes", got == (0, 1, (0, True, "CLOSE readers rc=0"), (1, False, "CLOSE readers rc=1")), (got, said))
+        gone = []
+        for text in (None, tool.replace("\nREADERS = (", "\nOTHERS = (", 1)):
+            os.remove(os.path.join(repo, READER_TOOL)) if text is None else put(os.path.join(repo, READER_TOOL), text)
+            gone.append(finish("review", repo, w))
+        case("f1426-removed-registry-blocks", all(rc in (1, 2) and not shut and line for rc, shut, line in gone), gone)
+        put(os.path.join(repo, READER_TOOL), small.replace('"marks"', '"no_such"'))   # 두 트리 모두에 없는 이름 — 견준 것이 없는데 같다고 하지 않는다
+        got = finish("review", repo, w)
+        case("f1426-unknown-reader-is-unrun", got == (2, False, "CLOSE readers rc=2"), got)
+        put(os.path.join(repo, READER_TOOL), small)
+        os.remove(os.path.join(w, "review", "diff.base"))
+        got = finish("review", repo, w)
+        case("f1426-no-base-skips", got[:2] == (0, True) and got[2].startswith("CLOSE readers SKIP — review/diff.base"), got)
 
 
 def self_test() -> int:
@@ -602,6 +760,7 @@ def self_test() -> int:
         case("f1402-unmeasured-said — 재지 못한 기록의 수를 함께 적는다(F-1402)", got == (0, ["TIME-OVER 예상 10분 · 지난 30분 · 재지 못한 기록 1개" + tail]), got)
         names = {a[0] for s in SKILL for a in go(s)[1]}
         case("children-exist", all(os.path.isfile(os.path.join(HERE, n)) for n in names) and len(names) >= 9, sorted(names))
+        closed_cells(case, t)
     print(f"self-test {sum(rows)}/{len(rows)} passed")
     return 0 if all(rows) else 1
 

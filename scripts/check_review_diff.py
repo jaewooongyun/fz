@@ -5,7 +5,12 @@
 
 뜨기: 지금 작업 트리를 임시 인덱스로 트리 하나에 담고(추적하지 않는 신규 · 지운 · 옮긴 파일 포함 · .gitignore 와 `--out` · `--work-dir` 폴더 제외 — 만든 쪽의 계획과
 기록이 보는 쪽에 섞이지 않는다. 사용자의 인덱스와 파일은 건드리지 않는다. 신규 파일 내용은 `.git/objects` 에 참조 없는 객체로 남고 git 이 치운다) 기준과 그 트리를 비교한다. 손으로 이어 붙이지 않으므로 빠뜨릴 자리가 없다.
-  --write      <out>/diff.patch(앞 것은 diff.prev.patch) 와 <out>/diff.tree(그때의 작업 트리 — `--end` 여도 작업 트리다)를 쓴다
+  --write      <out>/diff.patch(앞 것은 diff.prev.patch) · <out>/diff.tree(그때의 작업 트리 — `--end` 여도 작업 트리다) · <out>/diff.base(첫 줄 = 바탕, 둘째 줄 =
+               검토 대상의 끝: `--end` 커밋이나 `WORKTREE`)를 쓴다
+               열린 리뷰(diff.tree 가 있고 마감이 남긴 diff.closed 가 없고 fix.patch 나 판정 파일이 있다)에서 다시 부르면 diff.tree 와 diff.base 를 지키고 처음 바탕부터 다시
+               뜬다 — 덮으면 앞에서 고친 줄이 처음 diff 에 섞여 재확인 대상에서 사라진다(F-1470). 끝이 다르거나 바탕 기록이 없으면 바꾸지 않고 2 로 끝난다
+  --new        열린 리뷰를 두고 새 리뷰를 시작한다(--write 와 함께). 앞 fix.patch 는 fix.prev.patch 로 옮기고 판정 파일은 건드리지 않는다.
+               앞 리뷰를 닫지는 않는다 — 그 리뷰의 재확인이 남긴 지적은 마감이 계속 처분을 묻는다
   --write-fix  <out>/diff.tree 뒤로 바뀐 것만 <out>/fix.patch 에 쓴다 — 리뷰가 본 뒤 고친 줄이다. 바뀐 것이 없으면 빈 파일이다.
                바뀐 파일 이름을 한 줄로 낸다 — 눈이 읽는 동안 고친 자리다(F-1213)
   --check-fix  쓰지 않고 <out>/fix.patch 가 지금 고친 줄과 같은지만 본다. 고친 줄이 있는데 파일이 없거나 다르면 1 — 마감이 고친 줄을 빠뜨리지 않는다(F-1394)
@@ -23,22 +28,25 @@
 삭제 대조(F-724): 같은 status 의 삭제 경로(` D` · `D ` — 개명의 원래 경로는 세지 않는다) ⊆ diff 의 삭제 파일(`deleted file mode` ·
 `+++ /dev/null`). `git add -N . ; git diff` 꼴은 삭제를 인덱스에 올려 diff 에서 지운다 — wave 다섯 곳의 리뷰 입력 빌더가 이 꼴로 삭제를 빠뜨렸다.
 
-사용: check_review_diff.py --write --repo DIR --out DIR [--work-dir DIR] [--base REF(기본 HEAD)] [--end COMMIT(작업 트리 대신)]
+사용: check_review_diff.py --write --repo DIR --out DIR [--work-dir DIR] [--base REF(기본 HEAD)] [--end COMMIT(작업 트리 대신)] [--new]
       check_review_diff.py --write-fix|--check-fix --repo DIR --out DIR [--work-dir DIR]
       check_review_diff.py --diff FILE --repo DIR [--work-dir DIR] | --self-test
-exit(뜨기): 0 썼다(`review-diff: files=N …` · 변경 0 이면 `files=0` 줄을 낸다) · 2 뜨지 못했다(git 저장소 아님 · 기준 없음 · 앞 트리 없음)
+exit(뜨기): 0 썼다(`review-diff: files=N …` · 변경 0 이면 `files=0` 줄을 낸다) · 2 뜨지 못했다(git 저장소 아님 · 기준 없음 · 앞 트리 없음 · 열린 리뷰의 끝이 다르거나 바탕 기록이 없음)
 exit(--check-fix): 0 같다 · 1 다르거나 없다 · 2 견주지 못했다(뜨기의 2 와 같은 까닭)
 exit(대조): 0 신규 · 삭제 파일 전부 포함 · 1 빠진 신규 · 삭제 파일 있음(경로 출력) · 2 대조 불가(diff 를 못 읽음 · git 저장소 아님 — ⛔ 통과 아님)
 """
 import argparse
 import codecs
 import contextlib
+import glob
+import io
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 
 class GitFail(Exception):
@@ -266,6 +274,12 @@ def first_tree(out_dir):
         raise GitFail(f"앞 트리가 없다 — --write 를 먼저 돌린다({e})")
 
 
+def review_open(out_dir):
+    """앞에서 뜬 기준에 기대는 것(고친 줄 · 눈의 판정)이 이미 있고 마감하지 않았는가."""
+    there = lambda *names: any(glob.glob(os.path.join(glob.escape(out_dir), n)) for n in names)   # noqa: E731
+    return there("diff.tree") and not there("diff.closed") and there("fix.patch", "self-review.md", "gpt-review*", "gpt-validate*")
+
+
 def diff_body(repo, out_dir, base, end, work_dir):
     """(저장소 뿌리, 작업 트리의 id, 견준 끝 트리의 id, diff 글) — 못 뜨면 GitFail."""
     top, work = snapshot(repo, [out_dir, work_dir])
@@ -290,22 +304,44 @@ def check_fix(repo, out_dir, end=None, out=sys.stdout, work_dir=None):
     return 0 if same else 1
 
 
-def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None):
+def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_dir=None, new=False):
     os.makedirs(out_dir, exist_ok=True)
-    tree_file = os.path.join(out_dir, "diff.tree")
+    at = lambda name: os.path.join(out_dir, name)   # noqa: E731
+    kept = not new and review_open(out_dir)
     try:
-        base = first_tree(out_dir) if fix else base
+        if fix:
+            base = first_tree(out_dir)
+        else:
+            start, stop = (_git(repo, "rev-parse", "--verify", f"{r}^{{}}").decode().strip() if r else "WORKTREE" for r in (base, end))
+            if kept:
+                try:
+                    with open(at("diff.base"), encoding="utf-8") as fh:
+                        first, was = fh.read().split()
+                except (OSError, ValueError):
+                    raise GitFail("열린 리뷰인데 그 바탕 기록(diff.base)이 없다 — 처음 바탕을 되살릴 수 없다. 새 리뷰면 `--new`")
+                if was != stop:
+                    raise GitFail(f"열린 리뷰의 끝은 {was[:12]} 인데 {stop[:12]} 을 받았다 — 다른 대상이다. 새 리뷰면 `--new`")
+                print("review-base: 열린 리뷰다 — 처음 기준을 지킨다" + (f"(받은 바탕 {start[:12]} 대신 처음 바탕 {first[:12]})" if first != start else "")
+                      + ". 새 리뷰면 `--new`", file=out)
+                start = first
+            base = start
         top, work, tree, body = diff_body(repo, out_dir, base, end, work_dir)
         names = _git(top, "-c", "core.quotePath=false", "diff", "--name-status", "-z", base, tree)
     except GitFail as e:
         print(f"UNRUN: diff 를 뜨지 못했다 — {e} (⛔ 통과 아님)", file=out)
         return 2
-    path = os.path.join(out_dir, "fix.patch" if fix else "diff.patch")
+    path = at("fix.patch" if fix else "diff.patch")
     if not fix:
         if os.path.exists(path):
-            os.replace(path, os.path.join(out_dir, "diff.prev.patch"))
-        with open(tree_file, "w", encoding="utf-8") as fh:
-            fh.write(work + "\n")
+            os.replace(path, at("diff.prev.patch"))
+        if not kept:   # 새 리뷰 — 앞 리뷰의 닫힘과 고친 줄이 이 기준에 붙지 않는다
+            if os.path.exists(at("fix.patch")):
+                os.replace(at("fix.patch"), at("fix.prev.patch"))
+            for name, text in (("diff.base", f"{start}\n{stop}\n"), ("diff.tree", work + "\n")):
+                with open(at(name), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(at("diff.closed"))
     with open(path, "wb") as fh:
         fh.write(body)
     left, rows = iter(names.decode("utf-8", "replace").split("\0")), []
@@ -320,6 +356,89 @@ def write(repo, out_dir, base="HEAD", end=None, fix=False, out=sys.stdout, work_
     if note:
         print(note, file=out)
     return 0
+
+
+def base_cells(check, d):
+    """F-1470 · F-1426 — 기준을 언제 지키고 언제 새로 뜨는가. 사용자의 git 설정과 훅은 읽지 않는다."""
+    env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **{f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@example.invalid"))}}
+    made = []
+
+    def put(path, text, how="w"):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, how, encoding="utf-8") as fh:
+            fh.write(text)
+
+    def files(folder):
+        return {n: open(os.path.join(folder, n), encoding="utf-8").read() for n in sorted(os.listdir(folder))}
+
+    def begin(*left, **kw):
+        """한 번 뜬 리뷰 — (저장소, 산출 폴더, 그때의 파일). left = 그 뒤 폴더에 남은 기록."""
+        made.append(1)
+        repo, rv = (os.path.join(d, f"base{len(made)}", n) for n in ("repo", "review"))
+        put(os.path.join(repo, "a.txt"), "one\n")
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "c1"]):
+            _git(repo, *args)
+        put(os.path.join(repo, "a.txt"), "seen\n", "a")
+        rc = write(repo, rv, out=open(os.devnull, "w"), **kw)
+        for n in left:
+            put(os.path.join(rv, n), "지적 하나\n")
+        return repo, rv, files(rv) if rc == 0 else {}
+
+    def again(repo, rv, **kw):
+        out = io.StringIO()
+        return write(repo, rv, out=out, **kw), files(rv), out.getvalue()
+    with mock.patch.dict(os.environ, env):
+        repo, rv, first = begin()
+        head = _git(repo, "rev-parse", "HEAD").decode()
+        _git(repo, "tag", "-a", "v1", "-m", "v1")
+        ends = [again(repo, os.path.join(d, f"end{i}"), **kw)[1]["diff.base"] for i, kw in enumerate(({"base": "v1"}, {"end": "HEAD"}))]
+        check("f1426-base-recorded", first.get("diff.base") == f"{head}WORKTREE\n" and ends == [f"{head}WORKTREE\n", head + head], (first, ends))
+        put(os.path.join(repo, "a.txt"), "more\n", "a")
+        rc, now, _ = again(repo, rv)
+        check("f1470-no-record-overwrites", rc == 0 and now["diff.tree"] != first["diff.tree"] and "+more" in now["diff.patch"], now)
+
+        repo, rv, first = begin()   # 눈의 판정이 아직 파일로 없어도 고친 줄을 떴으면 열린 리뷰다
+        put(os.path.join(repo, "a.txt"), "fixed\n", "a")
+        write(repo, rv, fix=True, out=open(os.devnull, "w"))
+        put(os.path.join(repo, "a.txt"), "again\n", "a")
+        rc, now, _ = again(repo, rv)
+        fixes = again(repo, rv, fix=True)[1]["fix.patch"]
+        check("f1470-rewrite-keeps-fix-lines", rc == 0 and now["diff.tree"] == first["diff.tree"] and "+again" in now["diff.patch"]
+              and "+fixed" in fixes and "+again" in fixes and "+seen" not in fixes, (now, fixes))
+        _git(repo, "commit", "-qam", "c2")
+        rc, now, said = again(repo, rv)
+        check("f1470-rewrite-keeps-first-base", rc == 0 and now["diff.base"] == first["diff.base"] and "+seen" in now["diff.patch"] and "처음 바탕" in said, (now, said))
+
+        kept = []
+        for name in ("self-review.md", "gpt-review.md", "gpt-review-ab12.json", "gpt-validate-1.json", "notes.md"):
+            repo, rv, first = begin(name)
+            put(os.path.join(repo, "a.txt"), "more\n", "a")
+            kept.append(again(repo, rv)[1]["diff.tree"] == first["diff.tree"])
+        check("f1470-verdict-only-keeps", kept == [True] * 4 + [False], kept)
+
+        repo, rv, first = begin("gpt-review.md", end="HEAD")
+        _git(repo, "commit", "-qam", "c2")
+        was = files(rv)
+        got = [again(repo, rv, **kw) for kw in ({"end": "HEAD"}, {})] + [again(repo, rv, end="HEAD~1")[:1]]
+        check("f1470-other-end-refused", [g[0] for g in got] == [2, 2, 0] and all(g[1] == was and "`--new`" in g[2] for g in got[:2]), got)
+
+        repo, rv, first = begin("gpt-review.md")
+        os.remove(os.path.join(rv, "diff.base"))
+        rc, now, said = again(repo, rv)
+        check("f1470-no-base-refused", rc == 2 and now == {k: v for k, v in {**first, "gpt-review.md": "지적 하나\n"}.items() if k != "diff.base"} and "`--new`" in said, (rc, now, said))
+
+        fresh = []
+        for left, argv in ((("self-review.md", "fix.patch", "diff.closed"), []), (("self-review.md", "fix.patch"), ["--new"])):
+            repo, rv, first = begin(*left)
+            _git(repo, "commit", "-qam", "c2")
+            put(os.path.join(repo, "a.txt"), "next\n", "a")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = main(["--write", *argv, "--repo", repo, "--out", rv])
+            now = files(rv)
+            fresh.append((rc, now["diff.base"] != first["diff.base"], now["diff.tree"] != first["diff.tree"], "+seen" in now["diff.patch"], sorted(now), now["self-review.md"]))
+        want = (0, True, True, False, ["diff.base", "diff.patch", "diff.prev.patch", "diff.tree", "fix.prev.patch", "self-review.md"], "지적 하나\n")
+        check("f1470-closed-starts-fresh", fresh[0] == want, fresh[0])
+        check("f1470-new-flag-overwrites", fresh[1] == want, fresh[1])
 
 
 def self_test():
@@ -345,6 +464,7 @@ def self_test():
 
     env = dict(os.environ, GIT_AUTHOR_NAME="fixture-user", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="fixture-user", GIT_COMMITTER_EMAIL="t@t")
     with tempfile.TemporaryDirectory(prefix="fz-review-diff-") as d:
+        base_cells(check, d)
         repo = os.path.join(d, "repo")
         os.makedirs(os.path.join(repo, "c"))
         with open(os.path.join(repo, "a.txt"), "w") as fh:
@@ -488,8 +608,9 @@ def self_test():
             GIT_TIMEOUT = keep
         check("git-timeout-is-unrun", rc24 == 2 and sets24 == (None, None), f"{rc24} {sets24}")
         s19, s20 = Sink(), Sink()
-        write(repo, out_dir, base="HEAD", end="HEAD", out=s19, work_dir=wd)
-        write(repo, out_dir, fix=True, out=s20, work_dir=wd)
+        ended = os.path.join(d, "ended")   # 끝이 다른 대상은 다른 폴더의 리뷰다
+        write(repo, ended, base="HEAD", end="HEAD", out=s19, work_dir=wd)
+        write(repo, ended, fix=True, out=s20, work_dir=wd)
         check("fix-after-end-starts-from-work-tree", "files=0" in s19.text and "files=0" in s20.text, f"{s19.text} {s20.text}")
         s21 = Sink()
         check("work-dir-is-repo-root-unrun", write(repo, out_dir, out=s21, work_dir=repo) == 2 and "저장소 루트" in s21.text, s21.text)
@@ -614,6 +735,7 @@ def main(argv):
     ap.add_argument("--out", help="뜬 diff 를 둘 폴더")
     ap.add_argument("--base", default="HEAD", help="비교 기준(--write · 기본 HEAD)")
     ap.add_argument("--end", help="작업 트리 대신 이 커밋까지(--write)")
+    ap.add_argument("--new", action="store_true", help="열린 리뷰를 두고 새 기준으로 시작한다(--write)")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--work-dir", help="작업 폴더 — 저장소 안이면 뜨는 diff 와 untracked 대조에서 뺀다")
     a = ap.parse_args(argv)
@@ -622,7 +744,7 @@ def main(argv):
             ap.error("--write · --write-fix · --check-fix 에는 --out 이 있어야 한다")
         if a.check_fix:
             return check_fix(a.repo, a.out, end=a.end, work_dir=a.work_dir)
-        return write(a.repo, a.out, base=a.base, end=a.end, fix=a.write_fix, work_dir=a.work_dir)
+        return write(a.repo, a.out, base=a.base, end=a.end, fix=a.write_fix, work_dir=a.work_dir, new=a.new)
     return run(a.diff, a.repo, work_dir=a.work_dir)
 
 

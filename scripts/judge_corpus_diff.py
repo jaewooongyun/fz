@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# lint:no-root-anchor — 대조할 두 트리(--old-root · --new-root)와 표는 인자로 받는다(플러그인 루트를 추론하지 않는다)
+# lint:no-root-anchor — run 의 두 트리와 표는 인자로 받는다. readers 는 이 파일이 든 저장소의 판독기를 견주므로 기본 저장소가 그 저장소다(--repo 로 바꾼다)
 """실사용 입력 양성 대조 — 판정기를 고칠 때 옛 판과 새 판을 실제 입력 코퍼스에 함께 돌려, 판정이 달라진 범주를 양방향으로 센다.
 
 적대 검토는 「통과로 뒤집히는 입력」을 찾도록 지시받아 흔한 입력의 과잉 거부를 체계적으로 찌르지 않는다. 실사용 입력을 두 판에
@@ -16,22 +16,34 @@
   judge_corpus_diff.py run --old-root DIR --new-root DIR --transcripts DIR [--surface bash|fence] [--last N] [--examples K]
                            [--out TSV] [--dispositions TSV]
   judge_corpus_diff.py check-reviewed TSV --root DIR   (exit 0 = 머리의 new sha 가 --root 트리와 같고 모든 행에 처분 · 근거가 있다)
+  judge_corpus_diff.py readers --base COMMIT --table TSV [--check] [--repo DIR]
   judge_corpus_diff.py --self-test
 --dispositions: `범주<TAB>처분<TAB>근거` 줄 — 같은 범주의 --out 행에 채운다. 처분 = intended · old-false-positive · accepted-overblock.
+
+readers — 글을 읽는 함수(READERS)를 고쳤을 때, 저장소에 실제로 있는 글을 바탕 커밋의 함수와 지금 함수에 함께 읽혀 답이 달라진 입력을 표로 낸다(F-1426).
+  표의 마지막 두 칸(처분 · 근거)을 사람이 채운다. 그대로인 행의 처분은 다시 만들어도 이어 받는다 — 입력이 하나라도 늘면 새 행이다.
+  --check 는 표를 쓰지 않고 다시 견준다: exit 1 = 표에 없거나 처분 · 근거가 빈 행 · 목록에서 빠진 판독기. 달라진 답이 없으면 표가 없어도 0 이다.
 """
 # lint:no-root-anchor — 판정할 두 트리는 --old-root · --new-root 인자로 받는다(파일 위치로 플러그인 루트를 추론하지 않는다)
 from __future__ import annotations
 # fz-readers: waived fence=2 — 판정 말뭉치 글의 펜스 본문을 언어별로 추출한다(본문 추출 — fz_readers 는 안팎 판정만)
 import argparse
+import ast
 import collections
+import contextlib
 import hashlib
+import importlib
+import io
 import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 SURFACES = {
     "bash": ("mods/fz-guard/hooks/guard.py", "mods/fz-guard/hooks/shell_tokens.py", "mods/fz-guard/hooks/command_reads.py"),
@@ -275,7 +287,370 @@ def check_reviewed(path, root) -> list:
     return probs
 
 
+# ── 판독기 대조(readers) ─────────────────────────────────────────────
+
+def _launch(m, x):
+    """진입점 판독은 파일마다 두 번 — 모든 줄이 한 hunk 인 변경과, hunk 없이 이름만 바뀐 변경."""
+    path, lines = x[0], x[1].splitlines()
+    return [m.launch_surface({path: lines}, {}, [{"path": path, "changed": True, "text": lines}]), m.launch_surface({}, {}, [], {path})]
+
+
+def _refs(m, x):
+    """표로 줄을 대는 판독 — 참조 문서와 그 표는 이 프로세스에서 한 번만 읽는다(부를 때마다 읽으면 17만 줄에 15초가 든다)."""
+    if not hasattr(m, "_docs_once"):
+        m._docs_once, table, parsed = {p.language: m.pack_doc(p) for p in m.lang_packs.packs()}, m.plugin_table, {}
+        m.pack_doc = lambda p: m._docs_once[p.language]
+        m.plugin_table = lambda d: parsed[id(d)] if id(d) in parsed else parsed.setdefault(id(d), table(d))
+    return m.plugin_refs({"x.swift": [x]})
+
+
+_FR, _ST, _SC = "scripts/fz_readers.py", "scripts/shell_tokens.py", "scripts/shell_comments.py"
+_ES, _RS, _GD = "scripts/check_evidence_slots.py", "scripts/risk_scan.py", "mods/fz-guard/hooks/guard.py"
+# (모듈, 함수, 입력 종류, 부르는 식 — None 이면 함수(입력)). 소비자가 부르는 것을 그 답 전체가 나오는 꼴로 올린다.
+#   입력 종류: line = 문서 · 셸 · 파이썬의 줄과 파이썬 문자열 안의 줄 · text = 문서 전문 · shell = 셸 전문 · 문서의 셸 펜스와 줄 안 백틱 코드 · 파이썬 문자열 · file = (경로, 전문)
+READERS = (
+    *((_FR, f, "line", None) for f in ("field_value", "value_written", "md_cells", "read_state", "cost_excuse", "typed_text", "directive_free",
+                                       "cost_complaint")),
+    *((_FR, f, "text", None) for f in ("split_frontmatter", "frontmatter_close", "frontmatter_pairs", "frontmatter", "frontmatter_body",
+                                       "folded_frontmatter", "outside_fences", "unfenced_lines")),
+    (_FR, "fence_mask", "text", lambda m, x: m.fence_mask(x.split("\n"))),
+    (_FR, "md_tables", "text", lambda m, x: m.md_tables(m.unfenced_lines(x))),
+    (_FR, "squash_command", "shell", None),
+    *((_ST, f, "shell", None) for f in ("lex", "words", "segments", "all_words", "write_sites")),
+    (_ST, "simple_commands", "shell", lambda m, x: (lambda t: t if m.is_unknown(t) else list(m.simple_commands(t)))(m.lex(x))),
+    (_ST, "commands", "shell", lambda m, x: m.commands(m.lex(x), shells=True)),
+    (_ST, "defined_functions", "shell", lambda m, x: (lambda t: t if m.is_unknown(t) else m.defined_functions(t))(m.lex(x))),
+    (_SC, "comments", "shell", None),
+    (_ES, "impact_scan_rows", "text", None),
+    (_ES, "table_rows", "text", None),
+    (_RS, "plugin_table", "text", lambda m, x: m.plugin_table(x.split("\n"))),
+    (_RS, "plugin_refs", "line", _refs),
+    (_RS, "launch_surface", "file", _launch),
+    *((_GD, f, "shell", None) for f in ("bash_write", "check_write_chain", "review_events")),
+)
+# 공용 판독기 세 파일의 공개 함수는 위 목록이나 여기에 있어야 한다 — 까닭 없이 빠진 판독기를 자체 시험이 잡는다
+NOT_READERS = {
+    _FR: {"value_blank": "이미 판독한 값을 받는다", "message_text": "메시지 블록을 받는다", "is_tool_result": "메시지 블록을 받는다",
+          "human_prompt": "대화록 한 줄(dict)을 받는다", "answer_of": "답 맵을 받는다", "journal_order": "사건 목록을 받는다", "first_n": "출력 도우미다"},
+    _ST: {"is_unknown": "판독한 값을 받는다", "nested": "토큰을 받는다", "in_quotes": "자리를 함께 받는다 — 그 구간은 lex 가 정한다",
+          "js_template": "셸이 아니라 JS 원문과 자리를 받는다", "self_test": "시험이다"},
+    _SC: {"self_test": "시험이다"},
+}
+READER_HEAD = ("id", "reader", "count", "old", "new", "places", "disposition", "note")
+
+
+def _name(reader) -> str:
+    return f"{reader[0]}:{reader[1]}"
+
+
+def unlisted(rel: str, source: str) -> list:
+    """`source`(rel 의 전문)의 공개 함수 가운데 READERS 에도 NOT_READERS 에도 없는 것."""
+    known = {r[1] for r in READERS if r[0] == rel} | set(NOT_READERS.get(rel, ()))
+    return [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and not n.name.startswith("_") and n.name not in known]
+
+
+def _plain(x):
+    """답을 JSON 으로 — 토큰(namedtuple)은 꼴 이름을 앞에 단 목록 · 집합은 정렬한다."""
+    if isinstance(x, dict):
+        return {str(k): _plain(v) for k, v in x.items()}
+    if isinstance(x, tuple) and hasattr(x, "_fields"):
+        return [type(x).__name__, *map(_plain, x)]
+    if isinstance(x, (set, frozenset)):
+        return sorted((_plain(v) for v in x), key=str)
+    if isinstance(x, (list, tuple)):
+        return [_plain(v) for v in x]
+    return x if x is None or isinstance(x, (str, int, float, bool)) else repr(x)
+
+
+def readers_worker(root: str, part: str, kind: str) -> int:
+    """stdin = {inputs, only} — `part` 폴더의 판독기 가운데 `kind` 를 읽는 것을 `root` 트리의 것으로 부른다. only 가 없으면 답의 지문, 있으면 그 번호들의 답 전문."""
+    job = json.load(sys.stdin)
+    sys.path.insert(0, str(pathlib.Path(root) / part))
+    out = {"gone": {}, "got": {}, "listed": []}
+
+    def module(rel):
+        return importlib.import_module(pathlib.Path(rel).stem)
+    for i, (rel, fn, reads, call) in enumerate(READERS):
+        if (os.path.dirname(rel), reads) != (part, kind) or job["only"] is not None and str(i) not in job["only"]:
+            continue
+        try:
+            m = module(rel)
+            f = getattr(m, fn)
+        except Exception as e:   # noqa: BLE001 — 없거나 못 싣는 판독기는 그것이 답이다(조용히 빼지 않는다)
+            out["gone"][i] = type(e).__name__
+            continue
+        xs, got = job["inputs"], []
+        for k in range(len(xs)) if job["only"] is None else job["only"][str(i)]:
+            try:
+                a = json.dumps(_plain(f(xs[k]) if call is None else call(m, xs[k])), ensure_ascii=False, sort_keys=True)
+            except Exception as e:   # noqa: BLE001 — 예외도 답이다
+                a = f"예외 {type(e).__name__}"
+            got.append(a if job["only"] is not None else hashlib.sha1(a.encode("utf-8", "replace")).hexdigest()[:16])
+        out["got"][i] = got
+    if (part, kind) == ("scripts", "line") and job["only"] is None:   # 그 트리의 목록 — 거기 실제로 있는 판독기만(이미 없어진 함수는 목록에서 빼도 된다)
+        try:
+            for r in module("judge_corpus_diff.py").READERS:
+                if re.search(rf"^def {re.escape(r[1])}\(", (pathlib.Path(root) / r[0]).read_text(encoding="utf-8"), re.M):
+                    out["listed"].append(_name(r))
+        except Exception:   # noqa: BLE001 — 목록이 없던 판이다
+            pass
+    json.dump(out, sys.stdout, ensure_ascii=False)
+    return 0
+
+
+def _tracked(root) -> list:
+    p = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True, check=True)
+    return sorted({x for x in p.stdout.decode("utf-8", "surrogateescape").split("\0") if x})
+
+
+def reader_inputs(root, rels) -> dict:
+    """{종류: {입력: [자리]}} — file 의 입력은 [경로, 전문] 의 JSON 이다."""
+    out = {k: collections.defaultdict(list) for k in ("line", "text", "shell", "file")}
+    for rel in rels:
+        try:
+            t = (pathlib.Path(root) / rel).read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):   # 지운 파일 · 그림
+            continue
+        out["file"][json.dumps([rel, t], ensure_ascii=False)].append(rel)
+        ext = os.path.splitext(rel)[1]
+        if ext not in (".md", ".sh", ".py"):
+            continue
+        for n, ln in enumerate(t.split("\n"), 1):
+            out["line"][ln].append(f"{rel}:{n}")
+            for x in re.findall(r"`([^`]+)`", ln) if ext == ".md" else ():   # 부르는 꼴은 스킬 문서의 줄 안에 적힌 것이 많다(리뷰 시작 · 마감은 거기에만 있다)
+                out["shell"][x].append(f"{rel}:{n}")
+        if ext == ".md":
+            out["text"][t].append(rel)
+            for m in FENCE_RE.finditer(t):
+                if m[1].lower() in ("bash", "sh", "zsh", "shell"):
+                    out["shell"][m[2]].append(f"{rel}:{t.count(chr(10), 0, m.start()) + 1}")
+        elif ext == ".sh":
+            out["shell"][t].append(rel)
+        else:
+            try:
+                nodes = list(ast.walk(ast.parse(t)))
+            except (SyntaxError, ValueError):   # 일부러 깨뜨린 시험 입력 — 줄은 위에서 이미 담았다
+                continue
+            for n in nodes:
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.strip():
+                    out["shell"][n.value].append(f"{rel}:{n.lineno}")
+                    for k, ln in enumerate(n.value.split("\n")):
+                        out["line"][ln].append(f"{rel}:{n.lineno + k}")
+    return out
+
+
+def _narrow(a: str, b: str) -> tuple:
+    """두 답에서 달라진 부분만 — 목록은 한쪽에만 있는 원소, dict 는 값이 다른 칸. 나눌 수 없으면 전문이다."""
+    try:
+        x, y = json.loads(a), json.loads(b)
+    except ValueError:
+        return a, b
+    dump = lambda v: json.dumps(v, ensure_ascii=False, sort_keys=True)   # noqa: E731
+    if isinstance(x, list) and isinstance(y, list):
+        cx, cy = collections.Counter(map(dump, x)), collections.Counter(map(dump, y))
+        if cx != cy:
+            return tuple("[" + ", ".join(sorted((p - q).elements())) + "]" for p, q in ((cx, cy), (cy, cx)))
+    if isinstance(x, dict) and isinstance(y, dict):
+        ks = [k for k in sorted(set(x) | set(y)) if (k in x, x.get(k)) != (k in y, y.get(k))]
+        return tuple(dump({k: d[k] for k in ks if k in d}) for d in (x, y))
+    return a, b
+
+
+def compare_readers(repo, base: str, rels=None) -> tuple:
+    """(행 목록, 목록에서 빠진 판독기, 입력 수) — 행 = {id, reader, count, old, new, places}. rels 는 시험이 입력 파일을 줄일 때만 준다."""
+    tar = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", base], capture_output=True)
+    if tar.returncode:
+        raise SystemExit(f"측정 실패 — 바탕 커밋을 펴지 못했다({base}): {tar.stderr.decode('utf-8', 'replace').strip()[-200:]}")
+    with tempfile.TemporaryDirectory() as t:
+        tarfile.open(fileobj=io.BytesIO(tar.stdout)).extractall(t)
+        olds = sorted(str(p.relative_to(t)) for p in pathlib.Path(t).rglob("*") if p.is_file())
+        new, old = reader_inputs(repo, rels or _tracked(repo)), reader_inputs(t, rels or olds)
+        places = {k: {**{x: ["(옛) " + p for p in ps] for x, ps in old[k].items() if x not in new[k]}, **new[k]} for k in new}
+        keys = {k: list(v) for k, v in places.items()}
+        sent = {k: [json.loads(x) for x in v] if k == "file" else v for k, v in keys.items()}
+
+        def ask(root, job, only=None):
+            # 모듈을 싣는 것이 `__pycache__` 를 남기지 않게 -B · 두 트리의 같은 이름 모듈이 섞이지 않게 트리와 폴더마다 새 프로세스다
+            p = subprocess.run([sys.executable, "-I", "-B", os.path.abspath(__file__), "_readers", str(root), *job], capture_output=True, text=True,
+                               input=json.dumps({"inputs": sent[job[1]], "only": only}), timeout=900)
+            try:
+                return json.loads(p.stdout)
+            except ValueError:
+                raise SystemExit(f"측정 실패 — {' '.join(job)} 판독기 exit={p.returncode} {p.stderr.strip()[-300:]}")
+
+        def both(job):
+            with ThreadPoolExecutor(2) as ex:
+                a, b = ex.map(lambda r: ask(r, job), (t, repo))
+                want = {i: [k for k, (x, y) in enumerate(zip(a["got"][i], b["got"][i])) if x != y] for i in a["got"] if i in b["got"]}
+                want = {i: ks for i, ks in want.items() if ks}
+                fa, fb = ex.map(lambda r: ask(r, job, want)["got"] if want else {}, (t, repo))
+            return a, b, want, fa, fb
+        jobs = sorted({(os.path.dirname(r[0]), r[2]) for r in READERS})
+        with ThreadPoolExecutor(len(jobs)) as ex:
+            done = list(ex.map(both, jobs))
+    groups = collections.defaultdict(list)
+    for a, b, want, fa, fb in done:
+        for i in {*a["gone"], *b["gone"]}:   # 한 트리에만 있는 판독기 — 입력마다가 아니라 한 행이다
+            x, y = (f"부르지 못함({g['gone'][i]})" if i in g["gone"] else "있음" for g in (a, b))
+            if x != "있음" and y != "있음":
+                raise SystemExit(f"측정 실패 — 목록의 {_name(READERS[int(i)])} 를 두 트리 모두에서 부르지 못했다")
+            groups[_name(READERS[int(i)]), x, y].append(("", ["모든 입력"]))
+        for i, ks in want.items():
+            kind = READERS[int(i)][2]
+            for k, x, y in zip(ks, fa[i], fb[i]):
+                # 행은 좁힌 답으로 묶고 id 에는 전문을 넣는다 — 좁힌 답은 차례를 잃어 다른 답이 앞 처분을 물려받는다
+                groups[(_name(READERS[int(i)]), *_narrow(x, y))].append(("\0".join((keys[kind][k], x, y)), places[kind][keys[kind][k]]))
+    rows = []
+    for (name, x, y), hits in sorted(groups.items()):
+        mark = [name, x, y, sorted(hashlib.sha1(k.encode("utf-8", "replace")).hexdigest() for k, _ in hits)]
+        rows.append({"id": hashlib.sha1(json.dumps(mark, ensure_ascii=False).encode("utf-8", "replace")).hexdigest()[:12], "reader": name, "count": len(hits),
+                     "old": x, "new": y, "places": ", ".join(p for _, ps in hits for p in ps)})
+    listed = next(a["listed"] for a, _, _, _, _ in done if a["listed"]) if any(a["listed"] for a, *_ in done) else []
+    return rows, sorted(set(listed) - {_name(r) for r in READERS}), {k: len(v) for k, v in keys.items()}
+
+
+def _cell(x) -> str:   # 답은 JSON 글이라 탭과 줄바꿈이 이미 `\\t` · `\\n` 이다
+    s = str(x)
+    return s if len(s) <= 400 else f"{s[:400]} …({len(s) - 400}자 더)"
+
+
+def table_dispositions(path) -> dict:
+    """{행 id: (처분, 근거)} — 표가 없으면 빈 dict."""
+    try:
+        lines = pathlib.Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    return {c[0]: (c[6].strip(), c[7].strip()) for c in (ln.split("\t") for ln in lines[1:]) if len(c) == len(READER_HEAD)}
+
+
+def cmd_readers(a, rels=None) -> int:
+    top = subprocess.run(["git", "-C", a.repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode:
+        print(f"측정 실패 — git 저장소가 아니다: {a.repo}")
+        return 2
+    try:
+        rows, dropped, n = compare_readers(top.stdout.strip(), a.base, rels)
+    except SystemExit as e:
+        print(e)
+        return 2
+    had = table_dispositions(a.table)
+    probs = [f"목록에서 빠진 판독기 {x} — 바탕의 목록에 있고 바탕 트리에 그 함수가 있다" for x in dropped]
+    for r in rows:
+        disp, note = had.get(r["id"], ("", ""))
+        r["disposition"], r["note"] = disp, note
+        if disp not in DISPOSITIONS or not note:
+            probs.append(f"처분 · 근거가 {'빈' if r['id'] in had else '표에 없는(`--check` 없이 다시 만든다)'} 행 {r['id']} {r['reader']} {r['count']}건")
+    print(f"판독기 {len(READERS)}개 · 입력 줄 {n['line']} · 문서 {n['text']} · 셸 {n['shell']} · 파일 {n['file']} · 답이 달라진 행 {len(rows)}개")
+    if a.check:
+        for p in probs:
+            print("REJECT " + p)
+        return 1 if probs else 0
+    pathlib.Path(a.table).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(a.table).write_text("\n".join(["\t".join(READER_HEAD)] + ["\t".join(_cell(r[c]) if c != "places" else r[c] for c in READER_HEAD) for r in rows])
+                                     + "\n", encoding="utf-8")
+    print(f"--table {a.table} — 처분이 빈 행 {sum(1 for r in rows if r['disposition'] not in DISPOSITIONS or not r['note'])}개")
+    for x in dropped:
+        print("WARN 목록에서 빠진 판독기 " + x)
+    return 0
+
+
 # ── self-test ──────────────────────────────────────────────────────
+
+def readers_self_test(case) -> None:
+    """이 저장소를 베낀 임시 저장소에서 판독기를 하나씩 좁혀 본다 — 원본 트리는 읽기만 한다."""
+    here = pathlib.Path(__file__).resolve().parents[1]
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    for rel in NOT_READERS:
+        src = (here / rel).read_text(encoding="utf-8")
+        case(f"f1426-public-readers-listed — {rel}", unlisted(rel, src) == [] and unlisted(rel, src + "\n\ndef read_more(text):\n    return text\n") == ["read_more"],
+             unlisted(rel, src))
+    with tempfile.TemporaryDirectory() as t:
+        c, tsv = pathlib.Path(t) / "repo", pathlib.Path(t) / "t.tsv"
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(c), *a], check=True, capture_output=True, env=env)   # noqa: E731
+        for rel in _tracked(here):
+            if (here / rel).is_file():
+                (c / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(here / rel, c / rel)
+        states = [f"상태 {n}: seq 안 씀 — 대체: 까닭 {n}\n" for n in "가나다라"]
+        (c / "few.md").write_text("# 적은 입력\n" + "".join(states[:3]), encoding="utf-8")
+        (c / "few.py").write_text(f"NOTE = {states[0]!r}\n", encoding="utf-8")   # 소스 줄과 그 문자열의 값은 다른 입력이다 — 줄 머리를 보는 판독기는 값만 읽는다
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "base")
+        few = ["few.md"]
+
+        def go(edits=None, rels=few, check=False, table=tsv):
+            """파일마다 (글 → 글)을 얹고 한 번 견준 뒤 되돌린다 — (rc, 출력, 표의 행)."""
+            kept = {rel: (c / rel).read_text(encoding="utf-8") for rel in edits or {}}
+            for rel, fn in (edits or {}).items():
+                (c / rel).write_text(fn(kept[rel]), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cmd_readers(argparse.Namespace(repo=str(c), base="HEAD", table=str(table), check=check), rels)
+            for rel, txt in kept.items():
+                (c / rel).write_text(txt, encoding="utf-8")
+            lines = table.read_text(encoding="utf-8").splitlines() if table.exists() else []
+            return rc, out.getvalue(), [dict(zip(READER_HEAD, ln.split("\t"))) for ln in lines[1:]]
+
+        def wrap(name, body):
+            return lambda s: s.replace('\nif __name__ == "__main__":', f"\n_whole_{name} = {name}\n\n\n{body}\n\n\nif __name__ == \"__main__\":") \
+                if '\nif __name__ == "__main__":' in s else s + f"\n\n_whole_{name} = {name}\n\n\n{body}\n"
+        lose = {_FR: wrap("read_state", "def read_state(line):\n    return None if '안 씀 — 대체' in str(line) else _whole_read_state(line)")}
+        fill = lambda: tsv.write_text("\n".join(ln if k == 0 else "\t".join(ln.split("\t")[:6] + ["intended", "일부러 좁혔다"])   # noqa: E731
+                                                for k, ln in enumerate(tsv.read_text(encoding="utf-8").splitlines())) + "\n", encoding="utf-8")
+
+        rc, out, rows = go(rels=None)
+        case("f1426-same-tree-empty", (rc, rows) == (0, []) and go(check=True, table=tsv.with_name("none.tsv"))[0] == 0, out)
+        having = lambda word: [r for r in _tracked(c) if r.endswith((".md", ".py", ".sh")) and word in (c / r).read_text(encoding="utf-8")]   # noqa: E731 — 그 꼴이 있는 저장소 파일
+        rc, out, rows = go(lose, rels=having("안 씀 — 대체"))
+        hit = [r for r in rows if r["reader"].endswith(":read_state")]
+        case("f1426-lost-form-listed — 저장소의 시험 문자열에만 있는 꼴", rc == 0 and hit and len(hit) == len(rows) and any(".py:" in r["places"] for r in hit), (out, rows))
+
+        rows = go(lose, rels=["few.py"])[2]
+        case("f1426-python-string-is-an-input", [(r["count"], r["places"]) for r in rows] == [("2", "few.py:1, few.py:1")], rows)
+
+        rc, _, rows = go(lose)
+        r3 = rows[0] if len(rows) == 1 else {}
+        case("f1426-undisposed-fails", r3.get("count") == "3" and go(lose, check=True)[0] == 1, rows)
+        case("f1426-missing-table-fails", go(lose, check=True, table=tsv.with_name("none.tsv"))[0] == 1)
+        fill()
+        case("f1426-disposition-carried", go(lose, check=True)[0] == 0 and [(r["id"], r["disposition"]) for r in go(lose)[2]] == [(r3.get("id"), "intended")])
+        more = {**lose, "few.md": lambda s: s + states[3]}
+        again = go(more, check=True)[0]
+        grown = go(more)[2]
+        case("f1426-new-input-reopens-row", again == 1 and len(grown) == 1 and grown[0]["count"] == "4" and not grown[0]["disposition"]
+             and grown[0]["places"] == ", ".join(f"few.md:{n}" for n in (2, 3, 4, 5)), grown)
+        gone = go({**lose, "few.md": lambda s: "# 비었다\n"})[2]
+        case("f1426-input-of-the-old-tree-counts", [(r["count"], r["places"].startswith("(옛) few.md:2")) for r in gone] == [("3", True)], gone)
+        case("f1426-only-the-difference-is-written", _narrow('[1, 2, 2]', '[2, 3]') == ("[1, 2]", "[3]") and _narrow('{"a": 1, "b": 2}', '{"a": 1}') == ('{"b": 2}', "{}")
+             and _narrow("[1, 2]", "[2, 1]") == ("[1, 2]", "[2, 1]"), "좁히기")
+        row = {"few.md": lambda s: "| 하나 | 둘 |\n"}   # 늘어난 원소는 같고 차례만 다른 두 답
+        ends = [[r for r in go({**row, _FR: wrap("md_cells", f"def md_cells(line):\n    return {new}")})[2] if r["reader"].endswith(":md_cells")]
+                for new in ("[*_whole_md_cells(line), 'x']", "['x', *_whole_md_cells(line)]")]
+        case("f1426-order-is-another-answer", [len(r) for r in ends] == [1, 1] and ends[0][0]["new"] == ends[1][0]["new"] and ends[0][0]["id"] != ends[1][0]["id"], ends)
+        rows = go({_FR: wrap("read_state", "def read_state(line):\n    raise ValueError('죽는다')")})[2]
+        case("f1426-crash-is-an-answer", rows and all(r["new"] == "예외 ValueError" for r in rows if r["reader"].endswith(":read_state")), rows)
+        for kind in ("start", "close"):
+            rows = go({_GD: wrap("review_events", f"def review_events(cmd):\n    return [e for e in _whole_review_events(cmd) if e[0] != '{kind}']")}, rels=having("--skill fz-review" if kind == "start" else "stage_close.py review"))[2]
+            case(f"f1426-lost-event-listed — {kind}", rows and {r["reader"] for r in rows} == {_GD + ":review_events"} and all(f'"{kind}"' in r["old"] for r in rows), rows)
+        inline = {"few.md": lambda s: "시작은 `python3 scripts/run_metrics.py start --skill fz-review --work-dir W` 다\n"}   # 셸 판독기가 문서의 줄 안 코드도 받는가
+        rows = go({**inline, _GD: wrap("review_events", "def review_events(cmd):\n    return []")})[2]
+        case("f1426-inline-code-is-an-input", [r["places"] for r in rows] == ["few.md:1"], rows)
+        entry = ["app/__main__.py"]   # 저장소의 진입점 파일은 모두 시험 폴더에 있고, 시험 폴더는 세지 않는다
+        (c / "app").mkdir()
+        (c / entry[0]).write_text("print(1)\n", encoding="utf-8")
+        rows = go({_RS: wrap("launch_surface", "def launch_surface(a, b, c, renamed=()):\n    return _whole_launch_surface(a, b, c)")}, rels=entry)[2]
+        case("f1426-rename-answer-listed", len(rows) == 1 and "path:" + entry[0] in rows[0]["old"], rows)
+
+        tool = c / "scripts/judge_corpus_diff.py"   # 바탕의 목록에 하나가 더 있던 꼴 = 지금 목록에서 그것이 빠진 꼴
+        tool.write_text(tool.read_text(encoding="utf-8").replace("READERS = (\n", f'READERS = (\n    ("{_FR}", "first_n", "line", None),\n', 1), encoding="utf-8")
+        git("commit", "-qam", "more")
+        rc, out, _ = go(check=True)
+        case("f1426-dropped-reader-fails", rc == 1 and _FR + ":first_n" in out, out)
+        rc = go(check=True, table=tsv)[0], *(cmd_readers(argparse.Namespace(repo=str(r), base=b, table=str(tsv), check=True), few) for r, b in ((c, "없는커밋"), (t, "HEAD")))
+        case("f1426-this-release-readers-listed", {"comments", "check_write_chain", "review_events", "plugin_refs", "launch_surface"} <= {r[1] for r in READERS} and rc == (1, 2, 2), rc)
+        case("f1426-compared-tree-untouched", not list(c.rglob("__pycache__")))
+
 
 def self_test() -> int:
     res = []
@@ -284,6 +659,7 @@ def self_test() -> int:
         res.append(bool(ok))
         print(f"PASS {name}" if ok else f"FAIL {name} — {got}")
 
+    readers_self_test(case)
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
         for side, body in (("old", "def bash_write(c):\n    return ('>' in c, [])\n"
@@ -338,6 +714,8 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["_worker"]:
         return worker(argv[1], argv[2])
+    if argv[:1] == ["_readers"]:
+        return readers_worker(*argv[1:4])
     if argv[:1] == ["--self-test"]:
         return self_test()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -354,9 +732,16 @@ def main(argv=None) -> int:
     c = sub.add_parser("check-reviewed")
     c.add_argument("table")
     c.add_argument("--root", required=True)
+    d = sub.add_parser("readers")
+    d.add_argument("--base", required=True, help="견줄 앞 판 커밋")
+    d.add_argument("--table", required=True, help="읽고 쓸 표(TSV)")
+    d.add_argument("--check", action="store_true", help="표를 쓰지 않고 다시 견줘 처분이 다 있는지 본다")
+    d.add_argument("--repo", default=str(pathlib.Path(__file__).resolve().parents[1]), help="판독기를 견줄 저장소(기본 = 이 파일이 든 저장소)")
     a = ap.parse_args(argv)
     if a.cmd == "run":
         return cmd_run(a)
+    if a.cmd == "readers":
+        return cmd_readers(a)
     probs = check_reviewed(a.table, a.root)
     for p in probs:
         print("REJECT " + p)
