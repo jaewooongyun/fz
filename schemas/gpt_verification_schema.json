@@ -180,7 +180,7 @@
         "needs_work",
         "fail"
       ],
-      "description": "검증 결과: pass(통과, Rate≥80%), needs_work(추가 작업 필요), fail(실패)"
+      "description": "검증 결과: pass(남은 지적 0), needs_work(추가 작업 필요), fail(실패)"
     },
     "verification_summary": {
       "type": [

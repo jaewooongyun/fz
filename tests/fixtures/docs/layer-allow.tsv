@@ -1,4 +1,4 @@
-from	to	kind	사유
+from	to	kind	사유	path
 modules/build.md	skills/fz-review/SKILL.md	debt	모듈이 스킬의 절을 가리킨다
 modules/context-artifacts.md	guides/llm-references.md	debt	모듈이 가이드의 규칙에 기댄다
 modules/context-artifacts.md	guides/prompt-optimization.md	debt	모듈이 가이드의 규칙에 기댄다
