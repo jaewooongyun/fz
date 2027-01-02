@@ -13,6 +13,8 @@
 #     설정에서 user.email · user.name · fz.maintainer · fz.neutralizeRules 를 있는 만큼 옮기고 user.useConfigOnly=true 를 건다.
 #     fz.neutralizeRules 의 상대 경로는 원본 작업 트리 기준 절대 경로로 바꾼다 — 커밋 훅의 누수 규칙 정본이 그 키를 작업 트리
 #     기준으로 풀어서, 그대로 옮기면 clone 기준으로 풀린다.
+#     원본에 fz.privateCorpus(비공개 원천 목록)가 있으면 같은 방법으로 옮기고, 정본이 원본에서 고른 공개 기준(leak_rules.py --cross-base)을
+#     fz.crossBase 로 적는다 — clone 에는 태그가 없어 커밋 훅이 스스로 기준을 찾지 못한다.
 #     core.hooksPath 는 그 clone 안의 훅 폴더를 가리킨다 — 원본 로컬 값이 없으면 .githooks · 상대 경로면 그 값 · 원본 작업 트리
 #     안의 절대 경로면 clone 안의 같은 자리 · 원본 밖의 절대 경로면 그 값이다. 원본 로컬 값이 없고 clone 에 .githooks 도 없으면
 #     NOTE 한 줄을 낸다(원본의 .git/hooks 는 clone 에 오지 않는다)
@@ -21,7 +23,7 @@
 #       만들지 않는다: 인자 오류 · 원본이 git 저장소의 최상위가 아니다 · 대상이 이미 있다 · 원본 로컬 설정을 읽지 못했다(경로 값을
 #         풀지 못함 포함) · 원본 로컬 user.email 이 없다 · 원본 로컬 신원(user.email · user.name)이 신원 정책을 통과하지 못한다 ·
 #         신원 정책을 판정하지 못했다(정본의 판정 불가 — 유지관리자 표지가 있는데 비공개 규칙 파일이 없음 등) · 신원 환경 변수에 신원
-#         정책을 통과하지 못하는 메일이 있다(GIT_AUTHOR_EMAIL · GIT_COMMITTER_EMAIL 은 설정돼 있으면 빈 값도 · EMAIL 은 비지
+#         정책을 통과하지 못하는 메일이 있다 · fz.privateCorpus 가 있는데 공개 기준을 찾지 못했다(GIT_AUTHOR_EMAIL · GIT_COMMITTER_EMAIL 은 설정돼 있으면 빈 값도 · EMAIL 은 비지
 #         않았으면 · GIT_AUTHOR_NAME · GIT_COMMITTER_NAME 은 '@' 가 들었으면 본다 — '@' 없는 이름은 아래 결과 신원에서 잡는다)
 #       만들었지만 쓰지 않는다: clone 설정을 걸지 못했다 · clone 에 태그가 남았다(--no-tags 뒤에도 확인한다) · 원본 로컬
 #         core.hooksPath 가 가리키는 훅 폴더가 clone 에 없다 · 설정을 건 clone 에서 git 이 쓸 author · committer 메일(git var)이 원본
@@ -233,8 +235,8 @@ if [ -e "$DST" ] || [ -L "$DST" ]; then
 fi
 
 # ── 원본 로컬 설정 — 신원 판정 전에 모두 읽는다. 읽기 실패면 만들지 않는다('없음' 으로 읽으면 옮겨야 할 키가 조용히 빠진다) ──
-EMAIL_SRC="" NAME_SRC="" MAINT_SRC="" RULES_SRC="" HOOKS_SRC=""
-NAME_SET=0 MAINT_SET=0 RULES_SET=0 HOOKS_SET=0
+EMAIL_SRC="" NAME_SRC="" MAINT_SRC="" RULES_SRC="" CORPUS_SRC="" HOOKS_SRC=""
+NAME_SET=0 MAINT_SET=0 RULES_SET=0 CORPUS_SET=0 HOOKS_SET=0
 cfg_local "$SRC" user.email ""; r=$?
 case "$r" in 0) EMAIL_SRC="$CFG" ;; 1) ;; *) stop none ;; esac
 cfg_local "$SRC" user.name ""; r=$?
@@ -243,6 +245,8 @@ cfg_local "$SRC" fz.maintainer ""; r=$?
 case "$r" in 0) MAINT_SET=1; MAINT_SRC="$CFG" ;; 1) ;; *) stop none ;; esac
 cfg_local "$SRC" fz.neutralizeRules --path; r=$?
 case "$r" in 0) RULES_SET=1; RULES_SRC="$CFG" ;; 1) ;; *) stop none ;; esac
+cfg_local "$SRC" fz.privateCorpus --path; r=$?
+case "$r" in 0) CORPUS_SET=1; CORPUS_SRC="$CFG" ;; 1) ;; *) stop none ;; esac
 cfg_local "$SRC" core.hooksPath --path; r=$?
 case "$r" in 0) HOOKS_SET=1; HOOKS_SRC="$CFG" ;; 1) ;; *) stop none ;; esac
 if [ "$RULES_SET" -eq 1 ] && [ -n "$RULES_SRC" ]; then
@@ -253,6 +257,16 @@ if [ "$RULES_SET" -eq 1 ] && [ -n "$RULES_SRC" ]; then
        fi
        RULES_SRC="$TOP/$RULES_SRC" ;;
   esac
+fi
+if [ "$CORPUS_SET" -eq 1 ]; then
+  case "$CORPUS_SRC" in
+    "" | /*) ;;
+    *) CORPUS_SRC="$TOP/$CORPUS_SRC" ;;   # 작업 트리가 없는 원본은 아래 기준 찾기에서 걸린다
+  esac
+  CROSS_BASE="$(python3 "$LEAK" -C "$SRC" --cross-base)" || {
+    printf '%s\n' "$CROSS_BASE"
+    unrun "원본에 fz.privateCorpus 가 있는데 비공개 이름 검사의 공개 기준을 찾지 못했다 — clone 의 커밋 훅이 판정할 수 없다"; stop none
+  }
 fi
 # 훅 경로 — 원본이 정했으면 그 자리를 clone 에서도 쓴다(상대 경로는 그대로 · 원본 작업 트리 안의 절대 경로는 clone 안의 같은 자리 ·
 #   원본 밖의 절대 경로는 그대로). 정하지 않았으면 .githooks(그 clone 자신의 폴더) — 원본의 .git/hooks 는 clone 에 오지 않는다
@@ -303,6 +317,7 @@ setc core.hooksPath "$HOOKS"
 NKEYS=0
 if [ "$MAINT_SET" -eq 1 ]; then setc fz.maintainer "$MAINT_SRC"; NKEYS=$((NKEYS + 1)); fi
 if [ "$RULES_SET" -eq 1 ]; then setc fz.neutralizeRules "$RULES_SRC"; NKEYS=$((NKEYS + 1)); fi
+if [ "$CORPUS_SET" -eq 1 ]; then setc fz.privateCorpus "$CORPUS_SRC"; setc fz.crossBase "$CROSS_BASE"; NKEYS=$((NKEYS + 2)); fi
 
 # ── 태그 — --no-tags 뒤에도 남았으면 쓰지 않는다(옛 태그가 이 clone 에서 새 원격으로 나가는 통로) ──
 TAGS="$(git -C "$DST_ABS" for-each-ref --format='%(refname)' refs/tags)" || { unrun "clone 의 태그를 읽지 못했다"; stop made; }

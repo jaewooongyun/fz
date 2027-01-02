@@ -207,6 +207,44 @@ newrepo maintainer-no-rules "base line"
 { git -C "$R" config fz.maintainer true && printf 'clean\n' >> "$R/modules/note.md" && git -C "$R" add modules/note.md; } || exit 3
 hook maintainer-no-rules 1 "$R" "" "유지관리자 표지가 있는데 비공개 규칙 파일이 없다"
 
+# ── 비공개 이름(교차 축) — git 설정 fz.privateCorpus 가 있을 때만 본다. 합성 이름은 실행할 때 잇는다(이 파일이 적중하지 않게) ──
+SECRET="Qzx""Secret""Panel""View"
+mkdir -p "$TMP/src" && printf '%s\n' "$SECRET" > "$TMP/src/n.md" && printf 'src\n' > "$TMP/src.txt" && printf 'nowhere\n' > "$TMP/gone.txt" || exit 3
+# $1=셀 $2=설정 값(빈 값 = 두지 않는다) $3=기대 exit $4=막은 이유 글자
+cross() {
+  appendcell "$1" "see $SECRET"
+  [ -z "$2" ] || git -C "$R" config fz.privateCorpus "$2" || exit 3
+  hook "$1" "$3" "$R" "" "$4" >"$TMP/cross.out"
+  if grep -q '^FAIL' "$TMP/cross.out"; then cat "$TMP/cross.out"; fail=$((fail + 1)); return 1; fi
+  ok "$1"
+}
+cross f1343-hook-blocks "$TMP/src.txt" 1 "비공개 이름이 있다"
+cross f1343-hook-unreadable-source-blocks "$TMP/gone.txt" 1 "비공개 이름 검사 미판정"
+cross f1343-broken-setting-blocks "~no-such-user-0/x" 1 "비공개 이름 검사 미판정"
+if cross hook-no-setting "" 0 "" >/dev/null && ! grep -q '비공개 이름\|cross-staged' "$R.out"; then ok f1343-hook-silent-without-setting
+else no f1343-hook-silent-without-setting "$(tail -3 "$R.out" | tr '\n' ' ')"; fi
+# 공개 이름 표 — 표만 따로 담은 커밋은 늘린 낱말을 받고(그다음 커밋부터 그 낱말이 지나간다), 표의 주석에 든 이름은 그대로 막는다
+WHY=""
+newrepo public-table "base line"
+git -C "$R" config fz.privateCorpus "$TMP/src.txt" && mkdir -p "$R/tests/fixtures" && printf '# %s\n' "$SECRET" > "$R/tests/fixtures/leak-cross-public.txt" && git -C "$R" add -A || exit 3
+hook public-table-note 1 "$R" "" "비공개 이름이 있다" | grep -q '^PASS' || WHY="표의 주석에 든 이름이 지나갔다"
+printf '# 공개 이름\n%s\n' "$SECRET" > "$R/tests/fixtures/leak-cross-public.txt"
+hook public-table-unstaged-row 1 "$R" "" "비공개 이름이 있다" | grep -q '^PASS' || WHY="$WHY · 담지 않은 표의 낱말로 담긴 주석이 지나갔다"
+git -C "$R" add -A && git -C "$R" rm -q --cached modules/note.md || exit 3
+hook public-table-with-removal 1 "$R" "" "비공개 이름이 있다" | grep -q '^PASS' || WHY="$WHY · 다른 파일을 지우는 커밋을 표만 담은 것으로 봤다"
+git -C "$R" add -A || exit 3
+hook public-table-alone 0 "$R" "" "LEAK_CLEAN cross-staged" | grep -q '^PASS' || WHY="$WHY · 표만 담은 커밋이 막혔다"
+printf 'see %s\n' "$SECRET" >> "$R/modules/note.md" && git -C "$R" add -A || exit 3
+hook public-table-with-use 1 "$R" "" "비공개 이름이 있다" | grep -q '^PASS' || WHY="$WHY · 표와 쓰는 줄을 함께 담은 커밋이 지나갔다"
+git -C "$R" -c user.name=t -c user.email=0+t@users.noreply.github.com -c core.hooksPath=/dev/null commit -qm table -- tests/fixtures/leak-cross-public.txt || exit 3
+hook public-table-then-use 0 "$R" "" "LEAK_CLEAN cross-staged" | grep -q '^PASS' || WHY="$WHY · 표를 커밋한 뒤에도 그 낱말이 막혔다"
+if [ -z "$WHY" ]; then ok f1343-public-table-has-a-way-in; else no f1343-public-table-has-a-way-in "$WHY"; fi
+newrepo worktree-only "base line"
+git -C "$R" config fz.privateCorpus "$TMP/src.txt" && printf 'clean\n' >> "$R/modules/note.md" && git -C "$R" add -A \
+  && printf '%s\n' "$SECRET" >> "$R/modules/note.md" || exit 3
+if hook worktree-only 0 "$R" "" "LEAK_CLEAN cross-staged" | grep -q '^PASS'; then ok f1343-worktree-only-not-blocked
+else no f1343-worktree-only-not-blocked "$(tail -3 "$R.out" | tr '\n' ' ')"; fi
+
 # ── lint 셀 ──────────────────────────────────────────────────
 # $1=lint 스크립트 $2=--json 출력 파일 — exit 를 돌려준다
 # ⛔ lint 의 traceback 은 위반(exit 1)이 아니라 측정 불가 — 3 으로 끝낸다(오류 없는 비정상 종료가 1 로 새지 않게)

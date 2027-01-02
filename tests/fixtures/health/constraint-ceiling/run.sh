@@ -12,6 +12,7 @@
 #   f139-skill-body-measured        skills/<첫 스킬>/SKILL.md 에 본문 20% 넘는 한 줄 → FAIL skills_body/<스킬>
 #   f139-new-skill-body-unfrozen-fails  동결값에 없는 스킬 → FAIL skills_body/<이름> '동결값에 없는 항목'
 #   f139-real-tree-within-ceiling   실제 트리 × tests/fixtures/constraint-ceiling.json → exit 0
+#   f1451-*                         커밋 훅(.githooks/pre-commit)이 담긴 내용으로 상한을 잰다 — 넘으면 막고, 작업 트리만 넘으면 지나간다
 # exit: 0 전건 통과 · 1 단언 실패 · 3 준비 실패
 set -uo pipefail
 
@@ -92,6 +93,60 @@ else no "f139-new-skill-body-unfrozen-fails — exit $rc · $(printf '%s' "$out"
 
 out="$(python3 "$MCL" --ceiling "$CEIL" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && ok "f139-real-tree-within-ceiling" || no "f139-real-tree-within-ceiling — exit $rc · $(printf '%s\n' "$out" | grep '^FAIL' | head -3 | tr '\n' '|')"
+
+# ── 커밋 훅 — 담긴 내용만 잰다. 사본을 저장소로 만들어 트리의 훅을 그 저장소에서 부른다(바깥 git 설정은 끊는다) ──
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT FZ_NEUTRALIZE_RULES
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PYTHONDONTWRITEBYTECODE=1
+H="$TMP/h"; C=tests/fixtures/constraint-ceiling.json; B="skills/$SB/SKILL.md"
+mk "$H" && mkdir -p "$H/tests/fixtures" && mv "$H/ceil.json" "$H/$C" && printf 'x\n' > "$H/note.md" && git init -q "$H" \
+  && git -C "$H" config user.name f && git -C "$H" config user.email 0+f@users.noreply.github.com && git -C "$H" add -A \
+  && git -C "$H" commit -qm base || { echo "SETUP 훅 저장소 실패"; exit 3; }
+big() { python3 -c 'import sys; p=sys.argv[1]; t=open(p,encoding="utf-8").read(); open(p,"a",encoding="utf-8").write("\n"+"z"*(len(t)//5+40)+"\n")' "$H/$B"; }
+back() { git -C "$H" reset -q --hard HEAD; }
+mkdir "$TMP/tt" || exit 3
+hk() { out="$(cd "$H" && TMPDIR="$TMP/tt" bash "$TREE/.githooks/pre-commit" 2>&1)"; rc=$?; }
+cm() { out="$(git -C "$H" -c core.hooksPath="$TREE/.githooks" commit -qm x -- "$1" 2>&1)"; rc=$?; }
+has() { printf '%s\n' "$out" | grep -q -- "$1"; }
+cell() { if [ -z "$2" ]; then ok "$1"; else no "$1 — $2 · $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"; fi; }
+
+big; git -C "$H" add -A; hk; why=""
+{ [ "$rc" -eq 1 ] && has "^FAIL skills_body/$SB:" && has "크기 상한을 넘는다"; } || why="담긴 본문이 넘는데 exit $rc"
+[ -z "$(ls -A "$TMP/tt")" ] || why="$why 임시 폴더가 남았다"
+cell f1451-staged-over-blocked "$why"
+back; printf 'y\n' >> "$H/$B"; git -C "$H" add -A; big; hk; why=""
+{ [ "$rc" -eq 0 ] && ! has "상한"; } || why="작업 트리만 넘는데 exit $rc"
+cell f1451-worktree-over-passes "$why"
+# 재지 않았는지는 측정기를 깨서 본다 — 깨진 채로도 지나가면 부르지 않은 것이다
+back; printf 'raise SystemExit(9)\n' > "$H/scripts/measure_constraint_load.py"; git -C "$H" add -A; git -C "$H" commit -qm broken
+printf 'y\n' >> "$H/note.md"; git -C "$H" add -A; hk; why=""
+[ "$rc" -eq 0 ] || why="다른 파일만 담겼는데 exit $rc"
+printf 'y\n' >> "$H/$B"; git -C "$H" add -A; hk
+{ [ "$rc" -eq 1 ] && has "재지 못했다"; } || why="$why 측정기가 깨졌는데 exit $rc"
+cell f1451-other-paths-not-measured "$why"
+back; git -C "$H" reset -q --hard HEAD~1; git -C "$H" rm -q "$C"; hk; why=""
+{ [ "$rc" -eq 1 ] && has "재지 못했다"; } || why="계약을 지우는 커밋인데 exit $rc"
+cell f1451-removed-contract-blocked "$why"
+git -C "$H" commit -qm gone; big; git -C "$H" add -A; hk; why=""
+{ [ "$rc" -eq 0 ] && ! has "상한"; } || why="계약이 없는 저장소인데 exit $rc"
+cell f1451-no-contract-not-measured "$why"
+# 경로를 대고 일부만 커밋하면 git 이 다른 인덱스로 훅을 부른다 — 그 커밋에 담길 것만 잰다
+git -C "$H" reset -q --hard HEAD~1; big; git -C "$H" add -A; printf 'y\n' >> "$H/modules/governance.md"; cm modules/governance.md; why=""
+[ "$rc" -eq 0 ] || why="담기지 않을 본문 때문에 exit $rc"
+git -C "$H" reset -q; cm "$B"
+{ [ "$rc" -eq 1 ] && has "^FAIL skills_body/$SB:"; } || why="$why 경로로 담은 본문이 넘는데 exit $rc"
+cell f1451-partial-commit-index "$why"
+# 작업 트리에 펴지 않은 파일(sparse checkout)도 인덱스에는 있다 — 그 깃발을 모르는 git 은 처음부터 모두 편다
+back; big; git -C "$H" add -A; git -C "$H" update-index --skip-worktree scripts/measure_constraint_load.py "$C"; rm "$H/scripts/measure_constraint_load.py" "$H/$C"; hk; why=""
+{ [ "$rc" -eq 1 ] && has "^FAIL skills_body/$SB:" && ! has "재지 못했다"; } || why="펴지 않은 측정기를 인덱스에서 찾지 못했다 exit $rc"
+git -C "$H" update-index --no-skip-worktree scripts/measure_constraint_load.py "$C"
+mkdir "$TMP/oldgit" && printf '#!/bin/bash\ncase " $* " in *" checkout-index -h "*|*" --ignore-skip-worktree-bits "*) echo "usage: git checkout-index" >&2; exit 129 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP/oldgit/git" && chmod +x "$TMP/oldgit/git" || exit 3
+PATH="$TMP/oldgit:$PATH" hk
+{ [ "$rc" -eq 1 ] && has "^FAIL skills_body/$SB:"; } || why="$why 그 깃발을 모르는 git 에서 재지 못했다 exit $rc"
+# 깃발을 아는 git 이 펴다가 실패하면 좁게 편 사본으로 재지 않는다 — 넘지 않는 본문도 막는다
+back; printf '\n' >> "$H/$B"; git -C "$H" add -A; mkdir "$TMP/badgit" && sed 's/ checkout-index -h "\*|/ no-such-command "*|/' "$TMP/oldgit/git" > "$TMP/badgit/git" && chmod +x "$TMP/badgit/git" || exit 3
+PATH="$TMP/badgit:$PATH" hk
+[ "$rc" -ne 0 ] || why="$why 펴다가 실패했는데 지나갔다"
+cell f1451-skip-worktree-measured "$why"
 
 echo "$fail 건 실패"
 [ "$fail" -eq 0 ] || exit 1

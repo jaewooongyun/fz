@@ -37,7 +37,7 @@ claude plugin update fz@fz-orchestrator
 
 ### Pre-commit Hooks (H1 원칙 — deterministic check)
 
-본 repo는 `.githooks/pre-commit`으로 공개 저장소에 두면 안 되는 식별자(개인 경로 · 메일 · 티켓 키 · PR 번호 · 비공개 이름)의 commit을 차단한다. 판정은 누수 규칙 정본 `scripts/leak_rules.py --staged --hook-policy` 가 하고, 훅은 정본을 훅 위치 기준(`.githooks/` 의 상위 트리)으로 찾아 한 번 부른다 — 정본이나 python3 가 없으면 배선이 끊긴 것이라 막는다. 버전 선언 3곳 동기(`scripts/check_release_sync.sh --staged`)도 함께 본다.
+본 repo는 `.githooks/pre-commit`으로 공개 저장소에 두면 안 되는 식별자(개인 경로 · 메일 · 티켓 키 · PR 번호 · 비공개 이름)의 commit을 차단한다. 판정은 누수 규칙 정본 `scripts/leak_rules.py --staged --hook-policy` 가 하고, 훅은 정본을 훅 위치 기준(`.githooks/` 의 상위 트리)으로 찾아 한 번 부른다 — 정본이나 python3 가 없으면 배선이 끊긴 것이라 막는다. 버전 선언 3곳 동기(`scripts/check_release_sync.sh --staged`)와 본문 크기 상한도 함께 본다 — 상한은 본문(`skills/` · `agents/` · `modules/` · `guides/` · `workflows/`)이나 상한 계약이 담긴 커밋에서 인덱스를 펴서 `scripts/measure_constraint_load.py --ceiling` 으로 잰다.
 
 **최초 1회 등록**:
 ```bash
@@ -45,14 +45,15 @@ bash scripts/setup-hooks.sh
 ```
 
 이 명령은 `git config core.hooksPath .githooks`를 설정하여 hook이 활성화된다. clone 후 사용자마다 1회 실행 필요.
-격리 clone(커밋을 나눠 하나씩 검증하는 별도 작업 사본)은 `scripts/isolated_clone.sh <원본> <대상>` 으로 만든다 — 태그 없이 clone 하고 원본 로컬의 커밋 신원 · 유지관리자 설정(아래 **비공개 규칙 파일** 의 두 키 `fz.maintainer` · `fz.neutralizeRules`)을 옮기고 훅 경로(`core.hooksPath`)를 걸어 위 1회 등록을 대신하며, 원본 로컬 메일이 없거나 신원 정책(메일은 noreply 만 통과)을 통과하지 못하면 만들지 않는다(exit 2).
+격리 clone(커밋을 나눠 하나씩 검증하는 별도 작업 사본)은 `scripts/isolated_clone.sh <원본> <대상>` 으로 만든다 — 태그 없이 clone 하고 원본 로컬의 커밋 신원 · 유지관리자 설정(아래 **비공개 규칙 파일** 의 두 키 `fz.maintainer` · `fz.neutralizeRules`, 있으면 **비공개 이름** 의 `fz.privateCorpus` 와 그 공개 기준 `fz.crossBase`)을 옮기고 훅 경로(`core.hooksPath`)를 걸어 위 1회 등록을 대신하며, 원본 로컬 메일이 없거나 신원 정책(메일은 noreply 만 통과)을 통과하지 못하면 만들지 않는다(exit 2).
 
 **검사 범위**: 모든 파일 — 예외 없음(CHANGELOG.md · docs/releases/ · `experiment-log.md` · 승격 원장도 검사한다). 인덱스가 HEAD 에 더한 줄과 새로 생긴 파일의 경로 이름(윗폴더 포함)만 본다 — 기존 잔존 reference 와 작업 트리에만 있는 줄은 보지 않고, 개명은 옛 경로와 짝지어 실제로 더한 줄과 새 이름만 본다
 **검사 축**: 개인 홈 경로 · 개인 작업 폴더 경로 · 허용 밖 메일 · 티켓 키 꼴 · PR 번호 꼴 · 예약 번호 밖 자리표시자 · 합성 목록 밖 워크플로 실행 ID · 비공개 규칙. 자리표시 경로(정본의 `DOC_HOME_NAMES` · `DOC_DEV_NAMES`) · 예약 번호(0 으로 시작하는 3~5자리)를 쓴 자리표시자 · 합성 실행 ID(정본의 `SYNTHETIC_RUN_IDS`)는 통과한다 — 실제 실행 ID 는 줄여 적은 것도 그 목록의 값으로 바꾼다
-**비공개 규칙 파일**: env `FZ_NEUTRALIZE_RULES` > git 설정 `fz.neutralizeRules` 순으로 찾는다. 없을 때(규칙 파일이 비어 규칙이 0개일 때도) 유지관리자 표지(git 설정 `fz.maintainer=true`)가 있으면 미판정으로 막고, 표지가 없으면(공개 기여자) 내장 규칙만 보고 안내 한 줄을 낸다. 경로를 줬는데 읽지 못하면 미판정이다. 표지 값이 참 거짓으로 읽히지 않을 때도 미판정이다 — 표지는 읽어야 할 때만 읽는다(규칙 파일을 찾지 못했거나 규칙이 0개일 때 · push 훅의 신원 검사). 두 키는 git 설정의 어느 범위에서든 읽는다 — 저장소 로컬 설정은 그 체크아웃에만 있으므로, 다른 체크아웃 · clone 에서 커밋하면 그곳에도 두 키가 있어야 한다(`git config --global` 또는 그 clone 의 로컬 설정)
+**비공개 규칙 파일**: env `FZ_NEUTRALIZE_RULES` > git 설정 `fz.neutralizeRules` 순으로 찾는다. 없을 때(규칙 파일이 비어 규칙이 0개일 때도) 유지관리자 표지(git 설정 `fz.maintainer=true`)가 있으면 미판정으로 막고, 표지가 없으면(공개 기여자) 내장 규칙만 보고 안내 한 줄을 낸다. 경로를 줬는데 읽지 못하면 미판정이다. 표지 값이 참 거짓으로 읽히지 않을 때도 미판정이다 — 표지는 읽어야 할 때만 읽는다(규칙 파일을 찾지 못했거나 규칙이 0개일 때 · push 훅의 신원 검사). 두 키는 git 설정의 어느 범위에서든 읽는다 — 저장소 로컬 설정은 그 체크아웃에만 있으므로, 다른 체크아웃 · clone 에서 커밋하면 그곳에도 두 키가 있어야 한다(`git config --global` 또는 그 clone 의 로컬 설정). 로컬 설정의 유지관리자 표지는 그 체크아웃의 코드를 믿는다는 뜻이기도 하다 — 리뷰 마감이 그 트리의 판독 함수를 돌린다. 남의 브랜치를 그 자리에서 리뷰하면 그 코드가 돈다
+**비공개 이름**: 꼴이 정해지지 않아 규칙으로 못 잡는 이름(앱 코드의 타입 · 파일 이름)은 git 설정 `fz.privateCorpus`(비공개 원천 목록 파일)가 있을 때만 본다(정본 `--cross-staged`). 담긴 줄과 새 경로 이름의 낙타 꼴 낱말에서 이미 공개한 낱말(HEAD 에서 닿는 가장 가까운 `v*` 태그의 트리 · 태그가 없으면 `fz.crossBase`)과 HEAD 의 공개 이름 표를 빼고, 남은 것만 원천에서 찾는다(표만 따로 담은 커밋은 늘린 낱말을 받는다 — 이름을 올리는 길이다) — 남은 것이 없으면 원천을 열지 않는다. 원천이나 공개 기준을 읽지 못하면 미판정이다. push 훅은 이 축을 보지 않고 출하 검사(`--cross`)가 다시 본다
 **미판정은 막는다**: 바이너리 파일(추가 · 수정 · 삭제 모두 — git 이 바이너리로 본 변경) · UTF-8 이 아닌 줄 · git 실패(변경 목록 · 추가 줄 추출)는 텍스트 규칙으로 판정할 수 없어 커밋을 막는다 — 필요하면 아래 우회를 쓴다
 
-**Bypass** (정당 사유 시): `git commit --no-verify` (권장 안 함, commit message에 사유 명시). 커밋 훅 전체(누수 검사 · 버전 동기)를 건너뛴다 — 그 커밋은 push 훅이 내보낼 때, 출하 게이트(`scripts/check_release_sync.sh --release`)가 출하 범위(직전 출하 태그 뒤 HEAD 까지)에 들 때 같은 정본으로 다시 본다. 두 관문을 모두 지나지 않는 경로(훅 없는 push)에서는 다시 보지 않는다
+**Bypass** (정당 사유 시): `git commit --no-verify` (권장 안 함, commit message에 사유 명시). 커밋 훅 전체(누수 검사 · 비공개 이름 · 버전 동기 · 크기 상한)를 건너뛴다 — 그 커밋은 push 훅이 내보낼 때, 출하 게이트(`scripts/check_release_sync.sh --release`)가 출하 범위(직전 출하 태그 뒤 HEAD 까지)에 들 때 같은 정본으로 다시 본다. 두 관문을 모두 지나지 않는 경로(훅 없는 push)에서는 다시 보지 않는다
 
 **push 훅**(`.githooks/pre-push` — 위 `bash scripts/setup-hooks.sh` 등록으로 함께 켜진다): 갱신하는 ref 마다 원격에 없는 커밋 하나하나의 신원(author · committer) · 메시지 · 그 밖의 머리 · 추가 줄(첫 부모 대비)을, 태그 ref 면 tagger · 주석 · 태그 이름도, 그리고 목적지 ref 이름을 같은 정본(`scripts/leak_rules.py --commits --hook-policy`)으로 본다. 범위는 로컬 sha 에서 닿는 커밋에서, push 가 가는 URL 에 `git ls-remote` 로 얻은 원격 tip 가운데 로컬에서 커밋으로 풀리는 것에서 닿는 커밋을 뺀 것이다 — 낡을 수 있는 추적 ref(`origin/*`)는 쓰지 않고, 풀리지 않는 tip 은 빼지 않는다(그 ref 는 닿는 커밋 전부를 본다). 삭제는 건너뛰고, ls-remote · git 실패와 정본의 판정 불가(graft 파일이 있는 저장소 포함)는 막는다. replace ref 는 따르지 않는다(원본 객체를 읽는다). 신원 메일 규칙(noreply 만 통과)은 유지관리자 표지(`fz.maintainer=true`)가 있을 때만 켠다 — 공개 기여자의 개인 메일은 막지 않는다. 비공개 규칙은 표지와 무관하게 신원 칸(author · committer · tagger 의 이름 · 메일)에도 걸고, 메시지 · 머리 · 추가 줄 · 태그 주석은 누구에게나 본다. 비공개 규칙 파일을 찾는 순서와 표지가 있는데 규칙 파일이 없을 때 막는 것은 커밋 훅과 같다 — 표지가 없는 다른 체크아웃 · clone 에서 push 하면 신원 메일 규칙이 꺼진다(안내 한 줄이 나온다 · 그곳에도 두 키를 둔다). 우회(`git push --no-verify`)하면 이 검사는 다시 돌지 않는다 — 출하 게이트(`scripts/check_release_sync.sh --release` — 신원 축은 표지와 무관하게 언제나 엄격하다)는 출하 범위(직전 출하 태그 뒤 HEAD 까지의 커밋)와 로컬 태그만 다시 본다. 출하하지 않는 브랜치를 우회해 밀면 어느 검사도 보지 않는다
 

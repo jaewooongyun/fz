@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fz-plugin pre-commit: 공개 저장소에 두면 안 되는 식별자(개인 경로 · 메일 · 티켓 키 꼴 · PR 번호 꼴 · 합성 목록 밖 워크플로 실행 ID · 비공개 규칙) 차단 + 버전 선언 동기
+# fz-plugin pre-commit: 공개 저장소에 두면 안 되는 식별자(개인 경로 · 메일 · 티켓 키 꼴 · PR 번호 꼴 · 합성 목록 밖 워크플로 실행 ID · 비공개 규칙 · 비공개 이름) 차단 + 버전 선언 동기 + 본문 크기 상한
 # H1 원칙 (모델이 혼자 못하는 것) 구현 — deterministic check.
 # diff-parse: not-a-diff — 이 훅은 diff 를 읽지 않는다. 추가 줄 추출과 판정은 누수 규칙 정본(scripts/leak_rules.py --staged)이 한다
 #
@@ -18,9 +18,31 @@ LEAK_RULES="$(dirname "$0")/../scripts/leak_rules.py"
 # ⛔ 원인별 플래그. 하나로 뭉치면 **막은 이유와 안내가 어긋난다** — 버전 불일치로 막고
 #    경로 안내를 인쇄하는 오귀속이 실제로 났다(같은 부류: 도구 부재를 문법 오류로 인쇄).
 #    LEAK_STATE: clean · hit(적중) · unrun(정본이 판정 불가 · 종료 코드와 끝 줄이 어긋남) · unwired(정본 · python3 를 찾지 못함)
+#    CROSS_STATE: 비공개 이름(교차 축) — 같은 뜻의 clean · hit · unrun. git 설정 fz.privateCorpus 가 있을 때만 잰다
+#    SIZE_STATE: 본문 크기 상한 — clean · over(넘음) · unrun
 LEAK_STATE=clean
+CROSS_STATE=clean
+SIZE_STATE=clean
 LEAK_RC=0
+CROSS_RC=0
 EXIT=0
+
+# 정본을 인자대로 부르고 출력을 보인 뒤 RUN_STATE(clean · hit · unrun) · RUN_RC 에 담는다.
+#   정본 exit: 0 = 쟀고 적중 0(끝 줄 LEAK_CLEAN) · 1 = 적중(끝 줄 LEAK_HIT) · 2 = 판정 불가. ⛔ 종료 코드와 끝 줄을 함께 본다 —
+#   파이썬 예외도 exit 1 이라 종료 코드만 보면 충돌을 적중으로 안내한다(출하 게이트 leak_note 와 같은 판정).
+#   `|| RUN_RC=$?` — set -e 아래에서 0 아닌 종료가 훅을 그 자리에서 끝내지 않게 받는다.
+run_leak() {
+  local out last nl=$'\n'
+  RUN_RC=0
+  out="$(python3 "$LEAK_RULES" "$@")" || RUN_RC=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  last=${out##*$nl}
+  case "$RUN_RC:$last" in
+    "0:LEAK_CLEAN "*) RUN_STATE=clean ;;
+    "1:LEAK_HIT "*) RUN_STATE=hit ;;
+    *) RUN_STATE=unrun ;;
+  esac
+}
 
 if [ ! -f "$LEAK_RULES" ]; then
   echo "⛔ fz pre-commit: 누수 규칙 정본을 찾지 못했다($LEAK_RULES) — 배선이 끊겨 판정할 수 없어 커밋을 막는다"
@@ -29,25 +51,26 @@ elif ! command -v python3 >/dev/null 2>&1; then
   echo "⛔ fz pre-commit: python3 를 찾지 못했다 — 누수 규칙 정본을 돌릴 수 없어 커밋을 막는다"
   LEAK_STATE=unwired
 else
-  # 정본 exit: 0 = 쟀고 적중 0(끝 줄 LEAK_CLEAN) · 1 = 적중(끝 줄 LEAK_HIT) · 2 = 판정 불가. ⛔ 종료 코드와 끝 줄을 함께 본다 —
-  #   파이썬 예외도 exit 1 이라 종료 코드만 보면 충돌을 적중으로 안내한다(출하 게이트 leak_note 와 같은 판정).
-  #   `|| LEAK_RC=$?` — set -e 아래에서 0 아닌 종료가 훅을 그 자리에서 끝내지 않게 받는다.
   #   --hook-policy: 비공개 규칙을 env FZ_NEUTRALIZE_RULES > git 설정 fz.neutralizeRules 에서 찾고, 없으면 유지관리자 표지(git 설정
   #   fz.maintainer)가 참일 때 판정 불가 · 아니면 내장 규칙만 보고 안내 한 줄
-  LEAK_OUT="$(python3 "$LEAK_RULES" --staged --hook-policy)" || LEAK_RC=$?
-  [ -z "$LEAK_OUT" ] || printf '%s\n' "$LEAK_OUT"
-  NL=$'\n'
-  LEAK_LAST=${LEAK_OUT##*$NL}
-  case "$LEAK_RC:$LEAK_LAST" in
-    "0:LEAK_CLEAN "*) ;;
-    "1:LEAK_HIT "*) LEAK_STATE=hit ;;
-    *) LEAK_STATE=unrun ;;
-  esac
+  run_leak --staged --hook-policy
+  LEAK_STATE=$RUN_STATE LEAK_RC=$RUN_RC
+  # 비공개 이름 — 설정이 없는 저장소(공개 기여자)에는 아무 말도 하지 않는다. git 의 1 만 '설정 없음' 이고, 그 밖의 실패는 정본이 사유를 내고 막는다
+  CROSS_SET=0
+  git config --path --get fz.privateCorpus >/dev/null 2>&1 || CROSS_SET=$?
+  if [ "$CROSS_SET" -ne 1 ]; then
+    run_leak --cross-staged
+    CROSS_STATE=$RUN_STATE CROSS_RC=$RUN_RC
+  fi
 fi
 case "$LEAK_STATE" in
   hit) echo "⛔ fz pre-commit: 스테이징한 추가 줄이나 새 파일 · 폴더 이름에 공개 저장소에 두면 안 되는 식별자가 있다(위 ❌ 줄)"; EXIT=1 ;;
   unrun) echo "⛔ fz pre-commit: 누수 검사 미판정(정본 exit $LEAK_RC — 위 출력의 UNRUN 줄 · 오류) — 판정할 수 없어 커밋을 막는다"; EXIT=1 ;;
   unwired) EXIT=1 ;;
+esac
+case "$CROSS_STATE" in
+  hit) echo "⛔ fz pre-commit: 담긴 줄이나 새 경로 이름에 비공개 이름이 있다(위 ❌ 줄) — 이름을 바꾼다. 공개해도 되는 이름이면 공개 이름 표(tests/fixtures/leak-cross-public.txt)에 먼저 따로 커밋한다"; EXIT=1 ;;
+  unrun) echo "⛔ fz pre-commit: 비공개 이름 검사 미판정(정본 exit $CROSS_RC — 위 UNRUN 줄 · 오류) — 판정할 수 없어 커밋을 막는다"; EXIT=1 ;;
 esac
 
 # ── 버전 선언 3곳 동기 (B1/S7) ──────────────────────────────────────────────
@@ -77,6 +100,33 @@ else
   esac
 fi
 
+# ── 본문 크기 상한 ──────────────────────────────────────────────────────────
+# 상한을 함께 재는 본문이나 상한 계약이 담겼고 계약이 HEAD 나 인덱스에 있으면, 인덱스를 임시 폴더에 펴서 그 안의 측정기로 잰다.
+#   작업 트리를 재면 담지 않은 줄 때문에 막히거나 담은 줄이 지나간다. 계약을 지우는 커밋은 잴 기준이 없어 미판정으로 막는다.
+#   펴다가 실패하면(mktemp · checkout-index) set -e 가 훅을 그 자리에서 0 아닌 값으로 끝내 커밋이 막힌다
+CEIL=tests/fixtures/constraint-ceiling.json
+SIZED="$(git diff --cached --name-only -- skills agents modules guides workflows "$CEIL")" || SIZE_STATE=unrun
+CONTRACT="$(git ls-files -- "$CEIL" && git diff --cached --name-only -- "$CEIL")" || SIZE_STATE=unrun
+if [ -n "$SIZED" ] && [ -n "$CONTRACT" ]; then
+  SIZE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fz-pre-commit.XXXXXX")"
+  trap 'rm -rf "$SIZE_TMP"' EXIT
+  # sparse checkout 이 작업 트리에 펴지 않은 파일도 편다 — 그 깃발이 없는 옛 git 은 -a 가 처음부터 모두 편다
+  case "$(git checkout-index -h 2>&1)" in *ignore-skip-worktree-bits*) SIZE_ALL=--ignore-skip-worktree-bits ;; *) SIZE_ALL= ;; esac
+  git checkout-index -a $SIZE_ALL --prefix="$SIZE_TMP/"
+  SIZE_RC=0
+  SIZE_OUT="$(python3 "$SIZE_TMP/scripts/measure_constraint_load.py" --ceiling "$SIZE_TMP/$CEIL" 2>&1)" || SIZE_RC=$?
+  case "$SIZE_RC:$SIZE_OUT" in
+    0:*) ;;
+    1:*"FAIL "*) SIZE_STATE=over ;;
+    *) SIZE_STATE=unrun ;;
+  esac
+  [ "$SIZE_STATE" = clean ] || printf '%s\n' "$SIZE_OUT"
+fi
+case "$SIZE_STATE" in
+  over) echo "⛔ fz pre-commit: 담긴 본문이 크기 상한을 넘는다(위 FAIL 줄) — 본문을 줄인다. 상한을 올리는 것은 measure_constraint_load.py --freeze 로 뜻을 갖고 한다"; EXIT=1 ;;
+  unrun) echo "⛔ fz pre-commit: 본문 크기 상한을 재지 못했다($CEIL · 측정기 · git) — 판정할 수 없어 커밋을 막는다"; EXIT=1 ;;
+esac
+
 if [ "$LEAK_STATE" = hit ] || [ "$LEAK_STATE" = unrun ]; then
   echo ""
   echo "검사 범위: 모든 파일(예외 없음) — 인덱스가 HEAD 에 더한 줄과 새로 생긴 파일의 경로 이름(윗폴더 포함)만 본다(이미 커밋된 줄 · 작업 트리에만 있는 것은 보지 않는다)"
@@ -86,10 +136,10 @@ if [ "$LEAK_STATE" = hit ] || [ "$LEAK_STATE" = unrun ]; then
   echo "미판정도 막는다: 바이너리 파일(추가 · 수정 · 삭제) · UTF-8 이 아닌 줄 · git 실패 · 비공개 규칙 파일 경로를 줬는데 읽지 못함 ·"
   echo "      유지관리자 표지(git 설정 fz.maintainer)가 있는데 비공개 규칙 파일이 없거나 규칙이 0개"
 fi
-if [ "$LEAK_STATE" != clean ]; then
+if [ "$LEAK_STATE$CROSS_STATE" != cleanclean ]; then
   echo ""
   echo "Bypass (정당 사유 시): git commit --no-verify (권장 안 함, commit message에 사유 명시)"
-  echo "  우회는 커밋 훅 전체(누수 검사 · 버전 동기)를 건너뛴다 — 그 커밋은 push 훅이 내보낼 때, 출하 게이트가 출하 범위(직전 출하 태그 뒤"
-  echo "  HEAD 까지)에 들 때 같은 정본으로 다시 본다. 두 관문을 모두 지나지 않는 경로(훅 없는 push)에서는 다시 보지 않는다"
+  echo "  우회는 커밋 훅 전체(누수 검사 · 비공개 이름 · 버전 동기 · 크기 상한)를 건너뛴다 — 그 커밋은 push 훅이 내보낼 때(비공개 이름은 빼고),"
+  echo "  출하 게이트가 출하 범위(직전 출하 태그 뒤 HEAD 까지)에 들 때 같은 정본으로 다시 본다. 두 관문을 모두 지나지 않는 경로(훅 없는 push)에서는 다시 보지 않는다"
 fi
 exit "$EXIT"

@@ -342,6 +342,65 @@ else
 fi
 verdict check-fetch-empty-range-exit2
 
+# ── 비공개 이름 검사 — 태그가 없는 clone 도 원본의 공개 기준으로 막는다. 원본에 트리의 실제 커밋 훅 · 정본을 커밋해 두고 clone 에서 커밋한다 ──
+SECRET="Qzx""Secret""Panel""View" PUBLIC="Qzx""Public""Widget""Name"
+real_origin() {   # $1=폴더 — 공개 이름이 든 태그 v1.0.0 뒤에 비공개 이름이 든 로컬 커밋 하나. 원천 목록은 원본 기준 상대 경로로 적는다
+  O="$1"
+  gi -c init.defaultBranch=main init -q "$O"
+  mkdir -p "$O/.githooks" "$O/scripts" "$WORK/corpus" && cp "$TREE/.githooks/pre-commit" "$O/.githooks/" \
+    && cp "$TREE/scripts/leak_rules.py" "$O/scripts/" && printf '%s\n' "$PUBLIC" > "$O/a.md" \
+    && printf '%s %s\n' "$SECRET" "$PUBLIC" > "$WORK/corpus/n.md" && printf 'corpus\n' > "$WORK/corpus.txt" || die "비공개 이름 원본"
+  gi -C "$O" add -A; gi -C "$O" commit -qm "첫 커밋"; gi -C "$O" tag v1.0.0
+  printf '%s\n' "$SECRET" > "$O/b.md"
+  gi -C "$O" add -A; gi -C "$O" commit -qm "로컬 커밋"
+  gi -C "$O" config user.email "$SID"; gi -C "$O" config user.name fz-isoclone
+}
+ccommit() {   # $1=출력 이름 · $2=clone · $3=담을 글 — clone 에서 실제로 커밋한다(그 clone 의 훅이 돈다)
+  OUT="$WORK/out/$1.txt"; SHOW="$SHOW$OUT"$'\n'
+  printf '%s\n' "$3" > "$2/c.md" && cg "$2" add c.md && cg "$2" commit -qm "$1" > "$OUT" 2>&1
+  RC=$?
+}
+real_origin "$WORK/cross-origin"
+ic cross-none "$O" "$WORK/cross-none"
+want 0 "fz-keys=0"
+[ -z "$(cfgv "$WORK/cross-none" fz.privateCorpus)$(cfgv "$WORK/cross-none" fz.crossBase)" ] || WHY="$WHY · 설정이 없는 원본의 clone 에 비공개 이름 설정이 생겼다"
+ccommit cross-none-commit "$WORK/cross-none" "$SECRET"
+want 0 "!비공개 이름"
+verdict f1343-clone-without-setting
+gi -C "$O" config fz.privateCorpus ../corpus.txt
+mkdir "$WORK/deep" || die "mkdir deep"   # 원본과 깊이가 다른 자리 — 상대 경로를 그대로 옮기면 목록을 찾지 못한다
+ic cross-set "$O" "$WORK/deep/cross-set"
+want 0 "fz-keys=2"
+[ "$(cfgv "$WORK/deep/cross-set" fz.crossBase)" = "$(gx -C "$O" rev-parse 'v1.0.0^{commit}')" ] || WHY="$WHY · fz.crossBase 가 원본의 출하 태그 커밋이 아니다"
+ccommit cross-public "$WORK/deep/cross-set" "$PUBLIC"
+want 0
+verdict f1343-clone-passes-public-name
+ccommit cross-secret "$WORK/deep/cross-set" "$SECRET"
+want 1 "비공개 이름이 있다"
+verdict f1343-clone-blocks-unreleased-name
+gi -C "$O" checkout -q --orphan fresh; gi -C "$O" commit -qm "태그가 닿지 않는 이력"
+ic cross-unknown "$O" "$WORK/cross-unknown"
+want 2 "공개 기준을 찾지 못했다" "ISOLATED_CLONE_UNRUN"
+[ ! -e "$WORK/cross-unknown" ] || WHY="$WHY · 기준을 모르는데 clone 을 만들었다"
+gi -C "$O" config --unset fz.privateCorpus   # 설정이 없으면 기준도 찾지 않는다
+ic cross-plain "$O" "$WORK/cross-plain"
+want 0 "fz-keys=0"
+gi -C "$O" config fz.privateCorpus ../corpus.txt
+gi -C "$O" tag -d v1.0.0
+ic cross-untagged "$O" "$WORK/cross-untagged"
+want 0 "fz-keys=2"
+ccommit cross-untagged-commit "$WORK/cross-untagged" "$PUBLIC"
+want 1 "비공개 이름이 있다"
+verdict f1343-clone-base-unknown-or-none
+gi -C "$O" branch pub main~1; gi -C "$O" config fz.crossBase pub   # 태그가 없는 원본이 로컬 브랜치로 기준을 정했다 — clone 에는 그 이름의 브랜치가 없다
+ic cross-branch "$O" "$WORK/cross-branch"
+want 0 "fz-keys=2"
+ccommit cross-branch-public "$WORK/cross-branch" "$PUBLIC"
+want 0
+ccommit cross-branch-secret "$WORK/cross-branch" "$SECRET"
+want 1 "비공개 이름이 있다"
+verdict f1343-clone-base-from-branch
+
 if [ "$nfail" -eq 0 ] && [ "$npass" -gt 0 ]; then
   echo "ISOLATED_CLONE_OK (셀 ${npass}개 — 격리 clone 스크립트의 종료 코드 · clone 설정 · clone 커밋의 신원 · 결과 신원 · --check-fetch 판정)"
   exit 0

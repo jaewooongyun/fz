@@ -102,6 +102,11 @@ IDENTITY_SUFFIX)만 통과한다. 훅 정책의 커밋마다 축(push 훅)은 �
                   루트(`.git` 을 가짐)면 판정 불가다. 원천이 없거나(빈 --corpus 포함) 목록 · 적은 경로를 읽지 못하거나 식별자가 0개면
                   판정 불가 — 건너뛰는 경로는 없다(출하 게이트가 부른다). ⛔ 적중 낱말 · 원천 경로는 출력하지
                   않는다 — `  ❌ 교차 <해시> 경로:줄` · 끝 줄 `LEAK_* cross:SPEC commits=N corpus_files=N private_ids=N hits=N`
+  --cross-staged  교차 축을 담긴 것에 — 인덱스가 HEAD 에 더한 줄과 새 경로 이름의 낙타 꼴 낱말에서 공개 기준 트리(아래)의 낱말과
+                  HEAD 의 공개 이름 표를 뺀다. 남은 낱말이 없으면 원천을 열지 않고 끝나고, 있으면 그 낱말만 원천에서 찾는다(원천은
+                  git 설정 fz.privateCorpus). 커밋 훅이 그 설정이 있을 때 부른다. 끝 줄 `LEAK_* cross-staged candidates=N …`
+  --cross-base    위 공개 기준을 커밋(공개한 것이 없으면 빈 트리) 이름 한 줄로 낸다 — 격리 clone 스크립트가 태그 없는 clone 의
+                  git 설정 fz.crossBase 로 옮긴다
   --identity-mail MAIL
                   신원 한 벌 — 메일(신원 메일 규칙: noreply 둘만 통과 · --hook-policy 여도 언제나 켠다)과 함께 받는 이름(--identity-name
                   NAME — 빈 값이면 메일만 · --identity-mail 밖에서 주면 판정 불가)에 비공개 규칙을 건다(메일 · 이름 칸 — identity_hits).
@@ -556,7 +561,7 @@ def _at(base: str, path: str) -> str:
 
 
 # 훅 정책의 git 설정 키 — 유지관리자 표지(참 거짓)와 비공개 규칙 파일 경로. ⛔ 저장소를 다른 체크아웃 · clone 으로 옮겨 커밋 · push 하는
-#   절차는 이 두 키도 옮겨야 한다 — 저장소 로컬 설정에만 둔 표지가 그곳에 없으면 그곳의 커밋 훅 · push 훅은 표지 없이 내장 규칙만
+#   절차는 이 두 키(와 교차 축의 CORPUS_KEY · CROSS_BASE_KEY)도 옮겨야 한다 — 저장소 로컬 설정에만 둔 표지가 그곳에 없으면 그곳의 커밋 훅 · push 훅은 표지 없이 내장 규칙만
 #   보고, push 훅은 커밋 · 태그의 신원 메일 규칙도 끈다(identity_strict — 안내 한 줄)
 HOOK_MAINTAINER_KEY = "fz.maintainer"
 HOOK_RULES_KEY = "fz.neutralizeRules"
@@ -1340,6 +1345,7 @@ def run_commits(base: str, spec: str, excludes, tags, with_tree: bool, rules, so
 #    파일 이름은 꼴이 없어 규칙으로 못 잡는다 → 비공개 원천에 나오고 기준 공개 트리에는 없던 낙타 꼴 낱말이 추가 줄에 나오면 적중.
 #    ⛔ 적중 낱말 · 원천 경로는 출력하지 않는다(공개 로그로 옮기지 않는다)
 CORPUS_KEY = "fz.privateCorpus"
+CROSS_BASE_KEY = "fz.crossBase"   # 태그 없는 격리 clone 의 공개 기준 — isolated_clone.sh 가 적는다(cross_base)
 CROSS_PUBLIC = "tests/fixtures/leak-cross-public.txt"   # 비공개 원천(앱 코드)에도 나오는 공개 이름 — 교차 축이 빼고 판정한다(v0.66.0 첫 적중 4건이 모두 애플 공개 이름)
 CROSS_EXTS = (".md", ".txt", ".swift")   # 앱 코드 사본 · 작업 노트 — json · js · yml 은 의존성 · 덤프가 대부분이라 느리고 잡음이다(12-11 실측 1.4GB)
 CROSS_MAX_BYTES = 2 << 20   # ponytail: 이보다 큰 원천 파일은 건너뛰고 끝 줄 skipped_large 로 센다(로그 덤프 등) — 큰 원천이 필요해지면 줄 단위 스트림으로
@@ -1422,13 +1428,39 @@ def tree_ids(top: str, rev: str) -> set:
     return ids
 
 
-def public_names(top: str) -> set:
-    """교차 축 허용 목록 — 저장소의 CROSS_PUBLIC 한 줄 한 낱말(# 주석 · 빈 줄 무시). 파일이 없으면 빈 집합(허용 없음)."""
-    path = os.path.join(top, CROSS_PUBLIC)
-    if not os.path.isfile(path):
-        return set()
-    with open(path, encoding="utf-8") as f:
-        return {ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")}
+def public_names(top: str, rev: str | None = None) -> set:
+    """교차 축 허용 목록 — 저장소의 CROSS_PUBLIC 한 줄 한 낱말(# 주석 · 빈 줄 무시). 파일이 없으면 빈 집합(허용 없음).
+    rev 를 주면 작업 트리 대신 그 판의 것을 읽는다("HEAD" · "" = 인덱스) — 커밋이 저를 통과시킬 이름을 함께 담지 못한다."""
+    if rev is not None:
+        r = _gitb(top, "rev-parse", "--verify", "--quiet", f"{rev}:{CROSS_PUBLIC}")
+        if r is None or r.returncode not in (0, 1):   # 1 = 그 판이나 그 파일이 없다
+            raise Unrun(f"{rev or '인덱스'} 의 공개 이름 표를 찾지 못했다 — git rev-parse 실패")
+        oid = r.stdout.decode("ascii", "replace").strip()
+        text = _cat_batch(top, [oid])[oid][1].decode("utf-8", "replace") if oid else ""
+    else:
+        path = os.path.join(top, CROSS_PUBLIC)
+        if not os.path.isfile(path):
+            return set()
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    return {ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")}
+
+
+def cross_base(top: str) -> str:
+    """교차 축이 '이미 공개된 낱말' 로 볼 커밋(없으면 빈 트리). HEAD 를 쓰면 아직 내보내지 않은 커밋에 든 비공개 이름이 공개된 것으로
+    빠진다. 차례: HEAD 에서 닿는 가장 가까운 v* 태그(HEAD 에 붙은 것도 — 지금 만드는 커밋의 직전 출하다) → v* 태그가 하나도 없으면
+    git 설정 fz.crossBase(태그 없는 격리 clone) → 둘 다 없으면 공개한 것이 없다. ⛔ 태그가 있는데 닿지 않거나 설정이 가리킨 것이 없으면
+    Unrun — HEAD 로 물러나지 않는다."""
+    if _git_out(top, "tag -l", "tag", "-l", "v[0-9]*").strip():
+        tag = _git_out(top, "describe --match v*", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
+        return resolve_commit(top, tag.decode("utf-8", "surrogateescape").strip())
+    conf = _git_config(top, CROSS_BASE_KEY, "--no-type")
+    if conf is None:
+        return _empty_tree(top)
+    r = _gitb(top, "rev-parse", "--verify", "--quiet", conf + "^{tree}")
+    if r is None or r.returncode != 0:
+        raise Unrun(f"git 설정 {CROSS_BASE_KEY} 가 가리킨 커밋이 이 저장소에 없다")
+    return r.stdout.decode("ascii").strip()   # 이름이 아니라 푼 값 — 격리 clone 에는 그 브랜치 이름이 없다
 
 
 def run_cross(base: str, spec: str, corpus) -> int:
@@ -1465,12 +1497,43 @@ def run_cross(base: str, spec: str, corpus) -> int:
             hits += [f"{short} {path}:{no}" for path, no, text in added if camel_ids(text) & private]
     except Unrun as e:
         unrun.append(str(e))
-    for h in hits:   # 경로가 실리는 줄은 모두 _mask 를 거친다
+    return _cross_report(f"cross:{spec} commits={ncommits} corpus_files={nsrc} private_ids={len(private)}", nskip, hits, unrun, private)
+
+
+def run_cross_staged(base: str) -> int:
+    """담긴 것의 교차 축 → exit. 담긴 낱말에서 공개된 것을 먼저 빼고, 남은 낱말이 있을 때만 원천을 걷는다(원천은 커서 커밋마다 걷지 않는다)."""
+    hits, unrun, nsrc, nskip, cand, private = [], [], 0, 0, set(), set()
+    try:
+        top = git_top(base)
+        listing = _git_config(top, CORPUS_KEY, "--path")
+        if not listing:
+            raise Unrun(f"비공개 원천 목록이 없다(git 설정 {CORPUS_KEY})")
+        n, added, unrun = added_lines(top, STAGED_RENAMES, ["--cached"])
+        found = [(f"{path}:{no}", camel_ids(text)) for path, no, text in added]
+        found += [(f"경로 이름 {path}", camel_ids(path)) for path in new_paths(top, STAGED_RENAMES, ["--cached"])]
+        alone = n == 1 and {path for path, _no, _text in added} == {CROSS_PUBLIC}   # 표만 따로 담은 커밋이 이름을 올리는 길이다 — 늘린 낱말은 사람이 확인한 것이고, 주석은 그대로 본다
+        cand = set().union(*(ids for _at_, ids in found)) - public_names(top, "" if alone else "HEAD")
+        if cand:
+            cand -= tree_ids(top, cross_base(top))
+        if cand:
+            ids, nsrc, nskip = corpus_ids(_at(top, listing))
+            if not ids:
+                raise Unrun("비공개 원천에서 낱말을 하나도 얻지 못했다 — 빈 원천의 0 은 통과 증거가 아니다")
+            private = ids & cand
+        hits = [f"담긴 것 {where}" for where, ids in found if ids & private]
+    except Unrun as e:
+        unrun.append(str(e))
+    return _cross_report(f"cross-staged candidates={len(cand)} corpus_files={nsrc}", nskip, hits, unrun, private)
+
+
+def _cross_report(tail: str, nskip: int, hits, unrun, private: set) -> int:
+    """교차 축의 출력과 exit — 경로 · ref 이름도 원천 낱말을 실을 수 있어 모든 줄이 _mask 를 거친다. 크기 상한으로 건너뛴 원천 수는 끝
+    줄에 보인다(조용한 0 이 통과로 읽히지 않게)."""
+    for h in hits:
         print(_printable(_mask(f"  ❌ 교차 {h}: 비공개 원천 낱말(기준 공개 트리에 없던 것)", private)))
     for why in unrun:
         print(_printable(_mask(f"UNRUN: {why} (⛔ 통과 아님)", private)))
-    tail = _printable(_mask(f"cross:{spec} commits={ncommits} corpus_files={nsrc} private_ids={len(private)}"
-                            + (f" skipped_large={nskip}" if nskip else ""), private))   # 넘긴 ref 이름도 원천 낱말을 실을 수 있다   # 건너뛴 범위는 끝 줄에 보인다 — 조용한 0 이 통과로 읽히지 않게
+    tail = _printable(_mask(tail + (f" skipped_large={nskip}" if nskip else ""), private))
     if unrun:
         print(f"LEAK_UNRUN {tail} unrun={len(unrun)} hits={len(hits)}")
         return UNRUN
@@ -1501,6 +1564,8 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--range", metavar="REF")
     mode.add_argument("--commits", metavar="SPEC")
     mode.add_argument("--cross", metavar="SPEC")
+    mode.add_argument("--cross-staged", action="store_true")
+    mode.add_argument("--cross-base", action="store_true")
     mode.add_argument("--staged", action="store_true")
     mode.add_argument("--worktree", action="store_true")
     mode.add_argument("--identity-mail", metavar="MAIL")
@@ -1524,6 +1589,15 @@ def main(argv=None) -> int:
     if a.self_test:
         return self_test()
     base = os.path.abspath(a.base) if a.base else os.getcwd()
+    if a.cross_staged:
+        return run_cross_staged(base)
+    if a.cross_base:
+        try:
+            print(cross_base(git_top(base)))
+            return OK
+        except Unrun as e:
+            print(f"UNRUN: {e} (⛔ 통과 아님)")
+            return UNRUN
     if a.cross is not None:
         if not os.path.isdir(base):
             print(_printable(f"UNRUN: -C 대상이 폴더가 아니다: {a.base} (⛔ 통과 아님)"))
@@ -3210,6 +3284,120 @@ def _c_cross_none(tmp):
     rc2, o2 = _cli(tmp, ["--cross", base + "..HEAD", "--corpus", ""], cwd=root)
     ok = rc1 == UNRUN and rc2 == UNRUN and "LEAK_CLEAN" not in o1 + o2 and "원천 목록이 없다" in o1
     return ok, f"없음 rc={rc1} · 빈 값 rc={rc2} {o1[-200:]}"
+
+
+def _staged_cross(tmp, root, add: str, rel: str = "a.md", corpus=None, setting=None):
+    """원천 · 설정을 둔 저장소에 rel 을 담고 저장소 밖에서 --cross-staged 를 부른다 → (exit, 출력). 설정은 저장소 기준 상대 경로다."""
+    _corpus(tmp, "src", corpus or {"n.md": f"{_XS} {_XP} {_XA}\n"})
+    _tgit(tmp, root, "config", "fz.privateCorpus", setting or "../src.txt")
+    _w(root, rel, add)
+    _tgit(tmp, root, "add", "-A")
+    return _cli(tmp, ["-C", root, "--cross-staged"])
+
+
+@cell("f1343-staged-private-name-hit")
+def _c_cs_hit(tmp):
+    # 담긴 줄의 비공개 이름만 적중 — 낱말과 원천 경로는 출력에 없다. 담지 않은 줄은 보지 않는다
+    root, _ = _cross_repo(tmp)
+    rc, out = _staged_cross(tmp, root, f"깨끗\n새 {_XS}\n")
+    _w(root, "a.md", "깨끗\n")
+    _tgit(tmp, root, "add", "-A")
+    _w(root, "a.md", f"깨끗\n담지 않은 {_XS}\n")
+    rc2, out2 = _cli(tmp, ["--cross-staged"], cwd=root)
+    ok = (rc == HIT and "  ❌ 교차 담긴 것 a.md:2: " in out and "LEAK_HIT cross-staged candidates=1 corpus_files=1 hits=1" in out
+          and _XS not in out and "src" not in out and rc2 == OK)
+    return ok, f"rc={rc},{rc2} {out[-200:]} {out2[-120:]}"
+
+
+@cell("f1343-private-path-name-hit")
+def _c_cs_path(tmp):
+    root, _ = _cross_repo(tmp)
+    rc, out = _staged_cross(tmp, root, "공개 글\n", rel=f"docs/{_XS}.md")
+    return rc == HIT and "  ❌ 교차 담긴 것 경로 이름 docs/<비공개>.md: " in out and _XS not in out, f"rc={rc} {out[-200:]}"
+
+
+@cell("f1343-unpublished-head-name-hit")
+def _c_cs_unpublished(tmp):
+    # 태그 뒤 커밋에만 있던 이름은 아직 내보내지 않은 것이다 — 태그 · 설정이 모두 없는 저장소의 HEAD 도 같다
+    got = []
+    for tagged in (True, False):
+        d = os.path.join(tmp, str(tagged))
+        os.makedirs(d)
+        root, _ = _cross_repo(d)
+        if tagged:
+            _tgit(d, root, "tag", "v1.0.0")
+        _w(root, "b.md", f"로컬 {_XS}\n")
+        _commit_all(d, root, "local")
+        if tagged:
+            _tgit(d, root, "tag", "work-0")   # 출하 꼴이 아닌 태그는 기준이 아니다
+        got.append(_staged_cross(d, root, f"깨끗\n다시 {_XS}\n"))
+    return all(rc == HIT and "a.md:2: " in out for rc, out in got), str([(rc, out[-120:]) for rc, out in got])
+
+
+@cell("f1343-known-name-passes")
+def _c_cs_known(tmp):
+    # 공개한 이름은 지나간다 — HEAD 에 붙은 태그의 트리에 있다 · 태그가 없으면 설정 fz.crossBase 가 가리킨 커밋에 있다
+    got = []
+    for how in ("tag", "setting"):
+        d = os.path.join(tmp, how)
+        os.makedirs(d)
+        root, base = _cross_repo(d, f"기준 {_XP}\n")
+        _tgit(d, root, *(("tag", "v1.0.0") if how == "tag" else ("config", "fz.crossBase", base)))
+        got.append(_staged_cross(d, root, f"또 {_XP}\n", rel="c.md"))
+        rc, out = _staged_cross(d, root, f"또 {_XP}\n새 {_XS}\n", rel="c.md")
+        got.append((OK if rc == HIT and "c.md:2: " in out and "c.md:1: " not in out else HIT, out))   # 공개하지 않은 이름의 줄만 막힌다
+    return all(rc == OK for rc, _ in got) and "candidates=0" in got[0][1], str([(rc, out[-120:]) for rc, out in got])
+
+
+@cell("f1343-no-candidate-skips-sources")
+def _c_cs_skip(tmp):
+    # 낙타 꼴 새 낱말이 없으면 원천도 공개 기준도 열지 않는다 — 둘 다 사라졌어도 지나간다
+    root, _ = _cross_repo(tmp)
+    _tgit(tmp, root, "config", "fz.crossBase", "0" * 39 + "1")
+    rc, out = _staged_cross(tmp, root, "깨끗\n평범한 글 GitHub\n", setting=os.path.join(tmp, "gone.txt"))
+    return rc == OK and "LEAK_CLEAN cross-staged candidates=0 corpus_files=0 " in out, f"rc={rc} {out[-200:]}"
+
+
+@cell("f1343-allow-table-from-head")
+def _c_cs_allow(tmp):
+    # 같은 커밋이 공개 이름 표를 늘려 저를 통과시키지 못한다 — 표가 HEAD 에 든 뒤에는 지나간다
+    root, _ = _cross_repo(tmp)
+    _w(root, CROSS_PUBLIC, f"{_XA}\n")
+    rc, out = _staged_cross(tmp, root, f"깨끗\n공개 {_XA}\n")
+    _w(root, "a.md", "깨끗\n")
+    _commit_all(tmp, root, "table")
+    _w(root, CROSS_PUBLIC, "")
+    rc2, out2 = _staged_cross(tmp, root, f"깨끗\n공개 {_XA}\n")
+    return rc == HIT and "a.md:2: " in out and rc2 == OK, f"rc={rc},{rc2} {out[-200:]} {out2[-160:]}"
+
+
+@cell("f1343-unreadable-source-unrun")
+def _c_cs_unreadable(tmp):
+    root, _ = _cross_repo(tmp)
+    gone = os.path.join(tmp, "gone.txt")
+    rc, out = _staged_cross(tmp, root, f"깨끗\n새 {_XS}\n", setting=gone)
+    rc2, out2 = _staged_cross(tmp, root, f"깨끗\n새 {_XS}\n", corpus={"n.md": "낱말 없음\n"})
+    rc4, out4 = _staged_cross(tmp, root, "깨끗\n\0\n")   # 텍스트로 읽지 못한 담긴 파일
+    _tgit(tmp, root, "config", "--unset", "fz.privateCorpus")
+    rc3, out3 = _cli(tmp, ["--cross-staged"], cwd=root)
+    ok = (rc == rc2 == rc3 == rc4 == UNRUN and "바이너리" in out4 and "목록을 읽지 못했다" in out and gone not in out and "하나도 얻지 못했다" in out2
+          and "목록이 없다" in out3 and "LEAK_UNRUN cross-staged " in out3)
+    return ok, f"rc={rc},{rc2},{rc3} {out[-200:]} {out2[-120:]} {out3[-120:]}"
+
+
+@cell("f1343-base-lookup-failure-unrun")
+def _c_cs_base(tmp):
+    # 공개 기준을 모르면 HEAD 로 물러나지 않고 막는다 — HEAD 에서 닿지 않는 태그 · 없는 커밋을 가리킨 설정
+    root, base = _cross_repo(tmp)
+    _tgit(tmp, root, "config", "fz.crossBase", "0" * 39 + "1")
+    rc, out = _staged_cross(tmp, root, f"깨끗\n새 {_XS}\n")
+    _commit_all(tmp, root, "next")
+    _tgit(tmp, root, "tag", "v1.0.0")
+    _tgit(tmp, root, "reset", "-q", "--hard", base)
+    rc2, out2 = _staged_cross(tmp, root, f"깨끗\n새 {_XS}\n")
+    rc3, out3 = _cli(tmp, ["--cross-base"], cwd=root)
+    ok = rc == rc2 == rc3 == UNRUN and "가리킨 커밋이 이 저장소에 없다" in out and "describe" in out2 and "describe" in out3
+    return ok, f"rc={rc},{rc2},{rc3} {out[-200:]} {out2[-200:]} {out3[-120:]}"
 
 
 @cell("cross-symlink-and-repo-root")
