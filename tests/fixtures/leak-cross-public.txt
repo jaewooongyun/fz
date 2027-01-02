@@ -6,6 +6,7 @@ UITableViewDataSource
 UICollectionViewCell
 # SwiftUI 인터페이스(SwiftUI · SwiftUICore .swiftinterface)
 allowsHitTesting
+UIViewControllerRepresentable
 # xcodebuild -help
 derivedDataPath
 # AVFoundation · CoreMedia · CoreVideo 헤더
