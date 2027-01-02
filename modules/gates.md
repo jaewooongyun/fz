@@ -302,7 +302,9 @@ exit 1 로 드러낸다(F-245 — 변경을 재지 않는 게이트). 돌리는 
 
 ### 1. fz-plan — 생성
 
-Phase 1 산출 시 `steps[].verify`(이름 = VerifySpec · 정의처는 이 절이다)를 읽어 `{WORK_DIR}/gates/plan.draft.md`를 만든다. 칸: `kind`(`command` · `manual`) · `criterion` · `command` · `expect` · `cwd` · `tools` · `env` · `timeout` · `side_effects` · `pin` · `instrument_review` · `covers`(기준 낱말을 command 의 어느 낱말이 재는지 — 원장에는 옮기지 않는다). 앞의 둘은 늘 필수이고 `command` · `expect` 는 `kind: command` 에서 필수다. `verify.kind`가 `command`면 `CHECK:`/`EXPECT:`, `manual`이면 `MANUAL:`+`CRITERION_HASH:`. `verify.tools`가 있으면 `TOOLS:`로, `verify.pin`(경로 문자열 배열 — 판정이 기대는 기대 표 · fixture)이 있으면 `PIN:`으로 옮긴다(수동 게이트는 거부 · F-622). `verify.env` 는 `ENV:` 로, `verify.instrument_review` 는 `INSTRUMENT_REVIEW:` 로 옮긴다. `verify.timeout`(1..86400 정수 초) · `verify.side_effects`(none · tmp · `writes — <사유>`)가 있으면 `TIMEOUT:` · `SIDE_EFFECTS:`로 옮기고, 모르는 칸은 stderr 로 경고한다(F-579 — 버리면 TIMEOUT 은 기본 120초 · 기준선 프로브는 UNRUN 이었다).
+Phase 1 산출 시 `steps[].verify`(이름 = VerifySpec · 정의처는 이 절이다)를 읽어 `{WORK_DIR}/gates/plan.draft.md`를 만든다. 칸: `kind`(`command` · `manual`) · `criterion` · `command` · `expect` · `cwd` · `tools` · `env` · `timeout` · `side_effects` · `pin` · `instrument_review` · `covers`(기준 낱말을 command 의 어느 낱말이 재는지 — 원장에는 옮기지 않는다) · `counter`(아래 — 원장에는 옮기지 않는다). 앞의 둘은 늘 필수이고 `command` · `expect` 는 `kind: command` 에서 필수다. `verify.kind`가 `command`면 `CHECK:`/`EXPECT:`, `manual`이면 `MANUAL:`+`CRITERION_HASH:`. `verify.tools`가 있으면 `TOOLS:`로, `verify.pin`(경로 문자열 배열 — 판정이 기대는 기대 표 · fixture)이 있으면 `PIN:`으로 옮긴다(수동 게이트는 거부 · F-622). `verify.env` 는 `ENV:` 로, `verify.instrument_review` 는 `INSTRUMENT_REVIEW:` 로 옮긴다. `verify.timeout`(1..86400 정수 초) · `verify.side_effects`(none · tmp · `writes — <사유>`)가 있으면 `TIMEOUT:` · `SIDE_EFFECTS:`로 옮기고, 모르는 칸은 stderr 로 경고한다(F-579 — 버리면 TIMEOUT 은 기본 120초 · 기준선 프로브는 UNRUN 이었다).
+
+실행 게이트마다 `verify.counter` 에 제목을 어기는 구현(`broken`)과 그때 떨어질 단언(`fails`)을 적는다 — GPT 에 보내기 전에 한다(F-980). `broken` 은 그 구현을 말로 적은 글이고 `fails` 는 command 에 나오는 셀이나 스크립트 이름의 배열이다. 떠올린 구현이 지나가면 CHECK 부터 고친다. 구현한 뒤에는 `scripts/revert_table.py` 로 더한 줄을 되돌려 그 단언이 정말 떨어지는지 잰다.
 
 Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 `CHECK:`가 제목이 말하는 것을 측정하는가" + noninteractive·rerunnable·side-effect·determinism. Phase 3에서 판정을 반영해 `plan.md`로 확정하고 `--set-state planned` 로 승인·미착수를 남긴다(계획만 하고 끝나는 세션이 Stop hook 에 막히지 않는다).
 
@@ -330,6 +332,7 @@ Phase 2의 `verify-gates`가 **게이트마다 판정 1개**를 낸다 — "이 
 - 확인하는 셀이 러너 플래그 블록 안에만 있고 그 인자가 command 에 없다(F-1227)
 - 단언 문장(양성 · 음성 · 쥔 · 단언)의 토큰이 command 에 없다(F-1229)
 - WORK_DIR md 수 쌍만 비교하고 셀 id 목록이 없다(F-1228)
+- 실행 게이트에 `verify.counter` 가 없거나, `broken` 이 이름뿐이거나, `fails` 가 비었거나 command 에 없는 이름이다(F-980)
 
 입력은 `{steps:[…]}` 객체 또는 steps 배열이다 — 다른 최상위 모양은 exit 2 다(F-346). 코드가 WORK_DIR 밖 형제 워크트리에 있으면 `--impl-root <트리>` 를 준다. 원장 헤더 `IMPL_ROOT:` 로 남고 CHECK 를 실행할 때 `FZ_IMPL_ROOT` 로 들어간다 — 환경에 비지 않은 값이 이미 있으면 환경이 이긴다(기준선을 무변경 트리로 돌릴 때 · F-347). 헤더는 승인 도장이 묶는다(아래 승인 계약 표).
 
@@ -363,6 +366,8 @@ Lead가 Workflow 반환을 통합할 때 워커 자기보고 대신 게이트를
 재확인을 부르기 전에, 떨어져 있는 게이트와 `--affected-by` 가 낸 게이트 가운데 마지막으로 실제로 돈 시간(`gate-events.jsonl` 의 `seconds`)이 60초 아래인 것을 짧은 것부터 `--only` 로 돌린다. 하나라도 떨어지면 재확인을 부르지 않고 고친다 — 깨진 트리의 재확인은 고친 뒤 다시 불러야 한다(F-1420). 더 길거나 잰 적이 없는 것은 재확인 뒤의 `--reverify` 가 잰다.
 
 게이트 하나하나의 판정은 별도 호출 `verify-gates` 가 한다(`skills/fz-review/SKILL.md` Phase 5.5).
+
+확정한 뒤에 온 보완 판정(`revise`)은 계약을 고치지 않고 닫는다. GPT 가 댄 잘못 통과하는 길은 지금 기록에서 한 번 재고, 통과하면 미충족으로 두고 묻는다. 통과하지 않으면 그 명령과 결과를 처분에 적고 닫는다(F-980).
 
 ### 4. Stop hook — 차단 (2차 계층, 사용자 설치)
 

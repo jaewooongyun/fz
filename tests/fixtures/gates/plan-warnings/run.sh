@@ -1,6 +1,6 @@
 #!/bin/bash
 # diff-parse: not-a-diff — 합성 steps.json · 계획 md · 원장을 만들어 판정기 출력 줄을 grep 한다. diff 를 파싱하지 않는다
-# 계획 도구 경고 회귀 판정 (F-1227 · F-1228 · F-1229 · F-1230 · F-1231) — 원장 생성 경고 셋 · 계획 문서 Gate 2 절 WARN 줄 ·
+# 계획 도구 경고 회귀 판정 (F-980 · F-1227 · F-1228 · F-1229 · F-1230 · F-1231) — 원장 생성 경고 넷 · 계획 문서 Gate 2 절 WARN 줄 ·
 #   확정이 측정 전 검토 대기 UNRUN 을 받는지를 동작으로 본다.
 #
 # 셀 — warn · quiet 는 같은 입력에서 한 곳만 고친 쌍이다(합성 러너 · steps.json · 계획 md · 원장은 임시 폴더에만 만든다):
@@ -17,6 +17,8 @@
 #   instrument-pending-accept       INSTRUMENT_REVIEW 게이트의 기준선 UNRUN(instrument-review:)을 --finalize 가 받는다(F-1231) —
 #                                   합성 원장을 --baseline-probe → --finalize 로 실제로 돌린다(일반 게이트는 env 가 있어 FAIL)
 #   instrument-other-unrun-refused  같은 원장에서 일반 게이트의 UNRUN(env 누락)은 --finalize 가 거부한다 · 원장은 확정되지 않는다
+#   f980-*                  실행 게이트의 verify.counter(어기는 구현 broken · 떨어질 단언 fails) — 없음 · 셀 이름만 적음 · fails 가 비거나
+#                           command 에 없는 이름이면 경고 · 둘 다 바로 적었거나 사람 확인이면 조용하다 · 적어도 원장 글은 같다
 # 경고 셀은 exit 0 · 원장 생성 줄까지 본다(경고는 차단이 아니다). quiet 셀도 exit 0 · 원장 생성 줄이 있어야 PASS 다 —
 #   판정기가 죽어서 조용한 것을 통과로 세지 않는다.
 # 판정 줄은 정확히 `CELL <이름> PASS` 또는 `CELL <이름> FAIL` 이다 — 이유는 다음 줄 `DETAIL <이름> …`(원장 CHECK 가 줄 전체로 센다)
@@ -44,7 +46,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 EXPECT_CELLS="flag-conditional-warn flag-conditional-quiet prose-assert-warn prose-assert-quiet count-only-warn count-only-quiet
-gate2-warn-line gate2-warn-quiet instrument-pending-accept instrument-other-unrun-refused"
+gate2-warn-line gate2-warn-quiet instrument-pending-accept instrument-other-unrun-refused
+f980-missing-counter-said f980-manual-needs-none f980-cell-name-is-not-an-implementation f980-counter-names-no-check-said f980-counter-complete-quiet
+f980-counter-keeps-ledger-same"
 G="$TREE/scripts/gate_check.py"
 P="$TREE/scripts/plan_integrity_check.py"
 [ -f "$G" ] || setup_fail "gate_check.py 없음: $G"
@@ -65,10 +69,10 @@ def put(rel, text):
         fh.write(text)
 
 
-def plan(cmd, crit="합성 셀이 돈다", files=("x",)):
+def plan(cmd, crit="합성 셀이 돈다", files=("x",), **more):
     return json.dumps({"title": "fixture", "scope": "plan-warnings", "steps": [
         {"id": "S1", "title": "합성 Step", "files": list(files),
-         "verify": {"kind": "command", "criterion": crit, "command": cmd, "expect": "S1_OK", "side_effects": "none"}}]},
+         "verify": {"kind": "command", "criterion": crit, "command": cmd, "expect": "S1_OK", "side_effects": "none", **more}}]},
         ensure_ascii=False)
 
 
@@ -103,6 +107,15 @@ count_cmd = ("python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").
 made = ("{WORK_DIR}/plan/plan-final.md",)
 put("steps-count-warn.json", plan(count_cmd.replace("@ARG@", ""), files=made))
 put("steps-count-quiet.json", plan(count_cmd.replace("@ARG@", " cell-alpha cell-beta"), files=made))
+# F-980 — 바꾸는 자리: verify.counter 하나
+cell_cmd = "bash tests/x/run.sh f1-cell g1-cell && echo S1_OK"
+bad = "늘 통과하는 구현"
+for name, counter in {"full": {"broken": bad, "fails": ["f1-cell", "run.sh"]}, "names": {"broken": "f1-cell · g1-cell", "fails": ["f1-cell"]},
+                      "blank": {"fails": ["f1-cell"]}, "nofails": {"broken": bad, "fails": []}, "text": bad,
+                      "other": {"broken": bad, "fails": ["f1-cell", "h1-cell"]}, "part": {"broken": bad, "fails": ["f1"]}}.items():
+    put(f"steps-counter-{name}.json", plan(cell_cmd, counter=counter))
+put("steps-counter-none.json", plan(cell_cmd))
+put("steps-counter-manual.json", plan("", kind="manual"))
 # F-1230 쌍 — 바꾸는 자리: 절 머리(Gate 2 ↔ Gate 1). 절 안 주장 2건(하위 절 포함) · 절 밖 2건(앞 · 다음 같은 수준 절)
 doc = "\n".join([
     "# 계획 v1",
@@ -182,6 +195,19 @@ fromplan prose-warn;                          judge_warn prose-assert-warn F-122
 fromplan prose-quiet;                         judge_quiet prose-assert-quiet F-1229
 fromplan count-warn;                          judge_warn count-only-warn F-1228 "plan/plan-final.md"
 fromplan count-quiet;                         judge_quiet count-only-quiet F-1228
+
+fromplan counter-none;     judge_warn f980-missing-counter-said F-980 "verify.counter: 칸이 없다"
+fromplan counter-manual;   judge_quiet f980-manual-needs-none F-980
+fromplan counter-names;    judge_warn f980-cell-name-is-not-an-implementation F-980 "verify.counter: broken 이 비었거나"
+fromplan counter-blank;    judge_warn f980-cell-name-is-not-an-implementation F-980 "broken 이 비었거나"
+fromplan counter-nofails;  judge_warn f980-counter-names-no-check-said F-980 "fails 가 비었다"
+fromplan counter-text;     judge_warn f980-counter-names-no-check-said F-980 "verify.counter: fails 가 비었다"
+fromplan counter-other;    judge_warn f980-counter-names-no-check-said F-980 "verify.counter: fails 의 h1-cell 이"
+fromplan counter-part;     judge_warn f980-counter-names-no-check-said F-980 "verify.counter: fails 의 f1 이"
+fromplan counter-full;     judge_quiet f980-counter-complete-quiet F-980
+if ! printf '%s\n' "$OUT" | grep -qF "모르는 칸" && grep -q '^  CHECK: ' "$TMP/w-counter-full/gates/plan.draft.md" \
+   && diff <(grep -v '^ROOT: ' "$TMP/w-counter-none/gates/plan.draft.md") <(grep -v '^ROOT: ' "$TMP/w-counter-full/gates/plan.draft.md") >/dev/null
+then ok f980-counter-keeps-ledger-same; else no f980-counter-keeps-ledger-same "원장 글이 달라졌거나 모르는 칸으로 알렸다 · 출력: $(brief "$OUT")"; fi
 
 G2LINE="  WARN Gate 2 절 미검증 주장 2건 — 질문 전에 재측정(F-1230)"
 out=$(python3 "$P" --plan-doc "$TMP/doc-gate2.md" 2>&1); rc=$?

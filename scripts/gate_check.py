@@ -1027,7 +1027,8 @@ def unset_path_var(check: str, env, out: str) -> str:
 
 
 def broken_command(result, check: str, env) -> str:
-    """기준선 FAIL 이 RED 증명이 아니라 명령이 깨져서 난 것인가 — 사유 한 줄, 아니면 빈 문자열(F-656 · F-848 · F-1386)."""
+    """기준선 FAIL 이 RED 증명이 아니라 명령이 깨져서 난 것인가 — 사유 한 줄, 아니면 빈 문자열(F-656 · F-848 · F-1386).
+    출력 글을 읽어 가른다 — 명령이 없는 것도 시험이 떨어진 것도 셸이 글과 종료 값으로만 말해, 값으로 받을 자리가 없다."""
     out = result.output or ""
     m = BROKEN_CMD_RE.search(out)
     if m:
@@ -2743,7 +2744,7 @@ def pin_of(verify: dict, gid: str, envs: list) -> list:
     return out
 
 
-VERIFY_KEYS = frozenset(("kind", "criterion", "command", "expect", "cwd", "tools", "env", "timeout", "side_effects", "pin", "instrument_review", "covers"))
+VERIFY_KEYS = frozenset(("kind", "criterion", "command", "expect", "cwd", "tools", "env", "timeout", "side_effects", "pin", "instrument_review", "covers", "counter"))
 
 
 def render_ledger(steps, root: str, scope: str, title: str, impl_root: str = "", release_procedure: str = "") -> str:
@@ -3397,6 +3398,21 @@ def _inventory_gap(steps, impl_root: str) -> list:
     return new if new and not set(INVENTORY_DOCS) <= files else []
 
 
+def _counter_gap(counter, cmd: str) -> str:
+    """F-980 — 제목을 어기는 구현을 먼저 생각한 기록(verify.counter)에서 모자란 것. 없으면 빈 글. 글 한 줄로 적은 것은 broken 으로 읽는다."""
+    if counter is None:
+        return "칸이 없다"
+    both = counter if isinstance(counter, dict) else {"broken": counter}
+    words = lambda t: set(re.findall(r"[\w./-]+", t))   # noqa: E731
+    named = {n for w in words(cmd) for n in (w, w.rsplit("/", 1)[-1])}
+    fails = both["fails"] if isinstance(both.get("fails"), list) else []
+    lost = [str(f) for f in fails if str(f) not in named]
+    return " · ".join(filter(None, [
+        "" if words(str(both.get("broken") or "")) - named else "broken 이 비었거나 command 에 나오는 이름뿐이다",
+        "" if fails else "fails 가 비었다",
+        f"fails 의 {first_n(lost, 3, ' · ')} 이 command 에 없다" if lost else ""]))
+
+
 def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_root: str = "", root: str = "") -> list:
     """원장 생성 때의 경고 — 차단하지 않는다. 사람이 읽는 제목 · 기준과 기계가 도는 command 의 어긋남을 드러낸다.
 
@@ -3425,6 +3441,9 @@ def plan_lints(steps, rtm, old_checks: dict, release_procedure: str = "", impl_r
         if v.get("kind") != "command":
             continue
         cmd, expect = str(v.get("command", "")), str(v.get("expect", ""))
+        gap = _counter_gap(v.get("counter"), cmd)
+        if gap:
+            warns.append(f"⚠️  {gid}: verify.counter: {gap} — 제목을 어기는 구현(broken)과 그때 떨어질 단언(fails)을 보내기 전에 적는다(F-980)")
         # F-245 · F-294 — 제목이 약속한 백틱 토큰이 command 에 없다
         missing = [t for t in re.findall(r"`([^`]+)`", title) if t not in cmd]
         if missing:

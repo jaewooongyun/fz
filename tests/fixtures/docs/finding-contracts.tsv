@@ -716,6 +716,8 @@ F-1376	templates/agent-template.md	lacks	maxTurns: 15
 F-1376	templates/agent-template.md	lacks	| Read-only | `Read, Grep, Glob` | search-symbolic, review-quality |
 F-1384	agents/review-correctness.md	lacks	who calls or uses it: call it first
 F-1384	modules/tool-status.md	lacks	- 워커를 띄우기 전: 상태 기록 첫 줄이
+F-980	modules/gates.md	has	`verify.counter` 에 제목을 어기는 구현(`broken`)과 그때 떨어질 단언(`fails`)을 적는다
+F-980	modules/gates.md	has	GPT 가 댄 잘못 통과하는 길은 지금 기록에서 한 번 재고, 통과하면 미충족으로 두고 묻는다
 F-1376	skills/fz-rebase/SKILL.md	lacks	claude plugin path
 F-1376	skills/fz-manage/SKILL.md	lacks	claude plugin path
 F-1376	skills/fz-manage/SKILL.md	lacks	Verifier: sonnet
